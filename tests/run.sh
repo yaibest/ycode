@@ -2145,7 +2145,7 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK_TG/proj" YCODE_DATA_DIR="$WORK_
       YCODE_NET_TEST_MAP="https://api.telegram.org=http://127.0.0.1:$(cat "$WORK_TG/data/tg-port" 2>/dev/null)" YCODE_BOT_TICK=1 \
       YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md YCODE_WINDOW=1400x900 YCODE_SELFTEST_BOTTG=1 "$BIN" 2>&1)
 kill $TG_PID 2>/dev/null; wait $TG_PID 2>/dev/null
-if grep -q "selftest: bottg paired=1 owner=1 refused=1 let_in=1 group=1 ignored=1 not_bot=1 same_thread=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out" \
+if grep -q "selftest: bottg paired=1 owner=1 refused=1 let_in=1 group=1 ignored=1 not_bot=1 same_thread=1 asked=1 only_owner=1 approved=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out" \
    && ! grep -q "123:TEST" <<<"$out"
 then echo "ok    bot on Telegram: its owner and members answered, others told no, groups only when named, its token in no log"
 else echo "FAIL  bot on Telegram"; grep "selftest: bottg\|Sanitizer\|ERROR\|timeout at step\|gave up\|123:TEST" <<<"$out" | head -6; keep_out $LINENO; fail=1; fi

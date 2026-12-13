@@ -1221,6 +1221,7 @@ yc_item *yc_ev_permission(yc_thread *t, const char *title, const char *detail, c
     int seq = it->seq;
     if (yc_permission_named(t, it)) return yc_item_get(t, seq);   /* J11: a named role's start, answered by the setting */
     if (yc_permission_auto(t, it)) return yc_item_get(t, seq);    /* J51: its bot's auto mode, within its cap */
+    yc_botchan_permission(t, it);   /* bot step 3: a channel's turn: asked of the bot's owner there too (the card stays) */
     return it;
 }
 

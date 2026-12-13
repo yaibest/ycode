@@ -2311,7 +2311,8 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
              * owner there; then the owner's message answered in a thread of its home, a stranger (9) told no and its
              * request let in from the card, a group message not naming it left alone, one naming it answered, a bot's
              * ignored; the owner's next message in the same thread */
-            static int phase, paired, owner, refused, let_in, group, ignored, not_bot, same_thread;
+            static int phase, paired, owner, refused, let_in, group, ignored, not_bot, same_thread, asked, only_owner, approved;
+            static long long qid;
             static double at;
             static int64_t bid, bp;
             const ui_bot *bot = NULL;
@@ -2385,10 +2386,35 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                     at = yc_now(); phase = 6;
                 }
             } else if (phase == 6) {
-                if (!STILL_WAITING(TG_SENT_TO(7, 7) < 1, at, 30)) { same_thread = in_home == 2; phase = 7; }
+                if (!STILL_WAITING(TG_SENT_TO(7, 7) < 1, at, 30)) {
+                    same_thread = in_home == 2;
+                    /* a request needing approval (the mock agent asks before it writes): to the owner's chat, with buttons */
+                    TG_IN("{\"update_id\":8,\"message\":{\"message_id\":8,\"date\":0,\"from\":{\"id\":7,\"first_name\":\"Owner\"},\"chat\":{\"id\":7,\"type\":\"private\"},\"text\":\"write the file please\"}}");
+                    at = yc_now(); phase = 7;
+                }
+            } else if (phase == 7) {
+                const char *cb = sent ? strstr(sent, "\"callback_data\": \"p:") : NULL;
+                if (!STILL_WAITING(!cb, at, 30)) {
+                    asked = cb && strstr(sent, "Allow once") != NULL;
+                    qid = cb ? atoll(cb + strlen("\"callback_data\": \"p:")) : 0;
+                    char line[400];   /* a member presses first (refused), then the owner: allow once (the first choice) */
+                    yc_snprintf(line, sizeof line, "{\"update_id\":9,\"callback_query\":{\"id\":\"c1\",\"from\":{\"id\":8},\"data\":\"p:%lld:0\"}}\n"
+                                                   "{\"update_id\":10,\"callback_query\":{\"id\":\"c2\",\"from\":{\"id\":7},\"data\":\"p:%lld:0\"}}\n", qid, qid);
+                    FILE *f = fopen(ip, "a");
+                    if (f) { fputs(line, f); fclose(f); }
+                    at = yc_now(); phase = 8;
+                }
+            } else if (phase == 8) {   /* the member told no; the owner's answer taken: the turn went on, its answer sent */
+                bool done = sent && strstr(sent, "\u2192 Allow once") && TG_SENT_TO(7, 8) >= 1;
+                if (!done && sent && strstr(sent, "\u2192 Allow once") == NULL && strstr(sent, "→ Allow once")) done = TG_SENT_TO(7, 8) >= 1;
+                if (!STILL_WAITING(!done, at, 40)) {
+                    only_owner = TG_SENT_TO(8, 0) >= 1 && strstr(sent, "Only the owner") != NULL;
+                    approved = 1;
+                    phase = 9;
+                }
             } else {
-                fprintf(stderr, "selftest: bottg paired=%d owner=%d refused=%d let_in=%d group=%d ignored=%d not_bot=%d same_thread=%d\n",
-                        paired, owner, refused, let_in, group, ignored, not_bot, same_thread);
+                fprintf(stderr, "selftest: bottg paired=%d owner=%d refused=%d let_in=%d group=%d ignored=%d not_bot=%d same_thread=%d asked=%d only_owner=%d approved=%d\n",
+                        paired, owner, refused, let_in, group, ignored, not_bot, same_thread, asked, only_owner, approved);
                 clear_env("YCODE_SELFTEST_BOTTG");
                 S.step_t = yc_now() - 1.0;
             }

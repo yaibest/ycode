@@ -79,6 +79,12 @@ void test_telegram(void) {
     h = find(&o, YC_CHA_HTTP, 0);
     CHECK(h && strstr(h->body, "inline_keyboard") && strstr(h->body, "\"callback_data\":\"p:6:1\"") && strstr(h->body, "Deny"));
     yc_ch_out_free(&o);
+    /* a chat alone (the owner's private one): no reply to anything */
+    yc_ch_input own = { .kind = YC_CHI_SEND_PROMPT, .now = 1002, .id = 9, .ref = "7", .text = "Allow?", .options = opts, .noptions = 2 };
+    yc_ch_telegram.input(st, &own, &o);
+    h = find(&o, YC_CHA_HTTP, 0);
+    CHECK(h && strstr(h->body, "\"chat_id\":7") && !strstr(h->body, "reply_parameters"));
+    yc_ch_out_free(&o);
     /* a bad ref: never sendable; a long answer: cut, said */
     yc_ch_input bad = { .kind = YC_CHI_SEND_REPLY, .now = 1003, .id = 7, .ref = "nope", .text = "x" };
     yc_ch_telegram.input(st, &bad, &o);

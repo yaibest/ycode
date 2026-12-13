@@ -26,6 +26,8 @@
 #define OUTBOX_RETRY 30             /* seconds between tries */
 #define OUTBOX_GIVE_UP (24 * 3600)  /* a day: given up */
 #define REPLY_MAX (32u << 10)       /* an answer's bytes kept for sending (the channel cuts to its own size) */
+#define QUESTIONS_MAX 32            /* requests asked on channels and not answered yet; past it the oldest is forgotten (the card stays) */
+#define QUESTION_FIRST (1LL << 40)  /* questions' ids, apart from the outbox's (a send's outcome names one or the other) */
 
 enum { EV_RECEIVED, EV_RUNNING, EV_DONE, EV_REFUSED, EV_EXPIRED, EV_IGNORED };
 
@@ -33,6 +35,8 @@ static const char NOT_ALLOWED[] = "This bot answers only its owner and the peopl
 static const char TOO_OLD[] = "This message came too late to be answered.\n这条消息到得太晚，没有处理。";
 static const char TOO_MANY[] = "Too many messages this hour; try again later.\n这一小时的消息太多了，请稍后再试。";
 static const char WAIT_OWNER[] = "The bot has no owner yet: confirm it on the computer it runs on.\n这个 bot 还没有主人：请在运行它的电脑上确认。";
+static const char ONLY_OWNER[] = "Only the owner can answer this.\n只有主人能回答这个。";
+static const char ANSWERED_ALREADY[] = "That was answered already.\n这个已经回答过了。";
 static const char FAILED[] = "Something went wrong; the owner can see what.\n出了点问题，主人那边能看到原因。";
 
 static const char *kind_name(const char *kind) { return kind && !strcmp(kind, "telegram") ? "Telegram" : kind ? kind : "?"; }
@@ -188,15 +192,77 @@ void yc_botchan_turn_ended(yc_thread *t, const char *error) {
     free(ref);
 }
 
+/* ---- a channel's turn asks for permission: to the owner's own chat, one button a choice; the owner's press answers it ---- */
+typedef struct { int64_t id, chan, thread; int seq, n; char *opt[YC_CH_OPTIONS_MAX], *name[YC_CH_OPTIONS_MAX]; } question;
+static question qs[QUESTIONS_MAX];
+static int64_t next_q = QUESTION_FIRST;
+
+static void q_free(question *q) {
+    for (int i = 0; i < q->n; i++) { free(q->opt[i]); free(q->name[i]); }
+    memset(q, 0, sizeof *q);
+}
+
+void yc_botchan_permission(yc_thread *t, yc_item *it) {
+    if (t->turn_from != YC_FROM_CHANNEL || t->parent || !it->token) return;
+    if (it->text.len > 3 && !strncmp(it->text.p, "{\"" YC_QUESTIONS_KEY "\"", strlen(YC_QUESTIONS_KEY) + 3)) return;   /* (a form: on the desktop) */
+    int64_t chan = 0;
+    char *ref = NULL;
+    if (!yc_store_thread_place(t->id, &chan, &ref)) return;
+    free(ref);
+    const char *owner = yc_chan_owner(chan);
+    if (!owner) return;
+    int at = 0;   /* a free place, else the oldest's */
+    for (int i = 0; i < QUESTIONS_MAX; i++) { if (!qs[i].id) { at = i; break; } if (qs[i].id < qs[at].id) at = i; }
+    q_free(&qs[at]);
+    question *q = &qs[at];
+    yyjson_doc *d = it->input ? yyjson_read(it->input, strlen(it->input), 0) : NULL;
+    size_t i, n;
+    yyjson_val *o;
+    yyjson_arr_foreach(yyjson_doc_get_root(d), i, n, o) {
+        const char *oid = yc_jstr(o, "optionId"), *nm = yc_jstr(o, "name");
+        if (!oid || q->n == YC_CH_OPTIONS_MAX) continue;
+        q->opt[q->n] = yc_strdup(oid);
+        q->name[q->n++] = yc_strdup(nm ? nm : oid);
+    }
+    yyjson_doc_free(d);
+    if (!q->n) { q_free(q); return; }
+    q->id = next_q++;
+    q->chan = chan;
+    q->thread = t->id;
+    q->seq = it->seq;
+    size_t dn = it->text.p ? yc_utf8_cut(it->text.p, it->text.len, 1500) : 0;
+    char *text = yc_printf("%s \xc2\xb7 %s\n%s%.*s", t->title ? t->title : "?", it->title ? it->title : "", dn ? "\n" : "", (int)dn, it->text.p ? it->text.p : "");
+    char *clean = cleaned(text);
+    if (!yc_chan_send(chan, q->id, owner, clean, (const char *const *)q->name, q->n)) q_free(q);   /* (not connected: the card alone) */
+    free(clean);
+    free(text);
+}
+
 void yc_botchan_sent(int64_t id, int result, const char *why) {
+    if (id >= QUESTION_FIRST) {   /* a question: it went or not (not sent: the card on the desktop is still there) */
+        if (result != YC_CH_SENT_OK) for (int i = 0; i < QUESTIONS_MAX; i++) if (qs[i].id == id) q_free(&qs[i]);
+        return;
+    }
     if (result == YC_CH_SENT_OK) yc_store_outbox_set(id, 1, 0, NULL);
     else if (result == YC_CH_SENT_NEVER) { yc_store_outbox_set(id, 2, 0, why); fprintf(stderr, "ycode bot: an answer could not be sent: %s\n", why ? why : "?"); }
     else yc_store_outbox_set(id, 0, yc_bot_now() + OUTBOX_RETRY, why);
 }
 
-/* a button pressed: the questions come with step 3's third part (approvals on the channel); until then nothing */
+/* a button pressed: only the owner's answers (the members' cannot approve: told so); one answered on the desktop
+ * meanwhile, or forgotten: said */
 void yc_botchan_answer(int64_t chan, int64_t id, int choice, const char *from_id, const char *owner) {
-    (void)chan; (void)id; (void)choice; (void)from_id; (void)owner;
+    question *q = NULL;
+    for (int i = 0; i < QUESTIONS_MAX; i++) if (qs[i].id == id && qs[i].chan == chan) q = &qs[i];
+    if (!owner || !from_id || strcmp(owner, from_id)) { if (from_id) reply(chan, from_id, ONLY_OWNER); return; }
+    yc_thread *t = q ? yc_thread_get(q->thread) : NULL;
+    if (!q || !t || choice < 0 || choice >= q->n) { reply(chan, owner, ANSWERED_ALREADY); if (q) q_free(q); return; }
+    char *said = yc_printf("%s \xc2\xb7 %s", q->name[choice], kind_name(yc_chan_kind(chan)));
+    bool done = yc_permission_answer(t, q->seq, q->opt[choice], said);
+    char *text = done ? yc_printf("\xe2\x86\x92 %s", q->name[choice]) : NULL;
+    reply(chan, owner, done ? text : ANSWERED_ALREADY);
+    free(text);
+    free(said);
+    q_free(q);
 }
 
 /* auto.c's tick: the answers due go again; a day old, given up */
