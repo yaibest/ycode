@@ -329,3 +329,26 @@ void ui_env_dialogs(cui_ctx *ui) {
     if (M.env[0]) failed_dialog(ui);
     if (M.env[0] && yc_link_state() != YC_LINK_UP) cui_request_wakeup(ui, 0.25f);   /* the link's step changes with no event */
 }
+
+/* the title bar's first thing (remote.md "窗口"): the current environment and a menu to go to another, or connect to a new
+ * one; not there while this computer is the only one */
+void ui_env_badge(cui_ctx *ui, const char *id) {
+    if (!M.nenvs && !M.env[0]) return;
+    const struct ui_env *now = ui_env_now();
+    char label[80];
+    const char *name = now ? now->name : TR(env_this_computer);
+    yc_snprintf(label, sizeof label, "%.*s", (int)yc_utf8_cut(name, strlen(name), 40), name);
+    kit_dropdown(ui, id, .label = label, .tip = TR(env_list_title), .placement = CUI_PLACE_BOTTOM_START, .width = 260) {
+        if (kit_menu_item(ui, TR(env_this_computer), .checked = !M.env[0]) && M.env[0]) ui_env_switch(NULL);
+        for (int i = 0; i < M.nenvs; i++) {
+            cui_push_id_int(ui, i);
+            bool cur = !strcmp(M.envs[i].id, M.env);
+            if (kit_menu_item(ui, M.envs[i].name, .checked = cur) && !cur) ui_env_switch(M.envs[i].id);
+            cui_pop_id(ui);
+        }
+        kit_menu_separator(ui);
+        if (kit_menu_item(ui, TR(env_connect_new))) ui_env_open_connect();
+    }
+}
+
+float ui_env_badge_width(void) { return M.nenvs || M.env[0] ? 120 : 0; }   /* (a name of 40 bytes at most, cut, and its chevron) */

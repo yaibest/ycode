@@ -279,6 +279,8 @@ void ui_env_open_list(void);                     /* views/envview.c (batch 9): t
 void ui_env_connect_test(int how, bool open);    /* self test */
 void ui_env_open_connect(void);                  /* ... a new one by SSH */
 void ui_env_dialogs(cui_ctx *ui);
+void ui_env_badge(cui_ctx *ui, const char *id);
+float ui_env_badge_width(void);                   /* its room in the bar (0: not shown) */   /* batch 9: the title bar's environment, its menu (once there are environments) */
 void ui_env_banner_text(char *out, size_t cap);  /* the connecting strip's words */
 void ui_session_unhold(void);                    /* batch 9: the new environment's state restored, or it had none: saving again */
 void ui_session_reset(void);                     /* batch 9: another environment current: tabs closed, the next state restored */

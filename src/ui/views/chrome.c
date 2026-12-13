@@ -123,6 +123,7 @@ static void win_caption_bar(cui_ctx *ui) {
             const char *sid = M.sidebar_shown ? "sidebar-hide" : "sidebar-show";
             if (ui_icon_button(ui, sid, M.sidebar_shown ? ICON_SIDEBAR : ICON_SIDEBAR_CLOSED, UI_BUTTON, TR(cmd_sidebar)))
                 M.sidebar_shown = !M.sidebar_shown;
+            ui_env_badge(ui, "env-badge-win");
             nav_buttons(ui, "win");
         }
         ui_drag_area(ui, "win-drag", CUI_FILL);
@@ -431,9 +432,10 @@ static void sidebar_top_bar(cui_ctx *ui) {
         /* not the id of the main card's "show" button: built in the same frame once this one is
          * clicked, at the same place, it would take the same click and open the sidebar again */
         if (ui_icon_button(ui, "sidebar-hide", ICON_SIDEBAR, UI_BUTTON, TR(cmd_sidebar))) M.sidebar_shown = false;
+        ui_env_badge(ui, "env-badge-side");
         /* a narrow sidebar has no room for them beside the view switch: the keys and the palette still go back */
         float sw = M.sidebar_width > 0 ? M.sidebar_width : UI_PANEL_WIDTH;
-        if (sw >= toggle_x() - UI_MARGIN + 3 * UI_BUTTON + TRACK_W + 24) nav_buttons(ui, "side");
+        if (sw >= toggle_x() - UI_MARGIN + 3 * UI_BUTTON + TRACK_W + 24 + ui_env_badge_width()) nav_buttons(ui, "side");   /* (the environment's badge first) */
         ui_drag_area(ui, "drag-m", CUI_FILL);
         if (!ui_lay()->views_in_panel) ui_view_switch(ui);   /* C: the views are the panel's drawer's (threadpage.c) */
     }
@@ -470,6 +472,7 @@ static void main_top_bar(cui_ctx *ui) {
             float x = toggle_x() - UI_MARGIN - UI_TAB_INSET;
             if (x > 0) ui_drag_area(ui, "drag-t", CUI_PX(x));
             if (ui_icon_button(ui, "sidebar-show", ICON_SIDEBAR_CLOSED, UI_BUTTON, TR(cmd_sidebar))) M.sidebar_shown = true;
+            ui_env_badge(ui, "env-badge-main");
             nav_buttons(ui, "main");
         }
         /* the first row of panes keeps its tabs here, each over its pane (Winc's PaneRects) */
@@ -752,8 +755,7 @@ static void status_bar(cui_ctx *ui) {
     if (t && t->root != sroot) t = NULL;
     ui_project *pr = model_root_project(sroot);
     const char *branch = model_root_branch(sroot);
-    const struct ui_env *env = ui_env_now();   /* batch 9: the remote environment shown, first */
-    if (env) TRF(s.crumbs[s.ncrumbs++], sizeof s.crumbs[0], env_remote_status, TS("name", env->name));
+    /* (batch 9: the environment is the title bar's first thing, ui_env_badge, not a crumb here) */
     if (pr) yc_snprintf(s.crumbs[s.ncrumbs++], sizeof s.crumbs[0], "%s", pr->name);
     ui_doc_status d;
     int busy = 0;   /* the design's first item on the right, whatever the tab: the agents running anywhere */
