@@ -426,6 +426,11 @@ typedef struct {
     float bench_threads_height;   /* the workbench's threads over its files, as dragged by the edge between, 0 the default */
     bool sidebar_shown;
     float sidebar_width;          /* 0: the default */
+    /* batch 9: the environments this computer knows (EV_ENVS, from its own core), and the current one (ui/env.c) */
+    struct ui_env { char id[24], name[128], route[512], machine[40], last_route[16]; int64_t last_at; } envs[YC_ENVS];
+    int nenvs;
+    char env[24];                 /* the current environment's id, "" this computer */
+    char home_machine[40];        /* this computer's core's machine id (its EV_HELLO) */
     /* batch 9: the core this window's current link reaches (EV_HELLO's s1) */
     struct {
         bool remote;              /* it came by a bridge: a core on another machine */
@@ -443,6 +448,7 @@ typedef struct {
 extern ui_model M;
 
 void model_apply(yc_msg *m);
+void model_forget_all(void);   /* batch 9: another environment current: every project, thread and bot of the old one gone */
 unsigned long model_seen(int kind);   /* events of this kind applied so far (self tests) */              /* consumes nothing; the caller frees */
 void model_res_kinds(void);               /* what the read model does with resources' data (ui/res.h), once at start */
 /* a file's changed lines (RK_MARKS), used this frame at prio: never NULL, empty until they come */

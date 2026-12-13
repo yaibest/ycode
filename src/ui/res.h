@@ -89,6 +89,7 @@ double ui_res_frame_end(double now);
 void ui_res_apply(const yc_msg *m);       /* EV_RES, EV_HELLO */
 void ui_res_note_ver(yc_rkey key, uint64_t ver);   /* a change applied outside the snapshot (RK_ITEMS' EV_ITEM ...): the version held now */
 void ui_res_hello(void);                  /* the first command to the core */
+void ui_res_switch(void);                /* batch 9: another environment current: every copy dropped, the old core told */
 void ui_res_reconnected(bool new_epoch);  /* the link back, or a new core: all in use subscribed again (versions dropped with a new core) */
 uint64_t ui_res_epoch(void);              /* the core's, from EV_HELLO; 0 before */
 

@@ -337,6 +337,14 @@ static void link_banner(cui_ctx *ui) {
     int s = yc_link_state();
     if (s != YC_LINK_STUCK) stuck_since = 0;
     else if (!stuck_since) stuck_since = cui_time(ui);
+    if (M.env[0] && s != YC_LINK_UP) {   /* batch 9: a remote environment on its way (its failure is envview.c's dialog) */
+        banner_paint b;
+        memset(&b, 0, sizeof b);
+        ui_env_banner_text(b.text, sizeof b.text);
+        cui_paint_overlay(ui, paint_banner, &b, sizeof b);
+        cui_request_wakeup(ui, 0.25f);
+        return;
+    }
     if (s == YC_LINK_UP || s == YC_LINK_LOCAL || (s == YC_LINK_CONNECTING && !M.link_back_at && !M.link_state)) return;   /* starting: not yet */
     if (s == YC_LINK_CONNECTING && !M.link_state) return;
     bool long_stuck = s == YC_LINK_STUCK && cui_time(ui) - stuck_since >= LINK_STUCK_LONG;
@@ -371,6 +379,7 @@ void view_frame(cui_ctx *ui) {
     ui_auto_dialog(ui);
     ui_history_dialog(ui);
     ui_import_dialog(ui);
+    ui_env_dialogs(ui);   /* batch 9 */
     ui_delete_dialog(ui);
     ui_settings_window(ui);
     ui_update_frame(ui);   /* a new version found, or downloaded: asked once */

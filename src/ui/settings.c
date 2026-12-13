@@ -1,6 +1,7 @@
 /* The settings (settings.h): their table, the values in use, the core's copy and what a change
  * does. The keys are Winc's where it has the same setting (crates/winc-config, Apache-2.0). */
 #include "ui/settings.h"
+#include "proto/link.h"
 #include "ui/ui_internal.h"
 #include "ui/lang/tr.h"
 #include "os/locale.h"
@@ -86,7 +87,8 @@ static ui_pref_def defs[PREF_COUNT] = {   /* const but for init: the self tests'
 static struct {
     int value[PREF_COUNT];
     bool loaded;            /* the core's copy came at least once */
-    int sent;               /* CMD_SETTINGS_SET sent so far (their seq) */
+    int sent;               /* CMD_SETTINGS_SET sent so far to this computer's core (their seq) */
+    int sent_env;           /* batch 9: ... to the current remote environment's (0 again with each one) */
     int applied[PREF_COUNT];   /* what ui_settings_frame last applied; -1 never */
     ui_font_pref font[PREF_COUNT];   /* a PREF_FONT's value */
     int font_ver[PREF_COUNT], font_applied[PREF_COUNT];   /* changed, and applied, at these counts */
@@ -104,7 +106,21 @@ static const unsigned char env_scope[PREF_COUNT] = {
 };
 
 int ui_pref_scope(int p) { return p >= 0 && p < PREF_COUNT && env_scope[p] ? PREF_SCOPE_ENV : PREF_SCOPE_CLIENT; }
-int ui_pref_text_scope(int t) { (void)t; return PREF_SCOPE_ENV; }   /* worktrees, the shell, translation, what YCode still asks */
+int ui_pref_text_scope(int t) { (void)t; return PREF_SCOPE_ENV; }
+
+int ui_pref_key_scope(const char *key);
+/* batch 9: a change to the core whose setting it is: this computer's to its own core, the environment's to the current
+ * one's (the same core while the current environment is this computer) */
+static void send_setting(const char *key, const char *json) {
+    yc_msg *m = yc_msg_new(CMD_SETTINGS_SET);
+    m->s1 = yc_strdup(key);
+    m->s2 = json ? yc_strdup(json) : NULL;
+    if (yc_link_remote_on() && ui_pref_key_scope(key) == PREF_SCOPE_ENV) { m->seq = ++S.sent_env; yc_core_send(m); }
+    else { m->seq = ++S.sent; yc_home_send(m); }
+}
+
+/* a remote environment became current, or the home again: its settings' answers counted from nothing */
+void ui_settings_env_switched(void) { S.sent_env = 0; }   /* worktrees, the shell, translation, what YCode still asks */
 
 int ui_pref_key_scope(const char *key) {
     if (!key) return PREF_SCOPE_ENV;
@@ -181,14 +197,14 @@ static void send(int p) {
             text = yyjson_mut_write(doc, 0, NULL);
             yyjson_mut_doc_free(doc);
         }
-        ui_cmd(CMD_SETTINGS_SET, 0, 0, d->key, text, 0, ++S.sent);
+        send_setting(d->key, text);
         free(text);
         return;
     }
     if (d->kind == PREF_SWITCH) yc_snprintf(json, sizeof json, "%s", v ? "true" : "false");
     else if (d->kind == PREF_CHOICE) yc_snprintf(json, sizeof json, "\"%s\"", d->values[v]);
     else yc_snprintf(json, sizeof json, "%d", v);
-    ui_cmd(CMD_SETTINGS_SET, 0, 0, d->key, v == d->dflt ? NULL : json, 0, ++S.sent);
+    send_setting(d->key, v == d->dflt ? NULL : json);
 }
 
 void ui_pref_set(int p, int value) {
@@ -282,7 +298,7 @@ void ui_pref_set_theme(bool dark, const char *id) {
 /* a setting that is not in the table (F4's "keys.bindings": an object), its JSON as it is; "{}" or NULL back to none */
 void ui_pref_set_json(const char *key, const char *json) {
     init();
-    ui_cmd(CMD_SETTINGS_SET, 0, 0, key, json && strcmp(json, "{}") ? json : NULL, 0, ++S.sent);
+    send_setting(key, json && strcmp(json, "{}") ? json : NULL);
 }
 
 static const char *const text_keys[PREF_TEXTS] = { "worktree.location", "worktree.branchPrefix", "terminal.shell", "translation.agent",
@@ -304,30 +320,36 @@ void ui_pref_set_text(int which, const char *value) {
     free(j);
 }
 
-void ui_settings_received(const char *json, int seq) {
+void ui_settings_received(const char *json, int seq, bool from_home) {
     init();
+    /* batch 9: with a remote environment current, this computer's core says this computer's settings, that one's the
+     * environment's; each leaves the others as they are (only = the scope taken, -1 all) */
+    int only = !yc_link_remote_on() ? -1 : from_home ? PREF_SCOPE_CLIENT : PREF_SCOPE_ENV;
     /* an answer to a change of ours with a later one still on its way: what we have is newer */
-    if (seq && seq < S.sent) return;
+    if (seq && seq < (only == PREF_SCOPE_ENV ? S.sent_env : S.sent)) return;
     yyjson_doc *doc = json ? yyjson_read(json, strlen(json), 0) : NULL;
     yyjson_val *root = yyjson_doc_get_root(doc);
     for (int i = 0; i < PREF_COUNT; i++) {
+        if (only >= 0 && ui_pref_scope(i) != only) continue;
         yyjson_val *v = yyjson_is_obj(root) ? yyjson_obj_get(root, defs[i].key) : NULL;
         if (defs[i].kind == PREF_FONT) read_font(i, v);
         else S.value[i] = read_value(&defs[i], v);
     }
-    for (int dk = 0; dk < 2; dk++) {   /* S6: the themes chosen */
+    for (int dk = 0; dk < 2 && only != PREF_SCOPE_ENV; dk++) {   /* S6: the themes chosen */
         const char *id = yyjson_is_obj(root) ? yyjson_get_str(yyjson_obj_get(root, dk ? "ui.themeDark" : "ui.themeLight")) : NULL;
         yc_snprintf(theme_id[dk], sizeof theme_id[dk], "%s", id ? id : "");
     }
-    for (int k = 0; k < PREF_TEXTS; k++) {   /* worktree step 3's texts, the terminal's shell */
+    for (int k = 0; k < PREF_TEXTS && only != PREF_SCOPE_CLIENT; k++) {   /* worktree step 3's texts, the terminal's shell */
         const char *v = yyjson_is_obj(root) ? yyjson_get_str(yyjson_obj_get(root, text_keys[k])) : NULL;
         yc_snprintf(text_val[k], sizeof text_val[k], "%s", v ? v : "");
     }
-    yyjson_val *kb = yyjson_is_obj(root) ? yyjson_obj_get(root, "keys.bindings") : NULL;   /* F4: the person's shortcuts */
-    size_t kn = 0;
-    char *kj = kb ? yyjson_val_write(kb, 0, &kn) : NULL;
-    ui_keys_load(kj, kn);
-    free(kj);
+    if (only != PREF_SCOPE_ENV) {
+        yyjson_val *kb = yyjson_is_obj(root) ? yyjson_obj_get(root, "keys.bindings") : NULL;   /* F4: the person's shortcuts */
+        size_t kn = 0;
+        char *kj = kb ? yyjson_val_write(kb, 0, &kn) : NULL;
+        ui_keys_load(kj, kn);
+        free(kj);
+    }
     yyjson_doc_free(doc);
     S.loaded = true;
     apply_values();

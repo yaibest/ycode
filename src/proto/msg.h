@@ -622,6 +622,7 @@ bool yc_queue_push(yc_queue *q, yc_msg *m);
 /* Takes every queued message, oldest first; NULL when empty. */
 yc_msg *yc_queue_take_all(yc_queue *q);
 void yc_queue_get_stats(yc_queue *q, yc_queue_stats *out);
+void yc_queue_free(yc_queue *q);   /* what it holds freed with it (no other thread may use it any more) */
 size_t yc_msg_bytes(const yc_msg *m);   /* its strings' bytes (EV_TERM_DATA and the like: i1 for s1) */
 
 #endif

@@ -2692,6 +2692,18 @@ else
         then echo "ok    remote: a turn on the core with no window (ycoded) through the bridge"
         else echo "FAIL  remote: a turn on ycoded"; tail -3 <<<"$out"; keep_out $LINENO; fail=1; fi
     else echo "skip  remote: ycoded not built"; fi
+    # the window switching environments (remote.md "单窗口，窗口内切换环境"; plan 09 step 1): a fake ssh runs the bridge on a
+    # data folder of its own with a project there; switched to, back to this computer and to it again: each one's tabs
+    # restored, the file shown is that machine's, this computer's settings the same in both. Shots envswitch-*
+    fresh
+    ED="$WORK/envsw" && rm -rf "$ED" && mkdir -p "$ED/rdata" "$ED/rproj"
+    (cd "$ED/rproj" && echo "# rproj" > README.md && echo remote > REMOTE.md && git init -q && git add . && git -c user.email=t@t -c user.name=t commit -qm init)
+    cp "$WORK/data/agents.json" "$ED/rdata/" 2>/dev/null
+    printf '#!/bin/sh\nexec env YCODE_DATA_DIR="%s" YCODE_CORE_LINGER=5 "%s" --bridge\n' "$ED/rdata" "$BIN" > "$ED/ssh"
+    chmod +x "$ED/ssh"
+    printf 'hello t\nsendf CMD_ADD_PROJECT s1=%s\nexpect EV_PROJECT 10000\n' "$ED/rproj" | "$WC" --spawn "$ED/ssh" >/dev/null 2>&1
+    run "remote: switching environments in the window" YCODE_SSH="$ED/ssh" YCODE_SELFTEST_ENVSWITCH=fake-host
+    grep -q "selftest: envswitch local_tab=1 remote_tab=1 home_kept=1 settings_kept=1" <<<"$LAST" && echo "ok    remote: each environment's tabs, this computer's settings in both" || { echo "FAIL  remote: environment switch"; grep "envswitch" <<<"$LAST" | head -3; fail=1; }
 fi
 
 #@ group 28

@@ -132,6 +132,8 @@ static void c_usage(cui_ctx *ui) { (void)ui; ui_usage_page_part(0); ui_settings_
 static void c_caret_off(cui_ctx *ui) { (void)ui; ui_pref_set(PREF_CARET, 0); }
 static void c_caret_snappy(cui_ctx *ui) { (void)ui; ui_pref_set(PREF_CARET, 1); }
 static void c_caret_gliding(cui_ctx *ui) { (void)ui; ui_pref_set(PREF_CARET, 2); }
+static void c_env_switch(cui_ctx *ui) { (void)ui; ui_env_open_list(); }      /* batch 9 */
+static void c_env_connect(cui_ctx *ui) { (void)ui; ui_env_open_connect(); }
 static void c_agents(cui_ctx *ui) { (void)ui; ui_cmd(CMD_REFRESH_AGENTS, 0, 0, NULL, NULL, 0, 0); }
 
 enum { MG_NONE, MG_FILE, MG_EDIT, MG_VIEW, MG_GO, MG_THREAD, MG_COUNT };   /* the macOS menu each is in (L7; ui_menubar_frame) */
@@ -187,6 +189,8 @@ static const struct { int name; int keys; void (*run)(cui_ctx *); int group; } c
     { TR_cmd_zoom_reset, UI_K_ZOOM_RESET, c_zoom_reset, MG_VIEW },
     { TR_cmd_usage, UI_K_NONE, c_usage, MG_VIEW },
     { TR_cmd_agents, UI_K_NONE, c_agents, MG_THREAD },
+    { TR_cmd_env_switch, UI_K_NONE, c_env_switch, MG_FILE },
+    { TR_cmd_env_connect, UI_K_NONE, c_env_connect, MG_FILE },
 };
 #define NCOMMANDS ((int)(sizeof commands / sizeof commands[0]))
 

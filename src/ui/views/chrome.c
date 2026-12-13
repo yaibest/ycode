@@ -9,6 +9,7 @@
  *   toggle        28 x 28, 10 right of the window buttons (macOS), y 12
  *   view switch   3 segments of 28 x 22 in a 26 high track, 8 from the card's right edge */
 #include "ui/ui_internal.h"
+#include "ui/env.h"
 #include "ui/layout/split.h"
 #include "ui/res.h"
 #include <yyjson.h>
@@ -751,6 +752,8 @@ static void status_bar(cui_ctx *ui) {
     if (t && t->root != sroot) t = NULL;
     ui_project *pr = model_root_project(sroot);
     const char *branch = model_root_branch(sroot);
+    const struct ui_env *env = ui_env_now();   /* batch 9: the remote environment shown, first */
+    if (env) TRF(s.crumbs[s.ncrumbs++], sizeof s.crumbs[0], env_remote_status, TS("name", env->name));
     if (pr) yc_snprintf(s.crumbs[s.ncrumbs++], sizeof s.crumbs[0], "%s", pr->name);
     ui_doc_status d;
     int busy = 0;   /* the design's first item on the right, whatever the tab: the agents running anywhere */

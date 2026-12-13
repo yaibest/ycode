@@ -118,6 +118,15 @@ static void drop_parked(int i) {   /* a parked document, closed (its edits to it
     nparked--;
 }
 
+/* batch 9: another environment current: every document closed, unsaved edits to its backup on the old one's core (the
+ * link is still the old one's when this runs: ui/env.c) -- a root's id on another core is another folder */
+void ui_editor_forget_all(void) {
+    ed_doc *was = ed;
+    for (int i = 0; i < YC_EDITORS; i++) { ed = &eds[i]; if (D.text) evict_doc(); }
+    ed = was;
+    while (nparked) drop_parked(nparked - 1);
+}
+
 /* the parked one to make room: the oldest clean one, else the oldest */
 static int park_victim(void) {
     for (int i = 0; i < nparked; i++) {

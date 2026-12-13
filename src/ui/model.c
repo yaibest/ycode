@@ -2,6 +2,7 @@
 #include "ui/model.h"
 #include "proto/link.h"
 #include "proto/route.h"
+#include "ui/env.h"
 #include "ui/term/term.h"
 #include "proto/items.h"
 #include "ui/res.h"
@@ -1559,6 +1560,43 @@ static void thread_reorder(ui_thread *t, bool fresh) {
     M.threads[to] = t;
 }
 
+/* EV_ENVS: the environments this computer knows (msg.h) */
+static void envs_read(const char *json) {
+    yyjson_doc *d = json ? yyjson_read(json, strlen(json), 0) : NULL;
+    size_t i, max;
+    yyjson_val *o;
+    M.nenvs = 0;
+    yyjson_arr_foreach(yyjson_doc_get_root(d), i, max, o) {
+        if (M.nenvs >= YC_ENVS || !yyjson_is_obj(o)) continue;
+        struct ui_env *e = &M.envs[M.nenvs++];
+        memset(e, 0, sizeof *e);
+        const char *v;
+        if ((v = js(o, "id"))) yc_snprintf(e->id, sizeof e->id, "%s", v);
+        if ((v = js(o, "name"))) yc_snprintf(e->name, sizeof e->name, "%s", v);
+        if ((v = js(o, "route"))) yc_snprintf(e->route, sizeof e->route, "%s", v);
+        if ((v = js(o, "machine"))) yc_snprintf(e->machine, sizeof e->machine, "%s", v);
+        if ((v = js(o, "last_route"))) yc_snprintf(e->last_route, sizeof e->last_route, "%s", v);
+        e->last_at = yyjson_get_sint(yyjson_obj_get(o, "last_at"));
+    }
+    yyjson_doc_free(d);
+    ui_env_listed();
+}
+
+/* batch 9: the old environment's read model gone, as if its core had said each was gone (the views let go of theirs) */
+void model_forget_all(void) {
+    while (M.nsubs) { yc_msg g = { .kind = EV_THREAD_GONE, .thread = M.subs[M.nsubs - 1]->id }; model_apply(&g); }
+    while (M.nthreads) {
+        int before = M.nthreads;
+        yc_msg g = { .kind = EV_THREAD_GONE, .thread = M.threads[M.nthreads - 1]->id };
+        model_apply(&g);
+        if (M.nthreads == before) { th_drop(M.threads[M.nthreads - 1]->id); free_thread(M.threads[M.nthreads - 1]); M.nthreads--; }
+    }
+    while (M.nprojects) { yc_msg g = { .kind = EV_PROJECT_GONE, .project = M.projects[M.nprojects - 1].id }; model_apply(&g); }
+    while (M.nbots) { yc_msg g = { .kind = EV_BOT_GONE, .ver = (uint64_t)M.bots[M.nbots - 1].id }; model_apply(&g); }
+    M.selected = 0;
+    M.draft_project = 0;
+}
+
 /* EV_HELLO's s1 (proto/msg.h): which machine the core is on, its paths' ways, its clock (batch 9) */
 static void hello_about(const yc_msg *m) {
     M.core.remote = false;
@@ -1584,6 +1622,7 @@ static void hello_about(const yc_msg *m) {
     }
     yyjson_doc_free(d);
     if (m->base) M.core.clock_skew = (double)m->base / 1000.0 - yc_now();
+    if (!yc_link_remote_on()) yc_snprintf(M.home_machine, sizeof M.home_machine, "%s", M.core.machine);
 }
 
 void model_apply(yc_msg *m) {
@@ -1856,13 +1895,15 @@ void model_apply(yc_msg *m) {
         uint64_t was = ui_res_epoch();
         ui_res_apply(m);
         hello_about(m);
+        if (yc_link_remote_on() && m->from != YC_FROM_HOME) ui_env_hello();   /* batch 9: its identity checked, its window's state asked for */
+        else if (!yc_link_remote_on()) ui_session_unhold();   /* (its state, when it had one, came before: EV_UI_STATE) */
         /* J50: a new core counts its items' versions from 1 again: what this window holds of before keeps its content but
          * not its version, or the new core's (an approval it found expired, a tool it found cut off) would lose to it */
         if (was && m->ver != was)
             for (int i = 0; i < M.nthreads; i++)
                 for (int k = 0; k < M.threads[i]->nitems; k++) M.threads[i]->items[k].ver = 0;
         /* a core that worked on with no window (it ran before this one came): said once, the first time */
-        if (m->i3 > 0 && yc_link_state() != YC_LINK_LOCAL && !ui_pref(PREF_BG_TOLD)) {
+        if (m->i3 > 0 && yc_link_state() != YC_LINK_LOCAL && !M.core.remote && !ui_pref(PREF_BG_TOLD)) {   /* (this computer's core only) */
             yc_replace(&M.toast_text, TR(app_background_note));
             M.toast_tone = 0;
             ui_pref_set(PREF_BG_TOLD, 1);
@@ -1906,8 +1947,12 @@ void model_apply(yc_msg *m) {
         break;
     case EV_FILE_OP: ui_files_op_done(m->thread, m->i1, m->i2 != 0, m->s1, m->s2); break;
     case EV_REPLACED: ui_search_replaced(m); break;
-    case EV_UI_STATE: ui_session_restore(m->s1); break;
-    case EV_SETTINGS: ui_settings_received(m->s1, m->seq); break;
+    case EV_UI_STATE:   /* batch 9: a remote environment's is kept by this computer's core (s2 its id); the remote core's own is not ours */
+        if (m->s2 && *m->s2) { if (!strcmp(m->s2, M.env)) ui_session_restore(m->s1); }
+        else if (!yc_link_remote_on()) ui_session_restore(m->s1);
+        break;
+    case EV_ENVS: envs_read(m->s1); break;
+    case EV_SETTINGS: ui_settings_received(m->s1, m->seq, m->from == YC_FROM_HOME); break;
     case EV_ATTACHED: ui_composer_attached(m->thread, m->project, m->seq, m->s1, m->s2); break;
     case EV_TERM_DATA: {   /* thread: the root whose shell it is (msg.h) */
         term_feed(m->thread, m->i3, m->seq, m->ver, m->s1, (size_t)m->i1);

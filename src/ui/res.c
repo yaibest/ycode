@@ -403,6 +403,24 @@ void ui_res_reconnected(bool new_epoch) {
     st.reconnects++;
 }
 
+/* batch 9: another environment current: the old core told the keys are let go of (on the link still current), and every
+ * copy dropped -- the same key is another thing on another core (a root's id) -- the keys kept, idle, to be asked for
+ * again on the new link */
+void ui_res_switch(void) {
+    for (ui_res *r = list; r; r = r->next) {
+        if (r->subscribed) send_key(CMD_UNSUB, r, 0, 0);
+        if (r->blob && kinds[r->key.kind].dropped) kinds[r->key.kind].dropped(r);
+        drop_data(r);
+        free((char *)r->error);
+        r->error = NULL;
+        r->state = RS_IDLE;
+        r->subscribed = r->refreshing = r->retrying = r->fresh_next = r->refetch_next = false;
+        r->asked_at = r->loading_since = 0;
+        r->sent_prio = 0;
+    }
+    epoch = 0;
+}
+
 int ui_res_hello_pid;   /* main.c: this process's id, for the tray's "Restart the window" (core/clients.c) */
 
 void ui_res_hello(void) {

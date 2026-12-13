@@ -111,6 +111,13 @@ yc_msg *yc_queue_take_all(yc_queue *q) {
     return h;
 }
 
+void yc_queue_free(yc_queue *q) {
+    if (!q) return;
+    for (yc_msg *m = yc_queue_take_all(q), *n; m; m = n) { n = m->next; yc_msg_free(m); }
+    uv_mutex_destroy(&q->lock);
+    free(q);
+}
+
 void yc_queue_get_stats(yc_queue *q, yc_queue_stats *out) {
     uv_mutex_lock(&q->lock);
     *out = q->st;

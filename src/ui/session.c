@@ -20,6 +20,7 @@
  * Back and forward (⌃- / ⌃⇧- on macOS, Alt+← / Alt+→ elsewhere, the title bar's ‹ ›): the tabs
  * the window showed, in order, across roots; going back to one in another root brings that root's
  * state back first. Not kept across runs. */
+#include "proto/link.h"
 #include "ui/ui_internal.h"
 #include "ui/res.h"
 #include <stdlib.h>
@@ -46,6 +47,8 @@ static struct {
     place seen;           /* C: the panel's tab last frame, and the root then: a tab another root brought is not a step */
     int64_t seen_root;
 } S;
+static bool held;   /* batch 9: another environment just current, its state not restored yet: nothing saved meanwhile (the
+                     * empty window would be kept as its state) */
 
 /* the folds kept across runs: each view's flags as an array of bools, the projects folded by their folders */
 typedef int (*folds_fn)(bool **out, int cap);
@@ -439,7 +442,12 @@ bool ui_nav_can_forward(void) { return S.pos + 1 < S.nhist; }
 /* ---- saving ---- */
 
 static void send(char *json) {
-    ui_cmd(CMD_UI_STATE_SAVE, 0, 0, json, NULL, 0, 0);
+    if (M.env[0]) {   /* batch 9: a remote environment's window state is this computer's to keep */
+        yc_msg *m = yc_msg_new(CMD_UI_STATE_SAVE);
+        m->s1 = yc_strdup(json);
+        m->s2 = yc_strdup(M.env);
+        yc_home_send(m);
+    } else ui_cmd(CMD_UI_STATE_SAVE, 0, 0, json, NULL, 0, 0);
     free(S.saved);
     S.saved = json;
 }
@@ -461,6 +469,7 @@ static void note_shown(void) {
 }
 
 void ui_session_frame(cui_ctx *ui) {
+    if (held) return;
     switch_root(true);
     if (ui_lay()->focus_last) note_shown();
     hist_note();
@@ -474,6 +483,7 @@ void ui_session_frame(cui_ctx *ui) {
 }
 
 void ui_session_flush(void) {
+    if (held) return;
     char *json = state_json();
     if (json && (!S.saved || strcmp(S.saved, json))) send(json);
     else free(json);
@@ -497,12 +507,33 @@ void ui_session_prefetch(void) {
     ui_res_frame_end(0);   /* subscribed now; the first frame's clock starts after */
 }
 
+static bool restored;
+void ui_session_unhold(void) { held = false; }
+
+/* batch 9: another environment current: its tabs closed, the next state restored is its own */
+void ui_session_reset(void) {
+    while (M.ntabs) ui_tab_close(M.ntabs - 1);
+    M.active_tab = -1;
+    restored = false;
+    free(S.saved);
+    S.saved = NULL;
+    while (S.nhist) place_free(&S.hist[--S.nhist]);
+    S.pos = 0;
+    for (int i = 0; i < S.nkept; i++) { free(S.kept[i].path); free(S.kept[i].json); }   /* the other roots' states were the old one's */
+    S.nkept = 0;
+    S.root = 0;   /* the new one's first root becomes the live one (switch_root) */
+    held = true;
+    S.noted_page = S.seen_root = 0;
+    place_free(&S.seen);
+    memset(&S.seen, 0, sizeof S.seen);
+}
+
 void ui_session_restore(const char *json) {
     /* once a run: the core greets every connection with it (yc_greet), a reconnect too (a core restarted, a new
      * build's), and restoring again put the saved tabs beside the live ones, twice as many each time */
-    static bool restored;
     if (restored) return;
     restored = true;
+    held = false;
     yyjson_doc *d = json ? yyjson_read(json, strlen(json), 0) : NULL;
     yyjson_val *root = d ? yyjson_doc_get_root(d) : NULL;
     if (!yyjson_is_obj(root)) { yyjson_doc_free(d); return; }

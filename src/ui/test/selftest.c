@@ -4,6 +4,7 @@
 #include "ui/model.h"
 #include "ui/term/term.h"
 #include "ui/res.h"
+#include "ui/env.h"
 #include "os/proc.h"
 #include "media/image.h"
 #include "ui/ui_internal.h"
@@ -437,6 +438,81 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
         } else if (phase < 4 && yc_now() - S.t0 > 120) { fprintf(stderr, "selftest: update timeout in phase %d (%s)\n", phase, st); shot("update-timeout"); phase = 4; next(99); }
         else if (phase < 4 && !strcmp(st, "failed")) { fprintf(stderr, "selftest: update failed\n"); shot("update-failed"); phase = 4; next(99); }
         if (phase < 4) return;
+    }
+    if (getenv("YCODE_SELFTEST_ENVSWITCH") && S.step >= 1) {
+        /* batch 9 (docs/design/remote/remote.md "单窗口，窗口内切换环境"): a remote environment by SSH (YCODE_SSH: a fake ssh
+         * running `ycode --bridge` on a data folder of its own, a project there), switched to and back: each one's tabs
+         * restored, this computer's link not reconnected, this computer's settings the same in both */
+        static int phase;
+        static double at;
+        static int64_t local_root;
+        static unsigned long reconnects0;
+        static int size0, local_tab, remote_tab, settings_kept = 1;
+        static char local_path[1024], remote_env[24];
+        ui_res_stats rs;
+        ui_res_get_stats(&rs);
+        if (!at) at = yc_now();
+        const ui_project *p0 = M.nprojects ? &M.projects[0] : NULL;
+        if (phase == 0 && p0 && yc_now() - at > 1.0) {
+            local_root = p0->root;
+            yc_snprintf(local_path, sizeof local_path, "%s", p0->path ? p0->path : "");
+            ui_tab_open_file(local_root, "README.md", false);
+            size0 = ui_pref(PREF_CODE_SIZE);
+            reconnects0 = rs.reconnects;
+            phase = 1; at = yc_now();
+        } else if (phase == 1 && yc_now() - at > 1.2) {   /* (its state saved meanwhile) */
+            ui_env_add("fake remote", getenv("YCODE_SELFTEST_ENVSWITCH"), true);
+            phase = 2; at = yc_now();
+        } else if (phase == 2 && M.env[0] && yc_link_state() == YC_LINK_UP && M.core.remote && M.nprojects && yc_now() - at > 0.5) {
+            bool other = M.projects[0].path && strcmp(M.projects[0].path, local_path);
+            fprintf(stderr, "selftest: envswitch remote up=1 other_project=%d tabs=%d home=%s machine=%s\n", other, M.ntabs, M.core.home ? M.core.home : "-", M.core.machine);
+            if (!other || M.ntabs) { shot("envswitch-fail"); next(99); return; }
+            yc_snprintf(remote_env, sizeof remote_env, "%s", M.env);
+            ui_tab_open_file(M.projects[0].root, "REMOTE.md", false);
+            phase = 3; at = yc_now();
+        } else if (phase == 3 && yc_now() - at > 1.5) {
+            char first[256] = "";
+            bool drew = ui_editor_test_drew(ui, "REMOTE.md", first, sizeof first);   /* the remote file's text, not this computer's */
+            fprintf(stderr, "selftest: envswitch remote_file drew=%d first=%s\n", drew, first);
+            shot("envswitch-remote");
+            if (strncmp(first, "remote", 6)) { next(99); phase = 8; return; }
+            phase = 31;
+        } else if (phase == 31 && !S.shot_pending) {
+            ui_env_switch(NULL);
+            phase = 4; at = yc_now();
+        } else if (phase == 4 && !M.env[0] && M.nprojects && M.ntabs && yc_now() - at > 0.5) {
+            ui_tab *tb = ui_tab_active();
+            local_tab = tb && tb->path && !strcmp(tb->path, "README.md") && M.projects[0].path && !strcmp(M.projects[0].path, local_path);
+            settings_kept &= ui_pref(PREF_CODE_SIZE) == size0;
+            fprintf(stderr, "selftest: envswitch back home tab=%d\n", local_tab);
+            shot("envswitch-home");
+            ui_pref_set(PREF_CODE_SIZE, size0 + 1);   /* this computer's: the same in the remote one */
+            phase = 5; at = yc_now();
+        } else if (phase == 5 && yc_now() - at > 1.0) {
+            ui_env_switch(remote_env);
+            phase = 6; at = yc_now();
+        } else if (phase == 6 && M.env[0] && yc_link_state() == YC_LINK_UP && M.nprojects && M.ntabs && yc_now() - at > 0.5) {
+            ui_tab *tb = ui_tab_active();
+            remote_tab = tb && tb->path && !strcmp(tb->path, "REMOTE.md");
+            settings_kept &= ui_pref(PREF_CODE_SIZE) == size0 + 1;
+            ui_res_get_stats(&rs);
+            fprintf(stderr, "selftest: envswitch local_tab=%d remote_tab=%d home_kept=%d settings_kept=%d switches=%lu\n", local_tab, remote_tab,
+                    yc_link_remote_on() && rs.reconnects == reconnects0, settings_kept, ui_env_switches());
+            ui_pref_set(PREF_CODE_SIZE, size0);
+            ui_env_switch(NULL);
+            phase = 7; at = yc_now();
+        } else if (phase == 7 && !M.env[0] && yc_now() - at > 1.0) {
+            phase = 8;
+            next(local_tab && remote_tab && settings_kept ? 51 : 99);
+        } else if (phase < 7 && yc_now() - at > 30) {
+            char st[256]; bool failed = false;
+            ui_env_status(st, sizeof st, &failed);
+            fprintf(stderr, "selftest: envswitch timeout in phase %d (link %d, %s%s)\n", phase, yc_link_state(), st, failed ? ", failed" : "");
+            shot("envswitch-timeout");
+            phase = 8;
+            next(99);
+        }
+        if (phase < 8) return;
     }
     /* the whole run's limit: tests/run.sh sets a short one (YCODE_SELFTEST_TIMEOUT), a real agent's turns take minutes */
     double limit = getenv("YCODE_SELFTEST_TIMEOUT") ? atof(getenv("YCODE_SELFTEST_TIMEOUT")) : 600;

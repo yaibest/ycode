@@ -46,6 +46,13 @@ yc_msg *yc_core_take_events(void);       /* core -> UI; a list linked by next, o
 void yc_core_queue_stats(yc_queue_stats *events, yc_queue_stats *commands);   /* either may be NULL */
 int yc_link_state(void);                 /* YC_LINK_* */
 void yc_link_end_core(void);             /* a socket link: the core that does not answer ended (its pid), another started */
+/* batch 9: the current environment's link when it is a remote one (the home link stays: link.c). yc_core_send goes to it,
+ * yc_core_take_events is its events and the home's that are this computer's (marked from = YC_FROM_HOME) */
+#define YC_FROM_HOME 0x80000000u
+bool yc_link_remote_start(const yc_link_impl *r);   /* started (a previous one stopped first); false: it could not */
+void yc_link_remote_stop(void);                     /* the remote one ended: the home is current again */
+bool yc_link_remote_on(void);
+void yc_home_send(yc_msg *cmd);                     /* to this computer's core, whichever environment is current */
 int yc_core_serve(void);                 /* core/core.c: `ycode --core`, a core of its own process; its exit status */
 int yc_bridge_main(void);                /* core/remote/bridge.c: `ycode --bridge`, what an SSH client runs on the host; its exit status */
 

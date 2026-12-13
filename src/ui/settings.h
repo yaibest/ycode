@@ -124,7 +124,8 @@ const ui_font_pref *ui_pref_font(int p);   /* a PREF_FONT's; family "" none chos
 void ui_pref_set_font(int p, const char *family, const char *path, int face);   /* family NULL or "": none */
 bool ui_pref_changed(int p);             /* not its default */
 
-void ui_settings_received(const char *json, int seq);   /* EV_SETTINGS */
+void ui_settings_received(const char *json, int seq, bool from_home);   /* EV_SETTINGS (from_home: from this computer's core while a remote environment is current) */
+void ui_settings_env_switched(void);   /* batch 9: another environment current: its answers counted afresh */
 void ui_settings_frame(cui_ctx *ui);     /* each frame before the window: applies what changed (theme, motion) */
 
 /* the settings window (views/settingsview.c) */

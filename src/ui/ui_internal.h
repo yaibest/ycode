@@ -2,6 +2,8 @@
  *
  *   main.c        the frame loop: events from the core, then the view; `--core` runs the core instead (no window)
  *   link_socket.c the link to a core of its own process (proto/link.h): its connection, starting it, reconnecting
+ *   link_ssh.c    batch 9: the link to a remote environment's core by ssh and its bridge (ui/link_ssh.h)
+ *   env.c         batch 9: the window's current environment: switching (the home link kept), identity, the directory's commands
  *   model.c       the read model, built from core events
  *   res.c         the copies of resources the views use (res.h): subscribed while used, kept a while after
  *   actions.c     user actions that become core commands, and the dialogs they open
@@ -37,6 +39,7 @@
  *     sidebar.c   the sidebar: the project button, then the view (files, search, git), the threads panel at its foot
  *     threadpage.c  C's thread page: the conversation in the middle, the root's panel beside it (tabs, views, launcher)
  *     importview.c  "Import sessions": Claude Code's and Codex's own sessions (RK_IMPORTS), made threads
+ *     envview.c     batch 9: the environments: switching, connecting by SSH, one that cannot be reached
  *     history.c     a file's merge conflicts resolved; the recent commits and one's patch (F7)
  *     bots.c        bots: the dialog that makes one, its draft opened once its folder is there; its automations; the tray started
  *     botchannels.c a bot's channels in its settings: Telegram's token, state, owner to confirm, members, access asked for
@@ -264,6 +267,12 @@ void ui_session_flush(void);                     /* on quit */
 size_t ui_drain_most(void);                      /* main.c: the most core events one frame applied (the drain's budget) */
 double ui_frame_slowest(bool reset);             /* main.c: the longest frame build (seconds) since the last reset */
 void ui_session_restore(const char *json);       /* EV_UI_STATE */
+void ui_env_open_list(void);                     /* views/envview.c (batch 9): the environments to switch to */
+void ui_env_open_connect(void);                  /* ... a new one by SSH */
+void ui_env_dialogs(cui_ctx *ui);
+void ui_env_banner_text(char *out, size_t cap);  /* the connecting strip's words */
+void ui_session_unhold(void);                    /* batch 9: the new environment's state restored, or it had none: saving again */
+void ui_session_reset(void);                     /* batch 9: another environment current: tabs closed, the next state restored */
 void ui_session_prefetch(void);                  /* main.c, before the window: the restored window's first data asked for */
 int64_t ui_session_root(void);                   /* the root whose tabs and panes are live (model_current_root's, as of the last frame) */
 bool ui_nav_back(void);                          /* the tab shown before, in whichever root: false none */
@@ -713,6 +722,7 @@ void ui_editor_follow_disk(int64_t root, const char *path);   /* a preview only:
 void ui_editor_disk_bar(cui_ctx *ui, int64_t root, const char *path);   /* a preview only: its document's conflict with the disk, if any */
 void ui_editor_use(int slot);
 void ui_editor_frame_begin(void);
+void ui_editor_forget_all(void);       /* batch 9: another environment current: every document closed (edits to backups) */
 void ui_editor_flush_backups(void);   /* main.c, on quit */   /* main.c, each frame: the keyboard only for editors drawn again */       /* the editor the calls below are for: each pane that shows a file has one */
 int ui_editor_slot(void);
 void ui_editor_release(int slot);   /* its pane closed */

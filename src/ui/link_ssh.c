@@ -1,0 +1,464 @@
+/* The link to a remote environment's core by SSH (proto/link.h; docs/design/remote/remote.md "SSH", transport.md
+ * "会话层"): a transport thread with a libuv loop of its own runs the system's `ssh -T <target> -- <bridge>` (the person's
+ * ssh config, agent, jump hosts, known_hosts and keys as they are), finds the bridge's line in what its standard output
+ * brings (proto/bridgeline.h: a shell's start-up text before it is dropped, up to YC_BRIDGE_JUNK_MAX), sends the UI's
+ * hello with the token the line gave, and from then on speaks frames over ssh's standard input and output, as
+ * ui/link_socket.c does over a socket.
+ *
+ * One owner of retrying (remote.md "重试只有一个主人"): ssh ending or not answering (no frame for SSH_DEAD although
+ * pinged each SSH_PING) is a link down; it is started again after a backoff with jitter (0, 0.5, 1, 2, 5, 10, 30 s, back
+ * to the start once up for SSH_STEADY). A refused login or protocols that do not meet are not tried again: the link is
+ * FAILED with that step's own words (yc_link_ssh_status). While down, commands are dropped and counted (the UI says the
+ * thing was not done; the resource registry subscribes again itself), as with a socket.
+ *
+ * The program is YCODE_SSH (a test's fake ssh) or `ssh`; the bridge on the host is the environment's own command when
+ * it has one, else this build's under ~/.ycode/bin/<build number>/, else a ycoded or ycode on the host's PATH. A
+ * password or a host key to confirm: ssh asks through SSH_ASKPASS, this program as `--askpass` (ui/askpass.c), whose
+ * question the window shows as a dialog. */
+#include "base/util.h"
+#include "proto/bridgeline.h"
+#include "proto/link.h"
+#include "proto/wire.h"
+#include "os/daemon.h"
+#include "ui/link_ssh.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <uv.h>
+
+#define SSH_PING 15000          /* ms between pings to a remote core (transport.md "保活"); YCODE_LINK_PING_MS in tests */
+#define SSH_DEAD 45.0           /* seconds with no frame although pinged: the connection is gone (ssh ended, the link down) */
+#define SSH_STEADY 30.0         /* seconds up before the backoff starts again from 0 */
+#define SSH_SEND_MAX (32u << 20)   /* bytes written to ssh and not yet taken: past it the connection is given up (started again) */
+#define SSH_ERR_MAX 2048        /* ssh's standard error kept (its last words), for the step that failed */
+#define SSH_HELD_MAX 4096       /* commands sent before the first connection, held for it; past it the oldest goes */
+static const double BACKOFF[] = { 0, 0.5, 1, 2, 5, 10, 30 };
+
+static struct {
+    uv_thread_t thread;
+    bool thread_on;
+    uv_loop_t loop;
+    uv_async_t wake_tx, quit;
+    uv_process_t proc;
+    uv_pipe_t in, out, err;        /* ssh's standard input (we write), output and error (we read) */
+    uv_timer_t retry, ping;
+    bool proc_on, quitting, ever_up, found, failed, bye;
+    int open_handles;              /* of proc, in, out, err: started again once all are closed */
+    char banner[YC_BRIDGE_JUNK_MAX + YC_BRIDGE_LINE_MAX];
+    size_t nbanner;
+    yc_bridge_hello hello_line;
+    yc_wire_reader rd;
+    yc_queue *in_q, *out_q;
+    yc_wake_fn wake;
+    yc_msg *hello;                 /* the UI's: sent on each connection, with the line's token */
+    yc_msg *held, *held_tail;
+    int nheld;
+    int state;                     /* YC_LINK_* (an int: written by the transport thread, read by the UI's) */
+    double last_rx, up_since;
+    int tries;                     /* connections tried since the last steady one: the backoff's step */
+    size_t queued;
+    unsigned long dropped;
+    char target[512], command[1024];
+    uv_mutex_t lock;               /* guards status and err_tail (read by the UI thread) */
+    char status[256];              /* the step it is at, or the reason it failed */
+    char err_tail[SSH_ERR_MAX];
+    size_t nerr;
+} S;
+
+static double now_s(void) { return (double)uv_hrtime() / 1e9; }
+
+static void set_status(const char *text) {
+    uv_mutex_lock(&S.lock);
+    yc_snprintf(S.status, sizeof S.status, "%s", text);
+    uv_mutex_unlock(&S.lock);
+}
+
+void yc_link_ssh_status(char *out, size_t cap, bool *failed) {
+    uv_mutex_lock(&S.lock);
+    yc_snprintf(out, cap, "%s", S.status);
+    if (failed) *failed = S.failed;
+    uv_mutex_unlock(&S.lock);
+}
+
+static void push_event(yc_msg *m) { if (yc_queue_push(S.in_q, m) && S.wake) S.wake(); }
+
+static void link_event(int state, bool back) {
+    S.state = state;
+    yc_msg *m = yc_msg_new(EV_LINK);
+    m->i1 = state;
+    m->i2 = back;
+    push_event(m);
+}
+
+/* ---- writing ---- */
+
+typedef struct { uv_write_t w; char *data; size_t n; } wreq;
+
+static void stop_proc(void);
+
+static void on_written(uv_write_t *w, int status) {
+    wreq *r = (wreq *)w;
+    S.queued -= r->n;
+    free(r->data);
+    free(r);
+    (void)status;
+}
+
+static void write_msg(yc_msg *m) {
+    size_t n = 0;
+    char *f = yc_wire_encode(m, &n);
+    yc_msg_free(m);
+    if (!f) return;
+    wreq *r = calloc(1, sizeof *r);
+    if (!r) abort();
+    r->data = f;
+    r->n = n;
+    S.queued += n;
+    uv_buf_t b = uv_buf_init(f, (unsigned)n);
+    if (uv_write(&r->w, (uv_stream_t *)&S.in, &b, 1, on_written) != 0) { S.queued -= n; free(f); free(r); stop_proc(); return; }
+    if (S.queued > SSH_SEND_MAX) stop_proc();
+}
+
+static void send_hello(void) {
+    if (!S.hello) return;
+    yc_msg *h = yc_msg_clone(S.hello);
+    free(h->s1);
+    h->s1 = yc_strdup(S.hello_line.token);
+    free(h->s3);
+    h->s3 = yc_strdup(S.hello_line.build);
+    write_msg(h);
+}
+
+static void flush_out(void) {
+    for (yc_msg *m = yc_queue_take_all(S.out_q), *n; m; m = n) {
+        n = m->next;
+        m->next = NULL;
+        if (m->kind == CMD_QUIT || m->kind == CMD_RAISE) { yc_msg_free(m); continue; }   /* never to a remote core (remote.md "衔接") */
+        if (m->kind == CMD_HELLO) {
+            if (S.hello) yc_msg_free(S.hello);
+            S.hello = m;
+            if (S.state == YC_LINK_UP) send_hello();
+            continue;
+        }
+        if (S.state != YC_LINK_UP && !S.ever_up) {
+            if (S.nheld == SSH_HELD_MAX) { yc_msg *old = S.held; S.held = old->next; if (!S.held) S.held_tail = NULL; yc_msg_free(old); S.nheld--; S.dropped++; }
+            if (S.held_tail) S.held_tail->next = m; else S.held = m;
+            S.held_tail = m;
+            S.nheld++;
+            continue;
+        }
+        if (S.state != YC_LINK_UP) { S.dropped++; yc_msg_free(m); continue; }
+        write_msg(m);
+    }
+}
+
+static void on_wake_tx(uv_async_t *a) { (void)a; flush_out(); }
+
+/* ---- reading ---- */
+
+static void on_frame(void *u, yc_msg *m) {
+    (void)u;
+    S.last_rx = now_s();
+    if (S.state == YC_LINK_STUCK) link_event(YC_LINK_UP, false);
+    if (m->kind == EV_PONG) { push_event(m); return; }   /* (the window keeps the core's clock from it) */
+    if (m->kind == EV_HELLO && m->i1 == 0) {   /* the protocols do not meet: said, not tried again */
+        S.failed = true;
+        set_status("incompatible");
+        yc_msg_free(m);
+        stop_proc();
+        return;
+    }
+    if (m->kind == EV_BYE) { yc_msg_free(m); return; }   /* the host's complete quit is not this window's */
+    push_event(m);
+}
+
+static void on_alloc(uv_handle_t *h, size_t want, uv_buf_t *b) {
+    (void)h; (void)want;
+    static char buf[65536];
+    *b = uv_buf_init(buf, sizeof buf);
+}
+
+static void up(void) {
+    S.state = YC_LINK_UP;
+    S.last_rx = S.up_since = now_s();
+    set_status("connected");
+    send_hello();
+    for (yc_msg *m = S.held, *n; m; m = n) { n = m->next; m->next = NULL; write_msg(m); }
+    S.held = S.held_tail = NULL;
+    S.nheld = 0;
+    link_event(YC_LINK_UP, S.ever_up);   /* back after a first time: the UI subscribes again (model.c) */
+    S.ever_up = true;
+    flush_out();
+}
+
+static void on_out(uv_stream_t *s, ssize_t n, const uv_buf_t *b) {
+    (void)s;
+    if (n < 0) { stop_proc(); return; }
+    if (n == 0) return;
+    if (S.found) {
+        if (!yc_wire_read(&S.rd, b->base, (size_t)n, on_frame, NULL)) { set_status("not the core's frames"); stop_proc(); }
+        return;
+    }
+    /* before the line: kept (a shell's start-up text, then the line), looked through each time */
+    size_t room = sizeof S.banner - S.nbanner, take = (size_t)n < room ? (size_t)n : room;
+    memcpy(S.banner + S.nbanner, b->base, take);
+    S.nbanner += take;
+    size_t junk = 0, used = 0;
+    int r = yc_bridge_find(S.banner, S.nbanner, &S.hello_line, &junk, &used);
+    if (r < 0 || (r == 0 && take < (size_t)n)) { S.failed = true; set_status("no bridge"); stop_proc(); return; }
+    if (r == 0) return;
+    S.found = true;
+    up();
+    /* what came after the line in this read is frames already */
+    if (used < S.nbanner && !yc_wire_read(&S.rd, S.banner + used, S.nbanner - used, on_frame, NULL)) { stop_proc(); return; }
+    if (take < (size_t)n && !yc_wire_read(&S.rd, b->base + take, (size_t)n - take, on_frame, NULL)) stop_proc();
+}
+
+/* ssh's own words (a refused login, an unknown host): its last SSH_ERR_MAX bytes, the last line the status */
+static void on_err(uv_stream_t *s, ssize_t n, const uv_buf_t *b) {
+    (void)s;
+    if (n <= 0) return;
+    uv_mutex_lock(&S.lock);
+    for (ssize_t i = 0; i < n; i++) {
+        if (S.nerr + 1 >= sizeof S.err_tail) { memmove(S.err_tail, S.err_tail + SSH_ERR_MAX / 2, S.nerr - SSH_ERR_MAX / 2); S.nerr -= SSH_ERR_MAX / 2; }
+        S.err_tail[S.nerr++] = b->base[i];
+    }
+    S.err_tail[S.nerr] = 0;
+    uv_mutex_unlock(&S.lock);
+}
+
+/* ---- the process ---- */
+
+static void start_proc(void);
+static void on_retry(uv_timer_t *t) { (void)t; start_proc(); }
+
+static void on_handle_closed(uv_handle_t *h) {
+    (void)h;
+    if (--S.open_handles > 0) return;
+    S.proc_on = false;
+    yc_wire_reader_free(&S.rd);
+    if (S.quitting) return;
+    if (S.state == YC_LINK_UP || S.state == YC_LINK_STUCK) link_event(YC_LINK_DOWN, false);
+    else S.state = YC_LINK_DOWN;
+    /* why, in ssh's words: its last line */
+    uv_mutex_lock(&S.lock);
+    char last[256] = "";
+    char *e = S.err_tail + S.nerr;
+    while (e > S.err_tail && (e[-1] == '\n' || e[-1] == '\r')) e--;
+    char *b = e;
+    while (b > S.err_tail && b[-1] != '\n') b--;
+    yc_snprintf(last, sizeof last, "%.*s", (int)(e - b), b);
+    bool refused = strstr(S.err_tail, "Permission denied") || strstr(S.err_tail, "Host key verification failed")
+                || strstr(S.err_tail, "Could not resolve hostname") || strstr(S.err_tail, "REMOTE HOST IDENTIFICATION HAS CHANGED");
+    uv_mutex_unlock(&S.lock);
+    if (refused) S.failed = true;   /* not tried again: the person has to do something */
+    if (last[0] && !S.failed) set_status(last);
+    else if (last[0] && S.failed && (refused || !S.status[0])) set_status(last);
+    if (S.failed) { link_event(YC_LINK_DOWN, false); return; }
+    if (S.up_since && now_s() - S.up_since > SSH_STEADY) S.tries = 0;
+    int k = S.tries < (int)(sizeof BACKOFF / sizeof *BACKOFF) ? S.tries : (int)(sizeof BACKOFF / sizeof *BACKOFF) - 1;
+    S.tries++;
+    double wait = BACKOFF[k];
+    if (wait > 0) { unsigned char j; uv_random(NULL, NULL, &j, 1, 0, NULL); wait *= 0.75 + (j / 255.0) * 0.5; }   /* jitter: ±25 % */
+    S.state = YC_LINK_CONNECTING;
+    uv_timer_start(&S.retry, on_retry, (uint64_t)(wait * 1000), 0);
+}
+
+static void close_all(void) {
+    uv_handle_t *hs[4] = { (uv_handle_t *)&S.proc, (uv_handle_t *)&S.in, (uv_handle_t *)&S.out, (uv_handle_t *)&S.err };
+    for (int i = 0; i < 4; i++) if (!uv_is_closing(hs[i])) uv_close(hs[i], on_handle_closed);
+}
+
+static void on_exit_cb(uv_process_t *p, int64_t status, int sig) {
+    (void)p; (void)sig;
+    if (status == 255 && !S.found) {   /* ssh's own failure, before the bridge: its words say which */
+        uv_mutex_lock(&S.lock);
+        bool any = S.nerr > 0;
+        uv_mutex_unlock(&S.lock);
+        if (!any) set_status("ssh failed");
+    }
+    close_all();
+}
+
+static void stop_proc(void) {
+    if (!S.proc_on) return;
+    uv_process_kill(&S.proc, SIGTERM);   /* its exit closes the rest (on_exit_cb) */
+}
+
+/* the bridge's command on the host (remote.md "SSH"): this build's, else one on its PATH */
+static void default_command(char *out, size_t cap) {
+    extern const char *yc_build_number(void);
+    yc_snprintf(out, cap, "sh -c 'b=\"$HOME/.ycode/bin/%s/ycoded\"; [ -x \"$b\" ] || b=$(command -v ycoded || command -v ycode); exec \"$b\" --bridge'", yc_build_number());
+}
+
+static void start_proc(void) {
+    if (S.quitting || S.proc_on || S.failed) return;
+    S.found = false;
+    S.nbanner = 0;
+    uv_mutex_lock(&S.lock);
+    S.nerr = 0;
+    S.err_tail[0] = 0;
+    uv_mutex_unlock(&S.lock);
+    set_status("starting");
+    const char *prog = getenv("YCODE_SSH") && *getenv("YCODE_SSH") ? getenv("YCODE_SSH") : "ssh";
+    char cmd[1024];
+    if (S.command[0]) yc_snprintf(cmd, sizeof cmd, "%s", S.command); else default_command(cmd, sizeof cmd);
+    char *exe = yc_self_exe();
+    char *askpass = exe ? yc_printf("SSH_ASKPASS=%s", exe) : NULL;
+    char *args[] = { (char *)prog, "-T", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3", "--", S.target, cmd, NULL };
+    /* the environment as ours, and askpass: this program, which asks the window (ui/askpass.c) */
+    extern char **environ;
+    int ne = 0;
+    while (environ[ne]) ne++;
+    char **env = calloc((size_t)ne + 6, sizeof *env);
+    if (!env) abort();
+    int k = 0;
+    for (int i = 0; i < ne; i++) if (strncmp(environ[i], "SSH_ASKPASS", 11) && strncmp(environ[i], "YCODE_ASKPASS", 13)) env[k++] = environ[i];
+    if (askpass) env[k++] = askpass;
+    env[k++] = "SSH_ASKPASS_REQUIRE=force";
+    env[k++] = "YCODE_ASKPASS=1";
+    if (!getenv("DISPLAY")) env[k++] = "DISPLAY=ycode";   /* (an older ssh asks askpass only with a display) */
+    env[k] = NULL;
+    uv_pipe_init(&S.loop, &S.in, 0);
+    uv_pipe_init(&S.loop, &S.out, 0);
+    uv_pipe_init(&S.loop, &S.err, 0);
+    uv_stdio_container_t io[3] = {
+        { .flags = UV_CREATE_PIPE | UV_READABLE_PIPE, .data.stream = (uv_stream_t *)&S.in },
+        { .flags = UV_CREATE_PIPE | UV_WRITABLE_PIPE, .data.stream = (uv_stream_t *)&S.out },
+        { .flags = UV_CREATE_PIPE | UV_WRITABLE_PIPE, .data.stream = (uv_stream_t *)&S.err },
+    };
+    uv_process_options_t o = { .exit_cb = on_exit_cb, .file = prog, .args = args, .env = env, .stdio = io, .stdio_count = 3,
+                               .flags = UV_PROCESS_WINDOWS_HIDE };
+    int rc = uv_spawn(&S.loop, &S.proc, &o);
+    free(env);
+    free(askpass);
+    free(exe);
+    S.open_handles = 4;
+    S.proc_on = true;
+    if (rc != 0) {
+        char why[200];
+        yc_snprintf(why, sizeof why, "%s: %s", prog, uv_strerror(rc));
+        set_status(why);
+        S.failed = true;   /* no ssh: nothing to try again */
+        uv_close((uv_handle_t *)&S.proc, on_handle_closed);
+        uv_close((uv_handle_t *)&S.in, on_handle_closed);
+        uv_close((uv_handle_t *)&S.out, on_handle_closed);
+        uv_close((uv_handle_t *)&S.err, on_handle_closed);
+        return;
+    }
+    set_status("waiting");
+    uv_read_start((uv_stream_t *)&S.out, on_alloc, on_out);
+    uv_read_start((uv_stream_t *)&S.err, on_alloc, on_err);
+}
+
+static uv_async_t *fail_async;
+static void on_fail(uv_async_t *a) { (void)a; S.failed = true; stop_proc(); }
+
+static void on_ping(uv_timer_t *t) {
+    (void)t;
+    if (S.state != YC_LINK_UP && S.state != YC_LINK_STUCK) return;
+    double quiet = now_s() - S.last_rx;
+    if (quiet > SSH_DEAD) { set_status("no answer"); stop_proc(); return; }   /* gone: started again */
+    if (quiet > SSH_DEAD / 3 && S.state == YC_LINK_UP) link_event(YC_LINK_STUCK, false);
+    write_msg(yc_msg_new(CMD_PING));
+}
+
+static void on_quit(uv_async_t *a) {
+    (void)a;
+    S.quitting = true;
+    flush_out();
+    uv_timer_stop(&S.retry);
+    uv_close((uv_handle_t *)&S.retry, NULL);
+    uv_timer_stop(&S.ping);
+    uv_close((uv_handle_t *)&S.ping, NULL);
+    uv_close((uv_handle_t *)&S.wake_tx, NULL);
+    uv_close((uv_handle_t *)&S.quit, NULL);
+    uv_close((uv_handle_t *)fail_async, NULL);
+    if (S.proc_on) { uv_process_kill(&S.proc, SIGTERM); close_all(); }   /* the ssh ends: its bridge with it */
+}
+
+static void transport_main(void *arg) {
+    (void)arg;
+    start_proc();
+    uv_run(&S.loop, UV_RUN_DEFAULT);
+    uv_loop_close(&S.loop);
+}
+
+void yc_link_ssh_target(const char *target, const char *command) {
+    yc_snprintf(S.target, sizeof S.target, "%s", target ? target : "");
+    yc_snprintf(S.command, sizeof S.command, "%s", command ? command : "");
+}
+
+
+void yc_link_ssh_fail(const char *why) {
+    set_status(why);
+    S.failed = true;   /* (read on the transport thread once it is woken: a flag set before the wake) */
+    if (S.thread_on && fail_async) uv_async_send(fail_async);
+}
+
+static bool ssh_start(yc_wake_fn wake) {
+    static bool lock_made;
+    if (!lock_made) { uv_mutex_init(&S.lock); lock_made = true; }
+    S.wake = wake;
+    S.in_q = yc_queue_new();
+    S.out_q = yc_queue_new();
+    S.state = YC_LINK_CONNECTING;
+    S.quitting = S.ever_up = S.failed = S.found = S.proc_on = false;
+    S.tries = 0;
+    S.up_since = 0;
+    S.hello = NULL;
+    S.held = S.held_tail = NULL;
+    S.nheld = 0;
+    S.queued = 0;
+    memset(&S.rd, 0, sizeof S.rd);
+    set_status("starting");
+    uv_loop_init(&S.loop);
+    uv_async_init(&S.loop, &S.wake_tx, on_wake_tx);
+    uv_async_init(&S.loop, &S.quit, on_quit);
+    uv_timer_init(&S.loop, &S.retry);
+    uv_timer_init(&S.loop, &S.ping);
+    static uv_async_t fail_handle;
+    fail_async = &fail_handle;
+    uv_async_init(&S.loop, fail_async, on_fail);
+    const char *pe = getenv("YCODE_LINK_PING_MS");
+    uint64_t every = pe && atoi(pe) > 0 ? (uint64_t)atoi(pe) : SSH_PING;
+    uv_timer_start(&S.ping, on_ping, every, every);
+    uv_thread_create(&S.thread, transport_main, NULL);
+    S.thread_on = true;
+    return true;
+}
+
+static void free_list(yc_msg *m) { for (yc_msg *n; m; m = n) { n = m->next; yc_msg_free(m); } }
+
+static void ssh_stop(void) {
+    if (!S.thread_on) return;
+    uv_async_send(&S.quit);
+    uv_thread_join(&S.thread);
+    S.thread_on = false;
+    free_list(yc_queue_take_all(S.in_q));
+    free_list(yc_queue_take_all(S.out_q));
+    free_list(S.held);
+    S.held = S.held_tail = NULL;
+    if (S.hello) { yc_msg_free(S.hello); S.hello = NULL; }
+    yc_queue_free(S.in_q);
+    yc_queue_free(S.out_q);
+    S.in_q = S.out_q = NULL;
+    S.state = YC_LINK_DOWN;
+}
+
+static void ssh_send(yc_msg *m) {
+    if (!S.thread_on) { yc_msg_free(m); return; }
+    yc_queue_push(S.out_q, m);
+    uv_async_send(&S.wake_tx);
+}
+
+static yc_msg *ssh_take(void) { return S.in_q ? yc_queue_take_all(S.in_q) : NULL; }
+
+static void ssh_stats(yc_queue_stats *events, yc_queue_stats *commands) {
+    if (events) { if (S.in_q) yc_queue_get_stats(S.in_q, events); else memset(events, 0, sizeof *events); }
+    if (commands) { if (S.out_q) yc_queue_get_stats(S.out_q, commands); else memset(commands, 0, sizeof *commands); }
+}
+
+static int ssh_state(void) { return S.state; }
+
+const yc_link_impl YC_LINK_SSH = { ssh_start, NULL, ssh_stop, ssh_send, ssh_take, ssh_stats, ssh_state, NULL };
