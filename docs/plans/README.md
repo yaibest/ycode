@@ -99,6 +99,7 @@
 | 12-05 | 一次无人值守运行的总上限（轮数、时间、token）都可以设置 | 第 12 批第 5 步；[派活链](../design/roles/chain.md) J51 |
 | 12-05 | 派活链单独成一批，每一步有闸门；加 J59（启动选项在崩溃后、续不上会话时不丢）和 J60（agent 之间的消息按卡片显示：Markdown、来源、模型、强度、用时、token） | 第 12 批；[派活链](../design/roles/chain.md) |
 | 12-08 | 用量统计扫本机所有 CLI 的日志；额度由 CLI 自己报（Claude `get_usage`、Codex app-server、agy `/usage`、omp `usage`）或用档案的 key 查，不读任何 CLI 的登录凭据；Gemini CLI 不做（被 agy 取代） | 第 13 批；[设计](../design/product/usage.md) |
+| 12-13 | 远程：主机编号用型号凭证（不改库），要用分享码和中转就在主机上登录账号；单窗口，在窗口里切换环境（不开“一个环境一个窗口”）；ycode 运营官方平台实例，但以用户自建为主，“不运营云服务”改为只运营这一个；bot 的外部事件仍不经平台 | 第 9 批；[远程](../design/remote/remote.md)、[平台](../design/remote/platform.md) |
 | 12-09 | 布局拆成组件 / 容器 / 预设，先重构（A、C 截图逐像素不变）再加布局；第三种布局“工作台”，C 保留且仍是默认；项目 Dock 在 A 里可选、工作台里必需、C 里没有；底部 Dock 基于 CUI 的 `cui_dock` 扩展 | 第 14 批；设计：[组成](../design/product/layout-composition.md)、[工作台](../design/product/layout-bench.md)、[Dock](../design/product/project-dock.md) |
 
 ## 待定（用户的决定）
@@ -107,9 +108,7 @@
 
 | 待定 | 影响 |
 |---|---|
-| 远程（第 9 批开工前定）：主机的编号用型号凭证拿（建议，不改库）；要用分享码和中转就在主机上登录账号 | 第 8 批第 3 步；[远程](../design/remote/remote.md)“身份和认证” |
-| 远程（同上）：一个窗口一个环境；权限两档（全部 / 只看）；远程主机先 Linux；无界面构建叫 `ycoded`；配对默认不需要主机确认（都是建议） | 第 9 批第 0、1 步 |
-| 远程（同上）：平台和“ycode 不运营云服务”（bot 的决定）怎么协调；官方实例运营不运营 | 第 9 批第 3 步之前；[平台](../design/remote/platform.md)末尾 |
+| 远程（第 9 批开工前定）：权限两档（全部 / 只看）；远程主机先 Linux；无界面构建叫 `ycoded`；配对默认不需要主机确认（都是建议） | 第 9 批第 0、1 步 |
 
 ## 状态
 

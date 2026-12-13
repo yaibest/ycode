@@ -12,6 +12,8 @@
 - 主机上 libnpf 放辅助进程。
 - 压缩用 zstd。
 
+**已定（2026-12-13）**：主机编号用型号凭证；单窗口，窗口内切换环境；ycode 运营官方平台实例，但以自建为主。设计里补了[和之后落地的功能的衔接](../design/remote/remote.md#和之后落地的功能的衔接2026-12-13-补)，分进下面第 0、1、3 步。
+
 ## 目标
 
 在别的机器上看会话、答审批、开终端、改文件，和本机窗口是同一个界面。断网、睡眠、换网络后自己恢复，agent 不受影响。平台和网络上的人读不到内容、冒充不了任何一边。
@@ -20,11 +22,11 @@
 
 | 步 | 内容 | 前置 | 设计 |
 |---|---|---|---|
-| 0 前置 | 不链接 CUI 的构建（Linux x64 / arm64、macOS）和发布产物；用帧说话的测试客户端；版本范围和能力位；命令权限表；按客户端的积压预算和合并；hello 里的机器 id、时钟、系统类型、home | 第 2 批（clients.c 的改动是共用代码，要全量回归兜住） | [传输](../design/remote/transport.md)“慢客户端”“会话层” |
-| 1 SSH | bridge、`link_ssh`、askpass、探测和安装、环境目录、一个环境一个窗口、连接对话框、环境标志；“远程时行为不同的”表里除大文件以外的各项 | 第 0 步 | [远程](../design/remote/remote.md)“SSH”“客户端” |
+| 0 前置 | 不链接 CUI 的构建（Linux x64 / arm64、macOS）和发布产物（发版手册跟着改）；用帧说话的测试客户端；版本范围和能力位；编进程序的构建号；请求号（R3/R4/R8）；命令权限表（覆盖全部 `CMD_*`，`CMD_QUIT`、`CMD_RAISE` 只给本机）；`yc_core_retire` 只看本机客户端；按客户端的积压预算和合并；设置的作用域（客户端 / 环境）；远程客户端之间通知只由一个发（本机窗口不受影响）；hello 里的机器 id、时钟、系统类型、home | 第 2 批（clients.c 的改动是共用代码，要全量回归兜住） | [传输](../design/remote/transport.md)“慢客户端”“会话层”；[远程](../design/remote/remote.md)“衔接” |
+| 1 SSH | bridge（Linux 上经 `systemd-run --user` 拉 core，linger 的提示）、`link_ssh`、askpass（含 Windows 的 `ssh.exe`）、探测和安装（minisign 清单校验、只留两个构建）、环境目录、窗口内切换环境（本机 link 常在，远程 link 至多一条；每个环境的窗口状态由本机 core 存）、连接对话框、环境标志；“远程时行为不同的”表里除大文件以外的各项；同时操作的规则（审批先到先得、保存走外部改动检测） | 第 0 步 | [远程](../design/remote/remote.md)“SSH”“客户端”“衔接” |
 | — | 第 1 步做完“开发机”的场景就完整了，可以停在这里用一段时间 | | |
 | 2 libnpf 接入 | vendored libnpf 和 zstd；辅助进程、带通道号的分帧和信用、`link_remote`、四条通道、跨通道的顺序、远程终端的信用、紧凑编码、压缩；先用 libnpf 不经平台的直连模式跑通整条路，这条路就是以后的离线直连；开启远程时 core 常驻 | 第 0 步 | [传输](../design/remote/transport.md) |
-| 3 平台最小版和配对 | Go 仓库：WSS 接入、型号凭证注册、服务器列表、呼叫和握手转发、UDP 中转、最小的账号、分享码定位符。ycode：注册、登录账号、分享码和口令配对、设备表和权限档、离线直连密钥的分发和轮换、设置页、命令行 | 第 2 步；平台仓库可以和第 2 步同时开工 | [远程](../design/remote/remote.md)“身份和认证”、[平台](../design/remote/platform.md) |
+| 3 平台最小版和配对 | Go 仓库：WSS 接入、型号凭证注册、服务器列表、呼叫和握手转发、UDP 中转、最小的账号、分享码定位符。一条命令的自建部署和生成根密钥、型号凭证的工具（和官方实例同时完成）。ycode：平台配置的导入和选择（自建在前，不默认连官方）、每个环境记自己的平台、注册、登录账号、分享码和口令配对、设备表和权限档、离线直连密钥的分发和轮换、设置页、命令行 | 第 2 步；平台仓库可以和第 2 步同时开工 | [远程](../design/remote/remote.md)“身份和认证”、[平台](../design/remote/platform.md) |
 | 4 平台补全 | Go 仓库：NAT 探测和打洞、UDP 信令、WS 中转、套餐和额度、多服务器 | 第 3 步 | [平台](../design/remote/platform.md) |
 | 5 榨延迟 | 显示缓存、预取、前缀增量、预置字典的训练流程 | 第 2 步 | [传输](../design/remote/transport.md)“压缩”“首屏” |
 | 之后 | 远程打开大文件（range 资源）；端口转发（libnpf 自带）；多个环境并进一个侧栏；手机 | 各自立项 | |
@@ -34,7 +36,7 @@
 ## 开工时先验证的
 
 - **第 0 步**：Linux 上的无界面 core 在 Docker 里对着 mock agent 跑完一轮（这也是 Linux 上 core 的第一次真实运行）。
-- **第 1 步**：`SSH_ASKPASS_REQUIRE` 的最低 OpenSSH 版本；shell 启动脚本往标准输出打字时 bridge 那一行能不能认出来。
+- **第 1 步**：`SSH_ASKPASS_REQUIRE` 的最低 OpenSSH 版本，Win32-OpenSSH 认不认；shell 启动脚本往标准输出打字时 bridge 那一行能不能认出来；常见发行版的 `KillUserProcesses` 默认值和 `systemd-run --user` 能否活过登出；MCP 的 OAuth 是否回调 localhost。
 - **第 2 步**：
   - 把 `sources/libnpf` 的 0.9.28 vendored 进 `third_party/libnpf`。嵌入构建的两个问题（`npf_target_options` 没定义、`NPF_PEERS` 没默认打开）用补丁解决，补丁放 `patches/`。
   - mbedTLS 只能有一份：和第 7 批 Linux 飞书要用的 libwebsockets 共用 libnpf 带的 3.6。
@@ -47,7 +49,8 @@
 
 ## 完成标准
 
-- **第 0 步**：慢客户端的单元测试（慢客户端只收到最新版本，agent 的读取不停）；权限表的单元测试（每种 `CMD_*` 都登记了，“只看”发修改类命令被拒）；本机全量 `tests/run.sh` 和 `tests/bench.sh` 不变差。
+- **第 0 步**：慢客户端的单元测试（慢客户端只收到最新版本，agent 的读取不停）；权限表的单元测试（每种 `CMD_*` 都登记了，“只看”发修改类命令被拒，远程客户端的 `CMD_QUIT` 被拒）；版本不同的远程客户端连上时 core 不 retire；两个远程客户端时通知只在一个上发，本机窗口不管远程客户端有没有输入都照旧弹；客户端设置不随环境变；本机全量 `tests/run.sh` 和 `tests/bench.sh` 不变差。
+- **第 1 步（补）**：自测里在本机和假远程之间来回切换，布局、标签各自恢复，切回本机不重连；两个客户端同时答一个审批，只有一个生效。
 - **第 1 步**：
   - 自测用 `YCODE_SSH` 指向假的 ssh 脚本，覆盖探测、安装、开头的杂字节、askpass、断线重连。
   - 真机：从 Mac 连一台 Linux，跑一轮真实 agent、开终端、看 diff、拔网线再插回。

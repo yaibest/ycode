@@ -35,7 +35,7 @@ macOS 上功能面已经很宽，已有基准的路径（启动、长对话、�
 | 做 bot；渠道先 Telegram，再飞书；飞书用 WebSocket 长连接 | 11-30 | [`bot/feishu.md`](bot/feishu.md) |
 | bot 的渠道是“通用接口 + 适配器”，适配器不做 I/O，以后能做成插件 | 11-30 | [`bot/channel-interface.md`](bot/channel-interface.md) |
 | WebSocket（TLS）客户端：macOS、Windows 用系统自带的；Linux 用 vendored 的 libwebsockets 加 Mbed TLS（做 Linux 时再引入）。远程模式要做时回头统一 | 11-30 | 同上，“传输”一节 |
-| ycode 不运营云服务；外部事件靠“拉”或用户自己的中转 | 11-30 | [`bot/channels-security.md`](bot/channels-security.md) |
+| ycode 不运营云服务；外部事件靠“拉”或用户自己的中转（12-13 改：只运营远程平台的官方实例，以自建为主；bot 的外部事件仍不经平台） | 11-30 | [`bot/channels-security.md`](bot/channels-security.md)、[`remote/platform.md`](remote/platform.md) |
 | core 常驻时支持登录时启动，并且要有托盘菜单 | 11-30 | [`product/tray-resident.md`](product/tray-resident.md) |
 | 桌面应用是常态：点 app 即 core、托盘、窗口；托盘常驻并管理 core 和窗口；托盘与 core 同进程，窗口独立进程；本地单窗口；⌘Q = 完全退出，关窗口只关窗口；Linux 有托盘就上，没有则窗口退出即全退 | 12-04 | [`product/tray-resident.md`](product/tray-resident.md)；[第 11 批](../plans/11-desktop-resident.md) |
 | 不支持 Intel Mac | 11-30 | [`product/platform.md`](product/platform.md) |
