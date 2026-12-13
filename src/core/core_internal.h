@@ -73,6 +73,8 @@
  *     memlines.c      MEMORY.md as lines: kinds, the owner's, a turn's end reconciled, the edits (pure: fuzz_memlines)
  *     memory.c        a bot's memory kept: the record, its history and pending lines, the tools, RK_BOT_MEMORY
  *     auto.c          its automations: schedules looked at, caught up or missed, runs recorded (RK_BOT)
+ *     channel.h       a channel's adapter: inputs in, actions out, no I/O (docs/design/bot/channel-interface.md)
+ *     ch_telegram.c   the Telegram channel: getUpdates long polling, replies, buttons (pure: fuzz_telegram, test_telegram)
  *   fs/               the thread's folder
  *     files.c         the files panel and @ mentions: file operations; RK_FILE, RK_BACKUP, RK_DIR, RK_MARKS, RK_FILEINDEX
  *     watch.c         folder watches (FSEvents, ReadDirectoryChangesW, inotify): changes compute those resources again

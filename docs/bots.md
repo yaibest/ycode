@@ -185,3 +185,13 @@ bot 还在完善，先做成默认关闭；同时每个 bot 可以关掉“作�
 - **界面**：bot 对话框“没人在时”一组最上面一个选择（这个 agent 报告过的模式，“和新会话一样”是不设），下面一句说明。
 - 自测 BOTWORK 加了 `un_mode`：bot（此时在 mock Codex 上）设成 `never`，自动化开的会话的模式是 `never`。
 
+## 第 3 步：渠道（进行中，2026-12-13 起；设计 [`design/bot/channel-interface.md`](design/bot/channel-interface.md)、[`channels-security.md`](design/bot/channels-security.md)）
+
+分三片做：①适配器接口和 Telegram 适配器（纯逻辑）；②渠道宿主、事件表、谁能问、会话对应、发件箱、自测 BOTTG；③设置里的渠道卡片、配对主人、批准请求走渠道。12-13 用户定：能问 bot 的是主人和主人加的成员，别人走“申请访问”，只有主人能批准。
+
+### ① 接口和 Telegram 适配器（12-13）
+
+- `core/bot/channel.h`：输入（START、STOP、TIMER、HTTP_DONE、SEND_REPLY、SEND_PROMPT、WAKE，各带 `now`）、动作（HTTP、TIMER、EVENT、ANSWER、SENT、STATE、SAVE）、标准事件 `yc_ch_event`。一次输入最多 `YC_CH_ACTIONS_MAX`（64）个动作，超了置 `overflow`（宿主当作适配器出错）。动作的字符串归动作（`yc_ch_out_free` 一起放掉），输入的只在这次调用里借用。和设计不同：WebSocket 的三种输入、`ACK`、能力位、配置项描述等用到时再加（飞书那一步）；密钥在 URL、请求体里写成占位符 `{secret}`，由宿主填入。
+- `core/bot/ch_telegram.c`：START → `getMe`（拿自己的 @名字，群里认“提到我”）→ `getUpdates` 长轮询 50 秒（只要 `message`、`callback_query`，从存下的 `offset` 起）→ 每条消息一个事件（键 `tg:<update_id>`，`from` 的名字和 id，私聊或群，群里 @它或回复它算提到，文字去掉 @它、最多 4096 字节，`ref` 是“聊天:消息”）+ SAVE(`offset`) → 再轮询。按钮按下（`callback_query`，数据 `p:<问题>:<第几项>`）给 ANSWER 并回 `answerCallbackQuery`。SEND_REPLY / SEND_PROMPT 发 `sendMessage`（回复那条消息；问题带按钮，一项一行），超过 4000 字节截断并注明。401、404 是凭据无效，别的失败是出错（宿主退避）；发送的结果按状态码分成“成功 / 稍后再试（429、5xx、没答复）/ 不再试（400、403）”。它不判断谁发的、该不该答。
+- 测试：`test_telegram`（26 项回放：启动、名字、轮询的游标、私聊和群、机器人发的、已见过的、按钮、回复和三种结果、问题的按钮、坏的引用、超长、出错和凭据无效、乱码、停下以后不再轮询）；`fuzz_telegram`（任意字节当作一串输入，种子在 `tests/fuzz/corpus/telegram/`；60 秒 120 万次无问题）。
+
