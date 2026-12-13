@@ -2,7 +2,7 @@
 
 设计在 [`design/remote/`](design/remote/remote.md)（[传输](design/remote/transport.md)、[平台](design/remote/platform.md)），计划是[第 9 批](plans/09-remote.md)。这里写做成了什么样、和设计不同的地方、怎么测。
 
-**进度（2026-12-14）**：第 0 步做完；第 1 步（SSH）的主线做完：bridge、`link_ssh`、窗口内切换环境、askpass、同一次 ssh 会话里装主机的构建、远程时添加项目、同时答审批。第 2 步做了：libnpf 0.9.28 vendored、主机的辅助进程、窗口的直连 link（离线直连那条路）和连接对话框的“直连”、紧凑帧、zstd、四条通道和跨通道的顺序、远程终端的信用。上传走大块通道、限速转发器下的数字还没做；第 3 步（平台）及以后没开始。没做的列在末尾。
+**进度（2026-12-14）**：第 0 步做完；第 1 步（SSH）的主线做完：bridge、`link_ssh`、窗口内切换环境、askpass、同一次 ssh 会话里装主机的构建、远程时添加项目、同时答审批。第 2 步做了：libnpf 0.9.28 vendored、主机的辅助进程、窗口的直连 link（离线直连那条路）和连接对话框的“直连”、紧凑帧、zstd、四条通道和跨通道的顺序、远程终端的信用。上传走大块通道、限速转发器下的数字还没做。第 3 步做了主线：平台（`ycode-platform`，Go，单独的仓库）、主机在平台上注册和登录账号、分享码、设备经配对链接连上、设备表、设置页。没做的列在末尾。
 
 ## 分层
 
@@ -83,6 +83,16 @@
 - **切换环境的自测加了远程终端**：在远程环境里开终端，`yes … | head -c 2000000`，SSH 和直连两条路上 2 MB 都在 0.2 s 内全到（本机回环，不代表真实链路）。
 - **自测的一个坑**：场景自己的步骤号不能和“完成”的值同一个范围，否则中间那几步会放普通步骤一起跑（之前偶发的“unknown agent mock”就是这个）。
 
+## 第 3 步：平台
+
+- **平台**：`/Volumes/WorkSpace/Projects/Idea/ycode-platform`（Go，Apache-2.0，单独的 git 仓库，还没有远端）。WSS 里的 Noise XK、型号凭证注册（9 位编号）、签名的服务器列表、呼叫和握手转发、UDP 中转和 WS 中转、最小的账号（运营者 `account add`）、分享码。没做：UDP 信令、打洞、套餐、多服务器。和 ycode 的约定在它的 `CONTRACT.md`；它的 e2e 用真的 libnpf。自建：`ycode-platform serve --data DIR --public HOST`，`config [--link]` 导出平台配置。
+- **平台配置**（`proto/platform.c`，`fuzz_platform`）：JSON 或 `ycode://platform/<base64url>`；id = 第一把根公钥的 SHA-256 前 16 位十六进制。主机存 `remote/platform.json`，设备（窗口这边的本机 core）存 `remote/platforms/<id>.json`（最多 8 个），经 `EV_ENVS` 的 s2 整份给窗口（libnpf 要根公钥和列表；UI 不读盘）。
+- **主机**：`ycode remote platform import <文件|链接>`（辅助进程重启）、`login <账号> <口令>`、`pair [--uses N] [--hours H] [--label T]`、`password <口令>`。辅助进程有平台时是 `NPF_ROLE_NODE`：型号凭证、`no_hosted_trust = 1`、`machine_peers = 1`、`remote_admin = off`，同时仍监听直连。账号做所有者要 libnpf 的 `by_login`（一个只设这一位的模块，`npf_register_module`：内部接口，CONTRACT.md 第 2 节）；没有所有者时分享码会被平台拒绝。辅助进程和外面说话用文件：状态写 `remote/host-status.json`（编号、在线、所有者、错误；core 每 2 s 在 IO 车道读一次，进 `RK_REMOTE`），请求放 `remote/requests/<id>.req`（分享码、配对口令），回答在 `.out`；账号在 `remote/host-account.json`，平台收下后删掉。
+- **设备**：路线 `npf:<平台 id>:<编号>`。`link_npf` 在平台模式下是不带凭证的 `NPF_ROLE_NODE`（没有编号；`local.json` 留着，第一次配对后钉住主机公钥，重启后直接 IK），对端按编号、`NPF_CONFIGURED`，第一次带分享码或配对口令（libnpf 自己分辨），之后不再带。配对链接 `ycode://pair/<平台>/<编号>/<码>`；连接对话框“平台”：贴配对链接（或编号加口令），这台电脑没有这个平台时再贴平台链接。
+- **设置页**：有平台时显示平台名、编号、在线、有没有所有者、退出；“新的码”经 core 向辅助进程要一个分享码，显示链接、可复制。没有平台时可以贴平台链接。
+- **libnpf 补丁 0002**：默认路由在 VPN 上时，libnpf 绕开 VPN 连平台；连不上（回环、局域网、只能经 VPN 到的）就一直绕开。现在连不上也换另一条路（这台开发机就是这种情况，测试里第一次 “cannot connect” 之后就连上了）。
+- **测试**：`tests/run.sh` 第 29 组起一个本机的平台（dev TLS，回环端口），主机导入、开启、登录、等在线和所有者、生成分享码，窗口用配对链接切过去，同样的标签、设置、远程终端检查；core 日志有 `connected remote by npf`。平台的二进制从 `YCODE_PLATFORM_BIN` 或检出旁边找，没有就跳过并说明。
+
 ## 测试
 
 `tests/run.sh` 第 29 组（`ONLY=29`）：
@@ -110,7 +120,7 @@ Linux 上的无界面 core（计划第 0 步要先验证的）：2026-12-13 在 
 
 第 2 步剩下的：客户端到 core 的大内容（保存）作为上传走大块通道、命令等上传到齐（60 s）；预取通道（现在不用）；限速转发器和指标的数字；两台机器在局域网里的实测；libnpf 自己的 fuzz 目标接进 `tools/fuzz.sh`。
 
-第 3 步及以后：平台（Go，单独的仓库）、配对和设备表、设置页“设备与远程”、显示缓存、预取、前缀增量、预置字典。
+第 3 步剩下的：撤销设备时让辅助进程在 libnpf 那边也删掉配对（`npf_pairing_remove`）、离线直连密钥的分发和轮换、平台的打洞和 UDP 信令（第 4 步）、官方实例。第 5 步：显示缓存、预取、前缀增量、预置字典。
 
 第 1 步剩下的：
 
