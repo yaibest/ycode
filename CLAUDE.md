@@ -198,6 +198,7 @@
 | `docs/editor.md` | 编辑器、大文件、停放的文档和备份、书签、格式化、差异标签、Markdown 预览和 Mermaid、词法器的怪癖 |
 | `docs/language-files.md` | 用户的语言文件（`syntaxes/*.json`）：写法、每个字段的效果、上限、排查；加字段时的步骤 |
 | `docs/network.md` | 出站的 HTTP：`core/net` 的宿主和三种实现、放行规则、代理、上限、线程池的桥、测试 |
+| `docs/remote.md` | 远程（第 9 批）：权限档、bridge 和 SSH link、窗口内切换环境、环境目录、ycoded、测试和进度 |
 | `docs/search-git-terminal.md` | 侧栏搜索、Git 视图、分支卡片、终端面板、运行配置 |
 | `docs/fonts.md` | 系统字体回退、可选的编辑器 / 终端字体、画不了的字体格式 |
 | `docs/cui.md` | 已经加进 CUI 的接口和修复（用之前先查有没有） |
