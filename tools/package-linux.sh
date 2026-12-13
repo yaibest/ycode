@@ -34,7 +34,10 @@ if [ -z "${YCODE_IN_DOCKER:-}" ] && [ $DOCKER = 1 ]; then
 fi
 B="$ROOT/build-linux-$ARCH"
 cmake -S "$ROOT" -B "$B" -DCMAKE_BUILD_TYPE=Release >/dev/null
-cmake --build "$B" -j"$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)" --target ycode ycode_unit
+cmake --build "$B" -j"$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)" --target ycode ycode_unit ycoded
+# batch 9: the core with no window for SSH hosts (docs/remote.md), installed beside ycode, and on its own as a release
+# asset the macOS app carries (a window sends it to a host that has not this build)
+cp "$B/ycoded" "$B/ycoded-linux-$ARCH" && strip "$B/ycoded-linux-$ARCH" 2>/dev/null || true
 # T7: the unit tests on this system first (the only place the Linux code runs): a failure stops the packaging
 unit=$("$B/ycode_unit" 2>&1); echo "$unit" | tail -1
 echo "$unit" | tail -1 | grep -q " 0 failed" || { echo "$unit" | grep FAIL | head -20; echo "unit tests failed: no packages" >&2; exit 1; }

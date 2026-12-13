@@ -91,7 +91,7 @@ curl -s https://code.yai.best/download/ | grep -c "X.Y.Z"
 ```
 
 - 两个签名都 verified，所有文件 `OK`。
-- 文件正好是这 14 个：`SHA256SUMS`、`SHA256SUMS.minisig`、`update.json`、`update.json.minisig`，macOS 的 `.dmg` 和 `.zip`，Windows 的 `-setup.exe` 和 `.zip`，Linux x64 和 arm64 各一个 `.deb`、`.rpm`、`.tar.gz`。多出别的文件（比如裸的 `ycode`、`ycode_unit`）就是打包规则漏了。
+- 文件正好是这 16 个：`SHA256SUMS`、`SHA256SUMS.minisig`、`update.json`、`update.json.minisig`，macOS 的 `.dmg` 和 `.zip`，Windows 的 `-setup.exe` 和 `.zip`，Linux x64 和 arm64 各一个 `.deb`、`.rpm`、`.tar.gz`，以及 `ycoded-linux-x64`、`ycoded-linux-arm64`（远程的 SSH 主机用的无界面 core，第 9 批：macOS 的 app 把它们和自己的 `ycoded-macos-<arch>` 放在 `Contents/Resources`，窗口连到没有这个构建的主机时经 ssh 传上去；也可以手动装）。多出别的文件（比如裸的 `ycode`、`ycode_unit`）就是打包规则漏了。Linux 的 `.deb`、`.rpm`、`.tar.gz` 里 `ycoded` 和 `ycode` 装在一起。
 - `isDraft` 是 false；正式版 `isPrerelease` false，预览版 true。
 - 官网的清单和下载页在发布后几分钟内换成新版本。没换就手动触发：`gh workflow run publish.yml -R yaibest/ycode`，仍不行再 `gh workflow run site.yml -R yaibest/ycode-site`。
 

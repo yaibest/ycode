@@ -32,6 +32,15 @@ rm -f "$BUILT/Contents/MacOS/ycode-tray"   # left by builds from before batch 11
 APP="$B/dist/YCode.app"
 rm -rf "$B/dist" && mkdir -p "$B/dist"
 ditto "$BUILT" "$APP"
+# batch 9 (docs/remote.md "SSH"): the hosts' builds the window sends through ssh -- this Mac's own ycoded and, when the
+# release workflow got them (YCODE_YCODED_DIR), the Linux ones -- in Resources, signed with the app
+RES="$APP/Contents/Resources"
+MARCH=$(uname -m); [ "$MARCH" = x86_64 ] && MARCH=x64
+[ -x "$B/ycoded" ] && cp "$B/ycoded" "$RES/ycoded-macos-$MARCH" && strip "$RES/ycoded-macos-$MARCH"
+for f in "${YCODE_YCODED_DIR:-/nonexistent}"/ycoded-linux-*; do [ -f "$f" ] && cp "$f" "$RES/" && chmod 755 "$RES/$(basename "$f")"; done
+if [ -n "${YCODE_SIGN_ID:-}" ]; then   # each executable inside signed before the app (the hardened runtime asks)
+    for f in "$RES"/ycoded-macos-*; do [ -f "$f" ] && codesign --force --options runtime --timestamp --sign "$YCODE_SIGN_ID" "$f"; done
+fi
 notarize() {   # <file to submit>
     xcrun notarytool submit "$1" --keychain-profile "$YCODE_NOTARY_PROFILE" --wait
 }
