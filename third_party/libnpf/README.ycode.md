@@ -17,6 +17,11 @@ program.
   itself and turns `NPF_PEERS` on by default, as a top-level build does (the two problems of embedding noted in plan 09
   step 2), and says its version; it uses the parent's `monocypher` target when there is one.
 
+- `0002-sig-via-vpn-at-once.patch`: with a VPN holding the default route libnpf binds its sockets around it; a server
+  it then cannot reach at once (loopback, a LAN or Tailscale address, one reachable through the VPN only) made it retry
+  the same way for ever, as only a failure *after* connecting flipped `sig_via_vpn`. Failing at once now flips it too
+  (found by ycode-platform's end-to-end test on a machine with a VPN; worth sending upstream).
+
 ## How ycode builds it
 
 `CMakeLists.txt` (root): `YCODE_NPF` (on); `monocypher` an alias of `ycode_monocypher`; `NPF_BUILD_LIB`,

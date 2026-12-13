@@ -52,7 +52,8 @@ endfunction()
 ycode_fuzz(fuzz_jsonl fuzz_jsonl.c)
 ycode_fuzz(fuzz_wire fuzz_wire.c)
 ycode_fuzz(fuzz_bridge_banner fuzz_bridge_banner.c)   # remote.md: the SSH bridge's line after a shell's start-up output
-ycode_fuzz(fuzz_zc fuzz_zc.c)   # transport.md: a remote connection's compressed bytes
+ycode_fuzz(fuzz_zc fuzz_zc.c)
+ycode_fuzz(fuzz_platform fuzz_platform.c)   # platform.md: a platform's config or link   # transport.md: a remote connection's compressed bytes
 ycode_fuzz(fuzz_git fuzz_git.c)
 ycode_fuzz(fuzz_search fuzz_search.c)
 ycode_fuzz(fuzz_runconfig fuzz_runconfig.c)
