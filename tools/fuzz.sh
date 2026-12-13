@@ -5,22 +5,32 @@
 # New inputs collect in build-fuzz/corpus/<target>; a crash leaves crash-* there
 # and stops. To keep an input as a regression seed, copy it to tests/fuzz/corpus/<target>.
 #   tools/fuzz.sh replay    runs only the seeds, once each (fast; any clang)
+# The target "npf" is libnpf's own mutation fuzzer (third_party/libnpf/tests/fuzz: its JSON, frames, control messages,
+# Noise handshakes, certificates, DNS, HTTP and WebSocket heads, UDP signaling), built standalone with ASan and UBSan in
+# build-npf-fuzz: replay runs its fixed-seed pass, a time runs fresh seeds until the time is up. It is in the default list.
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 SECONDS_EACH=60
 if [ "${1:-}" = replay ]; then SECONDS_EACH=0; shift; elif [[ "${1:-}" =~ ^[0-9]+$ ]]; then SECONDS_EACH=$1; shift; fi
 TARGETS=("$@")
-[ ${#TARGETS[@]} -eq 0 ] && TARGETS=(fuzz_jsonl fuzz_wire fuzz_bridge_banner fuzz_zc fuzz_platform fuzz_git fuzz_driver fuzz_syntax fuzz_synlang fuzz_text fuzz_docsync fuzz_search fuzz_runconfig fuzz_import fuzz_tooldetail fuzz_acpmeta fuzz_http fuzz_rx fuzz_symbols fuzz_definition fuzz_fontface fuzz_term fuzz_image fuzz_mindmap fuzz_mermaid fuzz_markdown fuzz_models fuzz_modelmeta fuzz_wtinclude fuzz_lint fuzz_checkers fuzz_cron fuzz_conflict fuzz_csv fuzz_gitpath fuzz_envfile fuzz_theme fuzz_mcpimport fuzz_cmdshim fuzz_memlines fuzz_suggest fuzz_msgcard fuzz_roles fuzz_skillmd fuzz_usage fuzz_quota fuzz_textjob fuzz_update fuzz_url fuzz_httphead fuzz_sse fuzz_llm fuzz_telegram)
+NPF=0
+[ ${#TARGETS[@]} -eq 0 ] && NPF=1
+for i in "${!TARGETS[@]}"; do [ "${TARGETS[$i]}" = npf ] && { NPF=1; unset 'TARGETS[i]'; }; done
+TARGETS=("${TARGETS[@]+"${TARGETS[@]}"}")
+[ ${#TARGETS[@]} -eq 0 ] && [ "$NPF" = 1 ] && [ $# -gt 0 ] && TARGETS=()   # only npf asked
+[ ${#TARGETS[@]} -eq 0 ] && [ $# -eq 0 ] && TARGETS=(fuzz_jsonl fuzz_wire fuzz_bridge_banner fuzz_zc fuzz_platform fuzz_git fuzz_driver fuzz_syntax fuzz_synlang fuzz_text fuzz_docsync fuzz_search fuzz_runconfig fuzz_import fuzz_tooldetail fuzz_acpmeta fuzz_http fuzz_rx fuzz_symbols fuzz_definition fuzz_fontface fuzz_term fuzz_image fuzz_mindmap fuzz_mermaid fuzz_markdown fuzz_models fuzz_modelmeta fuzz_wtinclude fuzz_lint fuzz_checkers fuzz_cron fuzz_conflict fuzz_csv fuzz_gitpath fuzz_envfile fuzz_theme fuzz_mcpimport fuzz_cmdshim fuzz_memlines fuzz_suggest fuzz_msgcard fuzz_roles fuzz_skillmd fuzz_usage fuzz_quota fuzz_textjob fuzz_update fuzz_url fuzz_httphead fuzz_sse fuzz_llm fuzz_telegram)
 
 CC=${CC:-}
 if [ -z "$CC" ]; then
     for c in /opt/homebrew/opt/llvm/bin/clang /usr/local/opt/llvm/bin/clang clang; do command -v "$c" >/dev/null && { CC=$c; break; }; done
 fi
 BUILD=$ROOT/build-fuzz
+if [ ${#TARGETS[@]} -gt 0 ]; then
 cmake -S "$ROOT" -B "$BUILD" -DCMAKE_BUILD_TYPE=Debug -DCMAKE_C_COMPILER="$CC" -DYCODE_FUZZ=ON >/dev/null
 cmake --build "$BUILD" -j8 --target "${TARGETS[@]}" >/dev/null
+fi
 export ASAN_OPTIONS=${ASAN_OPTIONS:-detect_leaks=0}   # leak checking on macOS is unreliable; Linux CI can turn it on
-for t in "${TARGETS[@]}"; do
+for t in "${TARGETS[@]+"${TARGETS[@]}"}"; do
     seeds=$ROOT/tests/fuzz/corpus/${t#fuzz_}
     work=$BUILD/corpus/${t#fuzz_}
     mkdir -p "$work"
@@ -41,3 +51,25 @@ for t in "${TARGETS[@]}"; do
             grep -E "^(#[0-9]+ +DONE|stat::number_of_executed_units|==[0-9]+==ERROR|SUMMARY|INFO: fuzzed for|INFO: exiting)" | tail -3)
     fi
 done
+
+if [ "$NPF" = 1 ]; then   # libnpf's fuzzer (its own harness: iterations and a seed, not libFuzzer's corpus)
+    NB=$ROOT/build-npf-fuzz
+    cmake -S "$ROOT/tests/fuzz/npf" -B "$NB" -DCMAKE_BUILD_TYPE=Debug >/dev/null
+    cmake --build "$NB" -j8 --target npf_fuzz npf_anliu_fuzz >/dev/null 2>&1 || { echo "npf: the fuzzers did not build"; exit 1; }
+    FZ=$(find "$NB" -name npf_fuzz -type f -perm -u+x | head -1)
+    AZ=$(find "$NB" -name npf_anliu_fuzz -type f -perm -u+x | head -1)
+    if [ "$SECONDS_EACH" = 0 ]; then
+        echo "== npf: replay (fixed seed)"
+        "$FZ" all 2000 1 2>&1 | tail -2
+        "$AZ" 2000 1 2>&1 | tail -1
+    else
+        echo "== npf: $SECONDS_EACH s"
+        end=$(( $(date +%s) + SECONDS_EACH )); seed=$RANDOM; runs=0
+        while [ "$(date +%s)" -lt "$end" ]; do
+            "$FZ" all 5000 "$seed" >/dev/null 2>"$NB/last.err" || { echo "npf_fuzz failed (seed $seed):"; tail -20 "$NB/last.err"; exit 1; }
+            "$AZ" 5000 "$seed" >/dev/null 2>"$NB/last.err" || { echo "npf_anliu_fuzz failed (seed $seed):"; tail -20 "$NB/last.err"; exit 1; }
+            seed=$((seed + 1)); runs=$((runs + 1))
+        done
+        echo "npf: $runs passes of every target, seeds from $((seed - runs)), no failure"
+    fi
+fi

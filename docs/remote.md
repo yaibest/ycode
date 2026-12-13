@@ -118,6 +118,8 @@
 | 直连（libnpf） | `ycode remote enable` 起主机的 core 和辅助进程（127.0.0.1）；自测切到 `direct:` 环境，同样的标签和设置检查；core 日志有 `connected remote by npf` |
 | 辅助进程的看护 | `kill -9` 辅助进程：core 再拉一个；`kill -9` core：辅助进程自己退出 |
 
+fuzz 还有 libnpf 自己的：`tools/fuzz.sh` 的目标 `npf`（它的 JSON、帧、控制消息、Noise 握手、证书、DNS、HTTP/WS 头、UDP 信令）。
+
 单元：`test_route`（全部 `CMD_*` 有档、VIEW/FULL/LOCAL 的边界）、`test_hold`、`test_wire_compact`。fuzz：`fuzz_bridge_banner`（两种行）、`fuzz_wire`（含紧凑形式）。
 
 全量：2026-12-14 在第 1 步做完时的快照上跑 `tests/run.sh`：389 项通过、1 项跳过、0 失败。
@@ -152,7 +154,7 @@ Linux 上的无界面 core（计划第 0 步要先验证的）：2026-12-13 在 
 
 ## 还没做
 
-第 2 步剩下的：客户端到 core 的大内容（保存）作为上传走大块通道、命令等上传到齐（60 s）；预取通道（现在不用）；限速转发器和指标的数字；两台机器在局域网里的实测；libnpf 自己的 fuzz 目标接进 `tools/fuzz.sh`。
+第 2 步剩下的：客户端到 core 的大内容（保存）作为上传走大块通道、命令等上传到齐（60 s）；预取通道（现在不用）；限速转发器和指标的数字；两台机器在局域网里的实测。
 
 第 3、4 步剩下的：平台的打洞和 UDP 信令、套餐和额度、多服务器、官方实例（平台仓库里）；设置页里的设备名单还没显示 libnpf 的配对行本身。第 5 步剩下的：预取、前缀增量、预置字典（要先有“流式文字为主”的会话字节数作对比，没有收益的不做）。
 

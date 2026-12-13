@@ -22,6 +22,9 @@ program.
   the same way for ever, as only a failure *after* connecting flipped `sig_via_vpn`. Failing at once now flips it too
   (found by ycode-platform's end-to-end test on a machine with a VPN; worth sending upstream).
 
+- `tests/CMakeLists.txt` is ycode's own (upstream's builds its API tests, not vendored): only `tests/fuzz`, for
+  `tools/fuzz.sh npf` (`tests/fuzz/npf/CMakeLists.txt`: libnpf embedded as ycode does, its tests and sanitizers on, in `build-npf-fuzz`).
+
 ## How ycode builds it
 
 `CMakeLists.txt` (root): `YCODE_NPF` (on); `monocypher` an alias of `ycode_monocypher`; `NPF_BUILD_LIB`,
