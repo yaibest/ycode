@@ -191,6 +191,23 @@ uint32_t yc_clients_local(void) {
 
 const char *yc_client_name(uint32_t id) { return id >= 1 && id <= YC_CLIENTS && names[id] ? names[id] : ""; }
 
+/* ---- the device table's side (remote/devices.c) ---- */
+static const char *device_key(const conn *c) {
+    const char *n = c->id >= 1 && c->id <= YC_CLIENTS ? names[c->id] : NULL;
+    return c->device[0] && strcmp(c->device, "-") ? c->device : n ? n : "";
+}
+bool yc_clients_device_connected(const char *key) {
+    for (conn *c = conns; c; c = c->next) if (c->id && c->remote && !c->closing && !strcmp(device_key(c), key)) return true;
+    return false;
+}
+void yc_clients_device_scope(const char *key, int scope) {
+    for (conn *c = conns; c; c = c->next) if (c->id && c->remote && !strcmp(device_key(c), key) && scope && scope < c->scope) c->scope = scope;
+}
+void yc_clients_device_drop(const char *key) {
+    for (conn *c = conns, *n; c; c = n) { n = c->next; if (c->id && c->remote && !strcmp(device_key(c), key)) close_conn(c); }
+}
+int yc_clients_remote_count(void) { return remotes(); }
+
 bool yc_client_remote(uint32_t id) { conn *c = client_conn(id); return c && c->remote; }
 int yc_client_scope(uint32_t id) { conn *c = client_conn(id); return c ? c->scope : YC_SCOPE_LOCAL; }   /* in process: local */
 
@@ -342,7 +359,7 @@ static void close_conn(conn *c) {
     uv_close((uv_handle_t *)&c->pipe, on_closed);
     if (c->id && !yc_clients_count()) alone_since = yc_now();
     if (c->id) clients_said();
-    if (c->id && c->remote) notifiers();
+    if (c->id && c->remote) { notifiers(); yc_devices_gone(); }
     if (c->id && on_gone) on_gone();
 }
 
@@ -665,6 +682,12 @@ static void on_frame(void *u, yc_msg *m) {
     }
     m->from = c->id;
     bool hello = m->kind == CMD_HELLO && c->remote;
+    if (hello) {   /* the device table: remembered, its grade lowered when it was, refused when revoked */
+        yc_client_named(c->id, m->s2);
+        int scope = yc_devices_seen(device_key(c), m->s2, c->route, c->scope);
+        if (!scope) { fprintf(stderr, "ycode core: a revoked device (%s): closed\n", device_key(c)); yc_msg_free(m); close_conn(c); return; }
+        c->scope = scope;
+    }
     yc_core_accept(m);
     if (hello) notifiers();   /* after its greeting: its part, and the others' again */
     if (hello) linger_notice(c->id);

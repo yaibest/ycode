@@ -6,6 +6,8 @@
 #include "core/core_internal.h"
 #include "core/remote/hostcfg.h"
 #include "os/daemon.h"
+#include "core/sched.h"
+#include "core/res.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -105,3 +107,54 @@ void yc_remote_host_stop(void) {
 
 bool yc_remote_host_running(void) { return R.running || R.wanted; }
 const char *yc_remote_host_why(void) { return R.why; }
+
+/* ---- RK_REMOTE, CMD_REMOTE (the settings page's "Devices & remote") ---- */
+
+char *yc_res_remote_now(yc_rkey key, size_t *n, char **err) {
+    (void)key; (void)err;
+    yc_host_cfg c;
+    char why[200];
+    bool have = yc_host_cfg_load(CORE.data_dir, &c, why, sizeof why);
+    char *json = yc_printf("{\"enabled\":%s,\"port\":%d,\"host\":\"%s\",\"running\":%s,\"why\":\"%s\",\"remote\":%d,\"process\":%s}",
+                           have && c.enabled ? "true" : "false", have ? c.direct_port : YC_HOST_PORT, have ? c.direct_host : "",
+                           R.running ? "true" : "false", R.why, yc_clients_remote_count(), R.allowed ? "true" : "false");
+    memset(&c, 0, sizeof c);
+    *n = strlen(json);
+    return json;
+}
+
+typedef struct { yc_host_cfg c; } save_job;
+static void save_work(void *u) { save_job *j = u; yc_host_cfg_save(CORE.data_dir, &j->c); }
+static void save_after(void *u, bool ran) {
+    (void)ran;
+    memset(u, 0, sizeof(save_job));
+    free(u);
+    yc_remote_host_apply();
+    yc_res_invalidate((yc_rkey){ RK_REMOTE, 0, 0, NULL });
+}
+
+void yc_remote_host_command(int op, int port) {
+    if (op == YC_REMOTE_APPLY) { yc_remote_host_apply(); yc_res_invalidate((yc_rkey){ RK_REMOTE, 0, 0, NULL }); return; }
+    yc_host_cfg c;
+    char why[200];
+    bool have = yc_host_cfg_load(CORE.data_dir, &c, why, sizeof why);
+    if (op == YC_REMOTE_KEY) {   /* to the window that asked: CMD_REMOTE is this machine's windows' only (proto/route.c) */
+        if (!have) return;
+        yc_msg *m = yc_msg_new(EV_REMOTE_KEY);
+        m->s1 = malloc(65);
+        if (!m->s1) abort();
+        yc_psk_hex(c.psk, m->s1);
+        yc_emit(m);
+        memset(&c, 0, sizeof c);
+        return;
+    }
+    if (!have) { memset(&c, 0, sizeof c); c.direct_port = YC_HOST_PORT; yc_host_cfg_new_key(&c); }
+    c.enabled = op == YC_REMOTE_ENABLE;
+    if (port > 0 && port < 65536) c.direct_port = port;
+    save_job *j = malloc(sizeof *j);
+    if (!j) abort();
+    j->c = c;
+    memset(&c, 0, sizeof c);
+    yc_task_opts o = { .lane = YC_LANE_IO, .prio = YC_PRIO_VISIBLE, .flags = YC_TASK_KEEP, .serial = "hostcfg" };
+    yc_sched(&o, save_work, save_after, j);
+}

@@ -20,7 +20,7 @@ int yc_audience(int kind) {
         return YC_AUD_ALL;
     case EV_BYE: case EV_CLIENTS:
         return YC_AUD_ALL;
-    case EV_HELLO: case EV_UI_STATE: case EV_LINK: case EV_PONG: case EV_RAISE: case EV_NOTIFIER: case EV_ASKPASS:
+    case EV_HELLO: case EV_UI_STATE: case EV_LINK: case EV_PONG: case EV_RAISE: case EV_NOTIFIER: case EV_ASKPASS: case EV_REMOTE_KEY:
         return YC_AUD_ONE;
     default:
         return YC_AUD_NONE;
@@ -61,7 +61,7 @@ int yc_cmd_scope(int kind) {
     case CMD_BOT_LIMITS: case CMD_HANDBACK: case CMD_BOT_PROJECTS: case CMD_SYNTAX: case CMD_QUOTA_TEST: case CMD_PROJECT_MOVE:
     case CMD_PROJECT_ICON: case CMD_TRANSLATE: case CMD_DIRECT_TEST: case CMD_TRANSLATE_TEXT:
         return YC_SCOPE_FULL;
-    case CMD_ENV: case CMD_UI_STATE_GET: case CMD_REMOTE:   /* this computer's environments: its own windows' (a remote one has no business there) */
+    case CMD_ENV: case CMD_UI_STATE_GET: case CMD_REMOTE: case CMD_DEVICE:   /* this computer's environments: its own windows' (a remote one has no business there) */
         return YC_SCOPE_LOCAL;
     default:
         return YC_SCOPE_NONE;

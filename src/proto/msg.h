@@ -132,6 +132,7 @@ enum {
                           get it: they post as they always did */
     EV_ASKPASS,        /* batch 9: made by the client's own SSH link (ui/link_ssh.c), never sent by a core: ssh asks (a password, a key's
                           passphrase, a host key to confirm): seq its number, s1 ssh's words; answered by yc_link_ssh_answer */
+    EV_REMOTE_KEY,     /* batch 9: CMD_REMOTE KEY's answer, to the window that asked (this machine's only): s1 the direct key (64 hex) */
     EV_KINDS           /* not a kind: the count, for proto/route.c's table */
 };
 
@@ -303,8 +304,11 @@ enum {
                               reached by (its "last connected"; a first one keeps the machine id: another one later is a changed
                               identity, the window refuses it). EV_ENVS */
     CMD_UI_STATE_GET,      /* batch 9: s2 an environment's id: the window's state kept for it (CMD_UI_STATE_SAVE s2), as EV_UI_STATE */
-    CMD_REMOTE,            /* batch 9: this machine as a remote host: remote/host.json changed (`ycode remote enable`): read again, its
-                              helper started or ended to match */
+    CMD_REMOTE,            /* batch 9: this machine as a remote host, i1 YC_REMOTE_*: APPLY remote/host.json changed (`ycode remote
+                              enable`): read again, its helper started or ended to match; ENABLE (i2 a port, 0 kept) / DISABLE: written so
+                              first; KEY: the direct key told (EV_REMOTE_KEY) */
+    CMD_DEVICE,            /* batch 9: i1 YC_DEVICE_*: SCOPE s1 a device's key, i2 the most it may (YC_SCOPE_VIEW / FULL, 0 as it comes);
+                              REVOKE s1: not let in any more, its connections ended now; FORGET s1: its record gone (let in again) */
     CMD_KINDS              /* not a kind: the count, for proto/route.c's scope table */
 };
 
@@ -404,6 +408,9 @@ enum { FILE_OP_NEW_FILE = 0, FILE_OP_NEW_DIR, FILE_OP_RENAME, FILE_OP_TRASH, FIL
 enum { YC_CAP_COMPACT = 1, YC_CAP_ZSTD = 2 };   /* ZSTD: the core's frames to it compressed (proto/zc.h), after its hello */
 #define YC_CAPS ((uint64_t)(YC_CAP_COMPACT | YC_CAP_ZSTD))   /* this build's */
 enum { YC_ENV_SET = 1, YC_ENV_DELETE, YC_ENV_SEEN };   /* CMD_ENV's ops */
+enum { YC_DEVICE_SCOPE = 1, YC_DEVICE_REVOKE, YC_DEVICE_FORGET };   /* CMD_DEVICE's ops */
+enum { YC_REMOTE_APPLY = 0, YC_REMOTE_ENABLE, YC_REMOTE_DISABLE, YC_REMOTE_KEY };   /* CMD_REMOTE's i1 (ENABLE i2 a port, 0 the one set) */
+#define YC_DEVICES 256   /* devices remembered; past it the one seen longest ago goes */
 #define YC_BROWSE_MAX 2000    /* RK_BROWSE's folders listed; past them counted */
 #define YC_ENVS 64           /* environments known at most (remote.md); one more is refused (a toast) */
 #define YC_NOTIFY_RECENT 300.0   /* seconds: a remote client the person used within this posts the notifications (EV_NOTIFIER) */
@@ -533,6 +540,10 @@ enum {
                           window that cannot show that machine's own folder picker: the folder itself (absolute, as the core resolved
                           it) on the first line, then each folder in it a line, sorted, hidden ones (a leading dot) after a "." line;
                           at most YC_BROWSE_MAX, then "m\t<how many more>" */
+    RK_DEVICES,        /* batch 9 (remote.md "设备表"): the devices that came to this core remotely, JSON [{key, name, route ("ssh",
+                          "npf"), scope (YC_SCOPE_*: what it may at most, 0 as it came), last_seen (Unix s), connected (now), revoked}] */
+    RK_REMOTE,         /* batch 9: this machine as a remote host, JSON {enabled, port, host, running (its helper), why (given up on),
+                          remote (remote clients now)}; the direct key is never in it (CMD_REMOTE KEY, to this machine's windows) */
     RK_KINDS
 };
 #define YC_PROMPTS_MAX 300

@@ -2678,6 +2678,17 @@ else
     if grep -q "rc=0" <<<"$out" && grep -q "got EV_NOTIFIER i1=0" <<<"$out2" && grep -q "rc=0" <<<"$out2"
     then echo "ok    remote: one remote client posts the notifications (the one used last)"
     else echo "FAIL  remote: notifications among remote clients"; tail -3 <<<"$out$out2"; keep_out $LINENO; fail=1; fi
+    # the device table (remote.md "设备表"): a device by SSH, revoked from this machine: its connection ends now, its next
+    # hello is refused; RK_DEVICES / remote/devices.json have it revoked
+    (printf 'hello phone\nsend CMD_PING\nexpect EV_PONG 3000\npause 3000\nsend CMD_PING\nexpect EV_PONG 3000\n' | "$WC" --spawn "$RD/fakessh" > "$RD/p.out" 2>&1; echo "rc=$?" >> "$RD/p.out") &
+    sleep 1.5
+    TOK=$(cat "$RD/data/run/core.token" 2>/dev/null)   # (the core the bridge started may be a new one: its token)
+    printf 'hello local\nsendf CMD_DEVICE i1=2 s1=phone\nsend CMD_PING\nexpect EV_PONG 3000\n' | "$WC" --endpoint "$EP" --token "$TOK" >/dev/null 2>&1
+    wait
+    out=$(printf 'hello phone\n' | "$WC" --spawn "$RD/fakessh" 2>&1; echo "rc=$?")
+    if grep -q "rc=1" "$RD/p.out" && grep -qE "no EV_HELLO|the core went" <<<"$out" && grep -q '"revoked": true' "$RD/data/remote/devices.json"
+    then echo "ok    remote: a device revoked: its connection ended, its next hello refused"
+    else echo "FAIL  remote: device revoke"; tail -2 "$RD/p.out"; tail -2 <<<"$out"; keep_out $LINENO; fail=1; fi
     # the core with no window (ycoded, CUI not linked) through the bridge: a project added, a thread's turn with the mock
     # agent, its request answered, the turn done (plan 09 step 0: what an SSH host runs)
     YD="$(dirname "$BIN")/ycoded"

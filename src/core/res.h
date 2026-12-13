@@ -98,7 +98,9 @@ YC_RES_COMPUTE(yc_res_page);         /* core/state.c: from the database, a threa
 YC_RES_COMPUTE(yc_res_translation);   /* core/agent/translate.c: from the table */
 YC_RES_COMPUTE(yc_res_translations);
 YC_RES_COMPUTE(yc_res_wtsummary);
-YC_RES_COMPUTE(yc_res_browse);       /* core/remote/browse.c (batch 9): a folder's folders, for a remote window's "add project" */    /* core/git/worktree.c: extra its base commit and "deletable" */
+YC_RES_COMPUTE(yc_res_browse);
+char *yc_res_devices_now(yc_rkey key, size_t *n, char **err);   /* core/remote/devices.c: in memory */
+char *yc_res_remote_now(yc_rkey key, size_t *n, char **err);    /* core/remote/hostrun.c: in memory */       /* core/remote/browse.c (batch 9): a folder's folders, for a remote window's "add project" */    /* core/git/worktree.c: extra its base commit and "deletable" */
 /* On the pool: a streamed kind's data, put out in batches */
 typedef struct yc_res_stream yc_res_stream;
 #define YC_RES_STREAM(name) void name(const char *root, yc_rkey key, yc_res_stream *s)

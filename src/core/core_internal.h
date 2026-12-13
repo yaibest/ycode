@@ -52,7 +52,8 @@
  *     browse.c        RK_BROWSE: a folder's folders, for a remote window adding a project
  *     host.c          `ycode --remote-host`: the helper process, libnpf's; a device's service, a connection to the core
  *     hostcfg.c       remote/host.json: on or off, the direct listener, its key
- *     hostrun.c       the helper started, watched, started again (3 a minute at most)
+ *     hostrun.c       the helper started, watched, started again (3 a minute at most); RK_REMOTE, CMD_REMOTE
+ *     devices.c       the devices that came remotely (remote/devices.json): RK_DEVICES, CMD_DEVICE (grade, revoke)
  *     envs.c          the environments this computer knows (remote/environments.json), EV_ENVS, CMD_ENV, their window states
  *   mcp/              ycode's MCP service for the agents it runs
  *     http.c          just enough HTTP/1.1: requests from a connection's bytes (fuzz_http)
@@ -1073,6 +1074,14 @@ uint32_t yc_clients_local(void);           /* the bits of the clients connected 
 void yc_envs_emit(void);                   /* remote/envs.c: EV_ENVS to this machine's windows */
 void yc_envs_command(int op, const char *s1, const char *s2, const char *s3);   /* CMD_ENV */
 void yc_envs_ui_state(const char *id);     /* CMD_UI_STATE_GET */
+int yc_devices_seen(const char *key, const char *name, const char *route, int scope);   /* remote/devices.c: 0 refused */
+void yc_devices_gone(void);
+void yc_devices_command(int op, const char *key, int scope);   /* CMD_DEVICE */
+bool yc_clients_device_connected(const char *key);
+void yc_clients_device_scope(const char *key, int scope);
+void yc_clients_device_drop(const char *key);
+int yc_clients_remote_count(void);
+void yc_remote_host_command(int op, int port);   /* CMD_REMOTE */
 void yc_remote_host_init(void);            /* remote/hostrun.c: a core of its own process: remote/host.json read, its helper started */
 void yc_remote_host_apply(void);           /* ... read again (CMD_REMOTE): the helper started or ended to match */
 void yc_remote_host_stop(void);            /* at quitting */
