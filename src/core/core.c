@@ -13,6 +13,7 @@
 #include <signal.h>
 #include "os/daemon.h"
 #include "core/mcp/mcp.h"
+#include "core/agent/roles.h"
 #include "proto/route.h"
 #include "os/env.h"
 #include "core/git/gitops.h"
@@ -1083,13 +1084,15 @@ static yc_thread *cmd_new_thread(int64_t project_id, const char *agent, bool wor
     if (bot_role && yc_role_agent(bot_role) && yc_agent_find(yc_role_agent(bot_role))) agent = yc_role_agent(bot_role);
     /* batch 8: the draft's executor a role ("role": its id in the choices): its agent, its starting choices under the
      * draft's own */
-    char *role = NULL, *named_first = NULL;
+    char *role = NULL, *named_first = NULL, *own_agent = NULL;
     if (choices && *choices == '{') {
         yyjson_doc *cd = yyjson_read(choices, strlen(choices), 0);
         const char *r = yyjson_get_str(yyjson_obj_get(yyjson_doc_get_root(cd), "role"));
         bool here = r && (yc_role_sessions(r) || (bot_role && !strcmp(bot_role, r)));   /* J7: one only for its home, only there */
         if (here && yc_role_agent(r) && yc_agent_find(yc_role_agent(r))) { role = yc_strdup(r); agent = yc_role_agent(r); }
         named_first = yc_strdup(yyjson_get_str(yyjson_obj_get(yyjson_doc_get_root(cd), "named")));   /* J10: its first message's */
+        const char *own = bot_role && (!role || !strcmp(role, bot_role)) ? yyjson_get_str(yyjson_obj_get(yyjson_doc_get_root(cd), "bot_agent")) : NULL;
+        if (own && yc_agent_find(own)) { own_agent = yc_strdup(own); agent = own_agent; }   /* P5b: the bot on another agent */
         yyjson_doc_free(cd);
     }
     const char *aid = agent && yc_agent_find(agent) ? agent : default_agent();
@@ -1099,7 +1102,8 @@ static yc_thread *cmd_new_thread(int64_t project_id, const char *agent, bool wor
     t->title = yc_strdup(YC_T("core-new-thread"));
     t->agent = yc_strdup(aid);
     t->driver = yc_agent_find(aid)->driver;
-    if (choices && *choices == '{' && strlen(choices) < 4096) t->want_config = role ? yc_role_want(role, choices) : yc_strdup(choices);   /* the draft's choices */
+    if (choices && *choices == '{' && strlen(choices) < 4096) t->want_config = role || own_agent || (bot_role && strstr(choices, "\"mode\""))   /* (a bot's mode asked for: under its ceiling) */
+                                                                      ? yc_role_want_on(role ? role : bot_role, aid, choices) : yc_strdup(choices);   /* the draft's choices */
     if (!role && bot_role && yc_role_name(bot_role)) role = yc_strdup(bot_role);
     if (role) { t->role = role; yc_store_set_role(t->id, role); }
     take_auto(t);   /* batch 15 AA3: the draft's switch (after the role: its ceiling) */
@@ -1110,6 +1114,7 @@ static yc_thread *cmd_new_thread(int64_t project_id, const char *agent, bool wor
         yyjson_doc_free(cd);
     }
     if (named_first) { named_set(t, named_first); free(named_first); if (t->nnamed) yc_replace(&t->named_text, prompt); }
+    free(own_agent);   /* (aid pointed into it: not used past here) */
     t->refs_ns = yc_strdup(yc_install_id());
     yc_store_set_refs_ns(t->id, t->refs_ns);
     char *existing = NULL;   /* step 4: a worktree there already (the draft picked it): the thread runs in it, ycode makes nothing */
@@ -1154,10 +1159,8 @@ void yc_thread_take_queue(yc_thread *to, yc_thread *from) {
 }
 
 /* an automation's run (bot/auto.c): a thread in the bot's folder, titled after it, its prompt sent */
-yc_thread *yc_bot_new_thread(int64_t project, const char *title, const char *prompt) { return yc_bot_new_thread_as(project, title, prompt, YC_FROM_AUTO); }
-
-yc_thread *yc_bot_new_thread_as(int64_t project, const char *title, const char *prompt, int from) {
-    yc_thread *t = cmd_new_thread(project, NULL, false, NULL, NULL, NULL, NULL, NULL);
+static yc_thread *bot_thread(int64_t project, const char *title, const char *prompt, int from, const char *choices) {
+    yc_thread *t = cmd_new_thread(project, NULL, false, NULL, NULL, choices, NULL, NULL);
     if (!t) return NULL;
     if (title && *title) yc_ev_title(t, title);
     msg_from = from;
@@ -1165,6 +1168,9 @@ yc_thread *yc_bot_new_thread_as(int64_t project, const char *title, const char *
     msg_from = YC_FROM_OWNER;
     return t;
 }
+
+yc_thread *yc_bot_new_thread(int64_t project, const char *title, const char *prompt, const char *choices) { return bot_thread(project, title, prompt, YC_FROM_AUTO, choices); }
+yc_thread *yc_bot_new_thread_as(int64_t project, const char *title, const char *prompt, int from) { return bot_thread(project, title, prompt, from, NULL); }
 
 /* a thread made by the core itself (an agent's start_thread, mcp.c): origin the thread that asked (G40), choices its
  * options from the first turn (G45: its permission mode, capped by the asker's) */
@@ -1258,6 +1264,18 @@ static const yc_agent *agent_or_role(const char *who, const char **role) {
     return yc_agent_find(who);
 }
 
+/* P5b: a thread of a bot's home that is the bot: an agent named alone is the bot on that agent (its role kept, copied
+ * into kept: t->role is replaced from it), "role:<the bot>" back to the bot's own agent */
+static const yc_agent *who_in(const yc_thread *t, const char *who, const char **role, char *kept) {
+    const yc_agent *a = agent_or_role(who, role);
+    const char *bot_role = yc_bot_role(t->project);
+    if (a && !*role && bot_role && t->role && !strcmp(t->role, bot_role)) {
+        yc_snprintf(kept, YC_ROLE_ID_MAX + 1, "%s", bot_role);
+        *role = kept;
+    }
+    return a;
+}
+
 static void switch_agent(yc_thread *t, const yc_agent *a, const char *role) {
     if (t->status == TH_RUNNING || t->status == TH_STARTING || t->parent) { yc_toast(YC_T("core-agent-busy"), 0); return; }
     const yc_agent *was = yc_agent_find(t->agent);
@@ -1289,7 +1307,7 @@ static void switch_agent(yc_thread *t, const yc_agent *a, const char *role) {
     yc_config_now_clear(t);   /* J59: nor what it had in effect */
     yc_replace(&t->role, role && *role ? role : NULL);
     if (t->id > 0) yc_store_set_role(t->id, t->role);
-    if (t->role) { char *w = yc_role_want(t->role, NULL); if (w && strcmp(w, "{}")) { t->want_config = w; w = NULL; } free(w); }
+    if (t->role) { char *w = yc_role_want_on(t->role, a->id, NULL); if (w && strcmp(w, "{}")) { t->want_config = w; w = NULL; } free(w); }
     free(t->config_json); t->config_json = NULL;   /* the old agent's options: the new one reports its own */
     yc_replace(&t->agent, a->id);
     t->driver = a->driver;
@@ -1362,8 +1380,8 @@ static void agent_next_put(yc_thread *t, const char *id, const char *value) {
 static void agent_next_apply(yc_thread *t) {
     if (!t->agent_next) return;
     const char *role = NULL;
-    char *next = yc_strdup(t->agent_next);
-    const yc_agent *a = agent_or_role(next, &role);
+    char *next = yc_strdup(t->agent_next), kept[YC_ROLE_ID_MAX + 1];
+    const yc_agent *a = who_in(t, next, &role, kept);
     char *model = t->agent_next_model && *t->agent_next_model ? yc_strdup(t->agent_next_model) : NULL;
     char *choices = t->agent_next_config ? yc_strdup(t->agent_next_config) : NULL;   /* (agent_next_set lets them go) */
     bool other_role = (role ? 1 : 0) != (t->role ? 1 : 0) || (role && t->role && strcmp(role, t->role));
@@ -1389,7 +1407,8 @@ static void agent_next_apply(yc_thread *t) {
 
 static void cmd_set_agent(yc_thread *t, const char *agent, const char *model) {
     const char *role = NULL;   /* batch 8: "role:<id>", the role's agent with it */
-    const yc_agent *a = agent_or_role(agent, &role);
+    char kept[YC_ROLE_ID_MAX + 1];
+    const yc_agent *a = who_in(t, agent, &role, kept);
     if (!a) return;
     bool same_role = (role ? 1 : 0) == (t->role ? 1 : 0) && (!role || !strcmp(role, t->role));
     if (t->session || t->drv || t->turn) {   /* it has talked: the next message's (G20), its own again: none */
@@ -1404,7 +1423,7 @@ static void cmd_set_agent(yc_thread *t, const char *agent, const char *model) {
         t->driver = a->driver;
         yc_replace(&t->role, role);
         if (t->id > 0) yc_store_set_role(t->id, t->role);
-        if (role) { char *w = yc_role_want(role, t->want_config); free(t->want_config); t->want_config = w; }
+        if (role) { char *w = yc_role_want_on(role, a->id, t->want_config); free(t->want_config); t->want_config = w; }
         yc_save_thread(t);
         yc_emit_thread(t);
     }
@@ -1415,12 +1434,15 @@ static void cmd_set_agent(yc_thread *t, const char *agent, const char *model) {
  * cannot send for them): one that has not talked at once, one that has from its next message (G20). Another role's
  * thread there (J7: a role that works in other threads) keeps its own; a thread not loaded only has its choice
  * kept (its items are not read for it) */
-void yc_bot_threads_follow(int64_t project, const char *role) {
+void yc_bot_threads_follow(int64_t project, const char *role, const char *was) {
     const yc_agent *a = role ? yc_agent_find(yc_role_agent(role)) : NULL;
     if (!a) return;
     char *who = yc_printf("role:%s", role);
     for (yc_thread *t = CORE.threads; t; t = t->next) {
         if (t->project != project || t->parent || (t->role && strcmp(t->role, role))) continue;
+        /* P5b: one on another agent than the bot's was (switched on its own): stays; its next switch too */
+        const char *on = t->agent_next && strncmp(t->agent_next, "role:", 5) ? t->agent_next : t->agent;
+        if (was && on && strcmp(on, was) && strcmp(on, a->id)) continue;
         bool same = t->agent && !strcmp(t->agent, a->id) && t->role;
         if (same && !t->agent_next) continue;
         if (t->loaded) cmd_set_agent(t, who, NULL);
@@ -1517,6 +1539,10 @@ static void prompt_after_checkpoint(int64_t thread, void *u) {
             return;
         }
         if (!t->drv) yc_config_keep(t);   /* J59: an agent to start: what was in effect (a crash saw it not go) */
+        /* a bot's home: its MEMORY.md changed since its running session saw it: the change before the message (a session
+         * to start gets it whole with its instructions) */
+        char *delta = t->drv ? yc_bot_memory_delta(t) : NULL;
+        if (delta) { char *with = yc_printf("%s%s", delta, p->text ? p->text : ""); free(p->text); p->text = with; free(delta); }
         if (!CORE.quitting) t->driver->prompt(t, p->text, p->files.n ? &p->files : NULL);
     }
     pending_free(p);
@@ -1875,6 +1901,7 @@ static void cmd_quit(void) {
     uv_timer_stop(&L.flush);
     yc_flush_everything();
     yc_catalog_shutdown();   /* a probe running: ended */
+    yc_seltr_shutdown();   /* (before the text jobs: its entries' jobs go with them) */
     yc_textjob_shutdown();   /* a translation running: ended */
     yc_translate_shutdown();
     for (yc_thread *t = CORE.threads; t; t = t->next) {
@@ -2030,6 +2057,7 @@ static void handle(yc_msg *m) {
         break;
     case CMD_UPDATE: yc_update_cmd(m->i1); break;
     case CMD_DIRECT_TEST: yc_direct_test(m->s1); break;
+    case CMD_TRANSLATE_TEXT: yc_seltr_cmd(m); break;
     case CMD_PROJECT_ICON: {   /* batch 14 D6: its picture chosen, its initials chosen, or found in its folder again; 12-10: a name */
         yc_project *p = yc_project_get(m->project);
         bool named = m->s1 && m->s1[0] == '=';
@@ -2050,6 +2078,7 @@ static void handle(yc_msg *m) {
     case CMD_BOT_DELETE: yc_bot_delete((int64_t)m->ver); break;
     case CMD_BOT_PAUSE: yc_bot_pause((int64_t)m->ver, m->i1 != 0); break;
     case CMD_BOT_LIMITS: yc_bot_limits_set((int64_t)m->ver, m->s1); break;   /* J51 */
+    case CMD_BOT_CHANNEL: yc_chan_command((int64_t)m->ver, (int)m->i1, m->s1); break;   /* bot step 3 */
     case CMD_BOT_PROJECTS: yc_bot_projects_set((int64_t)m->ver, m->s1); break;   /* J55 */
     case CMD_BOT_HOME_NEW: yc_bot_home_new((int64_t)m->ver); break;
     case CMD_BOT_MEMORY: yc_memory_command((int64_t)m->ver, m->i1, (int64_t)m->i2, m->s1, m->s2); break;
@@ -2076,7 +2105,7 @@ static void handle(yc_msg *m) {
         break;
     }
     case CMD_DELETE_THREAD: if (t) { if (m->i1 == 1 || m->i1 == 2) yc_wt_delete(t, m->i1 == 2); yc_thread_delete(t); } break;   /* its worktree first: it needs the thread */
-    case CMD_SET_AGENT: if (t && !yc_bot_of_project(t->project)) cmd_set_agent(t, m->s1, m->s2); break;   /* a bot's threads: its agent */
+    case CMD_SET_AGENT: if (t) cmd_set_agent(t, m->s1, m->s2); break;   /* P5b: a bot's threads too (who_in: still the bot) */
     case CMD_PROMPT:   /* a sub-agent's is the agent's to write. J53 (was J15's refusal): one another drives hears the person, and
                         * its driver is told (with its next report) */
         if (t && t->driven && !t->parent) { said_add(t, m->s1); t->driven_turns = 0; yc_chain_save(t); }
@@ -2169,7 +2198,7 @@ static void handle(yc_msg *m) {
     case CMD_SEARCH_REPLACE: if (folder) yc_search_replace(m->thread, m->s1, m->s2, m->s3, m->i1); break;
     case CMD_BACKUP_SAVE: if (folder) yc_backup_save(m->thread, m->s1, m->s2, (uint32_t)m->i1); break;
     case CMD_FORMAT: if (folder && m->s1 && m->s2) yc_format(m->thread, m->seq, m->s1, m->s2); break;
-    case CMD_SAVE_FILE: if (folder && m->s2) yc_files_save(m->thread, m->s1, m->s2, (size_t)m->i1); break;
+    case CMD_SAVE_FILE: if (folder && m->s2 && !yc_memory_save(m->thread, m->s1, m->s2, (size_t)m->i1)) yc_files_save(m->thread, m->s1, m->s2, (size_t)m->i1); break;
     case CMD_UI_STATE_SAVE: if (m->s1) { char *key = yc_window_key(m->from); yc_store_put_ui(key, m->s1); free(key); } break;   /* its window's */
     case CMD_QUIT: if (m->from && !CORE.quitting) yc_clients_bye(); cmd_quit(); break;   /* a client's: every client goes */
     case CMD_RAISE: yc_clients_raise(m->from, m->s1); break;
@@ -2341,6 +2370,17 @@ static bool still_ask_listed(const char *words) {
 /* A request YCode answers itself, "allow once", said on its card: J51's (an unattended run whose bot or automation has auto
  * mode on, within its cap) or batch 15's (the thread's own switch, AA). Not one on the "still ask" list (the bot's, else the
  * person's), not a question (its options are answers, not an "allow": the person answers those) */
+/* bot step 3: a request answered on a channel by the bot's owner (botchan.c): as the card would; false when it was
+ * answered already (or gone) */
+bool yc_permission_answer(yc_thread *t, int seq, const char *option, const char *said) {
+    yc_item *it = yc_item_get(t, seq);
+    if (!it || it->kind != IT_PERMISSION || it->resolved || !it->token) return false;
+    cmd_permission(t, seq, option);
+    yc_item *x = yc_item_get(t, seq);
+    if (x && said) { yc_replace(&x->output, said); yc_item_emit(t, x); yc_item_save(t, x); }
+    return true;
+}
+
 bool yc_permission_auto(yc_thread *t, yc_item *it) {
     bool on = false;
     int64_t bot = yc_autos_chain_bot(t, &on);
@@ -2586,6 +2626,7 @@ static void core_main(void *arg) {
     yc_bots_load();
     yc_memory_load();
     yc_autos_load();
+    yc_chans_load();   /* bot step 3: its channels, their tokens read on the IO lane, then started */
     yc_themes_start();   /* S6: <data>/themes made and watched */
     yc_syntaxes_start();   /* Y4: <data>/syntaxes made and watched, the core's language set built */
     yc_wt_startup();   /* worktrees the last run left half made: rolled back */
@@ -2610,6 +2651,7 @@ static void core_main(void *arg) {
     yc_store_close();
     yc_settings_free();
     yc_autos_free();
+    yc_chans_shutdown();
     yc_bots_free();
 }
 

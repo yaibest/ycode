@@ -367,8 +367,8 @@ bool kit_select(cui_ctx *ui, const char *id, const char *const *labels, int n, i
  * interface language's (kit_cui_strings). */
 typedef struct { const char *label; bool checked; } kit_range_preset;
 int kit_date_range(cui_ctx *ui, const char *id, const char *text, const char *tip, cui_date_range *range, const kit_range_preset *presets, int n);
-/* CUI's own words in the interface language (its calendars' month and weekday names, the Markdown view's "Details"):
- * set again when the language changed */
+/* CUI's own words in the interface language (its calendars' month and weekday names, the Markdown view's "Details",
+ * a diff's folded rows): main.c's frame loop calls it every frame; the table is built again when the language changed */
 void kit_cui_strings(cui_ctx *ui);
 void kit_date_range_open(cui_ctx *ui, const char *id);   /* opens its popover (a self test) */
 const char *kit_month_short(int m);   /* m 0..11: "Jan", "1月" in the interface language */

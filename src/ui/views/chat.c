@@ -1661,7 +1661,9 @@ static void queued_messages(cui_ctx *ui, ui_thread *t) {
  * on the button clears the selection (CUI clears it on a press outside the selectable, and the popover is
  * outside), so the text is kept here, and the button stays while the pointer is on it or the press goes on. */
 #define QUOTE_MAX 4000   /* the selection quoted, cut there (at a character) */
-static char quote_text[QUOTE_MAX + 1];
+/* the selection kept: YC_SELTR_IN and a byte more, so a translation of it knows it was cut (a quote takes QUOTE_MAX of it) */
+#define QUOTE_KEEP (YC_SELTR_IN + 1)
+static char quote_text[QUOTE_KEEP + 1];
 static bool quote_down;   /* the pointer was down last frame with a quote kept */
 static cui_rect quote_at; /* where the selection ended when it was last seen (window coordinates) */
 static cui_selection_where quote_where;   /* the whole of it then: where it starts names its source */
@@ -1689,7 +1691,10 @@ static void quote_into(cui_ctx *ui, ui_thread *t, const char *sel, const cui_sel
     int seq = 0, turn = 1;
     (void)view;
     if (w) item_at(t, w->first.y + w->first.h * 0.5f, &seq, &turn);
-    ui_composer_add_quote(t, sel, seq, turn);
+    size_t n = strlen(sel);
+    char *cut = yc_strndup(sel, n > QUOTE_MAX ? yc_utf8_cut(sel, n, QUOTE_MAX) : n);
+    ui_composer_add_quote(t, cut, seq, turn);
+    free(cut);
 }
 
 void ui_chat_test_quote(ui_thread *t, const char *sel) { ui_composer_add_quote(t, sel, 0, 1); }   /* self test: as the button */
@@ -1711,7 +1716,7 @@ static void quote_bar(cui_ctx *ui, ui_thread *t, cui_rect view) {
     bool where = cui_selectable_where(ui, "chat-text", &w);
     if (sel && *sel) {
         size_t n = strlen(sel);
-        if (n > QUOTE_MAX) { n = QUOTE_MAX; while (n && ((unsigned char)sel[n] & 0xC0) == 0x80) n--; }
+        if (n > QUOTE_KEEP) n = yc_utf8_cut(sel, n, QUOTE_KEEP);
         if (n != strlen(quote_text) || memcmp(quote_text, sel, n)) { memcpy(quote_text, sel, n); quote_text[n] = 0; }
         if (where) { quote_at = (cui_rect){ w.last.x + w.last.w - 0.5f, w.last.y, 1, w.last.h }; quote_where = w; }
     } else if (!quote_down && !on_btn) quote_text[0] = 0;   /* the press on the button cleared the selection */
@@ -1719,14 +1724,28 @@ static void quote_bar(cui_ctx *ui, ui_thread *t, cui_rect view) {
     float mid = quote_at.y + quote_at.h * 0.5f;
     bool show = quote_text[0] && !(where && w.dragging) && mid >= view.y && mid <= view.y + view.h;
     if (show) cui_popover_open(ui, "quote-pop"); else cui_popover_close(ui, "quote-pop");
+    bool translate = show && ui_key(ui, UI_K_TRANSLATE_SEL);   /* translation-select.md SL1 */
     kit_popover(ui, "quote-pop", .anchor = quote_at, .placement = CUI_PLACE_BOTTOM, .pad = 4, .keep_open = true) {
-        bool hit = kit_button(ui, "quote", TR(chat_quote), KIT_BUTTON_GHOST, true);
-        if (show) quote_btn = cui_last_rect(ui);
-        if (hit && quote_text[0]) {
-            quote_into(ui, t, quote_text, &quote_where, view);
-            quote_text[0] = 0; quote_down = false;
-            cui_popover_close(ui, "quote-pop");
+        cui_row(ui, .gap = 2, .align = CUI_ALIGN_CENTER) {
+            bool hit = kit_button(ui, "quote", TR(chat_quote), KIT_BUTTON_GHOST, true);
+            if (show) quote_btn = cui_last_rect(ui);
+            if (hit && quote_text[0]) {
+                quote_into(ui, t, quote_text, &quote_where, view);
+                quote_text[0] = 0; quote_down = false;
+                cui_popover_close(ui, "quote-pop");
+            }
+            bool tr = kit_button(ui, "quote-tr", TR(chat_translate), KIT_BUTTON_GHOST, true);
+            if (show) {   /* (the press clears the selection: the text kept while the pointer is on either button) */
+                cui_rect b = cui_last_rect(ui);
+                quote_btn.w = b.x + b.w - quote_btn.x;
+            }
+            translate |= tr;
         }
+    }
+    if (translate && quote_text[0]) {
+        ui_seltr_open(ui, quote_text, strlen(quote_text), quote_at);
+        quote_text[0] = 0; quote_down = false;
+        cui_popover_close(ui, "quote-pop");
     }
 }
 
@@ -2113,15 +2132,36 @@ static void header_context(cui_ctx *ui, ui_thread *t) {
     }
 }
 
+/* C: files, changes and the terminal open the panel beside the page (threadpage.c): each way in once, so with the
+ * panel open they are its own (its drawer, its tabs), the page keeps its toggle */
+static void bench_ways(cui_ctx *ui, ui_thread *t) {
+    if (!M.panel_open) {
+        if (ui_lay()->views_in_panel && ui_icon_toggle(ui, "h-files", ICON_FILES, UI_BUTTON, ui_tip(TR(view_files), UI_K_VIEW_FILES), false))
+            ui_panel_show_view(VIEW_FILES);   /* (the workbench: the sidebar's, not here too) */
+        if (ui_icon_toggle(ui, "h-git", ICON_GIT, UI_BUTTON, ui_tip(TR(common_changes), UI_K_CHANGES), false))
+            ui_panel_show_changes(t, t->review.turn ? t->review.turn : 0);
+        if (t->review.turn) {   /* the turn waiting for review: its +/- by the changes */
+            char n[24];
+            yc_snprintf(n, sizeof n, "+%d", t->review.added);
+            kit_text(ui, n, .small = true, .mono = true, .tone = KIT_TONE_ADDED, .nowrap = true);
+            yc_snprintf(n, sizeof n, "\xe2\x88\x92%d", t->review.removed);
+            kit_text(ui, n, .small = true, .mono = true, .tone = KIT_TONE_DELETED, .nowrap = true);
+        }
+    }
+    if ((!M.panel_open || !ui_term_in_panel()) && ui_icon_toggle(ui, "h-term", ICON_TERMINAL, UI_BUTTON, ui_tip(TR(chat_terminal), UI_K_TERMINAL), ui_term_shown()))
+        ui_toggle_terminal(t->root);   /* at the bottom it is not the panel's: here always */
+}
+
 /* a pane's own top: the title, the thread's state and context; in C the ways into the panel beside it
  * (the A layout has the sidebar's views and the bottom terminal for those) */
 static void header(cui_ctx *ui, ui_thread *t) {
     const ui_bot *pb = ui_bot_page_drawing();
-    if (pb) {   /* the bot page: the bot, which conversation; its panel's toggle (no files, changes or terminal: not here) */
+    if (pb) {   /* the bot page: the bot, which conversation; files, changes, the terminal (P5a); its panel's toggle */
         cui_row(ui, .width = CUI_FILL, .height = CUI_PX(UI_TOP_BAR), .pad_left = 14, .pad_right = 8, .gap = 8, .align = CUI_ALIGN_CENTER) {
             if (ui_lay()->own_bars) ui_drag_area(ui, "drag-page", CUI_PX(1));
             ui_bot_page_header(ui, t, pb);
             if (t && !t->is_draft) { header_status(ui, t); header_context(ui, t); }
+            if (t && ui_lay()->thread_page) bench_ways(ui, t);   /* P5a: its home is a folder like any (the workbench in the bot panel's place) */
             if (ui_icon_toggle(ui, "h-bot-panel", ui_bot_page_panel_open() ? ICON_PANEL_OPEN : ICON_PANEL, UI_BUTTON, TR(panel_toggle), ui_bot_page_panel_open()))
                 ui_bot_page_toggle();
         }
@@ -2141,23 +2181,8 @@ static void header(cui_ctx *ui, ui_thread *t) {
             header_context(ui, t);
             cui_box(ui, .width = CUI_PX(4)) {}
         }
-        if (ui_lay()->thread_page) {   /* C: files, changes and the terminal open the panel beside the page (threadpage.c): each way in once,
-                                     * so with the panel open they are its own (its drawer, its tabs), the page keeps its toggle */
-            if (!M.panel_open) {
-                if (ui_lay()->views_in_panel && ui_icon_toggle(ui, "h-files", ICON_FILES, UI_BUTTON, ui_tip(TR(view_files), UI_K_VIEW_FILES), false))
-                    ui_panel_show_view(VIEW_FILES);   /* (the workbench: the sidebar's, not here too) */
-                if (ui_icon_toggle(ui, "h-git", ICON_GIT, UI_BUTTON, ui_tip(TR(common_changes), UI_K_CHANGES), false))
-                    ui_panel_show_changes(t, t->review.turn ? t->review.turn : 0);
-                if (t->review.turn) {   /* the turn waiting for review: its +/- by the changes */
-                    char n[24];
-                    yc_snprintf(n, sizeof n, "+%d", t->review.added);
-                    kit_text(ui, n, .small = true, .mono = true, .tone = KIT_TONE_ADDED, .nowrap = true);
-                    yc_snprintf(n, sizeof n, "\xe2\x88\x92%d", t->review.removed);
-                    kit_text(ui, n, .small = true, .mono = true, .tone = KIT_TONE_DELETED, .nowrap = true);
-                }
-            }
-            if ((!M.panel_open || !ui_term_in_panel()) && ui_icon_toggle(ui, "h-term", ICON_TERMINAL, UI_BUTTON, ui_tip(TR(chat_terminal), UI_K_TERMINAL), ui_term_shown()))
-                ui_toggle_terminal(t->root);   /* at the bottom it is not the panel's: here always */
+        if (ui_lay()->thread_page) {   /* C: files, changes and the terminal open the panel beside the page (threadpage.c) */
+            bench_ways(ui, t);
             if ((!ui_lay()->panel_auto || M.panel_open || ui_panel_has_tab()) &&   /* (the workbench: only with something to show) */
                 ui_icon_toggle(ui, "h-panel", M.panel_open ? ICON_PANEL_OPEN : ICON_PANEL, UI_BUTTON, TR(panel_toggle), M.panel_open)) ui_panel_toggle();
             continue;

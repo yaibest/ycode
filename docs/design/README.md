@@ -60,6 +60,7 @@ macOS 上功能面已经很宽，已有基准的路径（启动、长对话、�
 | 自定义高亮：主题按 token 细分配色；用户的语言文件（`yc_language` 的 JSON 形式，可继承内置语言），core 读、两边各自建表；不导入 TextMate / Sublime 语法 | 12-08 | [`editor/custom-syntax.md`](editor/custom-syntax.md)（12-08 已做） |
 | 回复翻译：每段回复的复制后面加“翻译”，流式、只在界面显示、不进对话；core 以不落盘的方式起一次 Claude 或 Codex 协议的 CLI（空目录、工具全关），设置里选 agent、模型、思考层级、目标语言 | 12-09 | [`agent/translation.md`](agent/translation.md) |
 | 发送前翻译：你发的消息先自动译成设置的语言（默认英文）再发给 agent，条目里留着原文和译文可以对照；翻译中、失败（重试或发原文）都有状态；全局开关 | 12-10 | [`agent/translation-send.md`](agent/translation-send.md) |
+| 划词翻译：对话、编辑器、终端里选中文字，就地弹出流式译文，不进对话、不落库，内存里 LRU 缓存；文本任务的通道改成 CLI 3 个、直连 6 个分开算（做完） | 12-13 | [`agent/translation-select.md`](agent/translation-select.md) |
 | 人自己的会话也能开“ycode 代为同意”：每个会话自己的开关，放在模式块菜单里单独的一节（不画成 agent 的模式），默认关、不记住；只答“允许一次”；子会话继承。agy 先用它自己的 `auto` 模式 | 12-11 | [`agent/auto-approve.md`](agent/auto-approve.md) |
 | ACP 的 `_meta` 不为某一家写分支：驱动只认语义，各家的路径收进一张映射表；标准化后改读标准字段。agy 不另写驱动，继续走 ACP | 12-11 | [`agent/acp-meta.md`](agent/acp-meta.md) |
 | pi（`pi --mode rpc`）做原生驱动（12-11 定要做）；pi 没有审批，只做扩展对话框的显示和回答，不自带 TS 扩展 | 12-11 | [`agent/pi.md`](agent/pi.md) |

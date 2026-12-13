@@ -107,6 +107,23 @@ static bool agent_will_be(const ui_thread *w, const char *id) {
     return a && !strcmp(a, id);
 }
 
+/* bot step 3 (BOTTG): mock_telegram.py's sends to a chat, as a reply to that message (mid 0: any) */
+static int tg_sent_count(const char *sent, long long chat, long long mid) {
+    int n = 0;
+    char c[48], r[64];
+    yc_snprintf(c, sizeof c, "\"chat_id\": %lld,", chat);
+    yc_snprintf(r, sizeof r, "\"message_id\": %lld,", mid);
+    for (const char *p = sent; p && *p;) {
+        const char *nl = strchr(p, '\n');
+        size_t len = nl ? (size_t)(nl - p) : strlen(p);
+        char line[8192];
+        yc_snprintf(line, sizeof line, "%.*s", (int)(len < sizeof line - 1 ? len : sizeof line - 1), p);
+        if (strstr(line, "\"sendMessage\"") && strstr(line, c) && (!mid || strstr(line, r))) n++;
+        p += len + (nl ? 1 : 0);
+    }
+    return n;
+}
+
 static bool has_text(const ui_thread *w) {
     for (int i = 0; w && i < w->nitems; i++) if (w->items[i].kind == IT_TEXT) return true;
     return false;
@@ -1423,8 +1440,8 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
         }
         if (getenv("YCODE_SELFTEST_BOT") && yc_now() - S.step_t > 1.5) {
             /* bot step 1: made (its folder a git repository with its files, a project of its own, a draft opened there);
-             * asked with another agent and a worktree named: its own agent, in its folder; MEMORY.md's line in AGENTS.md
-             * after the turn. The second run (=2): it is still there after the restart, then deleted: its project goes */
+             * asked with another agent and a worktree named: its own agent, in its folder; MEMORY.md's line in its first
+             * message (ACP: no system prompt), not in AGENTS.md. The second run (=2): it is still there after the restart, then deleted: its project goes */
             static int phase, made, files, opened, own_agent, memory, kept, moved, gone, follows;
             static double at;
             static int64_t bp, th;
@@ -1487,9 +1504,11 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 th = w->id;
                 own_agent = w->agent && !strcmp(w->agent, "mock") && !w->worktree;
                 size_t n = 0;
+                /* its memory comes with its instructions (ACP: the first message's opening), not in AGENTS.md (docs/bots.md) */
                 char *path = yc_printf("%s/AGENTS.md", dir), *a = yc_fs_read(path, 1 << 20, &n);
-                memory = a && strstr(a, "the owner wants it short") != NULL;
-                free(path); free(a);
+                char *pp = yc_printf("%s/mock-acp-prompt.txt", getenv("YCODE_DATA_DIR")), *pr = yc_fs_read(pp, 1 << 20, &n);
+                memory = a && !strstr(a, "the owner wants it short") && pr && strstr(pr, "the owner wants it short") && strstr(pr, "what is on today");
+                free(path); free(a); free(pp); free(pr);
                 shot("bot");
                 /* the bot's agent changed (its definition saved with another): the thread that has talked follows it
                  * from its next message, and its chip shows that one (the core's EV_AGENT_NEXT) */
@@ -1979,6 +1998,438 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 clear_env("YCODE_SELFTEST_BOTPAGE");
                 S.step_t = yc_now() - 1.0;
             }
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_BOTWORK") && yc_now() - S.step_t > 1.5) {
+            /* the bot page P5 (docs/design/bot/page.md), C at 1400x800 (the workbench beside the page), mock Claude: its home is a folder like any. Files
+             * open the workbench in the bot panel's place (shot bot-files), the bot panel's toggle puts it back; AGENTS.md
+             * read only (said); the owner's save of MEMORY.md between turns is the record; during an automation's turn
+             * the owner's own lines (one taken out, a rule added) are the owner's, the turn's line marked. Then the agents:
+             * the main conversation switched on its own stays the bot; the bot's agent changed: the side one follows, the
+             * switched one stays; an automation with an agent of its own runs on it, as the bot */
+            static int phase, bench, swapped, readonly, between, during, marked, kept_bot, followed, stayed, auto_agent, un_mode;
+            static double at;
+            static int64_t bid, bp, root, side;
+            static char rid[33], folder[600];
+            const ui_bot *bot = NULL;
+            for (int i = 0; i < M.nbots; i++) if (M.bots[i].name && !strcmp(M.bots[i].name, "Worker")) bot = &M.bots[i];
+            char mem_path[700];
+            yc_snprintf(mem_path, sizeof mem_path, "%s/MEMORY.md", folder);
+            if (phase == 0) {
+                ui_pref_set(PREF_LAYOUT, LAYOUT_THREAD);
+                ui_bot_test_create("Worker", "mock-claude", "You keep notes.");
+                at = yc_now(); phase = 1;
+            } else if (phase == 1) {
+                if (!STILL_WAITING(!bot || bot->project <= 0 || !model_project(bot->project) || !bot->role, at, 20)) {
+                    bid = bot->id; bp = bot->project; root = model_project(bp)->root;
+                    yc_snprintf(rid, sizeof rid, "%s", bot->role);
+                    yc_snprintf(folder, sizeof folder, "%s", bot->folder ? bot->folder : "");
+                    ui_bot_page_open(bid);
+                    at = yc_now(); phase = 2;
+                }
+            } else if (phase == 2) {   /* its page, its panel; files asked for: the workbench in its place */
+                if (yc_now() - at < 0.8) break;
+                bench = ui_bot_page_test_drew() == 'p';
+                ui_panel_show_view(VIEW_FILES);
+                at = yc_now(); phase = 3;
+            } else if (phase == 3) {
+                if (yc_now() - at < 0.8) break;
+                bench = bench && M.panel_open && !ui_bot_page_panel_open();   /* (at 1100 the workbench covers the page: C's own rule) */
+                shot("bot-files");
+                phase = 4;
+            } else if (phase == 4) {   /* the bot panel's toggle: the workbench closed for it */
+                if (S.shot_pending) break;
+                ui_bot_page_toggle();
+                at = yc_now(); phase = 5;
+            } else if (phase == 5) {
+                if (yc_now() - at < 0.8) break;
+                swapped = !M.panel_open && ui_bot_page_test_drew() == 'p';
+                ui_tab_open_file(root, "AGENTS.md", false);
+                at = yc_now(); phase = 6;
+            } else if (phase == 6) {   /* AGENTS.md: read only, typing into it says why */
+                ui_doc_status ds;
+                if (!STILL_WAITING(!ui_editor_status(&ds), at, 10)) {
+                    if (yc_now() - at < 0.8) break;
+                    ui_editor_test_insert(0, "x");
+                    readonly = ds.read_only && !ds.can_lock && ds.generated && M.toast_text && !strcmp(M.toast_text, TR(editor_bot_generated));
+                    shot("bot-agents-md");
+                    phase = 7;
+                }
+            } else if (phase == 7) {   /* the owner's save between turns: the record is it */
+                if (S.shot_pending) break;
+                const char *text = "- Fact: the owner keeps notes here\n- Fact: drop me later\n";
+                ui_cmd(CMD_SAVE_FILE, 0, root, "MEMORY.md", text, (int)strlen(text), 0);
+                at = yc_now(); phase = 8;
+            } else if (phase == 8) {
+                char rec[700];
+                yc_snprintf(rec, sizeof rec, "%s/bots/memory/%lld.md", getenv("YCODE_DATA_DIR"), (long long)bid);
+                size_t n = 0;
+                char *r = yc_fs_read(rec, 1 << 20, &n);
+                bool got = r && strstr(r, "drop me later");
+                free(r);
+                if (!STILL_WAITING(!got, at, 10)) {
+                    between = got;
+                    /* an automation's turn: it writes its line, then sleeps while the owner saves */
+                    char *j = yc_printf("{\"bot\":%lld,\"name\":\"Notes\",\"schedule\":\"0 3 * * *\",\"runs_in\":0,\"prompt\":\"memory ops: "
+                                        "[{\\\"write\\\": \\\"- Fact: the owner keeps notes here\\\\n- Fact: drop me later\\\\n- Fact: BOT-LINE from the run\\\\n\\\"}, {\\\"sleep\\\": 6}]\"}",
+                                        (long long)bid);
+                    yc_msg *m = yc_msg_new(CMD_AUTOMATION_SET);
+                    m->s1 = j;
+                    yc_core_send(m);
+                    at = yc_now(); phase = 9;
+                }
+            } else if (phase == 9) {
+                int na = 0, nr = 0, last = 0;
+                ui_bot_test_automations(bid, &na, &nr, &last);
+                if (!STILL_WAITING(na < 1 || !ui_bot_test_auto_id(0), at, 10)) {
+                    ui_bot_test_close_autos();
+                    yc_msg *m = yc_msg_new(CMD_AUTOMATION_RUN);
+                    m->ver = (uint64_t)ui_bot_test_auto_id(0);
+                    yc_core_send(m);
+                    at = yc_now(); phase = 10;
+                }
+            } else if (phase == 10) {   /* its line written: the owner saves (its own edit over what is on disk now) */
+                size_t n = 0;
+                char *f = yc_fs_read(mem_path, 1 << 20, &n);
+                bool got = f && strstr(f, "BOT-LINE");
+                if (!STILL_WAITING(!got, at, 30)) {
+                    const char *text = "- Fact: the owner keeps notes here\n- Fact: BOT-LINE from the run\n- Rule: never deploy on Fridays\n";
+                    ui_cmd(CMD_SAVE_FILE, 0, root, "MEMORY.md", text, (int)strlen(text), 0);
+                    at = yc_now(); phase = 11;
+                }
+                free(f);
+            } else if (phase == 11) {   /* the turn's end: what the owner took out stays out, the rule is in, the turn's line marked */
+                size_t n = 0;
+                char *f = yc_fs_read(mem_path, 1 << 20, &n);
+                const char *bl = f ? strstr(f, "BOT-LINE") : NULL;
+                char line[300] = "";
+                if (bl) { const char *eol = strchr(bl, '\n'); yc_snprintf(line, sizeof line, "%.*s", (int)(eol ? (size_t)(eol - bl) : strlen(bl)), bl); }
+                bool mark = strstr(line, "from:") != NULL;
+                if (!STILL_WAITING(!mark, at, 30)) {
+                    marked = mark;
+                    during = f && !strstr(f, "drop me later") && strstr(f, "never deploy on Fridays") && bot->mem_pending == 0;
+                    /* the main conversation, and a side one, on the bot's agent */
+                    yc_msg *m = yc_msg_new(CMD_NEW_THREAD);
+                    m->project = bp;
+                    m->s1 = yc_strdup("mock-claude");
+                    m->s2 = yc_strdup("quick hello main");
+                    m->s4 = yc_strdup("{\"bot_home\":true}");
+                    yc_core_send(m);
+                    at = yc_now(); phase = 12;
+                }
+                free(f);
+            } else if (phase == 12) {
+                if (!STILL_WAITING(!bot->home_thread, at, 15)) {
+                    yc_msg *m = yc_msg_new(CMD_NEW_THREAD);
+                    m->project = bp;
+                    m->s1 = yc_strdup("mock-claude");
+                    m->s2 = yc_strdup("quick hello side");
+                    yc_core_send(m);
+                    at = yc_now(); phase = 13;
+                }
+            } else if (phase == 13) {   /* both idle: the main one switched to mock ACP on its own, its next message takes it */
+                ui_thread *h = model_thread(bot->home_thread);
+                side = 0;
+                for (int i = 0; i < M.nthreads; i++)
+                    if (M.threads[i]->project == bp && M.threads[i]->id != bot->home_thread && M.threads[i]->title && strstr(M.threads[i]->title, "side")) side = M.threads[i]->id;
+                ui_thread *sd = side ? model_thread(side) : NULL;
+                if (!STILL_WAITING(!h || !sd || ui_thread_busy(h) || ui_thread_busy(sd), at, 30)) {
+                    ui_cmd(CMD_SET_AGENT, 0, h->id, "mock", NULL, 0, 0);
+                    yc_msg *m = yc_msg_new(CMD_PROMPT);
+                    m->thread = h->id;
+                    m->s1 = yc_strdup("quick again");
+                    yc_core_send(m);
+                    at = yc_now(); phase = 14;
+                }
+            } else if (phase == 14) {
+                ui_thread *h = model_thread(bot->home_thread);
+                if (!STILL_WAITING(!h || !h->agent || strcmp(h->agent, "mock") || ui_thread_busy(h), at, 30)) {
+                    kept_bot = h->role && !strcmp(h->role, rid);
+                    yc_msg *m = yc_msg_new(CMD_ROLE);   /* the bot's own agent: mock Codex */
+                    m->i1 = YC_ROLE_BOT_AGENT;
+                    m->s1 = yc_strdup(rid);
+                    m->s2 = yc_strdup("mock-codex");
+                    yc_core_send(m);
+                    at = yc_now(); phase = 15;
+                }
+            } else if (phase == 15) {   /* the side one follows (its next message), the main one stays on mock ACP */
+                ui_thread *h = model_thread(bot->home_thread), *sd = side ? model_thread(side) : NULL;
+                bool f = sd && sd->agent_next && strstr(sd->agent_next, rid);
+                if (!STILL_WAITING(!f || !bot->agent || strcmp(bot->agent, "mock-codex"), at, 15)) {
+                    if (yc_now() - at < 0.5) break;
+                    followed = f;
+                    stayed = h && h->agent && !strcmp(h->agent, "mock") && !h->agent_next;
+                    char *j = yc_printf("{\"bot\":%lld,\"name\":\"Own agent\",\"schedule\":\"0 3 * * *\",\"runs_in\":0,\"agent\":\"mock\",\"prompt\":\"quick from an automation\"}", (long long)bid);
+                    yc_msg *m = yc_msg_new(CMD_AUTOMATION_SET);
+                    m->s1 = j;
+                    yc_core_send(m);
+                    at = yc_now(); phase = 16;
+                }
+            } else if (phase == 16) {
+                int na = 0, nr = 0, last = 0;
+                ui_bot_test_automations(bid, &na, &nr, &last);
+                if (!STILL_WAITING(na < 2 || !ui_bot_test_auto_id(1), at, 10)) {
+                    ui_bot_test_close_autos();
+                    yc_msg *m = yc_msg_new(CMD_AUTOMATION_RUN);
+                    m->ver = (uint64_t)ui_bot_test_auto_id(1);
+                    yc_core_send(m);
+                    at = yc_now(); phase = 17;
+                }
+            } else if (phase == 17) {   /* its thread on mock ACP, still the bot */
+                ui_thread *t = NULL;
+                for (int i = 0; i < M.nthreads; i++)
+                    if (M.threads[i]->project == bp && M.threads[i]->title && strstr(M.threads[i]->title, "Own agent")) t = M.threads[i];
+                if (!STILL_WAITING(!t || !t->agent, at, 20)) {
+                    auto_agent = !strcmp(t->agent, "mock") && t->role && !strcmp(t->role, rid);
+                    /* 12-13: its unattended mode (its agent, mock Codex, now: "never", in its sandbox) for an automation's run */
+                    yc_msg *m = yc_msg_new(CMD_BOT_LIMITS);
+                    m->ver = (uint64_t)bid;
+                    m->s1 = yc_strdup("{\"mode\":\"never\"}");
+                    yc_core_send(m);
+                    char *j = yc_printf("{\"bot\":%lld,\"name\":\"Unattended\",\"schedule\":\"0 3 * * *\",\"runs_in\":0,\"prompt\":\"quick while away\"}", (long long)bid);
+                    m = yc_msg_new(CMD_AUTOMATION_SET);
+                    m->s1 = j;
+                    yc_core_send(m);
+                    at = yc_now(); phase = 18;
+                }
+            } else if (phase == 18) {
+                int na = 0, nr = 0, last = 0;
+                ui_bot_test_automations(bid, &na, &nr, &last);
+                if (!STILL_WAITING(na < 3 || !ui_bot_test_auto_id(2), at, 10)) {
+                    ui_bot_test_close_autos();
+                    yc_msg *m = yc_msg_new(CMD_AUTOMATION_RUN);
+                    m->ver = (uint64_t)ui_bot_test_auto_id(2);
+                    yc_core_send(m);
+                    at = yc_now(); phase = 19;
+                }
+            } else if (phase == 19) {   /* its session in that mode */
+                ui_thread *t = NULL;
+                for (int i = 0; i < M.nthreads; i++)
+                    if (M.threads[i]->project == bp && M.threads[i]->title && strstr(M.threads[i]->title, "Unattended")) t = M.threads[i];
+                if (t && M.selected != t->id) ui_select_thread(t->id);
+                const ui_config *mc = t ? ui_test_config(t, "mode") : NULL;
+                if (!STILL_WAITING(!mc || !mc->current || strcmp(mc->current, "never"), at, 25)) { un_mode = 1; phase = 20; }
+            } else {
+                ui_pref_set(PREF_LAYOUT, LAYOUT_IDE);
+                fprintf(stderr, "selftest: botwork bench=%d swapped=%d readonly=%d between=%d during=%d marked=%d kept_bot=%d followed=%d stayed=%d auto_agent=%d un_mode=%d\n",
+                        bench, swapped, readonly, between, during, marked, kept_bot, followed, stayed, auto_agent, un_mode);
+                clear_env("YCODE_SELFTEST_BOTWORK");
+                S.step_t = yc_now() - 1.0;
+            }
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_BOTDELTA") && yc_now() - S.step_t > 1.5) {
+            /* a bot's memory to its sessions (docs/bots.md, the memory's delta), mock Claude: its MEMORY.md in the system
+             * prompt of a session's start (the first message has no change before it); the owner adds a fact: the next
+             * message opens with that change only; what the bot's own turn wrote is not told back */
+            static int phase, given, fresh_clean, told, own_quiet;
+            static double at;
+            static int64_t bid, bp, root;
+            const ui_bot *bot = NULL;
+            for (int i = 0; i < M.nbots; i++) if (M.bots[i].name && !strcmp(M.bots[i].name, "Keeper")) bot = &M.bots[i];
+            char pf[700];
+            yc_snprintf(pf, sizeof pf, "%s/mock-claude-prompt.txt", getenv("YCODE_DATA_DIR"));
+            size_t pn = 0;
+            char *prompt = phase >= 3 ? yc_fs_read(pf, 1 << 20, &pn) : NULL;
+            ui_thread *h = bot && bot->home_thread ? model_thread(bot->home_thread) : NULL;
+            bool idle = h && !ui_thread_busy(h);
+            if (phase == 0) {
+                ui_bot_test_create("Keeper", "mock-claude", "You keep notes.");
+                at = yc_now(); phase = 1;
+            } else if (phase == 1) {
+                if (!STILL_WAITING(!bot || bot->project <= 0 || !model_project(bot->project) || !bot->role, at, 20)) {
+                    bid = bot->id; bp = bot->project; root = model_project(bp)->root;
+                    const char *text = "- Fact: SEED-FACT one\n";
+                    ui_cmd(CMD_SAVE_FILE, 0, root, "MEMORY.md", text, (int)strlen(text), 0);
+                    at = yc_now(); phase = 2;
+                }
+            } else if (phase == 2) {
+                char rec[700];
+                yc_snprintf(rec, sizeof rec, "%s/bots/memory/%lld.md", getenv("YCODE_DATA_DIR"), (long long)bid);
+                size_t n = 0;
+                char *r = yc_fs_read(rec, 1 << 20, &n);
+                bool got = r && strstr(r, "SEED-FACT");
+                free(r);
+                if (!STILL_WAITING(!got, at, 10)) {
+                    yc_msg *m = yc_msg_new(CMD_NEW_THREAD);
+                    m->project = bp;
+                    m->s1 = yc_strdup("mock-claude");
+                    m->s2 = yc_strdup("what do you remember");
+                    m->s4 = yc_strdup("{\"bot_home\":true}");
+                    yc_core_send(m);
+                    at = yc_now(); phase = 3;
+                }
+            } else if (phase == 3) {   /* its start: the memory in its system prompt, nothing before the message */
+                if (h && M.selected != h->id) ui_select_thread(h->id);
+                if (!STILL_WAITING(!h || !idle || !pi_said(h, "remembered:"), at, 30)) {
+                    given = pi_said(h, "remembered: yes");
+                    fresh_clean = prompt && strstr(prompt, "what do you remember") && !strstr(prompt, "[ycode: your MEMORY.md");
+                    const char *text = "- Fact: SEED-FACT one\n- Fact: DELTA-FACT two\n";
+                    ui_cmd(CMD_SAVE_FILE, 0, root, "MEMORY.md", text, (int)strlen(text), 0);
+                    at = yc_now(); phase = 4;
+                }
+            } else if (phase == 4) {   /* the owner's change: the next message opens with it */
+                if (yc_now() - at < 1.5) break;
+                yc_msg *m = yc_msg_new(CMD_PROMPT);
+                m->thread = h->id;
+                m->s1 = yc_strdup("hello there");
+                yc_core_send(m);
+                at = yc_now(); phase = 5;
+            } else if (phase == 5) {
+                bool got = prompt && strstr(prompt, "hello there");
+                if (!STILL_WAITING(!got || !idle, at, 30)) {
+                    told = !strncmp(prompt, "[ycode: your MEMORY.md changed", 30) && strstr(prompt, "DELTA-FACT") && !strstr(prompt, "SEED-FACT");
+                    yc_msg *m = yc_msg_new(CMD_PROMPT);   /* its own turn writes a line */
+                    m->thread = h->id;
+                    m->s1 = yc_strdup("memory ops: [{\"write\": \"- Fact: SEED-FACT one\\n- Fact: DELTA-FACT two\\n- Fact: OWN-FACT three\\n\"}]");
+                    yc_core_send(m);
+                    at = yc_now(); phase = 6;
+                }
+            } else if (phase == 6) {
+                bool got = prompt && strstr(prompt, "memory ops:");
+                if (!STILL_WAITING(!got || !idle, at, 30)) { at = yc_now(); phase = 7; }
+            } else if (phase == 7) {   /* (its turn's end compared on the IO lane) then a message: nothing told */
+                if (yc_now() - at < 1.5) break;
+                yc_msg *m = yc_msg_new(CMD_PROMPT);
+                m->thread = h->id;
+                m->s1 = yc_strdup("fourth note");
+                yc_core_send(m);
+                at = yc_now(); phase = 8;
+            } else if (phase == 8) {
+                bool got = prompt && strstr(prompt, "fourth note");
+                if (!STILL_WAITING(!got, at, 30)) { own_quiet = !strstr(prompt, "[ycode: your MEMORY.md"); phase = 9; }
+            } else {
+                fprintf(stderr, "selftest: botdelta given=%d fresh_clean=%d told=%d own_quiet=%d\n", given, fresh_clean, told, own_quiet);
+                clear_env("YCODE_SELFTEST_BOTDELTA");
+                S.step_t = yc_now() - 1.0;
+            }
+            free(prompt);
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_BOTTG") && yc_now() - S.step_t > 1.5) {
+            /* bot step 3 (docs/bots.md), against tests/mock_telegram.py (YCODE_NET_TEST_MAP): a Telegram channel set with
+             * no owner (a member 8): the first private message (from 7) is told to wait and shows on the desktop; made the
+             * owner there; then the owner's message answered in a thread of its home, a stranger (9) told no and its
+             * request let in from the card, a group message not naming it left alone, one naming it answered, a bot's
+             * ignored; the owner's next message in the same thread */
+            static int phase, paired, owner, refused, let_in, group, ignored, not_bot, same_thread, asked, only_owner, approved, replied;
+            static long long qid;
+            static double at;
+            static int64_t bid, bp;
+            const ui_bot *bot = NULL;
+            for (int i = 0; i < M.nbots; i++) if (M.bots[i].name && !strcmp(M.bots[i].name, "Pager")) bot = &M.bots[i];
+            const char *dd = getenv("YCODE_DATA_DIR");
+            char sp[700], ip[700];
+            yc_snprintf(sp, sizeof sp, "%s/tg-sent.jsonl", dd);
+            yc_snprintf(ip, sizeof ip, "%s/tg-inbox.jsonl", dd);
+            size_t sn = 0;
+            char *sent = yc_fs_read(sp, 1 << 20, &sn);
+            int in_home = 0, nch = 0, pend = 0, reqs = 0, mems = 0;
+            for (int i = 0; bp && i < M.nthreads; i++) if (M.threads[i]->project == bp && !M.threads[i]->parent) in_home++;
+            if (bid) ui_bot_channels_test(bid, &nch, &pend, &reqs, &mems);
+            #define TG_SENT_TO(chat, mid) tg_sent_count(sent, chat, mid)
+            #define TG_IN(line) do { FILE *f_ = fopen(ip, "a"); if (f_) { fputs(line "\n", f_); fclose(f_); } } while (0)
+            if (phase == 0) {
+                ui_bot_test_create("Pager", "mock", "You answer briefly.");
+                at = yc_now(); phase = 1;
+            } else if (phase == 1) {
+                if (!STILL_WAITING(!bot || bot->project <= 0 || !model_project(bot->project), at, 20)) {
+                    bid = bot->id; bp = bot->project;
+                    yc_msg *m = yc_msg_new(CMD_BOT_CHANNEL);
+                    m->ver = (uint64_t)bid;
+                    m->s1 = yc_strdup("{\"kind\":\"telegram\",\"token\":\"123:TEST\",\"members\":[\"8\"]}");
+                    yc_core_send(m);
+                    TG_IN("{\"update_id\":1,\"message\":{\"message_id\":1,\"date\":0,\"from\":{\"id\":7,\"first_name\":\"Owner\"},\"chat\":{\"id\":7,\"type\":\"private\"},\"text\":\"quick first contact\"}}");
+                    at = yc_now(); phase = 2;
+                }
+            } else if (phase == 2) {   /* no owner: told to wait, shown on the desktop; confirmed there */
+                if (!STILL_WAITING(TG_SENT_TO(7, 1) < 1 || !pend, at, 30)) {
+                    paired = sent && strstr(sent, "no owner yet") && in_home == 0;
+                    ui_bot_channels_test_confirm();
+                    at = yc_now(); phase = 3;
+                }
+            } else if (phase == 3) {
+                if (!STILL_WAITING(pend, at, 10)) {
+                    TG_IN("{\"update_id\":2,\"message\":{\"message_id\":2,\"date\":0,\"from\":{\"id\":9,\"first_name\":\"Stranger\"},\"chat\":{\"id\":9,\"type\":\"private\"},\"text\":\"quick let me in\"}}\n"
+                          "{\"update_id\":3,\"message\":{\"message_id\":3,\"date\":0,\"from\":{\"id\":8,\"first_name\":\"Member\"},\"chat\":{\"id\":-100,\"type\":\"supergroup\"},\"text\":\"quick not for you\"}}\n"
+                          "{\"update_id\":4,\"message\":{\"message_id\":4,\"date\":0,\"from\":{\"id\":8,\"first_name\":\"Member\"},\"chat\":{\"id\":-100,\"type\":\"supergroup\"},\"text\":\"@PagerBot quick group question\"}}\n"
+                          "{\"update_id\":5,\"message\":{\"message_id\":5,\"date\":0,\"from\":{\"id\":5,\"is_bot\":true,\"first_name\":\"Other\"},\"chat\":{\"id\":5,\"type\":\"private\"},\"text\":\"quick spam\"}}\n"
+                          "{\"update_id\":6,\"message\":{\"message_id\":6,\"date\":0,\"from\":{\"id\":7,\"first_name\":\"Owner\"},\"chat\":{\"id\":7,\"type\":\"private\"},\"text\":\"quick hello from the owner\"}}");
+                    at = yc_now(); phase = 4;
+                }
+            } else if (phase == 4) {   /* the owner's and the group's answered, the stranger told no and asking */
+                bool done = TG_SENT_TO(7, 6) >= 1 && TG_SENT_TO(9, 2) >= 1 && TG_SENT_TO(-100, 4) >= 1 && reqs >= 1;
+                if (!STILL_WAITING(!done, at, 40)) {
+                    owner = TG_SENT_TO(7, 6) == 1;
+                    refused = sent && strstr(sent, "only its owner") != NULL;
+                    group = TG_SENT_TO(-100, 4) == 1;
+                    ignored = TG_SENT_TO(-100, 3) == 0;
+                    not_bot = TG_SENT_TO(5, 0) == 0;
+                    ui_bot_page_open(bid);   /* its card on the bot page's Settings: a request waiting (shot bot-channels) */
+                    ui_bot_page_test_tab(4);
+                    ui_bot_page_test_scroll(1100);
+                    at = yc_now(); phase = 40;
+                }
+            } else if (phase == 40) {
+                if (yc_now() - at < 1.0) break;
+                shot("bot-channels");
+                phase = 41;
+            } else if (phase == 41) {
+                if (S.shot_pending) break;
+                {
+                    ui_bot_channels_test_let_in();
+                    at = yc_now(); phase = 5;
+                }
+            } else if (phase == 5) {   /* let in: a member now, asking no more; the owner's next message */
+                if (!STILL_WAITING(mems < 2 || reqs, at, 10)) {
+                    let_in = 1;
+                    TG_IN("{\"update_id\":7,\"message\":{\"message_id\":7,\"date\":0,\"from\":{\"id\":7,\"first_name\":\"Owner\"},\"chat\":{\"id\":7,\"type\":\"private\"},\"text\":\"quick and again\"}}");
+                    at = yc_now(); phase = 6;
+                }
+            } else if (phase == 6) {
+                if (!STILL_WAITING(TG_SENT_TO(7, 7) < 1, at, 30)) {
+                    same_thread = in_home == 2;
+                    /* a request needing approval (the mock agent asks before it writes): to the owner's chat, with buttons */
+                    TG_IN("{\"update_id\":8,\"message\":{\"message_id\":8,\"date\":0,\"from\":{\"id\":7,\"first_name\":\"Owner\"},\"chat\":{\"id\":7,\"type\":\"private\"},\"text\":\"write the file please\"}}");
+                    at = yc_now(); phase = 7;
+                }
+            } else if (phase == 7) {
+                const char *cb = sent ? strstr(sent, "\"callback_data\": \"p:") : NULL;
+                if (!STILL_WAITING(!cb, at, 30)) {
+                    asked = cb && strstr(sent, "Allow once") != NULL;
+                    qid = cb ? atoll(cb + strlen("\"callback_data\": \"p:")) : 0;
+                    char line[400];   /* a member presses first (refused), then the owner: allow once (the first choice) */
+                    yc_snprintf(line, sizeof line, "{\"update_id\":9,\"callback_query\":{\"id\":\"c1\",\"from\":{\"id\":8},\"data\":\"p:%lld:0\"}}\n"
+                                                   "{\"update_id\":10,\"callback_query\":{\"id\":\"c2\",\"from\":{\"id\":7},\"data\":\"p:%lld:0\"}}\n", qid, qid);
+                    FILE *f = fopen(ip, "a");
+                    if (f) { fputs(line, f); fclose(f); }
+                    at = yc_now(); phase = 8;
+                }
+            } else if (phase == 8) {   /* the member told no; the owner's answer taken: the turn went on, its answer sent */
+                bool done = sent && strstr(sent, "\u2192 Allow once") && TG_SENT_TO(7, 8) >= 1;
+                if (!done && sent && strstr(sent, "\u2192 Allow once") == NULL && strstr(sent, "→ Allow once")) done = TG_SENT_TO(7, 8) >= 1;
+                if (!STILL_WAITING(!done, at, 40)) {
+                    only_owner = TG_SENT_TO(8, 0) >= 1 && strstr(sent, "Only the owner") != NULL;
+                    approved = 1;
+                    /* the reply tool: the owner's thread on mock Claude now (P5b), a line sent before the answer */
+                    int64_t th = 0;
+                    for (int i = 0; i < M.nthreads; i++) if (M.threads[i]->project == bp && M.threads[i]->title && strstr(M.threads[i]->title, "Owner")) th = M.threads[i]->id;
+                    if (th) ui_cmd(CMD_SET_AGENT, 0, th, "mock-claude", NULL, 0, 0);
+                    TG_IN("{\"update_id\":11,\"message\":{\"message_id\":11,\"date\":0,\"from\":{\"id\":7,\"first_name\":\"Owner\"},\"chat\":{\"id\":7,\"type\":\"private\"},\"text\":\"reply ops: on it now\"}}");
+                    at = yc_now(); phase = 9;
+                }
+            } else if (phase == 9) {   /* "on it now" sent by the tool, then the answer ("replied: Sent.") */
+                bool done = sent && strstr(sent, "\"text\": \"on it now\"") && strstr(sent, "replied: Sent.");
+                if (!STILL_WAITING(!done, at, 40)) { replied = done; phase = 10; }
+            } else {
+                fprintf(stderr, "selftest: bottg paired=%d owner=%d refused=%d let_in=%d group=%d ignored=%d not_bot=%d same_thread=%d asked=%d only_owner=%d approved=%d replied=%d\n",
+                        paired, owner, refused, let_in, group, ignored, not_bot, same_thread, asked, only_owner, approved, replied);
+                clear_env("YCODE_SELFTEST_BOTTG");
+                S.step_t = yc_now() - 1.0;
+            }
+            #undef TG_SENT_TO
+            #undef TG_IN
+            free(sent);
             break;
         }
         if (getenv("YCODE_SELFTEST_BOTCRON") && yc_now() - S.step_t > 1.5) {
@@ -2695,6 +3146,122 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             }
             free(jobs);
             #undef TR_FIND
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_SELTRANSLATE") && yc_now() - S.step_t > 1.5) {
+            /* docs/design/agent/translation-select.md SL8: a selection translated by mock Claude (a text job) in a popover. A real
+             * drag over a reply and its "Translate" (shot seltr-open); closed, the same text again: from the cache, no new job;
+             * a slow one closed while it runs (the core's cancelled count); a failing one's error (shot seltr-error); RK_STATS'
+             * seltr and textjob lines */
+            static int phase, sel_ok, text_ok, cached_ok, stopped_ok, failed_ok, njobs_first;
+            static int64_t th;
+            static double at;
+            static float x0, y0, x1, y1;
+            static char sel_copy[512];
+            ui_thread *cur = model_thread(M.selected);
+            const char *dd = getenv("YCODE_DATA_DIR");
+            char *jobs_path = yc_printf("%s/mock-claude-text", dd ? dd : ".");
+            size_t jl = 0;
+            char *jobs = yc_fs_read(jobs_path, 1 << 20, &jl);
+            free(jobs_path);
+            int njobs = 0;
+            for (size_t i = 0; jobs && i < jl; i++) njobs += jobs[i] == '\n';
+            free(jobs);
+            const char *text = NULL;
+            bool confirm = false;
+            int st = ui_seltr_test_state(&text, &confirm);
+            if (phase == 0) {
+                if (!cur) break;
+                ui_pref_set_text(PREF_TEXT_TR_AGENT, "mock-claude");
+                ui_pref_set_text(PREF_TEXT_TR_LANG, NULL);
+                ui_cmd(CMD_NEW_THREAD, cur->project, 0, "mock-claude", "echo: Selected words to translate here", 0, 0);
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {   /* the reply there, settled: dragged over */
+                th = 0;
+                for (int i = 0; i < M.nthreads && !th; i++) if (M.threads[i]->title && strstr(M.threads[i]->title, "Selected words")) th = M.threads[i]->id;
+                ui_thread *x = th ? model_thread(th) : NULL;
+                if (x && M.selected != th) ui_select_thread(th);
+                int reply = 0;
+                for (int i = 0; x && !ui_thread_busy(x) && i < x->nitems; i++) if (x->items[i].kind == IT_TEXT && x->items[i].text.len) reply = x->items[i].seq;
+                float iy = 0, ih = 0;
+                bool placed = reply && ui_chat_test_item_y(th, reply, &iy, &ih);
+                if (STILL_WAITING(!placed || ih < 8, at, 20)) break;
+                if (yc_now() - at < 1.0) break;
+                cui_rect tx, bt;
+                ui_chat_test_quote_rects(&tx, &bt);
+                x0 = tx.x + 2; y0 = iy + 4; x1 = tx.x + tx.w - 4; y1 = iy + ih - 4;
+                cui_input_mouse_move(ui, x0, y0); phase = 2; break;
+            }
+            if (phase == 2) { cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true); phase = 3; break; }
+            if (phase >= 3 && phase < 9) { float k = (float)(phase - 2) / 6; cui_input_mouse_move(ui, x0 + (x1 - x0) * k, y0 + (y1 - y0) * k); phase++; break; }
+            if (phase == 9) { cui_input_mouse_button(ui, CUI_MOUSE_LEFT, false); at = yc_now(); phase = 10; break; }
+            if (phase == 10) {   /* the bar under it: its second button, Translate */
+                cui_rect tx, bt;
+                bool btn = ui_chat_test_quote_rects(&tx, &bt);
+                if (STILL_WAITING(!btn, at, 3)) break;
+                sel_ok = strstr(ui_chat_test_selection(), "Selected words") != NULL;
+                yc_snprintf(sel_copy, sizeof sel_copy, "%s", ui_chat_test_selection());   /* (asked again below: the same bytes) */
+                cui_input_mouse_move(ui, bt.x + bt.w - 12, bt.y + bt.h / 2); phase = 11; break;
+            }
+            if (phase == 11) { cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true); phase = 12; break; }
+            if (phase == 12) { cui_input_mouse_button(ui, CUI_MOUSE_LEFT, false); at = yc_now(); phase = 13; break; }
+            if (phase == 13) {
+                if (STILL_WAITING(st != UI_TRS_DONE || !text, at, 20)) break;
+                text_ok = text && strstr(text, "] Selected words to translate here") != NULL;
+                if (yc_now() - at < 0.5) break;
+                shot("seltr-open");
+                njobs_first = njobs;
+                phase = 14; break;
+            }
+            if (S.shot_pending) break;
+            if (phase == 14) { ui_seltr_test_close(ui); at = yc_now(); phase = 15; break; }
+            if (phase == 15) {   /* the same text again: the cache's */
+                if (yc_now() - at < 0.3) break;
+                ui_seltr_open(ui, sel_copy, strlen(sel_copy), (cui_rect){ 200, 200, 1, 16 });
+                at = yc_now(); phase = 16; break;
+            }
+            if (phase == 16) {
+                if (STILL_WAITING(st != UI_TRS_DONE, at, 5)) break;
+                if (yc_now() - at < 0.5) break;
+                cached_ok = njobs == njobs_first;
+                ui_seltr_open(ui, "MOCK-SLOW a long one, closed while it runs", 42, (cui_rect){ 200, 200, 1, 16 });
+                at = yc_now(); phase = 17; break;
+            }
+            if (phase == 17) {   /* a piece in: closed (as Esc) */
+                if (STILL_WAITING(st != UI_TRS_RUNNING || !text || !*text, at, 10)) break;
+                ui_seltr_test_close(ui);
+                at = yc_now(); phase = 18; break;
+            }
+            if (phase == 18) {
+                if (yc_now() - at < 0.5) break;
+                stopped_ok = st == -1;
+                ui_seltr_open(ui, "MOCK-FAIL this one", 18, (cui_rect){ 200, 200, 1, 16 });
+                at = yc_now(); phase = 19; break;
+            }
+            if (phase == 19) {
+                if (STILL_WAITING(st != UI_TRS_ERROR, at, 10)) break;
+                failed_ok = 1;
+                if (yc_now() - at < 0.5) break;
+                shot("seltr-error");
+                phase = 20; break;
+            }
+            if (phase == 20) { ui_seltr_test_close(ui); at = yc_now(); phase = 21; break; }
+            if (phase == 21) {   /* the core's counts (RK_STATS: as of its first subscription, now) */
+                const ui_res *sr = ui_res_use((yc_rkey){ RK_STATS, 0, 0, NULL }, YC_PRIO_VISIBLE);
+                if (STILL_WAITING(sr->state != RS_READY, at, 5)) break;
+                const char *ln = sr->blob ? strstr(sr->blob, "seltr\t") : NULL;
+                unsigned long started = 0, done = 0, failed = 0, cancelled = 0, reused = 0;
+                if (ln) sscanf(ln, "seltr\t%lu\t%lu\t%lu\t%lu\t%lu", &started, &done, &failed, &cancelled, &reused);
+                bool lanes = sr->blob && strstr(sr->blob, "textjob\t") != NULL;
+                stopped_ok = stopped_ok && cancelled >= 1;
+                fprintf(stderr, "selftest: seltr sel=%d text=%d cached=%d stopped=%d failed=%d stats=%d jobs=%d\n", sel_ok, text_ok, cached_ok,
+                        stopped_ok, failed_ok, ln && started == 3 && done == 1 && failed == 1 && reused == 1 && lanes, njobs);
+                if (!ln || started != 3) fprintf(stderr, "selftest: seltr stats %.*s\n", ln ? (int)strcspn(ln, "\n") : 0, ln ? ln : "");
+                clear_env("YCODE_SELFTEST_SELTRANSLATE");
+                S.step_t = yc_now() - 1.6;
+                break;
+            }
             break;
         }
         if (getenv("YCODE_SELFTEST_TRANSLATE_SEND") && yc_now() - S.step_t > 1.5) {
@@ -6728,14 +7295,22 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.6;
             break;
         }
-        if (getenv("YCODE_SELFTEST_THEMEMENU") && yc_now() - S.step_t > 1.5) {   /* to dark and back: menus follow the theme */
+        if (getenv("YCODE_SELFTEST_THEMEMENU") && yc_now() - S.step_t > 1.5) {   /* to dark and back: menus and code's surfaces follow the theme */
             static int phase;
-            static bool dark_ok;
+            static bool dark_ok, code_dark_ok;
             if (phase == 0) { ui_set_theme_mode(ui, 1); phase = 1; S.step_t = yc_now() - 0.8; break; }
-            cui_color want = ui_c(ui_pal()->popup_bg), have = cui_theme_get(ui)->menu.bg;
-            bool same = abs(want.r - have.r) <= 4 && abs(want.g - have.g) <= 4 && abs(want.b - have.b) <= 4;   /* 8-bit channels */
-            if (phase == 1) { dark_ok = same && ui_pal()->dark; ui_set_theme_mode(ui, 0); phase = 2; S.step_t = yc_now() - 0.8; break; }
-            fprintf(stderr, "selftest: thememenu dark=%d light=%d\n", dark_ok, same && !ui_pal()->dark);
+            const cui_theme *th = cui_theme_get(ui);
+            const yc_palette *p = ui_pal();
+            /* (8-bit channels, 4 apart at most: the switch's last frame of easing) */
+#define NEAR_C(w, h) (abs((w).r - (h).r) <= 4 && abs((w).g - (h).g) <= 4 && abs((w).b - (h).b) <= 4)
+            bool same = NEAR_C(ui_c(p->popup_bg), th->menu.bg);
+            /* the diff and the code editor on the editor's color, a code block on the groups', inline code as the conversation's */
+            bool code = NEAR_C(ui_c(p->editor_bg), th->code.editor_bg) && NEAR_C(ui_c(p->group_bg), th->code.block_bg) &&
+                        NEAR_C(ui_c(p->selected_inactive), th->code.inline_bg);
+#undef NEAR_C
+            if (phase == 1) { dark_ok = same && p->dark; code_dark_ok = code && p->dark; ui_set_theme_mode(ui, 0); phase = 2; S.step_t = yc_now() - 0.8; break; }
+            fprintf(stderr, "selftest: thememenu dark=%d light=%d\n", dark_ok, same && !p->dark);
+            fprintf(stderr, "selftest: themecode dark=%d light=%d\n", code_dark_ok, code && !p->dark);
             clear_env("YCODE_SELFTEST_THEMEMENU");
             S.step_t = yc_now() - 1.6;
             break;

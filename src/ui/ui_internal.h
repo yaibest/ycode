@@ -39,6 +39,7 @@
  *     importview.c  "Import sessions": Claude Code's and Codex's own sessions (RK_IMPORTS), made threads
  *     history.c     a file's merge conflicts resolved; the recent commits and one's patch (F7)
  *     bots.c        bots: the dialog that makes one, its draft opened once its folder is there; its automations; the tray started
+ *     botchannels.c a bot's channels in its settings: Telegram's token, state, owner to confirm, members, access asked for
  *     botmemory.c   a bot's memory: the lines waiting for the owner, the facts (edited, forgotten), the changes (undone)
  *     botpage.c     the bot page: its conversation beside its panel (chats, activity, memory, automations, settings)
  *     roles.c     bots (a role in the code): RK_ROLES, the settings' Bots page, a bot's dialog
@@ -52,6 +53,7 @@
  *     panes.c     the main card's split tree of panes: dividers, drop to split, which tab each pane shows
  *     chat.c      the conversation: header, items (virtualized), turn controls
  *     translate.c a reply's actions (copy, votes, translate) and its translation under them (RK_TRANSLATION; translation.md)
+ *     seltr.c     a selection translated in a popover by it (RK_TEXT_TRANSLATION; translation-select.md)
  *     update.c    the in-app update: a new version's dialog, "restart to update", the About page's section (RK_UPDATE)
  *     msgcard.c   J60: a message from another thread (a report, a task) as cards; msgcard_data.c reads them (pure, fuzzed)
  *     codeblock.c the conversation's code blocks: the editor's colors on group_bg, copy on hover, long ones folded
@@ -619,7 +621,7 @@ bool ui_editor_contains(const char *s);
 bool ui_editor_focused(void);
 void ui_editor_focus_next(void);
 /* the status bar's document items; false when no text is shown */
-typedef struct { int line, col; size_t selected; bool crlf, tabs, read_only, can_lock; int indent; const char *language; int errors, warnings; } ui_doc_status;   /* errors, warnings: lint's */
+typedef struct { int line, col; size_t selected; bool crlf, tabs, read_only, can_lock, generated; int indent; const char *language; int errors, warnings; } ui_doc_status;   /* errors, warnings: lint's */
 bool ui_editor_status(ui_doc_status *s);
 void ui_editor_toggle_lock(void);
 const yc_symbol *ui_editor_symbols(int *n);      /* the open document's symbols (syntax/symbols.c), cached */
@@ -670,6 +672,7 @@ enum { UI_K_NONE = 0, UI_K_NEW_THREAD, UI_K_GO_TO_FILE, UI_K_COMMANDS, UI_K_FIND
        UI_K_DOCK, UI_K_NEXT_WAITING, UI_K_PROJECT_1, UI_K_PROJECT_2, UI_K_PROJECT_3, UI_K_PROJECT_4, UI_K_PROJECT_5,   /* batch 14 (dock.c) */
        UI_K_PROJECT_6, UI_K_PROJECT_7, UI_K_PROJECT_8, UI_K_PROJECT_9,
        UI_K_ZOOM_IN, UI_K_ZOOM_OUT, UI_K_ZOOM_RESET,   /* the interface's size (PREF_UI_ZOOM) */
+       UI_K_TRANSLATE_SEL,   /* the selection translated (translation-select.md SL1: the conversation, the editor, a terminal) */
        UI_K_COUNT };
 const char *ui_keys(int k);                      /* "⇧⌘P" (macOS) or "Ctrl+Shift+P"; NULL for none (UI_K_NONE) */
 const char *ui_tip(const char *label, int k);    /* "label  keys", for a tooltip */
@@ -752,6 +755,20 @@ bool ui_update_test_dialog(void);
 /* views/translate.c (docs/design/agent/translation.md TR6) */
 void ui_reply_actions(cui_ctx *ui, ui_thread *t, ui_item *it, const char *text);   /* under a finished reply */
 const char *ui_translate_lang(void);   /* translation.language, else the interface's ("zh-CN") */
+const char *ui_translate_lang_label(const char *tag);   /* the language as people read it ("简体中文"), else the tag */
+void ui_translate_kinds(void);         /* RK_TRANSLATION(S), RK_TEXT_TRANSLATION decoded (once) */
+enum { UI_TRS_NONE, UI_TRS_WAITING, UI_TRS_RUNNING, UI_TRS_DONE, UI_TRS_ERROR };
+typedef struct { int state; const char *text, *error, *model, *agent; bool cut; } ui_translation;   /* borrowed: used at once */
+struct ui_res;
+bool ui_translation_fields(const struct ui_res *r, ui_translation *out);   /* false: not here yet */
+/* views/seltr.c (translation-select.md): a selection translated in a popover beside it. anchor: where it ends (window
+ * coordinates); text copied (cut at YC_SELTR_IN). One at a time: a new one ends the one before */
+void ui_seltr_open(cui_ctx *ui, const char *text, size_t n, cui_rect anchor);
+void ui_seltr_frame(cui_ctx *ui);      /* view.c, each frame: the popover */
+bool ui_seltr_is_open(void);
+int ui_seltr_test_state(const char **text, bool *confirm);   /* self test: UI_TRS_*, -1 closed; the text shown; asking first */
+void ui_seltr_test_confirm(bool yes);  /* self test: the first-use question answered */
+void ui_seltr_test_close(cui_ctx *ui); /* self test: as Esc */
 /* under a message of the person's translated before it was sent (translation-send.md TS8): how it went, the text sent */
 void ui_sent_translation(cui_ctx *ui, ui_thread *t, const ui_item *it);
 bool ui_sent_translating(const ui_thread *t);   /* its last message is being translated before it goes */
@@ -1032,11 +1049,17 @@ void ui_bot_test_create(const char *name, const char *agent, const char *soul); 
 void ui_bot_test_close(void);
 void ui_bot_test_close_autos(void);
 void ui_bot_automations(int64_t bot);                   /* bots.c: its automations' dialog */
+void ui_bot_channels_section(cui_ctx *ui, int64_t bot);   /* botchannels.c: roles.c's home section */
+void ui_bot_channels_test(int64_t bot, int *chans, int *pending, int *requests, int *members);
+void ui_bot_channels_test_confirm(void);
+void ui_bot_page_test_scroll(float y);   /* botpage.c, self test: its tab's scroll there */
+void ui_bot_channels_test_let_in(void);
 void ui_bot_memory(int64_t bot);                        /* botmemory.c: its memory's dialog */
 /* botpage.c (docs/design/bot/page.md) */
 float ui_main_width(cui_ctx *ui);                       /* threadpage.c: the main card's width (not what grew past it) */
 bool ui_cpage_panel_front(void);                        /* threadpage.c: C's panel is where the person is (M.panel_front, or it covers the page) */
 void ui_threadpage_test_press(bool panel);              /* self test: a press in the page or the panel, next frame */
+bool ui_agent_start_pick(cui_ctx *ui, const char *agent, char *model, size_t mcap, char *effort, size_t ecap);   /* roles.c: an agent's model and effort, one field (P5b: an automation's) */
 const ui_bot *ui_bot_page_bot(const ui_thread *t);       /* the bot whose home t (or its draft) is in, NULL none */
 const ui_bot *ui_bot_page_drawing(void);                 /* the bot whose page draws its conversation now (chat.c's header) */
 void ui_bot_page_open(int64_t bot);                      /* its main conversation (or its draft) shown, the panel open */

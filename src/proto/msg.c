@@ -122,3 +122,10 @@ char *yc_t(const char *id, const char *a, const char *b) {
     if (a) return yc_printf("\x01%s\x1f%s", id, a);
     return yc_printf("\x01%s", id);
 }
+
+void yc_seltr_path(char *out, size_t cap, const char *lang, const char *text, size_t n) {
+    if (n > YC_SELTR_IN) n = yc_utf8_cut(text, n, YC_SELTR_IN);
+    uint64_t h = 1469598103934665603ull;   /* FNV-1a 64 */
+    for (size_t i = 0; i < n; i++) { h ^= (unsigned char)text[i]; h *= 1099511628211ull; }
+    yc_snprintf(out, cap, "%s:%016llx", lang ? lang : "", (unsigned long long)h);
+}

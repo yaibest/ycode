@@ -101,10 +101,14 @@ void ui_zoom_step(int d);                /* the keys: a size larger (+1), smalle
  * ("" Claude, else the first Claude or Codex one installed), .model and .effort ("" the cheapest, the lowest; they go with the
  * agent chosen), .language ("" the interface's) */
 enum { PREF_TEXT_WT_LOCATION, PREF_TEXT_WT_PREFIX, PREF_TEXT_TERM_SHELL, PREF_TEXT_TR_AGENT, PREF_TEXT_TR_MODEL, PREF_TEXT_TR_EFFORT,
-       PREF_TEXT_TR_LANG, PREF_TEXT_TR_SEND_LANG, PREF_TEXT_STILL_ASK, PREF_TEXTS };   /* SEND_LANG: translation.sendLanguage ("" English);
+       PREF_TEXT_TR_LANG, PREF_TEXT_TR_SEND_LANG, PREF_TEXT_STILL_ASK, PREF_TEXT_TR_SEL_OK, PREF_TEXTS };   /* SEND_LANG: translation.sendLanguage ("" English);
                                                                                      * STILL_ASK: agents.stillAsk (batch 15 AA4), what
                                                                                      * YCode still asks about when it answers for a
-                                                                                     * thread, a comma or a new line between; the core's */
+                                                                                     * thread, a comma or a new line between; the core's.
+                                                                                     * TR_SEL_OK: translation.selectionAllowed, the
+                                                                                     * direct endpoint ("api:<id>") the person let a
+                                                                                     * selection go to (translation-select.md SL6);
+                                                                                     * no row of its own */
 const char *ui_pref_text(int which);                       /* "" its default */
 void ui_pref_set_text(int which, const char *value);       /* "" or NULL: back to its default */
 typedef struct { char family[128], path[1024]; int face; } ui_font_pref;

@@ -354,6 +354,7 @@ void view_frame(cui_ctx *ui) {
     ui_reveal_frame(ui);
     ui_links_frame(ui);   /* a followed link waiting for the folder's file index */
     ui_dialogs(ui);
+    ui_seltr_frame(ui);   /* a selection's translation (translation-select.md) */
     ui_bot_dialog(ui);
     ui_role_dialog(ui);   /* batch 8 */
     ui_role_delete_dialog(ui);

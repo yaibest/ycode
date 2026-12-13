@@ -209,6 +209,7 @@ int main(int argc, char **argv) {
         ui_res_frame_begin();
         ui_res_use(ui_rkey(RK_AGENTS, 0), YC_PRIO_BACKGROUND);   /* the catalog: the whole window uses it */
         ui_themes_frame(ui);   /* S6: the user's themes, the ones chosen applied */
+        kit_cui_strings(ui);   /* CUI's own words (calendars, a diff's folded rows) in the interface language; rebuilt on a change */
         ui_syntaxes_frame();   /* Y4: the user's language files, a new set swapped in */
         ui_record_frame_begin(ui);
         if (!restore) selftest_frame(ui, app);   /* the restart is measured alone, the steps would change the window */

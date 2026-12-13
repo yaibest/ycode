@@ -6,9 +6,11 @@
  *
  * The derivation, the ratios and the two built-in themes are translated from
  * Winc (https://github.com/DEEIX-AI/Winc), crates/winc-app/src/theme.rs and
- * theme/winc.rs, Apache-2.0. The arithmetic follows it exactly (f32 mixing,
- * rounding half up when packed) so the colors match its screenshots byte for
- * byte. This file does not depend on CUI; look.c hands the palette to CUI. */
+ * theme/winc.rs, Apache-2.0. The arithmetic follows it (f32 mixing, rounding
+ * half up when packed); one change since: the tints are laid with white or
+ * black in the text's hue (yc_palette.ink), not pure white or black, so a
+ * tinted theme keeps its tone. This file does not depend on CUI; look.c hands
+ * the palette to CUI. */
 #ifndef YC_THEME_H
 #define YC_THEME_H
 
@@ -53,6 +55,7 @@ typedef struct {
     yc_color frame_bg, sidebar_bg, editor_bg, popup_bg, tab_fill, tab_edge, group_bg;
     yc_color border, popup_border, shadow, tab_divider, scrim, scrim_strong;
     yc_color text, text_muted, text_dim, text_on_accent, accent, accent_fill, error, warning, status_message;
+    yc_color ink;   /* what tints, lines and hovers are laid with: white or black in the text's hue (yc__ink) */
     yc_color hover, selected, selected_inactive, selected_unfocused, switch_off, switch_knob, separator, folder;
     yc_color gutter_text, gutter_text_current, current_line, selection, selection_inactive, caret;
     yc_color indent_guide, indent_guide_active, search_match, search_current, match_brace, occurrence;

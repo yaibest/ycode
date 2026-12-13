@@ -536,7 +536,6 @@ static void link_frame(cui_ctx *ui, const char *text, size_t len, bool follow, i
 
 void ui_markdown_preview(cui_ctx *ui, const char *text, size_t len, uint64_t key, bool follow, int64_t root, const char *path) {
     if (!text) { text = ""; len = 0; key = 1; }
-    kit_cui_strings(ui);   /* (a <details> with no <summary> says "Details" in the interface language) */
     PC.root = root;   /* the pictures' folder: the file's */
     PC.dir[0] = 0;
     if (path) {

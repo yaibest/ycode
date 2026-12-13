@@ -45,17 +45,19 @@
 #define TIDY_FAILS 3              /* in a row: the switch off (said) */
 #define TIDY_RUNS 16              /* tidy-ups going at once (one a home); past it refused */
 
-enum { OP_BEGIN, OP_TURN, OP_REMEMBER, OP_FORGET, OP_ACCEPT, OP_EDIT, OP_UNDO, OP_TIDY_PREP, OP_TIDY };
+enum { OP_BEGIN, OP_TURN, OP_REMEMBER, OP_FORGET, OP_ACCEPT, OP_EDIT, OP_UNDO, OP_TIDY_PREP, OP_TIDY, OP_SAVE };
 
 static struct { int64_t bot, thread; char *keys; int count; } tidies[TIDY_RUNS];   /* the tidy-ups going: their numbered lines' identities */
 
 typedef struct {
     int op, by;
     int64_t bot, thread;           /* thread: the turn's, or the tool's caller (answered); 0 the window's */
+    int64_t root;                  /* OP_SAVE: the root its EV_FILE_SAVED goes back to */
     bool tool, accept, last, may_prot, pending_only;
     char *dir, *rec, *label;
     yc_mem_turn turn;
     char *a1, *a2, *a3;            /* the op's: a line, a query, a key and its new line, an undo's added, removed, later */
+    char *left;                    /* OP_TURN: the memory view of the file as the turn left it (its session saw its own writes) */
     /* out */
     yc_buf added, removed, pending, archived;   /* archived: kept out by the guard, appended to memory/archive.md once written */
     int nadded, nremoved, npending, nrestored, why;
@@ -105,7 +107,7 @@ static mem_job *job_new(int op, int64_t bot) {
 
 static void job_free(mem_job *j) {
     free(j->dir); free(j->rec); free(j->label); free((char *)j->turn.date); free((char *)j->turn.from);
-    free(j->a1); free(j->a2); free(j->a3);
+    free(j->a1); free(j->a2); free(j->a3); free(j->left);
     yc_buf_free(&j->added); yc_buf_free(&j->removed); yc_buf_free(&j->pending); yc_buf_free(&j->archived);
     free(j);
 }
@@ -176,6 +178,24 @@ static char *op_on(const mem_job *j, const char *text, size_t n, int *why) {   /
     }
 }
 
+/* P5a, the owner's save in the editor (a1 the text): written, and what it changed against the file just before (not
+ * against the record: what a turn running wrote meanwhile is that turn's, its end compares it) is the owner's. No turn
+ * running (no marker): the record is the file now */
+static void save_work(mem_job *j, const char *mpath, const char *mark) {
+    size_t fn = 0, rn = 0, sn = strlen(j->a1);
+    bool big_f, big_r;
+    char *F = read_text(mpath, &fn, &big_f), *R = read_text(j->rec, &rn, &big_r);
+    if (!yc_fs_write_atomic(mpath, j->a1, sn, YC_FS_FILE_SHARED, NULL)) { j->failed = true; free(F); free(R); return; }
+    if (big_f || big_r) { free(F); free(R); return; }   /* (past MEM_READ_MAX: written, the record left alone) */
+    if (!F) F = yc_strdup("");
+    yc_mem_diff(F, fn, j->a1, sn, &j->added, &j->removed, &j->nadded, &j->nremoved);
+    char *newR = NULL;
+    if (!R || !yc_fs_exists(mark)) newR = yc_strdup(j->a1);
+    else if (j->nadded || j->nremoved) newR = yc_mem_undo(R, rn, j->removed.p ? j->removed.p : "", j->added.p ? j->added.p : "");
+    if (newR) yc_fs_write_atomic(j->rec, newR, strlen(newR), YC_FS_FILE_SHARED, NULL);
+    free(newR); free(F); free(R);
+}
+
 static void mem_work(void *u) {
     mem_job *j = u;
     if (!j->dir) { j->failed = true; return; }
@@ -183,6 +203,7 @@ static void mem_work(void *u) {
     yc_fs_mkdirs(rdir, YC_FS_SHARED, NULL);
     free(rdir);
     if (j->op == OP_UNDO) { char *a = not_later(j->a1, j->a3), *r = not_later(j->a2, j->a3); free(j->a1); free(j->a2); j->a1 = a; j->a2 = r; }
+    if (j->op == OP_SAVE) { save_work(j, mpath, mark); free(mpath); free(mark); return; }
     for (int tries = 0; tries < MEM_WRITE_TRIES; tries++) {
         size_t fn = 0, rn = 0;
         bool big_f, big_r;
@@ -202,6 +223,8 @@ static void mem_work(void *u) {
             }
             yc_fs_write_atomic(mark, "1", 1, YC_FS_FILE_SHARED, NULL);
         } else if (j->op == OP_TURN) {
+            free(j->left);
+            j->left = yc_bot_memory_view(F, fn);
             if (!have_rec) newR = yc_strdup(F);   /* (none yet: the file as it is) */
             else {
                 yc_mem_result r;
@@ -321,7 +344,19 @@ static void mem_after(void *u, bool ran) {
         count_again(j->bot);
     }
     if (home) { yc_res_invalidate((yc_rkey){ RK_BOT_MEMORY, j->bot, 0, NULL }); yc_bot_activity_changed(j->bot); yc_bot_changed(j->bot); }
-    if (j->failed && !j->tool && j->op != OP_BEGIN) yc_toast(YC_T("core-memory-not-kept"), 1);
+    if (j->op == OP_TURN && ran && j->left) {   /* what the turn wrote is known to its session: not told back as a change */
+        yc_thread *t = yc_thread_get(j->thread);
+        if (t && t->drv) { yc_bot_memory_seen(t, j->left); j->left = NULL; }
+    }
+    if (j->op == OP_SAVE) {   /* as files.c's save answers */
+        yc_msg *m = yc_msg_new(EV_FILE_SAVED);
+        m->thread = j->root;
+        m->s1 = yc_strdup("MEMORY.md");
+        m->i1 = ran && !j->failed;
+        if (!m->i1) m->s2 = yc_t("core-save-failed", "MEMORY.md", NULL);
+        yc_emit(m);
+    }
+    if (j->failed && !j->tool && j->op != OP_BEGIN && j->op != OP_SAVE) yc_toast(YC_T("core-memory-not-kept"), 1);
     if (j->tool) {
         const char *text = !ran || j->failed ? "MEMORY.md could not be changed now: try again later."
                          : j->pending_only ? "Kept for your owner to confirm: rules, preferences and decisions are theirs to make. Do not write it into MEMORY.md yourself."
@@ -455,6 +490,28 @@ void yc_memory_tick(void) {   /* each night's, for the homes whose switch is on 
         yc_store_bot_tidy(b, &on, day, sizeof day, &fails);   /* (a small read a home, once a tick) */
         if (on && strcmp(day, date) && !yc_bot_paused(b)) tidy_now(b);
     }
+}
+
+/* P5a: CMD_SAVE_FILE in a bot's home: its MEMORY.md as the owner's change; AGENTS.md and CLAUDE.md, which ycode writes
+ * again each turn, refused. False: not one of those (an ordinary save) */
+bool yc_memory_save(int64_t root, const char *rel, const char *data, size_t n) {
+    int64_t project = yc_root_project(root), bot = project > 0 ? yc_bot_of_project(project) : 0;
+    if (bot <= 0 || !rel || !yc_root_path(root) || !yc_project_get(project) || strcmp(yc_root_path(root), yc_project_get(project)->path)) return false;
+    if (!strcmp(rel, "AGENTS.md") || !strcmp(rel, "CLAUDE.md")) {
+        yc_msg *m = yc_msg_new(EV_FILE_SAVED);
+        m->thread = root;
+        m->s1 = yc_strdup(rel);
+        m->s2 = yc_t("core-bot-generated", rel, NULL);
+        yc_emit(m);
+        return true;
+    }
+    if (strcmp(rel, "MEMORY.md") || memchr(data, 0, n)) return false;   /* (a NUL in it: saved as any file, the turn's end reads it) */
+    mem_job *j = job_new(OP_SAVE, bot);
+    j->a1 = yc_strndup(data, n);
+    j->root = root;
+    j->by = YC_MEMBY_OWNER;
+    run(j);
+    return true;
 }
 
 /* ---- the turns ---- */

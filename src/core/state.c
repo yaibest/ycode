@@ -552,7 +552,7 @@ void yc_thread_free(yc_thread *t) {
     yc_bg_free(t);
     for (int i = 0; i < t->nitems; i++) item_free(&t->items[i]);
     free(t->items);
-    free(t->title); free(t->agent); free(t->session); free(t->branch); free(t->worktree);
+    free(t->title); free(t->agent); free(t->session); free(t->branch); free(t->worktree); free(t->mem_seen);
     free(t->config_json);
     free(t->parked);
     free(t->want_config);
@@ -742,6 +742,7 @@ void yc_flush_all(void) {
             t->items = NULL;
             t->nitems = t->cap = 0;
             t->loaded = false;
+            yc_bot_memory_seen(t, NULL);   /* (no session: the next one is given its memory whole) */
             /* the index and the pages come from the database now, whose items' versions are 0: a UI that holds the index
              * of memory (versions above 0) must not be told RES_SAME, or every page it asks the database for is older
              * than its entries (model.c page_fill) and never fills in */
@@ -1220,6 +1221,7 @@ yc_item *yc_ev_permission(yc_thread *t, const char *title, const char *detail, c
     int seq = it->seq;
     if (yc_permission_named(t, it)) return yc_item_get(t, seq);   /* J11: a named role's start, answered by the setting */
     if (yc_permission_auto(t, it)) return yc_item_get(t, seq);    /* J51: its bot's auto mode, within its cap */
+    yc_botchan_permission(t, it);   /* bot step 3: a channel's turn: asked of the bot's owner there too (the card stays) */
     return it;
 }
 
@@ -1678,6 +1680,7 @@ void yc_ev_turn_ended(yc_thread *t, const char *stop, const char *error) {
     if (t->nnamed) yc_named_turn_ended(t);   /* J12: a named role it did not send work to: said */
     yc_autos_turn_ended(t, stop, error);   /* an automation's run: done or failed */
     yc_memory_turn_ended(t);   /* a bot's home: its MEMORY.md against its record */
+    yc_botchan_turn_ended(t, error);   /* a channel's message began it: its answer goes back */
     if (t->handoff_sent) {   /* the turn that carried a handoff: done with it once it went through (else the next one carries it) */
         t->handoff_sent = false;
         if (!error && t->id > 0) { t->handoff_from = -1; yc_store_set_parked(t->id, -1, t->parked); }

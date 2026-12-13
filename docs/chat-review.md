@@ -55,6 +55,19 @@
 - **设置**（设置 › Agent › CLI 页顶上的“翻译”组，`PREF_TEXT_TR_*`，键 `translation.agent/.model/.effort/.language`，core 读前三个）：agent（自动，或 Claude、Codex 系的 agent 和档案，不可用的列出但不能选）、模型（`RK_AGENTOPTS` 的模型，默认最便宜）、思考层级（随模型，默认最低）、译成（默认跟界面语言）。换 agent 时模型和层级回到默认。
 - **自测** `TRANSLATE`（`tests/run.sh` 登记）：mock Claude 的回复由 mock Claude 翻译（`mock_claude.py` 的 `YCODE_TEXT_RUN` 分支，记下参数和目录）；流式、收起再展开不再起任务、参数检查、慢的中途停止、失败的提示，截图 `translate-open`、`translate-error`、`settings-translation`；`=2` 重启后已翻译、展开不起新任务。`YCODE_TEST_TR_AGENT`、`YCODE_TEST_TR_LANG` 换成真实 agent（见 `docs/testing.md`）。
 
+## 划词翻译（2026-12-13）
+
+设计在 `docs/design/agent/translation-select.md`。在对话、编辑器、终端里选中一段文字，就地弹出流式的译文；不进对话、不进文件、不落库。agent、模型、思考层级、目标语言都用回复翻译那一组设置。
+
+- **入口**：对话里选中后浮出的那一条，“引用到输入框”后面多一个“翻译”（`chat.c` 的 `quote_bar`；按钮的矩形 `quote_btn` 盖住两个按钮，指针在上面时选区的文字一直留着）。编辑器右键菜单的“翻译选中内容”（在“问 agent”后面），终端右键菜单的同名项（在“粘贴”后面）。快捷键 ⇧⌘Y（其他平台 Ctrl+Shift+Y，`UI_K_TRANSLATE_SEL`，`SCOPE_VIEW`）：对话里在浮条出现时有效；编辑器在它的按键表里（`ED_KEYS`）；终端在把按键交给 shell 之前先认它（有选区时）。没有选区时菜单项置灰。
+- **锚点**：对话里是选区末尾；编辑器是上一帧画光标的位置（`caret_seen`）；终端是指针的位置（限在终端里面）。
+- **弹层**（`views/seltr.c`）：kit 弹层，宽度取窗口减 32，限在 320–560；顶上“译文 · 语言 · 模型”、复制、关闭；译文放在滚动区里，高度跟内容走，最多 300 和窗口高度的 40 % 里较小的那个；第一个字之前是骨架（从第一帧起）；出错是 `kit_alert` 加“重试”；底下一行写发到了哪里（“已发给 Mock Claude”，直连的带主机）。同一时刻只有一个，开新的就把旧的关掉。点外面、按 Esc、点关闭都会关掉；还在跑的就发 `CMD_TRANSLATE_TEXT` 的 STOP。**弹层在下一帧才打开**（`to_open`）：在对话的浮条（另一个弹层）里点按钮时当场打开，它会算作那个弹层的子弹层，跟着一起关掉。
+- **第一次发给直连的第三方**：翻译 agent 是 `api:<id>` 且不等于 `translation.selectionAllowed`（`PREF_TEXT_TR_SEL_OK`，没有设置行）时，弹层先问一次，写明发给谁、哪个主机，提醒编辑器和终端里可能有密钥；点“翻译”记下这个端点。用 CLI 时不问。
+- **数据**：`CMD_TRANSLATE_TEXT`（s1 语言，s2 原文，i1 开始或停止，i2 为 1 表示客户端已截断；停止时 s3 是键的 path）。键的 path 两边各自算（`proto/msg.c` 的 `yc_seltr_path`：`语言:原文截到 8 KB 后的 FNV-1a 64 位`），所以不需要请求号和回复事件。`RK_TEXT_TRANSLATION` 只在内存（IO 车道，`now` 提供），JSON 和 `RK_TRANSLATION` 同形；不认识的键回 `{"state":"none"}`。
+- **core**（`agent/seltr.c`）：最多 32 条（`YC_SELTR_CACHE`），做完的译文合计 256 KB（`YC_SELTR_CACHE_BYTES`），超了按最近使用淘汰做完的；同时跑 4 个（`YC_SELTR_RUNNING`），多了这一条直接失败（“翻译忙”）。同一段再要一次直接用缓存（计数 `reused`）。译文上限 32 KB（`YC_SELTR_OUT`）。文本任务带 `urgent`，排在回复翻译这类不急的前面（`textjob.c`：插到第一个不急的前面）。系统提示在回复翻译的后面加一句：可能只是半句话、日志或代码，照原样翻，不补全、不解释，全是代码就原样返回。
+- **计数**：`RK_STATS` 多两行：`seltr`（开始、完成、失败、取消、命中缓存、拒绝、淘汰、条数、字节）和 `textjob`（开始、完成、失败、取消、拒绝、在跑、其中直连、排队、排队最多）。
+- **自测** `SELTRANSLATE`（`tests/run.sh` 登记）：真的拖出选区、点浮条上的“翻译”，等到译文（截图 `seltr-open`）；关掉后同一段再翻，任务数不变（缓存）；`MOCK-SLOW` 中途关掉（core 的取消计数）；`MOCK-FAIL` 的提示（截图 `seltr-error`）；最后核对 `RK_STATS` 的 `seltr` 那一行。单元测试 `test_textjob` 里核对 `yc_seltr_path`（同一段同一个键、换语言换键、截断落在字符边界上）。编辑器和终端的入口只看了菜单截图，自测没有走到。
+
 ## 发送前翻译（2026-12-10）
 
 设计在 `docs/design/agent/translation-send.md`。打开“设置 › Agent › CLI › 翻译”里的“发送前翻译我的消息”（`translation.send`，`PREF_TRANSLATE_SEND`）以后，你发的消息先译成“发送时译成”的语言（`translation.sendLanguage`，`PREF_TEXT_TR_SEND_LANG`，空 = English）再给 agent；条目里原文和译文都在。翻译用的 agent、模型、思考层级和回复翻译共用。

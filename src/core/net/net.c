@@ -46,6 +46,7 @@ struct nreq {
     yc_net_cb cb;
     void *u;
     bool silent;                 /* cancelled: nothing more said */
+    bool secret_path;            /* the request's: its path not logged */
     char *method, *url, *body;
     size_t nbody;
     yc_http_header *hdrs;
@@ -212,7 +213,7 @@ static void log_end(nreq *r, int err) {
     bool trace = t && *t && strcmp(t, "0");
     if (err == YC_NET_OK && !trace) return;
     if (r->silent && !trace) return;
-    const char *path = r->url ? yc_url_path(r->url, &r->pu) : "/";
+    const char *path = r->secret_path ? "/..." : r->url ? yc_url_path(r->url, &r->pu) : "/";
     size_t np = strcspn(path, "?#");   /* never the query: a key may be in it */
     fprintf(stderr, "ycode net: %s %s%.*s %d %s %.0fms %zuB %s%s\n", r->method, r->pu.host, (int)np, path, r->status,
             err == YC_NET_FILE ? "file" : yc_net_err_name(err), (double)(now_ms() - r->t0), r->bytes, r->impl ? r->impl->name : "-",
@@ -684,6 +685,7 @@ uint64_t yc_net_start(const yc_net_req *q, const yc_net_cb *cb, void *u) {
     if (!r) abort();
     r->id = ++N.next_id;
     r->owner = q->owner;
+    r->secret_path = q->secret_path;
     r->cb = *cb;
     r->u = u;
     r->method = yc_strdup(q->method && *q->method ? q->method : "GET");

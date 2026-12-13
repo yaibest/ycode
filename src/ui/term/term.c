@@ -434,6 +434,19 @@ static bool copy_selection(ui_term *x, cui_ctx *ui) {
     return true;
 }
 
+/* translation-select.md SL1: the selection translated in a popover by the pointer (where the selection was made), kept
+ * inside the terminal */
+static bool translate_selection(ui_term *x, cui_ctx *ui) {
+    char *text = selection_text(x);
+    if (!text) return false;
+    cui_vec2 m = cui_mouse_pos(ui);
+    cui_rect r = x->rect;
+    float ax = m.x < r.x ? r.x : m.x > r.x + r.w ? r.x + r.w : m.x, ay = m.y < r.y ? r.y : m.y > r.y + r.h ? r.y + r.h : m.y;
+    ui_seltr_open(ui, text, strlen(text), (cui_rect){ ax, ay, 1, x->ch > 0 ? x->ch : 16 });
+    free(text);
+    return true;
+}
+
 static void select_all(ui_term *x) {
     GhosttySelection sel;
     if (ghostty_terminal_select_all(x->term, &sel) == GHOSTTY_SUCCESS) ghostty_terminal_set(x->term, GHOSTTY_TERMINAL_OPT_SELECTION, &sel);
@@ -693,6 +706,8 @@ static bool input_hook(cui_ctx *ui, const cui_input_event *e, void *user) {
             if (e->key == CUI_KEY_C) return copy_selection(x, ui);   /* nothing selected: on to the app's ⌘C */
             if (e->key == CUI_KEY_A) { select_all(x); return true; }
         }
+        static const int TR_KEY[] = { UI_K_TRANSLATE_SEL };   /* (before the shell gets it: Ctrl+Shift+Y off macOS) */
+        if (ui_key_match(e->mods, e->key, TR_KEY, 1) == UI_K_TRANSLATE_SEL && has_selection(x)) return translate_selection(x, ui);
         if (e->mods & CUI_MOD_SUPER) return false;
         uint32_t cp;
         GhosttyKey k = map_key(e->key, &cp);
@@ -1205,6 +1220,7 @@ void term_view(cui_ctx *ui, int64_t root, int slot, float height) {
         bool any = has_selection(x);
         if (kit_menu_item(ui, TR(cmd_copy), .keys = UI_K_COPY, .disabled = !any)) copy_selection(x, ui);
         if (kit_menu_item(ui, TR(cmd_paste), .keys = UI_K_PASTE, .disabled = !x->started)) { clear_selection(x); paste(x, ui); }
+        if (kit_menu_item(ui, TR(cmd_translate_selection), .keys = UI_K_TRANSLATE_SEL, .disabled = !any)) translate_selection(x, ui);
         kit_menu_separator(ui);
         if (kit_menu_item(ui, TR(cmd_select_all), .keys = UI_K_SELECT_ALL)) select_all(x);
     }

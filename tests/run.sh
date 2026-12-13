@@ -851,12 +851,12 @@ if grep -q "selftest: projname proj$" <<<"$out" && ! grep -q "selftest: projname
 then echo "ok    project name without a trailing slash"
 else echo "FAIL  project name with a trailing slash"; grep "selftest: projname\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 rm -rf "$WORK/data-slash"
-# light to dark and back: menus (the theme's menu look) follow
+# light to dark and back: menus (the theme's menu look) and code's surfaces (the diff, code blocks, inline code) follow
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_THEMEMENU=1 "$BIN" 2>&1)
-if grep -q "selftest: thememenu dark=1 light=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
-then echo "ok    menus follow the theme"
-else echo "FAIL  menus follow the theme"; grep "selftest: thememenu\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
+if grep -q "selftest: thememenu dark=1 light=1" <<<"$out" && grep -q "selftest: themecode dark=1 light=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    menus and code's surfaces follow the theme"
+else echo "FAIL  menus and code's surfaces follow the theme"; grep "selftest: theme\(menu\|code\)\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 # the last terminal tab closed by its button, the panel opened again: a shell runs (the old one's exit is not taken for it)
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_TERMREOPEN=1 "$BIN" 2>&1)
@@ -2116,6 +2116,39 @@ if grep -q "selftest: botpage row=1 drafted=1 main=1 listed=1 activity=1 tabs=3 
 then echo "ok    bot page: opened from its row, its main conversation, chats, activity, tabs, A, narrow"
 else echo "FAIL  bot page"; grep "selftest: botpage\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out$out2" | head -6; keep_out $LINENO; fail=1; fi
 fi
+# the bot page P5 (docs/design/bot/page.md): its home a folder like any: files open the workbench in the bot panel's place
+# (shot bot-files), its toggle puts it back; AGENTS.md read only (shot bot-agents-md); the owner's MEMORY.md saves, between
+# turns and during an automation's (the owner's lines kept, the turn's marked); the main conversation switched on its own
+# stays the bot and on its agent when the bot's changes, the side one follows; an automation on an agent of its own
+WORK_BW="$WORK/botwork"; rm -rf "$WORK_BW"; mkdir -p "$WORK_BW/data" "$WORK_BW/trash"; cp -R "$WORK/proj" "$WORK_BW/proj"; cp "$WORK/data/agents.json" "$WORK_BW/data/"
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK_BW/proj" YCODE_DATA_DIR="$WORK_BW/data" YCODE_TRASH_DIR="$WORK_BW/trash" YCODE_SHOT_DIR="$WORK/shots" \
+      YCODE_WINDOW=1400x800 YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_BOTWORK=1 "$BIN" 2>&1)
+if grep -q "selftest: botwork bench=1 swapped=1 readonly=1 between=1 during=1 marked=1 kept_bot=1 followed=1 stayed=1 auto_agent=1 un_mode=1" <<<"$out" \
+   && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    bot home as a folder: the workbench, AGENTS.md read only, the owner's memory saves; agents switched per thread and automation"
+else echo "FAIL  bot home as a folder"; grep "selftest: botwork\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -6; keep_out $LINENO; fail=1; fi
+# a bot's memory to its sessions (docs/bots.md, the memory's delta, mock Claude): in a session's system prompt at its
+# start; the owner's change told before the next message, only it; the bot's own writes not told back
+WORK_BD="$WORK/botdelta"; rm -rf "$WORK_BD"; mkdir -p "$WORK_BD/data" "$WORK_BD/trash"; cp -R "$WORK/proj" "$WORK_BD/proj"; cp "$WORK/data/agents.json" "$WORK_BD/data/"
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK_BD/proj" YCODE_DATA_DIR="$WORK_BD/data" YCODE_TRASH_DIR="$WORK_BD/trash" YCODE_SHOT_DIR="$WORK/shots" \
+      YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_BOTDELTA=1 "$BIN" 2>&1)
+if grep -q "selftest: botdelta given=1 fresh_clean=1 told=1 own_quiet=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    bot memory to its sessions: in the system prompt, its changes told once, its own not told back"
+else echo "FAIL  bot memory to its sessions"; grep "selftest: botdelta\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -6; keep_out $LINENO; fail=1; fi
+# bot step 3 (docs/bots.md), against a pretend Telegram (tests/mock_telegram.py): no owner yet, the first to write waits
+# and is confirmed on the desktop; the owner's message answered in a thread of its home, a stranger's request let in, a stranger told no, a group message answered only when it names the bot, a bot's ignored, the owner's next
+# message in the same thread
+WORK_TG="$WORK/bottg"; rm -rf "$WORK_TG"; mkdir -p "$WORK_TG/data" "$WORK_TG/trash"; cp -R "$WORK/proj" "$WORK_TG/proj"; cp "$WORK/data/agents.json" "$WORK_TG/data/"
+"$PY" -I "$ROOT/tests/mock_telegram.py" "$WORK_TG/data" & TG_PID=$!
+for _ in $(seq 50); do [ -s "$WORK_TG/data/tg-port" ] && break; sleep 0.1; done
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK_TG/proj" YCODE_DATA_DIR="$WORK_TG/data" YCODE_TRASH_DIR="$WORK_TG/trash" YCODE_SHOT_DIR="$WORK/shots" \
+      YCODE_NET_TEST_MAP="https://api.telegram.org=http://127.0.0.1:$(cat "$WORK_TG/data/tg-port" 2>/dev/null)" YCODE_BOT_TICK=1 \
+      YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md YCODE_WINDOW=1400x900 YCODE_SELFTEST_BOTTG=1 "$BIN" 2>&1)
+kill $TG_PID 2>/dev/null; wait $TG_PID 2>/dev/null
+if grep -q "selftest: bottg paired=1 owner=1 refused=1 let_in=1 group=1 ignored=1 not_bot=1 same_thread=1 asked=1 only_owner=1 approved=1 replied=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out" \
+   && ! grep -q "123:TEST" <<<"$out"
+then echo "ok    bot on Telegram: its owner and members answered, others told no, groups only when named, its token in no log"
+else echo "FAIL  bot on Telegram"; grep "selftest: bottg\|Sanitizer\|ERROR\|timeout at step\|gave up\|123:TEST" <<<"$out" | head -6; keep_out $LINENO; fail=1; fi
 # bot step 2: automations on time, caught up once within the grace, missed past it, skipped by their check; one left
 # running at quit is "unknown" at the next start and nothing runs again (shot bot-automations)
 WORK_BC="$WORK/botcron"; rm -rf "$WORK_BC"; mkdir -p "$WORK_BC/data" "$WORK_BC/trash"; cp -R "$WORK/proj" "$WORK_BC/proj"; cp "$WORK/data/agents.json" "$WORK_BC/data/"
@@ -2432,6 +2465,17 @@ if grep -q "selftest: translate text=1 running=1 closed=1 reopened=1 flags=1 sto
    && grep -q "selftest: translate kept=1 jobs=3" <<<"$out2" && grep -q "selftest: passed" <<<"$out2" && ! grep -q Sanitizer <<<"$out$out2"
 then echo "ok    a reply translated: streamed, kept, stopped, failed"
 else echo "FAIL  reply translation"; grep "selftest: translate\|Sanitizer\|gave up" <<<"$out$out2" | head -4; keep_out $LINENO; fail=1; fi
+# docs/design/agent/translation-select.md SL8: a selection translated in a popover by mock Claude (a text job): a real drag and
+# its "Translate", the same text again from the cache (no new job), a slow one closed while it runs, a failing one's error
+# (shots seltr-open, seltr-error); the core's counts (RK_STATS' seltr, textjob)
+fresh
+run "a base for the selections translated"
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_SELTRANSLATE=1 "$BIN" 2>&1)
+if grep -q "selftest: seltr sel=1 text=1 cached=1 stopped=1 failed=1 stats=1 jobs=3" <<<"$out" && grep -q "selftest: passed" <<<"$out" \
+   && ! grep -q Sanitizer <<<"$out"
+then echo "ok    a selection translated: the bar's button, the cache, closed while running, failed"
+else echo "FAIL  selection translation"; grep "selftest: seltr\|Sanitizer\|gave up" <<<"$out" | head -4; keep_out $LINENO; fail=1; fi
 # docs/design/agent/translation-send.md TS9: the person's messages translated by mock Claude before mock Claude gets them
 # (streamed, the agent given the translation), English as written, a slow one stopped and tried again with one held behind
 # it, a failing one sent as written, one steered in translated first (shots send-done-open, send-translating, send-failed,

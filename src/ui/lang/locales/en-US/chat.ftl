@@ -199,6 +199,9 @@ composer-stashed-toast = Draft stashed
 chat-idle-import = Import sessions from Claude Code or Codex
 composer-switch-to = Switch this thread to
 composer-switch-tip = Another agent can take this thread over: your next message brings it the conversation so far
+composer-bot-agent-title = Runs on
+composer-bot-agent-follow = The bot's agent ({ $agent })
+composer-bot-agent-own = This conversation runs on { $agent }: it stays on it when the bot's agent changes
 composer-translate-tip = Your messages are translated into this language before they are sent (Settings › Agents › Translation)
 chat-worktree-making = Making a worktree on { $branch }; the message goes once it is ready.
 chat-worktree-cancel = Cancel
@@ -323,6 +326,12 @@ chat-translation-head = Translation · { $lang }
 chat-translate-failed = The translation failed
 chat-translate-retry = Try again
 chat-translate-cut = The reply is long: only its beginning was translated.
+# a selection translated in a popover (translation-select.md)
+seltr-cut = The selection is long: only its first 8 KB were translated.
+seltr-sent = Sent to { $name }
+seltr-sent-host = Sent to { $name } ({ $host })
+seltr-confirm = The selected text will be sent to { $name } ({ $host }) to be translated. Text in the editor or a terminal may hold keys or code you keep to yourself.
+seltr-confirm-yes = Translate
 # a message of yours translated before it was sent (docs/design/agent/translation-send.md)
 chat-sent-translating = Translating into { $lang }…
 chat-sent-translated = Sent in { $lang }

@@ -242,13 +242,14 @@ enum {
     CMD_DIRECT,            /* batch 8 J12: thread, s1 a role's (or agent's) id, s2 the task: its thread started by ycode itself */
     CMD_TAKEOVER,          /* batch 8 J18: thread, a thread sent out taken by the person: its composer back, its driver told */
     CMD_ROLE,              /* batch 8: i1 YC_ROLE_*: SET blob a role's JSON object; DELETE s1 its id; AGENT s1 an agent, s2 its
-                              "good at", i2 may be called */
+                              "good at", i2 may be called; BOT_AGENT (P5b) s1 a role, s2 the agent it runs on now */
     CMD_STORAGE,           /* worktree step 6: i1 YC_STORE_*, ver a worktree's row, s1 a loose folder's path (TRASH), seq KEEP's value */
     CMD_BG_STOP,           /* thread, s1 a background task's id (EV_SUMMARY's lines; one marked stoppable): stopped by its agent (F5) */
     CMD_BYE,               /* batch 11: the window goes (closed, not crashed); its connection ends after it (core/clients.c) */
     CMD_RAISE,             /* batch 11: s1 as EV_RAISE's: the windows connected are asked to come to the front */
     CMD_CONTINUE,          /* batch 12 J50: thread, cut off when ycode quit: its session resumed and told to go on */
     CMD_INTERRUPTED,       /* batch 12 J50, the core's own (deferred until its items are in): a thread found cut off at start */
+    CMD_BOT_CHANNEL,       /* bot step 3: ver the bot, i1 1 deletes, s1 JSON {id (0 new), kind, token (set only), owner, members [ids], enabled} (chanhost.c) */
     CMD_BOT_LIMITS,        /* batch 12 J51: ver the bot, s1 its home's unattended settings, JSON {auto, still_ask [..], resume, turns, minutes,
                               tokens_k} (0: the setting's); EV_BOT's blob has them back */
     CMD_HANDBACK,          /* batch 12 J53: thread, one the person took over: driven again by the thread that started it, which is
@@ -275,6 +276,8 @@ enum {
     CMD_UPDATE,            /* the in-app update (core/update/update.c): i1 YC_UPDATE_*; RK_UPDATE shows where it is */
     CMD_DIRECT_TEST,       /* api-client.md AP2: s1 a profile (or a direct endpoint's id) asked once, directly; RK_AGENTS's "direct"
                               shows testing, then what it found (core/agent/direct.c) */
+    CMD_TRANSLATE_TEXT,    /* translation-select.md SL3: s1 the language, s2 a selection's text (cut at YC_SELTR_IN, at a character), i1
+                              YC_TRANSLATE_START (i2 1: the client cut it) or YC_TRANSLATE_STOP (s3 its key's path); RK_TEXT_TRANSLATION at yc_seltr_path's shows it */
     /* new kinds go at the end (both enums): a core and a client of different builds number them the same (YC_PROTO_VERSION) */
 };
 
@@ -283,7 +286,8 @@ enum {
 enum { YC_MCP_SET = 1, YC_MCP_DELETE, YC_MCP_ENABLE, YC_MCP_IMPORT, YC_MCP_TEST, YC_MCP_OWN, YC_MCP_LOGIN, YC_MCP_LOGIN_CANCEL };   /* LOGIN (J45): s1 a Codex agent, s2 its server */
 enum { YC_MCP_LOGIN_NONE = 0, YC_MCP_LOGIN_STARTING, YC_MCP_LOGIN_WAITING, YC_MCP_LOGIN_DONE, YC_MCP_LOGIN_FAILED };   /* RK_MCP's "login" state */   /* OWN (J43): s1 "claude" / "codex", s2 a name of its own, i2 1 on */   /* CMD_MCP's ops (TEST: s1 a library server's name) */
 enum { YC_SKILL_STAGE = 1, YC_SKILL_INSTALL, YC_SKILL_DISCARD, YC_SKILL_REMOVE, YC_SKILL_ENABLE, YC_SKILL_UPDATE, YC_SKILL_UPDATE_APPLY };   /* CMD_SKILL's ops (STAGE s2: a role's own; ENABLE s1 a name, i2 on) */   /* CMD_SKILL's ops */
-enum { YC_ROLE_SET = 1, YC_ROLE_DELETE, YC_ROLE_AGENT };   /* CMD_ROLE's ops */
+enum { YC_CH_CONNECTING, YC_CH_CONNECTED, YC_CH_BAD_CREDENTIALS, YC_CH_ERROR };   /* a bot's channel's state (RK_BOT_CHANNELS; an adapter's STATE: ERROR backs off, BAD waits) */
+enum { YC_ROLE_SET = 1, YC_ROLE_DELETE, YC_ROLE_AGENT, YC_ROLE_BOT_AGENT };   /* CMD_ROLE's ops */
 enum { YC_STORE_KEEP = 1, YC_STORE_DELETE, YC_STORE_RESTORE, YC_STORE_TRASH };   /* CMD_STORAGE's ops */
 /* a bot's memory (core/bot/memory.c): who changed it (a history row's "by"); the window's edits (CMD_BOT_MEMORY) */
 enum { YC_MEMBY_OWNER, YC_MEMBY_BOT, YC_MEMBY_AUTO, YC_MEMBY_AGENT, YC_MEMBY_UNDO, YC_MEMBY_TIDY, YC_MEMBY_CHANNEL, YC_MEMBY_INTERRUPTED };
@@ -439,6 +443,8 @@ enum {
     RK_THEMES,         /* S6: <data>/themes' files, "name \t length \n bytes" each (length -1: too large, no bytes); "more \t N \n" past 30 */
     RK_BOT_ACTIVITY,   /* id a bot (its home): JSON [{at, kind (0 an automation's run, 1 a memory change, 2 work sent out), title, status
                           (YC_BOTRUN_*, YC_MEMBY_*), thread, added, removed}], newest first, at most 100 (docs/design/bot/page.md) */
+    RK_BOT_CHANNELS,   /* id a bot: JSON [{id, kind, state (YC_CH_*), enabled, token (bool: set), owner, members [ids], pending {id, name}
+                          (the first to write privately with no owner yet: to confirm), requests [{id, name, at}], events, sent}] (bot/chanhost.c) */
     RK_BOT_MEMORY,     /* id a bot (its home): JSON {facts: [{line, text, kind, owner, marked, from}], more, tidy, tidying, pending: [{id, at, label, line, text, kind}],
                           history: [{id, at, by (YC_MEMBY_*), label, thread, added, removed (lines), undone}]} (the newest 50) */
     RK_ATTACHIMAGE,    /* path a picture attached to a message (absolute: pasted into the data folder, or chosen anywhere), n the longest
@@ -454,7 +460,10 @@ enum {
                           held (J58) \t asks \t answered (J57) \t made to wait for room (G46) \t agents at work now",
                           "syntaxes \t sets built \t languages from files \t files failed \t sets retired \t sets made to wait" (Y5),
                           "usage \t state \t files \t rounds \t batches \t records \t duplicates \t replays \t long lines skipped \t
-                          rewritten \t refused \t failures \t the last round (ms)", "quota \t asked \t failed \t profiles kept" (batch 13). Its path "kind \t id \t n \t path"
+                          rewritten \t refused \t failures \t the last round (ms)", "quota \t asked \t failed \t profiles kept" (batch 13),
+                          "textjob \t started \t done \t failed \t cancelled \t refused \t running \t of them direct \t waiting \t
+                          waiting at most", "seltr \t started \t done \t failed \t cancelled \t from the cache \t refused \t evicted \t
+                          entries \t bytes" (translation-select.md). Its path "kind \t id \t n \t path"
                           (a key; tests): "key \t computations" of that key alone (the "kept" line's count is every key's) */
     RK_SYNTAXES,       /* Y4: <data>/syntaxes' files, as RK_THEMES ("name \t length \n bytes" each, length -1: too large; "more \t N \n"
                           past YC_SYN_FILES); the UI builds its language set from them (syntax/langfile.c) */
@@ -482,6 +491,8 @@ enum {
     RK_PROMPTS,        /* id a project: the person's messages in its conversations, newest first (core/state.c), for Up in the composer:
                           a record each, "thread \t text \x1e" (a \x1e inside the text made a space), YC_PROMPTS_MAX of them and
                           YC_PROMPT_BYTES of each at most (longer: left out), no text twice; invalidated as one is sent */
+    RK_TEXT_TRANSLATION,   /* path yc_seltr_path's ("<language>:<hash>"): a selection's translation (translation-select.md SL3), in memory
+                              only (core/agent/seltr.c), JSON as RK_TRANSLATION's; {"state": "none"} not asked (or gone from the cache) */
     RK_KINDS
 };
 #define YC_PROMPTS_MAX 300
@@ -502,6 +513,10 @@ enum { YC_SEND_WAITING, YC_SEND_RUNNING, YC_SEND_DONE, YC_SEND_FAILED, YC_SEND_O
  * core ends and start again (the client quits next: CMD_QUIT), stop a download */
 enum { YC_UPDATE_CHECK = 1, YC_UPDATE_DOWNLOAD, YC_UPDATE_APPLY, YC_UPDATE_CANCEL };
 #define YC_TRANSLATED_SEQS 512
+/* a selection translated (translation-select.md SL5): its bytes sent, at most (longer: its start, at a character, marked cut) */
+#define YC_SELTR_IN (8u << 10)
+/* its key's path: "<lang>:<the FNV-1a 64 of its text cut at YC_SELTR_IN, 16 hex digits>" (both sides make it so; cap 48 is enough) */
+void yc_seltr_path(char *out, size_t cap, const char *lang, const char *text, size_t n);
 enum { YC_SYNTAX_NEW = 1, YC_SYNTAX_REVEAL };   /* CMD_SYNTAX's ops */
 enum { YC_STASH_PUSH = 1, YC_STASH_APPLY, YC_STASH_POP, YC_STASH_DROP };   /* CMD_GIT_STASH's ops */
 #define YC_STASH_MAX 50
