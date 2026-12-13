@@ -149,7 +149,7 @@ static bool card_body(cui_ctx *ui, const char *id, const char *text, size_t n, i
     cui_scroll(ui, .id = id, .width = CUI_FILL, .height = CUI_PX(h)) {
         cui_selectable(ui, "sel") {
             cui_markdown_result r = cui_markdown(ui, "md", body, .size = UI_FONT, .color = ui_c(ui_pal()->text), .code_block = ui_markdown_code);
-            if (r.link) cui_app_open_url(r.link);
+            if (r.link) ui_open_url(r.link);
         }
     }
     return si.content_h > MSG_BODY_SHUT + 1 || open;

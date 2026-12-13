@@ -124,7 +124,7 @@ static void skill_line(cui_ctx *ui, const skill_row *x) {
             cui_pop_id(ui);
         }
         if (x->link) kit_text(ui, TR(skills_link), .small = true, .tone = KIT_TONE_DIM);
-        if (x->full[0] && kit_link(ui, "show", TR(storage_show))) ui_cmd(CMD_REVEAL, 0, 0, x->full, NULL, 0, 0);
+        if (!M.core.remote && x->full[0] && kit_link(ui, "show", TR(storage_show))) ui_cmd(CMD_REVEAL, 0, 0, x->full, NULL, 0, 0);
         if (x->ours && kit_link(ui, "update", TR(skills_update))) {   /* git pull, its diff shown first (a folder copied in: refused, said) */
             yc_msg *m = yc_msg_new(CMD_SKILL);
             m->i1 = YC_SKILL_UPDATE;

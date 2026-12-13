@@ -135,6 +135,22 @@ void ui_trust_then_import(const char *folder, const char *file, const char *agen
     D.trust_open = true;
 }
 
+/* a link followed (an agent's reply, a tool's output, the editor): on a remote environment one to this machine's own
+ * address is that machine's, not this computer's (remote.md "localhost 链接"): said, not opened here */
+void ui_open_url(const char *url) {
+    if (!url || !*url) return;
+    if (M.core.remote) {
+        const char *h = strstr(url, "://");
+        h = h ? h + 3 : url;
+        if (!strncmp(h, "localhost", 9) || !strncmp(h, "127.", 4) || !strncmp(h, "[::1]", 5) || !strncmp(h, "0.0.0.0", 7)) {
+            yc_replace(&M.toast_text, TR(env_localhost));
+            M.toast_tone = 0;
+            return;
+        }
+    }
+    cui_app_open_url(url);
+}
+
 /* a folder chosen (this computer's picker, or a remote environment's browser: envview.c): its trust asked first */
 void ui_add_project_path(const char *path) {
     yc_snprintf(D.trust_path, sizeof D.trust_path, "%s", path);

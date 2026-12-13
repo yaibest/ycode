@@ -1152,7 +1152,7 @@ static void worktree_chip(cui_ctx *ui, ui_thread *t) {
             }
             kit_menu_separator(ui);
         }
-        if (kit_menu_item(ui, TR(files_reveal))) ui_cmd(CMD_REVEAL, 0, 0, t->worktree, NULL, 0, 0);
+        if (!M.core.remote && kit_menu_item(ui, TR(files_reveal))) ui_cmd(CMD_REVEAL, 0, 0, t->worktree, NULL, 0, 0);   /* (another machine's file manager: not shown) */
         if (kit_menu_item(ui, TR(files_copy_path))) cui_set_clipboard_text(ui, t->worktree);
         kit_menu_separator(ui);
         if (kit_menu_item(ui, TR(git_worktree_new_thread))) ui_new_thread_in(t->project, t->worktree);

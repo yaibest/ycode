@@ -269,6 +269,12 @@ static void load_drop(void) {   /* a result nobody wants */
 
 /* 1: D has the file; 0: still opening; -1: it could not be read */
 static int load_large(int64_t root, const char *rel) {
+    if (M.core.remote) {   /* batch 9: read or mapped here, it is not on this computer (range resources later: remote.md) */
+        static int64_t told_root;
+        static char told[512];
+        if (told_root != root || strcmp(told, rel)) { told_root = root; yc_snprintf(told, sizeof told, "%s", rel); yc_replace(&M.toast_text, TR(env_too_large)); M.toast_tone = 2; }
+        return -1;
+    }
     if (!LD.lock_made) { uv_mutex_init(&LD.lock); LD.lock_made = true; }
     if (LD.running) {
         uv_mutex_lock(&LD.lock);

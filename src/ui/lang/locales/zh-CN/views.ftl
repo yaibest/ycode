@@ -122,3 +122,5 @@ env-browse-more = 还有 { $n } 个没有列出
 env-browse-add = 添加这个文件夹
 env-ask-title = { $name } 在询问
 env-ask-answer = 回答
+env-too-large = 远程机器上 1 MB 以上的文件暂时还不能打开。
+env-localhost = 这个地址在远程机器上，不在这台电脑上。

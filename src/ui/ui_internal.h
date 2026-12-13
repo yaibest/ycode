@@ -270,6 +270,7 @@ double ui_frame_slowest(bool reset);             /* main.c: the longest frame bu
 void ui_session_restore(const char *json);       /* EV_UI_STATE */
 void ui_env_browse_test(const char *path, bool open);   /* self test: the browser at that folder */
 void ui_env_open_browse(void);                   /* batch 9: a remote environment's folders, to add one as a project */
+void ui_open_url(const char *url);               /* batch 9: a link followed; a remote machine's localhost said, not opened */
 void ui_add_project_path(const char *path);      /* actions.c: a folder chosen: its trust asked, then added */
 void ui_env_open_list(void);                     /* views/envview.c (batch 9): the environments to switch to */
 void ui_env_open_connect(void);                  /* ... a new one by SSH */

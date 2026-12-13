@@ -143,7 +143,7 @@ static bool resolve(cui_ctx *ui) {
 void ui_open_link(cui_ctx *ui, int64_t root, const char *from, int style, bool bare, const char *target) {
     if (!target || !target[0]) return;
     bool url = strstr(target, "://") != NULL || !strncmp(target, "mailto:", 7);
-    if (url) { cui_app_open_url(target); followed++; return; }
+    if (url) { ui_open_url(target); followed++; return; }
     if (!root) return;
     PEND.on = true;
     PEND.root = root;

@@ -113,7 +113,7 @@ void ui_storage_page(cui_ctx *ui) {
             if (!deleted) {
                 bool k = keep;
                 if (managed && kit_checkbox(ui, "keep", TR(storage_keep), &k)) storage_cmd(YC_STORE_KEEP, id, NULL, k);
-                if (path && kit_link(ui, "show", TR(storage_show))) ui_cmd(CMD_REVEAL, 0, 0, path, NULL, 0, 0);
+                if (!M.core.remote && path && kit_link(ui, "show", TR(storage_show))) ui_cmd(CMD_REVEAL, 0, 0, path, NULL, 0, 0);
                 if (managed && state == YC_WT_READY && kit_link(ui, "delete", TR(storage_delete))) storage_cmd(YC_STORE_DELETE, id, NULL, 0);
             } else if (kit_link(ui, "restore", TR(storage_restore))) storage_cmd(YC_STORE_RESTORE, id, NULL, 0);
         }
@@ -136,7 +136,7 @@ void ui_storage_page(cui_ctx *ui) {
             home_short(path, where, sizeof where);
             kit_setting_begin_ex(ui, "loose", where, &(kit_setting_opts){ .description = size });
             cui_row(ui, .gap = 12, .align = CUI_ALIGN_CENTER) {
-                if (kit_link(ui, "show", TR(storage_show))) ui_cmd(CMD_REVEAL, 0, 0, path, NULL, 0, 0);
+                if (!M.core.remote && kit_link(ui, "show", TR(storage_show))) ui_cmd(CMD_REVEAL, 0, 0, path, NULL, 0, 0);
                 if (kit_link(ui, "trash", TR(storage_trash))) storage_cmd(YC_STORE_TRASH, 0, path, 0);
             }
             kit_setting_end(ui);

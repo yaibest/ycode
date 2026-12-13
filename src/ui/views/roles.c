@@ -390,7 +390,7 @@ static void home_section(cui_ctx *ui) {
         if (hb->mem_pending) TRF(mem, sizeof mem, role_home_memory_n, TN("n", hb->mem_pending));
         else yc_snprintf(mem, sizeof mem, "%s", TR(role_home_memory));
         if (!in_panel && kit_link(ui, "home-memory", mem)) { int64_t id = hb->id; DL.open = false; ui_settings_close(); ui_bot_memory(id); }
-        if (kit_link(ui, "home-reveal", TR(role_home_reveal))) {   /* its files, Git: the folder in the file manager */
+        if (!M.core.remote && kit_link(ui, "home-reveal", TR(role_home_reveal))) {   /* its files, Git: the folder in the file manager */
             yc_msg *m = yc_msg_new(CMD_REVEAL);
             m->s1 = yc_strdup(hb->folder ? hb->folder : "");
             yc_core_send(m);

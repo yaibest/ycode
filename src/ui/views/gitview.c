@@ -697,7 +697,7 @@ static void tree_menu(cui_ctx *ui, const worktree *w) {
         }
     }
     kit_menu_separator(ui);
-    if (kit_menu_item(ui, TR(files_reveal))) ui_cmd(CMD_REVEAL, 0, 0, w->path, NULL, 0, 0);
+    if (!M.core.remote && kit_menu_item(ui, TR(files_reveal))) ui_cmd(CMD_REVEAL, 0, 0, w->path, NULL, 0, 0);
     if (kit_menu_item(ui, TR(files_copy_path))) cui_set_clipboard_text(ui, w->path);
     if (w->ours && !w->main) {
         kit_menu_separator(ui);

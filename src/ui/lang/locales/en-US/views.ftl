@@ -131,3 +131,5 @@ env-browse-more = { $n } more not listed
 env-browse-add = Add this folder
 env-ask-title = { $name } asks
 env-ask-answer = Answer
+env-too-large = Files over 1 MB cannot be opened on a remote machine yet.
+env-localhost = That address is on the remote machine, not this computer.

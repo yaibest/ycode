@@ -364,7 +364,7 @@ static void row_menu(cui_ctx *ui, int64_t root, const char *child, const char *n
     if (kit_menu_item(ui, TR(files_new_folder))) new_in(root, true, parent);
     kit_menu_separator(ui);
     const char *reveal = TR(files_reveal);
-    if (kit_menu_item(ui, reveal)) ui_cmd(CMD_FILE_OP, 0, root, child, NULL, FILE_OP_REVEAL, 0);
+    if (!M.core.remote && kit_menu_item(ui, reveal)) ui_cmd(CMD_FILE_OP, 0, root, child, NULL, FILE_OP_REVEAL, 0);   /* (batch 9: not on another machine) */
     kit_menu_separator(ui);
     if (kit_menu_item(ui, TR(files_copy_path))) {
         char *full = yc_printf("%s/%s", model_root_path(root), child);
@@ -791,7 +791,7 @@ static void preview(cui_ctx *ui, int64_t root) {
     bool json = ends_with(F->path, ".json");
     cui_row(ui, .width = CUI_FILL, .pad_x = 10, .pad_y = 6, .gap = 8, .align = CUI_ALIGN_CENTER) {
         kit_text(ui, F->path, .small = true, .medium = true, .fill = true, .nowrap = true);
-        if (kit_icon_button(ui, CUI_ICON_FOLDER_OPEN, TR(files_open_system))) {
+        if (!M.core.remote && kit_icon_button(ui, CUI_ICON_FOLDER_OPEN, TR(files_open_system))) {   /* (a remote file is not on this computer) */
             char *path = yc_printf("%s/%s", model_root_path(root), F->path);
             char *full = yc_file_url(path);
             cui_app_open_url(full);

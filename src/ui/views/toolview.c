@@ -225,14 +225,14 @@ static bool fetch_body(cui_ctx *ui, yyjson_val *fe) {
     yyjson_val *rs = yyjson_obj_get(fe, "results");
     if (!url && !yyjson_arr_size(rs)) return false;
     cui_column(ui, .width = CUI_FILL, .gap = 2) {
-        if (url && kit_link(ui, "url", url)) cui_app_open_url(url);
+        if (url && kit_link(ui, "url", url)) ui_open_url(url);
         size_t i, n;
         yyjson_val *r;
         yyjson_arr_foreach(rs, i, n, r) {
             char id[24];
             yc_snprintf(id, sizeof id, "result-%d", (int)i);
             const char *title = str(r, "title"), *u = str(r, "url");
-            if (kit_link(ui, id, title ? title : u ? u : "") && u) cui_app_open_url(u);
+            if (kit_link(ui, id, title ? title : u ? u : "") && u) ui_open_url(u);
         }
     }
     drew_fetches++;
