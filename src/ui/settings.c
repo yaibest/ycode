@@ -96,6 +96,23 @@ float ui_code_font = 12, ui_code_line = 18, ui_term_font = 13;
 
 const ui_pref_def *ui_pref_info(int p) { return p >= 0 && p < PREF_COUNT ? &defs[p] : NULL; }
 
+/* the environment's settings (settings.h); every other one is this computer's. The core reads most of these */
+static const unsigned char env_scope[PREF_COUNT] = {
+    [PREF_AGENT_TOOLS] = 1, [PREF_NAMED_NO_ASK] = 1, [PREF_STARTED_AT_ONCE] = 1, [PREF_UNATTENDED_ASK] = 1,
+    [PREF_RUN_TURNS] = 1, [PREF_RUN_MINUTES] = 1, [PREF_RUN_TOKENS_K] = 1, [PREF_WT_START] = 1, [PREF_WT_CLEAN_DAYS] = 1,
+    [PREF_PROBLEM_TOOLS] = 1, [PREF_PROBLEM_HINTS] = 1, [PREF_TRANSLATE_SEND] = 1, [PREF_BOTS] = 1, [PREF_NET_IMAGES] = 1,
+};
+
+int ui_pref_scope(int p) { return p >= 0 && p < PREF_COUNT && env_scope[p] ? PREF_SCOPE_ENV : PREF_SCOPE_CLIENT; }
+int ui_pref_text_scope(int t) { (void)t; return PREF_SCOPE_ENV; }   /* worktrees, the shell, translation, what YCode still asks */
+
+int ui_pref_key_scope(const char *key) {
+    if (!key) return PREF_SCOPE_ENV;
+    for (int p = 0; p < PREF_COUNT; p++) if (defs[p].key && !strcmp(defs[p].key, key)) return ui_pref_scope(p);
+    if (!strncmp(key, "keys.", 5) || !strncmp(key, "ui.", 3)) return PREF_SCOPE_CLIENT;   /* (keys.bindings, the themes chosen) */
+    return PREF_SCOPE_ENV;
+}
+
 static void init(void) {
     static bool done;
     if (done) return;

@@ -84,6 +84,14 @@ typedef struct {
 } ui_pref_def;
 
 const ui_pref_def *ui_pref_info(int p);
+/* batch 9 (docs/design/remote/remote.md "设置分两类"): a setting is this computer's (the client's: the look, fonts, the
+ * language, keys, notifications, the layout, its own updates) or the environment's (what the core does with the
+ * projects: agents, git, bots, checkers, translation). Connected to a remote environment, the client's are read and
+ * written through the local core only, the environment's through that environment's */
+enum { PREF_SCOPE_CLIENT = 0, PREF_SCOPE_ENV };
+int ui_pref_scope(int p);
+int ui_pref_text_scope(int t);           /* a PREF_TEXT_*'s: all the environment's */
+int ui_pref_key_scope(const char *key);  /* by its key (EV_SETTINGS' JSON): one not known is the environment's */
 int ui_pref(int p);
 void ui_pref_set(int p, int value);      /* applies it and sends it to the core */
 bool ui_settings_loaded(void);
