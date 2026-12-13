@@ -2135,17 +2135,17 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK_BD/proj" YCODE_DATA_DIR="$WORK_
 if grep -q "selftest: botdelta given=1 fresh_clean=1 told=1 own_quiet=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    bot memory to its sessions: in the system prompt, its changes told once, its own not told back"
 else echo "FAIL  bot memory to its sessions"; grep "selftest: botdelta\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -6; keep_out $LINENO; fail=1; fi
-# bot step 3 (docs/bots.md), against a pretend Telegram (tests/mock_telegram.py): the owner's message answered in a thread
-# of its home, a stranger told no, a group message answered only when it names the bot, a bot's ignored, the owner's next
+# bot step 3 (docs/bots.md), against a pretend Telegram (tests/mock_telegram.py): no owner yet, the first to write waits
+# and is confirmed on the desktop; the owner's message answered in a thread of its home, a stranger's request let in, a stranger told no, a group message answered only when it names the bot, a bot's ignored, the owner's next
 # message in the same thread
 WORK_TG="$WORK/bottg"; rm -rf "$WORK_TG"; mkdir -p "$WORK_TG/data" "$WORK_TG/trash"; cp -R "$WORK/proj" "$WORK_TG/proj"; cp "$WORK/data/agents.json" "$WORK_TG/data/"
 "$PY" -I "$ROOT/tests/mock_telegram.py" "$WORK_TG/data" & TG_PID=$!
 for _ in $(seq 50); do [ -s "$WORK_TG/data/tg-port" ] && break; sleep 0.1; done
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK_TG/proj" YCODE_DATA_DIR="$WORK_TG/data" YCODE_TRASH_DIR="$WORK_TG/trash" YCODE_SHOT_DIR="$WORK/shots" \
       YCODE_NET_TEST_MAP="https://api.telegram.org=http://127.0.0.1:$(cat "$WORK_TG/data/tg-port" 2>/dev/null)" YCODE_BOT_TICK=1 \
-      YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_BOTTG=1 "$BIN" 2>&1)
+      YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md YCODE_WINDOW=1400x900 YCODE_SELFTEST_BOTTG=1 "$BIN" 2>&1)
 kill $TG_PID 2>/dev/null; wait $TG_PID 2>/dev/null
-if grep -q "selftest: bottg owner=1 refused=1 group=1 ignored=1 not_bot=1 same_thread=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out" \
+if grep -q "selftest: bottg paired=1 owner=1 refused=1 let_in=1 group=1 ignored=1 not_bot=1 same_thread=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out" \
    && ! grep -q "123:TEST" <<<"$out"
 then echo "ok    bot on Telegram: its owner and members answered, others told no, groups only when named, its token in no log"
 else echo "FAIL  bot on Telegram"; grep "selftest: bottg\|Sanitizer\|ERROR\|timeout at step\|gave up\|123:TEST" <<<"$out" | head -6; keep_out $LINENO; fail=1; fi

@@ -291,6 +291,9 @@ static void activity_tab(cui_ctx *ui, const ui_bot *b, float h) {
 
 /* ---- the panel ---- */
 static int drawn_tab = -1;   /* self test: the tab drawn last */
+static float test_scroll = -1;   /* self test: the tab's scroll moved there (a few frames: laid out first) */
+static int test_scroll_frames;
+void ui_bot_page_test_scroll(float y) { test_scroll = y; test_scroll_frames = 20; }
 int ui_bot_page_test_tab(int set) { if (set >= 0) BP.tab = set; return drawn_tab; }
 
 static void panel(cui_ctx *ui, const ui_bot *b) {
@@ -315,6 +318,7 @@ static void panel(cui_ctx *ui, const ui_bot *b) {
         if (BP.tab == TAB_CHATS) chats_tab(ui, b, h);
         else if (BP.tab == TAB_ACTIVITY) activity_tab(ui, b, h);
         else cui_scroll(ui, .id = "bp-scroll", .width = CUI_FILL, .height = CUI_FILL) {
+            if (test_scroll >= 0 && test_scroll_frames-- > 0) cui_scroll_jump(ui, "bp-scroll", test_scroll);
             cui_column(ui, .width = CUI_FILL, .pad = 14, .gap = 10) {
                 if (BP.tab == TAB_MEMORY) ui_bot_memory_panel(ui, b->id);
                 else if (BP.tab == TAB_AUTOS) ui_bot_automations_panel(ui, b->id);

@@ -39,6 +39,7 @@
  *     importview.c  "Import sessions": Claude Code's and Codex's own sessions (RK_IMPORTS), made threads
  *     history.c     a file's merge conflicts resolved; the recent commits and one's patch (F7)
  *     bots.c        bots: the dialog that makes one, its draft opened once its folder is there; its automations; the tray started
+ *     botchannels.c a bot's channels in its settings: Telegram's token, state, owner to confirm, members, access asked for
  *     botmemory.c   a bot's memory: the lines waiting for the owner, the facts (edited, forgotten), the changes (undone)
  *     botpage.c     the bot page: its conversation beside its panel (chats, activity, memory, automations, settings)
  *     roles.c     bots (a role in the code): RK_ROLES, the settings' Bots page, a bot's dialog
@@ -1032,6 +1033,11 @@ void ui_bot_test_create(const char *name, const char *agent, const char *soul); 
 void ui_bot_test_close(void);
 void ui_bot_test_close_autos(void);
 void ui_bot_automations(int64_t bot);                   /* bots.c: its automations' dialog */
+void ui_bot_channels_section(cui_ctx *ui, int64_t bot);   /* botchannels.c: roles.c's home section */
+void ui_bot_channels_test(int64_t bot, int *chans, int *pending, int *requests, int *members);
+void ui_bot_channels_test_confirm(void);
+void ui_bot_page_test_scroll(float y);   /* botpage.c, self test: its tab's scroll there */
+void ui_bot_channels_test_let_in(void);
 void ui_bot_memory(int64_t bot);                        /* botmemory.c: its memory's dialog */
 /* botpage.c (docs/design/bot/page.md) */
 float ui_main_width(cui_ctx *ui);                       /* threadpage.c: the main card's width (not what grew past it) */

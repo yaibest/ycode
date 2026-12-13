@@ -397,6 +397,7 @@ static void home_section(cui_ctx *ui) {
         }
         if (kit_link(ui, "home-down", TR(role_home_down))) DL.unhome_ask = true;
     }
+    ui_bot_channels_section(ui, hb->id);   /* bot step 3: its channels (botchannels.c), before the long settings */
     /* J51, J50: when nobody is there: auto mode (asked first), what it still asks, going on after a restart, the run's caps */
     kit_text(ui, TR(role_unattended), .small = true, .tone = KIT_TONE_MUTED);
     /* 12-13: the agent's own mode its unattended runs start in (a Codex sandbox, Claude's accept edits...); what it still

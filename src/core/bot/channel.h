@@ -14,6 +14,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include "proto/msg.h"   /* (YC_CH_* states: the window shows them too) */
 
 #define YC_CH_ACTIONS_MAX 64          /* actions one input may give; past it the host takes the adapter as failed */
 #define YC_CH_TEXT_MAX 4096           /* an event's text, bytes (cut on a character, said) */
@@ -43,7 +44,6 @@ typedef struct {
 } yc_ch_input;
 
 enum { YC_CHA_HTTP, YC_CHA_TIMER, YC_CHA_EVENT, YC_CHA_ANSWER, YC_CHA_SENT, YC_CHA_STATE, YC_CHA_SAVE };
-enum { YC_CH_CONNECTING, YC_CH_CONNECTED, YC_CH_BAD_CREDENTIALS, YC_CH_ERROR };   /* STATE: ERROR backs off, BAD waits */
 enum { YC_CH_SENT_OK, YC_CH_SENT_AGAIN, YC_CH_SENT_NEVER };                         /* SENT: done, try later, give up */
 enum { YC_CH_PRIVATE, YC_CH_GROUP };
 

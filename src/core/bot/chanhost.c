@@ -9,6 +9,7 @@
 #include "core/core_internal.h"
 #include "core/bot/channel.h"
 #include "core/net/net.h"
+#include "core/res.h"
 #include "core/sched.h"
 #include "core/store.h"
 #include "base/util.h"
@@ -27,6 +28,7 @@
 #define CH_SAVED_MAX 4096           /* what an adapter keeps, bytes; past it the save is refused */
 #define CH_BACKOFF_MAX 60           /* seconds */
 #define CH_SECRET_MAX 512
+#define CH_REQUESTS_MAX 20          /* access asked for, kept a channel; past it the oldest goes */
 
 typedef struct chan {
     int64_t id, bot;
@@ -42,6 +44,9 @@ typedef struct chan {
     int backoff_s;
     int64_t connected_at;
     unsigned long events, sent, restarts, refused;   /* counted (self tests) */
+    char *pend_id, *pend_name;      /* with no owner yet: the first to write privately, for the owner to confirm (memory only) */
+    struct { char *id, *name; int64_t at; } req[CH_REQUESTS_MAX];   /* people who asked for access (memory only) */
+    int nreq;
     struct chan *next;
 } chan;
 
@@ -53,6 +58,40 @@ static const yc_channel_kind *kind_of(const char *id) { return id && !strcmp(id,
 static chan *chan_get(int64_t id) { for (chan *c = chans; c; c = c->next) if (c->id == id) return c; return NULL; }
 
 static void feed(chan *c, const yc_ch_input *in);
+
+static void changed(const chan *c) { yc_res_invalidate((yc_rkey){ RK_BOT_CHANNELS, c->bot, 0, NULL }); yc_bot_changed(c->bot); }
+
+static void drop_request(chan *c, const char *id) {
+    for (int i = 0; i < c->nreq; i++)
+        if (!strcmp(c->req[i].id, id)) {
+            free(c->req[i].id); free(c->req[i].name);
+            memmove(&c->req[i], &c->req[i + 1], sizeof c->req[0] * (size_t)(c->nreq - i - 1));
+            c->nreq--;
+            return;
+        }
+}
+
+/* botchan.c: with no owner yet, the first to write privately (said on the desktop, for the owner to confirm) */
+void yc_chan_pairing(int64_t chan_id, const char *id, const char *name) {
+    chan *c = chan_get(chan_id);
+    if (!c || c->owner || (c->pend_id && !strcmp(c->pend_id, id))) return;
+    yc_replace(&c->pend_id, id);
+    yc_replace(&c->pend_name, name);
+    changed(c);
+}
+
+/* botchan.c: someone not let in asked (the newest kept, CH_REQUESTS_MAX at most) */
+void yc_chan_request(int64_t chan_id, const char *id, const char *name) {
+    chan *c = chan_get(chan_id);
+    if (!c) return;
+    drop_request(c, id);
+    if (c->nreq == CH_REQUESTS_MAX) drop_request(c, c->req[0].id);
+    c->req[c->nreq].id = yc_strdup(id);
+    c->req[c->nreq].name = yc_strdup(name);
+    c->req[c->nreq].at = yc_bot_now();
+    c->nreq++;
+    changed(c);
+}
 
 /* ---- HTTP ---- */
 static char *with_secret(const char *s, const char *secret) {   /* YC_CH_SECRET replaced (each) */
@@ -132,7 +171,7 @@ static void set_state(chan *c, int st, const char *why) {
         if (why) fprintf(stderr, "ycode bot: channel %lld: %s (again in %d s)\n", (long long)c->id, why, c->backoff_s);
     }
     if (st == YC_CH_BAD_CREDENTIALS) fprintf(stderr, "ycode bot: channel %lld: its credentials are refused%s%s\n", (long long)c->id, why ? ": " : "", why ? why : "");
-    if (st != c->state) { c->state = st; yc_bot_changed(c->bot); }
+    if (st != c->state) { c->state = st; changed(c); }
 }
 
 static void save_kv(chan *c, const char *key, const char *value) {   /* key=value, replaced */
@@ -283,7 +322,8 @@ static void backoff_closed(uv_handle_t *h) { free(h); }
 static void chan_free(chan *c) {
     stop_instance(c);
     if (c->backoff) uv_close((uv_handle_t *)c->backoff, backoff_closed);
-    free(c->owner); free(c->members); free(c->secret); free(c->saved);
+    free(c->owner); free(c->members); free(c->secret); free(c->saved); free(c->pend_id); free(c->pend_name);
+    for (int i = 0; i < c->nreq; i++) { free(c->req[i].id); free(c->req[i].name); }
     free(c);
 }
 
@@ -312,8 +352,18 @@ void yc_chans_bot_gone(int64_t bot) {
     secrets_save();
 }
 
+static bool is_listed(const char *members, const char *id) {
+    yyjson_doc *d = members ? yyjson_read(members, strlen(members), 0) : NULL;
+    size_t i, n;
+    yyjson_val *x;
+    bool in = false;
+    yyjson_arr_foreach(yyjson_doc_get_root(d), i, n, x) if (yyjson_is_str(x) && id && !strcmp(yyjson_get_str(x), id)) in = true;
+    yyjson_doc_free(d);
+    return in;
+}
+
 /* CMD_BOT_CHANNEL: ver the bot; s1 JSON {id (0 new), kind, token (only to set it: never sent back), owner, members [ids],
- * enabled}; i1 1 deletes the one of id */
+ * enabled, drop_request (an id), drop_pending}; i1 1 deletes the one of id */
 void yc_chan_command(int64_t bot, int op, const char *json) {
     yyjson_doc *d = json ? yyjson_read(json, strlen(json), 0) : NULL;
     yyjson_val *o = yyjson_doc_get_root(d);
@@ -358,6 +408,10 @@ void yc_chan_command(int64_t bot, int op, const char *json) {
         c->next = chans;
         chans = c;
     }
+    const char *dr = yyjson_get_str(yyjson_obj_get(o, "drop_request"));   /* "ignore": an access request let go */
+    if (dr) drop_request(c, dr);
+    if (yyjson_get_bool(yyjson_obj_get(o, "drop_pending")) || (owner && *owner)) { yc_replace(&c->pend_id, NULL); yc_replace(&c->pend_name, NULL); }
+    for (int r = c->nreq - 1; r >= 0; r--) if (is_listed(members, c->req[r].id)) drop_request(c, c->req[r].id);   /* (added: asked no more) */
     yyjson_val *en = yyjson_obj_get(o, "enabled");
     if (yyjson_is_bool(en)) { restart |= c->enabled != yyjson_get_bool(en); c->enabled = yyjson_get_bool(en); }
     yc_replace(&c->owner, owner && *owner ? owner : NULL);
@@ -368,7 +422,7 @@ void yc_chan_command(int64_t bot, int op, const char *json) {
     if (token && *token) secrets_save();
     if (restart) stop_instance(c);
     yc_chans_bot_changed(c->bot);
-    yc_bot_changed(c->bot);
+    changed(c);
     yyjson_doc_free(d);
 }
 
@@ -390,3 +444,44 @@ char *yc_chan_test_line(int64_t bot) {
         if (c->bot == bot) return yc_printf("%d %lu %lu %lu %lu", c->state, c->events, c->sent, c->restarts, c->refused);
     return NULL;
 }
+
+/* RK_BOT_CHANNELS: a bot's channels as its settings show them (never a token: only whether it is set) */
+char *yc_res_bot_channels_now(yc_rkey key, size_t *n, char **err) {
+    (void)err;
+    yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
+    yyjson_mut_val *arr = yyjson_mut_arr(d);
+    yyjson_mut_doc_set_root(d, arr);
+    for (chan *c = chans; c; c = c->next) {
+        if (c->bot != key.id) continue;
+        yyjson_mut_val *o = yyjson_mut_arr_add_obj(d, arr);
+        yyjson_mut_obj_add_int(d, o, "id", c->id);
+        yyjson_mut_obj_add_str(d, o, "kind", c->k->id);
+        yyjson_mut_obj_add_int(d, o, "state", c->st ? c->state : -1);   /* -1: not running (off, no token, paused) */
+        yyjson_mut_obj_add_bool(d, o, "enabled", c->enabled);
+        yyjson_mut_obj_add_bool(d, o, "token", c->secret != NULL);
+        if (c->owner) yyjson_mut_obj_add_strcpy(d, o, "owner", c->owner);
+        yyjson_doc *md = c->members ? yyjson_read(c->members, strlen(c->members), 0) : NULL;
+        yyjson_mut_obj_add_val(d, o, "members", md ? yyjson_val_mut_copy(d, yyjson_doc_get_root(md)) : yyjson_mut_arr(d));
+        yyjson_doc_free(md);
+        if (c->pend_id) {
+            yyjson_mut_val *p = yyjson_mut_obj(d);
+            yyjson_mut_obj_add_strcpy(d, p, "id", c->pend_id);
+            yyjson_mut_obj_add_strcpy(d, p, "name", c->pend_name ? c->pend_name : "");
+            yyjson_mut_obj_add_val(d, o, "pending", p);
+        }
+        yyjson_mut_val *rq = yyjson_mut_arr(d);
+        for (int i = c->nreq - 1; i >= 0; i--) {   /* (newest first) */
+            yyjson_mut_val *r = yyjson_mut_arr_add_obj(d, rq);
+            yyjson_mut_obj_add_strcpy(d, r, "id", c->req[i].id);
+            yyjson_mut_obj_add_strcpy(d, r, "name", c->req[i].name ? c->req[i].name : "");
+            yyjson_mut_obj_add_int(d, r, "at", c->req[i].at);
+        }
+        yyjson_mut_obj_add_val(d, o, "requests", rq);
+        yyjson_mut_obj_add_uint(d, o, "events", c->events);
+        yyjson_mut_obj_add_uint(d, o, "sent", c->sent);
+    }
+    char *s = yyjson_mut_write(d, 0, n);
+    yyjson_mut_doc_free(d);
+    return s;
+}
+
