@@ -21,6 +21,8 @@ static struct {
     bool failed_dismissed;          /* "stay": the failure not asked again for this switch */
     unsigned long dismissed_switch;
     char name[128], target[256];
+    char dhost[256], dport[8], dkey[80];   /* a direct environment: its host, port and key (ycode remote key there) */
+    int how;                               /* 0 SSH, 1 direct */
     bool focus;
 } V;
 
@@ -94,7 +96,15 @@ static void browse_dialog(cui_ctx *ui) {
     }
     if (go[0]) yc_snprintf(B.path, sizeof B.path, "%s", go);
 }
-void ui_env_open_connect(void) { V.connect = true; V.name[0] = V.target[0] = 0; V.focus = true; }
+void ui_env_connect_test(int how, bool open) {   /* self test: the dialog open on SSH (0) or direct (1), filled */
+    ui_env_open_connect();
+    V.connect = open;
+    V.how = how;
+    yc_snprintf(V.dhost, sizeof V.dhost, "192.168.1.20");
+    yc_snprintf(V.target, sizeof V.target, "me@devbox");
+}
+
+void ui_env_open_connect(void) { V.connect = true; V.name[0] = V.target[0] = V.dhost[0] = V.dkey[0] = 0; yc_snprintf(V.dport, sizeof V.dport, "47391"); V.focus = true; }
 
 /* a step's words as the person reads them (ssh's own are shown as they are) */
 static const char *step_text(const char *s) {
@@ -148,8 +158,48 @@ static void list_dialog(cui_ctx *ui) {
     }
 }
 
+/* a direct environment's route (env.c): "direct:<host>:<port>:<key>", false when one of them is not usable */
+static bool direct_route(char *out, size_t cap) {
+    int port = atoi(V.dport);
+    size_t kl = strlen(V.dkey);
+    bool hex = kl == 64;
+    for (size_t i = 0; hex && i < kl; i++) hex = (V.dkey[i] >= '0' && V.dkey[i] <= '9') || (V.dkey[i] >= 'a' && V.dkey[i] <= 'f') || (V.dkey[i] >= 'A' && V.dkey[i] <= 'F');
+    if (!V.dhost[0] || strchr(V.dhost, ' ') || port <= 0 || port > 65535 || !hex) return false;
+    yc_snprintf(out, cap, "direct:%s:%d:%s", V.dhost, port, V.dkey);
+    return true;
+}
+
 static void connect_dialog(cui_ctx *ui) {
-    kit_dialog(ui, TR(env_connect_title), &V.connect, .width = 460, .description = TR(env_connect_desc)) {
+    kit_dialog(ui, TR(env_connect_title), &V.connect, .width = 460, .description = V.how ? TR(env_direct_desc) : TR(env_connect_desc)) {
+#ifdef YCODE_NPF
+        const char *hows[2] = { TR(env_how_ssh), TR(env_how_direct) };
+        kit_segmented(ui, "env-how", hows, 2, &V.how);
+#endif
+        if (V.how == 1) {   /* direct (libnpf, no platform): the host's address, its port and key (`ycode remote key` there) */
+            char route[512] = "";
+            bool ok = direct_route(route, sizeof route);
+            cui_column(ui, .width = CUI_FILL, .gap = 8) {
+                kit_text(ui, TR(env_direct_host), .small = true, .tone = KIT_TONE_DIM);
+                kit_input(ui, "env-dhost", V.dhost, sizeof V.dhost, .framed = true, .autofocus = V.focus, .placeholder = "192.168.1.20");
+                kit_text(ui, TR(env_direct_port), .small = true, .tone = KIT_TONE_DIM);
+                kit_input(ui, "env-dport", V.dport, sizeof V.dport, .framed = true, .placeholder = "47391");
+                kit_text(ui, TR(env_direct_key), .small = true, .tone = KIT_TONE_DIM);
+                kit_input(ui, "env-dkey", V.dkey, sizeof V.dkey, .framed = true, .password = true);
+                kit_text(ui, TR(env_connect_name), .small = true, .tone = KIT_TONE_DIM);
+                kit_input(ui, "env-dname", V.name, sizeof V.name, .framed = true, .placeholder = V.dhost[0] ? V.dhost : TR(env_connect_name_hint));
+                V.focus = false;
+            }
+            kit_dialog_footer(ui) {
+                if (kit_button(ui, "cancel", TR(common_cancel), KIT_BUTTON_NEUTRAL, true)) V.connect = false;
+                if (kit_button(ui, "go", TR(env_connect_go), KIT_BUTTON_PRIMARY, ok)) {
+                    ui_env_add(V.name[0] ? V.name : V.dhost, route, true);
+                    memset(V.dkey, 0, sizeof V.dkey);   /* (kept by this computer's core only) */
+                    V.connect = false;
+                }
+            }
+            memset(route, 0, sizeof route);
+            return;
+        }
         cui_column(ui, .width = CUI_FILL, .gap = 8) {
             kit_text(ui, TR(env_connect_target), .small = true, .tone = KIT_TONE_DIM);
             int ev = kit_input(ui, "env-target", V.target, sizeof V.target, .framed = true, .autofocus = V.focus, .placeholder = "user@host");

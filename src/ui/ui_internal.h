@@ -273,6 +273,7 @@ void ui_env_open_browse(void);                   /* batch 9: a remote environmen
 void ui_open_url(const char *url);               /* batch 9: a link followed; a remote machine's localhost said, not opened */
 void ui_add_project_path(const char *path);      /* actions.c: a folder chosen: its trust asked, then added */
 void ui_env_open_list(void);                     /* views/envview.c (batch 9): the environments to switch to */
+void ui_env_connect_test(int how, bool open);    /* self test */
 void ui_env_open_connect(void);                  /* ... a new one by SSH */
 void ui_env_dialogs(cui_ctx *ui);
 void ui_env_banner_text(char *out, size_t cap);  /* the connecting strip's words */

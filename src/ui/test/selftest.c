@@ -476,6 +476,13 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             reconnects0 = rs.reconnects;
             phase = 1; at = yc_now();
         } else if (phase == 1 && yc_now() - at > 1.2) {   /* (its state saved meanwhile) */
+            ui_env_connect_test(1, true);   /* the connect dialog, direct */
+            phase = 11; at = yc_now();
+        } else if (phase == 11 && yc_now() - at > 0.6) {
+            shot("envswitch-connect");
+            phase = 12;
+        } else if (phase == 12 && !S.shot_pending) {
+            ui_env_connect_test(0, false);
             ui_env_add("fake remote", getenv("YCODE_SELFTEST_ENVSWITCH"), true);
             phase = 2; at = yc_now();
         } else if (phase == 2 && M.env[0] && yc_link_state() == YC_LINK_UP && M.core.remote && M.nprojects && yc_now() - at > 0.5) {
@@ -504,7 +511,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             bool drew = ui_editor_test_drew(ui, "REMOTE.md", first, sizeof first);   /* the remote file's text, not this computer's */
             fprintf(stderr, "selftest: envswitch remote_file drew=%d first=%s\n", drew, first);
             shot("envswitch-remote");
-            if (strncmp(first, "remote", 6)) { next(99); phase = 8; return; }
+            if (strncmp(first, "remote", 6)) { next(99); phase = 999; return; }
             phase = 32; at = yc_now();
         } else if (phase == 32 && !S.shot_pending) {   /* a terminal there: 2 MB through it (its own channel, its credit) */
             M.term_open = true;
@@ -555,17 +562,17 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             ui_env_switch(NULL);
             phase = 7; at = yc_now();
         } else if (phase == 7 && !M.env[0] && yc_now() - at > 1.0) {
-            phase = 8;
+            phase = 999;   /* (done: the steps below take over only now) */
             next(local_tab && remote_tab && settings_kept && remote_term ? 51 : 99);
-        } else if (phase < 7 && yc_now() - at > 30) {
+        } else if (phase != 7 && phase != 999 && yc_now() - at > 30) {
             char st[256]; bool failed = false;
             ui_env_status(st, sizeof st, &failed);
             fprintf(stderr, "selftest: envswitch timeout in phase %d (link %d, %s%s)\n", phase, yc_link_state(), st, failed ? ", failed" : "");
             shot("envswitch-timeout");
-            phase = 8;
+            phase = 999;
             next(99);
         }
-        if (phase < 8) return;
+        if (phase != 999) return;
     }
     /* the whole run's limit: tests/run.sh sets a short one (YCODE_SELFTEST_TIMEOUT), a real agent's turns take minutes */
     double limit = getenv("YCODE_SELFTEST_TIMEOUT") ? atof(getenv("YCODE_SELFTEST_TIMEOUT")) : 600;
