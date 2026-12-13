@@ -59,7 +59,8 @@ static const provider PROVIDERS[] = {
     { RK_SEARCH, YC_LANE_BULK, true, NULL, NULL, WATCH_NONE, ID_ROOT, 0, yc_res_search },
     { RK_AGENTOPTS, YC_LANE_IO, false, NULL, yc_res_agentopts_now, WATCH_NONE, ID_NONE, 0 },   /* in memory; invalidated as sessions report */
     { RK_IMPORTS, YC_LANE_BULK, false, yc_res_imports, NULL, WATCH_NONE, ID_NONE, 0 },   /* the home folder's session files, read */
-    { RK_IMAGE, YC_LANE_IO, false, yc_res_image, NULL, WATCH_PARENT, ID_ROOT, 0 },   /* a picture of a Markdown file, decoded */
+    { RK_IMAGE, YC_LANE_IO, false, yc_res_image, NULL, WATCH_PARENT, ID_ROOT, 0 },
+    { RK_FILEBODY, YC_LANE_IO, false, yc_res_filebody, NULL, WATCH_NONE, ID_ROOT, 0 },   /* a large file for a remote editor (files.c) */   /* a picture of a Markdown file, decoded */
     { RK_PROJECT_ICON, YC_LANE_IO, false, yc_res_project_icon, NULL, WATCH_NONE, ID_NONE, 0 },   /* batch 14 D6: extra its folder, its choice */
     { RK_PERMS, YC_LANE_IO, false, yc_res_perms, NULL, WATCH_NONE, ID_NONE, 0 },   /* no prompt: whose they are, Full Disk Access */
     { RK_WTSUMMARY, YC_LANE_GIT, true, yc_res_wtsummary, NULL, WATCH_NONE, ID_THREAD_FOLDER, 0 },   /* the delete dialog's */
@@ -196,7 +197,7 @@ static void entry_free(entry *e) {
 
 /* may a kind's results be kept? not a streamed one (its batches), an in-memory one (computed on the loop at once anyway),
  * a backup (read once and forgotten) */
-static bool keepable(const provider *p) { return p && !p->stream && !p->now && p->kind != RK_BACKUP; }
+static bool keepable(const provider *p) { return p && !p->stream && !p->now && p->kind != RK_BACKUP && p->kind != RK_FILEBODY; }   /* (RK_FILEBODY: up to 64 MB, the editor's once taken) */
 
 /* V6: copy (malloc'd, on the pool or the loop) of what is published, for keeping: NULL when it is not to be kept */
 static char *keep_copy(const provider *p, const char *blob, size_t n) {

@@ -566,6 +566,9 @@ enum {
     RK_REMOTE,         /* batch 9: this machine as a remote host, JSON {enabled, port, host, running (its helper), why (given up on),
                           remote (remote clients now), platform: the helper's remote/host-status.json ({platform, name, number,
                           online, owner, error}) or null}; the direct key is never in it (CMD_REMOTE KEY, to this machine's windows) */
+    RK_FILEBODY,       /* batch 9 (remote.md "1 MB 以上的文件"): id a root, path a file: its bytes, whole, at most YC_FETCH_MAX (64 MB),
+                          for an editor whose core is another machine's (a local one reads or maps the file itself). RES_ERROR: not
+                          there, or larger. The editor takes them (ui_res_take); not kept by the core's cache */
     RK_KINDS
 };
 #define YC_PROMPTS_MAX 300

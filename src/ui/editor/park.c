@@ -274,13 +274,31 @@ static void load_drop(void) {   /* a result nobody wants */
     LD.map = NULL;
 }
 
+long large_remote_opened;   /* self test: large files opened from a remote core */
+
 /* 1: D has the file; 0: still opening; -1: it could not be read */
 static int load_large(int64_t root, const char *rel) {
-    if (M.core.remote) {   /* batch 9: read or mapped here, it is not on this computer (range resources later: remote.md) */
-        static int64_t told_root;
-        static char told[512];
-        if (told_root != root || strcmp(told, rel)) { told_root = root; yc_snprintf(told, sizeof told, "%s", rel); yc_replace(&M.toast_text, TR(env_too_large)); M.toast_tone = 2; }
-        return -1;
+    if (M.core.remote) {   /* batch 9: not on this computer: its bytes from the core (RK_FILEBODY, 64 MB at most) */
+        yc_rkey k = { RK_FILEBODY, root, 0, rel };
+        const ui_res *r = ui_res_use(k, YC_PRIO_VISIBLE);
+        if (r->error) {
+            static int64_t told_root;
+            static char told[512];
+            if (told_root != root || strcmp(told, rel)) { told_root = root; yc_snprintf(told, sizeof told, "%s", rel); yc_replace(&M.toast_text, TR(env_too_large)); M.toast_tone = 2; }
+            return -1;
+        }
+        if (r->taken) { ui_res_refetch(k); return 0; }   /* (opened before, closed: asked again) */
+        if (!r->blob) return 0;
+        size_t n = 0;
+        char *body = ui_res_take(k, &n);
+        if (!body) return 0;
+        D.text = yc_text_new(body, n, true);
+        D.owned = body;
+        D.map = NULL;
+        D.map_size = 0;
+        D.read_only = false;
+        large_remote_opened++;
+        return 1;
     }
     if (!LD.lock_made) { uv_mutex_init(&LD.lock); LD.lock_made = true; }
     if (LD.running) {

@@ -633,6 +633,19 @@ char *yc_res_image(const char *root, yc_rkey key, const char *extra, size_t *n, 
     return image_blob(bytes, got, key.n, n, err);
 }
 
+/* RK_FILEBODY (batch 9): a large file's bytes, whole, for an editor on another machine (at most YC_FETCH_MAX) */
+char *yc_res_filebody(const char *root, yc_rkey key, const char *extra, size_t *n, char **err) {
+    (void)extra;
+    const char *rel = key.path ? key.path : "";
+    if (!*rel || !safe_rel(rel)) { *err = yc_strdup(YC_T("core-outside")); return NULL; }
+    char *path = yc_printf("%s/%s", root, rel);
+    int e = 0;
+    char *body = yc_fs_read_err(path, YC_FETCH_MAX, n, &e);
+    free(path);
+    if (!body) *err = yc_strdup(e == UV_EFBIG ? YC_T("core-fetch-too-large") : YC_T("core-unreadable"));
+    return body;
+}
+
 /* RK_PROJECT_ICON (batch 14 D6): a project's picture for its Dock tile. extra "folder \t choice": choice "-" none (its
  * initials), a whole path the person picked, or empty: .ycode/icon.png in its folder, else the first of PROJECT_ICONS there
  * that is a picture (only these: no walk of the folder). A file of PROJECT_ICON_MAX at most; past it, the next one */

@@ -655,6 +655,27 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 ui_env_backup_copy(M.projects[0].root, "NOTES-unsaved.md", "edited-77\n", 5);   /* kept here too; sent back when it is reached again */
                 backups0 = ui_env_backups_resent();
                 free(got);
+                phase = 36; at = yc_now();
+            }
+        } else if (phase == 36 && !S.shot_pending) {   /* a file over 1 MB on the remote one: its bytes from that core (RK_FILEBODY) */
+            char *big = yc_printf("%s/BIG.txt", M.projects[0].path);
+            size_t bn = 1500000;
+            char *body = malloc(bn);
+            if (!body) abort();
+            memcpy(body, "big-remote-first-line\n", 22);
+            for (size_t k = 22; k < bn; k++) body[k] = k % 64 == 63 ? '\n' : 'a' + (char)(k % 26);
+            yc_fs_write_atomic(big, body, bn, 0644, NULL);
+            free(body); free(big);
+            ui_tab_open_file(M.projects[0].root, "BIG.txt", false);
+            phase = 37; at = yc_now();
+        } else if (phase == 37) {
+            char first[256] = "";
+            bool drew = ui_editor_test_drew(ui, "BIG.txt", first, sizeof first);
+            if ((drew && !strncmp(first, "big-remote", 10)) || yc_now() - at > 10) {
+                extern long large_remote_opened;
+                fprintf(stderr, "selftest: envswitch large drew=%d first=%s opened=%ld\n", drew, first, large_remote_opened);
+                remote_upload &= drew && !strncmp(first, "big-remote", 10) && large_remote_opened > 0;
+                ui_tab_open_file(M.projects[0].root, "REMOTE.md", false);   /* (the tab the switches back check) */
                 phase = 31;
             }
         } else if (phase == 31 && !S.shot_pending) {
