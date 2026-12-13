@@ -34,6 +34,18 @@ void test_bot(void) {
     md = yc_bot_agents_md("Daily", nul, 3, NULL, 0);
     CHECK(md && strstr(md, "ab"));
     free(md);
+    /* a bot by its role: its memory not in AGENTS.md (its instructions carry it, the changes come with a message) */
+    md = yc_bot_agents_md_ex("Daily", true, NULL, 0, "- the owner likes short answers\n", 32);
+    CHECK(md && !strstr(md, "short answers") && strstr(md, "[ycode: your MEMORY.md changed"));
+    free(md);
+    for (int i = 0; i < 260; i++) { char line[32]; snprintf(line, sizeof line, "fact %d\n", i); yc_buf_puts(&b, line); }
+    char *view = yc_bot_memory_view(b.p, b.len);   /* what its threads are given: the first 200 lines, said */
+    CHECK(view && strstr(view, "fact 199\n") && !strstr(view, "fact 200\n") && strstr(view, "only its first 200 lines"));
+    free(view);
+    yc_buf_free(&b);
+    view = yc_bot_memory_view(NULL, 0);
+    CHECK(view && !strcmp(view, "(nothing yet)\n"));
+    free(view);
 }
 
 static void utc2(int64_t t, struct tm *out) { time_t x = (time_t)t; gmtime_r(&x, out); }

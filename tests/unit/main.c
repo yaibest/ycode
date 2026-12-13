@@ -63,6 +63,7 @@ int main(void) {
     RUN(test_bot);
     RUN(test_cron);
     RUN(test_memlines);
+    RUN(test_telegram);
     RUN(test_autostart);
     RUN(test_conflict);
     RUN(test_gitpath);

@@ -2116,6 +2116,39 @@ if grep -q "selftest: botpage row=1 drafted=1 main=1 listed=1 activity=1 tabs=3 
 then echo "ok    bot page: opened from its row, its main conversation, chats, activity, tabs, A, narrow"
 else echo "FAIL  bot page"; grep "selftest: botpage\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out$out2" | head -6; keep_out $LINENO; fail=1; fi
 fi
+# the bot page P5 (docs/design/bot/page.md): its home a folder like any: files open the workbench in the bot panel's place
+# (shot bot-files), its toggle puts it back; AGENTS.md read only (shot bot-agents-md); the owner's MEMORY.md saves, between
+# turns and during an automation's (the owner's lines kept, the turn's marked); the main conversation switched on its own
+# stays the bot and on its agent when the bot's changes, the side one follows; an automation on an agent of its own
+WORK_BW="$WORK/botwork"; rm -rf "$WORK_BW"; mkdir -p "$WORK_BW/data" "$WORK_BW/trash"; cp -R "$WORK/proj" "$WORK_BW/proj"; cp "$WORK/data/agents.json" "$WORK_BW/data/"
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK_BW/proj" YCODE_DATA_DIR="$WORK_BW/data" YCODE_TRASH_DIR="$WORK_BW/trash" YCODE_SHOT_DIR="$WORK/shots" \
+      YCODE_WINDOW=1400x800 YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_BOTWORK=1 "$BIN" 2>&1)
+if grep -q "selftest: botwork bench=1 swapped=1 readonly=1 between=1 during=1 marked=1 kept_bot=1 followed=1 stayed=1 auto_agent=1 un_mode=1" <<<"$out" \
+   && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    bot home as a folder: the workbench, AGENTS.md read only, the owner's memory saves; agents switched per thread and automation"
+else echo "FAIL  bot home as a folder"; grep "selftest: botwork\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -6; keep_out $LINENO; fail=1; fi
+# a bot's memory to its sessions (docs/bots.md, the memory's delta, mock Claude): in a session's system prompt at its
+# start; the owner's change told before the next message, only it; the bot's own writes not told back
+WORK_BD="$WORK/botdelta"; rm -rf "$WORK_BD"; mkdir -p "$WORK_BD/data" "$WORK_BD/trash"; cp -R "$WORK/proj" "$WORK_BD/proj"; cp "$WORK/data/agents.json" "$WORK_BD/data/"
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK_BD/proj" YCODE_DATA_DIR="$WORK_BD/data" YCODE_TRASH_DIR="$WORK_BD/trash" YCODE_SHOT_DIR="$WORK/shots" \
+      YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_BOTDELTA=1 "$BIN" 2>&1)
+if grep -q "selftest: botdelta given=1 fresh_clean=1 told=1 own_quiet=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    bot memory to its sessions: in the system prompt, its changes told once, its own not told back"
+else echo "FAIL  bot memory to its sessions"; grep "selftest: botdelta\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -6; keep_out $LINENO; fail=1; fi
+# bot step 3 (docs/bots.md), against a pretend Telegram (tests/mock_telegram.py): no owner yet, the first to write waits
+# and is confirmed on the desktop; the owner's message answered in a thread of its home, a stranger's request let in, a stranger told no, a group message answered only when it names the bot, a bot's ignored, the owner's next
+# message in the same thread
+WORK_TG="$WORK/bottg"; rm -rf "$WORK_TG"; mkdir -p "$WORK_TG/data" "$WORK_TG/trash"; cp -R "$WORK/proj" "$WORK_TG/proj"; cp "$WORK/data/agents.json" "$WORK_TG/data/"
+"$PY" -I "$ROOT/tests/mock_telegram.py" "$WORK_TG/data" & TG_PID=$!
+for _ in $(seq 50); do [ -s "$WORK_TG/data/tg-port" ] && break; sleep 0.1; done
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK_TG/proj" YCODE_DATA_DIR="$WORK_TG/data" YCODE_TRASH_DIR="$WORK_TG/trash" YCODE_SHOT_DIR="$WORK/shots" \
+      YCODE_NET_TEST_MAP="https://api.telegram.org=http://127.0.0.1:$(cat "$WORK_TG/data/tg-port" 2>/dev/null)" YCODE_BOT_TICK=1 \
+      YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md YCODE_WINDOW=1400x900 YCODE_SELFTEST_BOTTG=1 "$BIN" 2>&1)
+kill $TG_PID 2>/dev/null; wait $TG_PID 2>/dev/null
+if grep -q "selftest: bottg paired=1 owner=1 refused=1 let_in=1 group=1 ignored=1 not_bot=1 same_thread=1 asked=1 only_owner=1 approved=1 replied=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out" \
+   && ! grep -q "123:TEST" <<<"$out"
+then echo "ok    bot on Telegram: its owner and members answered, others told no, groups only when named, its token in no log"
+else echo "FAIL  bot on Telegram"; grep "selftest: bottg\|Sanitizer\|ERROR\|timeout at step\|gave up\|123:TEST" <<<"$out" | head -6; keep_out $LINENO; fail=1; fi
 # bot step 2: automations on time, caught up once within the grace, missed past it, skipped by their check; one left
 # running at quit is "unknown" at the next start and nothing runs again (shot bot-automations)
 WORK_BC="$WORK/botcron"; rm -rf "$WORK_BC"; mkdir -p "$WORK_BC/data" "$WORK_BC/trash"; cp -R "$WORK/proj" "$WORK_BC/proj"; cp "$WORK/data/agents.json" "$WORK_BC/data/"

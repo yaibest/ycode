@@ -109,7 +109,7 @@ void ui_bot_test_create(const char *name, const char *agent, const char *soul) {
 #define AUTOS_SHOWN 64
 #define RUNS_SHOWN 50
 
-typedef struct { int64_t id, next, last_at; char name[96], schedule[64], precheck[256]; char *prompt; int grace, last_status, runs_in, auto_mode; bool enabled; } auto_row;
+typedef struct { int64_t id, next, last_at; char name[96], schedule[64], precheck[256], agent[129], model[200], effort[64]; char *prompt; int grace, last_status, runs_in, auto_mode; bool enabled; } auto_row;
 typedef struct { int64_t id, automation, thread, due, started, ended; int status; char name[96], note[160]; } run_row;
 
 static struct {
@@ -127,6 +127,7 @@ static struct {
     int preset, weekday, grace_h;
     int runs_in;   /* 0 a new thread each time, 1 the main conversation (docs/design/bot/page.md) */
     int auto_seg;  /* J51: 0 its bot's auto mode, 1 on, 2 off */
+    char agent[129], model[200], effort[64];   /* P5b: its own ("" the bot's) */
     bool focus;
 } A;
 
@@ -156,6 +157,10 @@ static void decode(const ui_res *r) {
         yc_snprintf(a->schedule, sizeof a->schedule, "%s", yyjson_get_str(yyjson_obj_get(x, "schedule")) ? yyjson_get_str(yyjson_obj_get(x, "schedule")) : "");
         yc_snprintf(a->precheck, sizeof a->precheck, "%s", yyjson_get_str(yyjson_obj_get(x, "precheck")) ? yyjson_get_str(yyjson_obj_get(x, "precheck")) : "");
         a->prompt = yc_strdup(yyjson_get_str(yyjson_obj_get(x, "prompt")));
+        const char *own[3] = { yyjson_get_str(yyjson_obj_get(x, "agent")), yyjson_get_str(yyjson_obj_get(x, "model")), yyjson_get_str(yyjson_obj_get(x, "effort")) };
+        yc_snprintf(a->agent, sizeof a->agent, "%s", own[0] ? own[0] : "");
+        yc_snprintf(a->model, sizeof a->model, "%s", own[1] ? own[1] : "");
+        yc_snprintf(a->effort, sizeof a->effort, "%s", own[2] ? own[2] : "");
         a->grace = (int)yyjson_get_sint(yyjson_obj_get(x, "grace"));
         a->runs_in = (int)yyjson_get_sint(yyjson_obj_get(x, "runs_in"));
         yyjson_val *am = yyjson_obj_get(x, "auto");   /* J51: -1 its bot's, 0 off, 1 on */
@@ -219,6 +224,9 @@ static void edit(const auto_row *a) {
     A.grace_h = a ? (a->grace + 59) / 60 : 12;
     A.runs_in = a ? a->runs_in : 0;
     A.auto_seg = !a || a->auto_mode < 0 ? 0 : a->auto_mode ? 1 : 2;
+    yc_snprintf(A.agent, sizeof A.agent, "%s", a ? a->agent : "");
+    yc_snprintf(A.model, sizeof A.model, "%s", a ? a->model : "");
+    yc_snprintf(A.effort, sizeof A.effort, "%s", a ? a->effort : "");
     A.weekday = 1;
     form_from(a ? a->schedule : "0 9 * * 1-5");
 }
@@ -237,6 +245,9 @@ static void save_form(void) {
     yyjson_mut_obj_add_strcpy(d, o, "precheck", A.check);
     yyjson_mut_obj_add_int(d, o, "runs_in", A.runs_in);
     yyjson_mut_obj_add_int(d, o, "auto", A.auto_seg == 0 ? -1 : A.auto_seg == 1 ? 1 : 0);   /* J51 */
+    yyjson_mut_obj_add_strcpy(d, o, "agent", A.runs_in == 0 ? A.agent : "");   /* P5b ("": the bot's; the main conversation keeps its own) */
+    yyjson_mut_obj_add_strcpy(d, o, "model", A.runs_in == 0 && A.agent[0] ? A.model : "");
+    yyjson_mut_obj_add_strcpy(d, o, "effort", A.runs_in == 0 && A.agent[0] ? A.effort : "");
     char *json = yyjson_mut_write(d, 0, NULL);
     yyjson_mut_doc_free(d);
     yc_msg *m = yc_msg_new(CMD_AUTOMATION_SET);
@@ -308,6 +319,30 @@ static void form(cui_ctx *ui) {
     const char *where[2] = { TR(bot_runs_new), TR(bot_runs_home) };   /* where it runs (the bot page's main conversation) */
     kit_text(ui, TR(bot_runs_in), .small = true, .tone = KIT_TONE_MUTED);
     kit_segmented(ui, "auto-runs-in", where, 2, &A.runs_in);
+    if (A.runs_in == 0) {   /* P5b: a new thread each time may run on another agent (the main conversation: its own) */
+        const ui_bot *b = model_bot(A.bot);
+        const ui_agent *ba = b && b->agent ? model_agent(b->agent) : NULL, *own = A.agent[0] ? model_agent(A.agent) : NULL;
+        char follow[160];
+        TRF(follow, sizeof follow, composer_bot_agent_follow, TS("agent", ba ? ba->name : "?"));
+        kit_text(ui, TR(bot_auto_agent), .small = true, .tone = KIT_TONE_MUTED);
+        cui_row(ui, .width = CUI_FILL, .gap = 8, .wrap = true) {
+            cui_box(ui, .width = CUI_FILL) {
+                kit_select_field(ui, "auto-agent", own ? own->name : A.agent[0] ? A.agent : follow) {
+                    if (kit_menu_item(ui, follow, .brand = b ? b->agent : NULL, .checked = !A.agent[0])) A.agent[0] = A.model[0] = A.effort[0] = 0;
+                    for (int i = 0; i < M.nagents; i++) {
+                        if (!M.agents[i].available || (b && b->agent && !strcmp(M.agents[i].id, b->agent))) continue;
+                        cui_push_id_int(ui, i);
+                        if (kit_menu_item(ui, M.agents[i].name, .brand = M.agents[i].id, .checked = !strcmp(A.agent, M.agents[i].id)) && strcmp(A.agent, M.agents[i].id)) {
+                            yc_snprintf(A.agent, sizeof A.agent, "%s", M.agents[i].id);
+                            A.model[0] = A.effort[0] = 0;   /* (another agent's models) */
+                        }
+                        cui_pop_id(ui);
+                    }
+                }
+            }
+            if (A.agent[0]) cui_box(ui, .width = CUI_FILL) { ui_agent_start_pick(ui, A.agent, A.model, sizeof A.model, A.effort, sizeof A.effort); }
+        }
+    }
     const char *modes[3] = { TR(bot_auto_mode_bot), TR(bot_auto_mode_on), TR(bot_auto_mode_off) };   /* J51: its auto mode */
     kit_text(ui, TR(bot_auto_mode), .small = true, .tone = KIT_TONE_MUTED);
     kit_segmented(ui, "auto-mode", modes, 3, &A.auto_seg);

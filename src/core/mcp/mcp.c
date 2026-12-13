@@ -325,6 +325,13 @@ static const char MEM_TOOLS[] =
     "turn ends). Your owner's lines (rules, preferences, decisions) only in a turn they started.\",\"inputSchema\":{\"type\":\"object\","
     "\"properties\":{\"text\":{\"type\":\"string\",\"description\":\"The line, or enough of its words to tell it.\"}},\"required\":[\"text\"]}}";
 
+/* bot step 3: a bot's home only: a line to where the request came from, before its answer */
+static const char REPLY_TOOL[] =
+    ",{\"name\":\"reply\",\"description\":\"Send a line now to where this request came from (the chat a channel's message came "
+    "from), before your answer: that you are on it, a question back. Only in a turn a channel's message started; at most 5 a turn. Your "
+    "last message is still sent as the answer at the end (end it with NO_REPLY to send nothing more).\",\"inputSchema\":{\"type\":"
+    "\"object\",\"properties\":{\"text\":{\"type\":\"string\"}},\"required\":[\"text\"]}}";
+
 /* J57: a thread another drives only */
 static const char TELL_TOOL[] =
     ",{\"name\":\"tell_driver\",\"description\":\"Tell the thread that drives you (it started you with start_thread) something "
@@ -343,7 +350,8 @@ static const char PROJ_TOOL[] =
 static void send_tools(conn *c, const char *id, const yc_thread *me) {
     bool mem = me && !me->worktree && yc_bot_of_project(me->project), tell = me && me->driven > 0;
     if (!mem && !tell) { send_result(c, id, TOOLS); return; }
-    char *all = yc_printf("%.*s%s%s%s]}", (int)(sizeof TOOLS - 1 - 2), TOOLS, tell ? TELL_TOOL : "", mem ? MEM_TOOLS : "", mem ? PROJ_TOOL : "");   /* (TOOLS ends "]}") */
+    char *all = yc_printf("%.*s%s%s%s%s]}", (int)(sizeof TOOLS - 1 - 2), TOOLS, tell ? TELL_TOOL : "", mem ? MEM_TOOLS : "", mem ? PROJ_TOOL : "",
+                          mem ? REPLY_TOOL : "");   /* (TOOLS ends "]}") */
     send_result(c, id, all);
     free(all);
 }
@@ -714,6 +722,12 @@ static void call_tool(conn *c, token *me, const char *id, yyjson_val *params) {
                            yyjson_get_str(yyjson_obj_get(args, "scope")), &now)) hold(c, 4, caller->id, MCP_MEMORY_SECONDS, id);
         else send_tool(c, id, now ? now : "?", true);
         free(now);
+        return;
+    }
+    if (!strcmp(name, "reply")) {   /* bot step 3: a line to the channel's chat now */
+        int r = home_bot(caller) ? yc_botchan_reply_tool(caller, yyjson_get_str(yyjson_obj_get(args, "text"))) : 1;
+        send_tool(c, id, r == 0 ? "Sent." : r == 1 ? "This turn was not started by a channel's message: there is nowhere to send it."
+                       : r == 2 ? "At most 5 replies a turn: put the rest in your answer." : "A text is needed.", r != 0);
         return;
     }
     if (!strcmp(name, "tell_driver")) {   /* J57: to the thread that drives this one */

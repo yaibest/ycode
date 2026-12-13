@@ -615,7 +615,7 @@ typedef struct {
     int nitems;
     char crumbs[STATUS_CRUMBS][128];
     int ncrumbs;
-    bool lock, locked;
+    bool lock, locked, generated;   /* generated (P5a): a bot home's AGENTS.md, CLAUDE.md: locked for good */
     bool terminal, terminal_on;   /* the terminal's switch (a thread to open it in), and whether it shows */
     int running_item;             /* the item that counts running agents, -1 none: a click lists them */
     int branch_item;              /* the branch, -1 none: drawn with its icon and a chevron, a click opens the branch card */
@@ -782,7 +782,8 @@ static void status_bar(cui_ctx *ui) {
             yc_snprintf(s.items[s.nitems++], sizeof s.items[0], "%s", d.language);
             if ((d.errors || d.warnings) && s.nitems < STATUS_ITEMS)   /* lint: "✕ 2 ⚠ 1" */
                 yc_snprintf(s.items[s.nitems++], sizeof s.items[0], "\xe2\x9c\x95 %d  \xe2\x9a\xa0 %d", d.errors, d.warnings);
-            s.lock = d.can_lock;
+            s.lock = d.can_lock || d.generated;
+            s.generated = d.generated;
             s.locked = d.read_only;
         }
     } else if (t) {
@@ -836,7 +837,7 @@ static void status_bar(cui_ctx *ui) {
     }
     cui_canvas_result r = ui_painted(ui, "status", CUI_FILL, CUI_PX(UI_STATUS), paint_status, &s, sizeof s);
     ui_dock_bottom(ui, cui_get_rect(ui, cui_make_id(ui, "status")));   /* batch 14: the project Dock's handle, in the middle (the Dock: ui_dock_layer) */
-    if (s.hover == SB_LOCK) kit_tooltip_rect(ui, s.locked ? TR(status_read_only) : TR(status_make_read_only), UI_K_NONE, sb_hits[SB_LOCK]);
+    if (s.hover == SB_LOCK) kit_tooltip_rect(ui, s.generated ? TR(editor_bot_generated) : s.locked ? TR(status_read_only) : TR(status_make_read_only), UI_K_NONE, sb_hits[SB_LOCK]);
     if (s.hover == SB_GEAR) kit_tooltip_rect(ui, TR(settings_title), UI_K_SETTINGS, sb_hits[SB_GEAR]);
     if (r.clicked && s.hover == SB_GEAR) ui_settings_open(-1);
     if (r.clicked && s.hover == SB_LOCK) ui_editor_toggle_lock();

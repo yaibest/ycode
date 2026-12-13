@@ -106,8 +106,25 @@ char *yc_bot_agents_md_ex(const char *name, bool by_role, const char *soul, size
         put_cut(&b, soul, soul_n, SOUL_MAX, &cut);
         yc_buf_puts(&b, cut ? "\n\n(SOUL.md is longer; the rest is not here.)\n\n" : "\n\n");
     } else yc_buf_puts(&b, "(empty)\n\n");
+    if (by_role) {   /* its memory comes with its instructions, and its changes with the next message (bot.c's delta) */
+        yc_buf_puts(&b, "## What you remember\n\n"
+                        "Your MEMORY.md comes to you with your system prompt. When it changes outside your own turn, the next message you get "
+                        "begins with `[ycode: your MEMORY.md changed ...]`, saying what was added and taken out.\n");
+        return yc_buf_take(&b);
+    }
     yc_buf_puts(&b, "## What you remember (MEMORY.md)\n\n");
+    char *view = yc_bot_memory_view(memory, memory_n);
+    yc_buf_puts(&b, view);
+    free(view);
+    return yc_buf_take(&b);
+}
+
+/* What a bot is given of its MEMORY.md (its instructions, a change's whole text): its first MEMORY_LINES lines, at most
+ * MEMORY_MAX bytes (cut on a character), a note when there is more; "(nothing yet)" for none. Pure */
+char *yc_bot_memory_view(const char *memory, size_t memory_n) {
+    yc_buf b = { 0 };
     size_t lines = 0, end = 0;
+    bool cut = false;
     while (memory && end < memory_n && lines < MEMORY_LINES) {
         const char *nl = memchr(memory + end, '\n', memory_n - end);
         end = nl ? (size_t)(nl - memory) + 1 : memory_n;

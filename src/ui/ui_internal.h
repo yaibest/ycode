@@ -39,6 +39,7 @@
  *     importview.c  "Import sessions": Claude Code's and Codex's own sessions (RK_IMPORTS), made threads
  *     history.c     a file's merge conflicts resolved; the recent commits and one's patch (F7)
  *     bots.c        bots: the dialog that makes one, its draft opened once its folder is there; its automations; the tray started
+ *     botchannels.c a bot's channels in its settings: Telegram's token, state, owner to confirm, members, access asked for
  *     botmemory.c   a bot's memory: the lines waiting for the owner, the facts (edited, forgotten), the changes (undone)
  *     botpage.c     the bot page: its conversation beside its panel (chats, activity, memory, automations, settings)
  *     roles.c     bots (a role in the code): RK_ROLES, the settings' Bots page, a bot's dialog
@@ -620,7 +621,7 @@ bool ui_editor_contains(const char *s);
 bool ui_editor_focused(void);
 void ui_editor_focus_next(void);
 /* the status bar's document items; false when no text is shown */
-typedef struct { int line, col; size_t selected; bool crlf, tabs, read_only, can_lock; int indent; const char *language; int errors, warnings; } ui_doc_status;   /* errors, warnings: lint's */
+typedef struct { int line, col; size_t selected; bool crlf, tabs, read_only, can_lock, generated; int indent; const char *language; int errors, warnings; } ui_doc_status;   /* errors, warnings: lint's */
 bool ui_editor_status(ui_doc_status *s);
 void ui_editor_toggle_lock(void);
 const yc_symbol *ui_editor_symbols(int *n);      /* the open document's symbols (syntax/symbols.c), cached */
@@ -1048,11 +1049,17 @@ void ui_bot_test_create(const char *name, const char *agent, const char *soul); 
 void ui_bot_test_close(void);
 void ui_bot_test_close_autos(void);
 void ui_bot_automations(int64_t bot);                   /* bots.c: its automations' dialog */
+void ui_bot_channels_section(cui_ctx *ui, int64_t bot);   /* botchannels.c: roles.c's home section */
+void ui_bot_channels_test(int64_t bot, int *chans, int *pending, int *requests, int *members);
+void ui_bot_channels_test_confirm(void);
+void ui_bot_page_test_scroll(float y);   /* botpage.c, self test: its tab's scroll there */
+void ui_bot_channels_test_let_in(void);
 void ui_bot_memory(int64_t bot);                        /* botmemory.c: its memory's dialog */
 /* botpage.c (docs/design/bot/page.md) */
 float ui_main_width(cui_ctx *ui);                       /* threadpage.c: the main card's width (not what grew past it) */
 bool ui_cpage_panel_front(void);                        /* threadpage.c: C's panel is where the person is (M.panel_front, or it covers the page) */
 void ui_threadpage_test_press(bool panel);              /* self test: a press in the page or the panel, next frame */
+bool ui_agent_start_pick(cui_ctx *ui, const char *agent, char *model, size_t mcap, char *effort, size_t ecap);   /* roles.c: an agent's model and effort, one field (P5b: an automation's) */
 const ui_bot *ui_bot_page_bot(const ui_thread *t);       /* the bot whose home t (or its draft) is in, NULL none */
 const ui_bot *ui_bot_page_drawing(void);                 /* the bot whose page draws its conversation now (chat.c's header) */
 void ui_bot_page_open(int64_t bot);                      /* its main conversation (or its draft) shown, the panel open */

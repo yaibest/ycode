@@ -242,13 +242,14 @@ enum {
     CMD_DIRECT,            /* batch 8 J12: thread, s1 a role's (or agent's) id, s2 the task: its thread started by ycode itself */
     CMD_TAKEOVER,          /* batch 8 J18: thread, a thread sent out taken by the person: its composer back, its driver told */
     CMD_ROLE,              /* batch 8: i1 YC_ROLE_*: SET blob a role's JSON object; DELETE s1 its id; AGENT s1 an agent, s2 its
-                              "good at", i2 may be called */
+                              "good at", i2 may be called; BOT_AGENT (P5b) s1 a role, s2 the agent it runs on now */
     CMD_STORAGE,           /* worktree step 6: i1 YC_STORE_*, ver a worktree's row, s1 a loose folder's path (TRASH), seq KEEP's value */
     CMD_BG_STOP,           /* thread, s1 a background task's id (EV_SUMMARY's lines; one marked stoppable): stopped by its agent (F5) */
     CMD_BYE,               /* batch 11: the window goes (closed, not crashed); its connection ends after it (core/clients.c) */
     CMD_RAISE,             /* batch 11: s1 as EV_RAISE's: the windows connected are asked to come to the front */
     CMD_CONTINUE,          /* batch 12 J50: thread, cut off when ycode quit: its session resumed and told to go on */
     CMD_INTERRUPTED,       /* batch 12 J50, the core's own (deferred until its items are in): a thread found cut off at start */
+    CMD_BOT_CHANNEL,       /* bot step 3: ver the bot, i1 1 deletes, s1 JSON {id (0 new), kind, token (set only), owner, members [ids], enabled} (chanhost.c) */
     CMD_BOT_LIMITS,        /* batch 12 J51: ver the bot, s1 its home's unattended settings, JSON {auto, still_ask [..], resume, turns, minutes,
                               tokens_k} (0: the setting's); EV_BOT's blob has them back */
     CMD_HANDBACK,          /* batch 12 J53: thread, one the person took over: driven again by the thread that started it, which is
@@ -285,7 +286,8 @@ enum {
 enum { YC_MCP_SET = 1, YC_MCP_DELETE, YC_MCP_ENABLE, YC_MCP_IMPORT, YC_MCP_TEST, YC_MCP_OWN, YC_MCP_LOGIN, YC_MCP_LOGIN_CANCEL };   /* LOGIN (J45): s1 a Codex agent, s2 its server */
 enum { YC_MCP_LOGIN_NONE = 0, YC_MCP_LOGIN_STARTING, YC_MCP_LOGIN_WAITING, YC_MCP_LOGIN_DONE, YC_MCP_LOGIN_FAILED };   /* RK_MCP's "login" state */   /* OWN (J43): s1 "claude" / "codex", s2 a name of its own, i2 1 on */   /* CMD_MCP's ops (TEST: s1 a library server's name) */
 enum { YC_SKILL_STAGE = 1, YC_SKILL_INSTALL, YC_SKILL_DISCARD, YC_SKILL_REMOVE, YC_SKILL_ENABLE, YC_SKILL_UPDATE, YC_SKILL_UPDATE_APPLY };   /* CMD_SKILL's ops (STAGE s2: a role's own; ENABLE s1 a name, i2 on) */   /* CMD_SKILL's ops */
-enum { YC_ROLE_SET = 1, YC_ROLE_DELETE, YC_ROLE_AGENT };   /* CMD_ROLE's ops */
+enum { YC_CH_CONNECTING, YC_CH_CONNECTED, YC_CH_BAD_CREDENTIALS, YC_CH_ERROR };   /* a bot's channel's state (RK_BOT_CHANNELS; an adapter's STATE: ERROR backs off, BAD waits) */
+enum { YC_ROLE_SET = 1, YC_ROLE_DELETE, YC_ROLE_AGENT, YC_ROLE_BOT_AGENT };   /* CMD_ROLE's ops */
 enum { YC_STORE_KEEP = 1, YC_STORE_DELETE, YC_STORE_RESTORE, YC_STORE_TRASH };   /* CMD_STORAGE's ops */
 /* a bot's memory (core/bot/memory.c): who changed it (a history row's "by"); the window's edits (CMD_BOT_MEMORY) */
 enum { YC_MEMBY_OWNER, YC_MEMBY_BOT, YC_MEMBY_AUTO, YC_MEMBY_AGENT, YC_MEMBY_UNDO, YC_MEMBY_TIDY, YC_MEMBY_CHANNEL, YC_MEMBY_INTERRUPTED };
@@ -441,6 +443,8 @@ enum {
     RK_THEMES,         /* S6: <data>/themes' files, "name \t length \n bytes" each (length -1: too large, no bytes); "more \t N \n" past 30 */
     RK_BOT_ACTIVITY,   /* id a bot (its home): JSON [{at, kind (0 an automation's run, 1 a memory change, 2 work sent out), title, status
                           (YC_BOTRUN_*, YC_MEMBY_*), thread, added, removed}], newest first, at most 100 (docs/design/bot/page.md) */
+    RK_BOT_CHANNELS,   /* id a bot: JSON [{id, kind, state (YC_CH_*), enabled, token (bool: set), owner, members [ids], pending {id, name}
+                          (the first to write privately with no owner yet: to confirm), requests [{id, name, at}], events, sent}] (bot/chanhost.c) */
     RK_BOT_MEMORY,     /* id a bot (its home): JSON {facts: [{line, text, kind, owner, marked, from}], more, tidy, tidying, pending: [{id, at, label, line, text, kind}],
                           history: [{id, at, by (YC_MEMBY_*), label, thread, added, removed (lines), undone}]} (the newest 50) */
     RK_ATTACHIMAGE,    /* path a picture attached to a message (absolute: pasted into the data folder, or chosen anywhere), n the longest

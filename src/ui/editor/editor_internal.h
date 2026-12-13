@@ -86,6 +86,7 @@ typedef struct ed_doc {
     size_t map_size;
     char *owned;                   /* or read into memory (up to EDIT_MAX): what the text's original pieces point into */
     bool read_only;
+    bool generated;                /* P5a: a file ycode writes again (a bot home's AGENTS.md, CLAUDE.md): read only, said so */
     unsigned long saved;           /* history version on disk */
     unsigned long same_for;        /* the version `same` was worked out for */
     uint64_t disk_ver;             /* its file's RK_FILE version taken in (0: not yet): a new one is a change on disk */

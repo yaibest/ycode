@@ -37,6 +37,7 @@ typedef struct yc_auto {
     int grace_min;
     int runs_in;            /* 0 a new thread each time, 1 the bot's main conversation (docs/design/bot/page.md) */
     int auto_mode;          /* J51: -1 its bot's auto mode, 0 off, 1 on */
+    char *agent, *model, *effort;   /* P5b: its own (a new thread each time only; the main conversation keeps its own), NULL the bot's */
     bool enabled, checking;
     yc_cron cron;
     struct yc_auto *next;
@@ -170,10 +171,28 @@ static void changed(int64_t bot) {
     yc_bot_changed(bot);   /* its EV_BOT: the next time, whether one runs */
 }
 
-static void auto_free(yc_auto *a) { free(a->name); free(a->prompt); free(a->schedule); free(a->precheck); free(a); }
+/* P5b: its own agent, model and effort as a draft's choices (cmd_new_thread: the bot on that agent), NULL none */
+static char *own_choices(const yc_auto *a) {
+    char *mode = a->agent ? NULL : yc_bot_unattended_mode(a->bot);   /* 12-13: on the bot's agent, its unattended mode (an agent's own value) */
+    if (!a->agent && !a->model && !a->effort && !mode) return NULL;
+    yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
+    yyjson_mut_val *o = yyjson_mut_obj(d);
+    yyjson_mut_doc_set_root(d, o);
+    if (a->agent) yyjson_mut_obj_add_strcpy(d, o, "bot_agent", a->agent);
+    if (a->model) yyjson_mut_obj_add_strcpy(d, o, "model", a->model);
+    if (a->effort) yyjson_mut_obj_add_strcpy(d, o, "thought_level", a->effort);
+    if (mode) yyjson_mut_obj_add_strcpy(d, o, "mode", mode);
+    free(mode);
+    char *s = yyjson_mut_write(d, 0, NULL);
+    yyjson_mut_doc_free(d);
+    return s;
+}
+
+static void auto_free(yc_auto *a) { free(a->name); free(a->prompt); free(a->schedule); free(a->precheck); free(a->agent); free(a->model); free(a->effort); free(a); }
 
 static void save(yc_auto *a) {
-    yc_auto_row r = { a->id, a->bot, a->name, a->prompt, a->schedule, a->precheck, a->grace_min, a->enabled, a->next_at, a->runs_in, a->auto_mode };
+    yc_auto_row r = { a->id, a->bot, a->name, a->prompt, a->schedule, a->precheck, a->grace_min, a->enabled, a->next_at, a->runs_in, a->auto_mode,
+                      a->agent, a->model, a->effort };
     a->id = yc_store_auto_save(&r);
 }
 
@@ -184,6 +203,7 @@ static void on_row(void *u, const yc_auto_row *r) {
     a->id = r->id; a->bot = r->bot; a->next_at = r->next_at;
     a->name = yc_strdup(r->name); a->prompt = yc_strdup(r->prompt); a->schedule = yc_strdup(r->schedule); a->precheck = yc_strdup(r->precheck);
     a->grace_min = r->grace_min; a->enabled = r->enabled; a->runs_in = r->runs_in; a->auto_mode = r->auto_mode < 0 ? -1 : r->auto_mode ? 1 : 0;
+    a->agent = yc_strdup(r->agent); a->model = yc_strdup(r->model); a->effort = yc_strdup(r->effort);
     if (!a->schedule || !yc_cron_parse(a->schedule, strlen(a->schedule), &a->cron)) a->enabled = false;
     a->next = autos;
     autos = a;
@@ -292,7 +312,9 @@ static void start(yc_auto *a, int64_t due) {
     int turn_before = t ? t->turn : 0;   /* J51: the run's message begins a turn now (or later, queued: counted when it does) */
     if (t) yc_bot_send(t, text, YC_FROM_AUTO);   /* its main conversation: in it, queued while it works */
     else {
-        t = yc_bot_new_thread(project, a->name, text);
+        char *choices = own_choices(a);
+        t = yc_bot_new_thread(project, a->name, text, choices);
+        free(choices);
         if (t && a->runs_in == 1) yc_bot_home_claim(t);   /* (none yet: this one is it) */
     }
     free(text);
@@ -305,6 +327,7 @@ static void start(yc_auto *a, int64_t due) {
 }
 
 typedef struct { int64_t id, due; char *dir, *cmd; int rc; char out[256]; } check_job;
+
 
 static void check_work(void *u) {
     check_job *j = u;
@@ -381,6 +404,7 @@ void yc_autos_tick(void) {
     last = now;
     if (now < wait_until) return;
     yc_memory_tick();
+    yc_botchan_tick();   /* bot step 3: the answers waiting to go */
     for (int i = 0; i < nactive;) {   /* a run whose thread was deleted meanwhile */
         if (!yc_thread_get(active[i].thread)) { yc_store_run_set(active[i].run, active[i].thread, YC_BOTRUN_FAILED, "deleted"); int64_t b = active[i].bot; active[i] = active[--nactive]; changed(b); }
         else i++;
@@ -442,6 +466,16 @@ void yc_auto_set(int64_t id, const char *json) {
     yyjson_val *am = yyjson_obj_get(o, "auto");   /* J51: -1 its bot's, 0 off, 1 on */
     if (yyjson_is_int(am)) { int64_t v = yyjson_get_sint(am); a->auto_mode = v < 0 ? -1 : v ? 1 : 0; }
     if (yyjson_is_bool(en)) { bool was = a->enabled; a->enabled = yyjson_get_bool(en); when_changed |= a->enabled && !was; }
+    /* P5b: its own agent, model, effort ("" the bot's; an agent not known: the bot's) */
+    struct { const char *key; char **to; size_t most; } own[] = { { "agent", &a->agent, 128 }, { "model", &a->model, 200 }, { "effort", &a->effort, 64 } };
+    for (size_t k = 0; k < sizeof own / sizeof own[0]; k++) {
+        yyjson_val *v = yyjson_obj_get(o, own[k].key);
+        if (!yyjson_is_str(v)) continue;
+        const char *s = yyjson_get_str(v);
+        bool ok = *s && strlen(s) <= own[k].most && !strchr(s, '\n') && (k || yc_agent_find(s));
+        yc_replace(own[k].to, ok ? s : NULL);
+    }
+    if (!a->agent) { yc_replace(&a->model, NULL); yc_replace(&a->effort, NULL); }   /* (a model is an agent's: with none, the bot's) */
     if (when_changed) a->next_at = yc_cron_next(&a->cron, yc_bot_now(), &CLOCK);   /* from now: what was due before is not caught up */
     if (tn && yyjson_is_int(tn) && getenv("YCODE_SELFTEST")) a->next_at = yc_bot_now() + yyjson_get_sint(tn);   /* self tests: due when they say */
     save(a);
