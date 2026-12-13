@@ -47,6 +47,8 @@
  *     sendtr.c        a message of the person's translated before it is sent (translation-send.md): its item's detail
  *   clients.c         the clients and where each event goes (proto/route.h): in process, one; a core process's
  *                     connections, and the tray in the resident process (batch 11); EV_CLIENTS, EV_RAISE, EV_BYE
+ *   remote/           batch 9 (docs/design/remote/): this machine's core reached from another
+ *     bridge.c        `ycode --bridge`: what an SSH client runs here; the line (proto/bridgeline.h), then bytes both ways
  *   mcp/              ycode's MCP service for the agents it runs
  *     http.c          just enough HTTP/1.1: requests from a connection's bytes (fuzz_http)
  *     mcp.c           the service on 127.0.0.1: a token per thread, list / read / start / wait threads
@@ -1062,7 +1064,6 @@ bool yc_client_remote(uint32_t id);        /* came by a bridge (SSH, the remote 
 int yc_client_scope(uint32_t id);          /* YC_SCOPE_* (proto/route.h): LOCAL for a local one */
 void yc_client_set_caps(uint32_t id, uint64_t caps);   /* its hello's capability bits */
 uint64_t yc_client_caps(uint32_t id);
-const char *yc_machine_id(void);           /* this machine's id (<data>/machine.id) */
 const char *yc_build_number(void);         /* the version and commit: the same build on every platform */
 char *yc_hello_about(uint32_t id);         /* EV_HELLO's s1, malloc'd */
 void yc_clients_remote_stats(size_t *held, size_t *merged, size_t *closed);   /* remote clients' backlog: events held, merged away, clients closed */

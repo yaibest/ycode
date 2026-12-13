@@ -74,7 +74,7 @@ target_compile_definitions(ycode_sqlite PRIVATE SQLITE_THREADSAFE=1 SQLITE_DEFAU
 # base: owned strings, buffers, paths, the data directory
 set(YC_BASE src/base/util.c src/base/cmdshim.c src/base/hist.c src/base/envfile.c src/base/pb.c src/base/sha256.c src/base/version.c src/base/url.c src/base/httphead.c)
 # proto: the messages between the core and the UI, their queues, the client's link to a core
-set(YC_PROTO src/proto/msg.c src/proto/wire.c src/proto/items.c src/proto/route.c src/proto/hold.c)
+set(YC_PROTO src/proto/msg.c src/proto/wire.c src/proto/items.c src/proto/route.c src/proto/hold.c src/proto/bridgeline.c)
 # text, syntax: pure libraries (no threads, no files), used from any thread; the core needs some too
 set(YC_TEXT_CORE src/text/rx.c src/text/regex.c src/text/searchmatch.c src/text/linediff.c src/text/ignorepat.c src/text/cron.c src/text/conflict.c src/text/csv.c src/text/gitpath.c)
 set(YC_TEXT_UI src/text/text.c src/text/history.c src/text/indent.c src/text/bookmarks.c src/text/fuzzy.c)
@@ -88,7 +88,7 @@ set(YC_DIAGRAM src/diagram/mindmap.c src/diagram/scene.c src/diagram/dparse.c sr
 set(YC_MEDIA src/media/image.c src/media/pngwrite.c)
 # os: all that differs per platform. The core's: commands, PTYs, the login shell's environment,
 # the trash. The UI's: waking its thread, the system's fonts, mapped files.
-set(YC_OS_CORE src/os/fs.c src/os/env.c src/os/proc.c src/os/trash_test.c src/os/http.c src/os/http_curl.c)   # (daemon_*.c: both the core and the UI's link use it; perms_*.c: the core's probes, the UI's signature)
+set(YC_OS_CORE src/os/fs.c src/os/machine.c src/os/env.c src/os/proc.c src/os/trash_test.c src/os/http.c src/os/http_curl.c)   # (daemon_*.c: both the core and the UI's link use it; perms_*.c: the core's probes, the UI's signature)
 set(YC_OS_UI src/os/sysfont_lang.c)
 if(WIN32)
     list(APPEND YC_OS_CORE src/os/win32.c src/os/http_win.c src/os/wss_win.c src/os/proc_win.c src/os/pty_win.c src/os/trash_win.c src/os/daemon_win.c src/os/selfupdate_win.c src/os/perms_other.c src/os/copy_win.c src/os/memzone.c src/os/memzone_win.c)
@@ -116,6 +116,7 @@ set(YC_CORE
     src/core/bot/bot.c src/core/bot/botfiles.c src/core/bot/auto.c src/core/bot/memlines.c src/core/bot/memory.c src/core/bot/ch_telegram.c src/core/bot/chanhost.c src/core/bot/botchan.c
     src/core/fs/files.c src/core/fs/watch.c src/core/fs/backup.c src/core/fs/themes.c src/core/fs/syntaxes.c src/core/fs/attach.c src/core/fs/search.c src/core/fs/format.c src/core/fs/formatters.c src/core/fs/checkers.c src/core/fs/refs.c src/core/fs/perms.c
     src/core/term/termhost.c src/core/term/runconfig.c
+    src/core/remote/bridge.c
     src/core/update/manifest.c src/core/update/update.c
     src/core/net/net.c src/core/net/sse.c src/core/net/ws.c
     src/core/llm/llm.c src/core/llm/llm_codec.c src/core/llm/llm_chat.c src/core/llm/llm_messages.c src/core/llm/llm_quirks.c)
@@ -279,6 +280,15 @@ endif()
 if(YCODE_ASAN)
     target_compile_options(ycode_unit PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
     target_link_options(ycode_unit PRIVATE -fsanitize=address,undefined)
+endif()
+
+# tests/wireclient.c: a client that speaks frames, with no window (plan 09 step 0; tests/run.sh's remote scenarios)
+if(NOT WIN32)
+    add_executable(ycode_wireclient tests/wireclient.c ${YC_BASE} ${YC_PROTO})
+    set_target_properties(ycode_wireclient PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON)
+    target_include_directories(ycode_wireclient PRIVATE src)
+    target_compile_definitions(ycode_wireclient PRIVATE _POSIX_C_SOURCE=200809L _DARWIN_C_SOURCE _DEFAULT_SOURCE)
+    target_link_libraries(ycode_wireclient PRIVATE uv_a yyjson)
 endif()
 
 option(YCODE_FUZZ "Build the fuzz targets in tests/fuzz (see tools/fuzz.sh)" OFF)

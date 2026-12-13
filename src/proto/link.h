@@ -47,5 +47,6 @@ void yc_core_queue_stats(yc_queue_stats *events, yc_queue_stats *commands);   /*
 int yc_link_state(void);                 /* YC_LINK_* */
 void yc_link_end_core(void);             /* a socket link: the core that does not answer ended (its pid), another started */
 int yc_core_serve(void);                 /* core/core.c: `ycode --core`, a core of its own process; its exit status */
+int yc_bridge_main(void);                /* core/remote/bridge.c: `ycode --bridge`, what an SSH client runs on the host; its exit status */
 
 #endif

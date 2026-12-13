@@ -2641,6 +2641,35 @@ if grep -q "selftest: agentpick probed=1 codex=1 small_none=1 back=1 kept_agent=
 then echo "ok    the agents' catalog (probed) and the person's picks kept"
 else echo "FAIL  the agents' catalog and the person's picks"; grep "selftest: agentpick\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out$out2" | head -5; keep_out $LINENO; fail=1; fi
 
+#@ group 29
+# remote, step 0 and the SSH bridge (docs/design/remote/, plan 09): tests/wireclient.c speaks frames with no window. A
+# fake ssh prints a shell's start-up text, then runs `ycode --bridge`: the bridge starts a core (none there), its line is
+# found after the text, the hello says remote by ssh with the full grade and this data folder's machine id; a remote
+# CMD_QUIT is refused (the core still answers). The remote host's helper's way (CMD_BRIDGE on the endpoint): a "view"
+# device's change is refused and said so; a remote client of another build does not make the core retire; protocols
+# that do not meet are told so in a fixed form
+WC="$(dirname "$BIN")/ycode_wireclient"
+if [ -n "$WINDOWS" ] || [ ! -x "$WC" ]; then echo "skip  remote: the frames client (POSIX, ycode_wireclient)"
+else
+    RD="$WORK/remote" && rm -rf "$RD" && mkdir -p "$RD/data"
+    printf '#!/bin/sh\necho "Welcome to the host (motd)"\nexec env YCODE_DATA_DIR="%s" YCODE_CORE_LINGER=3 "%s" --bridge\n' "$RD/data" "$BIN" > "$RD/fakessh"
+    chmod +x "$RD/fakessh"
+    out=$(printf 'hello remote-test\nsend CMD_PING\nexpect EV_PONG 5000\nsend CMD_QUIT\nnone EV_BYE 1500\nsend CMD_PING\nexpect EV_PONG 5000\n' | "$WC" --spawn "$RD/fakessh" 2>&1)
+    mid=$(cat "$RD/data/machine.id" 2>/dev/null)
+    if grep -q "bridge build=.* machine=$mid .*junk=27" <<<"$out" && grep -q '"remote":true,"scope":2,"route":"ssh"' <<<"$out" \
+       && grep -q "\"machine\":\"$mid\"" <<<"$out" && [ "$(grep -c 'got EV_PONG' <<<"$out")" = 2 ] && grep -q "may not send command" "$RD/data/core.log"
+    then echo "ok    remote: the SSH bridge (a core started, its line after the motd, a remote quit refused)"
+    else echo "FAIL  remote: the SSH bridge"; head -5 <<<"$out"; keep_out $LINENO; fail=1; fi
+    EP="$RD/data/run/core.sock"; TOK=$(cat "$RD/data/run/core.token" 2>/dev/null)
+    out=$(printf 'hello device other-build+x\nsend CMD_ADD_PROJECT /tmp\nexpect EV_TOAST 5000 core-remote-refused\nsend CMD_PING\nexpect EV_PONG 3000\n' | "$WC" --endpoint "$EP" --token "$TOK" --bridge view 2>&1)
+    out2=$(printf 'hello x 0 5 9\n' | "$WC" --endpoint "$EP" --token "$TOK" --bridge full 2>&1)
+    sleep 0.3
+    if grep -q '"scope":1,"route":"npf"' <<<"$out" && grep -q "got EV_TOAST" <<<"$out" && grep -q "got EV_PONG" <<<"$out" \
+       && grep -q '"incompatible":true' <<<"$out2" && ! grep -q "retiring" "$RD/data/core.log"
+    then echo "ok    remote: grades and versions (view refused a change, another build kept the core, protocols that do not meet told)"
+    else echo "FAIL  remote: grades and versions"; head -5 <<<"$out$out2"; keep_out $LINENO; fail=1; fi
+fi
+
 #@ group 28
 # the in-app update end to end (tools/test-update.sh, YCODE_SELFTEST_UPDATE): a packaged app finds a newer version in a
 # manifest signed with a throwaway key on a local HTTPS server, downloads and checks it, and is replaced when its window

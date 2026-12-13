@@ -139,28 +139,6 @@ static uint64_t caps[YC_CLIENTS + 1];   /* each client's capability bits (its he
 void yc_client_set_caps(uint32_t id, uint64_t c) { if (id >= 1 && id <= YC_CLIENTS) caps[id] = c; }
 uint64_t yc_client_caps(uint32_t id) { return id >= 1 && id <= YC_CLIENTS ? caps[id] : 0; }
 
-/* this machine's id: random, made once and kept in the data folder (<data>/machine.id); a client tells by it whether a
- * core is on its own machine (EV_HELLO). Read at the first hello (a small file, once) */
-const char *yc_machine_id(void) {
-    static char id[40];
-    if (id[0]) return id;
-    char *dir = yc_data_dir(), *path = yc_printf("%s/machine.id", dir);
-    size_t n = 0;
-    char *text = yc_fs_read(path, 64, &n);
-    if (text && n >= 32) { for (size_t i = 0; i < 32; i++) id[i] = text[i]; id[32] = 0; }
-    free(text);
-    bool good = id[0] != 0;
-    for (int i = 0; good && i < 32; i++) good = (id[i] >= '0' && id[i] <= '9') || (id[i] >= 'a' && id[i] <= 'f');
-    if (!good) {
-        unsigned char r[16];
-        if (uv_random(NULL, NULL, r, sizeof r, 0, NULL) != 0) memset(r, 0, sizeof r);
-        for (int i = 0; i < 16; i++) yc_snprintf(id + i * 2, 3, "%02x", r[i]);
-        yc_fs_write_atomic(path, id, 32, YC_FS_FILE_PRIVATE, NULL);
-    }
-    free(path); free(dir);
-    return id;
-}
-
 /* EV_HELLO's s1 (msg.h): what a client must know of this core's machine to show its paths and times */
 char *yc_hello_about(uint32_t id) {
 #ifdef _WIN32
