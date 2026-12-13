@@ -10,12 +10,16 @@ FUZZ_SECS   ?= 60
 # make dev DATA=/tmp/ycode-dev   runs with a separate data dir (default: the real one)
 DATA        ?=
 ARGS        ?=
+# make dmg-signed: the identity to sign with (default: this Mac's first "Developer ID Application" certificate);
+# NOTARY=<notarytool keychain profile> also notarizes and staples (not needed for a DMG built and opened here)
+SIGN_ID     ?= $(shell security find-identity -v -p codesigning 2>/dev/null | awk '/"Developer ID Application:/ { print $$2; exit }')
+NOTARY      ?=
 
 APP := $(RELEASE_DIR)/dist/YCode.app
 
 .DEFAULT_GOAL := build
 .PHONY: help configure build dev run unit test check hooks pixel fuzz fuzz-replay cross \
-        release package dmg linux windows win open-release dist clean clean-release distclean
+        release package dmg dmg-signed linux windows win open-release dist clean clean-release distclean
 
 help: ## List the targets
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}'
@@ -73,6 +77,11 @@ package: release ## Alias for release
 
 dmg: ## Release app and its disk image build-release/ycode-<version>-macos-<arch>.dmg
 	tools/package-macos.sh --dmg
+
+dmg-signed: ## Like dmg, signed with your Developer ID certificate (SIGN_ID=<name or SHA-1>, NOTARY=<profile> to notarize)
+	@test -n "$(SIGN_ID)" || { echo "no Developer ID Application certificate in the keychain; pass SIGN_ID=..." >&2; exit 1; }
+	YCODE_SIGN_ID="$(SIGN_ID)" $(if $(NOTARY),YCODE_NOTARY_PROFILE="$(NOTARY)") tools/package-macos.sh --dmg
+	@codesign --verify --deep --strict "$(APP)" && codesign -dvv "$(APP)" 2>&1 | awk '/^Authority=Developer ID Application/ || /^TeamIdentifier=/'
 
 linux: ## Linux .deb, .rpm, .tar.gz in build-linux-x64 (in Docker when not on Linux; ARCH=arm64 for ARM)
 	tools/package-linux.sh $(if $(ARCH),--arch $(ARCH))
