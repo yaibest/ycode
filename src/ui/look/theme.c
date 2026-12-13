@@ -61,9 +61,22 @@ static yc_diff_shade yc__shade(yc_color mark, yc_color card, bool dark) {
     return s;
 }
 
+/* What the tints, lines and hovers are laid with: the text color moved up until its brightest channel is full (a
+ * dark theme) or down until its darkest is empty (a light one). A gray text gives white or black; a tinted one
+ * (One Dark's blue-gray, Solarized's teal) a white or black of its hue, so the derived colors keep the theme's tone
+ * instead of washing it toward gray, at about the same strength. */
+static yc_color yc__ink(yc_color text, bool dark) {
+    float hi = text.r > text.g ? text.r : text.g, lo = text.r < text.g ? text.r : text.g;
+    if (text.b > hi) hi = text.b;
+    if (text.b < lo) lo = text.b;
+    float shift = dark ? 1.0f - hi : -lo;
+    yc_color c = { text.r + shift, text.g + shift, text.b + shift, 1.0f };
+    return c;
+}
+
 void yc_palette_build(const yc_theme_tokens *t, yc_palette *p) {
     bool d = t->dark;
-    yc_color white = H(FFFFFF), black = H(000000), ink = d ? white : black;
+    yc_color white = H(FFFFFF), black = H(000000), ink = yc__ink(t->text, d);
     yc_color tab;
     float fill, edge;
     if (t->tinted_tab) { tab = t->accent_fill; fill = d ? 0.24f : 0.1f; edge = d ? 0.6f : 0.45f; }
@@ -75,6 +88,7 @@ void yc_palette_build(const yc_theme_tokens *t, yc_palette *p) {
     p->popup_bg = t->popup;
     p->tab_fill = yc_mix(tab, t->card, fill);
     p->tab_edge = yc_mix(tab, t->card, edge);
+    p->ink = ink;
     p->group_bg = yc_mix(ink, t->card, d ? 0.035f : 0.03f);
     p->border = yc_mix(ink, t->card, d ? 0.07f : 0.09f);
     p->popup_border = yc_alpha(ink, d ? 0.09f : 0.08f);

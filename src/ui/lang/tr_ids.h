@@ -1157,6 +1157,8 @@ enum {
     TR_git_staged_n,
     TR_git_tick_all,
     TR_git_turn_no_files,
+    TR_git_unchanged_line,
+    TR_git_unchanged_lines,
     TR_git_unstage,
     TR_git_unstage_all,
     TR_git_unstage_all_tip,

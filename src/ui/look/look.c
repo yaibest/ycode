@@ -83,6 +83,9 @@ static void builder(cui_theme *t, cui_theme_mode mode, cui_accent accent, void *
     t->menu = (cui_menu_look){ .row_h = 24, .pad = 5, .min_w = 160, .text_size = UI_FONT, .item_pad = 10, .item_radius = UI_RADIUS_ROW,
                                .separator_h = 9, .radius = UI_RADIUS_POPUP, .bg = ui_c(p->popup_bg), .highlight = ui_c(p->hover),
                                .instant = true, .check_left = true };
+    /* code on the theme's colors, as the editor and the conversation's code blocks have it: the diff and the editor
+     * on the editor's color, a code block on the groups' (codeblock.c), inline code as the conversation's */
+    t->code = (cui_code_look){ .editor_bg = ui_c(p->editor_bg), .block_bg = ui_c(p->group_bg), .inline_bg = ui_c(p->selected_inactive) };
     ui_syntax_colors(t, p);
 }
 

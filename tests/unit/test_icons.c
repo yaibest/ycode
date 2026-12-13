@@ -52,8 +52,12 @@ static void icons_match(const char *theme, bool dark) {
     unsigned char *ref = stbi_load(path, &w, &h, &n, 3);
     CHECK(ref != NULL);
     if (!ref) return;
+    /* the icons are checked, not the palette: a gray text keeps the hover over the card the pure white or black
+     * Winc's pictures were taken with (the palette's ink takes the text's hue, Night's and Day's a little blue) */
+    yc_theme_tokens t = *yc_theme_default(dark);
+    t.text = dark ? yc_rgb_hex(0xD8D8D8) : yc_rgb_hex(0x272727);
     yc_palette p;
-    yc_palette_build(yc_theme_default(dark), &p);
+    yc_palette_build(&t, &p);
     uint32_t card = yc_argb(p.sidebar_bg), track = yc_over(card, p.hover);
     uint32_t raised = dark ? yc_over(track, yc_alpha(yc_rgb_hex(0xFFFFFF), 0.09f)) : 0xFFFFFFFFu;
 

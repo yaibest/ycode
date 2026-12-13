@@ -24,13 +24,12 @@
 
 void kit_segment_colors(uint32_t track, cui_color *raised, cui_color *edge) {
     const yc_palette *p = ui_pal();
-    yc_color white = yc_rgb_hex(0xFFFFFF), black = yc_rgb_hex(0x000000);
-    if (p->dark) {
-        uint32_t r = yc_over(track, yc_alpha(white, 0.09f)), e = yc_over(track, yc_alpha(white, 0.14f));
+    if (p->dark) {   /* (the palette's ink, white or black in the theme's hue, as its hovers and lines) */
+        uint32_t r = yc_over(track, yc_alpha(p->ink, 0.09f)), e = yc_over(track, yc_alpha(p->ink, 0.14f));
         *raised = (cui_color){ (uint8_t)(r >> 16), (uint8_t)(r >> 8), (uint8_t)r, 255 };
         *edge = (cui_color){ (uint8_t)(e >> 16), (uint8_t)(e >> 8), (uint8_t)e, 255 };
     } else {
-        uint32_t e = yc_over(track, yc_alpha(black, 0.08f));
+        uint32_t e = yc_over(track, yc_alpha(p->ink, 0.08f));
         *raised = (cui_color){ 255, 255, 255, 255 };
         *edge = (cui_color){ (uint8_t)(e >> 16), (uint8_t)(e >> 8), (uint8_t)e, 255 };
     }
@@ -264,6 +263,8 @@ void kit_cui_strings(cui_ctx *ui) {
         t.prev_month = TR(cal_prev_month);
         t.next_month = TR(cal_next_month);
         t.details = TR(md_details);   /* (the Markdown preview's <details> with no <summary>) */
+        t.unchanged_line = TR(git_unchanged_line);   /* (a diff's folded rows) */
+        t.unchanged_lines = TR(git_unchanged_lines);
         built = yc_tr_locale();
     }
     cui_set_strings(ui, &t);
@@ -298,7 +299,6 @@ int kit_date_range(cui_ctx *ui, const char *id, const char *text, const char *ti
     bool open = cui_popover_is_open(ui, mid);
     if (open && !st->was_open) { st->draft = *range; st->opens++; }   /* opened: the months start on the range shown */
     st->was_open = open;
-    kit_cui_strings(ui);
     int ret = -1;
     float vw = cui_viewport_size(ui).x;
     int months = vw >= RANGE_PRESETS_W + 2 * RANGE_MONTH_W + 24 + 48 ? 2 : 1;   /* two months side by side when the window has room */
