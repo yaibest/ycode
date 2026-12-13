@@ -53,6 +53,7 @@
  *     panes.c     the main card's split tree of panes: dividers, drop to split, which tab each pane shows
  *     chat.c      the conversation: header, items (virtualized), turn controls
  *     translate.c a reply's actions (copy, votes, translate) and its translation under them (RK_TRANSLATION; translation.md)
+ *     seltr.c     a selection translated in a popover by it (RK_TEXT_TRANSLATION; translation-select.md)
  *     update.c    the in-app update: a new version's dialog, "restart to update", the About page's section (RK_UPDATE)
  *     msgcard.c   J60: a message from another thread (a report, a task) as cards; msgcard_data.c reads them (pure, fuzzed)
  *     codeblock.c the conversation's code blocks: the editor's colors on group_bg, copy on hover, long ones folded
@@ -671,6 +672,7 @@ enum { UI_K_NONE = 0, UI_K_NEW_THREAD, UI_K_GO_TO_FILE, UI_K_COMMANDS, UI_K_FIND
        UI_K_DOCK, UI_K_NEXT_WAITING, UI_K_PROJECT_1, UI_K_PROJECT_2, UI_K_PROJECT_3, UI_K_PROJECT_4, UI_K_PROJECT_5,   /* batch 14 (dock.c) */
        UI_K_PROJECT_6, UI_K_PROJECT_7, UI_K_PROJECT_8, UI_K_PROJECT_9,
        UI_K_ZOOM_IN, UI_K_ZOOM_OUT, UI_K_ZOOM_RESET,   /* the interface's size (PREF_UI_ZOOM) */
+       UI_K_TRANSLATE_SEL,   /* the selection translated (translation-select.md SL1: the conversation, the editor, a terminal) */
        UI_K_COUNT };
 const char *ui_keys(int k);                      /* "⇧⌘P" (macOS) or "Ctrl+Shift+P"; NULL for none (UI_K_NONE) */
 const char *ui_tip(const char *label, int k);    /* "label  keys", for a tooltip */
@@ -753,6 +755,20 @@ bool ui_update_test_dialog(void);
 /* views/translate.c (docs/design/agent/translation.md TR6) */
 void ui_reply_actions(cui_ctx *ui, ui_thread *t, ui_item *it, const char *text);   /* under a finished reply */
 const char *ui_translate_lang(void);   /* translation.language, else the interface's ("zh-CN") */
+const char *ui_translate_lang_label(const char *tag);   /* the language as people read it ("简体中文"), else the tag */
+void ui_translate_kinds(void);         /* RK_TRANSLATION(S), RK_TEXT_TRANSLATION decoded (once) */
+enum { UI_TRS_NONE, UI_TRS_WAITING, UI_TRS_RUNNING, UI_TRS_DONE, UI_TRS_ERROR };
+typedef struct { int state; const char *text, *error, *model, *agent; bool cut; } ui_translation;   /* borrowed: used at once */
+struct ui_res;
+bool ui_translation_fields(const struct ui_res *r, ui_translation *out);   /* false: not here yet */
+/* views/seltr.c (translation-select.md): a selection translated in a popover beside it. anchor: where it ends (window
+ * coordinates); text copied (cut at YC_SELTR_IN). One at a time: a new one ends the one before */
+void ui_seltr_open(cui_ctx *ui, const char *text, size_t n, cui_rect anchor);
+void ui_seltr_frame(cui_ctx *ui);      /* view.c, each frame: the popover */
+bool ui_seltr_is_open(void);
+int ui_seltr_test_state(const char **text, bool *confirm);   /* self test: UI_TRS_*, -1 closed; the text shown; asking first */
+void ui_seltr_test_confirm(bool yes);  /* self test: the first-use question answered */
+void ui_seltr_test_close(cui_ctx *ui); /* self test: as Esc */
 /* under a message of the person's translated before it was sent (translation-send.md TS8): how it went, the text sent */
 void ui_sent_translation(cui_ctx *ui, ui_thread *t, const ui_item *it);
 bool ui_sent_translating(const ui_thread *t);   /* its last message is being translated before it goes */

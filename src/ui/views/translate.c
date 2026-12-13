@@ -25,7 +25,7 @@ static bool kinds_set;
 
 /* RK_TRANSLATION decoded */
 enum { ST_NONE, ST_WAITING, ST_RUNNING, ST_DONE, ST_ERROR };
-typedef struct { int state; char *text, *error, *model; bool cut; } tr_data;
+typedef struct { int state; char *text, *error, *model, *agent; bool cut; } tr_data;
 /* RK_TRANSLATIONS decoded: the seqs, ascending */
 typedef struct { int *seq; int n; } tr_list;
 
@@ -41,6 +41,7 @@ static void *one_decode(const ui_res *r) {
     if (yyjson_is_str(t)) d->text = yc_strndup(yyjson_get_str(t), yyjson_get_len(t));
     d->error = yc_strdup(yyjson_get_str(yyjson_obj_get(o, "error")));
     d->model = yc_strdup(yyjson_get_str(yyjson_obj_get(o, "model")));
+    d->agent = yc_strdup(yyjson_get_str(yyjson_obj_get(o, "agent")));
     d->cut = yyjson_get_bool(yyjson_obj_get(o, "cut"));
     yyjson_doc_free(doc);
     return d;
@@ -49,7 +50,7 @@ static void *one_decode(const ui_res *r) {
 static void one_free(void *p) {
     tr_data *d = p;
     if (!d) return;
-    free(d->text); free(d->error); free(d->model);
+    free(d->text); free(d->error); free(d->model); free(d->agent);
     free(d);
 }
 
@@ -85,6 +86,27 @@ static void set_kinds(void) {
     kinds_set = true;
     ui_res_kind_set(RK_TRANSLATION, &(ui_res_kind){ .decode = one_decode, .free_data = one_free });
     ui_res_kind_set(RK_TRANSLATIONS, &(ui_res_kind){ .decode = list_decode, .free_data = list_free });
+    ui_res_kind_set(RK_TEXT_TRANSLATION, &(ui_res_kind){ .decode = one_decode, .free_data = one_free });   /* (seltr.c's: the same shape) */
+}
+
+/* a translation's fields (RK_TRANSLATION's or RK_TEXT_TRANSLATION's data), the pointers borrowed from r's data: used at once */
+bool ui_translation_fields(const ui_res *r, ui_translation *out) {
+    set_kinds();
+    memset(out, 0, sizeof *out);
+    const tr_data *d = r && r->state == RS_READY ? r->data : NULL;
+    if (!d) return false;
+    static const int STATES[] = { UI_TRS_NONE, UI_TRS_WAITING, UI_TRS_RUNNING, UI_TRS_DONE, UI_TRS_ERROR };
+    out->state = STATES[d->state];
+    out->text = d->text; out->error = d->error; out->model = d->model; out->agent = d->agent;
+    out->cut = d->cut;
+    return true;
+}
+
+void ui_translate_kinds(void) { set_kinds(); }
+
+const char *ui_translate_lang_label(const char *tag) {
+    int loc = yc_tr_match(tag);
+    return loc >= 0 ? yc_tr_native_name(loc) : tag;
 }
 
 const char *ui_translate_lang(void) {
@@ -93,10 +115,7 @@ const char *ui_translate_lang(void) {
 }
 
 /* the language as people read it: the interface's own name for a language it has, else the tag */
-static const char *lang_label(const char *tag) {
-    int loc = yc_tr_match(tag);
-    return loc >= 0 ? yc_tr_native_name(loc) : tag;
-}
+static const char *lang_label(const char *tag) { return ui_translate_lang_label(tag); }
 
 static tr_key *key_of(int64_t thread, int seq, bool add) {
     for (int i = 0; i < nk; i++) if (K[i].thread == thread && K[i].seq == seq) { K[i].used = ++tick; return &K[i]; }

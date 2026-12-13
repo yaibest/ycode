@@ -117,4 +117,24 @@ void test_textjob(void) {
     CHECK(yc_send_state("{\"send\":{\"state\":\"bogus\"}}", 26, NULL) == -1);
     CHECK(yc_send_state("{\"send\"", 7, NULL) == -1);
     CHECK(strstr(yc_send_system(), "[Image 1]") != NULL);
+    /* translation-select.md SL3: a selection's key, the same on both sides; the text cut at YC_SELTR_IN (at a character) */
+    char a[48], b[48];
+    yc_seltr_path(a, sizeof a, "zh-CN", "hello", 5);
+    CHECK(!strncmp(a, "zh-CN:", 6) && strlen(a) == 6 + 16);
+    yc_seltr_path(b, sizeof b, "zh-CN", "hello", 5);
+    CHECK(!strcmp(a, b));
+    yc_seltr_path(b, sizeof b, "en", "hello", 5);
+    CHECK(strcmp(a, b) && !strcmp(a + 6, b + 3));   /* (another language: another key, the same hash) */
+    yc_seltr_path(b, sizeof b, "zh-CN", "hellO", 5);
+    CHECK(strcmp(a, b));
+    size_t sbig = YC_SELTR_IN + 100;
+    char *sel_text = malloc(sbig);
+    if (!sel_text) abort();
+    memset(sel_text, 'x', sbig);
+    memcpy(sel_text + YC_SELTR_IN - 1, "\xe4\xb8\xad", 3);   /* a character across the cut */
+    char c1[48], c2[48];
+    yc_seltr_path(c1, sizeof c1, "en", sel_text, sbig);
+    yc_seltr_path(c2, sizeof c2, "en", sel_text, YC_SELTR_IN - 1);   /* what it is cut to: before that character */
+    CHECK(!strcmp(c1, c2));
+    free(sel_text);
 }

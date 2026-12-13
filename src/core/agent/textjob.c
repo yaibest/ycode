@@ -10,7 +10,8 @@
  *                the direct list): Chat Completions or Messages, streamed, reasoning off; its usage into usage.db
  *
  * Every job runs in <data dir>/agents/<folder> (an empty folder of ycode's). Children on the loop (acp.c's transport) with
- * a deadline each; at most YC_TEXTJOB_RUNNING at once, YC_TEXTJOB_QUEUE waiting; a cancel ends its process group and its
+ * a deadline each; at most YC_TEXTJOB_RUNNING CLI ones and YC_TEXTJOB_RUNNING_HTTP direct ones at once (each its own count:
+ * a direct one never waits behind a CLI one), YC_TEXTJOB_QUEUE waiting; a cancel ends its process group and its
  * callback is not called again. Loop thread only. */
 #include "core/core_internal.h"
 #include "core/agent/acp.h"
@@ -29,6 +30,7 @@ typedef struct tjob {
     yc_textjob_fn fn;
     void *u;
     int cli;                     /* TJ_CLAUDE, TJ_CODEX, TJ_HTTP */
+    bool urgent;                 /* yc_textjob_req's: waits ahead of the ones that are not */
     uint64_t llm;                /* TJ_HTTP: its request (core/llm) */
     yc_rpc *rpc;
     int64_t init_id, thread_id_req, turn_id_req;
@@ -45,12 +47,12 @@ typedef struct tjob {
 enum { TJ_CLAUDE, TJ_CODEX, TJ_HTTP };
 
 static tjob *running, *waiting;
-static int nrunning, nwaiting;
+static int nrunning, nrunning_http, nwaiting;   /* nrunning: all running; nrunning_http: of them TJ_HTTP */
 static uint64_t next_id;
 static bool stopping;
 static yc_textjob_stats ST;
 
-void yc_textjob_get_stats(yc_textjob_stats *out) { *out = ST; out->running = nrunning; out->waiting = nwaiting; }
+void yc_textjob_get_stats(yc_textjob_stats *out) { *out = ST; out->running = nrunning; out->running_http = nrunning_http; out->waiting = nwaiting; }
 
 static void job_free_now(tjob *j) {
     free(j->agent); free(j->model); free(j->effort); free(j->system); free(j->prompt); free(j->folder); free(j->thread);
@@ -64,7 +66,7 @@ static void start_next(void);
 
 /* off the running list; freed now, or once its timer has closed. The next waiting one starts */
 static void job_release(tjob *j) {
-    for (tjob **p = &running; *p; p = &(*p)->next) if (*p == j) { *p = j->next; nrunning--; break; }
+    for (tjob **p = &running; *p; p = &(*p)->next) if (*p == j) { *p = j->next; nrunning--; if (j->cli == TJ_HTTP) nrunning_http--; break; }
     if (j->timing) { j->timing = false; uv_timer_stop(&j->timer); uv_close((uv_handle_t *)&j->timer, timer_closed); }
     else job_free_now(j);
     start_next();
@@ -359,13 +361,19 @@ static void spawn(tjob *j) {
 }
 
 static void start_next(void) {
-    while (!stopping && waiting && nrunning < YC_TEXTJOB_RUNNING) {
-        tjob *j = waiting;
-        waiting = j->next;
+    /* the first waiting one whose kind has room, in the order they came (a direct one passes CLI ones that wait) */
+    while (!stopping) {
+        tjob **p = &waiting;
+        while (*p && ((*p)->cli == TJ_HTTP ? nrunning_http >= YC_TEXTJOB_RUNNING_HTTP
+                                           : nrunning - nrunning_http >= YC_TEXTJOB_RUNNING)) p = &(*p)->next;
+        if (!*p) return;
+        tjob *j = *p;
+        *p = j->next;
         nwaiting--;
         j->next = running;
         running = j;
         nrunning++;
+        if (j->cli == TJ_HTTP) nrunning_http++;
         ST.started++;
         spawn(j);   /* (may end it at once: job_release calls here again) */
     }
@@ -503,10 +511,12 @@ uint64_t yc_textjob_start(const yc_textjob_req *r, yc_textjob_fn fn, void *u) {
     j->max_out = r->max_out ? r->max_out : YC_TEXTJOB_OUT;
     j->fn = fn;
     j->u = u;
+    j->urgent = r->urgent;
     j->cli = direct ? TJ_HTTP : a->driver == &YC_DRIVER_CLAUDE ? TJ_CLAUDE : TJ_CODEX;
     ST.bytes_in += strlen(j->prompt);
-    tjob **p = &waiting;
-    while (*p) p = &(*p)->next;
+    tjob **p = &waiting;   /* at the end; an urgent one before the first that is not */
+    while (*p && (!r->urgent || (*p)->urgent)) p = &(*p)->next;
+    j->next = *p;
     *p = j;
     nwaiting++;
     if (nwaiting > ST.waiting_peak) ST.waiting_peak = nwaiting;

@@ -70,6 +70,7 @@ static const struct { int mods; cui_key key; const char *id; int scope; } defaul
     [UI_K_ZOOM_IN] = { K_CMD, CUI_KEY_EQUAL, "zoomIn", SCOPE_VIEW },
     [UI_K_ZOOM_OUT] = { K_CMD, CUI_KEY_MINUS, "zoomOut", SCOPE_VIEW },
     [UI_K_ZOOM_RESET] = { K_CMD | K_SHIFT, CUI_KEY_0, "zoomReset", SCOPE_VIEW },
+    [UI_K_TRANSLATE_SEL] = { K_CMD | K_SHIFT, CUI_KEY_Y, "translateSelection", SCOPE_VIEW },
 #ifdef __APPLE__   /* Xcode's and VS Code's */
     [UI_K_BACK] = { K_CTRL, CUI_KEY_MINUS, "back", SCOPE_VIEW },
     [UI_K_FORWARD] = { K_CTRL | K_SHIFT, CUI_KEY_MINUS, "forward", SCOPE_VIEW },
@@ -256,6 +257,7 @@ static const int names[UI_K_COUNT] = {
     [UI_K_PROJECT_3] = TR_cmd_project_3, [UI_K_PROJECT_4] = TR_cmd_project_4, [UI_K_PROJECT_5] = TR_cmd_project_5, [UI_K_PROJECT_6] = TR_cmd_project_6,
     [UI_K_PROJECT_7] = TR_cmd_project_7, [UI_K_PROJECT_8] = TR_cmd_project_8, [UI_K_PROJECT_9] = TR_cmd_project_9,
     [UI_K_ZOOM_IN] = TR_cmd_zoom_in, [UI_K_ZOOM_OUT] = TR_cmd_zoom_out, [UI_K_ZOOM_RESET] = TR_cmd_zoom_reset,
+    [UI_K_TRANSLATE_SEL] = TR_cmd_translate_selection,
 };
 
 const char *ui_key_name(int k) { return k > UI_K_NONE && k < UI_K_COUNT && defaults[k].key ? yc_tr(names[k]) : NULL; }

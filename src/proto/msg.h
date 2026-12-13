@@ -276,6 +276,8 @@ enum {
     CMD_UPDATE,            /* the in-app update (core/update/update.c): i1 YC_UPDATE_*; RK_UPDATE shows where it is */
     CMD_DIRECT_TEST,       /* api-client.md AP2: s1 a profile (or a direct endpoint's id) asked once, directly; RK_AGENTS's "direct"
                               shows testing, then what it found (core/agent/direct.c) */
+    CMD_TRANSLATE_TEXT,    /* translation-select.md SL3: s1 the language, s2 a selection's text (cut at YC_SELTR_IN, at a character), i1
+                              YC_TRANSLATE_START (i2 1: the client cut it) or YC_TRANSLATE_STOP (s3 its key's path); RK_TEXT_TRANSLATION at yc_seltr_path's shows it */
     /* new kinds go at the end (both enums): a core and a client of different builds number them the same (YC_PROTO_VERSION) */
 };
 
@@ -458,7 +460,10 @@ enum {
                           held (J58) \t asks \t answered (J57) \t made to wait for room (G46) \t agents at work now",
                           "syntaxes \t sets built \t languages from files \t files failed \t sets retired \t sets made to wait" (Y5),
                           "usage \t state \t files \t rounds \t batches \t records \t duplicates \t replays \t long lines skipped \t
-                          rewritten \t refused \t failures \t the last round (ms)", "quota \t asked \t failed \t profiles kept" (batch 13). Its path "kind \t id \t n \t path"
+                          rewritten \t refused \t failures \t the last round (ms)", "quota \t asked \t failed \t profiles kept" (batch 13),
+                          "textjob \t started \t done \t failed \t cancelled \t refused \t running \t of them direct \t waiting \t
+                          waiting at most", "seltr \t started \t done \t failed \t cancelled \t from the cache \t refused \t evicted \t
+                          entries \t bytes" (translation-select.md). Its path "kind \t id \t n \t path"
                           (a key; tests): "key \t computations" of that key alone (the "kept" line's count is every key's) */
     RK_SYNTAXES,       /* Y4: <data>/syntaxes' files, as RK_THEMES ("name \t length \n bytes" each, length -1: too large; "more \t N \n"
                           past YC_SYN_FILES); the UI builds its language set from them (syntax/langfile.c) */
@@ -486,6 +491,8 @@ enum {
     RK_PROMPTS,        /* id a project: the person's messages in its conversations, newest first (core/state.c), for Up in the composer:
                           a record each, "thread \t text \x1e" (a \x1e inside the text made a space), YC_PROMPTS_MAX of them and
                           YC_PROMPT_BYTES of each at most (longer: left out), no text twice; invalidated as one is sent */
+    RK_TEXT_TRANSLATION,   /* path yc_seltr_path's ("<language>:<hash>"): a selection's translation (translation-select.md SL3), in memory
+                              only (core/agent/seltr.c), JSON as RK_TRANSLATION's; {"state": "none"} not asked (or gone from the cache) */
     RK_KINDS
 };
 #define YC_PROMPTS_MAX 300
@@ -506,6 +513,10 @@ enum { YC_SEND_WAITING, YC_SEND_RUNNING, YC_SEND_DONE, YC_SEND_FAILED, YC_SEND_O
  * core ends and start again (the client quits next: CMD_QUIT), stop a download */
 enum { YC_UPDATE_CHECK = 1, YC_UPDATE_DOWNLOAD, YC_UPDATE_APPLY, YC_UPDATE_CANCEL };
 #define YC_TRANSLATED_SEQS 512
+/* a selection translated (translation-select.md SL5): its bytes sent, at most (longer: its start, at a character, marked cut) */
+#define YC_SELTR_IN (8u << 10)
+/* its key's path: "<lang>:<the FNV-1a 64 of its text cut at YC_SELTR_IN, 16 hex digits>" (both sides make it so; cap 48 is enough) */
+void yc_seltr_path(char *out, size_t cap, const char *lang, const char *text, size_t n);
 enum { YC_SYNTAX_NEW = 1, YC_SYNTAX_REVEAL };   /* CMD_SYNTAX's ops */
 enum { YC_STASH_PUSH = 1, YC_STASH_APPLY, YC_STASH_POP, YC_STASH_DROP };   /* CMD_GIT_STASH's ops */
 #define YC_STASH_MAX 50

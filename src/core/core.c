@@ -1875,6 +1875,7 @@ static void cmd_quit(void) {
     uv_timer_stop(&L.flush);
     yc_flush_everything();
     yc_catalog_shutdown();   /* a probe running: ended */
+    yc_seltr_shutdown();   /* (before the text jobs: its entries' jobs go with them) */
     yc_textjob_shutdown();   /* a translation running: ended */
     yc_translate_shutdown();
     for (yc_thread *t = CORE.threads; t; t = t->next) {
@@ -2030,6 +2031,7 @@ static void handle(yc_msg *m) {
         break;
     case CMD_UPDATE: yc_update_cmd(m->i1); break;
     case CMD_DIRECT_TEST: yc_direct_test(m->s1); break;
+    case CMD_TRANSLATE_TEXT: yc_seltr_cmd(m); break;
     case CMD_PROJECT_ICON: {   /* batch 14 D6: its picture chosen, its initials chosen, or found in its folder again; 12-10: a name */
         yc_project *p = yc_project_get(m->project);
         bool named = m->s1 && m->s1[0] == '=';
