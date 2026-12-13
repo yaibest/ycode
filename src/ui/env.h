@@ -26,6 +26,9 @@ void ui_env_want(const char *id);   /* `--env=<id>`: that one current once this 
 void ui_env_direct_key(const char *addrs, int port, const char *key);   /* EV_DIRECT_KEY (model.c) */
 void ui_env_note(const yc_msg *m);     /* model.c: an event of the remote core (the display cache) */
 void ui_env_cache_arrived(const char *id, const char *blob, size_t n);   /* EV_ENV_CACHE */
+void ui_env_backup_copy(int64_t root, const char *path, const char *text, int hash);   /* park.c: a backup's copy here */
+void ui_env_backup_arrived(const yc_msg *m);   /* EV_ENV_BACKUP: sent back to the environment */
+int ui_env_backups_resent(void);               /* self test */
 void ui_env_frame(void);       /* each frame: a platform environment not reached falls back to its offline direct key */
 void ui_env_retry(void);       /* the remote link started anew */
 unsigned long ui_env_switches(void);   /* (self tests) */

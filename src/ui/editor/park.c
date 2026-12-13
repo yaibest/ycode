@@ -1,6 +1,13 @@
 /* The editor's documents (editor_internal.h): opened from the core's file or read on a thread of their own (a
  * large file), put away (parked) and taken back, closed, backed up while they have unsaved edits. Split from editor.c (S1). */
 #include "ui/editor/editor_internal.h"
+#include "ui/env.h"
+
+/* a document's backup to the core (text NULL: removed); on a remote environment this computer's core keeps a copy (env.c) */
+static void backup_cmd(int64_t root, const char *path, const char *text, int hash) {
+    ui_cmd(CMD_BACKUP_SAVE, 0, root, path, text, hash, 0);
+    ui_env_backup_copy(root, path, text, hash);
+}
 
 /* the bookmarks of files closed, back when they open again (while ycode runs) */
 static struct { int64_t root; char *path; yc_bookmarks *bm; } kept_marks[KEPT_MARKS];
@@ -35,7 +42,7 @@ static void marks_keep(void) {
 
 void close_doc(void) {
     marks_keep();
-    if (D.backed && D.path) ui_cmd(CMD_BACKUP_SAVE, 0, D.root, D.path, NULL, 0, 0);   /* closed with no edits: its backup goes */
+    if (D.backed && D.path) backup_cmd(D.root, D.path, NULL, 0);   /* closed with no edits: its backup goes */
     free(D.blk);
     free(D.probs);
     yc_symbols_free(D.syms, D.nsyms);
@@ -99,7 +106,7 @@ static size_t park_bytes_max = PARK_BYTES_MAX;
 static void evict_doc(void) {
     if (D.text && D.path && dirty()) {
         char *all = yc_text_dup(D.text, 0, yc_text_len(D.text));
-        if (all) ui_cmd(CMD_BACKUP_SAVE, 0, D.root, D.path, all, 0, 0);
+        if (all) backup_cmd(D.root, D.path, all, 0);
         free(all);
         D.backed = 0;
     }
@@ -466,7 +473,7 @@ static void backup_check(void) {
             hex[8] = 0;
             moved = (uint32_t)strtoul(hex, NULL, 16) != base_hash(D.base);
         }
-        if (D.base && !strcmp(text, D.base)) ui_cmd(CMD_BACKUP_SAVE, 0, D.root, D.path, NULL, 0, 0);   /* nothing in it */
+        if (D.base && !strcmp(text, D.base)) backup_cmd(D.root, D.path, NULL, 0);   /* nothing in it */
         else if (!dirty()) {
             restore_backup(text);
             if (moved && D.base) {
@@ -516,18 +523,18 @@ void backup_tick(double now) {
         if (dirty() && v != D.backed && yc_text_len(D.text) <= (16u << 20)) {
             char *all = yc_text_dup(D.text, 0, yc_text_len(D.text));
             bool as_disk = D.base && !strcmp(all, D.base);   /* undone back to the disk's: nothing to keep */
-            if (as_disk && D.backed) ui_cmd(CMD_BACKUP_SAVE, 0, D.root, D.path, NULL, 0, 0);
+            if (as_disk && D.backed) backup_cmd(D.root, D.path, NULL, 0);
             else if (!as_disk) {
                 /* over D.base; restored edits not yet weighed against a newer disk text were not: a hash that cannot match it,
                  * so the next start offers both again */
                 uint32_t h = base_hash(D.base);
                 if (D.theirs && D.theirs_restored) h = h ^ 1 ? h ^ 1 : 2;
-                ui_cmd(CMD_BACKUP_SAVE, 0, D.root, D.path, all, (int)h, 0);
+                backup_cmd(D.root, D.path, all, (int)h);
             }
             free(all);
             D.backed = as_disk ? 0 : v ? v : 1;
         } else if (!dirty() && D.backed) {
-            ui_cmd(CMD_BACKUP_SAVE, 0, D.root, D.path, NULL, 0, 0);
+            backup_cmd(D.root, D.path, NULL, 0);
             D.backed = 0;
         }
     }

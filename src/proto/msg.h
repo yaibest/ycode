@@ -142,6 +142,8 @@ enum {
                           its last known projects, threads and their summaries as frames (empty: none) */
     EV_FETCHED,        /* batch 9 (remote.md "用系统应用打开"): CMD_FETCH_FILE's answer, to the window that asked: seq as it asked, s1
                           the file's name, blob its bytes (at most YC_FETCH_MAX); or s2 why not */
+    EV_ENV_BACKUP,     /* batch 9 (remote.md "未保存的备份"): CMD_ENV BACKUPS_GET's answer, one per backup, to the window that asked:
+                          s1 the environment, s2 the folder there, s3 the file, blob its unsaved text, i1 its base hash */
     EV_KINDS           /* not a kind: the count, for proto/route.c's table */
 };
 
@@ -420,8 +422,11 @@ enum { FILE_OP_NEW_FILE = 0, FILE_OP_NEW_DIR, FILE_OP_RENAME, FILE_OP_TRASH, FIL
  * both have. COMPACT: proto/wire.c's compact frames (transport.md "帧的紧凑编码"), remote connections only */
 enum { YC_CAP_COMPACT = 1, YC_CAP_ZSTD = 2 };   /* ZSTD: the core's frames to it compressed (proto/zc.h), after its hello */
 #define YC_CAPS ((uint64_t)(YC_CAP_COMPACT | YC_CAP_ZSTD))   /* this build's */
-enum { YC_ENV_SET = 1, YC_ENV_DELETE, YC_ENV_SEEN, YC_ENV_PLATFORM, YC_ENV_CACHE, YC_ENV_CACHE_GET };   /* CACHE: s1 its id, blob its display
-                                                                                                    * cache (frames; empty: cleared); CACHE_GET: EV_ENV_CACHE */
+enum { YC_ENV_SET = 1, YC_ENV_DELETE, YC_ENV_SEEN, YC_ENV_PLATFORM, YC_ENV_CACHE, YC_ENV_CACHE_GET, YC_ENV_BACKUP, YC_ENV_BACKUPS_GET };   /* CACHE: s1 its id, blob its display
+                                                                                                    * cache (frames; empty: cleared); CACHE_GET: EV_ENV_CACHE; BACKUP: s1 its id, s2 the folder there,
+                                                                                                    * s3 the file in it, blob the unsaved text, i2 its base hash (i3 1: removed): this computer's copy of
+                                                                                                    * a backup the window sent that environment; BACKUPS_GET s1: each as EV_ENV_BACKUP */
+#define YC_ENV_BACKUPS 64   /* an environment's backups this computer keeps a copy of; past them a new one is not kept (the remote's is) */
 #define YC_ENV_CACHE_MAX (64u << 20)   /* an environment's display cache, bytes: a larger one is not kept */   /* CMD_ENV's ops (PLATFORM: s1 a platform's config or link, kept) */
 #define YC_PLATFORMS 8   /* platforms a device keeps (remote/platforms/<id>.json); one more replaces the one used longest ago */
 enum { YC_DEVICE_SCOPE = 1, YC_DEVICE_REVOKE, YC_DEVICE_FORGET };   /* CMD_DEVICE's ops */

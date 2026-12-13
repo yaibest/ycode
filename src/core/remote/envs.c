@@ -233,6 +233,113 @@ void yc_envs_cache(int op, const char *id, char *blob, size_t n) {
     }
 }
 
+/* ---- this computer's copy of the backups its window sent a remote environment (remote.md "未保存的备份") ----
+ * remote/<id>/backups/<hash of folder and file>.txt: "folder \t file \t 8 hex" then the text. Written, removed and read
+ * on the IO lane, in order (one serial key); at most YC_ENV_BACKUPS kept for an environment */
+typedef struct { char id[40]; char *folder, *file, *text; size_t n; uint32_t hash; uint32_t client; bool remove; } backup_job;
+
+static uint64_t fnv_str(uint64_t h, const char *s) { for (; *s; s++) h = (h ^ (uint8_t)*s) * 1099511628211ull; return h; }
+static char *backups_dir(const char *id) { char *d = yc_data_dir(); char *p = yc_printf("%s/remote/%s/backups", d, id); free(d); return p; }
+
+static void backup_put_work(void *u) {
+    backup_job *j = u;
+    char *dir = backups_dir(j->id);
+    char *path = yc_printf("%s/%016llx.txt", dir, (unsigned long long)fnv_str(fnv_str(fnv_str(1469598103934665603ull, j->folder), "\t"), j->file));
+    if (j->remove) yc_fs_remove(path, NULL);
+    else {
+        uv_fs_t req;
+        int have = 0;
+        bool there = uv_fs_stat(NULL, &req, path, NULL) == 0;
+        uv_fs_req_cleanup(&req);
+        if (!there && uv_fs_scandir(NULL, &req, dir, 0, NULL) >= 0) { uv_dirent_t e; while (uv_fs_scandir_next(&req, &e) != UV_EOF) have++; }
+        if (!there) uv_fs_req_cleanup(&req);
+        if (there || have < YC_ENV_BACKUPS) {
+            char head[16];
+            yc_snprintf(head, sizeof head, "\t%08x\n", (unsigned)j->hash);
+            yc_fs_part parts[] = { { j->folder, strlen(j->folder) }, { "\t", 1 }, { j->file, strlen(j->file) }, { head, strlen(head) }, { j->text ? j->text : "", j->n } };
+            yc_fs_mkdirs(dir, YC_FS_PRIVATE, NULL);
+            yc_fs_write_atomic_parts(path, parts, 5, YC_FS_FILE_PRIVATE, NULL);
+        }
+    }
+    free(path); free(dir);
+}
+static void backup_free(backup_job *j) { free(j->folder); free(j->file); free(j->text); free(j); }
+static void backup_put_done(void *u, bool ran) { (void)ran; backup_free(u); }
+
+typedef struct { char id[40]; uint32_t client; yc_msg *out; } backups_get_job;
+static void backups_get_work(void *u) {
+    backups_get_job *j = u;
+    char *dir = backups_dir(j->id);
+    uv_fs_t req;
+    yc_msg **tail = &j->out;
+    int seen = 0;
+    if (uv_fs_scandir(NULL, &req, dir, 0, NULL) >= 0) {
+        uv_dirent_t e;
+        while (uv_fs_scandir_next(&req, &e) != UV_EOF && seen < YC_ENV_BACKUPS) {
+            if (e.type != UV_DIRENT_FILE || !strstr(e.name, ".txt")) continue;
+            char *path = yc_printf("%s/%s", dir, e.name);
+            size_t n = 0;
+            char *text = yc_fs_read(path, (16u << 20) + 8192, &n);
+            free(path);
+            char *t1 = text ? memchr(text, '\t', n) : NULL, *t2 = t1 ? memchr(t1 + 1, '\t', n - (size_t)(t1 + 1 - text)) : NULL;
+            char *nl = t2 ? memchr(t2 + 1, '\n', n - (size_t)(t2 + 1 - text)) : NULL;
+            if (!nl || nl - t2 != 9) { free(text); continue; }
+            yc_msg *m = yc_msg_new(EV_ENV_BACKUP);
+            m->s1 = yc_strdup(j->id);
+            m->s2 = yc_strndup(text, (size_t)(t1 - text));
+            m->s3 = yc_strndup(t1 + 1, (size_t)(t2 - t1 - 1));
+            m->i1 = (int64_t)strtoul(t2 + 1, NULL, 16);
+            size_t at = (size_t)(nl + 1 - text);
+            m->nblob = n - at;
+            m->blob = malloc(m->nblob + 1);
+            if (!m->blob) abort();
+            memcpy(m->blob, text + at, m->nblob);
+            m->blob[m->nblob] = 0;
+            free(text);
+            *tail = m;
+            tail = &m->next;
+            seen++;
+        }
+    }
+    uv_fs_req_cleanup(&req);
+    free(dir);
+}
+static void backups_get_done(void *u, bool ran) {
+    backups_get_job *j = u;
+    for (yc_msg *m = j->out, *n; m; m = n) {
+        n = m->next;
+        m->next = NULL;
+        if (ran) { m->to = yc_client_bit(j->client); yc_emit(m); }
+        else yc_msg_free(m);
+    }
+    free(j);
+}
+
+void yc_envs_backup(int op, const char *id, const char *folder, const char *file, char *text, size_t n, uint32_t hash, bool remove) {
+    load();
+    yc_task_opts o = { .lane = YC_LANE_IO, .prio = YC_PRIO_VISIBLE, .flags = YC_TASK_KEEP, .serial = "envbackup" };
+    if (!id || !find(id) || (op == YC_ENV_BACKUP && (!folder || !file || !*file))) { free(text); return; }
+    if (op == YC_ENV_BACKUPS_GET) {
+        free(text);
+        backups_get_job *g = calloc(1, sizeof *g);
+        if (!g) abort();
+        yc_snprintf(g->id, sizeof g->id, "%s", id);
+        g->client = yc_requester_now();
+        yc_sched(&o, backups_get_work, backups_get_done, g);
+        return;
+    }
+    backup_job *j = calloc(1, sizeof *j);
+    if (!j) abort();
+    yc_snprintf(j->id, sizeof j->id, "%s", id);
+    j->folder = yc_strdup(folder);
+    j->file = yc_strdup(file);
+    j->text = text;
+    j->n = n;
+    j->hash = hash;
+    j->remove = remove;
+    yc_sched(&o, backup_put_work, backup_put_done, j);
+}
+
 void yc_envs_command(int op, const char *s1, const char *s2, const char *s3) {
     load();
     if (op == YC_ENV_SET && s1) {

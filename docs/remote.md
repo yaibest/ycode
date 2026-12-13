@@ -111,7 +111,7 @@
 | 通知 | 两个远程客户端：都没用过时都发；A 发了命令，B 收到 `EV_NOTIFIER 0` |
 | ycoded | 假 ssh 跑 `ycoded --bridge`：加项目、mock agent 跑一轮、答审批、`mock-output.txt` 写出来 |
 | 切换环境 | 自测 `YCODE_SELFTEST_ENVSWITCH`：假 ssh 先经 `SSH_ASKPASS` 要密码（窗口的对话框答 `secret`），再跑另一个数据目录上的 bridge；切过去、回本机、再切过去：两边的标签各自恢复，远程打开的文件是那台机器的内容，本机设置两边一样。截图 `envswitch-askpass`、`envswitch-browse`、`envswitch-remote`、`envswitch-home` |
-| 拖进的文件、用系统应用打开 | 同一个自测：本机的一个文件当作拖进远程环境的输入框，内容传到那边 core 的 `attachments/<哈希>/upload-test.txt`，附件的路径是那边的；再取那边的 `REMOTE.md`，写进本机数据目录的 `open/` |
+| 拖进的文件、用系统应用打开、备份副本 | 同一个自测：本机的一个文件当作拖进远程环境的输入框，内容传到那边 core 的 `attachments/<哈希>/upload-test.txt`，附件的路径是那边的；再取那边的 `REMOTE.md`，写进本机数据目录的 `open/`；一份备份的副本存在本机，切走再切回后发回那边 |
 | 装构建 | 同一个自测，假 ssh 用 `sh -c` 跑命令、临时 HOME：`ycoded` 被传上去、校验、装进 `~/.ycode/bin/<构建号>/` 并从那里跑 |
 
 | 两个客户端答一个审批 | ycoded 上两个 wireclient：先到的生效，另一个收到“已在另一台设备上答复（a）” |
@@ -136,6 +136,12 @@ Linux 上的无界面 core（计划第 0 步要先验证的）：2026-12-13 在 
 
 远程环境里，agent 和 MCP 服务的登录跑在那台机器上，登录页最后回到的 `localhost` 是那台机器的。`ui_login_callback_port`（`actions.c`）从登录地址的 `redirect_uri`（编码过的也行）取出本机地址的端口。Codex 的登录菜单在远程时把“ChatGPT，用代码”放第一个；浏览器登录的面板多一行提示：回调到那边的 `localhost:<端口>`，这台的浏览器到不了，把页面最后的地址或代码粘贴下来，或者改用代码登录（粘贴的路本来就有）。MCP 服务的 OAuth（Codex 的 app-server 在那台机器上等回调，没有粘贴的路）提示到那台电脑的浏览器里打开，或先 `ssh -L <端口>:localhost:<端口>` 转发。
 
+## 未保存备份的本地副本
+
+远程环境里编辑器每 2 秒发给那边 core 的备份（`CMD_BACKUP_SAVE`），`park.c` 的 `backup_cmd` 同时经 `ui_env_backup_copy` 发一份给本机 core（`CMD_ENV BACKUP`：环境、那边的文件夹、文件、文字、基准哈希；`i3` 1 是删除）。本机 core 存在 `remote/<环境>/backups/<哈希>.txt`（首行“文件夹 \t 文件 \t 8 位哈希”），每个环境最多 `YC_ENV_BACKUPS` 64 份，满了新的不存（那边的照旧）；删除环境时随整个文件夹删掉。
+
+对账：切到那个环境、连上、项目列表到了以后，窗口要一次本机的副本（`BACKUPS_GET`，每份一条 `EV_ENV_BACKUP`），按文件夹找到那边的根，原样再发给那边的 core。副本只会和这个窗口最后发出的一样新，所以覆盖是安全的；同一个文件另一台客户端后来改的未保存内容会被盖掉（少见，接受）。保存或撤销回磁盘内容时两边一起删。
+
 ## 还没做
 
 第 2 步剩下的：客户端到 core 的大内容（保存）作为上传走大块通道、命令等上传到齐（60 s）；预取通道（现在不用）；限速转发器和指标的数字；两台机器在局域网里的实测；libnpf 自己的 fuzz 目标接进 `tools/fuzz.sh`。
@@ -145,6 +151,6 @@ Linux 上的无界面 core（计划第 0 步要先验证的）：2026-12-13 在 
 第 1 步剩下的：
 
 - 环境标志放到标题栏最左（现在是状态栏的面包屑）。
-- 表里“远程时行为不同的”：大文件、图片预览改成内存解码（去掉 R1 例外）、未保存备份的本地副本。
+- 表里“远程时行为不同的”：大文件、图片预览改成内存解码（去掉 R1 例外）。
 - Windows 当客户端（`ssh.exe`、askpass 要 `.exe`）没在 Windows 上试过。
 - 真机：从 Mac 连一台 Linux 跑一轮真实 agent、开终端、看 diff、拔网线再插回。

@@ -110,6 +110,8 @@ static struct {
     bool identity_changed;     /* the current remote one said another machine id than the one kept */
     char pending_route[512];   /* "connect to" asked: the environment with this route switched to once it is listed */
     unsigned long switches;    /* (self tests) */
+    bool backups_asked;        /* this computer's copies of the current one's backups asked for since it was switched to */
+    int backups_resent;        /* (self tests) copies sent back to it */
 } E;
 
 const struct ui_env *ui_env_find(const char *id) {
@@ -198,6 +200,7 @@ bool ui_env_switch(const char *id) {
     E.direct = direct || plat;
     E.on_platform = plat != NULL;
     E.switched_at = yc_now();
+    E.backups_asked = false;
     E.fallback = false;
     if (to) {
         const yc_link_impl *link = &YC_LINK_SSH;
@@ -371,6 +374,13 @@ void ui_env_direct_key(const char *addrs, int port, const char *key) {
 #define FALLBACK_AFTER 15.0   /* seconds a platform environment may take before its offline direct key is tried */
 
 void ui_env_frame(void) {
+    if (M.env[0] && !E.backups_asked && M.core.remote && yc_link_state() == YC_LINK_UP && M.nprojects) {   /* up, its folders known */
+        E.backups_asked = true;
+        yc_msg *g = yc_msg_new(CMD_ENV);
+        g->i1 = YC_ENV_BACKUPS_GET;
+        g->s1 = yc_strdup(M.env);
+        yc_home_send(g);
+    }
 #ifdef YCODE_NPF
     const struct ui_env *e = ui_env_now();
     static double told;
@@ -397,3 +407,34 @@ void ui_env_frame(void) {
     }
 #endif
 }
+
+/* remote.md "未保存的备份": a backup the editor sends a remote environment (text NULL: removed) is kept by this computer's
+ * core too, by that machine's folder and the file in it, so a link that dropped before it got there loses nothing */
+void ui_env_backup_copy(int64_t root, const char *path, const char *text, int hash) {
+    const char *folder = M.env[0] ? model_root_path(root) : NULL;
+    if (!folder || !path) return;
+    yc_msg *m = yc_msg_new(CMD_ENV);
+    m->i1 = YC_ENV_BACKUP;
+    m->s1 = yc_strdup(M.env);
+    m->s2 = yc_strdup(folder);
+    m->s3 = yc_strdup(path);
+    m->i2 = (uint32_t)hash;
+    m->i3 = text ? 0 : 1;
+    if (text) { m->nblob = strlen(text); m->blob = yc_strndup(text, m->nblob); }
+    yc_home_send(m);
+}
+
+/* after it is reached again: each copy sent back to it (the remote core's backup the same, or this window's newer one) */
+void ui_env_backup_arrived(const yc_msg *m) {
+    if (!m->s1 || strcmp(m->s1, M.env) || !m->s3) return;
+    int64_t root = model_root_by_path(m->s2);
+    if (!root) return;
+    yc_msg *c = yc_msg_new(CMD_BACKUP_SAVE);
+    c->thread = root;
+    c->s1 = yc_strdup(m->s3);
+    c->s2 = yc_strndup(m->blob ? m->blob : "", m->nblob);
+    c->i1 = (int)(uint32_t)m->i1;
+    yc_core_send(c);
+    E.backups_resent++;
+}
+int ui_env_backups_resent(void) { return E.backups_resent; }

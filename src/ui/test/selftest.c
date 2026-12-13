@@ -514,7 +514,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
         static double at;
         static int64_t local_root;
         static unsigned long reconnects0;
-        static int size0, local_tab, remote_tab, settings_kept = 1, remote_term = -1, saw_cached, remote_upload;
+        static int size0, local_tab, remote_tab, settings_kept = 1, remote_term = -1, saw_cached, remote_upload, backups0;
         if (M.env_cached && M.env[0]) saw_cached = 1;   /* (the display cache drawn before the core's greeting) */
         static char local_path[1024], remote_env[24];
         ui_res_stats rs;
@@ -652,6 +652,8 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 int p2 = ui_login_callback_port("https://a.example/o?redirect_uri=http://127.0.0.1:33418/cb"), p3 = ui_login_callback_port("https://a.example/o?redirect_uri=https%3A%2F%2Fexample.com%2Fcb");
                 fprintf(stderr, "selftest: envswitch callback ports %d %d %d\n", p1, p2, p3);
                 remote_upload &= p1 == 1455 && p2 == 33418 && p3 == 0;
+                ui_env_backup_copy(M.projects[0].root, "NOTES-unsaved.md", "edited-77\n", 5);   /* kept here too; sent back when it is reached again */
+                backups0 = ui_env_backups_resent();
                 free(got);
                 phase = 31;
             }
@@ -673,6 +675,8 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
         } else if (phase == 6 && M.env[0] && yc_link_state() == YC_LINK_UP && M.nprojects && M.ntabs && yc_now() - at > 0.5) {
             ui_tab *tb = ui_tab_active();
             remote_tab = tb && tb->path && !strcmp(tb->path, "REMOTE.md");
+            if (ui_env_backups_resent() <= backups0 && yc_now() - at < 6) return;   /* (its copies asked once it is up) */
+            remote_upload &= ui_env_backups_resent() > backups0;
             settings_kept &= ui_pref(PREF_CODE_SIZE) == size0 + 1;
             ui_res_get_stats(&rs);
             fprintf(stderr, "selftest: envswitch local_tab=%d remote_tab=%d home_kept=%d settings_kept=%d switches=%lu askpass=%d remote_term=%d cached=%d upload=%d\n", local_tab, remote_tab,
