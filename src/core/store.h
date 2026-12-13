@@ -138,6 +138,21 @@ typedef struct {
 int64_t yc_store_auto_save(const yc_auto_row *a);      /* id 0: added; its id */
 void yc_store_auto_delete(int64_t id);                 /* its runs too */
 void yc_store_bot_forget(int64_t bot);                 /* a bot's automations and runs */
+/* a bot's channels (schema 37, docs/bots.md step 3) */
+int64_t yc_store_chan_save(int64_t id, int64_t bot, const char *kind, bool enabled, const char *owner, const char *members);   /* id 0: added */
+void yc_store_chan_saved(int64_t id, const char *saved);   /* what its adapter keeps ("key=value" lines) */
+void yc_store_chan_delete(int64_t id);                     /* its events, places and outbox with it */
+void yc_store_load_chans(void (*row)(void *u, int64_t id, int64_t bot, const char *kind, bool enabled, const char *owner, const char *members,
+                                     const char *saved), void *u);
+bool yc_store_event_add(int64_t chan, const char *key, int64_t at, const char *from_id, const char *from_name, const char *place, int state, int64_t *id);   /* false: a repeat */
+void yc_store_event_set(int64_t id, int state, int64_t thread);
+int64_t yc_store_place_thread(int64_t chan, const char *place);   /* the thread a place talks in, 0 none */
+void yc_store_place_set(int64_t chan, const char *place, int64_t thread, const char *ref);
+bool yc_store_thread_place(int64_t thread, int64_t *chan, char **ref);   /* the channel a thread answers on, the message it replies to */
+int64_t yc_store_outbox_add(int64_t chan, const char *ref, const char *text);
+int yc_store_outbox_count(int64_t chan);
+void yc_store_outbox_set(int64_t id, int state, int64_t next_try, const char *why);   /* 1 sent (gone), 0 again at next_try, 2 given up */
+void yc_store_outbox_due(int64_t now, int most, void (*row)(void *u, int64_t id, int64_t chan, const char *ref, const char *text, int64_t created), void *u);
 void yc_store_load_autos(void (*row)(void *u, const yc_auto_row *a), void *u);
 int64_t yc_store_run_add(int64_t automation, int64_t bot, int64_t thread, int64_t due, int status, const char *note);
 void yc_store_run_set(int64_t id, int64_t thread, int status, const char *note);   /* note NULL: kept */

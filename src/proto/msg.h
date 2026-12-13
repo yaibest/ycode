@@ -249,6 +249,7 @@ enum {
     CMD_RAISE,             /* batch 11: s1 as EV_RAISE's: the windows connected are asked to come to the front */
     CMD_CONTINUE,          /* batch 12 J50: thread, cut off when ycode quit: its session resumed and told to go on */
     CMD_INTERRUPTED,       /* batch 12 J50, the core's own (deferred until its items are in): a thread found cut off at start */
+    CMD_BOT_CHANNEL,       /* bot step 3: ver the bot, i1 1 deletes, s1 JSON {id (0 new), kind, token (set only), owner, members [ids], enabled} (chanhost.c) */
     CMD_BOT_LIMITS,        /* batch 12 J51: ver the bot, s1 its home's unattended settings, JSON {auto, still_ask [..], resume, turns, minutes,
                               tokens_k} (0: the setting's); EV_BOT's blob has them back */
     CMD_HANDBACK,          /* batch 12 J53: thread, one the person took over: driven again by the thread that started it, which is

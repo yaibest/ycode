@@ -404,6 +404,7 @@ void yc_autos_tick(void) {
     last = now;
     if (now < wait_until) return;
     yc_memory_tick();
+    yc_botchan_tick();   /* bot step 3: the answers waiting to go */
     for (int i = 0; i < nactive;) {   /* a run whose thread was deleted meanwhile */
         if (!yc_thread_get(active[i].thread)) { yc_store_run_set(active[i].run, active[i].thread, YC_BOTRUN_FAILED, "deleted"); int64_t b = active[i].bot; active[i] = active[--nactive]; changed(b); }
         else i++;

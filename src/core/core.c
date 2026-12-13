@@ -2050,6 +2050,7 @@ static void handle(yc_msg *m) {
     case CMD_BOT_DELETE: yc_bot_delete((int64_t)m->ver); break;
     case CMD_BOT_PAUSE: yc_bot_pause((int64_t)m->ver, m->i1 != 0); break;
     case CMD_BOT_LIMITS: yc_bot_limits_set((int64_t)m->ver, m->s1); break;   /* J51 */
+    case CMD_BOT_CHANNEL: yc_chan_command((int64_t)m->ver, (int)m->i1, m->s1); break;   /* bot step 3 */
     case CMD_BOT_PROJECTS: yc_bot_projects_set((int64_t)m->ver, m->s1); break;   /* J55 */
     case CMD_BOT_HOME_NEW: yc_bot_home_new((int64_t)m->ver); break;
     case CMD_BOT_MEMORY: yc_memory_command((int64_t)m->ver, m->i1, (int64_t)m->i2, m->s1, m->s2); break;
@@ -2599,6 +2600,7 @@ static void core_main(void *arg) {
     yc_bots_load();
     yc_memory_load();
     yc_autos_load();
+    yc_chans_load();   /* bot step 3: its channels, their tokens read on the IO lane, then started */
     yc_themes_start();   /* S6: <data>/themes made and watched */
     yc_syntaxes_start();   /* Y4: <data>/syntaxes made and watched, the core's language set built */
     yc_wt_startup();   /* worktrees the last run left half made: rolled back */
@@ -2622,6 +2624,7 @@ static void core_main(void *arg) {
     yc_store_close();
     yc_settings_free();
     yc_autos_free();
+    yc_chans_shutdown();
     yc_bots_free();
 }
 

@@ -106,6 +106,23 @@ static bool agent_will_be(const ui_thread *w, const char *id) {
     return a && !strcmp(a, id);
 }
 
+/* bot step 3 (BOTTG): mock_telegram.py's sends to a chat, as a reply to that message (mid 0: any) */
+static int tg_sent_count(const char *sent, long long chat, long long mid) {
+    int n = 0;
+    char c[48], r[64];
+    yc_snprintf(c, sizeof c, "\"chat_id\": %lld,", chat);
+    yc_snprintf(r, sizeof r, "\"message_id\": %lld,", mid);
+    for (const char *p = sent; p && *p;) {
+        const char *nl = strchr(p, '\n');
+        size_t len = nl ? (size_t)(nl - p) : strlen(p);
+        char line[8192];
+        yc_snprintf(line, sizeof line, "%.*s", (int)(len < sizeof line - 1 ? len : sizeof line - 1), p);
+        if (strstr(line, "\"sendMessage\"") && strstr(line, c) && (!mid || strstr(line, r))) n++;
+        p += len + (nl ? 1 : 0);
+    }
+    return n;
+}
+
 static bool has_text(const ui_thread *w) {
     for (int i = 0; w && i < w->nitems; i++) if (w->items[i].kind == IT_TEXT) return true;
     return false;
@@ -2286,6 +2303,70 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 S.step_t = yc_now() - 1.0;
             }
             free(prompt);
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_BOTTG") && yc_now() - S.step_t > 1.5) {
+            /* bot step 3 (docs/bots.md), against tests/mock_telegram.py (YCODE_NET_TEST_MAP): a Telegram channel set (its
+             * owner 7, a member 8); the owner's private message answered in a thread of its home; a stranger told no; a
+             * group message not naming it left alone, one naming it answered; a bot's ignored; the owner's second message
+             * in the same thread */
+            static int phase, owner, refused, group, ignored, not_bot, same_thread;
+            static double at;
+            static int64_t bid, bp;
+            const ui_bot *bot = NULL;
+            for (int i = 0; i < M.nbots; i++) if (M.bots[i].name && !strcmp(M.bots[i].name, "Pager")) bot = &M.bots[i];
+            const char *dd = getenv("YCODE_DATA_DIR");
+            char sp[700], ip[700];
+            yc_snprintf(sp, sizeof sp, "%s/tg-sent.jsonl", dd);
+            yc_snprintf(ip, sizeof ip, "%s/tg-inbox.jsonl", dd);
+            size_t sn = 0;
+            char *sent = yc_read_file(sp, 1 << 20, &sn);
+            int in_home = 0;
+            for (int i = 0; bp && i < M.nthreads; i++) if (M.threads[i]->project == bp && !M.threads[i]->parent) in_home++;
+            /* how many answers went to a chat (and, if mid > 0, as a reply to that message) */
+            #define TG_SENT_TO(chat, mid) tg_sent_count(sent, chat, mid)
+            if (phase == 0) {
+                ui_bot_test_create("Pager", "mock", "You answer briefly.");
+                at = yc_now(); phase = 1;
+            } else if (phase == 1) {
+                if (!STILL_WAITING(!bot || bot->project <= 0 || !model_project(bot->project), at, 20)) {
+                    bid = bot->id; bp = bot->project;
+                    yc_msg *m = yc_msg_new(CMD_BOT_CHANNEL);
+                    m->ver = (uint64_t)bid;
+                    m->s1 = yc_strdup("{\"kind\":\"telegram\",\"token\":\"123:TEST\",\"owner\":\"7\",\"members\":[\"8\"]}");
+                    yc_core_send(m);
+                    FILE *f = fopen(ip, "w");
+                    if (f) {
+                        fputs("{\"update_id\":1,\"message\":{\"message_id\":1,\"date\":0,\"from\":{\"id\":7,\"first_name\":\"Owner\"},\"chat\":{\"id\":7,\"type\":\"private\"},\"text\":\"quick hello from the owner\"}}\n"
+                              "{\"update_id\":2,\"message\":{\"message_id\":2,\"date\":0,\"from\":{\"id\":9,\"first_name\":\"Stranger\"},\"chat\":{\"id\":9,\"type\":\"private\"},\"text\":\"quick let me in\"}}\n"
+                              "{\"update_id\":3,\"message\":{\"message_id\":3,\"date\":0,\"from\":{\"id\":8,\"first_name\":\"Member\"},\"chat\":{\"id\":-100,\"type\":\"supergroup\"},\"text\":\"quick not for you\"}}\n"
+                              "{\"update_id\":4,\"message\":{\"message_id\":4,\"date\":0,\"from\":{\"id\":8,\"first_name\":\"Member\"},\"chat\":{\"id\":-100,\"type\":\"supergroup\"},\"text\":\"@PagerBot quick group question\"}}\n"
+                              "{\"update_id\":5,\"message\":{\"message_id\":5,\"date\":0,\"from\":{\"id\":5,\"is_bot\":true,\"first_name\":\"Other\"},\"chat\":{\"id\":5,\"type\":\"private\"},\"text\":\"quick spam\"}}\n", f);
+                        fclose(f);
+                    }
+                    at = yc_now(); phase = 2;
+                }
+            } else if (phase == 2) {   /* the owner's and the group's answered, the stranger told no */
+                bool done = TG_SENT_TO(7, 1) >= 1 && TG_SENT_TO(9, 2) >= 1 && TG_SENT_TO(-100, 4) >= 1;
+                if (!STILL_WAITING(!done, at, 40)) {
+                    owner = TG_SENT_TO(7, 1) == 1 && !strstr(sent, "\"chat_id\": 7, \"text\": \"This bot answers only");
+                    refused = sent && strstr(sent, "only its owner") != NULL;
+                    group = TG_SENT_TO(-100, 4) == 1;
+                    ignored = TG_SENT_TO(-100, 3) == 0;
+                    not_bot = TG_SENT_TO(5, 0) == 0;
+                    FILE *f = fopen(ip, "a");   /* the owner's second message */
+                    if (f) { fputs("{\"update_id\":6,\"message\":{\"message_id\":6,\"date\":0,\"from\":{\"id\":7,\"first_name\":\"Owner\"},\"chat\":{\"id\":7,\"type\":\"private\"},\"text\":\"quick and again\"}}\n", f); fclose(f); }
+                    at = yc_now(); phase = 3;
+                }
+            } else if (phase == 3) {
+                if (!STILL_WAITING(TG_SENT_TO(7, 6) < 1, at, 30)) { same_thread = in_home == 2; phase = 4; }
+            } else {
+                fprintf(stderr, "selftest: bottg owner=%d refused=%d group=%d ignored=%d not_bot=%d same_thread=%d\n", owner, refused, group, ignored, not_bot, same_thread);
+                clear_env("YCODE_SELFTEST_BOTTG");
+                S.step_t = yc_now() - 1.0;
+            }
+            #undef TG_SENT_TO
+            free(sent);
             break;
         }
         if (getenv("YCODE_SELFTEST_BOTCRON") && yc_now() - S.step_t > 1.5) {
