@@ -446,8 +446,16 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
         if (!at) at = yc_now();
         if (ph == 0 && yc_now() - at > 1.0) { ui_settings_open(SET_PAGE_REMOTE); ph = 1; at = yc_now(); }
         else if (ph == 1 && yc_now() - at > 1.5) { shot("remote-page"); ph = 2; }
-        else if (ph == 2 && !S.shot_pending) { ph = 3; next(51); }
-        if (ph < 3) return;
+        else if (ph == 2 && !S.shot_pending && !strcmp(getenv("YCODE_SELFTEST_REMOTEPAGE"), "share")) {   /* a share code asked from the page */
+            yc_msg *m = yc_msg_new(CMD_REMOTE); m->i1 = YC_REMOTE_SHARE; yc_home_send(m);
+            ph = 21; at = yc_now();
+        } else if (ph == 21 && (M.remote_share || M.remote_share_error || yc_now() - at > 25)) {
+            fprintf(stderr, "selftest: remote share link=%s error=%s\n", M.remote_share ? M.remote_share : "-", M.remote_share_error ? M.remote_share_error : "-");
+            shot("remote-page-share");
+            ph = M.remote_share ? 22 : 23;
+        } else if ((ph == 22 || ph == 23) && !S.shot_pending) { int ok = ph == 22; ph = 999; next(ok ? 51 : 99); }
+        else if (ph == 2 && !S.shot_pending) { ph = 999; next(51); }
+        if (ph != 999) return;
     }
     if (getenv("YCODE_SELFTEST_ENVSWITCH") && S.step >= 1) {
         /* batch 9 (docs/design/remote/remote.md "单窗口，窗口内切换环境"): a remote environment by SSH (YCODE_SSH: a fake ssh
@@ -492,8 +500,21 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             phase = 12;
         } else if (phase == 12 && !S.shot_pending) {
             ui_env_connect_test(0, false);
-            ui_env_add("fake remote", getenv("YCODE_SELFTEST_ENVSWITCH"), true);
-            phase = 2; at = yc_now();
+            const char *target = getenv("YCODE_SELFTEST_ENVSWITCH");
+            if (!strncmp(target, "ycode://pair/", 13)) {   /* on a platform: its config first (YCODE_SELFTEST_PLATFORM, a file), then the link */
+                size_t n = 0;
+                char *config = getenv("YCODE_SELFTEST_PLATFORM") ? yc_fs_read(getenv("YCODE_SELFTEST_PLATFORM"), 1 << 16, &n) : NULL;
+                if (config) ui_env_add_platform(config);
+                free(config);
+                phase = 13; at = yc_now();
+            } else {
+                ui_env_add("fake remote", target, true);
+                phase = 2; at = yc_now();
+            }
+        } else if (phase == 13) {
+            int r = ui_env_pair_link(getenv("YCODE_SELFTEST_ENVSWITCH"), "fake remote");
+            if (r == 1) { phase = 2; at = yc_now(); }
+            else if (r < 0 || yc_now() - at > 10) { fprintf(stderr, "selftest: envswitch pairing link not taken (%d)\n", r); phase = 999; next(99); return; }
         } else if (phase == 2 && M.env[0] && yc_link_state() == YC_LINK_UP && M.core.remote && M.nprojects && yc_now() - at > 0.5) {
             bool other = M.projects[0].path && strcmp(M.projects[0].path, local_path);
             fprintf(stderr, "selftest: envswitch remote up=1 other_project=%d tabs=%d home=%s machine=%s\n", other, M.ntabs, M.core.home ? M.core.home : "-", M.core.machine);

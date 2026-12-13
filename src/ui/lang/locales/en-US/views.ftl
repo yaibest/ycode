@@ -139,3 +139,7 @@ env-direct-desc = Straight to a YCode on your network, with no platform: on that
 env-direct-host = Address
 env-direct-port = Port
 env-direct-key = Key
+env-how-platform = Platform
+env-platform-pair = Pairing link, or the host's number
+env-platform-password = The host's pairing password
+env-platform-link = The platform's link (ycode remote platform show on a host, or from whoever runs it)

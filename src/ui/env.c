@@ -29,6 +29,8 @@
 
 static struct {
     bool direct;               /* the current remote one is a direct environment (libnpf), not SSH */
+    bool on_platform;          /* ... one by number on a platform (libnpf too) */
+    char secret[128];          /* the next platform connection's first pairing (a share code or a password), "" none */
     bool identity_changed;     /* the current remote one said another machine id than the one kept */
     char pending_route[512];   /* "connect to" asked: the environment with this route switched to once it is listed */
     unsigned long switches;    /* (self tests) */
@@ -91,10 +93,17 @@ bool ui_env_switch(const char *id) {
     int dport = 0;
     uint8_t dpsk[32];
     bool direct = to && direct_route(to->route, dhost, sizeof dhost, &dport, dpsk);
+    /* "npf:<platform id>:<number>": on a platform this computer keeps (EV_ENVS' platforms) */
+    char pid[17] = "";
+    unsigned long long number = 0;
+    const struct ui_platform *plat = NULL;
+    if (to && !strncmp(to->route, "npf:", 4) && sscanf(to->route + 4, "%16[0-9a-f]:%llu", pid, &number) == 2)
+        for (int i = 0; i < M.nplatforms; i++) if (!strcmp(M.platforms[i].id, pid)) plat = &M.platforms[i];
 #ifndef YCODE_NPF
     direct = false;
+    plat = NULL;
 #endif
-    if (to && !ssh_target(to->route) && !direct) return false;   /* SSH's routes, and (libnpf builds) the direct ones */
+    if (to && !ssh_target(to->route) && !direct && !plat) return false;   /* SSH's routes, and (libnpf builds) the direct ones */
     ui_session_flush();                   /* where the old one keeps it (session.c's send) */
     ui_editor_forget_all();               /* its documents closed, unsaved edits to its backups (on its link, still current) */
     ui_res_switch();                      /* (on the old link, still current) */
@@ -107,13 +116,16 @@ bool ui_env_switch(const char *id) {
     E.identity_changed = false;
     E.switches++;
     M.core.remote = false;
-    E.direct = direct;
+    E.direct = direct || plat;
+    E.on_platform = plat != NULL;
     if (to) {
         const yc_link_impl *link = &YC_LINK_SSH;
 #ifdef YCODE_NPF
-        if (direct) {
+        if (direct || plat) {
             char *data = yc_data_dir(), *dir = yc_printf("%s/remote/%s/npf", data, to->id);
-            yc_link_npf_target(dhost, dport, dpsk, dir);
+            if (plat) yc_link_npf_platform(plat->config, number, E.secret[0] ? E.secret : NULL, dir);
+            else yc_link_npf_target(dhost, dport, dpsk, dir);
+            memset(E.secret, 0, sizeof E.secret);   /* (the first pairing's: libnpf has it now) */
             free(dir); free(data);
             link = &YC_LINK_NPF;
         } else
@@ -147,16 +159,48 @@ void ui_env_hello(void) {
     s->i1 = YC_ENV_SEEN;
     s->s1 = yc_strdup(e->id);
     s->s2 = yc_strdup(M.core.machine);
-    s->s3 = yc_strdup(E.direct ? "direct" : "ssh");
+    s->s3 = yc_strdup(E.on_platform ? "npf" : E.direct ? "direct" : "ssh");
     yc_home_send(s);
     yc_msg *g = yc_msg_new(CMD_UI_STATE_GET);
     g->s2 = yc_strdup(e->id);
     yc_home_send(g);
 }
 
+/* a platform's config kept by this computer's core (CMD_ENV PLATFORM): before an environment on it is added */
+void ui_env_add_platform(const char *config) {
+    yc_msg *m = yc_msg_new(CMD_ENV);
+    m->i1 = YC_ENV_PLATFORM;
+    m->s1 = yc_strdup(config);
+    yc_home_send(m);
+}
+
+/* an environment by number on a platform: its route, and the secret its first connection pairs with (not kept) */
+void ui_env_add_npf(const char *name, const char *platform_id, unsigned long long number, const char *secret) {
+    char route[96];
+    yc_snprintf(route, sizeof route, "npf:%s:%llu", platform_id, number);
+    yc_snprintf(E.secret, sizeof E.secret, "%s", secret ? secret : "");
+    ui_env_add(name, route, true);
+}
+
+/* "ycode://pair/<platform>/<number>/<code>" (a host's `ycode remote pair`): 1 the environment added (and switched to),
+ * 0 its platform is not one this computer keeps (its link needed first), -1 not a pairing link */
+int ui_env_pair_link(const char *link, const char *name) {
+    char pid[17], code[32];
+    unsigned long long number = 0;
+    if (!link || sscanf(link, "ycode://pair/%16[0-9a-f]/%llu/%31[A-Za-z0-9-]", pid, &number, code) != 3 || !number) return -1;
+    for (int i = 0; i < M.nplatforms; i++)
+        if (!strcmp(M.platforms[i].id, pid)) {
+            char nm[64];
+            yc_snprintf(nm, sizeof nm, "%llu", number);
+            ui_env_add_npf(name && *name ? name : nm, pid, number, code);
+            return 1;
+        }
+    return 0;
+}
+
 void ui_env_add(const char *name, const char *ssh, bool then_switch) {
     char route[512];
-    if (!strncmp(ssh, "direct:", 7)) yc_snprintf(route, sizeof route, "%s", ssh);   /* a direct route as it is */
+    if (!strncmp(ssh, "direct:", 7) || !strncmp(ssh, "npf:", 4)) yc_snprintf(route, sizeof route, "%s", ssh);   /* libnpf's routes as they are */
     else yc_snprintf(route, sizeof route, "ssh:%s", ssh);
     yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
     yyjson_mut_val *o = yyjson_mut_obj(d);

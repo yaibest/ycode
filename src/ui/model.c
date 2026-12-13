@@ -1560,6 +1560,23 @@ static void thread_reorder(ui_thread *t, bool fresh) {
     M.threads[to] = t;
 }
 
+/* EV_ENVS s2: the platforms this computer keeps (their configs whole: the link to an environment on one needs it) */
+static void platforms_read(const char *json) {
+    for (int i = 0; i < M.nplatforms; i++) free(M.platforms[i].config);
+    M.nplatforms = 0;
+    yyjson_doc *d = json ? yyjson_read(json, strlen(json), 0) : NULL;
+    size_t i, max;
+    yyjson_val *o;
+    yyjson_arr_foreach(yyjson_doc_get_root(d), i, max, o) {
+        if (M.nplatforms >= YC_PLATFORMS || !js(o, "id") || !js(o, "config")) continue;
+        struct ui_platform *p = &M.platforms[M.nplatforms++];
+        yc_snprintf(p->id, sizeof p->id, "%s", js(o, "id"));
+        yc_snprintf(p->name, sizeof p->name, "%s", js(o, "name") ? js(o, "name") : p->id);
+        p->config = yc_strdup(js(o, "config"));
+    }
+    yyjson_doc_free(d);
+}
+
 /* EV_ENVS: the environments this computer knows (msg.h) */
 static void envs_read(const char *json) {
     yyjson_doc *d = json ? yyjson_read(json, strlen(json), 0) : NULL;
@@ -1951,8 +1968,11 @@ void model_apply(yc_msg *m) {
         if (m->s2 && *m->s2) { if (!strcmp(m->s2, M.env)) ui_session_restore(m->s1); }
         else if (!yc_link_remote_on()) ui_session_restore(m->s1);
         break;
-    case EV_ENVS: envs_read(m->s1); break;
-    case EV_REMOTE_KEY: yc_replace(&M.remote_key, m->s1); break;   /* batch 9: remoteview.c copies it */
+    case EV_ENVS: platforms_read(m->s2); envs_read(m->s1); break;
+    case EV_REMOTE_KEY:   /* batch 9: remoteview.c copies the key, shows the share code's link */
+        if (m->i1 == 1) { yc_replace(&M.remote_share, m->s1); yc_replace(&M.remote_share_error, m->s2); }
+        else yc_replace(&M.remote_key, m->s1);
+        break;
     case EV_ASKPASS: M.askpass_seq = m->seq; yc_replace(&M.askpass_text, m->s1); break;   /* batch 9: envview.c asks */
     case EV_SETTINGS: ui_settings_received(m->s1, m->seq, m->from == YC_FROM_HOME); break;
     case EV_ATTACHED: ui_composer_attached(m->thread, m->project, m->seq, m->s1, m->s2); break;

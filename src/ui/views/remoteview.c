@@ -66,6 +66,33 @@ void ui_remote_page(cui_ctx *ui) {
             kit_setting_begin_ex(ui, "remote-key", TR(remote_direct_key), &(kit_setting_opts){ .description = TR(remote_direct_key_desc) });
             if (kit_button(ui, "remote-key-copy", TR(remote_key_copy), KIT_BUTTON_NEUTRAL, on)) home_cmd(CMD_REMOTE, YC_REMOTE_KEY, 0, NULL);
             kit_setting_end(ui);
+            yyjson_val *pl = yyjson_obj_get(o, "platform");   /* the helper's status on its platform */
+            static char plink[2048];
+            static bool asked;
+            if (yyjson_is_obj(pl)) {
+                const char *pname = yyjson_get_str(yyjson_obj_get(pl, "name")), *num = yyjson_get_str(yyjson_obj_get(pl, "number"));
+                const char *owner = yyjson_get_str(yyjson_obj_get(pl, "owner")), *err = yyjson_get_str(yyjson_obj_get(pl, "error"));
+                bool online = yyjson_get_bool(yyjson_obj_get(pl, "online"));
+                char desc[300];
+                TRF(desc, sizeof desc, remote_platform_desc, TS("number", num && strcmp(num, "0") ? num : "\xe2\x80\xa6"),
+                    TS("state", online ? TR(remote_platform_online) : TR(remote_platform_offline)),
+                    TS("owner", owner && strcmp(owner, "0") ? TR(remote_platform_owned) : TR(remote_platform_no_owner)));
+                kit_setting_begin_ex(ui, "remote-platform", pname ? pname : TR(remote_platform), &(kit_setting_opts){ .description = err && *err ? err : desc });
+                if (kit_link(ui, "remote-platform-clear", TR(remote_platform_leave))) home_cmd(CMD_REMOTE, YC_REMOTE_PLATFORM, 0, NULL);
+                kit_setting_end(ui);
+                kit_setting_begin_ex(ui, "remote-share", TR(remote_share), &(kit_setting_opts){ .description = M.remote_share ? M.remote_share : M.remote_share_error ? M.remote_share_error : TR(remote_share_desc) });
+                if (M.remote_share && kit_button(ui, "remote-share-copy", TR(remote_share_copy), KIT_BUTTON_NEUTRAL, true)) { cui_set_clipboard_text(ui, M.remote_share); kit_toast(ui, TR(remote_key_copied), 1); }
+                if (kit_button(ui, "remote-share-new", asked && !M.remote_share && !M.remote_share_error ? TR(remote_share_waiting) : TR(remote_share_new), KIT_BUTTON_NEUTRAL, online)) {
+                    yc_replace(&M.remote_share, NULL); yc_replace(&M.remote_share_error, NULL); asked = true;
+                    home_cmd(CMD_REMOTE, YC_REMOTE_SHARE, 0, NULL);
+                }
+                kit_setting_end(ui);
+            } else {
+                kit_setting_begin_ex(ui, "remote-platform-add", TR(remote_platform), &(kit_setting_opts){ .description = TR(remote_platform_add_desc) });
+                kit_input(ui, "remote-platform-link", plink, sizeof plink, .framed = true, .placeholder = "ycode://platform/\xe2\x80\xa6");
+                if (kit_button(ui, "remote-platform-use", TR(remote_platform_use), KIT_BUTTON_NEUTRAL, plink[0] != 0)) { home_cmd(CMD_REMOTE, YC_REMOTE_PLATFORM, 0, plink); plink[0] = 0; }
+                kit_setting_end(ui);
+            }
             char n[16];
             yc_snprintf(n, sizeof n, "%d", remotes);
             kit_setting_begin_ex(ui, "remote-now", TR(remote_clients_now), &(kit_setting_opts){ 0 });

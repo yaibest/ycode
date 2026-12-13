@@ -9,6 +9,9 @@
 extern const yc_link_impl YC_LINK_NPF;
 /* before its start: a direct environment's host, port and pre-shared key; dir its libnpf data folder */
 void yc_link_npf_target(const char *host, int port, const uint8_t psk[32], const char *dir);
+/* or: an environment on a platform (plan 09 step 3): its config (JSON or link), the host's number, the secret to pair
+ * with the first time (a share code "XXXX-XXXX-XXXX" or the pairing password; NULL after: its key is pinned in dir) */
+void yc_link_npf_platform(const char *config, uint64_t number, const char *secret, const char *dir);
 /* where it is: "starting", "waiting" (no session yet), "asking", "connected", "incompatible", "no service", libnpf's words */
 void yc_link_npf_status(char *out, size_t cap, bool *failed);
 

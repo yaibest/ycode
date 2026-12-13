@@ -126,13 +126,15 @@ enum {
                           at YC_DOCK_TITLE bytes); sent when they change (once a turn of the core's loop at most), and for each
                           project at start */
     EV_ENVS,           /* batch 9: the environments this computer knows (remote/environments.json), to every client: s1 JSON
-                          [{id, name, route, platform, machine, last_at (Unix s), last_route}], at most YC_ENVS */
+                          [{id, name, route, platform, machine, last_at (Unix s), last_route}], at most YC_ENVS; s2 JSON
+                          [{id, name, config}]: the platforms it keeps (a config whole: the window's libnpf needs it) */
     EV_NOTIFIER,       /* batch 9 (docs/design/remote/remote.md "衔接"), to a remote client: i1 1 it posts the system notifications,
                           0 another remote client does (the one the person used last, within YC_NOTIFY_RECENT). Local windows never
                           get it: they post as they always did */
     EV_ASKPASS,        /* batch 9: made by the client's own SSH link (ui/link_ssh.c), never sent by a core: ssh asks (a password, a key's
                           passphrase, a host key to confirm): seq its number, s1 ssh's words; answered by yc_link_ssh_answer */
-    EV_REMOTE_KEY,     /* batch 9: CMD_REMOTE KEY's answer, to the window that asked (this machine's only): s1 the direct key (64 hex) */
+    EV_REMOTE_KEY,     /* batch 9: CMD_REMOTE KEY's answer, to the window that asked (this machine's only): s1 the direct key (64 hex);
+                          i1 1: SHARE's, s1 the pairing link (ycode://pair/...), or s2 why not */
     EV_KINDS           /* not a kind: the count, for proto/route.c's table */
 };
 
@@ -407,9 +409,10 @@ enum { FILE_OP_NEW_FILE = 0, FILE_OP_NEW_DIR, FILE_OP_RENAME, FILE_OP_TRASH, FIL
  * both have. COMPACT: proto/wire.c's compact frames (transport.md "帧的紧凑编码"), remote connections only */
 enum { YC_CAP_COMPACT = 1, YC_CAP_ZSTD = 2 };   /* ZSTD: the core's frames to it compressed (proto/zc.h), after its hello */
 #define YC_CAPS ((uint64_t)(YC_CAP_COMPACT | YC_CAP_ZSTD))   /* this build's */
-enum { YC_ENV_SET = 1, YC_ENV_DELETE, YC_ENV_SEEN };   /* CMD_ENV's ops */
+enum { YC_ENV_SET = 1, YC_ENV_DELETE, YC_ENV_SEEN, YC_ENV_PLATFORM };   /* CMD_ENV's ops (PLATFORM: s1 a platform's config or link, kept) */
+#define YC_PLATFORMS 8   /* platforms a device keeps (remote/platforms/<id>.json); one more replaces the one used longest ago */
 enum { YC_DEVICE_SCOPE = 1, YC_DEVICE_REVOKE, YC_DEVICE_FORGET };   /* CMD_DEVICE's ops */
-enum { YC_REMOTE_APPLY = 0, YC_REMOTE_ENABLE, YC_REMOTE_DISABLE, YC_REMOTE_KEY };   /* CMD_REMOTE's i1 (ENABLE i2 a port, 0 the one set) */
+enum { YC_REMOTE_APPLY = 0, YC_REMOTE_ENABLE, YC_REMOTE_DISABLE, YC_REMOTE_KEY, YC_REMOTE_SHARE, YC_REMOTE_PLATFORM };   /* SHARE: a share code (s1 its label); PLATFORM: s1 a platform's config, this host on it (NULL: none) */   /* CMD_REMOTE's i1 (ENABLE i2 a port, 0 the one set) */
 #define YC_DEVICES 256   /* devices remembered; past it the one seen longest ago goes */
 #define YC_BROWSE_MAX 2000    /* RK_BROWSE's folders listed; past them counted */
 #define YC_ENVS 64           /* environments known at most (remote.md); one more is refused (a toast) */
@@ -543,7 +546,8 @@ enum {
     RK_DEVICES,        /* batch 9 (remote.md "设备表"): the devices that came to this core remotely, JSON [{key, name, route ("ssh",
                           "npf"), scope (YC_SCOPE_*: what it may at most, 0 as it came), last_seen (Unix s), connected (now), revoked}] */
     RK_REMOTE,         /* batch 9: this machine as a remote host, JSON {enabled, port, host, running (its helper), why (given up on),
-                          remote (remote clients now)}; the direct key is never in it (CMD_REMOTE KEY, to this machine's windows) */
+                          remote (remote clients now), platform: the helper's remote/host-status.json ({platform, name, number,
+                          online, owner, error}) or null}; the direct key is never in it (CMD_REMOTE KEY, to this machine's windows) */
     RK_KINDS
 };
 #define YC_PROMPTS_MAX 300

@@ -29,6 +29,7 @@ core-remote-refused = This device may only look here: the change was not made.
 core-envs-full = There are 64 environments already: remove one first.
 core-linger = This machine may end YCode and its agents when you log out: run "loginctl enable-linger { $a }" there once to keep them.
 core-answered-elsewhere = This request was already answered on another device ({ $a }).
+core-platform-bad = That is not a platform's config or link.
 core-db-failed = Could not open the database.
 core-db-newer = Your data was saved by a newer version of YCode, so this version leaves it alone: nothing is shown or saved. Install the latest version to open it.
 core-shell-failed = Could not start a shell.

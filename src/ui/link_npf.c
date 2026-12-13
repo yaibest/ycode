@@ -14,6 +14,7 @@
 #include "proto/wire.h"
 #include "proto/chan.h"
 #include "proto/zc.h"
+#include "proto/platform.h"
 #include "ui/link_npf.h"
 #include <npf.h>
 #include <stdio.h>
@@ -49,6 +50,10 @@ static struct {
     char host[256], dir[1024];
     int port;
     uint8_t psk[32];
+    bool platform;                 /* by number on a platform (else direct) */
+    char *config;                  /* the platform's config (owned) */
+    uint64_t number;
+    char secret[128];              /* the first pairing's share code or password, "" none (wiped once given to libnpf) */
     /* under lock: what libnpf's thread saw */
     uv_mutex_t lock;
     uint32_t session;              /* the session up now, 0 none */
@@ -313,7 +318,17 @@ static void transport_main(void *arg) {
     uv_loop_close(&S.loop);
 }
 
+void yc_link_npf_platform(const char *config, uint64_t number, const char *secret, const char *dir) {
+    S.platform = true;
+    free(S.config);
+    S.config = yc_strdup(config ? config : "");
+    S.number = number;
+    yc_snprintf(S.secret, sizeof S.secret, "%s", secret ? secret : "");
+    yc_snprintf(S.dir, sizeof S.dir, "%s", dir ? dir : "");
+}
+
 void yc_link_npf_target(const char *host, int port, const uint8_t psk[32], const char *dir) {
+    S.platform = false;
     yc_snprintf(S.host, sizeof S.host, "%s", host ? host : "");
     S.port = port;
     memcpy(S.psk, psk, 32);
@@ -348,27 +363,48 @@ static bool npf_link_start(yc_wake_fn wake) {
     cb.channel_open = cb_channel_open;
     npf_setup su;
     npf_setup_init(&su);   /* (a direct instance that only calls: no listener of its own) */
+    yc_platform pl;
+    memset(&pl, 0, sizeof pl);
+    const char *why = NULL;
+    if (S.platform) {   /* CONTRACT.md 3: a node with no credential (no number): its pinned host keys survive a restart */
+        if (!yc_platform_parse(S.config, strlen(S.config), &pl, &why)) { set_status("no platform"); S.failed = true; return true; }
+        su.roots = (const uint8_t (*)[32])pl.roots;
+        su.nroots = pl.nroots;
+        su.serverlist = pl.serverlist;
+        su.serverlist_len = pl.serverlist_len;
+        su.no_hosted_trust = 1;
+    }
     npf_options o;
     npf_options_init(&o);
     o.setup = &su;
     o.data_dir = S.dir;
-    o.role = NPF_ROLE_DIRECT;
+    o.role = S.platform ? NPF_ROLE_NODE : NPF_ROLE_DIRECT;
+    o.overrides = S.platform ? "remote_admin = off\n" : NULL;
     o.log_level = getenv("YCODE_NPF_DEBUG") ? NPF_LEVEL_DEBUG : NPF_LEVEL_WARN;
     o.cb = &cb;
     o.app_name = "ycode";
-    o.flags = NPF_OPT_NO_SAVED_OBJECTS | NPF_OPT_NO_SAVED_SETTINGS;
+    o.flags = S.platform ? 0 : NPF_OPT_NO_SAVED_OBJECTS | NPF_OPT_NO_SAVED_SETTINGS;   /* (a platform node keeps its pinned keys, as the platform's e2e does) */
     char err[256] = "";
-    if (npf_create(&o, &S.n, err, sizeof err) != NPF_OK) { char st[300]; yc_snprintf(st, sizeof st, "libnpf: %s", err); set_status(st); S.failed = true; return true; }
+    int crc = npf_create(&o, &S.n, err, sizeof err);
+    yc_platform_free(&pl);
+    if (crc != NPF_OK) { char st[300]; yc_snprintf(st, sizeof st, "libnpf: %s", err); set_status(st); S.failed = true; return true; }
     npf_peer_opt po;
     npf_peer_opt_init(&po);
-    po.target = NPF_TARGET_DIRECT;
-    po.host = S.host;
-    po.port = (uint16_t)S.port;
-    po.psk = S.psk;
+    if (S.platform) {   /* by number; the secret only the first time (libnpf tells a share code from a password) */
+        po.target = NPF_TARGET_NUMBER;
+        po.number = S.number;
+        po.password = S.secret[0] ? S.secret : NULL;
+    } else {
+        po.target = NPF_TARGET_DIRECT;
+        po.host = S.host;
+        po.port = (uint16_t)S.port;
+        po.psk = S.psk;
+    }
     po.connect = NPF_CONNECT_KEEP;
     po.flags = NPF_CONFIGURED;
     if (npf_peer_create(S.n, &po, &S.peer, err, sizeof err) != NPF_OK) { char st[300]; yc_snprintf(st, sizeof st, "libnpf: %s", err); set_status(st); S.failed = true; }
     memset(S.psk, 0, sizeof S.psk);   /* (libnpf's now) */
+    memset(S.secret, 0, sizeof S.secret);
     uv_loop_init(&S.loop);
     uv_async_init(&S.loop, &S.wake_tx, on_wake_tx);
     uv_async_init(&S.loop, &S.quit, on_quit);

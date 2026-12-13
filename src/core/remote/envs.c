@@ -10,6 +10,7 @@
 #include "core/core_internal.h"
 #include "core/sched.h"
 #include "core/store.h"
+#include "proto/platform.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -25,6 +26,9 @@ typedef struct {
 static env envs[YC_ENVS];
 static int nenvs;
 static bool loaded;
+/* the platforms this computer keeps for its environments (remote/platforms/<id>.json): a config whole each */
+static struct { char id[17], name[128]; char *text; } plats[YC_PLATFORMS];
+static int nplats;
 
 static char *envs_path(void) { char *d = yc_data_dir(); char *p = yc_printf("%s/remote/environments.json", d); free(d); return p; }
 
@@ -54,6 +58,48 @@ static void load(void) {
         e->last_at = yyjson_get_sint(yyjson_obj_get(o, "last_at"));
     }
     yyjson_doc_free(d);
+}
+
+static void plats_load(void) {
+    char *d = yc_data_dir(), *dir = yc_printf("%s/remote/platforms", d);
+    uv_fs_t req;
+    if (uv_fs_scandir(NULL, &req, dir, 0, NULL) >= 0) {
+        uv_dirent_t e;
+        while (uv_fs_scandir_next(&req, &e) != UV_EOF && nplats < YC_PLATFORMS) {
+            char *path = yc_printf("%s/%s", dir, e.name);
+            size_t n = 0;
+            char *text = yc_fs_read(path, YC_PLATFORM_MAX, &n);
+            free(path);
+            yc_platform p;
+            const char *why = NULL;
+            if (text && yc_platform_parse(text, n, &p, &why)) {
+                yc_snprintf(plats[nplats].id, sizeof plats[nplats].id, "%s", p.id);
+                yc_snprintf(plats[nplats].name, sizeof plats[nplats].name, "%s", p.name);
+                plats[nplats++].text = yc_strndup(text, n);
+                yc_platform_free(&p);
+            }
+            free(text);
+        }
+    }
+    uv_fs_req_cleanup(&req);
+    free(dir); free(d);
+}
+
+static char *plats_json(void) {
+    yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
+    yyjson_mut_val *a = yyjson_mut_arr(d);
+    yyjson_mut_doc_set_root(d, a);
+    for (int i = 0; i < nplats; i++) {
+        yyjson_mut_val *o = yyjson_mut_arr_add_obj(d, a);
+        yyjson_mut_obj_add_str(d, o, "id", plats[i].id);
+        yyjson_mut_obj_add_str(d, o, "name", plats[i].name);
+        yyjson_mut_obj_add_str(d, o, "config", plats[i].text);
+    }
+    char *json = yyjson_mut_write(d, 0, NULL);
+    yyjson_mut_doc_free(d);
+    char *out = yc_strdup(json ? json : "[]");
+    free(json);
+    return out;
 }
 
 static char *to_json(void) {
@@ -101,12 +147,23 @@ static void saved(const char *gone_id) {
     yc_envs_emit();
 }
 
+typedef struct { char id[17]; char *text; } plat_job;
+static void plat_work(void *u) {
+    plat_job *j = u;
+    char *d = yc_data_dir(), *dir = yc_printf("%s/remote/platforms", d), *path = yc_printf("%s/%s.json", dir, j->id);
+    yc_fs_mkdirs(dir, YC_FS_PRIVATE, NULL);
+    yc_fs_write_atomic(path, j->text, strlen(j->text), YC_FS_FILE_PRIVATE, NULL);
+    free(d); free(dir); free(path);
+}
+static void plat_after(void *u, bool ran) { (void)ran; plat_job *j = u; free(j->text); free(j); }
+
 void yc_envs_emit(void) {
     load();
     uint32_t to = yc_clients_local();   /* this computer's windows only: a remote client is not told of its other environments */
     if (!to) return;
     yc_msg *m = yc_msg_new(EV_ENVS);
     m->s1 = to_json();
+    m->s2 = plats_json();
     m->to = to;
     yc_emit(m);
 }
@@ -156,6 +213,26 @@ void yc_envs_command(int op, const char *s1, const char *s2, const char *s3) {
         yc_store_put_ui(key, NULL);   /* its window's state, and (on the IO lane) its folder: its display cache */
         free(key);
         saved(id);
+    } else if (op == YC_ENV_PLATFORM && s1) {   /* a platform's config kept (its file on the IO lane) */
+        yc_platform p;
+        const char *why = NULL;
+        if (!yc_platform_parse(s1, strlen(s1), &p, &why)) { yc_toast(YC_T("core-platform-bad"), 2); return; }
+        int k = 0;
+        while (k < nplats && strcmp(plats[k].id, p.id)) k++;
+        if (k == nplats && nplats == YC_PLATFORMS) { free(plats[0].text); memmove(&plats[0], &plats[1], sizeof plats[0] * (YC_PLATFORMS - 1)); nplats--; k = nplats; }
+        if (k == nplats) nplats++;
+        else free(plats[k].text);
+        yc_snprintf(plats[k].id, sizeof plats[k].id, "%s", p.id);
+        yc_snprintf(plats[k].name, sizeof plats[k].name, "%s", p.name);
+        plats[k].text = yc_strdup(s1);
+        yc_platform_free(&p);
+        plat_job *j = calloc(1, sizeof *j);
+        if (!j) abort();
+        yc_snprintf(j->id, sizeof j->id, "%s", plats[k].id);
+        j->text = yc_strdup(s1);
+        yc_task_opts o = { .lane = YC_LANE_IO, .prio = YC_PRIO_VISIBLE, .flags = YC_TASK_KEEP, .serial = "envs" };
+        yc_sched(&o, plat_work, plat_after, j);
+        yc_envs_emit();
     } else if (op == YC_ENV_SEEN && s1) {
         env *e = find(s1);
         if (!e) return;

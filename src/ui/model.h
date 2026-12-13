@@ -430,8 +430,11 @@ typedef struct {
     struct ui_env { char id[24], name[128], route[512], machine[40], last_route[16]; int64_t last_at; } envs[YC_ENVS];
     int nenvs;
     char env[24];                 /* the current environment's id, "" this computer */
+    struct ui_platform { char id[17], name[128]; char *config; } platforms[YC_PLATFORMS];   /* (EV_ENVS s2) */
+    int nplatforms;
     char home_machine[40];        /* this computer's core's machine id (its EV_HELLO) */
     char *remote_key;             /* EV_REMOTE_KEY: the direct key, copied by the settings page and forgotten */
+    char *remote_share, *remote_share_error;   /* EV_REMOTE_KEY i1 1: a share code's pairing link, or why not */
     int askpass_seq;              /* ssh's question waiting for the person (EV_ASKPASS), 0 none */
     char *askpass_text;
     /* batch 9: the core this window's current link reaches (EV_HELLO's s1) */

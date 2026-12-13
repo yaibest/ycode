@@ -4,6 +4,11 @@
  *   ycode remote enable [--port N] [--host ADDR]   on (a key made the first time); the core told, or started
  *   ycode remote disable             off; the core told (its helper ends)
  *   ycode remote key                 the direct connection's key, for a device's "direct" environment (a secret)
+ *   ycode remote platform import <file | ycode://platform/...>   this machine on that platform (its helper started again)
+ *   ycode remote platform show | clear
+ *   ycode remote login <account> <password>    the account that owns this machine on the platform (share codes need it)
+ *   ycode remote pair [--uses N] [--hours H] [--label TEXT]   a share code: "ycode://pair/<platform>/<number>/<code>"
+ *   ycode remote password <text>     the pairing password (8 to 127 bytes): a device pairs with the number and it
  *
  * The file is remote/host.json (core/remote/hostcfg.h); the core is told by a frame of its own (CMD_REMOTE), as a
  * client: a hello with its token, the command, a goodbye. Platform pairing comes with plan 09 step 3. */
@@ -11,6 +16,8 @@
 #include "core/remote/hostcfg.h"
 #include "os/daemon.h"
 #include "proto/wire.h"
+#include "proto/platform.h"
+#include "os/fs.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -55,6 +62,85 @@ static int tell_core(const char *dir) {
     return T.rc;
 }
 
+/* a file of remote/ only its owner reads, from a format (strings with no quote or backslash: refused) */
+static int write_private(const char *dir, const char *rel, const char *fmt, const char *a, const char *b) {
+    if (strpbrk(a, "\"\\\n") || strpbrk(b, "\"\\\n")) { fprintf(stderr, "ycode remote: no quotes or backslashes, please\n"); return 2; }
+    char *path = yc_printf("%s/%s", dir, rel), *text = yc_printf(fmt, a, b), *d = yc_printf("%s/remote", dir);
+    yc_fs_mkdirs(d, YC_FS_PRIVATE, NULL);
+    bool ok = yc_fs_write_atomic(path, text, strlen(text), YC_FS_FILE_PRIVATE, NULL);
+    memset(text, 0, strlen(text));
+    free(path); free(text); free(d);
+    return ok ? 0 : 1;
+}
+
+/* a request to the helper (core/remote/host.c): written, its answer waited for (20 s); its "link" or "code" in out */
+static int request(const char *dir, char *json, char *out) {
+    char id[32];
+    yc_snprintf(id, sizeof id, "r%lld", (long long)yc_self_pid());
+    char *rd = yc_printf("%s/remote/requests", dir), *req = yc_printf("%s/%s.tmp", rd, id), *ready = yc_printf("%s/%s.req", rd, id), *ans = yc_printf("%s/%s.out", rd, id);
+    yc_fs_mkdirs(rd, YC_FS_PRIVATE, NULL);
+    yc_fs_remove(ans, NULL);
+    bool ok = yc_fs_write_atomic(ready, json, strlen(json), YC_FS_FILE_PRIVATE, NULL);
+    memset(json, 0, strlen(json));
+    free(json);
+    int rc = 1;
+    for (int i = 0; ok && i < 200; i++) {   /* (the helper looks each second) */
+        size_t n = 0;
+        char *text = yc_fs_read(ans, 4096, &n);
+        if (text) {
+            yc_fs_remove(ans, NULL);
+            bool good = strstr(text, "\"ok\":true") != NULL;
+            const char *v = good ? strstr(text, "\"link\":\"") : strstr(text, "\"error\":\"");
+            if (v) { v = strchr(v + 3, ':') + 2; const char *e = strchr(v, '"'); if (out && e) yc_snprintf(out, 512, "%.*s", (int)(e - v), v); if (!good && e) fprintf(stderr, "ycode remote: %.*s\n", (int)(e - v), v); }
+            rc = good ? 0 : 1;
+            free(text);
+            break;
+        }
+        uv_sleep(100);
+    }
+    if (ok && rc && !out) fprintf(stderr, "ycode remote: no answer (is remote on, with a platform?)\n");
+    yc_fs_remove(ready, NULL);
+    free(rd); free(req); free(ready); free(ans);
+    return rc;
+}
+
+static int platform_cli(const char *dir, int argc, char **argv) {
+    const char *op = argc > 3 ? argv[3] : "show";
+    char *path = yc_printf("%s/remote/platform.json", dir);
+    int rc = 0;
+    if (!strcmp(op, "import") && argc > 4) {
+        size_t n = 0;
+        char *text = !strncmp(argv[4], "ycode://platform/", 17) ? yc_strdup(argv[4]) : yc_fs_read(argv[4], YC_PLATFORM_MAX, &n);
+        if (text && !n) n = strlen(text);
+        yc_platform p;
+        const char *why = NULL;
+        if (!text || !yc_platform_parse(text, n, &p, &why)) { fprintf(stderr, "ycode remote: not a platform config: %s\n", why ? why : "not readable"); rc = 2; }
+        else {
+            char *d = yc_printf("%s/remote", dir);
+            yc_fs_mkdirs(d, YC_FS_PRIVATE, NULL);
+            free(d);
+            rc = yc_fs_write_atomic(path, text, n, YC_FS_FILE_PRIVATE, NULL) ? 0 : 1;
+            if (!rc) { printf("platform: %s (%s)%s\n", p.name, p.id, p.model_cred[0] ? "" : " (no model credential: a device's copy, not a host's)"); tell_core(dir); }
+            yc_platform_free(&p);
+        }
+        free(text);
+    } else if (!strcmp(op, "clear")) {
+        yc_fs_remove(path, NULL);
+        tell_core(dir);
+        printf("platform: none\n");
+    } else {
+        size_t n = 0;
+        char *text = yc_fs_read(path, YC_PLATFORM_MAX, &n);
+        yc_platform p;
+        const char *why = NULL;
+        if (text && yc_platform_parse(text, n, &p, &why)) { printf("platform: %s (%s), %s\n", p.name, p.id, p.server_url); yc_platform_free(&p); }
+        else printf("platform: none\n");
+        free(text);
+    }
+    free(path);
+    return rc;
+}
+
 int yc_remote_cli(int argc, char **argv) {
     const char *what = argc > 2 ? argv[2] : "status";
     char *dir = yc_data_dir();
@@ -66,6 +152,11 @@ int yc_remote_cli(int argc, char **argv) {
         printf("remote: %s\n", have && c.enabled ? "on" : "off");
         if (have) printf("direct: %s:%d\n", c.direct_host[0] ? c.direct_host : "*", c.direct_port);
         printf("core: %s\n", yc_core_token(dir) && yc_pid_alive(yc_core_pid(dir)) ? "running" : "not running");
+        char *sp = yc_printf("%s/remote/host-status.json", dir);
+        size_t sn = 0;
+        char *st = yc_fs_read(sp, 4096, &sn);
+        if (st) printf("platform: %s", st);
+        free(st); free(sp);
     } else if (!strcmp(what, "enable")) {
         if (!have) { memset(&c, 0, sizeof c); c.direct_port = YC_HOST_PORT; yc_host_cfg_new_key(&c); }
         for (int i = 3; i + 1 < argc; i++) {
@@ -83,11 +174,31 @@ int yc_remote_cli(int argc, char **argv) {
     } else if (!strcmp(what, "disable")) {
         if (have) { c.enabled = false; yc_host_cfg_save(dir, &c); tell_core(dir); }
         printf("remote: off\n");
+    } else if (!strcmp(what, "platform")) {
+        rc = platform_cli(dir, argc, argv);
+    } else if (!strcmp(what, "login") && argc >= 5) {
+        rc = write_private(dir, "remote/host-account.json", "{\"login\":\"%s\",\"password\":\"%s\"}", argv[3], argv[4]);
+        if (!rc) printf("remote: logging in as %s (see ycode remote status)\n", argv[3]);
+    } else if (!strcmp(what, "password") && argc >= 4) {
+        rc = request(dir, yc_printf("{\"op\":\"password\",\"value\":\"%s\"}", argv[3]), NULL);
+        if (!rc) printf("remote: pairing password set\n");
+    } else if (!strcmp(what, "pair")) {
+        int uses = 1, hours = 24;
+        const char *label = "";
+        for (int i = 3; i + 1 < argc; i++) {
+            if (!strcmp(argv[i], "--uses")) uses = atoi(argv[++i]);
+            else if (!strcmp(argv[i], "--hours")) hours = atoi(argv[++i]);
+            else if (!strcmp(argv[i], "--label")) label = argv[++i];
+        }
+        char out[512] = "";
+        rc = request(dir, yc_printf("{\"op\":\"share\",\"uses\":%d,\"ttl\":%d,\"label\":\"%s\"}", uses, hours * 3600, label), out);
+        if (!rc) printf("%s\n", out);
     } else if (!strcmp(what, "key")) {
         if (!have) { fprintf(stderr, "ycode remote: %s\n", why); rc = 1; }
         else { char hex[65]; yc_psk_hex(c.psk, hex); printf("%s\n", hex); memset(hex, 0, sizeof hex); }
     } else {
-        fprintf(stderr, "usage: ycode remote [status | enable [--port N] [--host ADDR] | disable | key]\n");
+        fprintf(stderr, "usage: ycode remote [status | enable [--port N] [--host ADDR] | disable | key | platform import|show|clear |\n"
+                        "                     login ACCOUNT PASSWORD | pair [--uses N] [--hours H] [--label T] | password TEXT]\n");
         rc = 2;
     }
     memset(&c, 0, sizeof c);

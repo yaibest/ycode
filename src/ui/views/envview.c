@@ -22,8 +22,11 @@ static struct {
     unsigned long dismissed_switch;
     char name[128], target[256];
     char dhost[256], dport[8], dkey[80];   /* a direct environment: its host, port and key (ycode remote key there) */
-    int how;                               /* 0 SSH, 1 direct */
+    int how;                               /* 0 SSH, 1 direct, 2 a platform */
+    char pair[256], plat[2048], ppass[128];   /* a platform: the pairing link (or the number), its link when new, a password */
     bool focus;
+    bool pending;                          /* a platform environment waiting for its platform to be kept */
+    double pending_at;
 } V;
 
 void ui_env_open_list(void) { V.list = true; }
@@ -172,9 +175,44 @@ static bool direct_route(char *out, size_t cap) {
 static void connect_dialog(cui_ctx *ui) {
     kit_dialog(ui, TR(env_connect_title), &V.connect, .width = 460, .description = V.how ? TR(env_direct_desc) : TR(env_connect_desc)) {
 #ifdef YCODE_NPF
-        const char *hows[2] = { TR(env_how_ssh), TR(env_how_direct) };
-        kit_segmented(ui, "env-how", hows, 2, &V.how);
+        const char *hows[3] = { TR(env_how_ssh), TR(env_how_direct), TR(env_how_platform) };
+        kit_segmented(ui, "env-how", hows, 3, &V.how);
 #endif
+        if (V.how == 2) {   /* on a platform: the host's pairing link (`ycode remote pair`), or its number and pairing password */
+            char pid[17] = "", code[32] = "";
+            unsigned long long number = 0;
+            bool link = sscanf(V.pair, "ycode://pair/%16[0-9a-f]/%llu/%31[A-Za-z0-9-]", pid, &number, code) == 3;
+            if (!link) number = strtoull(V.pair, NULL, 10);
+            bool known = false;
+            for (int i = 0; i < M.nplatforms; i++) if (link ? !strcmp(M.platforms[i].id, pid) : true) known = true;
+            cui_column(ui, .width = CUI_FILL, .gap = 8) {
+                kit_text(ui, TR(env_platform_pair), .small = true, .tone = KIT_TONE_DIM);
+                kit_input(ui, "env-pair", V.pair, sizeof V.pair, .framed = true, .autofocus = V.focus, .placeholder = "ycode://pair/\xe2\x80\xa6");
+                if (!link) {
+                    kit_text(ui, TR(env_platform_password), .small = true, .tone = KIT_TONE_DIM);
+                    kit_input(ui, "env-ppass", V.ppass, sizeof V.ppass, .framed = true, .password = true);
+                }
+                if (!known || !M.nplatforms) {
+                    kit_text(ui, TR(env_platform_link), .small = true, .tone = KIT_TONE_DIM);
+                    kit_input(ui, "env-plat", V.plat, sizeof V.plat, .framed = true, .placeholder = "ycode://platform/\xe2\x80\xa6");
+                }
+                kit_text(ui, TR(env_connect_name), .small = true, .tone = KIT_TONE_DIM);
+                kit_input(ui, "env-pname", V.name, sizeof V.name, .framed = true, .placeholder = TR(env_connect_name_hint));
+                V.focus = false;
+            }
+            bool can = number && (known || V.plat[0]) && (link || V.ppass[0]);
+            kit_dialog_footer(ui) {
+                if (kit_button(ui, "cancel", TR(common_cancel), KIT_BUTTON_NEUTRAL, true)) V.connect = false;
+                if (kit_button(ui, "go", TR(env_connect_go), KIT_BUTTON_PRIMARY, can)) {
+                    if (V.plat[0]) ui_env_add_platform(V.plat);   /* (kept first: the environment's link needs it) */
+                    if (link && known) ui_env_pair_link(V.pair, V.name);
+                    else V.pending = true;   /* its platform comes back with EV_ENVS: added then (ui_env_dialogs) */
+                    if (!V.pending) { memset(V.ppass, 0, sizeof V.ppass); V.pair[0] = 0; }
+                    V.connect = false;
+                }
+            }
+            return;
+        }
         if (V.how == 1) {   /* direct (libnpf, no platform): the host's address, its port and key (`ycode remote key` there) */
             char route[512] = "";
             bool ok = direct_route(route, sizeof route);
@@ -267,7 +305,20 @@ static void askpass_dialog(cui_ctx *ui) {
     }
 }
 
+/* a platform environment asked for before its platform was kept: added once this computer's core lists the platform */
+static void pending_platform_env(void) {
+    if (!V.pending) return;
+    if (!V.pending_at) V.pending_at = yc_now();
+    int r = ui_env_pair_link(V.pair, V.name);
+    if (r < 0 && M.nplatforms) {   /* a number and a password, on the platform just kept (the last one listed) */
+        unsigned long long number = strtoull(V.pair, NULL, 10);
+        if (number) { ui_env_add_npf(V.name[0] ? V.name : V.pair, M.platforms[M.nplatforms - 1].id, number, V.ppass); r = 1; }
+    }
+    if (r == 1 || yc_now() - V.pending_at > 10) { V.pending = false; V.pending_at = 0; memset(V.ppass, 0, sizeof V.ppass); V.pair[0] = V.plat[0] = 0; }
+}
+
 void ui_env_dialogs(cui_ctx *ui) {
+    pending_platform_env();
     if (M.askpass_seq && M.env[0]) askpass_dialog(ui);
     if (B.open && !M.core.remote) B.open = false;   /* (the environment changed meanwhile) */
     if (B.open) browse_dialog(ui);

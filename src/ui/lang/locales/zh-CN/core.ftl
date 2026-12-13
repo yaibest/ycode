@@ -28,6 +28,7 @@ core-remote-refused = 这台设备只能查看，改动没有执行。
 core-envs-full = 已经有 64 个环境了，先删掉一个。
 core-linger = 退出登录时，这台机器可能会结束 YCode 和它的 agent：在那边执行一次 "loginctl enable-linger { $a }" 就能留住它们。
 core-answered-elsewhere = 这个请求已经在另一台设备上答复了（{ $a }）。
+core-platform-bad = 这不是平台的配置或链接。
 core-db-failed = 无法打开数据库。
 core-db-newer = 你的数据是更新版本的 YCode 保存的，这个版本不去动它：不显示也不保存任何内容。请安装最新版再打开。
 core-shell-failed = 无法启动 shell。

@@ -22,11 +22,14 @@
 #include "proto/wire.h"
 #include "proto/chan.h"
 #include "core/remote/hostcfg.h"
+#include "proto/platform.h"
 #include <npf.h>
+#include <npf/module.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <uv.h>
+#include <yyjson.h>
 #ifndef _WIN32
 #include <signal.h>
 #endif
@@ -78,7 +81,7 @@ static hconn *by_channel(uint32_t ch) {
 
 /* ---- libnpf's thread ---- */
 
-static void npf_log(void *user, int level, const char *line) {
+static void host_log(void *user, int level, const char *line) {
     (void)user;
     if (level >= NPF_LEVEL_INFO) fprintf(stderr, "ycode host: npf %s\n", line);
 }
@@ -291,8 +294,11 @@ static void on_core_connected(uv_connect_t *req, int status) {
     uv_async_send(&H.wake);
 }
 
+static void platform_state(void);
+
 static void on_wake(uv_async_t *a) {
     (void)a;
+    platform_state();
     for (int i = 0; i < HOST_CONNS; i++) {
         hconn *c = &H.conns[i];
         uv_mutex_lock(&H.lock);
@@ -319,6 +325,138 @@ static void on_wake(uv_async_t *a) {
     }
 }
 
+/* ---- the platform (plan 09 step 3; ycode-platform's CONTRACT.md): a number, an owner, share codes ----
+ * The helper keeps what the core and `ycode remote` show in remote/host-status.json ({platform, number, online, owner,
+ * error}), and takes requests as files: remote/requests/<id>.req (JSON {op: "share", uses, ttl, label} or
+ * {op: "password", value}), its answer in <id>.out ({ok, code, number, link, error}). An account to log in with (the
+ * owner, whom share codes need) is remote/host-account.json ({login, password}), removed once the platform took it. */
+static struct {
+    bool on;
+    yc_platform p;
+    char status_path[1024], req_dir[1024], account_path[1024];
+    uint64_t number;
+    bool online, logging_in;
+    uint64_t owner;
+    char error[200];
+} PL;
+
+static int by_login_create(npf_t *n, char *err, size_t errcap) { (void)err; (void)errcap; n->by_login = 1; return 0; }
+/* the owner is the account logged in on this host (CONTRACT.md: a model-credential host takes the platform's owner only
+ * this way) */
+static const npf_module ycode_module = { .name = "ycode", .create = by_login_create };
+
+static void write_status(void) {
+    if (!PL.on) return;
+    char *json = yc_printf("{\"platform\":\"%s\",\"name\":\"%s\",\"number\":\"%llu\",\"online\":%s,\"owner\":\"%llu\",\"error\":\"%s\"}\n",
+                           PL.p.id, PL.p.name, (unsigned long long)PL.number, PL.online ? "true" : "false", (unsigned long long)PL.owner, PL.error);
+    yc_fs_write_atomic(PL.status_path, json, strlen(json), YC_FS_FILE_PRIVATE, NULL);
+    free(json);
+}
+
+static void on_login(void *user, int ok, const char *reply) {
+    (void)user;
+    PL.logging_in = false;
+    if (ok) { yc_fs_remove(PL.account_path, NULL); PL.error[0] = 0; }
+    else yc_snprintf(PL.error, sizeof PL.error, "login: %.150s", reply ? reply : "refused");
+    fprintf(stderr, "ycode host: account login %s\n", ok ? "taken" : "refused");
+    uv_async_send(&H.wake);
+}
+
+static void account_login(void) {
+    if (!PL.on || !PL.online || PL.logging_in) return;
+    size_t n = 0;
+    char *text = yc_fs_read(PL.account_path, 4096, &n);
+    if (!text) return;
+    PL.logging_in = true;
+    if (npf_request(H.n, "account_login", text, 1, on_login, NULL) != NPF_OK) PL.logging_in = false;
+    memset(text, 0, n);
+    free(text);
+}
+
+static void npf_event(void *user, const char *name, const char *json) {
+    (void)user;
+    if (!strcmp(name, "online") || !strcmp(name, "offline") || !strcmp(name, "enrolled") || !strcmp(name, "account") || !strcmp(name, "enroll_failed")) {
+        if (!strcmp(name, "enroll_failed")) yc_snprintf(PL.error, sizeof PL.error, "enrolment: %.150s", json ? json : "");
+        uv_async_send(&H.wake);   /* (the loop reads the node's state and writes the status) */
+    }
+}
+
+typedef struct { char id[64]; } share_req;
+static void on_share(void *user, int rc, const char *code, const npf_share_info *s) {
+    share_req *r = user;
+    (void)s;
+    char *path = yc_printf("%s/%s.out", PL.req_dir, r->id), *json;
+    if (rc == NPF_OK && code)
+        json = yc_printf("{\"ok\":true,\"code\":\"%s\",\"number\":\"%llu\",\"link\":\"ycode://pair/%s/%llu/%s\"}\n", code,
+                         (unsigned long long)PL.number, PL.p.id, (unsigned long long)PL.number, code);
+    else json = yc_printf("{\"ok\":false,\"error\":\"%s\"}\n", rc == NPF_EUNAVAIL ? "no owner: log in to an account first (ycode remote login)" :
+                          rc == NPF_ESTATE ? "not online" : rc == NPF_EBUSY ? "too many codes" : "refused");
+    yc_fs_write_atomic(path, json, strlen(json), YC_FS_FILE_PRIVATE, NULL);
+    free(json); free(path); free(r);
+}
+
+/* each second: the requests waiting (remote/requests/<id>.req) */
+static void on_requests(uv_timer_t *t) {
+    (void)t;
+    if (!PL.on) return;
+    account_login();   /* (an account written by `ycode remote login` meanwhile) */
+    uv_fs_t req;
+    if (uv_fs_scandir(NULL, &req, PL.req_dir, 0, NULL) < 0) { uv_fs_req_cleanup(&req); return; }
+    uv_dirent_t e;
+    while (uv_fs_scandir_next(&req, &e) != UV_EOF) {
+        size_t l = strlen(e.name);
+        if (l < 5 || l > 60 || strcmp(e.name + l - 4, ".req")) continue;
+        char *path = yc_printf("%s/%s", PL.req_dir, e.name);
+        size_t n = 0;
+        char *text = yc_fs_read(path, 4096, &n);
+        yc_fs_remove(path, NULL);   /* (taken: answered once) */
+        free(path);
+        yyjson_doc *d = text ? yyjson_read(text, n, 0) : NULL;
+        if (text) { memset(text, 0, n); free(text); }
+        yyjson_val *o = yyjson_doc_get_root(d);
+        const char *op = yyjson_get_str(yyjson_obj_get(o, "op"));
+        char id[64];
+        yc_snprintf(id, sizeof id, "%.*s", (int)(l - 4), e.name);
+        if (op && !strcmp(op, "share")) {
+            npf_share_opt so;
+            npf_share_opt_init(&so);
+            int uses = (int)yyjson_get_int(yyjson_obj_get(o, "uses"));
+            int64_t ttl = yyjson_get_sint(yyjson_obj_get(o, "ttl"));
+            if (uses > 0 && uses <= 100) so.uses = uses;
+            if (ttl > 0 && ttl <= 30 * 86400) so.ttl_s = ttl;
+            const char *label = yyjson_get_str(yyjson_obj_get(o, "label"));
+            so.label = label && *label ? label : NULL;
+            share_req *r = calloc(1, sizeof *r);
+            if (!r) abort();
+            yc_snprintf(r->id, sizeof r->id, "%s", id);
+            char err[200] = "";
+            int rc = npf_share_new(H.n, &so, on_share, r, err, sizeof err);
+            if (rc != NPF_OK) on_share(r, rc, NULL, NULL);
+        } else if (op && !strcmp(op, "password")) {
+            const char *v = yyjson_get_str(yyjson_obj_get(o, "value"));
+            char err[200] = "";
+            int rc = v ? npf_pairing_password_set(H.n, v, err, sizeof err) : NPF_EINVAL;
+            char *out = yc_printf("%s/%s.out", PL.req_dir, id), *json = yc_printf("{\"ok\":%s,\"error\":\"%s\"}\n", rc == NPF_OK ? "true" : "false", rc == NPF_OK ? "" : "not set (8 to 127 bytes)");
+            yc_fs_write_atomic(out, json, strlen(json), YC_FS_FILE_PRIVATE, NULL);
+            free(out); free(json);
+        }
+        yyjson_doc_free(d);
+    }
+    uv_fs_req_cleanup(&req);
+}
+
+static void platform_state(void) {
+    if (!PL.on) return;
+    npf_node_info ni;
+    if (npf_node_get(H.n, &ni) != NPF_OK) return;
+    bool changed = ni.number != PL.number || (ni.online != 0) != PL.online || ni.account_id != PL.owner;
+    PL.number = ni.number;
+    PL.online = ni.online != 0;
+    PL.owner = ni.account_id;
+    if (changed) write_status();
+    account_login();
+}
+
 /* its core gone (killed, crashed): this ends too, the port let go of (the next core starts another) */
 static int64_t parent_pid;
 static void on_parent_check(uv_timer_t *t) {
@@ -343,7 +481,23 @@ int yc_remote_host_main(void) {
     yc_host_cfg cfg;
     char why[200];
     if (!yc_host_cfg_load(H.dir, &cfg, why, sizeof why)) { fprintf(stderr, "ycode host: %s\n", why); return 2; }
-    char *npf_dir = yc_printf("%s/remote/host-npf", H.dir);
+    /* a platform imported (remote/platform.json, `ycode remote platform import`): this node on it, else direct only */
+    char *ppath = yc_printf("%s/remote/platform.json", H.dir);
+    size_t pn = 0;
+    char *ptext = yc_fs_read(ppath, YC_PLATFORM_MAX, &pn);
+    free(ppath);
+    const char *pwhy = NULL;
+    PL.on = ptext && yc_platform_parse(ptext, pn, &PL.p, &pwhy) && PL.p.model_cred[0];
+    if (ptext && !PL.on) fprintf(stderr, "ycode host: remote/platform.json not used: %s\n", pwhy ? pwhy : "no model credential");
+    free(ptext);
+    char *npf_dir = yc_printf("%s/remote/%s", H.dir, PL.on ? "host-node" : "host-npf");
+    if (PL.on) {
+        yc_snprintf(PL.status_path, sizeof PL.status_path, "%s/remote/host-status.json", H.dir);
+        yc_snprintf(PL.req_dir, sizeof PL.req_dir, "%s/remote/requests", H.dir);
+        yc_snprintf(PL.account_path, sizeof PL.account_path, "%s/remote/host-account.json", H.dir);
+        yc_fs_mkdirs(PL.req_dir, YC_FS_PRIVATE, NULL);
+        npf_register_module(&ycode_module);
+    }
     yc_fs_mkdirs(npf_dir, YC_FS_PRIVATE, NULL);
     uv_mutex_init(&H.lock);
     uv_async_init(H.loop, &H.wake, on_wake);
@@ -359,23 +513,34 @@ int yc_remote_host_main(void) {
 
     npf_callbacks cb;
     npf_callbacks_init(&cb);
-    cb.log = npf_log;
+    cb.log = host_log;
     cb.session = on_session;
     cb.service_request = on_service_request;
     cb.channel_data = on_channel_data;
     cb.channel_writable = on_channel_writable;
     cb.channel_closed = on_channel_closed;
+    cb.event = npf_event;
     npf_setup su;
     npf_setup_init(&su);
     su.direct_host = cfg.direct_host[0] ? cfg.direct_host : NULL;
     su.direct_port = (uint16_t)cfg.direct_port;
     su.direct_psk = cfg.psk;
     su.no_hosted_trust = 1;   /* the platform signs nothing that lets anyone in (remote.md "身份和认证") */
+    if (PL.on) {   /* CONTRACT.md 2: the platform's roots and list, the model credential (a number at the first start) */
+        su.roots = (const uint8_t (*)[32])PL.p.roots;
+        su.nroots = PL.p.nroots;
+        su.serverlist = PL.p.serverlist;
+        su.serverlist_len = PL.p.serverlist_len;
+        su.model_cred = PL.p.model_cred;
+        su.model = "ycode";
+        su.machine_peers = 1;   /* devices without accounts: let in by their key once paired */
+    }
     npf_options o;
     npf_options_init(&o);
     o.setup = &su;
     o.data_dir = npf_dir;
-    o.role = NPF_ROLE_DIRECT;
+    o.role = PL.on ? NPF_ROLE_NODE : NPF_ROLE_DIRECT;
+    o.overrides = PL.on ? "remote_admin = off\n" : NULL;   /* no remote administration (remote.md) */
     o.log_level = getenv("YCODE_NPF_DEBUG") ? NPF_LEVEL_DEBUG : NPF_LEVEL_WARN;
     o.cb = &cb;
     o.app_name = "ycode";
@@ -397,10 +562,19 @@ int yc_remote_host_main(void) {
     if (npf_resource_put(H.n, &r, err, sizeof err) != NPF_OK) { fprintf(stderr, "ycode host: publishing: %s\n", err); npf_destroy(H.n); free(npf_dir); return 2; }
     if (npf_start(H.n) != NPF_OK) { fprintf(stderr, "ycode host: libnpf did not start\n"); npf_destroy(H.n); free(npf_dir); return 2; }
     fprintf(stderr, "ycode host: listening for direct connections on %s:%d\n", cfg.direct_host[0] ? cfg.direct_host : "*", cfg.direct_port);
+    static uv_timer_t req_timer;
+    uv_timer_init(H.loop, &req_timer);
+    if (PL.on) {
+        fprintf(stderr, "ycode host: on the platform %s (%s)\n", PL.p.name, PL.p.id);
+        write_status();
+        uv_timer_start(&req_timer, on_requests, 1000, 1000);
+        uv_unref((uv_handle_t *)&req_timer);
+    }
     memset(&cfg, 0, sizeof cfg);   /* (the key is libnpf's now) */
     uv_run(H.loop, UV_RUN_DEFAULT);
     npf_stop(H.n);
     npf_destroy(H.n);
+    if (PL.on) { PL.online = false; write_status(); yc_platform_free(&PL.p); }
     free(npf_dir);
     free(H.endpoint);
     free(H.dir);

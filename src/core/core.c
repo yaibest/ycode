@@ -2216,7 +2216,10 @@ static void handle(yc_msg *m) {
         break;
     case CMD_UI_STATE_GET: yc_envs_ui_state(m->s2); break;
     case CMD_ENV: yc_envs_command(m->i1, m->s1, m->s2, m->s3); break;
-    case CMD_REMOTE: yc_remote_host_command(m->i1, m->i2); break;
+    case CMD_REMOTE:
+        if (m->i1 == YC_REMOTE_SHARE || m->i1 == YC_REMOTE_PLATFORM) yc_remote_host_text(m->i1, m->s1);
+        else yc_remote_host_command(m->i1, m->i2);
+        break;
     case CMD_DEVICE: yc_devices_command(m->i1, m->s1, m->i2); break;   /* `ycode remote enable / disable`: host.json changed */
     case CMD_QUIT: if (m->from && !CORE.quitting) yc_clients_bye(); cmd_quit(); break;   /* a client's: every client goes */
     case CMD_RAISE: yc_clients_raise(m->from, m->s1); break;

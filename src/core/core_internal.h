@@ -1082,6 +1082,7 @@ void yc_clients_device_scope(const char *key, int scope);
 void yc_clients_device_drop(const char *key);
 int yc_clients_remote_count(void);
 void yc_remote_host_command(int op, int port);   /* CMD_REMOTE */
+void yc_remote_host_text(int op, const char *s1);   /* CMD_REMOTE SHARE, PLATFORM */
 void yc_remote_host_init(void);            /* remote/hostrun.c: a core of its own process: remote/host.json read, its helper started */
 void yc_remote_host_apply(void);           /* ... read again (CMD_REMOTE): the helper started or ended to match */
 void yc_remote_host_stop(void);            /* at quitting */
