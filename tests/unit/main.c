@@ -75,6 +75,7 @@ int main(void) {
     RUN(test_proc_speed);
     RUN(test_wire);
     RUN(test_wire_compact);
+    RUN(test_wire_zstd);
     RUN(test_linediff);
     RUN(test_tooldetail);
     RUN(test_acp_meta);

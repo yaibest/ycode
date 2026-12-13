@@ -145,3 +145,46 @@ void test_wire_compact(void) {
     yc_msg *x = NULL;
     CHECK(yc_wire_decode_compact(bad, sizeof bad, &x, &used) == -1 && !x);
 }
+
+/* zstd on a connection (proto/zc.h): a plain hello choosing compact and zstd, then compressed compact frames, read a few
+ * bytes at a time; the same frames many times cost little; bytes that are not zstd's end the stream */
+#include "proto/zc.h"
+void test_wire_zstd(void) {
+    yc_msg *h = yc_msg_new(EV_HELLO);
+    h->i1 = 1; h->seq = YC_CAP_COMPACT | YC_CAP_ZSTD; h->s1 = yc_strdup("{}");
+    size_t hn = 0;
+    char *hf = yc_wire_encode(h, &hn);
+    yc_buf stream = { 0 };
+    yc_buf_append(&stream, hf, hn);
+    yc_zc *zc = yc_zc_compressor();
+    size_t plain = 0;
+    for (int i = 0; i < 200; i++) {
+        yc_msg *a = yc_msg_new(EV_APPEND);
+        a->thread = 7; a->seq = 12; a->ver = 100 + (uint64_t)i;
+        a->s1 = yc_strdup("{\"path\":\"src/core/clients.c\",\"text\":\"the same words again\"}");
+        size_t n = 0;
+        char *f = yc_wire_encode_compact(a, &n);
+        plain += n;
+        CHECK(yc_zc_put(zc, f, n, &stream));
+        free(f);
+        yc_msg_free(a);
+    }
+    CHECK(stream.len - hn < plain / 4);   /* repeated keys and paths: a fraction */
+    yc_wire_reader rd = { 0 };
+    rd.compact_after_hello = true;
+    static yc_msg *got[256];
+    memset(got, 0, sizeof got);
+    for (size_t i = 0; i < stream.len; i += 7) CHECK(yc_wire_read(&rd, stream.p + i, stream.len - i < 7 ? stream.len - i : 7, got_one, got));
+    int n = 0;
+    while (got[n]) n++;
+    CHECK(n == 201 && got[200]->kind == EV_APPEND && got[200]->ver == 299 && rd.zd != NULL);
+    for (int i = 0; i < n; i++) yc_msg_free(got[i]);
+    const char junk[] = "not zstd at all, not at all";
+    CHECK(!yc_wire_read(&rd, junk, sizeof junk, got_one, got));
+    yc_wire_reader_free(&rd);
+    CHECK(!rd.zd);
+    yc_zc_free(zc);
+    yc_buf_free(&stream);
+    free(hf);
+    yc_msg_free(h);
+}

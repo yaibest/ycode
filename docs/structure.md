@@ -14,7 +14,7 @@
 | 终端 VT 解析 | **libghostty-vt `vt-1.0.1`**（MIT，C ABI）。`tools/build-libghostty-vt.sh` 用 `tools/` 下的 Zig 0.17.1 编译，再把头文件和 `.a` 放进 `third_party/libghostty-vt/`；CMake 只链接这个 `.a`。更早的 revision（如 `3ff6d08`）需要 Zig 0.15.2，而 Zig 0.15.2 在 macOS 26 上连 hello world 都链接不了，所以不用。**必须加 `-Dsimd=false`**：开 SIMD 会引入 C++ 的 Highway 和 simdutf；关掉后只依赖 libc。它内置 Wuffs（Apache-2.0，已接受）解码 Kitty 图片的 zlib 数据。静态库 11.6 MB（归档文件，不是链接增量）。由它负责终端状态、回滚区、Kitty 键盘和图形协议；`src/ui/term/term.c` 用 `cui_canvas` 逐格绘制。|
 | 终端里的 PNG（Kitty 图片） | **Wuffs**：直接用 `libghostty-vt.a` 里已有的那份实现。`third_party/wuffs/` 只放同一 commit 的头文件，`src/ui/term/png.c` 只包含声明。原计划用系统解码器（ImageIO、WIC），后来放弃：fuzz 发现 ImageIO 解码截断或损坏的 PNG 时会在 CoreGraphics 里泄漏，每张约 4 KB；Wuffs 为不可信输入而写，三个平台用同一套 |
 | 签名校验 | **Monocypher 4.0.3**（BSD-2-Clause / CC0，`third_party/monocypher/`，单独的 C99 目标、不开警告）：只用 Ed25519 校验和 BLAKE2b，验 minisign 签的更新清单（`core/update/manifest.c`，`docs/releasing.md`）。说明在 `third_party/monocypher/README.ycode.md` |
-| 压缩 | **zstd 1.5.7 只编解压部分**（BSD，`third_party/zstd/`，上游脚本生成的单文件 `zstddeclib.c`；单独的 C99 目标、不开警告）：用量统计读 Codex 压缩过的旧会话（`*.jsonl.zst`）。说明和更新方法在 `third_party/zstd/README.ycode.md` |
+| 压缩 | **zstd 1.5.7**（BSD，`third_party/zstd/`，上游脚本生成的单文件 `zstd.c`；单独的 C99 目标、不开警告）：用量统计读 Codex 压缩过的旧会话（`*.jsonl.zst`）；远程连接的帧压缩（第 9 批，2026-12-14 起压缩部分也编进来）。说明和更新方法在 `third_party/zstd/README.ycode.md` |
 | Git | 以子进程调用 `git` 和 `gh` CLI |
 | 界面文字（i18n） | **自己写的 Fluent 子集**（`src/ui/lang/`，照 Winc 的 winc-i18n）：文案在 `locales/<语言>/*.ftl`（en-US 是源语言，zh-CN 缺的条目显示英文），`tools/gen-i18n.py` 生成 `tr_table.c` 和 `tr_ids.h`（不要手改；改了 `.ftl` 就重新生成，`run.sh` 用 `--check` 检查）。代码里 `TR(id)` 取静态文本，`TRF`/`TRS` 代入变量（`TS` 字符串、`TN` 数字，数字参与 `[one]`/`[other]` 复数选择），`$platform` 总是可用。查找是数组下标，每帧不分配。界面上不再写英文字面量 |
 

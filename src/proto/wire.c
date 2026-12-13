@@ -1,5 +1,6 @@
 /* yc_msg frames (wire.h). */
 #include "proto/wire.h"
+#include "proto/zc.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -231,7 +232,55 @@ bool yc_wire_on(void) {
     return on == 1;
 }
 
+static bool append_raw(yc_wire_reader *r, const char *data, size_t n);
+
 bool yc_wire_read(yc_wire_reader *r, const char *data, size_t n, void (*on)(void *u, yc_msg *m), void *u) {
+    if (n && r->zd) {   /* compressed: what it decompresses to is the stream */
+        yc_buf plain = { 0 };
+        bool ok = yc_zc_take(r->zd, data, n, &plain, (size_t)YC_WIRE_MAX + 64);
+        r->zin += n;
+        r->zout += plain.len;
+        ok = ok && append_raw(r, plain.p, plain.len);
+        yc_buf_free(&plain);
+        if (!ok) return false;
+        n = 0;
+    }
+    if (n && !append_raw(r, data, n)) return false;
+    size_t at = 0;
+    for (;;) {
+        yc_msg *m = NULL;
+        size_t used = 0;
+        int got = r->compact ? yc_wire_decode_compact(r->p + at, r->len - at, &m, &used) : yc_wire_decode(r->p + at, r->len - at, &m, &used);
+        if (got < 0) return false;
+        if (got == 0) break;
+        at += used;
+        bool hello = m->kind == EV_HELLO && r->compact_after_hello;
+        int caps = m->seq;
+        on(u, m);
+        if (hello && (caps & YC_CAP_COMPACT)) r->compact = true;   /* (the frames after it are compact: transport.md) */
+        if (hello && (caps & YC_CAP_ZSTD) && !r->zd) {   /* the bytes after it are zstd's: those already here decompressed */
+            r->zd = yc_zc_decompressor();
+            size_t rest = r->len - at;
+            char *tail = rest ? malloc(rest) : NULL;
+            if (rest && !tail) abort();
+            if (rest) memcpy(tail, r->p + at, rest);
+            r->len = at;
+            yc_buf plain = { 0 };
+            bool ok = !rest || yc_zc_take(r->zd, tail, rest, &plain, (size_t)YC_WIRE_MAX + 64);
+            r->zin += rest;
+            r->zout += plain.len;
+            free(tail);
+            ok = ok && append_raw(r, plain.p, plain.len);
+            yc_buf_free(&plain);
+            if (!ok) return false;
+        }
+    }
+    if (at) { memmove(r->p, r->p + at, r->len - at); r->len -= at; }
+    if (!r->len && r->cap > (1u << 20)) { free(r->p); r->p = NULL; r->cap = 0; }   /* a big frame passed: its room goes */
+    return true;
+}
+
+static bool append_raw(yc_wire_reader *r, const char *data, size_t n) {
     if (n) {
         if (r->len + n > (size_t)YC_WIRE_MAX + 64) return false;   /* a frame cannot be this long: the peer is broken */
         if (r->len + n > r->cap) {
@@ -245,21 +294,7 @@ bool yc_wire_read(yc_wire_reader *r, const char *data, size_t n, void (*on)(void
         memcpy(r->p + r->len, data, n);
         r->len += n;
     }
-    size_t at = 0;
-    for (;;) {
-        yc_msg *m = NULL;
-        size_t used = 0;
-        int got = r->compact ? yc_wire_decode_compact(r->p + at, r->len - at, &m, &used) : yc_wire_decode(r->p + at, r->len - at, &m, &used);
-        if (got < 0) return false;
-        if (got == 0) break;
-        at += used;
-        bool hello = m->kind == EV_HELLO && (m->seq & YC_CAP_COMPACT) && r->compact_after_hello;
-        on(u, m);
-        if (hello) r->compact = true;   /* (the frames after it are compact: transport.md) */
-    }
-    if (at) { memmove(r->p, r->p + at, r->len - at); r->len -= at; }
-    if (!r->len && r->cap > (1u << 20)) { free(r->p); r->p = NULL; r->cap = 0; }   /* a big frame passed: its room goes */
     return true;
 }
 
-void yc_wire_reader_free(yc_wire_reader *r) { free(r->p); r->p = NULL; r->len = r->cap = 0; r->compact = false; }   /* (a new connection starts plain) */
+void yc_wire_reader_free(yc_wire_reader *r) { free(r->p); r->p = NULL; r->len = r->cap = 0; r->compact = false; yc_zc_free(r->zd); r->zd = NULL; }   /* (a new connection starts plain) */

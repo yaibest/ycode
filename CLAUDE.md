@@ -39,7 +39,7 @@
 | 语法高亮 | `src/syntax/`：Winc 的 winc-syntax 翻译成的 C，和 Winc 原版（`ad6d8bf`）做差分测试，必须零差异。不用 tree-sitter |
 | 终端 VT 解析 | libghostty-vt（必须 `-Dsimd=false`，否则引入 C++） |
 | 图片解码 | `libghostty-vt.a` 里的 Wuffs，三个平台同一套；不用系统解码器 |
-| 解压 | zstd 只用解压部分（BSD；读 Codex 的 `.jsonl.zst`） |
+| 压缩 | zstd（BSD；读 Codex 的 `.jsonl.zst`；远程连接的帧压缩，2026-12-14 起编进压缩部分） |
 | 更新的签名校验 | Monocypher（BSD-2-Clause / CC0，Ed25519 和 BLAKE2b；验 minisign 签的更新清单） |
 | HTTP（出站） | 只有 core 发（`core/net/`，2026-12-11）：macOS NSURLSession、Windows WinHTTP、Linux 的 `curl` 子进程；系统的代理和证书，不自带 TLS。WebSocket 同前两者，Linux 推后（`docs/design/os/network.md`） |
 | Git | 以子进程调用 `git` 和 `gh` |

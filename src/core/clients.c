@@ -15,6 +15,7 @@
 #include "proto/route.h"
 #include "proto/wire.h"
 #include "proto/hold.h"
+#include "proto/zc.h"
 #include "core/res.h"
 #include "os/daemon.h"
 #include <stdio.h>
@@ -101,6 +102,8 @@ typedef struct conn {
     yc_hold hold;          /* a remote one's events past its budget, merged */
     int notifier;          /* EV_NOTIFIER's i1 last sent to it, -1 none yet */
     bool compact;          /* its frames in the compact form (proto/wire.h), from after its EV_HELLO chose YC_CAP_COMPACT */
+    yc_zc *zc;             /* its frames compressed (proto/zc.h), from after its EV_HELLO chose YC_CAP_ZSTD */
+    size_t z_in, z_out;    /* bytes before and after (metrics) */
     double last_drain;     /* when a write to it last finished (yc_now) */
     struct conn *next;
 } conn;
@@ -186,6 +189,7 @@ static void on_closed(uv_handle_t *h) {
     conn *c = h->data;
     yc_wire_reader_free(&c->rd);
     yc_hold_free(&c->hold);
+    yc_zc_free(c->zc);
     free(c);
 }
 
@@ -312,6 +316,7 @@ static void close_conn(conn *c) {
     c->closing = true;
     for (conn **pp = &conns; *pp; pp = &(*pp)->next) if (*pp == c) { *pp = c->next; break; }
     if (c->id) fprintf(stderr, "ycode core: client %u gone%s\n", c->id, c->bye || c->raise_only || CORE.quitting ? "" : " without a goodbye");
+    if (c->id && c->zc && c->z_in) fprintf(stderr, "ycode core: client %u sent %zu bytes compressed to %zu (%.0f%%)\n", c->id, c->z_in, c->z_out, 100.0 * (double)c->z_out / (double)c->z_in);
     if (c->id && !c->bye && !c->raise_only && !CORE.quitting) {   /* crashed or killed: shown when there is work it left */
         int work = yc_core_work();
         if (work) { W.lost = true; W.lost_work = work; W.sent = false; }
@@ -369,6 +374,20 @@ static void on_written(uv_write_t *w, int status) {
 }
 
 static void write_frame(conn *c, shared_frame *f) {
+    shared_frame *mine = NULL;
+    if (c->zc) {   /* compressed for it alone: its context holds what it was sent before */
+        yc_buf z = { 0 };
+        if (!yc_zc_put(c->zc, f->data, f->n, &z)) { yc_buf_free(&z); close_conn(c); return; }
+        c->z_in += f->n;
+        c->z_out += z.len;
+        mine = malloc(sizeof *mine + z.len);
+        if (!mine) abort();
+        mine->refs = 1;
+        mine->n = z.len;
+        memcpy(mine->data, z.p, z.len);
+        yc_buf_free(&z);
+        f = mine;
+    }
     wreq *r = calloc(1, sizeof *r);
     if (!r) abort();
     r->f = f;
@@ -378,7 +397,8 @@ static void write_frame(conn *c, shared_frame *f) {
     c->queued += f->n;
     if (!before) c->last_drain = yc_now();   /* (the wait for it to read starts now) */
     uv_buf_t b = uv_buf_init(f->data, (unsigned)f->n);
-    if (uv_write(&r->w, (uv_stream_t *)&c->pipe, &b, 1, on_written) != 0) { c->queued -= f->n; f->refs--; free(r); close_conn(c); return; }
+    if (uv_write(&r->w, (uv_stream_t *)&c->pipe, &b, 1, on_written) != 0) { c->queued -= f->n; f->refs--; free(r); if (mine && --mine->refs == 0) free(mine); close_conn(c); return; }
+    if (mine && --mine->refs == 0) free(mine);   /* (the write holds it) */
     if (!c->remote && before > CLIENT_SEND_MAX) { fprintf(stderr, "ycode core: client %u does not read: closed\n", c->id); close_conn(c); }
 }
 
@@ -414,9 +434,10 @@ static void deliver(yc_msg *m, uint32_t to) {
         else { if (!tried_plain) { plain = frame_of(m, false); tried_plain = true; } f = plain; }
         if (!f) continue;   /* (over YC_WIRE_MAX) */
         write_frame(c, f);
-        if (m->kind == EV_HELLO && c->remote && (m->seq & YC_CAP_COMPACT) && !c->compact) {   /* the frames after its hello */
-            c->compact = true;
-            fprintf(stderr, "ycode core: client %u: compact frames\n", c->id);
+        if (m->kind == EV_HELLO && c->remote && (m->seq & (YC_CAP_COMPACT | YC_CAP_ZSTD)) && !c->compact && !c->zc) {   /* after its hello */
+            c->compact = (m->seq & YC_CAP_COMPACT) != 0;
+            if (m->seq & YC_CAP_ZSTD) c->zc = yc_zc_compressor();
+            fprintf(stderr, "ycode core: client %u:%s%s\n", c->id, c->compact ? " compact frames" : "", c->zc ? " compressed" : "");
         }
     }
     yc_msg_free(m);
