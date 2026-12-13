@@ -764,6 +764,7 @@ static void add_next_occurrence(void) {
 }
 
 static bool editor_input(cui_ctx *ui, const cui_input_event *e);
+static void translate_selection(cui_ctx *ui);
 static unsigned long long menu_frame;   /* the frame the context menu was last built in */
 
 bool ui_editor_input(cui_ctx *ui, const cui_input_event *e) {   /* to the editor that has the keyboard */
@@ -900,7 +901,7 @@ static bool editor_input(cui_ctx *ui, const cui_input_event *e) {
     static const int ED_KEYS[] = { UI_K_SELECT_NEXT, UI_K_FOLD, UI_K_UNFOLD, UI_K_SELECT_ALL, UI_K_COPY_REFERENCE, UI_K_COPY, UI_K_CUT,
                                    UI_K_PASTE, UI_K_BOOKMARK, UI_K_BOOKMARKS, UI_K_UNDO, UI_K_REDO, UI_K_SAVE, UI_K_FORMAT, UI_K_REPLACE,
                                    UI_K_FIND, UI_K_DEFINITION, UI_K_USAGES, UI_K_NEXT_PROBLEM, UI_K_PREV_PROBLEM, UI_K_COMMENT, UI_K_RENAME, UI_K_SUGGEST,
-                                   UI_K_BLOCK_COMMENT };
+                                   UI_K_BLOCK_COMMENT, UI_K_TRANSLATE_SEL };
     int command = ui_key_match(e->mods, e->key, ED_KEYS, (int)(sizeof ED_KEYS / sizeof ED_KEYS[0]));
     if (command != UI_K_NONE && command != UI_K_SUGGEST) ed_suggest_cancel();   /* a command closes the completion list */
     switch (command) {
@@ -928,6 +929,7 @@ static bool editor_input(cui_ctx *ui, const cui_input_event *e) {
     case UI_K_PREV_PROBLEM: problem_step(-1); return true;
     case UI_K_COMMENT: toggle_comment(); return true;
     case UI_K_BLOCK_COMMENT: ed_block_comment(); return true;
+    case UI_K_TRANSLATE_SEL: if (!has_selection()) return false; translate_selection(ui); return true;
     default: break;
     }
     switch (e->key) {
@@ -1363,7 +1365,18 @@ static bool want_focus;
 
 static void toggle_comment(void);
 static void copy_selection(bool cut);
-static bool frame_idle;   /* drawing a pane without the focus: no jumps, no keyboard */
+static bool frame_idle;
+static cui_rect caret_seen;   /* where the caret was drawn last (window coordinates): a selection's translation by it */
+
+/* translation-select.md SL1: the selection (the main one) translated in a popover by the caret */
+static void translate_selection(cui_ctx *ui) {
+    if (!has_selection()) return;
+    size_t lo = D.caret < D.anchor ? D.caret : D.anchor, hi = D.caret < D.anchor ? D.anchor : D.caret;
+    size_t n = hi - lo > YC_SELTR_IN + 4 ? YC_SELTR_IN + 4 : hi - lo;   /* (a few bytes more: it knows it was cut, at a character) */
+    char *s = yc_text_dup(D.text, lo, n);
+    ui_seltr_open(ui, s, n, caret_seen);
+    free(s);
+}   /* drawing a pane without the focus: no jumps, no keyboard */
 
 /* the selection, with its file and lines, into a thread's composer (design 6): the selected thread
  * when it is on the file's folder, else the folder's newest; then that thread's tab (C: its page) */
@@ -1681,7 +1694,8 @@ static void editor_frame(cui_ctx *ui) {
         yc_snprintf(e.preedit, sizeof e.preedit, "%s", cui_preedit_text(ui, &pc));
         yc_snprintf(e.ghost, sizeof e.ghost, "%s", e.preedit[0] ? "" : D.ghost);
         float cy = D.area.y + (float)((double)row_of(caret_line) * lh - D.sy);
-        cui_set_text_input_rect(ui, (cui_rect){ D.area.x + gutter + UI_TEXT_PAD + e.caret_x - (float)D.sx, cy, 2, lh });
+        caret_seen = (cui_rect){ D.area.x + gutter + UI_TEXT_PAD + e.caret_x - (float)D.sx, cy, 2, lh };
+        cui_set_text_input_rect(ui, caret_seen);
     }
 
     if (D.was_focused && !frame_idle && !e.ghost[0] && !e.preedit[0] && !has_selection() && !D.nex &&
@@ -1869,6 +1883,7 @@ static void editor_frame(cui_ctx *ui) {
             if (kit_menu_item(ui, TR(cmd_copy_reference), .keys = UI_K_COPY_REFERENCE)) copy_reference();
             kit_menu_separator(ui);
             if (kit_menu_item(ui, TR(editor_ask), .disabled = !has_selection())) ask_agent();
+            if (kit_menu_item(ui, TR(cmd_translate_selection), .keys = UI_K_TRANSLATE_SEL, .disabled = !has_selection())) translate_selection(ui);
             if (kit_menu_item(ui, TR(cmd_comment), .keys = UI_K_COMMENT, .disabled = !editable)) toggle_comment();
             bool blocks = D.lang && D.lang->block_comments && D.lang->block_comments[0].open;
             if (kit_menu_item(ui, TR(cmd_block_comment), .keys = UI_K_BLOCK_COMMENT, .disabled = !editable || !blocks)) ed_block_comment();

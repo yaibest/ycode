@@ -94,6 +94,7 @@ static const provider PROVIDERS[] = {
     { RK_TRANSLATION, YC_LANE_DB, false, yc_res_translation, yc_res_translation_now, WATCH_NONE, ID_THREAD, 0 },
     { RK_TRANSLATIONS, YC_LANE_DB, false, yc_res_translations, NULL, WATCH_NONE, ID_THREAD, 0 },
     { RK_UPDATE, YC_LANE_IO, false, NULL, yc_res_update_now, WATCH_NONE, ID_NONE, 0 },
+    { RK_TEXT_TRANSLATION, YC_LANE_IO, false, NULL, yc_res_seltr_now, WATCH_NONE, ID_NONE, 0 },   /* agent/seltr.c: in memory */
     { RK_PROMPTS, YC_LANE_DB, false, yc_res_prompts, NULL, WATCH_NONE, ID_NONE, 0 },   /* Up in the composer (state.c) */   /* update/update.c: in memory */        /* batch 13 (usage/quota.c): in memory; invalidated as answers come */   /* S6 (fs/themes.c: its own watch) */   /* a bot's automations and runs (bot/auto.c) */
 };
 
@@ -796,6 +797,16 @@ char *yc_res_stats_now(yc_rkey key, size_t *n, char **err) {
     int qp;
     yc_quota_get_stats(&qa, &qf, &qp);
     yc_snprintf(line, sizeof line, "quota\t%lu\t%lu\t%d\n", qa, qf, qp);
+    yc_buf_puts(&b, line);
+    yc_textjob_stats ts;   /* the text jobs (translations, commit messages): their lanes, CLI and direct */
+    yc_textjob_get_stats(&ts);
+    yc_snprintf(line, sizeof line, "textjob\t%lu\t%lu\t%lu\t%lu\t%lu\t%d\t%d\t%d\t%d\n", ts.started, ts.done, ts.failed, ts.cancelled,
+                ts.refused, ts.running, ts.running_http, ts.waiting, ts.waiting_peak);
+    yc_buf_puts(&b, line);
+    yc_seltr_stats ss;   /* translation-select.md SL3: the selections' cache */
+    yc_seltr_get_stats(&ss);
+    yc_snprintf(line, sizeof line, "seltr\t%lu\t%lu\t%lu\t%lu\t%lu\t%lu\t%lu\t%d\t%zu\n", ss.started, ss.done, ss.failed, ss.cancelled,
+                ss.reused, ss.refused, ss.evicted, ss.entries, ss.bytes);
     yc_buf_puts(&b, line);
     yc_net_stats ns;   /* docs/design/os/network.md: the network host */
     yc_net_get_stats(&ns);

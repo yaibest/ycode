@@ -2432,6 +2432,17 @@ if grep -q "selftest: translate text=1 running=1 closed=1 reopened=1 flags=1 sto
    && grep -q "selftest: translate kept=1 jobs=3" <<<"$out2" && grep -q "selftest: passed" <<<"$out2" && ! grep -q Sanitizer <<<"$out$out2"
 then echo "ok    a reply translated: streamed, kept, stopped, failed"
 else echo "FAIL  reply translation"; grep "selftest: translate\|Sanitizer\|gave up" <<<"$out$out2" | head -4; keep_out $LINENO; fail=1; fi
+# docs/design/agent/translation-select.md SL8: a selection translated in a popover by mock Claude (a text job): a real drag and
+# its "Translate", the same text again from the cache (no new job), a slow one closed while it runs, a failing one's error
+# (shots seltr-open, seltr-error); the core's counts (RK_STATS' seltr, textjob)
+fresh
+run "a base for the selections translated"
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_SELTRANSLATE=1 "$BIN" 2>&1)
+if grep -q "selftest: seltr sel=1 text=1 cached=1 stopped=1 failed=1 stats=1 jobs=3" <<<"$out" && grep -q "selftest: passed" <<<"$out" \
+   && ! grep -q Sanitizer <<<"$out"
+then echo "ok    a selection translated: the bar's button, the cache, closed while running, failed"
+else echo "FAIL  selection translation"; grep "selftest: seltr\|Sanitizer\|gave up" <<<"$out" | head -4; keep_out $LINENO; fail=1; fi
 # docs/design/agent/translation-send.md TS9: the person's messages translated by mock Claude before mock Claude gets them
 # (streamed, the agent given the translation), English as written, a slow one stopped and tried again with one held behind
 # it, a failing one sent as written, one steered in translated first (shots send-done-open, send-translating, send-failed,

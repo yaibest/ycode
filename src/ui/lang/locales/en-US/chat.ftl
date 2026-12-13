@@ -323,6 +323,12 @@ chat-translation-head = Translation · { $lang }
 chat-translate-failed = The translation failed
 chat-translate-retry = Try again
 chat-translate-cut = The reply is long: only its beginning was translated.
+# a selection translated in a popover (translation-select.md)
+seltr-cut = The selection is long: only its first 8 KB were translated.
+seltr-sent = Sent to { $name }
+seltr-sent-host = Sent to { $name } ({ $host })
+seltr-confirm = The selected text will be sent to { $name } ({ $host }) to be translated. Text in the editor or a terminal may hold keys or code you keep to yourself.
+seltr-confirm-yes = Translate
 # a message of yours translated before it was sent (docs/design/agent/translation-send.md)
 chat-sent-translating = Translating into { $lang }…
 chat-sent-translated = Sent in { $lang }

@@ -43,6 +43,7 @@
  *     direct.c        "test direct" (CMD_DIRECT_TEST): an endpoint asked once through core/llm, what it found in direct.json
  *     textparse.c     those CLIs' messages read, the translation's prompt (pure: fuzz_textjob)
  *     translate.c     a reply translated (docs/design/agent/translation.md): CMD_TRANSLATE, RK_TRANSLATION(S), the table
+ *     seltr.c         a selection translated (translation-select.md): CMD_TRANSLATE_TEXT, RK_TEXT_TRANSLATION, an LRU in memory
  *     sendtr.c        a message of the person's translated before it is sent (translation-send.md): its item's detail
  *   clients.c         the clients and where each event goes (proto/route.h): in process, one; a core process's
  *                     connections, and the tray in the resident process (batch 11); EV_CLIENTS, EV_RAISE, EV_BYE
@@ -723,8 +724,9 @@ void yc_direct_load(void);
 void yc_direct_test(const char *id);
 
 /* ---- text jobs (agent/textjob.c; docs/design/agent/translation.md TR2): an agent CLI asked once, nothing kept by it ---- */
-#define YC_TEXTJOB_RUNNING 2          /* at once; more wait */
-#define YC_TEXTJOB_QUEUE 16           /* waiting; past it yc_textjob_start refuses (0) */
+#define YC_TEXTJOB_RUNNING 3          /* CLI ones at once (a process each, Node's for Claude); more wait */
+#define YC_TEXTJOB_RUNNING_HTTP 6     /* asked directly at once (a request each; core/net's YC_NET_PER_HOST); more wait */
+#define YC_TEXTJOB_QUEUE 32           /* waiting; past it yc_textjob_start refuses (0) */
 #define YC_TEXTJOB_SECONDS 120.0      /* each one's deadline: past it ended, its process group with it */
 #define YC_TEXTJOB_OUT (128u << 10)   /* its answer's bytes when the caller gives none; past it cut (at a character) and ended */
 enum { YC_TEXTJOB_DELTA, YC_TEXTJOB_DONE, YC_TEXTJOB_FAILED };
@@ -738,6 +740,7 @@ typedef struct {
     const char *prompt;    /* the one message */
     const char *folder;    /* the empty folder it runs in: <data dir>/agents/<folder> */
     size_t max_out;        /* 0: YC_TEXTJOB_OUT */
+    bool urgent;           /* someone waits for it (a selection's): ahead of the waiting ones that are not */
 } yc_textjob_req;
 uint64_t yc_textjob_start(const yc_textjob_req *r, yc_textjob_fn fn, void *u);   /* its id; 0 refused (queue full, not such an agent) */
 void yc_textjob_cancel(uint64_t id);   /* its process ended; fn not called again */
@@ -750,7 +753,7 @@ void yc_textjob_usage_direct(const char *agent, const char *model, uint64_t in, 
 char *yc_textjob_default_effort(const yc_agent *a, const char *model);   /* the model's lowest level, else "low" */
 typedef struct {
     unsigned long started, done, failed, cancelled, timeouts, refused;
-    int running, waiting, waiting_peak;
+    int running, running_http, waiting, waiting_peak;   /* running: all; running_http: of them asked directly */
     uint64_t bytes_in, bytes_out, tokens_in, tokens_out;
 } yc_textjob_stats;
 void yc_textjob_get_stats(yc_textjob_stats *out);
@@ -766,6 +769,16 @@ void yc_translate_thread_gone(int64_t thread);       /* its jobs stopped (its ro
 void yc_translate_items_gone(int64_t thread, int seq);   /* items from seq on removed (a revert): their translations too */
 void yc_translate_shutdown(void);
 char *yc_res_translation_now(yc_rkey key, size_t *n, char **err);   /* RK_TRANSLATION: a job's, in memory */
+/* ---- a selection translated (agent/seltr.c; translation-select.md SL3, SL5) ---- */
+#define YC_SELTR_RUNNING 4                 /* at once; another asked meanwhile fails "busy" */
+#define YC_SELTR_CACHE 32                  /* entries (running and done); past it the least recently used done one goes */
+#define YC_SELTR_CACHE_BYTES (256u << 10)  /* the done ones' text together; past it the least recently used go */
+#define YC_SELTR_OUT (32u << 10)           /* a translation's bytes; past it cut (textjob.c) and marked */
+typedef struct { unsigned long started, done, failed, cancelled, reused, refused, evicted; int entries; size_t bytes; } yc_seltr_stats;
+void yc_seltr_cmd(const yc_msg *m);        /* CMD_TRANSLATE_TEXT */
+char *yc_res_seltr_now(yc_rkey key, size_t *n, char **err);   /* RK_TEXT_TRANSLATION */
+void yc_seltr_get_stats(yc_seltr_stats *out);
+void yc_seltr_shutdown(void);
 char *yc_translate_prompt(const char *lang, const char *text, size_t n, bool *cut);   /* the message (agent/textparse.c: pure) */
 const char *yc_translate_system(void);
 uint64_t yc_translate_hash(const char *text, size_t n);   /* FNV-1a 64 */

@@ -61,6 +61,7 @@ cmd-settings = Open the settings
 cmd-zoom-in = Make the interface larger
 cmd-zoom-out = Make the interface smaller
 cmd-zoom-reset = Interface at actual size
+cmd-translate-selection = Translate the selection
 cmd-usage = Usage statistics
 cmd-light = Appearance: light
 cmd-dark = Appearance: dark

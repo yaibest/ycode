@@ -251,6 +251,11 @@ chat-translation-head = 译文 · { $lang }
 chat-translate-failed = 翻译失败
 chat-translate-retry = 重试
 chat-translate-cut = 原文过长，只翻译了前面一部分。
+seltr-cut = 选中的内容过长，只翻译了前 8 KB。
+seltr-sent = 已发给 { $name }
+seltr-sent-host = 已发给 { $name }（{ $host }）
+seltr-confirm = 选中的文字会发给 { $name }（{ $host }）翻译。编辑器和终端里的内容可能含有密钥或不对外的代码。
+seltr-confirm-yes = 翻译
 # 发送前翻译你的消息（docs/design/agent/translation-send.md）
 chat-sent-translating = 正在译为{ $lang }…
 chat-sent-translated = 已译为{ $lang }发出

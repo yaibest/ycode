@@ -2696,6 +2696,122 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             #undef TR_FIND
             break;
         }
+        if (getenv("YCODE_SELFTEST_SELTRANSLATE") && yc_now() - S.step_t > 1.5) {
+            /* docs/design/agent/translation-select.md SL8: a selection translated by mock Claude (a text job) in a popover. A real
+             * drag over a reply and its "Translate" (shot seltr-open); closed, the same text again: from the cache, no new job;
+             * a slow one closed while it runs (the core's cancelled count); a failing one's error (shot seltr-error); RK_STATS'
+             * seltr and textjob lines */
+            static int phase, sel_ok, text_ok, cached_ok, stopped_ok, failed_ok, njobs_first;
+            static int64_t th;
+            static double at;
+            static float x0, y0, x1, y1;
+            static char sel_copy[512];
+            ui_thread *cur = model_thread(M.selected);
+            const char *dd = getenv("YCODE_DATA_DIR");
+            char *jobs_path = yc_printf("%s/mock-claude-text", dd ? dd : ".");
+            size_t jl = 0;
+            char *jobs = yc_read_file(jobs_path, 1 << 20, &jl);
+            free(jobs_path);
+            int njobs = 0;
+            for (size_t i = 0; jobs && i < jl; i++) njobs += jobs[i] == '\n';
+            free(jobs);
+            const char *text = NULL;
+            bool confirm = false;
+            int st = ui_seltr_test_state(&text, &confirm);
+            if (phase == 0) {
+                if (!cur) break;
+                ui_pref_set_text(PREF_TEXT_TR_AGENT, "mock-claude");
+                ui_pref_set_text(PREF_TEXT_TR_LANG, NULL);
+                ui_cmd(CMD_NEW_THREAD, cur->project, 0, "mock-claude", "echo: Selected words to translate here", 0, 0);
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {   /* the reply there, settled: dragged over */
+                th = 0;
+                for (int i = 0; i < M.nthreads && !th; i++) if (M.threads[i]->title && strstr(M.threads[i]->title, "Selected words")) th = M.threads[i]->id;
+                ui_thread *x = th ? model_thread(th) : NULL;
+                if (x && M.selected != th) ui_select_thread(th);
+                int reply = 0;
+                for (int i = 0; x && !ui_thread_busy(x) && i < x->nitems; i++) if (x->items[i].kind == IT_TEXT && x->items[i].text.len) reply = x->items[i].seq;
+                float iy = 0, ih = 0;
+                bool placed = reply && ui_chat_test_item_y(th, reply, &iy, &ih);
+                if (STILL_WAITING(!placed || ih < 8, at, 20)) break;
+                if (yc_now() - at < 1.0) break;
+                cui_rect tx, bt;
+                ui_chat_test_quote_rects(&tx, &bt);
+                x0 = tx.x + 2; y0 = iy + 4; x1 = tx.x + tx.w - 4; y1 = iy + ih - 4;
+                cui_input_mouse_move(ui, x0, y0); phase = 2; break;
+            }
+            if (phase == 2) { cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true); phase = 3; break; }
+            if (phase >= 3 && phase < 9) { float k = (float)(phase - 2) / 6; cui_input_mouse_move(ui, x0 + (x1 - x0) * k, y0 + (y1 - y0) * k); phase++; break; }
+            if (phase == 9) { cui_input_mouse_button(ui, CUI_MOUSE_LEFT, false); at = yc_now(); phase = 10; break; }
+            if (phase == 10) {   /* the bar under it: its second button, Translate */
+                cui_rect tx, bt;
+                bool btn = ui_chat_test_quote_rects(&tx, &bt);
+                if (STILL_WAITING(!btn, at, 3)) break;
+                sel_ok = strstr(ui_chat_test_selection(), "Selected words") != NULL;
+                yc_snprintf(sel_copy, sizeof sel_copy, "%s", ui_chat_test_selection());   /* (asked again below: the same bytes) */
+                cui_input_mouse_move(ui, bt.x + bt.w - 12, bt.y + bt.h / 2); phase = 11; break;
+            }
+            if (phase == 11) { cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true); phase = 12; break; }
+            if (phase == 12) { cui_input_mouse_button(ui, CUI_MOUSE_LEFT, false); at = yc_now(); phase = 13; break; }
+            if (phase == 13) {
+                if (STILL_WAITING(st != UI_TRS_DONE || !text, at, 20)) break;
+                text_ok = text && strstr(text, "] Selected words to translate here") != NULL;
+                if (yc_now() - at < 0.5) break;
+                shot("seltr-open");
+                njobs_first = njobs;
+                phase = 14; break;
+            }
+            if (S.shot_pending) break;
+            if (phase == 14) { ui_seltr_test_close(ui); at = yc_now(); phase = 15; break; }
+            if (phase == 15) {   /* the same text again: the cache's */
+                if (yc_now() - at < 0.3) break;
+                ui_seltr_open(ui, sel_copy, strlen(sel_copy), (cui_rect){ 200, 200, 1, 16 });
+                at = yc_now(); phase = 16; break;
+            }
+            if (phase == 16) {
+                if (STILL_WAITING(st != UI_TRS_DONE, at, 5)) break;
+                if (yc_now() - at < 0.5) break;
+                cached_ok = njobs == njobs_first;
+                ui_seltr_open(ui, "MOCK-SLOW a long one, closed while it runs", 42, (cui_rect){ 200, 200, 1, 16 });
+                at = yc_now(); phase = 17; break;
+            }
+            if (phase == 17) {   /* a piece in: closed (as Esc) */
+                if (STILL_WAITING(st != UI_TRS_RUNNING || !text || !*text, at, 10)) break;
+                ui_seltr_test_close(ui);
+                at = yc_now(); phase = 18; break;
+            }
+            if (phase == 18) {
+                if (yc_now() - at < 0.5) break;
+                stopped_ok = st == -1;
+                ui_seltr_open(ui, "MOCK-FAIL this one", 18, (cui_rect){ 200, 200, 1, 16 });
+                at = yc_now(); phase = 19; break;
+            }
+            if (phase == 19) {
+                if (STILL_WAITING(st != UI_TRS_ERROR, at, 10)) break;
+                failed_ok = 1;
+                if (yc_now() - at < 0.5) break;
+                shot("seltr-error");
+                phase = 20; break;
+            }
+            if (phase == 20) { ui_seltr_test_close(ui); at = yc_now(); phase = 21; break; }
+            if (phase == 21) {   /* the core's counts (RK_STATS: as of its first subscription, now) */
+                const ui_res *sr = ui_res_use((yc_rkey){ RK_STATS, 0, 0, NULL }, YC_PRIO_VISIBLE);
+                if (STILL_WAITING(sr->state != RS_READY, at, 5)) break;
+                const char *ln = sr->blob ? strstr(sr->blob, "seltr\t") : NULL;
+                unsigned long started = 0, done = 0, failed = 0, cancelled = 0, reused = 0;
+                if (ln) sscanf(ln, "seltr\t%lu\t%lu\t%lu\t%lu\t%lu", &started, &done, &failed, &cancelled, &reused);
+                bool lanes = sr->blob && strstr(sr->blob, "textjob\t") != NULL;
+                stopped_ok = stopped_ok && cancelled >= 1;
+                fprintf(stderr, "selftest: seltr sel=%d text=%d cached=%d stopped=%d failed=%d stats=%d jobs=%d\n", sel_ok, text_ok, cached_ok,
+                        stopped_ok, failed_ok, ln && started == 3 && done == 1 && failed == 1 && reused == 1 && lanes, njobs);
+                if (!ln || started != 3) fprintf(stderr, "selftest: seltr stats %.*s\n", ln ? (int)strcspn(ln, "\n") : 0, ln ? ln : "");
+                clear_env("YCODE_SELFTEST_SELTRANSLATE");
+                S.step_t = yc_now() - 1.6;
+                break;
+            }
+            break;
+        }
         if (getenv("YCODE_SELFTEST_TRANSLATE_SEND") && yc_now() - S.step_t > 1.5) {
             /* docs/design/agent/translation-send.md TS9: the person's messages translated by mock Claude (a text job) before mock
              * Claude gets them: the translation streamed and the agent given it (shot send-done-open); English goes as written; a
