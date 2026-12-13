@@ -468,6 +468,20 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             fprintf(stderr, "selftest: envswitch remote up=1 other_project=%d tabs=%d home=%s machine=%s\n", other, M.ntabs, M.core.home ? M.core.home : "-", M.core.machine);
             if (!other || M.ntabs) { shot("envswitch-fail"); next(99); return; }
             yc_snprintf(remote_env, sizeof remote_env, "%s", M.env);
+            ui_add_project();   /* on a remote one: that machine's folders (RK_BROWSE), not this computer's picker */
+            const char *slash = strrchr(M.projects[0].path, '/');
+            char parent[1024];
+            yc_snprintf(parent, sizeof parent, "%.*s", slash ? (int)(slash - M.projects[0].path) : 0, M.projects[0].path);
+            ui_env_browse_test(parent, true);
+            phase = 21; at = yc_now();
+        } else if (phase == 21) {
+            const ui_res *br = ui_res_peek((yc_rkey){ RK_BROWSE, 0, 0, NULL });
+            (void)br;
+            if (yc_now() - at < 1.2) return;
+            shot("envswitch-browse");
+            phase = 22;
+        } else if (phase == 22 && !S.shot_pending) {
+            ui_env_browse_test(NULL, false);
             ui_tab_open_file(M.projects[0].root, "REMOTE.md", false);
             phase = 3; at = yc_now();
         } else if (phase == 3 && yc_now() - at > 1.5) {

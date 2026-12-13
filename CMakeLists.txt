@@ -116,7 +116,7 @@ set(YC_CORE
     src/core/bot/bot.c src/core/bot/botfiles.c src/core/bot/auto.c src/core/bot/memlines.c src/core/bot/memory.c src/core/bot/ch_telegram.c src/core/bot/chanhost.c src/core/bot/botchan.c
     src/core/fs/files.c src/core/fs/watch.c src/core/fs/backup.c src/core/fs/themes.c src/core/fs/syntaxes.c src/core/fs/attach.c src/core/fs/search.c src/core/fs/format.c src/core/fs/formatters.c src/core/fs/checkers.c src/core/fs/refs.c src/core/fs/perms.c
     src/core/term/termhost.c src/core/term/runconfig.c
-    src/core/remote/bridge.c src/core/remote/envs.c
+    src/core/remote/bridge.c src/core/remote/envs.c src/core/remote/browse.c
     src/core/update/manifest.c src/core/update/update.c
     src/core/net/net.c src/core/net/sse.c src/core/net/ws.c
     src/core/llm/llm.c src/core/llm/llm_codec.c src/core/llm/llm_chat.c src/core/llm/llm_messages.c src/core/llm/llm_quirks.c)

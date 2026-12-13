@@ -135,7 +135,15 @@ void ui_trust_then_import(const char *folder, const char *file, const char *agen
     D.trust_open = true;
 }
 
+/* a folder chosen (this computer's picker, or a remote environment's browser: envview.c): its trust asked first */
+void ui_add_project_path(const char *path) {
+    yc_snprintf(D.trust_path, sizeof D.trust_path, "%s", path);
+    yc_replace(&D.trust_import.file, NULL);   /* only the folder */
+    D.trust_open = true;
+}
+
 void ui_add_project(void) {
+    if (M.core.remote) { ui_env_open_browse(); return; }   /* batch 9: that machine's folders, through its core (RK_BROWSE) */
     char path[4096];
     if (!cui_app_file_dialog(NULL, &(cui_file_dialog_opts){ .kind = CUI_FILE_FOLDER, .title = TR(dialog_add_project) }, path, sizeof path)) return;
     yc_snprintf(D.trust_path, sizeof D.trust_path, "%s", path);

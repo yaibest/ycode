@@ -267,6 +267,9 @@ void ui_session_flush(void);                     /* on quit */
 size_t ui_drain_most(void);                      /* main.c: the most core events one frame applied (the drain's budget) */
 double ui_frame_slowest(bool reset);             /* main.c: the longest frame build (seconds) since the last reset */
 void ui_session_restore(const char *json);       /* EV_UI_STATE */
+void ui_env_browse_test(const char *path, bool open);   /* self test: the browser at that folder */
+void ui_env_open_browse(void);                   /* batch 9: a remote environment's folders, to add one as a project */
+void ui_add_project_path(const char *path);      /* actions.c: a folder chosen: its trust asked, then added */
 void ui_env_open_list(void);                     /* views/envview.c (batch 9): the environments to switch to */
 void ui_env_open_connect(void);                  /* ... a new one by SSH */
 void ui_env_dialogs(cui_ctx *ui);

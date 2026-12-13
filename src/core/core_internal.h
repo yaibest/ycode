@@ -49,6 +49,7 @@
  *                     connections, and the tray in the resident process (batch 11); EV_CLIENTS, EV_RAISE, EV_BYE
  *   remote/           batch 9 (docs/design/remote/): this machine's core reached from another
  *     bridge.c        `ycode --bridge`: what an SSH client runs here; the line (proto/bridgeline.h), then bytes both ways
+ *     browse.c        RK_BROWSE: a folder's folders, for a remote window adding a project
  *     envs.c          the environments this computer knows (remote/environments.json), EV_ENVS, CMD_ENV, their window states
  *   mcp/              ycode's MCP service for the agents it runs
  *     http.c          just enough HTTP/1.1: requests from a connection's bytes (fuzz_http)

@@ -400,6 +400,7 @@ enum { FILE_OP_NEW_FILE = 0, FILE_OP_NEW_DIR, FILE_OP_RENAME, FILE_OP_TRASH, FIL
 enum { YC_CAP_COMPACT = 1 };
 #define YC_CAPS 0u           /* this build's (none yet) */
 enum { YC_ENV_SET = 1, YC_ENV_DELETE, YC_ENV_SEEN };   /* CMD_ENV's ops */
+#define YC_BROWSE_MAX 2000    /* RK_BROWSE's folders listed; past them counted */
 #define YC_ENVS 64           /* environments known at most (remote.md); one more is refused (a toast) */
 #define YC_NOTIFY_RECENT 300.0   /* seconds: a remote client the person used within this posts the notifications (EV_NOTIFIER) */
 #define YC_PROTO_MIN 1       /* the oldest it still speaks: a client's [lowest, newest] must meet [YC_PROTO_MIN, YC_PROTO_VERSION] */
@@ -524,6 +525,10 @@ enum {
                           YC_PROMPT_BYTES of each at most (longer: left out), no text twice; invalidated as one is sent */
     RK_TEXT_TRANSLATION,   /* path yc_seltr_path's ("<language>:<hash>"): a selection's translation (translation-select.md SL3), in memory
                               only (core/agent/seltr.c), JSON as RK_TRANSLATION's; {"state": "none"} not asked (or gone from the cache) */
+    RK_BROWSE,         /* batch 9 (remote.md "添加项目"): path an absolute folder on the core's machine ("" its home): its folders, for a
+                          window that cannot show that machine's own folder picker: the folder itself (absolute, as the core resolved
+                          it) on the first line, then each folder in it a line, sorted, hidden ones (a leading dot) after a "." line;
+                          at most YC_BROWSE_MAX, then "m\t<how many more>" */
     RK_KINDS
 };
 #define YC_PROMPTS_MAX 300
