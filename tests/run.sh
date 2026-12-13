@@ -2691,7 +2691,8 @@ else
     else echo "FAIL  remote: device revoke"; tail -2 "$RD/p.out"; tail -2 <<<"$out"; keep_out $LINENO; fail=1; fi
     # the settings page "Devices & remote" over that data folder (its core in a process of its own): shot remote-page
     mkdir -p "$RD/proj" && (cd "$RD/proj" && echo hi > README.md && git init -q && git add . && git -c user.email=t@t -c user.name=t commit -qm init)
-    cp "$WORK/data/agents.json" "$RD/data/" 2>/dev/null
+    mkdir -p "$WORK/shots"
+    printf '[{"id":"mock","name":"Mock agent","command":"%s","args":["-I","%s/tests/mock_acp.py"]}]' "$PY" "$ROOTW" > "$RD/data/agents.json"
     out=$(env YCODE_LINK=socket YCODE_CORE_LINGER=3 YCODE_AGENT=mock YCODE_SELFTEST="$RD/proj" YCODE_DATA_DIR="$RD/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REMOTEPAGE=1 "$BIN" 2>&1)
     if grep -q "selftest: passed" <<<"$out" && [ -f "$WORK/shots/remote-page.png" ] && ! grep -q Sanitizer <<<"$out"
     then echo "ok    remote: the settings page \"Devices & remote\""
