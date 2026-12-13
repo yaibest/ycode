@@ -440,6 +440,15 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
         else if (phase < 4 && !strcmp(st, "failed")) { fprintf(stderr, "selftest: update failed\n"); shot("update-failed"); phase = 4; next(99); }
         if (phase < 4) return;
     }
+    if (getenv("YCODE_SELFTEST_REMOTEPAGE") && S.step >= 1) {   /* batch 9: the settings page "Devices & remote", a shot */
+        static int ph;
+        static double at;
+        if (!at) at = yc_now();
+        if (ph == 0 && yc_now() - at > 1.0) { ui_settings_open(SET_PAGE_REMOTE); ph = 1; at = yc_now(); }
+        else if (ph == 1 && yc_now() - at > 1.5) { shot("remote-page"); ph = 2; }
+        else if (ph == 2 && !S.shot_pending) { ph = 3; next(51); }
+        if (ph < 3) return;
+    }
     if (getenv("YCODE_SELFTEST_ENVSWITCH") && S.step >= 1) {
         /* batch 9 (docs/design/remote/remote.md "单窗口，窗口内切换环境"): a remote environment by SSH (YCODE_SSH: a fake ssh
          * running `ycode --bridge` on a data folder of its own, a project there), switched to and back: each one's tabs

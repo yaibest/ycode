@@ -431,6 +431,7 @@ typedef struct {
     int nenvs;
     char env[24];                 /* the current environment's id, "" this computer */
     char home_machine[40];        /* this computer's core's machine id (its EV_HELLO) */
+    char *remote_key;             /* EV_REMOTE_KEY: the direct key, copied by the settings page and forgotten */
     int askpass_seq;              /* ssh's question waiting for the person (EV_ASKPASS), 0 none */
     char *askpass_text;
     /* batch 9: the core this window's current link reaches (EV_HELLO's s1) */

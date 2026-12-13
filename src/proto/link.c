@@ -35,7 +35,7 @@ void yc_home_send(yc_msg *cmd) { yc_link_current()->send(cmd); }
 /* what the home says that is this computer's, whichever environment is current */
 static bool home_kind(int kind) {
     switch (kind) {
-    case EV_SETTINGS: case EV_UI_STATE: case EV_ENVS: case EV_RAISE: case EV_BYE: case EV_TOAST: case EV_CLIENTS: case EV_ASKPASS:
+    case EV_SETTINGS: case EV_UI_STATE: case EV_ENVS: case EV_RAISE: case EV_BYE: case EV_TOAST: case EV_CLIENTS: case EV_ASKPASS: case EV_REMOTE_KEY:
         return true;
     default:
         return false;

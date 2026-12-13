@@ -1,0 +1,109 @@
+/* The settings page "Devices & remote" (docs/design/remote/remote.md "主机": 设置页"设备与远程"): this computer as a
+ * remote host -- on or off (its helper, libnpf's, started by the core), its direct listener, the key a device needs
+ * (copied, never shown), the remote clients now -- and the devices that came to it remotely: their grade at most, revoke,
+ * forget. Both are this computer's: they ask its own core (yc_home_send; RK_REMOTE, RK_DEVICES), shown only while this
+ * computer is the current environment (another one's devices are that machine's to manage). Pairing through the
+ * platform comes with plan 09 step 3. */
+#include "base/util.h"
+#include "proto/link.h"
+#include "proto/route.h"
+#include "ui/kit/kit.h"
+#include "ui/lang/tr.h"
+#include "ui/model.h"
+#include "ui/res.h"
+#include "ui/ui_internal.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <yyjson.h>
+
+static void home_cmd(int kind, int i1, int i2, const char *s1) {
+    yc_msg *m = yc_msg_new(kind);
+    m->i1 = i1;
+    m->i2 = i2;
+    m->s1 = s1 ? yc_strdup(s1) : NULL;
+    yc_home_send(m);
+}
+
+void ui_remote_page(cui_ctx *ui) {
+    if (M.env[0]) {   /* (the resources would be the remote core's: its devices are its own to manage) */
+        kit_section(ui, TR(remote_host_title)) { kit_section_note(ui, TR(remote_only_here)); }
+        return;
+    }
+    if (M.remote_key) {   /* CMD_REMOTE KEY answered (model.c): copied, not kept */
+        cui_set_clipboard_text(ui, M.remote_key);
+        memset(M.remote_key, 0, strlen(M.remote_key));
+        free(M.remote_key);
+        M.remote_key = NULL;
+        kit_toast(ui, TR(remote_key_copied), 1);
+    }
+    const ui_res *r = ui_res_use((yc_rkey){ RK_REMOTE, 0, 0, NULL }, YC_PRIO_VISIBLE);
+    yyjson_doc *d = r->blob ? yyjson_read(r->blob, r->n, 0) : NULL;
+    yyjson_val *o = yyjson_doc_get_root(d);
+    bool on = yyjson_get_bool(yyjson_obj_get(o, "enabled")), running = yyjson_get_bool(yyjson_obj_get(o, "running"));
+    bool process = yyjson_get_bool(yyjson_obj_get(o, "process"));
+    int port = (int)yyjson_get_int(yyjson_obj_get(o, "port")), remotes = (int)yyjson_get_int(yyjson_obj_get(o, "remote"));
+    const char *why = yyjson_get_str(yyjson_obj_get(o, "why"));
+    kit_section(ui, TR(remote_host_title)) {
+        kit_setting_begin_ex(ui, "remote-on", TR(remote_host_on), &(kit_setting_opts){ .description = TR(remote_host_on_desc) });
+        if (r->blob && kit_switch(ui, "remote-on-switch", on)) home_cmd(CMD_REMOTE, on ? YC_REMOTE_DISABLE : YC_REMOTE_ENABLE, 0, NULL);
+        kit_setting_end(ui);
+        if (!r->blob) kit_skeleton(ui, "remote-wait", 2, 34, 0, KIT_AT_ONCE(cui_time(ui)));
+        else {
+            char st[200], p[16];
+            if (!on) yc_snprintf(st, sizeof st, "%s", TR(remote_state_off));
+            else if (why && *why) TRF(st, sizeof st, remote_state_gave_up, TS("why", why));
+            else if (!process) yc_snprintf(st, sizeof st, "%s", TR(remote_state_inproc));
+            else yc_snprintf(st, sizeof st, "%s", running ? TR(remote_state_running) : TR(remote_state_starting));
+            kit_setting_begin_ex(ui, "remote-state", TR(remote_state), &(kit_setting_opts){ 0 });
+            kit_text(ui, st, .small = true, .tone = KIT_TONE_MUTED);
+            kit_setting_end(ui);
+            yc_snprintf(p, sizeof p, "%d", port);
+            kit_setting_begin_ex(ui, "remote-port", TR(remote_direct_port), &(kit_setting_opts){ .description = TR(remote_direct_port_desc) });
+            kit_text(ui, p, .small = true, .tone = KIT_TONE_MUTED);
+            kit_setting_end(ui);
+            kit_setting_begin_ex(ui, "remote-key", TR(remote_direct_key), &(kit_setting_opts){ .description = TR(remote_direct_key_desc) });
+            if (kit_button(ui, "remote-key-copy", TR(remote_key_copy), KIT_BUTTON_NEUTRAL, on)) home_cmd(CMD_REMOTE, YC_REMOTE_KEY, 0, NULL);
+            kit_setting_end(ui);
+            char n[16];
+            yc_snprintf(n, sizeof n, "%d", remotes);
+            kit_setting_begin_ex(ui, "remote-now", TR(remote_clients_now), &(kit_setting_opts){ 0 });
+            kit_text(ui, n, .small = true, .tone = KIT_TONE_MUTED);
+            kit_setting_end(ui);
+        }
+    }
+    yyjson_doc_free(d);
+
+    const ui_res *dv = ui_res_use((yc_rkey){ RK_DEVICES, 0, 0, NULL }, YC_PRIO_VISIBLE);
+    yyjson_doc *dd = dv->blob ? yyjson_read(dv->blob, dv->n, 0) : NULL;
+    yyjson_val *arr = yyjson_doc_get_root(dd), *x;
+    size_t i, max;
+    kit_section(ui, TR(remote_devices_title)) {
+        if (!dv->blob) kit_skeleton(ui, "devices-wait", 3, 34, 0, KIT_AT_ONCE(cui_time(ui)));
+        else if (!yyjson_arr_size(arr)) kit_setting_empty(ui, TR(remote_devices_none));
+        yyjson_arr_foreach(arr, i, max, x) {
+            const char *key = yyjson_get_str(yyjson_obj_get(x, "key")), *name = yyjson_get_str(yyjson_obj_get(x, "name")), *route = yyjson_get_str(yyjson_obj_get(x, "route"));
+            int scope = (int)yyjson_get_int(yyjson_obj_get(x, "scope"));
+            bool revoked = yyjson_get_bool(yyjson_obj_get(x, "revoked")), connected = yyjson_get_bool(yyjson_obj_get(x, "connected"));
+            int64_t seen = yyjson_get_sint(yyjson_obj_get(x, "last_seen"));
+            if (!key) continue;
+            char when[32] = "", desc[200];
+            if (seen) { struct tm tm; yc_localtime(seen, &tm); strftime(when, sizeof when, "%Y-%m-%d %H:%M", &tm); }
+            TRF(desc, sizeof desc, remote_device_desc, TS("route", route ? route : "?"), TS("when", when), TS("state", revoked ? TR(remote_device_revoked) : connected ? TR(remote_device_connected) : ""));
+            cui_push_id_int(ui, (int)i);
+            kit_setting_begin_ex(ui, "device", name && *name ? name : key, &(kit_setting_opts){ .description = desc });
+            if (!revoked) {
+                const char *grade = scope == YC_SCOPE_VIEW ? TR(remote_grade_view) : TR(remote_grade_full);
+                kit_select_field(ui, "grade", grade) {
+                    if (kit_menu_item(ui, TR(remote_grade_full), .checked = scope != YC_SCOPE_VIEW)) home_cmd(CMD_DEVICE, YC_DEVICE_SCOPE, 0, key);
+                    if (kit_menu_item(ui, TR(remote_grade_view), .checked = scope == YC_SCOPE_VIEW)) home_cmd(CMD_DEVICE, YC_DEVICE_SCOPE, YC_SCOPE_VIEW, key);
+                }
+                if (kit_link(ui, "revoke", TR(remote_device_revoke))) home_cmd(CMD_DEVICE, YC_DEVICE_REVOKE, 0, key);
+            } else if (kit_link(ui, "forget", TR(remote_device_forget))) home_cmd(CMD_DEVICE, YC_DEVICE_FORGET, 0, key);
+            kit_setting_end(ui);
+            cui_pop_id(ui);
+        }
+    }
+    yyjson_doc_free(dd);
+}

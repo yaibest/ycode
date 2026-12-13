@@ -40,6 +40,7 @@
  *     sidebar.c   the sidebar: the project button, then the view (files, search, git), the threads panel at its foot
  *     threadpage.c  C's thread page: the conversation in the middle, the root's panel beside it (tabs, views, launcher)
  *     importview.c  "Import sessions": Claude Code's and Codex's own sessions (RK_IMPORTS), made threads
+ *     remoteview.c  batch 9: the settings page "Devices & remote": this computer as a host, the devices that came to it
  *     envview.c     batch 9: the environments: switching, connecting by SSH, one that cannot be reached
  *     history.c     a file's merge conflicts resolved; the recent commits and one's patch (F7)
  *     bots.c        bots: the dialog that makes one, its draft opened once its folder is there; its automations; the tray started
@@ -268,6 +269,7 @@ void ui_session_flush(void);                     /* on quit */
 size_t ui_drain_most(void);                      /* main.c: the most core events one frame applied (the drain's budget) */
 double ui_frame_slowest(bool reset);             /* main.c: the longest frame build (seconds) since the last reset */
 void ui_session_restore(const char *json);       /* EV_UI_STATE */
+void ui_remote_page(cui_ctx *ui);                 /* views/remoteview.c (batch 9): the settings page "Devices & remote" */
 void ui_env_browse_test(const char *path, bool open);   /* self test: the browser at that folder */
 void ui_env_open_browse(void);                   /* batch 9: a remote environment's folders, to add one as a project */
 void ui_open_url(const char *url);               /* batch 9: a link followed; a remote machine's localhost said, not opened */

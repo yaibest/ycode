@@ -2689,6 +2689,13 @@ else
     if grep -q "rc=1" "$RD/p.out" && grep -qE "no EV_HELLO|the core went" <<<"$out" && grep -q '"revoked": true' "$RD/data/remote/devices.json"
     then echo "ok    remote: a device revoked: its connection ended, its next hello refused"
     else echo "FAIL  remote: device revoke"; tail -2 "$RD/p.out"; tail -2 <<<"$out"; keep_out $LINENO; fail=1; fi
+    # the settings page "Devices & remote" over that data folder (its core in a process of its own): shot remote-page
+    mkdir -p "$RD/proj" && (cd "$RD/proj" && echo hi > README.md && git init -q && git add . && git -c user.email=t@t -c user.name=t commit -qm init)
+    cp "$WORK/data/agents.json" "$RD/data/" 2>/dev/null
+    out=$(env YCODE_LINK=socket YCODE_CORE_LINGER=3 YCODE_AGENT=mock YCODE_SELFTEST="$RD/proj" YCODE_DATA_DIR="$RD/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REMOTEPAGE=1 "$BIN" 2>&1)
+    if grep -q "selftest: passed" <<<"$out" && [ -f "$WORK/shots/remote-page.png" ] && ! grep -q Sanitizer <<<"$out"
+    then echo "ok    remote: the settings page \"Devices & remote\""
+    else echo "FAIL  remote: the settings page"; grep "selftest\|Sanitizer" <<<"$out" | head -3; keep_out $LINENO; fail=1; fi
     # the core with no window (ycoded, CUI not linked) through the bridge: a project added, a thread's turn with the mock
     # agent, its request answered, the turn done (plan 09 step 0: what an SSH host runs)
     YD="$(dirname "$BIN")/ycoded"
