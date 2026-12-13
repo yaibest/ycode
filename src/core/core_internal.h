@@ -393,6 +393,7 @@ void yc_botchan_answer(int64_t chan, int64_t id, int choice, const char *from_id
 void yc_botchan_sent(int64_t id, int result, const char *why);
 void yc_botchan_turn_ended(yc_thread *t, const char *error);   /* a turn a channel's message began: its answer sent */
 void yc_botchan_tick(void);                      /* auto.c's tick: the outbox's answers due */
+int yc_botchan_reply_tool(yc_thread *t, const char *text);   /* mcp.c's reply: 0 sent, 1 not a channel's turn, 2 too many, 3 no text */
 void yc_botchan_permission(yc_thread *t, yc_item *it);   /* a channel's turn asks: the request to the bot's owner, with buttons */
 bool yc_permission_answer(yc_thread *t, int seq, const char *option, const char *said);   /* core.c: answered from elsewhere; false already */
 char *yc_bot_unattended_mode(int64_t id);       /* 12-13: its agent's own mode its unattended runs start in, malloc'd, NULL none */

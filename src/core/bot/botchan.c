@@ -179,6 +179,29 @@ static char *cleaned(const char *s) {
     return out;
 }
 
+/* the reply tool (mcp.c): a line to the chat the turn's message came from, now; 0 sent (into the outbox), 1 not a channel's
+ * turn, 2 too many this turn, 3 no text */
+#define REPLIES_A_TURN 5
+static struct { int64_t thread; int turn, n; } replies[16];
+
+int yc_botchan_reply_tool(yc_thread *t, const char *text) {
+    if (!text || !*text) return 3;
+    int64_t chan = 0;
+    char *ref = NULL;
+    if (t->turn_from != YC_FROM_CHANNEL || t->parent || !yc_store_thread_place(t->id, &chan, &ref)) return 1;
+    int at = -1, free_at = 0;
+    for (int i = 0; i < 16; i++) { if (replies[i].thread == t->id) at = i; if (!replies[i].thread) free_at = i; }
+    if (at < 0) { at = free_at; replies[at].thread = t->id; replies[at].turn = t->turn; replies[at].n = 0; }
+    if (replies[at].turn != t->turn) { replies[at].turn = t->turn; replies[at].n = 0; }
+    if (replies[at].n >= REPLIES_A_TURN) { free(ref); return 2; }
+    replies[at].n++;
+    char *c = cleaned(text);
+    reply(chan, ref, c);
+    free(c);
+    free(ref);
+    return 0;
+}
+
 void yc_botchan_turn_ended(yc_thread *t, const char *error) {
     if (t->turn_from != YC_FROM_CHANNEL || t->parent) return;
     int64_t chan = 0;

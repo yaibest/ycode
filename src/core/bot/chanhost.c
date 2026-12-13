@@ -22,7 +22,8 @@
 #include <yyjson.h>
 
 #define CHANS_MAX 16                /* channels at once (all bots); past it a new one is refused */
-#define CH_HTTP_MAX 4               /* an instance's requests at once; past it the action is refused (counted) */
+#define CH_HTTP_MAX 4               /* an instance's requests at once; past it they wait (CH_WAIT_MAX) */
+#define CH_WAIT_MAX 32              /* requests waiting for a place; past it one is refused (counted) */
 #define CH_BODY_MAX (1u << 20)      /* an answer's body; past it the request fails */
 #define CH_TOTAL_MAX 120000         /* a request's deadline, ms, at most */
 #define CH_SAVED_MAX 4096           /* what an adapter keeps, bytes; past it the save is refused */
@@ -40,6 +41,9 @@ typedef struct chan {
     char *saved;                    /* "key=value" lines */
     int state;                      /* YC_CH_* */
     struct { int64_t aid; uint64_t net; } http[CH_HTTP_MAX];
+    struct { int64_t aid; char *method, *url, *body; const char *content_type; int total_ms, idle_ms; } wait[CH_WAIT_MAX];   /* (an answer's
+                                       burst: replies, button answers and the next poll at once) */
+    int nwait;
     uv_timer_t *backoff;            /* made when first needed; closed with the channel */
     int backoff_s;
     int64_t connected_at;
@@ -112,10 +116,28 @@ static char *with_secret(const char *s, const char *secret) {   /* YC_CH_SECRET 
 
 typedef struct { int64_t chan; int64_t aid; } req_ref;
 
+static void start_http(chan *c, int slot, int64_t aid, const char *method, const char *url0, const char *body0, const char *ctype, int total_ms, int idle_ms);
+
+static void next_waiting(chan *c) {   /* a place free: the first that waits goes */
+    for (int i = 0; i < CH_HTTP_MAX && c->nwait; i++) {
+        if (c->http[i].net) continue;
+        start_http(c, i, c->wait[0].aid, c->wait[0].method, c->wait[0].url, c->wait[0].body, c->wait[0].content_type, c->wait[0].total_ms, c->wait[0].idle_ms);
+        free(c->wait[0].method); free(c->wait[0].url); free(c->wait[0].body);
+        memmove(&c->wait[0], &c->wait[1], sizeof c->wait[0] * (size_t)(c->nwait - 1));
+        c->nwait--;
+    }
+}
+
+static void drop_waiting(chan *c) {
+    for (int i = 0; i < c->nwait; i++) { free(c->wait[i].method); free(c->wait[i].url); free(c->wait[i].body); }
+    c->nwait = 0;
+}
+
 static void http_done(void *u, uint64_t id, const yc_net_result *r) {
     req_ref *rr = u;
     chan *c = chan_get(rr->chan);
     if (c) for (int i = 0; i < CH_HTTP_MAX; i++) if (c->http[i].net == id) c->http[i].net = 0;
+    if (c && c->st) next_waiting(c);
     if (c && c->st) {
         yc_ch_input in = { .kind = YC_CHI_HTTP_DONE, .now = yc_bot_now(), .id = rr->aid, .status = r->status,
                            .failed = r->err != YC_NET_OK, .body = r->body, .nbody = r->nbody };
@@ -124,26 +146,38 @@ static void http_done(void *u, uint64_t id, const yc_net_result *r) {
     free(rr);
 }
 
-static void do_http(chan *c, const yc_ch_action *a) {
-    int slot = -1;
-    for (int i = 0; i < CH_HTTP_MAX && slot < 0; i++) if (!c->http[i].net) slot = i;
-    if (slot < 0) { c->refused++; return; }
-    char *url = with_secret(a->url, c->secret), *body = with_secret(a->body, c->secret);
+static void start_http(chan *c, int slot, int64_t aid, const char *method, const char *url0, const char *body0, const char *ctype, int total_ms, int idle_ms) {
+    char *url = with_secret(url0, c->secret), *body = with_secret(body0, c->secret);
     yc_http_header h[1];
     int nh = 0;
-    if (a->content_type) h[nh++] = (yc_http_header){ .name = "Content-Type", .value = a->content_type };
-    int total = a->total_ms > 0 && a->total_ms < CH_TOTAL_MAX ? a->total_ms : CH_TOTAL_MAX;
-    yc_net_req q = { .method = a->method, .url = url, .headers = h, .nheaders = nh, .body = body, .nbody = body ? strlen(body) : 0,
-                     .owner = (uint64_t)c->id, .total_ms = total, .idle_ms = a->idle_ms > 0 && a->idle_ms <= total ? a->idle_ms : total,
+    if (ctype) h[nh++] = (yc_http_header){ .name = "Content-Type", .value = ctype };
+    int total = total_ms > 0 && total_ms < CH_TOTAL_MAX ? total_ms : CH_TOTAL_MAX;
+    yc_net_req q = { .method = method, .url = url, .headers = h, .nheaders = nh, .body = body, .nbody = body ? strlen(body) : 0,
+                     .owner = (uint64_t)c->id, .total_ms = total, .idle_ms = idle_ms > 0 && idle_ms <= total ? idle_ms : total,
                      .max_body = CH_BODY_MAX, .collect = true, .secret_path = true };
     req_ref *rr = malloc(sizeof *rr);
     if (!rr) abort();
     rr->chan = c->id;
-    rr->aid = a->id;
-    c->http[slot].aid = a->id;
+    rr->aid = aid;
+    c->http[slot].aid = aid;
     c->http[slot].net = yc_net_start(&q, &(yc_net_cb){ .on_done = http_done }, rr);
     free(url);
     free(body);
+}
+
+static void do_http(chan *c, const yc_ch_action *a) {
+    int slot = -1;
+    for (int i = 0; i < CH_HTTP_MAX && slot < 0; i++) if (!c->http[i].net) slot = i;
+    if (slot >= 0) { start_http(c, slot, a->id, a->method, a->url, a->body, a->content_type, a->total_ms, a->idle_ms); return; }
+    if (c->nwait == CH_WAIT_MAX) { c->refused++; fprintf(stderr, "ycode bot: channel %lld: too many requests at once: one refused\n", (long long)c->id); return; }
+    c->wait[c->nwait].aid = a->id;   /* (its secret put in when it goes, as the others') */
+    c->wait[c->nwait].method = yc_strdup(a->method);
+    c->wait[c->nwait].url = yc_strdup(a->url);
+    c->wait[c->nwait].body = a->body ? yc_strdup(a->body) : NULL;
+    c->wait[c->nwait].content_type = a->content_type;
+    c->wait[c->nwait].total_ms = a->total_ms;
+    c->wait[c->nwait].idle_ms = a->idle_ms;
+    c->nwait++;
 }
 
 /* ---- the state, backing off ---- */
@@ -201,6 +235,7 @@ static void stop_instance(chan *c) {
     yc_ch_out_free(&out);
     yc_net_cancel_owner((uint64_t)c->id);
     memset(c->http, 0, sizeof c->http);
+    drop_waiting(c);
     if (c->backoff) uv_timer_stop(c->backoff);
     c->k->close(c->st);
     c->st = NULL;
