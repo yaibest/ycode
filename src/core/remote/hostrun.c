@@ -28,7 +28,7 @@ static void start(void);
 
 static void on_closed(uv_handle_t *h) { (void)h; R.running = false; }
 
-static void on_exit(uv_process_t *p, int64_t status, int sig) {
+static void helper_exited(uv_process_t *p, int64_t status, int sig) {
     (void)p;
     fprintf(stderr, "ycode core: the remote host's helper ended (status %lld, signal %d)\n", (long long)status, sig);
     uv_close((uv_handle_t *)&R.proc, on_closed);
@@ -67,7 +67,7 @@ static void start(void) {
     env[k] = NULL;
     uv_stdio_container_t io[3] = { { .flags = UV_IGNORE }, { .flags = fd >= 0 ? UV_INHERIT_FD : UV_IGNORE, .data.fd = fd },
                                    { .flags = fd >= 0 ? UV_INHERIT_FD : UV_IGNORE, .data.fd = fd } };
-    uv_process_options_t o = { .exit_cb = on_exit, .file = exe, .args = args, .env = env, .stdio = io, .stdio_count = 3, .flags = UV_PROCESS_WINDOWS_HIDE };
+    uv_process_options_t o = { .exit_cb = helper_exited, .file = exe, .args = args, .env = env, .stdio = io, .stdio_count = 3, .flags = UV_PROCESS_WINDOWS_HIDE };
     int rc = uv_spawn(&CORE.loop, &R.proc, &o);
     free(env);
     free(parent);

@@ -12,6 +12,8 @@
 #include "os/fs.h"
 #include "proto/link.h"
 #include "proto/wire.h"
+#include "proto/chan.h"
+#include "proto/zc.h"
 #include "ui/link_npf.h"
 #include <npf.h>
 #include <stdio.h>
@@ -54,6 +56,8 @@ static struct {
     uint32_t channel;              /* the service's main channel, 0 none */
     bool channel_new, channel_gone, writable;
     yc_buf in;                     /* the channel's bytes not yet read */
+    uint32_t xch[YC_CH_COUNT];     /* the host's other channels (terminal, bulk, prefetch: proto/chan.h), by tag; [0] unused */
+    yc_buf xin[YC_CH_COUNT];       /* their bytes not yet read */
     char status[256];
 } S;
 
@@ -109,6 +113,7 @@ static void cb_channel_data(void *user, uint32_t channel, const void *buf, size_
     (void)user;
     uv_mutex_lock(&S.lock);
     if (channel == S.channel) yc_buf_append(&S.in, buf, len);
+    else for (int t = 1; t < YC_CH_COUNT; t++) if (channel && S.xch[t] == channel) yc_buf_append(&S.xin[t], buf, len);
     uv_mutex_unlock(&S.lock);
     uv_async_send(&S.npf_ev);
 }
@@ -121,10 +126,21 @@ static void cb_writable(void *user, uint32_t channel) {
     uv_async_send(&S.npf_ev);
 }
 
+/* the host opens its other channels (terminal, bulk, prefetch) on the service: taken, by their tag */
+static int cb_channel_open(void *user, uint32_t session, uint32_t service, uint32_t channel, int tag) {
+    (void)user; (void)session; (void)service;
+    if (tag <= YC_CH_MAIN || tag >= YC_CH_COUNT) return 0;
+    uv_mutex_lock(&S.lock);
+    S.xch[tag] = channel;
+    uv_mutex_unlock(&S.lock);
+    return 1;
+}
+
 static void cb_channel_closed(void *user, uint32_t channel) {
     (void)user;
     uv_mutex_lock(&S.lock);
     if (channel == S.channel) { S.channel = 0; S.channel_gone = true; }
+    for (int t = 1; t < YC_CH_COUNT; t++) if (channel && S.xch[t] == channel) S.xch[t] = 0;
     uv_mutex_unlock(&S.lock);
     uv_async_send(&S.npf_ev);
 }
@@ -132,6 +148,8 @@ static void cb_channel_closed(void *user, uint32_t channel) {
 /* ---- the transport thread ---- */
 
 static uint32_t chan;   /* the main channel as the transport thread knows it (0 down) */
+static yc_wire_reader xrd[YC_CH_COUNT];   /* the other channels' readers (set up from the hello's choice) */
+static int caps = -1;                     /* the core's hello's capability bits, -1 not yet: the other channels wait for it */
 
 static void flush_out(void) {
     while (chan && S.out_at < S.out.len) {
@@ -189,6 +207,14 @@ static void on_frame(void *u, yc_msg *m) {
     if (S.state == YC_LINK_STUCK) link_event(YC_LINK_UP, false);
     if (m->kind == EV_HELLO && m->i1 == 0) { uv_mutex_lock(&S.lock); S.failed = true; yc_snprintf(S.status, sizeof S.status, "incompatible"); uv_mutex_unlock(&S.lock); yc_msg_free(m); return; }
     if (m->kind == EV_BYE) { yc_msg_free(m); return; }   /* the host's complete quit is not this window's */
+    if (m->kind == EV_HELLO && caps < 0) {   /* the other channels are compact / compressed as this hello chose, from their start */
+        caps = m->seq;
+        for (int t = 1; t < YC_CH_COUNT; t++) {
+            yc_wire_reader_free(&xrd[t]);
+            xrd[t].compact = (caps & YC_CAP_COMPACT) != 0;
+            if (caps & YC_CAP_ZSTD) xrd[t].zd = yc_zc_decompressor();
+        }
+    }
     push_event(m);
 }
 
@@ -200,10 +226,18 @@ static void on_npf_ev(uv_async_t *a) {
     S.session_new = S.channel_new = S.channel_gone = S.writable = false;
     yc_buf in = S.in;
     memset(&S.in, 0, sizeof S.in);
+    yc_buf xin[YC_CH_COUNT];
+    memset(xin, 0, sizeof xin);
+    if (caps >= 0) for (int t = 1; t < YC_CH_COUNT; t++) { xin[t] = S.xin[t]; memset(&S.xin[t], 0, sizeof S.xin[t]); }
     uv_mutex_unlock(&S.lock);
     if (getenv("YCODE_NPF_DEBUG")) fprintf(stderr, "ycode npf link: ev session=%u new=%d channel=%u new=%d gone=%d in=%zu chan=%u state=%d\n", session, session_new, channel, channel_new, gone, in.len, chan, S.state);
     if (gone && chan) {   /* the channel or its session ended: down until a new session's service */
         chan = 0;
+        caps = -1;
+        uv_mutex_lock(&S.lock);
+        for (int t = 1; t < YC_CH_COUNT; t++) { S.xch[t] = 0; yc_buf_free(&S.xin[t]); }
+        uv_mutex_unlock(&S.lock);
+        for (int t = 1; t < YC_CH_COUNT; t++) yc_wire_reader_free(&xrd[t]);
         yc_wire_reader_free(&S.rd);
         memset(&S.rd, 0, sizeof S.rd);
     S.rd.compact_after_hello = true;   /* (the core's frames are compact after its hello: proto/wire.h) */
@@ -240,6 +274,18 @@ static void on_npf_ev(uv_async_t *a) {
         uv_async_send(&S.npf_ev);
     }
     yc_buf_free(&in);
+    bool caps_now = caps >= 0;
+    for (int t = 1; t < YC_CH_COUNT && chan; t++) {   /* the other channels: each its own frames */
+        if (xin[t].len && !yc_wire_read(&xrd[t], xin[t].p, xin[t].len, on_frame, NULL)) {
+            npf_channel_close(S.n, chan);
+            uv_mutex_lock(&S.lock);
+            S.channel_gone = true;
+            uv_mutex_unlock(&S.lock);
+            uv_async_send(&S.npf_ev);
+        }
+        yc_buf_free(&xin[t]);
+    }
+    if (!caps_now && caps >= 0) uv_async_send(&S.npf_ev);   /* (the hello came in this turn: what waited on the others goes next) */
     if (writable) flush_out();
 }
 
@@ -287,6 +333,7 @@ static bool npf_link_start(yc_wake_fn wake) {
     S.session = S.channel = 0;
     S.session_new = S.channel_new = S.channel_gone = S.writable = false;
     chan = 0;
+    caps = -1;
     memset(&S.rd, 0, sizeof S.rd);
     S.rd.compact_after_hello = true;   /* (the core's frames are compact after its hello: proto/wire.h) */
     set_status("starting");
@@ -298,6 +345,7 @@ static bool npf_link_start(yc_wake_fn wake) {
     cb.channel_data = cb_channel_data;
     cb.channel_writable = cb_writable;
     cb.channel_closed = cb_channel_closed;
+    cb.channel_open = cb_channel_open;
     npf_setup su;
     npf_setup_init(&su);   /* (a direct instance that only calls: no listener of its own) */
     npf_options o;
@@ -350,6 +398,7 @@ static void npf_link_stop(void) {
     S.out_at = 0;
     yc_buf_free(&S.in);
     yc_wire_reader_free(&S.rd);
+    for (int t = 1; t < YC_CH_COUNT; t++) { yc_buf_free(&S.xin[t]); yc_wire_reader_free(&xrd[t]); S.xch[t] = 0; }
     S.state = YC_LINK_DOWN;
 }
 

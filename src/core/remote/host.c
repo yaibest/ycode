@@ -20,6 +20,7 @@
 #include "os/fs.h"
 #include "proto/route.h"
 #include "proto/wire.h"
+#include "proto/chan.h"
 #include "core/remote/hostcfg.h"
 #include <npf.h>
 #include <stdio.h>
@@ -47,10 +48,13 @@ typedef struct hconn {
     yc_buf to_core;                   /* from the device (channel_data), not written to the core yet */
     bool paused;                      /* the channel paused for it */
     bool gone;                        /* the channel or session ended (npf's side) */
+    uint32_t service;                 /* the device's service (its channels belong to it) */
+    uint32_t chs[YC_CH_COUNT];        /* under H.lock: the libnpf channel of each record channel (chs[0] the main one) */
+    bool writable;                    /* under H.lock: channel_writable came for one of them */
     /* the loop's: */
-    char *to_dev;                     /* from the core, refused by the channel (NPF_EBUSY): sent again on channel_writable */
-    size_t to_dev_n, to_dev_at;
-    bool writable;                    /* under H.lock: channel_writable came */
+    yc_chan_reader crd;               /* the core's records */
+    yc_buf pend[YC_CH_COUNT];         /* a channel's bytes from the core not taken by libnpf yet (NPF_EBUSY): within its credit */
+    size_t pend_at[YC_CH_COUNT];
     size_t in_flight;                 /* bytes written to the core not yet done */
 } hconn;
 
@@ -67,7 +71,8 @@ static struct {
 } H;
 
 static hconn *by_channel(uint32_t ch) {
-    for (int i = 0; i < HOST_CONNS; i++) if (H.conns[i].used && H.conns[i].channel == ch) return &H.conns[i];
+    for (int i = 0; i < HOST_CONNS; i++)
+        for (int k = 0; ch && H.conns[i].used && k < YC_CH_COUNT; k++) if (H.conns[i].chs[k] == ch) return &H.conns[i];
     return NULL;
 }
 
@@ -111,7 +116,7 @@ static void on_service_request(void *user, uint32_t session, uint32_t service, c
     uv_mutex_lock(&H.lock);
     hconn *c = NULL;
     for (int i = 0; i < HOST_CONNS && !c; i++) if (!H.conns[i].used) c = &H.conns[i];
-    if (c) { memset(c, 0, sizeof *c); c->used = true; c->session = session; c->channel = 0; }
+    if (c) { memset(c, 0, sizeof *c); c->used = true; c->session = session; c->channel = 0; c->service = service; }
     uv_mutex_unlock(&H.lock);
     if (!c) { npf_service_answer(H.n, service, 0, "{\"why\":\"full\"}", NULL, 0, NULL); return; }   /* (transport.md: refused, said so) */
     uint32_t ch = 0;
@@ -124,6 +129,7 @@ static void on_service_request(void *user, uint32_t session, uint32_t service, c
     session_key(session, c->device, sizeof c->device);
     uv_mutex_lock(&H.lock);
     c->channel = ch;
+    c->chs[YC_CH_MAIN] = ch;
     uv_mutex_unlock(&H.lock);
     fprintf(stderr, "ycode host: device %s connected (channel %u)\n", c->device, ch);
     uv_async_send(&H.wake);   /* the loop opens its connection to the core */
@@ -133,7 +139,10 @@ static void on_channel_data(void *user, uint32_t channel, const void *buf, size_
     (void)user;
     uv_mutex_lock(&H.lock);
     hconn *c = by_channel(channel);
-    if (c && !c->gone) {
+    if (c && !c->gone && channel == c->chs[YC_CH_MAIN]) {   /* (a device sends on the main channel only) */
+        char head[5];
+        yc_chan_head(head, YC_CH_MAIN, (uint32_t)len);   /* to the core as a record of the main channel */
+        yc_buf_append(&c->to_core, head, 5);
         yc_buf_append(&c->to_core, buf, len);
         if (c->to_core.len > HOST_PENDING && !c->paused) { c->paused = true; npf_channel_pause(H.n, channel, 1); }
     }
@@ -168,12 +177,13 @@ static void conn_closed(uv_handle_t *h) {
     uv_mutex_lock(&H.lock);
     yc_buf_free(&c->to_core);
     bool had_channel = !c->gone && c->channel;
-    uint32_t ch = c->channel;
+    uint32_t chs[YC_CH_COUNT];
+    memcpy(chs, c->chs, sizeof chs);
     c->used = false;
     uv_mutex_unlock(&H.lock);
-    free(c->to_dev);
-    c->to_dev = NULL;
-    if (had_channel) npf_channel_close(H.n, ch);   /* the core ended it: the device's channel too */
+    yc_chan_reader_free(&c->crd);
+    for (int i = 0; i < YC_CH_COUNT; i++) { yc_buf_free(&c->pend[i]); c->pend_at[i] = 0; }
+    if (had_channel) for (int i = YC_CH_COUNT - 1; i >= 0; i--) if (chs[i]) npf_channel_close(H.n, chs[i]);   /* the core ended it: the device's too */
 }
 
 static void close_conn(hconn *c) {
@@ -210,28 +220,54 @@ static void on_alloc(uv_handle_t *h, size_t want, uv_buf_t *b) {
     b->len = HOST_CHUNK;
 }
 
-/* what the core sent, to the device: refused by a full channel, kept, and the core read no more until it takes more */
-static bool send_dev(hconn *c) {
-    while (c->to_dev && c->to_dev_at < c->to_dev_n) {
-        int rc = npf_channel_send(H.n, c->channel, c->to_dev + c->to_dev_at, c->to_dev_n - c->to_dev_at);
-        if (rc == NPF_EBUSY) return false;
-        if (rc != NPF_OK) { close_conn(c); return false; }
-        c->to_dev_at = c->to_dev_n;
+/* the priority of a record channel's libnpf channel (transport.md: interactive 0, terminal 1, bulk 2, prefetch 3) */
+static int prio_of(int ch) { return ch == YC_CH_TERM ? 1 : ch == YC_CH_BULK ? 2 : ch == YC_CH_PREFETCH ? 3 : 0; }
+
+/* a channel's bytes to libnpf, as far as it takes them; each taken a credit to the core */
+static void flush_ch(hconn *c, int ch) {
+    if (c->closing) return;
+    uv_mutex_lock(&H.lock);
+    uint32_t id = c->chs[ch];
+    uv_mutex_unlock(&H.lock);
+    if (!id && ch != YC_CH_MAIN && c->pend[ch].len > c->pend_at[ch]) {   /* its first bytes: the channel opened (only the callee opens) */
+        npf_channel_opt o;
+        npf_channel_opt_init(&o);
+        o.service = c->service;
+        o.tag = ch;
+        o.prio = prio_of(ch);
+        if (npf_channel_open(H.n, c->session, &o, &id) != NPF_OK) { close_conn(c); return; }
+        uv_mutex_lock(&H.lock);
+        c->chs[ch] = id;
+        uv_mutex_unlock(&H.lock);
     }
-    free(c->to_dev);
-    c->to_dev = NULL;
-    c->to_dev_n = c->to_dev_at = 0;
-    return true;
+    while (id && c->pend_at[ch] < c->pend[ch].len) {
+        size_t n = c->pend[ch].len - c->pend_at[ch];
+        if (n > HOST_CHUNK) n = HOST_CHUNK;
+        int rc = npf_channel_send(H.n, id, c->pend[ch].p + c->pend_at[ch], n);
+        if (rc == NPF_EBUSY) return;   /* channel_writable comes */
+        if (rc != NPF_OK) { close_conn(c); return; }
+        c->pend_at[ch] += n;
+        char credit[10];
+        yc_chan_head(credit, YC_CH_CREDIT, 5);
+        credit[5] = (char)ch;
+        for (int i = 0; i < 4; i++) credit[6 + i] = (char)((uint32_t)n >> (8 * i));
+        write_core(c, credit, sizeof credit);
+    }
+    if (c->pend_at[ch] == c->pend[ch].len) { c->pend[ch].len = 0; c->pend_at[ch] = 0; }
+}
+
+static void on_core_record(void *u, int ch, const char *p, size_t len) {
+    hconn *c = u;
+    if (ch == YC_CH_CREDIT || c->closing) return;   /* (the core sends no credits) */
+    yc_buf_append(&c->pend[ch], p, len);
+    flush_ch(c, ch);
 }
 
 static void on_core_read(uv_stream_t *s, ssize_t n, const uv_buf_t *b) {
     hconn *c = s->data;
     if (n < 0) { free(b->base); close_conn(c); return; }
-    if (n == 0) { free(b->base); return; }
-    c->to_dev = b->base;
-    c->to_dev_n = (size_t)n;
-    c->to_dev_at = 0;
-    if (!send_dev(c)) { c->reading = false; uv_read_stop(s); }   /* (back on channel_writable) */
+    if (n > 0 && !yc_chan_read(&c->crd, b->base, (size_t)n, on_core_record, c)) close_conn(c);   /* not records: the core is broken */
+    free(b->base);
 }
 
 static void on_core_connected(uv_connect_t *req, int status) {
@@ -244,13 +280,13 @@ static void on_core_connected(uv_connect_t *req, int status) {
     m->s2 = yc_strdup("npf");
     m->s3 = yc_strdup(c->device);
     m->i1 = YC_SCOPE_FULL;   /* a direct key is given to "full" devices only (remote.md "离线直连") */
+    m->i2 = 1;               /* records follow, on channels (proto/chan.h) */
     size_t fn = 0;
     char *f = yc_wire_encode(m, &fn);
     yc_msg_free(m);
     write_core(c, f, fn);
     free(f);
     c->connected = true;
-    c->reading = true;
     uv_read_start((uv_stream_t *)&c->pipe, on_alloc, on_core_read);
     uv_async_send(&H.wake);
 }
@@ -278,7 +314,7 @@ static void on_wake(uv_async_t *a) {
         if (from.len) write_core(c, from.p, from.len);
         yc_buf_free(&from);
         if (resume) npf_channel_pause(H.n, c->channel, 0);
-        if (writable && c->to_dev && send_dev(c) && !c->reading && c->connected) { c->reading = true; uv_read_start((uv_stream_t *)&c->pipe, on_alloc, on_core_read); }
+        if (writable) for (int k = 0; k < YC_CH_COUNT; k++) flush_ch(c, k);
         if (gone) close_conn(c);
     }
 }

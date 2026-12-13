@@ -448,7 +448,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
         static double at;
         static int64_t local_root;
         static unsigned long reconnects0;
-        static int size0, local_tab, remote_tab, settings_kept = 1;
+        static int size0, local_tab, remote_tab, settings_kept = 1, remote_term = -1;
         static char local_path[1024], remote_env[24];
         ui_res_stats rs;
         ui_res_get_stats(&rs);
@@ -505,8 +505,32 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             fprintf(stderr, "selftest: envswitch remote_file drew=%d first=%s\n", drew, first);
             shot("envswitch-remote");
             if (strncmp(first, "remote", 6)) { next(99); phase = 8; return; }
-            phase = 31;
+            phase = 32; at = yc_now();
+        } else if (phase == 32 && !S.shot_pending) {   /* a terminal there: 2 MB through it (its own channel, its credit) */
+            M.term_open = true;
+            M.diff_open = false;
+            int64_t root = M.projects[0].root;
+            uint64_t fed = term_fed(root, ui_term_active_slot(root));
+            static uint64_t seen32;
+            static double quiet32;
+            if (fed != seen32 || !quiet32) { seen32 = fed; quiet32 = yc_now(); }
+            if ((fed > 0 && yc_now() - quiet32 > 0.6 && yc_now() - at > 2) || yc_now() - at > 15) {
+                const char *cmd = "yes 0123456789abcdef | head -c 2000000; echo remote-done-$((40+2))\r";
+                yc_msg *m = yc_msg_new(CMD_TERM_INPUT); m->thread = root; m->s1 = yc_strdup(cmd); m->i1 = (int)strlen(cmd); yc_core_send(m);
+                phase = 33; at = yc_now();
+            }
+        } else if (phase == 33) {
+            int64_t root = M.projects[0].root;
+            int slot = ui_term_active_slot(root), col, row;
+            uint64_t fed = term_fed(root, slot);
+            bool done = term_test_find(root, slot, "remote-done-42", &col, &row);
+            if (done || yc_now() - at > 40) {
+                fprintf(stderr, "selftest: envswitch remote_term done=%d fed=%llu seconds=%.1f\n", done, (unsigned long long)fed, yc_now() - at);
+                remote_term = done && fed >= 2000000;
+                phase = 31;
+            }
         } else if (phase == 31 && !S.shot_pending) {
+            M.term_open = false;
             ui_env_switch(NULL);
             phase = 4; at = yc_now();
         } else if (phase == 4 && !M.env[0] && M.nprojects && M.ntabs && yc_now() - at > 0.5) {
@@ -525,14 +549,14 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             remote_tab = tb && tb->path && !strcmp(tb->path, "REMOTE.md");
             settings_kept &= ui_pref(PREF_CODE_SIZE) == size0 + 1;
             ui_res_get_stats(&rs);
-            fprintf(stderr, "selftest: envswitch local_tab=%d remote_tab=%d home_kept=%d settings_kept=%d switches=%lu askpass=%d\n", local_tab, remote_tab,
-                    yc_link_remote_on() && rs.reconnects == reconnects0, settings_kept, ui_env_switches(), asked);
+            fprintf(stderr, "selftest: envswitch local_tab=%d remote_tab=%d home_kept=%d settings_kept=%d switches=%lu askpass=%d remote_term=%d\n", local_tab, remote_tab,
+                    yc_link_remote_on() && rs.reconnects == reconnects0, settings_kept, ui_env_switches(), asked, remote_term);
             ui_pref_set(PREF_CODE_SIZE, size0);
             ui_env_switch(NULL);
             phase = 7; at = yc_now();
         } else if (phase == 7 && !M.env[0] && yc_now() - at > 1.0) {
             phase = 8;
-            next(local_tab && remote_tab && settings_kept ? 51 : 99);
+            next(local_tab && remote_tab && settings_kept && remote_term ? 51 : 99);
         } else if (phase < 7 && yc_now() - at > 30) {
             char st[256]; bool failed = false;
             ui_env_status(st, sizeof st, &failed);

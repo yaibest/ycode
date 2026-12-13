@@ -109,6 +109,7 @@ void test_models(void);
 void test_modelmeta(void);
 void test_route(void);
 void test_hold(void);
+void test_chan(void);
 void test_i18n(void);
 void test_linediff(void);
 void test_brandfill(void);

@@ -257,6 +257,7 @@ bool yc_wire_read(yc_wire_reader *r, const char *data, size_t n, void (*on)(void
         bool hello = m->kind == EV_HELLO && r->compact_after_hello;
         int caps = m->seq;
         on(u, m);
+        if (r->stop) break;
         if (hello && (caps & YC_CAP_COMPACT)) r->compact = true;   /* (the frames after it are compact: transport.md) */
         if (hello && (caps & YC_CAP_ZSTD) && !r->zd) {   /* the bytes after it are zstd's: those already here decompressed */
             r->zd = yc_zc_decompressor();

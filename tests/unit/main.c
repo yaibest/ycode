@@ -99,6 +99,7 @@ int main(void) {
     RUN(test_modelmeta);
     RUN(test_route);
     RUN(test_hold);
+    RUN(test_chan);
     RUN(test_brandfill);
     RUN(test_items);
     RUN(test_res);

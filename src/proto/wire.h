@@ -32,7 +32,9 @@ yc_msg *yc_wire_roundtrip(yc_msg *m);
  * on (which owns the message). False when the stream is malformed or a frame is over YC_WIRE_MAX: close it. */
 /* compact: its frames are the compact form; compact_after_hello: a client's reader, compact from the frame after an EV_HELLO
  * that chose YC_CAP_COMPACT (transport.md "帧的紧凑编码": the core switches after its hello, the stream keeps the order) */
-typedef struct { char *p; size_t len, cap; bool compact, compact_after_hello; struct yc_zc *zd; size_t zin, zout; } yc_wire_reader;
+typedef struct { char *p; size_t len, cap; bool compact, compact_after_hello, stop; struct yc_zc *zd; size_t zin, zout; } yc_wire_reader;
+/* stop: set by the callback, the reading stops after that frame and what follows stays in p (len bytes): the stream
+ * changes there (the helper's CMD_BRIDGE: records after it, proto/chan.h) */
 /* zd: the stream after an EV_HELLO that chose YC_CAP_ZSTD is zstd's (made by the reader, freed with it); zin, zout the bytes
  * that came compressed and what they gave (metrics) */
 bool yc_wire_read(yc_wire_reader *r, const char *data, size_t n, void (*on)(void *u, yc_msg *m), void *u);

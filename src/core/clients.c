@@ -16,6 +16,7 @@
 #include "proto/wire.h"
 #include "proto/hold.h"
 #include "proto/zc.h"
+#include "proto/chan.h"
 #include "core/res.h"
 #include "os/daemon.h"
 #include <stdio.h>
@@ -103,6 +104,14 @@ typedef struct conn {
     int notifier;          /* EV_NOTIFIER's i1 last sent to it, -1 none yet */
     bool compact;          /* its frames in the compact form (proto/wire.h), from after its EV_HELLO chose YC_CAP_COMPACT */
     yc_zc *zc;             /* its frames compressed (proto/zc.h), from after its EV_HELLO chose YC_CAP_ZSTD */
+    /* channels (proto/chan.h): the remote host's helper's connection, records after its CMD_BRIDGE (i2 1); each channel its
+     * own compression, its credit (bytes written, not yet handed to libnpf), what waits for credit, merged */
+    bool mux;
+    yc_chan_reader crd;
+    yc_zc *zch[YC_CH_COUNT];
+    size_t ch_used[YC_CH_COUNT];
+    yc_hold ch_hold[YC_CH_COUNT];
+    yc_chan_sticky sticky;
     size_t z_in, z_out;    /* bytes before and after (metrics) */
     double last_drain;     /* when a write to it last finished (yc_now) */
     struct conn *next;
@@ -190,6 +199,8 @@ static void on_closed(uv_handle_t *h) {
     yc_wire_reader_free(&c->rd);
     yc_hold_free(&c->hold);
     yc_zc_free(c->zc);
+    yc_chan_reader_free(&c->crd);
+    for (int i = 0; i < YC_CH_COUNT; i++) { yc_zc_free(c->zch[i]); yc_hold_free(&c->ch_hold[i]); }
     free(c);
 }
 
@@ -342,6 +353,7 @@ static size_t remote_budget(void) {
 }
 
 static void write_frame(conn *c, shared_frame *f);
+static void write_record(conn *c, int ch, const yc_msg *m, const char *frame, size_t n);
 
 /* a remote client under half its budget again: what was held goes, as far as the budget goes */
 static void drain_hold(conn *c) {
@@ -415,12 +427,100 @@ static shared_frame *frame_of(const yc_msg *m, bool compact) {
     return f;
 }
 
+/* ---- the helper's connections: records on channels, each within its credit (proto/chan.h) ---- */
+
+static void write_record(conn *c, int ch, const yc_msg *m, const char *frame, size_t n) {
+    yc_buf z = { 0 };
+    const char *payload = frame;
+    size_t pn = n;
+    if (c->zch[ch]) {
+        if (!yc_zc_put(c->zch[ch], frame, n, &z)) { yc_buf_free(&z); close_conn(c); return; }
+        c->z_in += n;
+        c->z_out += z.len;
+        payload = z.p;
+        pn = z.len;
+    }
+    shared_frame *f = malloc(sizeof *f + 5 + pn);
+    if (!f) abort();
+    f->refs = 1;
+    f->n = 5 + pn;
+    yc_chan_head(f->data, ch, (uint32_t)pn);
+    if (pn) memcpy(f->data + 5, payload, pn);
+    yc_buf_free(&z);
+    c->ch_used[ch] += pn;
+    if (ch == YC_CH_BULK) yc_chan_wrote(&c->sticky, m, pn);
+    yc_zc *keep = c->zc;
+    c->zc = NULL;   /* (the record's bytes are compressed already) */
+    write_frame(c, f);
+    c->zc = keep;
+    if (--f->refs == 0) free(f);
+}
+
+/* a frame for a helper's connection: on its channel, or held (merged) while the channel has no credit */
+static void send_mux(conn *c, yc_msg *m, bool owned) {
+    size_t n = 0;
+    char *bytes = c->compact ? yc_wire_encode_compact(m, &n) : yc_wire_encode(m, &n);
+    if (!bytes) { if (owned) yc_msg_free(m); return; }
+    int ch = yc_chan_pick(&c->sticky, m, n);
+    if (c->ch_hold[ch].head || (c->ch_used[ch] && c->ch_used[ch] + n > YC_CH_CREDIT_MAX)) {
+        RS.held++;
+        size_t merged = c->ch_hold[ch].merged;
+        bool ok = yc_hold_push(&c->ch_hold[ch], owned ? m : yc_msg_clone(m));
+        RS.merged += c->ch_hold[ch].merged - merged;
+        free(bytes);
+        if (!ok) { RS.closed++; fprintf(stderr, "ycode core: remote client %u holds too much: closed\n", c->id); close_conn(c); }
+        return;
+    }
+    write_record(c, ch, m, bytes, n);
+    free(bytes);
+    if (owned) yc_msg_free(m);
+}
+
+static void drain_channel(conn *c, int ch) {
+    while (!c->closing && c->ch_hold[ch].head && (!c->ch_used[ch] || c->ch_used[ch] < YC_CH_CREDIT_MAX / 2)) {
+        yc_msg *m = yc_hold_take(&c->ch_hold[ch]);
+        size_t n = 0;
+        char *bytes = c->compact ? yc_wire_encode_compact(m, &n) : yc_wire_encode(m, &n);
+        if (bytes) write_record(c, ch, m, bytes, n);
+        free(bytes);
+        yc_msg_free(m);
+    }
+}
+
+/* the helper's records: the device's bytes (its frames), or a credit */
+static void on_frame(void *u, yc_msg *m);
+static void on_record(void *u, int ch, const char *p, size_t len) {
+    conn *c = u;
+    if (c->closing) return;
+    if (ch == YC_CH_CREDIT) {
+        int which = (unsigned char)p[0];
+        uint32_t bytes = 0;
+        for (int i = 0; i < 4; i++) bytes |= (uint32_t)(unsigned char)p[1 + i] << (8 * i);
+        if (which >= YC_CH_COUNT || bytes > c->ch_used[which]) { close_conn(c); return; }
+        c->ch_used[which] -= bytes;
+        if (which == YC_CH_BULK) yc_chan_handed(&c->sticky, bytes);
+        drain_channel(c, which);
+        return;
+    }
+    if (ch != YC_CH_MAIN) return;   /* (a device sends on the main channel only, for now) */
+    if (!yc_wire_read(&c->rd, p, len, on_frame, c)) close_conn(c);
+}
+
 static void deliver(yc_msg *m, uint32_t to) {
     shared_frame *plain = NULL, *small = NULL;   /* each made once, when a recipient wants it */
     bool tried_plain = false, tried_small = false;
     for (uint32_t id = 1; id <= YC_CLIENTS; id++) {
         conn *c = by_id[id];
         if (!c || c->closing || !(to & yc_client_bit(id))) continue;
+        if (c->mux) {   /* the helper's: channels and credits (its own budget; not the socket's) */
+            send_mux(c, m, false);
+            if (m->kind == EV_HELLO && (m->seq & (YC_CAP_COMPACT | YC_CAP_ZSTD)) && !c->compact && !c->zch[0]) {   /* after its hello */
+                c->compact = (m->seq & YC_CAP_COMPACT) != 0;
+                for (int i = 0; i < YC_CH_COUNT && (m->seq & YC_CAP_ZSTD); i++) c->zch[i] = yc_zc_compressor();
+                fprintf(stderr, "ycode core: client %u: channels%s%s\n", c->id, c->compact ? ", compact frames" : "", c->zch[0] ? ", compressed" : "");
+            }
+            continue;
+        }
         if (c->remote && (c->hold.head || c->queued >= remote_budget())) {   /* over its budget: held, merged */
             RS.held++;
             size_t merged = c->hold.merged;
@@ -486,6 +586,7 @@ static void on_frame(void *u, yc_msg *m) {
         }
         c->remote = true;
         c->scope = m->i1;
+        if (m->i2 & 1) { c->mux = true; c->rd.stop = true; }   /* records follow (proto/chan.h): on_read takes the rest */
         yc_snprintf(c->route, sizeof c->route, "%s", m->s2 ? m->s2 : "ssh");
         yc_snprintf(c->device, sizeof c->device, "%s", m->s3 ? m->s3 : "");
         yc_msg_free(m);
@@ -574,7 +675,22 @@ static void on_alloc(uv_handle_t *h, size_t want, uv_buf_t *b) { (void)h; (void)
 static void on_read(uv_stream_t *s, ssize_t n, const uv_buf_t *b) {
     conn *c = s->data;
     if (n < 0) { close_conn(c); return; }
-    if (n > 0 && !yc_wire_read(&c->rd, b->base, (size_t)n, on_frame, c)) close_conn(c);   /* not frames: closed */
+    if (n <= 0) return;
+    if (c->mux && !c->rd.stop) {   /* records: the device's frames inside them */
+        if (!yc_chan_read(&c->crd, b->base, (size_t)n, on_record, c)) close_conn(c);
+        return;
+    }
+    if (!yc_wire_read(&c->rd, b->base, (size_t)n, on_frame, c)) { close_conn(c); return; }   /* not frames: closed */
+    if (c->mux && c->rd.stop && !c->closing) {   /* its CMD_BRIDGE said records follow: what came after it is records */
+        c->rd.stop = false;
+        size_t rest = c->rd.len;
+        char *tail = rest ? malloc(rest) : NULL;
+        if (rest && !tail) abort();
+        if (rest) memcpy(tail, c->rd.p, rest);
+        c->rd.len = 0;
+        if (rest && !yc_chan_read(&c->crd, tail, rest, on_record, c)) close_conn(c);
+        free(tail);
+    }
 }
 
 static void on_connection(uv_stream_t *srv, int status) {
