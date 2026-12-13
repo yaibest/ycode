@@ -180,6 +180,9 @@ botpage-home-desc = It gets a home: its own conversations, a memory it keeps and
 botpage-start = Start
 # J51, J50: a bot's home when nobody is there (its automations' runs)
 role-unattended = When nobody is there
+role-un-mode = Its agent's mode when nobody is there
+role-un-mode-hint = As a new thread starts
+role-un-mode-note = Its automations' runs start in this mode of its agent (Codex: a sandbox in its folder; Claude: accept edits). What the mode still asks goes to auto mode below, or waits for you.
 role-auto = Auto mode: YCode allows the requests in its automations' runs
 role-auto-title = Turn on auto mode for “{ $name }”?
 role-auto-desc = With auto mode on, requests in this bot's automations and the threads they send work to are no longer asked of you within “at most allowed: { $mode }”: YCode allows them for you. The “still ask” list only stops the usual ways of writing things, not ones written to get around it; to be sure, lower “at most allowed”. Runs started from channels do not follow auto mode unless you say so.

@@ -1989,7 +1989,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
              * the owner's own lines (one taken out, a rule added) are the owner's, the turn's line marked. Then the agents:
              * the main conversation switched on its own stays the bot; the bot's agent changed: the side one follows, the
              * switched one stays; an automation with an agent of its own runs on it, as the bot */
-            static int phase, bench, swapped, readonly, between, during, marked, kept_bot, followed, stayed, auto_agent;
+            static int phase, bench, swapped, readonly, between, during, marked, kept_bot, followed, stayed, auto_agent, un_mode;
             static double at;
             static int64_t bid, bp, root, side;
             static char rid[33], folder[600];
@@ -2163,12 +2163,38 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                     if (M.threads[i]->project == bp && M.threads[i]->title && strstr(M.threads[i]->title, "Own agent")) t = M.threads[i];
                 if (!STILL_WAITING(!t || !t->agent, at, 20)) {
                     auto_agent = !strcmp(t->agent, "mock") && t->role && !strcmp(t->role, rid);
-                    phase = 18;
+                    /* 12-13: its unattended mode (its agent, mock Codex, now: "never", in its sandbox) for an automation's run */
+                    yc_msg *m = yc_msg_new(CMD_BOT_LIMITS);
+                    m->ver = (uint64_t)bid;
+                    m->s1 = yc_strdup("{\"mode\":\"never\"}");
+                    yc_core_send(m);
+                    char *j = yc_printf("{\"bot\":%lld,\"name\":\"Unattended\",\"schedule\":\"0 3 * * *\",\"runs_in\":0,\"prompt\":\"quick while away\"}", (long long)bid);
+                    m = yc_msg_new(CMD_AUTOMATION_SET);
+                    m->s1 = j;
+                    yc_core_send(m);
+                    at = yc_now(); phase = 18;
                 }
+            } else if (phase == 18) {
+                int na = 0, nr = 0, last = 0;
+                ui_bot_test_automations(bid, &na, &nr, &last);
+                if (!STILL_WAITING(na < 3 || !ui_bot_test_auto_id(2), at, 10)) {
+                    ui_bot_test_close_autos();
+                    yc_msg *m = yc_msg_new(CMD_AUTOMATION_RUN);
+                    m->ver = (uint64_t)ui_bot_test_auto_id(2);
+                    yc_core_send(m);
+                    at = yc_now(); phase = 19;
+                }
+            } else if (phase == 19) {   /* its session in that mode */
+                ui_thread *t = NULL;
+                for (int i = 0; i < M.nthreads; i++)
+                    if (M.threads[i]->project == bp && M.threads[i]->title && strstr(M.threads[i]->title, "Unattended")) t = M.threads[i];
+                if (t && M.selected != t->id) ui_select_thread(t->id);
+                const ui_config *mc = t ? ui_test_config(t, "mode") : NULL;
+                if (!STILL_WAITING(!mc || !mc->current || strcmp(mc->current, "never"), at, 25)) { un_mode = 1; phase = 20; }
             } else {
                 ui_pref_set(PREF_LAYOUT, LAYOUT_IDE);
-                fprintf(stderr, "selftest: botwork bench=%d swapped=%d readonly=%d between=%d during=%d marked=%d kept_bot=%d followed=%d stayed=%d auto_agent=%d\n",
-                        bench, swapped, readonly, between, during, marked, kept_bot, followed, stayed, auto_agent);
+                fprintf(stderr, "selftest: botwork bench=%d swapped=%d readonly=%d between=%d during=%d marked=%d kept_bot=%d followed=%d stayed=%d auto_agent=%d un_mode=%d\n",
+                        bench, swapped, readonly, between, during, marked, kept_bot, followed, stayed, auto_agent, un_mode);
                 clear_env("YCODE_SELFTEST_BOTWORK");
                 S.step_t = yc_now() - 1.0;
             }

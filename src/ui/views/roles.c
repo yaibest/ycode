@@ -129,6 +129,7 @@ static struct {
     bool un_auto, un_resume, auto_ask;   /* auto_ask: "turn auto mode on?" asked (it goes on only when said yes) */
     int un_turns, un_minutes, un_tokens_k;
     char un_ask[32 * 201];               /* the "still ask" lines, one a line (the core keeps 32 of 200 bytes) */
+    char un_mode[65];                    /* 12-13: its agent's mode its unattended runs start in, "" none */
     bool un_token_set;                   /* a token cap was put in for auto mode (said under the field) */
     /* J55: the projects its home's threads may work in (sent with Save, CMD_BOT_PROJECTS) */
 #define PJ_MAX 256                       /* as the core keeps (BOT_PROJECTS_MAX); past it no more are ticked */
@@ -179,6 +180,8 @@ static void dialog_open(const char *id) {
     yyjson_val *lo = yyjson_doc_get_root(ld);
     DL.un_auto = yyjson_is_true(yyjson_obj_get(lo, "auto"));
     DL.un_resume = yyjson_is_true(yyjson_obj_get(lo, "resume"));
+    const char *um = yyjson_get_str(yyjson_obj_get(lo, "mode"));
+    yc_snprintf(DL.un_mode, sizeof DL.un_mode, "%s", um ? um : "");
     DL.un_turns = (int)yyjson_get_int(yyjson_obj_get(lo, "turns"));
     DL.un_minutes = (int)yyjson_get_int(yyjson_obj_get(lo, "minutes"));
     DL.un_tokens_k = (int)yyjson_get_int(yyjson_obj_get(lo, "tokens_k"));
@@ -211,6 +214,7 @@ static void limits_save(void) {
     }
     yyjson_mut_obj_add_val(d, o, "still_ask", ask);
     yyjson_mut_obj_add_bool(d, o, "resume", DL.un_resume);
+    yyjson_mut_obj_add_strcpy(d, o, "mode", DL.un_mode);
     yyjson_mut_obj_add_int(d, o, "turns", DL.un_turns);
     yyjson_mut_obj_add_int(d, o, "minutes", DL.un_minutes);
     yyjson_mut_obj_add_int(d, o, "tokens_k", DL.un_tokens_k);
@@ -361,6 +365,7 @@ static bool in_panel;   /* drawn in the bot page's panel (not the dialog): no "O
 static bool in_panel_shown;   /* (the panel drew its fields this frame or before: it draws its own "turn auto mode on?") */
 
 /* J7: its home, made when first wanted: its folder, its threads, its memory and automations */
+static void un_mode_field(cui_ctx *ui);   /* below opt_field */
 static void home_section(cui_ctx *ui) {
     kit_separator(ui);
     kit_text(ui, TR(role_home), .small = true, .tone = KIT_TONE_MUTED);
@@ -394,6 +399,10 @@ static void home_section(cui_ctx *ui) {
     }
     /* J51, J50: when nobody is there: auto mode (asked first), what it still asks, going on after a restart, the run's caps */
     kit_text(ui, TR(role_unattended), .small = true, .tone = KIT_TONE_MUTED);
+    /* 12-13: the agent's own mode its unattended runs start in (a Codex sandbox, Claude's accept edits...); what it still
+     * asks goes to auto mode below, or waits */
+    un_mode_field(ui);
+    kit_text(ui, TR(role_un_mode_note), .small = true, .tone = KIT_TONE_DIM, .fill = true);
     cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER) {
         if (kit_switch(ui, "role-auto", DL.un_auto)) { if (DL.un_auto) DL.un_auto = false; else DL.auto_ask = true; }
         kit_text(ui, TR(role_auto), .fill = true);
@@ -515,6 +524,8 @@ static void opt_field(cui_ctx *ui, const char *id, int label, int k, char *buf, 
         }
     }
 }
+
+static void un_mode_field(cui_ctx *ui) { opt_field(ui, "role-un-mode", TR_role_un_mode, OPT_MODE, DL.un_mode, sizeof DL.un_mode, TR(role_un_mode_hint)); }
 
 /* the bot's fields, its home's section (editing): in its dialog or in the bot page's panel; the name's field's events */
 static int role_fields(cui_ctx *ui, const char *const *labels, const char *const *ids, int n) {

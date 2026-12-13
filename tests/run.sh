@@ -2123,7 +2123,7 @@ fi
 WORK_BW="$WORK/botwork"; rm -rf "$WORK_BW"; mkdir -p "$WORK_BW/data" "$WORK_BW/trash"; cp -R "$WORK/proj" "$WORK_BW/proj"; cp "$WORK/data/agents.json" "$WORK_BW/data/"
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK_BW/proj" YCODE_DATA_DIR="$WORK_BW/data" YCODE_TRASH_DIR="$WORK_BW/trash" YCODE_SHOT_DIR="$WORK/shots" \
       YCODE_WINDOW=1400x800 YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_BOTWORK=1 "$BIN" 2>&1)
-if grep -q "selftest: botwork bench=1 swapped=1 readonly=1 between=1 during=1 marked=1 kept_bot=1 followed=1 stayed=1 auto_agent=1" <<<"$out" \
+if grep -q "selftest: botwork bench=1 swapped=1 readonly=1 between=1 during=1 marked=1 kept_bot=1 followed=1 stayed=1 auto_agent=1 un_mode=1" <<<"$out" \
    && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    bot home as a folder: the workbench, AGENTS.md read only, the owner's memory saves; agents switched per thread and automation"
 else echo "FAIL  bot home as a folder"; grep "selftest: botwork\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -6; keep_out $LINENO; fail=1; fi

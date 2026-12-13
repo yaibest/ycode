@@ -173,13 +173,16 @@ static void changed(int64_t bot) {
 
 /* P5b: its own agent, model and effort as a draft's choices (cmd_new_thread: the bot on that agent), NULL none */
 static char *own_choices(const yc_auto *a) {
-    if (!a->agent && !a->model && !a->effort) return NULL;
+    char *mode = a->agent ? NULL : yc_bot_unattended_mode(a->bot);   /* 12-13: on the bot's agent, its unattended mode (an agent's own value) */
+    if (!a->agent && !a->model && !a->effort && !mode) return NULL;
     yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
     yyjson_mut_val *o = yyjson_mut_obj(d);
     yyjson_mut_doc_set_root(d, o);
     if (a->agent) yyjson_mut_obj_add_strcpy(d, o, "bot_agent", a->agent);
     if (a->model) yyjson_mut_obj_add_strcpy(d, o, "model", a->model);
     if (a->effort) yyjson_mut_obj_add_strcpy(d, o, "thought_level", a->effort);
+    if (mode) yyjson_mut_obj_add_strcpy(d, o, "mode", mode);
+    free(mode);
     char *s = yyjson_mut_write(d, 0, NULL);
     yyjson_mut_doc_free(d);
     return s;
