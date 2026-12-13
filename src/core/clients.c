@@ -169,6 +169,13 @@ char *yc_hello_about(uint32_t id) {
     return out;
 }
 
+/* the clients connected that are on this machine (in process: the one there is) */
+uint32_t yc_clients_local(void) {
+    uint32_t m = connected;
+    for (conn *c = conns; c; c = c->next) if (c->id && c->remote) m &= ~yc_client_bit(c->id);
+    return m;
+}
+
 bool yc_client_remote(uint32_t id) { conn *c = client_conn(id); return c && c->remote; }
 int yc_client_scope(uint32_t id) { conn *c = client_conn(id); return c ? c->scope : YC_SCOPE_LOCAL; }   /* in process: local */
 

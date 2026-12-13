@@ -2200,7 +2200,11 @@ static void handle(yc_msg *m) {
     case CMD_BACKUP_SAVE: if (folder) yc_backup_save(m->thread, m->s1, m->s2, (uint32_t)m->i1); break;
     case CMD_FORMAT: if (folder && m->s1 && m->s2) yc_format(m->thread, m->seq, m->s1, m->s2); break;
     case CMD_SAVE_FILE: if (folder && m->s2 && !yc_memory_save(m->thread, m->s1, m->s2, (size_t)m->i1)) yc_files_save(m->thread, m->s1, m->s2, (size_t)m->i1); break;
-    case CMD_UI_STATE_SAVE: if (m->s1) { char *key = yc_window_key(m->from); yc_store_put_ui(key, m->s1); free(key); } break;   /* its window's */
+    case CMD_UI_STATE_SAVE:   /* its window's; s2 a remote environment's (batch 9: kept here, by this computer's core) */
+        if (m->s1) { char *key = m->s2 && *m->s2 ? yc_printf("env:%s", m->s2) : yc_window_key(m->from); yc_store_put_ui(key, m->s1); free(key); }
+        break;
+    case CMD_UI_STATE_GET: yc_envs_ui_state(m->s2); break;
+    case CMD_ENV: yc_envs_command(m->i1, m->s1, m->s2, m->s3); break;
     case CMD_QUIT: if (m->from && !CORE.quitting) yc_clients_bye(); cmd_quit(); break;   /* a client's: every client goes */
     case CMD_RAISE: yc_clients_raise(m->from, m->s1); break;
     case CMD_PING: { yc_msg *p = yc_msg_new(EV_PONG); p->base = (uint64_t)(yc_now() * 1000.0); yc_emit(p); break; }   /* to the client that asked */
@@ -2211,7 +2215,7 @@ static void handle(yc_msg *m) {
 
 static bool needs_env(int kind) {
     switch (kind) {
-    case CMD_SAVE_FILE: case CMD_BACKUP_SAVE: case CMD_UI_STATE_SAVE: case CMD_PING:
+    case CMD_SAVE_FILE: case CMD_BACKUP_SAVE: case CMD_UI_STATE_SAVE: case CMD_PING: case CMD_ENV: case CMD_UI_STATE_GET:
     case CMD_RENAME_THREAD: case CMD_RUN_CONFIGS: case CMD_TERM_ACK: case CMD_QUIT: case CMD_SETTINGS_SET:
     case CMD_REVIEWED: case CMD_SUB: case CMD_UNSUB: case CMD_HELLO: case CMD_ATTACH_IMAGE: case CMD_RAISE:   /* recorded at once; kinds that need it wait inside res.c */
         return false;
@@ -2677,6 +2681,7 @@ void yc_greet(uint32_t client, const char *name) {
     for (yc_project *p = CORE.projects; p; p = p->next) yc_emit_project(p);
     yc_projsum_all();   /* their summaries, to it */
     yc_bots_emit();
+    if (!yc_client_remote(client)) yc_envs_emit();   /* batch 9: this computer's environments, to its own windows */
     for (yc_thread *t = CORE.threads; t; t = t->next)
         if (!t->parent) emit_thread_all(t);   /* B9: a sub-agent's conversation goes when its parent's items are looked at (yc_items_sub) */
     (void)name;

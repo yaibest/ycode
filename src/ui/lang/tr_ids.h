@@ -719,6 +719,7 @@ enum {
     TR_core_effort_none,
     TR_core_effort_ultra,
     TR_core_effort_xhigh,
+    TR_core_envs_full,
     TR_core_exported,
     TR_core_fetched,
     TR_core_folder_gone,

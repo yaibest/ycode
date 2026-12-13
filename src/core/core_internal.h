@@ -49,6 +49,7 @@
  *                     connections, and the tray in the resident process (batch 11); EV_CLIENTS, EV_RAISE, EV_BYE
  *   remote/           batch 9 (docs/design/remote/): this machine's core reached from another
  *     bridge.c        `ycode --bridge`: what an SSH client runs here; the line (proto/bridgeline.h), then bytes both ways
+ *     envs.c          the environments this computer knows (remote/environments.json), EV_ENVS, CMD_ENV, their window states
  *   mcp/              ycode's MCP service for the agents it runs
  *     http.c          just enough HTTP/1.1: requests from a connection's bytes (fuzz_http)
  *     mcp.c           the service on 127.0.0.1: a token per thread, list / read / start / wait threads
@@ -1061,6 +1062,10 @@ int yc_core_work(void);                    /* core.c: threads working and termin
 void yc_core_retire(void);                 /* core.c: a client of another build: end once idle */
 /* batch 9 (docs/design/remote/remote.md): remote clients (by CMD_BRIDGE), their grade, the hello's facts */
 bool yc_client_remote(uint32_t id);        /* came by a bridge (SSH, the remote host's helper) */
+uint32_t yc_clients_local(void);           /* the bits of the clients connected that are on this machine */
+void yc_envs_emit(void);                   /* remote/envs.c: EV_ENVS to this machine's windows */
+void yc_envs_command(int op, const char *s1, const char *s2, const char *s3);   /* CMD_ENV */
+void yc_envs_ui_state(const char *id);     /* CMD_UI_STATE_GET */
 int yc_client_scope(uint32_t id);          /* YC_SCOPE_* (proto/route.h): LOCAL for a local one */
 void yc_client_set_caps(uint32_t id, uint64_t caps);   /* its hello's capability bits */
 uint64_t yc_client_caps(uint32_t id);

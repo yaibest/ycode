@@ -63,7 +63,8 @@ enum {
     EV_TERM_EXIT,      /* thread the root, i3 the terminal, seq its generation, i1 exit status; s1 why it never ran (a YC_T text: its
                         * worktree not made, the OS's words), NULL: it ran and ended */
     EV_FILE_SAVED,     /* thread the root, s1 path, i1 1 saved, s2 error text when not */
-    EV_UI_STATE,       /* s1 the JSON the UI saved last time (CMD_UI_STATE_SAVE), after the projects and threads; not sent when there is none */
+    EV_UI_STATE,       /* s1 the JSON the UI saved last time (CMD_UI_STATE_SAVE), after the projects and threads; not sent when there is none.
+                          s2 an environment's id: CMD_UI_STATE_GET's answer (s1 NULL: none kept) */
     EV_FILE_OP,        /* thread the root, i1 FILE_OP_*, i2 1 done, s1 the path (the new one for a rename), s2 the error when not */
     EV_REPLACED,       /* thread the root, i1 matches replaced, i2 files written, s1 an error, or NULL */
     EV_RUN_CONFIGS,    /* thread the root: CMD_RUN_CONFIGS's edit is done, .ycode/run.json is there to open (the list is RK_RUNCONFIGS) */
@@ -124,6 +125,8 @@ enum {
                           (oldest first), then to review, at most YC_DOCK_ASKS, a line each "thread \t e|w|r \t title" (the title cut
                           at YC_DOCK_TITLE bytes); sent when they change (once a turn of the core's loop at most), and for each
                           project at start */
+    EV_ENVS,           /* batch 9: the environments this computer knows (remote/environments.json), to every client: s1 JSON
+                          [{id, name, route, platform, machine, last_at (Unix s), last_route}], at most YC_ENVS */
     EV_NOTIFIER,       /* batch 9 (docs/design/remote/remote.md "衔接"), to a remote client: i1 1 it posts the system notifications,
                           0 another remote client does (the one the person used last, within YC_NOTIFY_RECENT). Local windows never
                           get it: they post as they always did */
@@ -185,7 +188,8 @@ enum {
     CMD_BACKUP_SAVE,       /* thread the root, s1 path, s2 the document's unsaved text (NULL: no backup any more; backup.c), i1 the hash of the disk text (park.c's base_hash) it was made over */
     CMD_FORMAT,            /* thread the root, seq request, s1 path relative to its folder, s2 the editor's text: through the
                               language's formatter (format.c); EV_FORMATTED */
-    CMD_UI_STATE_SAVE,     /* s1 JSON of the window: tabs, sidebar (the core keeps it, it does not read it) */
+    CMD_UI_STATE_SAVE,     /* s1 JSON of the window: tabs, sidebar (the core keeps it, it does not read it); s2 an environment's id:
+                              the window's state for that remote environment (batch 9: kept by this computer's core) */
     CMD_SUB,               /* the key (as EV_RES's), i3 YC_PRIO_* | RES_FRESH, ver the version the UI holds (0 none): subscribes, or
                               changes the priority. Answered with EV_RES: RES_SNAP, or RES_SAME when the UI's version is current */
     CMD_UNSUB,             /* the key: the UI does not use it any more */
@@ -291,6 +295,12 @@ enum {
                               CMD_HELLO: s1 the core's token, s2 the route ("ssh", "npf"), s3 the device's key fingerprint (npf; NULL
                               by SSH), i1 the YC_SCOPE_* it is let in with (VIEW or FULL). Not valid later, nor from a client */
     /* new kinds go at the end (both enums; before CMD_KINDS): a core and a client of different builds number them the same (YC_PROTO_VERSION) */
+    CMD_ENV,               /* batch 9 (remote.md "环境目录"), to the window's own core: i1 YC_ENV_*: SET s1 an environment's JSON
+                              ({id ("" a new one), name, route ("ssh:<target>"), platform}); DELETE s1 its id (its window's state,
+                              its display cache with it); SEEN s1 its id, s2 the machine id its core said, s3 the route it was
+                              reached by (its "last connected"; a first one keeps the machine id: another one later is a changed
+                              identity, the window refuses it). EV_ENVS */
+    CMD_UI_STATE_GET,      /* batch 9: s2 an environment's id: the window's state kept for it (CMD_UI_STATE_SAVE s2), as EV_UI_STATE */
     CMD_KINDS              /* not a kind: the count, for proto/route.c's scope table */
 };
 
@@ -389,6 +399,8 @@ enum { FILE_OP_NEW_FILE = 0, FILE_OP_NEW_DIR, FILE_OP_RENAME, FILE_OP_TRASH, FIL
  * both have. COMPACT: proto/wire.c's compact frames (transport.md "帧的紧凑编码"), remote connections only */
 enum { YC_CAP_COMPACT = 1 };
 #define YC_CAPS 0u           /* this build's (none yet) */
+enum { YC_ENV_SET = 1, YC_ENV_DELETE, YC_ENV_SEEN };   /* CMD_ENV's ops */
+#define YC_ENVS 64           /* environments known at most (remote.md); one more is refused (a toast) */
 #define YC_NOTIFY_RECENT 300.0   /* seconds: a remote client the person used within this posts the notifications (EV_NOTIFIER) */
 #define YC_PROTO_MIN 1       /* the oldest it still speaks: a client's [lowest, newest] must meet [YC_PROTO_MIN, YC_PROTO_VERSION] */
 

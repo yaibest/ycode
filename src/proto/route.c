@@ -16,7 +16,7 @@ int yc_audience(int kind) {
         return YC_AUD_WATCHERS;
     case EV_TERM_DATA: case EV_TERM_EXIT:
         return YC_AUD_ATTACHED;
-    case EV_AGENT_AUTH:
+    case EV_AGENT_AUTH: case EV_ENVS:
         return YC_AUD_ALL;
     case EV_BYE: case EV_CLIENTS:
         return YC_AUD_ALL;
@@ -61,6 +61,8 @@ int yc_cmd_scope(int kind) {
     case CMD_BOT_LIMITS: case CMD_HANDBACK: case CMD_BOT_PROJECTS: case CMD_SYNTAX: case CMD_QUOTA_TEST: case CMD_PROJECT_MOVE:
     case CMD_PROJECT_ICON: case CMD_TRANSLATE: case CMD_DIRECT_TEST: case CMD_TRANSLATE_TEXT:
         return YC_SCOPE_FULL;
+    case CMD_ENV: case CMD_UI_STATE_GET:   /* this computer's environments: its own windows' (a remote one has no business there) */
+        return YC_SCOPE_LOCAL;
     default:
         return YC_SCOPE_NONE;
     }
