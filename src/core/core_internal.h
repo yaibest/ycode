@@ -1057,6 +1057,14 @@ void yc_clients_raise(uint32_t from, const char *args);   /* CMD_RAISE */
 void yc_clients_bye(void);                 /* CMD_QUIT from a client: EV_BYE to every client */
 int yc_core_work(void);                    /* core.c: threads working and terminals running a program (0 none) */
 void yc_core_retire(void);                 /* core.c: a client of another build: end once idle */
+/* batch 9 (docs/design/remote/remote.md): remote clients (by CMD_BRIDGE), their grade, the hello's facts */
+bool yc_client_remote(uint32_t id);        /* came by a bridge (SSH, the remote host's helper) */
+int yc_client_scope(uint32_t id);          /* YC_SCOPE_* (proto/route.h): LOCAL for a local one */
+void yc_client_set_caps(uint32_t id, uint64_t caps);   /* its hello's capability bits */
+uint64_t yc_client_caps(uint32_t id);
+const char *yc_machine_id(void);           /* this machine's id (<data>/machine.id) */
+const char *yc_build_number(void);         /* the version and commit: the same build on every platform */
+char *yc_hello_about(uint32_t id);         /* EV_HELLO's s1, malloc'd */
 double yc_clients_alone_for(void);         /* seconds the core had no client before the latest came, 0 none */
 void yc_clients_stop(void);
 void yc_core_accept(yc_msg *m);

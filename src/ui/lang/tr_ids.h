@@ -851,6 +851,7 @@ enum {
     TR_core_queue_full,
     TR_core_rate_limited,
     TR_core_reject,
+    TR_core_remote_refused,
     TR_core_res_failed,
     TR_core_restored,
     TR_core_reverted_fresh,

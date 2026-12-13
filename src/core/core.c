@@ -2174,6 +2174,7 @@ static void handle(yc_msg *m) {
     case CMD_UNSUB: yc_res_unsub(m->from ? (int)m->from : 1, yc_msg_key(m)); break;
     case CMD_HELLO: {   /* a client's first command: everything it shows, then EV_HELLO (s2 its name, for its window's state) */
         if (m->s2 && !strcmp(m->s2, "raise")) break;   /* a second launch that only raises the window: nothing to show it */
+        yc_client_set_caps(m->from ? m->from : 1, m->ver);
         if (m->i1 != YC_PROTO_VERSION) yc_toast(YC_T("core-protocol"), 2);
         yc_client_named(m->from ? m->from : 1, m->s2);
         yc_greet(m->from ? m->from : 1, m->s2);
@@ -2202,7 +2203,7 @@ static void handle(yc_msg *m) {
     case CMD_UI_STATE_SAVE: if (m->s1) { char *key = yc_window_key(m->from); yc_store_put_ui(key, m->s1); free(key); } break;   /* its window's */
     case CMD_QUIT: if (m->from && !CORE.quitting) yc_clients_bye(); cmd_quit(); break;   /* a client's: every client goes */
     case CMD_RAISE: yc_clients_raise(m->from, m->s1); break;
-    case CMD_PING: yc_emit(yc_msg_new(EV_PONG)); break;   /* to the client that asked */
+    case CMD_PING: { yc_msg *p = yc_msg_new(EV_PONG); p->base = (uint64_t)(yc_now() * 1000.0); yc_emit(p); break; }   /* to the client that asked */
     case CMD_SETTINGS_SET: yc_settings_set(m->s1, m->s2, m->seq); break;
     }
 }
@@ -2692,6 +2693,9 @@ void yc_greet(uint32_t client, const char *name) {
     h->ver = yc_res_epoch();
     h->i2 = (int)client;
     h->i3 = (int)(yc_clients_alone_for() + 0.999);   /* it ran with no window before this one (EV_HELLO's i3) */
+    h->base = (uint64_t)(yc_now() * 1000.0);   /* R7: the core's clock */
+    h->seq = (int)(yc_client_caps(client) & YC_CAPS);
+    h->s1 = yc_hello_about(client);
     yc_emit(h);
     yc_route_only(0);
 }

@@ -73,7 +73,11 @@ enum {
                           seq 2 on a RES_SNAP: the core's kept result, maybe old, being computed again (V6: shown as refreshing) */
     EV_HELLO,          /* i1 YC_PROTO_VERSION, ver the core's epoch (its versions start again with a new one), i2 the client id,
                           i3 the seconds the core ran with no client before this one came (0 none: a window that comes to a core
-                          that kept working without one says so, once) */
+                          that kept working without one says so, once); base the core's clock (Unix ms: the client keeps the
+                          difference, R7); seq the capability bits chosen (YC_CAP_*); s1 JSON {machine (the core's machine id),
+                          os ("macos", "linux", "windows"), sep ("/" or "\\"), home, build (yc_build_number), remote (this
+                          client came by a bridge), scope (YC_SCOPE_*), route}. i1 0 with s1 {incompatible, min, max}: the
+                          protocols do not meet, the connection ends (a remote link does not try again) */
     EV_SETTINGS,       /* s1 the settings as a JSON object ({"editor.stickyScroll": false, ...}: only those changed from their
                           defaults), seq the last CMD_SETTINGS_SET of the client it answers it took in (0 at start); before EV_HELLO
                           at start, and again after every change, to every client */
@@ -84,7 +88,7 @@ enum {
                           turn before was stopped or failed, or the app restarted): they wait for CMD_QUEUE resume */
     EV_LINK,           /* made by the client's own link (ui/link_socket.c), never sent by a core: i1 YC_LINK_* (proto/link.h),
                           i2 1: back after it was down (subscribe again, reattach the terminals) */
-    EV_PONG,           /* CMD_PING's answer, to the client that asked */
+    EV_PONG,           /* CMD_PING's answer, to the client that asked; base the core's clock (Unix ms) */
     EV_PROVIDER_MODELS, /* CMD_PROVIDER_MODELS' answer, to the client that asked: seq its, i1 1 listed (s2 JSON [{value, name}]),
                           0 not (s1 why) */
     EV_AGENT_AUTH,     /* a subscription agent's login (core/agent/login.c), to every client: s1 the agent, i1 YC_AUTH_*, s2 JSON
@@ -183,7 +187,8 @@ enum {
                               changes the priority. Answered with EV_RES: RES_SNAP, or RES_SAME when the UI's version is current */
     CMD_UNSUB,             /* the key: the UI does not use it any more */
     CMD_HELLO,             /* i1 YC_PROTO_VERSION: the first command; EV_HELLO. s2 the client's name ("local", "tray"; "raise": a
-                              second launch that only asks for CMD_RAISE: not greeted, not a window), i2 its process id */
+                              second launch that only asks for CMD_RAISE: not greeted, not a window), i2 its process id; i3 the
+                              oldest protocol it speaks (0: i1 only), ver its capability bits (YC_CAP_*), s3 its build */
     CMD_QUIT,
     CMD_SETTINGS_SET,      /* s1 a setting's key, s2 its value as JSON (NULL: back to its default), seq the client's own count;
                               EV_SETTINGS. The core keeps them, it reads only its own keys (core/settings.c) */
@@ -278,7 +283,12 @@ enum {
                               shows testing, then what it found (core/agent/direct.c) */
     CMD_TRANSLATE_TEXT,    /* translation-select.md SL3: s1 the language, s2 a selection's text (cut at YC_SELTR_IN, at a character), i1
                               YC_TRANSLATE_START (i2 1: the client cut it) or YC_TRANSLATE_STOP (s3 its key's path); RK_TEXT_TRANSLATION at yc_seltr_path's shows it */
-    /* new kinds go at the end (both enums): a core and a client of different builds number them the same (YC_PROTO_VERSION) */
+    CMD_BRIDGE,            /* batch 9 (docs/design/remote/remote.md): the first frame of a connection that carries a remote client (the
+                              SSH bridge, `ycode --bridge`; the remote host's helper, `ycode --remote-host`), before that client's own
+                              CMD_HELLO: s1 the core's token, s2 the route ("ssh", "npf"), s3 the device's key fingerprint (npf; NULL
+                              by SSH), i1 the YC_SCOPE_* it is let in with (VIEW or FULL). Not valid later, nor from a client */
+    /* new kinds go at the end (both enums; before CMD_KINDS): a core and a client of different builds number them the same (YC_PROTO_VERSION) */
+    CMD_KINDS              /* not a kind: the count, for proto/route.c's scope table */
 };
 
 /* an automation's run (RK_BOT's status, bot_runs.status): going; done; its turn failed or was stopped; missed (past its
@@ -371,7 +381,12 @@ enum { FILE_OP_NEW_FILE = 0, FILE_OP_NEW_DIR, FILE_OP_RENAME, FILE_OP_TRASH, FIL
 
 /* ---- resources ---- */
 
-#define YC_PROTO_VERSION 1
+#define YC_PROTO_VERSION 1   /* the newest protocol this build speaks (CMD_HELLO i1, EV_HELLO i1) */
+/* capability bits (CMD_HELLO ver, EV_HELLO seq): what a connection may use beyond the plain frames; the core picks those
+ * both have. COMPACT: proto/wire.c's compact frames (transport.md "帧的紧凑编码"), remote connections only */
+enum { YC_CAP_COMPACT = 1 };
+#define YC_CAPS 0u           /* this build's (none yet) */
+#define YC_PROTO_MIN 1       /* the oldest it still speaks: a client's [lowest, newest] must meet [YC_PROTO_MIN, YC_PROTO_VERSION] */
 
 /* api-client.md AP2: what "test direct" found for an endpoint (RK_AGENTS' "direct") */
 enum { YC_DIRECT_UNTESTED, YC_DIRECT_TESTING, YC_DIRECT_OK, YC_DIRECT_REFUSED };

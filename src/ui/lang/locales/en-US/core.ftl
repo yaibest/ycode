@@ -25,6 +25,7 @@ core-no-rewind = This agent cannot rewind its conversation, so YCode does not re
 core-rewind-failed = The agent could not rewind its conversation.
 core-session-first = Start the session first (send a message).
 core-protocol = The window and the core do not speak the same protocol.
+core-remote-refused = This device may only look here: the change was not made.
 core-db-failed = Could not open the database.
 core-db-newer = Your data was saved by a newer version of YCode, so this version leaves it alone: nothing is shown or saved. Install the latest version to open it.
 core-shell-failed = Could not start a shell.

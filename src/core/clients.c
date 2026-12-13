@@ -84,11 +84,20 @@ typedef struct conn {
     int64_t pid;           /* its process (its hello's i2), 0 not said */
     double last_rx;        /* when a frame last came (yc_now) */
     int waited;            /* its last ping's i1: seconds its window has not taken what waits */
+    /* batch 9: a remote client (its connection began with CMD_BRIDGE: the SSH bridge's, the remote host's helper's);
+     * scope YC_SCOPE_LOCAL for a local one, else the grade it came in with (VIEW, FULL) */
+    bool remote, refused;   /* refused: told why, its connection ending (nothing more read from it) */
+    int scope;
+    char route[8];         /* "ssh", "npf" ("" local) */
+    char device[72];       /* the device's key fingerprint (npf), "" none */
+    double last_input;     /* when it last sent a command that is the person's (not a ping, a subscription): notifications */
     struct conn *next;
 } conn;
 
 static conn *conns;
 static conn *by_id[YC_CLIENTS + 1];
+static conn *client_conn(uint32_t id) { return id >= 1 && id <= YC_CLIENTS ? by_id[id] : NULL; }
+static int remotes(void) { int n = 0; for (conn *c = conns; c; c = c->next) n += c->remote && !c->closing; return n; }
 static uv_pipe_t server;
 static char token[65];
 static void (*on_gone)(void);   /* a client went (core/core.c: the last one gone, the core may end) */
@@ -99,6 +108,78 @@ double yc_clients_alone_for(void) { return alone_for; }
 
 typedef struct { int refs; size_t n; char data[]; } shared_frame;
 typedef struct { uv_write_t w; shared_frame *f; conn *c; } wreq;
+
+/* ---- remote clients (batch 9, docs/design/remote/remote.md) ---- */
+
+#ifndef YCODE_VERSION_TEXT
+#define YCODE_VERSION_TEXT "0.0.0-dev"
+#endif
+#ifndef YCODE_COMMIT_TEXT
+#define YCODE_COMMIT_TEXT "nogit"
+#endif
+/* the build number: the version and the commit (CMake's), the same on every platform (yc_build_id is the executable's
+ * size and time: this machine's "the file was replaced" only) */
+const char *yc_build_number(void) { return YCODE_VERSION_TEXT "+" YCODE_COMMIT_TEXT; }
+
+static int remotes(void);
+static conn *client_conn(uint32_t id);
+
+static uint64_t caps[YC_CLIENTS + 1];   /* each client's capability bits (its hello's ver) */
+void yc_client_set_caps(uint32_t id, uint64_t c) { if (id >= 1 && id <= YC_CLIENTS) caps[id] = c; }
+uint64_t yc_client_caps(uint32_t id) { return id >= 1 && id <= YC_CLIENTS ? caps[id] : 0; }
+
+/* this machine's id: random, made once and kept in the data folder (<data>/machine.id); a client tells by it whether a
+ * core is on its own machine (EV_HELLO). Read at the first hello (a small file, once) */
+const char *yc_machine_id(void) {
+    static char id[40];
+    if (id[0]) return id;
+    char *dir = yc_data_dir(), *path = yc_printf("%s/machine.id", dir);
+    size_t n = 0;
+    char *text = yc_fs_read(path, 64, &n);
+    if (text && n >= 32) { for (size_t i = 0; i < 32; i++) id[i] = text[i]; id[32] = 0; }
+    free(text);
+    bool good = id[0] != 0;
+    for (int i = 0; good && i < 32; i++) good = (id[i] >= '0' && id[i] <= '9') || (id[i] >= 'a' && id[i] <= 'f');
+    if (!good) {
+        unsigned char r[16];
+        if (uv_random(NULL, NULL, r, sizeof r, 0, NULL) != 0) memset(r, 0, sizeof r);
+        for (int i = 0; i < 16; i++) yc_snprintf(id + i * 2, 3, "%02x", r[i]);
+        yc_fs_write_atomic(path, id, 32, YC_FS_FILE_PRIVATE, NULL);
+    }
+    free(path); free(dir);
+    return id;
+}
+
+/* EV_HELLO's s1 (msg.h): what a client must know of this core's machine to show its paths and times */
+char *yc_hello_about(uint32_t id) {
+#ifdef _WIN32
+    const char *os = "windows", *sep = "\\";
+#elif defined(__APPLE__)
+    const char *os = "macos", *sep = "/";
+#else
+    const char *os = "linux", *sep = "/";
+#endif
+    conn *c = client_conn(id);
+    yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
+    yyjson_mut_val *o = yyjson_mut_obj(d);
+    yyjson_mut_doc_set_root(d, o);
+    yyjson_mut_obj_add_str(d, o, "machine", yc_machine_id());
+    yyjson_mut_obj_add_str(d, o, "os", os);
+    yyjson_mut_obj_add_str(d, o, "sep", sep);
+    yyjson_mut_obj_add_str(d, o, "home", yc_home_dir());
+    yyjson_mut_obj_add_str(d, o, "build", yc_build_number());
+    yyjson_mut_obj_add_bool(d, o, "remote", c && c->remote);
+    yyjson_mut_obj_add_int(d, o, "scope", c ? c->scope : YC_SCOPE_LOCAL);
+    yyjson_mut_obj_add_str(d, o, "route", c ? c->route : "");
+    char *json = yyjson_mut_write(d, 0, NULL);
+    yyjson_mut_doc_free(d);
+    char *out = yc_strdup(json ? json : "{}");
+    free(json);
+    return out;
+}
+
+bool yc_client_remote(uint32_t id) { conn *c = client_conn(id); return c && c->remote; }
+int yc_client_scope(uint32_t id) { conn *c = client_conn(id); return c ? c->scope : YC_SCOPE_LOCAL; }   /* in process: local */
 
 static void on_closed(uv_handle_t *h) {
     conn *c = h->data;
@@ -226,13 +307,66 @@ static void deliver(yc_msg *m, uint32_t to) {
     if (--f->refs == 0) free(f);
 }
 
+static void on_shut(uv_shutdown_t *r, int status);
+
+/* one message to one connection that may have no id yet (a refused hello's answer) */
+static void send_now(conn *c, yc_msg *m) {
+    size_t n = 0;
+    char *bytes = yc_wire_encode(m, &n);
+    yc_msg_free(m);
+    if (!bytes) return;
+    shared_frame *f = malloc(sizeof *f + n);
+    if (!f) abort();
+    f->refs = 1;
+    f->n = n;
+    memcpy(f->data, bytes, n);
+    free(bytes);
+    wreq *r = calloc(1, sizeof *r);
+    if (!r) abort();
+    r->f = f;
+    r->c = c;
+    c->queued += n;
+    uv_buf_t b = uv_buf_init(f->data, (unsigned)n);
+    if (uv_write(&r->w, (uv_stream_t *)&c->pipe, &b, 1, on_written) != 0) { c->queued -= n; free(f); free(r); }
+}
+
 /* a frame from a client: its hello (with the token) makes it one, then its commands are the core's as in process */
 static void on_frame(void *u, yc_msg *m) {
     conn *c = u;
-    if (c->closing) { yc_msg_free(m); return; }
+    if (c->closing || c->refused) { yc_msg_free(m); return; }
     c->last_rx = yc_now();
     if (c->id && m->kind == CMD_BYE) { c->bye = true; yc_msg_free(m); return; }   /* (its connection ends next) */
     if (c->id && m->kind == CMD_PING) c->waited = m->i1;
+    if (!c->id && !c->remote && m->kind == CMD_BRIDGE) {   /* a remote client's connection: marked, then its own hello */
+        bool ok = m->s1 && strlen(m->s1) == strlen(token) && (m->i1 == YC_SCOPE_VIEW || m->i1 == YC_SCOPE_FULL);
+        unsigned diff = 0;
+        for (size_t i = 0; ok && token[i]; i++) diff |= (unsigned)(m->s1[i] ^ token[i]);
+        if (!ok || diff) { yc_msg_free(m); close_conn(c); return; }
+        if (remotes() >= YC_REMOTE_CLIENTS) {   /* transport.md "上限": refused, said so */
+            fprintf(stderr, "ycode core: a remote client refused: %d already\n", YC_REMOTE_CLIENTS);
+            yc_msg_free(m); close_conn(c); return;
+        }
+        c->remote = true;
+        c->scope = m->i1;
+        yc_snprintf(c->route, sizeof c->route, "%s", m->s2 ? m->s2 : "ssh");
+        yc_snprintf(c->device, sizeof c->device, "%s", m->s3 ? m->s3 : "");
+        yc_msg_free(m);
+        return;
+    }
+    if (c->id && !yc_scope_allows(c->scope, m->kind)) {   /* not its grade (a "view" device's change, a remote quit): refused */
+        if (m->kind != CMD_QUIT && m->kind != CMD_RAISE) {   /* (the person told; a remote link never sends those two) */
+            yc_msg *t = yc_msg_new(EV_TOAST);
+            t->s1 = yc_strdup(YC_T("core-remote-refused"));
+            t->i1 = 2;
+            t->to = yc_client_bit(c->id);
+            yc_emit(t);
+        }
+        fprintf(stderr, "ycode core: client %u may not send command %d: refused\n", c->id, m->kind);
+        yc_msg_free(m);
+        return;
+    }
+    if (c->id && c->remote && m->kind != CMD_PING && m->kind != CMD_SUB && m->kind != CMD_UNSUB && m->kind != CMD_TERM_ACK && m->kind != CMD_UI_STATE_SAVE)
+        c->last_input = yc_now();   /* the person at that client did something (notifications go to the latest: yc_clients_notify_to) */
     if (!c->id) {
         bool ok = m->kind == CMD_HELLO && m->s1 && strlen(m->s1) == strlen(token);
         unsigned diff = 0;   /* compared whole, not stopping at the first difference */
@@ -251,19 +385,38 @@ static void on_frame(void *u, yc_msg *m) {
          * new one (research/ycode-core拆分设计.html 10) -- if it is this core that is out of date (its executable on disk
          * changed since it started): a window still running the old build must not make the new core go. One that speaks
          * another protocol cannot be served meanwhile */
-        bool other_build = (m->s3 && strcmp(m->s3, yc_build_id())) || m->i1 != YC_PROTO_VERSION;
+        /* the protocol's range: the client's [i3 (0: i1), i1] meets this core's [YC_PROTO_MIN, YC_PROTO_VERSION] (transport.md
+         * "会话层"); a remote client of another build is normal (libnpf's route), it never makes the core retire */
+        int lo = m->i3 > 0 ? m->i3 : m->i1, hi = m->i1;
+        bool fits = lo <= YC_PROTO_VERSION && hi >= YC_PROTO_MIN;
+        bool other_build = !c->remote && ((m->s3 && strcmp(m->s3, yc_build_id())) || !fits);
         char *disk = other_build ? yc_build_id_now() : NULL;
         if (disk && strcmp(disk, yc_build_id())) yc_core_retire();   /* only when it is the one out of date: its file was replaced */
         free(disk);
-        if (m->i1 != YC_PROTO_VERSION) { fprintf(stderr, "ycode core: a client of protocol %d (this core's is %d): closed\n", m->i1, YC_PROTO_VERSION); yc_msg_free(m); close_conn(c); return; }
+        if (!fits) {
+            fprintf(stderr, "ycode core: a client of protocol %d..%d (this core's is %d..%d): closed\n", lo, hi, YC_PROTO_MIN, YC_PROTO_VERSION);
+            if (c->remote) {   /* told in a fixed form before it goes (its link does not try again) */
+                yc_msg *h = yc_msg_new(EV_HELLO);
+                h->i1 = 0;
+                h->s1 = yc_printf("{\"incompatible\":true,\"min\":%d,\"max\":%d}", YC_PROTO_MIN, YC_PROTO_VERSION);
+                send_now(c, h);
+                c->refused = true;   /* what was written goes, then the connection ends (on_shut) */
+                c->shut.data = c;
+                yc_msg_free(m);
+                if (uv_shutdown(&c->shut, (uv_stream_t *)&c->pipe, on_shut) != 0) close_conn(c);
+                return;
+            }
+            yc_msg_free(m); close_conn(c); return;
+        }
         alone_for = alone_since ? yc_now() - alone_since : 0;   /* it worked with no window meanwhile */
         alone_since = 0;
         c->id = id;
         c->pid = m->i2;
+        if (!c->remote) c->scope = YC_SCOPE_LOCAL;
         c->raise_only = m->s2 && !strcmp(m->s2, "raise");
         by_id[id] = c;
         if (!c->raise_only) { W.lost = false; W.lost_work = 0; clients_changed(); }   /* a window back: the one lost is not shown any more */
-        fprintf(stderr, "ycode core: client %u (%s) connected\n", id, m->s2 ? m->s2 : "?");
+        fprintf(stderr, "ycode core: client %u (%s) connected%s%s\n", id, m->s2 ? m->s2 : "?", c->remote ? " remote by " : "", c->remote ? c->route : "");
         connected |= yc_client_bit(id);
         free(m->s1);   /* the token goes no further */
         m->s1 = NULL;

@@ -36,3 +36,32 @@ bool yc_audience_tray(int kind) {
         return false;
     }
 }
+
+int yc_cmd_scope(int kind) {
+    switch (kind) {
+    /* reading, and what is the client's own: its subscriptions, its window's state, its pings, a terminal it watches */
+    case CMD_HELLO: case CMD_SUB: case CMD_UNSUB: case CMD_PING: case CMD_BYE: case CMD_UI_STATE_SAVE:
+    case CMD_TERM_ACK: case CMD_TERM_DETACH: case CMD_THREAD_SEEN: case CMD_USAGE: case CMD_QUOTA:
+        return YC_SCOPE_VIEW;
+    /* the core's machine only: a complete quit ends every agent; the window raised, the update, the file manager are
+     * that machine's (remote.md "衔接"); CMD_INTERRUPTED is the core's own; CMD_BRIDGE only the first frame */
+    case CMD_QUIT: case CMD_RAISE: case CMD_UPDATE: case CMD_REVEAL: case CMD_THEMES_REVEAL: case CMD_INTERRUPTED: case CMD_BRIDGE:
+        return YC_SCOPE_LOCAL;
+    case CMD_ADD_PROJECT: case CMD_REMOVE_PROJECT: case CMD_NEW_THREAD: case CMD_DELETE_THREAD: case CMD_SET_AGENT: case CMD_PROMPT:
+    case CMD_CANCEL: case CMD_PERMISSION: case CMD_SET_CONFIG: case CMD_RENAME_THREAD: case CMD_REVERT: case CMD_REFRESH_AGENTS:
+    case CMD_GIT_COMMIT: case CMD_GIT_PUSH: case CMD_GIT_DISCARD: case CMD_GIT_SWITCH: case CMD_GIT_PULL: case CMD_GIT_FETCH:
+    case CMD_GIT_MESSAGE: case CMD_GIT_PR: case CMD_GIT_STAGE: case CMD_TERM_OPEN: case CMD_RUN_CONFIGS: case CMD_TERM_INPUT:
+    case CMD_TERM_RESIZE: case CMD_TERM_CLOSE: case CMD_SAVE_FILE: case CMD_FILE_OP: case CMD_SEARCH_REPLACE: case CMD_BACKUP_SAVE:
+    case CMD_FORMAT: case CMD_SETTINGS_SET: case CMD_REVIEWED: case CMD_ATTACH_IMAGE: case CMD_QUEUE: case CMD_FORCE_STOP:
+    case CMD_NO_AUTO_CONTINUE: case CMD_IMPORT_THREAD: case CMD_THREAD_MARK: case CMD_AGENT_ACCOUNT: case CMD_AGENT_AUTH:
+    case CMD_PROVIDER_MODELS: case CMD_GIT_CANCEL: case CMD_WORKTREE: case CMD_BOT_CREATE: case CMD_BOT_DELETE: case CMD_BOT_PAUSE:
+    case CMD_BOT_HOME_NEW: case CMD_BOT_MEMORY: case CMD_AUTOMATION_SET: case CMD_AUTOMATION_DELETE: case CMD_AUTOMATION_RUN:
+    case CMD_CONFLICT_TAKE: case CMD_GIT_STASH: case CMD_EXPORT_THREAD: case CMD_THEME_NEW: case CMD_MCP: case CMD_SKILL:
+    case CMD_DIRECT: case CMD_TAKEOVER: case CMD_ROLE: case CMD_STORAGE: case CMD_BG_STOP: case CMD_CONTINUE: case CMD_BOT_CHANNEL:
+    case CMD_BOT_LIMITS: case CMD_HANDBACK: case CMD_BOT_PROJECTS: case CMD_SYNTAX: case CMD_QUOTA_TEST: case CMD_PROJECT_MOVE:
+    case CMD_PROJECT_ICON: case CMD_TRANSLATE: case CMD_DIRECT_TEST: case CMD_TRANSLATE_TEXT:
+        return YC_SCOPE_FULL;
+    default:
+        return YC_SCOPE_NONE;
+    }
+}
