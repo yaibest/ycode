@@ -1065,6 +1065,7 @@ uint64_t yc_client_caps(uint32_t id);
 const char *yc_machine_id(void);           /* this machine's id (<data>/machine.id) */
 const char *yc_build_number(void);         /* the version and commit: the same build on every platform */
 char *yc_hello_about(uint32_t id);         /* EV_HELLO's s1, malloc'd */
+void yc_clients_remote_stats(size_t *held, size_t *merged, size_t *closed);   /* remote clients' backlog: events held, merged away, clients closed */
 double yc_clients_alone_for(void);         /* seconds the core had no client before the latest came, 0 none */
 void yc_clients_stop(void);
 void yc_core_accept(yc_msg *m);

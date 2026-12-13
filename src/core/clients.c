@@ -14,6 +14,7 @@
 #include "core/sched.h"
 #include "proto/route.h"
 #include "proto/wire.h"
+#include "proto/hold.h"
 #include "core/res.h"
 #include "os/daemon.h"
 #include <stdio.h>
@@ -67,8 +68,14 @@ static void on_off_loop(uv_async_t *a) {
 
 /* ---- connections ---- */
 
-#define CLIENT_SEND_MAX (32u << 20)   /* bytes written to a client and not yet taken, before the one being sent: past it the
+#define CLIENT_SEND_MAX (32u << 20)   /* bytes written to a local client and not yet taken, before the one being sent: past it the
                                        * client is stuck, closed (B8: one large frame, a picture, is not counted against it) */
+/* a remote client's budget (transport.md "慢客户端不拖别人", YC_CLIENT_BACKLOG remote): past it nothing more is written to it,
+ * its events held and merged (proto/hold.h) until it is under half again; it is closed when it took nothing for
+ * REMOTE_DEAD seconds, or its hold is over YC_HOLD_MAX. Its backlog does not count for the agents' output (B7): an
+ * agent is read on whatever a remote client's network does. YCODE_REMOTE_BACKLOG sets the budget in tests */
+#define REMOTE_BACKLOG (4u << 20)
+#define REMOTE_DEAD 60.0
 
 #define CLIENT_SILENT 20.0   /* seconds with no frame from a window (its link pings each 5 s): it does not answer */
 #define CLIENT_STUCK 30.0    /* seconds events waited for a window to take them (its pings say): it does not answer.
@@ -91,12 +98,16 @@ typedef struct conn {
     char route[8];         /* "ssh", "npf" ("" local) */
     char device[72];       /* the device's key fingerprint (npf), "" none */
     double last_input;     /* when it last sent a command that is the person's (not a ping, a subscription): notifications */
+    yc_hold hold;          /* a remote one's events past its budget, merged */
+    double last_drain;     /* when a write to it last finished (yc_now) */
     struct conn *next;
 } conn;
 
 static conn *conns;
 static conn *by_id[YC_CLIENTS + 1];
 static conn *client_conn(uint32_t id) { return id >= 1 && id <= YC_CLIENTS ? by_id[id] : NULL; }
+static struct { size_t held, merged, closed; } RS;   /* remote backlog: events held, merged away, clients closed for it */
+static void close_conn(conn *c);
 static int remotes(void) { int n = 0; for (conn *c = conns; c; c = c->next) n += c->remote && !c->closing; return n; }
 static uv_pipe_t server;
 static char token[65];
@@ -184,6 +195,7 @@ int yc_client_scope(uint32_t id) { conn *c = client_conn(id); return c ? c->scop
 static void on_closed(uv_handle_t *h) {
     conn *c = h->data;
     yc_wire_reader_free(&c->rd);
+    yc_hold_free(&c->hold);
     free(c);
 }
 
@@ -224,6 +236,12 @@ void yc_clients_tick(void) {
     double silent = limit > 0 ? limit : CLIENT_SILENT, waited = limit > 0 ? limit : CLIENT_STUCK, now = yc_now();
     for (conn *c = conns; c; c = c->next) {
         if (!c->id || c->closing || c->raise_only) continue;
+        if (c->remote && c->queued && now - c->last_drain > REMOTE_DEAD) {   /* took nothing for a minute: gone */
+            RS.closed++;
+            fprintf(stderr, "ycode core: remote client %u took nothing for %.0f s: closed\n", c->id, REMOTE_DEAD);
+            close_conn(c);
+            break;   /* (the list changed; the next tick sees the rest) */
+        }
         bool stuck = now - c->last_rx > silent || c->waited >= waited;
         if (stuck != c->stuck) fprintf(stderr, "ycode core: client %u %s\n", c->id, stuck ? "does not answer" : "answers again");
         c->stuck = stuck;
@@ -271,19 +289,62 @@ static void close_conn(conn *c) {
     if (c->id && on_gone) on_gone();
 }
 
+static size_t remote_budget(void) {
+    static size_t b;
+    if (!b) { const char *e = getenv("YCODE_REMOTE_BACKLOG"); b = e && atol(e) > 0 ? (size_t)atol(e) : REMOTE_BACKLOG; }
+    return b;
+}
+
+static void write_frame(conn *c, shared_frame *f);
+
+/* a remote client under half its budget again: what was held goes, as far as the budget goes */
+static void drain_hold(conn *c) {
+    while (!c->closing && c->hold.head && c->queued < remote_budget()) {
+        yc_msg *m = yc_hold_take(&c->hold);
+        size_t n = 0;
+        char *bytes = yc_wire_encode(m, &n);
+        yc_msg_free(m);
+        if (!bytes) continue;
+        shared_frame *f = malloc(sizeof *f + n);
+        if (!f) abort();
+        f->refs = 1;
+        f->n = n;
+        memcpy(f->data, bytes, n);
+        free(bytes);
+        write_frame(c, f);
+        if (--f->refs == 0) free(f);
+    }
+}
+
 static void on_written(uv_write_t *w, int status) {
     wreq *r = (wreq *)w;
-    r->c->queued -= r->f->n;
+    conn *c = r->c;
+    c->queued -= r->f->n;
+    c->last_drain = yc_now();
     if (--r->f->refs == 0) free(r->f);
-    if (status < 0 && !r->c->closing) close_conn(r->c);
     free(r);
+    if (status < 0 && !c->closing) { close_conn(c); return; }
+    if (!c->closing && c->remote && c->hold.head && c->queued < remote_budget() / 2) drain_hold(c);
+}
+
+static void write_frame(conn *c, shared_frame *f) {
+    wreq *r = calloc(1, sizeof *r);
+    if (!r) abort();
+    r->f = f;
+    r->c = c;
+    f->refs++;
+    size_t before = c->queued;
+    c->queued += f->n;
+    if (!before) c->last_drain = yc_now();   /* (the wait for it to read starts now) */
+    uv_buf_t b = uv_buf_init(f->data, (unsigned)f->n);
+    if (uv_write(&r->w, (uv_stream_t *)&c->pipe, &b, 1, on_written) != 0) { c->queued -= f->n; f->refs--; free(r); close_conn(c); return; }
+    if (!c->remote && before > CLIENT_SEND_MAX) { fprintf(stderr, "ycode core: client %u does not read: closed\n", c->id); close_conn(c); }
 }
 
 static void deliver(yc_msg *m, uint32_t to) {
     size_t n = 0;
     char *bytes = yc_wire_encode(m, &n);
-    yc_msg_free(m);
-    if (!bytes) return;
+    if (!bytes) { yc_msg_free(m); return; }
     shared_frame *f = malloc(sizeof *f + n);
     if (!f) abort();
     f->refs = 1;   /* held here until every write is queued */
@@ -293,17 +354,17 @@ static void deliver(yc_msg *m, uint32_t to) {
     for (uint32_t id = 1; id <= YC_CLIENTS; id++) {
         conn *c = by_id[id];
         if (!c || c->closing || !(to & yc_client_bit(id))) continue;
-        wreq *r = calloc(1, sizeof *r);
-        if (!r) abort();
-        r->f = f;
-        r->c = c;
-        f->refs++;
-        size_t before = c->queued;
-        c->queued += n;
-        uv_buf_t b = uv_buf_init(f->data, (unsigned)n);
-        if (uv_write(&r->w, (uv_stream_t *)&c->pipe, &b, 1, on_written) != 0) { c->queued -= n; f->refs--; free(r); close_conn(c); continue; }
-        if (before > CLIENT_SEND_MAX) { fprintf(stderr, "ycode core: client %u does not read: closed\n", id); close_conn(c); }
+        if (c->remote && (c->hold.head || c->queued >= remote_budget())) {   /* over its budget: held, merged */
+            RS.held++;
+            size_t merged = c->hold.merged;
+            bool ok = yc_hold_push(&c->hold, yc_msg_clone(m));
+            RS.merged += c->hold.merged - merged;
+            if (!ok) { RS.closed++; fprintf(stderr, "ycode core: remote client %u holds too much: closed\n", id); close_conn(c); }
+            continue;
+        }
+        write_frame(c, f);
     }
+    yc_msg_free(m);
     if (--f->refs == 0) free(f);
 }
 
@@ -560,6 +621,13 @@ void yc_route(yc_msg *m) {
 size_t yc_clients_backlog(void) {
     size_t most = 0;
     if (yc_core_out) { yc_queue_stats q; yc_queue_get_stats(yc_core_out, &q); most = q.bytes; }
-    for (conn *c = conns; c; c = c->next) if (c->queued > most) most = c->queued;
+    for (conn *c = conns; c; c = c->next) if (!c->remote && c->queued > most) most = c->queued;   /* (a remote one's is held: not the agents' concern) */
     return most;
+}
+
+/* the remote backlog's counts (RK_STATS, the self tests) */
+void yc_clients_remote_stats(size_t *held, size_t *merged, size_t *closed) {
+    if (held) *held = RS.held;
+    if (merged) *merged = RS.merged;
+    if (closed) *closed = RS.closed;
 }
