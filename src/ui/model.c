@@ -1960,7 +1960,8 @@ void model_apply(yc_msg *m) {
         /* taken (fed, or dropped for a terminal that is gone): tell the core each YC_TERM_ACK_STEP, so it keeps
          * reading the shell (termhost.c's credit). Acked here, not in term.c: data nobody shows is taken too. */
         uint64_t end = m->ver + (uint64_t)(m->i1 > 0 ? m->i1 : 0);
-        if (end / YC_TERM_ACK_STEP != m->ver / YC_TERM_ACK_STEP) {
+        uint64_t step = M.core.remote ? YC_TERM_ACK_STEP_REMOTE : YC_TERM_ACK_STEP;   /* (a remote core's credit is small) */
+        if (end / step != m->ver / step) {
             yc_msg *a = yc_msg_new(CMD_TERM_ACK);
             a->thread = m->thread;
             a->i3 = m->i3;

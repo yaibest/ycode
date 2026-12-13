@@ -575,6 +575,9 @@ typedef struct {
 #define YC_TERMS 8   /* terminals (shells) a root may have at once: the terminal panel's tabs */
 #define YC_TERM_CREDIT (1u << 20)     /* a shell's output the UI may have not taken yet (CMD_TERM_ACK) */
 #define YC_TERM_ACK_STEP (64u << 10)
+#define YC_TERM_ACK_STEP_REMOTE (8u << 10)   /* batch 9: a window on a remote core acks this often (below the smallest credit's half) */
+#define YC_TERM_CREDIT_MIN (32u << 10)       /* a remote client's terminal credit at the least (transport.md "远程终端") */
+#define YC_TERM_REMOTE_WINDOW 0.15           /* seconds of a remote client's delivery rate its credit covers */
 enum { GIT_COMMIT_AMEND = 1, GIT_COMMIT_PUSH = 2 };   /* CMD_GIT_COMMIT i1 */
 enum { YC_SWITCH_PLAIN, YC_SWITCH_CREATE, YC_SWITCH_TRACK, YC_SWITCH_DETACH };   /* CMD_GIT_SWITCH i1 */
 

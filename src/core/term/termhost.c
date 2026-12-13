@@ -60,6 +60,8 @@ struct term_ref {
     uint32_t attached;
     int gen[YC_CLIENTS];
     uint64_t acked[YC_CLIENTS];
+    double ack_at[YC_CLIENTS];   /* batch 9: when the last ack came (yc_now), and the delivery rate it showed (bytes/s, smoothed) */
+    double rate[YC_CLIENTS];
     char *ring;                  /* the bytes from offset start to sent, at offset % cap */
     size_t cap;
     uint64_t start;
@@ -115,14 +117,25 @@ static void ring_free(term_ref *r) {
     r->cap = 0;
 }
 
+/* a client's credit (transport.md "远程终端"): a local one YC_TERM_CREDIT; a remote one what it takes in
+ * YC_TERM_REMOTE_WINDOW at the rate its acks show, within [YC_TERM_CREDIT_MIN, YC_TERM_CREDIT] -- at 1 Mbit/s the bytes in
+ * flight are 150 ms, not 8 s, so a Ctrl-C after `cat` of a big file is felt at once (the rest stays in the ring) */
+static uint64_t credit_of(const term_ref *r, int c) {
+    if (!yc_client_remote((uint32_t)c + 1)) return YC_TERM_CREDIT;
+    double want = r->rate[c] > 0 ? r->rate[c] * YC_TERM_REMOTE_WINDOW : YC_TERM_CREDIT_MIN;
+    if (want < YC_TERM_CREDIT_MIN) want = YC_TERM_CREDIT_MIN;
+    if (want > YC_TERM_CREDIT) want = YC_TERM_CREDIT;
+    return (uint64_t)want;
+}
+
 /* behind the shell by more than the credit, every client attached: stop reading it; one half that behind: go on */
 static void pace(term_ref *r, yc_pty *p) {
     bool all_behind = r->attached != 0, one_near = r->attached == 0;
     for (int c = 0; c < YC_CLIENTS; c++) {
         if (!(r->attached & (1u << c))) continue;
-        uint64_t behind = r->sent - r->acked[c];
-        if (behind <= YC_TERM_CREDIT) all_behind = false;
-        if (behind <= YC_TERM_CREDIT / 2) one_near = true;
+        uint64_t behind = r->sent - r->acked[c], credit = credit_of(r, c);
+        if (behind <= credit) all_behind = false;
+        if (behind <= credit / 2) one_near = true;
     }
     if (!r->paused && all_behind) { r->paused = true; yc_pty_pause(p, true); }
     else if (r->paused && one_near) { r->paused = false; yc_pty_pause(p, false); }
@@ -208,6 +221,12 @@ void yc_term_ack(int64_t root, int slot, int gen, uint64_t upto) {
     term_ref *r = h && slot_ok(slot) ? h->ref[slot] : NULL;
     int c = client_index();
     if (!r || !(r->attached & (1u << c)) || r->gen[c] != gen || upto > r->sent || upto <= r->acked[c]) return;   /* an old shell's, or nothing new */
+    double now = yc_now(), dt = r->ack_at[c] > 0 ? now - r->ack_at[c] : 0;
+    if (dt > 0.001 && dt < 5) {   /* the rate it takes the output at (a pause between programs is not a slow link) */
+        double rate = (double)(upto - r->acked[c]) / dt;
+        r->rate[c] = r->rate[c] > 0 ? r->rate[c] * 0.7 + rate * 0.3 : rate;
+    }
+    r->ack_at[c] = now;
     r->acked[c] = upto;
     pace(r, h->pty[slot]);
 }
@@ -220,6 +239,8 @@ static void attach(term_ref *r, int c, int gen, uint64_t from) {
     if (from > r->sent) from = r->sent;
     uint64_t at = from > r->start ? from : r->start;
     r->acked[c] = at;
+    r->ack_at[c] = 0;
+    r->rate[c] = 0;
     char chunk[TERM_REPLAY_CHUNK];
     while (at < r->sent) {
         size_t n = r->sent - at > TERM_REPLAY_CHUNK ? TERM_REPLAY_CHUNK : (size_t)(r->sent - at);
