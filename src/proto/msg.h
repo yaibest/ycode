@@ -402,7 +402,7 @@ enum { FILE_OP_NEW_FILE = 0, FILE_OP_NEW_DIR, FILE_OP_RENAME, FILE_OP_TRASH, FIL
 /* capability bits (CMD_HELLO ver, EV_HELLO seq): what a connection may use beyond the plain frames; the core picks those
  * both have. COMPACT: proto/wire.c's compact frames (transport.md "帧的紧凑编码"), remote connections only */
 enum { YC_CAP_COMPACT = 1 };
-#define YC_CAPS 0u           /* this build's (none yet) */
+#define YC_CAPS ((uint64_t)YC_CAP_COMPACT)   /* this build's */
 enum { YC_ENV_SET = 1, YC_ENV_DELETE, YC_ENV_SEEN };   /* CMD_ENV's ops */
 #define YC_BROWSE_MAX 2000    /* RK_BROWSE's folders listed; past them counted */
 #define YC_ENVS 64           /* environments known at most (remote.md); one more is refused (a toast) */

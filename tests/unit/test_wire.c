@@ -92,3 +92,56 @@ void test_wire(void) {
     yc_wire_reader_free(&junk);
     free(f1); free(f2); yc_msg_free(a1); yc_msg_free(a2);
 }
+
+/* the compact form (batch 9, transport.md): every field and its absence come back; a terminal's echo is small; a reader
+ * that switches after the hello that chose it reads both forms in one stream; truncated input is "not yet", bad is bad */
+static void got_one(void *u, yc_msg *m) { yc_msg **slot = u; while (*slot) slot++; *slot = m; }
+
+void test_wire_compact(void) {
+    yc_msg *m = yc_msg_new(EV_RES);
+    m->project = -7; m->thread = 1234567890123LL; m->seq = -42; m->ver = 0xfedcba9876543210ull; m->base = 3;
+    m->i1 = INT32_MIN; m->i2 = INT32_MAX; m->i3 = RES_SNAP;
+    m->s1 = yc_strdup("src/ui"); m->s3 = yc_strdup("");
+    m->blob = malloc(5); memcpy(m->blob, "a\0b\0c", 5); m->nblob = 5;
+    size_t n = 0, used = 0;
+    char *f = yc_wire_encode_compact(m, &n);
+    yc_msg *back = NULL;
+    CHECK(f && yc_wire_decode_compact(f, n, &back, &used) == 1 && used == n);
+    CHECK(back && back->kind == EV_RES && back->project == -7 && back->thread == 1234567890123LL && back->seq == -42);
+    CHECK(back && back->ver == 0xfedcba9876543210ull && back->base == 3 && back->i1 == INT32_MIN && back->i2 == INT32_MAX);
+    CHECK(back && back->s1 && !strcmp(back->s1, "src/ui") && !back->s2 && back->s3 && !back->s3[0] && !back->s4);
+    CHECK(back && back->nblob == 5 && !memcmp(back->blob, "a\0b\0c", 5));
+    for (size_t cut = 0; cut < n; cut++) { yc_msg *x = NULL; CHECK(yc_wire_decode_compact(f, cut, &x, &used) == 0 && !x); }
+    yc_msg_free(back);
+    free(f);
+    yc_msg_free(m);
+
+    yc_msg *t = yc_msg_new(EV_TERM_DATA);   /* one byte of echo */
+    t->thread = 3; t->seq = 1; t->ver = 1000; t->i1 = 1; t->s1 = yc_strdup("x");
+    size_t plain = 0;
+    char *pf = yc_wire_encode(t, &plain);
+    f = yc_wire_encode_compact(t, &n);
+    CHECK(plain == 77 && n <= 14);
+    free(pf);
+
+    yc_msg *h = yc_msg_new(EV_HELLO);   /* a stream: the plain hello choosing the compact form, then compact frames */
+    h->i1 = 1; h->seq = YC_CAP_COMPACT; h->s1 = yc_strdup("{}");
+    size_t hn = 0;
+    char *hf = yc_wire_encode(h, &hn);
+    char *stream = malloc(hn + 2 * n);
+    memcpy(stream, hf, hn); memcpy(stream + hn, f, n); memcpy(stream + hn + n, f, n);
+    yc_wire_reader rd = { 0 };
+    rd.compact_after_hello = true;
+    yc_msg *got[4] = { 0 };
+    for (size_t i = 0; i < hn + 2 * n; i++) CHECK(yc_wire_read(&rd, stream + i, 1, got_one, got));   /* a byte at a time */
+    CHECK(got[0] && got[0]->kind == EV_HELLO && got[1] && got[1]->kind == EV_TERM_DATA && got[2] && got[2]->s1 && got[2]->s1[0] == 'x' && !got[3]);
+    for (int i = 0; i < 3; i++) yc_msg_free(got[i]);
+    yc_wire_reader_free(&rd);
+    CHECK(!rd.compact);
+    free(stream); free(hf); free(f);
+    yc_msg_free(h); yc_msg_free(t);
+
+    const char bad[] = { 4, 0, 0, (char)0xff, (char)0xff };   /* slots beyond the 13 */
+    yc_msg *x = NULL;
+    CHECK(yc_wire_decode_compact(bad, sizeof bad, &x, &used) == -1 && !x);
+}

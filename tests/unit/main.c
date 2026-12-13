@@ -74,6 +74,7 @@ int main(void) {
     RUN(test_csv);
     RUN(test_proc_speed);
     RUN(test_wire);
+    RUN(test_wire_compact);
     RUN(test_linediff);
     RUN(test_tooldetail);
     RUN(test_acp_meta);

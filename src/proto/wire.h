@@ -14,6 +14,12 @@
 
 #define YC_WIRE_MAX (128u << 20)   /* a frame's most bytes: a saved document of 64 MB, with room */
 
+/* The compact form (batch 9, transport.md "帧的紧凑编码"), on remote connections that chose YC_CAP_COMPACT, from the core
+ * to the client: the same fields, integers as varints (signed ones zigzagged), only the slots that are not 0 / NULL. A
+ * terminal's byte of echo is ~12 bytes instead of 77. Decoding trusts nothing (fuzz_wire). */
+char *yc_wire_encode_compact(const yc_msg *m, size_t *n);
+int yc_wire_decode_compact(const char *buf, size_t n, yc_msg **out, size_t *used);
+
 /* m as a frame, malloc'd; its length in *n. NULL when m is over YC_WIRE_MAX. */
 char *yc_wire_encode(const yc_msg *m, size_t *n);
 /* The first frame in buf: 1 with *out a new message and *used its bytes; 0 when buf holds only part
@@ -24,7 +30,9 @@ yc_msg *yc_wire_roundtrip(yc_msg *m);
 
 /* Frames from a byte stream (a socket's reads, any sizes): feed it what came; each whole frame is decoded and handed to
  * on (which owns the message). False when the stream is malformed or a frame is over YC_WIRE_MAX: close it. */
-typedef struct { char *p; size_t len, cap; } yc_wire_reader;
+/* compact: its frames are the compact form; compact_after_hello: a client's reader, compact from the frame after an EV_HELLO
+ * that chose YC_CAP_COMPACT (transport.md "帧的紧凑编码": the core switches after its hello, the stream keeps the order) */
+typedef struct { char *p; size_t len, cap; bool compact, compact_after_hello; } yc_wire_reader;
 bool yc_wire_read(yc_wire_reader *r, const char *data, size_t n, void (*on)(void *u, yc_msg *m), void *u);
 void yc_wire_reader_free(yc_wire_reader *r);
 bool yc_wire_on(void);   /* YCODE_WIRE is set */

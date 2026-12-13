@@ -2713,7 +2713,7 @@ void yc_greet(uint32_t client, const char *name) {
     h->i2 = (int)client;
     h->i3 = (int)(yc_clients_alone_for() + 0.999);   /* it ran with no window before this one (EV_HELLO's i3) */
     h->base = (uint64_t)(yc_now() * 1000.0);   /* R7: the core's clock */
-    h->seq = (int)(yc_client_caps(client) & YC_CAPS);
+    h->seq = yc_client_remote(client) ? (int)(yc_client_caps(client) & YC_CAPS) : 0;   /* (a local one keeps the plain frames) */
     h->s1 = yc_hello_about(client);
     yc_emit(h);
     yc_route_only(0);

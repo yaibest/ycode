@@ -206,6 +206,7 @@ static void on_npf_ev(uv_async_t *a) {
         chan = 0;
         yc_wire_reader_free(&S.rd);
         memset(&S.rd, 0, sizeof S.rd);
+    S.rd.compact_after_hello = true;   /* (the core's frames are compact after its hello: proto/wire.h) */
         S.out.len = S.out_at = 0;
         set_status("waiting");
         if (S.state == YC_LINK_UP || S.state == YC_LINK_STUCK) link_event(YC_LINK_DOWN, false);
@@ -287,6 +288,7 @@ static bool npf_link_start(yc_wake_fn wake) {
     S.session_new = S.channel_new = S.channel_gone = S.writable = false;
     chan = 0;
     memset(&S.rd, 0, sizeof S.rd);
+    S.rd.compact_after_hello = true;   /* (the core's frames are compact after its hello: proto/wire.h) */
     set_status("starting");
     yc_fs_mkdirs(S.dir, YC_FS_PRIVATE, NULL);
     npf_callbacks cb;

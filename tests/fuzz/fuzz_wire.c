@@ -49,9 +49,34 @@ static void stream(const uint8_t *data, size_t size) {
     yc_wire_reader_free(&r);
 }
 
+/* the compact form (batch 9): any bytes; a frame that decodes encodes back to bytes that decode to the same message (not
+ * byte for byte: a varint may be written longer than needed), and its plain form agrees with it */
+static void compact(const uint8_t *data, size_t size) {
+    size_t at = 0;
+    while (at < size) {
+        yc_msg *m = NULL;
+        size_t used = 0;
+        if (yc_wire_decode_compact((const char *)data + at, size - at, &m, &used) != 1) break;
+        if (used == 0 || used > size - at) abort();
+        size_t n = 0, n2 = 0, u2 = 0;
+        char *again = yc_wire_encode_compact(m, &n);
+        yc_msg *back = NULL;
+        if (!again || yc_wire_decode_compact(again, n, &back, &u2) != 1 || u2 != n) abort();
+        char *p1 = yc_wire_encode(m, &n2), *p2 = NULL;
+        size_t n3 = 0;
+        p2 = yc_wire_encode(back, &n3);
+        if (!p1 || !p2 || n2 != n3 || memcmp(p1, p2, n2)) abort();
+        free(p1); free(p2); free(again);
+        yc_msg_free(back);
+        yc_msg_free(m);
+        at += used;
+    }
+}
+
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     items((const char *)data, size);
     stream(data, size);
+    compact(data, size);
     size_t at = 0;
     while (at < size) {
         yc_msg *m = NULL;

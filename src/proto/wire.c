@@ -93,6 +93,124 @@ bad:
     return -1;
 }
 
+/* ---- the compact form (wire.h; transport.md "帧的紧凑编码") ----
+ * varint(length of what follows) ‖ varint(kind, zigzag) ‖ u16 slots present (LE) ‖ each present slot in order: project,
+ * thread (varint zigzag), seq (zigzag), ver, base (varint), i1, i2, i3 (zigzag), s1..s4, blob (varint length, bytes). A
+ * slot not written is 0 (an integer) or NULL (a string); an empty string is present with length 0 */
+
+static size_t put_var(char *p, uint64_t v) { size_t k = 0; do { unsigned char b = v & 0x7f; v >>= 7; p[k++] = (char)(b | (v ? 0x80 : 0)); } while (v); return k; }
+static uint64_t zz(int64_t v) { return ((uint64_t)v << 1) ^ (uint64_t)(v >> 63); }
+static int64_t unzz(uint64_t v) { return (int64_t)(v >> 1) ^ -(int64_t)(v & 1); }
+
+/* a varint at p (at most 10 bytes, within end): 1 read (*v, *k bytes), 0 not all there yet, -1 malformed */
+static int get_var(const char *p, const char *end, uint64_t *v, size_t *k) {
+    uint64_t x = 0;
+    for (size_t i = 0; i < 10; i++) {
+        if (p + i >= end) return 0;
+        unsigned char b = (unsigned char)p[i];
+        if (i == 9 && b > 1) return -1;
+        x |= (uint64_t)(b & 0x7f) << (7 * i);
+        if (!(b & 0x80)) { *v = x; *k = i + 1; return 1; }
+    }
+    return -1;
+}
+
+char *yc_wire_encode_compact(const yc_msg *m, size_t *n) {
+    const char *s[5] = { m->s1, m->s2, m->s3, m->s4, m->blob };
+    size_t len[5];
+    int sized = sized_string(m->kind);
+    size_t room = 10 + 10 + 2 + 8 * 10;
+    for (int i = 0; i < 5; i++) {
+        len[i] = !s[i] ? 0 : i == 4 ? m->nblob : i == sized ? (m->i1 > 0 ? (size_t)m->i1 : 0) : strlen(s[i]);
+        room += 10 + len[i];
+        if (room > YC_WIRE_MAX) return NULL;
+    }
+    uint64_t ints[8] = { zz(m->project), zz(m->thread), zz(m->seq), m->ver, m->base, zz(m->i1), zz(m->i2), zz(m->i3) };
+    char *body = malloc(room);
+    if (!body) abort();
+    size_t b = put_var(body, zz(m->kind));
+    unsigned slots = 0;
+    for (int i = 0; i < 8; i++) if (ints[i]) slots |= 1u << i;
+    for (int i = 0; i < 5; i++) if (s[i]) slots |= 1u << (8 + i);
+    body[b++] = (char)(slots & 0xff);
+    body[b++] = (char)(slots >> 8);
+    for (int i = 0; i < 8; i++) if (ints[i]) b += put_var(body + b, ints[i]);
+    for (int i = 0; i < 5; i++) {
+        if (!s[i]) continue;
+        b += put_var(body + b, len[i]);
+        if (len[i]) { memcpy(body + b, s[i], len[i]); b += len[i]; }
+    }
+    char *out = malloc(b + 10);
+    if (!out) abort();
+    size_t h = put_var(out, b);
+    memcpy(out + h, body, b);
+    free(body);
+    *n = h + b;
+    return out;
+}
+
+int yc_wire_decode_compact(const char *buf, size_t n, yc_msg **out, size_t *used) {
+    *out = NULL;
+    uint64_t body = 0;
+    size_t h = 0;
+    int r = get_var(buf, buf + n, &body, &h);
+    if (r <= 0) return r;
+    if (body < 3 || body > YC_WIRE_MAX) return -1;
+    if (n - h < body) return 0;
+    const char *p = buf + h, *end = p + body;
+    uint64_t v = 0;
+    size_t k = 0;
+    if (get_var(p, end, &v, &k) != 1) return -1;
+    p += k;
+    int64_t kind = unzz(v);
+    if (kind < INT32_MIN || kind > INT32_MAX || end - p < 2) return -1;
+    unsigned slots = (unsigned)(unsigned char)p[0] | (unsigned)(unsigned char)p[1] << 8;
+    p += 2;
+    if (slots >> 13) return -1;
+    yc_msg *m = yc_msg_new((int)kind);
+    uint64_t ints[8] = { 0 };
+    for (int i = 0; i < 8; i++) {
+        if (!(slots & (1u << i))) continue;
+        if (get_var(p, end, &ints[i], &k) != 1) goto bad;
+        p += k;
+    }
+    m->project = unzz(ints[0]);
+    m->thread = unzz(ints[1]);
+    int64_t si[4] = { unzz(ints[2]), unzz(ints[5]), unzz(ints[6]), unzz(ints[7]) };
+    for (int i = 0; i < 4; i++) if (si[i] < INT32_MIN || si[i] > INT32_MAX) goto bad;
+    m->seq = (int)si[0];
+    m->ver = ints[3];
+    m->base = ints[4];
+    m->i1 = (int)si[1];
+    m->i2 = (int)si[2];
+    m->i3 = (int)si[3];
+    int sized = sized_string(m->kind);
+    char **dst[5] = { &m->s1, &m->s2, &m->s3, &m->s4, &m->blob };
+    for (int i = 0; i < 5; i++) {
+        if (!(slots & (1u << (8 + i)))) continue;
+        uint64_t l = 0;
+        if (get_var(p, end, &l, &k) != 1) goto bad;
+        p += k;
+        if ((uint64_t)(end - p) < l) goto bad;
+        if (i < 4 && i != sized && memchr(p, 0, (size_t)l)) goto bad;
+        if (i == sized && (m->i1 < 0 || (uint64_t)m->i1 != l)) goto bad;
+        char *s = malloc((size_t)l + 1);
+        if (!s) abort();
+        memcpy(s, p, (size_t)l);
+        s[l] = 0;
+        *dst[i] = s;
+        if (i == 4) m->nblob = (size_t)l;
+        p += l;
+    }
+    if (p != end) goto bad;
+    *out = m;
+    *used = h + (size_t)body;
+    return 1;
+bad:
+    yc_msg_free(m);
+    return -1;
+}
+
 yc_msg *yc_wire_roundtrip(yc_msg *m) {
     size_t n = 0, used = 0;
     char *bytes = yc_wire_encode(m, &n);
@@ -131,15 +249,17 @@ bool yc_wire_read(yc_wire_reader *r, const char *data, size_t n, void (*on)(void
     for (;;) {
         yc_msg *m = NULL;
         size_t used = 0;
-        int got = yc_wire_decode(r->p + at, r->len - at, &m, &used);
+        int got = r->compact ? yc_wire_decode_compact(r->p + at, r->len - at, &m, &used) : yc_wire_decode(r->p + at, r->len - at, &m, &used);
         if (got < 0) return false;
         if (got == 0) break;
         at += used;
+        bool hello = m->kind == EV_HELLO && (m->seq & YC_CAP_COMPACT) && r->compact_after_hello;
         on(u, m);
+        if (hello) r->compact = true;   /* (the frames after it are compact: transport.md) */
     }
     if (at) { memmove(r->p, r->p + at, r->len - at); r->len -= at; }
     if (!r->len && r->cap > (1u << 20)) { free(r->p); r->p = NULL; r->cap = 0; }   /* a big frame passed: its room goes */
     return true;
 }
 
-void yc_wire_reader_free(yc_wire_reader *r) { free(r->p); r->p = NULL; r->len = r->cap = 0; }
+void yc_wire_reader_free(yc_wire_reader *r) { free(r->p); r->p = NULL; r->len = r->cap = 0; r->compact = false; }   /* (a new connection starts plain) */

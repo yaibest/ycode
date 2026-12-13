@@ -87,6 +87,7 @@ void test_tilefx(void);
 void test_csv(void);
 void test_proc_speed(void);
 void test_wire(void);
+void test_wire_compact(void);
 void test_import(void);
 void test_handoff(void);
 void test_textjob(void);

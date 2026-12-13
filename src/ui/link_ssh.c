@@ -415,6 +415,8 @@ static void start_proc(void) {
     if (S.quitting || S.proc_on || S.failed) return;
     S.found = false;
     S.need_done = false;
+    S.rd.compact = false;
+    S.rd.compact_after_hello = true;   /* each connection: plain until the core's hello chose the compact form */
     S.nbanner = 0;
     uv_mutex_lock(&S.lock);
     S.nerr = 0;
@@ -649,6 +651,7 @@ static bool ssh_start(yc_wake_fn wake) {
     S.nheld = 0;
     S.queued = 0;
     memset(&S.rd, 0, sizeof S.rd);
+    S.rd.compact_after_hello = true;   /* (the core's frames are compact after its hello: proto/wire.h) */
     set_status("starting");
     uv_loop_init(&S.loop);
     uv_async_init(&S.loop, &S.wake_tx, on_wake_tx);

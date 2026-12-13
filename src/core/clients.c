@@ -100,6 +100,7 @@ typedef struct conn {
     double last_input;     /* when it last sent a command that is the person's (not a ping, a subscription): notifications */
     yc_hold hold;          /* a remote one's events past its budget, merged */
     int notifier;          /* EV_NOTIFIER's i1 last sent to it, -1 none yet */
+    bool compact;          /* its frames in the compact form (proto/wire.h), from after its EV_HELLO chose YC_CAP_COMPACT */
     double last_drain;     /* when a write to it last finished (yc_now) */
     struct conn *next;
 } conn;
@@ -342,7 +343,7 @@ static void drain_hold(conn *c) {
     while (!c->closing && c->hold.head && c->queued < remote_budget()) {
         yc_msg *m = yc_hold_take(&c->hold);
         size_t n = 0;
-        char *bytes = yc_wire_encode(m, &n);
+        char *bytes = c->compact ? yc_wire_encode_compact(m, &n) : yc_wire_encode(m, &n);
         yc_msg_free(m);
         if (!bytes) continue;
         shared_frame *f = malloc(sizeof *f + n);
@@ -381,16 +382,22 @@ static void write_frame(conn *c, shared_frame *f) {
     if (!c->remote && before > CLIENT_SEND_MAX) { fprintf(stderr, "ycode core: client %u does not read: closed\n", c->id); close_conn(c); }
 }
 
-static void deliver(yc_msg *m, uint32_t to) {
+static shared_frame *frame_of(const yc_msg *m, bool compact) {
     size_t n = 0;
-    char *bytes = yc_wire_encode(m, &n);
-    if (!bytes) { yc_msg_free(m); return; }
+    char *bytes = compact ? yc_wire_encode_compact(m, &n) : yc_wire_encode(m, &n);
+    if (!bytes) return NULL;
     shared_frame *f = malloc(sizeof *f + n);
     if (!f) abort();
     f->refs = 1;   /* held here until every write is queued */
     f->n = n;
     memcpy(f->data, bytes, n);
     free(bytes);
+    return f;
+}
+
+static void deliver(yc_msg *m, uint32_t to) {
+    shared_frame *plain = NULL, *small = NULL;   /* each made once, when a recipient wants it */
+    bool tried_plain = false, tried_small = false;
     for (uint32_t id = 1; id <= YC_CLIENTS; id++) {
         conn *c = by_id[id];
         if (!c || c->closing || !(to & yc_client_bit(id))) continue;
@@ -402,10 +409,19 @@ static void deliver(yc_msg *m, uint32_t to) {
             if (!ok) { RS.closed++; fprintf(stderr, "ycode core: remote client %u holds too much: closed\n", id); close_conn(c); }
             continue;
         }
+        shared_frame *f;
+        if (c->compact) { if (!tried_small) { small = frame_of(m, true); tried_small = true; } f = small; }
+        else { if (!tried_plain) { plain = frame_of(m, false); tried_plain = true; } f = plain; }
+        if (!f) continue;   /* (over YC_WIRE_MAX) */
         write_frame(c, f);
+        if (m->kind == EV_HELLO && c->remote && (m->seq & YC_CAP_COMPACT) && !c->compact) {   /* the frames after its hello */
+            c->compact = true;
+            fprintf(stderr, "ycode core: client %u: compact frames\n", c->id);
+        }
     }
     yc_msg_free(m);
-    if (--f->refs == 0) free(f);
+    if (plain && --plain->refs == 0) free(plain);
+    if (small && --small->refs == 0) free(small);
 }
 
 static void on_shut(uv_shutdown_t *r, int status);
