@@ -126,6 +126,14 @@ static yyjson_val *lim(const yc_bot *b, yyjson_doc **d, const char *key) {
 static bool lim_bool(int64_t id, const char *key) { yyjson_doc *d; bool v = yyjson_get_bool(lim(bot_get(id), &d, key)); yyjson_doc_free(d); return v; }
 static int lim_int(int64_t id, const char *key) { yyjson_doc *d; int64_t v = yyjson_get_sint(lim(bot_get(id), &d, key)); yyjson_doc_free(d); return (int)v; }
 bool yc_bot_auto(int64_t id) { return lim_bool(id, "auto"); }
+/* its unattended mode (12-13): the agent's own permission mode its unattended runs start in, malloc'd, NULL none */
+char *yc_bot_unattended_mode(int64_t id) {
+    yyjson_doc *d;
+    const char *v = yyjson_get_str(lim(bot_get(id), &d, "mode"));
+    char *out = v && *v ? yc_strdup(v) : NULL;
+    yyjson_doc_free(d);
+    return out;
+}
 bool yc_bot_resume(int64_t id) { return lim_bool(id, "resume"); }
 /* its caps, 0 none of its own (the settings' then) */
 void yc_bot_caps(int64_t id, int *turns, int *minutes, int *tokens_k) { *turns = lim_int(id, "turns"); *minutes = lim_int(id, "minutes"); *tokens_k = lim_int(id, "tokens_k"); }
@@ -166,6 +174,8 @@ void yc_bot_limits_set(int64_t id, const char *json) {
             { yyjson_mut_arr_add_strcpy(m, ask, yyjson_get_str(x)); k++; }
     yyjson_mut_obj_add_val(m, r, "still_ask", ask);
     yyjson_mut_obj_add_bool(m, r, "resume", yyjson_get_bool(yyjson_obj_get(o, "resume")));
+    const char *mode = yyjson_get_str(yyjson_obj_get(o, "mode"));   /* 12-13: its agent's mode for unattended runs ("": none) */
+    if (mode && *mode && strlen(mode) <= 64 && !strpbrk(mode, "\n\r")) yyjson_mut_obj_add_strcpy(m, r, "mode", mode);
     static const struct { const char *key; int max; } caps[] = { { "turns", 1000 }, { "minutes", 1440 }, { "tokens_k", 100000000 } };
     for (size_t c = 0; c < sizeof caps / sizeof caps[0]; c++) {
         int64_t v = yyjson_get_sint(yyjson_obj_get(o, caps[c].key));

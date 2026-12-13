@@ -1076,7 +1076,8 @@ static yc_thread *cmd_new_thread(int64_t project_id, const char *agent, bool wor
     t->title = yc_strdup(YC_T("core-new-thread"));
     t->agent = yc_strdup(aid);
     t->driver = yc_agent_find(aid)->driver;
-    if (choices && *choices == '{' && strlen(choices) < 4096) t->want_config = role || own_agent ? yc_role_want_on(role ? role : bot_role, aid, choices) : yc_strdup(choices);   /* the draft's choices */
+    if (choices && *choices == '{' && strlen(choices) < 4096) t->want_config = role || own_agent || (bot_role && strstr(choices, "\"mode\""))   /* (a bot's mode asked for: under its ceiling) */
+                                                                      ? yc_role_want_on(role ? role : bot_role, aid, choices) : yc_strdup(choices);   /* the draft's choices */
     if (!role && bot_role && yc_role_name(bot_role)) role = yc_strdup(bot_role);
     if (role) { t->role = role; yc_store_set_role(t->id, role); }
     take_auto(t);   /* batch 15 AA3: the draft's switch (after the role: its ceiling) */

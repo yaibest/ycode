@@ -371,6 +371,7 @@ void yc_bot_limits_set(int64_t id, const char *json);   /* J51: CMD_BOT_LIMITS *
 void yc_bot_projects_set(int64_t id, const char *json);   /* J55: CMD_BOT_PROJECTS */
 bool yc_bot_may_go(int64_t bot, int64_t project);   /* J55: may its home's threads work there (asked at each call) */
 bool yc_bot_auto(int64_t id);                   /* J51: its auto mode */
+char *yc_bot_unattended_mode(int64_t id);       /* 12-13: its agent's own mode its unattended runs start in, malloc'd, NULL none */
 bool yc_bot_resume(int64_t id);                 /* J50: its runs cut off by a restart go on */
 void yc_bot_caps(int64_t id, int *turns, int *minutes, int *tokens_k);   /* J51: its own caps, 0 the settings' */
 bool yc_bot_still_ask(int64_t id, const char *words);   /* J51: words on its "still ask" list */
