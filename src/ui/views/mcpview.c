@@ -222,6 +222,12 @@ static void login_state(cui_ctx *ui, const char *name) {
             login_rows_shown = 4;
         }
     }
+    int port = M.core.remote && st == YC_MCP_LOGIN_WAITING ? ui_login_callback_port(url) : 0;
+    if (port) cui_row(ui, .width = CUI_FILL, .pad_x = 12, .pad_bottom = 6) {   /* its way back is the remote machine's localhost */
+        char note[400];
+        TRF(note, sizeof note, mcp_login_remote, TN("port", port));
+        kit_text(ui, note, .small = true, .tone = KIT_TONE_WARNING, .fill = true);
+    }
 }
 
 static void others_rows(cui_ctx *ui, yyjson_val *arr, bool importable, const char *project) {

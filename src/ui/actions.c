@@ -5,6 +5,7 @@
 #include "ui/res.h"
 #include "ui/ui_internal.h"
 #include <cui/cui_app.h>
+#include <ctype.h>
 #include <stdio.h>
 #include <string.h>
 #include <yyjson.h>
@@ -149,6 +150,28 @@ void ui_open_url(const char *url) {
         }
     }
     cui_app_open_url(url);
+}
+
+/* a sign-in page's way back (its redirect_uri, %-encoded or not) to the machine's own address: its port, 0 none. On a
+ * remote environment that address is the remote machine's (remote.md "在窗口里登录 CLI", "MCP 服务的 OAuth") */
+int ui_login_callback_port(const char *url) {
+    const char *r = url ? strstr(url, "redirect_uri=") : NULL;
+    if (!r) return 0;
+    char dec[256];
+    size_t k = 0;
+    for (const char *p = r + 13; *p && *p != '&' && k + 1 < sizeof dec; p++) {
+        if (*p == '%' && isxdigit((unsigned char)p[1]) && isxdigit((unsigned char)p[2])) {
+            char hx[3] = { p[1], p[2], 0 };
+            dec[k++] = (char)strtol(hx, NULL, 16);
+            p += 2;
+        } else dec[k++] = *p;
+    }
+    dec[k] = 0;
+    const char *h = strstr(dec, "://");
+    h = h ? h + 3 : dec;
+    const char *after = !strncmp(h, "localhost:", 10) ? h + 10 : !strncmp(h, "127.0.0.1:", 10) ? h + 10 : !strncmp(h, "[::1]:", 6) ? h + 6 : NULL;
+    int port = after ? atoi(after) : 0;
+    return port > 0 && port < 65536 ? port : 0;
 }
 
 /* a folder chosen (this computer's picker, or a remote environment's browser: envview.c): its trust asked first */

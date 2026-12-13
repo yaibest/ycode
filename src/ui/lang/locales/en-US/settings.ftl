@@ -748,3 +748,5 @@ remote-share-desc = A one-time code a device pairs with, as a link: ycode://pair
 remote-share-new = New code
 remote-share-waiting = Asking…
 remote-share-copy = Copy link
+accounts-remote-callback = This agent runs on the remote computer: the sign-in page goes back to localhost:{ $port } there, which this computer's browser cannot reach. Paste what it ends on below, or log in with a code.
+mcp-login-remote = The page goes back to localhost:{ $port } on the remote computer, not this one: open it in a browser on that computer, or forward the port first (ssh -L { $port }:localhost:{ $port } to it).

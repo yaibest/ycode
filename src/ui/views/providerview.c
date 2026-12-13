@@ -644,9 +644,10 @@ static ui_auth *auth_of(cui_ctx *ui, const ui_agent *a) {
 
 static void login_menu(cui_ctx *ui, const ui_agent *a, bool codex) {
     kit_dropdown(ui, "login", .label = TR(accounts_login), .placement = CUI_PLACE_BOTTOM_END, .width = 260) {
-        if (codex) {
+        if (codex) {   /* (on a remote machine the code first: the browser's way back goes to that machine's localhost) */
+            if (M.core.remote && kit_menu_item(ui, TR(accounts_login_device))) auth_cmd(a->id, 1, "chatgptDeviceCode", NULL);
             if (kit_menu_item(ui, TR(accounts_login_chatgpt))) auth_cmd(a->id, 1, "chatgpt", NULL);
-            if (kit_menu_item(ui, TR(accounts_login_device))) auth_cmd(a->id, 1, "chatgptDeviceCode", NULL);
+            if (!M.core.remote && kit_menu_item(ui, TR(accounts_login_device))) auth_cmd(a->id, 1, "chatgptDeviceCode", NULL);
             if (kit_menu_item(ui, TR(accounts_login_apikey))) {
                 yc_snprintf(LOGIN.agent, sizeof LOGIN.agent, "%s", a->id);
                 LOGIN.key[0] = 0;
@@ -675,6 +676,12 @@ static void login_panel(cui_ctx *ui, const ui_agent *a, ui_auth *s) {
          * asks for one on its stdin; the field is there the whole login, whether or not its prompt was seen), or the
          * address a ChatGPT sign-in ended on (http://localhost:1455/auth/callback?code=…), fetched here for Codex */
         bool by_device = s->codex && s->user_code;
+        int port = M.core.remote && !by_device ? ui_login_callback_port(s->url) : 0;
+        if (port || (M.core.remote && !by_device && s->codex)) {   /* the page's way back is the remote machine's localhost */
+            char note[400];
+            TRF(note, sizeof note, accounts_remote_callback, TN("port", port ? port : 1455));
+            kit_text(ui, note, .small = true, .tone = KIT_TONE_WARNING);
+        }
         if (!by_device) {
             kit_text(ui, s->codex ? TR(accounts_callback_hint) : TR(accounts_code_hint), .small = true, .tone = KIT_TONE_DIM);
             if (s->error) kit_text(ui, yc_tr_core_rot(s->error), .small = true, .tone = KIT_TONE_ERROR);   /* the core's words, in this language */

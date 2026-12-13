@@ -648,6 +648,10 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 const char *dd = getenv("YCODE_DATA_DIR");
                 remote_upload &= got && !strncmp(got, "remote", 6) && dd && !strncmp(last, dd, strlen(dd));   /* this computer's data folder */
                 fprintf(stderr, "selftest: envswitch fetched=%d at=%s\n", got && !strncmp(got, "remote", 6), last ? last : "-");
+                int p1 = ui_login_callback_port("https://auth.example/authorize?client_id=x&redirect_uri=http%3A%2F%2Flocalhost%3A1455%2Fauth%2Fcallback&state=1");
+                int p2 = ui_login_callback_port("https://a.example/o?redirect_uri=http://127.0.0.1:33418/cb"), p3 = ui_login_callback_port("https://a.example/o?redirect_uri=https%3A%2F%2Fexample.com%2Fcb");
+                fprintf(stderr, "selftest: envswitch callback ports %d %d %d\n", p1, p2, p3);
+                remote_upload &= p1 == 1455 && p2 == 33418 && p3 == 0;
                 free(got);
                 phase = 31;
             }
