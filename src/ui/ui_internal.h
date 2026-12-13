@@ -443,6 +443,8 @@ void ui_composer_sent(ui_thread *t);        /* the message went: its files, plac
 void ui_composer_test_history(ui_thread *t, int dir);
 #define FOLD_HIDDEN_TEST 3                                    /* chat.c's FOLD_HIDDEN, for the self test */
 bool ui_paste_submit(int seq, int64_t thread, int64_t project, unsigned char *raw, size_t n, int format);   /* U19: off the UI thread */
+bool ui_upload_submit(int seq, int64_t thread, int64_t project, const char *path);   /* a local file for a remote core */
+void ui_upload_failed(int seq, bool too_large);               /* composer.c: said */
 void ui_paste_drain(cui_ctx *ui);                            /* each frame: the pastes done */
 long ui_paste_made(void);                                    /* (self test) */
 void ui_paste_failed(int seq);                               /* composer.c */
@@ -460,6 +462,7 @@ bool ui_chat_test_item_y(int64_t thread, int seq, float *y, float *h);   /* self
 bool ui_chat_test_quote_rects(cui_rect *text, cui_rect *button);   /* self test: the conversation's text in view; the floating Quote (false: not shown) */
 bool ui_chat_test_to_end(cui_rect *r);   /* self test: the "to the latest" button over a conversation scrolled up was shown last frame, and where */
 void ui_composer_test_paste_text(ui_thread *t, const char *text);   /* self test: long text pasted (to a file) */       /* self test: Up (-1) / Down (+1) in the composer */   /* composer.c: files (a JSON array of paths) attached */
+void ui_composer_test_upload(ui_thread *t, const char *path);   /* self test: a local file as dropped (uploaded when remote) */
 ui_thread *ui_thread_on_root(int64_t root);                 /* who a folder's work goes to: the shown thread on it, else the newest */                               /* the agent compacts its context (when it has /compact) */
 void ui_create_thread(int64_t project, bool worktree);     /* a thread at once, with no message (self tests) */
 void ui_tab_open_draft(int64_t root);

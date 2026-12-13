@@ -610,6 +610,8 @@ enum {
     TR_composer_switch_to,
     TR_composer_switch_undo,
     TR_composer_translate_tip,
+    TR_composer_upload_failed,
+    TR_composer_upload_too_large,
     TR_composer_where_carry,
     TR_composer_where_existing,
     TR_composer_where_folder,

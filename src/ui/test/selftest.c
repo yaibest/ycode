@@ -514,7 +514,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
         static double at;
         static int64_t local_root;
         static unsigned long reconnects0;
-        static int size0, local_tab, remote_tab, settings_kept = 1, remote_term = -1, saw_cached;
+        static int size0, local_tab, remote_tab, settings_kept = 1, remote_term = -1, saw_cached, remote_upload;
         if (M.env_cached && M.env[0]) saw_cached = 1;   /* (the display cache drawn before the core's greeting) */
         static char local_path[1024], remote_env[24];
         ui_res_stats rs;
@@ -614,6 +614,27 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (done || yc_now() - at > 40) {
                 fprintf(stderr, "selftest: envswitch remote_term done=%d fed=%llu seconds=%.1f\n", done, (unsigned long long)fed, yc_now() - at);
                 remote_term = done && fed >= 2000000;
+                phase = 34; at = yc_now();
+            }
+        } else if (phase == 34) {   /* a file of this computer's dropped on the remote composer: its bytes there, by its name */
+            static char up[1024];
+            static bool sent;
+            ui_thread *d = model_draft(M.projects[0].id, true);
+            if (!sent) {
+                const char *dd = getenv("YCODE_DATA_DIR");
+                yc_snprintf(up, sizeof up, "%s/upload-test.txt", dd ? dd : "/tmp");
+                yc_fs_write_atomic(up, "uploaded-42\n", 12, 0644, NULL);
+                ui_composer_test_upload(d, up);
+                sent = true;
+            }
+            const char *there = NULL;
+            for (int i = 0; d && i < d->nattach; i++) if (strstr(d->attach[i], "/attachments/") && strstr(d->attach[i], "/upload-test.txt")) there = d->attach[i];
+            if (there || yc_now() - at > 10) {
+                size_t n = 0;
+                char *got = there ? yc_fs_read(there, 64, &n) : NULL;
+                remote_upload = got && n == 12 && !memcmp(got, "uploaded-42", 11) && strcmp(there, up);
+                fprintf(stderr, "selftest: envswitch upload=%d at=%s\n", remote_upload, there ? there : "-");
+                free(got);
                 phase = 31;
             }
         } else if (phase == 31 && !S.shot_pending) {
@@ -636,8 +657,8 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             remote_tab = tb && tb->path && !strcmp(tb->path, "REMOTE.md");
             settings_kept &= ui_pref(PREF_CODE_SIZE) == size0 + 1;
             ui_res_get_stats(&rs);
-            fprintf(stderr, "selftest: envswitch local_tab=%d remote_tab=%d home_kept=%d settings_kept=%d switches=%lu askpass=%d remote_term=%d cached=%d\n", local_tab, remote_tab,
-                    yc_link_remote_on() && rs.reconnects == reconnects0, settings_kept, ui_env_switches(), asked, remote_term, saw_cached);
+            fprintf(stderr, "selftest: envswitch local_tab=%d remote_tab=%d home_kept=%d settings_kept=%d switches=%lu askpass=%d remote_term=%d cached=%d upload=%d\n", local_tab, remote_tab,
+                    yc_link_remote_on() && rs.reconnects == reconnects0, settings_kept, ui_env_switches(), asked, remote_term, saw_cached, remote_upload);
             ui_pref_set(PREF_CODE_SIZE, size0);
             ui_env_switch(NULL);
             phase = 7; at = yc_now();

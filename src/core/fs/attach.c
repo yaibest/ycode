@@ -51,7 +51,23 @@ static void attach_done(void *u, bool ran) {
     free(j);
 }
 
-void yc_attach_image(int64_t thread, int64_t project, int seq, char *data, size_t n, bool text) {
+/* an uploaded file's name as kept: its last part, no separators, no leading dot, no control characters, at most 120 bytes */
+static char *safe_name(const char *name) {
+    char out[128];
+    size_t k = 0;
+    for (const char *p = name ? name : ""; *p && k < 120; p++) {
+        unsigned char c = (unsigned char)*p;
+        if (c == '/' || c == '\\') { k = 0; continue; }   /* (only the last part) */
+        char ch = c < 32 || c == ':' || (c == '.' && k == 0) ? '_' : (char)c;
+        out[k++] = ch;
+    }
+    k = yc_utf8_cut(out, k, k);
+    out[k] = 0;
+    return yc_strdup(k ? out : "file");
+}
+
+void yc_attach_image(int64_t thread, int64_t project, int seq, char *data, size_t n, int kind, const char *name) {
+    bool text = kind == 1;
     if (!data || !n || n > YC_ATTACH_MAX || !CORE.data_dir) {
         free(data);
         yc_msg *m = yc_msg_new(EV_ATTACHED);
@@ -62,8 +78,15 @@ void yc_attach_image(int64_t thread, int64_t project, int seq, char *data, size_
     }
     attach_job *j = calloc(1, sizeof *j);
     if (!j) abort();
+    if (kind == 2) {   /* a file uploaded by a remote window: in a folder of its hash, by its own name (the agent sees it so) */
+        char *safe = safe_name(name);
+        j->dir = yc_printf("%s/attachments/%016llx", CORE.data_dir, (unsigned long long)fnv_bytes(data, n));
+        j->path = yc_printf("%s/%s", j->dir, safe);
+        free(safe);
+    } else {
     j->dir = yc_printf("%s/attachments", CORE.data_dir);
     j->path = yc_printf(text ? "%s/attachments/pasted-%016llx.txt" : "%s/attachments/%016llx.png", CORE.data_dir, (unsigned long long)fnv_bytes(data, n));
+    }
     j->data = data;
     j->n = n;
     j->thread = thread; j->project = project; j->seq = seq;
@@ -83,6 +106,14 @@ static void sweep_work(void *u) {
     int seen = 0;
     while (uv_fs_scandir_next(&req, &e) != UV_EOF && seen++ < 100000) {   /* bounded, whatever is there */
         size_t len = strlen(e.name);
+        if (e.type == UV_DIRENT_DIR && len == 16 && strspn(e.name, "0123456789abcdef") == 16) {   /* an uploaded file's folder */
+            char *path = yc_printf("%s/%s", j->dir, e.name);
+            uv_fs_t st;
+            if (uv_fs_stat(NULL, &st, path, NULL) == 0 && now - (time_t)st.statbuf.st_mtim.tv_sec > (time_t)YC_ATTACH_DAYS * 86400) yc_fs_rmtree(path, 1, NULL);
+            uv_fs_req_cleanup(&st);
+            free(path);
+            continue;
+        }
         if (e.type != UV_DIRENT_FILE || len < 5 || (strcmp(e.name + len - 4, ".png") && strcmp(e.name + len - 4, ".tmp"))) continue;
         char *path = yc_printf("%s/%s", j->dir, e.name);
         uv_fs_t st;

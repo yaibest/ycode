@@ -10,6 +10,7 @@
  * nothing is called or allocated while it is held. */
 #include "ui/ui_internal.h"
 #include "media/image.h"
+#include "os/fs.h"
 #include "os/wake.h"
 #include <cui/cui_app.h>
 #include "proto/link.h"
@@ -89,6 +90,8 @@ typedef struct {
     int64_t thread, project;
     unsigned char *raw, *png;     /* raw: the clipboard's bytes (handed over); png: the result */
     size_t nraw, npng;
+    char *file;                   /* a file of this computer's to upload (a remote environment's composer): its path, owned */
+    bool too_large;               /* (the file: over YC_ATTACH_MAX) */
     uint8_t px[THUMB_SIDE * THUMB_SIDE * 4];
     bool has_px, done;
 } paste_job;
@@ -104,6 +107,21 @@ static struct {
 } PT;
 
 static void paste_work(paste_job *j) {   /* (the worker's: no CUI context) */
+    if (j->file) {   /* this computer's file, its bytes for the remote core (R1: the client's own file, not the project's) */
+        int err = 0;
+        size_t n = 0;
+        j->png = (unsigned char *)yc_fs_read_err(j->file, YC_ATTACH_MAX, &n, &err);
+        j->npng = n;
+        j->too_large = !j->png && err == UV_EFBIG;
+        if (!j->png || n < 8 || memcmp(j->png, "\x89PNG\r\n\x1a\n", 8)) return;   /* a picture: its thumbnail as a pasted one's */
+        j->raw = NULL;
+    } else {
+    j->png = j->format == CUI_CLIP_PNG ? j->raw : cui_clipboard_image_png(j->format, j->raw, j->nraw, YC_ATTACH_MAX, &j->npng);
+    if (j->format == CUI_CLIP_PNG) { j->npng = j->nraw; j->raw = NULL; }
+    free(j->raw);
+    j->raw = NULL;
+    if (!j->png) return;
+    }
     j->png = j->format == CUI_CLIP_PNG ? j->raw : cui_clipboard_image_png(j->format, j->raw, j->nraw, YC_ATTACH_MAX, &j->npng);
     if (j->format == CUI_CLIP_PNG) { j->npng = j->nraw; j->raw = NULL; }
     free(j->raw);
@@ -123,7 +141,7 @@ static void paste_main(void *u) {
         uv_mutex_lock(&PT.lock);
         paste_job *j = NULL;
         while (!PT.quit) {
-            for (int i = 0; i < PT.n && !j; i++) if (!PT.jobs[i]->done && PT.jobs[i]->raw) j = PT.jobs[i];
+            for (int i = 0; i < PT.n && !j; i++) if (!PT.jobs[i]->done && (PT.jobs[i]->raw || PT.jobs[i]->file)) j = PT.jobs[i];
             if (j) break;
             uv_cond_wait(&PT.wake, &PT.lock);
         }
@@ -139,23 +157,39 @@ static void paste_main(void *u) {
 }
 
 /* the clipboard's bytes (handed over) to be made PNG and a thumbnail; false: too many on their way (raw freed) */
-bool ui_paste_submit(int seq, int64_t thread, int64_t project, unsigned char *raw, size_t n, int format) {
+static bool submit(paste_job *j) {   /* (j handed over: freed with what it owns when there is no room) */
     if (!PT.up) {
         uv_mutex_init(&PT.lock);
         uv_cond_init(&PT.wake);
         PT.up = uv_thread_create(&PT.th, paste_main, NULL) == 0;
-        if (!PT.up) { uv_mutex_destroy(&PT.lock); uv_cond_destroy(&PT.wake); free(raw); return false; }
+        if (!PT.up) { uv_mutex_destroy(&PT.lock); uv_cond_destroy(&PT.wake); }
     }
+    bool room = false;
+    if (PT.up) {
+        uv_mutex_lock(&PT.lock);
+        room = PT.n < PASTE_JOBS;
+        if (room) PT.jobs[PT.n++] = j;
+        uv_cond_signal(&PT.wake);
+        uv_mutex_unlock(&PT.lock);
+    }
+    if (!room) { free(j->raw); free(j->file); free(j); }
+    return room;
+}
+
+bool ui_paste_submit(int seq, int64_t thread, int64_t project, unsigned char *raw, size_t n, int format) {
     paste_job *j = calloc(1, sizeof *j);
     if (!j) abort();
     j->seq = seq; j->format = format; j->thread = thread; j->project = project; j->raw = raw; j->nraw = n;
-    uv_mutex_lock(&PT.lock);
-    bool room = PT.n < PASTE_JOBS;
-    if (room) PT.jobs[PT.n++] = j;
-    uv_cond_signal(&PT.wake);
-    uv_mutex_unlock(&PT.lock);
-    if (!room) { free(raw); free(j); }
-    return room;
+    return submit(j);
+}
+
+/* a file of this computer's (dropped on, or pasted into, a remote environment's composer): read on the paste's thread
+ * (at most YC_ATTACH_MAX), its bytes to the core, which keeps it in its attachments folder by its name; false: too many */
+bool ui_upload_submit(int seq, int64_t thread, int64_t project, const char *path) {
+    paste_job *j = calloc(1, sizeof *j);
+    if (!j) abort();
+    j->seq = seq; j->thread = thread; j->project = project; j->file = yc_strdup(path);
+    return submit(j);
 }
 
 /* each frame, on the UI thread: the pastes made PNG: their thumbnails, their bytes to the core */
@@ -178,8 +212,18 @@ void ui_paste_drain(cui_ctx *ui) {
             t->tex = cui_image_create(ui, THUMB_SIDE, THUMB_SIDE, j->px);
             t->used = ++clock_;
         }
-        if (j->png) ui_cmd_blob(CMD_ATTACH_IMAGE, j->project, j->thread, j->seq, (char *)j->png, j->npng);   /* handed over */
+        if (j->png && j->file) {   /* an upload: its name with it (the core's file is named so) */
+            const char *base = j->file + strlen(j->file);
+            while (base > j->file && base[-1] != '/' && base[-1] != '\\') base--;
+            yc_msg *m = yc_msg_new(CMD_ATTACH_IMAGE);
+            m->project = j->project; m->thread = j->thread; m->seq = j->seq; m->i1 = 2;
+            m->s1 = yc_strdup(base);
+            m->blob = (char *)j->png; m->nblob = j->npng;   /* handed over */
+            yc_core_send(m);
+        } else if (j->png) ui_cmd_blob(CMD_ATTACH_IMAGE, j->project, j->thread, j->seq, (char *)j->png, j->npng);   /* handed over */
+        else if (j->file) ui_upload_failed(j->seq, j->too_large);
         else ui_paste_failed(j->seq);
+        free(j->file);
         free(j);
     }
 }

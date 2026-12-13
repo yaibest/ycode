@@ -212,7 +212,8 @@ enum {
     CMD_REVIEWED,          /* thread, i1 turn (0: whichever): its changes were looked at, it waits for review no more */
     CMD_ATTACH_IMAGE,      /* a picture pasted into a composer: blob its PNG (nblob bytes, at most YC_ATTACH_MAX), thread the
                               composer's (0 a draft: project its project), seq the UI's own count; EV_ATTACHED. i1 1: the
-                              blob is pasted text too long for the message (YC_PASTE_ATTACH), kept as a .txt */
+                              blob is pasted text too long for the message (YC_PASTE_ATTACH), kept as a .txt; 2: a file of a remote window's
+                              computer (dropped, pasted), s1 its name: kept in attachments/<hash>/<name> */
     CMD_QUEUE,             /* thread, i1 YC_QUEUE_*, seq the queued message's id, s1 its new text (edit); EV_QUEUE */
     CMD_FORCE_STOP,        /* thread: its agent ended (it did not stop when asked, EV_STATUS i2), the turn with it */
     CMD_NO_AUTO_CONTINUE,  /* thread: the turn that hit its usage limit is not continued when the limit resets */

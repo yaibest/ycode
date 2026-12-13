@@ -22,6 +22,8 @@ composer-wt-resolve = Hand the conflicts to the agent
 composer-wt-abort = Take the merge back
 composer-wt-resolve-prompt = Merging the base branch into this worktree left conflicts. Resolve them (git diff --name-only --diff-filter=U lists the files), check that it still builds, then commit the merge.
 composer-paste-failed = The picture on the clipboard could not be pasted.
+composer-upload-failed = The file could not be sent to the remote computer.
+composer-upload-too-large = The file is larger than 20 MB: the remote computer is not sent it.
 # a picture's placeholder in the message: one piece, the same name goes with the picture to the agent
 composer-image-token = [Image { $n }]
 # a quoted passage, sent before the message: its header line, then the passage as "> " lines

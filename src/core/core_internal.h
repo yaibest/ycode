@@ -1128,7 +1128,7 @@ char *yc_res_imports(const char *root, yc_rkey key, const char *extra, size_t *n
 char *yc_res_perms(const char *root, yc_rkey key, const char *extra, size_t *n, char **err);     /* fs/perms.c: RK_PERMS */
 char *yc_import_known_sessions(void);    /* the loop's: "agent \t session \t thread" a line each, RK_IMPORTS' extra */
 void yc_import_thread(const char *path, const char *agent, const char *cwd, const char *session);   /* CMD_IMPORT_THREAD */
-void yc_attach_image(int64_t thread, int64_t project, int seq, char *png, size_t n, bool text);   /* CMD_ATTACH_IMAGE: owned; EV_ATTACHED */
+void yc_attach_image(int64_t thread, int64_t project, int seq, char *png, size_t n, int kind, const char *name);   /* CMD_ATTACH_IMAGE (kind its i1, name its s1): owned; EV_ATTACHED */
 void yc_attach_sweep(void);                                                            /* at start: pictures past their days go */
 char *yc_backup_read(const char *folder, const char *rel, const char *old_ids, size_t max, char mark[9]);   /* any thread; NULL none; mark: see backup.c */
 char *yc_backup_old_ids(const char *folder);   /* on the loop: the folder's threads (their backups before 2026-11-26), NULL none */

@@ -53,6 +53,7 @@ done < <(grep -rn '#include ["<]' src/ui/tray | grep -v '#include <[a-z]*\.h>\|#
 R1_EXCEPTIONS=(
     src/ui/look/fonts.c      # the system's font files, not the project's
     src/ui/look/fontlist.c   # the system's and the user's font folders, scanned for the font settings: not the project's
+    src/ui/look/thumbs.c     # a file of this computer's dropped on a remote environment's composer, uploaded to its core
     src/ui/tray/tray.c       # the self test's menu file and its click file (YCODE_TRAY_TEST), in the data folder's place
     src/ui/link_socket.c     # the core process's token in the data folder (run/core.token): the link's own, not the project's
     src/ui/link_ssh.c        # batch 9: this program's ycoded build for an SSH host, sent through ssh (its own file, not the project's)

@@ -183,6 +183,7 @@ static struct { int seq; int64_t thread, project; } pastes[PASTES];
 static int npastes, paste_seq;
 
 static void paste_png(ui_thread *t, unsigned char *png, size_t n);
+static void attach_local(ui_thread *t, const char *path);
 static void paste_raw(ui_thread *t, unsigned char *raw, size_t n, int format);
 
 static void paste(ui_thread *t) {
@@ -191,7 +192,7 @@ static void paste(ui_thread *t) {
         for (char *line = files, *end; *line; line = end + 1) {
             if (!(end = strchr(line, '\n'))) break;
             *end = 0;
-            if (*line) attach(t, line);
+            if (*line) attach_local(t, line);
         }
         free(files);
         return;
@@ -271,10 +272,29 @@ void ui_composer_attached(int64_t thread, int64_t project, int seq, const char *
     if (t) attach(t, path);
 }
 
+/* a file of this computer's for the message: by its path here; in a remote environment (whose core cannot see this
+ * computer's files) its bytes go to that core's attachments folder (read on the paste's thread, at most
+ * YC_ATTACH_MAX), attached by the path there when it answers (EV_ATTACHED), as a pasted picture */
+static void attach_local(ui_thread *t, const char *path) {
+    if (!M.env[0]) { attach(t, path); return; }
+    if (npastes == PASTES) { memmove(&pastes[0], &pastes[1], sizeof pastes[0] * (PASTES - 1)); npastes--; }
+    pastes[npastes].seq = ++paste_seq;
+    pastes[npastes].thread = t->id;
+    pastes[npastes++].project = t->project;
+    if (!ui_upload_submit(paste_seq, t->id, t->project, path)) ui_upload_failed(paste_seq, false);
+}
+
+void ui_upload_failed(int seq, bool too_large) {
+    ui_paste_failed(seq);
+    yc_replace(&M.toast_text, too_large ? TR(composer_upload_too_large) : TR(composer_upload_failed));
+}
+
 static void take_dropped_files(cui_ctx *ui, ui_thread *t) {
     int n = cui_dropped_file_count(ui);
-    for (int i = 0; i < n; i++) attach(t, cui_dropped_file(ui, i));
+    for (int i = 0; i < n; i++) attach_local(t, cui_dropped_file(ui, i));
 }
+
+void ui_composer_test_upload(ui_thread *t, const char *path) { attach_local(t, path); }   /* self test: as dropped */
 
 /* ---- @ mentions ---- */
 

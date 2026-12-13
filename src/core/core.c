@@ -2172,7 +2172,7 @@ static void handle(yc_msg *m) {
         break;
     case CMD_REVEAL: if (m->s1 && *m->s1) yc_reveal_later(m->s1); break;
     case CMD_REVIEWED: if (t && t->review.turn && (m->i1 == 0 || m->i1 == t->review.turn)) yc_set_review(t, NULL); break;
-    case CMD_ATTACH_IMAGE: yc_attach_image(m->thread, m->project, m->seq, m->blob, m->nblob, m->i1 == 1); m->blob = NULL; m->nblob = 0; break;   /* the bytes are its */
+    case CMD_ATTACH_IMAGE: yc_attach_image(m->thread, m->project, m->seq, m->blob, m->nblob, (int)m->i1, m->s1); m->blob = NULL; m->nblob = 0; break;   /* the bytes are its */
     case CMD_REFRESH_AGENTS: yc_agents_load(); yc_res_invalidate((yc_rkey){ RK_AGENTS, 0, 0, NULL }); yc_catalog_probe_stale(false); break;
     case CMD_AGENT_ACCOUNT:
         if (m->i1 == 2) yc_agent_provider_save(m->s1);
