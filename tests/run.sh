@@ -2707,6 +2707,17 @@ else
     printf 'hello t\nsendf CMD_ADD_PROJECT s1=%s\nexpect EV_PROJECT 10000\n' "$ED/rproj" | "$WC" --spawn "$ED/ssh0" >/dev/null 2>&1
     run "remote: switching environments in the window" YCODE_SSH="$ED/ssh" YCODE_SELFTEST_ENVSWITCH=fake-host
     grep -q "selftest: envswitch local_tab=1 remote_tab=1 home_kept=1 settings_kept=1 switches=3 askpass=[1-9]" <<<"$LAST" && echo "ok    remote: each environment's tabs, this computer's settings in both, ssh's password asked in the window" || { echo "FAIL  remote: environment switch"; grep "envswitch" <<<"$LAST" | head -3; fail=1; }
+    # the host has no ycoded of this build: the script asks for it, the window sends its own through ssh's standard input, the
+    # script checks it and keeps it under ~/.ycode/bin/<build>/ (a fake ssh that runs the command with sh, as sshd would)
+    if [ -x "$(dirname "$BIN")/ycoded" ]; then
+        mkdir -p "$ED/rhome"
+        printf '#!/bin/sh\nfor a; do last=$a; done\nexec env HOME="%s" YCODE_DATA_DIR="%s" YCODE_CORE_LINGER=5 PATH=/usr/bin:/bin sh -c "$last"\n' "$ED/rhome" "$ED/rdata" > "$ED/ssh-sh"
+        chmod +x "$ED/ssh-sh"
+        run "remote: the host's build installed through ssh" YCODE_SSH="$ED/ssh-sh" YCODE_SELFTEST_ENVSWITCH=fake-host
+        if ls "$ED"/rhome/.ycode/bin/*/ycoded >/dev/null 2>&1 && grep -q "envswitch remote up=1 .* home=$ED/rhome" <<<"$LAST"
+        then echo "ok    remote: ycoded sent to the host, checked, kept and run there"
+        else echo "FAIL  remote: install through ssh"; grep "envswitch" <<<"$LAST" | head -3; fail=1; fi
+    else echo "skip  remote: install through ssh (ycoded not built)"; fi
 fi
 
 #@ group 28

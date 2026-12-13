@@ -55,6 +55,7 @@ R1_EXCEPTIONS=(
     src/ui/look/fontlist.c   # the system's and the user's font folders, scanned for the font settings: not the project's
     src/ui/tray/tray.c       # the self test's menu file and its click file (YCODE_TRAY_TEST), in the data folder's place
     src/ui/link_socket.c     # the core process's token in the data folder (run/core.token): the link's own, not the project's
+    src/ui/link_ssh.c        # batch 9: this program's ycoded build for an SSH host, sent through ssh (its own file, not the project's)
     src/ui/editor/park.c     # files over 1 MB, read or mapped by the editor (remote: a range resource, design 18.2)
     src/ui/test/selftest.c   # self tests
     src/ui/test/bench.c      # benchmarks

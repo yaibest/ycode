@@ -16,6 +16,7 @@
  * password or a host key to confirm: ssh asks through SSH_ASKPASS, this program as `--askpass` (ui/askpass.c), whose
  * question the window shows as a dialog. */
 #include "base/util.h"
+#include "base/sha256.h"
 #include "proto/bridgeline.h"
 #include "proto/link.h"
 #include "proto/wire.h"
@@ -43,7 +44,7 @@ static struct {
     uv_process_t proc;
     uv_pipe_t in, out, err;        /* ssh's standard input (we write), output and error (we read) */
     uv_timer_t retry, ping;
-    bool proc_on, quitting, ever_up, found, failed, bye;
+    bool proc_on, quitting, ever_up, found, failed, bye, need_done;
     int open_handles;              /* of proc, in, out, err: started again once all are closed */
     char banner[YC_BRIDGE_JUNK_MAX + YC_BRIDGE_LINE_MAX];
     size_t nbanner;
@@ -201,6 +202,88 @@ static void up(void) {
     flush_out();
 }
 
+/* ---- this build for the host (remote.md "SSH" 安装): its script asked ("\0ycode-need"): the file for that machine, through
+ * ssh's standard input, "<size> <sha256>\n" and its bytes; the script checks it, keeps it under ~/.ycode/bin/<build>/ (with
+ * the build before it, no more) and runs it. None for that machine: "0 -", the script ends, the link fails saying so ---- */
+#define BUILD_MAX (128u << 20)   /* a ycoded's most bytes sent (it is ~30 MB) */
+
+#if defined(__APPLE__)
+#define SELF_OS "macos"
+#elif defined(_WIN32)
+#define SELF_OS "windows"
+#else
+#define SELF_OS "linux"
+#endif
+#if defined(__aarch64__) || defined(__arm64__) || defined(_M_ARM64)
+#define SELF_ARCH "arm64"
+#else
+#define SELF_ARCH "x64"
+#endif
+
+/* where this program keeps the hosts' builds: YCODE_YCODED_DIR, beside it, the macOS app's Resources; this machine's own
+ * kind: the ycoded built beside it (a build folder) */
+static char *find_build(const char *os, const char *arch) {
+    char *exe = yc_self_exe(), *dir = exe ? yc_strdup(exe) : NULL;
+    if (dir) { char *sl = strrchr(dir, '/'); if (!sl) sl = strrchr(dir, '\\'); if (sl) *sl = 0; }
+    const char *env = getenv("YCODE_YCODED_DIR");
+    char *tries[5] = { 0 };
+    int k = 0;
+    if (env && *env) tries[k++] = yc_printf("%s/ycoded-%s-%s", env, os, arch);
+    if (dir) tries[k++] = yc_printf("%s/ycoded-%s-%s", dir, os, arch);
+    if (dir) tries[k++] = yc_printf("%s/../Resources/ycoded-%s-%s", dir, os, arch);
+    if (dir && !strcmp(os, SELF_OS) && !strcmp(arch, SELF_ARCH)) tries[k++] = yc_printf("%s/ycoded", dir);
+    char *found = NULL;
+    for (int i = 0; i < k; i++) {
+        uv_fs_t st;
+        if (!found && uv_fs_stat(NULL, &st, tries[i], NULL) == 0 && (st.statbuf.st_mode & S_IFMT) == S_IFREG) found = tries[i];
+        else free(tries[i]);
+        uv_fs_req_cleanup(&st);
+    }
+    free(exe);
+    free(dir);
+    return found;
+}
+
+typedef struct { uv_write_t w; char head[160]; char *body; size_t n; } build_wreq;
+static void build_written(uv_write_t *w, int status) {
+    (void)status;
+    build_wreq *r = (build_wreq *)w;
+    free(r->body);
+    free(r);
+}
+
+static void send_build(const char *os, const char *arch) {
+    char *path = find_build(os, arch);
+    build_wreq *r = calloc(1, sizeof *r);
+    if (!r) abort();
+    if (path) {
+        size_t n = 0;
+        char *data = yc_fs_read(path, BUILD_MAX, &n);   /* (the transport thread's: the window's thread is not held) */
+        if (data && n) {
+            unsigned char sum[32];
+            char hex[65];
+            yc_sha256_of(data, n, sum);
+            yc_hex(sum, 32, hex);
+            yc_snprintf(r->head, sizeof r->head, "%zu %s\n", n, hex);
+            r->body = data;
+            r->n = n;
+            char st[200];
+            yc_snprintf(st, sizeof st, "installing");
+            set_status(st);
+        } else free(data);
+        free(path);
+    }
+    if (!r->body) {
+        yc_snprintf(r->head, sizeof r->head, "0 -\n");
+        char why[200];
+        yc_snprintf(why, sizeof why, "no build:%s-%s", os, arch);
+        set_status(why);
+        S.failed = true;   /* (the script ends: nothing to try again until a build for that machine is here) */
+    }
+    uv_buf_t bufs[2] = { uv_buf_init(r->head, (unsigned)strlen(r->head)), uv_buf_init(r->body ? r->body : r->head, (unsigned)r->n) };
+    if (uv_write(&r->w, (uv_stream_t *)&S.in, bufs, r->body ? 2 : 1, build_written) != 0) { free(r->body); free(r); stop_proc(); }
+}
+
 static void on_out(uv_stream_t *s, ssize_t n, const uv_buf_t *b) {
     (void)s;
     if (n < 0) { stop_proc(); return; }
@@ -213,6 +296,18 @@ static void on_out(uv_stream_t *s, ssize_t n, const uv_buf_t *b) {
     size_t room = sizeof S.banner - S.nbanner, take = (size_t)n < room ? (size_t)n : room;
     memcpy(S.banner + S.nbanner, b->base, take);
     S.nbanner += take;
+    if (!S.need_done) {   /* the host's script asks for this build first */
+        char os[64], arch[64];
+        size_t at = 0, end = 0;
+        int k = yc_bridge_find_need(S.banner, S.nbanner, os, sizeof os, arch, sizeof arch, &at, &end);
+        if (k < 0) { S.failed = true; set_status("no bridge"); stop_proc(); return; }
+        if (k == 1) {
+            S.need_done = true;
+            memmove(S.banner + at, S.banner + end, S.nbanner - end);   /* (its line out of what is looked through) */
+            S.nbanner -= end - at;
+            send_build(os, arch);
+        }
+    }
     size_t junk = 0, used = 0;
     int r = yc_bridge_find(S.banner, S.nbanner, &S.hello_line, &junk, &used);
     if (r < 0 || (r == 0 && take < (size_t)n)) { S.failed = true; set_status("no bridge"); stop_proc(); return; }
@@ -295,15 +390,31 @@ static void stop_proc(void) {
     uv_process_kill(&S.proc, SIGTERM);   /* its exit closes the rest (on_exit_cb) */
 }
 
-/* the bridge's command on the host (remote.md "SSH"): this build's, else one on its PATH */
+/* the bridge's command on the host (remote.md "SSH"): this build's under ~/.ycode/bin/<build>/; else one on its PATH that is
+ * this build (`ycoded --version`); else it asks for it ("\0ycode-need", send_build), checks what comes and keeps it with
+ * the build before it (no more), then runs it. POSIX sh, whatever the person's login shell (it runs `sh -c`) */
 static void default_command(char *out, size_t cap) {
     extern const char *yc_build_number(void);
-    yc_snprintf(out, cap, "sh -c 'b=\"$HOME/.ycode/bin/%s/ycoded\"; [ -x \"$b\" ] || b=$(command -v ycoded || command -v ycode); exec \"$b\" --bridge'", yc_build_number());
+    const char *b = yc_build_number();
+    yc_snprintf(out, cap,
+        "sh -c '"
+        "d=\"$HOME/.ycode/bin/%s\"; f=\"$d/ycoded\"; "
+        "if [ ! -x \"$f\" ]; then p=$(command -v ycoded 2>/dev/null); "
+        "if [ -n \"$p\" ] && [ \"$($p --version 2>/dev/null)\" = \"%s\" ]; then f=$p; else "
+        "printf \"\\000ycode-need %%s %%s\\n\" \"$(uname -s)\" \"$(uname -m)\"; "
+        "read -r n s || exit 3; [ \"$n\" -gt 0 ] 2>/dev/null || exit 3; "
+        "mkdir -p \"$d\" && head -c \"$n\" > \"$f.part\" || exit 3; "
+        "g=$( (sha256sum \"$f.part\" 2>/dev/null || shasum -a 256 \"$f.part\") | cut -d\" \" -f1); "
+        "[ \"$g\" = \"$s\" ] || { rm -f \"$f.part\"; echo \"ycode: the build sent does not check out\" >&2; exit 3; }; "
+        "chmod 755 \"$f.part\" && mv \"$f.part\" \"$f\" || exit 3; "
+        "ls -1t \"$HOME/.ycode/bin\" | tail -n +3 | while read -r o; do rm -rf \"$HOME/.ycode/bin/$o\"; done; fi; fi; "
+        "exec \"$f\" --bridge'", b, b);
 }
 
 static void start_proc(void) {
     if (S.quitting || S.proc_on || S.failed) return;
     S.found = false;
+    S.need_done = false;
     S.nbanner = 0;
     uv_mutex_lock(&S.lock);
     S.nerr = 0;

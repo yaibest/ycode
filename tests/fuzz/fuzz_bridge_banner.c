@@ -33,5 +33,9 @@ int LLVMFuzzerTestOneInput(const uint8_t *d, size_t n) {
         if (yc_bridge_find(line, ln, &h3, &j3, &u3) != 1 || j3 != 0 || u3 != ln || strcmp(h3.token, h.token)) abort();
         free(line);
     } else if (r != 0 && r != -1) abort();
+    char os[YC_BRIDGE_FIELD], arch[YC_BRIDGE_FIELD];
+    size_t at = 0, end = 0;
+    int k = yc_bridge_find_need((const char *)d, n, os, sizeof os, arch, sizeof arch, &at, &end);
+    if (k == 1 && (end > n || at >= end || d[at] != 0 || d[end - 1] != '\n' || !os[0] || !arch[0])) abort();
     return 0;
 }
