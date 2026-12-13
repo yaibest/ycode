@@ -83,6 +83,7 @@ static const provider PROVIDERS[] = {
     { RK_ATTACHIMAGE, YC_LANE_IO, false, yc_res_attachimage, NULL, WATCH_NONE, ID_NONE, 0 },   /* an attachment's picture (fs/files.c) */
     { RK_STORAGE, YC_LANE_IO, false, yc_res_storage, NULL, WATCH_NONE, ID_NONE, 0 },
     { RK_ROLES, YC_LANE_IO, false, NULL, yc_res_roles_now, WATCH_NONE, ID_NONE, 0 },
+    { RK_BOT_CHANNELS, YC_LANE_IO, false, NULL, yc_res_bot_channels_now, WATCH_NONE, ID_NONE, 0 },   /* bot step 3 (bot/chanhost.c): in memory */
     { RK_SKILLS, YC_LANE_IO, false, yc_res_skills, NULL, WATCH_SKILLS, ID_ROOT, 0 },        /* batch 8 step 4 (agent/skills.c) */
     { RK_MCP, YC_LANE_IO, false, yc_res_mcp, NULL, WATCH_NONE, ID_ROOT, 0 },              /* batch 8 step 5 (mcp/mcpstate.c) */        /* batch 8: in memory (agent/roles.c) */      /* worktree step 6 (git/storage.c) */
     { RK_STATS, YC_LANE_IO, false, NULL, yc_res_stats_now, WATCH_NONE, ID_NONE, 0 },   /* V3: in memory, as of its subscription */

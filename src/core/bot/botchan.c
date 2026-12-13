@@ -32,6 +32,7 @@ enum { EV_RECEIVED, EV_RUNNING, EV_DONE, EV_REFUSED, EV_EXPIRED, EV_IGNORED };
 static const char NOT_ALLOWED[] = "This bot answers only its owner and the people they added.\n这个 bot 只回答它的主人和主人加的人。";
 static const char TOO_OLD[] = "This message came too late to be answered.\n这条消息到得太晚，没有处理。";
 static const char TOO_MANY[] = "Too many messages this hour; try again later.\n这一小时的消息太多了，请稍后再试。";
+static const char WAIT_OWNER[] = "The bot has no owner yet: confirm it on the computer it runs on.\n这个 bot 还没有主人：请在运行它的电脑上确认。";
 static const char FAILED[] = "Something went wrong; the owner can see what.\n出了点问题，主人那边能看到原因。";
 
 static const char *kind_name(const char *kind) { return kind && !strcmp(kind, "telegram") ? "Telegram" : kind ? kind : "?"; }
@@ -103,9 +104,15 @@ void yc_botchan_event(int64_t chan, int64_t bot, const char *kind, const char *o
     if (!yc_store_event_add(chan, e->key, e->at, e->from_id, e->from_name, e->place, EV_RECEIVED, &ev)) return;   /* a repeat */
     if (e->place_kind == YC_CH_GROUP && !e->mentions_me) { yc_store_event_set(ev, EV_IGNORED, 0); return; }
     bool is_owner = owner && !strcmp(owner, e->from_id);
-    if (!is_owner && !is_member(members, e->from_id)) {
+    if (!owner && e->place_kind == YC_CH_PRIVATE) {   /* no owner yet: the first to write is asked about on the desktop */
         yc_store_event_set(ev, EV_REFUSED, 0);
-        if (e->place_kind == YC_CH_PRIVATE) reply(chan, e->ref, NOT_ALLOWED);
+        yc_chan_pairing(chan, e->from_id, e->from_name);
+        reply(chan, e->ref, WAIT_OWNER);
+        return;
+    }
+    if (!is_owner && !is_member(members, e->from_id)) {   /* not let in: told so; asked for access (the owner adds them, or not) */
+        yc_store_event_set(ev, EV_REFUSED, 0);
+        if (e->place_kind == YC_CH_PRIVATE) { reply(chan, e->ref, NOT_ALLOWED); yc_chan_request(chan, e->from_id, e->from_name); }
         return;
     }
     if (e->at && now - e->at > EVENT_TOO_OLD) { yc_store_event_set(ev, EV_EXPIRED, 0); reply(chan, e->ref, TOO_OLD); return; }
