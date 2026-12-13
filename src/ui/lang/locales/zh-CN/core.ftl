@@ -63,6 +63,7 @@ core-model = 模型
 core-approvals = 审批
 core-agents-json-not-list = agents.json 不是列表：请先手动修好它。
 core-attach-failed = 图片没能保存，无法随消息发送。
+core-upload-timeout = 发给远程电脑的一份大内容一分钟内没到，这次修改没有做。
 core-fetch-failed = 没能在远程电脑上读出这个文件。
 core-fetch-too-large = 文件超过 64 MB，没有传到这台电脑。
 core-thought-level = 思考强度

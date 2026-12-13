@@ -50,7 +50,7 @@ typedef struct hconn {
     bool pipe_open, connected, reading;
     /* under H.lock: */
     yc_buf to_core;                   /* from the device (channel_data), not written to the core yet */
-    bool paused;                      /* the channel paused for it */
+    unsigned paused;                  /* the channels paused for it (a bit each, by record channel) */
     bool gone;                        /* the channel or session ended (npf's side) */
     uint32_t service;                 /* the device's service (its channels belong to it) */
     uint32_t chs[YC_CH_COUNT];        /* under H.lock: the libnpf channel of each record channel (chs[0] the main one) */
@@ -143,12 +143,14 @@ static void on_channel_data(void *user, uint32_t channel, const void *buf, size_
     (void)user;
     uv_mutex_lock(&H.lock);
     hconn *c = by_channel(channel);
-    if (c && !c->gone && channel == c->chs[YC_CH_MAIN]) {   /* (a device sends on the main channel only) */
+    int k = !c ? -1 : channel == c->chs[YC_CH_MAIN] ? YC_CH_MAIN : channel == c->chs[YC_CH_BULK] ? YC_CH_BULK : -1;   /* (a device sends its
+                                                       * commands on the main channel, their uploads on the bulk one) */
+    if (c && !c->gone && k >= 0) {
         char head[5];
-        yc_chan_head(head, YC_CH_MAIN, (uint32_t)len);   /* to the core as a record of the main channel */
+        yc_chan_head(head, k, (uint32_t)len);   /* to the core as a record of that channel */
         yc_buf_append(&c->to_core, head, 5);
         yc_buf_append(&c->to_core, buf, len);
-        if (c->to_core.len > HOST_PENDING && !c->paused) { c->paused = true; npf_channel_pause(H.n, channel, 1); }
+        if (c->to_core.len > HOST_PENDING && !(c->paused & (1u << k))) { c->paused |= 1u << k; npf_channel_pause(H.n, channel, 1); }
     }
     uv_mutex_unlock(&H.lock);
     uv_async_send(&H.wake);
@@ -307,8 +309,10 @@ static void on_wake(uv_async_t *a) {
         c->writable = false;
         yc_buf from = { 0 };
         if (used && c->connected && c->to_core.len && c->in_flight < HOST_PENDING) { from = c->to_core; memset(&c->to_core, 0, sizeof c->to_core); }
-        bool resume = c->paused && !c->to_core.len;
-        if (resume) c->paused = false;
+        unsigned resume = !c->to_core.len ? c->paused : 0;
+        uint32_t rch[YC_CH_COUNT];
+        memcpy(rch, c->chs, sizeof rch);
+        if (resume) c->paused = 0;
         uv_mutex_unlock(&H.lock);
         if (!used || c->closing) { yc_buf_free(&from); continue; }
         if (!c->pipe_open && !gone) {   /* a new device: its connection to the core */
@@ -320,7 +324,7 @@ static void on_wake(uv_async_t *a) {
         }
         if (from.len) write_core(c, from.p, from.len);
         yc_buf_free(&from);
-        if (resume) npf_channel_pause(H.n, c->channel, 0);
+        for (int k = 0; k < YC_CH_COUNT; k++) if ((resume & (1u << k)) && rch[k]) npf_channel_pause(H.n, rch[k], 0);
         if (writable) for (int k = 0; k < YC_CH_COUNT; k++) flush_ch(c, k);
         if (gone) close_conn(c);
     }

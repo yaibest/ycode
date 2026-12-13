@@ -64,6 +64,7 @@ core-model = Model
 core-approvals = Approvals
 core-agents-json-not-list = agents.json is not a list: fix it by hand first.
 core-attach-failed = The picture could not be kept for the message.
+core-upload-timeout = A large change sent to the remote computer did not arrive within a minute: it was not made.
 core-fetch-failed = The file could not be read on the remote computer.
 core-fetch-too-large = The file is larger than 64 MB: it is not sent to this computer.
 core-thought-level = Thinking

@@ -14,5 +14,6 @@ void yc_link_npf_target(const char *host, int port, const uint8_t psk[32], const
 void yc_link_npf_platform(const char *config, uint64_t number, const char *secret, const char *dir);
 /* where it is: "starting", "waiting" (no session yet), "asking", "connected", "incompatible", "no service", libnpf's words */
 void yc_link_npf_status(char *out, size_t cap, bool *failed);
+unsigned long yc_link_npf_uploads(void);   /* commands sent as uploads on the bulk channel (self tests) */
 
 #endif

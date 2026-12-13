@@ -323,6 +323,10 @@ enum {
                               REVOKE s1: not let in any more, its connections ended now; FORGET s1: its record gone (let in again) */
     CMD_FETCH_FILE,        /* batch 9: thread a root, s1 a file in it (relative), seq the window's count: its bytes for the window's
                               own computer (opened there with its system app; the core is another machine's); EV_FETCHED */
+    CMD_UPLOAD,            /* batch 9 (transport.md "客户端 → core"): on the bulk channel, seq its number, blob a whole command's frame
+                              (plain): kept until CMD_UPLOADED claims it */
+    CMD_UPLOADED,          /* on the main channel, in the command's place: seq the upload's number. The core runs that command now,
+                              or waits for its upload (YC_UPLOAD_WAIT s; the commands after it wait too, in order) */
     CMD_KINDS              /* not a kind: the count, for proto/route.c's scope table */
 };
 
@@ -420,8 +424,12 @@ enum { FILE_OP_NEW_FILE = 0, FILE_OP_NEW_DIR, FILE_OP_RENAME, FILE_OP_TRASH, FIL
 #define YC_PROTO_VERSION 1   /* the newest protocol this build speaks (CMD_HELLO i1, EV_HELLO i1) */
 /* capability bits (CMD_HELLO ver, EV_HELLO seq): what a connection may use beyond the plain frames; the core picks those
  * both have. COMPACT: proto/wire.c's compact frames (transport.md "帧的紧凑编码"), remote connections only */
-enum { YC_CAP_COMPACT = 1, YC_CAP_ZSTD = 2 };   /* ZSTD: the core's frames to it compressed (proto/zc.h), after its hello */
-#define YC_CAPS ((uint64_t)(YC_CAP_COMPACT | YC_CAP_ZSTD))   /* this build's */
+enum { YC_CAP_COMPACT = 1, YC_CAP_ZSTD = 2, YC_CAP_UPLOAD = 4 };   /* UPLOAD: its large commands as CMD_UPLOAD on the bulk channel (libnpf) */   /* ZSTD: the core's frames to it compressed (proto/zc.h), after its hello */
+#define YC_CAPS ((uint64_t)(YC_CAP_COMPACT | YC_CAP_ZSTD | YC_CAP_UPLOAD))
+#define YC_UPLOADS 16                      /* uploads a connection holds not yet claimed; past them the oldest goes */
+#define YC_UPLOAD_BYTES ((size_t)160 << 20)   /* their bytes; past them the oldest go */
+#define YC_UPLOAD_WAIT 60                  /* seconds a command waits for its upload: then it fails, said */
+#define YC_UPLOAD_HELD ((size_t)32 << 20)    /* a waiting connection's later frames kept meanwhile; past them it is closed */   /* this build's */
 enum { YC_ENV_SET = 1, YC_ENV_DELETE, YC_ENV_SEEN, YC_ENV_PLATFORM, YC_ENV_CACHE, YC_ENV_CACHE_GET, YC_ENV_BACKUP, YC_ENV_BACKUPS_GET };   /* CACHE: s1 its id, blob its display
                                                                                                     * cache (frames; empty: cleared); CACHE_GET: EV_ENV_CACHE; BACKUP: s1 its id, s2 the folder there,
                                                                                                     * s3 the file in it, blob the unsaved text, i2 its base hash (i3 1: removed): this computer's copy of

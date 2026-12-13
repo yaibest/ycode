@@ -5,6 +5,7 @@
 #include "ui/term/term.h"
 #include "ui/res.h"
 #include "ui/env.h"
+#include "ui/link_npf.h"
 #include "ui/link_ssh.h"
 #include "os/proc.h"
 #include "media/image.h"
@@ -676,8 +677,36 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 fprintf(stderr, "selftest: envswitch large drew=%d first=%s opened=%ld\n", drew, first, large_remote_opened);
                 remote_upload &= drew && !strncmp(first, "big-remote", 10) && large_remote_opened > 0;
                 ui_tab_open_file(M.projects[0].root, "REMOTE.md", false);   /* (the tab the switches back check) */
+                const struct ui_env *ev = ui_env_now();
+                phase = ev && strncmp(ev->route, "ssh:", 4) ? 38 : 31;   /* libnpf's: a large command as an upload on the bulk channel */
+                at = yc_now();
+            }
+        } else if (phase == 38) {
+#ifdef YCODE_NPF
+            static char up2[1024];
+            static unsigned long ups0;
+            ui_thread *d = model_draft(M.projects[0].id, true);
+            if (!up2[0]) {
+                const char *dd = getenv("YCODE_DATA_DIR");
+                yc_snprintf(up2, sizeof up2, "%s/upload-big.txt", dd ? dd : "/tmp");
+                size_t bn = 200000;
+                char *body = malloc(bn);
+                if (!body) abort();
+                for (size_t k = 0; k < bn; k++) body[k] = k % 80 == 79 ? '\n' : 'A' + (char)(k % 26);
+                yc_fs_write_atomic(up2, body, bn, 0644, NULL);
+                free(body);
+                ups0 = yc_link_npf_uploads();
+                ui_composer_test_upload(d, up2);
+            }
+            const char *there = NULL;
+            for (int i = 0; d && i < d->nattach; i++) if (strstr(d->attach[i], "/upload-big.txt")) there = d->attach[i];
+            if (there || yc_now() - at > 15) {
+                fprintf(stderr, "selftest: envswitch npf_upload=%d uploads=%lu\n", there && yc_link_npf_uploads() > ups0, yc_link_npf_uploads() - ups0);
                 phase = 31;
             }
+#else
+            phase = 31;
+#endif
         } else if (phase == 31 && !S.shot_pending) {
             M.term_open = false;
             ui_env_switch(NULL);

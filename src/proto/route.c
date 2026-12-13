@@ -42,6 +42,7 @@ int yc_cmd_scope(int kind) {
     /* reading, and what is the client's own: its subscriptions, its window's state, its pings, a terminal it watches */
     case CMD_HELLO: case CMD_SUB: case CMD_UNSUB: case CMD_PING: case CMD_BYE: case CMD_UI_STATE_SAVE:
     case CMD_TERM_ACK: case CMD_TERM_DETACH: case CMD_THREAD_SEEN: case CMD_USAGE: case CMD_QUOTA: case CMD_FETCH_FILE:
+    case CMD_UPLOAD: case CMD_UPLOADED:   /* (only carriers: the command inside is weighed when it runs) */
         return YC_SCOPE_VIEW;
     /* the core's machine only: a complete quit ends every agent; the window raised, the update, the file manager are
      * that machine's (remote.md "衔接"); CMD_INTERRUPTED is the core's own; CMD_BRIDGE only the first frame */

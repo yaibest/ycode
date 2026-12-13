@@ -114,8 +114,17 @@ typedef struct conn {
     yc_chan_sticky sticky;
     size_t z_in, z_out;    /* bytes before and after (metrics) */
     double last_drain;     /* when a write to it last finished (yc_now) */
+    /* uploads (transport.md "客户端 → core"): its large commands on the bulk channel, claimed in order on the main one */
+    yc_wire_reader up_rd;
+    struct { uint32_t id; char *f; size_t n; } ups[YC_UPLOADS];
+    int nups;
+    size_t up_bytes;
+    uint32_t wait_id;      /* a CMD_UPLOADED whose upload has not come, 0 none: the main channel's bytes wait in held */
+    double wait_at;
+    yc_buf held;
     struct conn *next;
 } conn;
+static struct { unsigned long uploads, waited, timed_out; } UP;   /* (metrics) */
 
 static conn *conns;
 static conn *by_id[YC_CLIENTS + 1];
@@ -123,6 +132,7 @@ static conn *client_conn(uint32_t id) { return id >= 1 && id <= YC_CLIENTS ? by_
 static struct { size_t held, merged, closed; } RS;
 static void notifiers(void);   /* remote backlog: events held, merged away, clients closed for it */
 static void close_conn(conn *c);
+static void resume(conn *c);   /* an upload's wait over */
 static int remotes(void) { int n = 0; for (conn *c = conns; c; c = c->next) n += c->remote && !c->closing; return n; }
 static uv_pipe_t server;
 static char token[65];
@@ -218,6 +228,9 @@ static void on_closed(uv_handle_t *h) {
     yc_zc_free(c->zc);
     yc_chan_reader_free(&c->crd);
     for (int i = 0; i < YC_CH_COUNT; i++) { yc_zc_free(c->zch[i]); yc_hold_free(&c->ch_hold[i]); }
+    yc_wire_reader_free(&c->up_rd);
+    for (int i = 0; i < c->nups; i++) free(c->ups[i].f);
+    yc_buf_free(&c->held);
     free(c);
 }
 
@@ -307,6 +320,17 @@ void yc_clients_tick(void) {
     double silent = limit > 0 ? limit : CLIENT_SILENT, waited = limit > 0 ? limit : CLIENT_STUCK, now = yc_now();
     for (conn *c = conns; c; c = c->next) {
         if (!c->id || c->closing || c->raise_only) continue;
+        if (c->wait_id && now - c->wait_at > YC_UPLOAD_WAIT) {   /* its upload never came: the command fails, said; the rest go on */
+            UP.timed_out++;
+            fprintf(stderr, "ycode core: client %u: upload %u not here after %d s: its command dropped\n", c->id, c->wait_id, YC_UPLOAD_WAIT);
+            yc_msg *t = yc_msg_new(EV_TOAST);
+            t->s1 = yc_strdup(YC_T("core-upload-timeout"));
+            t->i1 = 2;
+            t->to = yc_client_bit(c->id);
+            yc_emit(t);
+            resume(c);
+            if (c->closing) continue;
+        }
         if (c->remote && c->queued && now - c->last_drain > REMOTE_DEAD) {   /* took nothing for a minute: gone */
             RS.closed++;
             fprintf(stderr, "ycode core: remote client %u took nothing for %.0f s: closed\n", c->id, REMOTE_DEAD);
@@ -506,6 +530,62 @@ static void drain_channel(conn *c, int ch) {
 
 /* the helper's records: the device's bytes (its frames), or a credit */
 static void on_frame(void *u, yc_msg *m);
+
+/* an upload's command run (its frame decoded); then what waited behind it */
+static void run_upload(conn *c, int k) {
+    char *f = c->ups[k].f;
+    size_t n = c->ups[k].n;
+    c->up_bytes -= n;
+    memmove(&c->ups[k], &c->ups[k + 1], sizeof c->ups[0] * (size_t)(c->nups - k - 1));
+    c->nups--;
+    yc_msg *m = NULL;
+    size_t used = 0;
+    if (yc_wire_decode(f, n, &m, &used) == 1 && used == n && m->kind != CMD_UPLOAD && m->kind != CMD_UPLOADED) on_frame(c, m);
+    else { yc_msg_free(m); close_conn(c); }
+    free(f);
+}
+
+static void resume(conn *c) {   /* the wait over: the main channel's bytes held meanwhile read now */
+    c->wait_id = 0;
+    yc_buf held = c->held;
+    memset(&c->held, 0, sizeof c->held);
+    /* (the reader keeps the frames already in it from the read that stopped: they go first) */
+    if (!c->closing && !yc_wire_read(&c->rd, held.len ? held.p : "", held.len, on_frame, c)) close_conn(c);
+    if (c->wait_id) c->rd.stop = false;   /* waits again: what is left stays in the reader */
+    yc_buf_free(&held);
+}
+
+static void on_upload(void *u, yc_msg *m) {
+    conn *c = u;
+    if (c->closing || m->kind != CMD_UPLOAD || !m->blob || !m->nblob) { yc_msg_free(m); return; }
+    while (c->nups && (c->nups == YC_UPLOADS || c->up_bytes + m->nblob > YC_UPLOAD_BYTES)) {   /* full: the oldest goes */
+        c->up_bytes -= c->ups[0].n;
+        free(c->ups[0].f);
+        memmove(&c->ups[0], &c->ups[1], sizeof c->ups[0] * (size_t)(c->nups - 1));
+        c->nups--;
+    }
+    c->ups[c->nups].id = (uint32_t)m->seq;
+    c->ups[c->nups].f = m->blob;
+    c->ups[c->nups].n = m->nblob;
+    c->up_bytes += m->nblob;
+    c->nups++;
+    m->blob = NULL; m->nblob = 0;
+    yc_msg_free(m);
+    UP.uploads++;
+    if (c->wait_id == c->ups[c->nups - 1].id) { run_upload(c, c->nups - 1); if (!c->closing) resume(c); }
+}
+
+/* CMD_UPLOADED on the main channel: its command now, or waited for */
+static bool claim_upload(conn *c, uint32_t id) {
+    for (int k = 0; k < c->nups; k++) if (c->ups[k].id == id) { run_upload(c, k); return true; }
+    c->wait_id = id ? id : 1;
+    c->wait_at = yc_now();
+    c->rd.stop = true;   /* (the rest of this read waits in the reader: taken with the held bytes) */
+    UP.waited++;
+    fprintf(stderr, "ycode core: client %u: upload %u waited for\n", c->id, id);
+    return false;
+}
+
 static void on_record(void *u, int ch, const char *p, size_t len) {
     conn *c = u;
     if (c->closing) return;
@@ -519,8 +599,15 @@ static void on_record(void *u, int ch, const char *p, size_t len) {
         drain_channel(c, which);
         return;
     }
-    if (ch != YC_CH_MAIN) return;   /* (a device sends on the main channel only, for now) */
+    if (ch == YC_CH_BULK) { if (!yc_wire_read(&c->up_rd, p, len, on_upload, c)) close_conn(c); return; }
+    if (ch != YC_CH_MAIN) return;
+    if (c->wait_id) {   /* a command waits for its upload: what follows it waits too, in order */
+        if (c->held.len + len > YC_UPLOAD_HELD) { fprintf(stderr, "ycode core: client %u: too much behind an upload: closed\n", c->id); close_conn(c); return; }
+        yc_buf_append(&c->held, p, len);
+        return;
+    }
     if (!yc_wire_read(&c->rd, p, len, on_frame, c)) close_conn(c);
+    if (c->wait_id) c->rd.stop = false;   /* (stopped at the claim: the frames after it stay in the reader until resume) */
 }
 
 static void deliver(yc_msg *m, uint32_t to) {
@@ -591,6 +678,8 @@ static void on_frame(void *u, yc_msg *m) {
     if (c->closing || c->refused) { yc_msg_free(m); return; }
     c->last_rx = yc_now();
     if (c->id && m->kind == CMD_BYE) { c->bye = true; yc_msg_free(m); return; }   /* (its connection ends next) */
+    if (c->id && c->mux && m->kind == CMD_UPLOADED) { uint32_t id = (uint32_t)m->seq; yc_msg_free(m); claim_upload(c, id); return; }
+    if (m->kind == CMD_UPLOAD || m->kind == CMD_UPLOADED) { yc_msg_free(m); return; }   /* (not on another connection, not here) */
     if (c->id && m->kind == CMD_PING) c->waited = m->i1;
     if (!c->id && !c->remote && m->kind == CMD_BRIDGE) {   /* a remote client's connection: marked, then its own hello */
         bool ok = m->s1 && strlen(m->s1) == strlen(token) && (m->i1 == YC_SCOPE_VIEW || m->i1 == YC_SCOPE_FULL);

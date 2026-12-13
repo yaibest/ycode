@@ -957,6 +957,7 @@ enum {
     TR_core_update_disk,
     TR_core_update_no_key,
     TR_core_update_unreachable,
+    TR_core_upload_timeout,
     TR_core_worktree_branch_kept,
     TR_core_worktree_busy,
     TR_core_worktree_cancelled,

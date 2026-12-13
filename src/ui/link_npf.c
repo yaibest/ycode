@@ -126,7 +126,7 @@ static void cb_channel_data(void *user, uint32_t channel, const void *buf, size_
 static void cb_writable(void *user, uint32_t channel) {
     (void)user;
     uv_mutex_lock(&S.lock);
-    if (channel == S.channel) S.writable = true;
+    if (channel == S.channel || (channel && channel == S.xch[YC_CH_BULK])) S.writable = true;   /* (the bulk one: uploads) */
     uv_mutex_unlock(&S.lock);
     uv_async_send(&S.npf_ev);
 }
@@ -156,6 +156,32 @@ static uint32_t chan;   /* the main channel as the transport thread knows it (0 
 static yc_wire_reader xrd[YC_CH_COUNT];   /* the other channels' readers (set up from the hello's choice) */
 static int caps = -1;                     /* the core's hello's capability bits, -1 not yet: the other channels wait for it */
 
+/* uploads (transport.md "客户端 → core"): a command's frame over YC_CH_BULK_FROM goes as CMD_UPLOAD on the host's bulk
+ * channel (once it has opened it and the core said YC_CAP_UPLOAD), CMD_UPLOADED in its place on the main one: the small
+ * commands behind it are not stuck behind its bytes; the core runs them in order all the same */
+static yc_buf up_out;
+static size_t up_at;
+static uint32_t up_seq;
+static unsigned long uploads;   /* (metrics) */
+unsigned long yc_link_npf_uploads(void) { return uploads; }   /* (self tests; the transport thread writes it, a count read late is fine) */
+
+static uint32_t bulk_channel(void) { uv_mutex_lock(&S.lock); uint32_t ch = S.xch[YC_CH_BULK]; uv_mutex_unlock(&S.lock); return ch; }
+
+static bool up_late;   /* YCODE_UPLOAD_LATE (self tests): an upload's bytes held until the next ping, its claim first: the core waits */
+
+static void flush_up(void) {
+    if (up_late) return;
+    uint32_t ch = up_at < up_out.len ? bulk_channel() : 0;
+    while (ch && up_at < up_out.len) {
+        size_t n = up_out.len - up_at;
+        if (n > NPF_CHUNK) n = NPF_CHUNK;
+        int rc = npf_channel_send(S.n, ch, up_out.p + up_at, n);
+        if (rc != NPF_OK) return;   /* NPF_EBUSY: channel_writable comes; closing: the channel goes */
+        up_at += n;
+    }
+    if (up_at == up_out.len) { up_out.len = 0; up_at = 0; }
+}
+
 static void flush_out(void) {
     while (chan && S.out_at < S.out.len) {
         size_t n = S.out.len - S.out_at;
@@ -173,6 +199,24 @@ static void write_msg(yc_msg *m) {
     char *f = yc_wire_encode(m, &n);
     yc_msg_free(m);
     if (!f) return;
+    if (n > YC_CH_BULK_FROM && caps > 0 && (caps & YC_CAP_UPLOAD) && bulk_channel() && up_out.len - up_at + n <= NPF_SEND_MAX) {
+        yc_msg *u = yc_msg_new(CMD_UPLOAD), *r = yc_msg_new(CMD_UPLOADED);
+        u->seq = r->seq = (int)++up_seq;
+        u->blob = f; u->nblob = n;   /* (handed over) */
+        size_t un = 0, rn = 0;
+        char *uf = yc_wire_encode(u, &un), *rf = yc_wire_encode(r, &rn);
+        yc_msg_free(u); yc_msg_free(r);
+        if (uf && rf) {
+            yc_buf_append(&up_out, uf, un);
+            yc_buf_append(&S.out, rf, rn);
+            uploads++;
+            if (getenv("YCODE_UPLOAD_LATE")) up_late = true;
+        } else S.dropped++;
+        free(uf); free(rf);
+        flush_up();
+        flush_out();
+        return;
+    }
     if (S.out.len - S.out_at + n > NPF_SEND_MAX) { S.dropped++; free(f); return; }   /* the host takes nothing: dropped, counted */
     yc_buf_append(&S.out, f, n);
     free(f);
@@ -247,6 +291,7 @@ static void on_npf_ev(uv_async_t *a) {
         memset(&S.rd, 0, sizeof S.rd);
     S.rd.compact_after_hello = true;   /* (the core's frames are compact after its hello: proto/wire.h) */
         S.out.len = S.out_at = 0;
+        up_out.len = up_at = 0;   /* (a new session is another connection of the core's: its uploads begin again) */
         set_status("waiting");
         if (S.state == YC_LINK_UP || S.state == YC_LINK_STUCK) link_event(YC_LINK_DOWN, false);
         else S.state = YC_LINK_DOWN;
@@ -292,6 +337,7 @@ static void on_npf_ev(uv_async_t *a) {
     }
     if (!caps_now && caps >= 0) uv_async_send(&S.npf_ev);   /* (the hello came in this turn: what waited on the others goes next) */
     if (writable) flush_out();
+    flush_up();   /* (also once the host opened its bulk channel) */
 }
 
 static void on_ping(uv_timer_t *t) {
@@ -300,6 +346,7 @@ static void on_ping(uv_timer_t *t) {
     double quiet = now_s() - S.last_rx;
     if (quiet > NPF_DEAD / 3 && S.state == YC_LINK_UP) link_event(YC_LINK_STUCK, false);
     write_msg(yc_msg_new(CMD_PING));
+    if (up_late) { up_late = false; flush_up(); }
 }
 
 static void on_quit(uv_async_t *a) {
@@ -432,6 +479,8 @@ static void npf_link_stop(void) {
     S.in_q = S.out_q = NULL;
     yc_buf_free(&S.out);
     S.out_at = 0;
+    yc_buf_free(&up_out);
+    up_at = 0;
     yc_buf_free(&S.in);
     yc_wire_reader_free(&S.rd);
     for (int t = 1; t < YC_CH_COUNT; t++) { yc_buf_free(&S.xin[t]); yc_wire_reader_free(&xrd[t]); S.xch[t] = 0; }
