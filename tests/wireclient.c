@@ -6,6 +6,9 @@
  *
  *   hello [name] [build] [lowest] [newest]   CMD_HELLO; waits for EV_HELLO, prints "hello <its s1>"
  *   send <KIND> [s1] [i1]                    a command (by its name, below)
+ *   sendf <KIND> field=value ...             a command with its fields: project, thread, seq, i1..i3, s1..s4 (a value's
+ *                                            "%20" a space; project=@ the last EV_PROJECT's id, thread=@ the last EV_THREAD's,
+ *                                            seq=@ the request the last EV_SUMMARY said waits)
  *   expect <KIND> [ms] [text]                waits for an event of that kind (s1 containing text); prints "got ..."
  *   expecti <KIND> <i1> [ms]                 waits for an event of that kind whose i1 is that
  *   none <KIND> <ms>                         fails if one comes within ms
@@ -37,7 +40,7 @@ extern char **environ;
 static const struct { const char *name; int kind; } KINDS[] = {
     { "EV_HELLO", EV_HELLO }, { "EV_PONG", EV_PONG }, { "EV_TOAST", EV_TOAST }, { "EV_PROJECT", EV_PROJECT },
     { "EV_SETTINGS", EV_SETTINGS }, { "EV_THREAD", EV_THREAD }, { "EV_BYE", EV_BYE }, { "EV_RES", EV_RES },
-    { "EV_ITEM", EV_ITEM }, { "EV_NOTIFIER", EV_NOTIFIER }, { "CMD_THREAD_SEEN", CMD_THREAD_SEEN }, { "EV_APPEND", EV_APPEND }, { "EV_STATUS", EV_STATUS }, { "EV_SUMMARY", EV_SUMMARY },
+    { "EV_ITEM", EV_ITEM }, { "EV_NOTIFIER", EV_NOTIFIER }, { "CMD_THREAD_SEEN", CMD_THREAD_SEEN }, { "CMD_PERMISSION", CMD_PERMISSION }, { "EV_APPEND", EV_APPEND }, { "EV_STATUS", EV_STATUS }, { "EV_SUMMARY", EV_SUMMARY },
     { "CMD_PING", CMD_PING }, { "CMD_QUIT", CMD_QUIT }, { "CMD_PROMPT", CMD_PROMPT }, { "CMD_ADD_PROJECT", CMD_ADD_PROJECT },
     { "CMD_RAISE", CMD_RAISE }, { "CMD_BYE", CMD_BYE }, { "CMD_UPDATE", CMD_UPDATE }, { "CMD_NEW_THREAD", CMD_NEW_THREAD },
 };
@@ -87,13 +90,35 @@ static bool fill(int ms) {
     return true;
 }
 
+static int64_t last_project, last_thread;   /* the ids the last EV_PROJECT and EV_THREAD named (sendf's "@") */
+static int last_ask;                          /* the item of the last request an EV_SUMMARY said waits (seq=@) */
+
+static char *unescape(const char *v) {   /* "%20" a space */
+    char *o = malloc(strlen(v) + 1);
+    if (!o) abort();
+    size_t k = 0;
+    for (const char *p = v; *p; p++) {
+        if (p[0] == '%' && p[1] == '2' && p[2] == '0') { o[k++] = ' '; p += 2; }
+        else o[k++] = *p;
+    }
+    o[k] = 0;
+    return o;
+}
+
 static yc_msg *next_event(double until) {
     for (;;) {
         yc_msg *m = NULL;
         size_t used = 0;
         int r = rlen ? yc_wire_decode(rbuf, rlen, &m, &used) : 0;
         if (r < 0) die("a malformed frame");
-        if (r == 1) { memmove(rbuf, rbuf + used, rlen - used); rlen -= used; return m; }
+        if (r == 1) {
+            memmove(rbuf, rbuf + used, rlen - used);
+            rlen -= used;
+            if (m->kind == EV_PROJECT) last_project = m->project;
+            if (m->kind == EV_THREAD) last_thread = m->thread;
+            if (m->kind == EV_SUMMARY && m->i1 > 0) last_ask = m->seq;
+            return m;
+        }
         double left = until - now_ms();
         if (left <= 0) return NULL;
         if (!fill((int)left)) die("the core went (end of stream)");
@@ -193,6 +218,24 @@ int main(int argc, char **argv) {
             m->s1 = nw > 2 ? yc_strdup(w[2]) : NULL;
             m->i1 = nw > 3 ? atoi(w[3]) : 0;
             put(m);
+        } else if (!strcmp(w[0], "sendf") && nw > 1) {
+            yc_msg *m = yc_msg_new(kind_of(w[1]));
+            for (int k = 2; k < nw; k++) {
+                char *eq = strchr(w[k], '=');
+                if (!eq) continue;
+                *eq = 0;
+                char *v = unescape(eq + 1);
+                const char *f = w[k];
+                if (!strcmp(f, "project")) m->project = !strcmp(v, "@") ? last_project : atoll(v);
+                else if (!strcmp(f, "thread")) m->thread = !strcmp(v, "@") ? last_thread : atoll(v);
+                else if (!strcmp(f, "seq")) m->seq = !strcmp(v, "@") ? last_ask : atoi(v);
+                else if (!strcmp(f, "i1")) m->i1 = atoi(v);
+                else if (!strcmp(f, "i2")) m->i2 = atoi(v);
+                else if (!strcmp(f, "i3")) m->i3 = atoi(v);
+                else if (f[0] == 's' && f[1] >= '1' && f[1] <= '4' && !f[2]) { char **sl[4] = { &m->s1, &m->s2, &m->s3, &m->s4 }; free(*sl[f[1] - '1']); *sl[f[1] - '1'] = yc_strdup(v); }
+                free(v);
+            }
+            put(m);
         } else if (!strcmp(w[0], "expect") && nw > 1) {
             int kind = kind_of(w[1]);
             double until = now_ms() + (nw > 2 ? atof(w[2]) : 10000);
@@ -220,6 +263,11 @@ int main(int argc, char **argv) {
                 if (m->kind == kind) { fprintf(stderr, "wireclient: step %d: %s came\n", step, w[1]); return 1; }
         } else if (!strcmp(w[0], "pause") && nw > 1) {
             usleep((useconds_t)(atof(w[1]) * 1000));
+        } else if (!strcmp(w[0], "show") && nw > 1) {   /* (debugging a script) every event for ms, a line each */
+            double until = now_ms() + atof(w[1]);
+            for (yc_msg *m; (m = next_event(until)); yc_msg_free(m))
+                printf("ev %s thread=%lld seq=%d i1=%d i2=%d i3=%d s1=%.80s\n", name_of(m->kind), (long long)m->thread, m->seq, m->i1, m->i2, m->i3, m->s1 ? m->s1 : "");
+            fflush(stdout);
         } else if (!strcmp(w[0], "drain") && nw > 1) {
             int counts[400] = { 0 };
             double until = now_ms() + atof(w[1]);

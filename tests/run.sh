@@ -2678,6 +2678,20 @@ else
     if grep -q "rc=0" <<<"$out" && grep -q "got EV_NOTIFIER i1=0" <<<"$out2" && grep -q "rc=0" <<<"$out2"
     then echo "ok    remote: one remote client posts the notifications (the one used last)"
     else echo "FAIL  remote: notifications among remote clients"; tail -3 <<<"$out$out2"; keep_out $LINENO; fail=1; fi
+    # the core with no window (ycoded, CUI not linked) through the bridge: a project added, a thread's turn with the mock
+    # agent, its request answered, the turn done (plan 09 step 0: what an SSH host runs)
+    YD="$(dirname "$BIN")/ycoded"
+    if [ -x "$YD" ]; then
+        HD="$WORK/headless" && rm -rf "$HD" && mkdir -p "$HD/data" "$HD/proj"
+        (cd "$HD/proj" && echo hi > README.md && git init -q && git add . && git -c user.email=t@t -c user.name=t commit -qm init)
+        cp "$WORK/data/agents.json" "$HD/data/" 2>/dev/null || printf '[{"id":"mock","name":"Mock agent","command":"%s","args":["-I","%s/tests/mock_acp.py"]}]' "$PY" "$ROOTW" > "$HD/data/agents.json"
+        printf '#!/bin/sh\necho motd\nexec env YCODE_DATA_DIR="%s" YCODE_CORE_LINGER=2 "%s" --bridge\n' "$HD/data" "$YD" > "$HD/ssh"
+        chmod +x "$HD/ssh"
+        out=$(printf 'hello t\nsendf CMD_ADD_PROJECT s1=%s\nexpect EV_PROJECT 10000\nsendf CMD_NEW_THREAD project=@ s1=mock s2=hello%%20there\nexpect EV_THREAD 10000\nexpecti EV_SUMMARY 1 30000\nsendf CMD_PERMISSION thread=@ seq=@ s1=allow\nexpecti EV_STATUS 0 30000\n' "$HD/proj" | "$WC" --spawn "$HD/ssh" 2>&1; echo "rc=$?")
+        if grep -q "rc=0" <<<"$out" && grep -q "got EV_STATUS i1=0" <<<"$out" && [ -f "$HD/proj/mock-output.txt" ]
+        then echo "ok    remote: a turn on the core with no window (ycoded) through the bridge"
+        else echo "FAIL  remote: a turn on ycoded"; tail -3 <<<"$out"; keep_out $LINENO; fail=1; fi
+    else echo "skip  remote: ycoded not built"; fi
 fi
 
 #@ group 28
