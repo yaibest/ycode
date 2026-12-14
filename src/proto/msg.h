@@ -13,7 +13,7 @@
 #ifndef YC_MSG_H
 #define YC_MSG_H
 
-#define YC_TILE_LABEL 4   /* a project tile's own name: characters at most (CMD_PROJECT_ICON "=text"); longer is refused */
+#define YC_TILE_LABEL 10  /* a project tile's own name: characters at most (CMD_PROJECT_ICON "=text"); longer is refused */
 
 #include <stdbool.h>
 #include <stddef.h>

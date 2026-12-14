@@ -383,6 +383,8 @@ void ui_show_draft(int64_t project);
 void ui_session_follow(void);                              /* session.c: the window to the selection's root now */
 ui_thread *ui_shown_thread(void);
 void ui_open_project(int64_t project);                     /* ui_project_focus's thread, else its blank page */
+void ui_project_arrived(const ui_project *p, bool fresh);
+void ui_test_add_project(const char *path);                /* self test: a folder trusted and added, as by the dialog */  /* actions.c: EV_PROJECT taken in; one the person just opened is switched to (12-14) */
 void ui_go_to_thread(int64_t thread);                     /* actions.c: its project current, it focused, the window in front (a notification) */
 void ui_go_to_root(int64_t root);                         /* actions.c: a folder's project (or a thread on it) current, the window in front */
 int64_t ui_project_focus(int64_t project);                /* actions.c: the thread a switch to it goes to, 0 its blank page (the workbench: an
@@ -900,6 +902,11 @@ bool ui_dock_test_bottom_card(void);                 /* self test: the bottom Do
 void ui_dock_bottom(cui_ctx *ui, cui_rect bar);      /* the handle in the status bar's middle, whether the Dock is up */
 void ui_dock_layer(cui_ctx *ui);                     /* the bottom Dock: a layer over the window (ui_window's last part) */
 int ui_dock_test_menu_kept(void);                    /* self test: frames the bottom Dock stayed open with a tile's menu open */
+int ui_dock_test_drags(void);                        /* self test: bottom Dock drops that moved a project, since the last call */
+bool ui_dock_test_notch(cui_rect *r);                /* self test: the handle on the message box (PREF_DOCK_AT), where */
+int ui_dock_test_slots(float *x, int cap);           /* self test: the bottom Dock's tiles' middles, last frame */
+void ui_dock_composer_at(cui_ctx *ui, cui_rect r, bool selected);   /* composer.c: a message box laid out (the handle may sit on it) */
+bool ui_dock_may_be_bottom(void);                    /* the layout's Dock setting allows the bottom one (the handle's setting shows) */
 bool ui_dock_test_bottom(int *tiles, float *width, bool *handle);   /* self test: open last frame; its tiles, width; the handle shown */
 cui_rect ui_dock_test_rect(void);                    /* self test: the open Dock's rectangle */
 double ui_dock_test_build_ms(void);                  /* self test: the open Dock's longest build since the last call */

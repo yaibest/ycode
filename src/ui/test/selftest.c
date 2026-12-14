@@ -7810,6 +7810,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.0;
             break;
         }
+#define ASIDE_NAME "\xe5\x89\x8d\xe7\xab\xaf\xe7\x95\x8c\xe9\x9d\xa2\xe7\xbb\x84\xe4\xbb\xb6"   /* 前端界面组件 */
         if (getenv("YCODE_SELFTEST_PROJASIDE") && yc_now() - S.step_t > 1.5) {
             /* 12-10: a project removed from the list keeps its threads; its folder added again brings it back with them (the
              * same id, its tile's name too). Meanwhile, its thread running: the bottom Dock with the tile named (shots
@@ -7830,14 +7831,15 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 if (!d) break;
                 yc_snprintf(ui_draft(d), UI_DRAFT_CAP, "slow: kept when its project is removed");
                 ui_send_draft(d, NULL);
-                ui_cmd(CMD_PROJECT_ICON, p2, 0, "=\xe5\x89\x8d\xe7\xab\xaf", NULL, 0, 0);   /* its tile named (two characters) */
+                ui_cmd(CMD_PROJECT_ICON, p2, 0, "=" ASIDE_NAME, NULL, 0, 0);   /* its tile named (12-14: six characters, on two lines) */
                 at = yc_now(); phase = 2; break;
             }
             if (phase == 2) {
                 for (int i = 0; i < M.nthreads && !th; i++) if (M.threads[i]->project == p2 && M.threads[i]->id > 0) th = M.threads[i]->id;
                 ui_project *pp = model_project(p2);
                 if (STILL_WAITING(!th || !w || w->status != TH_RUNNING || !pp || !pp->label, at, 20)) break;
-                named = !strcmp(pp->label, "\xe5\x89\x8d\xe7\xab\xaf");
+                named = !strcmp(pp->label, ASIDE_NAME);
+                if (!named) fprintf(stderr, "selftest: projaside label=%s\n", pp->label ? pp->label : "-");
                 ui_pref_set(PREF_DOCK_IDE, 2);   /* the bottom Dock */
                 ui_pref_set(PREF_DOCK_TILES, looks);
                 cui_rect st = cui_get_rect(ui, cui_make_id(ui, "status"));
@@ -7875,7 +7877,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 if (STILL_WAITING(!pp || !model_thread(th), at, 10)) break;
                 back = 1;
                 kept = model_thread(th)->project == p2;
-                named = named && pp->label && !strcmp(pp->label, "\xe5\x89\x8d\xe7\xab\xaf");
+                named = named && pp->label && !strcmp(pp->label, ASIDE_NAME);
                 phase = 7; break;
             }
             fprintf(stderr, "selftest: projaside gone=%d back=%d kept=%d named=%d\n", gone, back, kept, named);
@@ -10233,11 +10235,23 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             static double build_ms;
             static int bottom_kept, bottom_card, pic_found, pic_bytes, pic_initials, pic_again;
             static int menu_open, menu_away, menu_picked, downs;   /* 12-10: a tile's menu in the bottom Dock */
+            static int drag_ok, blur_ok, notch_ok, switch_ok;     /* 12-14: dragging a tile, the window away, the handle on the message box, a new project */
             static int64_t dragged;
             static double at;
             static float gx, gy;
             const char *dir = getenv("YCODE_SELFTEST_DOCK");
             cui_rect tiles = cui_get_rect(ui, cui_make_id(ui, "dock-rail-tiles"));
+            static int64_t back_to;   /* 12-14: the test's thread, gone back to once the new project was switched to (its blank page) */
+            if (!t && back_to) {
+                const ui_project *cur = model_current_project();
+                switch_ok = cur && cur->path && strstr(cur->path, "/dock-new") && M.selected <= 0;
+                if (switch_ok || yc_now() - at > 10) {
+                    if (!switch_ok) fprintf(stderr, "selftest: dock switch current=%s\n", cur && cur->path ? cur->path : "-");
+                    ui_select_thread(back_to);
+                    back_to = 0;
+                }
+                break;
+            }
             if (!t) break;
             if (phase == 0) {
                 /* D6: dock-00 has a picture where one is looked for; dock-01 a logo.png past 2 MB (passed over) and then an
@@ -10431,6 +10445,107 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                     cui_input_mouse_move(ui, hx, hy);
                     if (STILL_WAITING(ui_dock_test_bottom(&tiles_n, &dock_w, &handle), at, 10)) break;
                     bottom_shut = 1;
+                    cui_rect st = cui_get_rect(ui, cui_make_id(ui, "status"));
+                    hx = st.x + st.w / 2; hy = st.y + st.h / 2;   /* 12-14: up again, for a tile dragged */
+                    cui_input_mouse_move(ui, hx, hy);
+                    at = yc_now(); hstep = 40; break;
+                }
+                static int64_t first_id;
+                static float sx[256];
+                static int moves;
+                if (hstep == 40) {
+                    cui_input_mouse_move(ui, hx, hy);
+                    bool o = ui_dock_test_bottom(&tiles_n, &dock_w, &handle);
+                    if (STILL_WAITING(!o || dock_w <= 0, at, 10)) break;
+                    if (yc_now() - at < 1.0) break;
+                    int ns = ui_dock_test_slots(sx, 256);
+                    first_id = 0;
+                    for (int i = 0; i < M.nprojects && !first_id; i++) if (!M.projects[i].bot) first_id = M.projects[i].id;
+                    if (ns < 3 || !first_id) { fprintf(stderr, "selftest: dock drag slots=%d\n", ns); hstep = 44; break; }
+                    cui_rect dr = ui_dock_test_rect();
+                    hy = dr.y + dr.h / 2;
+                    hx = sx[0];
+                    cui_input_mouse_move(ui, hx, hy);
+                    at = yc_now(); hstep = 41; break;
+                }
+                if (hstep == 41) {   /* pressed on the first tile, then moving right a step a frame to the third one's place */
+                    cui_input_mouse_move(ui, hx, hy);
+                    if (yc_now() - at < 0.3) break;
+                    cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true);
+                    moves = 0;
+                    at = yc_now(); hstep = 42; break;
+                }
+                if (hstep == 42) {
+                    if (moves < 12) { hx += (sx[2] - sx[0]) / 12; cui_input_mouse_move(ui, hx, hy); moves++; break; }
+                    if (yc_now() - at < 0.4) break;
+                    shot("dock-bottom-drag");
+                    cui_input_mouse_button(ui, CUI_MOUSE_LEFT, false);
+                    ui_dock_test_drags();
+                    at = yc_now(); hstep = 43; break;
+                }
+                if (hstep == 43) {
+                    static int drops;
+                    drops += ui_dock_test_drags();
+                    int place = -1, k = 0;
+                    for (int i = 0; i < M.nprojects; i++) if (!M.projects[i].bot) { if (M.projects[i].id == first_id) place = k; k++; }
+                    if (STILL_WAITING(drops != 1 || place != 2, at, 10)) break;
+                    drag_ok = ui_dock_test_bottom(&tiles_n, &dock_w, &handle);   /* (dropped: still up, not taken for a click) */
+                    cui_input_focus(ui, false);   /* the window away, the pointer left on the Dock: it goes */
+                    at = yc_now(); hstep = 44; break;
+                }
+                if (hstep == 44) {
+                    if (STILL_WAITING(ui_dock_test_bottom(&tiles_n, &dock_w, &handle), at, 5)) break;
+                    blur_ok = yc_now() - at > 0.2;   /* (after a moment, not at once) */
+                    cui_input_focus(ui, true);
+                    cui_input_mouse_move(ui, 8, 8);
+                    /* the handle on the message box (PREF_DOCK_AT); two tiles named, one wrapping onto lines */
+                    int named = 0;
+                    for (int i = 0; i < M.nprojects && named < 2; i++) {
+                        ui_project *pr = &M.projects[i];
+                        if (pr->bot || !pr->path || !strstr(pr->path, "/dock-") || strstr(pr->path, "/dock-00") || strstr(pr->path, "/dock-01")) continue;   /* (those two's pictures are looked at later) */
+                        ui_cmd(CMD_PROJECT_ICON, pr->id, 0, named ? "=web client" : "=\xe5\x89\x8d\xe7\xab\xaf\xe7\x95\x8c\xe9\x9d\xa2\xe7\xbb\x84\xe4\xbb\xb6\xe5\xba\x93", NULL, 0, 0);   /* (前端界面组件库) */
+                        named++;
+                    }
+                    ui_pref_set(PREF_DOCK_AT, 1);
+                    ui_pref_set(PREF_LAYOUT, LAYOUT_IDE);   /* (A, its bottom Dock: the thread's tab shows its message box) */
+                    ui_pref_set(PREF_DOCK_IDE, 2);
+                    ui_select_thread(t->id);
+                    at = yc_now(); hstep = 45; break;
+                }
+                if (hstep == 45) {
+                    cui_rect nr;
+                    if (STILL_WAITING(!ui_dock_test_notch(&nr), at, 10)) break;
+                    hx = nr.x + nr.w / 2; hy = nr.y + nr.h / 2;
+                    cui_input_mouse_move(ui, hx, hy);
+                    at = yc_now(); hstep = 46; break;
+                }
+                if (hstep == 46) {
+                    cui_input_mouse_move(ui, hx, hy);
+                    bool o = ui_dock_test_bottom(&tiles_n, &dock_w, &handle);
+                    if (STILL_WAITING(!o, at, 10)) break;
+                    if (yc_now() - at < 1.0) break;
+                    cui_rect nr, dr = ui_dock_test_rect();
+                    notch_ok = ui_dock_test_notch(&nr) && dr.h > 0 && dr.y + dr.h <= nr.y;   /* (up from the message box, above it) */
+                    if (!notch_ok) fprintf(stderr, "selftest: dock notch %.0f,%.0f %.0fx%.0f dock %.0f,%.0f %.0fx%.0f\n", nr.x, nr.y, nr.w, nr.h, dr.x, dr.y, dr.w, dr.h);
+                    shot("dock-composer");
+                    cui_input_mouse_move(ui, 8, 8);
+                    at = yc_now(); hstep = 47; break;
+                }
+                if (hstep == 47) {   /* a folder opened as by the dialog: switched to it */
+                    cui_input_mouse_move(ui, 8, 8);
+                    if (STILL_WAITING(ui_dock_test_bottom(&tiles_n, &dock_w, &handle), at, 10)) break;
+                    ui_pref_set(PREF_DOCK_AT, 0);
+                    char p[1100];
+                    yc_snprintf(p, sizeof p, "%s/dock-new", dir);
+                    yc_fs_mkdirs(p, YC_FS_SHARED, NULL);
+                    back_to = t->id;
+                    ui_test_add_project(p);
+                    at = yc_now(); hstep = 48; break;
+                }
+                if (hstep == 48) {   /* (switch_ok: seen above, while its blank page showed; back on the test's thread now) */
+                    if (back_to && yc_now() - at < 12) break;   /* (not switched yet) */
+                    ui_pref_set(PREF_DOCK_IDE, 0);
+                    ui_pref_set(PREF_LAYOUT, LAYOUT_BENCH);
                     ui_pref_set(PREF_DOCK_BENCH, 2);   /* auto: the sidebar hidden, the bottom; shown, the rail */
                     M.sidebar_shown = false;
                     at = yc_now(); hstep = 5; break;
@@ -10485,6 +10600,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                         made, rail, virt, card, moved, c_none, a_off, a_on);
                 fprintf(stderr, "selftest: dock bottom open=%d all=%d kept=%d card=%d shut=%d auto=%d\n", bottom_open, bottom_all, bottom_kept, bottom_card, bottom_shut, autoflip);
                 fprintf(stderr, "selftest: dock bottom menu open=%d away=%d picked=%d\n", menu_open, menu_away, menu_picked);
+                fprintf(stderr, "selftest: dock bottom drag=%d blur=%d notch=%d switch=%d\n", drag_ok, blur_ok, notch_ok, switch_ok);
                 fprintf(stderr, "selftest: dock build_ms=%.3f\n", build_ms);
                 fprintf(stderr, "selftest: dock pictures found=%d bytes=%d initials=%d again=%d\n", pic_found, pic_bytes, pic_initials, pic_again);
                 clear_env("YCODE_SELFTEST_DOCK");

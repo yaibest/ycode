@@ -52,5 +52,5 @@ dock-picture-initials = 显示首字母
 dock-picture-folder = 从文件夹里找图片
 dock-label-set = 命名图标…
 dock-label-title = 命名图标
-dock-label-desc = 显示在项目图标中间，代替首字母，最多 4 个字。
+dock-label-desc = 显示在项目图标中间，代替首字母，最多 10 个字，放不下时自动换行。
 dock-label-clear = 改回首字母

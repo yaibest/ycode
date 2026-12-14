@@ -1720,6 +1720,7 @@ void ui_composer(cui_ctx *ui, ui_thread *t) {
                                    .caret_end = t->caret_end);
         composer_rect = cui_last_rect(ui);   /* the lists float right above it (next frame's anchor) */
     }
+    ui_dock_composer_at(ui, composer_rect, t->id == M.selected);   /* (12-14: the bottom Dock's handle may sit on it, PREF_DOCK_AT) */
     if (insert) { free(t->insert); t->insert = NULL; }
     if (ev & CUI_COMPOSER_CHANGED) drop_untold(t);
     t->want_focus = false;

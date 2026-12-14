@@ -1563,6 +1563,7 @@ void model_apply(yc_msg *m) {
     switch (m->kind) {
     case EV_PROJECT: {
         ui_project *p = model_project(m->project);
+        bool fresh = !p;
         if (!p) {
             M.projects = realloc(M.projects, sizeof(ui_project) * (size_t)(M.nprojects + 1));
             p = &M.projects[M.nprojects++];
@@ -1582,6 +1583,7 @@ void model_apply(yc_msg *m) {
             while (i < M.nprojects - 1 && (M.projects[i + 1].order < moved.order || (M.projects[i + 1].order == moved.order && M.projects[i + 1].id < moved.id))) { M.projects[i] = M.projects[i + 1]; i++; }
             M.projects[i] = moved;
         }
+        ui_project_arrived(model_project(m->project), fresh);   /* (12-14: one the person just opened is switched to) */
         break;
     }
     case EV_PROJECT_SUMMARY: {

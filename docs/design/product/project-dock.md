@@ -86,7 +86,7 @@ EV_PROJECT_SUMMARY   project
   3. 固定候选列表（常量数组，只查这些，不遍历目录）：`icon.png`、`logo.png`、`assets/icon.png`、`assets/logo.png`、`public/favicon.png`、`public/logo.png`、`static/favicon.png`、`docs/logo.png`、`.github/logo.png`、`packaging/icons/icon.png`、`resources/icon.png`。
 - 文件上限 `YC_PROJECT_ICON_MAX` 2 MB，超出跳过；Wuffs 解码（`media/image.c`，已有 fuzz target），缩到 64×64 推像素（16 KB）。SVG、ICO 不支持，跳过。
 - 右键“恢复首字母”：项目表记一个“不用图片”标志，之后不再自动找。
-- **图标命名**（2026-12-10）：右键“命名图标…”弹 `kit_dialog`，输入的字显示在图块中间代替首字母，最多 `YC_TILE_LABEL` 4 个字（core 拒绝更长、空的、带控制字符的）。存在项目表的 icon 列，写成 `=文字`（和“-”、图片路径同一列，不加 schema）；`CMD_PROJECT_ICON` 的 s1 传 `=文字`，`EV_PROJECT` 的 s3 带给 UI（`ui_project.label`）。命名后不显示图片；“改回首字母”或“恢复首字母”清掉。超过两个字母宽时字号缩小到放得下（最小 7）。三种样式都用它；没有命名时，渐变样式的首字母也全大写（和纯色一致；白底样式保持“Yc”）。
+- **图标命名**（2026-12-10；2026-12-14 上限从 4 个字提到 10 个字，放不下时换行：`tile.c` 的 `paint_letters` 在一行、两行、三行里挑字号最大的一种，词中间断开算宽一点，所以尽量在空格、连字符、汉字之间断）：右键“命名图标…”弹 `kit_dialog`，输入的字显示在图块中间代替首字母，最多 `YC_TILE_LABEL` 个字（core 拒绝更长、空的、带控制字符的）。存在项目表的 icon 列，写成 `=文字`（和“-”、图片路径同一列，不加 schema）；`CMD_PROJECT_ICON` 的 s1 传 `=文字`，`EV_PROJECT` 的 s3 带给 UI（`ui_project.label`）。命名后不显示图片；“改回首字母”或“恢复首字母”清掉。超过两个字母宽时字号缩小到放得下（最小 7）。三种样式都用它；没有命名时，渐变样式的首字母也全大写（和纯色一致；白底样式保持“Yc”）。
 - 监视用到的那个文件和 `.ycode/icon.png`，变化时升版本。
 - UI 纹理缓存参照 `look/pictures.c`：预算 `UI_DOCK_ICON_BUDGET` 2 MB（约 128 张），LRU 淘汰，张数和字节进指标。纹理没到画首字母，到了淡入 120 ms。
 
