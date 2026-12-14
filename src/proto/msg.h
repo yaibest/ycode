@@ -64,7 +64,8 @@ enum {
                         * worktree not made, the OS's words), NULL: it ran and ended */
     EV_FILE_SAVED,     /* thread the root, s1 path, i1 1 saved, s2 error text when not */
     EV_UI_STATE,       /* s1 the JSON the UI saved last time (CMD_UI_STATE_SAVE), after the projects and threads; not sent when there is none */
-    EV_FILE_OP,        /* thread the root, i1 FILE_OP_*, i2 1 done, s1 the path (the new one for a rename), s2 the error when not */
+    EV_FILE_OP,        /* thread the root, i1 FILE_OP_*, i2 1 done, s1 the path (the new one for a rename, a move, a copy), s2 the error
+                          when not, s3 a move's old path */
     EV_REPLACED,       /* thread the root, i1 matches replaced, i2 files written, s1 an error, or NULL */
     EV_RUN_CONFIGS,    /* thread the root: CMD_RUN_CONFIGS's edit is done, .ycode/run.json is there to open (the list is RK_RUNCONFIGS) */
     EV_FORMATTED,      /* thread the root, seq the CMD_FORMAT's, s1 path, s2 the formatted text (NULL when it failed), s3 why not */
@@ -172,7 +173,8 @@ enum {
     CMD_TERM_CLOSE,        /* thread the root, i3 */
     CMD_SAVE_FILE,         /* thread the root, s1 path relative to its folder, s2 the whole text (i1 bytes): written to a
                               temporary file beside it, then renamed over it */
-    CMD_FILE_OP,           /* thread the root, i1 FILE_OP_*, s1 path, s2 the new path (rename); paths relative, inside the folder */
+    CMD_FILE_OP,           /* thread the root, i1 FILE_OP_*, s1 path, s2 the new path (rename, move) or the folder (copy, import); paths relative,
+                              inside the folder (but an import's s1) */
     CMD_SEARCH_REPLACE,    /* thread the root, s1 query, s2 the replacement ($0..$9 for a regex's groups), i1 YC_SEARCH_* flags,
                               s3 Include \t Exclude (as RK_SEARCH's) */
     CMD_BACKUP_SAVE,       /* thread the root, s1 path, s2 the document's unsaved text (NULL: no backup any more; backup.c), i1 the hash of the disk text (park.c's base_hash) it was made over */
@@ -367,7 +369,9 @@ enum { FILE_TEXT = 0, FILE_BINARY, FILE_IMAGE, FILE_LARGE };   /* FILE_LARGE: te
 /* thread status */
 enum { TH_IDLE = 0, TH_STARTING, TH_RUNNING, TH_ERROR };
 
-enum { FILE_OP_NEW_FILE = 0, FILE_OP_NEW_DIR, FILE_OP_RENAME, FILE_OP_TRASH, FILE_OP_REVEAL };
+/* MOVE: s2 the new path (as RENAME's, its folder may differ). COPY: s1 inside the folder, IMPORT: s1 an absolute path from
+ * outside (dropped on the tree); both go into the folder s2 ("" the root) under a name not taken ("a 2.txt") */
+enum { FILE_OP_NEW_FILE = 0, FILE_OP_NEW_DIR, FILE_OP_RENAME, FILE_OP_TRASH, FILE_OP_REVEAL, FILE_OP_MOVE, FILE_OP_COPY, FILE_OP_IMPORT };
 
 /* ---- resources ---- */
 

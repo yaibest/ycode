@@ -32,6 +32,16 @@
 
 /* T1: the views' "what was drawn last" values, cleared as a scenario starts: an assertion reads what its own
  * scenario made, not what the one before it left */
+/* the project has rel (the tree's drag and drop, YCODE_SELFTEST_TREEDND) */
+static bool there_in(const char *proj, const char *rel) {
+    char *full = yc_printf("%s/%s", proj ? proj : "", rel);
+    uv_fs_t req;
+    bool ok = uv_fs_lstat(NULL, &req, full, NULL) == 0;
+    uv_fs_req_cleanup(&req);
+    free(full);
+    return ok;
+}
+
 static void ui_test_reset(void) {
     ui_git_test_reset();
     ui_files_test_reset();
@@ -6538,6 +6548,64 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase == 6) { cui_input_key(ui, CUI_KEY_ESCAPE, true, 0); phase = 7; break; }
             fprintf(stderr, "selftest: menu shown\n");
             clear_env("YCODE_SELFTEST_MENU");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_TREEDND") && yc_now() - S.step_t > 1.5) {   /* the tree: a row dragged onto a folder (moved),
+                                                                                  * two picked with Cmd and copied, a file from outside dropped */
+            static int phase;
+            static float ax, ay, dx, dy, sx, sy;
+            static double at;
+            const char *proj = getenv("YCODE_SELFTEST");
+            ui_thread *tt = model_thread(M.selected);
+            int64_t root = tt ? tt->root : 0;
+            #define TD_THERE(rel) there_in(proj, rel)
+            if (phase == 0) { M.sidebar_view = VIEW_FILES; M.sidebar_shown = true; phase = 1; break; }
+            if (phase == 1) { if (!ui_files_test_row_point("docs", &dx, &dy)) break; phase = 2; break; }
+            if (phase == 2) { if (!ui_files_test_row_point("a.txt", &ax, &ay)) break; cui_input_mouse_move(ui, ax, ay); phase = 3; break; }
+            if (phase == 3) { cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true); phase = 4; break; }
+            if (phase == 4) { cui_input_mouse_move(ui, ax + 2, ay + 8); phase = 5; break; }
+            if (phase == 5) { cui_input_mouse_move(ui, dx, dy); phase = 6; at = yc_now(); break; }
+            if (phase == 6) { if (yc_now() - at < 0.2) break; shot("tree-drag"); phase = 7; break; }
+            if (phase == 7) { if (S.shot_pending) break; cui_input_mouse_button(ui, CUI_MOUSE_LEFT, false); phase = 8; S.step_t = yc_now() - 1.5; at = yc_now(); break; }
+            if (phase == 8) {
+                if (STILL_WAITING(!TD_THERE("docs/a.txt"), at, 5)) break;
+                fprintf(stderr, "selftest: treednd moved=%d left=%d drops=%d\n", TD_THERE("docs/a.txt"), !TD_THERE("a.txt"), ui_files_test_drops());
+                ui_files_test_click(ui, "b.txt", 0);
+                ui_files_test_click(ui, "README.md", CUI_MOD_PRIMARY);
+                fprintf(stderr, "selftest: treednd selected=%d\n", ui_files_test_selected(NULL));
+                ui_files_test_drop(root, "b.txt", "src", true);
+                phase = 9; at = yc_now(); break;
+            }
+            if (phase == 9) {
+                if (STILL_WAITING(!TD_THERE("src/b.txt") || !TD_THERE("src/README.md"), at, 5)) break;
+                fprintf(stderr, "selftest: treednd copied=%d kept=%d reselected=%d\n", TD_THERE("src/b.txt") && TD_THERE("src/README.md"),
+                        TD_THERE("b.txt") && TD_THERE("README.md"), ui_files_test_selected(NULL));
+                ui_files_test_drop(root, "docs/a.txt", "docs", true);   /* a copy beside it: "a 2.txt" */
+                phase = 10; at = yc_now(); break;
+            }
+            if (phase == 10) { if (STILL_WAITING(!TD_THERE("docs/a 2.txt"), at, 5)) break; phase = 11; at = yc_now(); break; }
+            if (phase == 11 && yc_now() - at < 0.6) break;   /* the folder listed again: the rows where they are now */
+            if (phase == 11) { if (!ui_files_test_row_point("src", &sx, &sy)) break; phase = 12; break; }
+            if (phase == 12) {
+                const char *outside = getenv("YCODE_SELFTEST_TREEDND");
+                cui_input_file_hover(ui, true, sx, sy);
+                phase = 13; at = yc_now();
+                (void)outside;
+                break;
+            }
+            if (phase == 13) { if (yc_now() - at < 0.2) break; shot("tree-drop-outside"); phase = 14; break; }
+            if (phase == 14) {
+                if (S.shot_pending) break;
+                const char *outside = getenv("YCODE_SELFTEST_TREEDND");
+                cui_input_file_drop(ui, &outside, 1, sx, sy);
+                phase = 15; at = yc_now(); break;
+            }
+            if (STILL_WAITING(!TD_THERE("src/outside.txt"), at, 5)) break;
+            fprintf(stderr, "selftest: treednd dup=%d imported=%d attached=%d\n", TD_THERE("docs/a 2.txt"), TD_THERE("src/outside.txt"),
+                    tt ? tt->nattach : -1);
+            #undef TD_THERE
+            clear_env("YCODE_SELFTEST_TREEDND");
             S.step_t = yc_now() - 1.6;
             break;
         }

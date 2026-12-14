@@ -547,6 +547,17 @@ if grep -q "selftest: newfile exists=1 opened=1" <<<"$out" && grep -q "selftest:
    && grep -q "selftest: trash gone=1 in_trash=1 tab_closed=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    new file, rename and trash from the tree"
 else echo "FAIL  new file, rename and trash"; grep "selftest: newfile\|selftest: rename\|selftest: trash\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
+# the tree's drag and drop: a row dragged onto a folder (moved), two picked with Cmd and copied, a copy beside itself
+# ("a 2.txt"), a file from outside dropped on a folder (copied in, not attached to the message)
+mkdir -p "$WORK/proj/docs" && printf 'a\n' > "$WORK/proj/a.txt" && printf 'b\n' > "$WORK/proj/b.txt" && printf 'keep\n' > "$WORK/proj/docs/keep.md"
+printf 'from outside\n' > "$WORK/outside.txt"
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=src/main.c YCODE_SELFTEST_TREEDND="$WORK/outside.txt" "$BIN" 2>&1)
+if grep -q "selftest: treednd moved=1 left=1 drops=1" <<<"$out" && grep -q "selftest: treednd selected=2" <<<"$out" \
+   && grep -q "selftest: treednd copied=1 kept=1 reselected=2" <<<"$out" && grep -q "selftest: treednd dup=1 imported=1 attached=0" <<<"$out" \
+   && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"; then echo "ok    drag and drop in the tree"
+else echo "FAIL  drag and drop in the tree"; grep "selftest: treednd\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
+rm -rf "$WORK/proj/docs" "$WORK/proj/a.txt" "$WORK/proj/b.txt" "$WORK/proj/src/b.txt" "$WORK/proj/src/README.md" "$WORK/proj/src/outside.txt" "$WORK/outside.txt"
 # search across the folder: "return" in src/main.c (and nowhere else that git lists), opened with the match selected
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_SEARCH=return "$BIN" 2>&1)

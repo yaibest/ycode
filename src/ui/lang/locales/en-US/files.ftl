@@ -21,6 +21,12 @@ files-reveal = { $platform ->
 files-copy-path = Copy Path
 files-copy-relative = Copy Relative Path
 files-rename = Rename…
+files-drag-items = { $n } items
+files-copy-paths = Copy { $n } Paths
+files-trash-items = Move { $n } Items to { $platform ->
+    [windows] Recycle Bin
+   *[other] Trash
+}
 files-name-hint = Name; a / makes folders
 files-agent-changed = Changed by the agent this turn ({ $thread })
 files-symlink = Symbolic link

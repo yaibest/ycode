@@ -272,6 +272,7 @@ void ui_composer_attached(int64_t thread, int64_t project, int seq, const char *
 }
 
 static void take_dropped_files(cui_ctx *ui, ui_thread *t) {
+    if (ui_files_drop_here(ui)) return;   /* dropped on the file tree: copied into the folder there */
     int n = cui_dropped_file_count(ui);
     for (int i = 0; i < n; i++) attach(t, cui_dropped_file(ui, i));
 }

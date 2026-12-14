@@ -585,7 +585,12 @@ void ui_files_tree(cui_ctx *ui);                  /* the sidebar's files view */
 void ui_files_expand(int64_t root, const char *path);
 int ui_badge_color(const ui_project *pr);        /* sidebar.c: Winc's color for the project's badge */
 void ui_files_new(int64_t root, bool dir);       /* a name field in the tree for a new file or folder */
-void ui_files_op_done(int64_t root, int op, bool ok, const char *path, const char *error);   /* EV_FILE_OP */
+void ui_files_op_done(int64_t root, int op, bool ok, const char *path, const char *error, const char *from);   /* EV_FILE_OP (from: a move's old path) */
+bool ui_files_drop_here(cui_ctx *ui);   /* files dropped this frame on the file tree (it takes them, not the composer) */
+void ui_files_test_click(cui_ctx *ui, const char *path, int mods);   /* self test: a click on a row with these modifiers */
+int ui_files_test_selected(const char ***paths);
+void ui_files_test_drop(int64_t root, const char *press, const char *folder, bool copy);
+int ui_files_test_drops(void);
 void ui_files_locate(int64_t root);
 void ui_files_test_new(int64_t root, const char *folder, const char *name);
 void ui_files_test_rename(int64_t root, const char *from, const char *to);

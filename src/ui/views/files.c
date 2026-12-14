@@ -318,17 +318,23 @@ static struct {
 } REN;
 
 /* the reply: the folder listed again; a new file opens; tabs follow a rename and close for the trash */
-void ui_files_op_done(int64_t root, int op, bool ok, const char *path, const char *error) {
+static void sel_collected(int op, bool ok, const char *path);
+static void open_renamed(const char *from, const char *to);
+
+void ui_files_op_done(int64_t root, int op, bool ok, const char *path, const char *error, const char *from) {
+    sel_collected(op, ok, path);
     if (!ok) {
         if (error) { yc_replace(&M.toast_text, error); M.toast_tone = 2; }
         if (op == FILE_OP_RENAME) REN.pending[0] = 0;   /* only the rename's own reply ends it */
         return;
     }
     if (!path) return;
-    if (op == FILE_OP_RENAME && REN.pending[0]) { ui_tabs_renamed(root, REN.pending, path); REN.pending[0] = 0; }
+    if (op == FILE_OP_RENAME && REN.pending[0]) { ui_tabs_renamed(root, REN.pending, path); open_renamed(REN.pending, path); REN.pending[0] = 0; }
+    if (op == FILE_OP_MOVE && from) { ui_tabs_renamed(root, from, path); if (root == M.files.root) open_renamed(from, path); }
     if (op == FILE_OP_TRASH) ui_tabs_removed(root, path);
     if (root != M.files.root) return;
     char parent[512];
+    if (op == FILE_OP_MOVE && from) { parent_of(from, parent, sizeof parent); ui_res_refresh(dir_key(parent)); }   /* the folder it left */
     parent_of(path, parent, sizeof parent);
     ui_res_refresh(dir_key(parent));   /* at once, not when the folder's watch tells */
     if (op == FILE_OP_NEW_FILE) ui_tab_open_file(root, path, false);
@@ -354,6 +360,381 @@ static void rename_entry(cui_ctx *ui, int64_t root, int depth, bool dir) {
 
 static void new_in(int64_t root, bool dir, const char *parent);
 
+/* ---- several rows selected (Shift for a range, Cmd/Ctrl for one more), dragged to a folder (moved; Option/Alt: copied),
+ * files from outside dropped on a folder (copied in). The selection is the window's (R5): the paths, sorted, so a row
+ * asks in log n; with one row picked the tree marks the file shown, as before ---- */
+
+#define SEL_MAX 4096           /* rows selected at most: past it a range stops there, a Cmd-click adds none */
+#define DRAG_AFTER 4.0f        /* a press moved this far is a drag */
+#define DRAG_OPEN_AFTER 0.7    /* a closed folder held over this long opens */
+#define DRAG_EDGE 28.0f        /* the pointer this near the tree's top or bottom scrolls it */
+#define DRAG_SCROLL 10.0f      /* points a frame */
+
+static struct {
+    int64_t root;
+    char **p;
+    int n;
+    bool multi;                /* picked with Shift or Cmd: the tree marks these, not the file shown */
+    char anchor[512];          /* a range's other end */
+    int collect;               /* replies still to come of a drop: their new paths are selected */
+} SEL;
+
+static int sel_find(const char *path, bool *found) {
+    int lo = 0, hi = SEL.n;
+    while (lo < hi) {
+        int mid = (lo + hi) / 2, c = strcmp(SEL.p[mid], path);
+        if (!c) { *found = true; return mid; }
+        if (c < 0) lo = mid + 1; else hi = mid;
+    }
+    *found = false;
+    return lo;
+}
+
+static bool sel_has(const char *path) { bool f; sel_find(path, &f); return f; }
+
+static void sel_clear(void) {
+    for (int i = 0; i < SEL.n; i++) free(SEL.p[i]);
+    SEL.n = 0;
+    SEL.multi = false;
+}
+
+static void sel_add(const char *path) {
+    bool f;
+    int at = sel_find(path, &f);
+    if (f || SEL.n >= SEL_MAX) return;
+    if (!SEL.p) SEL.p = malloc(sizeof *SEL.p * SEL_MAX);
+    if (!SEL.p) abort();
+    memmove(&SEL.p[at + 1], &SEL.p[at], sizeof *SEL.p * (size_t)(SEL.n - at));
+    SEL.p[at] = yc_strdup(path);
+    SEL.n++;
+}
+
+static void sel_remove(const char *path) {
+    bool f;
+    int at = sel_find(path, &f);
+    if (!f) return;
+    free(SEL.p[at]);
+    memmove(&SEL.p[at], &SEL.p[at + 1], sizeof *SEL.p * (size_t)(SEL.n - at - 1));
+    SEL.n--;
+}
+
+static void sel_only(const char *path) {
+    sel_clear();
+    sel_add(path);
+    yc_snprintf(SEL.anchor, sizeof SEL.anchor, "%s", path);
+}
+
+/* is path under (or) folder? */
+static bool within(const char *path, const char *folder) {
+    size_t n = strlen(folder);
+    if (!n) return true;
+    return !strncmp(path, folder, n) && (path[n] == 0 || path[n] == '/');
+}
+
+/* the flat rows (below) are listed in tree order; a range is the rows between two of them, both in */
+typedef struct { char *path, *name; int depth, parent, end; bool dir, open; } flat_row;
+static flat_row *FL;
+static int nfl;
+static int flat_index(const char *path) {
+    for (int i = 0; i < nfl; i++) if (FL[i].path && !strcmp(FL[i].path, path)) return i;
+    return -1;
+}
+
+static void sel_range(const char *to) {
+    const char *from = SEL.anchor[0] ? SEL.anchor : M.files.path ? M.files.path : to;
+    int a = flat_index(from), b = flat_index(to);
+    if (a < 0) a = b;
+    if (b < 0) return;
+    if (a > b) { int t = a; a = b; b = t; }
+    char keep[512];
+    yc_snprintf(keep, sizeof keep, "%s", SEL.anchor[0] ? SEL.anchor : from);
+    sel_clear();
+    for (int i = a; i <= b && SEL.n < SEL_MAX; i++) if (FL[i].path) sel_add(FL[i].path);
+    yc_snprintf(SEL.anchor, sizeof SEL.anchor, "%s", keep);
+    SEL.multi = true;
+}
+
+/* a Cmd-click with one row picked: from that row, when it is a folder clicked (the tree does not mark it) or the file
+ * shown; else from the file shown (the row marked) */
+static void sel_from_shown(void) {
+    char base[512] = "";
+    if (SEL.n == 1) {
+        int i = flat_index(SEL.p[0]);
+        if ((i >= 0 && FL[i].dir) || (M.files.path && !strcmp(M.files.path, SEL.p[0]))) yc_snprintf(base, sizeof base, "%s", SEL.p[0]);
+    }
+    if (!base[0] && M.files.path) yc_snprintf(base, sizeof base, "%s", M.files.path);
+    sel_clear();
+    if (base[0]) sel_add(base);
+}
+
+/* a row clicked: Shift a range from the anchor, Cmd/Ctrl one in or out, else that row alone (and opened, as before);
+ * false when only the selection changed */
+static bool sel_click(cui_ctx *ui, const char *child) {
+    int mods = cui_key_mods(ui);
+    if (mods & CUI_MOD_SHIFT) { sel_range(child); return false; }
+    if (mods & CUI_MOD_PRIMARY) {
+        if (!SEL.multi) sel_from_shown();
+        if (sel_has(child)) sel_remove(child); else sel_add(child);
+        yc_snprintf(SEL.anchor, sizeof SEL.anchor, "%s", child);
+        SEL.multi = true;
+        return false;
+    }
+    sel_only(child);
+    return true;
+}
+
+/* the selected rows that are not inside another selected one (a folder moved takes what is in it), at most cap */
+static int sel_tops(const char **out, int cap) {
+    int n = 0;
+    for (int i = 0; i < SEL.n && n < cap; i++) {
+        bool inner = false;
+        for (int k = 0; k < SEL.n && !inner; k++) inner = k != i && within(SEL.p[i], SEL.p[k]);   /* (sorted: a folder before what is in it) */
+        if (!inner) out[n++] = SEL.p[i];
+    }
+    return n;
+}
+
+/* the drag: a press on a row, moved DRAG_AFTER, the rows it carries (the selection when the row is in it, else that row),
+ * the folder under the pointer it would go in; files from outside the same way */
+static struct {
+    bool held, dragging, dropped;
+    char press[512];
+    bool press_dir;
+    cui_vec2 at;
+    bool outside;              /* files from the OS over the tree */
+    int over;                  /* the target folder's flat row, -1 the root; target_ok false: none */
+    bool target_ok, copy;
+    char target[512];
+    int hover_row;             /* a closed folder held over, since hover_since */
+    double hover_since;
+    int moves;                 /* self test: drops that sent their operations */
+} DR = { .over = -1, .hover_row = -1 };
+
+static cui_rect tree_area;     /* the tree's scroll area, last frame */
+static uint64_t tree_area_frame;
+
+/* the rows a drag carries, at most cap */
+static int drag_items(const char **out, int cap) {
+    if (SEL.multi && sel_has(DR.press)) return sel_tops(out, cap);
+    out[0] = DR.press;
+    return 1;
+}
+
+/* the folder under point m in the tree: a folder's row is it, a file's its folder, below the rows the root */
+static void drop_target(cui_vec2 m, const cui_scroll_info *si) {
+    DR.target_ok = false;
+    DR.over = -1;
+    if (m.x < tree_area.x || m.x >= tree_area.x + tree_area.w || m.y < tree_area.y || m.y >= tree_area.y + tree_area.h) return;
+    int idx = (int)floorf((m.y - tree_area.y + si->y) / UI_TREE_ROW);
+    const char *target = "";
+    if (idx >= 0 && idx < nfl && FL[idx].path) {
+        if (FL[idx].dir) { DR.over = idx; target = FL[idx].path; }
+        else { DR.over = FL[idx].parent; target = DR.over >= 0 ? FL[DR.over].path : ""; }
+    }
+    yc_snprintf(DR.target, sizeof DR.target, "%s", target);
+    if (DR.outside) { DR.target_ok = true; return; }
+    const char *items[SEL_MAX];
+    int n = drag_items(items, SEL_MAX), moving = 0;
+    for (int i = 0; i < n; i++) {
+        if (within(DR.target, items[i])) return;   /* a folder into itself */
+        char parent[512];
+        parent_of(items[i], parent, sizeof parent);
+        moving += strcmp(parent, DR.target) != 0;
+    }
+    DR.target_ok = DR.copy || moving > 0;   /* all already there: a move does nothing (a copy makes "a 2") */
+}
+
+/* let go on the target: a move (a copy with Option/Alt) of each row it carries; the new paths are selected as they come */
+static void drop_rows(int64_t root) {
+    const char *items[SEL_MAX];
+    int n = drag_items(items, SEL_MAX), sent = 0;
+    char **copies = malloc(sizeof *copies * (size_t)(n ? n : 1));   /* (the selection is cleared below: the paths kept) */
+    if (!copies) abort();
+    for (int i = 0; i < n; i++) copies[i] = yc_strdup(items[i]);
+    sel_clear();
+    for (int i = 0; i < n; i++) {
+        char parent[512];
+        parent_of(copies[i], parent, sizeof parent);
+        if (DR.copy) { ui_cmd(CMD_FILE_OP, 0, root, copies[i], DR.target, FILE_OP_COPY, 0); sent++; }
+        else if (strcmp(parent, DR.target)) {
+            const char *name = yc_basename(copies[i]);
+            char *to = *DR.target ? yc_printf("%s/%s", DR.target, name) : yc_strdup(name);
+            ui_cmd(CMD_FILE_OP, 0, root, copies[i], to, FILE_OP_MOVE, 0);
+            free(to);
+            sent++;
+        }
+        free(copies[i]);
+    }
+    free(copies);
+    SEL.collect = sent;
+    if (DR.target[0] && open_index(DR.target) < 0) toggle_open(root, DR.target);   /* where they went, shown */
+    DR.moves++;
+}
+
+/* each frame before the rows: the press held, moved, let go; files from outside over the tree, dropped */
+static void drag_update(cui_ctx *ui, int64_t root, const cui_scroll_info *si) {
+    DR.dropped = false;
+    cui_vec2 m = cui_mouse_pos(ui);
+    bool was_outside = DR.outside;
+    DR.outside = !DR.held && cui_file_drag_active(ui);
+    int dropped_n = cui_dropped_file_count(ui);
+    if (DR.outside || dropped_n) {
+        DR.outside = true;
+        DR.copy = true;
+        drop_target(cui_file_drag_pos(ui), si);
+        if (dropped_n && DR.target_ok) {   /* taken here: the composer does not attach them too */
+            cui_claim_dropped_files(ui);
+            for (int i = 0; i < dropped_n; i++) {
+                const char *f = cui_dropped_file(ui, i);
+                if (f && *f) ui_cmd(CMD_FILE_OP, 0, root, f, DR.target, FILE_OP_IMPORT, 0);
+            }
+            sel_clear();
+            SEL.collect = dropped_n;
+            if (DR.target[0] && open_index(DR.target) < 0) toggle_open(root, DR.target);
+            DR.moves++;
+        }
+        if (!cui_file_drag_active(ui)) DR.outside = false;
+        else cui_request_wakeup(ui, 0);
+    } else if (was_outside) DR.target_ok = false;
+    if (!DR.held) return;
+    if (!DR.dragging && (fabsf(m.x - DR.at.x) > DRAG_AFTER || fabsf(m.y - DR.at.y) > DRAG_AFTER)) DR.dragging = true;
+    if (DR.dragging) {
+        DR.copy = (cui_key_mods(ui) & CUI_MOD_ALT) != 0;
+        drop_target(m, si);
+        /* a closed folder held over opens; near the top or bottom the tree scrolls */
+        int hr = DR.over >= 0 && !FL[DR.over].open ? DR.over : -1;
+        if (hr != DR.hover_row) { DR.hover_row = hr; DR.hover_since = cui_time(ui); }
+        else if (hr >= 0 && cui_time(ui) - DR.hover_since >= DRAG_OPEN_AFTER) { toggle_open(root, FL[hr].path); DR.hover_row = -1; }
+        if (m.x >= tree_area.x && m.x < tree_area.x + tree_area.w) {
+            if (m.y < tree_area.y + DRAG_EDGE && si->y > 0) cui_scroll_to(ui, "tree", fmaxf(0, si->y - DRAG_SCROLL));
+            else if (m.y > tree_area.y + tree_area.h - DRAG_EDGE && si->y + si->view_h < si->content_h) cui_scroll_to(ui, "tree", si->y + DRAG_SCROLL);
+        }
+        if (cui_key_pressed(ui, CUI_KEY_ESCAPE)) { DR.held = DR.dragging = false; DR.target_ok = false; return; }
+        cui_set_cursor(ui, DR.target_ok ? CUI_CURSOR_MOVE : CUI_CURSOR_NOT_ALLOWED);
+        cui_request_wakeup(ui, 0);
+    }
+    if (!cui_mouse_down(ui, CUI_MOUSE_LEFT)) {   /* let go: the release is no click */
+        DR.dropped = DR.dragging;
+        if (DR.dragging && DR.target_ok) drop_rows(root);
+        DR.held = DR.dragging = false;
+        DR.target_ok = false;
+        DR.hover_row = -1;
+    }
+}
+
+/* the drop's place, over the rows: the folder's row and its open rows tinted and outlined; the root: the whole tree */
+typedef struct { cui_rect band; } drop_paint;
+
+static void paint_drop(cui_ctx *ui, cui_rect r, void *user) {
+    const drop_paint *d = user;
+    const yc_palette *p = ui_pal();
+    cui_push_clip(ui, r);
+    cui_rect b = d->band;
+    cui_draw_rect(ui, b, CUI_CORNERS(UI_RADIUS_ROW), ui_c(yc_alpha(p->accent, 0.10f)));
+    cui_color c = ui_c(p->accent);
+    cui_draw_rect(ui, (cui_rect){ b.x, b.y, b.w, 1 }, CUI_CORNERS(0), c);
+    cui_draw_rect(ui, (cui_rect){ b.x, b.y + b.h - 1, b.w, 1 }, CUI_CORNERS(0), c);
+    cui_draw_rect(ui, (cui_rect){ b.x, b.y, 1, b.h }, CUI_CORNERS(0), c);
+    cui_draw_rect(ui, (cui_rect){ b.x + b.w - 1, b.y, 1, b.h }, CUI_CORNERS(0), c);
+    cui_pop_clip(ui);
+}
+
+/* by the pointer while rows are dragged: the row's name, or how many */
+typedef struct { cui_vec2 at; char label[300]; bool dir, many; } ghost_paint;
+
+static void paint_ghost(cui_ctx *ui, cui_rect r, void *user) {
+    (void)r;
+    const ghost_paint *g = user;
+    const yc_palette *p = ui_pal();
+    float w = cui_measure_text(ui, CUI_FONT_BODY, UI_FONT, g->label, -1).width + 40, h = UI_TREE_ROW;
+    if (w > 320) w = 320;
+    cui_rect b = { g->at.x + 14, g->at.y + 10, w, h };
+    cui_draw_rect(ui, (cui_rect){ b.x, b.y + 2, b.w, b.h }, CUI_CORNERS(UI_RADIUS_ROW), ui_c(yc_alpha(p->shadow, p->shadow.a * 0.6f)));
+    cui_draw_rect(ui, b, CUI_CORNERS(UI_RADIUS_ROW), ui_c(p->popup_bg));
+    float cy = b.y + h / 2;
+    if (g->dir || g->many) ui_icon_folder(ui, b.x + 8, roundf(cy - 6), false, ui_c(p->folder));
+    else ui_icon_file(ui, b.x + 9.5f, cy, g->label, p->dark);
+    cui_push_clip(ui, (cui_rect){ b.x + 28, b.y, b.w - 34, b.h });
+    cui_draw_text(ui, CUI_FONT_BODY, UI_FONT, (cui_vec2){ b.x + 28, ui_text_top(ui, CUI_FONT_BODY, UI_FONT, b.y, b.h) }, ui_c(p->text), g->label, -1);
+    cui_pop_clip(ui);
+}
+
+static void drag_paint(cui_ctx *ui, const cui_scroll_info *si) {
+    if (DR.target_ok && (DR.dragging || DR.outside)) {
+        drop_paint d;
+        cui_rect a = tree_area;
+        if (DR.over >= 0 && DR.over < nfl) {
+            float top = a.y + (float)DR.over * UI_TREE_ROW - si->y, bottom = a.y + (float)FL[DR.over].end * UI_TREE_ROW - si->y;
+            d.band = (cui_rect){ a.x + 8, top + 1, a.w - 16, bottom - top - 2 };
+        } else d.band = (cui_rect){ a.x + 2, a.y + 1, a.w - 4, a.h - 2 };
+        cui_canvas_opts o = { .no_input = true };
+        cui_canvas_ex(ui, "tree-drop", CUI_FILL, CUI_FILL, paint_drop, &d, sizeof d, &o);
+    }
+    if (DR.dragging) {
+        ghost_paint g;
+        memset(&g, 0, sizeof g);
+        g.at = cui_mouse_pos(ui);
+        const char *items[SEL_MAX];
+        int n = drag_items(items, SEL_MAX);
+        g.many = n > 1;
+        g.dir = DR.press_dir;
+        if (n > 1) TRF(g.label, sizeof g.label, files_drag_items, TN("n", n));
+        else yc_snprintf(g.label, sizeof g.label, "%s", yc_basename(DR.press));
+        cui_paint_overlay(ui, paint_ghost, &g, sizeof g);
+    }
+}
+
+/* the composer takes files dropped anywhere: not those dropped on the tree (it builds after or before it) */
+bool ui_files_drop_here(cui_ctx *ui) {
+    if (!cui_dropped_file_count(ui) || cui_frame_count(ui) > tree_area_frame + 1) return false;
+    cui_vec2 m = cui_file_drag_pos(ui);
+    return m.x >= tree_area.x && m.x < tree_area.x + tree_area.w && m.y >= tree_area.y && m.y < tree_area.y + tree_area.h;
+}
+
+/* self test: rows picked as clicks with these modifiers would; a drag of them let go over a folder ("" the root) */
+void ui_files_test_click(cui_ctx *ui, const char *path, int mods) {
+    (void)ui;
+    if (mods & CUI_MOD_SHIFT) sel_range(path);
+    else if (mods & CUI_MOD_PRIMARY) {
+        if (!SEL.multi) sel_from_shown();
+        if (sel_has(path)) sel_remove(path); else sel_add(path);
+        yc_snprintf(SEL.anchor, sizeof SEL.anchor, "%s", path);
+        SEL.multi = true;
+    } else {   /* as a click: a file opens */
+        sel_only(path);
+        int i = flat_index(path);
+        if (i >= 0 && !FL[i].dir && M.files.root) ui_tab_open_file(M.files.root, path, false);
+    }
+}
+int ui_files_test_selected(const char ***paths) { if (paths) *paths = (const char **)SEL.p; return SEL.multi ? SEL.n : SEL.n ? 1 : 0; }
+void ui_files_test_drop(int64_t root, const char *press, const char *folder, bool copy) {
+    yc_snprintf(DR.press, sizeof DR.press, "%s", press);
+    yc_snprintf(DR.target, sizeof DR.target, "%s", folder);
+    DR.copy = copy;
+    drop_rows(root);
+}
+int ui_files_test_drops(void) { return DR.moves; }
+
+/* a drop's replies: each new path selected, the rows it moved or copied marked once they are there */
+static void sel_collected(int op, bool ok, const char *path) {
+    if (SEL.collect <= 0 || (op != FILE_OP_MOVE && op != FILE_OP_COPY && op != FILE_OP_IMPORT)) return;
+    SEL.collect--;
+    if (!ok || !path) return;
+    sel_add(path);
+    SEL.multi = SEL.n > 1 || (M.files.path && strcmp(M.files.path, path));
+    yc_snprintf(SEL.anchor, sizeof SEL.anchor, "%s", path);
+}
+
+/* folders open under a renamed or moved one stay open where it went */
+static void open_renamed(const char *from, const char *to) {
+    for (int i = 0; i < M.files.nopen; i++)
+        if (within(M.files.open[i], from) && *from) {
+            char *now = yc_printf("%s%s", to, M.files.open[i] + strlen(from));
+            free(M.files.open[i]);
+            M.files.open[i] = now;
+        }
+}
+
 /* a row's menu, in the order of Winc's tree menu: new, reveal, copy, rename and trash */
 static void row_menu(cui_ctx *ui, int64_t root, const char *child, const char *name, bool dir) {
     if (!kit_context_menu_begin(ui, "row-menu")) return;
@@ -372,13 +753,37 @@ static void row_menu(cui_ctx *ui, int64_t root, const char *child, const char *n
         free(full);
     }
     if (kit_menu_item(ui, TR(files_copy_relative))) cui_set_clipboard_text(ui, child);
+    bool many = SEL.multi && SEL.n > 1 && sel_has(child);   /* the menu of a selected row: for all of them */
+    char label[160];
+    if (many) {
+        TRF(label, sizeof label, files_copy_paths, TN("n", SEL.n));
+        if (kit_menu_item(ui, label)) {
+            yc_buf b = { 0 };
+            for (int i = 0; i < SEL.n; i++) {
+                char *full = yc_printf("%s/%s\n", model_root_path(root), SEL.p[i]);
+                yc_buf_puts(&b, full);
+                free(full);
+            }
+            char *text = yc_buf_take(&b);
+            if (text) { size_t n = strlen(text); if (n) text[n - 1] = 0; cui_set_clipboard_text(ui, text); }
+            free(text);
+        }
+    }
     kit_menu_separator(ui);
-    if (kit_menu_item(ui, TR(files_rename))) {
+    if (!many && kit_menu_item(ui, TR(files_rename))) {
         REN.on = REN.focus = true;
         yc_snprintf(REN.path, sizeof REN.path, "%s", child);
         yc_snprintf(REN.name, sizeof REN.name, "%s", name);
     }
-    if (kit_menu_item(ui, TR(common_trash))) ui_cmd(CMD_FILE_OP, 0, root, child, NULL, FILE_OP_TRASH, 0);
+    if (many) {
+        TRF(label, sizeof label, files_trash_items, TN("n", SEL.n));
+        if (kit_menu_item(ui, label)) {
+            const char *tops[SEL_MAX];
+            int n = sel_tops(tops, SEL_MAX);
+            for (int i = 0; i < n; i++) ui_cmd(CMD_FILE_OP, 0, root, tops[i], NULL, FILE_OP_TRASH, 0);
+            sel_clear();
+        }
+    } else if (kit_menu_item(ui, TR(common_trash))) ui_cmd(CMD_FILE_OP, 0, root, child, NULL, FILE_OP_TRASH, 0);
     kit_menu_end(ui);
 }
 
@@ -566,7 +971,7 @@ static void tree(cui_ctx *ui, int64_t root, const char *path, int depth) {
         if (fold > 0 && fold < 1) VT.folding = true;   /* moving: the next frame builds every row */
         if (fold_probe[0] && !strcmp(fold_probe, child)) fold_probed = fold;
         r.turn = fold;
-        r.selected = !d->dirs[i] && M.files.path && !strcmp(M.files.path, child);
+        r.selected = SEL.multi ? sel_has(child) : !d->dirs[i] && M.files.path && !strcmp(M.files.path, child);
         r.git = model_git_letter(tree_git, child);
         r.agent = !d->dirs[i] && model_agent_changed(tree_agent, child);
         r.hovered = ui_hovering(ui, "row");
@@ -592,10 +997,18 @@ static void tree(cui_ctx *ui, int64_t root, const char *path, int depth) {
             TRF(tip, sizeof tip, files_agent_changed, TS("thread", tree_agent_of && tree_agent_of->title ? tree_agent_of->title : TR(files_this_thread)));
             kit_tooltip(ui, tip, UI_K_NONE);
         } else if (r.link && res.hovered) kit_tooltip(ui, r.link == UI_LINK_BROKEN ? TR(files_symlink_broken) : TR(files_symlink), UI_K_NONE);
-        if (res.clicked) {
+        if (res.pressed && !DR.held && cui_mouse_down(ui, CUI_MOUSE_LEFT)) {   /* maybe a drag (drag_update, the next frames) */
+            DR.held = true;
+            DR.dragging = false;
+            DR.at = cui_mouse_pos(ui);
+            yc_snprintf(DR.press, sizeof DR.press, "%s", child);
+            DR.press_dir = d->dirs[i];
+        }
+        if (res.clicked && !DR.dragging && !DR.dropped) {
             M.files.tree_focused = true;
             yc_replace(&M.files.folder_pick, d->dirs[i] ? child : path);
-            if (d->dirs[i]) toggle_open(root, child);
+            if (!sel_click(ui, child)) { /* Shift or Cmd: only the selection */ }
+            else if (d->dirs[i]) toggle_open(root, child);
             else ui_tab_open_file(root, child, ui_pref(PREF_PREVIEW_TABS) && !ui_double_click(ui, child));   /* one click a preview tab (Files > Preview Tabs), two a tab that stays */
         }
         if (d->dirs[i] && kit_fold_begin(ui, fold, open, (open || fold > 0 ? (float)rows_under(child) : 0) * UI_TREE_ROW)) { tree(ui, root, child, depth + 1); kit_fold_end(ui); }
@@ -826,10 +1239,7 @@ static void preview(cui_ctx *ui, int64_t root) {
 
 #define STICKY_MAX 7
 
-typedef struct { char *path, *name; int depth, parent, end; bool dir, open; } flat_row;
-
-static flat_row *FL;
-static int nfl, capfl;
+static int capfl;   /* (flat_row, FL and nfl: above, with the selection) */
 
 /* the visible rows in order, as tree() draws them; end: one past the last row inside a folder */
 static void flatten(const char *path, int depth, int parent) {
@@ -1074,6 +1484,10 @@ void ui_files_tree(cui_ctx *ui) {
     flat_update();
     cui_scroll_info si = cui_scroll_get(ui, "tree");
     tree_si = si;
+    if (SEL.root != root) { sel_clear(); SEL.anchor[0] = 0; SEL.collect = 0; SEL.root = root; DR.held = DR.dragging = false; }
+    drag_update(ui, root, &si);
+    if (SEL.multi && M.files.tree_focused && !REN.on && !NEW.on && !DR.dragging && !ui_editor_focused() && cui_key_pressed(ui, CUI_KEY_ESCAPE))
+        sel_clear();
     hovered_rows_last = hovered_rows;
     hovered_rows = 0;
     sticky_row st[STICKY_MAX];
@@ -1082,11 +1496,18 @@ void ui_files_tree(cui_ctx *ui) {
     last_sticky_top = nst ? FL[st[0].index].path : NULL;
     cui_column(ui, .width = CUI_FILL, .height = CUI_FILL) {
     cui_box(ui, .dir = CUI_STACK, .width = CUI_FILL, .height = CUI_FILL) {
+        {
+            cui_canvas_opts area_o = { .no_input = true };   /* where the tree is: the drag's targets (as last frame's) */
+            cui_canvas_result area = cui_canvas_ex(ui, "tree-area", CUI_FILL, CUI_FILL, NULL, NULL, 0, &area_o);
+            tree_area = area.rect;
+            tree_area_frame = cui_frame_count(ui);
+        }
         cui_scroll(ui, .id = "tree", .width = CUI_FILL, .height = CUI_FILL) {
             vt_begin(&si);
             tree(ui, root, "", 0);
             vt_flush(ui);
         }
+        drag_paint(ui, &si);
         if (nst) {
             sticky_paint sp;
             memset(&sp, 0, sizeof sp);

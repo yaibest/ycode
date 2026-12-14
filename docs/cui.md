@@ -69,3 +69,4 @@
 - `cui_app_desc.fixed_dt`（2026-12-09）：录视频用，每帧 `cui_time` 固定前进这么多、帧按这个节拍出（`src/ui/test/record.c`，`docs/site-media.md`）。
 - `cui_scroll_opts.strip`、`cui_scroll_to_x`（2026-12-11）：横向的条（标签栏）。上下滚轮在它不能竖着滚时改成横着滚（`cui__compute_hot` 也据此把滚轮交给它），不画滚动条；`cui_scroll_to_x` 让横向偏移缓动到某处。
 - 界面缩放 `cui_set_zoom` / `cui_zoom` 和 `cui_app_set_zoom`（2026-12-10）：视口点数除以 z、像素比乘以 z（文字、图标按新的像素比重新光栅化，不是拉伸），平台给的指针和拖放坐标除以 z，交回系统的输入法候选框乘以 z；新值在下一次 `cui_set_viewport`（下一帧开头）生效，正在构建的帧不变。`cui_app_set_zoom` 还把窗口最小尺寸换成 desc 的乘以 z（比它小的窗口长到这么大）、macOS 红绿灯按放大后的标题栏高度摆放，`cui_app_titlebar_buttons_end` 返回缩放后的点。各后端的 `cui__plat_zoom_changed` 负责前两件。
+- `cui_file_drag_pos`、`cui_claim_dropped_files`（2026-12-15）：系统拖来的文件正在窗口上的位置（`cui_file_drag_active` 时）或这一帧放下的位置；应用自己的落点（文件树）认领这一帧放下的文件，之后同一帧 `cui_dropped_file_count` 是 0（`cui_dropped_file` 照样能读）。
