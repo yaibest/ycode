@@ -212,14 +212,18 @@ void ui_remote_page(cui_ctx *ui) {
         size_t k, kmax;
         yyjson_val *nx;
         yyjson_arr_foreach(nodes, k, kmax, nx) {   /* (64 at most: hostprobe.c YC_PROBE_NODES) */
-            const char *nm = yyjson_get_str(yyjson_obj_get(nx, "name")), *rg = yyjson_get_str(yyjson_obj_get(nx, "region")), *tier = yyjson_get_str(yyjson_obj_get(nx, "tier"));
+            const char *nm = yyjson_get_str(yyjson_obj_get(nx, "name")), *rg = yyjson_get_str(yyjson_obj_get(nx, "region"));
+            {   /* the region's name in the window's language (the platform's library), else the other, else its code */
+                const char *en = yyjson_get_str(yyjson_obj_get(nx, "region_en")), *zh = yyjson_get_str(yyjson_obj_get(nx, "region_zh"));
+                bool chinese = !strncmp(yc_tr_tag(yc_tr_locale()), "zh", 2);
+                const char *first = chinese ? zh : en, *second = chinese ? en : zh;
+                if (first && *first) rg = first; else if (second && *second) rg = second;
+            }
             bool in_plan = yyjson_get_bool(yyjson_obj_get(nx, "in_plan")), online = yyjson_get_bool(yyjson_obj_get(nx, "online"));
             int rtt = (int)yyjson_get_int(yyjson_obj_get(nx, "rtt_ms")), loss = (int)yyjson_get_int(yyjson_obj_get(nx, "loss"));
             char desc[200], val[64], ms[16], ls[16];
-            if (rg && *rg) TRF(desc, sizeof desc, remote_node_desc, TS("where", rg), TS("tier", tier ? tier : "standard"),
-                               TS("plan", in_plan ? TR(remote_node_in_plan) : TR(remote_node_not_in_plan)));
-            else TRF(desc, sizeof desc, remote_node_desc_plain, TS("tier", tier ? tier : "standard"),
-                     TS("plan", in_plan ? TR(remote_node_in_plan) : TR(remote_node_not_in_plan)));
+            if (rg && *rg) TRF(desc, sizeof desc, remote_node_desc, TS("where", rg), TS("plan", in_plan ? TR(remote_node_in_plan) : TR(remote_node_not_in_plan)));
+            else TRF(desc, sizeof desc, remote_node_desc_plain, TS("plan", in_plan ? TR(remote_node_in_plan) : TR(remote_node_not_in_plan)));
             yc_snprintf(ms, sizeof ms, rtt == 0 ? "<1" : "%d", rtt);
             yc_snprintf(ls, sizeof ls, "%d", loss);
             if (!online) yc_snprintf(val, sizeof val, "%s", TR(remote_node_offline));

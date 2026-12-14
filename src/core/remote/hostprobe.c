@@ -18,7 +18,7 @@
 #define YC_PROBE_WAIT_MS 1500    /* after the last probe, for the late answers */
 
 typedef struct {
-    char id[48], name[96], region[64], tier[32], addr[64];
+    char id[48], name[96], region[64], region_en[64], region_zh[64], addr[64];
     bool in_plan, online;
     int load;                    /* the platform's (percent), then the node's own answer's */
     struct sockaddr_storage sa;
@@ -103,7 +103,8 @@ static void write_nodes(bool probed, char **report_out) {
         yyjson_mut_obj_add_strcpy(d, e, "id", x->id);
         yyjson_mut_obj_add_strcpy(d, e, "name", x->name);
         if (x->region[0]) yyjson_mut_obj_add_strcpy(d, e, "region", x->region);
-        yyjson_mut_obj_add_strcpy(d, e, "tier", x->tier);
+        if (x->region_en[0]) yyjson_mut_obj_add_strcpy(d, e, "region_en", x->region_en);
+        if (x->region_zh[0]) yyjson_mut_obj_add_strcpy(d, e, "region_zh", x->region_zh);
         yyjson_mut_obj_add_bool(d, e, "in_plan", x->in_plan);
         yyjson_mut_obj_add_bool(d, e, "online", x->online);
         yyjson_mut_obj_add_int(d, e, "load", x->load);
@@ -163,7 +164,8 @@ static bool take_list(const char *reply, size_t len) {
         if (!x->id[0]) continue;
         cp(x->name, sizeof x->name, yyjson_obj_get(e, "name"));
         cp(x->region, sizeof x->region, yyjson_obj_get(e, "region"));
-        cp(x->tier, sizeof x->tier, yyjson_obj_get(e, "tier"));
+        cp(x->region_en, sizeof x->region_en, yyjson_obj_get(e, "region_en"));
+        cp(x->region_zh, sizeof x->region_zh, yyjson_obj_get(e, "region_zh"));
         cp(x->addr, sizeof x->addr, yyjson_obj_get(e, "probe"));
         x->in_plan = yyjson_get_bool(yyjson_obj_get(e, "in_plan"));
         x->online = yyjson_get_bool(yyjson_obj_get(e, "online"));
