@@ -776,10 +776,19 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             ui_pref_set(PREF_CODE_SIZE, size0);
             ui_env_switch(NULL);
             phase = 7; at = yc_now();
-        } else if (phase == 7 && !M.env[0] && yc_now() - at > 1.0) {
+        } else if (phase == 7 && !M.env[0] && yc_now() - at > 1.0) {   /* the status bar's chooser: its menu open, a shot */
+            cui_popover_open(ui, "env-menu");
+            phase = 8; at = yc_now();
+        } else if (phase == 8 && yc_now() - at > 0.5) {
+            bool open = cui_popover_is_open(ui, "env-menu");
+            fprintf(stderr, "selftest: envswitch menu open=%d\n", open);
+            shot("envswitch-menu");
+            phase = 9; at = yc_now();
+        } else if (phase == 9 && !S.shot_pending) {
+            cui_popover_close(ui, "env-menu");
             phase = 999;   /* (done: the steps below take over only now) */
             next(local_tab && remote_tab && settings_kept && remote_term ? 51 : 99);
-        } else if (phase != 7 && phase != 999 && yc_now() - at > 30) {
+        } else if (phase != 7 && phase < 8 && phase != 999 && yc_now() - at > 30) {
             char st[256]; bool failed = false;
             ui_env_status(st, sizeof st, &failed);
             fprintf(stderr, "selftest: envswitch timeout in phase %d (link %d, %s%s)\n", phase, yc_link_state(), st, failed ? ", failed" : "");

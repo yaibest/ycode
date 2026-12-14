@@ -90,6 +90,10 @@ notes-resolved = 已解决
 # batch 9: environments (views/envview.c; docs/design/remote/remote.md)
 env-list-title = 环境
 env-list-desc = 这台电脑，以及它能连到的机器。切走的环境里，agent 照样在跑。
+env-local = 本机
+env-route-ssh = SSH
+env-route-direct = 直连
+env-route-platform = 平台
 env-this-computer = 这台电脑
 env-current = 当前
 env-switch = 切换

@@ -333,18 +333,24 @@ void ui_env_dialogs(cui_ctx *ui) {
 
 /* the title bar's first thing (remote.md "窗口"): the current environment and a menu to go to another, or connect to a new
  * one; not there while this computer is the only one */
-void ui_env_badge(cui_ctx *ui, const char *id) {
-    if (!M.nenvs && !M.env[0]) return;
+/* the status bar's first thing (chrome.c): the environment the window is on, "Local" on this computer; its menu
+ * (opened by id over anchor, upward) lists this computer, each environment (the current one checked) and "Connect" */
+const char *ui_env_label(char *out, size_t cap) {
     const struct ui_env *now = ui_env_now();
-    char label[80];
-    const char *name = now ? now->name : TR(env_this_computer);
-    yc_snprintf(label, sizeof label, "%.*s", (int)yc_utf8_cut(name, strlen(name), 40), name);
-    kit_dropdown(ui, id, .label = label, .tip = TR(env_list_title), .placement = CUI_PLACE_BOTTOM_START, .width = 260) {
+    const char *name = now ? now->name : TR(env_local);
+    yc_snprintf(out, cap, "%.*s", (int)yc_utf8_cut(name, strlen(name), 40), name);
+    return out;
+}
+
+void ui_env_menu(cui_ctx *ui, const char *id, cui_rect anchor) {
+    kit_menu(ui, id, .placement = CUI_PLACE_TOP_START, .width = 260, .anchor = anchor) {
         if (kit_menu_item(ui, TR(env_this_computer), .checked = !M.env[0]) && M.env[0]) ui_env_switch(NULL);
         for (int i = 0; i < M.nenvs; i++) {
             cui_push_id_int(ui, i);
             bool cur = !strcmp(M.envs[i].id, M.env);
-            if (kit_menu_item(ui, M.envs[i].name, .checked = cur) && !cur) ui_env_switch(M.envs[i].id);
+            const char *rt = M.envs[i].route;
+            const char *how = !strncmp(rt, "direct:", 7) ? TR(env_route_direct) : !strncmp(rt, "npf:", 4) ? TR(env_route_platform) : TR(env_route_ssh);
+            if (kit_menu_item(ui, M.envs[i].name, .checked = cur, .shortcut = how) && !cur) ui_env_switch(M.envs[i].id);
             cui_pop_id(ui);
         }
         kit_menu_separator(ui);
@@ -352,4 +358,3 @@ void ui_env_badge(cui_ctx *ui, const char *id) {
     }
 }
 
-float ui_env_badge_width(void) { return M.nenvs || M.env[0] ? 120 : 0; }   /* (a name of 40 bytes at most, cut, and its chevron) */

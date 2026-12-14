@@ -99,6 +99,10 @@ notes-resolved = Resolved
 # batch 9: environments (views/envview.c; docs/design/remote/remote.md)
 env-list-title = Environments
 env-list-desc = This computer, and the machines it reaches. Agents in the one you leave keep working.
+env-local = Local
+env-route-ssh = SSH
+env-route-direct = Direct
+env-route-platform = Platform
 env-this-computer = This computer
 env-current = Current
 env-switch = Switch

@@ -123,7 +123,6 @@ static void win_caption_bar(cui_ctx *ui) {
             const char *sid = M.sidebar_shown ? "sidebar-hide" : "sidebar-show";
             if (ui_icon_button(ui, sid, M.sidebar_shown ? ICON_SIDEBAR : ICON_SIDEBAR_CLOSED, UI_BUTTON, TR(cmd_sidebar)))
                 M.sidebar_shown = !M.sidebar_shown;
-            ui_env_badge(ui, "env-badge-win");
             nav_buttons(ui, "win");
         }
         ui_drag_area(ui, "win-drag", CUI_FILL);
@@ -432,10 +431,9 @@ static void sidebar_top_bar(cui_ctx *ui) {
         /* not the id of the main card's "show" button: built in the same frame once this one is
          * clicked, at the same place, it would take the same click and open the sidebar again */
         if (ui_icon_button(ui, "sidebar-hide", ICON_SIDEBAR, UI_BUTTON, TR(cmd_sidebar))) M.sidebar_shown = false;
-        ui_env_badge(ui, "env-badge-side");
         /* a narrow sidebar has no room for them beside the view switch: the keys and the palette still go back */
         float sw = M.sidebar_width > 0 ? M.sidebar_width : UI_PANEL_WIDTH;
-        if (sw >= toggle_x() - UI_MARGIN + 3 * UI_BUTTON + TRACK_W + 24 + ui_env_badge_width()) nav_buttons(ui, "side");   /* (the environment's badge first) */
+        if (sw >= toggle_x() - UI_MARGIN + 3 * UI_BUTTON + TRACK_W + 24) nav_buttons(ui, "side");
         ui_drag_area(ui, "drag-m", CUI_FILL);
         if (!ui_lay()->views_in_panel) ui_view_switch(ui);   /* C: the views are the panel's drawer's (threadpage.c) */
     }
@@ -472,7 +470,6 @@ static void main_top_bar(cui_ctx *ui) {
             float x = toggle_x() - UI_MARGIN - UI_TAB_INSET;
             if (x > 0) ui_drag_area(ui, "drag-t", CUI_PX(x));
             if (ui_icon_button(ui, "sidebar-show", ICON_SIDEBAR_CLOSED, UI_BUTTON, TR(cmd_sidebar))) M.sidebar_shown = true;
-            ui_env_badge(ui, "env-badge-main");
             nav_buttons(ui, "main");
         }
         /* the first row of panes keeps its tabs here, each over its pane (Winc's PaneRects) */
@@ -611,7 +608,7 @@ static void limits_text(const char *agent, char *out, size_t cap) {
 #define STATUS_ITEMS 8
 #define STATUS_CRUMBS 8
 
-enum { SB_NONE = 0, SB_GEAR, SB_LOCK, SB_TERMINAL, SB_RUNNING, SB_BRANCH, SB_LIMITS, SB_COUNT };
+enum { SB_NONE = 0, SB_GEAR, SB_LOCK, SB_TERMINAL, SB_RUNNING, SB_BRANCH, SB_LIMITS, SB_ENV, SB_COUNT };
 
 typedef struct {
     char items[STATUS_ITEMS][96];
@@ -627,6 +624,8 @@ typedef struct {
     int warn_item;                /* F11: the usage limits at LIMIT_WARN or more, -1 none: in the warning's color */
     int limits_item;              /* the usage limits, -1 none: their windows in a tooltip, a click opens Settings > Usage */
     bool branch_open;
+    char env[64];         /* batch 9: the environment chooser, first at the left ("Local" on this computer) */
+    bool env_remote, env_open;
     int hover;            /* SB_* under the pointer */
 } status_paint;
 
@@ -716,8 +715,23 @@ static void paint_status(cui_ctx *ui, cui_rect bar, void *user) {
         cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ right + w - cw, ty }, ui_c(yc_alpha(ic, ic.a * s->fade[i])), s->items[i], -1);
         right -= STATUS_GAP;
     }
-    /* the path */
+    /* the environment, first: its name and a chevron; a pill on hover or while its menu is open */
     float x = bar.x + 14, limit = right - 16 + STATUS_GAP;
+    {
+        float ew = cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, s->env, -1).width, max = (limit - x) * 0.4f;
+        if (ew > max - 18) ew = max - 18 > 0 ? max - 18 : 0;
+        cui_rect ep = { x - CRUMB_PAD, bar.y + 4, ew + 16 + 2 * CRUMB_PAD, bar.h - 8 };
+        bool on = s->hover == SB_ENV || s->env_open;
+        if (on) cui_draw_rect(ui, ep, CUI_CORNERS(UI_RADIUS_ROW), ui_c(p->hover));
+        yc_color ec = s->env_remote ? p->accent : on ? p->text : p->text_muted;
+        cui_push_clip(ui, (cui_rect){ x, bar.y, ew, bar.h });
+        cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ x, ty }, ui_c(ec), s->env, -1);
+        cui_pop_clip(ui);
+        ui_icon_chevron(ui, x + ew + 9, icy, 5, 1.57079633f * 3, ui_c(p->text_dim));
+        sb_hits[SB_ENV] = ep;
+        x += ew + 16 + CRUMB_GAP;
+    }
+    /* the path */
     cui_push_clip(ui, (cui_rect){ bar.x, bar.y, limit - bar.x > 0 ? limit - bar.x : 0, bar.h });
     for (int i = 0; i < s->ncrumbs; i++) {
         if (i) {
@@ -755,7 +769,9 @@ static void status_bar(cui_ctx *ui) {
     if (t && t->root != sroot) t = NULL;
     ui_project *pr = model_root_project(sroot);
     const char *branch = model_root_branch(sroot);
-    /* (batch 9: the environment is the title bar's first thing, ui_env_badge, not a crumb here) */
+    ui_env_label(s.env, sizeof s.env);   /* batch 9: the environment chooser, the bar's first thing */
+    s.env_remote = M.env[0] != 0;
+    s.env_open = cui_popover_is_open(ui, "env-menu");
     if (pr) yc_snprintf(s.crumbs[s.ncrumbs++], sizeof s.crumbs[0], "%s", pr->name);
     ui_doc_status d;
     int busy = 0;   /* the design's first item on the right, whatever the tab: the agents running anywhere */
@@ -854,6 +870,10 @@ static void status_bar(cui_ctx *ui) {
     if (r.clicked && s.hover == SB_LIMITS) ui_settings_open(SET_PAGE_USAGE);
     if (r.hovered && s.hover == SB_BRANCH) cui_set_cursor(ui, CUI_CURSOR_HAND);
     ui_branch_card(ui, sroot, sb_hits[SB_BRANCH], r.clicked && s.hover == SB_BRANCH);
+    if (s.hover == SB_ENV && !s.env_open) kit_tooltip_rect(ui, TR(env_list_title), UI_K_NONE, sb_hits[SB_ENV]);
+    if (r.hovered && s.hover == SB_ENV) cui_set_cursor(ui, CUI_CURSOR_HAND);
+    if (r.clicked && s.hover == SB_ENV) cui_popover_toggle(ui, "env-menu");
+    ui_env_menu(ui, "env-menu", sb_hits[SB_ENV]);
     if (kit_popover_begin_ex(ui, "running", &(kit_popover_opts){ .placement = CUI_PLACE_TOP_END, .width = 280, .anchor = sb_hits[SB_RUNNING] })) {   /* the running threads, over their item */
         for (int i = 0; i < M.nthreads; i++) {
             ui_thread *rt = M.threads[i];
