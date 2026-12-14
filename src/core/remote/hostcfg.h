@@ -31,7 +31,7 @@ bool yc_claim_code(const char *in, char out[15]);
  * the platform makes this host its account's. False when the code is not one or the file was not written. */
 bool yc_host_claim_write(const char *data_dir, const char *code);
 /* the platform's web address from its server URL (wss://host:port/... -> https://host:port; ws -> http): its pages are
- * served by the same listener. "" when the URL is not one (user info, no host, quotes or spaces). */
+ * served by the same listener; a default port dropped (:443, :80). "" when the URL is not one (user info, no host, quotes or spaces). */
 void yc_link_web_base(const char *server_url, char *out, size_t cap);
 
 #endif

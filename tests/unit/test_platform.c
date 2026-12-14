@@ -46,6 +46,9 @@ void test_link_web_base(void) {
     yc_link_web_base("wss://plat.example.com/sig", b, sizeof b); CHECK(!strcmp(b, "https://plat.example.com"));
     yc_link_web_base("wss://127.0.0.1:18443/sig", b, sizeof b); CHECK(!strcmp(b, "https://127.0.0.1:18443"));
     yc_link_web_base("ws://127.0.0.1:9000", b, sizeof b); CHECK(!strcmp(b, "http://127.0.0.1:9000"));
+    yc_link_web_base("wss://10.0.0.5:443/sig", b, sizeof b); CHECK(!strcmp(b, "https://10.0.0.5"));
+    yc_link_web_base("ws://10.0.0.5:80/sig", b, sizeof b); CHECK(!strcmp(b, "http://10.0.0.5"));
+    yc_link_web_base("wss://[::1]:4430/sig", b, sizeof b); CHECK(!strcmp(b, "https://[::1]:4430"));
     const char *bad[] = { "", "http://x/sig", "wss://", "wss:///sig", "wss://user@x/sig", "wss://a b/sig", "wss://a\"b/sig", "ftp://x" };
     for (size_t i = 0; i < sizeof bad / sizeof *bad; i++) { yc_link_web_base(bad[i], b, sizeof b); CHECK(b[0] == 0); }
 }

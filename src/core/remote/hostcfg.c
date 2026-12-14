@@ -105,5 +105,8 @@ void yc_link_web_base(const char *server_url, char *out, size_t cap) {
     if (!rest) return;
     size_t n = strcspn(rest, "/?#");
     if (n == 0 || memchr(rest, '@', n) || strpbrk(rest, "\"\\ ") ) return;
+    /* a default port dropped (the platform's own links have none: https://host/..., not https://host:443/...) */
+    if (!strcmp(scheme, "https://") && n > 4 && !memcmp(rest + n - 4, ":443", 4)) n -= 4;
+    else if (!strcmp(scheme, "http://") && n > 3 && !memcmp(rest + n - 3, ":80", 3)) n -= 3;
     yc_snprintf(out, cap, "%s%.*s", scheme, (int)n, rest);
 }

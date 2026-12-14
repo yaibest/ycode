@@ -17,7 +17,13 @@
 #include "proto/platform.h"
 #include "ui/link_npf.h"
 #include <npf.h>
+#include <npf/sys.h>   /* npf_udp_hook_set */
 #include <stdio.h>
+
+/* YCODE_NPF_NO_BYPASS=1: libnpf's sockets stay on the routing table's choice. Its built-in hook binds them to the
+ * physical interface when a VPN has the default route, which cuts off a peer on another local interface (a VM's
+ * bridge: tools/orb-e2e.sh; docs/known-issues.md) */
+static int npf_no_bypass(int fd, int family, void *arg) { (void)fd; (void)family; (void)arg; return 0; }
 #include <stdlib.h>
 #include <string.h>
 #include <uv.h>
@@ -441,6 +447,7 @@ static bool npf_link_start(yc_wake_fn wake) {
     o.app_name = "ycode";
     o.flags = S.platform ? 0 : NPF_OPT_NO_SAVED_OBJECTS | NPF_OPT_NO_SAVED_SETTINGS;   /* (a platform node keeps its pinned keys, as the platform's e2e does) */
     char err[256] = "";
+    if (getenv("YCODE_NPF_NO_BYPASS")) npf_udp_hook_set(npf_no_bypass, NULL);
     int crc = npf_create(&o, &S.n, err, sizeof err);
     yc_platform_free(&pl);
     if (crc != NPF_OK) { char st[300]; yc_snprintf(st, sizeof st, "libnpf: %s", err); set_status(st); S.failed = true; return true; }

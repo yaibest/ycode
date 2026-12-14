@@ -24,6 +24,7 @@
 #include "core/remote/hostcfg.h"
 #include "proto/platform.h"
 #include <npf.h>
+#include <npf/sys.h>   /* npf_udp_hook_set */
 #include <npf/module.h>
 #include <npf/crypto.h>   /* (npf_fp: the "key:<fp>" a session names its peer by) */
 #include <stdio.h>
@@ -350,6 +351,10 @@ static struct {
 static int by_login_create(npf_t *n, char *err, size_t errcap) { (void)err; (void)errcap; n->by_login = 1; return 0; }
 /* the owner is the account logged in on this host (CONTRACT.md: a model-credential host takes the platform's owner only
  * this way) */
+/* YCODE_NPF_NO_BYPASS=1: libnpf's sockets stay on the routing table's choice. Its built-in hook binds them to the
+ * physical interface when a VPN has the default route, which cuts off a peer on another local interface (a VM's
+ * bridge: tools/orb-e2e.sh; docs/known-issues.md) */
+static int npf_no_bypass(int fd, int family, void *arg) { (void)fd; (void)family; (void)arg; return 0; }
 static const npf_module ycode_module = { .name = "ycode", .create = by_login_create };
 
 static void write_status(void) {
@@ -581,6 +586,7 @@ int yc_remote_host_main(void) {
     o.app_ver = yc_build_number();
     o.flags = NPF_OPT_NO_SAVED_OBJECTS;   /* (what it publishes is said here, each start; nothing kept by libnpf) */
     char err[256] = "";
+    if (getenv("YCODE_NPF_NO_BYPASS")) npf_udp_hook_set(npf_no_bypass, NULL);
     if (npf_create(&o, &H.n, err, sizeof err) != NPF_OK) { fprintf(stderr, "ycode host: libnpf: %s\n", err); free(npf_dir); return 2; }
     /* the one thing published: ycode's own service, protocol ycode/1 (transport.md "接法") */
     static const char *const protos[] = { "ycode/1" };

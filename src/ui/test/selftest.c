@@ -489,9 +489,23 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             bool up = yc_link_state() == YC_LINK_UP && M.core.remote;
             fprintf(stderr, "selftest: envgo up=%d seconds=%.1f projects=%d status=%s\n", up, yc_now() - at, M.nprojects, st);
             if (getenv("YCODE_SELFTEST_ENVGO_REVOKED")) { ui_env_switch(NULL); ph = 999; next(failed && !strcmp(st, "revoked") && !M.nprojects ? 51 : 99); return; }
+            if (up && getenv("YCODE_SELFTEST_ENVGO_DROP")) {   /* tools/orb-e2e.sh breaks the connection once this file is there */
+                yc_fs_write_atomic(getenv("YCODE_SELFTEST_ENVGO_DROP"), "up\n", 3, YC_FS_FILE_PRIVATE, NULL);
+                ph = 2; at = yc_now();
+                return;
+            }
             ui_env_switch(NULL);
             ph = 999;
             next(up ? 51 : 99);
+        } else if (ph == 2 || ph == 3) {   /* down, then up again on its own (the link's reconnecting) */
+            static bool dropped;
+            bool upnow = yc_link_state() == YC_LINK_UP && M.core.remote && M.nprojects;
+            if (yc_link_state() != YC_LINK_UP) dropped = true;   /* (the link itself: not a frame's missing project list) */
+            if (!(dropped && upnow) && yc_now() - at < 150) return;
+            fprintf(stderr, "selftest: envgo drop dropped=%d back=%d seconds=%.1f\n", dropped, dropped && upnow, yc_now() - at);
+            ui_env_switch(NULL);
+            ph = 999;
+            next(dropped && upnow ? 51 : 99);
         }
         if (ph != 999) return;
     }

@@ -248,3 +248,19 @@ Codex 每在一个新文件夹开线程，会自己往 `~/.codex/config.toml` �
 - 紧凑帧和 zstd 对这两个时间没有影响（问候很小、终端输出在信用之内）；它们的收益在字节上：切换环境的自测会话里 zstd 在紧凑帧之上压到约 40%，终端回显 1 字节从 77 字节到 12 字节。还没在“流式文字为主”的会话上量字节（设计的“比现在少一个量级”）。
 - 第一份数据的时间里包括主机上 core 第一次被 bridge 拉起的时间（800 多 ms 的那次）。
 - libnpf 路线的 UDP 限速转发器还没做；平台的中转是本机回环，没有量。
+
+## 真机测试：OrbStack 虚拟机（第 9 批，2026-12-14）
+
+`tools/orb-e2e.sh [ssh] [direct] [platform]`（默认全部）：建 `ycode-e2e-host`、`ycode-e2e-plat`、`ycode-e2e-relay` 三台 Ubuntu 24.04 虚拟机，跑完无论成败都删掉，只碰 `ycode-e2e-*`。要 macOS、OrbStack、旁边的 `ycode-platform` 检出（`YCODE_PLATFORM_SRC`）；没有就跳过。`YCODE_ORB_KEEP=1` 留着虚拟机，`YCODE_ORB_REUSE=1` 在留着的上面再跑（调试）。全新跑一次约 3–4 分钟（Linux 构建在 `tmp/orb-e2e/cache/<构建号>-<未提交改动的哈希>/` 里有缓存时；没有时在虚拟机里编，再加几分钟）。
+
+| 检查 | 怎么做 |
+|---|---|
+| SSH | 窗口经真 ssh（OrbStack 的 `~/.orbstack/ssh/config`）连 `ycode-e2e-host@orb`：那边没有这个构建，窗口把 `ycoded-linux-arm64`（`YCODE_YCODED_DIR`）传上去装好；切过去、回本机、再切过去，远程文件和终端（`YCODE_SELFTEST_ENVSWITCH`） |
+| SSH 断开 | 同一个环境再连上（`YCODE_SELFTEST_ENVGO_DROP`：连上后写一个标记文件），脚本在主机上杀掉 bridge；窗口看到断开、自己再连上。OrbStack 的 ssh 不经虚拟机的 eth0，所以断的是会话、不是网络 |
+| 直连 | 主机 `ycoded remote enable`，窗口切到 `direct:<虚拟机 IP>:47391:<密钥>` |
+| 直连断网 | 主机的 eth0 上丢掉这个 UDP 端口 25 s：会话超时，网络回来后自己再连上（约 45 s） |
+| 中转服务器加入 | 平台用这次生成的 CA 签的证书（主机信任这个 CA，就像真域名的证书：Linux 上 `core/net` 是 curl）；控制台的接口取加入令牌，另一台虚拟机 `ycode-platform relay --join` |
+| NAT 后的主机，浏览器登录 | 主机里的网络命名空间 `nat1`（10.77.0.2）经 eth0 做地址转换，什么都回不到它；那里的 core 用自己的硬件（`YCODE_NPF_HW_INFO`）、不经 systemd（`YCODE_NO_SYSTEMD_RUN`，否则 core 跑到命名空间外面）。`ycoded remote link` 打印网页，脚本用平台的接口以用户身份允许 |
+| 经平台、经中转服务器 | 那台主机给分享链接，窗口配对、切过去；平台 `--relay-capacity 0`，通话记录的 `node` 是中转服务器的编号 |
+
+窗口一侧带 `YCODE_NPF_NO_BYPASS=1`：这台 Mac 有 VPN 占着默认路由时，libnpf 会绑到物理网卡，到不了虚拟机网桥（`docs/known-issues.md`）。虚拟机和 Mac 同架构（arm64），网络是虚拟的：真实 Wi‑Fi、跨运营商的 NAT、Windows 不在这里；打洞（平台第 4 步）还没做。
