@@ -164,7 +164,7 @@ if [[ " $parts " == *" platform "* ]]; then
     # (a kept machine's from before: gone)
     root plat sh -c "systemctl disable --now ycode-platform 2>/dev/null; pkill -x ycode-platform; rm -rf $PD /etc/ycode-platform"
     root relay sh -c "systemctl disable --now ycode-relay 2>/dev/null; pkill -x ycode-platform; rm -rf /etc/ycode-platform /usr/local/bin/ycode-platform"
-    root host sh -c "kill \$(cat $HOME_H/natdata/run/core.pid 2>/dev/null) 2>/dev/null; ip netns del nat1 2>/dev/null; ip link del veth-out 2>/dev/null; iptables -t nat -F POSTROUTING; rm -rf $HOME_H/natdata"
+    root host sh -c "kill \$(cat $HOME_H/natdata/run/core.pid 2>/dev/null) 2>/dev/null; ip netns del nat1 2>/dev/null; ip link del veth-out 2>/dev/null; iptables -t nat -F POSTROUTING; rm -rf $HOME_H/natdata $HOME_H/c2data"
     # a release as the platform's repository makes one (deploy/build-release.sh, a key of this run's), served from
     # this Mac; the platform installed by its one line, the relay server by the console's
     openssl genpkey -algorithm ed25519 -out "$R/release.pem" 2>/dev/null
@@ -239,17 +239,25 @@ if [[ " $parts " == *" platform "* ]]; then
        && python3 -c 'import json,sys; u=json.loads(sys.argv[1]); assert u["computers"] and any(x["rtt_ms"]>=0 for x in u["computers"][0]["results"])' "$UN" 2>/dev/null
     then ok "the relay server measured from the host behind the NAT ($(python3 -c 'import json,sys; print([str(x["rtt_ms"])+" ms" for x in json.loads(sys.argv[1])["nodes"] if x["name"]=="e2e-relay"][0])' "$NJ")), shown on the user page"
     else bad "the relay nodes measured"; echo "$NJ" | head -c 400; echo; echo "$UN" | head -c 400; echo; fi
-    # the account's relay node chosen from that computer (ycode remote relay), changed on the web page: the computer
-    # follows (its list each minute) and says who changed it
+    # the account's relay node chosen from that computer (ycode remote relay), changed on a second computer of the
+    # account: the first follows (its list each minute) and says which computer changed it
     RID=$(python3 -c 'import json,sys; print([x["id"] for x in json.loads(sys.argv[1])["nodes"] if x["name"]=="e2e-relay"][0])' "$NJ" 2>/dev/null)
     nat "$LYD" remote relay "$RID" >/dev/null 2>&1
     for i in $(seq 1 20); do on host sh -c "grep -q '\"pref\":\"$RID\"' $HOME_H/natdata/remote/nodes.json" && break; sleep 0.5; done
     BYPC=$(on host sh -c "grep -o '\"pref_by\":\"[^\"]*\"' $HOME_H/natdata/remote/nodes.json")
-    api "$R/me.jar" "$UC" /account/relay '{"node":""}' >/dev/null
-    for i in $(seq 1 80); do on host sh -c "grep -q '\"pref_by\":\"web\"' $HOME_H/natdata/remote/nodes.json" && break; sleep 1; done
-    if [ -n "$RID" ] && grep -q '"pref_by":"computer ' <<<"$BYPC" && on host sh -c "grep -q '\"pref\":\"\".*\"pref_prev\":\"$RID\".*\"pref_by\":\"web\"' $HOME_H/natdata/remote/nodes.json"
-    then ok "the relay node chosen from the computer, changed on the web page: the computer followed and says by whom"
-    else bad "the relay node choice ($RID, $BYPC)"; on host cat "$HOME_H/natdata/remote/nodes.json" | head -c 300; echo; fi
+    # the web page cannot change it; a second computer of the account (its own data on the same machine) can
+    WEBST=$(curl -s -o /dev/null -w '%{http_code}' --cacert "$R/ca.pem" -b "$R/me.jar" -H 'Content-Type: application/json' -H "X-CSRF: $UC" -H "Origin: $PB" -d '{"node":""}' "$PB/api/account/relay")
+    c2() { on host env YCODE_DATA_DIR="$HOME_H/c2data" YCODE_NO_SYSTEMD_RUN=1 YCODE_NPF_HW_INFO="c2-board|c2-disk|c2-nic" YCODE_NPF_SERIAL=c2-host "$LYD" remote "$@"; }
+    on host sh -c "mkdir -p ~/c2data && cp ~/.ycode/agents.json ~/c2data/"
+    c2 platform import "$R/config.json" >/dev/null 2>&1; c2 enable --port 47393 >/dev/null 2>&1; c2 login me@example.com secret123 >/dev/null 2>&1
+    for i in $(seq 1 60); do on host sh -c "grep -q '\"owner\":\"[1-9]' $HOME_H/c2data/remote/host-status.json" 2>/dev/null && on host sh -c "test -f $HOME_H/c2data/remote/nodes.json" && break; sleep 0.5; done
+    C2NUM=$(on host sh -c "grep -o '\"number\":\"[0-9]*\"' $HOME_H/c2data/remote/host-status.json" | grep -o '[0-9]*')
+    c2 relay auto >/dev/null 2>&1
+    for i in $(seq 1 80); do on host sh -c "grep -q '\"pref_by\":\"computer $C2NUM\"' $HOME_H/natdata/remote/nodes.json" && break; sleep 1; done
+    if [ -n "$RID" ] && [ "$WEBST" != 200 ] && grep -q '"pref_by":"computer ' <<<"$BYPC" && on host sh -c "grep -q '\"pref\":\"\".*\"pref_prev\":\"$RID\".*\"pref_by\":\"computer $C2NUM\"' $HOME_H/natdata/remote/nodes.json"
+    then ok "the relay node chosen on one computer, changed on another of the account: the first followed and says which; the web page cannot change it"
+    else bad "the relay node choice ($RID, $BYPC, web $WEBST, second computer $C2NUM)"; on host cat "$HOME_H/natdata/remote/nodes.json" | head -c 300; echo; fi
+    c2 disable >/dev/null 2>&1; on host sh -c "kill \$(cat $HOME_H/c2data/run/core.pid 2>/dev/null) 2>/dev/null"
     LINK=$(nat "$LYD" remote pair --uses 3 2>&1)
     selftest platform.out YCODE_SELFTEST_PLATFORM="$R/config.json" YCODE_SELFTEST_ENVSWITCH="$LINK"
     NODE_CALLS=$(root plat cat $PD/calls.jsonl 2>/dev/null | grep -c '"node":"rn')   # (calls whose relays the relay server made)

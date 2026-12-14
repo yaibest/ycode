@@ -266,7 +266,7 @@ Codex 每在一个新文件夹开线程，会自己往 `~/.codex/config.toml` �
 | 容器 | 这台 Mac 的 Docker（OrbStack 的）：`docker build` 平台仓库、`YCP_PUBLIC`/`YCP_DEV_TLS`/`YCP_ADMIN` 起一个容器，第一次启动日志里有管理员口令、能登录，重启后不再造管理员；容器、它自己的卷和镜像删掉 |
 | NAT 后的主机，浏览器登录 | 主机里的网络命名空间 `nat1`（10.77.0.2）经 eth0 做地址转换，什么都回不到它；那里的 core 用自己的硬件（`YCODE_NPF_HW_INFO`）、不经 systemd（`YCODE_NO_SYSTEMD_RUN`，否则 core 跑到命名空间外面）。`ycoded remote link` 打印网页，脚本用平台的接口以用户身份允许 |
 | 中转节点的测量 | NAT 后的那台主机测到中转服务器（`remote/nodes.json` 里有延迟、不是全丢）；用户的 `/api/nodes` 有这台电脑测到的 |
-| 中转节点的选择 | NAT 后的主机 `ycoded remote relay <中转服务器>`：`nodes.json` 的选择是它、`pref_by` 是这台电脑；网页的接口改回自动：一分钟内主机跟上，`pref_by` 是 `web`、`pref_prev` 是原来的 |
+| 中转节点的选择 | NAT 后的主机 `ycoded remote relay <中转服务器>`：`nodes.json` 的选择是它、`pref_by` 是这台电脑；网页的接口改不了（不是 200）；同一台机器上账号的第二台电脑（`c2data`，自己的硬件）`remote relay auto`：一分钟内主机跟上，`pref_by` 是那台电脑、`pref_prev` 是原来的 |
 | 经平台、经中转服务器 | 那台主机给分享链接，窗口配对、切过去；平台 `--relay-capacity 0`，通话记录的 `node` 是中转服务器的编号 |
 
 窗口一侧带 `YCODE_NPF_NO_BYPASS=1`：这台 Mac 有 VPN 占着默认路由时，libnpf 会绑到物理网卡，到不了虚拟机网桥（`docs/known-issues.md`）。虚拟机和 Mac 同架构（arm64），网络是虚拟的：真实 Wi‑Fi、跨运营商的 NAT、Windows 不在这里；打洞（平台第 4 步）还没做。
