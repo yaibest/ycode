@@ -24,4 +24,11 @@ void yc_host_cfg_new_key(yc_host_cfg *c);
 void yc_psk_hex(const uint8_t psk[32], char out[65]);
 bool yc_psk_parse(const char *hex, uint8_t psk[32]);
 
+/* A claim code from the platform's "add a computer" page (12 of 23456789ABCDEFGHJKMNPQRSTUVWXYZ, shown XXXX-XXXX-XXXX):
+ * typed loosely (lower case, spaces, dashes), out as XXXX-XXXX-XXXX; false when it is not one. */
+bool yc_claim_code(const char *in, char out[15]);
+/* remote/host-account.json for the helper to log in with (core/remote/host.c): login "#claim", the code its password;
+ * the platform makes this host its account's. False when the code is not one or the file was not written. */
+bool yc_host_claim_write(const char *data_dir, const char *code);
+
 #endif

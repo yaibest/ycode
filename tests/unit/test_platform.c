@@ -1,7 +1,9 @@
 /* A platform's config (proto/platform.c), as ycode-platform exports it: the JSON and its link give the same platform
- * (the same id, roots, list); a wrong format, a bad root, a broken link are refused with a reason. */
+ * (the same id, roots, list); a wrong format, a bad root, a broken link are refused with a reason. A claim code from its
+ * "add a computer" page, typed loosely, comes out as XXXX-XXXX-XXXX; other text is not one. */
 #include "unit.h"
 #include "proto/platform.h"
+#include "core/remote/hostcfg.h"
 #include "os/fs.h"
 #include "base/util.h"
 #include <stdlib.h>
@@ -26,4 +28,14 @@ void test_platform(void) {
     for (size_t i = 0; i < sizeof bad / sizeof *bad; i++) { why = NULL; CHECK(!yc_platform_parse(bad[i], strlen(bad[i]), &a, &why) && why); }
     free(json);
     free(link);
+}
+
+void test_claim_code(void) {
+    char c[15];
+    CHECK(yc_claim_code("ABCD-EFGH-JK23", c) && !strcmp(c, "ABCD-EFGH-JK23"));
+    CHECK(yc_claim_code(" abcd efgh jk23 ", c) && !strcmp(c, "ABCD-EFGH-JK23"));
+    CHECK(yc_claim_code("abcdefghjk23", c) && !strcmp(c, "ABCD-EFGH-JK23"));
+    const char *bad[] = { "", "ABCD-EFGH-JK2", "ABCD-EFGH-JK234", "ABCD-EFGH-JK2O", "ABCD-EFGH-JK21", "ABCD\"EFGH-JK23", "ABCD-EFGH-JK2\xc3\xa9" };
+    for (size_t i = 0; i < sizeof bad / sizeof *bad; i++) CHECK(!yc_claim_code(bad[i], c));
+    CHECK(!yc_claim_code(NULL, c));
 }

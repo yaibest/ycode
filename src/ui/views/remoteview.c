@@ -80,6 +80,13 @@ void ui_remote_page(cui_ctx *ui) {
                 kit_setting_begin_ex(ui, "remote-platform", pname ? pname : TR(remote_platform), &(kit_setting_opts){ .description = err && *err ? err : desc });
                 if (kit_link(ui, "remote-platform-clear", TR(remote_platform_leave))) home_cmd(CMD_REMOTE, YC_REMOTE_PLATFORM, 0, NULL);
                 kit_setting_end(ui);
+                static char claim[64];
+                if (!(owner && strcmp(owner, "0"))) {   /* in no account yet: a claim code from the platform's page adds it */
+                    kit_setting_begin_ex(ui, "remote-claim", TR(remote_claim), &(kit_setting_opts){ .description = TR(remote_claim_desc) });
+                    kit_input(ui, "remote-claim-code", claim, sizeof claim, .framed = true, .placeholder = "XXXX-XXXX-XXXX");
+                    if (kit_button(ui, "remote-claim-use", TR(remote_claim_use), KIT_BUTTON_NEUTRAL, claim[0] != 0 && online)) { home_cmd(CMD_REMOTE, YC_REMOTE_CLAIM, 0, claim); claim[0] = 0; }
+                    kit_setting_end(ui);
+                }
                 kit_setting_begin_ex(ui, "remote-share", TR(remote_share), &(kit_setting_opts){ .description = M.remote_share ? M.remote_share : M.remote_share_error ? M.remote_share_error : TR(remote_share_desc) });
                 if (M.remote_share && kit_button(ui, "remote-share-copy", TR(remote_share_copy), KIT_BUTTON_NEUTRAL, true)) { cui_set_clipboard_text(ui, M.remote_share); kit_toast(ui, TR(remote_key_copied), 1); }
                 if (kit_button(ui, "remote-share-new", asked && !M.remote_share && !M.remote_share_error ? TR(remote_share_waiting) : TR(remote_share_new), KIT_BUTTON_NEUTRAL, online)) {

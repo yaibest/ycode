@@ -231,7 +231,24 @@ static void platform_work(void *u) {
 }
 static void platform_after(void *u, bool ran) { (void)ran; platform_job *j = u; free(j->text); free(j); R.status[0] = 0; yc_remote_host_apply(); yc_res_invalidate((yc_rkey){ RK_REMOTE, 0, 0, NULL }); }
 
+static void claim_work(void *u) { platform_job *j = u; if (!yc_host_claim_write(CORE.data_dir, j->text)) j->text[0] = 0; }
+static void claim_after(void *u, bool ran) {
+    platform_job *j = u;
+    if (!ran || !j->text[0]) yc_toast(YC_T("core-claim-bad"), 2);
+    else yc_toast(YC_T("core-claim-sent"), 0);
+    free(j->text); free(j);
+    yc_res_invalidate((yc_rkey){ RK_REMOTE, 0, 0, NULL });
+}
+
 void yc_remote_host_text(int op, const char *s1) {
+    if (op == YC_REMOTE_CLAIM) {   /* the helper logs in with it within a second (host.c on_requests) */
+        platform_job *j = calloc(1, sizeof *j);
+        if (!j) abort();
+        j->text = yc_strdup(s1 ? s1 : "");
+        yc_task_opts o = { .lane = YC_LANE_IO, .prio = YC_PRIO_VISIBLE, .flags = YC_TASK_KEEP, .serial = "hostcfg" };
+        yc_sched(&o, claim_work, claim_after, j);
+        return;
+    }
     if (op == YC_REMOTE_SHARE) {
         share_job *j = calloc(1, sizeof *j);
         if (!j) abort();

@@ -334,11 +334,13 @@ static void on_wake(uv_async_t *a) {
  * The helper keeps what the core and `ycode remote` show in remote/host-status.json ({platform, number, online, owner,
  * error}), and takes requests as files: remote/requests/<id>.req (JSON {op: "share", uses, ttl, label} or
  * {op: "password", value}), its answer in <id>.out ({ok, code, number, link, error}). An account to log in with (the
- * owner, whom share codes need) is remote/host-account.json ({login, password}), removed once the platform took it. */
+ * owner, whom share codes need) is remote/host-account.json ({login, password}; login "#claim" and a claim code as the
+ * password: `ycode remote claim`), removed once the platform answered (taken or refused). */
 static struct {
     bool on;
     yc_platform p;
     char status_path[1024], req_dir[1024], account_path[1024];
+    bool error_new;   /* an error the status file has not had yet (a login's answer) */
     uint64_t number;
     bool online, logging_in;
     uint64_t owner;
@@ -361,8 +363,18 @@ static void write_status(void) {
 static void on_login(void *user, int ok, const char *reply) {
     (void)user;
     PL.logging_in = false;
-    if (ok) { yc_fs_remove(PL.account_path, NULL); PL.error[0] = 0; }
-    else yc_snprintf(PL.error, sizeof PL.error, "login: %.150s", reply ? reply : "refused");
+    if (ok || reply) yc_fs_remove(PL.account_path, NULL);   /* (a refusal too: not sent again each second; the error shown) */
+    if (ok) PL.error[0] = 0;
+    else {   /* the platform's error key and message, not its whole reply */
+        yyjson_doc *d = reply ? yyjson_read(reply, strlen(reply), 0) : NULL;
+        const char *k = yyjson_get_str(yyjson_obj_get(yyjson_doc_get_root(d), "error"));
+        const char *msg = yyjson_get_str(yyjson_obj_get(yyjson_doc_get_root(d), "message"));
+        if (k) yc_snprintf(PL.error, sizeof PL.error, "login: %.60s%s%.100s%s", k, msg ? " (" : "", msg ? msg : "", msg ? ")" : "");
+        else yc_snprintf(PL.error, sizeof PL.error, "login: %.150s", reply ? reply : "refused");
+        yyjson_doc_free(d);
+    }
+    for (char *e = PL.error; *e; e++) if (*e == '"' || *e == '\\' || (unsigned char)*e < 0x20) *e = '\'';   /* (into the status's JSON) */
+    PL.error_new = true;
     fprintf(stderr, "ycode host: account login %s\n", ok ? "taken" : "refused");
     uv_async_send(&H.wake);
 }
@@ -466,10 +478,12 @@ static void platform_state(void) {
     npf_node_info ni;
     if (npf_node_get(H.n, &ni) != NPF_OK) return;
     bool changed = ni.number != PL.number || (ni.online != 0) != PL.online || ni.account_id != PL.owner;
+    if (ni.account_id && ni.account_id != PL.owner) PL.error[0] = 0;   /* (in an account now: an older login's error is past) */
     PL.number = ni.number;
     PL.online = ni.online != 0;
     PL.owner = ni.account_id;
-    if (changed) write_status();
+    if (changed || PL.error_new) write_status();
+    PL.error_new = false;
     account_login();
 }
 

@@ -7,6 +7,7 @@
  *   ycode remote platform import <file | ycode://platform/...>   this machine on that platform (its helper started again)
  *   ycode remote platform show | clear
  *   ycode remote login <account> <password>    the account that owns this machine on the platform (share codes need it)
+ *   ycode remote claim <code>        the same by a claim code from the platform's "add a computer" page (XXXX-XXXX-XXXX)
  *   ycode remote pair [--uses N] [--hours H] [--label TEXT]   a share code: "ycode://pair/<platform>/<number>/<code>"
  *   ycode remote password <text>     the pairing password (8 to 127 bytes): a device pairs with the number and it
  *
@@ -179,6 +180,11 @@ int yc_remote_cli(int argc, char **argv) {
     } else if (!strcmp(what, "login") && argc >= 5) {
         rc = write_private(dir, "remote/host-account.json", "{\"login\":\"%s\",\"password\":\"%s\"}", argv[3], argv[4]);
         if (!rc) printf("remote: logging in as %s (see ycode remote status)\n", argv[3]);
+    } else if (!strcmp(what, "claim") && argc >= 4) {
+        char code[15];
+        if (!yc_claim_code(argv[3], code)) { fprintf(stderr, "ycode remote: not a claim code (XXXX-XXXX-XXXX, from the platform's page)\n"); rc = 2; }
+        else if (!yc_host_claim_write(dir, code)) { fprintf(stderr, "ycode remote: %s/remote/host-account.json not written\n", dir); rc = 1; }
+        else printf("remote: claiming with %s (see ycode remote status)\n", code);
     } else if (!strcmp(what, "password") && argc >= 4) {
         rc = request(dir, yc_printf("{\"op\":\"password\",\"value\":\"%s\"}", argv[3]), NULL);
         if (!rc) printf("remote: pairing password set\n");
@@ -198,7 +204,7 @@ int yc_remote_cli(int argc, char **argv) {
         else { char hex[65]; yc_psk_hex(c.psk, hex); printf("%s\n", hex); memset(hex, 0, sizeof hex); }
     } else {
         fprintf(stderr, "usage: ycode remote [status | enable [--port N] [--host ADDR] | disable | key | platform import|show|clear |\n"
-                        "                     login ACCOUNT PASSWORD | pair [--uses N] [--hours H] [--label T] | password TEXT]\n");
+                        "                     login ACCOUNT PASSWORD | claim CODE | pair [--uses N] [--hours H] [--label T] | password TEXT]\n");
         rc = 2;
     }
     memset(&c, 0, sizeof c);

@@ -69,3 +69,29 @@ bool yc_host_cfg_save(const char *data_dir, const yc_host_cfg *c) {
     free(json); free(path); free(dir);
     return ok;
 }
+
+bool yc_claim_code(const char *in, char out[15]) {
+    static const char alpha[] = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
+    int n = 0;
+    for (const char *p = in ? in : ""; *p; p++) {
+        char c = *p >= 'a' && *p <= 'z' ? (char)(*p - 32) : *p;
+        if (c == ' ' || c == '-' || c == '\t') continue;
+        if (n == 12 || !strchr(alpha, c) || !c) return false;
+        out[n + n / 4] = c;
+        if (n % 4 == 3 && n < 11) out[n + n / 4 + 1] = '-';
+        n++;
+    }
+    out[14] = 0;
+    return n == 12;
+}
+
+bool yc_host_claim_write(const char *data_dir, const char *code) {
+    char c[15];
+    if (!yc_claim_code(code, c)) return false;
+    char *dir = yc_printf("%s/remote", data_dir), *path = yc_printf("%s/host-account.json", dir);
+    char *json = yc_printf("{\"login\":\"#claim\",\"password\":\"%s\"}", c);
+    yc_fs_mkdirs(dir, YC_FS_PRIVATE, NULL);
+    bool ok = yc_fs_write_atomic(path, json, strlen(json), YC_FS_FILE_PRIVATE, NULL);
+    free(dir); free(path); free(json);
+    return ok;
+}

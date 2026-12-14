@@ -1085,7 +1085,7 @@ void yc_clients_device_scope(const char *key, int scope);
 void yc_clients_device_drop(const char *key);
 int yc_clients_remote_count(void);
 void yc_remote_host_command(int op, int port);   /* CMD_REMOTE */
-void yc_remote_host_text(int op, const char *s1);   /* CMD_REMOTE SHARE, PLATFORM */
+void yc_remote_host_text(int op, const char *s1);   /* CMD_REMOTE SHARE, PLATFORM, CLAIM */
 void yc_remote_direct_key_to(uint32_t client);      /* EV_DIRECT_KEY to a "full" device of the platform */
 void yc_remote_rotate_key(void);                    /* a device revoked: a new direct key */
 void yc_remote_host_init(void);            /* remote/hostrun.c: a core of its own process: remote/host.json read, its helper started */

@@ -111,6 +111,7 @@ void test_route(void);
 void test_hold(void);
 void test_chan(void);
 void test_platform(void);
+void test_claim_code(void);
 void test_i18n(void);
 void test_linediff(void);
 void test_brandfill(void);

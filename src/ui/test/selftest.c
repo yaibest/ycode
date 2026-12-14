@@ -501,6 +501,11 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
         if (!at) at = yc_now();
         if (ph == 0 && yc_now() - at > 1.0) { ui_settings_open(SET_PAGE_REMOTE); ph = 1; at = yc_now(); }
         else if (ph == 1 && yc_now() - at > 1.5) { shot("remote-page"); ph = 2; }
+        else if (ph == 2 && !S.shot_pending && getenv("YCODE_SELFTEST_CLAIM")) {   /* a claim code from the platform's page, as the field sends it */
+            yc_msg *m = yc_msg_new(CMD_REMOTE); m->i1 = YC_REMOTE_CLAIM; m->s1 = yc_strdup(getenv("YCODE_SELFTEST_CLAIM")); yc_home_send(m);
+            ph = 31; at = yc_now();
+        } else if (ph == 31 && yc_now() - at > 6) { shot("remote-page-claimed"); ph = 32; }
+        else if (ph == 32 && !S.shot_pending) { ph = 999; next(51); }
         else if (ph == 2 && !S.shot_pending && !strcmp(getenv("YCODE_SELFTEST_REMOTEPAGE"), "share")) {   /* a share code asked from the page */
             yc_msg *m = yc_msg_new(CMD_REMOTE); m->i1 = YC_REMOTE_SHARE; yc_home_send(m);
             ph = 21; at = yc_now();
