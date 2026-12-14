@@ -251,7 +251,7 @@ Codex 每在一个新文件夹开线程，会自己往 `~/.codex/config.toml` �
 
 ## 真机测试：OrbStack 虚拟机（第 9 批，2026-12-14）
 
-`tools/orb-e2e.sh [ssh] [direct] [platform]`（默认全部）：建 `ycode-e2e-host`、`ycode-e2e-plat`、`ycode-e2e-relay` 三台 Ubuntu 24.04 虚拟机，跑完无论成败都删掉，只碰 `ycode-e2e-*`。要 macOS、OrbStack、旁边的 `ycode-platform` 检出（`YCODE_PLATFORM_SRC`）；没有就跳过。`YCODE_ORB_KEEP=1` 留着虚拟机，`YCODE_ORB_REUSE=1` 在留着的上面再跑（调试）。全新跑一次约 3–4 分钟（Linux 构建在 `tmp/orb-e2e/cache/<构建号>-<未提交改动的哈希>/` 里有缓存时；没有时在虚拟机里编，再加几分钟）。
+`tools/orb-e2e.sh [ssh] [direct] [platform] [docker]`（默认全部）：建 `ycode-e2e-host`、`ycode-e2e-plat`、`ycode-e2e-relay` 三台 Ubuntu 24.04 虚拟机，跑完无论成败都删掉，只碰 `ycode-e2e-*`。要 macOS、OrbStack、旁边的 `ycode-platform` 检出（`YCODE_PLATFORM_SRC`）；没有就跳过。`YCODE_ORB_KEEP=1` 留着虚拟机，`YCODE_ORB_REUSE=1` 在留着的上面再跑（调试）。全新跑一次约 3–4 分钟（Linux 构建在 `tmp/orb-e2e/cache/<构建号>-<未提交改动的哈希>/` 里有缓存时；没有时在虚拟机里编，再加几分钟）。
 
 | 检查 | 怎么做 |
 |---|---|
@@ -259,7 +259,10 @@ Codex 每在一个新文件夹开线程，会自己往 `~/.codex/config.toml` �
 | SSH 断开 | 同一个环境再连上（`YCODE_SELFTEST_ENVGO_DROP`：连上后写一个标记文件），脚本在主机上杀掉 bridge；窗口看到断开、自己再连上。OrbStack 的 ssh 不经虚拟机的 eth0，所以断的是会话、不是网络 |
 | 直连 | 主机 `ycoded remote enable`，窗口切到 `direct:<虚拟机 IP>:47391:<密钥>` |
 | 直连断网 | 主机的 eth0 上丢掉这个 UDP 端口 25 s：会话超时，网络回来后自己再连上（约 45 s） |
-| 中转服务器加入 | 平台用这次生成的 CA 签的证书（主机信任这个 CA，就像真域名的证书：Linux 上 `core/net` 是 curl）；控制台的接口取加入令牌，另一台虚拟机 `ycode-platform relay --join` |
+| 平台的一键安装 | 这台 Mac 用平台仓库的 `deploy/build-release.sh` 做一个发布（这次运行生成的 Ed25519 密钥签 `SHA256SUMS`），用 `python3 -m http.server` 在 `host.orb.internal` 上给出去；平台那台虚拟机 `curl …/install.sh \| sh -s -- --public … --cert … --key … --admin …`：装成 systemd 服务、第一个管理员（口令从安装输出里取）。证书是这次生成的 CA 签的（主机和中转服务器信任这个 CA，就像真域名的证书：Linux 上 `core/net` 是 curl） |
+| 改过的发布被拒 | 同一个发布里换掉 arm64 的程序、重算 `SHA256SUMS`、留着原来的签名：安装脚本说签名对不上，什么都没装 |
+| 中转服务器的一键安装 | 控制台接口加一个中转服务器，返回的 Linux 那一行（从平台自己取脚本和程序，公网地址经 `/api/whoami`）在另一台虚拟机上跑：`ycode-relay` 服务加入平台 |
+| 容器 | 这台 Mac 的 Docker（OrbStack 的）：`docker build` 平台仓库、`YCP_PUBLIC`/`YCP_DEV_TLS`/`YCP_ADMIN` 起一个容器，第一次启动日志里有管理员口令、能登录，重启后不再造管理员；容器、它自己的卷和镜像删掉 |
 | NAT 后的主机，浏览器登录 | 主机里的网络命名空间 `nat1`（10.77.0.2）经 eth0 做地址转换，什么都回不到它；那里的 core 用自己的硬件（`YCODE_NPF_HW_INFO`）、不经 systemd（`YCODE_NO_SYSTEMD_RUN`，否则 core 跑到命名空间外面）。`ycoded remote link` 打印网页，脚本用平台的接口以用户身份允许 |
 | 经平台、经中转服务器 | 那台主机给分享链接，窗口配对、切过去；平台 `--relay-capacity 0`，通话记录的 `node` 是中转服务器的编号 |
 

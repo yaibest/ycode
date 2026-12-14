@@ -2,7 +2,7 @@
 # The remote on real Linux machines: OrbStack virtual machines made for this run and deleted after it, whatever happens
 # (docs/design/remote/platform.md "测试"; plan 09 "接下来的顺序" 1). macOS with OrbStack (`orb`) only.
 #
-#   tools/orb-e2e.sh [ssh] [direct] [platform]     the parts to run (all by default)
+#   tools/orb-e2e.sh [ssh] [direct] [platform] [docker]     the parts to run (all by default)
 #
 # This Mac is the device (YCode's window, its self tests); the machines, all named ycode-e2e-* (nothing else is
 # touched, the user's own machines least of all):
@@ -23,7 +23,7 @@ W="$ROOT/tmp/orb-e2e"; P=ycode-e2e
 PSRC=${YCODE_PLATFORM_SRC:-$ROOT/../ycode-platform}
 [ -f "$PSRC/go.mod" ] || PSRC=$ROOT/../../../ycode-platform
 SSHCFG="$HOME/.orbstack/ssh/config"
-parts=${*:-ssh direct platform}
+parts=${*:-ssh direct platform docker}
 fail=0
 
 command -v orb >/dev/null || { echo "skip  orb-e2e: OrbStack (orb) not installed"; exit 0; }
@@ -160,27 +160,46 @@ if [[ " $parts " == *" platform "* ]]; then
     PB="https://$PLAT_IP"
     PD=/var/lib/ycode-platform
     # (a kept machine's from before: gone)
-    root plat sh -c "pkill -x ycode-platform; rm -rf $PD"; root relay pkill -x ycode-platform
+    root plat sh -c "systemctl disable --now ycode-platform 2>/dev/null; pkill -x ycode-platform; rm -rf $PD /etc/ycode-platform"
+    root relay sh -c "systemctl disable --now ycode-relay 2>/dev/null; pkill -x ycode-platform; rm -rf /etc/ycode-platform /usr/local/bin/ycode-platform"
     root host sh -c "kill \$(cat $HOME_H/natdata/run/core.pid 2>/dev/null) 2>/dev/null; ip netns del nat1 2>/dev/null; ip link del veth-out 2>/dev/null; iptables -t nat -F POSTROUTING; rm -rf $HOME_H/natdata"
-    root plat sh -c "while pgrep -x ycode-platform >/dev/null; do sleep 0.2; done; mkdir -p $PD && cp '$R/ycode-platform' /usr/local/bin/ycode-platform.new && mv -f /usr/local/bin/ycode-platform.new /usr/local/bin/ycode-platform && cp '$R/plat.pem' '$R/plat.key' $PD/ \
-        && ycode-platform init --data $PD --public $PLAT_IP --port 443 --udp-port 3478 --name 'E2E platform' >/dev/null \
-        && ycode-platform account add --data $PD --login admin@example.com --password adminpass1 --admin >/dev/null \
-        && ycode-platform account add --data $PD --login me@example.com --password secret123 --name Me >/dev/null \
-        && ycode-platform config --data $PD > $PD/config.json"
-    on plat cat $PD/config.json > "$R/config.json"
-    root plat sh -c "nohup ycode-platform serve --data $PD --listen :443 --udp :3478 --cert $PD/plat.pem --key $PD/plat.key --relay-capacity 0 > $PD/serve.log 2>&1 &"
+    # a release as the platform's repository makes one (deploy/build-release.sh, a key of this run's), served from
+    # this Mac; the platform installed by its one line, the relay server by the console's
+    openssl genpkey -algorithm ed25519 -out "$R/release.pem" 2>/dev/null
+    RP=$((20000 + $$ % 5000))
+    "$PSRC/deploy/build-release.sh" "$R/release" e2e "$R/release.pem" "http://host.orb.internal:$RP" >/dev/null || { echo "FAIL  orb: the release's build"; exit 1; }
+    ( cd "$R/release" && exec python3 -m http.server "$RP" --bind 0.0.0.0 >/dev/null 2>&1 ) &
+    HTTPD=$!
+    trap 'kill $HTTPD 2>/dev/null; cleanup' EXIT
+    for m in plat relay; do root $m sh -c "cp '$R/ca.pem' /usr/local/share/ca-certificates/ycode-e2e.crt && update-ca-certificates >/dev/null 2>&1"; done
+    sleep 1
+    root plat sh -c "curl -fsSL http://host.orb.internal:$RP/install.sh | sh -s -- --public $PLAT_IP --cert '$R/plat.pem' --key '$R/plat.key' --admin admin@example.com --name 'E2E platform' --serve-args '--relay-capacity 0'" > "$R/install-plat.out" 2>&1
+    APW=$(sed -n 's/.*admin: *admin@example.com *password: *\([^ ]*\).*/\1/p' "$R/install-plat.out")
+    if grep -q "ycode-platform is running" "$R/install-plat.out" && [ -n "$APW" ] && root plat systemctl is-active -q ycode-platform
+    then ok "the platform installed by its one line (a signed release, a systemd service, the first administrator)"
+    else bad "the platform's install"; tail -5 "$R/install-plat.out"; fi
+    # a release whose files were changed after signing is refused (its SHA256SUMS made again, the signature the old one)
+    mkdir -p "$R/release/bad" && cp "$R/release/SHA256SUMS.sig" "$R/release/ycode-platform-linux-amd64" "$R/release/bad/"
+    cp "$R/release/ycode-platform-linux-arm64" "$R/release/bad/" && printf 'x' >> "$R/release/bad/ycode-platform-linux-arm64"
+    (cd "$R/release/bad" && shasum -a 256 ycode-platform-linux-amd64 ycode-platform-linux-arm64 > SHA256SUMS)
+    BADOUT=$(root relay sh -c "curl -fsSL http://host.orb.internal:$RP/install.sh | sh -s -- --base-url http://host.orb.internal:$RP/bad --public x" 2>&1)
+    if grep -q "signature does not check out" <<<"$BADOUT" && ! root relay test -e /usr/local/bin/ycode-platform
+    then ok "a release changed after signing is refused (nothing installed)"
+    else bad "a changed release: $BADOUT"; fi
+    on plat sh -c "sudo -u ycode-platform ycode-platform account add --data $PD --login me@example.com --password secret123 --name Me" >/dev/null 2>&1 \
+        || root plat runuser -u ycode-platform -- ycode-platform account add --data $PD --login me@example.com --password secret123 --name Me >/dev/null
+    root plat sh -c "ycode-platform config --data $PD" > "$R/config.json"
     for i in $(seq 1 30); do curl -s --cacert "$R/ca.pem" -o /dev/null "$PB/api/me" && break; sleep 0.5; done
     login() {   # login <jar> <login> <password> -> the CSRF value
         curl -s --cacert "$R/ca.pem" -c "$1" -H 'Content-Type: application/json' -d "{\"login\":\"$2\",\"password\":\"$3\"}" "$PB/api/login" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("csrf",""))'
     }
     api() { curl -s --cacert "$R/ca.pem" -b "$1" -H 'Content-Type: application/json' -H "X-CSRF: $2" -H "Origin: $PB" -d "${4:-{\}}" "$PB/api$3"; }
-    AC=$(login "$R/admin.jar" admin@example.com adminpass1)
-    TOKEN=$(api "$R/admin.jar" "$AC" /admin/nodes '{"name":"e2e-relay","region":"lab"}' | python3 -c 'import json,sys; print(json.load(sys.stdin).get("token",""))')
-    cp "$R/ycode-platform" "$R/relay-bin"
-    root relay sh -c "while pgrep -x ycode-platform >/dev/null; do sleep 0.2; done; rm -f /var/log/ycode-relay.log; cp '$R/relay-bin' /usr/local/bin/ycode-platform.new && mv -f /usr/local/bin/ycode-platform.new /usr/local/bin/ycode-platform && nohup ycode-platform relay --join '$TOKEN' --control wss://$PLAT_IP/node --public $RELAY_IP --listen :443 --port 443 --udp :3478 --udp-port 3478 --dev-tls --region lab > /var/log/ycode-relay.log 2>&1 &"
-    for i in $(seq 1 60); do on relay sh -c 'grep -q "joined the platform" /var/log/ycode-relay.log 2>/dev/null' && break; sleep 0.5; done
-    on relay sh -c 'grep -q "joined the platform" /var/log/ycode-relay.log' && ok "a relay server joined the platform from the console's token" || { bad "the relay server's join"; on relay tail -3 /var/log/ycode-relay.log; }
-
+    AC=$(login "$R/admin.jar" admin@example.com "$APW")
+    LINUX=$(api "$R/admin.jar" "$AC" /admin/nodes '{"name":"e2e-relay","region":"lab"}' | python3 -c 'import json,sys; print(json.load(sys.stdin).get("linux",""))')
+    root relay sh -c "$LINUX" > "$R/install-relay.out" 2>&1
+    if grep -q "relay server running: joined" "$R/install-relay.out" && grep -q "as $RELAY_IP" "$R/install-relay.out"
+    then ok "a relay server installed by the console's line from the platform (its address found: $RELAY_IP)"
+    else bad "the relay server's install"; tail -5 "$R/install-relay.out"; fi
     # the NAT: namespace nat1 (10.77.0.2) behind the host's eth0 with masquerading; nothing routes back to it
     root host sh -c 'ip netns add nat1 && ip link add veth-out type veth peer name veth-in && ip link set veth-in netns nat1 \
         && ip addr add 10.77.0.1/24 dev veth-out && ip link set veth-out up \
@@ -217,6 +236,27 @@ if [[ " $parts " == *" platform "* ]]; then
     then ok "through the platform to a host behind a NAT: paired by a share link, through the relay server"
     else bad "through the platform ($LINK)"; grep "selftest" "$R/platform.out" | tail -4; on host tail -3 "$HOME_H/natdata/remote-host.log"; on relay tail -3 /var/log/ycode-relay.log; fi
     nat "$LYD" remote disable >/dev/null 2>&1
+fi
+
+# ---- the container (this Mac's Docker: OrbStack's): the first start makes the keys and the administrator ----
+if [[ " $parts " == *" docker "* ]]; then
+    echo "--- docker"
+    if docker version >/dev/null 2>&1; then
+        IMG=ycode-e2e-platform:test; CN=ycode-e2e-docker; DP=$((25000 + $$ % 5000))
+        docker rm -f $CN >/dev/null 2>&1
+        if docker build -q -t $IMG "$PSRC" >/dev/null 2>&1; then
+            docker run -d --name $CN -p 127.0.0.1:$DP:443 -e YCP_PUBLIC=127.0.0.1 -e YCP_DEV_TLS=1 -e YCP_ADMIN=admin@example.com $IMG >/dev/null
+            for i in $(seq 1 40); do docker logs $CN 2>&1 | grep -q "first administrator:" && curl -sk -o /dev/null "https://127.0.0.1:$DP/healthz" && break; sleep 0.5; done
+            DPW=$(docker logs $CN 2>&1 | sed -n 's/.*first administrator: admin@example.com *password: *\([^ ]*\).*/\1/p')
+            DST=$(curl -sk -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d "{\"login\":\"admin@example.com\",\"password\":\"$DPW\"}" "https://127.0.0.1:$DP/api/login")
+            docker restart $CN >/dev/null && sleep 2
+            AGAIN=$(docker logs $CN 2>&1 | grep -c "first administrator:")
+            if [ -n "$DPW" ] && [ "$DST" = 200 ] && [ "$AGAIN" = 1 ]
+            then ok "the container: keys and the first administrator at its first start, its login works, kept over a restart"
+            else bad "the container (login $DST, administrators logged $AGAIN)"; docker logs $CN 2>&1 | tail -5; fi
+        else bad "the container's build"; fi
+        docker rm -f -v $CN >/dev/null 2>&1; docker rmi $IMG >/dev/null 2>&1   # (-v: its own anonymous volume, nothing else)
+    else echo "skip  orb: no Docker here"; fi
 fi
 
 [ $fail = 0 ] && echo "orb-e2e: all passed" || echo "orb-e2e: FAILED (logs in $R)"
