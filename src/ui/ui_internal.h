@@ -42,6 +42,7 @@
  *     importview.c  "Import sessions": Claude Code's and Codex's own sessions (RK_IMPORTS), made threads
  *     remoteview.c  batch 9: the settings page "Devices & remote": this computer as a host, the devices that came to it
  *     envview.c     batch 9: the environments: switching, connecting by SSH, one that cannot be reached
+ *     platfield.c   batch 9: the platform's field (an address looked up, a link, a config; the official one offered)
  *     history.c     a file's merge conflicts resolved; the recent commits and one's patch (F7)
  *     bots.c        bots: the dialog that makes one, its draft opened once its folder is there; its automations; the tray started
  *     botchannels.c a bot's channels in its settings: Telegram's token, state, owner to confirm, members, access asked for
@@ -270,6 +271,11 @@ size_t ui_drain_most(void);                      /* main.c: the most core events
 double ui_frame_slowest(bool reset);             /* main.c: the longest frame build (seconds) since the last reset */
 void ui_session_restore(const char *json);       /* EV_UI_STATE */
 void ui_remote_page(cui_ctx *ui);                 /* views/remoteview.c (batch 9): the settings page "Devices & remote" */
+/* views/platfield.c: the platform's field; the config to use when one was chosen this frame (borrowed: used at once),
+ * else NULL. offer_official: with nothing typed, the build's official platform offered */
+const char *ui_platform_field(cui_ctx *ui, const char *id, char *buf, size_t cap, bool offer_official);
+bool ui_platform_official(const char **name);    /* the build ships one (its name) */
+void ui_platform_test_lookup(const char *id, const char *addr);   /* (self test) an address typed into that field, looked up */
 void ui_env_browse_test(const char *path, bool open);   /* self test: the browser at that folder */
 void ui_env_open_browse(void);                   /* batch 9: a remote environment's folders, to add one as a project */
 int ui_login_callback_port(const char *url);    /* batch 9: a sign-in's way back to localhost: its port (0 none) */

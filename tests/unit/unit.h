@@ -111,6 +111,7 @@ void test_route(void);
 void test_hold(void);
 void test_chan(void);
 void test_platform(void);
+void test_platform_address(void);
 void test_claim_code(void);
 void test_link_web_base(void);
 void test_i18n(void);

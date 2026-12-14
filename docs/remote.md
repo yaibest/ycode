@@ -99,6 +99,15 @@
 - **libnpf 补丁 0002**：默认路由在 VPN 上时，libnpf 绕开 VPN 连平台；连不上（回环、局域网、只能经 VPN 到的）就一直绕开。现在连不上也换另一条路（这台开发机就是这种情况，测试里第一次 “cannot connect” 之后就连上了）。
 - **测试**：`tests/run.sh` 第 29 组起一个本机的平台（dev TLS，回环端口），主机导入、开启、登录、等在线和所有者、生成分享码，窗口用配对链接切过去，同样的标签、设置、远程终端检查；core 日志有 `connected remote by npf`。平台的二进制从 `YCODE_PLATFORM_BIN` 或检出旁边找，没有就跳过并说明。
 
+## 平台地址（2026-12-14）
+
+- **输入框**（`ui/views/platfield.c`，设置页“设备与远程”和环境对话框共用）：填平台的地址（`plat.example.com`、`https://h:端口/任意路径`）、贴链接（`ycode://platform/…`）或配置的 JSON。链接和配置直接用；地址先“查找”：`CMD_REMOTE FETCH`（s1 地址）→ core 的 `core/remote/platfetch.c` 经 `core/net` 取 `<scheme>://<host[:port]>/.well-known/ycode-platform.json`（没写 scheme 就是 https；http 只许本机；至多 `YC_PLATFORM_MAX` 64 KB，20 s），解析后和本机留着的平台（`remote/platform.json`、`remote/platforms/*.json`）按 `server_url` 的主机比：同一个主机、根公钥不同就是 `changed`。回答只给发起的窗口：`EV_REMOTE_KEY` i1 4（s1 配置，s3 `{name, id, url, changed, old}`，或 s2 原因 `core-platform-*`），同时写 `remote/platform-fetch.json` 给命令行。core 不存它，窗口或命令行确认后才走原来的导入（`YC_REMOTE_PLATFORM` / `YC_ENV_PLATFORM`）。
+- **确认**：查到后显示平台名和指纹（id 的 16 位十六进制分成四段）；`changed` 时显示警告（新的和原来的指纹），按钮变成红色的“仍然使用”。不静默切换。
+- **官方配置**：构建时 `-DYCODE_OFFICIAL_PLATFORM=<JSON 或链接的文件>`，CMake 把它编进生成的 `official_platform.c`（`yc_official_platform()`，`proto/platform.h`）；没给就是 NULL。有的时候，没设平台、输入框是空的就多一行“用官方平台（名字 · 指纹）”；没有就只显示“未设置”。官方的配置现在还没有（之后由用户提供）。启动时不连它：只有开远程或加平台环境时才用。
+- **平台这边**：`GET /.well-known/ycode-platform.json` 给出和 `ycode-platform config` 一样的配置（`Cache-Control: no-cache`）。
+- **命令行**：`ycode remote platform set <地址 | 链接 | 文件 | official> [--yes]`。地址经 core 查（没有 core 就起一个），打印名字和指纹；`changed` 时不加 `--yes` 就拒绝（退出码 2）。`import` 照旧。
+- **测试**：单元 `test_platform_address`；`fuzz_platform` 也把输入当地址解析；`tests/run.sh` 第 29 组用本机的 `http.server` 给出配置、再放一份根公钥不同的旧配置，自测 `YCODE_SELFTEST_PLATFIELD` 查找并检查警告（截图 `remote-page-platform`）；`tools/orb-e2e.sh` 的第二台电脑用 `platform set https://<平台>` 加入，先被旧配置拦下、再加 `--yes`。
+
 ## 第 3 步之后加的：离线直连、撤销、显示缓存
 
 - **离线直连**：“全部”档、经平台来的设备在问候之后收到 `EV_DIRECT_KEY`（主机的直连密钥、端口、它的局域网 IPv4 地址）；窗口经本机 core 把它存进那个环境（`environments.json` 的 `direct`：`地址们|端口|密钥`）。平台环境切过去 15 s（`FALLBACK_AFTER`）还没连上、又有这把密钥时，改用直连（第一个地址；数据目录 `remote/<环境>/npf-direct`）。主机开远程时不限 `--host`，直连才在局域网地址上监听。撤销一台经平台配对的“全部”档设备时主机换直连密钥（辅助进程重启），其余设备下次经平台连上时拿到新的。

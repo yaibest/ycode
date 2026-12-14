@@ -747,7 +747,7 @@ remote-link = Log in with the browser
 remote-link-desc = Opens the platform's page: log in there and allow this computer. Or paste a claim code from its Add a computer page.
 remote-link-waiting = In the browser, check the code { $code } and allow it…
 remote-platform-leave = Leave
-remote-platform-add-desc = Paste the platform's link to reach this computer through it from anywhere. Without one, devices connect directly or by SSH.
+remote-platform-add-desc = Reach this computer through a platform from anywhere: type its address (or paste its link). Without one, devices connect directly or by SSH.
 remote-platform-use = Use
 remote-nodes = Relay nodes
 remote-nodes-desc = Where sessions go when a direct connection is not possible. Measured from this computer every 10 minutes; your plan says which ones it may use.
@@ -782,3 +782,14 @@ remote-share-qr-desc = The same link: scan it with a phone. Anyone who sees it c
 remote-share-copy = Copy link
 accounts-remote-callback = This agent runs on the remote computer: the sign-in page goes back to localhost:{ $port } there, which this computer's browser cannot reach. Paste what it ends on below, or log in with a code.
 mcp-login-remote = The page goes back to localhost:{ $port } on the remote computer, not this one: open it in a browser on that computer, or forward the port first (ssh -L { $port }:localhost:{ $port } to it).
+
+## the platform's field (views/platfield.c)
+remote-platform-none = Not set
+platform-field-hint = Address (plat.example.com) or link (ycode://platform/…)
+platform-field-look = Look up
+platform-field-looking = Looking up…
+platform-field-found = { $name } · fingerprint { $fp }
+platform-field-changed = This address now gives another platform
+platform-field-changed-desc = Its fingerprint is { $fp }; this computer had { $old } from it before. A new key on the platform, or a server that is not it: use it only if whoever runs the platform said it changed.
+platform-field-use-anyway = Use anyway
+platform-field-official = Use the official platform ({ $name } · { $fp })

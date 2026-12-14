@@ -2697,6 +2697,20 @@ else
     if grep -q "selftest: passed" <<<"$out" && [ -f "$WORK/shots/remote-page.png" ] && ! grep -q Sanitizer <<<"$out"
     then echo "ok    remote: the settings page \"Devices & remote\""
     else echo "FAIL  remote: the settings page"; grep "selftest\|Sanitizer" <<<"$out" | head -3; keep_out $LINENO; fail=1; fi
+    # the platform by its address (views/platfield.c, core/remote/platfetch.c): a server on loopback gives its
+    # /.well-known/ycode-platform.json; a config kept from before with another root at that address: the warning shown
+    PW="$WORK/platweb" && rm -rf "$PW" && mkdir -p "$PW/.well-known" "$RD/data/remote/platforms"
+    cp "$ROOT/tests/fuzz/corpus/platform/config.json" "$PW/.well-known/ycode-platform.json"
+    "$PY" -c 'import json,sys; c=json.load(open(sys.argv[1])); c["roots"]=["A"*43]; print(json.dumps(c))' "$PW/.well-known/ycode-platform.json" > "$RD/data/remote/platforms/0000000000000000.json"
+    WP=$((19000 + $$ % 900))
+    ( cd "$PW" && exec "$PY" -m http.server "$WP" --bind 127.0.0.1 >/dev/null 2>&1 ) &
+    WPID=$!
+    sleep 0.5
+    out=$(env YCODE_LINK=socket YCODE_CORE_LINGER=3 YCODE_AGENT=mock YCODE_SELFTEST="$RD/proj" YCODE_DATA_DIR="$RD/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_WINDOW=1100x900 YCODE_SELFTEST_REMOTEPAGE=1 YCODE_SELFTEST_PLATFIELD="http://127.0.0.1:$WP" "$BIN" 2>&1)
+    kill $WPID 2>/dev/null; rm -f "$RD/data/remote/platforms/0000000000000000.json"
+    if grep -q "selftest: passed" <<<"$out" && grep -q "selftest: platfield config=1 changed=1" <<<"$out" && grep -q '"name":"Test platform"' <<<"$out" && [ -f "$WORK/shots/remote-page-platform.png" ] && ! grep -q Sanitizer <<<"$out"
+    then echo "ok    remote: a platform by its address: looked up, its name and fingerprint, another root there before warned of"
+    else echo "FAIL  remote: the platform by its address"; grep "selftest\|Sanitizer" <<<"$out" | head -3; keep_out $LINENO; fail=1; fi
     # the core with no window (ycoded, CUI not linked) through the bridge: a project added, a thread's turn with the mock
     # agent, its request answered, the turn done (plan 09 step 0: what an SSH host runs)
     YD="$(dirname "$BIN")/ycoded"

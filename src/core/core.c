@@ -2224,6 +2224,7 @@ static void handle(yc_msg *m) {
     case CMD_REMOTE:
         if (m->i1 == YC_REMOTE_LINK) yc_remote_host_link();
         else if (m->i1 == YC_REMOTE_RELAY) yc_remote_host_relay(m->s1);
+        else if (m->i1 == YC_REMOTE_FETCH) yc_remote_platform_fetch(m->s1);
         else if (m->i1 == YC_REMOTE_SHARE || m->i1 == YC_REMOTE_PLATFORM || m->i1 == YC_REMOTE_CLAIM) yc_remote_host_text(m->i1, m->s1);
         else yc_remote_host_command(m->i1, m->i2);
         break;

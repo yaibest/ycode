@@ -365,3 +365,7 @@ core-direct-failed = 这个端点没有应答。
 core-direct-cannot = 这个档案不能直连（要有 URL，并且是 Claude Code 或 Codex 的协议）。
 core-direct-no-model = 没有可用的模型：先给这个档案勾选模型。
 core-direct-no-key = 填不出它的 key（登录 shell 里没有它用的那个变量）。
+core-platform-unreachable = 连不上这个地址的平台。
+core-platform-no-config = 这个地址上没有 ycode 平台。
+core-platform-bad-config = 这个地址给出的不是平台的配置。
+core-platform-bad-address = 这不是一个地址（plat.example.com 或 https://…）。

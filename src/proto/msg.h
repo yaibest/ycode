@@ -134,7 +134,8 @@ enum {
     EV_ASKPASS,        /* batch 9: made by the client's own SSH link (ui/link_ssh.c), never sent by a core: ssh asks (a password, a key's
                           passphrase, a host key to confirm): seq its number, s1 ssh's words; answered by yc_link_ssh_answer */
     EV_REMOTE_KEY,     /* batch 9: CMD_REMOTE KEY's answer, to the window that asked (this machine's only): s1 the direct key (64 hex);
-                          i1 1: SHARE's, s1 the pairing link (ycode://pair/...), or s2 why not */
+                          i1 1: SHARE's, s1 the pairing link (ycode://pair/...), or s2 why not;
+                          i1 4: FETCH's, s1 the platform's config, s3 {name, id, url, changed, old}, or s2 why not */
     EV_DIRECT_KEY,     /* batch 9 (remote.md "离线直连"), to a "full" device that came through the platform: s1 the host's direct key
                           (64 hex), i1 its port, s2 its LAN addresses (comma-separated): kept with the environment, used when the
                           platform cannot be reached. A device revoked makes the host change the key */
@@ -438,7 +439,7 @@ enum { YC_ENV_SET = 1, YC_ENV_DELETE, YC_ENV_SEEN, YC_ENV_PLATFORM, YC_ENV_CACHE
 #define YC_ENV_CACHE_MAX (64u << 20)   /* an environment's display cache, bytes: a larger one is not kept */   /* CMD_ENV's ops (PLATFORM: s1 a platform's config or link, kept) */
 #define YC_PLATFORMS 8   /* platforms a device keeps (remote/platforms/<id>.json); one more replaces the one used longest ago */
 enum { YC_DEVICE_SCOPE = 1, YC_DEVICE_REVOKE, YC_DEVICE_FORGET };   /* CMD_DEVICE's ops */
-enum { YC_REMOTE_APPLY = 0, YC_REMOTE_ENABLE, YC_REMOTE_DISABLE, YC_REMOTE_KEY, YC_REMOTE_SHARE, YC_REMOTE_PLATFORM, YC_REMOTE_CLAIM, YC_REMOTE_LINK, YC_REMOTE_PROBE, YC_REMOTE_RELAY };   /* RELAY: s1 the account's relay node choice ("" automatic; the helper, the platform) */   /* PROBE: the relay nodes measured again (the helper; RK_REMOTE "nodes") */   /* CLAIM: s1 a claim code (this host to the account that made it); LINK: the same by the browser (EV_REMOTE_KEY i1 2 the page and its code, i1 3 over) */   /* SHARE: a share code (s1 its label); PLATFORM: s1 a platform's config, this host on it (NULL: none) */   /* CMD_REMOTE's i1 (ENABLE i2 a port, 0 the one set) */
+enum { YC_REMOTE_APPLY = 0, YC_REMOTE_ENABLE, YC_REMOTE_DISABLE, YC_REMOTE_KEY, YC_REMOTE_SHARE, YC_REMOTE_PLATFORM, YC_REMOTE_CLAIM, YC_REMOTE_LINK, YC_REMOTE_PROBE, YC_REMOTE_RELAY, YC_REMOTE_FETCH };   /* FETCH: s1 a platform's address, its config fetched and compared (EV_REMOTE_KEY i1 4; core/remote/platfetch.c) */   /* RELAY: s1 the account's relay node choice ("" automatic; the helper, the platform) */   /* PROBE: the relay nodes measured again (the helper; RK_REMOTE "nodes") */   /* CLAIM: s1 a claim code (this host to the account that made it); LINK: the same by the browser (EV_REMOTE_KEY i1 2 the page and its code, i1 3 over) */   /* SHARE: a share code (s1 its label); PLATFORM: s1 a platform's config, this host on it (NULL: none) */   /* CMD_REMOTE's i1 (ENABLE i2 a port, 0 the one set) */
 #define YC_DEVICES 256   /* devices remembered; past it the one seen longest ago goes */
 #define YC_BROWSE_MAX 2000    /* RK_BROWSE's folders listed; past them counted */
 #define YC_ENVS 64           /* environments known at most (remote.md); one more is refused (a toast) */

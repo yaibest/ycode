@@ -138,5 +138,5 @@ env-direct-key = 密钥
 env-how-platform = 平台
 env-platform-pair = 配对链接，或主机的编号
 env-platform-password = 主机的配对口令
-env-platform-link = 平台的链接（在主机上执行 ycode remote platform show，或向平台的运营者要）
+env-platform-link = 平台：它的地址或链接（在主机上执行 ycode remote platform show）
 env-cached = 显示的是上次看到的内容

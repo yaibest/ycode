@@ -203,7 +203,7 @@ if [[ " $parts " == *" platform "* ]]; then
     then ok "a relay server installed by the console's line from the platform (its address found: $RELAY_IP)"
     else bad "the relay server's install"; tail -5 "$R/install-relay.out"; fi
     # the install command again (a new token): the node let go, installed again by the new line, joined again
-    NID=$(curl -s --cacert "$R/ca.pem" -b "$R/admin.jar" "$PB/api/admin/nodes" | python3 -c 'import json,sys; print([n["id"] for n in json.load(sys.stdin)["nodes"] if n["name"]=="e2e-relay"][0])' 2>/dev/null)
+    NID=$(curl -s --cacert "$R/ca.pem" -b "$R/admin.jar" "$PB/api/admin/nodes" | python3 -c 'import json,sys; print([n["id"] for n in json.load(sys.stdin)["rows"] if n["name"]=="e2e-relay"][0])' 2>/dev/null)
     LINUX2=$(api "$R/admin.jar" "$AC" "/admin/nodes/$NID/token" '{}' | python3 -c 'import json,sys; print(json.load(sys.stdin).get("linux",""))')
     root relay sh -c "$LINUX2" > "$R/install-relay2.out" 2>&1
     if [ -n "$LINUX2" ] && [ "$LINUX2" != "$LINUX" ] && grep -q "relay server running: joined" "$R/install-relay2.out"
@@ -256,7 +256,19 @@ if [[ " $parts " == *" platform "* ]]; then
     WEBST=$(curl -s -o /dev/null -w '%{http_code}' --cacert "$R/ca.pem" -b "$R/me.jar" -H 'Content-Type: application/json' -H "X-CSRF: $UC" -H "Origin: $PB" -d '{"node":""}' "$PB/api/account/relay")
     c2() { on host env YCODE_DATA_DIR="$HOME_H/c2data" YCODE_NO_SYSTEMD_RUN=1 YCODE_NPF_HW_INFO="c2-board|c2-disk|c2-nic" YCODE_NPF_SERIAL=c2-host "$LYD" remote "$@"; }
     on host sh -c "mkdir -p ~/c2data && cp ~/.ycode/agents.json ~/c2data/"
-    c2 platform import "$R/config.json" >/dev/null 2>&1; c2 enable --port 47393 >/dev/null 2>&1; c2 login me@example.com secret123 >/dev/null 2>&1
+    # its platform by the address (ycode remote platform set: /.well-known/ycode-platform.json): first with a config kept
+    # from before whose root differs at that address (refused without --yes), then taken with --yes
+    python3 -c 'import json,sys,os,base64; c=json.load(open(sys.argv[1])); c["roots"]=[base64.urlsafe_b64encode(os.urandom(32)).decode().rstrip("=")]; print(json.dumps(c))' "$R/config.json" > "$R/old-root.json"
+    on host sh -c "mkdir -p ~/c2data/remote/platforms && cat > ~/c2data/remote/platforms/0000000000000000.json" < "$R/old-root.json"
+    PS1OUT=$(c2 platform set "$PB" 2>&1; echo "rc=$?")
+    PS2OUT=$(c2 platform set "$PB" --yes 2>&1; echo "rc=$?")
+    on host sh -c "rm -f ~/c2data/remote/platforms/0000000000000000.json"
+    PID16=$(python3 -c 'import json,sys,hashlib,base64; r=json.load(open(sys.argv[1]))["roots"][0]; print(hashlib.sha256(base64.urlsafe_b64decode(r+"="*(-len(r)%4))).hexdigest()[:16])' "$R/config.json")
+    if grep -q "gave another platform before" <<<"$PS1OUT" && grep -q "rc=[1-9]" <<<"$PS1OUT" && grep -q "rc=0" <<<"$PS2OUT" \
+       && grep -q "platform: E2E platform, fingerprint $PID16" <<<"$PS2OUT" && c2 platform show | grep -q "($PID16)"
+    then ok "a platform set by its address: its name and fingerprint shown; another root at that address refused without --yes"
+    else bad "the platform by its address"; echo "$PS1OUT"; echo "$PS2OUT"; fi
+    c2 enable --port 47393 >/dev/null 2>&1; c2 login me@example.com secret123 >/dev/null 2>&1
     for i in $(seq 1 60); do on host sh -c "grep -q '\"owner\":\"[1-9]' $HOME_H/c2data/remote/host-status.json" 2>/dev/null && on host sh -c "test -f $HOME_H/c2data/remote/nodes.json" && break; sleep 0.5; done
     C2NUM=$(on host sh -c "grep -o '\"number\":\"[0-9]*\"' $HOME_H/c2data/remote/host-status.json" | grep -o '[0-9]*')
     c2 relay auto >/dev/null 2>&1

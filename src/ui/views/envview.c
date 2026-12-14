@@ -196,17 +196,19 @@ static void connect_dialog(cui_ctx *ui) {
                 }
                 if (!known || !M.nplatforms) {
                     kit_text(ui, TR(env_platform_link), .small = true, .tone = KIT_TONE_DIM);
-                    kit_input(ui, "env-plat", V.plat, sizeof V.plat, .framed = true, .placeholder = "ycode://platform/\xe2\x80\xa6");
+                    const char *use = ui_platform_field(ui, "env-plat", V.plat, sizeof V.plat, true);   /* (views/platfield.c) */
+                    if (use) { ui_env_add_platform(use); V.plat[0] = 0; }   /* kept now: EV_ENVS brings it back, "known" then */
                 }
                 kit_text(ui, TR(env_connect_name), .small = true, .tone = KIT_TONE_DIM);
                 kit_input(ui, "env-pname", V.name, sizeof V.name, .framed = true, .placeholder = TR(env_connect_name_hint));
                 V.focus = false;
             }
-            bool can = number && (known || V.plat[0]) && (link || V.ppass[0]);
+            bool platok = !strncmp(V.plat, "ycode://platform/", 17) || V.plat[0] == '{';   /* (an address: looked up first, by the field) */
+            bool can = number && (known || platok) && (link || V.ppass[0]);
             kit_dialog_footer(ui) {
                 if (kit_button(ui, "cancel", TR(common_cancel), KIT_BUTTON_NEUTRAL, true)) V.connect = false;
                 if (kit_button(ui, "go", TR(env_connect_go), KIT_BUTTON_PRIMARY, can)) {
-                    if (V.plat[0]) ui_env_add_platform(V.plat);   /* (kept first: the environment's link needs it) */
+                    if (platok) ui_env_add_platform(V.plat);   /* (kept first: the environment's link needs it) */
                     if (link && known) ui_env_pair_link(V.pair, V.name);
                     else V.pending = true;   /* its platform comes back with EV_ENVS: added then (ui_env_dialogs) */
                     if (!V.pending) { memset(V.ppass, 0, sizeof V.ppass); V.pair[0] = 0; }

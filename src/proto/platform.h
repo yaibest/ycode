@@ -31,6 +31,12 @@ typedef struct {
 /* JSON or a "ycode://platform/..." link: false and *why (a fixed English reason) when it is not one */
 bool yc_platform_parse(const char *text, size_t n, yc_platform *out, const char **why);
 void yc_platform_free(yc_platform *p);
+/* the official platform's config the build ships (-DYCODE_OFFICIAL_PLATFORM; its JSON or its link), the default a
+ * window offers when none is set; NULL when the build has none (*n its bytes) */
+const char *yc_official_platform(size_t *n);
+/* a platform's address as typed ("plat.example.com", "https://h:port/any"): its config's URL,
+ * <scheme>://<host[:port]>/.well-known/ycode-platform.json (https when none given); false when it is not one */
+bool yc_platform_address(const char *in, char *out, size_t cap);
 /* base64url (or base64) without padding needed: false when not; *n the bytes (at most cap) */
 bool yc_b64url_decode(const char *s, size_t len, uint8_t *out, size_t cap, size_t *n);
 

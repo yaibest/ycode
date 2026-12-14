@@ -529,6 +529,17 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             ph = 31; at = yc_now();
         } else if (ph == 31 && yc_now() - at > 6) { shot("remote-page-claimed"); ph = 32; }
         else if (ph == 32 && !S.shot_pending) { ph = 999; next(51); }
+        else if (ph == 2 && !S.shot_pending && getenv("YCODE_SELFTEST_PLATFIELD")) {   /* a platform by its address (views/platfield.c) */
+            ui_platform_test_lookup("remote-platform-link", getenv("YCODE_SELFTEST_PLATFIELD"));
+            ph = 61; at = yc_now();
+        } else if (ph == 61 && (M.platfetch_seq || yc_now() - at > 25)) { ph = 62; at = yc_now(); }
+        else if (ph == 62 && yc_now() - at > 0.5) {   /* (its answer drawn) */
+            bool changed = M.platfetch_info && strstr(M.platfetch_info, "\"changed\":true");
+            fprintf(stderr, "selftest: platfield config=%d changed=%d error=%s info=%s\n", M.platfetch_config != NULL, changed,
+                    M.platfetch_error ? M.platfetch_error : "-", M.platfetch_info ? M.platfetch_info : "-");
+            shot("remote-page-platform");
+            ph = 63;
+        } else if (ph == 63 && !S.shot_pending) { ph = 999; next(M.platfetch_config ? 51 : 99); }
         else if (ph == 2 && !S.shot_pending && !strcmp(getenv("YCODE_SELFTEST_REMOTEPAGE"), "share")) {   /* a share code asked from the page */
             yc_msg *m = yc_msg_new(CMD_REMOTE); m->i1 = YC_REMOTE_SHARE; yc_home_send(m);
             ph = 21; at = yc_now();

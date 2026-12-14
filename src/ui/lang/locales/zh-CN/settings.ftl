@@ -739,7 +739,7 @@ remote-link = 在浏览器里登录
 remote-link-desc = 打开平台的网页：在那里登录并允许这台电脑。也可以贴上平台“添加电脑”页里的认领码。
 remote-link-waiting = 在浏览器里核对码 { $code } 并允许…
 remote-platform-leave = 退出
-remote-platform-add-desc = 贴上平台的链接，就能经它从任何地方连到这台电脑。没有平台时，设备用直连或 SSH。
+remote-platform-add-desc = 经平台从任何地方连到这台电脑：填它的地址（或贴上它的链接）。没有平台时，设备用直连或 SSH。
 remote-platform-use = 使用
 remote-nodes = 中转节点
 remote-nodes-desc = 直连不通时会话经过这里。这台电脑每 10 分钟测一次；你的套餐决定能用哪些。
@@ -774,3 +774,14 @@ remote-share-qr-desc = 同一个链接：用手机扫。看到它的人都能配
 remote-share-copy = 复制链接
 accounts-remote-callback = 这个 agent 跑在远程电脑上：登录页最后回到那台电脑的 localhost:{ $port }，这台电脑的浏览器到不了。把页面最后的地址或代码粘贴到下面，或者改用代码登录。
 mcp-login-remote = 登录页最后回到远程电脑的 localhost:{ $port }，不是这台：在那台电脑的浏览器里打开，或者先转发端口（ssh -L { $port }:localhost:{ $port } 连到它）。
+
+## 平台的输入框（views/platfield.c）
+remote-platform-none = 未设置
+platform-field-hint = 地址（plat.example.com）或链接（ycode://platform/…）
+platform-field-look = 查找
+platform-field-looking = 正在查找…
+platform-field-found = { $name } · 指纹 { $fp }
+platform-field-changed = 这个地址现在给出的是另一个平台
+platform-field-changed-desc = 它的指纹是 { $fp }，这台电脑之前从这个地址拿到的是 { $old }。可能是平台换了密钥，也可能这个服务器不是它：只有平台的运营者说过换了，才用它。
+platform-field-use-anyway = 仍然使用
+platform-field-official = 用官方平台（{ $name } · { $fp }）

@@ -92,3 +92,16 @@ void yc_platform_free(yc_platform *p) {
     free(p->serverlist);
     memset(p, 0, sizeof *p);
 }
+
+/* the address typed: a URL's scheme, host and port kept (its path dropped); none: https */
+bool yc_platform_address(const char *in, char *out, size_t cap) {
+    while (*in == ' ' || *in == '\t') in++;
+    const char *scheme = "https://", *rest = in;
+    if (!strncmp(in, "https://", 8)) rest = in + 8;
+    else if (!strncmp(in, "http://", 7)) { scheme = "http://"; rest = in + 7; }
+    else if (strstr(in, "://")) return false;
+    size_t n = strcspn(rest, "/?# \t\r\n");
+    if (n == 0 || n > 200 || memchr(rest, '@', n) || memchr(rest, '"', n) || memchr(rest, '\\', n)) return false;
+    yc_snprintf(out, cap, "%s%.*s/.well-known/ycode-platform.json", scheme, (int)n, rest);
+    return true;
+}

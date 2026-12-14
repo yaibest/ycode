@@ -147,9 +147,12 @@ void ui_remote_page(cui_ctx *ui) {
                 }
             } else {
                 kit_setting_begin_ex(ui, "remote-platform-add", TR(remote_platform), &(kit_setting_opts){ .description = TR(remote_platform_add_desc) });
-                kit_input(ui, "remote-platform-link", plink, sizeof plink, .framed = true, .placeholder = "ycode://platform/\xe2\x80\xa6");
-                if (kit_button(ui, "remote-platform-use", TR(remote_platform_use), KIT_BUTTON_NEUTRAL, plink[0] != 0)) { home_cmd(CMD_REMOTE, YC_REMOTE_PLATFORM, 0, plink); plink[0] = 0; }
+                kit_text(ui, TR(remote_platform_none), .small = true, .tone = KIT_TONE_MUTED);
                 kit_setting_end(ui);
+                /* its address, link or config (views/platfield.c); the official one offered when the build has it */
+                const char *use = NULL;
+                cui_box(ui, .width = CUI_FILL, .pad_left = KIT_SETTING_INSET, .pad_right = KIT_SETTING_INSET - 6, .pad_bottom = 10) { use = ui_platform_field(ui, "remote-platform-link", plink, sizeof plink, true); }   /* (inset as a setting's row) */
+                if (use) { home_cmd(CMD_REMOTE, YC_REMOTE_PLATFORM, 0, use); plink[0] = 0; }
             }
             char n[16];
             yc_snprintf(n, sizeof n, "%d", remotes);

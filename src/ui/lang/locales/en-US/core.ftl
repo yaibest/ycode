@@ -369,3 +369,7 @@ core-direct-failed = The endpoint did not answer.
 core-direct-cannot = This profile cannot be asked directly (it needs a URL, on Claude Code's or Codex's protocol).
 core-direct-no-model = No model to ask: pick models for this profile first.
 core-direct-no-key = Its key could not be filled in (a variable the login shell does not have).
+core-platform-unreachable = The platform could not be reached at that address.
+core-platform-no-config = Nothing at that address says it is a ycode platform.
+core-platform-bad-config = That address gave a config that is not a platform's.
+core-platform-bad-address = That is not an address (plat.example.com, or https://…).

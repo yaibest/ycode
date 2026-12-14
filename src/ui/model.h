@@ -440,6 +440,8 @@ typedef struct {
     char *remote_key;             /* EV_REMOTE_KEY: the direct key, copied by the settings page and forgotten */
     char *remote_share, *remote_share_error;   /* EV_REMOTE_KEY i1 1: a share code's pairing link, or why not */
     char *remote_link_code;                    /* EV_REMOTE_KEY i1 2: the browser login's code while it waits (i1 3: over) */
+    char *platfetch_config, *platfetch_info, *platfetch_error;   /* EV_REMOTE_KEY i1 4: a platform found by its address (views/platfield.c) */
+    unsigned platfetch_seq;                                      /* each answer */
     int remote_link_over;                      /* i1 3 seen: 1 joined, 2 not (the selftest's) */
     int askpass_seq;              /* ssh's question waiting for the person (EV_ASKPASS), 0 none */
     char *askpass_text;

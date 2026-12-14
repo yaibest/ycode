@@ -147,5 +147,5 @@ env-direct-key = Key
 env-how-platform = Platform
 env-platform-pair = Pairing link, or the host's number
 env-platform-password = The host's pairing password
-env-platform-link = The platform's link (ycode remote platform show on a host, or from whoever runs it)
+env-platform-link = The platform: its address or its link (ycode remote platform show on a host)
 env-cached = showing what was last seen

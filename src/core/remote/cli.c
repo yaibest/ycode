@@ -5,6 +5,9 @@
  *   ycode remote disable             off; the core told (its helper ends)
  *   ycode remote key                 the direct connection's key, for a device's "direct" environment (a secret)
  *   ycode remote platform import <file | ycode://platform/...>   this machine on that platform (its helper started again)
+ *   ycode remote platform set <address | ycode://platform/... | file | official> [--yes]   the same by its address: the core
+ *                                    fetches https://<address>/.well-known/ycode-platform.json; its name and fingerprint are
+ *                                    printed; one that address gave another root before is refused without --yes
  *   ycode remote platform show | clear
  *   ycode remote login <account> <password>    the account that owns this machine on the platform (share codes need it)
  *   ycode remote link                the same by the browser: a page of the platform's printed, allowed there by a logged-in user
@@ -38,8 +41,8 @@ static void on_connect(uv_connect_t *c, int status) {
     uv_write(&T.w, (uv_stream_t *)&T.pipe, &b, 1, on_written);
 }
 
-/* hello, CMD_REMOTE, goodbye, to this machine's core: 0 told, 2 none runs */
-static int tell_core_op(const char *dir, int op) {
+/* hello, CMD_REMOTE (its i1 op, s1), goodbye, to this machine's core: 0 told, 2 none runs */
+static int tell_core_s(const char *dir, int op, const char *s1) {
     char *token = yc_core_token(dir), *endpoint = yc_core_endpoint(dir);
     if (!token) { free(endpoint); return 2; }
     yc_msg *seq[3] = { yc_msg_new(CMD_HELLO), yc_msg_new(CMD_REMOTE), yc_msg_new(CMD_BYE) };
@@ -47,6 +50,7 @@ static int tell_core_op(const char *dir, int op) {
     seq[0]->s1 = token;
     seq[0]->s2 = yc_strdup("remote-cli");
     seq[1]->i1 = op;
+    seq[1]->s1 = s1 ? yc_strdup(s1) : NULL;
     yc_buf all = { 0 };
     for (int i = 0; i < 3; i++) {
         size_t n = 0;
@@ -67,6 +71,7 @@ static int tell_core_op(const char *dir, int op) {
     return T.rc;
 }
 
+static int tell_core_op(const char *dir, int op) { return tell_core_s(dir, op, NULL); }
 static int tell_core(const char *dir) { return tell_core_op(dir, YC_REMOTE_APPLY); }
 
 /* `ycode remote link`: the core asks the platform for a browser login (core/remote/hostlink.c), which it writes to
@@ -149,13 +154,73 @@ static int request(const char *dir, char *json, char *out) {
     return rc;
 }
 
+/* `platform set <address>`: the core fetches it (core/remote/platfetch.c), its answer read from remote/platform-fetch.json
+ * (25 s at most; a core started when none runs); the config malloc'd, NULL when not (said why) */
+static char *fetch_by_address(const char *dir, const char *addr, bool yes, size_t *n) {
+    char url[300];
+    if (!yc_platform_address(addr, url, sizeof url)) { fprintf(stderr, "ycode remote: not a platform's address, link or file: %s\n", addr); return NULL; }
+    char *path = yc_printf("%s/remote/platform-fetch.json", dir);
+    yc_fs_remove(path, NULL);
+    int told = tell_core_s(dir, YC_REMOTE_FETCH, addr);
+    if (told == 2) {   /* no core: one started (as enable does), then told */
+        char *exe = yc_self_exe(), *log = yc_printf("%s/core.log", dir), *err = NULL;
+        if (exe && yc_spawn_core(exe, dir, log, &err))
+            for (int i = 0; i < 50 && (told = tell_core_s(dir, YC_REMOTE_FETCH, addr)) == 2; i++) uv_sleep(200);
+        free(exe); free(log); free(err);
+    }
+    if (told) { fprintf(stderr, "ycode remote: no core runs here and none could be started\n"); free(path); return NULL; }
+    printf("looking up %s ...\n", url);
+    fflush(stdout);
+    char *out = NULL;
+    for (int i = 0; i < 125; i++, uv_sleep(200)) {
+        size_t len = 0;
+        char *text = yc_fs_read(path, YC_PLATFORM_MAX * 2, &len);
+        yyjson_doc *d = text ? yyjson_read(text, len, 0) : NULL;
+        free(text);
+        yyjson_val *o = yyjson_doc_get_root(d);
+        if (!yyjson_is_obj(o)) { yyjson_doc_free(d); continue; }
+        const char *why = yyjson_get_str(yyjson_obj_get(o, "why")), *cfg = yyjson_get_str(yyjson_obj_get(o, "config"));
+        const char *name = yyjson_get_str(yyjson_obj_get(o, "name")), *id = yyjson_get_str(yyjson_obj_get(o, "id")), *old = yyjson_get_str(yyjson_obj_get(o, "old"));
+        if (why || !cfg) fprintf(stderr, "ycode remote: %s\n", why && !strcmp(why, "core-platform-unreachable") ? "the platform could not be reached at that address"
+                                                   : why && !strcmp(why, "core-platform-no-config") ? "nothing at that address says it is a ycode platform"
+                                                   : why && !strcmp(why, "core-platform-bad-address") ? "not an address" : "that address gave a config that is not a platform's");
+        else {
+            printf("platform: %s, fingerprint %s\n", name ? name : "?", id ? id : "?");
+            if (yyjson_get_bool(yyjson_obj_get(o, "changed")) && !yes)
+                fprintf(stderr, "ycode remote: this address gave another platform before (fingerprint %s): a new key on the platform, or a server that is not it.\n"
+                                "ycode remote: not used; run again with --yes if whoever runs the platform said it changed\n", old ? old : "?");
+            else { *n = yyjson_get_len(yyjson_obj_get(o, "config")); out = yc_strndup(cfg, *n); }
+        }
+        yyjson_doc_free(d);
+        yc_fs_remove(path, NULL);
+        free(path);
+        return out;
+    }
+    fprintf(stderr, "ycode remote: no answer from the core\n");
+    free(path);
+    return NULL;
+}
+
 static int platform_cli(const char *dir, int argc, char **argv) {
     const char *op = argc > 3 ? argv[3] : "show";
     char *path = yc_printf("%s/remote/platform.json", dir);
     int rc = 0;
-    if (!strcmp(op, "import") && argc > 4) {
+    bool set = !strcmp(op, "set");
+    if ((!strcmp(op, "import") || set) && argc > 4) {
         size_t n = 0;
-        char *text = !strncmp(argv[4], "ycode://platform/", 17) ? yc_strdup(argv[4]) : yc_fs_read(argv[4], YC_PLATFORM_MAX, &n);
+        bool yes = argc > 5 && !strcmp(argv[5], "--yes");
+        uv_fs_t st;
+        bool file = uv_fs_stat(NULL, &st, argv[4], NULL) == 0;
+        uv_fs_req_cleanup(&st);
+        char *text = NULL;
+        if (!strncmp(argv[4], "ycode://platform/", 17)) text = yc_strdup(argv[4]);
+        else if (set && !strcmp(argv[4], "official")) {
+            const char *c = yc_official_platform(&n);
+            if (!c) fprintf(stderr, "ycode remote: this build has no official platform\n");
+            else text = yc_strndup(c, n);
+        } else if (file || !set) text = yc_fs_read(argv[4], YC_PLATFORM_MAX, &n);
+        else text = fetch_by_address(dir, argv[4], yes, &n);
+        if (set && !text) { free(path); return 2; }
         if (text && !n) n = strlen(text);
         yc_platform p;
         const char *why = NULL;
@@ -260,7 +325,7 @@ int yc_remote_cli(int argc, char **argv) {
         if (!have) { fprintf(stderr, "ycode remote: %s\n", why); rc = 1; }
         else { char hex[65]; yc_psk_hex(c.psk, hex); printf("%s\n", hex); memset(hex, 0, sizeof hex); }
     } else {
-        fprintf(stderr, "usage: ycode remote [status | enable [--port N] [--host ADDR] | disable | key | platform import|show|clear |\n"
+        fprintf(stderr, "usage: ycode remote [status | enable [--port N] [--host ADDR] | disable | key | platform import|set|show|clear |\n"
                         "                     login ACCOUNT PASSWORD | link | claim CODE | relay NODE|auto | pair [--uses N] [--hours H] [--label T] | password TEXT]\n");
         rc = 2;
     }

@@ -52,3 +52,15 @@ void test_link_web_base(void) {
     const char *bad[] = { "", "http://x/sig", "wss://", "wss:///sig", "wss://user@x/sig", "wss://a b/sig", "wss://a\"b/sig", "ftp://x" };
     for (size_t i = 0; i < sizeof bad / sizeof *bad; i++) { yc_link_web_base(bad[i], b, sizeof b); CHECK(b[0] == 0); }
 }
+
+/* a platform's address as typed (proto/platform.c): its config's URL; and the build's official config (none here) */
+void test_platform_address(void) {
+    char u[300];
+    CHECK(yc_platform_address("plat.example.com", u, sizeof u) && !strcmp(u, "https://plat.example.com/.well-known/ycode-platform.json"));
+    CHECK(yc_platform_address("  https://plat.example.com:8443/console/login?x=1", u, sizeof u) && !strcmp(u, "https://plat.example.com:8443/.well-known/ycode-platform.json"));
+    CHECK(yc_platform_address("http://127.0.0.1:18711/", u, sizeof u) && !strcmp(u, "http://127.0.0.1:18711/.well-known/ycode-platform.json"));
+    const char *bad[] = { "", "   ", "ftp://x", "https://", "https://u@x", "a\"b", "a\\b", "ycode://platform/AA" };
+    for (size_t i = 0; i < sizeof bad / sizeof *bad; i++) CHECK(!yc_platform_address(bad[i], u, sizeof u));
+    size_t n = 1;
+    CHECK(yc_official_platform(&n) == NULL && n == 0);
+}

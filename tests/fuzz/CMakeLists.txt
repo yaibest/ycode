@@ -22,7 +22,7 @@ endif()
 # limits made tiny so short inputs reach every boundary
 set(fuzz_core ${YCODE_CORE_SOURCES})
 list(REMOVE_ITEM fuzz_core src/core/agent/acp.c)
-list(TRANSFORM fuzz_core PREPEND ${PROJECT_SOURCE_DIR}/)
+list(TRANSFORM fuzz_core PREPEND ${PROJECT_SOURCE_DIR}/ REGEX "^src/")   # (the generated ones are absolute already)
 if(APPLE)
     set_source_files_properties(${PROJECT_SOURCE_DIR}/src/os/http_mac.m ${PROJECT_SOURCE_DIR}/src/os/wss_mac.m PROPERTIES COMPILE_FLAGS "-fobjc-arc")   # (as in the app)
 endif()
