@@ -39,3 +39,13 @@ void test_claim_code(void) {
     for (size_t i = 0; i < sizeof bad / sizeof *bad; i++) CHECK(!yc_claim_code(bad[i], c));
     CHECK(!yc_claim_code(NULL, c));
 }
+
+/* the platform's web address from its server URL (core/remote/hostcfg.c): the browser login's page is there */
+void test_link_web_base(void) {
+    char b[300];
+    yc_link_web_base("wss://plat.example.com/sig", b, sizeof b); CHECK(!strcmp(b, "https://plat.example.com"));
+    yc_link_web_base("wss://127.0.0.1:18443/sig", b, sizeof b); CHECK(!strcmp(b, "https://127.0.0.1:18443"));
+    yc_link_web_base("ws://127.0.0.1:9000", b, sizeof b); CHECK(!strcmp(b, "http://127.0.0.1:9000"));
+    const char *bad[] = { "", "http://x/sig", "wss://", "wss:///sig", "wss://user@x/sig", "wss://a b/sig", "wss://a\"b/sig", "ftp://x" };
+    for (size_t i = 0; i < sizeof bad / sizeof *bad; i++) { yc_link_web_base(bad[i], b, sizeof b); CHECK(b[0] == 0); }
+}

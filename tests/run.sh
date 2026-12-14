@@ -2850,6 +2850,50 @@ else
         export_dd disable >/dev/null 2>&1
         CP=$(cat "$PL/data/run/core.pid" 2>/dev/null); [ -n "$CP" ] && kill "$CP" 2>/dev/null
         kill $PSV 2>/dev/null
+        # adding a computer to an account (remote.md "在浏览器里登录", "认领码"): a platform of its own over plain http (this
+        # computer only: core/net takes http just here), two hosts. The first by the browser: its settings page asks, the
+        # selftest says the page instead of opening it, the user allows it by the platform's API; the second by a claim code
+        # from the API, on the same machine with hardware of its own (YCODE_NPF_HW_INFO: else the platform takes it for a
+        # clone of the first). Shots remote-page-link, remote-page-linked
+        PL2="$WORK/plat2" && rm -rf "$PL2" && mkdir -p "$PL2/pd" "$PL2/h1" "$PL2/h2" "$PL2/proj"
+        QP=$((PP + 3)); QU=$((PU + 3)); QB="http://127.0.0.1:$QP"
+        "$PBIN" init --data "$PL2/pd" --public 127.0.0.1 --port $QP --udp-port $QU --name "Link platform" --no-tls >/dev/null 2>&1
+        "$PBIN" account add --data "$PL2/pd" --login me@example.com --password secret123 --name Me >/dev/null 2>&1
+        "$PBIN" config --data "$PL2/pd" > "$PL2/config.json" 2>/dev/null
+        "$PBIN" serve --data "$PL2/pd" --listen 127.0.0.1:$QP --public 127.0.0.1 --port $QP --udp-port $QU --no-tls > "$PL2/serve.log" 2>&1 &
+        PSV2=$!
+        (cd "$PL2/proj" && echo hi > README.md && git init -q && git add . && git -c user.email=t@t -c user.name=t commit -qm init)
+        printf '[{"id":"mock","name":"Mock agent","command":"%s","args":["-I","%s/tests/mock_acp.py"]}]' "$PY" "$ROOTW" > "$PL2/h1/agents.json"
+        h1() { env YCODE_DATA_DIR="$PL2/h1" "$BIN" remote "$@"; }
+        h2() { env YCODE_DATA_DIR="$PL2/h2" YCODE_NPF_HW_INFO="second-board|second-disk|second-nic" YCODE_NPF_SERIAL=second-host "$BIN" remote "$@"; }
+        st_of() { cat "$PL2/$1/remote/host-status.json" 2>/dev/null; }
+        sleep 1
+        h1 platform import "$PL2/config.json" >/dev/null 2>&1; h1 enable --port $((QP + 2000)) >/dev/null 2>&1
+        for i in $(seq 1 60); do st_of h1 | grep -q '"number":"[1-9]' && st_of h1 | grep -q '"online":true' && break; sleep 0.5; done
+        ( env YCODE_LINK=socket YCODE_CORE_LINGER=3 YCODE_AGENT=mock YCODE_SELFTEST="$PL2/proj" YCODE_DATA_DIR="$PL2/h1" YCODE_SHOT_DIR="$WORK/shots" \
+              YCODE_SELFTEST_REMOTEPAGE=1 YCODE_SELFTEST_LINK=1 "$BIN" > "$PL2/link.out" 2>&1 ) &
+        SELP=$!
+        LCODE=""
+        for i in $(seq 1 120); do LCODE=$(grep -o 'selftest: link url=[^ ]* code=[A-Z0-9-]*' "$PL2/link.out" 2>/dev/null | sed 's/.*code=//'); [ -n "$LCODE" ] && break; sleep 0.5; done
+        CS=$(curl -s -c "$PL2/jar" -H 'Content-Type: application/json' -d '{"login":"me@example.com","password":"secret123"}' "$QB/api/login" | "$PY" -c 'import json,sys; print(json.load(sys.stdin).get("csrf",""))' 2>/dev/null)
+        LSHOW=$(curl -s -b "$PL2/jar" "$QB/api/account/link/$LCODE")
+        curl -s -b "$PL2/jar" -H 'Content-Type: application/json' -H "X-CSRF: $CS" -H "Origin: $QB" -d '{"approve":true}' "$QB/api/account/link/$LCODE" >/dev/null
+        wait $SELP
+        for i in $(seq 1 20); do st_of h1 | grep -q '"owner":"[1-9]' && break; sleep 0.5; done
+        if [ -n "$LCODE" ] && grep -q '"user_code"' <<<"$LSHOW" && grep -q "selftest: link over=1" "$PL2/link.out" && grep -q "selftest: passed" "$PL2/link.out" && st_of h1 | grep -q '"owner":"[1-9]'
+        then echo "ok    remote: a computer added to an account by the browser (the page allowed, its claim code taken)"
+        else echo "FAIL  remote: the browser login (code $LCODE)"; grep "selftest\|link" "$PL2/link.out" | tail -3; st_of h1; tail -3 "$PL2/h1/remote-host.log" 2>/dev/null; fail=1; fi
+        h2 platform import "$PL2/config.json" >/dev/null 2>&1; h2 enable --port $((QP + 2001)) >/dev/null 2>&1
+        for i in $(seq 1 60); do st_of h2 | grep -q '"number":"[1-9]' && st_of h2 | grep -q '"online":true' && break; sleep 0.5; done
+        CCODE=$(curl -s -b "$PL2/jar" -H 'Content-Type: application/json' -H "X-CSRF: $CS" -H "Origin: $QB" -d '{}' "$QB/api/account/claims" | "$PY" -c 'import json,sys; print(json.load(sys.stdin).get("code",""))' 2>/dev/null)
+        h2 claim "$(tr 'A-Z' 'a-z' <<<"$CCODE" | tr -d -)" >/dev/null 2>&1
+        for i in $(seq 1 20); do st_of h2 | grep -q '"owner":"[1-9]' && break; sleep 0.5; done
+        N1=$(st_of h1 | grep -o '"number":"[0-9]*"'); N2=$(st_of h2 | grep -o '"number":"[0-9]*"')
+        if [ -n "$CCODE" ] && st_of h2 | grep -q '"owner":"[1-9]' && [ -n "$N2" ] && [ "$N1" != "$N2" ] && [ ! -f "$PL2/h2/remote/host-account.json" ]
+        then echo "ok    remote: a second host on this machine (hardware of its own) added by a claim code"
+        else echo "FAIL  remote: the claim code on a second host ($CCODE; $N1 $N2)"; st_of h2; tail -3 "$PL2/h2/remote-host.log" 2>/dev/null; fail=1; fi
+        for h in h1 h2; do env YCODE_DATA_DIR="$PL2/$h" "$BIN" remote disable >/dev/null 2>&1; CP=$(cat "$PL2/$h/run/core.pid" 2>/dev/null); [ -n "$CP" ] && kill "$CP" 2>/dev/null; done
+        kill $PSV2 2>/dev/null
     else echo "skip  remote: through the platform (no ycode-platform binary: YCODE_PLATFORM_BIN)"; fi
 fi
 

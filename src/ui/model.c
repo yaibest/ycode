@@ -1977,6 +1977,12 @@ void model_apply(yc_msg *m) {
     case EV_ENVS: platforms_read(m->s2); envs_read(m->s1); break;
     case EV_REMOTE_KEY:   /* batch 9: remoteview.c copies the key, shows the share code's link */
         if (m->i1 == 1) { yc_replace(&M.remote_share, m->s1); yc_replace(&M.remote_share_error, m->s2); }
+        else if (m->i1 == 2) {   /* the browser login's page: opened here (the selftest only says it) */
+            yc_replace(&M.remote_link_code, m->s3);
+            M.remote_link_over = 0;
+            if (getenv("YCODE_SELFTEST_LINK")) fprintf(stderr, "selftest: link url=%s code=%s\n", m->s1 ? m->s1 : "-", m->s3 ? m->s3 : "-");
+            else ui_open_url(m->s1);
+        } else if (m->i1 == 3) { yc_replace(&M.remote_link_code, NULL); M.remote_link_over = m->s2 ? 2 : 1; }
         else yc_replace(&M.remote_key, m->s1);
         break;
     case EV_ENV_CACHE: ui_env_cache_arrived(m->s1, m->blob, m->nblob); break;

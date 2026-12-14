@@ -102,6 +102,7 @@ int main(void) {
     RUN(test_chan);
     RUN(test_platform);
     RUN(test_claim_code);
+    RUN(test_link_web_base);
     RUN(test_brandfill);
     RUN(test_items);
     RUN(test_res);

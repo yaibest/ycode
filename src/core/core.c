@@ -2222,7 +2222,8 @@ static void handle(yc_msg *m) {
         else yc_envs_command(m->i1, m->s1, m->s2, m->s3);
         break;
     case CMD_REMOTE:
-        if (m->i1 == YC_REMOTE_SHARE || m->i1 == YC_REMOTE_PLATFORM || m->i1 == YC_REMOTE_CLAIM) yc_remote_host_text(m->i1, m->s1);
+        if (m->i1 == YC_REMOTE_LINK) yc_remote_host_link();
+        else if (m->i1 == YC_REMOTE_SHARE || m->i1 == YC_REMOTE_PLATFORM || m->i1 == YC_REMOTE_CLAIM) yc_remote_host_text(m->i1, m->s1);
         else yc_remote_host_command(m->i1, m->i2);
         break;
     case CMD_DEVICE: yc_devices_command(m->i1, m->s1, m->i2); break;   /* `ycode remote enable / disable`: host.json changed */

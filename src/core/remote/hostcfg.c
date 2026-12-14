@@ -95,3 +95,15 @@ bool yc_host_claim_write(const char *data_dir, const char *code) {
     free(dir); free(path); free(json);
     return ok;
 }
+
+void yc_link_web_base(const char *server_url, char *out, size_t cap) {
+    out[0] = 0;
+    const char *rest = NULL, *scheme = NULL;
+    if (!strncmp(server_url, "wss://", 6)) { scheme = "https://"; rest = server_url + 6; }
+    else if (!strncmp(server_url, "ws://", 5)) { scheme = "http://"; rest = server_url + 5; }
+    else if (!strncmp(server_url, "https://", 8)) { scheme = "https://"; rest = server_url + 8; }
+    if (!rest) return;
+    size_t n = strcspn(rest, "/?#");
+    if (n == 0 || memchr(rest, '@', n) || strpbrk(rest, "\"\\ ") ) return;
+    yc_snprintf(out, cap, "%s%.*s", scheme, (int)n, rest);
+}

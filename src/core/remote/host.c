@@ -564,6 +564,10 @@ int yc_remote_host_main(void) {
         su.model_cred = PL.p.model_cred;
         su.model = "ycode";
         su.machine_peers = 1;   /* devices without accounts: let in by their key once paired */
+        /* tests and demos: another host on this machine (the platform takes the same hardware with a new key for a
+         * clone: libnpf's own rule, right for real use); "a|b|c" and a serial of its own */
+        su.hw_info = getenv("YCODE_NPF_HW_INFO");
+        su.serial = getenv("YCODE_NPF_SERIAL");
     }
     npf_options o;
     npf_options_init(&o);

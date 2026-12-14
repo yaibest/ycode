@@ -7,6 +7,7 @@
  *   ycode remote platform import <file | ycode://platform/...>   this machine on that platform (its helper started again)
  *   ycode remote platform show | clear
  *   ycode remote login <account> <password>    the account that owns this machine on the platform (share codes need it)
+ *   ycode remote link                the same by the browser: a page of the platform's printed, allowed there by a logged-in user
  *   ycode remote claim <code>        the same by a claim code from the platform's "add a computer" page (XXXX-XXXX-XXXX)
  *   ycode remote pair [--uses N] [--hours H] [--label TEXT]   a share code: "ycode://pair/<platform>/<number>/<code>"
  *   ycode remote password <text>     the pairing password (8 to 127 bytes): a device pairs with the number and it
@@ -23,6 +24,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <uv.h>
+#include <yyjson.h>
 
 static struct { uv_pipe_t pipe; uv_connect_t conn; uv_write_t w; char *bytes; size_t n; int rc; } T;
 
@@ -36,13 +38,14 @@ static void on_connect(uv_connect_t *c, int status) {
 }
 
 /* hello, CMD_REMOTE, goodbye, to this machine's core: 0 told, 2 none runs */
-static int tell_core(const char *dir) {
+static int tell_core_op(const char *dir, int op) {
     char *token = yc_core_token(dir), *endpoint = yc_core_endpoint(dir);
     if (!token) { free(endpoint); return 2; }
     yc_msg *seq[3] = { yc_msg_new(CMD_HELLO), yc_msg_new(CMD_REMOTE), yc_msg_new(CMD_BYE) };
     seq[0]->i1 = YC_PROTO_VERSION;
     seq[0]->s1 = token;
     seq[0]->s2 = yc_strdup("remote-cli");
+    seq[1]->i1 = op;
     yc_buf all = { 0 };
     for (int i = 0; i < 3; i++) {
         size_t n = 0;
@@ -61,6 +64,46 @@ static int tell_core(const char *dir) {
     yc_buf_free(&all);
     free(endpoint);
     return T.rc;
+}
+
+static int tell_core(const char *dir) { return tell_core_op(dir, YC_REMOTE_APPLY); }
+
+/* `ycode remote link`: the core asks the platform for a browser login (core/remote/hostlink.c), which it writes to
+ * remote/link.json; this prints the page and the code and waits for the answer (15 minutes at most) */
+static int link_cli(const char *dir) {
+    char *path = yc_printf("%s/remote/link.json", dir);
+    yc_fs_remove(path, NULL);
+    if (tell_core_op(dir, YC_REMOTE_LINK) != 0) { fprintf(stderr, "ycode remote: no core runs here: ycode remote enable first\n"); free(path); return 1; }
+    int rc = 1;
+    bool shown = false;
+    for (int i = 0; i < 15 * 60 * 5; i++) {   /* every 200 ms */
+        size_t n = 0;
+        char *text = yc_fs_read(path, 8192, &n);
+        yyjson_doc *d = text ? yyjson_read(text, n, 0) : NULL;
+        yyjson_val *o = yyjson_doc_get_root(d);
+        const char *st = yyjson_get_str(yyjson_obj_get(o, "state")), *url = yyjson_get_str(yyjson_obj_get(o, "url"));
+        const char *code = yyjson_get_str(yyjson_obj_get(o, "code")), *login = yyjson_get_str(yyjson_obj_get(o, "login"));
+        const char *why = yyjson_get_str(yyjson_obj_get(o, "why"));
+        bool done = false;
+        if (st && !strcmp(st, "waiting") && !shown && url) {
+            printf("Open this page in a browser (on any device), log in, and allow this computer:\n\n  %s\n\nThe page shows the code %s.\n", url, code ? code : "?");
+            fflush(stdout);
+            shown = true;
+        } else if (st && !strcmp(st, "approved")) { printf("remote: this computer joins %s's account (see ycode remote status)\n", login && *login ? login : "the"); rc = 0; done = true; }
+        else if (st && strcmp(st, "waiting") && strcmp(st, "starting")) {
+            const char *say = !strcmp(st, "denied") ? "denied on the platform's page" : !strcmp(st, "expired") ? "expired (10 minutes): run it again"
+                            : why && !strcmp(why, "core-link-no-platform") ? "no platform: ycode remote platform import first"
+                            : why && !strcmp(why, "core-link-rate") ? "too many from here: wait a few minutes" : "the platform did not answer";
+            fprintf(stderr, "ycode remote: the browser login: %s\n", say);
+            done = true;
+        }
+        yyjson_doc_free(d);
+        free(text);
+        if (done) break;
+        uv_sleep(200);
+    }
+    free(path);
+    return rc;
 }
 
 /* a file of remote/ only its owner reads, from a format (strings with no quote or backslash: refused) */
@@ -180,6 +223,8 @@ int yc_remote_cli(int argc, char **argv) {
     } else if (!strcmp(what, "login") && argc >= 5) {
         rc = write_private(dir, "remote/host-account.json", "{\"login\":\"%s\",\"password\":\"%s\"}", argv[3], argv[4]);
         if (!rc) printf("remote: logging in as %s (see ycode remote status)\n", argv[3]);
+    } else if (!strcmp(what, "link")) {
+        rc = link_cli(dir);
     } else if (!strcmp(what, "claim") && argc >= 4) {
         char code[15];
         if (!yc_claim_code(argv[3], code)) { fprintf(stderr, "ycode remote: not a claim code (XXXX-XXXX-XXXX, from the platform's page)\n"); rc = 2; }
@@ -204,7 +249,7 @@ int yc_remote_cli(int argc, char **argv) {
         else { char hex[65]; yc_psk_hex(c.psk, hex); printf("%s\n", hex); memset(hex, 0, sizeof hex); }
     } else {
         fprintf(stderr, "usage: ycode remote [status | enable [--port N] [--host ADDR] | disable | key | platform import|show|clear |\n"
-                        "                     login ACCOUNT PASSWORD | claim CODE | pair [--uses N] [--hours H] [--label T] | password TEXT]\n");
+                        "                     login ACCOUNT PASSWORD | link | claim CODE | pair [--uses N] [--hours H] [--label T] | password TEXT]\n");
         rc = 2;
     }
     memset(&c, 0, sizeof c);

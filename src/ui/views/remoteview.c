@@ -81,8 +81,13 @@ void ui_remote_page(cui_ctx *ui) {
                 if (kit_link(ui, "remote-platform-clear", TR(remote_platform_leave))) home_cmd(CMD_REMOTE, YC_REMOTE_PLATFORM, 0, NULL);
                 kit_setting_end(ui);
                 static char claim[64];
-                if (!(owner && strcmp(owner, "0"))) {   /* in no account yet: a claim code from the platform's page adds it */
-                    kit_setting_begin_ex(ui, "remote-claim", TR(remote_claim), &(kit_setting_opts){ .description = TR(remote_claim_desc) });
+                if (!(owner && strcmp(owner, "0"))) {   /* in no account yet: the browser, or a claim code from the platform's page */
+                    char wait[200];
+                    if (M.remote_link_code) TRF(wait, sizeof wait, remote_link_waiting, TS("code", M.remote_link_code));
+                    kit_setting_begin_ex(ui, "remote-link", TR(remote_claim), &(kit_setting_opts){ .description = M.remote_link_code ? wait : TR(remote_link_desc) });
+                    if (kit_button(ui, "remote-link-go", TR(remote_link), KIT_BUTTON_PRIMARY, online)) home_cmd(CMD_REMOTE, YC_REMOTE_LINK, 0, NULL);
+                    kit_setting_end(ui);
+                    kit_setting_begin_ex(ui, "remote-claim", TR(remote_claim_code), &(kit_setting_opts){ 0 });
                     kit_input(ui, "remote-claim-code", claim, sizeof claim, .framed = true, .placeholder = "XXXX-XXXX-XXXX");
                     if (kit_button(ui, "remote-claim-use", TR(remote_claim_use), KIT_BUTTON_NEUTRAL, claim[0] != 0 && online)) { home_cmd(CMD_REMOTE, YC_REMOTE_CLAIM, 0, claim); claim[0] = 0; }
                     kit_setting_end(ui);

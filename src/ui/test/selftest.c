@@ -501,6 +501,15 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
         if (!at) at = yc_now();
         if (ph == 0 && yc_now() - at > 1.0) { ui_settings_open(SET_PAGE_REMOTE); ph = 1; at = yc_now(); }
         else if (ph == 1 && yc_now() - at > 1.5) { shot("remote-page"); ph = 2; }
+        else if (ph == 2 && !S.shot_pending && getenv("YCODE_SELFTEST_LINK")) {   /* the browser login: tests/run.sh allows it by the API */
+            yc_msg *m = yc_msg_new(CMD_REMOTE); m->i1 = YC_REMOTE_LINK; yc_home_send(m);
+            ph = 41; at = yc_now();
+        } else if (ph == 41 && M.remote_link_code) { shot("remote-page-link"); ph = 42; at = yc_now(); }
+        else if ((ph == 41 || ph == 42) && !S.shot_pending && (M.remote_link_over || yc_now() - at > 90)) { ph = 43; at = yc_now(); }
+        else if (ph == 43 && yc_now() - at > 4) {   /* (the helper logs in within a second or two; RK_REMOTE every 2 s) */
+            fprintf(stderr, "selftest: link over=%d\n", M.remote_link_over);
+            shot("remote-page-linked"); ph = 44;
+        } else if (ph == 44 && !S.shot_pending) { int ok = M.remote_link_over == 1; ph = 999; next(ok ? 51 : 99); }
         else if (ph == 2 && !S.shot_pending && getenv("YCODE_SELFTEST_CLAIM")) {   /* a claim code from the platform's page, as the field sends it */
             yc_msg *m = yc_msg_new(CMD_REMOTE); m->i1 = YC_REMOTE_CLAIM; m->s1 = yc_strdup(getenv("YCODE_SELFTEST_CLAIM")); yc_home_send(m);
             ph = 31; at = yc_now();

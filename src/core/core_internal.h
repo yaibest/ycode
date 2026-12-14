@@ -53,6 +53,7 @@
  *     host.c          `ycode --remote-host`: the helper process, libnpf's; a device's service, a connection to the core
  *     hostcfg.c       remote/host.json: on or off, the direct listener, its key
  *     hostrun.c       the helper started, watched, started again (3 a minute at most); RK_REMOTE, CMD_REMOTE
+ *     hostlink.c      this host to an account by the browser: a link asked of the platform, polled, its claim code written
  *     devices.c       the devices that came remotely (remote/devices.json): RK_DEVICES, CMD_DEVICE (grade, revoke)
  *     envs.c          the environments this computer knows (remote/environments.json), EV_ENVS, CMD_ENV, their window states
  *   mcp/              ycode's MCP service for the agents it runs
@@ -1086,6 +1087,7 @@ void yc_clients_device_drop(const char *key);
 int yc_clients_remote_count(void);
 void yc_remote_host_command(int op, int port);   /* CMD_REMOTE */
 void yc_remote_host_text(int op, const char *s1);   /* CMD_REMOTE SHARE, PLATFORM, CLAIM */
+void yc_remote_host_link(void);                     /* CMD_REMOTE LINK: this host to an account by the browser (remote/hostlink.c) */
 void yc_remote_direct_key_to(uint32_t client);      /* EV_DIRECT_KEY to a "full" device of the platform */
 void yc_remote_rotate_key(void);                    /* a device revoked: a new direct key */
 void yc_remote_host_init(void);            /* remote/hostrun.c: a core of its own process: remote/host.json read, its helper started */

@@ -439,6 +439,8 @@ typedef struct {
     bool env_cached;              /* the remote environment shown is its display cache until its core greets the window */        /* this computer's core's machine id (its EV_HELLO) */
     char *remote_key;             /* EV_REMOTE_KEY: the direct key, copied by the settings page and forgotten */
     char *remote_share, *remote_share_error;   /* EV_REMOTE_KEY i1 1: a share code's pairing link, or why not */
+    char *remote_link_code;                    /* EV_REMOTE_KEY i1 2: the browser login's code while it waits (i1 3: over) */
+    int remote_link_over;                      /* i1 3 seen: 1 joined, 2 not (the selftest's) */
     int askpass_seq;              /* ssh's question waiting for the person (EV_ASKPASS), 0 none */
     char *askpass_text;
     /* batch 9: the core this window's current link reaches (EV_HELLO's s1) */
