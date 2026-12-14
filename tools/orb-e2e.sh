@@ -202,6 +202,13 @@ if [[ " $parts " == *" platform "* ]]; then
     if grep -q "relay server running: joined" "$R/install-relay.out" && grep -q "as $RELAY_IP" "$R/install-relay.out"
     then ok "a relay server installed by the console's line from the platform (its address found: $RELAY_IP)"
     else bad "the relay server's install"; tail -5 "$R/install-relay.out"; fi
+    # the install command again (a new token): the node let go, installed again by the new line, joined again
+    NID=$(curl -s --cacert "$R/ca.pem" -b "$R/admin.jar" "$PB/api/admin/nodes" | python3 -c 'import json,sys; print([n["id"] for n in json.load(sys.stdin)["nodes"] if n["name"]=="e2e-relay"][0])' 2>/dev/null)
+    LINUX2=$(api "$R/admin.jar" "$AC" "/admin/nodes/$NID/token" '{}' | python3 -c 'import json,sys; print(json.load(sys.stdin).get("linux",""))')
+    root relay sh -c "$LINUX2" > "$R/install-relay2.out" 2>&1
+    if [ -n "$LINUX2" ] && [ "$LINUX2" != "$LINUX" ] && grep -q "relay server running: joined" "$R/install-relay2.out"
+    then ok "the relay server's install command again: a new token, installed over the old one, joined again"
+    else bad "the install command again ($NID)"; tail -5 "$R/install-relay2.out"; fi
     # the NAT: namespace nat1 (10.77.0.2) behind the host's eth0 with masquerading; nothing routes back to it
     root host sh -c 'ip netns add nat1 && ip link add veth-out type veth peer name veth-in && ip link set veth-in netns nat1 \
         && ip addr add 10.77.0.1/24 dev veth-out && ip link set veth-out up \

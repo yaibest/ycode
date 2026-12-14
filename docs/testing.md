@@ -262,6 +262,7 @@ Codex 每在一个新文件夹开线程，会自己往 `~/.codex/config.toml` �
 | 直连断网 | 主机的 eth0 上丢掉这个 UDP 端口 40 s（25 s 正卡在会话超时的边上，有时不断）：会话超时，网络回来后自己再连上 |
 | 平台的一键安装 | 这台 Mac 用平台仓库的 `deploy/build-release.sh` 做一个发布（这次运行生成的 Ed25519 密钥签 `SHA256SUMS`），用 `python3 -m http.server` 在 `host.orb.internal` 上给出去；平台那台虚拟机 `curl …/install.sh \| sh -s -- --public … --cert … --key … --admin …`：装成 systemd 服务、第一个管理员（口令从安装输出里取）。证书是这次生成的 CA 签的（主机和中转服务器信任这个 CA，就像真域名的证书：Linux 上 `core/net` 是 curl） |
 | 改过的发布被拒 | 同一个发布里换掉 arm64 的程序、重算 `SHA256SUMS`、留着原来的签名：安装脚本说签名对不上，什么都没装 |
+| 重新生成安装命令 | 控制台接口给加入了的中转服务器重新生成：新的 Linux 那一行和原来不同，在同一台机器上跑：装在原来的服务上、再次加入 |
 | 中转服务器的一键安装 | 控制台接口加一个中转服务器，返回的 Linux 那一行（从平台自己取脚本和程序，公网地址经 `/api/whoami`）在另一台虚拟机上跑：`ycode-relay` 服务加入平台 |
 | 容器 | 这台 Mac 的 Docker（OrbStack 的）：`docker build` 平台仓库、`YCP_PUBLIC`/`YCP_DEV_TLS`/`YCP_ADMIN` 起一个容器，第一次启动日志里有管理员口令、能登录，重启后不再造管理员；容器、它自己的卷和镜像删掉 |
 | NAT 后的主机，浏览器登录 | 主机里的网络命名空间 `nat1`（10.77.0.2）经 eth0 做地址转换，什么都回不到它；那里的 core 用自己的硬件（`YCODE_NPF_HW_INFO`）、不经 systemd（`YCODE_NO_SYSTEMD_RUN`，否则 core 跑到命名空间外面）。`ycoded remote link` 打印网页，脚本用平台的接口以用户身份允许 |
