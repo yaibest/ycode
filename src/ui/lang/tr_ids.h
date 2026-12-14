@@ -1553,6 +1553,8 @@ enum {
     TR_remote_share_copy,
     TR_remote_share_desc,
     TR_remote_share_new,
+    TR_remote_share_qr,
+    TR_remote_share_qr_desc,
     TR_remote_share_waiting,
     TR_remote_state,
     TR_remote_state_gave_up,

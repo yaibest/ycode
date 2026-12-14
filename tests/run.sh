@@ -2815,6 +2815,15 @@ else
            && grep -q '"number":"[1-9]' "$PL/data/remote/host-status.json"
         then echo "ok    remote: through the platform (enrolled, owned, a share code paired, the relay)"
         else echo "FAIL  remote: through the platform (link $LINK)"; cat "$PL/data/remote/host-status.json" 2>/dev/null; tail -3 "$PL/data/remote-host.log"; fail=1; fi
+        # the settings page's share code on that host (owned, online): its link, and the same link as a QR code (decoded
+        # from the shot when python has OpenCV)
+        printf '[{"id":"mock","name":"Mock agent","command":"%s","args":["-I","%s/tests/mock_acp.py"]}]' "$PY" "$ROOTW" > "$PL/data/agents.json"
+        out=$(env YCODE_LINK=socket YCODE_CORE_LINGER=3 YCODE_AGENT=mock YCODE_SELFTEST="$PL/proj" YCODE_DATA_DIR="$PL/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_WINDOW=1100x1400 YCODE_SELFTEST_REMOTEPAGE=share "$BIN" 2>&1)
+        QLINK=$(grep -o 'remote share link=ycode://pair/[^ ]*' <<<"$out" | sed 's/.*link=//')
+        QDEC=$("$PY" -I -c 'import cv2,sys; print(cv2.QRCodeDetector().detectAndDecode(cv2.imread(sys.argv[1]))[0])' "$WORK/shots/remote-page-share.png" 2>/dev/null || echo "-")
+        if grep -q "selftest: passed" <<<"$out" && [ -n "$QLINK" ] && { [ "$QDEC" = "-" ] || [ "$QDEC" = "$QLINK" ]; }
+        then echo "ok    remote: a share code from the settings page, its QR code the same link ($( [ "$QDEC" = "-" ] && echo "not decoded: no OpenCV" || echo decoded))"
+        else echo "FAIL  remote: the settings page's share code ($QLINK / $QDEC)"; grep "selftest" <<<"$out" | tail -3; keep_out $LINENO; fail=1; fi
         # offline direct (remote.md): the device kept the host's direct key; the platform stopped, the same environment is
         # reached on it after FALLBACK_AFTER
         kill $PSV 2>/dev/null; sleep 1

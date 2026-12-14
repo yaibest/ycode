@@ -17,6 +17,47 @@
 #include <string.h>
 #include <time.h>
 #include <yyjson.h>
+#include <qrcodegen.h>
+
+/* the share code's pairing link as a QR code (plan 09 "待做": a phone scans it): encoded once a link, the modules kept
+ * here (the link is a secret: it goes when the next one comes or the page drops it); drawn black on white with the
+ * standard quiet zone of 4 modules, dark runs as one rectangle each, whatever the theme (a scanner wants contrast) */
+static struct { char text[512]; uint8_t code[qrcodegen_BUFFER_LEN_MAX]; bool ok; } QR;
+
+static bool qr_for(const char *text) {
+    if (!text || !*text || strlen(text) >= sizeof QR.text) return false;
+    if (strcmp(QR.text, text)) {
+        static uint8_t tmp[qrcodegen_BUFFER_LEN_MAX];
+        yc_snprintf(QR.text, sizeof QR.text, "%s", text);
+        QR.ok = qrcodegen_encodeText(text, tmp, QR.code, qrcodegen_Ecc_MEDIUM, qrcodegen_VERSION_MIN, qrcodegen_VERSION_MAX, qrcodegen_Mask_AUTO, true);
+        memset(tmp, 0, sizeof tmp);
+    }
+    return QR.ok;
+}
+
+static void paint_qr(cui_ctx *ui, cui_rect r, void *user) {
+    (void)user;
+    if (!QR.ok) return;
+    int n = qrcodegen_getSize(QR.code), all = n + 8;
+    float m = r.w < r.h ? r.w : r.h, cell = (float)(int)(m / (float)all);
+    if (cell < 1) cell = m / (float)all;
+    float x0 = r.x + (r.w - cell * (float)all) / 2, y0 = r.y + (r.h - cell * (float)all) / 2;
+    cui_draw_rect(ui, (cui_rect){ x0, y0, cell * (float)all, cell * (float)all }, CUI_CORNERS(4), (cui_color){ 255, 255, 255, 255 });
+    for (int y = 0; y < n; y++)
+        for (int x = 0; x < n;) {
+            if (!qrcodegen_getModule(QR.code, x, y)) { x++; continue; }
+            int e = x;
+            while (e < n && qrcodegen_getModule(QR.code, e, y)) e++;
+            cui_draw_rect(ui, (cui_rect){ x0 + cell * (float)(x + 4), y0 + cell * (float)(y + 4), cell * (float)(e - x), cell }, CUI_CORNERS(0), (cui_color){ 0, 0, 0, 255 });
+            x = e;
+        }
+}
+
+bool ui_remote_test_qr(const char *text, int *size) {   /* (self test, unit) */
+    if (!qr_for(text)) return false;
+    if (size) *size = qrcodegen_getSize(QR.code);
+    return true;
+}
 
 static void home_cmd(int kind, int i1, int i2, const char *s1) {
     yc_msg *m = yc_msg_new(kind);
@@ -99,6 +140,11 @@ void ui_remote_page(cui_ctx *ui) {
                     home_cmd(CMD_REMOTE, YC_REMOTE_SHARE, 0, NULL);
                 }
                 kit_setting_end(ui);
+                if (M.remote_share && qr_for(M.remote_share)) {   /* the same link, for a phone's camera */
+                    kit_setting_begin_ex(ui, "remote-share-qr", TR(remote_share_qr), &(kit_setting_opts){ .description = TR(remote_share_qr_desc) });
+                    cui_canvas(ui, "remote-share-qr-code", CUI_PX(176), CUI_PX(176), paint_qr, NULL, 0);
+                    kit_setting_end(ui);
+                }
             } else {
                 kit_setting_begin_ex(ui, "remote-platform-add", TR(remote_platform), &(kit_setting_opts){ .description = TR(remote_platform_add_desc) });
                 kit_input(ui, "remote-platform-link", plink, sizeof plink, .framed = true, .placeholder = "ycode://platform/\xe2\x80\xa6");

@@ -25,6 +25,7 @@ PARTS = [
     ("yyjson", "JSON", ["third_party/yyjson/LICENSE"]),
     ("Monocypher", "Ed25519 and BLAKE2b, to check update signatures; used under the BSD-2-Clause license of its dual license",
      ["third_party/monocypher/LICENCE.md"]),
+    ("qrcodegen", "QR codes (the share code's, on the settings page)", ["third_party/qrcodegen/LICENSE"]),
     ("Zstandard (zstd)", "decompression only, for Codex's compressed session files; used under the BSD license of its dual license",
      ["third_party/zstd/LICENSE"]),
     ("SQLite", "database", ["@sqlite"]),

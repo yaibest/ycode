@@ -64,6 +64,11 @@ else()
     target_compile_options(ycode_monocypher PRIVATE -w)
 endif()
 
+# qrcodegen 1.8.0 (third_party/qrcodegen/README.ycode.md, MIT): the share code's QR code on the settings page
+add_library(ycode_qrcodegen STATIC third_party/qrcodegen/qrcodegen.c)
+target_include_directories(ycode_qrcodegen PUBLIC third_party/qrcodegen)
+set_target_properties(ycode_qrcodegen PROPERTIES C_STANDARD 99)
+
 # libnpf 0.9.28 (third_party/libnpf/README.ycode.md; plan 09 step 2): the remote environments reached directly and through
 # the platform. Its AnLiu and mbedTLS are its own; its Monocypher is ours (one copy in the program)
 option(YCODE_NPF "Build the remote by libnpf (direct and through the platform)" ON)
@@ -199,7 +204,7 @@ endif()
 set_target_properties(ycode PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON)
 target_include_directories(ycode PRIVATE src third_party/wuffs third_party/cui/third_party)   # (stb_image_write: media/pngwrite.c)
 target_compile_definitions(ycode PRIVATE YCODE_VERSION_TEXT="${YCODE_VERSION_FULL}" YCODE_COMMIT_TEXT="${YCODE_COMMIT}")
-target_link_libraries(ycode PRIVATE cui::cui uv_a yyjson ycode_sqlite ycode_zstd ycode_monocypher ghostty_vt)
+target_link_libraries(ycode PRIVATE cui::cui uv_a yyjson ycode_sqlite ycode_zstd ycode_monocypher ycode_qrcodegen ghostty_vt)
 if(YCODE_NPF)   # batch 9 step 2: the remote host's helper (core/remote/host.c) and the client's link (ui/link_npf.c)
     target_sources(ycode PRIVATE src/core/remote/host.c src/core/remote/hostprobe.c src/ui/link_npf.c)
     target_link_libraries(ycode PRIVATE npf_common)
