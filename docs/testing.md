@@ -259,7 +259,7 @@ Codex 每在一个新文件夹开线程，会自己往 `~/.codex/config.toml` �
 | SSH | 窗口经真 ssh（OrbStack 的 `~/.orbstack/ssh/config`）连 `ycode-e2e-host@orb`：那边没有这个构建，窗口把 `ycoded-linux-arm64`（`YCODE_YCODED_DIR`）传上去装好；切过去、回本机、再切过去，远程文件和终端（`YCODE_SELFTEST_ENVSWITCH`） |
 | SSH 断开 | 同一个环境再连上（`YCODE_SELFTEST_ENVGO_DROP`：连上后写一个标记文件），脚本在主机上杀掉 bridge；窗口看到断开、自己再连上。OrbStack 的 ssh 不经虚拟机的 eth0，所以断的是会话、不是网络 |
 | 直连 | 主机 `ycoded remote enable`，窗口切到 `direct:<虚拟机 IP>:47391:<密钥>` |
-| 直连断网 | 主机的 eth0 上丢掉这个 UDP 端口 25 s：会话超时，网络回来后自己再连上（约 45 s） |
+| 直连断网 | 主机的 eth0 上丢掉这个 UDP 端口 40 s（25 s 正卡在会话超时的边上，有时不断）：会话超时，网络回来后自己再连上 |
 | 平台的一键安装 | 这台 Mac 用平台仓库的 `deploy/build-release.sh` 做一个发布（这次运行生成的 Ed25519 密钥签 `SHA256SUMS`），用 `python3 -m http.server` 在 `host.orb.internal` 上给出去；平台那台虚拟机 `curl …/install.sh \| sh -s -- --public … --cert … --key … --admin …`：装成 systemd 服务、第一个管理员（口令从安装输出里取）。证书是这次生成的 CA 签的（主机和中转服务器信任这个 CA，就像真域名的证书：Linux 上 `core/net` 是 curl） |
 | 改过的发布被拒 | 同一个发布里换掉 arm64 的程序、重算 `SHA256SUMS`、留着原来的签名：安装脚本说签名对不上，什么都没装 |
 | 中转服务器的一键安装 | 控制台接口加一个中转服务器，返回的 Linux 那一行（从平台自己取脚本和程序，公网地址经 `/api/whoami`）在另一台虚拟机上跑：`ycode-relay` 服务加入平台 |

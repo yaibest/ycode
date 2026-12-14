@@ -70,7 +70,9 @@ if [ ! -x "$C/ycoded" ]; then
         || { echo "FAIL  orb: ycoded for Linux"; on host tail -20 /tmp/build.log; exit 1; }
     mkdir -p "$C" && on host cp /tmp/b/ycoded /tmp/b/ycode_wireclient "$C/"
 fi
-[ "$(on host "$C/ycoded" --version)" = "$NUM" ] || { echo "FAIL  orb: the Linux build's number is not $NUM"; exit 1; }
+LV=""
+for i in $(seq 1 10); do LV=$(on host "$C/ycoded" --version 2>/dev/null); [ "$LV" = "$NUM" ] && break; sleep 1; done   # (a new machine's view of this Mac's folders can lag a moment)
+[ "$LV" = "$NUM" ] || { echo "FAIL  orb: the Linux build's number is $LV, not $NUM"; exit 1; }
 mkdir -p "$R/ycoded-dir" && cp "$C/ycoded" "$R/ycoded-dir/ycoded-linux-arm64"
 LYD="$C/ycoded"; LWC="$C/ycode_wireclient"
 
@@ -140,9 +142,9 @@ if [[ " $parts " == *" direct "* ]]; then
     if grep -q "selftest: passed" "$R/direct.out" && grep -q "$SWITCHED" "$R/direct.out"
     then ok "directly on the LAN (libnpf, no platform)"
     else bad "direct"; grep "selftest" "$R/direct.out" | tail -4; on host tail -3 "$HOME_H/.ycode/remote-host.log"; fi
-    # the network gone for 25 s (the host's UDP port dropped on its eth0): the session times out, comes back
-    drop_test direct.drop "iptables -I INPUT -i eth0 -p udp --dport 47391 -j DROP; sleep 25; iptables -D INPUT -i eth0 -p udp --dport 47391 -j DROP"
-    grep -q "selftest: envgo drop dropped=1 back=1 seconds=[1-9][0-9]" "$R/direct.drop" && ok "direct: the network gone for 25 s, the window connected again by itself ($(grep -o 'drop .*seconds=[0-9.]*' "$R/direct.drop" | grep -o 'seconds=[0-9.]*'))" \
+    # the network gone for 40 s (the host's UDP port dropped on its eth0): the session times out, comes back
+    drop_test direct.drop "iptables -I INPUT -i eth0 -p udp --dport 47391 -j DROP; sleep 40; iptables -D INPUT -i eth0 -p udp --dport 47391 -j DROP"
+    grep -q "selftest: envgo drop dropped=1 back=1 seconds=[1-9][0-9]" "$R/direct.drop" && ok "direct: the network gone for 40 s, the window connected again by itself ($(grep -o 'drop .*seconds=[0-9.]*' "$R/direct.drop" | grep -o 'seconds=[0-9.]*'))" \
         || { bad "direct reconnecting"; grep "selftest: envgo" "$R/direct.drop"; }
     on host "$LYD" remote disable >/dev/null 2>&1
 fi
