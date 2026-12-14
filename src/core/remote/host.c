@@ -578,6 +578,21 @@ int yc_remote_host_main(void) {
     if (npf_resource_put(H.n, &r, err, sizeof err) != NPF_OK) { fprintf(stderr, "ycode host: publishing: %s\n", err); npf_destroy(H.n); free(npf_dir); return 2; }
     if (npf_start(H.n) != NPF_OK) { fprintf(stderr, "ycode host: libnpf did not start\n"); npf_destroy(H.n); free(npf_dir); return 2; }
     fprintf(stderr, "ycode host: listening for direct connections on %s:%d\n", cfg.direct_host[0] ? cfg.direct_host : "*", cfg.direct_port);
+    {   /* the safety floor as libnpf has it in effect (plan 09 "安全底线"; tests/run.sh asserts it): no hosted trust, no remote
+         * administration, ycode's service the one thing published */
+        char ht[32] = "", ra[32] = "", names[200] = "";
+        npf_config_get(H.n, "hosted_trust", ht, sizeof ht);
+        npf_config_get(H.n, "remote_admin", ra, sizeof ra);
+        npf_resource_info res[8];
+        size_t nres = 0;
+        npf_resource_list(H.n, 0, res, 8, &nres);
+        size_t at = 0;
+        for (size_t i = 0; i < nres && i < 8; i++) {
+            yc_snprintf(names + at, sizeof names - at, "%s%s/%d", i ? "," : "", res[i].name, res[i].type);
+            at = strlen(names);
+        }
+        fprintf(stderr, "ycode host: in effect hosted_trust=%s remote_admin=%s published=%zu (%s)\n", ht, ra, nres, names);
+    }
     static uv_timer_t req_timer;
     uv_timer_init(H.loop, &req_timer);
     if (PL.on) {

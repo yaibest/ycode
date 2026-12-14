@@ -106,6 +106,7 @@ env-connecting = 正在连接 { $name }：{ $step }
 env-step-waiting = 等待主机…
 env-step-identity = 这台机器说它和上次的不是同一台。没有连接：请确认是你要连的机器。
 env-step-incompatible = 那边的 YCode 协议版本不同：请更新它。
+env-step-revoked = 那台机器不再让这台设备连接（在那边被撤销了）。之前显示的它的内容已清掉。
 env-step-no-bridge = YCode 没能在那边启动（没有 bridge 应答）。
 env-step-no-answer = 那台机器不再应答。
 env-failed-title = 连不上 { $name }

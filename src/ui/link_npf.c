@@ -254,7 +254,14 @@ static void on_frame(void *u, yc_msg *m) {
     (void)u;
     S.last_rx = now_s();
     if (S.state == YC_LINK_STUCK) link_event(YC_LINK_UP, false);
-    if (m->kind == EV_HELLO && m->i1 == 0) { uv_mutex_lock(&S.lock); S.failed = true; yc_snprintf(S.status, sizeof S.status, "incompatible"); uv_mutex_unlock(&S.lock); yc_msg_free(m); return; }
+    if (m->kind == EV_HELLO && m->i1 == 0) {   /* the protocols do not meet, or this device was revoked: said, not tried again */
+        uv_mutex_lock(&S.lock);
+        S.failed = true;
+        yc_snprintf(S.status, sizeof S.status, "%s", m->s1 && strstr(m->s1, "\"revoked\"") ? "revoked" : "incompatible");
+        uv_mutex_unlock(&S.lock);
+        yc_msg_free(m);
+        return;
+    }
     if (m->kind == EV_BYE) { yc_msg_free(m); return; }   /* the host's complete quit is not this window's */
     if (m->kind == EV_HELLO && caps < 0) {   /* the other channels are compact / compressed as this hello chose, from their start */
         caps = m->seq;

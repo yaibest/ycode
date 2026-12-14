@@ -774,7 +774,18 @@ static void on_frame(void *u, yc_msg *m) {
     if (hello) {   /* the device table: remembered, its grade lowered when it was, refused when revoked */
         yc_client_named(c->id, m->s2);
         int scope = yc_devices_seen(device_key(c), m->s2, c->route, c->scope);
-        if (!scope) { fprintf(stderr, "ycode core: a revoked device (%s): closed\n", device_key(c)); yc_msg_free(m); close_conn(c); return; }
+        if (!scope) {   /* told in the fixed form (its window clears what it showed of this machine, tries no more), then closed */
+            fprintf(stderr, "ycode core: a revoked device (%s): closed\n", device_key(c));
+            yc_msg_free(m);
+            yc_msg *h = yc_msg_new(EV_HELLO);
+            h->i1 = 0;
+            h->s1 = yc_strdup("{\"revoked\":true}");
+            if (c->mux) send_mux(c, h, true); else send_now(c, h);
+            c->refused = true;
+            c->shut.data = c;
+            if (uv_shutdown(&c->shut, (uv_stream_t *)&c->pipe, on_shut) != 0) close_conn(c);
+            return;
+        }
         c->scope = scope;
     }
     yc_core_accept(m);

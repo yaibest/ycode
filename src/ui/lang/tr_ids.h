@@ -1148,6 +1148,7 @@ enum {
     TR_env_step_incompatible,
     TR_env_step_no_answer,
     TR_env_step_no_bridge,
+    TR_env_step_revoked,
     TR_env_step_waiting,
     TR_env_switch,
     TR_env_this_computer,

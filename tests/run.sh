@@ -2686,8 +2686,8 @@ else
     printf 'hello local\nsendf CMD_DEVICE i1=2 s1=phone\nsend CMD_PING\nexpect EV_PONG 3000\n' | "$WC" --endpoint "$EP" --token "$TOK" >/dev/null 2>&1
     wait
     out=$(printf 'hello phone\n' | "$WC" --spawn "$RD/fakessh" 2>&1; echo "rc=$?")
-    if grep -q "rc=1" "$RD/p.out" && grep -qE "no EV_HELLO|the core went" <<<"$out" && grep -q '"revoked": true' "$RD/data/remote/devices.json"
-    then echo "ok    remote: a device revoked: its connection ended, its next hello refused"
+    if grep -q "rc=1" "$RD/p.out" && grep -q 'hello i1=0 s1={"revoked":true}' <<<"$out" && grep -q '"revoked": true' "$RD/data/remote/devices.json"
+    then echo "ok    remote: a device revoked: its connection ended, its next hello refused (told it is revoked)"
     else echo "FAIL  remote: device revoke"; tail -2 "$RD/p.out"; tail -2 <<<"$out"; keep_out $LINENO; fail=1; fi
     # the settings page "Devices & remote" over that data folder (its core in a process of its own): shot remote-page
     mkdir -p "$RD/proj" && (cd "$RD/proj" && echo hi > README.md && git init -q && git add . && git -c user.email=t@t -c user.name=t commit -qm init)
@@ -2735,6 +2735,17 @@ else
     printf 'hello t\nsendf CMD_ADD_PROJECT s1=%s\nexpect EV_PROJECT 10000\n' "$ED/rproj" | "$WC" --spawn "$ED/ssh0" >/dev/null 2>&1
     run "remote: switching environments in the window" YCODE_SSH="$ED/ssh" YCODE_SELFTEST_ENVSWITCH=fake-host
     grep -q "selftest: envswitch local_tab=1 remote_tab=1 home_kept=1 settings_kept=1 switches=3 askpass=[1-9] remote_term=1 cached=1 upload=1" <<<"$LAST" && ls "$WORK"/data/remote/*/cache.bin "$WORK"/data/remote/*/backups/*.txt >/dev/null 2>&1 && echo "ok    remote: each environment's tabs, this computer's settings in both, ssh's password asked in the window, a remote terminal, the display cache, a dropped file uploaded, a remote file fetched to open here, unsaved backups' copies here sent back, a file over 1 MB opened" || { echo "FAIL  remote: environment switch"; grep "envswitch" <<<"$LAST" | head -3; fail=1; }
+    # revoked there (plan 09 "安全底线"): the window is told, its display cache of that machine goes, it does not try again
+    printf 'hello t\nsend CMD_PING\nexpect EV_PONG 5000\n' | "$WC" --spawn "$ED/ssh0" >/dev/null 2>&1   # (that core up)
+    RDEV=$(grep -o '"key": *"device-[0-9a-f]*"' "$ED/rdata/remote/devices.json" | head -1 | grep -o 'device-[0-9a-f]*')
+    printf 'hello local\nsendf CMD_DEVICE i1=2 s1=%s\nsend CMD_PING\nexpect EV_PONG 3000\n' "$RDEV" | "$WC" --endpoint "$ED/rdata/run/core.sock" --token "$(cat "$ED/rdata/run/core.token")" >/dev/null 2>&1
+    out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SSH="$ED/ssh0" YCODE_SELFTEST_ENVGO= YCODE_SELFTEST_ENVGO_REVOKED=1 "$BIN" 2>&1)
+    for i in $(seq 1 20); do ls "$WORK"/data/remote/*/cache.bin >/dev/null 2>&1 || break; sleep 0.3; done   # (this computer's core removes it)
+    printf 'hello t\nsend CMD_PING\nexpect EV_PONG 5000\n' | "$WC" --spawn "$ED/ssh0" >/dev/null 2>&1   # (that core up again; refused, still started)
+    printf 'hello local\nsendf CMD_DEVICE i1=3 s1=%s\nsend CMD_PING\nexpect EV_PONG 3000\n' "$RDEV" | "$WC" --endpoint "$ED/rdata/run/core.sock" --token "$(cat "$ED/rdata/run/core.token")" >/dev/null 2>&1   # (forgotten: let in again below)
+    if [ -n "$RDEV" ] && grep -q "selftest: envgo up=0 .*status=revoked" <<<"$out" && grep -q "revoked this device: its display cache cleared" <<<"$out" && ! ls "$WORK"/data/remote/*/cache.bin >/dev/null 2>&1
+    then echo "ok    remote: a revoked device's window told, its display cache of that machine cleared"
+    else echo "FAIL  remote: revoked in the window ($RDEV)"; grep "envgo\|revoked" <<<"$out" | head -3; keep_out $LINENO; fail=1; fi
     # the host has no ycoded of this build: the script asks for it, the window sends its own through ssh's standard input, the
     # script checks it and keeps it under ~/.ycode/bin/<build>/ (a fake ssh that runs the command with sh, as sshd would)
     if [ -x "$(dirname "$BIN")/ycoded" ]; then
@@ -2816,6 +2827,26 @@ else
         printf 'hello local\nsendf CMD_DEVICE i1=2 s1=%s\nsend CMD_PING\nexpect EV_PONG 3000\n' "$DKEY" | "$WC" --endpoint "$PL/data/run/core.sock" --token "$(cat "$PL/data/run/core.token")" >/dev/null 2>&1
         for i in $(seq 1 10); do grep -q "unpaired $DKEY (1 row)" "$PL/data/remote-host.log" && break; sleep 0.5; done
         grep -q "unpaired $DKEY (1 row)" "$PL/data/remote-host.log" && echo "ok    remote: a device revoked on the host: its pairing removed in libnpf" || { echo "FAIL  remote: revoke's unpairing ($DKEY)"; tail -3 "$PL/data/remote-host.log"; fail=1; }
+        # the safety floor (plan 09 "安全底线"): libnpf's settings in effect on the host; no secret and no content in any log;
+        # an environment removed takes its display cache with it
+        floor=1
+        grep -q "in effect hosted_trust=0 remote_admin=off published=1 (ycode/" "$PL/data/remote-host.log" || { floor=0; echo "  host: $(grep 'in effect' "$PL/data/remote-host.log" | tail -1)"; }
+        PSKHEX=$(grep -o '"psk"[^"]*"[0-9a-f]*"' "$PL/data/remote/host.json" | grep -o '[0-9a-f]\{64\}')
+        for secret in secret123 "${LINK##*/}" "$PSKHEX" uploaded-42 edited-77; do
+            [ -n "$secret" ] || continue
+            if grep -rlF -- "$secret" "$PL/data"/*.log "$PL/serve.log" "$WORK/data"/*.log 2>/dev/null | head -1 | grep -q . || grep -qF -- "$secret" <<<"$LAST"; then
+                floor=0; echo "  a log has a secret or content: ${secret:0:6}…"
+            fi
+        done
+        EID=$("$PY" -c 'import json,sys; print(next((e["id"] for e in json.load(open(sys.argv[1])) if e.get("route","").startswith("npf:")), ""))' "$WORK/data/remote/environments.json" 2>/dev/null)
+        if [ -n "$EID" ] && [ -d "$WORK/data/remote/$EID" ]; then
+            printf '#!/bin/sh\nexec env YCODE_DATA_DIR="%s" YCODE_CORE_LINGER=5 "%s" --bridge\n' "$WORK/data" "$BIN" > "$WORK/home-bridge" && chmod +x "$WORK/home-bridge"
+            printf 'hello t\nsend CMD_PING\nexpect EV_PONG 5000\n' | "$WC" --spawn "$WORK/home-bridge" >/dev/null 2>&1   # (its core up)
+            printf 'hello local\nsendf CMD_ENV i1=2 s1=%s\nsend CMD_PING\nexpect EV_PONG 3000\n' "$EID" | "$WC" --endpoint "$WORK/data/run/core.sock" --token "$(cat "$WORK/data/run/core.token")" >/dev/null 2>&1
+            for i in $(seq 1 10); do [ -d "$WORK/data/remote/$EID" ] || break; sleep 0.3; done
+            [ -d "$WORK/data/remote/$EID" ] && { floor=0; echo "  the removed environment's folder (its display cache) is still there"; }
+        else floor=0; echo "  no platform environment with a folder to remove ($EID)"; fi
+        [ "$floor" = 1 ] && echo "ok    remote: the safety floor (no hosted trust, no remote administration, one service; no secret in the logs; a removed environment's cache gone)" || { echo "FAIL  remote: the safety floor"; fail=1; }
         export_dd disable >/dev/null 2>&1
         CP=$(cat "$PL/data/run/core.pid" 2>/dev/null); [ -n "$CP" ] && kill "$CP" 2>/dev/null
         kill $PSV 2>/dev/null

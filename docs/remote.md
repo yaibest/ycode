@@ -160,6 +160,15 @@ Linux 上的无界面 core（计划第 0 步要先验证的）：2026-12-13 在 
 
 测试：直连的自测在 1.5 MB 文件把大块通道打开以后，拖进一个 200 KB 的本机文件；`YCODE_UPLOAD_LATE=1` 让上传的字节等到下一次 ping 才发，主机的 core 日志里有“upload N waited for”，附件照样到。
 
+## 安全底线的断言
+
+计划第 9 批“安全底线”逐条在 `tests/run.sh` 第 29 组里断言：
+
+- 主机的辅助进程启动后用 libnpf 自己的 `npf_config_get`、`npf_resource_list` 读出生效的设置，记一行 `in effect hosted_trust=… remote_admin=… published=N (…)`；平台模式下必须是 `hosted_trust=0 remote_admin=off published=1 (ycode/…)`。
+- 日志里没有秘密和正文：账号口令、分享码、直连密钥（`host.json` 的 `psk`）、自测发过的文件内容和备份文字，在主机和客户端的 `*.log`、平台的日志、窗口的输出里都找不到。
+- 移除环境：本机 core 删掉 `remote/<环境>/`（显示缓存、备份副本随之没了）。
+- 被撤销：core 不再只是断开，先回固定形式的 `EV_HELLO`（`i1` 0，`s1` `{"revoked":true}`），两种 link 都记成状态 `revoked`、不再重试；窗口（`env.c` 的 `ui_env_frame`）清掉那个环境的显示缓存、丢掉已显示的内容，迟到的缓存不再画、切走时也不再存，直到那台机器重新放行（`ui_env_hello`）。连接失败的提示是“那台机器不再让这台设备连接”。经 libnpf 时设备被撤销后配对也删了，libnpf 在会话层就拒绝（状态 `refused`），到不了 core。
+
 ## 还没做
 
 第 2 步剩下的：预取通道（现在不用）；两台机器在局域网里的实测（限速转发器和指标的数字见 `docs/testing.md` 的 REMOTEBENCH）。

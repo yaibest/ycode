@@ -481,9 +481,14 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             bool sw = ui_env_switch(*want ? want : M.envs[0].id);
             fprintf(stderr, "selftest: envgo switch=%d route=%s platforms=%d\n", sw, M.envs[0].route, M.nplatforms);
             ph = 1; at = yc_now();
-        } else if (ph == 1 && ((yc_link_state() == YC_LINK_UP && M.core.remote && M.nprojects) || yc_now() - at > 45)) {
+        } else if (ph == 1) {
+            char st[64];
+            bool failed = false;
+            ui_env_status(st, sizeof st, &failed);
+            if (!((yc_link_state() == YC_LINK_UP && M.core.remote && M.nprojects) || (failed && !strcmp(st, "revoked") && yc_now() - at > 1.0) || yc_now() - at > 45)) return;
             bool up = yc_link_state() == YC_LINK_UP && M.core.remote;
-            fprintf(stderr, "selftest: envgo up=%d seconds=%.1f projects=%d\n", up, yc_now() - at, M.nprojects);
+            fprintf(stderr, "selftest: envgo up=%d seconds=%.1f projects=%d status=%s\n", up, yc_now() - at, M.nprojects, st);
+            if (getenv("YCODE_SELFTEST_ENVGO_REVOKED")) { ui_env_switch(NULL); ph = 999; next(failed && !strcmp(st, "revoked") && !M.nprojects ? 51 : 99); return; }
             ui_env_switch(NULL);
             ph = 999;
             next(up ? 51 : 99);

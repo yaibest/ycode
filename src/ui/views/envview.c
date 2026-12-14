@@ -114,6 +114,7 @@ static const char *step_text(const char *s) {
     if (!strcmp(s, "starting") || !strcmp(s, "waiting")) return TR(env_step_waiting);
     if (!strcmp(s, "identity")) return TR(env_step_identity);
     if (!strcmp(s, "incompatible")) return TR(env_step_incompatible);
+    if (!strcmp(s, "revoked")) return TR(env_step_revoked);
     if (!strcmp(s, "no bridge")) return TR(env_step_no_bridge);
     if (!strcmp(s, "no answer")) return TR(env_step_no_answer);
     return s;

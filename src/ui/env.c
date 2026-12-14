@@ -35,6 +35,7 @@
  * (marked unconfirmed), then whatever its core no longer has goes. Cleared when the environment is removed (its folder) or
  * says another identity. Conversations are not in it: they come from the core as before */
 static yc_hold cache;
+static char revoked_env[24];   /* an environment that revoked this device: its cache neither drawn nor kept, until it lets it in again */
 static bool cache_kind(int kind) {
     switch (kind) {
     case EV_PROJECT: case EV_PROJECT_GONE: case EV_THREAD: case EV_THREAD_GONE: case EV_SUMMARY: case EV_MARKS:
@@ -51,6 +52,7 @@ void ui_env_note(const yc_msg *m) {
 }
 
 static void cache_save(const char *id) {
+    if (!strcmp(revoked_env, id)) { yc_hold_free(&cache); return; }
     yc_buf b = { 0 };
     for (yc_msg *m = cache.head; m && b.len < YC_ENV_CACHE_MAX; m = m->next) {
         size_t n = 0;
@@ -78,7 +80,7 @@ static void cache_clear(const char *id) {
 
 /* EV_ENV_CACHE: drawn while its core has not greeted the window yet */
 void ui_env_cache_arrived(const char *id, const char *blob, size_t n) {
-    if (!id || strcmp(id, M.env) || M.core.remote || !blob || !n) return;
+    if (!id || strcmp(id, M.env) || M.core.remote || !blob || !n || !strcmp(revoked_env, id)) return;
     M.applying_cache = true;
     size_t at = 0;
     while (at < n) {
@@ -235,6 +237,7 @@ bool ui_env_switch(const char *id) {
 void ui_env_hello(void) {
     const struct ui_env *e = ui_env_now();
     if (!e) return;
+    if (!strcmp(revoked_env, e->id)) revoked_env[0] = 0;   /* let in again (forgotten there) */
     cache_prune();
     if (e->machine[0] && M.core.machine[0] && strcmp(e->machine, M.core.machine)) {   /* another machine than the one paired */
         E.identity_changed = true;
@@ -374,6 +377,18 @@ void ui_env_direct_key(const char *addrs, int port, const char *key) {
 #define FALLBACK_AFTER 15.0   /* seconds a platform environment may take before its offline direct key is tried */
 
 void ui_env_frame(void) {
+    if (M.env[0] && strcmp(revoked_env, M.env)) {
+        char st[64];
+        bool failed = false;
+        ui_env_status(st, sizeof st, &failed);
+        if (failed && !strcmp(st, "revoked")) {   /* this device let in no more: what it showed of that machine goes (plan 09 "安全底线") */
+            yc_snprintf(revoked_env, sizeof revoked_env, "%s", M.env);
+            fprintf(stderr, "ycode: environment %s revoked this device: its display cache cleared\n", M.env);
+            cache_clear(M.env);
+            ui_res_switch();
+            model_forget_all();
+        }
+    }
     if (M.env[0] && !E.backups_asked && M.core.remote && yc_link_state() == YC_LINK_UP && M.nprojects) {   /* up, its folders known */
         E.backups_asked = true;
         yc_msg *g = yc_msg_new(CMD_ENV);

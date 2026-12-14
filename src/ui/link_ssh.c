@@ -174,7 +174,7 @@ static void on_frame(void *u, yc_msg *m) {
     if (m->kind == EV_PONG) { push_event(m); return; }   /* (the window keeps the core's clock from it) */
     if (m->kind == EV_HELLO && m->i1 == 0) {   /* the protocols do not meet: said, not tried again */
         S.failed = true;
-        set_status("incompatible");
+        set_status(m->s1 && strstr(m->s1, "\"revoked\"") ? "revoked" : "incompatible");   /* (revoked: this device let in no more) */
         yc_msg_free(m);
         stop_proc();
         return;

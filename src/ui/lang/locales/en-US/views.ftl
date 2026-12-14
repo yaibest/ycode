@@ -115,6 +115,7 @@ env-connecting = Connecting to { $name }: { $step }
 env-step-waiting = waiting for the host…
 env-step-identity = this machine says it is another one than before. Not connected: check it is the machine you meant.
 env-step-incompatible = the YCode there speaks another protocol: update it.
+env-step-revoked = that machine no longer lets this device in (it was revoked there). What was shown of it is cleared.
 env-step-no-bridge = YCode did not start there (no bridge answered).
 env-step-no-answer = the machine stopped answering.
 env-failed-title = Cannot reach { $name }
