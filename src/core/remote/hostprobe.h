@@ -12,6 +12,9 @@ void yc_probe_init(uv_loop_t *loop, const char *data_dir);
 /* a round over the nodes of reply (the platform's relay_nodes answer: {"nodes":[...]}): false when one runs or the
  * reply has no list. done is called from the loop when it is over (about 2.5 s). */
 bool yc_probe_run(const char *reply, size_t len, yc_probe_done done, void *user);
+/* the list (and the account's relay node choice) again without probing: nodes.json with the last round's results;
+ * false while a round runs (its end writes it) or with no list */
+bool yc_probe_list(const char *reply, size_t len);
 void yc_probe_close(void);
 
 #endif

@@ -38,6 +38,12 @@ static struct {
     uint8_t salt[6];             /* this round's: answers of an older round are not counted */
     yc_probe_done done;
     void *user;
+    /* the last round's results (a list refreshed between rounds keeps them), and the account's choice as the
+     * platform last said it */
+    struct { char id[48]; int rtt, loss; } last[YC_PROBE_NODES];
+    int nlast;
+    char pref[48], pref_name[96], pref_prev[48], pref_by[96], pref_state[16];
+    int64_t pref_at;
 } P;
 
 void yc_probe_init(uv_loop_t *loop, const char *data_dir) {
@@ -63,20 +69,36 @@ static void on_recv(uv_udp_t *u, ssize_t nread, const uv_buf_t *b, const struct 
 
 static int cmp_d(const void *a, const void *b) { double x = *(const double *)a, y = *(const double *)b; return x < y ? -1 : x > y; }
 
-static void finish(void) {
-    uv_udp_recv_stop(&P.sock);
+static void cp(char *dst, size_t cap, yyjson_val *v);
+static bool parse_addr(const char *s, struct sockaddr_storage *out);
+
+/* nodes.json from P.nodes: the round's own results (probed), or the last round's for the same node */
+static void write_nodes(bool probed, char **report_out) {
     yyjson_mut_doc *d = yyjson_mut_doc_new(NULL), *r = yyjson_mut_doc_new(NULL);
     yyjson_mut_val *o = yyjson_mut_obj(d), *arr = yyjson_mut_arr(d), *ro = yyjson_mut_obj(r), *rarr = yyjson_mut_arr(r);
     yyjson_mut_doc_set_root(d, o);
     yyjson_mut_doc_set_root(r, ro);
     yyjson_mut_obj_add_int(d, o, "at", (int64_t)yc_now());
+    yyjson_mut_obj_add_strcpy(d, o, "pref", P.pref);
+    yyjson_mut_obj_add_strcpy(d, o, "pref_name", P.pref_name);
+    yyjson_mut_obj_add_strcpy(d, o, "pref_prev", P.pref_prev);
+    yyjson_mut_obj_add_strcpy(d, o, "pref_by", P.pref_by);
+    yyjson_mut_obj_add_strcpy(d, o, "pref_state", P.pref_state);
+    yyjson_mut_obj_add_int(d, o, "pref_at", P.pref_at);
+    int nlast = 0;
     for (int i = 0; i < P.n; i++) {
         node *x = &P.nodes[i];
-        double got[YC_PROBE_COUNT];
-        int ng = 0;
-        for (int k = 0; k < YC_PROBE_COUNT; k++) if (x->sent[k] > 0 && x->rtt[k] >= 0) got[ng++] = x->rtt[k];
-        yc_qsort(got, (size_t)ng, sizeof *got, cmp_d);
-        int rtt = ng ? (int)(got[ng / 2] + 0.5) : -1, loss = x->have_sa ? (YC_PROBE_COUNT - ng) * 100 / YC_PROBE_COUNT : 100;
+        int rtt = -1, loss = 100;
+        if (probed) {
+            double got[YC_PROBE_COUNT];
+            int ng = 0;
+            for (int k = 0; k < YC_PROBE_COUNT; k++) if (x->sent[k] > 0 && x->rtt[k] >= 0) got[ng++] = x->rtt[k];
+            yc_qsort(got, (size_t)ng, sizeof *got, cmp_d);
+            rtt = ng ? (int)(got[ng / 2] + 0.5) : -1;
+            loss = x->have_sa ? (YC_PROBE_COUNT - ng) * 100 / YC_PROBE_COUNT : 100;
+            yc_snprintf(P.last[nlast].id, sizeof P.last[0].id, "%s", x->id);
+            P.last[nlast].rtt = rtt; P.last[nlast].loss = loss; nlast++;
+        } else for (int k = 0; k < P.nlast; k++) if (!strcmp(P.last[k].id, x->id)) { rtt = P.last[k].rtt; loss = P.last[k].loss; }
         yyjson_mut_val *e = yyjson_mut_obj(d);
         yyjson_mut_obj_add_strcpy(d, e, "id", x->id);
         yyjson_mut_obj_add_strcpy(d, e, "name", x->name);
@@ -88,7 +110,7 @@ static void finish(void) {
         yyjson_mut_obj_add_int(d, e, "rtt_ms", rtt);
         yyjson_mut_obj_add_int(d, e, "loss", loss);
         yyjson_mut_arr_append(arr, e);
-        if (x->have_sa) {
+        if (probed && x->have_sa) {
             yyjson_mut_val *re = yyjson_mut_obj(r);
             yyjson_mut_obj_add_strcpy(r, re, "id", x->id);
             yyjson_mut_obj_add_int(r, re, "rtt_ms", rtt);
@@ -98,13 +120,66 @@ static void finish(void) {
     }
     yyjson_mut_obj_add_val(d, o, "nodes", arr);
     yyjson_mut_obj_add_val(r, ro, "results", rarr);
+    if (probed) P.nlast = nlast;
     size_t len = 0;
     char *json = yyjson_mut_write(d, 0, &len), *report = yyjson_mut_write(r, 0, NULL);
     if (json) yc_fs_write_atomic(P.path, json, len, YC_FS_FILE_PRIVATE, NULL);
+    free(json);
+    yyjson_mut_doc_free(d); yyjson_mut_doc_free(r);
+    if (report_out) *report_out = report; else free(report);
+}
+
+static void finish(void) {
+    uv_udp_recv_stop(&P.sock);
+    char *report = NULL;
+    write_nodes(true, &report);
     P.busy = false;
     if (P.done) P.done(P.user, report ? report : "{\"results\":[]}");
-    free(json); free(report);
-    yyjson_mut_doc_free(d); yyjson_mut_doc_free(r);
+    free(report);
+}
+
+/* the platform's answer (relay_nodes, relay_pref_set: {pref..., nodes:[...]}, or its message with them in "data")
+ * into P.nodes and the choice; false: no list in it */
+static bool take_list(const char *reply, size_t len) {
+    yyjson_doc *d = reply ? yyjson_read(reply, len, 0) : NULL;
+    yyjson_val *root = yyjson_doc_get_root(d);
+    if (!yyjson_is_arr(yyjson_obj_get(root, "nodes")) && yyjson_is_obj(yyjson_obj_get(root, "data"))) root = yyjson_obj_get(root, "data");
+    yyjson_val *arr = yyjson_obj_get(root, "nodes");
+    if (!yyjson_is_arr(arr)) { yyjson_doc_free(d); return false; }
+    cp(P.pref, sizeof P.pref, yyjson_obj_get(root, "pref"));
+    cp(P.pref_name, sizeof P.pref_name, yyjson_obj_get(root, "pref_name"));
+    cp(P.pref_prev, sizeof P.pref_prev, yyjson_obj_get(root, "pref_prev"));
+    cp(P.pref_by, sizeof P.pref_by, yyjson_obj_get(root, "pref_by"));
+    cp(P.pref_state, sizeof P.pref_state, yyjson_obj_get(root, "pref_state"));
+    P.pref_at = yyjson_get_sint(yyjson_obj_get(root, "pref_at"));
+    memset(P.nodes, 0, sizeof P.nodes);
+    P.n = 0;
+    size_t idx, max;
+    yyjson_val *e;
+    yyjson_arr_foreach(arr, idx, max, e) {
+        if (P.n >= YC_PROBE_NODES) break;
+        node *x = &P.nodes[P.n];
+        cp(x->id, sizeof x->id, yyjson_obj_get(e, "id"));
+        if (!x->id[0]) continue;
+        cp(x->name, sizeof x->name, yyjson_obj_get(e, "name"));
+        cp(x->region, sizeof x->region, yyjson_obj_get(e, "region"));
+        cp(x->tier, sizeof x->tier, yyjson_obj_get(e, "tier"));
+        cp(x->addr, sizeof x->addr, yyjson_obj_get(e, "probe"));
+        x->in_plan = yyjson_get_bool(yyjson_obj_get(e, "in_plan"));
+        x->online = yyjson_get_bool(yyjson_obj_get(e, "online"));
+        x->load = (int)yyjson_get_int(yyjson_obj_get(e, "load"));
+        x->have_sa = x->online && x->addr[0] && parse_addr(x->addr, &x->sa);
+        for (int k = 0; k < YC_PROBE_COUNT; k++) x->rtt[k] = -1;
+        P.n++;
+    }
+    yyjson_doc_free(d);
+    return true;
+}
+
+bool yc_probe_list(const char *reply, size_t len) {
+    if (P.busy || !P.loop || !take_list(reply, len)) return false;   /* (a round running writes its own when over) */
+    write_nodes(false, NULL);
+    return true;
 }
 
 static void on_sent(uv_udp_send_t *s, int status) { (void)status; free(s); }
@@ -154,31 +229,7 @@ static void cp(char *dst, size_t cap, yyjson_val *v) {
 
 bool yc_probe_run(const char *reply, size_t len, yc_probe_done done, void *user) {
     if (P.busy || !P.loop) return false;
-    yyjson_doc *d = reply ? yyjson_read(reply, len, 0) : NULL;
-    yyjson_val *root = yyjson_doc_get_root(d), *arr = yyjson_obj_get(root, "nodes");
-    if (!arr) arr = yyjson_obj_get(yyjson_obj_get(root, "data"), "nodes");   /* (the reply's envelope, or its data) */
-    if (!yyjson_is_arr(arr)) { yyjson_doc_free(d); return false; }
-    memset(P.nodes, 0, sizeof P.nodes);
-    P.n = 0;
-    size_t idx, max;
-    yyjson_val *e;
-    yyjson_arr_foreach(arr, idx, max, e) {
-        if (P.n >= YC_PROBE_NODES) break;
-        node *x = &P.nodes[P.n];
-        cp(x->id, sizeof x->id, yyjson_obj_get(e, "id"));
-        if (!x->id[0]) continue;
-        cp(x->name, sizeof x->name, yyjson_obj_get(e, "name"));
-        cp(x->region, sizeof x->region, yyjson_obj_get(e, "region"));
-        cp(x->tier, sizeof x->tier, yyjson_obj_get(e, "tier"));
-        cp(x->addr, sizeof x->addr, yyjson_obj_get(e, "probe"));
-        x->in_plan = yyjson_get_bool(yyjson_obj_get(e, "in_plan"));
-        x->online = yyjson_get_bool(yyjson_obj_get(e, "online"));
-        x->load = (int)yyjson_get_int(yyjson_obj_get(e, "load"));
-        x->have_sa = x->online && x->addr[0] && parse_addr(x->addr, &x->sa);
-        for (int k = 0; k < YC_PROBE_COUNT; k++) x->rtt[k] = -1;
-        P.n++;
-    }
-    yyjson_doc_free(d);
+    if (!take_list(reply, len)) return false;
     if (!P.init) {
         struct sockaddr_in any;
         uv_ip4_addr("0.0.0.0", 0, &any);

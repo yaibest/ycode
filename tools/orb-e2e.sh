@@ -237,6 +237,17 @@ if [[ " $parts " == *" platform "* ]]; then
        && python3 -c 'import json,sys; u=json.loads(sys.argv[1]); assert u["computers"] and any(x["rtt_ms"]>=0 for x in u["computers"][0]["results"])' "$UN" 2>/dev/null
     then ok "the relay server measured from the host behind the NAT ($(python3 -c 'import json,sys; print([str(x["rtt_ms"])+" ms" for x in json.loads(sys.argv[1])["nodes"] if x["name"]=="e2e-relay"][0])' "$NJ")), shown on the user page"
     else bad "the relay nodes measured"; echo "$NJ" | head -c 400; echo; echo "$UN" | head -c 400; echo; fi
+    # the account's relay node chosen from that computer (ycode remote relay), changed on the web page: the computer
+    # follows (its list each minute) and says who changed it
+    RID=$(python3 -c 'import json,sys; print([x["id"] for x in json.loads(sys.argv[1])["nodes"] if x["name"]=="e2e-relay"][0])' "$NJ" 2>/dev/null)
+    nat "$LYD" remote relay "$RID" >/dev/null 2>&1
+    for i in $(seq 1 20); do on host sh -c "grep -q '\"pref\":\"$RID\"' $HOME_H/natdata/remote/nodes.json" && break; sleep 0.5; done
+    BYPC=$(on host sh -c "grep -o '\"pref_by\":\"[^\"]*\"' $HOME_H/natdata/remote/nodes.json")
+    api "$R/me.jar" "$UC" /account/relay '{"node":""}' >/dev/null
+    for i in $(seq 1 80); do on host sh -c "grep -q '\"pref_by\":\"web\"' $HOME_H/natdata/remote/nodes.json" && break; sleep 1; done
+    if [ -n "$RID" ] && grep -q '"pref_by":"computer ' <<<"$BYPC" && on host sh -c "grep -q '\"pref\":\"\".*\"pref_prev\":\"$RID\".*\"pref_by\":\"web\"' $HOME_H/natdata/remote/nodes.json"
+    then ok "the relay node chosen from the computer, changed on the web page: the computer followed and says by whom"
+    else bad "the relay node choice ($RID, $BYPC)"; on host cat "$HOME_H/natdata/remote/nodes.json" | head -c 300; echo; fi
     LINK=$(nat "$LYD" remote pair --uses 3 2>&1)
     selftest platform.out YCODE_SELFTEST_PLATFORM="$R/config.json" YCODE_SELFTEST_ENVSWITCH="$LINK"
     NODE_CALLS=$(root plat cat $PD/calls.jsonl 2>/dev/null | grep -c '"node":"rn')   # (calls whose relays the relay server made)

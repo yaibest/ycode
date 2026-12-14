@@ -118,6 +118,49 @@ void ui_remote_page(cui_ctx *ui) {
         kit_setting_begin_ex(ui, "nodes-head", TR(remote_nodes_measured), &(kit_setting_opts){ .description = TR(remote_nodes_desc) });
         if (kit_button(ui, "nodes-again", TR(remote_nodes_again), KIT_BUTTON_NEUTRAL, true)) home_cmd(CMD_REMOTE, YC_REMOTE_PROBE, 0, NULL);
         kit_setting_end(ui);
+        yyjson_val *nobj = yyjson_obj_get(o, "nodes");
+        const char *pref = yyjson_get_str(yyjson_obj_get(nobj, "pref")), *pref_name = yyjson_get_str(yyjson_obj_get(nobj, "pref_name"));
+        const char *pref_prev = yyjson_get_str(yyjson_obj_get(nobj, "pref_prev")), *pref_by = yyjson_get_str(yyjson_obj_get(nobj, "pref_by"));
+        const char *pref_state = yyjson_get_str(yyjson_obj_get(nobj, "pref_state"));
+        int64_t pref_at = yyjson_get_sint(yyjson_obj_get(nobj, "pref_at"));
+        if (!pref) pref = "";
+        if (yyjson_is_arr(nodes)) {   /* the account's choice: kept on the platform, every computer of it follows */
+            kit_setting_begin_ex(ui, "nodes-pref", TR(remote_nodes_pref), &(kit_setting_opts){ .description = TR(remote_nodes_pref_desc) });
+            kit_select_field(ui, "nodes-pref-pick", *pref ? (pref_name && *pref_name ? pref_name : pref) : TR(remote_nodes_auto)) {
+                if (kit_menu_item(ui, TR(remote_nodes_auto), .checked = !*pref)) home_cmd(CMD_REMOTE, YC_REMOTE_RELAY, 0, "");
+                size_t q, qmax;
+                yyjson_val *qx;
+                yyjson_arr_foreach(nodes, q, qmax, qx) {
+                    const char *qid = yyjson_get_str(yyjson_obj_get(qx, "id")), *qn = yyjson_get_str(yyjson_obj_get(qx, "name"));
+                    if (!qid || !yyjson_get_bool(yyjson_obj_get(qx, "in_plan"))) continue;
+                    cui_push_id_int(ui, (int)q);
+                    if (kit_menu_item(ui, qn && *qn ? qn : qid, .checked = !strcmp(pref, qid))) home_cmd(CMD_REMOTE, YC_REMOTE_RELAY, 0, qid);
+                    cui_pop_id(ui);
+                }
+            }
+            kit_setting_end(ui);
+            if (*pref && pref_state && !strcmp(pref_state, "fallback")) {
+                char w[200];
+                TRF(w, sizeof w, remote_nodes_fallback, TS("name", pref_name && *pref_name ? pref_name : pref));
+                kit_alert(ui, w, TR(remote_nodes_fallback_desc), KIT_TONE_WARNING);
+            }
+            /* changed by another computer or the web page in the last week: who, when, and back */
+            const char *me = yyjson_get_str(yyjson_obj_get(yyjson_obj_get(o, "platform"), "number"));
+            char mine[48];
+            yc_snprintf(mine, sizeof mine, "computer %s", me ? me : "");
+            if (pref_at && pref_by && *pref_by && strcmp(pref_by, mine) && yc_now() - (double)pref_at < 7 * 86400) {
+                char who[96], when[32], desc[300];
+                if (!strcmp(pref_by, "web")) yc_snprintf(who, sizeof who, "%s", TR(remote_nodes_by_web));
+                else TRF(who, sizeof who, remote_nodes_by_computer, TS("number", pref_by + (strncmp(pref_by, "computer ", 9) ? 0 : 9)));
+                struct tm tm;
+                yc_localtime((int64_t)pref_at, &tm);
+                strftime(when, sizeof when, "%Y-%m-%d %H:%M", &tm);
+                TRF(desc, sizeof desc, remote_nodes_changed, TS("who", who), TS("when", when), TS("name", *pref ? (pref_name && *pref_name ? pref_name : pref) : TR(remote_nodes_auto)));
+                kit_setting_begin_ex(ui, "nodes-changed", TR(remote_nodes_changed_title), &(kit_setting_opts){ .description = desc });
+                if (kit_link(ui, "nodes-undo", TR(remote_nodes_undo))) home_cmd(CMD_REMOTE, YC_REMOTE_RELAY, 0, pref_prev ? pref_prev : "");
+                kit_setting_end(ui);
+            }
+        }
         if (!yyjson_is_arr(nodes)) kit_setting_empty(ui, TR(remote_nodes_waiting));
         else if (!yyjson_arr_size(nodes)) kit_setting_empty(ui, TR(remote_nodes_none));
         size_t k, kmax;

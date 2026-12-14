@@ -279,6 +279,31 @@ void yc_remote_host_text(int op, const char *s1) {
     }
 }
 
+/* the settings page's relay node choice: a request to the helper (host.c on_requests), the node as JSON */
+typedef struct { char *json; } relay_job;
+static void relay_work(void *u) {
+    relay_job *j = u;
+    char *dir = yc_printf("%s/remote/requests", CORE.data_dir), *tmp = yc_printf("%s/relay.tmp", dir), *req = yc_printf("%s/relay.req", dir);
+    yc_fs_mkdirs(dir, YC_FS_PRIVATE, NULL);
+    if (yc_fs_write_atomic(tmp, j->json, strlen(j->json), YC_FS_FILE_PRIVATE, NULL)) yc_fs_rename(tmp, req, NULL);
+    free(dir); free(tmp); free(req);
+}
+static void relay_after(void *u, bool ran) { (void)ran; relay_job *j = u; free(j->json); free(j); }
+void yc_remote_host_relay(const char *node) {
+    yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
+    yyjson_mut_val *o = yyjson_mut_obj(d);
+    yyjson_mut_doc_set_root(d, o);
+    yyjson_mut_obj_add_str(d, o, "op", "relay_pref");
+    yyjson_mut_obj_add_strncpy(d, o, "node", node ? node : "", node ? yc_utf8_cut(node, strlen(node), 40) : 0);
+    relay_job *j = malloc(sizeof *j);
+    if (!j) abort();
+    j->json = yyjson_mut_write(d, 0, NULL);
+    yyjson_mut_doc_free(d);
+    if (!j->json) abort();
+    yc_task_opts o2 = { .lane = YC_LANE_IO, .prio = YC_PRIO_VISIBLE, .flags = YC_TASK_KEEP, .serial = "hostcfg" };
+    yc_sched(&o2, relay_work, relay_after, j);
+}
+
 /* the settings page's "measure again": a request to the helper (host.c on_requests) */
 static void probe_work(void *u) {
     (void)u;

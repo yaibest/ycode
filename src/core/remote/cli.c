@@ -8,6 +8,7 @@
  *   ycode remote platform show | clear
  *   ycode remote login <account> <password>    the account that owns this machine on the platform (share codes need it)
  *   ycode remote link                the same by the browser: a page of the platform's printed, allowed there by a logged-in user
+ *   ycode remote relay <node id | auto>   the account's relay node (every computer of it follows)
  *   ycode remote claim <code>        the same by a claim code from the platform's "add a computer" page (XXXX-XXXX-XXXX)
  *   ycode remote pair [--uses N] [--hours H] [--label TEXT]   a share code: "ycode://pair/<platform>/<number>/<code>"
  *   ycode remote password <text>     the pairing password (8 to 127 bytes): a device pairs with the number and it
@@ -223,6 +224,17 @@ int yc_remote_cli(int argc, char **argv) {
     } else if (!strcmp(what, "login") && argc >= 5) {
         rc = write_private(dir, "remote/host-account.json", "{\"login\":\"%s\",\"password\":\"%s\"}", argv[3], argv[4]);
         if (!rc) printf("remote: logging in as %s (see ycode remote status)\n", argv[3]);
+    } else if (!strcmp(what, "relay") && argc >= 4) {   /* the account's relay node choice ("auto" automatic): to the helper */
+        const char *node = strcmp(argv[3], "auto") ? argv[3] : "";
+        if (strlen(node) > 40 || strpbrk(node, "\"\\ ")) { fprintf(stderr, "ycode remote: not a node id\n"); rc = 2; }
+        else {
+            char *rd = yc_printf("%s/remote/requests", dir), *tmp = yc_printf("%s/relay-cli.tmp", rd), *req = yc_printf("%s/relay-cli.req", rd);
+            char *json = yc_printf("{\"op\":\"relay_pref\",\"node\":\"%s\"}", node);
+            yc_fs_mkdirs(rd, YC_FS_PRIVATE, NULL);
+            rc = yc_fs_write_atomic(tmp, json, strlen(json), YC_FS_FILE_PRIVATE, NULL) && yc_fs_rename(tmp, req, NULL) ? 0 : 1;
+            if (!rc) printf("remote: relay node %s for the account (see the settings page or %s/remote/nodes.json)\n", *node ? node : "automatic", dir);
+            free(rd); free(tmp); free(req); free(json);
+        }
     } else if (!strcmp(what, "link")) {
         rc = link_cli(dir);
     } else if (!strcmp(what, "claim") && argc >= 4) {
@@ -249,7 +261,7 @@ int yc_remote_cli(int argc, char **argv) {
         else { char hex[65]; yc_psk_hex(c.psk, hex); printf("%s\n", hex); memset(hex, 0, sizeof hex); }
     } else {
         fprintf(stderr, "usage: ycode remote [status | enable [--port N] [--host ADDR] | disable | key | platform import|show|clear |\n"
-                        "                     login ACCOUNT PASSWORD | link | claim CODE | pair [--uses N] [--hours H] [--label T] | password TEXT]\n");
+                        "                     login ACCOUNT PASSWORD | link | claim CODE | relay NODE|auto | pair [--uses N] [--hours H] [--label T] | password TEXT]\n");
         rc = 2;
     }
     memset(&c, 0, sizeof c);

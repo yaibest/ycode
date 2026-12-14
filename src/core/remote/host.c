@@ -419,6 +419,7 @@ static void on_share(void *user, int rc, const char *code, const npf_share_info 
 }
 
 static void probe_ask(bool now);
+static void on_pref_set(void *user, int ok, const char *reply);
 /* each second: the requests waiting (remote/requests/<id>.req) */
 static void on_requests(uv_timer_t *t) {
     (void)t;
@@ -459,6 +460,16 @@ static void on_requests(uv_timer_t *t) {
             if (rc != NPF_OK) on_share(r, rc, NULL, NULL);
         } else if (op && !strcmp(op, "probe")) {   /* the settings page's "measure again" */
             probe_ask(true);
+        } else if (op && !strcmp(op, "relay_pref")) {   /* the settings page's relay node choice ("" automatic) */
+            const char *nd = yyjson_get_str(yyjson_obj_get(o, "node"));
+            yyjson_mut_doc *md = yyjson_mut_doc_new(NULL);
+            yyjson_mut_val *mo = yyjson_mut_obj(md);
+            yyjson_mut_doc_set_root(md, mo);
+            yyjson_mut_obj_add_strcpy(md, mo, "node", nd ? nd : "");
+            char *body = yyjson_mut_write(md, 0, NULL);
+            yyjson_mut_doc_free(md);
+            if (body && PL.online) npf_request(H.n, "relay_pref_set", body, 1, on_pref_set, NULL);
+            free(body);
         } else if (op && !strcmp(op, "unpair")) {   /* a device revoked on this machine (core/remote/devices.c): its pairing gone here too */
             const char *key = yyjson_get_str(yyjson_obj_get(o, "key"));
             unsigned long long fp = 0;
@@ -485,8 +496,9 @@ static void on_requests(uv_timer_t *t) {
 
 /* ---- the relay nodes probed (core/remote/hostprobe.c): when online, each YC_PROBE_EVERY_S, and when asked ---- */
 #define YC_PROBE_EVERY_S 600
-static double probe_last;     /* yc_now() of the last round asked, 0 none */
-static bool probe_asking;
+#define YC_LIST_EVERY_S 60    /* the list (the account's relay node choice: another computer may change it) */
+static double probe_last, list_last;   /* yc_now() of the last round, the last list asked; 0 none */
+static bool probe_asking, list_asking;
 static void on_reported(void *user, int ok, const char *reply) { (void)user; (void)reply; if (!ok) fprintf(stderr, "ycode host: probe report refused\n"); }
 static void on_probed(void *user, const char *report) {
     (void)user;
@@ -497,10 +509,26 @@ static void on_nodes(void *user, int ok, const char *reply) {
     probe_asking = false;
     if (!ok || !reply || !yc_probe_run(reply, strlen(reply), on_probed, NULL)) fprintf(stderr, "ycode host: relay nodes not probed (%s)\n", ok ? "no list" : "refused");
 }
+static void on_list(void *user, int ok, const char *reply) {
+    (void)user;
+    list_asking = false;
+    if (ok && reply) yc_probe_list(reply, strlen(reply));
+}
 static void probe_ask(bool now) {
-    if (!PL.on || !PL.online || probe_asking || (!now && probe_last && yc_now() - probe_last < YC_PROBE_EVERY_S)) return;
-    probe_last = yc_now();
-    probe_asking = npf_request(H.n, "relay_nodes", "{}", 1, on_nodes, NULL) == NPF_OK;
+    if (!PL.on || !PL.online || probe_asking) return;
+    if (now || !probe_last || yc_now() - probe_last >= YC_PROBE_EVERY_S) {
+        probe_last = list_last = yc_now();
+        probe_asking = npf_request(H.n, "relay_nodes", "{}", 1, on_nodes, NULL) == NPF_OK;
+    } else if (!list_asking && yc_now() - list_last >= YC_LIST_EVERY_S) {
+        list_last = yc_now();
+        list_asking = npf_request(H.n, "relay_nodes", "{}", 1, on_list, NULL) == NPF_OK;
+    }
+}
+/* the settings page's choice: to the platform, for the whole account (its answer is the list again) */
+static void on_pref_set(void *user, int ok, const char *reply) {
+    (void)user;
+    if (ok && reply) yc_probe_list(reply, strlen(reply));
+    else fprintf(stderr, "ycode host: relay choice refused: %.200s\n", reply ? reply : "");
 }
 
 static void platform_state(void) {

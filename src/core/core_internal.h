@@ -1088,6 +1088,7 @@ void yc_clients_device_drop(const char *key);
 int yc_clients_remote_count(void);
 void yc_remote_host_command(int op, int port);   /* CMD_REMOTE */
 void yc_remote_host_text(int op, const char *s1);   /* CMD_REMOTE SHARE, PLATFORM, CLAIM */
+void yc_remote_host_relay(const char *node);       /* CMD_REMOTE RELAY: the account's relay node choice, to the helper (hostrun.c) */
 void yc_remote_host_link(void);                     /* CMD_REMOTE LINK: this host to an account by the browser (remote/hostlink.c) */
 void yc_remote_direct_key_to(uint32_t client);      /* EV_DIRECT_KEY to a "full" device of the platform */
 void yc_remote_rotate_key(void);                    /* a device revoked: a new direct key */
