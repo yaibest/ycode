@@ -129,17 +129,12 @@ static void paste_work(paste_job *j) {   /* (the worker's: no CUI context) */
         if (!j->png || n < 8 || memcmp(j->png, "\x89PNG\r\n\x1a\n", 8)) return;   /* a picture: its thumbnail as a pasted one's */
         j->raw = NULL;
     } else {
-    j->png = j->format == CUI_CLIP_PNG ? j->raw : cui_clipboard_image_png(j->format, j->raw, j->nraw, YC_ATTACH_MAX, &j->npng);
-    if (j->format == CUI_CLIP_PNG) { j->npng = j->nraw; j->raw = NULL; }
-    free(j->raw);
-    j->raw = NULL;
-    if (!j->png) return;
+        j->png = j->format == CUI_CLIP_PNG ? j->raw : cui_clipboard_image_png(j->format, j->raw, j->nraw, YC_ATTACH_MAX, &j->npng);
+        if (j->format == CUI_CLIP_PNG) { j->npng = j->nraw; j->raw = NULL; }
+        free(j->raw);
+        j->raw = NULL;
+        if (!j->png) return;
     }
-    j->png = j->format == CUI_CLIP_PNG ? j->raw : cui_clipboard_image_png(j->format, j->raw, j->nraw, YC_ATTACH_MAX, &j->npng);
-    if (j->format == CUI_CLIP_PNG) { j->npng = j->nraw; j->raw = NULL; }
-    free(j->raw);
-    j->raw = NULL;
-    if (!j->png) return;
     yc_png_alloc a = { alloc_px, release_px, NULL };
     uint32_t w = 0, h = 0;
     uint8_t *px = NULL;
