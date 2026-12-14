@@ -158,7 +158,7 @@ Linux 上的无界面 core（计划第 0 步要先验证的）：2026-12-13 在 
 
 经 libnpf 时，窗口发的一条命令编码后超过 `YC_CH_BULK_FROM`（64 KB，保存、拖进的文件、长粘贴），而且 core 的 hello 选了 `YC_CAP_UPLOAD`、主机已经开了大块通道：`link_npf.c` 把整帧包成 `CMD_UPLOAD`（`seq` 编号，`blob` 原帧）放到大块通道，主通道上原位置只发 `CMD_UPLOADED`（同一编号）。主机的辅助进程把设备在大块通道上发的也转给 core（记录的通道号照旧）。core（`clients.c`）收下上传（每个连接最多 `YC_UPLOADS` 16 份、`YC_UPLOAD_BYTES` 160 MB，满了丢最旧的）；读到 `CMD_UPLOADED` 时上传在就解出原命令照常执行（档位照原命令判），不在就等：主通道后面的字节先存着（最多 `YC_UPLOAD_HELD` 32 MB，超过断开），上传到了执行它再接着读；`YC_UPLOAD_WAIT` 60 s 还没到就丢掉这条命令，给发起的窗口一条提示，后面的照常。这样大内容不挡后面的小命令的字节（终端的确认、订阅），命令仍按发出的顺序执行。SSH 只有一条流，不分。
 
-测试：直连的自测在 1.5 MB 文件把大块通道打开以后，拖进一个 200 KB 的本机文件；`YCODE_UPLOAD_LATE=1` 让上传的字节等到下一次 ping 才发，主机的 core 日志里有“upload N waited for”，附件照样到。
+测试：直连的自测在 1.5 MB 文件把大块通道打开以后，拖进一个 200 KB 的本机文件；`YCODE_UPLOAD_LATE=1` 让上传的字节等到下一次 ping 才发，主机的 core 日志里有“upload N waited for”，附件照样到。`YCODE_UPLOAD_LATE=1,drop` 再让第二份上传根本不发：主机的 core（`YCODE_UPLOAD_WAIT=20`）20 s 后放弃那条命令、日志里有“upload 2 not here after 20 s”，窗口收到提示，后面的命令照常。
 
 ## 安全底线的断言
 

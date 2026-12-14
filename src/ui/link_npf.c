@@ -206,11 +206,13 @@ static void write_msg(yc_msg *m) {
         size_t un = 0, rn = 0;
         char *uf = yc_wire_encode(u, &un), *rf = yc_wire_encode(r, &rn);
         yc_msg_free(u); yc_msg_free(r);
-        if (uf && rf) {
+        const char *late = getenv("YCODE_UPLOAD_LATE");   /* (self tests: "1" the first upload late; "drop" also the second never sent) */
+        if (uf && rf && late && strstr(late, "drop") && up_seq == 2) { yc_buf_append(&S.out, rf, rn); uploads++; }
+        else if (uf && rf) {
             yc_buf_append(&up_out, uf, un);
             yc_buf_append(&S.out, rf, rn);
             uploads++;
-            if (getenv("YCODE_UPLOAD_LATE")) up_late = true;
+            if (late && up_seq == 1) up_late = true;
         } else S.dropped++;
         free(uf); free(rf);
         flush_up();

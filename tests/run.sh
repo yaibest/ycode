@@ -2765,14 +2765,14 @@ else
     (cd "$NP/proj" && echo "# hproj" > README.md && echo remote > REMOTE.md && git init -q && git add . && git -c user.email=t@t -c user.name=t commit -qm init)
     cp "$WORK/data/agents.json" "$NP/data/"
     PORT=$((47100 + $$ % 800))
-    printf '#!/bin/sh\nexec env YCODE_DATA_DIR="%s" "%s" --bridge\n' "$NP/data" "$BIN" > "$NP/ssh" && chmod +x "$NP/ssh"
-    env YCODE_DATA_DIR="$NP/data" "$BIN" remote enable --port $PORT --host 127.0.0.1 >/dev/null 2>&1
+    printf '#!/bin/sh\nexec env YCODE_UPLOAD_WAIT=20 YCODE_DATA_DIR="%s" "%s" --bridge\n' "$NP/data" "$BIN" > "$NP/ssh" && chmod +x "$NP/ssh"
+    env YCODE_UPLOAD_WAIT=20 YCODE_DATA_DIR="$NP/data" "$BIN" remote enable --port $PORT --host 127.0.0.1 >/dev/null 2>&1
     printf 'hello t\nsendf CMD_ADD_PROJECT s1=%s\nexpect EV_PROJECT 10000\n' "$NP/proj" | "$WC" --spawn "$NP/ssh" >/dev/null 2>&1
     KEY=$(env YCODE_DATA_DIR="$NP/data" "$BIN" remote key)
     fresh
-    run "remote: switching to a direct environment (libnpf)" YCODE_UPLOAD_LATE=1 YCODE_SELFTEST_ENVSWITCH="direct:127.0.0.1:$PORT:$KEY"
-    if grep -q "selftest: envswitch local_tab=1 remote_tab=1 home_kept=1 settings_kept=1" <<<"$LAST" && grep -q "selftest: envswitch npf_upload=1" <<<"$LAST" && grep -q "connected remote by npf" "$NP/data/core.log" && grep -q "upload [0-9]* waited for" "$NP/data/core.log"
-    then echo "ok    remote: a direct environment through libnpf (the host's helper, the main channel, a large command uploaded on the bulk one)"
+    run "remote: switching to a direct environment (libnpf)" YCODE_UPLOAD_LATE=1,drop YCODE_SELFTEST_ENVSWITCH="direct:127.0.0.1:$PORT:$KEY"
+    if grep -q "selftest: envswitch local_tab=1 remote_tab=1 home_kept=1 settings_kept=1" <<<"$LAST" && grep -q "selftest: envswitch npf_upload=1" <<<"$LAST" && grep -q "connected remote by npf" "$NP/data/core.log" && grep -q "upload [0-9]* waited for" "$NP/data/core.log" && grep -q "upload 2 not here after 20 s" "$NP/data/core.log" && grep -q "selftest: envswitch upload_timeout toast=[^-]" <<<"$LAST"
+    then echo "ok    remote: a direct environment through libnpf (the host's helper, the main channel, a large command uploaded on the bulk one, one that never came given up on)"
     else echo "FAIL  remote: direct environment"; grep "envswitch" <<<"$LAST" | head -3; tail -3 "$NP/data/remote-host.log"; fail=1; fi
     H1=$(grep -c "listening for direct" "$NP/data/remote-host.log")
     HP=$(pgrep -f -n "$BIN --remote-host")

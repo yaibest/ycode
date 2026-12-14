@@ -707,8 +707,17 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             for (int i = 0; d && i < d->nattach; i++) if (strstr(d->attach[i], "/upload-big.txt")) there = d->attach[i];
             if (there || yc_now() - at > 15) {
                 fprintf(stderr, "selftest: envswitch npf_upload=%d uploads=%lu\n", there && yc_link_npf_uploads() > ups0, yc_link_npf_uploads() - ups0);
-                phase = 31;
+                const char *late = getenv("YCODE_UPLOAD_LATE");
+                if (late && strstr(late, "drop")) {   /* a second one never sent: the core gives up on its command, says so */
+                    ui_composer_test_upload(d, up2);
+                    yc_replace(&M.toast_text, NULL);
+                    phase = 39; at = yc_now();
+                } else phase = 31;
             }
+        } else if (phase == 39) {
+            if ((!M.toast_text || !*M.toast_text) && yc_now() - at < 40) return;
+            fprintf(stderr, "selftest: envswitch upload_timeout toast=%s seconds=%.0f\n", M.toast_text ? M.toast_text : "-", yc_now() - at);
+            phase = 31;
 #else
             phase = 31;
 #endif

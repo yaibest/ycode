@@ -320,9 +320,11 @@ void yc_clients_tick(void) {
     double silent = limit > 0 ? limit : CLIENT_SILENT, waited = limit > 0 ? limit : CLIENT_STUCK, now = yc_now();
     for (conn *c = conns; c; c = c->next) {
         if (!c->id || c->closing || c->raise_only) continue;
-        if (c->wait_id && now - c->wait_at > YC_UPLOAD_WAIT) {   /* its upload never came: the command fails, said; the rest go on */
+        static double upload_wait;
+        if (!upload_wait) { const char *e = getenv("YCODE_UPLOAD_WAIT"); upload_wait = e && atof(e) > 0 ? atof(e) : YC_UPLOAD_WAIT; }   /* (tests: shorter) */
+        if (c->wait_id && now - c->wait_at > upload_wait) {   /* its upload never came: the command fails, said; the rest go on */
             UP.timed_out++;
-            fprintf(stderr, "ycode core: client %u: upload %u not here after %d s: its command dropped\n", c->id, c->wait_id, YC_UPLOAD_WAIT);
+            fprintf(stderr, "ycode core: client %u: upload %u not here after %.0f s: its command dropped\n", c->id, c->wait_id, upload_wait);
             yc_msg *t = yc_msg_new(EV_TOAST);
             t->s1 = yc_strdup(YC_T("core-upload-timeout"));
             t->i1 = 2;
