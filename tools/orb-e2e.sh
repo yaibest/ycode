@@ -228,6 +228,15 @@ if [[ " $parts " == *" platform "* ]]; then
     if [ -n "$CODE" ] && grep -q "rc=0" "$R/link.out" && st | grep -q '"owner":"[1-9]'
     then ok "the host behind a NAT joined the account by the browser login (ycode remote link)"
     else bad "the browser login on Linux (code $CODE)"; cat "$R/link.out"; st; fi
+    # the relay nodes measured from that host (hostprobe.c: UDP to the relay server through the NAT), and the user page
+    # showing what that computer measured
+    for i in $(seq 1 40); do on host sh -c "grep -q rtt_ms $HOME_H/natdata/remote/nodes.json" 2>/dev/null && break; sleep 0.5; done
+    NJ=$(on host cat "$HOME_H/natdata/remote/nodes.json" 2>/dev/null)
+    UN=$(curl -s --cacert "$R/ca.pem" -b "$R/me.jar" "$PB/api/nodes")
+    if python3 -c 'import json,sys; n=json.loads(sys.argv[1]); r=[x for x in n["nodes"] if x["name"]=="e2e-relay"]; assert r and r[0]["online"] and r[0]["rtt_ms"]>=0 and r[0]["loss"]<100' "$NJ" 2>/dev/null \
+       && python3 -c 'import json,sys; u=json.loads(sys.argv[1]); assert u["computers"] and any(x["rtt_ms"]>=0 for x in u["computers"][0]["results"])' "$UN" 2>/dev/null
+    then ok "the relay server measured from the host behind the NAT ($(python3 -c 'import json,sys; print([str(x["rtt_ms"])+" ms" for x in json.loads(sys.argv[1])["nodes"] if x["name"]=="e2e-relay"][0])' "$NJ")), shown on the user page"
+    else bad "the relay nodes measured"; echo "$NJ" | head -c 400; echo; echo "$UN" | head -c 400; echo; fi
     LINK=$(nat "$LYD" remote pair --uses 3 2>&1)
     selftest platform.out YCODE_SELFTEST_PLATFORM="$R/config.json" YCODE_SELFTEST_ENVSWITCH="$LINK"
     NODE_CALLS=$(root plat cat $PD/calls.jsonl 2>/dev/null | grep -c '"node":"rn')   # (calls whose relays the relay server made)

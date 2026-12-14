@@ -10,6 +10,7 @@
 #include "core/res.h"
 #include "os/fs.h"
 #include "proto/route.h"
+#include <yyjson.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -17,6 +18,7 @@
 #define HOST_RESTARTS 3
 #define HOST_WINDOW 60.0
 
+#define YC_NODES_JSON_MAX (16u << 10)   /* remote/nodes.json read at most (64 nodes); a longer one is left out */
 static struct {
     bool allowed;                /* a core of its own process (yc_remote_host_init): an in-process one runs no helper */
     uv_process_t proc;
@@ -25,6 +27,7 @@ static struct {
     int nstarts;
     char why[160];               /* given up: the last exit */
     char status[1024];
+    char nodes[YC_NODES_JSON_MAX];   /* the helper's remote/nodes.json (hostprobe.c), "" none */
     uint8_t psk[32];             /* the direct key as host.json said at the last apply (offline direct: given to "full" devices) */
     int port;
     bool have_psk;           /* the helper's remote/host-status.json, read on the IO lane each 2 s while it runs */
@@ -132,19 +135,26 @@ const char *yc_remote_host_why(void) { return R.why; }
 /* ---- RK_REMOTE, CMD_REMOTE (the settings page's "Devices & remote") ---- */
 
 /* the helper's status, read on the IO lane (the loop reads no file) */
-typedef struct { char text[1024]; } status_job;
+typedef struct { char text[1024]; char nodes[YC_NODES_JSON_MAX]; } status_job;
 static void status_work(void *u) {
     status_job *j = u;
-    char *path = yc_printf("%s/remote/host-status.json", CORE.data_dir);
+    char *path = yc_printf("%s/remote/host-status.json", CORE.data_dir), *np = yc_printf("%s/remote/nodes.json", CORE.data_dir);
     size_t n = 0;
     char *t = yc_fs_read(path, sizeof j->text - 1, &n);
     yc_snprintf(j->text, sizeof j->text, "%.*s", t ? (int)n : 0, t ? t : "");
     free(t);
-    free(path);
+    n = 0;
+    t = yc_fs_read(np, sizeof j->nodes - 1, &n);
+    if (t && n < sizeof j->nodes) { memcpy(j->nodes, t, n); j->nodes[n] = 0; }
+    free(t);
+    free(path); free(np);
 }
 static void status_after(void *u, bool ran) {
     status_job *j = u;
-    if (ran && strcmp(j->text, R.status)) { yc_snprintf(R.status, sizeof R.status, "%s", j->text); yc_res_invalidate((yc_rkey){ RK_REMOTE, 0, 0, NULL }); }
+    bool changed = false;
+    if (ran && strcmp(j->text, R.status)) { yc_snprintf(R.status, sizeof R.status, "%s", j->text); changed = true; }
+    if (ran && strcmp(j->nodes, R.nodes)) { memcpy(R.nodes, j->nodes, sizeof R.nodes); changed = true; }
+    if (changed) yc_res_invalidate((yc_rkey){ RK_REMOTE, 0, 0, NULL });
     free(j);
 }
 static void on_status_timer(uv_timer_t *t) {
@@ -164,10 +174,14 @@ char *yc_res_remote_now(yc_rkey key, size_t *n, char **err) {
     size_t sl = strlen(st);
     while (sl && (st[sl - 1] == '\n' || st[sl - 1] == ' ')) sl--;
     bool obj = sl > 1 && st[0] == '{' && st[sl - 1] == '}';
-    char *json = yc_printf("{\"enabled\":%s,\"port\":%d,\"host\":\"%s\",\"running\":%s,\"why\":\"%s\",\"remote\":%d,\"process\":%s,\"platform\":%.*s}",
+    /* the nodes as the helper wrote them, when they read as JSON (the window parses it) */
+    yyjson_doc *nd = R.nodes[0] ? yyjson_read(R.nodes, strlen(R.nodes), 0) : NULL;
+    bool nodes = yyjson_is_obj(yyjson_doc_get_root(nd));
+    yyjson_doc_free(nd);
+    char *json = yc_printf("{\"enabled\":%s,\"port\":%d,\"host\":\"%s\",\"running\":%s,\"why\":\"%s\",\"remote\":%d,\"process\":%s,\"nodes\":%s,\"platform\":%.*s}",
                            have && c.enabled ? "true" : "false", have ? c.direct_port : YC_HOST_PORT, have ? c.direct_host : "",
                            R.running ? "true" : "false", R.why, yc_clients_remote_count(), R.allowed ? "true" : "false",
-                           obj ? (int)sl : 4, obj ? st : "null");
+                           nodes ? R.nodes : "null", obj ? (int)sl : 4, obj ? st : "null");
     memset(&c, 0, sizeof c);
     *n = strlen(json);
     return json;
@@ -265,7 +279,22 @@ void yc_remote_host_text(int op, const char *s1) {
     }
 }
 
+/* the settings page's "measure again": a request to the helper (host.c on_requests) */
+static void probe_work(void *u) {
+    (void)u;
+    char *dir = yc_printf("%s/remote/requests", CORE.data_dir), *tmp = yc_printf("%s/probe.tmp", dir), *req = yc_printf("%s/probe.req", dir);
+    yc_fs_mkdirs(dir, YC_FS_PRIVATE, NULL);
+    if (yc_fs_write_atomic(tmp, "{\"op\":\"probe\"}\n", 15, YC_FS_FILE_PRIVATE, NULL)) yc_fs_rename(tmp, req, NULL);
+    free(dir); free(tmp); free(req);
+}
+static void probe_after(void *u, bool ran) { (void)u; (void)ran; }
+
 void yc_remote_host_command(int op, int port) {
+    if (op == YC_REMOTE_PROBE) {
+        yc_task_opts o = { .lane = YC_LANE_IO, .prio = YC_PRIO_VISIBLE, .key = "host-probe" };
+        yc_sched(&o, probe_work, probe_after, NULL);
+        return;
+    }
     if (op == YC_REMOTE_APPLY) { yc_remote_host_apply(); yc_res_invalidate((yc_rkey){ RK_REMOTE, 0, 0, NULL }); return; }
     yc_host_cfg c;
     char why[200];

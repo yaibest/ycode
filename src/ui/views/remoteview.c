@@ -112,6 +112,38 @@ void ui_remote_page(cui_ctx *ui) {
             kit_setting_end(ui);
         }
     }
+    /* the relay nodes as this host measured them (core/remote/hostprobe.c, each 10 minutes): on a platform only */
+    yyjson_val *nodes = yyjson_obj_get(yyjson_obj_get(o, "nodes"), "nodes");
+    if (r->blob && on && yyjson_is_obj(yyjson_obj_get(o, "platform"))) kit_section(ui, TR(remote_nodes)) {
+        kit_setting_begin_ex(ui, "nodes-head", TR(remote_nodes_measured), &(kit_setting_opts){ .description = TR(remote_nodes_desc) });
+        if (kit_button(ui, "nodes-again", TR(remote_nodes_again), KIT_BUTTON_NEUTRAL, true)) home_cmd(CMD_REMOTE, YC_REMOTE_PROBE, 0, NULL);
+        kit_setting_end(ui);
+        if (!yyjson_is_arr(nodes)) kit_setting_empty(ui, TR(remote_nodes_waiting));
+        else if (!yyjson_arr_size(nodes)) kit_setting_empty(ui, TR(remote_nodes_none));
+        size_t k, kmax;
+        yyjson_val *nx;
+        yyjson_arr_foreach(nodes, k, kmax, nx) {   /* (64 at most: hostprobe.c YC_PROBE_NODES) */
+            const char *nm = yyjson_get_str(yyjson_obj_get(nx, "name")), *rg = yyjson_get_str(yyjson_obj_get(nx, "region")), *tier = yyjson_get_str(yyjson_obj_get(nx, "tier"));
+            bool in_plan = yyjson_get_bool(yyjson_obj_get(nx, "in_plan")), online = yyjson_get_bool(yyjson_obj_get(nx, "online"));
+            int rtt = (int)yyjson_get_int(yyjson_obj_get(nx, "rtt_ms")), loss = (int)yyjson_get_int(yyjson_obj_get(nx, "loss"));
+            char desc[200], val[64], ms[16], ls[16];
+            if (rg && *rg) TRF(desc, sizeof desc, remote_node_desc, TS("where", rg), TS("tier", tier ? tier : "standard"),
+                               TS("plan", in_plan ? TR(remote_node_in_plan) : TR(remote_node_not_in_plan)));
+            else TRF(desc, sizeof desc, remote_node_desc_plain, TS("tier", tier ? tier : "standard"),
+                     TS("plan", in_plan ? TR(remote_node_in_plan) : TR(remote_node_not_in_plan)));
+            yc_snprintf(ms, sizeof ms, rtt == 0 ? "<1" : "%d", rtt);
+            yc_snprintf(ls, sizeof ls, "%d", loss);
+            if (!online) yc_snprintf(val, sizeof val, "%s", TR(remote_node_offline));
+            else if (rtt < 0) yc_snprintf(val, sizeof val, "%s", TR(remote_node_noanswer));
+            else if (loss > 0) TRF(val, sizeof val, remote_node_loss, TS("ms", ms), TS("loss", ls));
+            else TRF(val, sizeof val, remote_node_ms, TS("ms", ms));
+            cui_push_id_int(ui, (int)k);
+            kit_setting_begin_ex(ui, "node", nm && *nm ? nm : "?", &(kit_setting_opts){ .description = desc });
+            kit_text(ui, val, .small = true, .tone = online && rtt >= 0 && in_plan ? KIT_TONE_TEXT : KIT_TONE_MUTED);
+            kit_setting_end(ui);
+            cui_pop_id(ui);
+        }
+    }
     yyjson_doc_free(d);
 
     const ui_res *dv = ui_res_use((yc_rkey){ RK_DEVICES, 0, 0, NULL }, YC_PRIO_VISIBLE);

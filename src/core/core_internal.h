@@ -53,6 +53,7 @@
  *     host.c          `ycode --remote-host`: the helper process, libnpf's; a device's service, a connection to the core
  *     hostcfg.c       remote/host.json: on or off, the direct listener, its key
  *     hostrun.c       the helper started, watched, started again (3 a minute at most); RK_REMOTE, CMD_REMOTE
+ *     hostprobe.c     the helper's: the relay nodes probed (UDP, YCPROBE1), remote/nodes.json, the platform told
  *     hostlink.c      this host to an account by the browser: a link asked of the platform, polled, its claim code written
  *     devices.c       the devices that came remotely (remote/devices.json): RK_DEVICES, CMD_DEVICE (grade, revoke)
  *     envs.c          the environments this computer knows (remote/environments.json), EV_ENVS, CMD_ENV, their window states

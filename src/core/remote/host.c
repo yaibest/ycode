@@ -25,6 +25,7 @@
 #include "proto/platform.h"
 #include <npf.h>
 #include <npf/sys.h>   /* npf_udp_hook_set */
+#include "core/remote/hostprobe.h"
 #include <npf/module.h>
 #include <npf/crypto.h>   /* (npf_fp: the "key:<fp>" a session names its peer by) */
 #include <stdio.h>
@@ -417,11 +418,13 @@ static void on_share(void *user, int rc, const char *code, const npf_share_info 
     free(json); free(path); free(r);
 }
 
+static void probe_ask(bool now);
 /* each second: the requests waiting (remote/requests/<id>.req) */
 static void on_requests(uv_timer_t *t) {
     (void)t;
     if (!PL.on) return;
     account_login();   /* (an account written by `ycode remote login` meanwhile) */
+    probe_ask(false);  /* (each YC_PROBE_EVERY_S) */
     uv_fs_t req;
     if (uv_fs_scandir(NULL, &req, PL.req_dir, 0, NULL) < 0) { uv_fs_req_cleanup(&req); return; }
     uv_dirent_t e;
@@ -454,6 +457,8 @@ static void on_requests(uv_timer_t *t) {
             char err[200] = "";
             int rc = npf_share_new(H.n, &so, on_share, r, err, sizeof err);
             if (rc != NPF_OK) on_share(r, rc, NULL, NULL);
+        } else if (op && !strcmp(op, "probe")) {   /* the settings page's "measure again" */
+            probe_ask(true);
         } else if (op && !strcmp(op, "unpair")) {   /* a device revoked on this machine (core/remote/devices.c): its pairing gone here too */
             const char *key = yyjson_get_str(yyjson_obj_get(o, "key"));
             unsigned long long fp = 0;
@@ -478,6 +483,26 @@ static void on_requests(uv_timer_t *t) {
     uv_fs_req_cleanup(&req);
 }
 
+/* ---- the relay nodes probed (core/remote/hostprobe.c): when online, each YC_PROBE_EVERY_S, and when asked ---- */
+#define YC_PROBE_EVERY_S 600
+static double probe_last;     /* yc_now() of the last round asked, 0 none */
+static bool probe_asking;
+static void on_reported(void *user, int ok, const char *reply) { (void)user; (void)reply; if (!ok) fprintf(stderr, "ycode host: probe report refused\n"); }
+static void on_probed(void *user, const char *report) {
+    (void)user;
+    if (PL.on && PL.online && npf_request(H.n, "probe_report", report, 1, on_reported, NULL) != NPF_OK) fprintf(stderr, "ycode host: probe report not sent\n");
+}
+static void on_nodes(void *user, int ok, const char *reply) {
+    (void)user;
+    probe_asking = false;
+    if (!ok || !reply || !yc_probe_run(reply, strlen(reply), on_probed, NULL)) fprintf(stderr, "ycode host: relay nodes not probed (%s)\n", ok ? "no list" : "refused");
+}
+static void probe_ask(bool now) {
+    if (!PL.on || !PL.online || probe_asking || (!now && probe_last && yc_now() - probe_last < YC_PROBE_EVERY_S)) return;
+    probe_last = yc_now();
+    probe_asking = npf_request(H.n, "relay_nodes", "{}", 1, on_nodes, NULL) == NPF_OK;
+}
+
 static void platform_state(void) {
     if (!PL.on) return;
     npf_node_info ni;
@@ -490,6 +515,7 @@ static void platform_state(void) {
     if (changed || PL.error_new) write_status();
     PL.error_new = false;
     account_login();
+    probe_ask(false);
 }
 
 /* its core gone (killed, crashed): this ends too, the port let go of (the next core starts another) */
@@ -539,6 +565,7 @@ int yc_remote_host_main(void) {
     uv_signal_init(H.loop, &H.sigterm);
     uv_signal_start(&H.sigterm, on_signal, SIGTERM);
     uv_unref((uv_handle_t *)&H.sigterm);
+    yc_probe_init(H.loop, H.dir);
     static uv_timer_t parent_timer;
     const char *pp = getenv("YCODE_HOST_PARENT");
     parent_pid = pp ? atoll(pp) : 0;
