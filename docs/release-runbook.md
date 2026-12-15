@@ -128,6 +128,7 @@ master 已经有了下一版的未完成功能时，从 tag 拉分支 `release/X
 |---|---|
 | 发布后官网没更新，`publish` 或 `release` 的 “Tell the website” 报 `invalid header field value for "Authorization"` | `SITE_DISPATCH_TOKEN` 里粘进了多余的字符。请用户重设：`gh secret set SITE_DISPATCH_TOKEN -R yaibest/ycode`（对 `yaibest/ycode-site` 有 Contents 读写权限的 `github_pat_…`）。临时：`gh workflow run site.yml -R yaibest/ycode-site` |
 | Release 里多了裸的 `ycode`、`ycode_unit` | 上传的文件匹配规则太宽（2026-12-10 已在 `release.yml` 改成只传安装包）。还没公开时：删掉草稿和 tag，在修好的提交上重打同一个 tag；已经公开就发补丁版 |
-| macOS job 没跑任何步骤就 cancelled | GitHub 下线了那个 runner 镜像（2026-12 的 `macos-14`）。在 `ci.yml` 和 `release.yml` 里换成当前支持的 `macos-N` |
+| macOS job 没跑任何步骤就 cancelled | 先看原因：`gh api repos/yaibest/ycode/check-runs/<job id>/annotations --jq '.[].message'`。两种情况：<br>· “not acquired by Runner… capacity constraints”（排队约 15 分钟后取消，2026-12-15 的 0.6.0 连续 3 次）：GitHub 的 macOS arm64 runner 一时没有容量。不改代码、不动 tag，隔 30 分钟左右 `gh run rerun <run id> -R yaibest/ycode --failed`，直到拿到机器（那次隔了几个小时）。<br>· 镜像下线（2026-12 的 `macos-14`）：在 `ci.yml` 和 `release.yml` 里换成当前支持的 `macos-N` |
+| Linux 的 job 在打包前停下，日志里没有 `FAIL` 行 | `tools/package-linux.sh` 先跑单测，失败的输出没打印出来。在本地 Docker 里复现：`docker run --rm --platform linux/arm64 -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/src" -w /src ycode-linux-build:arm64 sh -c 'cmake -S . -B build-linux-arm64 -DCMAKE_BUILD_TYPE=Release >/dev/null && cmake --build build-linux-arm64 -j8 --target ycode_unit && build-linux-arm64/ycode_unit \| grep FAIL'`（镜像先 `docker build --platform linux/arm64 -t ycode-linux-build:arm64 packaging/linux`）。修好后 tag 还没公开就照上面一行在修好的提交上重打 |
 | “Signatures” 步骤失败或应用说签名不对 | 钥匙必须是 Ed25519（公钥 `RW` 开头，`minisign -G -E` 生成）；minisign 2.0 默认的 SLH-DSA（`U0x` 开头）程序不认 |
 | Windows job 编译失败，提示 ConPTY 的类型未定义 | Ubuntu 的 MinGW 头文件旧；`src/os/pty_win.c` 已自己补声明，新出现的同类缺失照样补 |
