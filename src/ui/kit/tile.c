@@ -1,9 +1,9 @@
 /* A project's tile (kit.h kit_tile; batch 14 D2, docs/design/product/project-dock.md "状态和动画"): its initials on its
  * badge color (later its picture), and what its threads are at, in three places that do not hide each other (12-11):
- * running, a crisp light going round its outline in changing colors (the composer's) and a spinner in its top corner
- * when nothing asks there (12-11: no halo, no blurred band); an ask in its top
+ * running, a spinner in its top corner when nothing asks there (12-15: no light going round its outline any more, it
+ * looked cheap; 12-11: no halo, no blurred band); an ask in its top
  * corner, the error's "!" or the waiting count's badge (12-11: still, no breathing glow); to review in its bottom corner, a dot
- * (12-11: "not seen" went into it). A part coming on plays once (tilefx.c): a shake, a pop, the light fading in (waiting: nothing, 12-11).
+ * (12-11: "not seen" went into it). A part coming on plays once (tilefx.c): a shake, a pop, the spinner fading in (waiting: nothing, 12-11).
  * Animations off, or the window not in front: the lasting ones still, and no wakeups for them. */
 #include "ui/ui_internal.h"
 #include "ui/kit/tilefx.h"
@@ -12,10 +12,8 @@
 #include <string.h>
 
 #define PI 3.14159265f
-#define RING_FPS 30.0f   /* the running ring */
+#define RING_FPS 30.0f   /* the running spinner */
 #define RUN_SPIN_S 1.0f  /* running: the corner spinner's turn */
-#define RUN_LAP_S 4.8f   /* running: the light's lap round the outline, whatever the tile's size (the Dock's 40 at rest:
-                          * about 40 points a second; divides the hour t->clock wraps at) */
 
 static tile_book book;   /* each project's last state and its animation (TILE_KEYS) */
 static int test_moving, test_asked;   /* self test: tiles prepared mid-animation, wakeups they asked for, since the last call */
@@ -30,7 +28,7 @@ void kit_tile_prepare(cui_ctx *ui, kit_tile *t) {
     float ft = 0;
     t->fx = motion ? tile_fx_now(&book, t->key, now, &ft) : TILE_FX_NONE;
     t->fx_t = ft;
-    t->clock = motion ? fmod(now, 3600.0) : 0;                    /* the running light's place round the outline */
+    t->clock = motion ? fmod(now, 3600.0) : 0;                    /* the running spinner's turn */
     if (!motion) return;
     test_moving += t->fx != TILE_FX_NONE;
     if (t->fx) { cui_request_wakeup(ui, 0); test_asked++; }
@@ -153,7 +151,9 @@ static void paint_letters(cui_ctx *ui, const char *s, cui_rect box, float d, cui
 }
 
 void kit_tile_paint(cui_ctx *ui, const kit_tile *t, cui_rect r) {
+    if (t->gap) return;
     const yc_palette *p = ui_pal();
+    r.x += t->dx; r.y += t->dy;
     float d = fminf(r.w, r.h);
     cui_rect box = { r.x + (r.w - d) / 2, r.y + (r.h - d) / 2, d, d };
     if (t->fx == TILE_FX_SHAKE) {
@@ -165,9 +165,7 @@ void kit_tile_paint(cui_ctx *ui, const kit_tile *t, cui_rect r) {
     float rad = d * 0.28f;
     const yc_badge *bc = &p->badges[(t->color < 0 ? 0 : t->color) % YC_BADGE_COLORS];
     cui_color surface = t->under.a ? t->under : ui_c(p->frame_bg);   /* the outlines: what it sits on */
-    /* the current project: a ring round it; close in on small tiles (the Dock's 24 sit 4 apart). Running: the composer's
-     * light going slowly round the same rounded outline, a crisp line in changing colors, over the ring when both (12-11:
-     * no halo behind it, no second pass making a blurred band) */
+    /* the current project: a ring round it; close in on small tiles (the Dock's 24 sit 4 apart) */
     float o = d >= 30 ? 3.5f : 1.5f;
     cui_rect around = { box.x - o, box.y - o, d + 2 * o, d + 2 * o };
     bool running = t->parts & TILE_BIT(TILE_RUNNING);
@@ -181,7 +179,6 @@ void kit_tile_paint(cui_ctx *ui, const kit_tile *t, cui_rect r) {
         float bw = roundf(d * 0.36f);
         cui_draw_rect(ui, (cui_rect){ roundf(c.x - bw / 2), box.y + d + 4, bw, 3 }, CUI_CORNERS(1.5f), ui_c(p->text));
     }
-    if (running) kit_glow_paint(ui, around, rad + o, &(kit_glow_look){ .k = run_k, .lap = RUN_LAP_S, .reach = 60.0f, .t = t->clock });   /* (a third of the way round lit) */
     yc_color letters = bc->fg;
     if (t->has_picture) cui_draw_image(ui, t->picture, box, (cui_rect){ 0, 0, 1, 1 }, CUI_CORNERS(rad), (cui_color){ 255, 255, 255, 255 });
     else if (t->look == KIT_TILE_PLAIN) {   /* the interface's grey, the letters in the project's color (deeper on a light ground) */

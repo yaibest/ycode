@@ -115,6 +115,58 @@ static void tile_of(cui_ctx *ui, const ui_project *p, kit_tile *t, bool hovered,
     kit_tile_prepare(ui, t);
 }
 
+/* ---- dragging, as the Dock of the system does (12-15) ----
+ * The dragged tile is lifted off its place (a shadow under it, a little larger) and follows the pointer; its place goes
+ * with it as an empty slot and the other tiles glide aside to open it; let go, it glides from the pointer into that
+ * slot. Gliding: each tile remembers the slot it was in; a new one turns the difference into an offset that eases to
+ * nothing (SLIDE_TAU). In slots, not points, so the bottom Dock's growing under the pointer does not set it gliding.
+ * Animations off: none of it, the tiles just are where they go */
+
+#define SLIDE_TAU 0.06f       /* seconds: what is left of a glide falls to 1/e in it (settled in about 0.3 s) */
+#define SLIDE_DONE 0.004f     /* slots: closer than this it is there */
+#define LAND_DONE 0.5f        /* points: a let-go tile closer than this to its slot is in it */
+#define LIFT_SCALE 1.08f      /* the dragged tile, lifted */
+#define LIFT_ROOM 20.0f       /* round the lifted tile, for its shadow */
+#define LIFT_DEAD 2            /* frames a tile not built is remembered as gliding (past it it starts afresh) */
+
+typedef struct { int64_t key; float at, off; uint64_t frame; } slide_mem;
+typedef struct { slide_mem m[UI_DOCK_PROJECTS]; int n; } slide_book;   /* (bounded: a tile a project shown; past it the oldest goes) */
+
+static float ease_away(cui_ctx *ui, float v) {   /* v this frame, a glide left of v last frame */
+    return v * expf(-fminf(cui_delta_time(ui), 0.1f) / SLIDE_TAU);
+}
+
+/* tile key is at slot `at` this frame: how far (in slots) from it to draw it. snap: there at once (the dragged one) */
+static float slide(cui_ctx *ui, slide_book *b, int64_t key, float at, bool snap) {
+    uint64_t f = cui_frame_count(ui);
+    slide_mem *e = NULL;
+    for (int i = 0; i < b->n; i++) if (b->m[i].key == key) { e = &b->m[i]; break; }
+    if (!e) {
+        if (b->n < UI_DOCK_PROJECTS) e = &b->m[b->n++];
+        else { e = &b->m[0]; for (int i = 1; i < b->n; i++) if (b->m[i].frame < e->frame) e = &b->m[i]; }
+        e->key = key; e->at = at; e->off = 0; e->frame = f;
+    }
+    if (e->frame + LIFT_DEAD < f || snap || !ui_motion_on()) { e->at = at; e->off = 0; e->frame = f; return 0; }
+    if (e->frame != f) { e->off = ease_away(ui, e->off); e->frame = f; }
+    if (at != e->at) { e->off += e->at - at; e->at = at; }
+    if (fabsf(e->off) < SLIDE_DONE) e->off = 0;
+    else cui_request_wakeup(ui, 0);
+    return e->off;
+}
+
+/* the dragged tile, lifted: its shadow, a little larger, centered on c (d: its size in its place) */
+typedef struct { kit_tile t; cui_vec2 c; float d, k; } lift_paint;   /* k: 1 lifted, to 0 set down in its slot */
+static void paint_lift(cui_ctx *ui, cui_rect r, void *user) {
+    (void)r;
+    const lift_paint *l = user;
+    float d = l->d * (1 + (LIFT_SCALE - 1) * l->k);
+    cui_rect box = { l->c.x - d / 2, l->c.y - d / 2, d, d };
+    cui_draw_shadow(ui, box, CUI_CORNERS(d * 0.28f), 12, 1, (cui_vec2){ 0, 5 * l->k }, (cui_color){ 0, 0, 0, (uint8_t)((ui_pal()->dark ? 160 : 90) * l->k) });
+    kit_tile t = l->t;
+    t.dx = t.dy = 0; t.gap = false; t.press = 0; t.hovered = false; t.bar = false; t.active = false;
+    kit_tile_paint(ui, &t, box);
+}
+
 /* where a click on it goes. The workbench (12-11): ui_project_focus's order alone (an error not seen, waiting, to review,
  * running, what it last showed). Else (not in the thread page) its first thread to review; its thread waiting longest for
  * the person (the summary's first "w" line); else as its row (ui_open_project) */
@@ -214,7 +266,12 @@ static struct {
     double hot_since;
     bool held, dragging, dropped;   /* dropped: a drag let go this frame (its release is no click) */
     int press_at;                      /* the pressed tile's row */
-    float press_y, drag_y;
+    float press_y, grab_dy;            /* grab_dy: the pointer below the pressed tile's middle (12-15: it follows the pointer so) */
+    int64_t land_id;                   /* a tile let go, gliding from the pointer into its slot, land_dy (points) from it */
+    float land_dy;
+    int64_t pend_id;                   /* a tile moved to row pend_to: shown there until the core's order has it (or 1 s) */
+    int pend_to;
+    double pend_at;
     cui_rect card_anchor;
     int drawn;                         /* self test: tiles prepared the last frame it was built in */
     uint64_t built;                    /* ...that frame */
@@ -223,25 +280,16 @@ static struct {
 
 typedef struct {
     int n, lo, hi;                     /* the rows, the visible ones [lo, hi) */
-    int drag, drop;                    /* a row being dragged and where it would go, -1 none */
-    float drag_y;
-    kit_tile t[UI_DOCK_PROJECTS];      /* (lo..hi only) */
+    float y[UI_DOCK_PROJECTS];         /* each one's top, gliding to its slot (lo..hi only) */
+    kit_tile t[UI_DOCK_PROJECTS];      /* (lo..hi only; the dragged one a gap: it is painted lifted, at the pointer) */
 } rail_paint;
+
+static slide_book rail_slides;
 
 static void paint_rail(cui_ctx *ui, cui_rect r, void *user) {
     const rail_paint *p = user;
-    for (int i = p->lo; i < p->hi; i++) {
-        if (i == p->drag) continue;
-        int at = i;   /* making room for the dragged one */
-        if (p->drag >= 0 && p->drop >= 0) {
-            if (i > p->drag && i <= p->drop) at = i - 1;
-            else if (i < p->drag && i >= p->drop) at = i + 1;
-        }
-        float y = r.y + at * RAIL_ROW + (RAIL_ROW - RAIL_TILE) / 2;
-        kit_tile_paint(ui, &p->t[i], (cui_rect){ r.x + (RAIL_W - RAIL_TILE) / 2, y, RAIL_TILE, RAIL_TILE });
-    }
-    if (p->drag >= p->lo && p->drag < p->hi)
-        kit_tile_paint(ui, &p->t[p->drag], (cui_rect){ r.x + (RAIL_W - RAIL_TILE) / 2, r.y + p->drag_y - RAIL_TILE / 2, RAIL_TILE, RAIL_TILE });
+    for (int i = p->lo; i < p->hi; i++)
+        kit_tile_paint(ui, &p->t[i], (cui_rect){ r.x + (RAIL_W - RAIL_TILE) / 2, r.y + p->y[i], RAIL_TILE, RAIL_TILE });
 }
 
 float ui_dock_rail_width(cui_ctx *ui) {
@@ -270,7 +318,7 @@ void ui_dock_rail(cui_ctx *ui) {
             static rail_paint paint_buf;   /* (one rail: no allocation a frame; ui_painted copies it) */
             rail_paint *rp = &paint_buf;
             memset(rp, 0, offsetof(rail_paint, t));
-            rp->n = n; rp->lo = lo; rp->hi = hi; rp->drag = rp->drop = -1;
+            rp->n = n; rp->lo = lo; rp->hi = hi;
             cui_vec2 m = cui_mouse_pos(ui);
             cui_rect area = cui_get_rect(ui, cui_make_id(ui, "dock-rail-tiles"));
             bool over = area.w > 0 && m.x >= area.x && m.x < area.x + area.w && m.y >= area.y && m.y < area.y + area.h && ui_hovering(ui, "dock-rail-tiles");
@@ -278,39 +326,72 @@ void ui_dock_rail(cui_ctx *ui) {
             if (hot >= n) hot = -1;
             cui_color under = ui_c(ui_pal()->frame_bg);
             for (int i = lo; i < hi; i++) { tile_of(ui, list[i], &rp->t[i], i == hot && !R.dragging, under); R.drawn++; }
-            /* pressing, dragging (the others make room), dropping: the projects' order (CMD_PROJECT_MOVE) */
+            /* pressing, dragging (lifted, following the pointer; the others glide aside), dropping: the projects' order
+             * (CMD_PROJECT_MOVE), the tile gliding into its slot */
             R.dropped = false;
+            if (R.press_at >= n) R.held = R.dragging = false;   /* (gone meanwhile) */
+            float lift_cy = m.y - R.grab_dy;   /* the dragged tile's middle */
+            int to = (int)floorf((lift_cy - area.y) / RAIL_ROW);
+            if (to < 0) to = 0;
+            if (to > n - 1) to = n - 1;
             if (R.held && !cui_mouse_down(ui, CUI_MOUSE_LEFT)) {
                 R.dropped = R.dragging;
-                if (R.dragging && R.press_at >= 0 && R.press_at < n) {
-                    int to = (int)((m.y - area.y) / RAIL_ROW);
-                    if (to < 0) to = 0;
-                    if (to > n - 1) to = n - 1;
+                if (R.dragging) {
+                    int64_t id = list[R.press_at]->id;
                     if (to != R.press_at) {
                         int64_t before = to > R.press_at ? (to + 1 < n ? list[to + 1]->id : 0) : list[to]->id;
                         yc_msg *mv = yc_msg_new(CMD_PROJECT_MOVE);
-                        mv->project = list[R.press_at]->id;
+                        mv->project = id;
                         mv->ver = (uint64_t)before;
                         yc_core_send(mv);
+                        R.pend_id = id; R.pend_to = to; R.pend_at = cui_time(ui);
                     }
+                    if (ui_motion_on()) { R.land_id = id; R.land_dy = lift_cy - (area.y + to * RAIL_ROW + RAIL_ROW / 2); }
                 }
                 R.held = R.dragging = false;
             }
             if (R.held && !R.dragging && fabsf(m.y - R.press_y) > DRAG_AFTER) R.dragging = true;
-            if (R.dragging && R.press_at >= 0 && R.press_at < n) {
-                rp->drag = R.press_at;
-                rp->drag_y = m.y - area.y;
-                rp->drop = (int)(rp->drag_y / RAIL_ROW);
-                if (rp->drop < 0) rp->drop = 0;
-                if (rp->drop > n - 1) rp->drop = n - 1;
-                if (rp->drag < lo || rp->drag >= hi) tile_of(ui, list[rp->drag], &rp->t[rp->drag], false, under);
+            /* the order shown: the dragged one moved to where it would go, a dropped one where it went until the core's
+             * order has it */
+            int from = -1, into = -1;
+            if (R.dragging) { from = R.press_at; into = to; }
+            else if (R.pend_id) {
+                int at = -1;
+                for (int i = 0; i < n; i++) if (list[i]->id == R.pend_id) at = i;
+                if (at < 0 || at == R.pend_to || R.pend_to >= n || cui_time(ui) - R.pend_at > 1.0) R.pend_id = 0;
+                else { from = at; into = R.pend_to; }
+            }
+            if (R.land_id) {
+                R.land_dy = ease_away(ui, R.land_dy);
+                if (fabsf(R.land_dy) < LAND_DONE || !ui_motion_on()) R.land_id = 0;
+                else cui_request_wakeup(ui, 0);
+            }
+            for (int i = lo; i < hi; i++) {
+                int at = i;
+                if (from >= 0) {
+                    if (i == from) at = into;
+                    else if (i > from && i <= into) at = i - 1;
+                    else if (i < from && i >= into) at = i + 1;
+                }
+                float off = slide(ui, &rail_slides, list[i]->id, (float)at, i == from && R.dragging);
+                rp->y[i] = (at + off) * RAIL_ROW + (RAIL_ROW - RAIL_TILE) / 2;
+                if (list[i]->id == R.land_id) rp->t[i].dy = R.land_dy;
+                if (i == from && R.dragging) rp->t[i].gap = true;
+            }
+            if (R.dragging) {
+                lift_paint lp = { .c = { area.x + RAIL_W / 2, lift_cy }, .d = RAIL_TILE };
+                tile_of(ui, list[R.press_at], &lp.t, false, under);
+                cui_paint_overlay(ui, paint_lift, &lp, sizeof lp);
                 cui_set_cursor(ui, CUI_CURSOR_MOVE);
             }
             float scroll_h = content;
             cui_box(ui, .id = "dock-rail-scroll", .width = CUI_FILL, .height = CUI_PX(scroll_h), .max_height = fmaxf(RAIL_ROW, cui_viewport_size(ui).y - RAIL_TOP - UI_STATUS - 2 * RAIL_ROW),
                     .scroll_y = true) {
                 cui_canvas_result r = ui_painted(ui, "dock-rail-tiles", CUI_PX(RAIL_W), CUI_PX(content), paint_rail, rp, sizeof *rp);
-                if (r.pressed && hot >= 0 && !R.held) { R.held = true; R.press_at = hot; R.press_y = m.y; }
+                if (r.pressed && hot >= 0 && !R.held) {
+                    R.held = true; R.press_at = hot; R.press_y = m.y;
+                    R.grab_dy = m.y - (area.y + hot * RAIL_ROW + RAIL_ROW / 2);
+                }
                 if (r.clicked && !R.dragging && !R.dropped && hot >= 0) ui_dock_open(list[hot]->id);
                 if (hot >= 0 && cui_mouse_clicked(ui, CUI_MOUSE_RIGHT)) R.menu_for = list[hot]->id;
                 kit_context_menu(ui, "dock-rail-menu") { const ui_project *mp = model_project(R.menu_for); if (mp) tile_menu(ui, mp); }
@@ -403,8 +484,16 @@ static struct {
     bool held, dragging, dropped;   /* dropped: let go this frame (its release is no click) */
     int64_t press_id;          /* the pressed tile's project */
     float press_x;
+    cui_vec2 grab;             /* 12-15: the pointer from the pressed tile's middle (it follows the pointer so, lifted) */
+    float press_d;             /* ...and its size then */
+    int64_t land_id;           /* a tile let go, gliding from the pointer into its slot, land (points) from it, land0 at first */
+    cui_vec2 land;
+    float land0;
+    int64_t pend_id;           /* a tile moved to slot pend_to: shown there until the core's order has it (or 1 s) */
+    int pend_to;
+    double pend_at;
     int slots;                 /* the tiles laid out last frame, their middles (the slots a tile can be dropped in) */
-    float slot_x[UI_DOCK_PROJECTS];
+    float slot_x[UI_DOCK_PROJECTS], slot_y[UI_DOCK_PROJECTS];
     int drags;                 /* self test: drops that moved a project, since the last call */
     bool notch;                /* the handle on the message box (PREF_DOCK_AT): the layer paints it */
 } B;
@@ -591,6 +680,8 @@ void ui_dock_bottom(cui_ctx *ui, cui_rect bar) {
     B.live = on;
 }
 
+static slide_book bottom_slides;
+
 static void paint_nothing(cui_ctx *ui, cui_rect r, void *user) { (void)ui; (void)r; (void)user; }
 
 static void paint_notch(cui_ctx *ui, cui_rect r, void *user) {
@@ -611,33 +702,62 @@ static int nearest_slot(float x, int n) {
     return best;
 }
 
-/* pressing a tile, dragging it (the others make room as it passes them), letting go: CMD_PROJECT_MOVE (12-14, as the
- * rail's). shown: the order to build, the dragged one where it would go */
+/* x at a fractional slot (between the middles laid out last frame; past the ends, at the pitch of the nearest two) */
+static float slot_x_at(const float *xs, int k, float at) {
+    if (k <= 0) return 0;
+    if (k == 1) return xs[0];
+    int i = (int)floorf(at);
+    if (i < 0) i = 0;
+    if (i > k - 2) i = k - 2;
+    return xs[i] + (at - (float)i) * (xs[i + 1] - xs[i]);
+}
+
+/* pressing a tile, dragging it (lifted, following the pointer; the others glide aside as it passes them), letting go:
+ * CMD_PROJECT_MOVE (12-14, as the rail's), the tile gliding from the pointer into its slot (12-15). shown: the order to
+ * build, the dragged one where it would go (and a dropped one where it went, until the core's order has it) */
 static void bottom_drag(cui_ctx *ui, const ui_project **list, int n, const ui_project **shown) {
     for (int i = 0; i < n; i++) shown[i] = list[i];
     B.dropped = false;
-    if (!B.held) return;
-    cui_vec2 m = cui_mouse_pos(ui);
-    int from = -1;
-    for (int i = 0; i < n; i++) if (list[i]->id == B.press_id) from = i;
-    if (from < 0) { B.held = B.dragging = false; return; }   /* (gone meanwhile) */
-    if (!B.dragging && fabsf(m.x - B.press_x) > DRAG_AFTER) B.dragging = true;
-    int to = B.dragging ? nearest_slot(m.x, n) : from;
-    if (to < 0) to = from;
-    if (!cui_mouse_down(ui, CUI_MOUSE_LEFT)) {   /* let go */
-        B.dropped = B.dragging;
-        if (B.dragging && to != from) {
-            int64_t before = to > from ? (to + 1 < n ? list[to + 1]->id : 0) : list[to]->id;
-            yc_msg *mv = yc_msg_new(CMD_PROJECT_MOVE);
-            mv->project = list[from]->id;
-            mv->ver = (uint64_t)before;
-            yc_core_send(mv);
-            B.drags++;
-            /* shown in its new place already (the core's order comes back in a moment) */
-        } else to = from;
-        B.held = B.dragging = false;
+    if (B.land_id) {
+        B.land.x = ease_away(ui, B.land.x);
+        B.land.y = ease_away(ui, B.land.y);
+        if ((fabsf(B.land.x) < LAND_DONE && fabsf(B.land.y) < LAND_DONE) || !ui_motion_on()) B.land_id = 0;
+        else cui_request_wakeup(ui, 0);
     }
-    if (to != from) {
+    int from = -1, to = -1;
+    if (B.held) {
+        cui_vec2 m = cui_mouse_pos(ui);
+        for (int i = 0; i < n; i++) if (list[i]->id == B.press_id) from = i;
+        if (from < 0) { B.held = B.dragging = false; return; }   /* (gone meanwhile) */
+        if (!B.dragging && fabsf(m.x - B.press_x) > DRAG_AFTER) B.dragging = true;
+        cui_vec2 c = { m.x - B.grab.x, m.y - B.grab.y };   /* the lifted tile's middle */
+        to = B.dragging ? nearest_slot(c.x, n) : from;
+        if (to < 0) to = from;
+        if (!cui_mouse_down(ui, CUI_MOUSE_LEFT)) {   /* let go */
+            B.dropped = B.dragging;
+            if (B.dragging && to != from) {
+                int64_t before = to > from ? (to + 1 < n ? list[to + 1]->id : 0) : list[to]->id;
+                yc_msg *mv = yc_msg_new(CMD_PROJECT_MOVE);
+                mv->project = list[from]->id;
+                mv->ver = (uint64_t)before;
+                yc_core_send(mv);
+                B.drags++;
+                B.pend_id = list[from]->id; B.pend_to = to; B.pend_at = cui_time(ui);   /* (the core's order comes back in a moment) */
+            }
+            if (B.dragging && ui_motion_on() && to < B.slots) {
+                B.land_id = list[from]->id;
+                B.land = (cui_vec2){ c.x - B.slot_x[to], c.y - B.slot_y[to] };
+                B.land0 = fmaxf(LAND_DONE, hypotf(B.land.x, B.land.y));
+            }
+            if (!B.dragging) to = from;
+            B.held = B.dragging = false;
+        }
+    } else if (B.pend_id) {
+        for (int i = 0; i < n; i++) if (list[i]->id == B.pend_id) from = i;
+        if (from < 0 || from == B.pend_to || B.pend_to >= n || cui_time(ui) - B.pend_at > 1.0) { B.pend_id = 0; from = -1; }
+        else to = B.pend_to;
+    }
+    if (from >= 0 && to != from) {
         const ui_project *moved = shown[from];
         if (to > from) for (int i = from; i < to; i++) shown[i] = shown[i + 1];
         else for (int i = from; i > to; i--) shown[i] = shown[i - 1];
@@ -673,6 +793,7 @@ void ui_dock_layer(cui_ctx *ui) {
     bool shut = false, add = false;   /* a tile clicked, a thread in the card picked, "+": the Dock goes */
     int64_t hid = 0;
     cui_rect hr = { 0 };
+    lift_paint lift = { 0 };
     double t0 = yc_now();
     cui_box(ui, .dir = CUI_STACK, .width = CUI_FILL, .height = CUI_FILL) {
         if (B.notch)   /* the handle on the message box's top edge: a canvas of its own there, so a click on it is not the box's */
@@ -691,17 +812,30 @@ void ui_dock_layer(cui_ctx *ui) {
                     B.dock_r = cui_get_rect(ui, cui_make_id(ui, "dock"));   /* (as laid out last frame) */
                     B.dock_w = B.dock_r.w;
                     kit_dock_begin(ui, "dock", &(kit_dock_opts){ .max_width = vw - 32 - 8, .scroll = true, .hold = was_menu, .hold_x = B.hold_x });
+                    int slots_was = B.slots;
+                    float xs_was[UI_DOCK_PROJECTS];   /* (last frame's middles: the glides measured on them) */
+                    memcpy(xs_was, B.slot_x, sizeof(float) * (size_t)slots_was);
                     B.slots = 0;
                     for (int i = 0; i < n; i++) {
                         const ui_project *pr = shown[i];
                         kit_tile t1;
                         tile_of(ui, pr, &t1, false, under);
                         t1.bar = true;   /* (12-14: the current one marked by a short bar under it, not a ring) */
-                        if (B.dragging && pr->id == B.press_id) t1.press = 0.5f;   /* (held: a little smaller) */
+                        bool lifted = B.dragging && pr->id == B.press_id, landing = !lifted && pr->id == B.land_id;
+                        t1.gap = lifted || landing;   /* (its place goes with it, empty; it is painted over the Dock) */
+                        float off = slide(ui, &bottom_slides, pr->id, (float)i, lifted);
+                        if (off != 0 && i < slots_was) t1.dx = slot_x_at(xs_was, slots_was, (float)i + off) - xs_was[i];
                         cui_push_id_int(ui, (int)pr->id);
                         bool clicked = kit_dock_tile(ui, &t1, NULL);   /* (no tooltip: the card names it) */
                         cui_rect lr = cui_last_rect(ui);
-                        if (lr.w > 0 && B.slots < UI_DOCK_PROJECTS) B.slot_x[B.slots++] = lr.x + lr.w / 2;
+                        if (lifted) { lift.t = t1; lift.k = 1; }
+                        if (landing && lr.w > 0) {   /* set down: from where it was let go into its slot, shrinking back */
+                            lift.t = t1;
+                            lift.c = (cui_vec2){ lr.x + lr.w / 2 + B.land.x, lr.y + lr.h / 2 + B.land.y };
+                            lift.d = fminf(lr.w, lr.h);
+                            lift.k = fminf(1, hypotf(B.land.x, B.land.y) / B.land0);
+                        }
+                        if (lr.w > 0 && B.slots < UI_DOCK_PROJECTS) { B.slot_y[B.slots] = lr.y + lr.h / 2; B.slot_x[B.slots++] = lr.x + lr.w / 2; }
                         if (clicked && !B.dropped && !B.dragging) { ui_dock_open(pr->id); shut = true; }
                         if (cui_last_hovered(ui)) { hid = pr->id; hr = lr; }
                         /* its menu (12-10: as the rail's): the Dock stays while it is open, and after an item is picked */
@@ -722,10 +856,27 @@ void ui_dock_layer(cui_ctx *ui) {
             }
             cui_pop_disabled(ui);
         }
+        /* the dragged tile, lifted, at the pointer (and let go, on its way into its slot): over the Dock (its own layer paints after the page's overlays), a
+         * canvas that takes no input, so the pointer still reaches the tiles under it */
+        if (up && lift.t.key) {
+            if (B.dragging) {
+                cui_vec2 m = cui_mouse_pos(ui);
+                lift.c = (cui_vec2){ m.x - B.grab.x, m.y - B.grab.y };
+                lift.d = B.press_d;
+            }
+            float room = roundf(lift.d * LIFT_SCALE) + 2 * LIFT_ROOM;
+            cui_box(ui, .width = CUI_FILL, .height = CUI_FILL, .pad_left = fmaxf(0, roundf(lift.c.x - room / 2)), .pad_top = fmaxf(0, roundf(lift.c.y - room / 2)))
+                cui_canvas_ex(ui, "dock-lift", CUI_PX(room), CUI_PX(room), paint_lift, &lift, sizeof lift, &(cui_canvas_opts){ .no_input = true });
+        }
     }
     if (!up) return;
     /* a press on a tile: held, maybe dragged (bottom_drag, next frames) */
-    if (B.open && !B.held && hid && !B.menu && cui_mouse_clicked(ui, CUI_MOUSE_LEFT)) { B.held = true; B.press_id = hid; B.press_x = cui_mouse_pos(ui).x; }
+    if (B.open && !B.held && hid && !B.menu && cui_mouse_clicked(ui, CUI_MOUSE_LEFT)) {
+        cui_vec2 m = cui_mouse_pos(ui);
+        B.held = true; B.press_id = hid; B.press_x = m.x;
+        B.grab = (cui_vec2){ m.x - (hr.x + hr.w / 2), m.y - (hr.y + hr.h / 2) };
+        B.press_d = fminf(hr.w, hr.h);
+    }
     /* the hover card over a tile, as the rail's: after resting on it, from one to the next at once while it is open;
      * none while a menu is open or a tile is dragged */
     bool card_open = cui_popover_is_open(ui, "dock-bottom-card");

@@ -10544,9 +10544,13 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                     at = yc_now(); hstep = 42; break;
                 }
                 if (hstep == 42) {
-                    if (moves < 12) { hx += (sx[2] - sx[0]) / 12; cui_input_mouse_move(ui, hx, hy); moves++; break; }
+                    if (moves < 12) { hx += (sx[2] - sx[0]) / 12; hy -= 1.5f; cui_input_mouse_move(ui, hx, hy); moves++; break; }   /* (and a little up: lifted, shadow under it) */
                     if (yc_now() - at < 0.4) break;
-                    shot("dock-bottom-drag");
+                    shot("dock-bottom-drag");   /* (12-15: let go once it is taken, so it shows the tile lifted) */
+                    hstep = 49; break;
+                }
+                if (hstep == 49) {
+                    if (S.shot_pending) break;
                     cui_input_mouse_button(ui, CUI_MOUSE_LEFT, false);
                     ui_dock_test_drags();
                     at = yc_now(); hstep = 43; break;
