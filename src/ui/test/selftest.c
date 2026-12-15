@@ -634,7 +634,8 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
         } else if (phase == 3 && yc_now() - at > 1.5) {
             char first[256] = "";
             bool drew = ui_editor_test_drew(ui, "REMOTE.md", first, sizeof first);   /* the remote file's text, not this computer's */
-            fprintf(stderr, "selftest: envswitch remote_file drew=%d first=%s\n", drew, first);
+            if (!drew && yc_now() - at < 15) return;   /* (over a real relay a round trip or two more: tools/orb-e2e.sh, a host abroad) */
+            fprintf(stderr, "selftest: envswitch remote_file drew=%d first=%s seconds=%.1f\n", drew, first, yc_now() - at);
             shot("envswitch-remote");
             if (strncmp(first, "remote", 6)) { next(99); phase = 999; return; }
             phase = 32; at = yc_now();
