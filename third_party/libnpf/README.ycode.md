@@ -22,6 +22,17 @@ program.
   the same way for ever, as only a failure *after* connecting flipped `sig_via_vpn`. Failing at once now flips it too
   (found by ycode-platform's end-to-end test on a machine with a VPN; worth sending upstream).
 
+- `0003-udp-relay-unreliable-to-ws.patch`: a UDP relay that answers its binds but loses the session's data (a proxy or
+  a VPN passing a little UDP, an ISP dropping much of it) was never found DEAD, its binds kept bringing it back, and
+  the session stalled on it. Its bad signs while it carries the session now add up (`path.h`'s `PU_*`: silent while
+  relied on 1, the peer silent with data in flight 2 and 1 more when it lasts 10 s, a 5 s loss window with more
+  than 30 % sent again 1 (a relay's rate limit loses as much under a bulk upload, where WS would not help); 3 within
+  60 s: one short stall of a busy peer, or a bulk upload over the plan's rate, is not enough) and make the node's UDP relay unreliable for 10 minutes (doubled after, twice at most; another network clears
+  it): the node reports no UDP and its sessions ask for the WS relay, the session moving with its connections. The
+  time left is `npf_node_info.relay_udp_bad_ms`, handed to a new instance by `npf_relay_udp_bad_set` (ycode's window
+  makes one per link); `npf_session_info.srtt_ms` is the transport's round trip (the status bar's). Found on a real
+  deployment (a Mac behind a proxy's TUN to a relay in Hong Kong, 2026-12-15); worth sending upstream.
+
 - `tests/CMakeLists.txt` is ycode's own (upstream's builds its API tests, not vendored): only `tests/fuzz`, for
   `tools/fuzz.sh npf` (`tests/fuzz/npf/CMakeLists.txt`: libnpf embedded as ycode does, its tests and sanitizers on, in `build-npf-fuzz`).
 

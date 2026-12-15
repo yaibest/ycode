@@ -72,6 +72,8 @@ static struct {
     int ask_answered;               /* under lock: 0 none, 1 answered, -1 cancelled */
     uv_mutex_t lock;               /* guards status, err_tail and the askpass answer (written by the UI thread) */
     char status[256];              /* the step it is at, or the reason it failed */
+    int app_ms;                    /* the status bar's: the remote core's answer to a ping (ms), -1 not known (yc_link_ssh_quality) */
+    double ping_at;                /* the ping in flight sent then, 0 none (the link's thread) */
     char err_tail[SSH_ERR_MAX];
     size_t nerr;
 } S;
@@ -92,6 +94,16 @@ void yc_link_ssh_status(char *out, size_t cap, bool *failed) {
 }
 
 static void push_event(yc_msg *m) { if (yc_queue_push(S.in_q, m) && S.wake) S.wake(); }
+
+static void on_ping(uv_timer_t *t);
+
+/* the status bar's (ui/env.c ui_env_quality): the remote core's answer to a ping, ms; -1 not known yet */
+int yc_link_ssh_quality(void) {
+    uv_mutex_lock(&S.lock);
+    int ms = S.state == YC_LINK_UP || S.state == YC_LINK_STUCK ? S.app_ms : -1;
+    uv_mutex_unlock(&S.lock);
+    return ms;
+}
 
 static void link_event(int state, bool back) {
     S.state = state;
@@ -171,7 +183,17 @@ static void on_frame(void *u, yc_msg *m) {
     (void)u;
     S.last_rx = now_s();
     if (S.state == YC_LINK_STUCK) link_event(YC_LINK_UP, false);
-    if (m->kind == EV_PONG) { push_event(m); return; }   /* (the window keeps the core's clock from it) */
+    if (m->kind == EV_PONG) {   /* (the window keeps the core's clock from it; the status bar its response time) */
+        if (S.ping_at > 0) {
+            int ms = (int)((now_s() - S.ping_at) * 1000 + 0.5);
+            S.ping_at = 0;
+            uv_mutex_lock(&S.lock);
+            S.app_ms = ms;
+            uv_mutex_unlock(&S.lock);
+        }
+        push_event(m);
+        return;
+    }
     if (m->kind == EV_HELLO && m->i1 == 0) {   /* the protocols do not meet: said, not tried again */
         S.failed = true;
         set_status(m->s1 && strstr(m->s1, "\"revoked\"") ? "revoked" : "incompatible");   /* (revoked: this device let in no more) */
@@ -198,6 +220,11 @@ static void up(void) {
     S.held = S.held_tail = NULL;
     S.nheld = 0;
     link_event(YC_LINK_UP, S.ever_up);   /* back after a first time: the UI subscribes again (model.c) */
+    uv_mutex_lock(&S.lock);
+    S.app_ms = -1;
+    uv_mutex_unlock(&S.lock);
+    S.ping_at = 0;
+    uv_timer_start(&S.ping, on_ping, 300, uv_timer_get_repeat(&S.ping));   /* (the status bar's first response time soon) */
     S.ever_up = true;
     flush_out();
 }
@@ -594,6 +621,7 @@ static void on_ping(uv_timer_t *t) {
     if (quiet > SSH_DEAD) { set_status("no answer"); stop_proc(); return; }   /* gone: started again */
     if (quiet > SSH_DEAD / 3 && S.state == YC_LINK_UP) link_event(YC_LINK_STUCK, false);
     write_msg(yc_msg_new(CMD_PING));
+    S.ping_at = now_s();
 }
 
 static void on_quit(uv_async_t *a) {

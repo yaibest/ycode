@@ -22,6 +22,18 @@ void ui_env_listed(void);      /* model.c: EV_ENVS */
  * it is not tried again */
 void ui_env_status(char *out, size_t cap, bool *failed);
 bool ui_env_identity_changed(void);
+/* the status bar's (views/chrome.c): how the current remote environment is reached and its round trips */
+enum { UI_PATH_NONE = 0, UI_PATH_SSH, UI_PATH_DIRECT, UI_PATH_P2P, UI_PATH_UDP, UI_PATH_WS };
+typedef struct ui_env_q {
+    int path;          /* UI_PATH_*: NONE while not up (or this computer) */
+    int net_ms;        /* the transport's round trip (libnpf's), -1 not known (SSH: none) */
+    int app_ms;        /* the remote core's answer to the window's ping, -1 not known */
+    int shown_ms;      /* the one the status bar shows: net_ms, else app_ms; -1 none */
+    int prev_path;     /* the path before the last change this run, NONE none */
+    double changed_at; /* yc_now() of that change, 0 none */
+    bool stuck;        /* the link up but not answering */
+} ui_env_q;
+bool ui_env_quality(ui_env_q *q);   /* false: this computer (nothing to show) */
 void ui_env_want(const char *id);   /* `--env=<id>`: that one current once this computer's core lists it */
 void ui_env_direct_key(const char *addrs, int port, const char *key);   /* EV_DIRECT_KEY (model.c) */
 void ui_env_note(const yc_msg *m);     /* model.c: an event of the remote core (the display cache) */

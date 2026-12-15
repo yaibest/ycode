@@ -86,9 +86,74 @@ void call_relay_rebind(npf_call *c)
  * on it until another one answers (architecture.md 3.3, Q2); an answer
  * keeps it, none gives it up (pm_decide). Its probe is a bind and its
  * verdict the binder's: none by time (pm_tick). */
+int node_relay_udp_bad(const npf_node *n)
+{
+    return n->relay_udp_bad_until && npf_mono_ms() < n->relay_udp_bad_until;
+}
+
+/* a bad sign of the UDP relay carrying the session (path.h's PU_*): 1 when the weight made it unreliable, every
+ * session deciding again (the WS relay asked for: PM_IN_NOUDP) */
+int path_udp_bad_sign(npf_call *c, int weight, const char *why)
+{
+    npf_node *n = c->n;
+    int64_t now = npf_mono_ms(), span;
+    if (n->th.no_udp || node_relay_udp_bad(n))
+        return 0;
+    if (!c->pu.bad || now - c->pu.bad_from > PU_BAD_WINDOW_MS) {
+        c->pu.bad = 0;
+        c->pu.bad_from = now;
+    }
+    c->pu.bad += weight;
+    npf_log("call %s: the UDP relay: %s (%d of %d)", c->call_id_s, why, c->pu.bad < PU_BAD_MAX ? c->pu.bad : PU_BAD_MAX,
+            PU_BAD_MAX);
+    if (c->pu.bad < PU_BAD_MAX)
+        return 0;
+    c->pu.bad = 0;
+    span = (int64_t)PU_BAD_MS << (n->relay_udp_bad_times < 2 ? n->relay_udp_bad_times : 2);
+    n->relay_udp_bad_times++;
+    n->relay_udp_bad_until = now + span;
+    npf_logw("call %s: the UDP relay loses the session's data (its binds answered): this node's sessions on the WS relay "
+             "for %lld min", c->call_id_s, (long long)(span / 60000));
+    npf_node_calls_decide(n);
+    return 1;
+}
+
+/* AnLiu's counts while the UDP relay carries the session (pm_check): a loss window's verdict */
+void path_udp_quality(npf_call *c, const struct anl_stats *st, int64_t now)
+{
+    uint64_t tx;
+    uint32_t re;
+    if (c->pm.primary != &c->pu.p || c->pu.p.health != PH_UP) {
+        c->pu.q_from = 0;
+        return;
+    }
+    if (!c->pu.q_from || st->tx_datagrams < c->pu.q_tx || st->retrans < c->pu.q_re) {
+        c->pu.q_from = now;
+        c->pu.q_tx = st->tx_datagrams;
+        c->pu.q_re = st->retrans;
+        return;
+    }
+    if (now - c->pu.q_from < PU_LOSS_WINDOW_MS)
+        return;
+    tx = st->tx_datagrams - c->pu.q_tx;
+    re = st->retrans - c->pu.q_re;
+    c->pu.q_from = now;
+    c->pu.q_tx = st->tx_datagrams;
+    c->pu.q_re = st->retrans;
+    npf_logd("call %s: the UDP relay's loss window: %u of %llu sent again", c->call_id_s, re, (unsigned long long)tx);
+    if (tx >= PU_LOSS_MIN_TX && (uint64_t)re * 100 > tx * PU_LOSS_PCT) {
+        char why[96];
+        snprintf(why, sizeof why, "%u of %llu datagrams sent again in %d s", re, (unsigned long long)tx,
+                 PU_LOSS_WINDOW_MS / 1000);
+        path_udp_bad_sign(c, PU_W_LOSS, why);
+    }
+}
+
 void path_udp_suspect(npf_path *p, int64_t quiet)
 {
     npf_call *c = CALL_OF(p, pu.p);
+    if (path_udp_bad_sign(c, PU_W_SILENT, "silent while relied on"))
+        return;
     npf_logw("call %s: the UDP relay silent for %lld ms while the session relies on it: probing it, %s first",
              c->call_id_s, (long long)quiet, c->pu.r.naddr > 1 ? "its address in use" : "its address");
     bind_run(c, 1);

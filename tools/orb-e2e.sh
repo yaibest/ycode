@@ -241,7 +241,11 @@ if [[ " $parts " == *" platform "* ]]; then
     # showing what that computer measured
     for i in $(seq 1 40); do on host sh -c "grep -q rtt_ms $HOME_H/natdata/remote/nodes.json" 2>/dev/null && break; sleep 0.5; done
     NJ=$(on host cat "$HOME_H/natdata/remote/nodes.json" 2>/dev/null)
-    UN=$(curl -s --cacert "$R/ca.pem" -b "$R/me.jar" "$PB/api/nodes")
+    for i in $(seq 1 30); do   # (the host's report reaches the platform a little after it wrote its own file)
+        UN=$(curl -s --cacert "$R/ca.pem" -b "$R/me.jar" "$PB/api/nodes")
+        python3 -c 'import json,sys; u=json.loads(sys.argv[1]); assert u["computers"]' "$UN" 2>/dev/null && break
+        sleep 1
+    done
     if python3 -c 'import json,sys; n=json.loads(sys.argv[1]); r=[x for x in n["nodes"] if x["name"]=="e2e-relay"]; assert r and r[0]["online"] and r[0]["rtt_ms"]>=0 and r[0]["loss"]<100' "$NJ" 2>/dev/null \
        && python3 -c 'import json,sys; u=json.loads(sys.argv[1]); assert u["computers"] and any(x["rtt_ms"]>=0 for x in u["computers"][0]["results"])' "$UN" 2>/dev/null
     then ok "the relay server measured from the host behind the NAT ($(python3 -c 'import json,sys; print([str(x["rtt_ms"])+" ms" for x in json.loads(sys.argv[1])["nodes"] if x["name"]=="e2e-relay"][0])' "$NJ")), shown on the user page"
@@ -284,6 +288,18 @@ if [[ " $parts " == *" platform "* ]]; then
        && [ "$NODE_CALLS" -gt 0 ]
     then ok "through the platform to a host behind a NAT: paired by a share link, through the relay server"
     else bad "through the platform ($LINK)"; grep "selftest" "$R/platform.out" | tail -4; on host tail -3 "$HOME_H/natdata/remote-host.log"; on relay tail -3 /var/log/ycode-relay.log; fi
+    # UDP that carries the binds but loses the data (a proxy's TUN, an ISP's; found to Hong Kong, 2026-12-15): the NAT
+    # host's UDP to the relay server dropped past 100 bytes. Its session finds the relay losing the data and moves to the
+    # WS relay (libnpf patches/0003), the window's whole test passing; the platform tells the node the moved side is
+    # accepted (else it stops at 64 KB)
+    root host ip netns exec nat1 iptables -A OUTPUT -p udp -d "$RELAY_IP" -m length --length 100:65535 -j DROP
+    LINK2=$(nat "$LYD" remote pair --uses 3 2>&1)
+    selftest platform-flap.out YCODE_SELFTEST_PLATFORM="$R/config.json" YCODE_SELFTEST_ENVSWITCH="$LINK2"
+    root host ip netns exec nat1 iptables -D OUTPUT -p udp -d "$RELAY_IP" -m length --length 100:65535 -j DROP
+    if grep -q "selftest: passed" "$R/platform-flap.out" && grep -q "remote_term done=1" "$R/platform-flap.out" \
+       && { grep -q "loses the session's data" "$R/platform-flap.out" || on host grep -q "loses the session's data" "$HOME_H/natdata/remote-host.log"; }
+    then ok "UDP to the relay that passes the binds but loses the data: the session found it (the window or the host) and moved to the WS relay, the next one started there (the terminal's 2 MB came)"
+    else bad "the UDP relay losing data ($LINK2)"; grep "selftest" "$R/platform-flap.out" | tail -4; on host grep -E "UDP relay|WS relay" "$HOME_H/natdata/remote-host.log" | tail -5; fi
     nat "$LYD" remote disable >/dev/null 2>&1
 fi
 

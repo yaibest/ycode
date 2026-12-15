@@ -19,6 +19,7 @@
 #include "proto/wire.h"
 #ifdef YCODE_NPF
 #include "ui/link_npf.h"
+#include <npf.h>   /* (NPF_PATH_*: the status bar's) */
 #endif
 #include "ui/model.h"
 #include "ui/res.h"
@@ -334,6 +335,41 @@ void ui_env_listed(void) {
 }
 
 /* where the current remote environment's link is: for the banner and the failure dialog */
+/* the status bar's: read each frame from the current link (a lock and a copy), the last change of path kept */
+bool ui_env_quality(ui_env_q *q) {
+    static int last_path;
+    static double last_change;
+    static int prev_path;
+    memset(q, 0, sizeof *q);
+    q->net_ms = q->app_ms = q->shown_ms = -1;
+    if (!yc_link_remote_on() || E.identity_changed) { last_path = prev_path = 0; last_change = 0; return false; }
+    int st = yc_link_state();
+    q->stuck = st == YC_LINK_STUCK;
+    if (st == YC_LINK_UP || st == YC_LINK_STUCK) {
+#ifdef YCODE_NPF
+        if (E.direct) {
+            int path = 0;
+            bool platform = false;
+            yc_link_npf_quality(&path, &platform, &q->net_ms, &q->app_ms);
+            q->path = !path ? UI_PATH_NONE : !platform ? UI_PATH_DIRECT : path == NPF_PATH_DIRECT ? UI_PATH_P2P
+                    : path == NPF_PATH_WS_RELAY ? UI_PATH_WS : UI_PATH_UDP;
+        } else
+#endif
+        {
+            q->app_ms = yc_link_ssh_quality();
+            q->path = UI_PATH_SSH;
+        }
+    }
+    if (q->path && q->path != last_path) {
+        if (last_path) { prev_path = last_path; last_change = yc_now(); }
+        last_path = q->path;
+    }
+    q->prev_path = prev_path;
+    q->changed_at = last_change;
+    q->shown_ms = q->net_ms >= 0 ? q->net_ms : q->app_ms;
+    return true;
+}
+
 void ui_env_status(char *out, size_t cap, bool *failed) {
     if (E.identity_changed) { yc_snprintf(out, cap, "identity"); if (failed) *failed = true; return; }
     if (!yc_link_remote_on()) { yc_snprintf(out, cap, "%s", ""); if (failed) *failed = false; return; }

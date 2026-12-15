@@ -141,6 +141,10 @@ void kit_actions_end(cui_ctx *ui, bool dialog) { if (dialog) kit_dialog_footer_e
 
 void kit_tooltip(cui_ctx *ui, const char *text, int keys) { cui_tooltip(ui, ui_tip(text, keys)); }
 void kit_tooltip_rect(cui_ctx *ui, const char *text, int keys, cui_rect r) { cui_tooltip_rect(ui, ui_tip(text, keys), r); }
+bool kit_hover_card_rect_begin(cui_ctx *ui, const char *id, cui_rect r, float width) {
+    return cui_hover_card_rect_begin(ui, id, r, &(cui_hover_card_opts){ .width = width, .placement = CUI_PLACE_TOP_START });
+}
+void kit_hover_card_rect_end(cui_ctx *ui) { cui_hover_card_end(ui); }
 
 /* a 1 px line in the middle of 9: boxes, not a canvas (a canvas takes the pointer, and every separator
  * of a menu would be one part with one id) */

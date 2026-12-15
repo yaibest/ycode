@@ -2,6 +2,8 @@
 #include "unit.h"
 #include "base/util.h"
 #include "ui/res.h"
+#include "proto/link.h"
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -231,5 +233,46 @@ void test_res(void) {
     CHECK(kstat.keys == UI_RES_MAX && kstat.keys_peak == UI_RES_MAX);
     ui_res_frame_end(600.0);
     clear_sent();
+    ui_res_test_reset();
+}
+
+/* this computer's kinds (proto/route.h yc_res_home_kind: the update) in a remote environment: asked of the home core,
+ * kept across a switch, a remote host's own answer not taken, the home's is (the remote host's update prompt once
+ * showed in the window, 2026-12-15) */
+static yc_msg *home_sent[16];
+static int nhome;
+static bool remote_now;
+static void capture_home(yc_msg *m) { if (nhome < 16) home_sent[nhome++] = m; else yc_msg_free(m); }
+static bool remote_on(void) { return remote_now; }
+
+void test_res_home(void) {
+    ui_res_test_reset();
+    ui_res_hooks(capture);
+    ui_res_home_hook(capture_home, remote_on);
+    ui_res_kind_set(RK_UPDATE, &(ui_res_kind){ .decode = decode, .free_data = free });
+    ui_res_kind_set(RK_BRANCHES, &(ui_res_kind){ .decode = decode, .free_data = free });
+    yc_rkey u = ui_rkey(RK_UPDATE, 0), b = ui_rkey(RK_BRANCHES, 1);
+    remote_now = true;
+    ui_res_frame_begin();
+    const ui_res *ru = ui_res_use(u, YC_PRIO_BACKGROUND), *rb = ui_res_use(b, YC_PRIO_VISIBLE);
+    ui_res_frame_end(1.0);
+    CHECK(nhome == 1 && home_sent[0]->kind == CMD_SUB && home_sent[0]->i1 == RK_UPDATE);   /* the home core asked */
+    CHECK(nsent == 1 && sent[0]->kind == CMD_SUB && sent[0]->i1 == RK_BRANCHES);           /* the current (remote) one */
+    yc_msg *m = yc_msg_new(EV_RES);                                                        /* the remote host's own update */
+    yc_msg_set_key(m, u); m->i3 = RES_SNAP; m->ver = 3; m->blob = yc_strdup("{\"state\":\"available\"}"); m->nblob = strlen(m->blob);
+    ui_res_apply(m);
+    CHECK(ru->state != RS_READY);
+    m->from = YC_FROM_HOME;                                                                 /* this computer's */
+    ui_res_apply(m);
+    yc_msg_free(m);
+    CHECK(ru->state == RS_READY && ru->ver == 3);
+    clear_sent();
+    for (int i = 0; i < nhome; i++) yc_msg_free(home_sent[i]);
+    nhome = 0;
+    ui_res_switch();                                                                        /* to another environment */
+    CHECK(ru->state == RS_READY && ru->subscribed && rb->state == RS_IDLE);                 /* the update kept, the rest dropped */
+    CHECK(nhome == 0 && nsent == 1 && sent[0]->kind == CMD_UNSUB && sent[0]->i1 == RK_BRANCHES);
+    clear_sent();
+    ui_res_home_hook(NULL, NULL);
     ui_res_test_reset();
 }

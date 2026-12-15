@@ -108,6 +108,25 @@
 - **命令行**：`ycode remote platform set <地址 | 链接 | 文件 | official> [--yes]`。地址经 core 查（没有 core 就起一个），打印名字和指纹；`changed` 时不加 `--yes` 就拒绝（退出码 2）。`import` 照旧。
 - **测试**：单元 `test_platform_address`；`fuzz_platform` 也把输入当地址解析；`tests/run.sh` 第 29 组用本机的 `http.server` 给出配置、再放一份根公钥不同的旧配置，自测 `YCODE_SELFTEST_PLATFIELD` 查找并检查警告（截图 `remote-page-platform`）；`tools/orb-e2e.sh` 的第二台电脑用 `platform set https://<平台>` 加入，先被旧配置拦下、再加 `--yes`。
 
+## 真实网络里的远程（2026-12-15，ycc.yai.best）
+
+在香港的一台服务器上部署了平台和一个中转节点，这台 Mac（经 Clash TUN 上网）做窗口，服务器上的 `ycdemo` 用户做主机，得到这几项：
+
+- **UDP 不可靠时换 WS**（libnpf 的 `patches/0003`）：这条路上小包（绑定）偶尔能来回、会话数据却丢，UDP 中转从来不会被判"死"，会话卡在上面。现在 UDP 中转承载会话时的坏迹象累加（依赖时静默 1、有数据在途时对方静默 2（静默到 10 s 再加 1）、5 s 的窗口里重传超过 30 % 1（大文件上传超过套餐的中转速率时一样丢，换 WS 没用，只算旁证）；60 s 内到 3。一次短暂的卡顿（对方忙）或一次超速的上传都不够：orb 测试里大文件上传时误判过两次），够了就把这个节点的 UDP 中转标成不可靠 10 分钟（之后翻倍，最多两次；换网络清掉）：上报"没有 UDP"，会话向平台要 WS 中转，连接不断，原地换过去。窗口每条连接新建一个 libnpf 实例，剩下的时间由 `link_npf.c` 记在进程里（`npf_node_info.relay_udp_bad_ms` → 下一个实例的 `npf_relay_udp_bad_set`），所以下一次连接直接从 WS 开始。实测：连上 15 s 后换到 WS，之后 2 MB 的终端输出正常。
+- **中转节点上半路换方式的一侧没被告知"已接受"**（平台 `relay.go` 的 `replace`）：节点对没被告知接受的分配只转发 64 KB（`pendingSide`），半路从 UDP 换到 WS 的一侧到了这个上限就全丢，会话停住。平台自带的中转直接置位，所以只有独立节点会这样；现在换方式时给节点发 `accept`（`TestSwitchAcceptOnNode`）。
+- **节点每分钟重连一次**：节点等平台的消息最多 60 s，平台只在有分配时才写；现在平台对每次统计回一个 `ack`（`TestRelayNode`）。
+- **装平台时等满 30 s**：`--domain` 的证书只认域名，健康检查改成带域名问 127.0.0.1（`--resolve`）。
+- **远程主机的更新提示出现在窗口里**：见下面"状态栏的连接方式"后面的"本机的资源"。
+- 注意：libnpf 的 UDP 和第一次信令在有 VPN 时绕开它走 `en0`（`node_network.c`），所以 Clash 的规则管不到 UDP；信令第一次超时后才走默认路由。
+
+## 状态栏的连接方式和往返（2026-12-15）
+
+- 远程环境时，状态栏左下的环境名后面跟一项短的：`UDP 62ms` / `WS 160ms` / `直连 1ms` / `SSH 80ms`（`chrome.c`；超过 300 ms 或连接卡住时是警告色；换了方式时新文字淡入）。数字优先用网络往返，没有时用响应时间。
+- 悬停出卡片（`kit_hover_card_rect`，CUI 新加的 `cui_hover_card_rect`）：完整的方式（"经平台中转，走 UDP"等）、网络往返、响应时间、这次运行里最后一次换方式（时间、从什么换到什么），以及每种方式的说明和两个数字的含义；点击照旧打开环境列表。
+- 数据都在窗口的连接层，不经过 core（R5）：`link_npf.c` 每 2 s 从 libnpf 读会话的方式和传输层往返（`npf_session_info.path` / `.srtt_ms`）；响应时间是窗口的 ping 到远程 core 的 pong（`link_npf.c`、`link_ssh.c` 各自测，连上 0.3 s 后先发一次）。`env.c` 的 `ui_env_quality` 合起来并记住最后一次换方式。
+- **本机的资源**：`proto/route.h` 的 `yc_res_home_kind`（现在只有 `RK_UPDATE`）列出"这台电脑的"资源种类：窗口向本机 core 订阅（`ui_res_home_hook` → `yc_home_send`），切环境时保留，只收本机 link 带来的（`link.c` 放行它们的 `EV_RES`）；更新的命令也发给本机（`update.c`）。以前在远程环境里显示的是主机那边的更新状态，按钮也会发给主机。
+- 测试：单元 `test_res_home`；自测 `ENVSWITCH` 在远程环境里把指针移到环境上、等卡片、截图（`envswitch-card`），打印 `envswitch status path= net= app= card=`；`tests/run.sh` 第 29 组的 SSH 和平台两项检查它。
+
 ## 第 3 步之后加的：离线直连、撤销、显示缓存
 
 - **离线直连**：“全部”档、经平台来的设备在问候之后收到 `EV_DIRECT_KEY`（主机的直连密钥、端口、它的局域网 IPv4 地址）；窗口经本机 core 把它存进那个环境（`environments.json` 的 `direct`：`地址们|端口|密钥`）。平台环境切过去 15 s（`FALLBACK_AFTER`）还没连上、又有这把密钥时，改用直连（第一个地址；数据目录 `remote/<环境>/npf-direct`）。主机开远程时不限 `--host`，直连才在局域网地址上监听。撤销一台经平台配对的“全部”档设备时主机换直连密钥（辅助进程重启），其余设备下次经平台连上时拿到新的。

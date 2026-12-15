@@ -6,6 +6,7 @@
  * (update.skip) the core reads. A copy that is not updated by YCode (a package, Homebrew, a build) is told how instead. */
 #include "ui/ui_internal.h"
 #include "ui/res.h"
+#include "proto/link.h"
 #include "ui/settings.h"
 #include "ui/lang/tr.h"
 #include <stdio.h>
@@ -68,7 +69,12 @@ static const upd *current(int prio) {
 
 static bool is(const upd *u, const char *state) { return u && !strcmp(u->state, state); }
 
-static void send(int op) { ui_cmd(CMD_UPDATE, 0, 0, NULL, NULL, op, 0); }
+/* to this computer's core whichever environment is current: the update is this copy's (proto/route.h yc_res_home_kind) */
+static void send(int op) {
+    yc_msg *m = yc_msg_new(CMD_UPDATE);
+    m->i1 = op;
+    yc_home_send(m);
+}
 
 static void restart(void) {
     send(YC_UPDATE_APPLY);   /* the core puts it in place as it ends, then starts YCode again */

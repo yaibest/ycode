@@ -14,6 +14,9 @@ void yc_link_npf_target(const char *host, int port, const uint8_t psk[32], const
 void yc_link_npf_platform(const char *config, uint64_t number, const char *secret, const char *dir);
 /* where it is: "starting", "waiting" (no session yet), "asking", "connected", "incompatible", "no service", libnpf's words */
 void yc_link_npf_status(char *out, size_t cap, bool *failed);
+/* the status bar's (ui/env.c ui_env_quality): the session's path (NPF_PATH_*, 0 none), on a platform or direct, the
+ * transport's round trip and the remote core's answer to a ping (ms, -1 not known yet) */
+void yc_link_npf_quality(int *path, bool *platform, int *net_ms, int *app_ms);
 unsigned long yc_link_npf_uploads(void);   /* commands sent as uploads on the bulk channel (self tests) */
 
 #endif

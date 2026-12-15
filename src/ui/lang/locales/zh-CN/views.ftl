@@ -140,3 +140,27 @@ env-platform-pair = 配对链接，或主机的编号
 env-platform-password = 主机的配对口令
 env-platform-link = 平台：它的地址或链接（在主机上执行 ycode remote platform show）
 env-cached = 显示的是上次看到的内容
+
+## 状态栏里远程环境的连接方式和往返（views/chrome.c）、悬浮卡片
+env-q-ssh = SSH
+env-q-udp = UDP
+env-q-ws = WS
+env-q-direct = 直连
+env-q-ssh-long = 经 SSH
+env-q-udp-long = 经平台中转，走 UDP
+env-q-ws-long = 经平台中转，走 WebSocket
+env-q-p2p-long = 直连（点对点）
+env-q-direct-long = 直连，不经平台
+env-q-net = 网络
+env-q-app = 响应
+env-q-change = 切换
+env-q-unknown = 测量中
+env-q-stuck = 没有回应
+env-q-switched = { $at } 从 { $from } 换到 { $to }
+env-q-ssh-about = 窗口经 SSH 连到主机，连接由你的 SSH 配置建立。
+env-q-udp-about = 数据经平台的中转服务器转发，端到端加密，中转看不到内容。UDP 延迟最低；路上丢 UDP（代理、防火墙）时，YCode 会自动换成 WebSocket。
+env-q-ws-about = 这里的 UDP 不通或丢数据，所以改用 WebSocket（TCP）连中转，能穿过大多数代理和防火墙。比 UDP 稍慢，过一会儿会再试 UDP。
+env-q-p2p-about = 两台电脑直接相连（平台只帮它们找到对方），不经中转，延迟最低。
+env-q-direct-about = 这台电脑直接连到主机（局域网或它的地址），不经平台。
+env-q-numbers = 网络：连接本身的往返。响应：从窗口发出请求到主机上的 YCode 回答，包含它处理的时间。
+env-q-click = 点击切换环境。

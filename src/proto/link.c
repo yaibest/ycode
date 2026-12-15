@@ -4,6 +4,7 @@
  * only what is this computer's (its settings, a remote environment's window state, the environments, a raise or a
  * complete quit): those events come along, marked from = YC_FROM_HOME; the rest of it is dropped. */
 #include "proto/link.h"
+#include "proto/route.h"
 #include <stddef.h>
 
 static const yc_link_impl *impl;
@@ -50,7 +51,7 @@ yc_msg *yc_core_take_events(void) {
     for (yc_msg *m = home, *n; m; m = n) {
         n = m->next;
         m->next = NULL;
-        if (!home_kind(m->kind)) { yc_msg_free(m); continue; }
+        if (!home_kind(m->kind) && !(m->kind == EV_RES && yc_res_home_kind(yc_msg_key(m).kind))) { yc_msg_free(m); continue; }
         m->from = YC_FROM_HOME;
         *tail = m;
         tail = &m->next;

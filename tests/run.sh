@@ -2748,7 +2748,7 @@ else
     chmod +x "$ED/ssh"
     printf 'hello t\nsendf CMD_ADD_PROJECT s1=%s\nexpect EV_PROJECT 10000\n' "$ED/rproj" | "$WC" --spawn "$ED/ssh0" >/dev/null 2>&1
     run "remote: switching environments in the window" YCODE_SSH="$ED/ssh" YCODE_SELFTEST_ENVSWITCH=fake-host
-    grep -q "selftest: envswitch local_tab=1 remote_tab=1 home_kept=1 settings_kept=1 switches=3 askpass=[1-9] remote_term=1 cached=1 upload=1" <<<"$LAST" && grep -q "selftest: envswitch menu open=1" <<<"$LAST" && ls "$WORK"/data/remote/*/cache.bin "$WORK"/data/remote/*/backups/*.txt >/dev/null 2>&1 && echo "ok    remote: each environment's tabs, this computer's settings in both, ssh's password asked in the window, a remote terminal, the display cache, a dropped file uploaded, a remote file fetched to open here, unsaved backups' copies here sent back, a file over 1 MB opened" || { echo "FAIL  remote: environment switch"; grep "envswitch" <<<"$LAST" | head -3; fail=1; }
+    grep -q "selftest: envswitch local_tab=1 remote_tab=1 home_kept=1 settings_kept=1 switches=3 askpass=[1-9] remote_term=1 cached=1 upload=1" <<<"$LAST" && grep -q "selftest: envswitch menu open=1" <<<"$LAST" && grep -q "selftest: envswitch status path=1 net=-1 app=[0-9]* card=1" <<<"$LAST" && ls "$WORK"/data/remote/*/cache.bin "$WORK"/data/remote/*/backups/*.txt >/dev/null 2>&1 && echo "ok    remote: each environment's tabs, this computer's settings in both, ssh's password asked in the window, the status bar's SSH and its response time (the hover card), a remote terminal, the display cache, a dropped file uploaded, a remote file fetched to open here, unsaved backups' copies here sent back, a file over 1 MB opened" || { echo "FAIL  remote: environment switch"; grep "envswitch" <<<"$LAST" | head -3; fail=1; }
     # revoked there (plan 09 "安全底线"): the window is told, its display cache of that machine goes, it does not try again
     printf 'hello t\nsend CMD_PING\nexpect EV_PONG 5000\n' | "$WC" --spawn "$ED/ssh0" >/dev/null 2>&1   # (that core up)
     RDEV=$(grep -o '"key": *"device-[0-9a-f]*"' "$ED/rdata/remote/devices.json" | head -1 | grep -o 'device-[0-9a-f]*')
@@ -2826,8 +2826,8 @@ else
         fresh
         run "remote: switching to an environment on a platform (pairing link)" YCODE_SELFTEST_PLATFORM="$PL/config.json" YCODE_SELFTEST_ENVSWITCH="$LINK"
         if grep -q "selftest: envswitch local_tab=1 remote_tab=1 home_kept=1 settings_kept=1" <<<"$LAST" && grep -q "connected remote by npf" "$PL/data/core.log" \
-           && grep -q '"number":"[1-9]' "$PL/data/remote/host-status.json"
-        then echo "ok    remote: through the platform (enrolled, owned, a share code paired, the relay)"
+           && grep -q '"number":"[1-9]' "$PL/data/remote/host-status.json" && grep -qE "selftest: envswitch status path=[45] net=[0-9]+ app=[0-9]+ card=1" <<<"$LAST"
+        then echo "ok    remote: through the platform (enrolled, owned, a share code paired, the relay; the status bar's path and round trips)"
         else echo "FAIL  remote: through the platform (link $LINK)"; cat "$PL/data/remote/host-status.json" 2>/dev/null; tail -3 "$PL/data/remote-host.log"; fail=1; fi
         # the settings page's share code on that host (owned, online): its link, and the same link as a QR code (decoded
         # from the shot when python has OpenCV)

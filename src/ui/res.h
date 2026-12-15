@@ -100,6 +100,8 @@ void ui_res_get_stats(ui_res_stats *out);
 int ui_res_pending(bool tell);            /* keys the last frame used still waiting for data (a scene's shot waits for 0); tell: each to stderr */
 /* where commands go: main.c gives yc_core_send, tests their own (the time comes with ui_res_frame_end) */
 void ui_res_hooks(void (*send)(yc_msg *m));
+void ui_res_home_hook(void (*send)(yc_msg *m), bool (*remote_on)(void));   /* this computer's kinds (proto/route.h
+                                                                          * yc_res_home_kind): yc_home_send, yc_link_remote_on */
 void ui_res_test_reset(void);
 
 #endif

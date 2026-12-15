@@ -107,6 +107,7 @@ int main(void) {
     RUN(test_brandfill);
     RUN(test_items);
     RUN(test_res);
+    RUN(test_res_home);
     RUN(test_llm);
     RUN(test_net);
     RUN(test_sched);

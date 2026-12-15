@@ -12,6 +12,7 @@ void yc_link_ssh_target(const char *target, const char *command);
 /* where it is (UI thread): "starting", "waiting" (ssh runs, no bridge line yet), "connected", or ssh's own last words;
  * *failed: it is not tried again (a refused login, an unknown host, no bridge, protocols that do not meet) */
 void yc_link_ssh_status(char *out, size_t cap, bool *failed);
+int yc_link_ssh_quality(void);   /* the status bar's: the remote core's answer to a ping (ms), -1 not known */
 /* the window refused what the core said (another identity): ssh ended, not tried again, status `why` (UI thread) */
 void yc_link_ssh_fail(const char *why);
 /* ssh's question (EV_ASKPASS seq) answered: the text, or NULL cancelled (UI thread; the text is not kept) */

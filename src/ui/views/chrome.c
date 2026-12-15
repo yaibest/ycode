@@ -18,6 +18,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #define VIEW_SLIDE 0.150f
 #define SIDEBAR_SLIDE 0.200f
@@ -626,10 +627,78 @@ typedef struct {
     bool branch_open;
     char env[64];         /* batch 9: the environment chooser, first at the left ("Local" on this computer) */
     bool env_remote, env_open;
+    char envq[32];        /* a remote one's path and round trip, short ("UDP 140ms"); "" none (env.c ui_env_quality) */
+    bool envq_warn;       /* slow (past ENVQ_SLOW_MS) or not answering: in the warning's color */
+    float envq_fade;      /* its text just changed (another path): fades in, 0..1 */
     int hover;            /* SB_* under the pointer */
 } status_paint;
 
 static cui_rect sb_hits[SB_COUNT];   /* where the clickable parts were drawn, for the next frame */
+
+#define ENVQ_SLOW_MS 300   /* a remote environment's round trip past it: its number in the warning's color */
+
+/* a remote environment's path, short (the status bar) and in full (the card, with what it means) */
+static const char *env_path_short(int path) {
+    switch (path) {
+    case UI_PATH_SSH: return TR(env_q_ssh);
+    case UI_PATH_UDP: return TR(env_q_udp);
+    case UI_PATH_WS: return TR(env_q_ws);
+    default: return TR(env_q_direct);
+    }
+}
+
+static void env_card_row(cui_ctx *ui, const char *label, const char *value, bool warn) {
+    cui_row(ui, .width = CUI_FILL, .gap = 12) {
+        cui_box(ui, .width = CUI_PX(96)) { kit_text(ui, label, .small = true, .tone = KIT_TONE_MUTED); }
+        cui_box(ui, .width = CUI_FILL) { kit_text(ui, value, .small = true, .tone = warn ? KIT_TONE_WARNING : KIT_TONE_TEXT); }
+    }
+}
+
+static void env_ms_text(char *out, size_t cap, int ms) {
+    if (ms < 0) yc_snprintf(out, cap, "%s", TR(env_q_unknown));
+    else yc_snprintf(out, cap, "%d ms", ms);
+}
+
+/* the hover card over the environment's part of the status bar: how it is reached, both round trips, the last change
+ * of path, and what each means; the click still opens the environments (the menu) */
+static bool env_card_built;   /* (self test: the card built last frame) */
+cui_rect ui_chrome_test_env_rect(void) { return sb_hits[SB_ENV]; }
+bool ui_chrome_test_env_card(void) { return env_card_built; }
+
+static void env_card(cui_ctx *ui, cui_rect anchor) {
+    ui_env_q q;
+    env_card_built = false;
+    if (!ui_env_quality(&q) || !q.path) return;
+    kit_hover_card_rect(ui, "env-card", anchor, 320) {
+        env_card_built = true;
+        const char *title = q.path == UI_PATH_SSH ? TR(env_q_ssh_long) : q.path == UI_PATH_UDP ? TR(env_q_udp_long)
+                          : q.path == UI_PATH_WS ? TR(env_q_ws_long) : q.path == UI_PATH_P2P ? TR(env_q_p2p_long) : TR(env_q_direct_long);
+        const char *about = q.path == UI_PATH_SSH ? TR(env_q_ssh_about) : q.path == UI_PATH_UDP ? TR(env_q_udp_about)
+                          : q.path == UI_PATH_WS ? TR(env_q_ws_about) : q.path == UI_PATH_P2P ? TR(env_q_p2p_about) : TR(env_q_direct_about);
+        cui_column(ui, .width = CUI_FILL, .gap = 6) {
+            kit_text(ui, title);
+            char v[64];
+            if (q.path != UI_PATH_SSH) {
+                env_ms_text(v, sizeof v, q.net_ms);
+                env_card_row(ui, TR(env_q_net), v, q.net_ms > ENVQ_SLOW_MS);
+            }
+            env_ms_text(v, sizeof v, q.app_ms);
+            env_card_row(ui, TR(env_q_app), q.stuck ? TR(env_q_stuck) : v, q.stuck || q.app_ms > ENVQ_SLOW_MS);
+            if (q.prev_path && q.changed_at > 0) {
+                char at[16], line[160];
+                struct tm tm;
+                yc_localtime((int64_t)q.changed_at, &tm);
+                strftime(at, sizeof at, "%H:%M", &tm);
+                TRF(line, sizeof line, env_q_switched, TS("at", at), TS("from", env_path_short(q.prev_path)), TS("to", env_path_short(q.path)));
+                env_card_row(ui, TR(env_q_change), line, false);
+            }
+            kit_separator(ui);
+            kit_text(ui, about, .small = true, .tone = KIT_TONE_MUTED);
+            kit_text(ui, TR(env_q_numbers), .small = true, .tone = KIT_TONE_DIM);
+            kit_text(ui, TR(env_q_click), .small = true, .tone = KIT_TONE_DIM);
+        }
+    }
+}
 
 #define terminal_mark ui_icon_terminal
 
@@ -719,17 +788,23 @@ static void paint_status(cui_ctx *ui, cui_rect bar, void *user) {
     float x = bar.x + 14, limit = right - 16 + STATUS_GAP;
     {
         float ew = cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, s->env, -1).width, max = (limit - x) * 0.4f;
-        if (ew > max - 18) ew = max - 18 > 0 ? max - 18 : 0;
-        cui_rect ep = { x - CRUMB_PAD, bar.y + 4, ew + 16 + 2 * CRUMB_PAD, bar.h - 8 };
+        float qw = s->envq[0] ? cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, s->envq, -1).width + 8 : 0;
+        if (qw > max * 0.5f) qw = 0;   /* (a narrow window: the name first; the card still tells) */
+        if (ew > max - 18 - qw) ew = max - 18 - qw > 0 ? max - 18 - qw : 0;
+        cui_rect ep = { x - CRUMB_PAD, bar.y + 4, ew + qw + 16 + 2 * CRUMB_PAD, bar.h - 8 };
         bool on = s->hover == SB_ENV || s->env_open;
         if (on) cui_draw_rect(ui, ep, CUI_CORNERS(UI_RADIUS_ROW), ui_c(p->hover));
         yc_color ec = s->env_remote ? p->accent : on ? p->text : p->text_muted;
         cui_push_clip(ui, (cui_rect){ x, bar.y, ew, bar.h });
         cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ x, ty }, ui_c(ec), s->env, -1);
         cui_pop_clip(ui);
-        ui_icon_chevron(ui, x + ew + 9, icy, 5, 1.57079633f * 3, ui_c(p->text_dim));
+        if (qw > 0) {   /* the path and its round trip, after the name */
+            yc_color qc = s->envq_warn ? p->warning : p->text_muted;
+            cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ x + ew + 8, ty }, ui_c(yc_alpha(qc, qc.a * s->envq_fade)), s->envq, -1);
+        }
+        ui_icon_chevron(ui, x + ew + qw + 9, icy, 5, 1.57079633f * 3, ui_c(p->text_dim));
         sb_hits[SB_ENV] = ep;
-        x += ew + 16 + CRUMB_GAP;
+        x += ew + qw + 16 + CRUMB_GAP;
     }
     /* the path */
     cui_push_clip(ui, (cui_rect){ bar.x, bar.y, limit - bar.x > 0 ? limit - bar.x : 0, bar.h });
@@ -771,6 +846,13 @@ static void status_bar(cui_ctx *ui) {
     const char *branch = model_root_branch(sroot);
     ui_env_label(s.env, sizeof s.env);   /* batch 9: the environment chooser, the bar's first thing */
     s.env_remote = M.env[0] != 0;
+    ui_env_q eq;
+    if (ui_env_quality(&eq) && eq.path) {   /* how it is reached, one number; the whole in the hover card (env_card) */
+        if (eq.shown_ms >= 0) yc_snprintf(s.envq, sizeof s.envq, "%s %dms", env_path_short(eq.path), eq.shown_ms);
+        else yc_snprintf(s.envq, sizeof s.envq, "%s", env_path_short(eq.path));
+        s.envq_warn = eq.stuck || eq.shown_ms > ENVQ_SLOW_MS;
+        s.envq_fade = kit_ease_progress(ui, eq.path == UI_PATH_UDP ? "envq-udp" : eq.path == UI_PATH_WS ? "envq-ws" : eq.path == UI_PATH_SSH ? "envq-ssh" : "envq-direct", true);
+    }
     s.env_open = cui_popover_is_open(ui, "env-menu");
     if (pr) yc_snprintf(s.crumbs[s.ncrumbs++], sizeof s.crumbs[0], "%s", pr->name);
     ui_doc_status d;
@@ -870,7 +952,8 @@ static void status_bar(cui_ctx *ui) {
     if (r.clicked && s.hover == SB_LIMITS) ui_settings_open(SET_PAGE_USAGE);
     if (r.hovered && s.hover == SB_BRANCH) cui_set_cursor(ui, CUI_CURSOR_HAND);
     ui_branch_card(ui, sroot, sb_hits[SB_BRANCH], r.clicked && s.hover == SB_BRANCH);
-    if (s.hover == SB_ENV && !s.env_open) kit_tooltip_rect(ui, TR(env_list_title), UI_K_NONE, sb_hits[SB_ENV]);
+    if (s.envq[0] && !s.env_open) env_card(ui, sb_hits[SB_ENV]);   /* a remote one: how it is reached, in full */
+    else if (s.hover == SB_ENV && !s.env_open) kit_tooltip_rect(ui, TR(env_list_title), UI_K_NONE, sb_hits[SB_ENV]);
     if (r.hovered && s.hover == SB_ENV) cui_set_cursor(ui, CUI_CURSOR_HAND);
     if (r.clicked && s.hover == SB_ENV) cui_popover_toggle(ui, "env-menu");
     ui_env_menu(ui, "env-menu", sb_hits[SB_ENV]);

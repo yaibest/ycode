@@ -149,3 +149,27 @@ env-platform-pair = Pairing link, or the host's number
 env-platform-password = The host's pairing password
 env-platform-link = The platform: its address or its link (ycode remote platform show on a host)
 env-cached = showing what was last seen
+
+## the status bar's remote environment: its path and round trip (views/chrome.c), the hover card
+env-q-ssh = SSH
+env-q-udp = UDP
+env-q-ws = WS
+env-q-direct = Direct
+env-q-ssh-long = Over SSH
+env-q-udp-long = Through the platform's relay, over UDP
+env-q-ws-long = Through the platform's relay, over WebSocket
+env-q-p2p-long = Direct (peer to peer)
+env-q-direct-long = Direct, without the platform
+env-q-net = Network
+env-q-app = Response
+env-q-change = Changed
+env-q-unknown = measuring
+env-q-stuck = not answering
+env-q-switched = { $at }: { $from } to { $to }
+env-q-ssh-about = The window reaches the host through SSH: its connection is SSH's, set up by your SSH configuration.
+env-q-udp-about = The data goes through the platform's relay server, end-to-end encrypted: the relay cannot read it. UDP has the lowest delay; when UDP is lost on the way (a proxy, a firewall), YCode moves to WebSocket by itself.
+env-q-ws-about = UDP did not get through or lost data here, so the relay is reached over WebSocket (TCP), which passes most proxies and firewalls. A little slower than UDP; UDP is tried again later.
+env-q-p2p-about = The two computers reach each other directly (the platform only helped them find each other): no relay, the lowest delay.
+env-q-direct-about = This computer connects to the host directly, on its network or by its address, without the platform.
+env-q-numbers = Network: the connection's own round trip. Response: from the window asking to the host's YCode answering, its work included.
+env-q-click = Click to switch environments.

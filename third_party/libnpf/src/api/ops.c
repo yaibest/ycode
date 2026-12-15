@@ -275,8 +275,28 @@ static int node_get_run(npf_t *n, void *arg)
     i.peers = n->peers ? npf_peers_count(n->peers) : 0;
     i.sessions = n->nsess;
     i.unsaved = n->lc.unsaved || (n->callee && n->callee->unsaved);
+    i.relay_udp_bad_ms = node_relay_udp_bad(&n->node) ? n->node.relay_udp_bad_until - npf_mono_ms() : 0;
     put_out(x->out, x->size, &i, sizeof i);
     return NPF_OK;
+}
+
+static int relay_udp_bad_run(npf_t *n, void *arg)
+{
+    int64_t ms = *(const int64_t *)arg;
+    n->node.relay_udp_bad_until = ms > 0 ? npf_mono_ms() + ms : 0;
+    if (ms > 0 && !n->node.relay_udp_bad_times)
+        n->node.relay_udp_bad_times = 1;        /* (the next time: twice as long) */
+    if (ms <= 0)
+        n->node.relay_udp_bad_times = 0;
+    npf_node_calls_decide(&n->node);
+    return NPF_OK;
+}
+
+int npf_relay_udp_bad_set(npf_t *n, int64_t ms)
+{
+    if (!n || ms > 24 * 3600 * 1000LL)
+        return NPF_EINVAL;
+    return npf_api_op(n, relay_udp_bad_run, &ms);
 }
 
 int npf_node_get_size(npf_t *n, npf_node_info *out, size_t size)
@@ -320,6 +340,7 @@ static int session_get_run(npf_t *n, void *arg)
     i.number = ci.number;
     i.outgoing = ci.caller;
     i.path = ci.path_code;
+    i.srtt_ms = ci.srtt_ms;
     snprintf(i.call_id, sizeof i.call_id, "%s", ci.id);
     memcpy(i.key, ci.peer_pub, sizeof i.key);
     i.temp = !ci.caller && npf_call_temp(n->sess[k].call);

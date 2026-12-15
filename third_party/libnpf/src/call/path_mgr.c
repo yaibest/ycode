@@ -376,12 +376,26 @@ int64_t call_peer_watch(npf_call *c, int64_t now, uint32_t inflight)
             npf_log("call %s: the peer heard again: punching may go on", c->call_id_s);
             m->peer_silent = 0;
         }
+        m->peer_long = 0;
         return m->peer_silent ? INT64_MAX : from + quiet;
+    }
+    /* (patch 0003) the relay carrying it, data waiting: a silence that goes on is a bad sign again */
+    if (m->peer_silent && !m->peer_long && inflight && call_has_relay(c) && m->primary == &c->pu.p) {
+        if (now - from < PU_PEER_LONG_MS)
+            return from + PU_PEER_LONG_MS;
+        m->peer_long = 1;
+        path_udp_bad_sign(c, PU_W_PEER_LONG, "the peer still silent with data in flight");
+        return INT64_MAX;
     }
     if (!m->peer_silent && !call_has_ws(c) && call_punch_report(c, "peer_silent")) {
         npf_log("call %s: nothing from the peer on any path for %lld ms: punching waits for it", c->call_id_s,
                 (long long)(now - from));
         m->peer_silent = 1;
+        if (inflight && call_has_relay(c) && m->primary == &c->pu.p) {   /* (patch 0003: data waiting, the relay carrying it) */
+            if (path_udp_bad_sign(c, PU_W_PEER, "the peer silent with data in flight"))
+                return INT64_MAX;
+            return from + PU_PEER_LONG_MS;   /* (still silent then: a bad sign again) */
+        }
     }
     return INT64_MAX;
 }
@@ -404,7 +418,7 @@ void pm_check(npf_call *c)
     npf_pm *m = &c->pm;
     anl_stats st;
     int64_t now = npf_mono_ms(), due = INT64_MAX;
-    int k, busy = 0, r;
+    int k, busy = 0, r, bad = node_relay_udp_bad(n);   /* (patch 0003: the UDP relay found unreliable) */
     unsigned in;
     if (call_over(c))
         return;
@@ -419,6 +433,8 @@ void pm_check(npf_call *c)
         if (call_has_ws(c))
             path_ws_heard(c);
         due = pm_tick(m, now, st.inflight, (int)st.rto);
+        if (busy && call_has_relay(c))
+            path_udp_quality(c, &st, now);   /* (patch 0003) */
         if (!call_has_p2p(c))
             due = min64(due, call_peer_watch(c, now, st.inflight));
         if (call_over(c))
@@ -426,8 +442,8 @@ void pm_check(npf_call *c)
     }
     in = (c->caller ? PM_IN_CALLER : 0) | (c->caller && c->st == CS_CALLING ? PM_IN_HOLD : 0)
          | (call_up(c) ? PM_IN_UP : 0) | (call_punch_coming(c) ? PM_IN_PUNCH : 0)
-         | (n->nat_valid && n->nat_udp && !n->th.no_udp ? PM_IN_UDP : 0)
-         | (n->udp_back_ms > c->pw.p.since ? PM_IN_UDP_BACK : 0) | (n->th.no_udp && c->keys_ready ? PM_IN_NOUDP : 0)
+         | (n->nat_valid && n->nat_udp && !n->th.no_udp && !bad ? PM_IN_UDP : 0)
+         | (n->udp_back_ms > c->pw.p.since && !bad ? PM_IN_UDP_BACK : 0) | ((n->th.no_udp || bad) && c->keys_ready ? PM_IN_NOUDP : 0)
          | (call_has_relay(c) && c->pu.p.health == PH_DEAD && call_hard_punches(n, c) > 0 ? PM_IN_PORTS : 0);
     if (call_over(c))
         return;

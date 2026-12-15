@@ -1,5 +1,7 @@
 /* The UI's copies of resources (res.h). A few dozen keys: a list, scanned. */
 #include "ui/res.h"
+#include "proto/link.h"
+#include "proto/route.h"
 #include <stdio.h>
 #include "base/util.h"
 #include "ui/lang/tr.h"
@@ -13,6 +15,8 @@ static uint64_t epoch;
 static ui_res_kind kinds[RK_KINDS];
 static ui_res_stats st;
 static void (*send_fn)(yc_msg *m);   /* ui_res_hooks: yc_core_send in the app */
+static void (*home_fn)(yc_msg *m);   /* ui_res_home_hook: yc_home_send in the app (this computer's kinds: yc_res_home_kind) */
+static bool (*remote_fn)(void);      /* ... yc_link_remote_on: a remote environment current */
 static int keys_peak;   /* the most keys known at once (ui_res_get_stats) */
 static double decode_max;   /* the longest decode (seconds; the bench reads it) */
 #define RES_SLOTS 1024
@@ -23,6 +27,7 @@ static int ntombs;
 static ui_res overflow;   /* handed out when UI_RES_MAX keys are known: idle, never subscribed */
 
 void ui_res_hooks(void (*send)(yc_msg *m)) { send_fn = send; }
+void ui_res_home_hook(void (*send)(yc_msg *m), bool (*remote_on)(void)) { home_fn = send; remote_fn = remote_on; }
 
 void ui_res_kind_set(int kind, const ui_res_kind *k) { if (kind > 0 && kind < RK_KINDS) kinds[kind] = *k; }
 
@@ -125,7 +130,8 @@ static void send_key(int kind, const ui_res *r, int i3, uint64_t ver) {
     yc_msg_set_key(m, r->key);
     m->i3 = i3;
     m->ver = ver;
-    if (send_fn) send_fn(m); else yc_msg_free(m);
+    void (*to)(yc_msg *) = yc_res_home_kind(r->key.kind) && home_fn ? home_fn : send_fn;
+    if (to) to(m); else yc_msg_free(m);
 }
 
 /* B3: full: the unsubscribed key let go of longest ago goes (not one used this frame); false: all are in use */
@@ -306,6 +312,7 @@ void ui_res_apply(const yc_msg *m) {
         return;
     }
     if (m->kind != EV_RES) return;
+    if (yc_res_home_kind(yc_msg_key(m).kind) && remote_fn && remote_fn() && m->from != YC_FROM_HOME) return;   /* (a remote host's own: not this window's) */
     ui_res *r = find(yc_msg_key(m));
     if (!r) return;   /* let go of and dropped already */
     switch (m->i3) {
@@ -408,6 +415,7 @@ void ui_res_reconnected(bool new_epoch) {
  * again on the new link */
 void ui_res_switch(void) {
     for (ui_res *r = list; r; r = r->next) {
+        if (yc_res_home_kind(r->key.kind)) continue;   /* this computer's: on the home link, the same whatever is current */
         if (r->subscribed) send_key(CMD_UNSUB, r, 0, 0);
         if (r->blob && kinds[r->key.kind].dropped) kinds[r->key.kind].dropped(r);
         drop_data(r);

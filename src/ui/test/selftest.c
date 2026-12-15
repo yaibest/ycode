@@ -638,6 +638,19 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             fprintf(stderr, "selftest: envswitch remote_file drew=%d first=%s seconds=%.1f\n", drew, first, yc_now() - at);
             shot("envswitch-remote");
             if (strncmp(first, "remote", 6)) { next(99); phase = 999; return; }
+            phase = 311; at = yc_now();
+        } else if (phase == 311 && !S.shot_pending) {   /* the status bar's environment: its path and round trip, the hover card */
+            cui_rect er = ui_chrome_test_env_rect();
+            cui_input_mouse_move(ui, er.x + er.w / 2, er.y + er.h / 2);
+            phase = 312; at = yc_now();
+        } else if (phase == 312 && (ui_chrome_test_env_card() || yc_now() - at > 3) && yc_now() - at > 0.8) {
+            ui_env_q q;
+            bool have = ui_env_quality(&q);
+            fprintf(stderr, "selftest: envswitch status path=%d net=%d app=%d card=%d\n", have ? q.path : -1, q.net_ms, q.app_ms, ui_chrome_test_env_card());
+            shot("envswitch-card");
+            phase = 313;
+        } else if (phase == 313 && !S.shot_pending) {
+            cui_input_mouse_move(ui, 2, 2);
             phase = 32; at = yc_now();
         } else if (phase == 32 && !S.shot_pending) {   /* a terminal there: 2 MB through it (its own channel, its credit) */
             M.term_open = true;

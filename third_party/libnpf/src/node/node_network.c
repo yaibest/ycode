@@ -417,6 +417,8 @@ static void watch_cb(npf_loop *loop, void *arg)
     } else if (d != n->watch_addrs) {
         int first = n->watch_addrs == 0;
         n->watch_addrs = d;
+        n->relay_udp_bad_until = 0;     /* (patch 0003: another network, its UDP not known to be bad) */
+        n->relay_udp_bad_times = 0;
         if (!first)
             node_net_check(n, "the addresses changed");
     }

@@ -160,6 +160,7 @@ int main(int argc, char **argv) {
     if (sock && (!test || getenv("YCODE_SINGLE_INSTANCE")) && another_window(arg)) return 0;
     yc_core_start(yc_wake_ui);
     ui_res_hooks(yc_core_send);
+    ui_res_home_hook(yc_home_send, yc_link_remote_on);
     model_res_kinds();
     extern int ui_res_hello_pid;
     ui_res_hello_pid = (int)yc_self_pid();

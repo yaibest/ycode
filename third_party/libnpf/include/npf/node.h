@@ -485,6 +485,10 @@ struct npf_node {
     int           nat_again;        /* measuring once more: no answer, or the allocation in doubt */
     int64_t       nat_ok_ms;        /* monotonic: the last answered probe */
     int64_t       udp_back_ms;      /* monotonic: an answered probe after an unanswered one */
+    int64_t       relay_udp_bad_until;  /* monotonic: the UDP relay found unreliable (binds answered, data lost:
+                                         * path_udp.c): until then this node reports no UDP, its sessions on the
+                                         * WS relay; 0 none. Another network clears it */
+    int           relay_udp_bad_times;  /* ... how many times (the next span doubles, 3 at most) */
     /* the network watch: after a suspended process or changed addresses the
      * connections are checked at once */
     npf_timer    *t_watch, *t_netcheck;
@@ -712,6 +716,7 @@ void node_calls_punch_report(npf_node *n, const char *why);
 void npf_node_reverse_recheck(npf_node *n);
 /* The node's UDP works again (or tests: gone or back): every session chooses its path again. */
 void npf_node_calls_decide(npf_node *n);
+int node_relay_udp_bad(const npf_node *n);   /* call/path_udp.c (patch 0003): the UDP relay found unreliable, now */
 /* The network the UDP sockets use changed (a VPN came or went): both are
  * opened again as when they fail (their calls end and reconnect). 0: they
  * reopen and the network check after it calls hooks.on_net_change; -1:

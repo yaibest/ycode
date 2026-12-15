@@ -75,7 +75,33 @@ typedef struct path_direct {
 typedef struct path_udp {
     npf_path p;
     relay_c  r;
+    int      bad;                   /* the bad signs' weight within PU_BAD_WINDOW_MS of the first (path_udp_bad_sign) */
+    int64_t  bad_from;
+    int64_t  q_from;                /* the loss window (path_udp_quality): its start, AnLiu's counts then */
+    uint64_t q_tx;
+    uint32_t q_re;
 } path_udp;
+
+/* A UDP relay that answers its binds but loses the data (a proxy or a VPN passing a little UDP, an ISP dropping much
+ * of it) is never found DEAD: its binds keep bringing it back. Its bad signs, while it carries the session, add up:
+ * silent while relied on (PU_W_SILENT), the peer silent with data in flight (PU_W_PEER), a loss window with more
+ * than PU_LOSS_PCT of the datagrams sent again (PU_W_LOSS); PU_BAD_MAX of weight within PU_BAD_WINDOW_MS make the
+ * node's UDP relay unreliable for PU_BAD_MS (doubled each time after, twice at most; another network clears it):
+ * it reports no UDP, its sessions ask for the WS relay (ycode's patch 0003) */
+#define PU_BAD_MAX        3
+#define PU_BAD_WINDOW_MS  60000
+#define PU_W_SILENT       1
+#define PU_W_PEER         2          /* data waiting PM_PEER_BUSY_MS and nothing back (a busy peer can do that once) */
+#define PU_W_PEER_LONG    1          /* ... still nothing at PU_PEER_LONG_MS: enough with the first */
+#define PU_PEER_LONG_MS   10000
+#define PU_W_LOSS         1          /* (a relay's rate limit loses as much under a bulk upload: WS would not help; a hint) */
+#define PU_LOSS_WINDOW_MS 5000
+#define PU_LOSS_MIN_TX    20         /* datagrams a loss window needs for a verdict */
+#define PU_LOSS_PCT       30
+#define PU_BAD_MS         600000
+struct anl_stats;
+int  path_udp_bad_sign(struct npf_call *c, int weight, const char *why);   /* 1: the UDP relay given up for now */
+void path_udp_quality(struct npf_call *c, const struct anl_stats *st, int64_t now);
 
 /* the WS relay (path_ws.c): a connection to the allocation's relay; p.since: the allocation came */
 typedef struct path_ws {
@@ -102,6 +128,7 @@ typedef struct npf_pm {
     int64_t   heard_at;             /* the peer first heard (the session UP); < 0 not yet: nothing relied on */
     int64_t   peer_rx;              /* the peer's last datagram AnLiu took, on any path */
     int       peer_silent;          /* the platform was told the peer is silent (call_peer_watch) */
+    int       peer_long;            /* ... and that silence counted again as long (patch 0003) */
     int64_t   check_at;             /* pm_check again */
     /* pm_decide's: the steps this loss of the UDP relay has had (PM_IN_PORTS,
      * PM_IN_PUNCH, PM_T_RETRY), the wait act_at ends (PM_IN_PORTS,

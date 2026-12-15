@@ -33,6 +33,11 @@ int yc_audience(int kind);
 enum { YC_SCOPE_NONE = 0, YC_SCOPE_VIEW, YC_SCOPE_FULL, YC_SCOPE_LOCAL };
 int yc_cmd_scope(int kind);   /* YC_SCOPE_*; NONE: not a command kind, or not in the table */
 /* a client's grade: YC_SCOPE_LOCAL (local), FULL or VIEW (a remote one's) -- may it send kind? */
+/* a resource kind that is this computer's, whichever environment is current (the in-app update: the window is about
+ * this copy of YCode, not a remote host's): the window asks the home core for it, keeps it across environment
+ * switches, takes it only from the home (proto/link.c, ui/res.c) */
+static inline bool yc_res_home_kind(int kind) { return kind == RK_UPDATE; }
+
 static inline bool yc_scope_allows(int client_scope, int kind) {
     int need = yc_cmd_scope(kind);
     return need != YC_SCOPE_NONE && client_scope >= need;

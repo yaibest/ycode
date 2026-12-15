@@ -257,6 +257,11 @@ void kit_actions_end(cui_ctx *ui, bool dialog);
 /* a tooltip on the part before it (keys: UI_K_*, 0 none); one over a rectangle (a part in a canvas) */
 void kit_tooltip(cui_ctx *ui, const char *text, int keys);
 void kit_tooltip_rect(cui_ctx *ui, const char *text, int keys, cui_rect r);
+/* a card of rich content while the pointer rests on a rectangle (a part painted in a canvas: the status bar's), a
+ * tooltip's place when one line is not enough; its body between begin (true: built this frame) and end */
+bool kit_hover_card_rect_begin(cui_ctx *ui, const char *id, cui_rect r, float width);
+void kit_hover_card_rect_end(cui_ctx *ui);
+#define kit_hover_card_rect(ui, id, r, width) for (int kit__h = kit_hover_card_rect_begin((ui), (id), (r), (width)); kit__h; kit__h = 0, kit_hover_card_rect_end(ui))
 
 void kit_separator(cui_ctx *ui);                       /* a 1 px line across, the border color */
 void kit_toast(cui_ctx *ui, const char *text, int tone);   /* tone: 0 info, 1 success, 2 danger */

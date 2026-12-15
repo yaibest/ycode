@@ -39,7 +39,8 @@ static struct {
     bool thread_on;
     uv_loop_t loop;
     uv_async_t wake_tx, quit, npf_ev;
-    uv_timer_t ping;
+    uv_timer_t ping, quality;
+    double ping_at;                /* the ping in flight sent then (its pong: the response time), 0 none (transport thread) */
     npf_t *n;
     uint32_t peer;
     yc_queue *in_q, *out_q;
@@ -70,9 +71,16 @@ static struct {
     uint32_t xch[YC_CH_COUNT];     /* the host's other channels (terminal, bulk, prefetch: proto/chan.h), by tag; [0] unused */
     yc_buf xin[YC_CH_COUNT];       /* their bytes not yet read */
     char status[256];
+    int path, net_ms, app_ms;      /* the status bar's (yc_link_npf_quality): NPF_PATH_*, the transport's round trip, the
+                                    * core's answer to a ping; 0 / -1 not known */
 } S;
 
 static double now_s(void) { return (double)uv_hrtime() / 1e9; }
+
+/* libnpf found the UDP relay unreliable (its binds answered, the data lost: patch 0003): this window's next links, to
+ * any environment, start on the WS relay until then, not losing a session's data again first. The window process's
+ * own (the UI thread: start and stop) */
+static double udp_bad_until;
 
 static void set_status(const char *t) { uv_mutex_lock(&S.lock); yc_snprintf(S.status, sizeof S.status, "%s", t); uv_mutex_unlock(&S.lock); }
 
@@ -84,6 +92,35 @@ void yc_link_npf_status(char *out, size_t cap, bool *failed) {
 }
 
 static void push_event(yc_msg *m) { if (yc_queue_push(S.in_q, m) && S.wake) S.wake(); }
+
+/* the status bar's: how the session goes now (direct: a link without a platform), its round trips (-1 not known) */
+void yc_link_npf_quality(int *path, bool *platform, int *net_ms, int *app_ms) {
+    uv_mutex_lock(&S.lock);
+    if (path) *path = S.path;
+    if (platform) *platform = S.platform;
+    if (net_ms) *net_ms = S.net_ms;
+    if (app_ms) *app_ms = S.app_ms;
+    uv_mutex_unlock(&S.lock);
+}
+
+static void on_ping(uv_timer_t *t);
+
+/* every QUALITY_MS on the transport thread: the session's path and its transport's round trip, from libnpf */
+#define QUALITY_MS 2000
+static void on_quality(uv_timer_t *t) {
+    (void)t;
+    uv_mutex_lock(&S.lock);
+    uint32_t session = S.session;
+    uv_mutex_unlock(&S.lock);
+    npf_session_info si;
+    int path = 0, net = -1;
+    if (session && S.n && npf_session_get(S.n, session, &si) == NPF_OK) { path = si.path; net = si.srtt_ms; }
+    uv_mutex_lock(&S.lock);
+    S.path = path;
+    S.net_ms = net;
+    if (!path) S.app_ms = -1;
+    uv_mutex_unlock(&S.lock);
+}
 
 static void link_event(int state, bool back) {
     S.state = state;
@@ -271,6 +308,13 @@ static void on_frame(void *u, yc_msg *m) {
         return;
     }
     if (m->kind == EV_BYE) { yc_msg_free(m); return; }   /* the host's complete quit is not this window's */
+    if (m->kind == EV_PONG && S.ping_at > 0) {   /* the status bar's response time: the window's ping, the remote core's answer */
+        int ms = (int)((now_s() - S.ping_at) * 1000 + 0.5);
+        S.ping_at = 0;
+        uv_mutex_lock(&S.lock);
+        S.app_ms = ms;
+        uv_mutex_unlock(&S.lock);
+    }
     if (m->kind == EV_HELLO && caps < 0) {   /* the other channels are compact / compressed as this hello chose, from their start */
         caps = m->seq;
         for (int t = 1; t < YC_CH_COUNT; t++) {
@@ -328,6 +372,7 @@ static void on_npf_ev(uv_async_t *a) {
         S.held = S.held_tail = NULL;
         S.nheld = 0;
         link_event(YC_LINK_UP, S.ever_up);
+        uv_timer_start(&S.ping, on_ping, 300, uv_timer_get_repeat(&S.ping));   /* (the status bar's first response time soon, not a ping's interval later) */
         S.ever_up = true;
         on_wake_tx(NULL);
     }
@@ -361,6 +406,7 @@ static void on_ping(uv_timer_t *t) {
     double quiet = now_s() - S.last_rx;
     if (quiet > NPF_DEAD / 3 && S.state == YC_LINK_UP) link_event(YC_LINK_STUCK, false);
     write_msg(yc_msg_new(CMD_PING));
+    S.ping_at = now_s();
     if (up_late) { up_late = false; flush_up(); }
 }
 
@@ -369,6 +415,8 @@ static void on_quit(uv_async_t *a) {
     on_wake_tx(NULL);
     uv_timer_stop(&S.ping);
     uv_close((uv_handle_t *)&S.ping, NULL);
+    uv_timer_stop(&S.quality);
+    uv_close((uv_handle_t *)&S.quality, NULL);
     uv_close((uv_handle_t *)&S.wake_tx, NULL);
     uv_close((uv_handle_t *)&S.quit, NULL);
     uv_close((uv_handle_t *)&S.npf_ev, NULL);
@@ -451,6 +499,8 @@ static bool npf_link_start(yc_wake_fn wake) {
     int crc = npf_create(&o, &S.n, err, sizeof err);
     yc_platform_free(&pl);
     if (crc != NPF_OK) { char st[300]; yc_snprintf(st, sizeof st, "libnpf: %s", err); set_status(st); S.failed = true; return true; }
+    if (getenv("YCODE_NPF_UDP_BAD_MS") && atoi(getenv("YCODE_NPF_UDP_BAD_MS")) > 0 && udp_bad_until <= now_s()) udp_bad_until = now_s() + atoi(getenv("YCODE_NPF_UDP_BAD_MS")) / 1000.0;   /* (tests: a link starting with it) */
+    if (udp_bad_until > now_s()) npf_relay_udp_bad_set(S.n, (int64_t)((udp_bad_until - now_s()) * 1000));   /* (before npf_start: at once) */
     npf_peer_opt po;
     npf_peer_opt_init(&po);
     if (S.platform) {   /* by number; the secret only the first time (libnpf tells a share code from a password) */
@@ -473,6 +523,9 @@ static bool npf_link_start(yc_wake_fn wake) {
     uv_async_init(&S.loop, &S.quit, on_quit);
     uv_async_init(&S.loop, &S.npf_ev, on_npf_ev);
     uv_timer_init(&S.loop, &S.ping);
+    uv_timer_init(&S.loop, &S.quality);
+    uv_timer_start(&S.quality, on_quality, QUALITY_MS, QUALITY_MS);
+    S.path = 0; S.net_ms = S.app_ms = -1; S.ping_at = 0;
     const char *pe = getenv("YCODE_LINK_PING_MS");
     uint64_t every = pe && atoi(pe) > 0 ? (uint64_t)atoi(pe) : NPF_PING;
     uv_timer_start(&S.ping, on_ping, every, every);
@@ -485,7 +538,11 @@ static bool npf_link_start(yc_wake_fn wake) {
 static void free_list(yc_msg *m) { for (yc_msg *nx; m; m = nx) { nx = m->next; yc_msg_free(m); } }
 
 static void npf_link_stop(void) {
-    if (S.n) { npf_stop(S.n); npf_destroy(S.n); S.n = NULL; }   /* (its callbacks end before it returns) */
+    if (S.n) {
+        npf_node_info ni;
+        if (npf_node_get(S.n, &ni) == NPF_OK) udp_bad_until = ni.relay_udp_bad_ms > 0 ? now_s() + ni.relay_udp_bad_ms / 1000.0 : 0;
+        npf_stop(S.n); npf_destroy(S.n); S.n = NULL;   /* (its callbacks end before it returns) */
+    }
     if (S.thread_on) { uv_async_send(&S.quit); uv_thread_join(&S.thread); S.thread_on = false; }
     free_list(S.held);
     S.held = S.held_tail = NULL;
