@@ -692,6 +692,21 @@ static void env_card(cui_ctx *ui, cui_rect anchor) {
                 TRF(line, sizeof line, env_q_switched, TS("at", at), TS("from", env_path_short(q.prev_path)), TS("to", env_path_short(q.path)));
                 env_card_row(ui, TR(env_q_change), line, false);
             }
+            if (q.udp_bad) {   /* why it is not on UDP: the signs that added up, when UDP is tried again */
+                char why[256] = "", line[320];
+                static const struct { int bit; int tr; } SIGNS[] = { { UI_UDPBAD_NO_RTT, TR_env_q_why_no_rtt }, { UI_UDPBAD_PEER, TR_env_q_why_peer },
+                    { UI_UDPBAD_PEER_LONG, TR_env_q_why_peer_long }, { UI_UDPBAD_SILENT, TR_env_q_why_silent }, { UI_UDPBAD_LOSS, TR_env_q_why_loss } };
+                for (size_t i = 0; i < sizeof SIGNS / sizeof *SIGNS; i++)
+                    if (q.udp_bad & SIGNS[i].bit) {
+                        size_t l = strlen(why);
+                        yc_snprintf(why + l, sizeof why - l, "%s%s", l ? TR(env_q_why_sep) : "", yc_tr(SIGNS[i].tr));
+                    }
+                env_card_row(ui, TR(env_q_why), why, false);
+                char at[16] = "";
+                if (q.udp_bad_at > 0) { struct tm tm; yc_localtime(q.udp_bad_at, &tm); strftime(at, sizeof at, "%H:%M", &tm); }
+                TRF(line, sizeof line, env_q_udp_again, TS("at", at), TN("min", (q.udp_again_s + 59) / 60));
+                env_card_row(ui, TR(env_q_udp_row), line, false);
+            }
             kit_separator(ui);
             kit_text(ui, about, .small = true, .tone = KIT_TONE_MUTED);
             kit_text(ui, TR(env_q_numbers), .small = true, .tone = KIT_TONE_DIM);

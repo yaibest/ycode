@@ -34,6 +34,9 @@ program.
   time left is `npf_node_info.relay_udp_bad_ms`, handed to a new instance by `npf_relay_udp_bad_set` (ycode's window
   makes one per link); `npf_session_info.srtt_ms` is the transport's round trip (the status bar's). Found on a real
   deployment (a Mac behind a proxy's TUN to a relay in Hong Kong, 2026-12-15); worth sending upstream.
+  Each bad sign is logged as a warning; the node keeps which signs made it (`npf_node_info.relay_udp_bad_why`,
+  `NPF_UDPBAD_*`, and when: `relay_udp_bad_at`); a UDP relay that carried a session 10 minutes without a bad sign
+  sets the doubling back (`PU_GOOD_MS`).
 
 - `tests/CMakeLists.txt` is ycode's own (upstream's builds its API tests, not vendored): only `tests/fuzz`, for
   `tools/fuzz.sh npf` (`tests/fuzz/npf/CMakeLists.txt`: libnpf embedded as ycode does, its tests and sanitizers on, in `build-npf-fuzz`).

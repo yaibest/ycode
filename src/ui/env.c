@@ -19,7 +19,9 @@
 #include "proto/wire.h"
 #ifdef YCODE_NPF
 #include "ui/link_npf.h"
-#include <npf.h>   /* (NPF_PATH_*: the status bar's) */
+#include <npf.h>   /* (NPF_PATH_*, NPF_UDPBAD_*: the status bar's) */
+typedef char ui_udpbad_same[(NPF_UDPBAD_SILENT == UI_UDPBAD_SILENT && NPF_UDPBAD_PEER == UI_UDPBAD_PEER && NPF_UDPBAD_PEER_LONG == UI_UDPBAD_PEER_LONG
+                             && NPF_UDPBAD_LOSS == UI_UDPBAD_LOSS && NPF_UDPBAD_NO_RTT == UI_UDPBAD_NO_RTT) ? 1 : -1];   /* (env.h's copy) */
 #endif
 #include "ui/model.h"
 #include "ui/res.h"
@@ -351,6 +353,7 @@ bool ui_env_quality(ui_env_q *q) {
             int path = 0;
             bool platform = false;
             yc_link_npf_quality(&path, &platform, &q->net_ms, &q->app_ms);
+            yc_link_npf_udp_bad(&q->udp_bad, &q->udp_bad_at, &q->udp_again_s);
             q->path = !path ? UI_PATH_NONE : !platform ? UI_PATH_DIRECT : path == NPF_PATH_DIRECT ? UI_PATH_P2P
                     : path == NPF_PATH_WS_RELAY ? UI_PATH_WS : UI_PATH_UDP;
         } else

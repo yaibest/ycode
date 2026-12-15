@@ -32,7 +32,12 @@ typedef struct ui_env_q {
     int prev_path;     /* the path before the last change this run, NONE none */
     double changed_at; /* yc_now() of that change, 0 none */
     bool stuck;        /* the link up but not answering */
+    int udp_bad;       /* the UDP relay found unreliable: its signs (UI_UDPBAD_*), 0 none */
+    int64_t udp_bad_at;   /* ... when (Unix s) */
+    int udp_again_s;   /* ... UDP tried again in this many seconds */
 } ui_env_q;
+/* the signs that made libnpf give up the UDP relay (its NPF_UDPBAD_* bits, the same values: env.c checks) */
+enum { UI_UDPBAD_SILENT = 1, UI_UDPBAD_PEER = 2, UI_UDPBAD_PEER_LONG = 4, UI_UDPBAD_LOSS = 8, UI_UDPBAD_NO_RTT = 16 };
 bool ui_env_quality(ui_env_q *q);   /* false: this computer (nothing to show) */
 void ui_env_want(const char *id);   /* `--env=<id>`: that one current once this computer's core lists it */
 void ui_env_direct_key(const char *addrs, int port, const char *key);   /* EV_DIRECT_KEY (model.c) */

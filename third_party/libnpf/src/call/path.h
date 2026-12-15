@@ -76,6 +76,8 @@ typedef struct path_udp {
     npf_path p;
     relay_c  r;
     int      bad;                   /* the bad signs' weight within PU_BAD_WINDOW_MS of the first (path_udp_bad_sign) */
+    int      bad_why;               /* ... which (NPF_UDPBAD_* bits) */
+    int64_t  good_since;            /* carrying the session without a bad sign since (PU_GOOD_MS: the doubling forgotten) */
     int64_t  bad_from;
     int      no_rtt_told;           /* the "no round trip at all" sign given (once a call) */
     int64_t  q_from;                /* the loss window (path_udp_quality): its start, AnLiu's counts then */
@@ -103,8 +105,10 @@ typedef struct path_udp {
                                       * packets of the handshake passed, the data does not (PU_W_NO_RTT: at once) */
 #define PU_W_NO_RTT       3
 #define PU_BAD_MS         600000
+#define PU_GOOD_MS        600000     /* the UDP relay carrying a session this long without a bad sign: the node's count
+                                      * of findings back to 0 (the next span 10 min again, not doubled) */
 struct anl_stats;
-int  path_udp_bad_sign(struct npf_call *c, int weight, const char *why);   /* 1: the UDP relay given up for now */
+int  path_udp_bad_sign(struct npf_call *c, int weight, int sign, const char *why);   /* 1: the UDP relay given up for now */
 void path_udp_quality(struct npf_call *c, const struct anl_stats *st, int64_t now);
 
 /* the WS relay (path_ws.c): a connection to the allocation's relay; p.since: the allocation came */

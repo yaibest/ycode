@@ -73,6 +73,8 @@ static struct {
     char status[256];
     int path, net_ms, app_ms;      /* the status bar's (yc_link_npf_quality): NPF_PATH_*, the transport's round trip, the
                                     * core's answer to a ping; 0 / -1 not known */
+    int bad_why, bad_left_s;       /* ... the UDP relay found unreliable: its signs, the seconds before UDP is tried again */
+    int64_t bad_at;
 } S;
 
 static double now_s(void) { return (double)uv_hrtime() / 1e9; }
@@ -81,6 +83,8 @@ static double now_s(void) { return (double)uv_hrtime() / 1e9; }
  * any environment, start on the WS relay until then, not losing a session's data again first. The window process's
  * own (the UI thread: start and stop) */
 static double udp_bad_until;
+static int udp_bad_why;            /* ... the signs that made it (NPF_UDPBAD_* bits), when (Unix s): the status bar's card */
+static int64_t udp_bad_at;
 
 static void set_status(const char *t) { uv_mutex_lock(&S.lock); yc_snprintf(S.status, sizeof S.status, "%s", t); uv_mutex_unlock(&S.lock); }
 
@@ -94,6 +98,14 @@ void yc_link_npf_status(char *out, size_t cap, bool *failed) {
 static void push_event(yc_msg *m) { if (yc_queue_push(S.in_q, m) && S.wake) S.wake(); }
 
 /* the status bar's: how the session goes now (direct: a link without a platform), its round trips (-1 not known) */
+void yc_link_npf_udp_bad(int *why, int64_t *at, int *left_s) {
+    uv_mutex_lock(&S.lock);
+    if (why) *why = S.bad_why;
+    if (at) *at = S.bad_at;
+    if (left_s) *left_s = S.bad_left_s;
+    uv_mutex_unlock(&S.lock);
+}
+
 void yc_link_npf_quality(int *path, bool *platform, int *net_ms, int *app_ms) {
     uv_mutex_lock(&S.lock);
     if (path) *path = S.path;
@@ -113,11 +125,21 @@ static void on_quality(uv_timer_t *t) {
     uint32_t session = S.session;
     uv_mutex_unlock(&S.lock);
     npf_session_info si;
-    int path = 0, net = -1;
+    npf_node_info ni;
+    int path = 0, net = -1, why = 0, left = 0;
+    int64_t at = 0;
     if (session && S.n && npf_session_get(S.n, session, &si) == NPF_OK) { path = si.path; net = si.srtt_ms; }
+    if (S.n && npf_node_get(S.n, &ni) == NPF_OK && ni.relay_udp_bad_ms > 0) {
+        left = (int)(ni.relay_udp_bad_ms / 1000);
+        why = ni.relay_udp_bad_why ? ni.relay_udp_bad_why : udp_bad_why;   /* (handed over: the instance before found it) */
+        at = ni.relay_udp_bad_at ? ni.relay_udp_bad_at : udp_bad_at;
+    }
     uv_mutex_lock(&S.lock);
     S.path = path;
     S.net_ms = net;
+    S.bad_why = why;
+    S.bad_left_s = left;
+    S.bad_at = at;
     if (!path) S.app_ms = -1;
     uv_mutex_unlock(&S.lock);
 }
@@ -540,7 +562,10 @@ static void free_list(yc_msg *m) { for (yc_msg *nx; m; m = nx) { nx = m->next; y
 static void npf_link_stop(void) {
     if (S.n) {
         npf_node_info ni;
-        if (npf_node_get(S.n, &ni) == NPF_OK) udp_bad_until = ni.relay_udp_bad_ms > 0 ? now_s() + ni.relay_udp_bad_ms / 1000.0 : 0;
+        if (npf_node_get(S.n, &ni) == NPF_OK) {
+            udp_bad_until = ni.relay_udp_bad_ms > 0 ? now_s() + ni.relay_udp_bad_ms / 1000.0 : 0;
+            if (ni.relay_udp_bad_why) { udp_bad_why = ni.relay_udp_bad_why; udp_bad_at = ni.relay_udp_bad_at; }
+        }
         npf_stop(S.n); npf_destroy(S.n); S.n = NULL;   /* (its callbacks end before it returns) */
     }
     if (S.thread_on) { uv_async_send(&S.quit); uv_thread_join(&S.thread); S.thread_on = false; }

@@ -276,6 +276,9 @@ static int node_get_run(npf_t *n, void *arg)
     i.sessions = n->nsess;
     i.unsaved = n->lc.unsaved || (n->callee && n->callee->unsaved);
     i.relay_udp_bad_ms = node_relay_udp_bad(&n->node) ? n->node.relay_udp_bad_until - npf_mono_ms() : 0;
+    i.relay_udp_bad_why = i.relay_udp_bad_ms ? n->node.relay_udp_bad_why : 0;
+    i.relay_udp_bad_last = i.relay_udp_bad_ms ? n->node.relay_udp_bad_last : 0;
+    i.relay_udp_bad_at = i.relay_udp_bad_ms ? n->node.relay_udp_bad_at : 0;
     put_out(x->out, x->size, &i, sizeof i);
     return NPF_OK;
 }

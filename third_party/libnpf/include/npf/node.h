@@ -488,7 +488,10 @@ struct npf_node {
     int64_t       relay_udp_bad_until;  /* monotonic: the UDP relay found unreliable (binds answered, data lost:
                                          * path_udp.c): until then this node reports no UDP, its sessions on the
                                          * WS relay; 0 none. Another network clears it */
-    int           relay_udp_bad_times;  /* ... how many times (the next span doubles, 3 at most) */
+    int           relay_udp_bad_times;  /* ... how many times (the next span doubles, 3 at most; a UDP relay that carried
+                                         * a session PU_GOOD_MS without a bad sign sets it back to 0) */
+    int           relay_udp_bad_why, relay_udp_bad_last;   /* ... its signs (NPF_UDPBAD_* bits), the last one */
+    int64_t       relay_udp_bad_at;     /* ... Unix time */
     /* the network watch: after a suspended process or changed addresses the
      * connections are checked at once */
     npf_timer    *t_watch, *t_netcheck;
