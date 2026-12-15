@@ -9,6 +9,7 @@
 - Dock（第 14 批 D3，2026-12-09）：`cui_dock_opts.steady`（指针到图标的距离按图标未放大时的位置量，放大不会把图标挪离指针，大小一次稳定）、`.max_width`（不超过给定宽度，图标照原来的规则缩小）、`.scroll`（缩到最小 24 还放不下时横向滚动，这时不放大）；`cui_dock_item_opts.paint` / `.paint_data` / `.paint_size`（项目由应用自己画，按它放大后的矩形）。全为零时和原来一样：组件截图 `dock`、`dock-dark` 和改之前逐字节一致。CUI 测试 `test_dock_steady`。项目 Dock 经 `kit_dock` 用它。2026-12-10 加 `cui_dock_opts.hold` / `.hold_x`：图标按指针停在 `hold_x` 放大，不管指针实际在哪（底部 Dock 的图块右键菜单开着时，指针移到菜单上图块不缩回）。CUI 测试 `test_dock_steady` 里断言。
 - 字形图集在一帧中间变大（`cui__atlas_grow`）时，这一帧里已经发出的文字四边形的纹理坐标还是按旧尺寸算的，整帧文字采样错位，看起来是整个窗口闪一下（打开文件、切 Markdown 预览这类一次来很多新字形或字号的时候；图集每 300 帧会收缩，所以反复出现）。现在变大时把已发出的文字顶点的 uv 按比例缩放（`cui_draw.c` 的 `cui__draw_scale_atlas_uv`），`cui__draw_run` 每个字形取完再读图集尺寸；CUI 测试 `test_atlas_grow_midframe`。图集到 4096 上限、整个重置的那一帧仍会缺字（很少见）。
 - 修复（2026-12-04）：文本以换行结尾时（输入框末尾 Shift+Enter），`cui__edit_lines` 在换行已经产生的空行之外又加了一行，输入区高一行、光标落在下面一行，打一个字才恢复；现在只在折行没有产生那一行时才加（CUI 测试 `test_composer_trailing_newline`）。
+- `cui_hover_card_rect`（2026-12-15）：悬浮卡片的锚点是一块矩形（窗口坐标），给画在 canvas 里的东西用，和 `cui_tooltip_rect` 对应；开合和 `cui_hover_card` 一样（两者共用一段）。kit 里是 `kit_hover_card_rect`（宽度、往上从左边对齐）。状态栏的远程环境用它（`chrome.c` 的 `env_card`）。
 - `cui_popover_opts.hover` / `.border`：悬浮卡（2026-12-03）。锚点（`cui_popover_anchor`）或卡片上有指针就一直开着，离开两者约 0.25 s 后关；按下别处不关，所以卡片里的文字能选、按钮能按。编辑器的问题卡片用它（`editor.c` 的 `problem_card`）。kit 里对应 `kit_popover_opts.hover` / `.border`。
 - `cui_animate_ease`：按固定时长走标准缓动（cubic-bezier 0.4, 0, 0.2, 1）；弹簧在前两帧就走完大半，大块布局变化（最大化）看起来像卡一下再跳过去。kit 里是 `kit_ease_progress`（220 ms）。
 - `cui_scroll_get`：读取滚动位置，用于虚拟化；`.user_dy` 是这一帧滚轮或滚动条造成的移动（区分用户滚动和程序滚动）。
