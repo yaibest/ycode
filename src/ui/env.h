@@ -43,6 +43,13 @@ void ui_env_backup_arrived(const yc_msg *m);   /* EV_ENV_BACKUP: sent back to th
 int ui_env_backups_resent(void);               /* self test */
 void ui_env_frame(void);       /* each frame: a platform environment not reached falls back to its offline direct key */
 void ui_env_retry(void);       /* the remote link started anew */
+/* From a view (a menu, a dialog): the switch (or the retry) at the next frame's start, never while a frame is being
+ * built: the frame so far holds text of the environment it leaves (the conversation's selectable text, painted at
+ * the frame's end), which the switch frees (2026-12-15: a use after free switching to this computer) */
+void ui_env_switch_soon(const char *id);   /* NULL / "": this computer */
+void ui_env_retry_soon(void);
+void ui_env_frame_begin(void);      /* main.c, each frame before the view is built: what was asked goes, ui_env_frame */
+bool ui_env_switch_due(void);       /* one waits: the next frame asked for */
 unsigned long ui_env_switches(void);   /* (self tests) */
 
 #endif

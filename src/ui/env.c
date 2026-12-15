@@ -312,7 +312,7 @@ void ui_env_add(const char *name, const char *ssh, bool then_switch) {
 }
 
 void ui_env_remove(const char *id) {
-    if (!strcmp(M.env, id)) ui_env_switch(NULL);
+    if (!strcmp(M.env, id)) ui_env_switch_soon(NULL);   /* (from the list's dialog: at the next frame's start) */
     yc_msg *m = yc_msg_new(CMD_ENV);
     m->i1 = YC_ENV_DELETE;
     m->s1 = yc_strdup(id);
@@ -377,6 +377,20 @@ void ui_env_status(char *out, size_t cap, bool *failed) {
     if (E.direct) { yc_link_npf_status(out, cap, failed); return; }
 #endif
     yc_link_ssh_status(out, cap, failed);
+}
+
+static struct { int what; char id[24]; } SOON;   /* 1 a switch, 2 a retry; 0 none (ui_env_switch_soon) */
+
+void ui_env_switch_soon(const char *id) { SOON.what = 1; yc_snprintf(SOON.id, sizeof SOON.id, "%s", id ? id : ""); }
+void ui_env_retry_soon(void) { SOON.what = 2; SOON.id[0] = 0; }
+bool ui_env_switch_due(void) { return SOON.what != 0; }
+
+void ui_env_frame_begin(void) {
+    int what = SOON.what;
+    SOON.what = 0;
+    if (what == 1) ui_env_switch(SOON.id[0] ? SOON.id : NULL);
+    else if (what == 2) ui_env_retry();
+    ui_env_frame();
 }
 
 /* "Try again": the remote link started anew (a refused login fixed meanwhile, the machine back) */

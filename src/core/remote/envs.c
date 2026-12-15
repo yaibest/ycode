@@ -348,6 +348,8 @@ void yc_envs_command(int op, const char *s1, const char *s2, const char *s3) {
         const char *id = yyjson_is_obj(o) ? yc_jstr(o, "id") : NULL;
         env *e = id && *id ? find(id) : NULL;
         if (!yyjson_is_obj(o) || (id && *id && !e)) { yyjson_doc_free(d); return; }
+        if (!e && yc_jstr(o, "route"))   /* a new one by a route already here (the same host paired again): that one, renamed */
+            for (int i = 0; i < nenvs && !e; i++) if (!strcmp(envs[i].route, yc_jstr(o, "route"))) e = &envs[i];
         if (!e) {
             if (nenvs >= YC_ENVS) { yc_toast(YC_T("core-envs-full"), 2); yyjson_doc_free(d); return; }
             e = &envs[nenvs++];

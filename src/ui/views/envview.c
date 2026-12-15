@@ -135,7 +135,7 @@ static void list_dialog(cui_ctx *ui) {
             cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER) {
                 kit_text(ui, TR(env_this_computer), .fill = true, .nowrap = true);
                 if (!M.env[0]) kit_text(ui, TR(env_current), .small = true, .tone = KIT_TONE_DIM);
-                else if (kit_link(ui, "go-home", TR(env_switch))) { ui_env_switch(NULL); V.list = false; }
+                else if (kit_link(ui, "go-home", TR(env_switch))) { ui_env_switch_soon(NULL); V.list = false; }
             }
             for (int i = 0; i < M.nenvs; i++) {
                 const struct ui_env *e = &M.envs[i];
@@ -150,7 +150,7 @@ static void list_dialog(cui_ctx *ui) {
                         kit_text(ui, meta, .small = true, .tone = KIT_TONE_DIM, .nowrap = true, .fill = true);
                     }
                     if (!strcmp(M.env, e->id)) kit_text(ui, TR(env_current), .small = true, .tone = KIT_TONE_DIM);
-                    else if (kit_link(ui, "go", TR(env_switch))) { ui_env_switch(e->id); V.list = false; }
+                    else if (kit_link(ui, "go", TR(env_switch))) { ui_env_switch_soon(e->id); V.list = false; }
                     if (kit_link(ui, "remove", TR(env_remove))) ui_env_remove(e->id);
                 }
                 cui_pop_id(ui);
@@ -272,8 +272,8 @@ static void failed_dialog(cui_ctx *ui) {
         kit_text(ui, step_text(st), .fill = true);
         kit_dialog_footer(ui) {
             if (kit_button(ui, "stay", TR(env_failed_stay), KIT_BUTTON_NEUTRAL, true)) { V.failed_dismissed = true; V.dismissed_switch = ui_env_switches(); }
-            if (!ui_env_identity_changed() && kit_button(ui, "again", TR(env_failed_again), KIT_BUTTON_NEUTRAL, true)) ui_env_retry();
-            if (kit_button(ui, "home", TR(env_failed_home), KIT_BUTTON_PRIMARY, true)) ui_env_switch(NULL);
+            if (!ui_env_identity_changed() && kit_button(ui, "again", TR(env_failed_again), KIT_BUTTON_NEUTRAL, true)) ui_env_retry_soon();
+            if (kit_button(ui, "home", TR(env_failed_home), KIT_BUTTON_PRIMARY, true)) ui_env_switch_soon(NULL);
         }
     }
     if (!open) { V.failed_dismissed = true; V.dismissed_switch = ui_env_switches(); }
@@ -322,8 +322,7 @@ static void pending_platform_env(void) {
 }
 
 void ui_env_dialogs(cui_ctx *ui) {
-    pending_platform_env();
-    ui_env_frame();
+    pending_platform_env();   /* (ui_env_frame: main.c's ui_env_frame_begin, before the view) */
     if (M.askpass_seq && M.env[0]) askpass_dialog(ui);
     if (B.open && !M.core.remote) B.open = false;   /* (the environment changed meanwhile) */
     if (B.open) browse_dialog(ui);
@@ -344,15 +343,19 @@ const char *ui_env_label(char *out, size_t cap) {
     return out;
 }
 
+static bool test_menu_home;   /* (self test: "This computer" as if clicked, while this frame is built) */
+void ui_env_test_menu_home(void) { test_menu_home = true; }
+
 void ui_env_menu(cui_ctx *ui, const char *id, cui_rect anchor) {
+    if (test_menu_home) { test_menu_home = false; if (M.env[0]) ui_env_switch_soon(NULL); }
     kit_menu(ui, id, .placement = CUI_PLACE_TOP_START, .width = 260, .anchor = anchor) {
-        if (kit_menu_item(ui, TR(env_this_computer), .checked = !M.env[0]) && M.env[0]) ui_env_switch(NULL);
+        if (kit_menu_item(ui, TR(env_this_computer), .checked = !M.env[0]) && M.env[0]) ui_env_switch_soon(NULL);
         for (int i = 0; i < M.nenvs; i++) {
             cui_push_id_int(ui, i);
             bool cur = !strcmp(M.envs[i].id, M.env);
             const char *rt = M.envs[i].route;
             const char *how = !strncmp(rt, "direct:", 7) ? TR(env_route_direct) : !strncmp(rt, "npf:", 4) ? TR(env_route_platform) : TR(env_route_ssh);
-            if (kit_menu_item(ui, M.envs[i].name, .checked = cur, .shortcut = how) && !cur) ui_env_switch(M.envs[i].id);
+            if (kit_menu_item(ui, M.envs[i].name, .checked = cur, .shortcut = how) && !cur) ui_env_switch_soon(M.envs[i].id);
             cui_pop_id(ui);
         }
         kit_menu_separator(ui);

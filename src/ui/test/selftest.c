@@ -790,8 +790,8 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             ui_env_switch(remote_env);
             phase = 6; at = yc_now();
         } else if (phase == 6 && M.env[0] && yc_link_state() == YC_LINK_UP && M.nprojects && M.ntabs && yc_now() - at > 0.5) {
-            ui_tab *tb = ui_tab_active();
-            remote_tab = tb && tb->path && !strcmp(tb->path, "REMOTE.md");
+            remote_tab = 0;   /* its tabs restored: REMOTE.md among them (in front or not: a run before may have left its thread there) */
+            for (int i = 0; i < M.ntabs; i++) if (M.tabs[i].path && !strcmp(M.tabs[i].path, "REMOTE.md")) remote_tab = 1;
             if (ui_env_backups_resent() <= backups0 && yc_now() - at < 6) return;   /* (its copies asked once it is up) */
             remote_upload &= ui_env_backups_resent() > backups0;
             settings_kept &= ui_pref(PREF_CODE_SIZE) == size0 + 1;
@@ -799,7 +799,36 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             fprintf(stderr, "selftest: envswitch local_tab=%d remote_tab=%d home_kept=%d settings_kept=%d switches=%lu askpass=%d remote_term=%d cached=%d upload=%d\n", local_tab, remote_tab,
                     yc_link_remote_on() && rs.reconnects == reconnects0, settings_kept, ui_env_switches(), asked, remote_term, saw_cached, remote_upload);
             ui_pref_set(PREF_CODE_SIZE, size0);
-            ui_env_switch(NULL);
+            /* a conversation there on screen (its text selectable: CUI paints it at the frame's end), then "This
+             * computer" from the status bar's menu, mid-frame as a click is: the switch waits for the next frame's
+             * start (it freed that text while the frame still held it: a crash, 2026-12-15) */
+            yc_msg *m = yc_msg_new(CMD_NEW_THREAD);
+            m->project = M.projects[0].id;
+            m->s1 = yc_strdup(getenv("YCODE_AGENT") ? getenv("YCODE_AGENT") : "mock");
+            m->s2 = yc_strdup("hello from the window");   /* (mock_acp: a write asked for, then its answer streamed in pieces) */
+            yc_core_send(m);
+            phase = 61; at = yc_now();
+        } else if (phase == 61) {   /* its request allowed, its answer streamed (EV_APPEND to the item: the text the switch frees) */
+            ui_thread *th = NULL;
+            for (int i = 0; i < M.nthreads; i++)   /* (the newest: a host kept from runs before has others) */
+                if (M.threads[i]->project == M.projects[0].id && (!th || M.threads[i]->id > th->id)) th = M.threads[i];
+            static int answered;
+            if (th) ui_select_thread(th->id);
+            if (th) for (int i = 0; i < th->nitems; i++)
+                if (th->items[i].kind == IT_PERMISSION && !th->items[i].resolved && answered != th->items[i].seq) {
+                    yc_msg *pm = yc_msg_new(CMD_PERMISSION); pm->thread = th->id; pm->seq = th->items[i].seq; pm->s1 = pick_allow(th->items[i].input); yc_core_send(pm);
+                    answered = th->items[i].seq;
+                    th->items[i].resolved = 1;
+                }
+            bool done = th && answered && !ui_thread_busy(th);
+            if (!done && yc_now() - at < 20) return;
+            fprintf(stderr, "selftest: envswitch remote thread=%d answered=%d\n", th != NULL, done);
+            phase = 62; at = yc_now();
+        } else if (phase == 62 && yc_now() - at > 1.5) {
+            shot("envswitch-remote-thread");
+            phase = 63;
+        } else if (phase == 63 && !S.shot_pending) {
+            ui_env_test_menu_home();
             phase = 7; at = yc_now();
         } else if (phase == 7 && !M.env[0] && yc_now() - at > 1.0) {   /* the status bar's chooser: its menu open, a shot */
             cui_popover_open(ui, "env-menu");

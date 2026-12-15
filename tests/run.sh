@@ -2826,8 +2826,9 @@ else
         fresh
         run "remote: switching to an environment on a platform (pairing link)" YCODE_SELFTEST_PLATFORM="$PL/config.json" YCODE_SELFTEST_ENVSWITCH="$LINK"
         if grep -q "selftest: envswitch local_tab=1 remote_tab=1 home_kept=1 settings_kept=1" <<<"$LAST" && grep -q "connected remote by npf" "$PL/data/core.log" \
-           && grep -q '"number":"[1-9]' "$PL/data/remote/host-status.json" && grep -qE "selftest: envswitch status path=[45] net=[0-9]+ app=[0-9]+ card=1" <<<"$LAST"
-        then echo "ok    remote: through the platform (enrolled, owned, a share code paired, the relay; the status bar's path and round trips)"
+           && grep -q '"number":"[1-9]' "$PL/data/remote/host-status.json" && grep -qE "selftest: envswitch status path=[45] net=[0-9]+ app=[0-9]+ card=1" <<<"$LAST" \
+           && grep -q "selftest: envswitch remote thread=1 answered=1" <<<"$LAST"
+        then echo "ok    remote: through the platform (enrolled, owned, a share code paired, the relay; the status bar's path and round trips; back to this computer from the menu with a streamed answer on screen)"
         else echo "FAIL  remote: through the platform (link $LINK)"; cat "$PL/data/remote/host-status.json" 2>/dev/null; tail -3 "$PL/data/remote-host.log"; fail=1; fi
         # the settings page's share code on that host (owned, online): its link, and the same link as a QR code (decoded
         # from the shot when python has OpenCV)
