@@ -254,7 +254,7 @@ static void change_text(int64_t now, int64_t before, char *out, size_t cap, int 
     *tone = KIT_TONE_DIM;
     out[0] = 0;
     if (V.range == R_ALL) return;
-    if (before <= 0) { if (now > 0) TRF(out, cap, usage_change_new); return; }
+    if (before <= 0) { if (now > 0) yc_snprintf(out, cap, "%s", TR(usage_change_new)); return; }
     double pct = ((double)now - (double)before) * 100.0 / (double)before;
     TRF(out, cap, usage_change, TS("pct", pct >= 0 ? "+" : ""), TN("n", (long long)(pct >= 0 ? pct + 0.5 : pct - 0.5)));
 }
@@ -753,9 +753,9 @@ static void error_line(cui_ctx *ui, yyjson_val *er, int64_t at) {
     shown_auth += !strcmp(kind, "auth");
     shown_transient += !strcmp(kind, "transient");
     if (!strcmp(kind, "auth")) TRF(line, sizeof line, usage_quota_auth, TS("text", text ? text : ""));
-    else if (!strcmp(kind, "api")) TRF(line, sizeof line, usage_quota_api);
-    else if (!strcmp(kind, "spent")) TRF(line, sizeof line, usage_quota_spent);
-    else if (!strcmp(kind, "unsupported")) TRF(line, sizeof line, usage_quota_unsupported);
+    else if (!strcmp(kind, "api")) yc_snprintf(line, sizeof line, "%s", TR(usage_quota_api));
+    else if (!strcmp(kind, "spent")) yc_snprintf(line, sizeof line, "%s", TR(usage_quota_spent));
+    else if (!strcmp(kind, "unsupported")) yc_snprintf(line, sizeof line, "%s", TR(usage_quota_unsupported));
     else if (!strcmp(kind, "need_cred")) TRF(line, sizeof line, usage_quota_need_cred, TS("text", text ? text : ""));
     else if (!strcmp(kind, "shape")) TRF(line, sizeof line, usage_quota_shape, TS("text", text ? text : ""));
     else if (when[0]) TRF(line, sizeof line, usage_quota_stale, TS("at", when), TS("text", text ? text : ""));

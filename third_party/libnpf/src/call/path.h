@@ -77,6 +77,7 @@ typedef struct path_udp {
     relay_c  r;
     int      bad;                   /* the bad signs' weight within PU_BAD_WINDOW_MS of the first (path_udp_bad_sign) */
     int64_t  bad_from;
+    int      no_rtt_told;           /* the "no round trip at all" sign given (once a call) */
     int64_t  q_from;                /* the loss window (path_udp_quality): its start, AnLiu's counts then */
     uint64_t q_tx;
     uint32_t q_re;
@@ -98,6 +99,9 @@ typedef struct path_udp {
 #define PU_LOSS_WINDOW_MS 5000
 #define PU_LOSS_MIN_TX    20         /* datagrams a loss window needs for a verdict */
 #define PU_LOSS_PCT       30
+#define PU_NO_RTT_MS      5000       /* the session up this long, data in flight, not one round trip measured: the small
+                                      * packets of the handshake passed, the data does not (PU_W_NO_RTT: at once) */
+#define PU_W_NO_RTT       3
 #define PU_BAD_MS         600000
 struct anl_stats;
 int  path_udp_bad_sign(struct npf_call *c, int weight, const char *why);   /* 1: the UDP relay given up for now */

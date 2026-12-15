@@ -613,7 +613,7 @@ static void on_record(void *u, int ch, const char *p, size_t len) {
 }
 
 static void deliver(yc_msg *m, uint32_t to) {
-    shared_frame *plain = NULL, *small = NULL;   /* each made once, when a recipient wants it */
+    shared_frame *plain = NULL, *compact_f = NULL;   /* each made once, when a recipient wants it */
     bool tried_plain = false, tried_small = false;
     for (uint32_t id = 1; id <= YC_CLIENTS; id++) {
         conn *c = by_id[id];
@@ -636,7 +636,7 @@ static void deliver(yc_msg *m, uint32_t to) {
             continue;
         }
         shared_frame *f;
-        if (c->compact) { if (!tried_small) { small = frame_of(m, true); tried_small = true; } f = small; }
+        if (c->compact) { if (!tried_small) { compact_f = frame_of(m, true); tried_small = true; } f = compact_f; }
         else { if (!tried_plain) { plain = frame_of(m, false); tried_plain = true; } f = plain; }
         if (!f) continue;   /* (over YC_WIRE_MAX) */
         write_frame(c, f);
@@ -648,7 +648,7 @@ static void deliver(yc_msg *m, uint32_t to) {
     }
     yc_msg_free(m);
     if (plain && --plain->refs == 0) free(plain);
-    if (small && --small->refs == 0) free(small);
+    if (compact_f && --compact_f->refs == 0) free(compact_f);
 }
 
 static void on_shut(uv_shutdown_t *r, int status);

@@ -110,15 +110,16 @@ index 87aab6e..8d7588b 100644
      memcpy(i.key, ci.peer_pub, sizeof i.key);
      i.temp = !ci.caller && npf_call_temp(n->sess[k].call);
 diff --git a/src/call/path.h b/src/call/path.h
-index bd486bf..36aea44 100644
+index bd486bf..09a186a 100644
 --- a/src/call/path.h
 +++ b/src/call/path.h
-@@ -75,8 +75,34 @@ typedef struct path_direct {
+@@ -75,8 +75,38 @@ typedef struct path_direct {
  typedef struct path_udp {
      npf_path p;
      relay_c  r;
 +    int      bad;                   /* the bad signs' weight within PU_BAD_WINDOW_MS of the first (path_udp_bad_sign) */
 +    int64_t  bad_from;
++    int      no_rtt_told;           /* the "no round trip at all" sign given (once a call) */
 +    int64_t  q_from;                /* the loss window (path_udp_quality): its start, AnLiu's counts then */
 +    uint64_t q_tx;
 +    uint32_t q_re;
@@ -140,6 +141,9 @@ index bd486bf..36aea44 100644
 +#define PU_LOSS_WINDOW_MS 5000
 +#define PU_LOSS_MIN_TX    20         /* datagrams a loss window needs for a verdict */
 +#define PU_LOSS_PCT       30
++#define PU_NO_RTT_MS      5000       /* the session up this long, data in flight, not one round trip measured: the small
++                                      * packets of the handshake passed, the data does not (PU_W_NO_RTT: at once) */
++#define PU_W_NO_RTT       3
 +#define PU_BAD_MS         600000
 +struct anl_stats;
 +int  path_udp_bad_sign(struct npf_call *c, int weight, const char *why);   /* 1: the UDP relay given up for now */
@@ -148,7 +152,7 @@ index bd486bf..36aea44 100644
  /* the WS relay (path_ws.c): a connection to the allocation's relay; p.since: the allocation came */
  typedef struct path_ws {
      npf_path p;
-@@ -102,6 +128,7 @@ typedef struct npf_pm {
+@@ -102,6 +132,7 @@ typedef struct npf_pm {
      int64_t   heard_at;             /* the peer first heard (the session UP); < 0 not yet: nothing relied on */
      int64_t   peer_rx;              /* the peer's last datagram AnLiu took, on any path */
      int       peer_silent;          /* the platform was told the peer is silent (call_peer_watch) */
@@ -217,10 +221,10 @@ index 653829a..4003898 100644
      if (call_over(c))
          return;
 diff --git a/src/call/path_udp.c b/src/call/path_udp.c
-index e715d72..e6e47eb 100644
+index e715d72..3a97b31 100644
 --- a/src/call/path_udp.c
 +++ b/src/call/path_udp.c
-@@ -86,9 +86,74 @@ void call_relay_rebind(npf_call *c)
+@@ -86,9 +86,79 @@ void call_relay_rebind(npf_call *c)
   * on it until another one answers (architecture.md 3.3, Q2); an answer
   * keeps it, none gives it up (pm_decide). Its probe is a bind and its
   * verdict the binder's: none by time (pm_tick). */
@@ -264,6 +268,11 @@ index e715d72..e6e47eb 100644
 +    if (c->pm.primary != &c->pu.p || c->pu.p.health != PH_UP) {
 +        c->pu.q_from = 0;
 +        return;
++    }
++    if (!c->pu.no_rtt_told && st->srtt == 0 && st->inflight > 0 && c->up_ms && now - c->up_ms > PU_NO_RTT_MS) {
++        c->pu.no_rtt_told = 1;
++        if (path_udp_bad_sign(c, PU_W_NO_RTT, "no round trip through it since the session came up"))
++            return;
 +    }
 +    if (!c->pu.q_from || st->tx_datagrams < c->pu.q_tx || st->retrans < c->pu.q_re) {
 +        c->pu.q_from = now;

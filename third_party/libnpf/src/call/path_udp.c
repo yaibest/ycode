@@ -127,6 +127,11 @@ void path_udp_quality(npf_call *c, const struct anl_stats *st, int64_t now)
         c->pu.q_from = 0;
         return;
     }
+    if (!c->pu.no_rtt_told && st->srtt == 0 && st->inflight > 0 && c->up_ms && now - c->up_ms > PU_NO_RTT_MS) {
+        c->pu.no_rtt_told = 1;
+        if (path_udp_bad_sign(c, PU_W_NO_RTT, "no round trip through it since the session came up"))
+            return;
+    }
     if (!c->pu.q_from || st->tx_datagrams < c->pu.q_tx || st->retrans < c->pu.q_re) {
         c->pu.q_from = now;
         c->pu.q_tx = st->tx_datagrams;

@@ -30,13 +30,44 @@
 #include <uv.h>
 #include <yyjson.h>
 
-static struct { uv_pipe_t pipe; uv_connect_t conn; uv_write_t w; char *bytes; size_t n; int rc; } T;
+static struct { uv_pipe_t pipe; uv_connect_t conn; uv_write_t w; uv_timer_t limit; char *bytes; size_t n; int rc; bool closed; yc_wire_reader rd; } T;
 
-static void on_written(uv_write_t *w, int status) { (void)w; T.rc = status < 0 ? 1 : 0; uv_close((uv_handle_t *)&T.pipe, NULL); }
+/* the connection closed once (the core's pong, a failure, the time up) */
+static void end_conn(void) {
+    if (T.closed) return;
+    T.closed = true;
+    uv_timer_stop(&T.limit);
+    uv_close((uv_handle_t *)&T.limit, NULL);
+    uv_close((uv_handle_t *)&T.pipe, NULL);
+}
+
+static void on_reply(void *u, yc_msg *m) { (void)u; if (m->kind == EV_PONG) end_conn(); yc_msg_free(m); }
+
+static void on_alloc(uv_handle_t *h, size_t want, uv_buf_t *b) { (void)h; (void)want; static char buf[65536]; *b = uv_buf_init(buf, sizeof buf); }
+
+static void on_read(uv_stream_t *s, ssize_t n, const uv_buf_t *b) {
+    (void)s;
+    if (n < 0) { end_conn(); return; }
+    if (n > 0 && !yc_wire_read(&T.rd, b->base, (size_t)n, on_reply, NULL)) end_conn();
+}
+
+static void on_limit(uv_timer_t *t) { (void)t; end_conn(); }
+
+/* written: the core's pong awaited before the connection closes (TELL_WAIT_MS at most). Its messages are handled in
+ * order, so the pong says the command before it was taken: a Windows pipe closed at once loses what the core had not
+ * read yet (the command and the goodbye never came there, 2026-12-15) */
+#define TELL_WAIT_MS 3000
+static void on_written(uv_write_t *w, int status) {
+    (void)w;
+    T.rc = status < 0 ? 1 : 0;
+    if (status < 0) { end_conn(); return; }
+    uv_read_start((uv_stream_t *)&T.pipe, on_alloc, on_read);
+    uv_timer_start(&T.limit, on_limit, TELL_WAIT_MS, 0);
+}
 
 static void on_connect(uv_connect_t *c, int status) {
     (void)c;
-    if (status < 0) { T.rc = 2; uv_close((uv_handle_t *)&T.pipe, NULL); return; }
+    if (status < 0) { T.rc = 2; end_conn(); return; }
     uv_buf_t b = uv_buf_init(T.bytes, (unsigned)T.n);
     uv_write(&T.w, (uv_stream_t *)&T.pipe, &b, 1, on_written);
 }
@@ -45,14 +76,14 @@ static void on_connect(uv_connect_t *c, int status) {
 static int tell_core_s(const char *dir, int op, const char *s1) {
     char *token = yc_core_token(dir), *endpoint = yc_core_endpoint(dir);
     if (!token) { free(endpoint); return 2; }
-    yc_msg *seq[3] = { yc_msg_new(CMD_HELLO), yc_msg_new(CMD_REMOTE), yc_msg_new(CMD_BYE) };
+    yc_msg *seq[4] = { yc_msg_new(CMD_HELLO), yc_msg_new(CMD_REMOTE), yc_msg_new(CMD_PING), yc_msg_new(CMD_BYE) };   /* (the pong: on_written) */
     seq[0]->i1 = YC_PROTO_VERSION;
     seq[0]->s1 = token;
     seq[0]->s2 = yc_strdup("remote-cli");
     seq[1]->i1 = op;
     seq[1]->s1 = s1 ? yc_strdup(s1) : NULL;
     yc_buf all = { 0 };
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < 4; i++) {
         size_t n = 0;
         char *f = yc_wire_encode(seq[i], &n);
         yc_buf_append(&all, f, n);
@@ -62,10 +93,14 @@ static int tell_core_s(const char *dir, int op, const char *s1) {
     T.bytes = all.p;
     T.n = all.len;
     T.rc = 2;
+    T.closed = false;
+    memset(&T.rd, 0, sizeof T.rd);
     uv_loop_t *loop = uv_default_loop();
+    uv_timer_init(loop, &T.limit);
     uv_pipe_init(loop, &T.pipe, 0);
     uv_pipe_connect(&T.conn, &T.pipe, endpoint, on_connect);
     uv_run(loop, UV_RUN_DEFAULT);
+    yc_wire_reader_free(&T.rd);
     yc_buf_free(&all);
     free(endpoint);
     return T.rc;

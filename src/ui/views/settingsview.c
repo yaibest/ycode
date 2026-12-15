@@ -505,9 +505,9 @@ static void syntax_file_says(const yc_syn_file_result *f, char *out, size_t cap)
     yc_targ id = TS("id", f->id), field = TS("field", f->field), value = TS("value", f->value);
     switch (f->code) {
     case YC_SYNF_OK: if (f->changed_builtin) TRF(out, cap, syntax_ok_builtin, id); else TRF(out, cap, syntax_ok, id); break;
-    case YC_SYNF_TOO_LARGE: TRF(out, cap, syntax_too_large); break;
+    case YC_SYNF_TOO_LARGE: yc_snprintf(out, cap, "%s", TR(syntax_too_large)); break;
     case YC_SYNF_JSON: TRF(out, cap, syntax_json, TN("line", f->line), value); break;
-    case YC_SYNF_ID: TRF(out, cap, syntax_id); break;
+    case YC_SYNF_ID: yc_snprintf(out, cap, "%s", TR(syntax_id)); break;
     case YC_SYNF_UNKNOWN_KEY: if (f->field[0]) TRF(out, cap, syntax_unknown_key_in, field, value); else TRF(out, cap, syntax_unknown_key, value); break;
     case YC_SYNF_TYPE: TRF(out, cap, syntax_type, field); break;
     case YC_SYNF_LOCKED: TRF(out, cap, syntax_locked, field); break;
@@ -519,7 +519,7 @@ static void syntax_file_says(const yc_syn_file_result *f, char *out, size_t cap)
     case YC_SYNF_CLASH: TRF(out, cap, syntax_clash, value); break;
     case YC_SYNF_MERGE: TRF(out, cap, syntax_merge, value); break;
     case YC_SYNF_DUP: TRF(out, cap, syntax_dup, id); break;
-    case YC_SYNF_FULL: TRF(out, cap, syntax_full); break;
+    case YC_SYNF_FULL: yc_snprintf(out, cap, "%s", TR(syntax_full)); break;
     default: TRF(out, cap, syntax_value, field, value); break;
     }
 }

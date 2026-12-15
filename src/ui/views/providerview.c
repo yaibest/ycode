@@ -325,7 +325,7 @@ void ui_provider_quota_answer(int64_t seq, bool ok, const char *s1, const char *
     const char *k = s1 ? s1 : "";
     const char *t = s2 ? s2 : "";
     if (!strcmp(k, "auth")) TRF(P.qresult, sizeof P.qresult, usage_quota_auth, TS("text", t));
-    else if (!strcmp(k, "unsupported")) TRF(P.qresult, sizeof P.qresult, usage_quota_unsupported);
+    else if (!strcmp(k, "unsupported")) yc_snprintf(P.qresult, sizeof P.qresult, "%s", TR(usage_quota_unsupported));
     else if (!strcmp(k, "need_cred")) TRF(P.qresult, sizeof P.qresult, usage_quota_need_cred, TS("text", t));
     else if (!strcmp(k, "shape")) TRF(P.qresult, sizeof P.qresult, usage_quota_shape, TS("text", t));
     else TRF(P.qresult, sizeof P.qresult, usage_quota_failed, TS("text", t));

@@ -98,6 +98,12 @@ while IFS= read -r hit; do
     echo "check-deps: $hit: bare snprintf (use yc_snprintf: it does not leave half a UTF-8 character)"
     status=1
 done < <(grep -rnE '(^|[^_a-z])snprintf\(' src --include='*.c' --include='*.m' --include='*.h' | grep -v '^src/base/util\.[ch]:')
+# TRF / TRS with no variables: an empty compound literal ((yc_targ[]){ }), not C99; MSVC's Release compiler crashed on
+# its zero sizeof (2026-12-15). A message with no variables is TR(id), copied with yc_snprintf if it must be in a buffer
+while IFS= read -r hit; do
+    echo "check-deps: $hit: TRF/TRS with no variables (use TR: an empty argument list is not C99)"
+    status=1
+done < <(grep -rnE '\bTRF\(([^(),]|\([^()]*\))+, ([^(),]|\([^()]*\))+, [a-z0-9_]+\)|\bTRS\([a-z0-9_]+\)' src --include='*.c')
 # qsort's array must not be NULL even for no elements (glibc's nonnull; UBSan stops on Linux): yc_qsort skips fewer than two
 while IFS= read -r hit; do
     echo "check-deps: $hit: bare qsort (use yc_qsort: an empty list may be NULL)"
