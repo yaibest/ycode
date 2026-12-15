@@ -97,7 +97,10 @@ typedef struct path_udp {
 #define PU_W_PEER         2          /* data waiting PM_PEER_BUSY_MS and nothing back (a busy peer can do that once) */
 #define PU_W_PEER_LONG    1          /* ... still nothing at PU_PEER_LONG_MS: enough with the first */
 #define PU_PEER_LONG_MS   10000
-#define PU_W_LOSS         1          /* (a relay's rate limit loses as much under a bulk upload: WS would not help; a hint) */
+#define PU_W_LOSS         3          /* ... only while nothing is delivered (PU_STALL_MS): congestion, which delivers on
+                                      * at 98 % sent again, is no reason to leave UDP (WS meets the same congestion) */
+#define PU_STALL_MS       5000       /* no delivery measured this long (AnLiu's bw_estimate_age_ms; none measured yet
+                                      * counts only with no round trip either: a relay's plan rate loses bursts too) */
 #define PU_LOSS_WINDOW_MS 5000
 #define PU_LOSS_MIN_TX    20         /* datagrams a loss window needs for a verdict */
 #define PU_LOSS_PCT       30
@@ -137,6 +140,7 @@ typedef struct npf_pm {
     int64_t   peer_rx;              /* the peer's last datagram AnLiu took, on any path */
     int       peer_silent;          /* the platform was told the peer is silent (call_peer_watch) */
     int       peer_long;            /* ... and that silence counted again as long (patch 0003) */
+    int64_t   peer_silent_at;       /* ... when it was told (the long one: PU_PEER_LONG_MS - PM_PEER_BUSY_MS after) */
     int64_t   check_at;             /* pm_check again */
     /* pm_decide's: the steps this loss of the UDP relay has had (PM_IN_PORTS,
      * PM_IN_PUNCH, PM_T_RETRY), the wait act_at ends (PM_IN_PORTS,

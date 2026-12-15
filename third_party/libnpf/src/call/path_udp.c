@@ -159,14 +159,25 @@ void path_udp_quality(npf_call *c, const struct anl_stats *st, int64_t now)
     c->pu.q_from = now;
     c->pu.q_tx = st->tx_datagrams;
     c->pu.q_re = st->retrans;
-    npf_logd("call %s: the UDP relay's loss window: %u of %llu sent again (pace %u kB/s, bw %u kB/s, srtt %u ms, cwnd %u, inflight %u, cc %d%s)",
-             c->call_id_s, re, (unsigned long long)tx, st->pace_rate / 1000, st->bw_estimate / 1000, st->srtt, st->cwnd, st->inflight,
-             st->cc_state, st->capacity_short ? ", capacity short" : "");
+    npf_logd("call %s: the UDP relay's loss window: %u of %llu sent again (pace %u kB/s, bw %u kB/s age %d ms%s, srtt %u ms, cwnd %u, inflight %u, cc %d%s)",
+             c->call_id_s, re, (unsigned long long)tx, st->pace_rate / 1000, st->bw_estimate / 1000,
+             st->bw_estimate_age_ms == 0xffffffffu ? -1 : (int)st->bw_estimate_age_ms, st->bw_app_limited ? " app-limited" : "",
+             st->srtt, st->cwnd, st->inflight, st->cc_state, st->capacity_short ? ", capacity short" : "");
     if (tx >= PU_LOSS_MIN_TX && (uint64_t)re * 100 > tx * PU_LOSS_PCT) {
-        char why[96];
-        snprintf(why, sizeof why, "%u of %llu datagrams sent again in %d s", re, (unsigned long long)tx,
-                 PU_LOSS_WINDOW_MS / 1000);
-        path_udp_bad_sign(c, PU_W_LOSS, NPF_UDPBAD_LOSS, why);
+        /* much sent again: a bad sign only while nothing gets through (a path that stopped carrying the data), not
+         * congestion (delivering on, slower: the same on the WS relay) */
+        int stalled = st->bw_estimate_age_ms == 0xffffffffu ? st->srtt == 0
+                                                           : st->bw_estimate_age_ms >= PU_STALL_MS && !st->bw_app_limited;
+        /* (none measured yet: a session that only ever sent a little; its round trips say it delivers, unless none.
+         * A measurement old while the sender sends little (app-limited) says nothing of a stall either) */
+        char why[128];
+        snprintf(why, sizeof why, "%u of %llu datagrams sent again in %d s, %s", re, (unsigned long long)tx,
+                 PU_LOSS_WINDOW_MS / 1000, stalled ? "nothing delivered" : "still delivering");
+        if (stalled)
+            path_udp_bad_sign(c, PU_W_LOSS, NPF_UDPBAD_LOSS, why);
+        else
+            npf_log("call %s: the UDP relay congested (%s, %u kB/s): no reason to leave it", c->call_id_s, why,
+                    st->bw_estimate / 1000);
     }
 }
 

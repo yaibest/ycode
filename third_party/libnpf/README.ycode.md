@@ -25,12 +25,15 @@ program.
 - `0003-udp-relay-unreliable-to-ws.patch`: a UDP relay that answers its binds but loses the session's data (a proxy or
   a VPN passing a little UDP, an ISP dropping much of it) was never found DEAD, its binds kept bringing it back, and
   the session stalled on it. Its bad signs while it carries the session now add up (`path.h`'s `PU_*`: silent while
-  relied on 1, the peer silent with data in flight 2 and 1 more when it lasts 10 s, a 5 s loss window with more
-  than 30 % sent again 1 (a relay's rate limit loses as much under a bulk upload, where WS would not help); 3 within
-  60 s: one short stall of a busy peer, or a bulk upload over the plan's rate, is not enough; and at once when the
+  relied on 1, the peer silent with data in flight 2 and 1 more when it is still silent 5 s after that was
+  told, a 5 s loss window with more
+  than 30 % sent again 3, but only while nothing is delivered (AnLiu's `bw_estimate_age_ms` past 5 s, or none and
+  no round trip either: a relay's plan rate loses bursts too):
+  congestion delivers on at 98 % sent again and WS meets it too; 3 within 60 s: one short stall of a busy peer is not
+  enough; and at once when the
   session has been up 5 s with data in flight and not one round trip measured: the handshake's small packets
   passed, the data does not) and make the node's UDP relay unreliable for 10 minutes (doubled after, twice at most; another network clears
-  it): the node reports no UDP and its sessions ask for the WS relay, the session moving with its connections. The
+  it): its sessions ask for the WS relay (the NAT profile still says UDP: it decides punching too), the session moving with its connections. The
   time left is `npf_node_info.relay_udp_bad_ms`, handed to a new instance by `npf_relay_udp_bad_set` (ycode's window
   makes one per link); `npf_session_info.srtt_ms` is the transport's round trip (the status bar's). Found on a real
   deployment (a Mac behind a proxy's TUN to a relay in Hong Kong, 2026-12-15); worth sending upstream.

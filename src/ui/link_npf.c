@@ -39,7 +39,10 @@ static struct {
     bool thread_on;
     uv_loop_t loop;
     uv_async_t wake_tx, quit, npf_ev;
-    uv_timer_t ping, quality;
+    uv_timer_t ping, quality, svc_again;   /* svc_again: the service asked again (a transient refusal, SVC_TRIES) */
+    int svc_tries;                 /* ... asked again on this session so far (the transport thread) */
+    bool svc_retry;                /* ... one due (under lock: libnpf's thread sets it) */
+    bool svc_due;                  /* ... its timer came: asked now (under lock) */
     double ping_at;                /* the ping in flight sent then (its pong: the response time), 0 none (transport thread) */
     npf_t *n;
     uint32_t peer;
@@ -117,6 +120,17 @@ void yc_link_npf_quality(int *path, bool *platform, int *net_ms, int *app_ms) {
 
 static void on_ping(uv_timer_t *t);
 
+/* the service asked again (cb_service's transient refusal): as a new session's would be */
+#define SVC_TRIES 5
+static void on_svc_again(uv_timer_t *t) {
+    (void)t;
+    uv_mutex_lock(&S.lock);
+    bool ask = S.session && !S.channel;
+    if (ask) S.svc_due = true;
+    uv_mutex_unlock(&S.lock);
+    if (ask) uv_async_send(&S.npf_ev);
+}
+
 /* every QUALITY_MS on the transport thread: the session's path and its transport's round trip, from libnpf */
 #define QUALITY_MS 2000
 static void on_quality(uv_timer_t *t) {
@@ -171,7 +185,11 @@ static void cb_service(void *user, int rc, uint32_t service, const char *body, c
     if (getenv("YCODE_NPF_DEBUG")) fprintf(stderr, "ycode npf link: service rc %d channel %u\n", rc, channel);
     uv_mutex_lock(&S.lock);
     if (rc == NPF_OK) { S.channel = channel; S.channel_new = true; }
-    else {
+    else if (rc != NPF_EVERSION && rc != NPF_EFORBIDDEN && rc != NPF_EUNAVAIL && S.session) {
+        /* transient (NPF_ESTATE: the session moving to another relay as it was asked; a timeout): asked again in a
+         * second on this session (it stayed up; nothing else would ask, the window waiting for ever: 2026-12-15) */
+        S.svc_retry = true;
+    } else {
         yc_snprintf(S.status, sizeof S.status, rc == NPF_EVERSION ? "incompatible" : rc == NPF_EFORBIDDEN || rc == NPF_EUNAVAIL ? "no service" : "refused");
         if (rc == NPF_EVERSION || rc == NPF_EFORBIDDEN) S.failed = true;
     }
@@ -352,7 +370,9 @@ static void on_npf_ev(uv_async_t *a) {
     (void)a;
     uv_mutex_lock(&S.lock);
     uint32_t session = S.session, channel = S.channel;
-    bool session_new = S.session_new, channel_new = S.channel_new, gone = S.channel_gone, writable = S.writable;
+    bool session_new = S.session_new, channel_new = S.channel_new, gone = S.channel_gone, writable = S.writable, svc_retry = S.svc_retry;
+    bool svc_due = S.svc_due;
+    S.svc_retry = S.svc_due = false;
     S.session_new = S.channel_new = S.channel_gone = S.writable = false;
     yc_buf in = S.in;
     memset(&S.in, 0, sizeof S.in);
@@ -377,7 +397,12 @@ static void on_npf_ev(uv_async_t *a) {
         if (S.state == YC_LINK_UP || S.state == YC_LINK_STUCK) link_event(YC_LINK_DOWN, false);
         else S.state = YC_LINK_DOWN;
     }
-    if (session_new && session) {   /* a session: the service asked for */
+    if (session_new) S.svc_tries = 0;
+    if (svc_retry && session && !chan && !session_new) {
+        if (S.svc_tries < SVC_TRIES) { S.svc_tries++; uv_timer_start(&S.svc_again, on_svc_again, 1000, 0); }
+        else set_status("refused");
+    }
+    if ((session_new || (svc_due && !chan)) && session) {   /* a session: the service asked for (again: svc_due) */
         uint32_t service = 0;
         set_status("asking");
         int rc = npf_service_open(S.n, session, "ycode", "ycode/1", NULL, cb_service, NULL, &service);
@@ -439,6 +464,8 @@ static void on_quit(uv_async_t *a) {
     uv_close((uv_handle_t *)&S.ping, NULL);
     uv_timer_stop(&S.quality);
     uv_close((uv_handle_t *)&S.quality, NULL);
+    uv_timer_stop(&S.svc_again);
+    uv_close((uv_handle_t *)&S.svc_again, NULL);
     uv_close((uv_handle_t *)&S.wake_tx, NULL);
     uv_close((uv_handle_t *)&S.quit, NULL);
     uv_close((uv_handle_t *)&S.npf_ev, NULL);
@@ -546,6 +573,8 @@ static bool npf_link_start(yc_wake_fn wake) {
     uv_async_init(&S.loop, &S.npf_ev, on_npf_ev);
     uv_timer_init(&S.loop, &S.ping);
     uv_timer_init(&S.loop, &S.quality);
+    uv_timer_init(&S.loop, &S.svc_again);
+    S.svc_tries = 0; S.svc_retry = false;
     uv_timer_start(&S.quality, on_quality, QUALITY_MS, QUALITY_MS);
     S.path = 0; S.net_ms = S.app_ms = -1; S.ping_at = 0;
     const char *pe = getenv("YCODE_LINK_PING_MS");

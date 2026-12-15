@@ -56,7 +56,10 @@ if [ "${YCODE_ORB_REUSE:-0}" != 1 ]; then   # (YCODE_ORB_REUSE=1 with YCODE_ORB_
     for m in host plat relay; do orb create ubuntu:noble "$P-$m" >/dev/null 2>&1 & done
     wait
 fi
-for m in host plat relay; do orb list -q | grep -qx "$P-$m" || { echo "FAIL  orb: machine $P-$m not made"; exit 1; }; done
+for m in host plat relay; do   # (OrbStack's parallel create misses one now and then: that one again, alone)
+    for try in 1 2 3; do orb list -q | grep -qx "$P-$m" && break; orb delete -f "$P-$m" >/dev/null 2>&1; sleep 5; orb create ubuntu:noble "$P-$m" >/dev/null 2>&1; done
+    orb list -q | grep -qx "$P-$m" || { echo "FAIL  orb: machine $P-$m not made"; exit 1; }
+done
 HOST_IP=$(ip_of host); PLAT_IP=$(ip_of plat); RELAY_IP=$(ip_of relay)
 echo "host $HOST_IP  plat $PLAT_IP  relay $RELAY_IP"
 # the cache's key: the build number and what is not committed yet (the number alone is the last commit's)
@@ -100,9 +103,16 @@ mac_fresh() {
 }
 # YCODE_NPF_NO_BYPASS: a VPN with the default route here would have libnpf bind to the physical interface, which does
 # not reach the machines' bridge (docs/known-issues.md)
+fresh_mac() {   # fresh_mac <name>: a data folder of its own for this Mac's window (a first visit to the host: no tabs kept)
+    rm -rf "$R/mac-$1"; mkdir -p "$R/mac-$1"; cp "$R/mac/agents.json" "$R/mac-$1/" 2>/dev/null; printf '%s' "$R/mac-$1"
+}
+fresh_host() {   # the NAT host's helper started again: each network case from a clean libnpf (its UDP relay not marked unreliable by the one before)
+    nat "$LYD" remote disable >/dev/null 2>&1; nat "$LYD" remote enable --port 47392 >/dev/null 2>&1
+    for i in $(seq 1 60); do on host sh -c "grep -q '\"online\":true' $HOME_H/natdata/remote/host-status.json" 2>/dev/null && break; sleep 0.5; done
+}
 selftest() {   # selftest <log> VAR=value...: the window's self test on this Mac's data folder
     local log=$1; shift
-    env YCODE_NPF_NO_BYPASS=1 YCODE_AGENT=mock YCODE_SELFTEST="$R/proj" YCODE_DATA_DIR="$R/mac" YCODE_SHOT_DIR="$W/shots" "$@" "$BIN" > "$R/$log" 2>&1
+    env YCODE_NPF_NO_BYPASS=1 YCODE_NPF_DEBUG=1 YCODE_AGENT=mock YCODE_SELFTEST="$R/proj" YCODE_DATA_DIR="$R/mac" YCODE_SHOT_DIR="$W/shots" "$@" "$BIN" > "$R/$log" 2>&1
 }
 drop_test() {   # drop_test <log> <root command on the host> VAR=value...: the environment just added, up; broken; back?
     local log=$1 cmd=$2; shift 2
@@ -215,7 +225,7 @@ if [[ " $parts " == *" platform "* ]]; then
         && ip netns exec nat1 sh -c "ip addr add 10.77.0.2/24 dev veth-in && ip link set veth-in up && ip link set lo up && ip route add default via 10.77.0.1" \
         && sysctl -qw net.ipv4.ip_forward=1 && iptables -t nat -A POSTROUTING -s 10.77.0.0/24 -o eth0 -j MASQUERADE'
     U=$(on host id -un)
-    nat() { root host ip netns exec nat1 sudo -u "$U" env HOME="$HOME_H" YCODE_NO_SYSTEMD_RUN=1 YCODE_DATA_DIR="$HOME_H/natdata" YCODE_NPF_HW_INFO="nat-board|nat-disk|nat-nic" YCODE_NPF_SERIAL=nat-host "$@"; }
+    nat() { root host ip netns exec nat1 sudo -u "$U" env HOME="$HOME_H" YCODE_NPF_DEBUG=1 YCODE_NO_SYSTEMD_RUN=1 YCODE_DATA_DIR="$HOME_H/natdata" YCODE_NPF_HW_INFO="nat-board|nat-disk|nat-nic" YCODE_NPF_SERIAL=nat-host "$@"; }
     on host sh -c "mkdir -p ~/natdata && cp ~/.ycode/agents.json ~/natdata/ && printf '#!/bin/sh\nexec env YCODE_DATA_DIR=%s/natdata YCODE_NO_SYSTEMD_RUN=1 YCODE_CORE_LINGER=2 %s --bridge\n' '$HOME_H' '$LYD' > /tmp/natbridge && chmod +x /tmp/natbridge"
     add_project /tmp/natbridge "$HOME_H/natdata"
     on host sh -c "kill \$(cat $HOME_H/natdata/run/core.pid 2>/dev/null) 2>/dev/null"; sleep 1   # (that core gone: the next starts inside the namespace)
@@ -288,13 +298,44 @@ if [[ " $parts " == *" platform "* ]]; then
        && [ "$NODE_CALLS" -gt 0 ]
     then ok "through the platform to a host behind a NAT: paired by a share link, through the relay server"
     else bad "through the platform ($LINK)"; grep "selftest" "$R/platform.out" | tail -4; on host tail -3 "$HOME_H/natdata/remote-host.log"; on relay tail -3 /var/log/ycode-relay.log; fi
+    # a session moved to the WS relay mid-way (the window's UDP said gone: libnpf's NPF_TEST_WS_FILE made once the remote
+    # file is open, as its terminal starts): it goes on there, its connections kept (the terminal's 2 MB, the fetch)
+    WSF="$R/ws-now"; rm -f "$WSF"
+    fresh_host
+    LINK4=$(nat "$LYD" remote pair --uses 3 2>&1)
+    selftest platform-moved.out YCODE_DATA_DIR="$(fresh_mac moved)" NPF_TEST_WS_FILE="$WSF" YCODE_SELFTEST_PLATFORM="$R/config.json" YCODE_SELFTEST_ENVSWITCH="$LINK4" &
+    SP=$!
+    for i in $(seq 1 240); do grep -q "remote_file drew" "$R/platform-moved.out" 2>/dev/null && break; sleep 0.5; done
+    sleep 2; touch "$WSF"; wait $SP; rm -f "$WSF"
+    if grep -q "selftest: passed" "$R/platform-moved.out" && grep -q "remote_term done=1" "$R/platform-moved.out" && grep -q "moves to the WS relay" "$R/platform-moved.out"
+    then ok "a session moved to the WS relay mid-way (its UDP gone as its terminal starts): it went on there (the terminal's 2 MB, the fetch)"
+    else bad "the session moved to the WS relay mid-way"; grep -E "selftest: (passed|FAILED|envswitch (remote_term|fetched|timeout))|moves to|WS relay" "$R/platform-moved.out" | tail -6
+         echo "  the relay server:"; on relay sh -c "journalctl -u ycode-relay --since '-3min' --no-pager -o cat | grep -v 'TLS handshake' | tail -15"
+         echo "  the platform:"; on plat sh -c "journalctl -u ycode-platform --since '-3min' --no-pager -o cat | grep -E 'switch|ws relay|caller side|callee side' | tail -10"; fi
+    # congested but working: the NAT host's link held to 6 Mbit/s each way (tc tbf on both ends of its namespace's link).
+    # The session's bulk transfers lose packets but deliver on: neither side leaves the UDP relay (libnpf patch 0003
+    # counts loss only while nothing is delivered; WS would meet the same congestion; found on a home line, 2026-12-15)
+    root host sh -c "ip netns exec nat1 tc qdisc add dev veth-in root tbf rate 6mbit burst 16kb latency 80ms && tc qdisc add dev veth-out root tbf rate 6mbit burst 16kb latency 80ms"
+    HL0=$(on host sh -c "wc -l < $HOME_H/natdata/remote-host.log")
+    fresh_host
+    LINK3=$(nat "$LYD" remote pair --uses 3 2>&1)
+    selftest platform-congested.out YCODE_DATA_DIR="$(fresh_mac congested)" YCODE_SELFTEST_PLATFORM="$R/config.json" YCODE_SELFTEST_ENVSWITCH="$LINK3"
+    root host sh -c "ip netns exec nat1 tc qdisc del dev veth-in root; tc qdisc del dev veth-out root" 2>/dev/null
+    HOST_LEFT=$(on host sh -c "tail -n +$((HL0 + 1)) $HOME_H/natdata/remote-host.log | grep -c \"loses the session's data\"")
+    if grep -q "selftest: passed" "$R/platform-congested.out" && grep -q "remote_term done=1" "$R/platform-congested.out" \
+       && ! grep -q "loses the session's data" "$R/platform-congested.out" && [ "${HOST_LEFT:-1}" = 0 ]
+    then ok "a congested line (6 Mbit/s each way): packets lost under the bulk transfers, still delivered: the session stayed on the UDP relay ($(grep -c 'congested (' "$R/platform-congested.out") congested windows seen)"
+    else bad "the congested line (left UDP: window $(grep -c "loses the session's data" "$R/platform-congested.out"), host ${HOST_LEFT:-?})"; grep -E "selftest: (passed|FAILED|envswitch (remote_term|timeout))|UDP relay" "$R/platform-congested.out" | tail -6; fi
     # UDP that carries the binds but loses the data (a proxy's TUN, an ISP's; found to Hong Kong, 2026-12-15): the NAT
     # host's UDP to the relay server dropped past 100 bytes. Its session finds the relay losing the data and moves to the
     # WS relay (libnpf patches/0003), the window's whole test passing; the platform tells the node the moved side is
     # accepted (else it stops at 64 KB)
     root host ip netns exec nat1 iptables -A OUTPUT -p udp -d "$RELAY_IP" -m length --length 100:65535 -j DROP
+    fresh_host
     LINK2=$(nat "$LYD" remote pair --uses 3 2>&1)
-    selftest platform-flap.out YCODE_SELFTEST_PLATFORM="$R/config.json" YCODE_SELFTEST_ENVSWITCH="$LINK2"
+    HL1=$(on host sh -c "wc -l < $HOME_H/natdata/remote-host.log")
+    selftest platform-flap.out YCODE_DATA_DIR="$(fresh_mac flap)" YCODE_SELFTEST_PLATFORM="$R/config.json" YCODE_SELFTEST_ENVSWITCH="$LINK2"
+    on host sh -c "tail -n +$((HL1 + 1)) $HOME_H/natdata/remote-host.log" > "$R/platform-flap-host.log" 2>/dev/null
     root host ip netns exec nat1 iptables -D OUTPUT -p udp -d "$RELAY_IP" -m length --length 100:65535 -j DROP
     if grep -q "selftest: passed" "$R/platform-flap.out" && grep -q "remote_term done=1" "$R/platform-flap.out" \
        && { grep -q "loses the session's data" "$R/platform-flap.out" || on host grep -q "loses the session's data" "$HOME_H/natdata/remote-host.log"; }

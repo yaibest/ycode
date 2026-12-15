@@ -367,8 +367,9 @@ void npf_node_write_nat(npf_node *n, npf_out *w)
     npf_out_jkey(w, "nat");
     npf_out_jobj(w);
     /* no probe servers configured: assume UDP works (local tests) */
-    npf_out_kbool(w, "udp", n->th.no_udp || node_relay_udp_bad(n) ? 0 : n->nat_valid ? n->nat_udp : 1);   /* tests: force the WS
-                                                                                 * relay; patch 0003: the UDP relay unreliable */
+    npf_out_kbool(w, "udp", n->th.no_udp ? 0 : n->nat_valid ? n->nat_udp : 1);   /* tests: force the WS relay (patch 0003's
+                                                                                 * unreliable UDP relay is not said here: the
+                                                                                 * profile decides punching too) */
     node_portmap_write(n, w);       /* the router's port mapping: enums only, secure too */
     if (n->cfg.secure) {            /* connect_mode secure: relays only, nothing of the addresses */
         npf_out_kbool(w, "secure", 1);

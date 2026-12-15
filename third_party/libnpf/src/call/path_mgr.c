@@ -381,8 +381,10 @@ int64_t call_peer_watch(npf_call *c, int64_t now, uint32_t inflight)
     }
     /* (patch 0003) the relay carrying it, data waiting: a silence that goes on is a bad sign again */
     if (m->peer_silent && !m->peer_long && inflight && call_has_relay(c) && m->primary == &c->pu.p) {
-        if (now - from < PU_PEER_LONG_MS)
-            return from + PU_PEER_LONG_MS;
+        int64_t at = m->peer_silent_at + (PU_PEER_LONG_MS - PM_PEER_BUSY_MS);   /* (5 s after it was told: a check that came
+                                                                                  * late does not count both at once) */
+        if (now < at)
+            return at;
         m->peer_long = 1;
         path_udp_bad_sign(c, PU_W_PEER_LONG, NPF_UDPBAD_PEER_LONG, "the peer still silent with data in flight");
         return INT64_MAX;
@@ -391,10 +393,11 @@ int64_t call_peer_watch(npf_call *c, int64_t now, uint32_t inflight)
         npf_log("call %s: nothing from the peer on any path for %lld ms: punching waits for it", c->call_id_s,
                 (long long)(now - from));
         m->peer_silent = 1;
+        m->peer_silent_at = now;
         if (inflight && call_has_relay(c) && m->primary == &c->pu.p) {   /* (patch 0003: data waiting, the relay carrying it) */
             if (path_udp_bad_sign(c, PU_W_PEER, NPF_UDPBAD_PEER, "the peer silent with data in flight"))
                 return INT64_MAX;
-            return from + PU_PEER_LONG_MS;   /* (still silent then: a bad sign again) */
+            return now + (PU_PEER_LONG_MS - PM_PEER_BUSY_MS);   /* (still silent then: a bad sign again) */
         }
     }
     return INT64_MAX;
