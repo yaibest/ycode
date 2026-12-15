@@ -111,6 +111,7 @@ static struct {
     bool on_platform;          /* ... one by number on a platform (libnpf too) */
     char secret[128];          /* the next platform connection's first pairing (a share code or a password), "" none */
     double switched_at;        /* when the current remote one was switched to (yc_now) */
+    double up_at;              /* when its link was last seen up or slow (STUCK: connected, answering late), 0 never */
     bool fallback;             /* the current platform one runs on its offline direct key now */
     bool identity_changed;     /* the current remote one said another machine id than the one kept */
     char pending_route[512];   /* "connect to" asked: the environment with this route switched to once it is listed */
@@ -205,6 +206,7 @@ bool ui_env_switch(const char *id) {
     E.direct = direct || plat;
     E.on_platform = plat != NULL;
     E.switched_at = yc_now();
+    E.up_at = 0;
     E.backups_asked = false;
     E.fallback = false;
     if (to) {
@@ -453,7 +455,12 @@ void ui_env_frame(void) {
     const struct ui_env *e = ui_env_now();
     static double told;
     if (getenv("YCODE_TRACE_ENV") && e && yc_now() - told > 3) { told = yc_now(); fprintf(stderr, "trace: env frame on_platform=%d fallback=%d direct=%d link=%d since=%.1f\n", E.on_platform, E.fallback, e->direct[0] != 0, yc_link_state(), yc_now() - E.switched_at); }
-    if (!e || !E.on_platform || E.fallback || !e->direct[0] || yc_link_state() == YC_LINK_UP || yc_now() - E.switched_at < FALLBACK_AFTER) return;
+    /* (not reached: down or connecting for FALLBACK_AFTER since the switch or since it was last up. A slow link, STUCK
+     * behind a throttled relay that is still delivering, is reached: the direct key is no cure for it) */
+    int ls = yc_link_state();
+    if (ls == YC_LINK_UP || ls == YC_LINK_STUCK) E.up_at = yc_now();
+    double since = E.up_at > E.switched_at ? E.up_at : E.switched_at;
+    if (!e || !E.on_platform || E.fallback || !e->direct[0] || ls == YC_LINK_UP || ls == YC_LINK_STUCK || yc_now() - since < FALLBACK_AFTER) return;
     char addrs[400], key[80];
     int port = 0;
     if (sscanf(e->direct, "%399[^|]|%d|%79s", addrs, &port, key) != 3 || strlen(key) != 64) return;

@@ -41,6 +41,10 @@ program.
   `NPF_UDPBAD_*`, and when: `relay_udp_bad_at`); a UDP relay that carried a session 10 minutes without a bad sign
   sets the doubling back (`PU_GOOD_MS`).
 
+- `0004-test-stats-log.patch`: a test switch, `NPF_TEST_STATS_MS=<ms>` (`testhooks.h`): every so often a log line
+  with the session's sending statistics (sent and received, sent again, srtt, cwnd, in flight, pacing, AnLiu's
+  bandwidth estimate and its age, the congestion state), for ycode's relay benchmark (docs/testing.md "libnpf 的基准").
+
 - `tests/CMakeLists.txt` is ycode's own (upstream's builds its API tests, not vendored): only `tests/fuzz`, for
   `tools/fuzz.sh npf` (`tests/fuzz/npf/CMakeLists.txt`: libnpf embedded as ycode does, its tests and sanitizers on, in `build-npf-fuzz`).
 

@@ -148,7 +148,7 @@
 
 ## 第 3 步之后加的：离线直连、撤销、显示缓存
 
-- **离线直连**：“全部”档、经平台来的设备在问候之后收到 `EV_DIRECT_KEY`（主机的直连密钥、端口、它的局域网 IPv4 地址）；窗口经本机 core 把它存进那个环境（`environments.json` 的 `direct`：`地址们|端口|密钥`）。平台环境切过去 15 s（`FALLBACK_AFTER`）还没连上、又有这把密钥时，改用直连（第一个地址；数据目录 `remote/<环境>/npf-direct`）。主机开远程时不限 `--host`，直连才在局域网地址上监听。撤销一台经平台配对的“全部”档设备时主机换直连密钥（辅助进程重启），其余设备下次经平台连上时拿到新的。
+- **离线直连**：“全部”档、经平台来的设备在问候之后收到 `EV_DIRECT_KEY`（主机的直连密钥、端口、它的局域网 IPv4 地址）；窗口经本机 core 把它存进那个环境（`environments.json` 的 `direct`：`地址们|端口|密钥`）。平台环境切过去、或连接上次还在之后 15 s（`FALLBACK_AFTER`）都没连上（断开或连接中；只是慢、`STUCK` 的不算：受限速的中转还在送数据时，直连密钥治不了它，2026-12-16 Free 档上传时误切过一次），又有这把密钥时，改用直连（第一个地址；数据目录 `remote/<环境>/npf-direct`）。主机开远程时不限 `--host`，直连才在局域网地址上监听。撤销一台经平台配对的“全部”档设备时主机换直连密钥（辅助进程重启），其余设备下次经平台连上时拿到新的。
 - **撤销**：除了 core 这边的拒绝和断开，经 libnpf 配对的设备（键 `key:<指纹>`）由辅助进程在 libnpf 里删掉配对行（`npf_pairing_list` 里按 `npf_fp` 找，`npf_pairing_remove`；请求文件 `unpair`）。
 - **显示缓存**（第 5 步的一项）：在远程环境里时，窗口把项目、线程、摘要、标记、状态这些列表事件按对象合并成最新的（`yc_hold`）；离开时交给本机 core 存成 `remote/<环境>/cache.bin`（0600，至多 64 MB）。再切过去时先向本机 core 要（`CMD_ENV CACHE_GET` → `EV_ENV_CACHE`），远程 core 问候之前就画出来（连接横条标“显示的是上次看到的内容”），问候完再把它没再发来的项目、线程删掉。身份变更时清掉；移除环境时随文件夹删掉。对话内容不在里面。
 - **度量**：见 `docs/testing.md` 的“远程的指标”（`tools/remote-shaper.py`、`YCODE_SELFTEST_REMOTEBENCH`）。
@@ -210,7 +210,7 @@ Linux 上的无界面 core（计划第 0 步要先验证的）：2026-12-13 在 
 
 ## 客户端到 core 的上传
 
-经 libnpf 时，窗口发的一条命令编码后超过 `YC_CH_BULK_FROM`（64 KB，保存、拖进的文件、长粘贴），而且 core 的 hello 选了 `YC_CAP_UPLOAD`、主机已经开了大块通道：`link_npf.c` 把整帧包成 `CMD_UPLOAD`（`seq` 编号，`blob` 原帧）放到大块通道，主通道上原位置只发 `CMD_UPLOADED`（同一编号）。主机的辅助进程把设备在大块通道上发的也转给 core（记录的通道号照旧）。core（`clients.c`）收下上传（每个连接最多 `YC_UPLOADS` 16 份、`YC_UPLOAD_BYTES` 160 MB，满了丢最旧的）；读到 `CMD_UPLOADED` 时上传在就解出原命令照常执行（档位照原命令判），不在就等：主通道后面的字节先存着（最多 `YC_UPLOAD_HELD` 32 MB，超过断开），上传到了执行它再接着读；`YC_UPLOAD_WAIT` 60 s 还没到就丢掉这条命令，给发起的窗口一条提示，后面的照常。这样大内容不挡后面的小命令的字节（终端的确认、订阅），命令仍按发出的顺序执行。SSH 只有一条流，不分。
+经 libnpf 时，窗口发的一条命令编码后超过 `YC_CH_BULK_FROM`（64 KB，保存、拖进的文件、长粘贴），而且 core 的 hello 选了 `YC_CAP_UPLOAD`、主机已经开了大块通道：`link_npf.c` 把整帧包成 `CMD_UPLOAD`（`seq` 编号，`blob` 原帧）放到大块通道，主通道上原位置只发 `CMD_UPLOADED`（同一编号）。主机的辅助进程把设备在大块通道上发的也转给 core（记录的通道号照旧）。core（`clients.c`）收下上传（每个连接最多 `YC_UPLOADS` 16 份、`YC_UPLOAD_BYTES` 160 MB，满了丢最旧的）；读到 `CMD_UPLOADED` 时上传在就解出原命令照常执行（档位照原命令判），不在就等：主通道后面的字节先存着（最多 `YC_UPLOAD_HELD` 32 MB，超过断开），上传到了执行它再接着读；`YC_UPLOAD_WAIT` 60 s 里一点也没收到（从它最后收到的字节算：受限速的中转上 1 MB 要 70 s，2026-12-16 按读到命令时算被误丢过）就丢掉这条命令，给发起的窗口一条提示，后面的照常。这样大内容不挡后面的小命令的字节（终端的确认、订阅），命令仍按发出的顺序执行。SSH 只有一条流，不分。
 
 测试：直连的自测在 1.5 MB 文件把大块通道打开以后，拖进一个 200 KB 的本机文件；`YCODE_UPLOAD_LATE=1` 让上传的字节等到下一次 ping 才发，主机的 core 日志里有“upload N waited for”，附件照样到。`YCODE_UPLOAD_LATE=1,drop` 再让第二份上传根本不发：主机的 core（`YCODE_UPLOAD_WAIT=20`）20 s 后放弃那条命令、日志里有“upload 2 not here after 20 s”，窗口收到提示，后面的命令照常。
 

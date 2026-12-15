@@ -436,6 +436,14 @@ void pm_check(npf_call *c)
         if (call_has_ws(c))
             path_ws_heard(c);
         due = pm_tick(m, now, st.inflight, (int)st.rto);
+        if (n->th.stats_ms && busy && now - c->stats_at >= n->th.stats_ms) {   /* (tests: NPF_TEST_STATS_MS, a benchmark's timeline) */
+            c->stats_at = now;
+            npf_log("call %s: stats %s tx %llu rx %llu retrans %u spurious %u srtt %u rttvar %u rto %u cwnd %u inflight %u "
+                    "pace %u bw %u age %d%s cc %d%s", c->call_id_s, pm_name(m), (unsigned long long)st.tx_datagrams,
+                    (unsigned long long)st.rx_datagrams, st.retrans, st.rto_spurious, st.srtt, st.rttval, st.rto, st.cwnd,
+                    st.inflight, st.pace_rate, st.bw_estimate, st.bw_estimate_age_ms == 0xffffffffu ? -1 : (int)st.bw_estimate_age_ms,
+                    st.bw_app_limited ? " app-limited" : "", st.cc_state, st.capacity_short ? " capacity-short" : "");
+        }
         if (busy && call_has_relay(c))
             path_udp_quality(c, &st, now);   /* (patch 0003) */
         if (!call_has_p2p(c))

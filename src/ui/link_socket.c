@@ -142,7 +142,7 @@ static void flush_out(void) {
             S.nheld++;
             continue;
         }
-        if (S.state != YC_LINK_UP) { S.dropped++; yc_msg_free(m); continue; }
+        if (S.state != YC_LINK_UP && S.state != YC_LINK_STUCK) { S.dropped++; yc_msg_free(m); continue; }   /* (STUCK: connected, answering late: still sent) */
         write_msg(m);
     }
 }

@@ -345,6 +345,8 @@ static bool asked_window_clamped(cui_ctx *ui) {   /* the size YCODE_WINDOW asked
     return e && sscanf(e, "%dx%d", &w, &h) == 2 && window_clamped(ui, w, h);
 }
 
+static int bench_cmp(const void *x, const void *y) { int a = *(const int *)x, b = *(const int *)y; return a < b ? -1 : a > b; }   /* (NPFBENCH) */
+
 void selftest_frame(cui_ctx *ui, cui_app *app) {
     if (!selftest_enabled()) return;
     if (ui_scene_enabled()) { ui_scene_frame(ui, app); return; }   /* the website's scenes instead of the steps */
@@ -549,6 +551,88 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             ph = M.remote_share ? 22 : 23;
         } else if ((ph == 22 || ph == 23) && !S.shot_pending) { int ok = ph == 22; ph = 999; next(ok ? 51 : 99); }
         else if (ph == 2 && !S.shot_pending) { ph = 999; next(51); }
+        if (ph != 999) return;
+    }
+    if (getenv("YCODE_SELFTEST_NPFBENCH") && S.step >= 1) {
+        /* the remote's throughput and its latency under load, through a platform (manual: docs/testing.md "libnpf 的基准"):
+         * paired by the link YCODE_SELFTEST_NPFBENCH (its config YCODE_SELFTEST_PLATFORM), then idle 6 s, a download (the
+         * host's YCODE_NPFBENCH_FILE, default bench.bin, in its first project: CMD_FETCH_FILE), an upload (a local file
+         * of YCODE_NPFBENCH_UP_MB, default 16, as dropped on the remote composer). The response time and the network
+         * round trip sampled every 200 ms (YCODE_LINK_PING_MS=200 makes the link ping that often) */
+        static int ph;
+        static double at, t0;
+        static int samples_app[4096], samples_net[4096], na, nn;
+        static long fetched0;
+        static char upf[1024];
+        #define BENCH_SAMPLE() do { static double last; ui_env_q q; if (yc_now() - last >= 0.2 && ui_env_quality(&q)) { last = yc_now(); \
+            if (q.app_ms >= 0 && na < 4096) samples_app[na++] = q.app_ms; if (q.net_ms >= 0 && nn < 4096) samples_net[nn++] = q.net_ms; } } while (0)
+        if (!at) at = yc_now();
+        if (ph == 0) {
+            size_t n = 0;
+            char *config = getenv("YCODE_SELFTEST_PLATFORM") ? yc_fs_read(getenv("YCODE_SELFTEST_PLATFORM"), 1 << 16, &n) : NULL;
+            if (config) ui_env_add_platform(config);
+            free(config);
+            ph = 1; at = yc_now();
+        } else if (ph == 1) {
+            int r = ui_env_pair_link(getenv("YCODE_SELFTEST_NPFBENCH"), "bench");
+            if (r == 1) { ph = 2; at = yc_now(); }
+            else if (r < 0 || yc_now() - at > 10) { fprintf(stderr, "selftest: npfbench pairing link not taken (%d)\n", r); next(99); ph = 999; return; }
+        } else if (ph == 2) {
+            if (!(M.env[0] && yc_link_state() == YC_LINK_UP && M.nprojects)) {
+                if (yc_now() - at > 60) { fprintf(stderr, "selftest: npfbench not up in 60 s\n"); next(99); ph = 999; }
+                return;
+            }
+            ph = 3; at = t0 = yc_now(); na = nn = 0;
+        } else if (ph == 3 || ph == 5 || ph == 7) {   /* a phase's samples, then its line */
+            BENCH_SAMPLE();
+            bool done = false;
+            long bytes = 0;
+            if (ph == 3) done = yc_now() - at >= (getenv("YCODE_NPFBENCH_IDLE") ? atof(getenv("YCODE_NPFBENCH_IDLE")) : 6);   /* (20: past the platform's free first 15 s) */
+            else if (ph == 5) {
+                const char *last = NULL;
+                done = ui_open_fetched_count(&last) > fetched0;
+                if (done && last) { uv_fs_t rq; if (uv_fs_stat(NULL, &rq, last, NULL) == 0) bytes = (long)rq.statbuf.st_size; uv_fs_req_cleanup(&rq); }
+            } else {
+                ui_thread *d = model_draft(M.projects[0].id, true);
+                for (int i = 0; d && i < d->nattach; i++) if (strstr(d->attach[i], "/attachments/") && strstr(d->attach[i], "/npfbench-up.bin")) done = true;
+                if (done) { uv_fs_t rq; if (uv_fs_stat(NULL, &rq, upf, NULL) == 0) bytes = (long)rq.statbuf.st_size; uv_fs_req_cleanup(&rq); }
+            }
+            bool late = yc_now() - at > 180;
+            if (!done && !late) return;
+            yc_qsort(samples_app, (size_t)na, sizeof *samples_app, bench_cmp);
+            yc_qsort(samples_net, (size_t)nn, sizeof *samples_net, bench_cmp);
+            #define PCT(a, n, p) ((n) ? (a)[(int)((n - 1) * (p))] : -1)
+            ui_env_q q;
+            ui_env_quality(&q);
+            double secs = yc_now() - at;
+            const char *name = ph == 3 ? "idle" : ph == 5 ? "download" : "upload";
+            fprintf(stderr, "selftest: npfbench %s path=%d bytes=%ld seconds=%.2f mbps=%.2f app_p50=%d app_p95=%d app_max=%d net_p50=%d net_p95=%d net_max=%d%s\n",
+                    name, q.path, bytes, secs, bytes ? bytes * 8 / secs / 1e6 : 0.0, PCT(samples_app, na, 0.5), PCT(samples_app, na, 0.95),
+                    na ? samples_app[na - 1] : -1, PCT(samples_net, nn, 0.5), PCT(samples_net, nn, 0.95), nn ? samples_net[nn - 1] : -1, late ? " (timed out)" : "");
+            na = nn = 0;
+            if (ph == 3) {   /* the download asked for */
+                const char *f = getenv("YCODE_NPFBENCH_FILE") ? getenv("YCODE_NPFBENCH_FILE") : "bench.bin";
+                fetched0 = ui_open_fetched_count(NULL);
+                yc_msg *m = yc_msg_new(CMD_FETCH_FILE);
+                m->thread = M.projects[0].root; m->seq = 900; m->s1 = yc_strdup(f);
+                yc_core_send(m);
+                ph = 5; at = yc_now();
+            } else if (ph == 5) {   /* the upload: a local file of random bytes, dropped */
+                const char *dd = getenv("YCODE_DATA_DIR");
+                int mb = getenv("YCODE_NPFBENCH_UP_MB") ? atoi(getenv("YCODE_NPFBENCH_UP_MB")) : 16;
+                size_t bn = (size_t)(mb > 0 && mb <= 60 ? mb : 16) << 20;
+                yc_snprintf(upf, sizeof upf, "%s/npfbench-up.bin", dd ? dd : "/tmp");
+                char *body = malloc(bn);
+                if (!body) abort();
+                uint64_t x = 88172645463325252ull;
+                for (size_t k = 0; k < bn; k++) { x ^= x << 13; x ^= x >> 7; x ^= x << 17; body[k] = (char)(x >> 24); }   /* (incompressible) */
+                yc_fs_write_atomic(upf, body, bn, 0644, NULL);
+                free(body);
+                ui_composer_test_upload(model_draft(M.projects[0].id, true), upf);
+                ph = 7; at = yc_now();
+            } else { ph = 999; next(51); }
+            #undef PCT
+        }
         if (ph != 999) return;
     }
     if (getenv("YCODE_SELFTEST_ENVSWITCH") && S.step >= 1) {

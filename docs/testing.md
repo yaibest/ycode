@@ -250,6 +250,27 @@ Codex 每在一个新文件夹开线程，会自己往 `~/.codex/config.toml` �
 - 第一份数据的时间里包括主机上 core 第一次被 bridge 拉起的时间（800 多 ms 的那次）。
 - libnpf 路线的 UDP 限速转发器还没做；平台的中转是本机回环，没有量。
 
+## libnpf 的基准：经真实平台的中转（2026-12-16）
+
+自测 `YCODE_SELFTEST_NPFBENCH=<配对链接>`（手动；`YCODE_SELFTEST_PLATFORM` 平台的配置）：按链接配对到平台上的主机，然后三段，每 200 ms 记一次 `ui_env_quality`（应用层往返和 libnpf 的 srtt），打印 `selftest: npfbench <idle|download|upload> path= bytes= seconds= mbps= app_p50/p95/max net_p50/p95/max`：
+
+- 空闲 `YCODE_NPFBENCH_IDLE` 秒（默认 6；设 20 越过平台头 15 s 不限速的窗口）；
+- 下载：主机第一个项目里的 `YCODE_NPFBENCH_FILE`（默认 `bench.bin`，`CMD_FETCH_FILE`）；
+- 上传：一个 `YCODE_NPFBENCH_UP_MB` MB（默认 16）的随机文件，像拖进远程输入框那样（大块通道上的 `CMD_UPLOAD`），附件出现为止；每段最多 180 s。
+
+libnpf 的 `NPF_TEST_STATS_MS=<毫秒>`（`testhooks.h`）每隔这么久在日志里打一行会话的发送统计（tx/rx、重传、srtt、cwnd、在途、pace、AnLiu 测到的带宽和它的年龄、拥塞状态）；主机上同样设它，`remote-host.log` 里看发送方。
+
+实测（本机 → 香港服务器 ycc.yai.best 上的平台和节点，UDP 中转，空闲往返约 70 ms）：
+
+| 套餐 | 下载 | 上传 | 负载下的往返（应用 p50 / p95，网络 p50） |
+|---|---|---|---|
+| 不限速（内部套餐 level 90） | 16 MB 5.5 s，24.4 Mbit/s | 16 MB，24.5 Mbit/s | 79 / 95 ms，72 ms |
+| Free（头 15 s 不限，之后 128 kbit/s） | 1 MB 70 s，0.12 Mbit/s | 1 MB 68 s，0.12 Mbit/s | 41–113 / 123–176 ms，216–224 ms |
+
+- 不限速时主机作为发送方 13k 个数据报只重传 38 个（0.3 %，都在开头的突发里），往返几乎不涨：AnLiu 在这条线路上没有问题。
+- Free 档的限速是平台按分配的令牌桶（突发 2 s、排队最多 250 ms，之后丢）：限速一开始 5 s 里重传 50–60 %（`congested`，仍在交付，不离开 UDP），之后稳在套餐速率上，往返多出排队的约 150 ms。
+- 这组测量找到两个问题，已改：慢的连接 STUCK 时（应答晚于 15 s）三种链接都把发出的命令丢掉，平台环境还因此当成"没连上"切到了离线直连（`env.c` 只在断开或连接中满 15 s 时才切）；core 等上传的 60 s 从读到命令时算，受限速时 1 MB 也传不完（改成从最后收到的字节算）。
+
 ## 真机测试：OrbStack 虚拟机（第 9 批，2026-12-14）
 
 `tools/orb-e2e.sh [ssh] [direct] [platform] [docker]`（默认全部）：建 `ycode-e2e-host`、`ycode-e2e-plat`、`ycode-e2e-relay` 三台 Ubuntu 24.04 虚拟机，跑完无论成败都删掉，只碰 `ycode-e2e-*`。要 macOS、OrbStack、旁边的 `ycode-platform` 检出（`YCODE_PLATFORM_SRC`）；没有就跳过。`YCODE_ORB_KEEP=1` 留着虚拟机，`YCODE_ORB_REUSE=1` 在留着的上面再跑（调试）。全新跑一次约 3–4 分钟（Linux 构建在 `tmp/orb-e2e/cache/<构建号>-<未提交改动的哈希>/` 里有缓存时；没有时在虚拟机里编，再加几分钟）。

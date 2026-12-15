@@ -40,6 +40,7 @@ struct npf_call {
     uint64_t    caller_number;      /* callee: the caller's number when it is a node, else 0 */
     int         call_req;           /* caller: id of our call request */
     int64_t     up_ms;              /* established at (monotonic ms), 0 = not yet */
+    int64_t     stats_at;           /* NPF_TEST_STATS_MS: its state last logged then */
     /* the call's one timer (architecture.md 4); the deadlines (mono ms, 0
      * none): the time limit (before CS_UP), punching's (punch_st), a direct
      * initiator's message 1 again */

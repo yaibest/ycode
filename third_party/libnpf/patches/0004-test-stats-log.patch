@@ -1,0 +1,47 @@
+NPF_TEST_STATS_MS=<ms> (a test switch, testhooks.h): every so often a line in the log with the session's sending
+statistics (tx/rx, sent again, spurious, srtt/rttvar/rto, cwnd, in flight, pacing, AnLiu's bandwidth estimate and
+its age, app-limited, the congestion state): what a benchmark over a real relay reads on both sides.
+
+diff --git a/include/npf/testhooks.h b/include/npf/testhooks.h
+index d71106e..d309703 100644
+--- a/include/npf/testhooks.h
++++ b/include/npf/testhooks.h
+@@ -33,6 +33,7 @@
+     N(upgrade_retry_ms, "NPF_TEST_UPGRADE_RETRY_MS") /* reconnecting while an upgrade is required (node_signal.c) */ \
+     N(udp_idle_ms,      "NPF_TEST_UDP_IDLE_MS")      /* a UDP flow's idle time (call_transport.c) */ \
+     N(udp_again_ms,     "NPF_TEST_UDP_AGAIN_MS")     /* on the WS relay, UDP working: UDP again after (path_mgr.c) */ \
++    N(stats_ms,         "NPF_TEST_STATS_MS")         /* each session's AnLiu state logged this often (path_mgr.c; ycode's benchmarks) */ \
+     N(sig_udp_again_ms, "NPF_TEST_SIG_UDP_AGAIN_MS") /* signaling on the WebSocket: UDP tried again after (node_signal.c) */ \
+     N(svc_answer_ms,    "NPF_TEST_SVC_ANSWER_MS")    /* a service request's answer time, the caller's +5 s (service.c) */
+ 
+diff --git a/src/call/call_internal.h b/src/call/call_internal.h
+index 2254211..6a27a56 100644
+--- a/src/call/call_internal.h
++++ b/src/call/call_internal.h
+@@ -40,6 +40,7 @@ struct npf_call {
+     uint64_t    caller_number;      /* callee: the caller's number when it is a node, else 0 */
+     int         call_req;           /* caller: id of our call request */
+     int64_t     up_ms;              /* established at (monotonic ms), 0 = not yet */
++    int64_t     stats_at;           /* NPF_TEST_STATS_MS: its state last logged then */
+     /* the call's one timer (architecture.md 4); the deadlines (mono ms, 0
+      * none): the time limit (before CS_UP), punching's (punch_st), a direct
+      * initiator's message 1 again */
+diff --git a/src/call/path_mgr.c b/src/call/path_mgr.c
+index cfdca7b..035d7e1 100644
+--- a/src/call/path_mgr.c
++++ b/src/call/path_mgr.c
+@@ -436,6 +436,14 @@ void pm_check(npf_call *c)
+         if (call_has_ws(c))
+             path_ws_heard(c);
+         due = pm_tick(m, now, st.inflight, (int)st.rto);
++        if (n->th.stats_ms && busy && now - c->stats_at >= n->th.stats_ms) {   /* (tests: NPF_TEST_STATS_MS, a benchmark's timeline) */
++            c->stats_at = now;
++            npf_log("call %s: stats %s tx %llu rx %llu retrans %u spurious %u srtt %u rttvar %u rto %u cwnd %u inflight %u "
++                    "pace %u bw %u age %d%s cc %d%s", c->call_id_s, pm_name(m), (unsigned long long)st.tx_datagrams,
++                    (unsigned long long)st.rx_datagrams, st.retrans, st.rto_spurious, st.srtt, st.rttval, st.rto, st.cwnd,
++                    st.inflight, st.pace_rate, st.bw_estimate, st.bw_estimate_age_ms == 0xffffffffu ? -1 : (int)st.bw_estimate_age_ms,
++                    st.bw_app_limited ? " app-limited" : "", st.cc_state, st.capacity_short ? " capacity-short" : "");
++        }
+         if (busy && call_has_relay(c))
+             path_udp_quality(c, &st, now);   /* (patch 0003) */
+         if (!call_has_p2p(c))

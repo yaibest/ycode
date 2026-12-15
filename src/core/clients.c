@@ -121,6 +121,7 @@ typedef struct conn {
     size_t up_bytes;
     uint32_t wait_id;      /* a CMD_UPLOADED whose upload has not come, 0 none: the main channel's bytes wait in held */
     double wait_at;
+    double up_seen;        /* when bytes of an upload last came on the bulk channel: a slow one (a throttled relay) waits on */
     yc_buf held;
     struct conn *next;
 } conn;
@@ -322,9 +323,10 @@ void yc_clients_tick(void) {
         if (!c->id || c->closing || c->raise_only) continue;
         static double upload_wait;
         if (!upload_wait) { const char *e = getenv("YCODE_UPLOAD_WAIT"); upload_wait = e && atof(e) > 0 ? atof(e) : YC_UPLOAD_WAIT; }   /* (tests: shorter) */
-        if (c->wait_id && now - c->wait_at > upload_wait) {   /* its upload never came: the command fails, said; the rest go on */
+        double since = c->up_seen > c->wait_at ? c->up_seen : c->wait_at;   /* (from its last bytes: 1 MB at 128 kbit/s is 70 s) */
+        if (c->wait_id && now - since > upload_wait) {   /* its upload stopped coming: the command fails, said; the rest go on */
             UP.timed_out++;
-            fprintf(stderr, "ycode core: client %u: upload %u not here after %.0f s: its command dropped\n", c->id, c->wait_id, upload_wait);
+            fprintf(stderr, "ycode core: client %u: upload %u: nothing of it for %.0f s: its command dropped\n", c->id, c->wait_id, upload_wait);
             yc_msg *t = yc_msg_new(EV_TOAST);
             t->s1 = yc_strdup(YC_T("core-upload-timeout"));
             t->i1 = 2;
@@ -601,7 +603,7 @@ static void on_record(void *u, int ch, const char *p, size_t len) {
         drain_channel(c, which);
         return;
     }
-    if (ch == YC_CH_BULK) { if (!yc_wire_read(&c->up_rd, p, len, on_upload, c)) close_conn(c); return; }
+    if (ch == YC_CH_BULK) { c->up_seen = yc_now(); if (!yc_wire_read(&c->up_rd, p, len, on_upload, c)) close_conn(c); return; }
     if (ch != YC_CH_MAIN) return;
     if (c->wait_id) {   /* a command waits for its upload: what follows it waits too, in order */
         if (c->held.len + len > YC_UPLOAD_HELD) { fprintf(stderr, "ycode core: client %u: too much behind an upload: closed\n", c->id); close_conn(c); return; }

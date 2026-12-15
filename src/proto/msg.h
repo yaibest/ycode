@@ -429,7 +429,7 @@ enum { YC_CAP_COMPACT = 1, YC_CAP_ZSTD = 2, YC_CAP_UPLOAD = 4 };   /* UPLOAD: it
 #define YC_CAPS ((uint64_t)(YC_CAP_COMPACT | YC_CAP_ZSTD | YC_CAP_UPLOAD))
 #define YC_UPLOADS 16                      /* uploads a connection holds not yet claimed; past them the oldest goes */
 #define YC_UPLOAD_BYTES ((size_t)160 << 20)   /* their bytes; past them the oldest go */
-#define YC_UPLOAD_WAIT 60                  /* seconds a command waits for its upload: then it fails, said */
+#define YC_UPLOAD_WAIT 60                  /* seconds a command waits with no bytes of its upload coming: then it fails, said */
 #define YC_UPLOAD_HELD ((size_t)32 << 20)    /* a waiting connection's later frames kept meanwhile; past them it is closed */   /* this build's */
 enum { YC_ENV_SET = 1, YC_ENV_DELETE, YC_ENV_SEEN, YC_ENV_PLATFORM, YC_ENV_CACHE, YC_ENV_CACHE_GET, YC_ENV_BACKUP, YC_ENV_BACKUPS_GET };   /* CACHE: s1 its id, blob its display
                                                                                                     * cache (frames; empty: cleared); CACHE_GET: EV_ENV_CACHE; BACKUP: s1 its id, s2 the folder there,
