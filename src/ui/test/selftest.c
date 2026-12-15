@@ -10598,6 +10598,11 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                     if (yc_now() - at < 1.0) break;
                     cui_rect nr, dr = ui_dock_test_rect();
                     notch_ok = ui_dock_test_notch(&nr) && dr.h > 0 && dr.y + dr.h <= nr.y;   /* (up from the message box, above it) */
+                    {   /* 12-15: centered over the handle, unless that would take it past the window's side */
+                        float vw = cui_viewport_size(ui).x, off = (dr.x + dr.w / 2) - (nr.x + nr.w / 2);
+                        bool edge = dr.x <= 13 || dr.x + dr.w >= vw - 13;
+                        if (fabsf(off) > 1.5f && !edge) notch_ok = 0;
+                    }
                     if (!notch_ok) fprintf(stderr, "selftest: dock notch %.0f,%.0f %.0fx%.0f dock %.0f,%.0f %.0fx%.0f\n", nr.x, nr.y, nr.w, nr.h, dr.x, dr.y, dr.w, dr.h);
                     shot("dock-composer");
                     cui_input_mouse_move(ui, 8, 8);

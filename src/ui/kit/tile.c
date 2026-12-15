@@ -76,11 +76,16 @@ static yc_color from_hsv(float h, float s, float v) {
 #define LETTER_PITCH 1.16f     /* a line's height, in font sizes */
 #define LETTER_ROOM 0.8f       /* the share of the square the text may take, across and down */
 #define LETTER_MIN 6.0f
+#define LETTER_REF 40.0f       /* 12-15: the lines chosen as for a square this large (the Dock's at rest), then scaled to the
+                                * real one: how it breaks does not depend on its size, so a tile growing under the pointer
+                                * does not flip between one line and two (measured at a size that changes by whole points
+                                * and rounded down, the two came out about as large, the larger one changing each frame) */
 
 static bool word_char(const char *s, int at) { unsigned char c = (unsigned char)s[at]; return c < 0x80 && (isalnum(c) || c == '\''); }
 
 static void paint_letters(cui_ctx *ui, const char *s, cui_rect box, float d, cui_color col) {
-    float fs0 = roundf(d * 0.36f);
+    const float ref = LETTER_REF;
+    float fs0 = roundf(ref * 0.36f);
     int cut[LETTER_MAX + 1], nc = 0;   /* the characters' starts, and the end */
     float cw[LETTER_MAX];
     int len = (int)strlen(s);
@@ -98,7 +103,7 @@ static void paint_letters(cui_ctx *ui, const char *s, cui_rect box, float d, cui
         float w_ = 0; for (int k_ = a_; k_ < b_; k_++) w_ += cw[k_]; (out) = w_; } while (0)
     /* a break before character k: in a word, a little wider (so it breaks there only when it must) */
     #define BREAK_COST(k) ((k) > 0 && (k) < nc && word_char(s, cut[(k) - 1]) && word_char(s, cut[k]) ? 1.25f : 1.0f)
-    float room = d * LETTER_ROOM, best_fs = 0;
+    float room = ref * LETTER_ROOM, best_fs = 0;
     int best_lines = 1, best_at[LETTER_LINES - 1] = { 0, 0 };
     for (int lines = 1; lines <= LETTER_LINES && lines <= nc; lines++) {
         float wide = 0;   /* the widest line of the best breaking, at fs0 */
@@ -126,11 +131,10 @@ static void paint_letters(cui_ctx *ui, const char *s, cui_rect box, float d, cui
         if (wide > room && wide > 0) fs = fs0 * room / wide;
         float tall = room / (lines * LETTER_PITCH);
         if (lines > 1 && fs > tall) fs = tall;
-        fs = floorf(fs);
         if (fs > best_fs * 1.08f) { best_fs = fs; best_lines = lines; best_at[0] = at[0]; best_at[1] = at[1]; }   /* (more lines only when clearly larger) */
     }
     #undef BREAK_COST
-    float fs = fmaxf(LETTER_MIN, best_fs > 0 ? best_fs : fs0);
+    float fs = fmaxf(LETTER_MIN, floorf((best_fs > 0 ? best_fs : fs0) * d / ref));
     int from[LETTER_LINES], to[LETTER_LINES];
     from[0] = 0;
     for (int i = 0; i < best_lines - 1; i++) { to[i] = best_at[i]; from[i + 1] = best_at[i]; }

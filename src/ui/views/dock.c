@@ -438,6 +438,7 @@ bool ui_dock_test_card(void) { return R.card_seen; }
 #define HANDLE_DOT_R 3.5f      /* a dot (12-11: 7 across, was 5: hard to see) */
 #define HANDLE_STEP 12.0f      /* from one dot to the next */
 #define HANDLE_H 20.0f
+#define DOCK_EDGE 12.0f       /* the Dock kept this far inside the window's sides, centered over the handle */
 #define DOCK_GROW 28.0f       /* room above the Dock for a tile growing (40 x 1.6 = 64, 24 more, and its ring) */
 #define DOCK_LEAVE 0.25        /* the pointer off the handle, the Dock and its card this long: it goes */
 #define DOCK_RISE 8.0f         /* coming up: from this far below */
@@ -465,6 +466,7 @@ static struct {
     bool open;                 /* wanted open: the layer comes up, or goes down when false */
     bool live;                 /* the layer built this frame: the handle's state settled first (ui_dock_bottom) */
     float bottom;              /* the Dock's bottom edge, from the window's: the handle's top */
+    float mid;                 /* the handle's middle across: the Dock is centered over it (12-15) */
     bool sticky;               /* opened by ⌘⌥0, or a menu item picked or its dialog closed: it stays until the pointer has
                                   been on it and left (or Esc, a click elsewhere) */
     bool met;                  /* the pointer has been on the handle, the Dock or the card since then */
@@ -627,6 +629,7 @@ void ui_dock_bottom(cui_ctx *ui, cui_rect bar) {
     h.fade = fade;
     h.notch = notch;
     B.bottom = cui_viewport_size(ui).y - h.r.y + (notch ? 4 : 0);   /* (on the message box: a little above the notch) */
+    B.mid = h.r.x + h.r.w / 2;
     /* the window away: the pointer's place is stale (no moves come), nothing opens or keeps the Dock; it goes after a moment */
     double now = cui_time(ui);
     bool focused = cui_window_focused(ui);
@@ -799,9 +802,18 @@ void ui_dock_layer(cui_ctx *ui) {
         if (B.notch)   /* the handle on the message box's top edge: a canvas of its own there, so a click on it is not the box's */
             cui_box(ui, .width = CUI_FILL, .height = CUI_FILL, .pad_left = notch_paint.r.x, .pad_top = notch_paint.r.y)
                 ui_painted(ui, "dock-notch", CUI_PX(notch_paint.r.w), CUI_PX(notch_paint.r.h), paint_notch, &notch_paint, sizeof notch_paint);
+        /* across: centered over the handle (12-15: it was the window's middle, off to one side of a handle on a message
+         * box that is not in the middle), kept DOCK_EDGE inside the window. Its width as laid out last frame (coming up
+         * again: as it was when it went); never laid out yet: the window's middle */
+        float dw = B.dock_r.w > 0 ? B.dock_r.w : B.dock_w, left = 0;
+        if (dw > 0) {
+            left = roundf(B.mid - dw / 2);
+            if (left > vw - DOCK_EDGE - dw) left = vw - DOCK_EDGE - dw;
+            if (left < DOCK_EDGE) left = DOCK_EDGE;
+        }
         if (up)
-        cui_box(ui, .width = CUI_FILL, .height = CUI_FILL, .align = CUI_ALIGN_CENTER, .justify = CUI_JUSTIFY_END,
-                .pad_bottom = roundf(B.bottom - DOCK_RISE * (1 - t)), .opacity = t) {
+        cui_box(ui, .width = CUI_FILL, .height = CUI_FILL, .align = dw > 0 ? CUI_ALIGN_START : CUI_ALIGN_CENTER, .justify = CUI_JUSTIFY_END,
+                .pad_left = left, .pad_bottom = roundf(B.bottom - DOCK_RISE * (1 - t)), .opacity = t) {
             cui_push_disabled(ui, !B.open);   /* (going down: nothing in it answers) */
             cui_box(ui, .dir = CUI_STACK) {
                 /* the floor: the Dock's rectangle and the room above it, so a click there is not the editor's under it */
