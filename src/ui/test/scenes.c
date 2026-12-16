@@ -8,7 +8,7 @@
  * is not a test: the picture still tells what was wrong).
  *
  * Made for the demo environment (tools/site/demo-env.sh): thread ids are those of tools/site/demo-threads.json,
- * points are for a 1440 x 900 window (YCODE_WINDOW). tools/site/media.sh runs every scene in every theme and language. */
+ * points are for a 1440 x 900 window (YCODE_WINDOW). tools/site/promo.py supplies its own mock projects and dimensions. */
 #include "ui/test/selftest.h"
 #include "ui/ui_internal.h"
 #include "ui/model.h"
@@ -31,6 +31,8 @@ enum {
     S_READY,       /* wait until complete */
     S_WAIT,        /* v: seconds */
     S_MOVE,        /* x, y: where to (points), v: seconds the move takes (eased) */
+    S_DOCK,        /* i: slot, or -1 for the composer handle; x/y: offset from its centre */
+    S_BUTTON,      /* i: left button held (1) or released (0) */
     S_CLICK,
     S_SCROLL,      /* y: lines a second down (negative: up), v: for how long; at the pointer */
     S_TYPE,        /* s: typed, a character every v seconds */
@@ -56,7 +58,7 @@ enum {
     S_NOTES_SEND,  /* the diff's notes sent to its thread */
 };
 
-typedef struct { int op; int i; float x, y, v; const char *s, *m, *me; float xe; } scene_step;   /* xe: S_MOVE's x in English, where a label's width moves it */
+typedef struct { int op; int i; float x, y, v; const char *s, *m, *me; float xe; const char *agent; } scene_step;   /* xe: S_MOVE's x in English, where a label's width moves it */
 typedef struct { const char *name; const scene_step *steps; } scene;
 
 /* ---- the scenes ---- */
@@ -206,7 +208,60 @@ static const scene_step bot[] = {
     { S_MOVE, .x = 700, .y = 797, .v = 0.01f }, { S_CLICK }, { S_TYPE, .m = "今天站会讲什么？", .me = "What's for standup today?", .v = 0.05f },
     { S_KEY, CUI_KEY_ENTER }, { S_WAIT, .v = 1.0f }, { S_IDLE }, { S_READY }, { S_WAIT, .v = 1.5f }, { S_SHOT, .s = "bot" }, { S_END } };
 
+/* tools/site/promo.py starts with a clean database, then makes these projects. */
+static const scene_step promo_init[] = { { S_END } };
+static const scene_step promo_dock[] = {
+    { S_LAYOUT, LAYOUT_IDE }, { S_PREF, PREF_DOCK_IDE, .x = 2 }, { S_PREF, PREF_DOCK_AT, .x = 1 },
+    { S_PREF, PREF_DOCK_TILES, .x = 2 }, { S_PREF, PREF_NOTIFY, .x = 0 }, { S_SIDEBAR, 0 }, { S_WAIT, .v = 0.55f },
+    { S_NEW, .s = "Design", .m = "Polish the color palette" },
+    { S_NEW, .s = "API", .m = "Optimize the cache" },
+    { S_NEW, .s = "Storefront", .m = "Add product filters" },
+    { S_NEW, .s = "Storefront", .m = "Refactor the cart" },
+    { S_NEW, .s = "Storefront", .m = "Run checkout tests" },
+    { S_NEW, .s = "Docs", .m = "Update the API guide", .agent = "codex-cli" },
+    { S_NEW, .s = "Mobile", .m = "Build the sign-in screen" },
+    { S_WAIT, .v = 2 }, { S_PICK, .s = "Design" }, { S_IDLE }, { S_WAIT, .v = 0.55f },
+    { S_DOCK, -1, .x = 150, .y = 36, .v = 0.1f }, { S_REC, 1 },
+    { S_SHOT, .s = "handle" }, { S_WAIT, .v = 0.75f }, { S_DOCK, -1, .v = 0.84f }, { S_WAIT, .v = 0.56f },
+    { S_SHOT, .s = "open" }, { S_DOCK, 0, .v = 0.56f },
+    { S_BUTTON, 1 }, { S_DOCK, 4, .y = -21, .v = 1.19f }, { S_SHOT, .s = "lift" }, { S_WAIT, .v = 0.12f },
+    { S_BUTTON, 0 }, { S_WAIT, .v = 0.065f }, { S_DOCK, 1, .x = 25, .v = 0.68f }, { S_WAIT, .v = 1.4f },
+    { S_SHOT, .s = "card" }, { S_WAIT, .v = 1.5f },
+    { S_DOCK, 1, .y = -208, .v = 0.89f }, { S_WAIT, .v = 0.23f }, { S_SHOT, .s = "row" },
+    { S_CLICK }, { S_WAIT, .v = 0.84f }, { S_SHOT, .s = "approval" },
+    { S_MOVE, .x = 808, .y = 571, .v = 1.03f }, { S_WAIT, .v = 0.34f }, { S_CLICK },
+    { S_WAIT, .v = 1.65f }, { S_SHOT, .s = "done" }, { S_END }
+};
+
+/* A second take with the conversation and editor in view. In the middle of
+ * the take the clock stops while the scripted agent writes the checkout files. */
+static const scene_step promo_work[] = {
+    { S_LAYOUT, LAYOUT_THREAD }, { S_PREF, PREF_NOTIFY, .x = 0 }, { S_PREF, PREF_DOCK_TILES, .x = 2 },
+    { S_WAIT, .v = 0.6f }, { S_PROJECT, .s = "Storefront" }, { S_WAIT, .v = 1 },
+    { S_MOVE, .x = 647, .y = 798, .v = 0.05f }, { S_CLICK }, { S_REC, 1 },
+    { S_TYPE, .s = "Add a coupon code field to checkout and write tests.", .v = 0.044f },
+    { S_WAIT, .v = 0.6f }, { S_SHOT, .s = "prompt" }, { S_KEY, CUI_KEY_ENTER }, { S_WAIT, .v = 0.25f },
+    { S_REC, 0 }, { S_ASKED }, { S_ALLOW }, { S_IDLE }, { S_WAIT, .v = 0.6f }, { S_SHOT, .s = "before" },
+    { S_MOVE, .x = 699, .y = 295, .v = 0.05f }, { S_REC, 1 },
+    { S_MOVE, .x = 833, .y = 96, .v = 0.75f }, { S_WAIT, .v = 0.2f }, { S_CLICK },
+    { S_WAIT, .v = 1.2f }, { S_SHOT, .s = "diff" }, { S_MOVE, .x = 1290, .y = 230, .v = 0.86f },
+    { S_CLICK }, { S_WAIT, .v = 0.4f }, { S_NOTE, .m = "If the code is blank, skip the request." },
+    { S_WAIT, .v = 0.65f }, { S_SHOT, .s = "note" },
+    { S_MOVE, .x = 1366, .y = 68, .v = 0.72f }, { S_CLICK }, { S_WAIT, .v = 0.34f }, { S_REC, 0 },
+    { S_WAIT, .v = 1 }, { S_IDLE }, { S_WAIT, .v = 0.7f }, { S_SHOT, .s = "reviewed" },
+    { S_LAYOUT, LAYOUT_BENCH }, { S_PREF, PREF_DOCK_BENCH, .x = 0 }, { S_FILE, .s = "src/checkout/useCoupon.ts" },
+    { S_WAIT, .v = 1.1f }, { S_SHOT, .s = "workspace" },
+    { S_LAYOUT, LAYOUT_IDE }, { S_FILE, .s = "src/checkout/useCoupon.ts" }, { S_WAIT, .v = 1 }, { S_SHOT, .s = "editor" },
+    { S_TERM }, { S_WAIT, .v = 1.2f }, { S_TYPE, .s = "PS1='Storefront > '; clear", .v = 0.01f }, { S_KEY, CUI_KEY_ENTER }, { S_WAIT, .v = 0.3f },
+    { S_TYPE, .s = "git status --short", .v = 0.018f },
+    { S_KEY, CUI_KEY_ENTER }, { S_WAIT, .v = 0.7f }, { S_SHOT, .s = "terminal" },
+    { S_TERM }, { S_VIEW, VIEW_GIT }, { S_WAIT, .v = 0.8f }, { S_SHOT, .s = "git" },
+    { S_PREF, PREF_THEME, .x = 0 }, { S_WAIT, .v = 0.8f }, { S_SHOT, .s = "day" }, { S_END }
+};
+
 static const scene SCENES[] = {
+    { "promo-work", promo_work },
+    { "promo-init", promo_init }, { "promo-dock", promo_dock },
     { "annotate-video", annotate_video },
     { "bot", bot },
     { "usage", usage },
@@ -239,18 +294,34 @@ static struct {
     const scene *sc;
     int at;                 /* the step */
     double step_t, quiet_since;
-    float from_x, from_y, px, py;
+    float from_x, from_y, px, py, tx, ty;
+    double now;
     int typed;
-    bool started, warned;
+    bool started, warned, promo;
 } D;
 
 bool ui_scene_enabled(void) { const char *s = getenv("YCODE_SCENE"); return s && *s; }
 
-static void step_done(void) { D.at++; D.step_t = yc_now(); D.typed = 0; D.quiet_since = 0; D.from_x = D.px; D.from_y = D.py; }
+static void step_done(void) { D.at++; D.step_t = D.now; D.typed = 0; D.quiet_since = 0; D.from_x = D.px; D.from_y = D.py; }
 
 static int ch_len(const char *p) { size_t n = yc_utf8_ceil(p, strlen(p), 1); return n ? (int)n : 1; }   /* the character at p, in bytes */
 
 static float ease(float k) { return k < 0 ? 0 : k > 1 ? 1 : k < 0.5f ? 4 * k * k * k : 1 - powf(-2 * k + 2, 3) / 2; }
+
+/* Abort the take if a layout change caused a scripted gesture to miss. */
+static bool promo_shot_ok(const char *name) {
+    if (!strcmp(name, "row")) return ui_dock_test_bottom_card() && ui_dock_test_drags() == 1;
+    ui_thread *t = model_thread(M.selected);
+    if (!strcmp(name, "approval")) return asks(t);
+    if (!strcmp(name, "done")) return t && !asks(t) && !ui_thread_busy(t);
+    if (!strcmp(name, "reviewed")) {
+        if (!t) return false;
+        int total, sent, resolvable;
+        ui_notes_test(t->id, t->root, &total, &sent, &resolvable);
+        return total == 1 && sent == 1 && resolvable == 1;
+    }
+    return true;
+}
 
 void ui_scene_frame(cui_ctx *ui, cui_app *app) {
     if (!D.started) {
@@ -258,14 +329,18 @@ void ui_scene_frame(cui_ctx *ui, cui_app *app) {
         const char *name = getenv("YCODE_SCENE");
         for (size_t i = 0; i < sizeof SCENES / sizeof SCENES[0]; i++) if (!strcmp(SCENES[i].name, name)) D.sc = &SCENES[i];
         if (!D.sc) { fprintf(stderr, "scene: no scene %s\n", name); cui_app_quit(app); return; }
-        D.step_t = yc_now();
+        D.promo = D.sc->steps == promo_dock || D.sc->steps == promo_work;
         D.px = D.py = -1;
         fprintf(stderr, "scene: %s\n", name);
     }
     cui_request_wakeup(ui, 0);   /* a scene moves on every frame */
     if (!D.sc) return;
+    /* At high DPI an encode can take longer than a frame. Keep pointer motion and
+     * Dock animation on the same clock, even with the software renderer. */
+    D.now = D.promo && ui_record_enabled() ? cui_time(ui) : yc_now();
+    if (!D.step_t) D.step_t = D.now;
     const scene_step *s = &D.sc->steps[D.at];
-    double el = yc_now() - D.step_t;
+    double el = D.now - D.step_t;
     switch (s->op) {
     case S_END:
         if (!D.warned) { D.warned = true; ui_record_set(false); fprintf(stderr, "scene: done\n"); }
@@ -287,17 +362,40 @@ void ui_scene_frame(cui_ctx *ui, cui_app *app) {
     case S_SIDEBAR: M.sidebar_shown = s->i != 0; step_done(); break;
     case S_READY:
         if (ui_res_pending(false) > 0 || el < 0.3) D.quiet_since = 0;
-        else if (!D.quiet_since) D.quiet_since = yc_now();
-        if (D.quiet_since && yc_now() - D.quiet_since >= READY_QUIET) step_done();
+        else if (!D.quiet_since) D.quiet_since = D.now;
+        if (D.quiet_since && D.now - D.quiet_since >= READY_QUIET) step_done();
         else if (el > READY_LIMIT) { fprintf(stderr, "scene: still %d waiting after %.0f s, going on\n", ui_res_pending(true), READY_LIMIT); step_done(); }
         break;
     case S_WAIT: if (el >= s->v) step_done(); break;
+    case S_BUTTON: cui_input_mouse_button(ui, CUI_MOUSE_LEFT, s->i != 0); step_done(); break;
+    case S_DOCK:
     case S_MOVE: {
-        float tx = english() && s->xe > 0 ? s->xe : s->x;
-        if (D.from_x < 0) D.from_x = tx, D.from_y = s->y;
+        /* Resolve once. Hover magnification shifts the slot under a moving pointer. */
+        if (!D.typed) {
+            D.tx = english() && s->xe > 0 ? s->xe : s->x;
+            D.ty = s->y;
+            if (s->op == S_DOCK) {
+                cui_rect r = ui_dock_test_rect();
+                float slots[16];
+                bool handle = s->i < 0;
+                if (handle ? !ui_dock_test_notch(&r) : (r.w <= 0 || ui_dock_test_slots(slots, 16) <= s->i)) {
+                    if (el > 3) { fprintf(stderr, "scene: no Dock target %d\n", s->i); cui_app_quit(app); }
+                    break;
+                }
+                D.tx += handle ? r.x + r.w / 2 : slots[s->i];
+                D.ty += r.y + r.h / 2;
+                fprintf(stderr, "scene: frame %ld target %d at %.1f %.1f\n", ui_record_frames(), s->i, D.tx, D.ty);
+            }
+            D.typed = 1;
+        }
+        if (D.from_x < 0) D.from_x = D.tx, D.from_y = D.ty;
         float k = s->v > 0 ? ease((float)(el / s->v)) : 1;
-        D.px = D.from_x + (tx - D.from_x) * k;
-        D.py = D.from_y + (s->y - D.from_y) * k;
+        if (s->op == S_DOCK && s->i >= 0 && s->v > 0) {
+            float u = fminf(1, (float)el / s->v);
+            k = u * u * (3 - 2 * u);
+        }
+        D.px = D.from_x + (D.tx - D.from_x) * k;
+        D.py = D.from_y + (D.ty - D.from_y) * k;
         cui_input_mouse_move(ui, D.px, D.py);
         if (el >= s->v) step_done();
         break;
@@ -329,7 +427,7 @@ void ui_scene_frame(cui_ctx *ui, cui_app *app) {
         const ui_project *p = project_named(s->s);
         if (p && M.nagents) {
             yc_msg *m = yc_msg_new(CMD_NEW_THREAD);
-            m->project = p->id; m->s1 = yc_strdup("claude-code"); m->i1 = s->i;
+            m->project = p->id; m->s1 = yc_strdup(s->agent ? s->agent : "claude-code"); m->i1 = s->i;
             m->s2 = yc_strdup(text_of(s));
             yc_core_send(m);
             step_done();
@@ -408,6 +506,15 @@ void ui_scene_frame(cui_ctx *ui, cui_app *app) {
     case S_NOTES_SEND: ui_notes_test_send(); step_done(); break;
     case S_KEY: cui_input_key(ui, (cui_key)s->i, true, (int)s->x); cui_input_key(ui, (cui_key)s->i, false, (int)s->x); step_done(); break;
     case S_REC: ui_record_set(s->i != 0); step_done(); break;
-    case S_SHOT: selftest_shot(s->s); step_done(); break;
+    case S_SHOT:
+        if (D.promo) {
+            fprintf(stderr, "scene: shot %s %ld\n", s->s, ui_record_frames());
+            if (!promo_shot_ok(s->s)) {
+                fprintf(stderr, "scene: missed %s\n", s->s);
+                cui_app_quit(app);
+                return;
+            }
+        }
+        selftest_shot(s->s); step_done(); break;
     }
 }

@@ -25,6 +25,22 @@ tools/site/publish-media.sh              # 打成 media.tar 传到网站仓库�
 
 **压缩的依据**（12-09 实测，`turn-video` 16 s，SSIM 对母版）：AV1 crf 38 → crf 44 + `scm=1` 从 275 KB 到 185 KB，SSIM 0.9986 → 0.9985；H.264 crf 22 → crf 28 `-tune animation` 从 562 KB 到 185 KB，0.9967 → 0.9950；截图 JPEG q84 227 KB → AVIF crf 30 63 KB，SSIM 0.9981 → 0.9986。
 
+## 宣传片复拍（`tools/site/promo.py`）
+
+这条路径适合剪辑时需要推近的镜头。在 macOS 上用 Python 3、Git 和带 `libx264rgb` 的 FFmpeg，直接从当前构建读取 RGBA 帧。它单独创建临时 HOME、数据库、七个 Git 项目和 mock CLI，不需要导出本地会话或发布官网。
+
+```sh
+cmake -S . -B build-promo -DCMAKE_BUILD_TYPE=Release -DYCODE_ASAN=OFF
+cmake --build build-promo --target ycode -j8
+tools/site/promo.py --scene dock --shots --scale 1  # 快速检查布局
+tools/site/promo.py --scene dock                    # 960×640，4 倍，3840×2560
+tools/site/promo.py --scene work                    # 1440×900，3 倍，4320×2700
+```
+
+- `dock` 从输入框把手展开 Dock，拖动图块重新排序，移到 Shop，点进等待审批的会话并允许一次测试。脚本检查排序、分组卡片、审批和结束状态。`work` 拍输入需求、查看改动和发送行批注，还会截工作台、编辑器、终端和浅色主题。模拟项目里的测试结果来自剧本。
+- 默认输出在 `tmp/promo/<场景>/`，内含 60 fps 无损 RGB 的 `.mkv`、原尺寸 PNG、`record.log` 和 `take.json`。清单记录构建所用仓库的 HEAD、尺寸、帧率和截图时已录制的帧数。暂停录制期间的多张截图可共用同一帧号。`--shots` 只出图和日志，默认目录有 `-shots` 后缀。可用 `--bin` 和 `--out` 指定构建和输出位置。
+- 镜头在 `src/ui/test/scenes.c`。录像用 CUI 固定帧时钟驱动指针，软件渲染慢时会延长拍摄耗时。后台任务仍用实际时间，卡片计时和回复出现的瞬间可能略有变化。剪辑时用原始素材，确保裁切区域的物理像素宽度不低于画面中的显示宽度。
+
 ## 演示环境（`tools/site/demo-env.sh`）
 
 在 `tmp/demo-env/` 搭一个自己的 HOME，每次重建：
