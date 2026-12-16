@@ -1,0 +1,22 @@
+While a NAT probe runs, npf_natprobe_input took every datagram from a probe server's address, even one that was
+not a valid BIND_RESP. A platform that answers probes on its UDP relay's own address and port (E1 sharing the
+relay's socket) then lost the relay's datagrams to the node for the probe's duration (a round trip, up to 2.2 s
+with the filtering test) at each login and network change; AnLiu sent them again, so nothing broke, but it is a
+needless stall. Now only an authenticated BIND_RESP is the probe's; anything else goes on to the node.
+
+Found by ycode's platform (ycode-platform's e2e, 2026-12-17); worth sending upstream.
+
+diff --git a/src/ice/natprobe.c b/src/ice/natprobe.c
+--- a/src/ice/natprobe.c
++++ b/src/ice/natprobe.c
+@@ -534,7 +534,9 @@
+         ours = npf_addr_eq(f, &p->cfg.ep[i]);
+     if (!ours)
+         return 0;                   /* not from a probe server: the node's */
+-    tx_input(&p->cfg, &p->keys, p->txs, p->ntx, fd, buf, len, f);
++    if (!tx_input(&p->cfg, &p->keys, p->txs, p->ntx, fd, buf, len, f))
++        return 0;                   /* (patch 0005) not a BIND_RESP: the UDP relay shares the probe server's
++                                     * address (E1 on the relay's port), its datagrams are the node's */
+     npf_timer_stop(p->loop, &p->t);
+     ev_pump(p);                     /* may finish the probe: p is gone then */
+     return 1;

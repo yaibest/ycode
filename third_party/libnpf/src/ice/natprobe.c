@@ -534,7 +534,9 @@ int npf_natprobe_input(npf_natprobe *p, int fd, const uint8_t *buf, size_t len, 
         ours = npf_addr_eq(f, &p->cfg.ep[i]);
     if (!ours)
         return 0;                   /* not from a probe server: the node's */
-    tx_input(&p->cfg, &p->keys, p->txs, p->ntx, fd, buf, len, f);
+    if (!tx_input(&p->cfg, &p->keys, p->txs, p->ntx, fd, buf, len, f))
+        return 0;                   /* (patch 0005) not a BIND_RESP: the UDP relay shares the probe server's
+                                     * address (E1 on the relay's port), its datagrams are the node's */
     npf_timer_stop(p->loop, &p->t);
     ev_pump(p);                     /* may finish the probe: p is gone then */
     return 1;

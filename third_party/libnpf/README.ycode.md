@@ -51,6 +51,12 @@ program.
   with the session's sending statistics (sent and received, sent again, srtt, cwnd, in flight, pacing, AnLiu's
   bandwidth estimate and its age, the congestion state), for ycode's relay benchmark (docs/testing.md "libnpf 的基准").
 
+- `0005-natprobe-input-only-bind-resp.patch`: while a NAT probe ran, every datagram from a probe server's address
+  went to the probe, a valid `BIND_RESP` or not. The platform answers probes on its UDP relay's own port (E1 shares
+  the relay's socket, docs/design/remote/platform.md PN1), so the relay's datagrams to the node were lost for the
+  probe's duration (up to 2.2 s with the filtering test) at each login and network change. Now only an authenticated
+  `BIND_RESP` is the probe's (found by ycode-platform's e2e, 2026-12-17; worth sending upstream).
+
 - `tests/CMakeLists.txt` is ycode's own (upstream's builds its API tests, not vendored): `tests/fuzz`, for
   `tools/fuzz.sh npf` (`tests/fuzz/npf/CMakeLists.txt`: libnpf embedded as ycode does, its tests and sanitizers on, in `build-npf-fuzz`),
   and `npf_path_tests` (`tests/path_tests.c`, ycode's): the path manager's unit tests (`unit/test_path_health.c`,

@@ -50,3 +50,4 @@
 ## 进度
 
 - 2026-12-16：立项。前置的修复已经提交：libnpf patch 0003 的“对方静默”从数据开始在途时算起（ycode `4a37d52`），否则空闲后的第一个请求会把好好的 UDP 中转判成丢数据。
+- 2026-12-17：第 1 步的代码做完（平台仓库，未部署）：E1 和中转共用 3478（中转先认：只有在某个分配的密钥下认证通过的才算中转的，其余长度合适的再按探测解，混发的测试 `TestProbeRelayDemux`），E2 在 3479；`welcome` 和每天的 `keys`（`keys` 也带 `probe`：libnpf 从它重读端点）；`nat_report` 和 `pub_proof`；`--behind-proxy` 信任本机网卡的地址。e2e 改用 vendored 的 libnpf：libnpf 的 C 代码封出的 `BIND_REQ` / `BOUNCE_REQ` 与 Go 逐字节相同、Go 的 `BIND_RESP` 在 C 里能解开；节点 `nat: udp=1 … filter=ADF`；推到 WS 的会话回到 UDP。UDP 中转 119 项、WS 中转 91 项全过，`go test -race` 通过。共用 E1 时发现 libnpf 探测期间吞掉了来自探测服务器地址的所有包（包括中转的），补了 patch 0005。剩下的闸门：部署到测试平台后真实设备的画像。
