@@ -511,6 +511,83 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
         }
         if (ph != 999) return;
     }
+    if (getenv("YCODE_SELFTEST_ENVMANAGE") && S.step >= 1) {
+        /* "Devices & remote" › "Connections" (views/envview.c): 40 environments (SSH, a direct one with its key, one on a
+         * platform not kept), the page in a small window (shot envs-page; the direct key never in its text), one
+         * renamed (its field, shot envs-rename), one removed (its question, shot envs-remove), both kept by the core */
+        static int ph;
+        static double at;
+        static char first[24], gone[24];
+        static const char *key = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+        if (!at) at = yc_now();
+        if (ph == 0) {
+            char name[32], target[64];
+            int many = atoi(getenv("YCODE_SELFTEST_ENVMANAGE")) > 1 ? atoi(getenv("YCODE_SELFTEST_ENVMANAGE")) : 38;   /* ("1": 38 SSH ones; "3": a short list, its end in view) */
+            for (int i = 0; i < many; i++) { yc_snprintf(name, sizeof name, "box %02d", i); yc_snprintf(target, sizeof target, "me@box%02d.example.com", i); ui_env_add(name, target, false); }
+            char direct[160];
+            yc_snprintf(direct, sizeof direct, "direct:192.168.1.20:47391:%s", key);
+            ui_env_add("lan box", direct, false);
+            ui_env_add("on a platform", "npf:0123456789abcdef:507755088465", false);
+            size_t pn = 0;   /* a platform kept (YCODE_SELFTEST_PLATFORM, its config): forgotten at the end */
+            char *config = getenv("YCODE_SELFTEST_PLATFORM") ? yc_fs_read(getenv("YCODE_SELFTEST_PLATFORM"), 1 << 16, &pn) : NULL;
+            if (config) { ui_env_add_platform(config); free(config); }
+            ph = 1; at = yc_now();
+        } else if (ph == 1 && (M.nenvs >= (atoi(getenv("YCODE_SELFTEST_ENVMANAGE")) > 1 ? atoi(getenv("YCODE_SELFTEST_ENVMANAGE")) : 38) + 2 || yc_now() - at > 10)) {
+            char kind[160], addr[300];
+            int leaked = 0;
+            for (int i = 0; i < M.nenvs; i++) {
+                ui_env_route_text(&M.envs[i], kind, sizeof kind, addr, sizeof addr);
+                if (strstr(addr, key) || strstr(kind, key)) leaked = 1;
+                if (!strcmp(M.envs[i].name, "lan box")) fprintf(stderr, "selftest: envmanage direct kind=%s addr=%s\n", kind, addr);
+            }
+            fprintf(stderr, "selftest: envmanage listed=%d leaked=%d\n", M.nenvs, leaked);
+            yc_snprintf(first, sizeof first, "%s", M.nenvs ? M.envs[0].id : "");
+            yc_snprintf(gone, sizeof gone, "%s", M.nenvs > 1 ? M.envs[1].id : "");
+            ui_settings_open(SET_PAGE_ENVS);
+            ph = 2; at = yc_now();
+        } else if (ph == 2 && yc_now() - at > 1.0) { shot("envs-page"); ph = 3; }
+        else if (ph == 3 && !S.shot_pending) { ui_envs_test(first, "renamed box", NULL); ph = 4; at = yc_now(); }
+        else if (ph == 4 && yc_now() - at > 0.6) { shot("envs-rename"); ph = 5; }
+        else if (ph == 5 && !S.shot_pending) { ui_env_rename(first, "renamed box"); ui_envs_test("", NULL, NULL); ui_envs_test(NULL, NULL, gone); ph = 6; at = yc_now(); }
+        else if (ph == 6 && yc_now() - at > 0.6) { shot("envs-remove"); ph = 7; }
+        else if (ph == 7 && !S.shot_pending) { ui_env_remove(gone); ph = 8; at = yc_now(); }
+        else if (ph == 8 && (!ui_env_find(gone) || yc_now() - at > 10)) {
+            const struct ui_env *f = ui_env_find(first);
+            int renamed = f && !strcmp(f->name, "renamed box"), removed = !ui_env_find(gone);
+            fprintf(stderr, "selftest: envmanage renamed=%d removed=%d left=%d\n", renamed, removed, M.nenvs);
+            shot("envs-page-after");
+            ph = 9;
+        } else if (ph == 9 && !S.shot_pending) {
+            const struct ui_env *f = ui_env_find(first);
+            static bool ok;
+            ok = f && !strcmp(f->name, "renamed box") && !ui_env_find(gone);
+            if (!getenv("YCODE_SELFTEST_PLATFORM")) { ph = 999; next(ok ? 51 : 99); }
+            else ph = 10;
+            if (!ok) { ph = 999; next(99); }
+        } else if (ph == 10 && M.nplatforms) {   /* an environment on it: the forget refused; that one removed: forgotten */
+            static char pid[17], route[64];
+            yc_snprintf(pid, sizeof pid, "%s", M.platforms[0].id);
+            yc_snprintf(route, sizeof route, "npf:%s:1", pid);
+            ui_env_add("on the kept one", route, false);
+            ph = 11; at = yc_now();
+        } else if (ph == 11 && M.nplatforms && ui_env_platform_users(M.platforms[0].id) == 1) {
+            shot("envs-platform");
+            ph = 12;
+        } else if (ph == 12 && !S.shot_pending) { ui_env_platform_forget(M.platforms[0].id); ph = 13; at = yc_now(); }
+        else if (ph == 13 && yc_now() - at > 1.5) {
+            int refused = M.nplatforms == 1;
+            fprintf(stderr, "selftest: envmanage platform refused=%d toast=%s\n", refused, M.toast_text ? M.toast_text : "-");
+            for (int i = 0; i < M.nenvs; i++) if (!strncmp(M.envs[i].route, "npf:", 4) && ui_env_platform_users(M.platforms[0].id) && strstr(M.envs[i].route, M.platforms[0].id)) { ui_env_remove(M.envs[i].id); break; }
+            ph = refused ? 14 : 99; at = yc_now();
+            if (ph == 99) { ph = 999; next(99); }
+        } else if (ph == 14 && M.nplatforms && !ui_env_platform_users(M.platforms[0].id)) { ui_env_platform_forget(M.platforms[0].id); ph = 15; at = yc_now(); }
+        else if (ph == 15 && (!M.nplatforms || yc_now() - at > 10)) {
+            fprintf(stderr, "selftest: envmanage platform forgot=%d\n", M.nplatforms == 0);
+            int ok = M.nplatforms == 0;
+            ph = 999; next(ok ? 51 : 99);
+        }
+        if (ph != 999) return;
+    }
     if (getenv("YCODE_SELFTEST_REMOTEPAGE") && S.step >= 1) {   /* batch 9: the settings page "Devices & remote", a shot */
         static int ph;
         static double at;

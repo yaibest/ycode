@@ -23,6 +23,7 @@
 typedef char ui_udpbad_same[(NPF_UDPBAD_SILENT == UI_UDPBAD_SILENT && NPF_UDPBAD_PEER == UI_UDPBAD_PEER && NPF_UDPBAD_PEER_LONG == UI_UDPBAD_PEER_LONG
                              && NPF_UDPBAD_LOSS == UI_UDPBAD_LOSS && NPF_UDPBAD_NO_RTT == UI_UDPBAD_NO_RTT) ? 1 : -1];   /* (env.h's copy) */
 #endif
+#include "ui/lang/tr.h"
 #include "ui/model.h"
 #include "ui/res.h"
 #include "ui/settings.h"
@@ -321,6 +322,63 @@ void ui_env_remove(const char *id) {
     m->i1 = YC_ENV_DELETE;
     m->s1 = yc_strdup(id);
     yc_home_send(m);
+}
+
+void ui_env_rename(const char *id, const char *name) {
+    if (!id || !name || !*name) return;
+    yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
+    yyjson_mut_val *o = yyjson_mut_obj(d);
+    yyjson_mut_doc_set_root(d, o);
+    yyjson_mut_obj_add_str(d, o, "id", id);
+    yyjson_mut_obj_add_str(d, o, "name", name);
+    char *json = yyjson_mut_write(d, 0, NULL);
+    yyjson_mut_doc_free(d);
+    yc_msg *m = yc_msg_new(CMD_ENV);
+    m->i1 = YC_ENV_SET;
+    m->s1 = json ? yc_strdup(json) : NULL;
+    free(json);
+    yc_home_send(m);
+}
+
+void ui_env_platform_forget(const char *platform_id) {
+    yc_msg *m = yc_msg_new(CMD_ENV);
+    m->i1 = YC_ENV_PLATFORM_DELETE;
+    m->s1 = yc_strdup(platform_id);
+    yc_home_send(m);
+}
+
+int ui_env_platform_users(const char *platform_id) {
+    char pre[24];
+    yc_snprintf(pre, sizeof pre, "npf:%s:", platform_id);
+    int n = 0;
+    for (int i = 0; i < M.nenvs; i++) if (!strncmp(M.envs[i].route, pre, strlen(pre))) n++;
+    return n;
+}
+
+void ui_env_route_text(const struct ui_env *e, char *kind, size_t kcap, char *addr, size_t acap) {
+    const char *r = e->route;
+    char pid[17];
+    unsigned long long number = 0;
+    int port = 0;
+    char host[256];
+    if (!strncmp(r, "ssh:", 4)) { yc_snprintf(kind, kcap, "%s", TR(env_kind_ssh)); yc_snprintf(addr, acap, "%s", r + 4); }
+    else if (!strncmp(r, "direct:", 7)) {   /* direct:<host>:<port>:<key>: the key is a secret, never shown */
+        yc_snprintf(kind, kcap, "%s", TR(env_kind_direct));
+        const char *last = strrchr(r, ':');
+        const char *mid = last ? last - 1 : NULL;
+        while (mid && mid > r + 7 && *mid != ':') mid--;
+        if (last && mid && mid > r + 7 && (port = atoi(mid + 1)) > 0) {
+            yc_snprintf(host, sizeof host, "%.*s", (int)(mid - (r + 7)), r + 7);
+            yc_snprintf(addr, acap, "%s:%d", host, port);
+        } else yc_snprintf(addr, acap, "%s", "?");
+    } else if (!strncmp(r, "npf:", 4) && sscanf(r + 4, "%16[0-9a-f]:%llu", pid, &number) == 2) {
+        const char *pname = NULL;
+        for (int i = 0; i < M.nplatforms; i++) if (!strcmp(M.platforms[i].id, pid)) pname = M.platforms[i].name;
+        yc_snprintf(kind, kcap, "%s", pname && *pname ? pname : TR(env_kind_platform));
+        char num[24];
+        yc_snprintf(num, sizeof num, "%llu", number);
+        TRF(addr, acap, env_host_number, TS("number", num));
+    } else { yc_snprintf(kind, kcap, "%s", "?"); addr[0] = 0; }
 }
 
 static char wanted[24];   /* `--env=<id>`: switched to once it is listed */

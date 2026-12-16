@@ -134,7 +134,7 @@ void ui_settings_close(void);
 void ui_settings_window(cui_ctx *ui);    /* each frame, over the window */
 bool ui_settings_shown(void);
 enum { SET_PAGE_GENERAL, SET_PAGE_APPEARANCE, SET_PAGE_EDITOR, SET_PAGE_FILES, SET_PAGE_AGENTS, SET_PAGE_ACCOUNTS, SET_PAGE_TERMINAL,
-       SET_PAGE_ROLES, SET_PAGE_SKILLS, SET_PAGE_MCP, SET_PAGE_GIT, SET_PAGE_USAGE, SET_PAGE_STORAGE, SET_PAGE_PERMISSIONS, SET_PAGE_KEYS, SET_PAGE_ABOUT, SET_PAGE_REMOTE, SET_PAGES };   /* (REMOTE at the end: the numbers of the others kept) */
+       SET_PAGE_ROLES, SET_PAGE_SKILLS, SET_PAGE_MCP, SET_PAGE_GIT, SET_PAGE_USAGE, SET_PAGE_STORAGE, SET_PAGE_PERMISSIONS, SET_PAGE_KEYS, SET_PAGE_ABOUT, SET_PAGE_REMOTE, SET_PAGE_ENVS, SET_PAGES };   /* (REMOTE at the end: the numbers of the others kept) */
 int ui_settings_test_rows(void);         /* self test: setting rows built last frame */
 void ui_settings_test_scroll(float y);   /* self test: the body scrolled there next frame */
 float ui_settings_test_overflow(void);   /* self test: how much wider the body's content is than its view (0: fits) */

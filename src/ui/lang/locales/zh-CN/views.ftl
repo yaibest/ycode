@@ -173,3 +173,32 @@ env-q-why-silent = 中转在用时没有回应
 env-q-why-loss = 重传的包太多
 env-q-udp-row = UDP
 env-q-udp-again = { $at } 放弃，{ $min } 分钟后再试
+
+## 设置页“设备与远程”›“连接的环境”（views/envview.c）
+env-kind-ssh = SSH
+env-kind-direct = 直连
+env-kind-platform = 平台
+env-host-number = 主机 { $number }
+env-manage-title = 这台电脑连接的环境
+env-manage-note = 记在这台电脑上。删除只是让这台电脑忘掉它（连同保存的窗口布局和显示缓存），不动那台机器和它的文件夹。
+env-manage-here-desc = 这个窗口所在的机器
+env-manage-none = 还没有远程环境
+env-manage-desc = { $kind } · { $addr } · 上次连接 { $when }
+env-manage-desc-never = { $kind } · { $addr } · 从未连接
+env-manage-rename = 重命名
+env-manage-save = 保存
+env-manage-name-hint = 名字
+env-manage-add = 添加环境
+env-manage-add-desc = 经 SSH、直连，或平台上的主机
+env-remove-title = 删除“{ $name }”？
+env-remove-desc = 这台电脑会忘掉它，保存的窗口布局和显示缓存也一起删掉。不动那台机器；要再连就重新添加。
+env-remove-desc-current = 它是当前环境：窗口会先切回这台电脑。这台电脑会忘掉它，保存的窗口布局和显示缓存也一起删掉；不动那台机器。
+env-platforms-title = 平台
+env-platforms-note = 这台电脑为连接平台上的主机保存的平台。没有环境在用的可以删除。
+env-platforms-none = 没有保存平台
+env-platform-desc = 指纹 { $fp } · { $n ->
+    [0] 没有环境在用
+   *[other] { $n } 个环境在用
+}
+env-platform-in-use = 在用
+env-platform-forget = 删除

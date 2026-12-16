@@ -16,6 +16,12 @@ int ui_env_pair_link(const char *link, const char *name);   /* 1 added, 0 its pl
 /* an environment on a platform by the host's number; secret: the share code or pairing password of its first connection */
 void ui_env_add_npf(const char *name, const char *platform_id, unsigned long long number, const char *secret);
 void ui_env_remove(const char *id);
+void ui_env_rename(const char *id, const char *name);   /* CMD_ENV SET with its id: only its name */
+void ui_env_platform_forget(const char *platform_id);    /* CMD_ENV PLATFORM_DELETE (the core refuses one in use) */
+int ui_env_platform_users(const char *platform_id);      /* the environments on that platform */
+/* how it is reached, for a person: "SSH", "Direct" or the platform's name in *kind, the address (never the direct key:
+ * "host:port"; a platform's host number) in addr */
+void ui_env_route_text(const struct ui_env *e, char *kind, size_t kcap, char *addr, size_t acap);
 void ui_env_hello(void);       /* model.c: the remote core's EV_HELLO */
 void ui_env_listed(void);      /* model.c: EV_ENVS */
 /* the remote link's step ("starting", "waiting", "connected", ssh's words, "identity", "incompatible", "no bridge"), *failed

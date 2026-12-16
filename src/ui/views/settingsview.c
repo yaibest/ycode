@@ -135,6 +135,7 @@ static const struct { int title; const char *icon; } PAGES[SET_PAGES] = {
     [SET_PAGE_KEYS] = { TR_settings_page_keys, CUI_ICON_KEYBOARD },
     [SET_PAGE_ABOUT] = { TR_settings_page_about, CUI_ICON_INFO },
     [SET_PAGE_REMOTE] = { TR_settings_page_remote, CUI_ICON_SERVER },   /* batch 9: views/remoteview.c */
+    [SET_PAGE_ENVS] = { TR_settings_page_envs, CUI_ICON_SERVER },       /* views/envview.c: the environments this computer reaches */
 };
 
 /* the left column: each entry its pages (-1 ends), as tabs or one after another; `tab` the page a tab names
@@ -148,7 +149,7 @@ static const struct { int title; const char *icon; bool tabs; int pages[NAV_MAX_
     { TR_settings_page_terminal, CUI_ICON_SQUARE_TERMINAL, false, { SET_PAGE_TERMINAL, -1 } },
     { TR_settings_page_skills_mcp, CUI_ICON_LAYERS, true, { SET_PAGE_SKILLS, SET_PAGE_MCP, -1 } },
     { TR_settings_page_git, CUI_ICON_GIT_BRANCH, false, { SET_PAGE_GIT, SET_PAGE_STORAGE, -1 } },
-    { TR_settings_page_remote, CUI_ICON_SERVER, false, { SET_PAGE_REMOTE, -1 } },
+    { TR_settings_page_remote, CUI_ICON_SERVER, true, { SET_PAGE_REMOTE, SET_PAGE_ENVS, -1 } },
     { TR_settings_page_keys, CUI_ICON_KEYBOARD, false, { SET_PAGE_KEYS, -1 } },
     { TR_settings_page_about, CUI_ICON_INFO, false, { SET_PAGE_ABOUT, -1 } },
 };
@@ -170,7 +171,7 @@ static int nav_of(int page) {
 static int page_title(int page) {   /* (12-10: with bots off the Roles page is the roles') */
     return page == SET_PAGE_ROLES && !ui_bots_on() ? TR_settings_page_roles_plain : PAGES[page].title;
 }
-static int tab_title(int page) { return page == SET_PAGE_AGENTS ? TR_settings_tab_clis : page_title(page); }
+static int tab_title(int page) { return page == SET_PAGE_AGENTS ? TR_settings_tab_clis : page == SET_PAGE_REMOTE ? TR_settings_tab_remote_host : page_title(page); }
 
 static struct {
     bool open;
@@ -1389,6 +1390,7 @@ static void page_body(cui_ctx *ui, int page) {
     else if (page == SET_PAGE_MCP) ui_mcp_page(ui);
     else if (page == SET_PAGE_ABOUT) about_page(ui);
     else if (page == SET_PAGE_REMOTE) ui_remote_page(ui);
+    else if (page == SET_PAGE_ENVS) ui_envs_page(ui);
 }
 
 /* a tabbed entry's tabs, under the breadcrumb and outside the body's scroll (always seen) */

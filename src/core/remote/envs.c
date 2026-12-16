@@ -163,6 +163,12 @@ static void plat_work(void *u) {
     free(d); free(dir); free(path);
 }
 static void plat_after(void *u, bool ran) { (void)ran; plat_job *j = u; free(j->text); free(j); }
+static void plat_gone_work(void *u) {   /* a platform forgotten: its file */
+    plat_job *j = u;
+    char *d = yc_data_dir(), *path = yc_printf("%s/remote/platforms/%s.json", d, j->id);
+    yc_fs_remove(path, NULL);
+    free(d); free(path);
+}
 
 void yc_envs_emit(void) {
     load();
@@ -396,6 +402,22 @@ void yc_envs_command(int op, const char *s1, const char *s2, const char *s3) {
         j->text = yc_strdup(s1);
         yc_task_opts o = { .lane = YC_LANE_IO, .prio = YC_PRIO_VISIBLE, .flags = YC_TASK_KEEP, .serial = "envs" };
         yc_sched(&o, plat_work, plat_after, j);
+        yc_envs_emit();
+    } else if (op == YC_ENV_PLATFORM_DELETE && s1) {
+        int k = 0;
+        while (k < nplats && strcmp(plats[k].id, s1)) k++;
+        if (k == nplats) return;
+        char pre[24];
+        yc_snprintf(pre, sizeof pre, "npf:%s:", plats[k].id);
+        for (int i = 0; i < nenvs; i++) if (!strncmp(envs[i].route, pre, strlen(pre))) { yc_toast(YC_T("core-platform-in-use"), 2); return; }
+        plat_job *j = calloc(1, sizeof *j);
+        if (!j) abort();
+        yc_snprintf(j->id, sizeof j->id, "%s", plats[k].id);
+        free(plats[k].text);
+        memmove(&plats[k], &plats[k + 1], sizeof plats[0] * (size_t)(nplats - k - 1));
+        nplats--;
+        yc_task_opts o = { .lane = YC_LANE_IO, .prio = YC_PRIO_VISIBLE, .flags = YC_TASK_KEEP, .serial = "envs" };
+        yc_sched(&o, plat_gone_work, plat_after, j);
         yc_envs_emit();
     } else if (op == YC_ENV_SEEN && s1) {
         env *e = find(s1);

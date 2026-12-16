@@ -142,7 +142,9 @@ static void list_dialog(cui_ctx *ui) {
                 cui_push_id_int(ui, i);
                 char meta[256], when[32] = "";
                 if (e->last_at) { struct tm tm; time_t t = (time_t)e->last_at; yc_localtime(t, &tm); strftime(when, sizeof when, "%Y-%m-%d %H:%M", &tm); }
-                yc_snprintf(meta, sizeof meta, "%s%s%s", e->route, when[0] ? " \xc2\xb7 " : "", when);
+                char kind[160], addr[300];
+                ui_env_route_text(e, kind, sizeof kind, addr, sizeof addr);   /* (never the route itself: a direct one holds its key) */
+                yc_snprintf(meta, sizeof meta, "%s \xc2\xb7 %s%s%s", kind, addr, when[0] ? " \xc2\xb7 " : "", when);
                 kit_separator(ui);
                 cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER, .pad_y = 2) {
                     cui_column(ui, .width = CUI_FILL, .gap = 1) {
@@ -363,3 +365,101 @@ void ui_env_menu(cui_ctx *ui, const char *id, cui_rect anchor) {
     }
 }
 
+
+/* ---- the settings page "Devices & remote" › "Connections" (its second tab): the environments this computer reaches
+ * and the platforms it keeps, managed: switch, rename, remove; a platform no environment is on forgotten. Both are this
+ * computer's (its core's environments.json and remote/platforms/), the same whichever environment is current. ---- */
+static struct {
+    char editing[24];          /* the environment being renamed, "" none */
+    char name[128];
+    bool focus;
+    char removing[24];         /* the environment asked about, "" none */
+    bool remove_open;
+} MG;
+
+void ui_envs_test(const char *rename_id, const char *name, const char *remove_id) {   /* (self test) */
+    if (rename_id) { yc_snprintf(MG.editing, sizeof MG.editing, "%s", rename_id); yc_snprintf(MG.name, sizeof MG.name, "%s", name ? name : ""); }
+    if (remove_id) { yc_snprintf(MG.removing, sizeof MG.removing, "%s", remove_id); MG.remove_open = true; }
+}
+
+static void env_row(cui_ctx *ui, const struct ui_env *e) {
+    char kind[160], addr[300], when[32] = "", desc[600];
+    ui_env_route_text(e, kind, sizeof kind, addr, sizeof addr);
+    if (e->last_at) { struct tm tm; yc_localtime((time_t)e->last_at, &tm); strftime(when, sizeof when, "%Y-%m-%d %H:%M", &tm); }
+    if (when[0]) TRF(desc, sizeof desc, env_manage_desc, TS("kind", kind), TS("addr", addr), TS("when", when));
+    else TRF(desc, sizeof desc, env_manage_desc_never, TS("kind", kind), TS("addr", addr));
+    bool current = !strcmp(M.env, e->id);
+    if (!strcmp(MG.editing, e->id)) {
+        kit_setting_begin_ex(ui, "env", e->name, &(kit_setting_opts){ .description = desc });
+        int f = 0;
+        cui_box(ui, .width = CUI_PX(220)) { f = kit_input(ui, "env-name", MG.name, sizeof MG.name, .framed = true, .autofocus = MG.focus, .placeholder = TR(env_manage_name_hint)); }
+        MG.focus = false;
+        if (kit_button(ui, "env-name-no", TR(common_cancel), KIT_BUTTON_NEUTRAL, true)) MG.editing[0] = 0;
+        if ((kit_button(ui, "env-name-ok", TR(env_manage_save), KIT_BUTTON_PRIMARY, MG.name[0] != 0) || ((f & CUI_SUBMITTED) && MG.name[0]))) {
+            ui_env_rename(e->id, MG.name);
+            MG.editing[0] = 0;
+        }
+        kit_setting_end(ui);
+        return;
+    }
+    kit_setting_begin_ex(ui, "env", e->name, &(kit_setting_opts){ .description = desc });
+    if (current) kit_text(ui, TR(env_current), .small = true, .tone = KIT_TONE_DIM);
+    else if (kit_link(ui, "env-go", TR(env_switch))) ui_env_switch_soon(e->id);
+    if (kit_link(ui, "env-rename", TR(env_manage_rename))) {
+        yc_snprintf(MG.editing, sizeof MG.editing, "%s", e->id);
+        yc_snprintf(MG.name, sizeof MG.name, "%s", e->name);
+        MG.focus = true;
+    }
+    if (kit_link(ui, "env-remove", TR(env_remove))) { yc_snprintf(MG.removing, sizeof MG.removing, "%s", e->id); MG.remove_open = true; }
+    kit_setting_end(ui);
+}
+
+void ui_envs_page(cui_ctx *ui) {
+    kit_section(ui, TR(env_manage_title)) {
+        kit_section_note(ui, TR(env_manage_note));
+        kit_setting_begin_ex(ui, "env-here", TR(env_this_computer), &(kit_setting_opts){ .description = TR(env_manage_here_desc) });
+        if (!M.env[0]) kit_text(ui, TR(env_current), .small = true, .tone = KIT_TONE_DIM);
+        else if (kit_link(ui, "env-here-go", TR(env_switch))) ui_env_switch_soon(NULL);
+        kit_setting_end(ui);
+        if (!M.nenvs) kit_setting_empty(ui, TR(env_manage_none));
+        for (int i = 0; i < M.nenvs; i++) {   /* (YC_ENVS 64 at most) */
+            cui_push_id_int(ui, i);
+            env_row(ui, &M.envs[i]);
+            cui_pop_id(ui);
+        }
+        kit_setting_begin_ex(ui, "env-add", TR(env_manage_add), &(kit_setting_opts){ .description = TR(env_manage_add_desc) });
+        if (kit_button(ui, "env-add-go", TR(env_connect_new), KIT_BUTTON_NEUTRAL, true)) { ui_settings_close(); ui_env_open_connect(); }   /* (its dialog is the window's) */
+        kit_setting_end(ui);
+    }
+    kit_section(ui, TR(env_platforms_title)) {
+        kit_section_note(ui, TR(env_platforms_note));
+        if (!M.nplatforms) kit_setting_empty(ui, TR(env_platforms_none));
+        for (int i = 0; i < M.nplatforms; i++) {   /* (YC_PLATFORMS 8 at most) */
+            const struct ui_platform *p = &M.platforms[i];
+            int users = ui_env_platform_users(p->id);
+            char fp[24], desc[300];
+            if (strlen(p->id) == 16) yc_snprintf(fp, sizeof fp, "%.4s-%.4s-%.4s-%.4s", p->id, p->id + 4, p->id + 8, p->id + 12);
+            else yc_snprintf(fp, sizeof fp, "%s", p->id);
+            TRF(desc, sizeof desc, env_platform_desc, TS("fp", fp), TN("n", users));
+            cui_push_id_int(ui, i);
+            kit_setting_begin_ex(ui, "plat", p->name[0] ? p->name : fp, &(kit_setting_opts){ .description = desc });
+            if (users) kit_text(ui, TR(env_platform_in_use), .small = true, .tone = KIT_TONE_DIM);
+            else if (kit_link(ui, "plat-forget", TR(env_platform_forget))) ui_env_platform_forget(p->id);
+            kit_setting_end(ui);
+            cui_pop_id(ui);
+        }
+    }
+    const struct ui_env *rm = MG.removing[0] ? ui_env_find(MG.removing) : NULL;
+    if (MG.remove_open && !rm) MG.remove_open = false;
+    if (rm) {
+        char title[300];
+        TRF(title, sizeof title, env_remove_title, TS("name", rm->name));
+        kit_dialog(ui, title, &MG.remove_open, .width = 420, .description = !strcmp(M.env, rm->id) ? TR(env_remove_desc_current) : TR(env_remove_desc)) {
+            kit_dialog_footer(ui) {
+                if (kit_button(ui, "env-remove-no", TR(common_cancel), KIT_BUTTON_NEUTRAL, true)) MG.remove_open = false;
+                if (kit_button(ui, "env-remove-yes", TR(env_remove), KIT_BUTTON_DANGER, true)) { ui_env_remove(rm->id); MG.remove_open = false; }
+            }
+        }
+        if (!MG.remove_open) MG.removing[0] = 0;
+    }
+}

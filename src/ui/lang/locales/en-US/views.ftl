@@ -182,3 +182,33 @@ env-q-why-silent = the relay went quiet while in use
 env-q-why-loss = many packets sent again
 env-q-udp-row = UDP
 env-q-udp-again = given up at { $at }, tried again in { $min } min
+
+## the settings page "Devices & remote" › "Connections" (views/envview.c)
+env-kind-ssh = SSH
+env-kind-direct = Direct
+env-kind-platform = Platform
+env-host-number = host { $number }
+env-manage-title = Environments this computer reaches
+env-manage-note = Kept on this computer. Removing one forgets it here (its saved window layout and display cache too); the machine itself and its folders are not touched.
+env-manage-here-desc = The machine this window runs on
+env-manage-none = No remote environment yet
+env-manage-desc = { $kind } · { $addr } · last connected { $when }
+env-manage-desc-never = { $kind } · { $addr } · never connected
+env-manage-rename = Rename
+env-manage-save = Save
+env-manage-name-hint = Its name
+env-manage-add = Add an environment
+env-manage-add-desc = Over SSH, directly, or a host on a platform
+env-remove-title = Remove “{ $name }”?
+env-remove-desc = This computer forgets it: its saved window layout and display cache go too. The machine itself is not touched; add it again to reach it.
+env-remove-desc-current = It is the current environment: the window goes back to this computer first. This computer forgets it, its saved window layout and display cache too; the machine itself is not touched.
+env-platforms-title = Platforms
+env-platforms-note = The platforms this computer keeps to reach hosts on them. One no environment is on can be forgotten.
+env-platforms-none = No platform kept
+env-platform-desc = Fingerprint { $fp } · { $n ->
+    [0] no environment on it
+    [one] 1 environment on it
+   *[other] { $n } environments on it
+}
+env-platform-in-use = In use
+env-platform-forget = Forget

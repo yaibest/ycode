@@ -35,6 +35,7 @@ core-link-rate = Too many browser logins from here: wait a few minutes.
 core-claim-bad = That is not a claim code: twelve letters and digits, XXXX-XXXX-XXXX, from the platform's Add a computer page.
 core-claim-sent = Claiming: the platform answers in a moment.
 core-envs-full = There are 64 environments already: remove one first.
+core-platform-in-use = An environment is still on this platform: remove it first.
 core-linger = This machine may end YCode and its agents when you log out: run "loginctl enable-linger { $a }" there once to keep them.
 core-answered-elsewhere = This request was already answered on another device ({ $a }).
 core-platform-bad = That is not a platform's config or link.

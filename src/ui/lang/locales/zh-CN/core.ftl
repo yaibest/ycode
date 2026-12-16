@@ -34,6 +34,7 @@ core-link-rate = 从这里发起的浏览器登录太多了：等几分钟。
 core-claim-bad = 这不是认领码：12 个字母和数字，形如 XXXX-XXXX-XXXX，来自平台网页的“添加电脑”。
 core-claim-sent = 正在认领，平台马上回复。
 core-envs-full = 已经有 64 个环境了，先删掉一个。
+core-platform-in-use = 还有环境在用这个平台，先删除那个环境。
 core-linger = 退出登录时，这台机器可能会结束 YCode 和它的 agent：在那边执行一次 "loginctl enable-linger { $a }" 就能留住它们。
 core-answered-elsewhere = 这个请求已经在另一台设备上答复了（{ $a }）。
 core-platform-bad = 这不是平台的配置或链接。

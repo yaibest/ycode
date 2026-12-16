@@ -211,6 +211,14 @@ if grep -q "selftest: settings stored=13 rows=17 found=4 sticky=0 lang=en-US sho
    && grep -q "selftest: passed" <<<"$out$out2" && ! grep -q Sanitizer <<<"$out$out2"
 then echo "ok    settings window"
 else echo "FAIL  settings window"; grep "selftest: settings\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out$out2" | head -5; keep_out $LINENO; fail=1; fi
+# "Devices & remote" › "Connections" (views/envview.c): 40 environments in a small window, the direct one shown
+# without its key, one renamed and one removed, kept by the core (shots envs-page, envs-rename, envs-remove)
+out=$(env YCODE_WINDOW=900x700 YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_ENVMANAGE=1 "$BIN" 2>&1)
+if grep -q "selftest: envmanage direct kind=Direct addr=192.168.1.20:47391$" <<<"$out" && grep -q "selftest: envmanage listed=40 leaked=0" <<<"$out" \
+   && grep -q "selftest: envmanage renamed=1 removed=1 left=39" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    settings: the environments managed (renamed, removed; a direct key not shown)"
+else echo "FAIL  settings: the environments managed"; grep "selftest: envmanage\|Sanitizer\|ERROR\|timeout at step\|Assertion failed" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 # the interface's size (PREF_UI_ZOOM): 110 % (fewer points, more pixels a point, the pointer divided), a key's step
 # to 120 %, 150 % in a small window (it grows to the zoomed minimum), back to 100 % (shots zoom-*)
 out=$(env YCODE_WINDOW=900x620 YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \

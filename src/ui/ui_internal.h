@@ -271,6 +271,8 @@ size_t ui_drain_most(void);                      /* main.c: the most core events
 double ui_frame_slowest(bool reset);             /* main.c: the longest frame build (seconds) since the last reset */
 void ui_session_restore(const char *json);       /* EV_UI_STATE */
 void ui_remote_page(cui_ctx *ui);                 /* views/remoteview.c (batch 9): the settings page "Devices & remote" */
+void ui_envs_page(cui_ctx *ui);                   /* views/envview.c: "Devices & remote" › "Connections": the environments and platforms this computer keeps, managed */
+void ui_envs_test(const char *rename_id, const char *name, const char *remove_id);   /* (self test) */
 /* views/platfield.c: the platform's field; the config to use when one was chosen this frame (borrowed: used at once),
  * else NULL. offer_official: with nothing typed, the build's official platform offered */
 const char *ui_platform_field(cui_ctx *ui, const char *id, char *buf, size_t cap, bool offer_official);

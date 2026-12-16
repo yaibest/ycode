@@ -431,7 +431,7 @@ enum { YC_CAP_COMPACT = 1, YC_CAP_ZSTD = 2, YC_CAP_UPLOAD = 4 };   /* UPLOAD: it
 #define YC_UPLOAD_BYTES ((size_t)160 << 20)   /* their bytes; past them the oldest go */
 #define YC_UPLOAD_WAIT 60                  /* seconds a command waits with no bytes of its upload coming: then it fails, said */
 #define YC_UPLOAD_HELD ((size_t)32 << 20)    /* a waiting connection's later frames kept meanwhile; past them it is closed */   /* this build's */
-enum { YC_ENV_SET = 1, YC_ENV_DELETE, YC_ENV_SEEN, YC_ENV_PLATFORM, YC_ENV_CACHE, YC_ENV_CACHE_GET, YC_ENV_BACKUP, YC_ENV_BACKUPS_GET };   /* CACHE: s1 its id, blob its display
+enum { YC_ENV_SET = 1, YC_ENV_DELETE, YC_ENV_SEEN, YC_ENV_PLATFORM, YC_ENV_CACHE, YC_ENV_CACHE_GET, YC_ENV_BACKUP, YC_ENV_BACKUPS_GET, YC_ENV_PLATFORM_DELETE };   /* PLATFORM_DELETE: s1 a kept platform's id, forgotten (refused while an environment is on it) */   /* CACHE: s1 its id, blob its display
                                                                                                     * cache (frames; empty: cleared); CACHE_GET: EV_ENV_CACHE; BACKUP: s1 its id, s2 the folder there,
                                                                                                     * s3 the file in it, blob the unsaved text, i2 its base hash (i3 1: removed): this computer's copy of
                                                                                                     * a backup the window sent that environment; BACKUPS_GET s1: each as EV_ENV_BACKUP */
