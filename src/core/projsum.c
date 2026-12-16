@@ -20,35 +20,57 @@ static bool to_review(const yc_thread *t) {
     return t->turn > 0 && t->turn > t->seen_turn && !running(t) && t->status != TH_ERROR && t->pending == 0;
 }
 
+/* when a listed thread's line says: a running one's turn started (12-16: the card counts the time since), else when it was
+ * last updated (a turn ended: the card says how long ago). Unix seconds */
+static int64_t line_time(const yc_thread *t, char kind) {
+    if (kind == 'u' && t->turn_started_ms > 0) return t->turn_started_ms / 1000;
+    return t->updated;
+}
+
 static void count(yc_project *p) {
     int run = 0, wait = 0, review = 0, err = 0;
-    const yc_thread *list[YC_DOCK_ASKS];
+    const yc_thread *list[4 * YC_DOCK_ASKS];
+    char kinds[4 * YC_DOCK_ASKS];
     int nlist = 0;
-    /* (12-11) the stopped ones first, then the waiting ones, the oldest first (least recently updated), then the ones to
-     * review: the order a switch to the project goes by (ui/actions.c ui_project_focus) */
-    for (int pass = 0; pass < 3; pass++)
+    /* (12-11) the stopped ones first, then the waiting ones, the oldest first (least recently updated), then (12-16) the
+     * running ones, the latest started first, then the ones to review, the latest first; YC_DOCK_ASKS of each at most */
+    static const char pass_kind[4] = { 'e', 'w', 'u', 'r' };
+    for (int pass = 0; pass < 4; pass++) {
+        int from = nlist;
         for (const yc_thread *t = CORE.threads; t; t = t->next) {
             if (t->project != p->id || !counted(t)) continue;
-            bool w = t->pending > 0, e = !w && t->status == TH_ERROR, r = to_review(t);
+            bool w = t->pending > 0, e = !w && t->status == TH_ERROR, u = running(t) && !w, r = to_review(t);
             if (pass == 0) {
-                run += running(t) && !w;
+                run += u;
                 wait += w ? t->pending : 0;
                 review += r;
                 err += e;
             }
-            if (!(pass == 0 ? e : pass == 1 ? w : r) || nlist == YC_DOCK_ASKS) continue;
-            int at = nlist;   /* by updated, oldest first, among its pass's */
-            while (at > 0 && pass == 1 && list[at - 1]->pending > 0 && list[at - 1]->updated > t->updated) { list[at] = list[at - 1]; at--; }
+            if (!(pass == 0 ? e : pass == 1 ? w : pass == 2 ? u && !e : r)) continue;   /* (stopped, with a background task left: listed once) */
+            /* in its pass's order: waiting, the oldest first; running and to review, the latest first. Full: one later in
+             * that order is left out, an earlier one takes the last place */
+            int64_t tt = line_time(t, pass_kind[pass]);
+            int at = nlist;
+            while (at > from) {
+                const yc_thread *o = list[at - 1];
+                int64_t ot = line_time(o, pass_kind[pass]);
+                bool before = pass == 1 ? tt < ot : pass >= 2 ? tt > ot : false;
+                if (!before) break;
+                at--;
+            }
+            if (nlist - from == YC_DOCK_ASKS) { if (at == nlist) continue; nlist--; }
+            memmove(&list[at + 1], &list[at], sizeof list[0] * (size_t)(nlist - at));
             list[at] = t;
             nlist++;
         }
+        for (int k = from; k < nlist; k++) kinds[k] = pass_kind[pass];
+    }
     yc_buf b = { 0 };
     for (int i = 0; i < nlist; i++) {
         const char *title = list[i]->title ? list[i]->title : "";
         size_t n = yc_utf8_cut(title, strlen(title), YC_DOCK_TITLE);
-        char head[48];
-        char kind = list[i]->pending > 0 ? 'w' : list[i]->status == TH_ERROR ? 'e' : 'r';
-        int hn = yc_snprintf(head, sizeof head, "%lld\t%c\t", (long long)list[i]->id, kind);
+        char head[64];
+        int hn = yc_snprintf(head, sizeof head, "%lld\t%c\t%lld\t", (long long)list[i]->id, kinds[i], (long long)line_time(list[i], kinds[i]));
         yc_buf_append(&b, head, (size_t)hn);
         for (size_t k = 0; k < n; k++) {   /* one line: no tab or newline of its own */
             char c = title[k] == '\t' || title[k] == '\n' || title[k] == '\r' ? ' ' : title[k];

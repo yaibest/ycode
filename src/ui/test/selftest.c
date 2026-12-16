@@ -10417,7 +10417,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             }
             if (phase == 17) {   /* the workbench's bottom Dock: the handle, rested on: open */
                 static float hx, hy;
-                static int hstep;
+                static int hstep, card_place;
                 int tiles_n; float dock_w; bool handle;
                 if (hstep == 0) {
                     ui_pref_set(PREF_LAYOUT, LAYOUT_BENCH);
@@ -10426,12 +10426,30 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                      * (the core sends none for them: nothing changes in them), for the shot dock-bottom (its tiles and the handle):
                      * running and waiting, running and to review, to review, running, an error and not seen, not seen */
                     static const int mix[][5] = { { 1, 2, 1, 0, 0 }, { 1, 0, 1, 0, 0 }, { 0, 0, 1, 0, 0 }, { 1, 0, 0, 0, 0 }, { 0, 0, 0, 1, 1 }, { 0, 0, 0, 0, 1 } };
-                    int k = 0;
+                    int k = 0, place = 0;
                     for (int i = 0; i < M.nprojects && k < 6; i++) {
                         ui_project *pr = &M.projects[i];
-                        if (pr->bot || !pr->path || !strstr(pr->path, "/dock-")) continue;
+                        if (pr->bot) continue;
+                        if (!pr->path || !strstr(pr->path, "/dock-")) { place++; continue; }
                         pr->sum_running = mix[k][0]; pr->sum_waiting = mix[k][1]; pr->sum_review = mix[k][2] + mix[k][4]; pr->sum_error = mix[k][3];
-                        k++;
+                        if (k == 0) {   /* 12-16: its card's groups, in the summary's lines (msg.h EV_PROJECT_SUMMARY); the shot dock-bottom-over */
+                            long long now = (long long)time(NULL);
+                            free(pr->sum_list);
+                            yc_buf b = { 0 };
+                            char line[200];
+                            static const char *const titles[] = { "\xe8\xbf\x90\xe8\xa1\x8c make test", "Allow a write to docs/ui.md",
+                                                                  "\xe4\xbc\x98\xe5\x8c\x96\xe9\xa1\xb9\xe7\x9b\xae Dock \xe6\x82\xac\xe5\x81\x9c\xe5\x8a\xa8\xe6\x95\x88",   /* (优化项目 Dock 悬停动效) */
+                                                                  "A title long enough that it does not fit in the card and fades out at its end" };
+                            for (int r = 0; r < 12; r++) {   /* 2 waiting, 5 running, 5 done: past the room in a small window, they scroll */
+                                char kind = r < 2 ? 'w' : r < 7 ? 'u' : 'r';
+                                int n = yc_snprintf(line, sizeof line, "%d\t%c\t%lld\t%s\n", 900001 + r, kind, now - 60 * (r + 1) - 25, titles[r < 2 ? r : r < 7 ? 2 : 3]);
+                                yc_buf_append(&b, line, (size_t)n);
+                            }
+                            pr->sum_list = yc_buf_take(&b);
+                            pr->sum_running = 5; pr->sum_review = 5;
+                            card_place = place;
+                        }
+                        k++; place++;
                     }
                     at = yc_now(); hstep = 1; break;
                 }
@@ -10457,6 +10475,8 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                     ui_dock_test_build_ms();
                     cui_rect dr = ui_dock_test_rect();
                     hx = dr.x + dr.w / 2; hy = dr.y + dr.h / 2;   /* onto the Dock's middle */
+                    float cs[256];   /* (12-16: onto the tile whose card lists threads) */
+                    if (ui_dock_test_slots(cs, 256) > card_place) hx = cs[card_place];
                     cui_input_mouse_move(ui, hx, hy);
                     at = yc_now(); hstep = 3; break;
                 }
@@ -10466,10 +10486,25 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                     /* (the card after resting CARD_DELAY: under load, 6 groups at once, the 0.8 s were not always frames enough
                      * on Windows and macOS; up to 3 s for it) */
                     if (!ui_dock_test_bottom_card() && yc_now() - at < 3.0) break;
+                    static double card_at;   /* 12-16: come in all the way before the shot (it fades in) */
+                    if (ui_dock_test_bottom_card() && !card_at) card_at = yc_now();
+                    if (card_at && yc_now() - card_at < 0.4) break;
                     build_ms = ui_dock_test_build_ms();
                     bottom_kept = ui_dock_test_bottom(&tiles_n, &dock_w, &handle);   /* on the Dock: still open */
                     bottom_card = ui_dock_test_bottom_card();   /* resting on a tile: its card over it */
                     shot("dock-bottom-over");
+                    at = yc_now(); hstep = 39; break;
+                }
+                if (hstep == 39) {   /* (12-16: back onto the Dock's middle, off the tile with the listed card: the menu's pick
+                                      * below changes its tile, and dock-00's picture is looked at later) */
+                    static bool moved;
+                    if (S.shot_pending) break;
+                    cui_rect dr = ui_dock_test_rect();
+                    hx = dr.x + dr.w / 2;
+                    cui_input_mouse_move(ui, hx, hy);
+                    if (!moved) { moved = true; at = yc_now(); break; }   /* (hovered there for a while before the click) */
+                    if (yc_now() - at < 0.4) break;
+                    moved = false;
                     cui_input_mouse_button(ui, CUI_MOUSE_RIGHT, true);   /* 12-10: a tile's menu, the Dock staying */
                     at = yc_now(); hstep = 30; break;
                 }

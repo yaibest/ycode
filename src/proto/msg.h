@@ -118,8 +118,10 @@ enum {
                           review (12-11: a turn ended that the person has not looked at, with or without changes; not running, not
                           stopped on an error, not waiting), seq threads stopped on an error (a sub-agent's and a driven thread's not
                           counted); ver up by one each time one of them changes; blob the threads stopped on an error, then waiting
-                          (oldest first), then to review, at most YC_DOCK_ASKS, a line each "thread \t e|w|r \t title" (the title cut
-                          at YC_DOCK_TITLE bytes); sent when they change (once a turn of the core's loop at most), and for each
+                          (oldest first), then (12-16) running (the latest started first), then to review (the latest first),
+                          YC_DOCK_ASKS of each at most, a line each "thread \t e|w|u|r \t time \t title" (time: Unix seconds, a
+                          running one's turn's start, else when it was last updated; the title cut at YC_DOCK_TITLE bytes); sent
+                          when they change (once a turn of the core's loop at most), and for each
                           project at start */
     EV_KINDS           /* not a kind: the count, for proto/route.c's table */
 };
@@ -338,7 +340,7 @@ enum { YC_WT_RETRY = 1, YC_WT_IN_PROJECT = 2, YC_WT_RECREATE = 3, YC_WT_APPLY = 
  * otherwise, gone with the agent's process (stopped, rewound, switched, quit, crashed) */
 enum { YC_BG_END_LEFT, YC_BG_END_DONE, YC_BG_END_FAILED, YC_BG_END_TIMEOUT, YC_BG_END_STOPPED, YC_BG_END_AGENT, YC_BG_END_KILLED,
        YC_BG_END_GONE };
-#define YC_DOCK_ASKS 5      /* EV_PROJECT_SUMMARY's threads waiting, stopped on an error or to review, listed; past them, counted only */
+#define YC_DOCK_ASKS 5      /* EV_PROJECT_SUMMARY's threads stopped on an error, waiting, running, to review: this many of each listed; past them, counted only */
 #define YC_DOCK_TITLE 80    /* ...their titles cut at this many bytes (whole characters) */
 #define YC_SUBAGENTS 16     /* EV_SUMMARY's sub-agents of a turn; past them, not listed (their rows are still there) */
 #define YC_ASK_DETAIL 400   /* EV_SUMMARY s3: the rest of a long command is cut (the thread has it whole) */

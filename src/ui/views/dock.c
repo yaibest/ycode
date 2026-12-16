@@ -14,6 +14,7 @@
 #include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #define RAIL_W 52.0f        /* the rail's column */
 #define RAIL_ROW 46.0f      /* a tile's row in it */
@@ -187,22 +188,6 @@ void ui_dock_open(int64_t project) {
     ui_open_project(project);
 }
 
-/* the hover card's second line: "1 waiting · 2 running", or that nothing goes on */
-static void summary_line(const ui_project *p, char *out, size_t cap) {
-    char part[64];
-    size_t n = 0;
-    out[0] = 0;
-    struct { int v; int id; } parts[] = { { p->sum_error, TR_dock_errors_count }, { p->sum_waiting, TR_threads_waiting_count },
-                                          { p->sum_review, TR_threads_review_count }, { p->sum_running, TR_sidebar_running } };
-    for (size_t i = 0; i < sizeof parts / sizeof parts[0]; i++) {
-        if (!parts[i].v) continue;
-        yc_tr_fmt(part, sizeof part, parts[i].id, 1, (const yc_targ[]){ TN("n", parts[i].v) });
-        n += (size_t)yc_snprintf(out + n, n < cap ? cap - n : 0, "%s%s", n ? " \xc2\xb7 " : "", part);
-        if (n >= cap) break;
-    }
-    if (!out[0]) yc_snprintf(out, cap, "%s", TR(dock_nothing));
-}
-
 /* a tile's menu (right click, the rail's and the bottom Dock's): a thread, its picture or name, removed from the list.
  * What was picked: nothing, an item, or one that opened a dialog (the bottom Dock stays while it is up) */
 enum { TILE_PICK_NONE, TILE_PICK_ITEM, TILE_PICK_DIALOG };
@@ -226,36 +211,196 @@ static int tile_menu(cui_ctx *ui, const ui_project *mp) {
 }
 
 /* the hover card: the project's name, what its threads are at, the ones failed, waiting or to review (a click goes there) */
-static bool card_body(cui_ctx *ui, const ui_project *p) {   /* true: a thread in it picked (gone to) */
-    char line[256];
-    kit_text(ui, p->name ? p->name : "", .medium = true, .fill = true, .nowrap = true);
-    summary_line(p, line, sizeof line);
-    kit_text(ui, line, .small = true, .tone = KIT_TONE_DIM, .fill = true);
-    if (!p->sum_list) return false;
-    bool picked = false;
-    cui_gap(ui, 4);
-    const char *s = p->sum_list;
-    for (int k = 0; *s && k < YC_DOCK_ASKS; k++) {
-        const char *e = strchr(s, '\n');
-        size_t len = e ? (size_t)(e - s) : strlen(s);
-        long long th = 0;
-        char kind = 0;
-        if (sscanf(s, "%lld\t%c\t", &th, &kind) == 2) {
-            const char *title = memchr(s, '\t', len);
-            title = title ? memchr(title + 1, '\t', len - (size_t)(title + 1 - s)) : NULL;
-            char name[YC_DOCK_TITLE + 8];
-            size_t tl = title ? len - (size_t)(title + 1 - s) : 0;
-            yc_snprintf(name, sizeof name, "%.*s", (int)tl, title ? title + 1 : "");
-            cui_push_id_int(ui, (int)th);
-            const char *icon = kind == 'w' ? CUI_ICON_MESSAGE_SQUARE : kind == 'e' ? CUI_ICON_CIRCLE_ALERT : CUI_ICON_CIRCLE_CHECK;
-            if (kit_menu_item(ui, name[0] ? name : TR(common_thread), .icon = icon, .danger = kind == 'e')) {
-                ui_select_thread(th);
-                picked = true;
-            }
-            cui_pop_id(ui);
-        }
-        s = e ? e + 1 : s + len;
+/* ---- the hover card (12-16): the project, then its threads in groups, each a row to go to ----
+ * Its tile, name and folder at the top; under them the threads stopped on an error, waiting, running (the time since its
+ * turn began, counting) and done, not looked at yet (how long ago), a group each with its count, YC_DOCK_ASKS rows at
+ * most (the core's summary lists no more; the count is all of them). The same card by the rail (at its right) and over
+ * the bottom Dock (above it) */
+
+#define CARD_W 320.0f
+#define CARD_ROW 30.0f
+#define CARD_HEAD_TILE 30.0f
+
+enum { CARD_ERROR, CARD_WAITING, CARD_RUNNING, CARD_DONE, CARD_GROUPS };
+static const char card_kind[CARD_GROUPS] = { 'e', 'w', 'u', 'r' };
+
+typedef struct { char title[YC_DOCK_TITLE + 8], right[32]; int group; bool hovered; double now; } card_row_paint;
+
+static void paint_card_row(cui_ctx *ui, cui_rect row, void *user) {
+    const card_row_paint *r = user;
+    const yc_palette *p = ui_pal();
+    kit_item_band(ui, row, false, false, r->hovered);
+    yc_color under = r->hovered ? kit_item_color(false, false, true) : p->popup_bg;
+    float x = row.x + 8, cy = row.y + row.h / 2, is = 14;
+    cui_rect ir = { x, cy - is / 2, is, is };
+    if (r->group == CARD_RUNNING) {   /* a turning arc, as the tile's corner */
+        float rr = 5.5f, a0 = 2 * 3.14159265f * (float)fmod(r->now, 1.0);
+        cui_color ac = ui_c(p->accent), track = ac;
+        track.a = (uint8_t)(track.a * 0.25f);
+        cui_vec2 c = { x + is / 2, cy };
+        cui_draw_arc(ui, c, rr, 0, 2 * 3.14159265f, 1.8f, track);
+        cui_draw_arc(ui, c, rr, a0, a0 + 1.4f * 3.14159265f, 1.8f, ac);
+    } else {
+        const char *icon = r->group == CARD_DONE ? CUI_ICON_CIRCLE_CHECK : r->group == CARD_ERROR ? CUI_ICON_CIRCLE_ALERT : CUI_ICON_MESSAGE_SQUARE;
+        yc_color c = r->group == CARD_DONE ? p->git[YC_GIT_ADDED] : r->group == CARD_ERROR ? p->error : p->warning;
+        cui_draw_icon(ui, icon, ir, is, ui_c(c));
     }
+    x += is + 10;
+    float rw = r->right[0] ? cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, r->right, -1).width : 0;
+    float right = row.x + row.w - 8 - (rw > 0 ? rw + 12 : 0);
+    if (right > x) {
+        float tw = cui_measure_text(ui, CUI_FONT_BODY, UI_FONT, r->title, -1).width;
+        cui_push_clip(ui, (cui_rect){ x, row.y, right - x, row.h });
+        cui_draw_text(ui, CUI_FONT_BODY, UI_FONT, (cui_vec2){ x, ui_text_top(ui, CUI_FONT_BODY, UI_FONT, row.y, row.h) }, ui_c(p->text), r->title, -1);
+        cui_pop_clip(ui);
+        if (tw > right - x) kit_paint_fade_edge(ui, row, right, 20, under);
+    }
+    if (rw > 0)
+        cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ row.x + row.w - 8 - rw, ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, row.y, row.h) },
+                      ui_c(p->text_dim), r->right, -1);
+}
+
+/* the card's head: its tile, its name, its folder (the home folder as "~", the middle left out when long) */
+typedef struct { kit_tile t; char name[160], path[256]; } card_head_paint;
+
+static void paint_card_head(cui_ctx *ui, cui_rect r, void *user) {
+    const card_head_paint *h = user;
+    const yc_palette *p = ui_pal();
+    float d = CARD_HEAD_TILE, cy = r.y + r.h / 2;
+    kit_tile_paint(ui, &h->t, (cui_rect){ r.x + 2, cy - d / 2, d, d });
+    float x = r.x + 2 + d + 10, w = r.x + r.w - x;
+    char fit[256];
+    ui_fit_text(ui, CUI_FONT_MEDIUM, UI_FONT, h->name, w, false, fit, sizeof fit);
+    float lh = 18, top = cy - lh - 1;
+    cui_draw_text(ui, CUI_FONT_MEDIUM, UI_FONT, (cui_vec2){ x, ui_text_top(ui, CUI_FONT_MEDIUM, UI_FONT, top, lh) }, ui_c(p->text), fit, -1);
+    ui_fit_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, h->path, w, true, fit, sizeof fit);
+    cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ x, ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, cy + 1, lh) }, ui_c(p->text_dim), fit, -1);
+}
+
+/* a group's head: its name, its count in a pill */
+typedef struct { char name[64], count[16]; } card_group_paint;
+
+static void paint_card_group(cui_ctx *ui, cui_rect r, void *user) {
+    const card_group_paint *g = user;
+    const yc_palette *p = ui_pal();
+    float x = r.x + 8;
+    float nw = cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, g->name, -1).width;
+    cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ x, ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, r.y, r.h) }, ui_c(p->text_muted), g->name, -1);
+    float cw = cui_measure_text(ui, CUI_FONT_MEDIUM, 10.5f, g->count, -1).width, pw = fmaxf(18, cw + 10), ph = 16;
+    cui_rect pill = { x + nw + 8, r.y + (r.h - ph) / 2, pw, ph };
+    cui_draw_rect(ui, pill, CUI_CORNERS(ph / 2), ui_c(p->hover));
+    cui_draw_text(ui, CUI_FONT_MEDIUM, 10.5f, (cui_vec2){ roundf(pill.x + (pw - cw) / 2), ui_text_top(ui, CUI_FONT_MEDIUM, 10.5f, pill.y, ph) }, ui_c(p->text_muted), g->count, -1);
+}
+
+/* a line of the summary's list: "thread \t kind \t time \t title" (msg.h EV_PROJECT_SUMMARY) */
+static bool card_line(const char *s, size_t len, long long *th, char *kind, long long *when, char *title, size_t cap) {
+    if (sscanf(s, "%lld\t%c\t%lld\t", th, kind, when) != 3) return false;
+    const char *t = s;
+    for (int tabs = 0; tabs < 3; tabs++) {
+        t = memchr(t, '\t', len - (size_t)(t - s));
+        if (!t) return false;
+        t++;
+    }
+    yc_snprintf(title, cap, "%.*s", (int)(len - (size_t)(t - s)), t);
+    return true;
+}
+
+static void card_time(int group, long long when, time_t now, char *out, size_t cap) {
+    out[0] = 0;
+    if (when <= 0) return;
+    long d = (long)(now - when);
+    if (d < 0) d = 0;
+    if (group == CARD_RUNNING) {   /* counting: 03:25, 1:02:07 */
+        if (d >= 3600) yc_snprintf(out, cap, "%ld:%02ld:%02ld", d / 3600, d / 60 % 60, d % 60);
+        else yc_snprintf(out, cap, "%02ld:%02ld", d / 60, d % 60);
+        return;
+    }
+    char ago[32];
+    ui_ago(when, now, ago, sizeof ago);
+    if (d < 60) yc_snprintf(out, cap, "%s", ago);   /* ("just now": no "ago" after it) */
+    else TRF(out, cap, dock_card_ago, TS("when", ago));
+}
+
+/* max_h: the most the card may be (the room on its side of the tile); the groups scroll under its head past it.
+ * True: a thread in it picked (gone to) */
+static bool card_body(cui_ctx *ui, const ui_project *p, float max_h) {
+    static const int group_name[CARD_GROUPS] = { TR_dock_card_failed, TR_dock_card_waiting, TR_dock_card_working, TR_dock_card_done };
+    int counts[CARD_GROUPS] = { p->sum_error, p->sum_waiting, p->sum_running, p->sum_review };
+    time_t now = time(NULL);
+    {
+        card_head_paint h;
+        memset(&h, 0, sizeof h);
+        tile_of(ui, p, &h.t, false, ui_c(ui_pal()->popup_bg));
+        h.t.active = false;
+        h.t.parts = 0;   /* (its letters or picture alone: what it is at is in the groups under it) */
+        h.t.fx = 0;
+        yc_snprintf(h.name, sizeof h.name, "%s", p->label && *p->label ? p->label : p->name ? p->name : "");
+        if (p->label && *p->label && p->name) yc_snprintf(h.name, sizeof h.name, "%s", p->name);
+        const char *home = getenv("HOME"), *path = p->path ? p->path : "";
+        size_t hl = home ? strlen(home) : 0;
+        if (hl > 1 && !strncmp(path, home, hl) && (path[hl] == '/' || !path[hl])) yc_snprintf(h.path, sizeof h.path, "~%s", path + hl);
+        else yc_snprintf(h.path, sizeof h.path, "%s", path);
+        ui_painted(ui, "card-head", CUI_FILL, CUI_PX(CARD_HEAD_TILE + 12), paint_card_head, &h, sizeof h);
+    }
+    bool any = false, picked = false, counting = false;
+    /* the groups: as high as they were laid out last frame (before that, as high as their rows make them), at most the
+     * room under the head */
+    float est = 0;
+    for (int g = 0; g < CARD_GROUPS; g++) {
+        if (!counts[g]) continue;
+        int rows = 0;
+        for (const char *s = p->sum_list; s && *s; s++) if ((s == p->sum_list || s[-1] == '\n') && strchr(s, '\t') && strchr(s, '\t')[1] == card_kind[g]) rows++;
+        est += 5 + 24 + rows * CARD_ROW;
+    }
+    cui_scroll_info si = cui_scroll_get(ui, "card-groups");
+    float room = fmaxf(CARD_ROW * 2, max_h - (CARD_HEAD_TILE + 12) - 2 * 10), gh = fminf(si.content_h > 0 ? si.content_h : est, room);
+    if (gh > 0)
+    cui_box(ui, .id = "card-groups", .width = CUI_FILL, .height = CUI_PX(gh), .scroll_y = true)
+    for (int g = 0; g < CARD_GROUPS; g++) {
+        if (!counts[g]) continue;
+        cui_gap(ui, 2);
+        kit_separator(ui);
+        cui_gap(ui, 2);
+        any = true;
+        cui_push_id_int(ui, g);
+        card_group_paint gp;
+        yc_snprintf(gp.name, sizeof gp.name, "%s", yc_tr(group_name[g]));
+        yc_snprintf(gp.count, sizeof gp.count, "%d", counts[g]);
+        ui_painted(ui, "card-group", CUI_FILL, CUI_PX(24), paint_card_group, &gp, sizeof gp);
+        for (const char *s = p->sum_list; s && *s;) {
+            const char *e = strchr(s, '\n');
+            size_t len = e ? (size_t)(e - s) : strlen(s);
+            card_row_paint rp;
+            memset(&rp, 0, sizeof rp);
+            long long th = 0, when = 0;
+            char kind = 0;
+            if (card_line(s, len, &th, &kind, &when, rp.title, sizeof rp.title) && kind == card_kind[g]) {
+                if (!rp.title[0]) yc_snprintf(rp.title, sizeof rp.title, "%s", TR(common_thread));
+                rp.group = g;
+                rp.now = cui_time(ui);
+                card_time(g, when, now, rp.right, sizeof rp.right);
+                counting |= g == CARD_RUNNING && when > 0;
+                cui_push_id_int(ui, (int)th);
+                rp.hovered = ui_hovering(ui, "card-row");
+                if (ui_painted(ui, "card-row", CUI_FILL, CUI_PX(CARD_ROW), paint_card_row, &rp, sizeof rp).clicked) {
+                    ui_select_thread(th);
+                    picked = true;
+                }
+                if (rp.hovered) cui_set_cursor(ui, CUI_CURSOR_HAND);
+                cui_pop_id(ui);
+            }
+            s = e ? e + 1 : s + len;
+        }
+        cui_pop_id(ui);
+    }
+    if (!any) {
+        cui_gap(ui, 2);
+        kit_separator(ui);
+        cui_box(ui, .width = CUI_FILL, .pad_x = 8, .pad_y = 6) { kit_text(ui, TR(dock_nothing), .small = true, .tone = KIT_TONE_DIM, .fill = true); }
+    }
+    /* the spinners turn and the running times count: a frame a 30th of a second while running rows show (animations on),
+     * else at the next whole second */
+    if (counting) cui_request_wakeup(ui, ui_motion_on() && cui_window_focused(ui) ? 1.0f / 30 : 1.0f - (float)fmod(cui_time(ui), 1.0));
     return picked;
 }
 
@@ -407,8 +552,9 @@ void ui_dock_rail(cui_ctx *ui) {
                     if (!card_open) cui_popover_open(ui, "dock-card");
                 } else if (hid && !card_open) cui_request_wakeup(ui, (float)(CARD_DELAY - (cui_time(ui) - R.hot_since)));
                 const ui_project *cp = model_project(R.card_for);
-                kit_popover(ui, "dock-card", .hover = true, .anchor = R.card_anchor, .placement = CUI_PLACE_RIGHT_START, .width = 260, .pad = 10, .gap = 2) {
-                    if (cp && card_body(ui, cp)) cui_popover_close(ui, "dock-card");
+                kit_popover(ui, "dock-card", .hover = true, .anchor = R.card_anchor, .placement = CUI_PLACE_RIGHT_START, .width = CARD_W, .pad = 10, .gap = 0,
+                            .max_height = cui_viewport_size(ui).y - 32) {
+                    if (cp && card_body(ui, cp, cui_viewport_size(ui).y - 32)) cui_popover_close(ui, "dock-card");
                 }
             }
             cui_row(ui, .width = CUI_FILL, .height = CUI_PX(RAIL_ROW), .justify = CUI_JUSTIFY_CENTER, .align = CUI_ALIGN_CENTER) {
@@ -902,8 +1048,9 @@ void ui_dock_layer(cui_ctx *ui) {
     } else if (hid && !card_open) cui_request_wakeup(ui, (float)(CARD_DELAY - (now - B.hot_since)));
     B.card_r = card_open ? cui_get_rect(ui, cui_make_id(ui, "dock-bottom-card")) : (cui_rect){ 0 };
     const ui_project *cp = model_project(B.card_for);
-    kit_popover(ui, "dock-bottom-card", .hover = true, .anchor = B.card_anchor, .placement = CUI_PLACE_TOP, .width = 260, .pad = 10, .gap = 2) {
-        if (cp && card_body(ui, cp)) shut = true;
+    kit_popover(ui, "dock-bottom-card", .hover = true, .anchor = B.card_anchor, .placement = CUI_PLACE_TOP, .width = CARD_W, .pad = 10, .gap = 0,
+                .max_height = fmaxf(120, B.card_anchor.y - 16)) {
+        if (cp && card_body(ui, cp, B.card_anchor.y - 16)) shut = true;
     }
     if (B.menu && B.open) B.menu_kept++;
     if (shut) { cui_popover_close(ui, "dock-bottom-card"); dock_shut(); }
