@@ -2,7 +2,17 @@
 
 设计在 [`design/remote/`](design/remote/remote.md)（[传输](design/remote/transport.md)、[平台](design/remote/platform.md)），计划是[第 9 批](plans/09-remote.md)。这里写做成了什么样、和设计不同的地方、怎么测。
 
-**进度（2026-12-14）**：第 0 步做完；第 1 步（SSH）的主线做完：bridge、`link_ssh`、窗口内切换环境、askpass、同一次 ssh 会话里装主机的构建、远程时添加项目、同时答审批。第 2 步做了：libnpf 0.9.28 vendored、主机的辅助进程、窗口的直连 link（离线直连那条路）和连接对话框的“直连”、紧凑帧、zstd、四条通道和跨通道的顺序、远程终端的信用。上传走大块通道、限速转发器下的数字还没做。第 3 步做了主线：平台（`ycode-platform`，Go，单独的仓库）、主机在平台上注册和登录账号、分享码、设备经配对链接连上、设备表、设置页。没做的列在末尾。
+**进度（2026-12-16）**：第 0 步做完；第 1 步（SSH）的主线做完：bridge、`link_ssh`、窗口内切换环境、askpass、同一次 ssh 会话里装主机的构建、远程时添加项目、同时答审批。第 2 步做完：libnpf 0.9.28 vendored（本仓库的补丁 0001–0004）、主机的辅助进程、窗口的直连 link 和连接对话框的“直连”、紧凑帧、zstd、四条通道和跨通道的顺序、远程终端的信用、上传走大块通道。第 3 步做完主线：平台（`ycode-platform`，Go，https://github.com/yaibest/ycode-platform ）、主机在平台上注册和登录账号、认领码和浏览器登录、分享码和二维码、设备经配对链接连上、设备表、设置页（“本机作为主机”和“连接的环境”两个标签）。第 4 步在平台那边做了套餐和额度、中转服务器（按套餐、地区，主机测量、账号选择）、一键安装向导、公开仓库和发版；打洞和 UDP 信令还没做。在真实网络里跑过：香港的平台和中转（ycc.yai.best）、Windows 做主机（102windev）。没做的列在末尾。
+
+**怎么用**（三种连法，都在命令面板的“连接到远程…”里）：
+
+| 连法 | 要什么 | 适合 |
+|---|---|---|
+| SSH | 对方能 `ssh` 登录（用你的 ssh 配置和密钥）；对方没有 YCode 时自动装 | 服务器、开发机 |
+| 直连 | 对方开了远程（设置 › 设备与远程 › 本机作为主机），它的地址、端口和直连密钥（那一页“复制密钥”） | 同一个局域网 |
+| 平台 | 对方在一个平台上（同一页填平台地址，在浏览器里登录或用认领码加进账号），它给的配对链接或分享码 | 不在同一个网络、在 NAT 后面 |
+
+连上以后状态栏最左边是环境的名字，旁边是连接方式和往返（悬停看详情：经 UDP 中转、WS 中转、直连或 P2P，为什么不在 UDP 上）。这台电脑连过的环境和保存的平台在“设置 › 设备与远程 › 连接的环境”里管理：切换、重命名、删除。平台和中转服务器怎么部署见下面的“部署平台和中转”。
 
 ## 分层
 
@@ -86,7 +96,7 @@
 
 ## 第 3 步：平台
 
-- **平台**：`/Volumes/WorkSpace/Projects/Idea/ycode-platform`（Go，Apache-2.0，单独的 git 仓库，还没有远端）。WSS 里的 Noise XK、型号凭证注册（9 位编号）、签名的服务器列表、呼叫和握手转发、UDP 中转和 WS 中转、最小的账号（运营者 `account add`）、分享码。没做：UDP 信令、打洞、套餐、多服务器。和 ycode 的约定在它的 `CONTRACT.md`；它的 e2e 用真的 libnpf。自建：`ycode-platform serve --data DIR --public HOST`，`config [--link]` 导出平台配置。
+- **平台**：`ycode-platform`（Go，Apache-2.0，https://github.com/yaibest/ycode-platform ，公开；本地检出在本仓库旁边的 `../ycode-platform`）。WSS 里的 Noise XK、型号凭证注册（9 位编号）、签名的服务器列表、呼叫和握手转发、UDP 中转和 WS 中转、账号和网页、控制台、分享码、套餐和额度、中转服务器。没做：UDP 信令、打洞、多个信令服务器。和 ycode 的约定在它的 `CONTRACT.md`；它的 e2e 用真的 libnpf。自建：`ycode-platform serve --data DIR --public HOST`，`config [--link]` 导出平台配置。
 - **平台配置**（`proto/platform.c`，`fuzz_platform`）：JSON 或 `ycode://platform/<base64url>`；id = 第一把根公钥的 SHA-256 前 16 位十六进制。主机存 `remote/platform.json`，设备（窗口这边的本机 core）存 `remote/platforms/<id>.json`（最多 8 个），经 `EV_ENVS` 的 s2 整份给窗口（libnpf 要根公钥和列表；UI 不读盘）。
 - **主机**：`ycode remote platform import <文件|链接>`（辅助进程重启）、`login <账号> <口令>`、`claim <认领码>`、`pair [--uses N] [--hours H] [--label T]`、`password <口令>`。辅助进程有平台时是 `NPF_ROLE_NODE`：型号凭证、`no_hosted_trust = 1`、`machine_peers = 1`、`remote_admin = off`，同时仍监听直连。账号做所有者要 libnpf 的 `by_login`（一个只设这一位的模块，`npf_register_module`：内部接口，CONTRACT.md 第 2 节）；没有所有者时分享码会被平台拒绝。辅助进程和外面说话用文件：状态写 `remote/host-status.json`（编号、在线、所有者、错误；core 每 2 s 在 IO 车道读一次，进 `RK_REMOTE`），请求放 `remote/requests/<id>.req`（分享码、配对口令），回答在 `.out`；账号在 `remote/host-account.json`，平台回答后（收下或拒绝）删掉：拒绝的不再每秒重发，错误（平台的错误键和说明）进状态，有了所有者时清掉。
 - **分享码的二维码**（2026-12-14）：设置页“分享码”有了链接后，下面一行“二维码”是同一个链接（`third_party/qrcodegen`，Nayuki 的 C 版 1.8.0，MIT；中等纠错），176 像素的 canvas 里黑块白底、四个模块的留白，不随主题变色（扫码要对比度）；编码按链接缓存一次，每帧只画（暗的模块按行合成一块）。链接是秘密：二维码跟着它，下一个码来了就换。`tests/run.sh` 的平台那一段从设置页要一个码（`YCODE_SELFTEST_REMOTEPAGE=share`），有 OpenCV 时把截图里的二维码解出来和链接比。
@@ -108,6 +118,19 @@
 - **平台这边**：`GET /.well-known/ycode-platform.json` 给出和 `ycode-platform config` 一样的配置（`Cache-Control: no-cache`）。
 - **命令行**：`ycode remote platform set <地址 | 链接 | 文件 | official> [--yes]`。地址经 core 查（没有 core 就起一个），打印名字和指纹；`changed` 时不加 `--yes` 就拒绝（退出码 2）。`import` 照旧。
 - **测试**：单元 `test_platform_address`；`fuzz_platform` 也把输入当地址解析；`tests/run.sh` 第 29 组用本机的 `http.server` 给出配置、再放一份根公钥不同的旧配置，自测 `YCODE_SELFTEST_PLATFIELD` 查找并检查警告（截图 `remote-page-platform`）；`tools/orb-e2e.sh` 的第二台电脑用 `platform set https://<平台>` 加入，先被旧配置拦下、再加 `--yes`。
+
+## 部署平台和中转（2026-12-16）
+
+平台和中转服务器的部署写在平台仓库的 [`docs/deploy.md`](https://github.com/yaibest/ycode-platform/blob/main/docs/deploy.md)（[中文](https://github.com/yaibest/ycode-platform/blob/main/docs/deploy.zh-CN.md)）。要点：
+
+- **一个程序两个角色**：`ycode-platform serve` 是平台，`ycode-platform relay` 是中转服务器（用控制台给的令牌加入平台，不存数据）。端口都是 TCP 443、UDP 3478；UDP 不通时会话走 TCP 443 上的 WS 中转。
+- **一键安装**：`curl -fsSL https://github.com/yaibest/ycode-platform/releases/latest/download/install.sh | sudo sh`。在终端上不带参数是向导（中文或英文；先列出这台机器上装了什么，再选安装平台、安装中转、更新、卸载；每项输入时检查，最后确认才改）；带参数就不问（控制台给中转的那行、`tools/orb-e2e.sh` 都这样用）；`--update` 只换程序并重启已安装的服务。下载按发布密钥签名的 `SHA256SUMS` 检查。
+- **平台的四种访问方式**：自己的域名加 Let's Encrypt（`tls-alpn-01`，公网要能到 443）、反向代理后面（`--no-tls --port 443 --listen-port 8080`；代理要转 `/sig`、`/relay`、`/node` 的 WebSocket，平台看到的是代理的地址）、自己的证书、测试用自签名（YCode 用平台链接导入，不能按地址取配置）。
+- **中转服务器**：控制台“中转服务器 › 添加”（名字、地区、哪些套餐可以用），给出含令牌的两行（Linux、Docker）；向导里可以直接贴整行。一次呼叫的中转按被计费账号的套餐挑：账号选定的，否则被呼叫的电脑测得最近的，再看空闲。
+- **Docker**：`ghcr.io/yaibest/ycode-platform`、`ghcr.io/yaibest/ycode-relay`（amd64、arm64；发版时 `X.Y.Z`、`X.Y`、`latest`，主分支 `main`）。设置走环境变量（`YCP_DOMAIN`、`YCP_PUBLIC`、`YCP_ADMIN`、`YCP_JOIN`、`YCP_CONTROL` 等）。
+- **发版**：平台仓库打 `vX.Y.Z` 标签，CI 测试后把签名的 Linux 二进制、`SHA256SUMS`、签名、`install.sh` 发到 GitHub Release，把两个镜像推到 GHCR。发布密钥在仓库的 secret `RELEASE_KEY`（本机 `~/.config/ycode-platform/release-github.pem`）。
+- **备份**：`/var/lib/ycode-platform/keys.json` 是平台的身份，丢了所有电脑和设备都要重新导入；`state.json` 是账号、设备、套餐、中转服务器。
+- **测过的**（2026-12-16，OrbStack 的两台 Ubuntu 24.04）：向导用中文装平台（自签名、管理员、注册方式）、用控制台的整行装中转并加入、向导里英文更新、`--update`、向导卸载、只带参数不问、没有终端时不问并先说缺什么。
 
 ## 真实网络里的远程（2026-12-15，ycc.yai.best）
 
@@ -229,6 +252,6 @@ Linux 上的无界面 core（计划第 0 步要先验证的）：2026-12-13 在 
 本仓库里第 0–3 步和第 5 步的显示缓存都做完了，“远程时行为不同的”表除大文件外全部做完。剩下的：
 
 - **要真机或别的系统**：两台机器在局域网里用直连模式连上、跑一轮、断网恢复；从 Mac 连一台 Linux 跑一轮真实 agent、开终端、看 diff、拔网线再插回；Windows 当客户端（`ssh.exe`、askpass 要 `.exe`）。都没跑过（限速转发器下的数字见 `docs/testing.md` 的 REMOTEBENCH）。
-- **第 4 步，在平台仓库里**：NAT 探测和打洞（`probe`、`punch_start` / `punch_result` / `punch_update` / `punch_info`、`nat_check`、`pub_proof`）、UDP 信令、套餐和额度、多服务器、官方实例。完成标准是真实 NAT 下直连比例和打洞耗时的实测，本机环回测不出来。现在会话都走平台的中转。
+- **第 4 步，在平台仓库里**：做了套餐和额度（Free 档 128 kbit/s，头 15 s 不限、之后 10 s 内降下来）、中转服务器（按套餐和地区、主机测量、账号选择）、真实部署（ycc.yai.best）、公开仓库和发版。还没做：NAT 探测和打洞（`probe`、`punch_start` / `punch_result` / `punch_update` / `punch_info`、`nat_check`、`pub_proof`）、UDP 信令、多个信令服务器。完成标准是真实 NAT 下直连比例和打洞耗时的实测，本机环回测不出来。现在平台上的会话都走中转（UDP 或 WS）。
 - **第 5 步按实测决定**：预取通道、前缀增量、预置字典。要先有“流式文字为主”的会话字节数作开和关的对比，没有收益的不做。
 - **计划里放在“之后”的**：64 MB 以上的文件按 1 MB 一块的只读 range 资源（要给文本库加按需取块的模式；现在提示“暂时还不能打开”）；设置页的设备名单还没显示 libnpf 的配对行本身。
