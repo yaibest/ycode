@@ -114,13 +114,16 @@ typedef struct kit_tile {
     int count;                 /* TILE_WAITING: the number on its badge */
     int color;                 /* its badge color, 0..YC_BADGE_COLORS-1 */
     int look;                  /* KIT_TILE_SOLID, _PLAIN, _GRADIENT (PREF_DOCK_TILES) */
-    char initials[20];         /* its letters, or the person's name for it (up to YC_TILE_LABEL characters) */
+    char initials[44];         /* its letters, or the person's name for it (up to YC_TILE_LABEL characters, wrapped to fit) */
     bool active, hovered;
+    bool bar;                  /* active shown as a short bar under it (the bottom Dock, 12-14), not a ring round it */
     float press;               /* 0..1: pressed, a little smaller */
+    float dx, dy;              /* drawn this far from its place (12-15: gliding into a new place after a drag) */
+    bool gap;                  /* its place kept empty: it is being dragged, drawn at the pointer instead (12-15) */
     cui_color under;           /* what it sits on (the badge's and dot's outlines), alpha 0: the window's frame */
     cui_texture picture;       /* its picture (batch 14 D6), in place of its initials; 0 none */
     bool has_picture;
-    int fx; float fx_t; double clock;   /* (kit_tile_prepare's; clock: seconds, for the running light) */
+    int fx; float fx_t; double clock;   /* (kit_tile_prepare's; clock: seconds, for the running spinner) */
 } kit_tile;
 void kit_tile_prepare(cui_ctx *ui, kit_tile *t);
 void kit_tile_paint(cui_ctx *ui, const kit_tile *t, cui_rect r);   /* r: its square's place, the ring and badge reach a little out */

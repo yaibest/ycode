@@ -136,6 +136,32 @@ void ui_trust_then_import(const char *folder, const char *file, const char *agen
     D.trust_open = true;
 }
 
+/* 12-14: a project the person opens is switched to. The folder is one already: gone to at once. Else its EV_PROJECT, when
+ * it comes (ui_project_arrived): the first project new to the window within ADD_SWITCH_S of trusting the folder */
+#define ADD_SWITCH_S 15.0
+static struct { char path[4096]; double at; } adding;
+
+static bool same_folder(const char *a, const char *b) {
+    size_t la = strlen(a), lb = strlen(b);
+    while (la > 1 && a[la - 1] == '/') la--;
+    while (lb > 1 && b[lb - 1] == '/') lb--;
+    return la == lb && !memcmp(a, b, la);
+}
+
+void ui_project_arrived(const ui_project *p, bool fresh) {
+    if (!adding.at || p->bot) return;
+    if (yc_now() - adding.at > ADD_SWITCH_S) { adding.at = 0; return; }
+    if (!fresh && !(p->path && same_folder(p->path, adding.path))) return;
+    adding.at = 0;
+    ui_open_project(p->id);
+}
+
+void ui_test_add_project(const char *path) {   /* self test: as the trust dialog's "Trust and add" for a folder */
+    yc_snprintf(adding.path, sizeof adding.path, "%s", path);
+    adding.at = yc_now();
+    ui_cmd(CMD_ADD_PROJECT, 0, 0, path, NULL, 0, 0);
+}
+
 /* a link followed (an agent's reply, a tool's output, the editor): on a remote environment one to this machine's own
  * address is that machine's, not this computer's (remote.md "localhost 链接"): said, not opened here */
 void ui_open_url(const char *url) {
@@ -176,6 +202,8 @@ int ui_login_callback_port(const char *url) {
 
 /* a folder chosen (this computer's picker, or a remote environment's browser: envview.c): its trust asked first */
 void ui_add_project_path(const char *path) {
+    for (int i = 0; i < M.nprojects; i++)   /* a project already: it, at once (no trust asked again) */
+        if (!M.projects[i].bot && M.projects[i].path && same_folder(M.projects[i].path, path)) { ui_open_project(M.projects[i].id); return; }
     yc_snprintf(D.trust_path, sizeof D.trust_path, "%s", path);
     yc_replace(&D.trust_import.file, NULL);   /* only the folder */
     D.trust_open = true;
@@ -185,6 +213,8 @@ void ui_add_project(void) {
     if (M.core.remote) { ui_env_open_browse(); return; }   /* batch 9: that machine's folders, through its core (RK_BROWSE) */
     char path[4096];
     if (!cui_app_file_dialog(NULL, &(cui_file_dialog_opts){ .kind = CUI_FILE_FOLDER, .title = TR(dialog_add_project) }, path, sizeof path)) return;
+    for (int i = 0; i < M.nprojects; i++)   /* a project already: it, at once (no trust asked again, no "already" toast) */
+        if (!M.projects[i].bot && M.projects[i].path && same_folder(M.projects[i].path, path)) { ui_open_project(M.projects[i].id); return; }
     yc_snprintf(D.trust_path, sizeof D.trust_path, "%s", path);
     yc_replace(&D.trust_import.file, NULL);   /* only the folder */
     D.trust_open = true;
@@ -682,6 +712,7 @@ void ui_dialogs(cui_ctx *ui) {
             if (kit_button(ui, "Cancel", TR(common_cancel), KIT_BUTTON_GHOST, true)) D.trust_open = false;
             if (kit_button(ui, "Trust and add", TR(dialog_trust_ok), KIT_BUTTON_PRIMARY, true)) {
                 ui_cmd(CMD_ADD_PROJECT, 0, 0, D.trust_path, NULL, 0, 0);
+                if (!D.trust_import.file) { yc_snprintf(adding.path, sizeof adding.path, "%s", D.trust_path); adding.at = yc_now(); }   /* (switched to when it comes) */
                 if (D.trust_import.file) ui_import_send(D.trust_import.file, D.trust_import.agent, D.trust_path, D.trust_import.session);   /* after it, in order */
                 D.trust_open = false;
             }

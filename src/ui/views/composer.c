@@ -111,7 +111,7 @@ static void drop_untold(ui_thread *t) {
         if (t->attach_tok[i] && !strstr(ui_draft(t), t->attach_tok[i])) detach(t, i);
 }
 
-static char *attachments_json(ui_thread *t) {
+char *ui_composer_files_json(const ui_thread *t) {
     if (!t->nattach) return NULL;
     yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
     yyjson_mut_val *arr = yyjson_mut_arr(d);
@@ -290,6 +290,7 @@ void ui_upload_failed(int seq, bool too_large) {
 }
 
 static void take_dropped_files(cui_ctx *ui, ui_thread *t) {
+    if (ui_files_drop_here(ui)) return;   /* dropped on the file tree: copied into the folder there */
     int n = cui_dropped_file_count(ui);
     for (int i = 0; i < n; i++) attach_local(t, cui_dropped_file(ui, i));
 }
@@ -1616,7 +1617,7 @@ static bool link_down(void) {
 /* while a turn runs: queued for after it, or steered into it (PREF_FOLLOWUP; Cmd+Enter the other way) */
 static void follow_up(ui_thread *t, bool other) {
     if (link_down()) return;
-    char *files = attachments_json(t);
+    char *files = ui_composer_files_json(t);
     bool want_steer = (ui_pref(PREF_FOLLOWUP) == 1) != other;
     prompt_cmd(t, ui_draft(t), files, want_steer);
     free(files);
@@ -1635,7 +1636,7 @@ void ui_composer_test_follow_up(ui_thread *t, bool steer) { follow_up(t, (ui_pre
 static void send(ui_thread *t) {
     if (mention_accept(t) || slash_accept(t) || own_command(t)) return;
     if (link_down()) return;
-    char *files = attachments_json(t);
+    char *files = ui_composer_files_json(t);
     if (t->is_draft) {   /* its first message: the thread is made with it, and the draft goes */
         ui_send_draft(t, files);
         free(files);
@@ -1740,6 +1741,7 @@ void ui_composer(cui_ctx *ui, ui_thread *t) {
                                    .caret_end = t->caret_end);
         composer_rect = cui_last_rect(ui);   /* the lists float right above it (next frame's anchor) */
     }
+    ui_dock_composer_at(ui, composer_rect, t->id == M.selected);   /* (12-14: the bottom Dock's handle may sit on it, PREF_DOCK_AT) */
     if (insert) { free(t->insert); t->insert = NULL; }
     if (ev & CUI_COMPOSER_CHANGED) drop_untold(t);
     t->want_focus = false;

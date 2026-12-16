@@ -1,20 +1,19 @@
 /* A project's tile (kit.h kit_tile; batch 14 D2, docs/design/product/project-dock.md "状态和动画"): its initials on its
  * badge color (later its picture), and what its threads are at, in three places that do not hide each other (12-11):
- * running, a crisp light going round its outline in changing colors (the composer's) and a spinner in its top corner
- * when nothing asks there (12-11: no halo, no blurred band); an ask in its top
+ * running, a spinner in its top corner when nothing asks there (12-15: no light going round its outline any more, it
+ * looked cheap; 12-11: no halo, no blurred band); an ask in its top
  * corner, the error's "!" or the waiting count's badge (12-11: still, no breathing glow); to review in its bottom corner, a dot
- * (12-11: "not seen" went into it). A part coming on plays once (tilefx.c): a shake, a pop, the light fading in (waiting: nothing, 12-11).
+ * (12-11: "not seen" went into it). A part coming on plays once (tilefx.c): a shake, a pop, the spinner fading in (waiting: nothing, 12-11).
  * Animations off, or the window not in front: the lasting ones still, and no wakeups for them. */
 #include "ui/ui_internal.h"
 #include "ui/kit/tilefx.h"
+#include <ctype.h>
 #include <math.h>
 #include <string.h>
 
 #define PI 3.14159265f
-#define RING_FPS 30.0f   /* the running ring */
+#define RING_FPS 30.0f   /* the running spinner */
 #define RUN_SPIN_S 1.0f  /* running: the corner spinner's turn */
-#define RUN_LAP_S 4.8f   /* running: the light's lap round the outline, whatever the tile's size (the Dock's 40 at rest:
-                          * about 40 points a second; divides the hour t->clock wraps at) */
 
 static tile_book book;   /* each project's last state and its animation (TILE_KEYS) */
 static int test_moving, test_asked;   /* self test: tiles prepared mid-animation, wakeups they asked for, since the last call */
@@ -29,7 +28,7 @@ void kit_tile_prepare(cui_ctx *ui, kit_tile *t) {
     float ft = 0;
     t->fx = motion ? tile_fx_now(&book, t->key, now, &ft) : TILE_FX_NONE;
     t->fx_t = ft;
-    t->clock = motion ? fmod(now, 3600.0) : 0;                    /* the running light's place round the outline */
+    t->clock = motion ? fmod(now, 3600.0) : 0;                    /* the running spinner's turn */
     if (!motion) return;
     test_moving += t->fx != TILE_FX_NONE;
     if (t->fx) { cui_request_wakeup(ui, 0); test_asked++; }
@@ -67,8 +66,98 @@ static yc_color from_hsv(float h, float s, float v) {
     }
 }
 
+/* its letters or the person's name for it (12-14: up to YC_TILE_LABEL characters, was 4), as large as fits in the
+ * square's middle: on one line, or broken onto two or three, whichever lets the letters be largest (a break between two
+ * letters of a word counts as a little wider, so words break where they can: at a space, a dash, between CJK
+ * characters). The characters measured one by one at one size and the lines summed from them (no measuring a frame
+ * per line tried): a few measurements a named tile */
+#define LETTER_LINES 3
+#define LETTER_MAX 48          /* characters looked at (YC_TILE_LABEL is 10); past it the rest is not drawn */
+#define LETTER_PITCH 1.16f     /* a line's height, in font sizes */
+#define LETTER_ROOM 0.8f       /* the share of the square the text may take, across and down */
+#define LETTER_MIN 6.0f
+#define LETTER_REF 40.0f       /* 12-15: the lines chosen as for a square this large (the Dock's at rest), then scaled to the
+                                * real one: how it breaks does not depend on its size, so a tile growing under the pointer
+                                * does not flip between one line and two (measured at a size that changes by whole points
+                                * and rounded down, the two came out about as large, the larger one changing each frame) */
+
+static bool word_char(const char *s, int at) { unsigned char c = (unsigned char)s[at]; return c < 0x80 && (isalnum(c) || c == '\''); }
+
+static void paint_letters(cui_ctx *ui, const char *s, cui_rect box, float d, cui_color col) {
+    const float ref = LETTER_REF;
+    float fs0 = roundf(ref * 0.36f);
+    int cut[LETTER_MAX + 1], nc = 0;   /* the characters' starts, and the end */
+    float cw[LETTER_MAX];
+    int len = (int)strlen(s);
+    for (int i = 0; i < len && nc < LETTER_MAX; nc++) {
+        cut[nc] = i;
+        int j = i + 1;
+        while (j < len && ((unsigned char)s[j] & 0xc0) == 0x80) j++;
+        cw[nc] = cui_measure_text(ui, CUI_FONT_MEDIUM, fs0, s + i, j - i).width;
+        i = j;
+    }
+    if (nc) { int e = cut[nc - 1] + 1; while (e < len && ((unsigned char)s[e] & 0xc0) == 0x80) e++; cut[nc] = e; }
+    if (!nc) return;
+    /* a line [a, b) of characters: its width at fs0 without the spaces at its ends */
+    #define LINE_W(a, b, out) do { int a_ = (a), b_ = (b); while (a_ < b_ && s[cut[a_]] == ' ') a_++; while (b_ > a_ && s[cut[b_ - 1]] == ' ') b_--; \
+        float w_ = 0; for (int k_ = a_; k_ < b_; k_++) w_ += cw[k_]; (out) = w_; } while (0)
+    /* a break before character k: in a word, a little wider (so it breaks there only when it must) */
+    #define BREAK_COST(k) ((k) > 0 && (k) < nc && word_char(s, cut[(k) - 1]) && word_char(s, cut[k]) ? 1.25f : 1.0f)
+    float room = ref * LETTER_ROOM, best_fs = 0;
+    int best_lines = 1, best_at[LETTER_LINES - 1] = { 0, 0 };
+    for (int lines = 1; lines <= LETTER_LINES && lines <= nc; lines++) {
+        float wide = 0;   /* the widest line of the best breaking, at fs0 */
+        int at[LETTER_LINES - 1] = { 0, 0 };
+        if (lines == 1) LINE_W(0, nc, wide);
+        else if (lines == 2) {
+            wide = -1;
+            for (int k = 1; k < nc; k++) {
+                float w1, w2;
+                LINE_W(0, k, w1); LINE_W(k, nc, w2);
+                float w = fmaxf(w1, w2) * BREAK_COST(k);
+                if (wide < 0 || w < wide) { wide = w; at[0] = k; }
+            }
+        } else {
+            wide = -1;
+            for (int k = 1; k < nc - 1; k++)
+                for (int k2 = k + 1; k2 < nc; k2++) {
+                    float w1, w2, w3;
+                    LINE_W(0, k, w1); LINE_W(k, k2, w2); LINE_W(k2, nc, w3);
+                    float w = fmaxf(w1, fmaxf(w2, w3)) * fmaxf(BREAK_COST(k), BREAK_COST(k2));
+                    if (wide < 0 || w < wide) { wide = w; at[0] = k; at[1] = k2; }
+                }
+        }
+        float fs = fs0;
+        if (wide > room && wide > 0) fs = fs0 * room / wide;
+        float tall = room / (lines * LETTER_PITCH);
+        if (lines > 1 && fs > tall) fs = tall;
+        if (fs > best_fs * 1.08f) { best_fs = fs; best_lines = lines; best_at[0] = at[0]; best_at[1] = at[1]; }   /* (more lines only when clearly larger) */
+    }
+    #undef BREAK_COST
+    float fs = fmaxf(LETTER_MIN, floorf((best_fs > 0 ? best_fs : fs0) * d / ref));
+    int from[LETTER_LINES], to[LETTER_LINES];
+    from[0] = 0;
+    for (int i = 0; i < best_lines - 1; i++) { to[i] = best_at[i]; from[i + 1] = best_at[i]; }
+    to[best_lines - 1] = nc;
+    float pitch = best_lines > 1 ? roundf(fs * LETTER_PITCH) : d;
+    float top = best_lines > 1 ? box.y + roundf((d - pitch * best_lines) / 2) : box.y;
+    for (int i = 0; i < best_lines; i++) {
+        int a = from[i], b = to[i];
+        while (a < b && s[cut[a]] == ' ') a++;
+        while (b > a && s[cut[b - 1]] == ' ') b--;
+        if (a >= b) continue;
+        int bytes = cut[b] - cut[a];
+        float w = cui_measure_text(ui, CUI_FONT_MEDIUM, fs, s + cut[a], bytes).width;
+        float cx = box.x + d / 2;
+        cui_draw_text(ui, CUI_FONT_MEDIUM, fs, (cui_vec2){ roundf(cx - w / 2), ui_text_top(ui, CUI_FONT_MEDIUM, fs, top + i * pitch, pitch) }, col, s + cut[a], bytes);
+    }
+    #undef LINE_W
+}
+
 void kit_tile_paint(cui_ctx *ui, const kit_tile *t, cui_rect r) {
+    if (t->gap) return;
     const yc_palette *p = ui_pal();
+    r.x += t->dx; r.y += t->dy;
     float d = fminf(r.w, r.h);
     cui_rect box = { r.x + (r.w - d) / 2, r.y + (r.h - d) / 2, d, d };
     if (t->fx == TILE_FX_SHAKE) {
@@ -80,16 +169,20 @@ void kit_tile_paint(cui_ctx *ui, const kit_tile *t, cui_rect r) {
     float rad = d * 0.28f;
     const yc_badge *bc = &p->badges[(t->color < 0 ? 0 : t->color) % YC_BADGE_COLORS];
     cui_color surface = t->under.a ? t->under : ui_c(p->frame_bg);   /* the outlines: what it sits on */
-    /* the current project: a ring round it; close in on small tiles (the Dock's 24 sit 4 apart). Running: the composer's
-     * light going slowly round the same rounded outline, a crisp line in changing colors, over the ring when both (12-11:
-     * no halo behind it, no second pass making a blurred band) */
+    /* the current project: a ring round it; close in on small tiles (the Dock's 24 sit 4 apart) */
     float o = d >= 30 ? 3.5f : 1.5f;
     cui_rect around = { box.x - o, box.y - o, d + 2 * o, d + 2 * o };
     bool running = t->parts & TILE_BIT(TILE_RUNNING);
     int ask = tile_top(t->parts & TILE_ASKS), result = tile_top(t->parts & TILE_RESULTS);
     float run_k = running ? (t->fx == TILE_FX_RING_IN ? t->fx_t : 1) : 0;
-    if (t->active) cui_draw_rect_border(ui, around, CUI_CORNERS(rad + o), (cui_color){ 0 }, ui_c(p->text), d >= 30 ? 1.5f : 1.2f);
-    if (running) kit_glow_paint(ui, around, rad + o, &(kit_glow_look){ .k = run_k, .lap = RUN_LAP_S, .reach = 60.0f, .t = t->clock });   /* (a third of the way round lit) */
+    /* the bottom Dock (12-14): a short bar under it, in the room under the tiles (its scrolling row of small tiles clips
+     * there: the ring, as the rail's) */
+    bool bar = t->active && t->bar && d >= 30;
+    if (t->active && !bar) cui_draw_rect_border(ui, around, CUI_CORNERS(rad + o), (cui_color){ 0 }, ui_c(p->text), d >= 30 ? 1.5f : 1.2f);
+    if (bar) {
+        float bw = roundf(d * 0.36f);
+        cui_draw_rect(ui, (cui_rect){ roundf(c.x - bw / 2), box.y + d + 4, bw, 3 }, CUI_CORNERS(1.5f), ui_c(p->text));
+    }
     yc_color letters = bc->fg;
     if (t->has_picture) cui_draw_image(ui, t->picture, box, (cui_rect){ 0, 0, 1, 1 }, CUI_CORNERS(rad), (cui_color){ 255, 255, 255, 255 });
     else if (t->look == KIT_TILE_PLAIN) {   /* the interface's grey, the letters in the project's color (deeper on a light ground) */
@@ -104,16 +197,7 @@ void kit_tile_paint(cui_ctx *ui, const kit_tile *t, cui_rect r) {
         letters = (yc_color){ 1, 1, 1, 1 };
     } else cui_draw_rect(ui, box, CUI_CORNERS(rad), ui_c(bc->bg));
     if (t->hovered) cui_draw_rect(ui, box, CUI_CORNERS(rad), ui_c(p->hover));
-    if (!t->has_picture) {   /* its initials */
-    float fs = roundf(d * 0.36f);
-    const char *s = t->initials[0] ? t->initials : "#";
-    float w = cui_measure_text(ui, CUI_FONT_MEDIUM, fs, s, -1).width;
-    if (w > d * 0.8f && w > 0) {   /* a name of the person's, longer than two letters: smaller, to fit */
-        fs = fmaxf(7, floorf(fs * d * 0.8f / w));
-        w = cui_measure_text(ui, CUI_FONT_MEDIUM, fs, s, -1).width;
-    }
-    cui_draw_text(ui, CUI_FONT_MEDIUM, fs, (cui_vec2){ roundf(c.x - w / 2), ui_text_top(ui, CUI_FONT_MEDIUM, fs, box.y, d) }, ui_c(letters), s, -1);
-    }
+    if (!t->has_picture) paint_letters(ui, t->initials[0] ? t->initials : "#", box, d, ui_c(letters));   /* its initials or its name */
     /* the bottom corner: a dot to review */
     if (result) {
         bool small = d < 30;   /* (the Dock's scrolling row of 24s clips at the tile's edge: smaller, and inside it) */

@@ -13,6 +13,8 @@
 #include "core/sched.h"
 #include "os/proc.h"
 #include "os/trash.h"
+#include "os/copy.h"
+#include "os/fs.h"
 #include "core/git/gitops.h"
 #include "os/env.h"
 #include <stdlib.h>
@@ -207,6 +209,130 @@ static bool names_ok(const char *rel) {
     }
 }
 
+/* ---- moving and copying (the tree's drag and drop) ---- */
+
+#define COPY_FILES_MAX 100000             /* a copy of more: stopped, what was copied removed, said */
+#define COPY_BYTES_MAX (16ull << 30)
+#define COPY_DEPTH_MAX 64
+#define COPY_SECONDS 600.0                /* its deadline (the task's, yc_task_opts.seconds); past it: as the limits */
+#define COPY_NAME_TRIES 1000              /* "name 2.ext" .. "name 1000.ext"; all there: refused */
+
+typedef struct { int files; uint64_t bytes; uint64_t start; double seconds; yc_cancel *cancel; bool over; } copy_budget;
+
+static bool copy_stopped(copy_budget *b) {
+    if (b->over) return true;
+    if (b->files > COPY_FILES_MAX || b->bytes > COPY_BYTES_MAX || yc_cancel_is_set(b->cancel) ||
+        (double)(uv_hrtime() - b->start) / 1e9 > b->seconds)
+        b->over = true;
+    return b->over;
+}
+
+/* from (a file, a link or a folder) to to, which is not there; its folder is. A folder's links are copied as links. */
+static int copy_any(const char *from, const char *to, copy_budget *b, int depth) {
+    if (depth > COPY_DEPTH_MAX) return UV_ELOOP;
+    if (copy_stopped(b)) return UV_ECANCELED;
+    uv_fs_t st;
+    int r = uv_fs_lstat(NULL, &st, from, NULL);
+    uint64_t mode = st.statbuf.st_mode, size = st.statbuf.st_size;
+    uv_fs_req_cleanup(&st);
+    if (r < 0) return r;
+    if ((mode & S_IFMT) != S_IFDIR) {
+        b->files++;
+        b->bytes += size;
+        if (copy_stopped(b)) return UV_ECANCELED;
+        bool cloned = false;
+        return yc_copy_file(from, to, &cloned) == 0 ? 0 : UV_EIO;
+    }
+    if (!yc_fs_mkdir(to, YC_FS_SHARED, &r)) return r;
+    uv_fs_t req;
+    r = uv_fs_scandir(NULL, &req, from, 0, NULL);
+    if (r < 0) { uv_fs_req_cleanup(&req); return r; }
+    r = 0;
+    uv_dirent_t e;
+    while (!r && uv_fs_scandir_next(&req, &e) != UV_EOF) {
+        char *a = yc_printf("%s/%s", from, e.name), *c = yc_printf("%s/%s", to, e.name);
+        r = copy_any(a, c, b, depth + 1);
+        free(a);
+        free(c);
+    }
+    uv_fs_req_cleanup(&req);
+    return r;
+}
+
+/* a name for name in the folder dir (rel, "" the root) that is not taken: name, else "name 2.ext", "name 3.ext"..
+ * (a folder's, or one with no extension: "name 2"); NULL when all are */
+static char *free_name(const char *root, const char *dir, const char *name, bool is_dir) {
+    const char *dot = is_dir ? NULL : strrchr(name, '.');
+    if (dot == name) dot = NULL;   /* ".env": all of it the name */
+    size_t stem = dot ? (size_t)(dot - name) : strlen(name);
+    for (int k = 1; k <= COPY_NAME_TRIES; k++) {
+        char *rel = k == 1 ? (*dir ? yc_printf("%s/%s", dir, name) : yc_strdup(name))
+                           : (*dir ? yc_printf("%s/%.*s %d%s", dir, (int)stem, name, k, dot ? dot : "") : yc_printf("%.*s %d%s", (int)stem, name, k, dot ? dot : ""));
+        char *full = yc_printf("%s/%s", root, rel);
+        bool taken = yc_fs_kind_of(full, false) != YC_FS_NONE;
+        free(full);
+        if (!taken) return rel;
+        free(rel);
+    }
+    return NULL;
+}
+
+static char *real_path(const char *p) {
+    uv_fs_t req;
+    char *out = uv_fs_realpath(NULL, &req, p, NULL) == 0 && req.ptr ? yc_strdup(req.ptr) : NULL;
+    uv_fs_req_cleanup(&req);
+    return out;
+}
+
+/* is in under (the same path, or inside it)? */
+static bool path_within(const char *in, const char *under) {
+    size_t n = strlen(under);
+    while (n > 1 && (under[n - 1] == '/' || under[n - 1] == '\\')) n--;
+    return !strncmp(in, under, n) && (in[n] == 0 || in[n] == '/' || in[n] == '\\');
+}
+
+/* FILE_OP_COPY (from: rel, inside the folder) and FILE_OP_IMPORT (from: an absolute path, dropped from outside): into
+ * the folder dir (rel), under a name not taken; *out the new path. A copy cut short (a limit, the deadline, a failure)
+ * is removed, not left half there */
+static int copy_into(const char *root, const char *from, const char *dir, char **out) {
+    *out = NULL;
+    yc_fs_kind k = yc_fs_kind_of(from, false);
+    if (k == YC_FS_NONE) return UV_ENOENT;
+    char *dest_dir = *dir ? yc_printf("%s/%s", root, dir) : yc_strdup(root);
+    if (yc_fs_kind_of(dest_dir, true) != YC_FS_DIR) { free(dest_dir); return UV_ENOTDIR; }
+    char *real_from = real_path(from), *real_dest = real_path(dest_dir);
+    bool inside = k == YC_FS_DIR && real_from && real_dest && path_within(real_dest, real_from);   /* a folder into itself */
+    free(real_from);
+    free(real_dest);
+    free(dest_dir);
+    if (inside) return UV_EINVAL;
+    char *rel = free_name(root, dir, yc_basename(from), k == YC_FS_DIR);
+    if (!rel) return UV_EEXIST;
+    char *to = yc_printf("%s/%s", root, rel);
+    yc_run_limits lim = yc_run_limits_now();
+    copy_budget b = { 0, 0, uv_hrtime(), COPY_SECONDS, lim.cancel, false };
+    int r = copy_any(from, to, &b, 0);
+    if (r < 0 && b.over) r = UV_E2BIG;   /* past a limit: said as such (the error at the end) */
+    if (r < 0) {
+        if (k == YC_FS_DIR) yc_fs_rmtree(to, COPY_DEPTH_MAX + 2, NULL);
+        else yc_fs_remove(to, NULL);
+        free(rel);
+    } else *out = rel;
+    free(to);
+    return r;
+}
+
+/* FILE_OP_MOVE: rel to the path to (rel), never over one that is there, nor a folder into itself */
+static int move_to(const char *root, const char *rel, const char *to) {
+    if (path_within(to, rel)) return UV_EINVAL;
+    char *a = yc_printf("%s/%s", root, rel), *b = yc_printf("%s/%s", root, to);
+    int r = yc_fs_kind_of(b, false) != YC_FS_NONE ? UV_EEXIST : 0;
+    if (!r) yc_fs_rename(a, b, &r);
+    free(a);
+    free(b);
+    return r;
+}
+
 /* a new empty file or folder, never over one that is there; or a rename, never over one either */
 static void file_op(file_job *j) {
     char *path = yc_printf("%s/%s", j->root, j->rel);
@@ -246,6 +372,16 @@ static void file_op(file_job *j) {
         } else r = yc_trash(path, why, sizeof why);
         m->s1 = yc_strdup(j->rel);
         if (r < 0) { m->s2 = yc_strdup(why); m->i2 = 0; j->reply = m; free(path); return; }
+    } else if (j->req == FILE_OP_MOVE) {
+        if (!names_ok(yc_basename(j->data))) r = UV_EINVAL;
+        else r = move_to(j->root, j->rel, j->data);
+        m->s1 = yc_strdup(j->data);
+        m->s3 = yc_strdup(j->rel);   /* where it was: the tabs follow, the folder it left is listed again */
+    } else if (j->req == FILE_OP_COPY || j->req == FILE_OP_IMPORT) {
+        char *from = j->req == FILE_OP_COPY ? yc_printf("%s/%s", j->root, j->rel) : yc_strdup(j->rel), *made = NULL;
+        r = copy_into(j->root, from, j->data ? j->data : "", &made);
+        m->s1 = made ? made : yc_strdup(yc_basename(j->rel));
+        free(from);
     } else if (j->req == FILE_OP_REVEAL) {
         yc_reveal(path);
         free(path);
@@ -260,7 +396,11 @@ static void file_op(file_job *j) {
         m->s1 = yc_strdup(j->data);
     }
     m->i2 = r >= 0;
-    if (r < 0) m->s2 = r == UV_EEXIST ? yc_t("core-already-there", m->s1, NULL) : yc_t("core-op-failed", yc_fs_err_text(r), NULL);
+    if (r < 0)
+        m->s2 = r == UV_EEXIST ? yc_t("core-already-there", m->s1, NULL)
+              : r == UV_E2BIG && (j->req == FILE_OP_COPY || j->req == FILE_OP_IMPORT) ? yc_t("core-copy-too-big", m->s1, NULL)
+              : r == UV_EINVAL && (j->req == FILE_OP_MOVE || j->req == FILE_OP_COPY || j->req == FILE_OP_IMPORT) ? yc_t("core-into-itself", m->s1, NULL)
+              : yc_t("core-op-failed", yc_fs_err_text(r), NULL);
     j->reply = m;
     free(path);
 }
@@ -443,6 +583,7 @@ static void queue(file_job *j) {
     case CMD_SAVE_FILE: name = yc_printf("%s/%s", j->root, j->rel); o.serial = name; o.flags = YC_TASK_KEEP; break;
     default: name = yc_printf("fs:%s", j->root); o.serial = name; o.flags = YC_TASK_KEEP; break;   /* CMD_FILE_OP */
     }
+    if (j->kind == CMD_FILE_OP && (j->req == FILE_OP_COPY || j->req == FILE_OP_IMPORT)) o.seconds = COPY_SECONDS;
     yc_sched(&o, work, done, j);
     free(name);
 }
@@ -467,7 +608,12 @@ void yc_files_save(int64_t root, const char *rel, const char *data, size_t n) {
 
 void yc_files_op(int64_t root, int op, const char *rel, const char *to) {
     const char *folder = yc_root_path(root);
-    if (!folder || !rel || !*rel || !safe_rel(rel) || (op == FILE_OP_RENAME && (!to || !*to || !safe_rel(to)))) return;
+    /* FILE_OP_IMPORT: rel an absolute path outside (what was dropped on the tree); to the folder it goes in ("" the root),
+     * as for FILE_OP_COPY. A rename's and a move's to: the new path */
+    bool abs_from = op == FILE_OP_IMPORT;
+    if (!folder || !rel || !*rel || (abs_from ? !yc_path_absolute(rel) : !safe_rel(rel))) return;
+    if ((op == FILE_OP_RENAME || op == FILE_OP_MOVE) && (!to || !*to || !safe_rel(to))) return;
+    if ((op == FILE_OP_COPY || op == FILE_OP_IMPORT) && to && !safe_rel(to)) return;
     file_job *j = calloc(1, sizeof *j);
     j->kind = CMD_FILE_OP;
     j->req = op;

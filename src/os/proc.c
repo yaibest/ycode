@@ -121,6 +121,9 @@ char **yc_run_env_extra(char **argv, char **extra_env) {
     if (argv && argv[0] && is_git(argv[0])) {
         env[k++] = "GIT_TERMINAL_PROMPT=0";
         env[k++] = "GIT_OPTIONAL_LOCKS=0";
+        /* paths as UTF-8, not "\344\270\255..." (ls-files, diff headers, status without -z); the login shell's
+         * GIT_CONFIG_PARAMETERS is dropped (git_drop), so this is the only one. Old 'key=value' form: any git */
+        env[k++] = "GIT_CONFIG_PARAMETERS='core.quotepath=false'";
         if (talks_to_remote(argv)) {
             env[k++] = "GCM_INTERACTIVE=never";
             env[k++] = "SSH_ASKPASS_REQUIRE=never";

@@ -63,6 +63,8 @@ enum {
     PREF_RUNNING_GLOW,      /* chat.runningGlow: a light in the spectrum's colors running round the composer while its agent works; on */
     PREF_DOCK_TILES,        /* dock.tiles: how the project tiles without a picture look: solid (a color, its letters), plain
                              * (the interface's grey, letters in the project's color), gradient (a soft one, white letters) */
+    PREF_DOCK_AT,           /* dock.handle (12-14): where the bottom Dock's handle is and the Dock comes up: the status bar's
+                             * middle, or the top of the message box (the status bar while none shows) */
     PREF_UPDATE_CHECK,      /* update.check: a check for a new version once a day (the core reads it; core/update/update.c); on */
     PREF_UPDATE_AUTO,       /* update.autoDownload: a new version downloaded without asking first; off */
     PREF_UPDATE_CHANNEL,    /* update.channel: stable, preview (a preview build: preview by default) */

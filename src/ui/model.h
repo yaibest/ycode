@@ -180,7 +180,7 @@ typedef struct {
     /* EV_PROJECT_SUMMARY (batch 14 D1): what its threads are at, the core's count */
     int sum_running, sum_waiting, sum_review, sum_error;
     uint64_t sum_ver;             /* 0: none come yet */
-    char *sum_list;               /* its threads stopped on an error, waiting, to review: "thread \t e|w|r \t title" lines, NULL none */
+    char *sum_list;               /* its threads stopped on an error, waiting, running, to review: "thread \t e|w|u|r \t time \t title" lines (msg.h EV_PROJECT_SUMMARY), NULL none */
     bool cached;                  /* batch 9: from a remote environment's display cache, not confirmed yet */
 } ui_project;
 

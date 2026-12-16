@@ -82,6 +82,7 @@ static const row_def ROWS[] = {
     { SET_PAGE_APPEARANCE, TR_settings_group_layout, TR_settings_layout, TR_settings_layout_desc, PREF_LAYOUT, CTL_SEGMENTED },
     { SET_PAGE_APPEARANCE, TR_settings_group_layout, TR_settings_dock, TR_settings_dock_ide_desc, PREF_DOCK_IDE, CTL_SEGMENTED },
     { SET_PAGE_APPEARANCE, TR_settings_group_layout, TR_settings_dock, TR_settings_dock_bench_desc, PREF_DOCK_BENCH, CTL_SEGMENTED },
+    { SET_PAGE_APPEARANCE, TR_settings_group_layout, TR_settings_dock_at, TR_settings_dock_at_desc, PREF_DOCK_AT, CTL_SEGMENTED },
     { SET_PAGE_APPEARANCE, TR_settings_group_layout, TR_settings_dock_tiles, TR_settings_dock_tiles_desc, PREF_DOCK_TILES, CTL_SEGMENTED },
     { SET_PAGE_APPEARANCE, TR_settings_group_interface, TR_settings_zoom, TR_settings_zoom_desc, PREF_UI_ZOOM, CTL_SELECT },
     { SET_PAGE_APPEARANCE, TR_settings_group_interface, TR_settings_animations, TR_settings_animations_desc, PREF_ANIMATIONS, CTL_SWITCH },
@@ -257,6 +258,10 @@ static int choice_labels(int pref, const char **out) {
         out[1] = TR(settings_dock_bottom);
         out[2] = TR(settings_dock_auto);
         return 3;
+    case PREF_DOCK_AT:
+        out[0] = TR(settings_dock_at_status);
+        out[1] = TR(settings_dock_at_composer);
+        return 2;
     case PREF_DOCK_TILES:
         out[0] = TR(settings_dock_tiles_solid);
         out[1] = TR(settings_dock_tiles_plain);
@@ -861,7 +866,8 @@ static bool row_hidden(int i) {
     int p = ROWS[i].pref;
     return (p == PREF_DOCK_IDE && ui_pref(PREF_LAYOUT) != LAYOUT_IDE) || (p == PREF_DOCK_BENCH && ui_pref(PREF_LAYOUT) != LAYOUT_BENCH)
         || (ROWS[i].control == CTL_TRANSLATE && p == PREF_TEXT_TR_EFFORT && !strncmp(ui_pref_text(PREF_TEXT_TR_AGENT), "api:", 4))   /* (asked directly: reasoning off, no level) */
-        || (p == PREF_DOCK_TILES && ui_lay()->dock == UI_DOCK_NEVER);   /* (a layout with no Dock: nothing to look at) */
+        || ((p == PREF_DOCK_TILES || p == PREF_DOCK_AT) && ui_lay()->dock == UI_DOCK_NEVER)   /* (a layout with no Dock: nothing to look at) */
+        || (p == PREF_DOCK_AT && !ui_dock_may_be_bottom());   /* (only the rail: no handle to place) */   /* (a layout with no Dock: nothing to look at) */
 }
 
 /* the table's rows of `page`, a section for each run of one section title */

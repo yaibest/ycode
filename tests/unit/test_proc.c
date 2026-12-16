@@ -57,10 +57,11 @@ void test_proc(void) {
     yc_run_limit_restore(before);
     CHECK(yc_run_limits_now().seconds == YC_RUN_DEFAULT_SECONDS);
 
-    /* git gets its two variables, other commands nothing */
+    /* git gets its three variables (paths as UTF-8, not quoted), other commands nothing */
     char *git[] = { "git", "status", NULL }, *ls[] = { "/bin/ls", NULL }, *mine[] = { "A=1", NULL };
     char **e = yc_run_env_extra(git, mine);
-    CHECK(e[0] && !strcmp(e[0], "GIT_TERMINAL_PROMPT=0") && e[1] && !strcmp(e[1], "GIT_OPTIONAL_LOCKS=0") && e[2] && !strcmp(e[2], "A=1") && !e[3]);
+    CHECK(e[0] && !strcmp(e[0], "GIT_TERMINAL_PROMPT=0") && e[1] && !strcmp(e[1], "GIT_OPTIONAL_LOCKS=0") &&
+          e[2] && !strcmp(e[2], "GIT_CONFIG_PARAMETERS='core.quotepath=false'") && e[3] && !strcmp(e[3], "A=1") && !e[4]);
     free(e);
     e = yc_run_env_extra(ls, NULL);
     CHECK(e[0] == NULL);
@@ -83,6 +84,25 @@ void test_proc(void) {
     CHECK(yc_run(NULL, echo, NULL, &out, 1024) == 3 && out && !strcmp(out, "hi\n"));
     free(out);
     out = NULL;
+    /* a file with a Chinese name: git lists it as it is, not as "\344\270\255..." (the @ list, the files panel) */
+    {
+        char tmpl[] = "/tmp/ycode-unit-gitutf8.XXXXXX";
+        char *dir = mkdtemp(tmpl);
+        if (!yc_env_ready()) { yc_env_prepare(); yc_env_init(); }   /* git found through PATH */
+        char *init[] = { "git", "init", "-q", NULL };
+        char *file = yc_printf("%s/\xe4\xb8\xad\xe6\x96\x87.txt", dir);
+        FILE *f = fopen(file, "w");
+        if (f) { fputs("a\n", f); fclose(f); }
+        char *lsf[] = { "git", "ls-files", "--others", NULL };
+        CHECK(yc_run(dir, init, NULL, NULL, 0) == 0);
+        CHECK(yc_run(dir, lsf, NULL, &out, 4096) == 0 && out && !strcmp(out, "\xe4\xb8\xad\xe6\x96\x87.txt\n"));
+        free(out);
+        out = NULL;
+        remove(file);
+        char *rm[] = { "/bin/rm", "-rf", dir, NULL };
+        yc_run(NULL, rm, NULL, NULL, 0);
+        free(file);
+    }
     /* A6: a file written whole: through a link (the link stays, the file it names changes), its mode kept */
     {
         char tmpl[] = "/tmp/ycode-unit-atomic.XXXXXX";

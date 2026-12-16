@@ -15,7 +15,12 @@ void test_autostart(void) {
     const char *was = getenv("HOME"), *xdg = getenv("XDG_CONFIG_HOME");
     char *keep = was ? yc_strdup(was) : NULL, *keep_xdg = xdg ? yc_strdup(xdg) : NULL;
     unit_setenv("HOME", home);
-    unit_unsetenv("XDG_CONFIG_HOME");
+    {   /* Linux reads XDG_CONFIG_HOME each time, HOME only through yc_home_dir, cached at its first call (an earlier
+         * test may have made it): point XDG at the temporary home so the file lands where it is read back below */
+        char *cfg = yc_printf("%s/.config", home);
+        unit_setenv("XDG_CONFIG_HOME", cfg);
+        free(cfg);
+    }
     char *exe = NULL;
     CHECK(!yc_autostart_get(&exe) && !exe);
     CHECK(yc_autostart_set(true, "/Apps/My Tools & Co/ycode"));
@@ -42,7 +47,7 @@ void test_autostart(void) {
     yc_autostart_follow("/x/ycode");   /* off: following does not turn it on */
     CHECK(!yc_autostart_get(NULL));
     if (keep) unit_setenv("HOME", keep); else unit_unsetenv("HOME");
-    if (keep_xdg) unit_setenv("XDG_CONFIG_HOME", keep_xdg);
+    if (keep_xdg) unit_setenv("XDG_CONFIG_HOME", keep_xdg); else unit_unsetenv("XDG_CONFIG_HOME");
     free(keep);
     free(keep_xdg);
     char *cmd = yc_printf("rm -rf '%s'", home);

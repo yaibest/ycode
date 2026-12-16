@@ -1649,6 +1649,7 @@ void model_apply(yc_msg *m) {
     switch (m->kind) {
     case EV_PROJECT: {
         ui_project *p = model_project(m->project);
+        bool fresh = !p;
         if (!p) {
             M.projects = realloc(M.projects, sizeof(ui_project) * (size_t)(M.nprojects + 1));
             p = &M.projects[M.nprojects++];
@@ -1669,6 +1670,7 @@ void model_apply(yc_msg *m) {
             while (i < M.nprojects - 1 && (M.projects[i + 1].order < moved.order || (M.projects[i + 1].order == moved.order && M.projects[i + 1].id < moved.id))) { M.projects[i] = M.projects[i + 1]; i++; }
             M.projects[i] = moved;
         }
+        ui_project_arrived(model_project(m->project), fresh);   /* (12-14: one the person just opened is switched to) */
         break;
     }
     case EV_PROJECT_SUMMARY: {
@@ -1968,7 +1970,7 @@ void model_apply(yc_msg *m) {
         if (m->s1) ui_editor_saved(m->thread, m->s1, m->i1);
         if (!m->i1 && m->s2) { yc_replace(&M.toast_text, m->s2); M.toast_tone = 2; }
         break;
-    case EV_FILE_OP: ui_files_op_done(m->thread, m->i1, m->i2 != 0, m->s1, m->s2); break;
+    case EV_FILE_OP: ui_files_op_done(m->thread, m->i1, m->i2 != 0, m->s1, m->s2, m->s3); break;
     case EV_REPLACED: ui_search_replaced(m); break;
     case EV_UI_STATE:   /* batch 9: a remote environment's is kept by this computer's core (s2 its id); the remote core's own is not ours */
         if (m->s2 && *m->s2) { if (!strcmp(m->s2, M.env)) ui_session_restore(m->s1); }

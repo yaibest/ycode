@@ -13,7 +13,7 @@
 #ifndef YC_MSG_H
 #define YC_MSG_H
 
-#define YC_TILE_LABEL 4   /* a project tile's own name: characters at most (CMD_PROJECT_ICON "=text"); longer is refused */
+#define YC_TILE_LABEL 10  /* a project tile's own name: characters at most (CMD_PROJECT_ICON "=text"); longer is refused */
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -65,7 +65,8 @@ enum {
     EV_FILE_SAVED,     /* thread the root, s1 path, i1 1 saved, s2 error text when not */
     EV_UI_STATE,       /* s1 the JSON the UI saved last time (CMD_UI_STATE_SAVE), after the projects and threads; not sent when there is none.
                           s2 an environment's id: CMD_UI_STATE_GET's answer (s1 NULL: none kept) */
-    EV_FILE_OP,        /* thread the root, i1 FILE_OP_*, i2 1 done, s1 the path (the new one for a rename), s2 the error when not */
+    EV_FILE_OP,        /* thread the root, i1 FILE_OP_*, i2 1 done, s1 the path (the new one for a rename, a move, a copy), s2 the error
+                          when not, s3 a move's old path */
     EV_REPLACED,       /* thread the root, i1 matches replaced, i2 files written, s1 an error, or NULL */
     EV_RUN_CONFIGS,    /* thread the root: CMD_RUN_CONFIGS's edit is done, .ycode/run.json is there to open (the list is RK_RUNCONFIGS) */
     EV_FORMATTED,      /* thread the root, seq the CMD_FORMAT's, s1 path, s2 the formatted text (NULL when it failed), s3 why not */
@@ -122,8 +123,10 @@ enum {
                           review (12-11: a turn ended that the person has not looked at, with or without changes; not running, not
                           stopped on an error, not waiting), seq threads stopped on an error (a sub-agent's and a driven thread's not
                           counted); ver up by one each time one of them changes; blob the threads stopped on an error, then waiting
-                          (oldest first), then to review, at most YC_DOCK_ASKS, a line each "thread \t e|w|r \t title" (the title cut
-                          at YC_DOCK_TITLE bytes); sent when they change (once a turn of the core's loop at most), and for each
+                          (oldest first), then (12-16) running (the latest started first), then to review (the latest first),
+                          YC_DOCK_ASKS of each at most, a line each "thread \t e|w|u|r \t time \t title" (time: Unix seconds, a
+                          running one's turn's start, else when it was last updated; the title cut at YC_DOCK_TITLE bytes); sent
+                          when they change (once a turn of the core's loop at most), and for each
                           project at start */
     EV_ENVS,           /* batch 9: the environments this computer knows (remote/environments.json), to every client: s1 JSON
                           [{id, name, route, platform, machine, last_at (Unix s), last_route}], at most YC_ENVS; s2 JSON
@@ -197,7 +200,8 @@ enum {
     CMD_TERM_CLOSE,        /* thread the root, i3 */
     CMD_SAVE_FILE,         /* thread the root, s1 path relative to its folder, s2 the whole text (i1 bytes): written to a
                               temporary file beside it, then renamed over it */
-    CMD_FILE_OP,           /* thread the root, i1 FILE_OP_*, s1 path, s2 the new path (rename); paths relative, inside the folder */
+    CMD_FILE_OP,           /* thread the root, i1 FILE_OP_*, s1 path, s2 the new path (rename, move) or the folder (copy, import); paths relative,
+                              inside the folder (but an import's s1) */
     CMD_SEARCH_REPLACE,    /* thread the root, s1 query, s2 the replacement ($0..$9 for a regex's groups), i1 YC_SEARCH_* flags,
                               s3 Include \t Exclude (as RK_SEARCH's) */
     CMD_BACKUP_SAVE,       /* thread the root, s1 path, s2 the document's unsaved text (NULL: no backup any more; backup.c), i1 the hash of the disk text (park.c's base_hash) it was made over */
@@ -387,7 +391,7 @@ enum { YC_WT_RETRY = 1, YC_WT_IN_PROJECT = 2, YC_WT_RECREATE = 3, YC_WT_APPLY = 
  * otherwise, gone with the agent's process (stopped, rewound, switched, quit, crashed) */
 enum { YC_BG_END_LEFT, YC_BG_END_DONE, YC_BG_END_FAILED, YC_BG_END_TIMEOUT, YC_BG_END_STOPPED, YC_BG_END_AGENT, YC_BG_END_KILLED,
        YC_BG_END_GONE };
-#define YC_DOCK_ASKS 5      /* EV_PROJECT_SUMMARY's threads waiting, stopped on an error or to review, listed; past them, counted only */
+#define YC_DOCK_ASKS 5      /* EV_PROJECT_SUMMARY's threads stopped on an error, waiting, running, to review: this many of each listed; past them, counted only */
 #define YC_DOCK_TITLE 80    /* ...their titles cut at this many bytes (whole characters) */
 #define YC_SUBAGENTS 16     /* EV_SUMMARY's sub-agents of a turn; past them, not listed (their rows are still there) */
 #define YC_ASK_DETAIL 400   /* EV_SUMMARY s3: the rest of a long command is cut (the thread has it whole) */
@@ -418,7 +422,9 @@ enum { FILE_TEXT = 0, FILE_BINARY, FILE_IMAGE, FILE_LARGE };   /* FILE_LARGE: te
 /* thread status */
 enum { TH_IDLE = 0, TH_STARTING, TH_RUNNING, TH_ERROR };
 
-enum { FILE_OP_NEW_FILE = 0, FILE_OP_NEW_DIR, FILE_OP_RENAME, FILE_OP_TRASH, FILE_OP_REVEAL };
+/* MOVE: s2 the new path (as RENAME's, its folder may differ). COPY: s1 inside the folder, IMPORT: s1 an absolute path from
+ * outside (dropped on the tree); both go into the folder s2 ("" the root) under a name not taken ("a 2.txt") */
+enum { FILE_OP_NEW_FILE = 0, FILE_OP_NEW_DIR, FILE_OP_RENAME, FILE_OP_TRASH, FILE_OP_REVEAL, FILE_OP_MOVE, FILE_OP_COPY, FILE_OP_IMPORT };
 
 /* ---- resources ---- */
 

@@ -21,6 +21,12 @@ files-reveal = { $platform ->
 files-copy-path = 复制路径
 files-copy-relative = 复制相对路径
 files-rename = 重命名…
+files-drag-items = { $n } 项
+files-copy-paths = 复制 { $n } 个路径
+files-trash-items = 把 { $n } 项移到{ $platform ->
+    [windows] 回收站
+   *[other] 废纸篓
+}
 files-name-hint = 名称；用 / 建立文件夹
 files-agent-changed = 本轮被 Agent 改过（{ $thread }）
 files-symlink = 符号链接

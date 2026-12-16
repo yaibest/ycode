@@ -351,13 +351,16 @@ done
 # batch 14 D4, the project Dock's rail: 60 projects; the workbench's rail, only the tiles in view prepared (shot dock-rail);
 # resting on a tile, its card (dock-rail-card); the first tile dragged two rows down: the order in the core; C: no rail; A:
 # none until turned on, then the rail (dock-rail-a); the bottom Dock: a tile's menu keeps it, the pointer away and after an
-# item is picked (dock-bottom-menu); the 60 removed after
+# item is picked (dock-bottom-menu); 12-14: a tile dragged to the third place (dock-bottom-drag), the window away with the
+# pointer left on it (it goes), the handle on the message box (dock-composer, two tiles named, one wrapped), a folder
+# opened as by the dialog (switched to); the 60 removed after
 for size in 1100x600 900x700; do
     rm -rf "$WORK/dockdirs"; mkdir -p "$WORK/dockdirs"
     out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
           YCODE_WINDOW=$size YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_DOCK="$WORK/dockdirs" "$BIN" 2>&1)
     if grep -q "selftest: dock made=1 rail=1 virt=1 card=1 moved=1 c_none=1 a_off=1 a_on=1" <<<"$out" && grep -q "selftest: dock bottom open=1 all=1 kept=1 card=1 shut=1 auto=1" <<<"$out" \
        && grep -q "selftest: dock bottom menu open=1 away=1 picked=1" <<<"$out" \
+       && grep -q "selftest: dock bottom drag=1 blur=1 notch=1 switch=1" <<<"$out" \
        && grep -q "selftest: dock pictures found=1 bytes=1 initials=1 again=1" <<<"$out" \
        && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
     then echo "ok    the project Dock's rail at $size"
@@ -399,6 +402,15 @@ out2=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/da
 if grep -q "selftest: folds set project=1" <<<"$out" && grep -q "selftest: folds kept=1" <<<"$out2" && grep -q "selftest: passed" <<<"$out$out2" && ! grep -q Sanitizer <<<"$out$out2"
 then echo "ok    folds kept across a restart"
 else echo "FAIL  folds kept across a restart"; grep "selftest: folds\|Sanitizer\|ERROR\|timeout at step" <<<"$out$out2" | head -5; keep_out $LINENO; fail=1; fi
+# a thread's composer kept across a restart (session.c "thread_drafts"): its text (16 KB, CJK), a quote and a file
+# written in and not sent; the second run puts them back
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=src/main.c YCODE_SELFTEST_THREADDRAFT=1 "$BIN" 2>&1)
+out2=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=src/main.c YCODE_SELFTEST_THREADDRAFT=2 "$BIN" 2>&1)
+if grep -q "selftest: threaddraft set thread=[1-9]" <<<"$out" && grep -q "selftest: threaddraft kept=1" <<<"$out2" && grep -q "selftest: passed" <<<"$out$out2" && ! grep -q Sanitizer <<<"$out$out2"
+then echo "ok    a thread's unsent message kept across a restart"
+else echo "FAIL  a thread's unsent message kept across a restart"; grep "selftest: threaddraft\|Sanitizer\|ERROR\|timeout at step" <<<"$out$out2" | head -5; keep_out $LINENO; fail=1; fi
 # panes: ⌘\\ splits, a click focuses the other pane, the divider drags, a tab dropped on a pane's edge splits it, an empty pane goes
 for n in 1 2 3; do echo "tab $n" > "$WORK/proj/src/tab$n.txt"; done
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
@@ -552,6 +564,17 @@ if grep -q "selftest: newfile exists=1 opened=1" <<<"$out" && grep -q "selftest:
    && grep -q "selftest: trash gone=1 in_trash=1 tab_closed=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    new file, rename and trash from the tree"
 else echo "FAIL  new file, rename and trash"; grep "selftest: newfile\|selftest: rename\|selftest: trash\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
+# the tree's drag and drop: a row dragged onto a folder (moved), two picked with Cmd and copied, a copy beside itself
+# ("a 2.txt"), a file from outside dropped on a folder (copied in, not attached to the message)
+mkdir -p "$WORK/proj/docs" && printf 'a\n' > "$WORK/proj/a.txt" && printf 'b\n' > "$WORK/proj/b.txt" && printf 'keep\n' > "$WORK/proj/docs/keep.md"
+printf 'from outside\n' > "$WORK/outside.txt"
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=src/main.c YCODE_SELFTEST_TREEDND="$WORK/outside.txt" "$BIN" 2>&1)
+if grep -q "selftest: treednd moved=1 left=1 drops=1" <<<"$out" && grep -q "selftest: treednd selected=2" <<<"$out" \
+   && grep -q "selftest: treednd copied=1 kept=1 reselected=2" <<<"$out" && grep -q "selftest: treednd dup=1 imported=1 attached=0" <<<"$out" \
+   && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"; then echo "ok    drag and drop in the tree"
+else echo "FAIL  drag and drop in the tree"; grep "selftest: treednd\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
+rm -rf "$WORK/proj/docs" "$WORK/proj/a.txt" "$WORK/proj/b.txt" "$WORK/proj/src/b.txt" "$WORK/proj/src/README.md" "$WORK/proj/src/outside.txt" "$WORK/outside.txt"
 # search across the folder: "return" in src/main.c (and nowhere else that git lists), opened with the match selected
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_SEARCH=return "$BIN" 2>&1)

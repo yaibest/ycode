@@ -412,6 +412,8 @@ void ui_show_draft(int64_t project);
 void ui_session_follow(void);                              /* session.c: the window to the selection's root now */
 ui_thread *ui_shown_thread(void);
 void ui_open_project(int64_t project);                     /* ui_project_focus's thread, else its blank page */
+void ui_project_arrived(const ui_project *p, bool fresh);
+void ui_test_add_project(const char *path);                /* self test: a folder trusted and added, as by the dialog */  /* actions.c: EV_PROJECT taken in; one the person just opened is switched to (12-14) */
 void ui_go_to_thread(int64_t thread);                     /* actions.c: its project current, it focused, the window in front (a notification) */
 void ui_go_to_root(int64_t root);                         /* actions.c: a folder's project (or a thread on it) current, the window in front */
 int64_t ui_project_focus(int64_t project);                /* actions.c: the thread a switch to it goes to, 0 its blank page (the workbench: an
@@ -447,6 +449,7 @@ bool ui_test_stop_dialog(bool answer);       /* self test */
 void ui_revert_test_info(int *since, bool *files);   /* self test: the revert dialog's A11 state */
 void ui_revert_test_close(void);           /* YC_REVERT_NATIVE, YC_REVERT_FRESH (a new session, G28), 0 not */
 void ui_composer_attach_json(ui_thread *t, const char *files_json);
+char *ui_composer_files_json(const ui_thread *t);   /* its files as ui_composer_attach_json reads them, NULL none; malloc'd */
 void ui_composer_add_quote(ui_thread *t, const char *text, int seq, int turn);   /* a passage of item seq (turn's) as a chip over the text */
 char *ui_composer_outgoing(ui_thread *t);   /* what its message sends: its quotes (header and "> " lines), then the draft; malloc'd */
 void ui_show_picture(const char *path);     /* an attached picture in a dialog (a chip clicked) */
@@ -617,7 +620,12 @@ void ui_files_tree(cui_ctx *ui);                  /* the sidebar's files view */
 void ui_files_expand(int64_t root, const char *path);
 int ui_badge_color(const ui_project *pr);        /* sidebar.c: Winc's color for the project's badge */
 void ui_files_new(int64_t root, bool dir);       /* a name field in the tree for a new file or folder */
-void ui_files_op_done(int64_t root, int op, bool ok, const char *path, const char *error);   /* EV_FILE_OP */
+void ui_files_op_done(int64_t root, int op, bool ok, const char *path, const char *error, const char *from);   /* EV_FILE_OP (from: a move's old path) */
+bool ui_files_drop_here(cui_ctx *ui);   /* files dropped this frame on the file tree (it takes them, not the composer) */
+void ui_files_test_click(cui_ctx *ui, const char *path, int mods);   /* self test: a click on a row with these modifiers */
+int ui_files_test_selected(const char ***paths);
+void ui_files_test_drop(int64_t root, const char *press, const char *folder, bool copy);
+int ui_files_test_drops(void);
 void ui_files_locate(int64_t root);
 void ui_files_test_new(int64_t root, const char *folder, const char *name);
 void ui_files_test_rename(int64_t root, const char *from, const char *to);
@@ -937,6 +945,11 @@ bool ui_dock_test_bottom_card(void);                 /* self test: the bottom Do
 void ui_dock_bottom(cui_ctx *ui, cui_rect bar);      /* the handle in the status bar's middle, whether the Dock is up */
 void ui_dock_layer(cui_ctx *ui);                     /* the bottom Dock: a layer over the window (ui_window's last part) */
 int ui_dock_test_menu_kept(void);                    /* self test: frames the bottom Dock stayed open with a tile's menu open */
+int ui_dock_test_drags(void);                        /* self test: bottom Dock drops that moved a project, since the last call */
+bool ui_dock_test_notch(cui_rect *r);                /* self test: the handle on the message box (PREF_DOCK_AT), where */
+int ui_dock_test_slots(float *x, int cap);           /* self test: the bottom Dock's tiles' middles, last frame */
+void ui_dock_composer_at(cui_ctx *ui, cui_rect r, bool selected);   /* composer.c: a message box laid out (the handle may sit on it) */
+bool ui_dock_may_be_bottom(void);                    /* the layout's Dock setting allows the bottom one (the handle's setting shows) */
 bool ui_dock_test_bottom(int *tiles, float *width, bool *handle);   /* self test: open last frame; its tiles, width; the handle shown */
 cui_rect ui_dock_test_rect(void);                    /* self test: the open Dock's rectangle */
 double ui_dock_test_build_ms(void);                  /* self test: the open Dock's longest build since the last call */
