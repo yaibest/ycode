@@ -1,0 +1,52 @@
+# 第 16 批：NAT 探测和打洞
+
+[计划总览](README.md) · 设计：[平台](../design/remote/platform.md)“NAT 探测和打洞”（PN1–PN7）；协议：`third_party/libnpf/docs/design/nat-traversal.md`、`third_party/libnpf/docs/protocol/signaling.md`“呼叫与端到端连接”
+
+**状态**：2026-12-16 立项，排在所有批次之前（用户定：用 libnpf 就是为了打洞）。代码在平台仓库（`../ycode-platform`，Go）；ycode 这边只在需要时改 libnpf 的补丁和远程的界面。第二个公网 IP 的机器用户会给（E3 和测试用）。
+
+## 目标
+
+- 经平台的会话能直连（P2P）就直连，打不通才走中转；状态栏显示 P2P。
+- 节点有真实的 NAT 画像（`udp=1`、映射方式、端口分配、过滤），换到 WS 中转的会话在 UDP 恢复后自己回到 UDP。
+- 直连的比例和从呼叫到直连的时间量得出来（[第 9 批](09-remote.md)第 4 步的完成标准）。
+
+## 现状（2026-12-16）
+
+- libnpf 这一边齐了：探测、S0–S4 和 S2B 的执行、提名、交给 AnLiu、失效时退回中转。
+- 平台没有探测（`welcome` 没有 `ticket`、`probe_keys`、`probe`），节点都是 `udp=0`；呼叫转给对方的候选是空的（`calls.go` 的 `"cand": []`），没有 `punch_start`；中转和 SIV 的封装（`internal/npf/siv.go`，有 `LabelProbe`）、跨语言的向量（`vectors_test.go` 生成 libnpf 的 `vectors_go.h`）已经有。
+- 平台只有一台服务器、一个公网 IP（`38.22.92.78`），没有中转节点。
+
+## 步骤和闸门
+
+每一步做完都单独有用，可以停在那里。
+
+| 步 | 内容 | 设计 | 前置 | 闸门（全部满足才开下一步） |
+|---|---|---|---|---|
+| 1 | **探测**：`probe_master` / `ticket_secret`；`welcome` 的 `ticket`、`probe_keys`、`probe`，每天的 `keys`；E1（和中转共用 3478，按报文分流）、E2（3479）应答 `BIND_REQ` / `BOUNCE_REQ`，限流、地址证明；`nat_report` 存下、`pub_proof` 验证。顺带：`--behind-proxy` 时信任本机网卡的地址（反向代理在本机、用公网 IP 连上来时 `X-Forwarded-For` 被丢掉的问题） | PN1、PN3、PN4 的前半 | 无 | Go 单元测试：探测报文对 libnpf 的向量（`vectors_test.go` 加探测封装、票据、证明的向量，C 侧 `vectors_go.h` 跟着生成）；分流：中转报文和探测报文混着发，两边都不误收；e2e（改用 ycode vendored 的 libnpf，带补丁）：节点登录后 `udp=1`、画像不再是全 UNKNOWN；会话被推到 WS 后 `udp_again`（测试里调短）内回到 UDP；部署到测试平台后 Mac 和 Windows 的日志里有画像 |
+| 2 | **E3**：中转节点应答探测（同一份代码），平台经控制通道发当天和次日的 `probe_key`（不发秘密）；按编号给每个节点分一个公网 IP 不同的在线节点当 E3，上下线推 `probe` | PN2 | 1 | 单元测试：E3 的分配、上下线的 `probe` 推送（30 秒内打散）；节点验不出票据时照样应答、不出证明；在用户给的第二台机器上装一个中转节点后，真实设备测出 EIM / ADM / APDM（不再是 UNKNOWN） |
+| 3 | **S1、S0 和调度**：候选（`call` / `incoming` 应答里的，加中转看到的 R）按呼叫过滤后转给对方；`punch_start`（S1 收到即开始、`lead` 时带 `start_at`）、`punch_result`、`punch_request`、`punch_update`、`punch_info{cand}`；调度的纯函数和事件表；同一公网 IP 时先试 `host4` | PN4 的后半、PN5 | 1（E3 没有时也能做，只是给得出 S1 的少） | 调度：表驱动的单元测试覆盖第 9 节每一行；策略：7.1 决策表每一格一个用例；e2e：两个本机节点打通 S1，路径是 P2P，中转在 30 秒后释放；OrbStack 虚拟机里两个网络命名空间各在一个 EIM 的地址转换后面，打通 S1；真实的 Mac ↔ Windows（两边都是家用网络）至少一次直连 |
+| 4 | **难侧**：S2（每轮现测）、S3、S4、S2B 的计划和 `start_at` 同步、`punch_info{port}` 转发；`seen` 学到的端口段；`busy` / `pressure`，主叫难侧同时一个、间隔 15 秒；`skip: no_strategy` | PN5、PN6 的前半 | 3 | NAT 实验环境（虚拟机里的命名空间：随机端口用 `--random-fully`，顺序分配和端口块用一个小的用户态 NAT 模拟器，第 4 步里写）：每种组合按 7.1 给出的策略打通或给 `no_strategy`；每侧开的 socket 和喷的包不超过第 8 节的上限（计数断言） |
+| 5 | **收尾**：呼叫记录和控制台（画像、每一轮、直连比例和时间）；暴力打洞的开关；部署（3479/udp：防火墙、docker、安装向导、`docs/deploy*.md`）；用户给的机器上装中转节点；实测直连比例和时间，写进 `docs/remote.md` | PN6 的后半、PN7 | 2、3 | 正式平台上 Mac ↔ Windows、Mac ↔ 服务器跑一天：直连比例和 P50 / P95 时间写进文档；平台仓库的 e2e 全部通过；ycode 这边远程相关的自测通过 |
+
+```
+1 ──► 2 ──► 5
+1 ──► 3 ──► 4 ──► 5
+```
+
+第 2、3 步可以并行：E3 只影响画像的准确，不影响调度和 S1 的代码。
+
+## 开工时先验证的
+
+- **E1 能不能和中转共用端口**（第 1 步）：中转的 UDP 读循环先认中转报文，剩下的再按探测解密；混发时有没有中转报文被当成探测、探测被当成中转。分不开就 E1 单独开端口（多一个要放行的端口）。
+- **e2e 用哪份 libnpf**：平台的 `e2e/run.sh` 默认用 `sources/libnpf`（上游，不带 ycode 的补丁）；改成 ycode vendored 的 `third_party/libnpf`，和真实客户端一致。
+- **libnpf 对 `probe` 只有两个端点时的行为**（E3 没有时）：画像、打洞的降级和文档一致（UNKNOWN 按难侧）。
+
+## 不做的
+
+- UDP 信令（`SIG_HELLO` 那一套）、多台信令服务器：和打洞无关，以后。
+- 低 TTL 预热（7.9，默认关）。
+- UPnP / PCP 端口映射：libnpf 自己做，平台不管。
+
+## 进度
+
+- 2026-12-16：立项。前置的修复已经提交：libnpf patch 0003 的“对方静默”从数据开始在途时算起（ycode `4a37d52`），否则空闲后的第一个请求会把好好的 UDP 中转判成丢数据。
