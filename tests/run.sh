@@ -394,6 +394,15 @@ out2=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/da
 if grep -q "selftest: folds set project=1" <<<"$out" && grep -q "selftest: folds kept=1" <<<"$out2" && grep -q "selftest: passed" <<<"$out$out2" && ! grep -q Sanitizer <<<"$out$out2"
 then echo "ok    folds kept across a restart"
 else echo "FAIL  folds kept across a restart"; grep "selftest: folds\|Sanitizer\|ERROR\|timeout at step" <<<"$out$out2" | head -5; keep_out $LINENO; fail=1; fi
+# a thread's composer kept across a restart (session.c "thread_drafts"): its text (16 KB, CJK), a quote and a file
+# written in and not sent; the second run puts them back
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=src/main.c YCODE_SELFTEST_THREADDRAFT=1 "$BIN" 2>&1)
+out2=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=src/main.c YCODE_SELFTEST_THREADDRAFT=2 "$BIN" 2>&1)
+if grep -q "selftest: threaddraft set thread=[1-9]" <<<"$out" && grep -q "selftest: threaddraft kept=1" <<<"$out2" && grep -q "selftest: passed" <<<"$out$out2" && ! grep -q Sanitizer <<<"$out$out2"
+then echo "ok    a thread's unsent message kept across a restart"
+else echo "FAIL  a thread's unsent message kept across a restart"; grep "selftest: threaddraft\|Sanitizer\|ERROR\|timeout at step" <<<"$out$out2" | head -5; keep_out $LINENO; fail=1; fi
 # panes: ⌘\\ splits, a click focuses the other pane, the divider drags, a tab dropped on a pane's edge splits it, an empty pane goes
 for n in 1 2 3; do echo "tab $n" > "$WORK/proj/src/tab$n.txt"; done
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \

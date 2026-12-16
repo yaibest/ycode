@@ -420,6 +420,7 @@ bool ui_test_stop_dialog(bool answer);       /* self test */
 void ui_revert_test_info(int *since, bool *files);   /* self test: the revert dialog's A11 state */
 void ui_revert_test_close(void);           /* YC_REVERT_NATIVE, YC_REVERT_FRESH (a new session, G28), 0 not */
 void ui_composer_attach_json(ui_thread *t, const char *files_json);
+char *ui_composer_files_json(const ui_thread *t);   /* its files as ui_composer_attach_json reads them, NULL none; malloc'd */
 void ui_composer_add_quote(ui_thread *t, const char *text, int seq, int turn);   /* a passage of item seq (turn's) as a chip over the text */
 char *ui_composer_outgoing(ui_thread *t);   /* what its message sends: its quotes (header and "> " lines), then the draft; malloc'd */
 void ui_show_picture(const char *path);     /* an attached picture in a dialog (a chip clicked) */

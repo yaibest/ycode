@@ -311,6 +311,22 @@ static void paint_gallery(cui_ctx *ui, cui_rect r, void *user) {
     cui_draw_rect_border(ui, panel, CUI_CORNERS(12), g->bg, g->border, 1);
     for (int i = 0; i < GALLERY; i++) kit_tile_paint(ui, &g->t[i], (cui_rect){ panel.x + 28 + i * 64, panel.y + 28, 40, 40 });
 }
+#define THREADDRAFT_HEAD "kept draft 中文 ✓ "
+/* YCODE_SELFTEST_THREADDRAFT=2: the thread's composer as the restart left it (session.c "thread_drafts"), then cleared */
+static void threaddraft_check(ui_thread *t) {
+    char path[1024];
+    yc_snprintf(path, sizeof path, "%s/README.md", getenv("YCODE_SELFTEST"));
+    const char *d = ui_draft_text(t);
+    size_t n = strlen(d);
+    bool text = !strncmp(d, THREADDRAFT_HEAD, sizeof THREADDRAFT_HEAD - 1) && n > 16000 && yc_utf8_cut(d, n, n) == n;
+    bool quote = t->nquotes == 1 && !strcmp(t->quotes[0].text, "a quoted line") && t->quotes[0].seq == 1;
+    bool file = t->nattach == 1 && yc_path_same(t->attach[0], path);
+    fprintf(stderr, "selftest: threaddraft kept=%d text=%d quote=%d file=%d (%zu bytes)\n", text && quote && file, text, quote, file, n);
+    ui_draft(t)[0] = 0;
+    ui_composer_sent(t);   /* (its files and quotes go) */
+    ui_session_flush();
+}
+
 static void gallery_frame(cui_ctx *ui) {
     #define G_(st) TILE_BIT(st)
     static const unsigned parts[GALLERY] = { 0, G_(TILE_REVIEW), G_(TILE_RUNNING), G_(TILE_REVIEW), G_(TILE_WAITING), G_(TILE_ERROR), 0,
@@ -478,7 +494,12 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
         break;
     case 1:
         if (getenv("YCODE_SELFTEST_REUSE") && (M.nthreads || yc_now() - S.step_t < 3)) {   /* continue the newest existing thread */
-            if (M.nthreads && yc_now() - S.step_t > 1) { ui_select_thread(M.threads[0]->id); next(2); }
+            if (M.nthreads && yc_now() - S.step_t > 1) {
+                const char *td = getenv("YCODE_SELFTEST_THREADDRAFT");
+                if (td && !strcmp(td, "2")) threaddraft_check(M.threads[0]);
+                ui_select_thread(M.threads[0]->id);
+                next(2);
+            }
             break;   /* none after 3 s (a fresh data folder, the benchmarks'): a new one, below */
         }
         {   /* the agent asked for must be in the catalog: the core would quietly start the default one, a real model */
@@ -9916,6 +9937,31 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 ui_session_flush();
             }
             clear_env("YCODE_SELFTEST_FOLDS");
+            S.step_t = yc_now() - 0.5;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_THREADDRAFT") && t && t->id > 0 && yc_now() - S.step_t > 1.5) {
+            /* a thread's composer kept across a restart (session.c "thread_drafts"). =1: text (16 KB, CJK at the cut), a quote
+             * and a file written in, saved, the time state_json takes with it; =2 (the next run): all back, then cleared */
+            const char *head = THREADDRAFT_HEAD;
+            char path[1024];
+            yc_snprintf(path, sizeof path, "%s/README.md", getenv("YCODE_SELFTEST"));
+            if (!strcmp(getenv("YCODE_SELFTEST_THREADDRAFT"), "1")) {
+                char *d = ui_draft(t);
+                size_t n = (size_t)yc_snprintf(d, UI_DRAFT_CAP, "%s", head);
+                while (n + 3 < UI_DRAFT_CAP - 1) { memcpy(d + n, "字", 3); n += 3; }
+                d[n] = 0;
+                ui_composer_add_quote(t, "a quoted line", 1, 1);
+                char *fj = yc_printf("[\"%s\"]", path);
+                ui_composer_attach_json(t, fj);
+                free(fj);
+                double t0 = yc_now();
+                for (int k = 0; k < 10; k++) { ui_draft(t)[n - 3 * (k % 2)] = 0; ui_session_flush(); }
+                ui_draft(t)[n] = 0;
+                ui_session_flush();
+                fprintf(stderr, "selftest: threaddraft set thread=%lld bytes=%zu flush_ms=%.3f\n", (long long)t->id, n, (yc_now() - t0) * 100);
+            }   /* =2: looked at as the run starts (threaddraft_check), before its first prompt takes the composer */
+            clear_env("YCODE_SELFTEST_THREADDRAFT");
             S.step_t = yc_now() - 0.5;
             break;
         }
