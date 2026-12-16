@@ -2,6 +2,7 @@
 # Regression run: every self-test scenario against the scripted mock agent
 # (tests/mock_acp.py), so no model is used. Usage: tests/run.sh [path/to/ycode]
 set -u
+{   # (the whole script read before any of it runs: bash reads a script as it goes, and one edited meanwhile would break the run)
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 BIN=${1:-$ROOT/build/ycode}
 PY=${YCODE_TEST_PYTHON:-python3}   # Windows: python3 is the Store's stub there (docs/testing.md)
@@ -36,7 +37,9 @@ run() {     # run <name> [VAR=value ...]
     else echo "FAIL  $name"; grep "selftest\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 }
 
-"$(dirname "$BIN")/ycode_unit" | tail -1 | grep -q " 0 failed" && echo "ok    unit tests" || { echo "FAIL  unit tests"; "$(dirname "$BIN")/ycode_unit" | grep FAIL | head -5; fail=1; }
+# the unit tests run beside the groups (their result said at the end): two minutes of their own, the lint gate's most of it
+( "$(dirname "$BIN")/ycode_unit" > "$WORK/unit.out" 2>&1; echo $? > "$WORK/unit.rc" ) &
+unit_pid=$!
 # the views use the kit (src/ui/kit/kit.h), not CUI's widgets: kit.h names what they may use directly
 bad=$(grep -nE '\bcui_(text|button|icon_button|menu_item|menu_separator|menu|menu_begin|context_menu|context_menu_begin|dialog|dialog_begin|dialog_footer|dialog_footer_begin|tooltip|tooltip_rect|separator|toast|spinner|checkbox|badge|input|textarea|empty_state|popover|popover_begin|modal|modal_begin|switch|segmented|select|slider|number|sheet|sheet_begin|alert|menu_label|shimmer_text|card|card_begin|nav_item|response_actions|image_viewer|json_view)(_ex)?\(' $(find "$ROOT/src/ui" -name '*.c' -not -path '*/kit/*'))
 if [ -z "$bad" ]; then echo "ok    views use the kit, not CUI's widgets"
@@ -55,7 +58,7 @@ if [ -z "$bad" ]; then echo "ok    no rename() that would not replace a file on 
 else echo "FAIL  rename() used (yc_fs_rename replaces on Windows too)"; head -5 <<<"$bad"; keep_out $LINENO; fail=1; fi
 # T2: every self-test option (YCODE_SELFTEST_<NAME> in selftest.c) is run here, by its whole name or as sock's <scenario>;
 # the ones only for looking by hand are listed with why
-manual="NPFBENCH CLAIM ENVGO_DROP DIRECTREAL REMOTEBENCH UPDATE SYNTAXES_MANY PIXEL SNAPONLY STARTFRAMES LAYOUTSHOTS MCP_REAL STICKY_Y REALDISPATCH REALBG REALBGAGENT REALPROBE REALG7 REALKEEP REALUSAGE REALMCPHTTP TERMDUMP REALPI REALREVIEW REALSTEER"   # CLAIM: a claim code from a platform's page, by hand (docs/remote.md); ENVGO_DROP: tools/orb-e2e.sh breaks the connection under it; DIRECTREAL: a real endpoint asked directly (docs/testing.md); REALPI: the real pi, REALREVIEW the real agy, REALSTEER the real omp (docs/testing.md); UPDATE: tools/test-update.sh runs it (a packaged app, group 28); SYNTAXES_MANY: SYNTAXES with 70 files, for a small window's shot of the list; TERMDUMP: TERMATTACH prints the terminal when it gives up (debugging); REALDISPATCH: real agents dispatch a named role, costs turns (docs/testing.md); STICKY_Y: the tree scrolled that far for STICKY's shot (a long list looked at by hand); MCP_REAL: a real agent, costs a turn; PIXEL: tests/pixel (Winc's shots); SNAPONLY: a copied data folder's restore, looked at; STARTFRAMES: the first frames' shots; LAYOUTSHOTS: tools/shot-diff.sh's pictures (batch 14: the layout refactor compared byte for byte)
+manual="NPFBENCH CLAIM ENVGO_DROP DIRECTREAL REMOTEBENCH UPDATE SYNTAXES_MANY SNAPONLY STARTFRAMES LAYOUTSHOTS MCP_REAL STICKY_Y REALDISPATCH REALBG REALBGAGENT REALPROBE REALG7 REALKEEP REALUSAGE REALMCPHTTP TERMDUMP REALPI REALREVIEW REALSTEER"   #    # CLAIM: a claim code from a platform's page, by hand (docs/remote.md); ENVGO_DROP: tools/orb-e2e.sh breaks the connection under it; DIRECTREAL: a real endpoint asked directly (docs/testing.md); REALPI: the real pi, REALREVIEW the real agy, REALSTEER the real omp (docs/testing.md); UPDATE: tools/test-update.sh runs it (a packaged app, by hand when releasing: docs/release-runbook.md); SYNTAXES_MANY: SYNTAXES with 70 files, for a small window's shot of the list; TERMDUMP: TERMATTACH prints the terminal when it gives up (debugging); REALDISPATCH: real agents dispatch a named role, costs turns (docs/testing.md); STICKY_Y: the tree scrolled that far for STICKY's shot (a long list looked at by hand); MCP_REAL: a real agent, costs a turn; SNAPONLY: a copied data folder's restore, looked at; STARTFRAMES: the first frames' shots; LAYOUTSHOTS: tools/shot-diff.sh's pictures (batch 14: the layout refactor compared byte for byte)
 unrun=""
 for n in $(grep -oE 'YCODE_SELFTEST_[A-Z0-9_]+' "$ROOT/src/ui/test/selftest.c" | sort -u | sed 's/^YCODE_SELFTEST_//'); do
     grep -qE "^[^#]*YCODE_SELFTEST_$n\b|^sock \"[^\"]*\" $n " "$0" || [[ " $manual " == *" $n "* ]] || unrun="$unrun $n"
@@ -71,6 +74,15 @@ pid_kill() { if [ -n "${MSYSTEM:-}" ]; then taskkill //F //PID "$1" >/dev/null 2
 link_dir() {   # link_dir <folder> <link>: a symlink; on Windows a junction (MSYS' ln -s copies the folder)
     if [ -n "$WINDOWS" ]; then cmd //c mklink //J "$(cygpath -w "$2")" "$(cygpath -w "$1")" >/dev/null; else ln -s "$1" "$2"; fi
 }
+fake_home() {   # the CLIs' and ycode's skills looked for in HOME (never the person's): $WORK/home, FH
+    FH="$WORK/home"; rm -rf "$FH"; mkdir -p "$FH/.agents/skills/pdf" "$FH/.claude/skills" "$FH/.codex/skills/own"
+    printf -- '---\nname: pdf\ndescription: Read and write PDF files\n---\n' > "$FH/.agents/skills/pdf/SKILL.md"
+    link_dir "$FH/.agents/skills/pdf" "$FH/.claude/skills/pdf"   # (a junction on Windows: MSYS' ln -s copies)
+    printf -- '---\nname: own\ndescription: Only for Codex\n---\n' > "$FH/.codex/skills/own/SKILL.md"
+    rm -rf "$WORK/srcskill"; mkdir -p "$WORK/srcskill"; printf -- '---\nname: newone\ndescription: Added from a folder\n---\n' > "$WORK/srcskill/SKILL.md"
+    printf '#!/bin/sh\necho hi\n' > "$WORK/srcskill/run.sh"; chmod +x "$WORK/srcskill/run.sh"
+    link_dir "$WORK/elsewhere/newone" "$FH/.claude/skills/newone"   # a link of that name pointing elsewhere: asked about, replaced when ticked
+}
 TRUE_EXE=/usr/bin/true; [ -n "${MSYSTEM:-}" ] && TRUE_EXE=$(cygpath -m /usr/bin/true.exe)   # (native programs start it; "command -v true" is the builtin)
 
 sock() {   # sock <name> <scenario> <its result line, a grep -E pattern> [VAR=value ...]
@@ -83,23 +95,50 @@ sock() {   # sock <name> <scenario> <its result line, a grep -E pattern> [VAR=va
     else echo "FAIL  socket: $name"; grep "selftest: \|Sanitizer\|ERROR\|timeout at step\|no core process" <<<"$out" | grep -v "selftest: \(thread\|tabs\|fonts\|queues\|wrote\) " | head -5; keep_out $LINENO; fail=1; fi
 }
 
-# T3: the groups below ("#@ group <name> [serial]"), each from a "fresh" data folder of its own, JOBS (6) at a time;
-# a group marked serial runs alone after the others (its checks time frames). Their outputs come in order.
+# T3: the groups below ("#@ group <number> [serial]"), each from a "fresh" data folder of its own, JOBS (6) at a time,
+# the longest first (the seconds of each one's last run, in tmp/logs/group-times.txt; one never timed counts two seconds
+# a line); a group marked serial runs alone after the others (its checks time frames). A group's output is printed when
+# it ends, the failures again at the end. A group still running after GROUP_TIMEOUT seconds is stopped and fails.
 JOBS=${JOBS:-6}
+GROUP_TIMEOUT=${GROUP_TIMEOUT:-1500}   # (the longest groups take 450-600 s; a tool that waits forever must not hold the run)
+TIMES="$ROOT/tmp/logs/group-times.txt"   # "<group> <seconds>" lines, the last run of each group
 GDIR="$WORK/groups"
 mkdir -p "$GDIR"
 awk -v d="$GDIR" '/^#@@ groups$/ {on = 1; next} on && /^#@ group / {n++; f = sprintf("%s/g%03d.sh", d, n); print > f; next} on && n {print > f}' "$0"
-run_group() {   # run_group <file>: in a subshell, its own WORK; its status in <file>.rc
-    local g=$1
-    local t0=$SECONDS
+group_no() { head -1 "$1" | awk '{print $3}'; }
+kill_tree() {   # kill_tree <pid>: it and what it started (no pgrep, as in Git for Windows' bash: it alone)
+    local c
+    for c in $(pgrep -P "$1" 2>/dev/null); do kill_tree "$c"; done
+    kill "$1" 2>/dev/null
+}
+run_group() {   # run_group <file>: in a subshell, its own WORK; its status in <file>.rc, its seconds in <file>.time; then printed
+    local g=$1 t0=$SECONDS n p rc over=
+    n=$(group_no "$g")
     ( WORK=$(mktemp -d "${TMPDIR:-/tmp}/ycode-tests.XXXXXX"); export YCODE_WORKTREES_DIR="$WORK/worktrees"; fail=0; LAST=
-      . "$g"; rm -rf "$WORK"; exit $fail ) > "$g.out" 2>&1
-    echo $? > "$g.rc"
-    echo "$((SECONDS - t0)) $(head -1 "$g" | awk '{print $3}')" > "$g.time"   # its seconds and number: the slowest are said at the end
+      . "$g"; rm -rf "$WORK"; exit $fail ) > "$g.out" 2>&1 &
+    p=$!
+    while kill -0 "$p" 2>/dev/null; do
+        if [ $((SECONDS - t0)) -ge "$GROUP_TIMEOUT" ]; then over=1; kill_tree "$p"; break; fi
+        sleep 1
+    done
+    { wait "$p"; } 2>/dev/null; rc=$?   # (no "Terminated" line for a group stopped)
+    if [ -n "$over" ]; then echo "FAIL  group $n still running after $GROUP_TIMEOUT s: stopped (GROUP_TIMEOUT)" >> "$g.out"; rc=1; fi
+    echo $rc > "$g.rc"
+    echo "$((SECONDS - t0)) $n" > "$g.time"
+    until mkdir "$GDIR/print.lock" 2>/dev/null; do sleep 0.1; done   # (one group's output at a time)
+    cat "$g.out"; rmdir "$GDIR/print.lock"
+}
+longest_first() {   # the group files, the longest first
+    local g n t
+    for g in "$GDIR"/g*.sh; do
+        n=$(group_no "$g")
+        t=$(awk -v n="$n" '$1 == n {print $2; exit}' "$TIMES" 2>/dev/null)
+        echo "${t:-$((2 * $(wc -l < "$g")))} $g"
+    done | sort -rn | cut -d' ' -f2-
 }
 pids=()
-wanted() { [ -z "${ONLY:-}" ] && return 0; local n; n=$(head -1 "$1" | awk '{print $3}'); [[ ",$ONLY," == *",$n,"* ]]; }   # ONLY=3,6: only those groups (not GROUPS: bash's own)
-for g in "$GDIR"/g*.sh; do
+wanted() { [ -z "${ONLY:-}" ] && return 0; local n; n=$(group_no "$1"); [[ ",$ONLY," == *",$n,"* ]]; }   # ONLY=3,6: only those groups (not GROUPS: bash's own)
+for g in $(longest_first); do
     wanted "$g" || continue
     head -1 "$g" | grep -q serial && continue
     while :; do   # bash 3.2 (macOS): no wait -n; a slot is looked for every 200 ms
@@ -111,16 +150,23 @@ for g in "$GDIR"/g*.sh; do
     run_group "$g" &
     pids+=($!)
 done
-wait
+for p in ${pids[@]+"${pids[@]}"}; do wait "$p"; done
 for g in "$GDIR"/g*.sh; do wanted "$g" && head -1 "$g" | grep -q serial && run_group "$g"; done
+wait "$unit_pid"
+if [ "$(cat "$WORK/unit.rc" 2>/dev/null)" = 0 ] && grep -q "^unit: .* 0 failed$" "$WORK/unit.out"; then echo "ok    unit tests"
+else echo "FAIL  unit tests (the whole output in tmp/logs/fail-unit.txt)"; grep "FAIL\|^unit:" "$WORK/unit.out" | head -5; cp "$WORK/unit.out" "$ROOT/tmp/logs/fail-unit.txt"; fail=1; fi
 for g in "$GDIR"/g*.sh; do
     wanted "$g" || continue
-    cat "$g.out"
     [ "$(cat "$g.rc" 2>/dev/null)" = 0 ] || fail=1
 done
+failed=$(cat "$GDIR"/g*.out 2>/dev/null | grep "^FAIL")
+[ -n "$failed" ] && printf 'failed:\n%s\n' "$failed"
 echo "slowest groups: $(cat "$GDIR"/g*.time 2>/dev/null | sort -rn | head -5 | awk '{printf "%s%s (%d s)", (NR > 1 ? ", " : ""), $2, $1}')"
+# each group's seconds kept for the next run's order (a group not run this time keeps its old line)
+{ cat "$GDIR"/g*.time 2>/dev/null | awk '{print $2, $1}'; cat "$TIMES" 2>/dev/null; } | awk '!seen[$1]++' > "$TIMES.new" && mv "$TIMES.new" "$TIMES"
 rm -rf "$WORK"
 exit $fail
+}
 
 #@@ groups
 #@ group 1
@@ -1050,7 +1096,7 @@ then echo "ok    Git view of a folder, no thread chosen ($want files)"
 else echo "FAIL  Git view of a folder, no thread chosen (want $want)"; grep "selftest: gitroot\|gave up\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 # G1: a message sent and stopped at once (its checkpoint still being made): the agent never starts on it
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
-      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_STOPEARLY=1 "$BIN" 2>&1)
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_TURN=1 YCODE_SELFTEST_STOPEARLY=1 "$BIN" 2>&1)
 if grep -q "selftest: stopearly sent=1 answered=0 status=0" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    stopped while its checkpoint is made: the agent does not start"
 else echo "FAIL  stopped while its checkpoint is made"; grep "selftest: stopearly\|gave up\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
@@ -1414,7 +1460,7 @@ else echo "FAIL  thread list: pin, archive, undo, snooze, search"; grep "selftes
 # a commit message written by an agent (YCODE_TEXT_CMD stands for Claude Code's haiku), new files in what it reads;
 # a commit a hook refused, kept for "Ask the agent to fix it"
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
-      YCODE_SELFTEST_FILE=README.md YCODE_TEXT_CMD="printf 'Add a greeting line\n\nThe mock agent wrote it.'" YCODE_SELFTEST_GITGEN=1 "$BIN" 2>&1)
+      YCODE_SELFTEST_FILE=README.md YCODE_TEXT_CMD="printf 'Add a greeting line\n\nThe mock agent wrote it.'" YCODE_SELFTEST_TURN=1 YCODE_SELFTEST_GITGEN=1 "$BIN" 2>&1)
 if grep -q "selftest: gitgen written=1 failed=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    commit message by an agent; a failed commit kept for it"
 else echo "FAIL  commit message by an agent; a failed commit kept for it"; grep "selftest: gitgen\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
@@ -1642,17 +1688,19 @@ sock "a core ended under the window: its tabs not doubled" RELINK "selftest: rel
 sock "a pasted picture" PASTE "selftest: paste kept=1 attached=1 sent=1 thumb=1 preview=1 token=1 label=1"
 sock "thread marks" MARKS "selftest: marks pinned=1 archived=1 undone=1 snoozed=1 back=1 found=1 none=1"
 sock "a project's other threads in a popover" MORE "selftest: more listed=1 built=1 none=1 found=1 closed=1 on_top=1"
-sock "review notes" NOTES "selftest: notes noted=1 sent=1 cleared=1"
+sock "review notes" NOTES "selftest: notes noted=1 sent=1 cleared=1" YCODE_SELFTEST_TURN=1   # (as before 12-16: without the turn first its own one is left waiting and the core with it)
 [ "$(grep -c ' pid ' "$WORK/data/core.log" 2>/dev/null)" -ge 6 ] && echo "ok    socket: a core process per window" || { echo "FAIL  socket: no core processes started"; fail=1; }
 # two windows on one core: the second only watches; it gets the marks the first one changes (state, everyone's), not
 # the first one's commit results (a command's, its client's). It starts the core, so the core has its environment
-# (the commit message writer's stand-in among it)
+# (the commit message writer's stand-in among it): the core of the windows before gone first (one still finishing a turn
+# they sent would be joined instead, without that environment)
+for i in $(seq 1 100); do pid_alive "$(cat "$WORK/data/run/core.pid" 2>/dev/null)" || break; sleep 0.2; done
 rm -f "$WORK/peer-ready"
 ( env YCODE_LINK=socket YCODE_CORE_LINGER=0 YCODE_TEXT_CMD="printf 'Add a greeting line\n\nThe mock agent wrote it.'" YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SELFTEST_REUSE=1 \
-      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_PEER=1 YCODE_SELFTEST_PEER_SECONDS=60 YCODE_SELFTEST_PEER_READY="$WORK/peer-ready" "$BIN" > "$WORK/peer.out" 2>&1 ) &
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_TURN=1 YCODE_SELFTEST_PEER=1 YCODE_SELFTEST_PEER_SECONDS=60 YCODE_SELFTEST_PEER_READY="$WORK/peer-ready" "$BIN" > "$WORK/peer.out" 2>&1 ) &
 for i in $(seq 1 150); do [ -f "$WORK/peer-ready" ] && break; sleep 0.2; done
 sock "the other window's marks" MARKS "selftest: marks pinned=1"
-sock "the other window's commit" GITGEN "selftest: gitgen written=1 failed=1"
+sock "the other window's commit" GITGEN "selftest: gitgen written=1 failed=1" YCODE_SELFTEST_TURN=1
 wait
 if grep -Eq "selftest: peer marks=[1-9][0-9]* git_done=0 toasts=0 link=1" "$WORK/peer.out" && grep -q "selftest: passed" "$WORK/peer.out"
 then echo "ok    socket: two windows, state to both, results to the one that asked"
@@ -1902,7 +1950,7 @@ grep -q "selftest: wtterm waited=1 prompt=1 in_worktree=1 not_exited=1" <<<"$LAS
   || { echo "FAIL  worktree: the terminal while it is made"; grep "wtterm\|gave up" <<<"$LAST"; fail=1; }
 # A4/A5: git killed twice (tests/fake_git.sh through YCODE_TEST_BIN): the Git view says so, then the list comes by itself
 mkdir -p "$WORK/bin" && ln -sf "$ROOT/tests/fake_git.sh" "$WORK/bin/git"
-run "git fails twice, then works"        YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_GITRETRY=1 \
+run "git fails twice, then works"        YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_TURN=1 YCODE_SELFTEST_GITRETRY=1 \
     YCODE_TEST_BIN="$WORK/bin" YCODE_REAL_GIT="$(command -v git)" YCODE_FAKE_GIT_FAILS="$WORK/gitfails"
 rm -f "$WORK/proj/retry-change.txt" "$WORK/gitfails"
 grep -q "selftest: gitretry failed_first=1 retrying=1 recovered=1" <<<"$LAST" && echo "ok    git: a failure is an error, tried again until it works" \
@@ -2089,6 +2137,8 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/dat
 if grep -q "selftest: searchwords found=1 opened=1 infind=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    search: words in the conversations found, opened there, found again in it"
 else echo "FAIL  search: words in the conversations"; grep "selftest: searchwords\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
+#@ group 31
+fresh
 # bot step 1: made (its folder, files, git, a project apart, its draft opened), asked (its own agent in its folder, MEMORY.md
 # in AGENTS.md); after a restart still there, then deleted (its project and folder go) (shot bot)
 WORK_BOT="$WORK/bot"; rm -rf "$WORK_BOT"; mkdir -p "$WORK_BOT/data" "$WORK_BOT/trash"; cp -R "$WORK/proj" "$WORK_BOT/proj"
@@ -2248,6 +2298,9 @@ if [ $second_rc = 0 ] && grep -q "brought to the front" <<<"$second" && grep -q 
 then echo "ok    single instance: a second launch brings the window to the front"
 else echo "FAIL  single instance"; grep "selftest: single\|Sanitizer\|gave up" "$WORK_SI/first.out" | head -3; echo "$second" | head -3; fail=1; fi
 [ -f "$WORK_SI/data/run/core.pid" ] && pid_kill "$(cat "$WORK_SI/data/run/core.pid")"
+#@ group 32
+fresh
+run "a base for this group"
 # F4: a shortcut rebound (the old keys nothing, the new ones act, shown so), a conflict said and cleared; kept over a restart
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_KEYS=1 "$BIN" 2>&1)
@@ -2327,7 +2380,7 @@ then echo "ok    limits: the 65th tab said, a folder past 4096 says how many mor
 else echo "FAIL  limits"; grep "selftest: limits\|Sanitizer\|ERROR\|gave up" <<<"$out" | head -4; keep_out $LINENO; fail=1; fi
 # F9: a conversation exported as Markdown
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
-      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_EXPORT=1 "$BIN" 2>&1)
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_TURN=1 YCODE_SELFTEST_EXPORT=1 "$BIN" 2>&1)
 if grep -q "selftest: export ok=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    a conversation exported as Markdown"
 else echo "FAIL  export"; grep "selftest: export\|Sanitizer\|gave up" <<<"$out" | head -3; keep_out $LINENO; fail=1; fi
@@ -2377,6 +2430,7 @@ kill "$net_pid" 2>/dev/null; wait "$net_pid" 2>/dev/null
 if grep -q "selftest: netimage off=1 shown=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    Markdown's pictures from the network: off by default, shown when on"
 else echo "FAIL  network pictures"; grep "selftest: netimage\|Sanitizer\|gave up" <<<"$out" | head -3; keep_out $LINENO; fail=1; fi
+#@ group 33
 # api-client.md: an endpoint asked directly only (tests/mock_net.py's Chat Completions): added in the provider dialog,
 # tested (works; one refused, its server's words kept), the reply translation and a commit message asked of it, no CLI
 fresh
@@ -2386,7 +2440,7 @@ rm -f "$WORK/net-ports"
 for _ in $(seq 1 100); do [ -s "$WORK/net-ports" ] && break; sleep 0.1; done
 net_host=$("$PY" -I -c 'import json,sys; d=json.load(open(sys.argv[1])); h=d["host"]; print("http://%s:%d" % ("[::1]" if h == "::1" else h, d["http"]))' "$WORK/net-ports")
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
-      YCODE_TEST_NET_HOST="$net_host" YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_DIRECT=1 "$BIN" 2>&1)
+      YCODE_TEST_NET_HOST="$net_host" YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_TURN=1 YCODE_SELFTEST_DIRECT=1 "$BIN" 2>&1)
 kill "$net_pid" 2>/dev/null; wait "$net_pid" 2>/dev/null
 if grep -q "selftest: direct added=1 tested=1 refused=1 translated=1 written=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    asked directly: an endpoint added, tested, refused, translating, writing a commit message"
@@ -2464,13 +2518,7 @@ then echo "ok    editor: typing (pairs, Return, comments, lists, Tab, ⇧⌥A); 
 else echo "FAIL  editor: typing, blame"; grep "selftest: editing\|selftest: blame\|Sanitizer\|gave up" <<<"$out" | head -4; keep_out $LINENO; fail=1; fi
 # batch 8 step 4 (J30): a fake home (the CLIs and ycode look for skills by HOME: never the person's): the shared folder's
 # skill, Claude's link to it, Codex's own; the Skills page lists two, the shared one seen by both (shot skills)
-FH="$WORK/home"; rm -rf "$FH"; mkdir -p "$FH/.agents/skills/pdf" "$FH/.claude/skills" "$FH/.codex/skills/own"
-printf -- '---\nname: pdf\ndescription: Read and write PDF files\n---\n' > "$FH/.agents/skills/pdf/SKILL.md"
-link_dir "$FH/.agents/skills/pdf" "$FH/.claude/skills/pdf"   # (a junction on Windows: MSYS' ln -s copies)
-printf -- '---\nname: own\ndescription: Only for Codex\n---\n' > "$FH/.codex/skills/own/SKILL.md"
-rm -rf "$WORK/srcskill"; mkdir -p "$WORK/srcskill"; printf -- '---\nname: newone\ndescription: Added from a folder\n---\n' > "$WORK/srcskill/SKILL.md"
-printf '#!/bin/sh\necho hi\n' > "$WORK/srcskill/run.sh"; chmod +x "$WORK/srcskill/run.sh"
-link_dir "$WORK/elsewhere/newone" "$FH/.claude/skills/newone"   # a link of that name pointing elsewhere: asked about, replaced when ticked
+fake_home
 out=$(env HOME="$FH" YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_SKILLS=1 "$BIN" 2>&1)
 if grep -q "selftest: skills listed=2 staged=1 installed=1 linked=1 removed=1 watched=1 asked=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
@@ -2519,6 +2567,10 @@ if grep -q "selftest: sendtr agent=1 states=1 skip=1 stopped=1 held=1 retry=1 fa
    && ! grep -q Sanitizer <<<"$out"
 then echo "ok    a message translated before it is sent: stopped, held, tried again, as written, steered"
 else echo "FAIL  messages translated before they are sent"; grep "selftest: sendtr\|Sanitizer\|gave up" <<<"$out" | head -4; keep_out $LINENO; fail=1; fi
+#@ group 34
+fresh
+run "a base for this group"
+fake_home   # (the skills' and MCP servers' fake home, as group 33 makes it)
 # J31: a skill installed from git (a repository here, file://), its repository given a commit; "update" offers the diff
 # (the new line in it), applied: the installed file has it (shot skill-update). A home of its own
 FH2="$WORK/home2"; rm -rf "$FH2" "$WORK/gitskill"; mkdir -p "$FH2/.agents/skills" "$WORK/gitskill"
@@ -2622,7 +2674,7 @@ if grep -q "selftest: storage listed=1 deleted=1 restored=1" <<<"$out" && grep -
 then echo "ok    storage: worktrees and stray folders listed, deleted, restored"
 else echo "FAIL  storage"; grep "selftest: storage\|Sanitizer\|gave up" <<<"$out" | head -4; keep_out $LINENO; fail=1; fi
 
-#@ group 25
+#@ group 30
 # the default place of worktrees (no root set): <project>/.worktrees/t<thread>, ".worktrees/" in .git/info/exclude so
 # the project's git status stays clean
 fresh
@@ -2952,11 +3004,3 @@ else
     else echo "skip  remote: through the platform (no ycode-platform binary: YCODE_PLATFORM_BIN)"; fi
 fi
 
-#@ group 28
-# the in-app update end to end (tools/test-update.sh, YCODE_SELFTEST_UPDATE): a packaged app finds a newer version in a
-# manifest signed with a throwaway key on a local HTTPS server, downloads and checks it, and is replaced when its window
-# ends. macOS with build-release/dist/YCode.app (tools/package-macos.sh) and minisign only; skipped otherwise
-if [ "$(uname)" = Darwin ] && [ -d "$ROOT/build-release/dist/YCode.app" ] && command -v minisign >/dev/null; then
-    if upd=$("$ROOT/tools/test-update.sh" 2>&1); then echo "ok    in-app update (found, downloaded, checked, put in place)"
-    else echo "FAIL  in-app update (tools/test-update.sh)"; tail -5 <<<"$upd"; fail=1; fi
-else echo "skip  in-app update (needs macOS, build-release/dist/YCode.app and minisign)"; fi

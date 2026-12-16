@@ -1,5 +1,5 @@
 # Each push and pull request: the build, the unit tests and the layer checks on macOS and Linux. The self tests drive a
-# real window (tests/run.sh, 15-20 minutes) and are not run here.
+# real window (tests/run.sh, about 10 minutes) and are not run here.
 name: ci
 on:
   push:

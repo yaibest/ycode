@@ -3,7 +3,7 @@
 #
 #   tools/release.sh 0.3.0              a release: checks, tests, the version set, a commit "Release 0.3.0", tag v0.3.0
 #   tools/release.sh 0.3.0-beta.1       a preview (the update's preview channel); --quick is enough for one
-#   tools/release.sh 0.3.0 --quick      the unit tests and the layer checks only, not the 15-20 minutes of self tests
+#   tools/release.sh 0.3.0 --quick      the unit tests and the layer checks only, not the 10 minutes of self tests
 #   tools/release.sh --pull 0.3.0       a published release taken back: made a draft again, the website told; the
 #                                       update manifests go back to the release before it (installs that have it keep it)
 #
@@ -72,7 +72,7 @@ python3 -I tools/gen-third-party-licenses.py --check >/dev/null || die "THIRD-PA
 echo "== fuzz seeds"
 tools/fuzz.sh replay >/dev/null 2>&1 || die "tools/fuzz.sh replay"
 if [ $QUICK = 0 ]; then
-    echo "== self tests (15-20 minutes)"
+    echo "== self tests (about 10 minutes)"
     tests/run.sh || die "tests/run.sh failed (docs/testing.md lists the known failures)"
 fi
 

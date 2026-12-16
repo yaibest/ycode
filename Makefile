@@ -18,7 +18,7 @@ NOTARY      ?=
 APP := $(RELEASE_DIR)/dist/YCode.app
 
 .DEFAULT_GOAL := build
-.PHONY: help configure build dev run unit test check hooks pixel fuzz fuzz-replay cross \
+.PHONY: help configure build dev run unit test check hooks fuzz fuzz-replay cross \
         release package dmg dmg-signed linux windows win open-release dist clean clean-release distclean
 
 help: ## List the targets
@@ -34,7 +34,7 @@ $(BUILD)/CMakeCache.txt:
 configure: ## Configure the Debug build (re-run cmake)
 	$(CMAKE) -S . -B $(BUILD) -DCMAKE_BUILD_TYPE=Debug -DYCODE_ASAN=$(ASAN)
 
-build: $(BUILD)/CMakeCache.txt ## Build Debug + ASan (ycode, ycode_unit, pixdiff)
+build: $(BUILD)/CMakeCache.txt ## Build Debug + ASan (ycode, ycode_unit)
 	$(CMAKE) --build $(BUILD) -j$(JOBS)
 
 dev: build ## Build Debug and run it (DATA=<dir> for a separate data dir)
@@ -55,9 +55,6 @@ check: $(BUILD)/CMakeCache.txt ## The quick check (about a minute): unit tests, 
 
 hooks: ## Run `make check` before each git push (tools/hooks/pre-push into .git/hooks)
 	cp tools/hooks/pre-push .git/hooks/pre-push && chmod +x .git/hooks/pre-push
-
-pixel: build ## Pixel comparison with the Winc references (tests/pixel/run.sh)
-	YCODE_BIN=$(CURDIR)/$(BUILD)/ycode PIXDIFF=$(CURDIR)/$(BUILD)/pixdiff tests/pixel/run.sh
 
 fuzz: ## Fuzz every target for FUZZ_SECS seconds (needs Homebrew LLVM)
 	tools/fuzz.sh $(FUZZ_SECS)

@@ -1689,7 +1689,7 @@ static void editor_frame(cui_ctx *ui) {
         }
     }
     static int pixel = -1;   /* (asked once) */
-    if (pixel < 0) pixel = getenv("YCODE_SELFTEST_PIXEL") || getenv("YCODE_SELFTEST_LAYOUTSHOTS");   /* (LAYOUTSHOTS: tools/shot-diff.sh) */
+    if (pixel < 0) pixel = getenv("YCODE_SELFTEST_LAYOUTSHOTS") != NULL;   /* (LAYOUTSHOTS: tools/shot-diff.sh) */
     e.show_caret = fmod(now - D.blink_t, 2 * BLINK) < BLINK || pixel;   /* pixel shots: no blink phase */
     if (D.was_focused) {
         cui_request_wakeup(ui, (float)(BLINK - fmod(now - D.blink_t, BLINK)));
@@ -1895,7 +1895,7 @@ static void editor_frame(cui_ctx *ui) {
     }
     if (!frame_idle && (r.pressed || want_focus)) { cui_request_component_focus(ui, id); want_focus = false; D.blink_t = cui_time(ui); }
     static int test_focus = -1;   /* (asked once) */
-    if (test_focus < 0) test_focus = getenv("YCODE_SELFTEST_PIXEL") || getenv("YCODE_SELFTEST_FOCUS");
+    if (test_focus < 0) test_focus = getenv("YCODE_SELFTEST_FOCUS") != NULL;
     D.focused = cui_focused_id(ui) == id && (cui_window_focused(ui) || test_focus);   /* hidden test windows have no focus */
     if (r.hovered) cui_set_cursor(ui, e.link_line >= 0 ? CUI_CURSOR_HAND : over_bar || over_hbar || over_control(ui, r.rect) ? CUI_CURSOR_ARROW : CUI_CURSOR_TEXT);
     D.area = r.rect;

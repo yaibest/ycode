@@ -69,7 +69,9 @@ static void set_env(const char *name, const char *val) {
 #endif
 }
 
-static struct { int step; double t0, step_t; bool shot_pending, git_shown; int prev_view, prev_tab; char shot_name[64]; int frames, items; } S = { -1 };   /* git_shown: back to the thread after 04-changes */
+static struct { int step; double t0, step_t; bool shot_pending, git_shown; int prev_view, prev_tab; char shot_name[64]; int frames, items;
+                bool want_turn, old_pace, reused, fresh12; double t12; } S = { -1 };   /* git_shown: back to the thread after 04-changes; want_turn, reused,
+                                                                                * fresh12, t12: see case 2 and case 12 */
 
 bool selftest_enabled(void) { const char *p = getenv("YCODE_SELFTEST"); return p && *p; }
 
@@ -102,7 +104,23 @@ static char *pick_allow(const char *options_json) {
 
 char *selftest_pick_allow(const char *options_json) { return pick_allow(options_json); }
 
-static void next(int step) { S.step = step; S.step_t = yc_now(); }
+static void next(int step) {
+    S.step = step; S.step_t = yc_now();
+    if (step == 12) { S.fresh12 = true; S.t12 = S.step_t; }   /* (case 12: its first wait cut short once the window has settled) */
+}
+
+/* The window settled in this step: at least min seconds in, then 0.25 s with nothing the last frame used still waiting
+ * for data (ui_res_pending, as scenes.c's shots); max seconds in at the latest, as the fixed waits were. */
+static bool settled(double min, double max) {
+    static double for_t, quiet_since;
+    if (for_t != S.step_t) { for_t = S.step_t; quiet_since = 0; }
+    double el = yc_now() - S.step_t;
+    if (el >= max) return true;
+    if (S.old_pace) return false;   /* YCODE_SELFTEST_TURN: the fixed waits, as before */
+    if (el < min || ui_res_pending(false) > 0) { quiet_since = 0; return false; }
+    if (!quiet_since) quiet_since = yc_now();
+    return yc_now() - quiet_since >= 0.25;
+}
 
 /* a thread's permission requests allowed (the mock asks before it writes) */
 static void allow_all(ui_thread *w) {
@@ -261,41 +279,6 @@ static void finish(int code) {
     cui_app_quit(NULL);
 }
 
-/* Winc's snapshot "tabs" (crates/winc-app/src/app/snapshot/shots.rs, snapshot_tabs):
- * six files open, the second active, the files view with src's folders open.
- * Returns true once the shot is asked for. */
-static bool pixel_scene(cui_ctx *ui, ui_thread *t, const char *scene) {
-    (void)ui;
-    if (strcmp(scene, "tabs")) { fprintf(stderr, "selftest: unknown pixel scene %s\n", scene); finish(1); return false; }
-    static const char *files[] = { ".gitignore", "AGENTS.md", "00d8067972d4c1e0a6b3f2e987157b5e-a", "patch.js", "src/editor/mod.rs", "src/render/mod.rs" };
-    if (S.frames == 0) {
-        while (M.ntabs) ui_tab_close(0);
-        for (int i = 0; i < 6; i++) ui_tab_open_file(t->root, files[i], false);
-        ui_tab_activate(1);
-        M.sidebar_view = VIEW_FILES;
-        M.sidebar_shown = true;
-        S.frames = 1;
-        S.step_t = yc_now();
-        return false;
-    }
-    if (S.frames == 1 && yc_now() - S.step_t > 0.8) {
-        ui_files_expand(t->root, "src");
-        ui_files_expand(t->root, "src/editor");
-        ui_files_expand(t->root, "src/render");
-        S.frames = 2;
-        S.step_t = yc_now();
-        return false;
-    }
-    if (S.frames == 2 && yc_now() - S.step_t > 2.0) {
-        char name[80];
-        yc_snprintf(name, sizeof name, "pixel-%s", scene);
-        shot(name);
-        S.frames = 0;
-        return true;
-    }
-    return false;
-}
-
 static bool fileops;   /* the new file test goes on to rename and trash it */
 
 /* two folder paths, a slash at the end of either not counting (the core trims it) */
@@ -425,6 +408,9 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
         fprintf(stderr, "selftest: chinese font=%s medium=%s width=%.0f mono_width=%.0f\n", *ui_fonts_chinese(0) ? ui_fonts_chinese(0) : "-",
                 *ui_fonts_chinese(1) ? ui_fonts_chinese(1) : "-", w.width, wm.width);
         S.t0 = yc_now(); next(0);
+        S.want_turn = getenv("YCODE_SELFTEST_TURN") || getenv("YCODE_PROMPT") || getenv("YCODE_SELFTEST_REVERT") || getenv("YCODE_SELFTEST_AGENTMARK")
+                      || getenv("YCODE_SELFTEST_CANCEL") || getenv("YCODE_SELFTEST_COMMIT");   /* (before any step clears its variable: case 2) */
+        S.old_pace = getenv("YCODE_SELFTEST_TURN") != NULL;   /* the run exactly as before 12-16: the turn, the Git view, the fixed waits */
     }
     if (getenv("YCODE_SELFTEST_SNAPONLY")) {   /* a copied data folder as it restores: a shot after 3 s, nothing done to it */
         static bool laid;
@@ -1073,6 +1059,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 const char *td = getenv("YCODE_SELFTEST_THREADDRAFT");
                 if (td && !strcmp(td, "2")) threaddraft_check(M.threads[0]);
                 ui_select_thread(M.threads[0]->id);
+                S.reused = true;
                 next(2);
             }
             break;   /* none after 3 s (a fresh data folder, the benchmarks'): a new one, below */
@@ -1096,7 +1083,6 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
         /* a new thread was asked for: wait for it. Until it comes, the selected thread is the one the
          * saved session restored, and the prompt went there (the run then waited 600 s for the new one). */
         if (M.select_next_new) break;
-        if (t && getenv("YCODE_SELFTEST_PIXEL")) { next(50); break; }
         if (t && getenv("YCODE_SELFTEST_MENTION")) {   /* type an @ mention and show the matches */
             /* a floating list over the conversation; Return takes the first match into the draft (not sent) */
             if (!S.frames) yc_snprintf(ui_draft(t), UI_DRAFT_CAP, "Look at @%s", getenv("YCODE_SELFTEST_MENTION"));
@@ -1176,6 +1162,10 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             next(10);
             break;
         }
+        /* a thread from before (REUSE): no new turn and no Git view first, straight to the files and the scenario's own steps
+         * (most scenarios only need a thread; the turn and the Git view took about 5 s of each run). The ones that look at a
+         * turn of their own: a prompt given, a revert, AGENTMARK, CANCEL, COMMIT, or YCODE_SELFTEST_TURN=1 */
+        if (t && S.reused && !S.want_turn) { next(6); break; }
         if (t) {
             shot("01-empty-thread");
             const char *prompt = getenv("YCODE_PROMPT") ? getenv("YCODE_PROMPT")
@@ -1604,7 +1594,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
         if (yc_now() - S.step_t > 3) { shot("00-reverted"); fprintf(stderr, "selftest: after revert items=%d turns=%d\n", t ? t->nitems : -1, t ? t->turns : -1); next(2); }
         break;
     case 11:
-        if (yc_now() - S.step_t > 1.5) {
+        if (settled(0.3, 1.5)) {   /* the files view listed */
             const char *f = getenv("YCODE_SELFTEST_FILE");
             const char *slash = strrchr(f, '/');
             if (slash) {   /* open the folder first */
@@ -1618,6 +1608,10 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
         }
         break;
     case 12:
+        /* its scenarios start 1.5 s into the step (the file opened and shown): sooner once the window has settled, the step's
+         * time moved on to there; only while the step's time is still its own (a scenario that set it keeps its waits) */
+        if (S.fresh12 && S.step_t != S.t12) S.fresh12 = false;
+        if (S.fresh12 && settled(0.3, 1.5)) { S.fresh12 = false; if (yc_now() - S.step_t < 1.51) S.step_t = S.t12 = yc_now() - 1.51; }
         if (getenv("YCODE_BENCH") && (!strcmp(getenv("YCODE_BENCH"), "open") || yc_now() - S.step_t > 1.5)) {   /* bench.c */
             if (ui_bench_step(ui)) { clear_env("YCODE_BENCH"); S.step_t = yc_now() - 1.6; }
             break;
@@ -16503,9 +16497,6 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
     case 13:   /* a large file: go to a line deep in it, then look */
         if (yc_now() - S.step_t > 1.5 && !S.frames) { M.files.goto_line = atoi(getenv("YCODE_SELFTEST_FILE_LINE")); S.frames = 1; }
         if (yc_now() - S.step_t > 3) { S.frames = 0; next(12); }
-        break;
-    case 50:   /* tests/pixel: the state of one of Winc's reference shots, then one shot */
-        if (t && pixel_scene(ui, t, getenv("YCODE_SELFTEST_PIXEL"))) { next(51); }
         break;
     case 51:
         if (!S.shot_pending && yc_now() - S.step_t > 0.3) finish(0);

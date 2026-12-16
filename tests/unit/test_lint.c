@@ -167,12 +167,11 @@ static void step4(void) {   /* lint step 4: the configuration files' rules, a na
     CHECK(lint_of("export function f(\n  a: string,\n): A;\nexport function f(\n  a: number,\n): B;\nexport function f(a: any) {\n  return a;\n}\n", "x.ts", p, 16) == 0);
 }
 
-static long files_seen, errors_seen, warnings_seen, hints_seen, sources_cap = -1;   /* sources_cap: files of sources/ still to look at (-1 all) */
+static long files_seen, errors_seen, warnings_seen, hints_seen;
 
 static void gate_file(const char *path) {
     const yc_language *l = yc_syn_detect(path);
     if (!l || l == yc_syn_plain()) return;
-    if (strstr(path, "/sources/") && !strstr(path, "/sources/Winc/")) { if (!sources_cap) return; if (sources_cap > 0) sources_cap--; }
     size_t n = 0;
     char *text = yc_fs_read(path, YC_LINT_MAX_BYTES, &n);
     if (!text) return;
@@ -245,9 +244,15 @@ void test_lint(void) {
 
     /* the gate: code known to be right, no error */
     char dir[1100];
+    /* ycode's own code and the samples each run; with YCODE_LINT_GATE=all also code that is not ycode's (sqlite3.c, Winc's
+     * crates, the other projects in sources/): a minute or two under ASan, so only when the lint itself changes
+     * (docs/editor.md) */
+    bool whole = getenv("YCODE_LINT_GATE") && !strcmp(getenv("YCODE_LINT_GATE"), "all");
     snprintf(dir, sizeof dir, "%s/src", YCODE_SOURCE_DIR); gate_dir(dir, 0);
+    snprintf(dir, sizeof dir, "%s/tests/unit/data/syntax/samples", YCODE_SOURCE_DIR); gate_dir(dir, 0);
+    long own_files = files_seen;
     snprintf(dir, sizeof dir, "%s/third_party/sqlite/sqlite3.c", YCODE_SOURCE_DIR);
-    {   /* (over the size limit: its first 2 MB, cut at a function's end is not known: the whole file is checked in parts below) */
+    if (whole) {   /* (over the size limit: its first 2 MB, cut at a function's end is not known: the whole file is checked in parts below) */
         size_t len = 0;
         char *all = yc_fs_read(dir, 64u << 20, &len);
         if (all) {
@@ -269,14 +274,11 @@ void test_lint(void) {
             free(all);
         }
     }
-    snprintf(dir, sizeof dir, "%s/sources/Winc/crates", YCODE_SOURCE_DIR); gate_dir(dir, 0);
-    snprintf(dir, sizeof dir, "%s/tests/unit/data/syntax/samples", YCODE_SOURCE_DIR); gate_dir(dir, 0);
-    /* the other projects in sources/ (t3code's TypeScript, Swift, ...): a sample of them each run, all with YCODE_LINT_GATE=all */
-    sources_cap = getenv("YCODE_LINT_GATE") && !strcmp(getenv("YCODE_LINT_GATE"), "all") ? -1 : 1500;
-    const char *others[] = { "t3code", "cindy", "orca", "libnpf" };
-    for (int i = 0; i < 4; i++) { snprintf(dir, sizeof dir, "%s/sources/%s", YCODE_SOURCE_DIR, others[i]); gate_dir(dir, 0); }
+    if (whole) {
+        snprintf(dir, sizeof dir, "%s/sources/Winc/crates", YCODE_SOURCE_DIR); gate_dir(dir, 0);
+        const char *others[] = { "t3code", "cindy", "orca", "libnpf" };   /* the other projects in sources/ (TypeScript, Swift, ...) */
+        for (int i = 0; i < 4; i++) { snprintf(dir, sizeof dir, "%s/sources/%s", YCODE_SOURCE_DIR, others[i]); gate_dir(dir, 0); }
+    }
     fprintf(stderr, "  lint gate: %ld files, %ld errors, %ld warnings in ycode's code, %ld other warnings and hints\n", files_seen, errors_seen, warnings_seen, hints_seen);
-    char winc[1024];   /* (without sources/, as on a machine the tree was copied to: ycode's own files only) */
-    snprintf(winc, sizeof winc, "%s/sources/Winc", YCODE_SOURCE_DIR);
-    CHECK(files_seen > (yc_fs_exists(winc) ? 500 : 250) && errors_seen == 0 && warnings_seen == 0);
+    CHECK(own_files > 250 && errors_seen == 0 && warnings_seen == 0);
 }

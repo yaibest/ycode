@@ -167,7 +167,7 @@ int main(int argc, char **argv) {
     ui_res_hello();
     prefetch();
     double t_core = yc_now();
-    int win_w = 1360, win_h = 860;   /* YCODE_WINDOW=WxH: tests/pixel uses Winc's 1280x820 */
+    int win_w = 1360, win_h = 860;   /* YCODE_WINDOW=WxH (the self tests' small windows) */
     if (getenv("YCODE_WINDOW")) sscanf(getenv("YCODE_WINDOW"), "%dx%d", &win_w, &win_h);
     cui_app *app = cui_app_create(&(cui_app_desc){ .title = "YCode", .width = win_w, .height = win_h, .min_width = 720, .min_height = 480,
                                                    .follow_system_theme = !selftest_enabled(), .accent = CUI_ACCENT_NEUTRAL,

@@ -59,8 +59,6 @@ source at the top:
     src/ui/views/chrome.c (status bar)          crates/winc-app/src/view/status.rs
     src/ui/editor/editor.c (current line, caret, overlay scrollbar)
                                                 crates/winc-app/src/view/editor/area.rs, caret.rs, app/editor/scrollbar.rs
-    tests/pixel/ref/*.png                       rendered by crates/winc-app/src/app/snapshot (shots.rs)
-    tests/pixel/run.sh (sample folder)          crates/winc-app/src/app/snapshot/mod.rs (sample_folder)
     src/text/fuzzy.c, tests/unit/test_fuzzy.c
                                                 crates/winc-editor/src/workspace/picker/fuzzy.rs, tests.rs
     src/ui/views/picker.c, src/ui/editor/editor.c (find bar)
