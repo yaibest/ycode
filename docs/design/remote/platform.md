@@ -4,7 +4,7 @@
 
 [远程](remote.md) · [传输](transport.md) · 计划：[第 9 批](../../plans/09-remote.md) · 全文：`research/ycode-远程设计.html` 第 8 节
 
-**已定（2026-11-30）**：平台服务端用 Go 自己实现，放在单独的仓库（暂名 `ycode-platform`），开源，用户可以自己部署。不指望 libnpf 作者的平台（它也是 Go 写的，没有公开），也不去联系。本仓库的纯 C 规则只管本仓库。
+**已定（2026-11-30）**：平台服务端用 Go 自己实现，放在单独的仓库（`ycode-platform`；2026-12-16 起在 https://github.com/yaibest/ycode-platform ，公开。CI 每次推送跑测试、构建两个镜像；打 `vX.Y.Z` 标签发版：签名的 Linux 二进制和 `install.sh` 进 GitHub Release，镜像 `ghcr.io/yaibest/ycode-platform`（平台）和 `ghcr.io/yaibest/ycode-relay`（中转节点），amd64 和 arm64），开源，用户可以自己部署。不指望 libnpf 作者的平台（它也是 Go 写的，没有公开），也不去联系。本仓库的纯 C 规则只管本仓库。
 
 **已定（2026-12-13）**：ycode 运营一个官方实例，但以用户自建为主；见下面“官方实例和自建”。
 
