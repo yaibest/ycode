@@ -8,6 +8,7 @@
 # The target "npf" is libnpf's own mutation fuzzer (third_party/libnpf/tests/fuzz: its JSON, frames, control messages,
 # Noise handshakes, certificates, DNS, HTTP and WebSocket heads, UDP signaling), built standalone with ASan and UBSan in
 # build-npf-fuzz: replay runs its fixed-seed pass, a time runs fresh seeds until the time is up. It is in the default list.
+# Before it, npf_path_tests: the path manager's unit tests (third_party/libnpf/tests/path_tests.c).
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 SECONDS_EACH=60
@@ -55,7 +56,8 @@ done
 if [ "$NPF" = 1 ]; then   # libnpf's fuzzer (its own harness: iterations and a seed, not libFuzzer's corpus)
     NB=$ROOT/build-npf-fuzz
     cmake -S "$ROOT/tests/fuzz/npf" -B "$NB" -DCMAKE_BUILD_TYPE=Debug >/dev/null
-    cmake --build "$NB" -j8 --target npf_fuzz npf_anliu_fuzz >/dev/null 2>&1 || { echo "npf: the fuzzers did not build"; exit 1; }
+    cmake --build "$NB" -j8 --target npf_fuzz npf_anliu_fuzz npf_path_tests >/dev/null 2>&1 || { echo "npf: the fuzzers did not build"; exit 1; }
+    "$(find "$NB" -name npf_path_tests -type f -perm -u+x | head -1)" || { echo "npf: the path tests failed"; exit 1; }
     FZ=$(find "$NB" -name npf_fuzz -type f -perm -u+x | head -1)
     AZ=$(find "$NB" -name npf_anliu_fuzz -type f -perm -u+x | head -1)
     if [ "$SECONDS_EACH" = 0 ]; then

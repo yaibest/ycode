@@ -9,6 +9,12 @@ gains srtt_ms (the transport's round trip) for a status display.
 Found by ycode on a real deployment (a Mac behind Clash TUN to a relay in Hong Kong, 2026-12-15): worth sending
 upstream.
 
+The peer's silence with data in flight counts from the later of its last datagram and the data going in flight
+(pm_peer_quiet, as a path's busy silence in pm_tick): counted from the last datagram alone, a session idle a few seconds
+(the peer with nothing to say) and then sending a request was "the peer silent 7.5 s with data in flight" 25 ms after the
+request went, twice, and a working UDP relay was given up for the WS relay (ycode, Windows to a Mac through the
+platform's relay, 2026-12-16; tests/unit/test_path_health.c peer_quiet).
+
 diff --git a/include/npf.h b/include/npf.h
 index 5cbc2ad..89ac5d6 100644
 --- a/include/npf.h
@@ -123,10 +129,9 @@ index 87aab6e..0e4e05c 100644
      memcpy(i.key, ci.peer_pub, sizeof i.key);
      i.temp = !ci.caller && npf_call_temp(n->sess[k].call);
 diff --git a/src/call/path.h b/src/call/path.h
-index bd486bf..0864c3c 100644
 --- a/src/call/path.h
 +++ b/src/call/path.h
-@@ -75,8 +75,45 @@ typedef struct path_direct {
+@@ -75,8 +75,45 @@
  typedef struct path_udp {
      npf_path p;
      relay_c  r;
@@ -172,20 +177,60 @@ index bd486bf..0864c3c 100644
  /* the WS relay (path_ws.c): a connection to the allocation's relay; p.since: the allocation came */
  typedef struct path_ws {
      npf_path p;
-@@ -102,6 +139,8 @@ typedef struct npf_pm {
+@@ -102,6 +139,9 @@
      int64_t   heard_at;             /* the peer first heard (the session UP); < 0 not yet: nothing relied on */
      int64_t   peer_rx;              /* the peer's last datagram AnLiu took, on any path */
      int       peer_silent;          /* the platform was told the peer is silent (call_peer_watch) */
 +    int       peer_long;            /* ... and that silence counted again as long (patch 0003) */
 +    int64_t   peer_silent_at;       /* ... when it was told (the long one: PU_PEER_LONG_MS - PM_PEER_BUSY_MS after) */
++    int64_t   peer_busy_since;      /* data in flight since (pm_peer_quiet); 0 none in flight */
      int64_t   check_at;             /* pm_check again */
      /* pm_decide's: the steps this loss of the UDP relay has had (PM_IN_PORTS,
       * PM_IN_PUNCH, PM_T_RETRY), the wait act_at ends (PM_IN_PORTS,
+@@ -131,6 +171,13 @@
+                                      * asked for when none echoed in this (a lost keepalive is no reason for one) */
+ int pm_decide(npf_pm *m, unsigned in, int64_t now);
+ 
++/* the peer's silence (call_peer_watch): from when it counts, *quiet the
++ * limit. With data in flight PM_PEER_BUSY_MS from the later of the peer's
++ * last datagram and the data going in flight, as a path's busy silence
++ * (pm_tick): after an idle spell, a request sent a moment ago is not a peer
++ * silent all along; else PM_PEER_IDLE_MS from the last datagram */
++int64_t pm_peer_quiet(npf_pm *m, int64_t now, uint32_t inflight, int64_t *quiet);
++
+ /* a path in use from now on (one of each kind), or no longer, its health: each changes the roles */
+ void pm_add(npf_pm *m, npf_path *p);
+ void pm_del(npf_pm *m, npf_path *p);
 diff --git a/src/call/path_mgr.c b/src/call/path_mgr.c
-index 653829a..cfdca7b 100644
 --- a/src/call/path_mgr.c
 +++ b/src/call/path_mgr.c
-@@ -376,12 +376,29 @@ int64_t call_peer_watch(npf_call *c, int64_t now, uint32_t inflight)
+@@ -365,10 +365,24 @@
+  * (peer_back), a round at once. Not on the WS relay (no rounds there). A
+  * node frozen itself tells silent on waking at worst, back with the peer's
+  * first datagram. The next time this may change (INT64_MAX none) */
++int64_t pm_peer_quiet(npf_pm *m, int64_t now, uint32_t inflight, int64_t *quiet)
++{
++    int64_t from = max64(m->peer_rx, m->heard_at);
++    if (!inflight) {
++        m->peer_busy_since = 0;
++        *quiet = PM_PEER_IDLE_MS;
++        return from;
++    }
++    if (!m->peer_busy_since)
++        m->peer_busy_since = now;
++    *quiet = PM_PEER_BUSY_MS;
++    return max64(from, m->peer_busy_since);
++}
++
+ int64_t call_peer_watch(npf_call *c, int64_t now, uint32_t inflight)
+ {
+     npf_pm *m = &c->pm;
+-    int64_t from = max64(m->peer_rx, m->heard_at), quiet = inflight ? PM_PEER_BUSY_MS : PM_PEER_IDLE_MS;
++    int64_t quiet, from = pm_peer_quiet(m, now, inflight, &quiet);
+     if (m->heard_at < 0 || m->fixed)
+         return INT64_MAX;
+     if (now - from < quiet) {
+@@ -376,12 +390,29 @@
              npf_log("call %s: the peer heard again: punching may go on", c->call_id_s);
              m->peer_silent = 0;
          }
@@ -215,7 +260,7 @@ index 653829a..cfdca7b 100644
      }
      return INT64_MAX;
  }
-@@ -404,7 +421,7 @@ void pm_check(npf_call *c)
+@@ -404,7 +435,7 @@
      npf_pm *m = &c->pm;
      anl_stats st;
      int64_t now = npf_mono_ms(), due = INT64_MAX;
@@ -224,7 +269,7 @@ index 653829a..cfdca7b 100644
      unsigned in;
      if (call_over(c))
          return;
-@@ -419,6 +436,8 @@ void pm_check(npf_call *c)
+@@ -419,6 +450,8 @@
          if (call_has_ws(c))
              path_ws_heard(c);
          due = pm_tick(m, now, st.inflight, (int)st.rto);
@@ -233,7 +278,7 @@ index 653829a..cfdca7b 100644
          if (!call_has_p2p(c))
              due = min64(due, call_peer_watch(c, now, st.inflight));
          if (call_over(c))
-@@ -426,8 +445,8 @@ void pm_check(npf_call *c)
+@@ -426,8 +459,8 @@
      }
      in = (c->caller ? PM_IN_CALLER : 0) | (c->caller && c->st == CS_CALLING ? PM_IN_HOLD : 0)
           | (call_up(c) ? PM_IN_UP : 0) | (call_punch_coming(c) ? PM_IN_PUNCH : 0)
@@ -383,3 +428,59 @@ index 5c3e454..d93f0b6 100644
          if (!first)
              node_net_check(n, "the addresses changed");
      }
+diff --git a/tests/unit/test_path_health.c b/tests/unit/test_path_health.c
+--- a/tests/unit/test_path_health.c
++++ b/tests/unit/test_path_health.c
+@@ -358,6 +358,44 @@
+     CHECK(pm_decide(&m, 0, 31000) == PM_NEED_UDP, "consent lost: no relay at once");
+ }
+ 
++/* the peer's silence (pm_peer_quiet, call_peer_watch): idle 30 s from its
++ * last datagram; with data in flight 5 s from the later of that and the
++ * data going in flight. Found on a session through the UDP relay (2026-12-16):
++ * idle 7.5 s and 14.7 s (the peer had nothing to say), then a request sent;
++ * 25 ms later the old rule counted "the peer silent 7.5 s with data in
++ * flight", twice, and moved a working session to the WS relay */
++static void peer_quiet(void)
++{
++    int64_t q, from;
++    memset(&m, 0, sizeof m);
++    m.heard_at = 0;
++    m.peer_rx = 1000;
++    from = pm_peer_quiet(&m, 8000, 0, &q);
++    CHECK(from == 1000 && q == PM_PEER_IDLE_MS && m.peer_busy_since == 0, "idle: from %lld, %lld", (long long)from, (long long)q);
++    /* a request after the idle spell: not silent 25 ms after it went */
++    from = pm_peer_quiet(&m, 8500, 1, &q);
++    CHECK(from == 8500 && q == PM_PEER_BUSY_MS && m.peer_busy_since == 8500, "in flight: from %lld", (long long)from);
++    from = pm_peer_quiet(&m, 8525, 1, &q);
++    CHECK(8525 - from < q, "a request 25 ms old counted %lld ms silent", (long long)(8525 - from));
++    /* the peer answers, more goes in flight: from the answer */
++    m.peer_rx = 8800;
++    from = pm_peer_quiet(&m, 9000, 1, &q);
++    CHECK(from == 8800, "in flight, the peer heard since: from %lld", (long long)from);
++    /* the data really lost: silent 5 s after the last answer, still in flight */
++    from = pm_peer_quiet(&m, 13800, 1, &q);
++    CHECK(13800 - from >= q, "lost: only %lld ms of %lld", (long long)(13800 - from), (long long)q);
++    /* nothing in flight again: idle; the next request counts from itself */
++    from = pm_peer_quiet(&m, 14000, 0, &q);
++    CHECK(m.peer_busy_since == 0 && from == 8800 && q == PM_PEER_IDLE_MS, "idle again");
++    from = pm_peer_quiet(&m, 23800, 1, &q);
++    CHECK(from == 23800 && 23825 - from < q, "a request after 15 s idle: from %lld", (long long)from);
++    /* before the peer was heard: from then */
++    memset(&m, 0, sizeof m);
++    m.heard_at = 5000;
++    from = pm_peer_quiet(&m, 6000, 0, &q);
++    CHECK(from == 5000, "unheard: from %lld", (long long)from);
++}
++
+ int test_path_health(void)
+ {
+     int k;
+@@ -374,6 +412,7 @@
+     consent();
+     unproven();
+     idle_ask();
++    peer_quiet();
+     pm_hook_suspect = NULL;
+     pm_hook_probe = NULL;
+     pm_hook_dead = NULL;

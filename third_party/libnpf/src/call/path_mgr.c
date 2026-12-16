@@ -365,10 +365,24 @@ static int call_punch_coming(const npf_call *c)
  * (peer_back), a round at once. Not on the WS relay (no rounds there). A
  * node frozen itself tells silent on waking at worst, back with the peer's
  * first datagram. The next time this may change (INT64_MAX none) */
+int64_t pm_peer_quiet(npf_pm *m, int64_t now, uint32_t inflight, int64_t *quiet)
+{
+    int64_t from = max64(m->peer_rx, m->heard_at);
+    if (!inflight) {
+        m->peer_busy_since = 0;
+        *quiet = PM_PEER_IDLE_MS;
+        return from;
+    }
+    if (!m->peer_busy_since)
+        m->peer_busy_since = now;
+    *quiet = PM_PEER_BUSY_MS;
+    return max64(from, m->peer_busy_since);
+}
+
 int64_t call_peer_watch(npf_call *c, int64_t now, uint32_t inflight)
 {
     npf_pm *m = &c->pm;
-    int64_t from = max64(m->peer_rx, m->heard_at), quiet = inflight ? PM_PEER_BUSY_MS : PM_PEER_IDLE_MS;
+    int64_t quiet, from = pm_peer_quiet(m, now, inflight, &quiet);
     if (m->heard_at < 0 || m->fixed)
         return INT64_MAX;
     if (now - from < quiet) {

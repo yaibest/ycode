@@ -358,6 +358,44 @@ static void idle_ask(void)
     CHECK(pm_decide(&m, 0, 31000) == PM_NEED_UDP, "consent lost: no relay at once");
 }
 
+/* the peer's silence (pm_peer_quiet, call_peer_watch): idle 30 s from its
+ * last datagram; with data in flight 5 s from the later of that and the
+ * data going in flight. Found on a session through the UDP relay (2026-12-16):
+ * idle 7.5 s and 14.7 s (the peer had nothing to say), then a request sent;
+ * 25 ms later the old rule counted "the peer silent 7.5 s with data in
+ * flight", twice, and moved a working session to the WS relay */
+static void peer_quiet(void)
+{
+    int64_t q, from;
+    memset(&m, 0, sizeof m);
+    m.heard_at = 0;
+    m.peer_rx = 1000;
+    from = pm_peer_quiet(&m, 8000, 0, &q);
+    CHECK(from == 1000 && q == PM_PEER_IDLE_MS && m.peer_busy_since == 0, "idle: from %lld, %lld", (long long)from, (long long)q);
+    /* a request after the idle spell: not silent 25 ms after it went */
+    from = pm_peer_quiet(&m, 8500, 1, &q);
+    CHECK(from == 8500 && q == PM_PEER_BUSY_MS && m.peer_busy_since == 8500, "in flight: from %lld", (long long)from);
+    from = pm_peer_quiet(&m, 8525, 1, &q);
+    CHECK(8525 - from < q, "a request 25 ms old counted %lld ms silent", (long long)(8525 - from));
+    /* the peer answers, more goes in flight: from the answer */
+    m.peer_rx = 8800;
+    from = pm_peer_quiet(&m, 9000, 1, &q);
+    CHECK(from == 8800, "in flight, the peer heard since: from %lld", (long long)from);
+    /* the data really lost: silent 5 s after the last answer, still in flight */
+    from = pm_peer_quiet(&m, 13800, 1, &q);
+    CHECK(13800 - from >= q, "lost: only %lld ms of %lld", (long long)(13800 - from), (long long)q);
+    /* nothing in flight again: idle; the next request counts from itself */
+    from = pm_peer_quiet(&m, 14000, 0, &q);
+    CHECK(m.peer_busy_since == 0 && from == 8800 && q == PM_PEER_IDLE_MS, "idle again");
+    from = pm_peer_quiet(&m, 23800, 1, &q);
+    CHECK(from == 23800 && 23825 - from < q, "a request after 15 s idle: from %lld", (long long)from);
+    /* before the peer was heard: from then */
+    memset(&m, 0, sizeof m);
+    m.heard_at = 5000;
+    from = pm_peer_quiet(&m, 6000, 0, &q);
+    CHECK(from == 5000, "unheard: from %lld", (long long)from);
+}
+
 int test_path_health(void)
 {
     int k;
@@ -374,6 +412,7 @@ int test_path_health(void)
     consent();
     unproven();
     idle_ask();
+    peer_quiet();
     pm_hook_suspect = NULL;
     pm_hook_probe = NULL;
     pm_hook_dead = NULL;

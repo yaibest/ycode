@@ -40,13 +40,22 @@ program.
   Each bad sign is logged as a warning; the node keeps which signs made it (`npf_node_info.relay_udp_bad_why`,
   `NPF_UDPBAD_*`, and when: `relay_udp_bad_at`); a UDP relay that carried a session 10 minutes without a bad sign
   sets the doubling back (`PU_GOOD_MS`).
+  The peer's silence with data in flight counts from the later of its last datagram and the data going in flight
+  (`pm_peer_quiet`, as a path's busy silence in `pm_tick`), 2026-12-16: counted from the last datagram alone, a
+  session idle a few seconds (the peer with nothing to say) that then sent a request was "the peer silent 7.5 s with
+  data in flight" 25 ms after it went, twice, and a working UDP relay was given up (Windows to a Mac through the
+  platform's relay; the platform's capture showed every datagram answered). Test: `tests/unit/test_path_health.c`
+  `peer_quiet` (added to the patch).
 
 - `0004-test-stats-log.patch`: a test switch, `NPF_TEST_STATS_MS=<ms>` (`testhooks.h`): every so often a log line
   with the session's sending statistics (sent and received, sent again, srtt, cwnd, in flight, pacing, AnLiu's
   bandwidth estimate and its age, the congestion state), for ycode's relay benchmark (docs/testing.md "libnpf 的基准").
 
-- `tests/CMakeLists.txt` is ycode's own (upstream's builds its API tests, not vendored): only `tests/fuzz`, for
-  `tools/fuzz.sh npf` (`tests/fuzz/npf/CMakeLists.txt`: libnpf embedded as ycode does, its tests and sanitizers on, in `build-npf-fuzz`).
+- `tests/CMakeLists.txt` is ycode's own (upstream's builds its API tests, not vendored): `tests/fuzz`, for
+  `tools/fuzz.sh npf` (`tests/fuzz/npf/CMakeLists.txt`: libnpf embedded as ycode does, its tests and sanitizers on, in `build-npf-fuzz`),
+  and `npf_path_tests` (`tests/path_tests.c`, ycode's): the path manager's unit tests (`unit/test_path_health.c`,
+  `unit/test_path_decide.c`, pure on a fake clock), which `tools/fuzz.sh`'s npf target runs first. The rest of
+  `tests/unit` does not build here (it needs upstream's build).
 
 ## How ycode builds it
 

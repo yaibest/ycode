@@ -141,6 +141,7 @@ typedef struct npf_pm {
     int       peer_silent;          /* the platform was told the peer is silent (call_peer_watch) */
     int       peer_long;            /* ... and that silence counted again as long (patch 0003) */
     int64_t   peer_silent_at;       /* ... when it was told (the long one: PU_PEER_LONG_MS - PM_PEER_BUSY_MS after) */
+    int64_t   peer_busy_since;      /* data in flight since (pm_peer_quiet); 0 none in flight */
     int64_t   check_at;             /* pm_check again */
     /* pm_decide's: the steps this loss of the UDP relay has had (PM_IN_PORTS,
      * PM_IN_PUNCH, PM_T_RETRY), the wait act_at ends (PM_IN_PORTS,
@@ -169,6 +170,13 @@ enum { PM_NONE, PM_NEED_UDP, PM_NEED_WS, PM_NEED_WS_ELSEWHERE, PM_NEED_UDP_BACK,
 #define PM_IDLE_ASK_MS  3000        /* the direct path in doubt from idle silence, no relay: its probes first, a relay
                                      * asked for when none echoed in this (a lost keepalive is no reason for one) */
 int pm_decide(npf_pm *m, unsigned in, int64_t now);
+
+/* the peer's silence (call_peer_watch): from when it counts, *quiet the
+ * limit. With data in flight PM_PEER_BUSY_MS from the later of the peer's
+ * last datagram and the data going in flight, as a path's busy silence
+ * (pm_tick): after an idle spell, a request sent a moment ago is not a peer
+ * silent all along; else PM_PEER_IDLE_MS from the last datagram */
+int64_t pm_peer_quiet(npf_pm *m, int64_t now, uint32_t inflight, int64_t *quiet);
 
 /* a path in use from now on (one of each kind), or no longer, its health: each changes the roles */
 void pm_add(npf_pm *m, npf_path *p);
