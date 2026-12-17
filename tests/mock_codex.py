@@ -94,6 +94,30 @@ def turn(text, tid=None):
         ACTIVE["id"] = tid
         threading.Thread(target=run, daemon=True).start()
         return tid
+    if "ask permissions" in text:   # 12-17: more than the sandbox gives (request_permissions: the network and a folder to
+        def run():                  # write), then a command its network rules stopped (the host named); says what it got
+            note("turn/started", {"threadId": MAIN, "turn": {"id": tid}})
+            got = []
+            asks = [("item/permissions/requestApproval", {"threadId": MAIN, "turnId": tid, "itemId": "perm-1", "cwd": "/tmp", "startedAtMs": 0,
+                       "reason": "Needs the registry and its cache",
+                       "permissions": {"network": {"enabled": True}, "fileSystem": {"entries": [{"access": "write", "path": {"type": "path", "path": "/tmp/mock-cache"}}]}}}),
+                    ("item/commandExecution/requestApproval", {"threadId": MAIN, "turnId": tid, "itemId": "cmd-1", "startedAtMs": 0,
+                       "command": "curl -sS https://example.com", "cwd": "/tmp", "networkApprovalContext": {"host": "example.com", "protocol": "https"}})]
+            for method, params in asks:
+                rq = 9000 + len(ANSWERS)
+                ev = ANSWERS[rq] = [threading.Event(), None]
+                send({"id": rq, "method": method, "params": params})
+                ev[0].wait(120)
+                got.append(json.dumps(ev[1], sort_keys=True))
+            m = "msg-" + uuid.uuid4().hex[:6]
+            said = "granted: " + " | ".join(got)
+            delta(MAIN, tid, m, said)
+            item(MAIN, tid, {"type": "agentMessage", "id": m, "text": said}, True)
+            ACTIVE.clear()
+            note("turn/completed", {"threadId": MAIN, "turn": {"id": tid, "status": "completed"}})
+        ACTIVE["id"] = tid
+        threading.Thread(target=run, daemon=True).start()
+        return tid
     if "steady" in text:   # a turn that takes a while, in a thread: turn/steer meanwhile goes into it
         def run():
             note("turn/started", {"threadId": MAIN, "turn": {"id": tid}})

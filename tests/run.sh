@@ -2715,6 +2715,16 @@ if grep -q "selftest: question form=1 went_on=1 .* hidden=1" <<<"$out" \
    && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    the agent's questions as a form (Codex, a secret)"
 else echo "FAIL  the agent's questions as a form (Codex)"; grep "selftest: question\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
+# Codex asking for more than its sandbox gives (item/permissions/requestApproval: the network and a folder to write), then a
+# command its network rules stopped: each a request naming what it asks (the paths, the host), allowed once and granted
+# as asked for the turn (docs/agents.md "Codex 的模式"). Shot codex-permission
+out=$(env YCODE_AGENT=mock-codex YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_CODEXPERM=1 "$BIN" 2>&1)
+if grep -q "selftest: codexperm asked=2 named=1 hosted=1" <<<"$out" \
+   && grep -qF 'selftest: codexperm reply=granted: {"permissions": {"fileSystem": {"entries": [{"access": "write", "path": {"path": "/tmp/mock-cache", "type": "path"}}]}, "network": {"enabled": true}}, "scope": "turn"} | {"decision": "accept"}' <<<"$out" \
+   && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    Codex asks for more permissions; the host a command needs named"
+else echo "FAIL  Codex asks for more permissions"; grep "selftest: codexperm\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 # the agents' catalog and the person's picks (research/ycode-agent选择与能力探测.html; catalog.c): mock-codex never ran here,
 # its draft has its models and levels from the probe (no turn; mock-claude's started with no settings of the person's
 # read); "small" has no levels, "default" its own; a level picked and sent is the next draft's; a switch after talking

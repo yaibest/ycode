@@ -810,7 +810,13 @@ static void on_notification(yc_thread *t, const char *method, yyjson_val *p) {
 static void on_approval(yc_thread *t, const char *id_json, const char *method, yyjson_val *p) {
     bool cmd = strstr(method, "commandExecution") != NULL;
     char *title = NULL;
-    if (cmd) { char *shown = display_command(yc_jstr(p, "command")); title = yc_printf("Run: %s", shown); free(shown); }
+    if (cmd) {
+        /* a command the sandbox's network rules stopped: the host it wants named (networkApprovalContext, 0.178) */
+        char *shown = display_command(yc_jstr(p, "command"));
+        const char *host = yc_jstr(yyjson_obj_get(p, "networkApprovalContext"), "host");
+        title = host ? yc_t("core-codex-run-net", host, shown) : yc_t("core-codex-run", shown, NULL);
+        free(shown);
+    }
     else {
         /* the file change item names the files */
         const char *iid = yc_jstr(p, "itemId");
@@ -825,6 +831,72 @@ static void on_approval(yc_thread *t, const char *id_json, const char *method, y
     const char *reason = yc_jstr(p, "reason");
     yc_ev_permission(t, title, reason, opts, id_json);
     free(title);
+}
+
+/* the paths of a permission profile's fileSystem with this access ("write", "read"), ", " between, into b: the older
+ * lists and the entries (a path, a glob pattern, a special one by its kind); at most CX_PERM_PATHS bytes, cut with "…" */
+#define CX_PERM_PATHS 300
+static void perm_paths(yyjson_val *fs, const char *access, yc_buf *b) {
+    size_t i, n;
+    yyjson_val *v;
+    yyjson_arr_foreach(yyjson_obj_get(fs, access), i, n, v) {
+        if (!yyjson_is_str(v)) continue;
+        if (b->len) yc_buf_puts(b, ", ");
+        yc_buf_puts(b, yyjson_get_str(v));
+    }
+    yyjson_arr_foreach(yyjson_obj_get(fs, "entries"), i, n, v) {
+        const char *acc = yc_jstr(v, "access");
+        yyjson_val *path = yyjson_obj_get(v, "path");
+        const char *type = yc_jstr(path, "type"), *what = NULL;
+        if (!acc || strcmp(acc, access) || !type) continue;
+        if (!strcmp(type, "path")) what = yc_jstr(path, "path");
+        else if (!strcmp(type, "glob_pattern")) what = yc_jstr(path, "pattern");
+        else if (!strcmp(type, "special")) what = yc_jstr(yyjson_obj_get(path, "value"), "kind");
+        if (!what) continue;
+        if (b->len) yc_buf_puts(b, ", ");
+        yc_buf_puts(b, what);
+    }
+    if (b->len > CX_PERM_PATHS) {
+        b->len = yc_utf8_cut(b->p, b->len, CX_PERM_PATHS);
+        b->p[b->len] = 0;
+        yc_buf_puts(b, "\xe2\x80\xa6");
+    }
+}
+
+/* Codex asking for more than its sandbox gives (item/permissions/requestApproval: the network, folders to write or
+ * read; its request_permissions, in a mode that asks). Shown as a request; its token "p", the id, then the profile
+ * asked for, which an allow grants back as it was asked (for this turn, or the session), a refusal grants nothing.
+ * A profile over CX_PERM_MAX bytes (its paths are the agent's) is refused at once */
+#define CX_PERM_MAX 16384
+static void on_permissions(yc_thread *t, const char *id_json, yyjson_val *p) {
+    yyjson_val *perm = yyjson_obj_get(p, "permissions");
+    char *perm_json = perm ? yyjson_val_write(perm, 0, NULL) : NULL;
+    if (!perm_json || strlen(perm_json) > CX_PERM_MAX) {
+        yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
+        yyjson_mut_val *res = yyjson_mut_obj(d);
+        yyjson_mut_obj_add_val(d, res, "permissions", yyjson_mut_obj(d));
+        yc_rpc_respond(sess(t)->rpc, id_json, d, res);
+        free(perm_json);
+        return;
+    }
+    yyjson_val *fs = yyjson_obj_get(perm, "fileSystem");
+    bool net = yyjson_get_bool(yyjson_obj_get(yyjson_obj_get(perm, "network"), "enabled"));
+    yc_buf w = {0}, r = {0};
+    perm_paths(fs, "write", &w);
+    perm_paths(fs, "read", &r);
+    char *title = net && w.len ? yc_t("core-codex-ask-network-write", w.p, NULL)
+                : net ? yc_strdup(YC_T("core-codex-ask-network"))
+                : w.len ? yc_t("core-codex-ask-write", w.p, NULL)
+                : r.len ? yc_t("core-codex-ask-read", r.p, NULL)
+                : yc_strdup(YC_T("core-codex-ask-more"));
+    yc_buf_free(&w); yc_buf_free(&r);
+    static const char *opts =
+        "[{\"optionId\":\"turn\",\"name\":\"\\u0001core-allow-once\",\"kind\":\"allow_once\"},"
+        "{\"optionId\":\"session\",\"name\":\"\\u0001core-allow-session\",\"kind\":\"allow_always\"},"
+        "{\"optionId\":\"decline\",\"name\":\"\\u0001core-reject\",\"kind\":\"reject_once\"}]";
+    char *token = yc_printf("p%s\x1f%s", id_json, perm_json);
+    yc_ev_permission(t, title, yc_jstr(p, "reason"), opts, token);
+    free(token); free(title); free(perm_json);
 }
 
 /* An MCP server's question (mcpServer/elicitation/request): Codex asks this way before it calls a server's tool
@@ -1038,6 +1110,7 @@ static void on_message(yc_rpc *r, yyjson_val *msg, void *u) {
         if (strstr(method, "requestApproval") && (strstr(method, "commandExecution") || strstr(method, "fileChange")))
             on_approval(t, id_json, method, yyjson_obj_get(msg, "params"));
         else if (!strcmp(method, "mcpServer/elicitation/request")) on_elicitation(t, id_json, yyjson_obj_get(msg, "params"));
+        else if (!strcmp(method, "item/permissions/requestApproval")) on_permissions(t, id_json, yyjson_obj_get(msg, "params"));
         else if (!strcmp(method, "item/tool/requestUserInput")) {   /* its questions (plan mode): the form; the token "q" and the id */
             char *token = yc_printf("q%s", id_json);
             yc_ev_question(t, yyjson_obj_get(yyjson_obj_get(msg, "params"), "questions"), false, token);
@@ -1276,6 +1349,20 @@ static void drv_answer(yc_thread *t, yc_item *it, const char *option) {
         bool accept = option && !strcmp(option, "accept");
         yyjson_mut_obj_add_str(d, res, "action", accept ? "accept" : "decline");
         if (accept) yyjson_mut_obj_add_val(d, res, "content", form_content(d, sep ? sep + 1 : NULL));
+        yc_rpc_respond(s->rpc, id_json, d, res);
+        free(id_json);
+        return;
+    }
+    if (it->token[0] == 'p') {   /* more permissions: those asked, granted for the turn or the session; else none */
+        const char *sep = strchr(it->token, '\x1f');
+        char *id_json = sep ? yc_strndup(it->token + 1, (size_t)(sep - it->token - 1)) : yc_strdup(it->token + 1);
+        bool turn = option && !strcmp(option, "turn"), session = option && !strcmp(option, "session");
+        yyjson_doc *pd = (turn || session) && sep ? yyjson_read(sep + 1, strlen(sep + 1), 0) : NULL;
+        yyjson_mut_val *granted = yyjson_is_obj(yyjson_doc_get_root(pd)) ? yyjson_val_mut_copy(d, yyjson_doc_get_root(pd)) : yyjson_mut_obj(d);
+        yyjson_doc_free(pd);
+        yyjson_mut_obj_add_val(d, res, "permissions", granted);
+        if (session) yyjson_mut_obj_add_str(d, res, "scope", "session");
+        else if (turn) yyjson_mut_obj_add_str(d, res, "scope", "turn");
         yc_rpc_respond(s->rpc, id_json, d, res);
         free(id_json);
         return;

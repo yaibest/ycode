@@ -11923,6 +11923,62 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.0;
             break;
         }
+        if (getenv("YCODE_SELFTEST_CODEXPERM") && yc_now() - S.step_t > 1.5) {
+            /* 12-17: mock-codex asks for more than its sandbox gives (item/permissions/requestApproval: the network and a
+             * folder to write), then a command its network rules stopped: each a request with what it asks in its title
+             * (shot codex-permission), allowed once; the mock says what it was granted */
+            static int phase, asked, named, hosted;
+            static int64_t th;
+            static double at;
+            static int seen[4], nseen;
+            static char reply[1024];
+            ui_thread *w = th > 0 ? model_thread(th) : NULL;
+            if (phase == 0) {
+                if (!t) break;
+                int64_t was = t->id;
+                ui_create_thread(t->project, false);
+                th = -was;
+                at = yc_now(); phase = 1; break;
+            }
+            if (phase == 1) {
+                if (STILL_WAITING((!t || t->id == -th), at, 10)) break;
+                th = t ? t->id : 0;
+                if (th) { yc_msg *m = yc_msg_new(CMD_PROMPT); m->thread = th; m->s1 = yc_strdup("ask permissions"); yc_core_send(m); }
+                at = yc_now(); phase = 2; break;
+            }
+            if (phase == 2) {   /* each request as it comes: its title read, a shot of the first, then allowed once */
+                bool fresh = false;
+                for (int i = 0; w && i < w->nitems; i++) {
+                    ui_item *it = &w->items[i];
+                    if (it->kind != IT_PERMISSION || it->resolved) continue;
+                    bool known = false;
+                    for (int k = 0; k < nseen; k++) known |= seen[k] == it->seq;
+                    if (known) continue;
+                    if (nseen < 4) seen[nseen++] = it->seq;
+                    const char *shown = it->title ? yc_tr_core_rot(it->title) : "";
+                    asked++;
+                    if (strstr(shown, "/tmp/mock-cache") && strstr(it->title, "core-codex-ask-network-write")) named = 1;
+                    if (strstr(shown, "example.com") && strstr(shown, "curl")) hosted = 1;
+                    fresh = true;
+                }
+                if (fresh) { S.step_t = yc_now() - 1.2; phase = asked == 1 ? 21 : 22; break; }
+                bool done = asked >= 2 && w && !w->pending && !ui_thread_busy(w);
+                if (STILL_WAITING(!done, at, 20)) break;
+                for (int i = w ? w->nitems - 1 : -1; i >= 0 && !reply[0]; i--)
+                    if (w->items[i].kind == IT_TEXT && w->items[i].text.len) yc_snprintf(reply, sizeof reply, "%.*s", (int)w->items[i].text.len, w->items[i].text.p);
+                phase = 3;
+            }
+            if (phase == 21 || phase == 22) {
+                if (phase == 21) shot("codex-permission");
+                allow_all(w);
+                at = yc_now(); phase = 2; break;
+            }
+            fprintf(stderr, "selftest: codexperm asked=%d named=%d hosted=%d\n", asked, named, hosted);
+            fprintf(stderr, "selftest: codexperm reply=%s\n", reply);
+            clear_env("YCODE_SELFTEST_CODEXPERM");
+            S.step_t = yc_now() - 1.0;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_WIDECODE") && yc_now() - S.step_t > 1.5) {   /* a tool's output wider than the conversation */
             /* its lines were cut at the block's edge: now the block scrolls sideways, with Shift and the wheel; the plain wheel
              * does not. Shot code-wide (scrolled) */
