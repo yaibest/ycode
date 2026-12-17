@@ -72,6 +72,15 @@ program.
   UDP relay unreachable (no round coming): connected over WS in 4.0-4.1 s, 6.5-6.8 s before; with a round coming the
   wait was 15 s more. `test_path_decide.c` follows it.
 
+- `0008-udp-bad-confirmed-on-ws.patch`: patch 0003's signs (silent while relied on, the peer silent with data in
+  flight) come of a peer gone without a word too: its process ended, its machine asleep, a phone's app killed. Taken
+  for the relay's, the node marked its UDP relay unreliable and every session to every peer went to the WS relay for
+  10 minutes and more (102windev through ycc.yai.best, 2026-12-17: a window that ended made its host do so, and its
+  next sessions bridged UDP and WS slowly). Now the session that saw the signs leaves for the WS relay alone
+  (`path_udp.pend_since`, `path_udp_pending` in `pm_check`'s `bad`); the node is marked once the peer answers there
+  (`path_udp_bad_seen` from `call_anl_feed`: the relay lost the data after all); a session that ends first drops the
+  verdict (`path_udp_bad_drop` in `call_close`).
+
 - `tests/CMakeLists.txt` is ycode's own (upstream's builds its API tests, not vendored): `tests/fuzz`, for
   `tools/fuzz.sh npf` (`tests/fuzz/npf/CMakeLists.txt`: libnpf embedded as ycode does, its tests and sanitizers on, in `build-npf-fuzz`),
   and `npf_path_tests` (`tests/path_tests.c`, ycode's): the path manager's unit tests (`unit/test_path_health.c`,

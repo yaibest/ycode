@@ -80,6 +80,9 @@ typedef struct path_udp {
     int64_t  good_since;            /* carrying the session without a bad sign since (PU_GOOD_MS: the doubling forgotten) */
     int64_t  bad_from;
     int      no_rtt_told;           /* the "no round trip at all" sign given (once a call) */
+    int64_t  pend_since;            /* (patch 0008) the signs made this session leave for the WS relay then; the node's
+                                     * UDP relay found unreliable once the peer is heard there (path_udp_bad_seen), 0 none */
+    int      pend_why, pend_last;   /* ... the signs (NPF_UDPBAD_* bits), the last one */
     int64_t  q_from;                /* the loss window (path_udp_quality): its start, AnLiu's counts then */
     uint64_t q_tx;
     uint32_t q_re;
@@ -112,6 +115,9 @@ typedef struct path_udp {
                                       * of findings back to 0 (the next span 10 min again, not doubled) */
 struct anl_stats;
 int  path_udp_bad_sign(struct npf_call *c, int weight, int sign, const char *why);   /* 1: the UDP relay given up for now */
+void path_udp_bad_seen(struct npf_call *c);    /* (patch 0008) the peer heard on the WS relay: the verdict the node's */
+int  path_udp_pending(const struct npf_call *c);   /* ... a verdict waiting: this session off the UDP relay */
+void path_udp_bad_drop(struct npf_call *c);    /* ... the session ends never having heard it: the verdict dropped */
 void path_udp_quality(struct npf_call *c, const struct anl_stats *st, int64_t now);
 
 /* the WS relay (path_ws.c): a connection to the allocation's relay; p.since: the allocation came */

@@ -35,15 +35,44 @@ static struct {
     bool status_timer_on;
     uv_timer_t again;
     bool timer;
+    /* the helper's standard input, ended to make it stop (helper_stop): it ends its sessions with a word to each peer
+     * (npf_stop). A kill alone on Windows is TerminateProcess: the peers heard nothing and found the host gone only
+     * after 45 s of unanswered pings (102windev, 2026-12-17). Killed when it has not ended HELPER_STOP_MS after */
+    uv_pipe_t ctl;
+    bool ctl_open;
+    uv_timer_t kill_t;
+    bool kill_t_on;
 } R;
+#define HELPER_STOP_MS 3000
 
 static void start(void);
 static void on_status_timer(uv_timer_t *t);
 
 static void on_closed(uv_handle_t *h) { (void)h; R.running = false; }
 
+static void ctl_close(void) { if (R.ctl_open) { R.ctl_open = false; uv_close((uv_handle_t *)&R.ctl, NULL); } }
+
+static void on_kill_t(uv_timer_t *t) {
+    (void)t;
+    if (R.running && !uv_is_closing((uv_handle_t *)&R.proc)) {
+        fprintf(stderr, "ycode core: the remote host's helper did not end within %d ms: killed\n", HELPER_STOP_MS);
+        uv_process_kill(&R.proc, SIGTERM);
+    }
+}
+
+/* the helper asked to end: its standard input closed (it ends its sessions, then itself), killed if it does not */
+static void helper_stop(void) {
+    if (!R.running || uv_is_closing((uv_handle_t *)&R.proc)) return;
+    if (!R.ctl_open) { uv_process_kill(&R.proc, SIGTERM); return; }
+    ctl_close();
+    if (!R.kill_t_on) { uv_timer_init(&CORE.loop, &R.kill_t); R.kill_t_on = true; }
+    uv_timer_start(&R.kill_t, on_kill_t, HELPER_STOP_MS, 0);
+}
+
 static void helper_exited(uv_process_t *p, int64_t status, int sig) {
     (void)p;
+    ctl_close();
+    if (R.kill_t_on) uv_timer_stop(&R.kill_t);
     fprintf(stderr, "ycode core: the remote host's helper ended (status %lld, signal %d)\n", (long long)status, sig);
     uv_close((uv_handle_t *)&R.proc, on_closed);
     if (!R.wanted || R.stopping || CORE.quitting) return;
@@ -80,7 +109,9 @@ static void start(void) {
     char *parent = yc_printf("YCODE_HOST_PARENT=%lld", (long long)yc_self_pid());
     env[k++] = parent;
     env[k] = NULL;
-    uv_stdio_container_t io[3] = { { .flags = UV_IGNORE }, { .flags = fd >= 0 ? UV_INHERIT_FD : UV_IGNORE, .data.fd = fd },
+    uv_pipe_init(&CORE.loop, &R.ctl, 0);
+    uv_stdio_container_t io[3] = { { .flags = UV_CREATE_PIPE | UV_READABLE_PIPE, .data.stream = (uv_stream_t *)&R.ctl },
+                                   { .flags = fd >= 0 ? UV_INHERIT_FD : UV_IGNORE, .data.fd = fd },
                                    { .flags = fd >= 0 ? UV_INHERIT_FD : UV_IGNORE, .data.fd = fd } };
     uv_process_options_t o = { .exit_cb = helper_exited, .file = exe, .args = args, .env = env, .stdio = io, .stdio_count = 3, .flags = UV_PROCESS_WINDOWS_HIDE };
     int rc = uv_spawn(&CORE.loop, &R.proc, &o);
@@ -89,7 +120,8 @@ static void start(void) {
     if (fd >= 0) { uv_fs_close(NULL, &req, fd, NULL); uv_fs_req_cleanup(&req); }
     free(exe);
     free(log);
-    if (rc != 0) { yc_snprintf(R.why, sizeof R.why, "not started: %s", uv_strerror(rc)); R.wanted = false; return; }
+    if (rc != 0) { uv_close((uv_handle_t *)&R.ctl, NULL); yc_snprintf(R.why, sizeof R.why, "not started: %s", uv_strerror(rc)); R.wanted = false; return; }
+    R.ctl_open = true;
     R.running = true;
     if (R.nstarts == HOST_RESTARTS) { memmove(R.starts, R.starts + 1, sizeof R.starts[0] * (HOST_RESTARTS - 1)); R.nstarts--; }
     R.starts[R.nstarts++] = yc_now();
@@ -107,9 +139,9 @@ void yc_remote_host_apply(void) {
     if (ok) { memcpy(R.psk, c.psk, 32); R.port = c.direct_port; }
     memset(&c, 0, sizeof c);
     R.wanted = want;
-    if (want && R.running) { R.why[0] = 0; R.nstarts = 0; R.restart = true; uv_process_kill(&R.proc, SIGTERM); }   /* its config read again */
+    if (want && R.running) { R.why[0] = 0; R.nstarts = 0; R.restart = true; helper_stop(); }   /* its config read again */
     else if (want) { R.why[0] = 0; R.nstarts = 0; start(); }
-    else if (R.running) { R.stopping = true; uv_process_kill(&R.proc, SIGTERM); }
+    else if (R.running) { R.stopping = true; helper_stop(); }
     R.stopping = false;
 }
 
@@ -126,7 +158,10 @@ void yc_remote_host_stop(void) {
     R.wanted = false;
     if (R.status_timer_on) { uv_timer_stop(&R.status_timer); uv_close((uv_handle_t *)&R.status_timer, NULL); R.status_timer_on = false; }
     if (R.timer) { uv_timer_stop(&R.again); uv_close((uv_handle_t *)&R.again, NULL); R.timer = false; }
-    if (R.running && !uv_is_closing((uv_handle_t *)&R.proc)) uv_process_kill(&R.proc, SIGTERM);
+    /* the core ending: its standard input closed, it ends its sessions itself (it ends anyway once its core has gone:
+     * YCODE_HOST_PARENT). Killed only when it was started without that pipe */
+    if (R.running && !uv_is_closing((uv_handle_t *)&R.proc)) { if (R.ctl_open) ctl_close(); else uv_process_kill(&R.proc, SIGTERM); }
+    if (R.kill_t_on) { uv_timer_stop(&R.kill_t); uv_close((uv_handle_t *)&R.kill_t, NULL); R.kill_t_on = false; }
 }
 
 bool yc_remote_host_running(void) { return R.running || R.wanted; }

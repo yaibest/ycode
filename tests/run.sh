@@ -2896,10 +2896,12 @@ else
     [ -n "$HP" ] && kill -9 "$HP"
     sleep 2.5
     H2=$(grep -c "listening for direct" "$NP/data/remote-host.log")
+    HP2=$(pgrep -f -n "$BIN --remote-host")   # (the one started again)
     CP=$(cat "$NP/data/run/core.pid" 2>/dev/null)
     [ -n "$CP" ] && kill -9 "$CP"
     sleep 3
-    if [ "$H2" -gt "$H1" ] && grep -q "its core has gone: ending" "$NP/data/remote-host.log"
+    # (it ends at once: its standard input, the core's pipe, closed with the core; else its 2 s watch of the core's pid)
+    if [ "$H2" -gt "$H1" ] && [ -n "$HP2" ] && [ "$HP2" != "$HP" ] && ! kill -0 "$HP2" 2>/dev/null
     then echo "ok    remote: the helper killed is started again; the core killed, its helper ends"
     else echo "FAIL  remote: the helper's watch (listening $H1 then $H2)"; tail -3 "$NP/data/remote-host.log"; fail=1; fi
     # the platform (plan 09 step 3; ycode-platform, its own repository): its binary from YCODE_PLATFORM_BIN or beside this

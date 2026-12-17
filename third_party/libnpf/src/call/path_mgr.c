@@ -446,7 +446,8 @@ void pm_check(npf_call *c)
     npf_pm *m = &c->pm;
     anl_stats st;
     int64_t now = npf_mono_ms(), due = INT64_MAX;
-    int k, busy = 0, r, bad = node_relay_udp_bad(n);   /* (patch 0003: the UDP relay found unreliable) */
+    int k, busy = 0, r, bad = node_relay_udp_bad(n) || path_udp_pending(c);   /* (patch 0003: the UDP relay found
+                                                         * unreliable; 0008: by this session, the node's not yet) */
     unsigned in;
     if (call_over(c))
         return;

@@ -661,6 +661,8 @@ int call_anl_feed(npf_call *c, const uint8_t *buf, size_t len)
     if (r < 0)
         return r;
     c->pm.peer_rx = now;                    /* the peer's, whatever the path */
+    if (c->pu.pend_since)
+        path_udp_bad_seen(c);               /* (patch 0008: on the WS relay, the peer there: the UDP relay's fault) */
     anl_drain(c);
     if (c->pm.peer_silent && !call_over(c))
         call_peer_watch(c, now, 0);         /* back: the platform told at once */

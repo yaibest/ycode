@@ -576,6 +576,15 @@ static void on_signal(uv_signal_t *s, int sig) {
     uv_stop(H.loop);
 }
 
+/* the core's word to end (core/remote/hostrun.c helper_stop): its pipe on the standard input closed, as SIGTERM (which
+ * Windows does not have: a kill there ends the process before its sessions are told) */
+static uv_pipe_t ctl_in;
+static void ctl_alloc(uv_handle_t *h, size_t want, uv_buf_t *b) { (void)h; (void)want; static char buf[64]; *b = uv_buf_init(buf, sizeof buf); }
+static void ctl_read(uv_stream_t *s, ssize_t n, const uv_buf_t *b) {
+    (void)s; (void)b;
+    if (n < 0) { fprintf(stderr, "ycode host: asked to end by the core: the sessions told\n"); H.stopping = true; uv_stop(H.loop); }
+}
+
 int yc_remote_host_main(void) {
 #ifndef _WIN32
     signal(SIGPIPE, SIG_IGN);
@@ -631,6 +640,9 @@ int yc_remote_host_main(void) {
     uv_signal_init(H.loop, &H.sigterm);
     uv_signal_start(&H.sigterm, on_signal, SIGTERM);
     uv_unref((uv_handle_t *)&H.sigterm);
+    if (uv_guess_handle(0) == UV_NAMED_PIPE && uv_pipe_init(H.loop, &ctl_in, 0) == 0) {   /* (started by a core: its pipe) */
+        if (uv_pipe_open(&ctl_in, 0) == 0 && uv_read_start((uv_stream_t *)&ctl_in, ctl_alloc, ctl_read) == 0) uv_unref((uv_handle_t *)&ctl_in);
+    }
     yc_probe_init(H.loop, H.dir);
     static uv_timer_t parent_timer;
     const char *pp = getenv("YCODE_HOST_PARENT");

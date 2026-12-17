@@ -96,7 +96,7 @@ int node_relay_udp_bad(const npf_node *n)
 int path_udp_bad_sign(npf_call *c, int weight, int sign, const char *why)
 {
     npf_node *n = c->n;
-    int64_t now = npf_mono_ms(), span;
+    int64_t now = npf_mono_ms();
     if (n->th.no_udp || node_relay_udp_bad(n))
         return 0;
     if (!c->pu.bad || now - c->pu.bad_from > PU_BAD_WINDOW_MS) {
@@ -112,16 +112,50 @@ int path_udp_bad_sign(npf_call *c, int weight, int sign, const char *why)
     if (c->pu.bad < PU_BAD_MAX)
         return 0;
     c->pu.bad = 0;
+    /* (patch 0008) The same signs come of a peer that went without a word (its process ended, its machine asleep):
+     * its relay answers the binds, the peer nothing. Taken for the relay's, the node's sessions to every peer went to
+     * the WS relay for 10 minutes and more (102windev, 2026-12-17: a window that ended made its host do so). This
+     * session leaves for the WS relay now; the node's verdict waits for the peer to be heard there: the relay lost
+     * the data after all. A session that ends first, never having heard it, drops the verdict */
+    if (!c->pu.pend_since) {
+        c->pu.pend_since = now;
+        c->pu.pend_why = c->pu.bad_why;
+        c->pu.pend_last = sign;
+        npf_logw("call %s: the UDP relay loses the session's data, or the peer is gone: this session to the WS relay "
+                 "(the node's other sessions too once the peer answers there)", c->call_id_s);
+        pm_check(c);
+    }
+    return 1;
+}
+
+int path_udp_pending(const npf_call *c) { return c->pu.pend_since != 0; }
+
+void path_udp_bad_drop(npf_call *c)
+{
+    if (!c->pu.pend_since)
+        return;
+    c->pu.pend_since = 0;
+    npf_log("call %s: the peer never answered on the WS relay either: gone, not the UDP relay (not marked)", c->call_id_s);
+}
+
+void path_udp_bad_seen(npf_call *c)
+{
+    npf_node *n = c->n;
+    int64_t now = npf_mono_ms(), span;
+    if (!c->pu.pend_since || c->pm.primary != &c->pw.p || now - c->pu.pend_since < 1)
+        return;
+    c->pu.pend_since = 0;
+    if (n->th.no_udp || node_relay_udp_bad(n))
+        return;
     span = (int64_t)PU_BAD_MS << (n->relay_udp_bad_times < 2 ? n->relay_udp_bad_times : 2);
     n->relay_udp_bad_times++;
     n->relay_udp_bad_until = now + span;
-    n->relay_udp_bad_why = c->pu.bad_why;
-    n->relay_udp_bad_last = sign;
+    n->relay_udp_bad_why = c->pu.pend_why;
+    n->relay_udp_bad_last = c->pu.pend_last;
     n->relay_udp_bad_at = npf_unix_ms() / 1000;
-    npf_logw("call %s: the UDP relay loses the session's data (its binds answered): this node's sessions on the WS relay "
-             "for %lld min", c->call_id_s, (long long)(span / 60000));
+    npf_logw("call %s: the UDP relay loses the session's data (its binds answered; the peer answers on the WS relay): "
+             "this node's sessions on the WS relay for %lld min", c->call_id_s, (long long)(span / 60000));
     npf_node_calls_decide(n);
-    return 1;
 }
 
 /* AnLiu's counts while the UDP relay carries the session (pm_check): a loss window's verdict */

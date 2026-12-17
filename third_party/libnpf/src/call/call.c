@@ -334,6 +334,7 @@ void call_close(npf_call *c, const char *why, int how)
     const char *reason = how == CALL_END_QUIET ? why : npf_why_wire(why, rc);
     if (call_over(c))
         return;
+    path_udp_bad_drop(c);                   /* (patch 0008: a verdict waiting for the peer on the WS relay) */
     c->st = CS_CLOSED;
     /* the platform first: the side that ends is the one its record names
      * (the close below reaches the peer over the WS relay at once, and the
