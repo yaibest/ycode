@@ -117,7 +117,42 @@ static const char *step_text(const char *s) {
     if (!strcmp(s, "revoked")) return TR(env_step_revoked);
     if (!strcmp(s, "no bridge")) return TR(env_step_no_bridge);
     if (!strcmp(s, "no answer")) return TR(env_step_no_answer);
+    if (!strcmp(s, "hostbuild")) return TR(env_step_hostbuild);
+    if (!strcmp(s, "uploading")) return TR(env_step_uploading);
+    if (!strcmp(s, "installing")) return TR(env_step_installing);
+    if (!strncmp(s, "hostbuild:", 10)) return TRS(env_step_hostbuild_failed, TS("why", yc_tr_core_rot(s + 10)));
     return s;
+}
+
+static void mb_text(char *out, size_t cap, size_t bytes) { yc_snprintf(out, cap, "%.1f", (double)bytes / (1024.0 * 1024.0)); }
+
+/* the connecting card's words and where it is (view.c paints it): the host build on its way (ui_env_install) */
+bool ui_env_install_card(ui_env_card *c) {
+    ui_env_install_view iv;
+    if (!ui_env_install(&iv)) return false;
+    memset(c, 0, sizeof *c);
+    const struct ui_env *e = ui_env_now();
+    TRF(c->title, sizeof c->title, env_install_title, TS("name", e ? e->name : "?"), TS("machine", iv.machine));
+    yc_snprintf(c->labels[0], sizeof c->labels[0], "%s", iv.fetched ? TR(env_install_download) : TR(env_install_local));
+    yc_snprintf(c->labels[1], sizeof c->labels[1], "%s", TR(env_install_upload));
+    yc_snprintf(c->labels[2], sizeof c->labels[2], "%s", TR(env_install_start));
+    c->step = iv.step;
+    c->frac = -1;
+    char done[32], total[32];
+    mb_text(done, sizeof done, iv.done);
+    mb_text(total, sizeof total, iv.total);
+    if (iv.step == 0 && iv.checking) yc_snprintf(c->detail, sizeof c->detail, "%s", TR(env_install_checking));
+    else if (iv.step == 2) yc_snprintf(c->detail, sizeof c->detail, "%s", TR(env_install_starting));
+    else if (iv.total) {
+        char raw[32];
+        mb_text(raw, sizeof raw, iv.raw_total);
+        if (iv.step == 1 && !strcmp(iv.codec, "xz") && iv.raw_total > iv.total)
+            TRF(c->detail, sizeof c->detail, env_install_bytes_xz, TS("done", done), TS("total", total), TS("raw", raw));
+        else TRF(c->detail, sizeof c->detail, env_install_bytes, TS("done", done), TS("total", total));
+        c->frac = (float)((double)iv.done / (double)iv.total);
+        if (c->frac > 1) c->frac = 1;
+    } else TRF(c->detail, sizeof c->detail, env_install_bytes_unknown, TS("done", done));
+    return true;
 }
 
 void ui_env_banner_text(char *out, size_t cap) {

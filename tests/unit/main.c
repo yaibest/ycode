@@ -57,6 +57,8 @@ int main(void) {
     RUN(test_store);
     RUN(test_version);
     RUN(test_update);
+    RUN(test_unxz);
+    RUN(test_bridgeline);
     RUN(test_roles);
     RUN(test_skills);
     RUN(test_mcplib);

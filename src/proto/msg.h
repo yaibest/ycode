@@ -149,6 +149,9 @@ enum {
                           the file's name, blob its bytes (at most YC_FETCH_MAX); or s2 why not */
     EV_ENV_BACKUP,     /* batch 9 (remote.md "未保存的备份"): CMD_ENV BACKUPS_GET's answer, one per backup, to the window that asked:
                           s1 the environment, s2 the folder there, s3 the file, blob its unsaved text, i1 its base hash */
+    EV_HOSTBUILD,      /* CMD_ENV HOSTBUILD's progress and answer, to the windows that asked (this computer's core only): s1 the
+                          machine ("linux-x64"), i1 YC_HOSTBUILD_* (CHECKING, DOWNLOADING, READY, FAILED), i2 bytes so far, i3 all of
+                          them (0 not known yet); READY s2 the checked file here; FAILED s2 why (a YC_T id), s3 the detail */
     EV_KINDS           /* not a kind: the count, for proto/route.c's table */
 };
 
@@ -440,10 +443,14 @@ enum { YC_CAP_COMPACT = 1, YC_CAP_ZSTD = 2, YC_CAP_UPLOAD = 4 };   /* UPLOAD: it
 #define YC_UPLOAD_BYTES ((size_t)160 << 20)   /* their bytes; past them the oldest go */
 #define YC_UPLOAD_WAIT 60                  /* seconds a command waits with no bytes of its upload coming: then it fails, said */
 #define YC_UPLOAD_HELD ((size_t)32 << 20)    /* a waiting connection's later frames kept meanwhile; past them it is closed */   /* this build's */
-enum { YC_ENV_SET = 1, YC_ENV_DELETE, YC_ENV_SEEN, YC_ENV_PLATFORM, YC_ENV_CACHE, YC_ENV_CACHE_GET, YC_ENV_BACKUP, YC_ENV_BACKUPS_GET, YC_ENV_PLATFORM_DELETE };   /* PLATFORM_DELETE: s1 a kept platform's id, forgotten (refused while an environment is on it) */   /* CACHE: s1 its id, blob its display
+enum { YC_ENV_SET = 1, YC_ENV_DELETE, YC_ENV_SEEN, YC_ENV_PLATFORM, YC_ENV_CACHE, YC_ENV_CACHE_GET, YC_ENV_BACKUP, YC_ENV_BACKUPS_GET, YC_ENV_PLATFORM_DELETE, YC_ENV_HOSTBUILD };   /* PLATFORM_DELETE: s1 a kept platform's id, forgotten (refused while an environment is on it) */   /* CACHE: s1 its id, blob its display
                                                                                                     * cache (frames; empty: cleared); CACHE_GET: EV_ENV_CACHE; BACKUP: s1 its id, s2 the folder there,
                                                                                                     * s3 the file in it, blob the unsaved text, i2 its base hash (i3 1: removed): this computer's copy of
                                                                                                     * a backup the window sent that environment; BACKUPS_GET s1: each as EV_ENV_BACKUP */
+/* CMD_ENV HOSTBUILD (docs/remote.md "主机的构建"): s1 a machine ("linux-x64"), the host build of this version for it, from this
+ * version's release (its SHA256SUMS signed by the update key), kept under <data>/hostbuilds/<version>/; i2 1: the download
+ * given up by this window. EV_HOSTBUILD */
+enum { YC_HOSTBUILD_CHECKING = 1, YC_HOSTBUILD_DOWNLOADING, YC_HOSTBUILD_READY, YC_HOSTBUILD_FAILED };
 #define YC_ENV_BACKUPS 64   /* an environment's backups this computer keeps a copy of; past them a new one is not kept (the remote's is) */
 #define YC_ENV_CACHE_MAX (64u << 20)   /* an environment's display cache, bytes: a larger one is not kept */   /* CMD_ENV's ops (PLATFORM: s1 a platform's config or link, kept) */
 #define YC_PLATFORMS 8   /* platforms a device keeps (remote/platforms/<id>.json); one more replaces the one used longest ago */

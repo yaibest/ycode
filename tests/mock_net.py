@@ -16,6 +16,7 @@ The http cases:
   /loop                 a redirect to itself
   /gzip                 "hello " * 200, gzip'd when the client takes gzip
   /hugehead             a 70 KB header
+  /rel/<name>           a file of $YCODE_FAKE_REL (a release's assets: the host build's download), big ones in pieces
   /<anything>.png       the picture at $YCODE_FAKE_PNG (404 when "missing" is in the path): the self test's network picture
   /.../chat/completions OpenAI's protocol, streamed; by the model: "echo" (Hello, the last user message), "echo-req"
                         (the request's Authorization, Accept and body as the reply), "auth" 401, "server" 500,
@@ -287,6 +288,24 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.send(404, b"{}")
             with open(os.environ["YCODE_FAKE_PNG"], "rb") as f:
                 return self.send(200, f.read(), "image/png")
+        if p.startswith("/rel/"):   # a release's assets: the files in $YCODE_FAKE_REL (docs/remote.md "主机的构建"), 404 others;
+            # big ones in 512 KB pieces 20 ms apart (the window's progress seen)
+            d, name = os.environ.get("YCODE_FAKE_REL") or "", p[5:]
+            f = os.path.join(d, name)
+            if not d or "/" in name or name.startswith(".") or not os.path.isfile(f):
+                return self.send(404, b"{}")
+            with open(f, "rb") as fh:
+                data = fh.read()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            for at in range(0, len(data), 512 << 10):
+                self.wfile.write(data[at:at + (512 << 10)])
+                self.wfile.flush()
+                if len(data) > 1 << 20:
+                    time.sleep(0.02)
+            return
         if p == "/hugehead":
             return self.send(200, b"x", "text/plain", [("X-Huge", "y" * 70000)])
         return self.send(404, b"{}")

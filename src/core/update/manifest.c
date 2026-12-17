@@ -166,3 +166,27 @@ done:
     if (!ok) memset(out, 0, sizeof *out);
     return ok;
 }
+
+/* a SHA256SUMS line's digest for one file (sha256sum's "<64 hex>  <name>" or "<64 hex> *<name>"): lines read with their
+ * length, never past n; a line too long or not of that shape skipped */
+bool yc_upd_sums_find(const char *text, size_t n, const char *name, char out[65]) {
+    size_t nl = name ? strlen(name) : 0;
+    out[0] = 0;
+    if (!text || !nl) return false;
+    for (size_t at = 0; at < n;) {
+        const char *line = text + at;
+        const char *e = memchr(line, '\n', n - at);
+        size_t len = e ? (size_t)(e - line) : n - at;
+        at += len + 1;
+        if (len && line[len - 1] == '\r') len--;
+        if (len != 64 + 2 + nl) continue;
+        if (line[64] != ' ' || (line[65] != ' ' && line[65] != '*') || memcmp(line + 66, name, nl)) continue;
+        char hex[65];
+        for (int i = 0; i < 64; i++) hex[i] = line[i] >= 'A' && line[i] <= 'F' ? (char)(line[i] - 'A' + 'a') : line[i];
+        hex[64] = 0;
+        if (!hex64(hex)) continue;
+        memcpy(out, hex, 65);
+        return true;
+    }
+    return false;
+}

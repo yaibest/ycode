@@ -122,6 +122,87 @@ static struct {
     int backups_resent;        /* (self tests) copies sent back to it */
 } E;
 
+/* the host build this computer's core is getting for the SSH link (docs/remote.md "主机的构建"): the link's ask it was
+ * asked for, and the core's last word on it (EV_HOSTBUILD) */
+static struct {
+    int asked;                 /* the link's attempt asked for (yc_ssh_install.attempt), 0 none */
+    bool open;                 /* asked and not answered: given up when the link goes */
+    char machine[64];
+    int state;                 /* YC_HOSTBUILD_* */
+    size_t bytes, total;
+    unsigned long seen[5];     /* (self tests) EV_HOSTBUILD seen, by YC_HOSTBUILD_* */
+} HB;
+
+static void hostbuild_give_up(void) {
+    if (!HB.open) return;
+    HB.open = false;
+    yc_msg *m = yc_msg_new(CMD_ENV);
+    m->i1 = YC_ENV_HOSTBUILD;
+    m->i2 = 1;
+    m->s1 = yc_strdup(HB.machine);
+    yc_home_send(m);
+}
+
+/* each frame: the SSH link's host asked for a build this computer has none of: its core asked for it, once an ask */
+static void hostbuild_frame(void) {
+    if (!yc_link_remote_on() || E.direct) return;
+    yc_ssh_install in;
+    yc_link_ssh_install(&in);
+    if (in.phase != YC_SSH_INSTALL_NEED || in.attempt == HB.asked) return;
+    HB.asked = in.attempt;
+    HB.open = true;
+    yc_snprintf(HB.machine, sizeof HB.machine, "%s", in.machine);
+    HB.state = YC_HOSTBUILD_CHECKING;
+    HB.bytes = HB.total = 0;
+    yc_msg *m = yc_msg_new(CMD_ENV);
+    m->i1 = YC_ENV_HOSTBUILD;
+    m->s1 = yc_strdup(in.machine);
+    yc_home_send(m);
+}
+
+/* EV_HOSTBUILD (model.c): where the download is; its file (or why none) to the link while it still waits for it */
+void ui_env_hostbuild(const yc_msg *m) {
+    if (!m->s1 || strcmp(m->s1, HB.machine)) return;
+    if (m->i1 >= 1 && m->i1 <= 4) HB.seen[m->i1]++;
+    HB.state = (int)m->i1;
+    HB.bytes = m->i2 > 0 ? (size_t)m->i2 : 0;
+    HB.total = m->i3 > 0 ? (size_t)m->i3 : 0;
+    if (m->i1 != YC_HOSTBUILD_READY && m->i1 != YC_HOSTBUILD_FAILED) return;
+    HB.open = false;
+    yc_ssh_install in;
+    yc_link_ssh_install(&in);
+    if (in.phase != YC_SSH_INSTALL_NEED || strcmp(in.machine, m->s1)) return;
+    if (m->i1 == YC_HOSTBUILD_READY) yc_link_ssh_build_ready(in.attempt, m->s2, m->s3);
+    else {
+        if (m->s3) fprintf(stderr, "ycode: the host build for %s: %s\n", m->s1, m->s3);
+        yc_link_ssh_build_failed(in.attempt, m->s2);
+    }
+}
+
+bool ui_env_install(ui_env_install_view *out) {
+    memset(out, 0, sizeof *out);
+    if (!yc_link_remote_on() || E.direct || E.identity_changed) return false;
+    yc_ssh_install in;
+    yc_link_ssh_install(&in);
+    if (in.phase == YC_SSH_INSTALL_NONE) return false;
+    out->step = in.phase == YC_SSH_INSTALL_NEED ? 0 : in.phase == YC_SSH_INSTALL_SENDING ? 1 : 2;
+    out->fetched = in.fetched;
+    yc_snprintf(out->machine, sizeof out->machine, "%s", in.machine);
+    out->raw_total = in.raw_total;   /* (step 1's, kept through step 2) */
+    yc_snprintf(out->codec, sizeof out->codec, "%s", in.codec);
+    if (in.phase == YC_SSH_INSTALL_NEED) {
+        out->checking = HB.state != YC_HOSTBUILD_DOWNLOADING;
+        out->done = HB.bytes;
+        out->total = HB.total;
+    } else if (in.phase == YC_SSH_INSTALL_SENDING) {
+        out->done = in.sent;
+        out->total = in.total;
+    }
+    return true;
+}
+
+void ui_env_hostbuild_seen(unsigned long seen[5]) { memcpy(seen, HB.seen, sizeof HB.seen); }
+
 const struct ui_env *ui_env_find(const char *id) {
     for (int i = 0; id && *id && i < M.nenvs; i++) if (!strcmp(M.envs[i].id, id)) return &M.envs[i];
     return NULL;
@@ -150,6 +231,7 @@ bool ui_env_switch(const char *id) {
     const struct ui_env *to = id && *id ? ui_env_find(id) : NULL;
     if (id && *id && !to) return false;   /* (not one this computer knows) */
     if (!strcmp(M.env, to ? to->id : "")) return true;
+    hostbuild_give_up();   /* (the link that wanted it goes) */
     char dhost[256];
     int dport = 0;
     uint8_t dpsk[32];
@@ -485,6 +567,7 @@ void ui_env_direct_key(const char *addrs, int port, const char *key) {
 #define FALLBACK_AFTER 15.0   /* seconds a platform environment may take before its offline direct key is tried */
 
 void ui_env_frame(void) {
+    hostbuild_frame();
     if (M.env[0] && strcmp(revoked_env, M.env)) {
         char st[64];
         bool failed = false;

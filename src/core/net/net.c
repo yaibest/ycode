@@ -612,6 +612,7 @@ static void on_event(ev *e) {
     if (r->collect) yc_buf_append(&r->acc, e->data, e->n);
     else if (r->file) to_file(r, e);
     else if (r->cb.on_data && !r->silent) r->cb.on_data(r->u, r->id, e->data, e->n);
+    if (r->cb.on_progress && !r->silent && r->state == ST_RUNNING) r->cb.on_progress(r->u, r->id, r->bytes);
 }
 
 static void on_async(uv_async_t *h) {

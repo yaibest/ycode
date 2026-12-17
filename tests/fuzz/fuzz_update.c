@@ -1,7 +1,7 @@
 /* The update manifest, its signature and version numbers (core/update/manifest.c, base/version.c): any bytes as a
  * manifest for each platform, as a .minisig of itself, as a public key and as two versions. Nothing read past the end;
  * a parsed manifest keeps its rules (https only, a SHA-256 of 64 hex digits, a size within the cap, a rollout of
- * 0-100); version order is antisymmetric. Random bytes never carry a good signature: one that verifies aborts. */
+ * 0-100); a SHA256SUMS line found is 64 lower-case hex digits; version order is antisymmetric. Random bytes never carry a good signature: one that verifies aborts. */
 #include "core/update/manifest.h"
 #include "base/version.h"
 #include <stdint.h>
@@ -31,6 +31,8 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     size_t half = size / 2;   /* the first half signed by the second */
     if (yc_upd_verify(id, pk, in, half, in + half, size - half, &why)) abort();
     yc_upd_pubkey(in, size, id, pk);
+    char hex[65];
+    if (yc_upd_sums_find(in, size, "ycoded-linux-x64", hex) && (strlen(hex) != 64 || strspn(hex, "0123456789abcdef") != 64)) abort();
     yc_version a, b;
     bool pa = yc_version_parse(in, half, &a), pb = yc_version_parse(in + half, size - half, &b);
     if (pa && pb) {

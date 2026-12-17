@@ -27,10 +27,11 @@ char *yc_bridge_line(const char *build, const char *machine, const char *token, 
 int yc_bridge_find(const char *buf, size_t n, yc_bridge_hello *out, size_t *junk, size_t *used);
 
 /* The host's script asks for this build (ui/link_ssh.c, remote.md "SSH" 安装): before the bridge's line,
- *   "\0ycode-need <uname -s> <uname -m>\n"
- * when ~/.ycode/bin/<build>/ycoded is not there; the client answers on ssh's standard input "<size> <sha256 hex>\n" and the
- * bytes ("0 -" none for that machine: the script ends). 1 found (*os "linux" / "macos", *arch "x64" / "arm64", or what
- * uname said when another; *at its first byte, *used after its newline), 0 not (yet), -1 a malformed one */
-int yc_bridge_find_need(const char *buf, size_t n, char *os, size_t os_cap, char *arch, size_t arch_cap, size_t *at, size_t *used);
+ *   "\0ycode-need <uname -s> <uname -m>[ xz=<its xz's version, or ->]\n"
+ * when ~/.ycode/bin/<build>/ycoded is not there; the client answers on ssh's standard input "<size> <sha256 hex>[ xz]\n"
+ * and the bytes, xz when they are an .xz the script unpacks ("0 -" none for that machine: the script ends). 1 found (*os
+ * "linux" / "macos", *arch "x64" / "arm64", or what uname said when another; *xz the host's xz as major * 100 + minor
+ * (504: 5.4), 0 none or not said; *at its first byte, *used after its newline), 0 not (yet), -1 a malformed one */
+int yc_bridge_find_need(const char *buf, size_t n, char *os, size_t os_cap, char *arch, size_t arch_cap, int *xz, size_t *at, size_t *used);
 
 #endif

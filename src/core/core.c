@@ -2219,6 +2219,7 @@ static void handle(yc_msg *m) {
     case CMD_ENV:
         if (m->i1 == YC_ENV_CACHE || m->i1 == YC_ENV_CACHE_GET) { yc_envs_cache(m->i1, m->s1, m->blob, m->nblob); m->blob = NULL; m->nblob = 0; }
         else if (m->i1 == YC_ENV_BACKUP || m->i1 == YC_ENV_BACKUPS_GET) { yc_envs_backup((int)m->i1, m->s1, m->s2, m->s3, m->blob, m->nblob, (uint32_t)m->i2, m->i3 == 1); m->blob = NULL; m->nblob = 0; }   /* (its bytes are theirs) */
+        else if (m->i1 == YC_ENV_HOSTBUILD) yc_hostbuild_cmd(m->s1, m->i2 == 1);
         else yc_envs_command(m->i1, m->s1, m->s2, m->s3);
         break;
     case CMD_REMOTE:
