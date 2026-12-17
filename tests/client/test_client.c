@@ -75,6 +75,10 @@ static void test_cmds(void) {
     ycc_op_free(&op);
     CHECK(!parse("{\"op\":\"reviewed\",\"thread\":3,\"turn\":2}", &op) && op.msg->kind == CMD_REVIEWED && op.msg->thread == 3 && op.msg->i1 == 2);
     ycc_op_free(&op);
+    CHECK(!parse("{\"op\":\"revert\",\"thread\":3,\"turn\":1,\"keep\":true,\"fresh\":true}", &op) && op.msg->kind == CMD_REVERT
+          && op.msg->i1 == 1 && op.msg->seq == 3);
+    ycc_op_free(&op);
+    CHECK(parse("{\"op\":\"revert\",\"thread\":3}", &op));
     CHECK(!parse("{\"op\":\"prompt\",\"thread\":5,\"text\":\"hi\",\"steer\":true}", &op) && op.msg->i1 == 1);
     ycc_op_free(&op);
     CHECK(!parse("{\"op\":\"set_agent\",\"thread\":5,\"agent\":\"codex-cli\"}", &op) && op.msg->kind == CMD_SET_AGENT && !strcmp(op.msg->s1, "codex-cli"));
@@ -327,6 +331,18 @@ static void test_model(void) {
     CHECK(cmodel_is_dirty("item:12:3") && !cmodel_is_dirty("page:12:0") && !cmodel_is_dirty("threads:1"));   /* a token: only its item */
     d = view("item:12:3");
     CHECK(!strcmp(yyjson_get_str(yyjson_obj_get(yyjson_doc_get_root(d), "text")), "Hello"));
+    yyjson_doc_free(d);
+    /* going back: the first message starts turn 1; how the thread can go back, from EV_CHECKPOINTS */
+    d = view("item:12:1");
+    CHECK(yyjson_get_int(yyjson_obj_get(yyjson_doc_get_root(d), "turn")) == 1);
+    yyjson_doc_free(d);
+    m = ev(EV_CHECKPOINTS); m->thread = 12; m->i1 = 1; m->i2 = YC_REVERT_NATIVE; m->i3 = 0; apply(m);
+    d = view("thread:12");
+    {
+        yyjson_val *rv = yyjson_obj_get(yyjson_doc_get_root(d), "revert");
+        CHECK(yyjson_get_bool(yyjson_obj_get(rv, "native")) && !yyjson_get_bool(yyjson_obj_get(rv, "fresh"))
+              && !yyjson_get_bool(yyjson_obj_get(rv, "folder_busy")));
+    }
     yyjson_doc_free(d);
     d = view("page:12:0");
     CHECK(yyjson_arr_size(yyjson_obj_get(yyjson_doc_get_root(d), "entries")) == 3);

@@ -570,6 +570,18 @@ static void view_thread(doc *d, val *o, long long id) {
     yyjson_mut_obj_add_int(d, u, "tokens", t->used_tokens);
     yyjson_mut_obj_add_int(d, u, "context", t->context);
     add_str(d, u, "cost", t->cost);
+    /* going back (the window's ui_revert_kind: native after the handoff's turn, else a new session when it can); while
+     * another thread works in the same folder only the conversation goes back (the files stay) */
+    val *rv = yyjson_mut_obj_add_obj(d, o, "revert");
+    yyjson_mut_obj_add_bool(d, rv, "native", t->can_revert);
+    yyjson_mut_obj_add_bool(d, rv, "fresh", t->can_restart);
+    yyjson_mut_obj_add_int(d, rv, "handoff", t->handoff_turn);
+    bool others = false;
+    for (int i = 0; i < cmodel_thread_count() && !others; i++) {
+        const cm_thread *c = cmodel_thread_at(i);
+        others = c != t && c->root == t->root && (c->status == TH_RUNNING || c->status == TH_STARTING);
+    }
+    yyjson_mut_obj_add_bool(d, rv, "folder_busy", others);
     yyjson_mut_obj_add_int(d, o, "parent", t->parent);   /* a sub-agent's own conversation: read only */
     yyjson_mut_obj_add_int(d, o, "parent_seq", t->parent_seq);
     add_activity(d, o, t);
@@ -693,6 +705,11 @@ static void view_item(doc *d, val *o, long long id, long long seq) {
     yyjson_mut_obj_add_int(d, o, "text_len", it->text_len);
     yyjson_mut_obj_add_int(d, o, "out_full", it->out_full);
     yyjson_mut_obj_add_bool(d, o, "loaded", it->loaded);
+    if (it->kind == IT_USER && t->indexed) {   /* the turn it starts (1 the first): "back to here" goes to after the one before */
+        int turn = 0;
+        for (int i = 0; i < t->nitems && t->items[i].seq <= (int)seq; i++) turn += t->items[i].kind == IT_USER;
+        yyjson_mut_obj_add_int(d, o, "turn", turn);
+    }
     if (!it->loaded) return;
     add_strn(d, o, "text", it->text.p ? it->text.p : "", it->text.len);
     add_str(d, o, "title", it->title);

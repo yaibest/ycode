@@ -42,6 +42,7 @@ enum Route: Hashable {
     var threads: [Route] = []
     var projects: [Route] = []
     var quote: String?           // a file "quoted in the conversation" (Files' long press), for the composer to take
+    var refill: String?          // a message gone back to ("back to here"): into the composer again
     private var left: Date?
 
     func open(_ r: Route) { if tab == 1 { projects.append(r) } else { tab = 0; threads.append(r) } }

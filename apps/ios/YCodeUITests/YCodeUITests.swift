@@ -486,6 +486,41 @@ final class YCodeUITests: XCTestCase {
         }
     }
 
+    /// Back to here: a new thread of two turns, the second message's menu, "keep the files": one turn left, the message
+    /// back in the composer.
+    func testBackHere() throws {
+        guard ProcessInfo.processInfo.environment["YCODE_SHOTS"] == nil else { throw XCTSkip("device shots run") }
+        let app = launch(open: "draft")
+        pickAgent(app, "mock-claude")
+        let composer = { app.textViews["composer"].exists ? app.textViews["composer"] : app.textFields["composer"] }
+        composer().tap()
+        composer().typeText("first turn")
+        app.buttons["send"].tap()
+        XCTAssertTrue(app.buttons["send"].waitForExistence(timeout: 30), "the thread's composer")
+        sleep(4)
+        composer().tap()
+        composer().typeText("second turn")
+        app.buttons["send"].tap()
+        let second = app.staticTexts["second turn"]
+        XCTAssertTrue(second.waitForExistence(timeout: 20), "the second message")
+        sleep(4)   // (its turn over: going back is offered when it is not running)
+        second.press(forDuration: 1.0)
+        let back = app.buttons["回到这里"].exists ? app.buttons["回到这里"] : app.buttons["Back to here"]
+        XCTAssertTrue(back.waitForExistence(timeout: 5), "back to here in its menu")
+        shot(app, "back-menu")
+        back.tap()
+        let keep = app.buttons["保留文件"].exists ? app.buttons["保留文件"] : app.buttons["Keep the files"]
+        XCTAssertTrue(keep.waitForExistence(timeout: 5), "the confirm")
+        shot(app, "back-confirm")
+        keep.tap()
+        let gone = NSPredicate(format: "exists == false")
+        expectation(for: gone, evaluatedWith: app.staticTexts["second turn"])
+        waitForExpectations(timeout: 20)
+        XCTAssertEqual(composer().value as? String, "second turn", "the message back in the composer")
+        XCTAssertTrue(app.staticTexts["first turn"].exists, "the first turn stays")
+        shot(app, "back-done")
+    }
+
     func testDraftPermissionAnswer() throws {
         guard ProcessInfo.processInfo.environment["YCODE_SHOTS"] == nil else { throw XCTSkip("device shots run") }
         let app = launch(open: "draft")

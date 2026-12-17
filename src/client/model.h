@@ -59,6 +59,8 @@ typedef struct {
     char *cost;
     char *queue;              /* EV_QUEUE's JSON (its queued messages), NULL none */
     bool queue_held;
+    bool can_revert, can_restart;   /* EV_CHECKPOINTS i2 (YC_REVERT_*): the agent rewinds itself (after handoff_turn); a new session */
+    int handoff_turn;
     char *cmds;               /* EV_COMMANDS' JSON (its session's "/" commands), NULL none yet or past YCC_CMDS_MAX */
     char *bg;                 /* EV_SUMMARY's blob: its background tasks, those just ended, its sub-agents (msg.h), NULL none */
     /* the index (RK_ITEMS) while a view of it is used */

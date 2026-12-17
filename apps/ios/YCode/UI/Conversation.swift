@@ -504,14 +504,34 @@ struct PageView: View {
     }
 }
 
+/// "back to here": to just after the turn before a message, its text into the composer again
+struct BackTo { let turn: Int; let fresh: Bool; let text: String }
+enum BackKind { case native, fresh }
+
 struct ItemView: View {
     @Environment(TrShown.self) private var trShown: TrShown?
+    @Environment(Nav.self) private var nav: Nav?
+    @State private var backTo: BackTo?
     let thread: Int64
     let seq: Int
     let kind: Int
     var live = false
     var estimate: CGFloat = 28   // its height till its content comes
     @State private var open = false
+
+    /// how the thread can go back to after `turn` (the window's ui_revert_kind); nil not (running, a sub-agent's, no checkpoints)
+    private func backKind(_ turn: Int) -> BackKind? {
+        let t = Client.shared.doc("thread:\(thread)").root
+        guard turn >= 0, t["parent"].i64 == 0, t["status"].s != "running", t["status"].s != "starting", linked() else { return nil }
+        let rv = t["revert"]
+        if rv["native"].bool && (rv["handoff"].int == 0 || turn > rv["handoff"].int) { return .native }
+        return rv["fresh"].bool ? .fresh : nil
+    }
+
+    private func goBack(_ b: BackTo, keep: Bool) {
+        Client.shared.cmd(["op": "revert", "thread": thread, "turn": b.turn, "keep": keep, "fresh": b.fresh])
+        nav?.refill = b.text
+    }
 
     var body: some View {
         let key = "item:\(thread):\(seq)"
@@ -532,7 +552,16 @@ struct ItemView: View {
                             .lineSpacing(3)
                             .padding(.horizontal, 16).padding(.vertical, 12)
                             .background(Theme.bubble, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                            .textSelection(.enabled)
+                            .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 20, style: .continuous))
+                            .contextMenu {
+                                Button(L("mobile-copy"), systemImage: "doc.on.doc") { UIPasteboard.general.string = it["text"].s }
+                                if kind == IT.user, let k = backKind(it["turn"].int - 1) {
+                                    Button(L(k == .fresh ? "mobile-back-here-fresh" : "mobile-back-here"), systemImage: "arrow.uturn.backward") {
+                                        backTo = BackTo(turn: it["turn"].int - 1, fresh: k == .fresh, text: it["text"].s)
+                                    }
+                                }
+                            }
+                            .accessibilityIdentifier("user-\(seq)")
                     }
                     if !it["detail"]["send"].isNull, let trShown {   // (translated before it was sent: translation-send.md)
                         SentTranslation(thread: thread, seq: seq, send: it["detail"]["send"], shown: trShown)
@@ -567,6 +596,18 @@ struct ItemView: View {
         }
         .transition(.opacity)
         .animation(.easeOut(duration: 0.2), value: it["loaded"].bool)   // (the content fades in when it comes)
+        .confirmationDialog(L("mobile-revert-title"), isPresented: Binding(get: { backTo != nil }, set: { if !$0 { backTo = nil } }),
+                            titleVisibility: .visible, presenting: backTo) { b in
+            let busyFolder = Client.shared.doc("thread:\(thread)").root["revert"]["folder_busy"].bool
+            if !busyFolder { Button(L("mobile-revert-ok"), role: .destructive) { goBack(b, keep: false) } }
+            Button(L("mobile-revert-keep")) { goBack(b, keep: true) }
+            Button(L("mobile-cancel"), role: .cancel) {}
+        } message: { b in
+            let busyFolder = Client.shared.doc("thread:\(thread)").root["revert"]["folder_busy"].bool
+            let desc = b.fresh ? (b.turn > 0 ? "mobile-revert-fresh-desc-turn" : "mobile-revert-fresh-desc-start")
+                               : (b.turn > 0 ? "mobile-revert-desc-turn" : "mobile-revert-desc-start")
+            Text(busyFolder ? L("mobile-revert-other-runs") + "\n\n" + L(desc) : L(desc))
+        }
         #if DEBUG
         .onChange(of: it["loaded"].bool) { _, l in if l { Client.shared.perfMark(entries: false) } }
         .onAppear { if it["loaded"].bool { Client.shared.perfMark(entries: false) } }
@@ -1158,6 +1199,7 @@ struct Composer: View {
             if autofocus { focused = true }
         }
         .onChange(of: running) { _, r in if !r { steer = false } }
+        .onChange(of: nav.refill) { _, r in if let r { text = r; nav.refill = nil; focused = true } }
         .onChange(of: text) { _, now in Drafts.set(Drafts.key(thread: thread, project: project), now) }
         .photosPicker(isPresented: $picking, selection: $picked, maxSelectionCount: 4, matching: .images)
         .onChange(of: picked) { _, items in

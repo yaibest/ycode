@@ -497,6 +497,15 @@ void cmodel_apply(const yc_msg *m) {
         dirty_thread(t);
         break;
     }
+    case EV_CHECKPOINTS: {
+        cm_thread *t = thread_get(m->thread, false);
+        if (!t) break;
+        t->can_revert = (m->i2 & YC_REVERT_NATIVE) != 0;
+        t->can_restart = (m->i2 & YC_REVERT_FRESH) != 0;
+        t->handoff_turn = m->i3;
+        dirtyf("thread:%lld", (long long)t->id, 0);
+        break;
+    }
     case EV_COMMANDS: {
         cm_thread *t = thread_get(m->thread, false);
         if (!t) break;

@@ -127,6 +127,12 @@ const char *ycc_cmd_parse(const char *json, size_t n, ycc_op *out) {
     } else if (!strcmp(op, "seen")) {
         if (!id(o, "thread", &t) || !num(o, "turn", &v) || v < 0 || v > 0x7fffffff) why = "ycc-cmd-field";
         else { m = msg(CMD_THREAD_SEEN); m->thread = t; m->i1 = (int)v; }
+    } else if (!strcmp(op, "revert")) {   /* back to just after a turn: {thread, turn, keep (the files stay), fresh (a new session)} */
+        if (!id(o, "thread", &t) || !num(o, "turn", &v) || v < 0 || v > 0x7fffffff) why = "ycc-cmd-field";
+        else {
+            m = msg(CMD_REVERT); m->thread = t; m->i1 = (int)v;
+            m->seq = (yyjson_get_bool(yyjson_obj_get(o, "keep")) ? 1 : 0) | (yyjson_get_bool(yyjson_obj_get(o, "fresh")) ? 2 : 0);
+        }
     } else if (!strcmp(op, "reviewed")) {
         if (!id(o, "thread", &t) || !num(o, "turn", &v) || v < 0 || v > 0x7fffffff) why = "ycc-cmd-field";
         else { m = msg(CMD_REVIEWED); m->thread = t; m->i1 = (int)v; }
