@@ -422,6 +422,31 @@ final class YCodeUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "sub-agent is done")).firstMatch.waitForExistence(timeout: 20), "answered: it goes on")
     }
 
+    /// Put away past the grace (the link let go while in the background) and back: the page as it was at once, the link
+    /// up again by itself, sending works. (YCODE_AWAY: seconds away, 45 by default; on the phone too.)
+    func testBackground() throws {
+        guard ProcessInfo.processInfo.environment["YCODE_SHOTS"] == nil else { throw XCTSkip("device shots run") }
+        let app = launch(open: "thread")
+        let composer = app.textViews["composer"].exists ? app.textViews["composer"] : app.textFields["composer"]
+        XCTAssertTrue(composer.waitForExistence(timeout: 20), "the composer")
+        let away = UInt32(ProcessInfo.processInfo.environment["YCODE_AWAY"] ?? "") ?? 45
+        XCUIDevice.shared.press(.home)
+        sleep(away)
+        app.activate()
+        XCTAssertTrue(composer.waitForExistence(timeout: 3), "the page as it was")
+        shot(app, "back-at-once")
+        let bar = app.descendants(matching: .any)["offline-bar"]
+        let up = NSPredicate(format: "exists == false")
+        expectation(for: up, evaluatedWith: bar)
+        waitForExpectations(timeout: 20)
+        composer.tap()
+        composer.typeText("after the background")
+        XCTAssertTrue(app.buttons["send"].isEnabled, "the link up again")
+        app.buttons["send"].tap()
+        XCTAssertTrue(app.staticTexts["after the background"].waitForExistence(timeout: 15), "sent")
+        shot(app, "back-sent")
+    }
+
     func testDraftPermissionAnswer() throws {
         guard ProcessInfo.processInfo.environment["YCODE_SHOTS"] == nil else { throw XCTSkip("device shots run") }
         let app = launch(open: "draft")
