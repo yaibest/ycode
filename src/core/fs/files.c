@@ -792,6 +792,37 @@ char *yc_res_filebody(const char *root, yc_rkey key, const char *extra, size_t *
     return body;
 }
 
+/* RK_FILEHEAD (plan 17 D5): a large text file's start, n bytes at most (YC_FILEHEAD_MAX), ended at its last whole line */
+char *yc_res_filehead(const char *root, yc_rkey key, const char *extra, size_t *n, char **err) {
+    (void)extra;
+    const char *rel = key.path ? key.path : "";
+    if (!*rel || !safe_rel(rel)) { *err = yc_strdup(YC_T("core-outside")); return NULL; }
+    size_t want = key.n > 0 && (size_t)key.n < YC_FILEHEAD_MAX ? (size_t)key.n : YC_FILEHEAD_MAX;
+    char *path = yc_printf("%s/%s", root, rel);
+    FILE *f = fopen(path, "rb");
+    free(path);
+    if (!f) { *err = yc_strdup(YC_T("core-unreadable")); return NULL; }
+    char head[64];
+    char *b = malloc(want + sizeof head);
+    if (!b) { fclose(f); *err = yc_strdup(YC_T("core-unreadable")); return NULL; }
+    size_t got = fread(b + sizeof head, 1, want, f);
+    long long size = 0;
+    if (!fseek(f, 0, SEEK_END)) size = (long long)ftell(f);
+    fclose(f);
+    bool cut = (long long)got < size;
+    size_t keep = got;
+    if (cut) {   /* (ended at a line's end, and never inside a character) */
+        while (keep > 0 && b[sizeof head + keep - 1] != '\n') keep--;
+        if (!keep) keep = yc_utf8_cut(b + sizeof head, got, got);
+    }
+    int hn = yc_snprintf(head, sizeof head, "%lld\t%d\n", size, cut ? 1 : 0);
+    memmove(b + hn, b + sizeof head, keep);
+    memcpy(b, head, (size_t)hn);
+    *n = (size_t)hn + keep;
+    b[*n] = 0;
+    return b;
+}
+
 /* RK_PROJECT_ICON (batch 14 D6): a project's picture for its Dock tile. extra "folder \t choice": choice "-" none (its
  * initials), a whole path the person picked, or empty: .ycode/icon.png in its folder, else the first of PROJECT_ICONS there
  * that is a picture (only these: no walk of the folder). A file of PROJECT_ICON_MAX at most; past it, the next one */

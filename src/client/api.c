@@ -55,6 +55,8 @@ typedef struct {
     int refs;
     char *json;               /* the last document, NULL none yet */
     size_t n;
+    void *bytes;              /* beside it (image:'s pixels), NULL none; nbytes long */
+    size_t nbytes;
     uint64_t ver;
     bool changed;             /* since ycc_changes last took it */
     bool built;               /* the loop wrote it at least once (a new key is written whatever is dirty) */
@@ -439,6 +441,8 @@ static void frame(void) {
         if (!need) continue;
         size_t len = 0;
         char *json = ycc_view_build(names[i], &len);
+        size_t bn = 0;
+        void *bytes = ycc_view_take_bytes(&bn);
         /* the display cache (client/viewcache.h): a document with all its data kept; one without stood in for by the kept */
         bool rd = ycc_view_ready(), from_cache = false;
         if (rd && ycc_view_keep(names[i])) ycc_vcache_put(L.env, names[i], json, len, 0, false);
@@ -447,7 +451,7 @@ static void frame(void) {
             bool serving = false;
             for (int k = 0; k < L.nkeys; k++) if (!strcmp(L.keys[k].key, names[i])) serving = L.keys[k].cached;
             uv_mutex_unlock(&L.lock);
-            if (serving) { free(json); continue; }   /* (still the kept one: its data not here yet) */
+            if (serving) { free(json); free(bytes); continue; }   /* (still the kept one: its data not here yet) */
             size_t cn = 0;
             char *kept = ycc_vcache_get(L.env, names[i], &cn);
             if (kept) { free(json); json = kept; len = cn; from_cache = true; }
@@ -456,6 +460,8 @@ static void frame(void) {
         u = NULL;
         for (int k = 0; k < L.nkeys; k++) if (!strcmp(L.keys[k].key, names[i])) u = &L.keys[k];
         if (u) { u->sig = sigs[i]; u->ready = rd; u->cached = from_cache; }
+        if (u && bytes) { free(u->bytes); u->bytes = bytes; u->nbytes = bn; bytes = NULL; }
+        free(bytes);
         if (u && u->json && u->n == len && !memcmp(u->json, json, len)) { L.same++; u->built = true; free(json); json = NULL; }
         else if (u) {
             free(u->json);
@@ -589,7 +595,7 @@ void ycc_close(ycc *c) {
     ycc_vcache_close();
     ycc_term_reset();
     for (inbox *in = L.in_head, *nx; in; in = nx) { nx = in->next; free(in->data); free(in->name); free(in); }
-    for (int i = 0; i < L.nkeys; i++) free(L.keys[i].json);
+    for (int i = 0; i < L.nkeys; i++) { free(L.keys[i].json); free(L.keys[i].bytes); }
     uv_mutex_destroy(&L.lock);
     free(L.name);
     free(L.data_dir);
@@ -689,6 +695,7 @@ void ycc_drop(ycc *c, const char *key) {
             in->n = u->n;
             in->name = yc_strdup(u->key);
             u->json = NULL;
+            free(u->bytes);
             L.keys[i] = L.keys[--L.nkeys];
             uv_mutex_unlock(&L.lock);
             if (!push(in)) {}   /* (full: not kept, nothing lost but the cache's copy) */
@@ -696,6 +703,7 @@ void ycc_drop(ycc *c, const char *key) {
             return;
         }
         free(u->json);
+        free(u->bytes);
         L.keys[i] = L.keys[--L.nkeys];
         break;
     }
@@ -740,6 +748,21 @@ char *ycc_view(ycc *c, const char *key, size_t *len, uint64_t *ver) {
             out = yc_strndup(L.keys[i].json, L.keys[i].n);
             if (len) *len = L.keys[i].n;
             if (ver) *ver = L.keys[i].ver;
+            break;
+        }
+    uv_mutex_unlock(&L.lock);
+    return out;
+}
+
+void *ycc_bytes(ycc *c, const char *key, size_t *len) {
+    if (!c || !key || !len) return NULL;
+    void *out = NULL;
+    *len = 0;
+    uv_mutex_lock(&L.lock);   /* (a copy made while held: at most one picture, YCC_IMAGE_SIDE squared) */
+    for (int i = 0; i < L.nkeys; i++)
+        if (!strcmp(L.keys[i].key, key) && L.keys[i].bytes) {
+            out = malloc(L.keys[i].nbytes);
+            if (out) { memcpy(out, L.keys[i].bytes, L.keys[i].nbytes); *len = L.keys[i].nbytes; }
             break;
         }
     uv_mutex_unlock(&L.lock);

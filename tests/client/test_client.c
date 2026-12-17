@@ -493,6 +493,39 @@ static void test_res_views(void) {
     size_t nk = yyjson_arr_size(k1);
     CHECK(nk >= 3 && yyjson_get_uint(yyjson_arr_get(k1, nk - 2)) == 4 + 6 + 1 + 1 + 1 + 1 + 8 + 2 + 2);
     yyjson_doc_free(d);
+    /* the simple editor's text whole, with its version */
+    d = view("edit:3:src/main.c");
+    o = yyjson_doc_get_root(d);
+    CHECK(!strcmp(yyjson_get_str(yyjson_obj_get(o, "kind")), "text") && !strncmp(yyjson_get_str(yyjson_obj_get(o, "text")), "int main", 8)
+          && yyjson_get_uint(yyjson_obj_get(o, "ver")) > 0);
+    yyjson_doc_free(d);
+    /* a picture: its size in the document, its pixels beside it; one short of its bytes not shown */
+    {
+        const char img[] = "2\t1\t4\t2\n" "\x01\x02\x03\x04\x05\x06\x07\x08";
+        feed(RK_IMAGE, 3, 512, "a.png", img, sizeof img - 1);
+        d = view("image:3:512:a.png");
+        o = yyjson_doc_get_root(d);
+        CHECK(yyjson_get_int(yyjson_obj_get(o, "w")) == 2 && yyjson_get_int(yyjson_obj_get(o, "width")) == 4);
+        size_t bn = 0;
+        void *px = ycc_view_take_bytes(&bn);
+        CHECK(px && bn == 8 && ((unsigned char *)px)[7] == 8);
+        free(px);
+        yyjson_doc_free(d);
+        feed(RK_IMAGE, 3, 256, "b.png", img, sizeof img - 2);
+        d = view("image:3:256:b.png");
+        CHECK(!yyjson_obj_get(yyjson_doc_get_root(d), "w") && !ycc_view_take_bytes(&bn));
+        yyjson_doc_free(d);
+        const char head[] = "5000000\t1\nline one\nline two\n";   /* a large file's start */
+        feed(RK_FILEHEAD, 3, 262144, "big.log", head, sizeof head - 1);
+        d = view("head:3:262144:big.log");
+        o = yyjson_doc_get_root(d);
+        CHECK(yyjson_get_int(yyjson_obj_get(o, "size")) == 5000000 && yyjson_get_bool(yyjson_obj_get(o, "cut"))
+              && yyjson_arr_size(yyjson_obj_get(o, "lines")) == 2);
+        yyjson_doc_free(d);
+        d = view("image:3:99999:a.png");   /* (past YCC_IMAGE_SIDE: not a view) */
+        CHECK(!ycc_view_take_bytes(&bn));
+        yyjson_doc_free(d);
+    }
     const char ch[] = "M\t3\t1\t0\tsrc/a.c\n?\t2\t0\t1\tnew file.txt\nbroken line\n";
     feed(RK_CHANGES, 12, 2, NULL, ch, sizeof ch - 1);
     d = view("changes:12:2");

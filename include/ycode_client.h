@@ -66,6 +66,9 @@ bool ycc_next_change(ycc *c, char *out, size_t cap);
  * (show a placeholder) or the key is not used. Free it with ycc_free */
 char *ycc_view(ycc *c, const char *key, size_t *len, uint64_t *ver);
 void ycc_free(void *p);
+/* a view's bytes beside its document, copied (ycc_free them): image:<root>:<side>:<path>'s pixels, RGBA8, the document's
+ * w * h * 4; NULL none (not there yet, not a picture) */
+void *ycc_bytes(ycc *c, const char *key, size_t *len);
 
 /* the library's counters as JSON (tests, the app's diagnostics); ycc_free it */
 char *ycc_stats(ycc *c);

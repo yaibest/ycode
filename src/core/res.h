@@ -66,6 +66,7 @@ YC_RES_COMPUTE(yc_res_dir);          /* core/fs/files.c */
 YC_RES_COMPUTE(yc_res_file);         /* core/fs/files.c */
 YC_RES_COMPUTE(yc_res_image);        /* core/fs/files.c */
 YC_RES_COMPUTE(yc_res_filebody);     /* core/fs/files.c */
+YC_RES_COMPUTE(yc_res_filehead);     /* core/fs/files.c */
 YC_RES_COMPUTE(yc_res_backup);       /* core/fs/files.c */
 YC_RES_COMPUTE(yc_res_marks);        /* core/fs/files.c */
 YC_RES_COMPUTE(yc_res_problems);     /* core/fs/checkers.c */

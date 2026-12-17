@@ -60,7 +60,8 @@ static const provider PROVIDERS[] = {
     { RK_AGENTOPTS, YC_LANE_IO, false, NULL, yc_res_agentopts_now, WATCH_NONE, ID_NONE, 0 },   /* in memory; invalidated as sessions report */
     { RK_IMPORTS, YC_LANE_BULK, false, yc_res_imports, NULL, WATCH_NONE, ID_NONE, 0 },   /* the home folder's session files, read */
     { RK_IMAGE, YC_LANE_IO, false, yc_res_image, NULL, WATCH_PARENT, ID_ROOT, 0 },
-    { RK_FILEBODY, YC_LANE_IO, false, yc_res_filebody, NULL, WATCH_NONE, ID_ROOT, 0 },   /* a large file for a remote editor (files.c) */   /* a picture of a Markdown file, decoded */
+    { RK_FILEBODY, YC_LANE_IO, false, yc_res_filebody, NULL, WATCH_NONE, ID_ROOT, 0 },
+    { RK_FILEHEAD, YC_LANE_IO, false, yc_res_filehead, NULL, WATCH_PARENT, ID_ROOT, 0 },   /* a large file's start, for a phone (files.c) */   /* a large file for a remote editor (files.c) */   /* a picture of a Markdown file, decoded */
     { RK_PROJECT_ICON, YC_LANE_IO, false, yc_res_project_icon, NULL, WATCH_NONE, ID_NONE, 0 },   /* batch 14 D6: extra its folder, its choice */
     { RK_PERMS, YC_LANE_IO, false, yc_res_perms, NULL, WATCH_NONE, ID_NONE, 0 },   /* no prompt: whose they are, Full Disk Access */
     { RK_WTSUMMARY, YC_LANE_GIT, true, yc_res_wtsummary, NULL, WATCH_NONE, ID_THREAD_FOLDER, 0 },   /* the delete dialog's */

@@ -578,6 +578,24 @@ final class YCodeUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["没有匹配的会话。"].waitForExistence(timeout: 5) || app.staticTexts["No thread matches."].exists, "none")
     }
 
+    /// A picture's preview: decoded on the computer, shown here. (Each test project has a pic.png.)
+    func testImagePreview() throws {
+        guard ProcessInfo.processInfo.environment["YCODE_SHOTS"] == nil else { throw XCTSkip("device shots run") }
+        let app = launch(open: "preview:pic.png")
+        XCTAssertTrue(app.images["image"].waitForExistence(timeout: 20), "the picture")
+        sleep(1)
+        shot(app, "image-preview")
+    }
+
+    /// A text file over 1 MB: its start shown, how large it is said. (Each test project has a big.log of 2 MB.)
+    func testLargePreview() throws {
+        guard ProcessInfo.processInfo.environment["YCODE_SHOTS"] == nil else { throw XCTSkip("device shots run") }
+        let app = launch(open: "preview:big.log")
+        XCTAssertTrue(app.staticTexts["large-head"].waitForExistence(timeout: 20), "its start")
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "line 1 of a big log")).firstMatch.waitForExistence(timeout: 20), "the first line")
+        shot(app, "large-preview")
+    }
+
     func testDraftPermissionAnswer() throws {
         guard ProcessInfo.processInfo.environment["YCODE_SHOTS"] == nil else { throw XCTSkip("device shots run") }
         let app = launch(open: "draft")

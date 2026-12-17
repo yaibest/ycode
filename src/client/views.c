@@ -832,6 +832,8 @@ static bool res_key(const char *key, yc_rkey *k) {
     memset(k, 0, sizeof *k);
     if (key_id_rest(key, "dir", &a, &rest)) { k->kind = RK_DIR; k->id = a; k->path = rest; return true; }
     if (key_id_rest(key, "file", &a, &rest) && *rest) { k->kind = RK_FILE; k->id = a; k->path = rest; return true; }
+    if (key_two_rest(key, "head", &a, &b, &rest) && *rest && b > 0 && b <= YC_FILEHEAD_MAX) { k->kind = RK_FILEHEAD; k->id = a; k->n = (int)b; k->path = rest; return true; }
+    if (key_two_rest(key, "image", &a, &b, &rest) && *rest && b > 0 && b <= YCC_IMAGE_SIDE) { k->kind = RK_IMAGE; k->id = a; k->n = (int)b; k->path = rest; return true; }
     if (key_id_rest(key, "edit", &a, &rest) && *rest) { k->kind = RK_FILE; k->id = a; k->path = rest; return true; }   /* (the same file, its text whole) */
     if (key_nums(key, "changes", 2, &a, &b) && b > 0) { k->kind = RK_CHANGES; k->id = a; k->n = (int)b; return true; }
     if (key_nums(key, "wchanges", 1, &a, &b)) { k->kind = RK_CHANGES; k->id = a; k->n = 0; return true; }
@@ -970,6 +972,65 @@ static void view_file(doc *d, val *o, const yc_rkey *k) {
 
 /* edit:<root>:<path> (RK_FILE, as file:): the text whole for the simple editor, with the version it is of (a save over a
  * newer one is asked about); past YCC_EDIT_BYTES not offered ("too_big") */
+static void *side_bytes;   /* ycc_view_take_bytes: the last build's */
+static size_t side_n;
+
+void *ycc_view_take_bytes(size_t *n) {
+    void *b = side_bytes;
+    *n = side_n;
+    side_bytes = NULL;
+    side_n = 0;
+    return b;
+}
+
+/* image:<root>:<side>:<path> (RK_IMAGE: the core reads and decodes it): {w, h (as sent), width, height (the file's)} and
+ * its pixels beside the document (ycc_bytes) */
+static void view_image(doc *d, val *o, const yc_rkey *k) {
+    yyjson_mut_obj_add_int(d, o, "root", k->id);
+    add_str(d, o, "path", k->path);
+    const ui_res *r = res_state(d, o, k);
+    if (!r) return;
+    const char *nl = memchr(r->blob, '\n', r->n);
+    if (!nl) return;
+    long w = 0, h = 0, fw = 0, fh = 0;
+    if (sscanf(r->blob, "%ld\t%ld\t%ld\t%ld", &w, &h, &fw, &fh) != 4 || w <= 0 || h <= 0 || w > YCC_IMAGE_SIDE || h > YCC_IMAGE_SIDE) return;
+    size_t want = (size_t)w * (size_t)h * 4, at = (size_t)(nl + 1 - r->blob);
+    if (r->n < at + want) return;   /* (short: not shown) */
+    yyjson_mut_obj_add_int(d, o, "w", w);
+    yyjson_mut_obj_add_int(d, o, "h", h);
+    yyjson_mut_obj_add_int(d, o, "width", fw);
+    yyjson_mut_obj_add_int(d, o, "height", fh);
+    yyjson_mut_obj_add_uint(d, o, "ver", r->ver);
+    free(side_bytes);
+    side_bytes = malloc(want);
+    if (!side_bytes) { side_n = 0; yyjson_mut_obj_add_bool(d, o, "too_big", true); return; }   /* (a large one: said, not shown) */
+    memcpy(side_bytes, r->blob + at, want);
+    side_n = want;
+}
+
+/* head:<root>:<bytes>:<path> (RK_FILEHEAD): a text file over 1 MB, its start colored as file:'s, "cut" when more follows */
+static void view_head(doc *d, val *o, const yc_rkey *k) {
+    yyjson_mut_obj_add_int(d, o, "root", k->id);
+    add_str(d, o, "path", k->path);
+    const ui_res *r = res_state(d, o, k);
+    if (!r) return;
+    const char *nl = memchr(r->blob, '\n', r->n);
+    if (!nl) return;
+    long long size = strtoll(r->blob, NULL, 10);
+    const char *tab = memchr(r->blob, '\t', (size_t)(nl - r->blob));
+    yyjson_mut_obj_add_int(d, o, "size", size);
+    yyjson_mut_obj_add_bool(d, o, "cut", tab && tab[1] == '1');
+    const char *text = nl + 1;
+    size_t n = r->n - (size_t)(text - r->blob);
+    const char *first = memchr(text, '\n', n);
+    size_t fl = first ? (size_t)(first - text) : n;
+    char first_line[256];
+    yc_snprintf(first_line, sizeof first_line, "%.*s", (int)(fl < 255 ? fl : 255), text);
+    const yc_language *lang = yc_syn_detect_first_line(yc_basename(k->path), first_line);
+    add_str(d, o, "language", lang && lang->name ? lang->name : NULL);
+    yyjson_mut_obj_add_bool(d, o, "truncated", colored_lines(d, o, lang, text, n, YCC_PREVIEW_LINES, YCC_PREVIEW_BYTES));
+}
+
 static void view_edit(doc *d, val *o, const yc_rkey *k) {
     yyjson_mut_obj_add_int(d, o, "root", k->id);
     add_str(d, o, "path", k->path);
@@ -1223,6 +1284,8 @@ char *ycc_view_build(const char *key, size_t *n) {
         switch (k.kind) {
         case RK_DIR: view_dir(d, o, &k); break;
         case RK_FILE: if (!strncmp(key, "edit:", 5)) view_edit(d, o, &k); else view_file(d, o, &k); break;
+        case RK_IMAGE: view_image(d, o, &k); break;
+        case RK_FILEHEAD: view_head(d, o, &k); break;
         case RK_CHANGES: view_changes(d, o, &k); break;
         case RK_DIFFFILE: view_diff(d, o, &k); break;
         case RK_FILEINDEX: key_id_rest(key, "files", &a, &rest); view_files(d, o, &k, rest); break;

@@ -394,11 +394,11 @@ C 库为此加了：`inbox` 视图（所有项目的会话分好组，`count_wai
 - **D2 回到这里**：长按自己的消息，菜单里“复制”“回到这里”（agent 回退不到时是“回到这里（重新开始会话）”）。规则照窗口的 `ui_revert_kind`：C 库记下 `EV_CHECKPOINTS`（会话视图的 `revert`：`native`、`fresh`、`handoff`），条目视图给用户消息它开始的是第几轮（`turn`），回到的是前一轮之后；在跑、子 agent 的对话、断线时不提供。确认框照窗口：“回退”“保留文件”“取消”，同一个文件夹里有别的会话在跑时（`revert.folder_busy`）只能“保留文件”并写明原因；确认后发 `revert {thread, turn, keep, fresh}`（`CMD_REVERT`），那条消息回到输入框。消息气泡因此不再能直接选中文字（长按是菜单），复制在菜单里。UI 测试 `testBackHere`。
 - **D3 简单编辑**（`UI/Edit.swift`，12-18 定的“简单版”）：文件预览右上角“编辑”，系统的文本框（`UITextView`，等宽、关掉自动更正和智能标点，键盘上方 ⇥ 和收起），颜色用 src/syntax：每次停顿 0.35 s 后在后台线程算（`ycc_highlight` 不碰库的状态），文字没变才按行加颜色属性，不动文字和光标；超过 `YCC_SNIPPET_LINES` 的部分不上色。文字整篇来自新视图 `edit:<文件夹>:<路径>`（和 `file:` 同一个 `RK_FILE`，最多 `YCC_EDIT_BYTES` 512 KB，超过的说明只能看）；保存是新命令 `save_file {root, path, text}`（`CMD_SAVE_FILE`，core 先写临时文件再改名；文字里有 NUL 的拒绝），结果 `EV_FILE_SAVED` 进 `app` 视图的 `saved`，库同时出一个“已保存”或失败原因的提示。记下开始编辑时文件的版本，保存前电脑上的版本变了就先问：“用我的覆盖”“放弃我的，载入新的”“取消”；没改的时候电脑上变了直接载入新的。有没保存的修改时返回先确认。UI 测试 `testEdit`（写一行、保存后查电脑盘上的文件；再在电脑上改它，保存时被问）。
 - **D4 跨项目搜会话**：首页下拉出搜索框，打字时首页换成结果（新视图 `find:<词>`：所有项目的会话，标题或项目名包含每个词，不分大小写，归档和稍后处理的也算，和窗口列表的搜索一样；子 agent 的不算；最新的在前，最多 `YCC_FOUND_LISTED` 100 个，再多的写个数让多打几个字）。顺带修了 `Uses`：一开始没有键、之后才有的（这里搜索框从空到有字），以前不会去订阅。UI 测试 `testSearchThreads`。
+- **D5 图片和 1 MB 以上的文件**：图片：新视图 `image:<文件夹>:<边长>:<路径>`（`RK_IMAGE`，core 读文件、用 Wuffs 解码并缩到要的边长，最多 `YCC_IMAGE_SIDE` 2048），文档里是尺寸，像素（RGBA8）放在文档旁边，新接口 `ycc_bytes(c, key, &len)` 拷一份给应用（库在构建视图时取 `ycc_view_take_bytes`，按键存一份，丢键时释放）；应用按屏幕宽度乘像素密度要，`CGImage` 显示，双指缩放、双击放大，下面写原图尺寸。1 MB 以上的文本：core 新加资源 `RK_FILEHEAD`（`core/fs/files.c` 的 `yc_res_filehead`，IO 车道，监视所在目录）：只读开头 n 字节（最多 `YC_FILEHEAD_MAX` 1 MB），截在最后一个整行，头一行是“总大小 \t 后面还有没有”，不用把整个文件经中转传过来；库的视图 `head:<文件夹>:<字节>:<路径>` 照 `file:` 着色，应用要 256 KB，上面写“共 N MB，这里只显示开头”。测试：`ycode_client_unit` 的 `test_res_views`（图片的尺寸和像素、少了字节不显示、边长过大不是视图；文件开头的大小和行），`fuzz_client` 查 `image:`、`head:`；UI 测试 `testImagePreview`、`testLargePreview`（测试主机的项目里放了 pic.png 和 2 MB 的 big.log；测试主机改用这个工作树构建的 core）。
 
 ## 还没做
 
 - CI 里编 iOS 和 Android 的产物、在模拟器里跑 `clientcheck`。
 - “整个会话改了什么”：core 只有按轮（`RK_CHANGES` 的 n）和工作区（n 0）两种；界面上的“这一轮 / 整个会话”先做成“这一轮 / 工作区”，要真的按会话累计时 core 加一种资源。
-- 文件预览里的图片（`RK_IMAGE`）和 1 MB 以上的文件（`RK_FILEBODY`，或按范围取）。
 - 终端的环每个 1 MB 一次分配好；以后改成按需长大。
 - 显示缓存（离线时先显示上次的内容）、平台配对的真实走一遍（现在只测了直连）、切后台再回来：第 7 步。

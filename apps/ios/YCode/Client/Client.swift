@@ -178,6 +178,15 @@ import YcodeClient
         return j
     }
 
+    /// a view's bytes beside its document (image:'s pixels), copied
+    func bytes(_ key: String) -> Data? {
+        guard let c else { return nil }
+        var n = 0
+        guard let p = ycc_bytes(c, key, &n) else { return nil }
+        defer { ycc_free(p) }
+        return Data(bytes: p, count: n)
+    }
+
     /// the same colors made off the main thread (ycc_highlight touches no state of the library): the editor's
     nonisolated static func highlightOff(lang: String?, code: String) -> J {
         var len = 0

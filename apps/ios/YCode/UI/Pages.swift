@@ -135,8 +135,9 @@ struct PreviewView: View {
         ScrollView([.vertical, .horizontal]) {
             LazyVStack(alignment: .leading, spacing: 0) {
                 switch d["kind"].s {
-                case "binary", "image": Text(L("mobile-binary")).foregroundStyle(Theme.dim).padding()
-                case "large": Text(L("mobile-large")).foregroundStyle(Theme.dim).padding()
+                case "image": ImagePreview(root: root, path: path, width: geo.size.width)
+                case "binary": Text(L("mobile-binary")).foregroundStyle(Theme.dim).padding()
+                case "large": HeadLines(root: root, path: path)
                 default:
                     ForEach(Array(d["lines"].arr.enumerated()), id: \.offset) { i, l in
                         HStack(alignment: .top, spacing: 10) {
@@ -166,6 +167,84 @@ struct PreviewView: View {
     }
 
     private func colored(_ l: J, _ kinds: [String]) -> AttributedString { coloredLine(l, kinds) }
+}
+
+/// A text file over 1 MB: its start (RK_FILEHEAD, 256 KB ended at a line's end), colored, and how much more there is.
+struct HeadLines: View {
+    let root: Int64
+    let path: String
+    var body: some View {
+        let key = "head:\(root):262144:\(path)"
+        let d = Client.shared.doc(key).root
+        let kinds = d["kinds"].arr.map(\.s)
+        Group {
+            if d["state"].s == "error" {
+                Text(coreText(d["error"].s)).foregroundStyle(Theme.dim).padding()
+            } else if d["size"].int == 0 {
+                VStack(alignment: .leading, spacing: 8) { ForEach(0..<14, id: \.self) { _ in SkeletonLines(height: 13) } }.padding(12)
+            } else {
+                Text(L("mobile-large-head", ["size": ByteCountFormatter.string(fromByteCount: Int64(d["size"].int), countStyle: .file)]))
+                    .font(.footnote).foregroundStyle(Theme.dim).padding(.horizontal, 10).padding(.bottom, 6)
+                    .accessibilityIdentifier("large-head")
+                ForEach(Array(d["lines"].arr.enumerated()), id: \.offset) { i, l in
+                    HStack(alignment: .top, spacing: 10) {
+                        Text("\(i + 1)").font(Theme.mono).foregroundStyle(Theme.dim.opacity(0.7)).frame(minWidth: 30, alignment: .trailing)
+                        Text(coloredLine(l, kinds)).font(Theme.mono).fixedSize()
+                    }
+                }
+                if d["cut"].bool || d["truncated"].bool { Text(L("mobile-truncated")).font(.footnote).foregroundStyle(Theme.dim).padding(10) }
+            }
+        }
+        .uses(key)
+    }
+}
+
+/// A picture of the folder, decoded by the core (RK_IMAGE, its longer side what the screen needs, at most YCC_IMAGE_SIDE)
+/// and handed over as pixels (ycc_bytes); pinched to zoom.
+struct ImagePreview: View {
+    let root: Int64
+    let path: String
+    let width: CGFloat
+    @State private var image: UIImage?
+    @State private var scale: CGFloat = 1
+    @GestureState private var pinch: CGFloat = 1
+
+    var body: some View {
+        let side = min(2048, Int(max(width, 320) * UIScreen.main.scale))
+        let key = "image:\(root):\(side):\(path)"
+        let d = Client.shared.doc(key)
+        VStack(alignment: .leading, spacing: 8) {
+            if let image {
+                Image(uiImage: image).resizable().interpolation(.high).scaledToFit()
+                    .frame(width: max(width - 24, 50) * scale * pinch)
+                    .gesture(MagnifyGesture().updating($pinch) { v, s, _ in s = v.magnification }
+                        .onEnded { v in scale = min(6, max(1, scale * v.magnification)) })
+                    .onTapGesture(count: 2) { withAnimation(.easeOut(duration: 0.2)) { scale = scale > 1 ? 1 : 2.5 } }
+                    .accessibilityIdentifier("image")
+                Text(verbatim: "\(d.root["width"].int) × \(d.root["height"].int)").font(.caption).foregroundStyle(Theme.dim)
+            } else if d.root["state"].s == "error" || d.root["too_big"].bool {
+                Text(d.root["error"].str.map(coreText) ?? L("mobile-binary")).foregroundStyle(Theme.dim)
+            } else {
+                RoundedRectangle(cornerRadius: 10).fill(Theme.fill).frame(width: max(width - 24, 50), height: max(width - 24, 50) * 0.66)
+            }
+        }
+        .padding(12)
+        .onChange(of: d.ver) { _, _ in load(key, d.root) }
+        .onAppear { load(key, d.root) }
+        .uses(key)
+    }
+
+    /// the pixels as an image (RGBA8, straight alpha as the core decodes them)
+    private func load(_ key: String, _ r: J) {
+        let w = r["w"].int, h = r["h"].int
+        guard w > 0, h > 0, let px = Client.shared.bytes(key), px.count == w * h * 4,
+              let provider = CGDataProvider(data: px as CFData),
+              let cg = CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: w * 4,
+                               space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.last.rawValue),
+                               provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
+        else { return }
+        image = UIImage(cgImage: cg)
+    }
 }
 
 /// The folder's terminal (SwiftTerm parses and draws; its keyboard accessory has Esc, Ctrl, Tab, the arrows).

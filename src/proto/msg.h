@@ -594,8 +594,12 @@ enum {
     RK_FILEBODY,       /* batch 9 (remote.md "1 MB 以上的文件"): id a root, path a file: its bytes, whole, at most YC_FETCH_MAX (64 MB),
                           for an editor whose core is another machine's (a local one reads or maps the file itself). RES_ERROR: not
                           there, or larger. The editor takes them (ui_res_take); not kept by the core's cache */
+    RK_FILEHEAD,       /* plan 17 D5 (docs/mobile.md): id a root, n the bytes wanted (at most YC_FILEHEAD_MAX), path a text file
+                          over 1 MB: "size \t cut (1: more after)" and a newline, then its start, ended at a line's end (a phone's
+                          preview, without the whole file over the link). RES_ERROR: not there, not readable */
     RK_KINDS
 };
+#define YC_FILEHEAD_MAX (1u << 20)
 #define YC_PROMPTS_MAX 300
 #define YC_PROMPT_BYTES (16u << 10)
 #define YC_BGOUT_TAIL (64u << 10)
