@@ -166,25 +166,38 @@ static bool term_sees(long long root, const char *needle, double secs, bool *exi
  * to 2 minutes; direct: a call is tried for some 14 s and gets through once the host is back), back, and "reconnect":
  * tried now, not after the delay (docs/remote.md "重连"). YCODE_CHECK_YCODE (the ycode to run) and YCODE_CHECK_HOST_DATA
  * (the host's data folder) from tests/run.sh; without them this step is left out */
-static void host_away_and_back(void) {
-    const char *yb = getenv("YCODE_CHECK_YCODE"), *hd = getenv("YCODE_CHECK_HOST_DATA");
-    if (!yb || !hd) { printf("clientcheck: host away and back: left out (no YCODE_CHECK_YCODE)\n"); return; }
+/* the host's ycode run with these words: YCODE_CHECK_HOST_CMD (a host elsewhere: "ssh 102windev C:\\...\\ycode.exe"),
+ * else YCODE_CHECK_YCODE on the data folder YCODE_CHECK_HOST_DATA; out (cap) its output when asked for */
+static bool host_run(const char *words, char *out, size_t cap) {
+    const char *hc = getenv("YCODE_CHECK_HOST_CMD"), *yb = getenv("YCODE_CHECK_YCODE"), *hd = getenv("YCODE_CHECK_HOST_DATA");
     char sh[2048];
-    snprintf(sh, sizeof sh, "YCODE_DATA_DIR='%s' '%s' remote disable >/dev/null 2>&1", hd, yb);
-    if (system(sh) != 0) fail("remote disable");
-    if (!wait_for("app", 10, unlinked, NULL)) fail("down with the host away");
+    if (hc) snprintf(sh, sizeof sh, "%s %s 2>&1", hc, words);
+    else snprintf(sh, sizeof sh, "YCODE_DATA_DIR='%s' '%s' %s 2>&1", hd, yb, words);
+    FILE *f = popen(sh, "r");
+    if (!f) return false;
+    size_t n = 0;
+    char buf[1024];
+    for (size_t k; (k = fread(buf, 1, sizeof buf, f)) > 0;)
+        if (out && n + 1 < cap) { size_t c = k < cap - 1 - n ? k : cap - 1 - n; memcpy(out + n, buf, c); n += c; }
+    if (out) out[n] = 0;
+    return pclose(f) == 0;
+}
+
+static void host_away_and_back(void) {
+    const char *hc = getenv("YCODE_CHECK_HOST_CMD"), *yb = getenv("YCODE_CHECK_YCODE"), *hd = getenv("YCODE_CHECK_HOST_DATA");
+    if (!hc && (!yb || !hd)) { printf("clientcheck: host away and back: left out (no YCODE_CHECK_YCODE)\n"); return; }
+    double ta = now_s();
+    if (!host_run("remote disable", NULL, 0)) fail("remote disable");
+    if (!wait_for("app", 60, unlinked, NULL)) fail("down with the host away");
+    printf("clientcheck: host away: down seen in %.0f ms\n", (now_s() - ta) * 1000);
     double away = now_s();
     while (now_s() - away < 24) nap();   /* (libnpf's delays past 8 s by now) */
-    snprintf(sh, sizeof sh, "YCODE_DATA_DIR='%s' '%s' remote enable >/dev/null 2>&1", hd, yb);
-    if (system(sh) != 0) fail("remote enable");
-    /* back: listening, and on a platform online again (its status file) */
-    char st[1200];
-    snprintf(st, sizeof st, "%s/remote/host-status.json", hd);
-    for (double back = now_s(); now_s() - back < 20;) {
-        FILE *f = fopen(st, "r");
-        char buf[512] = "";
-        if (f) { size_t n = fread(buf, 1, sizeof buf - 1, f); buf[n] = 0; fclose(f); }
-        bool platform = strstr(buf, "\"platform\"") != NULL;
+    if (!host_run("remote enable", NULL, 0)) fail("remote enable");
+    /* back: listening, and on a platform online again (its status) */
+    for (double back = now_s(); now_s() - back < 30;) {
+        char buf[2048] = "";
+        host_run("remote status", buf, sizeof buf);
+        bool platform = strstr(buf, "\"platform\":\"") != NULL;
         if (!platform ? now_s() - back > 1.5 : strstr(buf, "\"online\":true") != NULL) break;
         nap();
     }
