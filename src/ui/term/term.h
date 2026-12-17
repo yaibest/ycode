@@ -14,6 +14,7 @@
 void term_install(cui_ctx *ui);                           /* once, before the first frame */
 void term_feed(int64_t root, int slot, int gen, uint64_t at, const char *data, size_t len);   /* gen: the event's seq; at its offset */
 void term_reattach_all(void);                          /* the link back: running emulators open again from what they hold */
+void term_test_size(int64_t root, int slot, int *cols, int *rows, unsigned long *claims);   /* the grid, focus claims (the self test) */
 const char *term_test_tail(int64_t root, int slot);   /* the last bytes fed (the self test) */
 void term_exited(int64_t root, int slot, int gen, int status, const char *why);   /* why: EV_TERM_EXIT s1 (it never ran), NULL none */
 const char *term_test_exit_why(int64_t root, int slot);   /* the self test: that reason as the core sent it, "" none */

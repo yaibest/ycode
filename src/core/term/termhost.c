@@ -62,6 +62,14 @@ struct term_ref {
     uint64_t acked[YC_CLIENTS];
     double ack_at[YC_CLIENTS];   /* batch 9: when the last ack came (yc_now), and the delivery rate it showed (bytes/s, smoothed) */
     double rate[YC_CLIENTS];
+    /* The size (CLAUDE.md 架构: one PTY, many clients): each client's grid (0: not told), and whose the PTY has -- the
+     * client that last typed in it, opened it or took focus on it (CMD_TERM_RESIZE seq 1). Another client's layout
+     * change is only noted: a window back from another computer gets its width again on its first key or focus,
+     * without being resized by hand. The owner gone, the one attached most lately active has it. */
+    int cols[YC_CLIENTS], rows[YC_CLIENTS];
+    double active_at[YC_CLIENTS];   /* yc_now of its last claim */
+    int owner;                      /* -1: nobody's yet */
+    int pty_cols, pty_rows;         /* the PTY's size now */
     char *ring;                  /* the bytes from offset start to sent, at offset % cap */
     size_t cap;
     uint64_t start;
@@ -218,6 +226,22 @@ static bool slot_ok(int slot) { return slot >= 0 && slot < YC_TERMS; }
 
 static int client_index(void) { return yc_requester >= 1 && yc_requester <= YC_CLIENTS ? (int)yc_requester - 1 : 0; }
 
+/* the PTY to this size, unless it has it (a resize is a SIGWINCH: the shell redraws its prompt) */
+static void pty_size(term_ref *r, int cols, int rows) {
+    yc_pty *p = r->h->pty[r->slot];
+    if (!p || cols <= 0 || rows <= 0 || (cols == r->pty_cols && rows == r->pty_rows)) return;
+    yc_pty_resize(p, cols, rows);
+    r->pty_cols = cols;
+    r->pty_rows = rows;
+}
+
+/* client c acts on the terminal (typed, opened it, focused it): the PTY takes its size */
+static void claim(term_ref *r, int c) {
+    r->owner = c;
+    r->active_at[c] = yc_now();
+    pty_size(r, r->cols[c], r->rows[c]);
+}
+
 void yc_term_ack(int64_t root, int slot, int gen, uint64_t upto) {
     term_host *h = host_of(root, false);
     term_ref *r = h && slot_ok(slot) ? h->ref[slot] : NULL;
@@ -243,6 +267,7 @@ static void attach(term_ref *r, int c, int gen, uint64_t from) {
     r->acked[c] = at;
     r->ack_at[c] = 0;
     r->rate[c] = 0;
+    claim(r, c);   /* (its size noted by the caller) */
     char chunk[TERM_REPLAY_CHUNK];
     while (at < r->sent) {
         size_t n = r->sent - at > TERM_REPLAY_CHUNK ? TERM_REPLAY_CHUNK : (size_t)(r->sent - at);
@@ -258,6 +283,14 @@ static void attach(term_ref *r, int c, int gen, uint64_t from) {
 static void detach(term_ref *r, int c) {
     r->attached &= ~(1u << c);
     r->acked[c] = 0;
+    r->cols[c] = r->rows[c] = 0;
+    if (r->owner == c) {   /* the size goes to the client attached that was active last */
+        int best = -1;
+        for (int k = 0; k < YC_CLIENTS; k++)
+            if ((r->attached & (1u << k)) && r->cols[k] && (best < 0 || r->active_at[k] > r->active_at[best])) best = k;
+        r->owner = best;
+        if (best >= 0) pty_size(r, r->cols[best], r->rows[best]);
+    }
     if (r->h->pty[r->slot]) pace(r, r->h->pty[r->slot]);
 }
 
@@ -356,6 +389,12 @@ static bool start_shell(term_host *h, int slot, int c, int gen, int cols, int ro
     r->slot = slot;
     r->attached = 1u << c;   /* the client that opened it */
     r->gen[c] = gen;
+    r->cols[c] = cols;
+    r->rows[c] = rows;
+    r->owner = c;
+    r->active_at[c] = yc_now();
+    r->pty_cols = cols;
+    r->pty_rows = rows;
     char *dir = command && cwd && *cwd && strcmp(cwd, ".") && inside(cwd) ? yc_printf("%s/%s", folder, cwd) : yc_strdup(folder);
     char *extra[33] = { NULL };   /* a run configuration's environment: NAME=value, \x1f between */
     char *envs = command && env ? yc_strdup(env) : NULL;
@@ -390,8 +429,8 @@ void yc_term_open(int64_t root, int slot, int cols, int rows, int gen, uint64_t 
     if (!yc_root_in_use(root)) { tell_exit(root, slot, c, gen, 127, YC_T("core-shell-failed")); return; }   /* only a project's folder or a thread's worktree */
     term_host *h = host_of(root, false);
     if (h && h->pty[slot]) {   /* it runs already (a window back, or another one): attached to it, the size as asked */
-        yc_pty_resize(h->pty[slot], cols, rows);
-        if (h->ref[slot]) attach(h->ref[slot], c, gen, from);
+        term_ref *r = h->ref[slot];
+        if (r) { r->cols[c] = cols; r->rows[c] = rows; attach(r, c, gen, from); }
         return;
     }
     int folder = folder_state(root);
@@ -436,7 +475,12 @@ void yc_term_folder_made(int64_t root, bool ok) {
         else if (first < 0 || !yc_root_in_use(root)) why = YC_T("core-shell-failed");
         else if (h->ref[k] || start_shell(h, k, first, w.gen[first], w.cols, w.rows, w.command, w.cwd, w.env)) {
             for (int c = 0; c < YC_CLIENTS; c++)
-                if ((w.clients & (1u << c)) && !(h->ref[k]->attached & (1u << c))) attach(h->ref[k], c, w.gen[c], 0);
+                if ((w.clients & (1u << c)) && !(h->ref[k]->attached & (1u << c))) {
+                    h->ref[k]->cols[c] = w.cols;   /* (the last size asked: each tells its own on its next resize) */
+                    h->ref[k]->rows[c] = w.rows;
+                    attach(h->ref[k], c, w.gen[c], 0);
+                }
+            if (first >= 0 && h->ref[k]) claim(h->ref[k], first);   /* (the one it was started for keeps it) */
         } else {
             why = YC_T("core-shell-failed");
             w.clients &= ~(1u << first);   /* (start_shell told it, in the OS's words) */
@@ -502,13 +546,24 @@ void yc_term_run_configs(int64_t root) {
 
 void yc_term_input(int64_t root, int slot, const char *data, size_t len) {
     term_host *h = host_of(root, false);   /* (a shell still waiting for its folder: dropped, nothing reads it yet) */
-    if (h && slot_ok(slot) && h->pty[slot] && !yc_pty_write(h->pty[slot], data, len))
+    if (!h || !slot_ok(slot) || !h->pty[slot]) return;
+    term_ref *r = h->ref[slot];
+    int c = client_index();
+    if (r && (r->attached & (1u << c)) && r->owner != c) claim(r, c);   /* typing here: the PTY takes this client's size */
+    if (!yc_pty_write(h->pty[slot], data, len))
         yc_toast(YC_T("core-term-input-dropped"), 2);   /* the program is not reading: more than YC_PTY_INPUT_MAX waits */
 }
 
-void yc_term_resize(int64_t root, int slot, int cols, int rows) {
+void yc_term_resize(int64_t root, int slot, int cols, int rows, bool take) {
     term_host *h = host_of(root, false);
-    if (h && slot_ok(slot) && h->pty[slot]) yc_pty_resize(h->pty[slot], cols, rows);
+    if (h && slot_ok(slot) && h->pty[slot]) {
+        term_ref *r = h->ref[slot];
+        int c = client_index();
+        if (!r || !(r->attached & (1u << c)) || cols <= 0 || rows <= 0) return;
+        r->cols[c] = cols;
+        r->rows[c] = rows;
+        if (take || r->owner == c || r->owner < 0) claim(r, c);   /* another client's grid is only noted (claim above) */
+    }
     else if (h && slot_ok(slot) && h->wait[slot].on) { h->wait[slot].cols = cols; h->wait[slot].rows = rows; }   /* started at this size */
 }
 

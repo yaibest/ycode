@@ -41,6 +41,13 @@ void cmodel_dirty_term(int64_t root, int idx) { dirtyf("term:%lld:%lld", (long l
 /* exact, or an entry "prefix*" */
 bool cmodel_is_dirty(const char *key) {
     if (all_dirty) return true;
+    if (!strncmp(key, "rows:", 5)) {   /* (rows:<id>:<n>, the app's smaller pieces of the index: dirty with any of its pages) */
+        char pre[48];
+        size_t idn = strcspn(key + 5, ":");
+        yc_snprintf(pre, sizeof pre, "page:%.*s:", (int)(idn < 30 ? idn : 30), key + 5);
+        size_t pn = strlen(pre);
+        for (int i = 0; i < ndirty; i++) if (!strncmp(dirty[i], pre, pn)) return true;
+    }
     for (int i = 0; i < ndirty; i++) {
         size_t n = strlen(dirty[i]);
         if (n && dirty[i][n - 1] == '*' ? !strncmp(dirty[i], key, n - 1) : !strcmp(dirty[i], key)) return true;
@@ -296,8 +303,19 @@ void cmodel_res_kinds(void) {
     ui_res_kind_set(RK_AGENTS, &(ui_res_kind){ .changed = agents_changed });
 }
 
+/* a thread opened: its index, and its last page with it (it opens at its end) at the prefetch priority, so the index
+ * goes first: the count is the summary's, so the page is asked with the index, not one round trip after it (a slow
+ * link's second). (Both last pages at the index's priority made the index itself late: a page of long outputs is far
+ * bigger than an index; measured, docs/mobile.md) */
 void cmodel_use_thread(int64_t id, int prio) {
-    if (thread_index(id) >= 0) ui_res_use(ui_rkey(RK_ITEMS, id), prio);
+    int ti = thread_index(id);
+    if (ti < 0) return;
+    ui_res_use(ui_rkey(RK_ITEMS, id), prio);
+    const cm_thread *t = threads[ti];
+    int n = t->indexed ? t->nitems : t->item_count;
+    if (n <= 0) return;
+    (void)prio;
+    ui_res_use((yc_rkey){ RK_PAGE, id, (n - 1) / YC_PAGE_ITEMS, NULL }, YC_PRIO_PREFETCH);
 }
 
 void cmodel_use_agents(int prio) {
@@ -318,6 +336,10 @@ void cmodel_use_page(int64_t id, int p, int prio) {
         missing |= !t->items[i].loaded;
     }
     const ui_res *r = ui_res_use((yc_rkey){ RK_PAGE, id, p, NULL }, prio);
+    /* the pages on either side, before they are scrolled to (the window asks a screen more): there when they show */
+    int npages = (t->nitems + YC_PAGE_ITEMS - 1) / YC_PAGE_ITEMS;
+    if (p > 0) ui_res_use((yc_rkey){ RK_PAGE, id, p - 1, NULL }, YC_PRIO_PREFETCH);
+    if (p + 1 < npages) ui_res_use((yc_rkey){ RK_PAGE, id, p + 1, NULL }, YC_PRIO_PREFETCH);
     if (!missing || !r->data || !page_fill(t, p, r->data) || r->refreshing) return;
     /* older than the index: asked again once; the same version back means the index does not fit: it comes again */
     if (x->stale_page == p && x->stale_ver == r->ver && x->stale_ver) {

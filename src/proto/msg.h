@@ -197,7 +197,9 @@ enum {
     CMD_TERM_ACK,          /* thread the root, i3, seq the generation, ver: the UI has taken the output up to this offset. The core stops
                               reading a shell that is YC_TERM_CREDIT ahead and goes on once it is half that; the UI answers
                               each time the output crosses a multiple of YC_TERM_ACK_STEP */
-    CMD_TERM_RESIZE,       /* thread the root, i3, i1 cols, i2 rows */
+    CMD_TERM_RESIZE,       /* thread the root, i3, i1 cols, i2 rows; seq 1: the client takes the shell's size (its terminal got focus).
+                              Several clients on one shell: the PTY has the size of the one that last typed, opened it or took it;
+                              another's grid is noted for when it does (core/term/termhost.c claim) */
     CMD_TERM_CLOSE,        /* thread the root, i3 */
     CMD_SAVE_FILE,         /* thread the root, s1 path relative to its folder, s2 the whole text (i1 bytes): written to a
                               temporary file beside it, then renamed over it */

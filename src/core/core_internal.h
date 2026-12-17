@@ -1156,7 +1156,7 @@ void yc_term_client_gone(int client);          /* a client's connection closed: 
 void yc_term_run_configs(int64_t root);   /* CMD_RUN_CONFIGS: to edit them */
 void yc_term_input(int64_t root, int slot, const char *data, size_t len);
 void yc_term_ack(int64_t root, int slot, int gen, uint64_t upto);   /* CMD_TERM_ACK: the UI took the output up to upto */
-void yc_term_resize(int64_t root, int slot, int cols, int rows);
+void yc_term_resize(int64_t root, int slot, int cols, int rows, bool take);   /* take: the client claims the PTY's size */
 void yc_term_close(int64_t root, int slot);   /* -1: every one */
 void yc_term_folder_made(int64_t root, bool ok);   /* worktree.c: a folder being made is there (ok) or will not be: waiting shells start, or are told why */
 void yc_term_reclaim(void);                   /* the shells of folders no project or thread is on any more end */

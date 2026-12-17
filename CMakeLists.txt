@@ -155,7 +155,7 @@ set(YC_CLIENT src/client/res.c)
 # ycode_client (plan 17, docs/mobile.md): the phone apps' library, include/ycode_client.h -- base, proto, os/fs and
 # src/client/ with libnpf, libuv, yyjson and zstd; no core, no CUI. Built here for its tests (ycode_client_unit,
 # ycode_clientcheck); tools/build-client.sh builds it alone (YCODE_CLIENT_ONLY) for iOS and Android
-set(YC_CLIENT_LIB src/client/store.c src/client/model.c src/client/views.c src/client/toolrow.c src/client/cmds.c src/client/term.c src/client/api.c)
+set(YC_CLIENT_LIB src/client/store.c src/client/model.c src/client/views.c src/client/toolrow.c src/client/viewcache.c src/client/cmds.c src/client/term.c src/client/api.c)
 if(YCODE_NPF AND NOT WIN32)
     add_library(ycode_client STATIC ${YC_BASE} ${YC_PROTO} ${YC_TEXT_CORE} src/text/fuzzy.c ${YC_SYNTAX_CORE} src/os/fs.c ${YC_CLIENT} src/client/link_npf.c ${YC_CLIENT_LIB})   # (text and syntax: the previews' colors, diffs, file search)
     set_target_properties(ycode_client PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON)
@@ -255,8 +255,11 @@ endif()
 if(MSVC)   # no console window when started from Explorer or at login; main() kept. Output a parent redirects still comes
     target_link_options(ycode PRIVATE /SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup)
 elseif(MINGW)
-    # no console window (-mwindows is set by cui_app_target); avoid depending on MinGW runtime DLLs (libgcc, libwinpthread)
-    target_link_options(ycode PRIVATE -static-libgcc)
+    # no console window (-mwindows is set by cui_app_target); avoid depending on MinGW runtime DLLs (libgcc, libwinpthread).
+    # -static, not -static-libgcc alone: thread-local variables (CUI's cui_image.c, libnpf's log, sys, api_thread) are
+    # GCC's emutls on MinGW, and libgcc's emutls calls pthread_key_create and the like, which come from libwinpthread
+    # (2026-12-17: libwinpthread-1.dll imported). The system's DLLs (kernel32, the UCRT) stay imports
+    target_link_options(ycode PRIVATE -static)
 endif()
 
 if(APPLE)

@@ -17,6 +17,7 @@
 #include "client/store.h"
 #include "client/term.h"
 #include "client/views.h"
+#include "client/viewcache.h"
 #include "base/util.h"
 #include "proto/envroute.h"
 #include "proto/link.h"
@@ -29,10 +30,13 @@
 
 #define YCC_INBOX_MAX 256     /* commands waiting for the loop; past them ycc_cmd says false */
 #define YCC_USED_MAX 256      /* view keys used at once; past them ycc_use says false */
+#define YCC_RES_GRACE 30.0    /* seconds a resource stays subscribed unused (the window's is 2): a thread left a moment ago, or
+                                 * the page scrolled away from, comes back without a round trip over a slow link; the copies
+                                 * after that stay in res' cache (UI_RES_CACHE_BYTES) */
 #define STATUS_MS 500         /* the link's step looked at this often (it changes without an event) */
 
 /* what the app sent, in order: a command's JSON, a picture, or a terminal's open / input / resize / close / ack */
-enum { IN_JSON = 0, IN_ATTACH, IN_TOPEN, IN_TINPUT, IN_TRESIZE, IN_TCLOSE, IN_TACK };
+enum { IN_JSON = 0, IN_ATTACH, IN_TOPEN, IN_TINPUT, IN_TRESIZE, IN_TCLOSE, IN_TACK, IN_VCACHE };   /* VCACHE: a view let go of, its last document (name its key) */
 #define TINPUT_MERGE (64u << 10)   /* a terminal's input queued while the loop is busy, merged into one entry up to this */
 typedef struct inbox {
     int type;
@@ -53,6 +57,8 @@ typedef struct {
     bool changed;             /* since ycc_changes last took it */
     bool built;               /* the loop wrote it at least once (a new key is written whatever is dirty) */
     uint64_t sig;             /* the signature of the resource behind it when it was last written (views.h ycc_view_use) */
+    bool ready;               /* its document had all its data (views.h ycc_view_ready): kept in the display cache */
+    bool cached;              /* its document is the display cache's, its data not here yet */
 } used;
 
 struct ycc {
@@ -67,7 +73,7 @@ struct ycc {
     int nkeys, nchanged;
     ycc_wake_fn wake;
     void *user;
-    char *name, *build;
+    char *name, *build, *data_dir;
     /* the loop's own */
     bool linked;              /* the libnpf link started */
     bool foreground;          /* the app active ({"op":"foreground"}): the link tries now and while down */
@@ -195,6 +201,7 @@ static const char *run_op(ycc_op *op) {
         return NULL;
     case YCC_OP_ENV_REMOVE:
         if (!strcmp(op->a, L.env)) { link_stop(); L.env[0] = 0; }
+        ycc_vcache_forget_env(op->a);
         why = ycc_store_remove(op->a);
         cmodel_dirty("envs");
         return why;
@@ -326,6 +333,9 @@ static const char *run_in(inbox *in) {
         ycc_term_close_slot(in->a, in->i1);
         cmodel_dirty_term(in->a, in->i1);
         break;
+    case IN_VCACHE:
+        if (ycc_view_keep(in->name)) ycc_vcache_put(L.env, in->name, in->data, in->n, 0, true);
+        break;
     case IN_TACK:
         m = yc_msg_new(CMD_TERM_ACK);
         m->thread = in->a;
@@ -375,6 +385,17 @@ static void on_status(uv_timer_t *t) {
     bool failed = false;
     if (L.linked) yc_link_npf_status(st, sizeof st, &failed);
     else if (L.identity_bad) { yc_snprintf(st, sizeof st, "identity"); failed = true; }
+    if (L.linked) {   /* the link's quality: the "link" view, when it changed */
+        int path = 0, net = -1, ping = -1;
+        bool plat = false;
+        yc_link_npf_quality(&path, &plat, &net, &ping);
+        static int last[4] = { -2, -2, -2, -2 };
+        if (path != last[0] || plat != last[1] || net != last[2] || ping != last[3]) {
+            last[0] = path; last[1] = plat; last[2] = net; last[3] = ping;
+            ycc_views_quality(path, plat, net, ping);
+            cmodel_dirty("link");
+        }
+    }
     if (strcmp(st, L.status) || failed != L.failed) {
         yc_snprintf(L.status, sizeof L.status, "%s", st);
         L.failed = failed;
@@ -416,10 +437,23 @@ static void frame(void) {
         if (!need) continue;
         size_t len = 0;
         char *json = ycc_view_build(names[i], &len);
+        /* the display cache (client/viewcache.h): a document with all its data kept; one without stood in for by the kept */
+        bool rd = ycc_view_ready(), from_cache = false;
+        if (rd && ycc_view_keep(names[i])) ycc_vcache_put(L.env, names[i], json, len, 0, false);
+        else if (ycc_vcache_wanted(names[i])) {
+            uv_mutex_lock(&L.lock);
+            bool serving = false;
+            for (int k = 0; k < L.nkeys; k++) if (!strcmp(L.keys[k].key, names[i])) serving = L.keys[k].cached;
+            uv_mutex_unlock(&L.lock);
+            if (serving) { free(json); continue; }   /* (still the kept one: its data not here yet) */
+            size_t cn = 0;
+            char *kept = ycc_vcache_get(L.env, names[i], &cn);
+            if (kept) { free(json); json = kept; len = cn; from_cache = true; }
+        }
         uv_mutex_lock(&L.lock);
         u = NULL;
         for (int k = 0; k < L.nkeys; k++) if (!strcmp(L.keys[k].key, names[i])) u = &L.keys[k];
-        if (u) u->sig = sigs[i];
+        if (u) { u->sig = sigs[i]; u->ready = rd; u->cached = from_cache; }
         if (u && u->json && u->n == len && !memcmp(u->json, json, len)) { L.same++; u->built = true; free(json); json = NULL; }
         else if (u) {
             free(u->json);
@@ -462,6 +496,8 @@ static void on_quit(uv_async_t *a) {
 
 static void loop_main(void *arg) {
     (void)arg;
+    ycc_vcache_open(L.data_dir);   /* (on the loop: its folder read here, not on the app's thread) */
+    ui_res_set_grace(YCC_RES_GRACE);
     const char *cur = ycc_store_current();
     if (cur && *cur) {
         char id[YCC_ENV_ID];
@@ -514,6 +550,7 @@ ycc *ycc_open(const ycc_options *o) {
     L.user = o->user;
     L.name = yc_strdup(o->name && *o->name ? o->name : "phone");
     L.build = yc_strdup(o->build);
+    L.data_dir = yc_strdup(o->data_dir);
     uv_mutex_init(&L.lock);
     uv_loop_init(&L.loop);
     uv_async_init(&L.loop, &L.in_async, on_inbox);
@@ -543,11 +580,13 @@ void ycc_close(ycc *c) {
     cmodel_reset();
     ui_res_test_reset();
     ycc_store_close();
+    ycc_vcache_close();
     ycc_term_reset();
     for (inbox *in = L.in_head, *nx; in; in = nx) { nx = in->next; free(in->data); free(in->name); free(in); }
     for (int i = 0; i < L.nkeys; i++) free(L.keys[i].json);
     uv_mutex_destroy(&L.lock);
     free(L.name);
+    free(L.data_dir);
     free(L.build);
     memset(&L, 0, sizeof L);
     opened = false;
@@ -635,6 +674,21 @@ void ycc_drop(ycc *c, const char *key) {
         used *u = &L.keys[i];
         if (strcmp(u->key, key) || --u->refs > 0) continue;
         if (u->changed) L.nchanged--;
+        if (u->json && u->ready && ycc_vcache_wanted(u->key)) {   /* its last state to the display cache, on the loop (which keeps
+                                                                     * only what is worth it: the model is the loop's) */
+            inbox *in = calloc(1, sizeof *in);
+            if (!in) abort();
+            in->type = IN_VCACHE;
+            in->data = u->json;
+            in->n = u->n;
+            in->name = yc_strdup(u->key);
+            u->json = NULL;
+            L.keys[i] = L.keys[--L.nkeys];
+            uv_mutex_unlock(&L.lock);
+            if (!push(in)) {}   /* (full: not kept, nothing lost but the cache's copy) */
+            uv_async_send(&L.in_async);
+            return;
+        }
         free(u->json);
         L.keys[i] = L.keys[--L.nkeys];
         break;

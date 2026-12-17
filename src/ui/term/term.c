@@ -49,7 +49,9 @@ typedef struct ui_term {
     int want_cols, want_rows;  /* a size it is being given that the grid has not taken yet */
     double want_since;         /* since when: taken once it held RESIZE_SETTLE (resizes counted in resizes) */
     unsigned long resizes;
+    unsigned long claims;      /* the self test's: times focus gained took the shell's size (CMD_TERM_RESIZE seq 1) */
     bool started, exited, want_focus;
+    bool was_focused;          /* focused last frame: focus gained claims the shell's size from another client */
     bool got_output;           /* its program has written something: until then "Starting the shell..." */
     uint64_t fed;              /* bytes of output given to the emulator (the self test's flood) */
     uint64_t received;         /* the core's offset of the end of its shell's output taken: CMD_TERM_OPEN gives it again when the
@@ -255,6 +257,13 @@ void term_test_effects(int64_t root, int slot, unsigned long *titles, unsigned l
     *titles = x ? x->titles : 0;
     *bells = x ? x->bells : 0;
     *notes = x ? x->notes : 0;
+}
+
+void term_test_size(int64_t root, int slot, int *cols, int *rows, unsigned long *claims) {
+    ui_term *x = term_get(root, slot, false);
+    *cols = x ? x->cols : 0;
+    *rows = x ? x->rows : 0;
+    *claims = x ? x->claims : 0;
 }
 
 const char *term_test_tail(int64_t root, int slot) {
@@ -1261,6 +1270,15 @@ void term_view(cui_ctx *ui, int64_t root, int slot, float height) {
             yc_core_send(o);
         }
     }
+    /* focus gained (clicked into, or the window back in front): the shell takes this grid's size, which another client
+     * (a remote window, the phone) may have changed meanwhile -- else the width stayed theirs until a key or a drag */
+    if (focused && !x->was_focused && x->started && !x->exited && x->cols > 0) {
+        yc_msg *o = yc_msg_new(CMD_TERM_RESIZE);
+        o->thread = root; o->i3 = slot; o->i1 = x->cols; o->i2 = x->rows; o->seq = 1;
+        yc_core_send(o);
+        x->claims++;
+    }
+    x->was_focused = focused;
     if (x->exited) {
         cui_row(ui, .width = CUI_FILL, .pad_x = 10, .pad_y = 6, .gap = 8, .align = CUI_ALIGN_CENTER) {
             char buf[640];

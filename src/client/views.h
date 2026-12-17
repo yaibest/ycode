@@ -32,6 +32,8 @@
 #define YCC_THREADS_LISTED 2000   /* threads:<project> lists the latest this many; "more" says how many were left out */
 #define YCC_INBOX_GROUP 50        /* inbox: each of its four groups lists this many at most (the count is all of them) */
 #define YCC_INBOX_RECENT 3        /* inbox: each project's newest threads shown; the rest by threads:<project> */
+#define YCC_ROWS 16               /* rows:<thread>:<n>: the index's entries n*16 .. n*16+15, the app's pieces (a page's 64 built at
+                                   * once on a phone were its scroll's hitches) */
 #define YCC_PREVIEW_LINES 3000    /* file:'s lines at most; past them "truncated" */
 #define YCC_PREVIEW_BYTES (512u << 10)   /* ... and its bytes */
 #define YCC_DIFF_LINES 4000       /* diff:'s lines (context and changes) at most; past them "truncated" */
@@ -44,6 +46,11 @@
 
 /* the key's document (malloc'd, NUL ended, *n bytes); an unknown key: {"v":1,"error":"ycc-view-unknown"} */
 char *ycc_view_build(const char *key, size_t *n);
+/* the last ycc_view_build's data was all there (false: a thread not indexed yet, an item's content not here, no projects
+ * yet): what the display cache keeps, and stands in for (client/viewcache.h) */
+bool ycc_view_ready(void);
+/* worth keeping in the display cache: a thread opens at its end, so of its pages and items only the last two pages' */
+bool ycc_view_keep(const char *key);
 /* what a view key asks of the model and res while it is used (each tick, between res' frame begin and end). Returns
  * a signature of the resource behind it (its version, state, refreshing) for one that has one, 0 for the others:
  * a different one than when it was last written means it is written again */
@@ -53,5 +60,8 @@ uint64_t ycc_view_use(const char *key);
 char *ycc_highlight_json(const char *lang, const char *code, size_t n, size_t *len);
 /* the link's state for "app": the step and whether it gave up (client/link_npf.h's), the current environment */
 void ycc_views_link(const char *status, bool failed, const char *env);
+/* the link's quality for the "link" view (api.c, from client/link_npf.h): the path (NPF_PATH_*), on a platform, the
+ * transport's round trip and the core's answer to a ping (ms, -1 not known) */
+void ycc_views_quality(int path, bool platform, int net_ms, int app_ms);
 
 #endif

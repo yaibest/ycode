@@ -83,6 +83,7 @@ struct RootView: View {
 @MainActor private var opened = false
 @MainActor func debugOpen() {
     guard !opened, let what = ProcessInfo.processInfo.environment["YCODE_OPEN"], !what.isEmpty else { return }
+    if what.hasPrefix("thread:"), let id = Int64(what.dropFirst(7)) { opened = true; Nav.shared.open(.thread(id)); return }   // (a given one)
     let r = Client.shared.doc("inbox").root
     guard let t = (r["waiting"].arr + r["running"].arr + r["projects"].arr.flatMap { $0["threads"].arr }).max(by: { $0["updated"].int < $1["updated"].int }) else { return }
     opened = true

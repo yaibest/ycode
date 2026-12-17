@@ -7,6 +7,9 @@
 #include <stdlib.h>
 #include <string.h>
 
+static double grace = UI_RES_GRACE;   /* ui_res_set_grace */
+void ui_res_set_grace(double seconds) { grace = seconds > 0 ? seconds : UI_RES_GRACE; }
+
 static ui_res *list;
 /* the words of a window (ui_res_text_hook): the core's reasons in its language, and "too many keys"; untranslated without */
 static const char *text_core(const char *raw) { return raw; }
@@ -299,9 +302,9 @@ double ui_res_frame_end(double now) {
             }
         } else if (r->subscribed) {
             if (!r->unused_since) r->unused_since = now;   /* the first built frame without it */
-            if (now - r->unused_since >= UI_RES_GRACE) let_go(r, now);
+            if (now - r->unused_since >= grace) let_go(r, now);
             else {
-                double left = UI_RES_GRACE - (now - r->unused_since);
+                double left = grace - (now - r->unused_since);
                 if (soonest < 0 || left < soonest) soonest = left;
             }
         }

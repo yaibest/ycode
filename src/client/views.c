@@ -4,6 +4,7 @@
 #include "client/store.h"
 #include "client/term.h"
 #include "client/toolrow.h"
+#include "client/viewcache.h"
 #include "syntax/syntax.h"
 #include "text/fuzzy.h"
 #include "text/linediff.h"
@@ -15,6 +16,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <yyjson.h>
+
+static bool ready = true;   /* the view being built had its data (ycc_view_ready) */
+bool ycc_view_ready(void) { return ready; }
 
 static char link_status[200] = "";
 static bool link_failed;
@@ -98,6 +102,41 @@ static const char *link_name(int s) {
     }
 }
 
+static struct { int path, net_ms, app_ms; bool platform; } Q = { 0, -1, -1, false };
+void ycc_views_quality(int path, bool platform, int net_ms, int app_ms) { Q.path = path; Q.platform = platform; Q.net_ms = net_ms; Q.app_ms = app_ms; }
+
+/* link: how the connection does, for a diagnostic line and the tests -- the path, the round trips, how long data asked
+ * for took to come (res' histograms: first, with nothing shown meanwhile; refresh, the old copy shown), the caches */
+static void view_link(doc *d, val *o) {
+    yyjson_mut_obj_add_int(d, o, "path", Q.path);
+    yyjson_mut_obj_add_bool(d, o, "platform", Q.platform);
+    yyjson_mut_obj_add_int(d, o, "rtt_ms", Q.net_ms);
+    yyjson_mut_obj_add_int(d, o, "ping_ms", Q.app_ms);
+    ui_res_stats rs;
+    ui_res_get_stats(&rs);
+    const yc_hist *hs[2] = { &rs.first, &rs.refresh };
+    static const char *const names[2] = { "first", "refresh" };
+    for (int i = 0; i < 2; i++) {
+        val *h = yyjson_mut_obj_add_obj(d, o, names[i]);
+        yyjson_mut_obj_add_int(d, h, "n", hs[i]->count);
+        yyjson_mut_obj_add_int(d, h, "p50_ms", (int64_t)yc_hist_ms(hs[i], 0.5));
+        yyjson_mut_obj_add_int(d, h, "p90_ms", (int64_t)yc_hist_ms(hs[i], 0.9));
+        yyjson_mut_obj_add_int(d, h, "max_ms", (int64_t)(hs[i]->max * 1000));
+    }
+    val *r = yyjson_mut_obj_add_obj(d, o, "res");
+    yyjson_mut_obj_add_int(d, r, "keys", rs.keys);
+    yyjson_mut_obj_add_int(d, r, "subscribed", rs.subscribed);
+    yyjson_mut_obj_add_int(d, r, "cached_bytes", (int64_t)rs.cached_bytes);
+    yyjson_mut_obj_add_int(d, r, "sames", (int64_t)rs.sames);
+    ycc_vcache_stats vs;
+    ycc_vcache_get_stats(&vs);
+    val *v = yyjson_mut_obj_add_obj(d, o, "viewcache");
+    yyjson_mut_obj_add_int(d, v, "files", (int64_t)vs.files);
+    yyjson_mut_obj_add_int(d, v, "bytes", (int64_t)vs.bytes);
+    yyjson_mut_obj_add_int(d, v, "hits", (int64_t)vs.hits);
+    yyjson_mut_obj_add_int(d, v, "writes", (int64_t)vs.writes);
+}
+
 static void view_app(doc *d, val *o) {
     cm_app *a = cmodel_app();
     val *l = yyjson_mut_obj_add_obj(d, o, "link");
@@ -161,6 +200,7 @@ static int by_order(const void *a, const void *b) {
 
 static void view_projects(doc *d, val *o) {
     int n = cmodel_project_count();
+    ready = n > 0;
     const cm_project **ps = malloc((size_t)(n ? n : 1) * sizeof *ps);
     if (!ps) abort();
     for (int i = 0; i < n; i++) ps[i] = cmodel_project_at(i);
@@ -233,6 +273,7 @@ static int by_updated(const void *a, const void *b) {
 }
 
 static void view_threads(doc *d, val *o, long long project) {
+    ready = cmodel_project_count() > 0;
     int n = cmodel_thread_count(), k = 0;
     const cm_thread **ts = malloc((size_t)(n ? n : 1) * sizeof *ts);
     if (!ts) abort();
@@ -275,6 +316,7 @@ static int by_pinned_updated(const void *a, const void *b) {
 }
 
 static void view_inbox(doc *d, val *o) {
+    ready = cmodel_project_count() > 0;
     int n = cmodel_thread_count(), k = 0, np = cmodel_project_count();
     const cm_thread **ts = malloc((size_t)(n ? n : 1) * sizeof *ts);
     inbox_project *ps = malloc((size_t)(np ? np : 1) * sizeof *ps);
@@ -349,12 +391,14 @@ static void view_inbox(doc *d, val *o) {
 
 static void view_thread(doc *d, val *o, long long id) {
     const cm_thread *t = cmodel_thread(id);
+    ready = t && t->indexed;
     if (!t) { yyjson_mut_obj_add_str(d, o, "error", "ycc-thread-unknown"); return; }
     thread_fields(d, o, t);
     yyjson_mut_obj_add_bool(d, o, "force_stop", t->force_stop);
     yyjson_mut_obj_add_bool(d, o, "indexed", t->indexed);
     yyjson_mut_obj_add_int(d, o, "count", t->indexed ? t->nitems : 0);
     yyjson_mut_obj_add_int(d, o, "page_items", YC_PAGE_ITEMS);
+    yyjson_mut_obj_add_int(d, o, "rows", YCC_ROWS);
     yyjson_mut_obj_add_int(d, o, "last_seq", t->indexed && t->nitems ? t->items[t->nitems - 1].seq : 0);
     add_json(d, o, "configs", t->configs);
     add_json(d, o, "queue", t->queue);
@@ -388,30 +432,27 @@ static void add_row(doc *d, val *o, const cm_item *it) {
 
 static bool runs_now(const cm_item *it) { return it->status == YCC_TASK_RUNNING || it->status == YCC_TASK_PENDING; }
 
-/* A page's entries. Two or more tool calls in a row are a run (the window's rule): its first entry carries "run" -- how
- * many, each kind's count, the one running now (its seq; 0 none), how many failed -- and the others "in_run" (its first's
- * seq), drawn only when it is opened. A run is the page's: one across two pages is two (a page is 64 items). A user's
- * message carries "secs", how long the turn it began took (the core keeps it in its status; 0 not yet). A turn's last
- * entry (the next is a user's message, or it is the thread's last and the thread is not running) carries "end": the
- * turn (1 the first) and its seconds */
-static void view_page(doc *d, val *o, long long id, long long p) {
-    const cm_thread *t = cmodel_thread(id);
-    yyjson_mut_obj_add_int(d, o, "thread", id);
-    yyjson_mut_obj_add_int(d, o, "page", p);
-    val *arr = yyjson_mut_obj_add_arr(d, o, "entries");
-    if (!t || !t->indexed || p < 0) return;
-    long long end = (p + 1) * YC_PAGE_ITEMS < t->nitems ? (p + 1) * YC_PAGE_ITEMS : t->nitems;
-    int head = -1, turn = 0, secs = 0;
-    for (long long i = 0; i < p * YC_PAGE_ITEMS && i < t->nitems; i++)   /* the turns before the page (the index is here) */
+/* Entries of the index, from..to (a page's 64, or the app's rows of YCC_ROWS). Two or more tool calls in a row are a
+ * run (the window's rule), found over the whole index, so a run across two pieces is one: its first entry carries
+ * "run" -- how many, each kind's count, the one running now (its seq; 0 none), how many failed -- and the others
+ * "in_run" (its first's seq), drawn only when it is opened. A user's message carries "secs", how long the turn it
+ * began took (the core keeps it in its status; 0 not yet). A turn's last entry (the next is a user's message, or it is
+ * the thread's last and the thread is not running) carries "end": the turn (1 the first) and its seconds */
+static void view_span(doc *d, val *arr, const cm_thread *t, long long from, long long to) {
+    if (to > t->nitems) to = t->nitems;
+    int turn = 0, secs = 0;
+    for (long long i = 0; i < from && i < t->nitems; i++)   /* the turns before (the index is here) */
         if (t->items[i].kind == IT_USER) { turn++; secs = t->items[i].status; }
     bool busy = t->status == TH_RUNNING || t->status == TH_STARTING;
-    for (long long i = p * YC_PAGE_ITEMS; i < end; i++) {
+    for (long long i = from; i < to; i++) {
         const cm_item *it = &t->items[i];
         val *x = yyjson_mut_arr_add_obj(d, arr);
         yyjson_mut_obj_add_int(d, x, "seq", it->seq);
         yyjson_mut_obj_add_int(d, x, "kind", it->kind);
         yyjson_mut_obj_add_int(d, x, "status", it->status);
         yyjson_mut_obj_add_int(d, x, "resolved", it->resolved);
+        yyjson_mut_obj_add_int(d, x, "len", it->text_len);   /* (the app's height before its content comes) */
+        yyjson_mut_obj_add_int(d, x, "lines", it->lines);
         if ((it->kind == IT_USER || it->kind == IT_STEER) && it->status > 0) yyjson_mut_obj_add_int(d, x, "secs", it->status);
         if (it->kind == IT_USER) { turn++; secs = it->status; }
         bool last = i + 1 == t->nitems;
@@ -420,43 +461,62 @@ static void view_page(doc *d, val *o, long long id, long long p) {
             yyjson_mut_obj_add_int(d, e, "turn", turn);
             yyjson_mut_obj_add_int(d, e, "secs", secs);
         }
-        if (it->kind != IT_TOOL) { head = -1; continue; }
+        if (it->kind != IT_TOOL) continue;
         if (it->loaded) yyjson_mut_obj_add_str(d, x, "tk", ycc_tool_kind_name(ycc_tool_kind(it->text.p, it->text.len)));
-        bool starts = head < 0;
-        if (starts) {
-            long long j = i;
-            while (j < end && t->items[j].kind == IT_TOOL) j++;
-            if (j - i < 2) continue;   /* one alone: its own row */
-            head = (int)i;
-            int counts[YCC_TK_COUNT] = { 0 }, failed = 0, running = 0;
-            for (long long k = i; k < j; k++) {
-                const cm_item *m = &t->items[k];
-                counts[m->loaded ? ycc_tool_kind(m->text.p, m->text.len) : YCC_TK_OTHER]++;
-                if (runs_now(m)) running = m->seq;
-                failed += m->status == YCC_TASK_FAILED;
-            }
-            val *r = yyjson_mut_obj_add_obj(d, x, "run");
-            yyjson_mut_obj_add_int(d, r, "n", (int)(j - i));
-            yyjson_mut_obj_add_int(d, r, "running", running);
-            yyjson_mut_obj_add_int(d, r, "failed", failed);
-            val *c = yyjson_mut_obj_add_arr(d, r, "counts");   /* [kind, n] in the sentence's order */
-            int most = -1;
-            for (int q = 0; q < YCC_TK_COUNT; q++) {
-                int k = ycc_tools_order[q];
-                if (!counts[k]) continue;
-                if (most < 0 || counts[k] > counts[most]) most = k;
-                val *pair = yyjson_mut_arr_add_arr(d, c);
-                yyjson_mut_arr_add_str(d, pair, ycc_tools_phrase(k));
-                yyjson_mut_arr_add_int(d, pair, counts[k]);
-            }
-            yyjson_mut_obj_add_str(d, r, "tk", ycc_tool_kind_name(most < 0 ? YCC_TK_OTHER : most));
-        } else yyjson_mut_obj_add_int(d, x, "in_run", t->items[head].seq);
+        long long s0 = i, e0 = i + 1;
+        while (s0 > 0 && t->items[s0 - 1].kind == IT_TOOL) s0--;
+        while (e0 < t->nitems && t->items[e0].kind == IT_TOOL) e0++;
+        if (e0 - s0 < 2) continue;   /* one alone: its own row */
+        if (s0 != i) { yyjson_mut_obj_add_int(d, x, "in_run", t->items[s0].seq); continue; }
+        int counts[YCC_TK_COUNT] = { 0 }, failed = 0, running = 0;
+        for (long long k = s0; k < e0; k++) {
+            const cm_item *m = &t->items[k];
+            counts[m->loaded ? ycc_tool_kind(m->text.p, m->text.len) : YCC_TK_OTHER]++;
+            if (runs_now(m)) running = m->seq;
+            failed += m->status == YCC_TASK_FAILED;
+        }
+        val *r = yyjson_mut_obj_add_obj(d, x, "run");
+        yyjson_mut_obj_add_int(d, r, "n", (int)(e0 - s0));
+        yyjson_mut_obj_add_int(d, r, "running", running);
+        yyjson_mut_obj_add_int(d, r, "failed", failed);
+        val *c = yyjson_mut_obj_add_arr(d, r, "counts");   /* [kind, n] in the sentence's order */
+        int most = -1;
+        for (int q = 0; q < YCC_TK_COUNT; q++) {
+            int k = ycc_tools_order[q];
+            if (!counts[k]) continue;
+            if (most < 0 || counts[k] > counts[most]) most = k;
+            val *pair = yyjson_mut_arr_add_arr(d, c);
+            yyjson_mut_arr_add_str(d, pair, ycc_tools_phrase(k));
+            yyjson_mut_arr_add_int(d, pair, counts[k]);
+        }
+        yyjson_mut_obj_add_str(d, r, "tk", ycc_tool_kind_name(most < 0 ? YCC_TK_OTHER : most));
     }
+}
+
+static void view_page(doc *d, val *o, long long id, long long p) {
+    const cm_thread *t = cmodel_thread(id);
+    ready = t && t->indexed;
+    yyjson_mut_obj_add_int(d, o, "thread", id);
+    yyjson_mut_obj_add_int(d, o, "page", p);
+    val *arr = yyjson_mut_obj_add_arr(d, o, "entries");
+    if (!t || !t->indexed || p < 0) return;
+    view_span(d, arr, t, p * YC_PAGE_ITEMS, (p + 1) * YC_PAGE_ITEMS);
+}
+
+static void view_rows(doc *d, val *o, long long id, long long n) {
+    const cm_thread *t = cmodel_thread(id);
+    ready = t && t->indexed;
+    yyjson_mut_obj_add_int(d, o, "thread", id);
+    yyjson_mut_obj_add_int(d, o, "rows", n);
+    val *arr = yyjson_mut_obj_add_arr(d, o, "entries");
+    if (!t || !t->indexed || n < 0) return;
+    view_span(d, arr, t, n * YCC_ROWS, (n + 1) * YCC_ROWS);
 }
 
 static void view_item(doc *d, val *o, long long id, long long seq) {
     const cm_thread *t = cmodel_thread(id);
     const cm_item *it = t ? cmodel_item(t, (int)seq) : NULL;
+    ready = it && it->loaded;
     yyjson_mut_obj_add_int(d, o, "thread", id);
     yyjson_mut_obj_add_int(d, o, "seq", seq);
     if (!it) { yyjson_mut_obj_add_bool(d, o, "loaded", false); return; }
@@ -839,23 +899,40 @@ static void view_term(doc *d, val *o, long long root, long long idx) {
     yyjson_mut_obj_add_uint(d, o, "dropped", ti.dropped);
 }
 
+bool ycc_view_keep(const char *key) {
+    long long a = 0, b = 0;
+    bool page = key_nums(key, "page", 2, &a, &b), rows = !page && key_nums(key, "rows", 2, &a, &b),
+         item = !page && !rows && key_nums(key, "item", 2, &a, &b);
+    if (!page && !rows && !item) return true;
+    const cm_thread *t = cmodel_thread(a);
+    if (!t || !t->indexed || !t->nitems) return false;
+    int last = (t->nitems - 1) / YC_PAGE_ITEMS;
+    if (page) return b >= last - 1;
+    if (rows) return b * YCC_ROWS / YC_PAGE_ITEMS >= last - 1;
+    int at = cmodel_item_index(t, (int)b);
+    return at >= 0 && at / YC_PAGE_ITEMS >= last - 1;
+}
+
 char *ycc_view_build(const char *key, size_t *n) {
     doc *d = yyjson_mut_doc_new(NULL);
     if (!d) abort();
     val *o = yyjson_mut_obj(d);
     yyjson_mut_doc_set_root(d, o);
     yyjson_mut_obj_add_int(d, o, "v", YCC_VIEW_FORMAT);
+    ready = true;
     long long a = 0, b = 0;
     const char *rest = NULL;
     yc_rkey k;
     if (!strcmp(key, "app")) view_app(d, o);
     else if (!strcmp(key, "envs")) view_envs(d, o);
+    else if (!strcmp(key, "link")) view_link(d, o);
     else if (!strcmp(key, "projects")) view_projects(d, o);
-    else if (!strcmp(key, "agents")) add_json(d, o, "agents", cmodel_app()->agents);
+    else if (!strcmp(key, "agents")) { ready = cmodel_app()->agents != NULL; add_json(d, o, "agents", cmodel_app()->agents); }
     else if (!strcmp(key, "inbox")) view_inbox(d, o);
     else if (key_nums(key, "threads", 1, &a, &b)) view_threads(d, o, a);
     else if (key_nums(key, "thread", 1, &a, &b)) view_thread(d, o, a);
     else if (key_nums(key, "page", 2, &a, &b)) view_page(d, o, a, b);
+    else if (key_nums(key, "rows", 2, &a, &b)) view_rows(d, o, a, b);
     else if (key_nums(key, "item", 2, &a, &b)) view_item(d, o, a, b);
     else if (key_nums(key, "term", 2, &a, &b)) view_term(d, o, a, b);
     else if (res_key(key, &k)) {
@@ -894,6 +971,10 @@ uint64_t ycc_view_use(const char *key) {
     if (!strcmp(key, "agents")) cmodel_use_agents(YC_PRIO_VISIBLE);
     else if (key_nums(key, "thread", 1, &a, &b)) cmodel_use_thread(a, YC_PRIO_VISIBLE);
     else if (key_nums(key, "page", 2, &a, &b)) cmodel_use_page(a, (int)b, YC_PRIO_VISIBLE);
+    else if (key_nums(key, "rows", 2, &a, &b)) {   /* the pages its entries are on (and so the ones round them) */
+        cmodel_use_page(a, (int)(b * YCC_ROWS / YC_PAGE_ITEMS), YC_PRIO_VISIBLE);
+        cmodel_use_page(a, (int)(((b + 1) * YCC_ROWS - 1) / YC_PAGE_ITEMS), YC_PRIO_VISIBLE);
+    }
     else if (key_nums(key, "item", 2, &a, &b)) cmodel_use_item(a, (int)b, YC_PRIO_VISIBLE);
     else if (res_key(key, &k)) {
         const ui_res *r = ui_res_use(k, YC_PRIO_VISIBLE);

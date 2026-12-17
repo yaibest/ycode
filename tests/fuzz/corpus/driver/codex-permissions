@@ -1,0 +1,9 @@
+{"id": 1, "result": {"userAgent": "codex"}}
+{"id": 2, "result": {"thread": {"id": "th1"}, "model": "gpt", "approvalPolicy": "never", "sandbox": {"type": "workspaceWrite"}}}
+{"id": 3, "result": {"turn": {"id": "turn1", "status": "inProgress"}}}
+{"method": "turn/started", "params": {"threadId": "th1", "turn": {"id": "turn1"}}}
+{"id": 77, "method": "item/permissions/requestApproval", "params": {"threadId": "th1", "turnId": "turn1", "itemId": "p1", "cwd": "/w", "startedAtMs": 0, "reason": "needs the registry", "permissions": {"network": {"enabled": true}, "fileSystem": {"write": ["/w/.cache"], "entries": [{"access": "write", "path": {"type": "path", "path": "/w/out"}}, {"access": "read", "path": {"type": "glob_pattern", "pattern": "/etc/*.conf"}}, {"access": "write", "path": {"type": "special", "value": {"kind": "tmpdir"}}}]}}}}
+{"id": "r2", "method": "item/permissions/requestApproval", "params": {"threadId": "th1", "turnId": "turn1", "itemId": "p2", "permissions": {"fileSystem": {"read": ["/a", 5, null]}}}}
+{"id": 78, "method": "item/permissions/requestApproval", "params": {"threadId": "th1", "turnId": "turn1", "itemId": "p3"}}
+{"id": 79, "method": "item/commandExecution/requestApproval", "params": {"threadId": "th1", "turnId": "turn1", "itemId": "c9", "command": "curl https://x.test", "networkApprovalContext": {"host": "x.test", "protocol": "https"}}}
+{"method": "turn/completed", "params": {"threadId": "th1", "turn": {"id": "turn1", "status": "completed"}}}

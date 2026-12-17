@@ -180,7 +180,7 @@ bot 还在完善，先做成默认关闭；同时每个 bot 可以关掉“作�
 12-13 用户定：每个 bot 加一个“没人在时用它的 agent 的哪种模式”，它的自动化运行从这个模式开始；ycode 的代为同意（J51 的自动模式、AA 的会话开关）照旧，处理这个模式下仍会问的请求。渠道接上以后，能问它的是主人和主人加的成员（同日定，做渠道时实现）。
 
 - **存在哪**：家的 `limits` JSON 多一个 `mode`（agent 的模式选项的值，最长 64 字节、不含换行；空就是没有），`yc_bot_limits_set` 收拾，`yc_bot_unattended_mode` 读。
-- **用在哪**：自动化开新会话、而且没指定自己的 agent 时（模式是某个 agent 的值），`own_choices` 把它放进草稿选择的 `mode`；`cmd_new_thread` 看到 bot 的会话要了模式，就经 `yc_role_want_on`，所以仍在角色的“最多允许”之下。会话开始时由驱动照常取（Claude 的 `--permission-mode`，Codex 的审批策略：沙箱一直是 `workspace-write`，`never` 就是只在文件夹里、不联网地放手做）。
+- **用在哪**：自动化开新会话、而且没指定自己的 agent 时（模式是某个 agent 的值），`own_choices` 把它放进草稿选择的 `mode`；`cmd_new_thread` 看到 bot 的会话要了模式，就经 `yc_role_want_on`，所以仍在角色的“最多允许”之下。会话开始时由驱动照常取（Claude 的 `--permission-mode`，Codex 的权限预设，见 agents.md 的“Codex 的模式”：bot 要放手做就选完全访问 `danger-full-access`，和 Codex 自己的 Full Access 一样，不另造“沙箱里不问”的组合）。
 - **没做的**：跑进主对话的自动化不改主对话的模式（那是人在用的会话）；它派出去的子会话照 G45 按派活的会话封顶。
 - **界面**：bot 对话框“没人在时”一组最上面一个选择（这个 agent 报告过的模式，“和新会话一样”是不设），下面一句说明。
 - 自测 BOTWORK 加了 `un_mode`：bot（此时在 mock Codex 上）设成 `never`，自动化开的会话的模式是 `never`。

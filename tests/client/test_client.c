@@ -7,6 +7,7 @@
 #include "client/store.h"
 #include "client/term.h"
 #include "client/toolrow.h"
+#include "client/viewcache.h"
 #include "client/views.h"
 #include "base/util.h"
 #include "os/fs.h"
@@ -496,6 +497,82 @@ static void test_runs(void) {
     yyjson_val *endv = yyjson_obj_get(yyjson_arr_get(es0, 4), "end");   /* the last, the thread idle: the turn's end */
     CHECK(endv && yyjson_get_int(yyjson_obj_get(endv, "turn")) == 1 && yyjson_get_int(yyjson_obj_get(endv, "secs")) == 42);
     yyjson_doc_free(d);
+    /* rows (YCC_ROWS a piece): a run across two pieces is one -- the second's entries point to the first's head */
+    m = ev(EV_THREAD);
+    m->thread = 31; m->project = 1; m->s1 = yc_strdup("long run"); m->s2 = yc_strdup("mock");
+    apply(m);
+    yc_buf idx2 = { 0 };
+    for (int i = 0; i < YCC_ROWS + 4; i++) {
+        yc_index_entry e = { .seq = i + 1, .kind = i ? IT_TOOL : IT_USER, .status = i ? 2 : 0, .ver = (uint64_t)i + 1 };
+        yc_index_put(&idx2, &e);
+    }
+    r = ev(EV_RES);
+    r->i1 = RK_ITEMS; r->thread = 31; r->i3 = RES_SNAP; r->ver = YCC_ROWS + 4; r->blob = idx2.p; r->nblob = idx2.len;
+    idx2.p = NULL;
+    cmodel_use_thread(31, YC_PRIO_VISIBLE);
+    ui_res_frame_end(0);
+    ui_res_apply(r);
+    yc_msg_free(r);
+    d = view("rows:31:0");
+    yyjson_val *r0 = yyjson_obj_get(yyjson_doc_get_root(d), "entries");
+    CHECK(yyjson_arr_size(r0) == YCC_ROWS && yyjson_get_int(yyjson_obj_get(yyjson_obj_get(yyjson_arr_get(r0, 1), "run"), "n")) == YCC_ROWS + 3);
+    yyjson_doc_free(d);
+    d = view("rows:31:1");
+    yyjson_val *r1 = yyjson_obj_get(yyjson_doc_get_root(d), "entries");
+    CHECK(yyjson_arr_size(r1) == 4 && yyjson_get_int(yyjson_obj_get(yyjson_arr_get(r1, 0), "in_run")) == 2);
+    yyjson_doc_free(d);
+}
+
+/* the display cache: kept and read back marked cached; another key is not it; a long one not kept; a computer forgotten */
+static void test_vcache(const char *dir) {
+    char d[600];
+    yc_snprintf(d, sizeof d, "%s/vc", dir);
+    ycc_vcache_open(d);
+    const char *doc = "{\"v\":1,\"count\":3}";
+    CHECK(ycc_vcache_wanted("thread:5") && ycc_vcache_wanted("inbox") && !ycc_vcache_wanted("app") && !ycc_vcache_wanted("term:1:0"));
+    ycc_vcache_put("envA", "thread:5", doc, strlen(doc), 0, false);
+    ycc_vcache_put("envA", "app", doc, strlen(doc), 0, false);   /* (not one it keeps) */
+    size_t n = 0;
+    char *got = ycc_vcache_get("envA", "thread:5", &n);
+    CHECK(got && n == strlen(got) && !strcmp(got, "{\"cached\":true,\"v\":1,\"count\":3}"));
+    yyjson_doc *jd = got ? yyjson_read(got, n, 0) : NULL;
+    CHECK(jd && yyjson_get_bool(yyjson_obj_get(yyjson_doc_get_root(jd), "cached")));
+    yyjson_doc_free(jd);
+    free(got);
+    CHECK(!ycc_vcache_get("envB", "thread:5", &n) && !ycc_vcache_get("envA", "thread:6", &n) && !ycc_vcache_get("envA", "app", &n));
+    ycc_vcache_put("envA", "item:5:1", "{}", 2, 0, false);
+    got = ycc_vcache_get("envA", "item:5:1", &n);
+    jd = got ? yyjson_read(got, n, 0) : NULL;
+    CHECK(jd && yyjson_is_obj(yyjson_doc_get_root(jd)));   /* ("{}" stays an object) */
+    yyjson_doc_free(jd);
+    free(got);
+    /* written again within the throttle: the old one stays; last (the view let go of): written */
+    ycc_vcache_put("envA", "thread:5", "{\"v\":2}", 7, 0, false);
+    got = ycc_vcache_get("envA", "thread:5", &n);
+    CHECK(got && strstr(got, "\"count\":3"));
+    free(got);
+    ycc_vcache_put("envA", "thread:5", "{\"v\":2}", 7, 0, true);
+    got = ycc_vcache_get("envA", "thread:5", &n);
+    CHECK(got && strstr(got, "\"v\":2") && !strstr(got, "count"));
+    free(got);
+    char *big = malloc(YCC_VCACHE_DOC + 8);
+    memset(big, ' ', YCC_VCACHE_DOC + 7); big[0] = '{'; big[YCC_VCACHE_DOC + 6] = '}'; big[YCC_VCACHE_DOC + 7] = 0;
+    ycc_vcache_put("envA", "page:5:0", big, YCC_VCACHE_DOC + 7, 0, true);
+    CHECK(!ycc_vcache_get("envA", "page:5:0", &n));
+    free(big);
+    ycc_vcache_stats st;
+    ycc_vcache_get_stats(&st);
+    CHECK(st.files == 2 && st.writes == 3 && st.hits >= 4);
+    ycc_vcache_close();
+    ycc_vcache_open(d);   /* read back from the folder */
+    got = ycc_vcache_get("envA", "thread:5", &n);
+    CHECK(got != NULL);
+    free(got);
+    ycc_vcache_forget_env("envA");
+    CHECK(!ycc_vcache_get("envA", "thread:5", &n));
+    ycc_vcache_get_stats(&st);
+    CHECK(st.files == 0 && st.bytes == 0);
+    ycc_vcache_close();
 }
 
 int main(int argc, char **argv) {
@@ -512,6 +589,7 @@ int main(int argc, char **argv) {
     test_highlight();
     test_toolrow();
     test_runs();
+    test_vcache(dir);
     char rm[600];
     yc_snprintf(rm, sizeof rm, "rm -rf '%s'", dir);
     if (system(rm)) {}

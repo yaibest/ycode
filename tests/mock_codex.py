@@ -94,6 +94,30 @@ def turn(text, tid=None):
         ACTIVE["id"] = tid
         threading.Thread(target=run, daemon=True).start()
         return tid
+    if "ask permissions" in text:   # 12-17: more than the sandbox gives (request_permissions: the network and a folder to
+        def run():                  # write), then a command its network rules stopped (the host named); says what it got
+            note("turn/started", {"threadId": MAIN, "turn": {"id": tid}})
+            got = []
+            asks = [("item/permissions/requestApproval", {"threadId": MAIN, "turnId": tid, "itemId": "perm-1", "cwd": "/tmp", "startedAtMs": 0,
+                       "reason": "Needs the registry and its cache",
+                       "permissions": {"network": {"enabled": True}, "fileSystem": {"entries": [{"access": "write", "path": {"type": "path", "path": "/tmp/mock-cache"}}]}}}),
+                    ("item/commandExecution/requestApproval", {"threadId": MAIN, "turnId": tid, "itemId": "cmd-1", "startedAtMs": 0,
+                       "command": "curl -sS https://example.com", "cwd": "/tmp", "networkApprovalContext": {"host": "example.com", "protocol": "https"}})]
+            for method, params in asks:
+                rq = 9000 + len(ANSWERS)
+                ev = ANSWERS[rq] = [threading.Event(), None]
+                send({"id": rq, "method": method, "params": params})
+                ev[0].wait(120)
+                got.append(json.dumps(ev[1], sort_keys=True))
+            m = "msg-" + uuid.uuid4().hex[:6]
+            said = "granted: " + " | ".join(got)
+            delta(MAIN, tid, m, said)
+            item(MAIN, tid, {"type": "agentMessage", "id": m, "text": said}, True)
+            ACTIVE.clear()
+            note("turn/completed", {"threadId": MAIN, "turn": {"id": tid, "status": "completed"}})
+        ACTIVE["id"] = tid
+        threading.Thread(target=run, daemon=True).start()
+        return tid
     if "steady" in text:   # a turn that takes a while, in a thread: turn/steer meanwhile goes into it
         def run():
             note("turn/started", {"threadId": MAIN, "turn": {"id": tid}})
@@ -245,7 +269,7 @@ for line in sys.stdin:
         if os.environ.get("YCODE_DATA_DIR"):   # the model it was asked to use (a provider's)
             with open(os.path.join(os.environ["YCODE_DATA_DIR"], "mock-codex-starts"), "a") as f:
                 f.write("model=" + str((msg.get("params") or {}).get("model")) +   # J59: the mode it was given, and a resume
-                        " approval=" + str((msg.get("params") or {}).get("approvalPolicy")) + (" resume" if method == "thread/resume" else "") + "\n")
+                        " approval=" + str((msg.get("params") or {}).get("approvalPolicy")) + " sandbox=" + str((msg.get("params") or {}).get("sandbox")) + (" resume" if method == "thread/resume" else "") + "\n")
         if method == "thread/start" and os.path.exists(NAME_FILE): os.remove(NAME_FILE)   # a new thread has no name
         name = open(NAME_FILE, encoding="utf-8").read() if method == "thread/resume" and os.path.exists(NAME_FILE) else None
         send({"id": rid, "result": {"thread": {"id": MAIN, "name": name}, "model": (msg.get("params") or {}).get("model") or "mock-codex", "reasoningEffort": "low",
