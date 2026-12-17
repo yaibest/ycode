@@ -41,7 +41,8 @@ typedef struct {
 } cm_item;
 
 typedef struct {
-    int64_t id, project, root, parent;
+    int64_t id, project, root, parent;   /* parent: a sub-agent's own conversation's thread (EV_THREAD ver), 0 none */
+    int parent_seq;           /* ... and the row in it that is this sub-agent (EV_THREAD seq) */
     char *title, *agent, *branch, *worktree, *error;   /* worktree: its path when the thread works in one, else "" or NULL */
     int status;               /* TH_* */
     bool force_stop;          /* EV_STATUS i2: it did not stop when asked */
@@ -58,6 +59,7 @@ typedef struct {
     char *cost;
     char *queue;              /* EV_QUEUE's JSON (its queued messages), NULL none */
     bool queue_held;
+    char *bg;                 /* EV_SUMMARY's blob: its background tasks, those just ended, its sub-agents (msg.h), NULL none */
     /* the index (RK_ITEMS) while a view of it is used */
     bool indexed;
     cm_item *items;
@@ -75,6 +77,7 @@ typedef struct {
     cm_toast toasts[YCC_TOASTS];
     int ntoasts, toast_next;
     char *agents;             /* RK_AGENTS' JSON while used */
+    char *settings;           /* EV_SETTINGS' JSON (only those changed from their defaults), NULL before */
     bool notifier;            /* EV_NOTIFIER: this client posts the notifications */
     /* pictures attached (CMD_ATTACH_IMAGE's EV_ATTACHED), the latest YCC_ATTACHED: the composer's seq, the path or why not */
     struct { int seq; char *path, *why; } attached[8];

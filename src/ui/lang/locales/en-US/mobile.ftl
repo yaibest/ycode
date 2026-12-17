@@ -203,3 +203,29 @@ mobile-queue-send-now = Send now
 mobile-queue-edit = Edit
 mobile-queue-held = The queue is on hold
 mobile-queue-resume = Go on
+
+## Sub-agents and background tasks (one sheet, moving inside it)
+mobile-activity = Background
+mobile-activity-agents = Sub-agents
+mobile-activity-tasks = Background tasks
+mobile-activity-ended = Just ended
+mobile-activity-none = Nothing runs in the background.
+mobile-sub-readonly = A sub-agent's conversation: read only.
+mobile-sub-open-parent = Back to the main thread
+mobile-sub-steps = { $n ->
+    [one] 1 step
+   *[other] { $n } steps
+}
+mobile-sub-tokens = { $n } tokens
+mobile-task-command = Command
+mobile-task-output = Output
+mobile-task-ran = Ran { $t }
+mobile-task-ran-limit = Ran { $t } of { $limit }
+mobile-task-stop-sure = Tap again to stop it
+mobile-task-gone = It is no longer running.
+
+## Translation (the window's: docs/design/agent/translation.md, translation-send.md)
+mobile-translation = Translation
+mobile-translate-send = Translate my messages before sending
+mobile-translate-send-desc = What you send goes to the agent in English; the thread keeps both. The computer's setting: the window has it too.
+mobile-translate-into = Replies translated into { $lang }

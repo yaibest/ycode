@@ -4,12 +4,28 @@
 import XCTest
 
 final class YCodeUITests: XCTestCase {
-    func launch(open: String) -> XCUIApplication {
+    func launch(open: String, settings: String? = nil) -> XCUIApplication {
         let app = XCUIApplication()
         guard let direct = ProcessInfo.processInfo.environment["YCODE_DIRECT"] else { XCTFail("YCODE_DIRECT (a test host) is not set"); return app }
         app.launchEnvironment = ["YCODE_DIRECT": direct, "YCODE_OPEN": open]
+        if let settings { app.launchEnvironment["YCODE_SETTINGS"] = settings }
         app.launch()
         return app
+    }
+
+    /// In a draft: the agent picked by its id (the core remembers the last one used: a test after another may get its)
+    func pickAgent(_ app: XCUIApplication, _ id: String) {
+        let model = app.buttons["model"]
+        XCTAssertTrue(model.waitForExistence(timeout: 20), "the draft's model button")
+        model.tap()
+        app.buttons["Agent"].tap()
+        let row = app.buttons["agent-" + id]
+        sleep(1)
+        for _ in 0..<5 where !(row.exists && row.isHittable) { app.swipeUp(); sleep(1) }   // (the half-high sheet, a lazy list: the user
+                                                                                           // agents after the built-in ones, made as they show)
+        XCTAssertTrue(row.exists, id + " in the list")
+        row.tap()
+        (app.buttons["完成"].exists ? app.buttons["完成"] : app.buttons["Done"]).tap()
     }
 
     func shot(_ app: XCUIApplication, _ name: String) {
@@ -52,6 +68,7 @@ final class YCodeUITests: XCTestCase {
     func testToolRows() throws {
         guard ProcessInfo.processInfo.environment["YCODE_SHOTS"] == nil else { throw XCTSkip("device shots run") }
         let app = launch(open: "draft")
+        pickAgent(app, "mock")
         let composer = app.textViews["composer"].exists ? app.textViews["composer"] : app.textFields["composer"]
         XCTAssertTrue(composer.waitForExistence(timeout: 20), "the draft's composer")
         composer.tap()
@@ -152,9 +169,97 @@ final class YCodeUITests: XCTestCase {
         shot(app, "perf-reopen")
     }
 
+    /// Sub-agents and background tasks (mock Claude): a long background shell -- the bar, the sheet's list, its output,
+    /// stop asked twice; then a sub-agent's row opening its own conversation in the sheet.
+    func testActivity() throws {
+        guard ProcessInfo.processInfo.environment["YCODE_SHOTS"] == nil else { throw XCTSkip("device shots run") }
+        let app = launch(open: "draft")
+        pickAgent(app, "mock-claude")
+        let composer = app.textViews["composer"].exists ? app.textViews["composer"] : app.textFields["composer"]
+        composer.tap()
+        composer.typeText("background long")
+        app.buttons["send"].tap()
+        let bar = app.buttons["activity-bar"]
+        XCTAssertTrue(bar.waitForExistence(timeout: 30), "the activity bar")
+        sleep(1)
+        shot(app, "act-bar")
+        bar.tap()
+        sleep(1)
+        shot(app, "act-list")
+        let task = app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "wait a little")).firstMatch
+        XCTAssertTrue(task.waitForExistence(timeout: 10), "the background task in the list")
+        task.tap()
+        sleep(3)
+        shot(app, "act-output")
+        let stop = app.buttons["task-stop"]
+        XCTAssertTrue(stop.waitForExistence(timeout: 10), "its stop")
+        stop.tap()
+        shot(app, "act-stop-sure")
+        stop.tap()
+        sleep(3)
+        shot(app, "act-stopped")
+        app.swipeDown(velocity: .fast)   // (the sheet down)
+        sleep(1)
+        let comp2 = app.textViews["composer"].exists ? app.textViews["composer"] : app.textFields["composer"]
+        comp2.tap()
+        comp2.typeText("subagent")
+        app.buttons["send"].tap()
+        let row = app.descendants(matching: .any).matching(identifier: "agent-row").firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 30), "the sub-agent's row")
+        sleep(2)
+        shot(app, "act-row")
+        row.tap()
+        sleep(2)
+        shot(app, "act-sub")
+    }
+
+    /// Translation (mock Claude translates, as the window's self test has it; never a real CLI): a reply translated
+    /// under it; a message translated before it went (the computer's switch on), opened; one whose translation fails
+    /// (MOCK-FAIL), sent as written. The switch goes back off at the end.
+    func testTranslate() throws {
+        guard ProcessInfo.processInfo.environment["YCODE_SHOTS"] == nil else { throw XCTSkip("device shots run") }
+        let app = launch(open: "draft", settings: #"{"translation.agent": "mock-claude", "translation.send": null}"#)
+        pickAgent(app, "mock-claude")
+        var composer = app.textViews["composer"].exists ? app.textViews["composer"] : app.textFields["composer"]
+        composer.tap()
+        composer.typeText("echo: Hello there, a reply to translate.")
+        app.buttons["send"].tap()
+        let tr = app.buttons.matching(identifier: "translate").firstMatch
+        XCTAssertTrue(tr.waitForExistence(timeout: 30), "the reply's Translate")
+        tr.tap()
+        sleep(3)
+        shot(app, "tr-reply")
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Hello there")).count >= 2, "the reply and its translation")
+        // the switch on (as the settings page would set it), then a message in Chinese
+        app.terminate()
+        let app2 = launch(open: "thread", settings: #"{"translation.agent": "mock-claude", "translation.send": true}"#)
+        sleep(6)
+        composer = app2.textViews["composer"].exists ? app2.textViews["composer"] : app2.textFields["composer"]
+        composer.tap()
+        composer.typeText("echo: 你好，帮我看一下这个文件")
+        app2.buttons["send"].tap()
+        sleep(5)
+        shot(app2, "tr-sent")
+        let sent = app2.buttons.matching(identifier: "sent-translation").firstMatch
+        if sent.waitForExistence(timeout: 10) { sent.tap(); sleep(1); shot(app2, "tr-sent-open") }
+        composer.tap()
+        composer.typeText("echo: 这次 MOCK-FAIL 会失败")
+        app2.buttons["send"].tap()
+        let original = app2.buttons["send-original"]
+        XCTAssertTrue(original.waitForExistence(timeout: 30), "the failed one's send as written")
+        shot(app2, "tr-failed")
+        original.tap()
+        sleep(4)
+        shot(app2, "tr-original")
+        app2.terminate()
+        _ = launch(open: "", settings: #"{"translation.send": null}"#)   // (the switch back off)
+        sleep(6)
+    }
+
     func testDraftPermissionAnswer() throws {
         guard ProcessInfo.processInfo.environment["YCODE_SHOTS"] == nil else { throw XCTSkip("device shots run") }
         let app = launch(open: "draft")
+        pickAgent(app, "mock")
         let composer = app.textViews["composer"].exists ? app.textViews["composer"] : app.textFields["composer"]
         XCTAssertTrue(composer.waitForExistence(timeout: 20), "the draft's composer")
         composer.tap()

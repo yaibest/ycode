@@ -16,10 +16,14 @@ struct ConversationView: View {
     @Environment(Nav.self) private var nav
     @Environment(\.scenePhase) private var phase
     let thread: Int64
+    var embedded = false                  // in the activity sheet (a sub-agent's conversation): its own bar is the sheet's
+    @Environment(ActivityPresenter.self) private var outer: ActivityPresenter?   // the sheet's, when embedded
+    @State private var own = ActivityPresenter()   // this page's sheet (sub-agents, background tasks)
     @State private var switcher = false
     @State private var seenSent = 0       // the turn whose end was said seen (CMD_THREAD_SEEN), the window's seen_sent
     @State private var reviewedSent = 0   // the turn said reviewed (CMD_REVIEWED)
     @State private var runs = OpenRuns()  // the runs opened (shared by the pieces: a run may go on into the next)
+    @State private var trShown = TrShown() // the translations shown (replies', and of messages sent translated)
 
     var body: some View {
         let t = Client.shared.doc("thread:\(thread)").root
@@ -29,6 +33,8 @@ struct ConversationView: View {
         let busy = t["status"].s == "running" || t["status"].s == "starting"
         let changesKey = "changes:\(thread):\(max(turn, 1))"
         let changes = Client.shared.doc(changesKey).root["files"].arr
+        let sub = t["parent"].i64 > 0   // a sub-agent's own conversation: read only
+        let presenter = embedded ? (outer ?? own) : own
         VStack(spacing: 0) {
             // The conversation upside down (the chat apps' way): the scroll view flipped, each row flipped back, the newest
             // first in the content, so it opens at offset 0 and the lazy stack builds from there. Anchored at its bottom
@@ -52,7 +58,20 @@ struct ConversationView: View {
             .flipped()
             .modifier(NoEdgeEffect())
             .scrollDismissesKeyboard(.interactively)
-            if !t["ask"].isNull {
+            if !sub { ActivityBar(t: t, presenter: presenter) }
+            if sub {
+                // (no composer: a sub-agent takes no messages; its requests come in its parent's conversation)
+                HStack(spacing: 10) {
+                    Image(systemName: "eye").font(.footnote).foregroundStyle(Theme.dim)
+                    Text(L("mobile-sub-readonly")).font(.footnote).foregroundStyle(Theme.dim)
+                    Spacer()
+                    if !embedded {
+                        Button(L("mobile-sub-open-parent")) { nav.open(.thread(t["parent"].i64)) }.font(.footnote.weight(.semibold))
+                    }
+                }
+                .padding(.horizontal, Space.side).padding(.vertical, 12)
+                .background(Theme.bubble)
+            } else if !t["ask"].isNull {
                 AskCard(thread: thread, ask: t["ask"], agent: agentName(t["agent"].s), more: max(0, t["pending"].int - 1))
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             } else {
@@ -91,12 +110,19 @@ struct ConversationView: View {
             }
             // (two items, a fixed space between: on iOS 26 and later each its own glass, not one capsule; the title narrow
             // enough that the system does not fold them into its overflow menu, where "more" took two taps)
-            ToolbarItem(placement: .topBarTrailing) {
-                Button { nav.open(.draft(project: t["project"].i64)) } label: { Image(systemName: "square.and.pencil").font(.system(size: 17)) }
-                    .accessibilityLabel(L("mobile-new-thread-here"))
+            if !sub && !embedded {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { nav.open(.draft(project: t["project"].i64)) } label: { Image(systemName: "square.and.pencil").font(.system(size: 17)) }
+                        .accessibilityLabel(L("mobile-new-thread-here"))
+                }
+                TrailingSpace()
+                ToolbarItem(placement: .topBarTrailing) { MoreMenu(thread: thread, t: t, nchanges: changes.count, busy: busy) }
             }
-            TrailingSpace()
-            ToolbarItem(placement: .topBarTrailing) { MoreMenu(thread: thread, t: t, nchanges: changes.count, busy: busy) }
+        }
+        .environment(presenter)
+        .environment(trShown)
+        .sheet(isPresented: Binding(get: { !embedded && own.shown }, set: { own.shown = $0 })) {
+            ActivitySheet(thread: thread, presenter: own)
         }
         .sheet(isPresented: $switcher) { SwitcherSheet(current: thread, project: t["project"].i64).presentationDetents([.medium, .large]) }
         .uses("thread:\(thread)", changesKey, "agents")
@@ -125,7 +151,8 @@ struct ConversationView: View {
     /// seen once it ends, and a turn waiting for review is accepted (looked at); the core keeps both, so the window, the
     /// list and the Dock know too.
     private func look(_ t: J) {
-        guard phase == .active, t["id"].i64 == thread, !t["cached"].bool else { return }   // (the kept copy is not what is now)
+        guard phase == .active, t["id"].i64 == thread, !t["cached"].bool, t["parent"].i64 == 0 else { return }   // (the kept copy is not
+                                                                                                                // what is now; a sub-agent's has no turns of its own)
         #if DEBUG
         if ProcessInfo.processInfo.environment["YCODE_NOLOOK"] != nil { return }   // (measuring on someone's real threads: change nothing)
         #endif
@@ -145,6 +172,8 @@ struct ConversationView: View {
     private func subtitle(_ t: J) -> String {
         var parts = [projectName(t["project"].i64), agentName(t["agent"].s)]
         if let wt = t["worktree_name"].str { parts.append(wt) }
+        if t["bg_agents"].int > 0 { parts.append(L("chat-agents-running", ["n": t["bg_agents"].int])) }   // (the window's title bar has them)
+        else if t["bg_tasks"].int > 0 { parts.append(L("chat-background", ["n": t["bg_tasks"].int])) }
         return parts.filter { !$0.isEmpty }.joined(separator: " · ")
     }
 }
@@ -441,6 +470,7 @@ struct PageView: View {
 }
 
 struct ItemView: View {
+    @Environment(TrShown.self) private var trShown: TrShown?
     let thread: Int64
     let seq: Int
     let kind: Int
@@ -460,6 +490,7 @@ struct ItemView: View {
             } else {
                 switch kind {
                 case IT.user, IT.steer:
+                    VStack(alignment: .trailing, spacing: 6) {
                     HStack {
                         Spacer(minLength: 48)
                         Text(it["text"].s).font(.callout).foregroundStyle(Theme.ink)
@@ -468,13 +499,20 @@ struct ItemView: View {
                             .background(Theme.bubble, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                             .textSelection(.enabled)
                     }
+                    if !it["detail"]["send"].isNull, let trShown {   // (translated before it was sent: translation-send.md)
+                        SentTranslation(thread: thread, seq: seq, send: it["detail"]["send"], shown: trShown)
+                    }
+                    }
                 case IT.text:
+                    VStack(alignment: .leading, spacing: 10) {
                     #if DEBUG
                     if ProcessInfo.processInfo.environment["YCODE_PLAIN"] != nil { Text(it["text"].s).font(.callout) }   // (measuring: no Markdown)
                     else { StreamedText(text: it["text"].s, done: it["status"].int != TS.running && it["status"].int != TS.pending) }
                     #else
                     StreamedText(text: it["text"].s, done: it["status"].int != TS.running && it["status"].int != TS.pending)
                     #endif
+                    if trShown?.set.contains(seq) == true { TranslationView(thread: thread, seq: seq) }
+                    }
                 case IT.thought:
                     ThoughtRow(text: it["text"].s, live: live, open: $open)
                 case IT.tool:
@@ -646,14 +684,20 @@ struct RowLine: View {
 struct ToolLine: View {
     let it: J
     @Binding var open: Bool
+    @Environment(ActivityPresenter.self) private var presenter: ActivityPresenter?
     var body: some View {
         let r = it["row"]
+        let child = it["child"].i64
         let (verb, arg) = rowWords(r)
         let d = it["detail"]
         VStack(alignment: .leading, spacing: 6) {
             RowLine(icon: toolIcon(r["tk"].s), verb: verb, arg: arg, meta: rowMeta(r), mark: r["mark"].int, shimmer: r["shimmer"].bool,
-                    chevron: hasMore(it) ? open : nil)
-                .onTapGesture { if hasMore(it) { withAnimation(.easeOut(duration: 0.16)) { open.toggle() } } }
+                    chevron: child > 0 ? false : hasMore(it) ? open : nil)
+                .onTapGesture {
+                    if child > 0, let presenter { presenter.go(.sub(child)); return }   // (its own conversation, in the sheet)
+                    if hasMore(it) { withAnimation(.easeOut(duration: 0.16)) { open.toggle() } }
+                }
+                .accessibilityIdentifier(child > 0 ? "agent-row" : "")
             if open {
                 VStack(alignment: .leading, spacing: 6) {
                     if let line = d["cmd"]["line"].str { Block(text: "$ " + line) }
@@ -783,6 +827,7 @@ struct ThinkingLine: View {
 /// A turn's end: how long it took ("worked 2m 13s"); under an answer, copy and quote.
 struct TurnEnd: View {
     @Environment(Nav.self) private var nav
+    @Environment(TrShown.self) private var trShown: TrShown?
     let thread: Int64
     let seq: Int
     let kind: Int
@@ -794,6 +839,7 @@ struct TurnEnd: View {
                 Button { copy() } label: { Image(systemName: copied ? "checkmark" : "doc.on.doc") }
                     .accessibilityLabel(L("mobile-copy"))
                 ShareLink(item: Client.shared.doc("item:\(thread):\(seq)").root["text"].s) { Image(systemName: "square.and.arrow.up") }
+                if let trShown { TranslateButton(thread: thread, seq: seq, shown: trShown) }
             }
             Spacer()
             if secs > 0 { Text(L("chat-turn-worked", ["time": duration(secs)])).font(.caption2).foregroundStyle(Theme.faint) }
@@ -1258,6 +1304,7 @@ struct ModelSheet: View {
                             let usable = a["available"].isNull || a["available"].bool
                             Button { onPickAgent?(a["id"].s); tab = 0 } label: { agentRow(a, usable: usable, current: a["id"].s == agent) }
                                 .disabled(!usable)
+                                .accessibilityIdentifier("agent-" + a["id"].s)
                         }
                     }
                 } else {

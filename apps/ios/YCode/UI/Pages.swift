@@ -229,7 +229,7 @@ struct TermView: UIViewRepresentable {
 }
 
 struct SettingsView: View {
-    @AppStorage("theme") private var theme = "dark"
+    @AppStorage("theme") private var theme = "system"   // (the app's default: YCodeApp's)
     @State private var adding = false
     @State private var scanning = false
     @State private var host = ""
@@ -265,6 +265,21 @@ struct SettingsView: View {
                 }
                 Button(L("mobile-add-direct"), systemImage: "plus") { adding = true }
             } header: { Tag(text: L("mobile-computers")) } footer: { Text(L("mobile-pair-hint")) }
+            // translation: the computer's settings (its environment's: the window shows the same), only while one is connected
+            if Client.shared.doc("app").root["link"]["state"].s == "up" {
+                let set = Client.shared.doc("settings").root["settings"]
+                Section {
+                    Toggle(isOn: Binding(get: { set["translation.send"].bool },
+                                         set: { Client.shared.cmd(["op": "setting_set", "key": "translation.send", "value": $0 ? true : NSNull()]) })) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(L("mobile-translate-send"))
+                            Text(L("mobile-translate-send-desc")).font(.caption).foregroundStyle(Theme.dim)
+                        }
+                    }
+                    .accessibilityIdentifier("translate-send")
+                    Text(L("mobile-translate-into", ["lang": langName(replyLang())])).font(.footnote).foregroundStyle(Theme.dim)
+                } header: { Tag(text: L("mobile-translation")) }
+            }
             Section {
                 Picker(L("mobile-appearance"), selection: $theme) {
                     Text(L("mobile-theme-dark")).tag("dark"); Text(L("mobile-theme-light")).tag("light"); Text(L("mobile-theme-system")).tag("system")
@@ -277,6 +292,7 @@ struct SettingsView: View {
         }
         .listStyle(.insetGrouped)
         .navigationTitle(L("mobile-tab-settings"))
+        .uses("settings", "app")
         .sheet(isPresented: $scanning) { ScanSheet() }
         .sheet(isPresented: $adding) {
             NavigationStack {

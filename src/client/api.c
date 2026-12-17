@@ -479,6 +479,8 @@ static void frame(void) {
     L.snap.res_keys = rs.keys; L.snap.res_bytes = rs.cached_bytes;
     uv_mutex_unlock(&L.lock);
     if (wake && L.wake) L.wake(L.user);
+    for (int i = 0; i < n; i++)   /* a background task's output shown: a frame each second, to ask it again */
+        if (!strncmp(names[i], "bgout:", 6) && (due < 0 || due > 1.0)) due = 1.0;
     if (due >= 0) uv_timer_start(&L.frame, on_frame_due, (uint64_t)(due * 1000) + 1, 0);
 }
 

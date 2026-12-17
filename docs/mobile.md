@@ -351,6 +351,27 @@ C 库为此加了：`inbox` 视图（所有项目的会话分好组，`count_wai
 
 中转本身很不稳定：同一个小时里传输往返 0–636 ms、ping 3–2590 ms，冷打开时真数据到达在 1.6–6.5 s 之间。所以冷打开的秒数主要看中转，改不到；看得到的变化是：不再黑屏（骨架马上出来），重开立刻是上次的内容，滚动不掉帧。
 
+### 子 agent 和后台任务（2026-12-17，分支 ycode/mobile-activity）
+
+桌面的做法见 `docs/subagents.md`（活动条、旁边打开的子线程、后台任务的输出和停止）；手机上是**一张 sheet，里面跳转**（用户定的）：输入框上方一条活动条，点开是 sheet 的列表，点子 agent 在 sheet 里进到它的对话，点后台任务进到输出页；对话里点子 agent 那一行，打开的是同一种 sheet，直接停在它的对话上；子 agent 的对话里再点开别的也在这张 sheet 里推进，不叠第二张。core 不用改，数据都已经有了。
+
+- **C 库**：读模型记下 `EV_SUMMARY` 的 blob（`cm_thread.bg`，最多 64 KB）和子线程对应父线程的哪一行（`parent_seq`，`EV_THREAD` 的 seq；子线程来了把父线程的会话视图和那一行标脏）。会话视图多了 `background`（id、种类、描述、能否停止、有没有输出、上限、开始）、`background_ended`（刚结束的：怎么结束的 `YC_BG_END_*`、起止）、`subagents`（那一行、状态、起止、步数、token、描述、当前一步、它的子线程 `thread`），以及 `parent`、`parent_seq`（子线程只读）；`thread_fields` 带 `bg_tasks`、`bg_agents`（在跑的后台任务、子 agent 个数）。条目视图里子 agent 那一行带 `child`。新视图 `bgout:<会话>:<任务>`（`RK_BGOUT`，输出末尾）、`bgcmd:<会话>:<任务>`（`RK_BGCMD`，完整命令）；用着 `bgout:` 时每秒要一次（`ycc_view_use` 里 `ui_res_refresh`，api.c 每秒排一帧）。新命令 `bg_stop`（`CMD_BG_STOP`）。“运行中”照窗口的 `row_running`：会话自己在跑，或者还有后台任务、子 agent 在跑（总控的“运行中”一组、行上的转圈都按这个）。
+- **iOS**（`UI/Activity.swift`）：`ActivityBar`（“2 个子 agent 运行中 · 1 个后台任务”，有才出现，有在跑的时候扫光）；`ActivityPresenter` 管 sheet 开没开和里面的路径（`go`：没开就打开到那里，开着就推进去）；`ActivitySheet`（半高 / 全高，自己的导航栈）；列表 `ActivityList`（子 agent、后台任务、刚结束三组）；`TaskOutputView`（已运行 / 上限、完整命令、输出末尾每秒更新并停在最底下、底部固定的“停止它”：点一次变成红色的“再点一次停止它”，3 秒内再点才停，照桌面）。会话页 `ConversationView(embedded:)`：在 sheet 里时不画自己的活动条和右上的按钮；子线程（`parent` 不为 0）没有输入框，底部一行“子 agent 的对话，只读”，不在 sheet 里时有“回到主会话”；子线程不做“已看过 / 已验收”。标题栏第二行带“· N 个子 agent 运行中”或“· N 个后台任务”。文案用桌面 `chat.ftl` 的 `chat-background*`、`chat-agents-*`、`chat-sub-*`（`gen-mobile-strings.py` 的 `CHAT_IDS`），手机自己的在 `mobile.ftl`。
+- **测试**：`ycode_client_unit` 的 `test_activity`（三张表、子线程按那一行找到、只有后台在跑也算运行中、坏掉的行不出事、`bg_stop`），`fuzz_client` 给 `EV_SUMMARY` 喂 blob（行首 `!` / `@`、字段和行）并检查新视图。UI 测试 `testActivity`（mock Claude：`background long` 的后台 shell：活动条、列表、输出、停止问两次、停掉；然后 `subagent`：点那一行在 sheet 里打开子 agent 的对话），测试 host 的 `agents.json` 要有 `mock-claude`（driver claude）。core 记着“上次用的 agent”，一个测试用过 Mock Claude 后，下一个测试的草稿默认就是它：`pickAgent(app, id)` 在草稿里明确选（按 `agent-<id>` 标识，半高的懒列表先滑到它）。
+- 顺带修了：`Nav.phase` 里调了主线程的 `Client.cmd`（别的分支合进来的），iOS 编不过，标成 `@MainActor`。
+
+还没做：子 agent 在等审批时 sheet 里不提示（审批在主会话里）；在 sheet 里时下拉关闭和翻转的滚动区会不会打架，只在模拟器上试过。
+
+### 翻译（2026-12-18，分支 ycode/mobile-activity）
+
+桌面有三种（`docs/chat-review.md` 的“回复翻译”“发送前翻译”“划词翻译”）；手机接了前两种。划词翻译没接：iOS 选中文字时系统菜单里本来就有“翻译”。core 不用改，翻译仍由电脑上的文本任务做（`agent/textjob.c`），用电脑上设置的 agent、模型、思考层级，译文由 core 保存，桌面看到的是同一份。
+
+- **C 库**：读模型记下 `EV_SETTINGS`（`cm_app.settings`，core 只发改过默认值的那些），新视图 `settings`；新命令 `setting_set {key, value}`（`CMD_SETTINGS_SET`，value 是任意 JSON，null 回到默认）。新视图 `tr:<会话>:<条目>:<语言>`（`RK_TRANSLATION`：`{state, text, error, cut, agent, model}`）。新命令 `translate {thread, seq, lang, stop?}`（`CMD_TRANSLATE` 的开始或停止），`send_retry` / `send_original {thread, seq}`（发送前翻译失败的那条：再翻、发原文）。
+- **回复翻译**（`UI/Translate.swift`）：每轮最后一条回复的操作行（复制、分享）后面多一个“翻译”：没翻过 → 开始并展开；在翻 → 停止；翻完 → 展开或收起；失败 → 重试。译文在回复下面，左边一条细线，“译文 · 语言 · 模型”、复制，流式 Markdown，第一个字之前是骨架，原文太长只翻了前面时写明。译成的语言：电脑上设了 `translation.language` 就用它，否则手机的语言。展开状态是这个会话页的（`TrShown`）。
+- **发送前翻译**：用户消息下面一行状态（条目的 `detail.send`，和窗口一样）：“正在译为英语…”（扫光）、可点开的“已译为英语发出”（展开是“发给 agent 的译文 · 语言”和译文）、“没有翻译，已发送原文”；失败时红字“翻译失败，消息还没有发出去”、core 给的原因，“发送原文”“重试”。开关在设置页的“翻译”一组（`translation.send`，电脑上的设置，连着电脑时才显示），旁边写回复译成什么语言。
+- **测试**：`ycode_client_unit` 的 `test_translate`（命令的合法和不合法、settings 视图、tr 视图的键）；`fuzz_client` 检查 `settings`、`tr:` 视图。UI 测试 `testTranslate`：**翻译用的 agent 设成 mock Claude**（调试版的 `YCODE_SETTINGS` 启动时把这些设置写到电脑上：`translation.agent = mock-claude`；不设的话默认是本机真的 Claude Code，会动用真实账号），回复翻译；打开开关后发一条中文消息，点开发出去的译文；`MOCK-FAIL` 的失败后发原文；最后把开关关回去。
+- 顺带：设置页的外观默认值和应用的不一致（`dark` / `system`），改成 `system`。
+
 ## 还没做
 
 - CI 里编 iOS 和 Android 的产物、在模拟器里跑 `clientcheck`。

@@ -1,4 +1,5 @@
 #include "client/model.h"
+#define YCC_BG_MAX (64u << 10)   /* a summary's background lines kept at most (the core sends far less): past it cut */
 #include "client/res.h"
 #include "proto/items.h"
 #include "proto/link.h"
@@ -78,7 +79,7 @@ static void thread_free(int i) {
     cm_thread *t = threads[i];
     items_free(t, &xs[i]);
     free(t->title); free(t->agent); free(t->branch); free(t->worktree); free(t->error);
-    free(t->ask_title); free(t->ask_options); free(t->ask_detail); free(t->configs); free(t->cost); free(t->queue);
+    free(t->ask_title); free(t->ask_options); free(t->ask_detail); free(t->configs); free(t->cost); free(t->queue); free(t->bg);
     free(t);
 }
 
@@ -91,6 +92,7 @@ void cmodel_reset(void) {
     memset(xs, 0, sizeof xs);
     free(app.hello);
     free(app.agents);
+    free(app.settings);
     for (int i = 0; i < app.ntoasts; i++) free(app.toasts[i].text);
     for (int i = 0; i < app.nattached; i++) { free(app.attached[i].path); free(app.attached[i].why); }
     int link = app.link;
@@ -441,6 +443,11 @@ void cmodel_apply(const yc_msg *m) {
         t->saved = (uint32_t)m->i2;
         t->root = m->i3;
         t->parent = (int64_t)m->ver;
+        t->parent_seq = m->seq;
+        if (t->parent) {   /* a sub-agent's conversation: its parent's view (its activity) and its row point to it */
+            dirtyf("thread:%lld", t->parent, 0);
+            dirtyf("item:%lld:%lld", t->parent, t->parent_seq);
+        }
         dirty_thread(t);
         break;
     }
@@ -483,6 +490,8 @@ void cmodel_apply(const yc_msg *m) {
         yc_replace(&t->ask_options, m->s2);
         yc_replace(&t->ask_detail, m->s3);
         yc_review_get(m->s4, &t->review);
+        free(t->bg);   /* (at most YC_BG_TASKS + YC_BG_ENDED + YC_SUBAGENTS lines: the core's bounds) */
+        t->bg = m->blob && m->nblob ? yc_strndup(m->blob, m->nblob < YCC_BG_MAX ? m->nblob : YCC_BG_MAX) : NULL;
         dirty_thread(t);
         break;
     }
@@ -575,6 +584,10 @@ void cmodel_apply(const yc_msg *m) {
         break;
     }
     case EV_TOAST: toast(m->s1, m->i1); break;
+    case EV_SETTINGS:
+        yc_replace(&app.settings, m->s1);
+        cmodel_dirty("settings");
+        break;
     case EV_HELLO:
         if (m->i1) {
             yc_replace(&app.hello, m->s1);

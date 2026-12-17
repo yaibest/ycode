@@ -196,3 +196,26 @@ mobile-queue-send-now = 立即发送
 mobile-queue-edit = 编辑
 mobile-queue-held = 排队的消息停住了
 mobile-queue-resume = 继续
+
+## 子 agent 和后台任务（一张 sheet，里面跳转）
+mobile-activity = 后台
+mobile-activity-agents = 子 agent
+mobile-activity-tasks = 后台任务
+mobile-activity-ended = 刚结束
+mobile-activity-none = 后台没有在跑的。
+mobile-sub-readonly = 子 agent 的对话，只读。
+mobile-sub-open-parent = 回到主会话
+mobile-sub-steps = { $n } 步
+mobile-sub-tokens = { $n } token
+mobile-task-command = 命令
+mobile-task-output = 输出
+mobile-task-ran = 已运行 { $t }
+mobile-task-ran-limit = 已运行 { $t } / { $limit }
+mobile-task-stop-sure = 再点一次停止它
+mobile-task-gone = 它已经不在跑了。
+
+## 翻译（桌面的：docs/design/agent/translation.md、translation-send.md）
+mobile-translation = 翻译
+mobile-translate-send = 发送前翻译我的消息
+mobile-translate-send-desc = 你发的话先译成英文再给 agent，会话里两份都留着。这是电脑上的设置，桌面上也是它。
+mobile-translate-into = 回复译成{ $lang }

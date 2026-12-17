@@ -20,6 +20,7 @@ import YcodeClient
     private var refs: [String: Int] = [:]
     private var draining = false
     private var envDrop = false
+    private var pendingSettings: [String: Any] = [:]
 
     /// Opens the library: its data in Application Support (kept from iCloud backups), connected to the computer last used.
     func start() {
@@ -54,6 +55,10 @@ import YcodeClient
         #if DEBUG
         envDrop = ProcessInfo.processInfo.environment["YCODE_ENV_DROP"] != nil
         if envDrop { use("envs") }
+        // (tests: YCODE_SETTINGS={"key": value, ...} set on the computer once its settings came: the translation's agent
+        // a mock, never a real CLI's account)
+        if let s = ProcessInfo.processInfo.environment["YCODE_SETTINGS"], let d = s.data(using: .utf8),
+           let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] { pendingSettings = o; use("settings") }
         if let direct = ProcessInfo.processInfo.environment["YCODE_DIRECT"] {
             let p = direct.split(separator: ":").map(String.init)
             if p.count == 3, let port = Int(p[1]) { cmd(["op": "env_add_direct", "host": p[0], "port": port, "key": p[2]]) }
@@ -238,6 +243,10 @@ import YcodeClient
         d.root = J((try? JSONSerialization.jsonObject(with: data)) ?? nil)
         d.ver = ver
         #if DEBUG
+        if !pendingSettings.isEmpty && key == "settings" && !d.root["cached"].bool && !d.root["settings"].isNull {
+            for (k, v) in pendingSettings { cmd(["op": "setting_set", "key": k, "value": v]) }
+            pendingSettings = [:]
+        }
         if envDrop && key == "envs" && !d.root["envs"].arr.isEmpty {   // (YCODE_ENV_DROP: once the catalog has come)
             envDrop = false
             for e in d.root["envs"].arr where e["kind"].s == "direct" { cmd(["op": "env_remove", "id": e["id"].s]) }

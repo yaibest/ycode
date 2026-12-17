@@ -85,6 +85,32 @@ const char *ycc_cmd_parse(const char *json, size_t n, ycc_op *out) {
         yyjson_val *opt = yyjson_obj_get(o, "option");
         if (!id(o, "thread", &t) || !num(o, "seq", &v) || v <= 0 || v > 0x7fffffff || (opt && !yyjson_is_null(opt) && !str(o, "option"))) why = "ycc-cmd-field";
         else { m = msg(CMD_PERMISSION); m->thread = t; m->seq = (int)v; m->s1 = yc_strdup(str(o, "option")); }
+    } else if (!strcmp(op, "translate")) {   /* a reply translated (or its translation stopped) into a language */
+        const char *lang = str(o, "lang");
+        if (!id(o, "thread", &t) || !num(o, "seq", &v) || v <= 0 || v > 0x7fffffff || !lang || !*lang || strlen(lang) > 32) why = "ycc-cmd-field";
+        else {
+            m = msg(CMD_TRANSLATE); m->thread = t; m->seq = (int)v; m->s1 = yc_strdup(lang);
+            m->i1 = yyjson_get_bool(yyjson_obj_get(o, "stop")) ? YC_TRANSLATE_STOP : YC_TRANSLATE_START;
+        }
+    } else if (!strcmp(op, "send_retry") || !strcmp(op, "send_original")) {   /* a message whose translation before sending failed */
+        if (!id(o, "thread", &t) || !num(o, "seq", &v) || v <= 0 || v > 0x7fffffff) why = "ycc-cmd-field";
+        else {
+            m = msg(CMD_TRANSLATE); m->thread = t; m->seq = (int)v;
+            m->i1 = !strcmp(op, "send_retry") ? YC_TRANSLATE_SEND_RETRY : YC_TRANSLATE_SEND_ORIGINAL;
+        }
+    } else if (!strcmp(op, "setting_set")) {   /* a setting the core keeps: its value as JSON (null: back to its default) */
+        const char *k = str(o, "key");
+        yyjson_val *val = yyjson_obj_get(o, "value");
+        if (!k || !*k || strlen(k) > 128 || !val) why = "ycc-cmd-field";
+        else {
+            static int count;
+            m = msg(CMD_SETTINGS_SET); m->s1 = yc_strdup(k); m->seq = ++count;
+            m->s2 = yyjson_is_null(val) ? NULL : yyjson_val_write(val, 0, NULL);
+        }
+    } else if (!strcmp(op, "bg_stop")) {   /* a background task stopped by its agent (one marked stoppable) */
+        const char *task = str(o, "id");
+        if (!id(o, "thread", &t) || !task || !*task || strlen(task) >= YC_BG_ID) why = "ycc-cmd-field";
+        else { m = msg(CMD_BG_STOP); m->thread = t; m->s1 = yc_strdup(task); }
     } else if (!strcmp(op, "set_agent")) {
         const char *agent = str(o, "agent");
         if (!id(o, "thread", &t) || !agent || !*agent) why = "ycc-cmd-field";

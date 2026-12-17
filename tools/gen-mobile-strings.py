@@ -34,7 +34,8 @@ spec.loader.exec_module(gi)
 FILES = ("core.ftl", "mobile.ftl", "chat.ftl")
 # chat.ftl is the window's: only these of it (client/toolrow.c's ids, the rows' extras)
 CHAT_IDS = ("chat-tool-", "chat-tools-", "chat-tool", "chat-thinking", "chat-thought", "chat-agent-steps", "chat-read-lines",
-            "chat-search-found", "chat-turn-worked")
+            "chat-search-found", "chat-turn-worked", "chat-background", "chat-background-", "chat-agents-", "chat-sub-", "chat-translate", "chat-translate-",
+            "chat-translation-head", "chat-sent-")
 
 
 def wanted(name, key):

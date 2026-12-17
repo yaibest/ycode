@@ -110,7 +110,20 @@ int LLVMFuzzerTestOneInput(const uint8_t *d, size_t n) {
             bool ex;
             int st, g;
             if (byte() % 2) ycc_term_take(m->thread, m->i3 & 7, buf, sizeof buf, &from, &ex, &st, &ack, &g);
-        } else cmodel_apply(m);
+        } else {
+            if (m->kind == EV_SUMMARY && byte() % 2) {   /* its blob: background tasks, those ended ("!"), sub-agents ("@") */
+                static const char *const heads[] = { "", "!", "@" };
+                char *b = str();
+                if (b) {
+                    char *withhead = yc_printf("%s%s", heads[byte() % 3], b);
+                    for (char *q = withhead; *q; q++) if (*q == '|') *q = byte() % 2 ? '\t' : '\n';   /* (fields and lines) */
+                    free(b);
+                    m->blob = withhead;
+                    m->nblob = strlen(withhead);
+                }
+            }
+            cmodel_apply(m);
+        }
         yc_msg_free(m);
         ui_res_frame_begin();
         for (int64_t t = 0; t < 8; t++) { cmodel_use_item(t, (int)(byte() % 8), YC_PRIO_VISIBLE); }
@@ -118,12 +131,16 @@ int LLVMFuzzerTestOneInput(const uint8_t *d, size_t n) {
         if (byte() % 4 == 0) cmodel_trim();
     }
     if (cmodel_project_count() > YCC_PROJECTS || cmodel_thread_count() > YCC_THREADS || cmodel_app()->ntoasts > YCC_TOASTS) abort();
-    check("app"); check("projects"); check("agents"); check("agentopts:mock"); check("pick"); check("browse:"); check("inbox");
+    check("settings"); check("app"); check("projects"); check("agents"); check("agentopts:mock"); check("pick"); check("browse:"); check("inbox");
     char key[64];
     for (int i = 0; i < 8; i++) {
         snprintf(key, sizeof key, "threads:%d", i); check(key);
         snprintf(key, sizeof key, "thread:%d", i); check(key);
         snprintf(key, sizeof key, "page:%d:0", i); check(key);
+        snprintf(key, sizeof key, "rows:%d:0", i); check(key);
+        snprintf(key, sizeof key, "bgout:%d:b1", i); check(key);
+        snprintf(key, sizeof key, "bgcmd:%d:b1", i); check(key);
+        snprintf(key, sizeof key, "tr:%d:1:zh-CN", i); check(key);
         for (int s = 0; s < 8; s++) { snprintf(key, sizeof key, "item:%d:%d", i, s); check(key); }
         const char *more[] = { "topts:%d:mock", "dir:%d:", "file:%d:a.c", "changes:%d:1", "wchanges:%d", "diff:%d:1:a.c", "wdiff:%d:a.c", "files:%d:a", "files:%d:", "term:%d:0" };
         for (size_t q = 0; q < sizeof more / sizeof more[0]; q++) { snprintf(key, sizeof key, more[q], i); check(key); }

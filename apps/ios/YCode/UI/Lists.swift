@@ -276,13 +276,15 @@ struct ThreadRow: View {
         if let a = t["ask"]["title"].str { parts.append(coreText(a)) }
         else if t["status"].s == "error", let e = t["error"].str { parts.append(coreText(e)) }
         else if t["status"].s == "running" || t["status"].s == "starting" { parts.append(L("mobile-status-running")) }
+        else if t["bg_agents"].int > 0 { parts.append(L("chat-agents-running", ["n": t["bg_agents"].int])) }
+        else if t["bg_tasks"].int > 0 { parts.append(L("chat-background", ["n": t["bg_tasks"].int])) }
         else { parts.append(ago(t["updated"].int)) }
         return parts.joined(separator: " · ")
     }
     /// the state's mark: the hand (waiting), turning (running), a red sign (error), a dot (done, not looked at)
     @ViewBuilder private var mark: some View {
         if !t["ask"].isNull || t["pending"].int > 0 { Image(systemName: "hand.raised.fill").font(.system(size: 12)).foregroundStyle(Theme.wait) }
-        else if t["status"].s == "running" || t["status"].s == "starting" { ProgressView().controlSize(.mini) }
+        else if t["status"].s == "running" || t["status"].s == "starting" || t["bg_tasks"].int + t["bg_agents"].int > 0 { ProgressView().controlSize(.mini) }
         else if t["status"].s == "error" { Image(systemName: "exclamationmark.circle.fill").font(.system(size: 13)).foregroundStyle(Theme.err) }
         else if t["unseen"].bool { Circle().fill(Theme.accent).frame(width: 8, height: 8) }
     }

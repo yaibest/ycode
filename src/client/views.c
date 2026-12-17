@@ -137,6 +137,12 @@ static void view_link(doc *d, val *o) {
     yyjson_mut_obj_add_int(d, v, "writes", (int64_t)vs.writes);
 }
 
+/* settings: what the core keeps changed from the defaults (its environment's: the translation's switch, its languages,
+ * its agent and model), as it sent them */
+static void view_settings(doc *d, val *o) {
+    add_json(d, o, "settings", cmodel_app()->settings);
+}
+
 static void view_app(doc *d, val *o) {
     cm_app *a = cmodel_app();
     val *l = yyjson_mut_obj_add_obj(d, o, "link");
@@ -230,6 +236,44 @@ static const char *status_name(int s) {
     }
 }
 
+/* field k (0 based) of a tab-separated line of n bytes; NULL past its fields (*len its bytes) */
+static const char *tab_field(const char *l, size_t n, int k, size_t *len) {
+    size_t at = 0;
+    for (int i = 0; i < k; i++) {
+        const char *tab = memchr(l + at, '\t', n - at);
+        if (!tab) return NULL;
+        at = (size_t)(tab - l) + 1;
+    }
+    const char *tab = memchr(l + at, '\t', n - at);
+    *len = tab ? (size_t)(tab - l) - at : n - at;
+    return l + at;
+}
+
+static long long tab_num(const char *l, size_t n, int k) {
+    size_t len = 0;
+    const char *f = tab_field(l, n, k, &len);
+    char buf[24];
+    if (!f || !len || len >= sizeof buf) return 0;
+    memcpy(buf, f, len);
+    buf[len] = 0;
+    return strtoll(buf, NULL, 10);
+}
+
+/* what of a thread works in the background now (its summary's blob): background tasks running, sub-agents running */
+static void bg_counts(const cm_thread *t, int *tasks, int *subs) {
+    *tasks = *subs = 0;
+    const char *s = t->bg;
+    size_t total = s ? strlen(s) : 0;
+    for (size_t at = 0; at < total;) {
+        const char *l = s + at, *nl = memchr(l, '\n', total - at);
+        size_t n = nl ? (size_t)(nl - l) : total - at;
+        at += n + 1;
+        if (!n || l[0] == '!') continue;
+        if (l[0] == '@') *subs += tab_num(l, n, 3) == 0;   /* (ended 0: running) */
+        else (*tasks)++;
+    }
+}
+
 static void thread_fields(doc *d, val *x, const cm_thread *t) {
     yyjson_mut_obj_add_int(d, x, "id", t->id);
     yyjson_mut_obj_add_int(d, x, "project", t->project);
@@ -256,6 +300,10 @@ static void thread_fields(doc *d, val *x, const cm_thread *t) {
     } else yyjson_mut_obj_add_null(d, x, "review");
     yyjson_mut_obj_add_bool(d, x, "auto_approve", t->auto_approve);
     yyjson_mut_obj_add_bool(d, x, "pinned", t->pinned);
+    int bgt = 0, bgs = 0;
+    bg_counts(t, &bgt, &bgs);
+    yyjson_mut_obj_add_int(d, x, "bg_tasks", bgt);   /* running in the background (the window counts them as running) */
+    yyjson_mut_obj_add_int(d, x, "bg_agents", bgs);
     yyjson_mut_obj_add_bool(d, x, "archived", t->archived);
     yyjson_mut_obj_add_int(d, x, "snooze_until", t->snooze_until);
     if (t->ask_seq > 0) {
@@ -296,7 +344,12 @@ static const char *project_name(int64_t id) {
 }
 
 static bool waits(const cm_thread *t) { return t->pending > 0 || t->ask_seq > 0; }
-static bool runs(const cm_thread *t) { return t->status == TH_RUNNING || t->status == TH_STARTING; }
+static bool runs(const cm_thread *t) {   /* (the window's row_running: its turn, or its background tasks and sub-agents) */
+    if (t->status == TH_RUNNING || t->status == TH_STARTING) return true;
+    int a = 0, b = 0;
+    bg_counts(t, &a, &b);
+    return a + b > 0;
+}
 
 /* inbox, the home page: the four groups a person acts on, as the Dock's -- waiting for them (a request), stopped on an
  * error, running, done and not looked at yet (to review) -- each counted whole and listed YCC_INBOX_GROUP at most, newest
@@ -389,6 +442,65 @@ static void view_inbox(doc *d, val *o) {
     free(ts);
 }
 
+static void add_field(doc *d, val *x, const char *name, const char *l, size_t n, int k) {
+    size_t len = 0;
+    const char *f = tab_field(l, n, k, &len);
+    add_strn(d, x, name, f ? f : "", f ? len : 0);
+}
+
+/* the summary's blob (msg.h EV_SUMMARY) as lists: the background tasks running, those just ended, the sub-agents of the
+ * current turn (with their own conversation's thread when the core made one) */
+static void add_activity(doc *d, val *o, const cm_thread *t) {
+    val *bg = yyjson_mut_obj_add_arr(d, o, "background"), *ended = yyjson_mut_obj_add_arr(d, o, "background_ended"),
+        *subs = yyjson_mut_obj_add_arr(d, o, "subagents");
+    const char *s = t->bg;
+    size_t total = s ? strlen(s) : 0;
+    for (size_t at = 0; at < total;) {
+        const char *l = s + at, *nl = memchr(l, '\n', total - at);
+        size_t n = nl ? (size_t)(nl - l) : total - at;
+        at += n + 1;
+        if (!n) continue;
+        if (l[0] == '@') {   /* "@seq \t status \t started \t ended \t steps \t tokens \t what \t step" */
+            val *x = yyjson_mut_arr_add_obj(d, subs);
+            int seq = (int)tab_num(l + 1, n - 1, 0);
+            yyjson_mut_obj_add_int(d, x, "seq", seq);
+            yyjson_mut_obj_add_int(d, x, "status", tab_num(l, n, 1));
+            yyjson_mut_obj_add_int(d, x, "started_ms", tab_num(l, n, 2));
+            yyjson_mut_obj_add_int(d, x, "ended_ms", tab_num(l, n, 3));
+            yyjson_mut_obj_add_int(d, x, "steps", tab_num(l, n, 4));
+            yyjson_mut_obj_add_int(d, x, "tokens", tab_num(l, n, 5));
+            add_field(d, x, "what", l, n, 6);
+            add_field(d, x, "step", l, n, 7);
+            int64_t child = 0;
+            for (int i = 0; i < cmodel_thread_count(); i++) {
+                const cm_thread *c = cmodel_thread_at(i);
+                if (c->parent == t->id && c->parent_seq == seq) { child = c->id; break; }
+            }
+            yyjson_mut_obj_add_int(d, x, "thread", child);
+        } else if (l[0] == '!') {   /* "!id \t kind \t what \t how \t since \t ended \t limit" */
+            val *x = yyjson_mut_arr_add_obj(d, ended);
+            add_field(d, x, "id", l + 1, n - 1, 0);
+            add_field(d, x, "kind", l, n, 1);
+            add_field(d, x, "what", l, n, 2);
+            yyjson_mut_obj_add_int(d, x, "how", tab_num(l, n, 3));
+            yyjson_mut_obj_add_int(d, x, "since_ms", tab_num(l, n, 4));
+            yyjson_mut_obj_add_int(d, x, "ended_ms", tab_num(l, n, 5));
+            yyjson_mut_obj_add_int(d, x, "limit_ms", tab_num(l, n, 6));
+        } else {   /* "id \t kind \t what \t flags \t output file \t limit \t since" */
+            val *x = yyjson_mut_arr_add_obj(d, bg);
+            add_field(d, x, "id", l, n, 0);
+            add_field(d, x, "kind", l, n, 1);
+            add_field(d, x, "what", l, n, 2);
+            size_t fl = 0, ol = 0;
+            const char *flags = tab_field(l, n, 3, &fl), *out = tab_field(l, n, 4, &ol);
+            yyjson_mut_obj_add_bool(d, x, "stoppable", flags && memchr(flags, 's', fl));
+            yyjson_mut_obj_add_bool(d, x, "output", out && ol > 0);
+            yyjson_mut_obj_add_int(d, x, "limit_ms", tab_num(l, n, 5));
+            yyjson_mut_obj_add_int(d, x, "since_ms", tab_num(l, n, 6));
+        }
+    }
+}
+
 static void view_thread(doc *d, val *o, long long id) {
     const cm_thread *t = cmodel_thread(id);
     ready = t && t->indexed;
@@ -407,6 +519,9 @@ static void view_thread(doc *d, val *o, long long id) {
     yyjson_mut_obj_add_int(d, u, "tokens", t->used_tokens);
     yyjson_mut_obj_add_int(d, u, "context", t->context);
     add_str(d, u, "cost", t->cost);
+    yyjson_mut_obj_add_int(d, o, "parent", t->parent);   /* a sub-agent's own conversation: read only */
+    yyjson_mut_obj_add_int(d, o, "parent_seq", t->parent_seq);
+    add_activity(d, o, t);
 }
 
 /* a tool item's row (client/toolrow.h): what the app draws on its line */
@@ -534,6 +649,11 @@ static void view_item(doc *d, val *o, long long id, long long seq) {
     add_str(d, o, "output", it->output);
     add_json(d, o, "detail", it->detail);
     if (it->kind == IT_TOOL || it->kind == IT_PERMISSION) add_row(d, o, it);
+    if (it->kind == IT_TOOL)   /* a sub-agent's row: its own conversation, when the core made one */
+        for (int i = 0; i < cmodel_thread_count(); i++) {
+            const cm_thread *c = cmodel_thread_at(i);
+            if (c->parent == id && c->parent_seq == (int)seq) { yyjson_mut_obj_add_int(d, o, "child", c->id); break; }
+        }
     if ((it->kind == IT_USER || it->kind == IT_STEER) && it->status > 0) yyjson_mut_obj_add_int(d, o, "secs", it->status);
 }
 
@@ -591,6 +711,9 @@ static bool res_key(const char *key, yc_rkey *k) {
     if (!strcmp(key, "pick")) { k->kind = RK_AGENTOPTS; k->path = "pick:"; return true; }
     if (key_id_rest(key, "topts", &a, &rest) && *rest) { k->kind = RK_AGENTOPTS; k->id = a; k->path = rest; return true; }   /* a thread's (its agent not running) */
     if (!strncmp(key, "browse:", 7)) { k->kind = RK_BROWSE; k->path = key + 7; return true; }
+    if (key_two_rest(key, "tr", &a, &b, &rest) && b > 0 && *rest) { k->kind = RK_TRANSLATION; k->id = a; k->n = (int)b; k->path = rest; return true; }   /* a reply's translation */
+    if (key_id_rest(key, "bgout", &a, &rest) && *rest) { k->kind = RK_BGOUT; k->id = a; k->path = rest; return true; }   /* a background task's output */
+    if (key_id_rest(key, "bgcmd", &a, &rest) && *rest) { k->kind = RK_BGCMD; k->id = a; k->path = rest; return true; }   /* ... its command whole */
     return false;
 }
 
@@ -926,6 +1049,7 @@ char *ycc_view_build(const char *key, size_t *n) {
     if (!strcmp(key, "app")) view_app(d, o);
     else if (!strcmp(key, "envs")) view_envs(d, o);
     else if (!strcmp(key, "link")) view_link(d, o);
+    else if (!strcmp(key, "settings")) view_settings(d, o);
     else if (!strcmp(key, "projects")) view_projects(d, o);
     else if (!strcmp(key, "agents")) { ready = cmodel_app()->agents != NULL; add_json(d, o, "agents", cmodel_app()->agents); }
     else if (!strcmp(key, "inbox")) view_inbox(d, o);
@@ -950,6 +1074,22 @@ char *ycc_view_build(const char *key, size_t *n) {
             break;
         }
         case RK_BROWSE: view_browse(d, o, &k); break;
+        case RK_TRANSLATION: {   /* {state (none, waiting, running, done, failed), text, error, cut, agent, model} as the core keeps it */
+            const ui_res *r = res_state(d, o, &k);
+            yyjson_mut_obj_add_int(d, o, "thread", k.id);
+            yyjson_mut_obj_add_int(d, o, "seq", k.n);
+            add_str(d, o, "lang", k.path);
+            add_json(d, o, "tr", r ? r->blob : NULL);
+            break;
+        }
+        case RK_BGOUT:   /* the end of a background task's output (YC_BGOUT_TAIL bytes, from a whole line), asked again each second */
+        case RK_BGCMD: {   /* its command whole as its agent started it */
+            const ui_res *r = res_state(d, o, &k);
+            yyjson_mut_obj_add_int(d, o, "thread", k.id);
+            add_str(d, o, "task", k.path);
+            add_strn(d, o, "text", r ? r->blob : NULL, r ? r->n : 0);
+            break;
+        }
         default: break;
         }
     } else yyjson_mut_obj_add_str(d, o, "error", "ycc-view-unknown");
@@ -978,6 +1118,13 @@ uint64_t ycc_view_use(const char *key) {
     else if (key_nums(key, "item", 2, &a, &b)) cmodel_use_item(a, (int)b, YC_PRIO_VISIBLE);
     else if (res_key(key, &k)) {
         const ui_res *r = ui_res_use(k, YC_PRIO_VISIBLE);
+        /* a background task's output grows: asked again each second while it shows (the window's rule; api.c builds a
+         * frame each second while one is used) */
+        if (k.kind == RK_BGOUT && r->state == RS_READY && !r->refreshing) {
+            static double last;
+            double now = yc_now();
+            if (now - last >= 1.0) { last = now; ui_res_refresh(r->key); }
+        }
         /* the signature: the version, the state and refreshing (an error or a refresh is a change to show too) */
         return (r->ver << 8) ^ ((uint64_t)r->state << 2) ^ ((uint64_t)(r->refreshing || r->retrying) << 1) ^ 1u;
     }

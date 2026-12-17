@@ -575,6 +575,97 @@ static void test_vcache(const char *dir) {
     ycc_vcache_close();
 }
 
+/* sub-agents and background tasks (EV_SUMMARY's blob): the three lists in the thread's view, the sub-agent's own
+ * conversation found by its row, the thread counted running while only they run, a task stopped */
+static void test_activity(void) {
+    cmodel_reset();
+    cmodel_res_kinds();
+    yc_msg *m = ev(EV_PROJECT);
+    m->project = 1; m->s1 = yc_strdup("demo"); m->s2 = yc_strdup("/p/demo");
+    apply(m);
+    m = ev(EV_THREAD);
+    m->thread = 40; m->project = 1; m->s1 = yc_strdup("main"); m->s2 = yc_strdup("mock-claude"); m->i2 = 100;
+    apply(m);
+    m = ev(EV_THREAD);   /* the sub-agent of row 5: not listed, found from it */
+    m->thread = 41; m->project = 1; m->s1 = yc_strdup("look around"); m->s2 = yc_strdup("mock-claude"); m->ver = 40; m->seq = 5;
+    apply(m);
+    const char *blob = "b1\tbash\tsleep 120\ts\t/tmp/out\t600000\t1700000000000\n"
+                       "!b0\tbash\tmake\t1\t1699999990000\t1700000001000\t0\n"
+                       "@5\t1\t1700000000500\t0\t3\t1200\tlook around\tRead a.c\n";
+    m = ev(EV_SUMMARY);
+    m->thread = 40; m->blob = yc_strdup(blob); m->nblob = strlen(blob);
+    apply(m);
+    yyjson_doc *d = view("thread:40");
+    yyjson_val *o = yyjson_doc_get_root(d);
+    yyjson_val *bg = yyjson_arr_get(yyjson_obj_get(o, "background"), 0), *en = yyjson_arr_get(yyjson_obj_get(o, "background_ended"), 0),
+               *sub = yyjson_arr_get(yyjson_obj_get(o, "subagents"), 0);
+    CHECK(bg && !strcmp(yyjson_get_str(yyjson_obj_get(bg, "id")), "b1") && !strcmp(yyjson_get_str(yyjson_obj_get(bg, "what")), "sleep 120")
+          && yyjson_get_bool(yyjson_obj_get(bg, "stoppable")) && yyjson_get_bool(yyjson_obj_get(bg, "output"))
+          && yyjson_get_int(yyjson_obj_get(bg, "limit_ms")) == 600000 && yyjson_get_sint(yyjson_obj_get(bg, "since_ms")) == 1700000000000);
+    CHECK(en && !strcmp(yyjson_get_str(yyjson_obj_get(en, "id")), "b0") && yyjson_get_int(yyjson_obj_get(en, "how")) == 1
+          && yyjson_get_sint(yyjson_obj_get(en, "ended_ms")) == 1700000001000);
+    CHECK(sub && yyjson_get_int(yyjson_obj_get(sub, "seq")) == 5 && yyjson_get_int(yyjson_obj_get(sub, "thread")) == 41
+          && yyjson_get_int(yyjson_obj_get(sub, "steps")) == 3 && yyjson_get_int(yyjson_obj_get(sub, "tokens")) == 1200
+          && !strcmp(yyjson_get_str(yyjson_obj_get(sub, "step")), "Read a.c"));
+    CHECK(yyjson_get_int(yyjson_obj_get(o, "bg_tasks")) == 1 && yyjson_get_int(yyjson_obj_get(o, "bg_agents")) == 1);
+    yyjson_doc_free(d);
+    d = view("thread:41");   /* the sub-agent's own: its parent and row */
+    CHECK(yyjson_get_int(yyjson_obj_get(yyjson_doc_get_root(d), "parent")) == 40 && yyjson_get_int(yyjson_obj_get(yyjson_doc_get_root(d), "parent_seq")) == 5);
+    yyjson_doc_free(d);
+    d = view("inbox");   /* idle, but its background works: running, as the window counts it; the sub-agent's own not listed */
+    o = yyjson_doc_get_root(d);
+    CHECK(yyjson_get_int(yyjson_obj_get(o, "count_running")) == 1 && yyjson_arr_size(yyjson_obj_get(o, "running")) == 1
+          && yyjson_get_int(yyjson_obj_get(yyjson_arr_get(yyjson_obj_get(o, "running"), 0), "id")) == 40);
+    yyjson_doc_free(d);
+    /* a long line, a broken one, nothing but separators: no harm */
+    const char *odd = "\n\n@\t\t\n!\nx\n@99999999999999999999999\n";
+    m = ev(EV_SUMMARY);
+    m->thread = 40; m->blob = yc_strdup(odd); m->nblob = strlen(odd);
+    apply(m);
+    d = view("thread:40");
+    CHECK(d && yyjson_arr_size(yyjson_obj_get(yyjson_doc_get_root(d), "subagents")) == 2);
+    yyjson_doc_free(d);
+    ycc_op op;
+    CHECK(!parse("{\"op\":\"bg_stop\",\"thread\":40,\"id\":\"b1\"}", &op) && op.msg->kind == CMD_BG_STOP && op.msg->thread == 40 && !strcmp(op.msg->s1, "b1"));
+    ycc_op_free(&op);
+    CHECK(parse("{\"op\":\"bg_stop\",\"thread\":40}", &op));
+}
+
+/* translation: a reply's started and stopped, a failed send's retried or sent as written, a setting set; the settings the
+ * core sent come out as they came */
+static void test_translate(void) {
+    ycc_op op;
+    CHECK(!parse("{\"op\":\"translate\",\"thread\":7,\"seq\":12,\"lang\":\"zh-CN\"}", &op) && op.msg->kind == CMD_TRANSLATE
+          && op.msg->thread == 7 && op.msg->seq == 12 && !strcmp(op.msg->s1, "zh-CN") && op.msg->i1 == YC_TRANSLATE_START);
+    ycc_op_free(&op);
+    CHECK(!parse("{\"op\":\"translate\",\"thread\":7,\"seq\":12,\"lang\":\"zh-CN\",\"stop\":true}", &op) && op.msg->i1 == YC_TRANSLATE_STOP);
+    ycc_op_free(&op);
+    CHECK(parse("{\"op\":\"translate\",\"thread\":7,\"seq\":12}", &op));
+    CHECK(!parse("{\"op\":\"send_retry\",\"thread\":7,\"seq\":3}", &op) && op.msg->kind == CMD_TRANSLATE && op.msg->i1 == YC_TRANSLATE_SEND_RETRY);
+    ycc_op_free(&op);
+    CHECK(!parse("{\"op\":\"send_original\",\"thread\":7,\"seq\":3}", &op) && op.msg->i1 == YC_TRANSLATE_SEND_ORIGINAL);
+    ycc_op_free(&op);
+    CHECK(!parse("{\"op\":\"setting_set\",\"key\":\"translation.send\",\"value\":true}", &op) && op.msg->kind == CMD_SETTINGS_SET
+          && !strcmp(op.msg->s1, "translation.send") && !strcmp(op.msg->s2, "true") && op.msg->seq > 0);
+    ycc_op_free(&op);
+    CHECK(!parse("{\"op\":\"setting_set\",\"key\":\"translation.sendLanguage\",\"value\":null}", &op) && !op.msg->s2);
+    ycc_op_free(&op);
+    CHECK(parse("{\"op\":\"setting_set\",\"key\":\"translation.send\"}", &op));
+    cmodel_reset();
+    yc_msg *m = ev(EV_SETTINGS);
+    m->s1 = yc_strdup("{\"translation.send\":true,\"translation.language\":\"ja\"}");
+    apply(m);
+    yyjson_doc *d = view("settings");
+    yyjson_val *s = yyjson_obj_get(yyjson_doc_get_root(d), "settings");
+    CHECK(yyjson_get_bool(yyjson_obj_get(s, "translation.send")) && !strcmp(yyjson_get_str(yyjson_obj_get(s, "translation.language")), "ja"));
+    yyjson_doc_free(d);
+    d = view("tr:7:12:zh-CN");   /* (no data yet: loading, its key's parts) */
+    yyjson_val *o = yyjson_doc_get_root(d);
+    CHECK(!strcmp(yyjson_get_str(yyjson_obj_get(o, "state")), "loading") && yyjson_get_int(yyjson_obj_get(o, "seq")) == 12
+          && !strcmp(yyjson_get_str(yyjson_obj_get(o, "lang")), "zh-CN"));
+    yyjson_doc_free(d);
+}
+
 int main(int argc, char **argv) {
     (void)argc; (void)argv;
     char dir[512];
@@ -589,6 +680,8 @@ int main(int argc, char **argv) {
     test_highlight();
     test_toolrow();
     test_runs();
+    test_activity();
+    test_translate();
     test_vcache(dir);
     char rm[600];
     yc_snprintf(rm, sizeof rm, "rm -rf '%s'", dir);

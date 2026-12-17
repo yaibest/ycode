@@ -46,7 +46,7 @@ enum Route: Hashable {
 
     func open(_ r: Route) { if tab == 1 { projects.append(r) } else { tab = 0; threads.append(r) } }
 
-    func phase(_ p: ScenePhase) {
+    @MainActor func phase(_ p: ScenePhase) {   // (Client is the main actor's)
         Client.shared.cmd(["op": "foreground", "on": p == .active])   // (a link down tries now, and each 15 s while looked at)
         if p == .background { left = Date() }
         if p == .active, let l = left, Date().timeIntervalSince(l) > 30 * 60 { tab = 0; threads = []; projects = [] }
