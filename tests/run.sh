@@ -155,6 +155,11 @@ for g in "$GDIR"/g*.sh; do wanted "$g" && head -1 "$g" | grep -q serial && run_g
 wait "$unit_pid"
 if [ "$(cat "$WORK/unit.rc" 2>/dev/null)" = 0 ] && grep -q "^unit: .* 0 failed$" "$WORK/unit.out"; then echo "ok    unit tests"
 else echo "FAIL  unit tests (the whole output in tmp/logs/fail-unit.txt)"; grep "FAIL\|^unit:" "$WORK/unit.out" | head -5; cp "$WORK/unit.out" "$ROOT/tmp/logs/fail-unit.txt"; fail=1; fi
+# the phone apps' library (plan 17, docs/mobile.md): its own unit tests, no host (built where libnpf is: not Windows)
+CU="$(dirname "$BIN")/ycode_client_unit"
+if [ ! -x "$CU" ]; then echo "skip  client unit tests (ycode_client_unit not built)"
+elif out=$("$CU" 2>&1) && grep -q "^client unit: .* 0 failed$" <<<"$out" && ! grep -q "Sanitizer" <<<"$out"; then echo "ok    client unit tests"
+else echo "FAIL  client unit tests"; grep "FAIL\|^client unit:\|Sanitizer" <<<"$out" | head -5; fail=1; fi
 for g in "$GDIR"/g*.sh; do
     wanted "$g" || continue
     [ "$(cat "$g.rc" 2>/dev/null)" = 0 ] || fail=1
@@ -2871,6 +2876,15 @@ else
     if grep -q "selftest: envswitch local_tab=1 remote_tab=1 home_kept=1 settings_kept=1" <<<"$LAST" && grep -q "selftest: envswitch npf_upload=1" <<<"$LAST" && grep -q "connected remote by npf" "$NP/data/core.log" && grep -q "upload [0-9]* waited for" "$NP/data/core.log" && grep -q "upload 2: nothing of it for 20 s" "$NP/data/core.log" && grep -q "selftest: envswitch upload_timeout toast=[^-]" <<<"$LAST"
     then echo "ok    remote: a direct environment through libnpf (the host's helper, the main channel, a large command uploaded on the bulk one, one that never came given up on)"
     else echo "FAIL  remote: direct environment"; grep "envswitch" <<<"$LAST" | head -3; tail -3 "$NP/data/remote-host.log"; fail=1; fi
+    # plan 17 step 2: the phone apps' library through include/ycode_client.h only, to the same host: connect, projects, a
+    # new thread, its permission answered, the streamed answer read item by item, a slow turn stopped, closed and opened again
+    CC="$(dirname "$BIN")/ycode_clientcheck"
+    if [ -x "$CC" ]; then
+        out=$(cd "$WORK" && "$CC" 127.0.0.1 "$PORT" "$KEY" "$NP/clientdata" 2>&1)
+        if grep -q "^clientcheck: all ok" <<<"$out" && ! grep -q "Sanitizer" <<<"$out"
+        then echo "ok    remote: the phone apps' library (connect, a thread, permission, the answer, stop, reopen)"
+        else echo "FAIL  remote: the phone apps' library"; grep "clientcheck\|Sanitizer" <<<"$out" | tail -4; fail=1; fi
+    else echo "skip  remote: the phone apps' library (ycode_clientcheck not built)"; fi
     H1=$(grep -c "listening for direct" "$NP/data/remote-host.log")
     HP=$(pgrep -f -n "$BIN --remote-host")
     [ -n "$HP" ] && kill -9 "$HP"

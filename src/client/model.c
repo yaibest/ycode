@@ -1,0 +1,571 @@
+#include "client/model.h"
+#include "client/res.h"
+#include "proto/items.h"
+#include "proto/link.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static cm_project *projects[YCC_PROJECTS];
+static int nprojects;
+static cm_thread *threads[YCC_THREADS];
+static int nthreads;
+static cm_app app;
+static cm_stats st;
+static unsigned long tick = 1;   /* cmodel_trim's: items used since the last trim keep their content */
+
+/* per item, beside cm_item: the tick it was last used in (the public struct stays what views read) */
+typedef struct { unsigned long used; } item_use;
+typedef struct { cm_thread *t; item_use *use; int stale_page; uint64_t stale_ver; } thread_x;
+static thread_x xs[YCC_THREADS];   /* parallel to threads[] */
+
+static char dirty[YCC_DIRTY][YCC_KEY];
+static int ndirty;
+static bool all_dirty;
+
+void cmodel_dirty(const char *key) {
+    if (all_dirty) return;
+    for (int i = 0; i < ndirty; i++) if (!strcmp(dirty[i], key)) return;
+    if (ndirty == YCC_DIRTY) { all_dirty = true; st.dirty_overflows++; return; }
+    yc_snprintf(dirty[ndirty++], YCC_KEY, "%s", key);
+}
+
+static void dirtyf(const char *fmt, long long a, long long b) {
+    char k[YCC_KEY];
+    yc_snprintf(k, sizeof k, fmt, a, b);
+    cmodel_dirty(k);
+}
+
+/* exact, or an entry "prefix*" */
+bool cmodel_is_dirty(const char *key) {
+    if (all_dirty) return true;
+    for (int i = 0; i < ndirty; i++) {
+        size_t n = strlen(dirty[i]);
+        if (n && dirty[i][n - 1] == '*' ? !strncmp(dirty[i], key, n - 1) : !strcmp(dirty[i], key)) return true;
+    }
+    return false;
+}
+
+void cmodel_dirty_clear(void) { ndirty = 0; all_dirty = false; }
+
+static void item_unload(cm_item *it) {
+    yc_buf_free(&it->text);
+    free(it->title); free(it->input); free(it->output); free(it->detail);
+    it->title = it->input = it->output = it->detail = NULL;
+    it->loaded = false;
+}
+
+static void items_free(cm_thread *t, thread_x *x) {
+    for (int i = 0; i < t->nitems; i++) item_unload(&t->items[i]);
+    free(t->items);
+    free(x->use);
+    t->items = NULL;
+    x->use = NULL;
+    t->nitems = 0;
+    t->indexed = false;
+}
+
+static void thread_free(int i) {
+    cm_thread *t = threads[i];
+    items_free(t, &xs[i]);
+    free(t->title); free(t->agent); free(t->branch); free(t->worktree); free(t->error);
+    free(t->ask_title); free(t->ask_options); free(t->ask_detail); free(t->configs); free(t->cost); free(t->queue);
+    free(t);
+}
+
+static void project_free(cm_project *p) { free(p->name); free(p->path); free(p->tile); free(p); }
+
+void cmodel_reset(void) {
+    for (int i = 0; i < nprojects; i++) project_free(projects[i]);
+    for (int i = 0; i < nthreads; i++) thread_free(i);
+    nprojects = nthreads = 0;
+    memset(xs, 0, sizeof xs);
+    free(app.hello);
+    free(app.agents);
+    for (int i = 0; i < app.ntoasts; i++) free(app.toasts[i].text);
+    for (int i = 0; i < app.nattached; i++) { free(app.attached[i].path); free(app.attached[i].why); }
+    int link = app.link;
+    memset(&app, 0, sizeof app);
+    app.link = link;
+    all_dirty = true;
+}
+
+int cmodel_project_count(void) { return nprojects; }
+const cm_project *cmodel_project_at(int i) { return i >= 0 && i < nprojects ? projects[i] : NULL; }
+int cmodel_thread_count(void) { return nthreads; }
+const cm_thread *cmodel_thread_at(int i) { return i >= 0 && i < nthreads ? threads[i] : NULL; }
+cm_app *cmodel_app(void) { return &app; }
+
+static int project_index(int64_t id) {
+    for (int i = 0; i < nprojects; i++) if (projects[i]->id == id) return i;
+    return -1;
+}
+
+static int thread_index(int64_t id) {
+    for (int i = 0; i < nthreads; i++) if (threads[i]->id == id) return i;
+    return -1;
+}
+
+const cm_thread *cmodel_thread(int64_t id) { int i = thread_index(id); return i < 0 ? NULL : threads[i]; }
+
+static cm_thread *thread_get(int64_t id, bool make) {
+    int i = thread_index(id);
+    if (i >= 0) return threads[i];
+    if (!make || id <= 0) return NULL;
+    if (nthreads == YCC_THREADS) { st.threads_dropped++; return NULL; }
+    cm_thread *t = calloc(1, sizeof *t);
+    if (!t) abort();
+    t->id = id;
+    xs[nthreads] = (thread_x){ t, NULL, -1, 0 };
+    threads[nthreads++] = t;
+    return t;
+}
+
+static thread_x *xof(const cm_thread *t) {
+    for (int i = 0; i < nthreads; i++) if (threads[i] == t) return &xs[i];
+    return NULL;
+}
+
+int cmodel_item_index(const cm_thread *t, int seq) {
+    if (!t || !t->indexed) return -1;
+    int lo = 0, hi = t->nitems - 1;   /* seq order */
+    while (lo <= hi) {
+        int mid = (lo + hi) / 2;
+        if (t->items[mid].seq == seq) return mid;
+        if (t->items[mid].seq < seq) lo = mid + 1; else hi = mid - 1;
+    }
+    return -1;
+}
+
+const cm_item *cmodel_item(const cm_thread *t, int seq) { int i = cmodel_item_index(t, seq); return i < 0 ? NULL : &t->items[i]; }
+
+static void dirty_thread(const cm_thread *t) {
+    dirtyf("thread:%lld", (long long)t->id, 0);
+    dirtyf("threads:%lld", (long long)t->project, 0);
+}
+
+static void loaded_count(void) {
+    unsigned long n = 0;
+    for (int i = 0; i < nthreads; i++) for (int k = 0; k < threads[i]->nitems; k++) n += threads[i]->items[k].loaded;
+    if (n > st.items_loaded_peak) st.items_loaded_peak = n;
+}
+
+/* an item by seq in a thread's index; make: one past the end added (a new item). NULL: not indexed, or not there */
+static cm_item *item_at(cm_thread *t, int seq, bool make, int *index) {
+    int i = cmodel_item_index(t, seq);
+    if (i >= 0 || !make || !t->indexed) { if (index) *index = i; return i < 0 ? NULL : &t->items[i]; }
+    thread_x *x = xof(t);
+    int at = t->nitems;
+    while (at > 0 && t->items[at - 1].seq > seq) at--;
+    cm_item *items = realloc(t->items, (size_t)(t->nitems + 1) * sizeof *items);
+    item_use *use = realloc(x->use, (size_t)(t->nitems + 1) * sizeof *use);
+    if (!items || !use) abort();
+    memmove(&items[at + 1], &items[at], (size_t)(t->nitems - at) * sizeof *items);
+    memmove(&use[at + 1], &use[at], (size_t)(t->nitems - at) * sizeof *use);
+    memset(&items[at], 0, sizeof *items);
+    use[at].used = tick;
+    items[at].seq = seq;
+    t->items = items;
+    x->use = use;
+    t->nitems++;
+    if (index) *index = at;
+    dirtyf("page:%lld:*", (long long)t->id, 0);   /* the entries after it moved */
+    return &items[at];
+}
+
+/* ---- the resources ---- */
+
+/* RK_ITEMS: the index. Items still there keep their content unless the entry is newer */
+static void items_changed(const ui_res *r) {
+    int ti = thread_index(r->key.id);
+    if (ti < 0) return;
+    cm_thread *t = threads[ti];
+    thread_x *x = &xs[ti];
+    int n = yc_index_count(r->n);
+    cm_item *items = calloc((size_t)(n ? n : 1), sizeof *items);
+    item_use *use = calloc((size_t)(n ? n : 1), sizeof *use);
+    if (!items || !use) abort();
+    int j = 0;
+    for (int i = 0; i < n; i++) {
+        yc_index_entry e;
+        yc_index_get(r->blob, r->n, i, &e);
+        cm_item *it = &items[i];
+        while (j < t->nitems && t->items[j].seq < e.seq) item_unload(&t->items[j++]);
+        if (j < t->nitems && t->items[j].seq == e.seq) {
+            cm_item *old = &t->items[j];
+            use[i] = x->use[j];
+            j++;
+            if (old->loaded && old->ver >= e.ver) { *it = *old; continue; }
+            item_unload(old);
+        }
+        it->seq = e.seq;
+        it->kind = e.kind;
+        it->status = e.status;
+        it->resolved = e.resolved;
+        it->ver = e.ver;
+        it->text_len = e.text_len;
+        it->lines = e.lines;
+        it->out_full = e.out_full;
+    }
+    while (j < t->nitems) item_unload(&t->items[j++]);
+    free(t->items);
+    free(x->use);
+    t->items = items;
+    x->use = use;
+    t->nitems = n;
+    t->indexed = true;
+    dirtyf("thread:%lld", (long long)t->id, 0);
+    dirtyf("page:%lld:*", (long long)t->id, 0);
+    dirtyf("item:%lld:*", (long long)t->id, 0);
+}
+
+static void items_dropped(const ui_res *r) {
+    int ti = thread_index(r->key.id);
+    if (ti < 0) return;
+    items_free(threads[ti], &xs[ti]);
+    dirtyf("thread:%lld", (long long)r->key.id, 0);
+}
+
+typedef struct { yc_page_item *it; int n; } page;
+
+static void *page_decode(const ui_res *r) {
+    page *pg = calloc(1, sizeof *pg);
+    if (!pg) abort();
+    pg->it = calloc(YC_PAGE_ITEMS, sizeof *pg->it);
+    if (!pg->it) abort();
+    size_t at = 0;
+    while (pg->n < YC_PAGE_ITEMS && yc_page_next(r->blob, r->n, &at, &pg->it[pg->n])) pg->n++;
+    return pg;
+}
+
+static void page_free(void *data) {
+    page *pg = data;
+    free(pg->it);
+    free(pg);
+}
+
+/* a page's items into the thread's where theirs is not newer; true: one is older than what is known (ask again) */
+static bool page_fill(cm_thread *t, int p, const page *pg) {
+    bool stale = false;
+    for (int k = 0; k < pg->n; k++) {
+        int i = p * YC_PAGE_ITEMS + k;
+        if (i >= t->nitems) break;
+        cm_item *it = &t->items[i];
+        const yc_page_item *q = &pg->it[k];
+        if (it->seq != q->e.seq) { stale = true; continue; }
+        if (it->loaded && it->ver >= q->e.ver) continue;
+        if (q->e.ver < it->ver) { stale = true; continue; }
+        item_unload(it);
+        yc_buf_append(&it->text, q->text ? q->text : "", q->text ? q->text_n : 0);
+        it->title = yc_strdup(q->title);
+        it->input = yc_strdup(q->input);
+        it->output = yc_strdup(q->output);
+        it->detail = yc_strdup(q->detail);
+        it->kind = q->e.kind;
+        it->status = q->e.status;
+        it->resolved = q->e.resolved;
+        it->ver = q->e.ver;
+        it->text_len = (uint32_t)it->text.len;
+        it->lines = q->e.lines;
+        it->out_full = q->e.out_full;
+        it->loaded = true;
+        dirtyf("item:%lld:%lld", (long long)t->id, it->seq);
+    }
+    return stale;
+}
+
+static void page_changed(const ui_res *r) {
+    int ti = thread_index(r->key.id);
+    if (ti >= 0 && r->data && threads[ti]->indexed) page_fill(threads[ti], r->key.n, r->data);
+    loaded_count();
+}
+
+static void agents_changed(const ui_res *r) {
+    free(app.agents);
+    app.agents = r->blob ? yc_strndup(r->blob, r->n) : NULL;
+    cmodel_dirty("agents");
+}
+
+void cmodel_res_kinds(void) {
+    ui_res_kind_set(RK_ITEMS, &(ui_res_kind){ .changed = items_changed, .dropped = items_dropped });
+    ui_res_kind_set(RK_PAGE, &(ui_res_kind){ .decode = page_decode, .free_data = page_free, .changed = page_changed });
+    ui_res_kind_set(RK_AGENTS, &(ui_res_kind){ .changed = agents_changed });
+}
+
+void cmodel_use_thread(int64_t id, int prio) {
+    if (thread_index(id) >= 0) ui_res_use(ui_rkey(RK_ITEMS, id), prio);
+}
+
+void cmodel_use_agents(int prio) {
+    const ui_res *r = ui_res_use(ui_rkey(RK_AGENTS, 0), prio);
+    if (r->state == RS_READY && !app.agents && r->blob) agents_changed(r);
+}
+
+void cmodel_use_page(int64_t id, int p, int prio) {
+    int ti = thread_index(id);
+    if (ti < 0) return;
+    cm_thread *t = threads[ti];
+    thread_x *x = &xs[ti];
+    ui_res_use(ui_rkey(RK_ITEMS, id), prio);
+    if (!t->indexed || p < 0 || p * YC_PAGE_ITEMS >= t->nitems) return;
+    bool missing = false;
+    for (int i = p * YC_PAGE_ITEMS; i < (p + 1) * YC_PAGE_ITEMS && i < t->nitems; i++) {
+        x->use[i].used = tick;
+        missing |= !t->items[i].loaded;
+    }
+    const ui_res *r = ui_res_use((yc_rkey){ RK_PAGE, id, p, NULL }, prio);
+    if (!missing || !r->data || !page_fill(t, p, r->data) || r->refreshing) return;
+    /* older than the index: asked again once; the same version back means the index does not fit: it comes again */
+    if (x->stale_page == p && x->stale_ver == r->ver && x->stale_ver) {
+        x->stale_page = -1;
+        x->stale_ver = 0;
+        ui_res_resync(ui_rkey(RK_ITEMS, id));
+        return;
+    }
+    x->stale_page = p;
+    x->stale_ver = r->ver;
+    ui_res_refresh(r->key);
+}
+
+void cmodel_use_item(int64_t id, int seq, int prio) {
+    const cm_thread *t = cmodel_thread(id);
+    if (!t) return;
+    int i = cmodel_item_index(t, seq);
+    if (i < 0) { ui_res_use(ui_rkey(RK_ITEMS, id), prio); return; }   /* (the index first) */
+    cmodel_use_page(id, i / YC_PAGE_ITEMS, prio);
+}
+
+/* the content of items not used since the last trim goes (its page's copy stays in res' cache, within its budget) */
+void cmodel_trim(void) {
+    for (int ti = 0; ti < nthreads; ti++) {
+        cm_thread *t = threads[ti];
+        for (int i = 0; i < t->nitems; i++)
+            if (t->items[i].loaded && xs[ti].use[i].used < tick) { item_unload(&t->items[i]); }
+    }
+    tick++;
+}
+
+/* ---- the events ---- */
+
+static void toast(const char *text, int tone) {
+    if (app.ntoasts == YCC_TOASTS) { free(app.toasts[0].text); memmove(&app.toasts[0], &app.toasts[1], (YCC_TOASTS - 1) * sizeof app.toasts[0]); app.ntoasts--; }
+    cm_toast *x = &app.toasts[app.ntoasts++];
+    x->id = ++app.toast_next;
+    x->tone = tone;
+    x->text = yc_strdup(text ? text : "");
+    cmodel_dirty("app");
+}
+
+void cmodel_apply(const yc_msg *m) {
+    st.events++;
+    switch (m->kind) {
+    case EV_PROJECT: {
+        int i = project_index(m->project);
+        cm_project *p;
+        if (i >= 0) p = projects[i];
+        else {
+            if (nprojects == YCC_PROJECTS || m->project <= 0) { st.projects_dropped++; break; }
+            p = calloc(1, sizeof *p);
+            if (!p) abort();
+            p->id = m->project;
+            projects[nprojects++] = p;
+        }
+        yc_replace(&p->name, m->s1);
+        yc_replace(&p->path, m->s2);
+        yc_replace(&p->tile, m->s3);
+        p->root = m->i1;
+        p->order = m->i3;
+        cmodel_dirty("projects");
+        break;
+    }
+    case EV_PROJECT_GONE: {
+        int i = project_index(m->project);
+        if (i < 0) break;
+        project_free(projects[i]);
+        memmove(&projects[i], &projects[i + 1], (size_t)(nprojects - i - 1) * sizeof projects[0]);
+        nprojects--;
+        cmodel_dirty("projects");
+        dirtyf("threads:%lld", (long long)m->project, 0);
+        break;
+    }
+    case EV_PROJECT_SUMMARY: {
+        int i = project_index(m->project);
+        if (i < 0) break;
+        cm_project *p = projects[i];
+        p->running = m->i1;
+        p->waiting = m->i2;
+        p->review = m->i3;
+        p->errors = m->seq;
+        cmodel_dirty("projects");
+        break;
+    }
+    case EV_THREAD: {
+        cm_thread *t = thread_get(m->thread, true);
+        if (!t) break;
+        if (t->project && t->project != m->project) dirtyf("threads:%lld", (long long)t->project, 0);
+        t->project = m->project;
+        yc_replace(&t->title, m->s1);
+        yc_replace(&t->agent, m->s2);
+        yc_replace(&t->branch, m->s3);
+        yc_replace(&t->worktree, m->s4);
+        t->status = m->i1;
+        t->saved = (uint32_t)m->i2;
+        t->root = m->i3;
+        t->parent = (int64_t)m->ver;
+        dirty_thread(t);
+        break;
+    }
+    case EV_THREAD_GONE: {
+        int i = thread_index(m->thread);
+        if (i < 0) break;
+        dirty_thread(threads[i]);
+        dirtyf("page:%lld:*", (long long)m->thread, 0);
+        dirtyf("item:%lld:*", (long long)m->thread, 0);
+        thread_free(i);
+        memmove(&threads[i], &threads[i + 1], (size_t)(nthreads - i - 1) * sizeof threads[0]);
+        memmove(&xs[i], &xs[i + 1], (size_t)(nthreads - i - 1) * sizeof xs[0]);
+        nthreads--;
+        memset(&xs[nthreads], 0, sizeof xs[0]);
+        break;
+    }
+    case EV_STATUS: {
+        cm_thread *t = thread_get(m->thread, false);
+        if (!t) break;
+        t->status = m->i1;
+        yc_replace(&t->error, m->s1);
+        t->force_stop = m->i2 != 0;
+        dirty_thread(t);
+        break;
+    }
+    case EV_SUMMARY: {
+        cm_thread *t = thread_get(m->thread, false);
+        if (!t) break;
+        t->pending = m->i1;
+        t->item_count = m->i2;
+        t->turns = m->i3;
+        t->started_ms = m->ver;
+        t->unseen = (m->base & YC_SUMMARY_UNSEEN) != 0;
+        t->auto_approve = (m->base & YC_SUMMARY_AUTO) != 0;
+        t->ask_seq = m->seq;
+        yc_replace(&t->ask_title, m->s1);
+        yc_replace(&t->ask_options, m->s2);
+        yc_replace(&t->ask_detail, m->s3);
+        dirty_thread(t);
+        break;
+    }
+    case EV_MARKS: {
+        cm_thread *t = thread_get(m->thread, false);
+        if (!t) break;
+        t->pinned = m->i1 != 0;
+        t->archived = m->i2 != 0;
+        t->snooze_until = (int64_t)m->ver;
+        dirty_thread(t);
+        break;
+    }
+    case EV_CONFIG: {
+        cm_thread *t = thread_get(m->thread, false);
+        if (!t) break;
+        yc_replace(&t->configs, m->s1);
+        dirtyf("thread:%lld", (long long)t->id, 0);
+        break;
+    }
+    case EV_USAGE: {
+        cm_thread *t = thread_get(m->thread, false);
+        if (!t) break;
+        t->used_tokens = m->i1;
+        t->context = m->i2;
+        yc_replace(&t->cost, m->s1);
+        dirtyf("thread:%lld", (long long)t->id, 0);
+        break;
+    }
+    case EV_QUEUE: {
+        cm_thread *t = thread_get(m->thread, false);
+        if (!t) break;
+        yc_replace(&t->queue, m->s1);
+        t->queue_held = m->i1 != 0;
+        dirtyf("thread:%lld", (long long)t->id, 0);
+        break;
+    }
+    case EV_ITEM: {
+        cm_thread *t = thread_get(m->thread, false);
+        int at = -1;
+        cm_item *it = t ? item_at(t, m->seq, true, &at) : NULL;
+        if (!it) break;
+        bool entry = it->kind != m->i1 || it->status != m->i2 || it->resolved != m->i3 || !it->ver;
+        item_unload(it);
+        it->kind = m->i1;
+        it->status = m->i2;
+        it->resolved = m->i3;
+        yc_buf_puts(&it->text, m->s1 ? m->s1 : "");
+        it->title = yc_strdup(m->s2);
+        it->input = yc_strdup(m->s3);
+        it->output = yc_strdup(m->s4);
+        it->detail = m->blob && m->nblob ? yc_strndup(m->blob, m->nblob) : NULL;
+        it->out_full = (uint32_t)m->base;
+        it->ver = m->ver;
+        it->text_len = (uint32_t)it->text.len;
+        it->lines = yc_count_lines(it->text.p, it->text.len);
+        it->loaded = true;
+        xof(t)->use[at].used = tick;
+        ui_res_note_ver(ui_rkey(RK_ITEMS, t->id), m->ver);
+        dirtyf("item:%lld:%lld", (long long)t->id, m->seq);
+        if (entry) dirtyf("page:%lld:%lld", (long long)t->id, at / YC_PAGE_ITEMS);
+        dirtyf("thread:%lld", (long long)t->id, 0);
+        loaded_count();
+        break;
+    }
+    case EV_APPEND: {
+        cm_thread *t = thread_get(m->thread, false);
+        cm_item *it = t ? item_at(t, m->seq, false, NULL) : NULL;
+        if (it && m->s1) {
+            size_t n = strlen(m->s1);
+            if (it->loaded) yc_buf_append(&it->text, m->s1, n);
+            it->text_len += (uint32_t)n;
+            it->lines += yc_count_lines(m->s1, n);
+            it->ver = m->ver;
+            dirtyf("item:%lld:%lld", (long long)t->id, m->seq);
+        }
+        if (t) ui_res_note_ver(ui_rkey(RK_ITEMS, t->id), m->ver);
+        break;
+    }
+    case EV_TRUNCATE: {
+        cm_thread *t = thread_get(m->thread, false);
+        if (!t || !t->indexed) break;
+        int keep = 0;
+        while (keep < t->nitems && t->items[keep].seq < m->seq) keep++;
+        for (int i = keep; i < t->nitems; i++) item_unload(&t->items[i]);
+        t->nitems = keep;
+        ui_res_note_ver(ui_rkey(RK_ITEMS, t->id), m->ver);
+        dirtyf("thread:%lld", (long long)t->id, 0);
+        dirtyf("page:%lld:*", (long long)t->id, 0);
+        dirtyf("item:%lld:*", (long long)t->id, 0);
+        break;
+    }
+    case EV_TOAST: toast(m->s1, m->i1); break;
+    case EV_HELLO:
+        if (m->i1) {
+            yc_replace(&app.hello, m->s1);
+            app.epoch = m->ver;
+            cmodel_dirty("app");
+        }
+        break;
+    case EV_LINK:
+        app.link = m->i1;
+        if (m->i2) ui_res_reconnected(false);
+        cmodel_dirty("app");
+        break;
+    case EV_NOTIFIER: app.notifier = m->i1 != 0; cmodel_dirty("app"); break;
+    case EV_ATTACHED: {
+        if (app.nattached == 8) { free(app.attached[0].path); free(app.attached[0].why); memmove(&app.attached[0], &app.attached[1], 7 * sizeof app.attached[0]); app.nattached--; }
+        app.attached[app.nattached].seq = m->seq;
+        app.attached[app.nattached].path = yc_strdup(m->s1);
+        app.attached[app.nattached].why = yc_strdup(m->s2);
+        app.nattached++;
+        cmodel_dirty("app");
+        break;
+    }
+    default: break;
+    }
+}
+
+void cmodel_get_stats(cm_stats *out) { *out = st; }

@@ -5,7 +5,7 @@
 # built on Windows as well, and a POSIX call there (setenv; 2026-12-10) broke the MSVC build unseen.
 cd "$(dirname "$0")/.."
 Z=$(ls -d tools/zig-*-0.17.*/zig | head -1)
-INC=(-Isrc -Ithird_party/libuv/include -Ithird_party/yyjson/src -Ithird_party/sqlite -Ithird_party/zstd -Ithird_party/monocypher -Ithird_party/qrcodegen -Ithird_party/cui/include -Ithird_party/libghostty-vt/include
+INC=(-Isrc -Iinclude -Ithird_party/libuv/include -Ithird_party/yyjson/src -Ithird_party/sqlite -Ithird_party/zstd -Ithird_party/monocypher -Ithird_party/qrcodegen -Ithird_party/cui/include -Ithird_party/libghostty-vt/include
      -Ithird_party/wuffs -Ithird_party/cui/third_party -Ithird_party/libnpf/include -DYCODE_NPF -DGHOSTTY_STATIC -Itests/unit -DYCODE_SOURCE_DIR='"."')
 COMMON=()
 while IFS= read -r f; do

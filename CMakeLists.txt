@@ -24,6 +24,8 @@ if(APPLE)
 endif()
 
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+# only the phone apps' library (plan 17, tools/build-client.sh): for iOS and Android, where nothing else is built
+option(YCODE_CLIENT_ONLY "Build only ycode_client, the phone apps' library" OFF)
 
 # CUI (vendored and changed in place under third_party/cui; see its README.ycode.md)
 set(CUI_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
@@ -33,7 +35,9 @@ set(CUI_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 if(APPLE)
     set(CUI_METAL ON CACHE BOOL "" FORCE)
 endif()
-add_subdirectory(third_party/cui EXCLUDE_FROM_ALL)
+if(NOT YCODE_CLIENT_ONLY)
+    add_subdirectory(third_party/cui EXCLUDE_FROM_ALL)
+endif()
 
 # libuv: its own target, built as C11 by its own CMake
 set(LIBUV_BUILD_SHARED OFF CACHE BOOL "" FORCE)
@@ -89,7 +93,7 @@ target_compile_definitions(ycode_sqlite PRIVATE SQLITE_THREADSAFE=1 SQLITE_DEFAU
 # base: owned strings, buffers, paths, the data directory
 set(YC_BASE src/base/util.c src/base/cmdshim.c src/base/hist.c src/base/envfile.c src/base/pb.c src/base/sha256.c src/base/version.c src/base/url.c src/base/httphead.c)
 # proto: the messages between the core and the UI, their queues, the client's link to a core
-set(YC_PROTO src/proto/msg.c src/proto/wire.c src/proto/items.c src/proto/route.c src/proto/hold.c src/proto/bridgeline.c src/proto/zc.c src/proto/chan.c src/proto/platform.c ${CMAKE_CURRENT_BINARY_DIR}/official_platform.c)
+set(YC_PROTO src/proto/msg.c src/proto/wire.c src/proto/items.c src/proto/route.c src/proto/hold.c src/proto/bridgeline.c src/proto/zc.c src/proto/chan.c src/proto/platform.c src/proto/envroute.c ${CMAKE_CURRENT_BINARY_DIR}/official_platform.c)
 # the official platform (docs/remote.md "平台地址"): the config the build ships, the default a window offers; none unless
 # a build names the file (its JSON or its "ycode://platform/..." link): -DYCODE_OFFICIAL_PLATFORM=<path>
 set(YCODE_OFFICIAL_PLATFORM "" CACHE FILEPATH "the official platform's config shipped as the default (none: empty)")
@@ -148,6 +152,26 @@ set(YC_CORE
 # client: what a client of a core keeps and how it reaches a remote one -- the window's, and the phone apps' (plan 17,
 # docs/design/mobile/mobile.md): the copies of resources; the libnpf link is added below with YCODE_NPF
 set(YC_CLIENT src/client/res.c)
+# ycode_client (plan 17, docs/mobile.md): the phone apps' library, include/ycode_client.h -- base, proto, os/fs and
+# src/client/ with libnpf, libuv, yyjson and zstd; no core, no CUI. Built here for its tests (ycode_client_unit,
+# ycode_clientcheck); tools/build-client.sh builds it alone (YCODE_CLIENT_ONLY) for iOS and Android
+set(YC_CLIENT_LIB src/client/store.c src/client/model.c src/client/views.c src/client/cmds.c src/client/api.c)
+if(YCODE_NPF AND NOT WIN32)
+    add_library(ycode_client STATIC ${YC_BASE} ${YC_PROTO} src/os/fs.c ${YC_CLIENT} src/client/link_npf.c ${YC_CLIENT_LIB})
+    set_target_properties(ycode_client PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON)
+    target_include_directories(ycode_client PUBLIC include PRIVATE src)
+    target_compile_definitions(ycode_client PRIVATE YCODE_NPF)
+    target_link_libraries(ycode_client PUBLIC npf_common uv_a yyjson ycode_zstd ycode_monocypher)
+    if(ANDROID)   # posix_spawn* are API 28; libuv never calls them on Android (posix_spawn_works stays 0), only names them
+        target_compile_definitions(uv_a PRIVATE __ANDROID_UNAVAILABLE_SYMBOLS_ARE_WEAK__)
+    endif()
+    if(YCODE_ASAN)
+        target_compile_options(ycode_client PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+    endif()
+endif()
+if(YCODE_CLIENT_ONLY)
+    return()
+endif()
 # ui: the client, on the UI thread
 # the tray's icon (packaging/icons/tray), 36 x 36 RGBA, as C arrays: the resident process's menu bar item (ui/tray/tray.c)
 foreach(icon template color)
@@ -349,6 +373,23 @@ if(NOT WIN32)
     target_include_directories(ycode_wireclient PRIVATE src)
     target_compile_definitions(ycode_wireclient PRIVATE _POSIX_C_SOURCE=200809L _DARWIN_C_SOURCE _DEFAULT_SOURCE)
     target_link_libraries(ycode_wireclient PRIVATE uv_a yyjson ycode_zstd)
+endif()
+
+# the phone apps' library's tests (ycode_client is defined with the client layer, above)
+if(TARGET ycode_client)
+    add_executable(ycode_client_unit tests/client/test_client.c)
+    set_target_properties(ycode_client_unit PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON)
+    target_include_directories(ycode_client_unit PRIVATE src)
+    target_link_libraries(ycode_client_unit PRIVATE ycode_client)
+    add_executable(ycode_clientcheck tests/client/clientcheck.c)
+    set_target_properties(ycode_clientcheck PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON)
+    target_link_libraries(ycode_clientcheck PRIVATE ycode_client)
+    if(YCODE_ASAN)
+        foreach(t ycode_client ycode_client_unit ycode_clientcheck)
+            target_compile_options(${t} PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+            target_link_options(${t} PRIVATE -fsanitize=address,undefined)
+        endforeach()
+    endif()
 endif()
 
 option(YCODE_FUZZ "Build the fuzz targets in tests/fuzz (see tools/fuzz.sh)" OFF)

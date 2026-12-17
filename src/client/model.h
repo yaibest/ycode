@@ -1,0 +1,111 @@
+/* The phone client's read model (plan 17; docs/design/mobile/mobile.md "功能和优先级" P0): what the core's events and
+ * resources say about projects, threads and their items, kept on the client's thread for the views (client/views.c)
+ * to write out. Smaller than the window's (ui/model.c): no editor, terminals, git, bots or settings. The core owns all
+ * of it; this is a copy that only follows the events.
+ *
+ * Items are kept as the window keeps them: a thread's index (RK_ITEMS: an entry per item, no text) while one of its
+ * views is used, an item's content only while a view shows it (its page's RK_PAGE, then EV_ITEM / EV_APPEND). What a
+ * view no longer uses is let go of (cmodel_trim), so memory follows what is shown, not the conversation's length.
+ *
+ * Each change marks the view keys it touches dirty (cmodel_dirty_*); client/views.c writes the used ones out again.
+ * The client's thread only. */
+#ifndef YC_CLIENT_MODEL_H
+#define YC_CLIENT_MODEL_H
+#include "base/util.h"
+#include "proto/msg.h"
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#define YCC_PROJECTS 512      /* projects kept; past them a new one is not (counted: cm_stats) */
+#define YCC_THREADS 8192      /* threads kept; likewise */
+#define YCC_TOASTS 16         /* toasts kept for the app view; the oldest goes */
+#define YCC_DIRTY 256         /* view keys marked dirty between two writes; past them everything is written again */
+#define YCC_KEY 96            /* a view key's most bytes */
+
+typedef struct {
+    int64_t id, root;
+    char *name, *path, *tile;
+    int order;
+    int running, waiting, review, errors;   /* EV_PROJECT_SUMMARY */
+} cm_project;
+
+typedef struct {
+    int seq, kind, status, resolved;
+    uint64_t ver;
+    uint32_t text_len, lines, out_full;
+    bool loaded;              /* its content is here (text ... detail) */
+    yc_buf text;
+    char *title, *input, *output, *detail;
+} cm_item;
+
+typedef struct {
+    int64_t id, project, root, parent;
+    char *title, *agent, *branch, *worktree, *error;
+    int status;               /* TH_* */
+    bool force_stop;          /* EV_STATUS i2: it did not stop when asked */
+    uint32_t saved;           /* Unix s */
+    int pending, item_count, turns;
+    uint64_t started_ms;      /* the current turn's start (core's clock), 0 none */
+    bool unseen, auto_approve, pinned, archived;
+    int64_t snooze_until;
+    int ask_seq;              /* the oldest request waiting (its item), 0 none */
+    char *ask_title, *ask_options, *ask_detail;
+    char *configs;            /* EV_CONFIG's JSON as it came */
+    int64_t used_tokens, context;
+    char *cost;
+    char *queue;              /* EV_QUEUE's JSON (its queued messages), NULL none */
+    bool queue_held;
+    /* the index (RK_ITEMS) while a view of it is used */
+    bool indexed;
+    cm_item *items;
+    int nitems;
+} cm_thread;
+
+typedef struct { int id, tone; char *text; } cm_toast;
+
+typedef struct {
+    int link;                 /* YC_LINK_* */
+    char status[200];         /* the link's step (client/link_npf.h's words) */
+    bool failed;
+    char *hello;              /* EV_HELLO's s1 (the host), NULL before */
+    uint64_t epoch;
+    cm_toast toasts[YCC_TOASTS];
+    int ntoasts, toast_next;
+    char *agents;             /* RK_AGENTS' JSON while used */
+    bool notifier;            /* EV_NOTIFIER: this client posts the notifications */
+    /* pictures attached (CMD_ATTACH_IMAGE's EV_ATTACHED), the latest YCC_ATTACHED: the composer's seq, the path or why not */
+    struct { int seq; char *path, *why; } attached[8];
+    int nattached;
+} cm_app;
+
+typedef struct { unsigned long events, projects_dropped, threads_dropped, dirty_overflows, items_loaded_peak; } cm_stats;
+
+void cmodel_reset(void);                  /* everything gone: another environment, or closing */
+void cmodel_apply(const yc_msg *m);       /* an event of the core's (EV_RES goes to client/res.c first: cmodel_res_kinds) */
+void cmodel_res_kinds(void);              /* RK_ITEMS, RK_PAGE, RK_AGENTS into this model (ui_res_kind_set) */
+
+int cmodel_project_count(void);
+const cm_project *cmodel_project_at(int i);
+int cmodel_thread_count(void);
+const cm_thread *cmodel_thread_at(int i);
+const cm_thread *cmodel_thread(int64_t id);
+cm_app *cmodel_app(void);
+const cm_item *cmodel_item(const cm_thread *t, int seq);   /* NULL: not in its index */
+int cmodel_item_index(const cm_thread *t, int seq);        /* -1: not there */
+
+/* each tick, before res' frame ends: the resources the used views need (the thread's index, the pages of the items
+ * shown); after: the content of items no view shows let go of */
+void cmodel_use_thread(int64_t id, int prio);
+void cmodel_use_page(int64_t id, int page, int prio);
+void cmodel_use_item(int64_t id, int seq, int prio);
+void cmodel_use_agents(int prio);
+void cmodel_trim(void);
+
+/* dirty view keys (client/views.c reads and clears them) */
+void cmodel_dirty(const char *key);
+bool cmodel_is_dirty(const char *key);
+void cmodel_dirty_clear(void);
+void cmodel_get_stats(cm_stats *out);
+
+#endif

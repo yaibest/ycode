@@ -15,6 +15,7 @@
 #include "proto/link.h"
 #include "ui/env.h"
 #include "ui/link_ssh.h"
+#include "proto/envroute.h"
 #include "proto/hold.h"
 #include "proto/wire.h"
 #ifdef YCODE_NPF
@@ -145,31 +146,6 @@ static void hello_to(void (*send)(yc_msg *), const char *name) {
 /* the route's target: "ssh:<target>" */
 static const char *ssh_target(const char *route) { return route && !strncmp(route, "ssh:", 4) ? route + 4 : NULL; }
 
-/* "direct:<host>:<port>:<key, 64 hex>" (the offline direct route, plan 09 step 2): the host may be IPv6 (colons), so read
- * from the right. False: not one */
-static bool direct_route(const char *route, char *host, size_t cap, int *port, uint8_t psk[32]) {
-    if (!route || strncmp(route, "direct:", 7)) return false;
-    const char *s = route + 7, *k = strrchr(s, ':');
-    if (!k || strlen(k + 1) != 64) return false;
-    const char *p = k - 1;
-    while (p > s && *p != ':') p--;
-    if (p <= s || *p != ':') return false;
-    *port = atoi(p + 1);
-    if (*port <= 0 || *port > 65535 || (size_t)(p - s) >= cap) return false;
-    yc_snprintf(host, cap, "%.*s", (int)(p - s), s);
-    for (int i = 0; i < 32; i++) {
-        unsigned v = 0;
-        for (int j = 0; j < 2; j++) {
-            char c = k[1 + i * 2 + j];
-            int d = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
-            if (d < 0) return false;
-            v = v * 16 + (unsigned)d;
-        }
-        psk[i] = (uint8_t)v;
-    }
-    return true;
-}
-
 bool ui_env_switch(const char *id) {
     const struct ui_env *to = id && *id ? ui_env_find(id) : NULL;
     if (id && *id && !to) return false;   /* (not one this computer knows) */
@@ -177,12 +153,12 @@ bool ui_env_switch(const char *id) {
     char dhost[256];
     int dport = 0;
     uint8_t dpsk[32];
-    bool direct = to && direct_route(to->route, dhost, sizeof dhost, &dport, dpsk);
+    bool direct = to && yc_route_direct(to->route, dhost, sizeof dhost, &dport, dpsk);
     /* "npf:<platform id>:<number>": on a platform this computer keeps (EV_ENVS' platforms) */
     char pid[17] = "";
     unsigned long long number = 0;
     const struct ui_platform *plat = NULL;
-    if (to && !strncmp(to->route, "npf:", 4) && sscanf(to->route + 4, "%16[0-9a-f]:%llu", pid, &number) == 2)
+    if (to && yc_route_npf(to->route, pid, &number))
         for (int i = 0; i < M.nplatforms; i++) if (!strcmp(M.platforms[i].id, pid)) plat = &M.platforms[i];
 #ifndef YCODE_NPF
     direct = false;
@@ -286,7 +262,7 @@ void ui_env_add_npf(const char *name, const char *platform_id, unsigned long lon
 int ui_env_pair_link(const char *link, const char *name) {
     char pid[17], code[32];
     unsigned long long number = 0;
-    if (!link || sscanf(link, "ycode://pair/%16[0-9a-f]/%llu/%31[A-Za-z0-9-]", pid, &number, code) != 3 || !number) return -1;
+    if (!yc_pair_link(link, pid, &number, code)) return -1;
     for (int i = 0; i < M.nplatforms; i++)
         if (!strcmp(M.platforms[i].id, pid)) {
             char nm[64];
