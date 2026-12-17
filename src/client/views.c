@@ -159,6 +159,15 @@ static void view_app(doc *d, val *o) {
         yyjson_mut_obj_add_int(d, t, "tone", a->toasts[i].tone);
         add_str(d, t, "text", a->toasts[i].text);
     }
+    val *sv = yyjson_mut_obj_add_arr(d, o, "saved");   /* the files saved lately: {root, path, ok, why, n} */
+    for (int i = 0; i < a->nsaved; i++) {
+        val *t = yyjson_mut_arr_add_obj(d, sv);
+        yyjson_mut_obj_add_int(d, t, "root", a->saved[i].root);
+        add_str(d, t, "path", a->saved[i].path);
+        yyjson_mut_obj_add_bool(d, t, "ok", a->saved[i].ok);
+        add_str(d, t, "why", a->saved[i].why);
+        yyjson_mut_obj_add_uint(d, t, "n", a->saved[i].n);
+    }
     val *at = yyjson_mut_obj_add_arr(d, o, "attached");
     for (int i = 0; i < a->nattached; i++) {
         val *t = yyjson_mut_arr_add_obj(d, at);
@@ -770,6 +779,7 @@ static bool res_key(const char *key, yc_rkey *k) {
     memset(k, 0, sizeof *k);
     if (key_id_rest(key, "dir", &a, &rest)) { k->kind = RK_DIR; k->id = a; k->path = rest; return true; }
     if (key_id_rest(key, "file", &a, &rest) && *rest) { k->kind = RK_FILE; k->id = a; k->path = rest; return true; }
+    if (key_id_rest(key, "edit", &a, &rest) && *rest) { k->kind = RK_FILE; k->id = a; k->path = rest; return true; }   /* (the same file, its text whole) */
     if (key_nums(key, "changes", 2, &a, &b) && b > 0) { k->kind = RK_CHANGES; k->id = a; k->n = (int)b; return true; }
     if (key_nums(key, "wchanges", 1, &a, &b)) { k->kind = RK_CHANGES; k->id = a; k->n = 0; return true; }
     if (key_two_rest(key, "diff", &a, &b, &rest) && b > 0 && *rest) { k->kind = RK_DIFFFILE; k->id = a; k->n = (int)b; k->path = rest; return true; }
@@ -903,6 +913,31 @@ static void view_file(doc *d, val *o, const yc_rkey *k) {
     const yc_language *lang = yc_syn_detect_first_line(yc_basename(k->path), first_line);
     add_str(d, o, "language", lang && lang->name ? lang->name : NULL);
     yyjson_mut_obj_add_bool(d, o, "truncated", colored_lines(d, o, lang, text, n, YCC_PREVIEW_LINES, YCC_PREVIEW_BYTES));
+}
+
+/* edit:<root>:<path> (RK_FILE, as file:): the text whole for the simple editor, with the version it is of (a save over a
+ * newer one is asked about); past YCC_EDIT_BYTES not offered ("too_big") */
+static void view_edit(doc *d, val *o, const yc_rkey *k) {
+    yyjson_mut_obj_add_int(d, o, "root", k->id);
+    add_str(d, o, "path", k->path);
+    const ui_res *r = res_state(d, o, k);
+    if (!r) return;
+    yyjson_mut_obj_add_uint(d, o, "ver", r->ver);
+    const char *nl = memchr(r->blob, '\n', r->n);
+    if (!nl) return;
+    int kind = atoi(r->blob);
+    yyjson_mut_obj_add_str(d, o, "kind", kind == FILE_TEXT ? "text" : kind == FILE_IMAGE ? "image" : kind == FILE_LARGE ? "large" : "binary");
+    if (kind != FILE_TEXT) return;
+    const char *text = nl + 1;
+    size_t n = r->n - (size_t)(text - r->blob);
+    if (n > YCC_EDIT_BYTES) { yyjson_mut_obj_add_bool(d, o, "too_big", true); return; }
+    add_strn(d, o, "text", text, n);
+    const char *first = memchr(text, '\n', n);
+    size_t fl = first ? (size_t)(first - text) : n;
+    char first_line[256];
+    yc_snprintf(first_line, sizeof first_line, "%.*s", (int)(fl < 255 ? fl : 255), text);
+    const yc_language *lang = yc_syn_detect_first_line(yc_basename(k->path), first_line);
+    add_str(d, o, "language", lang && lang->name ? lang->name : NULL);
 }
 
 static bool change_line(const char *l, size_t len, void *u) {
@@ -1133,7 +1168,7 @@ char *ycc_view_build(const char *key, size_t *n) {
     else if (res_key(key, &k)) {
         switch (k.kind) {
         case RK_DIR: view_dir(d, o, &k); break;
-        case RK_FILE: view_file(d, o, &k); break;
+        case RK_FILE: if (!strncmp(key, "edit:", 5)) view_edit(d, o, &k); else view_file(d, o, &k); break;
         case RK_CHANGES: view_changes(d, o, &k); break;
         case RK_DIFFFILE: view_diff(d, o, &k); break;
         case RK_FILEINDEX: key_id_rest(key, "files", &a, &rest); view_files(d, o, &k, rest); break;

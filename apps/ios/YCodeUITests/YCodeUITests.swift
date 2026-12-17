@@ -521,6 +521,44 @@ final class YCodeUITests: XCTestCase {
         shot(app, "back-done")
     }
 
+    /// The simple editor: a file's preview, edit, a line written, saved (on the computer's disk after); then changed on the
+    /// computer while edited: saving asks first. (YCODE_SCRATCH: the test host's folders, each project with an edit-me.c.)
+    func testEdit() throws {
+        guard ProcessInfo.processInfo.environment["YCODE_SHOTS"] == nil else { throw XCTSkip("device shots run") }
+        guard let scratch = ProcessInfo.processInfo.environment["YCODE_SCRATCH"] else { throw XCTSkip("YCODE_SCRATCH not set") }
+        let files = ["proj", "proj2", "addme"].map { scratch + "/" + $0 + "/edit-me.c" }
+        let start = "int main(void) {\n    return 0;\n}\n"
+        for f in files { try start.write(toFile: f, atomically: true, encoding: .utf8) }
+        let app = launch(open: "preview:edit-me.c")
+        let edit = app.buttons["edit"]
+        XCTAssertTrue(edit.waitForExistence(timeout: 20), "edit on the preview")
+        edit.tap()
+        let editor = app.textViews["editor"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 10), "the editor")
+        sleep(1)
+        shot(app, "edit-open")
+        editor.tap()
+        editor.typeText("// from the phone\n")
+        sleep(1)
+        shot(app, "edit-typed")
+        app.buttons["save"].tap()
+        let saved = NSPredicate { _, _ in files.contains { ((try? String(contentsOfFile: $0, encoding: .utf8)) ?? "").contains("// from the phone") } }
+        expectation(for: saved, evaluatedWith: nil)
+        waitForExpectations(timeout: 15)
+        XCTAssertFalse(app.buttons["save"].isEnabled, "nothing to save after")
+        // changed on the computer while edited here
+        editor.typeText("// second\n")
+        let target = files.first { ((try? String(contentsOfFile: $0, encoding: .utf8)) ?? "").contains("// from the phone") }!
+        try "changed on the computer\n".write(toFile: target, atomically: true, encoding: .utf8)
+        sleep(3)
+        app.buttons["save"].tap()
+        let alert = app.alerts.firstMatch
+        XCTAssertTrue(alert.waitForExistence(timeout: 5), "asked before saving over it")
+        shot(app, "edit-conflict")
+        alert.buttons.element(boundBy: alert.buttons.count - 1).tap()   // (cancel)
+        try start.write(toFile: target, atomically: true, encoding: .utf8)
+    }
+
     func testDraftPermissionAnswer() throws {
         guard ProcessInfo.processInfo.environment["YCODE_SHOTS"] == nil else { throw XCTSkip("device shots run") }
         let app = launch(open: "draft")

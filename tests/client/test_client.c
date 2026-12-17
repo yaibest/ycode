@@ -79,6 +79,11 @@ static void test_cmds(void) {
           && op.msg->i1 == 1 && op.msg->seq == 3);
     ycc_op_free(&op);
     CHECK(parse("{\"op\":\"revert\",\"thread\":3}", &op));
+    CHECK(!parse("{\"op\":\"save_file\",\"root\":2,\"path\":\"a.c\",\"text\":\"x\\ny\"}", &op) && op.msg->kind == CMD_SAVE_FILE
+          && op.msg->thread == 2 && op.msg->i1 == 3 && !strcmp(op.msg->s2, "x\ny"));
+    ycc_op_free(&op);
+    CHECK(parse("{\"op\":\"save_file\",\"root\":2,\"path\":\"a.c\",\"text\":\"x\\u0000y\"}", &op));
+    CHECK(parse("{\"op\":\"save_file\",\"root\":2,\"path\":\"\",\"text\":\"x\"}", &op));
     CHECK(!parse("{\"op\":\"prompt\",\"thread\":5,\"text\":\"hi\",\"steer\":true}", &op) && op.msg->i1 == 1);
     ycc_op_free(&op);
     CHECK(!parse("{\"op\":\"set_agent\",\"thread\":5,\"agent\":\"codex-cli\"}", &op) && op.msg->kind == CMD_SET_AGENT && !strcmp(op.msg->s1, "codex-cli"));

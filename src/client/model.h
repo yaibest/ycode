@@ -85,6 +85,11 @@ typedef struct {
     /* pictures attached (CMD_ATTACH_IMAGE's EV_ATTACHED), the latest YCC_ATTACHED: the composer's seq, the path or why not */
     struct { int seq; char *path, *why; } attached[8];
     int nattached;
+    /* the files saved (CMD_SAVE_FILE's EV_FILE_SAVED), the latest YCC_SAVED: root, path, saved or why not, a count to tell
+     * two saves of one file apart */
+    struct { int64_t root; char *path, *why; bool ok; unsigned n; } saved[8];
+    int nsaved;
+    unsigned saves;
 } cm_app;
 
 typedef struct { unsigned long events, projects_dropped, threads_dropped, dirty_overflows, items_loaded_peak; } cm_stats;

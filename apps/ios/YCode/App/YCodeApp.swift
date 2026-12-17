@@ -33,6 +33,7 @@ enum Route: Hashable {
     case files(root: Int64, path: String, thread: Int64)
     case preview(root: Int64, path: String, thread: Int64)
     case terminal(root: Int64, name: String)
+    case edit(root: Int64, path: String)
 }
 
 /// The tabs and their stacks; back to the inbox after 30 minutes away (the system keeps the rest).
@@ -115,6 +116,7 @@ extension View {
             case .diff(let key, let path): DiffView(key: key, path: path)
             case .files(let root, let path, let t): FilesView(root: root, path: path, thread: t)
             case .preview(let root, let path, let t): PreviewView(root: root, path: path, thread: t)
+            case .edit(let root, let path): EditView(root: root, path: path)
             case .terminal(let root, let name): TerminalScreen(root: root, name: name)
             }
         }
@@ -126,7 +128,7 @@ struct ToastView: View {
     var body: some View {
         let ts = Client.shared.doc("app").root["toasts"].arr
         if let t = ts.last {
-            Text(L(t["text"].s))
+            Text(t["text"].s.hasPrefix("\u{1}") ? coreText(t["text"].s) : L(t["text"].s))
                 .font(.footnote)
                 .padding(.horizontal, 14).padding(.vertical, 10)
                 .background(t["tone"].int == 2 ? Theme.err.opacity(0.92) : Theme.fill2, in: RoundedRectangle(cornerRadius: Theme.radius))

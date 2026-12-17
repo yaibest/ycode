@@ -178,6 +178,15 @@ import YcodeClient
         return j
     }
 
+    /// the same colors made off the main thread (ycc_highlight touches no state of the library): the editor's
+    nonisolated static func highlightOff(lang: String?, code: String) -> J {
+        var len = 0
+        let p: UnsafeMutablePointer<CChar>? = code.withCString { c in ycc_highlight(lang, c, strlen(c), &len) }
+        guard let p else { return J(nil) }
+        defer { ycc_free(p) }
+        return J(try? JSONSerialization.jsonObject(with: Data(bytes: p, count: len)))
+    }
+
     // ---- terminals (client/term.h): the bytes are read, not kept here ----
     func termOpen(root: Int64, idx: Int32, cols: Int32, rows: Int32) -> Bool { c.map { ycc_term_open($0, root, idx, cols, rows) } ?? false }
     func termInput(root: Int64, idx: Int32, _ bytes: [UInt8]) {

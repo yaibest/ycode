@@ -123,6 +123,7 @@ struct FilesView: View {
 
 /// A file read only, colored by src/syntax (the window's colors): a line at a time, built as it scrolls in.
 struct PreviewView: View {
+    @Environment(Nav.self) private var nav
     let root: Int64
     let path: String
     let thread: Int64
@@ -152,6 +153,15 @@ struct PreviewView: View {
         }
         .background(Theme.bg)
         .navigationTitle((path as NSString).lastPathComponent).navigationBarTitleDisplayMode(.inline).toolbar(.hidden, for: .tabBar)
+        .toolbar {
+            if d["kind"].s == "text" {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { nav.open(.edit(root: root, path: path)) } label: { Image(systemName: "square.and.pencil") }
+                        .accessibilityLabel(L("mobile-edit"))
+                        .accessibilityIdentifier("edit")
+                }
+            }
+        }
         .uses(key)
     }
 

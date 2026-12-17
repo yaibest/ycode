@@ -96,6 +96,7 @@ void cmodel_reset(void) {
     free(app.settings);
     for (int i = 0; i < app.ntoasts; i++) free(app.toasts[i].text);
     for (int i = 0; i < app.nattached; i++) { free(app.attached[i].path); free(app.attached[i].why); }
+    for (int i = 0; i < app.nsaved; i++) { free(app.saved[i].path); free(app.saved[i].why); }
     int link = app.link;
     memset(&app, 0, sizeof app);
     app.link = link;
@@ -620,6 +621,18 @@ void cmodel_apply(const yc_msg *m) {
         cmodel_dirty("app");
         break;
     case EV_NOTIFIER: app.notifier = m->i1 != 0; cmodel_dirty("app"); break;
+    case EV_FILE_SAVED: {
+        if (app.nsaved == 8) { free(app.saved[0].path); free(app.saved[0].why); memmove(&app.saved[0], &app.saved[1], 7 * sizeof app.saved[0]); app.nsaved--; }
+        app.saved[app.nsaved].root = m->thread;
+        app.saved[app.nsaved].path = yc_strdup(m->s1);
+        app.saved[app.nsaved].why = m->i1 ? NULL : yc_strdup(m->s2);
+        app.saved[app.nsaved].ok = m->i1 != 0;
+        app.saved[app.nsaved].n = ++app.saves;
+        app.nsaved++;
+        toast(m->i1 ? "ycc-file-saved" : m->s2 && *m->s2 ? m->s2 : "ycc-file-not-saved", m->i1 ? 0 : 2);   /* (to who saved it only) */
+        cmodel_dirty("app");
+        break;
+    }
     case EV_ATTACHED: {
         if (app.nattached == 8) { free(app.attached[0].path); free(app.attached[0].why); memmove(&app.attached[0], &app.attached[1], 7 * sizeof app.attached[0]); app.nattached--; }
         app.attached[app.nattached].seq = m->seq;

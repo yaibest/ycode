@@ -36,6 +36,7 @@
                                    * once on a phone were its scroll's hitches) */
 #define YCC_PREVIEW_LINES 3000    /* file:'s lines at most; past them "truncated" */
 #define YCC_PREVIEW_BYTES (512u << 10)   /* ... and its bytes */
+#define YCC_EDIT_BYTES (512u << 10)      /* edit:'s text at most (the simple editor); past it "too_big" */
 #define YCC_DIFF_LINES 4000       /* diff:'s lines (context and changes) at most; past them "truncated" */
 #define YCC_DIFF_CONTEXT 3        /* unchanged lines around a change */
 #define YCC_FILES_FOUND 50        /* files:'s matches */

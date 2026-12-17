@@ -1,4 +1,5 @@
 #include "client/cmds.h"
+#include "client/views.h"
 #include "base/util.h"
 #include <stdlib.h>
 #include <string.h>
@@ -127,6 +128,16 @@ const char *ycc_cmd_parse(const char *json, size_t n, ycc_op *out) {
     } else if (!strcmp(op, "seen")) {
         if (!id(o, "thread", &t) || !num(o, "turn", &v) || v < 0 || v > 0x7fffffff) why = "ycc-cmd-field";
         else { m = msg(CMD_THREAD_SEEN); m->thread = t; m->i1 = (int)v; }
+    } else if (!strcmp(op, "save_file")) {   /* the simple editor's text whole: {root, path (in the folder), text} */
+        const char *path = str(o, "path");
+        yyjson_val *tv = yyjson_obj_get(o, "text");
+        size_t tn = yyjson_is_str(tv) ? yyjson_get_len(tv) : 0;
+        if (!id(o, "root", &t) || !path || !*path || !yyjson_is_str(tv) || tn > YCC_EDIT_BYTES
+            || memchr(yyjson_get_str(tv), 0, tn)) why = "ycc-cmd-field";   /* (a message's string: no NUL in it) */
+        else {
+            m = msg(CMD_SAVE_FILE); m->thread = t; m->s1 = yc_strdup(path);
+            m->s2 = yc_strndup(yyjson_get_str(tv), tn); m->i1 = (int)tn;
+        }
     } else if (!strcmp(op, "revert")) {   /* back to just after a turn: {thread, turn, keep (the files stay), fresh (a new session)} */
         if (!id(o, "thread", &t) || !num(o, "turn", &v) || v < 0 || v > 0x7fffffff) why = "ycc-cmd-field";
         else {
