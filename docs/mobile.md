@@ -162,9 +162,67 @@ adb push /tmp/cc-android /data/local/tmp/cc && adb shell /data/local/tmp/cc 10.0
 
 CI 还没加这两个目标（要 macOS 上的 Xcode 和 NDK），记在“还没做”里。
 
+## 第 4 步：C 库补齐第一版（2026-12-17）
+
+### 新的视图
+
+都是 core 现成资源的视图：用着时订阅，资源来了拼成 JSON。每份带 `state`（`loading` 还没有、`ready`、`error` 加 `error` 原因；出错时之前的内容还在）和 `refreshing`。
+
+| 键 | 资源 | 内容 |
+|---|---|---|
+| `dir:<root>:<path>` | `RK_DIR` | `entries [{name, kind: dir/file/link_dir/link_file/broken, ignored}]`，最多 `YCC_DIR_ENTRIES` 5000，`more` |
+| `file:<root>:<path>` | `RK_FILE` | `kind`（text / image / large / binary）、`size`、`language`、`kinds`（着色种类的名字表）、`lines [{t, k}]`，`k` 是一行的着色 `[起, 止, 种类, …]`，偏移按 UTF-16（两个应用的字符串都按它索引）；最多 `YCC_PREVIEW_LINES` 3000 行、`YCC_PREVIEW_BYTES` 512 KB，超过 `truncated` |
+| `changes:<thread>:<n>` | `RK_CHANGES` | 第 n 轮改了的文件 `files [{status, added, removed, staged, path}]` |
+| `wchanges:<root>` | `RK_CHANGES`（n 0） | 文件夹相对 HEAD 的改动（工作区） |
+| `diff:<thread>:<n>:<path>`、`wdiff:<root>:<path>` | `RK_DIFFFILE` | `hunks [{old_start, new_start, lines [{t: ' '/'+'/'-', s}]}]`，`text/linediff` 算，上下文 3 行，相交的合成一块；最多 `YCC_DIFF_LINES` 4000 行，`truncated`；`added` / `deleted` 是新文件或删掉的文件 |
+| `files:<root>:<query>` | `RK_FILEINDEX` | 模糊匹配（`text/fuzzy`）最好的 `YCC_FILES_FOUND` 50 个；没有查询时是前 50 个。索引扫两遍（先记分数和序号，再取路径），内存只和结果数有关；最多看 `YCC_INDEX_SCAN` 20 万条 |
+| `agentopts:<agent>` | `RK_AGENTOPTS` | 草稿的选项（ACP configOptions 原样） |
+| `pick` | `RK_AGENTOPTS`（`pick:`） | 上次选的 agent |
+| `browse:<path>` | `RK_BROWSE` | 添加项目时主机的文件夹：`dir`、`folders`、`hidden`、`more` |
+| `term:<root>:<idx>` | （终端） | `open`、`exited`、`status`、`why`、`received`、`waiting`（没读的字节）、`dropped` |
+
+`thread:<id>` 补上了 `root`（文件、终端用它）和 `worktree_name`。
+
+**什么时候重拼**：资源型的键不靠回调，每帧用着时算一个签名（资源的版本、状态、是否在刷新），和上次拼它时不同就重拼；所以“加载中 → 出错 → 重试中”也会变。
+
+**着色**：`src/syntax` 逐行（`yc_syn_line`），语言按文件名和第一行（`yc_syn_detect_first_line`）。为此 `ycode_client` 链上了 `text` 和 `syntax` 的 core 那一半，iOS 的库从 3.5 MB 涨到约 4.1 MB。
+
+### 终端
+
+终端是字节流，不是 JSON 视图，`ycode_client.h` 单独一组：`ycc_term_open(root, idx, cols, rows)`、`ycc_term_input`、`ycc_term_resize`、`ycc_term_close`、`ycc_term_read`。`term:<root>:<idx>` 视图用来被唤醒：有新字节时它变，应用再去读。
+
+- `client/term.c`：每个终端一个环（`YCC_TERM_KEEP` 1 MB，就是 core 的信用），记 `received`（收到的末尾偏移）、`taken`（应用读到哪）、`acked`。loop 写、应用读，在这个文件自己的一把锁下；锁里不做大块分配（环在锁外分配）。
+- **背压**：应用读了才回 `CMD_TERM_ACK`（每过 `YC_TERM_ACK_STEP_REMOTE` 8 KB 一次，读完时也回一次），所以应用不读（切到后台）时 core 停在信用那里，不会无限堆积。环满时丢最旧的并计数（有信用在不该发生）。
+- **重发和缺口**：链接回来后带着 `received` 重新 `CMD_TERM_OPEN`，core 只补缺的；重复的部分跳过。core 那边的环已经越过时出现缺口：跳过，之前没读的也丢掉（环保持一段连续的字节），计数。
+- **输入**：经收件箱按顺序发；同一个终端连续的输入合成一条（最多 64 KB），打字快于 loop 处理时不会占满收件箱。
+- 最多 `YCC_TERMS_MAX` 16 个终端（所有文件夹合计）。
+
+### 附图片
+
+`ycc_attach(thread, project, seq, kind, name, data, len)`：二进制直接进收件箱（交出所有权，不复制第二次），loop 发 `CMD_ATTACH_IMAGE`；结果在 `app` 视图的 `attached`（seq、路径或原因）。kind 0 PNG、1 太长的文字（存成 .txt）、2 任意文件（带名字）。最多 20 MB（`YC_ATTACH_MAX`）。照片交给库之前由应用转成 PNG。
+
+### 收件箱
+
+改成带类型：JSON 命令、附件、终端的打开 / 输入 / 改尺寸 / 关闭 / ACK，按发出的顺序在 loop 上执行。键的长度上限 `YCC_KEY_MAX` 从 96 改到 600（键里会有文件路径）。
+
+### 测试
+
+- `ycode_client_unit` 107 项：多了终端环（重发、别的代、缺口、分段读、超过信用、读完时 ACK、结束、满了、关闭）和每种资源视图（含格式坏掉的输入：diff 的长度超过数据时什么也不出、不越界读）。
+- `ycode_clientcheck` 多了：列出文件夹、预览 `README.md`、这一轮的改动（找不到时退到工作区的）、`mock-output.txt` 的 diff、搜 `readme`、开终端执行 `echo ycc-term-$((6*7))` 看到 `ycc-term-42`、`exit` 后报告结束、附一段文字拿回路径。
+  | 在哪 | 连上 | 终端出结果 | 停止 |
+  |---|---|---|---|
+  | 本机 | 345 ms（主机的 core 刚重启） | 1.4 s | 1.26 s |
+  | iOS 模拟器 | 71 ms | 4.5 s | 1.24 s |
+  | Android 模拟器 | 41 ms | 3.6 s | 1.26 s |
+
+  终端那一步的时间主要是主机上起登录 shell。
+- `fuzz_client` 的事件里加了这几种资源（含内嵌 NUL 的 diff）和终端数据（任意偏移、别的代）、退出；跑了 `tools/fuzz.sh 60`。找到浏览文件夹时文件夹名没过 UTF-8 修正（输入留在 `tests/fuzz/corpus/client/browse-not-utf8`）。视图万一写不出来，现在给一份 `{"error":"ycc-view-unwritable"}` 而不是 abort；fuzz 里这算失败。
+- `tests/run.sh` 第 29 组 34 项通过。
+
 ## 还没做
 
 - CI 里编 iOS 和 Android 的产物、在模拟器里跑 `clientcheck`。
-- 附图片（`CMD_ATTACH_IMAGE` 带 PNG 的 blob）：命令是 JSON，不适合放大块二进制，要单独加一个 `ycc_attach` 之类的接口。
-- 添加项目时浏览主机的文件夹（`RK_BROWSE`）、agent 的选项（`RK_AGENTOPTS`）、`@` 文件（`RK_FILEINDEX`）的视图：P0 的界面要用，第 4 步做界面时一起加。
+- “整个会话改了什么”：core 只有按轮（`RK_CHANGES` 的 n）和工作区（n 0）两种；界面上的“这一轮 / 整个会话”先做成“这一轮 / 工作区”，要真的按会话累计时 core 加一种资源。
+- 文件预览里的图片（`RK_IMAGE`）和 1 MB 以上的文件（`RK_FILEBODY`，或按范围取）。
+- 终端的环每个 1 MB 一次分配好；以后改成按需长大。
 - 显示缓存（离线时先显示上次的内容）、平台配对的真实走一遍（现在只测了直连）、切后台再回来：第 7 步。

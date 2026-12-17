@@ -155,9 +155,9 @@ set(YC_CLIENT src/client/res.c)
 # ycode_client (plan 17, docs/mobile.md): the phone apps' library, include/ycode_client.h -- base, proto, os/fs and
 # src/client/ with libnpf, libuv, yyjson and zstd; no core, no CUI. Built here for its tests (ycode_client_unit,
 # ycode_clientcheck); tools/build-client.sh builds it alone (YCODE_CLIENT_ONLY) for iOS and Android
-set(YC_CLIENT_LIB src/client/store.c src/client/model.c src/client/views.c src/client/cmds.c src/client/api.c)
+set(YC_CLIENT_LIB src/client/store.c src/client/model.c src/client/views.c src/client/cmds.c src/client/term.c src/client/api.c)
 if(YCODE_NPF AND NOT WIN32)
-    add_library(ycode_client STATIC ${YC_BASE} ${YC_PROTO} src/os/fs.c ${YC_CLIENT} src/client/link_npf.c ${YC_CLIENT_LIB})
+    add_library(ycode_client STATIC ${YC_BASE} ${YC_PROTO} ${YC_TEXT_CORE} src/text/fuzzy.c ${YC_SYNTAX_CORE} src/os/fs.c ${YC_CLIENT} src/client/link_npf.c ${YC_CLIENT_LIB})   # (text and syntax: the previews' colors, diffs, file search)
     set_target_properties(ycode_client PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON)
     target_include_directories(ycode_client PUBLIC include PRIVATE src)
     target_compile_definitions(ycode_client PRIVATE YCODE_NPF)

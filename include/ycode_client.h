@@ -50,7 +50,7 @@ void ycc_drop(ycc *c, const char *key);
 
 /* the keys whose documents changed since the last call, at most cap (the rest stay for the next call): each written
  * into out[i] (YCC_KEY_MAX bytes). Returns how many */
-#define YCC_KEY_MAX 96
+#define YCC_KEY_MAX 600   /* a key's most bytes (a file's path is in some), its NUL in them */
 int ycc_changes(ycc *c, char (*out)[YCC_KEY_MAX], int cap);
 
 /* a used key's document: malloc'd, *len bytes, *ver its version (each change one more); NULL when it is not written yet
@@ -60,6 +60,23 @@ void ycc_free(void *p);
 
 /* the library's counters as JSON (tests, the app's diagnostics); ycc_free it */
 char *ycc_stats(ycc *c);
+
+/* A picture or a file for a message (CMD_ATTACH_IMAGE): kind 0 a PNG, 1 text too long to paste (kept as a .txt), 2 any
+ * file (name its name). thread the composer's, or 0 for a draft and project its project; seq the app's own count, given
+ * back in the "app" view's "attached" with the path to put in the message's files. At most 20 MB; false: too large, or
+ * too many waiting */
+bool ycc_attach(ycc *c, int64_t thread, int64_t project, int seq, int kind, const char *name, const void *data, size_t len);
+
+/* Terminals: a folder's shells on the host (root: a thread's "root" or a project's), idx 0..7. The bytes are a
+ * stream for the app's terminal view to parse; the "term:<root>:<idx>" view says whether it is open, has ended, and
+ * how much is waiting -- use it to be woken, then take the bytes. Opening one that runs already attaches to it (from
+ * what this library holds). false: no room (16 at once) or too many waiting */
+bool ycc_term_open(ycc *c, int64_t root, int idx, int cols, int rows);
+bool ycc_term_input(ycc *c, int64_t root, int idx, const char *bytes, size_t len);
+bool ycc_term_resize(ycc *c, int64_t root, int idx, int cols, int rows);
+bool ycc_term_close(ycc *c, int64_t root, int idx);   /* the shell ends */
+/* the bytes not taken yet, at most cap; *exited the shell has ended (*status its exit status). Returns how many */
+size_t ycc_term_read(ycc *c, int64_t root, int idx, char *out, size_t cap, bool *exited, int *status);
 
 #ifdef __cplusplus
 }

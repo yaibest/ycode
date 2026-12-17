@@ -5,6 +5,7 @@
 #include "client/model.h"
 #include "client/res.h"
 #include "client/store.h"
+#include "client/term.h"
 #include "client/views.h"
 #include "base/util.h"
 #include "proto/envroute.h"
@@ -231,6 +232,139 @@ static void test_model(void) {
     ui_res_test_reset();
 }
 
+
+static void test_term(void) {
+    ycc_term_reset();
+    uint64_t holds = 9;
+    int g = ycc_term_open_slot(5, 0, &holds);
+    CHECK(g > 0 && holds == 0);
+    CHECK(ycc_term_open_slot(5, 0, &holds) == g);   /* open already: the same one, attached again */
+    CHECK(ycc_term_data(5, 0, g, 0, "hello ", 6) && ycc_term_data(5, 0, g, 3, "lo world", 8));   /* sent again from 3: not twice */
+    CHECK(!ycc_term_data(5, 0, g + 1, 14, "x", 1));   /* another generation's: not ours */
+    char buf[64];
+    uint64_t from = 0, ack = 0;
+    bool exited = true;
+    int status = -1, gen = 0;
+    size_t n = ycc_term_take(5, 0, buf, sizeof buf, &from, &exited, &status, &ack, &gen);
+    CHECK(n == 11 && !memcmp(buf, "hello world", 11) && from == 11 && !exited && gen == g);
+    CHECK(ycc_term_take(5, 0, buf, sizeof buf, &from, &exited, &status, &ack, &gen) == 0);
+    CHECK(ycc_term_data(5, 0, g, 20, "abc", 3));   /* a gap (11..20 lost): skipped, counted */
+    ycc_term_info ti;
+    CHECK(ycc_term_info_of(5, 0, &ti) && ti.received == 23 && ti.buffered == 3 && ti.dropped == 9);
+    n = ycc_term_take(5, 0, buf, 2, &from, &exited, &status, &ack, &gen);   /* in pieces */
+    CHECK(n == 2 && !memcmp(buf, "ab", 2));
+    n = ycc_term_take(5, 0, buf, sizeof buf, &from, &exited, &status, &ack, &gen);
+    CHECK(n == 1 && buf[0] == 'c');
+    /* more than a credit unread: the oldest go, the rest is the latest, in order */
+    char *big = malloc(YCC_TERM_KEEP + 100);
+    for (size_t i = 0; i < YCC_TERM_KEEP + 100; i++) big[i] = (char)('a' + i % 26);
+    CHECK(ycc_term_data(5, 0, g, 23, big, YCC_TERM_KEEP + 100));
+    CHECK(ycc_term_info_of(5, 0, &ti) && ti.buffered == YCC_TERM_KEEP && ti.dropped == 109);
+    n = ycc_term_take(5, 0, buf, 4, &from, &exited, &status, &ack, &gen);
+    CHECK(n == 4 && !memcmp(buf, big + 100, 4));
+    uint64_t last_ack = 0;
+    char chunk[4096];
+    while ((n = ycc_term_take(5, 0, chunk, sizeof chunk, &from, &exited, &status, &ack, &gen))) if (ack) last_ack = ack;
+    CHECK(last_ack == 23 + YCC_TERM_KEEP + 100 && from == last_ack);   /* read to the end: acked to the end */
+    free(big);
+    ycc_term_exit(5, 0, g, 3, NULL);
+    CHECK(ycc_term_info_of(5, 0, &ti) && ti.exited && ti.status == 3);
+    uint64_t h2 = 0;
+    int g2 = ycc_term_open_slot(5, 0, &h2);   /* ended: opened again is a new one */
+    CHECK(g2 > g && h2 == 0);
+    for (int i = 1; i < YCC_TERMS_MAX; i++) ycc_term_open_slot(100 + i, 0, &h2);
+    CHECK(ycc_term_open_slot(999, 0, &h2) == -1 && ycc_term_open_slot(5, 9, &h2) == -1);   /* full; idx past YC_TERMS */
+    ycc_term_close_slot(5, 0);
+    CHECK(!ycc_term_info_of(5, 0, &ti));
+    ycc_term_reset();
+}
+
+/* a resource as the core would send it, to a key the views use */
+static void feed(int kind, int64_t id, int n, const char *path, const char *blob, size_t len) {
+    yc_rkey k = { kind, id, n, path };
+    ui_res_frame_begin();
+    ui_res_use(k, YC_PRIO_VISIBLE);
+    ui_res_frame_end(0);
+    yc_msg *r = yc_msg_new(EV_RES);
+    r->i1 = kind; r->thread = id; r->i2 = n; r->s1 = yc_strdup(path); r->i3 = RES_SNAP; r->ver = 7;
+    r->blob = malloc(len + 1);
+    memcpy(r->blob, blob, len);
+    r->blob[len] = 0;
+    r->nblob = len;
+    ui_res_apply(r);
+    yc_msg_free(r);
+}
+
+static void test_res_views(void) {
+    ui_res_test_reset();
+    ui_res_hooks(sent);
+    cmodel_reset();
+    yyjson_doc *d = view("dir:3:src");
+    CHECK(!strcmp(yyjson_get_str(yyjson_obj_get(yyjson_doc_get_root(d), "state")), "loading"));   /* nothing yet: said so */
+    yyjson_doc_free(d);
+    const char dir[] = "d\tclient\nf\tREADME.md\nF\tbuild.log\nb\tgone\nx\tnot a kind\nshort\n";
+    feed(RK_DIR, 3, 0, "src", dir, sizeof dir - 1);
+    d = view("dir:3:src");
+    yyjson_val *o = yyjson_doc_get_root(d), *en = yyjson_obj_get(o, "entries");
+    CHECK(!strcmp(yyjson_get_str(yyjson_obj_get(o, "state")), "ready") && yyjson_arr_size(en) == 4);
+    CHECK(!strcmp(yyjson_get_str(yyjson_obj_get(yyjson_arr_get(en, 2), "kind")), "file") && yyjson_get_bool(yyjson_obj_get(yyjson_arr_get(en, 2), "ignored")));
+    yyjson_doc_free(d);
+    const char file[] = "0\t40\t1\t2\nint main(void) {\n    return 0; // done \xf0\x9f\x98\x80 x\n}\n";
+    feed(RK_FILE, 3, 0, "src/main.c", file, sizeof file - 1);
+    d = view("file:3:src/main.c");
+    o = yyjson_doc_get_root(d);
+    yyjson_val *ls = yyjson_obj_get(o, "lines");
+    CHECK(!strcmp(yyjson_get_str(yyjson_obj_get(o, "kind")), "text") && yyjson_arr_size(ls) == 3);
+    CHECK(!strcmp(yyjson_get_str(yyjson_obj_get(yyjson_arr_get(ls, 0), "t")), "int main(void) {"));
+    yyjson_val *k0 = yyjson_obj_get(yyjson_arr_get(ls, 0), "k");
+    CHECK(yyjson_arr_size(k0) >= 3 && yyjson_get_uint(yyjson_arr_get(k0, 0)) == 0 && yyjson_get_uint(yyjson_arr_get(k0, 1)) == 3);   /* "int" */
+    yyjson_val *k1 = yyjson_obj_get(yyjson_arr_get(ls, 1), "k");   /* the comment ends after the emoji: 2 UTF-16 units for it */
+    size_t nk = yyjson_arr_size(k1);
+    CHECK(nk >= 3 && yyjson_get_uint(yyjson_arr_get(k1, nk - 2)) == 4 + 6 + 1 + 1 + 1 + 1 + 8 + 2 + 2);
+    yyjson_doc_free(d);
+    const char ch[] = "M\t3\t1\t0\tsrc/a.c\n?\t2\t0\t1\tnew file.txt\nbroken line\n";
+    feed(RK_CHANGES, 12, 2, NULL, ch, sizeof ch - 1);
+    d = view("changes:12:2");
+    yyjson_val *fs = yyjson_obj_get(yyjson_doc_get_root(d), "files");
+    CHECK(yyjson_arr_size(fs) == 2 && !strcmp(yyjson_get_str(yyjson_obj_get(yyjson_arr_get(fs, 1), "path")), "new file.txt"));
+    CHECK(yyjson_get_bool(yyjson_obj_get(yyjson_arr_get(fs, 1), "staged")) && yyjson_get_int(yyjson_obj_get(yyjson_arr_get(fs, 0), "added")) == 3);
+    yyjson_doc_free(d);
+    const char df[] = "6\t8\t-1\na\nb\nc\n\0a\nB\nc\nd\n\0";
+    feed(RK_DIFFFILE, 12, 2, "src/a.c", df, sizeof df - 1);
+    d = view("diff:12:2:src/a.c");
+    yyjson_val *hs = yyjson_obj_get(yyjson_doc_get_root(d), "hunks");
+    CHECK(yyjson_arr_size(hs) >= 1);
+    yyjson_val *hl = yyjson_obj_get(yyjson_arr_get(hs, 0), "lines");
+    int plus = 0, minus = 0;
+    size_t i, max;
+    yyjson_val *x;
+    yyjson_arr_foreach(hl, i, max, x) { const char *t = yyjson_get_str(yyjson_obj_get(x, "t")); plus += *t == '+'; minus += *t == '-'; }
+    CHECK(plus == 2 && minus == 1);
+    yyjson_doc_free(d);
+    const char bad[] = "900\t900\t-1\nshort";   /* lengths past what came: nothing, no read past it */
+    feed(RK_DIFFFILE, 12, 2, "src/b.c", bad, sizeof bad - 1);
+    d = view("diff:12:2:src/b.c");
+    CHECK(d && yyjson_arr_size(yyjson_obj_get(yyjson_doc_get_root(d), "hunks")) == 0);
+    yyjson_doc_free(d);
+    const char idx[] = "src/client/api.c\nsrc/ui/main.c\nREADME.md\ndocs/api.md\n";
+    feed(RK_FILEINDEX, 3, 0, NULL, idx, sizeof idx - 1);
+    d = view("files:3:api");
+    fs = yyjson_obj_get(yyjson_doc_get_root(d), "files");
+    CHECK(yyjson_arr_size(fs) == 2);
+    yyjson_doc_free(d);
+    d = view("files:3:");
+    CHECK(yyjson_arr_size(yyjson_obj_get(yyjson_doc_get_root(d), "files")) == 4);   /* no query: the first ones */
+    yyjson_doc_free(d);
+    const char br[] = "/Users/x\nProjects\nsrc\n.\n.config\nm\t3\n";
+    feed(RK_BROWSE, 0, 0, "", br, sizeof br - 1);
+    d = view("browse:");
+    o = yyjson_doc_get_root(d);
+    CHECK(!strcmp(yyjson_get_str(yyjson_obj_get(o, "dir")), "/Users/x") && yyjson_arr_size(yyjson_obj_get(o, "folders")) == 2 &&
+          yyjson_arr_size(yyjson_obj_get(o, "hidden")) == 1 && yyjson_get_int(yyjson_obj_get(o, "more")) == 3);
+    yyjson_doc_free(d);
+    ui_res_test_reset();
+}
+
 int main(int argc, char **argv) {
     (void)argc; (void)argv;
     char dir[512];
@@ -240,6 +374,8 @@ int main(int argc, char **argv) {
     test_cmds();
     test_store(dir);
     test_model();
+    test_term();
+    test_res_views();
     char rm[600];
     yc_snprintf(rm, sizeof rm, "rm -rf '%s'", dir);
     if (system(rm)) {}

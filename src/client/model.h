@@ -21,7 +21,7 @@
 #define YCC_THREADS 8192      /* threads kept; likewise */
 #define YCC_TOASTS 16         /* toasts kept for the app view; the oldest goes */
 #define YCC_DIRTY 256         /* view keys marked dirty between two writes; past them everything is written again */
-#define YCC_KEY 96            /* a view key's most bytes */
+#define YCC_KEY 600           /* a view key's most bytes (YCC_KEY_MAX of include/ycode_client.h) */
 
 typedef struct {
     int64_t id, root;
@@ -41,7 +41,7 @@ typedef struct {
 
 typedef struct {
     int64_t id, project, root, parent;
-    char *title, *agent, *branch, *worktree, *error;
+    char *title, *agent, *branch, *worktree, *error;   /* worktree: its path when the thread works in one, else "" or NULL */
     int status;               /* TH_* */
     bool force_stop;          /* EV_STATUS i2: it did not stop when asked */
     uint32_t saved;           /* Unix s */
@@ -104,6 +104,7 @@ void cmodel_trim(void);
 
 /* dirty view keys (client/views.c reads and clears them) */
 void cmodel_dirty(const char *key);
+void cmodel_dirty_term(int64_t root, int idx);   /* "term:<root>:<idx>" */
 bool cmodel_is_dirty(const char *key);
 void cmodel_dirty_clear(void);
 void cmodel_get_stats(cm_stats *out);

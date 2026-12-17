@@ -111,6 +111,54 @@ static bool answer_has(long long thread, const char *want, double secs) {
     return found;
 }
 
+/* waits until key's document (as text) holds needle, at most secs */
+static bool wait_text(const char *key, const char *needle, double secs) {
+    double end = now_s() + secs;
+    while (now_s() < end) {
+        char ch[16][YCC_KEY_MAX];
+        ycc_changes(C, ch, 16);
+        size_t n = 0;
+        char *j = ycc_view(C, key, &n, NULL);
+        bool ok = j && strstr(j, needle);
+        ycc_free(j);
+        if (ok) return true;
+        nap();
+    }
+    return false;
+}
+
+static long long int_of(const char *key, const char *field) {
+    yyjson_doc *d = doc(key);
+    long long v = d ? yyjson_get_sint(yyjson_obj_get(yyjson_doc_get_root(d), field)) : 0;
+    yyjson_doc_free(d);
+    return v;
+}
+
+/* a view for as long as the check needs it */
+static bool see(const char *key, const char *needle, double secs) { ycc_use(C, key); bool ok = wait_text(key, needle, secs); ycc_drop(C, key); return ok; }
+
+/* the terminal's bytes until they hold needle (they are an echo of what was typed too: the command's output is what is
+ * looked for, so needle is what only the output has) */
+static bool term_sees(long long root, const char *needle, double secs, bool *exited) {
+    static char got[1 << 16];
+    static size_t have;
+    double end = now_s() + secs;
+    while (now_s() < end) {
+        int status = 0;
+        char buf[4096];
+        size_t n = ycc_term_read(C, root, 0, buf, sizeof buf, exited, &status);
+        if (n) {
+            if (have + n >= sizeof got) have = 0;
+            memcpy(got + have, buf, n);
+            have += n;
+            got[have] = 0;
+            if (strstr(got, needle)) return true;
+        } else if (*exited) return false;
+        else nap();
+    }
+    return false;
+}
+
 int main(int argc, char **argv) {
     if (argc < 5) { fprintf(stderr, "usage: ycode_clientcheck host port key datadir\n"); return 2; }
     ycc_options o = { .data_dir = argv[4], .name = "clientcheck", .build = "test", .wake = on_wake };
@@ -150,6 +198,43 @@ int main(int argc, char **argv) {
     printf("clientcheck: permission answered, turn done ok\n");
     if (!answer_has(thread, "Done. I wrote", 10)) fail("streamed answer");
     printf("clientcheck: answer read ok\n");
+    /* step 4: the folder the thread works in -- its files, a preview, what the turn changed, a search, a terminal */
+    long long root = int_of(key, "root");
+    if (root <= 0) fail("the thread's root");
+    char rk[YCC_KEY_MAX];
+    snprintf(rk, sizeof rk, "dir:%lld:", root);
+    if (!see(rk, "\"README.md\"", 10)) fail("the folder's files");
+    snprintf(rk, sizeof rk, "file:%lld:README.md", root);
+    if (!see(rk, "\"t\":\"# hproj\"", 10)) fail("a file's preview");
+    snprintf(rk, sizeof rk, "changes:%lld:1", thread);
+    char wk[YCC_KEY_MAX];
+    snprintf(wk, sizeof wk, "wchanges:%lld", root);
+    bool turn_changes = see(rk, "mock-output.txt", 10);
+    if (!turn_changes && !see(wk, "mock-output.txt", 5)) fail("what the turn changed");
+    snprintf(rk, sizeof rk, turn_changes ? "diff:%lld:1:mock-output.txt" : "wdiff:%lld:mock-output.txt", turn_changes ? thread : root);
+    if (!see(rk, "hello from the mock agent", 10)) fail("a diff");
+    snprintf(rk, sizeof rk, "files:%lld:readme", root);
+    if (!see(rk, "README.md", 10)) fail("a file search");
+    printf("clientcheck: files, preview, changes (%s), diff, search ok\n", turn_changes ? "the turn's" : "the folder's");
+    snprintf(rk, sizeof rk, "term:%lld:0", root);
+    ycc_use(C, rk);
+    if (!ycc_term_open(C, root, 0, 80, 24)) fail("open a terminal");
+    const char *line = "echo ycc-term-$((6*7))\n";
+    bool exited = false;
+    double tt = now_s();
+    if (!wait_text(rk, "\"open\":true", 10)) fail("the terminal's view");
+    ycc_term_input(C, root, 0, line, strlen(line));
+    if (!term_sees(root, "ycc-term-42", 15, &exited)) fail("a command in the terminal");
+    printf("clientcheck: terminal ok (%.0f ms)\n", (now_s() - tt) * 1000);
+    ycc_term_input(C, root, 0, "exit\n", 5);
+    for (double end = now_s() + 10; now_s() < end && !exited;) { char b[4096]; int st; if (!ycc_term_read(C, root, 0, b, sizeof b, &exited, &st)) nap(); }
+    if (!exited || !wait_text(rk, "\"exited\":true", 5)) fail("the terminal's end");
+    ycc_drop(C, rk);
+    printf("clientcheck: terminal ended ok\n");
+    const char *text = "a long text pasted on the phone\n";
+    if (!ycc_attach(C, thread, 0, 77, 1, NULL, text, strlen(text))) fail("attach");
+    if (!wait_text("app", "\"seq\":77,\"path\":\"", 10)) fail("attached");
+    printf("clientcheck: attached ok\n");
     snprintf(c, sizeof c, "{\"op\":\"prompt\",\"thread\":%lld,\"text\":\"a slow one\"}", thread);
     cmd(c);
     if (!wait_for(key, 15, asks, &seq)) fail("second permission");

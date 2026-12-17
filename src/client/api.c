@@ -2,17 +2,20 @@
  * owns the catalog (store.c), the read model (model.c), the copies of resources (res.c) and the link (link_npf.c).
  *
  * Between the app's threads and this one, two things only, each under the one lock L.lock:
- *   - the inbox: the commands the app sent (bounded: YCC_INBOX_MAX), taken by the loop when woken (uv_async);
+ *   - the inbox: what the app sent -- commands, pictures, terminal input -- in order (bounded: YCC_INBOX_MAX), taken by
+ *     the loop when woken (uv_async);
  *   - the views used: each key's use count, its last document and version, and which changed since the app last asked.
  * (and the counters as the last frame left them, for ycc_stats).
  * The loop builds documents outside the lock and puts them in under it; the app copies them out under it. Nothing
- * else is shared: what the core says is applied on the loop only. */
+ * else is shared: what the core says is applied on the loop only. The terminals' bytes are client/term.c's, under its own
+ * lock (term.h). */
 #include "ycode_client.h"
 #include "client/cmds.h"
 #include "client/link_npf.h"
 #include "client/model.h"
 #include "client/res.h"
 #include "client/store.h"
+#include "client/term.h"
 #include "client/views.h"
 #include "base/util.h"
 #include "proto/envroute.h"
@@ -28,7 +31,19 @@
 #define YCC_USED_MAX 256      /* view keys used at once; past them ycc_use says false */
 #define STATUS_MS 500         /* the link's step looked at this often (it changes without an event) */
 
-typedef struct inbox { char *json; size_t n; struct inbox *next; } inbox;
+/* what the app sent, in order: a command's JSON, a picture, or a terminal's open / input / resize / close / ack */
+enum { IN_JSON = 0, IN_ATTACH, IN_TOPEN, IN_TINPUT, IN_TRESIZE, IN_TCLOSE, IN_TACK };
+#define TINPUT_MERGE (64u << 10)   /* a terminal's input queued while the loop is busy, merged into one entry up to this */
+typedef struct inbox {
+    int type;
+    char *data;               /* JSON, a picture's bytes, input bytes (owned) */
+    size_t n;
+    int64_t a, b;             /* thread and project (ATTACH); root (T*) */
+    int i1, i2, i3, i4;       /* ATTACH: seq, kind; T*: idx, cols, rows; TACK: gen */
+    uint64_t off;             /* TACK: the offset */
+    char *name;               /* ATTACH: a file's name */
+    struct inbox *next;
+} inbox;
 typedef struct {
     char key[YCC_KEY_MAX];
     int refs;
@@ -37,6 +52,7 @@ typedef struct {
     uint64_t ver;
     bool changed;             /* since ycc_changes last took it */
     bool built;               /* the loop wrote it at least once (a new key is written whatever is dirty) */
+    uint64_t sig;             /* the signature of the resource behind it when it was last written (views.h ycc_view_use) */
 } used;
 
 struct ycc {
@@ -58,6 +74,7 @@ struct ycc {
     char status[200];
     bool failed, identity_bad;
     char pending_secret[32];  /* a pairing's code, for the next connection only */
+    int term_size[YC_TERMS];  /* each terminal index's last size, cols << 16 | rows (opening again after the link came back) */
     unsigned long frames, published, same, cmds, cmd_errors;
     /* the counters as the last frame left them, for ycc_stats on the app's thread (under the lock) */
     struct { unsigned long frames, published, same, cmds, cmd_errors, events, items_peak, dirty_overflows; int res_keys; size_t res_bytes; } snap;
@@ -90,6 +107,7 @@ static void link_stop(void) {
     YC_LINK_NPF.stop();
     L.linked = false;
     cmodel_reset();
+    ycc_term_reset();
     yc_msg m;
     memset(&m, 0, sizeof m);
     m.kind = EV_LINK;
@@ -205,6 +223,7 @@ static void check_identity(const yc_msg *m) {
 }
 
 static void frame(void);
+static void terms_again(void);
 
 static void on_link(uv_async_t *a) {
     (void)a;
@@ -214,6 +233,11 @@ static void on_link(uv_async_t *a) {
         m->next = NULL;
         if (m->kind == EV_RES || m->kind == EV_HELLO) ui_res_apply(m);
         if (m->kind == EV_HELLO) check_identity(m);
+        if (m->kind == EV_TERM_DATA && m->i1 > 0 && m->s1) {   /* the bytes kept for the app; acked as it reads them */
+            if (ycc_term_data(m->thread, m->i3, m->seq, m->ver, m->s1, (size_t)m->i1)) cmodel_dirty_term(m->thread, m->i3);
+        }
+        if (m->kind == EV_TERM_EXIT) { ycc_term_exit(m->thread, m->i3, m->seq, m->i1, m->s1); cmodel_dirty_term(m->thread, m->i3); }
+        if (m->kind == EV_LINK && m->i2) terms_again();
         if (L.linked && m->kind != EV_RES) cmodel_apply(m);
         yc_msg_free(m);
         if (!L.linked) {   /* (stopped by an identity check: what is left is the old host's) */
@@ -222,6 +246,93 @@ static void on_link(uv_async_t *a) {
         }
     }
     frame();
+}
+
+static void term_open_msg(int64_t root, int idx, int gen, int cols, int rows, uint64_t holds) {
+    yc_msg *m = yc_msg_new(CMD_TERM_OPEN);
+    m->thread = root;
+    m->i3 = idx;
+    m->i1 = cols;
+    m->i2 = rows;
+    m->seq = gen;
+    m->ver = holds;
+    send_core(m);
+}
+
+/* one entry of the inbox, on the loop: NULL done, or why not (a message id) */
+static const char *run_in(inbox *in) {
+    if (in->type == IN_JSON) {
+        ycc_op op;
+        const char *why = ycc_cmd_parse(in->data, in->n, &op);
+        if (!why) why = run_op(&op);
+        ycc_op_free(&op);
+        return why;
+    }
+    if (!L.linked) return in->type == IN_TACK ? NULL : "ycc-not-connected";
+    yc_msg *m = NULL;
+    switch (in->type) {
+    case IN_ATTACH:
+        m = yc_msg_new(CMD_ATTACH_IMAGE);
+        m->thread = in->a;
+        m->project = in->b;
+        m->seq = in->i1;
+        m->i1 = in->i2;
+        m->s1 = in->name; in->name = NULL;
+        m->blob = in->data; m->nblob = in->n; in->data = NULL;   /* (handed over, not copied) */
+        break;
+    case IN_TOPEN: {
+        uint64_t holds = 0;
+        int gen = ycc_term_open_slot(in->a, in->i1, &holds);
+        if (gen < 0) return "ycc-term-too-many";
+        L.term_size[in->i1] = in->i2 << 16 | in->i3;
+        term_open_msg(in->a, in->i1, gen, in->i2, in->i3, holds);
+        cmodel_dirty_term(in->a, in->i1);
+        return NULL;
+    }
+    case IN_TINPUT:
+        m = yc_msg_new(CMD_TERM_INPUT);
+        m->thread = in->a;
+        m->i3 = in->i1;
+        m->i1 = (int)in->n;
+        m->s1 = in->data; in->data = NULL;
+        break;
+    case IN_TRESIZE:
+        m = yc_msg_new(CMD_TERM_RESIZE);
+        m->thread = in->a;
+        m->i3 = in->i1;
+        m->i1 = in->i2;
+        m->i2 = in->i3;
+        L.term_size[in->i1] = in->i2 << 16 | in->i3;
+        break;
+    case IN_TCLOSE:
+        m = yc_msg_new(CMD_TERM_CLOSE);
+        m->thread = in->a;
+        m->i3 = in->i1;
+        ycc_term_close_slot(in->a, in->i1);
+        cmodel_dirty_term(in->a, in->i1);
+        break;
+    case IN_TACK:
+        m = yc_msg_new(CMD_TERM_ACK);
+        m->thread = in->a;
+        m->i3 = in->i1;
+        m->seq = in->i4;
+        m->ver = in->off;
+        break;
+    }
+    if (m) send_core(m);
+    return NULL;
+}
+
+/* the link came back: each open terminal opens again with the offset it holds (the core sends what it lacks) */
+static void terms_again(void) {
+    int64_t roots[YCC_TERMS_MAX];
+    int idxs[YCC_TERMS_MAX], gens[YCC_TERMS_MAX];
+    uint64_t holds[YCC_TERMS_MAX];
+    int n = ycc_term_list(roots, idxs, gens, holds, YCC_TERMS_MAX);
+    for (int i = 0; i < n; i++) {
+        int sz = L.term_size[idxs[i]];
+        term_open_msg(roots[i], idxs[i], gens[i], sz >> 16 ? sz >> 16 : 80, sz & 0xffff ? sz & 0xffff : 24, holds[i]);
+    }
 }
 
 static void on_inbox(uv_async_t *a) {
@@ -233,13 +344,11 @@ static void on_inbox(uv_async_t *a) {
     uv_mutex_unlock(&L.lock);
     for (inbox *nx; in; in = nx) {
         nx = in->next;
-        ycc_op op;
-        const char *why = ycc_cmd_parse(in->json, in->n, &op);
-        if (!why) why = run_op(&op);
-        ycc_op_free(&op);
+        const char *why = run_in(in);
         L.cmds++;
         if (why) { L.cmd_errors++; toast_id(why); }
-        free(in->json);
+        free(in->data);
+        free(in->name);
         free(in);
     }
     frame();
@@ -274,11 +383,12 @@ static int used_keys(char (*out)[YCC_KEY_MAX]) {
 /* one tick: what the used views need asked for, res' frame ended, their documents written again where dirty */
 static void frame(void) {
     static char names[YCC_USED_MAX][YCC_KEY_MAX];
+    static uint64_t sigs[YCC_USED_MAX];
     L.frames++;
     ycc_views_link(L.status, L.failed, L.env);
     int n = used_keys(names);
     ui_res_frame_begin();
-    for (int i = 0; i < n; i++) ycc_view_use(names[i]);
+    for (int i = 0; i < n; i++) sigs[i] = ycc_view_use(names[i]);
     double due = ui_res_frame_end((double)uv_hrtime() / 1e9);
     cmodel_trim();
     bool wake = false;
@@ -286,7 +396,7 @@ static void frame(void) {
         uv_mutex_lock(&L.lock);
         used *u = NULL;
         for (int k = 0; k < L.nkeys; k++) if (!strcmp(L.keys[k].key, names[i])) u = &L.keys[k];
-        bool need = u && (!u->built || cmodel_is_dirty(names[i]));
+        bool need = u && (!u->built || cmodel_is_dirty(names[i]) || u->sig != sigs[i]);
         uv_mutex_unlock(&L.lock);
         if (!need) continue;
         size_t len = 0;
@@ -294,6 +404,7 @@ static void frame(void) {
         uv_mutex_lock(&L.lock);
         u = NULL;
         for (int k = 0; k < L.nkeys; k++) if (!strcmp(L.keys[k].key, names[i])) u = &L.keys[k];
+        if (u) u->sig = sigs[i];
         if (u && u->json && u->n == len && !memcmp(u->json, json, len)) { L.same++; u->built = true; free(json); json = NULL; }
         else if (u) {
             free(u->json);
@@ -349,6 +460,37 @@ static void loop_main(void *arg) {
 
 /* ---- the app's ---- */
 
+/* queued for the loop: false when YCC_INBOX_MAX wait (in freed). A terminal's input right after the same terminal's is
+ * merged into it (typing faster than the loop takes it is one entry, not many) */
+static bool push(inbox *in) {
+    uv_mutex_lock(&L.lock);
+    inbox *t = L.in_tail;
+    if (in->type == IN_TINPUT && t && t->type == IN_TINPUT && t->a == in->a && t->i1 == in->i1 && t->n + in->n <= TINPUT_MERGE) {
+        char *grown = realloc(t->data, t->n + in->n);   /* (small: bounded by TINPUT_MERGE) */
+        if (!grown) abort();
+        memcpy(grown + t->n, in->data, in->n);
+        t->data = grown;
+        t->n += in->n;
+        uv_mutex_unlock(&L.lock);
+        free(in->data);
+        free(in);
+        uv_async_send(&L.in_async);
+        return true;
+    }
+    bool ok = L.nin < YCC_INBOX_MAX;
+    if (ok) {
+        if (L.in_tail) L.in_tail->next = in; else L.in_head = in;
+        L.in_tail = in;
+        L.nin++;
+    }
+    uv_mutex_unlock(&L.lock);
+    if (!ok) { free(in->data); free(in->name); free(in); return false; }
+    uv_async_send(&L.in_async);
+    return true;
+}
+
+static inbox *entry(int type) { inbox *in = calloc(1, sizeof *in); if (!in) abort(); in->type = type; return in; }
+
 ycc *ycc_open(const ycc_options *o) {
     if (opened || !o || !o->data_dir) return NULL;
     memset(&L, 0, sizeof L);
@@ -371,6 +513,7 @@ ycc *ycc_open(const ycc_options *o) {
     ui_res_text_hook(NULL, NULL);
     cmodel_reset();
     cmodel_res_kinds();
+    ycc_term_reset();
     ycc_views_link("", false, "");
     opened = true;
     uv_thread_create(&L.thread, loop_main, NULL);
@@ -385,7 +528,8 @@ void ycc_close(ycc *c) {
     cmodel_reset();
     ui_res_test_reset();
     ycc_store_close();
-    for (inbox *in = L.in_head, *nx; in; in = nx) { nx = in->next; free(in->json); free(in); }
+    ycc_term_reset();
+    for (inbox *in = L.in_head, *nx; in; in = nx) { nx = in->next; free(in->data); free(in->name); free(in); }
     for (int i = 0; i < L.nkeys; i++) free(L.keys[i].json);
     uv_mutex_destroy(&L.lock);
     free(L.name);
@@ -396,22 +540,57 @@ void ycc_close(ycc *c) {
 
 bool ycc_cmd(ycc *c, const char *json, size_t len) {
     if (!c || !json || len > YCC_CMD_MAX) return false;
-    inbox *in = malloc(sizeof *in);
-    if (!in) abort();
-    in->json = yc_strndup(json, len);
+    inbox *in = entry(IN_JSON);
+    in->data = yc_strndup(json, len);
     in->n = len;
-    in->next = NULL;
-    uv_mutex_lock(&L.lock);
-    bool ok = L.nin < YCC_INBOX_MAX;
-    if (ok) {
-        if (L.in_tail) L.in_tail->next = in; else L.in_head = in;
-        L.in_tail = in;
-        L.nin++;
+    return push(in);
+}
+
+bool ycc_attach(ycc *c, int64_t thread, int64_t project, int seq, int kind, const char *name, const void *data, size_t len) {
+    if (!c || !data || !len || len > YC_ATTACH_MAX || kind < 0 || kind > 2 || (kind == 2 && (!name || !*name))) return false;
+    inbox *in = entry(IN_ATTACH);
+    in->data = malloc(len);
+    if (!in->data) { free(in); return false; }   /* (a large allocation: refused, not fatal) */
+    memcpy(in->data, data, len);
+    in->n = len;
+    in->a = thread;
+    in->b = project;
+    in->i1 = seq;
+    in->i2 = kind;
+    in->name = yc_strdup(name);
+    return push(in);
+}
+
+static bool term_entry(ycc *c, int type, int64_t root, int idx, int cols, int rows, const char *bytes, size_t len) {
+    if (!c || idx < 0 || idx >= YC_TERMS || root <= 0) return false;
+    inbox *in = entry(type);
+    in->a = root;
+    in->i1 = idx;
+    in->i2 = cols;
+    in->i3 = rows;
+    if (bytes && len) { in->data = yc_strndup(bytes, len); in->n = len; }
+    return push(in);
+}
+
+bool ycc_term_open(ycc *c, int64_t root, int idx, int cols, int rows) { return cols > 0 && rows > 0 && term_entry(c, IN_TOPEN, root, idx, cols, rows, NULL, 0); }
+bool ycc_term_input(ycc *c, int64_t root, int idx, const char *bytes, size_t len) { return bytes && len && len <= TINPUT_MERGE && term_entry(c, IN_TINPUT, root, idx, 0, 0, bytes, len); }
+bool ycc_term_resize(ycc *c, int64_t root, int idx, int cols, int rows) { return cols > 0 && rows > 0 && term_entry(c, IN_TRESIZE, root, idx, cols, rows, NULL, 0); }
+bool ycc_term_close(ycc *c, int64_t root, int idx) { return term_entry(c, IN_TCLOSE, root, idx, 0, 0, NULL, 0); }
+
+size_t ycc_term_read(ycc *c, int64_t root, int idx, char *out, size_t cap, bool *exited, int *status) {
+    if (!c || !out || !cap) return 0;
+    uint64_t ack = 0;
+    int gen = 0;
+    size_t n = ycc_term_take(root, idx, out, cap, NULL, exited, status, &ack, &gen);
+    if (ack) {   /* what was read is acknowledged to the core (through the loop: it owns the link) */
+        inbox *in = entry(IN_TACK);
+        in->a = root;
+        in->i1 = idx;
+        in->i4 = gen;
+        in->off = ack;
+        push(in);   /* (refused when the inbox is full: the next read acks the later offset) */
     }
-    uv_mutex_unlock(&L.lock);
-    if (!ok) { free(in->json); free(in); return false; }
-    uv_async_send(&L.in_async);
-    return true;
+    return n;
 }
 
 bool ycc_use(ycc *c, const char *key) {

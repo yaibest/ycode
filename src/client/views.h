@@ -9,6 +9,14 @@
  *   page:<id>:<n>         the entries of items n*64 .. n*64+63: seq, kind, status (no text)
  *   item:<id>:<seq>       one item's content
  *   agents                the agent catalog (RK_AGENTS)
+ *   dir:<root>:<path>     a folder's entries (RK_DIR; "" the root)
+ *   file:<root>:<path>    a file's preview: its first lines with their colors from src/syntax (RK_FILE)
+ *   changes:<thread>:<n>  the files turn n changed (RK_CHANGES); wchanges:<root> the folder's against HEAD
+ *   diff:<thread>:<n>:<path>  one of them as hunks (RK_DIFFFILE); wdiff:<root>:<path> against HEAD
+ *   files:<root>:<query>  the folder's files that match query best (RK_FILEINDEX, fuzzy), YCC_FILES_FOUND at most
+ *   agentopts:<agent>     a draft's options for an agent (RK_AGENTOPTS); pick the agent picked last
+ *   browse:<path>         the host's folders under path ("" its home), to add a project (RK_BROWSE)
+ *   term:<root>:<idx>     a terminal: open, ended, how many bytes wait (client/term.h); the bytes are ycc_term_read's
  *
  * Each document is an object with "v": YCC_VIEW_FORMAT. Fields are only added; one taken away or changed in meaning
  * raises YCC_VIEW_FORMAT. The client's thread only. */
@@ -16,14 +24,24 @@
 #define YC_CLIENT_VIEWS_H
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 #define YCC_VIEW_FORMAT 1
 #define YCC_THREADS_LISTED 2000   /* threads:<project> lists the latest this many; "more" says how many were left out */
+#define YCC_PREVIEW_LINES 3000    /* file:'s lines at most; past them "truncated" */
+#define YCC_PREVIEW_BYTES (512u << 10)   /* ... and its bytes */
+#define YCC_DIFF_LINES 4000       /* diff:'s lines (context and changes) at most; past them "truncated" */
+#define YCC_DIFF_CONTEXT 3        /* unchanged lines around a change */
+#define YCC_FILES_FOUND 50        /* files:'s matches */
+#define YCC_INDEX_SCAN 200000     /* files: looks at this many paths of the index at most ("truncated" past them) */
+#define YCC_DIR_ENTRIES 5000      /* dir:'s entries at most; past them "more" */
 
 /* the key's document (malloc'd, NUL ended, *n bytes); an unknown key: {"v":1,"error":"ycc-view-unknown"} */
 char *ycc_view_build(const char *key, size_t *n);
-/* what a view key asks of the model and res while it is used (each tick, between res' frame begin and end) */
-void ycc_view_use(const char *key);
+/* what a view key asks of the model and res while it is used (each tick, between res' frame begin and end). Returns
+ * a signature of the resource behind it (its version, state, refreshing) for one that has one, 0 for the others:
+ * a different one than when it was last written means it is written again */
+uint64_t ycc_view_use(const char *key);
 /* the link's state for "app": the step and whether it gave up (client/link_npf.h's), the current environment */
 void ycc_views_link(const char *status, bool failed, const char *env);
 

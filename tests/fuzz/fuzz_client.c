@@ -5,6 +5,7 @@
 #include "client/cmds.h"
 #include "client/model.h"
 #include "client/res.h"
+#include "client/term.h"
 #include "client/views.h"
 #include "proto/items.h"
 #include "proto/msg.h"
@@ -31,7 +32,11 @@ static char *str(void) {
 
 static const int KINDS[] = { EV_PROJECT, EV_PROJECT_GONE, EV_PROJECT_SUMMARY, EV_THREAD, EV_THREAD_GONE, EV_STATUS, EV_SUMMARY,
                              EV_MARKS, EV_CONFIG, EV_USAGE, EV_QUEUE, EV_ITEM, EV_APPEND, EV_TRUNCATE, EV_TOAST, EV_HELLO,
-                             EV_LINK, EV_NOTIFIER, EV_ATTACHED, EV_RES };
+                             EV_LINK, EV_NOTIFIER, EV_ATTACHED, EV_RES, EV_TERM_DATA, EV_TERM_EXIT };
+/* the resources a view is made of (views.c res_key), each with the path its view key names */
+static const struct { int kind, n; const char *path; } RES[] = { { RK_ITEMS, 0, NULL }, { RK_PAGE, 0, NULL }, { RK_PAGE, 1, NULL },
+    { RK_DIR, 0, "" }, { RK_FILE, 0, "a.c" }, { RK_CHANGES, 1, NULL }, { RK_CHANGES, 0, NULL }, { RK_DIFFFILE, 1, "a.c" },
+    { RK_DIFFFILE, 0, "a.c" }, { RK_FILEINDEX, 0, NULL }, { RK_BROWSE, 0, "" }, { RK_AGENTOPTS, 0, "mock" }, { RK_AGENTOPTS, 0, "pick:" } };
 
 static void sent(yc_msg *m) { yc_msg_free(m); }
 
@@ -40,6 +45,8 @@ static void check(const char *key) {
     char *j = ycc_view_build(key, &n);
     yyjson_doc *d = yyjson_read(j, n, 0);
     if (!d || !yyjson_is_obj(yyjson_doc_get_root(d))) abort();
+    const char *err = yyjson_get_str(yyjson_obj_get(yyjson_doc_get_root(d), "error"));
+    if (err && !strcmp(err, "ycc-view-unwritable")) { fprintf(stderr, "unwritable %s: %s\n", key, j); abort(); }   /* (the fallback is for a release; here it is a string not made UTF-8) */
     yyjson_doc_free(d);
     free(j);
 }
@@ -65,18 +72,33 @@ int LLVMFuzzerTestOneInput(const uint8_t *d, size_t n) {
         m->i1 = (int)(int8_t)byte(); m->i2 = (int)(int8_t)byte(); m->i3 = (int)(int8_t)byte();
         m->ver = byte(); m->base = (uint64_t)byte() << (byte() % 56);
         m->s1 = str(); m->s2 = str(); m->s3 = str(); m->s4 = str();
-        if (m->kind == EV_RES) {   /* an index or a page for a thread the views use */
-            m->i1 = byte() & 1 ? RK_ITEMS : RK_PAGE;
-            m->i2 = (int)(byte() % 2);
+        if (m->kind == EV_RES) {   /* a resource a view uses: an index, a page, a folder, a file, changes, a diff ... */
+            int r = (int)(byte() % (sizeof RES / sizeof RES[0]));
+            m->i1 = RES[r].kind;
+            m->i2 = RES[r].n;
             m->i3 = RES_SNAP + (int)(byte() % 5);
             char *b = str();
             m->blob = b; m->nblob = b ? strlen(b) : 0;
-            free(m->s1); m->s1 = NULL;
+            if (b && m->nblob && byte() % 3 == 0) { size_t cut = byte() % (m->nblob + 1); for (size_t q = 0; q < cut; q++) if (b[q] == '|') b[q] = 0; }   /* (NULs inside: a diff's three texts) */
+            free(m->s1); m->s1 = yc_strdup(RES[r].path);
+            if (m->i1 == RK_AGENTOPTS || m->i1 == RK_BROWSE) m->thread = 0;
             ui_res_frame_begin();
             cmodel_use_thread(m->thread, YC_PRIO_VISIBLE);
             cmodel_use_page(m->thread, m->i2, YC_PRIO_VISIBLE);
+            ui_res_use((yc_rkey){ m->i1, m->thread, m->i2, m->s1 }, YC_PRIO_VISIBLE);
             ui_res_frame_end(round);
             ui_res_apply(m);
+        } else if (m->kind == EV_TERM_DATA || m->kind == EV_TERM_EXIT) {   /* a terminal's bytes: any offsets */
+            uint64_t holds;
+            int gen = ycc_term_open_slot(m->thread, m->i3 & 7, &holds);
+            m->ver = (uint64_t)byte() << (byte() % 24);
+            if (m->kind == EV_TERM_DATA && m->s1) ycc_term_data(m->thread, m->i3 & 7, gen + (byte() % 4 == 0), m->ver, m->s1, strlen(m->s1));
+            else ycc_term_exit(m->thread, m->i3 & 7, gen, m->i1, m->s1);
+            char buf[512];
+            uint64_t from, ack;
+            bool ex;
+            int st, g;
+            if (byte() % 2) ycc_term_take(m->thread, m->i3 & 7, buf, sizeof buf, &from, &ex, &st, &ack, &g);
         } else cmodel_apply(m);
         yc_msg_free(m);
         ui_res_frame_begin();
@@ -85,16 +107,19 @@ int LLVMFuzzerTestOneInput(const uint8_t *d, size_t n) {
         if (byte() % 4 == 0) cmodel_trim();
     }
     if (cmodel_project_count() > YCC_PROJECTS || cmodel_thread_count() > YCC_THREADS || cmodel_app()->ntoasts > YCC_TOASTS) abort();
-    check("app"); check("projects"); check("agents");
+    check("app"); check("projects"); check("agents"); check("agentopts:mock"); check("pick"); check("browse:");
     char key[64];
     for (int i = 0; i < 8; i++) {
         snprintf(key, sizeof key, "threads:%d", i); check(key);
         snprintf(key, sizeof key, "thread:%d", i); check(key);
         snprintf(key, sizeof key, "page:%d:0", i); check(key);
         for (int s = 0; s < 8; s++) { snprintf(key, sizeof key, "item:%d:%d", i, s); check(key); }
+        const char *more[] = { "dir:%d:", "file:%d:a.c", "changes:%d:1", "wchanges:%d", "diff:%d:1:a.c", "wdiff:%d:a.c", "files:%d:a", "files:%d:", "term:%d:0" };
+        for (size_t q = 0; q < sizeof more / sizeof more[0]; q++) { snprintf(key, sizeof key, more[q], i); check(key); }
     }
     cmodel_dirty_clear();
     cmodel_reset();
+    ycc_term_reset();
     ui_res_test_reset();
     return 0;
 }

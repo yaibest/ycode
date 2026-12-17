@@ -36,6 +36,8 @@ static void dirtyf(const char *fmt, long long a, long long b) {
     cmodel_dirty(k);
 }
 
+void cmodel_dirty_term(int64_t root, int idx) { dirtyf("term:%lld:%lld", (long long)root, idx); }
+
 /* exact, or an entry "prefix*" */
 bool cmodel_is_dirty(const char *key) {
     if (all_dirty) return true;
