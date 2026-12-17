@@ -255,8 +255,11 @@ endif()
 if(MSVC)   # no console window when started from Explorer or at login; main() kept. Output a parent redirects still comes
     target_link_options(ycode PRIVATE /SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup)
 elseif(MINGW)
-    # no console window (-mwindows is set by cui_app_target); avoid depending on MinGW runtime DLLs (libgcc, libwinpthread)
-    target_link_options(ycode PRIVATE -static-libgcc)
+    # no console window (-mwindows is set by cui_app_target); avoid depending on MinGW runtime DLLs (libgcc, libwinpthread).
+    # -static, not -static-libgcc alone: thread-local variables (CUI's cui_image.c, libnpf's log, sys, api_thread) are
+    # GCC's emutls on MinGW, and libgcc's emutls calls pthread_key_create and the like, which come from libwinpthread
+    # (2026-12-17: libwinpthread-1.dll imported). The system's DLLs (kernel32, the UCRT) stay imports
+    target_link_options(ycode PRIVATE -static)
 endif()
 
 if(APPLE)
