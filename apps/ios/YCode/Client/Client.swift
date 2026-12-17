@@ -43,11 +43,13 @@ import YcodeClient
                 }
             }
         }
-        // (a test host given at launch, simulator runs only: YCODE_DIRECT=host:port:key)
+        // (a test host given at launch, debug builds only: YCODE_DIRECT=host:port:key)
+        #if DEBUG
         if let direct = ProcessInfo.processInfo.environment["YCODE_DIRECT"] {
             let p = direct.split(separator: ":").map(String.init)
-            if p.count == 3, let port = Int(p[1]) { cmd(["op": "env_add_direct", "name": p[0], "host": p[0], "port": port, "key": p[2]]) }
+            if p.count == 3, let port = Int(p[1]) { cmd(["op": "env_add_direct", "host": p[0], "port": port, "key": p[2]]) }
         }
+        #endif
     }
 
     /// The box of a key; it fills once the screen showing it uses it (`.uses(key)`).
@@ -76,6 +78,33 @@ import YcodeClient
     func cmd(_ op: [String: Any]) {
         guard let c, let data = try? JSONSerialization.data(withJSONObject: op) else { return }
         data.withUnsafeBytes { raw in _ = ycc_cmd(c, raw.baseAddress?.assumingMemoryBound(to: CChar.self), data.count) }
+    }
+
+    /// A "ycode://pair/..." or "ycode://platform/..." link (scanned, pasted, opened). A pairing link on a platform this
+    /// phone lacks names where its config is (?a=<host>, the computer adds it): fetched first and handed along; the
+    /// library takes it only when its id is the link's, so a wrong address cannot pass another platform off.
+    func openLink(_ link: String) {
+        if link.hasPrefix("ycode://platform/") { cmd(["op": "platform_add", "config": link]); return }
+        let parts = link.dropFirst("ycode://pair/".count).split(separator: "/")
+        let known = doc("envs").root["platforms"].arr.contains { $0["id"].s == (parts.first.map(String.init) ?? "") }
+        guard link.hasPrefix("ycode://pair/"), !known,
+              let addr = URLComponents(string: link)?.queryItems?.first(where: { $0.name == "a" })?.value,
+              !addr.isEmpty, addr.count < 256, addr.allSatisfy({ $0.isLetter || $0.isNumber || ".-:".contains($0) }),
+              let url = URL(string: "https://\(addr)/.well-known/ycode-platform.json") else {
+            cmd(["op": "pair", "link": link]); return
+        }
+        var req = URLRequest(url: url, timeoutInterval: 20)
+        req.cachePolicy = .reloadIgnoringLocalCacheData
+        URLSession.shared.dataTask(with: req) { data, resp, _ in
+            // (at most 256 KB taken; anything else: paired without it, the library then says to import the platform)
+            let ok = (resp as? HTTPURLResponse)?.statusCode == 200 && (data?.count ?? 0) < 256 << 10
+            let config = ok ? data.flatMap { String(data: $0, encoding: .utf8) } : nil
+            DispatchQueue.main.async {
+                var op: [String: Any] = ["op": "pair", "link": link]
+                if let config { op["config"] = config }
+                Client.shared.cmd(op)
+            }
+        }.resume()
     }
 
     func attach(thread: Int64, project: Int64, seq: Int32, kind: Int32, name: String?, data: Data) -> Bool {

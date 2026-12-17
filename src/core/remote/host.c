@@ -404,14 +404,28 @@ static void npf_event(void *user, const char *name, const char *json) {
     }
 }
 
+/* where a device that lacks the platform fetches its config (https://<a>/.well-known/ycode-platform.json; the device
+ * checks the config's id is the link's): the server's host, its port only when not 443; "" when it is not plain */
+static void pair_address(char *out, size_t cap) {
+    const char *u = PL.p.server_url, *p = strstr(u, "://");
+    p = p ? p + 3 : u;
+    size_t n = strcspn(p, "/?#");
+    if (n > 6 && !memcmp(p + n - 4, ":443", 4)) n -= 4;
+    for (size_t i = 0; i < n; i++)
+        if (!((p[i] >= 'a' && p[i] <= 'z') || (p[i] >= 'A' && p[i] <= 'Z') || (p[i] >= '0' && p[i] <= '9') || p[i] == '.' || p[i] == '-' || p[i] == ':')) { out[0] = 0; return; }
+    yc_snprintf(out, cap, "%.*s", (int)n, p);
+}
+
 typedef struct { char id[64]; } share_req;
 static void on_share(void *user, int rc, const char *code, const npf_share_info *s) {
     share_req *r = user;
     (void)s;
     char *path = yc_printf("%s/%s.out", PL.req_dir, r->id), *json;
+    char addr[256] = "";
+    pair_address(addr, sizeof addr);
     if (rc == NPF_OK && code)
-        json = yc_printf("{\"ok\":true,\"code\":\"%s\",\"number\":\"%llu\",\"link\":\"ycode://pair/%s/%llu/%s\"}\n", code,
-                         (unsigned long long)PL.number, PL.p.id, (unsigned long long)PL.number, code);
+        json = yc_printf("{\"ok\":true,\"code\":\"%s\",\"number\":\"%llu\",\"link\":\"ycode://pair/%s/%llu/%s%s%s\"}\n", code,
+                         (unsigned long long)PL.number, PL.p.id, (unsigned long long)PL.number, code, addr[0] ? "?a=" : "", addr);
     else json = yc_printf("{\"ok\":false,\"error\":\"%s\"}\n", rc == NPF_EUNAVAIL ? "no owner: log in to an account first (ycode remote login)" :
                           rc == NPF_ESTATE ? "not online" : rc == NPF_EBUSY ? "too many codes" : "refused");
     yc_fs_write_atomic(path, json, strlen(json), YC_FS_FILE_PRIVATE, NULL);

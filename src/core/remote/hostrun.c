@@ -178,8 +178,11 @@ char *yc_res_remote_now(yc_rkey key, size_t *n, char **err) {
     yyjson_doc *nd = R.nodes[0] ? yyjson_read(R.nodes, strlen(R.nodes), 0) : NULL;
     bool nodes = yyjson_is_obj(yyjson_doc_get_root(nd));
     yyjson_doc_free(nd);
-    char *json = yc_printf("{\"enabled\":%s,\"port\":%d,\"host\":\"%s\",\"running\":%s,\"why\":\"%s\",\"remote\":%d,\"process\":%s,\"nodes\":%s,\"platform\":%.*s}",
-                           have && c.enabled ? "true" : "false", have ? c.direct_port : YC_HOST_PORT, have ? c.direct_host : "",
+    char sys[256];
+    yc_computer_name(sys, sizeof sys, true);
+    for (char *c = sys; *c; c++) if (*c == '"' || *c == '\\' || (unsigned char)*c < 0x20) *c = '_';
+    char *json = yc_printf("{\"system_name\":\"%s\",\"enabled\":%s,\"port\":%d,\"host\":\"%s\",\"running\":%s,\"why\":\"%s\",\"remote\":%d,\"process\":%s,\"nodes\":%s,\"platform\":%.*s}",
+                           sys, have && c.enabled ? "true" : "false", have ? c.direct_port : YC_HOST_PORT, have ? c.direct_host : "",
                            R.running ? "true" : "false", R.why, yc_clients_remote_count(), R.allowed ? "true" : "false",
                            nodes ? R.nodes : "null", obj ? (int)sl : 4, obj ? st : "null");
     memset(&c, 0, sizeof c);

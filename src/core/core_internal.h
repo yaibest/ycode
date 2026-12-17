@@ -356,6 +356,9 @@ void yc_settings_emit(void);                   /* EV_SETTINGS */
 void yc_settings_set(const char *key, const char *value_json, int seq);   /* CMD_SETTINGS_SET */
 bool yc_setting_bool(const char *key, bool dflt);
 bool yc_setting_str(const char *key, char *out, size_t cap);   /* a string setting; false not set */
+/* this computer's name as devices show it: the setting remote.name, else the system's host name without ".local";
+ * system: the latter only (the settings page's placeholder) */
+void yc_computer_name(char *out, size_t cap, bool system);
 int yc_setting_int(const char *key, int dflt);
 void yc_settings_free(void);
 yc_project *yc_project_get(int64_t id);

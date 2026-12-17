@@ -88,7 +88,7 @@ CMake：`ycode_client` 是静态库（base、proto、`os/fs.c`、`src/client/` �
 
 | 发给 core | 发给客户端自己 |
 |---|---|
-| `prompt {thread, text, files?}` | `pair {link, name?}`：配对链接，平台要先导入 |
+| `prompt {thread, text, files?}` | `pair {link, name?, config?}`：配对链接；手机还没有这个平台时带上 app 取来的平台配置，id 和链接里的对不上就拒绝（`ycc-pair-platform-mismatch`） |
 | `new_thread {project, agent, text?, files?, options?, worktree?}` | `platform_add {config}`、`platform_forget {id}` |
 | `stop {thread}`、`force_stop {thread}` | `env_add_direct {name?, host, port, key}` |
 | `permission {thread, seq, option}`（null：取消） | `env_connect {id}`、`env_disconnect {}` |
@@ -241,11 +241,15 @@ xcodebuild -project YCode.xcodeproj -scheme YCode -destination 'platform=iOS Sim
 | `Client/Client.swift` | 包住 `ycode_client.h`：每个视图键一个可观察的 `Doc`，界面只观察自己用到的键（流式时只重画那一条）；`.uses(键…)` 在出现时订阅、消失时退订，键变了就换；唤醒后回主线程用 `ycc_next_change` 一个个取完；数据目录在 Application Support，不进备份，首次解锁后可读 |
 | `Client/Strings.swift` | 文字：读 `strings.json`，放变量、按复数选；`L()` 也认 core 的 `\x01<id>\x1f…` 格式（参数是 id 时也翻译） |
 | `App/YCodeApp.swift` | 三个标签、各自的导航栈和路线（`Route`）、深链接 `ycode://pair`、`ycode://platform`、离开 30 分钟回收件箱、提示 |
-| `UI/Lists.swift` | 收件箱（`inbox`）、会话行（左滑允许 / 拒绝或归档，长按置顶 / 稍后 / 归档）、项目列表、项目的会话 |
+| `UI/Lists.swift` | 首页“总控”（`inbox`，见下）、会话行（左滑允许 / 拒绝或归档，长按置顶 / 稍后 / 归档）、项目列表、项目的会话（页面和 sheet 共用 `ProjectThreadsList`） |
 | `UI/Conversation.swift` | 对话页：按页、按条懒加载；用户消息、Markdown 回答、思考、工具行（点开看输入输出）、计划清单、审批卡、输入框（agent · 模型 · 思考、权限、发送 / 停止）、右上角菜单 |
 | `UI/Switch.swift` | 切换面板、草稿式新会话（标题就地换项目，发出后换成新会话） |
 | `UI/Pages.swift` | 改动和 diff、文件和搜索（长按“在对话里引用”）、预览（`src/syntax` 着色）、终端（SwiftTerm，自带 Esc / Ctrl / 方向键的键盘附件）、设置 |
 | `UI/Theme.swift` | YCode 色调（深浅两套）、状态色、着色种类的颜色 |
+
+**首页“总控”**（2026-12-17 真机试用后改，原来的“全部 / 等你 / 运行中”分段加一长串最近会话不好用）：最上面是电脑卡片（当前电脑、连接状态，点开切换电脑或去设置添加；下面四个数：项目、会话、运行中、可用的 agent），然后是和桌面 Dock 一样的四类：等你、出错、运行中、待验收，有才出这一组，每组显示最新 3 条，多的点组标题或“全部 N 个会话”用 sheet 看全组；再往下按项目分组（项目的顺序，只列有会话的），每个项目显示最新 3 条（置顶的在前，归档的不算），点项目标题或“全部 N 个”用 sheet 看这个项目的全部会话，sheet 里点一条就关掉 sheet 打开会话。数据全在 C 的 `inbox` 视图里：`waiting` / `error` / `running` / `review` 各最多 `YCC_INBOX_GROUP`（50）条、`count_*` 是全部的数，`projects[]` 每个带 `count`、桌面摘要的四个数和最新 `YCC_INBOX_RECENT`（3）条，`count_projects` / `count_threads`。分类和 Dock 一致：有请求的是等你；否则出错；否则在跑；否则没看过的（`unseen`，不含归档）是待验收。
+
+**电脑的名字**：桌面在“设备和远程”里可以给这台电脑起名（`remote.name`，留空用系统的主机名去掉 `.local`），core 的 `EV_HELLO` 的 s1 带上 `name`（`yc_computer_name`）。手机的环境目录多了 `named`：用户在手机上改过名就是 true，之后不再跟电脑的名字走；没改过的每次连上都换成电脑说的名字（`ycc_store_seen`）。旧文件没有这个字段时，名字是默认的（路线或直连的主机地址）就当没改过。改了名字已经连着的设备要重连才看到。
 
 C 库为此加了：`inbox` 视图（所有项目的会话分好组，`count_waiting` / `count_running`）、`topts:<thread>:<agent>`（agent 没在跑的会话的选项，这时没有 `EV_CONFIG`）、`ycc_next_change`（一次取一个键：原来那个二维数组的接口导进 Swift 是个 600 元的元组）。
 
@@ -271,6 +275,7 @@ C 库为此加了：`inbox` 视图（所有项目的会话分好组，`count_wai
 - **取数据限流**：两次取变化之间至少 80 ms（流式时一秒三十多批 token，画约 12 次）；库会一直标着变了的键，中间的变化不会丢。
 - **附图片**：输入框的 ＋ 里选相册（`PhotosPicker`，最多 4 张），转成 PNG 交给 `ycc_attach`；主机给回路径（`app` 的 `attached`）以前显示成转圈，之后是附件的小块（可以去掉），发送时作为 `files` 带上；草稿也一样（`new_thread` 的 `files`）。
 - **扫码配对**：设置里“扫二维码”，AVFoundation 只认 QR，扫到 `ycode://pair/...` 或 `ycode://platform/...` 就交给库，和粘贴一样；没有相机（模拟器）时说明改用粘贴。
+- **配对链接带平台地址**（2026-12-17 真机扫码时发现手机没有平台配置就配不上）：电脑的分享码链接后面加 `?a=<平台服务器的主机>`（`core/remote/host.c` 的 `pair_address`，443 端口不写），旧的解析照样认（`yc_pair_link` 不管 `?` 之后）。手机扫到、粘贴或打开链接都走 `Client.openLink`：链接里的平台手机还没有、又带着 `a`，就取 `https://<a>/.well-known/ycode-platform.json`（20 秒、最多 256 KB），把配置随 `pair` 交给库；库只在配置的 id 就是链接里的平台时才导入（`ycc_store_add_platform_as`），所以地址给错或被换掉也冒充不了别的平台。取不到就照常配对，库说先导入平台。
 - **连接状态**：没连上时收件箱顶上一条：正在连接哪台电脑、为什么没连上，或者还没选电脑。
 - **关于**：版本和开源许可证。`tools/gen-third-party-licenses.py` 也写 `apps/ios/YCode/Resources/THIRD-PARTY-LICENSES.txt`：ycode 的 `NOTICE`、C 库里编进去的部分（libuv、yyjson、Monocypher、zstd、libnpf、AnLiu、Mbed TLS、Winc），和 `Package.resolved` 里的全部 Swift 包；包的许可证原文存在 `apps/ios/licenses/`（从钉住的版本复制）。`--check` 两份一起查。
 - **图标**：`apps/ios/icon/ycode-icon-ios.svg` 是 `packaging/icons/source/ycode-icon.svg` 的图块和图形，满幅、方形、没有透明（iOS 自己加圆角，App Store 不收带透明的），渲染成 `Assets.xcassets` 的 1024 px 一张。
@@ -286,6 +291,24 @@ C 库为此加了：`inbox` 视图（所有项目的会话分好组，`count_wai
 
 - 附图片和扫码没有自动测试（模拟器没有相机；相册要点系统的选择器）：真机时手动走一遍（第 7 步）。
 - iPad、横屏的对话页没专门做（终端可以横屏）。
+
+### 会话页 v4（2026-12-17，真机试用后改）
+
+设计稿 `research/ycode-手机端会话页v4.html`（本地，不进版本管理）。和设计稿不同的两处是用户定的：工具行照桌面的做法（不做“整轮折成一行 + 步骤 sheet”），配色先用系统默认。
+
+- **配色**：`Theme` 全部换成 UIKit 的语义色（`systemBackground`、`secondarySystemGroupedBackground`、`label` / `secondaryLabel` / `tertiaryLabel`、`secondarySystemFill`、`separator`，强调色是系统蓝，状态色是系统的橙、红、绿、蓝）；列表回到系统原生的分组样式（去掉了自定的列表背景）；外观默认“跟随系统”。语法着色的颜色还是原来那套。主题系统以后再做。
+- **工具行**（`client/toolrow.c`，把桌面 `chat.c` 的 `tool_phrase` / `tool_group` 移进 C 库，两个手机应用共用）：条目视图多一个 `row`：`tk`（ACP 种类）、`verb`（桌面 `chat.ftl` 的文案 id，正在 / 已经；跑完的命令没有动词，只写命令）、`arg`（对象，或 agent 自己写的标题）、`about`（详情里命令的说明，有就代替动词和对象）、`shimmer`、`mark`，以及详情给的退出码、中断、耗时、编辑的 +/−、读了第几行、搜到几个、抓取的状态码。页视图里连续两条以上的工具是一组：组的第一条带 `run`（条数、正在跑的那条的 seq、失败几条、按句子顺序排好的各种类计数 `[文案 id, n]`、做得最多的种类），其余带 `in_run`；一组只在一页之内（64 条），跨页的算两组。用户消息带 `secs`（这一轮的秒数，core 记在用户条目的 status 里），每一轮最后一条带 `end`（轮次、秒数；最后一轮要等会话不在跑才有，状态变化时把最后一页标脏）。条目内容到了时也把所在的页标脏（组的计数要看内容里的种类）。文案：`tools/gen-mobile-strings.py` 从 `chat.ftl` 只取工具行用到的那几条（`CHAT_IDS`），不整份带上。
+- **iOS 的画法**（`UI/Conversation.swift`）：行是“种类图标 + 动词（弱色）+ 对象”，右边弱色的附加信息，能展开时有箭头；运行中的文字上一道扫光（`Shimmer`，`TimelineView` 画，1.6 s 一趟）；组跑着时显示正在跑的那条，跑完是汇总句（最多两行），点开子行缩进一级、左边一条竖线；展开一条工具：命令完整显示、编辑的 diff（12 行折叠）、输出（12 行，跑着时取最后 12 行）。思考是一行“思考”，正在流的那条是扫光的“思考中…”；一轮在跑、末尾没有别的在动时，末尾也是扫光的“思考中…”。每轮末尾右边小字“用时 2 秒”，是回答时左边有复制、分享。最后一轮改了文件时对话末尾一张改动卡（文件、+/−，点文件进 diff，超过 3 个收起）。
+- **标题栏**：返回钮不带上一页的标题（`toolbarRole(.editor)`），左对齐两行（标题；项目 · agent · 工作树，在跑 / 等你时加一个彩色的词），右边新会话和“更多”（看的：改动、文件、终端；会话的：置顶、稍后；停止、归档）。
+- **审批卡**：等审批时换掉输入框（从底部滑上来）：“请求权限 · 还有 N 个在等”、请求的标题、详情（代码框，最高 96 点，里面滚）、agent 给的选项（第一个是实心主按钮），底下一行“告诉 X 怎么做”和小号的“拒绝”：写了字再拒绝，字作为下一条消息发出（在跑时照常排队）。
+- **输入框**：左边 ＋、权限盾牌（agent 有模式选项或是 ACP 的 agent 时才有；样子随模式：默认线框、非默认半填、全部放行红色、代答开着绿色），在跑且驱动能插话（Claude、Codex）时一个“排队 / 插话”的切换（`prompt` 命令带 `steer`，对应 `CMD_PROMPT` 的 i1）；右边 agent 的标志 + “模型 · 思考”、上下文小环（80 % 以上橙、95 % 以上红）、发送（跑着且没写字时是停止，停不下来时变强制停止）。在跑时边框上一道光转圈，颜色随时间变（桌面输入框的流光）。
+- **三张 sheet**：模型（这次会话报的模型和说明、思考的分段控件、“换成别的 agent”：新命令 `set_agent`，对应 `CMD_SET_AGENT`；在跑时只读）；权限（agent 自己的模式，全部放行标红；ACP 的 agent 另有一组“由 YCode 代为同意”，即 `set_config` 的 `_auto`，不算一种模式）；上下文（已用 / 窗口、百分比、费用；Claude、Codex 有“压缩对话”，发 `/compact`）。选项名都过 `coreText`（以前露出了 `core-mode-…` 这样的 id）。
+- **新会话草稿**：空白页中间一句“想让 agent 做什么？”，输入框上方：电脑（多于一台时）、项目、工作树开关；agent 在模型 sheet 里选；草稿里选的模型、思考、模式记在草稿里，发第一条消息时作为 `new_thread` 的 `options` 带过去（以前草稿里改选项是发给 0 号会话，什么也不发生）。
+- **总控的行**：一行标题，第二行是项目和一件事（请求、错误、运行中、多久以前）；状态改成右边的小标记（手、转圈、红色感叹号、蓝点；置顶、工作树也是小图标）；组标题是小圆点 + 名字 + 数量。
+
+自测：UI 测试 `testToolRows`（mock 的 “tools with detail”，`TEST_RUNNER_YCODE_PROMPT` 可以换成 “paced tools with detail”）截运行中、审批、跑完、展开组四张；真机截图用 `testDeviceShots`（设了 `TEST_RUNNER_YCODE_SHOTS=1` 才跑，不发任何东西）。`ycode_client_unit` 加了工具行（时态、命令、agent 自己的标题、详情、子 agent 的步数）和组、`secs`、`end` 的检查。
+
+还没做：一轮跑完后的“回退到这一轮”；草稿里的代答开关；模型 sheet 换 agent 后选那个 agent 的模型（现在只换 agent）；横跨两页的工具组合成一组。
 
 ## 还没做
 

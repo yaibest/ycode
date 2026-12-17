@@ -62,6 +62,7 @@ const char *ycc_cmd_parse(const char *json, size_t n, ycc_op *out) {
         else {
             m = msg(CMD_PROMPT);
             m->thread = t;
+            m->i1 = yyjson_get_bool(yyjson_obj_get(o, "steer")) ? 1 : 0;   /* into the turn running (the drivers that can) */
             m->s1 = yc_strdup(text);
             m->s2 = strings_json(yyjson_obj_get(o, "files"), false, &why);
         }
@@ -84,6 +85,10 @@ const char *ycc_cmd_parse(const char *json, size_t n, ycc_op *out) {
         yyjson_val *opt = yyjson_obj_get(o, "option");
         if (!id(o, "thread", &t) || !num(o, "seq", &v) || v <= 0 || v > 0x7fffffff || (opt && !yyjson_is_null(opt) && !str(o, "option"))) why = "ycc-cmd-field";
         else { m = msg(CMD_PERMISSION); m->thread = t; m->seq = (int)v; m->s1 = yc_strdup(str(o, "option")); }
+    } else if (!strcmp(op, "set_agent")) {
+        const char *agent = str(o, "agent");
+        if (!id(o, "thread", &t) || !agent || !*agent) why = "ycc-cmd-field";
+        else { m = msg(CMD_SET_AGENT); m->thread = t; m->s1 = yc_strdup(agent); m->s2 = yc_strdup(str(o, "model")); }
     } else if (!strcmp(op, "set_config")) {
         const char *cid = str(o, "id"), *val = str(o, "value");
         if (!id(o, "thread", &t) || !cid || !val) why = "ycc-cmd-field";
@@ -114,7 +119,7 @@ const char *ycc_cmd_parse(const char *json, size_t n, ycc_op *out) {
     } else if (!strcmp(op, "pair")) {
         const char *link = str(o, "link");
         if (!link) why = "ycc-cmd-field";
-        else { out->kind = YCC_OP_PAIR; out->a = yc_strdup(link); out->b = yc_strdup(str(o, "name")); }
+        else { out->kind = YCC_OP_PAIR; out->a = yc_strdup(link); out->b = yc_strdup(str(o, "name")); out->c = yc_strdup(str(o, "config")); }
     } else if (!strcmp(op, "platform_add")) {
         const char *config = str(o, "config");
         if (!config) why = "ycc-cmd-field";
@@ -150,6 +155,7 @@ const char *ycc_cmd_parse(const char *json, size_t n, ycc_op *out) {
 void ycc_op_free(ycc_op *op) {
     if (op->msg) yc_msg_free(op->msg);
     free(op->a);
+    free(op->c);
     free(op->b);
     memset(op, 0, sizeof *op);
 }

@@ -34,7 +34,7 @@ typedef enum {
 typedef struct {
     ycc_op_kind kind;
     yc_msg *msg;              /* YCC_OP_CORE's, owned */
-    char *a, *b;              /* owned */
+    char *a, *b, *c;          /* owned (pair: c the platform's config when the app fetched it) */
     long long n;
 } ycc_op;
 

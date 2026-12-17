@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Generate the phone apps' text (plan 17; docs/mobile.md "文字") from the same Fluent files as the window's:
-src/ui/lang/locales/<tag>/mobile.ftl (the apps' own) and core.ftl (the ids the core sends, YC_T), read with
+src/ui/lang/locales/<tag>/mobile.ftl (the apps' own), core.ftl (the ids the core sends, YC_T) and the few of chat.ftl
+the tool rows use (the window's words for them, client/toolrow.h; CHAT_IDS below), read with
 tools/gen-i18n.py's parser, so the subset and its checks are the same.
 
     tools/gen-mobile-strings.py            write the files below
@@ -30,7 +31,16 @@ spec = importlib.util.spec_from_file_location("gen_i18n", os.path.join(ROOT, "to
 gi = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(gi)
 
-FILES = ("core.ftl", "mobile.ftl")
+FILES = ("core.ftl", "mobile.ftl", "chat.ftl")
+# chat.ftl is the window's: only these of it (client/toolrow.c's ids, the rows' extras)
+CHAT_IDS = ("chat-tool-", "chat-tools-", "chat-tool", "chat-thinking", "chat-thought", "chat-agent-steps", "chat-read-lines",
+            "chat-search-found", "chat-turn-worked")
+
+
+def wanted(name, key):
+    if name != "chat.ftl":
+        return True
+    return any(key == p or (p.endswith("-") and key.startswith(p)) for p in CHAT_IDS)
 OUTS = [os.path.join(ROOT, "apps", "ios", "YCode", "Resources", "strings.json"),
         os.path.join(ROOT, "apps", "android", "app", "src", "main", "assets", "strings.json")]
 
@@ -59,6 +69,8 @@ def build():
             if not os.path.exists(path):
                 continue
             for k, v in gi.parse_file(path).items():
+                if not wanted(name, k):
+                    continue
                 if k in msgs:
                     raise gi.FtlError(f"{tag}/{name}: {k} is in another file too")
                 msgs[k] = gi.Pattern(v, f"{tag}/{name}: {k}")

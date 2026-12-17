@@ -92,6 +92,20 @@ void ui_remote_page(cui_ctx *ui) {
         kit_setting_end(ui);
         if (!r->blob) kit_skeleton(ui, "remote-wait", 2, 34, 0, KIT_AT_ONCE(cui_time(ui)));
         else {
+            /* what devices call this computer (remote.name; "" the system's name, the placeholder): they take it when they
+             * connect (EV_HELLO's name) unless the person named it there */
+            static char name[256], sys[256];   /* (sys copied: the field paints it after this frame's JSON is freed) */
+            static bool editing;
+            const char *cur = ui_pref_text(PREF_TEXT_COMPUTER_NAME), *sn = yyjson_get_str(yyjson_obj_get(o, "system_name"));
+            yc_snprintf(sys, sizeof sys, "%s", sn ? sn : "");
+            if (!editing) yc_snprintf(name, sizeof name, "%s", cur);
+            kit_setting_begin_ex(ui, "remote-name", TR(remote_name), &(kit_setting_opts){ .description = TR(remote_name_desc), .reset = cur[0] != 0 });
+            cui_column(ui, .width = CUI_PX(260)) {
+                int f = kit_input(ui, "remote-name-field", name, sizeof name, .framed = true, .placeholder = *sys ? sys : NULL);
+                if (f & CUI_FOCUSED) editing = true;
+                if ((f & CUI_SUBMITTED) || (f & CUI_BLURRED)) { editing = false; if (strcmp(name, cur)) ui_pref_set_text(PREF_TEXT_COMPUTER_NAME, name); }
+            }
+            if (kit_setting_end(ui)) { ui_pref_set_text(PREF_TEXT_COMPUTER_NAME, NULL); editing = false; }
             char st[200], p[16];
             if (!on) yc_snprintf(st, sizeof st, "%s", TR(remote_state_off));
             else if (why && *why) TRF(st, sizeof st, remote_state_gave_up, TS("why", why));

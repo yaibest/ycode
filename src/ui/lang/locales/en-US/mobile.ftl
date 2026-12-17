@@ -2,15 +2,24 @@
 ## The phone apps also use core.ftl (the core's ids) and the "ycc-" ids of their C library, below.
 
 ## Tabs and lists
+mobile-tab-home = Overview
 mobile-tab-threads = Threads
 mobile-tab-projects = Projects
 mobile-tab-settings = Settings
-mobile-filter-all = All
-mobile-filter-waiting = Waiting { $n }
-mobile-filter-running = Running { $n }
 mobile-group-waiting = Waiting for you
+mobile-group-error = Failed
 mobile-group-running = Running
-mobile-group-recent = Recent
+mobile-group-review = To review
+mobile-stat-projects = Projects
+mobile-stat-threads = Threads
+mobile-stat-running = Running
+mobile-stat-agents = Agents
+mobile-project-all = All { $n } threads
+mobile-home-unlinked-title = Not connected to a computer
+mobile-home-unlinked = Once connected, its threads show here.
+mobile-home-empty-title = No threads yet
+mobile-computer-add = Add a computer
+mobile-close = Close
 mobile-search-threads = Search threads
 mobile-search-projects = Search projects
 mobile-search-files = Search files
@@ -142,6 +151,7 @@ ycc-platform-too-many = Too many platforms.
 ycc-platform-in-use = A computer still uses this platform.
 ycc-platform-unknown = That platform is not in the list.
 ycc-pair-link-bad = That is not a pairing link.
+ycc-pair-platform-mismatch = The platform at that address is not the one this link is for.
 ycc-pair-platform-unknown = Import the platform this link is for first.
 ycc-store-unwritable = Could not save the list of computers.
 ycc-link-start = Could not start the connection.
@@ -150,3 +160,42 @@ ycc-thread-unknown = That thread is gone.
 ycc-view-unknown = Nothing to show.
 ycc-view-unwritable = Nothing to show.
 res-too-many = Too much open at once.
+
+## The conversation page (v4: research/ycode-手机端会话页v4.html)
+mobile-ask-kind = Permission requested
+mobile-ask-more = { $n } more waiting
+mobile-ask-tell = Tell { $agent } what to do
+mobile-waiting-answer = Waiting for you
+mobile-answered = Answered
+mobile-reply-queued = After this turn…
+mobile-reply-steer = Into this turn…
+mobile-steer = Steer
+mobile-queue = Queue
+mobile-queued = Queued
+mobile-other-agents = Switch to another agent
+mobile-switch-note = From your next message, with the conversation so far
+mobile-busy-locked = Change this after the turn ends
+mobile-auto-title = Let YCode approve
+mobile-auto-desc = It picks “allow once”; questions for you, and what you said to still ask about, still come to you.
+mobile-auto-section = YCode answers for you
+mobile-perm-note = { $agent }'s own modes; a change applies from its next step.
+mobile-context = Context
+mobile-context-used = Used
+mobile-context-tokens = Tokens this thread
+mobile-context-cost = Cost
+mobile-compact = Compact the conversation
+mobile-compact-desc = The agent sums up what came before, to free context
+mobile-changed-files = Changed { $n ->
+    [one] 1 file
+   *[other] { $n } files
+}
+mobile-more-files = { $n } more
+mobile-copy = Copy
+mobile-copied = Copied
+mobile-output = Output
+mobile-show-all = Show all
+mobile-new-thread-here = New thread
+mobile-draft-ask = What should the agent do?
+mobile-draft-placeholder = Ask { $agent }…
+mobile-search-models = Search models
+mobile-model-none = This agent reported no models.

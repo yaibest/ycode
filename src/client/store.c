@@ -62,6 +62,16 @@ static void load(void) {
         e->machine = field(o, "machine", 64);
         e->last_at = yyjson_get_sint(yyjson_obj_get(o, "last_at"));
         if (!*e->route) { env_free(e); continue; }
+        yyjson_val *nv = yyjson_obj_get(o, "named");   /* (a catalog from before it: named unless it is the default) */
+        if (nv) e->named = yyjson_get_bool(nv);
+        else {
+            char host[256];
+            int port;
+            uint8_t psk[32];
+            bool direct = yc_route_direct(e->route, host, sizeof host, &port, psk);
+            memset(psk, 0, sizeof psk);
+            e->named = strcmp(e->name, e->route) && !(direct && !strcmp(e->name, host));
+        }
         nenvs++;
     }
     yyjson_arr_foreach(yyjson_obj_get(root, "platforms"), i, max, o) {
@@ -97,6 +107,7 @@ static const char *save(void) {
         yyjson_mut_obj_add_str(d, o, "platform", e->platform);
         yyjson_mut_obj_add_str(d, o, "machine", e->machine);
         yyjson_mut_obj_add_int(d, o, "last_at", e->last_at);
+        yyjson_mut_obj_add_bool(d, o, "named", e->named);
     }
     yyjson_mut_obj_add_val(d, root, "envs", arr);
     arr = yyjson_mut_arr(d);
@@ -174,7 +185,7 @@ const char *ycc_store_add(const char *name, const char *route, const char *platf
     if (npf && !ycc_store_platform(pid)) return "ycc-env-platform-unknown";
     for (int i = 0; i < nenvs; i++)   /* the same route again: that one (renamed when a name is given) */
         if (!strcmp(envs[i].route, route)) {
-            if (name && *name) yc_replace(&envs[i].name, name);
+            if (name && *name) { yc_replace(&envs[i].name, name); envs[i].named = true; }
             yc_snprintf(id_out, YCC_ENV_ID, "%s", envs[i].id);
             return save();
         }
@@ -185,6 +196,7 @@ const char *ycc_store_add(const char *name, const char *route, const char *platf
     memset(e, 0, sizeof *e);
     memcpy(e->id, fresh, sizeof e->id);
     e->name = yc_strdup(name && *name ? name : direct ? host : route);
+    e->named = name && *name;
     e->route = yc_strdup(route);
     e->platform = yc_strdup(npf ? pid : platform ? platform : "");
     e->machine = yc_strdup("");
@@ -192,10 +204,13 @@ const char *ycc_store_add(const char *name, const char *route, const char *platf
     return save();
 }
 
-const char *ycc_store_add_platform(const char *config, char id_out[17]) {
+const char *ycc_store_add_platform(const char *config, char id_out[17]) { return ycc_store_add_platform_as(config, NULL, id_out); }
+
+const char *ycc_store_add_platform_as(const char *config, const char *want, char id_out[17]) {
     yc_platform pl;
     const char *why = NULL;
     if (!config || !yc_platform_parse(config, strlen(config), &pl, &why)) return "ycc-platform-bad";
+    if (want && strcmp(pl.id, want)) { yc_platform_free(&pl); return "ycc-pair-platform-mismatch"; }
     ycc_platform_entry *p = (ycc_platform_entry *)ycc_store_platform(pl.id);
     if (!p) {
         if (nplats == YCC_PLATFORMS) { yc_platform_free(&pl); return "ycc-platform-too-many"; }
@@ -233,6 +248,7 @@ const char *ycc_store_rename(const char *id, const char *name) {
     char cut[512];
     yc_snprintf(cut, sizeof cut, "%s", name);
     yc_replace(&e->name, cut);
+    e->named = true;
     return save();
 }
 
@@ -254,11 +270,16 @@ void ycc_store_set_current(const char *id) {
     save();
 }
 
-bool ycc_store_seen(const char *id, const char *machine, int64_t now) {
+bool ycc_store_seen(const char *id, const char *machine, const char *name, int64_t now) {
     ycc_env *e = (ycc_env *)ycc_store_find(id);
     if (!e || !machine || !*machine) return true;
     if (*e->machine && strcmp(e->machine, machine)) return false;
     if (!*e->machine) yc_replace(&e->machine, machine);
+    if (!e->named && name && *name) {
+        char cut[512];
+        yc_snprintf(cut, sizeof cut, "%s", name);   /* (a name at most this long, cut on a character) */
+        if (strcmp(cut, e->name)) yc_replace(&e->name, cut);
+    }
     e->last_at = now;
     save();
     return true;

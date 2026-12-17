@@ -33,10 +33,10 @@ struct ChangesView: View {
                         Text("−\(f["removed"].int)").font(Theme.mono).foregroundStyle(Theme.err)
                     }
                 }
-                .listRowBackground(Theme.card)
+                
             }
         }
-        .listStyle(.insetGrouped).scrollContentBackground(.hidden).background(Theme.bg)
+        .listStyle(.insetGrouped)
         .navigationTitle(L("mobile-changes")).navigationBarTitleDisplayMode(.inline).toolbar(.hidden, for: .tabBar)
         .uses(key)
     }
@@ -90,7 +90,7 @@ struct FilesView: View {
                         }
                     }
                     .contextMenu { if !isDir { menu(full) } }
-                    .listRowBackground(Theme.card)
+                    
                 }
             } else {
                 ForEach(d["files"].arr, id: \.["path"].s) { f in
@@ -98,11 +98,11 @@ struct FilesView: View {
                         Text(f["path"].s).font(Theme.mono).foregroundStyle(Theme.ink).lineLimit(1).truncationMode(.middle)
                     }
                     .contextMenu { menu(f["path"].s) }
-                    .listRowBackground(Theme.card)
+                    
                 }
             }
         }
-        .listStyle(.insetGrouped).scrollContentBackground(.hidden).background(Theme.bg)
+        .listStyle(.insetGrouped)
         .searchable(text: $query, prompt: L("mobile-search-files"))
         .navigationTitle(path.isEmpty ? L("mobile-files") : (path as NSString).lastPathComponent).navigationBarTitleDisplayMode(.inline).toolbar(.hidden, for: .tabBar)
         .uses(key)
@@ -260,7 +260,7 @@ struct SettingsView: View {
                 Button(L("mobile-pair-scan"), systemImage: "qrcode.viewfinder") { scanning = true }
                 Button(L("mobile-pair-paste"), systemImage: "link") {
                     if let s = UIPasteboard.general.string?.trimmingCharacters(in: .whitespacesAndNewlines) {
-                        Client.shared.cmd(["op": s.hasPrefix("ycode://platform/") ? "platform_add" : "pair", s.hasPrefix("ycode://platform/") ? "config" : "link": s])
+                        Client.shared.openLink(s)
                     }
                 }
                 Button(L("mobile-add-direct"), systemImage: "plus") { adding = true }
@@ -275,7 +275,7 @@ struct SettingsView: View {
                 NavigationLink(L("mobile-licenses")) { LicensesView() }
             } header: { Tag(text: L("mobile-about")) }
         }
-        .listStyle(.insetGrouped).scrollContentBackground(.hidden).background(Theme.bg)
+        .listStyle(.insetGrouped)
         .navigationTitle(L("mobile-tab-settings"))
         .sheet(isPresented: $scanning) { ScanSheet() }
         .sheet(isPresented: $adding) {

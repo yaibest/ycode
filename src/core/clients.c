@@ -179,6 +179,9 @@ char *yc_hello_about(uint32_t id) {
     yyjson_mut_val *o = yyjson_mut_obj(d);
     yyjson_mut_doc_set_root(d, o);
     yyjson_mut_obj_add_str(d, o, "machine", yc_machine_id());
+    char name[256];
+    yc_computer_name(name, sizeof name, false);
+    yyjson_mut_obj_add_strcpy(d, o, "name", name);
     yyjson_mut_obj_add_str(d, o, "os", os);
     yyjson_mut_obj_add_str(d, o, "sep", sep);
     yyjson_mut_obj_add_str(d, o, "home", yc_home_dir());

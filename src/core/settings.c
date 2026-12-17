@@ -9,6 +9,7 @@
 #include "core/core_internal.h"
 #include "core/net/net.h"
 #include "core/store.h"
+#include <uv.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -100,6 +101,16 @@ bool yc_setting_str(const char *key, char *out, size_t cap) {   /* false: not se
     if (!yyjson_mut_is_str(v) || !cap) return false;
     yc_snprintf(out, cap, "%s", yyjson_mut_get_str(v));
     return out[0] != 0;
+}
+
+void yc_computer_name(char *out, size_t cap, bool system) {
+    if (!cap) return;
+    if (!system && yc_setting_str("remote.name", out, cap)) return;
+    char h[256];
+    size_t n = sizeof h;
+    if (uv_os_gethostname(h, &n) != 0) h[0] = 0, n = 0;
+    if (n > 6 && !strcmp(h + n - 6, ".local")) h[n -= 6] = 0;
+    yc_snprintf(out, cap, "%s", h);
 }
 
 /* worktree step 3: where new worktrees go, from the setting (an absolute path, ~ for the home), else the default */

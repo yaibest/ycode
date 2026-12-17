@@ -1,5 +1,6 @@
-// YCode's tint over the platform's controls (docs/design/mobile/mobile.md "YCode 色调"): the site's dark palette and
-// its light counterpart, the state colors, monospace for code and small labels, corners smaller than the system's.
+// The system's own colors for now (2026-12-17: YCode's palette did not look right on iOS; a theme system later): the
+// grouped backgrounds, labels, fills and separators of UIKit, the system blue as the tint, the system's state colors;
+// monospace for code and small labels.
 import SwiftUI
 import UIKit
 
@@ -7,20 +8,23 @@ enum Theme {
     private static func dyn(_ dark: UInt32, _ light: UInt32) -> Color {
         Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(hex: dark) : UIColor(hex: light) })
     }
-    static let bg = dyn(0x08090B, 0xFAFBFC)
-    static let card = dyn(0x0F1114, 0xFFFFFF)
-    static let fill = dyn(0x15171B, 0xECEEF1)
-    static let fill2 = dyn(0x22262D, 0xE2E5EA)
-    static let line = dyn(0x1F2227, 0xDCDFE4)
-    static let ink = dyn(0xECEEF1, 0x16181C)
-    static let dim = dyn(0x7D838E, 0x6B717C)
-    static let accent = dyn(0x6AA5FF, 0x2F6FDB)
-    static let onAccent = dyn(0x06121F, 0xFFFFFF)
-    static let code = dyn(0x1A1D22, 0xEEF0F3)
-    static let run = dyn(0x6AA5FF, 0x2F6FDB)
-    static let wait = dyn(0xF0A43A, 0xC77A12)
-    static let err = dyn(0xF0645A, 0xD23B32)
-    static let rev = dyn(0x45C08A, 0x22955F)
+    static let bg = Color(uiColor: .systemBackground)
+    static let groupBg = Color(uiColor: .systemGroupedBackground)
+    static let card = Color(uiColor: .secondarySystemGroupedBackground)
+    static let fill = Color(uiColor: .secondarySystemFill)
+    static let fill2 = Color(uiColor: .tertiarySystemFill)
+    static let bubble = Color(uiColor: .secondarySystemBackground)
+    static let line = Color(uiColor: .separator)
+    static let ink = Color(uiColor: .label)
+    static let dim = Color(uiColor: .secondaryLabel)
+    static let faint = Color(uiColor: .tertiaryLabel)
+    static let accent = Color.accentColor
+    static let onAccent = Color.white
+    static let code = Color(uiColor: .secondarySystemBackground)
+    static let run = Color(uiColor: .systemBlue)
+    static let wait = Color(uiColor: .systemOrange)
+    static let err = Color(uiColor: .systemRed)
+    static let rev = Color(uiColor: .systemGreen)
 
     static let radius: CGFloat = 8
     static let mono = Font.system(.footnote, design: .monospaced)

@@ -24,6 +24,7 @@ typedef struct {
     char id[YCC_ENV_ID];
     char *name, *route, *platform, *machine;   /* owned; platform "" none (a direct one) */
     int64_t last_at;                           /* Unix s it was last reached, 0 never */
+    bool named;                                /* the person named it here: the computer's own name (its hello) not taken */
 } ycc_env;
 
 typedef struct {
@@ -48,12 +49,16 @@ void ycc_store_npf_dir(const char *id, char *out, size_t cap);
  * translate; NULL when it went. */
 const char *ycc_store_add(const char *name, const char *route, const char *platform, char id_out[YCC_ENV_ID]);
 const char *ycc_store_add_platform(const char *config, char id_out[17]);   /* the same platform again: its config replaced */
+/* likewise, only when the config is the platform `want` (a pairing link's id): "ycc-pair-platform-mismatch" not */
+const char *ycc_store_add_platform_as(const char *config, const char *want, char id_out[17]);
 const char *ycc_store_remove(const char *id);           /* its folder too */
 const char *ycc_store_rename(const char *id, const char *name);
 const char *ycc_store_forget_platform(const char *id);  /* refused while an environment is on it */
 void ycc_store_set_current(const char *id);             /* "" or NULL: none */
 /* the host's core greeted with machine id m: true when it is this environment's (the first time it is kept), false
  * when another one (a changed identity: the app says so and the link stops) */
-bool ycc_store_seen(const char *id, const char *machine, int64_t now);
+/* its hello came: machine its id (pinned the first time; another: false), name what the computer calls itself (taken
+ * unless the person named it here; NULL or "" none) */
+bool ycc_store_seen(const char *id, const char *machine, const char *name, int64_t now);
 
 #endif

@@ -30,6 +30,8 @@
 
 #define YCC_VIEW_FORMAT 1
 #define YCC_THREADS_LISTED 2000   /* threads:<project> lists the latest this many; "more" says how many were left out */
+#define YCC_INBOX_GROUP 50        /* inbox: each of its four groups lists this many at most (the count is all of them) */
+#define YCC_INBOX_RECENT 3        /* inbox: each project's newest threads shown; the rest by threads:<project> */
 #define YCC_PREVIEW_LINES 3000    /* file:'s lines at most; past them "truncated" */
 #define YCC_PREVIEW_BYTES (512u << 10)   /* ... and its bytes */
 #define YCC_DIFF_LINES 4000       /* diff:'s lines (context and changes) at most; past them "truncated" */

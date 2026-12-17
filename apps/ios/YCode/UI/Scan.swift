@@ -15,8 +15,7 @@ struct ScanSheet: View {
                     ZStack(alignment: .bottom) {
                         QRScanner { code in
                             guard code.hasPrefix("ycode://") else { return false }
-                            if code.hasPrefix("ycode://platform/") { Client.shared.cmd(["op": "platform_add", "config": code]) }
-                            else { Client.shared.cmd(["op": "pair", "link": code]) }
+                            Client.shared.openLink(code)
                             dismiss()
                             return true
                         }

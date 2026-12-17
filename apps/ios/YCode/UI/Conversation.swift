@@ -1,7 +1,9 @@
-// The conversation page (docs/design/mobile/mobile.md "对话页"): only the conversation; the composer box holds the
-// agent, model, thinking and permission; changes, files and terminal are pages behind the menu at the top right.
-// The items are read a page and an item at a time, for the ones on screen only (LazyVStack): memory and work follow
-// what is shown, not the conversation's length.
+// The conversation page (v4, research/ycode-手机端会话页v4.html; docs/mobile.md "会话页"): only the conversation. Tool
+// calls are drawn by the window's rule (client/toolrow.h): a verb in its state's tense and its object, a sweep over the
+// running one, two or more in a row folded to one row; a turn ends with how long it took and, for the last, what it
+// changed. A request waiting takes the composer's place. The composer holds the permission (the shield), the model and
+// thinking (the agent's mark), the context (the ring). The items are read a page and an item at a time, for the ones
+// on screen only (LazyVStack).
 import SwiftUI
 import MarkdownView
 import PhotosUI
@@ -20,88 +22,72 @@ struct ConversationView: View {
         let pageItems = max(1, t["page_items"].int)
         let pages = (t["count"].int + pageItems - 1) / pageItems
         let turn = t["turns"].int
+        let busy = t["status"].s == "running" || t["status"].s == "starting"
         let changesKey = "changes:\(thread):\(max(turn, 1))"
-        let nchanges = Client.shared.doc(changesKey).root["files"].arr.count
+        let changes = Client.shared.doc(changesKey).root["files"].arr
         VStack(spacing: 0) {
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 10) {
-                    ForEach(0..<pages, id: \.self) { p in PageView(thread: thread, page: p) }
+                LazyVStack(alignment: .leading, spacing: Space.item) {
+                    ForEach(0..<pages, id: \.self) { p in PageView(thread: thread, page: p, busy: busy, lastSeq: t["last_seq"].int) }
+                    if busy { ThinkingLine(t: t) }
+                    if !busy && !changes.isEmpty { ChangesCard(thread: thread, root: t["root"].i64, turn: turn, files: changes) }
                 }
-                .padding(.horizontal, 14).padding(.vertical, 10)
+                .padding(.horizontal, Space.side).padding(.top, 12).padding(.bottom, 24)
             }
             .defaultScrollAnchor(.bottom)
             .scrollDismissesKeyboard(.interactively)
-            if !t["ask"].isNull { ApprovalCard(thread: thread, ask: t["ask"]) }
-            // the agent's options: what its session reported (EV_CONFIG), else worked out for the thread (its agent not running)
-            let optsKey = "topts:\(thread):\(t["agent"].s)"
-            Composer(thread: thread, project: t["project"].i64, configs: t["configs"].arr.isEmpty ? Client.shared.doc(optsKey).root["options"] : t["configs"],
-                     running: t["status"].s == "running" || t["status"].s == "starting")
-                .uses(optsKey)
+            if !t["ask"].isNull {
+                AskCard(thread: thread, ask: t["ask"], agent: agentName(t["agent"].s), more: max(0, t["pending"].int - 1))
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            } else {
+                // the agent's options: what its session reported (EV_CONFIG), else worked out for the thread (its agent not running)
+                let optsKey = "topts:\(thread):\(t["agent"].s)"
+                Composer(thread: thread, project: t["project"].i64, agent: t["agent"].s,
+                         configs: t["configs"].arr.isEmpty ? Client.shared.doc(optsKey).root["options"] : t["configs"],
+                         running: busy, threadDoc: t)
+                    .uses(optsKey)
+                    .transition(.opacity)
+            }
         }
+        .animation(.easeOut(duration: 0.22), value: t["ask"].isNull)
         .background(Theme.bg)
+        .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbarRole(.editor)   // (the back button without the last page's title: room for this one's)
         .toolbar(.hidden, for: .tabBar)
         .toolbar {
-            ToolbarItem(placement: .principal) {
+            BareItem(placement: .topBarLeading) {
                 Button { switcher = true } label: {
-                    VStack(spacing: 0) {
-                        HStack(spacing: 3) {
-                            Text(threadTitle(t)).font(.subheadline.weight(.semibold)).lineLimit(1)
-                            Image(systemName: "chevron.down").font(.caption2.weight(.bold)).foregroundStyle(Theme.accent)
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(threadTitle(t)).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink).lineLimit(1)
+                        HStack(spacing: 4) {
+                            Text(subtitle(t)).lineLimit(1)
+                            if busy { Text(L("mobile-status-running")).foregroundStyle(Theme.run) }
+                            else if !t["ask"].isNull { Text(L("mobile-status-waiting")).foregroundStyle(Theme.wait) }
                         }
-                        HStack(spacing: 5) {
-                            Text(projectName(t["project"].i64) + " · " + t["agent"].s).font(.caption2).foregroundStyle(Theme.dim)
-                            if let wt = t["worktree_name"].str {
-                                Text(wt).font(.system(size: 10, design: .monospaced)).foregroundStyle(Theme.rev)
-                                    .padding(.horizontal, 4).overlay(RoundedRectangle(cornerRadius: 3).stroke(Theme.rev.opacity(0.5)))
-                            }
-                        }
+                        .font(.caption2).foregroundStyle(Theme.dim)
                     }
-                    .foregroundStyle(Theme.ink)
+                    .frame(maxWidth: 180, alignment: .leading)
                 }
             }
+            // (two items, a fixed space between: on iOS 26 and later each its own glass, not one capsule; the title narrow
+            // enough that the system does not fold them into its overflow menu, where "more" took two taps)
             ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    Section {
-                        Button { nav.open(.changes(thread: thread, root: t["root"].i64, turn: turn)) } label: {
-                            Label("\(L("mobile-changes"))  \(L("mobile-changes-n", ["n": nchanges]))", systemImage: "plusminus")
-                        }
-                        Button { nav.open(.files(root: t["root"].i64, path: "", thread: thread)) } label: {
-                            Label(L("mobile-files"), systemImage: "folder")
-                        }
-                        Button { nav.open(.terminal(root: t["root"].i64, name: t["worktree_name"].str ?? projectName(t["project"].i64))) } label: {
-                            Label(L("mobile-terminal"), systemImage: "terminal")
-                        }
-                    }
-                    Section {
-                        Button { nav.open(.draft(project: t["project"].i64)) } label: {
-                            Label(L("mobile-new-in-project", ["p": projectName(t["project"].i64)]), systemImage: "square.and.pencil")
-                        }
-                        Button { Client.shared.cmd(["op": "mark", "thread": thread, "what": "pin", "value": t["pinned"].bool ? 0 : 1]) } label: {
-                            Label(t["pinned"].bool ? L("mobile-unpin") : L("mobile-pin"), systemImage: "pin")
-                        }
-                        Button { Client.shared.cmd(["op": "mark", "thread": thread, "what": "archive", "value": 1]) } label: {
-                            Label(L("mobile-archive"), systemImage: "archivebox")
-                        }
-                    }
-                    if t["status"].s == "running" {
-                        Button(role: .destructive) { Client.shared.cmd(["op": "stop", "thread": thread]) } label: { Label(L("mobile-stop"), systemImage: "stop.circle") }
-                    }
-                } label: {
-                    Image(systemName: "ellipsis.circle")
-                        .overlay(alignment: .topTrailing) {
-                            if nchanges > 0 {
-                                Text("\(nchanges)").font(.system(size: 9, weight: .bold, design: .monospaced))
-                                    .padding(.horizontal, 3).background(Theme.accent, in: Capsule()).foregroundStyle(Theme.onAccent)
-                                    .offset(x: 7, y: -6)
-                            }
-                        }
-                }
+                Button { nav.open(.draft(project: t["project"].i64)) } label: { Image(systemName: "square.and.pencil").font(.system(size: 17)) }
+                    .accessibilityLabel(L("mobile-new-thread-here"))
             }
+            TrailingSpace()
+            ToolbarItem(placement: .topBarTrailing) { MoreMenu(thread: thread, t: t, nchanges: changes.count, busy: busy) }
         }
         .sheet(isPresented: $switcher) { SwitcherSheet(current: thread, project: t["project"].i64).presentationDetents([.medium, .large]) }
-        .uses("thread:\(thread)", changesKey)
+        .uses("thread:\(thread)", changesKey, "agents")
         .onAppear { if t["unseen"].bool { Client.shared.cmd(["op": "seen", "thread": thread, "turn": turn]) } }
+    }
+
+    private func subtitle(_ t: J) -> String {
+        var parts = [projectName(t["project"].i64), agentName(t["agent"].s)]
+        if let wt = t["worktree_name"].str { parts.append(wt) }
+        return parts.filter { !$0.isEmpty }.joined(separator: " · ")
     }
 }
 
@@ -109,22 +95,118 @@ struct ConversationView: View {
     Client.shared.doc("projects").root["projects"].arr.first { $0["id"].i64 == id }?["name"].s ?? ""
 }
 
-/// The entries of one page (64 items): which items, of what kind; each item's content is its own key.
+@MainActor func agentName(_ id: String) -> String {
+    Client.shared.doc("agents").root["agents"].arr.first { $0["id"].s == id }?["name"].s ?? id
+}
+
+/// a toolbar item without the glass round it (iOS 26 and later): the title, as plain text over the page
+struct BareItem<C: View>: ToolbarContent {
+    let placement: ToolbarItemPlacement
+    @ViewBuilder let content: () -> C
+    var body: some ToolbarContent {
+        if #available(iOS 26.0, *) { ToolbarItem(placement: placement, content: content).sharedBackgroundVisibility(.hidden) }
+        else { ToolbarItem(placement: placement, content: content) }
+    }
+}
+
+/// a fixed space between two toolbar items (iOS 26 and later: they get a glass each); none before
+struct TrailingSpace: ToolbarContent {
+    var body: some ToolbarContent {
+        if #available(iOS 26.0, *) { ToolbarSpacer(.fixed, placement: .topBarTrailing) }
+    }
+}
+
+/// The menu at the top right: what to look at, the thread's own, and the rest.
+struct MoreMenu: View {
+    @Environment(Nav.self) private var nav
+    let thread: Int64
+    let t: J
+    let nchanges: Int
+    let busy: Bool
+    var body: some View {
+        Menu {
+            Section {
+                Button { nav.open(.changes(thread: thread, root: t["root"].i64, turn: t["turns"].int)) } label: {
+                    Label("\(L("mobile-changes"))  \(L("mobile-changes-n", ["n": nchanges]))", systemImage: "plusminus")
+                }
+                Button { nav.open(.files(root: t["root"].i64, path: "", thread: thread)) } label: { Label(L("mobile-files"), systemImage: "folder") }
+                Button { nav.open(.terminal(root: t["root"].i64, name: t["worktree_name"].str ?? projectName(t["project"].i64))) } label: {
+                    Label(L("mobile-terminal"), systemImage: "terminal")
+                }
+            }
+            Section {
+                Button { Client.shared.cmd(["op": "mark", "thread": thread, "what": "pin", "value": t["pinned"].bool ? 0 : 1]) } label: {
+                    Label(t["pinned"].bool ? L("mobile-unpin") : L("mobile-pin"), systemImage: "pin")
+                }
+                Button { Client.shared.cmd(["op": "mark", "thread": thread, "what": "snooze", "value": Int(Date().timeIntervalSince1970) + 3 * 3600]) } label: {
+                    Label(L("mobile-snooze"), systemImage: "clock")
+                }
+            }
+            Section {
+                if busy {
+                    Button(role: .destructive) { Client.shared.cmd(["op": t["force_stop"].bool ? "force_stop" : "stop", "thread": thread]) } label: {
+                        Label(L("mobile-stop"), systemImage: "stop.circle")
+                    }
+                }
+                Button(role: .destructive) { Client.shared.cmd(["op": "mark", "thread": thread, "what": "archive", "value": 1]) } label: {
+                    Label(L("mobile-archive"), systemImage: "archivebox")
+                }
+            }
+        } label: { Image(systemName: "ellipsis").font(.system(size: 17, weight: .semibold)).frame(width: 28, height: 28) }
+        .accessibilityIdentifier("more")
+    }
+}
+
+// MARK: - pages and items
+
+/// The entries of one page (64 items): which items, of what kind, the runs of tool calls and the turns' ends; each
+/// item's content is its own key.
 struct PageView: View {
     let thread: Int64
     let page: Int
+    let busy: Bool
+    let lastSeq: Int
+    @State private var opened: Set<Int> = []   // the runs opened here (their first's seq)
+
     var body: some View {
         let key = "page:\(thread):\(page)"
         let entries = Client.shared.doc(key).root["entries"].arr
         // (in a stack, not on the ForEach: with no entries yet there would be no view to use the key, and none would come)
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: Space.item) {
             if entries.isEmpty {   // (a skeleton till the page comes: a lazy stack does not show a view of no height, nor say it appeared)
                 ForEach(0..<3, id: \.self) { _ in RoundedRectangle(cornerRadius: Theme.radius).fill(Theme.fill).frame(height: 18).opacity(0.6) }
             }
-            ForEach(entries, id: \.["seq"].int) { e in ItemView(thread: thread, seq: e["seq"].int, kind: e["kind"].int) }
+            ForEach(entries, id: \.["seq"].int) { e in entry(e) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .uses(key)
+    }
+
+    @ViewBuilder private func entry(_ e: J) -> some View {
+        let seq = e["seq"].int
+        let inRun = e["in_run"].int
+        if inRun > 0 {
+            if opened.contains(inRun) { member(seq: seq, kind: e["kind"].int) }
+        } else if !e["run"].isNull {
+            let open = opened.contains(seq)
+            RunRow(thread: thread, run: e["run"], open: open) { toggle(seq) }
+            if open { member(seq: seq, kind: e["kind"].int) }
+        } else {
+            ItemView(thread: thread, seq: seq, kind: e["kind"].int, live: busy && seq == lastSeq)
+        }
+        if !e["end"].isNull { TurnEnd(thread: thread, seq: seq, kind: e["kind"].int, secs: e["end"]["secs"].int) }
+    }
+
+    /// a run's member, one level in, hanging from a line
+    private func member(seq: Int, kind: Int) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Rectangle().fill(Theme.line).frame(width: 1).padding(.leading, 7)
+            ItemView(thread: thread, seq: seq, kind: kind, live: false)
+        }
+    }
+
+    private func toggle(_ seq: Int) {
+        withAnimation(.easeOut(duration: 0.16)) { if opened.contains(seq) { opened.remove(seq) } else { opened.insert(seq) } }
     }
 }
 
@@ -132,27 +214,37 @@ struct ItemView: View {
     let thread: Int64
     let seq: Int
     let kind: Int
+    var live = false
     @State private var open = false
 
     var body: some View {
         let key = "item:\(thread):\(seq)"
-        let d = Client.shared.doc(key)
-        let it = d.root
+        let it = Client.shared.doc(key).root
         Group {
             if !it["loaded"].bool { RoundedRectangle(cornerRadius: Theme.radius).fill(Theme.fill).frame(height: 18).opacity(0.6) }   // (skeleton)
             else {
                 switch kind {
                 case IT.user, IT.steer:
-                    HStack { Spacer(minLength: 40); Text(it["text"].s).padding(.horizontal, 12).padding(.vertical, 8)
-                        .background(Theme.accent, in: RoundedRectangle(cornerRadius: 16)).foregroundStyle(Theme.onAccent) }
+                    HStack {
+                        Spacer(minLength: 48)
+                        Text(it["text"].s).font(.callout).foregroundStyle(Theme.ink)
+                            .lineSpacing(3)
+                            .padding(.horizontal, 16).padding(.vertical, 12)
+                            .background(Theme.bubble, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                            .textSelection(.enabled)
+                    }
                 case IT.text:
                     StreamedText(text: it["text"].s, done: it["status"].int != TS.running && it["status"].int != TS.pending)
                 case IT.thought:
-                    Text(it["text"].s).font(.footnote).italic().foregroundStyle(Theme.dim).lineLimit(open ? nil : 2).onTapGesture { open.toggle() }
-                case IT.tool, IT.permission:
-                    ToolRow(it: it, open: $open)
+                    ThoughtRow(text: it["text"].s, live: live, open: $open)
+                case IT.tool:
+                    ToolLine(it: it, open: $open)
+                case IT.permission:
+                    Label(it["resolved"].bool ? L("mobile-answered") : L("mobile-waiting-answer"),
+                          systemImage: it["resolved"].bool ? "checkmark.shield" : "hand.raised")
+                        .font(.footnote).foregroundStyle(it["resolved"].bool ? Theme.dim : Theme.wait)
                 case IT.error:
-                    Text(coreText(it["text"].s)).font(.footnote).foregroundStyle(Theme.err)
+                    Label(coreText(it["text"].s), systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(Theme.err)
                 case IT.plan:
                     PlanView(text: it["text"].s)
                 default:
@@ -175,11 +267,24 @@ struct StreamedText: View {
     var body: some View {
         StreamingMarkdownReader(source) { MarkdownView($0) }
             .markdownCodeBlockStyle(YCodeBlock())
-            .font(.body).foregroundStyle(Theme.ink).textSelection(.enabled)
+            // (the system's sizes, a step under the body's: callout for text, headings from title3 down; Dynamic Type)
+            .font(UIFont.preferredFont(forTextStyle: .callout), for: .body)
+            .font(UIFont.preferredFont(forTextStyle: .callout), for: .blockQuote)
+            .font(boldFont(.title3), for: .h1)
+            .font(boldFont(.headline), for: .h2)
+            .font(boldFont(.subheadline), for: .h3)
+            .font(boldFont(.subheadline), for: .h4)
+            .foregroundStyle(Theme.ink).textSelection(.enabled)
+            .lineSpacing(5)
             .onAppear { source.text = text; if done { source.finishStreaming() } }
             .onChange(of: text) { _, t in source.text = t }
             .onChange(of: done) { _, d in if d { source.finishStreaming() } }
     }
+}
+
+private func boldFont(_ style: UIFont.TextStyle) -> UIFont {
+    let f = UIFont.preferredFont(forTextStyle: style)
+    return UIFont(descriptor: f.fontDescriptor.withSymbolicTraits(.traitBold) ?? f.fontDescriptor, size: f.pointSize)
 }
 
 struct YCodeBlock: MarkdownCodeBlockStyle {
@@ -206,7 +311,7 @@ struct CodeBlockView: View {
             }
         }
         .padding(10)
-        .background(Theme.code, in: RoundedRectangle(cornerRadius: Theme.radius))
+        .background(Theme.code, in: RoundedRectangle(cornerRadius: 10))
     }
 }
 
@@ -225,81 +330,412 @@ func coloredLine(_ l: J, _ kinds: [String]) -> AttributedString {
     return (try? AttributedString(m, including: \.uiKit)) ?? AttributedString(s)
 }
 
-/// A tool call folded to a line: its title and state; open, its input and output.
-struct ToolRow: View {
+// MARK: - tool rows (the window's rule: client/toolrow.h)
+
+/// a tool kind's symbol
+func toolIcon(_ tk: String) -> String {
+    switch tk {
+    case "read": return "doc.text"
+    case "edit": return "pencil"
+    case "search": return "magnifyingglass"
+    case "execute": return "terminal"
+    case "fetch": return "globe"
+    case "list": return "folder"
+    case "agent": return "person.2"
+    default: return "wrench.and.screwdriver"
+    }
+}
+
+/// A row's words: the verb in its state's tense (dim) and its object; the detail's own words instead when it has them.
+func rowWords(_ r: J) -> (verb: String, arg: String) {
+    if let about = r["about"].str { return (about, "") }
+    let verb = r["verb"].str.map { L($0) } ?? ""
+    var arg = r["arg"].s
+    if r["steps"].int > 0 { arg += " · " + L("chat-agent-steps", ["n": r["steps"].int]) }
+    return (verb, arg)
+}
+
+/// what the detail adds at the right: how it ended, how long, an edit's counts, a read's lines, a search's finds
+func rowMeta(_ r: J) -> String {
+    var parts: [String] = []
+    if r["interrupted"].bool { parts.append(L("chat-tool-interrupted")) }
+    else if r["exit"].int != 0, !r["exit"].isNull { parts.append(L("chat-tool-exit", ["n": r["exit"].int])) }
+    if r["ms"].int >= 1000 { parts.append(String(format: "%.1fs", Double(r["ms"].int) / 1000)) }
+    if r["files"].int > 0, r["add"].int + r["del"].int > 0 { parts.append("+\(r["add"].int) −\(r["del"].int)") }
+    else if r["from"].int > 0 { parts.append(L("chat-read-lines", ["from": r["from"].int, "to": r["to"].int])) }
+    else if !r["found"].isNull { parts.append(L("chat-search-found", ["n": r["found"].int])) }
+    else if r["code"].int >= 400 { parts.append("\(r["code"].int)") }
+    return parts.joined(separator: " · ")
+}
+
+/// One line of a row: the kind's icon in its state's color, the words (a sweep over them while it runs), the meta, a
+/// chevron when it opens.
+struct RowLine: View {
+    let icon: String
+    let verb: String
+    let arg: String
+    var meta = ""
+    var mark = 0              // 1 running, 2 done, 3 failed
+    var shimmer = false
+    var chevron: Bool? = nil  // nil: none; else open or not
+    var sentence = false      // a run's summary: up to two lines, cut at the end (a path is cut in its middle)
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: icon).font(.system(size: 12, weight: .medium)).frame(width: 16)
+                .foregroundStyle(mark == 3 ? Theme.err : Theme.dim)
+            (Text(verb.isEmpty ? "" : verb + " ").foregroundStyle(Theme.dim) + Text(arg).foregroundStyle(shimmer ? Theme.dim : Theme.ink))
+                .font(.footnote).lineLimit(sentence ? 2 : 1).truncationMode(sentence ? .tail : .middle)
+                .shimmer(shimmer)
+            Spacer(minLength: 4)
+            if !meta.isEmpty { Text(meta).font(.caption2.monospacedDigit()).foregroundStyle(mark == 3 ? Theme.err : Theme.faint).lineLimit(1) }
+            if let open = chevron {
+                Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.faint)
+                    .rotationEffect(.degrees(open ? 90 : 0))
+            }
+        }
+        .frame(minHeight: 28)
+        .contentShape(Rectangle())
+    }
+}
+
+/// A tool call: its row; opened, the command whole, the edit's diffs, the output's last lines.
+struct ToolLine: View {
     let it: J
     @Binding var open: Bool
     var body: some View {
+        let r = it["row"]
+        let (verb, arg) = rowWords(r)
+        let d = it["detail"]
         VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
-                if it["kind"].int == IT.permission {   // (a request: answered or not, not a tool's state)
-                    Image(systemName: it["resolved"].bool ? "checkmark.shield" : "shield").foregroundStyle(it["resolved"].bool ? Theme.dim : Theme.wait)
-                } else {
-                switch it["status"].int {
-                case TS.running, TS.pending: ProgressView().controlSize(.mini)
-                case TS.failed: Image(systemName: "xmark.circle").foregroundStyle(Theme.err)
-                default: Image(systemName: "checkmark.circle").foregroundStyle(Theme.dim)
-                }
-                }
-                Text(coreText(it["title"].str ?? it["text"].s)).font(Theme.mono).foregroundStyle(Theme.ink).lineLimit(1)
-                Spacer(minLength: 0)
-            }
+            RowLine(icon: toolIcon(r["tk"].s), verb: verb, arg: arg, meta: rowMeta(r), mark: r["mark"].int, shimmer: r["shimmer"].bool,
+                    chevron: hasMore(it) ? open : nil)
+                .onTapGesture { if hasMore(it) { withAnimation(.easeOut(duration: 0.16)) { open.toggle() } } }
             if open {
-                if let i = it["input"].str, !i.isEmpty { Text(i).font(Theme.mono).foregroundStyle(Theme.dim).textSelection(.enabled) }
-                if let o = it["output"].str, !o.isEmpty { Text(o).font(Theme.mono).foregroundStyle(Theme.ink).textSelection(.enabled).lineLimit(40) }
+                VStack(alignment: .leading, spacing: 6) {
+                    if let line = d["cmd"]["line"].str { Block(text: "$ " + line) }
+                    else if let i = it["input"].str, !i.isEmpty, d["files"].arr.isEmpty { Block(text: i, lines: 8) }
+                    ForEach(Array(d["files"].arr.prefix(4).enumerated()), id: \.offset) { _, f in
+                        if let diff = f["diff"].str { DiffBlock(path: d["files"].arr.count > 1 ? f["path"].str : nil, diff: diff) }
+                    }
+                    if d["files"].arr.isEmpty || r["mark"].int == 3, let o = it["output"].str, !o.isEmpty { Block(text: o, lines: 12, tail: r["mark"].int == 1) }
+                }
+                .padding(.leading, 24)
+                .transition(.opacity)
             }
         }
-        .padding(.horizontal, 10).padding(.vertical, 7)
-        .background(Theme.fill, in: RoundedRectangle(cornerRadius: Theme.radius))
-        .contentShape(Rectangle())
-        .onTapGesture { withAnimation(.easeOut(duration: 0.16)) { open.toggle() } }
+    }
+    private func hasMore(_ it: J) -> Bool {
+        !it["detail"].isNull || !(it["input"].str ?? "").isEmpty || !(it["output"].str ?? "").isEmpty
     }
 }
 
-/// The request waiting, above the composer: its options as the agent gave them.
-struct ApprovalCard: View {
+/// Monospace text in a block, folded at a number of lines (the first ones, or the last while it still grows).
+struct Block: View {
+    let text: String
+    var lines = 0
+    var tail = false
+    @State private var all = false
+    var body: some View {
+        let ls = text.split(separator: "\n", omittingEmptySubsequences: false)
+        let cut = lines > 0 && ls.count > lines && !all
+        let shown = cut ? (tail ? ls.suffix(lines) : ls.prefix(lines)).joined(separator: "\n") : text
+        VStack(alignment: .leading, spacing: 4) {
+            Text(shown).font(.system(size: 11.5, design: .monospaced)).foregroundStyle(Theme.ink).textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if cut { Button(L("mobile-show-all")) { all = true }.font(.caption) }
+        }
+        .padding(9)
+        .background(Theme.code, in: RoundedRectangle(cornerRadius: 8))
+    }
+}
+
+/// An edit's diff: added lines green, removed red, folded at 12.
+struct DiffBlock: View {
+    let path: String?
+    let diff: String
+    @State private var all = false
+    var body: some View {
+        let ls = diff.split(separator: "\n", omittingEmptySubsequences: false).filter { !$0.hasPrefix("+++") && !$0.hasPrefix("---") }
+        let shown = all ? Array(ls) : Array(ls.prefix(12))
+        VStack(alignment: .leading, spacing: 1) {
+            if let path { Text(path).font(.caption2.monospaced()).foregroundStyle(Theme.dim).padding(.bottom, 3) }
+            ForEach(Array(shown.enumerated()), id: \.offset) { _, l in
+                Text(String(l)).font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(l.hasPrefix("+") ? Theme.rev : l.hasPrefix("-") ? Theme.err : l.hasPrefix("@@") ? Theme.dim : Theme.ink)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(l.hasPrefix("+") ? Theme.rev.opacity(0.08) : l.hasPrefix("-") ? Theme.err.opacity(0.08) : .clear)
+            }
+            if ls.count > 12 && !all { Button(L("mobile-show-all")) { all = true }.font(.caption).padding(.top, 3) }
+        }
+        .padding(9)
+        .background(Theme.code, in: RoundedRectangle(cornerRadius: 8))
+    }
+}
+
+/// Two or more tool calls in a row: while one runs, that one's row; once all are done, what they did, counted by kind.
+struct RunRow: View {
+    let thread: Int64
+    let run: J
+    let open: Bool
+    let toggle: () -> Void
+    var body: some View {
+        let running = run["running"].int
+        Group {
+            if running > 0 { RunningMember(thread: thread, seq: running, open: open) }
+            else {
+                let parts = run["counts"].arr.map { L($0[0].s, ["n": $0[1].int]) }
+                RowLine(icon: toolIcon(run["tk"].s), verb: "", arg: sentence(parts.joined(separator: L("chat-tools-sep"))),
+                        mark: run["failed"].int > 0 ? 3 : 2, chevron: open, sentence: true)
+            }
+        }
+        .onTapGesture(perform: toggle)
+    }
+    private func sentence(_ s: String) -> String { s.prefix(1).uppercased() + s.dropFirst() }
+}
+
+/// a run's row while one of it runs: that one's words and sweep
+private struct RunningMember: View {
+    let thread: Int64
+    let seq: Int
+    let open: Bool
+    var body: some View {
+        let r = Client.shared.doc("item:\(thread):\(seq)").root["row"]
+        let (verb, arg) = rowWords(r)
+        RowLine(icon: toolIcon(r["tk"].s), verb: verb, arg: arg, mark: 1, shimmer: true, chevron: open)
+            .uses("item:\(thread):\(seq)")
+    }
+}
+
+/// A thought: "Thought" and a chevron; while it streams, "Thinking…" with the sweep.
+struct ThoughtRow: View {
+    let text: String
+    let live: Bool
+    @Binding var open: Bool
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if live { RowLine(icon: "sparkles", verb: "", arg: L("chat-thinking"), mark: 1, shimmer: true) }
+            else {
+                RowLine(icon: "sparkles", verb: L("chat-thought"), arg: "", mark: 2, chevron: text.isEmpty ? nil : open)
+                    .onTapGesture { withAnimation(.easeOut(duration: 0.16)) { open.toggle() } }
+                if open { Text(text).font(.footnote).foregroundStyle(Theme.dim).padding(.leading, 24).textSelection(.enabled) }
+            }
+        }
+    }
+}
+
+/// The end of a running turn when nothing else moves: "Thinking…" with the sweep (the window's idle line).
+struct ThinkingLine: View {
+    let t: J
+    var body: some View {
+        let last = Client.shared.doc("item:\(t["id"].i64):\(t["last_seq"].int)").root
+        // (a streamed answer or a running tool shows its own progress)
+        if !(last["kind"].int == IT.text && last["status"].int == TS.running) && last["row"]["mark"].int != 1 && last["kind"].int != IT.thought {
+            RowLine(icon: "sparkles", verb: "", arg: L("chat-thinking"), mark: 1, shimmer: true)
+        }
+        Color.clear.frame(height: 0).uses("item:\(t["id"].i64):\(t["last_seq"].int)")
+    }
+}
+
+/// A turn's end: how long it took ("worked 2m 13s"); under an answer, copy and quote.
+struct TurnEnd: View {
+    @Environment(Nav.self) private var nav
+    let thread: Int64
+    let seq: Int
+    let kind: Int
+    let secs: Int
+    @State private var copied = false
+    var body: some View {
+        HStack(spacing: 18) {
+            if kind == IT.text {
+                Button { copy() } label: { Image(systemName: copied ? "checkmark" : "doc.on.doc") }
+                    .accessibilityLabel(L("mobile-copy"))
+                ShareLink(item: Client.shared.doc("item:\(thread):\(seq)").root["text"].s) { Image(systemName: "square.and.arrow.up") }
+            }
+            Spacer()
+            if secs > 0 { Text(L("chat-turn-worked", ["time": duration(secs)])).font(.caption2).foregroundStyle(Theme.faint) }
+        }
+        .font(.footnote).foregroundStyle(Theme.dim)
+        .padding(.top, -4)
+    }
+    private func copy() {
+        UIPasteboard.general.string = Client.shared.doc("item:\(thread):\(seq)").root["text"].s
+        copied = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { copied = false }
+    }
+}
+
+/// "2 min 13 s" as the window writes it (kit_duration_text's units)
+func duration(_ s: Int) -> String {
+    let f = DateComponentsFormatter()
+    f.allowedUnits = s >= 3600 ? [.hour, .minute] : s >= 60 ? [.minute, .second] : [.second]
+    f.unitsStyle = .short
+    return f.string(from: TimeInterval(s)) ?? "\(s)s"
+}
+
+/// The last turn's changes: the files, + and −; a file opens its diff.
+struct ChangesCard: View {
+    @Environment(Nav.self) private var nav
+    let thread: Int64
+    let root: Int64
+    let turn: Int
+    let files: [J]
+    @State private var all = false
+    var body: some View {
+        let add = files.reduce(0) { $0 + $1["added"].int }, del = files.reduce(0) { $0 + $1["removed"].int }
+        let shown = all ? files : Array(files.prefix(3))
+        VStack(spacing: 0) {
+            Button { nav.open(.changes(thread: thread, root: root, turn: turn)) } label: {
+                HStack {
+                    Text(L("mobile-changed-files", ["n": files.count])).foregroundStyle(Theme.ink)
+                    Text("+\(add)").foregroundStyle(Theme.rev)
+                    Text("−\(del)").foregroundStyle(Theme.err)
+                    Spacer()
+                    Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Theme.faint)
+                }
+                .font(.footnote).padding(.horizontal, 12).padding(.vertical, 10)
+            }
+            ForEach(shown, id: \.["path"].s) { f in
+                Divider()
+                Button { nav.open(.diff(key: "diff:\(thread):\(max(turn, 1)):\(f["path"].s)", path: f["path"].s)) } label: {
+                    HStack {
+                        Text(f["path"].s).font(.caption.monospaced()).foregroundStyle(Theme.ink).lineLimit(1).truncationMode(.head)
+                        Spacer(minLength: 8)
+                        Text("+\(f["added"].int)").foregroundStyle(Theme.rev)
+                        Text("−\(f["removed"].int)").foregroundStyle(Theme.err)
+                    }
+                    .font(.caption.monospacedDigit()).padding(.horizontal, 12).padding(.vertical, 8)
+                }
+            }
+            if files.count > 3 && !all {
+                Divider()
+                Button(L("mobile-more-files", ["n": files.count - 3])) { withAnimation { all = true } }
+                    .font(.caption).padding(.vertical, 8)
+            }
+        }
+        .background(Theme.bubble, in: RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.line.opacity(0.6)))
+    }
+}
+
+/// The conversation's room (v4, 2026-12-17: the first cut was cramped): the text's side margin, the gap between items,
+/// the cards' (composer, request) margin.
+enum Space {
+    static let side: CGFloat = 24
+    static let item: CGFloat = 18
+    static let card: CGFloat = 14
+}
+
+// MARK: - the sweep
+
+/// The running sweep (the window's tool rows and "Thinking…"): a lighter band passing over the text, about every 1.6 s.
+struct Shimmer: ViewModifier {
+    let on: Bool
+    func body(content: Content) -> some View {
+        if !on { content } else {
+            content.overlay {
+                TimelineView(.animation) { tl in
+                    let x = tl.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.6) / 1.6
+                    GeometryReader { g in
+                        LinearGradient(colors: [.clear, Theme.ink.opacity(0.85), .clear], startPoint: .leading, endPoint: .trailing)
+                            .frame(width: max(40, g.size.width * 0.35))
+                            .offset(x: (x * 1.6 - 0.35) * g.size.width)
+                    }
+                }
+                .mask(content)
+                .allowsHitTesting(false)
+            }
+        }
+    }
+}
+
+extension View {
+    func shimmer(_ on: Bool) -> some View { modifier(Shimmer(on: on)) }
+}
+
+// MARK: - the request waiting
+
+/// A request waiting, in the composer's place: what it asks, the command or the edit, the agent's options (allow once
+/// the primary), a line to tell the agent what to do instead, and deny.
+struct AskCard: View {
     let thread: Int64
     let ask: J
+    let agent: String
+    let more: Int
+    @State private var tell = ""
+    @FocusState private var telling: Bool
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                Circle().fill(Theme.wait).frame(width: 8, height: 8)
-                Text(coreText(ask["title"].s)).font(.subheadline.weight(.semibold)).lineLimit(2)
+        let options = ask["options"].arr
+        let reject = options.first { isReject($0) }
+        let others = options.filter { !isReject($0) }
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text(L("mobile-ask-kind")).font(.caption).foregroundStyle(Theme.dim)
+                if more > 0 { Text("· " + L("mobile-ask-more", ["n": more])).font(.caption).foregroundStyle(Theme.dim) }
             }
+            Text(coreText(ask["title"].s)).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink).lineLimit(3)
             if let detail = ask["detail"].str, !detail.isEmpty {
-                Text(detail).font(Theme.mono).lineLimit(6).padding(8).frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Theme.code, in: RoundedRectangle(cornerRadius: 6))
+                ScrollView { Text(detail).font(.system(size: 11.5, design: .monospaced)).frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled) }
+                    .frame(maxHeight: 96).fixedSize(horizontal: false, vertical: true)
+                    .padding(9).background(Theme.code, in: RoundedRectangle(cornerRadius: 10))
             }
+            ForEach(Array(others.enumerated()), id: \.offset) { i, o in
+                Button { answer(id(o)) } label: {
+                    Text(o["name"].s).font(.subheadline.weight(i == 0 ? .semibold : .regular)).frame(maxWidth: .infinity).padding(.vertical, 12)
+                        .background(i == 0 ? Theme.ink : Color.clear, in: Capsule())
+                        .overlay(Capsule().stroke(i == 0 ? Color.clear : Theme.line))
+                        .foregroundStyle(i == 0 ? Theme.bg : Theme.ink)
+                }
+                .accessibilityIdentifier("ask-" + id(o))
+            }
+            Divider().padding(.top, 2)
             HStack(spacing: 8) {
-                ForEach(Array(ask["options"].arr.enumerated()), id: \.offset) { i, o in
-                    let id = o["optionId"].str ?? o["id"].str ?? ""
-                    let reject = o["kind"].s.hasPrefix("reject") || id.hasPrefix("reject")
-                    Button(o["name"].s) { Client.shared.cmd(["op": "permission", "thread": thread, "seq": ask["seq"].int, "option": id]) }
-                        .accessibilityIdentifier("ask-" + id)
-                        .font(.subheadline.weight(.semibold))
-                        .frame(maxWidth: .infinity).padding(.vertical, 9)
-                        .background(i == 0 ? Theme.accent : Theme.fill, in: RoundedRectangle(cornerRadius: Theme.radius))
-                        .foregroundStyle(i == 0 ? Theme.onAccent : reject ? Theme.err : Theme.accent)
+                Image(systemName: "pencil").font(.footnote).foregroundStyle(Theme.faint)
+                TextField(L("mobile-ask-tell", ["agent": agent]), text: $tell).font(.footnote).focused($telling).submitLabel(.send)
+                    .onSubmit { deny(reject) }
+                if let reject {
+                    Button { deny(reject) } label: {
+                        Text(reject["name"].str.map { _ in L("mobile-deny") } ?? L("mobile-deny")).font(.footnote)
+                            .padding(.horizontal, 12).padding(.vertical, 5).overlay(Capsule().stroke(Theme.line))
+                    }
+                    .foregroundStyle(Theme.ink)
+                    .accessibilityIdentifier("ask-" + id(reject))
                 }
             }
         }
-        .padding(12)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.line))
-        .padding(.horizontal, 10).padding(.bottom, 6)
+        .padding(18)
+        .background(Theme.bubble, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).stroke(Theme.line.opacity(0.6)))
+        .padding(.horizontal, Space.card).padding(.bottom, 6)
+    }
+
+    private func id(_ o: J) -> String { o["optionId"].str ?? o["id"].str ?? "" }
+    private func isReject(_ o: J) -> Bool { o["kind"].s.hasPrefix("reject") || id(o).hasPrefix("reject") || id(o) == "deny" }
+    private func answer(_ option: String) { Client.shared.cmd(["op": "permission", "thread": thread, "seq": ask["seq"].int, "option": option]) }
+    /// deny; what was written goes to the agent next (queued after the turn, as any message sent while it runs)
+    private func deny(_ reject: J?) {
+        let say = tell.trimmingCharacters(in: .whitespacesAndNewlines)
+        Client.shared.cmd(["op": "permission", "thread": thread, "seq": ask["seq"].int, "option": reject.map(id) as Any? ?? NSNull()])
+        if !say.isEmpty { Client.shared.cmd(["op": "prompt", "thread": thread, "text": say, "files": [String]()]) }
+        tell = ""
     }
 }
 
-/// The composer box: the text over a row of ＋, agent · model (with thinking), permission, send (stop while it runs).
-/// The choices are the agent's own (ACP configOptions, only what this session reported).
+// MARK: - the composer
+
+/// The composer: the text over a row of ＋ and the permission (left), the agent's mark with model · thinking and the
+/// context ring (right), send (stop while it runs and nothing is written). (No sweep round its border on a phone.)
 struct Composer: View {
     @Environment(Nav.self) private var nav
     let thread: Int64
     let project: Int64
+    var agent: String
     let configs: J
     var running = false
-    var draftAgent: String? = nil
+    var threadDoc: J = J(nil)
     var onSend: ((String, [String]) -> Void)? = nil
+    var onPickAgent: ((String) -> Void)? = nil
+    var onSetOption: ((String, String) -> Void)? = nil   // a draft: an option chosen before the thread is
     var extra: AnyView? = nil
     var autofocus = false
     @State private var text = ""
@@ -308,10 +744,12 @@ struct Composer: View {
     @State private var picking = false
     @State private var waiting: [Int32] = []          // pictures sent to the host, their paths not back yet (the "app" view's attached)
     @State private var files: [String] = []           // their paths there, for the message
+    @State private var steer = false
+    @State private var sheet: ComposerSheet?
     private static var nextSeq: Int32 = 1
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 12) {
             if !files.isEmpty || !waiting.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
@@ -321,50 +759,70 @@ struct Composer: View {
                                 Text((f as NSString).lastPathComponent).font(.caption).lineLimit(1)
                                 Button { files.removeAll { $0 == f } } label: { Image(systemName: "xmark").font(.caption2) }
                             }
-                            .padding(.horizontal, 8).padding(.vertical, 4).background(Theme.fill, in: RoundedRectangle(cornerRadius: 6))
+                            .padding(.horizontal, 8).padding(.vertical, 4).background(Theme.fill, in: Capsule())
                         }
-                        ForEach(waiting, id: \.self) { _ in ProgressView().controlSize(.mini).padding(6).background(Theme.fill, in: RoundedRectangle(cornerRadius: 6)) }
+                        ForEach(waiting, id: \.self) { _ in ProgressView().controlSize(.mini).padding(6).background(Theme.fill, in: Capsule()) }
                     }
                 }
             }
-            TextField(L("mobile-reply"), text: $text, axis: .vertical)
+            TextField(placeholder, text: $text, axis: .vertical)
+                .font(.callout)
                 .lineLimit(1...8)
                 .focused($focused)
                 .accessibilityIdentifier("composer")
-            HStack(spacing: 6) {
+            HStack(spacing: 10) {
                 Menu {
                     Button(L("mobile-attach-photo"), systemImage: "photo") { picking = true }
                     Button(L("mobile-attach-file"), systemImage: "at") { text += "@" }
-                } label: { Image(systemName: "plus").frame(width: 28, height: 28).background(Theme.fill, in: Circle()) }
+                } label: { Image(systemName: "plus").font(.system(size: 15, weight: .medium)).frame(width: 30, height: 30).overlay(Circle().stroke(Theme.line)) }
                 .accessibilityIdentifier("attach")
-                ConfigMenu(thread: thread, configs: configs, category: "model", agent: draftAgent)
-                ConfigMenu(thread: thread, configs: configs, category: "mode", agent: nil, icon: "shield")
+                if modeConfig != nil || isACP {
+                    Button { sheet = .permission } label: { Image(systemName: shieldIcon).font(.system(size: 15)).foregroundStyle(shieldColor).frame(width: 30, height: 30) }
+                }
+                if running && canSteer {
+                    Button { steer.toggle() } label: {
+                        Text(steer ? L("mobile-steer") : L("mobile-queue")).font(.caption.weight(.medium))
+                            .padding(.horizontal, 8).padding(.vertical, 4).background(steer ? Theme.wait.opacity(0.18) : Theme.fill, in: Capsule())
+                            .foregroundStyle(steer ? Theme.wait : Theme.dim)
+                    }
+                }
                 if let extra { extra }
                 Spacer(minLength: 0)
+                Button { sheet = .model } label: {
+                    HStack(spacing: 5) {
+                        AgentMark(agent: agent, size: 15)
+                        Text(modelLabel).font(.caption.weight(.semibold)).foregroundStyle(Theme.ink).lineLimit(1)
+                    }
+                }
+                .accessibilityIdentifier("model")
+                if thread != 0, threadDoc["usage"]["context"].int > 0 {
+                    Button { sheet = .context } label: { ContextRing(used: threadDoc["usage"]["tokens"].int, size: threadDoc["usage"]["context"].int) }
+                }
                 if running && text.isEmpty {
-                    Button { Client.shared.cmd(["op": "stop", "thread": thread]) } label: {
-                        Image(systemName: "stop.fill").font(.system(size: 12)).frame(width: 30, height: 30).background(Theme.ink, in: Circle()).foregroundStyle(Theme.bg)
+                    Button { Client.shared.cmd(["op": threadDoc["force_stop"].bool ? "force_stop" : "stop", "thread": thread]) } label: {
+                        Image(systemName: "stop.fill").font(.system(size: 11)).frame(width: 30, height: 30).background(Theme.ink, in: Circle()).foregroundStyle(Theme.bg)
                     }
                 } else {
+                    let empty = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                     Button(action: send) {
                         Image(systemName: "arrow.up").font(.system(size: 14, weight: .bold)).frame(width: 30, height: 30)
-                            .background(text.isEmpty ? Theme.fill : Theme.accent, in: Circle())
-                            .foregroundStyle(text.isEmpty ? Theme.dim : Theme.onAccent)
+                            .background(empty ? Theme.fill : Theme.ink, in: Circle())
+                            .foregroundStyle(empty ? Theme.faint : Theme.bg)
                     }
-                    .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .disabled(empty)
                     .accessibilityIdentifier("send")
                 }
             }
-            .font(.footnote)
         }
-        .padding(.leading, 14).padding(.trailing, 10).padding(.vertical, 10)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.line))
-        .padding(.horizontal, 10).padding(.bottom, 6)
+        .padding(.leading, 16).padding(.trailing, 12).padding(.top, 14).padding(.bottom, 11)
+        .background(Theme.bubble, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).stroke(Theme.line.opacity(0.6)))
+        .padding(.horizontal, Space.card).padding(.bottom, 6)
         .onAppear {
             if let q = nav.quote { text += (text.isEmpty ? "" : " ") + "@" + q + " "; nav.quote = nil }
             if autofocus { focused = true }
         }
+        .onChange(of: running) { _, r in if !r { steer = false } }
         .photosPicker(isPresented: $picking, selection: $picked, maxSelectionCount: 4, matching: .images)
         .onChange(of: picked) { _, items in
             for item in items { Task { await attach(item) } }
@@ -379,12 +837,50 @@ struct Composer: View {
                 if let p = a["path"].str { files.append(p) }
             }
         }
+        .sheet(item: $sheet) { s in
+            Group {
+                switch s {
+                case .model: ModelSheet(thread: thread, agent: agent, configs: configs, locked: running, onPickAgent: onPickAgent, onSetOption: onSetOption)
+                case .permission: PermissionSheet(thread: thread, agent: agent, configs: configs, auto: threadDoc["auto_approve"].bool, acp: isACP, onSetOption: onSetOption)
+                case .context: ContextSheet(thread: thread, t: threadDoc, agent: agent)
+                }
+            }
+            .environment(nav)
+        }
+    }
+
+    private var placeholder: String {
+        if running { return steer ? L("mobile-reply-steer") : L("mobile-reply-queued") }
+        return thread == 0 ? L("mobile-draft-placeholder", ["agent": agentName(agent)]) : L("mobile-reply")
+    }
+    private var agentDoc: J { Client.shared.doc("agents").root["agents"].arr.first { $0["id"].s == agent } ?? J(nil) }
+    private var isACP: Bool { agentDoc["driver"].s == "acp" }
+    private var canSteer: Bool { ["claude", "codex"].contains(agentDoc["driver"].s) }
+    private var modeConfig: J? { configs.arr.first { $0["category"].s == "mode" || $0["id"].s == "mode" } }
+    private var shieldIcon: String {
+        if threadDoc["auto_approve"].bool { return "checkmark.shield.fill" }
+        guard let m = modeConfig else { return "shield" }
+        let v = m["currentValue"].s.lowercased()
+        if dangerous(v) { return "shield.slash.fill" }
+        return m["options"].arr.first.map { $0["value"].s } == m["currentValue"].s ? "shield" : "shield.lefthalf.filled"
+    }
+    private var shieldColor: Color {
+        if threadDoc["auto_approve"].bool { return Theme.rev }
+        return dangerous(modeConfig?["currentValue"].s.lowercased() ?? "") ? Theme.err : Theme.ink
+    }
+    private var modelLabel: String {
+        let all = configs.arr
+        guard let m = all.first(where: { $0["category"].s == "model" || $0["id"].s == "model" }) else { return agentName(agent) }
+        var s = optionName(m, m["currentValue"].s)
+        if let th = thinkingConfig(all) { s += " · " + optionName(th, th["currentValue"].s) }
+        return s
     }
 
     private func send() {
         let s = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !s.isEmpty else { return }
-        if let onSend { onSend(s, files) } else { Client.shared.cmd(["op": "prompt", "thread": thread, "text": s, "files": files]) }
+        if let onSend { onSend(s, files) }
+        else { Client.shared.cmd(["op": "prompt", "thread": thread, "text": s, "files": files, "steer": running && steer]) }
         text = ""
         files = []
     }
@@ -400,56 +896,277 @@ struct Composer: View {
     }
 }
 
-/// One of the agent's options as a menu in the composer: by its category ("model" also shows the thinking level next
-/// to it, "mode" the permission). Nothing when the session has no such option.
-struct ConfigMenu: View {
+enum ComposerSheet: String, Identifiable { case model, permission, context; var id: String { rawValue } }
+
+/// a mode value that lets everything through (Claude's bypassPermissions, Codex's full access, an ACP agent's own)
+func dangerous(_ v: String) -> Bool { v.contains("bypass") || v.contains("full") || v.contains("danger") || v.contains("yolo") }
+
+/// an option's name as the agent gave it, translated when it is one of the core's
+func optionName(_ cfg: J, _ value: String) -> String {
+    for o in flatOptions(cfg) where o["value"].s == value { return coreText(o["name"].str ?? value) }
+    return coreText(value)
+}
+func flatOptions(_ cfg: J) -> [J] { cfg["options"].arr.flatMap { $0["options"].arr.isEmpty ? [$0] : $0["options"].arr } }
+func thinkingConfig(_ all: [J]) -> J? {
+    all.first { $0["category"].s.hasPrefix("thought") || $0["id"].s.hasPrefix("thought") || $0["id"].s == "effort" || $0["id"].s == "thinking" }
+}
+
+/// An agent's mark: a rounded square in its maker's color with its first letters.
+struct AgentMark: View {
+    let agent: String
+    var size: CGFloat = 22
+    var body: some View {
+        let a = Client.shared.doc("agents").root["agents"].arr.first { $0["id"].s == agent }
+        let brand = a?["brand"].s ?? agent
+        let name = a?["name"].s ?? agent
+        RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
+            .fill(color(brand))
+            .frame(width: size, height: size)
+            .overlay(Text(initials(name)).font(.system(size: size * 0.42, weight: .heavy)).foregroundStyle(.white))
+    }
+    private func color(_ b: String) -> Color {
+        if b.contains("claude") { return Color(red: 0.85, green: 0.47, blue: 0.34) }
+        if b.contains("codex") || b.contains("openai") { return Color(red: 0.06, green: 0.64, blue: 0.5) }
+        if b.contains("gemini") || b.contains("antigravity") { return Color(red: 0.26, green: 0.52, blue: 0.96) }
+        return Color(uiColor: .systemGray)
+    }
+    private func initials(_ n: String) -> String {
+        let w = n.split(separator: " ")
+        return w.count > 1 ? String(w[0].prefix(1) + w[1].prefix(1)) : String(n.prefix(2))
+    }
+}
+
+/// How full the context is: a ring, orange past 80 %, red past 95 %.
+struct ContextRing: View {
+    let used: Int
+    let size: Int
+    var body: some View {
+        let f = size > 0 ? min(1, Double(used) / Double(size)) : 0
+        ZStack {
+            Circle().stroke(Theme.fill, lineWidth: 2.5)
+            Circle().trim(from: 0, to: f).stroke(f > 0.95 ? Theme.err : f > 0.8 ? Theme.wait : Theme.dim, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+        }
+        .frame(width: 17, height: 17)
+    }
+}
+
+// MARK: - the composer's sheets
+
+/// The model sheet, in two tabs. Model: the thinking level at the top (a segmented control), then the models this
+/// session reported, with a search when there are many. Agent: in a draft, the agent to start with; in a thread, the
+/// others to switch to (from the next message). While the turn runs it only shows.
+struct ModelSheet: View {
+    @Environment(\.dismiss) private var dismiss
     let thread: Int64
+    let agent: String
     let configs: J
-    let category: String
-    let agent: String?
-    var icon: String? = nil
+    let locked: Bool
+    var onPickAgent: ((String) -> Void)? = nil
+    var onSetOption: ((String, String) -> Void)? = nil
+    @State private var tab = 0
+    @State private var query = ""
+    private static let searchFrom = 8   // models listed before a search is offered
 
     var body: some View {
         let all = configs.arr
-        let cfg = all.first { $0["category"].s == category || $0["id"].s == category }
-        let thinking = category == "model" ? all.first { $0["category"].s.hasPrefix("thought") || $0["id"].s.hasPrefix("thought") || $0["id"].s == "effort" } : nil
-        if let cfg {
-            Menu {
-                if let agent { Section(L("mobile-agent")) { Text(agent) } }
-                Section(category == "model" ? L("mobile-model") : L("mobile-permission")) { choices(cfg) }
-                if let thinking { Section(L("mobile-thinking")) { choices(thinking) } }
-            } label: {
-                HStack(spacing: 4) {
-                    if let icon { Image(systemName: icon) }
-                    Text(label(cfg, thinking)).lineLimit(1)
-                    Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold))
+        let model = all.first { $0["category"].s == "model" || $0["id"].s == "model" }
+        let thinking = thinkingConfig(all)
+        let agents = Client.shared.doc("agents").root["agents"].arr
+        let models = model.map(flatOptions) ?? []
+        let shown = query.isEmpty ? models : models.filter {
+            coreText($0["name"].s).localizedCaseInsensitiveContains(query) || $0["value"].s.localizedCaseInsensitiveContains(query)
+        }
+        NavigationStack {
+            List {
+                if locked { Text(L("mobile-busy-locked")).font(.footnote).foregroundStyle(Theme.wait) }
+                if tab == 0 {
+                    if let thinking {
+                        Section(L("mobile-thinking")) {
+                            Picker(L("mobile-thinking"), selection: Binding(get: { thinking["currentValue"].s }, set: { set(thinking, $0) })) {
+                                ForEach(Array(flatOptions(thinking).enumerated()), id: \.offset) { _, o in Text(coreText(o["name"].s)).tag(o["value"].s) }
+                            }
+                            .pickerStyle(.segmented)
+                            .listRowBackground(Color.clear)
+                            .listRowInsets(EdgeInsets())
+                        }
+                    }
+                    if let model {
+                        Section(agentName(agent)) {
+                            if models.isEmpty { Text(L("mobile-model-none")).foregroundStyle(Theme.dim) }
+                            ForEach(Array(shown.enumerated()), id: \.offset) { _, o in
+                                Button { set(model, o["value"].s) } label: {
+                                    HStack {
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(coreText(o["name"].s)).foregroundStyle(Theme.ink)
+                                            if let d = o["description"].str, !d.isEmpty { Text(coreText(d)).font(.caption).foregroundStyle(Theme.dim).lineLimit(2) }
+                                        }
+                                        Spacer()
+                                        if o["value"].s == model["currentValue"].s { Image(systemName: "checkmark").foregroundStyle(Theme.accent) }
+                                    }
+                                }
+                            }
+                        }
+                    } else { Text(L("mobile-model-none")).foregroundStyle(Theme.dim) }
+                } else if thread == 0 {
+                    Section {
+                        ForEach(agents, id: \.["id"].s) { a in
+                            let usable = a["available"].isNull || a["available"].bool
+                            Button { onPickAgent?(a["id"].s); tab = 0 } label: { agentRow(a, usable: usable, current: a["id"].s == agent) }
+                                .disabled(!usable)
+                        }
+                    }
+                } else {
+                    let others = agents.filter { $0["id"].s != agent && ($0["available"].isNull || $0["available"].bool) }
+                    Section {
+                        if let me = agents.first(where: { $0["id"].s == agent }) { agentRow(me, usable: true, current: true) }
+                        ForEach(others, id: \.["id"].s) { a in
+                            Button { Client.shared.cmd(["op": "set_agent", "thread": thread, "agent": a["id"].s]); dismiss() } label: { agentRow(a, usable: true, current: false) }
+                        }
+                    } footer: { Text(L("mobile-switch-note")) }
                 }
-                .padding(.horizontal, 9).padding(.vertical, 5)
-                .background(Theme.fill, in: RoundedRectangle(cornerRadius: 6))
-                .foregroundStyle(Theme.ink)
             }
+            .modifier(MaybeSearch(on: tab == 0 && models.count >= Self.searchFrom, text: $query, prompt: L("mobile-search-models")))
+            .disabled(locked)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .principal) {
+                    Picker("", selection: $tab) {
+                        Text(L("mobile-model")).tag(0)
+                        Text(L("mobile-agent")).tag(1)
+                    }
+                    .pickerStyle(.segmented)
+                    .frame(width: 200)
+                }
+                ToolbarItem(placement: .confirmationAction) { Button(L("mobile-done")) { dismiss() } }
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+    private struct MaybeSearch: ViewModifier {
+        let on: Bool
+        @Binding var text: String
+        let prompt: String
+        func body(content: Content) -> some View {
+            if on { content.searchable(text: $text, placement: .navigationBarDrawer(displayMode: .always), prompt: prompt) } else { content }
         }
     }
 
-    private func name(_ cfg: J, _ value: String) -> String {
-        for o in flat(cfg) where o["value"].s == value { return o["name"].str ?? value }
-        return value
+    private func set(_ cfg: J, _ value: String) {
+        guard !locked else { return }
+        if thread == 0 { onSetOption?(cfg["id"].s, value) }
+        else { Client.shared.cmd(["op": "set_config", "thread": thread, "id": cfg["id"].s, "value": value]) }
     }
-    private func flat(_ cfg: J) -> [J] { cfg["options"].arr.flatMap { $0["options"].arr.isEmpty ? [$0] : $0["options"].arr } }
-    private func label(_ cfg: J, _ thinking: J?) -> String {
-        let m = name(cfg, cfg["currentValue"].s)
-        if let thinking { return m + " · " + name(thinking, thinking["currentValue"].s) }
-        return m
-    }
-    @ViewBuilder private func choices(_ cfg: J) -> some View {
-        ForEach(Array(flat(cfg).enumerated()), id: \.offset) { _, o in
-            Button {
-                Client.shared.cmd(["op": "set_config", "thread": thread, "id": cfg["id"].s, "value": o["value"].s])
-            } label: {
-                if o["value"].s == cfg["currentValue"].s { Label(o["name"].s, systemImage: "checkmark") } else { Text(o["name"].s) }
+    private func agentRow(_ a: J, usable: Bool, current: Bool) -> some View {
+        HStack(spacing: 10) {
+            AgentMark(agent: a["id"].s, size: 24).opacity(usable ? 1 : 0.4)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(a["name"].s).foregroundStyle(usable ? Theme.ink : Theme.dim)
+                if let why = a["missing"].str ?? (usable ? nil : L("mobile-not-connected")) { Text(why).font(.caption).foregroundStyle(Theme.dim) }
+                else if let d = a["detail"].str { Text(d).font(.caption).foregroundStyle(Theme.dim).lineLimit(1) }
             }
+            Spacer()
+            if current { Image(systemName: "checkmark").foregroundStyle(Theme.accent) }
         }
     }
+}
+
+/// The agent's own modes (only what it reported; the one that lets everything through in red), and for an ACP agent
+/// YCode's answering for you, apart: it is not one of the agent's modes.
+struct PermissionSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let thread: Int64
+    let agent: String
+    let configs: J
+    let auto: Bool
+    let acp: Bool
+    var onSetOption: ((String, String) -> Void)? = nil
+    var body: some View {
+        let mode = configs.arr.first { $0["category"].s == "mode" || $0["id"].s == "mode" }
+        NavigationStack {
+            List {
+                if let mode {
+                    Section { ForEach(Array(flatOptions(mode).enumerated()), id: \.offset) { _, o in
+                        Button {
+                            if thread == 0 { onSetOption?(mode["id"].s, o["value"].s) }
+                            else { Client.shared.cmd(["op": "set_config", "thread": thread, "id": mode["id"].s, "value": o["value"].s]) }
+                        } label: {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(coreText(o["name"].s)).foregroundStyle(dangerous(o["value"].s.lowercased()) ? Theme.err : Theme.ink)
+                                    if let d = o["description"].str, !d.isEmpty { Text(coreText(d)).font(.caption).foregroundStyle(Theme.dim) }
+                                }
+                                Spacer()
+                                if o["value"].s == mode["currentValue"].s { Image(systemName: "checkmark").foregroundStyle(Theme.accent) }
+                            }
+                        }
+                    } } footer: { Text(L("mobile-perm-note", ["agent": agentName(agent)])) }
+                }
+                if acp && thread != 0 {
+                    Section {
+                        Toggle(isOn: Binding(get: { auto }, set: { Client.shared.cmd(["op": "set_config", "thread": thread, "id": "_auto", "value": $0 ? "1" : "0"]) })) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(L("mobile-auto-title"))
+                                Text(L("mobile-auto-desc")).font(.caption).foregroundStyle(Theme.dim)
+                            }
+                        }
+                    } header: { Text(L("mobile-auto-section")) }
+                }
+            }
+            .navigationTitle(L("mobile-permission")).navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button(L("mobile-done")) { dismiss() } } }
+        }
+        .presentationDetents([.medium])
+    }
+}
+
+/// The thread's context and spending; compact when the agent has the command.
+struct ContextSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let thread: Int64
+    let t: J
+    let agent: String
+    var body: some View {
+        let used = t["usage"]["tokens"].int, size = t["usage"]["context"].int
+        let driver = Client.shared.doc("agents").root["agents"].arr.first { $0["id"].s == agent }?["driver"].s ?? ""
+        NavigationStack {
+            List {
+                Section {
+                    LabeledContent(L("mobile-context-used"), value: "\(count(used)) / \(count(size)) · \(size > 0 ? used * 100 / size : 0)%")
+                    ProgressView(value: size > 0 ? min(1, Double(used) / Double(size)) : 0)
+                    if let c = t["usage"]["cost"].str, !c.isEmpty { LabeledContent(L("mobile-context-cost"), value: c) }
+                }
+                if driver == "claude" || driver == "codex" {
+                    Section {
+                        Button {
+                            Client.shared.cmd(["op": "prompt", "thread": thread, "text": "/compact", "files": [String]()])
+                            dismiss()
+                        } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(L("mobile-compact"))
+                                Text(L("mobile-compact-desc")).font(.caption).foregroundStyle(Theme.dim)
+                            }
+                        }
+                    }
+                }
+            }
+            .navigationTitle(L("mobile-context")).navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button(L("mobile-done")) { dismiss() } } }
+        }
+        .presentationDetents([.medium])
+    }
+}
+
+/// a token count with its unit (K / M / B), as the window writes them (kit_count_text)
+func count(_ n: Int) -> String {
+    func f(_ v: Double, _ u: String) -> String {
+        let s = v < 100 ? String(format: "%.1f", v) : String(format: "%.0f", v)
+        return (s.hasSuffix(".0") ? String(s.dropLast(2)) : s) + u
+    }
+    if n >= 1_000_000_000 { return f(Double(n) / 1e9, "B") }
+    if n >= 1_000_000 { return f(Double(n) / 1e6, "M") }
+    if n >= 1000 { return f(Double(n) / 1e3, "K") }
+    return "\(n)"
 }
 
 /// The agent's plan (its entries' content and status, as the core keeps them: JSON) as a checklist.
@@ -470,6 +1187,6 @@ struct PlanView: View {
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.fill, in: RoundedRectangle(cornerRadius: Theme.radius))
+        .background(Theme.bubble, in: RoundedRectangle(cornerRadius: 10))
     }
 }

@@ -1592,6 +1592,8 @@ enum {
     TR_remote_link,
     TR_remote_link_desc,
     TR_remote_link_waiting,
+    TR_remote_name,
+    TR_remote_name_desc,
     TR_remote_node_desc,
     TR_remote_node_desc_plain,
     TR_remote_node_in_plan,

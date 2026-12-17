@@ -273,6 +273,7 @@ static bool page_fill(cm_thread *t, int p, const page *pg) {
         it->out_full = q->e.out_full;
         it->loaded = true;
         dirtyf("item:%lld:%lld", (long long)t->id, it->seq);
+        dirtyf("page:%lld:%lld", (long long)t->id, (long long)p);   /* (its runs count the kinds the content says) */
     }
     return stale;
 }
@@ -402,6 +403,7 @@ void cmodel_apply(const yc_msg *m) {
         p->review = m->i3;
         p->errors = m->seq;
         cmodel_dirty("projects");
+        cmodel_dirty("inbox");   /* (its projects' groups show the counts) */
         break;
     }
     case EV_THREAD: {
@@ -436,10 +438,13 @@ void cmodel_apply(const yc_msg *m) {
     case EV_STATUS: {
         cm_thread *t = thread_get(m->thread, false);
         if (!t) break;
+        bool was = t->status == TH_RUNNING || t->status == TH_STARTING;
         t->status = m->i1;
         yc_replace(&t->error, m->s1);
         t->force_stop = m->i2 != 0;
         dirty_thread(t);
+        if (was != (t->status == TH_RUNNING || t->status == TH_STARTING) && t->nitems)   /* the last page's turn end comes or goes */
+            dirtyf("page:%lld:%lld", (long long)t->id, (long long)((t->nitems - 1) / YC_PAGE_ITEMS));
         break;
     }
     case EV_SUMMARY: {

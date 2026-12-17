@@ -76,7 +76,8 @@ enum {
     EV_HELLO,          /* i1 YC_PROTO_VERSION, ver the core's epoch (its versions start again with a new one), i2 the client id,
                           i3 the seconds the core ran with no client before this one came (0 none: a window that comes to a core
                           that kept working without one says so, once); base the core's clock (Unix ms: the client keeps the
-                          difference, R7); seq the capability bits chosen (YC_CAP_*); s1 JSON {machine (the core's machine id),
+                          difference, R7); seq the capability bits chosen (YC_CAP_*); s1 JSON {machine (the core's machine id), name (what
+                          devices call it: the setting remote.name, else its host name; yc_computer_name),
                           os ("macos", "linux", "windows"), sep ("/" or "\\"), home, build (yc_build_number), remote (this
                           client came by a bridge), scope (YC_SCOPE_*), route}. i1 0 with s1 {incompatible, min, max}: the
                           protocols do not meet, the connection ends (a remote link does not try again) */

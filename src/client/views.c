@@ -3,6 +3,7 @@
 #include "client/res.h"
 #include "client/store.h"
 #include "client/term.h"
+#include "client/toolrow.h"
 #include "syntax/syntax.h"
 #include "text/fuzzy.h"
 #include "text/linediff.h"
@@ -249,35 +250,93 @@ static const char *project_name(int64_t id) {
 static bool waits(const cm_thread *t) { return t->pending > 0 || t->ask_seq > 0; }
 static bool runs(const cm_thread *t) { return t->status == TH_RUNNING || t->status == TH_STARTING; }
 
-/* inbox: every project's threads (not the sub-agents' own), in three groups: waiting for the person (a request), running,
- * and the rest by when they were updated; the archived and the snoozed (till later) left out of the last. YCC_THREADS_LISTED
- * at most in all, "more" past them. "waiting" and "running" are counted whole (the filters' numbers) */
+/* inbox, the home page: the four groups a person acts on, as the Dock's -- waiting for them (a request), stopped on an
+ * error, running, done and not looked at yet (to review) -- each counted whole and listed YCC_INBOX_GROUP at most, newest
+ * first; then every project that has threads, in the projects' order, with how many it has and its YCC_INBOX_RECENT
+ * newest (pinned first; the archived not), the rest opened from there (threads:<project>). Sub-agents' own are not in it */
+typedef struct { const cm_project *p; int count, shown; val *recent; } inbox_project;
+
+static int by_project_id(const void *a, const void *b) {
+    const inbox_project *x = a, *y = b;
+    return x->p->id < y->p->id ? -1 : x->p->id > y->p->id;
+}
+
+static int by_pinned_updated(const void *a, const void *b) {
+    const cm_thread *x = *(const cm_thread *const *)a, *y = *(const cm_thread *const *)b;
+    if (x->pinned != y->pinned) return x->pinned ? -1 : 1;
+    return by_updated(a, b);
+}
+
 static void view_inbox(doc *d, val *o) {
-    int n = cmodel_thread_count(), k = 0, nw = 0, nr = 0;
+    int n = cmodel_thread_count(), k = 0, np = cmodel_project_count();
     const cm_thread **ts = malloc((size_t)(n ? n : 1) * sizeof *ts);
-    if (!ts) abort();
+    inbox_project *ps = malloc((size_t)(np ? np : 1) * sizeof *ps);
+    if (!ts || !ps) abort();
     for (int i = 0; i < n; i++) {
         const cm_thread *t = cmodel_thread_at(i);
         if (!t->parent) ts[k++] = t;
     }
+    for (int i = 0; i < np; i++) ps[i] = (inbox_project){ cmodel_project_at(i), 0, 0, NULL };
+    yc_qsort(ps, (size_t)np, sizeof *ps, by_project_id);
+    static const char *const names[4] = { "waiting", "error", "running", "review" };
+    val *g[4];
+    int count[4] = { 0 }, listed[4] = { 0 };
     yc_qsort(ts, (size_t)k, sizeof *ts, by_updated);
-    val *gw = yyjson_mut_obj_add_arr(d, o, "waiting"), *gr = yyjson_mut_obj_add_arr(d, o, "running"), *gn = yyjson_mut_obj_add_arr(d, o, "recent");
-    int shown = 0, more = 0;
+    for (int j = 0; j < 4; j++) g[j] = yyjson_mut_obj_add_arr(d, o, names[j]);
     for (int i = 0; i < k; i++) {
         const cm_thread *t = ts[i];
-        bool w = waits(t), r = !w && runs(t);
-        nw += w;
-        nr += r;
-        if (!w && !r && t->archived) continue;
-        if (shown == YCC_THREADS_LISTED) { more++; continue; }
-        val *x = yyjson_mut_arr_add_obj(d, w ? gw : r ? gr : gn);
+        int w = waits(t) ? 0 : t->status == TH_ERROR ? 1 : runs(t) ? 2 : t->unseen && !t->archived ? 3 : -1;
+        if (w < 0) continue;
+        count[w]++;
+        if (listed[w] == YCC_INBOX_GROUP) continue;
+        listed[w]++;
+        val *x = yyjson_mut_arr_add_obj(d, g[w]);
         thread_fields(d, x, t);
         add_str(d, x, "project_name", project_name(t->project));
-        shown++;
     }
-    yyjson_mut_obj_add_int(d, o, "count_waiting", nw);
-    yyjson_mut_obj_add_int(d, o, "count_running", nr);
-    yyjson_mut_obj_add_int(d, o, "more", more);
+    static const char *const counts[4] = { "count_waiting", "count_error", "count_running", "count_review" };
+    for (int j = 0; j < 4; j++) yyjson_mut_obj_add_int(d, o, counts[j], count[j]);
+    /* the projects' groups: the newest of each (pinned first) */
+    yc_qsort(ts, (size_t)k, sizeof *ts, by_pinned_updated);
+    int threads = 0;
+    for (int i = 0; i < k; i++) {
+        const cm_thread *t = ts[i];
+        if (t->archived) continue;
+        cm_project key = { .id = t->project };
+        inbox_project probe = { &key, 0, 0, NULL };
+        inbox_project *ip = np ? bsearch(&probe, ps, (size_t)np, sizeof *ps, by_project_id) : NULL;
+        if (!ip) continue;
+        threads++;
+        ip->count++;
+        if (ip->shown == YCC_INBOX_RECENT) continue;
+        if (!ip->recent) ip->recent = yyjson_mut_arr(d);
+        ip->shown++;
+        thread_fields(d, yyjson_mut_arr_add_obj(d, ip->recent), t);
+    }
+    const cm_project **order = malloc((size_t)(np ? np : 1) * sizeof *order);
+    if (!order) abort();
+    for (int i = 0; i < np; i++) order[i] = ps[i].p;
+    yc_qsort(order, (size_t)np, sizeof *order, by_order);
+    val *arr = yyjson_mut_obj_add_arr(d, o, "projects");
+    for (int i = 0; i < np; i++) {
+        inbox_project probe = { order[i], 0, 0, NULL };
+        inbox_project *ip = bsearch(&probe, ps, (size_t)np, sizeof *ps, by_project_id);
+        if (!ip || !ip->count) continue;
+        val *x = yyjson_mut_arr_add_obj(d, arr);
+        yyjson_mut_obj_add_int(d, x, "id", ip->p->id);
+        add_str(d, x, "name", ip->p->name);
+        add_str(d, x, "path", ip->p->path);
+        yyjson_mut_obj_add_int(d, x, "count", ip->count);
+        yyjson_mut_obj_add_int(d, x, "running", ip->p->running);
+        yyjson_mut_obj_add_int(d, x, "waiting", ip->p->waiting);
+        yyjson_mut_obj_add_int(d, x, "review", ip->p->review);
+        yyjson_mut_obj_add_int(d, x, "errors", ip->p->errors);
+        yyjson_mut_obj_add_val(d, x, "threads", ip->recent ? ip->recent : yyjson_mut_arr(d));
+    }
+    yyjson_mut_obj_add_int(d, o, "count_projects", np);
+    yyjson_mut_obj_add_int(d, o, "count_threads", threads);
+    free(order);
+    free(ps);
     free(ts);
 }
 
@@ -299,19 +358,92 @@ static void view_thread(doc *d, val *o, long long id) {
     add_str(d, u, "cost", t->cost);
 }
 
+/* a tool item's row (client/toolrow.h): what the app draws on its line */
+static void add_row(doc *d, val *o, const cm_item *it) {
+    ycc_tool_row r;
+    ycc_tool_row_of(it->text.p, it->text.len, it->title, it->status, it->detail, &r);
+    val *x = yyjson_mut_obj_add_obj(d, o, "row");
+    yyjson_mut_obj_add_str(d, x, "tk", ycc_tool_kind_name(r.kind));
+    if (r.verb) yyjson_mut_obj_add_str(d, x, "verb", r.verb); else yyjson_mut_obj_add_null(d, x, "verb");
+    add_str(d, x, "arg", r.arg);
+    if (r.about[0]) add_str(d, x, "about", r.about);
+    yyjson_mut_obj_add_bool(d, x, "shimmer", r.shimmer);
+    yyjson_mut_obj_add_int(d, x, "mark", r.mark);
+    if (r.steps) yyjson_mut_obj_add_int(d, x, "steps", r.steps);
+    if (r.exit >= 0) yyjson_mut_obj_add_int(d, x, "exit", r.exit);
+    if (r.interrupted) yyjson_mut_obj_add_bool(d, x, "interrupted", true);
+    if (r.ms >= 0) yyjson_mut_obj_add_int(d, x, "ms", r.ms);
+    if (r.files) { yyjson_mut_obj_add_int(d, x, "files", r.files); yyjson_mut_obj_add_int(d, x, "add", r.added); yyjson_mut_obj_add_int(d, x, "del", r.removed); }
+    if (r.read_from > 0) { yyjson_mut_obj_add_int(d, x, "from", r.read_from); yyjson_mut_obj_add_int(d, x, "to", r.read_to); }
+    if (r.found >= 0) yyjson_mut_obj_add_int(d, x, "found", r.found);
+    if (r.code) yyjson_mut_obj_add_int(d, x, "code", r.code);
+}
+
+static bool runs_now(const cm_item *it) { return it->status == YCC_TASK_RUNNING || it->status == YCC_TASK_PENDING; }
+
+/* A page's entries. Two or more tool calls in a row are a run (the window's rule): its first entry carries "run" -- how
+ * many, each kind's count, the one running now (its seq; 0 none), how many failed -- and the others "in_run" (its first's
+ * seq), drawn only when it is opened. A run is the page's: one across two pages is two (a page is 64 items). A user's
+ * message carries "secs", how long the turn it began took (the core keeps it in its status; 0 not yet). A turn's last
+ * entry (the next is a user's message, or it is the thread's last and the thread is not running) carries "end": the
+ * turn (1 the first) and its seconds */
 static void view_page(doc *d, val *o, long long id, long long p) {
     const cm_thread *t = cmodel_thread(id);
     yyjson_mut_obj_add_int(d, o, "thread", id);
     yyjson_mut_obj_add_int(d, o, "page", p);
     val *arr = yyjson_mut_obj_add_arr(d, o, "entries");
     if (!t || !t->indexed || p < 0) return;
-    for (long long i = p * YC_PAGE_ITEMS; i < (p + 1) * YC_PAGE_ITEMS && i < t->nitems; i++) {
+    long long end = (p + 1) * YC_PAGE_ITEMS < t->nitems ? (p + 1) * YC_PAGE_ITEMS : t->nitems;
+    int head = -1, turn = 0, secs = 0;
+    for (long long i = 0; i < p * YC_PAGE_ITEMS && i < t->nitems; i++)   /* the turns before the page (the index is here) */
+        if (t->items[i].kind == IT_USER) { turn++; secs = t->items[i].status; }
+    bool busy = t->status == TH_RUNNING || t->status == TH_STARTING;
+    for (long long i = p * YC_PAGE_ITEMS; i < end; i++) {
         const cm_item *it = &t->items[i];
         val *x = yyjson_mut_arr_add_obj(d, arr);
         yyjson_mut_obj_add_int(d, x, "seq", it->seq);
         yyjson_mut_obj_add_int(d, x, "kind", it->kind);
         yyjson_mut_obj_add_int(d, x, "status", it->status);
         yyjson_mut_obj_add_int(d, x, "resolved", it->resolved);
+        if ((it->kind == IT_USER || it->kind == IT_STEER) && it->status > 0) yyjson_mut_obj_add_int(d, x, "secs", it->status);
+        if (it->kind == IT_USER) { turn++; secs = it->status; }
+        bool last = i + 1 == t->nitems;
+        if (turn && it->kind != IT_USER && ((last && !busy) || (!last && t->items[i + 1].kind == IT_USER))) {
+            val *e = yyjson_mut_obj_add_obj(d, x, "end");
+            yyjson_mut_obj_add_int(d, e, "turn", turn);
+            yyjson_mut_obj_add_int(d, e, "secs", secs);
+        }
+        if (it->kind != IT_TOOL) { head = -1; continue; }
+        if (it->loaded) yyjson_mut_obj_add_str(d, x, "tk", ycc_tool_kind_name(ycc_tool_kind(it->text.p, it->text.len)));
+        bool starts = head < 0;
+        if (starts) {
+            long long j = i;
+            while (j < end && t->items[j].kind == IT_TOOL) j++;
+            if (j - i < 2) continue;   /* one alone: its own row */
+            head = (int)i;
+            int counts[YCC_TK_COUNT] = { 0 }, failed = 0, running = 0;
+            for (long long k = i; k < j; k++) {
+                const cm_item *m = &t->items[k];
+                counts[m->loaded ? ycc_tool_kind(m->text.p, m->text.len) : YCC_TK_OTHER]++;
+                if (runs_now(m)) running = m->seq;
+                failed += m->status == YCC_TASK_FAILED;
+            }
+            val *r = yyjson_mut_obj_add_obj(d, x, "run");
+            yyjson_mut_obj_add_int(d, r, "n", (int)(j - i));
+            yyjson_mut_obj_add_int(d, r, "running", running);
+            yyjson_mut_obj_add_int(d, r, "failed", failed);
+            val *c = yyjson_mut_obj_add_arr(d, r, "counts");   /* [kind, n] in the sentence's order */
+            int most = -1;
+            for (int q = 0; q < YCC_TK_COUNT; q++) {
+                int k = ycc_tools_order[q];
+                if (!counts[k]) continue;
+                if (most < 0 || counts[k] > counts[most]) most = k;
+                val *pair = yyjson_mut_arr_add_arr(d, c);
+                yyjson_mut_arr_add_str(d, pair, ycc_tools_phrase(k));
+                yyjson_mut_arr_add_int(d, pair, counts[k]);
+            }
+            yyjson_mut_obj_add_str(d, r, "tk", ycc_tool_kind_name(most < 0 ? YCC_TK_OTHER : most));
+        } else yyjson_mut_obj_add_int(d, x, "in_run", t->items[head].seq);
     }
 }
 
@@ -334,6 +466,8 @@ static void view_item(doc *d, val *o, long long id, long long seq) {
     add_str(d, o, "input", it->input);
     add_str(d, o, "output", it->output);
     add_json(d, o, "detail", it->detail);
+    if (it->kind == IT_TOOL || it->kind == IT_PERMISSION) add_row(d, o, it);
+    if ((it->kind == IT_USER || it->kind == IT_STEER) && it->status > 0) yyjson_mut_obj_add_int(d, o, "secs", it->status);
 }
 
 /* "name:<a>" or "name:<a>:<b>": the numbers after the name (false: not that name, or not numbers) */

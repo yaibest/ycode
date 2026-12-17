@@ -3,52 +3,228 @@ import SwiftUI
 
 struct InboxView: View {
     @Environment(Nav.self) private var nav
-    @State private var filter = 0
-    @State private var query = ""
+    @State private var sheet: HomeSheet?
+    private static let shownPerGroup = 3   // each group's newest on the page; the rest in its sheet
+
+    /// The four groups a person acts on (the computer's Dock has the same): only the ones with something in them.
+    private static let groups: [(key: String, title: String, icon: String, color: Color, live: Bool)] = [
+        ("waiting", "mobile-group-waiting", "hand.raised.fill", Theme.wait, false),
+        ("error", "mobile-group-error", "exclamationmark.triangle.fill", Theme.err, false),
+        ("running", "mobile-group-running", "bolt.fill", Theme.run, true),
+        ("review", "mobile-group-review", "checkmark.seal.fill", Theme.rev, false),
+    ]
 
     var body: some View {
-        let inbox = Client.shared.doc("inbox")
-        let r = inbox.root
+        let r = Client.shared.doc("inbox").root
         let linked = Client.shared.doc("app").root["link"]["state"].s == "up"
+        let projects = r["projects"].arr
+        let shown = Self.groups.filter { !r[$0.key].arr.isEmpty }
         List {
-            if !linked { LinkBanner().listRowBackground(Color.clear).listRowInsets(EdgeInsets()) }
-            Picker("", selection: $filter) {
-                Text(L("mobile-filter-all")).tag(0)
-                Text(L("mobile-filter-waiting", ["n": r["count_waiting"].int])).tag(1)
-                Text(L("mobile-filter-running", ["n": r["count_running"].int])).tag(2)
+            Section { ComputerCard(stats: r) }
+            if shown.isEmpty && projects.isEmpty {
+                Section {
+                    ContentUnavailableView(linked ? L("mobile-home-empty-title") : L("mobile-home-unlinked-title"),
+                                           systemImage: linked ? "bubble.left.and.bubble.right" : "bolt.horizontal.circle",
+                                           description: Text(linked ? L("mobile-empty-threads") : L("mobile-home-unlinked")))
+                }
+                
             }
-            .pickerStyle(.segmented)
-            .listRowBackground(Color.clear)
-            .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
-            group("mobile-group-waiting", r["waiting"].arr)
-            if filter != 1 { group("mobile-group-running", r["running"].arr) }
-            if filter == 0 { group("mobile-group-recent", r["recent"].arr) }
+            ForEach(shown, id: \.key) { g in
+                Section {
+                    let all = r[g.key].arr
+                    Button { sheet = .group(g.key) } label: {
+                        GroupTitle(title: L(g.title), icon: g.icon, color: g.color, count: r["count_" + g.key].int, live: g.live)
+                    }
+                    ForEach(all.prefix(Self.shownPerGroup), id: \.["id"].i64) { t in ThreadRow(t: t, showProject: true) }
+                    if r["count_" + g.key].int > Self.shownPerGroup {
+                        Button { sheet = .group(g.key) } label: {
+                            Text(L("mobile-project-all", ["n": r["count_" + g.key].int])).font(.footnote).foregroundStyle(Theme.accent)
+                        }
+                    }
+                }
+                
+            }
+            ForEach(projects, id: \.["id"].i64) { p in
+                Section {
+                    Button { sheet = .project(p["id"].i64) } label: { ProjectTitle(p: p) }
+                    ForEach(p["threads"].arr, id: \.["id"].i64) { t in ThreadRow(t: t, showProject: false) }
+                    if p["count"].int > p["threads"].arr.count {
+                        Button { sheet = .project(p["id"].i64) } label: {
+                            Text(L("mobile-project-all", ["n": p["count"].int])).font(.footnote).foregroundStyle(Theme.accent)
+                        }
+                    }
+                }
+                
+            }
         }
         .listStyle(.insetGrouped)
-        .scrollContentBackground(.hidden)
-        .background(Theme.bg)
-        .searchable(text: $query, prompt: L("mobile-search-threads"))
-        .navigationTitle(L("mobile-tab-threads"))
+        .navigationTitle(L("mobile-tab-home"))
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button { nav.open(.draft(project: lastProject(r))) } label: { Image(systemName: "square.and.pencil") }
-                    .disabled(Client.shared.doc("projects").root["projects"].arr.isEmpty && lastProject(r) == 0)
+                    .disabled(lastProject(r) == 0)
             }
         }
-        .uses("projects")
+        .sheet(item: $sheet) { s in
+            switch s {
+            case .project(let id): ProjectThreadsSheet(project: id).environment(nav)
+            case .group(let key):
+                let g = Self.groups.first { $0.key == key }!
+                GroupThreadsSheet(key: key, title: L(g.title)).environment(nav)
+            }
+        }
+        .uses("projects", "agents", "envs")
     }
 
     private func lastProject(_ r: J) -> Int64 {
-        let all = r["waiting"].arr + r["running"].arr + r["recent"].arr
+        let all = r["projects"].arr.flatMap { $0["threads"].arr }
         return all.max { $0["updated"].int < $1["updated"].int }?["project"].i64
             ?? Client.shared.doc("projects").root["projects"][0]["id"].i64
     }
+}
 
-    @ViewBuilder private func group(_ title: String, _ ts: [J]) -> some View {
-        let shown = query.isEmpty ? ts : ts.filter { threadTitle($0).localizedCaseInsensitiveContains(query) || $0["project_name"].s.localizedCaseInsensitiveContains(query) }
-        if !shown.isEmpty {
-            Section { ForEach(shown, id: \.["id"].i64) { t in ThreadRow(t: t, showProject: true) } } header: { Tag(text: L(title)) }
+enum HomeSheet: Identifiable, Hashable {
+    case project(Int64), group(String)
+    var id: String { switch self { case .project(let p): "p\(p)"; case .group(let g): "g" + g } }
+}
+
+/// One of the four groups whole (as the inbox lists it: its newest 50), over the home page.
+struct GroupThreadsSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let key: String, title: String
+    var body: some View {
+        let ts = Client.shared.doc("inbox").root[key].arr
+        NavigationStack {
+            List {
+                ForEach(ts, id: \.["id"].i64) { t in ThreadRow(t: t, showProject: true, picked: { dismiss() }) }
+            }
+            .listStyle(.insetGrouped)
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(L("mobile-close")) { dismiss() } } }
         }
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+    }
+}
+
+/// The computer this phone is on, how the link is, and what it has: projects, threads, running, agents. The menu
+/// switches computers or goes to Settings to add one.
+struct ComputerCard: View {
+    let stats: J
+    var body: some View {
+        let envs = Client.shared.doc("envs").root
+        let current = envs["current"].s
+        let name = envs["envs"].arr.first { $0["id"].s == current }?["name"].s
+        let link = Client.shared.doc("app").root["link"]
+        let up = link["state"].s == "up"
+        let agents = Client.shared.doc("agents").root["agents"].arr.filter { $0["available"].isNull || $0["available"].bool }.count
+        VStack(spacing: 14) {
+            Menu {
+                ForEach(envs["envs"].arr, id: \.["id"].s) { e in
+                    Button { Client.shared.cmd(["op": "env_connect", "id": e["id"].s]) } label: {
+                        if e["id"].s == current { Label(e["name"].s, systemImage: "checkmark") } else { Label(e["name"].s, systemImage: "desktopcomputer") }
+                    }
+                }
+                Divider()
+                Button { Nav.shared.tab = 2 } label: { Label(L("mobile-computer-add"), systemImage: "plus") }
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "laptopcomputer").font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
+                        .frame(width: 34, height: 34).background(Theme.accent, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(spacing: 4) {
+                            Text(name ?? L("mobile-link-none")).font(.headline).foregroundStyle(Theme.ink).lineLimit(1)
+                            Image(systemName: "chevron.up.chevron.down").font(.caption2.weight(.semibold)).foregroundStyle(Theme.dim)
+                        }
+                        HStack(spacing: 5) {
+                            Circle().fill(up ? Theme.rev : link["failed"].bool ? Theme.err : Theme.wait).frame(width: 7, height: 7)
+                            Text(current.isEmpty ? L("mobile-link-none") : up ? L("mobile-connected")
+                                 : link["failed"].bool ? L(link["status"].s) : L("mobile-connecting"))
+                                .font(.caption).foregroundStyle(Theme.dim).lineLimit(1)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
+            }
+            Divider().overlay(Theme.line)
+            HStack {
+                stat("folder", stats["count_projects"].int, "mobile-stat-projects")
+                stat("bubble.left.and.bubble.right", stats["count_threads"].int, "mobile-stat-threads")
+                stat("bolt", stats["count_running"].int, "mobile-stat-running")
+                stat("cpu", agents, "mobile-stat-agents")
+            }
+        }
+        .padding(.vertical, 6)
+    }
+
+    private func stat(_ icon: String, _ n: Int, _ label: String) -> some View {
+        VStack(spacing: 3) {
+            Image(systemName: icon).font(.footnote).foregroundStyle(Theme.accent)
+            Text("\(n)").font(.title3.weight(.medium).monospacedDigit()).foregroundStyle(Theme.ink)
+            Text(L(label)).font(.caption2).foregroundStyle(Theme.dim)
+        }
+        .frame(maxWidth: .infinity)
+    }
+}
+
+/// A group's heading: its tile (pulsing while live), name and how many.
+private struct GroupTitle: View {
+    let title: String, icon: String, color: Color, count: Int
+    var live = false
+    var body: some View {
+        HStack(spacing: 8) {
+            Circle().fill(color).frame(width: 8, height: 8)
+                .symbolEffect(.pulse, isActive: live)
+            Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink)
+            Text("\(count)").font(.subheadline.monospacedDigit()).foregroundStyle(Theme.dim)
+            Spacer(minLength: 4)
+            Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Theme.faint)
+        }
+    }
+}
+
+/// A project's heading on the home page: its letters, name, what waits and runs, how many threads; opens them all.
+private struct ProjectTitle: View {
+    let p: J
+    var body: some View {
+        HStack(spacing: 12) {
+            Text(String(p["name"].s.prefix(2)).uppercased())
+                .font(.system(size: 11, weight: .bold, design: .monospaced))
+                .frame(width: 28, height: 28)
+                .background(Theme.fill2, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .foregroundStyle(Theme.ink)
+            Text(p["name"].s).font(.headline).foregroundStyle(Theme.ink).lineLimit(1)
+            Spacer(minLength: 4)
+            if p["waiting"].int > 0 { Label("\(p["waiting"].int)", systemImage: "hand.raised.fill").foregroundStyle(Theme.wait) }
+            if p["running"].int > 0 { Label("\(p["running"].int)", systemImage: "bolt.fill").foregroundStyle(Theme.run) }
+            Text("\(p["count"].int)").foregroundStyle(Theme.dim)
+            Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Theme.dim)
+        }
+        .font(.subheadline.monospacedDigit())
+        .labelStyle(.titleAndIcon)
+        .contentShape(Rectangle())
+    }
+}
+
+/// All of a project's threads, over the home page; one picked closes it and opens the thread.
+struct ProjectThreadsSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(Nav.self) private var nav
+    let project: Int64
+    var body: some View {
+        NavigationStack {
+            ProjectThreadsList(project: project, picked: { dismiss() })
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button(L("mobile-close")) { dismiss() } }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button { dismiss(); nav.open(.draft(project: project)) } label: { Image(systemName: "square.and.pencil") }
+                    }
+                }
+        }
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
     }
 }
 
@@ -59,23 +235,26 @@ struct ThreadRow: View {
     @Environment(Nav.self) private var nav
     let t: J
     var showProject = true
+    var picked: (() -> Void)? = nil
 
     var body: some View {
-        Button { nav.open(.thread(t["id"].i64)) } label: {
+        Button { picked?(); nav.open(.thread(t["id"].i64)) } label: {
+            // (v4 section 10: one line of title; under it the project and one thing -- the request, the error, the time;
+            // the state as small marks at the right instead of words)
             HStack(alignment: .center, spacing: 10) {
-                Circle().fill(Theme.state(t) ?? .clear).frame(width: 9, height: 9)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(threadTitle(t)).font(.body).foregroundStyle(Theme.ink).lineLimit(1)
-                    Text(subtitle).font(.footnote).foregroundStyle(Theme.dim).lineLimit(1)
+                    Text(subtitle).font(.caption).foregroundStyle(Theme.dim).lineLimit(1)
                 }
                 Spacer(minLength: 4)
-                VStack(alignment: .trailing, spacing: 4) {
-                    Text(when).font(.caption2).foregroundStyle(Theme.dim)
-                    if let (label, color) = badge { Text(label).font(.caption2.weight(.semibold)).foregroundStyle(color) }
+                HStack(spacing: 8) {
+                    if t["pinned"].bool { Image(systemName: "pin.fill").font(.system(size: 10)).foregroundStyle(Theme.faint) }
+                    if t["worktree"].bool { Image(systemName: "arrow.triangle.branch").font(.system(size: 11)).foregroundStyle(Theme.faint) }
+                    mark
                 }
             }
         }
-        .listRowBackground(Theme.card)
+        
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             if !t["ask"].isNull, let allow = option(kind: "allow") {
                 Button(L("mobile-deny"), role: .destructive) { answer(option(kind: "reject")) }
@@ -94,16 +273,18 @@ struct ThreadRow: View {
     private var subtitle: String {
         var parts: [String] = []
         if showProject, let p = t["project_name"].str { parts.append(p) }
-        parts.append(t["agent"].s)
-        if let a = t["ask"]["title"].str { parts.append(coreText(a)) } else if let e = t["error"].str { parts.append(coreText(e)) }
+        if let a = t["ask"]["title"].str { parts.append(coreText(a)) }
+        else if t["status"].s == "error", let e = t["error"].str { parts.append(coreText(e)) }
+        else if t["status"].s == "running" || t["status"].s == "starting" { parts.append(L("mobile-status-running")) }
+        else { parts.append(ago(t["updated"].int)) }
         return parts.joined(separator: " · ")
     }
-    private var when: String { t["status"].s == "running" && t["ask"].isNull ? L("mobile-status-running") : ago(t["updated"].int) }
-    private var badge: (String, Color)? {
-        if !t["ask"].isNull { return (L("mobile-status-waiting"), Theme.wait) }
-        if t["status"].s == "error" { return (L("mobile-status-error"), Theme.err) }
-        if t["unseen"].bool { return (L("mobile-status-review"), Theme.rev) }
-        return nil
+    /// the state's mark: the hand (waiting), turning (running), a red sign (error), a dot (done, not looked at)
+    @ViewBuilder private var mark: some View {
+        if !t["ask"].isNull || t["pending"].int > 0 { Image(systemName: "hand.raised.fill").font(.system(size: 12)).foregroundStyle(Theme.wait) }
+        else if t["status"].s == "running" || t["status"].s == "starting" { ProgressView().controlSize(.mini) }
+        else if t["status"].s == "error" { Image(systemName: "exclamationmark.circle.fill").font(.system(size: 13)).foregroundStyle(Theme.err) }
+        else if t["unseen"].bool { Circle().fill(Theme.accent).frame(width: 8, height: 8) }
     }
     /// the request's option of a kind (ACP: allow_once, reject_once ...), by its kind's start
     private func option(kind: String) -> String? {
@@ -126,7 +307,13 @@ struct ProjectsView: View {
         let ps = Client.shared.doc("projects").root["projects"].arr
         let shown = query.isEmpty ? ps : ps.filter { $0["name"].s.localizedCaseInsensitiveContains(query) }
         List {
-            if ps.isEmpty { Text(L("mobile-empty-projects")).foregroundStyle(Theme.dim) }
+            if ps.isEmpty {
+                let linked = Client.shared.doc("app").root["link"]["state"].s == "up"
+                ContentUnavailableView(linked ? L("mobile-empty-projects") : L("mobile-home-unlinked-title"),
+                                       systemImage: linked ? "folder" : "bolt.horizontal.circle",
+                                       description: linked ? nil : Text(L("mobile-connect-first")))
+                    .listRowBackground(Color.clear)
+            }
             ForEach(shown, id: \.["id"].i64) { p in
                 Button { nav.open(.project(p["id"].i64)) } label: {
                     HStack(spacing: 12) {
@@ -147,15 +334,13 @@ struct ProjectsView: View {
                         }
                     }
                 }
-                .listRowBackground(Theme.card)
+                
             }
         }
         .listStyle(.insetGrouped)
-        .scrollContentBackground(.hidden)
-        .background(Theme.bg)
         .searchable(text: $query, prompt: L("mobile-search-projects"))
         .navigationTitle(L("mobile-tab-projects"))
-        .uses("projects")
+        .uses("projects", "app")
     }
 
     @ViewBuilder private func count(_ n: Int, _ id: String, _ c: Color) -> some View {
@@ -171,44 +356,34 @@ struct ProjectThreadsView: View {
     @Environment(Nav.self) private var nav
     let project: Int64
     var body: some View {
-        let key = "threads:\(project)"
-        let ts = Client.shared.doc(key).root["threads"].arr
-        let name = Client.shared.doc("projects").root["projects"].arr.first { $0["id"].i64 == project }?["name"].s ?? ""
-        List {
-            if ts.isEmpty { Text(L("mobile-empty-threads")).foregroundStyle(Theme.dim) }
-            ForEach(ts, id: \.["id"].i64) { t in ThreadRow(t: t, showProject: false) }
-        }
-        .listStyle(.insetGrouped)
-        .scrollContentBackground(.hidden)
-        .background(Theme.bg)
-        .navigationTitle(name)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button { nav.open(.draft(project: project)) } label: { Image(systemName: "square.and.pencil") }
+        ProjectThreadsList(project: project)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { nav.open(.draft(project: project)) } label: { Image(systemName: "square.and.pencil") }
+                }
             }
-        }
-        .uses(key)
     }
 }
 
-/// How the link is when it is not up: connecting to which computer, or why not; none chosen: say so.
-struct LinkBanner: View {
+/// A project's threads, newest first; with a search when there are many.
+struct ProjectThreadsList: View {
+    let project: Int64
+    var picked: (() -> Void)? = nil
+    @State private var query = ""
     var body: some View {
-        let app = Client.shared.doc("app").root
-        let envs = Client.shared.doc("envs").root
-        let name = envs["envs"].arr.first { $0["id"].s == envs["current"].s }?["name"].s ?? ""
-        let link = app["link"]
-        let text = envs["current"].s.isEmpty ? L("mobile-link-none")
-            : link["failed"].bool ? L("mobile-link-down", ["name": name, "why": L(link["status"].s)]) : L("mobile-link-connecting", ["name": name])
-        HStack(spacing: 8) {
-            if !envs["current"].s.isEmpty && !link["failed"].bool { ProgressView().controlSize(.mini) }
-            else { Image(systemName: "bolt.horizontal.circle").foregroundStyle(link["failed"].bool ? Theme.err : Theme.dim) }
-            Text(text).font(.footnote).foregroundStyle(Theme.dim)
-            Spacer()
+        let key = "threads:\(project)"
+        let ts = Client.shared.doc(key).root["threads"].arr.filter { !$0["archived"].bool }
+        let shown = query.isEmpty ? ts : ts.filter { threadTitle($0).localizedCaseInsensitiveContains(query) }
+        let name = Client.shared.doc("projects").root["projects"].arr.first { $0["id"].i64 == project }?["name"].s ?? ""
+        List {
+            if ts.isEmpty { Text(L("mobile-empty-threads")).foregroundStyle(Theme.dim) }
+            ForEach(shown, id: \.["id"].i64) { t in ThreadRow(t: t, showProject: false, picked: picked) }
         }
-        .padding(.horizontal, 12).padding(.vertical, 8)
-        .background(Theme.fill, in: RoundedRectangle(cornerRadius: Theme.radius))
-        .uses("envs")
+        .listStyle(.insetGrouped)
+        .searchable(text: $query, prompt: L("mobile-search-threads"))
+        .navigationTitle(name)
+        .navigationBarTitleDisplayMode(.inline)
+        .uses(key, "projects")
     }
 }
 

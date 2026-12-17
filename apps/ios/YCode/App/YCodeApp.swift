@@ -6,7 +6,7 @@ import SwiftUI
 struct YCodeApp: App {
     @Environment(\.scenePhase) private var phase
     @State private var nav = Nav.shared
-    @AppStorage("theme") private var theme = "dark"
+    @AppStorage("theme") private var theme = "system"
     init() { Client.shared.start() }
 
     var body: some Scene {
@@ -16,8 +16,7 @@ struct YCodeApp: App {
                 .preferredColorScheme(theme == "dark" ? .dark : theme == "light" ? .light : nil)
                 .tint(Theme.accent)
                 .onOpenURL { url in
-                    if url.absoluteString.hasPrefix("ycode://pair/") { Client.shared.cmd(["op": "pair", "link": url.absoluteString]) }
-                    else if url.absoluteString.hasPrefix("ycode://platform/") { Client.shared.cmd(["op": "platform_add", "config": url.absoluteString]) }
+                    if url.absoluteString.hasPrefix("ycode://pair/") || url.absoluteString.hasPrefix("ycode://platform/") { Client.shared.openLink(url.absoluteString) }
                 }
         }
         .onChange(of: phase) { _, p in nav.phase(p) }
@@ -60,7 +59,7 @@ struct RootView: View {
         @Bindable var nav = nav
         TabView(selection: $nav.tab) {
             NavigationStack(path: $nav.threads) { InboxView().destinations() }
-                .tabItem { Label(L("mobile-tab-threads"), systemImage: "bubble.left.and.bubble.right") }
+                .tabItem { Label(L("mobile-tab-home"), systemImage: "square.grid.2x2") }
                 .badge(Client.shared.doc("inbox").root["count_waiting"].int)
                 .tag(0)
             NavigationStack(path: $nav.projects) { ProjectsView().destinations() }
@@ -84,7 +83,7 @@ struct RootView: View {
 @MainActor func debugOpen() {
     guard !opened, let what = ProcessInfo.processInfo.environment["YCODE_OPEN"], !what.isEmpty else { return }
     let r = Client.shared.doc("inbox").root
-    guard let t = (r["waiting"].arr + r["running"].arr + r["recent"].arr).max(by: { $0["updated"].int < $1["updated"].int }) else { return }
+    guard let t = (r["waiting"].arr + r["running"].arr + r["projects"].arr.flatMap { $0["threads"].arr }).max(by: { $0["updated"].int < $1["updated"].int }) else { return }
     opened = true
     let id = t["id"].i64, root = t["root"].i64, nav = Nav.shared
     switch what {

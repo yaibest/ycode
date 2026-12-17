@@ -11,6 +11,7 @@
  *   store.c       the environment catalog a phone keeps itself (store.h): routes, platforms, identities
  *   model.c       the read model of projects, threads and items (model.h), what the views write out
  *   views.c       the views' JSON documents, a key per screen (views.h)
+ *   toolrow.c     what a tool call's row says and a run of them, the window's rule (toolrow.h)
  *   cmds.c        the apps' commands, JSON into CMD_* or the client's own operations (cmds.h)
  *   term.c        the terminals' bytes for the app to read, their offsets and acks (term.h)
  */

@@ -305,7 +305,7 @@ void ui_pref_set_json(const char *key, const char *json) {
 
 static const char *const text_keys[PREF_TEXTS] = { "worktree.location", "worktree.branchPrefix", "terminal.shell", "translation.agent",
                                                     "translation.model", "translation.effort", "translation.language",
-                                                    "translation.sendLanguage", "agents.stillAsk", "translation.selectionAllowed" };
+                                                    "translation.sendLanguage", "agents.stillAsk", "translation.selectionAllowed", "remote.name" };
 static char text_val[PREF_TEXTS][1024];
 
 const char *ui_pref_text(int which) { return which >= 0 && which < PREF_TEXTS ? text_val[which] : ""; }

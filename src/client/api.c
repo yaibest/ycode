@@ -165,7 +165,11 @@ static const char *run_op(ycc_op *op) {
         return NULL;
     case YCC_OP_PAIR: {
         if (!yc_pair_link(op->a, pid, &number, code)) return "ycc-pair-link-bad";
-        if (!ycc_store_platform(pid)) return "ycc-pair-platform-unknown";
+        if (!ycc_store_platform(pid)) {
+            if (!op->c) return "ycc-pair-platform-unknown";   /* (the app fetches it from the link's ?a= and asks again) */
+            char got[17];
+            if ((why = ycc_store_add_platform_as(op->c, pid, got))) return why;
+        }
         char route[64];
         yc_snprintf(route, sizeof route, "npf:%s:%llu", pid, number);
         if ((why = ycc_store_add(op->b, route, pid, id))) return why;
@@ -213,8 +217,9 @@ static const char *run_op(ycc_op *op) {
 static void check_identity(const yc_msg *m) {
     if (!m->i1 || !m->s1) return;
     yyjson_doc *d = yyjson_read(m->s1, strlen(m->s1), 0);
-    const char *machine = yyjson_get_str(yyjson_obj_get(yyjson_doc_get_root(d), "machine"));
-    bool ok = ycc_store_seen(L.env, machine, (int64_t)yc_now());
+    yyjson_val *root = yyjson_doc_get_root(d);
+    const char *machine = yyjson_get_str(yyjson_obj_get(root, "machine")), *name = yyjson_get_str(yyjson_obj_get(root, "name"));
+    bool ok = ycc_store_seen(L.env, machine, name, (int64_t)yc_now());
     yyjson_doc_free(d);
     if (ok) { cmodel_dirty("envs"); return; }
     L.identity_bad = true;

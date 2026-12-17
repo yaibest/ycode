@@ -6,8 +6,10 @@
 #include "client/res.h"
 #include "client/store.h"
 #include "client/term.h"
+#include "client/toolrow.h"
 #include "client/views.h"
 #include "base/util.h"
+#include "os/fs.h"
 #include "proto/envroute.h"
 #include "proto/items.h"
 #include "proto/msg.h"
@@ -105,7 +107,16 @@ static void test_store(const char *dir) {
     CHECK(!strcmp(ycc_store_add("x", "ssh:host", NULL, id2), "ycc-env-route-bad"));
     CHECK(!strcmp(ycc_store_add("x", "npf:0123456789abcdef:5", NULL, id2), "ycc-env-platform-unknown"));
     ycc_store_set_current(id);
-    CHECK(ycc_store_seen(id, "m1", 100) && ycc_store_seen(id, "m1", 101) && !ycc_store_seen(id, "m2", 102));
+    CHECK(ycc_store_seen(id, "m1", NULL, 100) && ycc_store_seen(id, "m1", NULL, 101) && !ycc_store_seen(id, "m2", NULL, 102));
+    /* the computer's own name taken while the person has not named it here; theirs kept after */
+    {
+        char a[YCC_ENV_ID];
+        CHECK(!ycc_store_add(NULL, "direct:10.0.0.9:47391:" "0000000000000000000000000000000000000000000000000000000000000000", NULL, a));
+        CHECK(!ycc_store_find(a)->named && !strcmp(ycc_store_find(a)->name, "10.0.0.9"));
+        CHECK(ycc_store_seen(a, "m9", "Studio", 200) && !strcmp(ycc_store_find(a)->name, "Studio"));
+        CHECK(!ycc_store_rename(a, "Mine") && ycc_store_seen(a, "m9", "Studio 2", 201) && !strcmp(ycc_store_find(a)->name, "Mine"));
+        CHECK(!ycc_store_remove(a));
+    }
     CHECK(!ycc_store_rename(id, "MacBook"));
     ycc_store_close();
     CHECK(ycc_store_open(dir));   /* read back */
@@ -117,6 +128,24 @@ static void test_store(const char *dir) {
     CHECK(!ycc_store_remove(id) && ycc_store_count() == 0 && !*ycc_store_current());
     CHECK(!strcmp(ycc_store_remove(id), "ycc-env-unknown"));
     CHECK(!strcmp(ycc_store_add_platform("{}", id2), "ycc-platform-bad"));
+    /* a pairing link's platform fetched by the app (?a=): taken only when it is the link's */
+    size_t cn = 0;
+    char *config = yc_fs_read(YCODE_SOURCE_DIR "/tests/fuzz/corpus/platform/config.json", 1 << 16, &cn);
+    CHECK(config);
+    if (config) {
+        CHECK(!strcmp(ycc_store_add_platform_as(config, "0123456789abcdef", id2), "ycc-pair-platform-mismatch") && !ycc_store_platform_count());
+        char pid[17];
+        CHECK(!ycc_store_add_platform(config, pid) && !ycc_store_forget_platform(pid));
+        CHECK(!ycc_store_add_platform_as(config, pid, id2) && !strcmp(id2, pid) && ycc_store_platform(pid));
+        CHECK(!ycc_store_forget_platform(pid));
+        free(config);
+    }
+    /* the computer's link with its platform's address after it still reads */
+    {
+        char p[17], code[32];
+        unsigned long long num = 0;
+        CHECK(yc_pair_link("ycode://pair/0123456789abcdef/42/ABCD-EFGH?a=plat.example.com", p, &num, code) && num == 42 && !strcmp(code, "ABCD-EFGH"));
+    }
     ycc_store_close();
 }
 
@@ -162,6 +191,15 @@ static void test_model(void) {
     yyjson_val *t2 = yyjson_arr_get(ts, 1);
     CHECK(yyjson_get_int(yyjson_obj_get(yyjson_obj_get(t2, "ask"), "seq")) == 4);
     CHECK(!strcmp(yyjson_get_str(yyjson_obj_get(yyjson_arr_get(yyjson_obj_get(yyjson_obj_get(t2, "ask"), "options"), 0), "id")), "allow"));
+    yyjson_doc_free(d);
+    /* the home page: 12 waits (in "waiting", counted), the project's group has its 3 newest (YCC_INBOX_RECENT) of 3 */
+    d = view("inbox");
+    yyjson_val *ib = yyjson_doc_get_root(d);
+    CHECK(yyjson_get_int(yyjson_obj_get(ib, "count_waiting")) == 1 && yyjson_arr_size(yyjson_obj_get(ib, "waiting")) == 1);
+    CHECK(yyjson_get_int(yyjson_obj_get(ib, "count_running")) == 0 && yyjson_arr_size(yyjson_obj_get(ib, "review")) == 0);
+    yyjson_val *ip = yyjson_arr_get(yyjson_obj_get(ib, "projects"), 0);
+    CHECK(ip && yyjson_get_int(yyjson_obj_get(ip, "id")) == 1 && yyjson_get_int(yyjson_obj_get(ip, "count")) == 3);
+    CHECK(yyjson_arr_size(yyjson_obj_get(ip, "threads")) == 3 && yyjson_get_int(yyjson_obj_get(ib, "count_threads")) == 3);
     yyjson_doc_free(d);
     /* the index of thread 12 (as res would hand it in), then an item streamed into it */
     yc_buf idx = { 0 };
@@ -389,6 +427,60 @@ static void test_highlight(void) {
     free(j);
 }
 
+/* a tool's row, the window's rule: the verb in its state's tense and its object; a finished command only itself; the
+ * agent's own title as it is; what the detail adds */
+static void test_toolrow(void) {
+    ycc_tool_row r;
+    ycc_tool_row_of("read", 4, "Read: src/a.c", YCC_TASK_RUNNING, NULL, &r);
+    CHECK(r.kind == YCC_TK_READ && r.verb && !strcmp(r.verb, "chat-tool-read-now") && !strcmp(r.arg, "src/a.c") && r.shimmer && r.mark == 1);
+    ycc_tool_row_of("read", 4, "Read: src/a.c", YCC_TASK_DONE, "{\"read\":{\"path\":\"a.c\",\"from\":10,\"lines\":5,\"total\":90}}", &r);
+    CHECK(!strcmp(r.verb, "chat-tool-read-done") && !r.shimmer && r.mark == 2 && r.read_from == 10 && r.read_to == 14);
+    ycc_tool_row_of("execute", 7, "$ make -j8", YCC_TASK_DONE, "{\"about\":\"Build it\",\"cmd\":{\"line\":\"make -j8\",\"exit\":2,\"ms\":1500}}", &r);
+    CHECK(!r.verb && !strcmp(r.arg, "make -j8") && !strcmp(r.about, "Build it") && r.exit == 2 && r.ms == 1500);
+    ycc_tool_row_of("execute", 7, "$ make", YCC_TASK_FAILED, NULL, &r);
+    CHECK(r.verb && !strcmp(r.verb, "chat-tool-execute-failed") && r.mark == 3);
+    ycc_tool_row_of("edit", 4, "Updating the notes", YCC_TASK_DONE, "{\"files\":[{\"path\":\"a\",\"add\":3,\"del\":1},{\"path\":\"b\",\"add\":2,\"del\":0}]}", &r);
+    CHECK(!r.verb && !strcmp(r.arg, "Updating the notes") && r.files == 2 && r.added == 5 && r.removed == 1);
+    ycc_tool_row_of("agent\t12s\nRead a\nRead b", 20, "Task: look around", YCC_TASK_RUNNING, "not json", &r);
+    CHECK(r.kind == YCC_TK_AGENT && r.steps == 2 && !strcmp(r.verb, "chat-tool-agent-now"));
+    CHECK(ycc_tool_kind("delete", 6) == YCC_TK_EDIT && ycc_tool_kind("whatever", 8) == YCC_TK_OTHER && ycc_tool_kind(NULL, 0) == YCC_TK_OTHER);
+}
+
+/* a page's runs: two tools in a row are one, its first carries the counts; a user's message its turn's seconds */
+static void test_runs(void) {
+    cmodel_reset();
+    cmodel_res_kinds();
+    yc_msg *m = ev(EV_PROJECT);
+    m->project = 1; m->s1 = yc_strdup("demo"); m->s2 = yc_strdup("/p/demo");
+    apply(m);
+    m = ev(EV_THREAD);
+    m->thread = 30; m->project = 1; m->s1 = yc_strdup("runs"); m->s2 = yc_strdup("mock");
+    apply(m);
+    yc_buf idx = { 0 };
+    yc_index_entry es[5] = { { .seq = 1, .kind = IT_USER, .status = 42, .ver = 1 }, { .seq = 2, .kind = IT_TOOL, .status = 2, .ver = 2 },
+                             { .seq = 3, .kind = IT_TOOL, .status = 1, .ver = 3 }, { .seq = 4, .kind = IT_TOOL, .status = 3, .ver = 4 },
+                             { .seq = 5, .kind = IT_TEXT, .ver = 5 } };
+    for (int i = 0; i < 5; i++) yc_index_put(&idx, &es[i]);
+    yc_msg *r = ev(EV_RES);
+    r->i1 = RK_ITEMS; r->thread = 30; r->i3 = RES_SNAP; r->ver = 5; r->blob = idx.p; r->nblob = idx.len;
+    idx.p = NULL;
+    cmodel_use_thread(30, YC_PRIO_VISIBLE);
+    ui_res_frame_end(0);
+    ui_res_apply(r);
+    yc_msg_free(r);
+    yyjson_doc *d = view("page:30:0");
+    yyjson_val *es0 = yyjson_obj_get(yyjson_doc_get_root(d), "entries");
+    CHECK(yyjson_arr_size(es0) == 5);
+    CHECK(yyjson_get_int(yyjson_obj_get(yyjson_arr_get(es0, 0), "secs")) == 42);
+    yyjson_val *run = yyjson_obj_get(yyjson_arr_get(es0, 1), "run");
+    CHECK(run && yyjson_get_int(yyjson_obj_get(run, "n")) == 3 && yyjson_get_int(yyjson_obj_get(run, "running")) == 3 && yyjson_get_int(yyjson_obj_get(run, "failed")) == 1);
+    CHECK(yyjson_get_int(yyjson_obj_get(yyjson_arr_get(es0, 2), "in_run")) == 2 && yyjson_get_int(yyjson_obj_get(yyjson_arr_get(es0, 3), "in_run")) == 2);
+    CHECK(!yyjson_obj_get(yyjson_arr_get(es0, 4), "in_run"));
+    yyjson_val *endv = yyjson_obj_get(yyjson_arr_get(es0, 4), "end");   /* the last, the thread idle: the turn's end */
+    CHECK(endv && yyjson_get_int(yyjson_obj_get(endv, "turn")) == 1 && yyjson_get_int(yyjson_obj_get(endv, "secs")) == 42);
+    yyjson_doc_free(d);
+}
+
 int main(int argc, char **argv) {
     (void)argc; (void)argv;
     char dir[512];
@@ -401,6 +493,8 @@ int main(int argc, char **argv) {
     test_term();
     test_res_views();
     test_highlight();
+    test_toolrow();
+    test_runs();
     char rm[600];
     yc_snprintf(rm, sizeof rm, "rm -rf '%s'", dir);
     if (system(rm)) {}

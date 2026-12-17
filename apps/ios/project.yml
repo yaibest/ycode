@@ -48,6 +48,9 @@ targets:
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1"
         CODE_SIGNING_ALLOWED: "NO"
+        "CODE_SIGNING_ALLOWED[sdk=iphoneos*]": "YES"   # a real device: signed (the simulator is not)
+        CODE_SIGN_STYLE: Automatic
+        DEVELOPMENT_TEAM: K3A8GL65N8
         DEVELOPMENT_LANGUAGE: en
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ENABLE_USER_SCRIPT_SANDBOXING: "NO"
@@ -63,8 +66,12 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.ycode.app.uitests
+        GENERATE_INFOPLIST_FILE: "YES"
         SWIFT_VERSION: "5.0"
         CODE_SIGNING_ALLOWED: "NO"
+        "CODE_SIGNING_ALLOWED[sdk=iphoneos*]": "YES"
+        CODE_SIGN_STYLE: Automatic
+        DEVELOPMENT_TEAM: K3A8GL65N8
         TEST_TARGET_NAME: YCode
     dependencies:
       - target: YCode

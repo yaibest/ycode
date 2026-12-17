@@ -58,7 +58,7 @@ enum Strings {
 /// words that happen to look like an id are not taken for one).
 func coreText(_ s: String) -> String { s.hasPrefix("\u{1}") ? Strings.core(s) : s }
 
-/// Shorthand: L("mobile-tab-threads"), L("mobile-filter-waiting", ["n": 2]).
+/// Shorthand: L("mobile-tab-threads"), L("mobile-project-all", ["n": 2]).
 func L(_ id: String, _ args: [String: Any] = [:]) -> String { Strings.text(id, args) }
 
 /// (debug builds, YCODE_DUMP set: what the views do, to the console)
