@@ -632,6 +632,11 @@ static void view_thread(doc *d, val *o, long long id) {
     yyjson_mut_obj_add_int(d, u, "tokens", t->used_tokens);
     yyjson_mut_obj_add_int(d, u, "context", t->context);
     add_str(d, u, "cost", t->cost);
+    if (t->agent_next) {   /* who takes it over with the next message (EV_AGENT_NEXT), its model when one was chosen */
+        val *an = yyjson_mut_obj_add_obj(d, o, "agent_next");
+        add_str(d, an, "agent", t->agent_next);
+        add_str(d, an, "model", t->agent_next_model);
+    } else yyjson_mut_obj_add_null(d, o, "agent_next");
     /* its worktree (EV_WORKTREE): its state's name, git's words when it failed, a merge left with conflicts */
     if (t->worktree && *t->worktree) {
         static const char *const wt[] = { "none", "preparing", "ready", "failed", "missing", "deleting", "deleted", "setup_failed" };

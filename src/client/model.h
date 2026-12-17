@@ -59,6 +59,7 @@ typedef struct {
     char *cost;
     char *queue;              /* EV_QUEUE's JSON (its queued messages), NULL none */
     bool queue_held;
+    char *agent_next, *agent_next_model;   /* EV_AGENT_NEXT: who takes it over with the next message (G20), its model; NULL none */
     int wt_state;             /* EV_WORKTREE: its worktree's YC_WT_* (0 none heard), wt_error git's words, wt_merging a merge with conflicts */
     char *wt_error;
     bool wt_merging;

@@ -628,6 +628,37 @@ final class YCodeUITests: XCTestCase {
         XCTAssertFalse(app.buttons.matching(NSPredicate(format: "identifier == 'thread-row' AND label CONTAINS %@", "in a worktree")).firstMatch.exists, "gone")
     }
 
+    /// Another agent with one of its models in one step: the thread's model sheet, the Agent tab, an agent, its model.
+    func testAgentWithModel() throws {
+        guard ProcessInfo.processInfo.environment["YCODE_SHOTS"] == nil else { throw XCTSkip("device shots run") }
+        let app = launch(open: "thread")
+        let model = app.buttons["model"]
+        XCTAssertTrue(model.waitForExistence(timeout: 20), "the model button")
+        model.tap()
+        app.buttons["Agent"].tap()
+        let other = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'agent-mock' AND identifier != 'agent-mock-claude'")).firstMatch
+        XCTAssertTrue(other.waitForExistence(timeout: 10), "another agent")
+        other.tap()
+        let def = app.buttons["agent-model-default"]
+        XCTAssertTrue(def.waitForExistence(timeout: 10), "its models")
+        sleep(1)
+        shot(app, "agent-models")
+        let first = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'agent-model-' AND identifier != 'agent-model-default'")).firstMatch
+        (first.exists ? first : def).tap()
+        XCTAssertTrue(app.buttons["model"].waitForExistence(timeout: 10), "back at the conversation")
+        let label = NSPredicate(format: "label CONTAINS %@", "Mock agent")
+        expectation(for: label, evaluatedWith: app.buttons["model"])
+        waitForExpectations(timeout: 10)   // (the next message's agent shown on the button)
+        shot(app, "agent-switched")
+        app.buttons["model"].tap()   // (back to its own agent: the switch undone)
+        app.buttons["Agent"].tap()
+        let mine = app.buttons["agent-mock-claude"]
+        XCTAssertTrue(mine.waitForExistence(timeout: 5), "its own agent, to undo it")
+        mine.tap()
+        expectation(for: NSPredicate(format: "NOT (label CONTAINS %@)", "Mock agent"), evaluatedWith: app.buttons["model"])
+        waitForExpectations(timeout: 10)
+    }
+
     func testDraftPermissionAnswer() throws {
         guard ProcessInfo.processInfo.environment["YCODE_SHOTS"] == nil else { throw XCTSkip("device shots run") }
         let app = launch(open: "draft")

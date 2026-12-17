@@ -1169,8 +1169,14 @@ struct Composer: View {
                 Spacer(minLength: 0)
                 Button { sheet = .model } label: {
                     HStack(spacing: 5) {
-                        AgentMark(agent: agent, size: 15)
-                        Text(modelLabel).font(.caption.weight(.semibold)).foregroundStyle(Theme.ink).lineLimit(1)
+                        if let next = threadDoc["agent_next"]["agent"].str {   // (switched: who answers the next message, its model)
+                            AgentMark(agent: next, size: 15)
+                            Text(agentName(next) + (threadDoc["agent_next"]["model"].str.map { " · " + $0 } ?? ""))
+                                .font(.caption.weight(.semibold)).foregroundStyle(Theme.accent).lineLimit(1)
+                        } else {
+                            AgentMark(agent: agent, size: 15)
+                            Text(modelLabel).font(.caption.weight(.semibold)).foregroundStyle(Theme.ink).lineLimit(1)
+                        }
                     }
                 }
                 .accessibilityIdentifier("model")
@@ -1224,7 +1230,8 @@ struct Composer: View {
         .sheet(item: $sheet) { s in
             Group {
                 switch s {
-                case .model: ModelSheet(thread: thread, agent: agent, configs: configs, locked: running, onPickAgent: onPickAgent, onSetOption: onSetOption)
+                case .model: ModelSheet(thread: thread, agent: agent, configs: configs, locked: running, onPickAgent: onPickAgent, onSetOption: onSetOption,
+                                        next: threadDoc["agent_next"]["agent"].str)
                 case .permission: PermissionSheet(thread: thread, agent: agent, configs: configs, auto: threadDoc["auto_approve"].bool, acp: isACP, onSetOption: onSetOption)
                 case .context: ContextSheet(thread: thread, t: threadDoc, agent: agent)
                 }
@@ -1392,6 +1399,7 @@ struct ModelSheet: View {
     let locked: Bool
     var onPickAgent: ((String) -> Void)? = nil
     var onSetOption: ((String, String) -> Void)? = nil
+    var next: String? = nil   // another agent lined up for the next message (EV_AGENT_NEXT)
     @State private var tab = 0
     @State private var query = ""
     private static let searchFrom = 8   // models listed before a search is offered
@@ -1444,19 +1452,33 @@ struct ModelSheet: View {
                                 .disabled(!usable)
                                 .accessibilityIdentifier("agent-" + a["id"].s)
                         }
-                    }
+                    } footer: { Text(L("mobile-agent-model-note")) }
                 } else {
                     let others = agents.filter { $0["id"].s != agent && ($0["available"].isNull || $0["available"].bool) }
                     Section {
-                        if let me = agents.first(where: { $0["id"].s == agent }) { agentRow(me, usable: true, current: true) }
+                        if let me = agents.first(where: { $0["id"].s == agent }) {
+                            if next != nil {   // (its own again: the switch undone)
+                                Button { Client.shared.cmd(["op": "set_agent", "thread": thread, "agent": agent]); dismiss() } label: { agentRow(me, usable: true, current: false) }
+                                    .accessibilityIdentifier("agent-" + agent)
+                            } else { agentRow(me, usable: true, current: true) }
+                        }
                         ForEach(others, id: \.["id"].s) { a in
-                            Button { Client.shared.cmd(["op": "set_agent", "thread": thread, "agent": a["id"].s]); dismiss() } label: { agentRow(a, usable: true, current: false) }
+                            NavigationLink(value: a["id"].s) { agentRow(a, usable: true, current: a["id"].s == next) }
+                                .accessibilityIdentifier("agent-" + a["id"].s)
                         }
                     } footer: { Text(L("mobile-switch-note")) }
                 }
             }
             .modifier(MaybeSearch(on: tab == 0 && models.count >= Self.searchFrom, text: $query, prompt: L("mobile-search-models")))
             .disabled(locked)
+            .navigationDestination(for: String.self) { other in
+                AgentModels(agent: other) { model in   // (the agent and its model in one step: the switch's next start)
+                    var c: [String: Any] = ["op": "set_agent", "thread": thread, "agent": other]
+                    if let model { c["model"] = model }
+                    Client.shared.cmd(c)
+                    dismiss()
+                }
+            }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .principal) {
@@ -1496,6 +1518,57 @@ struct ModelSheet: View {
             }
             Spacer()
             if current { Image(systemName: "checkmark").foregroundStyle(Theme.accent) }
+        }
+    }
+}
+
+/// Another agent's models, to switch to it with one of them: what it reported last (agentopts:<agent>, the core keeps an
+/// agent's last options), its default first; one never run has only its default.
+struct AgentModels: View {
+    let agent: String
+    let picked: (String?) -> Void
+    @State private var query = ""
+    var body: some View {
+        let key = "agentopts:" + agent
+        let all = Client.shared.doc(key).root["options"].arr
+        let model = all.first { $0["category"].s == "model" || $0["id"].s == "model" }
+        let models = model.map(flatOptions) ?? []
+        let shown = query.isEmpty ? models : models.filter {
+            coreText($0["name"].s).localizedCaseInsensitiveContains(query) || $0["value"].s.localizedCaseInsensitiveContains(query)
+        }
+        List {
+            Section {
+                Button { picked(nil) } label: {
+                    Label(L("mobile-agent-default-model"), systemImage: "sparkles").foregroundStyle(Theme.ink)
+                }
+                .accessibilityIdentifier("agent-model-default")
+            }
+            if !models.isEmpty {
+                Section(L("mobile-model")) {
+                    ForEach(Array(shown.enumerated()), id: \.offset) { _, o in
+                        Button { picked(o["value"].s) } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(coreText(o["name"].s)).foregroundStyle(Theme.ink)
+                                if let d = o["description"].str, !d.isEmpty { Text(coreText(d)).font(.caption).foregroundStyle(Theme.dim).lineLimit(2) }
+                            }
+                        }
+                        .accessibilityIdentifier("agent-model-" + o["value"].s)
+                    }
+                }
+            } else if Client.shared.doc(key).present {
+                Text(L("mobile-agent-models-unknown")).font(.footnote).foregroundStyle(Theme.dim)
+            }
+        }
+        .modifier(SearchWhen(on: models.count >= 8, text: $query))
+        .navigationTitle(agentName(agent))
+        .navigationBarTitleDisplayMode(.inline)
+        .uses(key)
+    }
+    private struct SearchWhen: ViewModifier {
+        let on: Bool
+        @Binding var text: String
+        func body(content: Content) -> some View {
+            if on { content.searchable(text: $text, placement: .navigationBarDrawer(displayMode: .always), prompt: L("mobile-search-models")) } else { content }
         }
     }
 }

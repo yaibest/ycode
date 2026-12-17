@@ -359,11 +359,14 @@ static void test_model(void) {
     CHECK(yyjson_get_int(yyjson_obj_get(yyjson_doc_get_root(d), "turn")) == 1);
     yyjson_doc_free(d);
     m = ev(EV_CHECKPOINTS); m->thread = 12; m->i1 = 1; m->i2 = YC_REVERT_NATIVE; m->i3 = 0; apply(m);
+    m = ev(EV_AGENT_NEXT); m->thread = 12; m->s1 = yc_strdup("codex-cli"); m->s2 = yc_strdup("gpt-mini"); apply(m);
     d = view("thread:12");
     {
         yyjson_val *rv = yyjson_obj_get(yyjson_doc_get_root(d), "revert");
         CHECK(yyjson_get_bool(yyjson_obj_get(rv, "native")) && !yyjson_get_bool(yyjson_obj_get(rv, "fresh"))
               && !yyjson_get_bool(yyjson_obj_get(rv, "folder_busy")));
+        yyjson_val *an = yyjson_obj_get(yyjson_doc_get_root(d), "agent_next");
+        CHECK(!strcmp(yyjson_get_str(yyjson_obj_get(an, "agent")), "codex-cli") && !strcmp(yyjson_get_str(yyjson_obj_get(an, "model")), "gpt-mini"));
     }
     yyjson_doc_free(d);
     d = view("page:12:0");
