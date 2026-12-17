@@ -192,3 +192,7 @@ mobile-draft-ask = 想让 agent 做什么？
 mobile-draft-placeholder = 让 { $agent } 做…
 mobile-search-models = 搜索模型
 mobile-model-none = 这个 agent 没有报告模型。
+mobile-queue-send-now = 立即发送
+mobile-queue-edit = 编辑
+mobile-queue-held = 排队的消息停住了
+mobile-queue-resume = 继续

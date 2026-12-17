@@ -308,6 +308,8 @@ C 库为此加了：`inbox` 视图（所有项目的会话分好组，`count_wai
 
 自测：UI 测试 `testToolRows`（mock 的 “tools with detail”，`TEST_RUNNER_YCODE_PROMPT` 可以换成 “paced tools with detail”）截运行中、审批、跑完、展开组四张；真机截图用 `testDeviceShots`（设了 `TEST_RUNNER_YCODE_SHOTS=1` 才跑，不发任何东西）。`ycode_client_unit` 加了工具行（时态、命令、agent 自己的标题、详情、子 agent 的步数）和组、`secs`、`end` 的检查。
 
+- **和窗口一致的状态**（2026-12-17）：会话显示着、应用在前台时照窗口的规则（`ui/view.c` 的 `notifications`）：这一轮结束后发“已看过”（`seen`，即 `CMD_THREAD_SEEN`，每个轮次一次），有待验收的那一轮就发“已验收”（新命令 `reviewed`，即 `CMD_REVIEWED`）；进入会话、它在显示时跑完一轮、从后台回到前台都会判断。为此 C 库的读模型记下了会话的待验收（`EV_SUMMARY` 的 s4，`yc_review_get`），会话视图多一个 `review`（轮次、文件数、+/−）。core 存着这两样，桌面的列表、Dock 和别的设备都跟着变（测过：打开会话后数据库里它的 `review` 清空、`seen_turn` 变成当前轮次）。还补了：排队的消息画在对话末尾（虚线气泡，长按立即发送、编辑、删除；停住时一行“继续”，即 `queue` 的 `resume`），“更多”里的重命名（`rename_thread`）。
+
 还没做：一轮跑完后的“回退到这一轮”；草稿里的代答开关；模型 sheet 换 agent 后选那个 agent 的模型（现在只换 agent）；横跨两页的工具组合成一组。
 
 ## 还没做

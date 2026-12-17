@@ -14,8 +14,11 @@ enum TS { static let pending = 0, running = 1, done = 2, failed = 3, skipped = 4
 
 struct ConversationView: View {
     @Environment(Nav.self) private var nav
+    @Environment(\.scenePhase) private var phase
     let thread: Int64
     @State private var switcher = false
+    @State private var seenSent = 0       // the turn whose end was said seen (CMD_THREAD_SEEN), the window's seen_sent
+    @State private var reviewedSent = 0   // the turn said reviewed (CMD_REVIEWED)
 
     var body: some View {
         let t = Client.shared.doc("thread:\(thread)").root
@@ -29,6 +32,7 @@ struct ConversationView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: Space.item) {
                     ForEach(0..<pages, id: \.self) { p in PageView(thread: thread, page: p, busy: busy, lastSeq: t["last_seq"].int) }
+                    QueueView(thread: thread, queue: t["queue"].arr, held: t["queue_held"].bool)
                     if busy { ThinkingLine(t: t) }
                     if !busy && !changes.isEmpty { ChangesCard(thread: thread, root: t["root"].i64, turn: turn, files: changes) }
                 }
@@ -81,7 +85,27 @@ struct ConversationView: View {
         }
         .sheet(isPresented: $switcher) { SwitcherSheet(current: thread, project: t["project"].i64).presentationDetents([.medium, .large]) }
         .uses("thread:\(thread)", changesKey, "agents")
-        .onAppear { if t["unseen"].bool { Client.shared.cmd(["op": "seen", "thread": thread, "turn": turn]) } }
+        .onAppear { look(t) }
+        .onChange(of: Client.shared.doc("thread:\(thread)").ver) { _, _ in look(Client.shared.doc("thread:\(thread)").root) }
+        .onChange(of: phase) { _, _ in look(Client.shared.doc("thread:\(thread)").root) }
+    }
+
+    /// The window's rule (ui/view.c notifications): while the thread is on screen and the app in front, a turn's end is
+    /// seen once it ends, and a turn waiting for review is accepted (looked at); the core keeps both, so the window, the
+    /// list and the Dock know too.
+    private func look(_ t: J) {
+        guard phase == .active, t["id"].i64 == thread else { return }
+        let busy = t["status"].s == "running" || t["status"].s == "starting"
+        let turns = t["turns"].int
+        if !busy && turns > seenSent {
+            seenSent = turns
+            Client.shared.cmd(["op": "seen", "thread": thread, "turn": turns])
+        }
+        let review = t["review"]["turn"].int
+        if review > 0 && review != reviewedSent {
+            reviewedSent = review
+            Client.shared.cmd(["op": "reviewed", "thread": thread, "turn": review])
+        }
     }
 
     private func subtitle(_ t: J) -> String {
@@ -123,6 +147,8 @@ struct MoreMenu: View {
     let t: J
     let nchanges: Int
     let busy: Bool
+    @State private var renaming = false
+    @State private var name = ""
     var body: some View {
         Menu {
             Section {
@@ -135,6 +161,7 @@ struct MoreMenu: View {
                 }
             }
             Section {
+                Button { name = t["title"].str.map(coreText) ?? ""; renaming = true } label: { Label(L("mobile-rename"), systemImage: "pencil") }
                 Button { Client.shared.cmd(["op": "mark", "thread": thread, "what": "pin", "value": t["pinned"].bool ? 0 : 1]) } label: {
                     Label(t["pinned"].bool ? L("mobile-unpin") : L("mobile-pin"), systemImage: "pin")
                 }
@@ -154,7 +181,64 @@ struct MoreMenu: View {
             }
         } label: { Image(systemName: "ellipsis").font(.system(size: 17, weight: .semibold)).frame(width: 28, height: 28) }
         .accessibilityIdentifier("more")
+        .alert(L("mobile-rename"), isPresented: $renaming) {
+            TextField(L("mobile-name"), text: $name)
+            Button(L("mobile-cancel"), role: .cancel) {}
+            Button(L("mobile-done")) {
+                let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !n.isEmpty { Client.shared.cmd(["op": "rename_thread", "thread": thread, "title": n]) }
+            }
+        }
     }
+}
+
+/// The messages queued after the turn (the core keeps them): each a dashed bubble; long press to send it now, edit it or
+/// take it out. Held (the turn before was stopped or failed): a line to go on.
+struct QueueView: View {
+    let thread: Int64
+    let queue: [J]
+    let held: Bool
+    @State private var editing: J? = nil
+    @State private var text = ""
+    var body: some View {
+        if !queue.isEmpty {
+            VStack(alignment: .trailing, spacing: 8) {
+                ForEach(queue, id: \.["id"].int) { q in
+                    HStack {
+                        Spacer(minLength: 48)
+                        VStack(alignment: .trailing, spacing: 4) {
+                            Text(q["text"].s).font(.callout).foregroundStyle(Theme.dim).lineLimit(6)
+                            Text(L("mobile-queued")).font(.caption2).foregroundStyle(Theme.faint)
+                        }
+                        .padding(.horizontal, 16).padding(.vertical, 10)
+                        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Theme.line, style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
+                        .contextMenu {
+                            Button(L("mobile-queue-send-now"), systemImage: "arrow.up.circle") { act("send_now", q) }
+                            Button(L("mobile-queue-edit"), systemImage: "pencil") { text = q["text"].s; editing = q }
+                            Button(L("mobile-remove"), systemImage: "trash", role: .destructive) { act("remove", q) }
+                        }
+                    }
+                }
+                if held {
+                    HStack(spacing: 10) {
+                        Text(L("mobile-queue-held")).font(.footnote).foregroundStyle(Theme.dim)
+                        Button(L("mobile-queue-resume")) { Client.shared.cmd(["op": "queue", "thread": thread, "action": "resume"]) }.font(.footnote.weight(.semibold))
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .trailing)
+            .alert(L("mobile-queue-edit"), isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } })) {
+                TextField("", text: $text, axis: .vertical)
+                Button(L("mobile-cancel"), role: .cancel) {}
+                Button(L("mobile-done")) {
+                    if let q = editing, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        Client.shared.cmd(["op": "queue", "thread": thread, "action": "edit", "id": q["id"].int, "text": text])
+                    }
+                }
+            }
+        }
+    }
+    private func act(_ action: String, _ q: J) { Client.shared.cmd(["op": "queue", "thread": thread, "action": action, "id": q["id"].int]) }
 }
 
 // MARK: - pages and items

@@ -460,6 +460,7 @@ void cmodel_apply(const yc_msg *m) {
         yc_replace(&t->ask_title, m->s1);
         yc_replace(&t->ask_options, m->s2);
         yc_replace(&t->ask_detail, m->s3);
+        yc_review_get(m->s4, &t->review);
         dirty_thread(t);
         break;
     }

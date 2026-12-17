@@ -199,3 +199,7 @@ mobile-draft-ask = What should the agent do?
 mobile-draft-placeholder = Ask { $agent }…
 mobile-search-models = Search models
 mobile-model-none = This agent reported no models.
+mobile-queue-send-now = Send now
+mobile-queue-edit = Edit
+mobile-queue-held = The queue is on hold
+mobile-queue-resume = Go on

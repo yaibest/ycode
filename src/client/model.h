@@ -13,6 +13,7 @@
 #define YC_CLIENT_MODEL_H
 #include "base/util.h"
 #include "proto/msg.h"
+#include "proto/items.h"
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -48,6 +49,7 @@ typedef struct {
     int pending, item_count, turns;
     uint64_t started_ms;      /* the current turn's start (core's clock), 0 none */
     bool unseen, auto_approve, pinned, archived;
+    yc_review review;         /* the turn waiting for review (EV_SUMMARY s4; turn 0 none): its files and counts */
     int64_t snooze_until;
     int ask_seq;              /* the oldest request waiting (its item), 0 none */
     char *ask_title, *ask_options, *ask_detail;

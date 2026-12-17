@@ -207,6 +207,13 @@ static void thread_fields(doc *d, val *x, const cm_thread *t) {
     yyjson_mut_obj_add_int(d, x, "turns", t->turns);
     yyjson_mut_obj_add_uint(d, x, "started_ms", t->started_ms);
     yyjson_mut_obj_add_bool(d, x, "unseen", t->unseen);
+    if (t->review.turn > 0) {   /* the turn waiting for review: looked at, it is accepted (the window's rule) */
+        val *r = yyjson_mut_obj_add_obj(d, x, "review");
+        yyjson_mut_obj_add_int(d, r, "turn", t->review.turn);
+        yyjson_mut_obj_add_int(d, r, "files", t->review.files);
+        yyjson_mut_obj_add_int(d, r, "add", t->review.added);
+        yyjson_mut_obj_add_int(d, r, "del", t->review.removed);
+    } else yyjson_mut_obj_add_null(d, x, "review");
     yyjson_mut_obj_add_bool(d, x, "auto_approve", t->auto_approve);
     yyjson_mut_obj_add_bool(d, x, "pinned", t->pinned);
     yyjson_mut_obj_add_bool(d, x, "archived", t->archived);

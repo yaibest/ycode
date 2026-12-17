@@ -72,6 +72,12 @@ static void test_cmds(void) {
     CHECK(parse("{\"op\":\"new_thread\",\"project\":2,\"agent\":\"mock\",\"options\":{\"x\":[1]}}", &op));
     CHECK(!parse("{\"op\":\"stop\",\"thread\":3}", &op) && op.msg->kind == CMD_CANCEL);
     ycc_op_free(&op);
+    CHECK(!parse("{\"op\":\"reviewed\",\"thread\":3,\"turn\":2}", &op) && op.msg->kind == CMD_REVIEWED && op.msg->thread == 3 && op.msg->i1 == 2);
+    ycc_op_free(&op);
+    CHECK(!parse("{\"op\":\"prompt\",\"thread\":5,\"text\":\"hi\",\"steer\":true}", &op) && op.msg->i1 == 1);
+    ycc_op_free(&op);
+    CHECK(!parse("{\"op\":\"set_agent\",\"thread\":5,\"agent\":\"codex-cli\"}", &op) && op.msg->kind == CMD_SET_AGENT && !strcmp(op.msg->s1, "codex-cli"));
+    ycc_op_free(&op);
     CHECK(!parse("{\"op\":\"force_stop\",\"thread\":3}", &op) && op.msg->kind == CMD_FORCE_STOP);
     ycc_op_free(&op);
     CHECK(!parse("{\"op\":\"permission\",\"thread\":3,\"seq\":9,\"option\":\"allow\"}", &op) && op.msg->seq == 9 && !strcmp(op.msg->s1, "allow"));
@@ -183,7 +189,18 @@ static void test_model(void) {
     CHECK(cmodel_is_dirty("threads:1") && cmodel_is_dirty("thread:12"));
     m = ev(EV_SUMMARY);
     m->thread = 12; m->i1 = 1; m->seq = 4; m->s1 = yc_strdup("Run ls"); m->s2 = yc_strdup("[{\"id\":\"allow\",\"name\":\"Allow\"}]");
+    {
+        char rv[64];
+        yc_review_put(rv, sizeof rv, &(yc_review){ .turn = 3, .files = 2, .added = 9, .removed = 1 });
+        m->s4 = yc_strdup(rv);
+    }
     apply(m);
+    {   /* the turn waiting for review, in the thread's view */
+        yyjson_doc *td = view("thread:12");
+        yyjson_val *rv = yyjson_obj_get(yyjson_doc_get_root(td), "review");
+        CHECK(rv && yyjson_get_int(yyjson_obj_get(rv, "turn")) == 3 && yyjson_get_int(yyjson_obj_get(rv, "add")) == 9);
+        yyjson_doc_free(td);
+    }
     yyjson_doc *d = view("threads:1");
     yyjson_val *ts = yyjson_obj_get(yyjson_doc_get_root(d), "threads");
     CHECK(yyjson_arr_size(ts) == 3);

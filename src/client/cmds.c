@@ -101,6 +101,9 @@ const char *ycc_cmd_parse(const char *json, size_t n, ycc_op *out) {
     } else if (!strcmp(op, "seen")) {
         if (!id(o, "thread", &t) || !num(o, "turn", &v) || v < 0 || v > 0x7fffffff) why = "ycc-cmd-field";
         else { m = msg(CMD_THREAD_SEEN); m->thread = t; m->i1 = (int)v; }
+    } else if (!strcmp(op, "reviewed")) {
+        if (!id(o, "thread", &t) || !num(o, "turn", &v) || v < 0 || v > 0x7fffffff) why = "ycc-cmd-field";
+        else { m = msg(CMD_REVIEWED); m->thread = t; m->i1 = (int)v; }
     } else if (!strcmp(op, "rename_thread")) {
         const char *title = str(o, "title");
         if (!id(o, "thread", &t) || !title) why = "ycc-cmd-field";
