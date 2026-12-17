@@ -1144,10 +1144,12 @@ struct Composer: View {
         .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).stroke(Theme.line.opacity(0.6)))
         .padding(.horizontal, Space.card).padding(.bottom, 6)
         .onAppear {
+            if text.isEmpty { text = Drafts.text(Drafts.key(thread: thread, project: project)) }   // (what was written and not sent)
             if let q = nav.quote { text += (text.isEmpty ? "" : " ") + "@" + q + " "; nav.quote = nil }
             if autofocus { focused = true }
         }
         .onChange(of: running) { _, r in if !r { steer = false } }
+        .onChange(of: text) { _, now in Drafts.set(Drafts.key(thread: thread, project: project), now) }
         .photosPicker(isPresented: $picking, selection: $picked, maxSelectionCount: 4, matching: .images)
         .onChange(of: picked) { _, items in
             for item in items { Task { await attach(item) } }
@@ -1208,6 +1210,7 @@ struct Composer: View {
         else { Client.shared.cmd(["op": "prompt", "thread": thread, "text": s, "files": files, "steer": running && steer]) }
         text = ""
         files = []
+        Drafts.set(Drafts.key(thread: thread, project: project), "")
     }
 
     /// a picture from the library, as a PNG to the host (its path comes back in "app"'s attached)

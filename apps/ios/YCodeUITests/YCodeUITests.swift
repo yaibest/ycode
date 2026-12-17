@@ -297,6 +297,27 @@ final class YCodeUITests: XCTestCase {
         shot(app, "offline")
     }
 
+    /// What is written and not sent comes back: the thread left and opened again, the app ended and started again.
+    func testUnsentKept() throws {
+        guard ProcessInfo.processInfo.environment["YCODE_SHOTS"] == nil else { throw XCTSkip("device shots run") }
+        var app = launch(open: "thread")
+        var composer = app.textViews["composer"].exists ? app.textViews["composer"] : app.textFields["composer"]
+        XCTAssertTrue(composer.waitForExistence(timeout: 20), "the composer")
+        composer.tap()
+        composer.typeText("half a thought")
+        app.terminate()
+        app = launch(open: "thread")
+        composer = app.textViews["composer"].exists ? app.textViews["composer"] : app.textFields["composer"]
+        XCTAssertTrue(composer.waitForExistence(timeout: 20), "the composer again")
+        sleep(2)
+        XCTAssertEqual(composer.value as? String, "half a thought", "the unsent text back")
+        shot(app, "unsent-back")
+        composer.tap()
+        composer.press(forDuration: 1.2)   // (cleared again, not to leave it for the other tests)
+        if app.menuItems["全选"].exists { app.menuItems["全选"].tap() } else if app.menuItems["Select All"].exists { app.menuItems["Select All"].tap() }
+        composer.typeText(XCUIKeyboardKey.delete.rawValue)
+    }
+
     func testDraftPermissionAnswer() throws {
         guard ProcessInfo.processInfo.environment["YCODE_SHOTS"] == nil else { throw XCTSkip("device shots run") }
         let app = launch(open: "draft")
