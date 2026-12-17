@@ -225,6 +225,11 @@ static void test_model(void) {
     m->project = 1; m->s1 = yc_strdup("demo"); m->s2 = yc_strdup("/p/demo"); m->i1 = 7;
     apply(m);
     CHECK(cmodel_is_dirty("projects") && !cmodel_is_dirty("threads:1"));
+    {   /* its folder (a draft's "@" files are looked for there) */
+        yyjson_doc *pd = view("projects");
+        CHECK(yyjson_get_int(yyjson_obj_get(yyjson_arr_get(yyjson_obj_get(yyjson_doc_get_root(pd), "projects"), 0), "root")) == 7);
+        yyjson_doc_free(pd);
+    }
     for (int i = 1; i <= 3; i++) {
         m = ev(EV_THREAD);
         m->thread = 10 + i; m->project = 1; m->s1 = yc_printf("t%d", i); m->s2 = yc_strdup("mock"); m->i2 = 1000 + i; m->i3 = 7;

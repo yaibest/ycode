@@ -94,3 +94,56 @@ struct SlashList: View {
         .uses(key)
     }
 }
+
+// "@" files (the window's composer.c mention list): the word being typed at the end starting with "@", the folder's
+// files matching it (the C library's files:<root>:<query>, the quick open's fuzzy match over the core's file index),
+// a tap puts "@<path> " in its place.
+enum Mention {
+    /// the "@query" at the end: where its "@" is and what follows; nil none
+    static func query(_ text: String) -> (at: String.Index, q: String)? {
+        guard let at = text.lastIndex(of: "@") else { return nil }
+        if at != text.startIndex, !text[text.index(before: at)].isWhitespace { return nil }   // (an address, not a mention)
+        let q = text[text.index(after: at)...]
+        guard !q.contains(where: { $0.isWhitespace }), q.count <= 120 else { return nil }
+        return (at, String(q))
+    }
+}
+
+struct MentionList: View {
+    let root: Int64
+    let query: String
+    let picked: (String) -> Void
+
+    var body: some View {
+        let key = "files:\(root):\(query)"
+        let found = Array(Client.shared.doc(key).root["files"].arr.prefix(Slash.shown))
+        VStack(spacing: 0) {
+            if found.isEmpty { Color.clear.frame(height: 0) }
+            else {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        ForEach(found, id: \.["path"].s) { f in
+                            let path = f["path"].s
+                            Button { picked(path) } label: {
+                                HStack(spacing: 8) {
+                                    Image(systemName: "doc").font(.system(size: 12)).foregroundStyle(Theme.faint)
+                                    Text((path as NSString).lastPathComponent).font(.callout).foregroundStyle(Theme.ink).lineLimit(1)
+                                    Text((path as NSString).deletingLastPathComponent).font(.caption).foregroundStyle(Theme.faint)
+                                        .lineLimit(1).truncationMode(.head)
+                                    Spacer(minLength: 0)
+                                }
+                                .padding(.vertical, 8).padding(.horizontal, 4)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("mention-" + path)
+                        }
+                    }
+                }
+                .frame(height: min(CGFloat(found.count) * 37, 222))
+                .transition(.opacity)
+            }
+        }
+        .uses(key)
+    }
+}

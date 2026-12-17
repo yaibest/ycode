@@ -216,6 +216,7 @@ static void view_projects(doc *d, val *o) {
         const cm_project *p = ps[i];
         val *x = yyjson_mut_arr_add_obj(d, arr);
         yyjson_mut_obj_add_int(d, x, "id", p->id);
+        yyjson_mut_obj_add_int(d, x, "root", p->root);   /* (its folder's: a draft's "@" files) */
         add_str(d, x, "name", p->name);
         add_str(d, x, "path", p->path);
         add_str(d, x, "tile", p->tile);

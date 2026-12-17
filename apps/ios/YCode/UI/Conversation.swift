@@ -1090,6 +1090,8 @@ struct Composer: View {
             }
             if let q = Slash.query(text), !agent.isEmpty {
                 SlashList(thread: thread, agent: agent, query: q, own: ownCommands, picked: slashPicked)
+            } else if let m = Mention.query(text), root != 0 {
+                MentionList(root: root, query: m.q) { path in text = String(text[..<m.at]) + "@" + path + " " }
             }
             TextField(placeholder, text: $text, axis: .vertical)
                 .font(.callout)
@@ -1204,6 +1206,12 @@ struct Composer: View {
         var s = optionName(m, m["currentValue"].s)
         if let th = thinkingConfig(all) { s += " · " + optionName(th, th["currentValue"].s) }
         return s
+    }
+
+    /// the folder its "@" files are in: the thread's, a draft's project's
+    private var root: Int64 {
+        if thread != 0 { return threadDoc["root"].i64 }
+        return Client.shared.doc("projects").root["projects"].arr.first { $0["id"].i64 == project }?["root"].i64 ?? 0
     }
 
     /// YCode's own "/" commands offered here (composer.c own_offered): what they need

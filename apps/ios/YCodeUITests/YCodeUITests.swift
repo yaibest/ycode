@@ -372,6 +372,26 @@ final class YCodeUITests: XCTestCase {
         shot(app, "slash-renamed")
     }
 
+    /// "@" and a few letters: the folder's files matching, a tap puts the path in.
+    func testMention() throws {
+        guard ProcessInfo.processInfo.environment["YCODE_SHOTS"] == nil else { throw XCTSkip("device shots run") }
+        let app = launch(open: "thread")
+        let composer = app.textViews["composer"].exists ? app.textViews["composer"] : app.textFields["composer"]
+        XCTAssertTrue(composer.waitForExistence(timeout: 20), "the composer")
+        composer.tap()
+        composer.typeText("look at @mock")
+        let row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'mention-'")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "files matching")
+        shot(app, "mention")
+        let path = String(row.identifier.dropFirst("mention-".count))
+        row.tap()
+        XCTAssertEqual(composer.value as? String, "look at @" + path + " ", "the path put in")
+        XCTAssertFalse(row.exists, "the list gone")
+        composer.press(forDuration: 1.2)
+        if app.menuItems["全选"].exists { app.menuItems["全选"].tap() } else if app.menuItems["Select All"].exists { app.menuItems["Select All"].tap() }
+        composer.typeText(XCUIKeyboardKey.delete.rawValue)
+    }
+
     func testDraftPermissionAnswer() throws {
         guard ProcessInfo.processInfo.environment["YCODE_SHOTS"] == nil else { throw XCTSkip("device shots run") }
         let app = launch(open: "draft")
