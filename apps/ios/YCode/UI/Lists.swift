@@ -336,6 +336,7 @@ struct ThreadRow: View {
 struct ProjectsView: View {
     @Environment(Nav.self) private var nav
     @State private var query = ""
+    @State private var adding = false
     var body: some View {
         let ps = Client.shared.doc("projects").root["projects"].arr
         let shown = query.isEmpty ? ps : ps.filter { $0["name"].s.localizedCaseInsensitiveContains(query) }
@@ -373,6 +374,15 @@ struct ProjectsView: View {
         .listStyle(.insetGrouped)
         .searchable(text: $query, prompt: L("mobile-search-projects"))
         .navigationTitle(L("mobile-tab-projects"))
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { adding = true } label: { Image(systemName: "plus") }
+                    .accessibilityLabel(L("mobile-project-add"))
+                    .accessibilityIdentifier("project-add")
+                    .disabled(!linked())
+            }
+        }
+        .sheet(isPresented: $adding) { AddProjectSheet().environment(nav) }
         .uses("projects", "app")
     }
 

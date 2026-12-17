@@ -447,6 +447,45 @@ final class YCodeUITests: XCTestCase {
         shot(app, "back-sent")
     }
 
+    /// A project added from the phone: the computer's folders walked, the trust asked, the project there after. (It starts
+    /// in a scratch folder of the test host, YCODE_BROWSE, the host's home never added; a second run finds it a project
+    /// already and opens it.)
+    func testAddProject() throws {
+        guard ProcessInfo.processInfo.environment["YCODE_SHOTS"] == nil else { throw XCTSkip("device shots run") }
+        guard let scratch = ProcessInfo.processInfo.environment["YCODE_SCRATCH"] else { throw XCTSkip("YCODE_SCRATCH (the host's scratch folder) not set") }
+        let app = XCUIApplication()
+        app.launchEnvironment = ["YCODE_DIRECT": ProcessInfo.processInfo.environment["YCODE_DIRECT"] ?? "", "YCODE_BROWSE": scratch + "/addme"]
+        app.launch()
+        app.tabBars.buttons.element(boundBy: 1).tap()
+        let add = app.buttons["project-add"]
+        XCTAssertTrue(add.waitForExistence(timeout: 20), "the add button")
+        add.tap()
+        let dir = app.staticTexts["browse-dir"]
+        XCTAssertTrue(dir.waitForExistence(timeout: 10), "the folder shown")
+        let first = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'browse-' AND NOT identifier IN {'browse-up','browse-add','browse-dir'}")).firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout: 10), "its folders")
+        shot(app, "browse-home")
+        let before = dir.label
+        first.tap()
+        let moved = NSPredicate(format: "label != %@", before)
+        expectation(for: moved, evaluatedWith: dir)
+        waitForExpectations(timeout: 10)
+        XCTAssertTrue(app.buttons["browse-up"].exists, "up a folder")
+        app.buttons["browse-up"].tap()
+        expectation(for: NSPredicate(format: "label == %@", before), evaluatedWith: dir)
+        waitForExpectations(timeout: 10)
+        app.buttons["browse-add"].tap()
+        let trust = app.alerts.firstMatch
+        if trust.waitForExistence(timeout: 5) {
+            shot(app, "browse-trust")
+            trust.buttons.element(boundBy: 1).tap()   // (trust and add)
+            XCTAssertTrue(app.staticTexts["addme"].waitForExistence(timeout: 15), "the project listed")
+            shot(app, "browse-added")
+        } else {
+            XCTAssertFalse(app.buttons["browse-add"].exists, "a project already: opened")
+        }
+    }
+
     func testDraftPermissionAnswer() throws {
         guard ProcessInfo.processInfo.environment["YCODE_SHOTS"] == nil else { throw XCTSkip("device shots run") }
         let app = launch(open: "draft")
