@@ -3032,6 +3032,20 @@ else
         if [ -n "$CCODE" ] && st_of h2 | grep -q '"owner":"[1-9]' && [ -n "$N2" ] && [ "$N1" != "$N2" ] && [ ! -f "$PL2/h2/remote/host-account.json" ]
         then echo "ok    remote: a second host on this machine (hardware of its own) added by a claim code"
         else echo "FAIL  remote: the claim code on a second host ($CCODE; $N1 $N2)"; st_of h2; tail -3 "$PL2/h2/remote-host.log" 2>/dev/null; fail=1; fi
+        # another platform imported (its own keys: a platform installed again): the node's identity there was the old
+        # one's, refused for ever ("unauthenticated", 102windev 2026-12-17); kept aside, enrolled anew, online
+        P3=$((QP + 37)); mkdir -p "$PL2/p3"
+        "$PBIN" init --data "$PL2/p3" --public 127.0.0.1 --port $P3 --udp-port $((P3 + 1000)) --name "Platform three" >/dev/null 2>&1
+        "$PBIN" config --data "$PL2/p3" > "$PL2/p3.json" 2>/dev/null
+        "$PBIN" serve --data "$PL2/p3" --listen 127.0.0.1:$P3 --public 127.0.0.1 --port $P3 --udp-port $((P3 + 1000)) --dev-tls > "$PL2/p3.log" 2>&1 &
+        PSV3=$!
+        ID3=$(h2 platform import "$PL2/p3.json" 2>&1 | grep -oE '\([0-9a-f]{16}\)' | tr -d '()')
+        for i in $(seq 1 60); do st_of h2 | grep -q "\"platform\":\"$ID3\".*\"number\":\"[1-9][0-9]*\",\"online\":true" && break; sleep 0.5; done
+        if [ -n "$ID3" ] && st_of h2 | grep -q "\"platform\":\"$ID3\".*\"online\":true" && [ "$(st_of h2 | grep -o '"number":"[0-9]*"')" != "$N2" ] \
+           && grep -q "the node's identity was another platform's" "$PL2/h2/remote-host.log" && ls "$PL2/h2/remote" | grep -q '^host-node\..*\.old$'
+        then echo "ok    remote: another platform imported: the old one's identity kept aside, enrolled anew and online"
+        else echo "FAIL  remote: another platform imported ($ID3)"; st_of h2; tail -3 "$PL2/h2/remote-host.log" 2>/dev/null; fail=1; fi
+        kill $PSV3 2>/dev/null
         for h in h1 h2; do env YCODE_DATA_DIR="$PL2/$h" "$BIN" remote disable >/dev/null 2>&1; CP=$(cat "$PL2/$h/run/core.pid" 2>/dev/null); [ -n "$CP" ] && kill "$CP" 2>/dev/null; done
         kill $PSV2 2>/dev/null
     else echo "skip  remote: through the platform (no ycode-platform binary: YCODE_PLATFORM_BIN)"; fi

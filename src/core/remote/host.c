@@ -604,6 +604,27 @@ int yc_remote_host_main(void) {
         yc_fs_mkdirs(PL.req_dir, YC_FS_PRIVATE, NULL);
         npf_register_module(&ycode_module);
     }
+    if (PL.on) {
+        /* the node's identity there (its number, its credential) is that platform's: another platform's (an import,
+         * a platform installed again with new keys) is refused by it for ever ("unauthenticated", 2026-12-17 on
+         * 102windev). Its platform's id kept beside it; another one now: the folder kept aside, enrolled anew */
+        char *mark = yc_printf("%s/platform-id", npf_dir);
+        size_t mn = 0;
+        char *was = yc_fs_read(mark, 64, &mn);
+        if (was && (mn != strlen(PL.p.id) || memcmp(was, PL.p.id, mn))) {
+            char *aside = yc_printf("%s.%.*s.old", npf_dir, (int)(mn < 32 ? mn : 32), was);
+            for (int i = 2; yc_fs_exists(aside) && i < 100; i++) { free(aside); aside = yc_printf("%s.%.*s.old%d", npf_dir, (int)(mn < 32 ? mn : 32), was, i); }
+            bool moved = yc_fs_rename(npf_dir, aside, NULL);
+            fprintf(stderr, "ycode host: the node's identity was another platform's (%.*s): %s %s\n", (int)(mn < 32 ? mn : 32), was,
+                    moved ? "kept aside as" : "could not be moved to", aside);
+            free(aside);
+        }
+        free(was);
+        yc_fs_mkdirs(npf_dir, YC_FS_PRIVATE, NULL);
+        if (!yc_fs_exists(mark)) yc_fs_write_atomic(mark, PL.p.id, strlen(PL.p.id), YC_FS_FILE_PRIVATE, NULL);   /* (a folder from
+                                                                   * before this mark: taken as this platform's) */
+        free(mark);
+    }
     yc_fs_mkdirs(npf_dir, YC_FS_PRIVATE, NULL);
     uv_mutex_init(&H.lock);
     uv_async_init(H.loop, &H.wake, on_wake);
