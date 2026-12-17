@@ -2870,8 +2870,8 @@ else
     (cd "$NP/proj" && echo "# hproj" > README.md && echo remote > REMOTE.md && git init -q && git add . && git -c user.email=t@t -c user.name=t commit -qm init)
     cp "$WORK/data/agents.json" "$NP/data/"
     PORT=$((47100 + $$ % 800))
-    printf '#!/bin/sh\nexec env YCODE_UPLOAD_WAIT=20 YCODE_DATA_DIR="%s" "%s" --bridge\n' "$NP/data" "$BIN" > "$NP/ssh" && chmod +x "$NP/ssh"
-    env YCODE_UPLOAD_WAIT=20 YCODE_DATA_DIR="$NP/data" "$BIN" remote enable --port $PORT --host 127.0.0.1 >/dev/null 2>&1
+    printf '#!/bin/sh\nexec env YCODE_UPLOAD_WAIT=20 YCODE_TEST_REMOTE_DROP=clientcheck-drop YCODE_DATA_DIR="%s" "%s" --bridge\n' "$NP/data" "$BIN" > "$NP/ssh" && chmod +x "$NP/ssh"
+    env YCODE_UPLOAD_WAIT=20 YCODE_TEST_REMOTE_DROP=clientcheck-drop YCODE_DATA_DIR="$NP/data" "$BIN" remote enable --port $PORT --host 127.0.0.1 >/dev/null 2>&1
     printf 'hello t\nsendf CMD_ADD_PROJECT s1=%s\nexpect EV_PROJECT 10000\n' "$NP/proj" | "$WC" --spawn "$NP/ssh" >/dev/null 2>&1
     KEY=$(env YCODE_DATA_DIR="$NP/data" "$BIN" remote key)
     fresh
@@ -2880,12 +2880,15 @@ else
     then echo "ok    remote: a direct environment through libnpf (the host's helper, the main channel, a large command uploaded on the bulk one, one that never came given up on)"
     else echo "FAIL  remote: direct environment"; grep "envswitch" <<<"$LAST" | head -3; tail -3 "$NP/data/remote-host.log"; fail=1; fi
     # plan 17 step 2: the phone apps' library through include/ycode_client.h only, to the same host: connect, projects, a
-    # new thread, its permission answered, the streamed answer read item by item, a slow turn stopped, closed and opened again
+    # new thread, its permission answered, the streamed answer read item by item, a slow turn stopped, closed and opened again;
+    # then the host's core closes its connection (YCODE_TEST_REMOTE_DROP) while the libnpf session stays up: up again on
+    # the same session by itself (the service asked again), a command after it answered
     CC="$(dirname "$BIN")/ycode_clientcheck"
     if [ -x "$CC" ]; then
         out=$(cd "$WORK" && "$CC" 127.0.0.1 "$PORT" "$KEY" "$NP/clientdata" 2>&1)
-        if grep -q "^clientcheck: all ok" <<<"$out" && ! grep -q "Sanitizer" <<<"$out"
-        then echo "ok    remote: the phone apps' library (connect, a thread, permission, the answer, stop, reopen)"
+        if grep -q "^clientcheck: all ok" <<<"$out" && ! grep -q "Sanitizer" <<<"$out" && grep -q "closed (YCODE_TEST_REMOTE_DROP)" "$NP/data/core.log" \
+           && grep -q "ycode npf link: up in [0-9]* ms .*again, [1-9]" <<<"$out"
+        then echo "ok    remote: the phone apps' library (connect, a thread, permission, the answer, stop, reopen; dropped by the core, up again on the same session: $(grep -o 'dropped by the host.s core, up again ok ([0-9]* ms)' <<<"$out" | grep -o '[0-9]* ms'))"
         else echo "FAIL  remote: the phone apps' library"; grep "clientcheck\|Sanitizer" <<<"$out" | tail -4; fail=1; fi
     else echo "skip  remote: the phone apps' library (ycode_clientcheck not built)"; fi
     H1=$(grep -c "listening for direct" "$NP/data/remote-host.log")

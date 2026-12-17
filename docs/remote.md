@@ -163,6 +163,14 @@
 - 窗口在会话起来时向主机要 YCode 的服务（`npf_service_open`）。会话正好在换 WS（或别的暂时原因）时它会以 `NPF_ESTATE`、超时失败，原来就停在"正在请求"，什么也不会再要（102windev 配对时、orb 里都见过）。现在暂时性的失败 1 s 后在同一个会话上再要，最多 5 次（`link_npf.c` 的 `SVC_TRIES`）；版本不对、不许、没有这个服务仍是最终的。
 - orb 的三个网络场景（`tools/orb-e2e.sh`，各自新的窗口数据目录：`ENVSWITCH` 要第一次去那台主机）：会话中途被换到 WS（`NPF_TEST_WS_FILE` 在终端开始时建）后照样把终端的 2 MB、取文件做完；NAT 主机的链路限到每个方向 6 Mbit/s（`tc tbf`）时大传输拥塞但不离开 UDP；主机发出的大于 100 字节的 UDP 被丢（`iptables -m length`）时有一边发现并换到 WS。窗口和主机的 libnpf 在 orb 里都开调试日志。OrbStack 并行建机器偶尔漏一台，脚本再单独建一次。
 
+## 重连：会话还在时服务再要（2026-12-17）
+
+- **问题**：窗口只在 libnpf 报出新会话时要服务。core 关掉一台设备的连接（它 60 s 没取走数据：`REMOTE_DEAD`），辅助进程跟着关掉这台设备的通道，而 libnpf 的会话要空闲 120 s 才判死（`call_transport.c` 的 `idle_timeout_ms`），断网 60–120 s 后它把**同一个会话**修好；窗口收到通道关闭，标成断开，再也不要服务，一直停在“waiting”，只有重开窗口、切换环境或“重试”（新实例、新会话）才恢复。Windows 断网后、手机在后台一分多钟后都是这样。窗口自己关坏通道时（读到的不是帧）还更糟：libnpf 对自己关的通道不回 `channel_closed`，`S.channel` 留着旧的，之后的重试条件永远不成立。
+- **现在**（`link_npf.c`）：只要会话还在、没有通道、没有请求在等回答，就在这个会话上再要服务，间隔 0.5 s 起翻倍到 8 s（`SVC_FIRST_MS`、`SVC_MAX_MS`），不限次数；新会话起来时立刻要、间隔从头算。原来“暂时性失败最多 5 次”（`SVC_TRIES`）并进了这一条；`NPF_EUNAVAIL`（主机的辅助进程正在重启）也再要；版本不对、不许仍是最终的。窗口自己关通道时（不是帧、或 `NPF_DEAD` 45 s 一帧都没有，原来这个常量没用上，卡在 STUCK 就一直卡着）关掉这个服务的全部通道并清掉 `S.channel`，再要。收到新通道时如果旧的还没被告知结束，先按结束处理（读取器、压缩上下文是新连接的）。
+- **主机**：设备的主通道结束时，辅助进程原来不关自己开的终端、大块、预取通道；一个会话只有 30 条流，同一个会话上重连十来次就用完。现在连接结束时全部关掉（已经结束的返回 `NPF_ENOENT`，没事）。
+- **测量**：每次连上，窗口和手机的库在 stderr 记一行 `ycode npf link: up in N ms (session +a, service asked +b, channel +c, hello +d; path …; first|again, K asked again)`，从断开（或开始）算起；会话起来、通道结束、路径变化（`path udp relay -> p2p, N ms after the start`）各记一行。计数 `yc_link_npf_counts_get`（会话、通道、再要、放弃的通道、最后一次的耗时）。
+- **测试**：`YCODE_TEST_REMOTE_DROP=<名字>`（只给测试）让 core 在这个名字的远程客户端第一次问候 2 s 后关掉它，一次。`tests/run.sh` 的直连组给主机的 core 设成 `clientcheck-drop`；`ycode_clientcheck` 最后用这个名字连上，等到断开、再连上，再发一个命令（新会话出现在列表里）；`run.sh` 要 core 日志有那一行、库的输出有 `again, N asked again`（N ≥ 1）。
+
 ## 状态栏的连接方式和往返（2026-12-15）
 
 - 远程环境时，状态栏左下的环境名后面跟一项短的：`UDP 62ms` / `WS 160ms` / `直连 1ms` / `SSH 80ms`（`chrome.c`；超过 300 ms 或连接卡住时是警告色；换了方式时新文字淡入）。数字优先用网络往返，没有时用响应时间。

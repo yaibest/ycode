@@ -92,6 +92,7 @@ typedef struct conn {
     bool closing, bye, raise_only, stuck;   /* said goodbye; a second launch only raising the window; does not answer */
     int64_t pid;           /* its process (its hello's i2), 0 not said */
     double last_rx;        /* when a frame last came (yc_now) */
+    double drop_at;        /* YCODE_TEST_REMOTE_DROP (tests): closed then, as a link quiet past REMOTE_DEAD is; 0 not */
     int waited;            /* its last ping's i1: seconds its window has not taken what waits */
     /* batch 9: a remote client (its connection began with CMD_BRIDGE: the SSH bridge's, the remote host's helper's);
      * scope YC_SCOPE_LOCAL for a local one, else the grade it came in with (VIEW, FULL) */
@@ -337,6 +338,11 @@ void yc_clients_tick(void) {
             yc_emit(t);
             resume(c);
             if (c->closing) continue;
+        }
+        if (c->drop_at && now >= c->drop_at) {
+            fprintf(stderr, "ycode core: remote client %u closed (YCODE_TEST_REMOTE_DROP)\n", c->id);
+            close_conn(c);
+            break;
         }
         if (c->remote && c->queued && now - c->last_drain > REMOTE_DEAD) {   /* took nothing for a minute: gone */
             RS.closed++;
@@ -780,6 +786,10 @@ static void on_frame(void *u, yc_msg *m) {
     bool hello = m->kind == CMD_HELLO && c->remote;
     if (hello) {   /* the device table: remembered, its grade lowered when it was, refused when revoked */
         yc_client_named(c->id, m->s2);
+        static bool dropped;   /* (tests: the remote client of this name closed 2 s after its first hello, once; its link,
+                                * its session still up, must come back by itself: docs/remote.md "重连") */
+        const char *drop = getenv("YCODE_TEST_REMOTE_DROP");
+        if (drop && m->s2 && !strcmp(drop, m->s2) && !dropped) { dropped = true; c->drop_at = yc_now() + 2; }
         int scope = yc_devices_seen(device_key(c), m->s2, c->route, c->scope);
         if (!scope) {   /* told in the fixed form (its window clears what it showed of this machine, tries no more), then closed */
             fprintf(stderr, "ycode core: a revoked device (%s): closed\n", device_key(c));

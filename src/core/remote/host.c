@@ -184,14 +184,17 @@ static void conn_closed(uv_handle_t *h) {
     hconn *c = h->data;
     uv_mutex_lock(&H.lock);
     yc_buf_free(&c->to_core);
-    bool had_channel = !c->gone && c->channel;
+    bool had_channel = c->channel != 0;
     uint32_t chs[YC_CH_COUNT];
     memcpy(chs, c->chs, sizeof chs);
     c->used = false;
     uv_mutex_unlock(&H.lock);
     yc_chan_reader_free(&c->crd);
     for (int i = 0; i < YC_CH_COUNT; i++) { yc_buf_free(&c->pend[i]); c->pend_at[i] = 0; }
-    if (had_channel) for (int i = YC_CH_COUNT - 1; i >= 0; i--) if (chs[i]) npf_channel_close(H.n, chs[i]);   /* the core ended it: the device's too */
+    /* the core ended it: the device's channels too; or the device's main one ended: the others this side opened (a
+     * session has 30 streams: a device that comes back on the same session must not find them used up). One that has
+     * ended already: NPF_ENOENT, nothing */
+    if (had_channel) for (int i = YC_CH_COUNT - 1; i >= 0; i--) if (chs[i]) npf_channel_close(H.n, chs[i]);
 }
 
 static void close_conn(hconn *c) {

@@ -21,4 +21,14 @@ void yc_link_npf_quality(int *path, bool *platform, int *net_ms, int *app_ms);
 void yc_link_npf_udp_bad(int *why, int64_t *at, int *left_s);
 unsigned long yc_link_npf_uploads(void);   /* commands sent as uploads on the bulk channel (self tests) */
 
+/* how this link came back (docs/remote.md "重连"; self tests and the logs): since its start */
+typedef struct {
+    unsigned sessions;     /* sessions that came up */
+    unsigned channels;     /* the service's channel taken (each time up) */
+    unsigned reasked;      /* the service asked again on a session still up (its channel ended, a transient refusal) */
+    unsigned dead;         /* channels given up on: nothing came for NPF_DEAD although pinged */
+    int last_up_ms;        /* the last time it came up: from down (or the start) to the core's hello, -1 not yet */
+} yc_link_npf_counts;
+void yc_link_npf_counts_get(yc_link_npf_counts *out);
+
 #endif

@@ -58,6 +58,9 @@ static bool wait_for(const char *key, double secs, bool (*test)(yyjson_val *root
 }
 
 static bool linked(yyjson_val *r, void *u) { (void)u; yyjson_val *l = yyjson_obj_get(r, "link"); return !strcmp(yyjson_get_str(yyjson_obj_get(l, "state")) ? yyjson_get_str(yyjson_obj_get(l, "state")) : "", "up") && yyjson_is_obj(yyjson_obj_get(r, "host")); }
+static bool unlinked(yyjson_val *r, void *u) { return !linked(r, u); }
+static bool thread_count(yyjson_val *r, void *u) { yyjson_val *t = yyjson_obj_get(r, "threads"); if (!yyjson_is_arr(t)) return false; *(int *)u = (int)yyjson_arr_size(t); return true; }
+static bool thread_count_at_least(yyjson_val *r, void *u) { yyjson_val *t = yyjson_obj_get(r, "threads"); return yyjson_is_arr(t) && (int)yyjson_arr_size(t) >= *(int *)u; }
 static bool has_project(yyjson_val *r, void *u) { yyjson_val *p = yyjson_arr_get(yyjson_obj_get(r, "projects"), 0); if (!p) return false; *(long long *)u = yyjson_get_sint(yyjson_obj_get(p, "id")); return true; }
 static bool has_thread(yyjson_val *r, void *u) { yyjson_val *t = yyjson_arr_get(yyjson_obj_get(r, "threads"), 0); if (!t) return false; *(long long *)u = yyjson_get_sint(yyjson_obj_get(t, "id")); return true; }
 static bool asks(yyjson_val *r, void *u) { yyjson_val *a = yyjson_obj_get(r, "ask"); if (!yyjson_is_obj(a)) return false; *(long long *)u = yyjson_get_sint(yyjson_obj_get(a, "seq")); return true; }
@@ -261,6 +264,30 @@ int main(int argc, char **argv) {
     if (!wait_for("app", 20, linked, NULL)) fail("reconnect after reopen");
     if (!wait_for("projects", 10, has_project, &project)) fail("projects after reopen");
     printf("clientcheck: reopened, connected again ok\n");
+    ycc_close(C);
+    /* the host's core closes this device's connection while the libnpf session stays up (a link quiet past the core's
+     * REMOTE_DEAD, mended by libnpf: 2026-12-17): the link asks for the service again on the same session, by itself.
+     * tests/run.sh starts the host's core with YCODE_TEST_REMOTE_DROP=clientcheck-drop (2 s after the first hello) */
+    o.name = "clientcheck-drop";
+    C = ycc_open(&o);
+    ycc_use(C, "app");
+    ycc_use(C, "projects");
+    if (!wait_for("app", 20, linked, NULL)) fail("connect before the drop");
+    if (!wait_for("app", 8, unlinked, NULL)) fail("the drop seen");
+    double td = now_s();
+    if (!wait_for("app", 15, linked, NULL)) fail("up again after the drop");
+    printf("clientcheck: dropped by the host's core, up again ok (%.0f ms)\n", (now_s() - td) * 1000);
+    if (!wait_for("projects", 10, has_project, &project)) fail("projects after the drop");
+    snprintf(c, sizeof c, "threads:%lld", project);
+    snprintf(tkey, sizeof tkey, "%s", c);
+    ycc_use(C, tkey);
+    int before = -1;
+    if (!wait_for(tkey, 10, thread_count, &before)) fail("threads after the drop");
+    snprintf(c, sizeof c, "{\"op\":\"new_thread\",\"project\":%lld,\"agent\":\"mock\",\"text\":\"after the drop\"}", project);
+    cmd(c);
+    int want = before + 1;
+    if (!wait_for(tkey, 15, thread_count_at_least, &want)) fail("a command after the drop");
+    printf("clientcheck: a command after the drop ok\n");
     ycc_close(C);
     printf("clientcheck: all ok\n");
     return 0;

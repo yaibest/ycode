@@ -39,10 +39,16 @@ static struct {
     bool thread_on;
     uv_loop_t loop;
     uv_async_t wake_tx, quit, npf_ev;
-    uv_timer_t ping, quality, svc_again;   /* svc_again: the service asked again (a transient refusal, SVC_TRIES) */
-    int svc_tries;                 /* ... asked again on this session so far (the transport thread) */
+    uv_timer_t ping, quality, svc_again;   /* svc_again: the service asked again on the session still up (svc_later) */
+    int svc_tries;                 /* ... asked again on this session since it last had the channel (the transport thread) */
     bool svc_retry;                /* ... one due (under lock: libnpf's thread sets it) */
     bool svc_due;                  /* ... its timer came: asked now (under lock) */
+    /* the reconnects measured (docs/remote.md "重连"; the transport thread): when the link started, went down, its
+     * session came up, the service was asked for, its channel came, the core's hello; 0 not yet */
+    double t_start, t_down, t_session, t_asked, t_channel;
+    bool hello_due;                /* the core's hello not come yet on this channel: its time logged when it does */
+    int path_seen;                 /* the path last logged (NPF_PATH_*), 0 none */
+    yc_link_npf_counts counts;
     double ping_at;                /* the ping in flight sent then (its pong: the response time), 0 none (transport thread) */
     npf_t *n;
     uint32_t peer;
@@ -109,6 +115,22 @@ void yc_link_npf_udp_bad(int *why, int64_t *at, int *left_s) {
     uv_mutex_unlock(&S.lock);
 }
 
+void yc_link_npf_counts_get(yc_link_npf_counts *out) {
+    uv_mutex_lock(&S.lock);
+    *out = S.counts;
+    uv_mutex_unlock(&S.lock);
+}
+
+static void count(unsigned *what) { uv_mutex_lock(&S.lock); (*what)++; uv_mutex_unlock(&S.lock); }
+
+static int ms_since(double t) { return t > 0 ? (int)((now_s() - t) * 1000 + 0.5) : -1; }
+
+static const char *path_name(int path) {
+    if (!path) return "none";
+    if (!S.platform) return "direct";
+    return path == NPF_PATH_DIRECT ? "p2p" : path == NPF_PATH_UDP_RELAY ? "udp relay" : path == NPF_PATH_WS_RELAY ? "ws relay" : "?";
+}
+
 void yc_link_npf_quality(int *path, bool *platform, int *net_ms, int *app_ms) {
     uv_mutex_lock(&S.lock);
     if (path) *path = S.path;
@@ -120,8 +142,13 @@ void yc_link_npf_quality(int *path, bool *platform, int *net_ms, int *app_ms) {
 
 static void on_ping(uv_timer_t *t);
 
-/* the service asked again (cb_service's transient refusal): as a new session's would be */
-#define SVC_TRIES 5
+/* the service asked again on the session still up: its channel ended (the core closed this device's connection: a link
+ * quiet past its REMOTE_DEAD while libnpf mended the session, 2026-12-17; the window's own close of a broken channel), or
+ * a transient refusal (NPF_ESTATE: the session moving to another relay; a timeout). Nothing else would ask: libnpf brings
+ * no new session while this one is up. Each time later, SVC_FIRST_MS doubling to SVC_MAX_MS, for as long as the session
+ * lasts (a new one asks at once) */
+#define SVC_FIRST_MS 500
+#define SVC_MAX_MS 8000
 static void on_svc_again(uv_timer_t *t) {
     (void)t;
     uv_mutex_lock(&S.lock);
@@ -147,6 +174,11 @@ static void on_quality(uv_timer_t *t) {
         left = (int)(ni.relay_udp_bad_ms / 1000);
         why = ni.relay_udp_bad_why ? ni.relay_udp_bad_why : udp_bad_why;   /* (handed over: the instance before found it) */
         at = ni.relay_udp_bad_at ? ni.relay_udp_bad_at : udp_bad_at;
+    }
+    if (path && path != S.path_seen) {   /* (the logs: when it moved, e.g. a punch's P2P after the relay) */
+        fprintf(stderr, "ycode npf link: path %s%s%s, %d ms after the start\n", S.path_seen ? path_name(S.path_seen) : "", S.path_seen ? " -> " : "",
+                path_name(path), ms_since(S.t_start));
+        S.path_seen = path;
     }
     uv_mutex_lock(&S.lock);
     S.path = path;
@@ -174,7 +206,7 @@ static void cb_session(void *user, uint32_t session, int up, const char *info) {
     (void)user;
     if (getenv("YCODE_NPF_DEBUG")) fprintf(stderr, "ycode npf link: session %u %s %s\n", session, up ? "up" : "down", info ? info : "");
     uv_mutex_lock(&S.lock);
-    if (up) { S.session = session; S.session_new = true; }
+    if (up) { S.session = session; S.session_new = true; S.counts.sessions++; }
     else if (S.session == session) { S.session = 0; S.channel_gone = S.channel != 0; S.channel = 0; }
     uv_mutex_unlock(&S.lock);
     uv_async_send(&S.npf_ev);
@@ -185,12 +217,14 @@ static void cb_service(void *user, int rc, uint32_t service, const char *body, c
     if (getenv("YCODE_NPF_DEBUG")) fprintf(stderr, "ycode npf link: service rc %d channel %u\n", rc, channel);
     uv_mutex_lock(&S.lock);
     if (rc == NPF_OK) { S.channel = channel; S.channel_new = true; }
-    else if (rc != NPF_EVERSION && rc != NPF_EFORBIDDEN && rc != NPF_EUNAVAIL && S.session) {
-        /* transient (NPF_ESTATE: the session moving to another relay as it was asked; a timeout): asked again in a
-         * second on this session (it stayed up; nothing else would ask, the window waiting for ever: 2026-12-15) */
+    else {
+        /* answered, not taken: asked again later on this session (svc_later; it stayed up and nothing else would ask, the
+         * window waiting for ever: 2026-12-15) -- a transient refusal (NPF_ESTATE: the session moving to another relay
+         * as it was asked; a timeout), or no service yet (NPF_EUNAVAIL: the host's helper starting again). Final, not
+         * asked again: another protocol, or not allowed */
         S.svc_retry = true;
-    } else {
-        yc_snprintf(S.status, sizeof S.status, rc == NPF_EVERSION ? "incompatible" : rc == NPF_EFORBIDDEN || rc == NPF_EUNAVAIL ? "no service" : "refused");
+        if (rc == NPF_EVERSION || rc == NPF_EFORBIDDEN || rc == NPF_EUNAVAIL)
+            yc_snprintf(S.status, sizeof S.status, rc == NPF_EVERSION ? "incompatible" : "no service");
         if (rc == NPF_EVERSION || rc == NPF_EFORBIDDEN) S.failed = true;
     }
     uv_mutex_unlock(&S.lock);
@@ -355,6 +389,26 @@ static void on_frame(void *u, yc_msg *m) {
         S.app_ms = ms;
         uv_mutex_unlock(&S.lock);
     }
+    if (m->kind == EV_HELLO && S.hello_due) {   /* up again: how long it took, and where (docs/remote.md "重连") */
+        S.hello_due = false;
+        int total = ms_since(S.t_down);
+        uv_mutex_lock(&S.lock);
+        S.counts.last_up_ms = total;
+        unsigned again = S.counts.channels - 1, reasked = S.counts.reasked;
+        uv_mutex_unlock(&S.lock);
+        double t0 = S.t_down;
+        uv_mutex_lock(&S.lock);
+        uint32_t session = S.session;
+        uv_mutex_unlock(&S.lock);
+        npf_session_info si;   /* (the path now: the quality timer's may not have run yet) */
+        int path = session && npf_session_get(S.n, session, &si) == NPF_OK ? si.path : 0;
+        char ses[24];
+        if (S.t_session > 0) yc_snprintf(ses, sizeof ses, "+%d", (int)((S.t_session - t0) * 1000));
+        else yc_snprintf(ses, sizeof ses, "kept");   /* (the same session: only its channel had ended) */
+        fprintf(stderr, "ycode npf link: up in %d ms (session %s, service asked +%d, channel +%d, hello +%d; path %s; %s, %u asked again)\n", total,
+                ses, S.t_asked > 0 ? (int)((S.t_asked - t0) * 1000) : -1, S.t_channel > 0 ? (int)((S.t_channel - t0) * 1000) : -1, total,
+                path_name(path), again ? "again" : "first", reasked);
+    }
     if (m->kind == EV_HELLO && caps < 0) {   /* the other channels are compact / compressed as this hello chose, from their start */
         caps = m->seq;
         for (int t = 1; t < YC_CH_COUNT; t++) {
@@ -366,12 +420,55 @@ static void on_frame(void *u, yc_msg *m) {
     push_event(m);
 }
 
+static bool asking;   /* a service request out on this session, its answer (cb_service) not come yet */
+
+static void channel_down(void) {   /* the main channel gone (the host's close, its session's end, the window's own): down */
+    chan = 0;
+    caps = -1;
+    uv_mutex_lock(&S.lock);
+    for (int t = 1; t < YC_CH_COUNT; t++) { S.xch[t] = 0; yc_buf_free(&S.xin[t]); }
+    uv_mutex_unlock(&S.lock);
+    for (int t = 1; t < YC_CH_COUNT; t++) yc_wire_reader_free(&xrd[t]);
+    yc_wire_reader_free(&S.rd);
+    memset(&S.rd, 0, sizeof S.rd);
+    S.rd.compact_after_hello = true;   /* (the core's frames are compact after its hello: proto/wire.h) */
+    S.out.len = S.out_at = 0;
+    up_out.len = up_at = 0;   /* (another channel is another connection of the core's: its uploads begin again) */
+    S.hello_due = false;
+    S.t_down = now_s();
+    S.t_session = S.t_asked = S.t_channel = 0;
+    set_status("waiting");
+    if (S.state == YC_LINK_UP || S.state == YC_LINK_STUCK) link_event(YC_LINK_DOWN, false);
+    else S.state = YC_LINK_DOWN;
+}
+
+/* the window gives the channel up (not frames; nothing for NPF_DEAD): closed here, all of the service's channels (libnpf
+ * tells no channel_closed for a close of our own, so S.channel is cleared here, or nothing would ask again) */
+static void close_local(void) {
+    if (!chan) return;
+    uv_mutex_lock(&S.lock);
+    uint32_t x[YC_CH_COUNT];
+    memcpy(x, S.xch, sizeof x);
+    if (S.channel == chan) S.channel = 0;
+    uv_mutex_unlock(&S.lock);
+    for (int t = 1; t < YC_CH_COUNT; t++) if (x[t]) npf_channel_close(S.n, x[t]);
+    npf_channel_close(S.n, chan);
+    channel_down();
+}
+
+static void svc_later(void) {
+    int ms = S.svc_tries >= 4 ? SVC_MAX_MS : SVC_FIRST_MS << S.svc_tries;
+    if (ms > SVC_MAX_MS) ms = SVC_MAX_MS;
+    S.svc_tries++;
+    uv_timer_start(&S.svc_again, on_svc_again, (uint64_t)ms, 0);
+}
+
 static void on_npf_ev(uv_async_t *a) {
     (void)a;
     uv_mutex_lock(&S.lock);
     uint32_t session = S.session, channel = S.channel;
     bool session_new = S.session_new, channel_new = S.channel_new, gone = S.channel_gone, writable = S.writable, svc_retry = S.svc_retry;
-    bool svc_due = S.svc_due;
+    bool svc_due = S.svc_due, failed = S.failed;
     S.svc_retry = S.svc_due = false;
     S.session_new = S.channel_new = S.channel_gone = S.writable = false;
     yc_buf in = S.in;
@@ -381,38 +478,41 @@ static void on_npf_ev(uv_async_t *a) {
     if (caps >= 0) for (int t = 1; t < YC_CH_COUNT; t++) { xin[t] = S.xin[t]; memset(&S.xin[t], 0, sizeof S.xin[t]); }
     uv_mutex_unlock(&S.lock);
     if (getenv("YCODE_NPF_DEBUG")) fprintf(stderr, "ycode npf link: ev session=%u new=%d channel=%u new=%d gone=%d in=%zu chan=%u state=%d\n", session, session_new, channel, channel_new, gone, in.len, chan, S.state);
-    if (gone && chan) {   /* the channel or its session ended: down until a new session's service */
-        chan = 0;
-        caps = -1;
-        uv_mutex_lock(&S.lock);
-        for (int t = 1; t < YC_CH_COUNT; t++) { S.xch[t] = 0; yc_buf_free(&S.xin[t]); }
-        uv_mutex_unlock(&S.lock);
-        for (int t = 1; t < YC_CH_COUNT; t++) yc_wire_reader_free(&xrd[t]);
-        yc_wire_reader_free(&S.rd);
-        memset(&S.rd, 0, sizeof S.rd);
-    S.rd.compact_after_hello = true;   /* (the core's frames are compact after its hello: proto/wire.h) */
-        S.out.len = S.out_at = 0;
-        up_out.len = up_at = 0;   /* (a new session is another connection of the core's: its uploads begin again) */
-        set_status("waiting");
-        if (S.state == YC_LINK_UP || S.state == YC_LINK_STUCK) link_event(YC_LINK_DOWN, false);
-        else S.state = YC_LINK_DOWN;
+    if (gone && chan && channel != chan) {   /* the channel or its session ended: down until a service again */
+        fprintf(stderr, "ycode npf link: the channel ended%s, %d ms after it came\n", session ? " (its session still up: asked again)" : "", ms_since(S.t_channel));
+        channel_down();
     }
-    if (session_new) S.svc_tries = 0;
-    if (svc_retry && session && !chan && !session_new) {
-        if (S.svc_tries < SVC_TRIES) { S.svc_tries++; uv_timer_start(&S.svc_again, on_svc_again, 1000, 0); }
-        else set_status("refused");
+    if (svc_retry || (channel_new && !channel)) asking = false;   /* (answered: a refusal, or a channel that ended at once) */
+    if (session_new) {   /* a session: the service asked for at once, the delays from the start again */
+        S.svc_tries = 0;
+        asking = false;
+        uv_timer_stop(&S.svc_again);
+        S.t_session = now_s();
+        fprintf(stderr, "ycode npf link: session %u up, %d ms after %s\n", session, ms_since(S.t_down), S.ever_up ? "it went down" : "the start");
     }
-    if ((session_new || (svc_due && !chan)) && session) {   /* a session: the service asked for (again: svc_due) */
+    if (!session) { asking = false; uv_timer_stop(&S.svc_again); }   /* (none to ask on: a new session's comes) */
+    bool need = session && !chan && !asking && !failed && !(channel_new && channel);
+    if (need && (session_new || svc_due)) {
         uint32_t service = 0;
         set_status("asking");
+        if (!session_new) count(&S.counts.reasked);
+        S.t_asked = now_s();
         int rc = npf_service_open(S.n, session, "ycode", "ycode/1", NULL, cb_service, NULL, &service);
         if (getenv("YCODE_NPF_DEBUG")) fprintf(stderr, "ycode npf link: service asked rc %d\n", rc);
-        if (rc != NPF_OK) set_status("refused");
-    }
+        if (rc == NPF_OK) asking = true;
+        else { set_status("refused"); svc_later(); }   /* (NPF_ESTATE: the session going; a new one asks anew) */
+    } else if (need && !uv_is_active((uv_handle_t *)&S.svc_again)) svc_later();
     if (channel_new && channel) {   /* the service accepted: up, the hello first */
+        if (chan && chan != channel) channel_down();   /* (a channel before it not told gone: its readers not this one's) */
+        asking = false;
         chan = channel;
+        S.svc_tries = 0;
+        uv_timer_stop(&S.svc_again);
         S.state = YC_LINK_UP;
         S.last_rx = now_s();
+        S.t_channel = now_s();
+        S.hello_due = true;
+        count(&S.counts.channels);
         set_status("connected");
         send_hello();
         for (yc_msg *m = S.held, *nx; m; m = nx) { nx = m->next; m->next = NULL; write_msg(m); }
@@ -423,24 +523,16 @@ static void on_npf_ev(uv_async_t *a) {
         S.ever_up = true;
         on_wake_tx(NULL);
     }
-    if (in.len && chan && !yc_wire_read(&S.rd, in.p, in.len, on_frame, NULL)) {   /* not frames: the channel closed, started again */
-        npf_channel_close(S.n, chan);
-        uv_mutex_lock(&S.lock);
-        S.channel_gone = true;
-        uv_mutex_unlock(&S.lock);
-        uv_async_send(&S.npf_ev);
-    }
+    bool broken = in.len && chan && !yc_wire_read(&S.rd, in.p, in.len, on_frame, NULL);
     yc_buf_free(&in);
     bool caps_now = caps >= 0;
-    for (int t = 1; t < YC_CH_COUNT && chan; t++) {   /* the other channels: each its own frames */
-        if (xin[t].len && !yc_wire_read(&xrd[t], xin[t].p, xin[t].len, on_frame, NULL)) {
-            npf_channel_close(S.n, chan);
-            uv_mutex_lock(&S.lock);
-            S.channel_gone = true;
-            uv_mutex_unlock(&S.lock);
-            uv_async_send(&S.npf_ev);
-        }
-        yc_buf_free(&xin[t]);
+    for (int t = 1; t < YC_CH_COUNT && chan && !broken; t++)   /* the other channels: each its own frames */
+        if (xin[t].len && !yc_wire_read(&xrd[t], xin[t].p, xin[t].len, on_frame, NULL)) broken = true;
+    for (int t = 1; t < YC_CH_COUNT; t++) yc_buf_free(&xin[t]);
+    if (broken) {   /* not frames: the channel closed, the service asked again on this session */
+        fprintf(stderr, "ycode npf link: not frames from the host: its channel closed, asked again\n");
+        close_local();
+        uv_async_send(&S.npf_ev);
     }
     if (!caps_now && caps >= 0) uv_async_send(&S.npf_ev);   /* (the hello came in this turn: what waited on the others goes next) */
     if (writable) flush_out();
@@ -451,6 +543,13 @@ static void on_ping(uv_timer_t *t) {
     (void)t;
     if (S.state != YC_LINK_UP && S.state != YC_LINK_STUCK) return;
     double quiet = now_s() - S.last_rx;
+    if (quiet > NPF_DEAD && chan) {   /* pinged, nothing for this long: this channel given up on, the service asked again */
+        count(&S.counts.dead);
+        fprintf(stderr, "ycode npf link: nothing from the host for %.0f s although pinged: its channel given up on, asked again\n", quiet);
+        close_local();
+        uv_async_send(&S.npf_ev);
+        return;
+    }
     if (quiet > NPF_DEAD / 3 && S.state == YC_LINK_UP) link_event(YC_LINK_STUCK, false);
     write_msg(yc_msg_new(CMD_PING));
     S.ping_at = now_s();
@@ -501,6 +600,13 @@ static bool npf_link_start(yc_wake_fn wake) {
     S.in_q = yc_queue_new();
     S.out_q = yc_queue_new();
     S.state = YC_LINK_CONNECTING;
+    memset(&S.counts, 0, sizeof S.counts);   /* (the UI thread's start: libnpf's and the transport's threads not running yet) */
+    S.counts.last_up_ms = -1;
+    S.t_start = S.t_down = now_s();
+    S.t_session = S.t_asked = S.t_channel = 0;
+    S.hello_due = false;
+    S.path_seen = 0;
+    asking = false;
     S.ever_up = S.failed = false;
     S.hello = S.held = S.held_tail = NULL;
     S.nheld = 0;
