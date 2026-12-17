@@ -42,23 +42,67 @@ enum Route: Hashable {
     var tab = 0
     var threads: [Route] = []
     var projects: [Route] = []
+    var detail: [Route] = []     // the split layout's (iPad, a wide window): the detail column's stack, threads open there
+    var split = false            // the split layout is shown (RootView sets it from the width)
     var quote: String?           // a file "quoted in the conversation" (Files' long press), for the composer to take
     var refill: String?          // a message gone back to ("back to here"): into the composer again
     private var left: Date?
 
-    func open(_ r: Route) { if tab == 1 { projects.append(r) } else { tab = 0; threads.append(r) } }
+    func open(_ r: Route) {
+        if split {
+            // a thread, a draft or a project starts the detail column afresh; a thread opened from a project's page goes
+            // on from it; the rest go on from what is there
+            switch r {
+            case .thread: if case .project = detail.first, detail.count == 1 { detail.append(r) } else { detail = [r] }
+            case .draft, .project: detail = [r]
+            default: detail.append(r)
+            }
+            return
+        }
+        if tab == 1 { projects.append(r) } else { tab = 0; threads.append(r) }
+    }
+
+    /// the stack pages are on now
+    var stack: [Route] {
+        get { split ? detail : tab == 1 ? projects : threads }
+        set { if split { detail = newValue } else if tab == 1 { projects = newValue } else { threads = newValue } }
+    }
+    /// one page back
+    func back() { if !stack.isEmpty { stack.removeLast() } }
+    /// back to a page (the last time it is on the stack)
+    func back(to r: Route) { if let i = stack.lastIndex(of: r) { stack.removeSubrange((i + 1)...) } }
+
+    /// the layout changed (a window made wider or narrower): its pages carried over
+    func setSplit(_ on: Bool) {
+        guard on != split else { return }
+        if on { detail = tab == 1 ? projects : threads; threads = []; projects = [] }
+        else { if tab == 1 { projects = detail } else { tab = tab == 2 ? 0 : tab; threads = detail }; detail = [] }
+        split = on
+    }
 
     @MainActor func phase(_ p: ScenePhase) {   // (Client is the main actor's)
         Client.shared.cmd(["op": "foreground", "on": p == .active])   // (a link down tries now, and each 15 s while looked at)
         if p == .background { left = Date() }
-        if p == .active, let l = left, Date().timeIntervalSince(l) > 30 * 60 { tab = 0; threads = []; projects = [] }
+        if p == .active, let l = left, Date().timeIntervalSince(l) > 30 * 60 { tab = 0; threads = []; projects = []; detail = [] }
         if p == .active { left = nil }
     }
 }
 
 struct RootView: View {
     @Environment(Nav.self) private var nav
+    @Environment(\.horizontalSizeClass) private var width
     var body: some View {
+        Group {
+            if width == .regular { SplitRoot() } else { tabs }
+        }
+        .background(Theme.bg)
+        .uses("inbox", "app")
+        .onChange(of: width, initial: true) { _, w in nav.setSplit(w == .regular) }
+        .onChange(of: Client.shared.doc("inbox").ver) { _, _ in debugOpen() }
+        .overlay(alignment: .top) { ToastView() }
+    }
+
+    @ViewBuilder private var tabs: some View {
         @Bindable var nav = nav
         TabView(selection: $nav.tab) {
             NavigationStack(path: $nav.threads) { InboxView().destinations() }
@@ -72,10 +116,46 @@ struct RootView: View {
                 .tabItem { Label(L("mobile-tab-settings"), systemImage: "gearshape") }
                 .tag(2)
         }
-        .background(Theme.bg)
-        .uses("inbox", "app")
-        .onChange(of: Client.shared.doc("inbox").ver) { _, _ in debugOpen() }
-        .overlay(alignment: .top) { ToastView() }
+    }
+}
+
+/// The wide layout (iPad, landscape on a large phone, a wide window): the tab's page in the sidebar (switched at its
+/// bottom), what it opens in the detail column beside it.
+struct SplitRoot: View {
+    @Environment(Nav.self) private var nav
+    @State private var columns: NavigationSplitViewVisibility = .all
+    var body: some View {
+        @Bindable var nav = nav
+        NavigationSplitView(columnVisibility: $columns) {
+            NavigationStack {
+                Group {
+                    switch nav.tab {
+                    case 1: ProjectsView()
+                    case 2: SettingsView()
+                    default: InboxView()
+                    }
+                }
+            }
+            .safeAreaInset(edge: .bottom) {
+                Picker("", selection: $nav.tab) {
+                    Label(L("mobile-tab-home"), systemImage: "square.grid.2x2").tag(0)
+                    Label(L("mobile-tab-projects"), systemImage: "folder").tag(1)
+                    Label(L("mobile-tab-settings"), systemImage: "gearshape").tag(2)
+                }
+                .pickerStyle(.segmented)
+                .padding(.horizontal, 16).padding(.vertical, 8)
+                .background(.bar)
+                .accessibilityIdentifier("split-tabs")
+            }
+            .navigationSplitViewColumnWidth(min: 300, ideal: 360, max: 440)
+        } detail: {
+            NavigationStack(path: $nav.detail) {
+                ContentUnavailableView(L("mobile-split-empty"), systemImage: "bubble.left.and.bubble.right",
+                                       description: Text(L("mobile-split-empty-desc")))
+                    .destinations()
+            }
+        }
+        .navigationSplitViewStyle(.balanced)
     }
 }
 

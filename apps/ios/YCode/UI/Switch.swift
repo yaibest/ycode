@@ -131,7 +131,7 @@ struct DraftView: View {
             // the thread made from this draft: the conversation replaces the draft
             if let before = sent, let new = ids.first(where: { !before.contains($0) }) {
                 sent = nil
-                if !nav.threads.isEmpty { nav.threads.removeLast() }
+                if !nav.split { nav.back() }   // (the split layout's: the thread takes the draft's place)
                 nav.open(.thread(new))
             }
         }

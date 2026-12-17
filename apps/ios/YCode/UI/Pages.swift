@@ -116,8 +116,7 @@ struct FilesView: View {
 
     /// back to the conversation the files were opened from
     private func back() {
-        if let i = nav.threads.lastIndex(of: .thread(thread)) { nav.threads.removeSubrange((i + 1)...) }
-        else if let i = nav.projects.lastIndex(of: .thread(thread)) { nav.projects.removeSubrange((i + 1)...) }
+        nav.back(to: .thread(thread))
     }
 }
 

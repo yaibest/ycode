@@ -676,6 +676,30 @@ final class YCodeUITests: XCTestCase {
         shot(app, "usage-day")
     }
 
+    /// The wide layout (an iPad): the list on the left, a thread opened beside it, both there; turned to landscape and
+    /// back. (Skipped on a phone's width.)
+    func testSplit() throws {
+        guard ProcessInfo.processInfo.environment["YCODE_SHOTS"] == nil else { throw XCTSkip("device shots run") }
+        let app = launch(open: "")
+        guard app.segmentedControls["split-tabs"].waitForExistence(timeout: 20) else { throw XCTSkip("not the wide layout here") }
+        XCUIDevice.shared.orientation = .landscapeLeft
+        let row = app.buttons.matching(identifier: "thread-row").firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 20), "the list")
+        shot(app, "split-empty")
+        row.tap()
+        let composer = app.textViews["composer"].exists ? app.textViews["composer"] : app.textFields["composer"]
+        XCTAssertTrue(composer.waitForExistence(timeout: 20), "the thread beside it")
+        XCTAssertTrue(row.exists, "the list still there")
+        sleep(1)
+        shot(app, "split-landscape")
+        XCUIDevice.shared.orientation = .portrait
+        sleep(2)
+        shot(app, "split-portrait")
+        app.segmentedControls["split-tabs"].buttons.element(boundBy: 1).tap()
+        sleep(1)
+        shot(app, "split-projects")
+    }
+
     func testDraftPermissionAnswer() throws {
         guard ProcessInfo.processInfo.environment["YCODE_SHOTS"] == nil else { throw XCTSkip("device shots run") }
         let app = launch(open: "draft")

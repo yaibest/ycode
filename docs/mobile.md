@@ -399,6 +399,10 @@ C 库为此加了：`inbox` 视图（所有项目的会话分好组，`count_wai
 - **D7 换 agent 时连带选模型**：已有会话的模型 sheet 里“Agent”页，点另一个 agent 进到它的模型列表（`agentopts:<agent>`：core 记着每个 agent 上次报告的配置项；最上面“用它的默认模型”，模型多时有搜索；没在这里跑过的只有默认），选一个就是 `set_agent {thread, agent, model}`（`CMD_SET_AGENT` 的 s2），一步换好。库记下 `EV_AGENT_NEXT`（会话视图的 `agent_next`：`agent`、`model`），输入框的模型按钮这时显示接手的 agent 和模型（强调色），sheet 里自己的 agent 那一行变成可点的“换回来”。草稿里选 agent 后在“模型”页选它的模型（脚注写明）。UI 测试 `testAgentWithModel`（换到 Mock agent 的一个模型，按钮变了，再换回来）。
 - **D8 用量（只读）**：设置页（连着电脑时）多一行“用量”：今天 / 本周 / 本月，Token、请求、花费（有价格时）和上一段的对比，下面按模型排（新视图 `usage:<路径>`，路径照 `RK_USAGE` 的写法，电脑上 `core/usage/uquery.c` 汇总的 JSON 原样给出；token 照窗口用 K / M / B）。套餐额度（`RK_QUOTA`，按档案）没做：要先把档案列表接进库，留到以后。UI 测试 `testUsage`。顺带：测试主机现在带 `YCODE_IMPORT_HOME`（临时目录），不再去读本机真实的 agent 日志做统计（之前测试主机的 `usage.db` 是从真实日志汇总的，已删掉）。
 
+### 计划 17 的 F（2026-12-18）
+
+- **F1 iPad 和横屏**：应用改成 iPhone 和 iPad 都能装（`TARGETED_DEVICE_FAMILY` 1,2，iPad 四个方向都支持，分屏多任务要求）。宽度是 regular 时（iPad、大屏手机横过来、拉宽的窗口）根视图换成两栏（`SplitRoot`，`NavigationSplitView`）：左栏是当前这一页（总控 / 项目 / 设置，底部分段切换），右栏是一个导航栈，会话、草稿、项目页在那里打开（`Nav.open` 在两栏时：会话、草稿、项目从右栏重新开始，从项目页点会话接在它后面，其余页面往后推）；右栏空着时写“没有打开的会话”。宽度在两种之间变时页面跟着搬过去（`Nav.setSplit`）。原来直接改各栈的地方改用 `Nav.back()` / `back(to:)`。UI 测试 `testSplit`（iPad Pro 11 模拟器：`tmp/ui-test-ipad.sh`；手机宽度上跳过）：横过来打开一个会话，列表还在，再竖回去。
+
 ## 还没做
 
 - CI 里编 iOS 和 Android 的产物、在模拟器里跑 `clientcheck`。

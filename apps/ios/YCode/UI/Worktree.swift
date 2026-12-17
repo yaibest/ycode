@@ -143,8 +143,7 @@ struct DeleteThreadSheet: View {
                         let wt = hasTree && deletable && withTree ? (withBranch ? 2 : 1) : 0
                         Client.shared.cmd(["op": "delete_thread", "thread": thread, "worktree": wt])
                         dismiss()
-                        if nav.tab == 1 { if !nav.projects.isEmpty { nav.projects.removeLast() } }
-                        else if !nav.threads.isEmpty { nav.threads.removeLast() }
+                        nav.back()
                     }
                     .foregroundStyle(Theme.err)
                     .disabled(!linked())

@@ -34,6 +34,7 @@ targets:
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        "UISupportedInterfaceOrientations~ipad": [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         CFBundleURLTypes:
           - CFBundleURLName: dev.ycode.app
             CFBundleURLSchemes: [ycode]
@@ -46,7 +47,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: dev.ycode.app
         PRODUCT_NAME: YCode
         SWIFT_VERSION: "5.0"
-        TARGETED_DEVICE_FAMILY: "1"
+        TARGETED_DEVICE_FAMILY: "1,2"   # iPhone and iPad (plan 17 F1: the split layout)
         CODE_SIGNING_ALLOWED: "NO"
         "CODE_SIGNING_ALLOWED[sdk=iphoneos*]": "YES"   # a real device: signed
         "CODE_SIGNING_ALLOWED[sdk=iphonesimulator*]": "YES"   # the simulator signed to run locally: its Keychain usable
