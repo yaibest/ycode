@@ -59,6 +59,9 @@ typedef struct {
     char *cost;
     char *queue;              /* EV_QUEUE's JSON (its queued messages), NULL none */
     bool queue_held;
+    int wt_state;             /* EV_WORKTREE: its worktree's YC_WT_* (0 none heard), wt_error git's words, wt_merging a merge with conflicts */
+    char *wt_error;
+    bool wt_merging;
     bool can_revert, can_restart;   /* EV_CHECKPOINTS i2 (YC_REVERT_*): the agent rewinds itself (after handoff_turn); a new session */
     int handoff_turn;
     char *cmds;               /* EV_COMMANDS' JSON (its session's "/" commands), NULL none yet or past YCC_CMDS_MAX */

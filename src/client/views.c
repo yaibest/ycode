@@ -632,6 +632,15 @@ static void view_thread(doc *d, val *o, long long id) {
     yyjson_mut_obj_add_int(d, u, "tokens", t->used_tokens);
     yyjson_mut_obj_add_int(d, u, "context", t->context);
     add_str(d, u, "cost", t->cost);
+    /* its worktree (EV_WORKTREE): its state's name, git's words when it failed, a merge left with conflicts */
+    if (t->worktree && *t->worktree) {
+        static const char *const wt[] = { "none", "preparing", "ready", "failed", "missing", "deleting", "deleted", "setup_failed" };
+        val *w = yyjson_mut_obj_add_obj(d, o, "wt");
+        yyjson_mut_obj_add_str(d, w, "state", t->wt_state >= 0 && t->wt_state <= YC_WT_SETUP_FAILED ? wt[t->wt_state] : "none");
+        add_str(d, w, "error", t->wt_error);
+        yyjson_mut_obj_add_bool(d, w, "merging", t->wt_merging);
+        add_str(d, w, "path", t->worktree);
+    } else yyjson_mut_obj_add_null(d, o, "wt");
     /* going back (the window's ui_revert_kind: native after the handoff's turn, else a new session when it can); while
      * another thread works in the same folder only the conversation goes back (the files stay) */
     val *rv = yyjson_mut_obj_add_obj(d, o, "revert");
@@ -832,6 +841,7 @@ static bool res_key(const char *key, yc_rkey *k) {
     memset(k, 0, sizeof *k);
     if (key_id_rest(key, "dir", &a, &rest)) { k->kind = RK_DIR; k->id = a; k->path = rest; return true; }
     if (key_id_rest(key, "file", &a, &rest) && *rest) { k->kind = RK_FILE; k->id = a; k->path = rest; return true; }
+    if (key_nums(key, "wtsum", 1, &a, &b)) { k->kind = RK_WTSUMMARY; k->id = a; return true; }
     if (key_two_rest(key, "head", &a, &b, &rest) && *rest && b > 0 && b <= YC_FILEHEAD_MAX) { k->kind = RK_FILEHEAD; k->id = a; k->n = (int)b; k->path = rest; return true; }
     if (key_two_rest(key, "image", &a, &b, &rest) && *rest && b > 0 && b <= YCC_IMAGE_SIDE) { k->kind = RK_IMAGE; k->id = a; k->n = (int)b; k->path = rest; return true; }
     if (key_id_rest(key, "edit", &a, &rest) && *rest) { k->kind = RK_FILE; k->id = a; k->path = rest; return true; }   /* (the same file, its text whole) */
@@ -1029,6 +1039,33 @@ static void view_head(doc *d, val *o, const yc_rkey *k) {
     const yc_language *lang = yc_syn_detect_first_line(yc_basename(k->path), first_line);
     add_str(d, o, "language", lang && lang->name ? lang->name : NULL);
     yyjson_mut_obj_add_bool(d, o, "truncated", colored_lines(d, o, lang, text, n, YCC_PREVIEW_LINES, YCC_PREVIEW_BYTES));
+}
+
+/* wtsum:<thread> (RK_WTSUMMARY): what deleting its worktree would take -- deletable, uncommitted files (snapshotted), its own
+ * commits (the branch stays), ignored files and their bytes (gone with it), a few of their paths */
+typedef struct { doc *d; val *o, *paths; } wtsum_ctx;
+
+static bool wtsum_line(const char *l, size_t len, void *u) {
+    wtsum_ctx *c = u;
+    const char *tab = memchr(l, '\t', len);
+    size_t kn = tab ? (size_t)(tab - l) : len;
+    long long v = tab ? strtoll(tab + 1, NULL, 10) : 0;
+    if (tab && kn == 9 && !memcmp(l, "deletable", 9)) yyjson_mut_obj_add_bool(c->d, c->o, "deletable", v != 0);
+    else if (tab && kn == 7 && !memcmp(l, "changed", 7)) yyjson_mut_obj_add_int(c->d, c->o, "changed", v);
+    else if (tab && kn == 5 && !memcmp(l, "ahead", 5)) yyjson_mut_obj_add_int(c->d, c->o, "ahead", v);
+    else if (tab && kn == 7 && !memcmp(l, "ignored", 7)) {
+        yyjson_mut_obj_add_int(c->d, c->o, "ignored", v);
+        const char *t2 = memchr(tab + 1, '\t', len - kn - 1);
+        yyjson_mut_obj_add_int(c->d, c->o, "ignored_bytes", t2 ? strtoll(t2 + 1, NULL, 10) : 0);
+    } else if (len && yyjson_mut_arr_size(c->paths) < 16) yyjson_mut_arr_append(c->paths, str_val(c->d, l, len));   /* (the core sends 5) */
+    return true;
+}
+
+static void view_wtsum(doc *d, val *o, const yc_rkey *k) {
+    yyjson_mut_obj_add_int(d, o, "thread", k->id);
+    const ui_res *r = res_state(d, o, k);
+    wtsum_ctx c = { d, o, yyjson_mut_obj_add_arr(d, o, "paths") };
+    if (r) each_line(r->blob, r->n, wtsum_line, &c);
 }
 
 static void view_edit(doc *d, val *o, const yc_rkey *k) {
@@ -1286,6 +1323,7 @@ char *ycc_view_build(const char *key, size_t *n) {
         case RK_FILE: if (!strncmp(key, "edit:", 5)) view_edit(d, o, &k); else view_file(d, o, &k); break;
         case RK_IMAGE: view_image(d, o, &k); break;
         case RK_FILEHEAD: view_head(d, o, &k); break;
+        case RK_WTSUMMARY: view_wtsum(d, o, &k); break;
         case RK_CHANGES: view_changes(d, o, &k); break;
         case RK_DIFFFILE: view_diff(d, o, &k); break;
         case RK_FILEINDEX: key_id_rest(key, "files", &a, &rest); view_files(d, o, &k, rest); break;

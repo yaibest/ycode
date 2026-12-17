@@ -54,6 +54,7 @@ mobile-unsnooze = Back to the list
 mobile-group-archived = Archived
 mobile-group-later = Later
 mobile-group-empty = No threads here
+mobile-delete-thread = Delete thread
 mobile-large-head = { $size } in all: its start shown here.
 mobile-search-none = No thread matches.
 mobile-search-more = { $n } more match: type more to narrow it

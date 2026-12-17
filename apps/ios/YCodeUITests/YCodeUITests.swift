@@ -596,6 +596,38 @@ final class YCodeUITests: XCTestCase {
         shot(app, "large-preview")
     }
 
+    /// A thread in a worktree: made (the banner while it is), its menu's worktree part, deleted with it (what goes said).
+    func testWorktree() throws {
+        guard ProcessInfo.processInfo.environment["YCODE_SHOTS"] == nil else { throw XCTSkip("device shots run") }
+        let app = launch(open: "draft")
+        pickAgent(app, "mock-claude")
+        let wt = app.switches.firstMatch
+        XCTAssertTrue(wt.waitForExistence(timeout: 10), "the worktree switch")
+        if (wt.value as? String) != "1" { wt.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap() }
+        XCTAssertEqual(wt.value as? String, "1", "in a worktree")
+        let composer = app.textViews["composer"].exists ? app.textViews["composer"] : app.textFields["composer"]
+        composer.tap()
+        composer.typeText("in a worktree")
+        app.buttons["send"].tap()
+        XCTAssertTrue(app.staticTexts["in a worktree"].waitForExistence(timeout: 30), "the thread")
+        sleep(5)
+        let more = app.buttons["more"]
+        XCTAssertTrue(more.waitForExistence(timeout: 10), "its menu")
+        more.tap()
+        let apply = app.buttons["应用到项目目录"].exists ? app.buttons["应用到项目目录"] : app.buttons["Apply to the project's folder"]
+        XCTAssertTrue(apply.waitForExistence(timeout: 5), "the worktree part of the menu")
+        shot(app, "wt-menu")
+        let del = app.buttons["删除会话"].exists ? app.buttons["删除会话"] : app.buttons["Delete thread"]
+        del.tap()
+        let ok = app.buttons["delete-ok"]
+        XCTAssertTrue(ok.waitForExistence(timeout: 5), "the delete sheet")
+        XCTAssertTrue(app.switches["delete-wt"].waitForExistence(timeout: 10), "its worktree can go with it")
+        shot(app, "wt-delete")
+        ok.tap()
+        XCTAssertTrue(app.buttons.matching(identifier: "thread-row").firstMatch.waitForExistence(timeout: 10), "back on the list")
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "identifier == 'thread-row' AND label CONTAINS %@", "in a worktree")).firstMatch.exists, "gone")
+    }
+
     func testDraftPermissionAnswer() throws {
         guard ProcessInfo.processInfo.environment["YCODE_SHOTS"] == nil else { throw XCTSkip("device shots run") }
         let app = launch(open: "draft")

@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		00C8054DB1B4FBCDBEC8D56F /* MarkdownView in Frameworks */ = {isa = PBXBuildFile; productRef = A90FD5FF3FC9FE23C49D072B /* MarkdownView */; };
+		0F7863DEAB39BAAE2FE00416 /* Worktree.swift in Sources */ = {isa = PBXBuildFile; fileRef = 390621650EDB7AD7C5D5FC09 /* Worktree.swift */; };
 		12B88AE03A6E2D4DD8B7B505 /* Drafts.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD9A72CAE6B68E354D3A2C60 /* Drafts.swift */; };
 		1CA92351940BFE6B76EC28D8 /* Slash.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC15EFB2956F575AB6BB4130 /* Slash.swift */; };
 		2441925E2550CD90961D6670 /* Translate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36156E09DE42B193A27F6A7D /* Translate.swift */; };
@@ -51,6 +52,7 @@
 		1903AC4A8C861B8540A827E8 /* YcodeClient.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = YcodeClient.xcframework; path = "../../build-client/out/YcodeClient.xcframework"; sourceTree = "<group>"; };
 		29D05EA472706FFC10936A27 /* YCode.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = YCode.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		36156E09DE42B193A27F6A7D /* Translate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Translate.swift; sourceTree = "<group>"; };
+		390621650EDB7AD7C5D5FC09 /* Worktree.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Worktree.swift; sourceTree = "<group>"; };
 		3A7375C020D1A47F82E0FAA9 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		56C3276A7260269099E8E723 /* zh-Hans */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hans"; path = "zh-Hans.lproj/InfoPlist.strings"; sourceTree = "<group>"; };
 		64E3B3BA0537DE42F6460B67 /* Activity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Activity.swift; sourceTree = "<group>"; };
@@ -139,6 +141,7 @@
 				74DB1E9C03B16C00037967E9 /* Switch.swift */,
 				99B19D0C6C554746988BB518 /* Theme.swift */,
 				36156E09DE42B193A27F6A7D /* Translate.swift */,
+				390621650EDB7AD7C5D5FC09 /* Worktree.swift */,
 			);
 			path = UI;
 			sourceTree = "<group>";
@@ -314,6 +317,7 @@
 				E52E921544F8D3A2A6381AB7 /* Switch.swift in Sources */,
 				D72CB3A87360A50B5E38A8A3 /* Theme.swift in Sources */,
 				2441925E2550CD90961D6670 /* Translate.swift in Sources */,
+				0F7863DEAB39BAAE2FE00416 /* Worktree.swift in Sources */,
 				5357D6158A94E09A65414CC7 /* YCodeApp.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

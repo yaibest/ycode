@@ -80,7 +80,7 @@ static void thread_free(int i) {
     cm_thread *t = threads[i];
     items_free(t, &xs[i]);
     free(t->title); free(t->agent); free(t->branch); free(t->worktree); free(t->error);
-    free(t->ask_title); free(t->ask_options); free(t->ask_detail); free(t->configs); free(t->cost); free(t->queue); free(t->bg); free(t->cmds);
+    free(t->ask_title); free(t->ask_options); free(t->ask_detail); free(t->configs); free(t->cost); free(t->queue); free(t->bg); free(t->cmds); free(t->wt_error);
     free(t);
 }
 
@@ -496,6 +496,15 @@ void cmodel_apply(const yc_msg *m) {
         yc_review_get(m->s4, &t->review);
         free(t->bg);   /* (at most YC_BG_TASKS + YC_BG_ENDED + YC_SUBAGENTS lines: the core's bounds) */
         t->bg = m->blob && m->nblob ? yc_strndup(m->blob, m->nblob < YCC_BG_MAX ? m->nblob : YCC_BG_MAX) : NULL;
+        dirty_thread(t);
+        break;
+    }
+    case EV_WORKTREE: {
+        cm_thread *t = thread_get(m->thread, false);
+        if (!t) break;
+        t->wt_state = m->i1;
+        t->wt_merging = m->i2 == 1;
+        yc_replace(&t->wt_error, m->s1);
         dirty_thread(t);
         break;
     }

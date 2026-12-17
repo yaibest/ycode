@@ -83,6 +83,12 @@ static void test_cmds(void) {
           && op.msg->thread == 2 && op.msg->i1 == 3 && !strcmp(op.msg->s2, "x\ny"));
     ycc_op_free(&op);
     CHECK(parse("{\"op\":\"save_file\",\"root\":2,\"path\":\"a.c\",\"text\":\"x\\u0000y\"}", &op));
+    CHECK(!parse("{\"op\":\"worktree\",\"thread\":4,\"do\":\"apply\",\"all\":true}", &op) && op.msg->kind == CMD_WORKTREE
+          && op.msg->i1 == YC_WT_APPLY && op.msg->seq == 1);
+    ycc_op_free(&op);
+    CHECK(parse("{\"op\":\"worktree\",\"thread\":4,\"do\":\"nope\"}", &op));
+    CHECK(!parse("{\"op\":\"delete_thread\",\"thread\":4,\"worktree\":2}", &op) && op.msg->kind == CMD_DELETE_THREAD && op.msg->i1 == 2);
+    ycc_op_free(&op);
     CHECK(parse("{\"op\":\"save_file\",\"root\":2,\"path\":\"\",\"text\":\"x\"}", &op));
     CHECK(!parse("{\"op\":\"prompt\",\"thread\":5,\"text\":\"hi\",\"steer\":true}", &op) && op.msg->i1 == 1);
     ycc_op_free(&op);
@@ -521,6 +527,13 @@ static void test_res_views(void) {
         o = yyjson_doc_get_root(d);
         CHECK(yyjson_get_int(yyjson_obj_get(o, "size")) == 5000000 && yyjson_get_bool(yyjson_obj_get(o, "cut"))
               && yyjson_arr_size(yyjson_obj_get(o, "lines")) == 2);
+        yyjson_doc_free(d);
+        const char ws[] = "deletable\t1\nchanged\t2\nahead\t3\nignored\t4\t8192\nbuild/out.o\n";   /* deleting a worktree */
+        feed(RK_WTSUMMARY, 9, 0, NULL, ws, sizeof ws - 1);
+        d = view("wtsum:9");
+        o = yyjson_doc_get_root(d);
+        CHECK(yyjson_get_bool(yyjson_obj_get(o, "deletable")) && yyjson_get_int(yyjson_obj_get(o, "ahead")) == 3
+              && yyjson_get_int(yyjson_obj_get(o, "ignored_bytes")) == 8192 && yyjson_arr_size(yyjson_obj_get(o, "paths")) == 1);
         yyjson_doc_free(d);
         d = view("image:3:99999:a.png");   /* (past YCC_IMAGE_SIDE: not a view) */
         CHECK(!ycc_view_take_bytes(&bn));

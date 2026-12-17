@@ -59,6 +59,7 @@ struct ConversationView: View {
             .modifier(NoEdgeEffect())
             .scrollDismissesKeyboard(.interactively)
             if !linked() { OfflineBar() }
+            if !sub { WorktreeBanner(thread: thread, t: t) }
             if !sub { ActivityBar(t: t, presenter: presenter) }
             if sub {
                 // (no composer: a sub-agent takes no messages; its requests come in its parent's conversation)
@@ -247,6 +248,7 @@ struct MoreMenu: View {
     let busy: Bool
     @State private var renaming = false
     @State private var name = ""
+    @State private var deleting = false
     var body: some View {
         Menu {
             Section {
@@ -267,6 +269,7 @@ struct MoreMenu: View {
                     Label(L("mobile-snooze"), systemImage: "clock")
                 }
             }
+            WorktreeMenu(thread: thread, t: t, busy: busy)
             Section {
                 if busy {
                     Button(role: .destructive) { Client.shared.cmd(["op": t["force_stop"].bool ? "force_stop" : "stop", "thread": thread]) } label: {
@@ -276,9 +279,12 @@ struct MoreMenu: View {
                 Button(role: .destructive) { Client.shared.cmd(["op": "mark", "thread": thread, "what": "archive", "value": 1]) } label: {
                     Label(L("mobile-archive"), systemImage: "archivebox")
                 }
+                Button(role: .destructive) { deleting = true } label: { Label(L("mobile-delete-thread"), systemImage: "trash") }
+                    .disabled(busy || !linked())
             }
         } label: { Image(systemName: "ellipsis").font(.system(size: 17, weight: .semibold)).frame(width: 28, height: 28) }
         .accessibilityIdentifier("more")
+        .sheet(isPresented: $deleting) { DeleteThreadSheet(thread: thread, t: t).environment(nav) }
         .alert(L("mobile-rename"), isPresented: $renaming) {
             TextField(L("mobile-name"), text: $name)
             Button(L("mobile-cancel"), role: .cancel) {}

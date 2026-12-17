@@ -31,17 +31,22 @@ spec = importlib.util.spec_from_file_location("gen_i18n", os.path.join(ROOT, "to
 gi = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(gi)
 
-FILES = ("core.ftl", "mobile.ftl", "chat.ftl")
-# chat.ftl is the window's: only these of it (client/toolrow.c's ids, the rows' extras)
+FILES = ("core.ftl", "mobile.ftl", "chat.ftl", "composer.ftl", "views.ftl")
+# the window's own files: only these of each (client/toolrow.c's ids, the rows' extras; the worktree's words, plan 17 D6)
+WINDOW_IDS = {
+    "composer.ftl": ("composer-wt-",),
+    "views.ftl": ("threads-delete-", "threads-delete-title"),
+}
 CHAT_IDS = ("chat-tool-", "chat-tools-", "chat-tool", "chat-thinking", "chat-thought", "chat-agent-steps", "chat-read-lines",
             "chat-search-found", "chat-turn-worked", "chat-background", "chat-background-", "chat-agents-", "chat-sub-", "chat-translate", "chat-translate-",
-            "chat-translation-head", "chat-sent-", "chat-question", "chat-question-")
+            "chat-translation-head", "chat-sent-", "chat-question", "chat-question-", "chat-worktree-")
 
 
 def wanted(name, key):
-    if name != "chat.ftl":
+    ids = CHAT_IDS if name == "chat.ftl" else WINDOW_IDS.get(name)
+    if ids is None:
         return True
-    return any(key == p or (p.endswith("-") and key.startswith(p)) for p in CHAT_IDS)
+    return any(key == p or (p.endswith("-") and key.startswith(p)) for p in ids)
 OUTS = [os.path.join(ROOT, "apps", "ios", "YCode", "Resources", "strings.json"),
         os.path.join(ROOT, "apps", "android", "app", "src", "main", "assets", "strings.json")]
 

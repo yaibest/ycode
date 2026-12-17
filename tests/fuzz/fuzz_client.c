@@ -131,7 +131,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *d, size_t n) {
         if (byte() % 4 == 0) cmodel_trim();
     }
     if (cmodel_project_count() > YCC_PROJECTS || cmodel_thread_count() > YCC_THREADS || cmodel_app()->ntoasts > YCC_TOASTS) abort();
-    check("settings"); check("app"); check("projects"); check("agents"); check("agentopts:mock"); check("pick"); check("browse:"); check("inbox"); check("marked:archived"); check("marked:later"); check("slash:1:cmds:mock"); check("slash:0:cmds:"); check("edit:1:a.c"); check("find:a b"); check("find:"); check("image:1:512:a.png"); check("image:1:0:a.png"); check("head:1:262144:big.log");
+    check("settings"); check("app"); check("projects"); check("agents"); check("agentopts:mock"); check("pick"); check("browse:"); check("inbox"); check("marked:archived"); check("marked:later"); check("slash:1:cmds:mock"); check("slash:0:cmds:"); check("edit:1:a.c"); check("find:a b"); check("find:"); check("image:1:512:a.png"); check("image:1:0:a.png"); check("head:1:262144:big.log"); check("wtsum:1");
     char key[64];
     for (int i = 0; i < 8; i++) {
         snprintf(key, sizeof key, "threads:%d", i); check(key);

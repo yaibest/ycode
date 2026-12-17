@@ -128,6 +128,21 @@ const char *ycc_cmd_parse(const char *json, size_t n, ycc_op *out) {
     } else if (!strcmp(op, "seen")) {
         if (!id(o, "thread", &t) || !num(o, "turn", &v) || v < 0 || v > 0x7fffffff) why = "ycc-cmd-field";
         else { m = msg(CMD_THREAD_SEEN); m->thread = t; m->i1 = (int)v; }
+    } else if (!strcmp(op, "worktree")) {   /* its worktree: {thread, do: retry, in_project, recreate, apply, update, merge_abort,
+                                               setup_again, setup_skip; all (apply: its uncommitted changes too)} */
+        static const char *const dos[] = { "", "retry", "in_project", "recreate", "apply", "update", "merge_abort", "setup_again", "setup_skip" };
+        const char *what = str(o, "do");
+        int w = 0;
+        for (int i = 1; what && i < (int)(sizeof dos / sizeof dos[0]); i++) if (!strcmp(what, dos[i])) w = i;
+        if (!id(o, "thread", &t) || !w) why = "ycc-cmd-field";
+        else { m = msg(CMD_WORKTREE); m->thread = t; m->i1 = w; m->seq = w == YC_WT_APPLY && yyjson_get_bool(yyjson_obj_get(o, "all")) ? 1 : 0; }
+    } else if (!strcmp(op, "delete_thread")) {   /* {thread, worktree: 0 keep it, 1 delete it (when it can be), 2 its branch too} */
+        long long wv = 0;
+        if (!id(o, "thread", &t)) why = "ycc-cmd-field";
+        else {
+            if (num(o, "worktree", &wv) && (wv < 0 || wv > 2)) wv = 0;
+            m = msg(CMD_DELETE_THREAD); m->thread = t; m->i1 = (int)wv;
+        }
     } else if (!strcmp(op, "save_file")) {   /* the simple editor's text whole: {root, path (in the folder), text} */
         const char *path = str(o, "path");
         yyjson_val *tv = yyjson_obj_get(o, "text");
