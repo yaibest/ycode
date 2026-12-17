@@ -282,6 +282,21 @@ final class YCodeUITests: XCTestCase {
         XCTAssertFalse(app.buttons["question-submit"].exists, "the card gone once answered")
     }
 
+    /// Not reached (a computer that is not there): the bar says so, what is written stays, sending waits.
+    func testOffline() throws {
+        guard ProcessInfo.processInfo.environment["YCODE_SHOTS"] == nil else { throw XCTSkip("device shots run") }
+        let app = XCUIApplication()
+        app.launchEnvironment = ["YCODE_DIRECT": "127.0.0.1:9:" + String(repeating: "0", count: 64), "YCODE_OPEN": "thread:1"]
+        app.launch()
+        let bar = app.descendants(matching: .any)["offline-bar"]
+        XCTAssertTrue(bar.waitForExistence(timeout: 20), "the offline bar")
+        let composer = app.textViews["composer"].exists ? app.textViews["composer"] : app.textFields["composer"]
+        composer.tap()
+        composer.typeText("written while away")
+        XCTAssertFalse(app.buttons["send"].isEnabled, "send waits for the link")
+        shot(app, "offline")
+    }
+
     func testDraftPermissionAnswer() throws {
         guard ProcessInfo.processInfo.environment["YCODE_SHOTS"] == nil else { throw XCTSkip("device shots run") }
         let app = launch(open: "draft")

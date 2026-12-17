@@ -58,6 +58,7 @@ struct ConversationView: View {
             .flipped()
             .modifier(NoEdgeEffect())
             .scrollDismissesKeyboard(.interactively)
+            if !linked() { OfflineBar() }
             if !sub { ActivityBar(t: t, presenter: presenter) }
             if sub {
                 // (no composer: a sub-agent takes no messages; its requests come in its parent's conversation)
@@ -204,6 +205,32 @@ struct BareItem<C: View>: ToolbarContent {
 struct TrailingSpace: ToolbarContent {
     var body: some ToolbarContent {
         if #available(iOS 26.0, *) { ToolbarSpacer(.fixed, placement: .topBarTrailing) }
+    }
+}
+
+/// the link to the computer is up: commands go (otherwise the library drops them, ycc-not-connected)
+@MainActor func linked() -> Bool { Client.shared.doc("app").root["link"]["state"].s == "up" }
+
+/// Over the composer while the computer is not reached: which one it is connecting to, or why not. What is written
+/// stays; sending, stopping and answering wait for the link (the library would drop them).
+struct OfflineBar: View {
+    var body: some View {
+        let app = Client.shared.doc("app").root
+        let envs = Client.shared.doc("envs").root
+        let name = envs["envs"].arr.first { $0["id"].s == envs["current"].s }?["name"].s ?? ""
+        let link = app["link"]
+        let text = envs["current"].s.isEmpty ? L("mobile-link-none")
+            : link["failed"].bool ? L("mobile-link-down", ["name": name, "why": L(link["status"].s)]) : L("mobile-link-connecting", ["name": name])
+        HStack(spacing: 8) {
+            if link["failed"].bool || envs["current"].s.isEmpty { Image(systemName: "wifi.exclamationmark").foregroundStyle(Theme.wait) }
+            else { ProgressView().controlSize(.mini) }
+            Text(text).font(.footnote).foregroundStyle(Theme.dim).lineLimit(2)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, Space.side).padding(.vertical, 8)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("offline-bar")
+        .uses("envs", "app")
     }
 }
 
@@ -997,6 +1024,8 @@ struct AskCard: View {
                 }
             }
         }
+        .disabled(!linked())
+        .opacity(linked() ? 1 : 0.5)
         .padding(18)
         .background(Theme.bubble, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).stroke(Theme.line.opacity(0.6)))
@@ -1096,8 +1125,10 @@ struct Composer: View {
                     Button { Client.shared.cmd(["op": threadDoc["force_stop"].bool ? "force_stop" : "stop", "thread": thread]) } label: {
                         Image(systemName: "stop.fill").font(.system(size: 11)).frame(width: 30, height: 30).background(Theme.ink, in: Circle()).foregroundStyle(Theme.bg)
                     }
+                    .disabled(!linked())
+                    .opacity(linked() ? 1 : 0.4)
                 } else {
-                    let empty = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    let empty = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !linked()
                     Button(action: send) {
                         Image(systemName: "arrow.up").font(.system(size: 14, weight: .bold)).frame(width: 30, height: 30)
                             .background(empty ? Theme.fill : Theme.ink, in: Circle())
@@ -1172,7 +1203,7 @@ struct Composer: View {
 
     private func send() {
         let s = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !s.isEmpty else { return }
+        guard !s.isEmpty, linked() else { return }   // (not reached: what is written stays)
         if let onSend { onSend(s, files) }
         else { Client.shared.cmd(["op": "prompt", "thread": thread, "text": s, "files": files, "steer": running && steer]) }
         text = ""

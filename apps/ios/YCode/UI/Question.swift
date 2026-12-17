@@ -71,6 +71,8 @@ struct QuestionCard: View {
                 }
             }
         }
+        .disabled(!linked())   // (answered with the link up only: the library would drop it)
+        .opacity(linked() ? 1 : 0.5)
         .padding(18)
         .background(Theme.bubble, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).stroke(Theme.line.opacity(0.6)))
