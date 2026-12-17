@@ -211,6 +211,6 @@
 | `docs/release-runbook.md` | **发版时照它一步步做**（定版本、写日志、跑脚本、看 CI、核对、撤回） |
 | `docs/releasing.md` | 版本号、发版流程的机制、签名、应用内更新、数据库的新旧保护 |
 | `docs/usage.md` | 用量统计（会话日志的索引、`usage.db`、口径、查询）和套餐额度 |
-| `docs/design/mobile/mobile.md` | 手机端（第 17 批）：分层、`src/client/` 和 `ycode_client.h`、版本错位、范围、第三方库；做完后实现说明写进 `docs/mobile.md` |
+| `docs/mobile.md` | 手机端（第 17 批）的实现：验证的结果、`src/client/`、交叉构建、怎么测；设计在 `docs/design/mobile/mobile.md`（分层、`ycode_client.h`、版本错位、范围、第三方库） |
 | `docs/known-issues.md` | 已知问题和剩余缺口 |
 | `docs/site-media.md` | 官网的截图和视频：演示环境、导出会话、录制模式、镜头 |
