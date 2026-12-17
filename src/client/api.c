@@ -687,3 +687,10 @@ char *ycc_stats(ycc *c) {
     uv_mutex_unlock(&L.lock);
     return out;
 }
+
+char *ycc_highlight(const char *lang, const char *code, size_t len, size_t *out_len) {
+    size_t n = 0;
+    char *json = ycc_highlight_json(lang, code, len, &n);
+    if (out_len) *out_len = n;
+    return json;
+}

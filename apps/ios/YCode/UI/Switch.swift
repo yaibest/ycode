@@ -51,7 +51,7 @@ struct SwitcherSheet: View {
     }
 
     private func filter(_ ts: [J]) -> [J] {
-        query.isEmpty ? ts : ts.filter { $0["title"].s.localizedCaseInsensitiveContains(query) }
+        query.isEmpty ? ts : ts.filter { threadTitle($0).localizedCaseInsensitiveContains(query) }
     }
 
     private func row(_ t: J, showProject: Bool) -> some View {
@@ -62,7 +62,7 @@ struct SwitcherSheet: View {
             HStack(spacing: 10) {
                 Circle().fill(Theme.state(t) ?? .clear).frame(width: 9, height: 9)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(t["title"].str ?? L("mobile-new-thread")).foregroundStyle(Theme.ink).lineLimit(1)
+                    Text(threadTitle(t)).foregroundStyle(Theme.ink).lineLimit(1)
                     Text((showProject ? (t["project_name"].s + " · ") : "") + t["agent"].s).font(.footnote).foregroundStyle(Theme.dim).lineLimit(1)
                 }
             }
@@ -92,9 +92,9 @@ struct DraftView: View {
             Spacer()
             Text(L("mobile-draft-note", ["p": projectName(project)])).font(.footnote).foregroundStyle(Theme.dim)
                 .frame(maxWidth: .infinity, alignment: .leading).padding(18)
-            Composer(thread: 0, project: project, configs: opts, draftAgent: name(agents, chosen), onSend: { text in
+            Composer(thread: 0, project: project, configs: opts, draftAgent: name(agents, chosen), onSend: { text, files in
                 sent = Set(threads.map { $0["id"].i64 })
-                Client.shared.cmd(["op": "new_thread", "project": project, "agent": chosen, "text": text, "worktree": worktree])
+                Client.shared.cmd(["op": "new_thread", "project": project, "agent": chosen, "text": text, "files": files, "worktree": worktree])
             }, extra: AnyView(
                 Toggle(isOn: $worktree) { Text(L("mobile-worktree")) }.toggleStyle(.button).buttonStyle(.bordered).controlSize(.small)
             ), autofocus: true)

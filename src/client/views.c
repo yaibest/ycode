@@ -446,12 +446,13 @@ static const char *TOK_NAMES[YC_TOK_COUNT] = { "text", "keyword", "builtin", "ty
                                                "link", "inserted", "deleted", "warning" };
 
 /* a line's colors as UTF-16 offsets (what both apps' strings index by): [start, end, kind, ...] */
-typedef struct { doc *d; val *lines; const yc_language *lang; yc_line_state st; int n; size_t bytes; bool cut; uint32_t *cp; yc_token *tok; } pv_ctx;
+typedef struct { doc *d; val *lines; const yc_language *lang; yc_line_state st; int n; size_t bytes; bool cut; uint32_t *cp; yc_token *tok;
+                 int max_lines; size_t max_bytes; } pv_ctx;
 #define PV_TOKENS 512
 
 static bool preview_line(const char *l, size_t len, void *u) {
     pv_ctx *c = u;
-    if (c->n == YCC_PREVIEW_LINES || c->bytes + len > YCC_PREVIEW_BYTES) { c->cut = true; return false; }
+    if (c->n == c->max_lines || c->bytes + len > c->max_bytes) { c->cut = true; return false; }
     c->n++;
     c->bytes += len + 1;
     if (len && l[len - 1] == '\r') len--;
@@ -474,6 +475,19 @@ static bool preview_line(const char *l, size_t len, void *u) {
     return true;
 }
 
+/* "kinds" and "lines" of a text colored by lang, at most max_lines and max_bytes; true when it was cut */
+static bool colored_lines(doc *d, val *o, const yc_language *lang, const char *text, size_t n, int max_lines, size_t max_bytes) {
+    val *kinds = yyjson_mut_obj_add_arr(d, o, "kinds");
+    for (int i = 0; i < YC_TOK_COUNT; i++) yyjson_mut_arr_add_str(d, kinds, TOK_NAMES[i]);
+    pv_ctx c = { d, yyjson_mut_obj_add_arr(d, o, "lines"), lang, { 0 }, 0, 0, false, malloc(sizeof(uint32_t) * YC_SYN_MAX_LINE_CHARS), malloc(sizeof(yc_token) * PV_TOKENS),
+                 max_lines, max_bytes };
+    if (!c.cp || !c.tok) abort();
+    each_line(text, n, preview_line, &c);
+    free(c.cp);
+    free(c.tok);
+    return c.cut;
+}
+
 static void view_file(doc *d, val *o, const yc_rkey *k) {
     yyjson_mut_obj_add_int(d, o, "root", k->id);
     add_str(d, o, "path", k->path);
@@ -494,14 +508,7 @@ static void view_file(doc *d, val *o, const yc_rkey *k) {
     yc_snprintf(first_line, sizeof first_line, "%.*s", (int)((first ? (size_t)(first - text) : n) < 255 ? (first ? (size_t)(first - text) : n) : 255), text);
     const yc_language *lang = yc_syn_detect_first_line(yc_basename(k->path), first_line);
     add_str(d, o, "language", lang && lang->name ? lang->name : NULL);
-    val *kinds = yyjson_mut_obj_add_arr(d, o, "kinds");
-    for (int i = 0; i < YC_TOK_COUNT; i++) yyjson_mut_arr_add_str(d, kinds, TOK_NAMES[i]);
-    pv_ctx c = { d, yyjson_mut_obj_add_arr(d, o, "lines"), lang, { 0 }, 0, 0, false, malloc(sizeof(uint32_t) * YC_SYN_MAX_LINE_CHARS), malloc(sizeof(yc_token) * PV_TOKENS) };
-    if (!c.cp || !c.tok) abort();
-    each_line(text, n, preview_line, &c);
-    free(c.cp);
-    free(c.tok);
-    yyjson_mut_obj_add_bool(d, o, "truncated", c.cut);
+    yyjson_mut_obj_add_bool(d, o, "truncated", colored_lines(d, o, lang, text, n, YCC_PREVIEW_LINES, YCC_PREVIEW_BYTES));
 }
 
 static bool change_line(const char *l, size_t len, void *u) {
@@ -753,4 +760,27 @@ uint64_t ycc_view_use(const char *key) {
         return (r->ver << 8) ^ ((uint64_t)r->state << 2) ^ ((uint64_t)(r->refreshing || r->retrying) << 1) ^ 1u;
     }
     return 0;
+}
+
+char *ycc_highlight_json(const char *lang, const char *code, size_t n, size_t *len) {
+    doc *d = yyjson_mut_doc_new(NULL);
+    if (!d) abort();
+    val *o = yyjson_mut_obj(d);
+    yyjson_mut_doc_set_root(d, o);
+    yyjson_mut_obj_add_int(d, o, "v", YCC_VIEW_FORMAT);
+    const yc_language *l = lang && *lang ? yc_syn_find(lang) : NULL;
+    if (!l && lang && *lang) {   /* a fence's word as a file's extension ("py", "ts", "sh") */
+        char name[80];
+        yc_snprintf(name, sizeof name, "x.%s", lang);
+        l = yc_syn_detect(name);
+    }
+    if (!l) l = yc_syn_plain();
+    add_str(d, o, "language", l->name);
+    yyjson_mut_obj_add_bool(d, o, "truncated", colored_lines(d, o, l, code ? code : "", code ? n : 0, YCC_SNIPPET_LINES, YCC_SNIPPET_BYTES));
+    size_t out = 0;
+    char *json = yyjson_mut_write(d, 0, &out);
+    yyjson_mut_doc_free(d);
+    if (!json) { json = yc_printf("{\"v\":%d,\"error\":\"ycc-view-unwritable\"}", YCC_VIEW_FORMAT); out = strlen(json); }
+    *len = out;
+    return json;
 }

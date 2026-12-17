@@ -1,0 +1,21 @@
+<!-- The iOS app icon (plan 17): packaging/icons/source/ycode-icon.svg's tile and glyph, full bleed and square, no
+     corners (iOS masks it) and no transparency (App Store). Rendered to Resources/Assets.xcassets/AppIcon.appiconset by
+     magick apps/ios/icon/ycode-icon-ios.svg -background '#0c0d0f' -alpha remove -alpha off -resize 1024x1024 icon-1024.png -->
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2=".7" y2="1">
+      <stop stop-color="#27282b"/><stop offset="1" stop-color="#0c0d0f"/>
+    </linearGradient>
+    <linearGradient id="silver" x1="0" y1="0" x2=".7" y2="1">
+      <stop stop-color="#fff"/><stop offset="1" stop-color="#c6c9ce"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" fill="url(#tile)"/>
+  <g transform="translate(36 36) scale(1.072)">
+    <g transform="translate(0 12) scale(1.373333)" fill="url(#silver)">
+      <path d="M91 82L148 139L215 72H245L106 211H76L133 154L76 97Z"/>
+      <path d="M73 125L105 157L73 189L58 174L75 157L58 140Z"/>
+      <path d="M165 191H224V211H165Z"/>
+    </g>
+  </g>
+</svg>

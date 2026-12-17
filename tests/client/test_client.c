@@ -365,6 +365,30 @@ static void test_res_views(void) {
     ui_res_test_reset();
 }
 
+static void test_highlight(void) {
+    size_t n = 0;
+    char *j = ycc_highlight_json("c", "int x = 1; /* a */\nreturn x;\n", 28, &n);
+    yyjson_doc *d = yyjson_read(j, n, 0);
+    yyjson_val *o = yyjson_doc_get_root(d);
+    CHECK(!strcmp(yyjson_get_str(yyjson_obj_get(o, "language")), "C") && yyjson_arr_size(yyjson_obj_get(o, "lines")) == 2);
+    CHECK(yyjson_arr_size(yyjson_obj_get(yyjson_arr_get(yyjson_obj_get(o, "lines"), 0), "k")) >= 6);   /* int, 1, the comment */
+    yyjson_doc_free(d);
+    free(j);
+    j = ycc_highlight_json("py", "def f():\n    pass\n", 18, &n);   /* the fence's word as an extension */
+    d = yyjson_read(j, n, 0);
+    CHECK(!strcmp(yyjson_get_str(yyjson_obj_get(yyjson_doc_get_root(d), "language")), "Python"));
+    yyjson_doc_free(d);
+    free(j);
+    j = ycc_highlight_json("no-such-language", "x", 1, &n);
+    d = yyjson_read(j, n, 0);
+    CHECK(d && yyjson_arr_size(yyjson_obj_get(yyjson_doc_get_root(d), "lines")) == 1);
+    yyjson_doc_free(d);
+    free(j);
+    j = ycc_highlight_json(NULL, NULL, 0, &n);
+    CHECK(j && n > 0);
+    free(j);
+}
+
 int main(int argc, char **argv) {
     (void)argc; (void)argv;
     char dir[512];
@@ -376,6 +400,7 @@ int main(int argc, char **argv) {
     test_model();
     test_term();
     test_res_views();
+    test_highlight();
     char rm[600];
     yc_snprintf(rm, sizeof rm, "rm -rf '%s'", dir);
     if (system(rm)) {}

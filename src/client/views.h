@@ -37,6 +37,8 @@
 #define YCC_FILES_FOUND 50        /* files:'s matches */
 #define YCC_INDEX_SCAN 200000     /* files: looks at this many paths of the index at most ("truncated" past them) */
 #define YCC_DIR_ENTRIES 5000      /* dir:'s entries at most; past them "more" */
+#define YCC_SNIPPET_LINES 1000    /* ycc_highlight's lines at most (a code block in a message); past them "truncated" */
+#define YCC_SNIPPET_BYTES (128u << 10)
 
 /* the key's document (malloc'd, NUL ended, *n bytes); an unknown key: {"v":1,"error":"ycc-view-unknown"} */
 char *ycc_view_build(const char *key, size_t *n);
@@ -44,6 +46,9 @@ char *ycc_view_build(const char *key, size_t *n);
  * a signature of the resource behind it (its version, state, refreshing) for one that has one, 0 for the others:
  * a different one than when it was last written means it is written again */
 uint64_t ycc_view_use(const char *key);
+/* a piece of code colored as file:'s lines are ({language, kinds, lines, truncated}); lang a fence's word ("c", "python",
+ * "ts"), NULL or unknown: plain. Pure: any thread (the app's, for a message's code block). malloc'd, *len bytes */
+char *ycc_highlight_json(const char *lang, const char *code, size_t n, size_t *len);
 /* the link's state for "app": the step and whether it gave up (client/link_npf.h's), the current environment */
 void ycc_views_link(const char *status, bool failed, const char *env);
 

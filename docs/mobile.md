@@ -264,9 +264,28 @@ C 库为此加了：`inbox` 视图（所有项目的会话分好组，`count_wai
 - `LazyVStack` 里没有高度的视图不算“出现了”：订阅挂在一个空页上时，页的数据永远不来。空页先放骨架。订阅也不能挂在 `ForEach` 上（没有元素时没有视图）。
 - `ScrollView([.vertical, .horizontal])` 的内容比屏幕小时会居中：预览要给 `minWidth` / `minHeight` 和左上对齐。
 
-### 第 5 步还没做的
+### 第 5 步后半（2026-12-17）
 
-扫码配对（AVFoundation）、附图片（相册和相机，转成 PNG 交给 `ycc_attach`）、对话里代码块的着色换成 `src/syntax`（要给 C 库加一个“给一段代码着色”的接口）、浅色和小屏（iPhone SE）、几十上百个会话的截图、内容到了淡入、许可证页、应用图标、长回答流式时的性能（每批 token 整段重排 Markdown，要换成 `StreamingMarkdownReader` 并量一下）。
+- **代码块的着色**用 `src/syntax`：C 库加了 `ycc_highlight(语言, 代码)`（纯函数，任何线程；输出和 `file:` 的行一样，最多 `YCC_SNIPPET_LINES` 1000 行、128 KB），围栏里的词先当语言名找，找不到当扩展名（`py`、`ts`、`sh`）。应用用 MarkdownView 的 `MarkdownCodeBlockStyle` 换掉它自带的代码块（带语言名和复制按钮），结果按（语言，代码）缓存最近 64 段。和文件预览、桌面是同一套颜色。
+- **流式的回答**用 MarkdownView 的 `StreamingMarkdownReader`：文字变长时只重新解析末尾；条目结束后 `finishStreaming`。条目的内容到了淡入（0.2 s）。
+- **取数据限流**：两次取变化之间至少 80 ms（流式时一秒三十多批 token，画约 12 次）；库会一直标着变了的键，中间的变化不会丢。
+- **附图片**：输入框的 ＋ 里选相册（`PhotosPicker`，最多 4 张），转成 PNG 交给 `ycc_attach`；主机给回路径（`app` 的 `attached`）以前显示成转圈，之后是附件的小块（可以去掉），发送时作为 `files` 带上；草稿也一样（`new_thread` 的 `files`）。
+- **扫码配对**：设置里“扫二维码”，AVFoundation 只认 QR，扫到 `ycode://pair/...` 或 `ycode://platform/...` 就交给库，和粘贴一样；没有相机（模拟器）时说明改用粘贴。
+- **连接状态**：没连上时收件箱顶上一条：正在连接哪台电脑、为什么没连上，或者还没选电脑。
+- **关于**：版本和开源许可证。`tools/gen-third-party-licenses.py` 也写 `apps/ios/YCode/Resources/THIRD-PARTY-LICENSES.txt`：ycode 的 `NOTICE`、C 库里编进去的部分（libuv、yyjson、Monocypher、zstd、libnpf、AnLiu、Mbed TLS、Winc），和 `Package.resolved` 里的全部 Swift 包；包的许可证原文存在 `apps/ios/licenses/`（从钉住的版本复制）。`--check` 两份一起查。
+- **图标**：`apps/ios/icon/ycode-icon-ios.svg` 是 `packaging/icons/source/ycode-icon.svg` 的图块和图形，满幅、方形、没有透明（iOS 自己加圆角，App Store 不收带透明的），渲染成 `Assets.xcassets` 的 1024 px 一张。
+- **core 的文字**：会话的标题、错误、审批的标题、条目的文字用 `coreText()`：只翻译 `\x01` 开头的（新会话在第一条消息以前的标题就是 `core-new-thread`），别的原样（agent 说的话恰好像一个 id 也不当它是）。
+
+**截图看过**：iPhone 16 Pro 深色和浅色的收件箱（63 个会话、3 个等你）、浅色的对话、iPhone SE（3 代）上的收件箱、对话、预览（审批卡的三个按钮放得下）、代码块的着色、长的流式回答。
+
+**量过**：mock agent 的 stream（约 10 s、每 30 ms 一块、最后约 2.4 KB）显示在对话页时，应用进程占一个核的 20–30%（模拟器，M 系列的 Mac），回答完后 0；加了 80 ms 的限流后约 23%，降得不多：大头在 Markdown 的排版，不在取数据。以后再压的方向：已经结束的段落单独成一个视图，只让最后一段跟着长。常驻内存约 190 MB（调试构建，模拟器）。
+
+**UI 测试**：`testDraftPermissionAnswer` 12.1 s 通过（流式组件也能被它读到）。
+
+### 第 5 步剩下的
+
+- 附图片和扫码没有自动测试（模拟器没有相机；相册要点系统的选择器）：真机时手动走一遍（第 7 步）。
+- iPad、横屏的对话页没专门做（终端可以横屏）。
 
 ## 还没做
 

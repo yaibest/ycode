@@ -113,6 +113,12 @@ mobile-theme-light = Light
 mobile-language = Language
 mobile-about = About
 mobile-licenses = Open source licenses
+mobile-scan-no-camera = The camera cannot be used here. Paste the pairing link instead.
+mobile-scan-hint = Point the camera at the QR code on your computer.
+mobile-version = Version { $v }
+mobile-link-connecting = Connecting to { $name }…
+mobile-link-down = Not connected to { $name } · { $why }
+mobile-link-none = Not connected to a computer
 
 ## The system's permission prompts (Info.plist, as InfoPlist.strings)
 mobile-plist-local-network = YCode connects to your computer on this network.

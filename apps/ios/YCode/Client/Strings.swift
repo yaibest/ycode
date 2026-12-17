@@ -54,6 +54,10 @@ enum Strings {
     }
 }
 
+/// Text from the core or a program: the core's own words ("\u{1}<id>…") translated, anything else as it came (an agent's
+/// words that happen to look like an id are not taken for one).
+func coreText(_ s: String) -> String { s.hasPrefix("\u{1}") ? Strings.core(s) : s }
+
 /// Shorthand: L("mobile-tab-threads"), L("mobile-filter-waiting", ["n": 2]).
 func L(_ id: String, _ args: [String: Any] = [:]) -> String { Strings.text(id, args) }
 

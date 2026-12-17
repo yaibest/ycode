@@ -82,7 +82,7 @@ struct RootView: View {
 /// that page of the newest thread once the inbox has come.
 @MainActor private var opened = false
 @MainActor func debugOpen() {
-    guard !opened, let what = ProcessInfo.processInfo.environment["YCODE_OPEN"] else { return }
+    guard !opened, let what = ProcessInfo.processInfo.environment["YCODE_OPEN"], !what.isEmpty else { return }
     let r = Client.shared.doc("inbox").root
     guard let t = (r["waiting"].arr + r["running"].arr + r["recent"].arr).max(by: { $0["updated"].int < $1["updated"].int }) else { return }
     opened = true

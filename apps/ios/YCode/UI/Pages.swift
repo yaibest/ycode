@@ -155,20 +155,7 @@ struct PreviewView: View {
         .uses(key)
     }
 
-    /// a line with its colors: k is [start, end, kind, ...] in UTF-16 units (views.c), as NSString counts
-    private func colored(_ l: J, _ kinds: [String]) -> AttributedString {
-        let s = l["t"].s
-        let ns = s as NSString
-        let m = NSMutableAttributedString(string: s, attributes: [.foregroundColor: UIColor(Theme.ink)])
-        let k = l["k"].arr.map(\.int)
-        var i = 0
-        while i + 2 < k.count {
-            let a = k[i], b = k[i + 1], kind = k[i + 2]
-            if a >= 0, b > a, b <= ns.length, kind < kinds.count { m.addAttribute(.foregroundColor, value: UIColor(Theme.token(kinds[kind])), range: NSRange(location: a, length: b - a)) }
-            i += 3
-        }
-        return (try? AttributedString(m, including: \.uiKit)) ?? AttributedString(s)
-    }
+    private func colored(_ l: J, _ kinds: [String]) -> AttributedString { coloredLine(l, kinds) }
 }
 
 /// The folder's terminal (SwiftTerm parses and draws; its keyboard accessory has Esc, Ctrl, Tab, the arrows).
@@ -244,6 +231,7 @@ struct TermView: UIViewRepresentable {
 struct SettingsView: View {
     @AppStorage("theme") private var theme = "dark"
     @State private var adding = false
+    @State private var scanning = false
     @State private var host = ""
     @State private var port = ""
     @State private var key = ""
@@ -269,6 +257,7 @@ struct SettingsView: View {
                     }
                     .swipeActions { Button(L("mobile-remove"), role: .destructive) { Client.shared.cmd(["op": "env_remove", "id": e["id"].s]) } }
                 }
+                Button(L("mobile-pair-scan"), systemImage: "qrcode.viewfinder") { scanning = true }
                 Button(L("mobile-pair-paste"), systemImage: "link") {
                     if let s = UIPasteboard.general.string?.trimmingCharacters(in: .whitespacesAndNewlines) {
                         Client.shared.cmd(["op": s.hasPrefix("ycode://platform/") ? "platform_add" : "pair", s.hasPrefix("ycode://platform/") ? "config" : "link": s])
@@ -281,9 +270,14 @@ struct SettingsView: View {
                     Text(L("mobile-theme-dark")).tag("dark"); Text(L("mobile-theme-light")).tag("light"); Text(L("mobile-theme-system")).tag("system")
                 }
             } header: { Tag(text: L("mobile-appearance")) }
+            Section {
+                Text(L("mobile-version", ["v": Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""])).foregroundStyle(Theme.dim)
+                NavigationLink(L("mobile-licenses")) { LicensesView() }
+            } header: { Tag(text: L("mobile-about")) }
         }
         .listStyle(.insetGrouped).scrollContentBackground(.hidden).background(Theme.bg)
         .navigationTitle(L("mobile-tab-settings"))
+        .sheet(isPresented: $scanning) { ScanSheet() }
         .sheet(isPresented: $adding) {
             NavigationStack {
                 Form {

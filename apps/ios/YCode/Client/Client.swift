@@ -83,6 +83,23 @@ import YcodeClient
         return data.withUnsafeBytes { raw in ycc_attach(c, thread, project, seq, kind, name, raw.baseAddress, data.count) }
     }
 
+    // ---- a code block's colors (src/syntax, the window's): kept for the last ones asked ----
+    private var colored: [String: J] = [:]
+    private var coloredOrder: [String] = []
+    func highlight(lang: String?, code: String) -> J {
+        let key = (lang ?? "") + "\u{0}" + code
+        if let j = colored[key] { return j }
+        var len = 0
+        let p: UnsafeMutablePointer<CChar>? = code.withCString { c in ycc_highlight(lang, c, strlen(c), &len) }
+        guard let p else { return J(nil) }
+        let j = J(try? JSONSerialization.jsonObject(with: Data(bytes: p, count: len)))
+        ycc_free(p)
+        colored[key] = j
+        coloredOrder.append(key)
+        if coloredOrder.count > 64 { colored[coloredOrder.removeFirst()] = nil }   // (the oldest go: at most 64 kept)
+        return j
+    }
+
     // ---- terminals (client/term.h): the bytes are read, not kept here ----
     func termOpen(root: Int64, idx: Int32, cols: Int32, rows: Int32) -> Bool { c.map { ycc_term_open($0, root, idx, cols, rows) } ?? false }
     func termInput(root: Int64, idx: Int32, _ bytes: [UInt8]) {
@@ -103,9 +120,22 @@ import YcodeClient
         return (Array(buf[0..<n]), exited, status)
     }
 
-    /// The library woke us: every changed key's document fetched, on the main thread.
+    /// The library woke us: every changed key's document fetched, on the main thread -- at most every 80 ms (a streamed
+    /// answer's 30 batches a second redraw ~12 times; what changed between comes in the next one, nothing is lost: the
+    /// library keeps marking the keys changed until they are fetched).
+    private var lastDrain = Date.distantPast
+    private var drainDue = false
     func drain() {
         guard let c, !draining else { return }
+        let since = Date().timeIntervalSince(lastDrain)
+        if since < 0.08 {
+            if !drainDue {
+                drainDue = true
+                DispatchQueue.main.asyncAfter(deadline: .now() + (0.08 - since)) { self.drainDue = false; self.drain() }
+            }
+            return
+        }
+        lastDrain = Date()
         draining = true
         defer { draining = false }
         var key = [CChar](repeating: 0, count: Int(YCC_KEY_MAX))

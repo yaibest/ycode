@@ -4,6 +4,7 @@
 // what is shown, not the conversation's length.
 import SwiftUI
 import MarkdownView
+import PhotosUI
 
 /// proto/msg.h's item kinds and tool states
 enum IT { static let user = 1, text = 2, thought = 3, tool = 4, plan = 5, permission = 6, error = 7, info = 8, compact = 9, steer = 10 }
@@ -21,7 +22,6 @@ struct ConversationView: View {
         let turn = t["turns"].int
         let changesKey = "changes:\(thread):\(max(turn, 1))"
         let nchanges = Client.shared.doc(changesKey).root["files"].arr.count
-        let _ = debugPrint("conversation \(thread): count \(t["count"].int) pages \(pages)")
         VStack(spacing: 0) {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 10) {
@@ -46,7 +46,7 @@ struct ConversationView: View {
                 Button { switcher = true } label: {
                     VStack(spacing: 0) {
                         HStack(spacing: 3) {
-                            Text(t["title"].str ?? L("mobile-new-thread")).font(.subheadline.weight(.semibold)).lineLimit(1)
+                            Text(threadTitle(t)).font(.subheadline.weight(.semibold)).lineLimit(1)
                             Image(systemName: "chevron.down").font(.caption2.weight(.bold)).foregroundStyle(Theme.accent)
                         }
                         HStack(spacing: 5) {
@@ -115,7 +115,6 @@ struct PageView: View {
     let page: Int
     var body: some View {
         let key = "page:\(thread):\(page)"
-        let _ = debugPrint("page view \(key)")
         let entries = Client.shared.doc(key).root["entries"].arr
         // (in a stack, not on the ForEach: with no entries yet there would be no view to use the key, and none would come)
         VStack(alignment: .leading, spacing: 10) {
@@ -147,22 +146,83 @@ struct ItemView: View {
                     HStack { Spacer(minLength: 40); Text(it["text"].s).padding(.horizontal, 12).padding(.vertical, 8)
                         .background(Theme.accent, in: RoundedRectangle(cornerRadius: 16)).foregroundStyle(Theme.onAccent) }
                 case IT.text:
-                    MarkdownView(it["text"].s).font(.body).foregroundStyle(Theme.ink).textSelection(.enabled)
+                    StreamedText(text: it["text"].s, done: it["status"].int != TS.running && it["status"].int != TS.pending)
                 case IT.thought:
                     Text(it["text"].s).font(.footnote).italic().foregroundStyle(Theme.dim).lineLimit(open ? nil : 2).onTapGesture { open.toggle() }
                 case IT.tool, IT.permission:
                     ToolRow(it: it, open: $open)
                 case IT.error:
-                    Text(L(it["text"].s)).font(.footnote).foregroundStyle(Theme.err)
+                    Text(coreText(it["text"].s)).font(.footnote).foregroundStyle(Theme.err)
                 case IT.plan:
                     PlanView(text: it["text"].s)
                 default:
-                    Text(L(it["text"].s)).font(.footnote).foregroundStyle(Theme.dim)
+                    Text(coreText(it["text"].s)).font(.footnote).foregroundStyle(Theme.dim)
                 }
             }
         }
+        .transition(.opacity)
+        .animation(.easeOut(duration: 0.2), value: it["loaded"].bool)   // (the content fades in when it comes)
         .uses(key)
     }
+}
+
+/// An answer as Markdown, parsed again only where it grows (MarkdownView's streaming source); code blocks colored by
+/// src/syntax, as the window colors them.
+struct StreamedText: View {
+    let text: String
+    let done: Bool
+    @State private var source = StreamingMarkdownSource()
+    var body: some View {
+        StreamingMarkdownReader(source) { MarkdownView($0) }
+            .markdownCodeBlockStyle(YCodeBlock())
+            .font(.body).foregroundStyle(Theme.ink).textSelection(.enabled)
+            .onAppear { source.text = text; if done { source.finishStreaming() } }
+            .onChange(of: text) { _, t in source.text = t }
+            .onChange(of: done) { _, d in if d { source.finishStreaming() } }
+    }
+}
+
+struct YCodeBlock: MarkdownCodeBlockStyle {
+    func makeBody(configuration: Configuration) -> some View { CodeBlockView(language: configuration.language, code: configuration.code) }
+}
+
+/// A code block: its language and a copy button over the lines, colored by YCode's lexers; long lines scroll sideways.
+struct CodeBlockView: View {
+    let language: String?
+    let code: String
+    var body: some View {
+        let j = Client.shared.highlight(lang: language, code: code)
+        let kinds = j["kinds"].arr.map(\.s)
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Tag(text: j["language"].str ?? language ?? "")
+                Spacer()
+                Button { UIPasteboard.general.string = code } label: { Image(systemName: "doc.on.doc").font(.caption) }
+            }
+            ScrollView(.horizontal, showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 1) {
+                    ForEach(Array(j["lines"].arr.enumerated()), id: \.offset) { _, l in Text(coloredLine(l, kinds)).font(Theme.mono).fixedSize() }
+                }
+            }
+        }
+        .padding(10)
+        .background(Theme.code, in: RoundedRectangle(cornerRadius: Theme.radius))
+    }
+}
+
+/// a line with its colors: k is [start, end, kind, ...] in UTF-16 units (client/views.c), as NSString counts
+func coloredLine(_ l: J, _ kinds: [String]) -> AttributedString {
+    let s = l["t"].s
+    let ns = s as NSString
+    let m = NSMutableAttributedString(string: s, attributes: [.foregroundColor: UIColor(Theme.ink)])
+    let k = l["k"].arr.map(\.int)
+    var i = 0
+    while i + 2 < k.count {
+        let a = k[i], b = k[i + 1], kind = k[i + 2]
+        if a >= 0, b > a, b <= ns.length, kind < kinds.count { m.addAttribute(.foregroundColor, value: UIColor(Theme.token(kinds[kind])), range: NSRange(location: a, length: b - a)) }
+        i += 3
+    }
+    return (try? AttributedString(m, including: \.uiKit)) ?? AttributedString(s)
 }
 
 /// A tool call folded to a line: its title and state; open, its input and output.
@@ -181,7 +241,7 @@ struct ToolRow: View {
                 default: Image(systemName: "checkmark.circle").foregroundStyle(Theme.dim)
                 }
                 }
-                Text(it["title"].str ?? it["text"].s).font(Theme.mono).foregroundStyle(Theme.ink).lineLimit(1)
+                Text(coreText(it["title"].str ?? it["text"].s)).font(Theme.mono).foregroundStyle(Theme.ink).lineLimit(1)
                 Spacer(minLength: 0)
             }
             if open {
@@ -204,7 +264,7 @@ struct ApprovalCard: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 Circle().fill(Theme.wait).frame(width: 8, height: 8)
-                Text(ask["title"].s).font(.subheadline.weight(.semibold)).lineLimit(2)
+                Text(coreText(ask["title"].s)).font(.subheadline.weight(.semibold)).lineLimit(2)
             }
             if let detail = ask["detail"].str, !detail.isEmpty {
                 Text(detail).font(Theme.mono).lineLimit(6).padding(8).frame(maxWidth: .infinity, alignment: .leading)
@@ -239,24 +299,44 @@ struct Composer: View {
     let configs: J
     var running = false
     var draftAgent: String? = nil
-    var onSend: ((String) -> Void)? = nil
+    var onSend: ((String, [String]) -> Void)? = nil
     var extra: AnyView? = nil
     var autofocus = false
     @State private var text = ""
     @FocusState private var focused: Bool
+    @State private var picked: [PhotosPickerItem] = []
+    @State private var picking = false
+    @State private var waiting: [Int32] = []          // pictures sent to the host, their paths not back yet (the "app" view's attached)
+    @State private var files: [String] = []           // their paths there, for the message
+    private static var nextSeq: Int32 = 1
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
+            if !files.isEmpty || !waiting.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(files, id: \.self) { f in
+                            HStack(spacing: 4) {
+                                Image(systemName: "photo").font(.caption)
+                                Text((f as NSString).lastPathComponent).font(.caption).lineLimit(1)
+                                Button { files.removeAll { $0 == f } } label: { Image(systemName: "xmark").font(.caption2) }
+                            }
+                            .padding(.horizontal, 8).padding(.vertical, 4).background(Theme.fill, in: RoundedRectangle(cornerRadius: 6))
+                        }
+                        ForEach(waiting, id: \.self) { _ in ProgressView().controlSize(.mini).padding(6).background(Theme.fill, in: RoundedRectangle(cornerRadius: 6)) }
+                    }
+                }
+            }
             TextField(L("mobile-reply"), text: $text, axis: .vertical)
                 .lineLimit(1...8)
                 .focused($focused)
                 .accessibilityIdentifier("composer")
             HStack(spacing: 6) {
                 Menu {
-                    Button(L("mobile-attach-photo"), systemImage: "photo") {}
-                    Button(L("mobile-attach-camera"), systemImage: "camera") {}
+                    Button(L("mobile-attach-photo"), systemImage: "photo") { picking = true }
                     Button(L("mobile-attach-file"), systemImage: "at") { text += "@" }
                 } label: { Image(systemName: "plus").frame(width: 28, height: 28).background(Theme.fill, in: Circle()) }
+                .accessibilityIdentifier("attach")
                 ConfigMenu(thread: thread, configs: configs, category: "model", agent: draftAgent)
                 ConfigMenu(thread: thread, configs: configs, category: "mode", agent: nil, icon: "shield")
                 if let extra { extra }
@@ -285,13 +365,38 @@ struct Composer: View {
             if let q = nav.quote { text += (text.isEmpty ? "" : " ") + "@" + q + " "; nav.quote = nil }
             if autofocus { focused = true }
         }
+        .photosPicker(isPresented: $picking, selection: $picked, maxSelectionCount: 4, matching: .images)
+        .onChange(of: picked) { _, items in
+            for item in items { Task { await attach(item) } }
+            picked = []
+        }
+        .onChange(of: Client.shared.doc("app").ver) { _, _ in
+            // a picture's path on the host has come back (EV_ATTACHED, by the seq it was sent with)
+            for a in Client.shared.doc("app").root["attached"].arr {
+                let seq = Int32(a["seq"].int)
+                guard waiting.contains(seq) else { continue }
+                waiting.removeAll { $0 == seq }
+                if let p = a["path"].str { files.append(p) }
+            }
+        }
     }
 
     private func send() {
         let s = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !s.isEmpty else { return }
-        if let onSend { onSend(s) } else { Client.shared.cmd(["op": "prompt", "thread": thread, "text": s]) }
+        if let onSend { onSend(s, files) } else { Client.shared.cmd(["op": "prompt", "thread": thread, "text": s, "files": files]) }
         text = ""
+        files = []
+    }
+
+    /// a picture from the library, as a PNG to the host (its path comes back in "app"'s attached)
+    private func attach(_ item: PhotosPickerItem) async {
+        guard let data = try? await item.loadTransferable(type: Data.self), let png = UIImage(data: data)?.pngData() else { return }
+        let seq = Composer.nextSeq
+        Composer.nextSeq += 1
+        await MainActor.run {
+            if Client.shared.attach(thread: thread, project: project, seq: seq, kind: 0, name: nil, data: png) { waiting.append(seq) }
+        }
     }
 }
 

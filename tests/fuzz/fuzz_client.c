@@ -53,6 +53,16 @@ static void check(const char *key) {
 
 int LLVMFuzzerTestOneInput(const uint8_t *d, size_t n) {
     if (!n) return 0;
+    if ((d[0] & 3) == 2 && n > 1) {   /* a code block colored: any bytes, a language from the next byte */
+        static const char *langs[] = { "c", "python", "ts", "sh", "md", "json", "rust", "html", "no-such", "" };
+        size_t len = 0;
+        char *j = ycc_highlight_json(langs[d[1] % 10], (const char *)d + 2, n - 2, &len);
+        yyjson_doc *doc = yyjson_read(j, len, 0);
+        if (!doc) abort();
+        yyjson_doc_free(doc);
+        free(j);
+        return 0;
+    }
     if (d[0] & 1) {
         ycc_op op;
         if (!ycc_cmd_parse((const char *)d + 1, n - 1, &op)) {

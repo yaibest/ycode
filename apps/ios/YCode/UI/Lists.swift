@@ -11,9 +11,7 @@ struct InboxView: View {
         let r = inbox.root
         let linked = Client.shared.doc("app").root["link"]["state"].s == "up"
         List {
-            if !linked && !inbox.present {
-                Text(L("mobile-connect-first")).foregroundStyle(Theme.dim)
-            }
+            if !linked { LinkBanner().listRowBackground(Color.clear).listRowInsets(EdgeInsets()) }
             Picker("", selection: $filter) {
                 Text(L("mobile-filter-all")).tag(0)
                 Text(L("mobile-filter-waiting", ["n": r["count_waiting"].int])).tag(1)
@@ -47,7 +45,7 @@ struct InboxView: View {
     }
 
     @ViewBuilder private func group(_ title: String, _ ts: [J]) -> some View {
-        let shown = query.isEmpty ? ts : ts.filter { $0["title"].s.localizedCaseInsensitiveContains(query) || $0["project_name"].s.localizedCaseInsensitiveContains(query) }
+        let shown = query.isEmpty ? ts : ts.filter { threadTitle($0).localizedCaseInsensitiveContains(query) || $0["project_name"].s.localizedCaseInsensitiveContains(query) }
         if !shown.isEmpty {
             Section { ForEach(shown, id: \.["id"].i64) { t in ThreadRow(t: t, showProject: true) } } header: { Tag(text: L(title)) }
         }
@@ -67,7 +65,7 @@ struct ThreadRow: View {
             HStack(alignment: .center, spacing: 10) {
                 Circle().fill(Theme.state(t) ?? .clear).frame(width: 9, height: 9)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(t["title"].str ?? L("mobile-new-thread")).font(.body).foregroundStyle(Theme.ink).lineLimit(1)
+                    Text(threadTitle(t)).font(.body).foregroundStyle(Theme.ink).lineLimit(1)
                     Text(subtitle).font(.footnote).foregroundStyle(Theme.dim).lineLimit(1)
                 }
                 Spacer(minLength: 4)
@@ -97,10 +95,10 @@ struct ThreadRow: View {
         var parts: [String] = []
         if showProject, let p = t["project_name"].str { parts.append(p) }
         parts.append(t["agent"].s)
-        if let a = t["ask"]["title"].str { parts.append(a) } else if let e = t["error"].str { parts.append(L(e)) }
+        if let a = t["ask"]["title"].str { parts.append(coreText(a)) } else if let e = t["error"].str { parts.append(coreText(e)) }
         return parts.joined(separator: " · ")
     }
-    private var when: String { t["status"].s == "running" ? L("mobile-status-running") : ago(t["updated"].int) }
+    private var when: String { t["status"].s == "running" && t["ask"].isNull ? L("mobile-status-running") : ago(t["updated"].int) }
     private var badge: (String, Color)? {
         if !t["ask"].isNull { return (L("mobile-status-waiting"), Theme.wait) }
         if t["status"].s == "error" { return (L("mobile-status-error"), Theme.err) }
@@ -192,3 +190,27 @@ struct ProjectThreadsView: View {
         .uses(key)
     }
 }
+
+/// How the link is when it is not up: connecting to which computer, or why not; none chosen: say so.
+struct LinkBanner: View {
+    var body: some View {
+        let app = Client.shared.doc("app").root
+        let envs = Client.shared.doc("envs").root
+        let name = envs["envs"].arr.first { $0["id"].s == envs["current"].s }?["name"].s ?? ""
+        let link = app["link"]
+        let text = envs["current"].s.isEmpty ? L("mobile-link-none")
+            : link["failed"].bool ? L("mobile-link-down", ["name": name, "why": L(link["status"].s)]) : L("mobile-link-connecting", ["name": name])
+        HStack(spacing: 8) {
+            if !envs["current"].s.isEmpty && !link["failed"].bool { ProgressView().controlSize(.mini) }
+            else { Image(systemName: "bolt.horizontal.circle").foregroundStyle(link["failed"].bool ? Theme.err : Theme.dim) }
+            Text(text).font(.footnote).foregroundStyle(Theme.dim)
+            Spacer()
+        }
+        .padding(.horizontal, 12).padding(.vertical, 8)
+        .background(Theme.fill, in: RoundedRectangle(cornerRadius: Theme.radius))
+        .uses("envs")
+    }
+}
+
+/// A thread's title: the core's id for one with no first message yet ("\u{1}core-new-thread") in this language.
+func threadTitle(_ t: J) -> String { t["title"].str.map(coreText) ?? L("mobile-new-thread") }

@@ -80,6 +80,11 @@ bool ycc_term_close(ycc *c, int64_t root, int idx);   /* the shell ends */
 /* the bytes not taken yet, at most cap; *exited the shell has ended (*status its exit status). Returns how many */
 size_t ycc_term_read(ycc *c, int64_t root, int idx, char *out, size_t cap, bool *exited, int *status);
 
+/* A piece of code colored by YCode's own lexers (the same colors as the window's and as the "file:" view), for a
+ * message's code block: {"language", "kinds": [names], "lines": [{"t": text, "k": [start, end, kind, ...]}], "truncated"}
+ * with UTF-16 offsets. lang is the fence's word; NULL or unknown: plain text. Needs no ycc (any thread); ycc_free it */
+char *ycc_highlight(const char *lang, const char *code, size_t len, size_t *out_len);
+
 #ifdef __cplusplus
 }
 #endif

@@ -109,6 +109,12 @@ mobile-theme-light = 浅色
 mobile-language = 语言
 mobile-about = 关于
 mobile-licenses = 开源许可证
+mobile-scan-no-camera = 这里用不了相机。改用粘贴配对链接。
+mobile-scan-hint = 把相机对准电脑上的二维码。
+mobile-version = 版本 { $v }
+mobile-link-connecting = 正在连接 { $name }…
+mobile-link-down = 没有连上 { $name } · { $why }
+mobile-link-none = 没有连接电脑
 
 ## 系统的权限提示（Info.plist，生成 InfoPlist.strings）
 mobile-plist-local-network = YCode 要在这个网络上连接你的电脑。
