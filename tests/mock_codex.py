@@ -245,7 +245,7 @@ for line in sys.stdin:
         if os.environ.get("YCODE_DATA_DIR"):   # the model it was asked to use (a provider's)
             with open(os.path.join(os.environ["YCODE_DATA_DIR"], "mock-codex-starts"), "a") as f:
                 f.write("model=" + str((msg.get("params") or {}).get("model")) +   # J59: the mode it was given, and a resume
-                        " approval=" + str((msg.get("params") or {}).get("approvalPolicy")) + (" resume" if method == "thread/resume" else "") + "\n")
+                        " approval=" + str((msg.get("params") or {}).get("approvalPolicy")) + " sandbox=" + str((msg.get("params") or {}).get("sandbox")) + (" resume" if method == "thread/resume" else "") + "\n")
         if method == "thread/start" and os.path.exists(NAME_FILE): os.remove(NAME_FILE)   # a new thread has no name
         name = open(NAME_FILE, encoding="utf-8").read() if method == "thread/resume" and os.path.exists(NAME_FILE) else None
         send({"id": rid, "result": {"thread": {"id": MAIN, "name": name}, "model": (msg.get("params") or {}).get("model") or "mock-codex", "reasoningEffort": "low",

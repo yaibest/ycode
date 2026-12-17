@@ -31,7 +31,8 @@ typedef struct {
     yc_files *pending_files;
     char *turn_id;            /* the running turn */
     char *mode, *model;
-    char *effort, *tier;      /* chosen in ycode, NULL the model's default; tier "default" is standard speed */
+    int mode_sent;            /* the preset (MODES) codex has: thread/start's, then the last turn/start's sandboxPolicy */
+    char *effort, *tier;     /* chosen in ycode, NULL the model's default; tier "default" is standard speed */
     char *effort_now, *tier_now;   /* in effect when the thread opened (thread/start, resume): shown until one is chosen */
     struct { char *id, *what; } run[YC_BG_TASKS];   /* commands running: those left when the turn ends are background ones */
     int nrun;
@@ -99,18 +100,30 @@ static void limits_take(yc_thread *t, yyjson_val *rl, bool sparse) {
     free(json);
 }
 
-/* modes map to codex's approval policy; the sandbox stays workspace-write */
-static const char *MODES[][3] = {
-    { "untrusted", YC_T("core-mode-ask"), "untrusted" },
-    { "on-request", YC_T("core-mode-agent"), "on-request" },
-    { "never", YC_T("core-mode-full-auto"), "never" },
+/* the modes are codex's own permission presets (its /permissions: Read Only, Default, Full Access; checked with 0.178),
+ * each a sandbox and an approval policy together, as codex pairs them: never one of our own (the sandbox and approval
+ * policy apart would make combinations codex does not offer: workspace-write with "never" blocks and never asks).
+ * The value is the preset's sandbox mode; [3] its sandboxPolicy type for turn/start */
+static const char *MODES[][4] = {
+    { "read-only", YC_T("core-mode-read-only"), "on-request", "readOnly" },
+    { "workspace-write", YC_T("core-mode-agent"), "on-request", "workspaceWrite" },
+    { "danger-full-access", YC_T("core-mode-full-access"), "never", "dangerFullAccess" },
 };
+#define MODE_DEFAULT 1   /* codex's default preset */
 
-static const char *approval_policy(cx_sess *s) {
-    for (size_t i = 0; i < sizeof MODES / sizeof MODES[0]; i++)
-        if (s->mode && !strcmp(s->mode, MODES[i][0])) return MODES[i][2];
-    return "on-request";
+/* a mode's preset; the values before 2026-12-17 (an approval policy alone, the sandbox workspace-write) kept in
+ * threads, choices remembered and bots' limits: read as the preset they were nearest to ("never", "full auto",
+ * as full access: what it was chosen for) */
+static int mode_index(const char *v) {
+    if (!v) return MODE_DEFAULT;
+    for (int i = 0; i < (int)(sizeof MODES / sizeof MODES[0]); i++) if (!strcmp(v, MODES[i][0])) return i;
+    if (!strcmp(v, "untrusted")) return 0;
+    if (!strcmp(v, "never")) return 2;
+    return MODE_DEFAULT;
 }
+
+static const char *approval_policy(cx_sess *s) { return MODES[mode_index(s->mode)][2]; }
+static const char *sandbox_mode(cx_sess *s) { return MODES[mode_index(s->mode)][0]; }
 
 /* the options as a session with these choices would report them (NULL: not chosen; the model's defaults then): a
  * session's, and the catalog's for a draft (catalog.c). malloc'd JSON */
@@ -122,7 +135,7 @@ char *yc_codex_options(const char *models_json, const char *mode, const char *mo
     yyjson_mut_obj_add_str(d, mo, "name", YC_T("core-approvals"));
     yyjson_mut_obj_add_str(d, mo, "category", "mode");
     yyjson_mut_obj_add_str(d, mo, "type", "select");
-    yyjson_mut_obj_add_strcpy(d, mo, "currentValue", mode ? mode : "on-request");
+    yyjson_mut_obj_add_str(d, mo, "currentValue", MODES[mode_index(mode)][0]);
     yyjson_mut_val *mopts = yyjson_mut_arr(d);
     for (size_t i = 0; i < sizeof MODES / sizeof MODES[0]; i++) {
         yyjson_mut_val *o = yyjson_mut_obj(d);
@@ -300,6 +313,15 @@ static void send_turn(yc_thread *t, const char *text, const yc_files *files) {
     yc_buf_free(&body);
     yyjson_mut_obj_add_val(d, p, "input", input);
     yyjson_mut_obj_add_str(d, p, "approvalPolicy", approval_policy(s));
+    /* a mode chosen since the thread opened: its sandbox too (only then: the one the thread opened with keeps what
+     * the user's config.toml adds to it, sandbox_workspace_write's network_access, writable_roots) */
+    int mi = mode_index(s->mode);
+    if (mi != s->mode_sent) {
+        yyjson_mut_val *sp = yyjson_mut_obj(d);
+        yyjson_mut_obj_add_str(d, sp, "type", MODES[mi][3]);
+        yyjson_mut_obj_add_val(d, p, "sandboxPolicy", sp);
+        s->mode_sent = mi;
+    }
     if (s->model) yyjson_mut_obj_add_strcpy(d, p, "model", s->model);
     if (s->effort) yyjson_mut_obj_add_strcpy(d, p, "effort", s->effort);   /* this turn and the next ones */
     if (s->tier) yyjson_mut_obj_add_strcpy(d, p, "serviceTier", s->tier);
@@ -321,8 +343,9 @@ static void open_thread(yc_thread *t) {
     yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
     yyjson_mut_val *p = yyjson_mut_obj(d);
     yyjson_mut_obj_add_strcpy(d, p, "cwd", yc_thread_cwd(t));
-    yyjson_mut_obj_add_str(d, p, "sandbox", "workspace-write");
+    yyjson_mut_obj_add_str(d, p, "sandbox", sandbox_mode(s));
     yyjson_mut_obj_add_str(d, p, "approvalPolicy", approval_policy(s));
+    s->mode_sent = mode_index(s->mode);
     if (t->session) yyjson_mut_obj_add_strcpy(d, p, "threadId", t->session);
     /* the model chosen (a draft's, a provider's): the thread opens on it, else on the user's codex default, which a
      * provider's API may not have (the answer's model would then be taken for the one to use) */

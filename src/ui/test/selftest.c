@@ -2781,10 +2781,10 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                     if (M.threads[i]->project == bp && M.threads[i]->title && strstr(M.threads[i]->title, "Own agent")) t = M.threads[i];
                 if (!STILL_WAITING(!t || !t->agent, at, 20)) {
                     auto_agent = !strcmp(t->agent, "mock") && t->role && !strcmp(t->role, rid);
-                    /* 12-13: its unattended mode (its agent, mock Codex, now: "never", in its sandbox) for an automation's run */
+                    /* 12-13: its unattended mode (its agent, mock Codex, now: "danger-full-access", codex's Full Access) for an automation's run */
                     yc_msg *m = yc_msg_new(CMD_BOT_LIMITS);
                     m->ver = (uint64_t)bid;
-                    m->s1 = yc_strdup("{\"mode\":\"never\"}");
+                    m->s1 = yc_strdup("{\"mode\":\"danger-full-access\"}");
                     yc_core_send(m);
                     char *j = yc_printf("{\"bot\":%lld,\"name\":\"Unattended\",\"schedule\":\"0 3 * * *\",\"runs_in\":0,\"prompt\":\"quick while away\"}", (long long)bid);
                     m = yc_msg_new(CMD_AUTOMATION_SET);
@@ -2808,7 +2808,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                     if (M.threads[i]->project == bp && M.threads[i]->title && strstr(M.threads[i]->title, "Unattended")) t = M.threads[i];
                 if (t && M.selected != t->id) ui_select_thread(t->id);
                 const ui_config *mc = t ? ui_test_config(t, "mode") : NULL;
-                if (!STILL_WAITING(!mc || !mc->current || strcmp(mc->current, "never"), at, 25)) { un_mode = 1; phase = 20; }
+                if (!STILL_WAITING(!mc || !mc->current || strcmp(mc->current, "danger-full-access"), at, 25)) { un_mode = 1; phase = 20; }
             } else {
                 ui_pref_set(PREF_LAYOUT, LAYOUT_IDE);
                 fprintf(stderr, "selftest: botwork bench=%d swapped=%d readonly=%d between=%d during=%d marked=%d kept_bot=%d followed=%d stayed=%d auto_agent=%d un_mode=%d\n",
@@ -10184,7 +10184,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                     m->project = n ? n->project : 0;
                     m->s1 = yc_strdup("mock-codex");
                     m->s2 = yc_strdup("hello");
-                    m->s4 = yc_strdup("{\"mode\":\"untrusted\"}");
+                    m->s4 = yc_strdup("{\"mode\":\"read-only\"}");
                     yc_core_send(m);
                     at = yc_now(); phase = 2; break;
                 }
@@ -10235,7 +10235,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 lost = lines >= 2 && fresh_good >= 1 && good == lines;
                 yc_snprintf(path, sizeof path, "%s/mock-codex-starts", data);
                 log = yc_fs_read(path, 1 << 16, &n);
-                codex = log && strstr(log, "approval=untrusted resume") && !strstr(log, "approval=on-request");
+                codex = log && strstr(log, "sandbox=read-only resume") && !strstr(log, "sandbox=workspace-write");
                 free(log);
                 if (!claude || !lost || !codex) fprintf(stderr, "selftest: keepopts starts: claude lines=%d good=%d resumed=%d fresh=%d codex=%d\n", lines, good, resumed_good, fresh_good, codex);
                 yc_snprintf(path, sizeof path, "%s/mock-acp-slowcfg", data);   /* ACP: two options asked, answered late */

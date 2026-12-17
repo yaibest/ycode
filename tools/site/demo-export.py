@@ -70,7 +70,7 @@ def demo_ui_state(db, at):
         if not k.startswith('cmds:'):
             for o in v:
                 if o.get('category') == 'mode':
-                    o['currentValue'] = next((x['value'] for x in o.get('options', []) if x.get('value') in ('default', 'on-request')), o.get('currentValue'))
+                    o['currentValue'] = next((x['value'] for x in o.get('options', []) if x.get('value') in ('default', 'workspace-write', 'on-request')), o.get('currentValue'))
         keep[k] = v
     out.append(('agent_options', json.dumps(keep, ensure_ascii=False)))
     out.append(('agent_prefs', json.dumps({'agents': {'claude-code': {'model': 'default', 'mode': 'default'}}, 'agent': 'claude-code'})))
@@ -224,7 +224,7 @@ def main():
         c.execute('update items set text=?, title=?, input=?, output=?, detail=? where rowid=?', (*new, rowid))
 
     # each thread's permission mode back to its agent's default: a picture of "full access" is not what to show
-    MODE_DEFAULT = {'claude-code': 'default', 'codex-cli': 'on-request'}
+    MODE_DEFAULT = {'claude-code': 'default', 'codex-cli': 'workspace-write'}
     for tid, agent, want, now in c.execute('select id, agent_id, want_config, config_now from threads').fetchall():
         new = []
         for v in (want, now):

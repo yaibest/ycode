@@ -92,8 +92,8 @@ int yc_mode_rank(const char *v) {
     static const struct { const char *name; int rank; } R[] = {
         { "plan", 0 }, { "read-only", 0 },
         { "default", 1 }, { "untrusted", 1 }, { "ask", 1 },
-        { "acceptEdits", 2 }, { "on-request", 2 }, { "auto-edit", 2 }, { "agent", 2 },
-        { "never", 3 }, { "bypassPermissions", 3 }, { "full-auto", 3 }, { "auto", 3 }, { "yolo", 3 }, { "dontAsk", 3 },
+        { "acceptEdits", 2 }, { "on-request", 2 }, { "workspace-write", 2 }, { "auto-edit", 2 }, { "agent", 2 },
+        { "never", 3 }, { "danger-full-access", 3 }, { "bypassPermissions", 3 }, { "full-auto", 3 }, { "auto", 3 }, { "yolo", 3 }, { "dontAsk", 3 },
     };
     for (size_t i = 0; v && i < sizeof R / sizeof R[0]; i++) if (!strcmp(R[i].name, v)) return R[i].rank;
     return -1;
