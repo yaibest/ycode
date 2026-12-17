@@ -349,6 +349,32 @@ static const char *project_name(int64_t id) {
     return NULL;
 }
 
+/* archived, or put off till later (the core clears snooze_until when the time comes): out of the projects' groups */
+static bool put_away(const cm_thread *t) { return t->archived || t->snooze_until > 0; }
+
+/* marked:archived / marked:later, the window's two groups at the list's bottom: every project's, newest first, at most
+ * YCC_THREADS_LISTED ("more": how many past that) */
+static void view_marked(doc *d, val *o, bool archived) {
+    ready = cmodel_project_count() > 0;
+    int n = cmodel_thread_count(), k = 0;
+    const cm_thread **ts = malloc((size_t)(n ? n : 1) * sizeof *ts);
+    if (!ts) abort();
+    for (int i = 0; i < n; i++) {
+        const cm_thread *t = cmodel_thread_at(i);
+        if (!t->parent && (archived ? t->archived : !t->archived && t->snooze_until > 0)) ts[k++] = t;
+    }
+    yc_qsort(ts, (size_t)k, sizeof *ts, by_updated);
+    val *arr = yyjson_mut_obj_add_arr(d, o, "threads");
+    int shown = k < YCC_THREADS_LISTED ? k : YCC_THREADS_LISTED;
+    for (int i = 0; i < shown; i++) {
+        val *x = yyjson_mut_arr_add_obj(d, arr);
+        thread_fields(d, x, ts[i]);
+        add_str(d, x, "project_name", project_name(ts[i]->project));
+    }
+    yyjson_mut_obj_add_int(d, o, "more", k - shown);
+    free(ts);
+}
+
 static bool waits(const cm_thread *t) { return t->pending > 0 || t->ask_seq > 0; }
 static bool runs(const cm_thread *t) {   /* (the window's row_running: its turn, or its background tasks and sub-agents) */
     if (t->status == TH_RUNNING || t->status == TH_STARTING) return true;
@@ -393,7 +419,7 @@ static void view_inbox(doc *d, val *o) {
     for (int j = 0; j < 4; j++) g[j] = yyjson_mut_obj_add_arr(d, o, names[j]);
     for (int i = 0; i < k; i++) {
         const cm_thread *t = ts[i];
-        int w = waits(t) ? 0 : t->status == TH_ERROR ? 1 : runs(t) ? 2 : t->unseen && !t->archived ? 3 : -1;
+        int w = waits(t) ? 0 : t->status == TH_ERROR ? 1 : runs(t) ? 2 : t->unseen && !put_away(t) ? 3 : -1;
         if (w < 0) continue;
         count[w]++;
         if (listed[w] == YCC_INBOX_GROUP) continue;
@@ -406,10 +432,12 @@ static void view_inbox(doc *d, val *o) {
     for (int j = 0; j < 4; j++) yyjson_mut_obj_add_int(d, o, counts[j], count[j]);
     /* the projects' groups: the newest of each (pinned first) */
     yc_qsort(ts, (size_t)k, sizeof *ts, by_pinned_updated);
-    int threads = 0;
+    int threads = 0, archived = 0, later = 0;
     for (int i = 0; i < k; i++) {
         const cm_thread *t = ts[i];
-        if (t->archived) continue;
+        if (t->archived) archived++;
+        else if (t->snooze_until > 0) later++;
+        if (put_away(t)) continue;
         cm_project key = { .id = t->project };
         inbox_project probe = { &key, 0, 0, NULL };
         inbox_project *ip = np ? bsearch(&probe, ps, (size_t)np, sizeof *ps, by_project_id) : NULL;
@@ -443,6 +471,8 @@ static void view_inbox(doc *d, val *o) {
     }
     yyjson_mut_obj_add_int(d, o, "count_projects", np);
     yyjson_mut_obj_add_int(d, o, "count_threads", threads);
+    yyjson_mut_obj_add_int(d, o, "count_archived", archived);   /* (their lists: marked:archived, marked:later) */
+    yyjson_mut_obj_add_int(d, o, "count_later", later);
     free(order);
     free(ps);
     free(ts);
@@ -1060,6 +1090,7 @@ char *ycc_view_build(const char *key, size_t *n) {
     else if (!strcmp(key, "agents")) { ready = cmodel_app()->agents != NULL; add_json(d, o, "agents", cmodel_app()->agents); }
     else if (!strcmp(key, "inbox")) view_inbox(d, o);
     else if (key_nums(key, "threads", 1, &a, &b)) view_threads(d, o, a);
+    else if (!strcmp(key, "marked:archived") || !strcmp(key, "marked:later")) view_marked(d, o, key[7] == 'a');
     else if (key_nums(key, "thread", 1, &a, &b)) view_thread(d, o, a);
     else if (key_nums(key, "page", 2, &a, &b)) view_page(d, o, a, b);
     else if (key_nums(key, "rows", 2, &a, &b)) view_rows(d, o, a, b);

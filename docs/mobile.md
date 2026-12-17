@@ -378,6 +378,7 @@ C 库为此加了：`inbox` 视图（所有项目的会话分好组，`count_wai
 - **A2 断线时**：会话页顶上一条“没有连上电脑”（`offline-bar`），输入框照样能写，发送、审批、提问卡片变灰（连上才发：断线时 C 库会丢掉命令）。UI 测试 `testOffline`（直连一个不存在的端口）。
 - **A3 没发出的字**（`Client/Drafts.swift`）：按电脑和会话存（新会话按项目），离开页面、应用被系统结束后回来还在；上限照窗口（64 条、合计 128 KB，最久没写的先丢），存在应用的 defaults（R5：未保存的东西归客户端）。UI 测试 `testUnsentKept`。
 - **A4 直连密钥进 Keychain**：`ycc_options` 加两个回调 `secret_put` / `secret_get`（`include/ycode_client.h`），C 库存目录时把直连路由的 64 位十六进制密钥交给回调（名字 `ycode.env.<id>`），文件里写成 `direct:<主机>:<端口>:@secret`；读的时候经回调取回，取不到（换了手机恢复备份）这台电脑就不列出，要重新配对；删电脑时一并删密钥；以前写进文件的在打开时就挪走；回调说存不进时照旧留在文件里，不丢。iOS 的 `Client/Keychain.swift`：通用密码，`AfterFirstUnlockThisDeviceOnly`（后台唤醒时读得到，不进备份和 iCloud）。模拟器的构建改成本地签名（`CODE_SIGN_IDENTITY "-"`），不签名时模拟器的 Keychain 一律拒绝（那时走“留在文件里”）。libnpf 的设备身份还在它的 `data_dir`（文件保护、不进备份），要放进 Keychain 得给 libnpf 加存储钩子，先不做。测试：`ycode_client_unit` 的 `test_secrets`（假的 Keychain：挪走、读回、删除、丢了就不列出）。
+- **A5 已归档、稍后处理**：和窗口的会话列表一样，项目组和“待验收”里不放归档的和稍后处理的（`snooze_until` 不为 0，core 到时清掉），首页底部各一行“稍后处理 N”“已归档 N”（收件箱的 `count_later`、`count_archived`），点开是 sheet 里的列表（新视图 `marked:archived` / `marked:later`：所有项目的，最新的在前，最多 `YCC_THREADS_LISTED`），列表空了显示“这里没有会话”。行的左滑和长按菜单按状态换成“取消归档”“放回列表”。UI 测试 `testPutAway`，单元测试在 `test_model`。
 
 ## 还没做
 

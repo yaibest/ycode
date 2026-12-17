@@ -318,6 +318,37 @@ final class YCodeUITests: XCTestCase {
         composer.typeText(XCUIKeyboardKey.delete.rawValue)
     }
 
+    /// Archived and put off: out of the projects' groups, one row each at the home page's bottom, its list in a sheet,
+    /// and back from there.
+    func testPutAway() throws {
+        guard ProcessInfo.processInfo.environment["YCODE_SHOTS"] == nil else { throw XCTSkip("device shots run") }
+        let app = launch(open: "")
+        let row = app.buttons.matching(identifier: "thread-row").firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 20), "a thread on the home page")
+        let title = row.label
+        row.press(forDuration: 1.0)
+        let archive = app.buttons["归档"].exists ? app.buttons["归档"] : app.buttons["Archive"]
+        XCTAssertTrue(archive.waitForExistence(timeout: 5), "the row's menu")
+        archive.tap()
+        let marked = app.buttons["marked-archived"]
+        for _ in 0..<6 where !(marked.exists && marked.isHittable) { app.swipeUp(); sleep(1) }
+        XCTAssertTrue(marked.exists, "the archived row at the bottom")
+        shot(app, "putaway-home")
+        marked.tap()
+        let inSheet = app.buttons.matching(NSPredicate(format: "identifier == 'thread-row' AND label == %@", title)).firstMatch
+        XCTAssertTrue(inSheet.waitForExistence(timeout: 10), "the archived thread in its list")
+        shot(app, "putaway-sheet")
+        inSheet.press(forDuration: 1.0)
+        let back = app.buttons["取消归档"].exists ? app.buttons["取消归档"] : app.buttons["Unarchive"]
+        XCTAssertTrue(back.waitForExistence(timeout: 5), "unarchive in its menu")
+        back.tap()
+        sleep(2)
+        shot(app, "putaway-back")
+        (app.buttons["关闭"].exists ? app.buttons["关闭"] : app.buttons["Close"]).tap()
+        sleep(1)
+        XCTAssertFalse(marked.exists, "nothing archived: no row at the bottom")
+    }
+
     func testDraftPermissionAnswer() throws {
         guard ProcessInfo.processInfo.environment["YCODE_SHOTS"] == nil else { throw XCTSkip("device shots run") }
         let app = launch(open: "draft")

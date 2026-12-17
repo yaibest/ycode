@@ -265,6 +265,26 @@ static void test_model(void) {
     CHECK(ip && yyjson_get_int(yyjson_obj_get(ip, "id")) == 1 && yyjson_get_int(yyjson_obj_get(ip, "count")) == 3);
     CHECK(yyjson_arr_size(yyjson_obj_get(ip, "threads")) == 3 && yyjson_get_int(yyjson_obj_get(ib, "count_threads")) == 3);
     yyjson_doc_free(d);
+    /* archived and put off: out of the project's group, counted, in their own lists; back when unmarked */
+    m = ev(EV_MARKS); m->thread = 11; m->i2 = 1; apply(m);
+    m = ev(EV_MARKS); m->thread = 13; m->ver = 4102444800; apply(m);
+    CHECK(cmodel_is_dirty("marked:archived") && cmodel_is_dirty("marked:later"));
+    d = view("inbox");
+    ib = yyjson_doc_get_root(d);
+    CHECK(yyjson_get_int(yyjson_obj_get(ib, "count_threads")) == 1 && yyjson_get_int(yyjson_obj_get(ib, "count_archived")) == 1
+          && yyjson_get_int(yyjson_obj_get(ib, "count_later")) == 1);
+    yyjson_doc_free(d);
+    d = view("marked:archived");
+    ts = yyjson_obj_get(yyjson_doc_get_root(d), "threads");
+    CHECK(yyjson_arr_size(ts) == 1 && yyjson_get_int(yyjson_obj_get(yyjson_arr_get(ts, 0), "id")) == 11
+          && !strcmp(yyjson_get_str(yyjson_obj_get(yyjson_arr_get(ts, 0), "project_name")), "demo"));
+    yyjson_doc_free(d);
+    d = view("marked:later");
+    ts = yyjson_obj_get(yyjson_doc_get_root(d), "threads");
+    CHECK(yyjson_arr_size(ts) == 1 && yyjson_get_int(yyjson_obj_get(yyjson_arr_get(ts, 0), "id")) == 13);
+    yyjson_doc_free(d);
+    m = ev(EV_MARKS); m->thread = 11; apply(m);
+    m = ev(EV_MARKS); m->thread = 13; apply(m);
     /* the index of thread 12 (as res would hand it in), then an item streamed into it */
     yc_buf idx = { 0 };
     yc_index_entry e1 = { .seq = 1, .kind = IT_USER, .ver = 1, .text_len = 2 }, e2 = { .seq = 2, .kind = IT_TEXT, .ver = 2 };

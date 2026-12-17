@@ -14,6 +14,12 @@ struct InboxView: View {
         ("review", "mobile-group-review", "checkmark.seal.fill", Theme.rev, false),
     ]
 
+    /// archived, put off till later: out of the projects' groups, each one row at the bottom opening its list
+    private static let putAway: [(key: String, title: String, icon: String)] = [
+        ("later", "mobile-group-later", "clock"),
+        ("archived", "mobile-group-archived", "archivebox"),
+    ]
+
     var body: some View {
         let r = Client.shared.doc("inbox").root
         let linked = Client.shared.doc("app").root["link"]["state"].s == "up"
@@ -56,6 +62,18 @@ struct InboxView: View {
                 }
                 
             }
+            if r["count_archived"].int + r["count_later"].int > 0 {
+                Section {
+                    ForEach(Self.putAway, id: \.key) { g in
+                        if r["count_" + g.key].int > 0 {
+                            Button { sheet = .marked(g.key) } label: {
+                                GroupTitle(title: L(g.title), icon: g.icon, color: Theme.dim, count: r["count_" + g.key].int, live: false)
+                            }
+                            .accessibilityIdentifier("marked-" + g.key)
+                        }
+                    }
+                }
+            }
         }
         .listStyle(.insetGrouped)
         .navigationTitle(L("mobile-tab-home"))
@@ -71,6 +89,8 @@ struct InboxView: View {
             case .group(let key):
                 let g = Self.groups.first { $0.key == key }!
                 GroupThreadsSheet(key: key, title: L(g.title)).environment(nav)
+            case .marked(let key):
+                GroupThreadsSheet(doc: "marked:" + key, key: "threads", title: L(Self.putAway.first { $0.key == key }!.title)).environment(nav)
             }
         }
         .uses("projects", "agents", "envs")
@@ -84,27 +104,31 @@ struct InboxView: View {
 }
 
 enum HomeSheet: Identifiable, Hashable {
-    case project(Int64), group(String)
-    var id: String { switch self { case .project(let p): "p\(p)"; case .group(let g): "g" + g } }
+    case project(Int64), group(String), marked(String)
+    var id: String { switch self { case .project(let p): "p\(p)"; case .group(let g): "g" + g; case .marked(let m): "m" + m } }
 }
 
-/// One of the four groups whole (as the inbox lists it: its newest 50), over the home page.
+/// One of the four groups whole (as the inbox lists it: its newest 50), or the archived / later list (its own view),
+/// over the home page.
 struct GroupThreadsSheet: View {
     @Environment(\.dismiss) private var dismiss
+    var doc = "inbox"
     let key: String, title: String
     var body: some View {
-        let ts = Client.shared.doc("inbox").root[key].arr
+        let ts = Client.shared.doc(doc).root[key].arr
         NavigationStack {
             List {
                 ForEach(ts, id: \.["id"].i64) { t in ThreadRow(t: t, showProject: true, picked: { dismiss() }) }
             }
             .listStyle(.insetGrouped)
+            .overlay { if ts.isEmpty && Client.shared.doc(doc).present { ContentUnavailableView(L("mobile-group-empty"), systemImage: "tray") } }
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button(L("mobile-close")) { dismiss() } } }
         }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
+        .uses(doc)
     }
 }
 
@@ -255,18 +279,25 @@ struct ThreadRow: View {
             }
         }
         
+        .accessibilityIdentifier("thread-row")
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             if !t["ask"].isNull, let allow = option(kind: "allow") {
                 Button(L("mobile-deny"), role: .destructive) { answer(option(kind: "reject")) }
                 Button(L("mobile-allow")) { answer(allow) }.tint(Theme.rev)
+            } else if t["archived"].bool {
+                Button(L("mobile-unarchive")) { mark("archive", 0) }.tint(Theme.fill2)
+            } else if t["snooze_until"].int > 0 {
+                Button(L("mobile-unsnooze")) { mark("snooze", 0) }.tint(Theme.fill2)
             } else {
                 Button(L("mobile-archive")) { mark("archive", 1) }.tint(Theme.fill2)
             }
         }
         .contextMenu {
             Button(t["pinned"].bool ? L("mobile-unpin") : L("mobile-pin"), systemImage: "pin") { mark("pin", t["pinned"].bool ? 0 : 1) }
-            Button(L("mobile-snooze"), systemImage: "clock") { mark("snooze", Int(Date().timeIntervalSince1970) + 3 * 3600) }
-            Button(L("mobile-archive"), systemImage: "archivebox") { mark("archive", 1) }
+            if t["snooze_until"].int > 0 { Button(L("mobile-unsnooze"), systemImage: "clock.arrow.circlepath") { mark("snooze", 0) } }
+            else { Button(L("mobile-snooze"), systemImage: "clock") { mark("snooze", Int(Date().timeIntervalSince1970) + 3 * 3600) } }
+            if t["archived"].bool { Button(L("mobile-unarchive"), systemImage: "tray.and.arrow.up") { mark("archive", 0) } }
+            else { Button(L("mobile-archive"), systemImage: "archivebox") { mark("archive", 1) } }
         }
     }
 
@@ -374,7 +405,7 @@ struct ProjectThreadsList: View {
     @State private var query = ""
     var body: some View {
         let key = "threads:\(project)"
-        let ts = Client.shared.doc(key).root["threads"].arr.filter { !$0["archived"].bool }
+        let ts = Client.shared.doc(key).root["threads"].arr.filter { !$0["archived"].bool && $0["snooze_until"].int == 0 }   // (the put-away in their own lists)
         let shown = query.isEmpty ? ts : ts.filter { threadTitle($0).localizedCaseInsensitiveContains(query) }
         let name = Client.shared.doc("projects").root["projects"].arr.first { $0["id"].i64 == project }?["name"].s ?? ""
         List {

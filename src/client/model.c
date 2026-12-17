@@ -154,6 +154,7 @@ static void dirty_thread(const cm_thread *t) {
     dirtyf("thread:%lld", (long long)t->id, 0);
     dirtyf("threads:%lld", (long long)t->project, 0);
     cmodel_dirty("inbox");
+    cmodel_dirty("marked:*");
 }
 
 static void loaded_count(void) {
