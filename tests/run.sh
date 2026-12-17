@@ -2885,7 +2885,7 @@ else
     # the same session by itself (the service asked again), a command after it answered
     CC="$(dirname "$BIN")/ycode_clientcheck"
     if [ -x "$CC" ]; then
-        out=$(cd "$WORK" && "$CC" 127.0.0.1 "$PORT" "$KEY" "$NP/clientdata" 2>&1)
+        out=$(cd "$WORK" && YCODE_LINK_PING_MS=2000 YCODE_CHECK_YCODE="$BIN" YCODE_CHECK_HOST_DATA="$NP/data" "$CC" 127.0.0.1 "$PORT" "$KEY" "$NP/clientdata" 2>&1)
         if grep -q "^clientcheck: all ok" <<<"$out" && ! grep -q "Sanitizer" <<<"$out" && grep -q "closed (YCODE_TEST_REMOTE_DROP)" "$NP/data/core.log" \
            && grep -q "ycode npf link: up in [0-9]* ms .*again, [1-9]" <<<"$out"
         then echo "ok    remote: the phone apps' library (connect, a thread, permission, the answer, stop, reopen; dropped by the core, up again on the same session: $(grep -o 'dropped by the host.s core, up again ok ([0-9]* ms)' <<<"$out" | grep -o '[0-9]* ms'))"
@@ -2933,6 +2933,19 @@ else
            && grep -q "selftest: envswitch remote thread=1 answered=1" <<<"$LAST"
         then echo "ok    remote: through the platform (enrolled, owned, a share code paired, the relay; the status bar's path and round trips; back to this computer from the menu with a streamed answer on screen)"
         else echo "FAIL  remote: through the platform (link $LINK)"; cat "$PL/data/remote/host-status.json" 2>/dev/null; tail -3 "$PL/data/remote-host.log"; fail=1; fi
+        # reconnecting through the platform (docs/remote.md "重连"): the phone apps' library paired, the host away 24 s (its
+        # session's end seen: the channels' ends come first), libnpf's delay grown (a call refused at once, doubling), the
+        # host back: "reconnect" up at once, not after that delay
+        CC="$(dirname "$BIN")/ycode_clientcheck"
+        if [ -x "$CC" ]; then
+            PLINK=$(export_dd pair --uses 1 2>&1 | grep -o 'ycode://pair/[^ ]*' | head -1)
+            out=$(cd "$WORK" && YCODE_CHECK_YCODE="$BIN" YCODE_CHECK_HOST_DATA="$PL/data" "$CC" pair "$PLINK" "$PL/config.json" "$PL/clientpair" 2>&1)
+            if grep -q "^clientcheck: all ok" <<<"$out" && ! grep -q "Sanitizer" <<<"$out" \
+               && { grep -q "^clientcheck: host away and back, reconnect ok" <<<"$out" && grep -qE "libnpf's own retry was in [0-9]{4,} ms" <<<"$out" || grep -q "up before it was asked" <<<"$out"; }
+            then echo "ok    remote: reconnecting through the platform ($(grep -oE 'reconnect ok \([0-9]+ ms after it\)|up before it was asked' <<<"$out" | head -1); libnpf's own retry: $(grep -oE "own retry was in [0-9]+ ms" <<<"$out" | grep -oE '[0-9]+ ms' | head -1))"
+            else echo "FAIL  remote: reconnecting through the platform"; grep "clientcheck\|tried now\|Sanitizer" <<<"$out" | tail -4; fail=1; fi
+            for i in $(seq 1 40); do grep -q '"online":true' "$PL/data/remote/host-status.json" 2>/dev/null && break; sleep 0.5; done   # (online again for the rest)
+        fi
         # the settings page's share code on that host (owned, online): its link, and the same link as a QR code (decoded
         # from the shot when python has OpenCV)
         printf '[{"id":"mock","name":"Mock agent","command":"%s","args":["-I","%s/tests/mock_acp.py"]}]' "$PY" "$ROOTW" > "$PL/data/agents.json"

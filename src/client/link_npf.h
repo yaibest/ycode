@@ -27,8 +27,13 @@ typedef struct {
     unsigned channels;     /* the service's channel taken (each time up) */
     unsigned reasked;      /* the service asked again on a session still up (its channel ended, a transient refusal) */
     unsigned dead;         /* channels given up on: nothing came for NPF_DEAD although pinged */
+    unsigned kicks;        /* tried now while down (yc_link_npf_kick, the foreground's, its timer's) */
     int last_up_ms;        /* the last time it came up: from down (or the start) to the core's hello, -1 not yet */
 } yc_link_npf_counts;
 void yc_link_npf_counts_get(yc_link_npf_counts *out);
+/* while it is down: tried now, not after libnpf's delay (a "try again"; the thread that starts and stops it) */
+void yc_link_npf_kick(void);
+/* someone looks (the window focused, the app active): tried now when it comes, and while down each 15 s */
+void yc_link_npf_foreground(bool on);
 
 #endif

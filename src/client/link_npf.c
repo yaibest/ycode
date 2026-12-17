@@ -29,7 +29,8 @@ static int npf_no_bypass(int fd, int family, void *arg) { (void)fd; (void)family
 #include <uv.h>
 
 #define NPF_PING 15000            /* ms between pings (transport.md "保活"); YCODE_LINK_PING_MS in tests */
-#define NPF_DEAD 45.0             /* seconds with no frame although pinged: told down (libnpf mends the session itself) */
+#define NPF_DEAD 45.0             /* seconds with no frame although pinged: the session ended here (npf_session_end), called
+                                   * again; 3 pings (YCODE_LINK_PING_MS in tests: 3 of those) */
 #define NPF_SEND_MAX (32u << 20)  /* bytes of frames waiting for the channel: past it the oldest commands go (counted) */
 #define NPF_CHUNK (1u << 20)      /* bytes handed to npf_channel_send at once (its most is NPF_CHANNEL_BUFFER) */
 #define NPF_HELD_MAX 4096
@@ -40,6 +41,8 @@ static struct {
     uv_loop_t loop;
     uv_async_t wake_tx, quit, npf_ev;
     uv_timer_t ping, quality, svc_again;   /* svc_again: the service asked again on the session still up (svc_later) */
+    uv_timer_t kick_t;             /* while down and someone looks (yc_link_npf_foreground): tried again each KICK_MS */
+    bool kick, fg;                 /* under lock: tried now asked (yc_link_npf_kick); the window in front, the app active */
     int svc_tries;                 /* ... asked again on this session since it last had the channel (the transport thread) */
     bool svc_retry;                /* ... one due (under lock: libnpf's thread sets it) */
     bool svc_due;                  /* ... its timer came: asked now (under lock) */
@@ -142,6 +145,31 @@ void yc_link_npf_quality(int *path, bool *platform, int *net_ms, int *app_ms) {
 
 static void on_ping(uv_timer_t *t);
 
+/* tried now (docs/remote.md "重连"): libnpf retries a lost session itself, its delays doubling to 2 minutes (only a
+ * change of addresses or a suspended process resets them). Nobody waits that long at a window in front or an app in
+ * use: they try now (a "try again", the app coming to the front, the window focused) and while down every KICK_MS
+ * (+-25 %), only while someone looks, so a fleet of devices in the background does not storm the platform */
+#define KICK_MS 15000
+void yc_link_npf_kick(void) {
+    if (!S.thread_on) return;
+    uv_mutex_lock(&S.lock);
+    S.kick = true;
+    uv_mutex_unlock(&S.lock);
+    uv_async_send(&S.npf_ev);
+}
+
+void yc_link_npf_foreground(bool on) {
+    if (!S.thread_on) return;
+    uv_mutex_lock(&S.lock);
+    bool changed = S.fg != on;
+    S.fg = on;
+    if (changed && on) S.kick = true;
+    uv_mutex_unlock(&S.lock);
+    if (changed) uv_async_send(&S.npf_ev);
+}
+
+static void on_kick_t(uv_timer_t *t) { (void)t; yc_link_npf_kick(); }
+
 /* the service asked again on the session still up: its channel ended (the core closed this device's connection: a link
  * quiet past its REMOTE_DEAD while libnpf mended the session, 2026-12-17; the window's own close of a broken channel), or
  * a transient refusal (NPF_ESTATE: the session moving to another relay; a timeout). Nothing else would ask: libnpf brings
@@ -207,7 +235,9 @@ static void cb_session(void *user, uint32_t session, int up, const char *info) {
     if (getenv("YCODE_NPF_DEBUG")) fprintf(stderr, "ycode npf link: session %u %s %s\n", session, up ? "up" : "down", info ? info : "");
     uv_mutex_lock(&S.lock);
     if (up) { S.session = session; S.session_new = true; S.counts.sessions++; }
-    else if (S.session == session) { S.session = 0; S.channel_gone = S.channel != 0; S.channel = 0; }
+    /* (|=: libnpf tells the channels' ends first, channel_closed set it and cleared S.channel; an = here lost it, and the
+     * link stayed up on a channel that was gone, the next session's channel then read with this one's readers) */
+    else if (S.session == session) { S.session = 0; S.channel_gone |= S.channel != 0; S.channel = 0; }
     uv_mutex_unlock(&S.lock);
     uv_async_send(&S.npf_ev);
 }
@@ -468,7 +498,8 @@ static void on_npf_ev(uv_async_t *a) {
     uv_mutex_lock(&S.lock);
     uint32_t session = S.session, channel = S.channel;
     bool session_new = S.session_new, channel_new = S.channel_new, gone = S.channel_gone, writable = S.writable, svc_retry = S.svc_retry;
-    bool svc_due = S.svc_due, failed = S.failed;
+    bool svc_due = S.svc_due, failed = S.failed, kick = S.kick, fg = S.fg;
+    S.kick = false;
     S.svc_retry = S.svc_due = false;
     S.session_new = S.channel_new = S.channel_gone = S.writable = false;
     yc_buf in = S.in;
@@ -491,6 +522,21 @@ static void on_npf_ev(uv_async_t *a) {
         fprintf(stderr, "ycode npf link: session %u up, %d ms after %s\n", session, ms_since(S.t_down), S.ever_up ? "it went down" : "the start");
     }
     if (!session) { asking = false; uv_timer_stop(&S.svc_again); }   /* (none to ask on: a new session's comes) */
+    if (kick && !failed && !chan) {   /* tried now: the service on the session there, or the session itself */
+        count(&S.counts.kicks);
+        if (session) {
+            if (!asking) { uv_timer_stop(&S.svc_again); S.svc_tries = 0; svc_due = true; }
+        } else {
+            npf_node_info ni;
+            bool offline = S.platform && npf_node_get(S.n, &ni) == NPF_OK && !ni.online;
+            /* the platform not reached: its signaling waits out its own delay too; npf_network_changed tries both now
+             * (the sockets opened again: nothing of this instance is up to lose) */
+            npf_peer_info pi;
+            int own = npf_peer_get(S.n, S.peer, &pi) == NPF_OK ? pi.retry_in_ms : -1;   /* (libnpf's own retry: the logs) */
+            int rc = offline ? npf_network_changed(S.n) : npf_peer_connect_now(S.n, S.peer);
+            fprintf(stderr, "ycode npf link: tried now (%s): rc %d, libnpf's own retry was in %d ms\n", offline ? "the platform and the host" : "the host", rc, own);
+        }
+    }
     bool need = session && !chan && !asking && !failed && !(channel_new && channel);
     if (need && (session_new || svc_due)) {
         uint32_t service = 0;
@@ -535,6 +581,9 @@ static void on_npf_ev(uv_async_t *a) {
         uv_async_send(&S.npf_ev);
     }
     if (!caps_now && caps >= 0) uv_async_send(&S.npf_ev);   /* (the hello came in this turn: what waited on the others goes next) */
+    bool keep = fg && !chan && !failed;   /* (tried again while down and looked at) */
+    if (keep && !uv_is_active((uv_handle_t *)&S.kick_t)) uv_timer_start(&S.kick_t, on_kick_t, KICK_MS * 3 / 4 + uv_hrtime() / 1000 % (KICK_MS / 2), 0);
+    else if (!keep) uv_timer_stop(&S.kick_t);
     if (writable) flush_out();
     flush_up();   /* (also once the host opened its bulk channel) */
 }
@@ -543,14 +592,22 @@ static void on_ping(uv_timer_t *t) {
     (void)t;
     if (S.state != YC_LINK_UP && S.state != YC_LINK_STUCK) return;
     double quiet = now_s() - S.last_rx;
-    if (quiet > NPF_DEAD && chan) {   /* pinged, nothing for this long: this channel given up on, the service asked again */
+    double dead = (double)uv_timer_get_repeat(&S.ping) * 3 / 1000;   /* (NPF_DEAD at the 15 s pings) */
+    if (quiet > dead && chan) {
+        /* pinged, nothing for this long: the session given up on. A host gone without a word (its helper or its machine
+         * ended) leaves libnpf's session up for its idle limit, 120 s, and a service asked on it is never answered: it
+         * ends here, libnpf calls again (patch 0006) */
         count(&S.counts.dead);
-        fprintf(stderr, "ycode npf link: nothing from the host for %.0f s although pinged: its channel given up on, asked again\n", quiet);
+        uv_mutex_lock(&S.lock);
+        uint32_t session = S.session;
+        uv_mutex_unlock(&S.lock);
+        fprintf(stderr, "ycode npf link: nothing from the host for %.0f s although pinged: its session ended, called again\n", quiet);
         close_local();
+        if (session) npf_session_end(S.n, session);
         uv_async_send(&S.npf_ev);
         return;
     }
-    if (quiet > NPF_DEAD / 3 && S.state == YC_LINK_UP) link_event(YC_LINK_STUCK, false);
+    if (quiet > dead / 3 && S.state == YC_LINK_UP) link_event(YC_LINK_STUCK, false);
     write_msg(yc_msg_new(CMD_PING));
     S.ping_at = now_s();
     if (up_late) { up_late = false; flush_up(); }
@@ -565,6 +622,8 @@ static void on_quit(uv_async_t *a) {
     uv_close((uv_handle_t *)&S.quality, NULL);
     uv_timer_stop(&S.svc_again);
     uv_close((uv_handle_t *)&S.svc_again, NULL);
+    uv_timer_stop(&S.kick_t);
+    uv_close((uv_handle_t *)&S.kick_t, NULL);
     uv_close((uv_handle_t *)&S.wake_tx, NULL);
     uv_close((uv_handle_t *)&S.quit, NULL);
     uv_close((uv_handle_t *)&S.npf_ev, NULL);
@@ -680,6 +739,8 @@ static bool npf_link_start(yc_wake_fn wake) {
     uv_timer_init(&S.loop, &S.ping);
     uv_timer_init(&S.loop, &S.quality);
     uv_timer_init(&S.loop, &S.svc_again);
+    uv_timer_init(&S.loop, &S.kick_t);
+    S.kick = S.fg = false;
     S.svc_tries = 0; S.svc_retry = false;
     uv_timer_start(&S.quality, on_quality, QUALITY_MS, QUALITY_MS);
     S.path = 0; S.net_ms = S.app_ms = -1; S.ping_at = 0;

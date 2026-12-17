@@ -162,8 +162,80 @@ static bool term_sees(long long root, const char *needle, double secs, bool *exi
     return false;
 }
 
+/* the host away long enough for libnpf's delays to grow (through a platform: a call refused at once, its delay doubling
+ * to 2 minutes; direct: a call is tried for some 14 s and gets through once the host is back), back, and "reconnect":
+ * tried now, not after the delay (docs/remote.md "重连"). YCODE_CHECK_YCODE (the ycode to run) and YCODE_CHECK_HOST_DATA
+ * (the host's data folder) from tests/run.sh; without them this step is left out */
+static void host_away_and_back(void) {
+    const char *yb = getenv("YCODE_CHECK_YCODE"), *hd = getenv("YCODE_CHECK_HOST_DATA");
+    if (!yb || !hd) { printf("clientcheck: host away and back: left out (no YCODE_CHECK_YCODE)\n"); return; }
+    char sh[2048];
+    snprintf(sh, sizeof sh, "YCODE_DATA_DIR='%s' '%s' remote disable >/dev/null 2>&1", hd, yb);
+    if (system(sh) != 0) fail("remote disable");
+    if (!wait_for("app", 10, unlinked, NULL)) fail("down with the host away");
+    double away = now_s();
+    while (now_s() - away < 24) nap();   /* (libnpf's delays past 8 s by now) */
+    snprintf(sh, sizeof sh, "YCODE_DATA_DIR='%s' '%s' remote enable >/dev/null 2>&1", hd, yb);
+    if (system(sh) != 0) fail("remote enable");
+    /* back: listening, and on a platform online again (its status file) */
+    char st[1200];
+    snprintf(st, sizeof st, "%s/remote/host-status.json", hd);
+    for (double back = now_s(); now_s() - back < 20;) {
+        FILE *f = fopen(st, "r");
+        char buf[512] = "";
+        if (f) { size_t n = fread(buf, 1, sizeof buf - 1, f); buf[n] = 0; fclose(f); }
+        bool platform = strstr(buf, "\"platform\"") != NULL;
+        if (!platform ? now_s() - back > 1.5 : strstr(buf, "\"online\":true") != NULL) break;
+        nap();
+    }
+    yyjson_doc *d = doc("app");
+    bool up = d && linked(yyjson_doc_get_root(d), NULL);
+    yyjson_doc_free(d);
+    if (up) { printf("clientcheck: host away and back: up before it was asked (libnpf's own retry)\n"); return; }
+    double tk = now_s();
+    cmd("{\"op\":\"reconnect\"}");
+    if (!wait_for("app", 6, linked, NULL)) fail("up at once after reconnect");
+    printf("clientcheck: host away and back, reconnect ok (%.0f ms after it)\n", (now_s() - tk) * 1000);
+}
+
+/* ycode_clientcheck pair <pairing link> <platform config file> <data dir>: paired through the platform, then the host
+ * away and back as above */
+static int pair_main(char **argv) {
+    ycc_options o = { .data_dir = argv[4], .name = "clientcheck-pair", .build = "test", .wake = on_wake };
+    C = ycc_open(&o);
+    if (!C) { printf("clientcheck: open FAILED\n"); return 1; }
+    ycc_use(C, "app");
+    ycc_use(C, "projects");
+    FILE *f = fopen(argv[3], "r");
+    static char config[65536];
+    size_t n = f ? fread(config, 1, sizeof config - 1, f) : 0;
+    if (f) fclose(f);
+    config[n] = 0;
+    yyjson_mut_doc *md = yyjson_mut_doc_new(NULL);
+    yyjson_mut_val *ob = yyjson_mut_obj(md);
+    yyjson_mut_doc_set_root(md, ob);
+    yyjson_mut_obj_add_str(md, ob, "op", "pair");
+    yyjson_mut_obj_add_str(md, ob, "link", argv[2]);
+    yyjson_mut_obj_add_str(md, ob, "config", config);
+    char *json = yyjson_mut_write(md, 0, NULL);
+    yyjson_mut_doc_free(md);
+    double t0 = now_s();
+    cmd(json);
+    free(json);
+    if (!wait_for("app", 30, linked, NULL)) fail("paired, connected");
+    printf("clientcheck: paired through the platform, connected ok (%.0f ms)\n", (now_s() - t0) * 1000);
+    long long project = 0;
+    if (!wait_for("projects", 10, has_project, &project)) fail("projects");
+    host_away_and_back();
+    if (!wait_for("projects", 10, has_project, &project)) fail("projects after");
+    ycc_close(C);
+    printf("clientcheck: all ok\n");
+    return 0;
+}
+
 int main(int argc, char **argv) {
-    if (argc < 5) { fprintf(stderr, "usage: ycode_clientcheck host port key datadir\n"); return 2; }
+    if (argc < 5) { fprintf(stderr, "usage: ycode_clientcheck host port key datadir | pair link config datadir\n"); return 2; }
+    if (!strcmp(argv[1], "pair")) return pair_main(argv);
     ycc_options o = { .data_dir = argv[4], .name = "clientcheck", .build = "test", .wake = on_wake };
     C = ycc_open(&o);
     if (!C) { printf("clientcheck: open FAILED\n"); return 1; }
@@ -288,6 +360,7 @@ int main(int argc, char **argv) {
     int want = before + 1;
     if (!wait_for(tkey, 15, thread_count_at_least, &want)) fail("a command after the drop");
     printf("clientcheck: a command after the drop ok\n");
+    host_away_and_back();
     ycc_close(C);
     printf("clientcheck: all ok\n");
     return 0;

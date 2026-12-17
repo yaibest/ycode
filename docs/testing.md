@@ -200,6 +200,7 @@ core 的车道（`RK_STATS`）：GIT 车道排队 p95 512 ms，第一次最长 1
 
 - 划词翻译这批的全量（2026-12-13，分支 `ycode/select-translate`）：376 过、2 败：“terminal Kitty image”和 PARKFULL（“a full park area loses unsaved edits”，`parkfull missing i=0 dirty=0`；12-10 的全量里也败过）。两项单独各跑 2 次都过，按负载下偶发记。
 - 远程这批合进 master 后的全量（2026-12-16）：408 过、1 败：socket 的 “automations' runs cut off by a killed core”（杀掉 core 后等连接断开就超时了：`yc_link_state() != YC_LINK_UP` 等了 15 s，后面两个运行状态也就等不到）。`ONLY=10` 单独重跑，这项和另外三个杀 core 的场景都过；按负载下偶发记（102windev 上单独跑第 10 组时它也败过，见上面 Windows 的记录）。
+- 重连这批的全量（2026-12-17，分支 `ycode/reconnect`）：404 过、1 败：组 8 的 “talking to a driven thread”（`back=0`：交还后等了 20 s；Windows 的全量里也是这样败的）。`ONLY=8` 单独跑 2 次都过，按负载下偶发记。worktree 里跑全量时平台那组找不到 `../ycode-platform`（多了两层目录），要设 `YCODE_PLATFORM_BIN`；`ONLY=29` 设上以后整组过。
 - 组 24 的 “driven threads”：接管后主会话收不到 “took over” 的报告（`told=0`，等了 20 s），2026-12-02 出现过一次，重跑就过；之前和之后的几次都过。没查清。
 - **组 24 的 “dispatch”**（12-04 记“3 次失败 2 次，`as_role=0 reported=0`，等报告超时”）：12-05 第 12 批第 0 步查过，**复现不出来**。G11 之前的 `6baf61e` 和当时的 HEAD 上，单独跑各 10 次、`ONLY=24` 三份同时跑各 3 次，DRIVEN 单独 10 次，共 39 次全过。最可能是全量时负载重（6 组并行加 ASan），30 秒的等报告不够。现在等 60 秒，超时时打一行 `selftest: dispatch waiting: child=… status=… wt=… | parent status=… queue=… held=…`（子会话和主会话各自停在哪），再出现时照这一行查。
 - 同一次查的时候，`ONLY=24` 三份同时跑还见到 “roles”（等 bot 的家建好，15 s）、“tray”（`!seen`，10 s）、“bot” 各失败一次，都是三份并行的重负载下等待超时，单独跑都过。

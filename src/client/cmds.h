@@ -29,6 +29,8 @@ typedef enum {
     YCC_OP_ENV_REMOVE,        /* a: its id */
     YCC_OP_ENV_RENAME,        /* a: its id, b: the name */
     YCC_OP_TOAST_DONE,        /* n: its id */
+    YCC_OP_RECONNECT,         /* the link tries now (docs/remote.md "重连") */
+    YCC_OP_FOREGROUND,        /* n: 1 the app active, 0 not */
 } ycc_op_kind;
 
 typedef struct {

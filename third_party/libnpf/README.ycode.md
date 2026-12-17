@@ -57,6 +57,12 @@ program.
   probe's duration (up to 2.2 s with the filtering test) at each login and network change. Now only an authenticated
   `BIND_RESP` is the probe's (found by ycode-platform's e2e, 2026-12-17; worth sending upstream).
 
+- `0006-session-end.patch`: `npf_session_end(n, session)`, a session ended here as its peer's going would (its channels
+  and media first, then `session` down; the peer and the platform told; a peer kept connected tries again). The API had
+  no way to: a host gone without a word (its helper or its machine ended) left the window's session up for AnLiu's
+  idle limit, 120 s, and a service asked on it was never answered. ycode's window ends it once 3 pings went
+  unanswered (`src/client/link_npf.c`, `NPF_DEAD`; docs/remote.md "重连"). Worth sending upstream.
+
 - `tests/CMakeLists.txt` is ycode's own (upstream's builds its API tests, not vendored): `tests/fuzz`, for
   `tools/fuzz.sh npf` (`tests/fuzz/npf/CMakeLists.txt`: libnpf embedded as ycode does, its tests and sanitizers on, in `build-npf-fuzz`),
   and `npf_path_tests` (`tests/path_tests.c`, ycode's): the path manager's unit tests (`unit/test_path_health.c`,

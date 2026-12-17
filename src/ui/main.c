@@ -247,6 +247,7 @@ int main(int argc, char **argv) {
         if (open_thread && model_thread(open_thread)) { ui_select_thread(open_thread); open_thread = 0; }
         else if (open_thread && yc_now() - started > 10) open_thread = 0;   /* (not there: deleted meanwhile) */
         ui_env_frame_begin();   /* an environment switch asked last frame: here, the frame before it painted (env.h) */
+        ui_env_focus(cui_window_focused(ui));
         view_frame(ui);
         if (ui_env_switch_due()) cui_request_wakeup(ui, 0);   /* (one asked while building: the next frame does it) */
         if (restore && ui_bench_restore(ui, started)) cui_app_quit(app);

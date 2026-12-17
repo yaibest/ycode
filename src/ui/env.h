@@ -59,6 +59,7 @@ void ui_env_retry(void);       /* the remote link started anew */
  * the frame's end), which the switch frees (2026-12-15: a use after free switching to this computer) */
 void ui_env_switch_soon(const char *id);   /* NULL / "": this computer */
 void ui_env_retry_soon(void);
+void ui_env_focus(bool focused);   /* each frame: the window focused (the libnpf link tries now, and while down) */
 void ui_env_frame_begin(void);      /* main.c, each frame before the view is built: what was asked goes, ui_env_frame */
 bool ui_env_switch_due(void);       /* one waits: the next frame asked for */
 unsigned long ui_env_switches(void);   /* (self tests) */

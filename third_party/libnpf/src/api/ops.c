@@ -365,6 +365,25 @@ int npf_session_get_size(npf_t *n, uint32_t session, npf_session_info *out, size
     return op_get(n, session_get_run, session, out, size);
 }
 
+static int session_end_run(npf_t *n, void *arg)
+{
+    uint32_t id = *(uint32_t *)arg;
+    int k;
+    for (k = 0; k < n->nsess && n->sess[k].id != id; k++)
+        ;
+    if (k == n->nsess || !n->sess[k].call)
+        return NPF_ENOENT;
+    npf_call_end(n->sess[k].call, "closed");
+    return NPF_OK;
+}
+
+int npf_session_end(npf_t *n, uint32_t session)
+{
+    if (!n || !session)
+        return NPF_EINVAL;
+    return npf_api_op(n, session_end_run, &session);
+}
+
 static int session_list_run(npf_t *n, void *arg)
 {
     int k;

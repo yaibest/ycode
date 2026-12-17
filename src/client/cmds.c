@@ -145,6 +145,11 @@ const char *ycc_cmd_parse(const char *json, size_t n, ycc_op *out) {
             out->a = yc_strdup(eid);
             out->b = rename ? yc_strdup(name) : NULL;
         }
+    } else if (!strcmp(op, "reconnect")) out->kind = YCC_OP_RECONNECT;
+    else if (!strcmp(op, "foreground")) {
+        yyjson_val *on = yyjson_obj_get(o, "on");
+        if (!yyjson_is_bool(on)) why = "ycc-cmd-field";
+        else { out->kind = YCC_OP_FOREGROUND; out->n = yyjson_get_bool(on); }
     } else if (!strcmp(op, "toast_done")) {
         if (!num(o, "id", &v)) why = "ycc-cmd-field";
         else { out->kind = YCC_OP_TOAST_DONE; out->n = v; }

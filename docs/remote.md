@@ -169,7 +169,14 @@
 - **现在**（`link_npf.c`）：只要会话还在、没有通道、没有请求在等回答，就在这个会话上再要服务，间隔 0.5 s 起翻倍到 8 s（`SVC_FIRST_MS`、`SVC_MAX_MS`），不限次数；新会话起来时立刻要、间隔从头算。原来“暂时性失败最多 5 次”（`SVC_TRIES`）并进了这一条；`NPF_EUNAVAIL`（主机的辅助进程正在重启）也再要；版本不对、不许仍是最终的。窗口自己关通道时（不是帧、或 `NPF_DEAD` 45 s 一帧都没有，原来这个常量没用上，卡在 STUCK 就一直卡着）关掉这个服务的全部通道并清掉 `S.channel`，再要。收到新通道时如果旧的还没被告知结束，先按结束处理（读取器、压缩上下文是新连接的）。
 - **主机**：设备的主通道结束时，辅助进程原来不关自己开的终端、大块、预取通道；一个会话只有 30 条流，同一个会话上重连十来次就用完。现在连接结束时全部关掉（已经结束的返回 `NPF_ENOENT`，没事）。
 - **测量**：每次连上，窗口和手机的库在 stderr 记一行 `ycode npf link: up in N ms (session +a, service asked +b, channel +c, hello +d; path …; first|again, K asked again)`，从断开（或开始）算起；会话起来、通道结束、路径变化（`path udp relay -> p2p, N ms after the start`）各记一行。计数 `yc_link_npf_counts_get`（会话、通道、再要、放弃的通道、最后一次的耗时）。
-- **测试**：`YCODE_TEST_REMOTE_DROP=<名字>`（只给测试）让 core 在这个名字的远程客户端第一次问候 2 s 后关掉它，一次。`tests/run.sh` 的直连组给主机的 core 设成 `clientcheck-drop`；`ycode_clientcheck` 最后用这个名字连上，等到断开、再连上，再发一个命令（新会话出现在列表里）；`run.sh` 要 core 日志有那一行、库的输出有 `again, N asked again`（N ≥ 1）。
+- **会话结束没被看到**（更早就有的毛病，经平台的测试里找到）：libnpf 先报通道结束、再报会话结束，`cb_session` 里 `S.channel_gone = S.channel != 0` 把前一步置的标志冲掉了（那时 `S.channel` 已经是 0）。窗口于是一直以为连着，往没了的通道上发；libnpf 带来新会话时又拿上一次连接的读取器和解压上下文去读新的 hello，读不出就关通道，之后再没人要服务。主机重启、断网后会话结束再连回来，都会停在这里。现在是 `|=`，新通道来时旧的没被告知结束也先按结束处理。
+- **主机没打招呼就没了**：辅助进程或那台机器结束时窗口收不到会话结束，libnpf 的会话要等 AnLiu 的空闲上限（120 s），在它上面要服务永远没有回答。现在三次 ping 都没回音（`NPF_DEAD` 45 s，测试里 `YCODE_LINK_PING_MS` 的 3 倍）就关掉通道并结束这个会话（libnpf 补丁 0006 的 `npf_session_end`），libnpf 重新呼叫。
+- **马上再试**：libnpf 自己的重连从 1 s 翻倍到 2 分钟，只有地址变了、进程被挂起过才清零（它每 2 s 看一次地址，晚了 10 s 以上的一拍算挂起），这两种情况它自己就处理好了。剩下的是网络断了地址没变（路由器上游、代理、服务器那边），以及经平台时：主机离线时呼叫立刻被拒，退避很快长上去（实测离开 24 s 后下一次在 9–20 s 之后）。直连时每次呼叫要试约 14 s，主机回来时正在试的那次就通了，退避长不上去。所以：
+  - `yc_link_npf_kick()`：断着时马上试，会话在就在它上面要服务，不在就 `npf_peer_connect_now`；经平台且这台没登录上平台时用 `npf_network_changed`（信令也在退避）。窗口的“重试”在连接没失败时改成它，不再重建实例（平台的登录、钉住的公钥都留着）；失败了的（登录被拒等）和 SSH 照旧重建。
+  - `yc_link_npf_foreground(bool)`：有人在看（窗口有焦点：`main.c` 每帧 `ui_env_focus(cui_window_focused)`；手机应用在前台：库的 `{"op":"foreground","on":…}`，iOS 在 `scenePhase` 变化时发）时，变成在看的那一刻马上试，之后断着时每 15 s（±25 %，`KICK_MS`）试一次。只在有人看时：后台的一大批设备不会一起打平台。手机库另有 `{"op":"reconnect"}`。
+  - 每次试记一行 `tried now (…): rc N, libnpf's own retry was in M ms`；计数 `kicks`。
+- **测出来的**（本机回环，平台 dev TLS）：core 关掉连接、会话还在：约 500 ms 回来（第一次再要服务的间隔）。经平台，主机离开 24 s 再回来：libnpf 自己的下一次在 9.5 s 后，`reconnect` 后 24 ms 连上。直连，主机离开再回来：libnpf 正在试的呼叫约 1 s 内就通，不用催。真实网络（Mac ↔ 102windev、orb 的丢 UDP）还没测。
+- **测试**：`YCODE_TEST_REMOTE_DROP=<名字>`（只给测试）让 core 在这个名字的远程客户端第一次问候 2 s 后关掉它，一次。`ycode_clientcheck` 还有“主机离开再回来”：`YCODE_CHECK_YCODE`、`YCODE_CHECK_HOST_DATA` 给了时 `remote disable`，等它断开，等 24 s，`remote enable`（经平台时等主机重新在线），发 `reconnect`，要 6 s 内连上（libnpf 自己恰好先连上也算过，输出里写明）。`ycode_clientcheck pair <配对链接> <平台配置> <数据目录>` 走平台做同一件事；`tests/run.sh` 的平台组跑它，要求输出里 libnpf 自己的重试还在 1 s 以后。`tests/run.sh` 的直连组给主机的 core 设成 `clientcheck-drop`；`ycode_clientcheck` 最后用这个名字连上，等到断开、再连上，再发一个命令（新会话出现在列表里）；`run.sh` 要 core 日志有那一行、库的输出有 `again, N asked again`（N ≥ 1）。
 
 ## 状态栏的连接方式和往返（2026-12-15）
 

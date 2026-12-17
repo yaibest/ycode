@@ -70,6 +70,7 @@ struct ycc {
     char *name, *build;
     /* the loop's own */
     bool linked;              /* the libnpf link started */
+    bool foreground;          /* the app active ({"op":"foreground"}): the link tries now and while down */
     char env[YCC_ENV_ID];
     char status[200];
     bool failed, identity_bad;
@@ -147,6 +148,7 @@ static const char *connect_env(const char *id) {
     ycc_store_set_current(e->id);
     if (!YC_LINK_NPF.start(link_wake)) return "ycc-link-start";
     L.linked = true;
+    yc_link_npf_foreground(L.foreground);
     hello();
     cmodel_dirty("app");
     cmodel_dirty("envs");
@@ -197,6 +199,14 @@ static const char *run_op(ycc_op *op) {
         cmodel_dirty("envs");
         return why;
     case YCC_OP_ENV_RENAME: why = ycc_store_rename(op->a, op->b); cmodel_dirty("envs"); return why;
+    case YCC_OP_RECONNECT:
+        if (!L.linked) return "ycc-not-connected";
+        yc_link_npf_kick();
+        return NULL;
+    case YCC_OP_FOREGROUND:   /* (kept for the next link too: an app active when it connects) */
+        L.foreground = op->n != 0;
+        if (L.linked) yc_link_npf_foreground(L.foreground);
+        return NULL;
     case YCC_OP_TOAST_DONE: {
         cm_app *a = cmodel_app();
         for (int i = 0; i < a->ntoasts; i++)

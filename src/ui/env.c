@@ -432,14 +432,33 @@ void ui_env_frame_begin(void) {
     ui_env_frame();
 }
 
-/* "Try again": the remote link started anew (a refused login fixed meanwhile, the machine back) */
+/* "Try again": a libnpf link that has not failed tries now on the instance it has (its login to the platform, its
+ * pinned keys kept: docs/remote.md "重连"); one that failed (a refused login fixed meanwhile, the machine back), and
+ * SSH, started anew */
 void ui_env_retry(void) {
     const struct ui_env *e = ui_env_now();
     if (!e) return;
+#ifdef YCODE_NPF
+    if (E.direct && yc_link_remote_on() && !E.identity_changed) {
+        char st[64];
+        bool failed = false;
+        yc_link_npf_status(st, sizeof st, &failed);
+        if (!failed) { yc_link_npf_kick(); return; }
+    }
+#endif
     char id[24];
     yc_snprintf(id, sizeof id, "%s", e->id);
     ui_env_switch(NULL);
     ui_env_switch(id);
+}
+
+/* each frame (main.c): the window focused or not, for the libnpf link (tried now when focused, and while down) */
+void ui_env_focus(bool focused) {
+#ifdef YCODE_NPF
+    if (E.direct && yc_link_remote_on()) yc_link_npf_foreground(focused);
+#else
+    (void)focused;
+#endif
 }
 
 /* EV_DIRECT_KEY: the host's offline direct key, kept with this environment by this computer's core (remote.md "离线直连") */
