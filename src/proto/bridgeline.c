@@ -74,7 +74,8 @@ int yc_bridge_find(const char *buf, size_t n, yc_bridge_hello *out, size_t *junk
 
 static const char NEED[] = "ycode-need ";
 
-int yc_bridge_find_need(const char *buf, size_t n, char *os, size_t os_cap, char *arch, size_t arch_cap, size_t *at, size_t *used) {
+int yc_bridge_find_need(const char *buf, size_t n, char *os, size_t os_cap, char *arch, size_t arch_cap, int *xz, size_t *at, size_t *used) {
+    *xz = 0;
     size_t wl = sizeof NEED - 1;
     for (size_t i = 0; i < n && i <= YC_BRIDGE_JUNK_MAX; i++) {
         if (buf[i] != 0) continue;
@@ -84,8 +85,18 @@ int yc_bridge_find_need(const char *buf, size_t n, char *os, size_t os_cap, char
         const char *p = buf + i + 1 + wl, *end = buf + n;
         const char *nl = memchr(p, '\n', (size_t)(end - p));
         if (!nl) return (size_t)(end - (buf + i)) > YC_BRIDGE_LINE_MAX ? -1 : 0;
-        char s[YC_BRIDGE_FIELD], m[YC_BRIDGE_FIELD];
-        if (!(field(&p, nl, s, sizeof s) && p < nl && *p++ == ' ' && field(&p, nl, m, sizeof m) && p == nl)) return -1;
+        char s[YC_BRIDGE_FIELD], m[YC_BRIDGE_FIELD], t[YC_BRIDGE_FIELD];
+        if (!(field(&p, nl, s, sizeof s) && p < nl && *p++ == ' ' && field(&p, nl, m, sizeof m))) return -1;
+        if (p < nl) {   /* the tools it has: "xz=5.4.6" ("xz=-" none) */
+            if (!(*p++ == ' ' && field(&p, nl, t, sizeof t) && p == nl)) return -1;
+            if (!strncmp(t, "xz=", 3) && t[3] >= '0' && t[3] <= '9') {
+                const char *q = t + 3;
+                int major = 0, minor = 0;
+                while (*q >= '0' && *q <= '9' && major < 1000) major = major * 10 + (*q++ - '0');
+                if (*q == '.') { q++; while (*q >= '0' && *q <= '9' && minor < 100) minor = minor * 10 + (*q++ - '0'); }
+                *xz = (major > 999 ? 999 : major) * 100 + (minor > 99 ? 99 : minor);
+            }
+        }
         const char *o = !strcmp(s, "Linux") ? "linux" : !strcmp(s, "Darwin") ? "macos" : s;
         const char *a = !strcmp(m, "x86_64") || !strcmp(m, "amd64") ? "x64" : !strcmp(m, "aarch64") || !strcmp(m, "arm64") ? "arm64" : m;
         yc_snprintf(os, os_cap, "%s", o);

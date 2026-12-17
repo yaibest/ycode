@@ -292,6 +292,10 @@ void ui_env_dialogs(cui_ctx *ui);
 const char *ui_env_label(char *out, size_t cap);   /* batch 9: the status bar's environment chooser: its text ("Local" on this computer) */
 void ui_env_menu(cui_ctx *ui, const char *id, cui_rect anchor);   /* its menu, opened by id, upward from anchor */
 void ui_env_banner_text(char *out, size_t cap);  /* the connecting strip's words */
+/* the connecting card while the SSH host's build is on its way (docs/remote.md "主机的构建"): three steps (getting it here,
+ * sending it, the host starting it), the one at (step 0..2), its bar (frac 0..1; -1 no bytes to count: a moving bar) */
+typedef struct { char title[200], labels[3][64], detail[120]; int step; float frac; } ui_env_card;
+bool ui_env_install_card(ui_env_card *c);   /* false: no build on its way (the plain strip) */
 void ui_session_unhold(void);                    /* batch 9: the new environment's state restored, or it had none: saving again */
 void ui_session_reset(void);                     /* batch 9: another environment current: tabs closed, the next state restored */
 void ui_session_prefetch(void);                  /* main.c, before the window: the restored window's first data asked for */

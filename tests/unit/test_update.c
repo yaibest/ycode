@@ -54,4 +54,16 @@ void test_update(void) {
         "[1]", "",
     };
     for (size_t i = 0; i < sizeof refused / sizeof refused[0]; i++) CHECK(!yc_upd_parse(refused[i], strlen(refused[i]), "x", &m, &why) && why);
+    /* SHA256SUMS (core/remote/hostbuild.c): sha256sum's lines, the named file's digest only, upper case taken as lower */
+    static const char SUMS[] =
+        "1111111111111111111111111111111111111111111111111111111111111111  ycode-0.8.0-linux-x64.tar.gz\n"
+        "ABCDEF0123456789abcdef0123456789abcdef0123456789abcdef0123456789  ycoded-linux-x64\r\n"
+        "2222222222222222222222222222222222222222222222222222222222222222 *ycoded-linux-arm64\n"
+        "333  ycoded-macos-arm64\n"
+        "4444444444444444444444444444444444444444444444444444444444444444  ycoded-linux-x64.old";
+    char hex[65];
+    CHECK(yc_upd_sums_find(SUMS, strlen(SUMS), "ycoded-linux-x64", hex) && !strcmp(hex, "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789"));
+    CHECK(yc_upd_sums_find(SUMS, strlen(SUMS), "ycoded-linux-arm64", hex) && hex[0] == '2');
+    CHECK(!yc_upd_sums_find(SUMS, strlen(SUMS), "ycoded-macos-arm64", hex));   /* not 64 digits */
+    CHECK(!yc_upd_sums_find(SUMS, strlen(SUMS), "ycoded", hex) && !yc_upd_sums_find(SUMS, 30, "ycoded-linux-x64", hex));   /* (cut short: never past n) */
 }

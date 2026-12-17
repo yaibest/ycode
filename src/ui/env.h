@@ -53,6 +53,13 @@ void ui_env_backup_copy(int64_t root, const char *path, const char *text, int ha
 void ui_env_backup_arrived(const yc_msg *m);   /* EV_ENV_BACKUP: sent back to the environment */
 int ui_env_backups_resent(void);               /* self test */
 void ui_env_frame(void);       /* each frame: a platform environment not reached falls back to its offline direct key */
+/* the SSH host's build on its way (docs/remote.md "主机的构建"), for the connecting card (views/envview.c): step 0 getting it
+ * here (checking: the release's list, before any byte), 1 sending it to the host, 2 the host starting it; done of total
+ * bytes in that step (total 0: not known yet); fetched: downloaded (step 0 shown), else this computer had it */
+typedef struct { int step; bool fetched, checking; size_t done, total, raw_total; char machine[64], codec[8]; } ui_env_install_view;   /* codec, raw_total: step 1's ("xz": sent packed) */
+bool ui_env_install(ui_env_install_view *out);   /* false: no build being put on a host */
+void ui_env_hostbuild(const yc_msg *m);          /* model.c: EV_HOSTBUILD */
+void ui_env_hostbuild_seen(unsigned long seen[5]);   /* self test: EV_HOSTBUILD seen by YC_HOSTBUILD_* */
 void ui_env_retry(void);       /* the remote link started anew */
 /* From a view (a menu, a dialog): the switch (or the retry) at the next frame's start, never while a frame is being
  * built: the frame so far holds text of the environment it leaves (the conversation's selectable text, painted at

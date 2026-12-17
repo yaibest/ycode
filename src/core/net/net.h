@@ -72,6 +72,8 @@ typedef struct {
     void (*on_head)(void *u, uint64_t id, int status, const char *head, size_t n);   /* the final response's; optional */
     void (*on_data)(void *u, uint64_t id, const char *p, size_t n);                  /* neither collect nor to_file; optional */
     void (*on_done)(void *u, uint64_t id, const yc_net_result *r);                    /* exactly once (not after a cancel); required */
+    void (*on_progress)(void *u, uint64_t id, size_t bytes);                          /* the body's bytes so far, as they come (to_file
+                                                                                         and collect too); optional */
 } yc_net_cb;
 
 void yc_net_setup(uv_loop_t *loop);

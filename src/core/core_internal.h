@@ -58,6 +58,7 @@
  *     hostlink.c      this host to an account by the browser: a link asked of the platform, polled, its claim code written
  *     devices.c       the devices that came remotely (remote/devices.json): RK_DEVICES, CMD_DEVICE (grade, revoke)
  *     envs.c          the environments this computer knows (remote/environments.json), EV_ENVS, CMD_ENV, their window states
+ *     hostbuild.c     a host build fetched from this version's release when an SSH host lacks it (signed SHA256SUMS), EV_HOSTBUILD
  *   mcp/              ycode's MCP service for the agents it runs
  *     http.c          just enough HTTP/1.1: requests from a connection's bytes (fuzz_http)
  *     mcp.c           the service on 127.0.0.1: a token per thread, list / read / start / wait threads
@@ -1095,6 +1096,8 @@ void yc_remote_host_text(int op, const char *s1);   /* CMD_REMOTE SHARE, PLATFOR
 void yc_remote_host_relay(const char *node);       /* CMD_REMOTE RELAY: the account's relay node choice, to the helper (hostrun.c) */
 void yc_remote_host_link(void);                     /* CMD_REMOTE LINK: this host to an account by the browser (remote/hostlink.c) */
 void yc_remote_platform_fetch(const char *addr);    /* CMD_REMOTE FETCH: a platform by its address (remote/platfetch.c) */
+void yc_hostbuild_cmd(const char *machine, bool give_up);   /* CMD_ENV HOSTBUILD (remote/hostbuild.c): EV_HOSTBUILD to the asker */
+void yc_hostbuild_stats(unsigned long *downloads, unsigned long *cached, unsigned long *failures, int *running);
 void yc_remote_direct_key_to(uint32_t client);      /* EV_DIRECT_KEY to a "full" device of the platform */
 void yc_remote_rotate_key(void);                    /* a device revoked: a new direct key */
 void yc_remote_host_init(void);            /* remote/hostrun.c: a core of its own process: remote/host.json read, its helper started */

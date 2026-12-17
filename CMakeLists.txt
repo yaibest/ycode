@@ -49,6 +49,17 @@ add_library(yyjson STATIC third_party/yyjson/src/yyjson.c)
 target_include_directories(yyjson PUBLIC third_party/yyjson/src)
 
 
+# XZ Embedded, the decoder (third_party/xz-embedded/README.ycode.md): the SSH hosts' builds come as .xz (media/unxz.c)
+add_library(ycode_xz STATIC third_party/xz-embedded/src/xz_crc32.c third_party/xz-embedded/src/xz_crc64.c
+    third_party/xz-embedded/src/xz_dec_stream.c third_party/xz-embedded/src/xz_dec_lzma2.c third_party/xz-embedded/src/xz_dec_bcj.c)
+target_include_directories(ycode_xz PUBLIC third_party/xz-embedded/src)
+target_compile_definitions(ycode_xz PUBLIC XZ_USE_CRC64 XZ_DEC_X86 XZ_DEC_ARM64)
+set_target_properties(ycode_xz PROPERTIES C_STANDARD 99)
+if(MSVC)
+    target_compile_options(ycode_xz PRIVATE /w)
+else()
+    target_compile_options(ycode_xz PRIVATE -w)
+endif()
 # zstd, decompression only (third_party/zstd/README.ycode.md): Codex's compressed session files for the usage statistics
 add_library(ycode_zstd STATIC third_party/zstd/zstd.c)   # (compression too: the remote connections, batch 9)
 target_include_directories(ycode_zstd PUBLIC third_party/zstd)
@@ -114,7 +125,7 @@ set(YC_DIAGRAM src/diagram/mindmap.c src/diagram/scene.c src/diagram/dparse.c sr
     src/diagram/flowchart.c src/diagram/sequence.c src/diagram/class.c src/diagram/state.c src/diagram/er.c src/diagram/gantt.c
     src/diagram/pie.c src/diagram/journey.c src/diagram/timeline.c src/diagram/gitgraph.c)
 # media: decoding pictures (Wuffs, inside libghostty-vt.a), a pure library the core and the UI both use
-set(YC_MEDIA src/media/image.c src/media/pngwrite.c)
+set(YC_MEDIA src/media/image.c src/media/pngwrite.c src/media/unxz.c)
 # os: all that differs per platform. The core's: commands, PTYs, the login shell's environment,
 # the trash. The UI's: waking its thread, the system's fonts, mapped files.
 set(YC_OS_CORE src/os/fs.c src/os/machine.c src/os/env.c src/os/proc.c src/os/trash_test.c src/os/http.c src/os/http_curl.c)   # (daemon_*.c: both the core and the UI's link use it; perms_*.c: the core's probes, the UI's signature)
@@ -145,7 +156,7 @@ set(YC_CORE
     src/core/bot/bot.c src/core/bot/botfiles.c src/core/bot/auto.c src/core/bot/memlines.c src/core/bot/memory.c src/core/bot/ch_telegram.c src/core/bot/chanhost.c src/core/bot/botchan.c
     src/core/fs/files.c src/core/fs/watch.c src/core/fs/backup.c src/core/fs/themes.c src/core/fs/syntaxes.c src/core/fs/attach.c src/core/fs/search.c src/core/fs/format.c src/core/fs/formatters.c src/core/fs/checkers.c src/core/fs/refs.c src/core/fs/perms.c
     src/core/term/termhost.c src/core/term/runconfig.c
-    src/core/remote/bridge.c src/core/remote/envs.c src/core/remote/browse.c src/core/remote/hostcfg.c src/core/remote/hostrun.c src/core/remote/hostlink.c src/core/remote/cli.c src/core/remote/devices.c src/core/remote/platfetch.c
+    src/core/remote/bridge.c src/core/remote/envs.c src/core/remote/browse.c src/core/remote/hostcfg.c src/core/remote/hostrun.c src/core/remote/hostlink.c src/core/remote/cli.c src/core/remote/devices.c src/core/remote/platfetch.c src/core/remote/hostbuild.c
     src/core/update/manifest.c src/core/update/update.c
     src/core/net/net.c src/core/net/sse.c src/core/net/ws.c
     src/core/llm/llm.c src/core/llm/llm_codec.c src/core/llm/llm_chat.c src/core/llm/llm_messages.c src/core/llm/llm_quirks.c)
@@ -241,7 +252,7 @@ endif()
 set_target_properties(ycode PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON)
 target_include_directories(ycode PRIVATE src third_party/wuffs third_party/cui/third_party)   # (stb_image_write: media/pngwrite.c)
 target_compile_definitions(ycode PRIVATE YCODE_VERSION_TEXT="${YCODE_VERSION_FULL}" YCODE_COMMIT_TEXT="${YCODE_COMMIT}")
-target_link_libraries(ycode PRIVATE cui::cui uv_a yyjson ycode_sqlite ycode_zstd ycode_monocypher ycode_qrcodegen ghostty_vt)
+target_link_libraries(ycode PRIVATE cui::cui uv_a yyjson ycode_sqlite ycode_zstd ycode_xz ycode_monocypher ycode_qrcodegen ghostty_vt)
 if(YCODE_NPF)   # batch 9 step 2: the remote host's helper (core/remote/host.c) and the client's link (client/link_npf.c)
     target_sources(ycode PRIVATE src/core/remote/host.c src/core/remote/hostprobe.c src/client/link_npf.c)
     target_link_libraries(ycode PRIVATE npf_common)
@@ -328,7 +339,7 @@ add_executable(ycode_unit ${YCODE_UNIT_TESTS}
 set_target_properties(ycode_unit PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON)
 target_include_directories(ycode_unit PRIVATE src third_party/cui/third_party third_party/wuffs)
 target_compile_definitions(ycode_unit PRIVATE YCODE_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
-target_link_libraries(ycode_unit PRIVATE cui::cui uv_a yyjson ycode_sqlite ycode_zstd ycode_monocypher ghostty_vt)   # ghostty_vt: Wuffs (media/image.c)
+target_link_libraries(ycode_unit PRIVATE cui::cui uv_a yyjson ycode_sqlite ycode_zstd ycode_xz ycode_monocypher ghostty_vt)   # ghostty_vt: Wuffs (media/image.c)
 if(UNIX AND NOT APPLE)
     target_link_libraries(ycode_unit PRIVATE util)   # forkpty (test_pty)
 endif()
@@ -349,7 +360,7 @@ if(YCODE_HEADLESS)
     set_target_properties(ycoded PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON)
     target_include_directories(ycoded PRIVATE src third_party/wuffs third_party/cui/third_party)
     target_compile_definitions(ycoded PRIVATE YCODE_VERSION_TEXT="${YCODE_VERSION_FULL}" YCODE_COMMIT_TEXT="${YCODE_COMMIT}" YCODE_HEADLESS)
-    target_link_libraries(ycoded PRIVATE uv_a yyjson ycode_sqlite ycode_zstd ycode_monocypher ghostty_vt)
+    target_link_libraries(ycoded PRIVATE uv_a yyjson ycode_sqlite ycode_zstd ycode_xz ycode_monocypher ghostty_vt)
     if(YCODE_NPF)
         target_sources(ycoded PRIVATE src/core/remote/host.c src/core/remote/hostprobe.c)
         target_link_libraries(ycoded PRIVATE npf_common)

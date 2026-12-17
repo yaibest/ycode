@@ -70,6 +70,8 @@ void test_pty(void);
 void test_store(void);
 void test_version(void);
 void test_update(void);
+void test_unxz(void);
+void test_bridgeline(void);
 void test_roles(void);
 void test_skills(void);
 void test_mcplib(void);

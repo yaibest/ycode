@@ -44,5 +44,8 @@ bool yc_upd_verify(const unsigned char keyid[8], const unsigned char pk[32], con
                    const char *sig, size_t nsig, const char **why);
 /* the manifest's JSON for platform ("macos-arm64", "windows-x64", "linux-x64", ...): false not a usable one (*why) */
 bool yc_upd_parse(const char *json, size_t n, const char *platform, yc_upd_manifest *out, const char **why);
+/* SHA256SUMS (text, n bytes): the digest it gives for the file called name (64 lower-case hex digits and a NUL in out);
+ * false when it names that file nowhere in sha256sum's shape (core/remote/hostbuild.c) */
+bool yc_upd_sums_find(const char *text, size_t n, const char *name, char out[65]);
 
 #endif

@@ -2879,6 +2879,45 @@ else
         then echo "ok    remote: ycoded sent to the host, checked, kept and run there"
         else echo "FAIL  remote: install through ssh"; grep "envswitch" <<<"$LAST" | head -3; fail=1; fi
     else echo "skip  remote: install through ssh (ycoded not built)"; fi
+    # the same with no build for the host here (docs/remote.md "主机的构建"): this computer's core downloads it from the release
+    # (tests/mock_net.py's /rel/: SHA256SUMS signed with a key of the test's, ycoded-<machine>.xz packed by
+    # tools/pack-hostbuild.sh), checks it, unpacks it once, keeps it in hostbuilds/<machine>/ with info.json (another
+    # version's folder and an old one removed); the card's three steps seen. First a host with no xz on its PATH (macOS's
+    # /usr/bin): unpacked here, sent raw. Then one with xz: the kept .xz sent as it is (no download), unpacked there
+    xzv=$(xz --version 2>/dev/null | sed -n '1s/^xz (XZ Utils) //p')
+    if [ -x "$(dirname "$BIN")/ycoded" ] && command -v minisign >/dev/null 2>&1 && case $xzv in 5.[4-9]*|5.[1-9][0-9]*|[6-9]*) true;; *) false;; esac; then
+        REL="$ED/rel" && rm -rf "$REL" "$ED"/rhome/.ycode/bin "$WORK"/data/hostbuilds && mkdir -p "$REL"
+        hos=$(uname -s); [ "$hos" = Linux ] && hos=linux; [ "$hos" = Darwin ] && hos=macos
+        har=$(uname -m); { [ "$har" = x86_64 ] || [ "$har" = amd64 ]; } && har=x64; [ "$har" = aarch64 ] && har=arm64
+        hm="$hos-$har"
+        cp "$(dirname "$BIN")/ycoded" "$REL/ycoded" && "$ROOT/tools/pack-hostbuild.sh" "$REL/ycoded" "$hm" >/dev/null && rm "$REL/ycoded"
+        (cd "$REL" && { sha256sum "ycoded-$hm.xz" 2>/dev/null || shasum -a 256 "ycoded-$hm.xz"; } > SHA256SUMS)
+        minisign -G -E -W -p "$ED/rel.pub" -s "$ED/rel.key" >/dev/null 2>&1 && minisign -S -s "$ED/rel.key" -m "$REL/SHA256SUMS" -t test >/dev/null 2>&1
+        mkdir -p "$WORK/data/hostbuilds/other-arm64" "$WORK/data/hostbuilds/0.7.0"   # (another version's, an old layout's: both go)
+        printf '{"version":"0.0.1","file":"ycoded.xz","size":3}' > "$WORK/data/hostbuilds/other-arm64/info.json"; printf abc > "$WORK/data/hostbuilds/other-arm64/ycoded.xz"
+        rm -f "$WORK/net-ports"
+        YCODE_FAKE_REL="$REL" "$PY" -I "$ROOT/tests/mock_net.py" "$WORK/net-ports" & rel_pid=$!
+        for _ in $(seq 1 100); do [ -s "$WORK/net-ports" ] && break; sleep 0.1; done
+        rel_map=$("$PY" -I -c 'import json,sys; d=json.load(open(sys.argv[1])); h=d["host"]; print("https://example.test=http://%s:%d" % ("[::1]" if h == "::1" else h, d["http"]))' "$WORK/net-ports")
+        hbenv="YCODE_HOSTBUILD_FETCH=1 YCODE_HOSTBUILD_URL=https://example.test/rel/ YCODE_UPDATE_PUBKEY=$(sed -n 2p "$ED/rel.pub") YCODE_NET_TEST_MAP=$rel_map"
+        first=raw; [ -x /usr/bin/xz ] || [ -x /bin/xz ] && first=xz   # (the first host's PATH is /usr/bin:/bin)
+        run "remote: the host's build downloaded here, then sent" YCODE_SSH="$ED/ssh-sh" YCODE_SELFTEST_ENVSWITCH=fake-host $hbenv
+        if ls "$ED"/rhome/.ycode/bin/*/ycoded >/dev/null 2>&1 && [ -f "$WORK/data/hostbuilds/$hm/ycoded.xz" ] \
+           && grep -q '"raw_sha256"' "$WORK/data/hostbuilds/$hm/info.json" && grep -q "\"version\": *\"$("$(dirname "$BIN")/ycoded" --version | cut -d+ -f1)\"" "$WORK/data/hostbuilds/$hm/info.json" \
+           && [ ! -e "$WORK/data/hostbuilds/other-arm64" ] && [ ! -e "$WORK/data/hostbuilds/0.7.0" ] \
+           && grep -q "envswitch install steps=[37] shots=3 checking=[1-9][0-9]* downloading=[1-9][0-9]* ready=1 failed=0 sent=$first" <<<"$LAST" && grep -q "envswitch remote up=1" <<<"$LAST"
+        then echo "ok    remote: the host's build downloaded (its signed list checked, unpacked once), kept with its info.json, other versions removed, sent ($first) with the steps shown"
+        else echo "FAIL  remote: the host's build downloaded"; grep "envswitch\|host build" <<<"$LAST" | head -4; ls -R "$WORK/data/hostbuilds" | head; fail=1; fi
+        # the second host has xz: the kept .xz goes as it is (no download this time)
+        rm -rf "$ED"/rhome/.ycode/bin
+        printf '#!/bin/sh\nfor a; do last=$a; done\nexec env HOME="%s" YCODE_DATA_DIR="%s" YCODE_CORE_LINGER=5 PATH="%s:/usr/bin:/bin" sh -c "$last"\n' "$ED/rhome" "$ED/rdata" "$(dirname "$(command -v xz)")" > "$ED/ssh-xz"
+        chmod +x "$ED/ssh-xz"
+        run "remote: the kept host build sent packed" YCODE_SSH="$ED/ssh-xz" YCODE_SELFTEST_ENVSWITCH=fake-host $hbenv
+        kill "$rel_pid" 2>/dev/null; wait "$rel_pid" 2>/dev/null
+        if ls "$ED"/rhome/.ycode/bin/*/ycoded >/dev/null 2>&1 && grep -q "envswitch install steps=[0-9]* shots=[0-9] checking=1 downloading=0 ready=1 failed=0 sent=xz" <<<"$LAST" && grep -q "envswitch remote up=1" <<<"$LAST"
+        then echo "ok    remote: the kept host build sent as .xz and unpacked by the host's xz (not downloaded again)"
+        else echo "FAIL  remote: the kept host build sent packed"; grep "envswitch\|host build" <<<"$LAST" | head -4; fail=1; fi
+    else echo "skip  remote: the host's build downloaded (ycoded not built, no minisign, or no xz 5.4)"; fi
     # libnpf, the direct route (plan 09 step 2; the offline direct of remote.md): `ycode remote enable` on a host data folder
     # starts its core and the core its helper (`--remote-host`, libnpf on 127.0.0.1); the window switches to a "direct:"
     # environment with the host's key: the same tabs and settings checks over libnpf. Then the helper is killed (-9): the

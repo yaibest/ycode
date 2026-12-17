@@ -22,6 +22,8 @@
 #include "proto/wire.h"
 #include "os/daemon.h"
 #include "os/fs.h"
+#include "media/unxz.h"
+#include <yyjson.h>
 #include "ui/link_ssh.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -76,6 +78,17 @@ static struct {
     double ping_at;                /* the ping in flight sent then, 0 none (the link's thread) */
     char err_tail[SSH_ERR_MAX];
     size_t nerr;
+    /* the host build (remote.md "主机的构建"): inst under lock (the window reads it each frame); the core's answer to an
+     * ask (build_attempt, build_path or build_why) under lock, taken on the transport thread (build_wake) */
+    yc_ssh_install inst;
+    int build_attempt;
+    char build_path[1024], build_why[96];
+    char build_info[4096];         /* ... the core's info.json of it (hostbuild.c: version, codec, sizes, digests) */
+    int host_xz;                   /* the host's xz (major * 100 + minor) its need line said, 0 none */
+    uv_async_t build_wake;
+    char *up_data;                 /* the build's bytes being written (the transport thread's), in UP_CHUNK pieces */
+    size_t up_n, up_off;
+    char up_head[160];
 } S;
 
 static double now_s(void) { return (double)uv_hrtime() / 1e9; }
@@ -232,7 +245,8 @@ static void up(void) {
 /* ---- this build for the host (remote.md "SSH" 安装): its script asked ("\0ycode-need"): the file for that machine, through
  * ssh's standard input, "<size> <sha256>\n" and its bytes; the script checks it, keeps it under ~/.ycode/bin/<build>/ (with
  * the build before it, no more) and runs it. None for that machine: "0 -", the script ends, the link fails saying so ---- */
-#define BUILD_MAX (128u << 20)   /* a ycoded's most bytes sent (it is ~30 MB) */
+#define BUILD_MAX (128u << 20)   /* a ycoded's most bytes sent (it is ~8 MB stripped, ~30 MB a debug one) */
+#define UP_CHUNK (256u << 10)    /* written to ssh a piece at a time: the next when the last is taken (its progress, no copy held twice) */
 
 #if defined(__APPLE__)
 #define SELF_OS "macos"
@@ -247,7 +261,7 @@ static void up(void) {
 #define SELF_ARCH "x64"
 #endif
 
-/* where this program keeps the hosts' builds: YCODE_YCODED_DIR, beside it, the macOS app's Resources; this machine's own
+/* where this program keeps the hosts' builds: YCODE_YCODED_DIR, beside it, an older macOS app's Resources (none since 0.8.0: downloaded, env.c); this machine's own
  * kind: the ycoded built beside it (a build folder) */
 static char *find_build(const char *os, const char *arch) {
     char *exe = yc_self_exe(), *dir = exe ? yc_strdup(exe) : NULL;
@@ -271,44 +285,188 @@ static char *find_build(const char *os, const char *arch) {
     return found;
 }
 
-typedef struct { uv_write_t w; char head[160]; char *body; size_t n; } build_wreq;
-static void build_written(uv_write_t *w, int status) {
-    (void)status;
-    build_wreq *r = (build_wreq *)w;
-    free(r->body);
-    free(r);
+void yc_link_ssh_install(yc_ssh_install *out) {
+    uv_mutex_lock(&S.lock);
+    *out = S.inst;
+    uv_mutex_unlock(&S.lock);
 }
 
+static void inst_phase(int phase) {
+    uv_mutex_lock(&S.lock);
+    S.inst.phase = phase;
+    uv_mutex_unlock(&S.lock);
+}
+
+static void up_free(void) { free(S.up_data); S.up_data = NULL; S.up_n = S.up_off = 0; }
+
+static void up_next(void);
+static void up_written(uv_write_t *w, int status) {
+    size_t n = (size_t)(uintptr_t)w->data;
+    free(w);
+    if (status < 0 || !S.up_data) { up_free(); return; }   /* (ssh gone: on_handle_closed starts it again) */
+    uv_mutex_lock(&S.lock);
+    S.inst.sent += n;
+    uv_mutex_unlock(&S.lock);
+    up_next();
+}
+
+/* the next piece, or the end: the host checks it and runs it (STARTING until its line comes) */
+static void up_next(void) {
+    if (S.up_off >= S.up_n) { up_free(); inst_phase(YC_SSH_INSTALL_STARTING); set_status("installing"); return; }
+    size_t n = S.up_n - S.up_off < UP_CHUNK ? S.up_n - S.up_off : UP_CHUNK;
+    uv_write_t *w = calloc(1, sizeof *w);
+    if (!w) abort();
+    w->data = (void *)(uintptr_t)n;
+    uv_buf_t b = uv_buf_init(S.up_data + S.up_off, (unsigned)n);
+    S.up_off += n;
+    if (uv_write(w, (uv_stream_t *)&S.in, &b, 1, up_written) != 0) { free(w); up_free(); stop_proc(); }
+}
+
+static void none_written(uv_write_t *w, int status) { (void)status; free(w); }
+
+static void head_written(uv_write_t *w, int status) {
+    free(w);
+    if (status < 0) { up_free(); return; }
+    up_next();
+}
+
+/* "<size> <sha256> <codec>\n" and data's bytes through ssh's standard input (data handed over, n bytes; codec "xz": the
+ * script unpacks it after checking; raw sent as it is) */
+static void send_bytes(char *data, size_t n, const char *hex, const char *codec, size_t raw) {
+    up_free();
+    yc_snprintf(S.up_head, sizeof S.up_head, "%zu %s %s\n", n, hex, codec);
+    S.up_data = data;
+    S.up_n = n;
+    uv_mutex_lock(&S.lock);
+    S.inst.phase = YC_SSH_INSTALL_SENDING;
+    S.inst.sent = 0;
+    S.inst.total = n;
+    S.inst.raw_total = raw;
+    yc_snprintf(S.inst.codec, sizeof S.inst.codec, "%s", codec);
+    uv_mutex_unlock(&S.lock);
+    set_status("uploading");
+    uv_write_t *w = calloc(1, sizeof *w);
+    if (!w) abort();
+    uv_buf_t b = uv_buf_init(S.up_head, (unsigned)strlen(S.up_head));
+    if (uv_write(w, (uv_stream_t *)&S.in, &b, 1, head_written) != 0) { free(w); up_free(); stop_proc(); }
+}
+
+/* none for that machine: "0 -", the script ends and the link fails saying why (a YC_T id, or none: no build) */
+static void send_none(const char *why_id) {
+    up_free();
+    yc_snprintf(S.up_head, sizeof S.up_head, "0 -\n");
+    char why[200];
+    uv_mutex_lock(&S.lock);
+    if (why_id) yc_snprintf(why, sizeof why, "hostbuild:%s", why_id);
+    else yc_snprintf(why, sizeof why, "no build:%s", S.inst.machine);
+    S.inst.phase = YC_SSH_INSTALL_NONE;
+    uv_mutex_unlock(&S.lock);
+    set_status(why);
+    S.failed = true;   /* (the script ends: nothing to try again until a build for that machine is here) */
+    uv_write_t *w = calloc(1, sizeof *w);
+    if (!w) abort();
+    uv_buf_t b = uv_buf_init(S.up_head, (unsigned)strlen(S.up_head));
+    if (uv_write(w, (uv_stream_t *)&S.in, &b, 1, none_written) != 0) { free(w); stop_proc(); }
+}
+
+static void sha_hex(const char *data, size_t n, char hex[65]) {
+    unsigned char sum[32];
+    yc_sha256_of(data, n, sum);
+    yc_hex(sum, 32, hex);
+}
+
+/* a build of this computer's own (a build folder, YCODE_YCODED_DIR, a Linux package's): sent as it is */
+static void send_file(const char *path) {
+    size_t n = 0;
+    char *data = yc_fs_read(path, BUILD_MAX, &n);   /* (the transport thread's: the window's thread is not held) */
+    if (!data || !n) { free(data); send_none(NULL); return; }
+    char hex[65];
+    sha_hex(data, n, hex);
+    send_bytes(data, n, hex, "raw", n);
+}
+
+/* the core's download (hostbuild.c): its .xz and info.json. To a host whose xz unpacks it (info's xz_min: ARM64's filter
+ * needs 5.4) the .xz as it is (its digest the release's, the host checks it); else unpacked here (media/unxz.c) and
+ * sent raw. Either is checked against info first: a file changed since it was kept is not sent */
+static void send_downloaded(const char *path, const char *info) {
+    yyjson_doc *d = yyjson_read(info, strlen(info), 0);
+    yyjson_val *o = d ? yyjson_doc_get_root(d) : NULL;
+    const char *sha = yyjson_get_str(yyjson_obj_get(o, "sha256")), *rsha = yyjson_get_str(yyjson_obj_get(o, "raw_sha256"));
+    const char *min = yyjson_get_str(yyjson_obj_get(o, "xz_min"));
+    uint64_t size = yyjson_get_uint(yyjson_obj_get(o, "size")), rsize = yyjson_get_uint(yyjson_obj_get(o, "raw_size"));
+    int need = 500;
+    if (min) { int ma = 0, mi = 0; if (sscanf(min, "%d.%d", &ma, &mi) >= 1) need = ma * 100 + mi; }
+    char want[65] = "", rwant[65] = "";
+    if (sha) yc_snprintf(want, sizeof want, "%s", sha);
+    if (rsha) yc_snprintf(rwant, sizeof rwant, "%s", rsha);
+    yyjson_doc_free(d);
+    size_t n = 0;
+    char *xz = want[0] && rwant[0] && size ? yc_fs_read(path, BUILD_MAX, &n) : NULL;
+    char hex[65] = "";
+    if (xz) sha_hex(xz, n, hex);
+    if (!xz || n != size || strcmp(hex, want)) { free(xz); send_none("core-hostbuild-bad"); return; }
+    if (S.host_xz >= need) { send_bytes(xz, n, want, "xz", (size_t)rsize); return; }
+    char *raw = NULL;
+    size_t nraw = 0;
+    const char *why = NULL;
+    bool ok = yc_unxz(xz, n, BUILD_MAX, &raw, &nraw, &why);
+    free(xz);
+    if (ok) sha_hex(raw, nraw, hex);
+    if (!ok || nraw != rsize || strcmp(hex, rwant)) { free(raw); send_none("core-hostbuild-bad"); return; }
+    send_bytes(raw, nraw, rwant, "raw", nraw);
+}
+
+/* the host asked (its machine as bridgeline.h says it): one here (YCODE_HOSTBUILD_FETCH=1: never, the tests' download),
+ * else the window asks its core for it (NEED: yc_link_ssh_build_ready / _failed answer, build_wake) */
 static void send_build(const char *os, const char *arch) {
-    char *path = find_build(os, arch);
-    build_wreq *r = calloc(1, sizeof *r);
-    if (!r) abort();
-    if (path) {
-        size_t n = 0;
-        char *data = yc_fs_read(path, BUILD_MAX, &n);   /* (the transport thread's: the window's thread is not held) */
-        if (data && n) {
-            unsigned char sum[32];
-            char hex[65];
-            yc_sha256_of(data, n, sum);
-            yc_hex(sum, 32, hex);
-            yc_snprintf(r->head, sizeof r->head, "%zu %s\n", n, hex);
-            r->body = data;
-            r->n = n;
-            char st[200];
-            yc_snprintf(st, sizeof st, "installing");
-            set_status(st);
-        } else free(data);
-        free(path);
-    }
-    if (!r->body) {
-        yc_snprintf(r->head, sizeof r->head, "0 -\n");
-        char why[200];
-        yc_snprintf(why, sizeof why, "no build:%s-%s", os, arch);
-        set_status(why);
-        S.failed = true;   /* (the script ends: nothing to try again until a build for that machine is here) */
-    }
-    uv_buf_t bufs[2] = { uv_buf_init(r->head, (unsigned)strlen(r->head)), uv_buf_init(r->body ? r->body : r->head, (unsigned)r->n) };
-    if (uv_write(&r->w, (uv_stream_t *)&S.in, bufs, r->body ? 2 : 1, build_written) != 0) { free(r->body); free(r); stop_proc(); }
+    const char *fetch = getenv("YCODE_HOSTBUILD_FETCH");
+    char *path = fetch && !strcmp(fetch, "1") ? NULL : find_build(os, arch);
+    uv_mutex_lock(&S.lock);
+    yc_snprintf(S.inst.machine, sizeof S.inst.machine, "%s-%s", os, arch);
+    S.inst.attempt++;
+    S.inst.sent = S.inst.total = S.inst.raw_total = 0;
+    S.inst.codec[0] = 0;
+    S.inst.fetched = !path;
+    S.inst.phase = path ? YC_SSH_INSTALL_SENDING : YC_SSH_INSTALL_NEED;
+    S.build_path[0] = S.build_why[0] = S.build_info[0] = 0;
+    uv_mutex_unlock(&S.lock);
+    if (path) { send_file(path); free(path); return; }
+    set_status("hostbuild");
+}
+
+static void on_build_wake(uv_async_t *a) {
+    (void)a;
+    uv_mutex_lock(&S.lock);
+    bool mine = S.inst.phase == YC_SSH_INSTALL_NEED && S.build_attempt == S.inst.attempt && (S.build_path[0] || S.build_why[0]);
+    char path[1024], why[96], info[sizeof S.build_info];
+    yc_snprintf(path, sizeof path, "%s", S.build_path);
+    yc_snprintf(why, sizeof why, "%s", S.build_why);
+    memcpy(info, S.build_info, sizeof info);
+    uv_mutex_unlock(&S.lock);
+    if (!mine || !S.proc_on) return;
+    if (path[0]) send_downloaded(path, info);
+    else send_none(why);
+}
+
+void yc_link_ssh_build_ready(int attempt, const char *path, const char *info) {
+    uv_mutex_lock(&S.lock);
+    S.build_attempt = attempt;
+    yc_snprintf(S.build_path, sizeof S.build_path, "%s", path ? path : "");
+    S.build_why[0] = 0;
+    if (!info || strlen(info) >= sizeof S.build_info) S.build_path[0] = 0;   /* (no info, or one too long: not usable) */
+    else memcpy(S.build_info, info, strlen(info) + 1);
+    if (!S.build_path[0]) yc_snprintf(S.build_why, sizeof S.build_why, "%s", "core-hostbuild-bad");
+    uv_mutex_unlock(&S.lock);
+    if (S.thread_on) uv_async_send(&S.build_wake);
+}
+
+void yc_link_ssh_build_failed(int attempt, const char *why_id) {
+    uv_mutex_lock(&S.lock);
+    S.build_attempt = attempt;
+    S.build_path[0] = 0;
+    yc_snprintf(S.build_why, sizeof S.build_why, "%s", why_id && *why_id ? why_id : "core-hostbuild-none");
+    uv_mutex_unlock(&S.lock);
+    if (S.thread_on) uv_async_send(&S.build_wake);
 }
 
 static void on_out(uv_stream_t *s, ssize_t n, const uv_buf_t *b) {
@@ -326,7 +484,7 @@ static void on_out(uv_stream_t *s, ssize_t n, const uv_buf_t *b) {
     if (!S.need_done) {   /* the host's script asks for this build first */
         char os[64], arch[64];
         size_t at = 0, end = 0;
-        int k = yc_bridge_find_need(S.banner, S.nbanner, os, sizeof os, arch, sizeof arch, &at, &end);
+        int k = yc_bridge_find_need(S.banner, S.nbanner, os, sizeof os, arch, sizeof arch, &S.host_xz, &at, &end);
         if (k < 0) { S.failed = true; set_status("no bridge"); stop_proc(); return; }
         if (k == 1) {
             S.need_done = true;
@@ -340,6 +498,7 @@ static void on_out(uv_stream_t *s, ssize_t n, const uv_buf_t *b) {
     if (r < 0 || (r == 0 && take < (size_t)n)) { S.failed = true; set_status("no bridge"); stop_proc(); return; }
     if (r == 0) return;
     S.found = true;
+    inst_phase(YC_SSH_INSTALL_NONE);
     up();
     /* what came after the line in this read is frames already */
     if (used < S.nbanner && !yc_wire_read(&S.rd, S.banner + used, S.nbanner - used, on_frame, NULL)) { stop_proc(); return; }
@@ -428,11 +587,14 @@ static void default_command(char *out, size_t cap) {
         "d=\"$HOME/.ycode/bin/%s\"; f=\"$d/ycoded\"; "
         "if [ ! -x \"$f\" ]; then p=$(command -v ycoded 2>/dev/null); "
         "if [ -n \"$p\" ] && [ \"$($p --version 2>/dev/null)\" = \"%s\" ]; then f=$p; else "
-        "printf \"\\000ycode-need %%s %%s\\n\" \"$(uname -s)\" \"$(uname -m)\"; "
-        "read -r n s || exit 3; [ \"$n\" -gt 0 ] 2>/dev/null || exit 3; "
+        "x=$(xz --version 2>/dev/null | sed -n \"1s/^xz (XZ Utils) //p\"); "
+        "printf \"\\000ycode-need %%s %%s xz=%%s\\n\" \"$(uname -s)\" \"$(uname -m)\" \"${x:--}\"; "
+        "read -r n s z || exit 3; [ \"$n\" -gt 0 ] 2>/dev/null || exit 3; "
         "mkdir -p \"$d\" && head -c \"$n\" > \"$f.part\" || exit 3; "
         "g=$( (sha256sum \"$f.part\" 2>/dev/null || shasum -a 256 \"$f.part\") | cut -d\" \" -f1); "
         "[ \"$g\" = \"$s\" ] || { rm -f \"$f.part\"; echo \"ycode: the build sent does not check out\" >&2; exit 3; }; "
+        "if [ \"$z\" = xz ]; then xz -dc \"$f.part\" > \"$f.raw\" && mv \"$f.raw\" \"$f.part\" || "
+        "{ rm -f \"$f.part\" \"$f.raw\"; echo \"ycode: xz could not unpack the build sent\" >&2; exit 3; }; fi; "
         "chmod 755 \"$f.part\" && mv \"$f.part\" \"$f\" || exit 3; "
         "ls -1t \"$HOME/.ycode/bin\" | tail -n +3 | while read -r o; do rm -rf \"$HOME/.ycode/bin/$o\"; done; fi; fi; "
         "exec \"$f\" --bridge'", b, b);
@@ -442,6 +604,9 @@ static void start_proc(void) {
     if (S.quitting || S.proc_on || S.failed) return;
     S.found = false;
     S.need_done = false;
+    S.host_xz = 0;
+    up_free();
+    inst_phase(YC_SSH_INSTALL_NONE);
     S.rd.compact = false;
     S.rd.compact_after_hello = true;   /* each connection: plain until the core's hello chose the compact form */
     S.nbanner = 0;
@@ -451,7 +616,7 @@ static void start_proc(void) {
     uv_mutex_unlock(&S.lock);
     set_status("starting");
     const char *prog = getenv("YCODE_SSH") && *getenv("YCODE_SSH") ? getenv("YCODE_SSH") : "ssh";
-    char cmd[1024];
+    char cmd[2048];
     if (S.command[0]) yc_snprintf(cmd, sizeof cmd, "%s", S.command); else default_command(cmd, sizeof cmd);
     char *exe = yc_self_exe();
     char *askpass = exe && S.ask_on ? yc_printf("SSH_ASKPASS=%s", exe) : NULL;
@@ -636,6 +801,7 @@ static void on_quit(uv_async_t *a) {
     uv_close((uv_handle_t *)&S.quit, NULL);
     uv_close((uv_handle_t *)fail_async, NULL);
     uv_close((uv_handle_t *)&S.ask_wake, NULL);
+    uv_close((uv_handle_t *)&S.build_wake, NULL);
     if (S.ask_busy && !uv_is_closing((uv_handle_t *)&S.ask_conn)) uv_close((uv_handle_t *)&S.ask_conn, ask_closed);
     if (S.ask_on) { uv_close((uv_handle_t *)&S.ask_server, NULL); S.ask_on = false;
 #ifndef _WIN32
@@ -690,6 +856,10 @@ static bool ssh_start(yc_wake_fn wake) {
     fail_async = &fail_handle;
     uv_async_init(&S.loop, fail_async, on_fail);
     uv_async_init(&S.loop, &S.ask_wake, on_ask_wake);
+    uv_async_init(&S.loop, &S.build_wake, on_build_wake);
+    int attempt = S.inst.attempt;   /* (numbers never used again: an answer for an earlier link's ask is not this one's) */
+    memset(&S.inst, 0, sizeof S.inst);
+    S.inst.attempt = attempt;
     S.ask_busy = false;
     S.ask_seq = 0;
     ask_start();

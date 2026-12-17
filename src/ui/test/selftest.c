@@ -763,6 +763,23 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 ask_seen = 0;
             }
         }
+        static int inst_steps, inst_shots;   /* the host's build put there on the way (docs/remote.md "主机的构建"): steps seen, cards shot */
+        static char inst_codec[8] = "-";     /* ... how it was sent ("xz": packed, the host unpacked it; "raw") */
+        if (phase == 2) {
+            ui_env_install_view iv;
+            if (ui_env_install(&iv)) {
+                inst_steps |= 1 << iv.step;
+                if (iv.step >= 1 && iv.codec[0]) yc_snprintf(inst_codec, sizeof inst_codec, "%s", iv.codec);
+                if (!S.shot_pending && iv.step == 0 && !iv.checking && iv.done > 0 && !(inst_shots & 1)) { shot("envswitch-install-download"); inst_shots |= 1; }
+                if (!S.shot_pending && iv.step == 1 && iv.done > 0 && !(inst_shots & 2)) { shot("envswitch-install-upload"); inst_shots |= 2; }
+            }
+        }
+        if (phase == 2 && M.env[0] && yc_link_state() == YC_LINK_UP && inst_steps >= 0 && !(inst_steps & 8)) {
+            unsigned long hb[5];
+            ui_env_hostbuild_seen(hb);
+            fprintf(stderr, "selftest: envswitch install steps=%d shots=%d checking=%lu downloading=%lu ready=%lu failed=%lu sent=%s\n", inst_steps, inst_shots, hb[1], hb[2], hb[3], hb[4], inst_codec);
+            inst_steps |= 8;
+        }
         const ui_project *p0 = M.nprojects ? &M.projects[0] : NULL;
         if (phase == 0 && p0 && yc_now() - at > 1.0) {
             local_root = p0->root;

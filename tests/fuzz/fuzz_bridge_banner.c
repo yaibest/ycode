@@ -35,7 +35,9 @@ int LLVMFuzzerTestOneInput(const uint8_t *d, size_t n) {
     } else if (r != 0 && r != -1) abort();
     char os[YC_BRIDGE_FIELD], arch[YC_BRIDGE_FIELD];
     size_t at = 0, end = 0;
-    int k = yc_bridge_find_need((const char *)d, n, os, sizeof os, arch, sizeof arch, &at, &end);
+    int xz = -1;
+    int k = yc_bridge_find_need((const char *)d, n, os, sizeof os, arch, sizeof arch, &xz, &at, &end);
     if (k == 1 && (end > n || at >= end || d[at] != 0 || d[end - 1] != '\n' || !os[0] || !arch[0])) abort();
+    if (xz < 0 || xz > 1000 * 100) abort();
     return 0;
 }

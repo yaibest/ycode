@@ -327,6 +327,75 @@ static void paint_banner(cui_ctx *ui, cui_rect r, void *user) {
                   b->text, -1);
 }
 
+/* the SSH host's build on its way (ui_env_install_card): a card in the strip's place, three steps with a line between,
+ * the current one's bar and its bytes below. Painted over the page, taking no input, as the strip */
+typedef struct { ui_env_card c; float t; } card_paint;
+
+/* the bytes of text that fit in width (whole characters; a short card's words are cut, not wrapped) */
+static int fit_len(cui_ctx *ui, cui_font f, float size, const char *t, float width) {
+    size_t n = strlen(t);
+    while (n > 0 && cui_measure_text(ui, f, size, t, (int)n).width > width) n = yc_utf8_cut(t, n, n - 1);
+    return (int)n;
+}
+
+#define CARD_W 440.0f
+#define CARD_H 136.0f
+
+static void paint_install_card(cui_ctx *ui, cui_rect r, void *user) {
+    const card_paint *cp = user;
+    const ui_env_card *c = &cp->c;
+    const yc_palette *p = ui_pal();
+    float w = r.w - 32 < CARD_W ? r.w - 32 : CARD_W;
+    cui_rect card = { r.x + (r.w - w) / 2, r.y + 8, w, CARD_H };
+    cui_draw_shadow(ui, card, CUI_CORNERS(10), 16, 0, (cui_vec2){ 0, 4 }, ui_c(p->shadow));
+    cui_draw_rect_border(ui, card, CUI_CORNERS(10), ui_c(p->popup_bg), ui_c(p->popup_border), 1);
+    float x0 = card.x + 18, x1 = card.x + card.w - 18;
+    /* the title, cut to fit */
+    cui_draw_text(ui, CUI_FONT_MEDIUM, UI_FONT, (cui_vec2){ x0, ui_text_top(ui, CUI_FONT_MEDIUM, UI_FONT, card.y + 12, 20) }, ui_c(p->text),
+                  c->title, fit_len(ui, CUI_FONT_MEDIUM, UI_FONT, c->title, x1 - x0));
+    /* the steps: a circle each, numbered (done: filled, a check), a line between */
+    float cy = card.y + 52, rad = 10;
+    float xs[3] = { x0 + 40, (x0 + x1) / 2, x1 - 40 };
+    for (int i = 0; i < 2; i++)
+        cui_draw_line(ui, (cui_vec2){ xs[i] + rad + 4, cy }, (cui_vec2){ xs[i + 1] - rad - 4, cy }, 2, ui_c(i < c->step ? p->accent_fill : p->border));
+    for (int i = 0; i < 3; i++) {
+        bool done = i < c->step, now = i == c->step;
+        if (done) {
+            cui_draw_circle(ui, (cui_vec2){ xs[i], cy }, rad, ui_c(p->accent_fill));
+            cui_vec2 tick[3] = { { xs[i] - 4.5f, cy + 0.5f }, { xs[i] - 1.5f, cy + 3.5f }, { xs[i] + 4.5f, cy - 3.5f } };
+            cui_draw_polyline(ui, tick, 3, 1.8f, ui_c(p->text_on_accent), false);
+        } else {
+            cui_draw_circle(ui, (cui_vec2){ xs[i], cy }, rad, ui_c(now ? p->accent_fill : p->border));
+            cui_draw_circle(ui, (cui_vec2){ xs[i], cy }, rad - 2, ui_c(p->popup_bg));
+            char num[4];
+            yc_snprintf(num, sizeof num, "%d", i + 1);
+            float nw = cui_measure_text(ui, CUI_FONT_MEDIUM, UI_FONT_SMALL, num, -1).width;
+            cui_draw_text(ui, CUI_FONT_MEDIUM, UI_FONT_SMALL, (cui_vec2){ xs[i] - nw / 2, ui_text_top(ui, CUI_FONT_MEDIUM, UI_FONT_SMALL, cy - rad, rad * 2) },
+                          ui_c(now ? p->accent : p->text_dim), num, -1);
+        }
+        float lw = cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, c->labels[i], -1).width;
+        float room = (x1 - x0) / 3;
+        int len = fit_len(ui, CUI_FONT_BODY, UI_FONT_SMALL, c->labels[i], room);
+        if (lw > room) lw = room;
+        cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ xs[i] - lw / 2, ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, cy + rad + 6, 16) },
+                      ui_c(now ? p->text : p->text_muted), c->labels[i], len);
+    }
+    /* the bar: the bytes so far, or (none to count) a piece moving along */
+    cui_rect bar = { x0, card.y + 98, x1 - x0, 4 };
+    cui_draw_rect(ui, bar, CUI_CORNERS(2), ui_c(p->border));
+    if (c->frac >= 0) {
+        if (c->frac > 0) cui_draw_rect(ui, (cui_rect){ bar.x, bar.y, bar.w * c->frac, bar.h }, CUI_CORNERS(2), ui_c(p->accent_fill));
+    } else {
+        float seg = bar.w * 0.25f, ph = cp->t - (float)(int)cp->t;   /* once a second across */
+        float sx = bar.x - seg + (bar.w + seg) * ph, ex = sx + seg;
+        if (sx < bar.x) sx = bar.x;
+        if (ex > bar.x + bar.w) ex = bar.x + bar.w;
+        if (ex > sx) cui_draw_rect(ui, (cui_rect){ sx, bar.y, ex - sx, bar.h }, CUI_CORNERS(2), ui_c(p->accent_fill));
+    }
+    cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ x0, ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, card.y + 108, 18) }, ui_c(p->text_muted),
+                  c->detail, fit_len(ui, CUI_FONT_BODY, UI_FONT_SMALL, c->detail, x1 - x0));
+}
+
 /* seconds the core stays silent after the link calls it stuck (15 s, ui/link_socket.c) before the banner suggests ending
  * it: a core the system throttles or a busy machine starves answers again by itself (2026-12-09), and ending it would
  * stop the agents that run in it; until then the banner only says it waits */
@@ -338,6 +407,14 @@ static void link_banner(cui_ctx *ui) {
     if (s != YC_LINK_STUCK) stuck_since = 0;
     else if (!stuck_since) stuck_since = cui_time(ui);
     if (M.env[0] && s != YC_LINK_UP) {   /* batch 9: a remote environment on its way (its failure is envview.c's dialog) */
+        card_paint cp;
+        memset(&cp, 0, sizeof cp);
+        if (ui_env_install_card(&cp.c)) {   /* its host's build on the way: the steps */
+            cp.t = (float)cui_time(ui);
+            cui_paint_overlay(ui, paint_install_card, &cp, sizeof cp);
+            cui_request_wakeup(ui, cp.c.frac < 0 ? 0.03f : 0.15f);
+            return;
+        }
         banner_paint b;
         memset(&b, 0, sizeof b);
         ui_env_banner_text(b.text, sizeof b.text);

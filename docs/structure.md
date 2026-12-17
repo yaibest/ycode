@@ -16,6 +16,7 @@
 | 签名校验 | **Monocypher 4.0.3**（BSD-2-Clause / CC0，`third_party/monocypher/`，单独的 C99 目标、不开警告）：只用 Ed25519 校验和 BLAKE2b，验 minisign 签的更新清单（`core/update/manifest.c`，`docs/releasing.md`）。说明在 `third_party/monocypher/README.ycode.md` |
 | 二维码 | **qrcodegen 1.8.0**（Project Nayuki 的 C 版，MIT，`third_party/qrcodegen/`，单独的 C99 目标 `ycode_qrcodegen`、原样不改）：设置页分享码的二维码（`ui/views/remoteview.c`）。说明在 `third_party/qrcodegen/README.ycode.md` |
 | 压缩 | **zstd 1.5.7**（BSD，`third_party/zstd/`，上游脚本生成的单文件 `zstd.c`；单独的 C99 目标、不开警告）：用量统计读 Codex 压缩过的旧会话（`*.jsonl.zst`）；远程连接的帧压缩（第 9 批，2026-12-14 起压缩部分也编进来）。说明和更新方法在 `third_party/zstd/README.ycode.md` |
+| 解压 .xz | **XZ Embedded**（0BSD，`third_party/xz-embedded/`，tag `v2024-12-30`，只有解码器，带 x86 和 ARM64 的 BCJ 过滤器、CRC64；单独的 C99 目标、不开警告）：给 SSH 主机的构建以 `ycoded-<机器>.xz` 发布（xz -9e 加可执行文件过滤器，比 zstd -22 小约 10%，而且几乎每台 Linux 都有 `xz` 能在主机上解），本机下载后解一次核对，主机没有能解它的 xz 时在本机解开再传（`src/media/unxz.c`，`docs/remote.md` 的“主机的构建”） |
 | Git | 以子进程调用 `git` 和 `gh` CLI |
 | 界面文字（i18n） | **自己写的 Fluent 子集**（`src/ui/lang/`，照 Winc 的 winc-i18n）：文案在 `locales/<语言>/*.ftl`（en-US 是源语言，zh-CN 缺的条目显示英文），`tools/gen-i18n.py` 生成 `tr_table.c` 和 `tr_ids.h`（不要手改；改了 `.ftl` 就重新生成，`run.sh` 用 `--check` 检查）。代码里 `TR(id)` 取静态文本，`TRF`/`TRS` 代入变量（`TS` 字符串、`TN` 数字，数字参与 `[one]`/`[other]` 复数选择），`$platform` 总是可用。查找是数组下标，每帧不分配。界面上不再写英文字面量 |
 
@@ -45,7 +46,7 @@
 - `third_party/cui`：UI 库（上游 https://github.com/yappologistic/CUI，MIT），vendored 在这里并直接改源码（不用补丁序列）。修改前先读并遵守 `third_party/cui/CLAUDE.md`：组件提纲、截图逐字节一致、soak 指纹、CHANGELOG。上游、基于的版本和 ycode 加的改动记在 `third_party/cui/README.ycode.md`，每加一项改动同步更新它。
 - `sources/t3code`：只用来参考设计，不复用代码，也不对接它的私有 RPC 协议。设计编排、provider、checkpoint 之前，先读 `sources/t3code/docs/internals/` 里对应的文档。
 - `sources/Winc`：Rust 写的编辑器，钉在标签 `ycode-apache-base`（`ad6d8bf`，2026-11-24，Apache-2.0）。上游从 `be2eb96c`（2026-11-28，版本 0.2.0）起是 GPL-3.0-or-later，**只能用这个提交及之前的代码**，不要 pull；`git branch --unset-upstream` 已经去掉了跟踪，重新克隆时用 `git checkout ad6d8bf`。ycode 的 UI、编辑器和高亮以它为样本，**可以借鉴，也可以翻译成 C**。每处引用都要致谢：翻译的文件开头写 `/* Translated from Winc (https://github.com/DEEIX-AI/Winc), crates/<路径>, Apache-2.0. */`，只借了常量或片段的在旁边注明出处，并更新根目录的 `NOTICE`。界面上不出现 Winc 的名字、图标和主题名。复刻阶段 UI 照 Winc 逐像素对齐过（参考图和标准见 `research/ycode-ade-设计.html` 第 8 节）；那个阶段已结束，之后的界面改动不再要求和 Winc 一致。
-- `third_party/`：vendored 依赖（CUI、libuv、yyjson、SQLite、zstd 的解压部分、Monocypher、libghostty-vt、wuffs 头文件）。`tools/` 放构建、vendoring、检查脚本（`check-deps.sh`、`check-cross.sh`）、fuzz 脚本和 Zig 工具链。
+- `third_party/`：vendored 依赖（CUI、libuv、yyjson、SQLite、zstd、XZ Embedded 的解码器、Monocypher、libghostty-vt、wuffs 头文件）。`tools/` 放构建、vendoring、检查脚本（`check-deps.sh`、`check-cross.sh`）、fuzz 脚本和 Zig 工具链。
 - `research/`：调研报告（本地 HTML）、`bench/`（测试程序和测量脚本）、`notes/`（报告的 Markdown 原稿和资料）。ADE 的总体设计：`ycode-ade-设计.html`；**界面形态（A、C 两个布局预设，标签、窗格、终端按 root）和落地顺序：`ycode-界面形态.html`**；**接下来的五件事（去掉浏览线程按 root 定位、会话草稿、没有会话时的面板、标题栏和面板按钮、层级缩进）：`ycode-root与会话草稿设计.html`**；**异步资源层、调度、流控和远程就绪的设计：`ycode-异步资源设计.html`**；**对话页优化（agent 能力抽象：思考强度、速度档；工具行、子 agent、后台任务、粘贴图片）：`ycode-对话页优化设计.html`**；竞品差距和补齐顺序：`ycode-竞品差距与借鉴.html`（2026-11-27）；Winc 调研：`ycode-ade-winc调研.html`；Winc 参考截图：`winc-ref/`；主报告：`cui-agent-desktop-research.html`；协议、依赖、平台方面的核实结论：`纯C Agent 桌面应用深度调研.html`。
 - 根目录只放构建入口和文档。构建输出都在 `build*/` 里，本地草稿（问题截图等）放在 `tmp/`，两者都不进版本管理。
 

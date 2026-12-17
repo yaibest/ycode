@@ -45,7 +45,7 @@ jobs:
           echo "version=$V" >> "$GITHUB_OUTPUT"
 
   macos:
-    needs: [check, linux]   # (batch 9: the Linux hosts' ycoded go into the app, docs/remote.md)
+    needs: check
     runs-on: macos-26   # Apple Silicon
     env:   # (secrets cannot be tested in a step's if: directly)
       HAS_CERT: ${{ secrets.MACOS_CERT_P12 != '' }}
@@ -67,14 +67,9 @@ jobs:
       - name: Notary profile
         if: env.HAS_NOTARY == 'true'
         run: xcrun notarytool store-credentials ycode-ci --apple-id "${{ secrets.APPLE_ID }}" --team-id "${{ secrets.APPLE_TEAM_ID }}" --password "${{ secrets.APPLE_APP_PASSWORD }}"
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: ycoded-linux-*
-          path: ycoded
-          merge-multiple: true
+      - run: command -v xz >/dev/null || brew install xz   # (tools/pack-hostbuild.sh: the host build packed)
       - name: Package
         env:
-          YCODE_YCODED_DIR: ${{ github.workspace }}/ycoded
           YCODE_SIGN_ID: ${{ secrets.MACOS_SIGN_ID }}
           YCODE_NOTARY_PROFILE: ${{ env.HAS_NOTARY == 'true' && 'ycode-ci' || '' }}
         run: tools/package-macos.sh --dmg --zip   # the zip: what the in-app update downloads
@@ -84,6 +79,7 @@ jobs:
           path: |
             build-release/ycode-*.dmg
             build-release/ycode-*.zip
+            build-release/ycoded-macos-*.xz
 
   windows:
     needs: check
@@ -108,6 +104,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: tools/package-linux.sh --docker --arch ${{ matrix.arch }}   # glibc 2.28 (packaging/linux/Dockerfile)
+      - run: tools/pack-hostbuild.sh build-linux-${{ matrix.arch }}/ycoded-linux-${{ matrix.arch }} linux-${{ matrix.arch }}   # (here: the image's xz is too old for the ARM64 filter)
       - uses: actions/upload-artifact@v4
         with:
           name: linux-${{ matrix.arch }}
@@ -115,10 +112,10 @@ jobs:
             build-linux-${{ matrix.arch }}/ycode_*.deb
             build-linux-${{ matrix.arch }}/ycode-*.rpm
             build-linux-${{ matrix.arch }}/ycode-*.tar.gz
-      - uses: actions/upload-artifact@v4   # (batch 9: for the macOS app; the release job takes it as an asset too: installing by hand)
+      - uses: actions/upload-artifact@v4   # (an SSH host's build, a release asset: downloaded by the windows that need it, or installed by hand)
         with:
           name: ycoded-linux-${{ matrix.arch }}
-          path: build-linux-${{ matrix.arch }}/ycoded-linux-${{ matrix.arch }}
+          path: build-linux-${{ matrix.arch }}/ycoded-linux-${{ matrix.arch }}.xz
 
   release:
     if: github.ref_type == 'tag'   # (by hand from a branch: the packages are built and kept as artifacts, nothing released)

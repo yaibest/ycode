@@ -41,6 +41,7 @@
 | 终端 VT 解析 | libghostty-vt（必须 `-Dsimd=false`，否则引入 C++） |
 | 图片解码 | `libghostty-vt.a` 里的 Wuffs，三个平台同一套；不用系统解码器 |
 | 压缩 | zstd（BSD；读 Codex 的 `.jsonl.zst`；远程连接的帧压缩，2026-12-14 起编进压缩部分） |
+| 解压 .xz | XZ Embedded 的解码器（0BSD；SSH 主机的构建以 xz -9e 发布，2026-12-17） |
 | 更新的签名校验 | Monocypher（BSD-2-Clause / CC0，Ed25519 和 BLAKE2b；验 minisign 签的更新清单） |
 | 二维码 | qrcodegen（Nayuki，MIT；分享码的二维码） |
 | HTTP（出站） | 只有 core 发（`core/net/`，2026-12-11）：macOS NSURLSession、Windows WinHTTP、Linux 的 `curl` 子进程；系统的代理和证书，不自带 TLS。WebSocket 同前两者，Linux 推后（`docs/design/os/network.md`） |

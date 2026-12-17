@@ -18,4 +18,21 @@ void yc_link_ssh_fail(const char *why);
 /* ssh's question (EV_ASKPASS seq) answered: the text, or NULL cancelled (UI thread; the text is not kept) */
 void yc_link_ssh_answer(int seq, const char *answer);
 
+/* the host build put on the host (docs/remote.md "主机的构建"): NEED the host asked for it and this computer has none
+ * (the window gets it from its core: CMD_ENV HOSTBUILD), SENDING its bytes going through ssh, STARTING sent, the host
+ * checks and runs it. attempt: each ask its own number (a new connection asks again) */
+enum { YC_SSH_INSTALL_NONE, YC_SSH_INSTALL_NEED, YC_SSH_INSTALL_SENDING, YC_SSH_INSTALL_STARTING };
+typedef struct {
+    int phase, attempt;
+    char machine[64];          /* "linux-x64" */
+    size_t sent, total;        /* SENDING's bytes */
+    size_t raw_total;          /* ... unpacked (the same as total when sent raw) */
+    char codec[8];             /* ... "xz" (the host unpacks it) or "raw" */
+    bool fetched;              /* it was downloaded first (NEED came before SENDING) */
+} yc_ssh_install;
+void yc_link_ssh_install(yc_ssh_install *out);                    /* UI thread: where it is */
+/* the core's file for that ask (its .xz) and its info.json's text (hostbuild.c): sent now, as .xz or unpacked */
+void yc_link_ssh_build_ready(int attempt, const char *path, const char *info);
+void yc_link_ssh_build_failed(int attempt, const char *why_id);   /* none: the link fails ("hostbuild:<id>") */
+
 #endif
