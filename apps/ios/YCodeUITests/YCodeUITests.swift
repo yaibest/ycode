@@ -559,6 +559,25 @@ final class YCodeUITests: XCTestCase {
         try start.write(toFile: target, atomically: true, encoding: .utf8)
     }
 
+    /// The home page's search: every project's threads by their words, the archived too.
+    func testSearchThreads() throws {
+        guard ProcessInfo.processInfo.environment["YCODE_SHOTS"] == nil else { throw XCTSkip("device shots run") }
+        let app = launch(open: "")
+        let row = app.buttons.matching(identifier: "thread-row").firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 20), "the home page")
+        app.swipeDown()   // (the search field shown)
+        let field = app.searchFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5), "the search field")
+        field.tap()
+        field.typeText("paced tools")
+        let found = app.buttons.matching(NSPredicate(format: "identifier == 'thread-row' AND label CONTAINS %@", "paced tools")).firstMatch
+        XCTAssertTrue(found.waitForExistence(timeout: 10), "a match")
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "identifier == 'thread-row' AND label CONTAINS %@", "questions")).firstMatch.exists, "the rest not")
+        shot(app, "search")
+        field.typeText("zzzz no such")
+        XCTAssertTrue(app.staticTexts["没有匹配的会话。"].waitForExistence(timeout: 5) || app.staticTexts["No thread matches."].exists, "none")
+    }
+
     func testDraftPermissionAnswer() throws {
         guard ProcessInfo.processInfo.environment["YCODE_SHOTS"] == nil else { throw XCTSkip("device shots run") }
         let app = launch(open: "draft")

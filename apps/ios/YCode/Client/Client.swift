@@ -289,12 +289,13 @@ import SwiftUI
 struct Uses: ViewModifier {
     let keys: [String]
     @State private var held: [String] = []
+    @State private var shown = false   // (between appearing and going: keys that change are used then, none at first too)
     func body(content: Content) -> some View {
         content
-            .onAppear { held = keys; keys.forEach { Client.shared.use($0) } }
-            .onDisappear { held.forEach { Client.shared.drop($0) }; held = [] }
+            .onAppear { shown = true; held = keys; keys.forEach { Client.shared.use($0) } }
+            .onDisappear { shown = false; held.forEach { Client.shared.drop($0) }; held = [] }
             .onChange(of: keys) { _, now in
-                guard !held.isEmpty else { return }
+                guard shown else { return }
                 now.filter { !held.contains($0) }.forEach { Client.shared.use($0) }
                 held.filter { !now.contains($0) }.forEach { Client.shared.drop($0) }
                 held = now

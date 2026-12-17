@@ -12,6 +12,7 @@
 #include "proto/envroute.h"
 #include "proto/items.h"
 #include "proto/link.h"
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -357,6 +358,58 @@ static void view_threads(doc *d, val *o, long long project) {
 static const char *project_name(int64_t id) {
     for (int i = 0; i < cmodel_project_count(); i++) if (cmodel_project_at(i)->id == id) return cmodel_project_at(i)->name;
     return NULL;
+}
+
+/* a case-blind "holds it" over UTF-8 (ASCII folded; the rest as it is) */
+static bool holds(const char *s, const char *q, size_t qn) {
+    if (!s || !qn) return !qn;
+    for (size_t n = strlen(s), i = 0; i + qn <= n; i++) {
+        size_t k = 0;
+        while (k < qn && tolower((unsigned char)s[i + k]) == tolower((unsigned char)q[k])) k++;
+        if (k == qn) return true;
+    }
+    return false;
+}
+
+/* find:<query>: every project's threads (the archived and put off too, as the window's list search) whose title or project
+ * name holds the words, each word somewhere; the newest first, at most YCC_FOUND_LISTED. Sub-agents' own not */
+static void view_find(doc *d, val *o, const char *query) {
+    ready = cmodel_project_count() > 0;
+    add_str(d, o, "query", query);
+    char q[256];
+    yc_snprintf(q, sizeof q, "%s", query ? query : "");
+    const char *words[16];
+    size_t lens[16];
+    int nw = 0;
+    for (char *p = q; *p && nw < 16;) {
+        while (*p == ' ') p++;
+        if (!*p) break;
+        words[nw] = p;
+        while (*p && *p != ' ') p++;
+        lens[nw] = (size_t)(p - words[nw]);
+        nw++;
+    }
+    int n = cmodel_thread_count(), k = 0;
+    const cm_thread **ts = malloc((size_t)(n ? n : 1) * sizeof *ts);
+    if (!ts) abort();
+    for (int i = 0; i < n && nw; i++) {
+        const cm_thread *t = cmodel_thread_at(i);
+        if (t->parent) continue;
+        const char *pn = project_name(t->project);
+        bool all = true;
+        for (int w = 0; w < nw && all; w++) all = holds(t->title, words[w], lens[w]) || holds(pn, words[w], lens[w]);
+        if (all) ts[k++] = t;
+    }
+    yc_qsort(ts, (size_t)k, sizeof *ts, by_updated);
+    val *arr = yyjson_mut_obj_add_arr(d, o, "threads");
+    int shown = k < YCC_FOUND_LISTED ? k : YCC_FOUND_LISTED;
+    for (int i = 0; i < shown; i++) {
+        val *x = yyjson_mut_arr_add_obj(d, arr);
+        thread_fields(d, x, ts[i]);
+        add_str(d, x, "project_name", project_name(ts[i]->project));
+    }
+    yyjson_mut_obj_add_int(d, o, "more", k - shown);
+    free(ts);
 }
 
 /* archived, or put off till later (the core clears snooze_until when the time comes): out of the projects' groups */
@@ -1160,6 +1213,7 @@ char *ycc_view_build(const char *key, size_t *n) {
     else if (!strcmp(key, "inbox")) view_inbox(d, o);
     else if (key_nums(key, "threads", 1, &a, &b)) view_threads(d, o, a);
     else if (!strcmp(key, "marked:archived") || !strcmp(key, "marked:later")) view_marked(d, o, key[7] == 'a');
+    else if (!strncmp(key, "find:", 5)) view_find(d, o, key + 5);
     else if (key_nums(key, "thread", 1, &a, &b)) view_thread(d, o, a);
     else if (key_nums(key, "page", 2, &a, &b)) view_page(d, o, a, b);
     else if (key_nums(key, "rows", 2, &a, &b)) view_rows(d, o, a, b);

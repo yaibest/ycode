@@ -29,6 +29,7 @@
 #include <stdint.h>
 
 #define YCC_VIEW_FORMAT 1
+#define YCC_FOUND_LISTED 100      /* find:<query>'s threads at most; "more" says how many matched past them */
 #define YCC_THREADS_LISTED 2000   /* threads:<project> lists the latest this many; "more" says how many were left out */
 #define YCC_INBOX_GROUP 50        /* inbox: each of its four groups lists this many at most (the count is all of them) */
 #define YCC_INBOX_RECENT 3        /* inbox: each project's newest threads shown; the rest by threads:<project> */

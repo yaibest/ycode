@@ -299,6 +299,17 @@ static void test_model(void) {
     yyjson_doc_free(d);
     m = ev(EV_MARKS); m->thread = 11; apply(m);
     m = ev(EV_MARKS); m->thread = 13; apply(m);
+    /* found across projects: by the title's words or the project's name, any case */
+    d = view("find:T2");
+    ts = yyjson_obj_get(yyjson_doc_get_root(d), "threads");
+    CHECK(yyjson_arr_size(ts) == 1 && yyjson_get_int(yyjson_obj_get(yyjson_arr_get(ts, 0), "id")) == 12);
+    yyjson_doc_free(d);
+    d = view("find:demo t");
+    CHECK(yyjson_arr_size(yyjson_obj_get(yyjson_doc_get_root(d), "threads")) == 3);
+    yyjson_doc_free(d);
+    d = view("find:nothing like it");
+    CHECK(yyjson_arr_size(yyjson_obj_get(yyjson_doc_get_root(d), "threads")) == 0);
+    yyjson_doc_free(d);
     /* "/" commands: the session's list once it came (before: its agent's last, not here yet) */
     d = view("slash:12:cmds:mock");
     CHECK(!yyjson_get_bool(yyjson_obj_get(yyjson_doc_get_root(d), "live")) && yyjson_is_null(yyjson_obj_get(yyjson_doc_get_root(d), "commands")));

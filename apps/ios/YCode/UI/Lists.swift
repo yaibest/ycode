@@ -4,6 +4,7 @@ import SwiftUI
 struct InboxView: View {
     @Environment(Nav.self) private var nav
     @State private var sheet: HomeSheet?
+    @State private var query = ""
     private static let shownPerGroup = 3   // each group's newest on the page; the rest in its sheet
 
     /// The four groups a person acts on (the computer's Dock has the same): only the ones with something in them.
@@ -25,7 +26,9 @@ struct InboxView: View {
         let linked = Client.shared.doc("app").root["link"]["state"].s == "up"
         let projects = r["projects"].arr
         let shown = Self.groups.filter { !r[$0.key].arr.isEmpty }
+        let q = query.trimmingCharacters(in: .whitespaces)
         List {
+            if !q.isEmpty { FoundThreads(query: q) } else {
             Section { ComputerCard(stats: r) }
             if shown.isEmpty && projects.isEmpty {
                 Section {
@@ -74,8 +77,11 @@ struct InboxView: View {
                     }
                 }
             }
+            }
         }
         .listStyle(.insetGrouped)
+        .searchable(text: $query, prompt: L("mobile-search-threads"))
+        .modifier(Uses(keys: q.isEmpty ? [] : ["find:" + q]))   // (the list's: a section with no rows yet never appears)
         .navigationTitle(L("mobile-tab-home"))
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -100,6 +106,24 @@ struct InboxView: View {
         let all = r["projects"].arr.flatMap { $0["threads"].arr }
         return all.max { $0["updated"].int < $1["updated"].int }?["project"].i64
             ?? Client.shared.doc("projects").root["projects"][0]["id"].i64
+    }
+}
+
+/// Every project's threads matching the words (the library's find:, titles and project names, the archived too), newest
+/// first; its own empty state.
+struct FoundThreads: View {
+    let query: String
+    var body: some View {
+        let key = "find:" + query
+        let r = Client.shared.doc(key).root
+        let ts = r["threads"].arr
+        Section {
+            if ts.isEmpty && Client.shared.doc(key).present {
+                Text(L("mobile-search-none")).font(.footnote).foregroundStyle(Theme.dim)
+            }
+            ForEach(ts, id: \.["id"].i64) { t in ThreadRow(t: t, showProject: true) }
+            if r["more"].int > 0 { Text(L("mobile-search-more", ["n": r["more"].int])).font(.footnote).foregroundStyle(Theme.dim) }
+        }
     }
 }
 
