@@ -9,7 +9,7 @@
  * open (asked again each time it opens), and in the background for a thread whose branch is not
  * known yet (a project's browse thread). */
 #include "ui/ui_internal.h"
-#include "ui/res.h"
+#include "client/res.h"
 #include "text/fuzzy.h"
 #include "proto/link.h"
 #include <stdio.h>

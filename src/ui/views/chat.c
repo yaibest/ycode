@@ -1,7 +1,7 @@
 /* The conversation: the header, the items of the selected thread (built only
  * near the view, so long threads stay fast), the composer, and the terminal. */
 #include "ui/term/term.h"
-#include "ui/res.h"
+#include "client/res.h"
 #include "ui/ui_internal.h"
 #include "ui/layout/split.h"
 #include "proto/items.h"

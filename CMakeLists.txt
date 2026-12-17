@@ -145,6 +145,9 @@ set(YC_CORE
     src/core/update/manifest.c src/core/update/update.c
     src/core/net/net.c src/core/net/sse.c src/core/net/ws.c
     src/core/llm/llm.c src/core/llm/llm_codec.c src/core/llm/llm_chat.c src/core/llm/llm_messages.c src/core/llm/llm_quirks.c)
+# client: what a client of a core keeps and how it reaches a remote one -- the window's, and the phone apps' (plan 17,
+# docs/design/mobile/mobile.md): the copies of resources; the libnpf link is added below with YCODE_NPF
+set(YC_CLIENT src/client/res.c)
 # ui: the client, on the UI thread
 # the tray's icon (packaging/icons/tray), 36 x 36 RGBA, as C arrays: the resident process's menu bar item (ui/tray/tray.c)
 foreach(icon template color)
@@ -154,7 +157,7 @@ foreach(icon template color)
 endforeach()
 set(YC_UI
     src/proto/link.c src/ui/link_socket.c src/ui/link_ssh.c src/ui/askpass.c   # the link's dispatch: it names both kinds (the core's in process, the UI's socket), so only the app has it
-    src/ui/main.c src/ui/env.c src/ui/model.c src/ui/res.c src/ui/actions.c src/ui/session.c src/ui/keys.c src/ui/view.c src/ui/settings.c
+    src/ui/main.c src/ui/env.c src/ui/model.c src/ui/actions.c src/ui/session.c src/ui/keys.c src/ui/view.c src/ui/settings.c
     src/ui/lang/tr.c src/ui/lang/tr_table.c
     src/ui/kit/kit.c src/ui/kit/widgets.c src/ui/kit/controls.c src/ui/kit/charts.c src/ui/kit/tilefx.c src/ui/kit/tile.c src/ui/kit/loaders.c
     src/ui/look/theme.c src/ui/look/themes_builtin.c src/ui/look/look.c src/ui/look/motion.c src/ui/look/icons.c src/ui/look/stroke.c src/ui/look/brandfill.c src/ui/look/brandicons_table.c
@@ -170,7 +173,7 @@ set(YC_UI
 
 # the core as built (tests/fuzz builds it again with the agent transport replaced), and the rest
 set(YCODE_CORE_SOURCES ${YC_BASE} ${YC_PROTO} ${YC_TEXT_CORE} ${YC_SYNTAX_CORE} ${YC_MEDIA} ${YC_OS_CORE} ${YC_CORE})
-set(YCODE_UI_SOURCES ${YC_TEXT_UI} ${YC_SYNTAX_UI} ${YC_DIAGRAM} ${YC_UI})
+set(YCODE_UI_SOURCES ${YC_TEXT_UI} ${YC_SYNTAX_UI} ${YC_DIAGRAM} ${YC_CLIENT} ${YC_UI})
 set(YCODE_PLATFORM_SOURCES ${YC_OS_UI})
 
 # libghostty-vt: prebuilt static library, vendored by tools/build-libghostty-vt.sh
@@ -215,8 +218,8 @@ set_target_properties(ycode PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON)
 target_include_directories(ycode PRIVATE src third_party/wuffs third_party/cui/third_party)   # (stb_image_write: media/pngwrite.c)
 target_compile_definitions(ycode PRIVATE YCODE_VERSION_TEXT="${YCODE_VERSION_FULL}" YCODE_COMMIT_TEXT="${YCODE_COMMIT}")
 target_link_libraries(ycode PRIVATE cui::cui uv_a yyjson ycode_sqlite ycode_zstd ycode_monocypher ycode_qrcodegen ghostty_vt)
-if(YCODE_NPF)   # batch 9 step 2: the remote host's helper (core/remote/host.c) and the client's link (ui/link_npf.c)
-    target_sources(ycode PRIVATE src/core/remote/host.c src/core/remote/hostprobe.c src/ui/link_npf.c)
+if(YCODE_NPF)   # batch 9 step 2: the remote host's helper (core/remote/host.c) and the client's link (client/link_npf.c)
+    target_sources(ycode PRIVATE src/core/remote/host.c src/core/remote/hostprobe.c src/client/link_npf.c)
     target_link_libraries(ycode PRIVATE npf_common)
     target_compile_definitions(ycode PRIVATE YCODE_NPF)
 endif()
@@ -290,7 +293,7 @@ elseif(WIN32)
 endif()
 add_executable(ycode_unit ${YCODE_UNIT_TESTS}
                ${YC_BASE} ${YC_PROTO} ${YC_TEXT_CORE} ${YC_TEXT_UI} ${YC_SYNTAX_CORE} ${YC_SYNTAX_UI} ${YC_MEDIA} ${YC_DIAGRAM}
-               src/core/store.c src/core/git/gitops.c src/core/fs/formatters.c src/core/fs/refs.c src/core/term/runconfig.c src/core/agent/import.c src/core/agent/acp_meta.c src/core/agent/tooldetail.c src/core/agent/handoff.c src/core/agent/textparse.c src/core/agent/roles_json.c src/core/agent/skillmd.c src/core/mcp/mcplib.c src/core/git/wtname.c src/core/bot/botfiles.c src/core/bot/memlines.c src/core/bot/ch_telegram.c src/core/agent/modellist.c src/core/agent/modelmeta.c src/core/usage/uparse.c src/core/usage/udb.c src/core/usage/uquery.c src/core/usage/qparse.c src/core/usage/qsign.c src/core/update/manifest.c src/core/remote/hostcfg.c $<$<NOT:$<BOOL:${WIN32}>>:src/os/autostart_posix.c> src/os/sysfont_lang.c src/ui/editor/docsync.c src/ui/res.c
+               src/core/store.c src/core/git/gitops.c src/core/fs/formatters.c src/core/fs/refs.c src/core/term/runconfig.c src/core/agent/import.c src/core/agent/acp_meta.c src/core/agent/tooldetail.c src/core/agent/handoff.c src/core/agent/textparse.c src/core/agent/roles_json.c src/core/agent/skillmd.c src/core/mcp/mcplib.c src/core/git/wtname.c src/core/bot/botfiles.c src/core/bot/memlines.c src/core/bot/ch_telegram.c src/core/agent/modellist.c src/core/agent/modelmeta.c src/core/usage/uparse.c src/core/usage/udb.c src/core/usage/uquery.c src/core/usage/qparse.c src/core/usage/qsign.c src/core/update/manifest.c src/core/remote/hostcfg.c $<$<NOT:$<BOOL:${WIN32}>>:src/os/autostart_posix.c> src/os/sysfont_lang.c src/ui/editor/docsync.c src/client/res.c
                src/ui/lang/tr.c src/ui/lang/tr_table.c src/ui/kit/tilefx.c
                ${YC_UNIT_OS}
                src/ui/look/fontface.c src/ui/look/theme.c src/ui/look/themes_builtin.c src/ui/look/stroke.c src/ui/look/icons.c src/ui/look/fileicons.c src/ui/look/brandfill.c src/ui/look/brandicons_table.c

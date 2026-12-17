@@ -4,7 +4,7 @@
  * kept 30 days) or restore a deleted one; and the folders under the worktrees' root that are not registered, each with
  * its size, to move to the trash. The data is RK_STORAGE's, asked again each time the page is opened. */
 #include "ui/ui_internal.h"
-#include "ui/res.h"
+#include "client/res.h"
 #include "proto/link.h"
 #include <stdio.h>
 #include <stdlib.h>

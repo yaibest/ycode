@@ -5,7 +5,7 @@
 #include "ui/env.h"
 #include "ui/term/term.h"
 #include "proto/items.h"
-#include "ui/res.h"
+#include "client/res.h"
 #include "text/searchmatch.h"
 #include "ui/ui_internal.h"
 #include "os/wake.h"

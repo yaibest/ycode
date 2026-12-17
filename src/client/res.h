@@ -1,4 +1,4 @@
-/* The UI's copies of resources (research/ycode-异步资源设计.html 5): a view says, each frame it is
+/* (src/client/: the window's and the phone's) The client's copies of resources (research/ycode-异步资源设计.html 5): a view says, each frame it is
  * built, which keys it uses (ui_res_use); at the frame's end the registry subscribes to new ones,
  * tells the core of a changed priority, and lets go of keys unused for UI_RES_GRACE seconds. A key
  * let go of keeps its copy (a cache, within UI_RES_CACHE_BYTES), and a subscription again tells the
@@ -102,6 +102,10 @@ int ui_res_pending(bool tell);            /* keys the last frame used still wait
 void ui_res_hooks(void (*send)(yc_msg *m));
 void ui_res_home_hook(void (*send)(yc_msg *m), bool (*remote_on)(void));   /* this computer's kinds (proto/route.h
                                                                           * yc_res_home_kind): yc_home_send, yc_link_remote_on */
+/* How a reason reads: core(raw) the core's ids ("core-...") in the window's language, too_many() the registry's own
+ * "too many keys" (RS_ERROR of ui_res_use). Without them (NULL): as they come, "res-too-many" (a phone's client hands the
+ * ids on to be translated there). main.c sets them before the first frame */
+void ui_res_text_hook(const char *(*core)(const char *raw), const char *(*too_many)(void));
 void ui_res_test_reset(void);
 
 #endif

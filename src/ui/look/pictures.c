@@ -4,7 +4,7 @@
  * recently used one not drawn this frame goes (its key's copy says which version it was, and is asked
  * again when it is shown next). UI thread. */
 #include "ui/ui_internal.h"
-#include "ui/res.h"
+#include "client/res.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

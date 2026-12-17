@@ -6,7 +6,7 @@
  * - Quota: each Claude or Codex agent's (and profile's) usage limits as it last said them (RK_AGENTOPTS
  *   "limits:<agent>", the same the status bar shows): a row a window, when it resets, a meter. */
 #include "ui/ui_internal.h"
-#include "ui/res.h"
+#include "client/res.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

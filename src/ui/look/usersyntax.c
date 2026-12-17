@@ -5,7 +5,7 @@
  * language again in it and is colored again from its first line, the outline's language too, and only then the old
  * set goes (or waits for the threads still holding it). B is the UI thread's, or the build thread's while it runs. */
 #include "ui/ui_internal.h"
-#include "ui/res.h"
+#include "client/res.h"
 #include "os/wake.h"
 #include "syntax/syntax.h"
 #include <stdio.h>

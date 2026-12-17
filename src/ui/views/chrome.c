@@ -11,7 +11,7 @@
 #include "ui/ui_internal.h"
 #include "ui/env.h"
 #include "ui/layout/split.h"
-#include "ui/res.h"
+#include "client/res.h"
 #include <yyjson.h>
 #include <cui/cui_app.h>
 #include <math.h>

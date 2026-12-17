@@ -3,7 +3,7 @@
  * .mcp.json (shown only: the CLI reads it). RK_MCP for the folder the window is on, decoded again only when its version
  * changes; the values of variables and headers never come here (masked: "•••" keeps them when a server is saved). */
 #include "ui/ui_internal.h"
-#include "ui/res.h"
+#include "client/res.h"
 #include "proto/link.h"
 #include <stdio.h>
 #include <stdlib.h>

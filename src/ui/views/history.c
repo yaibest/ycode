@@ -3,7 +3,7 @@
  * The data are resources (RK_CONFLICTS, RK_LOG, RK_COMMIT: core/git/history.c). Both are dialogs: their content in
  * their scroll area, their buttons below it. A patch's lines are built only in view (cui_virtual_list). */
 #include "ui/ui_internal.h"
-#include "ui/res.h"
+#include "client/res.h"
 #include "proto/link.h"
 #include <stdio.h>
 #include <stdlib.h>

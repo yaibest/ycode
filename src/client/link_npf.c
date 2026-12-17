@@ -15,7 +15,7 @@
 #include "proto/chan.h"
 #include "proto/zc.h"
 #include "proto/platform.h"
-#include "ui/link_npf.h"
+#include "client/link_npf.h"
 #include <npf.h>
 #include <npf/sys.h>   /* npf_udp_hook_set */
 #include <stdio.h>

@@ -25,7 +25,7 @@
  * state back first. Not kept across runs. */
 #include "proto/link.h"
 #include "ui/ui_internal.h"
-#include "ui/res.h"
+#include "client/res.h"
 #include <stdlib.h>
 #include <string.h>
 #include <yyjson.h>

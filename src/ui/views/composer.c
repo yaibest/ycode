@@ -4,7 +4,7 @@
 #include "ui/ui_internal.h"
 #include "base/util.h"   /* (strncasecmp under MSVC) */
 #include "text/fuzzy.h"
-#include "ui/res.h"
+#include "client/res.h"
 #include "proto/link.h"
 #include "ui/look/brandicons.h"
 #include <cui/cui_app.h>

@@ -6,7 +6,7 @@
  * words as an implicit role (good at, may be called; "copy as a bot"). Changes go as CMD_ROLE (the home's as
  * CMD_BOT_*); the core owns the bots, roles.json and the homes. */
 #include "ui/ui_internal.h"
-#include "ui/res.h"
+#include "client/res.h"
 #include "proto/link.h"
 #include <stdio.h>
 #include <stdlib.h>

@@ -18,14 +18,14 @@
 #include "proto/hold.h"
 #include "proto/wire.h"
 #ifdef YCODE_NPF
-#include "ui/link_npf.h"
+#include "client/link_npf.h"
 #include <npf.h>   /* (NPF_PATH_*, NPF_UDPBAD_*: the status bar's) */
 typedef char ui_udpbad_same[(NPF_UDPBAD_SILENT == UI_UDPBAD_SILENT && NPF_UDPBAD_PEER == UI_UDPBAD_PEER && NPF_UDPBAD_PEER_LONG == UI_UDPBAD_PEER_LONG
                              && NPF_UDPBAD_LOSS == UI_UDPBAD_LOSS && NPF_UDPBAD_NO_RTT == UI_UDPBAD_NO_RTT) ? 1 : -1];   /* (env.h's copy) */
 #endif
 #include "ui/lang/tr.h"
 #include "ui/model.h"
-#include "ui/res.h"
+#include "client/res.h"
 #include "ui/settings.h"
 #include "ui/ui_internal.h"
 #include <stdio.h>

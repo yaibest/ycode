@@ -13,7 +13,7 @@
  * others' come with their project); C's left column has every project's. */
 #include "ui/ui_internal.h"
 #include "base/util.h"   /* (strncasecmp under MSVC) */
-#include "ui/res.h"
+#include "client/res.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <math.h>

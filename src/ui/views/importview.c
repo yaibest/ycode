@@ -3,7 +3,7 @@
  * imported becomes a thread whose next message goes on with that session. A session whose folder is no
  * project yet asks for the folder's trust first (actions.c), as adding a project does. */
 #include "ui/ui_internal.h"
-#include "ui/res.h"
+#include "client/res.h"
 #include "proto/link.h"
 #include <stdio.h>
 #include <stdlib.h>

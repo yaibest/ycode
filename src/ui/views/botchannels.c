@@ -3,7 +3,7 @@
  * asked for access (added, or let go), on or off, removed. RK_BOT_CHANNELS (the core's, from memory) decoded when its
  * version changes; every change is CMD_BOT_CHANNEL at once (not with the dialog's Save: a token is not kept in it). */
 #include "ui/ui_internal.h"
-#include "ui/res.h"
+#include "client/res.h"
 #include "proto/link.h"
 #include <stdio.h>
 #include <stdlib.h>

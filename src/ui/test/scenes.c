@@ -13,7 +13,7 @@
 #include "ui/ui_internal.h"
 #include "ui/model.h"
 #include "proto/link.h"
-#include "ui/res.h"
+#include "client/res.h"
 #include <math.h>
 #include <yyjson.h>
 #include <stdio.h>

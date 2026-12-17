@@ -36,7 +36,7 @@
  *              file is written every 250 ms. Each probe's p50, p95 and longest, then the core's lanes (RK_STATS)
  * The start (process start to the first frame built) is measured in main.c. */
 #include "base/util.h"
-#include "ui/res.h"
+#include "client/res.h"
 #include "proto/link.h"
 #include "ui/ui_internal.h"
 #include "ui/test/selftest.h"

@@ -1,7 +1,7 @@
 /* The UI's resource registry (ui/res.h), driven by hand: frames, the time, the core's answers. */
 #include "unit.h"
 #include "base/util.h"
-#include "ui/res.h"
+#include "client/res.h"
 #include "proto/link.h"
 #include <stdio.h>
 #include <stdlib.h>

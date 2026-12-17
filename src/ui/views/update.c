@@ -5,7 +5,7 @@
  * button for what can be done next. What was answered "later" is this window's, for this run; "skip" is a setting
  * (update.skip) the core reads. A copy that is not updated by YCode (a package, Homebrew, a build) is told how instead. */
 #include "ui/ui_internal.h"
-#include "ui/res.h"
+#include "client/res.h"
 #include "proto/link.h"
 #include "ui/settings.h"
 #include "ui/lang/tr.h"

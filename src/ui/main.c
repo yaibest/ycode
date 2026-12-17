@@ -6,7 +6,7 @@
 #include "os/wake.h"
 #include "ui/model.h"
 #include "ui/env.h"
-#include "ui/res.h"
+#include "client/res.h"
 #include "ui/test/selftest.h"
 #include "ui/term/term.h"
 #include "ui/tray/tray.h"
@@ -24,6 +24,8 @@
  * holding one for seconds. What is left waits here, in order, ahead of what comes next. */
 #define DRAIN_SECONDS 0.004
 #define DRAIN_BYTES (8u << 20)
+
+static const char *res_too_many_text(void) { return TR(res_too_many); }   /* client/res.c's words in this language */
 
 static yc_msg *pending, *pending_tail;
 static size_t drained_most;   /* the most events one frame applied, for the self test */
@@ -160,6 +162,7 @@ int main(int argc, char **argv) {
     if (sock && (!test || getenv("YCODE_SINGLE_INSTANCE")) && another_window(arg)) return 0;
     yc_core_start(yc_wake_ui);
     ui_res_hooks(yc_core_send);
+    ui_res_text_hook(yc_tr_core_rot, res_too_many_text);
     ui_res_home_hook(yc_home_send, yc_link_remote_on);
     model_res_kinds();
     extern int ui_res_hello_pid;

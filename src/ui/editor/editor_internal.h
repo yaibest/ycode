@@ -13,7 +13,7 @@
 #include "syntax/symbols.h"
 #include "syntax/scopes.h"
 #include "text/text.h"
-#include "ui/res.h"
+#include "client/res.h"
 #include "ui/ui_internal.h"
 #include <math.h>
 #include <stdio.h>

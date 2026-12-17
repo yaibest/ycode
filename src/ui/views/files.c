@@ -2,7 +2,7 @@
  * the core, and a preview of the chosen file (source, rendered Markdown,
  * JSON or an image). Text files over 1 MB open in the editor too, read on a thread of their own. */
 #include "proto/link.h"
-#include "ui/res.h"
+#include "client/res.h"
 #include "ui/ui_internal.h"
 #include "text/csv.h"
 #include <cui/cui_app.h>

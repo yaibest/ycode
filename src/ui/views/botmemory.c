@@ -3,7 +3,7 @@
  * edited or forgotten; a list built only where it is seen) and the newest changes (who, what; undone). Changes go as
  * CMD_BOT_MEMORY; the core owns the file, its record and the rows. */
 #include "ui/ui_internal.h"
-#include "ui/res.h"
+#include "client/res.h"
 #include "proto/link.h"
 #include <stdio.h>
 #include <stdlib.h>

@@ -6,7 +6,8 @@
  *   askpass.c     batch 9: this program as ssh's SSH_ASKPASS: the question to the window, its answer to ssh
  *   env.c         batch 9: the window's current environment: switching (the home link kept), identity, the directory's commands
  *   model.c       the read model, built from core events
- *   res.c         the copies of resources the views use (res.h): subscribed while used, kept a while after
+ *   (../client/)  the copies of resources the views use (client/res.h) and the libnpf link (client/link_npf.h):
+ *                 shared with the phone apps (client/client.h has the table)
  *   actions.c     user actions that become core commands, and the dialogs they open
  *   session.c     the window's state, saved and restored: each root's tabs and panes, back and forward
  *   keys.c        the shortcut table: the keys menus, the palette and tooltips show

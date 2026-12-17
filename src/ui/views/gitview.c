@@ -20,7 +20,7 @@
  *
  * Rows follow the files tree's (Winc: 24 high, the pill inset 8, radius 6); the status letter
  * uses the theme's git colors. */
-#include "ui/res.h"
+#include "client/res.h"
 #include "ui/ui_internal.h"
 #include "proto/link.h"
 #include <stdio.h>

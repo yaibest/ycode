@@ -3,7 +3,7 @@
  * projects are listed apart in the thread list (threadlist.c). The records are the core's (EV_BOT); this is a copy. */
 #include "ui/ui_internal.h"
 #include "proto/link.h"
-#include "ui/res.h"
+#include "client/res.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

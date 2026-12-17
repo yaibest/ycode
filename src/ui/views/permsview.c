@@ -9,7 +9,7 @@
  * its pane. Elsewhere than macOS there is nothing to ask for. */
 #include "os/notify.h"
 #include "os/perms.h"
-#include "ui/res.h"
+#include "client/res.h"
 #include "ui/ui_internal.h"
 #include <cui/cui_app.h>
 #include <stdio.h>

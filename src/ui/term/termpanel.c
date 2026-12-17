@@ -21,7 +21,7 @@
  * its own; ui_term_show says which.
  *
  * The terminals themselves are term.c's, by slot (core/term/termhost.c runs their programs). */
-#include "ui/res.h"
+#include "client/res.h"
 #include "ui/ui_internal.h"
 #include "proto/link.h"
 #include "ui/term/term.h"

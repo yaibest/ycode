@@ -2,7 +2,7 @@
  * a confirmation dialog. The dialogs live here with the actions that open them. */
 #include "proto/link.h"
 #include "ui/term/term.h"
-#include "ui/res.h"
+#include "client/res.h"
 #include "ui/ui_internal.h"
 #include <cui/cui_app.h>
 #include <ctype.h>

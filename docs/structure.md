@@ -35,6 +35,7 @@
 | 契约 | `src/proto/` | core 和 UI 之间的全部约定：`msg.h`（EV_*/CMD_* 和它们用到的枚举）、`msg.c`（`yc_msg` 和队列）、`wire.c`（帧和字节流读取）、`route.h`（每种事件发给谁）、`link.h`（UI 连接 core 的唯一入口，两种实现：`core/core.c` 的进程内、`ui/link_socket.c` 的本机套接字；`link.c` 只编进 app） | base |
 | 平台 | `src/os/` | 所有因平台而异的代码，每种能力一个头文件。两边都用的：`fs`（写盘、建文件夹、删除、链接，一种写法，`docs/design/os/fs.md`）；core 用的：`proc`、`pty`、`env`、`trash`、`win32`、`memzone`（按生命周期的内存：大块直接映射，释放即还给系统）；UI 用的：`wake`（跨线程唤醒、Dock 徽标、任务栏闪烁）、`sysfont`（启动时的中文字体、按字符找字体）、`filemap`。实现按后缀分：`_posix`、`_win`、`_mac`、`_x11`、`_fc`、`_other` | base |
 | 服务端 | `src/core/` | core 线程（libuv 事件循环）：`core.c`、`state.c`、`store.c`，以及 `agent/`（agent 目录、ACP 传输、四个驱动）、`git/`、`fs/`（文件、备份、搜索、格式化）、`term/`（shell、运行配置）、`usage/`（用量统计：日志解析、`usage.db`、索引、查询，第 13 批）。各文件的分工见 `src/core/core_internal.h` 开头的表 | base、proto、text、syntax、media、os；**不碰 ui，也不碰 CUI** |
+| 客户端核心 | `src/client/` | 桌面窗口和手机应用共用（第 17 批，`docs/design/mobile/mobile.md`）：资源的副本（`res.c`）、经 libnpf 连远程 core（`link_npf.c`）；只依赖 base、proto、text、syntax、os，不碰 core、ui、CUI |
 | 客户端 | `src/ui/` | UI 线程：read model（`model.c`）、用户操作（`actions.c`，一律变成 CMD）、会话、快捷键、设置（`settings.c`）；`lang/`（界面文字）、`kit/`（视图共用的组件）、`look/`（主题、图标、字体、着色）、`layout/`（布局：每个布局的行为和几何树，分栏和区块两种容器；第 14 批）、`views/`（窗口的各个部分）、`editor/`、`term/`（终端模拟器和面板）、`test/`（自测和基准）。各文件的分工见 `src/ui/ui_internal.h` 开头的表 | base、proto、text、syntax、media、diagram、os、CUI；**不碰 core** |
 
 - 新文件放进它所属的层和子目录，同时更新这一层的文件表（`core_internal.h` 或 `ui_internal.h`）和 `CMakeLists.txt` 里这一层的列表（`YC_*`）。两边都要用的代码往下沉到 base、text 或 proto，不要让 ui 去 include core，反过来也一样。

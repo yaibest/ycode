@@ -1,8 +1,10 @@
 #!/bin/bash
 # The layers of src/ include only what is below them (CLAUDE.md, 目录):
 #   base < text < syntax;  base < proto;  base < os;  base < media;  base < diagram;
-#   core: base proto text syntax media os;   ui: base proto text syntax media diagram os (and CUI).
-# core and ui never include each other: they meet only in proto/ (messages, the link).
+#   core: base proto text syntax media os;   client: base proto text syntax os;
+#   ui: base proto text syntax media diagram os client (and CUI).
+# core and ui never include each other: they meet only in proto/ (messages, the link). client (plan 17) is shared by the
+# window and the phone apps: never core, ui or CUI.
 # Also: CUI only in ui/; the UI does not open the project's files itself (CLAUDE.md R1), except the
 # files listed in R1_EXCEPTIONS, each with the reason it still does.
 # Prints what breaks a rule and exits 1. tests/run.sh runs it.
@@ -19,11 +21,12 @@ allowed() {   # allowed <layer>: the include prefixes it may use
     media)  echo "base media" ;;
     diagram) echo "base diagram" ;;
     core)   echo "base proto text syntax media os core" ;;
-    ui)     echo "base proto text syntax media diagram os ui" ;;
+    client) echo "base proto text syntax os client" ;;
+    ui)     echo "base proto text syntax media diagram os client ui" ;;
     esac
 }
 
-for layer in base proto text syntax media diagram os core ui; do
+for layer in base proto text syntax media diagram os core client ui; do
     ok=" $(allowed $layer) "
     while IFS= read -r hit; do
         file=${hit%%:*}

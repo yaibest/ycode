@@ -3,7 +3,7 @@
  * window is on, decoded again only when its version changes; the search over names and descriptions and the agent
  * filter above the list (outside its scroll), the list built only where it is seen (cui_virtual_list). */
 #include "ui/ui_internal.h"
-#include "ui/res.h"
+#include "client/res.h"
 #include "proto/link.h"
 #include "base/util.h"
 #include <stdio.h>

@@ -15,7 +15,7 @@
  * its scroll (Agents: CLIs, Accounts, Usage, Roles). */
 #include "ui/ui_internal.h"
 #include "syntax/syntax.h"
-#include "ui/res.h"
+#include "client/res.h"
 #include "os/autostart.h"
 #include "os/daemon.h"
 #include <cui/cui_app.h>

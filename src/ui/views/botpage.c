@@ -5,7 +5,7 @@
  * dialogs' bodies: botmemory.c, bots.c, roles.c). Narrower than BOT_NARROW the open panel covers the conversation.
  * The sidebar's bot rows (threadlist.c) open it with ui_bot_page_open. The records are the core's (EV_BOT, threads). */
 #include "ui/ui_internal.h"
-#include "ui/res.h"
+#include "client/res.h"
 #include "ui/layout/split.h"
 #include "proto/link.h"
 #include <math.h>

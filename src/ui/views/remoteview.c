@@ -10,7 +10,7 @@
 #include "ui/kit/kit.h"
 #include "ui/lang/tr.h"
 #include "ui/model.h"
-#include "ui/res.h"
+#include "client/res.h"
 #include "ui/ui_internal.h"
 #include <stdio.h>
 #include <stdlib.h>

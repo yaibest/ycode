@@ -5,7 +5,7 @@
  * when the files or the choice change: an id not found falls back to the built-in theme of that look (kept chosen:
  * the file back, the theme back). */
 #include "ui/ui_internal.h"
-#include "ui/res.h"
+#include "client/res.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

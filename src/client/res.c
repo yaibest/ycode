@@ -1,14 +1,22 @@
 /* The UI's copies of resources (res.h). A few dozen keys: a list, scanned. */
-#include "ui/res.h"
+#include "client/res.h"
 #include "proto/link.h"
 #include "proto/route.h"
 #include <stdio.h>
 #include "base/util.h"
-#include "ui/lang/tr.h"
 #include <stdlib.h>
 #include <string.h>
 
 static ui_res *list;
+/* the words of a window (ui_res_text_hook): the core's reasons in its language, and "too many keys"; untranslated without */
+static const char *text_core(const char *raw) { return raw; }
+static const char *text_too_many(void) { return "res-too-many"; }
+static const char *(*core_text)(const char *raw) = text_core;
+static const char *(*too_many_text)(void) = text_too_many;
+void ui_res_text_hook(const char *(*core)(const char *raw), const char *(*too_many)(void)) {
+    core_text = core ? core : text_core;
+    too_many_text = too_many ? too_many : text_too_many;
+}
 static int nkeys;
 static unsigned long frame = 1;
 static uint64_t epoch;
@@ -158,7 +166,7 @@ const ui_res *ui_res_use(yc_rkey key, int prio) {
         if (nkeys >= UI_RES_MAX && !make_room()) {   /* every one in use: said so, not a skeleton forever */
             memset(&overflow, 0, sizeof overflow);
             overflow.state = RS_ERROR;
-            overflow.error = TR(res_too_many);
+            overflow.error = too_many_text();
             return &overflow;
         }
         r = calloc(1, sizeof *r);
@@ -374,7 +382,7 @@ void ui_res_apply(const yc_msg *m) {
         free((char *)r->error);
         {   /* the core's reasons come as ids: in this language */
             char *raw = yc_strndup(m->blob ? m->blob : "", m->nblob);
-            r->error = yc_strdup(yc_tr_core_rot(raw));
+            r->error = yc_strdup(core_text(raw));
             free(raw);
         }
 
