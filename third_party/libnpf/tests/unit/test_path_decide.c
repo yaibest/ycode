@@ -135,12 +135,10 @@ static void udp_lost(void)
     CHECK(decide(PM_IN_PUNCH, 3000) == PM_REBIND && !m.act_at, "the ports back: not bound again");
     health(PK_UDP_RELAY, PH_NEW);
     CHECK(decide(PM_IN_PUNCH, 4000) == PM_NONE, "binding: acted on");
-    /* that bind fails too: a round under way, its result awaited */
+    /* that bind fails too: no wait for a round (patch 0007); the ports
+     * explained the loss: once more, then the WS relay */
     health(PK_UDP_RELAY, PH_DEAD);
-    CHECK(decide(PM_IN_PUNCH, 6000) == PM_WAIT_PUNCH && m.wait == PM_IN_PUNCH, "the round not awaited");
-    CHECK(decide(PM_IN_PUNCH | PM_IN_PORTS, 7000) == PM_NONE, "waiting for the round: acted on");
-    /* the round failed: once more, then the WS relay */
-    CHECK(decide(0, 8000) == PM_RETRY, "after the round: not bound once more");
+    CHECK(decide(PM_IN_PUNCH, 6000) == PM_RETRY, "the ports had it: not bound once more (or a round awaited)");
     health(PK_UDP_RELAY, PH_NEW);
     CHECK(decide(0, 9000) == PM_NONE, "the retry binding: acted on");
     health(PK_UDP_RELAY, PH_DEAD);
@@ -153,14 +151,20 @@ static void udp_lost(void)
     CHECK(decide(PM_IN_PORTS, 0) == PM_WAIT_PORTS, "the ports held");
     CHECK(decide(PM_IN_PORTS, PM_WAIT_MS - 1) == PM_NONE, "waited less");
     CHECK(decide(PM_IN_PORTS, PM_WAIT_MS) == PM_RETRY, "the ports' wait never ends");
-    /* no round coming within 15 s */
+    /* patch 0007: never bound in this session, a round coming or not: the
+     * WS relay at once (no wait for the round, no bind once more) */
     start(U, PH_DEAD);
-    CHECK(decide(PM_IN_PUNCH, 0) == PM_WAIT_PUNCH, "the round");
-    CHECK(decide(PM_IN_PUNCH, PM_WAIT_MS) == PM_RETRY, "the round's wait never ends");
-    /* no punching (secure, NPF_NO_P2P, the round over), no ports held: once more, then WS */
+    CHECK(decide(PM_IN_PUNCH, 0) == PM_NEED_WS, "never bound, a round coming: a wait for it");
     start(U, PH_DEAD);
-    CHECK(decide(0, 0) == PM_RETRY, "no once more");
-    CHECK(decide(0, 1) == PM_NEED_WS, "not the WS relay after once more");
+    CHECK(decide(0, 0) == PM_NEED_WS, "never bound: bound once more");
+    /* up once, lost: once more (a new mapping), no wait for a round, then WS */
+    start(U, PH_UP);
+    CHECK(decide(0, 0) == PM_NONE, "up: acted on");
+    health(PK_UDP_RELAY, PH_DEAD);
+    CHECK(decide(PM_IN_PUNCH, 1000) == PM_RETRY, "up once, lost: not bound once more (or a round awaited)");
+    health(PK_UDP_RELAY, PH_NEW);
+    health(PK_UDP_RELAY, PH_DEAD);
+    CHECK(decide(PM_IN_PUNCH, 4000) == PM_NEED_WS, "not the WS relay after once more");
 }
 
 /* Q7: bound again (UP), a later loss has every wait and the retry again
@@ -174,8 +178,7 @@ static void each_loss(void)
         CHECK(decide(PM_IN_PORTS | PM_IN_PUNCH, t) == PM_WAIT_PORTS, "loss %d: no wait for the ports", k + 1);
         CHECK(decide(PM_IN_PUNCH, t + 1000) == PM_REBIND, "loss %d: not bound again with the ports", k + 1);
         health(PK_UDP_RELAY, PH_DEAD);
-        CHECK(decide(PM_IN_PUNCH, t + 4000) == PM_WAIT_PUNCH, "loss %d: no wait for the round", k + 1);
-        CHECK(decide(0, t + 5000) == PM_RETRY, "loss %d: not bound once more", k + 1);
+        CHECK(decide(PM_IN_PUNCH, t + 4000) == PM_RETRY, "loss %d: not bound once more (patch 0007: no wait for the round)", k + 1);
         health(PK_UDP_RELAY, PH_UP);    /* bound: the session on it again */
         CHECK(decide(0, t + 6000) == PM_NONE && !m.tried, "loss %d: the waits kept after the bind", k + 1);
         health(PK_UDP_RELAY, PH_DEAD);

@@ -257,8 +257,10 @@ int pm_decide(npf_pm *m, unsigned in, int64_t now)
 {
     npf_path *d = m->p[PK_DIRECT], *u = m->p[PK_UDP_RELAY], *w = m->p[PK_WS_RELAY];
     unsigned k;
-    if (u && u->health == PH_UP)
+    if (u && u->health == PH_UP) {
         m->tried = 0;
+        m->udp_up_once = 1;
+    }
     if (m->fixed)
         return PM_NONE;
     if (w) {
@@ -304,12 +306,21 @@ int pm_decide(npf_pm *m, unsigned in, int64_t now)
         return PM_REBIND;
     if (m->need == PM_NEED_WS)
         return PM_NEED_WS;
-    if (!d && (k = in & (PM_IN_PORTS | PM_IN_PUNCH) & ~m->tried) != 0) {
-        k = k & PM_IN_PORTS ? PM_IN_PORTS : PM_IN_PUNCH;
-        m->tried |= k;
-        return pm_wait(m, k, now + PM_WAIT_MS, k == PM_IN_PORTS ? PM_WAIT_PORTS : PM_WAIT_PUNCH);
+    /* a hard-side punch holding the NAT's ports explains the loss: their end
+     * awaited, then bound again (PM_REBIND above) */
+    if (!d && (in & PM_IN_PORTS & ~m->tried)) {
+        m->tried |= PM_IN_PORTS;
+        return pm_wait(m, PM_IN_PORTS, now + PM_WAIT_MS, PM_WAIT_PORTS);
     }
-    if (m->tried & PM_T_RETRY)
+    /* (ycode's patch 0007) No wait for a punching round (PM_IN_PUNCH, up to
+     * PM_WAIT_MS) and, when the UDP relay never bound in this session (UDP
+     * does not get through here: a proxy's TUN, a network dropping it), no
+     * bind once more either: the WS relay at once. The session had no path
+     * meanwhile: some 15 s of a window waiting on top of the binds. The
+     * round's chance of a direct path waits for UDP again (udp_again, and
+     * rounds again on UDP). A relay that was up and is lost is bound once
+     * more (a NAT's new mapping), as are the ports' */
+    if (m->tried & PM_T_RETRY || (!d && !m->udp_up_once && !(m->tried & PM_IN_PORTS)))
         return PM_NEED_WS;
     m->tried |= PM_T_RETRY;
     return PM_RETRY;

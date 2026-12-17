@@ -148,6 +148,7 @@ typedef struct npf_pm {
      * PM_IN_PUNCH, PM_W_STANDBY, PM_W_PROBE; on the WS relay: UDP tried
      * again), UDP tried again this long after the WS relay came */
     unsigned  tried, wait;
+    int       udp_up_once;          /* the UDP relay was UP in this session (patch 0007: lost later, bound once more) */
     int64_t   act_at, udp_again;
     int       need, asks;           /* call_need: asked of the platform, how many times, */
     int64_t   ask_at;               /* ... again then */

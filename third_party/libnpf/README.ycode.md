@@ -63,6 +63,15 @@ program.
   idle limit, 120 s, and a service asked on it was never answered. ycode's window ends it once 3 pings went
   unanswered (`src/client/link_npf.c`, `NPF_DEAD`; docs/remote.md "重连"). Worth sending upstream.
 
+- `0007-ws-at-once.patch`: the UDP relay unreachable, `pm_decide` waited for a punching round (`PM_WAIT_PUNCH`, up
+  to 15 s) and bound the relay once more (`PM_RETRY`) before asking for the WS relay, the session having no path all
+  that time. Now a relay that never bound in this session (`npf_pm.udp_up_once`: UDP does not get through here, a
+  proxy's TUN) goes to the WS relay at once; one that was up and is lost is bound once more (a NAT's new mapping), with
+  no wait for a round; the ports' wait (`PM_WAIT_PORTS`: a hard-side punch holding them) is kept. A WS session has no
+  rounds (`call_ws_setup`): the direct path waits for UDP again (`udp_again`). Measured on loopback with the platform's
+  UDP relay unreachable (no round coming): connected over WS in 4.0-4.1 s, 6.5-6.8 s before; with a round coming the
+  wait was 15 s more. `test_path_decide.c` follows it.
+
 - `tests/CMakeLists.txt` is ycode's own (upstream's builds its API tests, not vendored): `tests/fuzz`, for
   `tools/fuzz.sh npf` (`tests/fuzz/npf/CMakeLists.txt`: libnpf embedded as ycode does, its tests and sanitizers on, in `build-npf-fuzz`),
   and `npf_path_tests` (`tests/path_tests.c`, ycode's): the path manager's unit tests (`unit/test_path_health.c`,
