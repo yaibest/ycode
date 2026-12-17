@@ -71,7 +71,8 @@ macOS 上功能面已经很宽，已有基准的路径（启动、长对话、�
 | os 网络层单独设计：只有 core 上网；HTTP 和 WebSocket 一个接口，macOS NSURLSession、Windows WinHTTP、Linux curl 子进程；流式、背压、等网络不占线程；现有七处 curl 迁过去；局域网 http 按档案开关放行、环境变量代理优先、代理只用系统身份认证、macOS 的 WebSocket 改 NSURLSession（HTTP 和 macOS、Windows 的 WebSocket 12-11 已做，`docs/network.md`） | 12-11 | [`os/network.md`](os/network.md) |
 | 模型 API 客户端：文本任务（翻译、提交信息）可以直连档案的 OpenAI Chat Completions / Anthropic Messages 端点，不起 CLI；会话仍只由 CLI 驱动；不借用 CLI 的订阅登录；仅直连的端点不是 agent；用量记进统计（12-12 定并做完） | 12-11 | [`agent/api-client.md`](agent/api-client.md) |
 | os 文件系统层（12-13 做完，分支 `ycode/fs-layer`）：写类操作和“外面来的路径”只有一种写法；碰磁盘的进 `os/fs`，返回错误码并能说出原因；原子写建时即 0600、fsync；Windows 的目录联接、只读文件、被占用重试、长路径、保留名写在一处；`check-deps.sh` 禁止直接调写类函数 | 12-12 | [`os/fs.md`](os/fs.md) |
-| 明确不做或推后 | 此前 | WebView、移动端、事件日志 / projection、预测下一条消息、统一的权限分级 |
+| 手机端：只做客户端；iOS（Swift、SwiftUI）和 Android（Kotlin、Compose）两个原生应用，不用 CUI，放在本仓库的 `apps/`；连接和协议放进新的 C 层 `src/client/`，桌面也用它；最低 iOS 17、Android 8；手机默认 FULL 档；核心是会话和项目，文件、终端、编辑排后；优先用成熟的库（取消此前的“移动端不做”） | 12-17 | [`mobile/mobile.md`](mobile/mobile.md)；[第 17 批](../plans/17-mobile.md) |
+| 明确不做或推后 | 此前 | WebView、事件日志 / projection、预测下一条消息、统一的权限分级 |
 
 ## 怎么读条目
 

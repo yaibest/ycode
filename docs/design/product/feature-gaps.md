@@ -49,7 +49,7 @@ F1（诊断）见 [`editor/lint.md`](../editor/lint.md)，F2（工作树）见 [
 
 ## 明确不做或推后的
 
-已有决定的：LSP、WebView（所以 HTML 回复、PDF 内嵌预览都没有）、远程和移动端、事件日志 / projection / outbox、预测下一条消息、统一的权限分级。
+已有决定的：LSP、WebView（所以 HTML 回复、PDF 内嵌预览都没有）、远程（第 9 批已做）、手机端（12-17 改为要做，见 [`mobile/mobile.md`](../mobile/mobile.md)）、事件日志 / projection / outbox、预测下一条消息、统一的权限分级。
 
 没开始、也没排期的（竞品差距文档里列着，没有决定）：plan 模式干净停止（拦 `ExitPlanMode`）、`/goal`、对话和原始 CLI 切换、不属于项目的临时会话、@ 另一个会话、把文件拖到会话行上、读屏、语音。要做哪个时先补设计。
 

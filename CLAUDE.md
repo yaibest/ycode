@@ -20,12 +20,13 @@
 - 参考与借鉴：`sources/t3code` 只参考设计，不复用代码，不对接它的私有 RPC；设计编排、provider、checkpoint 之前先读 `sources/t3code/docs/internals/` 里对应的文档。`sources/Winc` 可以借鉴，也可以翻译成 C，每处都要致谢：翻译的文件开头写 `/* Translated from Winc (https://github.com/DEEIX-AI/Winc), crates/<路径>, Apache-2.0. */`，只借常量或片段的在旁边注明，并更新根目录的 `NOTICE`。
 - **Winc 只能借鉴 `ad6d8bf`（2026-11-24，Apache-2.0）及之前的版本。** 上游从 `be2eb96c`（2026-11-28）起改成 GPL-3.0-or-later，之后的代码不看、不抄、不翻译，否则 ycode 要跟着变成 GPL。`sources/Winc` 钉在标签 `ycode-apache-base`（= `ad6d8bf`），不要 pull 或切到更新的提交；差分测试说的“Winc 原版”也是这个提交。
 - 参考过的其他产品（t3code、Orca、Cindy 等）只在 `README.md` 的致谢里列一次；`docs/` 里直接写我们的设计和理由，不写“某某的做法”“对照某某”。Winc 的出处说明（`NOTICE`、文件开头）是许可证要求，照旧保留。
-- 阶段：照 Winc 逐像素复刻的阶段已结束，界面改动不再要求和 Winc 一致，也不再跑像素比对。远程模式已设计，放在最后做（2026-12-01 定；`docs/design/remote/`，计划第 9 批，在第 8 批角色之后）：SSH、直连、经平台中转，直连和中转用 libnpf；平台服务端用 Go，在单独的仓库，这里的语言规则只管本仓库。新代码仍要“远程就绪”（见约束里的 R1–R8）。Windows 在 102windev 上跑过全量自测（2026-12-02：258 通过 / 1 失败 / 6 跳过，见 `docs/testing.md`），Linux 只跑过一个自测场景；不上 Mac App Store（不能开 App Sandbox）。
+- 阶段：照 Winc 逐像素复刻的阶段已结束，界面改动不再要求和 Winc 一致，也不再跑像素比对。远程模式已设计，放在最后做（2026-12-01 定；`docs/design/remote/`，计划第 9 批，在第 8 批角色之后）：SSH、直连、经平台中转，直连和中转用 libnpf；平台服务端用 Go，在单独的仓库，这里的语言规则只管本仓库。新代码仍要“远程就绪”（见约束里的 R1–R8）。Windows 在 102windev 上跑过全量自测（2026-12-02：258 通过 / 1 失败 / 6 跳过，见 `docs/testing.md`），Linux 只跑过一个自测场景；不上 Mac App Store（不能开 App Sandbox）。手机端（2026-12-17 定，`docs/design/mobile/`，计划第 17 批）：只做客户端，连电脑上的 core；iOS、Android 两个原生应用，放在 `apps/`；核心是会话和项目。
 
 ## 语言与依赖
 
 - **ycode 用 Apache-2.0**（2026-12-08 定；根目录 `LICENSE`）。引进的代码和依赖必须能并进 Apache-2.0：宽松许可证可以，GPL/LGPL/AGPL/MPL 和来源不明的代码不行。
 - **我们自己写的代码全部用纯 C（C99，与 CUI 一致）**，core 和 UI 都是。平台层只在系统要求时用 Objective-C（`.m`），做法同 CUI。不使用 Rust、Go、C++，也不捆绑 Node。如果某部分看起来非用别的语言不可，先停下来问用户。
+- **唯一的语言例外：手机应用**（2026-12-17 用户定）。`apps/ios/` 用 Swift（SwiftUI），`apps/android/` 用 Kotlin（Jetpack Compose），只写界面和系统接口（相机、Keychain / Keystore、推送、深链接）；连接、协议、解析外部输入、版本和缓存一律放在 `src/client/` 的 C 里（Android 经一个薄的 JNI `.c`）。手机应用的依赖同样只用能并进 Apache-2.0 的许可证，接入前打开它的 LICENSE 核实；用 Swift Package Manager / Gradle 钉死版本和校验和，优先用成熟的库和系统自带的能力。
 - 第三方依赖只用宽松许可证（MIT、BSD、zlib、Apache-2.0、公有领域）的 C 库，以源码形式 vendored，用 CMake 构建。依赖可以按它自己要求的 C 标准编译：libuv 需要 C11，就把它设成独立的 C11 目标；我们的代码保持 C99。加或换依赖后用 `tools/gen-third-party-licenses.py` 更新 `THIRD-PARTY-LICENSES.txt`（每个安装包都带它）。
 - **唯一例外是 libghostty-vt。** 这个库用 Zig 写成，但对外是稳定的 C ABI。在 CI 里用固定版本的 Zig 为每个平台编译成静态库，然后 vendored 头文件和 `.a`/`.lib`。我们只通过 C 头文件调用它；日常开发和应用构建都不需要 Zig，也不写 Zig 代码。
 - 选型（理由、版本和细节见 `docs/structure.md`）：
@@ -59,7 +60,8 @@
 | 契约 | `src/proto/`：core 和 UI 之间的全部约定 | base |
 | 平台 | `src/os/`：所有因平台而异的代码，文件按“能力_平台”命名 | base |
 | 服务端 | `src/core/` | base、proto、text、syntax、media、os；**不碰 ui，也不碰 CUI** |
-| 客户端 | `src/ui/` | base、proto、text、syntax、media、diagram、os、CUI；**不碰 core** |
+| 客户端核心 | `src/client/`：连接、资源订阅、客户端读模型，桌面窗口和手机应用共用（第 17 批建） | base、proto、text、syntax、os；**不碰 core、ui、CUI** |
+| 客户端 | `src/ui/` | base、proto、text、syntax、media、diagram、os、client、CUI；**不碰 core** |
 
 - 新文件放进它所属的层和子目录，同时更新这一层的文件表（`core_internal.h` 或 `ui_internal.h`）和 `CMakeLists.txt` 里这一层的列表（`YC_*`）。两边都要用的代码往下沉到 base、text 或 proto。
 - 一个子目录只放一个领域的代码。一个文件超过 2000 行左右时按职责拆开。
@@ -209,5 +211,6 @@
 | `docs/release-runbook.md` | **发版时照它一步步做**（定版本、写日志、跑脚本、看 CI、核对、撤回） |
 | `docs/releasing.md` | 版本号、发版流程的机制、签名、应用内更新、数据库的新旧保护 |
 | `docs/usage.md` | 用量统计（会话日志的索引、`usage.db`、口径、查询）和套餐额度 |
+| `docs/design/mobile/mobile.md` | 手机端（第 17 批）：分层、`src/client/` 和 `ycode_client.h`、版本错位、范围、第三方库；做完后实现说明写进 `docs/mobile.md` |
 | `docs/known-issues.md` | 已知问题和剩余缺口 |
 | `docs/site-media.md` | 官网的截图和视频：演示环境、导出会话、录制模式、镜头 |
