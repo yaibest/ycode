@@ -283,6 +283,7 @@ struct MoreMenu: View {
                     .disabled(busy || !linked())
             }
         } label: { Image(systemName: "ellipsis").font(.system(size: 17, weight: .semibold)).frame(width: 28, height: 28) }
+        .accessibilityLabel(L("mobile-a11y-more"))
         .accessibilityIdentifier("more")
         .sheet(isPresented: $deleting) { DeleteThreadSheet(thread: thread, t: t).environment(nav) }
         .alert(L("mobile-rename"), isPresented: $renaming) {
@@ -666,7 +667,8 @@ struct CodeBlockView: View {
             HStack {
                 Tag(text: j["language"].str ?? language ?? "")
                 Spacer()
-                Button { UIPasteboard.general.string = code } label: { Image(systemName: "doc.on.doc").font(.caption) }
+                Button { UIPasteboard.general.string = code } label: { Image(systemName: "doc.on.doc").font(.caption).frame(width: 32, height: 32).contentShape(Rectangle()) }
+                    .accessibilityLabel(L("mobile-copy"))
             }
             ScrollView(.horizontal, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 1) {
@@ -916,18 +918,19 @@ struct TurnEnd: View {
     let secs: Int
     @State private var copied = false
     var body: some View {
-        HStack(spacing: 18) {
+        HStack(spacing: 0) {
             if kind == IT.text {
-                Button { copy() } label: { Image(systemName: copied ? "checkmark" : "doc.on.doc") }
+                Button { copy() } label: { Image(systemName: copied ? "checkmark" : "doc.on.doc").target() }
                     .accessibilityLabel(L("mobile-copy"))
-                ShareLink(item: Client.shared.doc("item:\(thread):\(seq)").root["text"].s) { Image(systemName: "square.and.arrow.up") }
+                ShareLink(item: Client.shared.doc("item:\(thread):\(seq)").root["text"].s) { Image(systemName: "square.and.arrow.up").target() }
+                    .accessibilityLabel(L("mobile-a11y-share"))
                 if let trShown { TranslateButton(thread: thread, seq: seq, shown: trShown) }
             }
             Spacer()
             if secs > 0 { Text(L("chat-turn-worked", ["time": duration(secs)])).font(.caption2).foregroundStyle(Theme.faint) }
         }
         .font(.footnote).foregroundStyle(Theme.dim)
-        .padding(.top, -4)
+        .padding(.top, -14).padding(.bottom, -10).padding(.leading, -13)   // (the targets' room, the icons where they were)
     }
     private func copy() {
         UIPasteboard.general.string = Client.shared.doc("item:\(thread):\(seq)").root["text"].s
@@ -977,6 +980,7 @@ struct ChangesCard: View {
                     }
                     .font(.caption.monospacedDigit()).padding(.horizontal, 12).padding(.vertical, 8)
                 }
+                .accessibilityLabel(L("mobile-a11y-file-change", ["path": f["path"].s, "add": f["added"].int, "del": f["removed"].int]))
             }
             if files.count > 3 && !all {
                 Divider()
@@ -1132,6 +1136,7 @@ struct Composer: View {
                                 Image(systemName: "photo").font(.caption)
                                 Text((f as NSString).lastPathComponent).font(.caption).lineLimit(1)
                                 Button { files.removeAll { $0 == f } } label: { Image(systemName: "xmark").font(.caption2) }
+                                    .accessibilityLabel(L("mobile-a11y-remove-attachment"))
                             }
                             .padding(.horizontal, 8).padding(.vertical, 4).background(Theme.fill, in: Capsule())
                         }
@@ -1154,9 +1159,11 @@ struct Composer: View {
                     Button(L("mobile-attach-photo"), systemImage: "photo") { picking = true }
                     Button(L("mobile-attach-file"), systemImage: "at") { text += "@" }
                 } label: { Image(systemName: "plus").font(.system(size: 15, weight: .medium)).frame(width: 30, height: 30).overlay(Circle().stroke(Theme.line)) }
+                .accessibilityLabel(L("mobile-a11y-attach"))
                 .accessibilityIdentifier("attach")
                 if modeConfig != nil || isACP {
                     Button { sheet = .permission } label: { Image(systemName: shieldIcon).font(.system(size: 15)).foregroundStyle(shieldColor).frame(width: 30, height: 30) }
+                        .accessibilityLabel(L("mobile-a11y-permission"))
                 }
                 if running && canSteer {
                     Button { steer.toggle() } label: {
@@ -1178,15 +1185,18 @@ struct Composer: View {
                             Text(modelLabel).font(.caption.weight(.semibold)).foregroundStyle(Theme.ink).lineLimit(1)
                         }
                     }
+                    .frame(minHeight: 30).contentShape(Rectangle())
                 }
                 .accessibilityIdentifier("model")
                 if thread != 0, threadDoc["usage"]["context"].int > 0 {
-                    Button { sheet = .context } label: { ContextRing(used: threadDoc["usage"]["tokens"].int, size: threadDoc["usage"]["context"].int) }
+                    Button { sheet = .context } label: { ContextRing(used: threadDoc["usage"]["tokens"].int, size: threadDoc["usage"]["context"].int).frame(width: 30, height: 30).contentShape(Rectangle()) }
+                        .accessibilityLabel(L("mobile-a11y-context", ["pct": min(100, threadDoc["usage"]["tokens"].int * 100 / max(1, threadDoc["usage"]["context"].int))]))
                 }
                 if running && text.isEmpty {
                     Button { Client.shared.cmd(["op": threadDoc["force_stop"].bool ? "force_stop" : "stop", "thread": thread]) } label: {
                         Image(systemName: "stop.fill").font(.system(size: 11)).frame(width: 30, height: 30).background(Theme.ink, in: Circle()).foregroundStyle(Theme.bg)
                     }
+                    .accessibilityLabel(L("mobile-stop"))
                     .disabled(!linked())
                     .opacity(linked() ? 1 : 0.4)
                 } else {
@@ -1197,6 +1207,7 @@ struct Composer: View {
                             .foregroundStyle(empty ? Theme.faint : Theme.bg)
                     }
                     .disabled(empty)
+                    .accessibilityLabel(L("mobile-a11y-send"))
                     .accessibilityIdentifier("send")
                 }
             }
@@ -1358,6 +1369,7 @@ struct AgentMark: View {
             .fill(color(brand))
             .frame(width: size, height: size)
             .overlay(Text(initials(name)).font(.system(size: size * 0.42, weight: .heavy)).foregroundStyle(.white))
+            .accessibilityHidden(true)   // (its name is beside it)
     }
     private func color(_ b: String) -> Color {
         if b.contains("claude") { return Color(red: 0.85, green: 0.47, blue: 0.34) }
@@ -1657,6 +1669,11 @@ struct ContextSheet: View {
         }
         .presentationDetents([.medium])
     }
+}
+
+extension View {
+    /// a small icon's touch target: 44 points square (the platform's least), the icon in its middle
+    func target() -> some View { frame(width: 44, height: 44).contentShape(Rectangle()) }
 }
 
 /// a token count with its unit (K / M / B), as the window writes them (kit_count_text)

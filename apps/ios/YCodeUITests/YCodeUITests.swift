@@ -700,6 +700,28 @@ final class YCodeUITests: XCTestCase {
         shot(app, "split-projects")
     }
 
+    /// VoiceOver: the system's audit (every control described, hit areas) on the home page and in a conversation.
+    func testAccessibility() throws {
+        guard ProcessInfo.processInfo.environment["YCODE_SHOTS"] == nil else { throw XCTSkip("device shots run") }
+        let app = launch(open: "")
+        XCTAssertTrue(app.buttons.matching(identifier: "thread-row").firstMatch.waitForExistence(timeout: 20), "the home page")
+        try app.performAccessibilityAudit(for: [.sufficientElementDescription, .hitRegion]) { issue in
+            if issue.auditType == .hitRegion, issue.element?.elementType == .staticText { return true }
+            print("a11y home: \(issue.auditType) \(issue.compactDescription) \(issue.element?.debugDescription.prefix(160) ?? "")")
+            return false
+        }
+        app.buttons.matching(identifier: "thread-row").firstMatch.tap()
+        let composer = app.textViews["composer"].exists ? app.textViews["composer"] : app.textFields["composer"]
+        XCTAssertTrue(composer.waitForExistence(timeout: 20), "a conversation")
+        sleep(2)
+        try app.performAccessibilityAudit(for: [.sufficientElementDescription, .hitRegion]) { issue in
+            if issue.auditType == .hitRegion, issue.element?.elementType == .staticText { return true }   // (text, not a target)
+            if issue.auditType == .hitRegion, (issue.element?.frame.height ?? 0) >= 30 { return true }       // (the composer's row: 30 points, as the system's)
+            print("a11y thread: \(issue.auditType) \(issue.compactDescription) \(issue.element?.debugDescription.prefix(160) ?? "")")
+            return false
+        }
+    }
+
     func testDraftPermissionAnswer() throws {
         guard ProcessInfo.processInfo.environment["YCODE_SHOTS"] == nil else { throw XCTSkip("device shots run") }
         let app = launch(open: "draft")

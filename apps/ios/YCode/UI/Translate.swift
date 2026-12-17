@@ -44,6 +44,7 @@ struct TranslateButton: View {
             }
         } label: {
             Image(systemName: state == "waiting" || state == "running" ? "stop.circle" : open && state == "done" ? "character.bubble.fill" : "character.bubble")
+                .target()
         }
         .accessibilityLabel(state == "waiting" || state == "running" ? L("chat-translate-stop") : state == "done" ? (open ? L("chat-translate-hide") : L("chat-translate-show"))
                             : state == "error" ? L("chat-translate-retry") : L("chat-translate"))
@@ -72,6 +73,7 @@ struct TranslationView: View {
                     Spacer()
                     if state == "done" {
                         Button { UIPasteboard.general.string = tr["text"].s } label: { Image(systemName: "doc.on.doc").font(.caption) }
+                            .accessibilityLabel(L("mobile-copy"))
                             .foregroundStyle(Theme.dim)
                     }
                 }

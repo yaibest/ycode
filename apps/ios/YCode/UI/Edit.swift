@@ -43,6 +43,7 @@ struct EditView: View {
             if dirty {
                 ToolbarItem(placement: .topBarLeading) {
                     Button { leaving = true } label: { Image(systemName: "chevron.backward") }
+                        .accessibilityLabel(L("mobile-a11y-back"))
                 }
             }
             ToolbarItem(placement: .topBarTrailing) {

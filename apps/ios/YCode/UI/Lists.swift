@@ -86,6 +86,7 @@ struct InboxView: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button { nav.open(.draft(project: lastProject(r))) } label: { Image(systemName: "square.and.pencil") }
+                    .accessibilityLabel(L("mobile-new-thread-here"))
                     .disabled(lastProject(r) == 0)
             }
         }
@@ -268,6 +269,7 @@ struct ProjectThreadsSheet: View {
                     ToolbarItem(placement: .cancellationAction) { Button(L("mobile-close")) { dismiss() } }
                     ToolbarItem(placement: .topBarTrailing) {
                         Button { dismiss(); nav.open(.draft(project: project)) } label: { Image(systemName: "square.and.pencil") }
+                    .accessibilityLabel(L("mobile-new-thread-here"))
                     }
                 }
         }
@@ -304,6 +306,7 @@ struct ThreadRow: View {
         }
         
         .accessibilityIdentifier("thread-row")
+        .accessibilityValue(stateWords)
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             if !t["ask"].isNull, let allow = option(kind: "allow") {
                 Button(L("mobile-deny"), role: .destructive) { answer(option(kind: "reject")) }
@@ -323,6 +326,18 @@ struct ThreadRow: View {
             if t["archived"].bool { Button(L("mobile-unarchive"), systemImage: "tray.and.arrow.up") { mark("archive", 0) } }
             else { Button(L("mobile-archive"), systemImage: "archivebox") { mark("archive", 1) } }
         }
+    }
+
+    /// what its marks say, for VoiceOver
+    private var stateWords: String {
+        var w: [String] = []
+        if !t["ask"].isNull || t["pending"].int > 0 { w.append(L("mobile-status-waiting")) }
+        else if t["status"].s == "running" || t["status"].s == "starting" { w.append(L("mobile-status-running")) }
+        else if t["status"].s == "error" { w.append(L("mobile-status-error")) }
+        else if t["unseen"].bool { w.append(L("mobile-status-review")) }
+        if t["pinned"].bool { w.append(L("mobile-pin")) }
+        if t["worktree"].bool { w.append(L("mobile-worktree")) }
+        return w.joined(separator: ", ")
     }
 
     private var subtitle: String {
@@ -427,6 +442,7 @@ struct ProjectThreadsView: View {
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { nav.open(.draft(project: project)) } label: { Image(systemName: "square.and.pencil") }
+                    .accessibilityLabel(L("mobile-new-thread-here"))
                 }
             }
     }
