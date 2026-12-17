@@ -23,7 +23,7 @@ static struct {
     ycc_vcache_stats st;
 } V;
 
-static const char *const KINDS[] = { "thread:", "page:", "rows:", "item:", "threads:", "agentopts:", "topts:" };
+static const char *const KINDS[] = { "thread:", "page:", "rows:", "item:", "threads:", "agentopts:", "topts:", "marked:", "slash:" };
 
 bool ycc_vcache_wanted(const char *key) {
     if (!key) return false;

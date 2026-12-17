@@ -13,8 +13,8 @@
 #include <stdbool.h>
 #include <stddef.h>
 
-#define YCC_VCACHE_BYTES (24u << 20)   /* on disk in all; past it the least recently used go */
-#define YCC_VCACHE_FILES 4000          /* likewise */
+#define YCC_VCACHE_BYTES (96u << 20)   /* on disk in all; past it the least recently used go */
+#define YCC_VCACHE_FILES 12000         /* likewise */
 #define YCC_VCACHE_DOC (256u << 10)    /* a document longer is not kept */
 #define YCC_VCACHE_EVERY 3.0           /* seconds between two writes of a key that keeps changing */
 

@@ -1082,11 +1082,11 @@ bool ycc_view_keep(const char *key) {
     if (!page && !rows && !item) return true;
     const cm_thread *t = cmodel_thread(a);
     if (!t || !t->indexed || !t->nitems) return false;
-    int last = (t->nitems - 1) / YC_PAGE_ITEMS;
-    if (page) return b >= last - 1;
-    if (rows) return b * YCC_ROWS / YC_PAGE_ITEMS >= last - 1;
+    int last = (t->nitems - 1) / YC_PAGE_ITEMS, from = last - (YCC_KEEP_PAGES - 1);
+    if (page) return b >= from;
+    if (rows) return b * YCC_ROWS / YC_PAGE_ITEMS >= from;
     int at = cmodel_item_index(t, (int)b);
-    return at >= 0 && at / YC_PAGE_ITEMS >= last - 1;
+    return at >= 0 && at / YC_PAGE_ITEMS >= from;
 }
 
 char *ycc_view_build(const char *key, size_t *n) {

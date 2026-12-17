@@ -384,6 +384,10 @@ C 库为此加了：`inbox` 视图（所有项目的会话分好组，`count_wai
 - **A8 子 agent 等审批**：子 agent 的工具要批准时，请求在主会话的会话里（Claude Code 就是这样问的），子 agent 自己的对话里没有卡片。主会话在等答复时，活动 sheet 的列表顶上和子 agent 的对话底部（只读那一条上面）各有一条“主会话在等你答复”和请求的标题（`UI/Activity.swift` 的 `ParentWaits`），点了关掉 sheet 回到主会话的审批卡片（不在 sheet 里时打开主会话）。mock Claude 加了 “subagent asks”（子 agent 写文件，在主会话里 `can_use_tool`）。UI 测试 `testSubagentWaits`。顺带：审批卡片的选项名没经过 `coreText`，Claude 的“允许一次”显示成了 `core-allow-once`。
 - **A9 切后台**：UI 测试 `testBackground`：会话页按 Home 键放到后台 45 秒（超过资源的 30 s 宽限，`YCODE_AWAY` 可改），回来时页面立即还在，断线条消失（连接自己恢复），发一条消息成功。模拟器上通过。真机上跑它、以及 Wi‑Fi 和蜂窝之间切换，要人拿着手机做，还没做（手机不在线）。
 
+### 计划 17 的 B（2026-12-18）
+
+- **B4 加大显示缓存**：内存里离开的视图的副本（`client/res.c`，新的 `ui_res_set_cache`）手机上改成 64 MB、15 分钟（窗口照旧 32 MB、5 分钟），几个会话之间来回切，15 分钟内回来不用再问电脑；盘上的显示缓存（`client/viewcache.h`）改成 96 MB、12000 个文件，会话留最后 4 页（`YCC_KEEP_PAGES`，原来 2 页，一页 64 条），离线时能往回翻得更远；`marked:`、`slash:` 两种新视图也进缓存。
+
 ## 还没做
 
 - CI 里编 iOS 和 Android 的产物、在模拟器里跑 `clientcheck`。

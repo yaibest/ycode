@@ -9,6 +9,12 @@
 
 static double grace = UI_RES_GRACE;   /* ui_res_set_grace */
 void ui_res_set_grace(double seconds) { grace = seconds > 0 ? seconds : UI_RES_GRACE; }
+static size_t cache_bytes = UI_RES_CACHE_BYTES;      /* ui_res_set_cache */
+static double cache_seconds = UI_RES_CACHE_SECONDS;
+void ui_res_set_cache(size_t bytes, double seconds) {
+    cache_bytes = bytes ? bytes : UI_RES_CACHE_BYTES;
+    cache_seconds = seconds > 0 ? seconds : UI_RES_CACHE_SECONDS;
+}
 
 static ui_res *list;
 /* the words of a window (ui_res_text_hook): the core's reasons in its language, and "too many keys"; untranslated without */
@@ -258,7 +264,7 @@ void ui_res_forget(yc_rkey key) {
 
 void ui_res_frame_begin(void) { frame++; }
 
-/* the copies let go of: within UI_RES_CACHE_BYTES and UI_RES_CACHE_SECONDS, the oldest go first */
+/* the copies let go of: within cache_bytes and cache_seconds (UI_RES_CACHE_*, ui_res_set_cache), the oldest go first */
 static void trim(double now) {
     for (;;) {
         size_t bytes = 0;
@@ -267,11 +273,11 @@ static void trim(double now) {
             ui_res *r = *pp;
             if (r->subscribed || r->used_frame == frame) continue;
             bytes += r->n;
-            if (now - r->let_go_at > UI_RES_CACHE_SECONDS) { oldest = pp; bytes = UI_RES_CACHE_BYTES + 1; break; }
+            if (now - r->let_go_at > cache_seconds) { oldest = pp; bytes = cache_bytes + 1; break; }
             if (!oldest || r->let_go_at < (*oldest)->let_go_at) oldest = pp;
         }
         st.cached_bytes = bytes;
-        if (!oldest || bytes <= UI_RES_CACHE_BYTES) return;
+        if (!oldest || bytes <= cache_bytes) return;
         ui_res *r = *oldest;
         *oldest = r->next;
         nkeys--;

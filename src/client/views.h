@@ -49,7 +49,9 @@ char *ycc_view_build(const char *key, size_t *n);
 /* the last ycc_view_build's data was all there (false: a thread not indexed yet, an item's content not here, no projects
  * yet): what the display cache keeps, and stands in for (client/viewcache.h) */
 bool ycc_view_ready(void);
-/* worth keeping in the display cache: a thread opens at its end, so of its pages and items only the last two pages' */
+/* worth keeping in the display cache: a thread opens at its end, so of its pages and items only the last YCC_KEEP_PAGES
+ * pages' (64 items each: what is scrolled back to without the computer) */
+#define YCC_KEEP_PAGES 4
 bool ycc_view_keep(const char *key);
 /* what a view key asks of the model and res while it is used (each tick, between res' frame begin and end). Returns
  * a signature of the resource behind it (its version, state, refreshing) for one that has one, 0 for the others:

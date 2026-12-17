@@ -30,6 +30,8 @@
 
 #define YCC_INBOX_MAX 256     /* commands waiting for the loop; past them ycc_cmd says false */
 #define YCC_USED_MAX 256      /* view keys used at once; past them ycc_use says false */
+#define YCC_RES_CACHE (64u << 20)   /* copies of views let go of kept in memory (the window's 32 MB): a phone goes back and */
+#define YCC_RES_CACHE_SECONDS 900.0 /* forth between a few threads, each coming back without asking again within 15 min */
 #define YCC_RES_GRACE 30.0    /* seconds a resource stays subscribed unused (the window's is 2): a thread left a moment ago, or
                                  * the page scrolled away from, comes back without a round trip over a slow link; the copies
                                  * after that stay in res' cache (UI_RES_CACHE_BYTES) */
@@ -500,6 +502,7 @@ static void loop_main(void *arg) {
     (void)arg;
     ycc_vcache_open(L.data_dir);   /* (on the loop: its folder read here, not on the app's thread) */
     ui_res_set_grace(YCC_RES_GRACE);
+    ui_res_set_cache(YCC_RES_CACHE, YCC_RES_CACHE_SECONDS);
     const char *cur = ycc_store_current();
     if (cur && *cur) {
         char id[YCC_ENV_ID];

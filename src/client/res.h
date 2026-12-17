@@ -70,6 +70,7 @@ void ui_res_refresh(yc_rkey key);         /* ask the core to compute it again (t
 /* how long a key stays subscribed unused: UI_RES_GRACE unless set (the phone's library keeps a thread it just left a
  * while: coming back is then no round trip over a slow link) */
 void ui_res_set_grace(double seconds);
+void ui_res_set_cache(size_t bytes, double seconds);   /* the copies let go of: their bytes and age at most (0: the defaults) */
 /* let go of it now, not UI_RES_GRACE after its last use: a search replaced by another stops at once.
  * The copy stays cached; a use later subscribes again */
 void ui_res_let_go(yc_rkey key);
