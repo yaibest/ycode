@@ -2204,7 +2204,7 @@ static void handle(yc_msg *m) {
     case CMD_RUN_CONFIGS: if (folder) yc_term_run_configs(m->thread); break;
     case CMD_TERM_INPUT: yc_term_input(m->thread, m->i3, m->s1, (size_t)m->i1); break;
     case CMD_TERM_ACK: yc_term_ack(m->thread, m->i3, m->seq, m->ver); break;
-    case CMD_TERM_RESIZE: yc_term_resize(m->thread, m->i3, m->i1, m->i2); break;
+    case CMD_TERM_RESIZE: yc_term_resize(m->thread, m->i3, m->i1, m->i2, m->seq == 1); break;
     case CMD_TERM_CLOSE: yc_term_close(m->thread, m->i3); break;
     case CMD_FILE_OP: if (folder) yc_files_op(m->thread, m->i1, m->s1, m->s2); break;
     case CMD_FETCH_FILE: yc_files_fetch(m->thread, m->seq, m->s1); break;

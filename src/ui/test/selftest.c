@@ -171,6 +171,17 @@ static bool pi_said(const ui_thread *w, const char *s) {
  * waited for has not happened and the time is not up; when it is up it says what it gave up on, once for
  * each place, and finish() reports the run as failed. A step then carries on, so the rest still prints. */
 #define STILL_WAITING(not_yet, since, secs) ((not_yet) && still_waiting_((since), (secs), __LINE__, #not_yet))
+/* TERMSIZE: after the last line `tag` in a terminal's output, `stty size` printed "rows cols" */
+static bool term_size_says(const char *tail, const char *tag, int rows, int cols) {
+    const char *last = NULL;
+    for (const char *p = tail; (p = strstr(p, tag)); p++) last = p;
+    if (!last) return false;
+    char want[32];
+    yc_snprintf(want, sizeof want, "\n%d %d\r", rows, cols);
+    const char *hit = strstr(last, want);
+    return hit && hit < last + 64;
+}
+
 static int gave_up;   /* how many waits timed out: any one fails the run */
 /* a thread's option of a category, with choices; NULL none (the composer's config_of) */
 static const ui_config *ui_test_config(const ui_thread *t, const char *category) {
@@ -10361,6 +10372,74 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             ui_term_test_close_active(root);
             M.term_open = false;
             clear_env("YCODE_SELFTEST_TERMATTACH");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_TERMSIZE") && yc_now() - S.step_t > 1.5) {   /* one shell, two clients: its size is the one that acted last */
+            /* a second client stood in for (in process: from 2, its events go nowhere; not with YCODE_WIRE, from is not on the wire): it attaches smaller, as a remote
+             * window would; whose size the PTY has is read back with `stty size` after a tag (echo T$((n)): the tag only
+             * in the output, not in the command echoed), printed in this window */
+            static int phase, cols, rows, fake, theirs, mine, noted, taken, fallback;
+            static unsigned long claims;
+            static int64_t root;
+            static int slot;
+            static double at;
+            ui_thread *cur = model_thread(M.selected);
+            #define TS_SEND(kind_, from_, ...) do { yc_msg *m_ = yc_msg_new(kind_); m_->thread = root; m_->i3 = slot; m_->from = from_; __VA_ARGS__; yc_core_send(m_); } while (0)
+            #define TS_TYPE(from_, text_) TS_SEND(CMD_TERM_INPUT, from_, m_->s1 = yc_strdup(text_); m_->i1 = (int)strlen(text_))
+            if (phase == 0) {
+                if (!cur) break;
+                root = cur->root;
+                M.term_open = true;
+                phase = 1; at = yc_now(); break;
+            }
+            if (phase == 1) {   /* the shell up, this window's grid known */
+                slot = ui_term_active_slot(root);
+                term_test_size(root, slot, &cols, &rows, &claims);
+                if (STILL_WAITING(cols < 40 || !term_test_tail(root, slot)[0], at, 10)) break;
+                fake = cols - 13;
+                TS_SEND(CMD_TERM_OPEN, 2, m_->i1 = fake; m_->i2 = 9; m_->seq = 9999; m_->ver = 0);   /* attaches: its size */
+                TS_TYPE(2, "echo T$((0+1)); stty size\r");
+                at = yc_now(); phase = 2; break;
+            }
+            if (phase == 2) {
+                theirs = term_size_says(term_test_tail(root, slot), "T1", 9, fake);
+                if (STILL_WAITING(!theirs, at, 8)) break;
+                TS_TYPE(1, "echo T$((1+1)); stty size\r");   /* typed here: this window's size back */
+                at = yc_now(); phase = 3; break;
+            }
+            if (phase == 3) {
+                mine = term_size_says(term_test_tail(root, slot), "T2", rows, cols);
+                if (STILL_WAITING(!mine, at, 8)) break;
+                TS_SEND(CMD_TERM_RESIZE, 2, m_->i1 = fake - 1; m_->i2 = 8);   /* the other's layout changed: only noted */
+                TS_TYPE(1, "echo T$((2+1)); stty size\r");
+                at = yc_now(); phase = 4; break;
+            }
+            if (phase == 4) {
+                noted = term_size_says(term_test_tail(root, slot), "T3", rows, cols);
+                if (STILL_WAITING(!noted, at, 8)) break;
+                TS_SEND(CMD_TERM_RESIZE, 2, m_->i1 = fake - 1; m_->i2 = 8; m_->seq = 1);   /* its terminal focused: it takes it */
+                TS_TYPE(2, "echo T$((3+1)); stty size; sleep 1; echo T$((4+1)); stty size\r");
+                at = yc_now(); phase = 5; break;
+            }
+            if (phase == 5) {
+                taken = term_size_says(term_test_tail(root, slot), "T4", 8, fake - 1);
+                if (STILL_WAITING(!taken, at, 8)) break;
+                TS_SEND(CMD_TERM_DETACH, 2, (void)0);   /* gone while it has the size: this window's again (the second stty) */
+                at = yc_now(); phase = 6; break;
+            }
+            if (phase == 6) {
+                fallback = term_size_says(term_test_tail(root, slot), "T5", rows, cols);
+                if (STILL_WAITING(!fallback, at, 8)) break;
+                phase = 7; break;
+            }
+            #undef TS_SEND
+            #undef TS_TYPE
+            if (!theirs || !mine || !noted || !taken || !fallback) fprintf(stderr, "selftest: termsize grid %dx%d, tail [%s]\n", cols, rows, term_test_tail(root, slot));
+            fprintf(stderr, "selftest: termsize theirs=%d mine=%d noted=%d taken=%d fallback=%d claimed=%d\n", theirs, mine, noted, taken, fallback, claims > 0);
+            ui_term_test_close_active(root);
+            M.term_open = false;
+            clear_env("YCODE_SELFTEST_TERMSIZE");
             S.step_t = yc_now() - 1.6;
             break;
         }
