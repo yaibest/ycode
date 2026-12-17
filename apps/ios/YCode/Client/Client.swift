@@ -19,6 +19,7 @@ import YcodeClient
     private var docs: [String: Doc] = [:]
     private var refs: [String: Int] = [:]
     private var draining = false
+    private var envDrop = false
 
     /// Opens the library: its data in Application Support (kept from iCloud backups), connected to the computer last used.
     func start() {
@@ -32,6 +33,11 @@ import YcodeClient
         var values = URLResourceValues()
         values.isExcludedFromBackup = true
         try? dir.setResourceValues(values)
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["YCODE_VCACHE_WIPE"] != nil {   // (a cold open measured: the display cache emptied)
+            try? fm.removeItem(at: dir.appendingPathComponent("viewcache", isDirectory: true))
+        }
+        #endif
         let build = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
         let name = ProcessInfo.processInfo.hostName
         let wake: ycc_wake_fn = { _ in DispatchQueue.main.async { Client.shared.drain() } }
@@ -43,8 +49,11 @@ import YcodeClient
                 }
             }
         }
-        // (a test host given at launch, debug builds only: YCODE_DIRECT=host:port:key)
+        // (a test host given at launch, debug builds only: YCODE_DIRECT=host:port:key; YCODE_ENV_DROP=1 takes the direct ones
+        // a test added out again and goes back to the first other one)
         #if DEBUG
+        envDrop = ProcessInfo.processInfo.environment["YCODE_ENV_DROP"] != nil
+        if envDrop { use("envs") }
         if let direct = ProcessInfo.processInfo.environment["YCODE_DIRECT"] {
             let p = direct.split(separator: ":").map(String.init)
             if p.count == 3, let port = Int(p[1]) { cmd(["op": "env_add_direct", "host": p[0], "port": port, "key": p[2]]) }
@@ -60,7 +69,38 @@ import YcodeClient
         return d
     }
 
+    // ---- (debug builds, YCODE_PERF set: what the views cost, a line a second) ----
+    #if DEBUG
+    struct Perf { var uses = 0, drops = 0, loads = 0, bytes = 0; var ms = 0.0; var since = Date() }
+    var perf = Perf()
+    /// a thread opened: when (its page), when its first page's entries and first item's content came; skeletons drawn
+    var openAt = Date(), entriesMs = -1.0, itemMs = -1.0, liveMs = -1.0, skeletons = 0
+    func perfOpened() { openAt = Date(); entriesMs = -1; itemMs = -1; liveMs = -1; skeletons = 0 }
+    func perfLive() { if liveMs < 0 { liveMs = Date().timeIntervalSince(openAt) * 1000 } }
+    func perfMark(entries: Bool) {
+        let ms = Date().timeIntervalSince(openAt) * 1000
+        if entries { if entriesMs < 0 { entriesMs = ms } } else if itemMs < 0 { itemMs = ms }
+    }
+    private var perfOn = ProcessInfo.processInfo.environment["YCODE_PERF"] != nil
+    private var perfTimer: Timer?
+    private func perfTick() {
+        guard perfOn, perfTimer == nil else { return }
+        perfTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in
+            MainActor.assumeIsolated {
+                let p = Client.shared.perf
+                print(String(format: "ycc perf t=%.1fs uses=%d drops=%d held=%d loads=%d bytes=%d load_ms=%.1f",
+                             Date().timeIntervalSince(p.since), p.uses, p.drops, Client.shared.refs.count, p.loads, p.bytes, p.ms))
+                Client.shared.perf.uses = 0; Client.shared.perf.drops = 0; Client.shared.perf.loads = 0; Client.shared.perf.bytes = 0; Client.shared.perf.ms = 0
+            }
+        }
+    }
+    #endif
+
     func use(_ key: String) {
+        #if DEBUG
+        perf.uses += 1
+        perfTick()
+        #endif
         #if DEBUG
         if ProcessInfo.processInfo.environment["YCODE_DUMP"] != nil { print("ycc use \(key)") }
         #endif
@@ -70,6 +110,9 @@ import YcodeClient
     }
 
     func drop(_ key: String) {
+        #if DEBUG
+        perf.drops += 1
+        #endif
         guard let n = refs[key] else { return }
         if n <= 1 { refs[key] = nil; if let c { ycc_drop(c, key) } } else { refs[key] = n - 1 }
     }
@@ -175,10 +218,17 @@ import YcodeClient
 
     private func load(_ key: String) {
         guard let c, refs[key] != nil else { return }
+        #if DEBUG
+        let t0 = Date()
+        defer { perf.ms += Date().timeIntervalSince(t0) * 1000; perf.loads += 1 }
+        #endif
         var len = 0
         var ver: UInt64 = 0
         guard let p = ycc_view(c, key, &len, &ver) else { return }
         let data = Data(bytes: p, count: len)
+        #if DEBUG
+        perf.bytes += len
+        #endif
         ycc_free(p)
         let d = doc(key)
         if ver == d.ver { return }
@@ -187,6 +237,13 @@ import YcodeClient
         #endif
         d.root = J((try? JSONSerialization.jsonObject(with: data)) ?? nil)
         d.ver = ver
+        #if DEBUG
+        if envDrop && key == "envs" && !d.root["envs"].arr.isEmpty {   // (YCODE_ENV_DROP: once the catalog has come)
+            envDrop = false
+            for e in d.root["envs"].arr where e["kind"].s == "direct" { cmd(["op": "env_remove", "id": e["id"].s]) }
+            if let keep = d.root["envs"].arr.first(where: { $0["kind"].s != "direct" }) { cmd(["op": "env_connect", "id": keep["id"].s]) }
+        }
+        #endif
     }
 }
 

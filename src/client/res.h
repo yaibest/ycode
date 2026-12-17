@@ -15,7 +15,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 
-#define UI_RES_GRACE 2.0                  /* seconds a key stays subscribed unused */
+#define UI_RES_GRACE 2.0                  /* seconds a key stays subscribed unused (the window's; ui_res_set_grace) */
 #define UI_RES_CACHE_BYTES (32u << 20)    /* copies of keys let go of, at most */
 #define UI_RES_CACHE_SECONDS 300.0
 #define UI_RES_MAX 512                    /* keys known at once */
@@ -67,6 +67,9 @@ const ui_res *ui_res_use(yc_rkey key, int prio);
 const ui_res *ui_res_peek(yc_rkey key);   /* the copy without using it: NULL when none */
 void ui_res_refresh(yc_rkey key);         /* ask the core to compute it again (the files behind it changed); not
                                              subscribed: when it is next */
+/* how long a key stays subscribed unused: UI_RES_GRACE unless set (the phone's library keeps a thread it just left a
+ * while: coming back is then no round trip over a slow link) */
+void ui_res_set_grace(double seconds);
 /* let go of it now, not UI_RES_GRACE after its last use: a search replaced by another stops at once.
  * The copy stays cached; a use later subscribes again */
 void ui_res_let_go(yc_rkey key);

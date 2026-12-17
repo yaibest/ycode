@@ -99,6 +99,59 @@ final class YCodeUITests: XCTestCase {
         shot(app, "project-picker")
     }
 
+    /// Performance on a long thread (TEST_RUNNER_YCODE_PERF_THREAD=<id>; nothing marked seen): the app connected and on
+    /// its home first, then the thread opened (debugOpen, once the inbox came): how long till its entries and first item
+    /// (the app's own probe); then ten flings up into what was not read yet, the hitches measured, skeletons counted.
+    func testPerfOpenScroll() throws {
+        guard let id = ProcessInfo.processInfo.environment["YCODE_PERF_THREAD"] else { throw XCTSkip("TEST_RUNNER_YCODE_PERF_THREAD not set") }
+        let app = XCUIApplication()
+        var env = ["YCODE_OPEN": "thread:" + id, "YCODE_NOLOOK": "1"]
+        if let d = ProcessInfo.processInfo.environment["YCODE_DIRECT"] { env["YCODE_DIRECT"] = d }
+        if ProcessInfo.processInfo.environment["YCODE_PLAIN"] != nil { env["YCODE_PLAIN"] = "1" }
+        app.launchEnvironment = env.merging(["YCODE_VCACHE_WIPE": "1"]) { a, _ in a }   // (the first open cold)
+        app.launch()
+        let probe = app.otherElements["perf-probe"].exists ? app.otherElements["perf-probe"] : app.descendants(matching: .any)["perf-probe"]
+        XCTAssertTrue(probe.waitForExistence(timeout: 40), "the conversation page")
+        var label = ""
+        for _ in 0..<100 {
+            label = probe.label
+            if !label.contains("item=-1") && !label.contains("entries=-1") && !label.contains("live=-1") { break }
+            usleep(200_000)
+        }
+        print("perf open: " + label)
+        sleep(2)
+        shot(app, "perf-open")
+        // where the rows are (a blank screen with its rows built: their frames say where they sit)
+        let texts = app.staticTexts.allElementsBoundByIndex.prefix(12)
+        let window = app.windows.firstMatch.frame
+        print("perf frames: window \(window) " + texts.map { "[\($0.frame.origin.y.rounded()),\($0.frame.height.rounded()) \($0.label.prefix(12))]" }.joined(separator: " "))
+        if let sv = app.scrollViews.allElementsBoundByIndex.first {
+            print("perf scroll: \(sv.frame)")
+            let tree = sv.debugDescription.split(separator: "\n").prefix(40).joined(separator: " | ")
+            print("perf tree: " + tree)
+        }
+        let opts = XCTMeasureOptions()
+        opts.iterationCount = 1
+        measure(metrics: [XCTOSSignpostMetric.scrollDecelerationMetric], options: opts) {
+            for _ in 0..<10 { app.swipeDown(velocity: .fast) }
+        }
+        print("perf scrolled: " + probe.label)
+        shot(app, "perf-scrolled")
+        // opened again after a restart: what the display cache keeps shows first
+        app.terminate()
+        app.launchEnvironment = env
+        app.launch()
+        let probe2 = app.descendants(matching: .any)["perf-probe"]
+        XCTAssertTrue(probe2.waitForExistence(timeout: 40), "the conversation page again")
+        for _ in 0..<100 {
+            label = probe2.label
+            if !label.contains("live=-1") { break }
+            usleep(200_000)
+        }
+        print("perf reopen: " + label)
+        shot(app, "perf-reopen")
+    }
+
     func testDraftPermissionAnswer() throws {
         guard ProcessInfo.processInfo.environment["YCODE_SHOTS"] == nil else { throw XCTSkip("device shots run") }
         let app = launch(open: "draft")

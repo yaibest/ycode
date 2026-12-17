@@ -19,26 +19,38 @@ struct ConversationView: View {
     @State private var switcher = false
     @State private var seenSent = 0       // the turn whose end was said seen (CMD_THREAD_SEEN), the window's seen_sent
     @State private var reviewedSent = 0   // the turn said reviewed (CMD_REVIEWED)
+    @State private var runs = OpenRuns()  // the runs opened (shared by the pieces: a run may go on into the next)
 
     var body: some View {
         let t = Client.shared.doc("thread:\(thread)").root
-        let pageItems = max(1, t["page_items"].int)
-        let pages = (t["count"].int + pageItems - 1) / pageItems
+        let rowItems = max(1, t["rows"].int)   // (the C library's pieces of the index, YCC_ROWS: built a piece at a time)
+        let pages = (t["count"].int + rowItems - 1) / rowItems
         let turn = t["turns"].int
         let busy = t["status"].s == "running" || t["status"].s == "starting"
         let changesKey = "changes:\(thread):\(max(turn, 1))"
         let changes = Client.shared.doc(changesKey).root["files"].arr
         VStack(spacing: 0) {
+            // The conversation upside down (the chat apps' way): the scroll view flipped, each row flipped back, the newest
+            // first in the content, so it opens at offset 0 and the lazy stack builds from there. Anchored at its bottom
+            // instead, a long thread's estimated height (143k points for 4074 items) left the rows at the end never built:
+            // a black page on the phone till a swipe (measured, 12-17). Older pieces come in above without moving what shows.
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: Space.item) {
-                    ForEach(0..<pages, id: \.self) { p in PageView(thread: thread, page: p, busy: busy, lastSeq: t["last_seq"].int) }
-                    QueueView(thread: thread, queue: t["queue"].arr, held: t["queue_held"].bool)
-                    if busy { ThinkingLine(t: t) }
-                    if !busy && !changes.isEmpty { ChangesCard(thread: thread, root: t["root"].i64, turn: turn, files: changes) }
+                    Color.clear.frame(height: 1)
+                    if !busy && !changes.isEmpty { ChangesCard(thread: thread, root: t["root"].i64, turn: turn, files: changes).flipped() }
+                    if busy { ThinkingLine(t: t).flipped() }
+                    QueueView(thread: thread, queue: t["queue"].arr, held: t["queue_held"].bool).flipped()
+                    ForEach((0..<pages).reversed(), id: \.self) { p in
+                        PageView(thread: thread, page: p, busy: busy, lastSeq: t["last_seq"].int, runs: runs).flipped()
+                    }
+                    // nothing yet (the thread's index on its way, nothing kept from before): placeholders at once, never a
+                    // black page
+                    if pages == 0 && t["count"].isNull { OpeningSkeleton().flipped() }
                 }
-                .padding(.horizontal, Space.side).padding(.top, 12).padding(.bottom, 24)
+                .padding(.horizontal, Space.side).padding(.top, 24).padding(.bottom, 12)
             }
-            .defaultScrollAnchor(.bottom)
+            .flipped()
+            .modifier(NoEdgeEffect())
             .scrollDismissesKeyboard(.interactively)
             if !t["ask"].isNull {
                 AskCard(thread: thread, ask: t["ask"], agent: agentName(t["agent"].s), more: max(0, t["pending"].int - 1))
@@ -58,6 +70,9 @@ struct ConversationView: View {
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarRole(.editor)   // (the back button without the last page's title: room for this one's)
+        // (the scroll view upside down tells the bar it sits at the top: the bar's own background, or the rows show under it)
+        .toolbarBackground(Theme.bg, for: .navigationBar)
+        .toolbarBackground(.visible, for: .navigationBar)
         .toolbar(.hidden, for: .tabBar)
         .toolbar {
             BareItem(placement: .topBarLeading) {
@@ -85,8 +100,24 @@ struct ConversationView: View {
         }
         .sheet(isPresented: $switcher) { SwitcherSheet(current: thread, project: t["project"].i64).presentationDetents([.medium, .large]) }
         .uses("thread:\(thread)", changesKey, "agents")
-        .onAppear { look(t) }
-        .onChange(of: Client.shared.doc("thread:\(thread)").ver) { _, _ in look(Client.shared.doc("thread:\(thread)").root) }
+        .onAppear {
+            look(t)
+            #if DEBUG
+            Client.shared.perfOpened()
+            #endif
+        }
+        #if DEBUG
+        .overlay(alignment: .topLeading) {   // (the UI tests read how the opening went)
+            PerfProbe().frame(width: 1, height: 1).uses("link")
+        }
+        #endif
+        .onChange(of: Client.shared.doc("thread:\(thread)").ver) { _, _ in
+            let now = Client.shared.doc("thread:\(thread)").root
+            look(now)
+            #if DEBUG
+            if !now["cached"].bool && !now["count"].isNull { Client.shared.perfLive() }
+            #endif
+        }
         .onChange(of: phase) { _, _ in look(Client.shared.doc("thread:\(thread)").root) }
     }
 
@@ -94,7 +125,10 @@ struct ConversationView: View {
     /// seen once it ends, and a turn waiting for review is accepted (looked at); the core keeps both, so the window, the
     /// list and the Dock know too.
     private func look(_ t: J) {
-        guard phase == .active, t["id"].i64 == thread else { return }
+        guard phase == .active, t["id"].i64 == thread, !t["cached"].bool else { return }   // (the kept copy is not what is now)
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["YCODE_NOLOOK"] != nil { return }   // (measuring on someone's real threads: change nothing)
+        #endif
         let busy = t["status"].s == "running" || t["status"].s == "starting"
         let turns = t["turns"].int
         if !busy && turns > seenSent {
@@ -241,26 +275,124 @@ struct QueueView: View {
     private func act(_ action: String, _ q: J) { Client.shared.cmd(["op": "queue", "thread": thread, "action": action, "id": q["id"].int]) }
 }
 
+/// Placeholder lines filling a height (the item's estimate): grey bars of uneven lengths; a user's message as a bubble.
+struct SkeletonLines: View {
+    let height: CGFloat
+    var bubble = false
+    var body: some View {
+        if bubble {
+            HStack { Spacer(minLength: 80); RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Theme.fill).frame(height: max(40, height - 4)) }
+                .frame(height: height)
+        } else {
+            let n = max(1, Int(height / 25))
+            VStack(alignment: .leading, spacing: 9) {
+                ForEach(0..<min(n, 40), id: \.self) { i in
+                    RoundedRectangle(cornerRadius: 4).fill(Theme.fill)
+                        .frame(maxWidth: i == n - 1 && n > 1 ? 180 : .infinity).frame(height: 14)
+                }
+            }
+            .frame(height: height, alignment: .top)
+            .opacity(0.7)
+        }
+    }
+}
+
+/// A thread opening with nothing yet: a message and an answer's worth of placeholders.
+struct OpeningSkeleton: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.item) {
+            SkeletonLines(height: 48, bubble: true)
+            SkeletonLines(height: 28)
+            SkeletonLines(height: 120)
+            SkeletonLines(height: 28)
+            SkeletonLines(height: 48, bubble: true)
+            SkeletonLines(height: 160)
+        }
+        #if DEBUG
+        .onAppear { Client.shared.skeletons += 1 }
+        #endif
+    }
+}
+
+#if DEBUG
+/// the opening's numbers for the UI tests, as an accessibility label ("entries=… item=… skeletons=…"), read every 0.2 s
+struct PerfProbe: View {
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 0.2)) { _ in
+            let c = Client.shared
+            let l = c.doc("link").root
+            Color.clear.accessibilityElement().accessibilityIdentifier("perf-probe")
+                .accessibilityLabel(String(format: "entries=%.0f item=%.0f live=%.0f skeletons=%d rtt=%d ping=%d first_n=%d p50=%d p90=%d max=%d vc_hits=%d vc_files=%d",
+                                           c.entriesMs, c.itemMs, c.liveMs, c.skeletons, l["rtt_ms"].int, l["ping_ms"].int, l["first"]["n"].int,
+                                           l["first"]["p50_ms"].int, l["first"]["p90_ms"].int, l["first"]["max_ms"].int,
+                                           l["viewcache"]["hits"].int, l["viewcache"]["files"].int))
+        }
+    }
+}
+#endif
+
 // MARK: - pages and items
 
 /// The entries of one page (64 items): which items, of what kind, the runs of tool calls and the turns' ends; each
 /// item's content is its own key.
+/// iOS 26 and later: no blur at the scroll view's edges (flipped, the system laid it over the whole conversation)
+struct NoEdgeEffect: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) { content.scrollEdgeEffectHidden(true, for: .all) } else { content }
+    }
+}
+
+extension View {
+    /// upside down (the conversation's scroll view, and each of its rows back)
+    func flipped() -> some View { scaleEffect(x: 1, y: -1, anchor: .center) }
+}
+
+/// The view kept at the end while it is there (iOS 18: the bottom anchor for size changes too, and whether the person
+/// scrolled up; before 18 the first layout's anchor and the explicit scrolls only)
+struct StickToEnd: ViewModifier {
+    @Binding var atEnd: Bool
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) {
+            content
+                .defaultScrollAnchor(.bottom, for: .sizeChanges)
+                .onScrollGeometryChange(for: Bool.self) { g in
+                    g.contentOffset.y + g.containerSize.height >= g.contentSize.height - 60
+                } action: { _, now in atEnd = now }
+        } else { content }
+    }
+}
+
+/// the runs of tool calls opened (their first's seq), for the whole conversation
+@Observable final class OpenRuns { var set: Set<Int> = [] }
+
 struct PageView: View {
     let thread: Int64
     let page: Int
     let busy: Bool
     let lastSeq: Int
-    @State private var opened: Set<Int> = []   // the runs opened here (their first's seq)
+    let runs: OpenRuns
+    private var opened: Set<Int> { runs.set }
 
+    // (a plain stack: the entries straight in the conversation's lazy stack, or in a lazy stack of the page's own, were
+    // never built under the bottom anchor (measured blank, 12-17); a page's 64 are built together)
     var body: some View {
-        let key = "page:\(thread):\(page)"
+        let key = "rows:\(thread):\(page)"
         let entries = Client.shared.doc(key).root["entries"].arr
-        // (in a stack, not on the ForEach: with no entries yet there would be no view to use the key, and none would come)
         VStack(alignment: .leading, spacing: Space.item) {
             if entries.isEmpty {   // (a skeleton till the page comes: a lazy stack does not show a view of no height, nor say it appeared)
-                ForEach(0..<3, id: \.self) { _ in RoundedRectangle(cornerRadius: Theme.radius).fill(Theme.fill).frame(height: 18).opacity(0.6) }
+                SkeletonLines(height: 120)
+                    #if DEBUG
+                    .onAppear { Client.shared.skeletons += 1 }
+                    #endif
             }
-            ForEach(entries, id: \.["seq"].int) { e in entry(e) }
+            // (a closed run's members are no rows at all: an empty one would still take the stack's spacing)
+            ForEach(entries.filter { $0["in_run"].int == 0 || opened.contains($0["in_run"].int) }, id: \.["seq"].int) { e in
+                VStack(alignment: .leading, spacing: Space.item) { entry(e) }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    #if DEBUG
+                    .onAppear { Client.shared.perfMark(entries: true) }
+                    #endif
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .uses(key)
@@ -276,9 +408,23 @@ struct PageView: View {
             RunRow(thread: thread, run: e["run"], open: open) { toggle(seq) }
             if open { member(seq: seq, kind: e["kind"].int) }
         } else {
-            ItemView(thread: thread, seq: seq, kind: e["kind"].int, live: busy && seq == lastSeq)
+            ItemView(thread: thread, seq: seq, kind: e["kind"].int, live: busy && seq == lastSeq, estimate: estimate(e))
         }
         if !e["end"].isNull { TurnEnd(thread: thread, seq: seq, kind: e["kind"].int, secs: e["end"]["secs"].int) }
+    }
+
+    /// an item's height before its content comes, from the index (its bytes and lines): the window's estimate, so the
+    /// list does not jump when it does
+    private func estimate(_ e: J) -> CGFloat {
+        let len = e["len"].int, lines = e["lines"].int
+        switch e["kind"].int {
+        case IT.user, IT.steer: return min(220, 44 + CGFloat(max(0, max(lines, len / 34))) * 21)
+        case IT.text:
+            let rows = max(lines + 1, len / 30 + 1)   // (about 30 bytes a line at this width: CJK is 3 bytes a character)
+            return min(1400, CGFloat(rows) * 25)
+        case IT.plan: return 70
+        default: return 28
+        }
     }
 
     /// a run's member, one level in, hanging from a line
@@ -290,7 +436,7 @@ struct PageView: View {
     }
 
     private func toggle(_ seq: Int) {
-        withAnimation(.easeOut(duration: 0.16)) { if opened.contains(seq) { opened.remove(seq) } else { opened.insert(seq) } }
+        withAnimation(.easeOut(duration: 0.16)) { if runs.set.contains(seq) { runs.set.remove(seq) } else { runs.set.insert(seq) } }
     }
 }
 
@@ -299,14 +445,19 @@ struct ItemView: View {
     let seq: Int
     let kind: Int
     var live = false
+    var estimate: CGFloat = 28   // its height till its content comes
     @State private var open = false
 
     var body: some View {
         let key = "item:\(thread):\(seq)"
         let it = Client.shared.doc(key).root
         Group {
-            if !it["loaded"].bool { RoundedRectangle(cornerRadius: Theme.radius).fill(Theme.fill).frame(height: 18).opacity(0.6) }   // (skeleton)
-            else {
+            if !it["loaded"].bool {
+                SkeletonLines(height: estimate, bubble: kind == IT.user || kind == IT.steer)   // (skeleton, about as tall as it will be)
+                #if DEBUG
+                    .onAppear { Client.shared.skeletons += 1 }
+                #endif
+            } else {
                 switch kind {
                 case IT.user, IT.steer:
                     HStack {
@@ -318,7 +469,12 @@ struct ItemView: View {
                             .textSelection(.enabled)
                     }
                 case IT.text:
+                    #if DEBUG
+                    if ProcessInfo.processInfo.environment["YCODE_PLAIN"] != nil { Text(it["text"].s).font(.callout) }   // (measuring: no Markdown)
+                    else { StreamedText(text: it["text"].s, done: it["status"].int != TS.running && it["status"].int != TS.pending) }
+                    #else
                     StreamedText(text: it["text"].s, done: it["status"].int != TS.running && it["status"].int != TS.pending)
+                    #endif
                 case IT.thought:
                     ThoughtRow(text: it["text"].s, live: live, open: $open)
                 case IT.tool:
@@ -338,6 +494,10 @@ struct ItemView: View {
         }
         .transition(.opacity)
         .animation(.easeOut(duration: 0.2), value: it["loaded"].bool)   // (the content fades in when it comes)
+        #if DEBUG
+        .onChange(of: it["loaded"].bool) { _, l in if l { Client.shared.perfMark(entries: false) } }
+        .onAppear { if it["loaded"].bool { Client.shared.perfMark(entries: false) } }
+        #endif
         .uses(key)
     }
 }
