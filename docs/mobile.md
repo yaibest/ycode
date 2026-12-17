@@ -360,7 +360,7 @@ C 库为此加了：`inbox` 视图（所有项目的会话分好组，`count_wai
 - **测试**：`ycode_client_unit` 的 `test_activity`（三张表、子线程按那一行找到、只有后台在跑也算运行中、坏掉的行不出事、`bg_stop`），`fuzz_client` 给 `EV_SUMMARY` 喂 blob（行首 `!` / `@`、字段和行）并检查新视图。UI 测试 `testActivity`（mock Claude：`background long` 的后台 shell：活动条、列表、输出、停止问两次、停掉；然后 `subagent`：点那一行在 sheet 里打开子 agent 的对话），测试 host 的 `agents.json` 要有 `mock-claude`（driver claude）。core 记着“上次用的 agent”，一个测试用过 Mock Claude 后，下一个测试的草稿默认就是它：`pickAgent(app, id)` 在草稿里明确选（按 `agent-<id>` 标识，半高的懒列表先滑到它）。
 - 顺带修了：`Nav.phase` 里调了主线程的 `Client.cmd`（别的分支合进来的），iOS 编不过，标成 `@MainActor`。
 
-还没做：子 agent 在等审批时 sheet 里不提示（审批在主会话里）；在 sheet 里时下拉关闭和翻转的滚动区会不会打架，只在模拟器上试过。
+还没做：在 sheet 里时下拉关闭和翻转的滚动区会不会打架，只在模拟器上试过。
 
 ### 翻译（2026-12-18，分支 ycode/mobile-activity）
 
@@ -381,6 +381,7 @@ C 库为此加了：`inbox` 视图（所有项目的会话分好组，`count_wai
 - **A5 已归档、稍后处理**：和窗口的会话列表一样，项目组和“待验收”里不放归档的和稍后处理的（`snooze_until` 不为 0，core 到时清掉），首页底部各一行“稍后处理 N”“已归档 N”（收件箱的 `count_later`、`count_archived`），点开是 sheet 里的列表（新视图 `marked:archived` / `marked:later`：所有项目的，最新的在前，最多 `YCC_THREADS_LISTED`），列表空了显示“这里没有会话”。行的左滑和长按菜单按状态换成“取消归档”“放回列表”。UI 测试 `testPutAway`，单元测试在 `test_model`。
 - **A6 “/”命令**：C 库记下会话的命令列表（`EV_COMMANDS`，`cm_thread.cmds`，超过 `YCC_CMDS_MAX` 256 KB 不留），新视图 `slash:<会话>:cmds:<agent>`：有会话自己的列表就用它（`live`），否则是这个 agent 上次的（`RK_AGENTOPTS` 的 `cmds:<agent>`；草稿的会话号是 0）。输入框开头打 `/` 加一个词时，输入框里文字上面出列表（`UI/Slash.swift`），排序照窗口的 `slash_collect`（名字开头相同、名字包含、说明包含；再按组、按名字），最多 60 条，高度跟行数走、到六行后滚动。YCode 自己的照窗口的 `own_command`：`/model`、`/effort` 打开模型 sheet（带参数时交给 agent），`/rename 名字` 改名（只在已有的会话），`/clear` 新建会话；agent 的同名命令这时不列。其余点一下填进“/名字 ”，写完照文字发给 agent。UI 测试 `testSlash`，单元测试在 `test_model`，`fuzz_client` 查 `slash:` 视图。
 - **A7 “@”文件**：输入框末尾正在打的词以 `@` 开头（前面是开头或空白，不是邮件地址）时，文字上面列出文件夹里匹配的文件（`files:<文件夹>:<词>`，快速打开那种模糊匹配，core 的文件索引），文件名加灰色的目录，点一下换成“@路径 ”。文件夹：会话的，草稿用项目的（`projects` 视图加了 `root`）。“＋”菜单里的“文件”就是插入一个 `@`。UI 测试 `testMention`。
+- **A8 子 agent 等审批**：子 agent 的工具要批准时，请求在主会话的会话里（Claude Code 就是这样问的），子 agent 自己的对话里没有卡片。主会话在等答复时，活动 sheet 的列表顶上和子 agent 的对话底部（只读那一条上面）各有一条“主会话在等你答复”和请求的标题（`UI/Activity.swift` 的 `ParentWaits`），点了关掉 sheet 回到主会话的审批卡片（不在 sheet 里时打开主会话）。mock Claude 加了 “subagent asks”（子 agent 写文件，在主会话里 `can_use_tool`）。UI 测试 `testSubagentWaits`。顺带：审批卡片的选项名没经过 `coreText`，Claude 的“允许一次”显示成了 `core-allow-once`。
 
 ## 还没做
 

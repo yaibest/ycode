@@ -97,6 +97,10 @@ struct ActivityList: View {
         let t = Client.shared.doc("thread:\(thread)").root
         let a = Activity(t)
         List {
+            if !t["ask"].isNull {
+                Section { ParentWaits(parent: thread) { dismiss() } }
+                    .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
+            }
             if !a.any { Text(L("mobile-activity-none")).foregroundStyle(Theme.dim) }
             if !a.agents.isEmpty {
                 Section(L("mobile-activity-agents")) {
@@ -267,5 +271,38 @@ struct TaskOutputView: View {
         }
         .navigationTitle(k?["what"].s ?? task).navigationBarTitleDisplayMode(.inline)
         .uses("thread:\(thread)", cmdKey, outKey)
+    }
+}
+
+/// The main conversation waits for an answer (a sub-agent's request comes in its parent's session): said in the sheet's
+/// list and in a sub-agent's conversation, with what it asks; a tap goes back to the main conversation's card.
+struct ParentWaits: View {
+    let parent: Int64
+    let go: () -> Void
+    var body: some View {
+        let t = Client.shared.doc("thread:\(parent)").root
+        VStack(spacing: 0) {
+            if !t["ask"].isNull {
+                Button(action: go) {
+                    HStack(spacing: 10) {
+                        Image(systemName: "hand.raised.fill").font(.system(size: 13)).foregroundStyle(Theme.wait)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(L("mobile-sub-waiting")).font(.footnote.weight(.semibold)).foregroundStyle(Theme.ink)
+                            if let a = t["ask"]["title"].str { Text(coreText(a)).font(.caption).foregroundStyle(Theme.dim).lineLimit(2) }
+                        }
+                        Spacer(minLength: 4)
+                        Text(L("mobile-sub-waiting-go")).font(.footnote.weight(.semibold)).foregroundStyle(Theme.accent)
+                    }
+                    .padding(.horizontal, 14).padding(.vertical, 10)
+                    .background(Theme.wait.opacity(0.12), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("parent-waits")
+                .transition(.opacity)
+            } else { Color.clear.frame(height: 0) }
+        }
+        .animation(.easeOut(duration: 0.16), value: t["ask"].isNull)
+        .uses("thread:\(parent)")
     }
 }

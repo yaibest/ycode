@@ -62,6 +62,10 @@ struct ConversationView: View {
             if !sub { ActivityBar(t: t, presenter: presenter) }
             if sub {
                 // (no composer: a sub-agent takes no messages; its requests come in its parent's conversation)
+                ParentWaits(parent: t["parent"].i64) {
+                    if embedded { presenter.shown = false } else { nav.open(.thread(t["parent"].i64)) }
+                }
+                .padding(.horizontal, Space.card).padding(.bottom, 6)
                 HStack(spacing: 10) {
                     Image(systemName: "eye").font(.footnote).foregroundStyle(Theme.dim)
                     Text(L("mobile-sub-readonly")).font(.footnote).foregroundStyle(Theme.dim)
@@ -1002,7 +1006,7 @@ struct AskCard: View {
             }
             ForEach(Array(others.enumerated()), id: \.offset) { i, o in
                 Button { answer(id(o)) } label: {
-                    Text(o["name"].s).font(.subheadline.weight(i == 0 ? .semibold : .regular)).frame(maxWidth: .infinity).padding(.vertical, 12)
+                    Text(coreText(o["name"].s)).font(.subheadline.weight(i == 0 ? .semibold : .regular)).frame(maxWidth: .infinity).padding(.vertical, 12)
                         .background(i == 0 ? Theme.ink : Color.clear, in: Capsule())
                         .overlay(Capsule().stroke(i == 0 ? Color.clear : Theme.line))
                         .foregroundStyle(i == 0 ? Theme.bg : Theme.ink)

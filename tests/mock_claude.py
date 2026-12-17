@@ -457,6 +457,33 @@ def turn(text):
         ACTIVE.set()
         threading.Thread(target=run, daemon=True).start()
         return False
+    if "subagent asks" in text:   # the phone's A8: a sub-agent's tool asks (can_use_tool, in the parent's session, as
+        # Claude Code asks for its sub-agents), the sub-agent running till it is answered
+        def run():
+            agent, rid = "toolu_agent_" + uuid.uuid4().hex[:6], "sa-" + uuid.uuid4().hex[:6]
+            assistant([{"type": "tool_use", "id": agent, "name": "Agent",
+                        "input": {"description": "write a note", "prompt": "Write note.txt.", "subagent_type": "general-purpose"}}])
+            send({"type": "system", "subtype": "task_started", "task_id": "t1", "tool_use_id": agent, "description": "write a note",
+                  "task_type": "local_agent", "is_backgrounded": False, "spawn_depth": 1})
+            tool_result(agent, "Async agent launched successfully.")
+            tu = "toolu_w_" + uuid.uuid4().hex[:6]
+            inp = {"file_path": "note.txt", "content": "hi"}
+            assistant([{"type": "tool_use", "id": tu, "name": "Write", "input": inp}], parent=agent)
+            ev = ANSWERS[rid] = [threading.Event(), None]
+            send({"type": "control_request", "request_id": rid, "request": {"subtype": "can_use_tool", "tool_name": "Write",
+                  "input": inp, "tool_use_id": tu}})
+            ev[0].wait(120)
+            ok = (ev[1] or {}).get("behavior") == "allow"
+            tool_result(tu, "Wrote note.txt" if ok else "Denied", parent=agent)
+            send({"type": "system", "subtype": "task_notification", "task_id": "t1", "tool_use_id": agent, "status": "completed",
+                  "summary": "wrote it" if ok else "did not", "usage": {"total_tokens": 50, "tool_uses": 1, "duration_ms": 500}})
+            say("The sub-agent is done.")
+            send({"type": "result", "subtype": "success", "is_error": False, "session_id": SESSION, "total_cost_usd": 0.0,
+                  "usage": {"input_tokens": 1, "output_tokens": 1}})
+            ACTIVE.clear()
+        ACTIVE.set()
+        threading.Thread(target=run, daemon=True).start()
+        return False
     if "questions" in text:   # AskUserQuestion as Claude Code asks it (can_use_tool): two questions, one answer and any;
         # "long questions": long descriptions (the card scrolls). Its answers come back as the reply
         long = "long questions" in text

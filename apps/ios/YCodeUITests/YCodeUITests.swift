@@ -392,6 +392,36 @@ final class YCodeUITests: XCTestCase {
         composer.typeText(XCUIKeyboardKey.delete.rawValue)
     }
 
+    /// A sub-agent's tool waits for an answer (asked in the main session): the activity sheet and the sub-agent's own
+    /// conversation say so; a tap goes back to the main conversation's card.
+    func testSubagentWaits() throws {
+        guard ProcessInfo.processInfo.environment["YCODE_SHOTS"] == nil else { throw XCTSkip("device shots run") }
+        let app = launch(open: "draft")
+        pickAgent(app, "mock-claude")
+        let composer = app.textViews["composer"].exists ? app.textViews["composer"] : app.textFields["composer"]
+        composer.tap()
+        composer.typeText("subagent asks")
+        app.buttons["send"].tap()
+        let bar = app.buttons["activity-bar"]
+        XCTAssertTrue(bar.waitForExistence(timeout: 30), "the activity bar")
+        sleep(2)
+        bar.tap()
+        let waits = app.buttons["parent-waits"]
+        XCTAssertTrue(waits.waitForExistence(timeout: 10), "the notice in the sheet")
+        shot(app, "subwait-list")
+        let sub = app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "write a note")).firstMatch
+        XCTAssertTrue(sub.waitForExistence(timeout: 10), "the sub-agent in the list")
+        sub.tap()
+        XCTAssertTrue(app.buttons["parent-waits"].waitForExistence(timeout: 10), "the notice in its conversation")
+        shot(app, "subwait-sub")
+        app.buttons["parent-waits"].tap()
+        let allow = app.buttons["ask-allow"]
+        XCTAssertTrue(allow.waitForExistence(timeout: 10), "back at the main conversation's card")
+        shot(app, "subwait-card")
+        allow.tap()
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "sub-agent is done")).firstMatch.waitForExistence(timeout: 20), "answered: it goes on")
+    }
+
     func testDraftPermissionAnswer() throws {
         guard ProcessInfo.processInfo.environment["YCODE_SHOTS"] == nil else { throw XCTSkip("device shots run") }
         let app = launch(open: "draft")
