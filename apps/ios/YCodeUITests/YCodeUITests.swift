@@ -349,6 +349,29 @@ final class YCodeUITests: XCTestCase {
         XCTAssertFalse(marked.exists, "nothing archived: no row at the bottom")
     }
 
+    /// "/" at the composer's start: the list (YCode's own and the agent's), filtered as typed; "/rename x" done here.
+    func testSlash() throws {
+        guard ProcessInfo.processInfo.environment["YCODE_SHOTS"] == nil else { throw XCTSkip("device shots run") }
+        let app = launch(open: "thread")
+        let composer = app.textViews["composer"].exists ? app.textViews["composer"] : app.textFields["composer"]
+        XCTAssertTrue(composer.waitForExistence(timeout: 20), "the composer")
+        composer.tap()
+        composer.typeText("/")
+        XCTAssertTrue(app.buttons["slash-clear"].waitForExistence(timeout: 10), "the list with YCode's own")
+        shot(app, "slash-all")
+        composer.typeText("ren")
+        let rename = app.buttons["slash-rename"]
+        XCTAssertTrue(rename.waitForExistence(timeout: 5), "filtered to rename")
+        XCTAssertFalse(app.buttons["slash-clear"].exists, "the rest filtered out")
+        rename.tap()
+        XCTAssertEqual(composer.value as? String, "/rename ", "filled in")
+        XCTAssertFalse(rename.exists, "the list gone after the word")
+        composer.typeText("Renamed by slash")
+        app.buttons["send"].tap()
+        XCTAssertTrue(app.staticTexts["Renamed by slash"].waitForExistence(timeout: 10), "the thread renamed")
+        shot(app, "slash-renamed")
+    }
+
     func testDraftPermissionAnswer() throws {
         guard ProcessInfo.processInfo.environment["YCODE_SHOTS"] == nil else { throw XCTSkip("device shots run") }
         let app = launch(open: "draft")

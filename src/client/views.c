@@ -375,6 +375,20 @@ static void view_marked(doc *d, val *o, bool archived) {
     free(ts);
 }
 
+/* the "/" commands as the window lists them (composer.c slash_collect): [{name, description, hint, group}] by group
+ * ("builtin", "project", "user", "skill", "plugin", "other"), the session's own list when it has one, else its agent's
+ * last; ycode's own (model, rename ...) are the app's, not in it. "live": the session's */
+static void view_slash(doc *d, val *o, const char *key, const char *agent, const ui_res *r) {
+    long long id = strtoll(key + 6, NULL, 10);
+    const cm_thread *t = id > 0 ? cmodel_thread(id) : NULL;
+    bool live = t && t->cmds;
+    yyjson_mut_obj_add_int(d, o, "thread", id);
+    add_str(d, o, "agent", agent);
+    yyjson_mut_obj_add_bool(d, o, "live", live);
+    if (live) ready = true;
+    add_json(d, o, "commands", live ? t->cmds : r ? r->blob : NULL);
+}
+
 static bool waits(const cm_thread *t) { return t->pending > 0 || t->ask_seq > 0; }
 static bool runs(const cm_thread *t) {   /* (the window's row_running: its turn, or its background tasks and sub-agents) */
     if (t->status == TH_RUNNING || t->status == TH_STARTING) return true;
@@ -745,6 +759,8 @@ static bool res_key(const char *key, yc_rkey *k) {
     if (key_id_rest(key, "files", &a, &rest)) { k->kind = RK_FILEINDEX; k->id = a; return true; }
     if (!strncmp(key, "agentopts:", 10) && key[10]) { k->kind = RK_AGENTOPTS; k->path = key + 10; return true; }
     if (!strcmp(key, "pick")) { k->kind = RK_AGENTOPTS; k->path = "pick:"; return true; }
+    /* slash:<thread>:cmds:<agent>: "/" commands, the session's (EV_COMMANDS) else its agent's last list (a draft: thread 0) */
+    if (key_id_rest(key, "slash", &a, &rest) && !strncmp(rest, "cmds:", 5) && rest[5]) { k->kind = RK_AGENTOPTS; k->path = rest; return true; }
     if (key_id_rest(key, "topts", &a, &rest) && *rest) { k->kind = RK_AGENTOPTS; k->id = a; k->path = rest; return true; }   /* a thread's (its agent not running) */
     if (!strncmp(key, "browse:", 7)) { k->kind = RK_BROWSE; k->path = key + 7; return true; }
     if (key_two_rest(key, "tr", &a, &b, &rest) && b > 0 && *rest) { k->kind = RK_TRANSLATION; k->id = a; k->n = (int)b; k->path = rest; return true; }   /* a reply's translation */
@@ -1106,6 +1122,7 @@ char *ycc_view_build(const char *key, size_t *n) {
         case RK_AGENTOPTS: {
             const ui_res *r = res_state(d, o, &k);
             if (!strcmp(key, "pick")) add_strn(d, o, "agent", r ? r->blob : NULL, r ? r->n : 0);
+            else if (!strncmp(key, "slash:", 6)) view_slash(d, o, key, k.path + 5, r);
             else if (k.id) { yyjson_mut_obj_add_int(d, o, "thread", k.id); add_str(d, o, "agent", k.path); add_json(d, o, "options", r ? r->blob : NULL); }
             else { add_str(d, o, "agent", k.path); add_json(d, o, "options", r ? r->blob : NULL); }
             break;

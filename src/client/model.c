@@ -1,4 +1,5 @@
 #include "client/model.h"
+#define YCC_CMDS_MAX (256u << 10)   /* a session's "/" commands kept at most (JSON, not cut): past it none, its agent's last list shown */
 #define YCC_BG_MAX (64u << 10)   /* a summary's background lines kept at most (the core sends far less): past it cut */
 #include "client/res.h"
 #include "proto/items.h"
@@ -79,7 +80,7 @@ static void thread_free(int i) {
     cm_thread *t = threads[i];
     items_free(t, &xs[i]);
     free(t->title); free(t->agent); free(t->branch); free(t->worktree); free(t->error);
-    free(t->ask_title); free(t->ask_options); free(t->ask_detail); free(t->configs); free(t->cost); free(t->queue); free(t->bg);
+    free(t->ask_title); free(t->ask_options); free(t->ask_detail); free(t->configs); free(t->cost); free(t->queue); free(t->bg); free(t->cmds);
     free(t);
 }
 
@@ -494,6 +495,14 @@ void cmodel_apply(const yc_msg *m) {
         free(t->bg);   /* (at most YC_BG_TASKS + YC_BG_ENDED + YC_SUBAGENTS lines: the core's bounds) */
         t->bg = m->blob && m->nblob ? yc_strndup(m->blob, m->nblob < YCC_BG_MAX ? m->nblob : YCC_BG_MAX) : NULL;
         dirty_thread(t);
+        break;
+    }
+    case EV_COMMANDS: {
+        cm_thread *t = thread_get(m->thread, false);
+        if (!t) break;
+        free(t->cmds);
+        t->cmds = m->s1 && strlen(m->s1) <= YCC_CMDS_MAX ? yc_strdup(m->s1) : NULL;
+        dirtyf("slash:%lld:*", (long long)t->id, 0);
         break;
     }
     case EV_MARKS: {

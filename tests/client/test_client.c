@@ -285,6 +285,18 @@ static void test_model(void) {
     yyjson_doc_free(d);
     m = ev(EV_MARKS); m->thread = 11; apply(m);
     m = ev(EV_MARKS); m->thread = 13; apply(m);
+    /* "/" commands: the session's list once it came (before: its agent's last, not here yet) */
+    d = view("slash:12:cmds:mock");
+    CHECK(!yyjson_get_bool(yyjson_obj_get(yyjson_doc_get_root(d), "live")) && yyjson_is_null(yyjson_obj_get(yyjson_doc_get_root(d), "commands")));
+    yyjson_doc_free(d);
+    cmodel_dirty_clear();
+    m = ev(EV_COMMANDS); m->thread = 12; m->s1 = yc_strdup("[{\"name\":\"review\",\"description\":\"Review\",\"group\":\"builtin\"}]"); apply(m);
+    CHECK(cmodel_is_dirty("slash:12:cmds:mock") && !cmodel_is_dirty("slash:11:cmds:mock"));
+    d = view("slash:12:cmds:mock");
+    yyjson_val *sl = yyjson_doc_get_root(d);
+    CHECK(yyjson_get_bool(yyjson_obj_get(sl, "live")) && !strcmp(yyjson_get_str(yyjson_obj_get(sl, "agent")), "mock")
+          && !strcmp(yyjson_get_str(yyjson_obj_get(yyjson_arr_get(yyjson_obj_get(sl, "commands"), 0), "name")), "review"));
+    yyjson_doc_free(d);
     /* the index of thread 12 (as res would hand it in), then an item streamed into it */
     yc_buf idx = { 0 };
     yc_index_entry e1 = { .seq = 1, .kind = IT_USER, .ver = 1, .text_len = 2 }, e2 = { .seq = 2, .kind = IT_TEXT, .ver = 2 };

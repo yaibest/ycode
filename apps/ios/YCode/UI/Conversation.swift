@@ -1088,6 +1088,9 @@ struct Composer: View {
                     }
                 }
             }
+            if let q = Slash.query(text), !agent.isEmpty {
+                SlashList(thread: thread, agent: agent, query: q, own: ownCommands, picked: slashPicked)
+            }
             TextField(placeholder, text: $text, axis: .vertical)
                 .font(.callout)
                 .lineLimit(1...8)
@@ -1203,9 +1206,46 @@ struct Composer: View {
         return s
     }
 
+    /// YCode's own "/" commands offered here (composer.c own_offered): what they need
+    private var ownCommands: [OwnCommand] {
+        let all = configs.arr
+        var out: [OwnCommand] = []
+        if all.contains(where: { $0["category"].s == "model" || $0["id"].s == "model" }) { out.append(.model) }
+        if thinkingConfig(all) != nil { out.append(.effort) }
+        if thread != 0 { out.append(.rename) }
+        out.append(.clear)
+        return out
+    }
+
+    private func slashPicked(_ e: SlashEntry) {
+        if let own = e.own, own != .rename { text = ""; doOwn(own, args: "") }
+        else { text = "/" + e.name + " " }   // (the rest written after it, then sent)
+    }
+
+    private func doOwn(_ own: OwnCommand, args: String) {
+        switch own {
+        case .model, .effort: sheet = .model
+        case .rename: Client.shared.cmd(["op": "rename_thread", "thread": thread, "title": args])
+        case .clear: nav.open(.draft(project: project))
+        }
+    }
+
+    /// "/name args" sent: YCode's own done here (true), the rest go to the agent as text
+    private func ownSent(_ s: String) -> Bool {
+        guard s.hasPrefix("/") else { return false }
+        let word = s.dropFirst().prefix { !$0.isWhitespace }
+        let args = s.dropFirst(1 + word.count).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let own = OwnCommand(rawValue: String(word)), ownCommands.contains(own) else { return false }
+        if (own == .model || own == .effort) && !args.isEmpty { return false }   // ("/model opus": the agent's own)
+        if own == .rename && args.isEmpty { return false }
+        doOwn(own, args: args)
+        return true
+    }
+
     private func send() {
         let s = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !s.isEmpty, linked() else { return }   // (not reached: what is written stays)
+        if ownSent(s) { text = ""; Drafts.set(Drafts.key(thread: thread, project: project), ""); return }
         if let onSend { onSend(s, files) }
         else { Client.shared.cmd(["op": "prompt", "thread": thread, "text": s, "files": files, "steer": running && steer]) }
         text = ""
