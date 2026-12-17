@@ -21,3 +21,6 @@ tools/ghostty/
 .worktrees/
 docs/issues
 mock-output.txt
+# the phone apps (plan 17): Xcode's per-user state
+apps/ios/YCode.xcodeproj/xcuserdata/
+apps/ios/YCode.xcodeproj/project.xcworkspace/xcuserdata/

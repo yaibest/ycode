@@ -219,6 +219,55 @@ CI 还没加这两个目标（要 macOS 上的 Xcode 和 NDK），记在“还�
 - `fuzz_client` 的事件里加了这几种资源（含内嵌 NUL 的 diff）和终端数据（任意偏移、别的代）、退出；跑了 `tools/fuzz.sh 60`。找到浏览文件夹时文件夹名没过 UTF-8 修正（输入留在 `tests/fuzz/corpus/client/browse-not-utf8`）。视图万一写不出来，现在给一份 `{"error":"ycc-view-unwritable"}` 而不是 abort；fuzz 里这算失败。
 - `tests/run.sh` 第 29 组 34 项通过。
 
+## 第 5 步：iOS 第一版（进行中，2026-12-17）
+
+### 工程
+
+- `apps/ios/project.yml` 是源头：XcodeGen（MIT，开发时的工具，不进应用）生成 `YCode.xcodeproj`。工程一起提交，因为钉住依赖的 `Package.resolved` 在它里面；改工程只改 `project.yml` 再 `xcodegen generate`，不手改工程。
+- 依赖钉死：MarkdownView 3.0.0、SwiftTerm 1.99.6（许可证和它们带进来的包见设计的“第三方库”；2026-12-17 又核了一遍，都是 MIT、Apache-2.0、BSD）。C 库是 `build-client/out/YcodeClient.xcframework`，Swift 里 `import YcodeClient`。
+- iOS 17 起，只做 iPhone；不签名（`CODE_SIGNING_ALLOWED=NO`，模拟器用）。
+- 命令行构建不要给 `-sdk iphonesimulator`：SwiftTerm 的构建插件要一个本机的工具，强制 SDK 时它编不出来。要加 `-skipPackagePluginValidation -skipMacroValidation`：
+
+```
+tools/build-client.sh ios && cd apps/ios && xcodegen generate
+xcodebuild -project YCode.xcodeproj -scheme YCode -destination 'platform=iOS Simulator,id=<设备>,arch=arm64' \
+    -derivedDataPath ../../build-ios/dd -skipPackagePluginValidation -skipMacroValidation build
+```
+
+### 结构
+
+| 文件 | 做什么 |
+|---|---|
+| `Client/Client.swift` | 包住 `ycode_client.h`：每个视图键一个可观察的 `Doc`，界面只观察自己用到的键（流式时只重画那一条）；`.uses(键…)` 在出现时订阅、消失时退订，键变了就换；唤醒后回主线程用 `ycc_next_change` 一个个取完；数据目录在 Application Support，不进备份，首次解锁后可读 |
+| `Client/Strings.swift` | 文字：读 `strings.json`，放变量、按复数选；`L()` 也认 core 的 `\x01<id>\x1f…` 格式（参数是 id 时也翻译） |
+| `App/YCodeApp.swift` | 三个标签、各自的导航栈和路线（`Route`）、深链接 `ycode://pair`、`ycode://platform`、离开 30 分钟回收件箱、提示 |
+| `UI/Lists.swift` | 收件箱（`inbox`）、会话行（左滑允许 / 拒绝或归档，长按置顶 / 稍后 / 归档）、项目列表、项目的会话 |
+| `UI/Conversation.swift` | 对话页：按页、按条懒加载；用户消息、Markdown 回答、思考、工具行（点开看输入输出）、计划清单、审批卡、输入框（agent · 模型 · 思考、权限、发送 / 停止）、右上角菜单 |
+| `UI/Switch.swift` | 切换面板、草稿式新会话（标题就地换项目，发出后换成新会话） |
+| `UI/Pages.swift` | 改动和 diff、文件和搜索（长按“在对话里引用”）、预览（`src/syntax` 着色）、终端（SwiftTerm，自带 Esc / Ctrl / 方向键的键盘附件）、设置 |
+| `UI/Theme.swift` | YCode 色调（深浅两套）、状态色、着色种类的颜色 |
+
+C 库为此加了：`inbox` 视图（所有项目的会话分好组，`count_waiting` / `count_running`）、`topts:<thread>:<agent>`（agent 没在跑的会话的选项，这时没有 `EV_CONFIG`）、`ycc_next_change`（一次取一个键：原来那个二维数组的接口导进 Swift 是个 600 元的元组）。
+
+### 文字
+
+`tools/gen-mobile-strings.py` 从 `src/ui/lang/locales/<语言>/mobile.ftl`（手机自己的）和 `core.ftl`（core 发的 id）生成 `apps/ios/YCode/Resources/strings.json`（以后 Android 也用同一份），用的是 `tools/gen-i18n.py` 的解析器，规则和检查一样；`gen-i18n.py` 跳过 `mobile.ftl`。系统的权限提示从同一处生成 `en.lproj` / `zh-Hans.lproj` 的 `InfoPlist.strings`；Info.plist 声明了 en 和 zh-Hans，系统自己的文字（返回）也跟着语言。`tests/run.sh` 查两者是不是最新的。
+
+### 调试和测试
+
+- `YCODE_DIRECT=<主机>:<端口>:<密钥>`：启动时加上这台直连主机（只给模拟器和测试用）；`YCODE_OPEN=thread|changes|files|preview:<路径>|diff:<路径>|terminal|draft`（调试构建）：收件箱到了以后打开最新那个会话的那一页，截图用；`YCODE_DUMP=1`（调试构建）把订阅和载入的文档打到控制台。用 `simctl launch` 时加 `SIMCTL_CHILD_` 前缀。
+- `apps/ios/YCodeUITests`：XCUITest 对着带 mock agent 的主机：打开草稿、打字、发送、等审批卡、点允许、看到回答（10.5 s）。`TEST_RUNNER_YCODE_DIRECT=… xcodebuild test …`，截图在结果包的附件里。
+- 截图看过（iPhone 16 Pro，深色）：收件箱、对话（Markdown、代码块、计划清单、工具行、翻译过的“已停止。”）、改动、文件、预览、终端、草稿。
+
+### 踩到的
+
+- `LazyVStack` 里没有高度的视图不算“出现了”：订阅挂在一个空页上时，页的数据永远不来。空页先放骨架。订阅也不能挂在 `ForEach` 上（没有元素时没有视图）。
+- `ScrollView([.vertical, .horizontal])` 的内容比屏幕小时会居中：预览要给 `minWidth` / `minHeight` 和左上对齐。
+
+### 第 5 步还没做的
+
+扫码配对（AVFoundation）、附图片（相册和相机，转成 PNG 交给 `ycc_attach`）、对话里代码块的着色换成 `src/syntax`（要给 C 库加一个“给一段代码着色”的接口）、浅色和小屏（iPhone SE）、几十上百个会话的截图、内容到了淡入、许可证页、应用图标、长回答流式时的性能（每批 token 整段重排 Markdown，要换成 `StreamingMarkdownReader` 并量一下）。
+
 ## 还没做
 
 - CI 里编 iOS 和 Android 的产物、在模拟器里跑 `clientcheck`。

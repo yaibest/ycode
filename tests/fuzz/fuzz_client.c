@@ -36,7 +36,7 @@ static const int KINDS[] = { EV_PROJECT, EV_PROJECT_GONE, EV_PROJECT_SUMMARY, EV
 /* the resources a view is made of (views.c res_key), each with the path its view key names */
 static const struct { int kind, n; const char *path; } RES[] = { { RK_ITEMS, 0, NULL }, { RK_PAGE, 0, NULL }, { RK_PAGE, 1, NULL },
     { RK_DIR, 0, "" }, { RK_FILE, 0, "a.c" }, { RK_CHANGES, 1, NULL }, { RK_CHANGES, 0, NULL }, { RK_DIFFFILE, 1, "a.c" },
-    { RK_DIFFFILE, 0, "a.c" }, { RK_FILEINDEX, 0, NULL }, { RK_BROWSE, 0, "" }, { RK_AGENTOPTS, 0, "mock" }, { RK_AGENTOPTS, 0, "pick:" } };
+    { RK_DIFFFILE, 0, "a.c" }, { RK_FILEINDEX, 0, NULL }, { RK_BROWSE, 0, "" }, { RK_AGENTOPTS, 0, "mock" }, { RK_AGENTOPTS, 0, "pick:" }, { RK_AGENTOPTS, 1, "mock" } };
 
 static void sent(yc_msg *m) { yc_msg_free(m); }
 
@@ -81,7 +81,8 @@ int LLVMFuzzerTestOneInput(const uint8_t *d, size_t n) {
             m->blob = b; m->nblob = b ? strlen(b) : 0;
             if (b && m->nblob && byte() % 3 == 0) { size_t cut = byte() % (m->nblob + 1); for (size_t q = 0; q < cut; q++) if (b[q] == '|') b[q] = 0; }   /* (NULs inside: a diff's three texts) */
             free(m->s1); m->s1 = yc_strdup(RES[r].path);
-            if (m->i1 == RK_AGENTOPTS || m->i1 == RK_BROWSE) m->thread = 0;
+            if (m->i1 == RK_AGENTOPTS && RES[r].n) m->i2 = 0;   /* (a thread's options: the thread's id, no n) */
+            else if (m->i1 == RK_AGENTOPTS || m->i1 == RK_BROWSE) m->thread = 0;
             ui_res_frame_begin();
             cmodel_use_thread(m->thread, YC_PRIO_VISIBLE);
             cmodel_use_page(m->thread, m->i2, YC_PRIO_VISIBLE);
@@ -107,14 +108,14 @@ int LLVMFuzzerTestOneInput(const uint8_t *d, size_t n) {
         if (byte() % 4 == 0) cmodel_trim();
     }
     if (cmodel_project_count() > YCC_PROJECTS || cmodel_thread_count() > YCC_THREADS || cmodel_app()->ntoasts > YCC_TOASTS) abort();
-    check("app"); check("projects"); check("agents"); check("agentopts:mock"); check("pick"); check("browse:");
+    check("app"); check("projects"); check("agents"); check("agentopts:mock"); check("pick"); check("browse:"); check("inbox");
     char key[64];
     for (int i = 0; i < 8; i++) {
         snprintf(key, sizeof key, "threads:%d", i); check(key);
         snprintf(key, sizeof key, "thread:%d", i); check(key);
         snprintf(key, sizeof key, "page:%d:0", i); check(key);
         for (int s = 0; s < 8; s++) { snprintf(key, sizeof key, "item:%d:%d", i, s); check(key); }
-        const char *more[] = { "dir:%d:", "file:%d:a.c", "changes:%d:1", "wchanges:%d", "diff:%d:1:a.c", "wdiff:%d:a.c", "files:%d:a", "files:%d:", "term:%d:0" };
+        const char *more[] = { "topts:%d:mock", "dir:%d:", "file:%d:a.c", "changes:%d:1", "wchanges:%d", "diff:%d:1:a.c", "wdiff:%d:a.c", "files:%d:a", "files:%d:", "term:%d:0" };
         for (size_t q = 0; q < sizeof more / sizeof more[0]; q++) { snprintf(key, sizeof key, more[q], i); check(key); }
     }
     cmodel_dirty_clear();

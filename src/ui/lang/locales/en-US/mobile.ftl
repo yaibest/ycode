@@ -1,0 +1,146 @@
+## The phone apps' own text (plan 17; tools/gen-mobile-strings.py, not the window's: tools/gen-i18n.py leaves this file out).
+## The phone apps also use core.ftl (the core's ids) and the "ycc-" ids of their C library, below.
+
+## Tabs and lists
+mobile-tab-threads = Threads
+mobile-tab-projects = Projects
+mobile-tab-settings = Settings
+mobile-filter-all = All
+mobile-filter-waiting = Waiting { $n }
+mobile-filter-running = Running { $n }
+mobile-group-waiting = Waiting for you
+mobile-group-running = Running
+mobile-group-recent = Recent
+mobile-search-threads = Search threads
+mobile-search-projects = Search projects
+mobile-search-files = Search files
+mobile-empty-threads = No threads yet. Start one with the compose button.
+mobile-empty-projects = No projects on this computer yet.
+mobile-not-connected = Not connected
+mobile-connect-first = Connect to a computer in Settings first.
+mobile-more = { $n } more
+
+## Status
+mobile-status-waiting = Waiting
+mobile-status-running = Running
+mobile-status-error = Error
+mobile-status-review = To review
+mobile-running-for = Running { $t }
+mobile-ago-now = Just now
+mobile-ago-min = { $n } min ago
+mobile-ago-hour = { $n } h ago
+mobile-ago-day = { $n } d ago
+
+## Swipe and menus
+mobile-allow = Allow
+mobile-deny = Deny
+mobile-allow-once = Allow once
+mobile-allow-always = Always allow
+mobile-pin = Pin
+mobile-unpin = Unpin
+mobile-snooze = Remind me later
+mobile-archive = Archive
+mobile-rename = Rename
+mobile-stop = Stop
+mobile-new-in-project = New thread in { $p }
+mobile-changes = Changes
+mobile-changes-n = { $n ->
+    [one] 1 file
+   *[other] { $n } files
+}
+mobile-files = Files
+mobile-terminal = Terminal
+mobile-terminals-running = { $n } running
+mobile-switcher = Switch
+mobile-switch-all-waiting = Waiting and running · all projects
+mobile-switch-project-threads = Threads of { $p }
+
+## The conversation
+mobile-reply = Reply…
+mobile-new-thread = New thread
+mobile-new-thread-in = New thread · { $p }
+mobile-draft-note = A new thread in { $p }. It is made when the first message goes.
+mobile-worktree = Worktree
+mobile-worktree-off = Worktree off
+mobile-needs-approval = Needs your approval · { $tool }
+mobile-agent = Agent
+mobile-model = Model
+mobile-thinking = Thinking
+mobile-permission = Permission
+mobile-switch-agent-note = Switching agents goes on with this thread
+mobile-tool-running = Running
+mobile-attach-photo = Photo
+mobile-attach-camera = Camera
+mobile-attach-file = File (@)
+
+## Changes, files, terminal
+mobile-this-turn = This turn
+mobile-working-tree = Working tree
+mobile-no-changes = No changes.
+mobile-quote-in-chat = Quote in the conversation
+mobile-preview = Preview
+mobile-copy-path = Copy path
+mobile-truncated = Shown in part: the file is longer.
+mobile-binary = This file is not text.
+mobile-large = This file is too large to preview.
+mobile-term-new = New
+mobile-term-ended = The shell ended ({ $n }).
+mobile-loading-failed = Could not load: { $why }
+
+## Settings and environments
+mobile-computers = Computers
+mobile-connected = Connected
+mobile-connecting = Connecting…
+mobile-disconnected = Not connected
+mobile-pair = Pair a computer
+mobile-pair-scan = Scan the QR code
+mobile-pair-paste = Paste a pairing link
+mobile-pair-hint = On the computer: Settings › Devices and remote › Share code
+mobile-add-direct = Add by address
+mobile-host = Host
+mobile-port = Port
+mobile-key = Direct key
+mobile-name = Name
+mobile-add = Add
+mobile-cancel = Cancel
+mobile-done = Done
+mobile-remove = Remove
+mobile-platform-import = Import a platform
+mobile-appearance = Appearance
+mobile-theme-system = Follow the system
+mobile-theme-dark = Dark
+mobile-theme-light = Light
+mobile-language = Language
+mobile-about = About
+mobile-licenses = Open source licenses
+
+## The system's permission prompts (Info.plist, as InfoPlist.strings)
+mobile-plist-local-network = YCode connects to your computer on this network.
+mobile-plist-camera = YCode scans the pairing QR code your computer shows.
+mobile-plist-photos = YCode attaches the pictures you pick to a message.
+
+## The library's own ids (client/*.c)
+ycc-cmd-bad = The command could not be read.
+ycc-cmd-field = The command is missing something.
+ycc-cmd-unknown = Unknown command.
+ycc-cmd-too-long = The command is too long.
+ycc-not-connected = Not connected to a computer.
+ycc-env-unknown = That computer is not in the list.
+ycc-env-route-bad = That address cannot be used.
+ycc-env-platform-unknown = Import that computer's platform first.
+ycc-env-too-many = Too many computers.
+ycc-env-name-empty = A name is needed.
+ycc-env-identity-changed = This computer is not the one paired before. Disconnected.
+ycc-platform-bad = That is not a platform's config.
+ycc-platform-too-many = Too many platforms.
+ycc-platform-in-use = A computer still uses this platform.
+ycc-platform-unknown = That platform is not in the list.
+ycc-pair-link-bad = That is not a pairing link.
+ycc-pair-platform-unknown = Import the platform this link is for first.
+ycc-store-unwritable = Could not save the list of computers.
+ycc-link-start = Could not start the connection.
+ycc-term-too-many = Too many terminals open.
+ycc-thread-unknown = That thread is gone.
+ycc-view-unknown = Nothing to show.
+ycc-view-unwritable = Nothing to show.
+res-too-many = Too much open at once.

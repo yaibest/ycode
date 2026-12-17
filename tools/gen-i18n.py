@@ -234,7 +234,7 @@ def load():
         d = os.path.join(LANG, "locales", tag)
         msgs = {}
         for name in sorted(os.listdir(d)):
-            if not name.endswith(".ftl"):
+            if not name.endswith(".ftl") or name == "mobile.ftl":   # (the phone apps': tools/gen-mobile-strings.py)
                 continue
             for k, v in parse_file(os.path.join(d, name)).items():
                 if k in msgs:

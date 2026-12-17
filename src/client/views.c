@@ -241,6 +241,46 @@ static void view_threads(doc *d, val *o, long long project) {
     free(ts);
 }
 
+static const char *project_name(int64_t id) {
+    for (int i = 0; i < cmodel_project_count(); i++) if (cmodel_project_at(i)->id == id) return cmodel_project_at(i)->name;
+    return NULL;
+}
+
+static bool waits(const cm_thread *t) { return t->pending > 0 || t->ask_seq > 0; }
+static bool runs(const cm_thread *t) { return t->status == TH_RUNNING || t->status == TH_STARTING; }
+
+/* inbox: every project's threads (not the sub-agents' own), in three groups: waiting for the person (a request), running,
+ * and the rest by when they were updated; the archived and the snoozed (till later) left out of the last. YCC_THREADS_LISTED
+ * at most in all, "more" past them. "waiting" and "running" are counted whole (the filters' numbers) */
+static void view_inbox(doc *d, val *o) {
+    int n = cmodel_thread_count(), k = 0, nw = 0, nr = 0;
+    const cm_thread **ts = malloc((size_t)(n ? n : 1) * sizeof *ts);
+    if (!ts) abort();
+    for (int i = 0; i < n; i++) {
+        const cm_thread *t = cmodel_thread_at(i);
+        if (!t->parent) ts[k++] = t;
+    }
+    yc_qsort(ts, (size_t)k, sizeof *ts, by_updated);
+    val *gw = yyjson_mut_obj_add_arr(d, o, "waiting"), *gr = yyjson_mut_obj_add_arr(d, o, "running"), *gn = yyjson_mut_obj_add_arr(d, o, "recent");
+    int shown = 0, more = 0;
+    for (int i = 0; i < k; i++) {
+        const cm_thread *t = ts[i];
+        bool w = waits(t), r = !w && runs(t);
+        nw += w;
+        nr += r;
+        if (!w && !r && t->archived) continue;
+        if (shown == YCC_THREADS_LISTED) { more++; continue; }
+        val *x = yyjson_mut_arr_add_obj(d, w ? gw : r ? gr : gn);
+        thread_fields(d, x, t);
+        add_str(d, x, "project_name", project_name(t->project));
+        shown++;
+    }
+    yyjson_mut_obj_add_int(d, o, "count_waiting", nw);
+    yyjson_mut_obj_add_int(d, o, "count_running", nr);
+    yyjson_mut_obj_add_int(d, o, "more", more);
+    free(ts);
+}
+
 static void view_thread(doc *d, val *o, long long id) {
     const cm_thread *t = cmodel_thread(id);
     if (!t) { yyjson_mut_obj_add_str(d, o, "error", "ycc-thread-unknown"); return; }
@@ -348,6 +388,7 @@ static bool res_key(const char *key, yc_rkey *k) {
     if (key_id_rest(key, "files", &a, &rest)) { k->kind = RK_FILEINDEX; k->id = a; return true; }
     if (!strncmp(key, "agentopts:", 10) && key[10]) { k->kind = RK_AGENTOPTS; k->path = key + 10; return true; }
     if (!strcmp(key, "pick")) { k->kind = RK_AGENTOPTS; k->path = "pick:"; return true; }
+    if (key_id_rest(key, "topts", &a, &rest) && *rest) { k->kind = RK_AGENTOPTS; k->id = a; k->path = rest; return true; }   /* a thread's (its agent not running) */
     if (!strncmp(key, "browse:", 7)) { k->kind = RK_BROWSE; k->path = key + 7; return true; }
     return false;
 }
@@ -663,6 +704,7 @@ char *ycc_view_build(const char *key, size_t *n) {
     else if (!strcmp(key, "envs")) view_envs(d, o);
     else if (!strcmp(key, "projects")) view_projects(d, o);
     else if (!strcmp(key, "agents")) add_json(d, o, "agents", cmodel_app()->agents);
+    else if (!strcmp(key, "inbox")) view_inbox(d, o);
     else if (key_nums(key, "threads", 1, &a, &b)) view_threads(d, o, a);
     else if (key_nums(key, "thread", 1, &a, &b)) view_thread(d, o, a);
     else if (key_nums(key, "page", 2, &a, &b)) view_page(d, o, a, b);
@@ -678,6 +720,7 @@ char *ycc_view_build(const char *key, size_t *n) {
         case RK_AGENTOPTS: {
             const ui_res *r = res_state(d, o, &k);
             if (!strcmp(key, "pick")) add_strn(d, o, "agent", r ? r->blob : NULL, r ? r->n : 0);
+            else if (k.id) { yyjson_mut_obj_add_int(d, o, "thread", k.id); add_str(d, o, "agent", k.path); add_json(d, o, "options", r ? r->blob : NULL); }
             else { add_str(d, o, "agent", k.path); add_json(d, o, "options", r ? r->blob : NULL); }
             break;
         }

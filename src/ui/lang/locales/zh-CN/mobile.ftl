@@ -1,0 +1,142 @@
+## 手机应用自己的文字（第 17 批；tools/gen-mobile-strings.py 生成，桌面的 tools/gen-i18n.py 不读这个文件）。
+
+## 标签和列表
+mobile-tab-threads = 会话
+mobile-tab-projects = 项目
+mobile-tab-settings = 设置
+mobile-filter-all = 全部
+mobile-filter-waiting = 等你 { $n }
+mobile-filter-running = 运行中 { $n }
+mobile-group-waiting = 等你
+mobile-group-running = 运行中
+mobile-group-recent = 最近
+mobile-search-threads = 搜索会话
+mobile-search-projects = 搜索项目
+mobile-search-files = 搜索文件
+mobile-empty-threads = 还没有会话。点撰写按钮开一个。
+mobile-empty-projects = 这台电脑上还没有项目。
+mobile-not-connected = 没有连接
+mobile-connect-first = 先在设置里连上一台电脑。
+mobile-more = 还有 { $n } 个
+
+## 状态
+mobile-status-waiting = 等你
+mobile-status-running = 运行中
+mobile-status-error = 出错
+mobile-status-review = 待查看
+mobile-running-for = 运行中 { $t }
+mobile-ago-now = 刚刚
+mobile-ago-min = { $n } 分钟前
+mobile-ago-hour = { $n } 小时前
+mobile-ago-day = { $n } 天前
+
+## 滑动和菜单
+mobile-allow = 允许
+mobile-deny = 拒绝
+mobile-allow-once = 允许一次
+mobile-allow-always = 总是允许
+mobile-pin = 置顶
+mobile-unpin = 取消置顶
+mobile-snooze = 稍后提醒
+mobile-archive = 归档
+mobile-rename = 重命名
+mobile-stop = 停止
+mobile-new-in-project = 在 { $p } 新建
+mobile-changes = 改动
+mobile-changes-n = { $n } 个文件
+mobile-files = 文件
+mobile-terminal = 终端
+mobile-terminals-running = { $n } 个在跑
+mobile-switcher = 切换
+mobile-switch-all-waiting = 等你和运行中 · 所有项目
+mobile-switch-project-threads = { $p } 的会话
+
+## 对话
+mobile-reply = 回复…
+mobile-new-thread = 新会话
+mobile-new-thread-in = 新会话 · { $p }
+mobile-draft-note = 在 { $p } 里开一个新会话。发出第一条消息时才真的建出来。
+mobile-worktree = 工作树
+mobile-worktree-off = 工作树 关
+mobile-needs-approval = 需要你批准 · { $tool }
+mobile-agent = Agent
+mobile-model = 模型
+mobile-thinking = 思考
+mobile-permission = 权限
+mobile-switch-agent-note = 换 agent 会接着这个会话
+mobile-tool-running = 运行中
+mobile-attach-photo = 相册
+mobile-attach-camera = 相机
+mobile-attach-file = 文件（@）
+
+## 改动、文件、终端
+mobile-this-turn = 这一轮
+mobile-working-tree = 工作区
+mobile-no-changes = 没有改动。
+mobile-quote-in-chat = 在对话里引用
+mobile-preview = 预览
+mobile-copy-path = 复制路径
+mobile-truncated = 只显示了一部分：文件更长。
+mobile-binary = 这个文件不是文本。
+mobile-large = 这个文件太大，不能预览。
+mobile-term-new = 新开
+mobile-term-ended = shell 已结束（{ $n }）。
+mobile-loading-failed = 取不到：{ $why }
+
+## 设置和环境
+mobile-computers = 电脑
+mobile-connected = 已连接
+mobile-connecting = 正在连接…
+mobile-disconnected = 没有连接
+mobile-pair = 配对一台电脑
+mobile-pair-scan = 扫二维码
+mobile-pair-paste = 粘贴配对链接
+mobile-pair-hint = 在电脑上：设置 › 设备与远程 › 分享码
+mobile-add-direct = 按地址添加
+mobile-host = 主机
+mobile-port = 端口
+mobile-key = 直连密钥
+mobile-name = 名字
+mobile-add = 添加
+mobile-cancel = 取消
+mobile-done = 完成
+mobile-remove = 删除
+mobile-platform-import = 导入平台
+mobile-appearance = 外观
+mobile-theme-system = 跟随系统
+mobile-theme-dark = 深色
+mobile-theme-light = 浅色
+mobile-language = 语言
+mobile-about = 关于
+mobile-licenses = 开源许可证
+
+## 系统的权限提示（Info.plist，生成 InfoPlist.strings）
+mobile-plist-local-network = YCode 要在这个网络上连接你的电脑。
+mobile-plist-camera = YCode 用相机扫电脑上显示的配对二维码。
+mobile-plist-photos = YCode 把你选的图片附到消息里。
+
+## C 库自己的 id（client/*.c）
+ycc-cmd-bad = 命令读不出来。
+ycc-cmd-field = 命令缺了东西。
+ycc-cmd-unknown = 不认识的命令。
+ycc-cmd-too-long = 命令太长。
+ycc-not-connected = 没有连上电脑。
+ycc-env-unknown = 列表里没有这台电脑。
+ycc-env-route-bad = 这个地址用不了。
+ycc-env-platform-unknown = 先导入这台电脑所在的平台。
+ycc-env-too-many = 电脑太多了。
+ycc-env-name-empty = 要有个名字。
+ycc-env-identity-changed = 这台电脑不是之前配对的那台，已断开。
+ycc-platform-bad = 这不是平台的配置。
+ycc-platform-too-many = 平台太多了。
+ycc-platform-in-use = 还有电脑在用这个平台。
+ycc-platform-unknown = 列表里没有这个平台。
+ycc-pair-link-bad = 这不是配对链接。
+ycc-pair-platform-unknown = 先导入这个链接所在的平台。
+ycc-store-unwritable = 电脑列表保存不了。
+ycc-link-start = 连接没能开始。
+ycc-term-too-many = 开着的终端太多了。
+ycc-thread-unknown = 这个会话已经没了。
+ycc-view-unknown = 没有可显示的。
+ycc-view-unwritable = 没有可显示的。
+res-too-many = 同时打开的太多了。

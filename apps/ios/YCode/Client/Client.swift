@@ -1,0 +1,172 @@
+// The app's side of include/ycode_client.h (plan 17; docs/mobile.md "iOS"). Everything about the host, the protocol and
+// what the core says is the C library's; this only keeps the documents of the views the screens show, one observable
+// box per key, so a streamed token redraws the one item it is in and nothing else.
+import Foundation
+import Observation
+import YcodeClient
+
+/// One view's document (client/views.h): its JSON as it last came, and its version.
+@Observable final class Doc {
+    var root = J(nil)
+    var ver: UInt64 = 0
+    var present: Bool { ver > 0 }
+}
+
+@MainActor final class Client {
+    static let shared = Client()
+
+    private var c: OpaquePointer?
+    private var docs: [String: Doc] = [:]
+    private var refs: [String: Int] = [:]
+    private var draining = false
+
+    /// Opens the library: its data in Application Support (kept from iCloud backups), connected to the computer last used.
+    func start() {
+        guard c == nil else { return }
+        let fm = FileManager.default
+        var dir = (try? fm.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true))
+            ?? URL(fileURLWithPath: NSTemporaryDirectory())
+        dir.appendPathComponent("ycode", isDirectory: true)
+        try? fm.createDirectory(at: dir, withIntermediateDirectories: true,
+                                attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? dir.setResourceValues(values)
+        let build = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
+        let name = ProcessInfo.processInfo.hostName
+        let wake: ycc_wake_fn = { _ in DispatchQueue.main.async { Client.shared.drain() } }
+        dir.path.withCString { d in
+            name.withCString { n in
+                build.withCString { b in
+                    var o = ycc_options(data_dir: d, name: n, build: b, wake: wake, user: nil)
+                    c = ycc_open(&o)
+                }
+            }
+        }
+        // (a test host given at launch, simulator runs only: YCODE_DIRECT=host:port:key)
+        if let direct = ProcessInfo.processInfo.environment["YCODE_DIRECT"] {
+            let p = direct.split(separator: ":").map(String.init)
+            if p.count == 3, let port = Int(p[1]) { cmd(["op": "env_add_direct", "name": p[0], "host": p[0], "port": port, "key": p[2]]) }
+        }
+    }
+
+    /// The box of a key; it fills once the screen showing it uses it (`.uses(key)`).
+    func doc(_ key: String) -> Doc {
+        if let d = docs[key] { return d }
+        let d = Doc()
+        docs[key] = d
+        return d
+    }
+
+    func use(_ key: String) {
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["YCODE_DUMP"] != nil { print("ycc use \(key)") }
+        #endif
+        refs[key, default: 0] += 1
+        if refs[key] == 1, let c { _ = ycc_use(c, key) }
+        load(key)
+    }
+
+    func drop(_ key: String) {
+        guard let n = refs[key] else { return }
+        if n <= 1 { refs[key] = nil; if let c { ycc_drop(c, key) } } else { refs[key] = n - 1 }
+    }
+
+    /// A command (client/cmds.h), e.g. ["op": "prompt", "thread": 12, "text": "…"].
+    func cmd(_ op: [String: Any]) {
+        guard let c, let data = try? JSONSerialization.data(withJSONObject: op) else { return }
+        data.withUnsafeBytes { raw in _ = ycc_cmd(c, raw.baseAddress?.assumingMemoryBound(to: CChar.self), data.count) }
+    }
+
+    func attach(thread: Int64, project: Int64, seq: Int32, kind: Int32, name: String?, data: Data) -> Bool {
+        guard let c else { return false }
+        return data.withUnsafeBytes { raw in ycc_attach(c, thread, project, seq, kind, name, raw.baseAddress, data.count) }
+    }
+
+    // ---- terminals (client/term.h): the bytes are read, not kept here ----
+    func termOpen(root: Int64, idx: Int32, cols: Int32, rows: Int32) -> Bool { c.map { ycc_term_open($0, root, idx, cols, rows) } ?? false }
+    func termInput(root: Int64, idx: Int32, _ bytes: [UInt8]) {
+        guard let c, !bytes.isEmpty else { return }
+        bytes.withUnsafeBufferPointer { p in p.baseAddress!.withMemoryRebound(to: CChar.self, capacity: p.count) { _ = ycc_term_input(c, root, idx, $0, p.count) } }
+    }
+    func termResize(root: Int64, idx: Int32, cols: Int32, rows: Int32) { if let c { _ = ycc_term_resize(c, root, idx, cols, rows) } }
+    func termClose(root: Int64, idx: Int32) { if let c { _ = ycc_term_close(c, root, idx) } }
+    /// What has come since the last read (at most 64 KB a call); ended: the shell has.
+    func termRead(root: Int64, idx: Int32) -> (bytes: [UInt8], ended: Bool, status: Int32) {
+        guard let c else { return ([], true, -1) }
+        var buf = [UInt8](repeating: 0, count: 64 << 10)
+        var exited = false
+        var status: Int32 = 0
+        let n = buf.withUnsafeMutableBufferPointer { p in
+            p.baseAddress!.withMemoryRebound(to: CChar.self, capacity: p.count) { ycc_term_read(c, root, idx, $0, p.count, &exited, &status) }
+        }
+        return (Array(buf[0..<n]), exited, status)
+    }
+
+    /// The library woke us: every changed key's document fetched, on the main thread.
+    func drain() {
+        guard let c, !draining else { return }
+        draining = true
+        defer { draining = false }
+        var key = [CChar](repeating: 0, count: Int(YCC_KEY_MAX))
+        while ycc_next_change(c, &key, key.count) {
+            load(String(cString: key))
+        }
+    }
+
+    private func load(_ key: String) {
+        guard let c, refs[key] != nil else { return }
+        var len = 0
+        var ver: UInt64 = 0
+        guard let p = ycc_view(c, key, &len, &ver) else { return }
+        let data = Data(bytes: p, count: len)
+        ycc_free(p)
+        let d = doc(key)
+        if ver == d.ver { return }
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["YCODE_DUMP"] != nil { print("ycc view \(key) v\(ver): \(String(decoding: data.prefix(600), as: UTF8.self))") }
+        #endif
+        d.root = J((try? JSONSerialization.jsonObject(with: data)) ?? nil)
+        d.ver = ver
+    }
+}
+
+/// A JSON value read loosely: a missing key or a wrong type is nil / 0 / empty, never a crash.
+struct J {
+    let v: Any?
+    init(_ v: Any?) { self.v = v }
+    subscript(_ k: String) -> J { J((v as? [String: Any])?[k]) }
+    subscript(_ i: Int) -> J { let a = v as? [Any]; return J(a.flatMap { i >= 0 && i < $0.count ? $0[i] : nil }) }
+    var str: String? { v as? String }
+    var s: String { (v as? String) ?? "" }
+    var int: Int { (v as? NSNumber)?.intValue ?? 0 }
+    var i64: Int64 { (v as? NSNumber)?.int64Value ?? 0 }
+    var bool: Bool { (v as? NSNumber)?.boolValue ?? false }
+    var arr: [J] { ((v as? [Any]) ?? []).map(J.init) }
+    var isNull: Bool { v == nil || v is NSNull }
+    var dict: [String: Any]? { v as? [String: Any] }
+}
+
+import SwiftUI
+
+/// The keys' documents stay current while the screen is shown; keys that change (a thread's agent known later) are
+/// let go of and the new ones used.
+struct Uses: ViewModifier {
+    let keys: [String]
+    @State private var held: [String] = []
+    func body(content: Content) -> some View {
+        content
+            .onAppear { held = keys; keys.forEach { Client.shared.use($0) } }
+            .onDisappear { held.forEach { Client.shared.drop($0) }; held = [] }
+            .onChange(of: keys) { _, now in
+                guard !held.isEmpty else { return }
+                now.filter { !held.contains($0) }.forEach { Client.shared.use($0) }
+                held.filter { !now.contains($0) }.forEach { Client.shared.drop($0) }
+                held = now
+            }
+    }
+}
+
+extension View {
+    func uses(_ keys: String...) -> some View { modifier(Uses(keys: keys)) }
+}

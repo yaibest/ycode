@@ -144,6 +144,7 @@ const cm_item *cmodel_item(const cm_thread *t, int seq) { int i = cmodel_item_in
 static void dirty_thread(const cm_thread *t) {
     dirtyf("thread:%lld", (long long)t->id, 0);
     dirtyf("threads:%lld", (long long)t->project, 0);
+    cmodel_dirty("inbox");
 }
 
 static void loaded_count(void) {
@@ -378,6 +379,7 @@ void cmodel_apply(const yc_msg *m) {
         p->root = m->i1;
         p->order = m->i3;
         cmodel_dirty("projects");
+        cmodel_dirty("inbox");   /* (its threads show its name) */
         break;
     }
     case EV_PROJECT_GONE: {
@@ -387,6 +389,7 @@ void cmodel_apply(const yc_msg *m) {
         memmove(&projects[i], &projects[i + 1], (size_t)(nprojects - i - 1) * sizeof projects[0]);
         nprojects--;
         cmodel_dirty("projects");
+        cmodel_dirty("inbox");
         dirtyf("threads:%lld", (long long)m->project, 0);
         break;
     }

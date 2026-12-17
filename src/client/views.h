@@ -4,6 +4,7 @@
  *   app                   the link, the host's hello, toasts, attached pictures
  *   envs                  the environment catalog (client/store.h) and the current one
  *   projects              the projects with their counts
+ *   inbox                 every project's threads: waiting for the person, running, the rest by when updated
  *   threads:<project>     a project's threads (not the sub-agents' own conversations)
  *   thread:<id>           one thread: its state, the request waiting, its options, its queue, how many items (pages)
  *   page:<id>:<n>         the entries of items n*64 .. n*64+63: seq, kind, status (no text)
@@ -14,7 +15,8 @@
  *   changes:<thread>:<n>  the files turn n changed (RK_CHANGES); wchanges:<root> the folder's against HEAD
  *   diff:<thread>:<n>:<path>  one of them as hunks (RK_DIFFFILE); wdiff:<root>:<path> against HEAD
  *   files:<root>:<query>  the folder's files that match query best (RK_FILEINDEX, fuzzy), YCC_FILES_FOUND at most
- *   agentopts:<agent>     a draft's options for an agent (RK_AGENTOPTS); pick the agent picked last
+ *   agentopts:<agent>     a draft's options for an agent (RK_AGENTOPTS); pick the agent picked last;
+ *   topts:<thread>:<agent>  a thread's options when its agent is not running (no EV_CONFIG then)
  *   browse:<path>         the host's folders under path ("" its home), to add a project (RK_BROWSE)
  *   term:<root>:<idx>     a terminal: open, ended, how many bytes wait (client/term.h); the bytes are ycc_term_read's
  *

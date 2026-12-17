@@ -46,6 +46,9 @@ if [ -z "$bad" ]; then echo "ok    views use the kit, not CUI's widgets"
 else echo "FAIL  views call CUI widgets (use the kit)"; head -5 <<<"$bad"; keep_out $LINENO; fail=1; fi
 # the layers of src/ include only the layers below them, and the UI does not open the project's files
 # the interface's text: tr_table.c and tr_ids.h as the .ftl files make them (tools/gen-i18n.py)
+# the phone apps' text: strings.json and InfoPlist.strings as mobile.ftl and core.ftl make them (tools/gen-mobile-strings.py)
+if "$PY" -I "$ROOT/tools/gen-mobile-strings.py" --check; then echo "ok    phone apps' text up to date"
+else echo "FAIL  phone apps' text (run tools/gen-mobile-strings.py)"; keep_out $LINENO; fail=1; fi
 if "$PY" -I "$ROOT/tools/gen-brand-icons.py" --check; then echo "ok    agent marks table up to date"
 else echo "FAIL  agent marks table (run tools/gen-brand-icons.py)"; keep_out $LINENO; fail=1; fi
 if "$PY" -I "$ROOT/tools/gen-i18n.py" --check; then echo "ok    interface text tables up to date"

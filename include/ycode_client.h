@@ -52,6 +52,8 @@ void ycc_drop(ycc *c, const char *key);
  * into out[i] (YCC_KEY_MAX bytes). Returns how many */
 #define YCC_KEY_MAX 600   /* a key's most bytes (a file's path is in some), its NUL in them */
 int ycc_changes(ycc *c, char (*out)[YCC_KEY_MAX], int cap);
+/* the same one key at a time (for languages that do not take an array of arrays well): false when none is left */
+bool ycc_next_change(ycc *c, char *out, size_t cap);
 
 /* a used key's document: malloc'd, *len bytes, *ver its version (each change one more); NULL when it is not written yet
  * (show a placeholder) or the key is not used. Free it with ycc_free */

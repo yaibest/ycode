@@ -641,6 +641,21 @@ int ycc_changes(ycc *c, char (*out)[YCC_KEY_MAX], int cap) {
     return n;
 }
 
+bool ycc_next_change(ycc *c, char *out, size_t cap) {
+    if (!c || !out || !cap) return false;
+    bool got = false;
+    uv_mutex_lock(&L.lock);
+    for (int i = 0; i < L.nkeys && !got; i++)
+        if (L.keys[i].changed) {
+            yc_snprintf(out, cap, "%s", L.keys[i].key);
+            L.keys[i].changed = false;
+            L.nchanged--;
+            got = true;
+        }
+    uv_mutex_unlock(&L.lock);
+    return got;
+}
+
 char *ycc_view(ycc *c, const char *key, size_t *len, uint64_t *ver) {
     if (!c || !key) return NULL;
     char *out = NULL;

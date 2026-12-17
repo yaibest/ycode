@@ -1,0 +1,141 @@
+// The app (plan 17 step 5): three tabs (threads, projects, settings) and the pages each leads to; the conversation
+// page is where they all go (docs/design/mobile/mobile.md "界面").
+import SwiftUI
+
+@main
+struct YCodeApp: App {
+    @Environment(\.scenePhase) private var phase
+    @State private var nav = Nav.shared
+    @AppStorage("theme") private var theme = "dark"
+    init() { Client.shared.start() }
+
+    var body: some Scene {
+        WindowGroup {
+            RootView()
+                .environment(nav)
+                .preferredColorScheme(theme == "dark" ? .dark : theme == "light" ? .light : nil)
+                .tint(Theme.accent)
+                .onOpenURL { url in
+                    if url.absoluteString.hasPrefix("ycode://pair/") { Client.shared.cmd(["op": "pair", "link": url.absoluteString]) }
+                    else if url.absoluteString.hasPrefix("ycode://platform/") { Client.shared.cmd(["op": "platform_add", "config": url.absoluteString]) }
+                }
+        }
+        .onChange(of: phase) { _, p in nav.phase(p) }
+    }
+}
+
+/// Where a tab's stack can go.
+enum Route: Hashable {
+    case thread(Int64)
+    case draft(project: Int64)
+    case project(Int64)
+    case changes(thread: Int64, root: Int64, turn: Int)
+    case diff(key: String, path: String)
+    case files(root: Int64, path: String, thread: Int64)
+    case preview(root: Int64, path: String, thread: Int64)
+    case terminal(root: Int64, name: String)
+}
+
+/// The tabs and their stacks; back to the inbox after 30 minutes away (the system keeps the rest).
+@Observable final class Nav {
+    static let shared = Nav()
+    var tab = 0
+    var threads: [Route] = []
+    var projects: [Route] = []
+    var quote: String?           // a file "quoted in the conversation" (Files' long press), for the composer to take
+    private var left: Date?
+
+    func open(_ r: Route) { if tab == 1 { projects.append(r) } else { tab = 0; threads.append(r) } }
+
+    func phase(_ p: ScenePhase) {
+        if p == .background { left = Date() }
+        if p == .active, let l = left, Date().timeIntervalSince(l) > 30 * 60 { tab = 0; threads = []; projects = [] }
+        if p == .active { left = nil }
+    }
+}
+
+struct RootView: View {
+    @Environment(Nav.self) private var nav
+    var body: some View {
+        @Bindable var nav = nav
+        TabView(selection: $nav.tab) {
+            NavigationStack(path: $nav.threads) { InboxView().destinations() }
+                .tabItem { Label(L("mobile-tab-threads"), systemImage: "bubble.left.and.bubble.right") }
+                .badge(Client.shared.doc("inbox").root["count_waiting"].int)
+                .tag(0)
+            NavigationStack(path: $nav.projects) { ProjectsView().destinations() }
+                .tabItem { Label(L("mobile-tab-projects"), systemImage: "folder") }
+                .tag(1)
+            NavigationStack { SettingsView() }
+                .tabItem { Label(L("mobile-tab-settings"), systemImage: "gearshape") }
+                .tag(2)
+        }
+        .background(Theme.bg)
+        .uses("inbox", "app")
+        .onChange(of: Client.shared.doc("inbox").ver) { _, _ in debugOpen() }
+        .overlay(alignment: .top) { ToastView() }
+    }
+}
+
+#if DEBUG
+/// Screenshots and tests (simulator only): YCODE_OPEN=thread|changes|files|preview:<path>|terminal|switcher|draft opens
+/// that page of the newest thread once the inbox has come.
+@MainActor private var opened = false
+@MainActor func debugOpen() {
+    guard !opened, let what = ProcessInfo.processInfo.environment["YCODE_OPEN"] else { return }
+    let r = Client.shared.doc("inbox").root
+    guard let t = (r["waiting"].arr + r["running"].arr + r["recent"].arr).max(by: { $0["updated"].int < $1["updated"].int }) else { return }
+    opened = true
+    let id = t["id"].i64, root = t["root"].i64, nav = Nav.shared
+    switch what {
+    case "draft": nav.open(.draft(project: t["project"].i64))
+    case "changes": nav.open(.thread(id)); nav.open(.changes(thread: id, root: root, turn: t["turns"].int))
+    case "files": nav.open(.thread(id)); nav.open(.files(root: root, path: "", thread: id))
+    case "terminal": nav.open(.thread(id)); nav.open(.terminal(root: root, name: ""))
+    default:
+        if what.hasPrefix("preview:") { nav.open(.thread(id)); nav.open(.preview(root: root, path: String(what.dropFirst(8)), thread: id)) }
+        else if what.hasPrefix("diff:") { nav.open(.thread(id)); nav.open(.diff(key: "diff:\(id):\(max(t["turns"].int, 1)):\(what.dropFirst(5))", path: String(what.dropFirst(5)))) }
+        else { nav.open(.thread(id)) }
+    }
+}
+#else
+@MainActor func debugOpen() {}
+#endif
+
+extension View {
+    func destinations() -> some View {
+        navigationDestination(for: Route.self) { r in
+            switch r {
+            case .thread(let id): ConversationView(thread: id)
+            case .draft(let p): DraftView(project: p)
+            case .project(let id): ProjectThreadsView(project: id)
+            case .changes(let t, let root, let turn): ChangesView(thread: t, root: root, turn: turn)
+            case .diff(let key, let path): DiffView(key: key, path: path)
+            case .files(let root, let path, let t): FilesView(root: root, path: path, thread: t)
+            case .preview(let root, let path, let t): PreviewView(root: root, path: path, thread: t)
+            case .terminal(let root, let name): TerminalScreen(root: root, name: name)
+            }
+        }
+    }
+}
+
+/// The library's toasts ("app" view), the latest one at a time; its words translated when they are ids.
+struct ToastView: View {
+    var body: some View {
+        let ts = Client.shared.doc("app").root["toasts"].arr
+        if let t = ts.last {
+            Text(L(t["text"].s))
+                .font(.footnote)
+                .padding(.horizontal, 14).padding(.vertical, 10)
+                .background(t["tone"].int == 2 ? Theme.err.opacity(0.92) : Theme.fill2, in: RoundedRectangle(cornerRadius: Theme.radius))
+                .foregroundStyle(t["tone"].int == 2 ? .white : Theme.ink)
+                .padding(.top, 6)
+                .onTapGesture { Client.shared.cmd(["op": "toast_done", "id": t["id"].int]) }
+                .task(id: t["id"].int) {
+                    try? await Task.sleep(for: .seconds(4))
+                    Client.shared.cmd(["op": "toast_done", "id": t["id"].int])
+                }
+                .transition(.move(edge: .top).combined(with: .opacity))
+        }
+    }
+}
