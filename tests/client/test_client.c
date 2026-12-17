@@ -538,6 +538,11 @@ static void test_res_views(void) {
         CHECK(yyjson_get_bool(yyjson_obj_get(o, "deletable")) && yyjson_get_int(yyjson_obj_get(o, "ahead")) == 3
               && yyjson_get_int(yyjson_obj_get(o, "ignored_bytes")) == 8192 && yyjson_arr_size(yyjson_obj_get(o, "paths")) == 1);
         yyjson_doc_free(d);
+        const char us[] = "{\"totals\":{\"in\":5,\"out\":7,\"req\":2},\"rank\":[]}";   /* usage as the core sums it */
+        feed(RK_USAGE, 0, 0, "range=week;group=model", us, sizeof us - 1);
+        d = view("usage:range=week;group=model");
+        CHECK(yyjson_get_int(yyjson_obj_get(yyjson_obj_get(yyjson_obj_get(yyjson_doc_get_root(d), "usage"), "totals"), "out")) == 7);
+        yyjson_doc_free(d);
         d = view("image:3:99999:a.png");   /* (past YCC_IMAGE_SIDE: not a view) */
         CHECK(!ycc_view_take_bytes(&bn));
         yyjson_doc_free(d);

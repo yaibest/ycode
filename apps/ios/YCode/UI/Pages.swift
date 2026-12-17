@@ -247,6 +247,64 @@ struct ImagePreview: View {
     }
 }
 
+/// The agents' usage on the computer, read only (docs/usage.md; RK_USAGE through the usage: view): today, this week or
+/// this month, its totals and how it went the range before, then by model.
+struct UsageView: View {
+    @State private var range = "week"
+    var body: some View {
+        let key = "usage:range=\(range);back=0;group=model"
+        let d = Client.shared.doc(key).root
+        let u = d["usage"]
+        let tot = u["totals"], prev = u["prev"]
+        List {
+            Section {
+                Picker("", selection: $range) {
+                    Text(L("mobile-usage-day")).tag("day"); Text(L("mobile-usage-week")).tag("week"); Text(L("mobile-usage-month")).tag("month")
+                }
+                .pickerStyle(.segmented)
+                .listRowBackground(Color.clear).listRowInsets(EdgeInsets())
+            }
+            if u.isNull {
+                Section { ForEach(0..<3, id: \.self) { _ in SkeletonLines(height: 18) } }
+            } else {
+                Section {
+                    stat(L("mobile-usage-tokens"), count(tokens(tot)), was: count(tokens(prev)))
+                    stat(L("mobile-usage-requests"), count(tot["req"].int), was: count(prev["req"].int))
+                    if tot["cost_n"].int > 0 { stat(L("mobile-usage-cost"), money(tot["cost"].num), was: money(prev["cost"].num)) }
+                } footer: { Text(L("mobile-usage-note")) }
+                let rank = u["rank"].arr
+                if !rank.isEmpty {
+                    Section(L("mobile-usage-by-model")) {
+                        ForEach(Array(rank.enumerated()), id: \.offset) { _, r in
+                            HStack {
+                                Text(r["name"].s.isEmpty ? L("mobile-usage-unknown") : coreText(r["name"].s)).foregroundStyle(Theme.ink).lineLimit(1)
+                                Spacer()
+                                Text(count(tokens(r))).font(.callout.monospacedDigit()).foregroundStyle(Theme.dim)
+                                if r["cost_n"].int > 0 { Text(money(r["cost"].num)).font(.caption.monospacedDigit()).foregroundStyle(Theme.faint) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .listStyle(.insetGrouped)
+        .navigationTitle(L("mobile-usage"))
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.hidden, for: .tabBar)
+        .uses(key)
+    }
+    private func tokens(_ s: J) -> Int { s["in"].int + s["out"].int + s["cr"].int + s["cw"].int }
+    private func money(_ v: Double) -> String { String(format: "$%.2f", v) }
+    private func stat(_ name: String, _ value: String, was: String) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(name).foregroundStyle(Theme.ink)
+            Spacer()
+            Text(value).font(.title3.weight(.semibold).monospacedDigit()).foregroundStyle(Theme.ink)
+            Text(L("mobile-usage-was", ["v": was])).font(.caption).foregroundStyle(Theme.faint)
+        }
+    }
+}
+
 /// The folder's terminal (SwiftTerm parses and draws; its keyboard accessory has Esc, Ctrl, Tab, the arrows).
 struct TerminalScreen: View {
     let root: Int64
@@ -368,6 +426,12 @@ struct SettingsView: View {
                     .accessibilityIdentifier("translate-send")
                     Text(L("mobile-translate-into", ["lang": langName(replyLang())])).font(.footnote).foregroundStyle(Theme.dim)
                 } header: { Tag(text: L("mobile-translation")) }
+            }
+            if Client.shared.doc("app").root["link"]["state"].s == "up" {
+                Section {
+                    NavigationLink { UsageView() } label: { Label(L("mobile-usage"), systemImage: "chart.bar") }
+                        .accessibilityIdentifier("usage")
+                }
             }
             Section {
                 Picker(L("mobile-appearance"), selection: $theme) {

@@ -659,6 +659,23 @@ final class YCodeUITests: XCTestCase {
         waitForExpectations(timeout: 10)
     }
 
+    /// Usage on the computer, read only: Settings, Usage, the week's totals; today.
+    func testUsage() throws {
+        guard ProcessInfo.processInfo.environment["YCODE_SHOTS"] == nil else { throw XCTSkip("device shots run") }
+        let app = launch(open: "")
+        app.tabBars.buttons.element(boundBy: 2).tap()
+        let row = app.buttons["usage"]
+        for _ in 0..<4 where !(row.exists && row.isHittable) { app.swipeUp(); sleep(1) }
+        XCTAssertTrue(row.waitForExistence(timeout: 20), "usage in Settings")
+        row.tap()
+        let tokens = app.staticTexts["Token"].exists ? app.staticTexts["Token"] : app.staticTexts["Tokens"]
+        XCTAssertTrue(tokens.waitForExistence(timeout: 20), "its totals")
+        shot(app, "usage-week")
+        (app.buttons["今天"].exists ? app.buttons["今天"] : app.buttons["Today"]).tap()
+        sleep(2)
+        shot(app, "usage-day")
+    }
+
     func testDraftPermissionAnswer() throws {
         guard ProcessInfo.processInfo.environment["YCODE_SHOTS"] == nil else { throw XCTSkip("device shots run") }
         let app = launch(open: "draft")

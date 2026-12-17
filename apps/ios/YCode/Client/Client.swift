@@ -286,6 +286,7 @@ struct J {
     var int: Int { (v as? NSNumber)?.intValue ?? 0 }
     var i64: Int64 { (v as? NSNumber)?.int64Value ?? 0 }
     var bool: Bool { (v as? NSNumber)?.boolValue ?? false }
+    var num: Double { (v as? NSNumber)?.doubleValue ?? 0 }
     var arr: [J] { ((v as? [Any]) ?? []).map(J.init) }
     var isNull: Bool { v == nil || v is NSNull }
     var dict: [String: Any]? { v as? [String: Any] }
