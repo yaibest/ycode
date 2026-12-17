@@ -404,6 +404,13 @@ C 库为此加了：`inbox` 视图（所有项目的会话分好组，`count_wai
 - **F1 iPad 和横屏**：应用改成 iPhone 和 iPad 都能装（`TARGETED_DEVICE_FAMILY` 1,2，iPad 四个方向都支持，分屏多任务要求）。宽度是 regular 时（iPad、大屏手机横过来、拉宽的窗口）根视图换成两栏（`SplitRoot`，`NavigationSplitView`）：左栏是当前这一页（总控 / 项目 / 设置，底部分段切换），右栏是一个导航栈，会话、草稿、项目页在那里打开（`Nav.open` 在两栏时：会话、草稿、项目从右栏重新开始，从项目页点会话接在它后面，其余页面往后推）；右栏空着时写“没有打开的会话”。宽度在两种之间变时页面跟着搬过去（`Nav.setSplit`）。原来直接改各栈的地方改用 `Nav.back()` / `back(to:)`。UI 测试 `testSplit`（iPad Pro 11 模拟器：`tmp/ui-test-ipad.sh`；手机宽度上跳过）：横过来打开一个会话，列表还在，再竖回去。
 - **F2 VoiceOver**：只有图标的按钮都有了说的话（发送、停止、添加附件、权限、更多、分享、复制、移除图片、返回、上下文“已用 N%”），会话行把它的标记读出来（等你、运行中、出错、待验收、置顶、工作树：`accessibilityValue`），改动卡片的文件行读成“路径，加了 N 行，删了 M 行”，agent 的标记旁边有名字所以藏起来。回复下面的复制、分享、翻译点得到的范围改成 44 点（`target()`，图标位置不变），上下文圈和模型按钮 30 点高（和输入框那一排一样）。UI 测试 `testAccessibility`：系统的 `performAccessibilityAudit`（每个控件有描述、点得到的范围）在首页和会话页各跑一次；静态文字的“范围太小”不算（不是可点的），输入框那一排 30 点的按钮放过。动态字体和对比度的审查没跑。
 
+### 计划 17 的 E：发到 TestFlight（2026-12-18）
+
+- **E1 隐私清单**：`apps/ios/YCode/Resources/PrivacyInfo.xcprivacy`：不追踪、不收集数据（显示的东西都来自用户自己配对的电脑）；声明了用到的“需要理由的 API”：UserDefaults（CA92.1，草稿和外观）、文件时间（C617.1，应用自己目录里的显示缓存和目录文件，libuv 的 stat）、开机以来的时间（35F9.1，定时器和连接的测量）。两个 Swift 包（MarkdownView、SwiftTerm）自己的清单由它们带。
+- **E2 发布构建**：`xcodebuild -configuration Release -destination generic/platform=iOS` 通过；Swift 里的测试钩子（`YCODE_DIRECT`、`YCODE_OPEN`、`YCODE_BROWSE`、`YCODE_SETTINGS` 这些）都在 `#if DEBUG` 里，发布版的二进制里没有；剩下的 `YCODE_*` 是 C 库的诊断开关（`YCODE_NPF_DEBUG`、`YCODE_TRACE_RES` 等），从环境变量读，手机上没有办法设，留着。清单、iPhone 和 iPad 两种设备都在包里。
+- **E3 出口合规**：`ITSAppUsesNonExemptEncryption` 保持 `true`（连接用 libnpf 的加密通道保护用户的内容，算“用了加密”，如实声明）；用的是标准算法（mbedtls、Monocypher），在 App Store Connect 里按“标准加密算法”回答。是否需要年度自我分类报告、要不要在法国上架，由账号持有人决定。
+- **E4 上传**：`apps/ios/ExportOptions-testflight.plist`（app-store-connect，团队 K3A8GL65N8，自动签名）。步骤：先 `tools/build-client.sh ios`；`cd apps/ios && xcodegen generate`；`xcodebuild -project YCode.xcodeproj -scheme YCode -configuration Release -destination generic/platform=iOS -archivePath ../../build-ios/YCode.xcarchive archive`；`xcodebuild -exportArchive -archivePath ../../build-ios/YCode.xcarchive -exportOptionsPlist ExportOptions-testflight.plist -exportPath ../../build-ios/export`；再用 Xcode 的 Organizer 或 `xcrun altool --upload-app`（要 App Store Connect 的 API key）传上去。App Store Connect 里要先建 `dev.ycode.app` 的应用记录；上传和建记录都要账号持有人来做，还没做。
+
 ## 还没做
 
 - CI 里编 iOS 和 Android 的产物、在模拟器里跑 `clientcheck`。
