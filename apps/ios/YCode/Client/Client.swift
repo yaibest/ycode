@@ -45,7 +45,8 @@ import YcodeClient
         dir.path.withCString { d in
             name.withCString { n in
                 build.withCString { b in
-                    var o = ycc_options(data_dir: d, name: n, build: b, wake: wake, user: nil)
+                    var o = ycc_options(data_dir: d, name: n, build: b, wake: wake, user: nil,
+                                        secret_put: Keychain.cPut, secret_get: Keychain.cGet)   // (direct keys in the Keychain)
                     c = ycc_open(&o)
                 }
             }

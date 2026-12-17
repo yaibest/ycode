@@ -47,6 +47,10 @@ void ycc_store_npf_dir(const char *id, char *out, size_t cap);
 
 /* The changes; each writes the file (whole, beside and renamed). Errors are message ids ("ycc-...") for the app to
  * translate; NULL when it went. */
+/* where the direct keys go (include/ycode_client.h ycc_secret_*_fn), before ycc_store_open; NULL: in the file. A route
+ * kept that way is written "direct:<host>:<port>:" YCC_SECRET_MARK; one read with its key still in it is moved when opened */
+#define YCC_SECRET_MARK "@secret"
+void ycc_store_secrets(bool (*put)(void *, const char *, const char *), bool (*get)(void *, const char *, char *, size_t), void *user);
 const char *ycc_store_add(const char *name, const char *route, const char *platform, char id_out[YCC_ENV_ID]);
 const char *ycc_store_add_platform(const char *config, char id_out[17]);   /* the same platform again: its config replaced */
 /* likewise, only when the config is the platform `want` (a pairing link's id): "ycc-pair-platform-mismatch" not */

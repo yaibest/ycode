@@ -156,6 +156,52 @@ static void test_store(const char *dir) {
     ycc_store_close();
 }
 
+/* the app's Keychain stood in for: one name -> value */
+static struct { char name[64], value[80]; int puts; } KC;
+static bool kc_put(void *u, const char *name, const char *value) {
+    (void)u; KC.puts++;
+    if (!value) { if (!strcmp(KC.name, name)) KC.name[0] = KC.value[0] = 0; return true; }
+    yc_snprintf(KC.name, sizeof KC.name, "%s", name); yc_snprintf(KC.value, sizeof KC.value, "%s", value);
+    return true;
+}
+static bool kc_get(void *u, const char *name, char *out, size_t cap) {
+    (void)u;
+    if (strcmp(KC.name, name)) return false;
+    yc_snprintf(out, cap, "%s", KC.value);
+    return true;
+}
+
+/* the direct key kept in the stand-in Keychain, not in the file; back when read; gone when the computer is removed */
+static void test_secrets(const char *dir) {
+    char sub[600], file[700], id[YCC_ENV_ID];
+    yc_snprintf(sub, sizeof sub, "%s/secrets", dir);
+    const char *key = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+    const char *route = "direct:127.0.0.1:1:00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+    /* written before: the key in the file; moved at the next save */
+    ycc_store_secrets(NULL, NULL, NULL);
+    CHECK(ycc_store_open(sub) && !ycc_store_add("Mac", route, NULL, id));
+    ycc_store_close();
+    ycc_store_secrets(kc_put, kc_get, NULL);
+    CHECK(ycc_store_open(sub) && ycc_store_find(id) && !strcmp(ycc_store_find(id)->route, route));
+    CHECK(!ycc_store_rename(id, "Mac 2"));   /* (a save) */
+    yc_snprintf(file, sizeof file, "%s/environments.json", sub);
+    size_t n = 0;
+    char *text = yc_fs_read(file, 1 << 20, &n);
+    CHECK(text && !strstr(text, key) && strstr(text, YCC_SECRET_MARK) && !strcmp(KC.value, key));
+    free(text);
+    ycc_store_close();
+    CHECK(ycc_store_open(sub) && ycc_store_find(id) && !strcmp(ycc_store_find(id)->route, route));
+    CHECK(!ycc_store_remove(id) && !KC.name[0]);
+    ycc_store_close();
+    /* the key gone from the Keychain (a restore to another phone): the computer is not offered */
+    CHECK(ycc_store_open(sub) && !ycc_store_add("Mac", route, NULL, id));
+    ycc_store_close();
+    KC.name[0] = 0;
+    CHECK(ycc_store_open(sub) && ycc_store_count() == 0);
+    ycc_store_close();
+    ycc_store_secrets(NULL, NULL, NULL);
+}
+
 static yc_msg *ev(int kind) { yc_msg *m = yc_msg_new(kind); return m; }
 static void apply(yc_msg *m) { cmodel_apply(m); yc_msg_free(m); }
 
@@ -702,6 +748,7 @@ int main(int argc, char **argv) {
     test_routes();
     test_cmds();
     test_store(dir);
+    test_secrets(dir);
     test_model();
     test_term();
     test_res_views();

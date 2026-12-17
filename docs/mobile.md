@@ -372,6 +372,13 @@ C 库为此加了：`inbox` 视图（所有项目的会话分好组，`count_wai
 - **测试**：`ycode_client_unit` 的 `test_translate`（命令的合法和不合法、settings 视图、tr 视图的键）；`fuzz_client` 检查 `settings`、`tr:` 视图。UI 测试 `testTranslate`：**翻译用的 agent 设成 mock Claude**（调试版的 `YCODE_SETTINGS` 启动时把这些设置写到电脑上：`translation.agent = mock-claude`；不设的话默认是本机真的 Claude Code，会动用真实账号），回复翻译；打开开关后发一条中文消息，点开发出去的译文；`MOCK-FAIL` 的失败后发原文；最后把开关关回去。
 - 顺带：设置页的外观默认值和应用的不一致（`dark` / `system`），改成 `system`。
 
+### 计划 17 的 A（2026-12-18，分支 ycode/mobile-next）
+
+- **A1 提问卡片**（`UI/Question.swift`）：agent 的提问（`ask.questions`，C 库解析）在输入框的位置一题一题答，单选选完自动下一题，多选打勾，可写自己的答案（`secret` 时用密文框），“不回答”发 `deny`；答案照 `yc_question_answers` 的格式（`answers:` + 每题 id 对选中的标签和写的字）。UI 测试 `testQuestions`。
+- **A2 断线时**：会话页顶上一条“没有连上电脑”（`offline-bar`），输入框照样能写，发送、审批、提问卡片变灰（连上才发：断线时 C 库会丢掉命令）。UI 测试 `testOffline`（直连一个不存在的端口）。
+- **A3 没发出的字**（`Client/Drafts.swift`）：按电脑和会话存（新会话按项目），离开页面、应用被系统结束后回来还在；上限照窗口（64 条、合计 128 KB，最久没写的先丢），存在应用的 defaults（R5：未保存的东西归客户端）。UI 测试 `testUnsentKept`。
+- **A4 直连密钥进 Keychain**：`ycc_options` 加两个回调 `secret_put` / `secret_get`（`include/ycode_client.h`），C 库存目录时把直连路由的 64 位十六进制密钥交给回调（名字 `ycode.env.<id>`），文件里写成 `direct:<主机>:<端口>:@secret`；读的时候经回调取回，取不到（换了手机恢复备份）这台电脑就不列出，要重新配对；删电脑时一并删密钥；以前写进文件的在打开时就挪走；回调说存不进时照旧留在文件里，不丢。iOS 的 `Client/Keychain.swift`：通用密码，`AfterFirstUnlockThisDeviceOnly`（后台唤醒时读得到，不进备份和 iCloud）。模拟器的构建改成本地签名（`CODE_SIGN_IDENTITY "-"`），不签名时模拟器的 Keychain 一律拒绝（那时走“留在文件里”）。libnpf 的设备身份还在它的 `data_dir`（文件保护、不进备份），要放进 Keychain 得给 libnpf 加存储钩子，先不做。测试：`ycode_client_unit` 的 `test_secrets`（假的 Keychain：挪走、读回、删除、丢了就不列出）。
+
 ## 还没做
 
 - CI 里编 iOS 和 Android 的产物、在模拟器里跑 `clientcheck`。

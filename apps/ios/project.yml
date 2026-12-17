@@ -48,7 +48,9 @@ targets:
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1"
         CODE_SIGNING_ALLOWED: "NO"
-        "CODE_SIGNING_ALLOWED[sdk=iphoneos*]": "YES"   # a real device: signed (the simulator is not)
+        "CODE_SIGNING_ALLOWED[sdk=iphoneos*]": "YES"   # a real device: signed
+        "CODE_SIGNING_ALLOWED[sdk=iphonesimulator*]": "YES"   # the simulator signed to run locally: its Keychain usable
+        "CODE_SIGN_IDENTITY[sdk=iphonesimulator*]": "-"
         CODE_SIGN_STYLE: Automatic
         DEVELOPMENT_TEAM: K3A8GL65N8
         DEVELOPMENT_LANGUAGE: en

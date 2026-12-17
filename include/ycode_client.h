@@ -29,6 +29,11 @@ extern "C" {
 
 typedef struct ycc ycc;
 typedef void (*ycc_wake_fn)(void *user);
+/* Where the secrets go instead of the catalog file (a computer's direct key): the app's Keychain or Keystore, by name
+ * ("ycode.env.<id>"). put: value NULL removes it; false when it could not. get: into out (cap bytes, NUL ended), false
+ * when there is none. Called on the library's own thread (and from ycc_open). Both NULL: kept in the file as before. */
+typedef bool (*ycc_secret_put_fn)(void *user, const char *name, const char *value);
+typedef bool (*ycc_secret_get_fn)(void *user, const char *name, char *out, size_t cap);
 
 typedef struct {
     const char *data_dir;     /* the app's own folder for the catalog and the identities (made when missing) */
@@ -36,6 +41,8 @@ typedef struct {
     const char *build;        /* the app's version, for the host's device table; NULL none */
     ycc_wake_fn wake;
     void *user;
+    ycc_secret_put_fn secret_put;   /* NULL with secret_get: secrets in the file */
+    ycc_secret_get_fn secret_get;
 } ycc_options;
 
 ycc *ycc_open(const ycc_options *o);

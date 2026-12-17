@@ -17,6 +17,39 @@ static int nenvs;
 static ycc_platform_entry plats[YCC_PLATFORMS];
 static int nplats;
 static char current[YCC_ENV_ID];
+static const char *save(void);
+static struct { bool (*put)(void *, const char *, const char *); bool (*get)(void *, const char *, char *, size_t); void *user; } SEC;
+
+void ycc_store_secrets(bool (*put)(void *, const char *, const char *), bool (*get)(void *, const char *, char *, size_t), void *user) {
+    SEC.put = put; SEC.get = get; SEC.user = user;
+}
+
+static void secret_name(char *out, size_t cap, const char *id) { yc_snprintf(out, cap, "ycode.env.%s", id); }
+
+/* a direct route's key kept apart: "direct:h:p:<key>" -> the key put, "direct:h:p:@secret" written (out); false: as it is */
+static bool route_out(const ycc_env *e, char *out, size_t cap) {
+    if (!SEC.put || strncmp(e->route, "direct:", 7)) return false;
+    const char *k = strrchr(e->route, ':');
+    if (!k || strlen(k + 1) != 64) return false;
+    char name[64];
+    secret_name(name, sizeof name, e->id);
+    if (!SEC.put(SEC.user, name, k + 1)) return false;   /* (not kept: still in the file, not lost) */
+    yc_snprintf(out, cap, "%.*s" YCC_SECRET_MARK, (int)(k + 1 - e->route), e->route);
+    return true;
+}
+
+/* a route read: its key back from where it was kept; NULL when it is not there (the environment is not usable) */
+static char *route_in(const char *id, char *route) {
+    size_t n = strlen(route), m = strlen(YCC_SECRET_MARK);
+    if (n < m || strcmp(route + n - m, YCC_SECRET_MARK)) return route;
+    char key[80] = "", name[64];
+    secret_name(name, sizeof name, id);
+    if (!SEC.get || !SEC.get(SEC.user, name, key, sizeof key) || strlen(key) != 64) { free(route); return NULL; }
+    char *full = yc_printf("%.*s%s", (int)(n - m), route, key);
+    memset(key, 0, sizeof key);
+    free(route);
+    return full;
+}
 
 static void env_free(ycc_env *e) { free(e->name); free(e->route); free(e->platform); free(e->machine); memset(e, 0, sizeof *e); }
 static void plat_free(ycc_platform_entry *p) { free(p->name); free(p->config); memset(p, 0, sizeof *p); }
@@ -57,7 +90,8 @@ static void load(void) {
         ycc_env *e = &envs[nenvs];
         yc_snprintf(e->id, sizeof e->id, "%s", id);
         e->name = field(o, "name", FIELD_MAX);
-        e->route = field(o, "route", FIELD_MAX);
+        e->route = route_in(id, field(o, "route", FIELD_MAX));
+        if (!e->route) { env_free(e); memset(e, 0, sizeof *e); continue; }   /* (its key gone from where it was kept: paired again to be used) */
         e->platform = field(o, "platform", 16);
         e->machine = field(o, "machine", 64);
         e->last_at = yyjson_get_sint(yyjson_obj_get(o, "last_at"));
@@ -103,7 +137,9 @@ static const char *save(void) {
         yyjson_mut_val *o = yyjson_mut_arr_add_obj(d, arr);
         yyjson_mut_obj_add_str(d, o, "id", e->id);
         yyjson_mut_obj_add_str(d, o, "name", e->name);
-        yyjson_mut_obj_add_str(d, o, "route", e->route);
+        char kept[600];
+        if (route_out(e, kept, sizeof kept)) yyjson_mut_obj_add_strcpy(d, o, "route", kept);
+        else yyjson_mut_obj_add_str(d, o, "route", e->route);
         yyjson_mut_obj_add_str(d, o, "platform", e->platform);
         yyjson_mut_obj_add_str(d, o, "machine", e->machine);
         yyjson_mut_obj_add_int(d, o, "last_at", e->last_at);
@@ -136,6 +172,11 @@ bool ycc_store_open(const char *data) {
     dir = yc_strdup(data);
     if (!yc_fs_mkdirs(dir, YC_FS_PRIVATE, NULL)) return false;
     load();
+    /* keys written into the file before (or while the Keychain said no) moved out now, not at some later change */
+    for (int i = 0; SEC.put && i < nenvs; i++) {
+        const char *k = strrchr(envs[i].route, ':');
+        if (!strncmp(envs[i].route, "direct:", 7) && k && strlen(k + 1) == 64) { save(); break; }
+    }
     return true;
 }
 
@@ -231,6 +272,7 @@ const char *ycc_store_remove(const char *id) {
         char folder[1024];
         yc_snprintf(folder, sizeof folder, "%s/env/%s", dir, envs[i].id);
         yc_fs_rmtree(folder, 8, NULL);
+        if (SEC.put) { char name[64]; secret_name(name, sizeof name, envs[i].id); SEC.put(SEC.user, name, NULL); }
         if (!strcmp(current, envs[i].id)) current[0] = 0;
         env_free(&envs[i]);
         memmove(&envs[i], &envs[i + 1], (size_t)(nenvs - i - 1) * sizeof envs[0]);

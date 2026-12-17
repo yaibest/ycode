@@ -547,6 +547,7 @@ static inbox *entry(int type) { inbox *in = calloc(1, sizeof *in); if (!in) abor
 ycc *ycc_open(const ycc_options *o) {
     if (opened || !o || !o->data_dir) return NULL;
     memset(&L, 0, sizeof L);
+    ycc_store_secrets(o->secret_put, o->secret_get, o->user);
     if (!ycc_store_open(o->data_dir)) return NULL;
     L.wake = o->wake;
     L.user = o->user;
