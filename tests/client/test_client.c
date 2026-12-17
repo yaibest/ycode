@@ -666,6 +666,34 @@ static void test_translate(void) {
     yyjson_doc_free(d);
 }
 
+/* a request that asks questions: the form parsed into the thread's ask; any other request's detail left as it is */
+static void test_questions(void) {
+    cmodel_reset();
+    cmodel_res_kinds();
+    yc_msg *m = ev(EV_PROJECT);
+    m->project = 1; m->s1 = yc_strdup("demo"); m->s2 = yc_strdup("/p/demo");
+    apply(m);
+    m = ev(EV_THREAD);
+    m->thread = 50; m->project = 1; m->s1 = yc_strdup("asks"); m->s2 = yc_strdup("mock-claude");
+    apply(m);
+    m = ev(EV_SUMMARY);
+    m->thread = 50; m->i1 = 1; m->seq = 3; m->s1 = yc_strdup("Questions");
+    m->s3 = yc_strdup("{\"" YC_QUESTIONS_KEY "\":[{\"id\":\"q1\",\"header\":\"Place\",\"question\":\"Where?\",\"multi\":false,\"other\":true,"
+                      "\"secret\":false,\"options\":[{\"label\":\"Here\",\"description\":\"this folder\"},{\"label\":\"There\"}]}]}");
+    apply(m);
+    yyjson_doc *d = view("thread:50");
+    yyjson_val *q = yyjson_arr_get(yyjson_obj_get(yyjson_obj_get(yyjson_doc_get_root(d), "ask"), "questions"), 0);
+    CHECK(q && !strcmp(yyjson_get_str(yyjson_obj_get(q, "id")), "q1") && yyjson_get_bool(yyjson_obj_get(q, "other"))
+          && yyjson_arr_size(yyjson_obj_get(q, "options")) == 2);
+    yyjson_doc_free(d);
+    m = ev(EV_SUMMARY);   /* a command's request: no form; a broken form: none either */
+    m->thread = 50; m->i1 = 1; m->seq = 4; m->s1 = yc_strdup("Run ls"); m->s3 = yc_strdup("{\"" YC_QUESTIONS_KEY "\":[{");
+    apply(m);
+    d = view("thread:50");
+    CHECK(!yyjson_obj_get(yyjson_obj_get(yyjson_doc_get_root(d), "ask"), "questions"));
+    yyjson_doc_free(d);
+}
+
 int main(int argc, char **argv) {
     (void)argc; (void)argv;
     char dir[512];
@@ -682,6 +710,7 @@ int main(int argc, char **argv) {
     test_runs();
     test_activity();
     test_translate();
+    test_questions();
     test_vcache(dir);
     char rm[600];
     yc_snprintf(rm, sizeof rm, "rm -rf '%s'", dir);

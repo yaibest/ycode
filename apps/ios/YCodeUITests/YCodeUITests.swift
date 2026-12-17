@@ -256,6 +256,32 @@ final class YCodeUITests: XCTestCase {
         sleep(6)
     }
 
+    /// An agent's questions (mock Claude's AskUserQuestion: one choice, then several): the card, one at a time, answered;
+    /// the agent gets the answers (its reply says them).
+    func testQuestions() throws {
+        guard ProcessInfo.processInfo.environment["YCODE_SHOTS"] == nil else { throw XCTSkip("device shots run") }
+        let app = launch(open: "draft")
+        pickAgent(app, "mock-claude")
+        let composer = app.textViews["composer"].exists ? app.textViews["composer"] : app.textFields["composer"]
+        composer.tap()
+        composer.typeText("questions")
+        app.buttons["send"].tap()
+        let first = app.buttons["question-option-0"]
+        XCTAssertTrue(first.waitForExistence(timeout: 30), "the question card")
+        shot(app, "q-first")
+        first.tap()   // (one choice: on to the next)
+        sleep(1)
+        shot(app, "q-second")
+        app.buttons["question-option-0"].tap()
+        app.buttons["question-option-1"].tap()
+        let submit = app.buttons["question-submit"]
+        XCTAssertTrue(submit.waitForExistence(timeout: 5), "the answer button on the last question")
+        submit.tap()
+        sleep(4)
+        shot(app, "q-answered")
+        XCTAssertFalse(app.buttons["question-submit"].exists, "the card gone once answered")
+    }
+
     func testDraftPermissionAnswer() throws {
         guard ProcessInfo.processInfo.environment["YCODE_SHOTS"] == nil else { throw XCTSkip("device shots run") }
         let app = launch(open: "draft")

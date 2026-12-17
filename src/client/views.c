@@ -312,6 +312,12 @@ static void thread_fields(doc *d, val *x, const cm_thread *t) {
         add_str(d, a, "title", t->ask_title);
         add_json(d, a, "options", t->ask_options);
         add_str(d, a, "detail", t->ask_detail);
+        /* a request that asks questions (proto/msg.h YC_QUESTIONS_KEY): the form, parsed, for the app's question card */
+        yyjson_doc *qd = t->ask_detail && !strncmp(t->ask_detail, "{\"" YC_QUESTIONS_KEY "\"", strlen(YC_QUESTIONS_KEY) + 3)
+                       ? yyjson_read(t->ask_detail, strlen(t->ask_detail), 0) : NULL;
+        yyjson_val *qs = yyjson_obj_get(yyjson_doc_get_root(qd), YC_QUESTIONS_KEY);
+        if (yyjson_is_arr(qs)) yyjson_mut_obj_add_val(d, a, "questions", yyjson_val_mut_copy(d, qs));
+        yyjson_doc_free(qd);
     } else yyjson_mut_obj_add_null(d, x, "ask");
 }
 

@@ -71,6 +71,10 @@ struct ConversationView: View {
                 }
                 .padding(.horizontal, Space.side).padding(.vertical, 12)
                 .background(Theme.bubble)
+            } else if !t["ask"]["questions"].arr.isEmpty {   // (the agent asks questions: a form, not a permission)
+                QuestionCard(thread: thread, ask: t["ask"])
+                    .id(t["ask"]["seq"].int)   // (another request: the form from its start)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
             } else if !t["ask"].isNull {
                 AskCard(thread: thread, ask: t["ask"], agent: agentName(t["agent"].s), more: max(0, t["pending"].int - 1))
                     .transition(.move(edge: .bottom).combined(with: .opacity))
