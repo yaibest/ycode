@@ -41,7 +41,7 @@ targets:
         NSLocalNetworkUsageDescription: YCode connects to your computer on this network.
         NSCameraUsageDescription: YCode scans the pairing QR code your computer shows.
         NSPhotoLibraryUsageDescription: YCode attaches the pictures you pick to a message.
-        ITSAppUsesNonExemptEncryption: true
+        ITSAppUsesNonExemptEncryption: false   # (12-18, the user: exempt -- standard, published algorithms only: Noise, TLS, AES/ChaCha20, X25519, Ed25519)
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: best.yai.ycode   # (12-18: the domain held, yai.best; fixed once on App Store Connect)
