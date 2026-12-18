@@ -81,6 +81,13 @@ program.
   (`path_udp_bad_seen` from `call_anl_feed`: the relay lost the data after all); a session that ends first drops the
   verdict (`path_udp_bad_drop` in `call_close`).
 
+- `0009-login-calls-at-once.patch`: a key, `login_nat_wait` (default 1, upstream's behaviour). At login
+  `node_nat_login` held the hook that starts the calls until a first NAT profile was measured, the whole of a cold
+  connect's wait on a phone through ycc.yai.best (1.6 s of 2.6 s, 2026-12-18). With 0 the calls go at once over the
+  relay (UDP assumed, `npf_node_write_nat`) and get their candidates when the profile comes (`punch_update` "profile",
+  `nat_settled`): the punch moves the session already up to the direct path. ycode's client link sets it
+  (`src/client/link_npf.c`'s overrides; docs/mobile.md). Worth sending upstream.
+
 - `tests/CMakeLists.txt` is ycode's own (upstream's builds its API tests, not vendored): `tests/fuzz`, for
   `tools/fuzz.sh npf` (`tests/fuzz/npf/CMakeLists.txt`: libnpf embedded as ycode does, its tests and sanitizers on, in `build-npf-fuzz`),
   and `npf_path_tests` (`tests/path_tests.c`, ycode's): the path manager's unit tests (`unit/test_path_health.c`,

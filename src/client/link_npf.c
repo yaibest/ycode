@@ -767,7 +767,9 @@ static bool npf_link_start(yc_wake_fn wake) {
     o.setup = &su;
     o.data_dir = S.dir;
     o.role = S.platform ? NPF_ROLE_NODE : NPF_ROLE_DIRECT;
-    o.overrides = S.platform ? "remote_admin = off\n" : NULL;
+    /* login_nat_wait off (libnpf patch 0009): the host called as soon as the platform is logged in, over the relay, the
+     * NAT measured meanwhile and the direct path punched after (1.6 s sooner on a phone, docs/mobile.md) */
+    o.overrides = S.platform ? "remote_admin = off\nlogin_nat_wait = 0\n" : NULL;
     o.log_level = getenv("YCODE_NPF_DEBUG") ? NPF_LEVEL_DEBUG : NPF_LEVEL_WARN;
     o.cb = &cb;
     o.app_name = "ycode";

@@ -339,7 +339,9 @@ static int nat_probe_start(npf_node *n)
  * measured again in the background */
 void node_nat_login(npf_node *n)
 {
-    int wait = n->udp_fd >= 0 && !n->nat_valid;
+    /* patch 0009: login_nat_wait off, the calls go at once (over the relay, UDP assumed: npf_node_write_nat) and get
+     * their candidates when the profile comes ("profile", nat_settled): the punch follows on the session already up */
+    int wait = n->cfg.login_nat_wait && n->udp_fd >= 0 && !n->nat_valid;
     n->login_waits_nat = wait;
     if (n->udp_fd >= 0)
         node_nat_refresh(n);

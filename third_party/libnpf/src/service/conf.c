@@ -73,7 +73,9 @@ const npf_key npf_keys[] = {
     I("hosted_ip_rate", L | H, 0, 100000, "120"), I("hosted_acct_conns", L | H, 0, 1000000, "512"),
     I("hosted_total_conns", L | H, 0, 1000000, "0"), I("sig_idle_s", 0, 0, 86400, "0"),
     I("sig_wake_s", 0, 0, 86400, "600"),
-    B("udp_on_demand", 0, "0"), B("udp_public", 0, "0"), NPF_KEY_END,
+    B("udp_on_demand", 0, "0"), B("udp_public", 0, "0"),
+    B("login_nat_wait", 0, "1"),            /* patch 0009: 0, the calls start at login, their candidates after */
+    NPF_KEY_END,
 };
 #undef S
 #undef I

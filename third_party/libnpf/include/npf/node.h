@@ -279,6 +279,7 @@ typedef struct npf_node_cfg {
      * takes the last probe's address with its new port when that probe found
      * the port kept */
     int         udp_on_demand;
+    int         login_nat_wait;     /* patch 0009: the calls at login wait for a first NAT profile (1, upstream's) or go at once */
     int         udp_public;
     /* home_bind = off: no spare allocation on the server's relay (home-binding.md 17.1) */
     int         home_off;

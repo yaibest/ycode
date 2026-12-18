@@ -1,0 +1,60 @@
+The calls at login without waiting for the NAT profile (login_nat_wait = 0). At login node_nat_login held the
+hook that starts the calls until a first NAT profile was measured: 1.6 s on a phone through a platform in Hong Kong
+(2026-12-18), the whole of a cold connect's wait. The call made before the profile goes over the relay (UDP assumed,
+npf_node_write_nat) and its candidates follow ("profile", nat_settled): the punch then moves the session already up to
+the direct path. A key, default 1 (upstream's behaviour); ycode's client link sets 0.
+
+diff --git a/include/npf/node.h b/include/npf/node.h
+index 3dfa5b1a..e484f88a 100644
+--- a/include/npf/node.h
++++ b/include/npf/node.h
+@@ -279,6 +279,7 @@ typedef struct npf_node_cfg {
+      * takes the last probe's address with its new port when that probe found
+      * the port kept */
+     int         udp_on_demand;
++    int         login_nat_wait;     /* patch 0009: the calls at login wait for a first NAT profile (1, upstream's) or go at once */
+     int         udp_public;
+     /* home_bind = off: no spare allocation on the server's relay (home-binding.md 17.1) */
+     int         home_off;
+diff --git a/src/node/nat.c b/src/node/nat.c
+index f8305824..535fc6f6 100644
+--- a/src/node/nat.c
++++ b/src/node/nat.c
+@@ -339,7 +339,9 @@ static int nat_probe_start(npf_node *n)
+  * measured again in the background */
+ void node_nat_login(npf_node *n)
+ {
+-    int wait = n->udp_fd >= 0 && !n->nat_valid;
++    /* patch 0009: login_nat_wait off, the calls go at once (over the relay, UDP assumed: npf_node_write_nat) and get
++     * their candidates when the profile comes ("profile", nat_settled): the punch follows on the session already up */
++    int wait = n->cfg.login_nat_wait && n->udp_fd >= 0 && !n->nat_valid;
+     n->login_waits_nat = wait;
+     if (n->udp_fd >= 0)
+         node_nat_refresh(n);
+diff --git a/src/service/conf.c b/src/service/conf.c
+index 399e488a..be816a08 100644
+--- a/src/service/conf.c
++++ b/src/service/conf.c
+@@ -73,7 +73,9 @@ const npf_key npf_keys[] = {
+     I("hosted_ip_rate", L | H, 0, 100000, "120"), I("hosted_acct_conns", L | H, 0, 1000000, "512"),
+     I("hosted_total_conns", L | H, 0, 1000000, "0"), I("sig_idle_s", 0, 0, 86400, "0"),
+     I("sig_wake_s", 0, 0, 86400, "600"),
+-    B("udp_on_demand", 0, "0"), B("udp_public", 0, "0"), NPF_KEY_END,
++    B("udp_on_demand", 0, "0"), B("udp_public", 0, "0"),
++    B("login_nat_wait", 0, "1"),            /* patch 0009: 0, the calls start at login, their candidates after */
++    NPF_KEY_END,
+ };
+ #undef S
+ #undef I
+diff --git a/src/service/setup.c b/src/service/setup.c
+index 88a1170d..471cc4e6 100644
+--- a/src/service/setup.c
++++ b/src/service/setup.c
+@@ -68,6 +68,7 @@ int npf_node_cfg_from_conf(npf_node_cfg *cfg, const npf_conf *conf)
+         cfg->udp_on_demand = cfg->sig_idle_ms > 0 && npf_conf_int(conf, "udp_on_demand");
+         cfg->udp_public = (int)npf_conf_int(conf, "udp_public");
+     }
++    cfg->login_nat_wait = (int)npf_conf_int(conf, "login_nat_wait");   /* (patch 0009) */
+     cfg->doh_servers = npf_conf_get(conf, "doh_servers", NULL);
+     cfg->remote_off = npf_conf_int(conf, "remote_access") == 1;     /* on|off (security.md 8.7) */
+     cfg->home_off = npf_conf_int(conf, "home_bind") == 1;     /* auto|off (home-binding.md 17.1) */
