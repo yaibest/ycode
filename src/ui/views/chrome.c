@@ -500,7 +500,7 @@ static void main_top_bar(cui_ctx *ui) {
                 if (ui_icon_button(ui, "new", ICON_PLUS, UI_BUTTON, ui_tip(TR(cmd_new_thread), UI_K_NEW_THREAD))) {
                     int64_t pr = t ? t->project : (M.nprojects ? M.projects[0].id : 0);
                     if (pr) ui_new_thread(pr, false);
-                    else ui_add_project_at(cui_last_rect(ui));
+                    else ui_add_project();
                 }
                 ui_drag_area(ui, "drag-r", CUI_FILL);
                 ui_preview_modes(ui);

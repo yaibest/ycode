@@ -284,7 +284,7 @@ static void start_page(cui_ctx *ui) {
                 start_paint sp = { i, ui_hovering(ui, id) };
                 if (!ui_painted(ui, id, CUI_FILL, CUI_PX(36), paint_start_row, &sp, sizeof sp).clicked) continue;
                 switch (i) {
-                case START_ADD_PROJECT: ui_add_project_at(cui_last_rect(ui)); break;
+                case START_ADD_PROJECT: ui_add_project(); break;
                 case START_NEW_THREAD: ui_new_thread(project, false); break;
                 case START_GO_TO_FILE: ui_picker_open(ui); break;
                 case START_FIND: M.sidebar_view = VIEW_SEARCH; M.sidebar_shown = true; ui_search_focus(); break;

@@ -386,6 +386,7 @@ void kit_cui_strings(cui_ctx *ui);
 typedef struct kit_folder_browser_opts {
     int _;
     float height;                /* 0: 300 */
+    bool fill;                   /* as tall as what holds it (a window-level panel's), the list scrolling in it */
     cui_file_list_fn list;
     void *list_user;
     bool hidden;                 /* folders whose name starts with a dot */

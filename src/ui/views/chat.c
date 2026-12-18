@@ -2194,7 +2194,7 @@ static void empty_state(cui_ctx *ui) {
     cui_column(ui, .width = CUI_FILL, .height = CUI_FILL, .align = CUI_ALIGN_CENTER, .justify = CUI_JUSTIFY_CENTER, .gap = 14) {
         if (!M.nprojects) {
             if (kit_empty(ui, TR(chat_add_project), CUI_ICON_FOLDER_OPEN, TR(chat_add_project_desc), TR(chat_add_project_action)))
-                ui_add_project_at(cui_last_rect(ui));
+                ui_add_project();
             continue;
         }
         kit_empty(ui, TR(chat_start), CUI_ICON_MESSAGE_SQUARE, TR(chat_start_desc), NULL);

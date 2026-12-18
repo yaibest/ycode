@@ -31,29 +31,26 @@ static struct {
 
 void ui_env_open_list(void) { V.list = true; }
 
-/* ---- a remote environment's folders (RK_BROWSE): "Add a project folder" there, floating by what opened it ---- */
-#define BROWSE_POP "env-browse"
+/* ---- a remote environment's folders (RK_BROWSE): "Add a project folder" there, a window over the window ---- */
 #define BROWSE_ROW 30.0f   /* (CUI's file browser's rows) */
 static struct {
-    bool open, opening, hidden;
+    bool open, hidden;
     char path[4096];       /* the folder shown ("" until its home is known) */
     char home[4096];       /* that machine's home, as RK_BROWSE "" resolved it (listed under that key) */
-    cui_rect at;           /* what opened it (w 0: the top of the window) */
     /* the lister's: what it answered last, to tell a reload (F5) from a new folder or the hidden ones shown */
     char listed[4096];
     bool listed_hidden, reloading;
     int count, more;       /* folders it gave; past YC_BROWSE_MAX, how many more */
 } B;
 
-void ui_env_open_browse(cui_rect at) {   /* (its home first) */
-    B.open = B.opening = true;
+void ui_env_open_browse(void) {   /* (its home first) */
+    B.open = true;
     B.path[0] = B.home[0] = B.listed[0] = 0;
     B.hidden = B.reloading = false;
     B.count = B.more = 0;
-    B.at = at;
 }
 void ui_env_browse_test(const char *path, bool open) {   /* self test */
-    if (open && !B.open) ui_env_open_browse((cui_rect){ 0 });
+    if (open && !B.open) ui_env_open_browse();
     B.open = open;
     if (!open) return;
     yc_snprintf(B.path, sizeof B.path, "%s", path ? path : "");
@@ -101,25 +98,9 @@ static int browse_list(void *user, const char *path, cui_file_entry *out, int ca
     return n;
 }
 
-static void browse_popover(cui_ctx *ui) {
-    cui_vec2 vp = cui_viewport_size(ui);
-    cui_rect at = B.at;
-    if (at.w <= 0) at = (cui_rect){ vp.x / 2 - 1, 44, 2, 1 };   /* the command palette, the keys: under the title bar, centered */
-    float below = vp.y - (at.y + at.h) - 12, above = at.y - 12, right = vp.x - (at.x + at.w) - 12;
-    bool side = B.at.w > 0 && below < 320 && above < 320 && right >= 480;   /* (the Dock's rail at the left: beside it) */
-    cui_placement place = side ? CUI_PLACE_RIGHT_START : below >= above ? (B.at.w > 0 ? CUI_PLACE_BOTTOM_START : CUI_PLACE_BOTTOM)
-                                                                       : CUI_PLACE_TOP_START;
-    float room = side ? vp.y - at.y - 12 : below >= above ? below : above;
-    if (room < 200) room = 200;
-    float width = vp.x - 24 < 560 ? vp.x - 24 : 560;
-    /* the browser as tall as its folders (its bar 32, a gap 8, the column titles 31, the rows), within the room left
-     * by the title and the buttons */
-    int rows = B.count < 4 ? 4 : B.count;
-    float h = 32 + 8 + 31 + (float)rows * BROWSE_ROW + 2, most = room - 112;
-    if (most < 180) most = 180;
-    if (h > most) h = most;
-    if (B.opening) { cui_popover_open(ui, BROWSE_POP); B.opening = false; }
-    else if (!cui_popover_is_open(ui, BROWSE_POP)) { B.open = false; return; }   /* (a press elsewhere, Esc) */
+/* a window-level panel, as the settings window (kit_modal): one size whatever the folders, smaller in a small window,
+ * the browser filling it between the title and the buttons, its list scrolling */
+static void browse_window(cui_ctx *ui) {
     if (!B.path[0]) {   /* its home first: RK_BROWSE "" tells it */
         const ui_res *r = ui_res_use((yc_rkey){ RK_BROWSE, 0, 0, "" }, YC_PRIO_VISIBLE);
         const char *nl = r->blob ? memchr(r->blob, '\n', r->n) : NULL;
@@ -132,32 +113,36 @@ static void browse_popover(cui_ctx *ui) {
     char title[256];
     TRF(title, sizeof title, env_browse_title, TS("name", e ? e->name : "?"));
     bool shut = false;
-    kit_popover(ui, BROWSE_POP, .anchor = at, .placement = place, .width = width, .pad = 12, .gap = 10, .max_height = room) {
-        cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER) {
-            kit_text(ui, title, .medium = true, .nowrap = true, .fill = true);
-            kit_text(ui, TR(env_browse_hidden), .small = true, .tone = KIT_TONE_DIM, .nowrap = true);
-            if (kit_switch(ui, "hidden", B.hidden)) B.hidden = !B.hidden;
-        }
-        const char *chosen = NULL;
-        if (!B.path[0]) {   /* (no browser before a folder to show) */
-            const ui_res *r = ui_res_use((yc_rkey){ RK_BROWSE, 0, 0, "" }, YC_PRIO_VISIBLE);
-            if (r->state == RS_ERROR && !r->retrying) kit_alert(ui, TR(env_browse_failed), r->error ? yc_tr_core_rot(r->error) : NULL, KIT_TONE_ERROR);
-            else kit_skeleton(ui, "browse-wait", 6, BROWSE_ROW, 12, KIT_AT_ONCE(r->loading_since));
-        } else {
-            (void)ui_res_use((yc_rkey){ RK_BROWSE, 0, 0, browse_key(B.path) }, YC_PRIO_VISIBLE);   /* (kept subscribed: F5 asks again) */
-            cui_file_browser_result fr = kit_folder_browser(ui, "browse", B.path, sizeof B.path, .height = h, .list = browse_list,
-                                                            .hidden = B.hidden, .max_entries = YC_BROWSE_MAX);
-            chosen = fr.pending || fr.error ? NULL : fr.selected ? fr.selected : B.path;   /* a folder selected in it, else the one shown */
-        }
-        cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER) {
-            char m[64] = "";
-            if (B.more) TRF(m, sizeof m, env_browse_more, TN("n", B.more));
-            kit_text(ui, m, .small = true, .tone = KIT_TONE_DIM, .fill = true, .nowrap = true);
-            if (kit_button(ui, "cancel", TR(common_cancel), KIT_BUTTON_NEUTRAL, true)) shut = true;
-            if (kit_button(ui, "add", TR(env_browse_add), KIT_BUTTON_PRIMARY, chosen != NULL)) { ui_add_project_path(chosen); shut = true; }
+    kit_modal(ui, "env-browse", &B.open, .width = 720, .height = 540) {
+        cui_column(ui, .width = CUI_FILL, .height = CUI_FILL, .pad = 16, .gap = 12) {
+            cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER) {
+                kit_text(ui, title, .medium = true, .nowrap = true, .fill = true);
+                kit_text(ui, TR(env_browse_hidden), .small = true, .tone = KIT_TONE_DIM, .nowrap = true);
+                if (kit_switch(ui, "hidden", B.hidden)) B.hidden = !B.hidden;
+            }
+            const char *chosen = NULL;
+            if (!B.path[0]) {   /* (no browser before a folder to show) */
+                const ui_res *r = ui_res_use((yc_rkey){ RK_BROWSE, 0, 0, "" }, YC_PRIO_VISIBLE);
+                cui_column(ui, .width = CUI_FILL, .height = CUI_FILL) {
+                    if (r->state == RS_ERROR && !r->retrying) kit_alert(ui, TR(env_browse_failed), r->error ? yc_tr_core_rot(r->error) : NULL, KIT_TONE_ERROR);
+                    else kit_skeleton(ui, "browse-wait", 6, BROWSE_ROW, 12, KIT_AT_ONCE(r->loading_since));
+                }
+            } else {
+                (void)ui_res_use((yc_rkey){ RK_BROWSE, 0, 0, browse_key(B.path) }, YC_PRIO_VISIBLE);   /* (kept subscribed: F5 asks again) */
+                cui_file_browser_result fr = kit_folder_browser(ui, "browse", B.path, sizeof B.path, .fill = true, .list = browse_list,
+                                                                .hidden = B.hidden, .max_entries = YC_BROWSE_MAX);
+                chosen = fr.pending || fr.error ? NULL : fr.selected ? fr.selected : B.path;   /* a folder selected in it, else the one shown */
+            }
+            cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER) {
+                char m[64] = "";
+                if (B.more) TRF(m, sizeof m, env_browse_more, TN("n", B.more));
+                kit_text(ui, m, .small = true, .tone = KIT_TONE_DIM, .fill = true, .nowrap = true);
+                if (kit_button(ui, "cancel", TR(common_cancel), KIT_BUTTON_NEUTRAL, true)) shut = true;
+                if (kit_button(ui, "add", TR(env_browse_add), KIT_BUTTON_PRIMARY, chosen != NULL)) { ui_add_project_path(chosen); shut = true; }
+            }
         }
     }
-    if (shut) { cui_popover_close(ui, BROWSE_POP); B.open = false; }
+    if (shut) B.open = false;
 }
 void ui_env_connect_test(int how, bool open) {   /* self test: the dialog open on SSH (0) or direct (1), filled */
     ui_env_open_connect();
@@ -422,7 +407,7 @@ void ui_env_dialogs(cui_ctx *ui) {
     pending_platform_env();   /* (ui_env_frame: main.c's ui_env_frame_begin, before the view) */
     if (M.askpass_seq && M.env[0]) askpass_dialog(ui);
     if (B.open && !M.core.remote) B.open = false;   /* (the environment changed meanwhile) */
-    if (B.open) browse_popover(ui);
+    if (B.open) browse_window(ui);
     if (V.list) list_dialog(ui);
     if (V.connect) connect_dialog(ui);
     if (M.env[0]) failed_dialog(ui);

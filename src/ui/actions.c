@@ -209,10 +209,8 @@ void ui_add_project_path(const char *path) {
     D.trust_open = true;
 }
 
-void ui_add_project(void) { ui_add_project_at((cui_rect){ 0 }); }
-
-void ui_add_project_at(cui_rect from) {
-    if (M.core.remote) { ui_env_open_browse(from); return; }   /* batch 9: that machine's folders, through its core (RK_BROWSE) */
+void ui_add_project(void) {
+    if (M.core.remote) { ui_env_open_browse(); return; }   /* batch 9: that machine's folders, through its core (RK_BROWSE) */
     char path[4096];
     if (!cui_app_file_dialog(NULL, &(cui_file_dialog_opts){ .kind = CUI_FILE_FOLDER, .title = TR(dialog_add_project) }, path, sizeof path)) return;
     for (int i = 0; i < M.nprojects; i++)   /* a project already: it, at once (no trust asked again, no "already" toast) */

@@ -579,7 +579,7 @@ static void folder_browser_waiting(cui_ctx *ui, void *user, double since, bool f
 }
 
 cui_file_browser_result kit_folder_browser_ex(cui_ctx *ui, const char *id, char *path, size_t cap, const kit_folder_browser_opts *o) {
-    return cui_file_browser(ui, id, path, cap, .height = CUI_PX(o->height > 0 ? o->height : 300), .folders_only = true, .names_only = true,
+    return cui_file_browser(ui, id, path, cap, .height = o->fill ? CUI_FILL : CUI_PX(o->height > 0 ? o->height : 300), .folders_only = true, .names_only = true,
                             .no_places = true, .hidden = o->hidden, .list = o->list, .list_user = o->list_user, .max_entries = o->max_entries,
                             .waiting = folder_browser_waiting);
 }

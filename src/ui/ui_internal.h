@@ -280,7 +280,7 @@ const char *ui_platform_field(cui_ctx *ui, const char *id, char *buf, size_t cap
 bool ui_platform_official(const char **name);    /* the build ships one (its name) */
 void ui_platform_test_lookup(const char *id, const char *addr);   /* (self test) an address typed into that field, looked up */
 void ui_env_browse_test(const char *path, bool open);   /* self test: the browser at that folder */
-void ui_env_open_browse(cui_rect from);          /* batch 9: a remote environment's folders, to add one as a project, floating by `from` (w 0: the window's top) */
+void ui_env_open_browse(void);                   /* batch 9: a remote environment's folders, to add one as a project (a window over the window) */
 int ui_env_browse_listed(void);                   /* self test: the folders it lists now (-1 not open) */
 int ui_login_callback_port(const char *url);    /* batch 9: a sign-in's way back to localhost: its port (0 none) */
 void ui_open_url(const char *url);               /* batch 9: a link followed; a remote machine's localhost said, not opened */
@@ -412,7 +412,6 @@ void ui_provider_test_save(void);
 void ui_agent_auth(const char *agent, int op, const char *arg, const char *key);   /* CMD_AGENT_AUTH (the Accounts page) */
 void ui_fetch_provider_models(int64_t seq, const char *url, const char *key, const char *agent, const char *models_url);   /* CMD_PROVIDER_MODELS */
 void ui_add_project(void);                       /* folder picker, then the trust dialog */
-void ui_add_project_at(cui_rect from);           /* the same from a button (cui_last_rect): a remote one's folders float by it */
 void ui_new_thread(int64_t project, bool worktree);   /* the project's draft, shown: made when its first message is sent */
 void ui_new_thread_in(int64_t project, const char *worktree_path);   /* the draft, in a worktree there already (NULL the folder) */
 void ui_show_draft(int64_t project);
