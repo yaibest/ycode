@@ -298,3 +298,8 @@ mobile-translation = 翻译
 mobile-translate-send = 发送前翻译我的消息
 mobile-translate-send-desc = 你发的话先译成英文再给 agent，会话里两份都留着。这是电脑上的设置，桌面上也是它。
 mobile-translate-into = 回复译成{ $lang }
+
+## Android：长按选中的会话（上下文操作栏）
+mobile-selected = 已选 { $n } 个
+mobile-select = 选择
+mobile-clear = 清除

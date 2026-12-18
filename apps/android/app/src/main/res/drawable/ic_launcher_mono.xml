@@ -1,0 +1,13 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="512" android:viewportHeight="512">
+    <!-- (the iOS icon's transforms, then shrunk to the adaptive icon's safe zone round the middle) -->
+    <group android:pivotX="256" android:pivotY="256" android:scaleX="0.66" android:scaleY="0.66">
+        <group android:translateX="36" android:translateY="36" android:scaleX="1.072" android:scaleY="1.072">
+            <group android:translateY="12" android:scaleX="1.373333" android:scaleY="1.373333">
+            <path android:pathData="M91,82L148,139L215,72H245L106,211H76L133,154L76,97Z" android:fillColor="#FFFFFFFF" />
+            <path android:pathData="M73,125L105,157L73,189L58,174L75,157L58,140Z" android:fillColor="#FFFFFFFF" />
+            <path android:pathData="M165,191H224V211H165Z" android:fillColor="#FFFFFFFF" />
+            </group>
+        </group>
+    </group>
+</vector>

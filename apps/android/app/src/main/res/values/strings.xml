@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The few texts the system shows itself (the launcher, the shortcut). Everything in the app is from strings.json
+     (tools/gen-mobile-strings.py, the same .ftl files as the window's). -->
+<resources>
+    <string name="app_name" translatable="false">YCode</string>
+    <string name="shortcut_new">New thread</string>
+</resources>
