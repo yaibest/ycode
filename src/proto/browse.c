@@ -31,6 +31,14 @@ void yc_browse_parse(const char *blob, size_t n, const yc_browse_sink *sink, voi
             if (sink->more) sink->more(u, (int)v);
             continue;
         }
+        if (len > 2 && l[0] == 'f' && l[1] == '\t') {   /* f \t modified \t bytes \t name */
+            int64_t when = 0, bytes = 0;
+            size_t a = lead_number(l + 2, len - 2, &when);
+            size_t b = a ? lead_number(l + 2 + a, len - 2 - a, &bytes) : 0;
+            size_t at = 2 + a + b;
+            if (a && b && at < len && sink->file) sink->file(u, l + at, len - at, when, (uint64_t)bytes, hidden);
+            continue;
+        }
         if (len > 4 && l[0] == 'p' && l[1] == '\t' && l[3] == '\t') {   /* p \t kind \t path \t name */
             const char *path = l + 4, *le = l + len;
             const char *tab = memchr(path, '\t', (size_t)(le - path));
@@ -53,6 +61,15 @@ void yc_browse_put_folder(yc_buf *b, const char *name, int64_t modified, bool wi
         yc_snprintf(t, sizeof t, "%lld\t", (long long)(modified > 0 ? modified : 0));
         yc_buf_puts(b, t);
     }
+    yc_buf_puts(b, name);
+    yc_buf_append(b, "\n", 1);
+}
+
+void yc_browse_put_file(yc_buf *b, const char *name, int64_t modified, uint64_t bytes) {
+    if (!name || !*name || strchr(name, '\n')) return;
+    char t[64];
+    yc_snprintf(t, sizeof t, "f\t%lld\t%llu\t", (long long)(modified > 0 ? modified : 0), (unsigned long long)(bytes < 999999999999999999ull ? bytes : 999999999999999999ull));
+    yc_buf_puts(b, t);
     yc_buf_puts(b, name);
     yc_buf_append(b, "\n", 1);
 }

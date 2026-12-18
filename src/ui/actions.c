@@ -1,6 +1,7 @@
 /* User actions: each one becomes a CMD_* message to the core, sometimes after
  * a confirmation dialog. The dialogs live here with the actions that open them. */
 #include "proto/link.h"
+#include "ui/env.h"
 #include "ui/term/term.h"
 #include "client/res.h"
 #include "ui/ui_internal.h"
@@ -209,15 +210,14 @@ void ui_add_project_path(const char *path) {
     D.trust_open = true;
 }
 
-void ui_add_project(void) {
-    if (M.core.remote) { ui_env_open_browse(); return; }   /* batch 9: that machine's folders, through its core (RK_BROWSE) */
-    char path[4096];
-    if (!cui_app_file_dialog(NULL, &(cui_file_dialog_opts){ .kind = CUI_FILE_FOLDER, .title = TR(dialog_add_project) }, path, sizeof path)) return;
-    for (int i = 0; i < M.nprojects; i++)   /* a project already: it, at once (no trust asked again, no "already" toast) */
-        if (!M.projects[i].bot && M.projects[i].path && same_folder(M.projects[i].path, path)) { ui_open_project(M.projects[i].id); return; }
-    yc_snprintf(D.trust_path, sizeof D.trust_path, "%s", path);
-    yc_replace(&D.trust_import.file, NULL);   /* only the folder */
-    D.trust_open = true;
+static void project_picked(const char *path, int64_t a, int64_t b) { (void)a; (void)b; ui_add_project_path(path); }
+
+void ui_add_project(void) {   /* a remote environment: that machine's folders, through its core (batch 9; ui_pick) */
+    char title[256];
+    const struct ui_env *e = ui_env_now();
+    if (M.core.remote) TRF(title, sizeof title, env_browse_title, TS("name", e ? e->name : "?"));
+    else yc_snprintf(title, sizeof title, "%s", TR(dialog_add_project));
+    ui_pick(&(ui_pick_opts){ .kind = UI_PICK_FOLDER, .title = title, .action = TR(env_browse_add) }, project_picked);
 }
 
 /* "New thread": the project's draft, shown (A: its tab; C: the page). Nothing is made until its first
@@ -886,6 +886,8 @@ void ui_review_fix(ui_thread *t) {
 
 /* F9: the conversation as Markdown, where the save dialog says (the core writes it, its items read first if they are
  * not in memory); the file's name from its title */
+static void export_picked(const char *path, int64_t thread, int64_t b) { (void)b; ui_cmd(CMD_EXPORT_THREAD, 0, thread, path, NULL, 0, 0); }   /* (the core writes it) */
+
 void ui_export_thread(ui_thread *t) {
     if (!t || t->id <= 0) return;
     char name[96];
@@ -893,7 +895,7 @@ void ui_export_thread(ui_thread *t) {
     for (char *c = name; *c; c++) if (*c == '/' || *c == '\\' || *c == ':' || *c == '*' || *c == '?' || *c == '"' || *c == '<' || *c == '>' || *c == '|') *c = '-';
     char def[112], path[4096];
     yc_snprintf(def, sizeof def, "%s.md", name);
-    if (!cui_app_file_dialog(NULL, &(cui_file_dialog_opts){ .kind = CUI_FILE_SAVE, .title = TR(cmd_export), .filter_name = "Markdown",
-                                                             .filter = "md", .default_name = def }, path, sizeof path)) return;
-    ui_cmd(CMD_EXPORT_THREAD, 0, t->id, path, NULL, 0, 0);
+    (void)path;
+    ui_pick(&(ui_pick_opts){ .kind = UI_PICK_SAVE, .title = TR(cmd_export), .filter_name = "Markdown", .filter = "md", .name = def, .a = t->id },
+            export_picked);
 }

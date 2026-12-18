@@ -2842,6 +2842,11 @@ else
         then echo "ok    remote: one approval answered from two clients: the first counts, the other told"
         else echo "FAIL  remote: two clients answering one approval"; tail -3 <<<"$out$out2"; keep_out $LINENO; fail=1; fi
     else echo "skip  remote: ycoded not built"; fi
+    # YCode's own file picker (PREF_FILE_PICKER; views/filepick.c): open, a save onto a file there asked first, a new name, a
+    # folder, over this computer's core (RK_BROWSE n 2). Shots filepick-*
+    fresh
+    run "file picker: YCode's own (open, save and replace, folder)" YCODE_WINDOW=900x700 YCODE_SELFTEST_FILEPICK=1
+    grep -q "selftest: filepick open=1 replace=1 save=1 folder=1 files=[1-9]" <<<"$LAST" || { echo "FAIL  file picker"; grep "filepick" <<<"$LAST" | head -3; fail=1; }
     # the window switching environments (remote.md "单窗口，窗口内切换环境"; plan 09 step 1): a fake ssh runs the bridge on a
     # data folder of its own with a project there; switched to, back to this computer and to it again: each one's tabs
     # restored, the file shown is that machine's, this computer's settings the same in both. Shots envswitch-*

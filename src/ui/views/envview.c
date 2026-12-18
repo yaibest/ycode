@@ -3,7 +3,6 @@
  * remote…": a name and ssh's target, as the person's ssh config knows it), and a remote one that cannot be reached:
  * the step's own words, back to this computer at once, or try again. The connecting strip is view.c's link banner. */
 #include "base/util.h"
-#include "proto/browse.h"
 #include "proto/link.h"
 #include "ui/env.h"
 #include "ui/link_ssh.h"
@@ -32,160 +31,6 @@ static struct {
 
 void ui_env_open_list(void) { V.list = true; }
 
-/* ---- a remote environment's folders (RK_BROWSE): "Add a project folder" there, a window over the window ---- */
-#define BROWSE_ROW 30.0f   /* (CUI's file browser's rows) */
-#define BROWSE_KEY(p) ((yc_rkey){ RK_BROWSE, 0, 1, (p) })   /* n 1: with the modified times, the home with the places */
-typedef struct { int kind; char path[1024], name[256]; } browse_place;
-static struct {
-    bool open, hidden;
-    char path[4096];       /* the folder shown ("" until its home is known) */
-    char home[4096];       /* that machine's home, as RK_BROWSE "" resolved it (listed under that key) */
-    browse_place places[YC_BROWSE_PLACES];   /* that machine's, from the home's answer (copies: the answer may go) */
-    int nplaces;
-    /* the lister's: what it answered last, to tell a reload (F5) from a new folder or the hidden ones shown */
-    char listed[4096];
-    bool listed_hidden, reloading;
-    int count, more;       /* folders it gave; past YC_BROWSE_MAX, how many more */
-} B;
-
-void ui_env_open_browse(void) {   /* (its home first) */
-    B.open = true;
-    B.path[0] = B.home[0] = B.listed[0] = 0;
-    B.hidden = B.reloading = false;
-    B.count = B.more = B.nplaces = 0;
-}
-void ui_env_browse_test(const char *path, bool open) {   /* self test */
-    if (open && !B.open) ui_env_open_browse();
-    B.open = open;
-    if (!open) return;
-    yc_snprintf(B.path, sizeof B.path, "%s", path ? path : "");
-}
-int ui_env_browse_listed(void) { return B.open ? B.count : -1; }    /* self test: folders listed */
-int ui_env_browse_places(void) { return B.open ? B.nplaces : -1; }  /* self test: that machine's places */
-
-/* the key a folder is listed under: its home's is "" (the first answer, the one that told the home) */
-static const char *browse_key(const char *path) { return B.home[0] && !strcmp(path, B.home) ? "" : path; }
-
-/* the answer's lines (proto/browse.h) into CUI's entries */
-typedef struct { cui_file_entry *out; int cap, n, more; char *names; size_t names_cap, used; bool hidden; } browse_fill;
-static void fill_folder(void *u, const char *name, size_t len, int64_t modified, bool hidden) {
-    browse_fill *f = u;
-    if (hidden && !f->hidden) return;
-    if (f->n >= f->cap || f->used + len + 1 > f->names_cap) { f->more++; return; }   /* (counted, not shown) */
-    memcpy(f->names + f->used, name, len);
-    f->names[f->used + len] = 0;
-    f->out[f->n++] = (cui_file_entry){ f->names + f->used, true, 0, modified };
-    f->used += len + 1;
-}
-static void fill_more(void *u, int n) { ((browse_fill *)u)->more += n > 0 ? n : 0; }
-
-static void home_dir(void *u, const char *path, size_t n) { (void)u; yc_snprintf(B.home, sizeof B.home, "%.*s", (int)yc_utf8_cut(path, n, sizeof B.home - 1), path); }
-static void home_place(void *u, int kind, const char *path, size_t pn, const char *name, size_t nn) {
-    (void)u;
-    if (B.nplaces >= YC_BROWSE_PLACES || pn >= sizeof B.places[0].path) return;   /* (a path too long to go to: left out) */
-    browse_place *p = &B.places[B.nplaces++];
-    p->kind = kind;
-    yc_snprintf(p->path, sizeof p->path, "%.*s", (int)pn, path);
-    yc_snprintf(p->name, sizeof p->name, "%.*s", (int)yc_utf8_cut(name, nn, sizeof p->name - 1), name);
-}
-
-/* cui_file_list_fn over RK_BROWSE. Not here yet: CUI_FILE_LIST_PENDING (asked again next frame) */
-static int browse_list(void *user, const char *path, cui_file_entry *out, int cap, char *names, size_t names_cap, bool hidden) {
-    (void)user;
-    yc_rkey key = BROWSE_KEY(browse_key(path));
-    bool again = !B.reloading && !strcmp(B.listed, path) && B.listed_hidden == hidden;   /* asked for what it has: F5 */
-    if (again) { ui_res_refresh(key); B.reloading = true; }
-    const ui_res *r = ui_res_use(key, YC_PRIO_VISIBLE);
-    if (r->state == RS_ERROR && !r->retrying) { B.reloading = false; return -1; }
-    if (!r->blob || r->refreshing || r->state == RS_ERROR) return CUI_FILE_LIST_PENDING;   /* (a passing error: tried again) */
-    B.reloading = false;
-    browse_fill f = { out, cap, 0, 0, names, names_cap, 0, hidden };
-    yc_browse_parse(r->blob, r->n, &(yc_browse_sink){ .folder = fill_folder, .more = fill_more }, &f);
-    yc_snprintf(B.listed, sizeof B.listed, "%s", path);
-    B.listed_hidden = hidden;
-    B.count = f.n;
-    B.more = f.more;
-    return f.n;
-}
-
-/* the sidebar: that machine's places, named in the interface language ("C:\\" as "Local disk (C:)"), this frame */
-static int browse_sidebar(cui_file_place *out, char (*labels)[300]) {
-    bool volumes = false;
-    for (int i = 0; i < B.nplaces; i++) {
-        const browse_place *p = &B.places[i];
-        const char *icon = CUI_ICON_FOLDER, *label = NULL;
-        bool vol = false;
-        switch (p->kind) {
-        case YC_PLACE_HOME: icon = CUI_ICON_HOUSE; label = TR(files_place_home); break;
-        case YC_PLACE_DESKTOP: label = TR(files_place_desktop); break;
-        case YC_PLACE_DOCUMENTS: label = TR(files_place_documents); break;
-        case YC_PLACE_DOWNLOADS: icon = CUI_ICON_DOWNLOAD; label = TR(files_place_downloads); break;
-        case YC_PLACE_ROOT: icon = CUI_ICON_MONITOR; label = TR(files_place_root); vol = true; break;
-        default: icon = p->kind == YC_PLACE_NETWORK ? CUI_ICON_LINK : CUI_ICON_MONITOR; vol = true; break;
-        }
-        bool drive = vol && p->path[0] && p->path[1] == ':';   /* a drive letter: its name and the letter, "Data (D:)" */
-        if (drive) {
-            const char *what = p->name[0] ? p->name : p->kind == YC_PLACE_NETWORK ? TR(files_place_network)
-                              : p->kind == YC_PLACE_REMOVABLE ? TR(files_place_removable) : TR(files_place_disk);
-            yc_snprintf(labels[i], sizeof labels[i], "%s (%c:)", what, p->path[0]);
-            label = labels[i];
-        } else if (vol && p->kind != YC_PLACE_ROOT) label = p->name[0] ? p->name : NULL;   /* (NULL: the path's last part) */
-        out[i] = (cui_file_place){ p->path, label, icon, i == 0 ? TR(files_places) : vol && !volumes ? TR(files_volumes) : NULL };
-        if (vol) volumes = true;
-    }
-    return B.nplaces;
-}
-
-/* a window-level panel, as the settings window (kit_modal): one size whatever the folders, smaller in a small window,
- * the browser filling it between the title and the buttons, its list scrolling */
-static void browse_window(cui_ctx *ui) {
-    if (!B.home[0]) {   /* its home first: RK_BROWSE "" tells it, and that machine's places */
-        const ui_res *r = ui_res_use(BROWSE_KEY(""), YC_PRIO_VISIBLE);
-        if (r->blob && r->state != RS_ERROR) {
-            B.nplaces = 0;
-            yc_browse_parse(r->blob, r->n, &(yc_browse_sink){ .dir = home_dir, .place = home_place }, NULL);
-            if (B.home[0] && !B.path[0]) yc_snprintf(B.path, sizeof B.path, "%s", B.home);
-        }
-    }
-    const struct ui_env *e = ui_env_now();
-    char title[256];
-    TRF(title, sizeof title, env_browse_title, TS("name", e ? e->name : "?"));
-    bool shut = false;
-    kit_modal(ui, "env-browse", &B.open, .width = 720, .height = 540) {
-        cui_column(ui, .width = CUI_FILL, .height = CUI_FILL, .pad = 16, .gap = 12) {
-            cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER) {
-                kit_text(ui, title, .medium = true, .nowrap = true, .fill = true);
-                kit_text(ui, TR(env_browse_hidden), .small = true, .tone = KIT_TONE_DIM, .nowrap = true);
-                if (kit_switch(ui, "hidden", B.hidden)) B.hidden = !B.hidden;
-            }
-            const char *chosen = NULL;
-            if (!B.path[0]) {   /* (no browser before a folder to show) */
-                const ui_res *r = ui_res_use(BROWSE_KEY(""), YC_PRIO_VISIBLE);
-                cui_column(ui, .width = CUI_FILL, .height = CUI_FILL) {
-                    if (r->state == RS_ERROR && !r->retrying) kit_alert(ui, TR(env_browse_failed), r->error ? yc_tr_core_rot(r->error) : NULL, KIT_TONE_ERROR);
-                    else kit_skeleton(ui, "browse-wait", 6, BROWSE_ROW, 12, KIT_AT_ONCE(r->loading_since));
-                }
-            } else {
-                (void)ui_res_use(BROWSE_KEY(browse_key(B.path)), YC_PRIO_VISIBLE);   /* (kept subscribed: F5 asks again) */
-                cui_file_place places[YC_BROWSE_PLACES];
-                static char labels[YC_BROWSE_PLACES][300];   /* (this frame's: a drive's name and letter) */
-                int np = browse_sidebar(places, labels);
-                cui_file_browser_result fr = kit_folder_browser(ui, "browse", B.path, sizeof B.path, .fill = true, .list = browse_list,
-                                                                .hidden = B.hidden, .max_entries = YC_BROWSE_MAX, .dates = true,
-                                                                .places = places, .place_count = np);
-                chosen = fr.pending || fr.error ? NULL : fr.selected ? fr.selected : B.path;   /* a folder selected in it, else the one shown */
-            }
-            cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER) {
-                char m[64] = "";
-                if (B.more) TRF(m, sizeof m, env_browse_more, TN("n", B.more));
-                kit_text(ui, m, .small = true, .tone = KIT_TONE_DIM, .fill = true, .nowrap = true);
-                if (kit_button(ui, "cancel", TR(common_cancel), KIT_BUTTON_NEUTRAL, true)) shut = true;
-                if (kit_button(ui, "add", TR(env_browse_add), KIT_BUTTON_PRIMARY, chosen != NULL)) { ui_add_project_path(chosen); shut = true; }
-            }
-        }
-    }
-    if (shut) B.open = false;
-}
 void ui_env_connect_test(int how, bool open) {   /* self test: the dialog open on SSH (0) or direct (1), filled */
     ui_env_open_connect();
     V.connect = open;
@@ -448,8 +293,6 @@ static void pending_platform_env(void) {
 void ui_env_dialogs(cui_ctx *ui) {
     pending_platform_env();   /* (ui_env_frame: main.c's ui_env_frame_begin, before the view) */
     if (M.askpass_seq && M.env[0]) askpass_dialog(ui);
-    if (B.open && !M.core.remote) B.open = false;   /* (the environment changed meanwhile) */
-    if (B.open) browse_window(ui);
     if (V.list) list_dialog(ui);
     if (V.connect) connect_dialog(ui);
     if (M.env[0]) failed_dialog(ui);

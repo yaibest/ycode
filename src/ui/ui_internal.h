@@ -43,6 +43,7 @@
  *     importview.c  "Import sessions": Claude Code's and Codex's own sessions (RK_IMPORTS), made threads
  *     remoteview.c  batch 9: the settings page "Devices & remote": this computer as a host, the devices that came to it
  *     envview.c     batch 9: the environments: switching, connecting by SSH, one that cannot be reached
+ *     filepick.c    choosing a file or a folder: the system's dialog, or YCode's over RK_BROWSE (a remote environment's always)
  *     platfield.c   batch 9: the platform's field (an address looked up, a link, a config; the official one offered)
  *     history.c     a file's merge conflicts resolved; the recent commits and one's patch (F7)
  *     bots.c        bots: the dialog that makes one, its draft opened once its folder is there; its automations; the tray started
@@ -279,10 +280,6 @@ void ui_envs_test(const char *rename_id, const char *name, const char *remove_id
 const char *ui_platform_field(cui_ctx *ui, const char *id, char *buf, size_t cap, bool offer_official);
 bool ui_platform_official(const char **name);    /* the build ships one (its name) */
 void ui_platform_test_lookup(const char *id, const char *addr);   /* (self test) an address typed into that field, looked up */
-void ui_env_browse_test(const char *path, bool open);   /* self test: the browser at that folder */
-void ui_env_open_browse(void);                   /* batch 9: a remote environment's folders, to add one as a project (a window over the window) */
-int ui_env_browse_listed(void);                   /* self test: the folders it lists now (-1 not open) */
-int ui_env_browse_places(void);                   /* self test: that machine's places it shows (-1 not open) */
 int ui_login_callback_port(const char *url);    /* batch 9: a sign-in's way back to localhost: its port (0 none) */
 void ui_open_url(const char *url);               /* batch 9: a link followed; a remote machine's localhost said, not opened */
 void ui_add_project_path(const char *path);      /* actions.c: a folder chosen: its trust asked, then added */
@@ -412,6 +409,34 @@ void ui_agent_test_switch(const char *id);          /* its switch flipped */   /
 void ui_provider_test_save(void);
 void ui_agent_auth(const char *agent, int op, const char *arg, const char *key);   /* CMD_AGENT_AUTH (the Accounts page) */
 void ui_fetch_provider_models(int64_t seq, const char *url, const char *key, const char *agent, const char *models_url);   /* CMD_PROVIDER_MODELS */
+/* views/filepick.c: a file or a folder chosen, by the system's dialog or YCode's own (PREF_FILE_PICKER; a remote
+ * environment always YCode's, over its core: RK_BROWSE). done gets the path and a, b (the caller's), now (the system's)
+ * or a frame later (YCode's); not when cancelled. */
+enum { UI_PICK_OPEN, UI_PICK_SAVE, UI_PICK_FOLDER };
+typedef void (*ui_pick_fn)(const char *path, int64_t a, int64_t b);
+typedef struct ui_pick_opts {
+    int kind;                  /* UI_PICK_* */
+    const char *title;
+    const char *filter;        /* extensions, "png;jpg" (the system dialog's form); NULL all */
+    const char *filter_name;   /* "Images" */
+    const char *name;          /* SAVE: the name to start with */
+    const char *start;         /* the folder to start in; NULL its home */
+    const char *action;        /* the button's label; NULL "Open", "Save", "Choose" */
+    bool here;                 /* the file is this computer's (an attachment): on a remote environment the system's dialog */
+    int64_t a, b;
+} ui_pick_opts;
+void ui_pick(const ui_pick_opts *o, ui_pick_fn done);
+void ui_pick_frame(cui_ctx *ui);                  /* view.c, every frame: YCode's picker while it is open */
+bool ui_pick_open(void);
+void ui_pick_close(void);
+void ui_pick_test_path(const char *path);         /* self tests: the folder it shows */
+int ui_pick_test_listed(void);                    /* ... the entries it lists (-1 not open), the files of them, the places */
+int ui_pick_test_files(void);
+int ui_pick_test_places(void);
+bool ui_pick_test_replacing(void);                /* SAVE onto a file there: asked */
+void ui_pick_test_entry(const char *name);        /* as that entry double-clicked (next frame) */
+void ui_pick_test_confirm(void);                  /* as the button pressed (next frame) */
+void ui_pick_test_replace(void);                  /* as "Replace" pressed */
 void ui_add_project(void);                       /* folder picker, then the trust dialog */
 void ui_new_thread(int64_t project, bool worktree);   /* the project's draft, shown: made when its first message is sent */
 void ui_new_thread_in(int64_t project, const char *worktree_path);   /* the draft, in a worktree there already (NULL the folder) */

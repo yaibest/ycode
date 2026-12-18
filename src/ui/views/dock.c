@@ -191,16 +191,17 @@ void ui_dock_open(int64_t project) {
 /* a tile's menu (right click, the rail's and the bottom Dock's): a thread, its picture or name, removed from the list.
  * What was picked: nothing, an item, or one that opened a dialog (the bottom Dock stays while it is up) */
 enum { TILE_PICK_NONE, TILE_PICK_ITEM, TILE_PICK_DIALOG };
+/* the tile's picture chosen (ui_pick): the core reads it (CMD_PROJECT_ICON) */
+static void picture_picked(const char *path, int64_t project, int64_t b) { (void)b; ui_cmd(CMD_PROJECT_ICON, project, 0, path, NULL, 0, 0); }
+
 static int tile_menu(cui_ctx *ui, const ui_project *mp) {
     int picked = TILE_PICK_NONE;
     if (kit_menu_item(ui, TR(cmd_new_thread), .icon = CUI_ICON_PLUS)) { ui_new_thread(mp->id, false); picked = TILE_PICK_ITEM; }
     kit_menu_separator(ui);
     if (kit_menu_item(ui, TR(dock_label_set), .icon = CUI_ICON_PENCIL)) { ui_start_tile_label(mp->id); picked = TILE_PICK_DIALOG; }   /* 12-10: its name */
     if (kit_menu_item(ui, TR(dock_picture_choose), .icon = CUI_ICON_IMAGE)) {   /* D6: its picture */
-        char path[4096];
-        if (cui_app_file_dialog(NULL, &(cui_file_dialog_opts){ .kind = CUI_FILE_OPEN, .title = TR(dock_picture_choose),
-                                                               .filter_name = TR(dock_picture_kinds), .filter = "png;jpg;jpeg;gif;bmp;webp" }, path, sizeof path))
-            ui_cmd(CMD_PROJECT_ICON, mp->id, 0, path, NULL, 0, 0);
+        ui_pick(&(ui_pick_opts){ .kind = UI_PICK_OPEN, .title = TR(dock_picture_choose), .filter_name = TR(dock_picture_kinds),
+                                 .filter = "png;jpg;jpeg;gif;bmp;webp", .a = mp->id }, picture_picked);
         picked = TILE_PICK_ITEM;
     }
     if (kit_menu_item(ui, TR(dock_picture_initials), .icon = CUI_ICON_TYPE)) { ui_cmd(CMD_PROJECT_ICON, mp->id, 0, "-", NULL, 0, 0); picked = TILE_PICK_ITEM; }

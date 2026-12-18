@@ -367,6 +367,10 @@ static bool asked_window_clamped(cui_ctx *ui) {   /* the size YCODE_WINDOW asked
 
 static int bench_cmp(const void *x, const void *y) { int a = *(const int *)x, b = *(const int *)y; return a < b ? -1 : a > b; }   /* (NPFBENCH) */
 
+/* FILEPICK: the path a picker hands over */
+static char selftest_pick_got[4096];
+static void selftest_pick_take(const char *path, int64_t a, int64_t b) { (void)a; (void)b; yc_snprintf(selftest_pick_got, sizeof selftest_pick_got, "%s", path); }
+
 void selftest_frame(cui_ctx *ui, cui_app *app) {
     if (!selftest_enabled()) return;
     if (ui_scene_enabled()) { ui_scene_frame(ui, app); return; }   /* the website's scenes instead of the steps */
@@ -653,6 +657,63 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
         else if (ph == 2 && !S.shot_pending) { ph = 999; next(51); }
         if (ph != 999) return;
     }
+    if (getenv("YCODE_SELFTEST_FILEPICK") && S.step >= 1) {   /* YCode's own file picker (PREF_FILE_PICKER): open, a save onto a
+                                                                * file there (asked first), a new name, a folder; only the paths
+                                                                * taken, nothing written. Shots filepick-* */
+        static int ph, open_ok, replace_ok, save_ok, folder_ok, files, places;
+        static double at;
+        static ui_pick_fn take;
+        const char *proj = getenv("YCODE_SELFTEST");
+        if (!at) at = yc_now();
+        if (!take) take = selftest_pick_take;
+        #define ENDS(s, t) (strlen(s) >= strlen(t) && !strcmp((s) + strlen(s) - strlen(t), (t)))
+        if (ph == 0 && yc_now() - at > 1.0) {
+            ui_pref_set(PREF_FILE_PICKER, 1);
+            selftest_pick_got[0] = 0;
+            ui_pick(&(ui_pick_opts){ .kind = UI_PICK_OPEN, .title = "Open", .start = proj }, take);
+            ph = 1; at = yc_now();
+        } else if (ph == 1 && ((ui_pick_test_files() > 0 && ui_pick_test_places() > 0) || yc_now() - at > 10)) {
+            files = ui_pick_test_files(); places = ui_pick_test_places();
+            if (yc_now() - at < 0.6) return;   /* (its rows drawn) */
+            shot("filepick-open"); ph = 2;
+        } else if (ph == 2 && !S.shot_pending) { ui_pick_test_entry("README.md"); ph = 3; at = yc_now(); }
+        else if (ph == 3 && (!ui_pick_open() || yc_now() - at > 5)) {
+            open_ok = !ui_pick_open() && ENDS(selftest_pick_got, "/README.md");
+            ui_pick(&(ui_pick_opts){ .kind = UI_PICK_SAVE, .title = "Save", .name = "README.md", .start = proj }, take);
+            ph = 4; at = yc_now();
+        } else if (ph == 4 && (ui_pick_test_listed() > 0 || yc_now() - at > 10)) { ui_pick_test_confirm(); ph = 5; at = yc_now(); }
+        else if (ph == 5 && (ui_pick_test_replacing() || yc_now() - at > 5)) {
+            if (yc_now() - at < 0.4) return;
+            replace_ok = ui_pick_test_replacing();
+            shot("filepick-replace"); ph = 6;
+        } else if (ph == 6 && !S.shot_pending) { selftest_pick_got[0] = 0; ui_pick_test_replace(); ph = 7; at = yc_now(); }
+        else if (ph == 7 && (!ui_pick_open() || yc_now() - at > 5)) {
+            replace_ok = replace_ok && ENDS(selftest_pick_got, "/README.md");
+            selftest_pick_got[0] = 0;
+            ui_pick(&(ui_pick_opts){ .kind = UI_PICK_SAVE, .title = "Save", .name = "notes-new.md", .start = proj }, take);
+            ph = 8; at = yc_now();
+        } else if (ph == 8 && (ui_pick_test_listed() > 0 || yc_now() - at > 10)) { ui_pick_test_confirm(); ph = 9; at = yc_now(); }
+        else if (ph == 9 && (!ui_pick_open() || yc_now() - at > 5)) {
+            save_ok = !ui_pick_open() && ENDS(selftest_pick_got, "/notes-new.md");
+            ui_pick_close();
+            selftest_pick_got[0] = 0;
+            ui_pick(&(ui_pick_opts){ .kind = UI_PICK_FOLDER, .title = "Folder", .start = proj }, take);
+            ph = 10; at = yc_now();
+        } else if (ph == 10 && (ui_pick_test_listed() > 0 || yc_now() - at > 10)) {
+            if (yc_now() - at < 0.6) return;
+            shot("filepick-folder"); ph = 11;
+        } else if (ph == 11 && !S.shot_pending) { ui_pick_test_confirm(); ph = 12; at = yc_now(); }
+        else if (ph == 12 && (!ui_pick_open() || yc_now() - at > 5)) {
+            folder_ok = !ui_pick_open() && proj && !strcmp(selftest_pick_got, proj);
+            ui_pick_close();
+            ui_pref_set(PREF_FILE_PICKER, 0);
+            fprintf(stderr, "selftest: filepick open=%d replace=%d save=%d folder=%d files=%d places=%d\n", open_ok, replace_ok, save_ok, folder_ok, files, places);
+            ph = 999;
+            next(open_ok && replace_ok && save_ok && folder_ok && files > 0 && places > 0 ? 51 : 99);
+        }
+        #undef ENDS
+        if (ph != 999) return;
+    }
     if (getenv("YCODE_SELFTEST_NPFBENCH") && S.step >= 1) {
         /* the remote's throughput and its latency under load, through a platform (manual: docs/testing.md "libnpf 的基准"):
          * paired by the link YCODE_SELFTEST_NPFBENCH (its config YCODE_SELFTEST_PLATFORM), then idle 6 s, a download (the
@@ -820,18 +881,18 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             const char *slash = strrchr(M.projects[0].path, '/');
             char parent[1024];
             yc_snprintf(parent, sizeof parent, "%.*s", slash ? (int)(slash - M.projects[0].path) : 0, M.projects[0].path);
-            ui_env_browse_test(parent, true);
+            ui_pick_test_path(parent);
             phase = 21; at = yc_now();
         } else if (phase == 21) {
-            int listed = ui_env_browse_listed();   /* the floating browser: that machine's folders (RK_BROWSE) through its lister */
+            int listed = ui_pick_test_listed();   /* the floating browser: that machine's folders (RK_BROWSE) through its lister */
             if ((listed <= 0 && yc_now() - at < 10) || yc_now() - at < 1.2) return;
-            int places = ui_env_browse_places();   /* that machine's own (RK_BROWSE n 1: its home, its volumes), at the side */
+            int places = ui_pick_test_places();   /* that machine's own (RK_BROWSE n 1: its home, its volumes), at the side */
             fprintf(stderr, "selftest: envswitch browse listed=%d places=%d\n", listed, places);
             if (listed <= 0 || places <= 0) { shot("envswitch-fail"); next(99); return; }
             shot("envswitch-browse");
             phase = 22;
         } else if (phase == 22 && !S.shot_pending) {
-            ui_env_browse_test(NULL, false);
+            ui_pick_close();
             ui_tab_open_file(M.projects[0].root, "REMOTE.md", false);
             phase = 3; at = yc_now();
         } else if (phase == 3 && yc_now() - at > 1.5) {

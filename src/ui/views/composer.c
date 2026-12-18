@@ -60,6 +60,12 @@ static void attach(ui_thread *t, const char *path) {
 }
 
 /* a message's files back in the composer (edit it again): a picture's label is its placeholder, in the text already */
+/* a file chosen to attach (ui_pick): its thread, or its project's draft, as it is now */
+static void attach_picked(const char *path, int64_t thread, int64_t draft_project) {
+    ui_thread *t = draft_project ? model_draft(draft_project, false) : model_thread(thread);
+    if (t) attach(t, path);
+}
+
 void ui_composer_attach_json(ui_thread *t, const char *files_json) {
     yyjson_doc *d = files_json ? yyjson_read(files_json, strlen(files_json), 0) : NULL;
     size_t i, n;
@@ -1779,8 +1785,7 @@ void ui_composer(cui_ctx *ui, ui_thread *t) {
         t->caret_end = true;
     } else if (ev & CUI_COMPOSER_PASTE) paste(t);
     if (ev & CUI_COMPOSER_ATTACH) {
-        char path[4096];
-        if (cui_app_file_dialog(NULL, &(cui_file_dialog_opts){ .kind = CUI_FILE_OPEN, .title = TR(composer_attach) }
-, path, sizeof path)) attach(t, path);
+        ui_pick(&(ui_pick_opts){ .kind = UI_PICK_OPEN, .title = TR(composer_attach), .here = true, .a = t->id, .b = t->is_draft ? t->project : 0 },
+                attach_picked);
     }
 }

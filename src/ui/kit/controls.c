@@ -571,15 +571,17 @@ void kit_breadcrumb(cui_ctx *ui, const char *first, const char *second) {
     cui_canvas(ui, "kit-crumb", CUI_FILL, CUI_PX(CONTROL_H), paint_crumb, &c, sizeof c);
 }
 
-/* the folder browser's list while its lister has not answered: skeleton rows (at once on the first folder; past
+/* the file browser's list while its lister has not answered: skeleton rows (at once on the first folder; past
  * 150 ms on a later one, CUI holding the rows it had until then) */
 static void folder_browser_waiting(cui_ctx *ui, void *user, double since, bool first) {
     (void)user;
     kit_skeleton(ui, "fb-wait", 6, 30, 12, first ? KIT_AT_ONCE(since) : since);
 }
 
-cui_file_browser_result kit_folder_browser_ex(cui_ctx *ui, const char *id, char *path, size_t cap, const kit_folder_browser_opts *o) {
-    return cui_file_browser(ui, id, path, cap, .height = o->fill ? CUI_FILL : CUI_PX(o->height > 0 ? o->height : 300), .folders_only = true, .names_only = !o->dates, .no_size = true,
-                            .no_places = !o->places || o->place_count <= 0, .place_list = o->places, .place_list_count = o->place_count, .hidden = o->hidden, .list = o->list, .list_user = o->list_user, .max_entries = o->max_entries,
+cui_file_browser_result kit_file_browser_ex(cui_ctx *ui, const char *id, char *path, size_t cap, const kit_file_browser_opts *o) {
+    return cui_file_browser(ui, id, path, cap, .height = o->fill ? CUI_FILL : CUI_PX(o->height > 0 ? o->height : 300), .folders_only = o->folders_only,
+                            .filter = o->filter, .names_only = !o->dates && o->folders_only, .no_size = o->folders_only,
+                            .no_places = !o->places || o->place_count <= 0, .place_list = o->places, .place_list_count = o->place_count,
+                            .hidden = o->hidden, .list = o->list, .list_user = o->list_user, .max_entries = o->max_entries,
                             .waiting = folder_browser_waiting);
 }

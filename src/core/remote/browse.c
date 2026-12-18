@@ -59,26 +59,41 @@ char *yc_res_browse(const char *root, yc_rkey key, const char *extra, size_t *n,
     uv_fs_t req;
     int rc = uv_fs_scandir(NULL, &req, dir, 0, NULL);
     if (rc < 0) { uv_fs_req_cleanup(&req); *err = yc_strdup(uv_strerror(rc)); free(dir); return NULL; }
-    bool detail = key.n == 1;   /* each one's modified time; asked for the home, the places too */
-    folder *names = malloc(sizeof *names * YC_BROWSE_MAX);
+    bool detail = key.n == 1 || key.n == 2;   /* each one's modified time; asked for the home, the places too */
+    bool files = key.n == 2;                  /* a file picker's: the files too, with their sizes */
+    folder *names = malloc(sizeof *names * YC_BROWSE_MAX * (files ? 2 : 1));   /* folders, then (files) the files */
     if (!names) abort();
-    int k = 0, more = 0;
+    folder *fnames = files ? names + YC_BROWSE_MAX : NULL;
+    uint64_t *fbytes = files ? malloc(sizeof *fbytes * YC_BROWSE_MAX) : NULL;
+    if (files && !fbytes) abort();
+    int k = 0, nf = 0, more = 0;   /* (YC_BROWSE_MAX folders and as many files; past them counted) */
     uv_dirent_t e;
     while (uv_fs_scandir_next(&req, &e) != UV_EOF) {
-        bool d = e.type == UV_DIRENT_DIR;
+        bool d = e.type == UV_DIRENT_DIR, f = e.type == UV_DIRENT_FILE;
         int64_t modified = 0;
-        if (e.type == UV_DIRENT_LINK || e.type == UV_DIRENT_UNKNOWN || (d && detail && k < YC_BROWSE_MAX)) {   /* a link to a folder is a folder here */
+        uint64_t bytes = 0;
+        bool want_stat = e.type == UV_DIRENT_LINK || e.type == UV_DIRENT_UNKNOWN || (d && detail && k < YC_BROWSE_MAX) || (f && files && nf < YC_BROWSE_MAX);
+        if (want_stat) {   /* a link to a folder is a folder here, to a file a file */
             char *full = yc_printf("%s/%s", dir, e.name);
             uv_fs_t st;
-            d = uv_fs_stat(NULL, &st, full, NULL) == 0 && (st.statbuf.st_mode & S_IFMT) == S_IFDIR;
-            if (d) modified = (int64_t)st.statbuf.st_mtim.tv_sec;
+            int mode = uv_fs_stat(NULL, &st, full, NULL) == 0 ? (int)(st.statbuf.st_mode & S_IFMT) : -1;
+            d = mode == S_IFDIR;
+            f = mode == S_IFREG;
+            if (d || f) { modified = (int64_t)st.statbuf.st_mtim.tv_sec; bytes = st.statbuf.st_size; }
             uv_fs_req_cleanup(&st);
             free(full);
         }
-        if (!d || strchr(e.name, '\n')) continue;   /* (a name with a new line cannot be a line) */
-        if (k == YC_BROWSE_MAX) { more++; continue; }
-        names[k].name = yc_strdup(e.name);
-        names[k++].modified = modified;
+        if (strchr(e.name, '\n')) continue;   /* (a name with a new line cannot be a line) */
+        if (d) {
+            if (k == YC_BROWSE_MAX) { more++; continue; }
+            names[k].name = yc_strdup(e.name);
+            names[k++].modified = modified;
+        } else if (f && files) {   /* (devices, pipes and sockets are not listed: reading one could block) */
+            if (nf == YC_BROWSE_MAX) { more++; continue; }
+            fnames[nf].name = yc_strdup(e.name);
+            fnames[nf].modified = modified;
+            fbytes[nf++] = bytes;
+        }
     }
     uv_fs_req_cleanup(&req);
     yc_qsort(names, (size_t)k, sizeof *names, cmp_names);
@@ -89,9 +104,13 @@ char *yc_res_browse(const char *root, yc_rkey key, const char *extra, size_t *n,
         if (pass) yc_buf_puts(&b, ".\n");
         for (int i = 0; i < k; i++)
             if ((names[i].name[0] == '.') == pass) yc_browse_put_folder(&b, names[i].name, names[i].modified, detail);
+        for (int i = 0; i < nf; i++)   /* (the reader sorts them: a picker sorts by its column) */
+            if ((fnames[i].name[0] == '.') == pass) yc_browse_put_file(&b, fnames[i].name, fnames[i].modified, fbytes[i]);
     }
     for (int i = 0; i < k; i++) free(names[i].name);
+    for (int i = 0; i < nf; i++) free(fnames[i].name);
     free(names);
+    free(fbytes);
     if (more) { char line[32]; yc_snprintf(line, sizeof line, "m\t%d\n", more); yc_buf_puts(&b, line); }
     if (detail && !(key.path && *key.path)) put_places(&b, dir);
     free(dir);

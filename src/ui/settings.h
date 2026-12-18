@@ -73,6 +73,8 @@ enum {
     PREF_UI_ZOOM,           /* ui.zoom: the whole interface's size, 80..150 percent in tens (UI_ZOOMS; cui_app_set_zoom) */
     PREF_BOTS,              /* bots.enabled (12-10): bots shown (the Bots section, the bot page, homes, automations); off by
                              * default: the roles alone (the core and the tray read it too; self tests: on) */
+    PREF_FILE_PICKER,       /* files.picker: system, builtin: how a file or folder is chosen here (a remote environment: always
+                             * YCode's; views/filepick.c) */
     PREF_COUNT
 };
 

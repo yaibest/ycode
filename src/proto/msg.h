@@ -586,7 +586,8 @@ enum {
                           window that cannot show that machine's own folder picker: the folder itself (absolute, as the core resolved
                           it) on the first line, then each folder in it a line, sorted, hidden ones (a leading dot) after a "." line;
                           at most YC_BROWSE_MAX, then "m\t<how many more>". n 1: each folder with its modified time, and for
-                          the home that machine's places (home, Desktop, Documents, Downloads, its volumes): proto/browse.h */
+                          the home that machine's places (home, Desktop, Documents, Downloads, its volumes); n 2: the files too
+                          (a file picker's, ui/views/filepick.c): proto/browse.h */
     RK_DEVICES,        /* batch 9 (remote.md "设备表"): the devices that came to this core remotely, JSON [{key, name, route ("ssh",
                           "npf"), scope (YC_SCOPE_*: what it may at most, 0 as it came), last_seen (Unix s), connected (now), revoked}] */
     RK_REMOTE,         /* batch 9: this machine as a remote host, JSON {enabled, port, host, running (its helper), why (given up on),
