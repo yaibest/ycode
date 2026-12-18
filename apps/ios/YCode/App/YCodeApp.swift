@@ -1,13 +1,14 @@
 // The app (plan 17 step 5): three tabs (threads, projects, settings) and the pages each leads to; the conversation
 // page is where they all go (docs/design/mobile/mobile.md "界面").
 import SwiftUI
+import Network
 
 @main
 struct YCodeApp: App {
     @Environment(\.scenePhase) private var phase
     @State private var nav = Nav.shared
     @AppStorage("theme") private var theme = "system"
-    init() { Client.shared.start() }
+    init() { Client.shared.start(); Nav.shared.watchNetwork() }
 
     var body: some Scene {
         WindowGroup {
@@ -80,6 +81,24 @@ enum Route: Hashable {
         if on { detail = tab == 1 ? projects : tab == 2 ? settings : threads; threads = []; projects = []; settings = [] }
         else { if tab == 1 { projects = detail } else if tab == 2 { settings = detail } else { threads = detail }; detail = [] }
         split = on
+    }
+
+    /// the device's network watched: a change of interface (Wi-Fi <-> cellular, one coming or going) told to the library,
+    /// so the link opens its sockets on the new one now, not after its own timeouts
+    @ObservationIgnored private let paths = NWPathMonitor()
+    @ObservationIgnored private var pathKey = ""
+    func watchNetwork() {
+        paths.pathUpdateHandler = { p in
+            let key = p.status == .satisfied ? p.availableInterfaces.map { "\($0.type)" }.joined(separator: ",") : "none"
+            DispatchQueue.main.async {
+                let nav = Nav.shared
+                guard key != nav.pathKey else { return }
+                let first = nav.pathKey.isEmpty
+                nav.pathKey = key
+                if !first && key != "none" { Client.shared.cmd(["op": "network_changed"]) }
+            }
+        }
+        paths.start(queue: DispatchQueue(label: "dev.ycode.paths"))
     }
 
     @MainActor func phase(_ p: ScenePhase) {   // (Client is the main actor's)

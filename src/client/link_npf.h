@@ -16,6 +16,7 @@ void yc_link_npf_platform(const char *config, uint64_t number, const char *secre
 void yc_link_npf_status(char *out, size_t cap, bool *failed);
 /* the status bar's (ui/env.c ui_env_quality): the session's path (NPF_PATH_*, 0 none), on a platform or direct, the
  * transport's round trip and the remote core's answer to a ping (ms, -1 not known yet) */
+void yc_link_npf_network_changed(void);   /* the device's network changed: libnpf's sockets and signaling anew */
 void yc_link_npf_quality(int *path, bool *platform, int *net_ms, int *app_ms);
 /* ... the UDP relay found unreliable: the signs (NPF_UDPBAD_* bits; 0 not found), when (Unix s), seconds before UDP again */
 void yc_link_npf_udp_bad(int *why, int64_t *at, int *left_s);

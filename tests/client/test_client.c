@@ -87,6 +87,7 @@ static void test_cmds(void) {
           && op.msg->i1 == YC_WT_APPLY && op.msg->seq == 1);
     ycc_op_free(&op);
     CHECK(parse("{\"op\":\"worktree\",\"thread\":4,\"do\":\"nope\"}", &op));
+    CHECK(!parse("{\"op\":\"network_changed\"}", &op) && op.kind == YCC_OP_NETWORK);
     CHECK(!parse("{\"op\":\"quota_refresh\"}", &op) && op.msg->kind == CMD_QUOTA && !strcmp(op.msg->s1, ""));
     ycc_op_free(&op);
     CHECK(!parse("{\"op\":\"delete_thread\",\"thread\":4,\"worktree\":2}", &op) && op.msg->kind == CMD_DELETE_THREAD && op.msg->i1 == 2);

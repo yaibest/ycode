@@ -413,6 +413,11 @@ C 库为此加了：`inbox` 视图（所有项目的会话分好组，`count_wai
 - **iPad 上试出来的（12-18）**：两栏时设置页的“用量”用的是 `NavigationLink`，在 `NavigationSplitView` 的侧栏里它会推进右栏、顶掉右栏的导航栈，之后点会话打不开。设置里的页面（用量、许可）改成路由（`Route.usage`、`.licenses`，两栏时在右栏重新开始，单栏时进设置自己的栈 `Nav.settings`），应用里不再有带目标视图的 `NavigationLink`。电脑卡片和设置里当前电脑那一行写上连接的路径和往返时间（库的 `link` 视图的 `path`：直连、中转（UDP）、中转（WebSocket），`rtt_ms`，没有时用 `ping_ms`），如“已连接 · 直连 · 12 ms”。`testSplit`、`testUsage` 加了这两处。
 - **套餐额度（D8 的另一半，12-18）**：设置里“用量”下面一行“套餐额度”，单独一页（`UI/Quota.swift`，`Route.quota`），照窗口“设置 › Agent › 用量”的额度部分：先 CLI 自己的账号（装了的），再各供应商（有 `url` 的），关掉的不列；每个账号一节，标题“名字 · 套餐”，每个窗口一行（名字照 `ui_quota_window_name`，进度条 80% 起橙、95% 起红，右边百分比或“已用 / 总额”，下面“N 小时 M 分钟后重置（时刻）”），余额、到期日，查不到时写原因（key 被拒、不支持、缺凭据、看不懂、过期的旧数据）；还没报告的 CLI 账号合在“还没有报告”一组。右上角和下拉都是“刷新”（新命令 `quota_refresh {agent?}`，`CMD_QUOTA`）。库的新视图 `quota:<档案>`（`RK_QUOTA` 的 JSON 原样）。文案直接用窗口 `settings.ftl` 的 `usage-*`（`gen-mobile-strings.py` 现在也取这些）。没有在模拟器的测试主机上跑 UI 测试：打开这一页 core 会去问测试主机上装着的真 CLI（用的是本机真实的登录），只在用户自己的设备上看；`ycode_client_unit` 测了视图和命令。
 - **键盘收不起来（12-18 iPad 上试出来的）**：会话页是翻转的，`scrollDismissesKeyboard(.interactively)` 的下拉方向反了，等于没有办法收起输入框的键盘。改成：滚动对话就收起（`.immediately`），点对话区域也收起（`hideKeyboard()`），输入框获得焦点时键盘上方有“收起键盘”键。终端原来 `ignoresSafeArea(.keyboard)`，键盘盖住了最后几行：去掉后终端随键盘变矮，shell 收到新的行数；终端本身接住所有按键，所以导航栏右边加了一个键盘键，收起 / 弹出。UI 测试 `testKeyboard`（模拟器开着硬件键盘，只看得到键盘上方那一条；终端在屏幕键盘上方的位置要在真机上看）。
+- **切出再回来连不上、连接慢（12-18 真机上查的）**：
+  - 原因：手机切到后台后 iOS 把应用挂起，回来时库还以为通道在：“回到前台立即重试”只在通道断了时才做事，于是要等 45 s 没有回音（`NPF_DEAD`）才认定断了；之后的重试沿用挂起前的 UDP 端口和到平台的信令连接，libnpf 自己的 online 标志也可能还是“在线”，只调 `npf_peer_connect_now`，一直连不上，只能杀掉应用。
+  - 改成（`client/link_npf.c`）：离开超过 `AWAY_PROBE_S`（3 s）回来时，通道还在就立即 ping，`PROBE_MS`（2.5 s）内没有任何回音就结束这个会话、`npf_network_changed`（重开套接字和信令）、马上再连；通道已经断了且离开超过 `AWAY_RENEW_S`（20 s）也直接重开。应用用 `NWPathMonitor` 看网络（接口变了：Wi‑Fi ↔ 蜂窝、VPN），新命令 `network_changed` 让 libnpf 立即换到新网络，不等它自己的超时。
+  - 冷启动的时间（真机，经 ycc.yai.best，同一个局域网）：共 2.6 s：连上平台信令并登录 0.7 s，**测 NAT 1.6 s**（`npf_node_udp_ready`：打洞要的 NAT 类型测出来才发起呼叫），呼叫到中转会话 0.1 s，打洞成功 0.08 s，服务和 hello 0.15 s。原来启动时那次“回到前台立即重试”会在 0.4 s 时重开套接字，把正在连的信令和 NAT 测量作废重来：现在启动后 `START_QUIET_S`（5 s）内、还没连上过时不这样做。NAT 测量本身要改 libnpf（先走中转呼叫、测完再打洞，或者按网络记住上次的测量结果），没做，记在待决定里。
+  - 测试：`testBackground` 照旧通过（模拟器）；真机上切出再回来、切网络要人拿着手机看。顺带：几个 UI 测试改用 `clear()` 清空输入框（之前留下的草稿会混进要发的消息里）。
 
 ## 还没做
 

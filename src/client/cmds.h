@@ -31,6 +31,7 @@ typedef enum {
     YCC_OP_TOAST_DONE,        /* n: its id */
     YCC_OP_RECONNECT,         /* the link tries now (docs/remote.md "重连") */
     YCC_OP_FOREGROUND,        /* n: 1 the app active, 0 not */
+    YCC_OP_NETWORK,           /* the device's network changed (the app's path monitor) */
 } ycc_op_kind;
 
 typedef struct {

@@ -214,6 +214,9 @@ static const char *run_op(ycc_op *op) {
         if (!L.linked) return "ycc-not-connected";
         yc_link_npf_kick();
         return NULL;
+    case YCC_OP_NETWORK:   /* libnpf's sockets and signaling anew (a direct link's too) */
+        if (L.linked) yc_link_npf_network_changed();
+        return NULL;
     case YCC_OP_FOREGROUND:   /* (kept for the next link too: an app active when it connects) */
         L.foreground = op->n != 0;
         if (L.linked) yc_link_npf_foreground(L.foreground);

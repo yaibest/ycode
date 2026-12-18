@@ -28,6 +28,15 @@ final class YCodeUITests: XCTestCase {
         (app.buttons["完成"].exists ? app.buttons["完成"] : app.buttons["Done"]).tap()
     }
 
+    /// the composer emptied: its text deleted a key at a time (the drafts keep what earlier runs left in it)
+    func clear(_ field: XCUIElement) {
+        field.tap()
+        let n = ((field.value as? String) ?? "").count
+        if n > 0 && field.value as? String != field.placeholderValue {
+            field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: n + 2))
+        }
+    }
+
     func shot(_ app: XCUIApplication, _ name: String) {
         let a = XCTAttachment(screenshot: app.screenshot())
         a.name = name
@@ -291,13 +300,11 @@ final class YCodeUITests: XCTestCase {
         let bar = app.descendants(matching: .any)["offline-bar"]
         XCTAssertTrue(bar.waitForExistence(timeout: 20), "the offline bar")
         let composer = app.textViews["composer"].exists ? app.textViews["composer"] : app.textFields["composer"]
-        composer.tap()
+        clear(composer)
         composer.typeText("written while away")
         XCTAssertFalse(app.buttons["send"].isEnabled, "send waits for the link")
         shot(app, "offline")
-        composer.press(forDuration: 1.2)   // (cleared again: the draft is kept, it would grow run after run)
-        if app.menuItems["全选"].exists { app.menuItems["全选"].tap() } else if app.menuItems["Select All"].exists { app.menuItems["Select All"].tap() }
-        composer.typeText(XCUIKeyboardKey.delete.rawValue)
+        clear(composer)   // (the draft is kept: it would grow run after run)
     }
 
     /// What is written and not sent comes back: the thread left and opened again, the app ended and started again.
@@ -306,7 +313,7 @@ final class YCodeUITests: XCTestCase {
         var app = launch(open: "thread")
         var composer = app.textViews["composer"].exists ? app.textViews["composer"] : app.textFields["composer"]
         XCTAssertTrue(composer.waitForExistence(timeout: 20), "the composer")
-        composer.tap()
+        clear(composer)
         composer.typeText("half a thought")
         app.terminate()
         app = launch(open: "thread")
@@ -315,10 +322,7 @@ final class YCodeUITests: XCTestCase {
         sleep(2)
         XCTAssertEqual(composer.value as? String, "half a thought", "the unsent text back")
         shot(app, "unsent-back")
-        composer.tap()
-        composer.press(forDuration: 1.2)   // (cleared again, not to leave it for the other tests)
-        if app.menuItems["全选"].exists { app.menuItems["全选"].tap() } else if app.menuItems["Select All"].exists { app.menuItems["Select All"].tap() }
-        composer.typeText(XCUIKeyboardKey.delete.rawValue)
+        clear(composer)   // (not left for the other tests)
     }
 
     /// Archived and put off: out of the projects' groups, one row each at the home page's bottom, its list in a sheet,
@@ -442,7 +446,7 @@ final class YCodeUITests: XCTestCase {
         let up = NSPredicate(format: "exists == false")
         expectation(for: up, evaluatedWith: bar)
         waitForExpectations(timeout: 20)
-        composer.tap()
+        clear(composer)
         composer.typeText("after the background")
         XCTAssertTrue(app.buttons["send"].isEnabled, "the link up again")
         app.buttons["send"].tap()

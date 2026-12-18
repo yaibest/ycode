@@ -42,7 +42,12 @@ static struct {
     uv_async_t wake_tx, quit, npf_ev;
     uv_timer_t ping, quality, svc_again;   /* svc_again: the service asked again on the session still up (svc_later) */
     uv_timer_t kick_t;             /* while down and someone looks (yc_link_npf_foreground): tried again each KICK_MS */
+    uv_timer_t probe_t;            /* back from the background: the ping sent then must be answered within PROBE_MS */
     bool kick, fg;                 /* under lock: tried now asked (yc_link_npf_kick); the window in front, the app active */
+    bool resume, renew;            /* under lock: back after AWAY_PROBE_S away (checked now); the network changed (sockets anew) */
+    double away_s;                 /* ... how long it was away (under lock) */
+    double bg_at;                  /* when it went to the background, 0 in front (under lock) */
+    double probe_at;               /* the probe's ping sent then (transport thread), 0 none */
     int svc_tries;                 /* ... asked again on this session since it last had the channel (the transport thread) */
     bool svc_retry;                /* ... one due (under lock: libnpf's thread sets it) */
     bool svc_due;                  /* ... its timer came: asked now (under lock) */
@@ -158,14 +163,54 @@ void yc_link_npf_kick(void) {
     uv_async_send(&S.npf_ev);
 }
 
+/* the app back in front after this long away: its link is checked at once (a phone suspended it: the NAT's mapping, the
+ * platform's connection and the core's side may all be gone while the session still looks up here) */
+#define AWAY_PROBE_S 3.0
+#define AWAY_RENEW_S 20.0   /* ... down after this long away: libnpf's sockets and signaling opened anew, not reused */
+#define PROBE_MS 2500       /* the check's ping answered within this, or the session is given up on and called again */
+#define START_QUIET_S 5.0   /* a link this new is still starting: "try now" does not open its sockets again */
+
 void yc_link_npf_foreground(bool on) {
     if (!S.thread_on) return;
     uv_mutex_lock(&S.lock);
     bool changed = S.fg != on;
     S.fg = on;
-    if (changed && on) S.kick = true;
+    if (changed && on) {
+        S.kick = true;
+        if (S.bg_at > 0 && now_s() - S.bg_at >= AWAY_PROBE_S) { S.resume = true; S.away_s = now_s() - S.bg_at; }
+        S.bg_at = 0;
+    } else if (changed) S.bg_at = now_s();
     uv_mutex_unlock(&S.lock);
     if (changed) uv_async_send(&S.npf_ev);
+}
+
+/* the device's network changed (the app's path monitor: Wi-Fi <-> cellular, a VPN): libnpf's sockets and signaling anew */
+void yc_link_npf_network_changed(void) {
+    if (!S.thread_on) return;
+    uv_mutex_lock(&S.lock);
+    S.renew = true;
+    uv_mutex_unlock(&S.lock);
+    uv_async_send(&S.npf_ev);
+}
+
+/* the check after the background: nothing since its ping -- the session given up on, everything opened anew */
+static void close_local(void);
+static uint32_t chan;   /* (defined with the transport thread's below: a tentative one here) */
+static void on_probe(uv_timer_t *t) {
+    (void)t;
+    if (!S.probe_at) return;
+    bool heard = S.last_rx >= S.probe_at;
+    S.probe_at = 0;
+    if (heard || !chan) return;
+    count(&S.counts.dead);
+    uv_mutex_lock(&S.lock);
+    uint32_t session = S.session;
+    S.renew = true;
+    uv_mutex_unlock(&S.lock);
+    fprintf(stderr, "ycode npf link: back from the background, nothing in %d ms: its session ended, opened anew\n", PROBE_MS);
+    close_local();
+    if (session) npf_session_end(S.n, session);
+    uv_async_send(&S.npf_ev);
 }
 
 static void on_kick_t(uv_timer_t *t) { (void)t; yc_link_npf_kick(); }
@@ -498,8 +543,9 @@ static void on_npf_ev(uv_async_t *a) {
     uv_mutex_lock(&S.lock);
     uint32_t session = S.session, channel = S.channel;
     bool session_new = S.session_new, channel_new = S.channel_new, gone = S.channel_gone, writable = S.writable, svc_retry = S.svc_retry;
-    bool svc_due = S.svc_due, failed = S.failed, kick = S.kick, fg = S.fg;
-    S.kick = false;
+    bool svc_due = S.svc_due, failed = S.failed, kick = S.kick, fg = S.fg, resume = S.resume, renew = S.renew;
+    double away = S.away_s;
+    S.kick = S.resume = S.renew = false;
     S.svc_retry = S.svc_due = false;
     S.session_new = S.channel_new = S.channel_gone = S.writable = false;
     yc_buf in = S.in;
@@ -522,6 +568,22 @@ static void on_npf_ev(uv_async_t *a) {
         fprintf(stderr, "ycode npf link: session %u up, %d ms after %s\n", session, ms_since(S.t_down), S.ever_up ? "it went down" : "the start");
     }
     if (!session) { asking = false; uv_timer_stop(&S.svc_again); }   /* (none to ask on: a new session's comes) */
+    if (resume && chan && !failed) {   /* back from the background with the channel: is it still there? asked at once */
+        write_msg(yc_msg_new(CMD_PING));
+        S.ping_at = S.probe_at = now_s();
+        uv_timer_start(&S.probe_t, on_probe, PROBE_MS, 0);
+        fprintf(stderr, "ycode npf link: back after %.0f s away: checked\n", away);
+    }
+    if (resume && !chan && away >= AWAY_RENEW_S) renew = true;   /* (down and long away: nothing it holds is worth keeping) */
+    if (renew && !failed && S.n && !chan) {   /* sockets and signaling anew (nothing up to lose), then the host called */
+        int rc = npf_network_changed(S.n);
+        fprintf(stderr, "ycode npf link: opened anew (%s): rc %d\n", resume ? "back from the background" : "the network changed", rc);
+        kick = false;
+    } else if (renew && chan && S.n) {   /* up: libnpf moves the session to the new network itself, told now not on its timer */
+        int rc = npf_network_changed(S.n);
+        fprintf(stderr, "ycode npf link: the network changed while up: rc %d\n", rc);
+    }
+    if (kick && !failed && !chan && now_s() - S.t_start < START_QUIET_S && !S.ever_up) kick = false;   /* (still starting: let it) */
     if (kick && !failed && !chan) {   /* tried now: the service on the session there, or the session itself */
         count(&S.counts.kicks);
         if (session) {
@@ -624,6 +686,8 @@ static void on_quit(uv_async_t *a) {
     uv_close((uv_handle_t *)&S.svc_again, NULL);
     uv_timer_stop(&S.kick_t);
     uv_close((uv_handle_t *)&S.kick_t, NULL);
+    uv_timer_stop(&S.probe_t);
+    uv_close((uv_handle_t *)&S.probe_t, NULL);
     uv_close((uv_handle_t *)&S.wake_tx, NULL);
     uv_close((uv_handle_t *)&S.quit, NULL);
     uv_close((uv_handle_t *)&S.npf_ev, NULL);
@@ -740,7 +804,9 @@ static bool npf_link_start(yc_wake_fn wake) {
     uv_timer_init(&S.loop, &S.quality);
     uv_timer_init(&S.loop, &S.svc_again);
     uv_timer_init(&S.loop, &S.kick_t);
-    S.kick = S.fg = false;
+    uv_timer_init(&S.loop, &S.probe_t);
+    S.kick = S.fg = S.resume = S.renew = false;
+    S.bg_at = S.away_s = S.probe_at = 0;
     S.svc_tries = 0; S.svc_retry = false;
     uv_timer_start(&S.quality, on_quality, QUALITY_MS, QUALITY_MS);
     S.path = 0; S.net_ms = S.app_ms = -1; S.ping_at = 0;

@@ -206,6 +206,7 @@ const char *ycc_cmd_parse(const char *json, size_t n, ycc_op *out) {
             out->b = rename ? yc_strdup(name) : NULL;
         }
     } else if (!strcmp(op, "reconnect")) out->kind = YCC_OP_RECONNECT;
+    else if (!strcmp(op, "network_changed")) out->kind = YCC_OP_NETWORK;
     else if (!strcmp(op, "foreground")) {
         yyjson_val *on = yyjson_obj_get(o, "on");
         if (!yyjson_is_bool(on)) why = "ycc-cmd-field";
