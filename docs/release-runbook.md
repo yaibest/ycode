@@ -92,7 +92,7 @@ curl -s https://code.yai.best/download/ | grep -c "X.Y.Z"
 ```
 
 - 两个签名都 verified，所有文件 `OK`。
-- 文件正好是这 17 个：`SHA256SUMS`、`SHA256SUMS.minisig`、`update.json`、`update.json.minisig`，macOS 的 `.dmg` 和 `.zip`，Windows 的 `-setup.exe` 和 `.zip`，Linux x64 和 arm64 各一个 `.deb`、`.rpm`、`.tar.gz`，以及 `ycoded-linux-x64.xz`、`ycoded-linux-arm64.xz`、`ycoded-macos-arm64.xz`（远程的 SSH 主机用的无界面 core，xz -9e 压过，每个 2–3 MB：安装包不带它们，窗口连到没有这个构建的主机时从这个 Release 下载、按签名的 `SHA256SUMS` 核对后经 ssh 传上去，`docs/remote.md` 的“主机的构建”；也可以 `xz -d` 后手动装。所以这三个文件缺了，SSH 连新主机就会失败）。多出别的文件（比如裸的 `ycode`、`ycode_unit`）就是打包规则漏了。Linux 的 `.deb`、`.rpm`、`.tar.gz` 里 `ycoded` 和 `ycode` 装在一起。
+- 文件正好是这 18 个：`SHA256SUMS`、`SHA256SUMS.minisig`、`update.json`、`update.json.minisig`，macOS 的 `.dmg` 和 `.zip`，Windows 的 `-setup.exe` 和 `.zip`，Linux x64 和 arm64 各一个 `.deb`、`.rpm`、`.tar.gz`，Android 的 `ycode-X.Y.Z-android.apk`（上传密钥签的，2026-12-18 起；密钥在 secrets `ANDROID_*`，本机备份见 `docs/releasing.md` 的“签名”），以及 `ycoded-linux-x64.xz`、`ycoded-linux-arm64.xz`、`ycoded-macos-arm64.xz`（远程的 SSH 主机用的无界面 core，xz -9e 压过，每个 2–3 MB：安装包不带它们，窗口连到没有这个构建的主机时从这个 Release 下载、按签名的 `SHA256SUMS` 核对后经 ssh 传上去，`docs/remote.md` 的“主机的构建”；也可以 `xz -d` 后手动装。所以这三个文件缺了，SSH 连新主机就会失败）。多出别的文件（比如裸的 `ycode`、`ycode_unit`）就是打包规则漏了。Linux 的 `.deb`、`.rpm`、`.tar.gz` 里 `ycoded` 和 `ycode` 装在一起。
 - `isDraft` 是 false；正式版 `isPrerelease` false，预览版 true。
 - 官网的清单和下载页在发布后几分钟内换成新版本。没换就手动触发：`gh workflow run publish.yml -R yaibest/ycode`，仍不行再 `gh workflow run site.yml -R yaibest/ycode-site`。
 
@@ -133,3 +133,4 @@ master 已经有了下一版的未完成功能时，从 tag 拉分支 `release/X
 | Linux 的 job 在打包前停下，日志里没有 `FAIL` 行 | `tools/package-linux.sh` 先跑单测，失败的输出没打印出来。在本地 Docker 里复现：`docker run --rm --platform linux/arm64 -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/src" -w /src ycode-linux-build:arm64 sh -c 'cmake -S . -B build-linux-arm64 -DCMAKE_BUILD_TYPE=Release >/dev/null && cmake --build build-linux-arm64 -j8 --target ycode_unit && build-linux-arm64/ycode_unit \| grep FAIL'`（镜像先 `docker build --platform linux/arm64 -t ycode-linux-build:arm64 packaging/linux`）。修好后，tag 还没公开就照“Release 里多了裸的”那一行，删掉 tag 在修好的提交上重打 |
 | “Signatures” 步骤失败或应用说签名不对 | 钥匙必须是 Ed25519（公钥 `RW` 开头，`minisign -G -E` 生成）；minisign 2.0 默认的 SLH-DSA（`U0x` 开头）程序不认 |
 | Windows job 编译失败，提示 ConPTY 的类型未定义 | Ubuntu 的 MinGW 头文件旧；`src/os/pty_win.c` 已自己补声明，新出现的同类缺失照样补 |
+| `android` job 报 `Dependency verification failed`（2026-12-18） | `apps/android/gradle/verification-metadata.xml` 缺了 GitHub 的空缓存、Linux 机器才会取的文件（父 POM / BOM 的 `.module`，`aapt2-…-linux.jar`）。本机复现：`GRADLE_USER_HOME` 指向一个空目录再构建；`--write-verification-metadata` 记不下的，从那次下载的缓存里算 sha256、对过仓库公布的 `.sha1` 后手动加。也会因为手机的 `strings.json` 没重新生成而在 `android.yml` 失败：`python3 -I tools/gen-mobile-strings.py` |
