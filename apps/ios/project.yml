@@ -36,7 +36,7 @@ targets:
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         "UISupportedInterfaceOrientations~ipad": [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         CFBundleURLTypes:
-          - CFBundleURLName: dev.ycode.app
+          - CFBundleURLName: best.yai.ycode
             CFBundleURLSchemes: [ycode]
         NSLocalNetworkUsageDescription: YCode connects to your computer on this network.
         NSCameraUsageDescription: YCode scans the pairing QR code your computer shows.
@@ -44,7 +44,7 @@ targets:
         ITSAppUsesNonExemptEncryption: true
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: dev.ycode.app
+        PRODUCT_BUNDLE_IDENTIFIER: best.yai.ycode   # (12-18: the domain held, yai.best; fixed once on App Store Connect)
         PRODUCT_NAME: YCode
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1,2"   # iPhone and iPad (plan 17 F1: the split layout)
@@ -68,7 +68,7 @@ targets:
     sources: [YCodeUITests]
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: dev.ycode.app.uitests
+        PRODUCT_BUNDLE_IDENTIFIER: best.yai.ycode.uitests
         GENERATE_INFOPLIST_FILE: "YES"
         SWIFT_VERSION: "5.0"
         CODE_SIGNING_ALLOWED: "NO"

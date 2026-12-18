@@ -7,7 +7,7 @@ import Security
 import YcodeClient
 
 enum Keychain {
-    private static let service = "dev.ycode.app.secrets"
+    private static let service = "best.yai.ycode.secrets"
 
     private static func query(_ name: String) -> [String: Any] {
         [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: name]

@@ -367,7 +367,7 @@
 					"@executable_path/Frameworks",
 					"@loader_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = dev.ycode.app.uitests;
+				PRODUCT_BUNDLE_IDENTIFIER = best.yai.ycode.uitests;
 				SDKROOT = iphoneos;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
@@ -460,7 +460,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = dev.ycode.app;
+				PRODUCT_BUNDLE_IDENTIFIER = best.yai.ycode;
 				PRODUCT_NAME = YCode;
 				SDKROOT = iphoneos;
 				SWIFT_VERSION = 5.0;
@@ -546,7 +546,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = dev.ycode.app;
+				PRODUCT_BUNDLE_IDENTIFIER = best.yai.ycode;
 				PRODUCT_NAME = YCode;
 				SDKROOT = iphoneos;
 				SWIFT_VERSION = 5.0;
@@ -568,7 +568,7 @@
 					"@executable_path/Frameworks",
 					"@loader_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = dev.ycode.app.uitests;
+				PRODUCT_BUNDLE_IDENTIFIER = best.yai.ycode.uitests;
 				SDKROOT = iphoneos;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";

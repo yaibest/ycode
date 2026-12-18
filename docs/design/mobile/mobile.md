@@ -285,7 +285,7 @@ CLAUDE.md 的性能、上限、不阻塞、健壮性约束对手机端同样适�
 - client 的每个队列、缓存、缓冲都有上限和计数，和桌面一样能在测试里断言。
 - 数据没到时不出空白帧：有旧内容先保留，原来就是空的出骨架，内容到了淡入。
 - 界面上不写英文字面量：文案从 `src/ui/lang/locales/` 的 `.ftl` 生成（iOS 的 String Catalog、Android 的 `strings.xml`），手机专有的文案放进同一套 `.ftl` 的单独文件（`mobile.ftl`）。
-- 名字写法照旧：显示名 YCode，bundle id `dev.ycode.app`（iOS）、包名 `dev.ycode.app`（Android），深链接 `ycode://`。
+- 名字写法：显示名 YCode；手机应用的标识是 **`best.yai.ycode`**（iOS 的 bundle id、Android 的 applicationId；2026-12-18 定：按持有的域名 yai.best 反写，第一次传到 App Store Connect / Google Play 后不能再改），桌面应用照旧 `dev.ycode.app`（不上 Mac App Store，不冲突）；深链接 `ycode://`。
 
 ## 测试
 
