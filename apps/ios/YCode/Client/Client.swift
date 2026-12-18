@@ -2,6 +2,7 @@
 // what the core says is the C library's; this only keeps the documents of the views the screens show, one observable
 // box per key, so a streamed token redraws the one item it is in and nothing else.
 import Foundation
+import UIKit
 import Observation
 import YcodeClient
 
@@ -40,7 +41,7 @@ import YcodeClient
         }
         #endif
         let build = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
-        let name = ProcessInfo.processInfo.hostName
+        let name = UIDevice.current.name   // (what the computer lists it as; the network's hostname was a DNS name on cellular)
         let wake: ycc_wake_fn = { _ in DispatchQueue.main.async { Client.shared.drain() } }
         dir.path.withCString { d in
             name.withCString { n in
