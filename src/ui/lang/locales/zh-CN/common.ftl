@@ -60,4 +60,17 @@ cal-weekday-7 = 日
 cal-month-year = %Y年%M
 cal-prev-month = 上个月
 cal-next-month = 下个月
+
+# the folder browser's words (kit_cui_strings: CUI's file browser)
+files-back = 后退
+files-forward = 前进
+files-up = 上一级
+files-reload = 重新读取 (F5)
+files-filter = 筛选
+files-name = 名称
+files-modified = 修改日期
+files-size = 大小
+files-unreadable = 读不了这个文件夹
+files-no-match = 没有符合筛选的
+files-empty = 这个文件夹是空的
 cal-today = 今天

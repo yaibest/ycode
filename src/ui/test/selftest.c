@@ -823,9 +823,10 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             ui_env_browse_test(parent, true);
             phase = 21; at = yc_now();
         } else if (phase == 21) {
-            const ui_res *br = ui_res_peek((yc_rkey){ RK_BROWSE, 0, 0, NULL });
-            (void)br;
-            if (yc_now() - at < 1.2) return;
+            int listed = ui_env_browse_listed();   /* the floating browser: that machine's folders (RK_BROWSE) through its lister */
+            if ((listed <= 0 && yc_now() - at < 10) || yc_now() - at < 1.2) return;
+            fprintf(stderr, "selftest: envswitch browse listed=%d\n", listed);
+            if (listed <= 0) { shot("envswitch-fail"); next(99); return; }
             shot("envswitch-browse");
             phase = 22;
         } else if (phase == 22 && !S.shot_pending) {

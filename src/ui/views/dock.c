@@ -558,7 +558,7 @@ void ui_dock_rail(cui_ctx *ui) {
                 }
             }
             cui_row(ui, .width = CUI_FILL, .height = CUI_PX(RAIL_ROW), .justify = CUI_JUSTIFY_CENTER, .align = CUI_ALIGN_CENTER) {
-                if (ui_icon_button(ui, "dock-add", ICON_PLUS, UI_BUTTON, TR(sidebar_add_project))) ui_add_project();
+                if (ui_icon_button(ui, "dock-add", ICON_PLUS, UI_BUTTON, TR(sidebar_add_project))) ui_add_project_at(cui_last_rect(ui));
             }
             ui_drag_area(ui, "dock-rail-rest", CUI_FILL);
         }

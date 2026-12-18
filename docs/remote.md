@@ -84,7 +84,7 @@
 - **身份**：远程 core 的机器 id 第一次见到时记进环境目录（`CMD_ENV SEEN`）；以后不同就停住 link（`yc_link_ssh_fail("identity")`，链接仍算当前的，命令不会掉到本机 core 去），弹“身份已变更”。SSH 路线上这只是防误连（真正的主机认证是 ssh 的 known_hosts）。
 - **入口**：命令面板的“切换到环境…”“连接到远程…”。连接对话框只要 SSH 目标和名字；加进目录后自动切过去。状态栏最左显示远程环境的名字。连接中顶部横条显示“正在连接 X：那一步”。
 - **管理**（2026-12-16）：设置页“设备与远程”分成两个标签，“本机作为主机”（原来的页面）和“连接的环境”（`ui_envs_page`，`views/envview.c`）。后者列出这台电脑的环境目录：每个环境显示怎么连（SSH 目标；直连只显示 `主机:端口`，路线里的密钥从不显示：`ui_env_route_text`，切换环境对话框里也改用它；平台环境显示平台名和主机号）和上次连接的时间，可以切换、重命名（`CMD_ENV SET` 只带 id 和名字）、删除（先确认；当前环境先切回这台电脑；core 删掉它的窗口状态和 `remote/<id>/`，不动那台机器）。下面列出保存的平台（`remote/platforms/<id>.json`：名字、指纹、几个环境在用），没有环境在用的可以删除（`CMD_ENV` 的 `YC_ENV_PLATFORM_DELETE`；还有环境在用时 core 拒绝并提示 `core-platform-in-use`）。这些都在本机 core 上（`yc_home_send`），当前是哪个环境都一样。测试：`YCODE_SELFTEST_ENVMANAGE=1`（40 个环境，小窗口，截图 `envs-page`、`envs-rename`、`envs-remove`）；`=3` 加 `YCODE_SELFTEST_PLATFORM=<配置>` 时还测平台在用时拒绝、不用了再删（手动）。
-- **远程时添加项目**：`ui_add_project` 在远程环境里打开 `RK_BROWSE` 的浏览框（那台机器的家目录起，上一级、隐藏文件夹开关），选中后照常问工作区信任。
+- **远程时添加项目**：`ui_add_project_at`（按钮传自己的矩形；命令面板这类没有按钮的从窗口顶部居中）在远程环境里打开一个悬浮的文件夹浏览器（`envview.c` 的 `browse_popover`，`kit_folder_browser`，即 CUI 的文件浏览器）：那台机器的家目录起，后退 / 前进 / 上一级、路径栏可点可输入、筛选、F5 重读、隐藏文件夹开关。列目录经 `RK_BROWSE`：还没到时返回 `CUI_FILE_LIST_PENDING`，浏览器每帧再问；家目录在 `""` 这个键下；F5 用 `ui_res_refresh`，等 `refreshing` 清掉。高度跟文件夹数走，上限是锚点那一侧剩下的空间；底部“取消 / 添加这个文件夹”固定在外面（选中的子文件夹优先，否则是当前文件夹），超过 `YC_BROWSE_MAX` 的个数写在左边。点外面或 Esc 关闭。选中后照常问工作区信任。
 - “后台继续工作”的提示只对本机 core。
 
 ## 第 2 步：libnpf

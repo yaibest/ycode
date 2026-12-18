@@ -88,7 +88,7 @@ static void bots_tools(cui_ctx *ui, void *user) {
 
 static void threads_tools(cui_ctx *ui, void *user) {
     (void)user;
-    if (ui_icon_button(ui, "add-project", ICON_ADD_FOLDER, UI_BUTTON_SMALL, TR(sidebar_add_project))) ui_add_project();
+    if (ui_icon_button(ui, "add-project", ICON_ADD_FOLDER, UI_BUTTON_SMALL, TR(sidebar_add_project))) ui_add_project_at(cui_last_rect(ui));
     ui_thread *t = model_thread(M.selected);
     int64_t pr = t ? t->project : M.current_project ? M.current_project : M.nprojects ? M.projects[0].id : 0;
     if (pr && ui_icon_button(ui, "new-thread", ICON_NEW_THREAD, UI_BUTTON_SMALL, ui_tip(TR(cmd_new_thread), UI_K_NEW_THREAD))) ui_new_thread(pr, false);
