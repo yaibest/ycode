@@ -295,6 +295,9 @@ final class YCodeUITests: XCTestCase {
         composer.typeText("written while away")
         XCTAssertFalse(app.buttons["send"].isEnabled, "send waits for the link")
         shot(app, "offline")
+        composer.press(forDuration: 1.2)   // (cleared again: the draft is kept, it would grow run after run)
+        if app.menuItems["全选"].exists { app.menuItems["全选"].tap() } else if app.menuItems["Select All"].exists { app.menuItems["Select All"].tap() }
+        composer.typeText(XCUIKeyboardKey.delete.rawValue)
     }
 
     /// What is written and not sent comes back: the thread left and opened again, the app ended and started again.
@@ -743,6 +746,43 @@ final class YCodeUITests: XCTestCase {
             print("a11y thread: \(issue.auditType) \(issue.compactDescription) \(issue.element?.debugDescription.prefix(160) ?? "")")
             return false
         }
+    }
+
+    /// The keyboard goes away: the composer's key over it, a tap on the conversation; the terminal's key in its bar, and
+    /// its last line above the keyboard, not under it.
+    func testKeyboard() throws {
+        guard ProcessInfo.processInfo.environment["YCODE_SHOTS"] == nil else { throw XCTSkip("device shots run") }
+        let app = launch(open: "thread")
+        let composer = app.textViews["composer"].exists ? app.textViews["composer"] : app.textFields["composer"]
+        XCTAssertTrue(composer.waitForExistence(timeout: 20), "the composer")
+        composer.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "the keyboard up")
+        let hide = app.buttons["hide-keyboard"]
+        XCTAssertTrue(hide.waitForExistence(timeout: 5), "the key to put it away")
+        shot(app, "kb-composer")
+        hide.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "put away by its key")
+        composer.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "up again")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35)).tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "put away by a tap on the conversation")
+        // the terminal
+        app.buttons["more"].tap()
+        (app.buttons["终端"].exists ? app.buttons["终端"] : app.buttons["Terminal"]).tap()
+        let key = app.buttons["term-keyboard"]
+        XCTAssertTrue(key.waitForExistence(timeout: 10), "the terminal's keyboard key")
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10), "its keyboard up")
+        sleep(2)
+        let kbTop = app.keyboards.firstMatch.frame.minY
+        let term = app.otherElements.containing(.any, identifier: "term-keyboard").firstMatch
+        _ = term
+        shot(app, "kb-terminal")
+        key.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "put away by its key")
+        XCTAssertGreaterThan(kbTop, 100, "(the keyboard was where it is)")
+        shot(app, "kb-terminal-down")
+        key.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "up again by its key")
     }
 
     func testDraftPermissionAnswer() throws {

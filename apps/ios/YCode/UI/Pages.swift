@@ -305,16 +305,34 @@ struct UsageView: View {
 }
 
 /// The folder's terminal (SwiftTerm parses and draws; its keyboard accessory has Esc, Ctrl, Tab, the arrows).
+/// the terminal's view, for the keyboard key in the bar (the terminal itself takes every key, so it cannot be told to go)
+@Observable final class TermHandle {
+    weak var view: TerminalView?
+    var typing = false
+}
+
 struct TerminalScreen: View {
     let root: Int64
     let name: String
+    @State private var handle = TermHandle()
     var body: some View {
         let key = "term:\(root):0"
         let d = Client.shared.doc(key)
-        TermView(root: root, idx: 0, ver: d.ver)
-            .ignoresSafeArea(.keyboard, edges: .bottom)
+        // (above the keyboard, not under it: the view shrinks with it and the shell is told its new rows)
+        TermView(root: root, idx: 0, ver: d.ver, handle: handle)
             .background(Color(UIColor(hex: 0x0B0C0E)))
             .navigationTitle(L("mobile-terminal")).navigationBarTitleDisplayMode(.inline).toolbar(.hidden, for: .tabBar)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        if handle.typing { _ = handle.view?.resignFirstResponder() } else { _ = handle.view?.becomeFirstResponder() }
+                    } label: { Image(systemName: handle.typing ? "keyboard.chevron.compact.down" : "keyboard") }
+                        .accessibilityLabel(L(handle.typing ? "mobile-a11y-hide-keyboard" : "mobile-a11y-show-keyboard"))
+                        .accessibilityIdentifier("term-keyboard")
+                }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in handle.typing = handle.view?.isFirstResponder ?? false }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in handle.typing = false }
             .overlay(alignment: .bottom) {
                 if d.root["exited"].bool { Text(L("mobile-term-ended", ["n": d.root["status"].int])).font(.footnote).padding(8).background(Theme.fill2, in: Capsule()).padding() }
             }
@@ -326,6 +344,7 @@ struct TermView: UIViewRepresentable {
     let root: Int64
     let idx: Int32
     let ver: UInt64   // (the "term:" view's version: bytes are waiting)
+    var handle: TermHandle? = nil
 
     func makeCoordinator() -> Coord { Coord(root: root, idx: idx) }
 
@@ -335,10 +354,12 @@ struct TermView: UIViewRepresentable {
         v.nativeBackgroundColor = UIColor(hex: 0x0B0C0E)
         v.nativeForegroundColor = UIColor(hex: 0xD6DAE0)
         context.coordinator.view = v
+        handle?.view = v
         DispatchQueue.main.async {
             let t = v.terminalDimensions
             _ = Client.shared.termOpen(root: root, idx: idx, cols: Int32(max(t.cols, 20)), rows: Int32(max(t.rows, 5)))
             _ = v.becomeFirstResponder()
+            handle?.typing = v.isFirstResponder
         }
         return v
     }

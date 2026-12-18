@@ -57,7 +57,8 @@ struct ConversationView: View {
             }
             .flipped()
             .modifier(NoEdgeEffect())
-            .scrollDismissesKeyboard(.interactively)
+            .scrollDismissesKeyboard(.immediately)   // (flipped: the interactive drag would go the wrong way)
+            .simultaneousGesture(TapGesture().onEnded { hideKeyboard() })   // (a tap on the conversation: the keyboard away)
             if !linked() { OfflineBar() }
             if !sub { WorktreeBanner(thread: thread, t: t) }
             if !sub { ActivityBar(t: t, presenter: presenter) }
@@ -1221,6 +1222,16 @@ struct Composer: View {
             if let q = nav.quote { text += (text.isEmpty ? "" : " ") + "@" + q + " "; nav.quote = nil }
             if autofocus { focused = true }
         }
+        .toolbar {
+            if focused {
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button { focused = false } label: { Image(systemName: "keyboard.chevron.compact.down") }
+                        .accessibilityLabel(L("mobile-a11y-hide-keyboard"))
+                        .accessibilityIdentifier("hide-keyboard")
+                }
+            }
+        }
         .onChange(of: running) { _, r in if !r { steer = false } }
         .onChange(of: nav.refill) { _, r in if let r { text = r; nav.refill = nil; focused = true } }
         .onChange(of: text) { _, now in Drafts.set(Drafts.key(thread: thread, project: project), now) }
@@ -1670,6 +1681,9 @@ struct ContextSheet: View {
         .presentationDetents([.medium])
     }
 }
+
+/// whatever has the keyboard lets it go
+@MainActor func hideKeyboard() { UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) }
 
 extension View {
     /// a small icon's touch target: 44 points square (the platform's least), the icon in its middle
