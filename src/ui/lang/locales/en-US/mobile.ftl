@@ -54,6 +54,7 @@ mobile-unsnooze = Back to the list
 mobile-group-archived = Archived
 mobile-group-later = Later
 mobile-group-empty = No threads here
+mobile-quota = Plan usage
 mobile-link-direct = Direct
 mobile-link-udp = Relay (UDP)
 mobile-link-ws = Relay (WebSocket)

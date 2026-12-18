@@ -87,6 +87,8 @@ static void test_cmds(void) {
           && op.msg->i1 == YC_WT_APPLY && op.msg->seq == 1);
     ycc_op_free(&op);
     CHECK(parse("{\"op\":\"worktree\",\"thread\":4,\"do\":\"nope\"}", &op));
+    CHECK(!parse("{\"op\":\"quota_refresh\"}", &op) && op.msg->kind == CMD_QUOTA && !strcmp(op.msg->s1, ""));
+    ycc_op_free(&op);
     CHECK(!parse("{\"op\":\"delete_thread\",\"thread\":4,\"worktree\":2}", &op) && op.msg->kind == CMD_DELETE_THREAD && op.msg->i1 == 2);
     ycc_op_free(&op);
     CHECK(parse("{\"op\":\"save_file\",\"root\":2,\"path\":\"\",\"text\":\"x\"}", &op));
@@ -542,6 +544,11 @@ static void test_res_views(void) {
         feed(RK_USAGE, 0, 0, "range=week;group=model", us, sizeof us - 1);
         d = view("usage:range=week;group=model");
         CHECK(yyjson_get_int(yyjson_obj_get(yyjson_obj_get(yyjson_obj_get(yyjson_doc_get_root(d), "usage"), "totals"), "out")) == 7);
+        yyjson_doc_free(d);
+        const char qa[] = "{\"source\":\"cli\",\"plan\":\"Max\",\"windows\":[{\"name\":\"5h\",\"used_pct\":20}]}";   /* a plan */
+        feed(RK_QUOTA, 0, 0, "claude-code", qa, sizeof qa - 1);
+        d = view("quota:claude-code");
+        CHECK(!strcmp(yyjson_get_str(yyjson_obj_get(yyjson_obj_get(yyjson_doc_get_root(d), "quota"), "plan")), "Max"));
         yyjson_doc_free(d);
         d = view("image:3:99999:a.png");   /* (past YCC_IMAGE_SIDE: not a view) */
         CHECK(!ycc_view_take_bytes(&bn));

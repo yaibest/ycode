@@ -53,6 +53,7 @@ mobile-unsnooze = 放回列表
 mobile-group-archived = 已归档
 mobile-group-later = 稍后处理
 mobile-group-empty = 这里没有会话
+mobile-quota = 套餐额度
 mobile-link-direct = 直连
 mobile-link-udp = 中转（UDP）
 mobile-link-ws = 中转（WebSocket）

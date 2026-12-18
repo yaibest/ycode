@@ -128,6 +128,8 @@ const char *ycc_cmd_parse(const char *json, size_t n, ycc_op *out) {
     } else if (!strcmp(op, "seen")) {
         if (!id(o, "thread", &t) || !num(o, "turn", &v) || v < 0 || v > 0x7fffffff) why = "ycc-cmd-field";
         else { m = msg(CMD_THREAD_SEEN); m->thread = t; m->i1 = (int)v; }
+    } else if (!strcmp(op, "quota_refresh")) {   /* {agent}: its quota asked now; none: every one (CMD_QUOTA) */
+        m = msg(CMD_QUOTA); m->s1 = yc_strdup(str(o, "agent") ? str(o, "agent") : "");
     } else if (!strcmp(op, "worktree")) {   /* its worktree: {thread, do: retry, in_project, recreate, apply, update, merge_abort,
                                                setup_again, setup_skip; all (apply: its uncommitted changes too)} */
         static const char *const dos[] = { "", "retry", "in_project", "recreate", "apply", "update", "merge_abort", "setup_again", "setup_skip" };

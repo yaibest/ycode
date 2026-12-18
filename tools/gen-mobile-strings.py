@@ -31,11 +31,13 @@ spec = importlib.util.spec_from_file_location("gen_i18n", os.path.join(ROOT, "to
 gi = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(gi)
 
-FILES = ("core.ftl", "mobile.ftl", "chat.ftl", "composer.ftl", "views.ftl")
+FILES = ("core.ftl", "mobile.ftl", "chat.ftl", "composer.ftl", "views.ftl", "settings.ftl")
 # the window's own files: only these of each (client/toolrow.c's ids, the rows' extras; the worktree's words, plan 17 D6)
 WINDOW_IDS = {
     "composer.ftl": ("composer-wt-",),
     "views.ftl": ("threads-delete-", "threads-delete-title"),
+    "settings.ftl": ("usage-window-", "usage-balance", "usage-balance-", "usage-expires", "usage-quota-", "usage-resets-",
+                     "usage-group-waiting", "usage-waiting", "usage-waiting-note", "usage-no-agents", "usage-about"),
 }
 CHAT_IDS = ("chat-tool-", "chat-tools-", "chat-tool", "chat-thinking", "chat-thought", "chat-agent-steps", "chat-read-lines",
             "chat-search-found", "chat-turn-worked", "chat-background", "chat-background-", "chat-agents-", "chat-sub-", "chat-translate", "chat-translate-",

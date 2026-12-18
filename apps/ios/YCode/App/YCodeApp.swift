@@ -34,7 +34,7 @@ enum Route: Hashable {
     case preview(root: Int64, path: String, thread: Int64)
     case terminal(root: Int64, name: String)
     case edit(root: Int64, path: String)
-    case usage, licenses     // (Settings' pages: routes, not links, so the split layout opens them in its detail column)
+    case usage, quota, licenses     // (Settings' pages: routes, not links, so the split layout opens them in its detail column)
 }
 
 /// The tabs and their stacks; back to the inbox after 30 minutes away (the system keeps the rest).
@@ -56,7 +56,7 @@ enum Route: Hashable {
             // on from it; the rest go on from what is there
             switch r {
             case .thread: if case .project = detail.first, detail.count == 1 { detail.append(r) } else { detail = [r] }
-            case .draft, .project, .usage, .licenses: detail = [r]
+            case .draft, .project, .usage, .quota, .licenses: detail = [r]
             default: detail.append(r)
             }
             return
@@ -201,6 +201,7 @@ extension View {
             case .edit(let root, let path): EditView(root: root, path: path)
             case .terminal(let root, let name): TerminalScreen(root: root, name: name)
             case .usage: UsageView()
+            case .quota: QuotaView()
             case .licenses: LicensesView()
             }
         }

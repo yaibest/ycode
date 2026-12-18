@@ -846,6 +846,7 @@ static bool res_key(const char *key, yc_rkey *k) {
     memset(k, 0, sizeof *k);
     if (key_id_rest(key, "dir", &a, &rest)) { k->kind = RK_DIR; k->id = a; k->path = rest; return true; }
     if (key_id_rest(key, "file", &a, &rest) && *rest) { k->kind = RK_FILE; k->id = a; k->path = rest; return true; }
+    if (!strncmp(key, "quota:", 6) && key[6]) { k->kind = RK_QUOTA; k->path = key + 6; return true; }   /* (a profile's id) */
     if (!strncmp(key, "usage:", 6) && key[6]) { k->kind = RK_USAGE; k->path = key + 6; return true; }   /* (its path as RK_USAGE's) */
     if (key_nums(key, "wtsum", 1, &a, &b)) { k->kind = RK_WTSUMMARY; k->id = a; return true; }
     if (key_two_rest(key, "head", &a, &b, &rest) && *rest && b > 0 && b <= YC_FILEHEAD_MAX) { k->kind = RK_FILEHEAD; k->id = a; k->n = (int)b; k->path = rest; return true; }
@@ -1330,6 +1331,12 @@ char *ycc_view_build(const char *key, size_t *n) {
         case RK_IMAGE: view_image(d, o, &k); break;
         case RK_FILEHEAD: view_head(d, o, &k); break;
         case RK_WTSUMMARY: view_wtsum(d, o, &k); break;
+        case RK_QUOTA: {   /* a profile's plan: its windows, its balance (core/usage/quota.c's JSON as it is) */
+            const ui_res *r = res_state(d, o, &k);
+            add_str(d, o, "agent", k.path);
+            add_json(d, o, "quota", r ? r->blob : NULL);
+            break;
+        }
         case RK_USAGE: {   /* the agents' usage summed on the computer (core/usage/uquery.c's JSON as it is) */
             const ui_res *r = res_state(d, o, &k);
             add_str(d, o, "path", k.path);

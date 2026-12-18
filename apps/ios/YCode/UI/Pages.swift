@@ -436,6 +436,8 @@ struct SettingsView: View {
                 Section {
                     Button { nav.open(.usage) } label: { Label(L("mobile-usage"), systemImage: "chart.bar") }
                         .accessibilityIdentifier("usage")
+                    Button { nav.open(.quota) } label: { Label(L("mobile-quota"), systemImage: "gauge.with.dots.needle.33percent") }
+                        .accessibilityIdentifier("quota")
                 }
             }
             Section {
