@@ -1306,6 +1306,7 @@ static void about_page(cui_ctx *ui) {
             cui_set_clipboard_text(ui, YCODE_VERSION_TEXT);
             kit_toast(ui, TR(settings_version_copied), 0);
         }
+        if (kit_link(ui, "about-whats-new", TR(whatsnew_title))) { ui_settings_close(); ui_whatsnew_open(); }   /* views/whatsnew.c */
     }
     ui_update_about(ui);   /* views/update.c: where the update is, and its button */
     static const char *const parts[][2] = {

@@ -324,6 +324,20 @@ void ui_pref_set_text(int which, const char *value) {
     free(j);
 }
 
+/* ui.seenVersion (views/whatsnew.c): the version run last, this computer's ("ui." keys are the client's) */
+static char seen_version[72];
+const char *ui_pref_seen_version(void) { return seen_version; }
+
+void ui_pref_set_seen_version(const char *v) {
+    yc_snprintf(seen_version, sizeof seen_version, "%s", v ? v : "");
+    yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
+    yyjson_mut_doc_set_root(d, yyjson_mut_strcpy(d, seen_version));
+    char *j = yyjson_mut_write(d, 0, NULL);
+    yyjson_mut_doc_free(d);
+    ui_pref_set_json("ui.seenVersion", seen_version[0] ? j : NULL);
+    free(j);
+}
+
 void ui_settings_received(const char *json, int seq, bool from_home) {
     init();
     /* batch 9: with a remote environment current, this computer's core says this computer's settings, that one's the
@@ -348,6 +362,8 @@ void ui_settings_received(const char *json, int seq, bool from_home) {
         yc_snprintf(text_val[k], sizeof text_val[k], "%s", v ? v : "");
     }
     if (only != PREF_SCOPE_ENV) {
+        const char *sv = yyjson_is_obj(root) ? yyjson_get_str(yyjson_obj_get(root, "ui.seenVersion")) : NULL;
+        yc_snprintf(seen_version, sizeof seen_version, "%s", sv ? sv : "");
         yyjson_val *kb = yyjson_is_obj(root) ? yyjson_obj_get(root, "keys.bindings") : NULL;   /* F4: the person's shortcuts */
         size_t kn = 0;
         char *kj = kb ? yyjson_val_write(kb, 0, &kn) : NULL;

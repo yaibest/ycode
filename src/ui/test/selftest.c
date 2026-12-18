@@ -1879,6 +1879,38 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yc_now() - 1.6;
             break;
         }
+        if (getenv("YCODE_SELFTEST_WHATSNEW") && yc_now() - S.step_t > 1.5) {   /* "What's new" (views/whatsnew.c): an older version
+                                                                                    * run before told once in a toast, its panel; the same
+                                                                                    * version again: nothing told */
+            static int phase, told, shown, marked, again = -1, remembered;
+            static double at;
+            int toast = 0, sh = 0, mk = 0;
+            bool open = false;
+            ui_whatsnew_test_state(&toast, &open, &sh, &mk);
+            if (phase == 0) { ui_whatsnew_test_seen("0.0.1"); at = yc_now(); phase = 1; break; }
+            if (phase == 1) {   /* the toast, about 3 s after (the window settled) */
+                if (toast) { told = 1; at = yc_now(); phase = 2; }
+                else if (yc_now() - at > 8) { phase = 2; at = yc_now(); }
+                break;
+            }
+            if (phase == 2) { if (yc_now() - at < 0.8) break; shot("whatsnew-toast"); phase = 3; at = yc_now(); break; }
+            if (phase == 3) { if (S.shot_pending) break; ui_whatsnew_open(); phase = 4; at = yc_now(); break; }   /* as its button does */
+            if (phase == 4) { if (yc_now() - at < 0.8) break; shown = sh; marked = mk; shot("whatsnew"); phase = 5; break; }
+            if (phase == 5) {
+                if (S.shot_pending) break;
+                remembered = !strcmp(ui_pref_seen_version(), YCODE_VERSION_TEXT);
+                ui_whatsnew_test_seen(YCODE_VERSION_TEXT);   /* (closes the panel) */
+                at = yc_now();
+                phase = 6;
+                break;
+            }
+            if (phase == 6) { if (yc_now() - at < 4.5) break; again = toast != 0; }
+            fprintf(stderr, "selftest: whatsnew told=%d shown=%d allnew=%d remembered=%d again=%d\n", told, shown > 0 ? 1 : 0,
+                    shown > 0 && marked == shown, remembered, again);
+            clear_env("YCODE_SELFTEST_WHATSNEW");
+            S.step_t = yc_now() - 1.6;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_FONTS") && yc_now() - S.step_t > 1.5) {   /* the editor's and the terminal's fonts: picked from those installed, searched, back to the default */
             static int phase, families, mono, code_ok, term_ok, menu_rows, search_rows, reset_ok;
             static double at, wait_from;

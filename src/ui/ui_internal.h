@@ -63,6 +63,7 @@
  *     translate.c a reply's actions (copy, votes, translate) and its translation under them (RK_TRANSLATION; translation.md)
  *     seltr.c     a selection translated in a popover by it (RK_TEXT_TRANSLATION; translation-select.md)
  *     update.c    the in-app update: a new version's dialog, "restart to update", the About page's section (RK_UPDATE)
+ *     whatsnew.c  "What's new": the changelog compiled in (whatsnew_data.c from changelog/), told once after an update
  *     msgcard.c   J60: a message from another thread (a report, a task) as cards; msgcard_data.c reads them (pure, fuzzed)
  *     codeblock.c the conversation's code blocks: the editor's colors on group_bg, copy on hover, long ones folded
  *     toolview.c  a tool call's detail (core/agent/tooldetail.h) drawn: a command whole, an edit's diffs; the approval card's too
@@ -827,6 +828,11 @@ void ui_update_frame(cui_ctx *ui);
 void ui_update_about(cui_ctx *ui);
 void ui_update_test_state(char *state, size_t ns, char *version, size_t nv);
 bool ui_update_test_dialog(void);
+/* views/whatsnew.c: "What's new", the changelog this build carries; a toast the first start after an update */
+void ui_whatsnew_frame(cui_ctx *ui);
+void ui_whatsnew_open(void);
+void ui_whatsnew_test_seen(const char *seen);
+void ui_whatsnew_test_state(int *toast, bool *open, int *shown, int *marked);
 /* views/translate.c (docs/design/agent/translation.md TR6) */
 void ui_reply_actions(cui_ctx *ui, ui_thread *t, ui_item *it, const char *text);   /* under a finished reply */
 const char *ui_translate_lang(void);   /* translation.language, else the interface's ("zh-CN") */

@@ -63,6 +63,7 @@ cmd-zoom-out = Make the interface smaller
 cmd-zoom-reset = Interface at actual size
 cmd-translate-selection = Translate the selection
 cmd-usage = Usage statistics
+cmd-whats-new = What's new in YCode
 cmd-light = Appearance: light
 cmd-dark = Appearance: dark
 cmd-system = Appearance: the system's

@@ -715,6 +715,15 @@ update-managed-zip = This copy of YCode was unpacked from a zip. Download the ne
 update-managed-source = This copy of YCode was built from source. Pull and build again to update it.
 update-download-page = Download page
 update-critical = This update fixes a security problem.
+
+## What's new (views/whatsnew.c): the changelog the app carries
+whatsnew-title = What's new
+whatsnew-updated = Updated to YCode { $version }
+whatsnew-see = See what's new
+whatsnew-new = New
+whatsnew-preview = Preview
+whatsnew-all = All versions on the website
+whatsnew-none = This build carries no changelog.
 settings-page-remote = Devices & remote
 settings-tab-remote-host = This computer as a host
 settings-page-envs = Connections

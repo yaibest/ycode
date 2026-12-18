@@ -265,6 +265,14 @@ if grep -q "selftest: settings stored=13 rows=17 found=4 sticky=0 lang=en-US sho
    && grep -q "selftest: passed" <<<"$out$out2" && ! grep -q Sanitizer <<<"$out$out2"
 then echo "ok    settings window"
 else echo "FAIL  settings window"; grep "selftest: settings\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out$out2" | head -5; keep_out $LINENO; fail=1; fi
+# "What's new" (views/whatsnew.c): an older version run before is told once in a toast, the panel shows this build's
+# changelog (all its versions marked new) in a small window, the version is remembered; the same one again: nothing told
+# (shots whatsnew-toast, whatsnew)
+out=$(env YCODE_WINDOW=900x700 YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=src/main.c YCODE_SELFTEST_WHATSNEW=1 "$BIN" 2>&1)
+if grep -q "selftest: whatsnew told=1 shown=1 allnew=1 remembered=1 again=0" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    what's new: told once after an update, the changelog's panel"
+else echo "FAIL  what's new"; grep "selftest: whatsnew\|Sanitizer\|ERROR\|timeout at step\|Assertion failed" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 # "Devices & remote" › "Connections" (views/envview.c): 40 environments in a small window, the direct one shown
 # without its key, one renamed and one removed, kept by the core (shots envs-page, envs-rename, envs-remove)
 out=$(env YCODE_WINDOW=900x700 YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \

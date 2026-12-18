@@ -41,6 +41,7 @@
 
 - 新文件放进它所属的层和子目录，同时更新这一层的文件表（`core_internal.h` 或 `ui_internal.h`）和 `CMakeLists.txt` 里这一层的列表（`YC_*`）。两边都要用的代码往下沉到 base、text 或 proto，不要让 ui 去 include core，反过来也一样。
 - 一个子目录只放一个领域的代码（`os/` 例外：文件按“能力_平台”命名，平铺即可）。一个文件超过 2000 行左右时按职责拆开，现有超过的（2026-12-03）：`ui/test/selftest.c`（约 1 万行）、`ui/views/chat.c`、`ui/editor/editor.c`、`syntax/lexer.c`（翻译自 Winc，要和原版零差异，拆只能按语言族原样切分）；`core/core.c`、`ui/model.c` 接近上限。
+- 构建时生成、不进版本管理的：`official_platform.c`、`whatsnew_data.c`（`changelog/*.md` 编进程序，`docs/releasing.md` 的“更新内容”）。
 - 生成的文件（`syntax/lang_table.c`、`ui/look/filekinds_table.c`、`ui/lang/tr_table.c`、`ui/lang/tr_ids.h`、根目录的 `THIRD-PARTY-LICENSES.txt`）不要手改。
 - `tests/`：`run.sh`（回归）、`unit/`（不需要 UI 和 agent 的单元测试，`ycode_unit`，目录里的 `*.c` 自动编进去）、`fuzz/`（fuzz target、种子语料、替换 agent 进程的 `fake_rpc.c`）、`mock_acp.py`、`bench.sh`、`pixel/`。
 - `third_party/cui`：UI 库（上游 https://github.com/yappologistic/CUI，MIT），vendored 在这里并直接改源码（不用补丁序列）。修改前先读并遵守 `third_party/cui/CLAUDE.md`：组件提纲、截图逐字节一致、soak 指纹、CHANGELOG。上游、基于的版本和 ycode 加的改动记在 `third_party/cui/README.ycode.md`，每加一项改动同步更新它。

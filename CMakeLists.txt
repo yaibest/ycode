@@ -115,9 +115,44 @@ if(YCODE_OFFICIAL_PLATFORM)
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${YCODE_OFFICIAL_PLATFORM}")
 endif()
 configure_file(src/proto/official_platform.c.in ${CMAKE_CURRENT_BINARY_DIR}/official_platform.c @ONLY)
+# the changelog compiled in (docs/releasing.md "更新内容"): changelog/<version>.<lang>.md as byte arrays, newest first, for
+# the window's "What's new" (views/whatsnew.c). At most YC_CHANGELOG_BYTES of them: past it the older files are left out
+# (the website keeps them all). Editing one configures again (CMAKE_CONFIGURE_DEPENDS)
+set(YC_CHANGELOG_BYTES 524288)
+file(GLOB _yc_cl_files CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/changelog/*.*.md)
+if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.18)   # newest first (0.10.0 before 0.9.0), so the budget leaves out the oldest
+    list(SORT _yc_cl_files COMPARE NATURAL ORDER DESCENDING)
+else()
+    list(SORT _yc_cl_files ORDER DESCENDING)
+endif()
+set(YC_CHANGELOG_ARRAYS "")
+set(YC_CHANGELOG_TABLE "")
+set(_yc_cl_total 0)
+set(_yc_cl_i 0)
+foreach(_f ${_yc_cl_files})
+    get_filename_component(_name "${_f}" NAME)
+    if(NOT _name MATCHES "^([0-9]+\\.[0-9]+\\.[0-9]+)\\.([a-z][a-z])\\.md$")
+        continue()
+    endif()
+    set(_ver "${CMAKE_MATCH_1}")
+    set(_lang "${CMAKE_MATCH_2}")
+    file(SIZE "${_f}" _size)
+    math(EXPR _yc_cl_total "${_yc_cl_total} + ${_size}")
+    if(_yc_cl_total GREATER YC_CHANGELOG_BYTES)
+        message(STATUS "changelog: ${_name} and older left out of the build (past ${YC_CHANGELOG_BYTES} bytes)")
+        break()
+    endif()
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_f}")
+    file(READ "${_f}" _hex HEX)
+    string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," _bytes "${_hex}")
+    string(APPEND YC_CHANGELOG_ARRAYS "static const unsigned char f${_yc_cl_i}[] = { ${_bytes}0 };\n")
+    string(APPEND YC_CHANGELOG_TABLE "    { \"${_ver}\", \"${_lang}\", (const char *)f${_yc_cl_i}, sizeof f${_yc_cl_i} - 1 },\n")
+    math(EXPR _yc_cl_i "${_yc_cl_i} + 1")
+endforeach()
+configure_file(src/ui/views/whatsnew_data.c.in ${CMAKE_CURRENT_BINARY_DIR}/whatsnew_data.c @ONLY)
 # text, syntax: pure libraries (no threads, no files), used from any thread; the core needs some too
 set(YC_TEXT_CORE src/text/rx.c src/text/regex.c src/text/searchmatch.c src/text/linediff.c src/text/ignorepat.c src/text/cron.c src/text/conflict.c src/text/csv.c src/text/gitpath.c)
-set(YC_TEXT_UI src/text/text.c src/text/history.c src/text/indent.c src/text/bookmarks.c src/text/fuzzy.c)
+set(YC_TEXT_UI src/text/text.c src/text/history.c src/text/indent.c src/text/bookmarks.c src/text/fuzzy.c src/text/changelog.c)
 set(YC_SYNTAX_CORE src/syntax/lang_table.c src/syntax/lang.c src/syntax/langfile.c src/syntax/lexer.c src/syntax/definition.c src/syntax/lint.c src/syntax/lint_config.c src/syntax/lint_code.c src/syntax/lint_refs.c src/syntax/suggest.c src/syntax/editing.c src/syntax/symbols.c src/syntax/scopes.c)
 set(YC_SYNTAX_UI src/syntax/highlighter.c)
 # diagram: Mermaid's diagrams parsed and laid out into scenes, a pure library the UI draws from
@@ -198,7 +233,7 @@ set(YC_UI
     src/ui/look/theme.c src/ui/look/themes_builtin.c src/ui/look/look.c src/ui/look/motion.c src/ui/look/icons.c src/ui/look/stroke.c src/ui/look/brandfill.c src/ui/look/brandicons_table.c
     src/ui/look/fileicons.c src/ui/look/filekinds_table.c src/ui/look/fonts.c src/ui/look/fontface.c src/ui/look/fontlist.c
     src/ui/look/textfit.c src/ui/look/syncolor.c src/ui/look/thumbs.c src/ui/look/pictures.c
-    src/ui/views/chrome.c src/ui/views/dock.c src/ui/views/sidebar.c src/ui/views/threadlist.c src/ui/views/bots.c src/ui/views/botmemory.c src/ui/views/botchannels.c src/ui/views/botpage.c src/ui/views/history.c src/ui/views/storageview.c src/ui/views/usageview.c src/ui/views/roles.c src/ui/views/skillsview.c src/ui/views/mcpview.c src/ui/look/userthemes.c src/ui/look/usersyntax.c src/ui/views/threadpage.c src/ui/layout/presets.c src/ui/layout/split.c src/ui/layout/stack.c src/ui/layout/tree.c src/ui/views/tabs.c src/ui/views/panes.c src/ui/views/chat.c src/ui/views/translate.c src/ui/views/seltr.c src/ui/views/update.c src/ui/views/msgcard.c src/ui/views/msgcard_data.c
+    src/ui/views/chrome.c src/ui/views/dock.c src/ui/views/sidebar.c src/ui/views/threadlist.c src/ui/views/bots.c src/ui/views/botmemory.c src/ui/views/botchannels.c src/ui/views/botpage.c src/ui/views/history.c src/ui/views/storageview.c src/ui/views/usageview.c src/ui/views/roles.c src/ui/views/skillsview.c src/ui/views/mcpview.c src/ui/look/userthemes.c src/ui/look/usersyntax.c src/ui/views/threadpage.c src/ui/layout/presets.c src/ui/layout/split.c src/ui/layout/stack.c src/ui/layout/tree.c src/ui/views/tabs.c src/ui/views/panes.c src/ui/views/chat.c src/ui/views/translate.c src/ui/views/seltr.c src/ui/views/update.c src/ui/views/whatsnew.c ${CMAKE_CURRENT_BINARY_DIR}/whatsnew_data.c src/ui/views/msgcard.c src/ui/views/msgcard_data.c
     src/ui/views/codeblock.c src/ui/views/toolview.c src/ui/views/question.c src/ui/views/composer.c src/ui/views/files.c src/ui/views/gitview.c src/ui/views/annotate.c src/ui/views/importview.c src/ui/views/envview.c src/ui/views/filepick.c src/ui/views/remoteview.c src/ui/views/platfield.c
     src/ui/views/branches.c src/ui/views/searchview.c src/ui/views/picker.c src/ui/views/settingsview.c src/ui/views/providerview.c src/ui/views/permsview.c src/ui/views/diagram.c
     src/ui/editor/editor.c src/ui/editor/find.c src/ui/editor/fold.c src/ui/editor/park.c src/ui/editor/edmenu.c src/ui/editor/analysis.c src/ui/editor/complete.c src/ui/editor/suggest.c src/ui/editor/links.c src/ui/editor/typing.c src/ui/editor/blame.c src/ui/editor/docsync.c src/ui/editor/nav.c src/ui/editor/mdpreview.c

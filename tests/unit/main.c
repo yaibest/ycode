@@ -56,6 +56,7 @@ int main(void) {
     RUN(test_pty);
     RUN(test_store);
     RUN(test_version);
+    RUN(test_changelog);
     RUN(test_update);
     RUN(test_unxz);
     RUN(test_bridgeline);

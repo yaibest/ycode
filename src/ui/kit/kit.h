@@ -268,6 +268,11 @@ void kit_hover_card_rect_end(cui_ctx *ui);
 
 void kit_separator(cui_ctx *ui);                       /* a 1 px line across, the border color */
 void kit_toast(cui_ctx *ui, const char *text, int tone);   /* tone: 0 info, 1 success, 2 danger */
+/* an info toast with a line under its title (NULL none) and a button; up seconds (< 0: until closed). Returns its handle:
+ * kit_toast_clicked(handle), asked each frame after, is true once when its button was pressed */
+int kit_toast_action(cui_ctx *ui, const char *title, const char *description, const char *action, float seconds);
+bool kit_toast_clicked(cui_ctx *ui, int handle);
+void kit_toast_dismiss(cui_ctx *ui, int handle);   /* it goes (its motion out) */
 void kit_spinner(cui_ctx *ui, float size);
 /* loaders (loaders.c): small drawn marks that say work goes on, each fitting a kind of wait. kit_loader is one of its
  * own (size: its height, 14 when 0; dots are wider: kit_loader_width); kit_paint_loader draws one into r inside

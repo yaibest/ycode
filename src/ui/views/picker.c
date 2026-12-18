@@ -128,6 +128,7 @@ static void c_settings(cui_ctx *ui) { (void)ui; ui_settings_open(-1); }
 static void c_zoom_in(cui_ctx *ui) { (void)ui; ui_zoom_step(1); }
 static void c_zoom_out(cui_ctx *ui) { (void)ui; ui_zoom_step(-1); }
 static void c_zoom_reset(cui_ctx *ui) { (void)ui; ui_zoom_step(0); }
+static void c_whats_new(cui_ctx *ui) { (void)ui; ui_whatsnew_open(); }
 static void c_usage(cui_ctx *ui) { (void)ui; ui_usage_page_part(0); ui_settings_open(SET_PAGE_USAGE); }   /* batch 13 */
 static void c_caret_off(cui_ctx *ui) { (void)ui; ui_pref_set(PREF_CARET, 0); }
 static void c_caret_snappy(cui_ctx *ui) { (void)ui; ui_pref_set(PREF_CARET, 1); }
@@ -188,6 +189,7 @@ static const struct { int name; int keys; void (*run)(cui_ctx *); int group; } c
     { TR_cmd_zoom_out, UI_K_ZOOM_OUT, c_zoom_out, MG_VIEW },
     { TR_cmd_zoom_reset, UI_K_ZOOM_RESET, c_zoom_reset, MG_VIEW },
     { TR_cmd_usage, UI_K_NONE, c_usage, MG_VIEW },
+    { TR_cmd_whats_new, UI_K_NONE, c_whats_new, MG_NONE },   /* the palette only (no Help menu) */
     { TR_cmd_agents, UI_K_NONE, c_agents, MG_THREAD },
     { TR_cmd_env_switch, UI_K_NONE, c_env_switch, MG_FILE },
     { TR_cmd_env_connect, UI_K_NONE, c_env_connect, MG_FILE },

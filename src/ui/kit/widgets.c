@@ -156,6 +156,13 @@ void kit_toast(cui_ctx *ui, const char *text, int tone) {
     cui_toast(ui, text, .tone = tone == 1 ? CUI_TONE_SUCCESS : tone == 2 ? CUI_TONE_DANGER : CUI_TONE_NEUTRAL);
 }
 
+int kit_toast_action(cui_ctx *ui, const char *title, const char *description, const char *action, float seconds) {
+    return cui_toast(ui, title, .description = description, .action = action, .duration = seconds, .tone = CUI_TONE_NEUTRAL);
+}
+
+bool kit_toast_clicked(cui_ctx *ui, int handle) { return handle > 0 && cui_toast_action_clicked(ui, handle); }
+void kit_toast_dismiss(cui_ctx *ui, int handle) { if (handle > 0) cui_toast_dismiss(ui, handle); }
+
 void kit_spinner(cui_ctx *ui, float size) { cui_spinner(ui, size); }
 
 void kit_alert(cui_ctx *ui, const char *title, const char *description, int tone) {

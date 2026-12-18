@@ -707,6 +707,15 @@ update-managed-zip = 这份 YCode 是从 zip 解压的。请下载新版本来�
 update-managed-source = 这份 YCode 是从源码构建的。拉取最新代码重新构建即可更新。
 update-download-page = 下载页面
 update-critical = 这次更新修复了一个安全问题。
+
+## 更新内容（views/whatsnew.c）：app 自带的更新日志
+whatsnew-title = 更新内容
+whatsnew-updated = 已更新到 YCode { $version }
+whatsnew-see = 看看新内容
+whatsnew-new = 新
+whatsnew-preview = 预览
+whatsnew-all = 网站上的全部版本
+whatsnew-none = 这个构建没有带更新日志。
 settings-page-remote = 设备与远程
 settings-tab-remote-host = 本机作为主机
 settings-page-envs = 连接的环境

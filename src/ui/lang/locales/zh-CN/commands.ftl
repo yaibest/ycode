@@ -63,6 +63,7 @@ cmd-zoom-out = 缩小界面
 cmd-zoom-reset = 界面恢复原始大小
 cmd-translate-selection = 翻译选中内容
 cmd-usage = 用量统计
+cmd-whats-new = YCode 的更新内容
 cmd-light = 外观：浅色
 cmd-dark = 外观：深色
 cmd-system = 外观：跟随系统
