@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The launcher's long press: a new thread in the project last used. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="new_thread" android:enabled="true" android:icon="@drawable/ic_shortcut_new"
+        android:shortcutShortLabel="@string/shortcut_new" android:shortcutLongLabel="@string/shortcut_new">
+        <intent android:action="best.yai.ycode.NEW_THREAD" android:targetPackage="best.yai.ycode" android:targetClass="best.yai.ycode.MainActivity" />
+    </shortcut>
+</shortcuts>

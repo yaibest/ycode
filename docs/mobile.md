@@ -421,6 +421,69 @@ C 库为此加了：`inbox` 视图（所有项目的会话分好组，`count_wai
 - **先中转、后打洞（12-18，libnpf 补丁 0009）**：libnpf 登录后要等第一次 NAT 测量完才发起呼叫（`node_nat_login`），手机上这 1.6 s 就是冷连接的大头。补丁加了一个设置 `login_nat_wait`（默认 1，和上游一样），客户端的连接设成 0（`client/link_npf.c` 的 overrides）：登录后立即经中转呼叫（假定 UDP 可用），测完 NAT 后平台按 `punch_update` 的 "profile" 安排打洞，已经连着的会话再换到直连。真机实测（iPhone 16 Pro，经 ycc.yai.best，和电脑同一个局域网）：会话建立 2.43 s → 0.43 s，能用（core 的 hello）2.58 s → 1.12 s，换到直连 2.64 s（之前 2.50 s）；换路径时首批数据正在传，没有警告、没有断通道。中转上 hello 比通道晚 0.55 s（直连时 0.05 s），原因和改法见下一条。
 - **首屏的数据先压缩（12-18，`YC_CAP_EARLY`）**：查下来，hello 晚到不是握手慢：core 给新客户端的第一屏（`yc_greet`：设置、每个项目、每个会话连同摘要、用量、队列、标记，窗口状态）都在 `EV_HELLO` 之前发，而紧凑帧和 zstd 要等 hello 之后才开，所以这一屏是原样发的；用户电脑上 117 个会话，hello 之前收到 86.8 KB、72 次读。经香港中转（往返约 0.1 s），新连接的发送窗口从小开始、每个往返翻倍，75 个数据报要 3–4 个往返。改法：新的能力位 `YC_CAP_EARLY`，客户端在 `CMD_HELLO` 里说它会在 `EV_CAPS` 处切换；认识它的 core 在第一屏之前先发一个原样的 `EV_CAPS`（seq 是选定的能力位，和 hello 的一样），之后的帧（第一屏和 hello）都是紧凑帧加 zstd（`core/clients.c` 的 `deliver` 在 `EV_CAPS` 处切换，`proto/wire.c` 的读取器也是）。老的 core 不认识这一位，照旧；老的客户端不说这一位，也照旧。窗口（`ui/env.c`）发的也是 `YC_CAPS`，经 SSH 的远程窗口一样受益。测试主机实测（模拟器，直连，同样的数据）：hello 之前 35.8 KB → 6.1 KB。用户电脑上那 87 KB 估计到 15 KB 左右，中转上少 2 个往返，约 0.3 s。**要电脑上的 core 也是这一版才有效**：现在电脑上跑的是装好的 `/Applications/YCode.app`。测试：`test_wire_zstd` 加了 `EV_CAPS` 之后压缩的第一屏和 hello、5 字节一读。
 
+## 第 6 步：Android 第一版（2026-12-18）
+
+功能照 iOS（到计划 17 的 A、B、D、F 为止），交互照 Android 的习惯，配色用桌面的两套内置配色（用户 12-18 定）。C 库一行没改：桌面和 iOS 用的视图、命令、终端、附件、密钥回调原样用上。
+
+### 工程
+
+| 在哪 | 做什么 |
+|---|---|
+| `apps/android/` | Gradle 工程：AGP 9.5.3、Kotlin 2.5.0、Compose BOM 2026.12.00、compileSdk 37.1、targetSdk 36、minSdk 26；`applicationId` 是 `best.yai.ycode`。版本全在 `gradle/libs.versions.toml`，校验和在 `gradle/verification-metadata.xml`（`--write-verification-metadata sha256` 生成，加依赖后重跑） |
+| `app/src/main/c/ycc_jni.c` | JNI 桥，纯 C：`best.yai.ycode.client.Native` 的 external 函数一一对到 `ycode_client.h`；字符串一律按 UTF-8 字节数组过（JNI 自己的“modified UTF-8”过不了 U+FFFF 以上的字）；唤醒和两个密钥回调在库的线程上，第一次时 attach 到 VM、线程结束时 detach（pthread key），每次回调在自己的 local frame 里 |
+| `app/src/main/c/CMakeLists.txt` | 把 `build-client/out/android/<abi>/libycode_client.a` 链成 `libycode_jni.so`（16 KB 页对齐）；没有这个 `.a` 时报错说先跑 `tools/build-client.sh android` |
+| `client/Client.kt` | 对应 iOS 的 `Client.swift`：每个视图键一个 `Doc`（Compose state），`Uses(键…)` 在组合里用、离开时放（键变了先用新的再放旧的）；唤醒后 `Handler.post` 回主线程，两次取之间至少 80 ms |
+| `client/Secrets.kt` | 直连密钥：AES-GCM，密钥在 Android Keystore 里（不出 Keystore），密文在 `noBackupFilesDir`；整个应用不进备份和设备迁移（`allowBackup=false`、`data_extraction_rules.xml`） |
+| `client/Strings.kt` | 读同一份 `strings.json`（`tools/gen-mobile-strings.py` 现在也写 `apps/android/app/src/main/assets/strings.json`）；系统自己显示的几个字（应用名、快捷方式）在 `res/values*/strings.xml` |
+| `ui/Theme.kt` | 配色，见下 |
+
+构建：先 `tools/build-client.sh android`，再在 `apps/android` 里 `gradle :app:assembleDebug`（要 JDK 21：本机用 Homebrew 的 `openjdk@21`，`JAVA_HOME=/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home`；JDK 27 编不了 AGP）。仓库里有 Gradle wrapper（9.9.2）。发布构建开 R8，`proguard-rules.pro` 保住 JNI 回调的类；发布版（两个 ABI）约 13 MB。
+
+### 配色
+
+`Theme.kt` 把 `src/ui/look/theme.c` 的两套内置配色（深色 frame `#15171C` / card `#1B1E24` / popup `#23272E`、正文 `#D4D8DF`、强调 `#78AEF2`；浅色 `#E9EBEF` / `#FBFBFC` / `#FFFFFF`、正文 `#24272E`、强调 `#2B66D2`）铺到 Material 3 的颜色角色上（background、surface 各层、onSurface、outline、primary…），关掉 Material You 的壁纸取色。状态色用桌面的（运行蓝、等你琥珀、出错红、待验收用 git 的“新增”绿）；代码的颜色照 `theme.c` 的 `shared[]` 表从 9 个语法色取，和桌面窗口、文件预览一样。界面上只叫“深色”“浅色”“跟随系统”，不出现内置主题的名字。
+
+### 和 iOS 不同的地方（照 Android 的习惯）
+
+| iOS | Android |
+|---|---|
+| 底部三个标签 | `NavigationBar`；在二级页面里收起；在别的标签的根页按返回回到总控（Material 的规则），再按退出 |
+| iPad 两栏 | 宽度 ≥ 600 dp（平板、折叠屏、手机横过来）：`NavigationRail` + 380 dp 的列表栏 + 详情栏（自己的返回栈），规则同 iOS 的 `Nav.open` |
+| 返回钮、左滑返回 | 系统返回和预测性返回（`enableOnBackInvokedCallback`），Navigation 3 的 `NavDisplay`，每个目的地一个返回栈（`Nav.kt`） |
+| 右上角撰写按钮 | 总控和项目页的 `ExtendedFloatingActionButton`（滚动后收成图标） |
+| 下拉出搜索框 | 标题栏的搜索图标，点开后搜索框就在标题栏里，返回关掉 |
+| 行左滑：允许 / 拒绝、归档 | `SwipeToDismissBox` 两个方向：等你的会话右滑允许、左滑拒绝；其余右滑稍后处理（再滑放回）、左滑归档（已归档的取消归档） |
+| 行长按：上下文菜单 | 长按进入多选（Android 的习惯），顶部换成上下文操作栏：置顶、稍后、归档（全都归档了时是取消归档），只选一个时 ⋮ 里有重命名；返回退出多选 |
+| 组、项目的“全部 N 个”在 sheet 里 | 推进一个页面（`Route.Group`、`Route.Project`），有返回 |
+| 添加项目是 sheet | 一个页面（`Route.AddProject`），返回沿走过的文件夹退回，再退出页面 |
+| ⋯ 菜单 | ⋮ 的 `DropdownMenu` |
+| 模型、权限、上下文、切换面板、活动 | `ModalBottomSheet`；活动 sheet 里的返回先退回列表 |
+| 确认框、改名 | `AlertDialog`；删除会话的对话框里是开关 |
+| 顶部的提示 | `Snackbar`（划走或超时都发 `toast_done`） |
+| 对话翻转、收起键盘的按钮 | `LazyColumn(reverseLayout = true)`；滚动就收起键盘，系统返回也收起；`Scaffold` 的内容 inset 用 `safeDrawing`（含键盘），输入框贴着键盘 |
+| SwiftTerm | termlib 0.4.0（connectbot，内含 libvterm）：字节从 `ycc_term_read` 喂进去，按键从 `onKeyboardInput` 回去；键盘上方一行 Esc、Tab、Ctrl、Alt、方向键、`| ~ / -`（Ctrl、Alt 点一下管下一个键，点两下锁住） |
+| AVFoundation 扫码 | CameraX 的预览和帧 + ZXing 的 QR 读取；进 sheet 时问相机权限，拒绝或没有相机时说明改用粘贴 |
+| `PhotosPicker` | 系统的照片选择器（`PickMultipleVisualMedia`，最多 4 张），转成 PNG 交给 `ycc_attach` |
+| Quick Actions | App Shortcuts（`res/xml/shortcuts.xml`：最近项目里的新会话） |
+| `NWPathMonitor` | `ConnectivityManager` 的默认网络回调，换网络时发 `network_changed`；前后台用 `ProcessLifecycleOwner` 发 `foreground`，离开 30 分钟回到总控 |
+| 简单编辑（`UITextView`） | `BasicTextField` + `VisualTransformation` 上色（停顿 0.35 s 后在后台线程算，文字和光标不动） |
+| VoiceOver | TalkBack：只有图标的按钮都有描述，会话行的标记在 `stateDescription` 里；点击区 48 dp |
+
+### 调试和测试
+
+- 调试版的启动参数是 intent 的 extra（`adb shell am start -n best.yai.ycode/.MainActivity -e YCODE_DIRECT 10.0.2.2:<端口>:<密钥>`），名字和 iOS 一样：`YCODE_DIRECT`、`YCODE_OPEN`、`YCODE_BROWSE`、`YCODE_SETTINGS`、`YCODE_ENV_DROP`、`YCODE_DUMP`、`YCODE_NOLOOK`、`YCODE_PLAIN`；只在 `BuildConfig.DEBUG` 里读。调试版的 test tag 同时是 resource id（`testTagsAsResourceId`），`uiautomator dump` 和 adb 脚本能按它点（菜单和 sheet 是另一个窗口，里面的要按文字点）。
+- 测试主机照 iOS：临时数据目录带 mock agent（`mock`、`mock-claude`、`mock-codex`）、`ycode remote enable --port <端口> --host 127.0.0.1`、`YCODE_IMPORT_HOME` 指向临时目录；模拟器里 `10.0.2.2` 就是本机。
+- **注意**：主机上装着真的 CLI 时，草稿默认的 agent 可能是真的 Claude Code，测试一律先在模型 sheet 的 Agent 页选 mock。
+- instrumented 测试 `app/src/androidTest/.../FlowTest.kt`（`gradle :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.YCODE_DIRECT=10.0.2.2:<端口>:<密钥>`；不给主机时跳过）：`draftPermissionAnswer`（草稿 → 选 mock → 发送 → 允许 → 看到回答和改动卡，6.7 s）、`menuPages`（⋮ → 文件 → 预览 README）、`subagent`（mock Claude 的子 agent 行打开活动 sheet 里它的只读对话）。12-18 在 API 35 的 arm64 模拟器上三个都通过。
+- 手动在模拟器上看过（截图）：总控（未连接、已连接）、草稿、模型 sheet、审批卡、跑完的一轮（工具组、Markdown、代码着色、改动卡）、展开的工具组、改动和 diff、文件、预览、编辑、终端（主机上的真 shell，重新进入接回原来的输出）、设置（“已连接 · 直连 · 7 ms”）、项目、添加项目、深色、横屏的两栏。发布版（R8）在模拟器上：按地址添加电脑（走了 Keystore）、终端。
+
+### 第 6 步剩下的
+
+- iOS 的 28 个 UI 测试只移植了 3 个；其余功能（翻译、提问卡片、断线条、没发出的字、归档 / 稍后、“/”和“@”、子 agent 等审批、切后台、添加项目、回到这里、编辑、搜会话、图片和大文件、工作树、换 agent 选模型、用量、额度、平板、TalkBack）代码照 iOS 写了，大多只在模拟器上点过或还没点过，要一项项补测试。额度页会让主机去问装着的真 CLI，照 iOS 不在测试主机上跑。
+- 没有真机：扫码、相册附图、换网络、切后台再回来、经平台中转都只在模拟器上或还没走过。
+- Play 上架：签名密钥、Play Console 的应用记录和数据安全表、内部测试轨道，都要账号持有人做。
+- CI 里还没有 Android 的构建。
+
 ## 还没做
 
 - CI 里编 iOS 和 Android 的产物、在模拟器里跑 `clientcheck`。

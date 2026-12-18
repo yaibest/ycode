@@ -308,3 +308,8 @@ mobile-translation = Translation
 mobile-translate-send = Translate my messages before sending
 mobile-translate-send-desc = What you send goes to the agent in English; the thread keeps both. The computer's setting: the window has it too.
 mobile-translate-into = Replies translated into { $lang }
+
+## Android: threads selected by a long press (the contextual bar)
+mobile-selected = { $n } selected
+mobile-select = Select
+mobile-clear = Clear
