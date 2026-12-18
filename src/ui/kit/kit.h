@@ -378,7 +378,7 @@ int kit_date_range(cui_ctx *ui, const char *id, const char *text, const char *ti
 /* CUI's own words in the interface language (its calendars' month and weekday names, the Markdown view's "Details",
  * a diff's folded rows): main.c's frame loop calls it every frame; the table is built again when the language changed */
 void kit_cui_strings(cui_ctx *ui);
-/* A folder browser (CUI's cui_file_browser, folders only, names only, no places at the side): back, forward and
+/* A folder browser (CUI's cui_file_browser, folders only, no Size column; the places at the side only when given): back, forward and
  * up, the path as segments to click or type, a filter, reload, the folders sorted, the keys. `list` gives a folder's
  * folders; one whose answer comes later (another machine's, through its core) returns CUI_FILE_LIST_PENDING and is
  * asked every frame until it answers; the list holds what it showed for 150 ms, then skeleton rows (kit_skeleton).
@@ -391,6 +391,9 @@ typedef struct kit_folder_browser_opts {
     void *list_user;
     bool hidden;                 /* folders whose name starts with a dot */
     int max_entries;             /* 0: CUI's */
+    bool dates;                  /* the Date modified column (a lister that gives them) */
+    const cui_file_place *places;   /* the sidebar's (another machine's: not this one's); NULL none */
+    int place_count;
 } kit_folder_browser_opts;
 cui_file_browser_result kit_folder_browser_ex(cui_ctx *ui, const char *id, char *path, size_t cap, const kit_folder_browser_opts *o);
 #define kit_folder_browser(ui, id, path, cap, ...) kit_folder_browser_ex((ui), (id), (path), (cap), &(kit_folder_browser_opts){ ._ = 0, __VA_ARGS__ })

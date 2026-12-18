@@ -73,4 +73,15 @@ files-size = 大小
 files-unreadable = 读不了这个文件夹
 files-no-match = 没有符合筛选的
 files-empty = 这个文件夹是空的
+# the sidebar of another machine's places (envview.c: adding a project on a remote environment)
+files-places = 位置
+files-volumes = 磁盘
+files-place-home = 主目录
+files-place-desktop = 桌面
+files-place-documents = 文档
+files-place-downloads = 下载
+files-place-root = 文件系统
+files-place-disk = 本地磁盘
+files-place-network = 网络驱动器
+files-place-removable = 可移动磁盘
 cal-today = 今天

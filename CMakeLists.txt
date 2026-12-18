@@ -104,7 +104,7 @@ target_compile_definitions(ycode_sqlite PRIVATE SQLITE_THREADSAFE=1 SQLITE_DEFAU
 # base: owned strings, buffers, paths, the data directory
 set(YC_BASE src/base/util.c src/base/cmdshim.c src/base/hist.c src/base/envfile.c src/base/pb.c src/base/sha256.c src/base/version.c src/base/url.c src/base/httphead.c)
 # proto: the messages between the core and the UI, their queues, the client's link to a core
-set(YC_PROTO src/proto/msg.c src/proto/wire.c src/proto/items.c src/proto/route.c src/proto/hold.c src/proto/bridgeline.c src/proto/zc.c src/proto/chan.c src/proto/platform.c src/proto/envroute.c ${CMAKE_CURRENT_BINARY_DIR}/official_platform.c)
+set(YC_PROTO src/proto/msg.c src/proto/browse.c src/proto/wire.c src/proto/items.c src/proto/route.c src/proto/hold.c src/proto/bridgeline.c src/proto/zc.c src/proto/chan.c src/proto/platform.c src/proto/envroute.c ${CMAKE_CURRENT_BINARY_DIR}/official_platform.c)
 # the official platform (docs/remote.md "平台地址"): the config the build ships, the default a window offers; none unless
 # a build names the file (its JSON or its "ycode://platform/..." link): -DYCODE_OFFICIAL_PLATFORM=<path>
 set(YCODE_OFFICIAL_PLATFORM "" CACHE FILEPATH "the official platform's config shipped as the default (none: empty)")
@@ -131,13 +131,13 @@ set(YC_MEDIA src/media/image.c src/media/pngwrite.c src/media/unxz.c)
 set(YC_OS_CORE src/os/fs.c src/os/machine.c src/os/env.c src/os/proc.c src/os/trash_test.c src/os/http.c src/os/http_curl.c)   # (daemon_*.c: both the core and the UI's link use it; perms_*.c: the core's probes, the UI's signature)
 set(YC_OS_UI src/os/sysfont_lang.c)
 if(WIN32)
-    list(APPEND YC_OS_CORE src/os/win32.c src/os/http_win.c src/os/wss_win.c src/os/proc_win.c src/os/pty_win.c src/os/trash_win.c src/os/daemon_win.c src/os/selfupdate_win.c src/os/perms_other.c src/os/copy_win.c src/os/memzone.c src/os/memzone_win.c)
+    list(APPEND YC_OS_CORE src/os/win32.c src/os/volumes_win.c src/os/http_win.c src/os/wss_win.c src/os/proc_win.c src/os/pty_win.c src/os/trash_win.c src/os/daemon_win.c src/os/selfupdate_win.c src/os/perms_other.c src/os/copy_win.c src/os/memzone.c src/os/memzone_win.c)
     list(APPEND YC_OS_UI src/os/wake_win.c src/os/sysfont_win.c src/os/filemap_win.c src/os/locale_win.c src/os/notify_other.c src/os/autostart_win.c src/os/menubar_other.c src/os/tray_win.c)
 elseif(APPLE)
-    list(APPEND YC_OS_CORE src/os/proc_posix.c src/os/pty_posix.c src/os/trash_mac.m src/os/http_mac.m src/os/wss_mac.m src/os/daemon_posix.c src/os/selfupdate_posix.c src/os/perms_mac.c src/os/copy_posix.c src/os/memzone.c src/os/memzone_posix.c)
+    list(APPEND YC_OS_CORE src/os/proc_posix.c src/os/volumes_posix.c src/os/pty_posix.c src/os/trash_mac.m src/os/http_mac.m src/os/wss_mac.m src/os/daemon_posix.c src/os/selfupdate_posix.c src/os/perms_mac.c src/os/copy_posix.c src/os/memzone.c src/os/memzone_posix.c)
     list(APPEND YC_OS_UI src/os/wake_mac.m src/os/sysfont_mac.c src/os/filemap_posix.c src/os/locale_mac.c src/os/notify_mac.m src/os/autostart_posix.c src/os/menubar_mac.m src/os/tray_mac.m)
 else()
-    list(APPEND YC_OS_CORE src/os/proc_posix.c src/os/pty_posix.c src/os/trash_posix.c src/os/daemon_posix.c src/os/selfupdate_posix.c src/os/perms_other.c src/os/copy_posix.c src/os/memzone.c src/os/memzone_posix.c)
+    list(APPEND YC_OS_CORE src/os/proc_posix.c src/os/volumes_posix.c src/os/pty_posix.c src/os/trash_posix.c src/os/daemon_posix.c src/os/selfupdate_posix.c src/os/perms_other.c src/os/copy_posix.c src/os/memzone.c src/os/memzone_posix.c)
     if(CUI_PLATFORM STREQUAL "x11" OR NOT CUI_PLATFORM OR CUI_PLATFORM STREQUAL "auto")
         list(APPEND YC_OS_UI src/os/wake_x11.c src/os/sysfont_fc.c src/os/filemap_posix.c src/os/locale_posix.c src/os/notify_other.c src/os/autostart_posix.c src/os/menubar_other.c src/os/tray_other.c)
         set(YCODE_X11_WAKE ON)

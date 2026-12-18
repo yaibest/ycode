@@ -282,6 +282,7 @@ void ui_platform_test_lookup(const char *id, const char *addr);   /* (self test)
 void ui_env_browse_test(const char *path, bool open);   /* self test: the browser at that folder */
 void ui_env_open_browse(void);                   /* batch 9: a remote environment's folders, to add one as a project (a window over the window) */
 int ui_env_browse_listed(void);                   /* self test: the folders it lists now (-1 not open) */
+int ui_env_browse_places(void);                   /* self test: that machine's places it shows (-1 not open) */
 int ui_login_callback_port(const char *url);    /* batch 9: a sign-in's way back to localhost: its port (0 none) */
 void ui_open_url(const char *url);               /* batch 9: a link followed; a remote machine's localhost said, not opened */
 void ui_add_project_path(const char *path);      /* actions.c: a folder chosen: its trust asked, then added */

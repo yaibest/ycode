@@ -55,6 +55,7 @@ ycode_fuzz(fuzz_bridge_banner fuzz_bridge_banner.c)   # remote.md: the SSH bridg
 ycode_fuzz(fuzz_zc fuzz_zc.c)
 ycode_fuzz(fuzz_platform fuzz_platform.c)   # platform.md: a platform's config or link   # transport.md: a remote connection's compressed bytes
 ycode_fuzz(fuzz_envroute fuzz_envroute.c)   # plan 17: an environment's route, a pairing link
+ycode_fuzz(fuzz_browse fuzz_browse.c)   # remote.md: another machine's folders and places (RK_BROWSE)
 # plan 17: the phone apps' library (commands, the read model and its views); its client/ sources on top of the core's
 ycode_fuzz(fuzz_client fuzz_client.c ${PROJECT_SOURCE_DIR}/src/client/cmds.c ${PROJECT_SOURCE_DIR}/src/client/model.c
            ${PROJECT_SOURCE_DIR}/src/client/views.c ${PROJECT_SOURCE_DIR}/src/client/toolrow.c ${PROJECT_SOURCE_DIR}/src/client/viewcache.c ${PROJECT_SOURCE_DIR}/src/client/store.c ${PROJECT_SOURCE_DIR}/src/client/res.c

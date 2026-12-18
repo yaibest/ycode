@@ -73,4 +73,15 @@ files-size = Size
 files-unreadable = This folder could not be read
 files-no-match = Nothing matches the filter
 files-empty = This folder is empty
+# the sidebar of another machine's places (envview.c: adding a project on a remote environment)
+files-places = Places
+files-volumes = Volumes
+files-place-home = Home
+files-place-desktop = Desktop
+files-place-documents = Documents
+files-place-downloads = Downloads
+files-place-root = File system
+files-place-disk = Local disk
+files-place-network = Network drive
+files-place-removable = Removable drive
 cal-today = Today

@@ -825,8 +825,9 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
         } else if (phase == 21) {
             int listed = ui_env_browse_listed();   /* the floating browser: that machine's folders (RK_BROWSE) through its lister */
             if ((listed <= 0 && yc_now() - at < 10) || yc_now() - at < 1.2) return;
-            fprintf(stderr, "selftest: envswitch browse listed=%d\n", listed);
-            if (listed <= 0) { shot("envswitch-fail"); next(99); return; }
+            int places = ui_env_browse_places();   /* that machine's own (RK_BROWSE n 1: its home, its volumes), at the side */
+            fprintf(stderr, "selftest: envswitch browse listed=%d places=%d\n", listed, places);
+            if (listed <= 0 || places <= 0) { shot("envswitch-fail"); next(99); return; }
             shot("envswitch-browse");
             phase = 22;
         } else if (phase == 22 && !S.shot_pending) {
