@@ -631,7 +631,7 @@ static void deliver(yc_msg *m, uint32_t to) {
         if (!c || c->closing || !(to & yc_client_bit(id))) continue;
         if (c->mux) {   /* the helper's: channels and credits (its own budget; not the socket's) */
             send_mux(c, m, false);
-            if (m->kind == EV_HELLO && (m->seq & (YC_CAP_COMPACT | YC_CAP_ZSTD)) && !c->compact && !c->zch[0]) {   /* after its hello */
+            if ((m->kind == EV_HELLO || m->kind == EV_CAPS) && (m->seq & (YC_CAP_COMPACT | YC_CAP_ZSTD)) && !c->compact && !c->zch[0]) {   /* after its hello (or its early EV_CAPS) */
                 c->compact = (m->seq & YC_CAP_COMPACT) != 0;
                 for (int i = 0; i < YC_CH_COUNT && (m->seq & YC_CAP_ZSTD); i++) c->zch[i] = yc_zc_compressor();
                 fprintf(stderr, "ycode core: client %u: channels%s%s\n", c->id, c->compact ? ", compact frames" : "", c->zch[0] ? ", compressed" : "");
@@ -651,7 +651,7 @@ static void deliver(yc_msg *m, uint32_t to) {
         else { if (!tried_plain) { plain = frame_of(m, false); tried_plain = true; } f = plain; }
         if (!f) continue;   /* (over YC_WIRE_MAX) */
         write_frame(c, f);
-        if (m->kind == EV_HELLO && c->remote && (m->seq & (YC_CAP_COMPACT | YC_CAP_ZSTD)) && !c->compact && !c->zc) {   /* after its hello */
+        if ((m->kind == EV_HELLO || m->kind == EV_CAPS) && c->remote && (m->seq & (YC_CAP_COMPACT | YC_CAP_ZSTD)) && !c->compact && !c->zc) {   /* after its hello (or EV_CAPS) */
             c->compact = (m->seq & YC_CAP_COMPACT) != 0;
             if (m->seq & YC_CAP_ZSTD) c->zc = yc_zc_compressor();
             fprintf(stderr, "ycode core: client %u:%s%s\n", c->id, c->compact ? " compact frames" : "", c->zc ? " compressed" : "");

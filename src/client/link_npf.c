@@ -484,7 +484,8 @@ static void on_frame(void *u, yc_msg *m) {
                 ses, S.t_asked > 0 ? (int)((S.t_asked - t0) * 1000) : -1, S.t_channel > 0 ? (int)((S.t_channel - t0) * 1000) : -1, total,
                 path_name(path), again ? "again" : "first", reasked);
     }
-    if (m->kind == EV_HELLO && caps < 0) {   /* the other channels are compact / compressed as this hello chose, from their start */
+    if ((m->kind == EV_HELLO || m->kind == EV_CAPS) && caps < 0) {   /* the other channels are compact / compressed as this hello
+                                                                       * (or the early EV_CAPS) chose, from their start */
         caps = m->seq;
         for (int t = 1; t < YC_CH_COUNT; t++) {
             yc_wire_reader_free(&xrd[t]);
@@ -492,6 +493,7 @@ static void on_frame(void *u, yc_msg *m) {
             if (caps & YC_CAP_ZSTD) xrd[t].zd = yc_zc_decompressor();
         }
     }
+    if (m->kind == EV_CAPS) { yc_msg_free(m); return; }   /* (the link's own: nothing for the model) */
     push_event(m);
 }
 

@@ -31,6 +31,7 @@ yc_msg *yc_wire_roundtrip(yc_msg *m);
 /* Frames from a byte stream (a socket's reads, any sizes): feed it what came; each whole frame is decoded and handed to
  * on (which owns the message). False when the stream is malformed or a frame is over YC_WIRE_MAX: close it. */
 /* compact: its frames are the compact form; compact_after_hello: a client's reader, compact from the frame after an EV_HELLO
+ * (or an EV_CAPS: a core that knows YC_CAP_EARLY says its choice before the greeting)
  * that chose YC_CAP_COMPACT (transport.md "帧的紧凑编码": the core switches after its hello, the stream keeps the order) */
 typedef struct { char *p; size_t len, cap; bool compact, compact_after_hello, stop; struct yc_zc *zd; size_t zin, zout; } yc_wire_reader;
 /* stop: set by the callback, the reading stops after that frame and what follows stays in p (len bytes): the stream

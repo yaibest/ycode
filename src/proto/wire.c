@@ -254,7 +254,7 @@ bool yc_wire_read(yc_wire_reader *r, const char *data, size_t n, void (*on)(void
         if (got < 0) return false;
         if (got == 0) break;
         at += used;
-        bool hello = m->kind == EV_HELLO && r->compact_after_hello;
+        bool hello = (m->kind == EV_HELLO || m->kind == EV_CAPS) && r->compact_after_hello;   /* (EV_CAPS: the choice made early) */
         int caps = m->seq;
         on(u, m);
         if (r->stop) break;

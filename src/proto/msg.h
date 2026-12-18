@@ -152,6 +152,9 @@ enum {
     EV_HOSTBUILD,      /* CMD_ENV HOSTBUILD's progress and answer, to the windows that asked (this computer's core only): s1 the
                           machine ("linux-x64"), i1 YC_HOSTBUILD_* (CHECKING, DOWNLOADING, READY, FAILED), i2 bytes so far, i3 all of
                           them (0 not known yet); READY s2 the checked file here; FAILED s2 why (a YC_T id), s3 the detail */
+    EV_CAPS,           /* to a remote client that said YC_CAP_EARLY, before anything else of its greeting: seq the capability bits
+                          chosen (as EV_HELLO's); its frames after it are compact and compressed as chosen, the greeting too
+                          (docs/mobile.md: the 87 KB of a phone's first view went plain before EV_HELLO, 0.4 s over a relay) */
     EV_KINDS           /* not a kind: the count, for proto/route.c's table */
 };
 
@@ -437,8 +440,8 @@ enum { FILE_OP_NEW_FILE = 0, FILE_OP_NEW_DIR, FILE_OP_RENAME, FILE_OP_TRASH, FIL
 #define YC_PROTO_VERSION 1   /* the newest protocol this build speaks (CMD_HELLO i1, EV_HELLO i1) */
 /* capability bits (CMD_HELLO ver, EV_HELLO seq): what a connection may use beyond the plain frames; the core picks those
  * both have. COMPACT: proto/wire.c's compact frames (transport.md "帧的紧凑编码"), remote connections only */
-enum { YC_CAP_COMPACT = 1, YC_CAP_ZSTD = 2, YC_CAP_UPLOAD = 4 };   /* UPLOAD: its large commands as CMD_UPLOAD on the bulk channel (libnpf) */   /* ZSTD: the core's frames to it compressed (proto/zc.h), after its hello */
-#define YC_CAPS ((uint64_t)(YC_CAP_COMPACT | YC_CAP_ZSTD | YC_CAP_UPLOAD))
+enum { YC_CAP_COMPACT = 1, YC_CAP_ZSTD = 2, YC_CAP_UPLOAD = 4, YC_CAP_EARLY = 8 };   /* EARLY: the choice in EV_CAPS first, not after the greeting */   /* UPLOAD: its large commands as CMD_UPLOAD on the bulk channel (libnpf) */   /* ZSTD: the core's frames to it compressed (proto/zc.h), after its hello */
+#define YC_CAPS ((uint64_t)(YC_CAP_COMPACT | YC_CAP_ZSTD | YC_CAP_UPLOAD | YC_CAP_EARLY))
 #define YC_UPLOADS 16                      /* uploads a connection holds not yet claimed; past them the oldest goes */
 #define YC_UPLOAD_BYTES ((size_t)160 << 20)   /* their bytes; past them the oldest go */
 #define YC_UPLOAD_WAIT 60                  /* seconds a command waits with no bytes of its upload coming: then it fails, said */

@@ -179,6 +179,39 @@ void test_wire_zstd(void) {
     while (got[n]) n++;
     CHECK(n == 201 && got[200]->kind == EV_APPEND && got[200]->ver == 299 && rd.zd != NULL);
     for (int i = 0; i < n; i++) yc_msg_free(got[i]);
+    /* the early choice (YC_CAP_EARLY): a plain EV_CAPS first, everything after it compressed, the hello among them */
+    {
+        yc_msg *e = yc_msg_new(EV_CAPS);
+        e->seq = YC_CAP_COMPACT | YC_CAP_ZSTD | YC_CAP_EARLY;
+        size_t en = 0;
+        char *ef = yc_wire_encode(e, &en);
+        yc_buf es = { 0 };
+        yc_buf_append(&es, ef, en);
+        yc_zc *z2 = yc_zc_compressor();
+        yc_msg *greet = yc_msg_new(EV_THREAD);
+        greet->thread = 9; greet->s1 = yc_strdup("a thread of the greeting");
+        size_t gn = 0;
+        char *gf = yc_wire_encode_compact(greet, &gn);
+        CHECK(yc_zc_put(z2, gf, gn, &es));
+        yc_msg *h2 = yc_msg_new(EV_HELLO);
+        h2->i1 = 1; h2->seq = YC_CAP_COMPACT | YC_CAP_ZSTD | YC_CAP_EARLY; h2->s1 = yc_strdup("{}");
+        size_t h2n = 0;
+        char *h2f = yc_wire_encode_compact(h2, &h2n);
+        CHECK(yc_zc_put(z2, h2f, h2n, &es));
+        yc_wire_reader r2 = { 0 };
+        r2.compact_after_hello = true;
+        static yc_msg *g2[8];
+        memset(g2, 0, sizeof g2);
+        for (size_t i = 0; i < es.len; i += 5) CHECK(yc_wire_read(&r2, es.p + i, es.len - i < 5 ? es.len - i : 5, got_one, g2));
+        CHECK(g2[0] && g2[0]->kind == EV_CAPS && g2[1] && g2[1]->kind == EV_THREAD && g2[1]->thread == 9
+              && g2[2] && g2[2]->kind == EV_HELLO && !g2[3] && r2.compact && r2.zd);
+        for (int i = 0; g2[i]; i++) yc_msg_free(g2[i]);
+        yc_wire_reader_free(&r2);
+        yc_zc_free(z2);
+        yc_buf_free(&es);
+        free(ef); free(gf); free(h2f);
+        yc_msg_free(e); yc_msg_free(greet); yc_msg_free(h2);
+    }
     const char junk[] = "not zstd at all, not at all";
     CHECK(!yc_wire_read(&rd, junk, sizeof junk, got_one, got));
     yc_wire_reader_free(&rd);
