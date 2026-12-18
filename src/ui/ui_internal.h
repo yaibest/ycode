@@ -960,6 +960,9 @@ bool ui_composer_test_mention_accept(ui_thread *t);   /* composer.c, self test: 
 void ui_composer_test_send(ui_thread *t);                                        /* as the send button */   /* a picture as pasted (png handed over) */            /* composer.c: "model · level" as last built */
 int ui_chat_test_driven_rows(void);   /* self test: the activity bar's rows of driven threads built last frame */
 int ui_chat_test_sub_list(void);   /* self test: rows of the panel's children list built last frame (J19) */
+int ui_chat_test_sub_list_head(void);   /* self test: the children list's header built last frame (1) */
+void ui_chat_test_sub_list_open(ui_thread *parent, bool open);   /* self test: as its header clicked */
+void ui_chat_test_sub_remove(ui_thread *parent, ui_thread *c);   /* self test: as a row's remove clicked */
 bool ui_chat_test_driven_tokens(void);   /* self test: a child's row showed its tokens */
 bool ui_chat_test_sent_card_meta(void);   /* self test: a dispatch card showed its time or tokens (J19) */
 int ui_chat_test_named_avatars(bool reset);   /* self test: "@" chips drawn with a role's avatar */

@@ -107,6 +107,7 @@ typedef struct {
     int parent_seq;
     int64_t sub_view;             /* the sub-agent conversation shown beside this one, 0 none */
     int64_t sub_was;              /* the last one shown there: drawn while the panel closes (by id: it may be gone) */
+    bool sub_list_open;           /* the panel's list of its children (chat.c's sub_list) is open; closed it is one line */
     struct ui_queued { int id; char *text, *files; } *queue;   /* messages for after the running turn (EV_QUEUE) */
     int nqueue;
     bool queue_held;              /* they wait for "go on" (the turn before was stopped or failed, or after a restart) */

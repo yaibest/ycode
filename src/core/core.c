@@ -1010,7 +1010,8 @@ static void marks_emit(yc_thread *t) {
 }
 
 static void cmd_mark(yc_thread *t, int what, int64_t value) {
-    if (t->parent) return;   /* a sub-agent's conversation is not in the list */
+    if (t->parent && what != YC_MARK_ARCHIVE) return;   /* a sub-agent's conversation is not in the list; archived, it is off its
+                                                         * parent's list of children (chat.c's sub_list) */
     if (what == YC_MARK_PIN) t->pinned = value != 0;
     else if (what == YC_MARK_ARCHIVE) { t->archived = value != 0; if (t->archived) t->pinned = false; }
     else if (what == YC_MARK_SNOOZE) t->snooze_until = value > (int64_t)time(NULL) ? value : 0;

@@ -13018,7 +13018,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             break;
         }
         if (getenv("YCODE_SELFTEST_CODEXSUB") && yc_now() - S.step_t > 1.5) {   /* Codex's sub-agents (tests/mock_codex.py): theirs on their rows */
-            static int phase, one_text, rows_ok, usage_ok, worked, children, sub_ok, listed;
+            static int phase, one_text, rows_ok, usage_ok, worked, children, sub_ok, listed, folded, removed;
             static int64_t th;
             static double at;
             static char said[256];
@@ -13068,15 +13068,40 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                     cmd |= it->kind == IT_TOOL && it->output && strstr(it->output, "# demo");
                 }
                 sub_ok = x && task && words && cmd;
-                listed = ui_chat_test_sub_list();   /* J19: both above the panel */
+                folded = ui_chat_test_sub_list_head() == 1 && ui_chat_test_sub_list() == 0;   /* closed at first: one line */
                 static double ok_at;
                 if (sub_ok && !ok_at) ok_at = yc_now();
                 if (STILL_WAITING((!sub_ok || yc_now() - ok_at < 0.4), at, 5)) break;
                 shot("codex-subagent-conversation");
-                phase = 4; break;
+                phase = 30; break;
+            }
+            if (phase == 30) {
+                if (S.shot_pending) break;
+                ui_chat_test_sub_list_open(w, true);
+                at = yc_now(); phase = 4; break;
+            }
+            if (phase == 4) {   /* open: both above the panel */
+                if (S.shot_pending) break;   /* (the last shot taken before it opens) */
+                listed = ui_chat_test_sub_list();
+                if (STILL_WAITING((listed < 2 || yc_now() - at < 1.0), at, 3)) break;   /* (its fold done) */
+                shot("codex-subagent-list");
+                phase = 40; break;
+            }
+            if (phase == 40) {
+                if (S.shot_pending) break;
+                ui_thread *other = NULL;   /* the one not shown: removed, the list (one left) goes */
+                for (int i = 0; i < M.nsubs; i++) if (M.subs[i]->parent == w->id && M.subs[i]->id != w->sub_view) other = M.subs[i];
+                ui_chat_test_sub_remove(w, other);
+                at = yc_now(); phase = 5; break;
+            }
+            if (phase == 5) {
+                if (S.shot_pending) break;
+                removed = ui_chat_test_sub_list_head() == 0 && w->sub_view != 0;
+                if (STILL_WAITING(!removed, at, 3)) break;
+                phase = 6; break;
             }
             fprintf(stderr, "selftest: codexsub one_text=%d rows=%d usage=%d worked=%d said=%s\n", one_text, rows_ok, usage_ok, worked, said);
-            fprintf(stderr, "selftest: codexsub children=%d conversation=%d listed=%d\n", children, sub_ok, listed);
+            fprintf(stderr, "selftest: codexsub children=%d conversation=%d listed=%d folded=%d removed=%d\n", children, sub_ok, listed, folded, removed);
             if (th) ui_cmd(CMD_DELETE_THREAD, 0, th, NULL, NULL, 0, 0);   /* the scenarios after this one are the mock's */
             clear_env("YCODE_SELFTEST_CODEXSUB");
             S.step_t = yc_now() - 1.0;

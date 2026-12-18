@@ -2591,9 +2591,11 @@ static void paint_sub_mark(cui_ctx *ui, cui_rect r, void *user) {
 }
 
 /* J19: a thread's children (the threads it drives, its native sub-agents) listed above the panel when there are two
- * or more: its avatar or mark, its title, how it is doing and when it last worked, a stop while it runs; a row clicked
- * shows that one below. At most SUB_LIST_ROWS (MCP_STARTS + YC_SUBAGENTS), SUB_LIST_SHOWN rows high, the rest scroll;
- * only the rows in view are built. */
+ * or more. Closed (as it opens, per parent: sub_list_open) it is one line, "Sub-agents  12 · 2 running"; open, a row each:
+ * its avatar or mark, its title, how it is doing and when it last worked, a stop while it runs, and for a native one that
+ * ended a remove (CMD_THREAD_MARK archive: off the list, its conversation kept, its card still opens it). Running ones
+ * first, then the newest; at most SUB_LIST_ROWS of them, SUB_LIST_SHOWN rows high, the rest scroll; only the rows in view
+ * are built. Without this the list grew by every sub-agent the thread ever had and squeezed its conversation. */
 #define SUB_LIST_SHOWN 5
 typedef struct { char title[160], what[96]; char agent[48]; ui_role role; int status; bool selected, hovered, waiting; } sub_row_paint;
 
@@ -2614,56 +2616,106 @@ static void paint_sub_row(cui_ctx *ui, cui_rect r, void *user) {
     cui_pop_clip(ui);
 }
 
-static int sub_list_shown;   /* self test: rows of the children's list built last frame */
+static int sub_list_shown, sub_list_heads;   /* self test: rows of the children's list built last frame; its header */
 int ui_chat_test_sub_list(void) { return sub_list_shown; }
+int ui_chat_test_sub_list_head(void) { return sub_list_heads; }
+
+static int sub_kid_order(const void *a, const void *b) {   /* running first, then the newest (ids grow) */
+    const ui_thread *x = *(ui_thread *const *)a, *y = *(ui_thread *const *)b;
+    int bx = ui_thread_busy(x) || x->pending, by = ui_thread_busy(y) || y->pending;
+    if (bx != by) return by - bx;
+    return x->id < y->id ? 1 : x->id > y->id ? -1 : 0;
+}
+
+static void sub_remove(ui_thread *parent, ui_thread *c) {   /* off the list (its conversation kept); the one shown: the panel closes */
+    ui_cmd(CMD_THREAD_MARK, 0, c->id, NULL, NULL, YC_MARK_ARCHIVE, 1);
+    c->archived = true;   /* (at once; EV_MARKS says so too) */
+    if (parent->sub_view == c->id) parent->sub_view = 0;
+}
 
 static void sub_list(cui_ctx *ui, ui_thread *parent) {
-    sub_list_shown = 0;
-    ui_thread *kids[SUB_LIST_ROWS];
-    int n = 0;
-    for (int i = 0; i < M.nsubs && n < SUB_LIST_ROWS; i++) if (M.subs[i]->parent == parent->id) kids[n++] = M.subs[i];   /* its native sub-agents */
-    for (int i = 0; i < M.nthreads && n < SUB_LIST_ROWS; i++) if (M.threads[i]->driven == parent->id) kids[n++] = M.threads[i];   /* the threads it drives */
+    sub_list_shown = sub_list_heads = 0;
+    /* its children: native sub-agents not removed (the one shown even so), the threads it drives; bounded by the model's
+     * own lists, sorted, the first SUB_LIST_ROWS kept */
+    int cap = M.nsubs + M.nthreads, n = 0, running = 0, ended = 0;
+    if (cap <= 0) return;
+    ui_thread **all = cui_frame_alloc(ui, sizeof *all * (size_t)cap);
+    for (int i = 0; i < M.nsubs; i++) {
+        ui_thread *c = M.subs[i];
+        if (c->parent == parent->id && (!c->archived || parent->sub_view == c->id)) all[n++] = c;
+    }
+    for (int i = 0; i < M.nthreads; i++) if (M.threads[i]->driven == parent->id) all[n++] = M.threads[i];
     if (n < 2) return;
+    yc_qsort(all, (size_t)n, sizeof *all, sub_kid_order);
+    for (int i = 0; i < n; i++) {
+        if (ui_thread_busy(all[i]) || all[i]->pending) running++;
+        else if (all[i]->parent && all[i]->id != parent->sub_view) ended++;   /* (what "clear" would take) */
+    }
+    int total = n;
+    if (n > SUB_LIST_ROWS) n = SUB_LIST_ROWS;
+    ui_thread **kids = all;
+    char count[64];
+    if (running) TRF(count, sizeof count, chat_sub_list_running, TN("n", total), TN("r", running));
+    else yc_snprintf(count, sizeof count, "%d", total);
+    float fold = 0;
+    sub_list_heads = 1;
+    cui_row(ui, .width = CUI_FILL, .align = CUI_ALIGN_CENTER, .pad_right = 8) {
+        if (kit_group(ui, "sub-list-head", parent->sub_list_open, &fold, .title = TR(chat_sub_list), .count = count, .box = KIT_NO_BOX, .chevron_x = 14))
+            parent->sub_list_open = !parent->sub_list_open;
+        if (parent->sub_list_open && ended && kit_link(ui, "sub-clear", TR(chat_sub_clear)))
+            for (int i = 0; i < n; i++)
+                if (kids[i]->parent && kids[i]->id != parent->sub_view && !ui_thread_busy(kids[i]) && !kids[i]->pending) sub_remove(parent, kids[i]);
+        if (parent->sub_list_open && ended && ui_hovering(ui, "sub-clear")) kit_tooltip(ui, TR(chat_sub_clear_tip), 0);
+    }
     cui_scroll_info si = cui_scroll_get(ui, "sub-list");
-    float all = (float)n * UI_TREE_ROW, h = all < SUB_LIST_SHOWN * UI_TREE_ROW ? all : SUB_LIST_SHOWN * UI_TREE_ROW;
-    int first = (int)(si.y / UI_TREE_ROW) - 1, last = (int)((si.y + h) / UI_TREE_ROW) + 1;
-    if (first < 0) first = 0;
-    if (last > n) last = n;
-    time_t now = time(NULL);
-    cui_scroll(ui, .id = "sub-list", .width = CUI_FILL, .height = CUI_PX(h)) {
-        if (first) cui_box(ui, .width = CUI_FILL, .height = CUI_PX((float)first * UI_TREE_ROW)) {}
-        for (int i = first; i < last; i++) {
-            ui_thread *c = kids[i];
-            cui_push_id_int(ui, (int)c->id);
-            cui_row(ui, .width = CUI_FILL, .height = CUI_PX(UI_TREE_ROW), .align = CUI_ALIGN_CENTER, .gap = 4) {
-                sub_row_paint rp;
-                memset(&rp, 0, sizeof rp);
-                yc_snprintf(rp.title, sizeof rp.title, "%s", c->title ? c->title : TR(common_thread));
-                yc_snprintf(rp.agent, sizeof rp.agent, "%s", c->agent ? c->agent : "");
-                const ui_role *role = c->role ? ui_role_find(c->role) : NULL;
-                if (role) rp.role = *role;
-                rp.status = c->status;
-                rp.waiting = c->pending > 0;
-                rp.selected = parent->sub_view == c->id;
-                char ago[32] = "", tok[96] = "";
-                bool busy = ui_thread_busy(c);
-                if (c->updated && !busy) ui_ago(c->updated, now, ago, sizeof ago);   /* (running: its time so far instead) */
-                agent_meta(tok, sizeof tok, busy && c->started > 0 ? (int)(yc_now() - c->started) : -1, c->used);   /* J19: time, tokens */
-                if (c->used > 0) driven_tokens_shown = true;
-                if (busy) cui_request_wakeup(ui, 1);
-                yc_snprintf(rp.what, sizeof rp.what, "%s%s%s%s%s", rp.waiting ? TR(threads_chip_approval) : ui_thread_busy(c) ? TR(chat_sub_running) : TR(chat_sub_idle),
-                         tok[0] ? " \xc2\xb7 " : "", tok, ago[0] ? " \xc2\xb7 " : "", ago);
-                cui_canvas_result cr = ui_painted(ui, "row", CUI_FILL, CUI_PX(UI_TREE_ROW), paint_sub_row, &rp, sizeof rp);
-                if (cr.clicked) parent->sub_view = c->id;
-                if (ui_thread_busy(c) && kit_icon_button(ui, CUI_ICON_SQUARE, TR(chat_sub_stop))) ui_cmd(CMD_CANCEL, 0, c->id, NULL, NULL, 0, 0);
+    float all_h = (float)n * UI_TREE_ROW, h = all_h < SUB_LIST_SHOWN * UI_TREE_ROW ? all_h : SUB_LIST_SHOWN * UI_TREE_ROW;
+    if (kit_fold_begin(ui, fold, parent->sub_list_open, h)) {
+        int first = (int)(si.y / UI_TREE_ROW) - 1, last = (int)((si.y + h) / UI_TREE_ROW) + 1;
+        if (first < 0) first = 0;
+        if (last > n) last = n;
+        time_t now = time(NULL);
+        cui_scroll(ui, .id = "sub-list", .width = CUI_FILL, .height = CUI_PX(h)) {
+            if (first) cui_box(ui, .width = CUI_FILL, .height = CUI_PX((float)first * UI_TREE_ROW)) {}
+            for (int i = first; i < last; i++) {
+                ui_thread *c = kids[i];
+                cui_push_id_int(ui, (int)c->id);
+                cui_row(ui, .width = CUI_FILL, .height = CUI_PX(UI_TREE_ROW), .align = CUI_ALIGN_CENTER, .gap = 4, .pad_right = 4) {
+                    sub_row_paint rp;
+                    memset(&rp, 0, sizeof rp);
+                    yc_snprintf(rp.title, sizeof rp.title, "%s", c->title ? c->title : TR(common_thread));
+                    yc_snprintf(rp.agent, sizeof rp.agent, "%s", c->agent ? c->agent : "");
+                    const ui_role *role = c->role ? ui_role_find(c->role) : NULL;
+                    if (role) rp.role = *role;
+                    rp.status = c->status;
+                    rp.waiting = c->pending > 0;
+                    rp.selected = parent->sub_view == c->id;
+                    rp.hovered = ui_hovering(ui, "row");
+                    char ago[32] = "", tok[96] = "";
+                    bool busy = ui_thread_busy(c);
+                    if (c->updated && !busy) ui_ago(c->updated, now, ago, sizeof ago);   /* (running: its time so far instead) */
+                    agent_meta(tok, sizeof tok, busy && c->started > 0 ? (int)(yc_now() - c->started) : -1, c->used);   /* J19: time, tokens */
+                    if (c->used > 0) driven_tokens_shown = true;
+                    if (busy) cui_request_wakeup(ui, 1);
+                    yc_snprintf(rp.what, sizeof rp.what, "%s%s%s%s%s", rp.waiting ? TR(threads_chip_approval) : busy ? TR(chat_sub_running) : TR(chat_sub_idle),
+                             tok[0] ? " \xc2\xb7 " : "", tok, ago[0] ? " \xc2\xb7 " : "", ago);
+                    cui_canvas_result cr = ui_painted(ui, "row", CUI_FILL, CUI_PX(UI_TREE_ROW), paint_sub_row, &rp, sizeof rp);
+                    if (cr.clicked) parent->sub_view = c->id;
+                    if (rp.hovered) cui_set_cursor(ui, CUI_CURSOR_HAND);
+                    if (busy && kit_icon_button(ui, CUI_ICON_SQUARE, TR(chat_sub_stop))) ui_cmd(CMD_CANCEL, 0, c->id, NULL, NULL, 0, 0);
+                    else if (!busy && !c->pending && c->parent && kit_icon_button(ui, CUI_ICON_X, TR(chat_sub_remove))) sub_remove(parent, c);
+                }
+                cui_pop_id(ui);
+                sub_list_shown++;
             }
-            cui_pop_id(ui);
-            sub_list_shown++;
+            if (last < n) cui_box(ui, .width = CUI_FILL, .height = CUI_PX((float)(n - last) * UI_TREE_ROW)) {}
         }
-        if (last < n) cui_box(ui, .width = CUI_FILL, .height = CUI_PX((float)(n - last) * UI_TREE_ROW)) {}
+        kit_fold_end(ui);
     }
     kit_separator(ui);
 }
+
+void ui_chat_test_sub_list_open(ui_thread *parent, bool open) { if (parent) parent->sub_list_open = open; }
+void ui_chat_test_sub_remove(ui_thread *parent, ui_thread *c) { if (parent && c) sub_remove(parent, c); }
 
 #define SUB_SIDE_MIN 820.0f   /* J19: the conversation's area narrower than this: the panel over it (its close goes back), not beside */
 #define SUB_SIDE_SHARE 0.46f  /* beside: this much of the area, at least SUB_SIDE_W */
