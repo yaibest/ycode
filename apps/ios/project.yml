@@ -28,7 +28,7 @@ targets:
         CFBundleDisplayName: YCode
         CFBundleDevelopmentRegion: en
         CFBundleLocalizations: [en, zh-Hans]
-        CFBundleShortVersionString: "0.7.0"
+        CFBundleShortVersionString: "0.8.0"   # (test builds 0.x; 1.0 the first release, 12-18)
         CFBundleVersion: "1"
         UILaunchScreen: {}
         UIApplicationSceneManifest:
