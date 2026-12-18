@@ -1,5 +1,5 @@
 # A release (docs/releasing.md): tools/release.sh pushes a tag vX.Y.Z or vX.Y.Z-beta.N (tools/version.sh's, with
-# changelog/X.Y.Z.{en,zh}.md written). Builds the three platforms' packages with the repository's own scripts
+# changelog/X.Y.Z.{en,zh}.md written). Builds the three platforms' packages and the Android app with the repository's own scripts
 # (tools/package-*.sh), writes the update manifest (tools/update-manifest.py) and signs it and SHA256SUMS (minisign),
 # publishes them as a GitHub release with the changelog as its notes, and tells the website (which then lists it on
 # its download page and serves the manifest to the app). All on its own once the tag is pushed; with the variable
@@ -11,6 +11,13 @@
 #   SITE_DISPATCH_TOKEN                                  a token allowed to dispatch to the website's repository
 #   UPDATE_SIGNING_KEY, UPDATE_SIGNING_PASSWORD          the minisign key (its .key file, password-protected) that
 #                                                        signs the update manifest: without it no manifest is made
+#   ANDROID_KEYSTORE (base64 of the .jks), ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD
+#                                                        the Android app's upload key: without it the app is built
+#                                                        unsigned and not released
+#   PLAY_SERVICE_ACCOUNT_JSON                            a Google Play service account allowed to release best.yai.ycode:
+#                                                        with it the app bundle goes to Play's track (vars.PLAY_TRACK,
+#                                                        default internal; vars.PLAY_STATUS, default completed -- draft
+#                                                        while the app has never been reviewed)
 # Variables: SITE_REPO (owner/ycode-site); LINUX_ARM64_RUNNER (default ubuntu-24.04-arm: GitHub's arm64 machines,
 #            free for public repositories)
 name: release
@@ -117,9 +124,68 @@ jobs:
           name: ycoded-linux-${{ matrix.arch }}
           path: build-linux-${{ matrix.arch }}/ycoded-linux-${{ matrix.arch }}.xz
 
+  android:   # the phone app (apps/android): a signed APK on the release, the app bundle to Google Play
+    needs: check
+    runs-on: ubuntu-24.04
+    env:
+      HAS_KEY: ${{ secrets.ANDROID_KEYSTORE != '' }}
+      HAS_PLAY: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON != '' }}
+      NDK_VERSION: 28.2.13676358
+    steps:
+      - uses: actions/checkout@v4
+      - uses: gradle/actions/wrapper-validation@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '21' }
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Android SDK parts
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION" "platforms;android-37.1" >/dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+      - run: tools/build-client.sh android
+      - name: Upload key
+        if: env.HAS_KEY == 'true'
+        env:
+          KS: ${{ secrets.ANDROID_KEYSTORE }}
+        run: |
+          umask 077
+          printf '%s' "$KS" | base64 --decode > "$RUNNER_TEMP/upload.jks"
+          echo "YCODE_ANDROID_KEYSTORE=$RUNNER_TEMP/upload.jks" >> "$GITHUB_ENV"
+      - name: Build (the version is CMakeLists.txt's, as the other packages')
+        working-directory: apps/android
+        env:
+          YCODE_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          YCODE_ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          YCODE_ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: ./gradlew --no-daemon :app:assembleRelease :app:bundleRelease
+      - name: The APK, named as the release's files are
+        if: env.HAS_KEY == 'true'
+        run: |
+          mkdir -p dist-android
+          cp apps/android/app/build/outputs/apk/release/app-release.apk "dist-android/ycode-${{ needs.check.outputs.version }}-android.apk"
+          rm -f "$RUNNER_TEMP/upload.jks"
+      - name: No upload key
+        if: env.HAS_KEY != 'true'
+        run: |
+          echo "::warning::ANDROID_KEYSTORE is not set: the Android app was built unsigned and is not on this release"
+      - uses: actions/upload-artifact@v4
+        if: env.HAS_KEY == 'true'
+        with:
+          name: android
+          path: dist-android/ycode-*-android.apk
+      - name: Google Play
+        if: env.HAS_KEY == 'true' && env.HAS_PLAY == 'true' && github.ref_type == 'tag'
+        uses: r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5   # v1.1.5 (MIT), pinned: it is given the Play key
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: best.yai.ycode
+          releaseFiles: apps/android/app/build/outputs/bundle/release/app-release.aab
+          track: ${{ vars.PLAY_TRACK || 'internal' }}
+          status: ${{ vars.PLAY_STATUS || 'completed' }}
+          releaseName: ${{ needs.check.outputs.version }}
+
   release:
     if: github.ref_type == 'tag'   # (by hand from a branch: the packages are built and kept as artifacts, nothing released)
-    needs: [check, macos, windows, linux]
+    needs: [check, macos, windows, linux, android]
     runs-on: ubuntu-24.04
     env:
       HAS_SIGNING: ${{ secrets.UPDATE_SIGNING_KEY != '' }}

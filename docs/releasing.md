@@ -28,6 +28,7 @@
 - CI 里用 minisign 2.0.1 官方的 Linux 构建（按写下时的 SHA-256 校验后才用），口令从 stdin 喂。
 - `SHA256SUMS.minisig` 给手动下载的人校验（下载页写命令）。
 - macOS 的 Developer ID 签名和公证：2026-12-11 起启用。证书 `Developer ID Application: xiaoxiang Li (K3A8GL65N8)`（G2 Sub-CA；p12 和 CSR 有离线备份），secrets：`MACOS_CERT_P12`（p12 的 base64）、`MACOS_CERT_PASSWORD`、`MACOS_SIGN_ID`、`APPLE_ID`、`APPLE_TEAM_ID`、`APPLE_APP_PASSWORD`（App 专用密码，公证用）。本机：`xcrun notarytool store-credentials ycode-notary …` 一次，之后 `YCODE_SIGN_ID=… YCODE_NOTARY_PROFILE=ycode-notary tools/package-macos.sh --dmg --zip`，产物在 `build-release/`；检查 `spctl -a -vvv -t install <dmg>` 应为 `source=Notarized Developer ID`。应用内更新要求新旧版本同一团队，所以之后一直用这个 Team 的证书（证书过期就续一张）。Windows 不签名（用户定的），SmartScreen 的首次提示写在下载页；应用内更新下载的安装包没有 Mark-of-the-Web，不弹。
+- **Android 应用**（`apps/android`，2026-12-18 加进 `release.yml` 的 `android` 任务）：版本跟 `CMakeLists.txt` 走（`versionName` 就是 `tools/version.sh` 的；`versionCode` 是 `X*1000000 + Y*10000 + Z*100`，正式版加 99、预览版 `beta.N` 加 N，所以预览版排在它的正式版前面，`app/build.gradle.kts` 算）。签名用上传密钥：secrets `ANDROID_KEYSTORE`（`.jks` 的 base64）、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD`，构建时经环境变量 `YCODE_ANDROID_*` 交给 Gradle；有了它，Release 上多一个 `ycode-X.Y.Z-android.apk`（也在 `SHA256SUMS` 里），没有就照常出别的包，只警告。再有 `PLAY_SERVICE_ACCOUNT_JSON`（Play Console 里有发布权限的服务账号的 JSON），app bundle 由 `r0adkll/upload-google-play`（钉在 v1.1.5 的提交上）传到 Play 的轨道：仓库变量 `PLAY_TRACK`（默认 `internal`）、`PLAY_STATUS`（默认 `completed`；应用还没过审时 Play 只收 `draft`）。Play 应用签名（Play 保管发给用户的签名密钥）开着时，上传密钥丢了可以在 Play Console 换；GitHub 上的 APK 是上传密钥签的，和 Play 装的签名不同，两者不能互相覆盖安装。上传密钥和它的口令要有离线备份。
 
 ## 应用内更新
 

@@ -8,6 +8,20 @@ plugins {
 
 val clientOut = rootDir.resolve("../../build-client/out/android")
 
+// The version is YCode's own (CMakeLists.txt's project(ycode VERSION X.Y.Z) and YCODE_PRERELEASE, as tools/version.sh
+// reads them): one tag releases every platform at one version. versionCode from it, a preview's before its release's:
+// X.Y.Z-beta.N -> X*1000000 + Y*10000 + Z*100 + N, X.Y.Z -> ... + 99.
+val cmake = rootDir.resolve("../../CMakeLists.txt").readText()
+val versionNumber = Regex("""project\(ycode VERSION ([0-9]+)\.([0-9]+)\.([0-9]+)""").find(cmake)?.groupValues
+    ?: error("no project(ycode VERSION ...) in CMakeLists.txt")
+val prerelease = Regex("""set\(YCODE_PRERELEASE "([0-9A-Za-z.-]*)"\)""").find(cmake)?.groupValues?.get(1) ?: ""
+val ycodeVersion = versionNumber.drop(1).joinToString(".") + if (prerelease.isNotEmpty()) "-$prerelease" else ""
+val ycodeVersionCode = versionNumber.drop(1).map { it.toInt() }.let { (a, b, c) -> a * 1_000_000 + b * 10_000 + c * 100 } +
+    (if (prerelease.isEmpty()) 99 else (Regex("""([0-9]+)$""").find(prerelease)?.value?.toInt() ?: 0).coerceIn(0, 98))
+
+// Release signing from the environment (CI: the release workflow's secrets); none set, the release build is unsigned.
+val keystore = System.getenv("YCODE_ANDROID_KEYSTORE")?.takeIf { it.isNotEmpty() }
+
 android {
     namespace = "best.yai.ycode"
     compileSdk {
@@ -19,8 +33,8 @@ android {
         applicationId = "best.yai.ycode"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.8.0"
+        versionCode = ycodeVersionCode
+        versionName = ycodeVersion
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
         externalNativeBuild {
@@ -28,8 +42,18 @@ android {
         }
     }
 
+    signingConfigs {
+        if (keystore != null) create("release") {
+            storeFile = file(keystore)
+            storePassword = System.getenv("YCODE_ANDROID_KEYSTORE_PASSWORD")
+            keyAlias = System.getenv("YCODE_ANDROID_KEY_ALIAS")
+            keyPassword = System.getenv("YCODE_ANDROID_KEY_PASSWORD")
+        }
+    }
+
     buildTypes {
         release {
+            if (keystore != null) signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }

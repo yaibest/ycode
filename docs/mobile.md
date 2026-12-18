@@ -477,16 +477,23 @@ C 库为此加了：`inbox` 视图（所有项目的会话分好组，`count_wai
 - instrumented 测试 `app/src/androidTest/.../FlowTest.kt`（`gradle :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.YCODE_DIRECT=10.0.2.2:<端口>:<密钥>`；不给主机时跳过）：`draftPermissionAnswer`（草稿 → 选 mock → 发送 → 允许 → 看到回答和改动卡，6.7 s）、`menuPages`（⋮ → 文件 → 预览 README）、`subagent`（mock Claude 的子 agent 行打开活动 sheet 里它的只读对话）。12-18 在 API 35 的 arm64 模拟器上三个都通过。
 - 手动在模拟器上看过（截图）：总控（未连接、已连接）、草稿、模型 sheet、审批卡、跑完的一轮（工具组、Markdown、代码着色、改动卡）、展开的工具组、改动和 diff、文件、预览、编辑、终端（主机上的真 shell，重新进入接回原来的输出）、设置（“已连接 · 直连 · 7 ms”）、项目、添加项目、深色、横屏的两栏。发布版（R8）在模拟器上：按地址添加电脑（走了 Keystore）、终端。
 
+### CI 和发布（2026-12-18）
+
+- **`.github/workflows/android.yml`**：master 的推送和 PR，改到应用、`src/`（窗口的 `src/ui/` 不算，但它的 `lang/locales/` 算）、`include/`、`third_party/`、mock agent、根目录的 CMake 或这几个脚本时跑；也能手动跑。`build`：wrapper 校验、JDK 21、装 NDK 28.2 和 `platforms;android-37.1`、生成的文字和许可证是最新的、`tools/build-client.sh android`、`assembleDebug assembleRelease assembleDebugAndroidTest`，APK 和 C 库作为 artifact。`test`：用同一份 C 库，构建 `ycoded` 和 `ycode_wireclient`，开 KVM，`reactivecircus/android-emulator-runner` 起 API 35 的 x86_64 模拟器，跑 `tools/android-test.sh`；报告不管成败都上传。
+- **`tools/android-test.sh`**：在临时目录起一个只有 mock agent 的无窗口 core（`ycoded remote enable --host 127.0.0.1`，两个 git 项目经 `ycode_wireclient --spawn ycoded --bridge` 加上），拿直连密钥，跑 `connectedDebugAndroidTest`，结束时停掉 core（它的 helper 跟着退出）；`--host-only` 只起主机、打印 `YCODE_DIRECT`。数据目录是 `~/.ycode` 时拒绝。本机：`YCODE_BIN_DIR=build GRADLE=gradle tools/android-test.sh`（本机 Java 下载 wrapper 的 TLS 有时被断，用 Homebrew 的 gradle 一样）。
+- **`release.yml` 的 `android`**：同一个 tag，签名的 APK 进 Release，app bundle 传到 Play（secret 和变量见 `docs/releasing.md` 的“签名”）。`release` 等它做完。
+- **验证**：`actionlint` 过了；在 Ubuntu 24.04 的容器里构建 `ycoded`、用 `tools/android-test.sh --host-only` 起主机，模拟器对着它三个测试都过（Linux 上的主机第一次跑）；`tools/android-test.sh` 在本机从头跑到尾（起主机、三个测试、停主机）。`build` 任务在 Linux 上的 `tools/build-client.sh android` 和 Gradle 构建没在本机复现过（x86_64 的容器镜像拉不下来），要看 GitHub 上第一次跑。签名路径用一把临时密钥在本机试过：`assembleRelease bundleRelease` 出签名的 APK 和 AAB，`apksigner verify` 认得；`verification-metadata.xml` 覆盖到 `bundleRelease` 和 `connectedDebugAndroidTest`。GitHub 上真跑要等推送。
+
 ### 第 6 步剩下的
 
 - iOS 的 28 个 UI 测试只移植了 3 个；其余功能（翻译、提问卡片、断线条、没发出的字、归档 / 稍后、“/”和“@”、子 agent 等审批、切后台、添加项目、回到这里、编辑、搜会话、图片和大文件、工作树、换 agent 选模型、用量、额度、平板、TalkBack）代码照 iOS 写了，大多只在模拟器上点过或还没点过，要一项项补测试。额度页会让主机去问装着的真 CLI，照 iOS 不在测试主机上跑。
 - 没有真机：扫码、相册附图、换网络、切后台再回来、经平台中转都只在模拟器上或还没走过。
 - Play 上架：签名密钥、Play Console 的应用记录和数据安全表、内部测试轨道，都要账号持有人做。
-- CI 里还没有 Android 的构建。
+- Play 上架：要先在 Play Console 建 `best.yai.ycode` 的应用、开 Play 应用签名、生成上传密钥并放进 secrets（见 `docs/releasing.md`）。
 
 ## 还没做
 
-- CI 里编 iOS 和 Android 的产物、在模拟器里跑 `clientcheck`。
+- CI 里编 iOS 的产物（Android 的 12-18 已加：`android.yml`）、在模拟器里跑 `clientcheck`。
 - “整个会话改了什么”：core 只有按轮（`RK_CHANGES` 的 n）和工作区（n 0）两种；界面上的“这一轮 / 整个会话”先做成“这一轮 / 工作区”，要真的按会话累计时 core 加一种资源。
 - 终端的环每个 1 MB 一次分配好；以后改成按需长大。
 - 显示缓存（离线时先显示上次的内容）、平台配对的真实走一遍（现在只测了直连）、切后台再回来：第 7 步。

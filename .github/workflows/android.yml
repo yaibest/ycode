@@ -1,0 +1,113 @@
+# The Android app (plan 17 step 6; docs/mobile.md "Android 的 CI 和发布"), on each push and pull request that touches it
+# or what it is made of: the C library cross-built with the NDK (tools/build-client.sh android), the app's debug and
+# release builds; then its instrumented tests on an emulator against a mock host (tools/android-test.sh: a headless core
+# with the mock agents only, never a real agent's account). Releases are release.yml's android job.
+name: android
+on:
+  push:
+    branches: [master]
+    paths:
+      - apps/android/**
+      - include/**
+      - src/**
+      - '!src/ui/**'                 # (the window's code: the app has none of it)
+      - src/ui/lang/locales/**       # (but its text: mobile.ftl, core.ftl, chat.ftl ... make strings.json)
+      - third_party/**
+      - tests/mock_*.py
+      - CMakeLists.txt
+      - tools/build-client.sh
+      - tools/android-test.sh
+      - tools/gen-mobile-strings.py
+      - tools/gen-third-party-licenses.py
+      - .github/workflows/android.yml
+  pull_request:
+    paths:
+      - apps/android/**
+      - include/**
+      - src/**
+      - '!src/ui/**'                 # (the window's code: the app has none of it)
+      - src/ui/lang/locales/**       # (but its text: mobile.ftl, core.ftl, chat.ftl ... make strings.json)
+      - third_party/**
+      - tests/mock_*.py
+      - CMakeLists.txt
+      - tools/build-client.sh
+      - tools/android-test.sh
+      - tools/gen-mobile-strings.py
+      - tools/gen-third-party-licenses.py
+      - .github/workflows/android.yml
+  workflow_dispatch:
+
+env:
+  NDK_VERSION: 28.2.13676358   # (apps/android/app/build.gradle.kts's ndkVersion)
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: gradle/actions/wrapper-validation@v4   # (the committed gradle-wrapper.jar is Gradle's own)
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '21' }
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Android SDK parts
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION" "platforms;android-37.1" >/dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+      - name: The generated text and licenses are current
+        run: python3 -I tools/gen-mobile-strings.py --check && python3 -I tools/gen-third-party-licenses.py --check
+      - name: The C library (arm64-v8a, x86_64)
+        run: tools/build-client.sh android
+      - name: The app
+        working-directory: apps/android
+        run: ./gradlew --no-daemon :app:assembleDebug :app:assembleRelease :app:assembleDebugAndroidTest
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-client-lib   # (the test job links the same library)
+          path: build-client/out/android
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-apks
+          path: |
+            apps/android/app/build/outputs/apk/debug/app-debug.apk
+            apps/android/app/build/outputs/apk/release/app-release-unsigned.apk
+
+  test:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '21' }
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Android SDK parts
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION" "platforms;android-37.1" >/dev/null
+      - uses: actions/download-artifact@v4
+        with: { name: android-client-lib, path: build-client/out/android }
+      - name: The mock host's core (ycoded, ycode_wireclient)
+        run: |
+          sudo apt-get update && sudo apt-get install -y cmake libx11-dev
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build -j4 --target ycoded ycode_wireclient
+      - name: KVM for the emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Instrumented tests (emulator, API 35, against the mock host)
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          script: tools/android-test.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-test-report
+          path: |
+            apps/android/app/build/reports/androidTests
+            apps/android/app/build/outputs/androidTest-results
