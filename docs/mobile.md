@@ -410,6 +410,7 @@ C 库为此加了：`inbox` 视图（所有项目的会话分好组，`count_wai
 - **E2 发布构建**：`xcodebuild -configuration Release -destination generic/platform=iOS` 通过；Swift 里的测试钩子（`YCODE_DIRECT`、`YCODE_OPEN`、`YCODE_BROWSE`、`YCODE_SETTINGS` 这些）都在 `#if DEBUG` 里，发布版的二进制里没有；剩下的 `YCODE_*` 是 C 库的诊断开关（`YCODE_NPF_DEBUG`、`YCODE_TRACE_RES` 等），从环境变量读，手机上没有办法设，留着。清单、iPhone 和 iPad 两种设备都在包里。
 - **E3 出口合规**：`ITSAppUsesNonExemptEncryption` 保持 `true`（连接用 libnpf 的加密通道保护用户的内容，算“用了加密”，如实声明）；用的是标准算法（mbedtls、Monocypher），在 App Store Connect 里按“标准加密算法”回答。是否需要年度自我分类报告、要不要在法国上架，由账号持有人决定。
 - **E4 上传**：`apps/ios/ExportOptions-testflight.plist`（app-store-connect，团队 K3A8GL65N8，自动签名）。步骤：先 `tools/build-client.sh ios`；`cd apps/ios && xcodegen generate`；`xcodebuild -project YCode.xcodeproj -scheme YCode -configuration Release -destination generic/platform=iOS -archivePath ../../build-ios/YCode.xcarchive archive`；`xcodebuild -exportArchive -archivePath ../../build-ios/YCode.xcarchive -exportOptionsPlist ExportOptions-testflight.plist -exportPath ../../build-ios/export`；再用 Xcode 的 Organizer 或 `xcrun altool --upload-app`（要 App Store Connect 的 API key）传上去。App Store Connect 里要先建 `dev.ycode.app` 的应用记录；上传和建记录都要账号持有人来做，还没做。
+- **iPad 上试出来的（12-18）**：两栏时设置页的“用量”用的是 `NavigationLink`，在 `NavigationSplitView` 的侧栏里它会推进右栏、顶掉右栏的导航栈，之后点会话打不开。设置里的页面（用量、许可）改成路由（`Route.usage`、`.licenses`，两栏时在右栏重新开始，单栏时进设置自己的栈 `Nav.settings`），应用里不再有带目标视图的 `NavigationLink`。电脑卡片和设置里当前电脑那一行写上连接的路径和往返时间（库的 `link` 视图的 `path`：直连、中转（UDP）、中转（WebSocket），`rtt_ms`，没有时用 `ping_ms`），如“已连接 · 直连 · 12 ms”。`testSplit`、`testUsage` 加了这两处。
 
 ## 还没做
 

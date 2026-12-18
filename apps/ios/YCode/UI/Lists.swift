@@ -100,7 +100,7 @@ struct InboxView: View {
                 GroupThreadsSheet(doc: "marked:" + key, key: "threads", title: L(Self.putAway.first { $0.key == key }!.title)).environment(nav)
             }
         }
-        .uses("projects", "agents", "envs")
+        .uses("projects", "agents", "envs", "link")
     }
 
     private func lastProject(_ r: J) -> Int64 {
@@ -108,6 +108,21 @@ struct InboxView: View {
         return all.max { $0["updated"].int < $1["updated"].int }?["project"].i64
             ?? Client.shared.doc("projects").root["projects"][0]["id"].i64
     }
+}
+
+/// how the link goes (the library's "link" view): its path -- straight to the computer, through the platform's relay by
+/// UDP or by WebSocket -- and its round trip ("直连 · 12 ms"); nil before it is known
+@MainActor func linkQuality() -> String? {
+    let q = Client.shared.doc("link").root
+    let path: String
+    switch q["path"].int {
+    case 1: path = L("mobile-link-direct")
+    case 2: path = L("mobile-link-udp")
+    case 3: path = L("mobile-link-ws")
+    default: return nil
+    }
+    let ms = q["rtt_ms"].int >= 0 ? q["rtt_ms"].int : q["ping_ms"].int
+    return ms >= 0 ? path + " · \(ms) ms" : path
 }
 
 /// Every project's threads matching the words (the library's find:, titles and project names, the archived too), newest
@@ -188,9 +203,10 @@ struct ComputerCard: View {
                         }
                         HStack(spacing: 5) {
                             Circle().fill(up ? Theme.rev : link["failed"].bool ? Theme.err : Theme.wait).frame(width: 7, height: 7)
-                            Text(current.isEmpty ? L("mobile-link-none") : up ? L("mobile-connected")
+                            Text(current.isEmpty ? L("mobile-link-none") : up ? L("mobile-connected") + (linkQuality().map { " · " + $0 } ?? "")
                                  : link["failed"].bool ? L(link["status"].s) : L("mobile-connecting"))
                                 .font(.caption).foregroundStyle(Theme.dim).lineLimit(1)
+                                .accessibilityIdentifier("link-quality")
                         }
                     }
                     Spacer(minLength: 0)

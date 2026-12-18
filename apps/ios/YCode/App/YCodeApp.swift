@@ -34,6 +34,7 @@ enum Route: Hashable {
     case preview(root: Int64, path: String, thread: Int64)
     case terminal(root: Int64, name: String)
     case edit(root: Int64, path: String)
+    case usage, licenses     // (Settings' pages: routes, not links, so the split layout opens them in its detail column)
 }
 
 /// The tabs and their stacks; back to the inbox after 30 minutes away (the system keeps the rest).
@@ -42,6 +43,7 @@ enum Route: Hashable {
     var tab = 0
     var threads: [Route] = []
     var projects: [Route] = []
+    var settings: [Route] = []
     var detail: [Route] = []     // the split layout's (iPad, a wide window): the detail column's stack, threads open there
     var split = false            // the split layout is shown (RootView sets it from the width)
     var quote: String?           // a file "quoted in the conversation" (Files' long press), for the composer to take
@@ -54,18 +56,18 @@ enum Route: Hashable {
             // on from it; the rest go on from what is there
             switch r {
             case .thread: if case .project = detail.first, detail.count == 1 { detail.append(r) } else { detail = [r] }
-            case .draft, .project: detail = [r]
+            case .draft, .project, .usage, .licenses: detail = [r]
             default: detail.append(r)
             }
             return
         }
-        if tab == 1 { projects.append(r) } else { tab = 0; threads.append(r) }
+        if tab == 1 { projects.append(r) } else if tab == 2 { settings.append(r) } else { tab = 0; threads.append(r) }
     }
 
     /// the stack pages are on now
     var stack: [Route] {
-        get { split ? detail : tab == 1 ? projects : threads }
-        set { if split { detail = newValue } else if tab == 1 { projects = newValue } else { threads = newValue } }
+        get { split ? detail : tab == 1 ? projects : tab == 2 ? settings : threads }
+        set { if split { detail = newValue } else if tab == 1 { projects = newValue } else if tab == 2 { settings = newValue } else { threads = newValue } }
     }
     /// one page back
     func back() { if !stack.isEmpty { stack.removeLast() } }
@@ -75,8 +77,8 @@ enum Route: Hashable {
     /// the layout changed (a window made wider or narrower): its pages carried over
     func setSplit(_ on: Bool) {
         guard on != split else { return }
-        if on { detail = tab == 1 ? projects : threads; threads = []; projects = [] }
-        else { if tab == 1 { projects = detail } else { tab = tab == 2 ? 0 : tab; threads = detail }; detail = [] }
+        if on { detail = tab == 1 ? projects : tab == 2 ? settings : threads; threads = []; projects = []; settings = [] }
+        else { if tab == 1 { projects = detail } else if tab == 2 { settings = detail } else { threads = detail }; detail = [] }
         split = on
     }
 
@@ -112,7 +114,7 @@ struct RootView: View {
             NavigationStack(path: $nav.projects) { ProjectsView().destinations() }
                 .tabItem { Label(L("mobile-tab-projects"), systemImage: "folder") }
                 .tag(1)
-            NavigationStack { SettingsView() }
+            NavigationStack(path: $nav.settings) { SettingsView().destinations() }
                 .tabItem { Label(L("mobile-tab-settings"), systemImage: "gearshape") }
                 .tag(2)
         }
@@ -198,6 +200,8 @@ extension View {
             case .preview(let root, let path, let t): PreviewView(root: root, path: path, thread: t)
             case .edit(let root, let path): EditView(root: root, path: path)
             case .terminal(let root, let name): TerminalScreen(root: root, name: name)
+            case .usage: UsageView()
+            case .licenses: LicensesView()
             }
         }
     }

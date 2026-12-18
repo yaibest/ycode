@@ -375,6 +375,7 @@ struct TermView: UIViewRepresentable {
 }
 
 struct SettingsView: View {
+    @Environment(Nav.self) private var nav
     @AppStorage("theme") private var theme = "system"   // (the app's default: YCodeApp's)
     @State private var adding = false
     @State private var scanning = false
@@ -398,7 +399,12 @@ struct SettingsView: View {
                                 Text(e["addr"].s).font(Theme.mono).foregroundStyle(Theme.dim)
                             }
                             Spacer()
-                            if current { Text(link["state"].s == "up" ? L("mobile-connected") : L("mobile-connecting")).font(.footnote).foregroundStyle(link["state"].s == "up" ? Theme.rev : Theme.dim) }
+                            if current {
+                                VStack(alignment: .trailing, spacing: 2) {
+                                    Text(link["state"].s == "up" ? L("mobile-connected") : L("mobile-connecting")).font(.footnote).foregroundStyle(link["state"].s == "up" ? Theme.rev : Theme.dim)
+                                    if link["state"].s == "up", let q = linkQuality() { Text(q).font(.caption2).foregroundStyle(Theme.dim) }
+                                }
+                            }
                         }
                     }
                     .swipeActions { Button(L("mobile-remove"), role: .destructive) { Client.shared.cmd(["op": "env_remove", "id": e["id"].s]) } }
@@ -428,7 +434,7 @@ struct SettingsView: View {
             }
             if Client.shared.doc("app").root["link"]["state"].s == "up" {
                 Section {
-                    NavigationLink { UsageView() } label: { Label(L("mobile-usage"), systemImage: "chart.bar") }
+                    Button { nav.open(.usage) } label: { Label(L("mobile-usage"), systemImage: "chart.bar") }
                         .accessibilityIdentifier("usage")
                 }
             }
@@ -439,12 +445,12 @@ struct SettingsView: View {
             } header: { Tag(text: L("mobile-appearance")) }
             Section {
                 Text(L("mobile-version", ["v": Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""])).foregroundStyle(Theme.dim)
-                NavigationLink(L("mobile-licenses")) { LicensesView() }
+                Button(L("mobile-licenses")) { nav.open(.licenses) }
             } header: { Tag(text: L("mobile-about")) }
         }
         .listStyle(.insetGrouped)
         .navigationTitle(L("mobile-tab-settings"))
-        .uses("settings", "app")
+        .uses("settings", "app", "link")
         .sheet(isPresented: $scanning) { ScanSheet() }
         .sheet(isPresented: $adding) {
             NavigationStack {

@@ -674,6 +674,15 @@ final class YCodeUITests: XCTestCase {
         (app.buttons["今天"].exists ? app.buttons["今天"] : app.buttons["Today"]).tap()
         sleep(2)
         shot(app, "usage-day")
+        // the home page after it: its link said (path and round trip), a thread opens
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.tabBars.buttons.element(boundBy: 0).tap()
+        let q = app.staticTexts["link-quality"]
+        XCTAssertTrue(q.waitForExistence(timeout: 10), "the link line")
+        XCTAssertTrue(q.label.contains("ms"), "its round trip: \(q.label)")
+        app.buttons.matching(identifier: "thread-row").firstMatch.tap()
+        let composer = app.textViews["composer"].exists ? app.textViews["composer"] : app.textFields["composer"]
+        XCTAssertTrue(composer.waitForExistence(timeout: 20), "a thread opens after Usage")
     }
 
     /// The wide layout (an iPad): the list on the left, a thread opened beside it, both there; turned to landscape and
@@ -698,6 +707,20 @@ final class YCodeUITests: XCTestCase {
         app.segmentedControls["split-tabs"].buttons.element(boundBy: 1).tap()
         sleep(1)
         shot(app, "split-projects")
+        // Settings' Usage, then back to the home page: a thread still opens beside it (it once took over the detail column)
+        app.segmentedControls["split-tabs"].buttons.element(boundBy: 2).tap()
+        let usage = app.buttons["usage"]
+        for _ in 0..<4 where !(usage.exists && usage.isHittable) { app.swipeUp(); sleep(1) }
+        XCTAssertTrue(usage.waitForExistence(timeout: 10), "usage in Settings")
+        usage.tap()
+        sleep(2)
+        shot(app, "split-usage")
+        app.segmentedControls["split-tabs"].buttons.element(boundBy: 0).tap()
+        let row2 = app.buttons.matching(identifier: "thread-row").element(boundBy: 1)
+        XCTAssertTrue(row2.waitForExistence(timeout: 10), "the list again")
+        row2.tap()
+        XCTAssertTrue(composer.waitForExistence(timeout: 20), "a thread opens after Usage")
+        shot(app, "split-after-usage")
     }
 
     /// VoiceOver: the system's audit (every control described, hit areas) on the home page and in a conversation.
