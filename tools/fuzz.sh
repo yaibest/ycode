@@ -19,7 +19,7 @@ NPF=0
 for i in "${!TARGETS[@]}"; do [ "${TARGETS[$i]}" = npf ] && { NPF=1; unset 'TARGETS[i]'; }; done
 TARGETS=("${TARGETS[@]+"${TARGETS[@]}"}")
 [ ${#TARGETS[@]} -eq 0 ] && [ "$NPF" = 1 ] && [ $# -gt 0 ] && TARGETS=()   # only npf asked
-[ ${#TARGETS[@]} -eq 0 ] && [ $# -eq 0 ] && TARGETS=(fuzz_jsonl fuzz_wire fuzz_bridge_banner fuzz_zc fuzz_platform fuzz_envroute fuzz_client fuzz_git fuzz_driver fuzz_syntax fuzz_synlang fuzz_text fuzz_docsync fuzz_search fuzz_runconfig fuzz_import fuzz_tooldetail fuzz_acpmeta fuzz_http fuzz_rx fuzz_symbols fuzz_definition fuzz_fontface fuzz_term fuzz_image fuzz_mindmap fuzz_mermaid fuzz_markdown fuzz_models fuzz_modelmeta fuzz_wtinclude fuzz_lint fuzz_checkers fuzz_cron fuzz_conflict fuzz_csv fuzz_gitpath fuzz_envfile fuzz_theme fuzz_mcpimport fuzz_cmdshim fuzz_memlines fuzz_suggest fuzz_msgcard fuzz_roles fuzz_skillmd fuzz_usage fuzz_quota fuzz_textjob fuzz_update fuzz_unxz fuzz_url fuzz_httphead fuzz_sse fuzz_llm fuzz_telegram)
+[ ${#TARGETS[@]} -eq 0 ] && [ $# -eq 0 ] && TARGETS=(fuzz_jsonl fuzz_wire fuzz_bridge_banner fuzz_zc fuzz_platform fuzz_envroute fuzz_browse fuzz_client fuzz_git fuzz_driver fuzz_syntax fuzz_synlang fuzz_text fuzz_docsync fuzz_search fuzz_runconfig fuzz_import fuzz_tooldetail fuzz_acpmeta fuzz_http fuzz_rx fuzz_symbols fuzz_definition fuzz_fontface fuzz_term fuzz_image fuzz_mindmap fuzz_mermaid fuzz_markdown fuzz_models fuzz_modelmeta fuzz_wtinclude fuzz_lint fuzz_checkers fuzz_cron fuzz_conflict fuzz_csv fuzz_gitpath fuzz_envfile fuzz_theme fuzz_mcpimport fuzz_cmdshim fuzz_memlines fuzz_suggest fuzz_msgcard fuzz_roles fuzz_skillmd fuzz_usage fuzz_quota fuzz_textjob fuzz_update fuzz_unxz fuzz_url fuzz_httphead fuzz_sse fuzz_llm fuzz_telegram)
 
 CC=${CC:-}
 if [ -z "$CC" ]; then

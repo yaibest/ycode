@@ -491,6 +491,12 @@ typedef struct cui_strings {
     const char *unchanged_line;     /* a diff's folded row hiding one line: "1 unchanged line" */
     const char *unchanged_lines;    /* hiding more: "%d unchanged lines", its first "%d" the count (the only thing
                                      * replaced, so the text is never a printf format) */
+    const char *files_back, *files_forward, *files_up, *files_reload;   /* the file browser's buttons: "Back", "Forward",
+                                     * "Up", "Reload (F5)" */
+    const char *files_filter;       /* its filter field: "Filter" */
+    const char *files_name, *files_modified, *files_size;   /* its columns: "Name", "Date modified", "Size" */
+    const char *files_unreadable, *files_no_match, *files_empty;   /* why its list is empty: "This folder could not be
+                                     * read", "Nothing matches the filter", "This folder is empty" */
 } cui_strings;
 CUI_API void cui_set_strings(cui_ctx *ui, const cui_strings *strings);
 CUI_API const cui_strings *cui_get_strings(cui_ctx *ui);   /* what was set, or NULL */
@@ -1799,10 +1805,19 @@ typedef struct cui_file_entry {
 } cui_file_entry;
 /* Lists a folder into out (names copied into names). Returns the number of
  * entries, or -1 when the folder cannot be read. Without hidden, names
- * starting with a dot (and hidden files on Windows) are left out. */
+ * starting with a dot (and hidden files on Windows) are left out. A lister
+ * whose answer comes later (another process, the network) returns
+ * CUI_FILE_LIST_PENDING: the browser asks again every frame until it answers,
+ * meanwhile holding the folder it showed for 150 ms, then placeholder rows. */
+#define CUI_FILE_LIST_PENDING (-2)
 typedef int (*cui_file_list_fn)(void *user, const char *path, cui_file_entry *out, int cap, char *names, size_t names_cap, bool hidden);
 CUI_API int cui_fs_list(void *user, const char *path, cui_file_entry *out, int cap, char *names, size_t names_cap, bool hidden);
 
+/* A place in the file browser's sidebar given by the app (cui_file_browser_opts.place_list): a folder, its label, its
+ * icon (NULL a folder's), and the heading of the group it starts (NULL: it goes on in the group before). */
+typedef struct cui_file_place {
+    const char *path, *label, *icon, *group;
+} cui_file_place;
 typedef struct cui_file_browser_opts {
     int _;
     cui_size width, height;    /* default fill and 380 */
@@ -1812,15 +1827,25 @@ typedef struct cui_file_browser_opts {
     bool no_places;            /* the sidebar of places */
     const char *const *places; /* full paths for the scrollable sidebar, each shown by its last part */
     int place_count;           /* entries in `places`; when places is NULL: home, desktop, documents, downloads and native drives/mounts */
+    const cui_file_place *place_list;   /* in place of `places`: each with its label, icon and group (another machine's,
+                                         * a lister's own); the one the folder is in is marked */
+    int place_list_count;
     cui_file_list_fn list;     /* function that lists a folder; set it to browse something other than the local disk */
     void *list_user;           /* passed to `list` as its first argument; `list` defaults to cui_fs_list, the local disk */
     int max_entries;           /* default 20,000 */
+    bool names_only;           /* only the Name column (a lister that gives no dates or sizes) */
+    bool no_size;              /* no Size column (folders only, a lister that gives no sizes) */
+    /* builds the list's placeholder while a lister answers CUI_FILE_LIST_PENDING, in place of the rows (default:
+     * skeleton rows); since: when the wait began (cui_time), first: nothing was shown before it (the first folder) */
+    void (*waiting)(cui_ctx *ui, void *user, double since, bool first);
+    void *waiting_user;
 } cui_file_browser_opts;
 typedef struct cui_file_browser_result {
     const char *picked;        /* a file double-clicked or Entered, as a full path; valid this frame */
     const char *selected;      /* the selected entry as a full path, or NULL; valid this frame */
     bool navigated;            /* the folder in *path changed */
     bool error;                /* the folder could not be read */
+    bool pending;              /* the lister has not answered for *path yet (CUI_FILE_LIST_PENDING) */
 } cui_file_browser_result;
 /* path: the folder shown, yours; the browser writes it as you move around. */
 CUI_API cui_file_browser_result cui_file_browser_ex(cui_ctx *ui, const char *id, char *path, size_t path_cap, const cui_file_browser_opts *opts);

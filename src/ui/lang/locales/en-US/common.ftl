@@ -60,4 +60,28 @@ cal-weekday-7 = Su
 cal-month-year = %M %Y
 cal-prev-month = Previous month
 cal-next-month = Next month
+
+# the folder browser's words (kit_cui_strings: CUI's file browser)
+files-back = Back
+files-forward = Forward
+files-up = Up
+files-reload = Reload (F5)
+files-filter = Filter
+files-name = Name
+files-modified = Date modified
+files-size = Size
+files-unreadable = This folder could not be read
+files-no-match = Nothing matches the filter
+files-empty = This folder is empty
+# the sidebar of another machine's places (envview.c: adding a project on a remote environment)
+files-places = Places
+files-volumes = Volumes
+files-place-home = Home
+files-place-desktop = Desktop
+files-place-documents = Documents
+files-place-downloads = Downloads
+files-place-root = File system
+files-place-disk = Local disk
+files-place-network = Network drive
+files-place-removable = Removable drive
 cal-today = Today

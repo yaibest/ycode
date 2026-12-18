@@ -41,7 +41,7 @@ run() {     # run <name> [VAR=value ...]
 ( "$(dirname "$BIN")/ycode_unit" > "$WORK/unit.out" 2>&1; echo $? > "$WORK/unit.rc" ) &
 unit_pid=$!
 # the views use the kit (src/ui/kit/kit.h), not CUI's widgets: kit.h names what they may use directly
-bad=$(grep -nE '\bcui_(text|button|icon_button|menu_item|menu_separator|menu|menu_begin|context_menu|context_menu_begin|dialog|dialog_begin|dialog_footer|dialog_footer_begin|tooltip|tooltip_rect|separator|toast|spinner|checkbox|badge|input|textarea|empty_state|popover|popover_begin|modal|modal_begin|switch|segmented|select|slider|number|sheet|sheet_begin|alert|menu_label|shimmer_text|card|card_begin|nav_item|response_actions|image_viewer|json_view)(_ex)?\(' $(find "$ROOT/src/ui" -name '*.c' -not -path '*/kit/*'))
+bad=$(grep -nE '\bcui_(text|button|icon_button|menu_item|menu_separator|menu|menu_begin|context_menu|context_menu_begin|dialog|dialog_begin|dialog_footer|dialog_footer_begin|tooltip|tooltip_rect|separator|toast|spinner|checkbox|badge|input|textarea|empty_state|popover|popover_begin|modal|modal_begin|switch|segmented|select|slider|number|sheet|sheet_begin|alert|menu_label|shimmer_text|card|card_begin|nav_item|response_actions|image_viewer|json_view|file_browser|file_picker)(_ex)?\(' $(find "$ROOT/src/ui" -name '*.c' -not -path '*/kit/*'))
 if [ -z "$bad" ]; then echo "ok    views use the kit, not CUI's widgets"
 else echo "FAIL  views call CUI widgets (use the kit)"; head -5 <<<"$bad"; keep_out $LINENO; fail=1; fi
 # the layers of src/ include only the layers below them, and the UI does not open the project's files
@@ -2842,6 +2842,11 @@ else
         then echo "ok    remote: one approval answered from two clients: the first counts, the other told"
         else echo "FAIL  remote: two clients answering one approval"; tail -3 <<<"$out$out2"; keep_out $LINENO; fail=1; fi
     else echo "skip  remote: ycoded not built"; fi
+    # YCode's own file picker (PREF_FILE_PICKER; views/filepick.c): open, a save onto a file there asked first, a new name, a
+    # folder, over this computer's core (RK_BROWSE n 2). Shots filepick-*
+    fresh
+    run "file picker: YCode's own (open, save and replace, folder)" YCODE_WINDOW=900x700 YCODE_SELFTEST_FILEPICK=1
+    grep -q "selftest: filepick open=1 replace=1 save=1 folder=1 files=[1-9]" <<<"$LAST" || { echo "FAIL  file picker"; grep "filepick" <<<"$LAST" | head -3; fail=1; }
     # the window switching environments (remote.md "单窗口，窗口内切换环境"; plan 09 step 1): a fake ssh runs the bridge on a
     # data folder of its own with a project there; switched to, back to this computer and to it again: each one's tabs
     # restored, the file shown is that machine's, this computer's settings the same in both. Shots envswitch-*

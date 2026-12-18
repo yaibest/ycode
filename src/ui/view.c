@@ -457,6 +457,7 @@ void view_frame(cui_ctx *ui) {
     ui_history_dialog(ui);
     ui_import_dialog(ui);
     ui_env_dialogs(ui);   /* batch 9 */
+    ui_pick_frame(ui);    /* YCode's file picker */
     ui_delete_dialog(ui);
     ui_settings_window(ui);
     ui_update_frame(ui);   /* a new version found, or downloaded: asked once */

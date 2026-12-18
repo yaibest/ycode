@@ -55,6 +55,7 @@ static const row_def ROWS[] = {
     { SET_PAGE_GENERAL, TR_settings_group_chat, TR_settings_notify_failed, TR_settings_notify_failed_desc, PREF_NOTIFY_FAILED, CTL_SWITCH },
     { SET_PAGE_GENERAL, TR_settings_group_chat, TR_settings_notify_waiting, TR_settings_notify_waiting_desc, PREF_NOTIFY_WAITING, CTL_SWITCH },
     { SET_PAGE_GENERAL, TR_settings_group_chat, TR_settings_density, TR_settings_density_desc, PREF_TOOL_DENSITY, CTL_SEGMENTED },
+    { SET_PAGE_GENERAL, TR_settings_page_files, TR_settings_file_picker, TR_settings_file_picker_desc, PREF_FILE_PICKER, CTL_SEGMENTED },
     { SET_PAGE_GENERAL, TR_settings_group_startup, TR_settings_tray_icon, TR_settings_tray_icon_desc, PREF_TRAY_ICON, CTL_SWITCH },
     { SET_PAGE_GENERAL, TR_settings_group_startup, TR_settings_login, TR_settings_login_desc, -1, CTL_LOGIN },
     { SET_PAGE_GENERAL, TR_settings_group_updates, TR_settings_update_check, TR_settings_update_check_desc, PREF_UPDATE_CHECK, CTL_SWITCH },
@@ -231,6 +232,10 @@ static int choice_labels(int pref, const char **out) {
         for (int i = 0; i < UI_ZOOMS; i++) { yc_snprintf(pct[i], sizeof pct[i], "%d%%", ui_zoom_percent(i)); out[i] = pct[i]; }
         return UI_ZOOMS;
     }
+    case PREF_FILE_PICKER:
+        out[0] = TR(settings_file_picker_system);
+        out[1] = TR(settings_file_picker_builtin);
+        return 2;
     case PREF_WT_START:
         out[0] = TR(settings_wt_start_head);
         out[1] = TR(settings_wt_start_remote);
@@ -1092,6 +1097,9 @@ static void agent_send(const char *id, bool builtin, bool enabled, const char *n
     free(json);
 }
 
+/* the agent's program chosen (ui_pick) into the field */
+static void agent_command_picked(const char *path, int64_t a, int64_t b) { (void)a; (void)b; yc_snprintf(AG.command, sizeof AG.command, "%s", path); }
+
 static void agent_dialog(cui_ctx *ui) {
     if (!AG.open) return;
     const char *title = !AG.id[0] ? TR(settings_agent_add_title) : AG.name;
@@ -1114,9 +1122,7 @@ static void agent_dialog(cui_ctx *ui) {
                 cui_row(ui, .width = CUI_FILL, .gap = 6, .align = CUI_ALIGN_CENTER) {
                     f |= kit_input(ui, "agent-command", AG.command, sizeof AG.command, .framed = true, .placeholder = PROTO_CMD[AG.proto]);
                     if (kit_button(ui, "agent-browse", TR(settings_agent_browse), KIT_BUTTON_NEUTRAL, true)) {
-                        char path[sizeof AG.command];
-                        if (cui_app_file_dialog(NULL, &(cui_file_dialog_opts){ .kind = CUI_FILE_OPEN, .title = TR(settings_agent_command) }, path, sizeof path))
-                            yc_snprintf(AG.command, sizeof AG.command, "%s", path);
+                        ui_pick(&(ui_pick_opts){ .kind = UI_PICK_OPEN, .title = TR(settings_agent_command) }, agent_command_picked);
                     }
                 }
                 kit_text(ui, TR(settings_agent_command_desc), .small = true, .tone = KIT_TONE_DIM);

@@ -265,6 +265,17 @@ void kit_cui_strings(cui_ctx *ui) {
         t.details = TR(md_details);   /* (the Markdown preview's <details> with no <summary>) */
         t.unchanged_line = TR(git_unchanged_line);   /* (a diff's folded rows) */
         t.unchanged_lines = TR(git_unchanged_lines);
+        t.files_back = TR(files_back);   /* (the folder browser: a remote environment's "Add a project folder") */
+        t.files_forward = TR(files_forward);
+        t.files_up = TR(files_up);
+        t.files_reload = TR(files_reload);
+        t.files_filter = TR(files_filter);
+        t.files_name = TR(files_name);
+        t.files_modified = TR(files_modified);
+        t.files_size = TR(files_size);
+        t.files_unreadable = TR(files_unreadable);
+        t.files_no_match = TR(files_no_match);
+        t.files_empty = TR(files_empty);
         built = yc_tr_locale();
     }
     cui_set_strings(ui, &t);
@@ -558,4 +569,19 @@ void kit_breadcrumb(cui_ctx *ui, const char *first, const char *second) {
     yc_snprintf(c.a, sizeof c.a, "%s", first ? first : "");
     yc_snprintf(c.b, sizeof c.b, "%s", second ? second : "");
     cui_canvas(ui, "kit-crumb", CUI_FILL, CUI_PX(CONTROL_H), paint_crumb, &c, sizeof c);
+}
+
+/* the file browser's list while its lister has not answered: skeleton rows (at once on the first folder; past
+ * 150 ms on a later one, CUI holding the rows it had until then) */
+static void folder_browser_waiting(cui_ctx *ui, void *user, double since, bool first) {
+    (void)user;
+    kit_skeleton(ui, "fb-wait", 6, 30, 12, first ? KIT_AT_ONCE(since) : since);
+}
+
+cui_file_browser_result kit_file_browser_ex(cui_ctx *ui, const char *id, char *path, size_t cap, const kit_file_browser_opts *o) {
+    return cui_file_browser(ui, id, path, cap, .height = o->fill ? CUI_FILL : CUI_PX(o->height > 0 ? o->height : 300), .folders_only = o->folders_only,
+                            .filter = o->filter, .names_only = !o->dates && o->folders_only, .no_size = o->folders_only,
+                            .no_places = !o->places || o->place_count <= 0, .place_list = o->places, .place_list_count = o->place_count,
+                            .hidden = o->hidden, .list = o->list, .list_user = o->list_user, .max_entries = o->max_entries,
+                            .waiting = folder_browser_waiting);
 }

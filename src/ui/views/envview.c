@@ -31,74 +31,6 @@ static struct {
 
 void ui_env_open_list(void) { V.list = true; }
 
-/* ---- a remote environment's folders (RK_BROWSE): "Add a project folder" there ---- */
-#define BROWSE_ROW 26.0f
-static struct { bool open, hidden; char path[4096]; } B;
-
-void ui_env_open_browse(void) { B.open = true; B.path[0] = 0; B.hidden = false; }   /* (its home first) */
-void ui_env_browse_test(const char *path, bool open) { B.open = open; yc_snprintf(B.path, sizeof B.path, "%s", path ? path : ""); }   /* self test */
-
-static void browse_dialog(cui_ctx *ui) {
-    const ui_res *r = ui_res_use((yc_rkey){ RK_BROWSE, 0, 0, B.path }, YC_PRIO_VISIBLE);
-    const char *names[YC_BROWSE_MAX];
-    int n = 0, more = 0;
-    char here[4096] = "";
-    if (r->blob) {   /* the folder resolved, then its folders (the hidden ones after a "." line) */
-        const char *p = r->blob, *end = r->blob + r->n;
-        const char *nl = memchr(p, '\n', (size_t)(end - p));
-        if (nl) { yc_snprintf(here, sizeof here, "%.*s", (int)(nl - p), p); p = nl + 1; }
-        static char lines[YC_BROWSE_MAX][256];
-        bool hidden_part = false;
-        while (p < end && n < YC_BROWSE_MAX) {
-            nl = memchr(p, '\n', (size_t)(end - p));
-            size_t len = nl ? (size_t)(nl - p) : (size_t)(end - p);
-            if (len == 1 && p[0] == '.') hidden_part = true;
-            else if (len > 2 && p[0] == 'm' && p[1] == '\t') more = atoi(p + 2);
-            else if (len && (!hidden_part || B.hidden)) { yc_snprintf(lines[n], sizeof lines[n], "%.*s", (int)len, p); names[n] = lines[n]; n++; }
-            p = nl ? nl + 1 : end;
-        }
-    }
-    const struct ui_env *e = ui_env_now();
-    char title[256];
-    TRF(title, sizeof title, env_browse_title, TS("name", e ? e->name : "?"));
-    char go[4096] = "";
-    kit_dialog(ui, title, &B.open, .width = 520) {
-        cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER) {
-            if (kit_button(ui, "up", TR(env_browse_up), KIT_BUTTON_NEUTRAL, here[0] && strcmp(here, "/"))) {
-                yc_snprintf(go, sizeof go, "%s", here);
-                char *cut = strrchr(go, M.core.sep[0] ? M.core.sep[0] : '/');
-                if (cut == go) cut[1] = 0; else if (cut) *cut = 0;
-            }
-            kit_text(ui, here[0] ? here : "\xe2\x80\xa6", .nowrap = true, .fill = true, .small = true, .tone = KIT_TONE_DIM);
-            kit_text(ui, TR(env_browse_hidden), .small = true, .tone = KIT_TONE_DIM, .nowrap = true);
-            if (kit_switch(ui, "hidden", B.hidden)) B.hidden = !B.hidden;
-        }
-        if (r->state == RS_ERROR) kit_alert(ui, TR(env_browse_failed), r->error ? yc_tr_core_rot(r->error) : NULL, KIT_TONE_ERROR);
-        else if (!r->blob) kit_skeleton(ui, "browse-wait", 6, BROWSE_ROW, 0, KIT_AT_ONCE(cui_time(ui)));
-        else if (!n) kit_text(ui, TR(env_browse_none), .tone = KIT_TONE_DIM, .fill = true);
-        int first = 0, last = 0;
-        float h = (float)n * BROWSE_ROW < 360 ? (float)n * BROWSE_ROW : 360;
-        if (n) cui_virtual_list(ui, "browse-list", n, BROWSE_ROW, CUI_PX(h), &first, &last) {
-            for (int k = first; k < last; k++) {
-                cui_push_id_int(ui, k);
-                cui_row(ui, .width = CUI_FILL, .height = CUI_PX(BROWSE_ROW), .align = CUI_ALIGN_CENTER) {
-                    if (kit_link(ui, "dir", names[k])) {
-                        const char *sep = M.core.sep[0] ? M.core.sep : "/";
-                        size_t hl = strlen(here);
-                        yc_snprintf(go, sizeof go, "%s%s%s", here, hl && here[hl - 1] == sep[0] ? "" : sep, names[k]);
-                    }
-                }
-                cui_pop_id(ui);
-            }
-        }
-        if (more) { char m[64]; TRF(m, sizeof m, env_browse_more, TN("n", more)); kit_text(ui, m, .small = true, .tone = KIT_TONE_DIM); }
-        kit_dialog_footer(ui) {
-            if (kit_button(ui, "cancel", TR(common_cancel), KIT_BUTTON_NEUTRAL, true)) B.open = false;
-            if (kit_button(ui, "add", TR(env_browse_add), KIT_BUTTON_PRIMARY, here[0] != 0)) { ui_add_project_path(here); B.open = false; }
-        }
-    }
-    if (go[0]) yc_snprintf(B.path, sizeof B.path, "%s", go);
-}
 void ui_env_connect_test(int how, bool open) {   /* self test: the dialog open on SSH (0) or direct (1), filled */
     ui_env_open_connect();
     V.connect = open;
@@ -361,8 +293,6 @@ static void pending_platform_env(void) {
 void ui_env_dialogs(cui_ctx *ui) {
     pending_platform_env();   /* (ui_env_frame: main.c's ui_env_frame_begin, before the view) */
     if (M.askpass_seq && M.env[0]) askpass_dialog(ui);
-    if (B.open && !M.core.remote) B.open = false;   /* (the environment changed meanwhile) */
-    if (B.open) browse_dialog(ui);
     if (V.list) list_dialog(ui);
     if (V.connect) connect_dialog(ui);
     if (M.env[0]) failed_dialog(ui);
