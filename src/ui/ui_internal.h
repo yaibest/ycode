@@ -96,7 +96,7 @@
  *     term.c      the terminal emulators (libghostty-vt), drawn cell by cell; Kitty images' PNG by media/image.c
  *     termpanel.c the terminal panel across the window: a root's terminals (shared by its threads), a tab each, maximize, hide
  *   tray/tray.c   the resident process's tray (`ycode --core`: the core on a thread, this on the main one; base, proto,
- *                 os, lang; no CUI): the menu bar item
+ *                 os, lang, cui-kit's cuikit/tray.h; no CUI): the menu bar item
  *   layout/       the layouts as what they do (layout.h, docs/design/product/layout-composition.md)
  *     presets.c   A's and C's rows: a thread as a tab or the page, which projects the list has, where the views open
  *     tree.c      a layout's geometry as data (tree.h), built each frame; presets.c has A's and C's trees

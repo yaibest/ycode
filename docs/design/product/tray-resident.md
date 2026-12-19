@@ -49,13 +49,13 @@
 | 托盘放在 core 进程里 | 量过：托盘带菜单栏图标 12.4 MB footprint，比 core（4.5–5.8 MB）还大，"托盘是几 MB 的小进程"不成立；分开两个进程合计 16.6 MB footprint、58.4 MB RSS。合起来省一份基础库、一个进程和一条 IPC，而且托盘能直接管 core（同进程，core 线程死活立刻知道）。 |
 | 不放在窗口进程里 | 窗口进程带着渲染上下文和整屏缓冲：37 MB（空闲）到 119 MB 中位、196 MB 峰值（4 个 agent 流式）。常驻的东西不能是它。 |
 | 窗口仍是独立进程 | UI 崩了 core 还在（agent、终端、bot 继续）；更新时旧 core 空闲 retire、新窗口接新 core；远程就绪。量过走内存只省 0.1–0.4 ms/帧，不值得拿崩溃隔离去换。 |
-| core 的代码仍不碰 UI | 托盘是 `ui/tray/` + `os/tray_<平台>` 的客户端层代码，只是跑在常驻进程里；远程和无头的构建不带托盘（退化成现在的纯 `ycode --core`）。 |
+| core 的代码仍不碰 UI | 托盘是 `ui/tray/` + cui-kit 的 `cuikit/tray.h`（`tray_<平台>`）的客户端层代码，只是跑在常驻进程里；远程和无头的构建不带托盘（退化成现在的纯 `ycode --core`）。 |
 
 `clients.c` 要从"进程内只有一个客户端"改成"1 个进程内客户端（托盘）+ N 个套接字客户端"：进程内客户端固定一个 id，`yc_clients_listen` 不再清空 `connected`，路由同时投进程内队列和连接。
 
 ### 放在哪一层
 
-- `src/os/tray_<平台>`：平台能力。接口只有：建图标、换图标状态、用一个普通结构体描述的菜单替换当前菜单、点了哪一项的回调。不认识 bot 和会话。
+- cui-kit 的 `cuikit/tray.h`（`src/tray_<平台>`，2026-12-19 从 `src/os/tray_*` 挪过去，YRemote 也用）：平台能力。接口只有：建图标、换图标状态、用一个普通结构体描述的菜单替换当前菜单、点了哪一项的回调。不认识 bot 和会话。
 - `src/ui/tray/tray.c`：托盘客户端的主程序。收摘要、拼菜单、把点击变成 `CMD_*` 或启动窗口。属于客户端层（依赖 base、proto、os、`ui/lang`），不 include CUI 的头；`tools/check-deps.sh` 那条"`ui/tray/` 不得 include CUI"继续有效。
 - 托盘在常驻进程里用进程内 link，不再重连、不再"core 不在就拉起"（同生共死）。
 

@@ -26,9 +26,9 @@
 #include "os/daemon.h"
 #include "os/locale.h"
 #include "os/notify.h"
-#include "os/tray.h"
 #include "ui/lang/tr.h"
 #include "ui/tray/tray.h"
+#include <cuikit/tray.h>   /* (the tray part of cui-kit: no CUI) */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -109,7 +109,7 @@ static void settings(const char *json) {
     paused_all = yyjson_get_bool(yyjson_obj_get(root, "bots.paused"));
     yyjson_val *shown = yyjson_obj_get(root, "app.trayIcon");   /* (absent: its default, on) */
     bool show = !yyjson_is_bool(shown) || yyjson_get_bool(shown);
-    if (show != icon_shown) { icon_shown = show; if (!test_file) yc_tray_show(show); }
+    if (show != icon_shown) { icon_shown = show; if (!test_file) kit_tray_show(show); }
     yyjson_doc_free(d);
 }
 
@@ -196,10 +196,10 @@ static int resident_bots(void) {   /* bots with an automation on: what quitting 
 typedef struct { char label[200], detail[64]; } row_text;
 
 static void build(void) {
-    static yc_tray_item rows[MENU_MAX];
+    static kit_tray_item rows[MENU_MAX];
     static row_text text[MENU_MAX];
     int n = 0;
-#define ROW(...) do { if (n < MENU_MAX) { rows[n] = (yc_tray_item){ __VA_ARGS__ }; n++; } } while (0)
+#define ROW(...) do { if (n < MENU_MAX) { rows[n] = (kit_tray_item){ __VA_ARGS__ }; n++; } } while (0)
     ROW(.label = TR(tray_open), .id = ID_OPEN);
     int nw = waiting_count(), nr = running_count();
     ROW(.separator = true);   /* the core's state, always there: what goes on in the background */
@@ -262,19 +262,19 @@ static void build(void) {
     ROW(.separator = true);
     ROW(.label = TR(tray_quit), .id = ID_QUIT);
 #undef ROW
-    int state = win.lost || win.stuck ? YC_TRAY_WARN : nw ? YC_TRAY_DOT : YC_TRAY_PLAIN;
-    /* a window to answer or work going on: the system does not throttle the process (os/tray.h yc_tray_busy) */
+    int state = win.lost || win.stuck ? KIT_TRAY_WARN : nw ? KIT_TRAY_DOT : KIT_TRAY_PLAIN;
+    /* a window to answer or work going on: the system does not throttle the process (cuikit/tray.h kit_tray_busy) */
     bool busy = win.n > 0 || nr > 0;
     for (int i = 0; i < nbots && !busy; i++) busy = (bots[i].bits & 1) != 0;
     static int was_busy = -1;
     if (was_busy != (int)busy) {
         was_busy = busy;
         if (test_file) test_log("busy: %s", busy ? "1" : "0");
-        else yc_tray_busy(busy);
+        else kit_tray_busy(busy);
     }
-    if (!test_file) { yc_tray_menu(rows, n); yc_tray_state(state); return; }
+    if (!test_file) { kit_tray_menu(rows, n); kit_tray_state(state); return; }
     yc_buf b = { 0 };   /* the self test's copy: a line a row */
-    char *head = yc_printf("icon: %s%s\n", state == YC_TRAY_WARN ? "warn" : state == YC_TRAY_DOT ? "dot" : "plain", icon_shown ? "" : " (hidden)");
+    char *head = yc_printf("icon: %s%s\n", state == KIT_TRAY_WARN ? "warn" : state == KIT_TRAY_DOT ? "dot" : "plain", icon_shown ? "" : " (hidden)");
     yc_buf_puts(&b, head);
     free(head);
     for (int i = 0; i < n; i++) {
@@ -326,7 +326,7 @@ static void restart_window(void) {
 }
 
 static bool confirm(const char *title, const char *text) {
-    if (!test_file) return yc_tray_confirm(title, text, TR(tray_quit_ok), TR(tray_cancel));
+    if (!test_file) return kit_tray_confirm(title, text, TR(tray_quit_ok), TR(tray_cancel));
     char *log = yc_printf("%s.log", test_file);
     FILE *f = fopen(log, "a");
     if (f) { fprintf(f, "confirm: %s\n", text); fclose(f); }
@@ -379,12 +379,12 @@ static void drain(void) {
 
 static void woken(void) {
     drain();
-    if (core_gone) yc_tray_stop();   /* (quitting: the core is ending; it says so when it has) */
+    if (core_gone) kit_tray_stop();   /* (quitting: the core is ending; it says so when it has) */
 }
 
 static void ticker(void *u) {   /* a wake each 15 s: the times in the menu */
     (void)u;
-    for (;;) { uv_sleep(15000); dirty = true; yc_tray_wake(); }
+    for (;;) { uv_sleep(15000); dirty = true; kit_tray_wake(); }
 }
 
 static void test_loop(void) {
@@ -418,7 +418,7 @@ static void test_loop(void) {
 
 bool ui_tray_wanted(void) {
     if (getenv("YCODE_TRAY_TEST") && *getenv("YCODE_TRAY_TEST")) return true;
-    return yc_tray_available() && !getenv("YCODE_NO_TRAY");
+    return kit_tray_available() && !getenv("YCODE_NO_TRAY");
 }
 
 int ui_tray_resident(void) {
@@ -428,15 +428,15 @@ int ui_tray_resident(void) {
     settings(NULL);   /* the system's language until the core says */
     test_file = getenv("YCODE_TRAY_TEST") && *getenv("YCODE_TRAY_TEST") ? getenv("YCODE_TRAY_TEST") : NULL;
 #ifdef _WIN32   /* (no template images there: the colored one, on a light or a dark taskbar) */
-    if (!test_file && !yc_tray_init(yc_tray_color, 36, 36, false, clicked)) {
+    if (!test_file && !kit_tray_init(&(kit_tray_desc){ .rgba = yc_tray_color, .w = 36, .h = 36, .tip = "YCode", .clicked = clicked, .alone = true })) {
 #else
-    if (!test_file && !yc_tray_init(yc_tray_template, 36, 36, true, clicked)) {
+    if (!test_file && !kit_tray_init(&(kit_tray_desc){ .rgba = yc_tray_template, .w = 36, .h = 36, .template_image = true, .clicked = clicked, .alone = true })) {
 #endif
         fprintf(stderr, "ycode core: no tray on this system: the core alone\n");
         return yc_core_serve();
     }
-    if (!lk->start(test_file ? NULL : yc_tray_wake)) return yc_core_resident_status();   /* another core has the data folder: 3 */
-    if (!test_file) yc_tray_on_reopen(reopened);
+    if (!lk->start(test_file ? NULL : kit_tray_wake)) return yc_core_resident_status();   /* another core has the data folder: 3 */
+    if (!test_file) kit_tray_on_reopen(reopened);
     if (!test_file) yc_autostart_follow(window_exe);   /* the app moved since it was set: set again for here */
     yc_msg *h = yc_msg_new(CMD_HELLO);
     h->i1 = YC_PROTO_VERSION;
@@ -447,7 +447,7 @@ int ui_tray_resident(void) {
     else {
         uv_thread_t t;
         uv_thread_create(&t, ticker, NULL);
-        yc_tray_run(woken);
+        kit_tray_run(woken);
     }
     lk->stop();   /* the core asked to quit (when it has not), its thread waited for */
     return 0;

@@ -2,7 +2,6 @@
 #include "proto/link.h"
 #include "os/daemon.h"
 #include "os/selfupdate.h"
-#include "os/tray.h"
 #include "os/wake.h"
 #include "ui/model.h"
 #include "ui/env.h"
@@ -14,6 +13,7 @@
 #include "ui/view.h"
 #include <cui/cui.h>
 #include <cui/cui_app.h>
+#include <cuikit/tray.h>
 #include <uv.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -271,7 +271,7 @@ int main(int argc, char **argv) {
     /* its agents and shells end with it; else a goodbye: closed, not crashed. No tray (Linux): nothing would show the
      * core working on, so it ends with the window as an in-process one did */
     if (yc_link_state() != YC_LINK_LOCAL && !M.core_bye)
-        yc_core_send(yc_msg_new(M.quit_all || !yc_tray_available() ? CMD_QUIT : CMD_BYE));
+        yc_core_send(yc_msg_new(M.quit_all || !kit_tray_available() ? CMD_QUIT : CMD_BYE));
     cui_app_destroy(app);
     ui_fonts_release();
     yc_core_stop();
