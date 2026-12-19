@@ -9,7 +9,7 @@
 #include "base/util.h"
 #include "proto/link.h"
 #include "ui/ui_internal.h"
-#include "ui/kit/kit.h"
+#include <cuikit/kit.h>
 #include "ui/settings.h"
 #include "ui/lang/tr.h"
 #include "client/res.h"

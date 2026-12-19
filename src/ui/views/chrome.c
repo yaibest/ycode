@@ -10,7 +10,7 @@
  *   view switch   3 segments of 28 x 22 in a 26 high track, 8 from the card's right edge */
 #include "ui/ui_internal.h"
 #include "ui/env.h"
-#include "ui/layout/split.h"
+#include <cuikit/split.h>
 #include "client/res.h"
 #include <yyjson.h>
 #include <cui/cui_app.h>
@@ -209,15 +209,6 @@ static void paint_button(cui_ctx *ui, cui_rect r, void *user) {
 /* A hand-painted part's hover, known before it is submitted (its paint data is copied then):
  * the part under the pointer, hit tested by CUI against last frame's layout, so a row clipped
  * by its scroll area or under a header, menu or popup is not hovered. */
-bool ui_hovering(cui_ctx *ui, const char *id) {
-    cui_id hot = cui_hovered_id(ui);
-    return hot && hot == cui_make_id(ui, id);
-}
-
-cui_canvas_result ui_painted(cui_ctx *ui, const char *id, cui_size w, cui_size h, cui_paint_fn paint, const void *data, size_t size) {
-    return cui_canvas(ui, id, w, h, paint, data, size);
-}
-
 /* ---- a cut row, shown whole while hovered ----
  * As Winc's tree, change list and search results do (view/workspace/sidebar.rs
  * draw_overflow_band, panel/overflow.rs, Apache-2.0): a hand-painted row whose text does not fit

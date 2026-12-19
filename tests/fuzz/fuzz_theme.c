@@ -1,6 +1,6 @@
 /* A theme file (ui/look/theme.c, S6: the user's data folder's themes folder's .json files): any bytes parse or are refused with a
  * reason; a parsed one has an id and builds a palette; adding it never overruns the registry. */
-#include "ui/look/theme.h"
+#include <cuikit/theme.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>

@@ -6,7 +6,7 @@
  * The sidebar's bot rows (threadlist.c) open it with ui_bot_page_open. The records are the core's (EV_BOT, threads). */
 #include "ui/ui_internal.h"
 #include "client/res.h"
-#include "ui/layout/split.h"
+#include <cuikit/split.h>
 #include "proto/link.h"
 #include <math.h>
 #include <stdio.h>

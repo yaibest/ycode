@@ -157,5 +157,8 @@ void ui_settings_test_account(bool open);   /* the Agent page's "Add an account"
 
 /* values the parts read, kept in step with the settings */
 extern float ui_code_font, ui_code_line, ui_term_font;
+/* the code font and its line follow Editor > Font Size: 12 and 18 by default */
+#define UI_CODE_FONT       ui_code_font
+#define UI_CODE_LINE       ui_code_line
 
 #endif

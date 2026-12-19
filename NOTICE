@@ -21,12 +21,9 @@ nothing in ycode comes from that or any later version.
 Files translated from Winc, all modified (rewritten in C), each naming its
 source at the top:
 
-    src/ui/look/theme.c, src/ui/look/theme.h    crates/winc-app/src/theme.rs, theme/winc.rs
-    src/ui/metrics.h, src/ui/look/look.c        crates/winc-app/src/theme.rs (sizes)
-    src/ui/look/motion.c                        crates/winc-app/src/app/animation.rs
+    third_party/cui-kit (its NOTICE): theme, metrics, look, motion, icons, stroke, textfit, the kit
+                                                crates/winc-app/src/theme.rs, theme/winc.rs, animation.rs, icons.rs, ...
     src/ui/views/chrome.c                       crates/winc-app/src/layout.rs, view/workspace/panel.rs
-    src/ui/look/icons.c, src/ui/look/icons.h    crates/winc-app/src/icons.rs, icons/settings.rs
-    src/ui/look/stroke.c                        crates/winc-render/src/draw/canvas.rs
     src/ui/look/fileicons.c                     crates/winc-app/src/icons/files.rs, theme/kinds.rs
     src/ui/look/filekinds_table.c               generated from crates/winc-app/src/theme/kinds.rs
     tools/winc-file-kinds.py                    reads crates/winc-app/src/theme/kinds.rs
@@ -36,7 +33,7 @@ source at the top:
     src/syntax/lang.c, lexer.c, highlighter.c, syntax.h
                                                 crates/winc-syntax/src/lang.rs, lexer.rs, lexer/, lib.rs
     src/text/history.c                          crates/winc-core/src/editing/edit.rs (the design)
-    src/ui/look/fonts.c (ui_text_top, ui_line_top)
+    src/ui/look/fonts.c (ui_line_top)
                                                 crates/winc-app/src/view.rs (ui_baseline, optical_center, baseline_in),
                                                 view/editor/area/line.rs (the code baseline)
     src/syntax/definition.c, definition_forms.inc, tests/unit/test_definition.c
@@ -53,9 +50,6 @@ source at the top:
                                                 crates/winc-app/src/icons/symbols.rs, view/workspace/outline.rs
     src/text/indent.c, tests/unit/test_indent.c
                                                 crates/winc-core/src/text/indent.rs, indent/tests.rs
-    src/ui/look/textfit.c                       crates/winc-app/src/view.rs (fit, ellipsize), app/workspace/tab_names.rs (distinct_folder)
-    src/ui/look/icons.c (code, split, eye, status lock)
-                                                crates/winc-app/src/icons/settings.rs, icons.rs
     src/ui/views/chrome.c (status bar)          crates/winc-app/src/view/status.rs
     src/ui/editor/editor.c (current line, caret, overlay scrollbar)
                                                 crates/winc-app/src/view/editor/area.rs, caret.rs, app/editor/scrollbar.rs

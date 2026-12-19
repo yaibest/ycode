@@ -7,8 +7,8 @@
 #define YC_UI_TREE_H
 
 #include <cui/cui.h>
-#include "ui/layout/split.h"
-#include "ui/layout/stack.h"
+#include <cuikit/split.h>
+#include <cuikit/stack.h>
 
 typedef enum {
     LN_SEQ = 0,    /* its children one after the other, no box of its own */

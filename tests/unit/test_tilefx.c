@@ -1,6 +1,6 @@
 /* A project tile's state and one-shot animations (ui/kit/tilefx.c, batch 14 D2; docs/design/product/project-dock.md). */
 #include "unit.h"
-#include "ui/kit/tilefx.h"
+#include <cuikit/tilefx.h>
 #include <math.h>
 #include <stdlib.h>
 

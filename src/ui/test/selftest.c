@@ -10,7 +10,7 @@
 #include "os/proc.h"
 #include "media/image.h"
 #include "ui/ui_internal.h"
-#include "ui/kit/tilefx.h"
+#include <cuikit/tilefx.h>
 #include "ui/views/msgcard_data.h"
 #include "os/notify.h"
 #include "os/perms.h"

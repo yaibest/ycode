@@ -5,7 +5,7 @@
  * for the person, else as its row in the thread list does; the hover card lists what waits and what failed. Bots'
  * folders are not in it (they are the Bots section's). */
 #include "ui/ui_internal.h"
-#include "ui/kit/tilefx.h"
+#include <cuikit/tilefx.h>
 #include "proto/link.h"
 #include <cui/cui_app.h>
 #include <ctype.h>

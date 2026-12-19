@@ -14,22 +14,21 @@
  *   settings.c    the settings (settings.h): values, defaults, the core's copy, what a change does
  *   lang/         the interface's text in the language chosen (tr.h); tr_table.c, tr_ids.h generated from locales/
  *   view.c        the frame: shortcuts, toasts, what goes in the cards
- *   kit/          the components the views share (kit.h): rows, group headers, fields, buttons, tools, cards, popovers;
- *                 tile.c a project's tile (batch 14), tilefx.c its state and one-shot animations (pure)
- *                 loaders.c the loaders (dots, bars, pulse, orbit, grid) and the composer's running glow
+ *   (the kit)     cui-kit (third_party/cui-kit, a submodule: yaibest/cui-kit): the components the views share
+ *                 (cuikit/kit.h), the palette, the line icons, the motion clock, text fitting, the sizes (cuikit/look.h,
+ *                 metrics.h), split.c and stack.c; ycode gives it its words, marks and code colors (look/kithost.c)
  *   look/         how things look
- *     look.c      the theme's palette handed to CUI, and the sizes (metrics.h)
- *     theme.c     themes: base tokens, the derived palette, theme files (no CUI)
+ *     kithost.c   what ycode gives cui-kit (kit_host): its words, shortcuts, marks, code colors, its themes
+ *     themefile.c theme files: a theme's tokens from JSON (the palette's derivation is cui-kit's)
  *     themes_builtin.c  the built-in themes after Night and Day: common IDEs' and editors' colors (no CUI)
- *     motion.c    the clock and curve of transitions
- *     icons.c     line icons drawn in code (Winc's), and their stroke rasterizer (stroke.c)
+ *     cuistrings.c  CUI's own words in the interface language (kit_cui_strings), the months' short names
+ *     brandmarks.c  the agents' and makers' marks and ycode's own drawn as tinted textures (ui_icon_brand, ui_icon_logo)
  *     fileicons.c file and symbol icons (filekinds_table.c: generated, do not edit)
  *     brandfill.c the agents' and model makers' marks filled (brandicons_table.c: generated from third_party/lobe-icons by
- *                 tools/gen-brand-icons.py, do not edit); icons.c draws them (ui_icon_brand)
+ *                 tools/gen-brand-icons.py, do not edit); brandmarks.c draws them (ui_icon_brand)
  *     fonts.c     system fonts: the Chinese one at start, then one per script as characters turn up
  *     fontface.c  finding a face in a font collection by its PostScript name; a face's family, style and pitch
  *     fontlist.c  the font families installed here, for the font settings (a scan on a thread of its own)
- *     textfit.c   fitting text into a width
  *     syncolor.c  syntax colors: the lexer's tokens as CUI spans
  *     thumbs.c    thumbnails of pasted pictures for the composer's chips (Wuffs, cropped and scaled small)
  *     pictures.c  pictures of a folder (a Markdown file's) as textures, from RK_IMAGE's pixels, within a budget
@@ -101,9 +100,7 @@
  *   layout/       the layouts as what they do (layout.h, docs/design/product/layout-composition.md)
  *     presets.c   A's and C's rows: a thread as a tab or the page, which projects the list has, where the views open
  *     tree.c      a layout's geometry as data (tree.h), built each frame; presets.c has A's and C's trees
- *     split.c     two parts, one sized (split.h): open, close, maximize, cover, the divider dragged; the sidebar,
- *                 the terminal, C's page and panel and drawer, the bot page's panel
- *     stack.c     a column's sections (stack.h): A's folding headers, C's title headers; own, rest or dragged height
+ *     (split.c, stack.c: cui-kit's: cuikit/split.h, cuikit/stack.h)
  *   test/         selftest.c (YCODE_SELFTEST*), bench.c (YCODE_BENCH), record.c (YCODE_RECORD: frames for a video),
  *                 scenes.c (YCODE_SCENE: the website's scenes)
  *
@@ -114,9 +111,10 @@
 
 #include "proto/msg.h"
 #include "ui/model.h"
-#include "ui/metrics.h"
-#include "ui/look/theme.h"
-#include "ui/kit/kit.h"
+#include <cuikit/metrics.h>
+#include <cuikit/theme.h>
+#include <cuikit/look.h>
+#include <cuikit/kit.h>
 #include "ui/lang/tr.h"
 #include "ui/settings.h"
 #include "ui/layout/layout.h"
@@ -124,57 +122,7 @@
 
 #define UI_CONTENT_WIDTH 780.0f
 
-/* ---- look (look.c) ---- */
 
-void ui_look_install(cui_ctx *ui);                       /* once, before the first frame */
-void ui_look_choose(cui_ctx *ui, const char *dark_id, const char *light_id);
-const yc_palette *ui_pal(void);                          /* the palette in use */
-bool ui_look_dark(void);
-cui_color ui_c(yc_color c);
-cui_color ui_over(yc_color under, yc_color c);           /* c over an opaque color, as Winc blends */
-
-/* ---- icons (icons.c), for paint callbacks; c is the color, positions in logical points ---- */
-
-#include "ui/look/icons.h"
-void ui_stroke(cui_ctx *ui, const yc_stroke *s, int n, float width, cui_color color);
-extern void (*ui_icon_sink)(const yc_stroke *s, int n, float width, cui_color color);   /* tests: shapes go here instead */
-void ui_icon_sidebar(cui_ctx *ui, float cx, float cy, bool open, cui_color c);
-void ui_icon_files(cui_ctx *ui, float cx, float cy, float k, cui_color c);
-void ui_icon_search(cui_ctx *ui, float cx, float cy, float k, cui_color c);
-void ui_icon_git(cui_ctx *ui, float cx, float cy, float k, cui_color c);
-void ui_icon_sessions(cui_ctx *ui, float cx, float cy, float k, cui_color c);
-void ui_icon_plus(cui_ctx *ui, float cx, float cy, float size, cui_color c);
-void ui_icon_close(cui_ctx *ui, float cx, float cy, float size, cui_color c);
-void ui_icon_maximize(cui_ctx *ui, float cx, float cy, bool restore, cui_color c);   /* restore: the heads point in */
-void ui_icon_chevron(cui_ctx *ui, float cx, float cy, float size, float angle, cui_color c);
-void ui_icon_more(cui_ctx *ui, float cx, float cy, cui_color c);
-void ui_icon_add_file(cui_ctx *ui, float cx, float cy, cui_color c);
-void ui_icon_add_folder(cui_ctx *ui, float cx, float cy, cui_color c);
-void ui_icon_refresh(cui_ctx *ui, float cx, float cy, float turn, cui_color c);
-void ui_icon_collapse_all(cui_ctx *ui, float cx, float cy, cui_color c);
-void ui_icon_locate(cui_ctx *ui, float cx, float cy, cui_color c);
-void ui_icon_gear(cui_ctx *ui, float cx, float cy, cui_color c);
-void ui_icon_check(cui_ctx *ui, float cx, float cy, float size, cui_color c);
-void ui_icon_code(cui_ctx *ui, float cx, float cy, cui_color c);
-void ui_icon_split(cui_ctx *ui, float cx, float cy, cui_color c);
-void ui_icon_eye(cui_ctx *ui, float cx, float cy, cui_color c);
-/* the search view's (Winc's icons/search.rs) */
-void ui_icon_clear_results(cui_ctx *ui, float cx, float cy, cui_color c);
-void ui_icon_expand_all(cui_ctx *ui, float cx, float cy, cui_color c);
-void ui_icon_ignored_files(cui_ctx *ui, float cx, float cy, cui_color c);
-void ui_icon_replace(cui_ctx *ui, float cx, float cy, bool all, cui_color c);
-void ui_icon_regex(cui_ctx *ui, float cx, float cy, cui_color c);
-void ui_icon_word_bracket(cui_ctx *ui, float cx, float y, float width, cui_color c);
-
-void ui_icon_checkbox(cui_ctx *ui, float cx, float cy, int state, cui_color accent, cui_color border, cui_color on_accent);   /* -1 off, 0 some, 1 on */
-void ui_icon_open_file(cui_ctx *ui, float cx, float cy, cui_color c);
-void ui_icon_discard(cui_ctx *ui, float cx, float cy, cui_color c);
-void ui_icon_branch(cui_ctx *ui, float cx, float cy, cui_color c);
-void ui_icon_worktree(cui_ctx *ui, float cx, float cy, cui_color c);   /* two linked boxes */
-void ui_icon_folder_line(cui_ctx *ui, float cx, float cy, cui_color c);
-void ui_icon_history(cui_ctx *ui, float cx, float cy, cui_color c);
-void ui_icon_filter(cui_ctx *ui, float cx, float cy, cui_color c);
-void ui_icon_terminal(cui_ctx *ui, float cx, float cy, cui_color c);
 /* icons.c: the mark of an agent (its id) or of a model's maker (its name), size x size from (x, y), tinted; false: none known */
 bool ui_icon_brand(cui_ctx *ui, const char *agent_or_model, float x, float y, float size, cui_color c);
 void ui_icon_logo(cui_ctx *ui, float x, float y, float size);   /* ycode's own icon (packaging/icons) */
@@ -182,6 +130,23 @@ void ui_icon_status_lock(cui_ctx *ui, float cx, float cy, bool open, cui_color c
 void ui_icon_folder(cui_ctx *ui, float x, float y, bool open, cui_color c);   /* 15 x 12, (x, y) its top left (fileicons.c) */
 void ui_icon_file(cui_ctx *ui, float x, float cy, const char *name, bool dark); /* the mark for the file's kind, in its color */
 void ui_icon_file_faded(cui_ctx *ui, float x, float cy, const char *name, bool dark, float alpha);   /* the same, that much opaque */
+
+/* ---- icons of ycode's own (brandmarks.c, fileicons.c); the line icons are cui-kit's (cuikit/look.h) ---- */
+
+
+
+/* ---- the built-in themes after Night and Day (themes_builtin.c: common IDEs' colors; given to the kit at the start) ---- */
+int yc_themes_more(const yc_theme_tokens **out);
+
+/* ---- theme files (themefile.c) ---- */
+#include "ui/look/themefile.h"
+
+/* ---- what ycode gives cui-kit (kithost.c): once at the start, before any theme or frame ---- */
+void ui_kit_host_install(void);
+
+/* ---- CUI's own words in the interface language (cuistrings.c) ---- */
+void kit_cui_strings(cui_ctx *ui);      /* every frame (main.c): rebuilt when the language changed */
+const char *kit_month_short(int m);     /* m 0..11: "Jan", "1月" */
 
 /* ---- syntax colors (syncolor.c): the lexer's tokens as CUI spans ---- */
 
@@ -228,17 +193,6 @@ bool yc_sync_apply(yc_text *t, yc_history *h, const char *new_text, size_t n, lo
 int yc_sync_merge(yc_text *t, yc_history *h, const char *base, size_t nb, const char *theirs, size_t nt, long long origin, double now,
                   size_t *anchor, size_t *caret);
 
-/* ---- motion (motion.c) ---- */
-
-typedef struct { double start; float duration; } ui_clock;
-ui_clock ui_clock_start(cui_ctx *ui, float duration);
-float ui_clock_linear(cui_ctx *ui, ui_clock c);          /* 0..1, asks for the next frame until done */
-float ui_clock_progress(cui_ctx *ui, ui_clock c);        /* ease out cubic */
-float ui_clock_between(cui_ctx *ui, ui_clock c, float from, float to);
-bool ui_clock_done(cui_ctx *ui, ui_clock c);
-void ui_motion_freeze(double at);                        /* self tests: every clock reads `at` seconds; < 0 off */
-void ui_motion_enable(bool on);                          /* the Animations setting: off, every clock is done as it starts */
-bool ui_motion_on(void);
 
 /* ---- chrome (chrome.c) ---- */
 
@@ -364,8 +318,6 @@ void ui_picker(cui_ctx *ui, float width);        /* the card, in the main card's
 void ui_picker_test_query(const char *q);
 int ui_picker_test_hits(void);
 void ui_picker_test_enter(void);   /* a line icon on a hover fill; true when clicked */
-bool ui_hovering(cui_ctx *ui, const char *id);           /* the pointer is over what ui_painted drew under id last frame */
-cui_canvas_result ui_painted(cui_ctx *ui, const char *id, cui_size w, cui_size h, cui_paint_fn paint, const void *data, size_t size);
 /* a row painted cut (rect: last frame's, inset: its band's from the row's ends) shows whole while
  * hovered: paint again on a card over its neighbours, need_w wide, growing in */
 int ui_reveal_test(float *grown);   /* self test: frames that showed a cut row whole, and how much wider it was last */
@@ -1242,11 +1194,7 @@ void ui_nav_close(void);
 bool ui_nav_running(void);                /* the project's hits may still come (self test) */
 void ui_nav_frame(void);                  /* the caret's line, -1 no document */
 void ui_icon_symbol(cui_ctx *ui, float x, float y, int kind, cui_color c);   /* fileicons.c: the outline's marks */   /* the editor takes the keyboard when it next draws */
-void ui_fit_text(cui_ctx *ui, cui_font font, float size, const char *text, float max, bool middle, char *out, size_t cap);   /* textfit.c */
-void ui_distinct_folder(const char *path, const char *const *others, int nothers, char *out, size_t cap);
 float ui_line_top(cui_ctx *ui, cui_font font, float size, float y, float lh);   /* fonts.c: Winc's code line placement */
-float ui_icon_center_y(cui_ctx *ui, float size, float row_y, float row_h);   /* fonts.c: an icon level with the row's text */
-float ui_text_top(cui_ctx *ui, cui_font font, float size, float row_y, float row_h);   /* fonts.c: Winc's text placement in a row */
 bool ui_editor_selection_is(const char *s);
 bool ui_editor_has_text(const char *s);                          /* self test: a disk change came in as one undoable step */            /* self test: type at a line's end, then save */
 void ui_show_files(int64_t root);                 /* opens the panel on the files tab */

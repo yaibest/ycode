@@ -6,7 +6,7 @@
 #include "base/util.h"
 #include "proto/browse.h"
 #include "ui/env.h"
-#include "ui/kit/kit.h"
+#include <cuikit/kit.h>
 #include "ui/lang/tr.h"
 #include "ui/model.h"
 #include "ui/settings.h"

@@ -6,7 +6,7 @@
  * table by (thread, seq), the oldest going past UI_TR_KEYS. UI thread. */
 #include "base/util.h"
 #include "ui/ui_internal.h"
-#include "ui/kit/kit.h"
+#include <cuikit/kit.h>
 #include "ui/settings.h"
 #include "ui/lang/tr.h"
 #include "client/res.h"

@@ -4,7 +4,7 @@
  * floating layers, the dim text, a filled accent white text sits on) it takes the nearest color of the same palette.
  * They are listed in the settings' theme menus under their own names. */
 #include "syntax/syntax.h"
-#include "ui/look/theme.h"
+#include <cuikit/theme.h>
 #include <string.h>
 
 typedef char yc__tok_count_matches[YC_TOK_COUNT == YC_TOKEN_COLORS ? 1 : -1];

@@ -2,7 +2,7 @@
  * foot the threads panel: every project's threads (threadlist.c). */
 #include "ui/ui_internal.h"
 #include "client/res.h"
-#include "ui/layout/stack.h"
+#include <cuikit/stack.h>
 #include <cui/cui_app.h>
 #include <math.h>
 #include <stdio.h>

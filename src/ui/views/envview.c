@@ -6,7 +6,7 @@
 #include "proto/link.h"
 #include "ui/env.h"
 #include "ui/link_ssh.h"
-#include "ui/kit/kit.h"
+#include <cuikit/kit.h>
 #include "ui/lang/tr.h"
 #include "ui/model.h"
 #include "client/res.h"

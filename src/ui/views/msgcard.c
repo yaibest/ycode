@@ -5,7 +5,7 @@
  * MSG_BODY_SHUT, opened up to MSG_BODY_OPEN in a scroll of its own). The cards come from the item's input
  * (msgcard_data.c), read once per item and kept (MSG_CACHE); the numbers are the core's, as of when it was sent. */
 #include "ui/views/msgcard_data.h"
-#include "ui/kit/kit.h"
+#include <cuikit/kit.h>
 #include "ui/ui_internal.h"
 #include "ui/model.h"
 #include <cui/cui_app.h>

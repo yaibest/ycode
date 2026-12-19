@@ -1,6 +1,8 @@
 /* Themes: the derived colors match pixels measured in Winc's own screenshots
  * (research/winc-ref, 2x), and theme files parse. */
-#include "ui/look/theme.h"
+#include <cuikit/theme.h>
+#include "ui/look/themefile.h"
+int yc_themes_more(const yc_theme_tokens **out);   /* (ycode's: themes_builtin.c) */
 #include "unit.h"
 #include <math.h>
 #include <stdio.h>
@@ -107,6 +109,7 @@ static void builtin_themes(void) {
 }
 
 void test_theme(void) {
+    yc_themes_more_set(yc_themes_more);   /* (as ycode's start does: kithost.c) */
     builtin_themes();
     palette_matches_winc_pixels();
     blending();

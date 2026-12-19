@@ -3,7 +3,7 @@
 #include "ui/term/term.h"
 #include "client/res.h"
 #include "ui/ui_internal.h"
-#include "ui/layout/split.h"
+#include <cuikit/split.h>
 #include "proto/items.h"
 #include <cui/cui_app.h>
 #include <math.h>

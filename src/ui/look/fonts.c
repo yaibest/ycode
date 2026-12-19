@@ -59,26 +59,6 @@ static struct {
 
 cui_font ui_term_face = CUI_FONT_MONO;
 
-/* Where text goes in a row, as Winc places it (crates/winc-app/src/view.rs,
- * ui_baseline and optical_center, Apache-2.0): the baseline at the row's middle
- * plus the font's optical center, (x-height + cap height) / 4, rounded; so
- * lowercase letters sit level with icons and buttons. Returns the y to draw at. */
-float ui_text_top(cui_ctx *ui, cui_font font, float size, float row_y, float row_h) {
-    float k = F.optical[font == CUI_FONT_MONO];
-    if (k <= 0) k = 0.3127f;   /* SF Pro's */
-    float baseline = floorf(row_y + row_h / 2 + k * size + 0.5f);
-    cui_text_metrics m = cui_measure_text(ui, font, size, "x", 1);
-    return baseline - m.ascent;
-}
-
-/* an icon's center in a row, level with the row's text (Winc's icon_center_y): to half pixels */
-float ui_icon_center_y(cui_ctx *ui, float size, float row_y, float row_h) {
-    float k = F.optical[0] > 0 ? F.optical[0] : 0.3127f;
-    float baseline = floorf(row_y + row_h / 2 + k * size + 0.5f);
-    (void)ui;
-    return floorf((baseline - k * size) * 2 + 0.5f) / 2;
-}
-
 /* Where a line of code goes in its line box (Winc's editor rows, view/editor/area/line.rs,
  * and baseline_in in view.rs): the baseline at the box's top plus half what is
  * left of the line height beside ascent and descent, plus the ascent, rounded. */
@@ -156,6 +136,7 @@ static void interface_fonts(cui_ctx *ui) {
             if (F.nloaded < FONTS_MAX_LOADED) F.loaded[F.nloaded++] = (loaded_face){ d, size, face };
             int upm, xh, ch;
             if (yc_font_face_heights(d, size, face, &upm, &xh, &ch)) F.optical[mono] = (float)(xh + ch) / (float)upm / 4.0f;
+            kit_set_font_optical(F.optical[0], F.optical[1]);   /* (the kit places rows' text by them: ui_text_top) */
             if (mono) {
                 cui_font_set_role(ui, CUI_FONT_MONO, f);
                 F.default_mono = f;
@@ -219,6 +200,7 @@ static void put_font(cui_ctx *ui, int slot, int chosen) {
         cui_font f = chosen >= 0 ? F.chosen[chosen].font : F.default_mono;
         if (f >= 0) cui_font_set_role(ui, CUI_FONT_MONO, f);
         F.optical[1] = chosen >= 0 ? F.chosen[chosen].optical : F.default_optical;
+        kit_set_font_optical(F.optical[0], F.optical[1]);
     } else ui_term_face = chosen >= 0 ? F.chosen[chosen].font : CUI_FONT_MONO;
 }
 

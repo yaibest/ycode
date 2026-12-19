@@ -193,6 +193,7 @@ int main(int argc, char **argv) {
     bool timing = getenv("YCODE_BENCH") && !strcmp(getenv("YCODE_BENCH"), "start");   /* where the start goes */
     bool restore = getenv("YCODE_BENCH") && !strcmp(getenv("YCODE_BENCH"), "restore");   /* a restart's things, as they come */
     double t_app = yc_now();
+    ui_kit_host_install();   /* (cui-kit's words, marks, shortcuts and ycode's themes before the look: ui_look_install) */
     ui_look_install(cui_app_ui(app));
     double t_look = yc_now();
     ui_fonts_install(cui_app_ui(app));

@@ -10,8 +10,8 @@
  * list does. The panel and the drawer open and close over 160 ms, as the sidebar does. Maximized the
  * panel takes the page's place; in a main card narrower than PAGE_NARROW it covers the page. */
 #include "ui/ui_internal.h"
-#include "ui/layout/split.h"
-#include "ui/layout/stack.h"
+#include <cuikit/split.h>
+#include <cuikit/stack.h>
 #include <math.h>
 #include <stdio.h>
 #include <string.h>

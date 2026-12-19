@@ -8,7 +8,7 @@
 #include "base/util.h"
 #include "proto/link.h"
 #include "proto/platform.h"
-#include "ui/kit/kit.h"
+#include <cuikit/kit.h>
 #include "ui/lang/tr.h"
 #include "ui/model.h"
 #include "ui/ui_internal.h"

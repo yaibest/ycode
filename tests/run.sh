@@ -40,7 +40,7 @@ run() {     # run <name> [VAR=value ...]
 # the unit tests run beside the groups (their result said at the end): two minutes of their own, the lint gate's most of it
 ( "$(dirname "$BIN")/ycode_unit" > "$WORK/unit.out" 2>&1; echo $? > "$WORK/unit.rc" ) &
 unit_pid=$!
-# the views use the kit (src/ui/kit/kit.h), not CUI's widgets: kit.h names what they may use directly
+# the views use the kit (cui-kit: third_party/cui-kit/include/cuikit/kit.h), not CUI's widgets: kit.h names what they may use directly
 bad=$(grep -nE '\bcui_(text|button|icon_button|menu_item|menu_separator|menu|menu_begin|context_menu|context_menu_begin|dialog|dialog_begin|dialog_footer|dialog_footer_begin|tooltip|tooltip_rect|separator|toast|spinner|checkbox|badge|input|textarea|empty_state|popover|popover_begin|modal|modal_begin|switch|segmented|select|slider|number|sheet|sheet_begin|alert|menu_label|shimmer_text|card|card_begin|nav_item|response_actions|image_viewer|json_view|file_browser|file_picker)(_ex)?\(' $(find "$ROOT/src/ui" -name '*.c' -not -path '*/kit/*'))
 if [ -z "$bad" ]; then echo "ok    views use the kit, not CUI's widgets"
 else echo "FAIL  views call CUI widgets (use the kit)"; head -5 <<<"$bad"; keep_out $LINENO; fail=1; fi
