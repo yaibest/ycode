@@ -27,7 +27,7 @@
 - **ycode 用 Apache-2.0**（2026-12-08 定；根目录 `LICENSE`）。引进的代码和依赖必须能并进 Apache-2.0：宽松许可证可以，GPL/LGPL/AGPL/MPL 和来源不明的代码不行。
 - **我们自己写的代码全部用纯 C（C99，与 CUI 一致）**，core 和 UI 都是。平台层只在系统要求时用 Objective-C（`.m`），做法同 CUI。不使用 Rust、Go、C++，也不捆绑 Node。如果某部分看起来非用别的语言不可，先停下来问用户。
 - **唯一的语言例外：手机应用**（2026-12-17 用户定）。`apps/ios/` 用 Swift（SwiftUI），`apps/android/` 用 Kotlin（Jetpack Compose），只写界面和系统接口（相机、Keychain / Keystore、推送、深链接）；连接、协议、解析外部输入、版本和缓存一律放在 `src/client/` 的 C 里（Android 经一个薄的 JNI `.c`）。手机应用的依赖同样只用能并进 Apache-2.0 的许可证，接入前打开它的 LICENSE 核实；用 Swift Package Manager / Gradle 钉死版本和校验和，优先用成熟的库和系统自带的能力。
-- 第三方依赖只用宽松许可证（MIT、BSD、zlib、Apache-2.0、公有领域）的 C 库，以源码形式 vendored，用 CMake 构建。依赖可以按它自己要求的 C 标准编译：libuv 需要 C11，就把它设成独立的 C11 目标；我们的代码保持 C99。加或换依赖后用 `tools/gen-third-party-licenses.py` 更新 `THIRD-PARTY-LICENSES.txt`（每个安装包都带它）。
+- 第三方依赖只用宽松许可证（MIT、BSD、zlib、Apache-2.0、公有领域）的 C 库，以源码形式 vendored（CUI、libnpf 是 submodule，见下面“目录与分层”），用 CMake 构建。依赖可以按它自己要求的 C 标准编译：libuv 需要 C11，就把它设成独立的 C11 目标；我们的代码保持 C99。加或换依赖后用 `tools/gen-third-party-licenses.py` 更新 `THIRD-PARTY-LICENSES.txt`（每个安装包都带它）。
 - **唯一例外是 libghostty-vt。** 这个库用 Zig 写成，但对外是稳定的 C ABI。在 CI 里用固定版本的 Zig 为每个平台编译成静态库，然后 vendored 头文件和 `.a`/`.lib`。我们只通过 C 头文件调用它；日常开发和应用构建都不需要 Zig，也不写 Zig 代码。
 - 选型（理由、版本和细节见 `docs/structure.md`）：
 
@@ -67,7 +67,7 @@
 - 新文件放进它所属的层和子目录，同时更新这一层的文件表（`core_internal.h` 或 `ui_internal.h`）和 `CMakeLists.txt` 里这一层的列表（`YC_*`）。两边都要用的代码往下沉到 base、text 或 proto。
 - 一个子目录只放一个领域的代码。一个文件超过 2000 行左右时按职责拆开。
 - 生成的文件不手改，改源头后重新生成：`syntax/lang_table.c`、`ui/look/filekinds_table.c`、`ui/look/brandicons_table.c`、`ui/lang/tr_table.c`、`ui/lang/tr_ids.h`、`THIRD-PARTY-LICENSES.txt`（生成脚本见 `docs/structure.md`）。
-- `third_party/cui`：UI 库，vendored 在这里并直接改源码（不用补丁序列）。**修改前先读并遵守 `third_party/cui/CLAUDE.md`**；每加一项改动同步更新 `third_party/cui/README.ycode.md`。
+- `third_party/cui`、`third_party/libnpf`：**git submodule**，指向 yaibest 的 fork（`yaibest/CUI`、`yaibest/libnpf` 的 `ycode` 分支，2026-12-19 起；YRemote 也用它们）。改它们：在 submodule 里改、提交、推到 fork 的 `ycode` 分支，再在 ycode 里提交新的 submodule 指针（两边各一个提交，ycode 的提交说明写明 submodule 里改了什么）。CUI：**修改前先读并遵守 `third_party/cui/CLAUDE.md`**，每加一项改动同步更新 `third_party/cui/README.ycode.md`；libnpf：每项改动一个提交，记进它的 `README.ycode.md`，钉在平台支持的版本上。克隆后 `git submodule update --init`。
 - `research/`（不进版本管理，只在本地）：设计和调研报告，本地 HTML。整理后的设计在 `docs/design/`，分批的计划在 `docs/plans/`，两者和报告不一致时以 `docs/design/` 为准。动到对应领域前先读：总体设计 `ycode-ade-设计.html`；异步资源、调度、流控、远程就绪 `ycode-异步资源设计.html`；core 拆成独立进程 `ycode-core拆分设计.html`；界面形态（A、C 布局）`ycode-界面形态.html`；root 和会话草稿 `ycode-root与会话草稿设计.html`；对话页和 agent 能力 `ycode-对话页优化设计.html`；多账号多供应商 `ycode-多账号与多供应商设计.html`；竞品差距和补齐顺序 `ycode-竞品差距与借鉴.html`；问题清单 `ycode-问题清单与方案.html`；远程（SSH、libnpf、平台）`ycode-远程设计.html`。
 - 根目录只放构建入口和文档。构建输出在 `build*/`，本地草稿在 `tmp/`，两者都不进版本管理。
 

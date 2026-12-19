@@ -7,7 +7,7 @@ OUT=${TMPDIR:-/tmp}/ycode-win.tgz
 cd "$ROOT"
 # the files git knows (committed or not, the ignored ones out) less the folders not wanted there: a list, not tar's
 # --exclude (macOS's bsdtar matches "build_*" anywhere in a path: it left out mbedtls's build_info.h, 2026-12-15)
-git ls-files --cached --others --exclude-standard | grep -vE '^(build|tmp|sources|research|\.codegraph|\.worktrees|tools/ghostty|tools/zig-)' \
+{ git ls-files --cached --recurse-submodules; git ls-files --others --exclude-standard; } | grep -vE '^(build|tmp|sources|research|\.codegraph|\.worktrees|tools/ghostty|tools/zig-)' \
     | while IFS= read -r f; do [ -f "$f" ] && printf '%s\n' "$f"; done > "$OUT.files"
 COPYFILE_DISABLE=1 tar czf "$OUT" -T "$OUT.files"
 scp -q "$OUT" 102windev:yc.tgz

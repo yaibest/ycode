@@ -15,6 +15,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+        with: { submodules: recursive }   # (third_party/cui, third_party/libnpf: yaibest's forks)
       - name: Linux dependencies
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y cmake libx11-dev   # (as packaging/linux/Dockerfile)
@@ -27,5 +28,6 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+        with: { submodules: recursive }   # (third_party/cui, third_party/libnpf: yaibest's forks)
       - run: sudo apt-get update && sudo apt-get install -y cmake mingw-w64 nsis zip
       - run: tools/package-windows.sh

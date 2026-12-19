@@ -63,7 +63,7 @@ done
 HOST_IP=$(ip_of host); PLAT_IP=$(ip_of plat); RELAY_IP=$(ip_of relay)
 echo "host $HOST_IP  plat $PLAT_IP  relay $RELAY_IP"
 # the cache's key: the build number and what is not committed yet (the number alone is the last commit's)
-DIRTY=$(cd "$ROOT" && { git diff HEAD -- src CMakeLists.txt third_party; git ls-files -o --exclude-standard src | xargs cat 2>/dev/null; } | shasum | cut -c1-10)
+DIRTY=$(cd "$ROOT" && { git diff HEAD -- src CMakeLists.txt third_party; git submodule foreach --quiet 'git diff HEAD'; git ls-files -o --exclude-standard src | xargs cat 2>/dev/null; } | shasum | cut -c1-10)
 C="$W/cache/$NUM-$DIRTY"
 pkgs="python3 git curl iproute2 iptables ca-certificates"
 [ -x "$C/ycoded" ] || pkgs="$pkgs build-essential cmake pkg-config libx11-dev libxcursor-dev libxrandr-dev libxi-dev libxinerama-dev libgl-dev libfontconfig-dev"

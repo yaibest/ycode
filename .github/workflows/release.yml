@@ -39,6 +39,7 @@ jobs:
       version: ${{ steps.v.outputs.version }}
     steps:
       - uses: actions/checkout@v4
+        with: { submodules: recursive }   # (third_party/cui, third_party/libnpf: yaibest's forks)
       - id: v
         run: |
           V=$(tools/version.sh)   # 0.3.0, or 0.3.0-beta.1
@@ -59,6 +60,7 @@ jobs:
       HAS_NOTARY: ${{ secrets.APPLE_ID != '' }}
     steps:
       - uses: actions/checkout@v4
+        with: { submodules: recursive }   # (third_party/cui, third_party/libnpf: yaibest's forks)
       - name: Signing certificate
         if: env.HAS_CERT == 'true'
         env:
@@ -93,6 +95,7 @@ jobs:
     runs-on: ubuntu-24.04   # cross-built with MinGW-w64 and NSIS, as tools/package-windows.sh does on macOS and Linux
     steps:
       - uses: actions/checkout@v4
+        with: { submodules: recursive }   # (third_party/cui, third_party/libnpf: yaibest's forks)
       - run: sudo apt-get update && sudo apt-get install -y cmake mingw-w64 nsis zip
       - run: tools/package-windows.sh
       - uses: actions/upload-artifact@v4
@@ -110,6 +113,7 @@ jobs:
     runs-on: ${{ matrix.runner == 'arm' && (vars.LINUX_ARM64_RUNNER || 'ubuntu-24.04-arm') || matrix.runner }}
     steps:
       - uses: actions/checkout@v4
+        with: { submodules: recursive }   # (third_party/cui, third_party/libnpf: yaibest's forks)
       - run: tools/package-linux.sh --docker --arch ${{ matrix.arch }}   # glibc 2.28 (packaging/linux/Dockerfile)
       - run: tools/pack-hostbuild.sh build-linux-${{ matrix.arch }}/ycoded-linux-${{ matrix.arch }} linux-${{ matrix.arch }}   # (here: the image's xz is too old for the ARM64 filter)
       - uses: actions/upload-artifact@v4
@@ -133,6 +137,7 @@ jobs:
       NDK_VERSION: 28.2.13676358
     steps:
       - uses: actions/checkout@v4
+        with: { submodules: recursive }   # (third_party/cui, third_party/libnpf: yaibest's forks)
       - uses: gradle/actions/wrapper-validation@v4
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '21' }
@@ -193,6 +198,7 @@ jobs:
       DRAFT: ${{ vars.RELEASE_DRAFT == 'true' }}
     steps:
       - uses: actions/checkout@v4
+        with: { submodules: recursive }   # (third_party/cui, third_party/libnpf: yaibest's forks)
       - uses: actions/download-artifact@v4
         with:
           path: dist

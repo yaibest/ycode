@@ -1,0 +1,8 @@
+[submodule "third_party/cui"]
+	path = third_party/cui
+	url = https://github.com/yaibest/CUI.git
+	branch = ycode
+[submodule "third_party/libnpf"]
+	path = third_party/libnpf
+	url = https://github.com/yaibest/libnpf.git
+	branch = ycode

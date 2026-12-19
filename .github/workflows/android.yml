@@ -45,6 +45,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+        with: { submodules: recursive }   # (third_party/cui, third_party/libnpf: yaibest's forks)
       - uses: gradle/actions/wrapper-validation@v4   # (the committed gradle-wrapper.jar is Gradle's own)
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '21' }
@@ -77,6 +78,7 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+        with: { submodules: recursive }   # (third_party/cui, third_party/libnpf: yaibest's forks)
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '21' }
       - uses: gradle/actions/setup-gradle@v4
