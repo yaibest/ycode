@@ -13,7 +13,7 @@ sources/
 # research/: local design and research reports, not versioned
 research/
 # toolchains and sources used only to rebuild libghostty-vt (tools/build-libghostty-vt.sh); the built libraries are in third_party/
-tools/zig-*/
+tools/zig-*
 tools/ghostty/
 # Claude Code's local project settings
 .claude/
