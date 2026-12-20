@@ -1,0 +1,47 @@
+#!/bin/bash
+# Batch 18 step 4 (docs/plans/18-libs.md): a part of the window moved into YKit must draw byte for byte the same. This
+# runs self-test scenes with one build and another and compares every picture they take.
+#
+#   tools/scene-shots.sh <scenes> <out> <ycode A> <ycode B>
+#
+# <scenes>: one scene a line, "name | VAR=value VAR=value | setup" (setup: a shell line run in the scene's project
+# folder before it starts, may be empty; # comments). Each scene runs from a fresh project and data folder with the mock
+# agent (as tests/run.sh's fresh), once per build, at YCODE_WINDOW (default 1400x900). The pictures go in
+# <out>/A/<scene>/ and <out>/B/<scene>/; the exit status is 0 when every picture of A is in B with the same bytes.
+set -u
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+PY=${YCODE_TEST_PYTHON:-python3}
+SCENES=$1 OUT=$2 A=$3 B=$4
+rm -rf "$OUT" && mkdir -p "$OUT"
+run_scene() {   # run_scene <bin> <shots> <env> <setup>
+    local bin=$1 shots=$2 envs=$3 setup=$4 work
+    work=${TMPDIR:-/tmp}/ycode-scene-work   # (one fixed folder: its path shows in the window, so A and B see the same)
+    rm -rf "$work"
+    mkdir -p "$work/proj/src" "$work/data" "$work/trash" "$shots"
+    (cd "$work/proj" && printf '# demo\n' > README.md && printf 'int main(void) { return 0; }\n' > src/main.c &&
+        git init -q && git add . && git -c user.email=t@t -c user.name=t commit -qm init && git config user.email t@t && git config user.name t)
+    printf '[{"id":"mock","name":"Mock agent","command":"%s","args":["-I","%s/tests/mock_acp.py"]}]' "$PY" "$ROOT" > "$work/data/agents.json"
+    [ -n "$setup" ] && (cd "$work/proj" && WORK=$work bash -c "$setup")
+    # shellcheck disable=SC2086
+    env YCODE_AGENT=mock YCODE_SELFTEST="$work/proj" YCODE_DATA_DIR="$work/data" YCODE_SHOT_DIR="$shots" YCODE_TRASH_DIR="$work/trash" \
+        YCODE_WORKTREES_DIR="$work/worktrees" YCODE_NO_TRAY=1 YCODE_SELFTEST_TIMEOUT=180 YCODE_WINDOW="${YCODE_WINDOW:-1400x900}" \
+        $(eval "echo $envs") "$bin" > "$shots.log" 2>&1
+    grep -q "selftest: passed" "$shots.log" || echo "  ($bin: the scene did not pass, see $shots.log)"
+    rm -rf "$work"
+}
+status=0
+while IFS='|' read -r name envs setup; do
+    name=$(echo "$name" | xargs); [ -z "$name" ] || [[ "$name" == \#* ]] && continue
+    envs=$(echo "$envs" | xargs); setup=$(echo "$setup" | sed 's/^ *//')
+    run_scene "$A" "$OUT/A/$name" "$envs" "$setup"
+    run_scene "$B" "$OUT/B/$name" "$envs" "$setup"
+    n=0; bad=0
+    for f in "$OUT/A/$name"/*.png; do
+        [ -e "$f" ] || continue
+        n=$((n + 1)); g="$OUT/B/$name/$(basename "$f")"
+        if [ ! -e "$g" ]; then echo "MISSING $name/$(basename "$f")"; bad=1
+        elif ! cmp -s "$f" "$g"; then echo "DIFFERS $name/$(basename "$f")"; bad=1; fi
+    done
+    [ "$bad" = 0 ] && echo "same    $name ($n pictures)" || status=1
+done < "$SCENES"
+exit $status

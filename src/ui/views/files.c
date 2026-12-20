@@ -4,6 +4,7 @@
 #include "proto/link.h"
 #include "client/res.h"
 #include "ui/ui_internal.h"
+#include <ykit/tree.h>
 #include "text/csv.h"
 #include <cui/cui_app.h>
 #include <stdio.h>
@@ -193,50 +194,49 @@ static kit_color git_color(const kit_palette *p, char letter) {
     }
 }
 
-static void paint_tree_row(cui_ctx *ui, cui_rect row, void *user) {
-    const tree_row_paint *r = user;
+/* the row's icon: a folder or the file's kind, faded when git ignores it; a link's arrow out of its lower left corner */
+static void tree_icon(cui_ctx *ui, float x, float cy, void *u) {
+    const tree_row_paint *r = u;
     const kit_palette *p = kit_pal();
-    kit_row_band(ui, row, r->selected, r->focused, r->hovered);
-    float indent = row.x + 14, cy = row.y + row.h / 2;
-    for (int level = 0; level < r->depth; level++)
-        cui_draw_rect(ui, (cui_rect){ roundf(indent + (float)level * KIT_TREE_INDENT + 4), row.y, 1, row.h }, CUI_CORNERS(0), kit_c(p->indent_guide));
-    float x = indent + (float)r->depth * KIT_TREE_INDENT;
-    if (r->dir) kit_icon_chevron(ui, x + 4, cy, 6, r->turn * 1.57079633f, kit_c(p->text_dim));
-    x += 14;
     if (r->dir) {
         cui_color fc = kit_c(p->folder);
         if (r->ignored) fc.a = (uint8_t)roundf(fc.a * IGNORED_ICON_ALPHA);
         ui_icon_folder(ui, x, roundf(cy - 6), r->open, fc);
     } else ui_icon_file_faded(ui, x + 1.5f, cy, r->name, p->dark, r->ignored ? IGNORED_ICON_ALPHA : 1);
-    if (r->link) {   /* a link: an arrow out of the icon's lower left corner */
+    if (r->link) {
         float bx = roundf(x - 2), by = roundf(cy + 1);
         kit_stroke a[3] = { { KIT_STROKE_LINE, { bx + 0.5f, by + 6.5f, bx + 6, by + 1, 0 } }, { KIT_STROKE_LINE, { bx + 2.5f, by + 1, bx + 6, by + 1, 0 } },
                            { KIT_STROKE_LINE, { bx + 6, by + 1, bx + 6, by + 4.5f, 0 } } };
         kit_stroke_draw(ui, a, 3, KIT_STROKE_W, kit_c(r->link == UI_LINK_BROKEN ? p->git[KIT_GIT_DELETED] : p->text));
     }
-    float lx = row.x + 48 + (float)r->depth * KIT_TREE_INDENT, text_right = row.x + row.w - 12;
-    /* Winc's git mark at the right end: a file's letter, a dot on a folder with changes in it */
-    if (r->git) {
-        char letter[2] = { r->git, 0 };
-        float mw = r->dir ? 6 : cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, letter, -1).width, mx = row.x + row.w - 16 - mw;
-        cui_color gc = kit_c(git_color(p, r->git));
-        if (r->dir) cui_draw_rect(ui, (cui_rect){ mx, cy - 3, 6, 6 }, CUI_CORNERS(3), gc);
-        else cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ mx, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT_SMALL, row.y, row.h) }, gc, letter, -1);
-        text_right = mx - 6;
-    }
-    cui_push_clip(ui, (cui_rect){ lx, row.y, text_right - lx > 0 ? text_right - lx : 0, row.h });
-    cui_color name_c = kit_c(r->git ? git_color(p, r->git) : r->ignored || r->link == UI_LINK_BROKEN ? p->text_dim : p->text);
-    cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT, (cui_vec2){ lx, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT, row.y, row.h) }, name_c, r->name, -1);
-    if (r->agent) {   /* ycode's own mark: a four-pointed spark in the accent, after the name */
-        float sx = lx + cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT, r->name, -1).width + 8, a = 3.5f, b = 1.0f;
-        kit_stroke s[4] = { { KIT_STROKE_LINE, { sx, cy - a, sx + b, cy - b, 0 } }, { KIT_STROKE_LINE, { sx + b, cy - b, sx + a, cy, 0 } },
-                           { KIT_STROKE_LINE, { sx + a, cy, sx + b, cy + b, 0 } }, { KIT_STROKE_LINE, { sx + b, cy + b, sx, cy + a, 0 } } };
-        kit_stroke t[4] = { { KIT_STROKE_LINE, { sx, cy - a, sx - b, cy - b, 0 } }, { KIT_STROKE_LINE, { sx - b, cy - b, sx - a, cy, 0 } },
-                           { KIT_STROKE_LINE, { sx - a, cy, sx - b, cy + b, 0 } }, { KIT_STROKE_LINE, { sx - b, cy + b, sx, cy + a, 0 } } };
-        kit_stroke_draw(ui, s, 4, KIT_STROKE_W, kit_c(p->accent));
-        kit_stroke_draw(ui, t, 4, KIT_STROKE_W, kit_c(p->accent));
-    }
-    cui_pop_clip(ui);
+}
+
+/* ycode's own mark after an agent's file: a four-pointed spark in the accent */
+static void tree_spark(cui_ctx *ui, float x, float cy, void *u) {
+    (void)u;
+    const kit_palette *p = kit_pal();
+    float sx = x + 8, a = 3.5f, b = 1.0f;
+    kit_stroke s[4] = { { KIT_STROKE_LINE, { sx, cy - a, sx + b, cy - b, 0 } }, { KIT_STROKE_LINE, { sx + b, cy - b, sx + a, cy, 0 } },
+                       { KIT_STROKE_LINE, { sx + a, cy, sx + b, cy + b, 0 } }, { KIT_STROKE_LINE, { sx + b, cy + b, sx, cy + a, 0 } } };
+    kit_stroke t[4] = { { KIT_STROKE_LINE, { sx, cy - a, sx - b, cy - b, 0 } }, { KIT_STROKE_LINE, { sx - b, cy - b, sx - a, cy, 0 } },
+                       { KIT_STROKE_LINE, { sx - a, cy, sx - b, cy + b, 0 } }, { KIT_STROKE_LINE, { sx - b, cy + b, sx, cy + a, 0 } } };
+    kit_stroke_draw(ui, s, 4, KIT_STROKE_W, kit_c(p->accent));
+    kit_stroke_draw(ui, t, 4, KIT_STROKE_W, kit_c(p->accent));
+}
+
+/* a file's row as YKit's tree row (ykit/tree.h): Winc's git mark at the right end (a file's letter, a dot on a folder
+ * with changes in it), the name in the mark's color, dim when ignored or a broken link */
+static void paint_tree_row(cui_ctx *ui, cui_rect row, void *user) {
+    const tree_row_paint *r = user;
+    const kit_palette *p = kit_pal();
+    kit_tree_row k = {
+        .depth = r->depth, .expandable = r->dir, .turn = r->turn, .selected = r->selected, .focused = r->focused, .hovered = r->hovered,
+        .label = r->name,
+        .label_color = r->git ? git_color(p, r->git) : r->ignored || r->link == UI_LINK_BROKEN ? p->text_dim : p->text,
+        .mark = r->git, .mark_dot = r->dir, .mark_color = r->git ? git_color(p, r->git) : p->text,
+        .icon = tree_icon, .after_label = r->agent ? tree_spark : NULL, .u = (void *)r,
+    };
+    kit_tree_row_paint(ui, row, &k);
 }
 
 /* ---- a new file or folder: a field in the tree, at the top of its folder (Winc's tree entry) ---- */
@@ -286,10 +286,9 @@ static void paint_entry(cui_ctx *ui, cui_rect row, void *user) {
     const entry_paint *e = user;
     const kit_palette *p = kit_pal();
     cui_draw_rect(ui, (cui_rect){ row.x + 8, row.y + 1, row.w - 16, row.h - 2 }, CUI_CORNERS(KIT_RADIUS_ROW), kit_over(p->editor_bg, p->hover));
-    float indent = row.x + 14, cy = row.y + row.h / 2;
-    for (int level = 0; level < e->depth; level++)
-        cui_draw_rect(ui, (cui_rect){ roundf(indent + (float)level * KIT_TREE_INDENT + 4), row.y, 1, row.h }, CUI_CORNERS(0), kit_c(p->indent_guide));
-    float x = indent + (float)e->depth * KIT_TREE_INDENT + 14;
+    float cy = row.y + row.h / 2;
+    kit_tree_guides(ui, row, e->depth);
+    float x = kit_tree_icon_x(row, e->depth);
     if (e->dir) ui_icon_folder(ui, x, roundf(cy - 6), e->open, kit_c(p->folder));
     else ui_icon_file(ui, x + 1.5f, cy, e->name, p->dark);
 }

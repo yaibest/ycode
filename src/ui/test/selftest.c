@@ -11753,6 +11753,35 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yb_now() - 1.0;
             break;
         }
+        if (getenv("YCODE_SELFTEST_KITSHOTS") && yb_now() - S.step_t > 1.5) {
+            /* batch 18 step 4: the parts of the window moved into YKit, pictured at rest with animations off, for
+             * tools/scene-shots.sh to compare byte for byte before and after each one moves (docs/plans/18-libs.md).
+             * No thread page in them (its turn's seconds change from run to run). The tree: folders open, git's
+             * letters and dots, links (a folder's, a file's, a broken one), what git ignores, a row selected */
+            static const char *names[] = { "kit-tree", "kit-tree-selected" };
+            enum { NSHOTS = (int)(sizeof names / sizeof names[0]) };
+            static int phase, shots;
+            if (!t) break;
+            if (phase % 2) { shot(names[phase / 2]); shots++; phase++; S.step_t = yb_now() - 1.4; break; }
+            switch (phase / 2) {
+            case 0:
+                ui_pref_set(PREF_ANIMATIONS, 0);
+                ui_pref_set(PREF_LAYOUT, LAYOUT_IDE);
+                M.sidebar_shown = true; M.sidebar_view = VIEW_FILES;
+                for (int i = M.ntabs - 1; i >= 0; i--) if (M.tabs[i].kind == TAB_THREAD) ui_tab_close(i);
+                ui_tab_open_file(t->root, "README.md", false);
+                ui_files_expand(t->root, "real");
+                ui_files_expand(t->root, "src");
+                break;
+            case 1: ui_files_test_click(ui, "src/main.c", 0); break;
+            default: ui_pref_set(PREF_ANIMATIONS, 1); break;
+            }
+            if (phase / 2 < NSHOTS) { phase++; S.step_t = yb_now(); break; }
+            fprintf(stderr, "selftest: kitshots shots=%d\n", shots);
+            clear_env("YCODE_SELFTEST_KITSHOTS");
+            S.step_t = yb_now() - 1.0;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_LAYOUTSHOTS") && yb_now() - S.step_t > 1.5) {
             /* batch 14 L0: the window's frame in A and C at rest, animations off, for tools/shot-diff.sh to compare
              * byte for byte before and after the layout refactor (docs/plans/14-layout-dock.md); no terminal (the
