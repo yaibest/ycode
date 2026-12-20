@@ -299,6 +299,7 @@ static bool same_folder(const char *a, const char *b) { return yb_path_same(a, b
  * an error, two waiting, one in front; 12-11: two showing several at once (running, two waiting, to review; running, an
  * error, not seen) */
 #define GALLERY 9
+static bool kit_cards_on;   /* KITSHOTS: the message cards' window (kit_cards_frame, by selftest_after) */
 static struct { bool on; int changed; } gallery;
 typedef struct { kit_tile t[GALLERY]; cui_color bg, border; } gallery_paint;
 static void paint_gallery(cui_ctx *ui, cui_rect r, void *user) {
@@ -376,6 +377,9 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
     if (ui_scene_enabled()) { ui_scene_frame(ui, app); return; }   /* the website's scenes instead of the steps */
     cui_request_wakeup(ui, 0.1f);
     if (gallery.on) gallery_frame(ui);
+    /* STILL: animations off for the whole run, so a scene's pictures are at rest (tools/scene-shots.sh: a scene of its
+     * own, as KITSHOTS' phases are; kept off each frame, the settings the core sends at the start come after it) */
+    if (getenv("YCODE_SELFTEST_STILL") && ui_pref(PREF_ANIMATIONS)) ui_pref_set(PREF_ANIMATIONS, 0);
     if (getenv("YCODE_SELFTEST_STARTFRAMES")) {   /* a shot of each of the first frames: what shows while the data comes */
         static int n;   /* from the third: the first frames have no drawable to read back yet */
         if (n < 14) { if (n >= 2) { char name[32]; yb_snprintf(name, sizeof name, "start-f%02d", n); shot(name); } n++; cui_request_wakeup(ui, 0); }
@@ -11760,7 +11764,8 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
              * letters and dots, links (a folder's, a file's, a broken one), what git ignores, a row selected. The tabs:
              * files, two of one name, a preview, the changes, a conversation */
             static const char *names[] = { "kit-tree", "kit-tree-selected", "kit-tabs", "kit-dock", "kit-term", "kit-editor",
-                                           "kit-editor-find", "kit-editor-fold", "kit-editor-suggest", "kit-chat" };
+                                           "kit-editor-find", "kit-editor-fold", "kit-editor-suggest", "kit-chat",
+                                           "kit-cards" };
             enum { NSHOTS = (int)(sizeof names / sizeof names[0]) };
             static int phase, shots;
             if (!t) break;
@@ -11818,7 +11823,8 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             case 9:   /* the agent's side (step 4.6): the turn's conversation, ended (tool rows, an approval answered, a reply) */
                 ui_tab_open_thread(t->id);
                 break;
-            default: M.term_open = false; ui_pref_set(PREF_LAYOUT, LAYOUT_IDE); ui_pref_set(PREF_DOCK_BENCH, 2); ui_pref_set(PREF_ANIMATIONS, 1); break;
+            case 10: kit_cards_on = true; break;   /* message cards (step 4.6.2), fixed data, in a window over the rest */
+            default: kit_cards_on = false; M.term_open = false; ui_pref_set(PREF_LAYOUT, LAYOUT_IDE); ui_pref_set(PREF_DOCK_BENCH, 2); ui_pref_set(PREF_ANIMATIONS, 1); break;
             }
             if (phase / 2 < NSHOTS) { phase++; S.step_t = yb_now(); break; }
             fprintf(stderr, "selftest: kitshots shots=%d\n", shots);
@@ -16850,7 +16856,36 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
     }
 }
 
+/* KITSHOTS' message cards (step 4.6.2): a merged report of two cards and a task, from fixed data (no turn's timing in
+ * them), in a window of their own over the rest; drawn the way the conversation draws them (ui_msgcard_item) */
+static void kit_cards_frame(cui_ctx *ui) {
+    static const char *const texts[2] = { "## Export done\n\n- wrote `export.c`\n- added a test\n\n```c\nint export(void) { return 0; }\n```\n\nThe rest of the report goes on for a while, so the card folds it: a second paragraph with *emphasis*, **strong** words and a [link](https://example.com).\n\n1. one\n2. two\n3. three\n4. four\n5. five\nIt stopped on an error: `make` failed in `src/lib.c`.", "Write the tests for `export.c`, then report." };
+    static const char *const inputs[2] = { "[{\"kind\":\"report\",\"title\":\"Export\",\"agent\":\"claude-code\",\"model\":\"haiku\",\"effort\":\"low\",\"end\":\"done\",\"secs\":75,\"used\":42000,\"size\":200000,\"files\":3,\"branch\":\"ycode/export\",\"dirty\":1,\"ahead\":2,\"turn_tokens\":15300,\"turn_usd\":0.12,\"spent_tokens\":48000,\"body_at\":0,\"body_len\":286},{\"kind\":\"report\",\"title\":\"Lib\",\"agent\":\"codex-cli\",\"model\":\"gpt-5-mini\",\"end\":\"error\",\"secs\":12,\"body_at\":286,\"body_len\":53,\"cut\":120000}]", "[{\"kind\":\"task\",\"title\":\"Tests\",\"role\":\"\",\"agent\":\"codex-cli\",\"body_at\":0,\"body_len\":44}]" };
+    static ui_item items[2];
+    static ui_thread th;
+    if (!items[0].seq) {
+        th.id = 990001;
+        for (int i = 0; i < 2; i++) {
+            items[i].seq = i + 1;
+            items[i].kind = IT_USER;
+            items[i].loaded = true;
+            items[i].text.p = (char *)texts[i];
+            items[i].text.len = strlen(texts[i]);
+            items[i].input = (char *)inputs[i];
+        }
+    }
+    bool open = true;
+    kit_modal(ui, "kit-cards", &open, .width = 640, .height = 600) {
+        cui_scroll(ui, .id = "kit-cards-scroll", .width = CUI_FILL, .height = CUI_FILL) {
+            cui_column(ui, .width = CUI_FILL, .gap = 16, .pad = 16) {
+                for (int i = 0; i < 2; i++) { cui_push_id_int(ui, i); ui_msgcard_item(ui, &th, &items[i]); cui_pop_id(ui); }
+            }
+        }
+    }
+}
+
 void selftest_after(cui_ctx *ui, cui_app *app) {
+    if (kit_cards_on) kit_cards_frame(ui);
     if (!S.shot_pending) return;
     S.shot_pending = false;
     if (getenv("YCODE_BENCH")) return;   /* the read back holds GPU memory the bench would count */

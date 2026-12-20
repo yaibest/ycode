@@ -2,10 +2,11 @@
  * report in the thread that started the other, a task or more work in the thread sent it, the person's taking over: who
  * it is from (the role's avatar or the agent's mark, its name), what kind, the model and thinking in effect there, how a
  * report's turn ended, how long it took, its context, then its branch and files, then its body as markdown (folded past
- * MSG_BODY_SHUT, opened up to MSG_BODY_OPEN in a scroll of its own). The cards come from the item's input
+ * KIT_CARD_BODY_SHUT, opened up to KIT_CARD_BODY_OPEN in a scroll of its own). The cards come from the item's input
  * (msgcard_data.c), read once per item and kept (MSG_CACHE); the numbers are the core's, as of when it was sent. */
 #include "ui/views/msgcard_data.h"
 #include <ykit/kit.h>
+#include <ykit/msgcard.h>
 #include "ui/ui_internal.h"
 #include "ui/model.h"
 #include <cui/cui_app.h>
@@ -13,8 +14,6 @@
 #include <string.h>
 
 #define MSG_CACHE 16           /* items whose cards are kept read; past it the least used is read again when drawn */
-#define MSG_BODY_SHUT 200.0f   /* a body's height folded (about 10 lines); a longer one has "Show all" */
-#define MSG_BODY_OPEN 560.0f   /* opened: at most this, the rest in its own scroll */
 #define MSG_OPEN_MAX 64        /* bodies opened (and raw texts shown), by item and card; past it the oldest closes */
 #define YC_REPORT_HEAD "[A report from ycode:"   /* the first line of a report made before J60 (mcp.c): left off */
 
@@ -121,47 +120,36 @@ static void end_label(const yc_card_view *c, const char **text, int *tone) {
     else if (!strcmp(c->end, "waiting")) { *text = TR(chat_card_end_waiting); *tone = KIT_TONE_WARNING; }
 }
 
-/* a body's height before it is measured: its lines at the body size (the folded cap past it) */
-static float body_guess(const char *text, size_t n, float width) {
-    float per_line = (width > 40 ? width : 600) / 7.4f, lines = 1 + (float)n / per_line;
-    for (size_t i = 0; i < n; i++) lines += text[i] == '\n';
-    return lines * 22;
-}
-
-/* the body, folded or open (its height from the last frame's content, between the folded and the open caps as it opens);
- * true when it can be folded (longer than folded, or open): the caller's row has the link */
+/* a body (YKit's kit_card_body), its links opened */
 static bool card_body(cui_ctx *ui, const char *id, const char *text, size_t n, int64_t key) {
-    if (!n) return false;
-    char *body = cui_frame_alloc(ui, n + 1);
-    if (!body) return false;
-    memcpy(body, text, n);
-    body[n] = 0;
-    bool open = is_open(key);
-    char fid[48];
-    yb_snprintf(fid, sizeof fid, "%s-fold", id);
-    float p = kit_fold_progress(ui, fid, open);
-    cui_scroll_info si = cui_scroll_get(ui, id);
-    float cap = MSG_BODY_SHUT + (MSG_BODY_OPEN - MSG_BODY_SHUT) * p;
-    float content = si.content_h > 0 ? si.content_h : body_guess(text, n, cui_get_rect(ui, cui_make_id(ui, id)).w);   /* (first frame: from the text,
-                                     * not the cap: eight short bodies at the cap made the message 1400 px too tall for a frame,
-                                     * and a conversation held at its end showed nothing) */
-    float h = content < cap ? content : cap;
-    cui_scroll(ui, .id = id, .width = CUI_FILL, .height = CUI_PX(h)) {
-        cui_selectable(ui, "sel") {
-            cui_markdown_result r = cui_markdown(ui, "md", body, .size = KIT_FONT, .color = kit_c(kit_pal()->text), .code_block = ui_markdown_code);
-            if (r.link) ui_open_url(r.link);
-        }
-    }
-    return si.content_h > MSG_BODY_SHUT + 1 || open;
+    const char *link;
+    bool folds = kit_card_body(ui, id, text, n, is_open(key), ui_markdown_code, NULL, &link);
+    if (link) ui_open_url(link);
+    return folds;
 }
 
 static void fold_link(cui_ctx *ui, int64_t key) {
     if (kit_link(ui, "fold", is_open(key) ? TR(chat_card_less_text) : TR(chat_card_more_text))) toggle(key);
 }
 
+typedef struct { ui_thread *t; const yc_card_view *c; const char *name; bool from_driver; } card_links;
+
+static void card_actions(cui_ctx *ui, void *u) {   /* after the fold link: the thread it is from, or one it drives */
+    const card_links *l = u;
+    const ui_thread *x = l->c->thread ? model_thread(l->c->thread) : NULL;
+    if (x && l->from_driver) {   /* the thread driving it: there */
+        char o[200];
+        TRF(o, sizeof o, chat_card_open_from, TS("name", l->name));
+        if (kit_link(ui, "open", o)) ui_select_thread(x->id);
+    } else if (x && x->driven == l->t->id) {   /* one it drives: its whole conversation beside this one */
+        if (kit_link(ui, "open", TR(chat_agent_open))) l->t->sub_view = l->t->sub_view == x->id ? 0 : x->id;
+    }
+}
+
+/* a card (YKit's kit_msg_card): its facts in ycode's words, from what the core kept of the message */
 static void card(cui_ctx *ui, ui_thread *t, const ui_item *it, const yc_card_view *c, int k) {
-    const kit_palette *pal = kit_pal();
-    char name[160], who[200], meta[160] = "", ctx[96] = "";
+    char name[160], who[200], meta[160] = "", ctx[96] = "", d[48] = "", spent[96] = "", all[96] = "";
+    char branch[200] = "", files[64] = "", ahead[96] = "", dirty[96] = "", cut[160] = "";
     kit_avatar av;
     bool has_av;
     card_who(c, name, sizeof name, &av, &has_av);
@@ -176,63 +164,56 @@ static void card(cui_ctx *ui, ui_thread *t, const ui_item *it, const yc_card_vie
         kit_count_text(s, sizeof s, c->size);
         TRF(ctx, sizeof ctx, chat_card_context, TS("used", u), TS("size", s));
     }
+    if (c->secs > 0) kit_duration_text(d, sizeof d, c->secs);
+    if (c->turn_tokens > 0) {   /* J54: this turn's tokens (and money), then the thread's in all */
+        char n[24];
+        kit_count_text(n, sizeof n, c->turn_tokens);
+        if (c->turn_usd >= 0) { char u[32]; yb_snprintf(u, sizeof u, "%.2f USD", c->turn_usd); TRF(spent, sizeof spent, chat_card_spent_usd, TS("n", n), TS("cost", u)); }
+        else TRF(spent, sizeof spent, chat_card_spent, TS("n", n));
+    }
+    if (c->spent_tokens > c->turn_tokens) {
+        char n[24];
+        kit_count_text(n, sizeof n, c->spent_tokens);
+        TRF(all, sizeof all, chat_card_in_all, TS("n", n));
+    }
     const char *end;
     int tone;
     end_label(c, &end, &tone);
-    cui_push_id_int(ui, k);
-    cui_box(ui, .width = CUI_FILL, .bg = kit_c(pal->group_bg), .radius = 8, .pad = 12, .gap = 8) {
-        /* what is said first goes last when the row is narrow: the meta wraps under, nothing is pushed out */
-        cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER, .wrap = true) {
-            kit_chip(ui, "who", .label = who, .brand = c->agent[0] ? c->agent : NULL, .avatar = has_av ? &av : NULL, .inert = true,
-                     .tip = c->title[0] ? c->title : NULL);
-            kit_text(ui, kind_label(c), .small = true, .tone = KIT_TONE_DIM, .nowrap = true);
-            if (end) kit_text(ui, end, .small = true, .tone = tone, .nowrap = true);
-            if (meta[0]) kit_text(ui, meta, .small = true, .tone = KIT_TONE_MUTED, .nowrap = true);
-            if (c->secs > 0) { char d[48]; kit_duration_text(d, sizeof d, c->secs); kit_text(ui, d, .small = true, .tone = KIT_TONE_MUTED, .nowrap = true); }
-            if (ctx[0]) kit_text(ui, ctx, .small = true, .tone = KIT_TONE_MUTED, .nowrap = true);
-            if (c->turn_tokens > 0) {   /* J54: this turn's tokens (and money), then the thread's in all */
-                char n[24], s[96];
-                kit_count_text(n, sizeof n, c->turn_tokens);
-                if (c->turn_usd >= 0) { char u[32]; yb_snprintf(u, sizeof u, "%.2f USD", c->turn_usd); TRF(s, sizeof s, chat_card_spent_usd, TS("n", n), TS("cost", u)); }
-                else TRF(s, sizeof s, chat_card_spent, TS("n", n));
-                kit_text(ui, s, .small = true, .tone = KIT_TONE_MUTED, .nowrap = true);
-            }
-            if (c->spent_tokens > c->turn_tokens) {
-                char n[24], s[96];
-                kit_count_text(n, sizeof n, c->spent_tokens);
-                TRF(s, sizeof s, chat_card_in_all, TS("n", n));
-                kit_text(ui, s, .small = true, .tone = KIT_TONE_DIM, .nowrap = true);
-            }
-        }
-        if (card_facts_row(c))
-            cui_row(ui, .width = CUI_FILL, .gap = 8, .wrap = true) {
-                if (c->branch[0]) { char b[200]; TRF(b, sizeof b, chat_card_branch, TS("name", c->branch)); kit_text(ui, b, .small = true, .tone = KIT_TONE_DIM, .mono = true); }
-                if (c->files > 0) { char f[64]; TRF(f, sizeof f, chat_card_files, TN("n", c->files)); kit_text(ui, f, .small = true, .tone = KIT_TONE_DIM); }
-                if (c->ahead > 0) { char a[96]; TRF(a, sizeof a, chat_card_ahead, TN("n", c->ahead)); kit_text(ui, a, .small = true, .tone = KIT_TONE_DIM); }   /* J58 */
-                if (c->dirty > 0) { char x[96]; TRF(x, sizeof x, chat_card_dirty, TN("n", c->dirty)); kit_text(ui, x, .small = true, .tone = KIT_TONE_WARNING); }
-                if (c->git_late) kit_text(ui, TR(chat_card_git_late), .small = true, .tone = KIT_TONE_DIM);
-            }
-        char bid[24];
-        yb_snprintf(bid, sizeof bid, "body-%d", k);
-        bool folds = card_body(ui, bid, it->text.p + c->body_at, c->body_len, open_key(t, it, k, 0));
-        if (c->cut) {
-            char size[24], cut[160];
-            kit_count_text(size, sizeof size, (long long)c->cut);
-            TRF(cut, sizeof cut, chat_card_cut, TS("size", size));
-            kit_text(ui, cut, .small = true, .tone = KIT_TONE_DIM);
-        }
-        cui_row(ui, .width = CUI_FILL, .gap = 12, .wrap = true) {   /* its actions on one row */
-            if (folds) fold_link(ui, open_key(t, it, k, 0));
-            const ui_thread *x = c->thread ? model_thread(c->thread) : NULL;
-            if (x && from_driver) {   /* the thread driving it: there */
-                char o[200];
-                TRF(o, sizeof o, chat_card_open_from, TS("name", name));
-                if (kit_link(ui, "open", o)) ui_select_thread(x->id);
-            } else if (x && x->driven == t->id) {   /* one it drives: its whole conversation beside this one */
-                if (kit_link(ui, "open", TR(chat_agent_open))) t->sub_view = t->sub_view == x->id ? 0 : x->id;
-            }
-        }
+    const kit_card_fact head[] = {
+        { kind_label(c), KIT_TONE_DIM, false }, { end, tone, false }, { meta[0] ? meta : NULL, KIT_TONE_MUTED, false },
+        { d[0] ? d : NULL, KIT_TONE_MUTED, false }, { ctx[0] ? ctx : NULL, KIT_TONE_MUTED, false },
+        { spent[0] ? spent : NULL, KIT_TONE_MUTED, false }, { all[0] ? all : NULL, KIT_TONE_DIM, false },
+    };
+    if (c->branch[0]) TRF(branch, sizeof branch, chat_card_branch, TS("name", c->branch));
+    if (c->files > 0) TRF(files, sizeof files, chat_card_files, TN("n", c->files));
+    if (c->ahead > 0) TRF(ahead, sizeof ahead, chat_card_ahead, TN("n", c->ahead));   /* J58 */
+    if (c->dirty > 0) TRF(dirty, sizeof dirty, chat_card_dirty, TN("n", c->dirty));
+    const kit_card_fact facts[] = {
+        { branch[0] ? branch : NULL, KIT_TONE_DIM, true }, { files[0] ? files : NULL, KIT_TONE_DIM, false },
+        { ahead[0] ? ahead : NULL, KIT_TONE_DIM, false }, { dirty[0] ? dirty : NULL, KIT_TONE_WARNING, false },
+        { c->git_late ? TR(chat_card_git_late) : NULL, KIT_TONE_DIM, false },
+    };
+    if (c->cut) {
+        char size[24];
+        kit_count_text(size, sizeof size, (long long)c->cut);
+        TRF(cut, sizeof cut, chat_card_cut, TS("size", size));
     }
+    char bid[24];
+    yb_snprintf(bid, sizeof bid, "body-%d", k);
+    int64_t key = open_key(t, it, k, 0);
+    card_links links = { t, c, name, from_driver };
+    kit_msg_card m = {
+        .who = who, .brand = c->agent[0] ? c->agent : NULL, .tip = c->title[0] ? c->title : NULL, .avatar = has_av ? &av : NULL,
+        .head = head, .nhead = (int)(sizeof head / sizeof head[0]),
+        .facts = facts, .nfacts = card_facts_row(c) ? (int)(sizeof facts / sizeof facts[0]) : 0,
+        .body = it->text.p + c->body_at, .body_len = c->body_len, .open = is_open(key), .note = cut[0] ? cut : NULL,
+        .more = TR(chat_card_more_text), .less = TR(chat_card_less_text), .code_block = ui_markdown_code,
+        .actions = card_actions, .u = &links,
+    };
+    cui_push_id_int(ui, k);
+    kit_msg_card_result r = kit_msg_card_build(ui, bid, &m);
+    if (r.link) ui_open_url(r.link);
+    if (r.toggle) toggle(key);
     cui_pop_id(ui);
 }
 
@@ -265,7 +246,7 @@ bool ui_msgcard_item(cui_ctx *ui, ui_thread *t, const ui_item *it) {
         if (cc && is_open(raw_key))   /* the item's text as it is */
             cui_box(ui, .width = CUI_FILL, .pad_x = 12) {
                 cui_scroll_info si = cui_scroll_get(ui, "raw");
-                float h = si.content_h > 0 && si.content_h < MSG_BODY_OPEN ? si.content_h : MSG_BODY_OPEN;
+                float h = si.content_h > 0 && si.content_h < KIT_CARD_BODY_OPEN ? si.content_h : KIT_CARD_BODY_OPEN;
                 cui_scroll(ui, .id = "raw", .width = CUI_FILL, .height = CUI_PX(h)) {
                     cui_selectable(ui, "raw-sel") { kit_text(ui, it->text.p, .small = true, .mono = true, .fill = true, .tone = KIT_TONE_DIM); }
                 }
@@ -285,8 +266,8 @@ float ui_msgcard_estimate(const ui_item *it, float width) {
     float per_line = (width > 0 ? width - 24 : 600) / 7.4f, h = 28;   /* (the raw text's link, once) */
     if (per_line < 20) per_line = 20;
     for (int k = 0; k < n; k++) {
-        float body = c[k].body_len ? body_guess(it->text.p + c[k].body_at, c[k].body_len, per_line * 7.4f) : 0;
-        h += MSG_CARD_FRAME + (body < MSG_BODY_SHUT ? body : MSG_BODY_SHUT) + (card_facts_row(&c[k]) ? 28 : 0);
+        float body = c[k].body_len ? kit_card_body_guess(it->text.p + c[k].body_at, c[k].body_len, per_line * 7.4f) : 0;
+        h += MSG_CARD_FRAME + (body < KIT_CARD_BODY_SHUT ? body : KIT_CARD_BODY_SHUT) + (card_facts_row(&c[k]) ? 28 : 0);
     }
     return h;
 }

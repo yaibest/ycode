@@ -22,7 +22,9 @@ run_scene() {   # run_scene <bin> <shots> <env> <setup>
     mkdir -p "$work/proj/src" "$work/data" "$work/trash" "$shots"
     (cd "$work/proj" && printf '# demo\n' > README.md && printf 'int main(void) { return 0; }\n' > src/main.c &&
         git init -q && git add . && git -c user.email=t@t -c user.name=t commit -qm init && git config user.email t@t && git config user.name t)
-    printf '[{"id":"mock","name":"Mock agent","command":"%s","args":["-I","%s/tests/mock_acp.py"]}]' "$PY" "$ROOT" > "$work/data/agents.json"
+    # (tests/run.sh's mock agents: mock ACP, and mock Claude, Codex and pi through their drivers)
+    printf '[{"id":"mock","name":"Mock agent","command":"%s","args":["-I","%s/tests/mock_acp.py"]},{"id":"mock-claude","name":"Mock Claude","command":"%s","args":["-I","%s/tests/mock_claude.py"],"driver":"claude"},{"id":"mock-codex","name":"Mock Codex","command":"%s","args":["-I","%s/tests/mock_codex.py"],"driver":"codex"},{"id":"mock-pi","name":"Mock pi","command":"%s","args":["-I","%s/tests/mock_pi.py"],"driver":"pi"}]' \
+        "$PY" "$ROOT" "$PY" "$ROOT" "$PY" "$ROOT" "$PY" "$ROOT" > "$work/data/agents.json"
     export WORK=$work   # (a scene's variables and setup may name it: YCODE_SELFTEST_DOCK=$WORK/dockdirs)
     [ -n "$setup" ] && (cd "$work/proj" && bash -c "$setup")
     # shellcheck disable=SC2086

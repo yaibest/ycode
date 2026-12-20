@@ -149,5 +149,6 @@
       - `tests/bench.sh`：`open`（1 GB 的文件，刚写出来、不在系统缓存里）改前 2190 ms、改后 2377 ms，都超出 300 ms 的预算；`docs/testing.md` 记的这种情况是 450–1100 ms，这台机器上前后一样慢，不是这次带来的。`type` 的 p50 前后都是 0.2 ms；p95 在两档之间跳（约 1.3 ms 和 2.5 ms，预算 4 ms），交替各跑 10 次，改后落在高的那档 7 次、改前 2 次。差别不确定，没找到原因，留着观察。`scroll` 0.68 ms。
   - **4.6 agent 的界面**（进行中）：
     - **4.6.1 工具行**：YKit 0.8.0 `ykit/toolrow.h`（`kit_tool_row_paint`、`kit_tool_icon`、`KIT_TK_*`），`chat.c` 的 `tool_icon` 和 `paint_item_row` 搬过去，其余照旧。`KITSHOTS` 加了 `kit-chat`（那一轮结束后的会话：想法、计划、工具行、答过的审批、回复）：同一个构建跑两次一样，改前改后在 1400x900、900x700、1100x600 下逐字节一致。`tests/bench.sh chat` 改前 1.94–2.04 ms、改后 0.92–2.00 ms（预算 4）。
+    - **4.6.2 消息卡片**：YKit 0.9.0 `ykit/msgcard.h`（`kit_msg_card_build`、`kit_card_body`）：J60 的卡片（线程之间的消息）的框架，谁发来的、两行事实、折叠的正文、备注、程序自己的链接；ycode 的 `msgcard.c` 只剩数据、文字和展开状态。`REPORTCARD` 的截图在一轮还在跑的时候拍，同一个构建两次就不同，不能拿来比；所以 `KITSHOTS` 加了 `kit-cards`：固定数据的三张卡（合并的两份报告：一份带全部事实和要折叠的正文，一份出错、被截断；一份任务），画在自己的窗口里。改前改后三种尺寸下逐字节一致；`REPORTCARD` 照旧通过。新的 `YCODE_SELFTEST_STILL`（整个运行关掉动画）留给以后的场景用。
     - 比较时还有三处会随时间变：查找框里 CUI 自己的光标（按窗口大小在 `kit.scenes` 里框掉：`scene-shots.sh` 现在认 `图@宽x高:框`）、编辑器的叠加滚动条淡出（`kit_editor_host.steady` 时只在悬停时显示）、偶尔一处“刚刚 / 1 分钟”的相对时间（三次重跑都没再出现）。
     - `tests/bench.sh maxterm` 是 22.0–22.1 ms，改前改后一样。它在这次改动之前就超出 20 ms 的预算（帧间隔超了，每帧本身只要 0.44 ms），不是这次带来的。
