@@ -2,7 +2,7 @@
 
 [计划总览](README.md) · 设计：[共享库](../design/libs/libs.md)（LB0–LB8）
 
-**状态**：2026-12-20 立项并开工（分支 `ycode/libs`，worktree `../ycode-libs`）。第 0 步做完（12-20），见下面“进度”。会动三个新仓库（`yaibest/ybase`、`yaibest/ykit`、`yaibest/yagent`）、ycode 和 YRemote（`../yremote`）。
+**状态**：2026-12-20 立项并开工（分支 `ycode/libs`，worktree `../ycode-libs`）。第 0、1 步做完（12-20），见下面“进度”。会动三个新仓库（`yaibest/ybase`、`yaibest/ykit`、`yaibest/yagent`）、ycode 和 YRemote（`../yremote`）。
 
 ## 目标
 
@@ -55,3 +55,30 @@
   - `tools/rename-syms.py`：按对照表整词替换，第 1 步还要用。
   - 顺带修好了 fuzz 的构建：`fuzz_docsync`、`fuzz_theme` 从 cui-kit 拆出（`5e9e8732`）以后就编不过，一个缺 kit 的头文件路径，一个缺 `themefile.h`。
   - 闸门：`tools/shot-diff.sh` 在三种尺寸下拍 33 张，只差 mock 那一轮的用时（“Worked 1s / 2s”，基线自己拍两次是一样的）；`tools/check.sh` 全部通过（unit 7097 项、分层、生成表、fuzz 种子、交叉检查）；YRemote 的 `tests/run.sh` all ok。
+- **第 1 步（12-20）**：
+  - 先在 ycode 里改好再搬：
+    - **D3**：调度器搬到 `os/sched.{h,c}`，车道由程序给（`yb_sched_init(loop, lanes, n)`：名字、并发数、KEEP 任务改去的车道），线程池按车道数加 2；优先级 `YB_TASK_*`，每个任务的上下文 `yb_sched_ctx`。core 的六条车道在 `core/lanes.{h,c}`，和原来一样；`yc_requester` 是它对上下文的叫法；编译期检查 UI 的 `YC_PRIO_*` 和调度器的一致。
+    - **D6**：没有要改的。用 `nm` 查过，ybase 的目标文件不需要 ycode 的任何符号；它头文件里声明的函数，都在它自己里定义。
+    - **程序的名字**（设计里没有写到，做的时候发现的）：base 和 os 里有 66 处写死了 ycode（`~/.ycode`、`YCODE_*`、`dev.ycode.tray`、`ycode-<uid>` 套接字、`YCode.app`、管道名、`TERM_PROGRAM`……）。新加 `base/app.h` 的 `YB_APP`，每个程序定义一次（ycode 在 `proto/app.c`，值和原来逐字节一样）；没有默认值，少定义链接就会失败，不会悄悄用错别的程序的数据目录。ybase 的 `check-deps.sh` 禁止代码里出现程序名。
+    - **改名 `yb_`**：按符号表整词替换 911 个名字，19248 处，外加生成的 `lang_table.c` 1109 处（用 Winc `ycode-apache-base` 重新生成，逐字节一样）。手改的只有 `themes_builtin.c` 里的 `[YC_TOK_##k]`，和计划预计的一致。对照表在 `tools/renames/ybase.map`。
+  - **`yaibest/ybase`**（0.1.0，公开）：
+    - target：`ybase`、`ytext`、`ysyntax`、`ydiagram`、`ymedia`、`yos_files`、`yos`、`yos_desktop`。手机只编 `yos_files`（`os/fs.c`）；Android 和 iOS 不配置桌面那部分。
+    - 应用要提供 `uv_a`、`yyjson`，`ymedia` 还要 XZ、Wuffs 和 stb。libuv 必须带 `patches/libuv-1.53.0-ycode.patch`：它从 v1.53.0 打过之后，和 ycode 的那份逐字节一样。
+    - 单独构建时，`deps.lock` 钉 ycode 的一个提交，用 sparse checkout 取它的 `third_party/`，这样每个第三方库只有一份。stb 和 Wuffs 的上游版本对不上 ycode 的那份，所以不从上游取。
+    - 随它搬走的：35 组单元测试（1131 项）、22 个 fuzz target 和种子、`check-deps.sh`、`check-cross.sh`、`check.sh`、`CLAUDE.md`、`NOTICE`（Winc 的条目）、CI（macOS、Linux 带 ASan，MinGW 交叉构建）。本机 MinGW 交叉构建也通过了，`ybase_unit.exe` 能链接。
+  - **ycode**：
+    - `third_party/ybase` 是 submodule，ycode 链接它的 target。ASan 和 fuzz 的选项经 `YBASE_COMPILE_OPTIONS` / `YBASE_LINK_OPTIONS` 传给它；`ghostty_vt` 改成 `IMPORTED GLOBAL`，ybase 的目录里才看得到。
+    - fuzz 的选项放到 `tests/fuzz/flags.cmake`，在 ybase 之前载入，ybase 的库也一起插桩。
+    - `tools/fuzz.sh` 默认也跑 ybase 的 fuzz（目标名 `ybase`）。
+    - 留在 ycode 的测试：`test_app`、`test_changelog`、`test_linediff`（对照 CUI 的 diff）、`test_tilefx`、`fuzz_markdown`、`fuzz_term`。
+    - `THIRD-PARTY-LICENSES`（包括手机应用的两份）带上了 ybase 的 NOTICE。
+  - **顺带修好的**：
+    - `check-cross.sh` 一直没真跑：worktree 里没有 Zig，脚本也没报错，第 0 步“通过”其实是空跑；补了 Zig 之后又发现 `selftest.c` 缺版本宏。现在每次真跑约 30 秒。
+    - 我自己写的 `test_app` 一度调用了 `yb_data_dir`，让 `yb_home_dir` 把真实的 home 记了下来。随后 `test_autostart` 把 plist 写进了真实的 `~/Library/LaunchAgents`，测试结束时又删掉了。查过没有留下东西，原来也没有这个文件。现在 `test_app` 不再碰 home。
+  - **闸门**：
+    - 单元测试：ycode_unit 5970 项，加 ybase_unit 1131 项，正好是搬家前的 7101 项，全部通过。
+    - `check.sh` 全部通过（fuzz 种子包括 ybase 的 22 个，Windows 和 Linux 的交叉检查是真跑）。
+    - syntax 和 Winc 的差分：`test_syntax` 随 ybase 一起通过。
+    - LAYOUTSHOTS 在 900x700、1100x600 下的截图和改名前一样。
+    - `tools/build-client.sh`：iOS、Android 都能编；静态库大了约 2%，因为现在带着整个 ytext / ysyntax，链接时用不到的会被丢掉。
+    - 全量 `tests/run.sh`（12-20）：4 败，都在最慢的几组里（第 29、21、5 组：remote 的直连两项、每个项目自己的标签、README 的 HTML 预览），`ONLY=5,21,29` 单独重跑 4 项全过，是负载下的偶发。
