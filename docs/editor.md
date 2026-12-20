@@ -50,7 +50,7 @@
 
 ycode 留下的是和 core 打交道、和会话打交道的部分：`edhost.c`（把上面这些接到 ycode 的资源、`TR`、`keys.c`、`settings` 上，并提供窗格的视图 `ui_editor_view` / `ui_editor_view_idle`，它们调 `kit_editor_view`）、`park.c`（文档的读取、跟随磁盘、备份、停放）、`edmenu.c`（格式化、问 agent、把问题交给 agent）、`links.c`、`blame.c`、`nav.c`、`mdpreview.c`。这几个文件包含 `ui/editor/editor_internal.h`，它带进 YKit 的 `ykit/editor_internal.h`（`ed_doc`、`D`），所以能直接操作文档。
 
-文字的名字按地址缓存成 id（`edhost.c` 的 `word_id`，256 格），每帧不重新查表。验证：`tools/scene-shots.sh tools/kit.scenes`，`KITSHOTS` 加了编辑器的四张图（代码和行号、选区和查找条、折叠、补全列表），搬之前和之后在 1400x900 和 900x700 下逐字节一致；为此光标在这两种截图里不闪（`kit_editor_host.steady_caret`）。
+文字的名字按地址缓存成 id（`edhost.c` 的 `word_id`，256 格），每帧不重新查表。验证：`tools/scene-shots.sh tools/kit.scenes`，`KITSHOTS` 加了编辑器的四张图（代码和行号、选区和查找条、折叠、补全列表），搬之前和之后在 1400x900 和 900x700 下逐字节一致；为此光标在这两种截图里不闪（`kit_editor_host.steady`）。
 
 ## `editor.c` 拆开（S1，2026-11-30）
 

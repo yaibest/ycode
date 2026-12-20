@@ -144,7 +144,10 @@
     - 留在 ycode 的：`edhost.c`（宿主，加上窗格的视图 `ui_editor_view` / `ui_editor_view_idle`，它们调 `kit_editor_view`）、`park.c`（读文件、跟随磁盘、备份、停放）、`edmenu.c`（格式化、问 agent、把问题交给 agent）、`links.c`、`blame.c`、`nav.c`、`mdpreview.c`。它们包含 YKit 的 `ykit/editor_internal.h`，直接操作文档；ycode 的实现改名成 `yc_ed_*`，YKit 里同名的是转到宿主的内联函数。
     - 和原来的唯一区别：格式化失败时“没有格式化工具”要不要安静，由 `model.c` 判断后传进来（`kit_editor_formatted` 多一个参数），YKit 不认识 core 的消息 id。
     - 闸门：
-      - `KITSHOTS` 加了编辑器的四张图：代码和行号、选区和查找条、折叠、补全列表（带 ycode 的图标）。搬前和搬后在 1400x900、900x700 下 14 张逐字节一致。第一次比时只差光标的闪烁相位，所以这两种截图里光标不闪（`kit_editor_host.steady_caret`，搬前的构建也打了同样的补丁）。会话页的三张图同一个构建跑两次也不同，不比。
+      - `KITSHOTS` 加了编辑器的四张图：代码和行号、选区和查找条、折叠、补全列表（带 ycode 的图标）。搬前和搬后在 1400x900、900x700 下 14 张逐字节一致。第一次比时只差光标的闪烁相位，所以这两种截图里光标不闪（`kit_editor_host.steady`，搬前的构建也打了同样的补丁）。会话页的三张图同一个构建跑两次也不同，不比。
       - 全量 `tests/run.sh`：只有“导出会话”一项在负载下 10 s 超时，单独跑两次都通过。改名之后：ycode_unit 5786 项全过，`KITSHOTS` 和改名前逐字节一致，分层检查、`check-cross`（现在也查 YKit 的编辑器文件）、`fuzz.sh replay` 通过。
       - `tests/bench.sh`：`open`（1 GB 的文件，刚写出来、不在系统缓存里）改前 2190 ms、改后 2377 ms，都超出 300 ms 的预算；`docs/testing.md` 记的这种情况是 450–1100 ms，这台机器上前后一样慢，不是这次带来的。`type` 的 p50 前后都是 0.2 ms；p95 在两档之间跳（约 1.3 ms 和 2.5 ms，预算 4 ms），交替各跑 10 次，改后落在高的那档 7 次、改前 2 次。差别不确定，没找到原因，留着观察。`scroll` 0.68 ms。
+  - **4.6 agent 的界面**（进行中）：
+    - **4.6.1 工具行**：YKit 0.8.0 `ykit/toolrow.h`（`kit_tool_row_paint`、`kit_tool_icon`、`KIT_TK_*`），`chat.c` 的 `tool_icon` 和 `paint_item_row` 搬过去，其余照旧。`KITSHOTS` 加了 `kit-chat`（那一轮结束后的会话：想法、计划、工具行、答过的审批、回复）：同一个构建跑两次一样，改前改后在 1400x900、900x700、1100x600 下逐字节一致。`tests/bench.sh chat` 改前 1.94–2.04 ms、改后 0.92–2.00 ms（预算 4）。
+    - 比较时还有三处会随时间变：查找框里 CUI 自己的光标（按窗口大小在 `kit.scenes` 里框掉：`scene-shots.sh` 现在认 `图@宽x高:框`）、编辑器的叠加滚动条淡出（`kit_editor_host.steady` 时只在悬停时显示）、偶尔一处“刚刚 / 1 分钟”的相对时间（三次重跑都没再出现）。
     - `tests/bench.sh maxterm` 是 22.0–22.1 ms，改前改后一样。它在这次改动之前就超出 20 ms 的预算（帧间隔超了，每帧本身只要 0.44 ms），不是这次带来的。

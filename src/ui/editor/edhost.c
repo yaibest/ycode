@@ -128,7 +128,7 @@ void ui_editor_host_install(void) {
         .file_index = file_index, .problems = problems, .dir = dir, .marks = marks, .epoch = ui_res_epoch,
         .save = save_file, .translate = ui_seltr_open, .translate_in = YC_SELTR_IN, .navigate = ui_nav_find, .nav_shown = ui_nav_shown,
         .testing = getenv("YCODE_SELFTEST") != NULL,   /* steady: tools/shot-diff.sh's and tools/scene-shots.sh's pictures */
-        .steady_caret = getenv("YCODE_SELFTEST_LAYOUTSHOTS") || getenv("YCODE_SELFTEST_KITSHOTS"), .open_query = ui_picker_open_query,
+        .steady = getenv("YCODE_SELFTEST_LAYOUTSHOTS") || getenv("YCODE_SELFTEST_KITSHOTS"), .open_query = ui_picker_open_query,
         .follow_link = yc_ed_follow_link, .link_at = yc_ed_link_at, .links_frame = yc_ed_links_frame, .blame_text = yc_ed_blame_text,
         .fix_problems = yc_ed_fix_problems, .ask_agent = yc_ed_ask_agent, .format_doc = yc_ed_format_doc,
         .backup_tick = yc_ed_backup_tick, .put_away = yc_ed_put_away,

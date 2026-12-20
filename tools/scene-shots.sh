@@ -6,7 +6,8 @@
 #
 # <scenes>: one scene a line, "name | VAR=value VAR=value | setup | ignore" (setup: a shell line run in the scene's
 # project folder before it starts, may be empty; ignore: "picture:x0,y0,x1,y1 ..." boxes of a picture that change from
-# run to run, a turn's seconds, compared outside them (needs Python's PIL); # comments). Each scene runs from a fresh project and data folder with the mock
+# run to run, a turn's seconds, compared outside them (needs Python's PIL); "picture@1100x600:..." a box for that
+# window only; # comments). Each scene runs from a fresh project and data folder with the mock
 # agent (as tests/run.sh's fresh), once per build, at YCODE_WINDOW (default 1400x900). The pictures go in
 # <out>/A/<scene>/ and <out>/B/<scene>/; the exit status is 0 when every picture of A is in B with the same bytes.
 set -u
@@ -46,7 +47,8 @@ sys.exit(1 if d.getbbox() else 0)
 PYEOF
 }
 while IFS='|' read -r name envs setup ignore; do
-    name=$(echo "$name" | xargs); [ -z "$name" ] || [[ "$name" == \#* ]] && continue
+    [[ "$name" =~ ^[[:space:]]*(#|$) ]] && continue   # (comments, before xargs: their quotes are not shell's)
+    name=$(echo "$name" | xargs); [ -z "$name" ] && continue
     envs=$(echo "$envs" | xargs); setup=$(echo "$setup" | sed 's/^ *//'); ignore=$(echo "${ignore:-}" | xargs)
     run_scene "$A" "$OUT/A/$name" "$envs" "$setup"
     run_scene "$B" "$OUT/B/$name" "$envs" "$setup"
@@ -57,7 +59,10 @@ while IFS='|' read -r name envs setup ignore; do
         if [ ! -e "$g" ]; then echo "MISSING $name/$(basename "$f")"; bad=1
         elif ! cmp -s "$f" "$g"; then
             pic=$(basename "$f" .png) boxes=""
-            for i in $ignore; do [ "${i%%:*}" = "$pic" ] && boxes="$boxes ${i#*:}"; done
+            for i in $ignore; do   # "picture:box", or "picture@WxH:box" for that window only
+                k=${i%%:*}
+                [ "$k" = "$pic" ] || [ "$k" = "$pic@${YCODE_WINDOW:-1400x900}" ] && boxes="$boxes ${i#*:}"
+            done
             if [ -n "$boxes" ] && same_outside "$f" "$g" "$boxes"; then echo "same    $name/$pic outside$boxes"
             else echo "DIFFERS $name/$(basename "$f")"; bad=1; fi
         fi

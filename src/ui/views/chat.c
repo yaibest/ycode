@@ -4,6 +4,7 @@
 #include "client/res.h"
 #include "ui/ui_internal.h"
 #include <ykit/split.h>
+#include <ykit/toolrow.h>
 #include "proto/items.h"
 #include <cui/cui_app.h>
 #include <math.h>
@@ -115,102 +116,17 @@ static float chevron_angle(int64_t key, bool open, double now) {
     return from + (to - from) * t;
 }
 
-/* a tool's kind (the ACP kind in its text, "list" ycode's own): its icon, verbs and the run's count */
-enum { TK_READ, TK_EDIT, TK_SEARCH, TK_EXECUTE, TK_FETCH, TK_OTHER, TK_LIST, TK_AGENT, TK_COUNT };   /* list, agent: ycode's own */
-
-/* a 14 point line mark for the kind, centered on (cx, cy) (research/ycode-对话页优化设计.html 6.1) */
-static void tool_icon(cui_ctx *ui, int kind, float cx, float cy, cui_color c) {
-    switch (kind) {
-    case TK_READ: kit_icon_files(ui, cx, cy, 0.85f, c); break;
-    case TK_EDIT:   /* a pencil: its body, the tip's edge, a line under it */
-        cui_draw_line(ui, (cui_vec2){ cx - 4.0f, cy + 3.0f }, (cui_vec2){ cx + 3.0f, cy - 4.0f }, 2.4f, c);
-        cui_draw_line(ui, (cui_vec2){ cx - 5.0f, cy + 4.6f }, (cui_vec2){ cx - 3.6f, cy + 1.8f }, 1.2f, c);
-        cui_draw_line(ui, (cui_vec2){ cx - 1.0f, cy + 5.5f }, (cui_vec2){ cx + 5.5f, cy + 5.5f }, 1.2f, c);
-        break;
-    case TK_SEARCH: kit_icon_search(ui, cx, cy, 0.85f, c); break;
-    case TK_EXECUTE: kit_icon_terminal(ui, cx, cy, c); break;
-    case TK_FETCH:   /* a globe: the ring, the equator, a meridian */
-        cui_draw_arc(ui, (cui_vec2){ cx, cy }, 5.6f, 0, 6.2832f, 1.2f, c);
-        cui_draw_line(ui, (cui_vec2){ cx - 5.6f, cy }, (cui_vec2){ cx + 5.6f, cy }, 1.1f, c);
-        cui_draw_arc(ui, (cui_vec2){ cx + 6.0f, cy }, 7.4f, 2.43f, 3.85f, 1.1f, c);
-        cui_draw_arc(ui, (cui_vec2){ cx - 6.0f, cy }, 7.4f, -0.71f, 0.71f, 1.1f, c);
-        break;
-    case TK_LIST: kit_icon_folder_line(ui, cx, cy, c); break;
-    case TK_AGENT: kit_icon_sessions(ui, cx, cy, 0.8f, c); break;   /* a sub-agent: a conversation of its own */
-    default: kit_icon_gear(ui, cx, cy, c); break;
-    }
-}
-
-/* a row of 24 like the files tree's: chevron, the kind's icon (or a mark), the verb, what it works on muted */
-typedef struct {
-    char verb[192], arg[192];   /* (a background task's row: its command in verb, as much as fits) */
-    char meta[96];          /* at the right, dim: a sub-agent's tools, time, tokens */
-    float flash;            /* 0..1: the row just gone to (a sub-agent's card from the list), tinted fading */
-    int mark;               /* 0 waiting, 1 running, 2 done, 3 failed, 4 thought, 5 waiting for you */
-    int icon;               /* TK_*, -1 the mark instead */
-    float angle;
-    double now;             /* the shimmer's clock */
-    bool hovered, chevron, shimmer;
-    bool meta_warn;         /* the meta in the warning color (a background task near its time limit) */
-    kit_avatar av;          /* a driven thread's role (J1): its avatar in the icon's place */
-} item_row_paint;
-
-static void row_text(cui_ctx *ui, const item_row_paint *w, float x, float ty, cui_color verb_c, cui_color arg_c) {
-    cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT, (cui_vec2){ x, ty }, verb_c, w->verb, -1);
-    if (w->verb[0]) x += cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT, w->verb, -1).width + 6;
-    if (w->arg[0]) cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT, (cui_vec2){ x, ty }, arg_c, w->arg, -1);
-}
-
-typedef struct { const item_row_paint *w; float x, ty; } row_sweep;
-static void draw_row_sweep(cui_ctx *ui, cui_color c, void *u) { const row_sweep *s = u; row_text(ui, s->w, s->x, s->ty, c, c); }
-
-static void paint_item_row(cui_ctx *ui, cui_rect r, void *user) {
-    const item_row_paint *w = user;
-    const kit_palette *p = kit_pal();
-    if (w->flash > 0) cui_draw_rect(ui, r, CUI_CORNERS(KIT_RADIUS_ROW), kit_c(kit_alpha(p->accent_fill, 0.22f * w->flash)));
-    if (w->hovered) cui_draw_rect(ui, r, CUI_CORNERS(KIT_RADIUS_ROW), kit_c(p->hover));
-    float cy = r.y + r.h / 2, x = r.x + 6, right = r.x + r.w - 8;
-    if (w->meta[0]) {   /* the right end first: the text is clipped before it */
-        float mw = cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, w->meta, -1).width;
-        cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ right - mw, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT_SMALL, r.y, r.h) }, kit_c(w->meta_warn ? p->warning : p->text_dim), w->meta, -1);
-        right -= mw + 12;
-    }
-    if (w->chevron) kit_icon_chevron(ui, x + 4, cy, 6, w->angle, kit_c(p->text_dim));
-    x += 14;
-    if (w->av.on) kit_paint_avatar(ui, &w->av, x + 6, cy, 14);
-    else if (w->icon >= 0)   /* the kind's icon, in the state's color */
-        tool_icon(ui, w->icon, x + 6, cy, kit_c(w->mark == 3 ? p->error : w->mark == 5 ? p->warning : p->text_muted));
-    else switch (w->mark) {
-    case 2: kit_icon_check(ui, x + 6, cy, 10, kit_c(p->text_dim)); break;
-    case 3: cui_draw_circle(ui, (cui_vec2){ x + 6, cy }, 3.5f, kit_c(p->error)); break;
-    case 4: break;
-    case 5: cui_draw_circle(ui, (cui_vec2){ x + 6, cy }, 3.5f, kit_c(p->warning)); break;
-    default: cui_draw_circle(ui, (cui_vec2){ x + 6, cy }, 2.5f, kit_c(p->text_dim)); break;
-    }
-    if (w->icon >= 0 || w->mark != 4) x += 20;
-    float ty = kit_text_top(ui, CUI_FONT_BODY, KIT_FONT, r.y, r.h);
-    cui_rect clip = { x, r.y, right - x, r.h };
-    cui_push_clip(ui, clip);
-    if (!w->shimmer) row_text(ui, w, x, ty, kit_c(w->mark == 4 ? p->text_dim : p->text), kit_c(p->text_muted));
-    else {   /* running: muted, a lighter band sweeping across it (kit_paint_sweep) */
-        float vw = w->verb[0] ? cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT, w->verb, -1).width + 6 : 0;
-        float span = vw + cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT, w->arg, -1).width;
-        if (span > clip.w) span = clip.w;
-        row_sweep rs = { w, x, ty };
-        kit_paint_sweep(ui, r, x, span, KIT_FONT, w->now, draw_row_sweep, &rs);
-    }
-    cui_pop_clip(ui);
-}
-
-static const char *const KIND_NAMES[TK_COUNT] = { "read", "edit", "search", "execute", "fetch", "other", "list", "agent" };
+/* a tool's kind (the ACP kind in its text, "list" ycode's own): its icon (KIT_TK_*: ykit/toolrow.h), verbs, the run's count;
+ * its row: YKit's kit_tool_row */
+static const char *const KIND_NAMES[KIT_TK_COUNT] = { "read", "edit", "search", "execute", "fetch", "other", "list", "agent" };
 
 static int tool_kind_of(const ui_item *it) {   /* the ACP kind in its text */
     const char *const *kinds = KIND_NAMES;
-    if (!it->loaded || !it->text.p) return TK_OTHER;
+    if (!it->loaded || !it->text.p) return KIT_TK_OTHER;
     size_t kn = strcspn(it->text.p, "\t\n");   /* its first line, to a tab: a sub-agent's time and tokens after it, its steps below */
-    for (int k = 0; k < TK_COUNT; k++) if (strlen(kinds[k]) == kn && !strncmp(it->text.p, kinds[k], kn)) return k;
-    if (!strcmp(it->text.p, "delete") || !strcmp(it->text.p, "move")) return TK_EDIT;
-    return TK_OTHER;
+    for (int k = 0; k < KIT_TK_COUNT; k++) if (strlen(kinds[k]) == kn && !strncmp(it->text.p, kinds[k], kn)) return k;
+    if (!strcmp(it->text.p, "delete") || !strcmp(it->text.p, "move")) return KIT_TK_EDIT;
+    return KIT_TK_OTHER;
 }
 
 /* A tool's row: its kind's verb in the tense of its state, then what it works on ("Reading
@@ -229,14 +145,14 @@ static const char *title_object(const char *src) {
 /* a kind from a title alone (a request whose tool row is not here): its tool's name */
 static int title_kind(const char *src) {
     static const struct { const char *name; int kind; } names[] = {
-        { "Bash", TK_EXECUTE }, { "run", TK_EXECUTE }, { "Read", TK_READ }, { "read", TK_READ }, { "Edit", TK_EDIT }, { "Write", TK_EDIT },
-        { "MultiEdit", TK_EDIT }, { "write", TK_EDIT }, { "edit", TK_EDIT }, { "Grep", TK_SEARCH }, { "Search", TK_SEARCH }, { "Glob", TK_LIST },
-        { "LS", TK_LIST }, { "List", TK_LIST }, { "WebFetch", TK_FETCH }, { "WebSearch", TK_FETCH }, { "Agent", TK_AGENT }, { "Task", TK_AGENT } };
-    if (src[0] == '$' && src[1] == ' ') return TK_EXECUTE;
+        { "Bash", KIT_TK_EXECUTE }, { "run", KIT_TK_EXECUTE }, { "Read", KIT_TK_READ }, { "read", KIT_TK_READ }, { "Edit", KIT_TK_EDIT }, { "Write", KIT_TK_EDIT },
+        { "MultiEdit", KIT_TK_EDIT }, { "write", KIT_TK_EDIT }, { "edit", KIT_TK_EDIT }, { "Grep", KIT_TK_SEARCH }, { "Search", KIT_TK_SEARCH }, { "Glob", KIT_TK_LIST },
+        { "LS", KIT_TK_LIST }, { "List", KIT_TK_LIST }, { "WebFetch", KIT_TK_FETCH }, { "WebSearch", KIT_TK_FETCH }, { "Agent", KIT_TK_AGENT }, { "Task", KIT_TK_AGENT } };
+    if (src[0] == '$' && src[1] == ' ') return KIT_TK_EXECUTE;
     size_t w = strcspn(src, ": \n");
     for (size_t i = 0; i < sizeof names / sizeof names[0]; i++)
         if (strlen(names[i].name) == w && !strncmp(src, names[i].name, w)) return names[i].kind;
-    return TK_OTHER;
+    return KIT_TK_OTHER;
 }
 
 /* a sub-agent's steps: the lines after the kind in its tool's text; *at their start (NULL: only counted) */
@@ -251,29 +167,29 @@ static int tool_steps(const ui_item *it, const char **at) {
     return n;
 }
 
-static void tool_phrase(const ui_item *it, item_row_paint *rp) {
-    static const int now_ids[TK_COUNT] = { TR_chat_tool_read_now, TR_chat_tool_edit_now, TR_chat_tool_search_now, TR_chat_tool_execute_now,
+static void tool_phrase(const ui_item *it, kit_tool_row *rp) {
+    static const int now_ids[KIT_TK_COUNT] = { TR_chat_tool_read_now, TR_chat_tool_edit_now, TR_chat_tool_search_now, TR_chat_tool_execute_now,
                                            TR_chat_tool_fetch_now, TR_chat_tool_other_now, TR_chat_tool_list_now, TR_chat_tool_agent_now };
-    static const int done_ids[TK_COUNT] = { TR_chat_tool_read_done, TR_chat_tool_edit_done, TR_chat_tool_search_done, -1,
+    static const int done_ids[KIT_TK_COUNT] = { TR_chat_tool_read_done, TR_chat_tool_edit_done, TR_chat_tool_search_done, -1,
                                             TR_chat_tool_fetch_done, TR_chat_tool_other_done, TR_chat_tool_list_done, TR_chat_tool_agent_done };
     int kind = tool_kind_of(it);
     const char *src = it->title ? it->title : TR(chat_tool);
     size_t n = strcspn(src, "\n");
     const char *obj = title_object(src);
-    if (kind == TK_OTHER) obj = src;   /* "server: tool", a tool's own name: all of it is what was called */
+    if (kind == KIT_TK_OTHER) obj = src;   /* "server: tool", a tool's own name: all of it is what was called */
     bool running = it->status == CUI_TASK_RUNNING || it->status == CUI_TASK_PENDING, failed = it->status == CUI_TASK_FAILED;
     rp->icon = kind;
     rp->mark = running ? 1 : failed ? 3 : it->status == CUI_TASK_DONE ? 2 : 0;
     rp->shimmer = it->status == CUI_TASK_RUNNING;
     rp->verb[0] = rp->arg[0] = 0;
     if (!obj) { yb_snprintf(rp->verb, sizeof rp->verb, "%.*s", (int)(n < 63 ? n : 63), src); return; }   /* the agent's own words */
-    int id = running ? now_ids[kind] : kind == TK_EXECUTE ? (failed ? TR_chat_tool_execute_failed : -1) : done_ids[kind];
+    int id = running ? now_ids[kind] : kind == KIT_TK_EXECUTE ? (failed ? TR_chat_tool_execute_failed : -1) : done_ids[kind];
     if (id >= 0) yb_snprintf(rp->verb, sizeof rp->verb, "%s", yc_tr(id));
     size_t an = (size_t)(src + n - obj);
     if (an > sizeof rp->arg - 1) an = sizeof rp->arg - 1;
     yb_snprintf(rp->arg, sizeof rp->arg, "%.*s", (int)an, obj);
     int steps = tool_steps(it, NULL);
-    if (kind == TK_AGENT && steps > 0) {   /* how far the sub-agent got: its tool calls */
+    if (kind == KIT_TK_AGENT && steps > 0) {   /* how far the sub-agent got: its tool calls */
         char more[64];
         TRF(more, sizeof more, chat_agent_steps, TN("n", steps));
         size_t at = strlen(rp->arg);
@@ -283,7 +199,7 @@ static void tool_phrase(const ui_item *it, item_row_paint *rp) {
 
 static char phrase_said[256];   /* self test */
 const char *ui_chat_test_phrase(const ui_item *it) {
-    item_row_paint rp;
+    kit_tool_row rp;
     memset(&rp, 0, sizeof rp);
     tool_phrase(it, &rp);
     yb_snprintf(phrase_said, sizeof phrase_said, "%s%s%s", rp.verb, rp.verb[0] && rp.arg[0] ? " " : "", rp.arg);
@@ -309,7 +225,7 @@ bool ui_chat_test_sent_card_meta(void) { return sent_card_meta; }
  * the conversation (the side panel, read only; its requests answerable there) */
 static void sent_card(cui_ctx *ui, ui_thread *t, ui_item *it, int64_t id) {
     ui_thread *x = model_thread(id);
-    item_row_paint rp;
+    kit_tool_row rp;
     memset(&rp, 0, sizeof rp);
     yb_snprintf(rp.verb, sizeof rp.verb, "%s", TR(chat_sent_card));
     yb_snprintf(rp.arg, sizeof rp.arg, "%s", x && x->title ? x->title : "");
@@ -321,7 +237,7 @@ static void sent_card(cui_ctx *ui, ui_thread *t, ui_item *it, int64_t id) {
     yb_snprintf(rp.meta, sizeof rp.meta, "%s%s%s", state, state[0] && more[0] ? " \xc2\xb7 " : "", more);
     if (x && more[0]) sent_card_meta = true;
     rp.mark = !x ? 2 : x->pending ? 5 : running ? 1 : x->status == TH_ERROR ? 3 : 2;
-    rp.icon = TK_AGENT;
+    rp.icon = KIT_TK_AGENT;
     const ui_role *xr = x && x->role ? ui_role_find(x->role) : NULL;   /* its role's avatar (J1) */
     if (xr) ui_role_kit_avatar(xr, &rp.av);
     rp.shimmer = running;
@@ -330,7 +246,7 @@ static void sent_card(cui_ctx *ui, ui_thread *t, ui_item *it, int64_t id) {
     rp.angle = t->sub_view == id ? 1.5707963f : 0;
     rp.hovered = kit_hovering(ui, "row");
     if (running) cui_request_wakeup(ui, 1.0f / 30);
-    if (kit_painted(ui, "row", CUI_FILL, CUI_PX(KIT_TREE_ROW), paint_item_row, &rp, sizeof rp).clicked && x) t->sub_view = t->sub_view == id ? 0 : id;
+    if (kit_painted(ui, "row", CUI_FILL, CUI_PX(KIT_TREE_ROW), kit_tool_row_paint, &rp, sizeof rp).clicked && x) t->sub_view = t->sub_view == id ? 0 : id;
     sent_cards++;
     (void)it;
 }
@@ -354,7 +270,7 @@ const char *ui_chat_test_detail_row(void) { return detail_said; }
 static bool test_tools_open;
 void ui_chat_test_open_tools(bool on) { test_tools_open = on; }
 
-static void detail_row(const ui_thread *t, const ui_item *it, item_row_paint *rp) {
+static void detail_row(const ui_thread *t, const ui_item *it, kit_tool_row *rp) {
     ui_tool_summary s;
     if (!ui_tool_sum(t, it, &s)) return;
     if (s.about && *s.about && s.line) {
@@ -375,13 +291,13 @@ static void detail_row(const ui_thread *t, const ui_item *it, item_row_paint *rp
 }
 
 static void tool_item(cui_ctx *ui, ui_thread *t, ui_item *it) {
-    if (tool_kind_of(it) == TK_AGENT) { agent_card(ui, t, it); return; }
+    if (tool_kind_of(it) == KIT_TK_AGENT) { agent_card(ui, t, it); return; }
     int64_t sent = started_child(it);
     if (sent) { sent_card(ui, t, it, sent); return; }
     int64_t key = item_key(t, it);
     double now = cui_time(ui);
     bool open = test_tools_open || item_open(key, false);
-    item_row_paint rp;
+    kit_tool_row rp;
     memset(&rp, 0, sizeof rp);
     tool_phrase(it, &rp);
     detail_row(t, it, &rp);
@@ -392,7 +308,7 @@ static void tool_item(cui_ctx *ui, ui_thread *t, ui_item *it) {
     rp.angle = chevron_angle(key, open, now);
     rp.hovered = kit_hovering(ui, "row");
     if (rp.mark == 1 || (now - (open_slot(key) >= 0 ? opened[open_slot(key)].since : 0)) < 0.16) cui_request_wakeup(ui, 1.0f / 60);
-    if (kit_painted(ui, "row", CUI_FILL, CUI_PX(KIT_TREE_ROW), paint_item_row, &rp, sizeof rp).clicked && rp.chevron) item_toggle(key, open, now);
+    if (kit_painted(ui, "row", CUI_FILL, CUI_PX(KIT_TREE_ROW), kit_tool_row_paint, &rp, sizeof rp).clicked && rp.chevron) item_toggle(key, open, now);
     if (open && rp.chevron)   /* what went in and what came out, as code; long output folds at 12 lines */
         cui_column(ui, .width = CUI_FILL, .pad_left = 26, .gap = 6) {
             bool output_too = true;   /* its detail drawn (a command whole, an edit's diffs), else its raw input */
@@ -405,7 +321,7 @@ static void tool_item(cui_ctx *ui, ui_thread *t, ui_item *it) {
                 const char *whole = model_tool_output(t, it, &n);
                 if (!whole) { whole = it->output; n = strlen(it->output); }
                 /* an MCP tool's (or any other's) words: as the agent's are, while short; JSON and long ones as code */
-                if (tool_kind_of(it) == TK_OTHER && n <= TOOL_MD_MAX && n && whole[0] != '{' && whole[0] != '[' && yc_count_lines(whole, n) < 40) {
+                if (tool_kind_of(it) == KIT_TK_OTHER && n <= TOOL_MD_MAX && n && whole[0] != '{' && whole[0] != '[' && yc_count_lines(whole, n) < 40) {
                     char *md = cui_frame_alloc(ui, n + 1);
                     memcpy(md, whole, n);
                     md[n] = 0;
@@ -461,7 +377,7 @@ static void agent_meta(char *out, size_t cap, int secs, int tokens) {
 }
 
 /* one step of a sub-agent ("Read: a.c", "$ make") as a tool row says it: its kind's icon and verb */
-static void step_phrase(const char *line, size_t n, bool running, item_row_paint *rp) {
+static void step_phrase(const char *line, size_t n, bool running, kit_tool_row *rp) {
     char title[320];
     yb_snprintf(title, sizeof title, "%.*s", (int)(n < sizeof title - 1 ? n : sizeof title - 1), line);
     ui_item tmp;
@@ -493,7 +409,7 @@ static void agent_card(cui_ctx *ui, ui_thread *t, ui_item *it) {
     double now = cui_time(ui);
     ui_thread *x = model_sub_thread(t->id, it->seq);   /* all of it, beside the conversation */
     bool open = !x && item_open(key, false);
-    item_row_paint rp;
+    kit_tool_row rp;
     memset(&rp, 0, sizeof rp);
     tool_phrase(it, &rp);
     rp.now = now;
@@ -509,7 +425,7 @@ static void agent_card(cui_ctx *ui, ui_thread *t, ui_item *it) {
     if (key == flash_key && now - flash_at < FLASH_SECONDS) { rp.flash = 1 - (float)((now - flash_at) / FLASH_SECONDS); cui_request_wakeup(ui, 1.0f / 60); }
     if (running) cui_request_wakeup(ui, 1.0f / 60);
     else if (rp.flash <= 0 && (now - (open_slot(key) >= 0 ? opened[open_slot(key)].since : 0)) < 0.16) cui_request_wakeup(ui, 1.0f / 60);
-    if (kit_painted(ui, "row", CUI_FILL, CUI_PX(KIT_TREE_ROW), paint_item_row, &rp, sizeof rp).clicked && rp.chevron) {
+    if (kit_painted(ui, "row", CUI_FILL, CUI_PX(KIT_TREE_ROW), kit_tool_row_paint, &rp, sizeof rp).clicked && rp.chevron) {
         if (x) t->sub_view = t->sub_view == x->id ? 0 : x->id;
         else item_toggle(key, open, now);
     }
@@ -538,12 +454,12 @@ static void agent_card(cui_ctx *ui, ui_thread *t, ui_item *it) {
             const char *nl = memchr(line, '\n', (size_t)(end - line));
             size_t n = nl ? (size_t)(nl - line) : (size_t)(end - line);
             if (k >= skip) {
-                item_row_paint sp;
+                kit_tool_row sp;
                 memset(&sp, 0, sizeof sp);
                 step_phrase(line, n, running && k == nsteps - 1, &sp);
                 sp.now = now;
                 cui_push_id_int(ui, k);
-                kit_painted(ui, "step", CUI_FILL, CUI_PX(KIT_TREE_ROW), paint_item_row, &sp, sizeof sp);
+                kit_painted(ui, "step", CUI_FILL, CUI_PX(KIT_TREE_ROW), kit_tool_row_paint, &sp, sizeof sp);
                 cui_pop_id(ui);
             }
             line = nl ? nl + 1 : NULL;
@@ -581,7 +497,7 @@ static bool gone_by_density(const ui_item *it, int density, bool streaming) {
     if (it->kind == IT_THOUGHT) return density == 2 && !streaming;   /* a thought has no status: the busy thread's last one streams */
     bool running = it->status == CUI_TASK_RUNNING || it->status == CUI_TASK_PENDING;
     if (it->kind != IT_TOOL || running) return false;
-    if (it->loaded && tool_kind_of(it) == TK_AGENT) return false;
+    if (it->loaded && tool_kind_of(it) == KIT_TK_AGENT) return false;
     return it->status == CUI_TASK_DONE || density == 2;
 }
 
@@ -618,24 +534,24 @@ static void fold_runs(ui_thread *t, double now) {
  * shimmer), so the closed run says what is happening now. Once all are done: what they did, counted
  * by kind ("Read 3 files, ran 2 commands"), with the icon of the kind it did most. */
 static void tool_group(cui_ctx *ui, ui_thread *t, int head) {
-    int counts[TK_COUNT] = { 0 }, last_running = -1, failed = 0, i = head;
+    int counts[KIT_TK_COUNT] = { 0 }, last_running = -1, failed = 0, i = head;
     for (; i < t->nitems && t->items[i].kind == IT_TOOL && !t->items[i].gone; i++) {
         const ui_item *m = &t->items[i];
         counts[tool_kind_of(m)]++;
         if (m->status == CUI_TASK_RUNNING || m->status == CUI_TASK_PENDING) last_running = i;
         failed += m->status == CUI_TASK_FAILED;
     }
-    static const int phrase[TK_COUNT] = { TR_chat_tools_read, TR_chat_tools_edit, TR_chat_tools_search, TR_chat_tools_execute, TR_chat_tools_fetch,
+    static const int phrase[KIT_TK_COUNT] = { TR_chat_tools_read, TR_chat_tools_edit, TR_chat_tools_search, TR_chat_tools_execute, TR_chat_tools_fetch,
                                           TR_chat_tools_other, TR_chat_tools_list, TR_chat_tools_agent };
-    static const int order[TK_COUNT] = { TK_READ, TK_LIST, TK_SEARCH, TK_EDIT, TK_EXECUTE, TK_FETCH, TK_AGENT, TK_OTHER };   /* the sentence's order */
-    item_row_paint rp;
+    static const int order[KIT_TK_COUNT] = { KIT_TK_READ, KIT_TK_LIST, KIT_TK_SEARCH, KIT_TK_EDIT, KIT_TK_EXECUTE, KIT_TK_FETCH, KIT_TK_AGENT, KIT_TK_OTHER };   /* the sentence's order */
+    kit_tool_row rp;
     memset(&rp, 0, sizeof rp);
     double now = cui_time(ui);
     if (last_running >= 0) tool_phrase(&t->items[last_running], &rp);
     else {
         size_t at = 0;
-        int most = TK_OTHER;
-        for (int o = 0; o < TK_COUNT; o++) {
+        int most = KIT_TK_OTHER;
+        for (int o = 0; o < KIT_TK_COUNT; o++) {
             int k = order[o];
             if (!counts[k]) continue;
             if (counts[k] > counts[most] || !counts[most]) most = k;
@@ -655,7 +571,7 @@ static void tool_group(cui_ctx *ui, ui_thread *t, int head) {
     rp.angle = chevron_angle(key, open, now);
     rp.hovered = kit_hovering(ui, "group");
     if (rp.mark == 1 || (now - (open_slot(key) >= 0 ? opened[open_slot(key)].since : 0)) < 0.16) cui_request_wakeup(ui, 1.0f / 60);
-    bool clicked = kit_painted(ui, "group", CUI_FILL, CUI_PX(KIT_TREE_ROW), paint_item_row, &rp, sizeof rp).clicked;
+    bool clicked = kit_painted(ui, "group", CUI_FILL, CUI_PX(KIT_TREE_ROW), kit_tool_row_paint, &rp, sizeof rp).clicked;
     if (clicked) item_toggle(key, open, now);
     groups_built++;
     if (rp.arg[0]) yb_snprintf(group_label, sizeof group_label, "%s %s", rp.verb, rp.arg);
@@ -679,7 +595,7 @@ static void thought_item(cui_ctx *ui, ui_thread *t, ui_item *it, bool thinking) 
         }
         return;
     }
-    item_row_paint rp;
+    kit_tool_row rp;
     memset(&rp, 0, sizeof rp);
     yb_snprintf(rp.verb, sizeof rp.verb, "%s", TR(chat_thought));
     rp.icon = -1;   /* a mark, not a tool's icon */
@@ -687,7 +603,7 @@ static void thought_item(cui_ctx *ui, ui_thread *t, ui_item *it, bool thinking) 
     rp.chevron = it->text.len > 0;
     rp.angle = chevron_angle(key, open, now);
     rp.hovered = kit_hovering(ui, "row");
-    if (kit_painted(ui, "row", CUI_FILL, CUI_PX(KIT_TREE_ROW), paint_item_row, &rp, sizeof rp).clicked && rp.chevron) item_toggle(key, open, now);
+    if (kit_painted(ui, "row", CUI_FILL, CUI_PX(KIT_TREE_ROW), kit_tool_row_paint, &rp, sizeof rp).clicked && rp.chevron) item_toggle(key, open, now);
     if (now - (open_slot(key) >= 0 ? opened[open_slot(key)].since : 0) < 0.16) cui_request_wakeup(ui, 1.0f / 60);
     if (open && it->text.len)
         cui_box(ui, .width = CUI_FILL, .pad_left = 26) {
@@ -766,7 +682,7 @@ double ui_chat_first_shown(int64_t key, double now) {
 static void permission_item(cui_ctx *ui, ui_thread *t, ui_item *it) {
     const kit_palette *p = kit_pal();
     if (it->resolved) {
-        item_row_paint rp;
+        kit_tool_row rp;
         memset(&rp, 0, sizeof rp);
         bool form = it->text.len > 3 && !strncmp(it->text.p, "{\"" YC_QUESTIONS_KEY "\"", strlen(YC_QUESTIONS_KEY) + 3);   /* questions: answered */
         yb_snprintf(rp.verb, sizeof rp.verb, "%s", form ? (it->output && strstr(it->output, "core-question-skip") ? TR(chat_question_skipped) : TR(chat_question_answered))
@@ -775,17 +691,17 @@ static void permission_item(cui_ctx *ui, ui_thread *t, ui_item *it) {
         yb_snprintf(rp.arg, sizeof rp.arg, "%s%s%s", it->title ? yc_tr_core_rot(it->title) : "", said ? " \xc2\xb7 " : "", said ? yc_tr_core_rot(it->output) : "");   /* the option's name: an id from the drivers */
         rp.icon = -1;   /* a mark, not a tool's icon */
         rp.mark = it->resolved == 2 ? 3 : 2;
-        kit_painted(ui, "row", CUI_FILL, CUI_PX(KIT_TREE_ROW), paint_item_row, &rp, sizeof rp);
+        kit_painted(ui, "row", CUI_FILL, CUI_PX(KIT_TREE_ROW), kit_tool_row_paint, &rp, sizeof rp);
         return;
     }
     if (t->ask_seq) {   /* the card is in the composer's place (ask_card): here a row saying it waits */
-        item_row_paint rp;
+        kit_tool_row rp;
         memset(&rp, 0, sizeof rp);
         yb_snprintf(rp.verb, sizeof rp.verb, "%s", TR(chat_waiting_answer));
         yb_snprintf(rp.arg, sizeof rp.arg, "%s", it->title ? yc_tr_core_rot(it->title) : "");
         rp.icon = -1;   /* a mark, not a tool's icon */
         rp.mark = 5;
-        kit_painted(ui, "row", CUI_FILL, CUI_PX(KIT_TREE_ROW), paint_item_row, &rp, sizeof rp);
+        kit_painted(ui, "row", CUI_FILL, CUI_PX(KIT_TREE_ROW), kit_tool_row_paint, &rp, sizeof rp);
         return;
     }
     /* no summary of it (an older core's thread, or not come yet): the card where it is */
@@ -829,11 +745,11 @@ typedef struct {
     const ui_item *tool;         /* its tool's row (NULL not found): its detail draws the command or the diffs */
 } ask_view;
 
-static const int ask_kind_ids[TK_COUNT] = { TR_chat_ask_read, TR_chat_ask_edit, TR_chat_ask_search, TR_chat_ask_execute,
+static const int ask_kind_ids[KIT_TK_COUNT] = { TR_chat_ask_read, TR_chat_ask_edit, TR_chat_ask_search, TR_chat_ask_execute,
                                             TR_chat_ask_fetch, TR_chat_ask_other, TR_chat_ask_list, TR_chat_ask_agent };
 
 static void paint_ask_kind(cui_ctx *ui, cui_rect r, void *user) {
-    tool_icon(ui, *(const int *)user, r.x + r.w / 2, r.y + r.h / 2, kit_c(kit_pal()->text_muted));
+    kit_tool_icon(ui, *(const int *)user, r.x + r.w / 2, r.y + r.h / 2, kit_c(kit_pal()->text_muted));
 }
 
 /* The drivers differ: Claude's detail is the reason, a blank line, the tool's input as JSON; Codex's
@@ -850,7 +766,7 @@ static void ask_view_of(const ui_thread *t, ask_view *v) {
             v->tool = it;
         }
     }
-    if (v->kind < 0 || v->kind == TK_OTHER) v->kind = title_kind(title);
+    if (v->kind < 0 || v->kind == KIT_TK_OTHER) v->kind = title_kind(title);
     const char *json = NULL;
     if (detail[0] == '{' || detail[0] == '[') json = detail;
     else {
@@ -1064,15 +980,15 @@ static void activity_bar(cui_ctx *ui, ui_thread *t) {
     bool live = t->agents_running || t->nbg || kids_running;
     if (ended_shown) cui_request_wakeup(ui, 1.0f / 30);   /* (their fade, their going) */
     cui_column(ui, .width = CUI_FILL, .bg = kit_c(p->group_bg), .radius = 8, .pad = 2, .border = 1, .border_color = kit_over(p->group_bg, p->border)) {
-        item_row_paint hp;
+        kit_tool_row hp;
         memset(&hp, 0, sizeof hp);
         yb_snprintf(hp.verb, sizeof hp.verb, "%s", label);
-        hp.icon = t->nagents ? TK_AGENT : TK_EXECUTE;
+        hp.icon = t->nagents ? KIT_TK_AGENT : KIT_TK_EXECUTE;
         hp.mark = live ? 1 : 2;
         hp.chevron = true;
         hp.angle = t->tray_open ? 1.5707963f : 0;
         hp.hovered = kit_hovering(ui, "tray-head");
-        if (kit_painted(ui, "tray-head", CUI_FILL, CUI_PX(KIT_TREE_ROW + 2), paint_item_row, &hp, sizeof hp).clicked) t->tray_open = !t->tray_open;
+        if (kit_painted(ui, "tray-head", CUI_FILL, CUI_PX(KIT_TREE_ROW + 2), kit_tool_row_paint, &hp, sizeof hp).clicked) t->tray_open = !t->tray_open;
         if (live) cui_request_wakeup(ui, 1);   /* the times */
         agent_rows_built = bg_lines_built = driven_rows_built = bg_timed = bg_limited = bg_ended_built = 0;
         if (!t->tray_open) continue;
@@ -1090,12 +1006,12 @@ static void activity_bar(cui_ctx *ui, ui_thread *t) {
         for (int k = 0; k < t->nagents; k++) {
             const ui_subagent *a = &t->agents[k];
             bool running = a->ended <= 0;
-            item_row_paint rp;
+            kit_tool_row rp;
             memset(&rp, 0, sizeof rp);
             const char *what = a->what ? a->what : "", *obj = title_object(what);
             yb_snprintf(rp.verb, sizeof rp.verb, "%s", obj ? obj : what);
             if (running && a->step && a->step[0]) {   /* what it is doing now, as its card's step says it */
-                item_row_paint sp;
+                kit_tool_row sp;
                 memset(&sp, 0, sizeof sp);
                 step_phrase(a->step, strlen(a->step), true, &sp);
                 yb_snprintf(rp.arg, sizeof rp.arg, "%s%s%s", sp.verb, sp.verb[0] && sp.arg[0] ? " " : "", sp.arg);
@@ -1104,13 +1020,13 @@ static void activity_bar(cui_ctx *ui, ui_thread *t) {
             if (a->steps) TRF(steps, sizeof steps, chat_agent_steps, TN("n", a->steps));
             agent_meta(meta, sizeof meta, (int)((running ? yb_now() : a->ended) - a->started), a->tokens);
             yb_snprintf(rp.meta, sizeof rp.meta, "%s%s%s", steps, steps[0] && meta[0] ? " \xc2\xb7 " : "", meta);
-            rp.icon = TK_AGENT;
+            rp.icon = KIT_TK_AGENT;
             rp.mark = running ? 1 : a->status == CUI_TASK_FAILED ? 3 : 2;
             rp.shimmer = running;
             rp.now = now;
             cui_push_id_int(ui, a->seq);
             rp.hovered = kit_hovering(ui, "agent");
-            if (kit_painted(ui, "agent", CUI_FILL, CUI_PX(KIT_TREE_ROW), paint_item_row, &rp, sizeof rp).clicked) ui_chat_open_agent(t, a->seq);
+            if (kit_painted(ui, "agent", CUI_FILL, CUI_PX(KIT_TREE_ROW), kit_tool_row_paint, &rp, sizeof rp).clicked) ui_chat_open_agent(t, a->seq);
             if (rp.hovered) { cui_set_cursor(ui, CUI_CURSOR_HAND); kit_tooltip(ui, model_sub_thread(t->id, a->seq) ? TR(chat_agent_open) : TR(chat_agent_jump), 0); }
             cui_pop_id(ui);
             agent_rows_built++;
@@ -1119,13 +1035,13 @@ static void activity_bar(cui_ctx *ui, ui_thread *t) {
         for (int k = 0; k < nkids; k++) {   /* J19: each thread it drives, a click shows it in the panel */
             ui_thread *c = kids[k];
             bool running = ui_thread_busy(c);
-            item_row_paint rp;
+            kit_tool_row rp;
             memset(&rp, 0, sizeof rp);
             yb_snprintf(rp.verb, sizeof rp.verb, "%s", c->title ? c->title : TR(common_thread));
             yb_snprintf(rp.arg, sizeof rp.arg, "%s", c->pending ? TR(threads_chip_approval) : running ? TR(chat_sub_running) : TR(chat_sub_idle));
             agent_meta(rp.meta, sizeof rp.meta, running && c->started > 0 ? (int)(yb_now() - c->started) : -1, c->used);   /* its time running, its context */
             if (c->used > 0) driven_tokens_shown = true;
-            rp.icon = TK_AGENT;
+            rp.icon = KIT_TK_AGENT;
             const ui_role *crole = c->role ? ui_role_find(c->role) : NULL;
             if (crole) ui_role_kit_avatar(crole, &rp.av);
             rp.mark = c->pending ? 1 : running ? 1 : c->status == TH_ERROR ? 3 : 2;
@@ -1133,7 +1049,7 @@ static void activity_bar(cui_ctx *ui, ui_thread *t) {
             rp.now = now;
             cui_push_id_int(ui, 100000 + (int)c->id);
             rp.hovered = kit_hovering(ui, "driven");
-            if (kit_painted(ui, "driven", CUI_FILL, CUI_PX(KIT_TREE_ROW), paint_item_row, &rp, sizeof rp).clicked) t->sub_view = c->id;
+            if (kit_painted(ui, "driven", CUI_FILL, CUI_PX(KIT_TREE_ROW), kit_tool_row_paint, &rp, sizeof rp).clicked) t->sub_view = c->id;
             if (rp.hovered) cui_set_cursor(ui, CUI_CURSOR_HAND);
             cui_pop_id(ui);
             driven_rows_built++;
@@ -1149,10 +1065,10 @@ static void activity_bar(cui_ctx *ui, ui_thread *t) {
             char id[48];
             yb_snprintf(id, sizeof id, "%.*s", (int)(len[0] < sizeof id ? len[0] : sizeof id - 1), line);
             bool open = !strcmp(bg_open, id) && bg_open_thread == t->id;
-            item_row_paint rp;
+            kit_tool_row rp;
             memset(&rp, 0, sizeof rp);
             yb_snprintf(rp.verb, sizeof rp.verb, "%s%.*s", agent ? TR(chat_background_agent) : "", f[2] ? (int)len[2] : 0, f[2] ? f[2] : "");
-            rp.icon = agent ? TK_AGENT : TK_EXECUTE;
+            rp.icon = agent ? KIT_TK_AGENT : KIT_TK_EXECUTE;
             rp.mark = 1;
             rp.shimmer = true;
             rp.now = now;
@@ -1176,7 +1092,7 @@ static void activity_bar(cui_ctx *ui, ui_thread *t) {
             rp.angle = fold * 1.5707963f;
             cui_row(ui, .width = CUI_FILL, .align = CUI_ALIGN_CENTER) {
                 rp.hovered = kit_hovering(ui, "bg");
-                if (kit_painted(ui, "bg", CUI_FILL, CUI_PX(KIT_TREE_ROW), paint_item_row, &rp, sizeof rp).clicked) {   /* F5: its command, its output */
+                if (kit_painted(ui, "bg", CUI_FILL, CUI_PX(KIT_TREE_ROW), kit_tool_row_paint, &rp, sizeof rp).clicked) {   /* F5: its command, its output */
                     if (open) bg_open[0] = 0;
                     else { yb_snprintf(bg_open, sizeof bg_open, "%s", id); bg_open_thread = t->id; }
                     open = !open;
@@ -1220,7 +1136,7 @@ static void activity_bar(cui_ctx *ui, ui_thread *t) {
             int how = (int)bg_num(f[3], len[3]);
             char took[96] = "", lim[48];
             if (since > 0 && ended > since) kit_duration_text(took, sizeof took, (int)(ended - since));
-            item_row_paint rp;
+            kit_tool_row rp;
             memset(&rp, 0, sizeof rp);
             yb_snprintf(rp.verb, sizeof rp.verb, "%.*s", f[2] ? (int)len[2] : 0, f[2] ? f[2] : "");
             switch (how) {
@@ -1235,7 +1151,7 @@ static void activity_bar(cui_ctx *ui, ui_thread *t) {
             }
             bool bad = how == YC_BG_END_FAILED || how == YC_BG_END_TIMEOUT || how == YC_BG_END_KILLED || how == YC_BG_END_GONE;
             rp.meta_warn = bad;
-            rp.icon = TK_EXECUTE;
+            rp.icon = KIT_TK_EXECUTE;
             rp.mark = bad ? 3 : 2;
             char id[48];   /* opens as a running one does, while it is shown: its command whole */
             yb_snprintf(id, sizeof id, "%.*s", f[0] ? (int)(len[0] < sizeof id ? len[0] : sizeof id - 1) : 0, f[0] ? f[0] : "");
@@ -1246,7 +1162,7 @@ static void activity_bar(cui_ctx *ui, ui_thread *t) {
             rp.angle = fold * 1.5707963f;
             cui_box(ui, .width = CUI_FILL, .opacity = left < 1 ? (float)(left > 0.02 ? left : 0.02) : 1) {   /* the last second: fading */
                 rp.hovered = rp.chevron && kit_hovering(ui, "bg-ended");
-                if (kit_painted(ui, "bg-ended", CUI_FILL, CUI_PX(KIT_TREE_ROW), paint_item_row, &rp, sizeof rp).clicked && rp.chevron) {
+                if (kit_painted(ui, "bg-ended", CUI_FILL, CUI_PX(KIT_TREE_ROW), kit_tool_row_paint, &rp, sizeof rp).clicked && rp.chevron) {
                     if (open) bg_open[0] = 0;
                     else { yb_snprintf(bg_open, sizeof bg_open, "%s", id); bg_open_thread = t->id; }
                     open = !open;
@@ -2587,7 +2503,7 @@ typedef struct { int mark; } sub_mark_paint;
 
 static void paint_sub_mark(cui_ctx *ui, cui_rect r, void *user) {
     const sub_mark_paint *m = user;
-    tool_icon(ui, TK_AGENT, r.x + r.w / 2, r.y + r.h / 2, kit_c(m->mark == 3 ? kit_pal()->error : kit_pal()->text_muted));
+    kit_tool_icon(ui, KIT_TK_AGENT, r.x + r.w / 2, r.y + r.h / 2, kit_c(m->mark == 3 ? kit_pal()->error : kit_pal()->text_muted));
 }
 
 /* J19: a thread's children (the threads it drives, its native sub-agents) listed above the panel when there are two

@@ -11760,7 +11760,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
              * letters and dots, links (a folder's, a file's, a broken one), what git ignores, a row selected. The tabs:
              * files, two of one name, a preview, the changes, a conversation */
             static const char *names[] = { "kit-tree", "kit-tree-selected", "kit-tabs", "kit-dock", "kit-term", "kit-editor",
-                                           "kit-editor-find", "kit-editor-fold", "kit-editor-suggest" };
+                                           "kit-editor-find", "kit-editor-fold", "kit-editor-suggest", "kit-chat" };
             enum { NSHOTS = (int)(sizeof names / sizeof names[0]) };
             static int phase, shots;
             if (!t) break;
@@ -11814,6 +11814,9 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 kit_editor_test_fold(false);
                 kit_editor_test_caret(6, 0);
                 kit_editor_test_type(ui, "    to");
+                break;
+            case 9:   /* the agent's side (step 4.6): the turn's conversation, ended (tool rows, an approval answered, a reply) */
+                ui_tab_open_thread(t->id);
                 break;
             default: M.term_open = false; ui_pref_set(PREF_LAYOUT, LAYOUT_IDE); ui_pref_set(PREF_DOCK_BENCH, 2); ui_pref_set(PREF_ANIMATIONS, 1); break;
             }
