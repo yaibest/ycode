@@ -1,0 +1,3 @@
+# tools/scene-shots.sh's scenes for batch 18 step 4 (the parts moved into YKit): KITSHOTS's pictures, before and after
+#   tools/scene-shots.sh tools/kit.scenes <out> <ycode before> <ycode after>
+tree | YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_KITSHOTS=$WORK/kitdirs | mkdir -p real && printf 'x\n' > real/inside.txt && ln -s real linkdir && ln -s nowhere broken && ln -s README.md linkfile && printf 'build/\n*.log\n' > .gitignore && mkdir -p build && echo b > build/out.o && echo l > run.log && git add .gitignore real && git commit -qm two && echo changed >> README.md && echo new > new.txt && mkdir -p a b && echo x > a/main.c && echo y > b/main.c | kit-dock:440,560,600,595 kit-term:340,480,600,505
