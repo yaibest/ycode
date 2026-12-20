@@ -1,6 +1,6 @@
 # 远程：SSH、直连、平台中转
 
-[设计总览](../README.md) · [传输](transport.md) · [平台](platform.md) · 计划：[第 9 批](../../plans/09-remote.md) · 全文和依据：`research/ycode-远程设计.html`（第四版）
+[设计总览](../README.md) · [传输](transport.md) · [平台](platform.md) · [远程桌面](desktop.md) · 计划：[第 9 批](../../plans/09-remote.md) · 全文和依据：`research/ycode-远程设计.html`（第四版）
 
 **状态**：要做，放在最后（第 9 批；2026-12-01 定，取消 11-30 的“先不实现”）。
 
@@ -132,6 +132,7 @@ agent CLI 装在主机上、在主机上登录；ycode 不搬运订阅凭据。
 - **每条命令都登记权限档**。后来加的 bot、MCP、用量、更新、设置 API key、完全退出这些 `CMD_*` 都要在 `proto/route.c` 的命令表里有一档，没登记的单元测试失败（第 9 批第 0 步的完成标准已有）。
 - **Linux 服务器上 core 活过 SSH 断开**。有的发行版 systemd-logind 默认 `KillUserProcesses=yes`，ssh 一断就杀掉 bridge 拉起的 core 和 agent。bridge 拉 core 时：有 `systemd-run --user` 就用它起在用户的 scope 外；用户的 linger 没开时在连接过程里提示一次（`loginctl enable-linger`，要用户自己执行）。
 - **Windows 当客户端**。用系统的 `ssh.exe`（Win10 1809+ 自带的 OpenSSH）；`SSH_ASKPASS` 要指向 `.exe`，Win32-OpenSSH 是否认 `SSH_ASKPASS_REQUIRE` 动手前核实，不认时退回“在终端面板里跑 ssh 让用户输入”。
+- **远程桌面**（2026-12-20 只记设计）：主机所在那台电脑的屏幕，作为同一会话上的第二个服务 `ycode-desktop`；辅助进程照旧只搬字节，截屏和注入在单独的桌面进程里；“主机只发布 ycode 的 app 资源”的规则多一个资源。见 [远程桌面](desktop.md)。
 - **请求号（R3/R4/R8）**。资源层第二版（第 10 批）没做，改由第 9 批第 0 步做：修改类命令带请求号，结果按请求号回给发起方。
 
 ## 威胁模型（摘要）

@@ -104,6 +104,7 @@
 | 12-08 | 用量统计扫本机所有 CLI 的日志；额度由 CLI 自己报（Claude `get_usage`、Codex app-server、agy `/usage`、omp `usage`）或用档案的 key 查，不读任何 CLI 的登录凭据；Gemini CLI 不做（被 agy 取代） | 第 13 批；[设计](../design/product/usage.md) |
 | 12-13 | 远程：主机编号用型号凭证（不改库），要用分享码和中转就在主机上登录账号；单窗口，在窗口里切换环境（不开“一个环境一个窗口”）；ycode 运营官方平台实例，但以用户自建为主，“不运营云服务”改为只运营这一个；bot 的外部事件仍不经平台 | 第 9 批；[远程](../design/remote/remote.md)、[平台](../design/remote/platform.md) |
 | 12-09 | 布局拆成组件 / 容器 / 预设，先重构（A、C 截图逐像素不变）再加布局；第三种布局“工作台”，C 保留且仍是默认；项目 Dock 在 A 里可选、工作台里必需、C 里没有；底部 Dock 基于 CUI 的 `cui_dock` 扩展 | 第 14 批；设计：[组成](../design/product/layout-composition.md)、[工作台](../design/product/layout-bench.md)、[Dock](../design/product/project-dock.md) |
+| 12-20 | 远程桌面：只连 ycode 主机所在的那台电脑（和 YRemote 无关），作为远程会话上的第二个服务；不提示，主机上有开关关掉；引擎从 YRemote 的代码抽成共享库，画面不经 core、线程不走车道（两处规则例外）；先只记设计，不实现 | 未排批；[远程桌面](../design/remote/desktop.md) |
 
 ## 待定（用户的决定）
 
