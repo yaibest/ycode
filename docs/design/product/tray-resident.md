@@ -55,7 +55,7 @@
 
 ### 放在哪一层
 
-- YKit 的 `ykit/tray.h`（`src/tray_<平台>`，2026-12-19 从 `src/os/tray_*` 挪过去，YRemote 也用）：平台能力。接口只有：建图标、换图标状态、用一个普通结构体描述的菜单替换当前菜单、点了哪一项的回调。不认识 bot 和会话。
+- YKit 的 `ykit/tray.h`（`src/tray_<平台>`，2026-12-19 从 `third_party/ybase/src/os/tray_*` 挪过去，YRemote 也用）：平台能力。接口只有：建图标、换图标状态、用一个普通结构体描述的菜单替换当前菜单、点了哪一项的回调。不认识 bot 和会话。
 - `src/ui/tray/tray.c`：托盘客户端的主程序。收摘要、拼菜单、把点击变成 `CMD_*` 或启动窗口。属于客户端层（依赖 base、proto、os、`ui/lang`），不 include CUI 的头；`tools/check-deps.sh` 那条"`ui/tray/` 不得 include CUI"继续有效。
 - 托盘在常驻进程里用进程内 link，不再重连、不再"core 不在就拉起"（同生共死）。
 
@@ -160,7 +160,7 @@ macOS 用模板图像（跟随深浅色）；Windows 用彩色的那张。
 | Windows | `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 里一项 |
 | Linux | `~/.config/autostart/ycode.desktop`（XDG） |
 
-- 放在 `src/os/autostart_<平台>`：`yb_autostart_get()` / `yb_autostart_set(bool)`。**状态以系统为准**，设置页每次打开时读一次，不自己存一份（用户可能在系统设置里关掉）。
+- 放在 `third_party/ybase/src/os/autostart_<平台>`：`yb_autostart_get()` / `yb_autostart_set(bool)`。**状态以系统为准**，设置页每次打开时读一次，不自己存一份（用户可能在系统设置里关掉）。
 - 写进去的是当前可执行文件的路径；app 被移动后启动时发现路径不对就重写。
 - 登录时启动只启动常驻进程（core + 托盘），**不开窗口，不启动任何 agent**。系统唤醒后的定时仍然先等 2 分钟（[`bot/bot.md`](../bot/bot.md)）。
 

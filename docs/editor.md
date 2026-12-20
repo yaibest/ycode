@@ -62,7 +62,7 @@
 
 ## 文件内检查（lint 第 1 步的核心，2026-11-30）
 
-`src/syntax/lint.c` 的 `yb_lint`（纯函数）：括号不配对（词法器的 string、escape、comment token 盖住的不算代码；第一处对不上的就是唯一的问题，不连锁；C 的 `#if/#elif/#else` 每个分支从 `#if` 时的栈开始，各分支结束时不一样就整个文件放弃这条规则）、文件末尾还开着的字符串或块注释（报在它开始的那一行）、合并冲突标记（`<<<<<<<`、单独一行的 `=======`、`>>>>>>>` 依次出现才算，Markdown 的标题下划线不算）、JSON 语法（yyjson 的错误和位置；所有 `.json` 都允许注释和尾逗号，只查 `.json`/`.jsonc`，不查 `.ndjson`）、注释里的 TODO / FIXME（信息级，只进列表）。超过 2 MB 不查；一行超过词法器读的长度时括号和“末尾还开着”两条放弃。括号和“末尾还开着”只对信得过的语言：C、C++、Rust、Go、Java、C#、Kotlin、Swift、Dart、Scala、Lua、Zig。**零误报门槛**（`test_lint`）：每次查 ycode 的 `src/` 和词法器的样例（约 480 个文件，ASan 构建约 25 s，和字节数成正比，约 3 ms/KB）；`YCODE_LINT_GATE=all` 再查不是 ycode 的代码：`sqlite3.c`（按顶层的 `}` 切成 2 MB 以内的几段，约 30 s）、Winc 的源码、`sources/` 下几个项目的全部文件（6.5 万个，约 3 分钟）。这些上一条错误都不报。**改 `lint.c` 或词法器时跑一次 `YCODE_LINT_GATE=all YCODE_UNIT_ONLY=lint build/ycode_unit`**（2026-12-16 起平时不跑：原来每次单元测试里它占 111 s / 130 s）。全量跑时 JavaScript、TypeScript（模板字符串和正则）、CSS（选择器里的引号）报过错，已从名单拿掉；`.json` 里的注释（不少工具的配置文件带注释）报过错，所以总是允许。`fuzz_lint`。
+`third_party/ybase/src/syntax/lint.c` 的 `yb_lint`（纯函数）：括号不配对（词法器的 string、escape、comment token 盖住的不算代码；第一处对不上的就是唯一的问题，不连锁；C 的 `#if/#elif/#else` 每个分支从 `#if` 时的栈开始，各分支结束时不一样就整个文件放弃这条规则）、文件末尾还开着的字符串或块注释（报在它开始的那一行）、合并冲突标记（`<<<<<<<`、单独一行的 `=======`、`>>>>>>>` 依次出现才算，Markdown 的标题下划线不算）、JSON 语法（yyjson 的错误和位置；所有 `.json` 都允许注释和尾逗号，只查 `.json`/`.jsonc`，不查 `.ndjson`）、注释里的 TODO / FIXME（信息级，只进列表）。超过 2 MB 不查；一行超过词法器读的长度时括号和“末尾还开着”两条放弃。括号和“末尾还开着”只对信得过的语言：C、C++、Rust、Go、Java、C#、Kotlin、Swift、Dart、Scala、Lua、Zig。**零误报门槛**（`test_lint`）：每次查 ycode 的 `src/` 和词法器的样例（约 480 个文件，ASan 构建约 25 s，和字节数成正比，约 3 ms/KB）；`YCODE_LINT_GATE=all` 再查不是 ycode 的代码：`sqlite3.c`（按顶层的 `}` 切成 2 MB 以内的几段，约 30 s）、Winc 的源码、`sources/` 下几个项目的全部文件（6.5 万个，约 3 分钟）。这些上一条错误都不报。**改 `lint.c` 或词法器时跑一次 `YCODE_LINT_GATE=all YCODE_UNIT_ONLY=lint build/ycode_unit`**（2026-12-16 起平时不跑：原来每次单元测试里它占 111 s / 130 s）。全量跑时 JavaScript、TypeScript（模板字符串和正则）、CSS（选择器里的引号）报过错，已从名单拿掉；`.json` 里的注释（不少工具的配置文件带注释）报过错，所以总是允许。`fuzz_lint`。
 
 ## 编辑器里的问题（lint 第 1 步，2026-11-30）
 
@@ -164,7 +164,7 @@
 
 ## CSV 和 TSV 显示成表格（F14，2026-12-01）
 
-- `.csv`、`.tsv` 和 Markdown 一样有“源码 / 分屏 / 预览”三种模式，预览是表格：`src/text/csv.c`（纯函数，`test_csv`、`fuzz_csv`）按 RFC 4180 的常见写法找出每一行的起点（引号里的分隔符、换行、`""`）、取一格（去掉引号）。第一行是表头，固定在上面；其余行用 `cui_virtual_list` 只构建看得见的（行高 26）；列宽按前 200 行量出来，限制在 48–320，最多显示 48 列、每格前 64 字节；表比视图宽时自己横向滚动。行在 UI 线程上建索引（最多 20 万行，超过的说明“只显示前 N 行”），所以只对 2 MB 以内的文件做表格，更大的提示看源码。自测 CSVTABLE（500 行、带引号里有逗号和换行的一格，截图 `csv`）。
+- `.csv`、`.tsv` 和 Markdown 一样有“源码 / 分屏 / 预览”三种模式，预览是表格：`third_party/ybase/src/text/csv.c`（纯函数，`test_csv`、`fuzz_csv`）按 RFC 4180 的常见写法找出每一行的起点（引号里的分隔符、换行、`""`）、取一格（去掉引号）。第一行是表头，固定在上面；其余行用 `cui_virtual_list` 只构建看得见的（行高 26）；列宽按前 200 行量出来，限制在 48–320，最多显示 48 列、每格前 64 字节；表比视图宽时自己横向滚动。行在 UI 线程上建索引（最多 20 万行，超过的说明“只显示前 N 行”），所以只对 2 MB 以内的文件做表格，更大的提示看源码。自测 CSVTABLE（500 行、带引号里有逗号和换行的一格，截图 `csv`）。
 
 ## Markdown 里的网络图片（F10 的一半，2026-12-01）
 

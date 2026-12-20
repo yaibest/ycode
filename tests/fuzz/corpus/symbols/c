@@ -1,7 +1,0 @@
-typedef struct {
-  int a;
-} t;
-static void
-f(int x)
-{
-}

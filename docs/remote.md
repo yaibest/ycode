@@ -27,7 +27,7 @@
 | `src/core/remote/envs.c` | 环境目录 `remote/environments.json`、`EV_ENVS`、`CMD_ENV`、每个远程环境的窗口状态（`ui_state` 的 `env:<id>`） |
 | `src/core/remote/browse.c` | `RK_BROWSE`：远程窗口添加项目时列那台机器的文件夹 |
 | `src/core/headless.c` | `ycoded`：不链接 CUI 的 core（`--core`、`--bridge`、`--version`） |
-| `src/os/machine.c` | `yb_machine_id`：数据目录里的 `machine.id`（随机 128 位） |
+| `third_party/ybase/src/os/machine.c` | `yb_machine_id`：数据目录里的 `machine.id`（随机 128 位） |
 | `src/ui/link_ssh.c` | 系统的 `ssh -T`、找 bridge 那一行、按帧说话、退避重连、askpass 的本机端点、发构建 |
 | `src/client/link_npf.c` | 直连环境：libnpf 的直连实例、`ycode` 服务、主通道上按帧说话 |
 | `src/core/remote/host.c` | `ycode --remote-host`：主机的辅助进程（libnpf 只在这里跑） |

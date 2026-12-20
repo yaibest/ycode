@@ -19,7 +19,7 @@
 - yyjson：解析错误带位置。
 - 编辑器已有行号栏标记、右键菜单里恒为禁用的“修复问题”（`editor.c:2635`）、“问 agent”；待验收栏；diff 批注的“发送给 agent”。
 
-## 第一层：文件内检查（`src/syntax/lint.c`）
+## 第一层：文件内检查（`third_party/ybase/src/syntax/lint.c`）
 
 一个纯函数，不碰线程、不读文件，core 和 UI 都能用：
 

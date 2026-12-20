@@ -62,6 +62,33 @@ if(MSVC)
 else()
     target_compile_options(ycode_xz PRIVATE -w)
 endif()
+
+# ybase (yaibest/ybase, a submodule; docs/design/libs/libs.md): base, os, text, syntax, media and diagram, yb_ names.
+# It gets uv_a and yyjson (above), for ymedia XZ, Wuffs (the declarations here, the code in libghostty-vt.a) and
+# stb_image_write (CUI's), and the sanitizers or the fuzzing instrumentation the build asks for. YB_APP: proto/app.c
+option(YCODE_FUZZ "Build the fuzz targets in tests/fuzz (see tools/fuzz.sh)" OFF)
+if(YCODE_FUZZ)
+    include(tests/fuzz/flags.cmake)   # YCODE_FUZZ_COMPILE, YCODE_FUZZ_LINK: every library instrumented
+    set(YBASE_COMPILE_OPTIONS ${YCODE_FUZZ_COMPILE})
+    set(YBASE_LINK_OPTIONS -fsanitize=address,undefined)   # (what links ybase links the sanitizers' runtime)
+endif()
+option(YCODE_ASAN "Build with AddressSanitizer and UBSan" OFF)
+if(YCODE_ASAN AND NOT YCODE_FUZZ)
+    set(YBASE_COMPILE_OPTIONS -fsanitize=address,undefined -fno-omit-frame-pointer)
+    set(YBASE_LINK_OPTIONS -fsanitize=address,undefined)
+endif()
+if(NOT YCODE_CLIENT_ONLY)
+    set(YBASE_XZ ycode_xz)
+    set(YBASE_WUFFS_INCLUDE ${CMAKE_CURRENT_SOURCE_DIR}/third_party/wuffs)
+    set(YBASE_WUFFS_LINK ghostty_vt)
+    set(YBASE_STB_INCLUDE ${CMAKE_CURRENT_SOURCE_DIR}/third_party/cui/third_party)
+endif()
+if(UNIX AND NOT APPLE AND NOT (CUI_PLATFORM STREQUAL "x11" OR NOT CUI_PLATFORM OR CUI_PLATFORM STREQUAL "auto"))
+    set(YBASE_X11 OFF CACHE BOOL "" FORCE)   # (wake_other.c: CUI is not on X11)
+endif()
+add_subdirectory(third_party/ybase EXCLUDE_FROM_ALL)
+set(YC_YBASE_CORE yos ymedia ysyntax ytext ybase)   # what the core links of it
+set(YC_YBASE_UI yos_desktop ydiagram)              # and what the window adds
 # zstd, decompression only (third_party/zstd/README.ycode.md): Codex's compressed session files for the usage statistics
 add_library(ycode_zstd STATIC third_party/zstd/zstd.c)   # (compression too: the remote connections, batch 9)
 target_include_directories(ycode_zstd PUBLIC third_party/zstd)
@@ -103,8 +130,6 @@ target_compile_definitions(ycode_sqlite PRIVATE SQLITE_THREADSAFE=1 SQLITE_DEFAU
 # ---- ycode's own code, one list per layer of src/ (CLAUDE.md, 目录) ----
 # A layer includes only the layers below it: tools/check-deps.sh checks that (tests/run.sh runs it).
 
-# base: owned strings, buffers, paths, the data directory
-set(YC_BASE src/base/app.c src/base/util.c src/base/cmdshim.c src/base/hist.c src/base/envfile.c src/base/pb.c src/base/sha256.c src/base/version.c src/base/url.c src/base/httphead.c)
 # proto: the messages between the core and the UI, their queues, the client's link to a core
 set(YC_PROTO src/proto/app.c src/proto/msg.c src/proto/browse.c src/proto/wire.c src/proto/items.c src/proto/route.c src/proto/hold.c src/proto/bridgeline.c src/proto/zc.c src/proto/chan.c src/proto/platform.c src/proto/envroute.c ${CMAKE_CURRENT_BINARY_DIR}/official_platform.c)
 # the official platform (docs/remote.md "平台地址"): the config the build ships, the default a window offers; none unless
@@ -152,36 +177,6 @@ foreach(_f ${_yc_cl_files})
     math(EXPR _yc_cl_i "${_yc_cl_i} + 1")
 endforeach()
 configure_file(src/ui/views/whatsnew_data.c.in ${CMAKE_CURRENT_BINARY_DIR}/whatsnew_data.c @ONLY)
-# text, syntax: pure libraries (no threads, no files), used from any thread; the core needs some too
-set(YC_TEXT_CORE src/text/rx.c src/text/regex.c src/text/searchmatch.c src/text/linediff.c src/text/ignorepat.c src/text/cron.c src/text/conflict.c src/text/csv.c src/text/gitpath.c)
-set(YC_TEXT_UI src/text/text.c src/text/history.c src/text/indent.c src/text/bookmarks.c src/text/fuzzy.c src/text/changelog.c)
-set(YC_SYNTAX_CORE src/syntax/lang_table.c src/syntax/lang.c src/syntax/langfile.c src/syntax/lexer.c src/syntax/definition.c src/syntax/lint.c src/syntax/lint_config.c src/syntax/lint_code.c src/syntax/lint_refs.c src/syntax/suggest.c src/syntax/editing.c src/syntax/symbols.c src/syntax/scopes.c)
-set(YC_SYNTAX_UI src/syntax/highlighter.c)
-# diagram: Mermaid's diagrams parsed and laid out into scenes, a pure library the UI draws from
-set(YC_DIAGRAM src/diagram/mindmap.c src/diagram/scene.c src/diagram/dparse.c src/diagram/layered.c src/diagram/mermaid.c
-    src/diagram/flowchart.c src/diagram/sequence.c src/diagram/class.c src/diagram/state.c src/diagram/er.c src/diagram/gantt.c
-    src/diagram/pie.c src/diagram/journey.c src/diagram/timeline.c src/diagram/gitgraph.c)
-# media: decoding pictures (Wuffs, inside libghostty-vt.a), a pure library the core and the UI both use
-set(YC_MEDIA src/media/image.c src/media/pngwrite.c src/media/unxz.c)
-# os: all that differs per platform. The core's: commands, PTYs, the login shell's environment,
-# the trash. The UI's: waking its thread, the system's fonts, mapped files.
-set(YC_OS_CORE src/os/sched.c src/os/fs.c src/os/machine.c src/os/env.c src/os/proc.c src/os/trash_test.c src/os/http.c src/os/http_curl.c)   # (daemon_*.c: both the core and the UI's link use it; perms_*.c: the core's probes, the UI's signature)
-set(YC_OS_UI src/os/sysfont_lang.c)
-if(WIN32)
-    list(APPEND YC_OS_CORE src/os/win32.c src/os/volumes_win.c src/os/http_win.c src/os/wss_win.c src/os/proc_win.c src/os/pty_win.c src/os/trash_win.c src/os/daemon_win.c src/os/selfupdate_win.c src/os/perms_other.c src/os/copy_win.c src/os/memzone.c src/os/memzone_win.c)
-    list(APPEND YC_OS_UI src/os/wake_win.c src/os/sysfont_win.c src/os/filemap_win.c src/os/locale_win.c src/os/notify_other.c src/os/autostart_win.c src/os/menubar_other.c)
-elseif(APPLE)
-    list(APPEND YC_OS_CORE src/os/proc_posix.c src/os/volumes_posix.c src/os/pty_posix.c src/os/trash_mac.m src/os/http_mac.m src/os/wss_mac.m src/os/daemon_posix.c src/os/selfupdate_posix.c src/os/perms_mac.c src/os/copy_posix.c src/os/memzone.c src/os/memzone_posix.c)
-    list(APPEND YC_OS_UI src/os/wake_mac.m src/os/sysfont_mac.c src/os/filemap_posix.c src/os/locale_mac.c src/os/notify_mac.m src/os/autostart_posix.c src/os/menubar_mac.m)
-else()
-    list(APPEND YC_OS_CORE src/os/proc_posix.c src/os/volumes_posix.c src/os/pty_posix.c src/os/trash_posix.c src/os/daemon_posix.c src/os/selfupdate_posix.c src/os/perms_other.c src/os/copy_posix.c src/os/memzone.c src/os/memzone_posix.c)
-    if(CUI_PLATFORM STREQUAL "x11" OR NOT CUI_PLATFORM OR CUI_PLATFORM STREQUAL "auto")
-        list(APPEND YC_OS_UI src/os/wake_x11.c src/os/sysfont_fc.c src/os/filemap_posix.c src/os/locale_posix.c src/os/notify_other.c src/os/autostart_posix.c src/os/menubar_other.c)
-        set(YCODE_X11_WAKE ON)
-    else()
-        list(APPEND YC_OS_UI src/os/wake_other.c src/os/sysfont_fc.c src/os/filemap_posix.c src/os/locale_posix.c src/os/notify_other.c src/os/autostart_posix.c src/os/menubar_other.c)
-    endif()
-endif()
 # core: the server side, on the core thread and its pool (never CUI)
 set(YC_CORE
     src/core/core.c src/core/clients.c src/core/state.c src/core/projsum.c src/core/store.c src/core/lanes.c src/core/res.c src/core/settings.c
@@ -205,11 +200,11 @@ set(YC_CLIENT src/client/res.c)
 # ycode_clientcheck); tools/build-client.sh builds it alone (YCODE_CLIENT_ONLY) for iOS and Android
 set(YC_CLIENT_LIB src/client/store.c src/client/model.c src/client/views.c src/client/toolrow.c src/client/viewcache.c src/client/cmds.c src/client/term.c src/client/api.c)
 if(YCODE_NPF AND NOT WIN32)
-    add_library(ycode_client STATIC ${YC_BASE} ${YC_PROTO} ${YC_TEXT_CORE} src/text/fuzzy.c ${YC_SYNTAX_CORE} src/os/fs.c ${YC_CLIENT} src/client/link_npf.c ${YC_CLIENT_LIB})   # (text and syntax: the previews' colors, diffs, file search)
+    add_library(ycode_client STATIC ${YC_PROTO} ${YC_CLIENT} src/client/link_npf.c ${YC_CLIENT_LIB})   # (ybase's text and syntax: the previews' colors, diffs, file search)
     set_target_properties(ycode_client PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON)
     target_include_directories(ycode_client PUBLIC include PRIVATE src)
     target_compile_definitions(ycode_client PRIVATE YCODE_NPF)
-    target_link_libraries(ycode_client PUBLIC npf_common uv_a yyjson ycode_zstd ycode_monocypher)
+    target_link_libraries(ycode_client PUBLIC ysyntax ytext yos_files ybase npf_common uv_a yyjson ycode_zstd ycode_monocypher)
     if(ANDROID)   # posix_spawn* are API 28; libuv never calls them on Android (posix_spawn_works stays 0), only names them
         target_compile_definitions(uv_a PRIVATE __ANDROID_UNAVAILABLE_SYMBOLS_ARE_WEAK__)
     endif()
@@ -243,9 +238,8 @@ set(YC_UI
     src/ui/test/selftest.c src/ui/test/bench.c src/ui/test/record.c src/ui/test/scenes.c)
 
 # the core as built (tests/fuzz builds it again with the agent transport replaced), and the rest
-set(YCODE_CORE_SOURCES ${YC_BASE} ${YC_PROTO} ${YC_TEXT_CORE} ${YC_SYNTAX_CORE} ${YC_MEDIA} ${YC_OS_CORE} ${YC_CORE})
-set(YCODE_UI_SOURCES ${YC_TEXT_UI} ${YC_SYNTAX_UI} ${YC_DIAGRAM} ${YC_CLIENT} ${YC_UI})
-set(YCODE_PLATFORM_SOURCES ${YC_OS_UI})
+set(YCODE_CORE_SOURCES ${YC_PROTO} ${YC_CORE})
+set(YCODE_UI_SOURCES ${YC_CLIENT} ${YC_UI})
 
 # libghostty-vt: prebuilt static library, vendored by tools/build-libghostty-vt.sh
 set(YCODE_GHOSTTY_LIB libghostty-vt.a)
@@ -261,7 +255,7 @@ elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
 else()
     set(YCODE_GHOSTTY_PLAT linux-x64)
 endif()
-add_library(ghostty_vt STATIC IMPORTED)
+add_library(ghostty_vt STATIC IMPORTED GLOBAL)   # (GLOBAL: ybase's ymedia links it, from its own directory)
 set_target_properties(ghostty_vt PROPERTIES
     IMPORTED_LOCATION ${CMAKE_CURRENT_SOURCE_DIR}/third_party/libghostty-vt/lib/${YCODE_GHOSTTY_PLAT}/${YCODE_GHOSTTY_LIB}
     INTERFACE_INCLUDE_DIRECTORIES ${CMAKE_CURRENT_SOURCE_DIR}/third_party/libghostty-vt/include
@@ -274,7 +268,7 @@ if(WIN32)
     endif()
 endif()
 
-add_executable(ycode ${YCODE_CORE_SOURCES} ${YCODE_UI_SOURCES} ${YCODE_PLATFORM_SOURCES})
+add_executable(ycode ${YCODE_CORE_SOURCES} ${YCODE_UI_SOURCES})
 if(WIN32)
     target_sources(ycode PRIVATE packaging/windows/ycode.rc)   # its icon (and on MinGW, ycode.manifest)
     if(MSVC)
@@ -286,17 +280,13 @@ if(WIN32)
     endif()
 endif()
 set_target_properties(ycode PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON)
-target_include_directories(ycode PRIVATE src third_party/wuffs third_party/cui/third_party)   # (stb_image_write: media/pngwrite.c)
+target_include_directories(ycode PRIVATE src)
 target_compile_definitions(ycode PRIVATE YCODE_VERSION_TEXT="${YCODE_VERSION_FULL}" YCODE_COMMIT_TEXT="${YCODE_COMMIT}")
-target_link_libraries(ycode PRIVATE ykit cui::cui uv_a yyjson ycode_sqlite ycode_zstd ycode_xz ycode_monocypher ycode_qrcodegen ghostty_vt)
+target_link_libraries(ycode PRIVATE ykit cui::cui ${YC_YBASE_UI} ${YC_YBASE_CORE} uv_a yyjson ycode_sqlite ycode_zstd ycode_xz ycode_monocypher ycode_qrcodegen ghostty_vt)
 if(YCODE_NPF)   # batch 9 step 2: the remote host's helper (core/remote/host.c) and the client's link (client/link_npf.c)
     target_sources(ycode PRIVATE src/core/remote/host.c src/core/remote/hostprobe.c src/client/link_npf.c)
     target_link_libraries(ycode PRIVATE npf_common)
     target_compile_definitions(ycode PRIVATE YCODE_NPF)
-endif()
-if(APPLE)
-    set_source_files_properties(src/os/http_mac.m src/os/wss_mac.m PROPERTIES COMPILE_FLAGS "-fobjc-arc")   # NSURLSession's objects: ARC   # its menus built again and again: ARC frees them
-    set_source_files_properties(src/os/menubar_mac.m PROPERTIES COMPILE_FLAGS "-fobjc-arc")   # (its menus built again too)
 endif()
 if(MSVC)   # no console window when started from Explorer or at login; main() kept. Output a parent redirects still comes
     target_link_options(ycode PRIVATE /SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup)
@@ -312,9 +302,7 @@ if(APPLE)
     target_link_libraries(ycode PRIVATE "-framework Cocoa" "-framework CoreText" "-framework UserNotifications" "-framework Security" "-framework ApplicationServices")
 elseif(UNIX)
     target_link_libraries(ycode PRIVATE util)   # forkpty
-    if(YCODE_X11_WAKE)
-        find_package(X11 REQUIRED)
-        target_link_libraries(ycode PRIVATE X11::X11)
+    if(YBASE_X11)   # ybase's wake_x11.c (it links X11 itself); ui/main.c gives it the window
         target_compile_definitions(ycode PRIVATE YCODE_X11_WAKE)
     endif()
 elseif(WIN32)
@@ -342,7 +330,6 @@ endif()
 # installing and packaging (Windows, Linux; the macOS .app is above)
 include(packaging/packaging.cmake)
 
-option(YCODE_ASAN "Build with AddressSanitizer and UBSan" OFF)
 if(YCODE_ASAN)
     target_compile_options(ycode PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
     target_link_options(ycode PRIVATE -fsanitize=address,undefined)
@@ -350,31 +337,20 @@ endif()
 
 # unit tests of core parts (tests/run.sh runs them)
 file(GLOB YCODE_UNIT_TESTS CONFIGURE_DEPENDS tests/unit/*.c)
-# running commands (test_proc.c): the runner, without the rest of the core
-if(WIN32)
-    set(YC_UNIT_OS src/os/env.c src/os/proc.c src/os/proc_win.c src/os/win32.c src/os/sched.c src/core/lanes.c src/os/memzone.c src/os/memzone_win.c)
-else()
-    set(YC_UNIT_OS src/os/env.c src/os/proc.c src/os/proc_posix.c src/os/pty_posix.c src/os/sched.c src/core/lanes.c src/os/memzone.c src/os/memzone_posix.c)
-endif()
-# the network layer (test_net.c): the ways, the host, SSE
-list(APPEND YC_UNIT_OS src/os/fs.c src/os/http.c src/os/http_curl.c src/core/net/net.c src/core/net/sse.c src/core/net/ws.c
+# the scheduler's lanes, the network layer (test_net.c): the ways, the host, SSE
+set(YC_UNIT_OS src/core/lanes.c src/core/net/net.c src/core/net/sse.c src/core/net/ws.c
      src/core/llm/llm.c src/core/llm/llm_codec.c src/core/llm/llm_chat.c src/core/llm/llm_messages.c src/core/llm/llm_quirks.c)
-if(APPLE)
-    list(APPEND YC_UNIT_OS src/os/http_mac.m src/os/wss_mac.m)
-elseif(WIN32)
-    list(APPEND YC_UNIT_OS src/os/http_win.c src/os/wss_win.c)
-endif()
 add_executable(ycode_unit ${YCODE_UNIT_TESTS}
-               ${YC_BASE} ${YC_PROTO} ${YC_TEXT_CORE} ${YC_TEXT_UI} ${YC_SYNTAX_CORE} ${YC_SYNTAX_UI} ${YC_MEDIA} ${YC_DIAGRAM}
-               src/core/store.c src/core/git/gitops.c src/core/fs/formatters.c src/core/fs/refs.c src/core/term/runconfig.c src/core/agent/import.c src/core/agent/acp_meta.c src/core/agent/tooldetail.c src/core/agent/handoff.c src/core/agent/textparse.c src/core/agent/roles_json.c src/core/agent/skillmd.c src/core/mcp/mcplib.c src/core/git/wtname.c src/core/bot/botfiles.c src/core/bot/memlines.c src/core/bot/ch_telegram.c src/core/agent/modellist.c src/core/agent/modelmeta.c src/core/usage/uparse.c src/core/usage/udb.c src/core/usage/uquery.c src/core/usage/qparse.c src/core/usage/qsign.c src/core/update/manifest.c src/core/remote/hostcfg.c $<$<NOT:$<BOOL:${WIN32}>>:src/os/autostart_posix.c> src/os/sysfont_lang.c src/ui/editor/docsync.c src/client/res.c
+               ${YC_PROTO}
+               src/core/store.c src/core/git/gitops.c src/core/fs/formatters.c src/core/fs/refs.c src/core/term/runconfig.c src/core/agent/import.c src/core/agent/acp_meta.c src/core/agent/tooldetail.c src/core/agent/handoff.c src/core/agent/textparse.c src/core/agent/roles_json.c src/core/agent/skillmd.c src/core/mcp/mcplib.c src/core/git/wtname.c src/core/bot/botfiles.c src/core/bot/memlines.c src/core/bot/ch_telegram.c src/core/agent/modellist.c src/core/agent/modelmeta.c src/core/usage/uparse.c src/core/usage/udb.c src/core/usage/uquery.c src/core/usage/qparse.c src/core/usage/qsign.c src/core/update/manifest.c src/core/remote/hostcfg.c src/ui/editor/docsync.c src/client/res.c
                src/ui/lang/tr.c src/ui/lang/tr_table.c
                ${YC_UNIT_OS}
                src/ui/look/fontface.c src/ui/look/themes_builtin.c src/ui/look/themefile.c src/ui/look/fileicons.c src/ui/look/brandmarks.c src/ui/look/brandfill.c src/ui/look/brandicons_table.c
                src/ui/look/filekinds_table.c src/ui/look/syncolor.c)
 set_target_properties(ycode_unit PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON)
-target_include_directories(ycode_unit PRIVATE src third_party/cui/third_party third_party/wuffs)
+target_include_directories(ycode_unit PRIVATE src third_party/cui/third_party)   # (stb_image.h: test_icons)
 target_compile_definitions(ycode_unit PRIVATE YCODE_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
-target_link_libraries(ycode_unit PRIVATE ykit cui::cui uv_a yyjson ycode_sqlite ycode_zstd ycode_xz ycode_monocypher ghostty_vt)   # ghostty_vt: Wuffs (media/image.c)
+target_link_libraries(ycode_unit PRIVATE ykit cui::cui ${YC_YBASE_UI} ${YC_YBASE_CORE} uv_a yyjson ycode_sqlite ycode_zstd ycode_xz ycode_monocypher ghostty_vt)   # ghostty_vt: Wuffs (media/image.c)
 if(UNIX AND NOT APPLE)
     target_link_libraries(ycode_unit PRIVATE util)   # forkpty (test_pty)
 endif()
@@ -393,16 +369,15 @@ option(YCODE_HEADLESS "Build ycoded, the core with no window" ON)
 if(YCODE_HEADLESS)
     add_executable(ycoded src/core/headless.c ${YCODE_CORE_SOURCES})
     set_target_properties(ycoded PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON)
-    target_include_directories(ycoded PRIVATE src third_party/wuffs third_party/cui/third_party)
+    target_include_directories(ycoded PRIVATE src)
     target_compile_definitions(ycoded PRIVATE YCODE_VERSION_TEXT="${YCODE_VERSION_FULL}" YCODE_COMMIT_TEXT="${YCODE_COMMIT}" YCODE_HEADLESS)
-    target_link_libraries(ycoded PRIVATE uv_a yyjson ycode_sqlite ycode_zstd ycode_xz ycode_monocypher ghostty_vt)
+    target_link_libraries(ycoded PRIVATE ${YC_YBASE_CORE} uv_a yyjson ycode_sqlite ycode_zstd ycode_xz ycode_monocypher ghostty_vt)
     if(YCODE_NPF)
         target_sources(ycoded PRIVATE src/core/remote/host.c src/core/remote/hostprobe.c)
         target_link_libraries(ycoded PRIVATE npf_common)
         target_compile_definitions(ycoded PRIVATE YCODE_NPF)
     endif()
     if(APPLE)
-        set_source_files_properties(src/os/http_mac.m src/os/wss_mac.m PROPERTIES COMPILE_FLAGS "-fobjc-arc")
         target_link_libraries(ycoded PRIVATE "-framework Foundation" "-framework Security" "-framework ApplicationServices" "-framework CoreServices")
     elseif(UNIX)
         target_link_libraries(ycoded PRIVATE util pthread dl m)
@@ -417,11 +392,11 @@ endif()
 
 # tests/wireclient.c: a client that speaks frames, with no window (plan 09 step 0; tests/run.sh's remote scenarios)
 if(NOT WIN32)
-    add_executable(ycode_wireclient tests/wireclient.c ${YC_BASE} ${YC_PROTO})
+    add_executable(ycode_wireclient tests/wireclient.c ${YC_PROTO})
     set_target_properties(ycode_wireclient PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON)
     target_include_directories(ycode_wireclient PRIVATE src)
     target_compile_definitions(ycode_wireclient PRIVATE _POSIX_C_SOURCE=200809L _DARWIN_C_SOURCE _DEFAULT_SOURCE)
-    target_link_libraries(ycode_wireclient PRIVATE uv_a yyjson ycode_zstd)
+    target_link_libraries(ycode_wireclient PRIVATE ybase uv_a yyjson ycode_zstd)
 endif()
 
 # the phone apps' library's tests (ycode_client is defined with the client layer, above)
@@ -442,7 +417,6 @@ if(TARGET ycode_client)
     endif()
 endif()
 
-option(YCODE_FUZZ "Build the fuzz targets in tests/fuzz (see tools/fuzz.sh)" OFF)
 if(YCODE_FUZZ)
     add_subdirectory(tests/fuzz)
 endif()

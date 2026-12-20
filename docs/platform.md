@@ -4,7 +4,7 @@
 
 ## 平台陷阱
 
-实现文件（都在 `src/os/`）：`proc_posix.c` / `proc_win.c`、`pty_posix.c` / `pty_win.c`、`win32.c`、`env.c`。
+实现文件（都在 `third_party/ybase/src/os/`）：`proc_posix.c` / `proc_win.c`、`pty_posix.c` / `pty_win.c`、`win32.c`、`env.c`。
 
 - **GUI 启动拿不到 shell 的 PATH。** 从 Dock 或开始菜单启动时，应用没有用户 shell 里的 PATH，启动时要用 `$SHELL -i -l -c` 捕获一次环境并缓存。捕获在 core 的单独线程里做（`core.c` 的 `env_thread`）。读数据库、列目录、读写文件这些用不到它的照常立即处理；要启动程序的命令（agent、终端、git、格式化、搜索、废纸篓，见 `needs_env`）在它就绪前按顺序排队，就绪后再执行；需要 git 的资源（改动行标记、分支……）先记下，就绪后再算。环境只能在 `yb_env_ready()` 之后读（它在另一个线程里写入）。shell 配置慢时（1 秒以上），会话、文件树和文件也是秒出。**上次的环境存盘**（V11，2026-12-04）：捕获到的环境（shell 自己的，或从终端启动时继承的；超时退回的那份不存）在捕获线程上写进 `<数据目录>/env.cache`（`base/envfile.c` 的格式：版本、shell 路径、写下的时间，再是每条 `名=值` 以 NUL 结尾；0600，先建空文件再 `yb_fs_write_atomic`，因为里面有 shell 导出的 token）。core 启动时如果它可用（同一个 `$SHELL`、7 天内、不超过 1 MB、每条都完整），先用它，`yb_env_ready()` 立即为真，排队的命令和要 git 的资源不用等 shell（本机 shell 0.8–4.8 s）；shell 照常在后台捕获，回来后整份换上（`os/env.c` 的 `publish`：读的一方在锁里取当前那份，旧的不释放，一次运行最多两份，几 KB），不同的话 agent 目录和要启动程序的资源重算（`yc_res_env_changed`），再写回文件。Windows 不用（环境直接继承）。`YCODE_NO_ENV_CACHE=1` 不读它。测试：`test_envfile`、`fuzz_envfile`；`run.sh` 的“the environment kept on disk”用一个 3 s 才回答的 shell 启动两次：第一次 agent 列表约 3.3 s 才到，第二次 0 ms。
 - **git 输出的路径一律是 UTF-8**（2026-12-15）：git 默认 `core.quotePath=true`，不带 `-z` 的输出（`ls-files`、`status --porcelain`、diff 的文件头、`--stat`）里非 ASCII 的文件名会写成 `"\344\270\255\346\226\207.txt"`，@ 文件列表、文件索引里的中文名因此显示成编码。`os/proc.c` 的 `yb_run_env_extra` 给 ycode 起的每个 git 加 `GIT_CONFIG_PARAMETERS='core.quotepath=false'`（旧的 `key=value` 写法，老 git 也认；登录 shell 里的同名变量本来就被 `git_drop` 去掉）。含 `"`、`\`、控制字符的名字 git 照样加引号。测试：`test_proc`（中文文件名的 `ls-files`）。

@@ -1,11 +1,10 @@
 #!/bin/bash
 # Compile-checks ycode's own sources for Windows and Linux with tools/zig (no linking).
-# Every .c under src/ is checked; the per-platform ones (src/os/*_win.c, *_posix.c, ...) only
-# for their own platform. The unit tests (tests/unit/) too, for errors only (their warnings are not kept to): they are
+# Every .c under src/ is checked (ybase's own, third_party/ybase/src, by its tools/check-cross.sh). The unit tests (tests/unit/) too, for errors only (their warnings are not kept to): they are
 # built on Windows as well, and a POSIX call there (setenv; 2026-12-10) broke the MSVC build unseen.
 cd "$(dirname "$0")/.."
 Z=$(ls -d tools/zig-*-0.17.*/zig | head -1)
-INC=(-Isrc -Iinclude -Ithird_party/libuv/include -Ithird_party/yyjson/src -Ithird_party/sqlite -Ithird_party/zstd -Ithird_party/xz-embedded/src -Ithird_party/monocypher -Ithird_party/qrcodegen -Ithird_party/cui/include -Ithird_party/ykit/include -Ithird_party/libghostty-vt/include
+INC=(-Isrc -Ithird_party/ybase/src -Iinclude -Ithird_party/libuv/include -Ithird_party/yyjson/src -Ithird_party/sqlite -Ithird_party/zstd -Ithird_party/xz-embedded/src -Ithird_party/monocypher -Ithird_party/qrcodegen -Ithird_party/cui/include -Ithird_party/ykit/include -Ithird_party/libghostty-vt/include
      -Ithird_party/wuffs -Ithird_party/cui/third_party -Ithird_party/libnpf/include -DYCODE_NPF -DGHOSTTY_STATIC -Itests/unit -DYCODE_SOURCE_DIR='"."' -DYCODE_VERSION_TEXT='"0.0.0"' -DYCODE_COMMIT_TEXT='"0"')   # (the version: CMake's defines)
 COMMON=()
 while IFS= read -r f; do
@@ -21,9 +20,9 @@ check() {   # 8 files at a time (T4: the quick check in about a minute); zig's o
           | grep -E "$want" | grep -v "unused during compilation\|failed to rename")
     if [ -n "$out" ]; then echo "$out"; status=1; fi
 }
-echo "== windows"; check x86_64-windows-gnu "${COMMON[@]}" src/os/*_win.c src/os/win32.c
+echo "== windows"; check x86_64-windows-gnu "${COMMON[@]}"
 ONLY_ERRORS=1 check x86_64-windows-gnu "${UNIT[@]}"
 # wake_x11.c is left out: Zig has no X11 headers
-echo "== linux";   check x86_64-linux-gnu "${COMMON[@]}" src/os/*_posix.c src/os/*_fc.c src/os/*_other.c
+echo "== linux";   check x86_64-linux-gnu "${COMMON[@]}"
 ONLY_ERRORS=1 check x86_64-linux-gnu "${UNIT[@]}"
 exit $status

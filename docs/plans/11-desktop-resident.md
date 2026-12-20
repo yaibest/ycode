@@ -43,14 +43,14 @@
 | 步 | 内容 | 涉及 |
 |---|---|---|
 | 0 | 重写设计：`tray-resident.md` 的进程模型、“什么时候有托盘”表、退出语义、菜单（加“后台状态”行和“窗口异常退出”行）、“没验证的” | 文档 |
-| 1 | 常驻进程入口：主线程跑 `yc_tray_run`、core 跑子线程（`inproc_start` 已是这个结构）；无托盘平台退化成现在的纯 `ycode --core`；窗口拉起的是带托盘的常驻进程 | `src/core/core.c`、`src/os/daemon_posix.c`、`src/os/daemon_win.c`、`src/ui/tray/tray.c` |
+| 1 | 常驻进程入口：主线程跑 `yc_tray_run`、core 跑子线程（`inproc_start` 已是这个结构）；无托盘平台退化成现在的纯 `ycode --core`；窗口拉起的是带托盘的常驻进程 | `src/core/core.c`、`third_party/ybase/src/os/daemon_posix.c`、`third_party/ybase/src/os/daemon_win.c`、`src/ui/tray/tray.c` |
 | 2 | `clients.c` 支持“1 个进程内客户端（托盘）+ N 个套接字客户端”：进程内客户端固定一个 id、`yc_clients_listen` 不再清空 `connected`、路由同时投进程内队列和连接；托盘改用进程内 link | `src/core/clients.c`、`src/proto/route.c`、`src/ui/tray/tray.c` |
 | 3 | 托盘常驻 + 状态行：去掉 `should_go()` 的自行退出；菜单加一行不可点的“后台：N 个会话在跑 / 空闲”；托盘在线时 core 不走 600 s 退出（`YC_CORE_LINGER` 只留给无托盘、无头） | `src/ui/tray/tray.c`、`src/core/core.c` |
 | 4 | 启动语义：点 app → 连常驻进程，没有就拉起；第二个实例连上后请求“前置已有窗口”，由 core 按 id 转给窗口客户端；`ui_tray_ensure` 退役 | `src/ui/main.c`、`src/ui/views/bots.c`、`src/core/clients.c`、`src/proto/msg.h` |
 | 5 | 退出语义：关窗口、⌘W 只关窗口；⌘Q = 完全退出（有任务先确认）；窗口退出前发告别帧 | `src/ui/main.c`、`src/ui/actions.c`、`src/ui/views/picker.c`、`src/proto/msg.h` |
 | 6 | 崩溃可见可恢复：core 发现“没说再见”的断开且 `busy()` → 给其它客户端发事件；托盘图标变警告、菜单出“窗口异常退出，后台仍在跑 N 个任务”、系统通知、“重新打开”；自动重开最多一次 | `src/core/clients.c`、`src/proto/msg.h`、`src/proto/route.c`、`src/ui/tray/tray.c`、`src/ui/lang/locales/*/tray.ftl` |
 | 7 | 窗口无响应：core 按客户端记 ping 超时（link 每 5 s 发 `CMD_PING`，core 现在不判）→ 托盘显示“窗口无响应”并给“重启窗口” | `src/core/clients.c`、`src/ui/link_socket.c`、`src/ui/tray/tray.c` |
-| 8（只做了退路） | Linux：`src/os/tray_sni.c`（StatusNotifierItem，D-Bus）；探测不到托盘就退回窗口自带 core，窗口退出即全部退出 | 新文件、`src/os/tray_other.c`、`src/ui/main.c` |
+| 8（只做了退路） | Linux：`third_party/ybase/src/os/tray_sni.c`（StatusNotifierItem，D-Bus）；探测不到托盘就退回窗口自带 core，窗口退出即全部退出 | 新文件、`third_party/ybase/src/os/tray_other.c`、`src/ui/main.c` |
 | 9 | 设置项：“通用 > 在菜单栏显示”（默认开；关掉时写明后台仍在运行）；登录时启动仍默认关 | `src/ui/views/settingsview.c`、`src/ui/lang/locales/*/settings.ftl` |
 | 10 | 测试和文档：TRAY 自测扩展、`tests/run.sh` 场景、`docs/core.md`、`docs/ui.md`、`docs/testing.md` | 测试、文档 |
 
@@ -67,7 +67,7 @@
 ## 不做
 
 - 不做“窗口与 core 同进程”：UI 崩溃会带走 agent、终端和 bot；远程（第 9 批）要帧路径，本地走内存会让那条路没有本地用户。
-- 不让 core 拉托盘、不让 core 发通知：core 不碰 UI、远程就绪；通知由托盘或窗口发（`src/os/notify.h` 要求 UI 线程，macOS 还要 app bundle）。
+- 不让 core 拉托盘、不让 core 发通知：core 不碰 UI、远程就绪；通知由托盘或窗口发（`third_party/ybase/src/os/notify.h` 要求 UI 线程，macOS 还要 app bundle）。
 - 不做多窗口：本地单窗口，多客户端留给远程。
 - 不换托盘图标。
 - 自动重开窗口最多一次，避免崩溃循环。

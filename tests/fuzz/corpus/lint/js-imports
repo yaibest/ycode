@@ -1,5 +1,0 @@
-
-import a from './a'
-const c = require('./c')
-import('./d')
-export * from '../e.js'

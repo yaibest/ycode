@@ -9,17 +9,21 @@
 # Noise handshakes, certificates, DNS, HTTP and WebSocket heads, UDP signaling), built standalone with ASan and UBSan in
 # build-npf-fuzz: replay runs its fixed-seed pass, a time runs fresh seeds until the time is up. It is in the default list.
 # Before it, npf_path_tests: the path manager's unit tests (third_party/libnpf/tests/path_tests.c).
+# The target "ybase" is ybase's own fuzz targets (third_party/ybase/tools/fuzz.sh: base, text, syntax, media, diagram and
+# os's parsers), built in third_party/ybase/build-fuzz with this checkout's third_party/. Also in the default list.
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 SECONDS_EACH=60
 if [ "${1:-}" = replay ]; then SECONDS_EACH=0; shift; elif [[ "${1:-}" =~ ^[0-9]+$ ]]; then SECONDS_EACH=$1; shift; fi
 TARGETS=("$@")
 NPF=0
-[ ${#TARGETS[@]} -eq 0 ] && NPF=1
+YBASE=0
+[ ${#TARGETS[@]} -eq 0 ] && NPF=1 && YBASE=1
 for i in "${!TARGETS[@]}"; do [ "${TARGETS[$i]}" = npf ] && { NPF=1; unset 'TARGETS[i]'; }; done
+for i in "${!TARGETS[@]}"; do [ "${TARGETS[$i]}" = ybase ] && { YBASE=1; unset 'TARGETS[i]'; }; done
 TARGETS=("${TARGETS[@]+"${TARGETS[@]}"}")
-[ ${#TARGETS[@]} -eq 0 ] && [ "$NPF" = 1 ] && [ $# -gt 0 ] && TARGETS=()   # only npf asked
-[ ${#TARGETS[@]} -eq 0 ] && [ $# -eq 0 ] && TARGETS=(fuzz_jsonl fuzz_wire fuzz_bridge_banner fuzz_zc fuzz_platform fuzz_envroute fuzz_browse fuzz_client fuzz_git fuzz_driver fuzz_syntax fuzz_synlang fuzz_text fuzz_docsync fuzz_search fuzz_runconfig fuzz_import fuzz_tooldetail fuzz_acpmeta fuzz_http fuzz_rx fuzz_symbols fuzz_definition fuzz_fontface fuzz_term fuzz_image fuzz_mindmap fuzz_mermaid fuzz_markdown fuzz_models fuzz_modelmeta fuzz_wtinclude fuzz_lint fuzz_checkers fuzz_cron fuzz_conflict fuzz_csv fuzz_gitpath fuzz_envfile fuzz_theme fuzz_mcpimport fuzz_cmdshim fuzz_memlines fuzz_suggest fuzz_msgcard fuzz_roles fuzz_skillmd fuzz_usage fuzz_quota fuzz_textjob fuzz_update fuzz_unxz fuzz_url fuzz_httphead fuzz_sse fuzz_llm fuzz_telegram)
+[ ${#TARGETS[@]} -eq 0 ] && { [ "$NPF" = 1 ] || [ "$YBASE" = 1 ]; } && [ $# -gt 0 ] && TARGETS=()   # only npf / ybase asked
+[ ${#TARGETS[@]} -eq 0 ] && [ $# -eq 0 ] && TARGETS=(fuzz_jsonl fuzz_wire fuzz_bridge_banner fuzz_zc fuzz_platform fuzz_envroute fuzz_browse fuzz_client fuzz_git fuzz_driver fuzz_docsync fuzz_runconfig fuzz_import fuzz_tooldetail fuzz_acpmeta fuzz_http fuzz_fontface fuzz_term fuzz_markdown fuzz_models fuzz_modelmeta fuzz_checkers fuzz_theme fuzz_mcpimport fuzz_memlines fuzz_msgcard fuzz_roles fuzz_skillmd fuzz_usage fuzz_quota fuzz_textjob fuzz_update fuzz_sse fuzz_llm fuzz_telegram)
 
 CC=${CC:-}
 if [ -z "$CC" ]; then
@@ -74,4 +78,10 @@ if [ "$NPF" = 1 ]; then   # libnpf's fuzzer (its own harness: iterations and a s
         done
         echo "npf: $runs passes of every target, seeds from $((seed - runs)), no failure"
     fi
+fi
+
+if [ "$YBASE" = 1 ]; then   # ybase's targets, with its own script (its seeds in third_party/ybase/tests/fuzz/corpus)
+    YB=$ROOT/third_party/ybase
+    YBASE_DEPS_FROM=$ROOT "$YB/tools/fetch-deps.sh" >/dev/null
+    if [ "$SECONDS_EACH" = 0 ]; then CC=${CC:-} "$YB/tools/fuzz.sh" replay | tail -1; else CC=${CC:-} "$YB/tools/fuzz.sh" "$SECONDS_EACH" | tail -1; fi
 fi

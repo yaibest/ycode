@@ -157,7 +157,7 @@ G40–G46（多 agent，已做）──► 第 8 批的派出去的会话和调�
 这些已经在 CLAUDE.md 里，这里只列和本组设计最相关的，评审时对照：
 
 - 新的显示数据做成资源（`RK_*`），不加“请求 + 回复 + loading”。
-- core 的耗时工作经 `core/sched.c` 的车道；loop 上不 `yb_run`、不读写文件。
+- core 的耗时工作经 `os/sched.c`（车道表在 `core/lanes.c`） 的车道；loop 上不 `yb_run`、不读写文件。
 - 每个队列、表、缓存有上限，旁边写明到上限时怎么办，并带计数。
 - 解析外部输入的新代码都有 fuzz target（本组新增：`fuzz_lint`、`fuzz_checkers`、`fuzz_wtinclude`、`fuzz_cron`、`fuzz_telegram`、`fuzz_feishu`、`fuzz_pbwire`、`fuzz_ghnotify`、`fuzz_theme`、`fuzz_synlang`；远程：`fuzz_bridge_banner`、`fuzz_zc`，紧凑编码并进 `fuzz_wire`，libnpf 自带的 fuzz 目标接进 `tools/fuzz.sh`）。
 - core 不发英文；界面不写英文字面量。

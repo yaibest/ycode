@@ -1,5 +1,0 @@
-.env*
-!.env.example
-/config/*.json
-build/
-**/secret[0-9]

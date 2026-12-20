@@ -37,7 +37,7 @@
 | PTY | 自己写：POSIX `forkpty`，Windows ConPTY |
 | JSON | yyjson |
 | 持久化 | SQLite amalgamation，WAL，数据库只放本地用户目录；数据目录一律是 `~/.ycode`（2026-12-03 起，三个平台一样；`YCODE_DATA_DIR` 可以改） |
-| 语法高亮 | `src/syntax/`：Winc 的 winc-syntax 翻译成的 C，和 Winc 原版（`ad6d8bf`）做差分测试，必须零差异。不用 tree-sitter |
+| 语法高亮 | ybase 的 `src/syntax/`：Winc 的 winc-syntax 翻译成的 C，和 Winc 原版（`ad6d8bf`）做差分测试，必须零差异。不用 tree-sitter |
 | 终端 VT 解析 | libghostty-vt（必须 `-Dsimd=false`，否则引入 C++） |
 | 图片解码 | `libghostty-vt.a` 里的 Wuffs，三个平台同一套；不用系统解码器 |
 | 压缩 | zstd（BSD；读 Codex 的 `.jsonl.zst`；远程连接的帧压缩，2026-12-14 起编进压缩部分） |
@@ -48,26 +48,26 @@
 | Git | 以子进程调用 `git` 和 `gh` |
 | 界面文字 | 自己写的 Fluent 子集（`src/ui/lang/`，文案在 `src/ui/lang/locales/`） |
 
-- 纯 C 的内存安全靠这几样兜住：按生命周期分配的 arena；“指针 + 长度”的切片；开 ASan/UBSan 的调试构建；**所有解析外部输入的代码都有 fuzz target**（`tests/fuzz/`）。
+- 纯 C 的内存安全靠这几样兜住：按生命周期分配的 arena；“指针 + 长度”的切片；开 ASan/UBSan 的调试构建；**所有解析外部输入的代码都有 fuzz target**（`tests/fuzz/`，ybase 的在它自己的 `tests/fuzz/`）。
 
 ## 目录与分层
 
-`src/` 按层分目录，**每层只能 include 它下面的层**；`tools/check-deps.sh` 检查，`tests/run.sh` 也会跑它。每层的内容见 `docs/structure.md`，各文件的分工见 `src/core/core_internal.h` 和 `src/ui/ui_internal.h` 开头的表。
+`src/` 按层分目录，**每层只能 include 它下面的层**；`tools/check-deps.sh` 检查，`tests/run.sh` 也会跑它。基础、纯库、平台三层是 **ybase**（`third_party/ybase`，submodule `yaibest/ybase` 的 `main`，2026-12-20 第 18 批拆出；名字 `yb_` / `YB_`，include 照旧写 `"base/…"`、`"os/…"`；它有自己的 `CLAUDE.md`、测试、fuzz 和 `tools/check.sh`），ycode 自己的是契约、服务端、客户端核心、客户端四层。ybase 里不写任何程序的名字，ycode 的名字在 `proto/app.c` 的 `YB_APP`。每层的内容见 `docs/structure.md`，各文件的分工见 `src/core/core_internal.h` 和 `src/ui/ui_internal.h` 开头的表。
 
 | 层 | 目录 | 可以依赖 |
 |---|---|---|
-| 基础 | `src/base/` | 只有 libc |
-| 纯库 | `src/text/`、`src/syntax/`、`src/diagram/`、`src/media/` | base（syntax 还可以用 text）。不碰线程，不读文件 |
+| 基础（ybase） | `third_party/ybase/src/base/` | 只有 libc |
+| 纯库（ybase） | ybase 的 `src/text/`、`src/syntax/`、`src/diagram/`、`src/media/` | base（syntax 还可以用 text）。不碰线程，不读文件 |
 | 契约 | `src/proto/`：core 和 UI 之间的全部约定 | base |
-| 平台 | `src/os/`：所有因平台而异的代码，文件按“能力_平台”命名 | base |
+| 平台（ybase） | ybase 的 `src/os/`：所有因平台而异的代码，文件按“能力_平台”命名 | base |
 | 服务端 | `src/core/` | base、proto、text、syntax、media、os；**不碰 ui，也不碰 CUI** |
 | 客户端核心 | `src/client/`：连接、资源订阅、客户端读模型，桌面窗口和手机应用共用（第 17 批建） | base、proto、text、syntax、os；**不碰 core、ui、CUI** |
 | 客户端 | `src/ui/` | base、proto、text、syntax、media、diagram、os、client、CUI；**不碰 core** |
 
 - 新文件放进它所属的层和子目录，同时更新这一层的文件表（`core_internal.h` 或 `ui_internal.h`）和 `CMakeLists.txt` 里这一层的列表（`YC_*`）。两边都要用的代码往下沉到 base、text 或 proto。
 - 一个子目录只放一个领域的代码。一个文件超过 2000 行左右时按职责拆开。
-- 生成的文件不手改，改源头后重新生成：`syntax/lang_table.c`、`ui/look/filekinds_table.c`、`ui/look/brandicons_table.c`、`ui/lang/tr_table.c`、`ui/lang/tr_ids.h`、`THIRD-PARTY-LICENSES.txt`（生成脚本见 `docs/structure.md`）。
-- `third_party/cui`、`third_party/libnpf`、`third_party/ykit`：**git submodule**，指向 yaibest 的仓库（fork `yaibest/CUI`、`yaibest/libnpf` 的 `yaibest` 分支（2026-12-20 前叫 `ycode`，旧名已被规则禁止推送），`yaibest/ykit` 的 `main`；2026-12-19 起，YRemote 也用它们）。改它们：在 submodule 里改、提交、推到 fork 的 `yaibest` 分支，再在 ycode 里提交新的 submodule 指针（两边各一个提交，ycode 的提交说明写明 submodule 里改了什么）。`tools/sub.sh` 看每个 submodule 的状态、检查指针都已推送（pre-push 会跑）、按依赖顺序推送、和 YRemote 对齐版本（第 18 批，`docs/design/libs/libs.md` LB7）。CUI：**修改前先读并遵守 `third_party/cui/CLAUDE.md`**，每加一项改动同步更新 `third_party/cui/README.ycode.md`；libnpf：每项改动一个提交，记进它的 `README.ycode.md`，钉在平台支持的版本上。克隆后 `git submodule update --init`。
+- 生成的文件不手改，改源头后重新生成：ybase 的 `syntax/lang_table.c`（它的 `tools/winc-syntax-langs.py`）、`ui/look/filekinds_table.c`、`ui/look/brandicons_table.c`、`ui/lang/tr_table.c`、`ui/lang/tr_ids.h`、`THIRD-PARTY-LICENSES.txt`（生成脚本见 `docs/structure.md`）。
+- `third_party/cui`、`third_party/libnpf`、`third_party/ykit`、`third_party/ybase`：**git submodule**，指向 yaibest 的仓库（fork `yaibest/CUI`、`yaibest/libnpf` 的 `yaibest` 分支（2026-12-20 前叫 `ycode`，旧名已被规则禁止推送），`yaibest/ykit`、`yaibest/ybase` 的 `main`；2026-12-19 起，YRemote 也用它们）。改它们：在 submodule 里改、提交、推到 fork 的 `yaibest` 分支，再在 ycode 里提交新的 submodule 指针（两边各一个提交，ycode 的提交说明写明 submodule 里改了什么）。`tools/sub.sh` 看每个 submodule 的状态、检查指针都已推送（pre-push 会跑）、按依赖顺序推送、和 YRemote 对齐版本（第 18 批，`docs/design/libs/libs.md` LB7）。CUI：**修改前先读并遵守 `third_party/cui/CLAUDE.md`**，每加一项改动同步更新 `third_party/cui/README.ycode.md`；libnpf：每项改动一个提交，记进它的 `README.ycode.md`，钉在平台支持的版本上。克隆后 `git submodule update --init`。
 - `research/`（不进版本管理，只在本地）：设计和调研报告，本地 HTML。整理后的设计在 `docs/design/`，分批的计划在 `docs/plans/`，两者和报告不一致时以 `docs/design/` 为准。动到对应领域前先读：总体设计 `ycode-ade-设计.html`；异步资源、调度、流控、远程就绪 `ycode-异步资源设计.html`；core 拆成独立进程 `ycode-core拆分设计.html`；界面形态（A、C 布局）`ycode-界面形态.html`；root 和会话草稿 `ycode-root与会话草稿设计.html`；对话页和 agent 能力 `ycode-对话页优化设计.html`；多账号多供应商 `ycode-多账号与多供应商设计.html`；竞品差距和补齐顺序 `ycode-竞品差距与借鉴.html`；问题清单 `ycode-问题清单与方案.html`；远程（SSH、libnpf、平台）`ycode-远程设计.html`。
 - 根目录只放构建入口和文档。构建输出在 `build*/`，本地草稿在 `tmp/`，两者都不进版本管理。
 
@@ -178,7 +178,7 @@
 - 新功能给 `src/ui/test/selftest.c` 加一个场景并在 `tests/run.sh` 里登记；不需要 UI 的部分写进 `tests/unit/`。改到界面要看自测截图（`YCODE_SHOT_DIR`），浮层和列表还要在小窗口、多数据下看。
 - **测试不碰用户的东西**：`YCODE_DATA_DIR`、`YCODE_TRASH_DIR` 指向临时目录；手动跑自测用带 mock agent 的数据目录，否则会用上真实 agent、消耗额度。
 - 改到真实 agent 驱动时，直接用真实 agent 跑一次自测验证，不用先问（`YCODE_AGENT=claude-code` / `codex-cli` / `omp`；2026-12-04 用户要求）。**一律用成本最低的模型、最低的思考层级**（Claude 用 haiku，Codex 和 omp 用目录里最便宜的模型；思考层级取它列出的最低一档），在线程选项里指定（`CMD_NEW_THREAD` 的 s4，如 `{"model":"haiku","thought_level":"low"}`；ACP 用 agent 自己的选项 id，omp 是 `"thinking":"off"`；自测里用 `selftest.c` 的 `real_options`），不用默认模型。
-- 改到 core 或解析外部输入的代码后跑 `tools/fuzz.sh replay`；改到解析外部输入的代码后再跑 `tools/fuzz.sh 60`，崩溃输入放进 `tests/fuzz/corpus/<target>/`。
+- 改到 core 或解析外部输入的代码后跑 `tools/fuzz.sh replay`（也跑 ybase 的；改了 ybase 先在 `third_party/ybase` 里跑它的 `tools/check.sh`）；改到解析外部输入的代码后再跑 `tools/fuzz.sh 60`，崩溃输入放进 `tests/fuzz/corpus/<target>/`。
 - 改到热路径或数据通路后跑 `tests/bench.sh` 的相关项，超预算就是回归。
 - 改到 Windows 或 Linux 代码后跑 `tools/check-cross.sh`（这里没有那两种机器，只做交叉语法检查）。
 - 改 CUI 后在独立构建目录里跑它的 `ctest`；已知失败列在 `docs/testing.md`，不算新回归。

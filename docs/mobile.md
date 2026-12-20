@@ -4,7 +4,7 @@
 
 ## 第 1 步：验证（2026-12-17，通过）
 
-不改现有代码，只把客户端要的最小一套（`src/base/*.c`、`proto` 的 `msg wire items route hold bridgeline zc chan platform`、`os/fs.c`、`ui/link_npf.c`，加 libuv、libnpf、yyjson、zstd、Monocypher）用一个几十行的 `main` 编成命令行程序：直连主机，发 `CMD_HELLO`，打印收到的 `EV_HELLO` 和 `EV_PROJECT`。程序和 CMake 在 `tmp/mobile-spike/`（不进版本管理，用完即弃；正式的构建是第 3 步）。
+不改现有代码，只把客户端要的最小一套（`third_party/ybase/src/base/*.c`、`proto` 的 `msg wire items route hold bridgeline zc chan platform`、`os/fs.c`、`ui/link_npf.c`，加 libuv、libnpf、yyjson、zstd、Monocypher）用一个几十行的 `main` 编成命令行程序：直连主机，发 `CMD_HELLO`，打印收到的 `EV_HELLO` 和 `EV_PROJECT`。程序和 CMake 在 `tmp/mobile-spike/`（不进版本管理，用完即弃；正式的构建是第 3 步）。
 
 主机：临时数据目录，mock agent，一个项目；`ycode remote enable --port 47555 --host 127.0.0.1`，`ycode remote key` 取直连密钥。
 

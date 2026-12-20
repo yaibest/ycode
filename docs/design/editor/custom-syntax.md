@@ -13,7 +13,7 @@
 
 ## 现在
 
-- **词法器是表驱动的。** 一种语言就是一个 `yb_language`（`src/syntax/syntax.h`），由几十个开关和列表组成：扩展名、文件名、`#!` 解释器、关键字、内置名、注释、各种字符串、插值、heredoc、装饰器、变量写法、缩进等。`lexer.c` 只读这些字段，里面没有一处按语言 id 判断（2026-12-08 核对过：`strcmp(...->id` 在 `lexer.c` 里是 0 处）。
+- **词法器是表驱动的。** 一种语言就是一个 `yb_language`（`third_party/ybase/src/syntax/syntax.h`），由几十个开关和列表组成：扩展名、文件名、`#!` 解释器、关键字、内置名、注释、各种字符串、插值、heredoc、装饰器、变量写法、缩进等。`lexer.c` 只读这些字段，里面没有一处按语言 id 判断（2026-12-08 核对过：`strcmp(...->id` 在 `lexer.c` 里是 0 处）。
 - 内置 67 种语言在 `lang_table.c` 里，是 `tools/winc-syntax-langs.py` 生成的静态数据。`lang.c` 的 `yb_syn_find` / `yb_syn_detect` / `yb_syn_language_at` 只认这张静态表。
 - **两个进程都用这张表。** core 有 `core/fs/search.c`（大纲、跳转）、`core/fs/checkers.c`、`core/git/jobs.c`，其中前两个在线程池里调用。UI 有编辑器（`editor_internal.h` 的 `lang`、`park.c` 的 highlighter）、`nav.c`、`fold.c`、`look/syncolor.c`（预览、diff、聊天代码块）和 `look/fileicons.c`。
 - **语言编号进了行状态。** Markdown 代码块的状态是 `YB_LS_FENCE`，`b` 的高 8 位是语言在表里的下标（`lexer.c` 的 `fence`，0xFF 表示没有）。`yb_syn_fence_language` 只接受下标小于 256 的语言。
@@ -173,7 +173,7 @@ R1：UI 不读数据目录，只拿资源；远程时 core 在主机上，用的
 
 ## 没选的方案
 
-- **导入 TextMate grammar**：规则是 Oniguruma 正则，要回溯、lookbehind、反向引用；`src/text/rx.c` 是不回溯的 Pike VM，这几样正好都没有。它的行状态是一个不限深度的 scope 栈，和现在 4 字节的行首状态对不上，增量高亮和“每帧按预算算到可见行”都要重做。一行的耗时没有上界，违反 UI 线程 1 ms 的预算。要支持，等于再引入一个正则引擎和一个新的高亮器，代价接近重写一遍。
+- **导入 TextMate grammar**：规则是 Oniguruma 正则，要回溯、lookbehind、反向引用；`third_party/ybase/src/text/rx.c` 是不回溯的 Pike VM，这几样正好都没有。它的行状态是一个不限深度的 scope 栈，和现在 4 字节的行首状态对不上，增量高亮和“每帧按预算算到可见行”都要重做。一行的耗时没有上界，违反 UI 线程 1 ms 的预算。要支持，等于再引入一个正则引擎和一个新的高亮器，代价接近重写一遍。
 - **tree-sitter**：2026-11-24 为了体积（22 MB → 3.9 MB）和纯 C 移除了，不回头。
 - **语言文件写成插件里的代码**：插件不进进程（插件设计第 1 节）。词法是每一帧每一行都要跑的热路径，不能隔着一个进程。语言文件以后可以由数据型插件提供（`contributes.syntaxes`，和主题、图标走同一条 `RK_PLUGIN_ASSET`），但格式还是这里的 JSON。
 - **要更准的高亮**：走插件设计第 12 节的语言插件（LSP 的 semantic tokens），叠在词法高亮上面，不在这里做。

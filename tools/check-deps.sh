@@ -1,6 +1,7 @@
 #!/bin/bash
-# The layers of src/ include only what is below them (CLAUDE.md, 目录):
-#   base < text < syntax;  base < proto;  base < os;  base < media;  base < diagram;
+# The layers of src/ include only what is below them (CLAUDE.md, 目录). base, text, syntax, os, media and diagram are
+# ybase's (third_party/ybase, its own tools/check-deps.sh); ycode's layers include them as "base/..." and so on:
+#   base < proto;
 #   core: base proto text syntax media os;   client: base proto text syntax os;
 #   ui: base proto text syntax media diagram os client (and CUI).
 # core and ui never include each other: they meet only in proto/ (messages, the link). client (plan 17) is shared by the
@@ -13,20 +14,14 @@ status=0
 
 allowed() {   # allowed <layer>: the include prefixes it may use
     case $1 in
-    base)   echo "base" ;;
     proto)  echo "base proto" ;;
-    text)   echo "base text" ;;
-    syntax) echo "base text syntax" ;;
-    os)     echo "base os" ;;
-    media)  echo "base media" ;;
-    diagram) echo "base diagram" ;;
     core)   echo "base proto text syntax media os core" ;;
     client) echo "base proto text syntax os client" ;;
     ui)     echo "base proto text syntax media diagram os client ui" ;;
     esac
 }
 
-for layer in base proto text syntax media diagram os core client ui; do
+for layer in proto core client ui; do
     ok=" $(allowed $layer) "
     while IFS= read -r hit; do
         file=${hit%%:*}

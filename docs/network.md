@@ -6,15 +6,15 @@
 
 | 文件 | 做什么 |
 |---|---|
-| `src/base/url.c` | 拆 URL（只认 http / https / ws / wss，带 `user@` 的拒绝）、本机和私有地址的判断（IPv4、IPv6、映射地址；`010.0.0.1` 这种前导 0 拒绝）、重定向的 `Location` 按原 URL 解析、`NO_PROXY` 匹配。纯函数，`fuzz_url` |
-| `src/base/httphead.c` | 响应头：找到头的结尾、状态码（`HTTP/2 200` 也认）、按名字取值。64 KB 上限。纯函数，`fuzz_httphead`。放在 base 是因为 os 层的 curl 实现要用 |
-| `src/os/http.h` | 三种实现的共同接口和“必须一致的行为” |
-| `src/os/http_curl.c` | curl 子进程，libuv 读 stdout（Linux 用；三个平台都编进来，`YCODE_HTTP=curl` 切过去） |
-| `src/os/http_mac.m` | NSURLSession（ARC） |
-| `src/os/http_win.c` | WinHTTP，异步模式 |
+| `third_party/ybase/src/base/url.c` | 拆 URL（只认 http / https / ws / wss，带 `user@` 的拒绝）、本机和私有地址的判断（IPv4、IPv6、映射地址；`010.0.0.1` 这种前导 0 拒绝）、重定向的 `Location` 按原 URL 解析、`NO_PROXY` 匹配。纯函数，`fuzz_url` |
+| `third_party/ybase/src/base/httphead.c` | 响应头：找到头的结尾、状态码（`HTTP/2 200` 也认）、按名字取值。64 KB 上限。纯函数，`fuzz_httphead`。放在 base 是因为 os 层的 curl 实现要用 |
+| `third_party/ybase/src/os/http.h` | 三种实现的共同接口和“必须一致的行为” |
+| `third_party/ybase/src/os/http_curl.c` | curl 子进程，libuv 读 stdout（Linux 用；三个平台都编进来，`YCODE_HTTP=curl` 切过去） |
+| `third_party/ybase/src/os/http_mac.m` | NSURLSession（ARC） |
+| `third_party/ybase/src/os/http_win.c` | WinHTTP，异步模式 |
 | `src/core/net/net.c` | 宿主：放行规则、队列、截止时间、重定向、上限、代理、日志、指标，以及给线程池用的阻塞桥 `yc_net_fetch` |
 | `src/core/net/sse.c` | SSE 解析，纯函数，`fuzz_sse` |
-| `src/os/wss*.h`、`wss_mac.m`、`wss_win.c`、`src/core/net/ws.c` | WebSocket，见下面“WebSocket” |
+| `third_party/ybase/src/os/wss*.h`、`wss_mac.m`、`wss_win.c`、`src/core/net/ws.c` | WebSocket，见下面“WebSocket” |
 
 `tools/check-deps.sh` 禁止 `src/ui/` include `os/http.h` 和 `os/wss.h`（N1：只有 core 上网）。
 
@@ -76,9 +76,9 @@
 
 | 文件 | 做什么 |
 |---|---|
-| `src/os/wss.h` | 接口和“必须一致的行为”：自动回 pong、分片拼成整条、单条超限关闭（1009）、发送队列 `YB_WSS_QUEUE` 1 MB、握手不跟重定向、证书不过就失败 |
-| `src/os/wss_mac.m` | `NSURLSessionWebSocketTask`；会话配置和 `http_mac.m` 共用（`os/http_mac.h` 的 `yb_mac_session_config`、`yb_mac_net_class`）。连接的状态是一个 ObjC 对象，挂起的收发 block 持有它，主人放手后也不会碰到已释放的内存 |
-| `src/os/wss_win.c` | WinHTTP：握手照 `http_win.c`（代理、证书、407 用当前身份），然后 `WinHttpWebSocketCompleteUpgrade`；一次只能有一个发送在途（WinHTTP 的规矩），其余在我们的队列里；关闭用 `WinHttpWebSocketShutdown`，对方的关闭帧在一直挂着的接收里到 |
+| `third_party/ybase/src/os/wss.h` | 接口和“必须一致的行为”：自动回 pong、分片拼成整条、单条超限关闭（1009）、发送队列 `YB_WSS_QUEUE` 1 MB、握手不跟重定向、证书不过就失败 |
+| `third_party/ybase/src/os/wss_mac.m` | `NSURLSessionWebSocketTask`；会话配置和 `http_mac.m` 共用（`os/http_mac.h` 的 `yb_mac_session_config`、`yb_mac_net_class`）。连接的状态是一个 ObjC 对象，挂起的收发 block 持有它，主人放手后也不会碰到已释放的内存 |
+| `third_party/ybase/src/os/wss_win.c` | WinHTTP：握手照 `http_win.c`（代理、证书、407 用当前身份），然后 `WinHttpWebSocketCompleteUpgrade`；一次只能有一个发送在途（WinHTTP 的规矩），其余在我们的队列里；关闭用 `WinHttpWebSocketShutdown`，对方的关闭帧在一直挂着的接收里到 |
 | Linux | 还没有（`yb_wss_native()` 为 NULL，`yc_ws_available()` 为假，打开直接报 `UNAVAILABLE`）；做 Linux 实机时用 libwebsockets 加 Mbed TLS |
 | `src/core/net/ws.c` | 宿主：`yc_ws_open` / `send` / `close` / `cancel` / `cancel_owner`。放行规则（wss；ws 只到本机，或允许时到私有地址的 IP，名字不行）、N6 的代理、同时 16 条、连接 30 s、可选的静默截止、单条 1 MB（最多可设 16 MB）、每条连接排给 loop 的消息最多 8 MB（再多关闭，TOO_LARGE）、我们的关闭 5 s 没有回应就断开、失败的一行日志、`RK_STATS` 的 `ws` 行 |
 

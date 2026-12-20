@@ -62,7 +62,7 @@ START
 
 只需要 varint、带长度前缀的字段、嵌套消息这三样，不引入 protobuf 库。
 
-- 放在 `src/base/pbwire.c`：纯函数，读是“给一段字节，逐个吐出（字段号，类型，值或切片）”，写是往缓冲里追加一个字段。不认识的字段跳过。
+- 放在 `third_party/ybase/src/base/pbwire.c`：纯函数，读是“给一段字节，逐个吐出（字段号，类型，值或切片）”，写是往缓冲里追加一个字段。不认识的字段跳过。
 - 长度一律和剩余字节比对；嵌套只有一层（headers）。
 - 单元测试 `test_pbwire` 加 fuzz（并入 `fuzz_feishu`，再单独一个 `fuzz_pbwire`）。
 

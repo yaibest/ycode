@@ -28,55 +28,26 @@ static bool only(const char *name) {
 #define RUN(t) do { if (only(&#t[5])) t(); } while (0)
 
 int main(void) {
-    RUN(test_regex);
     RUN(test_fonts);
     RUN(test_theme);
     RUN(test_icons);
-    RUN(test_syntax);
-    RUN(test_synlang);
-    RUN(test_text);
     RUN(test_docsync);
-    RUN(test_fuzzy);
-    RUN(test_media);
-    RUN(test_mindmap);
-    RUN(test_mermaid);
     RUN(test_i18n);
-    RUN(test_search);
-    RUN(test_indent);
-    RUN(test_rx);
-    RUN(test_symbols);
-    RUN(test_definition);
-    RUN(test_scopes);
     RUN(test_bookmarks);
     RUN(test_runconfig);
-    RUN(test_search_replace);
-    RUN(test_search_paths);
-    RUN(test_search_spec);
-    RUN(test_proc);
-    RUN(test_pty);
     RUN(test_store);
-    RUN(test_version);
     RUN(test_app);
     RUN(test_changelog);
     RUN(test_update);
-    RUN(test_unxz);
     RUN(test_bridgeline);
     RUN(test_roles);
     RUN(test_skills);
     RUN(test_mcplib);
     RUN(test_bot);
-    RUN(test_cron);
     RUN(test_memlines);
     RUN(test_telegram);
-    RUN(test_autostart);
-    RUN(test_conflict);
-    RUN(test_gitpath);
     RUN(test_checkpoint);
-    RUN(test_envfile);
-    RUN(test_utf8cut);
     RUN(test_tilefx);
-    RUN(test_csv);
-    RUN(test_proc_speed);
     RUN(test_wire);
     RUN(test_wire_compact);
     RUN(test_wire_zstd);
@@ -91,14 +62,9 @@ int main(void) {
     RUN(test_ignorepat);
     RUN(test_path_absolute);
     RUN(test_path_expand);
-    RUN(test_fs);
-    RUN(test_path_user);
     RUN(test_path_under);
-    RUN(test_cmdshim);
     RUN(test_wtname);
     RUN(test_lint);
-    RUN(test_suggest);
-    RUN(test_editing);
     RUN(test_models);
     RUN(test_modelmeta);
     RUN(test_route);
@@ -114,7 +80,6 @@ int main(void) {
     RUN(test_res_home);
     RUN(test_llm);
     RUN(test_net);
-    RUN(test_sched);
     printf("unit: %d checks, %d failed\n", unit_checks, unit_failures);
     return unit_failures != 0;
 }

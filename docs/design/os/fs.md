@@ -50,7 +50,7 @@
 ### F1 放在哪
 
 - **路径的字符串函数留在 `base`**（不碰磁盘）：已有 `yb_path_fwd`、`_under`、`_same`、`_absolute`、`_resolve`、`yb_basename`，12-12 加了 `yb_path_expand`。
-- **碰磁盘的放进 `src/os/fs.h`**，实现 `os/fs.c`（大部分用 libuv，三个平台共用），Windows 特有的部分放 `os/fs_win.c`、其余平台 `os/fs_posix.c`（按“能力_平台”命名）。core 和 UI 都能用（UI 写自己的东西：备份、托盘日志）。
+- **碰磁盘的放进 `third_party/ybase/src/os/fs.h`**，实现 `os/fs.c`（大部分用 libuv，三个平台共用），Windows 特有的部分放 `os/fs_win.c`、其余平台 `os/fs_posix.c`（按“能力_平台”命名）。core 和 UI 都能用（UI 写自己的东西：备份、托盘日志）。
 - `base/util.c` 里现有的 `yc_mkdirs`、`yc_write_atomic`、`yc_rename`、`yc_rmdir_empty` 搬进 `os/fs`，旧名字在迁移期间留作转发，迁完删掉。`base` 照规则只依赖 libc，碰磁盘的本来就不该在那里。
 
 ### F2 路径入口
@@ -126,7 +126,7 @@ Windows 上文件被别的进程以不共享删除的方式开着时，改名和
 
 ### F11 规则检查
 
-`tools/check-deps.sh` 加一条，照禁止裸 `snprintf` 的做法：在 `src/os/fs*.c` 和测试之外，禁止 `uv_fs_mkdir`、`uv_fs_rename`、`uv_fs_unlink`、`uv_fs_rmdir`、`uv_fs_symlink`、`remove(`、`rename(`（已有）、`mkdir(` / `_mkdir(`，以及以写方式 `fopen`（`"w`、`"a`）。确实要例外的（`os/trash_*`、`os/selfupdate_*`、读写 SQLite 的）登记在脚本里并写明原因，同 R1 的例外清单。
+`tools/check-deps.sh` 加一条，照禁止裸 `snprintf` 的做法：在 `third_party/ybase/src/os/fs*.c` 和测试之外，禁止 `uv_fs_mkdir`、`uv_fs_rename`、`uv_fs_unlink`、`uv_fs_rmdir`、`uv_fs_symlink`、`remove(`、`rename(`（已有）、`mkdir(` / `_mkdir(`，以及以写方式 `fopen`（`"w`、`"a`）。确实要例外的（`os/trash_*`、`os/selfupdate_*`、读写 SQLite 的）登记在脚本里并写明原因，同 R1 的例外清单。
 
 ## 步骤
 

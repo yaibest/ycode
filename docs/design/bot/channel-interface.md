@@ -161,7 +161,7 @@ typedef struct { const char *key; int label; int kind; bool required; const char
 | HTTP 请求 | `curl -K` 子进程，NET 车道 | 所有渠道的发消息、换令牌 | 已有（`providers.c` 的做法） |
 | 长轮询 | 同上，POLL 车道，每个渠道一个位置 | Telegram、收件箱 | 新 |
 | `gh` | `gh api` 子进程 | GitHub | 已有 `gh` 的调用 |
-| WebSocket（TLS） | `src/os/wss_<平台>`：macOS、Windows 用系统的，Linux 用 vendored 库 | 飞书；以后 Slack | 新，见下 |
+| WebSocket（TLS） | `third_party/ybase/src/os/wss_<平台>`：macOS、Windows 用系统的，Linux 用 vendored 库 | 飞书；以后 Slack | 新，见下 |
 
 ### WebSocket 客户端：`os/wss`
 
@@ -170,7 +170,7 @@ typedef struct { const char *key; int label; int kind; bool required; const char
 平台层的一个新能力，文件照“能力_平台”命名：
 
 ```c
-/* src/os/wss.h */
+/* third_party/ybase/src/os/wss.h */
 yb_wss *yc_wss_connect(const char *url, const yc_wss_opts *opts, const yc_wss_cb *cb, void *user);
 bool    yc_wss_send(yb_wss *w, const void *data, size_t n, bool binary);   /* false：发送队列满了 */
 void    yc_wss_close(yb_wss *w);                                           /* 之后不再有回调 */

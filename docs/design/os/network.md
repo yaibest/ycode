@@ -67,13 +67,13 @@ core/net/            网络宿主：在 loop 上；登记、并发、排队、�
   sse.c              SSE 解析（纯函数，fuzz_sse）
   head.c             HTTP 响应头解析（curl 实现用；纯函数，fuzz_httphead）
         │  只认 os/http.h、os/wss.h
-src/os/              每个平台一份实现，回调可能来自别的线程
+third_party/ybase/src/os/              每个平台一份实现，回调可能来自别的线程
   http.h  wss.h      接口和“必须一致的行为”（注释写全，测试对着它）
   http_mac.m         NSURLSession
   http_win.c         WinHTTP（异步模式）
   http_curl.c        curl 子进程 + libuv 管道（Linux；其他平台编进来作诊断和差分测试用）
   wss_mac.m  wss_win.c  wss_linux.c（推后）
-src/base/url.c       URL 拆解、loopback 判断（os 和 core 都要，所以沉到 base）
+third_party/ybase/src/base/url.c       URL 拆解、loopback 判断（os 和 core 都要，所以沉到 base）
 ```
 
 - `os/` 只做“把一个请求在这个平台上发出去、把字节交回来”。重定向、并发、日志、重试一律在 `core/net/` 做一次，不在三份实现里各写一遍。
@@ -82,7 +82,7 @@ src/base/url.c       URL 拆解、loopback 判断（os 和 core 都要，所以�
 ## N3 os 层接口（草案）
 
 ```c
-/* src/os/http.h */
+/* third_party/ybase/src/os/http.h */
 typedef struct { const char *name; size_t nname; const char *value; size_t nvalue; bool secret; } yb_http_header;
 
 typedef struct {
