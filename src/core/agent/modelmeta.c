@@ -104,7 +104,7 @@ static void take_options(yc_meta_model *x, yyjson_val *opts) {
                 bool seen = false;
                 for (int q = 0; q < x->nefforts; q++) seen |= !strcmp(x->efforts[q], s);
                 if (seen) continue;
-                yc_snprintf(x->efforts[x->nefforts++], sizeof x->efforts[0], "%s", s);
+                yb_snprintf(x->efforts[x->nefforts++], sizeof x->efforts[0], "%s", s);
             }
             if (x->nefforts) x->kind = YC_META_EFFORT_LEVELS;
         } else if (!strcmp(type, "toggle")) {
@@ -121,16 +121,16 @@ static void take_options(yc_meta_model *x, yyjson_val *opts) {
  * models). The text is not kept: `len` bytes are read, however large the file */
 /* the parse's memory (several times the 8 MB file) from a zone, so it goes back to the system when done rather than
  * staying in the allocator's cache (os/memzone.h) */
-static void *za_malloc(void *ctx, size_t n) { return yc_mzone_alloc(ctx, n); }
-static void *za_realloc(void *ctx, void *p, size_t old, size_t n) { (void)old; return yc_mzone_realloc(ctx, p, n); }
-static void za_free(void *ctx, void *p) { yc_mzone_free(ctx, p); }
+static void *za_malloc(void *ctx, size_t n) { return yb_mzone_alloc(ctx, n); }
+static void *za_realloc(void *ctx, void *p, size_t old, size_t n) { (void)old; return yb_mzone_realloc(ctx, p, n); }
+static void za_free(void *ctx, void *p) { yb_mzone_free(ctx, p); }
 
 yc_meta *yc_meta_parse(const char *json, size_t len) {
-    yc_mzone *zone = yc_mzone_new();
+    yb_mzone *zone = yb_mzone_new();
     yyjson_alc alc = { za_malloc, za_realloc, za_free, zone };
     yyjson_doc *d = json ? yyjson_read_opts((char *)json, len, 0, &alc, NULL) : NULL;
     yyjson_val *root = yyjson_doc_get_root(d);
-    if (!yyjson_is_obj(root)) { yyjson_doc_free(d); yc_mzone_destroy(zone); return NULL; }
+    if (!yyjson_is_obj(root)) { yyjson_doc_free(d); yb_mzone_destroy(zone); return NULL; }
     yc_meta *m = calloc(1, sizeof *m);
     if (!m) abort();
     m->bytes = len;
@@ -188,7 +188,7 @@ yc_meta *yc_meta_parse(const char *json, size_t len) {
         if (p) { p->n = m->nmodels - p->first; p->nall = nall; }
     }
     yyjson_doc_free(d);
-    yc_mzone_destroy(zone);
+    yb_mzone_destroy(zone);
     if (!m->nproviders) { yc_meta_free(m); return NULL; }
     return m;
 }
@@ -410,7 +410,7 @@ char *yc_meta_codex_catalog(const yc_meta *m, const yc_meta_provider *p, char *c
 
 /* ---- the cache ---- */
 
-static char *meta_path(const char *dir, const char *name) { return yc_printf("%s/cache/%s", dir, name); }
+static char *meta_path(const char *dir, const char *name) { return yb_printf("%s/cache/%s", dir, name); }
 
 /* the cached table in dir, *when = when it was fetched (0: not known); NULL when there is no file, it is larger than
  * YC_META_FILE_MAX, or it is not a models.dev answer (the file is left as it is: the next fetch replaces it) */
@@ -419,7 +419,7 @@ yc_meta *yc_meta_load(const char *dir, int64_t *when) {
     if (!dir || !*dir) return NULL;
     char *mp = meta_path(dir, "models.dev.meta");
     size_t n = 0;
-    char *meta = yc_fs_read(mp, 512, &n);
+    char *meta = yb_fs_read(mp, 512, &n);
     free(mp);
     if (meta) {
         yyjson_doc *d = yyjson_read(meta, n, 0);
@@ -429,22 +429,22 @@ yc_meta *yc_meta_load(const char *dir, int64_t *when) {
         free(meta);
     }
     char *jp = meta_path(dir, "models.dev.json");
-    yc_mzone *zone = yc_mzone_new();   /* the 8 MB read into a block of its own, unmapped after (memzone.h) */
+    yb_mzone *zone = yb_mzone_new();   /* the 8 MB read into a block of its own, unmapped after (memzone.h) */
     char *json = NULL;
     FILE *f = fopen(jp, "rb");
     if (f && fseek(f, 0, SEEK_END) == 0) {
         long sz = ftell(f);
-        if (sz > 0 && (unsigned long)sz <= YC_META_FILE_MAX && fseek(f, 0, SEEK_SET) == 0 && (json = yc_mzone_alloc(zone, (size_t)sz)) != NULL) {
+        if (sz > 0 && (unsigned long)sz <= YC_META_FILE_MAX && fseek(f, 0, SEEK_SET) == 0 && (json = yb_mzone_alloc(zone, (size_t)sz)) != NULL) {
             n = fread(json, 1, (size_t)sz, f);
-            if (n != (size_t)sz) { yc_mzone_free(zone, json); json = NULL; }
+            if (n != (size_t)sz) { yb_mzone_free(zone, json); json = NULL; }
         }
     }
     if (f) fclose(f);
     free(jp);
-    if (!json) { yc_mzone_destroy(zone); return NULL; }
+    if (!json) { yb_mzone_destroy(zone); return NULL; }
     yc_meta *m = yc_meta_parse(json, n);
-    yc_mzone_free(zone, json);
-    yc_mzone_destroy(zone);
+    yb_mzone_free(zone, json);
+    yb_mzone_destroy(zone);
     if (m && when) m->fetched_at = *when;
     return m;
 }
@@ -452,12 +452,12 @@ yc_meta *yc_meta_load(const char *dir, int64_t *when) {
 /* the fetched text and when it was fetched into dir's cache (temporary files, then renamed) */
 bool yc_meta_store(const char *dir, const char *json, size_t len, int64_t when) {
     if (!dir || !*dir || !json || !len) return false;
-    char *cdir = yc_printf("%s/cache", dir);
-    yc_fs_mkdirs(cdir, YC_FS_SHARED, NULL);
+    char *cdir = yb_printf("%s/cache", dir);
+    yb_fs_mkdirs(cdir, YB_FS_SHARED, NULL);
     free(cdir);
     char *jp = meta_path(dir, "models.dev.json"), *mp = meta_path(dir, "models.dev.meta");
-    char *meta = yc_printf("{\"fetched_at\":%lld}", (long long)when);
-    bool ok = yc_fs_write_atomic(jp, json, len, YC_FS_FILE_SHARED, NULL) && yc_fs_write_atomic(mp, meta, strlen(meta), YC_FS_FILE_SHARED, NULL);
+    char *meta = yb_printf("{\"fetched_at\":%lld}", (long long)when);
+    bool ok = yb_fs_write_atomic(jp, json, len, YB_FS_FILE_SHARED, NULL) && yb_fs_write_atomic(mp, meta, strlen(meta), YB_FS_FILE_SHARED, NULL);
     free(jp);
     free(mp);
     free(meta);

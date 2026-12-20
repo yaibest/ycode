@@ -99,7 +99,7 @@ bool yc_setting_str(const char *key, char *out, size_t cap) {   /* false: not se
     yyjson_mut_val *v = get(key);
     if (cap) out[0] = 0;
     if (!yyjson_mut_is_str(v) || !cap) return false;
-    yc_snprintf(out, cap, "%s", yyjson_mut_get_str(v));
+    yb_snprintf(out, cap, "%s", yyjson_mut_get_str(v));
     return out[0] != 0;
 }
 
@@ -110,7 +110,7 @@ void yc_computer_name(char *out, size_t cap, bool system) {
     size_t n = sizeof h;
     if (uv_os_gethostname(h, &n) != 0) h[0] = 0, n = 0;
     if (n > 6 && !strcmp(h + n - 6, ".local")) h[n -= 6] = 0;
-    yc_snprintf(out, cap, "%s", h);
+    yb_snprintf(out, cap, "%s", h);
 }
 
 /* worktree step 3: where new worktrees go, from the setting (an absolute path, ~ for the home), else the default */
@@ -119,9 +119,9 @@ static void apply_core_settings(void) {
     yc_setting_str("network.proxy", px, sizeof px);
     yc_net_set_proxy(px);
     char loc[1024];
-    if (!yc_setting_str("worktree.location", loc, sizeof loc)) { yc_worktrees_dir_set(NULL); return; }
-    char *full = yc_path_from_user(loc, NULL);
-    yc_worktrees_dir_set(full);   /* (a relative one, "~name": the default) */
+    if (!yc_setting_str("worktree.location", loc, sizeof loc)) { yb_worktrees_dir_set(NULL); return; }
+    char *full = yb_path_from_user(loc, NULL);
+    yb_worktrees_dir_set(full);   /* (a relative one, "~name": the default) */
     free(full);
 }
 

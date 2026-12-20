@@ -1,4 +1,4 @@
-/* yc_copy_file on macOS and Linux (copy.h) */
+/* yb_copy_file on macOS and Linux (copy.h) */
 #include "os/copy.h"
 #include <errno.h>
 #include <fcntl.h>
@@ -25,7 +25,7 @@ static int copy_link(const char *from, const char *to) {
     return symlink(target, to) == 0 ? 0 : -1;
 }
 
-int yc_copy_file(const char *from, const char *to, bool *cloned) {
+int yb_copy_file(const char *from, const char *to, bool *cloned) {
     if (cloned) *cloned = false;
     struct stat st;
     if (lstat(from, &st) != 0) return -1;

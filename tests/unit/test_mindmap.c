@@ -13,15 +13,15 @@ static void measure(void *u, const char *t, int len, int depth, float *w, float 
     *h = (float)lines * 17;
 }
 
-static bool text_is(const yc_mm_node *n, const char *s) { return n->len == (int)strlen(s) && !memcmp(n->text, s, (size_t)n->len); }
+static bool text_is(const yb_mm_node *n, const char *s) { return n->len == (int)strlen(s) && !memcmp(n->text, s, (size_t)n->len); }
 
-static bool overlap(const yc_mm_node *a, const yc_mm_node *b) {
+static bool overlap(const yb_mm_node *a, const yb_mm_node *b) {
     return a->x < b->x + b->w - 0.01f && b->x < a->x + a->w - 0.01f && a->y < b->y + b->h - 0.01f && b->y < a->y + a->h - 0.01f;
 }
 
 void test_mindmap(void) {
     printf("mind maps: parsed, laid out without overlaps\n");
-    static yc_mindmap m;
+    static yb_mindmap m;
     const char *src =
         "%% a comment\n"
         "mindmap\n"
@@ -43,22 +43,22 @@ void test_mindmap(void) {
         "      id3))Bang((\n"
         "      id4)Cloud(\n"
         "      id5(\"`**Rounded**`\")\n";
-    CHECK(yc_mindmap_is(src, strlen(src)));
-    CHECK(!yc_mindmap_is("graph TD\n A-->B\n", 16));
-    CHECK(yc_mindmap_is("---\ntitle: x\n---\nmindmap\n  a\n", 28));
-    CHECK(yc_mindmap_parse(src, strlen(src), &m) && !m.cut);
+    CHECK(yb_mindmap_is(src, strlen(src)));
+    CHECK(!yb_mindmap_is("graph TD\n A-->B\n", 16));
+    CHECK(yb_mindmap_is("---\ntitle: x\n---\nmindmap\n  a\n", 28));
+    CHECK(yb_mindmap_parse(src, strlen(src), &m) && !m.cut);
     CHECK(m.count == 17);
-    CHECK(text_is(&m.n[0], "mindmap") && m.n[0].shape == YC_MM_CIRCLE && m.n[0].parent == -1);
+    CHECK(text_is(&m.n[0], "mindmap") && m.n[0].shape == YB_MM_CIRCLE && m.n[0].parent == -1);
     CHECK(text_is(&m.n[1], "Origins") && m.n[1].depth == 1 && m.n[1].branch == 0);
     CHECK(text_is(&m.n[4], "British popular psychology author Tony Buzan") && m.n[4].depth == 3 && m.n[4].parent == 3 && m.n[4].branch == 0);
     CHECK(text_is(&m.n[6], "On effectiveness\nand features"));   /* <br/> a line break */
-    CHECK(text_is(&m.n[7], "On Automatic creation") && m.n[7].shape == YC_MM_SQUARE);
+    CHECK(text_is(&m.n[7], "On Automatic creation") && m.n[7].shape == YB_MM_SQUARE);
     CHECK(m.n[9].parent == 8 && m.n[10].parent == 8);   /* deeper indented than "Uses": its children */
     CHECK(text_is(&m.n[12], "Pen and paper"));          /* :::classes off */
-    CHECK(m.n[13].shape == YC_MM_HEXAGON && m.n[14].shape == YC_MM_BANG && m.n[15].shape == YC_MM_CLOUD);
-    CHECK(text_is(&m.n[16], "**Rounded**") && m.n[16].shape == YC_MM_ROUNDED);   /* quotes and backticks off */
+    CHECK(m.n[13].shape == YB_MM_HEXAGON && m.n[14].shape == YB_MM_BANG && m.n[15].shape == YB_MM_CLOUD);
+    CHECK(text_is(&m.n[16], "**Rounded**") && m.n[16].shape == YB_MM_ROUNDED);   /* quotes and backticks off */
     CHECK(m.n[11].branch == 2 && m.n[16].branch == 2);
-    yc_mindmap_layout(&m, measure, NULL, 36, 10);
+    yb_mindmap_layout(&m, measure, NULL, 36, 10);
     bool apart = true, inside = true, both = false, right = false, left = false;
     for (int i = 0; i < m.count; i++) {
         inside &= m.n[i].x >= -0.01f && m.n[i].y >= -0.01f && m.n[i].x + m.n[i].w <= m.width + 0.01f && m.n[i].y + m.n[i].h <= m.height + 0.01f;
@@ -73,11 +73,11 @@ void test_mindmap(void) {
     char *big = malloc(200000);
     size_t k = (size_t)snprintf(big, 200000, "mindmap\n  root\n");
     for (int i = 0; i < 2000 && k < 190000; i++) k += (size_t)snprintf(big + k, 200000 - k, "%*sn%d\n", 4 + (i % 40) * 2, "", i);
-    CHECK(yc_mindmap_parse(big, k, &m) && m.cut && m.count == YC_MM_NODES);
+    CHECK(yb_mindmap_parse(big, k, &m) && m.cut && m.count == YB_MM_NODES);
     int deepest = 0;
     for (int i = 0; i < m.count; i++) if (m.n[i].depth > deepest) deepest = m.n[i].depth;
-    CHECK(deepest <= YC_MM_DEPTH);
-    yc_mindmap_layout(&m, measure, NULL, 36, 10);
+    CHECK(deepest <= YB_MM_DEPTH);
+    yb_mindmap_layout(&m, measure, NULL, 36, 10);
     CHECK(m.width > 0);
     free(big);
 }

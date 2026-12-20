@@ -165,16 +165,16 @@ void test_quota(void) {
     /* SHA-256 (FIPS 180-2's "abc"), HMAC-SHA256 (RFC 4231 cases 1 and 2), and SigV4: AWS's own example (IAM ListUsers) */
     unsigned char h[32];
     char hx[65];
-    yc_sha256_of("abc", 3, h);
-    yc_hex(h, 32, hx);
+    yb_sha256_of("abc", 3, h);
+    yb_hex(h, 32, hx);
     CHECK(!strcmp(hx, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"));
     unsigned char key1[20];
     memset(key1, 0x0b, sizeof key1);
-    yc_hmac_sha256(key1, 20, "Hi There", 8, h);
-    yc_hex(h, 32, hx);
+    yb_hmac_sha256(key1, 20, "Hi There", 8, h);
+    yb_hex(h, 32, hx);
     CHECK(!strcmp(hx, "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7"));
-    yc_hmac_sha256("Jefe", 4, "what do ya want for nothing?", 28, h);
-    yc_hex(h, 32, hx);
+    yb_hmac_sha256("Jefe", 4, "what do ya want for nothing?", 28, h);
+    yb_hex(h, 32, hx);
     CHECK(!strcmp(hx, "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843"));
     const char *hs[] = { "x-amz-date:20150830T123600Z", "host:iam.amazonaws.com", "content-type:application/x-www-form-urlencoded; charset=utf-8" };
     char *auth = yc_sigv4(&YC_SIGV4_AWS, "GET", "/", "Action=ListUsers&Version=2010-05-08", hs, 3, "", 0, "AKIDEXAMPLE",

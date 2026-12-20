@@ -24,21 +24,21 @@ typedef struct { char name[64], command[256]; } found;
 typedef struct { found items[MAX_COMMANDS * 2]; int n; } found_list;
 
 static char *read_top(const char *root, const char *name) {
-    char *p = yc_printf("%s/%s", root, name);
+    char *p = yb_printf("%s/%s", root, name);
     FILE *f = fopen(p, "rb");
     free(p);
     if (!f) return NULL;
-    yc_buf b = { 0 };
+    yb_buf b = { 0 };
     char chunk[8192];
     size_t n;
-    while ((n = fread(chunk, 1, sizeof chunk, f)) > 0 && b.len < (1u << 20)) yc_buf_append(&b, chunk, n);
+    while ((n = fread(chunk, 1, sizeof chunk, f)) > 0 && b.len < (1u << 20)) yb_buf_append(&b, chunk, n);
     fclose(f);
-    yc_buf_append(&b, "", 1);
-    return yc_buf_take(&b);
+    yb_buf_append(&b, "", 1);
+    return yb_buf_take(&b);
 }
 
 static bool exists(const char *root, const char *name) {
-    char *p = yc_printf("%s/%s", root, name);
+    char *p = yb_printf("%s/%s", root, name);
     FILE *f = fopen(p, "rb");
     free(p);
     if (f) fclose(f);
@@ -63,8 +63,8 @@ static bool safe_name(const char *s, size_t n) {
 static void add(found_list *l, const char *name, const char *command) {
     if (l->n == (int)(sizeof l->items / sizeof l->items[0])) return;
     for (int i = 0; i < l->n; i++) if (!strcmp(l->items[i].name, name) && !strcmp(l->items[i].command, command)) return;
-    yc_snprintf(l->items[l->n].name, sizeof l->items[0].name, "%s", name);
-    yc_snprintf(l->items[l->n].command, sizeof l->items[0].command, "%s", command);
+    yb_snprintf(l->items[l->n].name, sizeof l->items[0].name, "%s", name);
+    yb_snprintf(l->items[l->n].command, sizeof l->items[0].command, "%s", command);
     l->n++;
 }
 
@@ -75,7 +75,7 @@ static void pick(found_list *l, const char **names, const size_t *lens, int coun
     for (int c = 0; c < (int)(sizeof common_scripts / sizeof common_scripts[0]) && taken < MAX_SCRIPTS; c++)
         for (int i = 0; i < count; i++)
             if (lens[i] == strlen(common_scripts[c]) && !strncmp(names[i], common_scripts[c], lens[i])) {
-                yc_snprintf(cmd, sizeof cmd, fmt, common_scripts[c]);
+                yb_snprintf(cmd, sizeof cmd, fmt, common_scripts[c]);
                 add(l, common_scripts[c], cmd);
                 taken++;
                 break;
@@ -88,8 +88,8 @@ static void pick(found_list *l, const char **names, const size_t *lens, int coun
         bool dup = false;
         for (int k = 0; k < i; k++) if (lens[k] == lens[i] && !strncmp(names[k], names[i], lens[i])) dup = true;
         if (common || dup) continue;
-        yc_snprintf(name, sizeof name, "%.*s", (int)lens[i], names[i]);
-        yc_snprintf(cmd, sizeof cmd, fmt, name);
+        yb_snprintf(name, sizeof name, "%.*s", (int)lens[i], names[i]);
+        yb_snprintf(cmd, sizeof cmd, fmt, name);
         add(l, name, cmd);
         taken++;
     }
@@ -115,7 +115,7 @@ static void node(const char *root, found_list *l) {
             if (safe_name(names[n], lens[n])) n++;
         }
         char fmt[32];
-        yc_snprintf(fmt, sizeof fmt, "%s run %%s", runner);
+        yb_snprintf(fmt, sizeof fmt, "%s run %%s", runner);
         pick(l, names, lens, n, fmt);
     }
     yyjson_doc_free(d);
@@ -164,20 +164,20 @@ static void python(const char *root, found_list *l) {
 #endif
     const char *runner = exists(root, "uv.lock") ? "uv run python" : exists(root, "poetry.lock") ? "poetry run python" : interp;
     char cmd[256];
-    if (exists(root, "manage.py")) { yc_snprintf(cmd, sizeof cmd, "%s manage.py runserver", runner); add(l, "runserver", cmd); }
-    if (exists(root, "main.py")) { yc_snprintf(cmd, sizeof cmd, "%s main.py", runner); add(l, "run", cmd); }
-    else if (exists(root, "app.py")) { yc_snprintf(cmd, sizeof cmd, "%s app.py", runner); add(l, "run", cmd); }
+    if (exists(root, "manage.py")) { yb_snprintf(cmd, sizeof cmd, "%s manage.py runserver", runner); add(l, "runserver", cmd); }
+    if (exists(root, "main.py")) { yb_snprintf(cmd, sizeof cmd, "%s main.py", runner); add(l, "run", cmd); }
+    else if (exists(root, "app.py")) { yb_snprintf(cmd, sizeof cmd, "%s app.py", runner); add(l, "run", cmd); }
     bool pytest = exists(root, "pytest.ini") || exists(root, "conftest.py");
     for (int i = 0; i < 2 && !pytest; i++) {
         char *t = read_top(root, i ? "requirements.txt" : "pyproject.toml");
         pytest = t && strstr(t, "pytest");
         free(t);
     }
-    char *tests = yc_printf("%s/tests", root);
+    char *tests = yb_printf("%s/tests", root);
     bool has_tests = is_dir(tests);
     free(tests);
-    if (pytest) { yc_snprintf(cmd, sizeof cmd, "%s -m pytest", runner); add(l, "test", cmd); }
-    else if (has_tests) { yc_snprintf(cmd, sizeof cmd, "%s -m unittest", runner); add(l, "test", cmd); }
+    if (pytest) { yb_snprintf(cmd, sizeof cmd, "%s -m pytest", runner); add(l, "test", cmd); }
+    else if (has_tests) { yb_snprintf(cmd, sizeof cmd, "%s -m unittest", runner); add(l, "test", cmd); }
 }
 
 static void zig(const char *root, found_list *l) {
@@ -218,67 +218,67 @@ static void recipes(const char *root, found_list *l, const char *file, const cha
         p = e ? e + 1 : p + len;
     }
     char fmt[32];
-    yc_snprintf(fmt, sizeof fmt, "%s %%s", tool);
+    yb_snprintf(fmt, sizeof fmt, "%s %%s", tool);
     pick(l, names, lens, n, fmt);
     free(t);
 }
 
 /* ---- the output: one configuration a line ---- */
 
-static void clean_field(yc_buf *b, const char *s) {   /* no tabs or line breaks inside a field */
-    for (; s && *s; s++) yc_buf_append(b, (*s == '\t' || *s == '\n' || *s == '\r' || *s == '\x1f') ? " " : s, 1);
+static void clean_field(yb_buf *b, const char *s) {   /* no tabs or line breaks inside a field */
+    for (; s && *s; s++) yb_buf_append(b, (*s == '\t' || *s == '\n' || *s == '\r' || *s == '\x1f') ? " " : s, 1);
 }
 
 /* an argument added to the command line, quoted for the shell that runs it */
-static void quoted(yc_buf *b, const char *a) {
+static void quoted(yb_buf *b, const char *a) {
 #ifdef _WIN32
-    yc_buf_append(b, "\"", 1);
-    for (; *a; a++) yc_buf_append(b, *a == '"' ? "\\\"" : a, *a == '"' ? 2 : 1);
-    yc_buf_append(b, "\"", 1);
+    yb_buf_append(b, "\"", 1);
+    for (; *a; a++) yb_buf_append(b, *a == '"' ? "\\\"" : a, *a == '"' ? 2 : 1);
+    yb_buf_append(b, "\"", 1);
 #else
-    yc_buf_append(b, "'", 1);
-    for (; *a; a++) yc_buf_append(b, *a == '\'' ? "'\\''" : a, *a == '\'' ? 4 : 1);
-    yc_buf_append(b, "'", 1);
+    yb_buf_append(b, "'", 1);
+    for (; *a; a++) yb_buf_append(b, *a == '\'' ? "'\\''" : a, *a == '\'' ? 4 : 1);
+    yb_buf_append(b, "'", 1);
 #endif
 }
 
-static void line(yc_buf *out, const char *name, const char *command, yyjson_val *args, const char *cwd, yyjson_val *env) {
+static void line(yb_buf *out, const char *name, const char *command, yyjson_val *args, const char *cwd, yyjson_val *env) {
     clean_field(out, name);
-    yc_buf_append(out, "\t", 1);
-    yc_buf cmd = { 0 };
-    yc_buf_append(&cmd, command, strlen(command));
+    yb_buf_append(out, "\t", 1);
+    yb_buf cmd = { 0 };
+    yb_buf_append(&cmd, command, strlen(command));
     yyjson_val *a;
     yyjson_arr_iter ai = yyjson_arr_iter_with(args);
     while (args && (a = yyjson_arr_iter_next(&ai))) {
-        yc_buf_append(&cmd, " ", 1);
+        yb_buf_append(&cmd, " ", 1);
         quoted(&cmd, yyjson_get_str(a));
     }
-    yc_buf_append(&cmd, "", 1);
+    yb_buf_append(&cmd, "", 1);
     clean_field(out, cmd.p);
-    yc_buf_free(&cmd);
-    yc_buf_append(out, "\t", 1);
+    yb_buf_free(&cmd);
+    yb_buf_append(out, "\t", 1);
     clean_field(out, cwd && *cwd ? cwd : ".");
-    yc_buf_append(out, "\t", 1);
+    yb_buf_append(out, "\t", 1);
     yyjson_val *k;
     yyjson_obj_iter ei = yyjson_obj_iter_with(env);
     bool first = true;
     while (env && (k = yyjson_obj_iter_next(&ei))) {
-        if (!first) yc_buf_append(out, "\x1f", 1);
+        if (!first) yb_buf_append(out, "\x1f", 1);
         first = false;
         clean_field(out, yyjson_get_str(k));
-        yc_buf_append(out, "=", 1);
+        yb_buf_append(out, "=", 1);
         clean_field(out, yyjson_get_str(yyjson_obj_iter_get_val(k)));
     }
-    yc_buf_append(out, "\n", 1);
+    yb_buf_append(out, "\n", 1);
 }
 
-static void problem(yc_buf *p, const char *text) {
-    if (p->len) yc_buf_append(p, "\n", 1);
-    yc_buf_append(p, text, strlen(text));
+static void problem(yb_buf *p, const char *text) {
+    if (p->len) yb_buf_append(p, "\n", 1);
+    yb_buf_append(p, text, strlen(text));
 }
 
 /* the file's configurations; their problems (one a line) in *problems */
-static void parse(const char *text, yc_buf *out, yc_buf *problems) {
+static void parse(const char *text, yb_buf *out, yb_buf *problems) {
     yyjson_doc *d = yyjson_read(text, strlen(text), YYJSON_READ_ALLOW_COMMENTS | YYJSON_READ_ALLOW_TRAILING_COMMAS);
     yyjson_val *root = d ? yyjson_doc_get_root(d) : NULL;
     if (!yyjson_is_obj(root)) { problem(problems, YC_T("core-run-not-json")); yyjson_doc_free(d); return; }
@@ -292,13 +292,13 @@ static void parse(const char *text, yc_buf *out, yc_buf *problems) {
             yyjson_val *wait = yyjson_obj_get(v, "wait");
             if (!yyjson_is_obj(v) || (yyjson_obj_get(v, "setup") && !setup) || (wait && !yyjson_is_bool(wait))) { problem(problems, YC_T("core-run-bad-worktree")); continue; }
             if (setup && *setup && strlen(setup) < 1000 && !strpbrk(setup, "\n\r\t")) {   /* a line of its own, its name \x01setup, cwd its wait */
-                yc_buf_puts(out, "\x01setup\t");
-                yc_buf_puts(out, setup);
-                yc_buf_puts(out, wait && !yyjson_get_bool(wait) ? "\t0\t\n" : "\t1\t\n");
+                yb_buf_puts(out, "\x01setup\t");
+                yb_buf_puts(out, setup);
+                yb_buf_puts(out, wait && !yyjson_get_bool(wait) ? "\t0\t\n" : "\t1\t\n");
             }
             continue;
         }
-        if (strcmp(yyjson_get_str(k), "configurations")) { yc_snprintf(msg, sizeof msg, YC_T("core-run-unknown-key") "\x1f%s", yyjson_get_str(k)); problem(problems, msg); continue; }
+        if (strcmp(yyjson_get_str(k), "configurations")) { yb_snprintf(msg, sizeof msg, YC_T("core-run-unknown-key") "\x1f%s", yyjson_get_str(k)); problem(problems, msg); continue; }
         if (!yyjson_is_arr(v)) { problem(problems, YC_T("core-run-not-list")); continue; }
         size_t i, max;
         yyjson_val *item;
@@ -318,13 +318,13 @@ static void parse(const char *text, yc_buf *out, yc_buf *problems) {
                 const char *en = yyjson_get_str(ek);
                 if (!*en || strchr(en, '=') || !yyjson_is_str(yyjson_obj_iter_get_val(ek))) ok = false;
             }
-            if (!ok) { yc_snprintf(msg, sizeof msg, YC_T("core-run-incomplete") "\x1f%zu", i + 1);
+            if (!ok) { yb_snprintf(msg, sizeof msg, YC_T("core-run-incomplete") "\x1f%zu", i + 1);
  problem(problems, msg); continue; }
             bool dup = false;
             for (int n = 0; n < nnames; n++) if (!strcmp(names[n], name)) dup = true;
-            if (dup) { yc_snprintf(msg, sizeof msg, YC_T("core-run-duplicate") "\x1f%.60s", name);
+            if (dup) { yb_snprintf(msg, sizeof msg, YC_T("core-run-duplicate") "\x1f%.60s", name);
  problem(problems, msg); continue; }
-            if (nnames < 64) yc_snprintf(names[nnames++], sizeof names[0], "%s", name);
+            if (nnames < 64) yb_snprintf(names[nnames++], sizeof names[0], "%s", name);
             line(out, name, command, args, yyjson_get_str(cwd), env);
         }
     }
@@ -332,7 +332,7 @@ static void parse(const char *text, yc_buf *out, yc_buf *problems) {
 }
 
 char *yc_run_configs(const char *root, bool *detected, char **problems) {
-    yc_buf out = { 0 }, probs = { 0 };
+    yb_buf out = { 0 }, probs = { 0 };
     *detected = false;
     char *text = read_top(root, ".ycode/run.json");
     if (text) parse(text, &out, &probs);
@@ -354,19 +354,19 @@ char *yc_run_configs(const char *root, bool *detected, char **problems) {
             char name[96];
             if (same > 1) {
                 char tool[32];
-                yc_snprintf(tool, sizeof tool, "%s", l.items[i].command);
+                yb_snprintf(tool, sizeof tool, "%s", l.items[i].command);
                 char *sp = strchr(tool, ' ');
                 if (sp) *sp = 0;
-                yc_snprintf(name, sizeof name, "%s (%s)", l.items[i].name, tool);
-            } else yc_snprintf(name, sizeof name, "%s", l.items[i].name);
+                yb_snprintf(name, sizeof name, "%s (%s)", l.items[i].name, tool);
+            } else yb_snprintf(name, sizeof name, "%s", l.items[i].name);
             line(&out, name, l.items[i].command, NULL, NULL, NULL);
         }
     }
     free(text);
-    yc_buf_append(&probs, "", 1);
-    *problems = probs.len > 1 ? yc_buf_take(&probs) : (yc_buf_free(&probs), NULL);
-    yc_buf_append(&out, "", 1);
-    return yc_buf_take(&out);
+    yb_buf_append(&probs, "", 1);
+    *problems = probs.len > 1 ? yb_buf_take(&probs) : (yb_buf_free(&probs), NULL);
+    yb_buf_append(&out, "", 1);
+    return yb_buf_take(&out);
 }
 
 /* the file a project gets when the user asks to edit its configurations: what was recognized, or
@@ -376,9 +376,9 @@ char *yc_run_template(const char *root) {
     char *probs = NULL;
     char *lines = yc_run_configs(root, &detected, &probs);
     free(probs);
-    yc_buf b = { 0 };
+    yb_buf b = { 0 };
     const char *head = "{\n  // Commands for the terminal panel's Run button. Each runs in its own terminal tab, after you confirm it.\n  \"configurations\": [\n";
-    yc_buf_append(&b, head, strlen(head));
+    yb_buf_append(&b, head, strlen(head));
     int n = 0;
     for (const char *p = detected ? lines : ""; *p;) {
         const char *e = strchr(p, '\n');
@@ -388,9 +388,9 @@ char *yc_run_template(const char *root) {
             yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
             yyjson_mut_val *sn = yyjson_mut_strncpy(d, p, (size_t)(t1 - p)), *sc = yyjson_mut_strncpy(d, t1 + 1, (size_t)(t2 - t1 - 1));
             char *jn = yyjson_mut_val_write(sn, 0, NULL), *jc = yyjson_mut_val_write(sc, 0, NULL);
-            char *item = yc_printf("%s    {\n      \"name\": %s,\n      \"command\": %s,\n      \"args\": [],\n      \"cwd\": \".\",\n      \"env\": {}\n    }",
+            char *item = yb_printf("%s    {\n      \"name\": %s,\n      \"command\": %s,\n      \"args\": [],\n      \"cwd\": \".\",\n      \"env\": {}\n    }",
                                    n++ ? ",\n" : "", jn ? jn : "\"\"", jc ? jc : "\"\"");
-            yc_buf_append(&b, item, strlen(item));
+            yb_buf_append(&b, item, strlen(item));
             free(item);
             free(jn);
             free(jc);
@@ -400,11 +400,11 @@ char *yc_run_template(const char *root) {
     }
     if (!n) {
         const char *ex = "    {\n      \"name\": \"example\",\n      \"command\": \"echo \\\"Hello from ycode\\\"\",\n      \"args\": [],\n      \"cwd\": \".\",\n      \"env\": {}\n    }";
-        yc_buf_append(&b, ex, strlen(ex));
+        yb_buf_append(&b, ex, strlen(ex));
     }
     const char *tail = "\n  ]\n}\n";
-    yc_buf_append(&b, tail, strlen(tail));
-    yc_buf_append(&b, "", 1);
+    yb_buf_append(&b, tail, strlen(tail));
+    yb_buf_append(&b, "", 1);
     free(lines);
-    return yc_buf_take(&b);
+    return yb_buf_take(&b);
 }

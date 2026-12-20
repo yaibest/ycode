@@ -5,9 +5,9 @@
 #include <string.h>
 
 static int guess(const char *s) {
-    yc_text *t = yc_text_new(s, strlen(s), false);
-    int r = yc_indent_detect(t);
-    yc_text_free(t);
+    yb_text *t = yb_text_new(s, strlen(s), false);
+    int r = yb_indent_detect(t);
+    yb_text_free(t);
     return r;
 }
 

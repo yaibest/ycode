@@ -130,15 +130,15 @@ void test_tooldetail(void) {
     d = made(yc_detail_claude_use("Grep", root(in), "/w"));
     CHECK(d && !strcmp(path_str(d, "/search/pattern"), "TODO") && !strcmp(path_str(d, "/search/in"), "src") && !strcmp(path_str(d, "/search/glob"), "*.c"));
     yyjson_doc_free(d); yyjson_doc_free(in);
-    yc_buf many = { 0 };
-    yc_buf_puts(&many, "{\"numFiles\":80,\"filenames\":[");
-    for (int i = 0; i < 80; i++) { char f[48]; snprintf(f, sizeof f, "%s\"/w/f%d.c\"", i ? "," : "", i); yc_buf_puts(&many, f); }
-    yc_buf_puts(&many, "]}");
+    yb_buf many = { 0 };
+    yb_buf_puts(&many, "{\"numFiles\":80,\"filenames\":[");
+    for (int i = 0; i < 80; i++) { char f[48]; snprintf(f, sizeof f, "%s\"/w/f%d.c\"", i ? "," : "", i); yb_buf_puts(&many, f); }
+    yb_buf_puts(&many, "]}");
     in = parse(many.p);
     d = made(yc_detail_claude_result(root(in), "/w"));
     CHECK(d && path_int(d, "/search/files") == 80 && yyjson_arr_size(yyjson_ptr_get(root(d), "/search/hits")) == YC_DETAIL_HITS &&
           !strcmp(path_str(d, "/search/hits/0/path"), "f0.c"));
-    yyjson_doc_free(d); yyjson_doc_free(in); yc_buf_free(&many);
+    yyjson_doc_free(d); yyjson_doc_free(in); yb_buf_free(&many);
     in = parse("{\"kind\":\"search\",\"rawInput\":{\"query\":\"main\",\"cwd\":\"/w/src\"}}");
     d = made(yc_detail_acp(root(in), "/w"));
     CHECK(d && !strcmp(path_str(d, "/search/pattern"), "main") && !strcmp(path_str(d, "/search/in"), "src"));

@@ -83,7 +83,7 @@ static ui_picture use(cui_ctx *ui, yc_rkey key, int64_t root, const char *path, 
                 p->tex = cui_image_create(ui, (int)w, (int)h, b + head);
                 p->root = root;
                 p->side = side;
-                p->path = yc_strdup(path);
+                p->path = yb_strdup(path);
                 p->ver = r->ver;
                 p->w = (int)w; p->h = (int)h; p->ow = (int)ow; p->oh = (int)oh;
                 p->bytes = bytes;
@@ -110,7 +110,7 @@ static ui_picture use(cui_ctx *ui, yc_rkey key, int64_t root, const char *path, 
 ui_picture ui_picture_use(cui_ctx *ui, int64_t root, const char *path, int side, int prio) {
     ui_picture out = { 0 };
     bool net = path && !strncmp(path, "https://", 8);   /* F10: a picture from the network (root 0) */
-    bool att = !root && !net && path && yc_path_absolute(path);   /* root 0 and a whole path: an attachment's (RK_ATTACHIMAGE) */
+    bool att = !root && !net && path && yb_path_absolute(path);   /* root 0 and a whole path: an attachment's (RK_ATTACHIMAGE) */
     if ((!root && !net && !att) || !path || !*path) { out.state = UI_PIC_ERROR; return out; }
     pool = POOL_PICTURES;
     return use(ui, (yc_rkey){ net ? RK_NETIMAGE : att ? RK_ATTACHIMAGE : RK_IMAGE, root, side, path }, root, path, side, prio);

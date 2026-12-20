@@ -24,7 +24,7 @@ void ycc_store_secrets(bool (*put)(void *, const char *, const char *), bool (*g
     SEC.put = put; SEC.get = get; SEC.user = user;
 }
 
-static void secret_name(char *out, size_t cap, const char *id) { yc_snprintf(out, cap, "ycode.env.%s", id); }
+static void secret_name(char *out, size_t cap, const char *id) { yb_snprintf(out, cap, "ycode.env.%s", id); }
 
 /* a direct route's key kept apart: "direct:h:p:<key>" -> the key put, "direct:h:p:@secret" written (out); false: as it is */
 static bool route_out(const ycc_env *e, char *out, size_t cap) {
@@ -34,7 +34,7 @@ static bool route_out(const ycc_env *e, char *out, size_t cap) {
     char name[64];
     secret_name(name, sizeof name, e->id);
     if (!SEC.put(SEC.user, name, k + 1)) return false;   /* (not kept: still in the file, not lost) */
-    yc_snprintf(out, cap, "%.*s" YCC_SECRET_MARK, (int)(k + 1 - e->route), e->route);
+    yb_snprintf(out, cap, "%.*s" YCC_SECRET_MARK, (int)(k + 1 - e->route), e->route);
     return true;
 }
 
@@ -45,7 +45,7 @@ static char *route_in(const char *id, char *route) {
     char key[80] = "", name[64];
     secret_name(name, sizeof name, id);
     if (!SEC.get || !SEC.get(SEC.user, name, key, sizeof key) || strlen(key) != 64) { free(route); return NULL; }
-    char *full = yc_printf("%.*s%s", (int)(n - m), route, key);
+    char *full = yb_printf("%.*s%s", (int)(n - m), route, key);
     memset(key, 0, sizeof key);
     free(route);
     return full;
@@ -56,10 +56,10 @@ static void plat_free(ycc_platform_entry *p) { free(p->name); free(p->config); m
 
 static char *field(yyjson_val *o, const char *k, size_t max) {
     yyjson_val *v = yyjson_obj_get(o, k);
-    if (!yyjson_is_str(v)) return yc_strdup("");
+    if (!yyjson_is_str(v)) return yb_strdup("");
     size_t n = yyjson_get_len(v);
-    if (n > max) n = yc_utf8_cut(yyjson_get_str(v), n, max);
-    return yc_strndup(yyjson_get_str(v), n);
+    if (n > max) n = yb_utf8_cut(yyjson_get_str(v), n, max);
+    return yb_strndup(yyjson_get_str(v), n);
 }
 
 static bool id_ok(const char *id) {
@@ -69,13 +69,13 @@ static bool id_ok(const char *id) {
     return true;
 }
 
-static void path_of(char *out, size_t cap) { yc_snprintf(out, cap, "%s/environments.json", dir); }
+static void path_of(char *out, size_t cap) { yb_snprintf(out, cap, "%s/environments.json", dir); }
 
 static void load(void) {
     char path[1024];
     path_of(path, sizeof path);
     size_t n = 0;
-    char *text = yc_fs_read(path, YCC_STORE_FILE_MAX, &n);
+    char *text = yb_fs_read(path, YCC_STORE_FILE_MAX, &n);
     if (!text) return;
     yyjson_doc *d = yyjson_read(text, n, 0);
     free(text);
@@ -88,7 +88,7 @@ static void load(void) {
         const char *id = yyjson_get_str(yyjson_obj_get(o, "id"));
         if (!id || !id_ok(id) || ycc_store_find(id)) continue;
         ycc_env *e = &envs[nenvs];
-        yc_snprintf(e->id, sizeof e->id, "%s", id);
+        yb_snprintf(e->id, sizeof e->id, "%s", id);
         e->name = field(o, "name", FIELD_MAX);
         e->route = route_in(id, field(o, "route", FIELD_MAX));
         if (!e->route) { env_free(e); memset(e, 0, sizeof *e); continue; }   /* (its key gone from where it was kept: paired again to be used) */
@@ -117,12 +117,12 @@ static void load(void) {
         if (ycc_store_platform(pl.id)) { free(config); yc_platform_free(&pl); continue; }
         ycc_platform_entry *p = &plats[nplats++];
         memcpy(p->id, pl.id, sizeof p->id);
-        p->name = yc_strdup(pl.name);
+        p->name = yb_strdup(pl.name);
         p->config = config;
         yc_platform_free(&pl);
     }
     const char *cur = yyjson_get_str(yyjson_obj_get(root, "current"));
-    if (cur && ycc_store_find(cur)) yc_snprintf(current, sizeof current, "%s", cur);
+    if (cur && ycc_store_find(cur)) yb_snprintf(current, sizeof current, "%s", cur);
     yyjson_doc_free(d);
 }
 
@@ -162,15 +162,15 @@ static const char *save(void) {
     char path[1024];
     path_of(path, sizeof path);
     int err = 0;
-    bool ok = yc_fs_write_atomic(path, json, n, YC_FS_FILE_PRIVATE, &err);
+    bool ok = yb_fs_write_atomic(path, json, n, YB_FS_FILE_PRIVATE, &err);
     free(json);
     return ok ? NULL : "ycc-store-unwritable";
 }
 
 bool ycc_store_open(const char *data) {
     ycc_store_close();
-    dir = yc_strdup(data);
-    if (!yc_fs_mkdirs(dir, YC_FS_PRIVATE, NULL)) return false;
+    dir = yb_strdup(data);
+    if (!yb_fs_mkdirs(dir, YB_FS_PRIVATE, NULL)) return false;
     load();
     /* keys written into the file before (or while the Keychain said no) moved out now, not at some later change */
     for (int i = 0; SEC.put && i < nenvs; i++) {
@@ -203,13 +203,13 @@ const ycc_platform_entry *ycc_store_platform(const char *id) {
 }
 const char *ycc_store_current(void) { return current; }
 
-void ycc_store_npf_dir(const char *id, char *out, size_t cap) { yc_snprintf(out, cap, "%s/env/%s/npf", dir ? dir : ".", id); }
+void ycc_store_npf_dir(const char *id, char *out, size_t cap) { yb_snprintf(out, cap, "%s/env/%s/npf", dir ? dir : ".", id); }
 
 static void new_id(char out[YCC_ENV_ID]) {
     for (;;) {
         unsigned char r[8];
         if (uv_random(NULL, NULL, r, sizeof r, 0, NULL) != 0) for (int i = 0; i < 8; i++) r[i] = (unsigned char)(rand() & 0xff);
-        for (int i = 0; i < 8; i++) yc_snprintf(out + 2 * i, 3, "%02x", r[i]);
+        for (int i = 0; i < 8; i++) yb_snprintf(out + 2 * i, 3, "%02x", r[i]);
         if (!ycc_store_find(out)) return;
     }
 }
@@ -226,8 +226,8 @@ const char *ycc_store_add(const char *name, const char *route, const char *platf
     if (npf && !ycc_store_platform(pid)) return "ycc-env-platform-unknown";
     for (int i = 0; i < nenvs; i++)   /* the same route again: that one (renamed when a name is given) */
         if (!strcmp(envs[i].route, route)) {
-            if (name && *name) { yc_replace(&envs[i].name, name); envs[i].named = true; }
-            yc_snprintf(id_out, YCC_ENV_ID, "%s", envs[i].id);
+            if (name && *name) { yb_replace(&envs[i].name, name); envs[i].named = true; }
+            yb_snprintf(id_out, YCC_ENV_ID, "%s", envs[i].id);
             return save();
         }
     if (nenvs == YCC_ENVS) return "ycc-env-too-many";
@@ -236,12 +236,12 @@ const char *ycc_store_add(const char *name, const char *route, const char *platf
     ycc_env *e = &envs[nenvs++];
     memset(e, 0, sizeof *e);
     memcpy(e->id, fresh, sizeof e->id);
-    e->name = yc_strdup(name && *name ? name : direct ? host : route);
+    e->name = yb_strdup(name && *name ? name : direct ? host : route);
     e->named = name && *name;
-    e->route = yc_strdup(route);
-    e->platform = yc_strdup(npf ? pid : platform ? platform : "");
-    e->machine = yc_strdup("");
-    yc_snprintf(id_out, YCC_ENV_ID, "%s", e->id);
+    e->route = yb_strdup(route);
+    e->platform = yb_strdup(npf ? pid : platform ? platform : "");
+    e->machine = yb_strdup("");
+    yb_snprintf(id_out, YCC_ENV_ID, "%s", e->id);
     return save();
 }
 
@@ -259,8 +259,8 @@ const char *ycc_store_add_platform_as(const char *config, const char *want, char
         memset(p, 0, sizeof *p);
         memcpy(p->id, pl.id, sizeof p->id);
     }
-    yc_replace(&p->name, pl.name);
-    yc_replace(&p->config, config);
+    yb_replace(&p->name, pl.name);
+    yb_replace(&p->config, config);
     memcpy(id_out, pl.id, 17);
     yc_platform_free(&pl);
     return save();
@@ -270,8 +270,8 @@ const char *ycc_store_remove(const char *id) {
     for (int i = 0; i < nenvs; i++) {
         if (strcmp(envs[i].id, id)) continue;
         char folder[1024];
-        yc_snprintf(folder, sizeof folder, "%s/env/%s", dir, envs[i].id);
-        yc_fs_rmtree(folder, 8, NULL);
+        yb_snprintf(folder, sizeof folder, "%s/env/%s", dir, envs[i].id);
+        yb_fs_rmtree(folder, 8, NULL);
         if (SEC.put) { char name[64]; secret_name(name, sizeof name, envs[i].id); SEC.put(SEC.user, name, NULL); }
         if (!strcmp(current, envs[i].id)) current[0] = 0;
         env_free(&envs[i]);
@@ -288,8 +288,8 @@ const char *ycc_store_rename(const char *id, const char *name) {
     if (!e) return "ycc-env-unknown";
     if (!name || !*name) return "ycc-env-name-empty";
     char cut[512];
-    yc_snprintf(cut, sizeof cut, "%s", name);
-    yc_replace(&e->name, cut);
+    yb_snprintf(cut, sizeof cut, "%s", name);
+    yb_replace(&e->name, cut);
     e->named = true;
     return save();
 }
@@ -308,7 +308,7 @@ const char *ycc_store_forget_platform(const char *id) {
 }
 
 void ycc_store_set_current(const char *id) {
-    yc_snprintf(current, sizeof current, "%s", id && ycc_store_find(id) ? id : "");
+    yb_snprintf(current, sizeof current, "%s", id && ycc_store_find(id) ? id : "");
     save();
 }
 
@@ -316,11 +316,11 @@ bool ycc_store_seen(const char *id, const char *machine, const char *name, int64
     ycc_env *e = (ycc_env *)ycc_store_find(id);
     if (!e || !machine || !*machine) return true;
     if (*e->machine && strcmp(e->machine, machine)) return false;
-    if (!*e->machine) yc_replace(&e->machine, machine);
+    if (!*e->machine) yb_replace(&e->machine, machine);
     if (!e->named && name && *name) {
         char cut[512];
-        yc_snprintf(cut, sizeof cut, "%s", name);   /* (a name at most this long, cut on a character) */
-        if (strcmp(cut, e->name)) yc_replace(&e->name, cut);
+        yb_snprintf(cut, sizeof cut, "%s", name);   /* (a name at most this long, cut on a character) */
+        if (strcmp(cut, e->name)) yb_replace(&e->name, cut);
     }
     e->last_at = now;
     save();

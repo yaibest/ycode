@@ -34,19 +34,19 @@ void yc_zc_free(yc_zc *z) {
     free(z);
 }
 
-bool yc_zc_put(yc_zc *z, const void *data, size_t n, yc_buf *out) {
+bool yc_zc_put(yc_zc *z, const void *data, size_t n, yb_buf *out) {
     ZSTD_inBuffer in = { data, n, 0 };
     char tmp[16384];
     for (;;) {
         ZSTD_outBuffer o = { tmp, sizeof tmp, 0 };
         size_t left = ZSTD_compressStream2(z->c, &o, &in, ZSTD_e_flush);
         if (ZSTD_isError(left)) return false;
-        if (o.pos) yc_buf_append(out, tmp, o.pos);
+        if (o.pos) yb_buf_append(out, tmp, o.pos);
         if (left == 0 && in.pos == in.size) return true;
     }
 }
 
-bool yc_zc_take(yc_zc *z, const void *data, size_t n, yc_buf *out, size_t max) {
+bool yc_zc_take(yc_zc *z, const void *data, size_t n, yb_buf *out, size_t max) {
     ZSTD_inBuffer in = { data, n, 0 };
     char tmp[65536];
     while (in.pos < in.size) {
@@ -54,7 +54,7 @@ bool yc_zc_take(yc_zc *z, const void *data, size_t n, yc_buf *out, size_t max) {
         size_t r = ZSTD_decompressStream(z->d, &o, &in);
         if (ZSTD_isError(r)) return false;
         if (out->len + o.pos > max) return false;
-        if (o.pos) yc_buf_append(out, tmp, o.pos);
+        if (o.pos) yb_buf_append(out, tmp, o.pos);
         if (o.pos == sizeof tmp) continue;   /* (more may come out of what is in) */
     }
     for (;;) {   /* what the last input still holds */
@@ -62,7 +62,7 @@ bool yc_zc_take(yc_zc *z, const void *data, size_t n, yc_buf *out, size_t max) {
         size_t r = ZSTD_decompressStream(z->d, &o, &in);
         if (ZSTD_isError(r)) return false;
         if (out->len + o.pos > max) return false;
-        if (o.pos) yc_buf_append(out, tmp, o.pos);
+        if (o.pos) yb_buf_append(out, tmp, o.pos);
         if (o.pos < sizeof tmp) return true;
     }
 }

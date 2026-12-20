@@ -51,7 +51,7 @@ struct caret_motion {          /* the caret's slide (below) */
  * show two files with their bars open no longer search each other's again every frame */
 typedef struct {
     bool open, replace, focus_query, focus_repl;
-    int flags;                     /* YC_SEARCH_CASE, _WORD, _REGEX: the bar's toggles */
+    int flags;                     /* YB_SEARCH_CASE, _WORD, _REGEX: the bar's toggles */
     bool only;                     /* show only the lines with a match (the filter toggle) */
     size_t *rows;                  /* the lines with a match, in order, once each: the rows while filtering */
     int nrows, rows_cap;
@@ -62,10 +62,10 @@ typedef struct {
     char last[256];                /* the query the matches are for */
     int last_flags;
     unsigned long last_version;
-    const yc_text *last_text;
+    const yb_text *last_text;
     /* U12: a large text's search out on the analysis thread (pend_gen 0: none); the matches above shown till it is back */
     unsigned long pend_gen, pend_ver, edit_ver;
-    const yc_text *pend_text;
+    const yb_text *pend_text;
     char pend_q[256];
     int pend_flags;
     double edit_at;                /* when its text last changed (a search waits FIND_SETTLE after typing) */
@@ -78,10 +78,10 @@ typedef struct { char *blob; uint32_t *off, *count; int n; } ed_words;
 typedef struct ed_doc {
     int64_t root;
     char *path;
-    yc_text *text;
-    yc_history *hist;
-    yc_highlighter *hl;
-    const yc_language *lang;
+    yb_text *text;
+    yb_history *hist;
+    yb_highlighter *hl;
+    const yb_language *lang;
     const void *map;               /* a large file, mapped (read only, over EDIT_MAX) */
     size_t map_size;
     char *owned;                   /* or read into memory (up to EDIT_MAX): what the text's original pieces point into */
@@ -126,7 +126,7 @@ typedef struct ed_doc {
     float gutter, cw;
     cui_ctx *ui;
     /* the file's blocks (scopes.h), worked out again when the text changes; none for a large file */
-    yc_fold *blk;
+    yb_fold *blk;
     int nblk;
     const void *blk_text;
     unsigned long blk_version;
@@ -146,7 +146,7 @@ typedef struct ed_doc {
     unsigned long flat_ver;            /* the history version it is of */
     uint64_t flat_key;                 /* given to the preview: new with every flattening */
     unsigned long backed;              /* the history version last backed up (backup.c), 0 none: its backup exists */
-    yc_bookmarks *bm;                  /* its bookmarked lines (on the heap: the text's listener keeps the pointer) */
+    yb_bookmarks *bm;                  /* its bookmarked lines (on the heap: the text's listener keeps the pointer) */
     int format_seq;                    /* a CMD_FORMAT waiting for its answer, 0 none */
     unsigned long format_ver;          /* the history version it was asked at: edits since, and the answer is dropped */
     /* U12: the analysis thread's (analysis.c): this document's id (0 none yet), the version a job is out for (0 none),
@@ -154,12 +154,12 @@ typedef struct ed_doc {
     uint64_t uid;
     unsigned long an_pending, seen_ver;
     double edit_at;
-    yc_symbol *syms;
+    yb_symbol *syms;
     int nsyms;
     unsigned long syms_ver;
     const void *syms_text;
     bool syms_done;
-    yc_problem *probs;                 /* lint step 1: its problems (syntax/lint.c) with its blocks, by line; NULL none */
+    yb_problem *probs;                 /* lint step 1: its problems (syntax/lint.c) with its blocks, by line; NULL none */
     int nprobs;
     ed_fd_state fd;                    /* its find bar (FD) */
     struct fold_motion {               /* a block folding or unfolding (Winc's fold animation, 160 ms) */
@@ -195,14 +195,14 @@ typedef struct { int key; bool shift, alt, cmd; const char *text; size_t n; } ed
 #define AN_INLINE (64u << 10)   /* texts this small: worked out at once on the UI thread (about a tenth of a ms) */
 #define AN_SETTLE 0.3           /* a larger one: after its text has not changed for this long (the old result shown meanwhile) */
 typedef struct { uint64_t uid; unsigned long ver; bool has_find; unsigned long find_gen; size_t *at, *len, *rows; int nfind, nrows;
-                 bool has_blocks, has_syms; yc_fold *blk; int nblk; yc_symbol *syms; int nsyms;
-                 yc_problem *probs; int nprobs; ed_words words; } ed_an_result;   /* probs, words: with the blocks */
+                 bool has_blocks, has_syms; yb_fold *blk; int nblk; yb_symbol *syms; int nsyms;
+                 yb_problem *probs; int nprobs; ed_words words; } ed_an_result;   /* probs, words: with the blocks */
 #define ED_PROBLEMS 256   /* problems kept a document (lint); past them the rest not shown */
-int ed_lint(const char *text, size_t n, const yc_language *lang, const char *path, unsigned flags, yc_problem **out);
-const char *ed_problem_text(const yc_problem *pr);   /* editor.c: what it says */
+int ed_lint(const char *text, size_t n, const yb_language *lang, const char *path, unsigned flags, yb_problem **out);
+const char *ed_problem_text(const yb_problem *pr);   /* editor.c: what it says */
 /* fold.c: D's problems as shown, by line; borrowed: fetched again at each use, never kept in a variable that lives
  * past an ed_an_collect (it frees D.probs) or the end of the frame (a drain frees RK_PROBLEMS' old version) */
-const yc_problem *ed_problems(int *n);
+const yb_problem *ed_problems(int *n);
 void ed_words_build(const char *text, size_t n, ed_words *w);   /* complete.c (any thread) */
 void ed_words_free(ed_words *w);
 const char *ed_words_best(const ed_words *w, const char *prefix, size_t pn);
@@ -218,7 +218,7 @@ void ed_suggest_frame(cui_ctx *ui);
 bool ed_suggest_shown(void);
 cui_rect ed_text_rect(cui_ctx *ui, size_t at);   /* editor.c: where the byte at is drawn (window coordinates) */
 /* links.c: the link at a byte; Cmd+click and F12 follow it; each frame an anchor waiting for this document */
-bool ed_link_at(size_t at, yc_link *out, size_t *line_start);
+bool ed_link_at(size_t at, yb_link *out, size_t *line_start);
 bool ed_follow_link(cui_ctx *ui, size_t at);
 void ed_links_frame(void);
 /* typing.c: a typed text (a bracket's pair), Return, Backspace in an empty pair, Tab over lines, ⇧⌥A, the indent unit */
@@ -234,9 +234,9 @@ void ed_edit_keep(size_t at, size_t del, const char *s, size_t n);   /* an edit 
 bool ed_blame_text(size_t ln, char *out, size_t cap);
 bool ed_fix_problems(void);    /* edmenu.c: the problems into the composer of the folder's thread (not sent) */   /* analysis.c: sorted by line */
 /* text is taken (freed by the analysis); false: no thread (it was freed: work it out inline) */
-bool ed_an_submit(uint64_t uid, unsigned long ver, char *text, size_t n, const yc_language *lang, const yc_language *sym_lang,
+bool ed_an_submit(uint64_t uid, unsigned long ver, char *text, size_t n, const yb_language *lang, const yb_language *sym_lang,
                   bool blocks, bool syms, const char *path, unsigned lint_flags);
-bool ed_an_find(uint64_t uid, unsigned long ver, char *text, size_t n, struct yc_search_pat *pat, unsigned long gen);   /* U12: owns text, pat (freed when false) */
+bool ed_an_find(uint64_t uid, unsigned long ver, char *text, size_t n, struct yb_search_pat *pat, unsigned long gen);   /* U12: owns text, pat (freed when false) */
 uint64_t ed_doc_uid(void);            /* fold.c: D's id for the analysis thread (given the first time) */
 #define FIND_SETTLE 0.15              /* a large text's search: this long after its text last changed (at once for a new query) */
 bool ed_an_take(ed_an_result *out);   /* a finished result, the UI thread's to keep or free */

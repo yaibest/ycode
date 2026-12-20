@@ -39,10 +39,10 @@ static void decode(const ui_res *r) {
         if (RL.n == ROLES_SHOWN) break;
         ui_role *x = &RL.roles[RL.n++];
         memset(x, 0, sizeof *x);
-        yc_snprintf(x->id, sizeof x->id, "%s", yyjson_get_str(yyjson_obj_get(o, "id")) ? yyjson_get_str(yyjson_obj_get(o, "id")) : "");
-        yc_snprintf(x->name, sizeof x->name, "%s", yyjson_get_str(yyjson_obj_get(o, "name")) ? yyjson_get_str(yyjson_obj_get(o, "name")) : "");
-        yc_snprintf(x->agent, sizeof x->agent, "%s", yyjson_get_str(yyjson_obj_get(o, "agent")) ? yyjson_get_str(yyjson_obj_get(o, "agent")) : "");
-        yc_snprintf(x->icon, sizeof x->icon, "%s", yyjson_get_str(yyjson_obj_get(o, "icon")) ? yyjson_get_str(yyjson_obj_get(o, "icon")) : "");
+        yb_snprintf(x->id, sizeof x->id, "%s", yyjson_get_str(yyjson_obj_get(o, "id")) ? yyjson_get_str(yyjson_obj_get(o, "id")) : "");
+        yb_snprintf(x->name, sizeof x->name, "%s", yyjson_get_str(yyjson_obj_get(o, "name")) ? yyjson_get_str(yyjson_obj_get(o, "name")) : "");
+        yb_snprintf(x->agent, sizeof x->agent, "%s", yyjson_get_str(yyjson_obj_get(o, "agent")) ? yyjson_get_str(yyjson_obj_get(o, "agent")) : "");
+        yb_snprintf(x->icon, sizeof x->icon, "%s", yyjson_get_str(yyjson_obj_get(o, "icon")) ? yyjson_get_str(yyjson_obj_get(o, "icon")) : "");
         x->color = (int)yyjson_get_int(yyjson_obj_get(o, "color"));
         if (x->color < 0 || x->color > KIT_BADGE_COLORS) x->color = 0;
         x->enabled = !yyjson_is_false(yyjson_obj_get(o, "enabled"));
@@ -52,13 +52,13 @@ static void decode(const ui_res *r) {
     yyjson_val *ag = yyjson_obj_get(root, "agents"), *k, *v;
     yyjson_obj_foreach(ag, i, n, k, v) {
         if (RL.nagents == AGENT_CHOICES) break;
-        yc_snprintf(RL.agent_id[RL.nagents], sizeof RL.agent_id[0], "%s", yyjson_get_str(k));
+        yb_snprintf(RL.agent_id[RL.nagents], sizeof RL.agent_id[0], "%s", yyjson_get_str(k));
         const char *sk = yyjson_get_str(yyjson_obj_get(v, "skill"));
-        yc_snprintf(RL.agent_skill[RL.nagents], sizeof RL.agent_skill[0], "%s", sk ? sk : "");
+        yb_snprintf(RL.agent_skill[RL.nagents], sizeof RL.agent_skill[0], "%s", sk ? sk : "");
         RL.agent_callable[RL.nagents] = !yyjson_is_false(yyjson_obj_get(v, "callable"));
         const char *md = yyjson_get_str(yyjson_obj_get(v, "model")), *ef = yyjson_get_str(yyjson_obj_get(v, "effort"));
-        yc_snprintf(RL.agent_model[RL.nagents], sizeof RL.agent_model[0], "%s", md ? md : "");
-        yc_snprintf(RL.agent_effort[RL.nagents], sizeof RL.agent_effort[0], "%s", ef ? ef : "");
+        yb_snprintf(RL.agent_model[RL.nagents], sizeof RL.agent_model[0], "%s", md ? md : "");
+        yb_snprintf(RL.agent_effort[RL.nagents], sizeof RL.agent_effort[0], "%s", ef ? ef : "");
         RL.nagents++;
     }
     yyjson_doc_free(d);
@@ -94,7 +94,7 @@ void ui_role_kit_avatar(const ui_role *r, kit_avatar *out) {   /* its avatar as 
     out->on = true;
     out->color = avatar_color(r->id, r->color);
     const char *brand = r->icon[0] ? model_agent_brand(r->icon) : NULL;
-    if (brand) yc_snprintf(out->brand, sizeof out->brand, "%s", brand);
+    if (brand) yb_snprintf(out->brand, sizeof out->brand, "%s", brand);
     const unsigned char *p = (const unsigned char *)r->name;   /* its name's first character (a whole UTF-8 sequence), a Latin letter in capitals */
     if (*p) {
         int len = *p < 0x80 ? 1 : *p < 0xE0 ? 2 : *p < 0xF0 ? 3 : 4, k = 0;
@@ -157,7 +157,7 @@ static void dialog_open(const char *id) {
     yyjson_arr_foreach(yyjson_obj_get(yyjson_doc_get_root(d), "roles"), i, n, o) {
         const char *rid = yyjson_get_str(yyjson_obj_get(o, "id"));
         if (!rid || strcmp(rid, id)) continue;
-#define F(field, key) yc_snprintf(DL.field, sizeof DL.field, "%s", yyjson_get_str(yyjson_obj_get(o, key)) ? yyjson_get_str(yyjson_obj_get(o, key)) : "")
+#define F(field, key) yb_snprintf(DL.field, sizeof DL.field, "%s", yyjson_get_str(yyjson_obj_get(o, key)) ? yyjson_get_str(yyjson_obj_get(o, key)) : "")
         F(id, "id"); F(name, "name"); F(model, "model"); F(effort, "effort"); F(speed, "speed"); F(mode, "mode"); F(skill, "skill"); F(bg, "background");
 #undef F
         const char *ag = yyjson_get_str(yyjson_obj_get(o, "agent"));
@@ -181,14 +181,14 @@ static void dialog_open(const char *id) {
     DL.un_auto = yyjson_is_true(yyjson_obj_get(lo, "auto"));
     DL.un_resume = yyjson_is_true(yyjson_obj_get(lo, "resume"));
     const char *um = yyjson_get_str(yyjson_obj_get(lo, "mode"));
-    yc_snprintf(DL.un_mode, sizeof DL.un_mode, "%s", um ? um : "");
+    yb_snprintf(DL.un_mode, sizeof DL.un_mode, "%s", um ? um : "");
     DL.un_turns = (int)yyjson_get_int(yyjson_obj_get(lo, "turns"));
     DL.un_minutes = (int)yyjson_get_int(yyjson_obj_get(lo, "minutes"));
     DL.un_tokens_k = (int)yyjson_get_int(yyjson_obj_get(lo, "tokens_k"));
     size_t at = 0;
     yyjson_val *x;
     yyjson_arr_foreach(yyjson_obj_get(lo, "still_ask"), i, n, x)
-        if (yyjson_is_str(x) && at + yyjson_get_len(x) + 2 < sizeof DL.un_ask) at += (size_t)yc_snprintf(DL.un_ask + at, sizeof DL.un_ask - at, "%s%s", at ? "\n" : "", yyjson_get_str(x));
+        if (yyjson_is_str(x) && at + yyjson_get_len(x) + 2 < sizeof DL.un_ask) at += (size_t)yb_snprintf(DL.un_ask + at, sizeof DL.un_ask - at, "%s%s", at ? "\n" : "", yyjson_get_str(x));
     yyjson_val *pj = yyjson_obj_get(lo, "projects");   /* J55 */
     DL.pj_all = yyjson_is_true(yyjson_obj_get(pj, "all"));
     yyjson_arr_foreach(yyjson_obj_get(pj, "ids"), i, n, x) if (DL.pj_n < PJ_MAX && yyjson_get_sint(x) > 0) DL.pj_ids[DL.pj_n++] = yyjson_get_sint(x);
@@ -300,7 +300,7 @@ static void make_id(const char *name, char *out, size_t cap) {   /* "Code review
         else if (k && out[k - 1] != '-') out[k++] = '-';
     }
     while (k && out[k - 1] == '-') k--;
-    yc_snprintf(out + k, cap - k, "%s%x", k ? "-" : "role-", (unsigned)((unsigned long long)(yc_now() * 1000.0) & 0xffffu));
+    yb_snprintf(out + k, cap - k, "%s%x", k ? "-" : "role-", (unsigned)((unsigned long long)(yb_now() * 1000.0) & 0xffffu));
 }
 
 static void put_str(yyjson_mut_doc *d, yyjson_mut_val *o, const char *k, const char *v) {   /* "": none */
@@ -348,14 +348,14 @@ static void dialog_save(const char *agent_id) {
 }
 
 static void home_short(const char *path, char *out, size_t cap) {   /* "~/..." for the home folder, the middle cut past 60 */
-    const char *home = yc_home_dir();
+    const char *home = yb_home_dir();
     size_t hn = home ? strlen(home) : 0;
     char full[1200];
-    if (hn && !strncmp(path, home, hn) && path[hn] == '/') yc_snprintf(full, sizeof full, "~%s", path + hn);
-    else yc_snprintf(full, sizeof full, "%s", path);
+    if (hn && !strncmp(path, home, hn) && path[hn] == '/') yb_snprintf(full, sizeof full, "~%s", path + hn);
+    else yb_snprintf(full, sizeof full, "%s", path);
     size_t n = strlen(full);
-    if (n <= 60) { yc_snprintf(out, cap, "%s", full); return; }
-    yc_snprintf(out, cap, "%.*s\xe2\x80\xa6%s", (int)yc_utf8_cut(full, n, 24), full, full + yc_utf8_ceil(full, n, n - 32));
+    if (n <= 60) { yb_snprintf(out, cap, "%s", full); return; }
+    yb_snprintf(out, cap, "%.*s\xe2\x80\xa6%s", (int)yb_utf8_cut(full, n, 24), full, full + yb_utf8_ceil(full, n, n - 32));
 }
 
 static void send_bot(int type, int64_t bot) { yc_msg *m = yc_msg_new(type); m->ver = (uint64_t)bot; yc_core_send(m); }
@@ -374,7 +374,7 @@ static void home_section(cui_ctx *ui) {
         kit_text(ui, TR(role_home_none), .small = true, .tone = KIT_TONE_DIM, .fill = true);
         if (kit_button(ui, "role-home-make", TR(role_home_make), KIT_BUTTON_NEUTRAL, true)) {
             yc_msg *m = yc_msg_new(CMD_BOT_CREATE);
-            m->s4 = yc_strdup(DL.id);
+            m->s4 = yb_strdup(DL.id);
             yc_core_send(m);
         }
         return;
@@ -388,11 +388,11 @@ static void home_section(cui_ctx *ui) {
         if (!in_panel && kit_link(ui, "home-autos", TR(role_home_autos))) { int64_t id = hb->id; DL.open = false; ui_settings_close(); ui_bot_automations(id); }
         char mem[80];   /* its memory (docs/design/bot/memory.md M3): the lines waiting for the owner counted */
         if (hb->mem_pending) TRF(mem, sizeof mem, role_home_memory_n, TN("n", hb->mem_pending));
-        else yc_snprintf(mem, sizeof mem, "%s", TR(role_home_memory));
+        else yb_snprintf(mem, sizeof mem, "%s", TR(role_home_memory));
         if (!in_panel && kit_link(ui, "home-memory", mem)) { int64_t id = hb->id; DL.open = false; ui_settings_close(); ui_bot_memory(id); }
         if (!M.core.remote && kit_link(ui, "home-reveal", TR(role_home_reveal))) {   /* its files, Git: the folder in the file manager */
             yc_msg *m = yc_msg_new(CMD_REVEAL);
-            m->s1 = yc_strdup(hb->folder ? hb->folder : "");
+            m->s1 = yb_strdup(hb->folder ? hb->folder : "");
             yc_core_send(m);
         }
         if (kit_link(ui, "home-down", TR(role_home_down))) DL.unhome_ask = true;
@@ -470,8 +470,8 @@ static void opt_add(opt_set *os, int k, yyjson_val *x) {
     const char *v = yyjson_get_str(yyjson_obj_get(x, "value")), *nm = yyjson_get_str(yyjson_obj_get(x, "name"));
     if (!v) return;
     if (os->n[k] == OPT_CHOICES) { os->more[k] = true; return; }
-    yc_snprintf(os->value[k][os->n[k]], sizeof os->value[0][0], "%s", v);
-    yc_snprintf(os->name[k][os->n[k]], sizeof os->name[0][0], "%s", nm ? nm : v);
+    yb_snprintf(os->value[k][os->n[k]], sizeof os->value[0][0], "%s", v);
+    yb_snprintf(os->name[k][os->n[k]], sizeof os->name[0][0], "%s", nm ? nm : v);
     os->n[k]++;
 }
 
@@ -480,7 +480,7 @@ static void opts_into(opt_set *os, const char *agent) {
     uint64_t ver = r && r->state == RS_READY ? r->ver : 0;
     if (!strcmp(os->agent, agent ? agent : "") && os->ver == ver) return;
     memset(os, 0, sizeof *os);
-    yc_snprintf(os->agent, sizeof os->agent, "%s", agent ? agent : "");
+    yb_snprintf(os->agent, sizeof os->agent, "%s", agent ? agent : "");
     os->ver = ver;
     yyjson_doc *d = ver && r->blob ? yyjson_read(r->blob, r->n, 0) : NULL;
     size_t i, n, j, m, q, qn;
@@ -520,7 +520,7 @@ static void opt_field(cui_ctx *ui, const char *id, int label, int k, char *buf, 
         if (kit_menu_item(ui, TR(role_default_hint), .checked = !buf[0])) buf[0] = 0;
         for (int i = 0; i < OP.n[k]; i++) {
             cui_push_id_int(ui, i);
-            if (kit_menu_item(ui, OP.name[k][i], .checked = !strcmp(OP.value[k][i], buf))) yc_snprintf(buf, cap, "%s", OP.value[k][i]);
+            if (kit_menu_item(ui, OP.name[k][i], .checked = !strcmp(OP.value[k][i], buf))) yb_snprintf(buf, cap, "%s", OP.value[k][i]);
             cui_pop_id(ui);
         }
     }
@@ -536,13 +536,13 @@ static int role_fields(cui_ctx *ui, const char *const *labels, const char *const
     field_label(ui, TR_role_avatar);   /* (J1: its mark or first character, on a badge color) */
     cui_row(ui, .width = CUI_FILL, .gap = 10, .align = CUI_ALIGN_CENTER) {
         ui_role preview = { .color = DL.color };
-        yc_snprintf(preview.id, sizeof preview.id, "%s", DL.id[0] ? DL.id : DL.name);
-        yc_snprintf(preview.name, sizeof preview.name, "%s", DL.name);
-        if (DL.mark && n) yc_snprintf(preview.icon, sizeof preview.icon, "%s", ids[DL.agent]);
+        yb_snprintf(preview.id, sizeof preview.id, "%s", DL.id[0] ? DL.id : DL.name);
+        yb_snprintf(preview.name, sizeof preview.name, "%s", DL.name);
+        if (DL.mark && n) yb_snprintf(preview.icon, sizeof preview.icon, "%s", ids[DL.agent]);
         cui_canvas(ui, "role-avatar", CUI_PX(24), CUI_PX(24), paint_avatar_preview, &preview, sizeof preview);
         char cur[48], item[48];
         if (DL.color) TRF(cur, sizeof cur, role_color_n, TN("n", DL.color));
-        else yc_snprintf(cur, sizeof cur, "%s", TR(role_color_auto));
+        else yb_snprintf(cur, sizeof cur, "%s", TR(role_color_auto));
         cui_column(ui, .width = CUI_PX(200)) {
             kit_select_field(ui, "role-color", cur) {
                 if (kit_menu_item(ui, TR(role_color_auto), .checked = DL.color == 0)) DL.color = 0;
@@ -673,7 +673,7 @@ void ui_role_panel(cui_ctx *ui, const char *role_id) {
 static void delete_role(const char *id) {
     yc_msg *m = yc_msg_new(CMD_ROLE);
     m->i1 = YC_ROLE_DELETE;
-    m->s1 = yc_strdup(id);
+    m->s1 = yb_strdup(id);
     yc_core_send(m);
 }
 
@@ -704,14 +704,14 @@ void ui_roles_page(cui_ctx *ui) {
         const ui_agent *a = model_agent(r->agent);
         cui_push_id_int(ui, i);
         char desc[300];   /* its agent, and why it cannot run now (not installed, switched off, a variable it needs) */
-        if (!a) yc_snprintf(desc, sizeof desc, "%s", TR(role_agent_missing));
-        else if (a->disabled) yc_snprintf(desc, sizeof desc, "%s \xc2\xb7 %s", a->name ? a->name : a->id, TR(role_agent_off));
-        else if (!a->installed) yc_snprintf(desc, sizeof desc, "%s \xc2\xb7 %s", a->name ? a->name : a->id, TR(role_agent_not_installed));
+        if (!a) yb_snprintf(desc, sizeof desc, "%s", TR(role_agent_missing));
+        else if (a->disabled) yb_snprintf(desc, sizeof desc, "%s \xc2\xb7 %s", a->name ? a->name : a->id, TR(role_agent_off));
+        else if (!a->installed) yb_snprintf(desc, sizeof desc, "%s \xc2\xb7 %s", a->name ? a->name : a->id, TR(role_agent_not_installed));
         else if (!a->available && a->missing) TRF(desc, sizeof desc, role_agent_needs, TS("agent", a->name ? a->name : a->id), TS("var", a->missing));
-        else yc_snprintf(desc, sizeof desc, "%s", a->name ? a->name : a->id);
-        if (bots && !r->bot) { size_t dl = strlen(desc); yc_snprintf(desc + dl, sizeof desc - dl, " \xc2\xb7 %s", TR(role_not_bot)); }
-        else if (bots && ui_bot_of_role(r->id)) { size_t dl = strlen(desc); yc_snprintf(desc + dl, sizeof desc - dl, " \xc2\xb7 %s", TR(role_has_home)); }
-        if (!r->sessions) { size_t dl = strlen(desc); yc_snprintf(desc + dl, sizeof desc - dl, " \xc2\xb7 %s", TR(role_home_only)); }
+        else yb_snprintf(desc, sizeof desc, "%s", a->name ? a->name : a->id);
+        if (bots && !r->bot) { size_t dl = strlen(desc); yb_snprintf(desc + dl, sizeof desc - dl, " \xc2\xb7 %s", TR(role_not_bot)); }
+        else if (bots && ui_bot_of_role(r->id)) { size_t dl = strlen(desc); yb_snprintf(desc + dl, sizeof desc - dl, " \xc2\xb7 %s", TR(role_has_home)); }
+        if (!r->sessions) { size_t dl = strlen(desc); yb_snprintf(desc + dl, sizeof desc - dl, " \xc2\xb7 %s", TR(role_home_only)); }
         kit_avatar av;   /* J6: each row its avatar */
         ui_role_kit_avatar(r, &av);
         kit_setting_begin_ex(ui, "role", r->name, &(kit_setting_opts){ .description = desc, .avatar = &av });
@@ -719,7 +719,7 @@ void ui_roles_page(cui_ctx *ui) {
             if (kit_link(ui, "edit", TR(role_edit))) dialog_open(r->id);
             if (kit_link(ui, "delete", TR(role_delete))) {
                 if (!ui_bot_of_role(r->id)) delete_role(r->id);
-                else { DEL.open = true; yc_snprintf(DEL.id, sizeof DEL.id, "%s", r->id); yc_snprintf(DEL.name, sizeof DEL.name, "%s", r->name); }
+                else { DEL.open = true; yb_snprintf(DEL.id, sizeof DEL.id, "%s", r->id); yb_snprintf(DEL.name, sizeof DEL.name, "%s", r->name); }
             }
         }
         kit_setting_end(ui);
@@ -736,7 +736,7 @@ void ui_roles_page(cui_ctx *ui) {
         agent_words_ver = RL.ver;
         for (int i = 0; i < M.nagents && i < AGENT_CHOICES; i++) {
             agent_words[i][0] = 0;
-            for (int k = 0; k < RL.nagents; k++) if (!strcmp(RL.agent_id[k], M.agents[i].id)) yc_snprintf(agent_words[i], sizeof agent_words[i], "%s", RL.agent_skill[k]);
+            for (int k = 0; k < RL.nagents; k++) if (!strcmp(RL.agent_id[k], M.agents[i].id)) yb_snprintf(agent_words[i], sizeof agent_words[i], "%s", RL.agent_skill[k]);
         }
     }
     for (int i = 0; i < M.nagents && i < AGENT_CHOICES; i++) {
@@ -748,15 +748,15 @@ void ui_roles_page(cui_ctx *ui) {
         cui_push_id_int(ui, 1000 + i);
         /* the model and effort it starts with when sent work (one menu: its models, then its efforts); its roster line */
         char model[200], effort[64];
-        yc_snprintf(model, sizeof model, "%s", rl >= 0 ? RL.agent_model[rl] : "");
-        yc_snprintf(effort, sizeof effort, "%s", rl >= 0 ? RL.agent_effort[rl] : "");
+        yb_snprintf(model, sizeof model, "%s", rl >= 0 ? RL.agent_model[rl] : "");
+        yb_snprintf(effort, sizeof effort, "%s", rl >= 0 ? RL.agent_effort[rl] : "");
         bool changed = false, flip = false;
         kit_setting_begin_ex(ui, "agent", a->name ? a->name : a->id, &(kit_setting_opts){ .description = a->detail });
         cui_row(ui, .gap = 10, .align = CUI_ALIGN_CENTER) {
             if (kit_link(ui, "copy", yc_tr(bots ? TR_role_copy_agent : TR_role_copy_agent_plain))) {   /* J7: an agent has no home of its own: a bot on it does */
                 dialog_open(NULL);
                 for (int k = 0, shown = 0; k < M.nagents; k++) { if (M.agents[k].disabled) continue; if (k == i) DL.agent = shown; shown++; }
-                yc_snprintf(DL.skill, sizeof DL.skill, "%s", agent_words[i]);
+                yb_snprintf(DL.skill, sizeof DL.skill, "%s", agent_words[i]);
             }
             flip = kit_switch(ui, "callable", callable);
         }
@@ -782,10 +782,10 @@ static bool agent_skill_field(cui_ctx *ui, int i) {   /* what it is good at (the
 static void agent_words_send(const char *agent, const char *skill, bool callable, const char *model, const char *effort) {
     yc_msg *m = yc_msg_new(CMD_ROLE);
     m->i1 = YC_ROLE_AGENT;
-    m->s1 = yc_strdup(agent);
-    m->s2 = yc_strdup(skill);
-    m->s3 = yc_strdup(model);
-    m->s4 = yc_strdup(effort);
+    m->s1 = yb_strdup(agent);
+    m->s2 = yb_strdup(skill);
+    m->s3 = yb_strdup(model);
+    m->s4 = yb_strdup(effort);
     m->i2 = callable;
     yc_core_send(m);
 }
@@ -810,10 +810,10 @@ bool ui_agent_start_pick(cui_ctx *ui, const char *agent, char *model, size_t mca
 static bool start_pick_in(cui_ctx *ui, opt_set *os, const char *agent, char *model, size_t mcap, char *effort, size_t ecap) {
     opts_into(os, agent);
     char label[200];
-    if (model[0] && effort[0]) yc_snprintf(label, sizeof label, "%s \xc2\xb7 %s", opt_name(os, OPT_MODEL, model), opt_name(os, OPT_EFFORT, effort));
-    else if (model[0] || effort[0]) yc_snprintf(label, sizeof label, "%s", model[0] ? opt_name(os, OPT_MODEL, model) : opt_name(os, OPT_EFFORT, effort));
-    else yc_snprintf(label, sizeof label, "%s", TR(role_default_hint));
-    if (!strcmp(agent, "mock-claude")) yc_snprintf(test_start_label, sizeof test_start_label, "%s", label);   /* self test PICKMODEL */
+    if (model[0] && effort[0]) yb_snprintf(label, sizeof label, "%s \xc2\xb7 %s", opt_name(os, OPT_MODEL, model), opt_name(os, OPT_EFFORT, effort));
+    else if (model[0] || effort[0]) yb_snprintf(label, sizeof label, "%s", model[0] ? opt_name(os, OPT_MODEL, model) : opt_name(os, OPT_EFFORT, effort));
+    else yb_snprintf(label, sizeof label, "%s", TR(role_default_hint));
+    if (!strcmp(agent, "mock-claude")) yb_snprintf(test_start_label, sizeof test_start_label, "%s", label);   /* self test PICKMODEL */
     bool picked = false;
     kit_select_field(ui, "start", label) {
         static const struct { int k, title; } kinds[] = { { OPT_MODEL, TR_role_model }, { OPT_EFFORT, TR_role_effort } };
@@ -826,7 +826,7 @@ static bool start_pick_in(cui_ctx *ui, opt_set *os, const char *agent, char *mod
             if (kit_menu_item(ui, TR(role_default_hint), .checked = !buf[0])) { buf[0] = 0; picked = true; }
             for (int i = 0; i < os->n[k]; i++) {
                 cui_push_id_int(ui, i);
-                if (kit_menu_item(ui, os->name[k][i], .checked = !strcmp(os->value[k][i], buf))) { yc_snprintf(buf, cap, "%s", os->value[k][i]); picked = true; }
+                if (kit_menu_item(ui, os->name[k][i], .checked = !strcmp(os->value[k][i], buf))) { yb_snprintf(buf, cap, "%s", os->value[k][i]); picked = true; }
                 cui_pop_id(ui);
             }
             bool listed = !buf[0];
@@ -844,9 +844,9 @@ void ui_role_test_save(const char *name, const char *agent, const char *backgrou
     free(DL.raw);
     memset(&DL, 0, sizeof DL);
     DL.sessions = true;
-    yc_snprintf(DL.name, sizeof DL.name, "%s", name);
-    yc_snprintf(DL.bg, sizeof DL.bg, "%s", background);
-    yc_snprintf(DL.mode, sizeof DL.mode, "ask");   /* (its ceiling: the mock's "auto" is above it) */
+    yb_snprintf(DL.name, sizeof DL.name, "%s", name);
+    yb_snprintf(DL.bg, sizeof DL.bg, "%s", background);
+    yb_snprintf(DL.mode, sizeof DL.mode, "ask");   /* (its ceiling: the mock's "auto" is above it) */
     DL.color = 3;   /* (its avatar's color, read back) */
     DL.enabled = DL.worktree = DL.callable = true;
     DL.bot = ui_bots_on();
@@ -873,9 +873,9 @@ void ui_role_test_resave(const char *id, const char *name, bool sessions) {   /*
     dialog_open(id);
     yyjson_doc *d = DL.raw ? yyjson_read(DL.raw, strlen(DL.raw), 0) : NULL;
     char agent[129];
-    yc_snprintf(agent, sizeof agent, "%s", yyjson_get_str(yyjson_obj_get(yyjson_doc_get_root(d), "agent")) ? yyjson_get_str(yyjson_obj_get(yyjson_doc_get_root(d), "agent")) : "");
+    yb_snprintf(agent, sizeof agent, "%s", yyjson_get_str(yyjson_obj_get(yyjson_doc_get_root(d), "agent")) ? yyjson_get_str(yyjson_obj_get(yyjson_doc_get_root(d), "agent")) : "");
     yyjson_doc_free(d);
-    yc_snprintf(DL.name, sizeof DL.name, "%s", name);
+    yb_snprintf(DL.name, sizeof DL.name, "%s", name);
     DL.sessions = sessions;
     dialog_save(agent[0] ? agent : NULL);
     DL.open = false;
@@ -885,7 +885,7 @@ void ui_role_test_set_bot(const char *id, bool bot) {   /* 12-10: as if its dial
     yyjson_doc *d = DL.raw ? yyjson_read(DL.raw, strlen(DL.raw), 0) : NULL;
     char agent[129];
     const char *ag = yyjson_get_str(yyjson_obj_get(yyjson_doc_get_root(d), "agent"));
-    yc_snprintf(agent, sizeof agent, "%s", ag ? ag : "");
+    yb_snprintf(agent, sizeof agent, "%s", ag ? ag : "");
     yyjson_doc_free(d);
     DL.bot = bot;
     dialog_save(agent[0] ? agent : NULL);

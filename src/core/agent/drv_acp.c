@@ -50,7 +50,7 @@ static int tool_status(const char *s) {
 /* text of a tool call's content: text blocks joined, diffs and terminals summarized */
 static char *content_text(yyjson_val *content) {
     if (!yyjson_is_arr(content)) return NULL;
-    yc_buf b = { 0 };
+    yb_buf b = { 0 };
     size_t i, n;
     yyjson_val *c;
     yyjson_arr_foreach(content, i, n, c) {
@@ -60,12 +60,12 @@ static char *content_text(yyjson_val *content) {
         if (!type) piece = yc_jstr(c, "text");
         else if (!strcmp(type, "content")) piece = yc_jstr(yyjson_obj_get(c, "content"), "text");
         else if (!strcmp(type, "text")) piece = yc_jstr(c, "text");
-        else if (!strcmp(type, "diff")) piece = owned = yc_printf("Edited %s", yc_jstr(c, "path") ? yc_jstr(c, "path") : "a file");
+        else if (!strcmp(type, "diff")) piece = owned = yb_printf("Edited %s", yc_jstr(c, "path") ? yc_jstr(c, "path") : "a file");
         else if (!strcmp(type, "terminal")) piece = "(terminal output)";
-        if (piece) { if (b.len) yc_buf_puts(&b, "\n"); yc_buf_puts(&b, piece); }
+        if (piece) { if (b.len) yb_buf_puts(&b, "\n"); yb_buf_puts(&b, piece); }
         free(owned);
     }
-    return b.p ? yc_buf_take(&b) : NULL;
+    return b.p ? yb_buf_take(&b) : NULL;
 }
 
 static void on_update(yc_thread *t, yyjson_val *params) {
@@ -104,7 +104,7 @@ static void on_update(yc_thread *t, yyjson_val *params) {
         free(c);
     } else if (!strcmp(kind, "usage_update")) {
         yyjson_val *cost = yyjson_obj_get(u, "cost");
-        char *ctext = cost ? yc_printf("%.2f %s", yyjson_get_num(yyjson_obj_get(cost, "amount")), yc_jstr(cost, "currency") ? yc_jstr(cost, "currency") : "") : NULL;
+        char *ctext = cost ? yb_printf("%.2f %s", yyjson_get_num(yyjson_obj_get(cost, "amount")), yc_jstr(cost, "currency") ? yc_jstr(cost, "currency") : "") : NULL;
         yc_ev_usage(t, yc_jcount(yyjson_get_num(yyjson_obj_get(u, "used"))), yc_jcount(yyjson_get_num(yyjson_obj_get(u, "size"))), ctext);
         free(ctext);
     } else if (!strcmp(kind, "available_commands_update")) {   /* [{name, description, input: {hint}}] as yc_cmd_add's */
@@ -136,7 +136,7 @@ static void on_permission(yc_thread *t, const char *id_json, yyjson_val *params)
     char *input = yc_jwrite(yyjson_obj_get(tc, "rawInput"));
     /* batch 15 AM4: why it came to the person (agy's own review escalated it): the card's reason, the input after it */
     char *why = yc_acp_review_text(yc_acp_meta(AM_REVIEW, AMW_PERMISSION, params));
-    char *detail = why ? yc_printf("%s\n\n%s", why, input ? input : "") : input;
+    char *detail = why ? yb_printf("%s\n\n%s", why, input ? input : "") : input;
     yc_ev_permission(t, title, detail, options, id_json);
     free(options);
     if (detail != input) free(detail);
@@ -159,13 +159,13 @@ static void add_files(acp_sess *s, yyjson_mut_doc *d, yyjson_mut_val *arr, const
         yyjson_mut_val *blk = yyjson_mut_obj(d);
         if (b64) {
             yyjson_mut_obj_add_str(d, blk, "type", "image");
-            yyjson_mut_obj_add_str(d, blk, "mimeType", yc_image_mime(path));
+            yyjson_mut_obj_add_str(d, blk, "mimeType", yb_image_mime(path));
             yyjson_mut_obj_add_strcpy(d, blk, "data", b64);
         } else {
-            char *uri = yc_file_url(path);
+            char *uri = yb_file_url(path);
             yyjson_mut_obj_add_str(d, blk, "type", "resource_link");
             yyjson_mut_obj_add_strcpy(d, blk, "uri", uri);
-            yyjson_mut_obj_add_strcpy(d, blk, "name", yc_basename(path));
+            yyjson_mut_obj_add_strcpy(d, blk, "name", yb_basename(path));
             free(uri);
         }
         yyjson_mut_arr_append(arr, blk);
@@ -210,7 +210,7 @@ static void open_session(yc_thread *t) {
     const char *token = s->mcp_http && yc_mcp_port() && yc_setting_bool("agents.ycodeTools", true) ? yc_mcp_token(t->id) : NULL;
     if (token) {
         yyjson_mut_val *srv = yyjson_mut_arr_add_obj(d, servers);
-        char *url = yc_printf("http://127.0.0.1:%d/mcp", yc_mcp_port()), *auth = yc_printf("Bearer %s", token);
+        char *url = yb_printf("http://127.0.0.1:%d/mcp", yc_mcp_port()), *auth = yb_printf("Bearer %s", token);
         yyjson_mut_obj_add_str(d, srv, "type", "http");
         yyjson_mut_obj_add_str(d, srv, "name", "ycode");
         yyjson_mut_obj_add_strcpy(d, srv, "url", url);
@@ -274,19 +274,19 @@ static void on_response(yc_thread *t, int64_t id, yyjson_val *msg) {
         s->images = yyjson_get_bool(yyjson_obj_get(yyjson_obj_get(caps, "promptCapabilities"), "image"));
         s->mcp_http = yyjson_get_bool(yyjson_obj_get(yyjson_obj_get(caps, "mcpCapabilities"), "http"));   /* F6 */
         s->can_steer = yyjson_is_true(yc_acp_meta(AM_STEER, AMW_INIT, result));   /* batch 15 AM5 */
-        yc_buf ab = { 0 };   /* G6: what it says to log in with, for when it refuses the session */
+        yb_buf ab = { 0 };   /* G6: what it says to log in with, for when it refuses the session */
         size_t ai, an;
         yyjson_val *am;
         yyjson_arr_foreach(yyjson_obj_get(result, "authMethods"), ai, an, am) {
             const char *nm = yc_jstr(am, "name") ? yc_jstr(am, "name") : yc_jstr(am, "id");
             if (!nm || ab.len > 400) continue;
-            if (ab.len) yc_buf_puts(&ab, ", ");
-            yc_buf_puts(&ab, nm);
-            if (yc_jstr(am, "description")) { yc_buf_puts(&ab, " ("); yc_buf_puts(&ab, yc_jstr(am, "description")); yc_buf_puts(&ab, ")"); }
+            if (ab.len) yb_buf_puts(&ab, ", ");
+            yb_buf_puts(&ab, nm);
+            if (yc_jstr(am, "description")) { yb_buf_puts(&ab, " ("); yb_buf_puts(&ab, yc_jstr(am, "description")); yb_buf_puts(&ab, ")"); }
         }
         free(s->auth);
-        s->auth = ab.len ? yc_buf_take(&ab) : NULL;
-        yc_buf_free(&ab);
+        s->auth = ab.len ? yb_buf_take(&ab) : NULL;
+        yb_buf_free(&ab);
         open_session(t);
     } else if (id == s->session_req) {
         s->session_req = 0;
@@ -399,8 +399,8 @@ static void on_agent_exit(yc_rpc *r, int64_t status, const char *tail, void *u) 
     bool was_busy = t->status == TH_RUNNING || t->status == TH_STARTING;
     free_sess(s);
     if (CORE.quitting || !was_busy) return;
-    char code[24], *more = tail && *tail ? yc_printf("\n\n%s", tail) : NULL;
-    yc_snprintf(code, sizeof code, "%lld", (long long)status);
+    char code[24], *more = tail && *tail ? yb_printf("\n\n%s", tail) : NULL;
+    yb_snprintf(code, sizeof code, "%lld", (long long)status);
     char *e = yc_t("core-agent-exited", code, more ? more : "");
     free(more);
     yc_ev_turn_ended(t, NULL, e);
@@ -419,7 +419,7 @@ static bool start(yc_thread *t) {
     t->drv = s;
     char **env = yc_agent_env(a, NULL, &err);   /* a profile's variables; NULL: one it uses is not set (err) */
     s->rpc = env ? yc_rpc_spawn(&CORE.loop, argv, yc_thread_cwd(t), env, &RPC, t, &err) : NULL;
-    yc_env_free_list(env);
+    yb_env_free_list(env);
     yc_argv_free(argv);
     if (!s->rpc) {
         t->drv = NULL;
@@ -452,7 +452,7 @@ static bool start(yc_thread *t) {
 static void drv_prompt(yc_thread *t, const char *text, const yc_files *files) {
     if (t->drv && sess(t)->phase == PH_READY) { send_prompt(t, text, files); return; }
     if (!t->drv && !start(t)) return;
-    yc_replace(&sess(t)->pending, text);
+    yb_replace(&sess(t)->pending, text);
     yc_files_free(sess(t)->pending_files);
     sess(t)->pending_files = yc_files_copy(files);
 }
@@ -511,7 +511,7 @@ static bool drv_steer(yc_thread *t, const char *text, const yc_files *files) {
     acp_sess *s = sess(t);
     if (!s || !s->can_steer || s->phase != PH_READY || !s->prompt_id || s->handover) return false;
     s->handover = prompt_request(t, text, files);
-    yc_replace(&s->steer_text, text);
+    yb_replace(&s->steer_text, text);
     return s->handover != 0;
 }
 

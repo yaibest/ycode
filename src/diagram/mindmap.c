@@ -19,7 +19,7 @@ static int indent_of(const char *s, const char *e, const char **t) {
 
 static bool starts(const char *s, const char *e, const char *w) { size_t n = strlen(w); return (size_t)(e - s) >= n && !memcmp(s, w, n); }
 
-bool yc_mindmap_is(const char *code, size_t n) {
+bool yb_mindmap_is(const char *code, size_t n) {
     if (!code) return false;
     const char *p = code, *end = code + n;
     bool front = false, first = true;
@@ -39,13 +39,13 @@ bool yc_mindmap_is(const char *code, size_t n) {
 }
 
 /* the text into the map's own, cleaned: quotes and backticks around it off, <br> a newline */
-static int keep_text(yc_mindmap *m, const char *s, const char *e, const char **out) {
+static int keep_text(yb_mindmap *m, const char *s, const char *e, const char **out) {
     while (s < e && (*s == ' ' || *s == '\t')) s++;
     e = trim_end(s, e);
     if (e - s >= 2 && *s == '"' && e[-1] == '"') { s++; e--; }
     if (e - s >= 2 && *s == '`' && e[-1] == '`') { s++; e--; }
     char *o = m->text + m->used;
-    size_t room = YC_MM_TEXT - m->used, k = 0;
+    size_t room = YB_MM_TEXT - m->used, k = 0;
     for (const char *p = s; p < e && k < room; p++) {
         if (*p == '<' && (starts(p, e, "<br>") || starts(p, e, "<br/>") || starts(p, e, "<br />"))) {
             o[k++] = '\n';
@@ -63,8 +63,8 @@ static int keep_text(yc_mindmap *m, const char *s, const char *e, const char **o
 /* a node line: [id] then a shape around the text, or the whole line as text */
 static int shape_of(const char *t, const char *e, const char **ts, const char **te) {
     static const struct { const char *open, *close; int shape; } S[] = {
-        { "((", "))", YC_MM_CIRCLE }, { "))", "((", YC_MM_BANG }, { "{{", "}}", YC_MM_HEXAGON },
-        { "(", ")", YC_MM_ROUNDED }, { ")", "(", YC_MM_CLOUD }, { "[", "]", YC_MM_SQUARE } };
+        { "((", "))", YB_MM_CIRCLE }, { "))", "((", YB_MM_BANG }, { "{{", "}}", YB_MM_HEXAGON },
+        { "(", ")", YB_MM_ROUNDED }, { ")", "(", YB_MM_CLOUD }, { "[", "]", YB_MM_SQUARE } };
     for (const char *p = t; p < e; p++) {
         if (*p != '(' && *p != ')' && *p != '[' && *p != '{') continue;
         for (size_t k = 0; k < sizeof S / sizeof S[0]; k++) {
@@ -81,16 +81,16 @@ static int shape_of(const char *t, const char *e, const char **ts, const char **
     }
     *ts = t;
     *te = e;
-    return YC_MM_PLAIN;
+    return YB_MM_PLAIN;
 }
 
-bool yc_mindmap_parse(const char *code, size_t n, yc_mindmap *m) {
-    memset(m, 0, offsetof(yc_mindmap, text));
+bool yb_mindmap_parse(const char *code, size_t n, yb_mindmap *m) {
+    memset(m, 0, offsetof(yb_mindmap, text));
     m->used = 0;
-    if (!yc_mindmap_is(code, n)) return false;
+    if (!yb_mindmap_is(code, n)) return false;
     const char *p = code, *end = code + n;
     bool header = false, front = false, first = true;
-    struct { int indent, node; } stack[YC_MM_DEPTH + 1];
+    struct { int indent, node; } stack[YB_MM_DEPTH + 1];
     int depth = 0, branches = 0;
     while (p < end) {
         const char *nl = memchr(p, '\n', (size_t)(end - p)), *e = nl ? nl : end, *t;
@@ -104,7 +104,7 @@ bool yc_mindmap_parse(const char *code, size_t n, yc_mindmap *m) {
         if (starts(t, e, "%%")) continue;
         if (!header) { header = true; continue; }   /* "mindmap" */
         if (starts(t, e, "::icon(") || starts(t, e, ":::")) continue;   /* on the node before: not drawn */
-        if (m->count == YC_MM_NODES) { m->cut = true; break; }
+        if (m->count == YB_MM_NODES) { m->cut = true; break; }
         const char *cls = NULL;   /* ":::classes" after the node: off */
         for (const char *q = t; q + 2 < e; q++) if (q[0] == ':' && q[1] == ':' && q[2] == ':') { cls = q; break; }
         if (cls) e = trim_end(t, cls);
@@ -113,14 +113,14 @@ bool yc_mindmap_parse(const char *code, size_t n, yc_mindmap *m) {
         int shape = shape_of(t, e, &ts, &te);
         while (depth > 0 && stack[depth - 1].indent >= ind) depth--;   /* the parent: the nearest line indented less */
         int parent = depth > 0 ? stack[depth - 1].node : m->count ? 0 : -1;   /* another line at the root's: under the root */
-        if (parent >= 0 && m->n[parent].depth >= YC_MM_DEPTH) parent = m->n[parent].parent;   /* too deep: beside the deepest */
-        yc_mm_node *nd = &m->n[m->count];
+        if (parent >= 0 && m->n[parent].depth >= YB_MM_DEPTH) parent = m->n[parent].parent;   /* too deep: beside the deepest */
+        yb_mm_node *nd = &m->n[m->count];
         nd->parent = parent;
         nd->depth = parent < 0 ? 0 : m->n[parent].depth + 1;
         nd->shape = shape;
         nd->branch = nd->depth == 0 ? -1 : nd->depth == 1 ? branches++ : m->n[parent].branch;
         nd->len = keep_text(m, ts, te, &nd->text);
-        if (depth > YC_MM_DEPTH) depth = YC_MM_DEPTH;   /* full: the deepest line's place taken over */
+        if (depth > YB_MM_DEPTH) depth = YB_MM_DEPTH;   /* full: the deepest line's place taken over */
         stack[depth].indent = ind;
         stack[depth].node = m->count;
         depth++;
@@ -131,7 +131,7 @@ bool yc_mindmap_parse(const char *code, size_t n, yc_mindmap *m) {
 
 /* ---- the layout ---- */
 
-typedef struct { yc_mindmap *m; int first[YC_MM_NODES], next[YC_MM_NODES]; float sub[YC_MM_NODES]; float gx, gy; } lay;
+typedef struct { yb_mindmap *m; int first[YB_MM_NODES], next[YB_MM_NODES]; float sub[YB_MM_NODES]; float gx, gy; } lay;
 
 static float subtree(lay *L, int i) {   /* the height a node and what hangs on it take */
     float kids = 0;
@@ -144,7 +144,7 @@ static float subtree(lay *L, int i) {   /* the height a node and what hangs on i
 
 /* node i with its near edge at x (its left on the right side, its right on the left), centered on cy */
 static void place(lay *L, int i, float x, float cy, int side) {
-    yc_mm_node *nd = &L->m->n[i];
+    yb_mm_node *nd = &L->m->n[i];
     nd->side = side;
     nd->x = side > 0 ? x : x - nd->w;
     nd->y = cy - nd->h / 2;
@@ -156,18 +156,18 @@ static void place(lay *L, int i, float x, float cy, int side) {
     for (int c = L->first[i]; c >= 0; c = L->next[c]) { place(L, c, edge, y + L->sub[c] / 2, side); y += L->sub[c] + L->gy; }
 }
 
-void yc_mindmap_layout(yc_mindmap *m, yc_mm_measure measure, void *user, float gap_x, float gap_y) {
+void yb_mindmap_layout(yb_mindmap *m, yb_mm_measure measure, void *user, float gap_x, float gap_y) {
     static lay L;   /* large; the UI thread's (one layout at a time) */
     L.m = m; L.gx = gap_x; L.gy = gap_y;
     for (int i = 0; i < m->count; i++) {   /* the boxes: the text and room around it for the shape */
-        yc_mm_node *nd = &m->n[i];
+        yb_mm_node *nd = &m->n[i];
         float w = 0, h = 0;
         if (measure) measure(user, nd->text, nd->len, nd->depth, &w, &h);
-        float px = nd->shape == YC_MM_PLAIN ? 6 : 14, py = nd->shape == YC_MM_PLAIN ? 4 : 8;
+        float px = nd->shape == YB_MM_PLAIN ? 6 : 14, py = nd->shape == YB_MM_PLAIN ? 4 : 8;
         nd->w = w + 2 * px;
         nd->h = h + 2 * py;
-        if (nd->shape == YC_MM_CIRCLE || nd->shape == YC_MM_BANG) { float d = (nd->w > nd->h ? nd->w : nd->h); nd->w = nd->h = d; }
-        if (nd->shape == YC_MM_HEXAGON) nd->w += nd->h * 0.5f;
+        if (nd->shape == YB_MM_CIRCLE || nd->shape == YB_MM_BANG) { float d = (nd->w > nd->h ? nd->w : nd->h); nd->w = nd->h = d; }
+        if (nd->shape == YB_MM_HEXAGON) nd->w += nd->h * 0.5f;
         L.first[i] = L.next[i] = -1;
     }
     for (int i = m->count - 1; i > 0; i--) {   /* children lists, in order */
@@ -179,9 +179,9 @@ void yc_mindmap_layout(yc_mindmap *m, yc_mm_measure measure, void *user, float g
     if (!m->count) { m->width = m->height = 0; return; }
     for (int i = 0; i < m->count; i++) if (m->n[i].parent < 0) subtree(&L, i);
     /* the root's children to the side with less on it so far, right first; each side's own order kept */
-    yc_mm_node *root = &m->n[0];
+    yb_mm_node *root = &m->n[0];
     root->x = -root->w / 2; root->y = -root->h / 2; root->side = 0;
-    int sides[2][YC_MM_NODES], ns[2] = { 0, 0 };
+    int sides[2][YB_MM_NODES], ns[2] = { 0, 0 };
     float hs[2] = { 0, 0 };
     for (int c = L.first[0]; c >= 0; c = L.next[c]) { int s = hs[0] <= hs[1] ? 0 : 1; sides[s][ns[s]++] = c; hs[s] += L.sub[c] + gap_y; }
     for (int s = 0; s < 2; s++) {
@@ -191,7 +191,7 @@ void yc_mindmap_layout(yc_mindmap *m, yc_mm_measure measure, void *user, float g
     }
     float x0 = 1e30f, y0 = 1e30f, x1 = -1e30f, y1 = -1e30f;
     for (int i = 0; i < m->count; i++) {
-        yc_mm_node *nd = &m->n[i];
+        yb_mm_node *nd = &m->n[i];
         if (nd->x < x0) x0 = nd->x;
         if (nd->y < y0) y0 = nd->y;
         if (nd->x + nd->w > x1) x1 = nd->x + nd->w;

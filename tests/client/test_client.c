@@ -30,19 +30,19 @@ static void test_routes(void) {
     unsigned long long number = 0;
     const char *key = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
     char r[200];
-    yc_snprintf(r, sizeof r, "direct:127.0.0.1:47555:%s", key);
+    yb_snprintf(r, sizeof r, "direct:127.0.0.1:47555:%s", key);
     CHECK(yc_route_direct(r, host, sizeof host, &port, psk) && !strcmp(host, "127.0.0.1") && port == 47555 && psk[1] == 0x11 && psk[31] == 0xff);
-    yc_snprintf(r, sizeof r, "direct:::1:80:%s", key);   /* IPv6, read from the right */
+    yb_snprintf(r, sizeof r, "direct:::1:80:%s", key);   /* IPv6, read from the right */
     CHECK(yc_route_direct(r, host, sizeof host, &port, psk) && !strcmp(host, "::1") && port == 80);
-    yc_snprintf(r, sizeof r, "direct:h:0:%s", key);
+    yb_snprintf(r, sizeof r, "direct:h:0:%s", key);
     CHECK(!yc_route_direct(r, host, sizeof host, &port, psk));
-    yc_snprintf(r, sizeof r, "direct:h:70000:%s", key);
+    yb_snprintf(r, sizeof r, "direct:h:70000:%s", key);
     CHECK(!yc_route_direct(r, host, sizeof host, &port, psk));
-    yc_snprintf(r, sizeof r, "direct:h:1x:%s", key);
+    yb_snprintf(r, sizeof r, "direct:h:1x:%s", key);
     CHECK(!yc_route_direct(r, host, sizeof host, &port, psk));
     CHECK(!yc_route_direct("direct:h:80:abc", host, sizeof host, &port, psk));
     CHECK(!yc_route_direct("ssh:h", host, sizeof host, &port, psk));
-    yc_snprintf(r, sizeof r, "direct:%0200d:80:%s", 1, key);   /* a host longer than the room for it */
+    yb_snprintf(r, sizeof r, "direct:%0200d:80:%s", 1, key);   /* a host longer than the room for it */
     CHECK(!yc_route_direct(r, host, sizeof host, &port, psk));
     CHECK(yc_route_npf("npf:0123456789abcdef:42", pid, &number) && !strcmp(pid, "0123456789abcdef") && number == 42);
     CHECK(!yc_route_npf("npf:0123456789abcdef:0", pid, &number));
@@ -155,7 +155,7 @@ static void test_store(const char *dir) {
     CHECK(!strcmp(ycc_store_add_platform("{}", id2), "ycc-platform-bad"));
     /* a pairing link's platform fetched by the app (?a=): taken only when it is the link's */
     size_t cn = 0;
-    char *config = yc_fs_read(YCODE_SOURCE_DIR "/tests/fuzz/corpus/platform/config.json", 1 << 16, &cn);
+    char *config = yb_fs_read(YCODE_SOURCE_DIR "/tests/fuzz/corpus/platform/config.json", 1 << 16, &cn);
     CHECK(config);
     if (config) {
         CHECK(!strcmp(ycc_store_add_platform_as(config, "0123456789abcdef", id2), "ycc-pair-platform-mismatch") && !ycc_store_platform_count());
@@ -179,20 +179,20 @@ static struct { char name[64], value[80]; int puts; } KC;
 static bool kc_put(void *u, const char *name, const char *value) {
     (void)u; KC.puts++;
     if (!value) { if (!strcmp(KC.name, name)) KC.name[0] = KC.value[0] = 0; return true; }
-    yc_snprintf(KC.name, sizeof KC.name, "%s", name); yc_snprintf(KC.value, sizeof KC.value, "%s", value);
+    yb_snprintf(KC.name, sizeof KC.name, "%s", name); yb_snprintf(KC.value, sizeof KC.value, "%s", value);
     return true;
 }
 static bool kc_get(void *u, const char *name, char *out, size_t cap) {
     (void)u;
     if (strcmp(KC.name, name)) return false;
-    yc_snprintf(out, cap, "%s", KC.value);
+    yb_snprintf(out, cap, "%s", KC.value);
     return true;
 }
 
 /* the direct key kept in the stand-in Keychain, not in the file; back when read; gone when the computer is removed */
 static void test_secrets(const char *dir) {
     char sub[600], file[700], id[YCC_ENV_ID];
-    yc_snprintf(sub, sizeof sub, "%s/secrets", dir);
+    yb_snprintf(sub, sizeof sub, "%s/secrets", dir);
     const char *key = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
     const char *route = "direct:127.0.0.1:1:00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
     /* written before: the key in the file; moved at the next save */
@@ -202,9 +202,9 @@ static void test_secrets(const char *dir) {
     ycc_store_secrets(kc_put, kc_get, NULL);
     CHECK(ycc_store_open(sub) && ycc_store_find(id) && !strcmp(ycc_store_find(id)->route, route));
     CHECK(!ycc_store_rename(id, "Mac 2"));   /* (a save) */
-    yc_snprintf(file, sizeof file, "%s/environments.json", sub);
+    yb_snprintf(file, sizeof file, "%s/environments.json", sub);
     size_t n = 0;
-    char *text = yc_fs_read(file, 1 << 20, &n);
+    char *text = yb_fs_read(file, 1 << 20, &n);
     CHECK(text && !strstr(text, key) && strstr(text, YCC_SECRET_MARK) && !strcmp(KC.value, key));
     free(text);
     ycc_store_close();
@@ -240,7 +240,7 @@ static void test_model(void) {
     cmodel_res_kinds();
     cmodel_dirty_clear();
     yc_msg *m = ev(EV_PROJECT);
-    m->project = 1; m->s1 = yc_strdup("demo"); m->s2 = yc_strdup("/p/demo"); m->i1 = 7;
+    m->project = 1; m->s1 = yb_strdup("demo"); m->s2 = yb_strdup("/p/demo"); m->i1 = 7;
     apply(m);
     CHECK(cmodel_is_dirty("projects") && !cmodel_is_dirty("threads:1"));
     {   /* its folder (a draft's "@" files are looked for there) */
@@ -250,19 +250,19 @@ static void test_model(void) {
     }
     for (int i = 1; i <= 3; i++) {
         m = ev(EV_THREAD);
-        m->thread = 10 + i; m->project = 1; m->s1 = yc_printf("t%d", i); m->s2 = yc_strdup("mock"); m->i2 = 1000 + i; m->i3 = 7;
+        m->thread = 10 + i; m->project = 1; m->s1 = yb_printf("t%d", i); m->s2 = yb_strdup("mock"); m->i2 = 1000 + i; m->i3 = 7;
         apply(m);
     }
     m = ev(EV_THREAD);   /* a sub-agent's own conversation: not listed */
-    m->thread = 20; m->project = 1; m->s1 = yc_strdup("sub"); m->ver = 11;
+    m->thread = 20; m->project = 1; m->s1 = yb_strdup("sub"); m->ver = 11;
     apply(m);
     CHECK(cmodel_is_dirty("threads:1") && cmodel_is_dirty("thread:12"));
     m = ev(EV_SUMMARY);
-    m->thread = 12; m->i1 = 1; m->seq = 4; m->s1 = yc_strdup("Run ls"); m->s2 = yc_strdup("[{\"id\":\"allow\",\"name\":\"Allow\"}]");
+    m->thread = 12; m->i1 = 1; m->seq = 4; m->s1 = yb_strdup("Run ls"); m->s2 = yb_strdup("[{\"id\":\"allow\",\"name\":\"Allow\"}]");
     {
         char rv[64];
         yc_review_put(rv, sizeof rv, &(yc_review){ .turn = 3, .files = 2, .added = 9, .removed = 1 });
-        m->s4 = yc_strdup(rv);
+        m->s4 = yb_strdup(rv);
     }
     apply(m);
     {   /* the turn waiting for review, in the thread's view */
@@ -324,7 +324,7 @@ static void test_model(void) {
     CHECK(!yyjson_get_bool(yyjson_obj_get(yyjson_doc_get_root(d), "live")) && yyjson_is_null(yyjson_obj_get(yyjson_doc_get_root(d), "commands")));
     yyjson_doc_free(d);
     cmodel_dirty_clear();
-    m = ev(EV_COMMANDS); m->thread = 12; m->s1 = yc_strdup("[{\"name\":\"review\",\"description\":\"Review\",\"group\":\"builtin\"}]"); apply(m);
+    m = ev(EV_COMMANDS); m->thread = 12; m->s1 = yb_strdup("[{\"name\":\"review\",\"description\":\"Review\",\"group\":\"builtin\"}]"); apply(m);
     CHECK(cmodel_is_dirty("slash:12:cmds:mock") && !cmodel_is_dirty("slash:11:cmds:mock"));
     d = view("slash:12:cmds:mock");
     yyjson_val *sl = yyjson_doc_get_root(d);
@@ -332,7 +332,7 @@ static void test_model(void) {
           && !strcmp(yyjson_get_str(yyjson_obj_get(yyjson_arr_get(yyjson_obj_get(sl, "commands"), 0), "name")), "review"));
     yyjson_doc_free(d);
     /* the index of thread 12 (as res would hand it in), then an item streamed into it */
-    yc_buf idx = { 0 };
+    yb_buf idx = { 0 };
     yc_index_entry e1 = { .seq = 1, .kind = IT_USER, .ver = 1, .text_len = 2 }, e2 = { .seq = 2, .kind = IT_TEXT, .ver = 2 };
     yc_index_put(&idx, &e1);
     yc_index_put(&idx, &e2);
@@ -346,12 +346,12 @@ static void test_model(void) {
     cmodel_dirty_clear();
     CHECK(cmodel_thread(12)->indexed && cmodel_thread(12)->nitems == 2);
     m = ev(EV_ITEM);
-    m->thread = 12; m->seq = 3; m->i1 = IT_TEXT; m->s1 = yc_strdup("Hel"); m->ver = 3;
+    m->thread = 12; m->seq = 3; m->i1 = IT_TEXT; m->s1 = yb_strdup("Hel"); m->ver = 3;
     apply(m);
     CHECK(cmodel_is_dirty("item:12:3") && cmodel_is_dirty("page:12:0") && cmodel_is_dirty("thread:12"));
     cmodel_dirty_clear();
     m = ev(EV_APPEND);
-    m->thread = 12; m->seq = 3; m->s1 = yc_strdup("lo"); m->ver = 4;
+    m->thread = 12; m->seq = 3; m->s1 = yb_strdup("lo"); m->ver = 4;
     apply(m);
     CHECK(cmodel_is_dirty("item:12:3") && !cmodel_is_dirty("page:12:0") && !cmodel_is_dirty("threads:1"));   /* a token: only its item */
     d = view("item:12:3");
@@ -362,7 +362,7 @@ static void test_model(void) {
     CHECK(yyjson_get_int(yyjson_obj_get(yyjson_doc_get_root(d), "turn")) == 1);
     yyjson_doc_free(d);
     m = ev(EV_CHECKPOINTS); m->thread = 12; m->i1 = 1; m->i2 = YC_REVERT_NATIVE; m->i3 = 0; apply(m);
-    m = ev(EV_AGENT_NEXT); m->thread = 12; m->s1 = yc_strdup("codex-cli"); m->s2 = yc_strdup("gpt-mini"); apply(m);
+    m = ev(EV_AGENT_NEXT); m->thread = 12; m->s1 = yb_strdup("codex-cli"); m->s2 = yb_strdup("gpt-mini"); apply(m);
     d = view("thread:12");
     {
         yyjson_val *rv = yyjson_obj_get(yyjson_doc_get_root(d), "revert");
@@ -391,13 +391,13 @@ static void test_model(void) {
     m->thread = 11;
     apply(m);
     CHECK(!cmodel_thread(11) && cmodel_thread_count() == 3);
-    for (int i = 0; i < YCC_TOASTS + 3; i++) { m = ev(EV_TOAST); m->s1 = yc_printf("core-x-%d", i); apply(m); }
+    for (int i = 0; i < YCC_TOASTS + 3; i++) { m = ev(EV_TOAST); m->s1 = yb_printf("core-x-%d", i); apply(m); }
     d = view("app");
     yyjson_val *toasts = yyjson_obj_get(yyjson_doc_get_root(d), "toasts");
     CHECK(yyjson_arr_size(toasts) == YCC_TOASTS && !strcmp(yyjson_get_str(yyjson_obj_get(yyjson_arr_get(toasts, 0), "text")), "core-x-3"));
     yyjson_doc_free(d);
     m = ev(EV_TOAST);   /* a program's words that are not UTF-8: the document still is (U+FFFD for each stray byte) */
-    m->s1 = yc_strdup("bad \xff\xc3 end \xed\xa0\x80");
+    m->s1 = yb_strdup("bad \xff\xc3 end \xed\xa0\x80");
     apply(m);
     d = view("app");
     toasts = d ? yyjson_obj_get(yyjson_doc_get_root(d), "toasts") : NULL;
@@ -409,7 +409,7 @@ static void test_model(void) {
     yyjson_doc_free(d);
     /* past YCC_DIRTY keys: everything dirty, never a key missed */
     cmodel_dirty_clear();
-    for (int i = 0; i < YCC_DIRTY + 1; i++) { char k[32]; yc_snprintf(k, sizeof k, "item:1:%d", i); cmodel_dirty(k); }
+    for (int i = 0; i < YCC_DIRTY + 1; i++) { char k[32]; yb_snprintf(k, sizeof k, "item:1:%d", i); cmodel_dirty(k); }
     CHECK(cmodel_is_dirty("projects"));
     cmodel_reset();
     ui_res_test_reset();
@@ -469,7 +469,7 @@ static void feed(int kind, int64_t id, int n, const char *path, const char *blob
     ui_res_use(k, YC_PRIO_VISIBLE);
     ui_res_frame_end(0);
     yc_msg *r = yc_msg_new(EV_RES);
-    r->i1 = kind; r->thread = id; r->i2 = n; r->s1 = yc_strdup(path); r->i3 = RES_SNAP; r->ver = 7;
+    r->i1 = kind; r->thread = id; r->i2 = n; r->s1 = yb_strdup(path); r->i3 = RES_SNAP; r->ver = 7;
     r->blob = malloc(len + 1);
     memcpy(r->blob, blob, len);
     r->blob[len] = 0;
@@ -646,12 +646,12 @@ static void test_runs(void) {
     cmodel_reset();
     cmodel_res_kinds();
     yc_msg *m = ev(EV_PROJECT);
-    m->project = 1; m->s1 = yc_strdup("demo"); m->s2 = yc_strdup("/p/demo");
+    m->project = 1; m->s1 = yb_strdup("demo"); m->s2 = yb_strdup("/p/demo");
     apply(m);
     m = ev(EV_THREAD);
-    m->thread = 30; m->project = 1; m->s1 = yc_strdup("runs"); m->s2 = yc_strdup("mock");
+    m->thread = 30; m->project = 1; m->s1 = yb_strdup("runs"); m->s2 = yb_strdup("mock");
     apply(m);
-    yc_buf idx = { 0 };
+    yb_buf idx = { 0 };
     yc_index_entry es[5] = { { .seq = 1, .kind = IT_USER, .status = 42, .ver = 1 }, { .seq = 2, .kind = IT_TOOL, .status = 2, .ver = 2 },
                              { .seq = 3, .kind = IT_TOOL, .status = 1, .ver = 3 }, { .seq = 4, .kind = IT_TOOL, .status = 3, .ver = 4 },
                              { .seq = 5, .kind = IT_TEXT, .ver = 5 } };
@@ -676,9 +676,9 @@ static void test_runs(void) {
     yyjson_doc_free(d);
     /* rows (YCC_ROWS a piece): a run across two pieces is one -- the second's entries point to the first's head */
     m = ev(EV_THREAD);
-    m->thread = 31; m->project = 1; m->s1 = yc_strdup("long run"); m->s2 = yc_strdup("mock");
+    m->thread = 31; m->project = 1; m->s1 = yb_strdup("long run"); m->s2 = yb_strdup("mock");
     apply(m);
-    yc_buf idx2 = { 0 };
+    yb_buf idx2 = { 0 };
     for (int i = 0; i < YCC_ROWS + 4; i++) {
         yc_index_entry e = { .seq = i + 1, .kind = i ? IT_TOOL : IT_USER, .status = i ? 2 : 0, .ver = (uint64_t)i + 1 };
         yc_index_put(&idx2, &e);
@@ -703,7 +703,7 @@ static void test_runs(void) {
 /* the display cache: kept and read back marked cached; another key is not it; a long one not kept; a computer forgotten */
 static void test_vcache(const char *dir) {
     char d[600];
-    yc_snprintf(d, sizeof d, "%s/vc", dir);
+    yb_snprintf(d, sizeof d, "%s/vc", dir);
     ycc_vcache_open(d);
     const char *doc = "{\"v\":1,\"count\":3}";
     CHECK(ycc_vcache_wanted("thread:5") && ycc_vcache_wanted("inbox") && !ycc_vcache_wanted("app") && !ycc_vcache_wanted("term:1:0"));
@@ -758,19 +758,19 @@ static void test_activity(void) {
     cmodel_reset();
     cmodel_res_kinds();
     yc_msg *m = ev(EV_PROJECT);
-    m->project = 1; m->s1 = yc_strdup("demo"); m->s2 = yc_strdup("/p/demo");
+    m->project = 1; m->s1 = yb_strdup("demo"); m->s2 = yb_strdup("/p/demo");
     apply(m);
     m = ev(EV_THREAD);
-    m->thread = 40; m->project = 1; m->s1 = yc_strdup("main"); m->s2 = yc_strdup("mock-claude"); m->i2 = 100;
+    m->thread = 40; m->project = 1; m->s1 = yb_strdup("main"); m->s2 = yb_strdup("mock-claude"); m->i2 = 100;
     apply(m);
     m = ev(EV_THREAD);   /* the sub-agent of row 5: not listed, found from it */
-    m->thread = 41; m->project = 1; m->s1 = yc_strdup("look around"); m->s2 = yc_strdup("mock-claude"); m->ver = 40; m->seq = 5;
+    m->thread = 41; m->project = 1; m->s1 = yb_strdup("look around"); m->s2 = yb_strdup("mock-claude"); m->ver = 40; m->seq = 5;
     apply(m);
     const char *blob = "b1\tbash\tsleep 120\ts\t/tmp/out\t600000\t1700000000000\n"
                        "!b0\tbash\tmake\t1\t1699999990000\t1700000001000\t0\n"
                        "@5\t1\t1700000000500\t0\t3\t1200\tlook around\tRead a.c\n";
     m = ev(EV_SUMMARY);
-    m->thread = 40; m->blob = yc_strdup(blob); m->nblob = strlen(blob);
+    m->thread = 40; m->blob = yb_strdup(blob); m->nblob = strlen(blob);
     apply(m);
     yyjson_doc *d = view("thread:40");
     yyjson_val *o = yyjson_doc_get_root(d);
@@ -797,7 +797,7 @@ static void test_activity(void) {
     /* a long line, a broken one, nothing but separators: no harm */
     const char *odd = "\n\n@\t\t\n!\nx\n@99999999999999999999999\n";
     m = ev(EV_SUMMARY);
-    m->thread = 40; m->blob = yc_strdup(odd); m->nblob = strlen(odd);
+    m->thread = 40; m->blob = yb_strdup(odd); m->nblob = strlen(odd);
     apply(m);
     d = view("thread:40");
     CHECK(d && yyjson_arr_size(yyjson_obj_get(yyjson_doc_get_root(d), "subagents")) == 2);
@@ -830,7 +830,7 @@ static void test_translate(void) {
     CHECK(parse("{\"op\":\"setting_set\",\"key\":\"translation.send\"}", &op));
     cmodel_reset();
     yc_msg *m = ev(EV_SETTINGS);
-    m->s1 = yc_strdup("{\"translation.send\":true,\"translation.language\":\"ja\"}");
+    m->s1 = yb_strdup("{\"translation.send\":true,\"translation.language\":\"ja\"}");
     apply(m);
     yyjson_doc *d = view("settings");
     yyjson_val *s = yyjson_obj_get(yyjson_doc_get_root(d), "settings");
@@ -848,14 +848,14 @@ static void test_questions(void) {
     cmodel_reset();
     cmodel_res_kinds();
     yc_msg *m = ev(EV_PROJECT);
-    m->project = 1; m->s1 = yc_strdup("demo"); m->s2 = yc_strdup("/p/demo");
+    m->project = 1; m->s1 = yb_strdup("demo"); m->s2 = yb_strdup("/p/demo");
     apply(m);
     m = ev(EV_THREAD);
-    m->thread = 50; m->project = 1; m->s1 = yc_strdup("asks"); m->s2 = yc_strdup("mock-claude");
+    m->thread = 50; m->project = 1; m->s1 = yb_strdup("asks"); m->s2 = yb_strdup("mock-claude");
     apply(m);
     m = ev(EV_SUMMARY);
-    m->thread = 50; m->i1 = 1; m->seq = 3; m->s1 = yc_strdup("Questions");
-    m->s3 = yc_strdup("{\"" YC_QUESTIONS_KEY "\":[{\"id\":\"q1\",\"header\":\"Place\",\"question\":\"Where?\",\"multi\":false,\"other\":true,"
+    m->thread = 50; m->i1 = 1; m->seq = 3; m->s1 = yb_strdup("Questions");
+    m->s3 = yb_strdup("{\"" YC_QUESTIONS_KEY "\":[{\"id\":\"q1\",\"header\":\"Place\",\"question\":\"Where?\",\"multi\":false,\"other\":true,"
                       "\"secret\":false,\"options\":[{\"label\":\"Here\",\"description\":\"this folder\"},{\"label\":\"There\"}]}]}");
     apply(m);
     yyjson_doc *d = view("thread:50");
@@ -864,7 +864,7 @@ static void test_questions(void) {
           && yyjson_arr_size(yyjson_obj_get(q, "options")) == 2);
     yyjson_doc_free(d);
     m = ev(EV_SUMMARY);   /* a command's request: no form; a broken form: none either */
-    m->thread = 50; m->i1 = 1; m->seq = 4; m->s1 = yc_strdup("Run ls"); m->s3 = yc_strdup("{\"" YC_QUESTIONS_KEY "\":[{");
+    m->thread = 50; m->i1 = 1; m->seq = 4; m->s1 = yb_strdup("Run ls"); m->s3 = yb_strdup("{\"" YC_QUESTIONS_KEY "\":[{");
     apply(m);
     d = view("thread:50");
     CHECK(!yyjson_obj_get(yyjson_obj_get(yyjson_doc_get_root(d), "ask"), "questions"));
@@ -875,7 +875,7 @@ int main(int argc, char **argv) {
     (void)argc; (void)argv;
     char dir[512];
     const char *tmp = getenv("TMPDIR");
-    yc_snprintf(dir, sizeof dir, "%s/ycode-client-unit-%d", tmp && *tmp ? tmp : "/tmp", (int)uv_os_getpid());
+    yb_snprintf(dir, sizeof dir, "%s/ycode-client-unit-%d", tmp && *tmp ? tmp : "/tmp", (int)uv_os_getpid());
     test_routes();
     test_cmds();
     test_store(dir);
@@ -891,7 +891,7 @@ int main(int argc, char **argv) {
     test_questions();
     test_vcache(dir);
     char rm[600];
-    yc_snprintf(rm, sizeof rm, "rm -rf '%s'", dir);
+    yb_snprintf(rm, sizeof rm, "rm -rf '%s'", dir);
     if (system(rm)) {}
     printf("client unit: %d checks, %d failed\n", checks, failed);
     return failed ? 1 : 0;

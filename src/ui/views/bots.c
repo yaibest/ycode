@@ -80,11 +80,11 @@ void ui_bot_dialog(cui_ctx *ui) {
             bool can = B.name[0] && n;
             if ((kit_button(ui, "Create", TR(bot_create), KIT_BUTTON_PRIMARY, can) || (f & CUI_SUBMITTED)) && can) {
                 yc_msg *m = yc_msg_new(CMD_BOT_CREATE);
-                m->s1 = yc_strdup(B.name);
-                m->s2 = yc_strdup(ids[B.agent]);
-                m->s3 = yc_strdup(B.soul);
+                m->s1 = yb_strdup(B.name);
+                m->s2 = yb_strdup(ids[B.agent]);
+                m->s3 = yb_strdup(B.soul);
                 yc_core_send(m);
-                yc_snprintf(B.waiting, sizeof B.waiting, "%s", B.name);
+                yb_snprintf(B.waiting, sizeof B.waiting, "%s", B.name);
                 B.open = false;
             }
         }
@@ -96,11 +96,11 @@ void ui_bot_test_close(void) { B.open = false; }
 /* self test: one made as if from the dialog */
 void ui_bot_test_create(const char *name, const char *agent, const char *soul) {
     yc_msg *m = yc_msg_new(CMD_BOT_CREATE);
-    m->s1 = yc_strdup(name);
-    m->s2 = yc_strdup(agent);
-    m->s3 = yc_strdup(soul);
+    m->s1 = yb_strdup(name);
+    m->s2 = yb_strdup(agent);
+    m->s3 = yb_strdup(soul);
     yc_core_send(m);
-    yc_snprintf(B.waiting, sizeof B.waiting, "%s", name);
+    yb_snprintf(B.waiting, sizeof B.waiting, "%s", name);
 }
 
 /* ---- a bot's automations (step 2): its schedules, what each does, its runs; paused or not ----
@@ -153,14 +153,14 @@ static void decode(const ui_res *r) {
         auto_row *a = &A.a[A.na++];
         memset(a, 0, sizeof *a);
         a->id = yyjson_get_sint(yyjson_obj_get(x, "id"));
-        yc_snprintf(a->name, sizeof a->name, "%s", yyjson_get_str(yyjson_obj_get(x, "name")) ? yyjson_get_str(yyjson_obj_get(x, "name")) : "");
-        yc_snprintf(a->schedule, sizeof a->schedule, "%s", yyjson_get_str(yyjson_obj_get(x, "schedule")) ? yyjson_get_str(yyjson_obj_get(x, "schedule")) : "");
-        yc_snprintf(a->precheck, sizeof a->precheck, "%s", yyjson_get_str(yyjson_obj_get(x, "precheck")) ? yyjson_get_str(yyjson_obj_get(x, "precheck")) : "");
-        a->prompt = yc_strdup(yyjson_get_str(yyjson_obj_get(x, "prompt")));
+        yb_snprintf(a->name, sizeof a->name, "%s", yyjson_get_str(yyjson_obj_get(x, "name")) ? yyjson_get_str(yyjson_obj_get(x, "name")) : "");
+        yb_snprintf(a->schedule, sizeof a->schedule, "%s", yyjson_get_str(yyjson_obj_get(x, "schedule")) ? yyjson_get_str(yyjson_obj_get(x, "schedule")) : "");
+        yb_snprintf(a->precheck, sizeof a->precheck, "%s", yyjson_get_str(yyjson_obj_get(x, "precheck")) ? yyjson_get_str(yyjson_obj_get(x, "precheck")) : "");
+        a->prompt = yb_strdup(yyjson_get_str(yyjson_obj_get(x, "prompt")));
         const char *own[3] = { yyjson_get_str(yyjson_obj_get(x, "agent")), yyjson_get_str(yyjson_obj_get(x, "model")), yyjson_get_str(yyjson_obj_get(x, "effort")) };
-        yc_snprintf(a->agent, sizeof a->agent, "%s", own[0] ? own[0] : "");
-        yc_snprintf(a->model, sizeof a->model, "%s", own[1] ? own[1] : "");
-        yc_snprintf(a->effort, sizeof a->effort, "%s", own[2] ? own[2] : "");
+        yb_snprintf(a->agent, sizeof a->agent, "%s", own[0] ? own[0] : "");
+        yb_snprintf(a->model, sizeof a->model, "%s", own[1] ? own[1] : "");
+        yb_snprintf(a->effort, sizeof a->effort, "%s", own[2] ? own[2] : "");
         a->grace = (int)yyjson_get_sint(yyjson_obj_get(x, "grace"));
         a->runs_in = (int)yyjson_get_sint(yyjson_obj_get(x, "runs_in"));
         yyjson_val *am = yyjson_obj_get(x, "auto");   /* J51: -1 its bot's, 0 off, 1 on */
@@ -181,21 +181,21 @@ static void decode(const ui_res *r) {
         r2->started = yyjson_get_sint(yyjson_obj_get(x, "started"));
         r2->ended = yyjson_get_sint(yyjson_obj_get(x, "ended"));
         r2->status = (int)yyjson_get_sint(yyjson_obj_get(x, "status"));
-        yc_snprintf(r2->name, sizeof r2->name, "%s", yyjson_get_str(yyjson_obj_get(x, "name")) ? yyjson_get_str(yyjson_obj_get(x, "name")) : "");
-        yc_snprintf(r2->note, sizeof r2->note, "%s", yyjson_get_str(yyjson_obj_get(x, "note")) ? yyjson_get_str(yyjson_obj_get(x, "note")) : "");
+        yb_snprintf(r2->name, sizeof r2->name, "%s", yyjson_get_str(yyjson_obj_get(x, "name")) ? yyjson_get_str(yyjson_obj_get(x, "name")) : "");
+        yb_snprintf(r2->note, sizeof r2->note, "%s", yyjson_get_str(yyjson_obj_get(x, "note")) ? yyjson_get_str(yyjson_obj_get(x, "note")) : "");
     }
     yyjson_doc_free(d);
 }
 
 /* the form's schedule as cron, from its preset; false when the time is not HH:MM */
 static bool form_cron(char *out, size_t cap) {
-    if (A.preset == PRESET_CUSTOM) { yc_snprintf(out, cap, "%s", A.cron); return A.cron[0] != 0; }
-    if (A.preset == PRESET_HOURLY) { yc_snprintf(out, cap, "0 * * * *"); return true; }
+    if (A.preset == PRESET_CUSTOM) { yb_snprintf(out, cap, "%s", A.cron); return A.cron[0] != 0; }
+    if (A.preset == PRESET_HOURLY) { yb_snprintf(out, cap, "0 * * * *"); return true; }
     int h = -1, m = -1;
     if (sscanf(A.time, "%d:%d", &h, &m) != 2 || h < 0 || h > 23 || m < 0 || m > 59) return false;
-    if (A.preset == PRESET_DAILY) yc_snprintf(out, cap, "%d %d * * *", m, h);
-    else if (A.preset == PRESET_WEEKDAYS) yc_snprintf(out, cap, "%d %d * * 1-5", m, h);
-    else yc_snprintf(out, cap, "%d %d * * %d", m, h, A.weekday);
+    if (A.preset == PRESET_DAILY) yb_snprintf(out, cap, "%d %d * * *", m, h);
+    else if (A.preset == PRESET_WEEKDAYS) yb_snprintf(out, cap, "%d %d * * 1-5", m, h);
+    else yb_snprintf(out, cap, "%d %d * * %d", m, h, A.weekday);
     return true;
 }
 
@@ -204,11 +204,11 @@ static void form_from(const char *cron) {
     int m, h, d;
     char rest[32];
     A.preset = PRESET_CUSTOM;
-    yc_snprintf(A.cron, sizeof A.cron, "%s", cron);
-    yc_snprintf(A.time, sizeof A.time, "09:00");
+    yb_snprintf(A.cron, sizeof A.cron, "%s", cron);
+    yb_snprintf(A.time, sizeof A.time, "09:00");
     if (!strcmp(cron, "0 * * * *")) { A.preset = PRESET_HOURLY; return; }
     if (sscanf(cron, "%d %d * * %31s", &m, &h, rest) == 3 && m >= 0 && m < 60 && h >= 0 && h < 24) {
-        yc_snprintf(A.time, sizeof A.time, "%02d:%02d", h, m);
+        yb_snprintf(A.time, sizeof A.time, "%02d:%02d", h, m);
         if (!strcmp(rest, "*")) A.preset = PRESET_DAILY;
         else if (!strcmp(rest, "1-5")) A.preset = PRESET_WEEKDAYS;
         else if (sscanf(rest, "%d", &d) == 1 && d >= 0 && d <= 6 && strlen(rest) == 1) { A.preset = PRESET_WEEKLY; A.weekday = d; }
@@ -218,15 +218,15 @@ static void form_from(const char *cron) {
 static void edit(const auto_row *a) {
     A.editing = A.focus = true;
     A.edit_id = a ? a->id : 0;
-    yc_snprintf(A.name, sizeof A.name, "%s", a ? a->name : "");
-    yc_snprintf(A.prompt, sizeof A.prompt, "%s", a && a->prompt ? a->prompt : "");
-    yc_snprintf(A.check, sizeof A.check, "%s", a ? a->precheck : "");
+    yb_snprintf(A.name, sizeof A.name, "%s", a ? a->name : "");
+    yb_snprintf(A.prompt, sizeof A.prompt, "%s", a && a->prompt ? a->prompt : "");
+    yb_snprintf(A.check, sizeof A.check, "%s", a ? a->precheck : "");
     A.grace_h = a ? (a->grace + 59) / 60 : 12;
     A.runs_in = a ? a->runs_in : 0;
     A.auto_seg = !a || a->auto_mode < 0 ? 0 : a->auto_mode ? 1 : 2;
-    yc_snprintf(A.agent, sizeof A.agent, "%s", a ? a->agent : "");
-    yc_snprintf(A.model, sizeof A.model, "%s", a ? a->model : "");
-    yc_snprintf(A.effort, sizeof A.effort, "%s", a ? a->effort : "");
+    yb_snprintf(A.agent, sizeof A.agent, "%s", a ? a->agent : "");
+    yb_snprintf(A.model, sizeof A.model, "%s", a ? a->model : "");
+    yb_snprintf(A.effort, sizeof A.effort, "%s", a ? a->effort : "");
     A.weekday = 1;
     form_from(a ? a->schedule : "0 9 * * 1-5");
 }
@@ -258,9 +258,9 @@ static void save_form(void) {
 }
 
 static void when_text(int64_t t, char *out, size_t cap) {   /* "Mon 18:00" this week, else the date */
-    if (t <= 0) { yc_snprintf(out, cap, "—"); return; }
+    if (t <= 0) { yb_snprintf(out, cap, "—"); return; }
     struct tm tm;
-    yc_localtime(t, &tm);
+    yb_localtime(t, &tm);
     strftime(out, cap, t - (int64_t)time(NULL) < 6 * 86400 && t > (int64_t)time(NULL) - 6 * 86400 ? "%a %H:%M" : "%Y-%m-%d %H:%M", &tm);
 }
 
@@ -333,7 +333,7 @@ static void form(cui_ctx *ui) {
                         if (!M.agents[i].available || (b && b->agent && !strcmp(M.agents[i].id, b->agent))) continue;
                         cui_push_id_int(ui, i);
                         if (kit_menu_item(ui, M.agents[i].name, .brand = M.agents[i].id, .checked = !strcmp(A.agent, M.agents[i].id)) && strcmp(A.agent, M.agents[i].id)) {
-                            yc_snprintf(A.agent, sizeof A.agent, "%s", M.agents[i].id);
+                            yb_snprintf(A.agent, sizeof A.agent, "%s", M.agents[i].id);
                             A.model[0] = A.effort[0] = 0;   /* (another agent's models) */
                         }
                         cui_pop_id(ui);

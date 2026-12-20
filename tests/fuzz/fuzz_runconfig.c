@@ -30,13 +30,13 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     if (!dir[0]) {
         snprintf(dir, sizeof dir, "/tmp/ycode-fuzz-run-%d", (int)getpid());
         mkdir(dir, 0700);
-        char *y = yc_printf("%s/.ycode", dir);
+        char *y = yb_printf("%s/.ycode", dir);
         mkdir(y, 0700);
         free(y);
     }
     if (!size) return 0;
     const char *name = names[data[0] % 6];
-    char *path = yc_printf("%s/%s", dir, name);
+    char *path = yb_printf("%s/%s", dir, name);
     FILE *f = fopen(path, "wb");
     if (!f) { free(path); return 0; }
     fwrite(data + 1, 1, size - 1, f);

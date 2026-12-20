@@ -59,7 +59,7 @@ typedef struct {
     int api;                           /* YC_LLM_CHAT, YC_LLM_MESSAGES */
     const char *base_url;              /* the profile's (".../v1", ".../anthropic") */
     const char *key;                   /* NULL / "": none (a local server) */
-    const yc_http_header *headers;     /* the profile's own, not secret ones */
+    const yb_http_header *headers;     /* the profile's own, not secret ones */
     int nheaders;
     const char *model;
     const char *system;                /* NULL: none */

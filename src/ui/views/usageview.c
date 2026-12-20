@@ -71,7 +71,7 @@ static void take_sums(yyjson_val *o, sums *s) {
     s->hit = yyjson_get_num(yyjson_obj_get(o, "hit"));
 }
 
-static void copy_str(char *dst, size_t cap, const char *s) { yc_snprintf(dst, cap, "%s", s ? s : ""); }
+static void copy_str(char *dst, size_t cap, const char *s) { yb_snprintf(dst, cap, "%s", s ? s : ""); }
 
 static void day_text(int64_t t, int bucket, char *out, size_t cap);
 
@@ -191,13 +191,13 @@ void ui_usage_test_period(int preset, bool open) { if (preset >= 0) preset_take(
 /* ---- formatting ---- */
 
 static void money(char *out, size_t cap, double usd) {
-    if (usd >= 100) yc_snprintf(out, cap, "$%.0f", usd);
-    else yc_snprintf(out, cap, "$%.2f", usd);
+    if (usd >= 100) yb_snprintf(out, cap, "$%.0f", usd);
+    else yb_snprintf(out, cap, "$%.2f", usd);
 }
 
 static void day_text(int64_t t, int bucket, char *out, size_t cap) {
     struct tm tm;
-    yc_localtime(t, &tm);
+    yb_localtime(t, &tm);
     const char *f = bucket == 0 ? "%H:00" : bucket == 3 ? "%Y-%m" : "%m-%d";
     if (!strftime(out, cap, f, &tm)) out[0] = 0;
 }
@@ -215,7 +215,7 @@ static int64_t day_start(cui_date d) {   /* a local day's first second */
 
 static cui_date date_of(int64_t t) {
     struct tm tm;
-    yc_localtime(t, &tm);
+    yb_localtime(t, &tm);
     return (cui_date){ tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday };
 }
 
@@ -232,29 +232,29 @@ static void set_custom(int first, int last) {   /* days since 1970; one day is t
 
 static void range_text(const stats *s, char *out, size_t cap) {
     char x[32], y[32];
-    if (V.range == R_ALL) { yc_snprintf(out, cap, "%s", TR(usage_range_all)); return; }
+    if (V.range == R_ALL) { yb_snprintf(out, cap, "%s", TR(usage_range_all)); return; }
     if (V.range == R_CUSTOM) {   /* the year only when it is not this one */
         int year = date_of((int64_t)time(NULL)).year;
         const cui_date *a = &V.custom.start, *b = &V.custom.end;
-        if (a->year == year && b->year == year) yc_snprintf(out, cap, "%02d-%02d – %02d-%02d", a->month, a->day, b->month, b->day);
-        else yc_snprintf(out, cap, "%d-%02d-%02d – %d-%02d-%02d", a->year, a->month, a->day, b->year, b->month, b->day);
+        if (a->year == year && b->year == year) yb_snprintf(out, cap, "%02d-%02d – %02d-%02d", a->month, a->day, b->month, b->day);
+        else yb_snprintf(out, cap, "%d-%02d-%02d – %d-%02d-%02d", a->year, a->month, a->day, b->year, b->month, b->day);
         return;
     }
     if (!s) { out[0] = 0; return; }
     struct tm a, b;
-    yc_localtime(s->from, &a);
-    yc_localtime(s->to - 1, &b);
-    if (V.range == R_DAY) { strftime(x, sizeof x, "%Y-%m-%d", &a); yc_snprintf(out, cap, "%s", x); }
-    else if (V.range == R_MONTH) { strftime(x, sizeof x, "%Y-%m", &a); yc_snprintf(out, cap, "%s", x); }
-    else if (V.range == R_YEAR) { strftime(x, sizeof x, "%Y", &a); yc_snprintf(out, cap, "%s", x); }
-    else { strftime(x, sizeof x, "%m-%d", &a); strftime(y, sizeof y, "%m-%d", &b); yc_snprintf(out, cap, "%s – %s", x, y); }
+    yb_localtime(s->from, &a);
+    yb_localtime(s->to - 1, &b);
+    if (V.range == R_DAY) { strftime(x, sizeof x, "%Y-%m-%d", &a); yb_snprintf(out, cap, "%s", x); }
+    else if (V.range == R_MONTH) { strftime(x, sizeof x, "%Y-%m", &a); yb_snprintf(out, cap, "%s", x); }
+    else if (V.range == R_YEAR) { strftime(x, sizeof x, "%Y", &a); yb_snprintf(out, cap, "%s", x); }
+    else { strftime(x, sizeof x, "%m-%d", &a); strftime(y, sizeof y, "%m-%d", &b); yb_snprintf(out, cap, "%s – %s", x, y); }
 }
 
 static void change_text(int64_t now, int64_t before, char *out, size_t cap, int *tone) {   /* "+12%" against the range before */
     *tone = KIT_TONE_DIM;
     out[0] = 0;
     if (V.range == R_ALL) return;
-    if (before <= 0) { if (now > 0) yc_snprintf(out, cap, "%s", TR(usage_change_new)); return; }
+    if (before <= 0) { if (now > 0) yb_snprintf(out, cap, "%s", TR(usage_change_new)); return; }
     double pct = ((double)now - (double)before) * 100.0 / (double)before;
     TRF(out, cap, usage_change, TS("pct", pct >= 0 ? "+" : ""), TN("n", (long long)(pct >= 0 ? pct + 0.5 : pct - 0.5)));
 }
@@ -346,7 +346,7 @@ static void hit_change(double now, double before, bool had, char *out, size_t ca
     if (V.range == R_ALL || !had) return;
     double pt = (now - before) * 100;
     char n[16];
-    yc_snprintf(n, sizeof n, "%.1f", fabs(pt));
+    yb_snprintf(n, sizeof n, "%.1f", fabs(pt));
     TRF(out, cap, usage_change_pt, TS("pct", pt >= 0 ? "+" : "-"), TS("n", n));
 }
 
@@ -370,17 +370,17 @@ static void tiles(cui_ctx *ui, const stats *s) {
     kit_count_text(v[2], sizeof v[2], s->tot.out);
     change_text(s->tot.out, s->prev.out, note[2], sizeof note[2], &tone[2]);
     tip[2][0] = 0;
-    yc_snprintf(v[3], sizeof v[3], "%.1f%%", s->tot.hit * 100);
+    yb_snprintf(v[3], sizeof v[3], "%.1f%%", s->tot.hit * 100);
     hit_change(s->tot.hit, s->prev.hit, s->prev.in + s->prev.cr > 0, note[3], sizeof note[3], &tone[3]);
     TRF(tip[3], sizeof tip[3], usage_cache_read, TS("n", c));
     money(v[4], sizeof v[4], s->tot.cost);
     if (s->tot.cost_n < s->tot.req) {   /* some had no price: said, and how many on hover */
-        yc_snprintf(note[4], sizeof note[4], "%s", TR(usage_cost_partial));
+        yb_snprintf(note[4], sizeof note[4], "%s", TR(usage_cost_partial));
         tone[4] = KIT_TONE_WARNING;
         TRF(tip[4], sizeof tip[4], usage_tip_cost_partial, TN("n", (long long)(s->tot.req - s->tot.cost_n)));
     } else {
         change_text((int64_t)(s->tot.cost * 100), (int64_t)(s->prev.cost * 100), note[4], sizeof note[4], &tone[4]);
-        yc_snprintf(tip[4], sizeof tip[4], "%s", TR(usage_cost_api));
+        yb_snprintf(tip[4], sizeof tip[4], "%s", TR(usage_cost_api));
     }
     float trend[KIT_BARS_MAX];   /* the total a bucket, for the first tile's line */
     int nt = s->nb < 64 ? s->nb : 64;
@@ -399,7 +399,7 @@ static void tiles(cui_ctx *ui, const stats *s) {
     cui_row(ui, .id = "usage-tiles", .width = CUI_FILL, .gap = TILE_GAP, .wrap = true) {
         for (int i = 0; i < 5; i++) {
             char id[16];
-            yc_snprintf(id, sizeof id, "tile%d", i);
+            yb_snprintf(id, sizeof id, "tile%d", i);
             kit_stat_tile(ui, id, labels[i], v[i], note[i], tone[i], tip[i], i == 0 ? trend : NULL, i == 0 ? nt : 0, tw);
         }
     }
@@ -441,8 +441,8 @@ static void chart(cui_ctx *ui, const stats *s) {
         if (sum > hi) hi = sum;
     }
     kit_count_text(top, sizeof top, hi);
-    if (s->hit_lo > 0) yc_snprintf(rate, sizeof rate, "%.0f–100%%", s->hit_lo * 100);
-    else yc_snprintf(rate, sizeof rate, "100%%");
+    if (s->hit_lo > 0) yb_snprintf(rate, sizeof rate, "%.0f–100%%", s->hit_lo * 100);
+    else yb_snprintf(rate, sizeof rate, "100%%");
     int64_t now = (int64_t)time(NULL);
     int future = 0;   /* the first bucket still to come (a period now is in) */
     if (s->nb && s->to > now)
@@ -464,23 +464,23 @@ static void chart(cui_ctx *ui, const stats *s) {
 /* the past year a day a cell, whatever the period above; a day clicked is shown above */
 static void calendar(cui_ctx *ui, const char *filter) {
     char spec[96];
-    yc_snprintf(spec, sizeof spec, "metric=tokens;days=371%s%s", filter[0] ? ";f.src=" : "", filter);
+    yb_snprintf(spec, sizeof spec, "metric=tokens;days=371%s%s", filter[0] ? ";f.src=" : "", filter);
     const ui_res *r = ui_res_use((yc_rkey){ RK_USAGE_HEAT, 0, 0, spec }, YC_PRIO_VISIBLE);
     const heat *h = r->data;
     if (!h) { kit_skeleton(ui, "usage-heat-skel", 3, 24, 0, KIT_AT_ONCE(r->loading_since)); return; }
     kit_heat k = { h->v, h->n, 0, { h->q[0], h->q[1], h->q[2], h->q[3] }, 0, { 0 }, { { 0 } } };
     struct tm tm;
-    yc_localtime(h->from, &tm);
+    yb_localtime(h->from, &tm);
     k.first_wday = (tm.tm_wday + 6) % 7;
     int last_mon = -1;
     for (int i = 0; i < h->n && k.nmonths < 13; i++) {   /* a month's name over the week its first day is in */
-        yc_localtime(h->from + (int64_t)i * 86400 + 43200, &tm);
+        yb_localtime(h->from + (int64_t)i * 86400 + 43200, &tm);
         if (tm.tm_mon == last_mon) continue;
         last_mon = tm.tm_mon;
         if (i > 0 && tm.tm_mday > 7) continue;
         k.month_col[k.nmonths] = (i + k.first_wday) / 7;
-        if (tm.tm_mon == 0) yc_snprintf(k.month[k.nmonths], sizeof k.month[0], "%d", tm.tm_year + 1900);
-        else yc_snprintf(k.month[k.nmonths], sizeof k.month[0], "%s", kit_month_short(tm.tm_mon));
+        if (tm.tm_mon == 0) yb_snprintf(k.month[k.nmonths], sizeof k.month[0], "%d", tm.tm_year + 1900);
+        else yb_snprintf(k.month[k.nmonths], sizeof k.month[0], "%s", kit_month_short(tm.tm_mon));
         k.nmonths++;
     }
     kit_chart_hit hit = kit_heatmap(ui, "usage-heat", &k);
@@ -488,7 +488,7 @@ static void calendar(cui_ctx *ui, const char *filter) {
     if (hit.hovered >= 0) {
         char when[32], tok[32], tip[96];
         int64_t t = h->from + (int64_t)hit.hovered * 86400 + 43200;
-        yc_localtime(t, &tm);
+        yb_localtime(t, &tm);
         strftime(when, sizeof when, "%Y-%m-%d", &tm);
         kit_count_text(tok, sizeof tok, (long long)h->v[hit.hovered]);
         TRF(tip, sizeof tip, usage_tip_day, TS("when", when), TS("n", tok));
@@ -543,10 +543,10 @@ static void rank_line(cui_ctx *ui, const stats *s, int i, int64_t all, const boo
         if (show[C_IN]) { kit_count_text(a, sizeof a, r->s.in); rank_cell(ui, a, false); }
         if (show[C_OUT]) { kit_count_text(a, sizeof a, r->s.out); rank_cell(ui, a, false); }
         if (show[C_CR]) { kit_count_text(a, sizeof a, r->s.cr); rank_cell(ui, a, false); }
-        if (show[C_HIT]) { yc_snprintf(a, sizeof a, "%.0f%%", r->s.hit * 100); rank_cell(ui, a, false); }
+        if (show[C_HIT]) { yb_snprintf(a, sizeof a, "%.0f%%", r->s.hit * 100); rank_cell(ui, a, false); }
         if (show[C_COST]) {
             if (r->s.cost_n) money(a, sizeof a, r->s.cost);
-            else yc_snprintf(a, sizeof a, "—");
+            else yb_snprintf(a, sizeof a, "—");
             rank_cell(ui, a, false);
         }
         if (show[C_SHARE]) {
@@ -596,8 +596,8 @@ static void progress(cui_ctx *ui, const stats *s) {
     if (!s || s->state != 2 || s->total <= 0) return;   /* (indexing; a look for changed files is quick, not shown) */
     char done[32], total[32], line[160];
     bool gb = s->total >= 1000000000;   /* GB, or MB for a small one */
-    yc_snprintf(done, sizeof done, gb ? "%.1f GB" : "%.0f MB", (double)s->done / (gb ? 1e9 : 1e6));
-    yc_snprintf(total, sizeof total, gb ? "%.1f GB" : "%.0f MB", (double)s->total / (gb ? 1e9 : 1e6));
+    yb_snprintf(done, sizeof done, gb ? "%.1f GB" : "%.0f MB", (double)s->done / (gb ? 1e9 : 1e6));
+    yb_snprintf(total, sizeof total, gb ? "%.1f GB" : "%.0f MB", (double)s->total / (gb ? 1e9 : 1e6));
     TRF(line, sizeof line, usage_indexing, TS("done", done), TS("total", total));
     cui_row(ui, .gap = 8, .align = CUI_ALIGN_CENTER) {   /* reading the logs: many files */
         kit_loader(ui, KIT_LOADER_GRID, 12);
@@ -609,21 +609,21 @@ static void statistics(cui_ctx *ui) {
     const char *filter = SOURCES[V.source < 0 || V.source > 6 ? 0 : V.source];
     char spec[160];
     if (V.range == R_CUSTOM)   /* days picked: their local midnights (the core's custom range; its buckets by the span) */
-        yc_snprintf(spec, sizeof spec, "range=custom;from=%lld;to=%lld;group=%s%s%s", (long long)day_start(V.custom.start),
+        yb_snprintf(spec, sizeof spec, "range=custom;from=%lld;to=%lld;group=%s%s%s", (long long)day_start(V.custom.start),
                     (long long)day_start(cui_date_from_days(cui_date_to_days(V.custom.end) + 1)), GROUPS[V.group], filter[0] ? ";f.src=" : "", filter);
-    else yc_snprintf(spec, sizeof spec, "range=%s;back=%d;group=%s%s%s", RANGES[V.range < R_CUSTOM ? V.range : R_WEEK], V.back, GROUPS[V.group], filter[0] ? ";f.src=" : "", filter);
-    if (strcmp(spec, V.spec)) { yc_snprintf(V.spec, sizeof V.spec, "%s", spec); V.asked = yc_now(); }
+    else yb_snprintf(spec, sizeof spec, "range=%s;back=%d;group=%s%s%s", RANGES[V.range < R_CUSTOM ? V.range : R_WEEK], V.back, GROUPS[V.group], filter[0] ? ";f.src=" : "", filter);
+    if (strcmp(spec, V.spec)) { yb_snprintf(V.spec, sizeof V.spec, "%s", spec); V.asked = yb_now(); }
     const ui_res *r = ui_res_use((yc_rkey){ RK_USAGE, 0, 0, spec }, YC_PRIO_VISIBLE);
     const stats *s = r->data;
     /* the figures of the spec before, a moment, while the new ones come (no blank frame, no flash) */
     static uint64_t held_ver;
     static char held_spec[160];
     const stats *held = NULL;
-    if (!s && held_spec[0] && yc_now() - V.asked < HOLD) {
+    if (!s && held_spec[0] && yb_now() - V.asked < HOLD) {
         const ui_res *o = ui_res_peek((yc_rkey){ RK_USAGE, 0, 0, held_spec });
         if (o && o->ver == held_ver) held = o->data;
     }
-    if (s) { yc_snprintf(held_spec, sizeof held_spec, "%s", spec); held_ver = r->ver; }
+    if (s) { yb_snprintf(held_spec, sizeof held_spec, "%s", spec); held_ver = r->ver; }
     const stats *show = s ? s : held;
     controls(ui, show);
     cui_gap(ui, 10);
@@ -661,9 +661,9 @@ static void statistics(cui_ctx *ui) {
 
 void ui_quota_money(double amount, const char *currency, char *out, size_t cap) {
     const char *c = currency ? currency : "USD";
-    if (!strcmp(c, "CNY")) yc_snprintf(out, cap, "\xc2\xa5%.2f", amount);
-    else if (!strcmp(c, "USD")) yc_snprintf(out, cap, "$%.2f", amount);
-    else yc_snprintf(out, cap, "%.2f %s", amount, c);
+    if (!strcmp(c, "CNY")) yb_snprintf(out, cap, "\xc2\xa5%.2f", amount);
+    else if (!strcmp(c, "USD")) yb_snprintf(out, cap, "$%.2f", amount);
+    else yb_snprintf(out, cap, "%.2f %s", amount, c);
 }
 
 
@@ -679,18 +679,18 @@ static bool scoped_name(const char *name, char *out, size_t cap) {
     if (strcmp(base, "5h") && strcmp(base, "week") && strcmp(base, "day") && strcmp(base, "month")) return false;
     char b[64];
     ui_quota_window_name(base, b, sizeof b);
-    yc_snprintf(out, cap, "%s \xc2\xb7 %s", b, sp + 1);
+    yb_snprintf(out, cap, "%s \xc2\xb7 %s", b, sp + 1);
     return true;
 }
 
 void ui_quota_window_name(const char *name, char *out, size_t cap) {
     if (scoped_name(name, out, cap)) return;
-    if (!strcmp(name, "5h")) yc_snprintf(out, cap, "%s", TR(usage_window_5h));
-    else if (!strcmp(name, "week")) yc_snprintf(out, cap, "%s", TR(usage_window_week));
-    else if (!strcmp(name, "day")) yc_snprintf(out, cap, "%s", TR(usage_window_day));
-    else if (!strcmp(name, "month")) yc_snprintf(out, cap, "%s", TR(usage_window_month));
-    else if (!strcmp(name, "mcp")) yc_snprintf(out, cap, "%s", TR(usage_window_mcp));
-    else if (!strcmp(name, "quota") || !strcmp(name, "limit") || !strcmp(name, "used") || !strcmp(name, "plan")) yc_snprintf(out, cap, "%s", TR(usage_window_quota));
+    if (!strcmp(name, "5h")) yb_snprintf(out, cap, "%s", TR(usage_window_5h));
+    else if (!strcmp(name, "week")) yb_snprintf(out, cap, "%s", TR(usage_window_week));
+    else if (!strcmp(name, "day")) yb_snprintf(out, cap, "%s", TR(usage_window_day));
+    else if (!strcmp(name, "month")) yb_snprintf(out, cap, "%s", TR(usage_window_month));
+    else if (!strcmp(name, "mcp")) yb_snprintf(out, cap, "%s", TR(usage_window_mcp));
+    else if (!strcmp(name, "quota") || !strcmp(name, "limit") || !strcmp(name, "used") || !strcmp(name, "plan")) yb_snprintf(out, cap, "%s", TR(usage_window_quota));
     else TRF(out, cap, usage_window_other, TS("name", name));
 }
 
@@ -700,7 +700,7 @@ static void reset_text(long long resets, char *out, size_t cap) {   /* "Resets i
     if (resets <= (long long)now) return;
     long long left = resets - (long long)now;
     struct tm tm;
-    yc_localtime(resets, &tm);
+    yb_localtime(resets, &tm);
     char clock[32];
     if (left < 86400) strftime(clock, sizeof clock, "%H:%M", &tm);
     else strftime(clock, sizeof clock, "%m-%d %H:%M", &tm);
@@ -716,10 +716,10 @@ void ui_usage_test_cli(int *answered, int *errors) { *answered = shown_cli; *err
 void ui_usage_test_quota(int *agents, int *windows, int *balances, int *auth, int *transient) { *agents = shown_agents; *windows = shown_windows; *balances = shown_balances; *auth = shown_auth; *transient = shown_transient; }
 
 static void amount_text(double v, const char *unit, char *out, size_t cap) {
-    if (!unit || !strcmp(unit, "percent")) yc_snprintf(out, cap, "%.0f%%", v);
+    if (!unit || !strcmp(unit, "percent")) yb_snprintf(out, cap, "%.0f%%", v);
     else if (!strcmp(unit, "USD") || !strcmp(unit, "CNY")) ui_quota_money(v, unit, out, cap);
     else if (v >= 1000) kit_count_text(out, cap, (long long)v);
-    else yc_snprintf(out, cap, "%.0f", v);
+    else yb_snprintf(out, cap, "%.0f", v);
 }
 
 static void window_row(cui_ctx *ui, yyjson_val *w, int k) {
@@ -732,8 +732,8 @@ static void window_row(cui_ctx *ui, yyjson_val *w, int k) {
         char a[32], b[32];
         amount_text(used, unit, a, sizeof a);
         amount_text(limit, unit, b, sizeof b);
-        yc_snprintf(right, sizeof right, "%s / %s", a, b);
-    } else if (pct >= 0) yc_snprintf(right, sizeof right, "%.0f%%", pct);
+        yb_snprintf(right, sizeof right, "%s / %s", a, b);
+    } else if (pct >= 0) yb_snprintf(right, sizeof right, "%.0f%%", pct);
     else amount_text(used, unit, right, sizeof right);   /* spent, no limit */
     cui_push_id_int(ui, k);
     kit_setting_begin_ex(ui, "window", title, &(kit_setting_opts){ .description = desc[0] ? desc : NULL });
@@ -748,14 +748,14 @@ static void window_row(cui_ctx *ui, yyjson_val *w, int k) {
 static void error_line(cui_ctx *ui, yyjson_val *er, int64_t at) {
     const char *kind = yyjson_get_str(yyjson_obj_get(er, "kind")), *text = yyjson_get_str(yyjson_obj_get(er, "text"));
     char line[320], when[32] = "";
-    if (at > 0) { struct tm tm; yc_localtime(at, &tm); strftime(when, sizeof when, "%m-%d %H:%M", &tm); }
+    if (at > 0) { struct tm tm; yb_localtime(at, &tm); strftime(when, sizeof when, "%m-%d %H:%M", &tm); }
     if (!kind) return;
     shown_auth += !strcmp(kind, "auth");
     shown_transient += !strcmp(kind, "transient");
     if (!strcmp(kind, "auth")) TRF(line, sizeof line, usage_quota_auth, TS("text", text ? text : ""));
-    else if (!strcmp(kind, "api")) yc_snprintf(line, sizeof line, "%s", TR(usage_quota_api));
-    else if (!strcmp(kind, "spent")) yc_snprintf(line, sizeof line, "%s", TR(usage_quota_spent));
-    else if (!strcmp(kind, "unsupported")) yc_snprintf(line, sizeof line, "%s", TR(usage_quota_unsupported));
+    else if (!strcmp(kind, "api")) yb_snprintf(line, sizeof line, "%s", TR(usage_quota_api));
+    else if (!strcmp(kind, "spent")) yb_snprintf(line, sizeof line, "%s", TR(usage_quota_spent));
+    else if (!strcmp(kind, "unsupported")) yb_snprintf(line, sizeof line, "%s", TR(usage_quota_unsupported));
     else if (!strcmp(kind, "need_cred")) TRF(line, sizeof line, usage_quota_need_cred, TS("text", text ? text : ""));
     else if (!strcmp(kind, "shape")) TRF(line, sizeof line, usage_quota_shape, TS("text", text ? text : ""));
     else if (when[0]) TRF(line, sizeof line, usage_quota_stale, TS("at", when), TS("text", text ? text : ""));
@@ -774,7 +774,7 @@ static bool profile_quota(cui_ctx *ui, const ui_agent *ag, int a, bool *waiting)
     shown_cli += source && !strcmp(source, "cli") && yyjson_arr_size(yyjson_obj_get(o, "windows")) > 0;
     char title[160];
     const char *plan = yyjson_get_str(yyjson_obj_get(o, "plan"));
-    yc_snprintf(title, sizeof title, "%s%s%s", ag->name ? ag->name : ag->id, plan ? " \xc2\xb7 " : "", plan ? plan : "");
+    yb_snprintf(title, sizeof title, "%s%s%s", ag->name ? ag->name : ag->id, plan ? " \xc2\xb7 " : "", plan ? plan : "");
     cui_push_id_int(ui, a);
     kit_section(ui, title) {
         int rows = 0;
@@ -799,7 +799,7 @@ static bool profile_quota(cui_ctx *ui, const ui_agent *ag, int a, bool *waiting)
         if (expires > 0) {
             char when[32];
             struct tm tm;
-            yc_localtime(expires, &tm);
+            yb_localtime(expires, &tm);
             strftime(when, sizeof when, "%Y-%m-%d", &tm);
             kit_setting_begin_ex(ui, "expires", TR(usage_expires), &(kit_setting_opts){ 0 });
             kit_text(ui, when, .small = true, .nowrap = true, .tone = KIT_TONE_MUTED);
@@ -867,19 +867,19 @@ void ui_quota_summary_of(const char *json, size_t len, char *out, size_t cap) {
         char nm[48];
         if (!strcmp(name, "quota") || !strcmp(name, "limit") || !strcmp(name, "used") || !strcmp(name, "plan")) {   /* the one, no name of its own */
             char pc[16];
-            yc_snprintf(pc, sizeof pc, "%.0f", pct);
+            yb_snprintf(pc, sizeof pc, "%.0f", pct);
             TRF(nm, sizeof nm, usage_window_quota_used, TS("pct", pc));
-            at += (size_t)yc_snprintf(out + at, cap - at, "%s%s", at ? " \xc2\xb7 " : "", nm);
+            at += (size_t)yb_snprintf(out + at, cap - at, "%s%s", at ? " \xc2\xb7 " : "", nm);
             continue;
         }
         ui_quota_window_name(name, nm, sizeof nm);
-        at += (size_t)yc_snprintf(out + at, cap - at, "%s%s %.0f%%", at ? " \xc2\xb7 " : "", nm, pct);
+        at += (size_t)yb_snprintf(out + at, cap - at, "%s%s %.0f%%", at ? " \xc2\xb7 " : "", nm, pct);
     }
     yyjson_val *b0 = yyjson_arr_get(yyjson_obj_get(o, "balance"), 0);
     if (b0 && at < cap) {
         char m[48];
         ui_quota_money(yyjson_get_num(yyjson_obj_get(b0, "amount")), yyjson_get_str(yyjson_obj_get(b0, "currency")), m, sizeof m);
-        yc_snprintf(out + at, cap - at, "%s%s", at ? " \xc2\xb7 " : "", m);
+        yb_snprintf(out + at, cap - at, "%s%s", at ? " \xc2\xb7 " : "", m);
     }
     yyjson_doc_free(d);
 }
@@ -893,7 +893,7 @@ const char *ui_quota_summary(const char *agent) {
     if (!r->ver || !r->blob) return "";
     int k = next;
     next = (next + 1) % SUMMARY_CACHE;
-    yc_snprintf(cache[k].id, sizeof cache[k].id, "%s", agent);
+    yb_snprintf(cache[k].id, sizeof cache[k].id, "%s", agent);
     cache[k].ver = r->ver;
     cache[k].text[0] = 0;
     ui_quota_summary_of(r->blob, r->n, cache[k].text, sizeof cache[k].text);
@@ -905,7 +905,7 @@ const char *ui_quota_summary(const char *agent) {
 void ui_usage_page_part(int part) { V.part = part; }
 
 void ui_usage_page(cui_ctx *ui) {
-    double now = yc_now();
+    double now = yb_now();
     if (now - V.last_built > 2.0) ui_cmd(CMD_USAGE, 0, 0, NULL, NULL, 0, 0);   /* opened (again): the index looks for changed files */
     V.last_built = now;
     const char *parts[] = { TR(usage_part_stats), TR(usage_part_quota) };

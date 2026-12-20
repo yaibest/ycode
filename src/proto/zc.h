@@ -17,9 +17,9 @@ yc_zc *yc_zc_compressor(void);
 yc_zc *yc_zc_decompressor(void);
 void yc_zc_free(yc_zc *z);
 /* n bytes compressed and flushed: the output appended to out. False: zstd failed (the connection ends) */
-bool yc_zc_put(yc_zc *z, const void *data, size_t n, yc_buf *out);
+bool yc_zc_put(yc_zc *z, const void *data, size_t n, yb_buf *out);
 /* n compressed bytes: what they decompress to appended to out (at most max bytes in out). False: not zstd's, too much */
-bool yc_zc_take(yc_zc *z, const void *data, size_t n, yc_buf *out, size_t max);
+bool yc_zc_take(yc_zc *z, const void *data, size_t n, yb_buf *out, size_t max);
 size_t yc_zc_memory(const yc_zc *z);   /* the context's bytes (metrics) */
 
 #endif

@@ -26,9 +26,9 @@ static bool link_failed;
 static char link_env[YCC_ENV_ID] = "";
 
 void ycc_views_link(const char *status, bool failed, const char *env) {
-    yc_snprintf(link_status, sizeof link_status, "%s", status ? status : "");
+    yb_snprintf(link_status, sizeof link_status, "%s", status ? status : "");
     link_failed = failed;
-    yc_snprintf(link_env, sizeof link_env, "%s", env ? env : "");
+    yb_snprintf(link_env, sizeof link_env, "%s", env ? env : "");
 }
 
 typedef yyjson_mut_doc doc;
@@ -55,15 +55,15 @@ static char *utf8_fixed(const char *s, size_t n, size_t *out_n) {
     size_t at = 0, k;
     while (at < n && (k = utf8_char((const unsigned char *)s + at, n - at))) at += k;
     if (at == n) return NULL;
-    yc_buf b = { 0 };
-    yc_buf_append(&b, s, at);
+    yb_buf b = { 0 };
+    yb_buf_append(&b, s, at);
     while (at < n) {
         k = utf8_char((const unsigned char *)s + at, n - at);
-        if (k) yc_buf_append(&b, s + at, k), at += k;
-        else yc_buf_append(&b, "\xEF\xBF\xBD", 3), at++;
+        if (k) yb_buf_append(&b, s + at, k), at += k;
+        else yb_buf_append(&b, "\xEF\xBF\xBD", 3), at++;
     }
     *out_n = b.len;
-    return yc_buf_take(&b);
+    return yb_buf_take(&b);
 }
 
 static void add_strn(doc *d, val *o, const char *k, const char *s, size_t n) {
@@ -115,13 +115,13 @@ static void view_link(doc *d, val *o) {
     yyjson_mut_obj_add_int(d, o, "ping_ms", Q.app_ms);
     ui_res_stats rs;
     ui_res_get_stats(&rs);
-    const yc_hist *hs[2] = { &rs.first, &rs.refresh };
+    const yb_hist *hs[2] = { &rs.first, &rs.refresh };
     static const char *const names[2] = { "first", "refresh" };
     for (int i = 0; i < 2; i++) {
         val *h = yyjson_mut_obj_add_obj(d, o, names[i]);
         yyjson_mut_obj_add_int(d, h, "n", hs[i]->count);
-        yyjson_mut_obj_add_int(d, h, "p50_ms", (int64_t)yc_hist_ms(hs[i], 0.5));
-        yyjson_mut_obj_add_int(d, h, "p90_ms", (int64_t)yc_hist_ms(hs[i], 0.9));
+        yyjson_mut_obj_add_int(d, h, "p50_ms", (int64_t)yb_hist_ms(hs[i], 0.5));
+        yyjson_mut_obj_add_int(d, h, "p90_ms", (int64_t)yb_hist_ms(hs[i], 0.9));
         yyjson_mut_obj_add_int(d, h, "max_ms", (int64_t)(hs[i]->max * 1000));
     }
     val *r = yyjson_mut_obj_add_obj(d, o, "res");
@@ -190,8 +190,8 @@ static void view_envs(doc *d, val *o) {
         uint8_t psk[32];
         unsigned long long number;
         const char *kind = "unknown";
-        if (yc_route_direct(e->route, host, sizeof host, &port, psk)) { kind = "direct"; yc_snprintf(addr, sizeof addr, "%s:%d", host, port); }   /* (never the key) */
-        else if (yc_route_npf(e->route, pid, &number)) { kind = "platform"; yc_snprintf(addr, sizeof addr, "%llu", number); }
+        if (yc_route_direct(e->route, host, sizeof host, &port, psk)) { kind = "direct"; yb_snprintf(addr, sizeof addr, "%s:%d", host, port); }   /* (never the key) */
+        else if (yc_route_npf(e->route, pid, &number)) { kind = "platform"; yb_snprintf(addr, sizeof addr, "%llu", number); }
         memset(psk, 0, sizeof psk);
         yyjson_mut_obj_add_str(d, x, "kind", kind);
         add_str(d, x, "addr", addr);
@@ -220,7 +220,7 @@ static void view_projects(doc *d, val *o) {
     const cm_project **ps = malloc((size_t)(n ? n : 1) * sizeof *ps);
     if (!ps) abort();
     for (int i = 0; i < n; i++) ps[i] = cmodel_project_at(i);
-    yc_qsort(ps, (size_t)n, sizeof *ps, by_order);
+    yb_qsort(ps, (size_t)n, sizeof *ps, by_order);
     val *arr = yyjson_mut_obj_add_arr(d, o, "projects");
     for (int i = 0; i < n; i++) {
         const cm_project *p = ps[i];
@@ -295,7 +295,7 @@ static void thread_fields(doc *d, val *x, const cm_thread *t) {
     add_str(d, x, "branch", t->branch);
     yyjson_mut_obj_add_bool(d, x, "worktree", t->worktree && *t->worktree);
     yyjson_mut_obj_add_int(d, x, "root", t->root);
-    add_str(d, x, "worktree_name", t->worktree && *t->worktree ? yc_basename(t->worktree) : NULL);
+    add_str(d, x, "worktree_name", t->worktree && *t->worktree ? yb_basename(t->worktree) : NULL);
     yyjson_mut_obj_add_int(d, x, "updated", t->saved);
     yyjson_mut_obj_add_int(d, x, "pending", t->pending);
     yyjson_mut_obj_add_int(d, x, "items", t->item_count);
@@ -346,7 +346,7 @@ static void view_threads(doc *d, val *o, long long project) {
         const cm_thread *t = cmodel_thread_at(i);
         if (t->project == project && !t->parent) ts[k++] = t;
     }
-    yc_qsort(ts, (size_t)k, sizeof *ts, by_updated);
+    yb_qsort(ts, (size_t)k, sizeof *ts, by_updated);
     yyjson_mut_obj_add_int(d, o, "project", project);
     val *arr = yyjson_mut_obj_add_arr(d, o, "threads");
     int shown = k < YCC_THREADS_LISTED ? k : YCC_THREADS_LISTED;
@@ -377,7 +377,7 @@ static void view_find(doc *d, val *o, const char *query) {
     ready = cmodel_project_count() > 0;
     add_str(d, o, "query", query);
     char q[256];
-    yc_snprintf(q, sizeof q, "%s", query ? query : "");
+    yb_snprintf(q, sizeof q, "%s", query ? query : "");
     const char *words[16];
     size_t lens[16];
     int nw = 0;
@@ -400,7 +400,7 @@ static void view_find(doc *d, val *o, const char *query) {
         for (int w = 0; w < nw && all; w++) all = holds(t->title, words[w], lens[w]) || holds(pn, words[w], lens[w]);
         if (all) ts[k++] = t;
     }
-    yc_qsort(ts, (size_t)k, sizeof *ts, by_updated);
+    yb_qsort(ts, (size_t)k, sizeof *ts, by_updated);
     val *arr = yyjson_mut_obj_add_arr(d, o, "threads");
     int shown = k < YCC_FOUND_LISTED ? k : YCC_FOUND_LISTED;
     for (int i = 0; i < shown; i++) {
@@ -426,7 +426,7 @@ static void view_marked(doc *d, val *o, bool archived) {
         const cm_thread *t = cmodel_thread_at(i);
         if (!t->parent && (archived ? t->archived : !t->archived && t->snooze_until > 0)) ts[k++] = t;
     }
-    yc_qsort(ts, (size_t)k, sizeof *ts, by_updated);
+    yb_qsort(ts, (size_t)k, sizeof *ts, by_updated);
     val *arr = yyjson_mut_obj_add_arr(d, o, "threads");
     int shown = k < YCC_THREADS_LISTED ? k : YCC_THREADS_LISTED;
     for (int i = 0; i < shown; i++) {
@@ -488,11 +488,11 @@ static void view_inbox(doc *d, val *o) {
         if (!t->parent) ts[k++] = t;
     }
     for (int i = 0; i < np; i++) ps[i] = (inbox_project){ cmodel_project_at(i), 0, 0, NULL };
-    yc_qsort(ps, (size_t)np, sizeof *ps, by_project_id);
+    yb_qsort(ps, (size_t)np, sizeof *ps, by_project_id);
     static const char *const names[4] = { "waiting", "error", "running", "review" };
     val *g[4];
     int count[4] = { 0 }, listed[4] = { 0 };
-    yc_qsort(ts, (size_t)k, sizeof *ts, by_updated);
+    yb_qsort(ts, (size_t)k, sizeof *ts, by_updated);
     for (int j = 0; j < 4; j++) g[j] = yyjson_mut_obj_add_arr(d, o, names[j]);
     for (int i = 0; i < k; i++) {
         const cm_thread *t = ts[i];
@@ -508,7 +508,7 @@ static void view_inbox(doc *d, val *o) {
     static const char *const counts[4] = { "count_waiting", "count_error", "count_running", "count_review" };
     for (int j = 0; j < 4; j++) yyjson_mut_obj_add_int(d, o, counts[j], count[j]);
     /* the projects' groups: the newest of each (pinned first) */
-    yc_qsort(ts, (size_t)k, sizeof *ts, by_pinned_updated);
+    yb_qsort(ts, (size_t)k, sizeof *ts, by_pinned_updated);
     int threads = 0, archived = 0, later = 0;
     for (int i = 0; i < k; i++) {
         const cm_thread *t = ts[i];
@@ -529,7 +529,7 @@ static void view_inbox(doc *d, val *o) {
     const cm_project **order = malloc((size_t)(np ? np : 1) * sizeof *order);
     if (!order) abort();
     for (int i = 0; i < np; i++) order[i] = ps[i].p;
-    yc_qsort(order, (size_t)np, sizeof *order, by_order);
+    yb_qsort(order, (size_t)np, sizeof *order, by_order);
     val *arr = yyjson_mut_obj_add_arr(d, o, "projects");
     for (int i = 0; i < np; i++) {
         inbox_project probe = { order[i], 0, 0, NULL };
@@ -917,12 +917,12 @@ static void view_dir(doc *d, val *o, const yc_rkey *k) {
     yyjson_mut_obj_add_int(d, o, "more", c.more);
 }
 
-static const char *TOK_NAMES[YC_TOK_COUNT] = { "text", "keyword", "builtin", "type", "string", "escape", "number", "comment", "function",
+static const char *TOK_NAMES[YB_TOK_COUNT] = { "text", "keyword", "builtin", "type", "string", "escape", "number", "comment", "function",
                                                "decorator", "property", "variable", "tag", "attribute", "heading", "emphasis", "strong",
                                                "link", "inserted", "deleted", "warning" };
 
 /* a line's colors as UTF-16 offsets (what both apps' strings index by): [start, end, kind, ...] */
-typedef struct { doc *d; val *lines; const yc_language *lang; yc_line_state st; int n; size_t bytes; bool cut; uint32_t *cp; yc_token *tok;
+typedef struct { doc *d; val *lines; const yb_language *lang; yb_line_state st; int n; size_t bytes; bool cut; uint32_t *cp; yb_token *tok;
                  int max_lines; size_t max_bytes; } pv_ctx;
 #define PV_TOKENS 512
 
@@ -934,13 +934,13 @@ static bool preview_line(const char *l, size_t len, void *u) {
     if (len && l[len - 1] == '\r') len--;
     val *x = yyjson_mut_arr_add_obj(c->d, c->lines);
     add_strn(c->d, x, "t", l, len);
-    size_t ncp = yc_syn_decode(l, len, c->cp, NULL, YC_SYN_MAX_LINE_CHARS);
+    size_t ncp = yb_syn_decode(l, len, c->cp, NULL, YB_SYN_MAX_LINE_CHARS);
     size_t ntok = 0;
-    c->st = yc_syn_line(c->lang, c->cp, ncp, c->st, c->tok, PV_TOKENS, &ntok);
+    c->st = yb_syn_line(c->lang, c->cp, ncp, c->st, c->tok, PV_TOKENS, &ntok);
     val *k = yyjson_mut_obj_add_arr(c->d, x, "k");
     uint32_t cpos = 0, u16 = 0;   /* walking code points to UTF-16 units */
     for (size_t i = 0; i < ntok; i++) {
-        if (c->tok[i].kind == YC_TOK_TEXT) continue;
+        if (c->tok[i].kind == YB_TOK_TEXT) continue;
         while (cpos < c->tok[i].start && cpos < ncp) u16 += c->cp[cpos++] >= 0x10000 ? 2 : 1;
         uint32_t s16 = u16;
         while (cpos < c->tok[i].end && cpos < ncp) u16 += c->cp[cpos++] >= 0x10000 ? 2 : 1;
@@ -952,10 +952,10 @@ static bool preview_line(const char *l, size_t len, void *u) {
 }
 
 /* "kinds" and "lines" of a text colored by lang, at most max_lines and max_bytes; true when it was cut */
-static bool colored_lines(doc *d, val *o, const yc_language *lang, const char *text, size_t n, int max_lines, size_t max_bytes) {
+static bool colored_lines(doc *d, val *o, const yb_language *lang, const char *text, size_t n, int max_lines, size_t max_bytes) {
     val *kinds = yyjson_mut_obj_add_arr(d, o, "kinds");
-    for (int i = 0; i < YC_TOK_COUNT; i++) yyjson_mut_arr_add_str(d, kinds, TOK_NAMES[i]);
-    pv_ctx c = { d, yyjson_mut_obj_add_arr(d, o, "lines"), lang, { 0 }, 0, 0, false, malloc(sizeof(uint32_t) * YC_SYN_MAX_LINE_CHARS), malloc(sizeof(yc_token) * PV_TOKENS),
+    for (int i = 0; i < YB_TOK_COUNT; i++) yyjson_mut_arr_add_str(d, kinds, TOK_NAMES[i]);
+    pv_ctx c = { d, yyjson_mut_obj_add_arr(d, o, "lines"), lang, { 0 }, 0, 0, false, malloc(sizeof(uint32_t) * YB_SYN_MAX_LINE_CHARS), malloc(sizeof(yb_token) * PV_TOKENS),
                  max_lines, max_bytes };
     if (!c.cp || !c.tok) abort();
     each_line(text, n, preview_line, &c);
@@ -981,8 +981,8 @@ static void view_file(doc *d, val *o, const yc_rkey *k) {
     size_t n = r->n - (size_t)(text - r->blob);
     const char *first = memchr(text, '\n', n);
     char first_line[256];
-    yc_snprintf(first_line, sizeof first_line, "%.*s", (int)((first ? (size_t)(first - text) : n) < 255 ? (first ? (size_t)(first - text) : n) : 255), text);
-    const yc_language *lang = yc_syn_detect_first_line(yc_basename(k->path), first_line);
+    yb_snprintf(first_line, sizeof first_line, "%.*s", (int)((first ? (size_t)(first - text) : n) < 255 ? (first ? (size_t)(first - text) : n) : 255), text);
+    const yb_language *lang = yb_syn_detect_first_line(yb_basename(k->path), first_line);
     add_str(d, o, "language", lang && lang->name ? lang->name : NULL);
     yyjson_mut_obj_add_bool(d, o, "truncated", colored_lines(d, o, lang, text, n, YCC_PREVIEW_LINES, YCC_PREVIEW_BYTES));
 }
@@ -1042,8 +1042,8 @@ static void view_head(doc *d, val *o, const yc_rkey *k) {
     const char *first = memchr(text, '\n', n);
     size_t fl = first ? (size_t)(first - text) : n;
     char first_line[256];
-    yc_snprintf(first_line, sizeof first_line, "%.*s", (int)(fl < 255 ? fl : 255), text);
-    const yc_language *lang = yc_syn_detect_first_line(yc_basename(k->path), first_line);
+    yb_snprintf(first_line, sizeof first_line, "%.*s", (int)(fl < 255 ? fl : 255), text);
+    const yb_language *lang = yb_syn_detect_first_line(yb_basename(k->path), first_line);
     add_str(d, o, "language", lang && lang->name ? lang->name : NULL);
     yyjson_mut_obj_add_bool(d, o, "truncated", colored_lines(d, o, lang, text, n, YCC_PREVIEW_LINES, YCC_PREVIEW_BYTES));
 }
@@ -1093,8 +1093,8 @@ static void view_edit(doc *d, val *o, const yc_rkey *k) {
     const char *first = memchr(text, '\n', n);
     size_t fl = first ? (size_t)(first - text) : n;
     char first_line[256];
-    yc_snprintf(first_line, sizeof first_line, "%.*s", (int)(fl < 255 ? fl : 255), text);
-    const yc_language *lang = yc_syn_detect_first_line(yc_basename(k->path), first_line);
+    yb_snprintf(first_line, sizeof first_line, "%.*s", (int)(fl < 255 ? fl : 255), text);
+    const yb_language *lang = yb_syn_detect_first_line(yb_basename(k->path), first_line);
     add_str(d, o, "language", lang && lang->name ? lang->name : NULL);
 }
 
@@ -1166,14 +1166,14 @@ static void view_diff(doc *d, val *o, const yc_rkey *k) {
     const char *old = r->blob + at, *new_ = old + on + 1;
     yyjson_mut_obj_add_bool(d, o, "added", lo < 0);
     yyjson_mut_obj_add_bool(d, o, "deleted", ln < 0);
-    int nh = yc_line_diff(old, on, new_, nn, true, NULL, 0);
-    yc_hunk *hs = nh > 0 ? malloc(sizeof *hs * (size_t)nh) : NULL;
+    int nh = yb_line_diff(old, on, new_, nn, true, NULL, 0);
+    yb_hunk *hs = nh > 0 ? malloc(sizeof *hs * (size_t)nh) : NULL;
     int no = 0, nw = 0;
     size_t *oa = line_starts(old, on, &no), *na = line_starts(new_, nn, &nw);
     val *arr = yyjson_mut_obj_add_arr(d, o, "hunks");
     int budget = YCC_DIFF_LINES;
     bool cut = false;
-    if (nh > 0 && hs && oa && na && yc_line_diff(old, on, new_, nn, true, hs, nh) == nh) {
+    if (nh > 0 && hs && oa && na && yb_line_diff(old, on, new_, nn, true, hs, nh) == nh) {
         /* changes whose context would meet are one hunk: its context once, between them the unchanged lines */
         for (int h = 0; h < nh && !cut;) {
             int last = h;
@@ -1188,7 +1188,7 @@ static void view_diff(doc *d, val *o, const yc_rkey *k) {
             val *ls = yyjson_mut_obj_add_arr(d, hv, "lines");
             int i = c0;
             for (int j = h; j <= last && budget > 0; j++) {
-                const yc_hunk *x = &hs[j];
+                const yb_hunk *x = &hs[j];
                 for (; i < x->old_start && i < no && budget > 0; i++) diff_line(d, ls, ' ', old, oa, i, &budget);
                 for (int q = x->old_start; q < x->old_start + x->old_count && q < no && budget > 0; q++) diff_line(d, ls, '-', old, oa, q, &budget);
                 for (int q = x->new_start; q < x->new_start + x->new_count && q < nw && budget > 0; q++) diff_line(d, ls, '+', new_, na, q, &budget);
@@ -1217,8 +1217,8 @@ static bool find_line(const char *l, size_t len, void *u) {
         char path[1024];
         memcpy(path, l, len);
         path[len] = 0;
-        long sc = c->nq ? yc_fuzzy_score(c->q, c->nq, path, NULL) : (long)(YCC_INDEX_SCAN - c->scanned);   /* (no query: the first ones) */
-        if (sc >= 0) yc_topk_add(c->best, c->items, &c->n, YCC_FILES_FOUND, sc, c->scanned);
+        long sc = c->nq ? yb_fuzzy_score(c->q, c->nq, path, NULL) : (long)(YCC_INDEX_SCAN - c->scanned);   /* (no query: the first ones) */
+        if (sc >= 0) yb_topk_add(c->best, c->items, &c->n, YCC_FILES_FOUND, sc, c->scanned);
     }
     c->scanned++;
     return true;
@@ -1239,7 +1239,7 @@ static void view_files(doc *d, val *o, const yc_rkey *k, const char *query) {
     char q[256];
     find_ctx c;
     memset(&c, 0, sizeof c);
-    c.nq = yc_fuzzy_normalize(query ? query : "", q, sizeof q);
+    c.nq = yb_fuzzy_normalize(query ? query : "", q, sizeof q);
     c.q = q;
     each_line(r->blob, r->n, find_line, &c);
     bool cut = c.cut;
@@ -1253,7 +1253,7 @@ typedef struct { doc *d; val *folders, *hidden; int line, more; bool in_hidden; 
 
 static bool browse_line(const char *l, size_t len, void *u) {
     browse_ctx *c = u;
-    if (c->line++ == 0) { yc_snprintf(c->dir, sizeof c->dir, "%.*s", (int)(len < 1023 ? len : 1023), l); return true; }
+    if (c->line++ == 0) { yb_snprintf(c->dir, sizeof c->dir, "%.*s", (int)(len < 1023 ? len : 1023), l); return true; }
     if (len == 1 && l[0] == '.') { c->in_hidden = true; return true; }
     if (len > 2 && l[0] == 'm' && l[1] == '\t') { c->more = atoi(l + 2); return true; }
     if (!len) return true;
@@ -1379,7 +1379,7 @@ char *ycc_view_build(const char *key, size_t *n) {
     char *json = yyjson_mut_write_opts(d, 0, NULL, &len, &werr);
     yyjson_mut_doc_free(d);
     if (!json) {   /* (every string is made UTF-8 on its way in; should one not be, a document still comes, saying so) */
-        json = yc_printf("{\"v\":%d,\"error\":\"ycc-view-unwritable\",\"detail\":%d}", YCC_VIEW_FORMAT, (int)werr.code);
+        json = yb_printf("{\"v\":%d,\"error\":\"ycc-view-unwritable\",\"detail\":%d}", YCC_VIEW_FORMAT, (int)werr.code);
         len = strlen(json);
     }
     *n = len;
@@ -1403,7 +1403,7 @@ uint64_t ycc_view_use(const char *key) {
          * frame each second while one is used) */
         if (k.kind == RK_BGOUT && r->state == RS_READY && !r->refreshing) {
             static double last;
-            double now = yc_now();
+            double now = yb_now();
             if (now - last >= 1.0) { last = now; ui_res_refresh(r->key); }
         }
         /* the signature: the version, the state and refreshing (an error or a refresh is a change to show too) */
@@ -1418,19 +1418,19 @@ char *ycc_highlight_json(const char *lang, const char *code, size_t n, size_t *l
     val *o = yyjson_mut_obj(d);
     yyjson_mut_doc_set_root(d, o);
     yyjson_mut_obj_add_int(d, o, "v", YCC_VIEW_FORMAT);
-    const yc_language *l = lang && *lang ? yc_syn_find(lang) : NULL;
+    const yb_language *l = lang && *lang ? yb_syn_find(lang) : NULL;
     if (!l && lang && *lang) {   /* a fence's word as a file's extension ("py", "ts", "sh") */
         char name[80];
-        yc_snprintf(name, sizeof name, "x.%s", lang);
-        l = yc_syn_detect(name);
+        yb_snprintf(name, sizeof name, "x.%s", lang);
+        l = yb_syn_detect(name);
     }
-    if (!l) l = yc_syn_plain();
+    if (!l) l = yb_syn_plain();
     add_str(d, o, "language", l->name);
     yyjson_mut_obj_add_bool(d, o, "truncated", colored_lines(d, o, l, code ? code : "", code ? n : 0, YCC_SNIPPET_LINES, YCC_SNIPPET_BYTES));
     size_t out = 0;
     char *json = yyjson_mut_write(d, 0, &out);
     yyjson_mut_doc_free(d);
-    if (!json) { json = yc_printf("{\"v\":%d,\"error\":\"ycc-view-unwritable\"}", YCC_VIEW_FORMAT); out = strlen(json); }
+    if (!json) { json = yb_printf("{\"v\":%d,\"error\":\"ycc-view-unwritable\"}", YCC_VIEW_FORMAT); out = strlen(json); }
     *len = out;
     return json;
 }

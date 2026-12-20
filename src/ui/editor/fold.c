@@ -19,7 +19,7 @@ int find_block(int start) {
 
 /* the blocks of D's text at version v (NULL: none, a large file): folds follow them, a fold whose first line no longer
  * starts one opens */
-static void set_blocks(yc_fold *blk, int nblk, unsigned long v) {
+static void set_blocks(yb_fold *blk, int nblk, unsigned long v) {
     free(D.blk);
     D.blk = blk;
     D.nblk = nblk;
@@ -33,7 +33,7 @@ static void set_blocks(yc_fold *blk, int nblk, unsigned long v) {
     D.nfold = w;
 }
 
-static void set_probs(yc_problem *p, int n) {   /* with the blocks: the same version */
+static void set_probs(yb_problem *p, int n) {   /* with the blocks: the same version */
     free(D.probs);
     D.probs = p;
     D.nprobs = n;
@@ -45,8 +45,8 @@ static void set_words(ed_words *w) {   /* taken */
     memset(w, 0, sizeof *w);
 }
 
-static void set_syms(yc_symbol *syms, int n, unsigned long v) {
-    yc_symbols_free(D.syms, D.nsyms);
+static void set_syms(yb_symbol *syms, int n, unsigned long v) {
+    yb_symbols_free(D.syms, D.nsyms);
     D.syms = syms;
     D.nsyms = n;
     D.syms_ver = v;
@@ -66,7 +66,7 @@ void ed_an_collect(void) {
     ed_an_result r;
     while (ed_an_take(&r)) {
         ed_doc *d = doc_of(r.uid);
-        unsigned long v = d && d->hist ? yc_history_version(d->hist) : 0;
+        unsigned long v = d && d->hist ? yb_history_version(d->hist) : 0;
         if (r.has_find) {   /* U12: the find bar's matches; for its latest submission only (its text may have moved on since:
                              * kept, as the old ones were, and searched again once typing stops) */
             ed_fd_state *f = d ? &d->fd : NULL;
@@ -76,7 +76,7 @@ void ed_an_collect(void) {
                 f->n = r.nfind; f->nrows = f->rows_cap = r.nrows;
                 r.at = r.len = r.rows = NULL;
                 f->bad = false;
-                yc_snprintf(f->last, sizeof f->last, "%s", f->pend_q);
+                yb_snprintf(f->last, sizeof f->last, "%s", f->pend_q);
                 f->last_flags = f->pend_flags;
                 f->last_version = r.ver;
                 f->last_text = d->text;
@@ -109,49 +109,49 @@ uint64_t ed_doc_uid(void) { if (!D.uid) D.uid = ++uid_next; return D.uid; }
  * up to 2 MB, symbols up to 4 MB */
 void ed_an_want(bool syms) {
     if (!D.text) return;
-    double t0 = yc_now();
+    double t0 = yb_now();
     if (!D.uid) D.uid = ++uid_next;
-    unsigned long v = D.hist ? yc_history_version(D.hist) : 0;
+    unsigned long v = D.hist ? yb_history_version(D.hist) : 0;
     if (v != D.seen_ver) { D.seen_ver = v; D.edit_at = t0; }
-    unsigned lint = (ui_pref(PREF_PROBLEM_HINTS) ? YC_LINT_HINTS : 0) | (ui_pref(PREF_WORD_COMPLETE) || ui_pref(PREF_SUGGEST) ? ED_WANT_WORDS : 0);
+    unsigned lint = (ui_pref(PREF_PROBLEM_HINTS) ? YB_LINT_HINTS : 0) | (ui_pref(PREF_WORD_COMPLETE) || ui_pref(PREF_SUGGEST) ? ED_WANT_WORDS : 0);
     bool blocks_due = !(D.blk_text == (const void *)D.text && D.blk_version == v && D.blk_lint == lint);
     if (blocks_due) D.blk_lint = lint;
     bool syms_due = syms && !(D.syms_done && D.syms_text == (const void *)D.text && D.syms_ver == v);
     if (!blocks_due && !syms_due) return;
-    size_t n = yc_text_len(D.text);
+    size_t n = yb_text_len(D.text);
     bool want_blocks = blocks_due && n <= (2u << 20), want_syms = syms_due && n <= (4u << 20);
     if (blocks_due && !want_blocks) { set_blocks(NULL, 0, v); set_probs(NULL, 0); }   /* too large: none */
     if (syms_due && !want_syms) set_syms(NULL, 0, v);
     if (!want_blocks && !want_syms) return;
-    const yc_language *sl = D.path ? ui_syn_detect(D.path) : NULL;
+    const yb_language *sl = D.path ? ui_syn_detect(D.path) : NULL;
     bool first = (want_blocks && D.blk_text != (const void *)D.text) || (want_syms && D.syms_text != (const void *)D.text);
     if (n > AN_INLINE) {
         if (D.an_pending == v) return;   /* its job is out */
         if (!first && t0 - D.edit_at < AN_SETTLE) { cui_request_wakeup(D.ui, (float)(AN_SETTLE - (t0 - D.edit_at)) + 0.01f); return; }
-        char *all = yc_text_dup(D.text, 0, n);
+        char *all = yb_text_dup(D.text, 0, n);
         bool sent = ed_an_submit(D.uid, v, all, n, D.lang, sl, want_blocks, want_syms, D.path, lint);
         if (sent) {
             D.an_pending = v;
-            double took = yc_now() - t0;
+            double took = yb_now() - t0;
             if (took > ui_editor_blocks_max) ui_editor_blocks_max = took;
             return;
         }
     }
-    char *all = yc_text_dup(D.text, 0, n);   /* small, or no thread: here */
+    char *all = yb_text_dup(D.text, 0, n);   /* small, or no thread: here */
     if (want_blocks) {
-        yc_fold *blk = NULL;
-        int nb = yc_fold_ranges(all, n, D.lang, 4, &blk);
+        yb_fold *blk = NULL;
+        int nb = yb_fold_ranges(all, n, D.lang, 4, &blk);
         set_blocks(blk, nb, v);
-        yc_problem *pr = NULL;
+        yb_problem *pr = NULL;
         int np = ed_lint(all, n, D.lang, D.path, lint, &pr);
         set_probs(pr, np);
         ed_words w = { 0 };
         if (lint & ED_WANT_WORDS) ed_words_build(all, n, &w);
         set_words(&w);
     }
-    if (want_syms) { yc_symbol *s = NULL; int ns = yc_symbols(all, n, sl, &s); set_syms(s, ns, v); }
+    if (want_syms) { yb_symbol *s = NULL; int ns = yb_symbols(all, n, sl, &s); set_syms(s, ns, v); }
     free(all);
-    double took = yc_now() - t0;
+    double took = yb_now() - t0;
     if (took > ui_editor_blocks_max) ui_editor_blocks_max = took;
 }
 
@@ -199,7 +199,7 @@ size_t line_of_row(long row) {
     return (size_t)line;
 }
 
-size_t rows_total(void) { return filtering() ? (size_t)FD.nrows : (size_t)row_of(yc_text_lines(D.text) - 1) + 1; }
+size_t rows_total(void) { return filtering() ? (size_t)FD.nrows : (size_t)row_of(yb_text_lines(D.text) - 1) + 1; }
 
 /* the fold that hides a line, -1 none */
 int hiding(size_t line) {
@@ -234,13 +234,13 @@ static bool fold_block(int start) {
     memmove(&D.fold[at + 1], &D.fold[at], sizeof D.fold[0] * (size_t)(D.nfold - at));
     D.fold[at] = (struct ed_fold){ start, D.blk[b].end };
     D.nfold++;
-    size_t cl = yc_text_line_of(D.text, D.caret);
+    size_t cl = yb_text_line_of(D.text, D.caret);
     if (cl > (size_t)start && cl <= (size_t)D.blk[b].end) {
         D.anchor = D.caret = line_end_at((size_t)start);
         if ((double)row_of((size_t)start) * UI_CODE_LINE < D.sy) D.reveal = true;
     }
     for (int k = D.nex - 1; k >= 0; k--) {
-        size_t l = yc_text_line_of(D.text, D.ex[k].caret);
+        size_t l = yb_text_line_of(D.text, D.ex[k].caret);
         if (l > (size_t)start && l <= (size_t)D.blk[b].end) { D.ex[k] = D.ex[--D.nex]; }
     }
     /* keep the fold header in place when folding near the bottom (temporary room past the last line) */
@@ -286,7 +286,7 @@ void toggle_fold(int line) { fold_animated(line, fold_at(line) < 0); }
 
 /* ⌥⌘[: the innermost open block around the caret folds; ⌥⌘]: the fold on the caret's line, or around it, opens */
 void fold_caret(bool fold) {
-    int line = (int)yc_text_line_of(D.text, D.caret);
+    int line = (int)yb_text_line_of(D.text, D.caret);
     if (!fold) {
         int f = fold_at(line);
         if (f < 0)
@@ -316,7 +316,7 @@ void folds_edited(size_t l0, size_t l1, long delta) {
  * Not cached in D: either source is freed under a kept pointer, D.probs by the next analysis result (ed_an_collect,
  * which any pane's build or the symbols run) and RK_PROBLEMS' data by its next version; a copy kept in D from the
  * editor's build was read by the status bar after that (a use after free, 2026-12-03) */
-const yc_problem *ed_problems(int *n) {
+const yb_problem *ed_problems(int *n) {
     *n = 0;
     if (!D.text || !ui_pref(PREF_PROBLEMS)) return NULL;   /* the setting: none shown */
     if (D.path && !D.map && !dirty()) {

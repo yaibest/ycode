@@ -26,7 +26,7 @@
 
 typedef struct {
     const char *url;
-    const yc_http_header *headers;     /* copied */
+    const yb_http_header *headers;     /* copied */
     int nheaders;
     uint64_t owner;                    /* yc_ws_cancel_owner by it */
     int connect_ms;                    /* 0: 30 s */
@@ -34,7 +34,7 @@ typedef struct {
     size_t max_message;                /* 0: YC_WS_MESSAGE_MAX */
     bool allow_lan;                    /* ws to a private network's address */
     const char *proxy;                 /* NULL: N6's choice; "": none; else that one */
-    const yc_wss_impl *impl;           /* NULL: yc_wss_native() */
+    const yb_wss_impl *impl;           /* NULL: yb_wss_native() */
 } yc_ws_req;
 
 typedef struct {

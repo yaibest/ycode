@@ -2,17 +2,17 @@
  * parsed and laid out (each kind in its own file of this layer). The common kinds: flowchart (graph),
  * sequenceDiagram, classDiagram, stateDiagram(-v2), erDiagram, gantt, pie, journey, timeline, gitGraph
  * and mindmap. Others (and a source that does not parse) give false: shown as code. */
-#ifndef YC_DIAGRAM_MERMAID_H
-#define YC_DIAGRAM_MERMAID_H
+#ifndef YB_DIAGRAM_MERMAID_H
+#define YB_DIAGRAM_MERMAID_H
 #include "diagram/scene.h"
 
 enum {
-    YC_MERMAID_NONE = 0, YC_MERMAID_FLOWCHART, YC_MERMAID_SEQUENCE, YC_MERMAID_CLASS, YC_MERMAID_STATE, YC_MERMAID_ER,
-    YC_MERMAID_GANTT, YC_MERMAID_PIE, YC_MERMAID_JOURNEY, YC_MERMAID_TIMELINE, YC_MERMAID_GIT, YC_MERMAID_MINDMAP
+    YB_MERMAID_NONE = 0, YB_MERMAID_FLOWCHART, YB_MERMAID_SEQUENCE, YB_MERMAID_CLASS, YB_MERMAID_STATE, YB_MERMAID_ER,
+    YB_MERMAID_GANTT, YB_MERMAID_PIE, YB_MERMAID_JOURNEY, YB_MERMAID_TIMELINE, YB_MERMAID_GIT, YB_MERMAID_MINDMAP
 };
 
-int yc_mermaid_kind(const char *code, size_t n);   /* YC_MERMAID_*, from the first line with text */
+int yb_mermaid_kind(const char *code, size_t n);   /* YC_MERMAID_*, from the first line with text */
 /* the scene of a diagram (out cleared first); false: not a kind drawn here, or nothing in it */
-bool yc_mermaid_build(const char *code, size_t n, yc_dmeasure measure, void *user, yc_dscene *out);
+bool yb_mermaid_build(const char *code, size_t n, yb_dmeasure measure, void *user, yb_dscene *out);
 
 #endif

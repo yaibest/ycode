@@ -22,7 +22,7 @@ static bool skip_dir(const char *name) {
 }
 
 static bool has_git(const char *dir) {
-    char *p = yc_printf("%s/.git", dir);
+    char *p = yb_printf("%s/.git", dir);
     uv_fs_t req;
     bool yes = uv_fs_stat(NULL, &req, p, NULL) == 0;   /* a folder, or a file (a worktree, a submodule) */
     uv_fs_req_cleanup(&req);
@@ -30,23 +30,23 @@ static bool has_git(const char *dir) {
     return yes;
 }
 
-typedef struct { yc_buf *out; const char *root; int repos, dirs; } walk;
+typedef struct { yb_buf *out; const char *root; int repos, dirs; } walk;
 
 static void add_repo(walk *w, const char *abs, const char *rel) {
     char *branch = yc_git_branch(abs);
     char *st = NULL;
     size_t n = 0;
     char *stv[] = { "git", "status", "--porcelain=v1", "-z", "--untracked-files=all", NULL };
-    if (yc_run_bytes(abs, stv, &st, &n, 4u << 20) != 0) { free(st); st = NULL; n = 0; }
+    if (yb_run_bytes(abs, stv, &st, &n, 4u << 20) != 0) { free(st); st = NULL; n = 0; }
     static yc_git_entry e[2000];
     int k = st ? yc_git_parse_status(st, n, e, 2000) : 0;
-    char *line = yc_printf("R\t%s\t%s\t%d\n", rel, branch ? branch : "", k);
-    yc_buf_puts(w->out, line);
+    char *line = yb_printf("R\t%s\t%s\t%d\n", rel, branch ? branch : "", k);
+    yb_buf_puts(w->out, line);
     free(line);
     for (int i = 0; i < k && i < MAX_FILES; i++) {
         if (strchr(e[i].path, '\t') || strchr(e[i].path, '\n')) continue;
-        char *f = yc_printf("F\t%c\t%s\n", e[i].change, e[i].path);
-        yc_buf_puts(w->out, f);
+        char *f = yb_printf("F\t%c\t%s\n", e[i].change, e[i].path);
+        yb_buf_puts(w->out, f);
         free(f);
     }
     free(st);
@@ -63,14 +63,14 @@ static void walk_dir(walk *w, const char *abs, const char *rel, int depth) {
     char *names[512];
     int nn = 0;
     while (uv_fs_scandir_next(&req, &d) != UV_EOF && nn < 512)
-        if (d.type == UV_DIRENT_DIR && !skip_dir(d.name)) names[nn++] = yc_strdup(d.name);
+        if (d.type == UV_DIRENT_DIR && !skip_dir(d.name)) names[nn++] = yb_strdup(d.name);
     uv_fs_req_cleanup(&req);
     for (int i = 0; i < nn; i++) {   /* in name order */
         for (int j = i + 1; j < nn; j++) if (strcmp(names[j], names[i]) < 0) { char *t = names[i]; names[i] = names[j]; names[j] = t; }
     }
     for (int i = 0; i < nn; i++) {
-        char *a = yc_printf("%s/%s", abs, names[i]);
-        char *r = rel[0] ? yc_printf("%s/%s", rel, names[i]) : yc_strdup(names[i]);
+        char *a = yb_printf("%s/%s", abs, names[i]);
+        char *r = rel[0] ? yb_printf("%s/%s", rel, names[i]) : yb_strdup(names[i]);
         if (has_git(a)) { if (w->repos < MAX_REPOS) add_repo(w, a, r); }   /* a repository: not looked into */
         else walk_dir(w, a, r, depth + 1);
         free(a);
@@ -80,17 +80,17 @@ static void walk_dir(walk *w, const char *abs, const char *rel, int depth) {
 }
 
 char *yc_git_repos(const char *folder) {
-    yc_buf b = { 0 };
+    yb_buf b = { 0 };
     walk w = { &b, folder, 0, 0 };
     walk_dir(&w, folder, "", 1);
-    return b.p ? yc_buf_take(&b) : yc_strdup("");
+    return b.p ? yb_buf_take(&b) : yb_strdup("");
 }
 
 static int count_changes(const char *dir) {
     char *argv[] = { "git", "status", "--porcelain=v1", "-z", NULL };
     char *out = NULL;
     size_t n = 0;
-    if (yc_run_bytes(dir, argv, &out, &n, 4u << 20) != 0) { free(out); return 0; }
+    if (yb_run_bytes(dir, argv, &out, &n, 4u << 20) != 0) { free(out); return 0; }
     yc_git_entry *e = malloc(sizeof *e * 4000);   /* (a pool thread's: not static, two may run at once) */
     if (!e) abort();
     int k = yc_git_parse_status(out, n, e, 4000);
@@ -102,7 +102,7 @@ static int count_changes(const char *dir) {
 static char *toplevel(const char *dir) {
     char *argv[] = { "git", "rev-parse", "--show-toplevel", NULL };
     char *out = NULL;
-    if (yc_run(dir, argv, NULL, &out, 4096) != 0) { free(out); return NULL; }
+    if (yb_run(dir, argv, NULL, &out, 4096) != 0) { free(out); return NULL; }
     char *nl = out ? strchr(out, '\n') : NULL;
     if (nl) *nl = 0;
     return out;
@@ -115,17 +115,17 @@ static char *toplevel(const char *dir) {
 /* the line of known (the threads' worktrees, a line each) that is the folder git printed resolved as path: its name the
  * same (cheap), then its real path. Into out; false none. A pool task's: realpath reads the disk */
 static bool known_as(const char *known, const char *path, char *out, size_t cap) {
-    const char *name = yc_basename(path);
+    const char *name = yb_basename(path);
     size_t nn = strlen(name);
     for (const char *line = known; line && *line;) {
         const char *nl = strchr(line, '\n');
         size_t len = nl ? (size_t)(nl - line) : strlen(line);
         if (len >= nn + 1 && len < 4096 && !memcmp(line + len - nn, name, nn) && (line[len - nn - 1] == '/' || line[len - nn - 1] == '\\')) {
-            char *k = yc_strndup(line, len);
+            char *k = yb_strndup(line, len);
             uv_fs_t rq;
             bool same = uv_fs_realpath(NULL, &rq, k, NULL) == 0 && rq.ptr && !strcmp((const char *)rq.ptr, path);
             uv_fs_req_cleanup(&rq);
-            if (same) yc_snprintf(out, cap, "%s", k);
+            if (same) yb_snprintf(out, cap, "%s", k);
             free(k);
             if (same) return true;
         }
@@ -137,18 +137,18 @@ static bool known_as(const char *known, const char *path, char *out, size_t cap)
 char *yc_git_worktrees(const char *repo, const char *known) {
     char *argv[] = { "git", "worktree", "list", "--porcelain", NULL };
     char *out = NULL;
-    if (yc_run(repo, argv, NULL, &out, 1 << 20) != 0) { free(out); return NULL; }
+    if (yb_run(repo, argv, NULL, &out, 1 << 20) != 0) { free(out); return NULL; }
     char *here = toplevel(repo);
-    yc_buf b = { 0 };
+    yb_buf b = { 0 };
     char path[1024] = "", raw[1024] = "", branch[256] = "";
     bool locked = false;
     int detailed = 0;
-    char *ours = yc_worktree_parent(repo);   /* under it (or another project's .worktrees): ycode made it (else "external", no delete) */
+    char *ours = yb_worktree_parent(repo);   /* under it (or another project's .worktrees): ycode made it (else "external", no delete) */
     /* git prints resolved paths; ycode's folder (and its threads' worktrees) as set: one under a symlink (macOS's /var,
      * /tmp) shown as the threads have it, so it is ours and the UI finds its thread */
     char *ours_real = NULL;
     uv_fs_t rq;
-    if (ours && uv_fs_realpath(NULL, &rq, ours, NULL) == 0 && rq.ptr && strcmp((const char *)rq.ptr, ours)) ours_real = yc_strdup(rq.ptr);
+    if (ours && uv_fs_realpath(NULL, &rq, ours, NULL) == 0 && rq.ptr && strcmp((const char *)rq.ptr, ours)) ours_real = yb_strdup(rq.ptr);
     uv_fs_req_cleanup(&rq);
     size_t nreal = ours_real ? strlen(ours_real) : 0;
     size_t nours = strlen(ours);
@@ -157,12 +157,12 @@ char *yc_git_worktrees(const char *repo, const char *known) {
         if (nl) *nl = 0;
         if (!strncmp(line, "worktree ", 9)) {
             const char *p = line + 9;
-            yc_snprintf(raw, sizeof raw, "%s", p);   /* (as git has it: compared with the toplevel, also git's) */
+            yb_snprintf(raw, sizeof raw, "%s", p);   /* (as git has it: compared with the toplevel, also git's) */
             if (known_as(known, p, path, sizeof path)) {}   /* a thread's: as it has it (the UI finds its thread so) */
-            else if (nreal && !strncmp(p, ours_real, nreal) && p[nreal] == '/') yc_snprintf(path, sizeof path, "%s%s", ours, p + nreal);
-            else yc_snprintf(path, sizeof path, "%s", p);
+            else if (nreal && !strncmp(p, ours_real, nreal) && p[nreal] == '/') yb_snprintf(path, sizeof path, "%s%s", ours, p + nreal);
+            else yb_snprintf(path, sizeof path, "%s", p);
         }
-        else if (!strncmp(line, "branch refs/heads/", 18)) yc_snprintf(branch, sizeof branch, "%s", line + 18);
+        else if (!strncmp(line, "branch refs/heads/", 18)) yb_snprintf(branch, sizeof branch, "%s", line + 18);
         else if (!strncmp(line, "locked", 6)) locked = true;
         bool last = !nl || !nl[1];
         if ((!line[0] || last) && path[0]) {   /* path \t name \t branch \t current \t ahead (-1 unknown) \t changes (-1) \t locked \t ycode's */
@@ -173,16 +173,16 @@ char *yc_git_worktrees(const char *repo, const char *known) {
             int ahead = -1;
             if (!current && branch[0] && detail) {   /* its commits not in this one's HEAD: 0 is merged */
                 char range[300];
-                yc_snprintf(range, sizeof range, "HEAD..%s", branch);
+                yb_snprintf(range, sizeof range, "HEAD..%s", branch);
                 char *rv[] = { "git", "rev-list", "--count", range, NULL };
                 char *c = NULL;
-                if (yc_run(repo, rv, NULL, &c, 64) == 0 && c) ahead = atoi(c);
+                if (yb_run(repo, rv, NULL, &c, 64) == 0 && c) ahead = atoi(c);
                 free(c);
             }
-            bool mine = (!strncmp(path, ours, nours) && path[nours] == '/') || yc_worktree_ours(path);
-            char *row = yc_printf("W\t%s\t%s\t%s\t%d\t%d\t%d\t%d\t%d\n", path, slash ? slash + 1 : path, branch, current, ahead,
+            bool mine = (!strncmp(path, ours, nours) && path[nours] == '/') || yb_worktree_ours(path);
+            char *row = yb_printf("W\t%s\t%s\t%s\t%d\t%d\t%d\t%d\t%d\n", path, slash ? slash + 1 : path, branch, current, ahead,
                                   detail ? count_changes(path) : -1, locked, mine);
-            yc_buf_puts(&b, row);
+            yb_buf_puts(&b, row);
             free(row);
             path[0] = branch[0] = 0;
             locked = false;
@@ -193,5 +193,5 @@ char *yc_git_worktrees(const char *repo, const char *known) {
     free(here);
     free(ours);
     free(ours_real);
-    return b.p ? yc_buf_take(&b) : yc_strdup("");
+    return b.p ? yb_buf_take(&b) : yb_strdup("");
 }

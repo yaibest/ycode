@@ -71,7 +71,7 @@ static thumb *slot(cui_ctx *ui) {
 /* the core's answer: the paste's thumbnail now goes by the file's path */
 void ui_thumb_named(int seq, const char *path) {
     for (int i = 0; i < THUMBS; i++)
-        if (T[i].tex && T[i].seq == seq && !T[i].path[0]) { yc_snprintf(T[i].path, sizeof T[i].path, "%s", path); T[i].seq = 0; return; }
+        if (T[i].tex && T[i].seq == seq && !T[i].path[0]) { yb_snprintf(T[i].path, sizeof T[i].path, "%s", path); T[i].seq = 0; return; }
 }
 
 /* the thumbnail for an attached file, 0 none */
@@ -110,9 +110,9 @@ static struct {
 static void paste_work(paste_job *j) {   /* (the worker's: no CUI context) */
     if (j->save) {   /* a remote file to open here: <data>/open/<n>/<name> (the folder emptied at the first of a run) */
         static bool swept;
-        char *d = yc_data_dir(), *dir = yc_printf("%s/open", d), *sub = yc_printf("%s/%d", dir, j->seq), *path = yc_printf("%s/%s", sub, j->save);
-        if (!swept) { yc_fs_rmtree(dir, 3, NULL); swept = true; }
-        bool ok = yc_fs_mkdirs(sub, 0700, NULL) && yc_fs_write_atomic(path, j->png, j->npng, 0600, NULL);
+        char *d = yb_data_dir(), *dir = yb_printf("%s/open", d), *sub = yb_printf("%s/%d", dir, j->seq), *path = yb_printf("%s/%s", sub, j->save);
+        if (!swept) { yb_fs_rmtree(dir, 3, NULL); swept = true; }
+        bool ok = yb_fs_mkdirs(sub, 0700, NULL) && yb_fs_write_atomic(path, j->png, j->npng, 0600, NULL);
         free(j->png); j->png = NULL;
         free(j->save);
         j->save = ok ? path : NULL;
@@ -123,7 +123,7 @@ static void paste_work(paste_job *j) {   /* (the worker's: no CUI context) */
     if (j->file) {   /* this computer's file, its bytes for the remote core (R1: the client's own file, not the project's) */
         int err = 0;
         size_t n = 0;
-        j->png = (unsigned char *)yc_fs_read_err(j->file, YC_ATTACH_MAX, &n, &err);
+        j->png = (unsigned char *)yb_fs_read_err(j->file, YC_ATTACH_MAX, &n, &err);
         j->npng = n;
         j->too_large = !j->png && err == UV_EFBIG;
         if (!j->png || n < 8 || memcmp(j->png, "\x89PNG\r\n\x1a\n", 8)) return;   /* a picture: its thumbnail as a pasted one's */
@@ -135,11 +135,11 @@ static void paste_work(paste_job *j) {   /* (the worker's: no CUI context) */
         j->raw = NULL;
         if (!j->png) return;
     }
-    yc_png_alloc a = { alloc_px, release_px, NULL };
+    yb_png_alloc a = { alloc_px, release_px, NULL };
     uint32_t w = 0, h = 0;
     uint8_t *px = NULL;
     size_t len = 0;
-    if (yc_decode_png(j->png, j->npng, &a, &w, &h, &px, &len)) { scale(px, w, h, j->px, THUMB_SIDE); j->has_px = true; }
+    if (yb_decode_png(j->png, j->npng, &a, &w, &h, &px, &len)) { scale(px, w, h, j->px, THUMB_SIDE); j->has_px = true; }
     free(px);
 }
 
@@ -160,7 +160,7 @@ static void paste_main(void *u) {
         j->done = true;
         PT.made++;
         uv_mutex_unlock(&PT.lock);
-        yc_wake_ui();
+        yb_wake_ui();
     }
 }
 
@@ -196,7 +196,7 @@ bool ui_paste_submit(int seq, int64_t thread, int64_t project, unsigned char *ra
 bool ui_upload_submit(int seq, int64_t thread, int64_t project, const char *path) {
     paste_job *j = calloc(1, sizeof *j);
     if (!j) abort();
-    j->seq = seq; j->thread = thread; j->project = project; j->file = yc_strdup(path);
+    j->seq = seq; j->thread = thread; j->project = project; j->file = yb_strdup(path);
     return submit(j);
 }
 
@@ -210,7 +210,7 @@ bool ui_open_fetched(int seq, const char *name, char *data, size_t n) {
     const char *base = name && *name ? name : "file";   /* (the core's name: only its last part, no leading dot) */
     for (const char *p = base; *p; p++) if (*p == '/' || *p == '\\') base = p + 1;
     while (*base == '.') base++;
-    j->save = yc_strdup(*base ? base : "file");
+    j->save = yb_strdup(*base ? base : "file");
     j->format = -1;   /* (an open's: told apart from a paste when its write failed) */
     return submit(j);
 }
@@ -237,8 +237,8 @@ void ui_paste_drain(cui_ctx *ui) {
             t->used = ++clock_;
         }
         if (j->save || (!j->png && !j->file && !j->raw && j->format == -1)) {   /* a remote file written here: opened */
-            if (j->save) { char *url = yc_file_url(j->save); if (!getenv("YCODE_SELFTEST")) cui_app_open_url(url); free(url); opened++; yc_snprintf(opened_path, sizeof opened_path, "%s", j->save); }
-            else { yc_replace(&M.toast_text, TR(files_open_failed)); M.toast_tone = 2; }
+            if (j->save) { char *url = yb_file_url(j->save); if (!getenv("YCODE_SELFTEST")) cui_app_open_url(url); free(url); opened++; yb_snprintf(opened_path, sizeof opened_path, "%s", j->save); }
+            else { yb_replace(&M.toast_text, TR(files_open_failed)); M.toast_tone = 2; }
             free(j->save);
             free(j);
             continue;
@@ -248,7 +248,7 @@ void ui_paste_drain(cui_ctx *ui) {
             while (base > j->file && base[-1] != '/' && base[-1] != '\\') base--;
             yc_msg *m = yc_msg_new(CMD_ATTACH_IMAGE);
             m->project = j->project; m->thread = j->thread; m->seq = j->seq; m->i1 = 2;
-            m->s1 = yc_strdup(base);
+            m->s1 = yb_strdup(base);
             m->blob = (char *)j->png; m->nblob = j->npng;   /* handed over */
             yc_core_send(m);
         } else if (j->png) ui_cmd_blob(CMD_ATTACH_IMAGE, j->project, j->thread, j->seq, (char *)j->png, j->npng);   /* handed over */

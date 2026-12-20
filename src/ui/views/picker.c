@@ -61,7 +61,7 @@ void ui_picker_note_opened(const char *path) {
     if (!path) return;
     int at = nrecent;
     for (int i = 0; i < nrecent; i++) if (!strcmp(recent_files[i], path)) at = i;
-    char *keep = at < nrecent ? recent_files[at] : yc_strdup(path);
+    char *keep = at < nrecent ? recent_files[at] : yb_strdup(path);
     if (at == nrecent && nrecent == RECENT_MAX) { free(recent_files[RECENT_MAX - 1]); at = RECENT_MAX - 1; }
     else if (at == nrecent) nrecent++;
     memmove(&recent_files[1], &recent_files[0], sizeof *recent_files * (size_t)at);
@@ -208,15 +208,15 @@ bool ui_picker_test_offers(int name) {
 /* ">...": the commands by a fuzzy match of their names; all of them in order with no name */
 static void rank_commands(void) {
     char needle[256];
-    size_t nq = yc_fuzzy_normalize(P.query + 1, needle, sizeof needle);
+    size_t nq = yb_fuzzy_normalize(P.query + 1, needle, sizeof needle);
     long best[PICKER_ROWS];
     P.nhits = 0;
     for (int i = 0; i < NCOMMANDS; i++) {
         if (command_off(i)) continue;
-        long s = nq ? yc_fuzzy_score(needle, nq, yc_tr(commands[i].name), NULL) : -i;
+        long s = nq ? yb_fuzzy_score(needle, nq, yc_tr(commands[i].name), NULL) : -i;
         if (nq && s < 0) continue;
         if (P.nhits == PICKER_ROWS && s <= best[PICKER_ROWS - 1]) continue;
-        yc_topk_add(best, P.hits, &P.nhits, PICKER_ROWS, s, i);
+        yb_topk_add(best, P.hits, &P.nhits, PICKER_ROWS, s, i);
     }
     if (P.sel >= P.nhits) P.sel = P.nhits ? P.nhits - 1 : 0;
 }
@@ -224,7 +224,7 @@ static void rank_commands(void) {
 /* L7: the commands as macOS menus (os/menubar.h), built again only when the language or a shortcut changed (a hash
  * of what they show; 47 short strings a frame). A pick runs its command on the next frame, here with the frame's ui. */
 static int menu_pending = -1;
-static void menu_picked(int id) { menu_pending = id - 1; yc_wake_ui(); }
+static void menu_picked(int id) { menu_pending = id - 1; yb_wake_ui(); }
 
 void ui_menubar_frame(cui_ctx *ui) {
     if (menu_pending >= 0 && menu_pending < NCOMMANDS) { int i = menu_pending; menu_pending = -1; if (!command_off(i)) commands[i].run(ui); }
@@ -240,14 +240,14 @@ void ui_menubar_frame(cui_ctx *ui) {
     if (built && h == was) return;
     built = true;
     was = h;
-    yc_menubar_item items[NCOMMANDS + MG_COUNT];
+    yb_menubar_item items[NCOMMANDS + MG_COUNT];
     int n = 0;
     for (int g = MG_FILE; g < MG_COUNT; g++) {
-        items[n++] = (yc_menubar_item){ .label = yc_tr(heads[g]), .menu = true };
+        items[n++] = (yb_menubar_item){ .label = yc_tr(heads[g]), .menu = true };
         for (int i = 0; i < NCOMMANDS; i++)
-            if (commands[i].group == g && !command_off(i)) items[n++] = (yc_menubar_item){ .label = yc_tr(commands[i].name), .keys = ui_keys(commands[i].keys), .id = i + 1 };
+            if (commands[i].group == g && !command_off(i)) items[n++] = (yb_menubar_item){ .label = yc_tr(commands[i].name), .keys = ui_keys(commands[i].keys), .id = i + 1 };
     }
-    yc_menubar_set(items, n, menu_picked);
+    yb_menubar_set(items, n, menu_picked);
 }
 
 typedef struct { char name[96], keys[32]; bool selected, hovered; } command_paint;
@@ -268,7 +268,7 @@ static void paint_command_row(cui_ctx *ui, cui_rect r, void *user) {
 
 void ui_palette_open(cui_ctx *ui) {
     ui_picker_open(ui);
-    yc_snprintf(P.query, sizeof P.query, ">");
+    yb_snprintf(P.query, sizeof P.query, ">");
     P.sel = 0;
 }
 
@@ -284,7 +284,7 @@ bool ui_picker_shown(void) { return P.open; }
 
 void ui_picker_open_query(cui_ctx *ui, const char *q) {
     ui_picker_open(ui);
-    yc_snprintf(P.query, sizeof P.query, "%s", q);
+    yb_snprintf(P.query, sizeof P.query, "%s", q);
     P.sel = 0;
 }
 
@@ -293,31 +293,31 @@ static void rank_bookmarks(void) {
     const size_t *lines;
     int n = ui_editor_bookmarks(&lines);
     char needle[256];
-    size_t nq = yc_fuzzy_normalize(P.query + 1, needle, sizeof needle);
+    size_t nq = yb_fuzzy_normalize(P.query + 1, needle, sizeof needle);
     long best[PICKER_ROWS];
     P.nhits = 0;
     for (int i = 0; i < n; i++) {
         if (!nq) { if (P.nhits == PICKER_ROWS) break; P.hits[P.nhits++] = i; continue; }
         char text[200];
         ui_editor_line_text(lines[i], text, sizeof text);
-        long sc = yc_fuzzy_score(needle, nq, text, NULL);
+        long sc = yb_fuzzy_score(needle, nq, text, NULL);
         if (sc < 0 || (P.nhits == PICKER_ROWS && sc <= best[PICKER_ROWS - 1])) continue;
-        yc_topk_add(best, P.hits, &P.nhits, PICKER_ROWS, sc, i);
+        yb_topk_add(best, P.hits, &P.nhits, PICKER_ROWS, sc, i);
     }
     if (P.sel >= P.nhits) P.sel = P.nhits ? P.nhits - 1 : 0;
 }
 
 /* "!...": the open file's problems (lint step 2), errors and warnings first, by a fuzzy match of what they say */
 static void rank_problems(void) {
-    const yc_problem *pr;
+    const yb_problem *pr;
     int n = ui_editor_problems(&pr);
     char needle[256];
-    size_t nq = yc_fuzzy_normalize(P.query + 1, needle, sizeof needle);
+    size_t nq = yb_fuzzy_normalize(P.query + 1, needle, sizeof needle);
     P.nhits = 0;
     for (int pass = 0; pass < 2; pass++)
         for (int i = 0; i < n && P.nhits < PICKER_ROWS; i++) {
-            if ((pass == 0) != (pr[i].level <= YC_PROB_WARNING)) continue;
-            if (nq && yc_fuzzy_score(needle, nq, ui_editor_problem_text(&pr[i]), NULL) < 0) continue;
+            if ((pass == 0) != (pr[i].level <= YB_PROB_WARNING)) continue;
+            if (nq && yb_fuzzy_score(needle, nq, ui_editor_problem_text(&pr[i]), NULL) < 0) continue;
             P.hits[P.nhits++] = i;
         }
     if (P.sel >= P.nhits) P.sel = P.nhits ? P.nhits - 1 : 0;
@@ -326,16 +326,16 @@ static void rank_problems(void) {
 /* "@...": the open file's symbols, by a fuzzy match of their names; in file order with no name */
 static void rank_symbols(void) {
     int n = 0;
-    const yc_symbol *s = ui_editor_symbols(&n);
+    const yb_symbol *s = ui_editor_symbols(&n);
     char needle[256];
-    size_t nq = yc_fuzzy_normalize(P.query + 1, needle, sizeof needle);
+    size_t nq = yb_fuzzy_normalize(P.query + 1, needle, sizeof needle);
     long best[PICKER_ROWS];
     P.nhits = 0;
     for (int i = 0; i < n; i++) {
         if (!nq) { if (P.nhits == PICKER_ROWS) break; P.hits[P.nhits++] = i; continue; }
-        long sc = yc_fuzzy_score(needle, nq, s[i].name, NULL);
+        long sc = yb_fuzzy_score(needle, nq, s[i].name, NULL);
         if (sc < 0 || (P.nhits == PICKER_ROWS && sc <= best[PICKER_ROWS - 1])) continue;
-        yc_topk_add(best, P.hits, &P.nhits, PICKER_ROWS, sc, i);
+        yb_topk_add(best, P.hits, &P.nhits, PICKER_ROWS, sc, i);
     }
     if (P.sel >= P.nhits) P.sel = P.nhits ? P.nhits - 1 : 0;
 }
@@ -351,9 +351,9 @@ static void paint_symbol_row(cui_ctx *ui, cui_rect r, void *user) {
     const kit_palette *p = kit_pal();
     kit_item_band(ui, r, w->selected, true, w->hovered);
     float cy = r.y + r.h / 2;
-    kit_color c = w->sym == YC_SYM_FUNCTION || w->sym == YC_SYM_METHOD ? p->syntax[KIT_SC_FUNCTION]
-               : w->sym == YC_SYM_TYPE ? p->syntax[KIT_SC_BUILTIN] : w->sym == YC_SYM_MODULE ? p->syntax[KIT_SC_KEYWORD]
-               : w->sym == YC_SYM_VARIABLE ? p->syntax[KIT_SC_PROPERTY] : p->text_muted;
+    kit_color c = w->sym == YB_SYM_FUNCTION || w->sym == YB_SYM_METHOD ? p->syntax[KIT_SC_FUNCTION]
+               : w->sym == YB_SYM_TYPE ? p->syntax[KIT_SC_BUILTIN] : w->sym == YB_SYM_MODULE ? p->syntax[KIT_SC_KEYWORD]
+               : w->sym == YB_SYM_VARIABLE ? p->syntax[KIT_SC_PROPERTY] : p->text_muted;
     ui_icon_symbol(ui, r.x + 8, cy - 7.5f, w->sym, kit_c(c));
     float x = r.x + 8 + 12 + 8;
     cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT, (cui_vec2){ x, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT, r.y, r.h) }, kit_c(p->text), w->name, -1);
@@ -375,9 +375,9 @@ static bool rank(bool whole) {
     bool fresh = strcmp(P.last, P.query) || P.last_ver != IX_ver;
     if (!fresh && P.scan_at < 0) return true;
     if (fresh) {
-        yc_snprintf(P.last, sizeof P.last, "%s", P.query);
+        yb_snprintf(P.last, sizeof P.last, "%s", P.query);
         P.last_ver = IX_ver;
-        P.nq = yc_fuzzy_normalize(P.query, P.needle, sizeof P.needle);
+        P.nq = yb_fuzzy_normalize(P.query, P.needle, sizeof P.needle);
         P.nhits = 0;
         P.recent = 0;
         P.scan_at = 0;
@@ -390,7 +390,7 @@ static bool rank(bool whole) {
         for (int r = 0; r < nrecent && P.nhits < PICKER_ROWS; r++)
             for (int i = 0; i < index_n(); i++)
                 if (!strcmp(IX->p[i], recent_files[r])) { P.hits[P.nhits++] = i; P.recent++; break; }
-    double until = yc_now() + RANK_SLICE_S;
+    double until = yb_now() + RANK_SLICE_S;
     bool sliced = !whole && index_n() > RANK_SLICE_FROM;
     int i = nq ? P.scan_at : 0;
     for (; i < index_n(); i++) {
@@ -401,9 +401,9 @@ static bool rank(bool whole) {
             if (!dup) P.hits[P.nhits++] = i;
             continue;
         }
-        if (sliced && (i & 255) == 0 && i > P.scan_at && yc_now() > until) break;   /* the rest next frame */
-        long s = yc_fuzzy_score(needle, nq, IX->p[i], NULL);
-        if (s >= 0) yc_topk_add(best, P.hits, &P.nhits, PICKER_ROWS, s, i);
+        if (sliced && (i & 255) == 0 && i > P.scan_at && yb_now() > until) break;   /* the rest next frame */
+        long s = yb_fuzzy_score(needle, nq, IX->p[i], NULL);
+        if (s >= 0) yb_topk_add(best, P.hits, &P.nhits, PICKER_ROWS, s, i);
     }
     P.scan_at = nq && i < index_n() ? i : -1;
     if (P.sel >= P.nhits) P.sel = P.nhits ? P.nhits - 1 : 0;
@@ -485,16 +485,16 @@ static void choose(int64_t root, int i) {
         if (line > 0) M.files.goto_line = line;
     } else if (P.query[0] == '@') {   /* to a symbol: its name selected */
         int n = 0;
-        const yc_symbol *s = ui_editor_symbols(&n);
+        const yb_symbol *s = ui_editor_symbols(&n);
         if (i >= 0 && i < P.nhits && P.hits[i] < n) {
-            const yc_symbol *y = &s[P.hits[i]];
+            const yb_symbol *y = &s[P.hits[i]];
             M.files.goto_line = y->line + 1;
             M.files.goto_at = y->col;
             M.files.goto_len = (int)strlen(y->name);
             ui_editor_focus_next();
         }
     } else if (P.query[0] == '!') {   /* to a problem */
-        const yc_problem *pr;
+        const yb_problem *pr;
         int n = ui_editor_problems(&pr);
         if (i >= 0 && i < P.nhits && P.hits[i] < n) {
             M.files.goto_line = (int)pr[P.hits[i]].line + 1;
@@ -566,7 +566,7 @@ static void nav_card(cui_ctx *ui, float width) {
         cui_column(ui, .id = "nav-card", .width = CUI_PX(w), .bg = kit_c(p->popup_bg), .border = 1, .border_color = kit_over(p->popup_bg, p->popup_border),
                    .radius = KIT_RADIUS_POPUP, .elevation = CUI_ELEVATION_FLOATING, .pad = PICKER_PAD) {
             char head[260];
-            yc_snprintf(head, sizeof head, "%s%s", ui_nav_title(), ui_nav_running() ? "  …" : "");
+            yb_snprintf(head, sizeof head, "%s%s", ui_nav_title(), ui_nav_running() ? "  …" : "");
             cui_box(ui, .width = CUI_FILL, .height = CUI_PX(PICKER_ROW + 4), .pad_x = 8, .align = CUI_ALIGN_CENTER) {
                 kit_text(ui, head, .small = true, .tone = KIT_TONE_MUTED, .nowrap = true);
             }
@@ -577,13 +577,13 @@ static void nav_card(cui_ctx *ui, float width) {
                     nav_paint np;
                     memset(&np, 0, sizeof np);
                     const char *slash = strrchr(h.path, '/');
-                    yc_snprintf(np.name, sizeof np.name, "%s", slash ? slash + 1 : h.path);
+                    yb_snprintf(np.name, sizeof np.name, "%s", slash ? slash + 1 : h.path);
                     if (h.here) TRF(np.where, sizeof np.where, picker_nav_here, TN("line", h.line));
                     else TRF(np.where, sizeof np.where, picker_nav_line, TN("line", h.line));
-                    yc_snprintf(np.text, sizeof np.text, "%s", h.text ? h.text : "");
+                    yb_snprintf(np.text, sizeof np.text, "%s", h.text ? h.text : "");
                     np.selected = i == sel;
                     char id[24];
-                    yc_snprintf(id, sizeof id, "nav-%d", i);
+                    yb_snprintf(id, sizeof id, "nav-%d", i);
                     np.hovered = kit_hovering(ui, id);
                     cui_canvas_result r = kit_painted(ui, id, CUI_FILL, CUI_PX(PICKER_ROW), paint_nav_row, &np, sizeof np);
                     if (r.hovered && !h.here) kit_tooltip(ui, h.path, UI_K_NONE);
@@ -604,10 +604,10 @@ static void nav_card(cui_ctx *ui, float width) {
 static void mark_name_q(const char *query, const char *path, const char *name, unsigned char *marked, size_t cap) {
     memset(marked, 0, cap);
     char needle[256];
-    size_t nq = yc_fuzzy_normalize(query, needle, sizeof needle);
+    size_t nq = yb_fuzzy_normalize(query, needle, sizeof needle);
     if (!nq) return;
     size_t at[256];
-    if (yc_fuzzy_score(needle, nq, path, at) < 0) return;
+    if (yb_fuzzy_score(needle, nq, path, at) < 0) return;
     size_t chars = 0, name_from = 0;   /* code points before the name */
     for (const char *c = path; c < name; c++) if (((unsigned char)*c & 0xC0) != 0x80) chars++;
     name_from = chars;
@@ -632,11 +632,11 @@ bool ui_file_row(cui_ctx *ui, const char *path, const char *query, bool selected
     char bare[512];   /* a folder's path without its "/" */
     size_t pn = strlen(path);
     w.folder = pn > 1 && path[pn - 1] == '/';
-    yc_snprintf(bare, sizeof bare, "%.*s", (int)(w.folder ? pn - 1 : pn), path);
+    yb_snprintf(bare, sizeof bare, "%.*s", (int)(w.folder ? pn - 1 : pn), path);
     const char *name = strrchr(bare, '/');
     name = name ? name + 1 : bare;
-    yc_snprintf(w.name, sizeof w.name, "%s", name);
-    if (name > bare) yc_snprintf(w.dir, sizeof w.dir, "%.*s", (int)(name - bare - 1), bare);
+    yb_snprintf(w.name, sizeof w.name, "%s", name);
+    if (name > bare) yb_snprintf(w.dir, sizeof w.dir, "%.*s", (int)(name - bare - 1), bare);
     mark_name_q(query ? query : "", bare, name, w.marked, sizeof w.marked);
     w.selected = selected;
     w.soft = true;
@@ -690,7 +690,7 @@ void ui_picker(cui_ctx *ui, float width) {
     else if (problem_mode) TRF(bp.count, sizeof bp.count, picker_problems, TN("n", P.nhits));
     else if (!line_mode && P.query[0]) {
         char shown[24];
-        yc_snprintf(shown, sizeof shown, "%d%s", P.nhits, P.nhits == PICKER_ROWS ? "+" : "");
+        yb_snprintf(shown, sizeof shown, "%d%s", P.nhits, P.nhits == PICKER_ROWS ? "+" : "");
         TRF(bp.count, sizeof bp.count, picker_files_of, TS("shown", shown), TN("n", index_n()));
     }
     else if (!line_mode) TRF(bp.count, sizeof bp.count, picker_files, TN("n", index_n()));
@@ -725,17 +725,17 @@ void ui_picker(cui_ctx *ui, float width) {
                 }
                 if (symbol_mode) {
                     int ns = 0;
-                    const yc_symbol *syms = ui_editor_symbols(&ns);
+                    const yb_symbol *syms = ui_editor_symbols(&ns);
                     for (int i = 0; i < P.nhits && P.hits[i] < ns; i++) {
-                        const yc_symbol *y = &syms[P.hits[i]];
+                        const yb_symbol *y = &syms[P.hits[i]];
                         symbol_paint sp;
                         memset(&sp, 0, sizeof sp);
-                        yc_snprintf(sp.name, sizeof sp.name, "%s", y->name);
-                        yc_snprintf(sp.kind, sizeof sp.kind, "%s", yc_symbol_kind_name(y->kind));
+                        yb_snprintf(sp.name, sizeof sp.name, "%s", y->name);
+                        yb_snprintf(sp.kind, sizeof sp.kind, "%s", yb_symbol_kind_name(y->kind));
                         sp.sym = y->kind;
                         sp.selected = i == P.sel;
                         char id[24];
-                        yc_snprintf(id, sizeof id, "psym-%d", i);
+                        yb_snprintf(id, sizeof id, "psym-%d", i);
                         sp.hovered = kit_hovering(ui, id);
                         if (kit_painted(ui, id, CUI_FILL, CUI_PX(PICKER_ROW), paint_symbol_row, &sp, sizeof sp).clicked && P.open) chosen = i;
                     }
@@ -745,16 +745,16 @@ void ui_picker(cui_ctx *ui, float width) {
                         }
                 }
                 if (problem_mode) {   /* a problem: what it says, its line at the right */
-                    const yc_problem *pr;
+                    const yb_problem *pr;
                     int np = ui_editor_problems(&pr);
                     for (int i = 0; i < P.nhits && P.hits[i] < np; i++) {
                         command_paint cp;
                         memset(&cp, 0, sizeof cp);
-                        yc_snprintf(cp.name, sizeof cp.name, "%s", ui_editor_problem_text(&pr[P.hits[i]]));
+                        yb_snprintf(cp.name, sizeof cp.name, "%s", ui_editor_problem_text(&pr[P.hits[i]]));
                         TRF(cp.keys, sizeof cp.keys, picker_line, TN("line", pr[P.hits[i]].line + 1));
                         cp.selected = i == P.sel;
                         char id[24];
-                        yc_snprintf(id, sizeof id, "pprob-%d", i);
+                        yb_snprintf(id, sizeof id, "pprob-%d", i);
                         cp.hovered = kit_hovering(ui, id);
                         if (kit_painted(ui, id, CUI_FILL, CUI_PX(PICKER_ROW), paint_command_row, &cp, sizeof cp).clicked && P.open) chosen = i;
                     }
@@ -770,18 +770,18 @@ void ui_picker(cui_ctx *ui, float width) {
                         command_paint cp;
                         memset(&cp, 0, sizeof cp);
                         ui_editor_line_text(lines[P.hits[i]], cp.name, sizeof cp.name);
-                        if (!cp.name[0]) yc_snprintf(cp.name, sizeof cp.name, "%s", TR(picker_empty_line));
+                        if (!cp.name[0]) yb_snprintf(cp.name, sizeof cp.name, "%s", TR(picker_empty_line));
                         TRF(cp.keys, sizeof cp.keys, picker_line, TN("line", lines[P.hits[i]] + 1));
                         cp.selected = i == P.sel;
                         char id[24];
-                        yc_snprintf(id, sizeof id, "pmark-%d", i);
+                        yb_snprintf(id, sizeof id, "pmark-%d", i);
                         cp.hovered = kit_hovering(ui, id);
                         if (kit_painted(ui, id, CUI_FILL, CUI_PX(PICKER_ROW), paint_command_row, &cp, sizeof cp).clicked && P.open) chosen = i;
                     }
                     if (!P.nhits)
                         cui_row(ui, .width = CUI_FILL, .height = CUI_PX(PICKER_ROW), .pad_left = 8, .align = CUI_ALIGN_CENTER) {
                             char none[96];
-                            if (nm) yc_snprintf(none, sizeof none, "%s", TR(picker_no_bookmark));
+                            if (nm) yb_snprintf(none, sizeof none, "%s", TR(picker_no_bookmark));
                             else TRF(none, sizeof none, picker_no_bookmarks, TS("keys", ui_keys(UI_K_BOOKMARK)));
                             kit_text(ui, none, .tone = KIT_TONE_DIM, .nowrap = true);
                         }
@@ -789,11 +789,11 @@ void ui_picker(cui_ctx *ui, float width) {
                 for (int i = 0; i < P.nhits && command_mode; i++) {
                     command_paint cp;
                     memset(&cp, 0, sizeof cp);
-                    yc_snprintf(cp.name, sizeof cp.name, "%s", yc_tr(commands[P.hits[i]].name));
-                    yc_snprintf(cp.keys, sizeof cp.keys, "%s", ui_keys(commands[P.hits[i]].keys) ? ui_keys(commands[P.hits[i]].keys) : "");
+                    yb_snprintf(cp.name, sizeof cp.name, "%s", yc_tr(commands[P.hits[i]].name));
+                    yb_snprintf(cp.keys, sizeof cp.keys, "%s", ui_keys(commands[P.hits[i]].keys) ? ui_keys(commands[P.hits[i]].keys) : "");
                     cp.selected = i == P.sel;
                     char id[24];
-                    yc_snprintf(id, sizeof id, "pcmd-%d", i);
+                    yb_snprintf(id, sizeof id, "pcmd-%d", i);
                     cp.hovered = kit_hovering(ui, id);
                     if (kit_painted(ui, id, CUI_FILL, CUI_PX(PICKER_ROW), paint_command_row, &cp, sizeof cp).clicked && P.open) chosen = i;
                 }
@@ -806,13 +806,13 @@ void ui_picker(cui_ctx *ui, float width) {
                     const char *slash = strrchr(path, '/');
                     row_paint rp;
                     memset(&rp, 0, sizeof rp);
-                    yc_snprintf(rp.name, sizeof rp.name, "%s", slash ? slash + 1 : path);
-                    if (slash) yc_snprintf(rp.dir, sizeof rp.dir, "%.*s", (int)(slash - path), path);
+                    yb_snprintf(rp.name, sizeof rp.name, "%s", slash ? slash + 1 : path);
+                    if (slash) yb_snprintf(rp.dir, sizeof rp.dir, "%.*s", (int)(slash - path), path);
                     mark_name(path, slash ? slash + 1 : path, rp.marked, sizeof rp.marked);
                     rp.selected = i == P.sel;
                     rp.recent_tag = i == 0 && P.recent > 0 && !P.query[0];
                     char id[24];
-                    yc_snprintf(id, sizeof id, "pick-%d", i);
+                    yb_snprintf(id, sizeof id, "pick-%d", i);
                     rp.hovered = kit_hovering(ui, id);
                     if (kit_painted(ui, id, CUI_FILL, CUI_PX(PICKER_ROW), paint_row, &rp, sizeof rp).clicked && P.open) chosen = i;
                 }
@@ -835,7 +835,7 @@ void ui_picker(cui_ctx *ui, float width) {
 
 /* self test: the query typed, then Enter */
 int ui_picker_test_hits(void) { return P.nhits; }   /* self test: the rows it lists */
-void ui_picker_test_query(const char *q) { yc_snprintf(P.query, sizeof P.query, "%s", q); P.sel = 0; }
+void ui_picker_test_query(const char *q) { yb_snprintf(P.query, sizeof P.query, "%s", q); P.sel = 0; }
 void ui_picker_test_enter(void) {
     int64_t root = model_current_root();
     if (!P.open || (!root && P.query[0] != '>')) return;

@@ -144,7 +144,7 @@ static bool run_myers(myers *M, const int *a, int na, const int *b, int nb, uint
 
 /* ---- change blocks ---- */
 
-static int blocks(const uint8_t *ca, int na, const uint8_t *cb, int nb, yc_hunk *out) {
+static int blocks(const uint8_t *ca, int na, const uint8_t *cb, int nb, yb_hunk *out) {
     int i = 0, j = 0, count = 0;
     while (i < na || j < nb) {
         if ((i < na && ca[i]) || (j < nb && cb[j]) || i >= na || j >= nb) {
@@ -161,9 +161,9 @@ static int blocks(const uint8_t *ca, int na, const uint8_t *cb, int nb, yc_hunk 
 
 /* insertions and deletions slide along equal lines: as low as they go, then back up to the lowest
  * spot that ends on a blank line (an added function and the blank line after it) */
-static void slide(yc_hunk *bl, int nbl, const int *ids[2], const uint8_t *blank[2], int n0) {
+static void slide(yb_hunk *bl, int nbl, const int *ids[2], const uint8_t *blank[2], int n0) {
     for (int k = 0; k < nbl; k++) {
-        yc_hunk *B = &bl[k];
+        yb_hunk *B = &bl[k];
         if ((B->old_count > 0) == (B->new_count > 0)) continue;
         int side = B->old_count ? 0 : 1, cnt = side ? B->new_count : B->old_count;
         const int *X = ids[side];
@@ -289,7 +289,7 @@ static bool myers_lines(myers *M, int *const ids[2], const int n[2], uint8_t *co
     return ok;
 }
 
-int yc_line_diff(const char *a, size_t an, const char *b, size_t bn, bool ignore_eol, yc_hunk *out, int cap) {
+int yb_line_diff(const char *a, size_t an, const char *b, size_t bn, bool ignore_eol, yb_hunk *out, int cap) {
     const char *t[2] = { a ? a : "", b ? b : "" };
     size_t sl[2] = { a ? an : 0, b ? bn : 0 };
     int n[2];
@@ -299,7 +299,7 @@ int yc_line_diff(const char *a, size_t an, const char *b, size_t bn, bool ignore
     myers M;
     memset(&M, 0, sizeof M);
     M.budget = BUDGET;
-    yc_hunk *bl = NULL;
+    yb_hunk *bl = NULL;
     int result = -1;
     for (int s = 0; s < 2; s++) {
         if (sl[s] > 0x3FFFFFF0u) sl[s] = 0x3FFFFFF0u;   /* as CUI: the first GiB */
@@ -315,7 +315,7 @@ int yc_line_diff(const char *a, size_t an, const char *b, size_t bn, bool ignore
     const line *const ll[2] = { L[0], L[1] };
     if (!intern(t, ll, n, ignore_eol, ids) || !myers_lines(&M, ids, n, chg)) goto done;
     int nb = blocks(chg[0], n[0], chg[1], n[1], NULL);
-    bl = malloc(sizeof(yc_hunk) * (size_t)(nb + 1));
+    bl = malloc(sizeof(yb_hunk) * (size_t)(nb + 1));
     if (!bl) goto done;
     blocks(chg[0], n[0], chg[1], n[1], bl);
     const int *cid[2] = { ids[0], ids[1] };

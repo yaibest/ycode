@@ -19,7 +19,7 @@ typedef void (*yc_sse_fn)(void *u, const char *event, size_t nevent, const char 
 
 typedef struct {
     size_t max;          /* 0: YC_SSE_EVENT_MAX */
-    yc_buf line, data, event;
+    yb_buf line, data, event;
     bool has_data, cr, started, broken;
     unsigned long events;
 } yc_sse;

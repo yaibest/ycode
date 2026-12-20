@@ -6,19 +6,19 @@
 #include <stdlib.h>
 #include <string.h>
 
-void yc_ignore_free(yc_ignore *ig) {
+void yb_ignore_free(yb_ignore *ig) {
     for (int i = 0; i < ig->n; i++) free(ig->p[i].pat);
     free(ig->p);
     ig->p = NULL;
     ig->n = 0;
 }
 
-void yc_ignore_parse(yc_ignore *ig, const char *text, size_t n) {
+void yb_ignore_parse(yb_ignore *ig, const char *text, size_t n) {
     ig->p = NULL;
     ig->n = 0;
     ig->dropped = 0;
     if (!text) return;
-    if (n > YC_IGNORE_TEXT_MAX) { n = YC_IGNORE_TEXT_MAX; ig->dropped++; }
+    if (n > YB_IGNORE_TEXT_MAX) { n = YB_IGNORE_TEXT_MAX; ig->dropped++; }
     int cap = 0;
     for (size_t at = 0; at < n;) {
         const char *line = text + at;
@@ -31,15 +31,15 @@ void yc_ignore_parse(yc_ignore *ig, const char *text, size_t n) {
         }
         if (!len || line[0] == '#') continue;
         if (memchr(line, 0, len)) { ig->dropped++; continue; }   /* a NUL: not a pattern */
-        if (len > YC_IGNORE_LINE_MAX || ig->n == YC_IGNORE_PATTERNS) { ig->dropped++; continue; }
-        yc_ignore_pat p = { 0 };
+        if (len > YB_IGNORE_LINE_MAX || ig->n == YB_IGNORE_PATTERNS) { ig->dropped++; continue; }
+        yb_ignore_pat p = { 0 };
         if (line[0] == '!') { p.negate = true; line++; len--; }
         else if (line[0] == '\\' && len > 1 && (line[1] == '#' || line[1] == '!')) { line++; len--; }
         if (len && line[len - 1] == '/') { p.dir_only = true; len--; }
         if (len && line[0] == '/') { p.anchored = true; line++; len--; }
         if (!len) continue;
         if (memchr(line, '/', len)) p.anchored = true;   /* a '/' inside: from the root */
-        p.pat = yc_strndup(line, len);
+        p.pat = yb_strndup(line, len);
         if (ig->n == cap) {
             cap = cap ? cap * 2 : 16;
             ig->p = realloc(ig->p, sizeof *ig->p * (size_t)cap);
@@ -124,17 +124,17 @@ static int wild(const char *pat, const char *p, const char *s) {
     return *s ? M_NO : M_YES;
 }
 
-bool yc_ignore_glob(const char *pat, const char *s) { return wild(pat, pat, s) == M_YES; }
+bool yb_ignore_glob(const char *pat, const char *s) { return wild(pat, pat, s) == M_YES; }
 
 /* one pattern on one path (a file, or one of the folders it is in) */
-static bool pat_hits(const yc_ignore_pat *p, const char *path, bool is_dir) {
+static bool pat_hits(const yb_ignore_pat *p, const char *path, bool is_dir) {
     if (p->dir_only && !is_dir) return false;
-    if (p->anchored) return yc_ignore_glob(p->pat, path);
+    if (p->anchored) return yb_ignore_glob(p->pat, path);
     const char *base = strrchr(path, '/');
-    return yc_ignore_glob(p->pat, base ? base + 1 : path);
+    return yb_ignore_glob(p->pat, base ? base + 1 : path);
 }
 
-bool yc_ignore_match(const yc_ignore *ig, const char *path, bool is_dir) {
+bool yb_ignore_match(const yb_ignore *ig, const char *path, bool is_dir) {
     if (!ig->n || !path || !*path) return false;
     bool in = false;
     /* the folders it is in first (outer to inner), then itself: a folder taken takes what is in it */

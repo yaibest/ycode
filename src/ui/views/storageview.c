@@ -18,32 +18,32 @@ static void storage_cmd(int op, int64_t id, const char *path, int value) {
     yc_msg *m = yc_msg_new(CMD_STORAGE);
     m->i1 = op;
     m->ver = (uint64_t)id;
-    m->s1 = yc_strdup(path);
+    m->s1 = yb_strdup(path);
     m->seq = value;
     yc_core_send(m);
 }   /* worktrees shown: past it "N more" (the list is bounded at 500 by the core) */
 
 static void home_short(const char *path, char *out, size_t cap) {   /* "~/..." for the home folder, the middle cut past 70 */
-    const char *home = yc_home_dir();
+    const char *home = yb_home_dir();
     size_t hn = home ? strlen(home) : 0;
     char full[1200];
-    if (hn && !strncmp(path, home, hn) && path[hn] == '/') yc_snprintf(full, sizeof full, "~%s", path + hn);
-    else yc_snprintf(full, sizeof full, "%s", path);
+    if (hn && !strncmp(path, home, hn) && path[hn] == '/') yb_snprintf(full, sizeof full, "~%s", path + hn);
+    else yb_snprintf(full, sizeof full, "%s", path);
     size_t n = strlen(full);
-    if (n <= 70) { yc_snprintf(out, cap, "%s", full); return; }
-    yc_snprintf(out, cap, "%.*s\xe2\x80\xa6%s", (int)yc_utf8_cut(full, n, 30), full, full + yc_utf8_ceil(full, n, n - 36));
+    if (n <= 70) { yb_snprintf(out, cap, "%s", full); return; }
+    yb_snprintf(out, cap, "%.*s\xe2\x80\xa6%s", (int)yb_utf8_cut(full, n, 30), full, full + yb_utf8_ceil(full, n, n - 36));
 }
 
 static void size_text(const char *path, char *out, size_t cap) {
     const ui_res *r = ui_res_use((yc_rkey){ RK_DIRSIZE, 0, 0, path }, YC_PRIO_BACKGROUND);
-    if (!r->blob) { yc_snprintf(out, cap, "\xe2\x80\xa6"); return; }
+    if (!r->blob) { yb_snprintf(out, cap, "\xe2\x80\xa6"); return; }
     long long bytes = atoll(r->blob);
     const char *t = strchr(r->blob, '\t'), *t2 = t ? strchr(t + 1, '\t') : NULL;
     bool cut = t2 && t2[1] == '1';
     double mb = (double)bytes / (1024.0 * 1024.0);
-    if (mb >= 1024) yc_snprintf(out, cap, "%s%.1f GB", cut ? "\xe2\x89\xa5" : "", mb / 1024.0);
-    else if (mb >= 1) yc_snprintf(out, cap, "%s%.1f MB", cut ? "\xe2\x89\xa5" : "", mb);
-    else yc_snprintf(out, cap, "%s%lld KB", cut ? "\xe2\x89\xa5" : "", (bytes + 1023) / 1024);
+    if (mb >= 1024) yb_snprintf(out, cap, "%s%.1f GB", cut ? "\xe2\x89\xa5" : "", mb / 1024.0);
+    else if (mb >= 1) yb_snprintf(out, cap, "%s%.1f MB", cut ? "\xe2\x89\xa5" : "", mb);
+    else yb_snprintf(out, cap, "%s%lld KB", cut ? "\xe2\x89\xa5" : "", (bytes + 1023) / 1024);
 }
 
 static int built_rows;   /* self test */
@@ -83,7 +83,7 @@ void ui_storage_page(cui_ctx *ui) {
         const char *proj = yyjson_get_str(yyjson_obj_get(w, "project"));
         bool gone = yyjson_get_bool(yyjson_obj_get(w, "project_gone"));
         char title[200];
-        yc_snprintf(title, sizeof title, "%s", gone ? TR(storage_removed_projects) : proj && *proj ? proj : "?");
+        yb_snprintf(title, sizeof title, "%s", gone ? TR(storage_removed_projects) : proj && *proj ? proj : "?");
         if (!section || strcmp(section, title)) {
             if (open) kit_section_end(ui);
             kit_section_begin(ui, title);
@@ -102,12 +102,12 @@ void ui_storage_page(cui_ctx *ui) {
         cui_push_id_int(ui, (int)id);
         char when[40], size[40] = "";
         struct tm tm;
-        yc_localtime(deleted ? removed : active, &tm);
+        yb_localtime(deleted ? removed : active, &tm);
         strftime(when, sizeof when, "%Y-%m-%d", &tm);
         home_short(path ? path : "", where, sizeof where);
         if (!deleted && path) size_text(path, size, sizeof size);
         const char *st = deleted ? TR(storage_deleted) : state == YC_WT_MISSING ? TR(storage_missing) : state == YC_WT_READY ? TR(storage_ready) : TR(storage_other);
-        yc_snprintf(line, sizeof line, "%s \xc2\xb7 %s \xc2\xb7 %s%s%s", where, st, when, size[0] ? " \xc2\xb7 " : "", size);
+        yb_snprintf(line, sizeof line, "%s \xc2\xb7 %s \xc2\xb7 %s%s%s", where, st, when, size[0] ? " \xc2\xb7 " : "", size);
         kit_setting_begin_ex(ui, "wt", branch && *branch ? branch : TR(storage_no_branch), &(kit_setting_opts){ .description = line });
         cui_row(ui, .gap = 12, .align = CUI_ALIGN_CENTER) {
             if (!deleted) {

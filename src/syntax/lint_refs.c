@@ -14,9 +14,9 @@ static bool rel_path(const char *s, size_t n) {
     return (n >= 2 && s[0] == '.' && s[1] == '/') || (n >= 3 && s[0] == '.' && s[1] == '.' && s[2] == '/');
 }
 
-static int put(yc_lint_ref *out, int cap, int k, uint32_t line, uint32_t col, int kind, const char *s, size_t n) {
+static int put(yb_lint_ref *out, int cap, int k, uint32_t line, uint32_t col, int kind, const char *s, size_t n) {
     if (k >= cap || !n || n >= sizeof out[0].target) return k;
-    yc_lint_ref *r = &out[k];
+    yb_lint_ref *r = &out[k];
     r->line = line;
     r->col = col;
     r->len = (uint32_t)n;
@@ -33,7 +33,7 @@ static size_t quoted_end(const char *s, size_t n, size_t i) {
     return 0;
 }
 
-static int code_refs(const char *t, size_t n, const unsigned char *cls, const char *id, yc_lint_ref *out, int cap) {
+static int code_refs(const char *t, size_t n, const unsigned char *cls, const char *id, yb_lint_ref *out, int cap) {
     bool c_like = !strcmp(id, "c") || !strcmp(id, "cpp") || !strcmp(id, "objc");
     bool js = !strcmp(id, "javascript") || !strcmp(id, "typescript");
     bool py = !strcmp(id, "python");
@@ -45,7 +45,7 @@ static int code_refs(const char *t, size_t n, const unsigned char *cls, const ch
         size_t len = nl ? (size_t)(nl - ls) : n - at;
         size_t i = 0;
         while (i < len && (ls[i] == ' ' || ls[i] == '\t')) i++;
-        if (cls[at + i] == YC_LC_COMMENT) goto next;
+        if (cls[at + i] == YB_LC_COMMENT) goto next;
         if (c_like && i < len && ls[i] == '#') {
             size_t j = i + 1;
             while (j < len && (ls[j] == ' ' || ls[j] == '\t')) j++;
@@ -53,18 +53,18 @@ static int code_refs(const char *t, size_t n, const unsigned char *cls, const ch
                 j += 7;
                 while (j < len && (ls[j] == ' ' || ls[j] == '\t')) j++;
                 size_t e = j < len && ls[j] == '"' ? quoted_end(ls, len, j) : 0;
-                if (e && rel_path(ls + j + 1, e - j - 1)) k = put(out, cap, k, line, (uint32_t)j + 1, YC_REF_FILE, ls + j + 1, e - j - 1);
+                if (e && rel_path(ls + j + 1, e - j - 1)) k = put(out, cap, k, line, (uint32_t)j + 1, YB_REF_FILE, ls + j + 1, e - j - 1);
             }
         } else if (js) {   /* each string on the line after from / import( / require( */
             for (size_t j = i; j < len && k < cap; j++) {
-                if ((ls[j] != '\'' && ls[j] != '"' && ls[j] != '`') || cls[at + j] != YC_LC_STRING) continue;
+                if ((ls[j] != '\'' && ls[j] != '"' && ls[j] != '`') || cls[at + j] != YB_LC_STRING) continue;
                 size_t e = quoted_end(ls, len, j);
                 if (!e) break;
                 size_t b = j;
                 while (b > i && (ls[b - 1] == ' ' || ls[b - 1] == '(')) b--;
                 bool lead = (b >= i + 4 && !strncmp(ls + b - 4, "from", 4)) || (b >= i + 6 && !strncmp(ls + b - 6, "import", 6)) ||
                             (b >= i + 7 && !strncmp(ls + b - 7, "require", 7));
-                if (lead && rel_path(ls + j + 1, e - j - 1)) k = put(out, cap, k, line, (uint32_t)j + 1, YC_REF_MODULE, ls + j + 1, e - j - 1);
+                if (lead && rel_path(ls + j + 1, e - j - 1)) k = put(out, cap, k, line, (uint32_t)j + 1, YB_REF_MODULE, ls + j + 1, e - j - 1);
                 j = e;
             }
         } else if (py && len - i > 6 && !strncmp(ls + i, "from .", 6)) {
@@ -72,7 +72,7 @@ static int code_refs(const char *t, size_t n, const unsigned char *cls, const ch
             while (e < len && (ls[e] == '.' || ls[e] == '_' || (ls[e] >= 'a' && ls[e] <= 'z') || (ls[e] >= 'A' && ls[e] <= 'Z') || (ls[e] >= '0' && ls[e] <= '9') || (unsigned char)ls[e] >= 0x80)) e++;
             size_t dots = 0;
             while (b + dots < e && ls[b + dots] == '.') dots++;
-            if (e > b + dots) k = put(out, cap, k, line, (uint32_t)b, YC_REF_PYMOD, ls + b, e - b);   /* (".": the form with a module) */
+            if (e > b + dots) k = put(out, cap, k, line, (uint32_t)b, YB_REF_PYMOD, ls + b, e - b);   /* (".": the form with a module) */
         }
     next:
         if (!nl) break;
@@ -91,7 +91,7 @@ static bool md_target_ok(const char *s, size_t n) {   /* relative: not a scheme,
     return true;
 }
 
-static int md_refs(const char *t, size_t n, yc_lint_ref *out, int cap) {
+static int md_refs(const char *t, size_t n, yb_lint_ref *out, int cap) {
     int k = 0;
     uint32_t line = 0;
     bool fence = false;
@@ -116,7 +116,7 @@ static int md_refs(const char *t, size_t n, yc_lint_ref *out, int cap) {
                 while (b < len && ls[b] == ' ') b++;
                 size_t e = b;
                 while (e < len && ls[e] != ' ') e++;
-                if (md_target_ok(ls + b, e - b)) k = put(out, cap, k, line, (uint32_t)b, YC_REF_LINK, ls + b, e - b);
+                if (md_target_ok(ls + b, e - b)) k = put(out, cap, k, line, (uint32_t)b, YB_REF_LINK, ls + b, e - b);
                 goto next;
             }
         }
@@ -133,12 +133,12 @@ static int md_refs(const char *t, size_t n, yc_lint_ref *out, int cap) {
             if (b < len && ls[b] == '<') {   /* <a path with spaces> */
                 e = b + 1;
                 while (e < len && ls[e] != '>') e++;
-                if (e < len && md_target_ok(ls + b + 1, e - b - 1)) k = put(out, cap, k, line, (uint32_t)b + 1, YC_REF_LINK, ls + b + 1, e - b - 1);
+                if (e < len && md_target_ok(ls + b + 1, e - b - 1)) k = put(out, cap, k, line, (uint32_t)b + 1, YB_REF_LINK, ls + b + 1, e - b - 1);
                 j = e;
                 continue;
             }
             while (e < len && ls[e] != ' ' && !(ls[e] == ')' && depth == 0)) { depth += (ls[e] == '(') - (ls[e] == ')'); e++; }
-            if (e > b && md_target_ok(ls + b, e - b)) k = put(out, cap, k, line, (uint32_t)b, YC_REF_LINK, ls + b, e - b);
+            if (e > b && md_target_ok(ls + b, e - b)) k = put(out, cap, k, line, (uint32_t)b, YB_REF_LINK, ls + b, e - b);
             j = e;
         }
     next:
@@ -148,14 +148,14 @@ static int md_refs(const char *t, size_t n, yc_lint_ref *out, int cap) {
     return k;
 }
 
-int yc_lint_refs(const char *text, size_t n, const yc_language *lang, yc_lint_ref *out, int cap) {
-    if (!text || !lang || !lang->id || n > YC_LINT_MAX_BYTES || cap <= 0) return 0;
+int yb_lint_refs(const char *text, size_t n, const yb_language *lang, yb_lint_ref *out, int cap) {
+    if (!text || !lang || !lang->id || n > YB_LINT_MAX_BYTES || cap <= 0) return 0;
     if (!strcmp(lang->id, "markdown")) return md_refs(text, n, out, cap);
     static const char *const CODE[] = { "c", "cpp", "objc", "javascript", "typescript", "python", NULL };
     bool code = false;
     for (int i = 0; CODE[i]; i++) code |= !strcmp(CODE[i], lang->id);
     if (!code) return 0;
-    unsigned char *cls = yc_lint_classes(text, n, lang);
+    unsigned char *cls = yb_lint_classes(text, n, lang);
     int k = code_refs(text, n, cls, lang->id, out, cap);
     free(cls);
     return k;
@@ -283,7 +283,7 @@ static bool anchor_in(const anchor_list *a, const char *anchor, size_t n) {
     return anchor_find(a, anchor, n) != -1;
 }
 
-bool yc_md_has_anchor(const char *text, size_t n, const char *anchor) {
+bool yb_md_has_anchor(const char *text, size_t n, const char *anchor) {
     anchor_list a = { 0 };
     anchors_of(text, n, &a);
     bool in = anchor_in(&a, anchor, strlen(anchor));
@@ -293,7 +293,7 @@ bool yc_md_has_anchor(const char *text, size_t n, const char *anchor) {
     return in;
 }
 
-int yc_md_anchor_line(const char *text, size_t n, const char *anchor) {
+int yb_md_anchor_line(const char *text, size_t n, const char *anchor) {
     anchor_list a = { 0 };
     anchors_of(text, n, &a);
     int i = anchor_find(&a, anchor, strlen(anchor));
@@ -305,9 +305,9 @@ int yc_md_anchor_line(const char *text, size_t n, const char *anchor) {
 }
 
 /* the rule within one Markdown file: [x](#anchor) with no such heading here (warning) */
-void yc_lint_md_anchors(const char *text, size_t n, const yc_language *lang, yc_lint_sink *s) {
+void yb_lint_md_anchors(const char *text, size_t n, const yb_language *lang, yb_lint_sink *s) {
     if (!lang || !lang->id || strcmp(lang->id, "markdown")) return;
-    yc_lint_ref *refs = malloc(sizeof *refs * 256);
+    yb_lint_ref *refs = malloc(sizeof *refs * 256);
     if (!refs) abort();
     int k = md_refs(text, n, refs, 256);   /* (relative targets; "#x" alone among them) */
     anchor_list a = { 0 };
@@ -316,7 +316,7 @@ void yc_lint_md_anchors(const char *text, size_t n, const yc_language *lang, yc_
         if (refs[i].target[0] != '#' || !refs[i].target[1]) continue;
         if (!built) { anchors_of(text, n, &a); built = true; }
         if (!anchor_in(&a, refs[i].target + 1, strlen(refs[i].target + 1)))
-            yc_lint_add(s, refs[i].line, refs[i].col, refs[i].len, YC_PROB_WARNING, YC_RULE_MISSING_ANCHOR, refs[i].target, strlen(refs[i].target));
+            yb_lint_add(s, refs[i].line, refs[i].col, refs[i].len, YB_PROB_WARNING, YB_RULE_MISSING_ANCHOR, refs[i].target, strlen(refs[i].target));
     }
     free(a.text);
     free(a.off);

@@ -32,9 +32,9 @@ static bool loaded;
 static struct { char id[17], name[128]; char *text; } plats[YC_PLATFORMS];
 static int nplats;
 
-static char *envs_path(void) { char *d = yc_data_dir(); char *p = yc_printf("%s/remote/environments.json", d); free(d); return p; }
+static char *envs_path(void) { char *d = yb_data_dir(); char *p = yb_printf("%s/remote/environments.json", d); free(d); return p; }
 
-static void field(char *out, size_t cap, const char *v) { yc_snprintf(out, cap, "%s", v ? v : ""); }
+static void field(char *out, size_t cap, const char *v) { yb_snprintf(out, cap, "%s", v ? v : ""); }
 
 static void plats_load(void);
 
@@ -43,7 +43,7 @@ static void load(void) {
     loaded = true;
     char *path = envs_path();
     size_t n = 0;
-    char *text = yc_fs_read(path, ENVS_FILE_MAX, &n);
+    char *text = yb_fs_read(path, ENVS_FILE_MAX, &n);
     free(path);
     yyjson_doc *d = text ? yyjson_read(text, n, 0) : NULL;
     free(text);
@@ -67,21 +67,21 @@ static void load(void) {
 }
 
 static void plats_load(void) {
-    char *d = yc_data_dir(), *dir = yc_printf("%s/remote/platforms", d);
+    char *d = yb_data_dir(), *dir = yb_printf("%s/remote/platforms", d);
     uv_fs_t req;
     if (uv_fs_scandir(NULL, &req, dir, 0, NULL) >= 0) {
         uv_dirent_t e;
         while (uv_fs_scandir_next(&req, &e) != UV_EOF && nplats < YC_PLATFORMS) {
-            char *path = yc_printf("%s/%s", dir, e.name);
+            char *path = yb_printf("%s/%s", dir, e.name);
             size_t n = 0;
-            char *text = yc_fs_read(path, YC_PLATFORM_MAX, &n);
+            char *text = yb_fs_read(path, YC_PLATFORM_MAX, &n);
             free(path);
             yc_platform p;
             const char *why = NULL;
             if (text && yc_platform_parse(text, n, &p, &why)) {
-                yc_snprintf(plats[nplats].id, sizeof plats[nplats].id, "%s", p.id);
-                yc_snprintf(plats[nplats].name, sizeof plats[nplats].name, "%s", p.name);
-                plats[nplats++].text = yc_strndup(text, n);
+                yb_snprintf(plats[nplats].id, sizeof plats[nplats].id, "%s", p.id);
+                yb_snprintf(plats[nplats].name, sizeof plats[nplats].name, "%s", p.name);
+                plats[nplats++].text = yb_strndup(text, n);
                 yc_platform_free(&p);
             }
             free(text);
@@ -103,7 +103,7 @@ static char *plats_json(void) {
     }
     char *json = yyjson_mut_write(d, 0, NULL);
     yyjson_mut_doc_free(d);
-    char *out = yc_strdup(json ? json : "[]");
+    char *out = yb_strdup(json ? json : "[]");
     free(json);
     return out;
 }
@@ -126,7 +126,7 @@ static char *to_json(void) {
     }
     char *json = yyjson_mut_write(d, YYJSON_WRITE_PRETTY, NULL);
     yyjson_mut_doc_free(d);
-    char *out = yc_strdup(json ? json : "[]");
+    char *out = yb_strdup(json ? json : "[]");
     free(json);
     return out;
 }
@@ -136,10 +136,10 @@ typedef struct { char *text; char *gone; } save_job;   /* gone: a removed enviro
 
 static void save_work(void *u) {
     save_job *j = u;
-    char *d = yc_data_dir(), *dir = yc_printf("%s/remote", d), *path = envs_path();
-    yc_fs_mkdirs(dir, YC_FS_PRIVATE, NULL);
-    if (!yc_fs_write_atomic(path, j->text, strlen(j->text), YC_FS_FILE_PRIVATE, NULL)) fprintf(stderr, "ycode core: %s not written\n", path);
-    if (j->gone) yc_fs_rmtree(j->gone, 8, NULL);
+    char *d = yb_data_dir(), *dir = yb_printf("%s/remote", d), *path = envs_path();
+    yb_fs_mkdirs(dir, YB_FS_PRIVATE, NULL);
+    if (!yb_fs_write_atomic(path, j->text, strlen(j->text), YB_FS_FILE_PRIVATE, NULL)) fprintf(stderr, "ycode core: %s not written\n", path);
+    if (j->gone) yb_fs_rmtree(j->gone, 8, NULL);
     free(d); free(dir); free(path);
 }
 static void save_after(void *u, bool ran) { (void)ran; save_job *j = u; free(j->text); free(j->gone); free(j); }
@@ -148,25 +148,25 @@ static void saved(const char *gone_id) {
     save_job *j = calloc(1, sizeof *j);
     if (!j) abort();
     j->text = to_json();
-    if (gone_id) { char *d = yc_data_dir(); j->gone = yc_printf("%s/remote/%s", d, gone_id); free(d); }
-    yc_task_opts o = { .lane = YC_LANE_IO, .prio = YC_PRIO_VISIBLE, .flags = YC_TASK_KEEP, .serial = "envs" };
-    yc_sched(&o, save_work, save_after, j);
+    if (gone_id) { char *d = yb_data_dir(); j->gone = yb_printf("%s/remote/%s", d, gone_id); free(d); }
+    yb_task_opts o = { .lane = YC_LANE_IO, .prio = YC_PRIO_VISIBLE, .flags = YB_TASK_KEEP, .serial = "envs" };
+    yb_sched(&o, save_work, save_after, j);
     yc_envs_emit();
 }
 
 typedef struct { char id[17]; char *text; } plat_job;
 static void plat_work(void *u) {
     plat_job *j = u;
-    char *d = yc_data_dir(), *dir = yc_printf("%s/remote/platforms", d), *path = yc_printf("%s/%s.json", dir, j->id);
-    yc_fs_mkdirs(dir, YC_FS_PRIVATE, NULL);
-    yc_fs_write_atomic(path, j->text, strlen(j->text), YC_FS_FILE_PRIVATE, NULL);
+    char *d = yb_data_dir(), *dir = yb_printf("%s/remote/platforms", d), *path = yb_printf("%s/%s.json", dir, j->id);
+    yb_fs_mkdirs(dir, YB_FS_PRIVATE, NULL);
+    yb_fs_write_atomic(path, j->text, strlen(j->text), YB_FS_FILE_PRIVATE, NULL);
     free(d); free(dir); free(path);
 }
 static void plat_after(void *u, bool ran) { (void)ran; plat_job *j = u; free(j->text); free(j); }
 static void plat_gone_work(void *u) {   /* a platform forgotten: its file */
     plat_job *j = u;
-    char *d = yc_data_dir(), *path = yc_printf("%s/remote/platforms/%s.json", d, j->id);
-    yc_fs_remove(path, NULL);
+    char *d = yb_data_dir(), *path = yb_printf("%s/remote/platforms/%s.json", d, j->id);
+    yb_fs_remove(path, NULL);
     free(d); free(path);
 }
 
@@ -189,30 +189,30 @@ static env *find(const char *id) {
 static void new_id(char *out, size_t cap) {
     unsigned char r[6];
     if (uv_random(NULL, NULL, r, sizeof r, 0, NULL) != 0) memset(r, 7, sizeof r);
-    yc_snprintf(out, cap, "e%02x%02x%02x%02x%02x%02x", r[0], r[1], r[2], r[3], r[4], r[5]);
+    yb_snprintf(out, cap, "e%02x%02x%02x%02x%02x%02x", r[0], r[1], r[2], r[3], r[4], r[5]);
 }
 
 /* ---- the display cache (remote/<id>/cache.bin, 0600): written and read on the IO lane ---- */
 typedef struct { char id[24]; char *blob; size_t n; uint32_t client; } cache_job;
-static char *cache_path(const char *id) { char *d = yc_data_dir(); char *p = yc_printf("%s/remote/%s/cache.bin", d, id); free(d); return p; }
+static char *cache_path(const char *id) { char *d = yb_data_dir(); char *p = yb_printf("%s/remote/%s/cache.bin", d, id); free(d); return p; }
 static void cache_put_work(void *u) {
     cache_job *j = u;
-    char *path = cache_path(j->id), *d = yc_data_dir(), *dir = yc_printf("%s/remote/%s", d, j->id);
-    if (j->n) { yc_fs_mkdirs(dir, YC_FS_PRIVATE, NULL); yc_fs_write_atomic(path, j->blob, j->n, YC_FS_FILE_PRIVATE, NULL); }
-    else yc_fs_remove(path, NULL);
+    char *path = cache_path(j->id), *d = yb_data_dir(), *dir = yb_printf("%s/remote/%s", d, j->id);
+    if (j->n) { yb_fs_mkdirs(dir, YB_FS_PRIVATE, NULL); yb_fs_write_atomic(path, j->blob, j->n, YB_FS_FILE_PRIVATE, NULL); }
+    else yb_fs_remove(path, NULL);
     free(path); free(d); free(dir);
 }
 static void cache_get_work(void *u) {
     cache_job *j = u;
     char *path = cache_path(j->id);
-    j->blob = yc_fs_read(path, YC_ENV_CACHE_MAX, &j->n);
+    j->blob = yb_fs_read(path, YC_ENV_CACHE_MAX, &j->n);
     free(path);
 }
 static void cache_done(void *u, bool ran) { cache_job *j = u; (void)ran; free(j->blob); free(j); }
 static void cache_get_done(void *u, bool ran) {
     cache_job *j = u;
     yc_msg *m = yc_msg_new(EV_ENV_CACHE);
-    m->s1 = yc_strdup(j->id);
+    m->s1 = yb_strdup(j->id);
     if (ran && j->blob) { m->blob = j->blob; m->nblob = j->n; j->blob = NULL; }
     m->to = yc_client_bit(j->client);
     yc_emit(m);
@@ -225,17 +225,17 @@ void yc_envs_cache(int op, const char *id, char *blob, size_t n) {
     if (!id || !find(id)) { free(blob); return; }
     cache_job *j = calloc(1, sizeof *j);
     if (!j) abort();
-    yc_snprintf(j->id, sizeof j->id, "%s", id);
-    yc_task_opts o = { .lane = YC_LANE_IO, .prio = YC_PRIO_VISIBLE, .flags = YC_TASK_KEEP, .serial = "envcache" };
+    yb_snprintf(j->id, sizeof j->id, "%s", id);
+    yb_task_opts o = { .lane = YC_LANE_IO, .prio = YC_PRIO_VISIBLE, .flags = YB_TASK_KEEP, .serial = "envcache" };
     if (op == YC_ENV_CACHE) {
         j->blob = n <= YC_ENV_CACHE_MAX ? blob : NULL;
         j->n = j->blob ? n : 0;
         if (!j->blob) free(blob);
-        yc_sched(&o, cache_put_work, cache_done, j);
+        yb_sched(&o, cache_put_work, cache_done, j);
     } else {
         free(blob);
         j->client = yc_requester_now();
-        yc_sched(&o, cache_get_work, cache_get_done, j);
+        yb_sched(&o, cache_get_work, cache_get_done, j);
     }
 }
 
@@ -245,13 +245,13 @@ void yc_envs_cache(int op, const char *id, char *blob, size_t n) {
 typedef struct { char id[40]; char *folder, *file, *text; size_t n; uint32_t hash; uint32_t client; bool remove; } backup_job;
 
 static uint64_t fnv_str(uint64_t h, const char *s) { for (; *s; s++) h = (h ^ (uint8_t)*s) * 1099511628211ull; return h; }
-static char *backups_dir(const char *id) { char *d = yc_data_dir(); char *p = yc_printf("%s/remote/%s/backups", d, id); free(d); return p; }
+static char *backups_dir(const char *id) { char *d = yb_data_dir(); char *p = yb_printf("%s/remote/%s/backups", d, id); free(d); return p; }
 
 static void backup_put_work(void *u) {
     backup_job *j = u;
     char *dir = backups_dir(j->id);
-    char *path = yc_printf("%s/%016llx.txt", dir, (unsigned long long)fnv_str(fnv_str(fnv_str(1469598103934665603ull, j->folder), "\t"), j->file));
-    if (j->remove) yc_fs_remove(path, NULL);
+    char *path = yb_printf("%s/%016llx.txt", dir, (unsigned long long)fnv_str(fnv_str(fnv_str(1469598103934665603ull, j->folder), "\t"), j->file));
+    if (j->remove) yb_fs_remove(path, NULL);
     else {
         uv_fs_t req;
         int have = 0;
@@ -261,10 +261,10 @@ static void backup_put_work(void *u) {
         if (!there) uv_fs_req_cleanup(&req);
         if (there || have < YC_ENV_BACKUPS) {
             char head[16];
-            yc_snprintf(head, sizeof head, "\t%08x\n", (unsigned)j->hash);
-            yc_fs_part parts[] = { { j->folder, strlen(j->folder) }, { "\t", 1 }, { j->file, strlen(j->file) }, { head, strlen(head) }, { j->text ? j->text : "", j->n } };
-            yc_fs_mkdirs(dir, YC_FS_PRIVATE, NULL);
-            yc_fs_write_atomic_parts(path, parts, 5, YC_FS_FILE_PRIVATE, NULL);
+            yb_snprintf(head, sizeof head, "\t%08x\n", (unsigned)j->hash);
+            yb_fs_part parts[] = { { j->folder, strlen(j->folder) }, { "\t", 1 }, { j->file, strlen(j->file) }, { head, strlen(head) }, { j->text ? j->text : "", j->n } };
+            yb_fs_mkdirs(dir, YB_FS_PRIVATE, NULL);
+            yb_fs_write_atomic_parts(path, parts, 5, YB_FS_FILE_PRIVATE, NULL);
         }
     }
     free(path); free(dir);
@@ -283,17 +283,17 @@ static void backups_get_work(void *u) {
         uv_dirent_t e;
         while (uv_fs_scandir_next(&req, &e) != UV_EOF && seen < YC_ENV_BACKUPS) {
             if (e.type != UV_DIRENT_FILE || !strstr(e.name, ".txt")) continue;
-            char *path = yc_printf("%s/%s", dir, e.name);
+            char *path = yb_printf("%s/%s", dir, e.name);
             size_t n = 0;
-            char *text = yc_fs_read(path, (16u << 20) + 8192, &n);
+            char *text = yb_fs_read(path, (16u << 20) + 8192, &n);
             free(path);
             char *t1 = text ? memchr(text, '\t', n) : NULL, *t2 = t1 ? memchr(t1 + 1, '\t', n - (size_t)(t1 + 1 - text)) : NULL;
             char *nl = t2 ? memchr(t2 + 1, '\n', n - (size_t)(t2 + 1 - text)) : NULL;
             if (!nl || nl - t2 != 9) { free(text); continue; }
             yc_msg *m = yc_msg_new(EV_ENV_BACKUP);
-            m->s1 = yc_strdup(j->id);
-            m->s2 = yc_strndup(text, (size_t)(t1 - text));
-            m->s3 = yc_strndup(t1 + 1, (size_t)(t2 - t1 - 1));
+            m->s1 = yb_strdup(j->id);
+            m->s2 = yb_strndup(text, (size_t)(t1 - text));
+            m->s3 = yb_strndup(t1 + 1, (size_t)(t2 - t1 - 1));
             m->i1 = (int64_t)strtoul(t2 + 1, NULL, 16);
             size_t at = (size_t)(nl + 1 - text);
             m->nblob = n - at;
@@ -323,27 +323,27 @@ static void backups_get_done(void *u, bool ran) {
 
 void yc_envs_backup(int op, const char *id, const char *folder, const char *file, char *text, size_t n, uint32_t hash, bool remove) {
     load();
-    yc_task_opts o = { .lane = YC_LANE_IO, .prio = YC_PRIO_VISIBLE, .flags = YC_TASK_KEEP, .serial = "envbackup" };
+    yb_task_opts o = { .lane = YC_LANE_IO, .prio = YC_PRIO_VISIBLE, .flags = YB_TASK_KEEP, .serial = "envbackup" };
     if (!id || !find(id) || (op == YC_ENV_BACKUP && (!folder || !file || !*file))) { free(text); return; }
     if (op == YC_ENV_BACKUPS_GET) {
         free(text);
         backups_get_job *g = calloc(1, sizeof *g);
         if (!g) abort();
-        yc_snprintf(g->id, sizeof g->id, "%s", id);
+        yb_snprintf(g->id, sizeof g->id, "%s", id);
         g->client = yc_requester_now();
-        yc_sched(&o, backups_get_work, backups_get_done, g);
+        yb_sched(&o, backups_get_work, backups_get_done, g);
         return;
     }
     backup_job *j = calloc(1, sizeof *j);
     if (!j) abort();
-    yc_snprintf(j->id, sizeof j->id, "%s", id);
-    j->folder = yc_strdup(folder);
-    j->file = yc_strdup(file);
+    yb_snprintf(j->id, sizeof j->id, "%s", id);
+    j->folder = yb_strdup(folder);
+    j->file = yb_strdup(file);
     j->text = text;
     j->n = n;
     j->hash = hash;
     j->remove = remove;
-    yc_sched(&o, backup_put_work, backup_put_done, j);
+    yb_sched(&o, backup_put_work, backup_put_done, j);
 }
 
 void yc_envs_command(int op, const char *s1, const char *s2, const char *s3) {
@@ -375,11 +375,11 @@ void yc_envs_command(int op, const char *s1, const char *s2, const char *s3) {
         env *e = find(s1);
         if (!e) return;
         char id[24];
-        yc_snprintf(id, sizeof id, "%s", e->id);
+        yb_snprintf(id, sizeof id, "%s", e->id);
         int k = (int)(e - envs);
         memmove(&envs[k], &envs[k + 1], sizeof(env) * (size_t)(nenvs - k - 1));
         nenvs--;
-        char *key = yc_printf("env:%s", id);
+        char *key = yb_printf("env:%s", id);
         yc_store_put_ui(key, NULL);   /* its window's state, and (on the IO lane) its folder: its display cache */
         free(key);
         saved(id);
@@ -392,38 +392,38 @@ void yc_envs_command(int op, const char *s1, const char *s2, const char *s3) {
         if (k == nplats && nplats == YC_PLATFORMS) { free(plats[0].text); memmove(&plats[0], &plats[1], sizeof plats[0] * (YC_PLATFORMS - 1)); nplats--; k = nplats; }
         if (k == nplats) nplats++;
         else free(plats[k].text);
-        yc_snprintf(plats[k].id, sizeof plats[k].id, "%s", p.id);
-        yc_snprintf(plats[k].name, sizeof plats[k].name, "%s", p.name);
-        plats[k].text = yc_strdup(s1);
+        yb_snprintf(plats[k].id, sizeof plats[k].id, "%s", p.id);
+        yb_snprintf(plats[k].name, sizeof plats[k].name, "%s", p.name);
+        plats[k].text = yb_strdup(s1);
         yc_platform_free(&p);
         plat_job *j = calloc(1, sizeof *j);
         if (!j) abort();
-        yc_snprintf(j->id, sizeof j->id, "%s", plats[k].id);
-        j->text = yc_strdup(s1);
-        yc_task_opts o = { .lane = YC_LANE_IO, .prio = YC_PRIO_VISIBLE, .flags = YC_TASK_KEEP, .serial = "envs" };
-        yc_sched(&o, plat_work, plat_after, j);
+        yb_snprintf(j->id, sizeof j->id, "%s", plats[k].id);
+        j->text = yb_strdup(s1);
+        yb_task_opts o = { .lane = YC_LANE_IO, .prio = YC_PRIO_VISIBLE, .flags = YB_TASK_KEEP, .serial = "envs" };
+        yb_sched(&o, plat_work, plat_after, j);
         yc_envs_emit();
     } else if (op == YC_ENV_PLATFORM_DELETE && s1) {
         int k = 0;
         while (k < nplats && strcmp(plats[k].id, s1)) k++;
         if (k == nplats) return;
         char pre[24];
-        yc_snprintf(pre, sizeof pre, "npf:%s:", plats[k].id);
+        yb_snprintf(pre, sizeof pre, "npf:%s:", plats[k].id);
         for (int i = 0; i < nenvs; i++) if (!strncmp(envs[i].route, pre, strlen(pre))) { yc_toast(YC_T("core-platform-in-use"), 2); return; }
         plat_job *j = calloc(1, sizeof *j);
         if (!j) abort();
-        yc_snprintf(j->id, sizeof j->id, "%s", plats[k].id);
+        yb_snprintf(j->id, sizeof j->id, "%s", plats[k].id);
         free(plats[k].text);
         memmove(&plats[k], &plats[k + 1], sizeof plats[0] * (size_t)(nplats - k - 1));
         nplats--;
-        yc_task_opts o = { .lane = YC_LANE_IO, .prio = YC_PRIO_VISIBLE, .flags = YC_TASK_KEEP, .serial = "envs" };
-        yc_sched(&o, plat_gone_work, plat_after, j);
+        yb_task_opts o = { .lane = YC_LANE_IO, .prio = YC_PRIO_VISIBLE, .flags = YB_TASK_KEEP, .serial = "envs" };
+        yb_sched(&o, plat_gone_work, plat_after, j);
         yc_envs_emit();
     } else if (op == YC_ENV_SEEN && s1) {
         env *e = find(s1);
         if (!e) return;
         if (!e->machine[0] && s2) field(e->machine, sizeof e->machine, s2);
-        e->last_at = (int64_t)yc_now();
+        e->last_at = (int64_t)yb_now();
         field(e->last_route, sizeof e->last_route, s3);
         saved(NULL);
     }
@@ -432,9 +432,9 @@ void yc_envs_command(int op, const char *s1, const char *s2, const char *s3) {
 /* CMD_UI_STATE_GET: an environment's window state, to the client that asked */
 void yc_envs_ui_state(const char *id) {
     yc_msg *u = yc_msg_new(EV_UI_STATE);
-    char *key = yc_printf("env:%s", id ? id : "");
+    char *key = yb_printf("env:%s", id ? id : "");
     u->s1 = id && find(id) ? yc_store_get_ui(key) : NULL;
-    u->s2 = yc_strdup(id ? id : "");
+    u->s2 = yb_strdup(id ? id : "");
     free(key);
     yc_emit(u);
 }

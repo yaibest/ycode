@@ -87,7 +87,7 @@ agent 的回复每一段（一条 `IT_TEXT`）下面，复制按钮后面加一�
 | 同时跑 | 2 个（`TEXTJOB_RUNNING`） | 排队 |
 | 排队 | 16 个（`TEXTJOB_QUEUE`） | 拒绝，提示“翻译排队已满” |
 | 截止时间 | 120 s | 杀掉进程组，报超时 |
-| 原文 | 32 KB（`TRANSLATE_INPUT`） | 在字符边界（`yc_utf8_cut`）截断；译文末尾标明“原文过长，只译了前面一部分” |
+| 原文 | 32 KB（`TRANSLATE_INPUT`） | 在字符边界（`yb_utf8_cut`）截断；译文末尾标明“原文过长，只译了前面一部分” |
 | 输出 | 128 KB（`TRANSLATE_OUTPUT`） | 停止读取，结束进程，译文标明被截断 |
 | 一行 JSON | 1 MB | 这一行丢掉，记日志 |
 

@@ -5,7 +5,7 @@
  * text/rx.c (the patterns as written for Rust's regex crate); columns in
  * bytes; the patterns compile once, on the UI thread. */
 #include "syntax/symbols.h"
-#include "base/util.h"   /* yc_snprintf */
+#include "base/util.h"   /* yb_snprintf */
 #include "text/rx.h"
 #include <stdbool.h>
 #include <stdio.h>
@@ -71,19 +71,19 @@ static const char *const PATTERNS[P_COUNT] = {
     [P_SQL_CREATE] = "(?i)^\\s*create\\s+(?:or\\s+replace\\s+)?(?:temp(?:orary)?\\s+)?(?P<kw>table|view|function|procedure|index|trigger|type|schema|sequence)\\s+(?:if\\s+not\\s+exists\\s+)?(?P<name>[\\w.\"`\\[\\]]+)",
 };
 
-static yc_rx *RX[P_COUNT];
+static yb_rx *RX[P_COUNT];
 
 static void compile_once(void) {
     static bool done;
     if (done) return;
     done = true;
-    for (int i = 0; i < P_COUNT; i++) RX[i] = yc_rx_new(PATTERNS[i]);
+    for (int i = 0; i < P_COUNT; i++) RX[i] = yb_rx_new(PATTERNS[i]);
 }
 
 /* ---- matching ---- */
 
 typedef struct {
-    yc_rx_match m;
+    yb_rx_match m;
     const char *s;
     int p;
 } caps;
@@ -92,11 +92,11 @@ static bool cap(int p, const char *s, size_t n, caps *c) {
     if (!RX[p]) return false;
     c->s = s;
     c->p = p;
-    return yc_rx_find(RX[p], s, n, 0, &c->m);
+    return yb_rx_find(RX[p], s, n, 0, &c->m);
 }
 
 static bool group(const caps *c, const char *name, size_t *at, size_t *len) {
-    int g = yc_rx_group(RX[c->p], name);
+    int g = yb_rx_group(RX[c->p], name);
     if (g < 0 || c->m.start[g] < 0) return false;
     *at = (size_t)c->m.start[g];
     *len = (size_t)(c->m.end[g] - c->m.start[g]);
@@ -156,12 +156,12 @@ static void first_token(const char *s, size_t n, size_t *at, size_t *len) {
 typedef struct {
     bool ok;
     char *name;
-    yc_symbol_kind kind;
+    yb_symbol_kind kind;
     int col, level;
     char *container;
 } rec;
 
-static rec found(const caps *c, yc_symbol_kind kind, int level) {
+static rec found(const caps *c, yb_symbol_kind kind, int level) {
     rec r = { 0 };
     size_t at, len;
     if (!group(c, "name", &at, &len)) return r;
@@ -175,7 +175,7 @@ static rec found(const caps *c, yc_symbol_kind kind, int level) {
     return r;
 }
 
-static bool is_c_family(const yc_language *l) {
+static bool is_c_family(const yb_language *l) {
     return !strcmp(l->id, "c") || !strcmp(l->id, "cpp") || !strcmp(l->id, "objective-c") || !strcmp(l->id, "objective-cpp");
 }
 
@@ -217,7 +217,7 @@ static bool long_bracket_left_open(const char *s, size_t n, const char *comment,
                     at = e + k;
                     continue;
                 }
-                yc_snprintf(out, cap, "%s", close);
+                yb_snprintf(out, cap, "%s", close);
                 return true;
             }
         }
@@ -227,7 +227,7 @@ static bool long_bracket_left_open(const char *s, size_t n, const char *comment,
     return false;
 }
 
-static bool skip_line(skip_state *st, const char *s, size_t n, const yc_language *l) {
+static bool skip_line(skip_state *st, const char *s, size_t n, const yb_language *l) {
     size_t lead = 0;
     while (lead < n && is_space(s[lead])) lead++;
     const char *t = s + lead;
@@ -240,7 +240,7 @@ static bool skip_line(skip_state *st, const char *s, size_t n, const yc_language
         if (contains(s, n, st->block_comment)) st->block_comment = NULL;
         return true;
     }
-    for (const yc_comment_pair *b = l->block_comments; b && b->open; b++)
+    for (const yb_comment_pair *b = l->block_comments; b && b->open; b++)
         if (starts(t, tn, b->open)) {
             size_t k = strlen(b->open);
             st->block_comment = contains(t + k, tn - k, b->close) ? NULL : b->close;
@@ -292,8 +292,8 @@ static rec recognize_c(const char *s, size_t n, const c_context *c) {
     rec none = { 0 };
     if (!n || is_space(s[0])) return none;
     caps k;
-    if (cap(P_C_TYPEDEF_POINTER, s, n, &k) || cap(P_C_TYPEDEF, s, n, &k)) return found(&k, YC_SYM_TYPE, 0);
-    if (cap(P_C_CLOSE, s, n, &k)) return found(&k, c->typedef_block ? YC_SYM_TYPE : YC_SYM_VARIABLE, 0);
+    if (cap(P_C_TYPEDEF_POINTER, s, n, &k) || cap(P_C_TYPEDEF, s, n, &k)) return found(&k, YB_SYM_TYPE, 0);
+    if (cap(P_C_CLOSE, s, n, &k)) return found(&k, c->typedef_block ? YB_SYM_TYPE : YB_SYM_VARIABLE, 0);
     size_t fw = first_word(s, n);
     if (in_list(s, fw, C_STATEMENTS)) return none;
     /* attributes as blanks of their length: columns stay */
@@ -301,8 +301,8 @@ static rec recognize_c(const char *s, size_t n, const c_context *c) {
     memcpy(plain, s, n);
     plain[n] = 0;
     bool changed = false;
-    yc_rx_match m;
-    for (size_t from = 0; RX[P_C_ATTRIBUTE] && from <= n && yc_rx_find(RX[P_C_ATTRIBUTE], plain, n, from, &m);) {
+    yb_rx_match m;
+    for (size_t from = 0; RX[P_C_ATTRIBUTE] && from <= n && yb_rx_find(RX[P_C_ATTRIBUTE], plain, n, from, &m);) {
         memset(plain + m.start[0], ' ', (size_t)(m.end[0] - m.start[0]));
         changed = changed || m.end[0] > m.start[0];
         from = m.end[0] > m.start[0] ? (size_t)m.end[0] : (size_t)m.end[0] + 1;
@@ -313,7 +313,7 @@ static rec recognize_c(const char *s, size_t n, const c_context *c) {
         caps f;
         size_t at, len;
         if (cap(P_C_FUNCTION, plain + skipped, n - skipped, &f) && group(&f, "name", &at, &len) && !in_list(plain + skipped + at, len, NOT_NAMES)) {
-            rec r = found(&f, YC_SYM_FUNCTION, 0);
+            rec r = found(&f, YB_SYM_FUNCTION, 0);
             r.col += (int)skipped;
             free(plain);
             return r;
@@ -326,7 +326,7 @@ static rec recognize_c(const char *s, size_t n, const c_context *c) {
         caps tline;
         first_token(c->previous, pn, &ta, &tl);
         if (cap(P_C_TYPE_LINE, c->previous, pn, &tline) && !is_space(c->previous[0]) && !in_list(c->previous + ta, tl, C_STATEMENTS))
-            return found(&k, YC_SYM_FUNCTION, 0);
+            return found(&k, YB_SYM_FUNCTION, 0);
     }
     if (cap(P_C_GLOBAL, s, n, &k) && group(&k, "head", &at, &len)) {
         const char *head = s + at;
@@ -337,7 +337,7 @@ static rec recognize_c(const char *s, size_t n, const c_context *c) {
         bool multiply = one_word && len >= 3 && !memcmp(s + at + len - 3, " * ", 3);   /* a * b: a product */
         bool forward = (hl == 6 && !memcmp(head, "struct", 6)) || (hl == 4 && !memcmp(head, "enum", 4)) || (hl == 5 && !memcmp(head, "union", 5)) ||
                        (hl == 5 && !memcmp(head, "class", 5));
-        if (!multiply && !forward) return found(&k, YC_SYM_VARIABLE, 0);
+        if (!multiply && !forward) return found(&k, YB_SYM_VARIABLE, 0);
     }
     return none;
 }
@@ -421,12 +421,12 @@ static rec recognize_c_member(const doc *d, size_t after, const char *s, size_t 
         body = signature_scan(&g, ls, ln);
     }
     if (body != 1) return none;
-    rec r = found(&k, YC_SYM_FUNCTION, indent);
+    rec r = found(&k, YB_SYM_FUNCTION, indent);
     return r;
 }
 
 /* struct, enum or union followed by a name that is a use of the type, not its definition */
-static bool c_type_use(const caps *k, const char *s, size_t n, const yc_language *l) {
+static bool c_type_use(const caps *k, const char *s, size_t n, const yb_language *l) {
     if (!is_c_family(l) || !(group_is(k, "kw", "struct") || group_is(k, "kw", "enum") || group_is(k, "kw", "union"))) return false;
     size_t at, len;
     if (!group(k, "name", &at, &len)) return false;
@@ -437,7 +437,7 @@ static bool c_type_use(const caps *k, const char *s, size_t n, const yc_language
 
 /* ---- one line ---- */
 
-static rec recognize(const char *s, size_t n, const yc_language *l) {
+static rec recognize(const char *s, size_t n, const yb_language *l) {
     rec none = { 0 };
     int indent = indent_width(s, n);
     caps k;
@@ -446,12 +446,12 @@ static rec recognize(const char *s, size_t n, const yc_language *l) {
         if (!cap(P_HEADING, s, n, &k)) return none;
         size_t at, len;
         group(&k, "hashes", &at, &len);
-        rec r = found(&k, YC_SYM_HEADING, (int)len);
+        rec r = found(&k, YB_SYM_HEADING, (int)len);
         if (r.ok && !r.name[0]) { free(r.name); return none; }
         return r;
     }
-    if (!strcmp(id, "toml") || !strcmp(id, "ini") || !strcmp(id, "properties")) return cap(P_SECTION, s, n, &k) ? found(&k, YC_SYM_SECTION, indent) : none;
-    if (!strcmp(id, "yaml")) return cap(P_YAML_KEY, s, n, &k) ? found(&k, YC_SYM_SECTION, indent) : none;
+    if (!strcmp(id, "toml") || !strcmp(id, "ini") || !strcmp(id, "properties")) return cap(P_SECTION, s, n, &k) ? found(&k, YB_SYM_SECTION, indent) : none;
+    if (!strcmp(id, "yaml")) return cap(P_YAML_KEY, s, n, &k) ? found(&k, YB_SYM_SECTION, indent) : none;
     if (!strcmp(id, "sql")) {
         if (!cap(P_SQL_CREATE, s, n, &k)) return none;
         size_t at, len;
@@ -459,18 +459,18 @@ static rec recognize(const char *s, size_t n, const yc_language *l) {
         char kw[16] = "";
         for (size_t i = 0; i < len && i < 15; i++) kw[i] = (char)(s[at + i] | 0x20);
         bool fn = !strcmp(kw, "function") || !strcmp(kw, "procedure") || !strcmp(kw, "trigger");
-        return found(&k, fn ? YC_SYM_FUNCTION : YC_SYM_TYPE, indent);
+        return found(&k, fn ? YB_SYM_FUNCTION : YB_SYM_TYPE, indent);
     }
     if (!strcmp(id, "makefile")) {
         size_t at, len;
-        if (cap(P_MAKE_TARGET, s, n, &k) && group(&k, "name", &at, &len) && s[at] != '.') return found(&k, YC_SYM_FUNCTION, indent);
+        if (cap(P_MAKE_TARGET, s, n, &k) && group(&k, "name", &at, &len) && s[at] != '.') return found(&k, YB_SYM_FUNCTION, indent);
         return none;
     }
     if (!strcmp(id, "shell") || !strcmp(id, "fish")) {
         if (!cap(P_SHELL_FUNCTION, s, n, &k)) return none;
         size_t at, len;
         if (!group(&k, "name", &at, &len) && !group(&k, "bare", &at, &len)) return none;
-        rec r = { true, malloc(len + 1), YC_SYM_FUNCTION, (int)at, indent, NULL };
+        rec r = { true, malloc(len + 1), YB_SYM_FUNCTION, (int)at, indent, NULL };
         memcpy(r.name, s + at, len);
         r.name[len] = 0;
         return r;
@@ -478,7 +478,7 @@ static rec recognize(const char *s, size_t n, const yc_language *l) {
     static const char *const NONE[] = { "text", "json", "html", "xml", "svg", "css", "scss", "sass", "less", "wxss", "dockerfile", "dotenv", "ignore", NULL };
     if (in_list(id, strlen(id), NONE)) return none;
     if (!strcmp(id, "go") && cap(P_GO_METHOD, s, n, &k)) {
-        rec r = found(&k, YC_SYM_METHOD, indent);
+        rec r = found(&k, YB_SYM_METHOD, indent);
         size_t at, len;
         if (r.ok && group(&k, "recv", &at, &len)) {
             r.container = malloc(len + 1);
@@ -488,54 +488,54 @@ static rec recognize(const char *s, size_t n, const yc_language *l) {
         return r;
     }
     if (!strcmp(id, "rust") && cap(P_RUST_IMPL, s, n, &k)) {
-        rec r = found(&k, YC_SYM_MODULE, indent);
+        rec r = found(&k, YB_SYM_MODULE, indent);
         if (r.ok) { size_t e = strlen(r.name); while (e && is_space(r.name[e - 1])) r.name[--e] = 0; }
         return r;
     }
     if (cap(P_DECLARATION, s, n, &k) && !c_type_use(&k, s, n, l)) {
-        yc_symbol_kind kind = YC_SYM_FUNCTION;
+        yb_symbol_kind kind = YB_SYM_FUNCTION;
         static const char *const MODULES[] = { "mod", "module", "namespace", "extension", NULL };
         static const char *const TYPES[] = { "class", "struct", "enum", "trait", "interface", "type", "union", "protocol", "object", "record", NULL };
         size_t at, len;
         group(&k, "kw", &at, &len);
-        if (in_list(s + at, len, MODULES)) kind = YC_SYM_MODULE;
-        else if (in_list(s + at, len, TYPES)) kind = YC_SYM_TYPE;
+        if (in_list(s + at, len, MODULES)) kind = YB_SYM_MODULE;
+        else if (in_list(s + at, len, TYPES)) kind = YB_SYM_TYPE;
         return found(&k, kind, indent);
     }
-    if (cap(P_ARROW, s, n, &k)) return found(&k, YC_SYM_FUNCTION, indent);
+    if (cap(P_ARROW, s, n, &k)) return found(&k, YB_SYM_FUNCTION, indent);
     bool c_family = is_c_family(l);
     static const char *const BRACES[] = { "javascript", "typescript", "arkts", "vue", "wxml", "wxs", "java", "groovy", "scala", "kotlin", NULL };
     bool braces = c_family || in_list(id, strlen(id), BRACES);
     size_t at, len;
-    if (braces && cap(P_METHOD, s, n, &k) && group(&k, "name", &at, &len) && !in_list(s + at, len, NOT_NAMES)) return found(&k, YC_SYM_FUNCTION, indent);
+    if (braces && cap(P_METHOD, s, n, &k) && group(&k, "name", &at, &len) && !in_list(s + at, len, NOT_NAMES)) return found(&k, YB_SYM_FUNCTION, indent);
     if (c_family) {
         if (cap(P_C_FUNCTION, s, n, &k)) {
             size_t ha, hl, ta, tl;
             group(&k, "head", &ha, &hl);
             first_token(s + ha, hl, &ta, &tl);
             static const char *const STATEMENT[] = { "return", "else", "if", "while", "for", "switch", "case", "typedef", "goto", NULL };
-            if (!in_list(s + ha + ta, tl, STATEMENT) && group(&k, "name", &at, &len) && !in_list(s + at, len, NOT_NAMES)) return found(&k, YC_SYM_FUNCTION, indent);
+            if (!in_list(s + ha + ta, tl, STATEMENT) && group(&k, "name", &at, &len) && !in_list(s + at, len, NOT_NAMES)) return found(&k, YB_SYM_FUNCTION, indent);
         }
-        if (cap(P_C_DEFINE, s, n, &k)) return found(&k, YC_SYM_VARIABLE, indent);
+        if (cap(P_C_DEFINE, s, n, &k)) return found(&k, YB_SYM_VARIABLE, indent);
         return none;   /* static int x: recognize_c's, not a variable named int */
     }
-    if (cap(P_TOP_VARIABLE, s, n, &k)) return found(&k, YC_SYM_VARIABLE, indent);
-    if (!strcmp(id, "python") && cap(P_PY_ASSIGN, s, n, &k)) return found(&k, YC_SYM_VARIABLE, indent);
+    if (cap(P_TOP_VARIABLE, s, n, &k)) return found(&k, YB_SYM_VARIABLE, indent);
+    if (!strcmp(id, "python") && cap(P_PY_ASSIGN, s, n, &k)) return found(&k, YB_SYM_VARIABLE, indent);
     return none;
 }
 
 /* ---- the file ---- */
 
-typedef struct { int level; char *name; yc_symbol_kind kind; } parent;
+typedef struct { int level; char *name; yb_symbol_kind kind; } parent;
 
-static bool contains_kind(yc_symbol_kind k) { return k == YC_SYM_FUNCTION || k == YC_SYM_METHOD || k == YC_SYM_TYPE || k == YC_SYM_MODULE || k == YC_SYM_HEADING; }
+static bool contains_kind(yb_symbol_kind k) { return k == YB_SYM_FUNCTION || k == YB_SYM_METHOD || k == YB_SYM_TYPE || k == YB_SYM_MODULE || k == YB_SYM_HEADING; }
 
-int yc_symbols(const char *text, size_t n, const yc_language *lang, yc_symbol **out) {
+int yb_symbols(const char *text, size_t n, const yb_language *lang, yb_symbol **out) {
     compile_once();
     *out = NULL;
     if (!lang) return 0;
     int count = 0, cap_out = 0, np = 0, cap_p = 0;
-    yc_symbol *found_syms = NULL;
+    yb_symbol *found_syms = NULL;
     parent *parents = NULL;
     skip_state st;
     memset(&st, 0, sizeof st);
@@ -557,19 +557,19 @@ int yc_symbols(const char *text, size_t n, const yc_language *lang, yc_symbol **
                 int indent = indent_width(s, len);
                 const parent *p = NULL;
                 for (int i = np - 1; i >= 0; i--) if (parents[i].level < indent) { p = &parents[i]; break; }
-                if (p && (p->kind == YC_SYM_TYPE || p->kind == YC_SYM_MODULE))
-                    r = recognize_c_member(&d, pos, s, len, indent, p->kind == YC_SYM_TYPE ? p->name : NULL);
+                if (p && (p->kind == YB_SYM_TYPE || p->kind == YB_SYM_MODULE))
+                    r = recognize_c_member(&d, pos, s, len, indent, p->kind == YB_SYM_TYPE ? p->name : NULL);
             }
         } else r = recognize(s, len, lang);
         if (!r.ok) continue;
         while (np && parents[np - 1].level >= r.level) free(parents[--np].name);
         const parent *p = np ? &parents[np - 1] : NULL;
         /* ArkTS: in a function, a call ending with { is a component with a closure, not a declaration */
-        if (!strcmp(lang->id, "arkts") && r.kind == YC_SYM_FUNCTION && p && (p->kind == YC_SYM_FUNCTION || p->kind == YC_SYM_METHOD)) {
+        if (!strcmp(lang->id, "arkts") && r.kind == YB_SYM_FUNCTION && p && (p->kind == YB_SYM_FUNCTION || p->kind == YB_SYM_METHOD)) {
             caps k;
             if (!cap(P_DECLARATION, s, len, &k) && !cap(P_ARROW, s, len, &k)) { free(r.name); free(r.container); continue; }
         }
-        if (r.kind == YC_SYM_FUNCTION && p && (p->kind == YC_SYM_TYPE || p->kind == YC_SYM_MODULE)) r.kind = YC_SYM_METHOD;
+        if (r.kind == YB_SYM_FUNCTION && p && (p->kind == YB_SYM_TYPE || p->kind == YB_SYM_MODULE)) r.kind = YB_SYM_METHOD;
         if (!r.container && p) r.container = sym_dup(p->name);
         int depth = np;
         if (contains_kind(r.kind)) {
@@ -577,7 +577,7 @@ int yc_symbols(const char *text, size_t n, const yc_language *lang, yc_symbol **
             parents[np++] = (parent){ r.level, sym_dup(r.name), r.kind };
         }
         if (count == cap_out) { cap_out = cap_out ? cap_out * 2 : 64; found_syms = realloc(found_syms, sizeof *found_syms * (size_t)cap_out); }
-        found_syms[count++] = (yc_symbol){ r.name, r.kind, line, r.col, r.container, depth, r.kind == YC_SYM_HEADING ? r.level : 0 };
+        found_syms[count++] = (yb_symbol){ r.name, r.kind, line, r.col, r.container, depth, r.kind == YB_SYM_HEADING ? r.level : 0 };
     }
     for (int i = 0; i < np; i++) free(parents[i].name);
     free(parents);
@@ -586,12 +586,12 @@ int yc_symbols(const char *text, size_t n, const yc_language *lang, yc_symbol **
     return count;
 }
 
-void yc_symbols_free(yc_symbol *s, int n) {
+void yb_symbols_free(yb_symbol *s, int n) {
     for (int i = 0; i < n; i++) { free(s[i].name); free(s[i].container); }
     free(s);
 }
 
-const char *yc_symbol_kind_name(yc_symbol_kind k) {
+const char *yb_symbol_kind_name(yb_symbol_kind k) {
     static const char *const names[] = { "Function", "Method", "Type", "Module", "Variable", "Heading", "Section" };
     return (unsigned)k < 7 ? names[k] : "";
 }

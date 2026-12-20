@@ -107,13 +107,13 @@ void ui_notes_load(void *val) {
             for (int k = 0; folder && k < M.nprojects; k++) if (M.projects[k].path && !strcmp(M.projects[k].path, folder)) n.root = M.projects[k].root;
             if (!n.root) continue;
         }
-        yc_snprintf(n.path, sizeof n.path, "%s", yyjson_get_str(yyjson_obj_get(o, "path")) ? yyjson_get_str(yyjson_obj_get(o, "path")) : "");
+        yb_snprintf(n.path, sizeof n.path, "%s", yyjson_get_str(yyjson_obj_get(o, "path")) ? yyjson_get_str(yyjson_obj_get(o, "path")) : "");
         n.first = (int)yyjson_get_int(yyjson_obj_get(o, "first"));
         n.last = (int)yyjson_get_int(yyjson_obj_get(o, "last"));
         n.old_side = yyjson_get_bool(yyjson_obj_get(o, "old"));
         n.change = (int)yyjson_get_int(yyjson_obj_get(o, "change"));
-        yc_snprintf(n.quote, sizeof n.quote, "%s", yyjson_get_str(yyjson_obj_get(o, "quote")) ? yyjson_get_str(yyjson_obj_get(o, "quote")) : "");
-        yc_snprintf(n.text, sizeof n.text, "%s", yyjson_get_str(yyjson_obj_get(o, "text")) ? yyjson_get_str(yyjson_obj_get(o, "text")) : "");
+        yb_snprintf(n.quote, sizeof n.quote, "%s", yyjson_get_str(yyjson_obj_get(o, "quote")) ? yyjson_get_str(yyjson_obj_get(o, "quote")) : "");
+        yb_snprintf(n.text, sizeof n.text, "%s", yyjson_get_str(yyjson_obj_get(o, "text")) ? yyjson_get_str(yyjson_obj_get(o, "text")) : "");
         if (yyjson_obj_get(o, "sent_to")) { n.sent = true; n.sent_turn = (int)yyjson_get_int(yyjson_obj_get(o, "sent_turn")); n.sent_to = yyjson_get_sint(yyjson_obj_get(o, "sent_to")); }
         if (n.path[0] && n.text[0]) notes[nnotes++] = n;
     }
@@ -171,19 +171,19 @@ static bool add_note(cui_ctx *ui, int64_t thread, int64_t root, const ui_diff_fi
     memset(n, 0, sizeof *n);
     n->thread = thread;
     n->root = root;
-    yc_snprintf(n->path, sizeof n->path, "%s", f->path);
+    yb_snprintf(n->path, sizeof n->path, "%s", f->path);
     n->first = first + 1;
     n->last = last + 1;
     n->old_side = old_side;
     n->change = change;
     quote_lines(n->quote, sizeof n->quote, old_side ? x->old_text : x->new_text, first, last);
-    yc_snprintf(n->text, sizeof n->text, "%s", text);
+    yb_snprintf(n->text, sizeof n->text, "%s", text);
     return true;
 }
 
 /* self test: a note on the selected change, as the editor would save it */
 static struct { char text[256]; bool want; } test_add;
-void ui_notes_test_add(const char *text) { yc_snprintf(test_add.text, sizeof test_add.text, "%s", text); test_add.want = true; }
+void ui_notes_test_add(const char *text) { yb_snprintf(test_add.text, sizeof test_add.text, "%s", text); test_add.want = true; }
 
 /* The diff toolbar's "Note": a card under it to write the note on the selected change; Cmd+Enter saves. */
 void ui_notes_button(cui_ctx *ui, int64_t thread, int64_t root, const ui_diff_file *f, const ui_diff_text *x, int change, bool any) {
@@ -208,23 +208,23 @@ static ui_thread *receiver(int64_t thread, int64_t root) { return thread ? model
 
 /* all of this diff's notes as one message; they go once it is sent */
 static void send_notes(cui_ctx *ui, ui_thread *to, int64_t thread, int64_t root) {
-    yc_buf b = { 0 };
-    yc_buf_puts(&b, TR(notes_message_head));
-    yc_buf_puts(&b, "\n\n");
+    yb_buf b = { 0 };
+    yb_buf_puts(&b, TR(notes_message_head));
+    yb_buf_puts(&b, "\n\n");
     int k = 0;
     for (int i = 0; i < nnotes; i++) {
         const ui_note *n = &notes[i];
         if (!mine(n, thread, root) || n->sent) continue;
         char head[700];
-        if (n->first == n->last) yc_snprintf(head, sizeof head, "%d. `%s:%d`%s\n", ++k, n->path, n->first, n->old_side ? TR(notes_removed) : "");
-        else yc_snprintf(head, sizeof head, "%d. `%s:%d-%d`%s\n", ++k, n->path, n->first, n->last, n->old_side ? TR(notes_removed) : "");
-        yc_buf_puts(&b, head);
-        if (n->quote[0]) { yc_buf_puts(&b, "```\n"); yc_buf_puts(&b, n->quote); yc_buf_puts(&b, "\n```\n"); }
-        yc_buf_puts(&b, n->text);
-        yc_buf_puts(&b, "\n\n");
+        if (n->first == n->last) yb_snprintf(head, sizeof head, "%d. `%s:%d`%s\n", ++k, n->path, n->first, n->old_side ? TR(notes_removed) : "");
+        else yb_snprintf(head, sizeof head, "%d. `%s:%d-%d`%s\n", ++k, n->path, n->first, n->last, n->old_side ? TR(notes_removed) : "");
+        yb_buf_puts(&b, head);
+        if (n->quote[0]) { yb_buf_puts(&b, "```\n"); yb_buf_puts(&b, n->quote); yb_buf_puts(&b, "\n```\n"); }
+        yb_buf_puts(&b, n->text);
+        yb_buf_puts(&b, "\n\n");
     }
     ui_cmd(CMD_PROMPT, 0, to->id, b.p, NULL, 0, 0);   /* queued when it is working */
-    yc_buf_free(&b);
+    yb_buf_free(&b);
     for (int i = 0; i < nnotes; i++)   /* F8: kept, marked sent: resolved once the agent's turn on them ended */
         if (mine(&notes[i], thread, root) && !notes[i].sent) { notes[i].sent = true; notes[i].sent_turn = to->turn_count; notes[i].sent_to = to->id; }
     char t[96];
@@ -263,8 +263,8 @@ void ui_notes_bar(cui_ctx *ui, int64_t thread, int64_t root) {
             cui_push_id_int(ui, i);
             cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER) {
                 char where[600];
-                if (n->first == n->last) yc_snprintf(where, sizeof where, "%s:%d", n->path, n->first);
-                else yc_snprintf(where, sizeof where, "%s:%d-%d", n->path, n->first, n->last);
+                if (n->first == n->last) yb_snprintf(where, sizeof where, "%s:%d", n->path, n->first);
+                else yb_snprintf(where, sizeof where, "%s:%d-%d", n->path, n->first, n->last);
                 if (kit_link(ui, "note-go", where)) {   /* back to it: its file, its change */
                     for (int k = 0; k < M.ndiff; k++) if (!strcmp(M.diff_files[k].path, n->path)) M.diff_selected = k;
                     go_change = n->change;

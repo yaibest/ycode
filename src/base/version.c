@@ -36,9 +36,9 @@ static bool idents(const char *s, size_t n, bool numbers_strict) {   /* dot-sepa
     return true;
 }
 
-bool yc_version_parse(const char *s, size_t n, yc_version *out) {
+bool yb_version_parse(const char *s, size_t n, yb_version *out) {
     memset(out, 0, sizeof *out);
-    if (!s || !n || n > YC_VERSION_MAX) return false;
+    if (!s || !n || n > YB_VERSION_MAX) return false;
     if (s[0] == 'v') { s++; n--; }   /* a tag's "v0.3.0" */
     const char *end = s + n, *p = s;
     unsigned long *part[3] = { &out->major, &out->minor, &out->patch };
@@ -73,7 +73,7 @@ static bool all_digits(const char *s, size_t n) {
     return n > 0;
 }
 
-int yc_version_cmp(const yc_version *a, const yc_version *b) {
+int yb_version_cmp(const yb_version *a, const yb_version *b) {
     int c = cmp_ul(a->major, b->major);
     if (!c) c = cmp_ul(a->minor, b->minor);
     if (!c) c = cmp_ul(a->patch, b->patch);
@@ -100,9 +100,9 @@ int yc_version_cmp(const yc_version *a, const yc_version *b) {
     return more_a ? 1 : more_b ? -1 : 0;
 }
 
-int yc_version_cmp_text(const char *a, const char *b) {
-    yc_version x, y;
-    bool okx = a && yc_version_parse(a, strlen(a), &x), oky = b && yc_version_parse(b, strlen(b), &y);
+int yb_version_cmp_text(const char *a, const char *b) {
+    yb_version x, y;
+    bool okx = a && yb_version_parse(a, strlen(a), &x), oky = b && yb_version_parse(b, strlen(b), &y);
     if (!okx || !oky) return okx ? 1 : oky ? -1 : 0;
-    return yc_version_cmp(&x, &y);
+    return yb_version_cmp(&x, &y);
 }

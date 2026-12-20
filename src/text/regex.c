@@ -17,7 +17,7 @@ typedef struct {
 
 typedef struct { uint8_t bits[32]; } re_class;
 
-struct yc_regex {
+struct yb_regex {
     re_inst *prog;
     int n, cap;
     re_class *classes;
@@ -25,13 +25,13 @@ struct yc_regex {
 };
 
 typedef struct {
-    yc_regex *re;
+    yb_regex *re;
     const char *p;
     bool lua, bad;
     int depth;
 } re_parse;
 
-static int emit(yc_regex *re, int op, int c, int x, int y) {
+static int emit(yb_regex *re, int op, int c, int x, int y) {
     if (re->n == re->cap) {
         re->cap = re->cap ? re->cap * 2 : 32;
         re->prog = realloc(re->prog, sizeof *re->prog * (size_t)re->cap);
@@ -40,7 +40,7 @@ static int emit(yc_regex *re, int op, int c, int x, int y) {
     return re->n++;
 }
 
-static int new_class(yc_regex *re) {
+static int new_class(yb_regex *re) {
     if (re->nclasses == re->cap_classes) {
         re->cap_classes = re->cap_classes ? re->cap_classes * 2 : 8;
         re->classes = realloc(re->classes, sizeof *re->classes * (size_t)re->cap_classes);
@@ -77,7 +77,7 @@ static int esc_char(re_parse *P) { return P->lua ? '%' : '\\'; }
 
 /* [...] after the [ */
 static int parse_class(re_parse *P) {
-    yc_regex *re = P->re;
+    yb_regex *re = P->re;
     int k = new_class(re);
     re_class set;
     memset(&set, 0, sizeof set);
@@ -111,7 +111,7 @@ static void parse_alt(re_parse *P);
 
 /* one atom; returns false at the end of a sequence */
 static bool parse_atom(re_parse *P) {
-    yc_regex *re = P->re;
+    yb_regex *re = P->re;
     int c = (unsigned char)*P->p;
     if (!c || c == '|' || (c == ')' && !P->lua)) return false;
     P->p++;
@@ -142,7 +142,7 @@ static bool parse_atom(re_parse *P) {
 }
 
 /* moves the instructions from `from` on up by `by`, fixing their jumps */
-static void shift(yc_regex *re, int from, int by) {
+static void shift(yb_regex *re, int from, int by) {
     for (int k = 0; k < by; k++) emit(re, OP_MATCH, 0, 0, 0);
     memmove(&re->prog[from + by], &re->prog[from], sizeof *re->prog * (size_t)(re->n - by - from));
     for (int i = from + by; i < re->n; i++)
@@ -153,7 +153,7 @@ static void shift(yc_regex *re, int from, int by) {
 }
 
 static void parse_seq(re_parse *P) {
-    yc_regex *re = P->re;
+    yb_regex *re = P->re;
     for (;;) {
         int start = re->n;
         if (!parse_atom(P) || P->bad) return;
@@ -177,7 +177,7 @@ static void parse_seq(re_parse *P) {
 }
 
 static void parse_alt(re_parse *P) {
-    yc_regex *re = P->re;
+    yb_regex *re = P->re;
     int start = re->n;
     parse_seq(P);
     while (!P->bad && *P->p == '|' && !P->lua) {
@@ -191,18 +191,18 @@ static void parse_alt(re_parse *P) {
     }
 }
 
-yc_regex *yc_regex_new(const char *pattern, bool lua) {
+yb_regex *yb_regex_new(const char *pattern, bool lua) {
     if (!pattern || strlen(pattern) > RE_MAX_PATTERN) return NULL;
-    yc_regex *re = calloc(1, sizeof *re);
+    yb_regex *re = calloc(1, sizeof *re);
     re_parse P = { re, pattern, lua, false, 0 };
     parse_alt(&P);
     if (!P.bad && *P.p) P.bad = true;   /* an unmatched ) */
-    if (P.bad) { yc_regex_free(re); return NULL; }
+    if (P.bad) { yb_regex_free(re); return NULL; }
     emit(re, OP_MATCH, 0, 0, 0);
     return re;
 }
 
-void yc_regex_free(yc_regex *re) {
+void yb_regex_free(yb_regex *re) {
     if (!re) return;
     free(re->prog);
     free(re->classes);
@@ -214,7 +214,7 @@ void yc_regex_free(yc_regex *re) {
 typedef struct { int *pc; int n; } re_list;
 
 /* adds the thread at pc, following jumps and anchors; mark[pc] == gen means it is in l already */
-static void add(const yc_regex *re, re_list *l, unsigned *mark, unsigned gen, int pc, size_t at, size_t n) {
+static void add(const yb_regex *re, re_list *l, unsigned *mark, unsigned gen, int pc, size_t at, size_t n) {
     if (mark[pc] == gen) return;
     mark[pc] = gen;
     const re_inst *in = &re->prog[pc];
@@ -227,7 +227,7 @@ static void add(const yc_regex *re, re_list *l, unsigned *mark, unsigned gen, in
     }
 }
 
-bool yc_regex_search(const yc_regex *re, const char *s, size_t n) {
+bool yb_regex_search(const yb_regex *re, const char *s, size_t n) {
     if (!re) return false;
     int *buf = malloc(sizeof(int) * (size_t)re->n * 2);
     unsigned *mark = calloc((size_t)re->n, sizeof *mark);

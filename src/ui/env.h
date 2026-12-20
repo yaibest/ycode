@@ -36,7 +36,7 @@ typedef struct ui_env_q {
     int app_ms;        /* the remote core's answer to the window's ping, -1 not known */
     int shown_ms;      /* the one the status bar shows: net_ms, else app_ms; -1 none */
     int prev_path;     /* the path before the last change this run, NONE none */
-    double changed_at; /* yc_now() of that change, 0 none */
+    double changed_at; /* yb_now() of that change, 0 none */
     bool stuck;        /* the link up but not answering */
     int udp_bad;       /* the UDP relay found unreliable: its signs (UI_UDPBAD_*), 0 none */
     int64_t udp_bad_at;   /* ... when (Unix s) */

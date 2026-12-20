@@ -38,10 +38,10 @@ static void *one_decode(const ui_res *r) {
     static const char *const NAMES[] = { "none", "waiting", "running", "done", "error" };
     for (int k = 0; st && k < 5; k++) if (!strcmp(st, NAMES[k])) d->state = k;
     yyjson_val *t = yyjson_obj_get(o, "text");
-    if (yyjson_is_str(t)) d->text = yc_strndup(yyjson_get_str(t), yyjson_get_len(t));
-    d->error = yc_strdup(yyjson_get_str(yyjson_obj_get(o, "error")));
-    d->model = yc_strdup(yyjson_get_str(yyjson_obj_get(o, "model")));
-    d->agent = yc_strdup(yyjson_get_str(yyjson_obj_get(o, "agent")));
+    if (yyjson_is_str(t)) d->text = yb_strndup(yyjson_get_str(t), yyjson_get_len(t));
+    d->error = yb_strdup(yyjson_get_str(yyjson_obj_get(o, "error")));
+    d->model = yb_strdup(yyjson_get_str(yyjson_obj_get(o, "model")));
+    d->agent = yb_strdup(yyjson_get_str(yyjson_obj_get(o, "agent")));
     d->cut = yyjson_get_bool(yyjson_obj_get(o, "cut"));
     yyjson_doc_free(doc);
     return d;
@@ -70,7 +70,7 @@ static void *list_decode(const ui_res *r) {
         if (!nl) break;
         p = nl + 1;
     }
-    if (l->n) yc_qsort(l->seq, (size_t)l->n, sizeof(int), cmp_int);
+    if (l->n) yb_qsort(l->seq, (size_t)l->n, sizeof(int), cmp_int);
     return l;
 }
 
@@ -152,7 +152,7 @@ static void panel(cui_ctx *ui, ui_thread *t, ui_item *it, const ui_res *r, const
             cui_row(ui, .width = CUI_FILL, .align = CUI_ALIGN_CENTER, .gap = 6) {
                 if (d && d->model && *d->model) {
                     char both[320];
-                    yc_snprintf(both, sizeof both, "%s · %s", head, d->model);
+                    yb_snprintf(both, sizeof both, "%s · %s", head, d->model);
                     kit_text(ui, both, .small = true, .tone = KIT_TONE_DIM, .fill = true, .nowrap = true);
                 } else kit_text(ui, head, .small = true, .tone = KIT_TONE_DIM, .fill = true, .nowrap = true);
                 if (d && d->state == ST_DONE && d->text && kit_copy_button(ui, "tr-copy", d->text)) kit_toast(ui, TR(common_copied), 1);
@@ -278,7 +278,7 @@ static void sent_text(cui_ctx *ui, int st, const char *lang, const char *text, c
     cui_row(ui, .width = CUI_FILL, .align = CUI_ALIGN_CENTER, .gap = 6) {
         if (model && *model) {
             char both[320];
-            yc_snprintf(both, sizeof both, "%s · %s", head, model);
+            yb_snprintf(both, sizeof both, "%s · %s", head, model);
             kit_text(ui, both, .small = true, .tone = KIT_TONE_DIM, .fill = true, .nowrap = true);
         } else kit_text(ui, head, .small = true, .tone = KIT_TONE_DIM, .fill = true, .nowrap = true);
         if (st == YC_SEND_DONE && text && kit_copy_button(ui, "sent-copy", text)) kit_toast(ui, TR(common_copied), 1);

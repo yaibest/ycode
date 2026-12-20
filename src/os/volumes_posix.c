@@ -20,11 +20,11 @@ static bool below(const char *path, const char *root) {
     return !strncmp(path, root, n) && (path[n] == 0 || path[n] == '/');
 }
 
-static int add(yc_volume *out, int k, int cap, const char *path, const char *name, int kind) {
+static int add(yb_volume *out, int k, int cap, const char *path, const char *name, int kind) {
     if (k >= cap || !path || !*path || strlen(path) >= sizeof out[k].path) return k;
     for (int i = 0; i < k; i++) if (!strcmp(out[i].path, path)) return k;
-    yc_snprintf(out[k].path, sizeof out[k].path, "%s", path);
-    yc_snprintf(out[k].name, sizeof out[k].name, "%s", name ? name : "");
+    yb_snprintf(out[k].path, sizeof out[k].path, "%s", path);
+    yb_snprintf(out[k].name, sizeof out[k].name, "%s", name ? name : "");
     out[k].kind = kind;
     return k + 1;
 }
@@ -48,8 +48,8 @@ static bool user_mount(const struct mntent *m) {
 static bool network_type(const char *t) { return !strcmp(t, "nfs") || !strcmp(t, "nfs4") || !strcmp(t, "cifs") || !strcmp(t, "smb3") || !strcmp(t, "fuse.sshfs"); }
 #endif
 
-int yc_volumes(yc_volume *out, int cap) {
-    int k = add(out, 0, cap, "/", "", YC_VOL_ROOT);
+int yb_volumes(yb_volume *out, int cap) {
+    int k = add(out, 0, cap, "/", "", YB_VOL_ROOT);
 #if defined(__APPLE__)
     struct statfs *m;
     int count = getmntinfo(&m, MNT_NOWAIT);
@@ -58,7 +58,7 @@ int yc_volumes(yc_volume *out, int cap) {
         if ((m[i].f_flags & MNT_DONTBROWSE) || !strcmp(p, "/") || below(p, "/System") || below(p, "/dev")) continue;
         const char *slash = strrchr(p, '/');
         bool net = !(m[i].f_flags & MNT_LOCAL);
-        k = add(out, k, cap, p, slash && slash[1] ? slash + 1 : p, net ? YC_VOL_NETWORK : (m[i].f_flags & MNT_REMOVABLE) ? YC_VOL_REMOVABLE : YC_VOL_DISK);
+        k = add(out, k, cap, p, slash && slash[1] ? slash + 1 : p, net ? YB_VOL_NETWORK : (m[i].f_flags & MNT_REMOVABLE) ? YB_VOL_REMOVABLE : YB_VOL_DISK);
     }
 #elif defined(__linux__)
     FILE *f = setmntent("/proc/self/mounts", "r");
@@ -68,7 +68,7 @@ int yc_volumes(yc_volume *out, int cap) {
             if (!user_mount(m)) continue;
             const char *slash = strrchr(m->mnt_dir, '/');
             k = add(out, k, cap, m->mnt_dir, slash && slash[1] ? slash + 1 : m->mnt_dir,
-                    network_type(m->mnt_type) ? YC_VOL_NETWORK : below(m->mnt_dir, "/media") || below(m->mnt_dir, "/run/media") ? YC_VOL_REMOVABLE : YC_VOL_DISK);
+                    network_type(m->mnt_type) ? YB_VOL_NETWORK : below(m->mnt_dir, "/media") || below(m->mnt_dir, "/run/media") ? YB_VOL_REMOVABLE : YB_VOL_DISK);
         }
         endmntent(f);
     }

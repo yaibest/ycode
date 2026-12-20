@@ -27,14 +27,14 @@ static size_t make(char *buf, size_t cap, int lines) {
 
 void test_linediff(void) {
     static char a[4096], b[4096];
-    static yc_hunk mine[512];
+    static yb_hunk mine[512];
     static cui_diff_hunk theirs[512];
     int same = 1, runs = 0;
     for (int round = 0; round < 3000; round++) {
         size_t an = make(a, sizeof a, (int)(rnd() % 60)), bn = make(b, sizeof b, (int)(rnd() % 60));
         if (rnd() % 3 == 0) { memcpy(b, a, an); bn = an; if (bn > 4) b[bn / 2] = 'X'; }   /* near copies */
         for (int eol = 0; eol < 2; eol++) {
-            int n1 = yc_line_diff(a, an, b, bn, eol, mine, 512);
+            int n1 = yb_line_diff(a, an, b, bn, eol, mine, 512);
             int n2 = cui_diff_compute(a, an, b, bn, eol ? CUI_DIFF_IGNORE_EOL : 0, theirs, 512, NULL);
             runs++;
             if (n1 != n2) { same = 0; continue; }
@@ -45,9 +45,9 @@ void test_linediff(void) {
     }
     CHECK(same && runs == 6000);
     /* plain cases */
-    yc_hunk h[4];
-    CHECK(yc_line_diff("a\nb\nc\n", 6, "a\nB\nc\n", 6, false, h, 4) == 1 && h[0].old_start == 1 && h[0].old_count == 1 && h[0].new_count == 1);
-    CHECK(yc_line_diff("a\n", 2, "a\n", 2, false, h, 4) == 0);
-    CHECK(yc_line_diff("a\r\n", 3, "a\n", 2, true, h, 4) == 0 && yc_line_diff("a\r\n", 3, "a\n", 2, false, h, 4) == 1);
-    CHECK(yc_line_diff(NULL, 0, "x\ny\n", 4, false, h, 4) == 1 && h[0].new_count == 2 && h[0].old_count == 0);
+    yb_hunk h[4];
+    CHECK(yb_line_diff("a\nb\nc\n", 6, "a\nB\nc\n", 6, false, h, 4) == 1 && h[0].old_start == 1 && h[0].old_count == 1 && h[0].new_count == 1);
+    CHECK(yb_line_diff("a\n", 2, "a\n", 2, false, h, 4) == 0);
+    CHECK(yb_line_diff("a\r\n", 3, "a\n", 2, true, h, 4) == 0 && yb_line_diff("a\r\n", 3, "a\n", 2, false, h, 4) == 1);
+    CHECK(yb_line_diff(NULL, 0, "x\ny\n", 4, false, h, 4) == 1 && h[0].new_count == 2 && h[0].old_count == 0);
 }

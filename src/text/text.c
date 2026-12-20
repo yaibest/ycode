@@ -22,17 +22,17 @@ typedef struct node {
     size_t sum_len, sum_nl;       /* of the subtree */
 } node;
 
-struct yc_text {
+struct yb_text {
     store *s;
     node *root;
     uint32_t seed;
-    yc_text_listener listener;
+    yb_text_listener listener;
     void *listener_user;
 };
 
-void yc_text_listen(yc_text *t, yc_text_listener fn, void *user) { t->listener = fn; t->listener_user = user; }
+void yb_text_listen(yb_text *t, yb_text_listener fn, void *user) { t->listener = fn; t->listener_user = user; }
 
-static uint32_t rnd(yc_text *t) {
+static uint32_t rnd(yb_text *t) {
     t->seed ^= t->seed << 13;
     t->seed ^= t->seed >> 17;
     t->seed ^= t->seed << 5;
@@ -50,7 +50,7 @@ static void fix(node *x) {
     x->sum_nl = x->nl + (x->l ? x->l->sum_nl : 0) + (x->r ? x->r->sum_nl : 0);
 }
 
-static node *mk(yc_text *t, const char *p, size_t len) {
+static node *mk(yb_text *t, const char *p, size_t len) {
     node *x = calloc(1, sizeof *x);
     x->prio = rnd(t);
     x->p = p;
@@ -70,7 +70,7 @@ static node *merge(node *a, node *b) {
 }
 
 /* left gets the first `at` bytes, a piece cut in two if needed */
-static void split(yc_text *t, node *x, size_t at, node **left, node **right) {
+static void split(yb_text *t, node *x, size_t at, node **left, node **right) {
     if (!x) { *left = *right = NULL; return; }
     size_t ll = x->l ? x->l->sum_len : 0;
     if (at <= ll) {
@@ -114,7 +114,7 @@ static void release(store *s) {
 }
 
 /* a tree of pieces of at most PIECE_MAX bytes over p[0..n) */
-static node *pieces(yc_text *t, const char *p, size_t n) {
+static node *pieces(yb_text *t, const char *p, size_t n) {
     node *root = NULL;
     for (size_t at = 0; at < n;) {
         size_t k = n - at < PIECE_MAX ? n - at : PIECE_MAX;
@@ -124,8 +124,8 @@ static node *pieces(yc_text *t, const char *p, size_t n) {
     return root;
 }
 
-yc_text *yc_text_new(const char *data, size_t len, bool borrow) {
-    yc_text *t = calloc(1, sizeof *t);
+yb_text *yb_text_new(const char *data, size_t len, bool borrow) {
+    yb_text *t = calloc(1, sizeof *t);
     t->s = calloc(1, sizeof *t->s);
     t->s->refs = 1;
     t->seed = 2463534242u;
@@ -148,8 +148,8 @@ static node *copy_tree(const node *x) {
     return y;
 }
 
-yc_text *yc_text_clone(const yc_text *t) {
-    yc_text *c = calloc(1, sizeof *c);
+yb_text *yb_text_clone(const yb_text *t) {
+    yb_text *c = calloc(1, sizeof *c);
     c->s = t->s;
     c->s->refs++;
     c->seed = t->seed ^ 0x9E3779B9u;
@@ -157,18 +157,18 @@ yc_text *yc_text_clone(const yc_text *t) {
     return c;
 }
 
-void yc_text_free(yc_text *t) {
+void yb_text_free(yb_text *t) {
     if (!t) return;
     free_tree(t->root);
     release(t->s);
     free(t);
 }
 
-size_t yc_text_len(const yc_text *t) { return t->root ? t->root->sum_len : 0; }
-size_t yc_text_lines(const yc_text *t) { return (t->root ? t->root->sum_nl : 0) + 1; }
+size_t yb_text_len(const yb_text *t) { return t->root ? t->root->sum_len : 0; }
+size_t yb_text_lines(const yb_text *t) { return (t->root ? t->root->sum_nl : 0) + 1; }
 
 /* the byte offset just after the k-th line break (k from 1), or NONE */
-static size_t after_break(const yc_text *t, size_t k) {
+static size_t after_break(const yb_text *t, size_t k) {
     const node *x = t->root;
     size_t base = 0;
     while (x) {
@@ -188,21 +188,21 @@ static size_t after_break(const yc_text *t, size_t k) {
     return (size_t)-1;
 }
 
-size_t yc_text_line_start(const yc_text *t, size_t line) {
+size_t yb_text_line_start(const yb_text *t, size_t line) {
     if (line == 0) return 0;
-    if (line >= yc_text_lines(t)) return yc_text_len(t);
+    if (line >= yb_text_lines(t)) return yb_text_len(t);
     return after_break(t, line);
 }
 
-size_t yc_text_line_end(const yc_text *t, size_t line) {
-    if (line + 1 >= yc_text_lines(t)) return yc_text_len(t);
+size_t yb_text_line_end(const yb_text *t, size_t line) {
+    if (line + 1 >= yb_text_lines(t)) return yb_text_len(t);
     return after_break(t, line + 1) - 1;
 }
 
-size_t yc_text_line_of(const yc_text *t, size_t offset) {
+size_t yb_text_line_of(const yb_text *t, size_t offset) {
     const node *x = t->root;
     size_t line = 0;
-    if (offset > yc_text_len(t)) offset = yc_text_len(t);
+    if (offset > yb_text_len(t)) offset = yb_text_len(t);
     while (x) {
         size_t ll = x->l ? x->l->sum_len : 0;
         if (offset < ll) { x = x->l; continue; }
@@ -216,7 +216,7 @@ size_t yc_text_line_of(const yc_text *t, size_t offset) {
     return line;
 }
 
-typedef struct { size_t at, n; yc_text_piece_fn fn; void *user; bool stop; } walk;
+typedef struct { size_t at, n; yb_text_piece_fn fn; void *user; bool stop; } walk;
 
 static void each(const node *x, size_t base, walk *w) {
     if (!x || w->stop) return;
@@ -232,8 +232,8 @@ static void each(const node *x, size_t base, walk *w) {
     if (end > pe) each(x->r, pe, w);
 }
 
-void yc_text_each(const yc_text *t, size_t at, size_t n, yc_text_piece_fn fn, void *user) {
-    size_t len = yc_text_len(t);
+void yb_text_each(const yb_text *t, size_t at, size_t n, yb_text_piece_fn fn, void *user) {
+    size_t len = yb_text_len(t);
     if (at >= len || !n) return;
     if (n > len - at) n = len - at;
     walk w = { at, n, fn, user, false };
@@ -248,28 +248,28 @@ static bool copy_piece(void *user, const char *b, size_t n) {
     return true;
 }
 
-size_t yc_text_read(const yc_text *t, size_t at, size_t n, char *out) {
+size_t yb_text_read(const yb_text *t, size_t at, size_t n, char *out) {
     copy_to c = { out, 0 };
-    yc_text_each(t, at, n, copy_piece, &c);
+    yb_text_each(t, at, n, copy_piece, &c);
     return c.n;
 }
 
-char *yc_text_dup(const yc_text *t, size_t at, size_t n) {
-    size_t len = yc_text_len(t);
+char *yb_text_dup(const yb_text *t, size_t at, size_t n) {
+    size_t len = yb_text_len(t);
     if (at > len) at = len;
     if (n > len - at) n = len - at;
     char *s = malloc(n + 1);
-    s[yc_text_read(t, at, n, s)] = 0;
+    s[yb_text_read(t, at, n, s)] = 0;
     return s;
 }
 
-int yc_text_byte(const yc_text *t, size_t at) {
+int yb_text_byte(const yb_text *t, size_t at) {
     char c;
-    return yc_text_read(t, at, 1, &c) ? (unsigned char)c : -1;
+    return yb_text_read(t, at, 1, &c) ? (unsigned char)c : -1;
 }
 
 /* the inserted bytes go to the end of the blocks; a block is never moved */
-static const char *keep(yc_text *t, const char *ins, size_t n, size_t *got) {
+static const char *keep(yb_text *t, const char *ins, size_t n, size_t *got) {
     store *s = t->s;
     if (!s->nblocks || s->used == BLOCK) {
         if (s->nblocks == s->cap) { s->cap = s->cap ? s->cap * 2 : 8; s->blocks = realloc(s->blocks, sizeof *s->blocks * s->cap); }
@@ -284,8 +284,8 @@ static const char *keep(yc_text *t, const char *ins, size_t n, size_t *got) {
     return p;
 }
 
-void yc_text_replace(yc_text *t, size_t at, size_t del, const char *ins, size_t n) {
-    size_t len = yc_text_len(t);
+void yb_text_replace(yb_text *t, size_t at, size_t del, const char *ins, size_t n) {
+    size_t len = yb_text_len(t);
     if (at > len) at = len;
     if (del > len - at) del = len - at;
     if (t->listener) {

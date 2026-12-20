@@ -28,7 +28,7 @@ static bool qr_for(const char *text) {
     if (!text || !*text || strlen(text) >= sizeof QR.text) return false;
     if (strcmp(QR.text, text)) {
         static uint8_t tmp[qrcodegen_BUFFER_LEN_MAX];
-        yc_snprintf(QR.text, sizeof QR.text, "%s", text);
+        yb_snprintf(QR.text, sizeof QR.text, "%s", text);
         QR.ok = qrcodegen_encodeText(text, tmp, QR.code, qrcodegen_Ecc_MEDIUM, qrcodegen_VERSION_MIN, qrcodegen_VERSION_MAX, qrcodegen_Mask_AUTO, true);
         memset(tmp, 0, sizeof tmp);
     }
@@ -63,7 +63,7 @@ static void home_cmd(int kind, int i1, int i2, const char *s1) {
     yc_msg *m = yc_msg_new(kind);
     m->i1 = i1;
     m->i2 = i2;
-    m->s1 = s1 ? yc_strdup(s1) : NULL;
+    m->s1 = s1 ? yb_strdup(s1) : NULL;
     yc_home_send(m);
 }
 
@@ -97,8 +97,8 @@ void ui_remote_page(cui_ctx *ui) {
             static char name[256], sys[256];   /* (sys copied: the field paints it after this frame's JSON is freed) */
             static bool editing;
             const char *cur = ui_pref_text(PREF_TEXT_COMPUTER_NAME), *sn = yyjson_get_str(yyjson_obj_get(o, "system_name"));
-            yc_snprintf(sys, sizeof sys, "%s", sn ? sn : "");
-            if (!editing) yc_snprintf(name, sizeof name, "%s", cur);
+            yb_snprintf(sys, sizeof sys, "%s", sn ? sn : "");
+            if (!editing) yb_snprintf(name, sizeof name, "%s", cur);
             kit_setting_begin_ex(ui, "remote-name", TR(remote_name), &(kit_setting_opts){ .description = TR(remote_name_desc), .reset = cur[0] != 0 });
             cui_column(ui, .width = CUI_PX(260)) {
                 int f = kit_input(ui, "remote-name-field", name, sizeof name, .framed = true, .placeholder = *sys ? sys : NULL);
@@ -107,14 +107,14 @@ void ui_remote_page(cui_ctx *ui) {
             }
             if (kit_setting_end(ui)) { ui_pref_set_text(PREF_TEXT_COMPUTER_NAME, NULL); editing = false; }
             char st[200], p[16];
-            if (!on) yc_snprintf(st, sizeof st, "%s", TR(remote_state_off));
+            if (!on) yb_snprintf(st, sizeof st, "%s", TR(remote_state_off));
             else if (why && *why) TRF(st, sizeof st, remote_state_gave_up, TS("why", why));
-            else if (!process) yc_snprintf(st, sizeof st, "%s", TR(remote_state_inproc));
-            else yc_snprintf(st, sizeof st, "%s", running ? TR(remote_state_running) : TR(remote_state_starting));
+            else if (!process) yb_snprintf(st, sizeof st, "%s", TR(remote_state_inproc));
+            else yb_snprintf(st, sizeof st, "%s", running ? TR(remote_state_running) : TR(remote_state_starting));
             kit_setting_begin_ex(ui, "remote-state", TR(remote_state), &(kit_setting_opts){ 0 });
             kit_text(ui, st, .small = true, .tone = KIT_TONE_MUTED);
             kit_setting_end(ui);
-            yc_snprintf(p, sizeof p, "%d", port);
+            yb_snprintf(p, sizeof p, "%d", port);
             kit_setting_begin_ex(ui, "remote-port", TR(remote_direct_port), &(kit_setting_opts){ .description = TR(remote_direct_port_desc) });
             kit_text(ui, p, .small = true, .tone = KIT_TONE_MUTED);
             kit_setting_end(ui);
@@ -150,7 +150,7 @@ void ui_remote_page(cui_ctx *ui) {
                 kit_setting_begin_ex(ui, "remote-share", TR(remote_share), &(kit_setting_opts){ .description = M.remote_share ? M.remote_share : M.remote_share_error ? M.remote_share_error : TR(remote_share_desc) });
                 if (M.remote_share && kit_button(ui, "remote-share-copy", TR(remote_share_copy), KIT_BUTTON_NEUTRAL, true)) { cui_set_clipboard_text(ui, M.remote_share); kit_toast(ui, TR(remote_key_copied), 1); }
                 if (kit_button(ui, "remote-share-new", asked && !M.remote_share && !M.remote_share_error ? TR(remote_share_waiting) : TR(remote_share_new), KIT_BUTTON_NEUTRAL, online)) {
-                    yc_replace(&M.remote_share, NULL); yc_replace(&M.remote_share_error, NULL); asked = true;
+                    yb_replace(&M.remote_share, NULL); yb_replace(&M.remote_share_error, NULL); asked = true;
                     home_cmd(CMD_REMOTE, YC_REMOTE_SHARE, 0, NULL);
                 }
                 kit_setting_end(ui);
@@ -169,7 +169,7 @@ void ui_remote_page(cui_ctx *ui) {
                 if (use) { home_cmd(CMD_REMOTE, YC_REMOTE_PLATFORM, 0, use); plink[0] = 0; }
             }
             char n[16];
-            yc_snprintf(n, sizeof n, "%d", remotes);
+            yb_snprintf(n, sizeof n, "%d", remotes);
             kit_setting_begin_ex(ui, "remote-now", TR(remote_clients_now), &(kit_setting_opts){ 0 });
             kit_text(ui, n, .small = true, .tone = KIT_TONE_MUTED);
             kit_setting_end(ui);
@@ -210,13 +210,13 @@ void ui_remote_page(cui_ctx *ui) {
             /* changed by another computer or the web page in the last week: who, when, and back */
             const char *me = yyjson_get_str(yyjson_obj_get(yyjson_obj_get(o, "platform"), "number"));
             char mine[48];
-            yc_snprintf(mine, sizeof mine, "computer %s", me ? me : "");
-            if (pref_at && pref_by && *pref_by && strcmp(pref_by, mine) && yc_now() - (double)pref_at < 7 * 86400) {
+            yb_snprintf(mine, sizeof mine, "computer %s", me ? me : "");
+            if (pref_at && pref_by && *pref_by && strcmp(pref_by, mine) && yb_now() - (double)pref_at < 7 * 86400) {
                 char who[96], when[32], desc[300];
-                if (!strcmp(pref_by, "web")) yc_snprintf(who, sizeof who, "%s", TR(remote_nodes_by_web));
+                if (!strcmp(pref_by, "web")) yb_snprintf(who, sizeof who, "%s", TR(remote_nodes_by_web));
                 else TRF(who, sizeof who, remote_nodes_by_computer, TS("number", pref_by + (strncmp(pref_by, "computer ", 9) ? 0 : 9)));
                 struct tm tm;
-                yc_localtime((int64_t)pref_at, &tm);
+                yb_localtime((int64_t)pref_at, &tm);
                 strftime(when, sizeof when, "%Y-%m-%d %H:%M", &tm);
                 TRF(desc, sizeof desc, remote_nodes_changed, TS("who", who), TS("when", when), TS("name", *pref ? (pref_name && *pref_name ? pref_name : pref) : TR(remote_nodes_auto)));
                 kit_setting_begin_ex(ui, "nodes-changed", TR(remote_nodes_changed_title), &(kit_setting_opts){ .description = desc });
@@ -241,10 +241,10 @@ void ui_remote_page(cui_ctx *ui) {
             char desc[200], val[64], ms[16], ls[16];
             if (rg && *rg) TRF(desc, sizeof desc, remote_node_desc, TS("where", rg), TS("plan", in_plan ? TR(remote_node_in_plan) : TR(remote_node_not_in_plan)));
             else TRF(desc, sizeof desc, remote_node_desc_plain, TS("plan", in_plan ? TR(remote_node_in_plan) : TR(remote_node_not_in_plan)));
-            yc_snprintf(ms, sizeof ms, rtt == 0 ? "<1" : "%d", rtt);
-            yc_snprintf(ls, sizeof ls, "%d", loss);
-            if (!online) yc_snprintf(val, sizeof val, "%s", TR(remote_node_offline));
-            else if (rtt < 0) yc_snprintf(val, sizeof val, "%s", TR(remote_node_noanswer));
+            yb_snprintf(ms, sizeof ms, rtt == 0 ? "<1" : "%d", rtt);
+            yb_snprintf(ls, sizeof ls, "%d", loss);
+            if (!online) yb_snprintf(val, sizeof val, "%s", TR(remote_node_offline));
+            else if (rtt < 0) yb_snprintf(val, sizeof val, "%s", TR(remote_node_noanswer));
             else if (loss > 0) TRF(val, sizeof val, remote_node_loss, TS("ms", ms), TS("loss", ls));
             else TRF(val, sizeof val, remote_node_ms, TS("ms", ms));
             cui_push_id_int(ui, (int)k);
@@ -270,7 +270,7 @@ void ui_remote_page(cui_ctx *ui) {
             int64_t seen = yyjson_get_sint(yyjson_obj_get(x, "last_seen"));
             if (!key) continue;
             char when[32] = "", desc[200];
-            if (seen) { struct tm tm; yc_localtime(seen, &tm); strftime(when, sizeof when, "%Y-%m-%d %H:%M", &tm); }
+            if (seen) { struct tm tm; yb_localtime(seen, &tm); strftime(when, sizeof when, "%Y-%m-%d %H:%M", &tm); }
             TRF(desc, sizeof desc, remote_device_desc, TS("route", route ? route : "?"), TS("when", when), TS("state", revoked ? TR(remote_device_revoked) : connected ? TR(remote_device_connected) : ""));
             cui_push_id_int(ui, (int)i);
             kit_setting_begin_ex(ui, "device", name && *name ? name : key, &(kit_setting_opts){ .description = desc });

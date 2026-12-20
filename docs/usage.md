@@ -41,7 +41,7 @@
 - **代码**：`core/usage/qcli.c`（`qcli.h`），回答的形状在 `qparse.c` 的 `yc_quota_from_cli`（`fuzz_quota` 一起 fuzz）。不读任何 CLI 的登录凭据：问的是 CLI 自己。
   - Claude Code：起 `claude --output-format=stream-json --input-format=stream-json --verbose --setting-sources=`（档案的命令、环境、`CLAUDE_CONFIG_DIR`），发 `initialize` 和控制请求 `get_usage`（`skip_behaviors`），拿到回答就结束。实测 1–2 秒，`total_cost_usd` 0，`~/.claude/projects` 里不多一个会话。
   - Codex：起 `codex app-server`，`initialize`、`initialized`、`account/rateLimits/read`。stdin 一关它就退出、不等回答（实测），所以和 Claude 一样是 loop 上的子进程（`acp.c` 的传输），每个有 30 秒的定时器。API key 登录的回答是 “chatgpt authentication required”，当作“这个账号没有套餐窗口”（持久，不再问）。
-  - agy：`agy -p /usage --output-format json --print-timeout 30s`；omp：`omp usage --json`（多行的 JSON，所以不走按行的传输）。都是 pool 上的 `yc_run`（NET 车道），命令是档案的命令去掉末尾的 `acp` 再加这些参数，环境是档案的。
+  - agy：`agy -p /usage --output-format json --print-timeout 30s`；omp：`omp usage --json`（多行的 JSON，所以不走按行的传输）。都是 pool 上的 `yb_run`（NET 车道），命令是档案的命令去掉末尾的 `acp` 再加这些参数，环境是档案的。
   - 哪个 CLI：Claude / Codex 的驱动，命令名是 `agy` / `omp` 的 ACP agent，或者 `agents.json` 的 `"quota": {"cli": "claude|codex|agy|omp"}`（mock 就这样标）。
 - **保险**：Claude 的回答里 `session.total_cost_usd > 0`、agy 的回答里有 `num_turns` 或 token，就是“花了”（`spent`）：记成持久的错误，这种问法不再用（界面说明原因）。
 - **并发和频率**：同时最多 2 个 CLI 子进程，没空位的记成 `queued`（界面显示“正在查”的骨架），一个结束时（0 ms 的定时器，不在回调里直接递归）接着问下一个；每个档案最多一分钟问一次（会话报告也不催它）。

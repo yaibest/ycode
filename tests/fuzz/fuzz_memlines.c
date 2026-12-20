@@ -31,13 +31,13 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     const char *rest = (const char *)data + 1;
     size_t n = size - 1;
     const char *nul = memchr(rest, 0, n);
-    char *rec = nul ? yc_strndup(rest, (size_t)(nul - rest)) : yc_strndup(rest, n);
-    char *file = nul ? yc_strndup(nul + 1, n - (size_t)(nul - rest) - 1) : yc_strdup("");
+    char *rec = nul ? yb_strndup(rest, (size_t)(nul - rest)) : yb_strndup(rest, n);
+    char *file = nul ? yb_strndup(nul + 1, n - (size_t)(nul - rest) - 1) : yb_strdup("");
     if (!rec || !file) abort();
     size_t rn = strlen(rec), fn = strlen(file);   /* (a NUL inside: the text up to it, as the reader drops NULs) */
     yc_mem_facts G;   /* (the guard: the file's first fact, as if a tidy-up had taken it out) */
     yc_mem_parse(file, fn, &G);
-    char *guard = (data[0] & 2) && G.n ? yc_printf("\n%s\n", G.f[0].key) : NULL;
+    char *guard = (data[0] & 2) && G.n ? yb_printf("\n%s\n", G.f[0].key) : NULL;
     yc_mem_facts_free(&G);
     yc_mem_turn turn = { owner, "fuzz", "2026-12-02", guard };
     yc_mem_result r;

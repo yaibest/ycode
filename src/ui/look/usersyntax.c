@@ -23,10 +23,10 @@ static struct {
     char *blob;
     size_t n;
     uint64_t blob_ver;
-    yc_syn_set *built;
-    yc_syn_report *built_rep;
+    yb_syn_set *built;
+    yb_syn_report *built_rep;
     /* the current set's, for the settings page */
-    yc_syn_report rep;
+    yb_syn_report rep;
     int more;
     long swaps, waited;           /* sets swapped in; swaps put off (RETIRED_MAX still held) */
 } B;
@@ -50,7 +50,7 @@ static int split_files(char *blob, size_t n, char **names, char **texts, size_t 
         if (!strcmp(p, "more")) { *more = (int)len; p = nl + 1; continue; }
         char *bytes = nl + 1;
         if (len > (long long)(end - bytes)) break;
-        if (k < YC_SYN_FILES) {
+        if (k < YB_SYN_FILES) {
             names[k] = p;
             texts[k] = len >= 0 ? bytes : NULL;
             lens[k] = len >= 0 ? (size_t)len : 0;
@@ -65,24 +65,24 @@ static int build_more;   /* the build thread's, read after it is joined */
 
 static void build_main(void *arg) {
     (void)arg;
-    char *names[YC_SYN_FILES], *texts[YC_SYN_FILES];
-    size_t lens[YC_SYN_FILES];
+    char *names[YB_SYN_FILES], *texts[YB_SYN_FILES];
+    size_t lens[YB_SYN_FILES];
     int more = 0;
     int k = split_files(B.blob, B.n, names, texts, lens, &more);
     B.built_rep = malloc(sizeof *B.built_rep);
     if (!B.built_rep) abort();   /* small: fatal when it fails */
-    B.built = yc_syn_set_build((const char *const *)names, (const char *const *)texts, lens, k, B.blob_ver, B.built_rep);
+    B.built = yb_syn_set_build((const char *const *)names, (const char *const *)texts, lens, k, B.blob_ver, B.built_rep);
     build_more = more;
     uv_mutex_lock(&B.done_lock);
     B.done = true;
     uv_mutex_unlock(&B.done_lock);
-    yc_wake_ui();
+    yb_wake_ui();
 }
 
 static void build_start(const ui_res *r) {
     free(B.blob);
     B.blob = malloc(r->n + 1);
-    if (!B.blob) abort();   /* at most YC_SYN_FILES * 64 KB */
+    if (!B.blob) abort();   /* at most YB_SYN_FILES * 64 KB */
     memcpy(B.blob, r->blob, r->n);
     B.blob[r->n] = 0;
     B.n = r->n;
@@ -93,8 +93,8 @@ static void build_start(const ui_res *r) {
 }
 
 /* on the UI thread: s becomes the set; false when too many old ones are still held (s kept for the next frame) */
-static bool swap_in(yc_syn_set *s) {
-    yc_syn_set *old;
+static bool swap_in(yb_syn_set *s) {
+    yb_syn_set *old;
     if (!ui_syn_put(s, &old)) { B.waited++; return false; }
     /* everything that keeps a language finds it again in the new set, while the old one is still there (held) */
     ui_editor_syntax_changed();
@@ -130,6 +130,6 @@ void ui_syntaxes_frame(void) {
 }
 
 /* the settings page's: the files and what became of each; how many were left out */
-int ui_syntax_files(const yc_syn_file_result **out) { *out = B.rep.files; return B.rep.n; }
+int ui_syntax_files(const yb_syn_file_result **out) { *out = B.rep.files; return B.rep.n; }
 int ui_syntax_more(void) { return B.more; }
 long ui_syntax_swaps(void) { return B.swaps; }

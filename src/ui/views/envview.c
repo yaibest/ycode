@@ -35,11 +35,11 @@ void ui_env_connect_test(int how, bool open) {   /* self test: the dialog open o
     ui_env_open_connect();
     V.connect = open;
     V.how = how;
-    yc_snprintf(V.dhost, sizeof V.dhost, "192.168.1.20");
-    yc_snprintf(V.target, sizeof V.target, "me@devbox");
+    yb_snprintf(V.dhost, sizeof V.dhost, "192.168.1.20");
+    yb_snprintf(V.target, sizeof V.target, "me@devbox");
 }
 
-void ui_env_open_connect(void) { V.connect = true; V.name[0] = V.target[0] = V.dhost[0] = V.dkey[0] = 0; yc_snprintf(V.dport, sizeof V.dport, "47391"); V.focus = true; }
+void ui_env_open_connect(void) { V.connect = true; V.name[0] = V.target[0] = V.dhost[0] = V.dkey[0] = 0; yb_snprintf(V.dport, sizeof V.dport, "47391"); V.focus = true; }
 
 /* a step's words as the person reads them (ssh's own are shown as they are) */
 static const char *step_text(const char *s) {
@@ -56,7 +56,7 @@ static const char *step_text(const char *s) {
     return s;
 }
 
-static void mb_text(char *out, size_t cap, size_t bytes) { yc_snprintf(out, cap, "%.1f", (double)bytes / (1024.0 * 1024.0)); }
+static void mb_text(char *out, size_t cap, size_t bytes) { yb_snprintf(out, cap, "%.1f", (double)bytes / (1024.0 * 1024.0)); }
 
 /* the connecting card's words and where it is (view.c paints it): the host build on its way (ui_env_install) */
 bool ui_env_install_card(ui_env_card *c) {
@@ -65,16 +65,16 @@ bool ui_env_install_card(ui_env_card *c) {
     memset(c, 0, sizeof *c);
     const struct ui_env *e = ui_env_now();
     TRF(c->title, sizeof c->title, env_install_title, TS("name", e ? e->name : "?"), TS("machine", iv.machine));
-    yc_snprintf(c->labels[0], sizeof c->labels[0], "%s", iv.fetched ? TR(env_install_download) : TR(env_install_local));
-    yc_snprintf(c->labels[1], sizeof c->labels[1], "%s", TR(env_install_upload));
-    yc_snprintf(c->labels[2], sizeof c->labels[2], "%s", TR(env_install_start));
+    yb_snprintf(c->labels[0], sizeof c->labels[0], "%s", iv.fetched ? TR(env_install_download) : TR(env_install_local));
+    yb_snprintf(c->labels[1], sizeof c->labels[1], "%s", TR(env_install_upload));
+    yb_snprintf(c->labels[2], sizeof c->labels[2], "%s", TR(env_install_start));
     c->step = iv.step;
     c->frac = -1;
     char done[32], total[32];
     mb_text(done, sizeof done, iv.done);
     mb_text(total, sizeof total, iv.total);
-    if (iv.step == 0 && iv.checking) yc_snprintf(c->detail, sizeof c->detail, "%s", TR(env_install_checking));
-    else if (iv.step == 2) yc_snprintf(c->detail, sizeof c->detail, "%s", TR(env_install_starting));
+    if (iv.step == 0 && iv.checking) yb_snprintf(c->detail, sizeof c->detail, "%s", TR(env_install_checking));
+    else if (iv.step == 2) yb_snprintf(c->detail, sizeof c->detail, "%s", TR(env_install_starting));
     else if (iv.total) {
         char raw[32];
         mb_text(raw, sizeof raw, iv.raw_total);
@@ -93,7 +93,7 @@ void ui_env_banner_text(char *out, size_t cap) {
     bool failed = false;
     ui_env_status(st, sizeof st, &failed);
     TRF(out, cap, env_connecting, TS("name", e ? e->name : "?"), TS("step", step_text(st)));
-    if (M.env_cached) { size_t l = strlen(out); yc_snprintf(out + l, cap - l, " \xc2\xb7 %s", TR(env_cached)); }
+    if (M.env_cached) { size_t l = strlen(out); yb_snprintf(out + l, cap - l, " \xc2\xb7 %s", TR(env_cached)); }
 }
 
 static void list_dialog(cui_ctx *ui) {
@@ -108,10 +108,10 @@ static void list_dialog(cui_ctx *ui) {
                 const struct ui_env *e = &M.envs[i];
                 cui_push_id_int(ui, i);
                 char meta[256], when[32] = "";
-                if (e->last_at) { struct tm tm; time_t t = (time_t)e->last_at; yc_localtime(t, &tm); strftime(when, sizeof when, "%Y-%m-%d %H:%M", &tm); }
+                if (e->last_at) { struct tm tm; time_t t = (time_t)e->last_at; yb_localtime(t, &tm); strftime(when, sizeof when, "%Y-%m-%d %H:%M", &tm); }
                 char kind[160], addr[300];
                 ui_env_route_text(e, kind, sizeof kind, addr, sizeof addr);   /* (never the route itself: a direct one holds its key) */
-                yc_snprintf(meta, sizeof meta, "%s \xc2\xb7 %s%s%s", kind, addr, when[0] ? " \xc2\xb7 " : "", when);
+                yb_snprintf(meta, sizeof meta, "%s \xc2\xb7 %s%s%s", kind, addr, when[0] ? " \xc2\xb7 " : "", when);
                 kit_separator(ui);
                 cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER, .pad_y = 2) {
                     cui_column(ui, .width = CUI_FILL, .gap = 1) {
@@ -139,7 +139,7 @@ static bool direct_route(char *out, size_t cap) {
     bool hex = kl == 64;
     for (size_t i = 0; hex && i < kl; i++) hex = (V.dkey[i] >= '0' && V.dkey[i] <= '9') || (V.dkey[i] >= 'a' && V.dkey[i] <= 'f') || (V.dkey[i] >= 'A' && V.dkey[i] <= 'F');
     if (!V.dhost[0] || strchr(V.dhost, ' ') || port <= 0 || port > 65535 || !hex) return false;
-    yc_snprintf(out, cap, "direct:%s:%d:%s", V.dhost, port, V.dkey);
+    yb_snprintf(out, cap, "direct:%s:%d:%s", V.dhost, port, V.dkey);
     return true;
 }
 
@@ -281,13 +281,13 @@ static void askpass_dialog(cui_ctx *ui) {
 /* a platform environment asked for before its platform was kept: added once this computer's core lists the platform */
 static void pending_platform_env(void) {
     if (!V.pending) return;
-    if (!V.pending_at) V.pending_at = yc_now();
+    if (!V.pending_at) V.pending_at = yb_now();
     int r = ui_env_pair_link(V.pair, V.name);
     if (r < 0 && M.nplatforms) {   /* a number and a password, on the platform just kept (the last one listed) */
         unsigned long long number = strtoull(V.pair, NULL, 10);
         if (number) { ui_env_add_npf(V.name[0] ? V.name : V.pair, M.platforms[M.nplatforms - 1].id, number, V.ppass); r = 1; }
     }
-    if (r == 1 || yc_now() - V.pending_at > 10) { V.pending = false; V.pending_at = 0; memset(V.ppass, 0, sizeof V.ppass); V.pair[0] = V.plat[0] = 0; }
+    if (r == 1 || yb_now() - V.pending_at > 10) { V.pending = false; V.pending_at = 0; memset(V.ppass, 0, sizeof V.ppass); V.pair[0] = V.plat[0] = 0; }
 }
 
 void ui_env_dialogs(cui_ctx *ui) {
@@ -306,7 +306,7 @@ void ui_env_dialogs(cui_ctx *ui) {
 const char *ui_env_label(char *out, size_t cap) {
     const struct ui_env *now = ui_env_now();
     const char *name = now ? now->name : TR(env_local);
-    yc_snprintf(out, cap, "%.*s", (int)yc_utf8_cut(name, strlen(name), 40), name);
+    yb_snprintf(out, cap, "%.*s", (int)yb_utf8_cut(name, strlen(name), 40), name);
     return out;
 }
 
@@ -343,14 +343,14 @@ static struct {
 } MG;
 
 void ui_envs_test(const char *rename_id, const char *name, const char *remove_id) {   /* (self test) */
-    if (rename_id) { yc_snprintf(MG.editing, sizeof MG.editing, "%s", rename_id); yc_snprintf(MG.name, sizeof MG.name, "%s", name ? name : ""); }
-    if (remove_id) { yc_snprintf(MG.removing, sizeof MG.removing, "%s", remove_id); MG.remove_open = true; }
+    if (rename_id) { yb_snprintf(MG.editing, sizeof MG.editing, "%s", rename_id); yb_snprintf(MG.name, sizeof MG.name, "%s", name ? name : ""); }
+    if (remove_id) { yb_snprintf(MG.removing, sizeof MG.removing, "%s", remove_id); MG.remove_open = true; }
 }
 
 static void env_row(cui_ctx *ui, const struct ui_env *e) {
     char kind[160], addr[300], when[32] = "", desc[600];
     ui_env_route_text(e, kind, sizeof kind, addr, sizeof addr);
-    if (e->last_at) { struct tm tm; yc_localtime((time_t)e->last_at, &tm); strftime(when, sizeof when, "%Y-%m-%d %H:%M", &tm); }
+    if (e->last_at) { struct tm tm; yb_localtime((time_t)e->last_at, &tm); strftime(when, sizeof when, "%Y-%m-%d %H:%M", &tm); }
     if (when[0]) TRF(desc, sizeof desc, env_manage_desc, TS("kind", kind), TS("addr", addr), TS("when", when));
     else TRF(desc, sizeof desc, env_manage_desc_never, TS("kind", kind), TS("addr", addr));
     bool current = !strcmp(M.env, e->id);
@@ -371,11 +371,11 @@ static void env_row(cui_ctx *ui, const struct ui_env *e) {
     if (current) kit_text(ui, TR(env_current), .small = true, .tone = KIT_TONE_DIM);
     else if (kit_link(ui, "env-go", TR(env_switch))) ui_env_switch_soon(e->id);
     if (kit_link(ui, "env-rename", TR(env_manage_rename))) {
-        yc_snprintf(MG.editing, sizeof MG.editing, "%s", e->id);
-        yc_snprintf(MG.name, sizeof MG.name, "%s", e->name);
+        yb_snprintf(MG.editing, sizeof MG.editing, "%s", e->id);
+        yb_snprintf(MG.name, sizeof MG.name, "%s", e->name);
         MG.focus = true;
     }
-    if (kit_link(ui, "env-remove", TR(env_remove))) { yc_snprintf(MG.removing, sizeof MG.removing, "%s", e->id); MG.remove_open = true; }
+    if (kit_link(ui, "env-remove", TR(env_remove))) { yb_snprintf(MG.removing, sizeof MG.removing, "%s", e->id); MG.remove_open = true; }
     kit_setting_end(ui);
 }
 
@@ -403,8 +403,8 @@ void ui_envs_page(cui_ctx *ui) {
             const struct ui_platform *p = &M.platforms[i];
             int users = ui_env_platform_users(p->id);
             char fp[24], desc[300];
-            if (strlen(p->id) == 16) yc_snprintf(fp, sizeof fp, "%.4s-%.4s-%.4s-%.4s", p->id, p->id + 4, p->id + 8, p->id + 12);
-            else yc_snprintf(fp, sizeof fp, "%s", p->id);
+            if (strlen(p->id) == 16) yb_snprintf(fp, sizeof fp, "%.4s-%.4s-%.4s-%.4s", p->id, p->id + 4, p->id + 8, p->id + 12);
+            else yb_snprintf(fp, sizeof fp, "%s", p->id);
             TRF(desc, sizeof desc, env_platform_desc, TS("fp", fp), TN("n", users));
             cui_push_id_int(ui, i);
             kit_setting_begin_ex(ui, "plat", p->name[0] ? p->name : fp, &(kit_setting_opts){ .description = desc });

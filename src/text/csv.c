@@ -3,12 +3,12 @@
 #include "text/csv.h"
 #include <string.h>
 
-char yc_csv_sep(const char *path) {
+char yb_csv_sep(const char *path) {
     size_t n = path ? strlen(path) : 0;
     return n >= 4 && !strcmp(path + n - 4, ".tsv") ? '\t' : ',';
 }
 
-int yc_csv_rows(const char *text, size_t n, char sep, uint32_t *rows, int cap, bool *more) {
+int yb_csv_rows(const char *text, size_t n, char sep, uint32_t *rows, int cap, bool *more) {
     (void)sep;
     int k = 0;
     *more = false;
@@ -34,7 +34,7 @@ int yc_csv_rows(const char *text, size_t n, char sep, uint32_t *rows, int cap, b
     return k;
 }
 
-int yc_csv_cell(const char *text, size_t start, size_t end, char sep, int col, char *out, size_t cap) {
+int yb_csv_cell(const char *text, size_t start, size_t end, char sep, int col, char *out, size_t cap) {
     if (out && cap) out[0] = 0;
     int c = 0;
     size_t i = start, w = 0;
@@ -55,7 +55,7 @@ int yc_csv_cell(const char *text, size_t start, size_t end, char sep, int col, c
         }
         if (want) out[w] = 0;
         c++;
-        if (i >= end || c >= YC_CSV_COLS) break;
+        if (i >= end || c >= YB_CSV_COLS) break;
         i++;   /* the separator */
         if (i == end) { c++; break; }   /* a trailing separator: an empty last cell */
     }

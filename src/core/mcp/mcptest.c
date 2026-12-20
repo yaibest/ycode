@@ -21,12 +21,12 @@
 
 void yc_mcp_test(const yc_mcp_server *srv);
 
-static char *expanded(const char *v) { char *missing = NULL; char *s = yc_agent_expand(v, &missing); free(missing); return s ? s : yc_strdup(v); }
+static char *expanded(const char *v) { char *missing = NULL; char *s = yc_agent_expand(v, &missing); free(missing); return s ? s : yb_strdup(v); }
 
 static void report(const char *name, bool ok, int tools, const char *why) {
     char n[16];
-    yc_snprintf(n, sizeof n, "%d", tools < 0 ? 0 : tools);
-    char *st = ok ? yc_t("core-mcp-test-ok", n, NULL) : yc_strdup(YC_T("core-mcp-test-failed"));
+    yb_snprintf(n, sizeof n, "%d", tools < 0 ? 0 : tools);
+    char *st = ok ? yc_t("core-mcp-test-ok", n, NULL) : yb_strdup(YC_T("core-mcp-test-failed"));
     yc_mcp_seen_set(name, st, ok ? NULL : (why && *why ? why : YC_T("core-mcp-test-no-answer")), 0);
     free(st);
 }
@@ -77,7 +77,7 @@ static void on_exit_cb(yc_rpc *r, int64_t status, const char *tail, void *u) {
     if (!s->done) {   /* ended (or ended by a deadline) before it answered: what it said last */
         char why[200] = "";
         if (tail) {
-            yc_snprintf(why, sizeof why, "%s", tail);
+            yb_snprintf(why, sizeof why, "%s", tail);
             for (char *c = why; *c; c++) if ((unsigned char)*c < 0x20) *c = ' ';
         }
         report(s->name, false, 0, why[0] ? why : NULL);
@@ -86,7 +86,7 @@ static void on_exit_cb(yc_rpc *r, int64_t status, const char *tail, void *u) {
 }
 
 static void test_stdio(const yc_mcp_server *srv) {
-    char **head = yc_env_command(srv->command);
+    char **head = yb_env_command(srv->command);
     if (!head) { char *w = yc_t("core-start-failed", srv->command, "not found"); report(srv->name, false, 0, w); free(w); return; }
     char *argv[YC_MCP_ITEMS + 4];
     int n = 0;
@@ -97,11 +97,11 @@ static void test_stdio(const yc_mcp_server *srv) {
     int ne = 0;
     for (int k = 0; k < srv->nenv; k++) extra[ne++] = expanded(srv->env[k]);
     extra[ne] = NULL;
-    char **env = yc_env_with(extra);
+    char **env = yb_env_with(extra);
     static const yc_rpc_handlers H = { .on_message = on_message, .on_exit = on_exit_cb };
     stdio_test *s = calloc(1, sizeof *s);
     if (!s) abort();
-    yc_snprintf(s->name, sizeof s->name, "%s", srv->name);
+    yb_snprintf(s->name, sizeof s->name, "%s", srv->name);
     char *err = NULL;
     yc_rpc *r = yc_rpc_spawn(&CORE.loop, argv, NULL, env, &H, s, &err);
     if (!r) { report(srv->name, false, 0, err); free(s); }
@@ -111,7 +111,7 @@ static void test_stdio(const yc_mcp_server *srv) {
         s->init_id = yc_rpc_request_by(r, "initialize", d, p, MCP_TEST_SECONDS);
     }
     free(err);
-    yc_env_free_list(env);
+    yb_env_free_list(env);
     for (int k = 0; k < ne; k++) free(extra[k]);
     for (int k = 0; k < n; k++) free(argv[k]);
     free(head);   /* (its strings were argv's) */
@@ -130,27 +130,27 @@ typedef struct {
 
 /* one POST of json through core/net (on the pool: its bridge); the reply (yc_net_reply_free) */
 static void post(http_test *h, const char *json, const char *session, yc_net_reply *r) {
-    yc_http_header hs[MCP_TEST_HEADERS + 3];
+    yb_http_header hs[MCP_TEST_HEADERS + 3];
     int n = 0;
-    hs[n++] = (yc_http_header){ "Content-Type", "application/json", false };
-    hs[n++] = (yc_http_header){ "Accept", "application/json, text/event-stream", false };
-    for (int k = 0; k < h->nh; k++) hs[n++] = (yc_http_header){ h->hnames[k], h->hvalues[k], true };
-    if (session && *session) hs[n++] = (yc_http_header){ "Mcp-Session-Id", session, false };
+    hs[n++] = (yb_http_header){ "Content-Type", "application/json", false };
+    hs[n++] = (yb_http_header){ "Accept", "application/json, text/event-stream", false };
+    for (int k = 0; k < h->nh; k++) hs[n++] = (yb_http_header){ h->hnames[k], h->hvalues[k], true };
+    if (session && *session) hs[n++] = (yb_http_header){ "Mcp-Session-Id", session, false };
     yc_net_fetch(&(yc_net_req){ .method = "POST", .url = h->url, .headers = hs, .nheaders = n, .body = json, .nbody = strlen(json),
                                 .total_ms = 20000, .idle_ms = 20000, .max_body = YC_MCP_REPLY_MAX, .allow_lan_http = true }, r);
 }
 
 /* why it failed, said plainly: the class of a network failure, or the HTTP status. true: it failed */
 static bool failed_why(const yc_net_reply *r, char *why, size_t cap) {
-    if (r->err != YC_NET_OK) {
-        const char *id = r->err == YC_NET_DNS ? YC_T("core-mcp-test-no-host") : r->err == YC_NET_CONNECT ? YC_T("core-mcp-test-refused")
-                       : r->err == YC_NET_TIMEOUT ? YC_T("core-mcp-test-timeout") : r->err == YC_NET_TLS ? YC_T("core-mcp-test-tls") : NULL;
-        yc_snprintf(why, cap, "%s", id ? id : yc_net_reply_why(r));
+    if (r->err != YB_NET_OK) {
+        const char *id = r->err == YB_NET_DNS ? YC_T("core-mcp-test-no-host") : r->err == YB_NET_CONNECT ? YC_T("core-mcp-test-refused")
+                       : r->err == YB_NET_TIMEOUT ? YC_T("core-mcp-test-timeout") : r->err == YB_NET_TLS ? YC_T("core-mcp-test-tls") : NULL;
+        yb_snprintf(why, cap, "%s", id ? id : yc_net_reply_why(r));
         return true;
     }
     if (r->status < 400) return false;
-    if (r->status == 401 || r->status == 403) yc_snprintf(why, cap, "%s", YC_T("core-mcp-test-unauthorized"));
-    else { char n[16]; yc_snprintf(n, sizeof n, "%d", r->status); char *t = yc_t("core-mcp-test-status", n, NULL); yc_snprintf(why, cap, "%s", t); free(t); }
+    if (r->status == 401 || r->status == 403) yb_snprintf(why, cap, "%s", YC_T("core-mcp-test-unauthorized"));
+    else { char n[16]; yb_snprintf(n, sizeof n, "%d", r->status); char *t = yc_t("core-mcp-test-status", n, NULL); yb_snprintf(why, cap, "%s", t); free(t); }
     return true;
 }
 
@@ -196,21 +196,21 @@ static void http_after(void *u, bool ran) {
 static void test_http(const yc_mcp_server *srv) {
     http_test *h = calloc(1, sizeof *h);
     if (!h) abort();
-    yc_snprintf(h->name, sizeof h->name, "%s", srv->name);
+    yb_snprintf(h->name, sizeof h->name, "%s", srv->name);
     h->url = expanded(srv->url);
     for (int k = 0; k < srv->nheaders && h->nh < MCP_TEST_HEADERS; k++) {   /* "Name: value" each */
         char *v = expanded(srv->headers[k]);
         char *c = strchr(v, ':');
         if (c && c > v) {
-            h->hnames[h->nh] = yc_strndup(v, (size_t)(c - v));
+            h->hnames[h->nh] = yb_strndup(v, (size_t)(c - v));
             c++;
             while (*c == ' ') c++;
-            h->hvalues[h->nh++] = yc_strdup(c);
+            h->hvalues[h->nh++] = yb_strdup(c);
         }
         memset(v, 0, strlen(v));
         free(v);
     }
-    yc_sched(&(yc_task_opts){ .lane = YC_LANE_NET, .prio = YC_PRIO_VISIBLE, .seconds = 70 }, http_work, http_after, h);
+    yb_sched(&(yb_task_opts){ .lane = YC_LANE_NET, .prio = YC_PRIO_VISIBLE, .seconds = 70 }, http_work, http_after, h);
 }
 
 void yc_mcp_test(const yc_mcp_server *srv) {

@@ -36,10 +36,10 @@ static void put(void *ctx, void *data, int size) {
     m->n += (size_t)size;
 }
 
-uint8_t *yc_png_encode(const uint8_t *rgba, uint32_t w, uint32_t h, size_t *len) {
+uint8_t *yb_png_encode(const uint8_t *rgba, uint32_t w, uint32_t h, size_t *len) {
     png_mem m = { 0 };
     *len = 0;
-    if (!rgba || !w || !h || w > YC_PNG_MAX_SIDE || h > YC_PNG_MAX_SIDE) return NULL;
+    if (!rgba || !w || !h || w > YB_PNG_MAX_SIDE || h > YB_PNG_MAX_SIDE) return NULL;
     if (!stbi_write_png_to_func(put, &m, (int)w, (int)h, 4, rgba, (int)w * 4) || m.failed) { free(m.p); return NULL; }
     *len = m.n;
     return m.p;

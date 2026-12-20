@@ -24,13 +24,13 @@ static const char *const SCHEMA[] = {
     "CREATE TABLE IF NOT EXISTS quota(profile TEXT PRIMARY KEY, at INT, body TEXT)",
 };
 
-char *yc_usage_db_path(const char *data_dir) { return yc_printf("%s/usage.db", data_dir); }
+char *yc_usage_db_path(const char *data_dir) { return yb_printf("%s/usage.db", data_dir); }
 
 static void remove_files(const char *path) {
-    yc_fs_remove(path, NULL);
-    char *w = yc_printf("%s-wal", path), *s = yc_printf("%s-shm", path);
-    yc_fs_remove(w, NULL);
-    yc_fs_remove(s, NULL);
+    yb_fs_remove(path, NULL);
+    char *w = yb_printf("%s-wal", path), *s = yb_printf("%s-shm", path);
+    yb_fs_remove(w, NULL);
+    yb_fs_remove(s, NULL);
     free(w);
     free(s);
 }
@@ -53,7 +53,7 @@ static sqlite3 *open_once(const char *path, bool write, char **err) {
     sqlite3 *db = NULL;
     int flags = write ? SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE : SQLITE_OPEN_READONLY;
     if (sqlite3_open_v2(path, &db, flags | SQLITE_OPEN_NOMUTEX, NULL) != SQLITE_OK) {
-        if (err) *err = yc_strdup(db ? sqlite3_errmsg(db) : "sqlite");
+        if (err) *err = yb_strdup(db ? sqlite3_errmsg(db) : "sqlite");
         sqlite3_close(db);
         return NULL;
     }
@@ -107,7 +107,7 @@ void yc_ufile_clear(yc_ufile *f) {
 
 bool yc_udb_file(yc_udb *u, const char *path, yc_ufile *out) {
     memset(out, 0, sizeof *out);
-    out->path = yc_strdup(path);
+    out->path = yb_strdup(path);
     sqlite3_stmt *st = NULL;
     bool found = false;
     if (sqlite3_prepare_v2(u->db, "SELECT src, dev, ino, size, mtime, off, tail, state FROM files WHERE path = ?", -1, &st, NULL) != SQLITE_OK) return false;
@@ -125,7 +125,7 @@ bool yc_udb_file(yc_udb *u, const char *path, yc_ufile *out) {
         if (n > 0) memcpy(out->tail, sqlite3_column_blob(st, 6), (size_t)n);
         out->ntail = n > 0 ? n : 0;
         const char *s = (const char *)sqlite3_column_text(st, 7);
-        out->state = s ? yc_strdup(s) : NULL;
+        out->state = s ? yb_strdup(s) : NULL;
     }
     sqlite3_finalize(st);
     return found;
@@ -180,7 +180,7 @@ static void take_sessions(yc_ubatch *b, const char *text) {   /* "session \t pro
     for (const char *p = text; *p && b->nsessions < YC_USAGE_SESSIONS;) {
         const char *e = strchr(p, '\n');
         size_t n = e ? (size_t)(e - p) : strlen(p);
-        char *line = yc_strndup(p, n);
+        char *line = yb_strndup(p, n);
         char *t1 = strchr(line, '\t'), *t2 = t1 ? strchr(t1 + 1, '\t') : NULL;
         if (t1 && t2) {
             *t1 = *t2 = 0;
@@ -189,12 +189,12 @@ static void take_sessions(yc_ubatch *b, const char *text) {   /* "session \t pro
                 b->sessions = realloc(b->sessions, (size_t)cap * sizeof *b->sessions);
                 if (!b->sessions) abort();
             }
-            b->sessions[b->nsessions++] = (session_row){ yc_strdup(line), yc_strdup(t1 + 1), t2[1] ? yc_strdup(t2 + 1) : NULL };
+            b->sessions[b->nsessions++] = (session_row){ yb_strdup(line), yb_strdup(t1 + 1), t2[1] ? yb_strdup(t2 + 1) : NULL };
         }
         free(line);
         p += n + (e ? 1 : 0);
     }
-    yc_qsort(b->sessions, (size_t)b->nsessions, sizeof *b->sessions, cmp_session);
+    yb_qsort(b->sessions, (size_t)b->nsessions, sizeof *b->sessions, cmp_session);
 }
 
 static const session_row *session_of(const yc_ubatch *b, const char *session) {
@@ -274,7 +274,7 @@ static int64_t dim(yc_ubatch *b, int kind, const char *s) {
     dim_slot *slot = &b->cache[kind][b->cache_next[kind]];
     b->cache_next[kind] = (b->cache_next[kind] + 1) % DIM_CACHE;
     free(slot->s);
-    slot->s = yc_strdup(s);
+    slot->s = yb_strdup(s);
     slot->id = id;
     return id;
 }
@@ -336,7 +336,7 @@ bool yc_ubatch_commit(yc_ubatch *b, char **err) {
     bool ok = !b->failed;
     if (ok && sqlite3_exec(b->u->db, "COMMIT", NULL, NULL, NULL) != SQLITE_OK) ok = false;
     if (!ok) {
-        if (err) *err = yc_strdup(sqlite3_errmsg(b->u->db));
+        if (err) *err = yb_strdup(sqlite3_errmsg(b->u->db));
         sqlite3_exec(b->u->db, "ROLLBACK", NULL, NULL, NULL);
     }
     sqlite3_finalize(b->seen_get);

@@ -4,7 +4,7 @@
  * its variants, the default's key starred), \x06 (the select's end). Plural rules after Winc's
  * locales (crates/winc-i18n, Apache-2.0): English has one and other, Chinese only other. */
 #include "ui/lang/tr.h"
-#include "base/util.h"   /* yc_snprintf */
+#include "base/util.h"   /* yb_snprintf */
 #include <assert.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -114,7 +114,7 @@ static const char *select_at(fmt *f, const char *p) {
     const char *val = "", *cat = NULL;
     if (nlen == 8 && !memcmp(name, "platform", 8)) val = TR_PLATFORM;
     else if (a && a->s) val = a->s;
-    else if (a) { yc_snprintf(value, sizeof value, "%lld", a->n); val = value; cat = plural(f->locale, a->n); }
+    else if (a) { yb_snprintf(value, sizeof value, "%lld", a->n); val = value; cat = plural(f->locale, a->n); }
     /* first pass: which variant (an exact key, then the plural category, then the default) */
     const char *chosen = NULL, *by_cat = NULL, *dflt = NULL;
     const char *q = p;
@@ -152,7 +152,7 @@ static const char *run(fmt *f, const char *p, char stop) {
             else {
                 const yc_targ *a = arg(f, name, nlen);
                 if (a && a->s) put(f, a->s, strlen(a->s));
-                else if (a) { char num[32]; int k = yc_snprintf(num, sizeof num, "%lld", a->n); put(f, num, (size_t)k); }
+                else if (a) { char num[32]; int k = yb_snprintf(num, sizeof num, "%lld", a->n); put(f, num, (size_t)k); }
                 else { assert(!"a message's variable not given"); put(f, name, nlen); }
             }
         } else if (*p == '\x03') p = select_at(f, p + 1);
@@ -197,7 +197,7 @@ const char *yc_tr(int id) {
 }
 
 static const char *arg_ref(const char *v, char *buf, size_t cap) {
-    if (v[0] != YC_T_REF[0]) return v;
+    if (v[0] != YB_T_REF[0]) return v;
     int id = yc_tr_find(v + 1);
     if (id < 0) return v + 1;   /* one this client does not know: its name */
     return yc_tr_fmt(buf, cap, id, 0, NULL);
@@ -214,12 +214,12 @@ const char *yc_tr_core(const char *s, char *out, size_t cap) {
     a[0] = b[0] = 0;
     if (e) {
         const char *e2 = strchr(e + 1, '\x1f');
-        yc_snprintf(a, sizeof a, "%.*s", (int)(e2 ? (size_t)(e2 - e - 1) : strlen(e + 1)), e + 1);
-        if (e2) yc_snprintf(b, sizeof b, "%s", e2 + 1);
+        yb_snprintf(a, sizeof a, "%.*s", (int)(e2 ? (size_t)(e2 - e - 1) : strlen(e + 1)), e + 1);
+        if (e2) yb_snprintf(b, sizeof b, "%s", e2 + 1);
     }
     int id = yc_tr_find(name);
-    if (id < 0) { yc_snprintf(out, cap, "%s", name); return out; }   /* an id this client does not know: its name, not nothing */
-    char ra[512], rb[512];   /* an argument that is an id itself (YC_T_REF: a file error's reason), translated too */
+    if (id < 0) { yb_snprintf(out, cap, "%s", name); return out; }   /* an id this client does not know: its name, not nothing */
+    char ra[512], rb[512];   /* an argument that is an id itself (YB_T_REF: a file error's reason), translated too */
     const char *va = arg_ref(a, ra, sizeof ra), *vb = arg_ref(b, rb, sizeof rb);
     yc_targ args[2] = { TS("a", va), TS("b", vb) };
     return yc_tr_fmt(out, cap, id, 2, args);

@@ -186,7 +186,7 @@ CI 还没加这两个目标（要 macOS 上的 Xcode 和 NDK），记在“还�
 
 **什么时候重拼**：资源型的键不靠回调，每帧用着时算一个签名（资源的版本、状态、是否在刷新），和上次拼它时不同就重拼；所以“加载中 → 出错 → 重试中”也会变。
 
-**着色**：`src/syntax` 逐行（`yc_syn_line`），语言按文件名和第一行（`yc_syn_detect_first_line`）。为此 `ycode_client` 链上了 `text` 和 `syntax` 的 core 那一半，iOS 的库从 3.5 MB 涨到约 4.1 MB。
+**着色**：`src/syntax` 逐行（`yb_syn_line`），语言按文件名和第一行（`yb_syn_detect_first_line`）。为此 `ycode_client` 链上了 `text` 和 `syntax` 的 core 那一半，iOS 的库从 3.5 MB 涨到约 4.1 MB。
 
 ### 终端
 

@@ -7,7 +7,7 @@
 
 static void utc(int64_t t, struct tm *out) { time_t x = (time_t)t; gmtime_r(&x, out); }
 static int64_t from_utc(struct tm *tm) { return (int64_t)timegm(tm); }
-static const yc_cron_clock UTC = { utc, from_utc };
+static const yb_cron_clock UTC = { utc, from_utc };
 
 static int64_t at(int y, int mo, int d, int h, int mi) {
     struct tm tm = { 0 };
@@ -16,9 +16,9 @@ static int64_t at(int y, int mo, int d, int h, int mi) {
 }
 
 static int64_t next(const char *s, int64_t after) {
-    yc_cron c;
-    if (!yc_cron_parse(s, strlen(s), &c)) return -1;
-    return yc_cron_next(&c, after, &UTC);
+    yb_cron c;
+    if (!yb_cron_parse(s, strlen(s), &c)) return -1;
+    return yb_cron_next(&c, after, &UTC);
 }
 
 void test_cron(void) {
@@ -43,9 +43,9 @@ void test_cron(void) {
     const char *bad[] = { "", "* * * *", "* * * * * *", "60 * * * *", "* 24 * * *", "* * 0 * *", "* * 32 * *", "* * * 13 *",
                           "* * * * 8", "5-1 * * * *", "*/0 * * * *", "1, * * * *", ",1 * * * *", "a * * * *", "* * * foo *",
                           "1-2-3 * * * *", "*/ * * * *", "0 9 * * mon\n", "0000 * * * *" };
-    for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) { yc_cron c; CHECK(!yc_cron_parse(bad[i], strlen(bad[i]), &c)); }
-    yc_cron c;
-    CHECK(yc_cron_parse("  0   9 * *  MON-fri ", 21, &c) && c.wday == 0x3E);
+    for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) { yb_cron c; CHECK(!yb_cron_parse(bad[i], strlen(bad[i]), &c)); }
+    yb_cron c;
+    CHECK(yb_cron_parse("  0   9 * *  MON-fri ", 21, &c) && c.wday == 0x3E);
     char nul[] = "0 9 * *\0*";
-    CHECK(!yc_cron_parse(nul, 9, &c));
+    CHECK(!yb_cron_parse(nul, 9, &c));
 }

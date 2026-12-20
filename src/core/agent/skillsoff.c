@@ -43,25 +43,25 @@ bool yc_skill_is_off(const char *name) {
 }
 
 void yc_skills_off_load(void) {
-    char *path = yc_printf("%s/skills-off.json", CORE.data_dir);
+    char *path = yb_printf("%s/skills-off.json", CORE.data_dir);
     size_t n = 0;
-    char *json = yc_fs_read(path, 1 << 18, &n);   /* (at start, before the loop runs) */
+    char *json = yb_fs_read(path, 1 << 18, &n);   /* (at start, before the loop runs) */
     free(path);
     yyjson_doc *d = json ? yyjson_read(json, n, 0) : NULL;
     yyjson_val *v;
     size_t i, max;
     yyjson_arr_foreach(yyjson_obj_get(yyjson_doc_get_root(d), "off"), i, max, v)
-        if (yyjson_is_str(v) && yyjson_get_len(v) && yyjson_get_len(v) < 96 && noff < SKILLS_OFF_MAX && !yc_skill_is_off(yyjson_get_str(v))) off[noff++] = yc_strdup(yyjson_get_str(v));
+        if (yyjson_is_str(v) && yyjson_get_len(v) && yyjson_get_len(v) < 96 && noff < SKILLS_OFF_MAX && !yc_skill_is_off(yyjson_get_str(v))) off[noff++] = yb_strdup(yyjson_get_str(v));
     yyjson_doc_free(d);
     free(json);
 }
 
 /* the names turned off, joined by \x1f (RK_SKILLS's extra) */
 char *yc_skills_off_joined(void) {
-    yc_buf b = { 0 };
-    for (int i = 0; i < noff; i++) { if (i) yc_buf_puts(&b, "\x1f"); yc_buf_puts(&b, off[i]); }
-    char *s = b.len ? yc_buf_take(&b) : yc_strdup("");
-    yc_buf_free(&b);
+    yb_buf b = { 0 };
+    for (int i = 0; i < noff; i++) { if (i) yb_buf_puts(&b, "\x1f"); yb_buf_puts(&b, off[i]); }
+    char *s = b.len ? yb_buf_take(&b) : yb_strdup("");
+    yb_buf_free(&b);
     return s;
 }
 
@@ -70,7 +70,7 @@ typedef struct { char *path, *text; size_t n; bool ok; } save_job;
 
 static void save_work(void *u) {
     save_job *j = u;
-    j->ok = yc_fs_write_atomic(j->path, j->text, j->n, YC_FS_FILE_SHARED, NULL);
+    j->ok = yb_fs_write_atomic(j->path, j->text, j->n, YB_FS_FILE_SHARED, NULL);
 }
 
 static void save_after(void *u, bool ran) {
@@ -89,8 +89,8 @@ static void save(void) {
     if (!j) abort();
     j->text = yyjson_mut_write(d, YYJSON_WRITE_PRETTY, &j->n);
     yyjson_mut_doc_free(d);
-    j->path = yc_printf("%s/skills-off.json", CORE.data_dir);
-    yc_sched(&(yc_task_opts){ .lane = YC_LANE_IO, .prio = YC_PRIO_VISIBLE, .flags = YC_TASK_KEEP, .serial = "skills-off.json" }, save_work, save_after, j);
+    j->path = yb_printf("%s/skills-off.json", CORE.data_dir);
+    yb_sched(&(yb_task_opts){ .lane = YC_LANE_IO, .prio = YC_PRIO_VISIBLE, .flags = YB_TASK_KEEP, .serial = "skills-off.json" }, save_work, save_after, j);
 }
 
 /* CMD_SKILL YC_SKILL_ENABLE: s1 a skill's name, on or off (for every session from now on) */
@@ -101,7 +101,7 @@ void yc_skill_enable(const char *name, bool on) {
             if (!strcmp(off[i], name)) { free(off[i]); off[i] = off[--noff]; off[noff] = NULL; break; }
     } else if (!yc_skill_is_off(name)) {
         if (noff == SKILLS_OFF_MAX) { yc_toast(YC_T("core-skill-off-full"), 2); return; }
-        off[noff++] = yc_strdup(name);
+        off[noff++] = yb_strdup(name);
     } else return;
     save();
     yc_res_invalidate_kind(RK_SKILLS);
@@ -117,21 +117,21 @@ typedef struct {
 } scan_job;
 
 static char *list_of(const char *skills_dir) {   /* a role's skills, for an agent that reads them itself (ACP) */
-    yc_buf b = { 0 };
+    yb_buf b = { 0 };
     uv_fs_t req;
     int k = 0;
     if (uv_fs_scandir(NULL, &req, skills_dir, 0, NULL) >= 0) {
         uv_dirent_t e;
         while (uv_fs_scandir_next(&req, &e) != UV_EOF && k < ROLE_LIST_MAX) {
             if (e.name[0] == '.') continue;
-            char *md = yc_printf("%s/%s/SKILL.md", skills_dir, e.name);
+            char *md = yb_printf("%s/%s/SKILL.md", skills_dir, e.name);
             size_t ml = 0;
-            char *text = yc_fs_read(md, YC_SKILLMD_READ, &ml);
+            char *text = yb_fs_read(md, YC_SKILLMD_READ, &ml);
             if (text) {
                 yc_skill_meta m;
                 yc_skillmd_parse(text, ml, &m);
-                char *line = yc_printf("- %s: %s (read %s)\n", m.name[0] ? m.name : e.name, m.description, md);
-                yc_buf_puts(&b, line);
+                char *line = yb_printf("- %s: %s (read %s)\n", m.name[0] ? m.name : e.name, m.description, md);
+                yb_buf_puts(&b, line);
                 free(line);
                 free(text);
                 k++;
@@ -140,8 +140,8 @@ static char *list_of(const char *skills_dir) {   /* a role's skills, for an agen
         }
     }
     uv_fs_req_cleanup(&req);
-    char *s = b.len ? yc_buf_take(&b) : NULL;
-    yc_buf_free(&b);
+    char *s = b.len ? yb_buf_take(&b) : NULL;
+    yb_buf_free(&b);
     return s;
 }
 
@@ -151,13 +151,13 @@ static void scan_dir(scan_job *j, const char *dir) {
     uv_dirent_t e;
     while (uv_fs_scandir_next(&req, &e) != UV_EOF && j->ngot < CATALOG_MAX) {
         if (e.name[0] == '.') continue;
-        char *path = yc_printf("%s/%s", dir, e.name), *md = yc_printf("%s/SKILL.md", path);
+        char *path = yb_printf("%s/%s", dir, e.name), *md = yb_printf("%s/SKILL.md", path);
         size_t ml = 0;
-        char *text = yc_fs_read(md, YC_SKILLMD_READ, &ml);
+        char *text = yb_fs_read(md, YC_SKILLMD_READ, &ml);
         if (text) {
             yc_skill_meta m;
             yc_skillmd_parse(text, ml, &m);
-            yc_snprintf(j->got[j->ngot].name, sizeof j->got[0].name, "%s", m.name[0] ? m.name : e.name);
+            yb_snprintf(j->got[j->ngot].name, sizeof j->got[0].name, "%s", m.name[0] ? m.name : e.name);
             j->got[j->ngot++].dir = path;
             path = NULL;
             free(text);
@@ -169,15 +169,15 @@ static void scan_dir(scan_job *j, const char *dir) {
 }
 
 static void make_plugin(const char *role_dir) {   /* Claude's plugin folder over the role's skills (J33) */
-    char *meta = yc_printf("%s/plugin/.claude-plugin", role_dir), *pj = yc_printf("%s/plugin.json", meta), *ln = yc_printf("%s/plugin/skills", role_dir);
-    yc_fs_mkdirs(meta, YC_FS_SHARED, NULL);
-    if (!yc_fs_exists(pj)) {
+    char *meta = yb_printf("%s/plugin/.claude-plugin", role_dir), *pj = yb_printf("%s/plugin.json", meta), *ln = yb_printf("%s/plugin/skills", role_dir);
+    yb_fs_mkdirs(meta, YB_FS_SHARED, NULL);
+    if (!yb_fs_exists(pj)) {
         static const char PJ[] = "{\"name\": \"ycode-role\", \"version\": \"1.0.0\", \"description\": \"The skills of a ycode role\"}\n";
-        yc_fs_write_atomic(pj, PJ, sizeof PJ - 1, YC_FS_FILE_SHARED, NULL);
+        yb_fs_write_atomic(pj, PJ, sizeof PJ - 1, YB_FS_FILE_SHARED, NULL);
     }
-    if (yc_fs_kind_of(ln, false) == YC_FS_NONE) {
-        char *target = yc_printf("%s/skills", role_dir);
-        yc_fs_link_dir(target, ln, NULL);
+    if (yb_fs_kind_of(ln, false) == YB_FS_NONE) {
+        char *target = yb_printf("%s/skills", role_dir);
+        yb_fs_link_dir(target, ln, NULL);
         free(target);
     }
     free(meta); free(pj); free(ln);
@@ -193,11 +193,11 @@ static void scan_work(void *u) {
         uv_dirent_t e;
         while (uv_fs_scandir_next(&req, &e) != UV_EOF && j->nroles < ROLE_DIRS_MAX) {
             if (e.name[0] == '.' || strlen(e.name) >= sizeof j->roles[0]) continue;
-            char *rd = yc_printf("%s/%s", j->roles_dir, e.name), *sd = yc_printf("%s/skills", rd);
+            char *rd = yb_printf("%s/%s", j->roles_dir, e.name), *sd = yb_printf("%s/skills", rd);
             uv_fs_t sr;
             bool has = uv_fs_scandir(NULL, &sr, sd, 0, NULL) > 0;
             uv_fs_req_cleanup(&sr);
-            if (has) { make_plugin(rd); j->lists[j->nroles] = list_of(sd); yc_snprintf(j->roles[j->nroles++], sizeof j->roles[0], "%s", e.name); }
+            if (has) { make_plugin(rd); j->lists[j->nroles] = list_of(sd); yb_snprintf(j->roles[j->nroles++], sizeof j->roles[0], "%s", e.name); }
             free(rd); free(sd);
         }
     }
@@ -233,14 +233,14 @@ void yc_skills_catalog_refresh(void) {
     for (const char *p = lines; *p && j->ndirs < DIRS_CAP;) {
         size_t n = strcspn(p, "\n");
         const char *tab = memchr(p, '\t', n);
-        if (tab && *p != '#') j->dirs[j->ndirs++] = yc_strndup(p, (size_t)(tab - p));
+        if (tab && *p != '#') j->dirs[j->ndirs++] = yb_strndup(p, (size_t)(tab - p));
         p += n;
         if (*p) p++;
     }
     free(lines);
-    j->roles_dir = CORE.data_dir ? yc_printf("%s/roles", CORE.data_dir) : NULL;
+    j->roles_dir = CORE.data_dir ? yb_printf("%s/roles", CORE.data_dir) : NULL;
     scanning = true;
-    yc_sched(&(yc_task_opts){ .lane = YC_LANE_IO, .prio = YC_PRIO_BACKGROUND }, scan_work, scan_after, j);
+    yb_sched(&(yb_task_opts){ .lane = YC_LANE_IO, .prio = YC_PRIO_BACKGROUND }, scan_work, scan_after, j);
 }
 
 /* ---- to a session ---- */
@@ -273,7 +273,7 @@ char *yc_skills_claude_settings(const yc_thread *t) {
 /* Claude: --plugin-dir for the role's own skills, NULL none */
 char *yc_skills_claude_plugin(const yc_thread *t) {
     const char *id = role_with_dir(t);
-    return id && CORE.data_dir ? yc_printf("%s/roles/%s/plugin", CORE.data_dir, id) : NULL;
+    return id && CORE.data_dir ? yb_printf("%s/roles/%s/plugin", CORE.data_dir, id) : NULL;
 }
 
 /* Codex: config.skills.config, those off by their SKILL.md (cfg: the thread's config object); a role's own folder:
@@ -285,7 +285,7 @@ bool yc_skills_codex(const yc_thread *t, void *doc, void *cfg, char **extra_root
     for (int i = 0; i < ncat && k < CATALOG_MAX; i++) {
         if (!is_off_for(t, cat[i].name)) continue;
         yyjson_mut_val *o = yyjson_mut_arr_add_obj(d, arr);
-        char *p = yc_printf("%s/SKILL.md", cat[i].dir);
+        char *p = yb_printf("%s/SKILL.md", cat[i].dir);
         yyjson_mut_obj_add_strcpy(d, o, "path", p);
         free(p);
         yyjson_mut_obj_add_bool(d, o, "enabled", false);
@@ -297,7 +297,7 @@ bool yc_skills_codex(const yc_thread *t, void *doc, void *cfg, char **extra_root
         yyjson_mut_obj_add_val(d, (yyjson_mut_val *)cfg, "skills", sk);
     }
     const char *id = role_with_dir(t);
-    *extra_root = id && CORE.data_dir ? yc_printf("%s/roles/%s/skills", CORE.data_dir, id) : NULL;
+    *extra_root = id && CORE.data_dir ? yb_printf("%s/roles/%s/skills", CORE.data_dir, id) : NULL;
     return k > 0;
 }
 

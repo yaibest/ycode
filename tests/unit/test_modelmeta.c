@@ -129,16 +129,16 @@ void test_modelmeta(void) {
 
     /* an id of the longest length kept, one byte more not (the buffer's NUL counted) */
     {
-        yc_buf one = { 0 };
-        yc_buf_puts(&one, "{\"p\":{\"id\":\"p\",\"api\":\"https://p\",\"models\":{\"");
-        for (int i = 0; i < YC_META_ID_MAX; i++) yc_buf_puts(&one, "a");
-        yc_buf_puts(&one, "\":{\"id\":\"");
-        for (int i = 0; i < YC_META_ID_MAX; i++) yc_buf_puts(&one, "a");
-        yc_buf_puts(&one, "\"},\"");
-        for (int i = 0; i < YC_META_ID_MAX + 1; i++) yc_buf_puts(&one, "b");
-        yc_buf_puts(&one, "\":{\"id\":\"");
-        for (int i = 0; i < YC_META_ID_MAX + 1; i++) yc_buf_puts(&one, "b");
-        yc_buf_puts(&one, "\"}}}}");
+        yb_buf one = { 0 };
+        yb_buf_puts(&one, "{\"p\":{\"id\":\"p\",\"api\":\"https://p\",\"models\":{\"");
+        for (int i = 0; i < YC_META_ID_MAX; i++) yb_buf_puts(&one, "a");
+        yb_buf_puts(&one, "\":{\"id\":\"");
+        for (int i = 0; i < YC_META_ID_MAX; i++) yb_buf_puts(&one, "a");
+        yb_buf_puts(&one, "\"},\"");
+        for (int i = 0; i < YC_META_ID_MAX + 1; i++) yb_buf_puts(&one, "b");
+        yb_buf_puts(&one, "\":{\"id\":\"");
+        for (int i = 0; i < YC_META_ID_MAX + 1; i++) yb_buf_puts(&one, "b");
+        yb_buf_puts(&one, "\"}}}}");
         m = yc_meta_parse(one.p, one.len);
         CHECK(m && m->nmodels == 1 && m->dropped_models == 1 && m->providers[0].nall == 2);   /* the longer one is not kept */
         if (m) {
@@ -151,18 +151,18 @@ void test_modelmeta(void) {
             CHECK(yc_meta_model_of(m, &m->providers[0], id, NULL) == NULL);
         }
         yc_meta_free(m);
-        yc_buf_free(&one);
+        yb_buf_free(&one);
     }
 
     /* a provider whose id does not fit is not kept (every provider in the table has one), its models counted */
     {
-        yc_buf one = { 0 };
-        yc_buf_puts(&one, "{\"");
-        for (int i = 0; i < YC_META_ID_MAX + 1; i++) yc_buf_puts(&one, "p");
-        yc_buf_puts(&one, "\":{\"api\":\"https://p\",\"models\":{\"m\":{\"id\":\"m\"}}}}");
+        yb_buf one = { 0 };
+        yb_buf_puts(&one, "{\"");
+        for (int i = 0; i < YC_META_ID_MAX + 1; i++) yb_buf_puts(&one, "p");
+        yb_buf_puts(&one, "\":{\"api\":\"https://p\",\"models\":{\"m\":{\"id\":\"m\"}}}}");
         m = yc_meta_parse(one.p, one.len);
         CHECK(m == NULL);   /* no provider left: not a table */
-        yc_buf_free(&one);
+        yb_buf_free(&one);
     }
 
     /* the same id twice in a provider: the first is kept, the second counted as left out */
@@ -174,31 +174,31 @@ void test_modelmeta(void) {
     }
 
     /* the bounds: what is left out is counted, the table does not grow */
-    yc_buf b = { 0 };
-    yc_buf_puts(&b, "{\"p\":{\"id\":\"p\",\"api\":\"https://p\",\"models\":{");
+    yb_buf b = { 0 };
+    yb_buf_puts(&b, "{\"p\":{\"id\":\"p\",\"api\":\"https://p\",\"models\":{");
     for (int i = 0; i < YC_META_MODELS_MAX + 25; i++) {
         char one[128];
         snprintf(one, sizeof one, "%s\"m%d\":{\"id\":\"m%d\",\"reasoning\":true,\"reasoning_options\":[{\"type\":\"effort\",\"values\":[\"low\"]}]}", i ? "," : "", i, i);
-        yc_buf_puts(&b, one);
+        yb_buf_puts(&b, one);
     }
-    yc_buf_puts(&b, "}}}");
+    yb_buf_puts(&b, "}}}");
     m = yc_meta_parse(b.p, b.len);
     CHECK(m && m->nmodels == YC_META_MODELS_MAX && m->dropped_models == 25 && m->nproviders == 1);
     CHECK(m && m->providers[0].nall == YC_META_MODELS_MAX + 25 && m->providers[0].n == YC_META_MODELS_MAX);
     yc_meta_free(m);
-    yc_buf_free(&b);
+    yb_buf_free(&b);
 
-    yc_buf_puts(&b, "{");
+    yb_buf_puts(&b, "{");
     for (int i = 0; i < YC_META_PROVIDERS_MAX + 7; i++) {
         char one[160];
         snprintf(one, sizeof one, "%s\"p%d\":{\"id\":\"p%d\",\"api\":\"https://p%d\",\"models\":{\"m\":{\"id\":\"m\"}}}", i ? "," : "", i, i, i);
-        yc_buf_puts(&b, one);
+        yb_buf_puts(&b, one);
     }
-    yc_buf_puts(&b, "}");
+    yb_buf_puts(&b, "}");
     m = yc_meta_parse(b.p, b.len);
     CHECK(m && m->nproviders == YC_META_PROVIDERS_MAX && m->dropped_providers == 7 && m->dropped_models == 7);
     yc_meta_free(m);
-    yc_buf_free(&b);
+    yb_buf_free(&b);
 
     /* the cache's files: what was stored comes back with when it was fetched; a file that is not one, or larger
      * than YC_META_FILE_MAX, is refused (and left as it is) */
@@ -216,13 +216,13 @@ void test_modelmeta(void) {
         m = yc_meta_load(tmp, &when);
         CHECK(m == NULL && when == 1700000001);   /* the time is read, the table is not one */
         CHECK(yc_meta_store(tmp, "", 0, 1) == false);
-        yc_buf big = { 0 };
-        for (int i = 0; i < (int)(YC_META_FILE_MAX / 16) + 16; i++) yc_buf_puts(&big, "0123456789abcdef");
-        char *path = yc_printf("%s/cache/models.dev.json", tmp);
-        CHECK(yc_fs_write_atomic(path, big.p, big.len, YC_FS_FILE_SHARED, NULL));
+        yb_buf big = { 0 };
+        for (int i = 0; i < (int)(YC_META_FILE_MAX / 16) + 16; i++) yb_buf_puts(&big, "0123456789abcdef");
+        char *path = yb_printf("%s/cache/models.dev.json", tmp);
+        CHECK(yb_fs_write_atomic(path, big.p, big.len, YB_FS_FILE_SHARED, NULL));
         free(path);
         CHECK(yc_meta_load(tmp, NULL) == NULL);   /* larger than the cap: refused, not read into memory */
-        yc_buf_free(&big);
+        yb_buf_free(&big);
         unit_rmtree(tmp);
     }
 }

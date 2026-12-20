@@ -25,7 +25,7 @@ typedef struct {
 } yc_upd_file;
 
 typedef struct {
-    char version[YC_VERSION_MAX + 1], min_from[YC_VERSION_MAX + 1];   /* min_from "" none */
+    char version[YB_VERSION_MAX + 1], min_from[YB_VERSION_MAX + 1];   /* min_from "" none */
     char channel[16];           /* "stable" or "preview" */
     char date[16];
     char notes_en[YC_UPD_TEXT], notes_zh[YC_UPD_TEXT];       /* the changelog's page */

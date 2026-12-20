@@ -100,12 +100,12 @@ static void start_pumping(void) {
     B.up = (dir){ (uv_stream_t *)&B.in, (uv_stream_t *)&B.core, 0, true };
     B.down = (dir){ (uv_stream_t *)&B.core, (uv_stream_t *)&B.out, 0, true };
     size_t n = 0;
-    char *line = yc_bridge_line(yc_build_number(), yc_machine_id(), B.token, &n);   /* (it starts with a NUL) */
+    char *line = yc_bridge_line(yc_build_number(), yb_machine_id(), B.token, &n);   /* (it starts with a NUL) */
     put(&B.down, line, n);
     free(line);
     yc_msg *m = yc_msg_new(CMD_BRIDGE);   /* the core counts this connection as a remote client's */
-    m->s1 = yc_strdup(B.token);
-    m->s2 = yc_strdup("ssh");
+    m->s1 = yb_strdup(B.token);
+    m->s2 = yb_strdup("ssh");
     m->i1 = YC_SCOPE_FULL;
     char *f = yc_wire_encode(m, &n);
     yc_msg_free(m);
@@ -123,7 +123,7 @@ static void try_connect(void);
  * user's manager, outside the session's scope. False: no systemd-run, no user manager, or it failed: started as before */
 static bool systemd_spawn(const char *exe) {
     if (!getenv("XDG_RUNTIME_DIR") || getenv("YCODE_NO_SYSTEMD_RUN")) return false;
-    char *setenv_arg = yc_printf("--setenv=YCODE_DATA_DIR=%s", B.dir);
+    char *setenv_arg = yb_printf("--setenv=YCODE_DATA_DIR=%s", B.dir);
     char *args[] = { "systemd-run", "--user", "--quiet", "--collect", setenv_arg, (char *)exe, "--core", NULL };
     uv_process_t p;
     uv_process_options_t o = { .file = "systemd-run", .args = args, .flags = UV_PROCESS_DETACHED };
@@ -140,17 +140,17 @@ static void on_connected(uv_connect_t *c, int status) {
     (void)c;
     if (status == 0) {
         free(B.token);
-        B.token = yc_core_token(B.dir);
+        B.token = yb_core_token(B.dir);
         if (B.token) { start_pumping(); return; }
     }
     uv_close((uv_handle_t *)&B.core, NULL);
     if (!B.spawned) {   /* no core: one started (it keeps running after this bridge, as a window's does) */
-        char *exe = yc_self_exe(), *log = yc_printf("%s/core.log", B.dir), *err = NULL;
+        char *exe = yb_self_exe(), *log = yb_printf("%s/core.log", B.dir), *err = NULL;
         B.spawned = true;
 #if !defined(_WIN32) && !defined(__APPLE__)
         if (exe && systemd_spawn(exe)) { free(exe); free(log); uv_timer_start(&B.retry, (uv_timer_cb)try_connect, 100, 0); return; }
 #endif
-        if (!exe || !yc_spawn_core(exe, B.dir, log, &err)) {
+        if (!exe || !yb_spawn_core(exe, B.dir, log, &err)) {
             fprintf(stderr, "ycode bridge: cannot start the core: %s\n", err ? err : "?");
             free(exe); free(log); free(err);
             stop_all(2);
@@ -177,9 +177,9 @@ int yc_bridge_main(void) {
 #endif
     memset(&B, 0, sizeof B);
     B.loop = uv_default_loop();
-    B.dir = yc_data_dir();
-    yc_fs_mkdirs(B.dir, YC_FS_SHARED, NULL);
-    B.endpoint = yc_core_endpoint(B.dir);
+    B.dir = yb_data_dir();
+    yb_fs_mkdirs(B.dir, YB_FS_SHARED, NULL);
+    B.endpoint = yb_core_endpoint(B.dir);
     B.began = (double)uv_hrtime() / 1e9;
     if (uv_pipe_init(B.loop, &B.in, 0) || uv_pipe_open(&B.in, 0) || uv_pipe_init(B.loop, &B.out, 0) || uv_pipe_open(&B.out, 1)) {
         fprintf(stderr, "ycode bridge: its standard input and output must be pipes (ssh -T)\n");

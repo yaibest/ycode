@@ -75,7 +75,7 @@ static void project_button(cui_ctx *ui, ui_project *cur) {
     memset(&b, 0, sizeof b);
     b.menu = ui_lay()->project_list;   /* the workbench: its name only, no menu (the Dock switches and adds projects) */
     b.have = cur != NULL;
-    yc_snprintf(b.name, sizeof b.name, "%s", cur ? cur->name : TR(sidebar_no_project));
+    yb_snprintf(b.name, sizeof b.name, "%s", cur ? cur->name : TR(sidebar_no_project));
     if (cur) {
         int n = 0;
         for (const char *s = cur->name; *s && n < 2; s++)

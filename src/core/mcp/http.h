@@ -11,7 +11,7 @@
 #define YC_HTTP_BODY_MAX (1u << 20)    /* a body; longer: refused */
 
 typedef struct {
-    yc_buf in;              /* bytes not yet a whole request */
+    yb_buf in;              /* bytes not yet a whole request */
     size_t used;            /* of them, the last request's (dropped on the next call) */
 } yc_http_conn;
 

@@ -19,23 +19,23 @@ static struct { const void *text; uint64_t uid; unsigned long ver; int32_t *map;
 /* the disk's line of the document's line ln; -1 changed since, or not known */
 static int disk_line(size_t ln) {
     if (!dirty()) return (int)ln;
-    size_t lines = yc_text_lines(D.text);
+    size_t lines = yb_text_lines(D.text);
     if (!D.base || lines > BLAME_MAP_LINES) return -1;
-    unsigned long v = yc_history_version(D.hist);
+    unsigned long v = yb_history_version(D.hist);
     if (MAP.text != (const void *)D.text || MAP.uid != ed_doc_uid() || MAP.ver != v) {
-        if (yc_now() - D.edit_at < BLAME_SETTLE) { cui_request_wakeup(D.ui, (float)BLAME_SETTLE); return -1; }   /* (edit_at is yc_now's, fold.c) */
+        if (yb_now() - D.edit_at < BLAME_SETTLE) { cui_request_wakeup(D.ui, (float)BLAME_SETTLE); return -1; }   /* (edit_at is yb_now's, fold.c) */
         MAP.text = D.text;
         MAP.uid = ed_doc_uid();
         MAP.ver = v;
         MAP.ok = false;
         size_t n = 0;
         char *now = ui_editor_text(&n);
-        yc_hunk *h = malloc(sizeof *h * BLAME_HUNKS);
+        yb_hunk *h = malloc(sizeof *h * BLAME_HUNKS);
         int32_t *map = realloc(MAP.map, sizeof *map * (lines + 1));
         if (!h || !map || !now) abort();   /* (a document's lines: small next to its text) */
         MAP.map = map;
         MAP.n = (int)lines;
-        int k = yc_line_diff(D.base, strlen(D.base), now, n, true, h, BLAME_HUNKS);
+        int k = yb_line_diff(D.base, strlen(D.base), now, n, true, h, BLAME_HUNKS);
         if (k >= 0 && k <= BLAME_HUNKS) {
             int old = 0, cur = 0;
             for (int i = 0; i <= k; i++) {
@@ -68,7 +68,7 @@ static const ui_blame_commit *commit_of(size_t ln) {
 /* "3 days ago" */
 static void when(int64_t t, char *out, size_t cap) {
     long d = (long)(time(NULL) - t);
-    if (d < 60) yc_snprintf(out, cap, "%s", TR(editor_blame_now));
+    if (d < 60) yb_snprintf(out, cap, "%s", TR(editor_blame_now));
     else if (d < 3600) TRF(out, cap, editor_blame_minutes, TN("n", d / 60));
     else if (d < 86400) TRF(out, cap, editor_blame_hours, TN("n", d / 3600));
     else if (d < 30 * 86400) TRF(out, cap, editor_blame_days, TN("n", d / 86400));
@@ -90,7 +90,7 @@ bool ed_blame_text(size_t ln, char *out, size_t cap) {
     char w[64];
     when(c->time, w, sizeof w);
     TRF(out, cap < BLAME_TEXT ? cap : BLAME_TEXT, editor_blame_line, TS("author", c->author), TS("when", w), TS("summary", c->summary));
-    yc_snprintf(shown_summary, sizeof shown_summary, "%s", c->summary);
+    yb_snprintf(shown_summary, sizeof shown_summary, "%s", c->summary);
     return true;
 }
 

@@ -18,7 +18,7 @@ static void clear_sent(void) {
 }
 
 static int decoded, changed;
-static void *decode(const ui_res *r) { decoded++; return yc_strdup(r->blob); }
+static void *decode(const ui_res *r) { decoded++; return yb_strdup(r->blob); }
 static void changed_fn(const ui_res *r) { (void)r; changed++; }
 
 static void answer_on(yc_rkey k, int op, uint64_t base, uint64_t ver, const char *data) {
@@ -27,7 +27,7 @@ static void answer_on(yc_rkey k, int op, uint64_t base, uint64_t ver, const char
     m->i3 = op;
     m->ver = ver;
     m->base = base;
-    if (data) { m->blob = yc_strdup(data); m->nblob = strlen(data); }
+    if (data) { m->blob = yb_strdup(data); m->nblob = strlen(data); }
     ui_res_apply(m);
     yc_msg_free(m);
 }
@@ -259,7 +259,7 @@ void test_res_home(void) {
     CHECK(nhome == 1 && home_sent[0]->kind == CMD_SUB && home_sent[0]->i1 == RK_UPDATE);   /* the home core asked */
     CHECK(nsent == 1 && sent[0]->kind == CMD_SUB && sent[0]->i1 == RK_BRANCHES);           /* the current (remote) one */
     yc_msg *m = yc_msg_new(EV_RES);                                                        /* the remote host's own update */
-    yc_msg_set_key(m, u); m->i3 = RES_SNAP; m->ver = 3; m->blob = yc_strdup("{\"state\":\"available\"}"); m->nblob = strlen(m->blob);
+    yc_msg_set_key(m, u); m->i3 = RES_SNAP; m->ver = 3; m->blob = yb_strdup("{\"state\":\"available\"}"); m->nblob = strlen(m->blob);
     ui_res_apply(m);
     CHECK(ru->state != RS_READY);
     m->from = YC_FROM_HOME;                                                                 /* this computer's */

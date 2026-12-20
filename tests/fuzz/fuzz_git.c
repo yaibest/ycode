@@ -21,11 +21,11 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     check(out, size, e, k);
     for (int i = 0; i < k; i++) if (!e[i].change || !strchr("DUARM!", e[i].change)) abort();   /* the tree's letter */
     check(out, size, e, yc_git_parse_name_status(out, size, e, 64));
-    yc_buf b = { 0 };   /* git blame --porcelain: lines and runs within the limits, each output line a c or an r */
+    yb_buf b = { 0 };   /* git blame --porcelain: lines and runs within the limits, each output line a c or an r */
     int lines = yc_git_parse_blame(out, size, &b);
     if (lines < 0 || lines > YC_BLAME_LINES) abort();
     for (size_t i = 0; i < b.len; i++) if ((i == 0 || b.p[i - 1] == '\n') && b.p[i] != 'c' && b.p[i] != 'r') abort();
-    yc_buf_free(&b);
+    yb_buf_free(&b);
     free(out);
     return 0;
 }

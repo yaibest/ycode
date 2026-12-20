@@ -33,7 +33,7 @@ static struct {
     bool checked, on, broken, opened, seen_pointer, was_down;
     int fps, w, h;
     long frames;
-    double t_first;   /* yc_now at the first frame written: the end says how close to real time it kept */
+    double t_first;   /* yb_now at the first frame written: the end says how close to real time it kept */
     FILE *out;
     unsigned char *px;
     float ripple_x, ripple_y, ripple_age;   /* age < 0: none */
@@ -136,11 +136,11 @@ static void draw_pointer(float px_x, float px_y, float s) {
 
 static bool open_out(void) {
     const char *path = getenv("YCODE_RECORD");
-    char *size = yc_printf("%s.size", path), *tmp = yc_printf("%s.size.tmp", path);
+    char *size = yb_printf("%s.size", path), *tmp = yb_printf("%s.size.tmp", path);
     FILE *f = fopen(tmp, "w");
     bool ok = f && fprintf(f, "%d %d %d\n", R.w, R.h, R.fps) > 0;
     if (f) fclose(f);
-    ok = ok && yc_fs_rename(tmp, size, NULL);
+    ok = ok && yb_fs_rename(tmp, size, NULL);
     free(size); free(tmp);
     if (ok) R.out = fopen(path, "wb");   /* a FIFO: waits here for the reader */
     if (!R.out) { fprintf(stderr, "record: cannot write %s\n", path); return false; }
@@ -184,7 +184,7 @@ void ui_record_frame(cui_ctx *ui, cui_app *app) {
         R.broken = true;
         return;
     }
-    if (!R.frames) R.t_first = yc_now();
+    if (!R.frames) R.t_first = yb_now();
     R.frames++;
 }
 
@@ -192,7 +192,7 @@ void ui_record_end(void) {
     if (R.out) {
         fclose(R.out);
         R.out = NULL;
-        double real = R.frames > 1 ? yc_now() - R.t_first : 0, video = (double)R.frames / R.fps;
+        double real = R.frames > 1 ? yb_now() - R.t_first : 0, video = (double)R.frames / R.fps;
         fprintf(stderr, "record: %ld frames, %.1f s of video in %.1f s (%.0f%% of real time)\n", R.frames, video, real, real > 0 ? 100 * video / real : 100);
     }
     free(R.px);

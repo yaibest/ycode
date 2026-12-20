@@ -134,10 +134,10 @@ static void submit(ui_thread *t, q_form *f) {
     yyjson_mut_doc_set_root(d, root);
     char *json = yyjson_mut_write(d, 0, NULL);
     yyjson_mut_doc_free(d);
-    char *option = json ? yc_printf("answers:%s", json) : NULL;
+    char *option = json ? yb_printf("answers:%s", json) : NULL;
     if (option) {
         ui_ask_answer(t, option);
-        yc_snprintf(last_answer, sizeof last_answer, "%s", option);
+        yb_snprintf(last_answer, sizeof last_answer, "%s", option);
         answered++;
     }
     free(option);
@@ -178,7 +178,7 @@ static void paint_option(cui_ctx *ui, cui_rect r, void *user) {
     kit_item_band(ui, r, o->chosen, true, o->hovered);
     /* its number, the key that chooses it */
     char num[4];
-    yc_snprintf(num, sizeof num, "%d", o->n);
+    yb_snprintf(num, sizeof num, "%d", o->n);
     cui_rect b = { r.x + 8, r.y + 8, 18, 18 };
     cui_draw_rect(ui, b, CUI_CORNERS(4), kit_c(o->chosen ? p->accent_fill : p->hover));
     float w = cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, num, -1).width;
@@ -210,7 +210,7 @@ void ui_question_test_type(const ui_thread *t, const char *text) {   /* self tes
     for (int i = 0; i < Q_SLOTS; i++)
         if (forms[i].doc && forms[i].thread == t->id) {
             q_form *f = &forms[i];
-            yc_snprintf(f->other[f->at], sizeof f->other[f->at], "%s", text);
+            yb_snprintf(f->other[f->at], sizeof f->other[f->at], "%s", text);
             if (!f->q[f->at].multi) f->typed[f->at] = !blank(text);
         }
 }
@@ -295,7 +295,7 @@ void ui_question_card(cui_ctx *ui, ui_thread *t, bool focused) {
         else if (cui_key_pressed(ui, CUI_KEY_ENTER)) next = true;
         else for (int o = 0; o < q->nopt && o < 9; o++) if (cui_key_pressed(ui, (cui_key)(CUI_KEY_1 + o))) choose(f, o, now);
     }
-    if (skip) { ui_ask_answer(t, YC_QUESTION_SKIP); yc_snprintf(last_answer, sizeof last_answer, "%s", YC_QUESTION_SKIP); answered++; form_free(f); return; }
+    if (skip) { ui_ask_answer(t, YC_QUESTION_SKIP); yb_snprintf(last_answer, sizeof last_answer, "%s", YC_QUESTION_SKIP); answered++; form_free(f); return; }
     if (back && f->at > 0) go_to(f, f->at - 1, now);
     if (next) {
         if (f->at < f->nq - 1 && has_answer(f, f->at)) go_to(f, f->at + 1, now);

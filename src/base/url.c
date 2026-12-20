@@ -10,11 +10,11 @@ static bool host_char(char c) {
     return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '.' || c == '_';
 }
 
-bool yc_url_parse(const char *url, yc_url *out) {
+bool yb_url_parse(const char *url, yb_url *out) {
     memset(out, 0, sizeof *out);
     if (!url) return false;
     size_t len = strlen(url);
-    if (!len || len > YC_URL_MAX) return false;
+    if (!len || len > YB_URL_MAX) return false;
     for (size_t i = 0; i < len; i++) {
         unsigned char c = (unsigned char)url[i];
         if (c <= 0x20 || c == 0x7f) return false;   /* control characters and spaces: never in a URL we send */
@@ -49,13 +49,13 @@ bool yc_url_parse(const char *url, yc_url *out) {
         else he = end;
     }
     size_t nh = (size_t)(he - hs);
-    if (!nh || nh > YC_HOST_MAX) return false;
+    if (!nh || nh > YB_HOST_MAX) return false;
     for (size_t i = 0; i < nh; i++) {
         char c = hs[i];
         if (out->ipv6 ? !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F') || c == ':' || c == '.') : !host_char(c)) return false;
         out->host[i] = lower(c);
     }
-    if (out->ipv6 && !yc_ip_literal(out->host)) return false;
+    if (out->ipv6 && !yb_ip_literal(out->host)) return false;
     if (!out->ipv6 && (out->host[0] == '.' || out->host[0] == '-')) return false;
     out->port = dport;
     if (ps) {
@@ -74,15 +74,15 @@ bool yc_url_parse(const char *url, yc_url *out) {
     return true;
 }
 
-const char *yc_url_path(const char *url, const yc_url *u) {
+const char *yb_url_path(const char *url, const yb_url *u) {
     const char *p = url + u->path_at;
     if (*p == '/' ) return p;
     return "/";   /* ("?q" with no path, or nothing: the root; a query alone is rare enough to drop) */
 }
 
-bool yc_url_secure(const yc_url *u) { return !strcmp(u->scheme, "https") || !strcmp(u->scheme, "wss"); }
+bool yb_url_secure(const yb_url *u) { return !strcmp(u->scheme, "https") || !strcmp(u->scheme, "wss"); }
 
-bool yc_url_same_origin(const yc_url *a, const yc_url *b) {
+bool yb_url_same_origin(const yb_url *a, const yb_url *b) {
     return !strcmp(a->scheme, b->scheme) && !strcmp(a->host, b->host) && a->port == b->port;
 }
 
@@ -169,7 +169,7 @@ static bool parse_v6(const char *s, unsigned char out[16]) {
     return true;
 }
 
-bool yc_ip_literal(const char *host) {
+bool yb_ip_literal(const char *host) {
     unsigned char b[16];
     return host && (parse_v4(host, b) || parse_v6(host, b));
 }
@@ -178,7 +178,7 @@ static bool v4_private(const unsigned char a[4]) {
     return a[0] == 10 || a[0] == 127 || (a[0] == 172 && (a[1] & 0xf0) == 16) || (a[0] == 192 && a[1] == 168) || (a[0] == 169 && a[1] == 254);
 }
 
-bool yc_ip_private(const char *ip) {
+bool yb_ip_private(const char *ip) {
     unsigned char b[16];
     if (!ip) return false;
     if (parse_v4(ip, b)) return v4_private(b);
@@ -192,7 +192,7 @@ bool yc_ip_private(const char *ip) {
     return false;
 }
 
-bool yc_host_loopback(const char *host) {
+bool yb_host_loopback(const char *host) {
     if (!host) return false;
     if (!strcmp(host, "localhost")) return true;
     unsigned char b[16];
@@ -207,9 +207,9 @@ bool yc_host_loopback(const char *host) {
 
 /* ---- a redirect's Location ---- */
 
-char *yc_url_resolve(const char *base, const char *loc, size_t n) {
-    yc_url bu, ru;
-    if (!yc_url_parse(base, &bu) || !loc || !n || n > YC_URL_MAX) return NULL;
+char *yb_url_resolve(const char *base, const char *loc, size_t n) {
+    yb_url bu, ru;
+    if (!yb_url_parse(base, &bu) || !loc || !n || n > YB_URL_MAX) return NULL;
     while (n && (loc[n - 1] == ' ' || loc[n - 1] == '\t')) n--;
     while (n && (*loc == ' ' || *loc == '\t')) { loc++; n--; }
     if (!n) return NULL;
@@ -218,32 +218,32 @@ char *yc_url_resolve(const char *base, const char *loc, size_t n) {
     if ((loc[0] >= 'a' && loc[0] <= 'z') || (loc[0] >= 'A' && loc[0] <= 'Z'))
         while (k < n && ((loc[k] >= 'a' && loc[k] <= 'z') || (loc[k] >= 'A' && loc[k] <= 'Z') || (loc[k] >= '0' && loc[k] <= '9') || loc[k] == '+' || loc[k] == '-' || loc[k] == '.')) k++;
     if (k && k < n && loc[k] == ':') {
-        out = yc_strndup(loc, n);
+        out = yb_strndup(loc, n);
     } else if (n >= 2 && loc[0] == '/' && loc[1] == '/') {
-        out = yc_printf("%s:%.*s", bu.scheme, (int)n, loc);
+        out = yb_printf("%s:%.*s", bu.scheme, (int)n, loc);
     } else {
         size_t origin = bu.path_at;   /* "scheme://host:port" */
-        if (loc[0] == '/') out = yc_printf("%.*s%.*s", (int)origin, base, (int)n, loc);
+        if (loc[0] == '/') out = yb_printf("%.*s%.*s", (int)origin, base, (int)n, loc);
         else {
             /* relative: beside the base's last segment (its query left out) */
             const char *path = base + origin;
             size_t np = strcspn(path, "?#");
             size_t keep = np;
             while (keep && path[keep - 1] != '/') keep--;
-            if (!keep) out = yc_printf("%.*s/%.*s", (int)origin, base, (int)n, loc);
-            else out = yc_printf("%.*s%.*s%.*s", (int)origin, base, (int)keep, path, (int)n, loc);
+            if (!keep) out = yb_printf("%.*s/%.*s", (int)origin, base, (int)n, loc);
+            else out = yb_printf("%.*s%.*s%.*s", (int)origin, base, (int)keep, path, (int)n, loc);
         }
     }
     if (!out) return NULL;
     char *hash = strchr(out, '#');   /* a fragment is never sent */
     if (hash) *hash = 0;
-    if (!yc_url_parse(out, &ru)) { free(out); return NULL; }
+    if (!yb_url_parse(out, &ru)) { free(out); return NULL; }
     return out;
 }
 
 /* ---- NO_PROXY ---- */
 
-bool yc_no_proxy_match(const char *list, const char *host) {
+bool yb_no_proxy_match(const char *list, const char *host) {
     if (!list || !host || !*host) return false;
     size_t hl = strlen(host);
     const char *p = list;
@@ -266,7 +266,7 @@ bool yc_no_proxy_match(const char *list, const char *host) {
         for (size_t i = 0; i < n && same; i++) same = lower(s[i]) == lower(host[hl - n + i]);
         if (!same) continue;
         if (n == hl) return true;
-        if (host[hl - n - 1] == '.' && !yc_ip_literal(host)) return true;   /* a domain under it */
+        if (host[hl - n - 1] == '.' && !yb_ip_literal(host)) return true;   /* a domain under it */
     }
     return false;
 }

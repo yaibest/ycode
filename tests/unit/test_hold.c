@@ -8,7 +8,7 @@ static yc_msg *ev(int kind, int64_t thread, int seq, const char *s1) {
     yc_msg *m = yc_msg_new(kind);
     m->thread = thread;
     m->seq = seq;
-    m->s1 = s1 ? yc_strdup(s1) : NULL;
+    m->s1 = s1 ? yb_strdup(s1) : NULL;
     return m;
 }
 
@@ -18,7 +18,7 @@ static yc_msg *res(int rk, int64_t id, int how, uint64_t ver, const char *data) 
     m->thread = id;
     m->i3 = how;
     m->ver = ver;
-    m->blob = yc_strdup(data);
+    m->blob = yb_strdup(data);
     m->nblob = strlen(data);
     return m;
 }

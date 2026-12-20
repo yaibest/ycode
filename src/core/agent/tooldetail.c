@@ -16,11 +16,11 @@ static const char *str(yyjson_val *o, const char *key) { return yyjson_get_str(y
  * otherwise as it is, "/" too */
 static const char *rel_in(char *buf, size_t cap, const char *cwd, const char *path) {
     if (!path) return path;
-    if (cwd && yc_path_under(cwd, path, buf, cap)) return buf;
+    if (cwd && yb_path_under(cwd, path, buf, cap)) return buf;
     size_t n = strlen(path);
     if (n >= cap) return path;
     memcpy(buf, path, n + 1);
-    yc_path_fwd(buf);
+    yb_path_fwd(buf);
     return buf;
 }
 #define rel(cwd, path) rel_in((char[4096]){ 0 }, 4096, (cwd), (path))   /* (the buffer lives to the end of the statement's block) */
@@ -46,7 +46,7 @@ static span *lines_of(const char *s, size_t n, int *count) {
 }
 
 typedef struct {
-    yc_buf b;
+    yb_buf b;
     int add, del;
     size_t whole;   /* the diff's length had it all been kept */
     bool cut;
@@ -57,17 +57,17 @@ static void put_line(diff_out *d, char mark, const char *p, size_t n) {
     if (mark == '+') d->add++;
     if (mark == '-') d->del++;
     if (d->cut || d->b.len + n + 2 > YC_DETAIL_DIFF_MAX) { d->cut = true; return; }
-    yc_buf_append(&d->b, &mark, 1);
-    yc_buf_append(&d->b, p, n);
-    yc_buf_append(&d->b, "\n", 1);
+    yb_buf_append(&d->b, &mark, 1);
+    yb_buf_append(&d->b, p, n);
+    yb_buf_append(&d->b, "\n", 1);
 }
 
 static void put_head(diff_out *d, int os, int oc, int ns, int nc) {
     char h[96];
-    int n = yc_snprintf(h, sizeof h, "@@ -%d,%d +%d,%d @@\n", oc ? os + 1 : os, oc, nc ? ns + 1 : ns, nc);
+    int n = yb_snprintf(h, sizeof h, "@@ -%d,%d +%d,%d @@\n", oc ? os + 1 : os, oc, nc ? ns + 1 : ns, nc);
     d->whole += (size_t)n;
     if (d->cut || d->b.len + (size_t)n > YC_DETAIL_DIFF_MAX) { d->cut = true; return; }
-    yc_buf_append(&d->b, h, (size_t)n);
+    yb_buf_append(&d->b, h, (size_t)n);
 }
 
 /* a's lines against b's, as unified hunks with CONTEXT lines around each change; false when there is no diff to
@@ -76,10 +76,10 @@ static bool diff_texts(const char *a, size_t an, const char *b, size_t bn, diff_
     if (an > YC_DETAIL_TEXT_MAX || bn > YC_DETAIL_TEXT_MAX) return false;
     int na = 0, nb = 0;
     span *la = lines_of(a, an, &na), *lb = lines_of(b, bn, &nb);
-    int nh = yc_line_diff(a, an, b, bn, false, NULL, 0);
-    yc_hunk *h = nh > 0 ? malloc(sizeof *h * (size_t)nh) : NULL;
+    int nh = yb_line_diff(a, an, b, bn, false, NULL, 0);
+    yb_hunk *h = nh > 0 ? malloc(sizeof *h * (size_t)nh) : NULL;
     if (nh < 0 || (nh > 0 && !h)) { free(la); free(lb); free(h); return false; }
-    if (nh > 0) nh = yc_line_diff(a, an, b, bn, false, h, nh);
+    if (nh > 0) nh = yb_line_diff(a, an, b, bn, false, h, nh);
     for (int i = 0; i < nh;) {   /* hunks this close together share one header */
         int j = i;
         while (j + 1 < nh && h[j + 1].old_start - (h[j].old_start + h[j].old_count) <= 2 * CONTEXT) j++;
@@ -125,7 +125,7 @@ static void diff_given(const char *s, diff_out *d) {
         if (!header) {
             if (*p == '@') {
                 d->whole += n + 1;
-                if (!d->cut && d->b.len + n + 1 <= YC_DETAIL_DIFF_MAX) { yc_buf_append(&d->b, p, n); yc_buf_append(&d->b, "\n", 1); }
+                if (!d->cut && d->b.len + n + 1 <= YC_DETAIL_DIFF_MAX) { yb_buf_append(&d->b, p, n); yb_buf_append(&d->b, "\n", 1); }
                 else d->cut = true;
             } else if (*p == '+' || *p == '-' || *p == ' ') put_line(d, *p, p + 1, n - 1);
             else if (n) put_line(d, ' ', p, n);
@@ -204,9 +204,9 @@ static void add_results(det *x, yyjson_val *v, int depth) {
 
 /* a file into "files": its diff, its counts */
 static void add_file(det *x, const char *cwd, const char *path, const char *op, const char *from, diff_out *d, bool approx) {
-    if (!path) { yc_buf_free(&d->b); return; }
+    if (!path) { yb_buf_free(&d->b); return; }
     if (!x->files) { x->files = yyjson_mut_arr(x->doc); yyjson_mut_obj_add_val(x->doc, x->root, "files", x->files); }
-    if (yyjson_mut_arr_size(x->files) >= YC_DETAIL_FILES) { yc_buf_free(&d->b); return; }
+    if (yyjson_mut_arr_size(x->files) >= YC_DETAIL_FILES) { yb_buf_free(&d->b); return; }
     yyjson_mut_val *f = yyjson_mut_arr_add_obj(x->doc, x->files);
     yyjson_mut_obj_add_strcpy(x->doc, f, "path", rel(cwd, path));
     yyjson_mut_obj_add_strcpy(x->doc, f, "op", op);
@@ -216,13 +216,13 @@ static void add_file(det *x, const char *cwd, const char *path, const char *op, 
     if (d->b.len) yyjson_mut_obj_add_strncpy(x->doc, f, "diff", d->b.p, d->b.len);
     if (approx) yyjson_mut_obj_add_bool(x->doc, f, "approx", true);
     if (d->cut) yyjson_mut_obj_add_uint(x->doc, f, "cut", d->whole);
-    yc_buf_free(&d->b);
+    yb_buf_free(&d->b);
 }
 
 static void edit_file(det *x, const char *cwd, const char *path, const char *op, const char *a, const char *b, bool approx) {
     diff_out d = { { 0 }, 0, 0, 0, false };
     if (!a || !*a) diff_all(b ? b : "", b ? strlen(b) : 0, '+', &d);
-    else if (!diff_texts(a, strlen(a), b ? b : "", b ? strlen(b) : 0, &d)) { yc_buf_free(&d.b); d = (diff_out){ { 0 }, 0, 0, 0, false }; }
+    else if (!diff_texts(a, strlen(a), b ? b : "", b ? strlen(b) : 0, &d)) { yb_buf_free(&d.b); d = (diff_out){ { 0 }, 0, 0, 0, false }; }
     add_file(x, cwd, path, op, NULL, &d, approx);
 }
 
@@ -427,12 +427,12 @@ char *yc_detail_acp(yyjson_val *u, const char *cwd) {
         if (!cmd) cmd = yyjson_obj_get(raw, "CommandLine");   /* agy 1.5.28's (with its words in toolSummary) */
         if (yyjson_is_str(cmd)) { add_str(&x, cmd_obj(&x), "line", yyjson_get_str(cmd), YC_DETAIL_LINE_MAX); any = true; }
         else if (yyjson_is_arr(cmd)) {
-            yc_buf b = { 0 };
+            yb_buf b = { 0 };
             size_t i, n;
             yyjson_val *a;
-            yyjson_arr_foreach(cmd, i, n, a) if (yyjson_is_str(a)) { if (b.len) yc_buf_puts(&b, " "); yc_buf_puts(&b, yyjson_get_str(a)); }
+            yyjson_arr_foreach(cmd, i, n, a) if (yyjson_is_str(a)) { if (b.len) yb_buf_puts(&b, " "); yb_buf_puts(&b, yyjson_get_str(a)); }
             if (b.len) { add_str(&x, cmd_obj(&x), "line", b.p, YC_DETAIL_LINE_MAX); any = true; }
-            yc_buf_free(&b);
+            yb_buf_free(&b);
         }
         add_str(&x, x.root, "about", str(raw, "description") ? str(raw, "description") : str(raw, "toolSummary"), 300);
         if (str(raw, "cwd")) add_str(&x, cmd_obj(&x), "cwd", str(raw, "cwd"), 1024);
@@ -497,8 +497,8 @@ char *yc_detail_merge(const char *old, const char *add) {
     yyjson_doc *a = add ? yyjson_read(add, strlen(add), 0) : NULL;
     yyjson_doc *o = old ? yyjson_read(old, strlen(old), 0) : NULL;
     char *out = NULL;
-    if (!a || !yyjson_is_obj(yyjson_doc_get_root(a))) out = o ? yc_strdup(old) : NULL;
-    else if (!o || !yyjson_is_obj(yyjson_doc_get_root(o))) out = yc_strdup(add);
+    if (!a || !yyjson_is_obj(yyjson_doc_get_root(a))) out = o ? yb_strdup(old) : NULL;
+    else if (!o || !yyjson_is_obj(yyjson_doc_get_root(o))) out = yb_strdup(add);
     else {
         yyjson_mut_doc *m = yyjson_doc_mut_copy(o, NULL);
         if (!m) abort();

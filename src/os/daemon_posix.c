@@ -29,23 +29,23 @@ extern int responsibility_spawnattrs_setdisclaim(posix_spawnattr_t *attrs, int d
 
 extern char **environ;
 
-char *yc_self_exe(void) {
+char *yb_self_exe(void) {
 #ifdef __APPLE__
     char buf[4096];
     uint32_t n = sizeof buf;
     if (_NSGetExecutablePath(buf, &n) != 0) return NULL;
     char *real = realpath(buf, NULL);
-    return real ? real : yc_strdup(buf);
+    return real ? real : yb_strdup(buf);
 #else
     char buf[4096];
     ssize_t n = readlink("/proc/self/exe", buf, sizeof buf - 1);
     if (n <= 0) return NULL;
     buf[n] = 0;
-    return yc_strdup(buf);
+    return yb_strdup(buf);
 #endif
 }
 
-bool yc_spawn_detached(const char *exe, const char *arg, const char *data_dir, const char *log, char **err) {
+bool yb_spawn_detached(const char *exe, const char *arg, const char *data_dir, const char *log, char **err) {
     posix_spawnattr_t a;
     posix_spawn_file_actions_t fa;
     posix_spawnattr_init(&a);
@@ -65,7 +65,7 @@ bool yc_spawn_detached(const char *exe, const char *arg, const char *data_dir, c
      * the tests) answering for itself is asked again for every protected place, removable volumes among them, and
      * blocks in open() on its own file until someone answers a prompt (2026-11-28: build-s2/ycode on /Volumes/WorkSpace).
      * YCODE_CORE_DISCLAIM=0 / 1 decides otherwise. */
-    const char *dc = yc_app_env("CORE_DISCLAIM");
+    const char *dc = yb_app_env("CORE_DISCLAIM");
     bool disclaim = dc ? *dc == '1' : strstr(exe, ".app/Contents/MacOS/") != NULL;
     if (disclaim && responsibility_spawnattrs_setdisclaim) responsibility_spawnattrs_setdisclaim(&a, 1);
 #endif
@@ -79,10 +79,10 @@ bool yc_spawn_detached(const char *exe, const char *arg, const char *data_dir, c
     if (!env) abort();
     int k = 0;
     char key[80];
-    yc_snprintf(key, sizeof key, "%sDATA_DIR=", YC_APP.env);
+    yb_snprintf(key, sizeof key, "%sDATA_DIR=", YB_APP.env);
     size_t kn = strlen(key);
     for (int i = 0; i < n; i++) if (strncmp(environ[i], key, kn)) env[k++] = environ[i];
-    char *dd = yc_printf("%s%s", key, data_dir);
+    char *dd = yb_printf("%s%s", key, data_dir);
     env[k++] = dd;
     env[k] = NULL;
     char *argv[] = { (char *)exe, (char *)arg, NULL };
@@ -92,7 +92,7 @@ bool yc_spawn_detached(const char *exe, const char *arg, const char *data_dir, c
     free(env);
     posix_spawn_file_actions_destroy(&fa);
     posix_spawnattr_destroy(&a);
-    if (rc != 0) { if (err) *err = yc_printf("%s", strerror(rc)); return false; }
+    if (rc != 0) { if (err) *err = yb_printf("%s", strerror(rc)); return false; }
     return true;   /* not waited for: it lives on (its parent's exit makes it launchd's / init's) */
 }
 
@@ -102,29 +102,29 @@ static uint64_t fnv(const char *s) {
     return h;
 }
 
-char *yc_core_endpoint(const char *data_dir) {
-    char *p = yc_printf("%s/run/core.sock", data_dir);
+char *yb_core_endpoint(const char *data_dir) {
+    char *p = yb_printf("%s/run/core.sock", data_dir);
     if (strlen(p) < 100) return p;   /* sun_path holds 104 (macOS) or 108 (Linux) bytes */
     free(p);
     const char *tmp = getenv("TMPDIR");
-    char *dir = yc_printf("%s/%s-%d", tmp && *tmp ? tmp : "/tmp", YC_APP.id, (int)getuid());
-    yc_fs_mkdir(dir, YC_FS_PRIVATE, NULL);   /* (there already: fine) */
-    p = yc_printf("%s/%016llx.sock", dir, (unsigned long long)fnv(data_dir));
-    if (strlen(p) >= 100) { free(p); p = yc_printf("/tmp/%s-%d-%016llx.sock", YC_APP.id, (int)getuid(), (unsigned long long)fnv(data_dir)); }
+    char *dir = yb_printf("%s/%s-%d", tmp && *tmp ? tmp : "/tmp", YB_APP.id, (int)getuid());
+    yb_fs_mkdir(dir, YB_FS_PRIVATE, NULL);   /* (there already: fine) */
+    p = yb_printf("%s/%016llx.sock", dir, (unsigned long long)fnv(data_dir));
+    if (strlen(p) >= 100) { free(p); p = yb_printf("/tmp/%s-%d-%016llx.sock", YB_APP.id, (int)getuid(), (unsigned long long)fnv(data_dir)); }
     free(dir);
     return p;
 }
 
-bool yc_lock_take(const char *path) {
+bool yb_lock_take(const char *path) {
     int fd = open(path, O_RDWR | O_CREAT | O_CLOEXEC, 0600);
     if (fd < 0) return false;
     if (flock(fd, LOCK_EX | LOCK_NB) != 0) { close(fd); return false; }
     return true;   /* fd kept open: the lock lasts until the process ends */
 }
 
-bool yc_pid_alive(int64_t pid) { return pid > 0 && (kill((pid_t)pid, 0) == 0 || errno == EPERM); }
+bool yb_pid_alive(int64_t pid) { return pid > 0 && (kill((pid_t)pid, 0) == 0 || errno == EPERM); }
 
-bool yc_pid_runs_self(int64_t pid) {
+bool yb_pid_runs_self(int64_t pid) {
     if (pid <= 0) return false;
     char buf[4096];
 #ifdef __APPLE__
@@ -133,20 +133,20 @@ bool yc_pid_runs_self(int64_t pid) {
     buf[n < (int)sizeof buf ? n : (int)sizeof buf - 1] = 0;
 #else
     char link[64];
-    yc_snprintf(link, sizeof link, "/proc/%lld/exe", (long long)pid);
+    yb_snprintf(link, sizeof link, "/proc/%lld/exe", (long long)pid);
     ssize_t n = readlink(link, buf, sizeof buf - 1);
     if (n <= 0) return false;
     buf[n] = 0;
 #endif
-    char *self = yc_self_exe(), *real = realpath(buf, NULL);
+    char *self = yb_self_exe(), *real = realpath(buf, NULL);
     bool same = self && !strcmp(self, real ? real : buf);
     free(self);
     free(real);
     return same;
 }
-int64_t yc_self_pid(void) { return (int64_t)getpid(); }
-char *yc_core_token(const char *data_dir) {
-    char *path = yc_printf("%s/run/core.token", data_dir);
+int64_t yb_self_pid(void) { return (int64_t)getpid(); }
+char *yb_core_token(const char *data_dir) {
+    char *path = yb_printf("%s/run/core.token", data_dir);
     FILE *f = fopen(path, "rb");
     free(path);
     if (!f) return NULL;
@@ -155,10 +155,10 @@ char *yc_core_token(const char *data_dir) {
     fclose(f);
     buf[n] = 0;
     while (n && (buf[n - 1] == '\n' || buf[n - 1] == '\r')) buf[--n] = 0;
-    return n ? yc_strdup(buf) : NULL;
+    return n ? yb_strdup(buf) : NULL;
 }
-int64_t yc_core_pid(const char *data_dir) {
-    char *path = yc_printf("%s/run/core.pid", data_dir);
+int64_t yb_core_pid(const char *data_dir) {
+    char *path = yb_printf("%s/run/core.pid", data_dir);
     FILE *f = fopen(path, "rb");
     free(path);
     if (!f) return 0;
@@ -168,30 +168,30 @@ int64_t yc_core_pid(const char *data_dir) {
     return (int64_t)pid;
 }
 
-bool yc_pid_kill(int64_t pid) {
+bool yb_pid_kill(int64_t pid) {
     return pid > 0 && kill((pid_t)pid, SIGKILL) == 0;
 }
-const char *yc_build_id(void) {
+const char *yb_build_id(void) {
     static char id[64];
     if (id[0]) return id;
-    if (yc_app_env("BUILD_ID")) { yc_snprintf(id, sizeof id, "%s", yc_app_env("BUILD_ID")); return id; }   /* a test: another build */
-    char *exe = yc_self_exe();
+    if (yb_app_env("BUILD_ID")) { yb_snprintf(id, sizeof id, "%s", yb_app_env("BUILD_ID")); return id; }   /* a test: another build */
+    char *exe = yb_self_exe();
     uv_fs_t st;
-    if (exe && uv_fs_stat(NULL, &st, exe, NULL) == 0) yc_snprintf(id, sizeof id, "%llu-%lld", (unsigned long long)st.statbuf.st_size, (long long)st.statbuf.st_mtim.tv_sec);
-    else yc_snprintf(id, sizeof id, "?");
+    if (exe && uv_fs_stat(NULL, &st, exe, NULL) == 0) yb_snprintf(id, sizeof id, "%llu-%lld", (unsigned long long)st.statbuf.st_size, (long long)st.statbuf.st_mtim.tv_sec);
+    else yb_snprintf(id, sizeof id, "?");
     if (exe) uv_fs_req_cleanup(&st);
     free(exe);
     return id;
 }
-char *yc_build_id_now(void) {
-    char *exe = yc_self_exe(), *id;
+char *yb_build_id_now(void) {
+    char *exe = yb_self_exe(), *id;
     uv_fs_t st;
-    if (exe && uv_fs_stat(NULL, &st, exe, NULL) == 0) id = yc_printf("%llu-%lld", (unsigned long long)st.statbuf.st_size, (long long)st.statbuf.st_mtim.tv_sec);
-    else id = yc_strdup("?");
+    if (exe && uv_fs_stat(NULL, &st, exe, NULL) == 0) id = yb_printf("%llu-%lld", (unsigned long long)st.statbuf.st_size, (long long)st.statbuf.st_mtim.tv_sec);
+    else id = yb_strdup("?");
     if (exe) uv_fs_req_cleanup(&st);
     free(exe);
     return id;
 }
 #endif
 
-bool yc_spawn_core(const char *exe, const char *data_dir, const char *log, char **err) { return yc_spawn_detached(exe, "--core", data_dir, log, err); }
+bool yb_spawn_core(const char *exe, const char *data_dir, const char *log, char **err) { return yb_spawn_detached(exe, "--core", data_dir, log, err); }

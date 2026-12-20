@@ -28,7 +28,7 @@ ui_thread *model_draft(int64_t project, bool make) {
     if (!p) return NULL;
     if (ndrafts == UI_DRAFTS) {   /* B5: said, not silent (once in a while: a view asks every frame) */
         static double told;
-        if (yc_now() - told > 3) { told = yc_now(); yc_replace(&M.toast_text, TR(drafts_too_many)); M.toast_tone = 2; }
+        if (yb_now() - told > 3) { told = yb_now(); yb_replace(&M.toast_text, TR(drafts_too_many)); M.toast_tone = 2; }
         return NULL;
     }
     ui_thread *d = calloc(1, sizeof *d);
@@ -146,7 +146,7 @@ ui_auth *model_auth(const char *agent, bool make) {
         at = UI_AUTHS - 1;
     }
     memset(&M.auths[at], 0, sizeof M.auths[at]);
-    M.auths[at].agent = yc_strdup(agent);
+    M.auths[at].agent = yb_strdup(agent);
     return &M.auths[at];
 }
 
@@ -209,8 +209,8 @@ static void parse_queue(ui_thread *t, const char *json) {
             if (!text) continue;
             struct ui_queued *k = &t->queue[t->nqueue++];
             k->id = (int)yyjson_get_int(yyjson_obj_get(q, "id"));
-            k->text = yc_strdup(text);
-            k->files = yc_strdup(yyjson_get_str(yyjson_obj_get(q, "files")));
+            k->text = yb_strdup(text);
+            k->files = yb_strdup(yyjson_get_str(yyjson_obj_get(q, "files")));
         }
     }
     yyjson_doc_free(d);
@@ -237,9 +237,9 @@ void model_commands(ui_thread *t, const char *json) {
             const char *name = yyjson_get_str(yyjson_obj_get(c, "name")), *group = yyjson_get_str(yyjson_obj_get(c, "group"));
             if (!name || !*name) continue;
             ui_command *k = &t->cmds[t->ncmds++];
-            k->name = yc_strdup(name);
-            k->description = yc_strdup(yyjson_get_str(yyjson_obj_get(c, "description")));
-            k->hint = yc_strdup(yyjson_get_str(yyjson_obj_get(c, "hint")));
+            k->name = yb_strdup(name);
+            k->description = yb_strdup(yyjson_get_str(yyjson_obj_get(c, "description")));
+            k->hint = yb_strdup(yyjson_get_str(yyjson_obj_get(c, "hint")));
             k->group = UI_CMD_OTHER;
             for (int g = 0; group && g < UI_CMD_GROUPS; g++) if (!strcmp(group, groups[g])) k->group = g;
         }
@@ -265,14 +265,14 @@ void model_draft_configs(ui_thread *d, const char *json) {
     char *ids[16], *vals[16];
     int n = 0;
     for (int i = 0; i < d->nconfigs && n < 16; i++)
-        if (d->configs[i].id && d->configs[i].current) { ids[n] = yc_strdup(d->configs[i].id); vals[n++] = yc_strdup(d->configs[i].current); }
+        if (d->configs[i].id && d->configs[i].current) { ids[n] = yb_strdup(d->configs[i].id); vals[n++] = yb_strdup(d->configs[i].current); }
     parse_configs(d, json);
     for (int i = 0; i < d->nconfigs; i++) {
         ui_config *c = &d->configs[i];
         for (int k = 0; k < n; k++) {
             if (!c->id || strcmp(c->id, ids[k])) continue;
             for (int q = 0; q < c->nchoices; q++)
-                if (!strcmp(c->choices[q].value, vals[k])) { c->selected = q; yc_replace(&c->current, vals[k]); }
+                if (!strcmp(c->choices[q].value, vals[k])) { c->selected = q; yb_replace(&c->current, vals[k]); }
         }
     }
     for (int k = 0; k < n; k++) { free(ids[k]); free(vals[k]); }
@@ -308,17 +308,17 @@ static void free_agents(ui_thread *t) {
 /* EV_SUMMARY's blob (msg.h): the background tasks' lines into bg, the sub-agents' ("@...") into agents */
 static void summary_tasks(ui_thread *t, const char *blob, size_t n) {
     free_agents(t);
-    yc_buf bg = { 0 }, ended = { 0 };
+    yb_buf bg = { 0 }, ended = { 0 };
     t->nbg = t->nbg_ended = 0;
     for (size_t at = 0; blob && at < n;) {
         const char *line = blob + at, *end = memchr(line, '\n', n - at);
         size_t len = end ? (size_t)(end - line) : n - at;
         at += len + 1;
         if (!len) continue;
-        if (line[0] == '!') { yc_buf_append(&ended, line + 1, len - 1); yc_buf_puts(&ended, "\n"); t->nbg_ended++; continue; }
-        if (line[0] != '@') { yc_buf_append(&bg, line, len); yc_buf_puts(&bg, "\n"); t->nbg++; continue; }
+        if (line[0] == '!') { yb_buf_append(&ended, line + 1, len - 1); yb_buf_puts(&ended, "\n"); t->nbg_ended++; continue; }
+        if (line[0] != '@') { yb_buf_append(&bg, line, len); yb_buf_puts(&bg, "\n"); t->nbg++; continue; }
         if (t->nagents == YC_SUBAGENTS) continue;
-        char *copy = yc_strndup(line + 1, len - 1), *f[8] = { 0 }, *c = copy;
+        char *copy = yb_strndup(line + 1, len - 1), *f[8] = { 0 }, *c = copy;
         for (int k = 0; k < 8 && c; k++) { f[k] = c; c = strchr(c, '\t'); if (c) *c++ = 0; }
         if (f[7]) {
             ui_subagent *a = &t->agents[t->nagents++];
@@ -328,16 +328,16 @@ static void summary_tasks(ui_thread *t, const char *blob, size_t n) {
             a->ended = (double)strtoll(f[3], NULL, 10) / 1000.0;
             a->steps = atoi(f[4]);
             a->tokens = atoi(f[5]);
-            a->what = yc_strdup(f[6]);
-            a->step = yc_strdup(f[7]);
+            a->what = yb_strdup(f[6]);
+            a->step = yb_strdup(f[7]);
             t->agents_running += a->ended <= 0;
         }
         free(copy);
     }
     free(t->bg);
-    t->bg = bg.len ? yc_buf_take(&bg) : (yc_buf_free(&bg), NULL);
+    t->bg = bg.len ? yb_buf_take(&bg) : (yb_buf_free(&bg), NULL);
     free(t->bg_ended);
-    t->bg_ended = ended.len ? yc_buf_take(&ended) : (yc_buf_free(&ended), NULL);
+    t->bg_ended = ended.len ? yb_buf_take(&ended) : (yb_buf_free(&ended), NULL);
 }
 
 static void parse_configs(ui_thread *t, const char *json) {
@@ -352,11 +352,11 @@ static void parse_configs(ui_thread *t, const char *json) {
         const char *type = js(o, "type");
         if (type && strcmp(type, "select")) continue;
         ui_config *c = &t->configs[t->nconfigs++];
-        c->id = yc_strdup(js(o, "id"));
-        c->name = yc_strdup(js(o, "name") ? js(o, "name") : js(o, "id"));
-        c->category = yc_strdup(js(o, "category"));
+        c->id = yb_strdup(js(o, "id"));
+        c->name = yb_strdup(js(o, "name") ? js(o, "name") : js(o, "id"));
+        c->category = yb_strdup(js(o, "category"));
         yyjson_val *cur = yyjson_obj_get(o, "currentValue");
-        c->current = yc_strdup(yyjson_is_str(cur) ? yyjson_get_str(cur) : NULL);
+        c->current = yb_strdup(yyjson_is_str(cur) ? yyjson_get_str(cur) : NULL);
         yyjson_val *opts = yyjson_obj_get(o, "options");
         /* options may be flat, or grouped as [{group, name, options: [...]}] */
         size_t cap = 0, j, m;
@@ -375,20 +375,20 @@ static void parse_configs(ui_thread *t, const char *json) {
             if (yyjson_is_arr(sub)) {
                 yyjson_arr_foreach(sub, q, qn, y) {
                     ui_choice *ch = &c->choices[c->nchoices];
-                    ch->value = yc_strdup(js(y, "value"));
-                    ch->name = yc_strdup(js(y, "name") ? js(y, "name") : js(y, "value"));
+                    ch->value = yb_strdup(js(y, "value"));
+                    ch->name = yb_strdup(js(y, "name") ? js(y, "name") : js(y, "value"));
                     if (!ch->value) { free(ch->name); ch->name = NULL; continue; }
-                    ch->description = yc_strdup(js(y, "description"));
+                    ch->description = yb_strdup(js(y, "description"));
                     c->names[c->nchoices] = ch->name;
                     if (c->current && !strcmp(c->current, ch->value)) c->selected = c->nchoices;
                     c->nchoices++;
                 }
             } else {
                 ui_choice *ch = &c->choices[c->nchoices];
-                ch->value = yc_strdup(js(x, "value"));
-                ch->name = yc_strdup(js(x, "name") ? js(x, "name") : js(x, "value"));
+                ch->value = yb_strdup(js(x, "value"));
+                ch->name = yb_strdup(js(x, "name") ? js(x, "name") : js(x, "value"));
                 if (!ch->value) { free(ch->name); ch->name = NULL; continue; }
-                ch->description = yc_strdup(js(x, "description"));
+                ch->description = yb_strdup(js(x, "description"));
                 c->names[c->nchoices] = ch->name;
                 if (c->current && !strcmp(c->current, ch->value)) c->selected = c->nchoices;
                 c->nchoices++;
@@ -424,43 +424,43 @@ static void parse_agents(const char *json) {
         yyjson_arr_foreach(arr, i, n, o) {
             bool direct_only = js(o, "driver") && !strcmp(js(o, "driver"), "api");   /* (AP3: never offered as an agent) */
             ui_agent *a = direct_only ? &M.direct[M.ndirect++] : &M.agents[M.nagents++];
-            a->id = yc_strdup(js(o, "id"));
-            a->name = yc_strdup(js(o, "name"));
-            a->detail = yc_strdup(js(o, "detail"));
+            a->id = yb_strdup(js(o, "id"));
+            a->name = yb_strdup(js(o, "name"));
+            a->detail = yb_strdup(js(o, "detail"));
             a->available = yyjson_get_bool(yyjson_obj_get(o, "available"));
-            a->brand = yc_strdup(js(o, "brand"));
-            a->base = yc_strdup(js(o, "base"));
-            a->home = yc_strdup(js(o, "home"));
-            a->missing = yc_strdup(js(o, "missing"));
+            a->brand = yb_strdup(js(o, "brand"));
+            a->base = yb_strdup(js(o, "base"));
+            a->home = yb_strdup(js(o, "home"));
+            a->missing = yb_strdup(js(o, "missing"));
             a->user = yyjson_get_bool(yyjson_obj_get(o, "user"));
-            a->url = yc_strdup(js(o, "url"));
-            a->wire = yc_strdup(js(o, "wire"));
-            a->models_url = yc_strdup(js(o, "models_url"));
-            a->provider = yc_strdup(js(o, "provider"));
-            a->quota = yc_strdup(js(o, "quota"));   /* batch 13: how its quota is asked (JSON), NULL by its URL */
+            a->url = yb_strdup(js(o, "url"));
+            a->wire = yb_strdup(js(o, "wire"));
+            a->models_url = yb_strdup(js(o, "models_url"));
+            a->provider = yb_strdup(js(o, "provider"));
+            a->quota = yb_strdup(js(o, "quota"));   /* batch 13: how its quota is asked (JSON), NULL by its URL */
             a->quota_cred_set = yyjson_get_bool(yyjson_obj_get(o, "quota_cred_set"));
-            a->cmd = yc_strdup(js(o, "cmd"));
+            a->cmd = yb_strdup(js(o, "cmd"));
             a->disabled = yyjson_get_bool(yyjson_obj_get(o, "disabled"));
             a->builtin = yyjson_get_bool(yyjson_obj_get(o, "builtin"));
             a->installed = yyjson_get_bool(yyjson_obj_get(o, "installed"));
-            yc_buf at = { 0 }, et = { 0 };
+            yb_buf at = { 0 }, et = { 0 };
             size_t q, qn;
             yyjson_val *x;
-            yyjson_arr_foreach(yyjson_obj_get(o, "args"), q, qn, x) if (yyjson_is_str(x)) { if (at.len) yc_buf_puts(&at, " "); yc_buf_puts(&at, yyjson_get_str(x)); }
-            yyjson_arr_foreach(yyjson_obj_get(o, "env"), q, qn, x) if (yyjson_is_str(x)) { if (et.len) yc_buf_puts(&et, "\n"); yc_buf_puts(&et, yyjson_get_str(x)); }
-            a->args_text = at.len ? yc_buf_take(&at) : NULL;
-            a->env_text = et.len ? yc_buf_take(&et) : NULL;
-            yc_buf_free(&at); yc_buf_free(&et);
-            a->driver = yc_strdup(js(o, "driver"));
-            a->key_hint = yc_strdup(js(o, "key_hint"));
+            yyjson_arr_foreach(yyjson_obj_get(o, "args"), q, qn, x) if (yyjson_is_str(x)) { if (at.len) yb_buf_puts(&at, " "); yb_buf_puts(&at, yyjson_get_str(x)); }
+            yyjson_arr_foreach(yyjson_obj_get(o, "env"), q, qn, x) if (yyjson_is_str(x)) { if (et.len) yb_buf_puts(&et, "\n"); yb_buf_puts(&et, yyjson_get_str(x)); }
+            a->args_text = at.len ? yb_buf_take(&at) : NULL;
+            a->env_text = et.len ? yb_buf_take(&et) : NULL;
+            yb_buf_free(&at); yb_buf_free(&et);
+            a->driver = yb_strdup(js(o, "driver"));
+            a->key_hint = yb_strdup(js(o, "key_hint"));
             yyjson_val *mv = yyjson_obj_get(o, "models");
             a->models = yyjson_is_arr(mv) ? yyjson_val_write(mv, 0, NULL) : NULL;
             a->nmodels = (int)yyjson_arr_size(mv);
-            a->api = yc_strdup(js(o, "api"));
+            a->api = yb_strdup(js(o, "api"));
             a->allow_lan = yyjson_get_bool(yyjson_obj_get(o, "allow_lan"));
             yyjson_val *dv = yyjson_obj_get(o, "direct");
             a->direct = yyjson_is_int(dv) ? (int)yyjson_get_int(dv) + 1 : 0;
-            a->direct_why = yc_strdup(js(o, "direct_why"));
+            a->direct_why = yb_strdup(js(o, "direct_why"));
         }
     }
     yyjson_doc_free(d);
@@ -468,7 +468,7 @@ static void parse_agents(const char *json) {
 
 /* an item's content goes; its entry and height stay */
 static void unload_item(ui_item *it) {
-    yc_buf_free(&it->text);
+    yb_buf_free(&it->text);
     free(it->title); free(it->input); free(it->output); free(it->detail);
     it->title = it->input = it->output = it->detail = NULL;
     it->loaded = false;
@@ -527,10 +527,10 @@ const char *model_root_path(int64_t root) {
 
 int64_t model_root_by_path(const char *path) {
     if (!path || !*path) return 0;
-    /* (yc_path_same: a window saved before 2026-12-08 on Windows names "C:\\a", the core now "C:/a") */
-    for (int i = 0; i < M.nprojects; i++) if (M.projects[i].path && yc_path_same(M.projects[i].path, path)) return M.projects[i].root;
+    /* (yb_path_same: a window saved before 2026-12-08 on Windows names "C:\\a", the core now "C:/a") */
+    for (int i = 0; i < M.nprojects; i++) if (M.projects[i].path && yb_path_same(M.projects[i].path, path)) return M.projects[i].root;
     for (int i = 0; i < M.nthreads; i++)
-        if (M.threads[i]->worktree && yc_path_same(M.threads[i]->worktree, path)) return M.threads[i]->root;
+        if (M.threads[i]->worktree && yb_path_same(M.threads[i]->worktree, path)) return M.threads[i]->root;
     return 0;
 }
 
@@ -642,8 +642,8 @@ int model_worktrees(int64_t root, ui_wt_entry *out, int cap, int prio) {
             }
             if (k >= 4) {
                 ui_wt_entry *e = &out[n++];
-                yc_snprintf(e->path, sizeof e->path, "%.*s", (int)strcspn(f[0], "\t\n"), f[0]);
-                yc_snprintf(e->branch, sizeof e->branch, "%.*s", (int)strcspn(f[2], "\t\n"), f[2]);
+                yb_snprintf(e->path, sizeof e->path, "%.*s", (int)strcspn(f[0], "\t\n"), f[0]);
+                yb_snprintf(e->branch, sizeof e->branch, "%.*s", (int)strcspn(f[2], "\t\n"), f[2]);
                 e->current = f[3][0] == '1';
             }
         }
@@ -669,7 +669,7 @@ static void *branches_decode(const ui_res *r) {
             if (bs->n == cap) { cap = cap ? cap * 2 : 32; bs->b = realloc(bs->b, sizeof *bs->b * (size_t)cap); if (!bs->b) abort(); }
             struct ui_branch *b = &bs->b[bs->n++];
             b->kind = line[0];
-            b->name = yc_strndup(t1 + 1, (size_t)(t2 - t1 - 1));
+            b->name = yb_strndup(t1 + 1, (size_t)(t2 - t1 - 1));
             b->current = t2 + 1 < line + n && t2[1] == '*';
         }
         if (!nl) break;
@@ -698,7 +698,7 @@ static void branches_changed(const ui_res *r) {
     if (!current) return;
     for (int i = 0; i < M.nthreads; i++) {
         ui_thread *x = M.threads[i];
-        if (x->root == r->key.id && (!x->branch || strcmp(x->branch, current))) yc_replace(&x->branch, current);
+        if (x->root == r->key.id && (!x->branch || strcmp(x->branch, current))) yb_replace(&x->branch, current);
     }
     int k = 0;
     while (k < nroot_branch && root_branch[k].root != r->key.id) k++;
@@ -708,7 +708,7 @@ static void branches_changed(const ui_res *r) {
         root_branch[k].root = r->key.id;
         root_branch[k].name = NULL;
     }
-    yc_replace(&root_branch[k].name, current);
+    yb_replace(&root_branch[k].name, current);
 }
 
 const char *model_root_branch(int64_t root) {
@@ -787,12 +787,12 @@ static bool page_fill(ui_thread *t, int page, const ui_page *pg) {
         if (it->loaded && it->ver >= p->e.ver) continue;
         if (p->e.ver < it->ver) { stale = true; continue; }
         unload_item(it);
-        yc_buf_append(&it->text, p->text ? p->text : "", p->text ? p->text_n : 0);
-        if (!it->text.p) yc_buf_append(&it->text, "", 0);
-        it->title = yc_strdup(p->title);
-        it->input = yc_strdup(p->input);
-        it->output = yc_strdup(p->output);
-        it->detail = yc_strdup(p->detail);
+        yb_buf_append(&it->text, p->text ? p->text : "", p->text ? p->text_n : 0);
+        if (!it->text.p) yb_buf_append(&it->text, "", 0);
+        it->title = yb_strdup(p->title);
+        it->input = yb_strdup(p->input);
+        it->output = yb_strdup(p->output);
+        it->detail = yb_strdup(p->detail);
         it->kind = p->e.kind;
         it->status = p->e.status;
         it->resolved = p->e.resolved;
@@ -878,7 +878,7 @@ static void *dir_decode(const ui_res *r) {
                 if (!d->names || !d->dirs || !d->ignored || !d->links) abort();
             }
             char c = p[0] >= 'A' && p[0] <= 'Z' ? (char)(p[0] + 32) : p[0];
-            d->names[d->n] = yc_strndup(p + 2, n - 2);
+            d->names[d->n] = yb_strndup(p + 2, n - 2);
             d->dirs[d->n] = c == 'd' || c == 'l';
             d->ignored[d->n] = p[0] >= 'A' && p[0] <= 'Z';
             d->links[d->n] = c == 'l' || c == 'k' ? UI_LINK_OK : c == 'b' ? UI_LINK_BROKEN : UI_LINK_NONE;
@@ -922,7 +922,7 @@ static void *marks_decode(const ui_res *r) {
         if (!nl) break;
         p = nl + 1;
     }
-    if (mk->n > 1) yc_qsort(mk->m, (size_t)mk->n, sizeof *mk->m, mark_cmp);
+    if (mk->n > 1) yb_qsort(mk->m, (size_t)mk->n, sizeof *mk->m, mark_cmp);
     return mk;
 }
 
@@ -935,21 +935,21 @@ static void *problems_decode(const ui_res *r) {
         const char *nl = strchr(line, '\n');
         size_t n = nl ? (size_t)(nl - line) : strlen(line);
         char row[512];
-        yc_snprintf(row, sizeof row, "%.*s", (int)(n < sizeof row - 1 ? n : sizeof row - 1), line);
+        yb_snprintf(row, sizeof row, "%.*s", (int)(n < sizeof row - 1 ? n : sizeof row - 1), line);
         char *f[7] = { 0 };
         int k = 0;
         for (char *q = row; k < 7 && q;) { f[k++] = q; char *tab = k < 7 ? strchr(q, '\t') : NULL; if (tab) { *tab = 0; q = tab + 1; } else q = NULL; }
         if (k == 7 && ps->n < 256) {
             if (ps->n == cap) { cap = cap ? cap * 2 : 16; ps->p = realloc(ps->p, sizeof *ps->p * (size_t)cap); if (!ps->p) abort(); }
-            yc_problem *pr = &ps->p[ps->n++];
+            yb_problem *pr = &ps->p[ps->n++];
             memset(pr, 0, sizeof *pr);
             pr->line = (uint32_t)strtoul(f[0], NULL, 10);
             pr->col = (uint32_t)strtoul(f[1], NULL, 10);
             pr->len = (uint32_t)strtoul(f[2], NULL, 10);
             pr->level = (uint8_t)atoi(f[3]);
             pr->rule = (uint8_t)atoi(f[4]);
-            yc_snprintf(pr->source, sizeof pr->source, "%s", f[5]);
-            yc_snprintf(pr->arg, sizeof pr->arg, "%s", f[6]);
+            yb_snprintf(pr->source, sizeof pr->source, "%s", f[5]);
+            yb_snprintf(pr->arg, sizeof pr->arg, "%s", f[6]);
         }
         line = nl ? nl + 1 : NULL;
     }
@@ -1028,7 +1028,7 @@ static int cmp_mark(const void *a, const void *b) { return strcmp(((const struct
 static void *gitstatus_decode(const ui_res *r) {
     ui_gitstatus *gs = calloc(1, sizeof *gs);
     if (!gs) abort();
-    yc_buf mem = { 0 };   /* the paths, each NUL ended; the marks hold offsets until it stops growing */
+    yb_buf mem = { 0 };   /* the paths, each NUL ended; the marks hold offsets until it stops growing */
     size_t *at = NULL;
     int cap = 0;
     for (const char *p = r->blob; p && *p;) {
@@ -1044,8 +1044,8 @@ static void *gitstatus_decode(const ui_res *r) {
                 }
                 at[gs->n] = mem.len;
                 gs->m[gs->n++].letter = letter;
-                yc_buf_append(&mem, p + 2, len);
-                yc_buf_append(&mem, "", 1);
+                yb_buf_append(&mem, p + 2, len);
+                yb_buf_append(&mem, "", 1);
                 if (letter == 'D') break;   /* a deleted file marks no folder */
                 while (len > 0 && p[2 + len - 1] != '/') len--;
                 if (!len) break;
@@ -1055,11 +1055,11 @@ static void *gitstatus_decode(const ui_res *r) {
         p += n;
         if (*p) p++;
     }
-    gs->mem = mem.len ? yc_buf_take(&mem) : NULL;
-    yc_buf_free(&mem);
+    gs->mem = mem.len ? yb_buf_take(&mem) : NULL;
+    yb_buf_free(&mem);
     for (int i = 0; i < gs->n; i++) gs->m[i].path = gs->mem + at[i];
     free(at);
-    yc_qsort(gs->m, (size_t)gs->n, sizeof *gs->m, cmp_mark);
+    yb_qsort(gs->m, (size_t)gs->n, sizeof *gs->m, cmp_mark);
     int w = 0;   /* one per path: the most prominent */
     for (int i = 0; i < gs->n; i++) {
         if (w && !strcmp(gs->m[w - 1].path, gs->m[i].path)) {
@@ -1112,7 +1112,7 @@ static void *paths_decode(const ui_res *r) {
         if (last) break;
         p += n + 1;
     }
-    yc_qsort(ps->p, (size_t)ps->n, sizeof *ps->p, cmp_path);
+    yb_qsort(ps->p, (size_t)ps->n, sizeof *ps->p, cmp_path);
     return ps;
 }
 
@@ -1190,7 +1190,7 @@ void model_changes_point(void) {
     if (M.diff_selected >= M.ndiff) M.diff_selected = M.ndiff ? M.ndiff - 1 : -1;
     else if (M.diff_selected < 0 && M.ndiff) M.diff_selected = 0;
     const char *sel = M.diff_selected >= 0 ? M.diff_files[M.diff_selected].path : NULL;
-    if (sel && (!M.diff_keep || strcmp(M.diff_keep, sel))) yc_replace(&M.diff_keep, sel);
+    if (sel && (!M.diff_keep || strcmp(M.diff_keep, sel))) yb_replace(&M.diff_keep, sel);
 }
 
 static void changes_changed(const ui_res *r) { if (yc_rkey_eq(r->key, changes_key())) model_changes_point(); }
@@ -1221,8 +1221,8 @@ static struct {
     char *next_path;          /* the waiting one's file (its language) */
     char *text[2];
     size_t len[2];
-    const yc_language *lang[2];
-    const struct yc_syn_set *syn;   /* Y5: lang's set, held while the job runs */
+    const yb_language *lang[2];
+    const struct yb_syn_set *syn;   /* Y5: lang's set, held while the job runs */
     cui_syntax_span *spans[2];
     int n[2];
     long ran;   /* jobs run (self test, bench) */
@@ -1236,14 +1236,14 @@ static void diff_lex_main(void *arg) {
     uv_mutex_lock(&DL.lock);
     DL.done = true;
     uv_mutex_unlock(&DL.lock);
-    yc_wake_ui();
+    yb_wake_ui();
 }
 
 static void diff_lex_run(ui_diff_text *d, const char *path, const char **side, const size_t *n) {
     DL.d = d;
     DL.syn = ui_syn_hold();   /* (ui_syntax_for_path looks in the current set) */
     for (int i = 0; i < 2; i++) {
-        DL.text[i] = side[i] ? yc_strndup(side[i], n[i]) : NULL;
+        DL.text[i] = side[i] ? yb_strndup(side[i], n[i]) : NULL;
         DL.len[i] = n[i];
         DL.lang[i] = side[i] ? ui_syntax_for_path(path, side[i]) : NULL;
         DL.spans[i] = NULL;
@@ -1259,7 +1259,7 @@ static void diff_lex_start(ui_diff_text *d, const char *path, const char **side,
     if (!DL.lock_made) { uv_mutex_init(&DL.lock); DL.lock_made = true; }
     if (DL.running) {   /* (its texts read again when it starts: they are its resource's, alive with it) */
         DL.next = d;
-        yc_replace(&DL.next_path, path);
+        yb_replace(&DL.next_path, path);
         return;
     }
     diff_lex_run(d, path, side, n);
@@ -1477,7 +1477,7 @@ const ui_search *model_search(const ui_search_key *k, int prio, bool *running, c
 }
 
 void model_search_set(ui_search_key *k, int64_t root, int flags, const char *include, const char *exclude, const char *nav, const char *query) {
-    char *spec = query && *query ? yc_search_spec(include, exclude, nav, query) : NULL;
+    char *spec = query && *query ? yb_search_spec(include, exclude, nav, query) : NULL;
     if (k->spec && (!spec || root != k->root || flags != k->flags || strcmp(spec, k->spec))) ui_res_let_go(search_rkey(k));
     free(k->spec);
     k->spec = spec;
@@ -1570,9 +1570,9 @@ static void platforms_read(const char *json) {
     yyjson_arr_foreach(yyjson_doc_get_root(d), i, max, o) {
         if (M.nplatforms >= YC_PLATFORMS || !js(o, "id") || !js(o, "config")) continue;
         struct ui_platform *p = &M.platforms[M.nplatforms++];
-        yc_snprintf(p->id, sizeof p->id, "%s", js(o, "id"));
-        yc_snprintf(p->name, sizeof p->name, "%s", js(o, "name") ? js(o, "name") : p->id);
-        p->config = yc_strdup(js(o, "config"));
+        yb_snprintf(p->id, sizeof p->id, "%s", js(o, "id"));
+        yb_snprintf(p->name, sizeof p->name, "%s", js(o, "name") ? js(o, "name") : p->id);
+        p->config = yb_strdup(js(o, "config"));
     }
     yyjson_doc_free(d);
 }
@@ -1588,12 +1588,12 @@ static void envs_read(const char *json) {
         struct ui_env *e = &M.envs[M.nenvs++];
         memset(e, 0, sizeof *e);
         const char *v;
-        if ((v = js(o, "id"))) yc_snprintf(e->id, sizeof e->id, "%s", v);
-        if ((v = js(o, "name"))) yc_snprintf(e->name, sizeof e->name, "%s", v);
-        if ((v = js(o, "route"))) yc_snprintf(e->route, sizeof e->route, "%s", v);
-        if ((v = js(o, "machine"))) yc_snprintf(e->machine, sizeof e->machine, "%s", v);
-        if ((v = js(o, "last_route"))) yc_snprintf(e->last_route, sizeof e->last_route, "%s", v);
-        if ((v = js(o, "direct"))) yc_snprintf(e->direct, sizeof e->direct, "%s", v);
+        if ((v = js(o, "id"))) yb_snprintf(e->id, sizeof e->id, "%s", v);
+        if ((v = js(o, "name"))) yb_snprintf(e->name, sizeof e->name, "%s", v);
+        if ((v = js(o, "route"))) yb_snprintf(e->route, sizeof e->route, "%s", v);
+        if ((v = js(o, "machine"))) yb_snprintf(e->machine, sizeof e->machine, "%s", v);
+        if ((v = js(o, "last_route"))) yb_snprintf(e->last_route, sizeof e->last_route, "%s", v);
+        if ((v = js(o, "direct"))) yb_snprintf(e->direct, sizeof e->direct, "%s", v);
         e->last_at = yyjson_get_sint(yyjson_obj_get(o, "last_at"));
     }
     yyjson_doc_free(d);
@@ -1622,9 +1622,9 @@ static void hello_about(const yc_msg *m) {
     M.core.scope = YC_SCOPE_LOCAL;
     M.core.machine[0] = 0;
 #ifdef _WIN32
-    yc_snprintf(M.core.sep, sizeof M.core.sep, "\\");
+    yb_snprintf(M.core.sep, sizeof M.core.sep, "\\");
 #else
-    yc_snprintf(M.core.sep, sizeof M.core.sep, "/");
+    yb_snprintf(M.core.sep, sizeof M.core.sep, "/");
 #endif
     yyjson_doc *d = m->s1 ? yyjson_read(m->s1, strlen(m->s1), 0) : NULL;
     yyjson_val *o = yyjson_doc_get_root(d);
@@ -1633,14 +1633,14 @@ static void hello_about(const yc_msg *m) {
         yyjson_val *sc = yyjson_obj_get(o, "scope");
         if (yyjson_is_int(sc)) M.core.scope = (int)yyjson_get_int(sc);
         const char *v;
-        if ((v = yyjson_get_str(yyjson_obj_get(o, "machine")))) yc_snprintf(M.core.machine, sizeof M.core.machine, "%s", v);
-        if ((v = yyjson_get_str(yyjson_obj_get(o, "os")))) yc_snprintf(M.core.os, sizeof M.core.os, "%s", v);
-        if ((v = yyjson_get_str(yyjson_obj_get(o, "sep")))) yc_snprintf(M.core.sep, sizeof M.core.sep, "%s", v);
-        yc_replace(&M.core.home, yyjson_get_str(yyjson_obj_get(o, "home")));
+        if ((v = yyjson_get_str(yyjson_obj_get(o, "machine")))) yb_snprintf(M.core.machine, sizeof M.core.machine, "%s", v);
+        if ((v = yyjson_get_str(yyjson_obj_get(o, "os")))) yb_snprintf(M.core.os, sizeof M.core.os, "%s", v);
+        if ((v = yyjson_get_str(yyjson_obj_get(o, "sep")))) yb_snprintf(M.core.sep, sizeof M.core.sep, "%s", v);
+        yb_replace(&M.core.home, yyjson_get_str(yyjson_obj_get(o, "home")));
     }
     yyjson_doc_free(d);
-    if (m->base) M.core.clock_skew = (double)m->base / 1000.0 - yc_now();
-    if (!yc_link_remote_on()) yc_snprintf(M.home_machine, sizeof M.home_machine, "%s", M.core.machine);
+    if (m->base) M.core.clock_skew = (double)m->base / 1000.0 - yb_now();
+    if (!yc_link_remote_on()) yb_snprintf(M.home_machine, sizeof M.home_machine, "%s", M.core.machine);
 }
 
 void model_apply(yc_msg *m) {
@@ -1656,9 +1656,9 @@ void model_apply(yc_msg *m) {
             memset(p, 0, sizeof *p);
             p->id = m->project;
         }
-        yc_replace(&p->name, m->s1);
-        yc_replace(&p->path, m->s2);
-        yc_replace(&p->label, m->s3);
+        yb_replace(&p->name, m->s1);
+        yb_replace(&p->path, m->s2);
+        yb_replace(&p->label, m->s3);
         p->root = m->i1;
         p->cached = M.applying_cache;
         p->bot = m->i2;
@@ -1680,7 +1680,7 @@ void model_apply(yc_msg *m) {
         p->sum_error = m->seq;
         p->sum_ver = m->ver;
         free(p->sum_list);
-        p->sum_list = m->blob && m->nblob ? yc_strndup(m->blob, m->nblob) : NULL;
+        p->sum_list = m->blob && m->nblob ? yb_strndup(m->blob, m->nblob) : NULL;
         break;
     }
     case EV_BOT: {
@@ -1693,13 +1693,13 @@ void model_apply(yc_msg *m) {
             b->id = (int64_t)m->ver;
         }
         b->project = m->project;
-        yc_replace(&b->name, m->s1);
-        yc_replace(&b->agent, m->s2);
-        yc_replace(&b->folder, m->s3);
-        yc_replace(&b->role, m->s4);
+        yb_replace(&b->name, m->s1);
+        yb_replace(&b->agent, m->s2);
+        yb_replace(&b->folder, m->s3);
+        yb_replace(&b->role, m->s4);
         b->paused = m->i1 != 0;
         free(b->limits);   /* J51 */
-        b->limits = m->blob && m->nblob ? yc_strndup(m->blob, m->nblob) : NULL;
+        b->limits = m->blob && m->nblob ? yb_strndup(m->blob, m->nblob) : NULL;
         b->mem_pending = (m->i3 >> 8) & 0xff;
         b->waiting = (m->i3 >> 16) & 0xff;
         b->home_thread = m->thread;
@@ -1762,11 +1762,11 @@ void model_apply(yc_msg *m) {
         int64_t was_updated = t->updated;
         t->project = m->project;
         t->origin = (int64_t)m->base;
-        yc_replace(&t->title, m->s1 ? yc_tr_core_rot(m->s1) : NULL);   /* "New thread" comes as an id */
+        yb_replace(&t->title, m->s1 ? yc_tr_core_rot(m->s1) : NULL);   /* "New thread" comes as an id */
         if (t->agent && m->s2 && strcmp(t->agent, m->s2)) { free_configs(t); t->configs_live = false; }   /* switched: the new agent's last options */
-        yc_replace(&t->agent, m->s2);
-        yc_replace(&t->branch, m->s3);
-        yc_replace(&t->worktree, m->s4);
+        yb_replace(&t->agent, m->s2);
+        yb_replace(&t->branch, m->s3);
+        yb_replace(&t->worktree, m->s4);
         free(t->role);   /* blob "role \x1f driver" (the driver part only when it has one) */
         t->role = NULL;
         t->driven = 0;
@@ -1774,7 +1774,7 @@ void model_apply(yc_msg *m) {
         if (m->blob && m->nblob) {
             const char *us = memchr(m->blob, 0x1f, m->nblob);
             size_t rl = us ? (size_t)(us - m->blob) : m->nblob;
-            if (rl) t->role = yc_strndup(m->blob, rl);
+            if (rl) t->role = yb_strndup(m->blob, rl);
             if (us) t->driven = strtoll(us + 1, NULL, 10);
             const char *us2 = us ? memchr(us + 1, 0x1f, (size_t)(m->blob + m->nblob - us - 1)) : NULL;   /* J53: taken over from */
             if (us2) t->taken_from = strtoll(us2 + 1, NULL, 10);
@@ -1829,11 +1829,11 @@ void model_apply(yc_msg *m) {
         t->auto_count = (int)((m->base >> YC_SUMMARY_AUTO_SHIFT) & YC_SUMMARY_AUTO_MAX);
         t->started = m->ver ? (double)m->ver / 1000.0 : 0;
         t->ask_seq = m->seq;   /* the oldest request waiting: answered from the thread list */
-        yc_replace(&t->ask_title, m->s1);
-        yc_replace(&t->ask_options, m->s2);
-        yc_replace(&t->ask_detail, m->s3);
+        yb_replace(&t->ask_title, m->s1);
+        yb_replace(&t->ask_options, m->s2);
+        yb_replace(&t->ask_detail, m->s3);
         yc_review_get(m->s4, &t->review);
-        yc_replace(&t->review_list, t->review.turn && *yc_review_list(m->s4) ? yc_review_list(m->s4) : NULL);   /* lint step 3 */
+        yb_replace(&t->review_list, t->review.turn && *yc_review_list(m->s4) ? yc_review_list(m->s4) : NULL);   /* lint step 3 */
         summary_tasks(t, m->blob, m->nblob);
         break;
     }
@@ -1845,12 +1845,12 @@ void model_apply(yc_msg *m) {
         it->status = m->i2;
         it->resolved = m->i3;
         it->text.len = 0;
-        yc_buf_puts(&it->text, m->s1);
-        if (!it->text.p) yc_buf_append(&it->text, "", 0);
-        yc_replace(&it->title, m->s2);
-        yc_replace(&it->input, m->s3);
-        yc_replace(&it->output, m->s4);
-        yc_replace(&it->detail, m->blob && m->nblob ? m->blob : NULL);
+        yb_buf_puts(&it->text, m->s1);
+        if (!it->text.p) yb_buf_append(&it->text, "", 0);
+        yb_replace(&it->title, m->s2);
+        yb_replace(&it->input, m->s3);
+        yb_replace(&it->output, m->s4);
+        yb_replace(&it->detail, m->blob && m->nblob ? m->blob : NULL);
         it->out_full = (uint32_t)m->base;
         it->ver = m->ver;
         it->text_len = (uint32_t)it->text.len;
@@ -1865,7 +1865,7 @@ void model_apply(yc_msg *m) {
         ui_item *it = t ? thread_item(t, m->seq, false) : NULL;
         if (it && m->s1) {
             size_t n = strlen(m->s1);
-            if (it->loaded) yc_buf_append(&it->text, m->s1, n);
+            if (it->loaded) yb_buf_append(&it->text, m->s1, n);
             it->text_len += (uint32_t)n;
             it->lines += yc_count_lines(m->s1, n);
             it->ver = m->ver;
@@ -1874,7 +1874,7 @@ void model_apply(yc_msg *m) {
         break;
     }
     case EV_NOTIFIER: M.core.notify_here = m->i1 != 0 || !M.core.remote; break;
-    case EV_PONG: if (m->base) M.core.clock_skew = (double)m->base / 1000.0 - yc_now(); break;
+    case EV_PONG: if (m->base) M.core.clock_skew = (double)m->base / 1000.0 - yb_now(); break;
     case EV_MARKS: {
         ui_thread *t = model_thread(m->thread);
         if (t) { t->pinned = m->i1 != 0; t->archived = m->i2 != 0; t->snooze_until = (int64_t)m->ver; }
@@ -1882,13 +1882,13 @@ void model_apply(yc_msg *m) {
     }
     case EV_AGENT_NEXT: {
         ui_thread *t = model_thread(m->thread);
-        if (t) yc_replace(&t->agent_next, m->s1);
+        if (t) yb_replace(&t->agent_next, m->s1);
         if (t && m->s1) t->configs_live = false;   /* the next agent's options shown (composer.c); undone, the core sends its own again */
         break;
     }
     case EV_WORKTREE: {
         ui_thread *t = model_thread(m->thread);
-        if (t) { t->wt_state = m->i1; t->wt_merging = m->i2 != 0; yc_replace(&t->wt_error, m->s1); }
+        if (t) { t->wt_state = m->i1; t->wt_merging = m->i2 != 0; yb_replace(&t->wt_error, m->s1); }
         break;
     }
     case EV_QUEUE: {
@@ -1911,8 +1911,8 @@ void model_apply(yc_msg *m) {
     }
     case EV_USAGE: {
         ui_thread *t = model_thread(m->thread);
-        if (t && m->i1 > 0) { t->used = m->i1; t->size = m->i2; yc_replace(&t->cost, m->s1); }   /* (0: only J54's totals came) */
-        if (t) { t->spent_tokens = (int64_t)m->ver; t->kids_tokens = (int64_t)m->base; yc_replace(&t->spent_usd, m->s2); yc_replace(&t->kids_usd, m->s3); }
+        if (t && m->i1 > 0) { t->used = m->i1; t->size = m->i2; yb_replace(&t->cost, m->s1); }   /* (0: only J54's totals came) */
+        if (t) { t->spent_tokens = (int64_t)m->ver; t->kids_tokens = (int64_t)m->base; yb_replace(&t->spent_usd, m->s2); yb_replace(&t->kids_usd, m->s3); }
         break;
     }
     case EV_RES: ui_res_apply(m); break;
@@ -1929,7 +1929,7 @@ void model_apply(yc_msg *m) {
                 for (int k = 0; k < M.threads[i]->nitems; k++) M.threads[i]->items[k].ver = 0;
         /* a core that worked on with no window (it ran before this one came): said once, the first time */
         if (m->i3 > 0 && yc_link_state() != YC_LINK_LOCAL && !M.core.remote && !ui_pref(PREF_BG_TOLD)) {   /* (this computer's core only) */
-            yc_replace(&M.toast_text, TR(app_background_note));
+            yb_replace(&M.toast_text, TR(app_background_note));
             M.toast_tone = 0;
             ui_pref_set(PREF_BG_TOLD, 1);
         }
@@ -1953,22 +1953,22 @@ void model_apply(yc_msg *m) {
     case EV_GIT_DONE:
         if (m->i2 == CMD_GIT_MESSAGE) {   /* the message written: into the box (the person commits it) */
             M.git_writing = false;
-            if (m->i1 && m->s1) yc_snprintf(M.commit_msg, sizeof M.commit_msg, "%s", m->s1);
-            else { yc_replace(&M.toast_text, m->s1); M.toast_tone = 2; }
+            if (m->i1 && m->s1) yb_snprintf(M.commit_msg, sizeof M.commit_msg, "%s", m->s1);
+            else { yb_replace(&M.toast_text, m->s1); M.toast_tone = 2; }
             break;
         }
         M.git_busy = false;
         M.git_net = false;
-        yc_replace(&M.toast_text, m->s1);
+        yb_replace(&M.toast_text, m->s1);
         M.toast_tone = m->i1 ? 1 : 2;
-        if (m->i1 && m->i2 == CMD_GIT_COMMIT) { M.commit_msg[0] = 0; M.commit_amend = false; yc_replace(&M.git_fail, NULL); }
-        if (!m->i1 && m->i2 == CMD_GIT_COMMIT) { yc_replace(&M.git_fail, m->s1); M.git_fail_root = m->thread; }   /* for the agent to fix */
+        if (m->i1 && m->i2 == CMD_GIT_COMMIT) { M.commit_msg[0] = 0; M.commit_amend = false; yb_replace(&M.git_fail, NULL); }
+        if (!m->i1 && m->i2 == CMD_GIT_COMMIT) { yb_replace(&M.git_fail, m->s1); M.git_fail_root = m->thread; }   /* for the agent to fix */
         break;
     case EV_RUN_CONFIGS: ui_term_run_configs_edited(m->thread); break;
     case EV_FORMATTED: ui_editor_formatted(m->thread, m->seq, m->s1, m->s2, m->s3); break;
     case EV_FILE_SAVED:
         if (m->s1) ui_editor_saved(m->thread, m->s1, m->i1);
-        if (!m->i1 && m->s2) { yc_replace(&M.toast_text, m->s2); M.toast_tone = 2; }
+        if (!m->i1 && m->s2) { yb_replace(&M.toast_text, m->s2); M.toast_tone = 2; }
         break;
     case EV_FILE_OP: ui_files_op_done(m->thread, m->i1, m->i2 != 0, m->s1, m->s2, m->s3); break;
     case EV_REPLACED: ui_search_replaced(m); break;
@@ -1978,26 +1978,26 @@ void model_apply(yc_msg *m) {
         break;
     case EV_ENVS: platforms_read(m->s2); envs_read(m->s1); break;
     case EV_REMOTE_KEY:   /* batch 9: remoteview.c copies the key, shows the share code's link */
-        if (m->i1 == 1) { yc_replace(&M.remote_share, m->s1); yc_replace(&M.remote_share_error, m->s2); }
+        if (m->i1 == 1) { yb_replace(&M.remote_share, m->s1); yb_replace(&M.remote_share_error, m->s2); }
         else if (m->i1 == 2) {   /* the browser login's page: opened here (the selftest only says it) */
-            yc_replace(&M.remote_link_code, m->s3);
+            yb_replace(&M.remote_link_code, m->s3);
             M.remote_link_over = 0;
             if (getenv("YCODE_SELFTEST_LINK")) fprintf(stderr, "selftest: link url=%s code=%s\n", m->s1 ? m->s1 : "-", m->s3 ? m->s3 : "-");
             else ui_open_url(m->s1);
-        } else if (m->i1 == 3) { yc_replace(&M.remote_link_code, NULL); M.remote_link_over = m->s2 ? 2 : 1; }
-        else if (m->i1 == 4) { yc_replace(&M.platfetch_config, m->s1); yc_replace(&M.platfetch_info, m->s3); yc_replace(&M.platfetch_error, m->s2); M.platfetch_seq++; }
-        else yc_replace(&M.remote_key, m->s1);
+        } else if (m->i1 == 3) { yb_replace(&M.remote_link_code, NULL); M.remote_link_over = m->s2 ? 2 : 1; }
+        else if (m->i1 == 4) { yb_replace(&M.platfetch_config, m->s1); yb_replace(&M.platfetch_info, m->s3); yb_replace(&M.platfetch_error, m->s2); M.platfetch_seq++; }
+        else yb_replace(&M.remote_key, m->s1);
         break;
     case EV_ENV_CACHE: ui_env_cache_arrived(m->s1, m->blob, m->nblob); break;
     case EV_DIRECT_KEY: ui_env_direct_key(m->s2, m->i1, m->s1); break;   /* batch 9: offline direct, kept with the environment */
-    case EV_ASKPASS: M.askpass_seq = m->seq; yc_replace(&M.askpass_text, m->s1); break;   /* batch 9: envview.c asks */
+    case EV_ASKPASS: M.askpass_seq = m->seq; yb_replace(&M.askpass_text, m->s1); break;   /* batch 9: envview.c asks */
     case EV_SETTINGS: ui_settings_received(m->s1, m->seq, m->from == YC_FROM_HOME); break;
     case EV_ATTACHED: ui_composer_attached(m->thread, m->project, m->seq, m->s1, m->s2); break;
     case EV_ENV_BACKUP: ui_env_backup_arrived(m); break;
     case EV_HOSTBUILD: ui_env_hostbuild(m); break;   /* (this computer's core: the SSH host's build, docs/remote.md "主机的构建") */
     case EV_FETCHED:   /* a remote file to open with this computer's app */
         if (m->blob && ui_open_fetched(m->seq, m->s1, m->blob, m->nblob)) { m->blob = NULL; m->nblob = 0; }
-        else { yc_replace(&M.toast_text, m->s2 ? m->s2 : TR(files_open_failed)); M.toast_tone = 2; }
+        else { yb_replace(&M.toast_text, m->s2 ? m->s2 : TR(files_open_failed)); M.toast_tone = 2; }
         break;
     case EV_TERM_DATA: {   /* thread: the root whose shell it is (msg.h) */
         term_feed(m->thread, m->i3, m->seq, m->ver, m->s1, (size_t)m->i1);
@@ -2018,12 +2018,12 @@ void model_apply(yc_msg *m) {
     case EV_TERM_EXIT: term_exited(m->thread, m->i3, m->seq, m->i1, m->s1); break;
     case EV_RAISE:   /* a second launch of the app: this window to the front, with what it was started for (main.c) */
         M.raise = true;
-        yc_replace(&M.raise_args, m->s1);
+        yb_replace(&M.raise_args, m->s1);
         break;
     case EV_BYE: M.core_bye = true; break;   /* a complete quit (another client's): this window goes too (main.c) */
     case EV_LINK:   /* the link to the core went down or came back (ui/link_socket.c) */
         M.link_state = m->i1;
-        if (m->i2) { ui_res_reconnected(false); term_reattach_all(); M.link_back_at = yc_now(); }   /* the hello went first */
+        if (m->i2) { ui_res_reconnected(false); term_reattach_all(); M.link_back_at = yb_now(); }   /* the hello went first */
         break;
     case EV_AGENT_AUTH: {   /* a login's state (the Accounts page) */
         ui_auth *a = m->s1 ? model_auth(m->s1, true) : NULL;
@@ -2031,9 +2031,9 @@ void model_apply(yc_msg *m) {
         a->state = m->i1;
         yyjson_doc *d = m->s2 ? yyjson_read(m->s2, strlen(m->s2), 0) : NULL;
         yyjson_val *o = yyjson_doc_get_root(d);
-        yc_replace(&a->email, js(o, "email")); yc_replace(&a->plan, js(o, "plan")); yc_replace(&a->method, js(o, "method"));
-        yc_replace(&a->expires, js(o, "expires")); yc_replace(&a->url, js(o, "url")); yc_replace(&a->user_code, js(o, "user_code"));
-        yc_replace(&a->error, js(o, "error"));
+        yb_replace(&a->email, js(o, "email")); yb_replace(&a->plan, js(o, "plan")); yb_replace(&a->method, js(o, "method"));
+        yb_replace(&a->expires, js(o, "expires")); yb_replace(&a->url, js(o, "url")); yb_replace(&a->user_code, js(o, "user_code"));
+        yb_replace(&a->error, js(o, "error"));
         a->needs_code = yyjson_get_bool(yyjson_obj_get(o, "needs_code"));
         a->codex = yyjson_get_bool(yyjson_obj_get(o, "codex"));
         yyjson_doc_free(d);
@@ -2044,11 +2044,11 @@ void model_apply(yc_msg *m) {
     case EV_PROVIDER_MODELS:   /* the provider dialog's request answered (settingsview.c) */
         M.provider_models.seq = m->seq;
         M.provider_models.ok = m->i1 != 0;
-        yc_replace(&M.provider_models.json, m->s2);
-        yc_replace(&M.provider_models.error, m->s1);
+        yb_replace(&M.provider_models.json, m->s2);
+        yb_replace(&M.provider_models.error, m->s1);
         break;
     case EV_TOAST:
-        yc_replace(&M.toast_text, m->s1);
+        yb_replace(&M.toast_text, m->s1);
         M.toast_tone = m->i1;
         break;
     default: break;

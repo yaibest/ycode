@@ -29,7 +29,7 @@ static const char *title_object(const char *src) {
 static void first_line(char *out, size_t cap, const char *s, size_t n) {
     size_t m = 0;
     while (m < n && s[m] != '\n') m++;
-    yc_snprintf(out, cap, "%.*s", (int)(m < cap ? m : cap - 1), s);
+    yb_snprintf(out, cap, "%.*s", (int)(m < cap ? m : cap - 1), s);
 }
 
 static void from_detail(const char *detail, ycc_tool_row *r) {

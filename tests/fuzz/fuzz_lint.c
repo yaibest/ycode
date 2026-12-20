@@ -12,11 +12,11 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     static const char *const names[] = { "a.c", "a.rs", "a.go", "a.json", "a.lua", "a.swift", "a.txt", "a.py",
                                          "a.toml", "a.yaml", "a.js", "a.ts", "a.md" };
     const char *name = names[(data[0] & 0x7f) % 13];
-    unsigned flags = data[0] & 0x80 ? YC_LINT_HINTS : 0;
+    unsigned flags = data[0] & 0x80 ? YB_LINT_HINTS : 0;
     const char *text = (const char *)data + 1;
     size_t n = size - 1;
-    yc_problem p[32];
-    int k = yc_lint_ex(text, n, yc_syn_detect(name), name, p, 32, flags);
+    yb_problem p[32];
+    int k = yb_lint_ex(text, n, yb_syn_detect(name), name, p, 32, flags);
     if (k < 0 || k > 32) abort();
     uint32_t lines = 0;
     for (size_t i = 0; i < n; i++) lines += text[i] == '\n';
@@ -24,14 +24,14 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
         if (p[i].line > lines) abort();
         if (!memchr(p[i].arg, 0, sizeof p[i].arg)) abort();
     }
-    yc_lint_ref r[16];   /* step 5: the references, each on a line, its target ended */
-    int nr = yc_lint_refs(text, n, yc_syn_detect(name), r, 16);
+    yb_lint_ref r[16];   /* step 5: the references, each on a line, its target ended */
+    int nr = yb_lint_refs(text, n, yb_syn_detect(name), r, 16);
     if (nr < 0 || nr > 16) abort();
     for (int i = 0; i < nr; i++) if (r[i].line > lines || !memchr(r[i].target, 0, sizeof r[i].target)) abort();
     char anchor[32];
     size_t an = n < sizeof anchor - 1 ? n : sizeof anchor - 1;
     memcpy(anchor, text, an);
     anchor[an] = 0;
-    (void)yc_md_has_anchor(text, n, anchor);
+    (void)yb_md_has_anchor(text, n, anchor);
     return 0;
 }

@@ -33,7 +33,7 @@
 
 - 全量 `tests/run.sh` 通过，且里面没有“等不到也继续”的等待。
 - `ycode_unit` 在 AlmaLinux 8 的打包镜像里通过。
-- loop 线程上没有 `yc_run`（调试构建 assert）。
+- loop 线程上没有 `yb_run`（调试构建 assert）。
 - `tools/fuzz.sh replay` 通过；G7 用真实的 Codex 验证一次“休眠后权限模式不变宽”。
 
 ## 不做

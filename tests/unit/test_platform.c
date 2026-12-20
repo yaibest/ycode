@@ -11,8 +11,8 @@
 
 void test_platform(void) {
     size_t n1 = 0, n2 = 0;
-    char *json = yc_fs_read(YCODE_SOURCE_DIR "/tests/fuzz/corpus/platform/config.json", 1 << 16, &n1);
-    char *link = yc_fs_read(YCODE_SOURCE_DIR "/tests/fuzz/corpus/platform/link.txt", 1 << 16, &n2);
+    char *json = yb_fs_read(YCODE_SOURCE_DIR "/tests/fuzz/corpus/platform/config.json", 1 << 16, &n1);
+    char *link = yb_fs_read(YCODE_SOURCE_DIR "/tests/fuzz/corpus/platform/link.txt", 1 << 16, &n2);
     CHECK(json && link);
     yc_platform a, b;
     const char *why = NULL;

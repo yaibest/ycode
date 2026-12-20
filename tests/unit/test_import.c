@@ -69,12 +69,12 @@ void test_import(void) {
     yc_import_free(&im);
 
     /* long: the newest YC_IMPORT_ITEMS kept, the rest counted */
-    yc_buf b = { 0 };
-    yc_buf_puts(&b, "{\"type\":\"session_meta\",\"payload\":{\"id\":\"c-2\",\"cwd\":\"/w\"}}\n");
+    yb_buf b = { 0 };
+    yb_buf_puts(&b, "{\"type\":\"session_meta\",\"payload\":{\"id\":\"c-2\",\"cwd\":\"/w\"}}\n");
     for (int i = 0; i < YC_IMPORT_ITEMS + 500; i++) {
         char line[200];
         snprintf(line, sizeof line, "{\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"m%d\"}]}}\n", i);
-        yc_buf_puts(&b, line);
+        yb_buf_puts(&b, line);
     }
     memset(&im, 0, sizeof im);
     CHECK(yc_import_parse(&im, YC_IMPORT_CODEX, b.p, b.len, false));
@@ -83,7 +83,7 @@ void test_import(void) {
     snprintf(last, sizeof last, "m%d", YC_IMPORT_ITEMS + 499);
     CHECK(im.n && !strcmp(im.items[im.n - 1].text, last) && !strcmp(im.items[0].text, "m500"));
     yc_import_free(&im);
-    yc_buf_free(&b);
+    yb_buf_free(&b);
 
     memset(&im, 0, sizeof im);   /* not a session */
     CHECK(!yc_import_parse(&im, YC_IMPORT_CLAUDE, "\x01\x02{{{", 6, false));

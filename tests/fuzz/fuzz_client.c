@@ -90,7 +90,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *d, size_t n) {
             char *b = str();
             m->blob = b; m->nblob = b ? strlen(b) : 0;
             if (b && m->nblob && byte() % 3 == 0) { size_t cut = byte() % (m->nblob + 1); for (size_t q = 0; q < cut; q++) if (b[q] == '|') b[q] = 0; }   /* (NULs inside: a diff's three texts) */
-            free(m->s1); m->s1 = yc_strdup(RES[r].path);
+            free(m->s1); m->s1 = yb_strdup(RES[r].path);
             if (m->i1 == RK_AGENTOPTS && RES[r].n) m->i2 = 0;   /* (a thread's options: the thread's id, no n) */
             else if (m->i1 == RK_AGENTOPTS || m->i1 == RK_BROWSE) m->thread = 0;
             ui_res_frame_begin();
@@ -115,7 +115,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *d, size_t n) {
                 static const char *const heads[] = { "", "!", "@" };
                 char *b = str();
                 if (b) {
-                    char *withhead = yc_printf("%s%s", heads[byte() % 3], b);
+                    char *withhead = yb_printf("%s%s", heads[byte() % 3], b);
                     for (char *q = withhead; *q; q++) if (*q == '|') *q = byte() % 2 ? '\t' : '\n';   /* (fields and lines) */
                     free(b);
                     m->blob = withhead;

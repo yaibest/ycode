@@ -29,10 +29,10 @@ static bool has_ci(const char *s, size_t n, const char *w) {
     return false;
 }
 
-int yc_cmdshim_parse(const char *text, size_t len, char *target, size_t cap, bool *own_node) {
+int yb_cmdshim_parse(const char *text, size_t len, char *target, size_t cap, bool *own_node) {
     if (target && cap) target[0] = 0;
     if (own_node) *own_node = false;
-    if (!text || !target || cap < 2 || len > YC_SHIM_MAX) return YC_SHIM_NONE;
+    if (!text || !target || cap < 2 || len > YB_SHIM_MAX) return YB_SHIM_NONE;
     /* the last line that passes its arguments on (%*) */
     const char *line = NULL, *line_end = NULL;
     for (const char *p = text, *end = text + len; p < end;) {
@@ -41,7 +41,7 @@ int yc_cmdshim_parse(const char *text, size_t len, char *target, size_t cap, boo
         for (const char *q = p; q + 1 < le; q++) if (q[0] == '%' && q[1] == '*') { line = p; line_end = le; break; }
         p = nl ? nl + 1 : end;
     }
-    if (!line) return YC_SHIM_NONE;
+    if (!line) return YB_SHIM_NONE;
     /* its last quoted word under the shim's folder that is not node.exe itself */
     const char *best = NULL;
     size_t best_n = 0;
@@ -59,14 +59,14 @@ int yc_cmdshim_parse(const char *text, size_t len, char *target, size_t cap, boo
         }
         q = close;
     }
-    if (!best || best_n >= cap) return YC_SHIM_NONE;
+    if (!best || best_n >= cap) return YB_SHIM_NONE;
     for (size_t i = 0; i < best_n; i++) {   /* a plain path: no more variables, quotes, cmd.exe's operators or controls */
         unsigned char c = (unsigned char)best[i];
-        if (c < 0x20 || c == 0x7f || c == '%' || c == '"' || c == '&' || c == '|' || c == '<' || c == '>' || c == '^' || c == '!') return YC_SHIM_NONE;
+        if (c < 0x20 || c == 0x7f || c == '%' || c == '"' || c == '&' || c == '|' || c == '<' || c == '>' || c == '^' || c == '!') return YB_SHIM_NONE;
     }
-    int kind = ends_ci(best, best_n, ".js") || ends_ci(best, best_n, ".cjs") || ends_ci(best, best_n, ".mjs") ? YC_SHIM_NODE
-             : ends_ci(best, best_n, ".exe") ? YC_SHIM_EXE : YC_SHIM_NONE;
-    if (!kind) return YC_SHIM_NONE;
+    int kind = ends_ci(best, best_n, ".js") || ends_ci(best, best_n, ".cjs") || ends_ci(best, best_n, ".mjs") ? YB_SHIM_NODE
+             : ends_ci(best, best_n, ".exe") ? YB_SHIM_EXE : YB_SHIM_NONE;
+    if (!kind) return YB_SHIM_NONE;
     memcpy(target, best, best_n);
     target[best_n] = 0;
     if (own_node) *own_node = has_ci(text, len, "%dp0%\\node.exe") || has_ci(text, len, "%~dp0\\node.exe");

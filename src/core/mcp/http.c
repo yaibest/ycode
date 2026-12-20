@@ -1,6 +1,6 @@
 /* HTTP/1.1 requests from bytes (http.h). */
 #include "core/mcp/http.h"
-#include "base/util.h"   /* yc_snprintf */
+#include "base/util.h"   /* yb_snprintf */
 #include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -35,7 +35,7 @@ int yc_http_feed(yc_http_conn *c, const char *data, size_t n, yc_http_req *req) 
     }
     if (n) {
         if (c->in.len + n > YC_HTTP_HEAD_MAX + YC_HTTP_BODY_MAX) return -1;
-        yc_buf_append(&c->in, data, n);
+        yb_buf_append(&c->in, data, n);
     }
     const char *p = c->in.p;
     size_t len = c->in.len;
@@ -88,7 +88,7 @@ int yc_http_feed(yc_http_conn *c, const char *data, size_t n, yc_http_req *req) 
     return 1;
 }
 
-void yc_http_free(yc_http_conn *c) { yc_buf_free(&c->in); c->used = 0; }
+void yc_http_free(yc_http_conn *c) { yb_buf_free(&c->in); c->used = 0; }
 
 static const char *reason(int status) {
     switch (status) {
@@ -104,7 +104,7 @@ static const char *reason(int status) {
 
 char *yc_http_response(int status, const char *content_type, const char *body, size_t nbody, size_t *len) {
     char head[256];
-    int h = yc_snprintf(head, sizeof head, "HTTP/1.1 %d %s\r\n%s%s%sContent-Length: %zu\r\n%s\r\n", status, reason(status),
+    int h = yb_snprintf(head, sizeof head, "HTTP/1.1 %d %s\r\n%s%s%sContent-Length: %zu\r\n%s\r\n", status, reason(status),
                      content_type ? "Content-Type: " : "", content_type ? content_type : "", content_type ? "\r\n" : "", nbody,
                      status == 405 ? "Allow: POST\r\n" : "");
     char *out = malloc((size_t)h + nbody + 1);

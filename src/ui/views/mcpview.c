@@ -45,16 +45,16 @@ static void seen_of(const char *name, char *out, size_t cap) {   /* J42: " · re
     if (!st || k + 4 >= cap) return;
     char when[32];
     ui_ago(yyjson_get_sint(yyjson_obj_get(x, "at")), time(NULL), when, sizeof when);
-    yc_snprintf(out + k, cap - k, " \xc2\xb7 %s %s%s%s", yc_tr_core_rot(st), when, err ? " \xc2\xb7 " : "", err ? yc_tr_core_rot(err) : "");   /* (a test's: message ids) */
+    yb_snprintf(out + k, cap - k, " \xc2\xb7 %s %s%s%s", yc_tr_core_rot(st), when, err ? " \xc2\xb7 " : "", err ? yc_tr_core_rot(err) : "");   /* (a test's: message ids) */
 }
 
 static void what_of(yyjson_val *o, char *out, size_t cap) {   /* "stdio · python3 -m x" / "http · https://…" */
     const char *t = yyjson_get_str(yyjson_obj_get(o, "transport")), *c = yyjson_get_str(yyjson_obj_get(o, "command")), *u = yyjson_get_str(yyjson_obj_get(o, "url"));
-    size_t k = (size_t)yc_snprintf(out, cap, "%s \xc2\xb7 %s", t ? t : "?", c ? c : u ? u : "");
+    size_t k = (size_t)yb_snprintf(out, cap, "%s \xc2\xb7 %s", t ? t : "?", c ? c : u ? u : "");
     yyjson_val *a, *x;
     size_t i, n;
     a = yyjson_obj_get(o, "args");
-    yyjson_arr_foreach(a, i, n, x) if (k + 2 < cap) k += (size_t)yc_snprintf(out + k, cap - k, " %s", yyjson_get_str(x) ? yyjson_get_str(x) : "");
+    yyjson_arr_foreach(a, i, n, x) if (k + 2 < cap) k += (size_t)yb_snprintf(out + k, cap - k, " %s", yyjson_get_str(x) ? yyjson_get_str(x) : "");
 }
 
 static void edit_open(yyjson_val *o) {
@@ -63,17 +63,17 @@ static void edit_open(yyjson_val *o) {
     if (!o) return;
     ED.editing = true;
     const char *s;
-    yc_snprintf(ED.name, sizeof ED.name, "%s", (s = yyjson_get_str(yyjson_obj_get(o, "name"))) ? s : "");
-    yc_snprintf(ED.command, sizeof ED.command, "%s", (s = yyjson_get_str(yyjson_obj_get(o, "command"))) ? s : "");
-    yc_snprintf(ED.url, sizeof ED.url, "%s", (s = yyjson_get_str(yyjson_obj_get(o, "url"))) ? s : "");
+    yb_snprintf(ED.name, sizeof ED.name, "%s", (s = yyjson_get_str(yyjson_obj_get(o, "name"))) ? s : "");
+    yb_snprintf(ED.command, sizeof ED.command, "%s", (s = yyjson_get_str(yyjson_obj_get(o, "command"))) ? s : "");
+    yb_snprintf(ED.url, sizeof ED.url, "%s", (s = yyjson_get_str(yyjson_obj_get(o, "url"))) ? s : "");
     ED.http = (s = yyjson_get_str(yyjson_obj_get(o, "transport"))) && !strcmp(s, "http");
     yyjson_val *x;
     size_t i, n, k = 0;
-    yyjson_arr_foreach(yyjson_obj_get(o, "args"), i, n, x) k += (size_t)yc_snprintf(ED.args + k, sizeof ED.args - k, "%s%s", k ? " " : "", yyjson_get_str(x) ? yyjson_get_str(x) : "");
+    yyjson_arr_foreach(yyjson_obj_get(o, "args"), i, n, x) k += (size_t)yb_snprintf(ED.args + k, sizeof ED.args - k, "%s%s", k ? " " : "", yyjson_get_str(x) ? yyjson_get_str(x) : "");
     k = 0;   /* the names, their values masked: kept unless typed again */
-    yyjson_arr_foreach(yyjson_obj_get(o, "env"), i, n, x) k += (size_t)yc_snprintf(ED.env + k, sizeof ED.env - k, "%s=" MASK "\n", yyjson_get_str(x) ? yyjson_get_str(x) : "");
+    yyjson_arr_foreach(yyjson_obj_get(o, "env"), i, n, x) k += (size_t)yb_snprintf(ED.env + k, sizeof ED.env - k, "%s=" MASK "\n", yyjson_get_str(x) ? yyjson_get_str(x) : "");
     k = 0;
-    yyjson_arr_foreach(yyjson_obj_get(o, "headers"), i, n, x) k += (size_t)yc_snprintf(ED.headers + k, sizeof ED.headers - k, "%s: " MASK "\n", yyjson_get_str(x) ? yyjson_get_str(x) : "");
+    yyjson_arr_foreach(yyjson_obj_get(o, "headers"), i, n, x) k += (size_t)yb_snprintf(ED.headers + k, sizeof ED.headers - k, "%s: " MASK "\n", yyjson_get_str(x) ? yyjson_get_str(x) : "");
 }
 
 static void lines_into(yyjson_mut_doc *d, yyjson_mut_val *o, const char *key, const char *text, const char *sep) {
@@ -82,7 +82,7 @@ static void lines_into(yyjson_mut_doc *d, yyjson_mut_val *o, const char *key, co
     for (const char *p = text; *p;) {
         size_t n = strcspn(p, "\n");
         char line[1200];
-        yc_snprintf(line, sizeof line, "%.*s", (int)n, p);
+        yb_snprintf(line, sizeof line, "%.*s", (int)n, p);
         char *at = strstr(line, sep);
         if (at && at > line) { *at = 0; yyjson_mut_obj_add(m, yyjson_mut_strcpy(d, line), yyjson_mut_strcpy(d, at + sl)); }
         p += n;
@@ -100,7 +100,7 @@ static void edit_save(void) {
     if (ED.http) yyjson_mut_obj_add_str(d, o, "url", ED.url);
     else yyjson_mut_obj_add_str(d, o, "command", ED.command);
     char copy[1024];
-    yc_snprintf(copy, sizeof copy, "%s", ED.args);
+    yb_snprintf(copy, sizeof copy, "%s", ED.args);
     for (char *tok = strtok(copy, " "); tok; tok = strtok(NULL, " ")) yyjson_mut_arr_add_strcpy(d, a, tok);
     yyjson_mut_obj_add_val(d, o, "args", a);
     lines_into(d, o, "env", ED.env, "=");
@@ -153,7 +153,7 @@ static void library_rows(cui_ctx *ui, yyjson_val *arr) {
         const char *name = yyjson_get_str(yyjson_obj_get(o, "name"));
         char what[800];
         what_of(o, what, sizeof what);
-        if (yyjson_is_true(yyjson_obj_get(o, "from_claude"))) { size_t k = strlen(what); yc_snprintf(what + k, sizeof what - k, " \xc2\xb7 %s", TR(mcp_from_claude)); }
+        if (yyjson_is_true(yyjson_obj_get(o, "from_claude"))) { size_t k = strlen(what); yb_snprintf(what + k, sizeof what - k, " \xc2\xb7 %s", TR(mcp_from_claude)); }
         seen_of(name, what, sizeof what);
         bool on = !yyjson_is_false(yyjson_obj_get(o, "enabled"));
         cui_push_id_int(ui, (int)i);
@@ -162,20 +162,20 @@ static void library_rows(cui_ctx *ui, yyjson_val *arr) {
             if (kit_link(ui, "test", TR(mcp_test))) {   /* ycode connects to it once (mcptest.c): the outcome in the row's line */
                 yc_msg *m = yc_msg_new(CMD_MCP);
                 m->i1 = YC_MCP_TEST;
-                m->s1 = yc_strdup(name);
+                m->s1 = yb_strdup(name);
                 yc_core_send(m);
             }
             if (kit_link(ui, "edit", TR(role_edit))) edit_open(o);
             if (kit_link(ui, "delete", TR(role_delete))) {
                 yc_msg *m = yc_msg_new(CMD_MCP);
                 m->i1 = YC_MCP_DELETE;
-                m->s1 = yc_strdup(name);
+                m->s1 = yb_strdup(name);
                 yc_core_send(m);
             }
             if (kit_switch(ui, "on", on)) {
                 yc_msg *m = yc_msg_new(CMD_MCP);
                 m->i1 = YC_MCP_ENABLE;
-                m->s1 = yc_strdup(name);
+                m->s1 = yb_strdup(name);
                 m->i2 = !on;
                 yc_core_send(m);
             }
@@ -191,8 +191,8 @@ static void own_switch(cui_ctx *ui, const char *cli, const char *name, bool off)
     if (!kit_switch(ui, "on", !off)) return;
     yc_msg *m = yc_msg_new(CMD_MCP);
     m->i1 = YC_MCP_OWN;
-    m->s1 = yc_strdup(cli);
-    m->s2 = yc_strdup(name);
+    m->s1 = yb_strdup(cli);
+    m->s2 = yb_strdup(name);
     m->i2 = off;   /* (off now: on) */
     yc_core_send(m);
 }
@@ -208,7 +208,7 @@ static void login_state(cui_ctx *ui, const char *name) {
         if (st == YC_MCP_LOGIN_STARTING) { kit_text(ui, TR(mcp_login_starting), .small = true, .tone = KIT_TONE_DIM, .fill = true); login_rows_shown = 1; }
         else if (st == YC_MCP_LOGIN_WAITING && url) {   /* the person opens it (the window does not) */
             char line[600];   /* the address itself, cut to the row (the whole one copied) */
-            yc_snprintf(line, sizeof line, "%s %s", TR(mcp_login_open), url);
+            yb_snprintf(line, sizeof line, "%s %s", TR(mcp_login_open), url);
             kit_text(ui, line, .small = true, .fill = true, .nowrap = true);
             if (kit_link(ui, "login-open", TR(mcp_login_open_page))) cui_app_open_url(url);
             if (kit_link(ui, "login-copy", TR(mcp_login_copy))) cui_set_clipboard_text(ui, url);
@@ -217,7 +217,7 @@ static void login_state(cui_ctx *ui, const char *name) {
         } else if (st == YC_MCP_LOGIN_DONE) { kit_text(ui, TR(mcp_login_done), .small = true, .tone = KIT_TONE_ADDED, .fill = true); login_rows_shown = 3; }
         else if (st == YC_MCP_LOGIN_FAILED) {
             char line[400];
-            yc_snprintf(line, sizeof line, "%s%s%s", TR(mcp_login_failed), err ? " " : "", err ? yc_tr_core_rot(err) : "");
+            yb_snprintf(line, sizeof line, "%s%s%s", TR(mcp_login_failed), err ? " " : "", err ? yc_tr_core_rot(err) : "");
             kit_text(ui, line, .small = true, .tone = KIT_TONE_WARNING, .fill = true);
             login_rows_shown = 4;
         }
@@ -244,9 +244,9 @@ static void others_rows(cui_ctx *ui, yyjson_val *arr, bool importable, const cha
         else if (importable && kit_link(ui, "import", TR(mcp_import))) {
             yc_msg *m = yc_msg_new(CMD_MCP);
             m->i1 = YC_MCP_IMPORT;
-            m->s1 = yc_strdup(name);
-            m->s2 = yc_strdup(yyjson_get_str(yyjson_obj_get(o, "file")));
-            m->s3 = project ? yc_strdup(project) : NULL;
+            m->s1 = yb_strdup(name);
+            m->s2 = yb_strdup(yyjson_get_str(yyjson_obj_get(o, "file")));
+            m->s3 = project ? yb_strdup(project) : NULL;
             yc_core_send(m);
         }
         if (importable) own_switch(ui, "claude", name, yyjson_is_true(yyjson_obj_get(o, "off")));   /* (Claude's own: the repository's are not) */
@@ -293,15 +293,15 @@ void ui_mcp_page(cui_ctx *ui) {
         yyjson_arr_foreach(cx, i, n, o) {
             const char *name = yyjson_get_str(yyjson_obj_get(o, "name"));
             char what[800];
-            yc_snprintf(what, sizeof what, "%s", TR(mcp_codex_where));
+            yb_snprintf(what, sizeof what, "%s", TR(mcp_codex_where));
             seen_of(name, what, sizeof what);
             cui_push_id_int(ui, 3000 + (int)i);
             kit_setting_begin_ex(ui, "codex-own", name ? name : "?", &(kit_setting_opts){ .description = what });
             if (yyjson_is_true(yyjson_obj_get(o, "http")) && kit_link(ui, "login", TR(mcp_login))) {   /* J45: through Codex itself */
                 yc_msg *m = yc_msg_new(CMD_MCP);
                 m->i1 = YC_MCP_LOGIN;
-                m->s1 = yc_strdup(yyjson_get_str(yyjson_obj_get(o, "agent")));
-                m->s2 = yc_strdup(name);
+                m->s1 = yb_strdup(yyjson_get_str(yyjson_obj_get(o, "agent")));
+                m->s2 = yb_strdup(name);
                 yc_core_send(m);
             }
             own_switch(ui, "codex", name, yyjson_is_true(yyjson_obj_get(o, "off")));
@@ -336,8 +336,8 @@ bool ui_mcp_test_http(const char *name) {   /* J45: Codex's own server flagged a
 void ui_mcp_test_login_start(const char *agent, const char *name) {
     yc_msg *m = yc_msg_new(CMD_MCP);
     m->i1 = YC_MCP_LOGIN;
-    m->s1 = yc_strdup(agent);
-    m->s2 = yc_strdup(name);
+    m->s1 = yb_strdup(agent);
+    m->s2 = yb_strdup(name);
     yc_core_send(m);
 }
 bool ui_mcp_test_own_off(const char *cli, const char *name) {   /* J43: that CLI's own server shown off */
@@ -350,24 +350,24 @@ bool ui_mcp_test_own_off(const char *cli, const char *name) {   /* J43: that CLI
 void ui_mcp_test_own_set(const char *cli, const char *name, bool on) {
     yc_msg *m = yc_msg_new(CMD_MCP);
     m->i1 = YC_MCP_OWN;
-    m->s1 = yc_strdup(cli);
-    m->s2 = yc_strdup(name);
+    m->s1 = yb_strdup(cli);
+    m->s2 = yb_strdup(name);
     m->i2 = on;
     yc_core_send(m);
 }
 const char *ui_mcp_test_seen(const char *name) { return MP.doc ? yyjson_get_str(yyjson_obj_get(yyjson_obj_get(yyjson_obj_get(yyjson_doc_get_root(MP.doc), "seen"), name), "status")) : NULL; }
 void ui_mcp_test_add_args(const char *name, const char *command, const char *args) {
     memset(&ED, 0, sizeof ED);
-    yc_snprintf(ED.name, sizeof ED.name, "%s", name);
-    yc_snprintf(ED.command, sizeof ED.command, "%s", command);
-    yc_snprintf(ED.args, sizeof ED.args, "%s", args);
+    yb_snprintf(ED.name, sizeof ED.name, "%s", name);
+    yb_snprintf(ED.command, sizeof ED.command, "%s", command);
+    yb_snprintf(ED.args, sizeof ED.args, "%s", args);
     edit_save();
 }
 
 void ui_mcp_test_add(const char *name, const char *command, const char *env) {
     memset(&ED, 0, sizeof ED);
-    yc_snprintf(ED.name, sizeof ED.name, "%s", name);
-    yc_snprintf(ED.command, sizeof ED.command, "%s", command);
-    yc_snprintf(ED.env, sizeof ED.env, "%s", env);
+    yb_snprintf(ED.name, sizeof ED.name, "%s", name);
+    yb_snprintf(ED.command, sizeof ED.command, "%s", command);
+    yb_snprintf(ED.env, sizeof ED.env, "%s", env);
     edit_save();
 }

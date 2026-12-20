@@ -4,10 +4,10 @@
 #include <stdlib.h>
 #include <string.h>
 
-static int ranges(const char *file, const char *text, yc_fold **f) { return yc_fold_ranges(text, strlen(text), yc_syn_detect(file), 4, f); }
+static int ranges(const char *file, const char *text, yb_fold **f) { return yb_fold_ranges(text, strlen(text), yb_syn_detect(file), 4, f); }
 
 void test_scopes(void) {
-    yc_fold *f;
+    yb_fold *f;
     int n = ranges("a.py", "def f():\n    if x:\n        y()\n    # note\n    z()\n\nclass A:\n    pass\n", &f);
     /* def f: 0..4; if x: 1..2; class A: 6..7 */
     CHECK(n == 3 && f[0].start == 0 && f[0].end == 4 && f[0].level == 1 && f[1].start == 1 && f[1].end == 2 && f[1].level == 2 && f[2].start == 6 && f[2].end == 7);

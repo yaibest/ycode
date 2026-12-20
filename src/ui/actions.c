@@ -43,15 +43,15 @@ void ui_ask_discard(int64_t root, const char *path, bool untracked) {
     D.discard_open = true;
     D.discard_root = root;
     D.discard_untracked = untracked;
-    yc_snprintf(D.discard_path, sizeof D.discard_path, "%s", path);
+    yb_snprintf(D.discard_path, sizeof D.discard_path, "%s", path);
 }
 
 void ui_cmd(int kind, int64_t project, int64_t thread, const char *s1, const char *s2, int i1, int seq) {
     yc_msg *m = yc_msg_new(kind);
     m->project = project;
     m->thread = thread;
-    m->s1 = yc_strdup(s1);
-    m->s2 = yc_strdup(s2);
+    m->s1 = yb_strdup(s1);
+    m->s2 = yb_strdup(s2);
     m->i1 = i1;
     m->seq = seq;
     yc_core_send(m);
@@ -62,19 +62,19 @@ void ui_cmd(int kind, int64_t project, int64_t thread, const char *s1, const cha
 void ui_agent_account_add(const char *base, const char *name, const char *folder) {
     yc_msg *m = yc_msg_new(CMD_AGENT_ACCOUNT);
     m->i1 = 1;
-    m->s1 = yc_strdup(base);
-    m->s2 = yc_strdup(name);
-    m->s3 = yc_strdup(folder);
+    m->s1 = yb_strdup(base);
+    m->s2 = yb_strdup(name);
+    m->s3 = yb_strdup(folder);
     yc_core_send(m);
 }
 
 /* CMD_AGENT_AUTH: a subscription agent's login, op 0 state, 1 log in (arg how, key a Codex API key), 2 a code, 3 cancel, 4 out */
 void ui_agent_auth(const char *agent, int op, const char *arg, const char *key) {
     yc_msg *m = yc_msg_new(CMD_AGENT_AUTH);
-    m->s1 = yc_strdup(agent);
+    m->s1 = yb_strdup(agent);
     m->i1 = op;
-    m->s2 = yc_strdup(arg);
-    m->s3 = yc_strdup(key);
+    m->s2 = yb_strdup(arg);
+    m->s3 = yb_strdup(key);
     yc_core_send(m);
 }
 
@@ -82,10 +82,10 @@ void ui_agent_auth(const char *agent, int op, const char *arg, const char *key) 
 void ui_fetch_provider_models(int64_t seq, const char *url, const char *key, const char *agent, const char *models_url) {
     yc_msg *m = yc_msg_new(CMD_PROVIDER_MODELS);
     m->seq = seq;
-    m->s1 = yc_strdup(url);
-    m->s2 = yc_strdup(key);
-    m->s3 = yc_strdup(agent);
-    m->s4 = yc_strdup(models_url);
+    m->s1 = yb_strdup(url);
+    m->s2 = yb_strdup(key);
+    m->s3 = yb_strdup(agent);
+    m->s4 = yb_strdup(models_url);
     yc_core_send(m);
 }
 
@@ -130,10 +130,10 @@ void ui_quit_all(void) {
 }
 
 void ui_trust_then_import(const char *folder, const char *file, const char *agent, const char *session) {
-    yc_snprintf(D.trust_path, sizeof D.trust_path, "%s", folder);
-    yc_replace(&D.trust_import.file, file);
-    yc_replace(&D.trust_import.agent, agent);
-    yc_replace(&D.trust_import.session, session);
+    yb_snprintf(D.trust_path, sizeof D.trust_path, "%s", folder);
+    yb_replace(&D.trust_import.file, file);
+    yb_replace(&D.trust_import.agent, agent);
+    yb_replace(&D.trust_import.session, session);
     D.trust_open = true;
 }
 
@@ -151,15 +151,15 @@ static bool same_folder(const char *a, const char *b) {
 
 void ui_project_arrived(const ui_project *p, bool fresh) {
     if (!adding.at || p->bot) return;
-    if (yc_now() - adding.at > ADD_SWITCH_S) { adding.at = 0; return; }
+    if (yb_now() - adding.at > ADD_SWITCH_S) { adding.at = 0; return; }
     if (!fresh && !(p->path && same_folder(p->path, adding.path))) return;
     adding.at = 0;
     ui_open_project(p->id);
 }
 
 void ui_test_add_project(const char *path) {   /* self test: as the trust dialog's "Trust and add" for a folder */
-    yc_snprintf(adding.path, sizeof adding.path, "%s", path);
-    adding.at = yc_now();
+    yb_snprintf(adding.path, sizeof adding.path, "%s", path);
+    adding.at = yb_now();
     ui_cmd(CMD_ADD_PROJECT, 0, 0, path, NULL, 0, 0);
 }
 
@@ -171,7 +171,7 @@ void ui_open_url(const char *url) {
         const char *h = strstr(url, "://");
         h = h ? h + 3 : url;
         if (!strncmp(h, "localhost", 9) || !strncmp(h, "127.", 4) || !strncmp(h, "[::1]", 5) || !strncmp(h, "0.0.0.0", 7)) {
-            yc_replace(&M.toast_text, TR(env_localhost));
+            yb_replace(&M.toast_text, TR(env_localhost));
             M.toast_tone = 0;
             return;
         }
@@ -205,8 +205,8 @@ int ui_login_callback_port(const char *url) {
 void ui_add_project_path(const char *path) {
     for (int i = 0; i < M.nprojects; i++)   /* a project already: it, at once (no trust asked again) */
         if (!M.projects[i].bot && M.projects[i].path && same_folder(M.projects[i].path, path)) { ui_open_project(M.projects[i].id); return; }
-    yc_snprintf(D.trust_path, sizeof D.trust_path, "%s", path);
-    yc_replace(&D.trust_import.file, NULL);   /* only the folder */
+    yb_snprintf(D.trust_path, sizeof D.trust_path, "%s", path);
+    yb_replace(&D.trust_import.file, NULL);   /* only the folder */
     D.trust_open = true;
 }
 
@@ -216,7 +216,7 @@ void ui_add_project(void) {   /* a remote environment: that machine's folders, t
     char title[256];
     const struct ui_env *e = ui_env_now();
     if (M.core.remote) TRF(title, sizeof title, env_browse_title, TS("name", e ? e->name : "?"));
-    else yc_snprintf(title, sizeof title, "%s", TR(dialog_add_project));
+    else yb_snprintf(title, sizeof title, "%s", TR(dialog_add_project));
     ui_pick(&(ui_pick_opts){ .kind = UI_PICK_FOLDER, .title = title, .action = TR(env_browse_add) }, project_picked);
 }
 
@@ -227,18 +227,18 @@ void ui_new_thread(int64_t project, bool worktree) {
     if (!d) return;
     ui_project *p = model_project(project);
     const ui_bot *bot = p && p->bot ? model_bot(p->bot) : NULL;
-    if (bot && bot->agent) yc_replace(&d->agent, bot->agent);   /* a bot's folder: its agent unless one is picked (P5b), in its folder */
+    if (bot && bot->agent) yb_replace(&d->agent, bot->agent);   /* a bot's folder: its agent unless one is picked (P5b), in its folder */
     d->draft_agent_own = false;
-    if (!d->agent) yc_replace(&d->agent, default_agent());
+    if (!d->agent) yb_replace(&d->agent, default_agent());
     d->draft_worktree = !bot && worktree;   /* the project's folder unless a new worktree was asked for (12-10: the last
                                               * choice is not carried over; a new worktree is the rarer one) */
     if (p) ui_res_refresh(ui_rkey(RK_RUNCONFIGS, p->root));   /* step 6: its run.json's setup as it is now, by the time it is sent */
     if (p && !bot) {   /* a new worktree's start, should it be picked: the project's last, else the setting's */
         bool remembered = p->where_new || p->where_base;
         d->draft_wt_base = remembered ? p->where_base : ui_pref(PREF_WT_START) == 1 ? YC_WT_BASE_REMOTE : YC_WT_BASE_HEAD;
-        yc_snprintf(d->draft_wt_ref, sizeof d->draft_wt_ref, "%s", remembered ? p->where_ref : "");
+        yb_snprintf(d->draft_wt_ref, sizeof d->draft_wt_ref, "%s", remembered ? p->where_ref : "");
     }
-    yc_replace(&d->draft_wt_at, NULL);
+    yb_replace(&d->draft_wt_at, NULL);
     ui_show_draft(project);
     d->want_focus = true;
 }
@@ -249,7 +249,7 @@ void ui_new_thread_in(int64_t project, const char *worktree_path) {
     ui_thread *d = model_draft(project, false);
     if (!d) return;
     d->draft_worktree = false;
-    yc_replace(&d->draft_wt_at, worktree_path);
+    yb_replace(&d->draft_wt_at, worktree_path);
 }
 
 /* the draft's worktree options (the core's, CMD_NEW_THREAD's blob): NULL the defaults */
@@ -312,9 +312,9 @@ void ui_send_draft(ui_thread *d, const char *files_json) {
         if (agreed) { send_draft_with(d, files_json, cmd, wait); return; }
         SETUP.open = true;
         SETUP.project = d->project;
-        yc_snprintf(SETUP.cmd, sizeof SETUP.cmd, "%s", cmd);
+        yb_snprintf(SETUP.cmd, sizeof SETUP.cmd, "%s", cmd);
         SETUP.wait = wait;
-        yc_replace(&SETUP.files, files_json);
+        yb_replace(&SETUP.files, files_json);
         return;
     }
     send_draft_with(d, files_json, NULL, false);
@@ -348,10 +348,10 @@ static void send_draft_with(ui_thread *d, const char *files_json, const char *se
     int64_t project = d->project;
     yc_msg *m = yc_msg_new(CMD_NEW_THREAD);
     m->project = project;
-    m->s1 = yc_strdup(d->agent ? d->agent : default_agent());
+    m->s1 = yb_strdup(d->agent ? d->agent : default_agent());
     m->i1 = d->draft_worktree;
     m->s2 = ui_composer_outgoing(d);   /* its quotes before its text */
-    m->s3 = files_json ? yc_strdup(files_json) : NULL;
+    m->s3 = files_json ? yb_strdup(files_json) : NULL;
     m->s4 = model_draft_choices(d);   /* its mode, model and level, from the first turn */
     char *opts = draft_wt_opts(d, setup, setup_wait);   /* worktree step 3, 4, 6: its start, changes carried, one there already, its setup */
     if (opts) { m->blob = opts; m->nblob = strlen(opts); }
@@ -469,7 +469,7 @@ ui_thread *ui_shown_thread(void) {
     ui_project *cur = model_current_project();
     int64_t p = M.draft_project ? M.draft_project : ui_lay()->thread_page && cur ? cur->id : 0;
     ui_thread *d = p ? model_draft(p, true) : NULL;
-    if (d && !d->agent) yc_replace(&d->agent, default_agent());
+    if (d && !d->agent) yb_replace(&d->agent, default_agent());
     return d;
 }
 
@@ -491,7 +491,7 @@ static void load_changes(int64_t thread, int64_t root, int64_t project, int turn
     M.diff_root = root;
     M.diff_project = project;
     M.diff_turn = turn;
-    if (!same) { M.diff_selected = -1; yc_replace(&M.diff_keep, NULL); }
+    if (!same) { M.diff_selected = -1; yb_replace(&M.diff_keep, NULL); }
     model_changes_point();   /* what is held of that list (the cache) shows at once; the core is asked again */
     ui_res_refresh((yc_rkey){ RK_CHANGES, turn ? thread : root, turn, NULL });
     ui_res_refresh(ui_rkey(RK_REPOS, root));   /* the other repositories and the worktrees, with it (when the view uses them) */
@@ -533,8 +533,8 @@ int ui_ask_options(const ui_thread *t, ui_ask_option *out, int cap) {
             int role = pass == 0 ? (allow ? UI_ASK_ALLOW : -1) : pass == 1 ? (k == 0 && !reject ? UI_ASK_ALLOW : -1)
                      : pass == 2 ? (reject && (k == 0 || out[k - 1].role == UI_ASK_ALLOW) ? UI_ASK_REJECT : -1) : UI_ASK_OTHER;
             if (role < 0) continue;
-            yc_snprintf(out[k].id, sizeof out[k].id, "%s", id);
-            yc_snprintf(out[k].name, sizeof out[k].name, "%s", name ? yc_tr_core_rot(name) : id);
+            yb_snprintf(out[k].id, sizeof out[k].id, "%s", id);
+            yb_snprintf(out[k].name, sizeof out[k].name, "%s", name ? yc_tr_core_rot(name) : id);
             out[k++].role = role;
             if (pass < 3) break;   /* one allow, one reject */
         }
@@ -663,8 +663,8 @@ void ui_revert(ui_thread *t, int turn, bool keep_files) {
         const ui_item *it = &t->items[i];
         if (it->kind != IT_USER || ++users != turn + 1) continue;
         if (it->loaded && it->text.p) {
-            char *was = yc_strdup(ui_draft(t));
-            yc_snprintf(ui_draft(t), UI_DRAFT_CAP, "%s%s%s", was, was[0] ? "\n\n" : "", it->text.p);
+            char *was = yb_strdup(ui_draft(t));
+            yb_snprintf(ui_draft(t), UI_DRAFT_CAP, "%s%s%s", was, was[0] ? "\n\n" : "", it->text.p);
             free(was);
             if (!ui_msgcard_is(it)) ui_composer_attach_json(t, it->input);   /* (J60: a message's cards are not its files) */
             t->want_focus = true;
@@ -686,7 +686,7 @@ void ui_start_tile_label(int64_t project) {
     const ui_project *p = model_project(project);
     if (!p) return;
     D.label_project = project;
-    yc_snprintf(D.label_buf, sizeof D.label_buf, "%s", p->label ? p->label : "");
+    yb_snprintf(D.label_buf, sizeof D.label_buf, "%s", p->label ? p->label : "");
     D.label_open = true;
 }
 
@@ -698,7 +698,7 @@ static int utf8_chars(const char *s) {
 
 void ui_start_rename(ui_thread *t) {
     D.rename_thread = t->id;
-    yc_snprintf(D.rename_buf, sizeof D.rename_buf, "%s", t->title ? t->title : "");
+    yb_snprintf(D.rename_buf, sizeof D.rename_buf, "%s", t->title ? t->title : "");
     D.rename_open = true;
 }
 
@@ -712,7 +712,7 @@ void ui_dialogs(cui_ctx *ui) {
             if (kit_button(ui, "Cancel", TR(common_cancel), KIT_BUTTON_GHOST, true)) D.trust_open = false;
             if (kit_button(ui, "Trust and add", TR(dialog_trust_ok), KIT_BUTTON_PRIMARY, true)) {
                 ui_cmd(CMD_ADD_PROJECT, 0, 0, D.trust_path, NULL, 0, 0);
-                if (!D.trust_import.file) { yc_snprintf(adding.path, sizeof adding.path, "%s", D.trust_path); adding.at = yc_now(); }   /* (switched to when it comes) */
+                if (!D.trust_import.file) { yb_snprintf(adding.path, sizeof adding.path, "%s", D.trust_path); adding.at = yb_now(); }   /* (switched to when it comes) */
                 if (D.trust_import.file) ui_import_send(D.trust_import.file, D.trust_import.agent, D.trust_path, D.trust_import.session);   /* after it, in order */
                 D.trust_open = false;
             }
@@ -762,7 +762,7 @@ void ui_dialogs(cui_ctx *ui) {
             if (kit_button(ui, "Cancel", TR(common_cancel), KIT_BUTTON_GHOST, true)) D.label_open = false;
             if ((kit_button(ui, "Save", TR(common_rename), KIT_BUTTON_PRIMARY, ok) || (f & CUI_SUBMITTED)) && ok) {
                 char v[sizeof D.label_buf + 1];
-                yc_snprintf(v, sizeof v, "=%s", D.label_buf);
+                yb_snprintf(v, sizeof v, "=%s", D.label_buf);
                 ui_cmd(CMD_PROJECT_ICON, D.label_project, 0, v, NULL, 0, 0);
                 D.label_open = false;
             }
@@ -833,25 +833,25 @@ void ui_dialogs(cui_ctx *ui) {
 }
 
 /* lint step 3: the review's new problems (yc_review_list's lines) worded, one a line: "path:line: what  `code`" */
-static void review_problem_lines(const char *list, yc_buf *b, bool code) {
+static void review_problem_lines(const char *list, yb_buf *b, bool code) {
     for (const char *p = list; p && *p;) {
         const char *nl = strchr(p, '\n');
         size_t n = nl ? (size_t)(nl - p) : strlen(p);
         char row[512];
-        yc_snprintf(row, sizeof row, "%.*s", (int)(n < sizeof row - 1 ? n : sizeof row - 1), p);
+        yb_snprintf(row, sizeof row, "%.*s", (int)(n < sizeof row - 1 ? n : sizeof row - 1), p);
         char *f[6] = { 0 };
         int k = 0;
         for (char *q = row; k < 6 && q;) { f[k++] = q; char *tab = k < 6 ? strchr(q, '\t') : NULL; if (tab) { *tab = 0; q = tab + 1; } else q = NULL; }
         if (k == 6) {
-            yc_problem pr;
+            yb_problem pr;
             memset(&pr, 0, sizeof pr);
             pr.line = (uint32_t)strtoul(f[1], NULL, 10);
             pr.rule = (uint8_t)atoi(f[2]);
             pr.level = (uint8_t)atoi(f[3]);
-            yc_snprintf(pr.arg, sizeof pr.arg, "%s", f[4]);
-            char *line = code && f[5][0] ? yc_printf("- %s:%u: %s  `%s`\n", f[0], pr.line + 1, ui_editor_problem_text(&pr), f[5])
-                                         : yc_printf("%s:%u: %s\n", f[0], pr.line + 1, ui_editor_problem_text(&pr));
-            yc_buf_puts(b, line);
+            yb_snprintf(pr.arg, sizeof pr.arg, "%s", f[4]);
+            char *line = code && f[5][0] ? yb_printf("- %s:%u: %s  `%s`\n", f[0], pr.line + 1, ui_editor_problem_text(&pr), f[5])
+                                         : yb_printf("%s:%u: %s\n", f[0], pr.line + 1, ui_editor_problem_text(&pr));
+            yb_buf_puts(b, line);
             free(line);
         }
         p = nl ? nl + 1 : NULL;
@@ -860,26 +860,26 @@ static void review_problem_lines(const char *list, yc_buf *b, bool code) {
 
 const char *ui_review_problems_text(const char *list) {   /* for a tooltip: one a line (rotating: until the next frame) */
     static char *last;
-    yc_buf b = { 0 };
+    yb_buf b = { 0 };
     review_problem_lines(list, &b, false);
     free(last);
-    last = b.len ? yc_buf_take(&b) : yc_strdup("");
-    yc_buf_free(&b);
+    last = b.len ? yb_buf_take(&b) : yb_strdup("");
+    yb_buf_free(&b);
     return last;
 }
 
 /* "Let the agent fix": the problems the turn brought, as a message in the thread's composer; not sent */
 void ui_review_fix(ui_thread *t) {
     if (!t || !t->review_list) return;
-    yc_buf b = { 0 };
-    char *head = yc_printf("%s%s\n", ui_draft(t)[0] ? "\n\n" : "", TR(git_review_fix_head));
-    yc_buf_puts(&b, head);
+    yb_buf b = { 0 };
+    char *head = yb_printf("%s%s\n", ui_draft(t)[0] ? "\n\n" : "", TR(git_review_fix_head));
+    yb_buf_puts(&b, head);
     free(head);
     review_problem_lines(t->review_list, &b, true);
-    if (t->review.problems > YC_REVIEW_LIST_MAX) { char *more = yc_printf("%s\n", TRS(editor_fix_more, TN("n", t->review.problems - YC_REVIEW_LIST_MAX))); yc_buf_puts(&b, more); free(more); }
+    if (t->review.problems > YC_REVIEW_LIST_MAX) { char *more = yb_printf("%s\n", TRS(editor_fix_more, TN("n", t->review.problems - YC_REVIEW_LIST_MAX))); yb_buf_puts(&b, more); free(more); }
     size_t used = strlen(ui_draft(t));
     if (used + b.len < UI_DRAFT_CAP) memcpy(ui_draft(t) + used, b.p, b.len + 1);
-    yc_buf_free(&b);
+    yb_buf_free(&b);
     ui_select_thread(t->id);
     t->want_focus = true;
 }
@@ -891,10 +891,10 @@ static void export_picked(const char *path, int64_t thread, int64_t b) { (void)b
 void ui_export_thread(ui_thread *t) {
     if (!t || t->id <= 0) return;
     char name[96];
-    yc_snprintf(name, sizeof name, "%.80s", t->title && *t->title ? t->title : "conversation");
+    yb_snprintf(name, sizeof name, "%.80s", t->title && *t->title ? t->title : "conversation");
     for (char *c = name; *c; c++) if (*c == '/' || *c == '\\' || *c == ':' || *c == '*' || *c == '?' || *c == '"' || *c == '<' || *c == '>' || *c == '|') *c = '-';
     char def[112], path[4096];
-    yc_snprintf(def, sizeof def, "%s.md", name);
+    yb_snprintf(def, sizeof def, "%s.md", name);
     (void)path;
     ui_pick(&(ui_pick_opts){ .kind = UI_PICK_SAVE, .title = TR(cmd_export), .filter_name = "Markdown", .filter = "md", .name = def, .a = t->id },
             export_picked);

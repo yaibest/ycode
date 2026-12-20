@@ -14,7 +14,7 @@
 
 - `syntax/lexer.c`：67 种语言，逐行、带 4 字节行首状态，分得出注释、字符串、标点。
 - `syntax/symbols.c`：函数、方法、类型、模块、顶层变量，带容器和层级。
-- `syntax/definition.c`：声明、绑定、赋值、参数的识别（`yc_def_in_text`），一个名字在文件里的全部出现位置（`yc_usage_occurrences`）。
+- `syntax/definition.c`：声明、绑定、赋值、参数的识别（`yb_def_in_text`），一个名字在文件里的全部出现位置（`yb_usage_occurrences`）。
 - `syntax/scopes.c`：按缩进划的代码块。
 - yyjson：解析错误带位置。
 - 编辑器已有行号栏标记、右键菜单里恒为禁用的“修复问题”（`editor.c:2635`）、“问 agent”；待验收栏；diff 批注的“发送给 agent”。
@@ -24,8 +24,8 @@
 一个纯函数，不碰线程、不读文件，core 和 UI 都能用：
 
 ```c
-int yc_lint(const char *text, size_t n, const yc_language *lang,
-            yc_problem *out, int cap);   /* 每条：行、列、长度、级别、规则 id、参数 */
+int yb_lint(const char *text, size_t n, const yb_language *lang,
+            yb_problem *out, int cap);   /* 每条：行、列、长度、级别、规则 id、参数 */
 ```
 
 | 规则 | 怎么查 | 级别 | 适用 | 步 |
@@ -36,7 +36,7 @@ int yc_lint(const char *text, size_t n, const yc_language *lang,
 | JSON 语法 | yyjson 的错误位置；`tsconfig.json`、`.jsonc`、`run.json` 允许注释和尾逗号 | 错误 | JSON | 1 |
 | 重复的键 | JSON 对象里同名的键；TOML / INI 同一节的同名键、重复的节；YAML 同一层的同名键 | 警告 | 配置文件 | 4 |
 | YAML 用了 tab 缩进 | 行首空白里有 tab | 错误 | YAML | 4 |
-| 同一作用域里的重复定义 | `yc_symbols` 里（名字、种类、容器）相同的两项 | 警告 | 没有重载的语言（C、Go、Rust、Python、JS/TS、Lua） | 4 |
+| 同一作用域里的重复定义 | `yb_symbols` 里（名字、种类、容器）相同的两项 | 警告 | 没有重载的语言（C、Go、Rust、Python、JS/TS、Lua） | 4 |
 | 没用到的局部变量和参数 | 局部定义在所在代码块里只出现一次；`_` 开头的不报 | 提示 | Python、JS/TS、Go、Rust、Lua | 4 |
 | return 之后的代码 | 同一缩进层里 `return` / `break` / `continue` / `throw` 之后还有语句 | 提示 | C 系、Go、Rust、JS/TS、Python | 4 |
 | 相对的 include / import 找不到文件 | 只查相对路径、只查文件在不在 | 警告 | C 系、JS/TS、Python | 5 |
@@ -94,7 +94,7 @@ eslint、项目自己的 lint 脚本这类会执行项目代码的**不放在这
 
 同一套基础，不属于检查：
 
-- **文件内重命名**：光标下是局部名字时，`yc_usage_occurrences` 给出它在所在代码块里的全部位置，变成多光标一起改。顶层的名字不做。
+- **文件内重命名**：光标下是局部名字时，`yb_usage_occurrences` 给出它在所在代码块里的全部位置，变成多光标一起改。顶层的名字不做。
 - **文件内的词补全**：只补这个文件里出现过的标识符和符号，按前缀，Tab 接受。不弹文档、不补成员。默认关。
 
 ## 落地的五步（第 1–3 步已做 11-30，第 4、5 步已做 12-01，细节见 docs/editor.md）

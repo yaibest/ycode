@@ -97,7 +97,7 @@ static void read_folds(yyjson_val *folds) {
     yyjson_arr_foreach(yyjson_obj_get(folds, "projects"), idx, max, p) {
         const char *path = yyjson_get_str(p);
         for (int i = 0; path && i < M.nprojects; i++)
-            if (M.projects[i].path && yc_path_same(M.projects[i].path, path)) M.projects[i].collapsed = true;
+            if (M.projects[i].path && yb_path_same(M.projects[i].path, path)) M.projects[i].collapsed = true;
     }
 }
 
@@ -163,7 +163,7 @@ static void write_thread_drafts(yyjson_mut_doc *d, yyjson_mut_val *root) {
     for (int i = 0; i < M.nthreads && n < (int)(sizeof pick / sizeof *pick); i++)
         if (thread_draft_written(M.threads[i])) pick[n++] = M.threads[i];
     if (!n) return;
-    yc_qsort(pick, (size_t)n, sizeof *pick, newest_first);
+    yb_qsort(pick, (size_t)n, sizeof *pick, newest_first);
     yyjson_mut_val *arr = yyjson_mut_arr(d);
     size_t bytes = 0;
     for (int i = 0, kept = 0; i < n && kept < THREAD_DRAFTS_MAX; i++) {
@@ -204,7 +204,7 @@ static void read_thread_drafts(yyjson_val *arr) {
         ui_thread *t = id > 0 ? model_thread(id) : NULL;
         if (!t || t->is_draft || ui_draft_text(t)[0] || t->nattach || t->nquotes) continue;
         const char *text = yyjson_get_str(yyjson_obj_get(o, "text"));
-        if (text) yc_snprintf(ui_draft(t), UI_DRAFT_CAP, "%s", text);
+        if (text) yb_snprintf(ui_draft(t), UI_DRAFT_CAP, "%s", text);
         ui_composer_attach_json(t, yyjson_get_str(yyjson_obj_get(o, "files")));   /* (after the text: a picture's placeholder is looked for in it) */
         bool focus = t->want_focus;
         size_t qi, qmax;
@@ -342,7 +342,7 @@ static void read_state(yyjson_val *root, int64_t of) {
             continue;
         }
         M.tabs = realloc(M.tabs, sizeof *M.tabs * (size_t)(M.ntabs + 1));
-        M.tabs[M.ntabs] = (ui_tab){ kind, thread, th ? th->root : of, path ? yc_strdup(path) : NULL, yyjson_get_bool(yyjson_obj_get(t, "preview")) };
+        M.tabs[M.ntabs] = (ui_tab){ kind, thread, th ? th->root : of, path ? yb_strdup(path) : NULL, yyjson_get_bool(yyjson_obj_get(t, "preview")) };
         if (kind == TAB_FILE && ui_file_markdown(path)) M.tabs[M.ntabs].mode = ui_pref(PREF_MD_MODE);   /* (the mode is not kept) */
         int pane = (int)yyjson_get_int(yyjson_obj_get(t, "pane"));
         M.tabs[M.ntabs].uid = ui_tab_uid();
@@ -376,7 +376,7 @@ static void keep(const char *path, char *json) {
         memmove(&S.kept[0], &S.kept[1], sizeof S.kept[0] * (MAX_KEPT - 1));
         S.nkept--;
     }
-    S.kept[S.nkept].path = yc_strdup(path);
+    S.kept[S.nkept].path = yb_strdup(path);
     S.kept[S.nkept++].json = json;
 }
 
@@ -464,7 +464,7 @@ static void hist_note(void) {
          * still in front, so the root seen then says nothing of the tab) */
         bool changed = !place_is(&S.seen, t), same = S.seen_root == S.root && S.seen.root == t->root;
         place_free(&S.seen);
-        S.seen = (place){ t->kind, t->thread, t->root, t->path ? yc_strdup(t->path) : NULL };
+        S.seen = (place){ t->kind, t->thread, t->root, t->path ? yb_strdup(t->path) : NULL };
         tab_new = changed && same;
     }
     S.seen_root = S.root;
@@ -476,7 +476,7 @@ static void hist_note(void) {
     if (S.nhist && place_eq(&S.hist[S.pos], kind, thread, root, path)) return;
     while (S.nhist > S.pos + 1) place_free(&S.hist[--S.nhist]);   /* what was forward is not any more */
     if (S.nhist == NAV_MAX) hist_drop(0);
-    S.hist[S.nhist] = (place){ kind, thread, root, path ? yc_strdup(path) : NULL };
+    S.hist[S.nhist] = (place){ kind, thread, root, path ? yb_strdup(path) : NULL };
     S.pos = S.nhist++;
 }
 
@@ -526,8 +526,8 @@ bool ui_nav_can_forward(void) { return S.pos + 1 < S.nhist; }
 static void send(char *json) {
     if (M.env[0]) {   /* batch 9: a remote environment's window state is this computer's to keep */
         yc_msg *m = yc_msg_new(CMD_UI_STATE_SAVE);
-        m->s1 = yc_strdup(json);
-        m->s2 = yc_strdup(M.env);
+        m->s1 = yb_strdup(json);
+        m->s2 = yb_strdup(M.env);
         yc_home_send(m);
     } else ui_cmd(CMD_UI_STATE_SAVE, 0, 0, json, NULL, 0, 0);
     free(S.saved);
@@ -641,13 +641,13 @@ void ui_session_restore(const char *json) {
         ui_thread *dr = p && p->root == r ? model_draft(p->id, true) : NULL;
         const char *text = yyjson_get_str(yyjson_obj_get(o, "text"));
         if (!dr || !text) continue;
-        yc_snprintf(ui_draft(dr), UI_DRAFT_CAP, "%s", text);
-        yc_replace(&dr->agent, yyjson_get_str(yyjson_obj_get(o, "agent")));
+        yb_snprintf(ui_draft(dr), UI_DRAFT_CAP, "%s", text);
+        yb_replace(&dr->agent, yyjson_get_str(yyjson_obj_get(o, "agent")));
         dr->draft_worktree = yyjson_get_bool(yyjson_obj_get(o, "worktree"));
         dr->draft_wt_base = (int)yyjson_get_int(yyjson_obj_get(o, "wt_base"));
-        yc_snprintf(dr->draft_wt_ref, sizeof dr->draft_wt_ref, "%s", yyjson_get_str(yyjson_obj_get(o, "wt_ref")) ? yyjson_get_str(yyjson_obj_get(o, "wt_ref")) : "");
+        yb_snprintf(dr->draft_wt_ref, sizeof dr->draft_wt_ref, "%s", yyjson_get_str(yyjson_obj_get(o, "wt_ref")) ? yyjson_get_str(yyjson_obj_get(o, "wt_ref")) : "");
         dr->draft_wt_carry = yyjson_get_bool(yyjson_obj_get(o, "wt_carry"));
-        yc_replace(&dr->draft_wt_at, yyjson_get_str(yyjson_obj_get(o, "wt_at")));
+        yb_replace(&dr->draft_wt_at, yyjson_get_str(yyjson_obj_get(o, "wt_at")));
     }
     read_thread_drafts(yyjson_obj_get(root, "thread_drafts"));
     yyjson_val *where = yyjson_obj_get(root, "where");
@@ -655,10 +655,10 @@ void ui_session_restore(const char *json) {
         const char *path = yyjson_get_str(yyjson_obj_get(o, "path"));
         for (int i = 0; path && i < M.nprojects; i++) {
             ui_project *pr = &M.projects[i];
-            if (!pr->path || !yc_path_same(pr->path, path)) continue;
+            if (!pr->path || !yb_path_same(pr->path, path)) continue;
             pr->where_new = yyjson_get_bool(yyjson_obj_get(o, "new"));
             pr->where_base = (int)yyjson_get_int(yyjson_obj_get(o, "base"));
-            yc_snprintf(pr->where_ref, sizeof pr->where_ref, "%s", yyjson_get_str(yyjson_obj_get(o, "ref")) ? yyjson_get_str(yyjson_obj_get(o, "ref")) : "");
+            yb_snprintf(pr->where_ref, sizeof pr->where_ref, "%s", yyjson_get_str(yyjson_obj_get(o, "ref")) ? yyjson_get_str(yyjson_obj_get(o, "ref")) : "");
         }
     }
     yyjson_arr_foreach(yyjson_obj_get(root, "last"), idx, max, o) {   /* 12-11 */
@@ -666,7 +666,7 @@ void ui_session_restore(const char *json) {
         yyjson_val *th = yyjson_obj_get(o, "thread");
         for (int i = 0; path && yyjson_is_int(th) && i < M.nprojects; i++) {
             ui_project *pr = &M.projects[i];
-            if (!pr->path || !yc_path_same(pr->path, path)) continue;
+            if (!pr->path || !yb_path_same(pr->path, path)) continue;
             pr->last_shown = yyjson_get_sint(th) > 0 ? yyjson_get_sint(th) : 0;
             pr->last_known = true;
         }
@@ -676,7 +676,7 @@ void ui_session_restore(const char *json) {
         int64_t pid = yyjson_get_sint(yyjson_obj_get(o, "project"));   /* version 2: by project */
         if (!path && pid > 0 && model_project(pid)) path = model_project(pid)->path;
         const char *state = yyjson_get_str(yyjson_obj_get(o, "state"));
-        if (path && state && model_root_by_path(path) && !(live && !strcmp(path, live))) keep(path, yc_strdup(state));
+        if (path && state && model_root_by_path(path) && !(live && !strcmp(path, live))) keep(path, yb_strdup(state));
     }
     int64_t live_root = model_root_by_path(live);
     ui_project *lp = model_root_project(live_root);

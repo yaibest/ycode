@@ -19,10 +19,10 @@
 #include <pty.h>
 #endif
 
-struct yc_pty {
+struct yb_pty {
     uv_poll_t poll;
     uv_timer_t reap;
-    yc_pty_handlers h;
+    yb_pty_handlers h;
     void *u;
     int fd;
     pid_t pid;
@@ -30,16 +30,16 @@ struct yc_pty {
     int status;                   /* the exit status once reaped, -1 by a signal */
     uint64_t eof_at;              /* the output ended (ms, the loop's clock): reaped soon, else hung up after 2 s; 0 not yet */
     bool closing;
-    bool paused;                  /* not read for now (yc_pty_pause) */
+    bool paused;                  /* not read for now (yb_pty_pause) */
     bool command;                 /* a command line run, not an interactive shell: busy while it runs */
-    yc_buf in;                    /* input not taken yet (C2): in.p + in_off .. in.len, written when the terminal is writable */
+    yb_buf in;                    /* input not taken yet (C2): in.p + in_off .. in.len, written when the terminal is writable */
     size_t in_off;
 };
 
 static void on_poll(uv_poll_t *h, int status, int events);
 
 /* what the poll waits for: output unless paused or ended, and writable while input waits */
-static void watch(yc_pty *p) {
+static void watch(yb_pty *p) {
     if (p->closing || p->fd < 0) return;
     int ev = 0;
     if (!p->paused && !p->eof_at) ev |= UV_READABLE | UV_DISCONNECT;
@@ -48,10 +48,10 @@ static void watch(yc_pty *p) {
     else uv_poll_stop(&p->poll);
 }
 
-static void in_clear(yc_pty *p) { yc_buf_free(&p->in); p->in_off = 0; }
+static void in_clear(yb_pty *p) { yb_buf_free(&p->in); p->in_off = 0; }
 
 /* as much of the waiting input as the terminal takes now */
-static void flush_in(yc_pty *p) {
+static void flush_in(yb_pty *p) {
     while (p->in.len > p->in_off) {
         ssize_t w = write(p->fd, p->in.p + p->in_off, p->in.len - p->in_off);
         if (w > 0) { p->in_off += (size_t)w; continue; }
@@ -64,7 +64,7 @@ static void flush_in(yc_pty *p) {
 
 
 static void on_handle_closed(uv_handle_t *h) {
-    yc_pty *p = h->data;
+    yb_pty *p = h->data;
     if (--p->handles == 0) free(p);
 }
 
@@ -96,7 +96,7 @@ static void orphan_add(uv_loop_t *loop, pid_t pid) {
     if (!uv_is_active((uv_handle_t *)&orphan_timer)) uv_timer_start(&orphan_timer, orphans_reap, 500, 500);
 }
 
-static void finish(yc_pty *p) {
+static void finish(yb_pty *p) {
     if (p->closing) return;
     p->closing = true;
     uv_poll_stop(&p->poll);
@@ -123,7 +123,7 @@ static void on_reap(uv_timer_t *t);
  * gathered into one buffer and delivered when it is full or the terminal has nothing more (a program
  * printing lines fast made one message per line, 286,000 for 30 MB). At most 8 buffers a callback. */
 static void on_poll(uv_poll_t *h, int status, int events) {
-    yc_pty *p = h->data;
+    yb_pty *p = h->data;
     if (status < 0) { finish(p); return; }
     if (events & UV_WRITABLE) {
         flush_in(p);
@@ -160,19 +160,19 @@ static void on_poll(uv_poll_t *h, int status, int events) {
 
 /* the shell can exit while something still holds the terminal open */
 static void on_reap(uv_timer_t *t) {
-    yc_pty *p = t->data;
+    yb_pty *p = t->data;
     int st;
     if (p->pid > 0 && waitpid(p->pid, &st, WNOHANG) == p->pid) { p->status = WIFEXITED(st) ? WEXITSTATUS(st) : -1; p->pid = -1; finish(p); }
     else if (p->eof_at && uv_now(t->loop) - p->eof_at > 2000) finish(p);   /* still there without its terminal: hung up */
 }
 
-char *yc_pty_default_shell(void) {
-    const char *shell = yc_env_get("SHELL");
-    if (shell && shell[0] == '/') return yc_strdup(shell);
+char *yb_pty_default_shell(void) {
+    const char *shell = yb_env_get("SHELL");
+    if (shell && shell[0] == '/') return yb_strdup(shell);
     /* no $SHELL (a service, a CI runner): the first that is there; Linux often has no zsh */
     static const char *const fallback[] = { "/bin/zsh", "/bin/bash", "/usr/bin/zsh", "/usr/bin/bash", NULL };
-    for (int i = 0; fallback[i]; i++) if (access(fallback[i], X_OK) == 0) return yc_strdup(fallback[i]);
-    return yc_strdup("/bin/sh");
+    for (int i = 0; fallback[i]; i++) if (access(fallback[i], X_OK) == 0) return yb_strdup(fallback[i]);
+    return yb_strdup("/bin/sh");
 }
 
 /* the shells that start a login shell with -l (the others: no argument, an unknown one would stop them) */
@@ -189,42 +189,42 @@ static bool listed(char **v, int n, const char *path) {
     return false;
 }
 
-char *yc_pty_shells(void) {
-    char *v[YC_PTY_SHELLS];
+char *yb_pty_shells(void) {
+    char *v[YB_PTY_SHELLS];
     int n = 0;
-    v[n++] = yc_pty_default_shell();
+    v[n++] = yb_pty_default_shell();
     /* /etc/shells: the system's list (16 KB read at most; comments and what is not there left out) */
     FILE *f = fopen("/etc/shells", "rb");
     if (f) {
         char line[1024];
         size_t total = 0;
-        while (n < YC_PTY_SHELLS && total < 16384 && fgets(line, sizeof line, f)) {
+        while (n < YB_PTY_SHELLS && total < 16384 && fgets(line, sizeof line, f)) {
             total += strlen(line);
             size_t len = strcspn(line, "\r\n#");
             while (len && (line[len - 1] == ' ' || line[len - 1] == '\t')) len--;
             line[len] = 0;
             if (line[0] != '/' || listed(v, n, line) || access(line, X_OK) != 0) continue;
-            v[n++] = yc_strdup(line);
+            v[n++] = yb_strdup(line);
         }
         fclose(f);
     }
     /* shells installed without being added there (a package manager's fish, nu, pwsh) */
     static const char *const more[] = { "zsh", "bash", "fish", "nu", "pwsh", "xonsh", "elvish", NULL };
-    for (int i = 0; more[i] && n < YC_PTY_SHELLS; i++) {
-        char *p = yc_env_which(more[i]);
+    for (int i = 0; more[i] && n < YB_PTY_SHELLS; i++) {
+        char *p = yb_env_which(more[i]);
         if (p && !listed(v, n, p) && access(p, X_OK) == 0) v[n++] = p;
         else free(p);
     }
-    yc_buf b = { 0 };
-    for (int i = 0; i < n; i++) { yc_buf_append(&b, v[i], strlen(v[i])); yc_buf_append(&b, "\n", 1); free(v[i]); }
-    yc_buf_append(&b, "", 1);
+    yb_buf b = { 0 };
+    for (int i = 0; i < n; i++) { yb_buf_append(&b, v[i], strlen(v[i])); yb_buf_append(&b, "\n", 1); free(v[i]); }
+    yb_buf_append(&b, "", 1);
     return b.p;
 }
 
-yc_pty *yc_pty_open(uv_loop_t *loop, const char *cwd, char **env, char **extra_env, const char *shell_in, const char *command, int cols, int rows,
-                    const yc_pty_handlers *h, void *u, char **err) {
+yb_pty *yb_pty_open(uv_loop_t *loop, const char *cwd, char **env, char **extra_env, const char *shell_in, const char *command, int cols, int rows,
+                    const yb_pty_handlers *h, void *u, char **err) {
     struct winsize ws = { (unsigned short)(rows > 0 ? rows : 24), (unsigned short)(cols > 0 ? cols : 80), 0, 0 };
-    char *sh = shell_in && *shell_in ? yc_strdup(shell_in) : yc_pty_default_shell();
+    char *sh = shell_in && *shell_in ? yb_strdup(shell_in) : yb_pty_default_shell();
     /* environment for the child: built before fork, since only exec-safe calls may follow it */
     int n = 0, ne = 0;
     while (env && env[n]) n++;
@@ -237,10 +237,10 @@ yc_pty *yc_pty_open(uv_loop_t *loop, const char *cwd, char **env, char **extra_e
     cenv[k++] = "TERM=xterm-256color";
     cenv[k++] = "COLORTERM=truecolor";
     char term_program[64];   /* (before the fork, as the rest) */
-    yc_snprintf(term_program, sizeof term_program, "TERM_PROGRAM=%s", YC_APP.id);
+    yb_snprintf(term_program, sizeof term_program, "TERM_PROGRAM=%s", YB_APP.id);
     cenv[k++] = term_program;
     cenv[k] = NULL;
-    char *cmdline = command ? yc_strdup(command) : NULL;
+    char *cmdline = command ? yb_strdup(command) : NULL;
     bool login = takes_login(sh);   /* before the fork: only exec-safe calls after it */
     /* The child's failure before its program runs (no folder to start in, no shell to run) comes back on a pipe that
      * closes on exec, as libuv's uv_spawn does: the read below ends at the exec (nothing) or with the child's errno.
@@ -254,7 +254,7 @@ yc_pty *yc_pty_open(uv_loop_t *loop, const char *cwd, char **env, char **extra_e
         int e = errno;
         if (ep[0] >= 0) { close(ep[0]); close(ep[1]); }
         free(cenv); free(sh); free(cmdline);
-        if (err) *err = yc_printf("forkpty failed: %s", strerror(e));
+        if (err) *err = yb_printf("forkpty failed: %s", strerror(e));
         return NULL;
     }
     if (pid == 0) {
@@ -286,7 +286,7 @@ yc_pty *yc_pty_open(uv_loop_t *loop, const char *cwd, char **env, char **extra_e
         int st;
         while (waitpid(pid, &st, 0) < 0 && errno == EINTR) {}
         close(fd);
-        if (err) *err = yc_printf("%s: %s", what[0] == 1 ? cwd : sh, strerror(what[1]));
+        if (err) *err = yb_printf("%s: %s", what[0] == 1 ? cwd : sh, strerror(what[1]));
         free(cenv); free(sh); free(cmdline);
         return NULL;
     }
@@ -295,7 +295,7 @@ yc_pty *yc_pty_open(uv_loop_t *loop, const char *cwd, char **env, char **extra_e
     free(cmdline);
     fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK);
     fcntl(fd, F_SETFD, FD_CLOEXEC);
-    yc_pty *p = calloc(1, sizeof *p);
+    yb_pty *p = calloc(1, sizeof *p);
     p->h = *h;
     p->u = u;
     p->fd = fd;
@@ -311,28 +311,28 @@ yc_pty *yc_pty_open(uv_loop_t *loop, const char *cwd, char **env, char **extra_e
     return p;
 }
 
-bool yc_pty_write(yc_pty *p, const char *data, size_t len) {
+bool yb_pty_write(yb_pty *p, const char *data, size_t len) {
     if (!p || p->closing || p->fd < 0 || p->eof_at) return true;
     if (!len) return true;
-    if (p->in.len - p->in_off + len > YC_PTY_INPUT_MAX) return false;   /* too much waiting: this one dropped */
+    if (p->in.len - p->in_off + len > YB_PTY_INPUT_MAX) return false;   /* too much waiting: this one dropped */
     if (p->in_off) {   /* what was written goes from the front: the buffer holds at most what waits */
         memmove(p->in.p, p->in.p + p->in_off, p->in.len - p->in_off);
         p->in.len -= p->in_off;
         p->in_off = 0;
     }
-    yc_buf_append(&p->in, data, len);
+    yb_buf_append(&p->in, data, len);
     flush_in(p);
     watch(p);
     return true;
 }
 
-void yc_pty_resize(yc_pty *p, int cols, int rows) {
+void yb_pty_resize(yb_pty *p, int cols, int rows) {
     if (!p || p->closing || p->fd < 0 || cols <= 0 || rows <= 0) return;
     struct winsize ws = { (unsigned short)rows, (unsigned short)cols, 0, 0 };
     ioctl(p->fd, TIOCSWINSZ, &ws);
 }
 
-void yc_pty_close(yc_pty *p) {
+void yb_pty_close(yb_pty *p) {
     if (!p || p->closing) return;
     p->h.on_data = NULL;
     p->h.on_exit = NULL;
@@ -340,7 +340,7 @@ void yc_pty_close(yc_pty *p) {
     finish(p);
 }
 
-void yc_pty_pause(yc_pty *p, bool paused) {
+void yb_pty_pause(yb_pty *p, bool paused) {
     if (!p || p->closing || p->paused == paused) return;
     p->paused = paused;
     watch(p);
@@ -348,7 +348,7 @@ void yc_pty_pause(yc_pty *p, bool paused) {
 
 /* a program in front of the shell: the terminal's foreground process group is not the shell's own (it leads its
  * session and group), or the pty runs a command line; an interactive shell at its prompt is not busy */
-bool yc_pty_foreground_busy(yc_pty *p) {
+bool yb_pty_foreground_busy(yb_pty *p) {
     if (!p || p->closing || p->fd < 0 || p->pid <= 0) return false;
     if (p->command) return true;
     pid_t fg = tcgetpgrp(p->fd);

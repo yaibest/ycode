@@ -1,9 +1,9 @@
-/* yc_file_map on Windows: a read-only file mapping. */
+/* yb_file_map on Windows: a read-only file mapping. */
 #include "os/filemap.h"
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 
-const void *yc_file_map(const char *path, size_t *size) {
+const void *yb_file_map(const char *path, size_t *size) {
     wchar_t wpath[1024];
     if (!MultiByteToWideChar(CP_UTF8, 0, path, -1, wpath, 1024)) return NULL;
     HANDLE f = CreateFileW(wpath, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
@@ -22,7 +22,7 @@ const void *yc_file_map(const char *path, size_t *size) {
     return p;
 }
 
-void yc_file_unmap(const void *data, size_t size) {
+void yb_file_unmap(const void *data, size_t size) {
     (void)size;
     if (data) UnmapViewOfFile(data);
 }

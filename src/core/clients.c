@@ -45,13 +45,13 @@ uint32_t yc_clients_connected(void) { return connected; }
 void yc_client_named(uint32_t id, const char *name) {
     if (id < 1 || id > YC_CLIENTS) return;
     free(names[id]);
-    names[id] = name && *name ? yc_strdup(name) : NULL;
+    names[id] = name && *name ? yb_strdup(name) : NULL;
 }
 
 /* the ui_state key of a client's window: "window" for the local one (as before clients had names) */
 char *yc_window_key(uint32_t id) {
     const char *n = id >= 1 && id <= YC_CLIENTS ? names[id] : NULL;
-    return n && strcmp(n, "local") ? yc_printf("window:%s", n) : yc_strdup("window");
+    return n && strcmp(n, "local") ? yb_printf("window:%s", n) : yb_strdup("window");
 }
 
 /* events made on a pool thread (a git job's end, a search's batches): a core process writes to its connections on the
@@ -91,7 +91,7 @@ typedef struct conn {
     size_t queued;
     bool closing, bye, raise_only, stuck;   /* said goodbye; a second launch only raising the window; does not answer */
     int64_t pid;           /* its process (its hello's i2), 0 not said */
-    double last_rx;        /* when a frame last came (yc_now) */
+    double last_rx;        /* when a frame last came (yb_now) */
     double drop_at;        /* YCODE_TEST_REMOTE_DROP (tests): closed then, as a link quiet past REMOTE_DEAD is; 0 not */
     int waited;            /* its last ping's i1: seconds its window has not taken what waits */
     /* batch 9: a remote client (its connection began with CMD_BRIDGE: the SSH bridge's, the remote host's helper's);
@@ -114,7 +114,7 @@ typedef struct conn {
     yc_hold ch_hold[YC_CH_COUNT];
     yc_chan_sticky sticky;
     size_t z_in, z_out;    /* bytes before and after (metrics) */
-    double last_drain;     /* when a write to it last finished (yc_now) */
+    double last_drain;     /* when a write to it last finished (yb_now) */
     /* uploads (transport.md "客户端 → core"): its large commands on the bulk channel, claimed in order on the main one */
     yc_wire_reader up_rd;
     struct { uint32_t id; char *f; size_t n; } ups[YC_UPLOADS];
@@ -123,7 +123,7 @@ typedef struct conn {
     uint32_t wait_id;      /* a CMD_UPLOADED whose upload has not come, 0 none: the main channel's bytes wait in held */
     double wait_at;
     double up_seen;        /* when bytes of an upload last came on the bulk channel: a slow one (a throttled relay) waits on */
-    yc_buf held;
+    yb_buf held;
     struct conn *next;
 } conn;
 static struct { unsigned long uploads, waited, timed_out; } UP;   /* (metrics) */
@@ -139,7 +139,7 @@ static int remotes(void) { int n = 0; for (conn *c = conns; c; c = c->next) n +=
 static uv_pipe_t server;
 static char token[65];
 static void (*on_gone)(void);   /* a client went (core/core.c: the last one gone, the core may end) */
-static double alone_since;      /* when the last client went (yc_now), 0 while one is there or none ever went */
+static double alone_since;      /* when the last client went (yb_now), 0 while one is there or none ever went */
 static double alone_for;        /* how long it was without one before the latest client came */
 
 double yc_clients_alone_for(void) { return alone_for; }
@@ -155,7 +155,7 @@ typedef struct { uv_write_t w; shared_frame *f; conn *c; } wreq;
 #ifndef YCODE_COMMIT_TEXT
 #define YCODE_COMMIT_TEXT "nogit"
 #endif
-/* the build number: the version and the commit (CMake's), the same on every platform (yc_build_id is the executable's
+/* the build number: the version and the commit (CMake's), the same on every platform (yb_build_id is the executable's
  * size and time: this machine's "the file was replaced" only) */
 const char *yc_build_number(void) { return YCODE_VERSION_TEXT "+" YCODE_COMMIT_TEXT; }
 
@@ -179,20 +179,20 @@ char *yc_hello_about(uint32_t id) {
     yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
     yyjson_mut_val *o = yyjson_mut_obj(d);
     yyjson_mut_doc_set_root(d, o);
-    yyjson_mut_obj_add_str(d, o, "machine", yc_machine_id());
+    yyjson_mut_obj_add_str(d, o, "machine", yb_machine_id());
     char name[256];
     yc_computer_name(name, sizeof name, false);
     yyjson_mut_obj_add_strcpy(d, o, "name", name);
     yyjson_mut_obj_add_str(d, o, "os", os);
     yyjson_mut_obj_add_str(d, o, "sep", sep);
-    yyjson_mut_obj_add_str(d, o, "home", yc_home_dir());
+    yyjson_mut_obj_add_str(d, o, "home", yb_home_dir());
     yyjson_mut_obj_add_str(d, o, "build", yc_build_number());
     yyjson_mut_obj_add_bool(d, o, "remote", c && c->remote);
     yyjson_mut_obj_add_int(d, o, "scope", c ? c->scope : YC_SCOPE_LOCAL);
     yyjson_mut_obj_add_str(d, o, "route", c ? c->route : "");
     char *json = yyjson_mut_write(d, 0, NULL);
     yyjson_mut_doc_free(d);
-    char *out = yc_strdup(json ? json : "{}");
+    char *out = yb_strdup(json ? json : "{}");
     free(json);
     return out;
 }
@@ -235,7 +235,7 @@ static void on_closed(uv_handle_t *h) {
     for (int i = 0; i < YC_CH_COUNT; i++) { yc_zc_free(c->zch[i]); yc_hold_free(&c->ch_hold[i]); }
     yc_wire_reader_free(&c->up_rd);
     for (int i = 0; i < c->nups; i++) free(c->ups[i].f);
-    yc_buf_free(&c->held);
+    yb_buf_free(&c->held);
     free(c);
 }
 
@@ -281,7 +281,7 @@ static void linger_notice(uint32_t id) {
     bool logind = uv_fs_stat(NULL, &st, "/run/systemd/system", NULL) == 0;   /* (two stats, once a run) */
     uv_fs_req_cleanup(&st);
     if (!logind) return;
-    char *path = yc_printf("/var/lib/systemd/linger/%s", user);
+    char *path = yb_printf("/var/lib/systemd/linger/%s", user);
     bool linger = uv_fs_stat(NULL, &st, path, NULL) == 0;
     uv_fs_req_cleanup(&st);
     free(path);
@@ -301,7 +301,7 @@ static void linger_notice(uint32_t id) {
  * windows take no part: they post as before, whatever a remote client did. */
 static void notifiers(void) {
     if (!listening || CORE.quitting) return;
-    double now = yc_now(), best = 0;
+    double now = yb_now(), best = 0;
     conn *pick = NULL;
     for (conn *c = conns; c; c = c->next)
         if (c->id && c->remote && !c->closing && c->last_input && now - c->last_input < YC_NOTIFY_RECENT && c->last_input > best) { best = c->last_input; pick = c; }
@@ -322,7 +322,7 @@ void yc_clients_tick(void) {
     if (!listening) return;
     static double limit;
     if (!limit) { const char *e = getenv("YCODE_CLIENT_STUCK"); limit = e && atof(e) > 0 ? atof(e) : -1; }
-    double silent = limit > 0 ? limit : CLIENT_SILENT, waited = limit > 0 ? limit : CLIENT_STUCK, now = yc_now();
+    double silent = limit > 0 ? limit : CLIENT_SILENT, waited = limit > 0 ? limit : CLIENT_STUCK, now = yb_now();
     for (conn *c = conns; c; c = c->next) {
         if (!c->id || c->closing || c->raise_only) continue;
         static double upload_wait;
@@ -332,7 +332,7 @@ void yc_clients_tick(void) {
             UP.timed_out++;
             fprintf(stderr, "ycode core: client %u: upload %u: nothing of it for %.0f s: its command dropped\n", c->id, c->wait_id, upload_wait);
             yc_msg *t = yc_msg_new(EV_TOAST);
-            t->s1 = yc_strdup(YC_T("core-upload-timeout"));
+            t->s1 = yb_strdup(YC_T("core-upload-timeout"));
             t->i1 = 2;
             t->to = yc_client_bit(c->id);
             yc_emit(t);
@@ -364,7 +364,7 @@ void yc_clients_raise(uint32_t from, const char *args) {
     for (conn *c = conns; c; c = c->next) if (c->id && c->id != from && !c->closing && !c->raise_only) to |= yc_client_bit(c->id);
     if (!to) return;
     yc_msg *m = yc_msg_new(EV_RAISE);
-    m->s1 = args && *args ? yc_strdup(args) : NULL;
+    m->s1 = args && *args ? yb_strdup(args) : NULL;
     m->to = to;
     yc_emit(m);
 }
@@ -394,7 +394,7 @@ static void close_conn(conn *c) {
         yc_client_named(c->id, NULL);
     }
     uv_close((uv_handle_t *)&c->pipe, on_closed);
-    if (c->id && !yc_clients_count()) alone_since = yc_now();
+    if (c->id && !yc_clients_count()) alone_since = yb_now();
     if (c->id) clients_said();
     if (c->id && c->remote) { notifiers(); yc_devices_gone(); }
     if (c->id && on_gone) on_gone();
@@ -432,7 +432,7 @@ static void on_written(uv_write_t *w, int status) {
     wreq *r = (wreq *)w;
     conn *c = r->c;
     c->queued -= r->f->n;
-    c->last_drain = yc_now();
+    c->last_drain = yb_now();
     if (--r->f->refs == 0) free(r->f);
     free(r);
     if (status < 0 && !c->closing) { close_conn(c); return; }
@@ -442,8 +442,8 @@ static void on_written(uv_write_t *w, int status) {
 static void write_frame(conn *c, shared_frame *f) {
     shared_frame *mine = NULL;
     if (c->zc) {   /* compressed for it alone: its context holds what it was sent before */
-        yc_buf z = { 0 };
-        if (!yc_zc_put(c->zc, f->data, f->n, &z)) { yc_buf_free(&z); close_conn(c); return; }
+        yb_buf z = { 0 };
+        if (!yc_zc_put(c->zc, f->data, f->n, &z)) { yb_buf_free(&z); close_conn(c); return; }
         c->z_in += f->n;
         c->z_out += z.len;
         mine = malloc(sizeof *mine + z.len);
@@ -451,7 +451,7 @@ static void write_frame(conn *c, shared_frame *f) {
         mine->refs = 1;
         mine->n = z.len;
         memcpy(mine->data, z.p, z.len);
-        yc_buf_free(&z);
+        yb_buf_free(&z);
         f = mine;
     }
     wreq *r = calloc(1, sizeof *r);
@@ -461,7 +461,7 @@ static void write_frame(conn *c, shared_frame *f) {
     f->refs++;
     size_t before = c->queued;
     c->queued += f->n;
-    if (!before) c->last_drain = yc_now();   /* (the wait for it to read starts now) */
+    if (!before) c->last_drain = yb_now();   /* (the wait for it to read starts now) */
     uv_buf_t b = uv_buf_init(f->data, (unsigned)f->n);
     if (uv_write(&r->w, (uv_stream_t *)&c->pipe, &b, 1, on_written) != 0) { c->queued -= f->n; f->refs--; free(r); if (mine && --mine->refs == 0) free(mine); close_conn(c); return; }
     if (mine && --mine->refs == 0) free(mine);   /* (the write holds it) */
@@ -484,11 +484,11 @@ static shared_frame *frame_of(const yc_msg *m, bool compact) {
 /* ---- the helper's connections: records on channels, each within its credit (proto/chan.h) ---- */
 
 static void write_record(conn *c, int ch, const yc_msg *m, const char *frame, size_t n) {
-    yc_buf z = { 0 };
+    yb_buf z = { 0 };
     const char *payload = frame;
     size_t pn = n;
     if (c->zch[ch]) {
-        if (!yc_zc_put(c->zch[ch], frame, n, &z)) { yc_buf_free(&z); close_conn(c); return; }
+        if (!yc_zc_put(c->zch[ch], frame, n, &z)) { yb_buf_free(&z); close_conn(c); return; }
         c->z_in += n;
         c->z_out += z.len;
         payload = z.p;
@@ -500,7 +500,7 @@ static void write_record(conn *c, int ch, const yc_msg *m, const char *frame, si
     f->n = 5 + pn;
     yc_chan_head(f->data, ch, (uint32_t)pn);
     if (pn) memcpy(f->data + 5, payload, pn);
-    yc_buf_free(&z);
+    yb_buf_free(&z);
     c->ch_used[ch] += pn;
     if (ch == YC_CH_BULK) yc_chan_wrote(&c->sticky, m, pn);
     yc_zc *keep = c->zc;
@@ -560,12 +560,12 @@ static void run_upload(conn *c, int k) {
 
 static void resume(conn *c) {   /* the wait over: the main channel's bytes held meanwhile read now */
     c->wait_id = 0;
-    yc_buf held = c->held;
+    yb_buf held = c->held;
     memset(&c->held, 0, sizeof c->held);
     /* (the reader keeps the frames already in it from the read that stopped: they go first) */
     if (!c->closing && !yc_wire_read(&c->rd, held.len ? held.p : "", held.len, on_frame, c)) close_conn(c);
     if (c->wait_id) c->rd.stop = false;   /* waits again: what is left stays in the reader */
-    yc_buf_free(&held);
+    yb_buf_free(&held);
 }
 
 static void on_upload(void *u, yc_msg *m) {
@@ -592,7 +592,7 @@ static void on_upload(void *u, yc_msg *m) {
 static bool claim_upload(conn *c, uint32_t id) {
     for (int k = 0; k < c->nups; k++) if (c->ups[k].id == id) { run_upload(c, k); return true; }
     c->wait_id = id ? id : 1;
-    c->wait_at = yc_now();
+    c->wait_at = yb_now();
     c->rd.stop = true;   /* (the rest of this read waits in the reader: taken with the held bytes) */
     UP.waited++;
     fprintf(stderr, "ycode core: client %u: upload %u waited for\n", c->id, id);
@@ -612,11 +612,11 @@ static void on_record(void *u, int ch, const char *p, size_t len) {
         drain_channel(c, which);
         return;
     }
-    if (ch == YC_CH_BULK) { c->up_seen = yc_now(); if (!yc_wire_read(&c->up_rd, p, len, on_upload, c)) close_conn(c); return; }
+    if (ch == YC_CH_BULK) { c->up_seen = yb_now(); if (!yc_wire_read(&c->up_rd, p, len, on_upload, c)) close_conn(c); return; }
     if (ch != YC_CH_MAIN) return;
     if (c->wait_id) {   /* a command waits for its upload: what follows it waits too, in order */
         if (c->held.len + len > YC_UPLOAD_HELD) { fprintf(stderr, "ycode core: client %u: too much behind an upload: closed\n", c->id); close_conn(c); return; }
-        yc_buf_append(&c->held, p, len);
+        yb_buf_append(&c->held, p, len);
         return;
     }
     if (!yc_wire_read(&c->rd, p, len, on_frame, c)) close_conn(c);
@@ -689,7 +689,7 @@ static void send_now(conn *c, yc_msg *m) {
 static void on_frame(void *u, yc_msg *m) {
     conn *c = u;
     if (c->closing || c->refused) { yc_msg_free(m); return; }
-    c->last_rx = yc_now();
+    c->last_rx = yb_now();
     if (c->id && m->kind == CMD_BYE) { c->bye = true; yc_msg_free(m); return; }   /* (its connection ends next) */
     if (c->id && c->mux && m->kind == CMD_UPLOADED) { uint32_t id = (uint32_t)m->seq; yc_msg_free(m); claim_upload(c, id); return; }
     if (m->kind == CMD_UPLOAD || m->kind == CMD_UPLOADED) { yc_msg_free(m); return; }   /* (not on another connection, not here) */
@@ -706,15 +706,15 @@ static void on_frame(void *u, yc_msg *m) {
         c->remote = true;
         c->scope = m->i1;
         if (m->i2 & 1) { c->mux = true; c->rd.stop = true; }   /* records follow (proto/chan.h): on_read takes the rest */
-        yc_snprintf(c->route, sizeof c->route, "%s", m->s2 ? m->s2 : "ssh");
-        yc_snprintf(c->device, sizeof c->device, "%s", m->s3 ? m->s3 : "");
+        yb_snprintf(c->route, sizeof c->route, "%s", m->s2 ? m->s2 : "ssh");
+        yb_snprintf(c->device, sizeof c->device, "%s", m->s3 ? m->s3 : "");
         yc_msg_free(m);
         return;
     }
     if (c->id && !yc_scope_allows(c->scope, m->kind)) {   /* not its grade (a "view" device's change, a remote quit): refused */
         if (m->kind != CMD_QUIT && m->kind != CMD_RAISE) {   /* (the person told; a remote link never sends those two) */
             yc_msg *t = yc_msg_new(EV_TOAST);
-            t->s1 = yc_strdup(YC_T("core-remote-refused"));
+            t->s1 = yb_strdup(YC_T("core-remote-refused"));
             t->i1 = 2;
             t->to = yc_client_bit(c->id);
             yc_emit(t);
@@ -724,7 +724,7 @@ static void on_frame(void *u, yc_msg *m) {
         return;
     }
     if (c->id && c->remote && m->kind != CMD_PING && m->kind != CMD_SUB && m->kind != CMD_UNSUB && m->kind != CMD_TERM_ACK && m->kind != CMD_UI_STATE_SAVE)
-        { bool first = c->last_input == 0 || yc_now() - c->last_input > 5; c->last_input = yc_now(); if (first) notifiers(); }   /* the person at that client: notifications go to the latest (notifiers) */
+        { bool first = c->last_input == 0 || yb_now() - c->last_input > 5; c->last_input = yb_now(); if (first) notifiers(); }   /* the person at that client: notifications go to the latest (notifiers) */
     if (!c->id) {
         /* the token, compared whole (not stopping at the first difference); a bridged connection proved it already in its
          * CMD_BRIDGE (the remote host's helper's devices do not know it) */
@@ -749,16 +749,16 @@ static void on_frame(void *u, yc_msg *m) {
          * "会话层"); a remote client of another build is normal (libnpf's route), it never makes the core retire */
         int lo = m->i3 > 0 ? m->i3 : m->i1, hi = m->i1;
         bool fits = lo <= YC_PROTO_VERSION && hi >= YC_PROTO_MIN;
-        bool other_build = !c->remote && ((m->s3 && strcmp(m->s3, yc_build_id())) || !fits);
-        char *disk = other_build ? yc_build_id_now() : NULL;
-        if (disk && strcmp(disk, yc_build_id())) yc_core_retire();   /* only when it is the one out of date: its file was replaced */
+        bool other_build = !c->remote && ((m->s3 && strcmp(m->s3, yb_build_id())) || !fits);
+        char *disk = other_build ? yb_build_id_now() : NULL;
+        if (disk && strcmp(disk, yb_build_id())) yc_core_retire();   /* only when it is the one out of date: its file was replaced */
         free(disk);
         if (!fits) {
             fprintf(stderr, "ycode core: a client of protocol %d..%d (this core's is %d..%d): closed\n", lo, hi, YC_PROTO_MIN, YC_PROTO_VERSION);
             if (c->remote) {   /* told in a fixed form before it goes (its link does not try again) */
                 yc_msg *h = yc_msg_new(EV_HELLO);
                 h->i1 = 0;
-                h->s1 = yc_printf("{\"incompatible\":true,\"min\":%d,\"max\":%d}", YC_PROTO_MIN, YC_PROTO_VERSION);
+                h->s1 = yb_printf("{\"incompatible\":true,\"min\":%d,\"max\":%d}", YC_PROTO_MIN, YC_PROTO_VERSION);
                 send_now(c, h);
                 c->refused = true;   /* what was written goes, then the connection ends (on_shut) */
                 c->shut.data = c;
@@ -768,7 +768,7 @@ static void on_frame(void *u, yc_msg *m) {
             }
             yc_msg_free(m); close_conn(c); return;
         }
-        alone_for = alone_since ? yc_now() - alone_since : 0;   /* it worked with no window meanwhile */
+        alone_for = alone_since ? yb_now() - alone_since : 0;   /* it worked with no window meanwhile */
         alone_since = 0;
         c->id = id;
         c->pid = m->i2;
@@ -789,14 +789,14 @@ static void on_frame(void *u, yc_msg *m) {
         static bool dropped;   /* (tests: the remote client of this name closed 2 s after its first hello, once; its link,
                                 * its session still up, must come back by itself: docs/remote.md "重连") */
         const char *drop = getenv("YCODE_TEST_REMOTE_DROP");
-        if (drop && m->s2 && !strcmp(drop, m->s2) && !dropped) { dropped = true; c->drop_at = yc_now() + 2; }
+        if (drop && m->s2 && !strcmp(drop, m->s2) && !dropped) { dropped = true; c->drop_at = yb_now() + 2; }
         int scope = yc_devices_seen(device_key(c), m->s2, c->route, c->scope);
         if (!scope) {   /* told in the fixed form (its window clears what it showed of this machine, tries no more), then closed */
             fprintf(stderr, "ycode core: a revoked device (%s): closed\n", device_key(c));
             yc_msg_free(m);
             yc_msg *h = yc_msg_new(EV_HELLO);
             h->i1 = 0;
-            h->s1 = yc_strdup("{\"revoked\":true}");
+            h->s1 = yb_strdup("{\"revoked\":true}");
             if (c->mux) send_mux(c, h, true); else send_now(c, h);
             c->refused = true;
             c->shut.data = c;
@@ -840,7 +840,7 @@ static void on_connection(uv_stream_t *srv, int status) {
     if (!c) abort();
     uv_pipe_init(srv->loop, &c->pipe, 0);
     c->pipe.data = c;
-    c->last_rx = yc_now();
+    c->last_rx = yb_now();
     if (uv_accept(srv, (uv_stream_t *)&c->pipe) != 0) { uv_close((uv_handle_t *)&c->pipe, on_closed); return; }
     c->next = conns;
     conns = c;
@@ -850,10 +850,10 @@ static void on_connection(uv_stream_t *srv, int status) {
 /* The core as a process of its own: clients on the endpoint, the token they must say. The lock (os/daemon.h) is held,
  * so no other core uses the endpoint: an old socket file is a dead core's and is replaced. */
 bool yc_clients_listen(uv_loop_t *loop, const char *endpoint, const char *tok, void (*gone)(void), bool with_inproc) {
-    yc_snprintf(token, sizeof token, "%s", tok);
+    yb_snprintf(token, sizeof token, "%s", tok);
     on_gone = gone;
 #ifndef _WIN32
-    yc_fs_remove(endpoint, NULL);
+    yb_fs_remove(endpoint, NULL);
 #endif
     if (uv_pipe_init(loop, &server, 0) != 0) return false;
     if (uv_pipe_bind(&server, endpoint) != 0 || uv_listen((uv_stream_t *)&server, 16, on_connection) != 0) {
@@ -929,7 +929,7 @@ uint32_t yc_route_to(const yc_msg *m) {
 }
 
 void yc_route(yc_msg *m) {
-    if (listening && !yc_on_loop_thread()) {   /* its recipients decided here (the task's client), sent from the loop */
+    if (listening && !yb_on_loop_thread()) {   /* its recipients decided here (the task's client), sent from the loop */
         if (!m->to) {
             int aud = yc_audience(m->kind);
             uint32_t bit = yc_client_bit(yc_requester_now());

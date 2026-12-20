@@ -18,7 +18,7 @@
 
 | 做的事 | 写了几份 | 不一致、不对的地方 |
 |---|---|---|
-| 展开 `~` | 6 份：`accounts.c`、`agents.c`（12-12 收进 `yc_path_expand`）、`settings.c`、`termhost.c`、`os/env.c`、`yc_home_dir` 自己 | 原来两份直接用 `uv_os_homedir`，测试设的假 `HOME` 不生效；有的把 `~foo` 当成 `<home>foo` |
+| 展开 `~` | 6 份：`accounts.c`、`agents.c`（12-12 收进 `yb_path_expand`）、`settings.c`、`termhost.c`、`os/env.c`、`yb_home_dir` 自己 | 原来两份直接用 `uv_os_homedir`，测试设的假 `HOME` 不生效；有的把 `~foo` 当成 `<home>foo` |
 | 逐级建文件夹 | 2 份：`yc_mkdirs`（34 处调用）、`accounts.c` 的 `mkdirs` | 一个 0755、一个 0700；中间一级失败算不算失败不一样（12-12 的 bug）；`yc_mkdirs` 已存在的是文件也返回成功 |
 | 先写临时文件再改名 | `yc_write_atomic` 1 份，手写 11 份（`core.c`、`roles.c` ×2、`skillinstall.c`、`skillsoff.c`、`mcpstate.c` ×2、`mcp.c`、`attach.c`、`backup.c`、`accounts.c`） | 手写的都不 fsync；临时文件名固定 `<path>.tmp`；要 0600 的是 `fopen` 建好以后再 `chmod`，**中间有一段时间按 umask 可读**（`core.token`、`agents.json` 的 key）。手写的原因：`yc_write_atomic` 新文件固定 0644 |
 | 删目录树 | 2 份：`skillinstall.c` 的 `rmtree`、自测的 `test_rm_tree` | `rmtree` 对链接用 `remove()`，Windows 上删不掉目录联接（同一文件的 `unlink_link` 注释里写着）；只读文件（git 的对象文件）在 Windows 上 `remove()` 失败，没处理 |
@@ -49,7 +49,7 @@
 
 ### F1 放在哪
 
-- **路径的字符串函数留在 `base`**（不碰磁盘）：已有 `yc_path_fwd`、`_under`、`_same`、`_absolute`、`_resolve`、`yc_basename`，12-12 加了 `yc_path_expand`。
+- **路径的字符串函数留在 `base`**（不碰磁盘）：已有 `yb_path_fwd`、`_under`、`_same`、`_absolute`、`_resolve`、`yb_basename`，12-12 加了 `yb_path_expand`。
 - **碰磁盘的放进 `src/os/fs.h`**，实现 `os/fs.c`（大部分用 libuv，三个平台共用），Windows 特有的部分放 `os/fs_win.c`、其余平台 `os/fs_posix.c`（按“能力_平台”命名）。core 和 UI 都能用（UI 写自己的东西：备份、托盘日志）。
 - `base/util.c` 里现有的 `yc_mkdirs`、`yc_write_atomic`、`yc_rename`、`yc_rmdir_empty` 搬进 `os/fs`，旧名字在迁移期间留作转发，迁完删掉。`base` 照规则只依赖 libc，碰磁盘的本来就不该在那里。
 
@@ -57,11 +57,11 @@
 
 ```c
 /* 从外面来的路径（设置里填的、对话框选的、环境变量、agents.json）：展开 "~"、"~/"、"~\"，转成 "/"，要求是绝对路径。
- * 失败返回 NULL 并给出原因：YC_PATH_RELATIVE（相对路径、"~name"）、YC_PATH_NO_HOME、YC_PATH_EMPTY */
-char *yc_path_from_user(const char *raw, int *why);
+ * 失败返回 NULL 并给出原因：YB_PATH_RELATIVE（相对路径、"~name"）、YB_PATH_NO_HOME、YB_PATH_EMPTY */
+char *yb_path_from_user(const char *raw, int *why);
 ```
 
-所有“人填的路径”都从它进来：账号文件夹、worktree 位置的设置、运行配置的工作目录、终端的起始目录、项目的文件夹。现有的 6 份 `~` 展开删掉。agent 报的路径不走它（那是 `yc_path_under` 的事）。
+所有“人填的路径”都从它进来：账号文件夹、worktree 位置的设置、运行配置的工作目录、终端的起始目录、项目的文件夹。现有的 6 份 `~` 展开删掉。agent 报的路径不走它（那是 `yb_path_under` 的事）。
 
 ### F3 错误
 
@@ -76,16 +76,16 @@ const char *yc_fs_err_id(int err);   /* UV_EACCES → "core-fs-err-access" ...�
 ### F4 函数清单
 
 ```c
-int yc_fs_mkdirs(const char *path, int mode);          /* 只看最后一级的结果；已在的必须是文件夹，否则 UV_ENOTDIR */
-int yc_fs_write_atomic(const char *path, const void *data, size_t n, int new_mode);
+int yb_fs_mkdirs(const char *path, int mode);          /* 只看最后一级的结果；已在的必须是文件夹，否则 UV_ENOTDIR */
+int yb_fs_write_atomic(const char *path, const void *data, size_t n, int new_mode);
                                                        /* 临时文件随机名、建时就是 new_mode（已有的文件保留它的权限）、fsync、改名；链接写到它指向的文件 */
-int yc_fs_rename(const char *from, const char *to);    /* 覆盖已有的；Windows 上被占用时短暂重试（F8） */
-int yc_fs_remove(const char *path);                    /* 文件或空文件夹或链接（不跟着链接走）；Windows 上去掉只读属性、被占用时重试 */
-int yc_fs_rmtree(const char *path, int max_depth);     /* 链接只删链接本身；只读文件也删；深度上限，超过就停并返回 UV_ELOOP */
-int yc_fs_link_dir(const char *target, const char *at);/* POSIX 符号链接，Windows 目录联接（不要权限） */
-typedef enum { YC_FS_NONE, YC_FS_FILE, YC_FS_DIR, YC_FS_LINK, YC_FS_OTHER } yc_fs_kind;
-yc_fs_kind yc_fs_kind_of(const char *path, bool follow);
-char *yc_fs_read(const char *path, size_t max, size_t *len, int *err);   /* 即 yc_read_file，加上错误 */
+int yb_fs_rename(const char *from, const char *to);    /* 覆盖已有的；Windows 上被占用时短暂重试（F8） */
+int yb_fs_remove(const char *path);                    /* 文件或空文件夹或链接（不跟着链接走）；Windows 上去掉只读属性、被占用时重试 */
+int yb_fs_rmtree(const char *path, int max_depth);     /* 链接只删链接本身；只读文件也删；深度上限，超过就停并返回 UV_ELOOP */
+int yb_fs_link_dir(const char *target, const char *at);/* POSIX 符号链接，Windows 目录联接（不要权限） */
+typedef enum { YB_FS_NONE, YB_FS_FILE, YB_FS_DIR, YB_FS_LINK, YB_FS_OTHER } yb_fs_kind;
+yb_fs_kind yb_fs_kind_of(const char *path, bool follow);
+char *yb_fs_read(const char *path, size_t max, size_t *len, int *err);   /* 即 yc_read_file，加上错误 */
 ```
 
 只这些。每个函数开头的注释写清它在 Windows 上和 POSIX 上做了什么不同的事。
@@ -102,13 +102,13 @@ fsync 的代价：这些文件都很小、写得不频繁（配置、记录）�
 
 ### F7 链接
 
-`yc_fs_link_dir`：POSIX 用符号链接；Windows 用目录联接（不需要管理员或开发者模式，但目标必须是本机的绝对路径，网络盘上建不了）。删除用 `yc_fs_remove`，它认得链接。读链接（`skills.c`、`skillinstall.c` 判断“是不是我们建的”）照旧用 `uv_fs_readlink`，比较用 `yc_path_same`。
+`yb_fs_link_dir`：POSIX 用符号链接；Windows 用目录联接（不需要管理员或开发者模式，但目标必须是本机的绝对路径，网络盘上建不了）。删除用 `yb_fs_remove`，它认得链接。读链接（`skills.c`、`skillinstall.c` 判断“是不是我们建的”）照旧用 `uv_fs_readlink`，比较用 `yb_path_same`。
 
 ### F8 被占用时重试（Windows）
 
 Windows 上文件被别的进程以不共享删除的方式开着时，改名和删除报 `EBUSY` / `EPERM` / `EACCES`。agent 正在读写、杀毒软件在扫、编辑器开着都会这样，持续时间通常很短。
 
-`yc_fs_rename`、`yc_fs_remove`：在 Windows 上遇到这三种错误时，按 10、20、40、80、160 ms 退避重试，最多约 300 ms，还不行就返回错误。只在线程池里调（不会卡 loop）。POSIX 上不重试。
+`yb_fs_rename`、`yb_fs_remove`：在 Windows 上遇到这三种错误时，按 10、20、40、80、160 ms 退避重试，最多约 300 ms，还不行就返回错误。只在线程池里调（不会卡 loop）。POSIX 上不重试。
 
 ### F9 长路径（Windows）
 
@@ -133,7 +133,7 @@ Windows 上文件被别的进程以不共享删除的方式开着时，改名和
 | 步 | 内容 | 做到什么算完 |
 |---|---|---|
 | 0 | 在 102windev 上验证“没验证的”每一条，写一个最小程序 | 每条有结论，写回本文 |
-| 1 | `os/fs.h`、`fs.c`、`fs_win.c`、`fs_posix.c`；`yc_path_from_user`、`yc_fs_name_ok`；`core-fs-err-*` 文案；单元测试 | `ycode_unit` 在 Mac 和 102windev 都过，Windows 的情况都有用例（见下） |
+| 1 | `os/fs.h`、`fs.c`、`fs_win.c`、`fs_posix.c`；`yb_path_from_user`、`yc_fs_name_ok`；`core-fs-err-*` 文案；单元测试 | `ycode_unit` 在 Mac 和 102windev 都过，Windows 的情况都有用例（见下） |
 | 2 | 迁移写了好几份的：`~` 展开 6 处、建文件夹 2 份 + 34 处调用、原子写 11 处、删目录树、链接 4 处 | 相关自测在 Mac 和 102windev 通过；`base/util.c` 的旧函数删掉 |
 | 3 | 报错带原因：用到 F3 的地方（账号、bot 文件夹、新建文件、worktree 位置、技能安装） | 自测里断言至少一种原因的文字 |
 | 4 | F11 的规则，剩下的写类调用迁完（`remove()` 那 50 处里该迁的） | `check-deps.sh` 通过；全量 `tests/run.sh` 在 Mac 通过，102windev 跑一次全量 |
@@ -149,7 +149,7 @@ Windows 上文件被别的进程以不共享删除的方式开着时，改名和
 
 `tests/unit/test_fs.c` 在两边都跑，量到的打在日志里：
 
-- **libuv 的 `uv_fs_lstat` 把目录联接报成 `S_IFLNK`**（Windows 上 `0120000`），删树不会钻进联接。为保险，`yc_fs_kind_of` 在 Windows 上对报成文件夹、但能 `readlink` 的也当链接。
+- **libuv 的 `uv_fs_lstat` 把目录联接报成 `S_IFLNK`**（Windows 上 `0120000`），删树不会钻进联接。为保险，`yb_fs_kind_of` 在 Windows 上对报成文件夹、但能 `readlink` 的也当链接。
 - **`uv_fs_unlink` 能删目录联接，也能删只读文件**（先去掉只读属性），C 库的 `remove()` 两样都不行。
 - **`C:` 的 mkdir** 不成功也不报“已存在”；只看最后一级的做法在 `C:\…`、`C:/…` 两种写法下都建得成。
 - **被别的程序开着、不共享删除的文件**：改名和删除报 `EBUSY`；按 10–160 ms 退避重试，持有 80 ms 的能改名成功，一直持有的约 360 ms 后放弃。
@@ -161,7 +161,7 @@ Windows 上文件被别的进程以不共享删除的方式开着时，改名和
 | 问题 | 定的 |
 |---|---|
 | 碰磁盘的函数放哪 | `os/fs`，`base` 里的旧函数迁走（`yc_read_file`、`yc_file_exists`、`yc_mkdirs`、`yc_rename`、`yc_write_atomic`、`yc_rmdir_empty` 已删） |
-| 错误怎么表示 | libuv 的负数错误码 + `yc_fs_err_text` 换文案 |
+| 错误怎么表示 | libuv 的负数错误码 + `yb_fs_err_text` 换文案 |
 | fsync | 原子写一律 fsync |
 | 被占用重试 | 只在 Windows、只对改名和删除、约 300 ms |
 | 长路径 | 清单加 `longPathAware`，不改注册表，太长时说明 |
@@ -172,9 +172,9 @@ Windows 上文件被别的进程以不共享删除的方式开着时，改名和
 
 - **返回 bool，错误经可选的 `int *err` 带回**，不是直接返回错误码。几十处调用原来都是 `if (!yc_mkdirs(x))` 这种写法，返回值的真假一旦反过来很容易漏改；现在“真 = 做成了”不变，要原因的地方传 `&err`。
 - **没有 `fs_win.c` / `fs_posix.c`**：验证下来 libuv 在 Windows 上已经处理了联接和只读，剩下的只有重试和长路径两处，用 `#ifdef _WIN32` 写在 `fs.c` 里。
-- **多了三个函数**：`yc_fs_mkdir`（一级、不覆盖已有的：新建文件夹）、`yc_fs_write_atomic_parts`（几段拼起来写，编辑器的备份是“头 + 正文”，不为它把正文复制一遍）、`yc_fs_write_file`（交给别的程序读、用完就删的临时输入：格式化器的输入、git 的 stdin，不 fsync、不改名）。
+- **多了三个函数**：`yb_fs_mkdir`（一级、不覆盖已有的：新建文件夹）、`yb_fs_write_atomic_parts`（几段拼起来写，编辑器的备份是“头 + 正文”，不为它把正文复制一遍）、`yb_fs_write_file`（交给别的程序读、用完就删的临时输入：格式化器的输入、git 的 stdin，不 fsync、不改名）。
 - **私有文件一律私有**：`new_mode` 是 0600 时，已有的文件也去掉组和其他人的权限位（`agents.json` 原来若是 0644，下次写就收紧）。
-- **原因的文案能嵌在另一条里**：`yc_fs_err_text` 返回 `YC_T_REF`（`\x0e`）+ 文案 id，UI 的 `yc_tr_core` 把参数里这样的 id 也翻译（“无法创建文件夹 X：没有权限”）。
+- **原因的文案能嵌在另一条里**：`yb_fs_err_text` 返回 `YB_T_REF`（`\x0e`）+ 文案 id，UI 的 `yc_tr_core` 把参数里这样的 id 也翻译（“无法创建文件夹 X：没有权限”）。
 - **启动时清理**：core 启动后在 IO 车道上扫数据目录和它下面 ycode 自己写的几个文件夹（`run`、`mcp`、`backups`、`attachments`、`roles`、`themes`、`syntaxes`、`update`），删掉一分钟以前留下的 `*.ycode-xxxxxxxx`。项目里的不扫。
 - **路径入口**用在：账号文件夹、worktree 位置的设置、添加和移动项目（原来相对路径会当成 core 的工作目录下的）。终端的 shell 设置只展开 `~`（它也可以是 PATH 上的名字）。
 - **名字检查**用在：文件树里的新建文件 / 文件夹（每一级）和改名（新的最后一级）。bot 和 worktree 的文件夹名是 ycode 按规则生成的，没再查。

@@ -39,7 +39,7 @@ typedef struct yc_auto {
     int auto_mode;          /* J51: -1 its bot's auto mode, 0 off, 1 on */
     char *agent, *model, *effort;   /* P5b: its own (a new thread each time only; the main conversation keeps its own), NULL the bot's */
     bool enabled, checking;
-    yc_cron cron;
+    yb_cron cron;
     struct yc_auto *next;
 } yc_auto;
 
@@ -86,7 +86,7 @@ void yc_autos_approved(const yc_thread *t) { int i = chain_index(t, NULL); if (i
 static void chain_add(yc_thread *t, int64_t bot, int64_t run, bool auto_on, int turns) {
     if (nchains == YC_CHAINS) return;
     for (int i = 0; i < nchains; i++) if (chains[i].thread == t->id) { chains[i] = chains[--nchains]; break; }   /* (its last one: this goes on) */
-    chains[nchains++] = (run_chain){ t->id, bot, run, auto_on, false, yc_now(), turns, yc_spent_with_kids(t), 0 };
+    chains[nchains++] = (run_chain){ t->id, bot, run, auto_on, false, yb_now(), turns, yc_spent_with_kids(t), 0 };
 }
 
 /* J51: t began a turn (core.c, as it counts it): one more for its chain */
@@ -97,7 +97,7 @@ void yc_autos_turn_began(const yc_thread *t) {
 static void chain_end(int i) {
     if (chains[i].approved > 0) {
         char n[16];
-        yc_snprintf(n, sizeof n, "%d", chains[i].approved);
+        yb_snprintf(n, sizeof n, "%d", chains[i].approved);
         char *note = yc_t("core-run-approved", n, NULL);
         yc_store_run_note(chains[i].run, note);
         free(note);
@@ -123,7 +123,7 @@ static void chain_check(int i, bool waking) {
         double limit_secs = secs_env && atof(secs_env) > 0 ? atof(secs_env) : minutes * 60.0;
         int used_turns = chains[i].turns;
         int64_t used_tokens = yc_spent_with_kids(t) - chains[i].tokens0;
-        const char *what = waking && turns > 0 && used_turns >= turns ? "turns" : yc_now() - chains[i].started >= limit_secs ? "time"
+        const char *what = waking && turns > 0 && used_turns >= turns ? "turns" : yb_now() - chains[i].started >= limit_secs ? "time"
                          : tokens_k > 0 && used_tokens >= (int64_t)tokens_k * 1000 ? "tokens" : NULL;
         if (what) {
             chains[i].capped = true;
@@ -155,9 +155,9 @@ static void chains_tick(void) {
 }
 static struct { int64_t bot; int64_t at[YC_AUTO_PER_HOUR]; int n; } hours[64];   /* each bot's latest run starts */
 
-static void local(int64_t t, struct tm *out) { yc_localtime(t, out); }
+static void local(int64_t t, struct tm *out) { yb_localtime(t, out); }
 static int64_t from_local(struct tm *tm) { return (int64_t)mktime(tm); }
-static const yc_cron_clock CLOCK = { local, from_local };
+static const yb_cron_clock CLOCK = { local, from_local };
 
 int64_t yc_bot_now(void) {   /* YCODE_NOW_OFFSET (seconds): the self tests' clock moved on */
     static int64_t offset = -1;
@@ -201,10 +201,10 @@ static void on_row(void *u, const yc_auto_row *r) {
     yc_auto *a = calloc(1, sizeof *a);
     if (!a) abort();
     a->id = r->id; a->bot = r->bot; a->next_at = r->next_at;
-    a->name = yc_strdup(r->name); a->prompt = yc_strdup(r->prompt); a->schedule = yc_strdup(r->schedule); a->precheck = yc_strdup(r->precheck);
+    a->name = yb_strdup(r->name); a->prompt = yb_strdup(r->prompt); a->schedule = yb_strdup(r->schedule); a->precheck = yb_strdup(r->precheck);
     a->grace_min = r->grace_min; a->enabled = r->enabled; a->runs_in = r->runs_in; a->auto_mode = r->auto_mode < 0 ? -1 : r->auto_mode ? 1 : 0;
-    a->agent = yc_strdup(r->agent); a->model = yc_strdup(r->model); a->effort = yc_strdup(r->effort);
-    if (!a->schedule || !yc_cron_parse(a->schedule, strlen(a->schedule), &a->cron)) a->enabled = false;
+    a->agent = yb_strdup(r->agent); a->model = yb_strdup(r->model); a->effort = yb_strdup(r->effort);
+    if (!a->schedule || !yb_cron_parse(a->schedule, strlen(a->schedule), &a->cron)) a->enabled = false;
     a->next = autos;
     autos = a;
 }
@@ -306,8 +306,8 @@ static void start(yc_auto *a, int64_t due) {
     local(due, &tm);
     strftime(when, sizeof when, "%Y-%m-%dT%H:%M%z", &tm);
     char late[64] = "";
-    if (now - due >= 120) yc_snprintf(late, sizeof late, " · caught up, %lld min late", (long long)((now - due) / 60));
-    char *text = yc_printf("[ycode event: schedule · %s · %s%s]\n\n%s", a->name, when, late, a->prompt);
+    if (now - due >= 120) yb_snprintf(late, sizeof late, " · caught up, %lld min late", (long long)((now - due) / 60));
+    char *text = yb_printf("[ycode event: schedule · %s · %s%s]\n\n%s", a->name, when, late, a->prompt);
     yc_thread *t = a->runs_in == 1 ? yc_bot_home_thread(a->bot) : NULL;
     int turn_before = t ? t->turn : 0;   /* J51: the run's message begins a turn now (or later, queued: counted when it does) */
     if (t) yc_bot_send(t, text, YC_FROM_AUTO);   /* its main conversation: in it, queued while it works */
@@ -331,11 +331,11 @@ typedef struct { int64_t id, due; char *dir, *cmd; int rc; char out[256]; } chec
 
 static void check_work(void *u) {
     check_job *j = u;
-    const char *sh = yc_env_get("SHELL");
+    const char *sh = yb_env_get("SHELL");
     char *argv[] = { (char *)(sh && *sh ? sh : "/bin/sh"), "-c", j->cmd, NULL };
     char *out = NULL;
-    j->rc = yc_run(j->dir, argv, NULL, &out, 4096);
-    yc_snprintf(j->out, sizeof j->out, "%s", out ? out : "");
+    j->rc = yb_run(j->dir, argv, NULL, &out, 4096);
+    yb_snprintf(j->out, sizeof j->out, "%s", out ? out : "");
     free(out);
 }
 
@@ -347,7 +347,7 @@ static void check_after(void *u, bool ran) {
         if (ran && j->rc == 0) start(a, j->due);
         else {
             char note[300];
-            yc_snprintf(note, sizeof note, "exit %d%s%.200s", ran ? j->rc : -1, j->out[0] ? ": " : "", j->out);
+            yb_snprintf(note, sizeof note, "exit %d%s%.200s", ran ? j->rc : -1, j->out[0] ? ": " : "", j->out);
             yc_store_run_add(a->id, a->bot, 0, j->due, YC_BOTRUN_SKIPPED, note);
             changed(a->bot);
         }
@@ -364,10 +364,10 @@ static void fire(yc_auto *a, int64_t due) {
     j->id = a->id;
     j->due = due;
     j->dir = yc_bot_folder(a->bot);
-    j->cmd = yc_strdup(a->precheck);
+    j->cmd = yb_strdup(a->precheck);
     a->checking = true;
-    char *key = yc_printf("bot:%lld", (long long)a->bot);
-    yc_sched(&(yc_task_opts){ .lane = YC_LANE_IO, .prio = YC_PRIO_BACKGROUND, .flags = YC_TASK_KEEP, .tag = key, .seconds = YC_AUTO_CHECK_SECONDS },
+    char *key = yb_printf("bot:%lld", (long long)a->bot);
+    yb_sched(&(yb_task_opts){ .lane = YC_LANE_IO, .prio = YC_PRIO_BACKGROUND, .flags = YB_TASK_KEEP, .tag = key, .seconds = YC_AUTO_CHECK_SECONDS },
              check_work, check_after, j);
     free(key);
 }
@@ -434,13 +434,13 @@ void yc_auto_set(int64_t id, const char *json) {
     int64_t bot = yyjson_get_sint(yyjson_obj_get(o, "bot"));
     yyjson_val *g = yyjson_obj_get(o, "grace"), *en = yyjson_obj_get(o, "enabled"), *tn = yyjson_obj_get(o, "test_next_in"), *ri = yyjson_obj_get(o, "runs_in");
     yc_auto *a = id ? auto_get(id) : NULL;
-    yc_cron c;
+    yb_cron c;
     int n = 0;
     for (yc_auto *x = autos; x; x = x->next) n++;
     const char *bad = (id && !a) ? "core-auto-gone" : (!id && n >= YC_AUTO_MAX) ? "core-auto-too-many"
                     : !name || !*name || strlen(name) > 80 || strchr(name, '\n') ? "core-auto-bad-name"
                     : !prompt || !*prompt || strlen(prompt) > YC_AUTO_PROMPT_MAX ? "core-auto-bad-prompt"
-                    : !schedule || !yc_cron_parse(schedule, strlen(schedule), &c) ? "core-auto-bad-schedule"
+                    : !schedule || !yb_cron_parse(schedule, strlen(schedule), &c) ? "core-auto-bad-schedule"
                     : precheck && strlen(precheck) > 1024 ? "core-auto-bad-check"
                     : !id && yc_bot_project(bot) <= 0 ? "core-auto-gone" : NULL;
     if (bad) { char *why = yc_t(bad, NULL, NULL); yc_toast(why, 2); free(why); yyjson_doc_free(d); return; }
@@ -455,10 +455,10 @@ void yc_auto_set(int64_t id, const char *json) {
         autos = a;
     }
     bool when_changed = fresh || !a->schedule || strcmp(a->schedule, schedule);
-    yc_replace(&a->name, name);
-    yc_replace(&a->prompt, prompt);
-    yc_replace(&a->schedule, schedule);
-    yc_replace(&a->precheck, precheck && *precheck ? precheck : NULL);
+    yb_replace(&a->name, name);
+    yb_replace(&a->prompt, prompt);
+    yb_replace(&a->schedule, schedule);
+    yb_replace(&a->precheck, precheck && *precheck ? precheck : NULL);
     a->cron = c;
     if (yyjson_is_int(g)) { int64_t v = yyjson_get_sint(g); a->grace_min = v < 0 ? 0 : v > 10080 ? 10080 : (int)v; }
     if (yyjson_is_int(ri)) a->runs_in = yyjson_get_sint(ri) == 1 ? 1 : 0;
@@ -473,10 +473,10 @@ void yc_auto_set(int64_t id, const char *json) {
         if (!yyjson_is_str(v)) continue;
         const char *s = yyjson_get_str(v);
         bool ok = *s && strlen(s) <= own[k].most && !strchr(s, '\n') && (k || yc_agent_find(s));
-        yc_replace(own[k].to, ok ? s : NULL);
+        yb_replace(own[k].to, ok ? s : NULL);
     }
-    if (!a->agent) { yc_replace(&a->model, NULL); yc_replace(&a->effort, NULL); }   /* (a model is an agent's: with none, the bot's) */
-    if (when_changed) a->next_at = yc_cron_next(&a->cron, yc_bot_now(), &CLOCK);   /* from now: what was due before is not caught up */
+    if (!a->agent) { yb_replace(&a->model, NULL); yb_replace(&a->effort, NULL); }   /* (a model is an agent's: with none, the bot's) */
+    if (when_changed) a->next_at = yb_cron_next(&a->cron, yc_bot_now(), &CLOCK);   /* from now: what was due before is not caught up */
     if (tn && yyjson_is_int(tn) && getenv("YCODE_SELFTEST")) a->next_at = yc_bot_now() + yyjson_get_sint(tn);   /* self tests: due when they say */
     save(a);
     changed(a->bot);
@@ -505,6 +505,6 @@ void yc_auto_run_now(int64_t id) {   /* CMD_AUTOMATION_RUN: now, whatever its sc
 char *yc_res_bot(const char *root, yc_rkey key, const char *extra, size_t *n, char **err) {
     (void)root; (void)extra;
     char *json = yc_store_bot_json(key.id, n);
-    if (!json) { *err = yc_strdup(YC_T("core-load-failed")); return NULL; }
+    if (!json) { *err = yb_strdup(YC_T("core-load-failed")); return NULL; }
     return json;
 }

@@ -20,8 +20,8 @@ static char *part(const uint8_t *d, size_t n, size_t *at, size_t *len) {
     return p;
 }
 
-static bool equals(const yc_text *t, const char *s) {
-    char *d = yc_text_dup(t, 0, yc_text_len(t));
+static bool equals(const yb_text *t, const char *s) {
+    char *d = yb_text_dup(t, 0, yb_text_len(t));
     bool ok = strlen(d) == strlen(s) && !strcmp(d, s);
     free(d);
     return ok;
@@ -30,25 +30,25 @@ static bool equals(const yc_text *t, const char *s) {
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     size_t at = 0, nb, nt, nm;
     char *base = part(data, size, &at, &nb), *theirs = part(data, size, &at, &nt), *mine = part(data, size, &at, &nm);
-    yc_text *t = yc_text_new(base, nb, false);
-    yc_history *h = yc_history_new();
+    yb_text *t = yb_text_new(base, nb, false);
+    yb_history *h = yb_history_new();
     size_t anchor = nb / 2, caret = nb, a, b;
     yc_sync_apply(t, h, theirs, nt, -1, 1, &anchor, &caret, &a, &b);
     if (!equals(t, theirs) || anchor > nt || caret > nt) abort();
     size_t ua, uc;
     long long o;
-    if (yc_history_can_undo(h)) { yc_history_undo(h, t, &ua, &uc, &o); if (!equals(t, base)) abort(); }
-    yc_history_free(h);
-    yc_text_free(t);
+    if (yb_history_can_undo(h)) { yb_history_undo(h, t, &ua, &uc, &o); if (!equals(t, base)) abort(); }
+    yb_history_free(h);
+    yb_text_free(t);
 
-    t = yc_text_new(mine, nm, false);
-    h = yc_history_new();
+    t = yb_text_new(mine, nm, false);
+    h = yb_history_new();
     anchor = caret = nm;
     int r = yc_sync_merge(t, h, base, nb, theirs, nt, -1, 2, &anchor, &caret);
     if (r <= 0 && !equals(t, mine)) abort();
-    if (anchor > yc_text_len(t) || caret > yc_text_len(t)) abort();
-    yc_history_free(h);
-    yc_text_free(t);
+    if (anchor > yb_text_len(t) || caret > yb_text_len(t)) abort();
+    yb_history_free(h);
+    yb_text_free(t);
     free(base);
     free(theirs);
     free(mine);

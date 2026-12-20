@@ -12,7 +12,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     size_t n = 0;
     const char *why = NULL;
     size_t limit = (size_t)1 << 20;
-    if (yc_unxz(in, size, limit, &out, &n, &why)) {
+    if (yb_unxz(in, size, limit, &out, &n, &why)) {
         if (why || !out || n > limit || out[n]) abort();
     } else if (!why || out) abort();
     free(out);

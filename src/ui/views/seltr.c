@@ -35,8 +35,8 @@ static struct {
 
 static void ask(void) {
     yc_msg *m = yc_msg_new(CMD_TRANSLATE_TEXT);
-    m->s1 = yc_strdup(S.lang);
-    m->s2 = yc_strndup(S.text, S.n);
+    m->s1 = yb_strdup(S.lang);
+    m->s2 = yb_strndup(S.text, S.n);
     m->i1 = YC_TRANSLATE_START;
     m->i2 = S.cut;
     yc_core_send(m);
@@ -48,8 +48,8 @@ static void close_now(void) {
     /* a running one ended (the core keeps a done one: the cache); its path names which */
     if (S.asked) {
         yc_msg *m = yc_msg_new(CMD_TRANSLATE_TEXT);
-        m->s1 = yc_strdup(S.lang);
-        m->s3 = yc_strdup(S.path);
+        m->s1 = yb_strdup(S.lang);
+        m->s3 = yb_strdup(S.path);
         m->i1 = YC_TRANSLATE_STOP;
         yc_core_send(m);
         S.asked = false;
@@ -70,7 +70,7 @@ static void url_host(const char *url, char *out, size_t cap) {
     const char *h = url ? strstr(url, "://") : NULL;
     h = h ? h + 3 : url ? url : "";
     size_t n = *h == '[' ? strcspn(h, "]") + (strchr(h, ']') ? 1 : 0) : strcspn(h, "/:?#");
-    yc_snprintf(out, cap, "%.*s", (int)(n < cap ? n : cap - 1), h);
+    yb_snprintf(out, cap, "%.*s", (int)(n < cap ? n : cap - 1), h);
 }
 
 /* "Sent to MiniMax (api.minimaxi.com)" / "Sent to Claude": where the text went (SL6, api-client.md AP10) */
@@ -89,10 +89,10 @@ void ui_seltr_open(cui_ctx *ui, const char *text, size_t n, cui_rect anchor) {
     if (!text || !n) return;
     close_now();
     S.cut = n > YC_SELTR_IN;
-    if (S.cut) n = yc_utf8_cut(text, n, YC_SELTR_IN);
-    S.text = yc_strndup(text, n);
+    if (S.cut) n = yb_utf8_cut(text, n, YC_SELTR_IN);
+    S.text = yb_strndup(text, n);
     S.n = n;
-    yc_snprintf(S.lang, sizeof S.lang, "%s", ui_translate_lang());
+    yb_snprintf(S.lang, sizeof S.lang, "%s", ui_translate_lang());
     yc_seltr_path(S.path, sizeof S.path, S.lang, S.text, S.n);
     S.anchor = anchor.w > 0 || anchor.h > 0 ? anchor : (cui_rect){ anchor.x, anchor.y, 1, 1 };
     S.open = true;
@@ -111,7 +111,7 @@ static void confirm_body(cui_ctx *ui) {
     const ui_agent *d = direct_of(spec);
     char host[96] = "";
     if (d) url_host(d->url, host, sizeof host);
-    yc_snprintf(where, sizeof where, "%s", d && d->name ? d->name : spec);
+    yb_snprintf(where, sizeof where, "%s", d && d->name ? d->name : spec);
     TRF(line, sizeof line, seltr_confirm, TS("name", where), TS("host", host));
     kit_text(ui, line, .fill = true);
     cui_row(ui, .width = CUI_FILL, .gap = 8, .justify = CUI_JUSTIFY_END) {
@@ -135,7 +135,7 @@ static void body(cui_ctx *ui) {
     cui_row(ui, .width = CUI_FILL, .align = CUI_ALIGN_CENTER, .gap = 6) {
         if (have && d.model && *d.model) {
             char both[320];
-            yc_snprintf(both, sizeof both, "%s · %s", head, d.model);
+            yb_snprintf(both, sizeof both, "%s · %s", head, d.model);
             kit_text(ui, both, .small = true, .tone = KIT_TONE_DIM, .fill = true, .nowrap = true);
         } else kit_text(ui, head, .small = true, .tone = KIT_TONE_DIM, .fill = true, .nowrap = true);
         if (have && d.state == UI_TRS_DONE && d.text && kit_copy_button(ui, "seltr-copy", d.text)) kit_toast(ui, TR(common_copied), 1);

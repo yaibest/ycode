@@ -74,7 +74,7 @@ static void follow(void) {
     else if (tab_moved) { M.panel_open = true; M.panel_term = false; }
     last_view = M.sidebar_view;
     last_tab = a && a->kind != TAB_THREAD ? a : NULL;
-    yc_replace(&last_path, last_tab ? last_tab->path : NULL);
+    yb_replace(&last_path, last_tab ? last_tab->path : NULL);
 }
 
 /* ---- the sidebar: the threads ---- */
@@ -152,9 +152,9 @@ static void launcher(cui_ctx *ui) {
             cui_row(ui, .width = CUI_FILL, .gap = 10) {
                 for (int i = 0; i < 4; i++) {
                     char id[16];
-                    yc_snprintf(id, sizeof id, "tile-%d", i);
+                    yb_snprintf(id, sizeof id, "tile-%d", i);
                     tile_paint tp = { tiles[i].icon, kit_hovering(ui, id), "" };
-                    yc_snprintf(tp.label, sizeof tp.label, "%s", yc_tr(tiles[i].label));
+                    yb_snprintf(tp.label, sizeof tp.label, "%s", yc_tr(tiles[i].label));
                     if (!kit_painted(ui, id, CUI_FILL, CUI_PX(72), paint_tile, &tp, sizeof tp).clicked) continue;
                     if (i == 0) ui_panel_show_view(VIEW_FILES);
                     else if (i == 1) { ui_panel_show_view(VIEW_SEARCH); ui_search_focus(); }

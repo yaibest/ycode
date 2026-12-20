@@ -39,7 +39,7 @@ static char *strings_json(yyjson_val *v, bool object, const char **why) {
     }
     char *s = yyjson_val_write(v, 0, NULL);
     if (!s) abort();
-    char *out = yc_strdup(s);
+    char *out = yb_strdup(s);
     free(s);
     return out;
 }
@@ -64,7 +64,7 @@ const char *ycc_cmd_parse(const char *json, size_t n, ycc_op *out) {
             m = msg(CMD_PROMPT);
             m->thread = t;
             m->i1 = yyjson_get_bool(yyjson_obj_get(o, "steer")) ? 1 : 0;   /* into the turn running (the drivers that can) */
-            m->s1 = yc_strdup(text);
+            m->s1 = yb_strdup(text);
             m->s2 = strings_json(yyjson_obj_get(o, "files"), false, &why);
         }
     } else if (!strcmp(op, "new_thread")) {
@@ -73,9 +73,9 @@ const char *ycc_cmd_parse(const char *json, size_t n, ycc_op *out) {
         else {
             m = msg(CMD_NEW_THREAD);
             m->project = p;
-            m->s1 = yc_strdup(agent);
+            m->s1 = yb_strdup(agent);
             m->i1 = yyjson_get_bool(yyjson_obj_get(o, "worktree")) ? 1 : 0;
-            m->s2 = yc_strdup(str(o, "text"));
+            m->s2 = yb_strdup(str(o, "text"));
             m->s3 = strings_json(yyjson_obj_get(o, "files"), false, &why);
             m->s4 = strings_json(yyjson_obj_get(o, "options"), true, &why);
         }
@@ -85,12 +85,12 @@ const char *ycc_cmd_parse(const char *json, size_t n, ycc_op *out) {
     } else if (!strcmp(op, "permission")) {
         yyjson_val *opt = yyjson_obj_get(o, "option");
         if (!id(o, "thread", &t) || !num(o, "seq", &v) || v <= 0 || v > 0x7fffffff || (opt && !yyjson_is_null(opt) && !str(o, "option"))) why = "ycc-cmd-field";
-        else { m = msg(CMD_PERMISSION); m->thread = t; m->seq = (int)v; m->s1 = yc_strdup(str(o, "option")); }
+        else { m = msg(CMD_PERMISSION); m->thread = t; m->seq = (int)v; m->s1 = yb_strdup(str(o, "option")); }
     } else if (!strcmp(op, "translate")) {   /* a reply translated (or its translation stopped) into a language */
         const char *lang = str(o, "lang");
         if (!id(o, "thread", &t) || !num(o, "seq", &v) || v <= 0 || v > 0x7fffffff || !lang || !*lang || strlen(lang) > 32) why = "ycc-cmd-field";
         else {
-            m = msg(CMD_TRANSLATE); m->thread = t; m->seq = (int)v; m->s1 = yc_strdup(lang);
+            m = msg(CMD_TRANSLATE); m->thread = t; m->seq = (int)v; m->s1 = yb_strdup(lang);
             m->i1 = yyjson_get_bool(yyjson_obj_get(o, "stop")) ? YC_TRANSLATE_STOP : YC_TRANSLATE_START;
         }
     } else if (!strcmp(op, "send_retry") || !strcmp(op, "send_original")) {   /* a message whose translation before sending failed */
@@ -105,21 +105,21 @@ const char *ycc_cmd_parse(const char *json, size_t n, ycc_op *out) {
         if (!k || !*k || strlen(k) > 128 || !val) why = "ycc-cmd-field";
         else {
             static int count;
-            m = msg(CMD_SETTINGS_SET); m->s1 = yc_strdup(k); m->seq = ++count;
+            m = msg(CMD_SETTINGS_SET); m->s1 = yb_strdup(k); m->seq = ++count;
             m->s2 = yyjson_is_null(val) ? NULL : yyjson_val_write(val, 0, NULL);
         }
     } else if (!strcmp(op, "bg_stop")) {   /* a background task stopped by its agent (one marked stoppable) */
         const char *task = str(o, "id");
         if (!id(o, "thread", &t) || !task || !*task || strlen(task) >= YC_BG_ID) why = "ycc-cmd-field";
-        else { m = msg(CMD_BG_STOP); m->thread = t; m->s1 = yc_strdup(task); }
+        else { m = msg(CMD_BG_STOP); m->thread = t; m->s1 = yb_strdup(task); }
     } else if (!strcmp(op, "set_agent")) {
         const char *agent = str(o, "agent");
         if (!id(o, "thread", &t) || !agent || !*agent) why = "ycc-cmd-field";
-        else { m = msg(CMD_SET_AGENT); m->thread = t; m->s1 = yc_strdup(agent); m->s2 = yc_strdup(str(o, "model")); }
+        else { m = msg(CMD_SET_AGENT); m->thread = t; m->s1 = yb_strdup(agent); m->s2 = yb_strdup(str(o, "model")); }
     } else if (!strcmp(op, "set_config")) {
         const char *cid = str(o, "id"), *val = str(o, "value");
         if (!id(o, "thread", &t) || !cid || !val) why = "ycc-cmd-field";
-        else { m = msg(CMD_SET_CONFIG); m->thread = t; m->s1 = yc_strdup(cid); m->s2 = yc_strdup(val); }
+        else { m = msg(CMD_SET_CONFIG); m->thread = t; m->s1 = yb_strdup(cid); m->s2 = yb_strdup(val); }
     } else if (!strcmp(op, "mark")) {
         const char *what = str(o, "what");
         int w = !what ? -1 : !strcmp(what, "pin") ? YC_MARK_PIN : !strcmp(what, "archive") ? YC_MARK_ARCHIVE : !strcmp(what, "snooze") ? YC_MARK_SNOOZE : -1;
@@ -129,7 +129,7 @@ const char *ycc_cmd_parse(const char *json, size_t n, ycc_op *out) {
         if (!id(o, "thread", &t) || !num(o, "turn", &v) || v < 0 || v > 0x7fffffff) why = "ycc-cmd-field";
         else { m = msg(CMD_THREAD_SEEN); m->thread = t; m->i1 = (int)v; }
     } else if (!strcmp(op, "quota_refresh")) {   /* {agent}: its quota asked now; none: every one (CMD_QUOTA) */
-        m = msg(CMD_QUOTA); m->s1 = yc_strdup(str(o, "agent") ? str(o, "agent") : "");
+        m = msg(CMD_QUOTA); m->s1 = yb_strdup(str(o, "agent") ? str(o, "agent") : "");
     } else if (!strcmp(op, "worktree")) {   /* its worktree: {thread, do: retry, in_project, recreate, apply, update, merge_abort,
                                                setup_again, setup_skip; all (apply: its uncommitted changes too)} */
         static const char *const dos[] = { "", "retry", "in_project", "recreate", "apply", "update", "merge_abort", "setup_again", "setup_skip" };
@@ -152,8 +152,8 @@ const char *ycc_cmd_parse(const char *json, size_t n, ycc_op *out) {
         if (!id(o, "root", &t) || !path || !*path || !yyjson_is_str(tv) || tn > YCC_EDIT_BYTES
             || memchr(yyjson_get_str(tv), 0, tn)) why = "ycc-cmd-field";   /* (a message's string: no NUL in it) */
         else {
-            m = msg(CMD_SAVE_FILE); m->thread = t; m->s1 = yc_strdup(path);
-            m->s2 = yc_strndup(yyjson_get_str(tv), tn); m->i1 = (int)tn;
+            m = msg(CMD_SAVE_FILE); m->thread = t; m->s1 = yb_strdup(path);
+            m->s2 = yb_strndup(yyjson_get_str(tv), tn); m->i1 = (int)tn;
         }
     } else if (!strcmp(op, "revert")) {   /* back to just after a turn: {thread, turn, keep (the files stay), fresh (a new session)} */
         if (!id(o, "thread", &t) || !num(o, "turn", &v) || v < 0 || v > 0x7fffffff) why = "ycc-cmd-field";
@@ -167,33 +167,33 @@ const char *ycc_cmd_parse(const char *json, size_t n, ycc_op *out) {
     } else if (!strcmp(op, "rename_thread")) {
         const char *title = str(o, "title");
         if (!id(o, "thread", &t) || !title) why = "ycc-cmd-field";
-        else { m = msg(CMD_RENAME_THREAD); m->thread = t; m->s1 = yc_strdup(title); }
+        else { m = msg(CMD_RENAME_THREAD); m->thread = t; m->s1 = yb_strdup(title); }
     } else if (!strcmp(op, "add_project")) {
         const char *path = str(o, "path");
         if (!path || !*path) why = "ycc-cmd-field";
-        else { m = msg(CMD_ADD_PROJECT); m->s1 = yc_strdup(path); }
+        else { m = msg(CMD_ADD_PROJECT); m->s1 = yb_strdup(path); }
     } else if (!strcmp(op, "queue")) {
         const char *action = str(o, "action");
         int a = !action ? -1 : !strcmp(action, "remove") ? YC_QUEUE_REMOVE : !strcmp(action, "edit") ? YC_QUEUE_EDIT
               : !strcmp(action, "send_now") ? YC_QUEUE_SEND_NOW : !strcmp(action, "resume") ? YC_QUEUE_RESUME : -1;
         long long qid = 0;
         if (!id(o, "thread", &t) || a < 0 || (a != YC_QUEUE_RESUME && (!num(o, "id", &qid) || qid <= 0 || qid > 0x7fffffff)) || (a == YC_QUEUE_EDIT && !str(o, "text"))) why = "ycc-cmd-field";
-        else { m = msg(CMD_QUEUE); m->thread = t; m->i1 = a; m->seq = (int)qid; m->s1 = yc_strdup(str(o, "text")); }
+        else { m = msg(CMD_QUEUE); m->thread = t; m->i1 = a; m->seq = (int)qid; m->s1 = yb_strdup(str(o, "text")); }
     } else if (!strcmp(op, "pair")) {
         const char *link = str(o, "link");
         if (!link) why = "ycc-cmd-field";
-        else { out->kind = YCC_OP_PAIR; out->a = yc_strdup(link); out->b = yc_strdup(str(o, "name")); out->c = yc_strdup(str(o, "config")); }
+        else { out->kind = YCC_OP_PAIR; out->a = yb_strdup(link); out->b = yb_strdup(str(o, "name")); out->c = yb_strdup(str(o, "config")); }
     } else if (!strcmp(op, "platform_add")) {
         const char *config = str(o, "config");
         if (!config) why = "ycc-cmd-field";
-        else { out->kind = YCC_OP_PLATFORM_ADD; out->a = yc_strdup(config); }
+        else { out->kind = YCC_OP_PLATFORM_ADD; out->a = yb_strdup(config); }
     } else if (!strcmp(op, "env_add_direct")) {
         const char *host = str(o, "host"), *key = str(o, "key");
         if (!host || !*host || strlen(host) > 255 || strpbrk(host, " \t\r\n") || !key || strlen(key) != 64 || !num(o, "port", &v) || v <= 0 || v > 65535) why = "ycc-cmd-field";
         else {
             out->kind = YCC_OP_ENV_ADD;
-            out->a = yc_printf("direct:%s:%lld:%s", host, v, key);
-            out->b = yc_strdup(str(o, "name"));
+            out->a = yb_printf("direct:%s:%lld:%s", host, v, key);
+            out->b = yb_strdup(str(o, "name"));
         }
     } else if (!strcmp(op, "env_disconnect")) out->kind = YCC_OP_ENV_DISCONNECT;
     else if (!strcmp(op, "env_connect") || !strcmp(op, "env_remove") || !strcmp(op, "platform_forget") || !strcmp(op, "env_rename")) {
@@ -202,8 +202,8 @@ const char *ycc_cmd_parse(const char *json, size_t n, ycc_op *out) {
         if (!eid || !*eid || (rename && (!name || !*name))) why = "ycc-cmd-field";
         else {
             out->kind = rename ? YCC_OP_ENV_RENAME : !strcmp(op, "env_connect") ? YCC_OP_ENV_CONNECT : !strcmp(op, "env_remove") ? YCC_OP_ENV_REMOVE : YCC_OP_PLATFORM_FORGET;
-            out->a = yc_strdup(eid);
-            out->b = rename ? yc_strdup(name) : NULL;
+            out->a = yb_strdup(eid);
+            out->b = rename ? yb_strdup(name) : NULL;
         }
     } else if (!strcmp(op, "reconnect")) out->kind = YCC_OP_RECONNECT;
     else if (!strcmp(op, "network_changed")) out->kind = YCC_OP_NETWORK;

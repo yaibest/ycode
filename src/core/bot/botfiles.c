@@ -53,13 +53,13 @@ bool yc_bot_name_ok(const char *name) {
 }
 
 /* text up to max bytes, cut on a character's start; *cut set when it was */
-static void put_cut(yc_buf *b, const char *s, size_t n, size_t max, bool *cut) {
+static void put_cut(yb_buf *b, const char *s, size_t n, size_t max, bool *cut) {
     *cut = n > max;
     if (n > max) { n = max; while (n > 0 && ((unsigned char)s[n] & 0xC0) == 0x80) n--; }
     for (size_t i = 0; i < n;) {   /* (a NUL in a file: left out) */
         size_t k = i;
         while (k < n && s[k]) k++;
-        yc_buf_append(b, s + i, k - i);
+        yb_buf_append(b, s + i, k - i);
         i = k + 1;
     }
 }
@@ -70,8 +70,8 @@ char *yc_bot_agents_md(const char *name, const char *soul, size_t soul_n, const 
 
 /* by_role (batch 8 step 6, J7): its persona is its role's background, given as the system prompt: no SOUL.md here */
 char *yc_bot_agents_md_ex(const char *name, bool by_role, const char *soul, size_t soul_n, const char *memory, size_t memory_n) {
-    yc_buf b = { 0 };
-    char *head = yc_printf(
+    yb_buf b = { 0 };
+    char *head = yb_printf(
         "# %s\n\n"
         "This file is written by ycode before each turn; changes to it are lost. %s\n\n"
         "You are %s, a bot your owner runs in ycode. This folder is yours.\n\n"
@@ -96,33 +96,33 @@ char *yc_bot_agents_md_ex(const char *name, bool by_role, const char *soul, size
         "- Who may ask you, which projects you may work in and your permission mode are your owner's to change, not yours.\n\n",
         name, by_role ? "Edit MEMORY.md (yours); who you are is your owner's, in your role." : "Edit SOUL.md (your owner's) or MEMORY.md (yours).", name,
         by_role ? "" : "- `SOUL.md`: who you are, written by your owner. Its text is below.\n", MEMORY_LINES);
-    yc_buf_puts(&b, head);
+    yb_buf_puts(&b, head);
     free(head);
     bool cut;
-    if (by_role) yc_buf_puts(&b, "## Who you are\n\nYour owner wrote it: it comes to you with your system prompt.\n\n");
-    else yc_buf_puts(&b, "## Who you are (SOUL.md)\n\n");
+    if (by_role) yb_buf_puts(&b, "## Who you are\n\nYour owner wrote it: it comes to you with your system prompt.\n\n");
+    else yb_buf_puts(&b, "## Who you are (SOUL.md)\n\n");
     if (by_role) {}
     else if (soul && soul_n) {
         put_cut(&b, soul, soul_n, SOUL_MAX, &cut);
-        yc_buf_puts(&b, cut ? "\n\n(SOUL.md is longer; the rest is not here.)\n\n" : "\n\n");
-    } else yc_buf_puts(&b, "(empty)\n\n");
+        yb_buf_puts(&b, cut ? "\n\n(SOUL.md is longer; the rest is not here.)\n\n" : "\n\n");
+    } else yb_buf_puts(&b, "(empty)\n\n");
     if (by_role) {   /* its memory comes with its instructions, and its changes with the next message (bot.c's delta) */
-        yc_buf_puts(&b, "## What you remember\n\n"
+        yb_buf_puts(&b, "## What you remember\n\n"
                         "Your MEMORY.md comes to you with your system prompt. When it changes outside your own turn, the next message you get "
                         "begins with `[ycode: your MEMORY.md changed ...]`, saying what was added and taken out.\n");
-        return yc_buf_take(&b);
+        return yb_buf_take(&b);
     }
-    yc_buf_puts(&b, "## What you remember (MEMORY.md)\n\n");
+    yb_buf_puts(&b, "## What you remember (MEMORY.md)\n\n");
     char *view = yc_bot_memory_view(memory, memory_n);
-    yc_buf_puts(&b, view);
+    yb_buf_puts(&b, view);
     free(view);
-    return yc_buf_take(&b);
+    return yb_buf_take(&b);
 }
 
 /* What a bot is given of its MEMORY.md (its instructions, a change's whole text): its first MEMORY_LINES lines, at most
  * MEMORY_MAX bytes (cut on a character), a note when there is more; "(nothing yet)" for none. Pure */
 char *yc_bot_memory_view(const char *memory, size_t memory_n) {
-    yc_buf b = { 0 };
+    yb_buf b = { 0 };
     size_t lines = 0, end = 0;
     bool cut = false;
     while (memory && end < memory_n && lines < MEMORY_LINES) {
@@ -133,25 +133,25 @@ char *yc_bot_memory_view(const char *memory, size_t memory_n) {
     bool more = memory && end < memory_n;
     if (memory && end) {
         put_cut(&b, memory, end, MEMORY_MAX, &cut);
-        if (b.len && b.p[b.len - 1] != '\n') yc_buf_puts(&b, "\n");
+        if (b.len && b.p[b.len - 1] != '\n') yb_buf_puts(&b, "\n");
         if (more || cut) {
-            char *note = yc_printf("\n(MEMORY.md is longer than this: only its first %d lines are here. Tidy it: keep what matters, move long notes into memory/.)\n", MEMORY_LINES);
-            yc_buf_puts(&b, note);
+            char *note = yb_printf("\n(MEMORY.md is longer than this: only its first %d lines are here. Tidy it: keep what matters, move long notes into memory/.)\n", MEMORY_LINES);
+            yb_buf_puts(&b, note);
             free(note);
         }
-    } else yc_buf_puts(&b, "(nothing yet)\n");
-    return yc_buf_take(&b);
+    } else yb_buf_puts(&b, "(nothing yet)\n");
+    return yb_buf_take(&b);
 }
 
 /* A schedule due, or past due (core/bot/auto.c): ran on time, caught up once within its grace (the latest time it was
  * due, the ones before it not), or missed past it; *next the first time after now. Pure (test_bot) */
-int yc_auto_decide(const yc_cron *c, const yc_cron_clock *clock, int64_t next_at, int64_t now, int grace_min, int64_t *due, int64_t *next) {
+int yc_auto_decide(const yb_cron *c, const yb_cron_clock *clock, int64_t next_at, int64_t now, int grace_min, int64_t *due, int64_t *next) {
     *due = 0;
-    *next = yc_cron_next(c, now, clock);
+    *next = yb_cron_next(c, now, clock);
     if (!next_at || now < next_at) { *next = next_at ? next_at : *next; return YC_AUTO_WAIT; }
     int64_t latest = next_at;
     for (int k = 0; k < 100000; k++) {   /* the latest time due up to now (a minute's schedule over a week: 10,080) */
-        int64_t t = yc_cron_next(c, latest, clock);
+        int64_t t = yb_cron_next(c, latest, clock);
         if (!t || t > now) break;
         latest = t;
     }

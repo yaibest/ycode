@@ -35,8 +35,8 @@ int LLVMFuzzerTestOneInput(const uint8_t *d, size_t n) {
     size_t m = n < sizeof name - 1 ? n : sizeof name - 1;
     memcpy(name, d, m);
     name[m] = 0;
-    yc_buf b = { 0 };
-    yc_buf_puts(&b, "/x\n");
+    yb_buf b = { 0 };
+    yb_buf_puts(&b, "/x\n");
     yc_browse_put_folder(&b, name, 7, true);
     yc_browse_put_place(&b, YC_PLACE_VOLUME, name, name);
     yc_browse_put_file(&b, name, 9, (uint64_t)n * 1000003u);

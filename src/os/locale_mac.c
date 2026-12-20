@@ -1,8 +1,8 @@
-/* yc_os_language on macOS: the first of the user's preferred languages. */
+/* yb_os_language on macOS: the first of the user's preferred languages. */
 #include "os/locale.h"
 #include <CoreFoundation/CoreFoundation.h>
 
-void yc_os_language(char *out, size_t cap) {
+void yb_os_language(char *out, size_t cap) {
     if (!cap) return;
     out[0] = 0;
     CFArrayRef langs = CFLocaleCopyPreferredLanguages();

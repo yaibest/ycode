@@ -19,13 +19,13 @@ typedef struct {
     unsigned long ver;
     char *text;
     size_t n;
-    const yc_language *lang, *sym_lang;
+    const yb_language *lang, *sym_lang;
     bool blocks, syms;
     char *path;   /* its file's name (JSON with comments), lint's */
     unsigned lint_flags;   /* YC_LINT_*: the settings as the UI thread read them */
-    yc_search_pat *pat;    /* a find job (U12): the bar's query compiled (the job's); its matches, not blocks */
+    yb_search_pat *pat;    /* a find job (U12): the bar's query compiled (the job's); its matches, not blocks */
     unsigned long gen;     /* the document's find submission it answers */
-    const struct yc_syn_set *syn;   /* Y5: the language set lang and sym_lang are in, held until the job is done or dropped */
+    const struct yb_syn_set *syn;   /* Y5: the language set lang and sym_lang are in, held until the job is done or dropped */
 } an_job;
 
 static struct {
@@ -40,19 +40,19 @@ static struct {
     long runs;         /* jobs worked out (the self tests and the bench read it) */
 } AN;
 
-static void result_free(ed_an_result *r) { free(r->at); free(r->len); free(r->rows); free(r->blk); free(r->probs); yc_symbols_free(r->syms, r->nsyms); ed_words_free(&r->words); memset(r, 0, sizeof *r); }
+static void result_free(ed_an_result *r) { free(r->at); free(r->len); free(r->rows); free(r->blk); free(r->probs); yb_symbols_free(r->syms, r->nsyms); ed_words_free(&r->words); memset(r, 0, sizeof *r); }
 
 static int prob_cmp(const void *a, const void *b) {
-    const yc_problem *x = a, *y = b;
+    const yb_problem *x = a, *y = b;
     return x->line != y->line ? (x->line < y->line ? -1 : 1) : (x->col < y->col ? -1 : x->col > y->col);
 }
 
-int ed_lint(const char *text, size_t n, const yc_language *lang, const char *path, unsigned flags, yc_problem **out) {
-    yc_problem *p = malloc(sizeof *p * ED_PROBLEMS);
+int ed_lint(const char *text, size_t n, const yb_language *lang, const char *path, unsigned flags, yb_problem **out) {
+    yb_problem *p = malloc(sizeof *p * ED_PROBLEMS);
     if (!p) abort();   /* small: fatal when it fails */
-    int k = yc_lint_ex(text, n, lang, path, p, ED_PROBLEMS, flags);
+    int k = yb_lint_ex(text, n, lang, path, p, ED_PROBLEMS, flags);
     if (!k) { free(p); *out = NULL; return 0; }
-    yc_qsort(p, (size_t)k, sizeof *p, prob_cmp);
+    yb_qsort(p, (size_t)k, sizeof *p, prob_cmp);
     *out = p;
     return k;
 }
@@ -104,16 +104,16 @@ static void an_main(void *arg) {
             r.has_find = true;
             r.find_gen = j.gen;
             an_find c = { &r, j.text, 0, 0 };
-            yc_search_buffer(j.pat, j.text, j.n, an_hit, &c);
-            yc_search_pat_free(j.pat);
+            yb_search_buffer(j.pat, j.text, j.n, an_hit, &c);
+            yb_search_pat_free(j.pat);
         }
         if (j.blocks) {
             r.has_blocks = true;
-            r.nblk = yc_fold_ranges(j.text, j.n, j.lang, 4, &r.blk);
+            r.nblk = yb_fold_ranges(j.text, j.n, j.lang, 4, &r.blk);
             r.nprobs = ed_lint(j.text, j.n, j.lang, j.path, j.lint_flags, &r.probs);
             if (j.lint_flags & ED_WANT_WORDS) ed_words_build(j.text, j.n, &r.words);
         }
-        if (j.syms) { r.has_syms = true; r.nsyms = yc_symbols(j.text, j.n, j.sym_lang, &r.syms); }
+        if (j.syms) { r.has_syms = true; r.nsyms = yb_symbols(j.text, j.n, j.sym_lang, &r.syms); }
         ui_syn_drop(j.syn);   /* (its languages not used past here) */
         free(j.text);
         free(j.path);
@@ -125,27 +125,27 @@ static void an_main(void *arg) {
         AN.runs++;
         uv_mutex_unlock(&AN.lock);
         result_free(&dropped);   /* (outside the lock) */
-        yc_wake_ui();
+        yb_wake_ui();
     }
 }
 
 static void an_start(void) {
     if (AN.up) return;
     AN.up = true;
-    yc_symbol *none = NULL;
-    yc_symbols("", 0, NULL, &none);   /* its patterns compiled here, on the UI thread, not first by the worker */
+    yb_symbol *none = NULL;
+    yb_symbols("", 0, NULL, &none);   /* its patterns compiled here, on the UI thread, not first by the worker */
     uv_mutex_init(&AN.lock);
     uv_cond_init(&AN.wake);
     if (uv_thread_create(&AN.th, an_main, NULL) != 0) AN.up = false;   /* none: worked out inline (ed_an_submit says) */
 }
 
-bool ed_an_submit(uint64_t uid, unsigned long ver, char *text, size_t n, const yc_language *lang, const yc_language *sym_lang,
+bool ed_an_submit(uint64_t uid, unsigned long ver, char *text, size_t n, const yb_language *lang, const yb_language *sym_lang,
                   bool blocks, bool syms, const char *path, unsigned lint_flags) {
     an_start();
     if (!AN.up) { free(text); return false; }   /* (path is the caller's) */
-    char *gone = NULL, *gone_path = NULL, *mine = path ? yc_strdup(path) : NULL;   /* (copied before the lock) */
-    yc_search_pat *gone_pat = NULL;
-    const struct yc_syn_set *syn = ui_syn_hold(), *gone_syn = NULL;   /* Y5: lang's (the documents' languages are the current set's) */
+    char *gone = NULL, *gone_path = NULL, *mine = path ? yb_strdup(path) : NULL;   /* (copied before the lock) */
+    yb_search_pat *gone_pat = NULL;
+    const struct yb_syn_set *syn = ui_syn_hold(), *gone_syn = NULL;   /* Y5: lang's (the documents' languages are the current set's) */
     uv_mutex_lock(&AN.lock);
     int at = -1;
     for (int i = 0; i < AN.nqueue; i++) if (AN.queue[i].uid == uid && !AN.queue[i].pat) at = i;
@@ -169,18 +169,18 @@ bool ed_an_submit(uint64_t uid, unsigned long ver, char *text, size_t n, const y
     uv_mutex_unlock(&AN.lock);
     free(gone);
     free(gone_path);
-    yc_search_pat_free(gone_pat);
+    yb_search_pat_free(gone_pat);
     ui_syn_drop(gone_syn);
     return true;
 }
 
 /* U12: a document's find (the bar's query over a snapshot of its text): one queued for the same document is replaced */
-bool ed_an_find(uint64_t uid, unsigned long ver, char *text, size_t n, yc_search_pat *pat, unsigned long gen) {
+bool ed_an_find(uint64_t uid, unsigned long ver, char *text, size_t n, yb_search_pat *pat, unsigned long gen) {
     an_start();
-    if (!AN.up) { free(text); yc_search_pat_free(pat); return false; }
+    if (!AN.up) { free(text); yb_search_pat_free(pat); return false; }
     char *gone = NULL, *gone_path = NULL;
-    yc_search_pat *gone_pat = NULL;
-    const struct yc_syn_set *gone_syn = NULL;
+    yb_search_pat *gone_pat = NULL;
+    const struct yb_syn_set *gone_syn = NULL;
     uv_mutex_lock(&AN.lock);
     int at = -1;
     for (int i = 0; i < AN.nqueue; i++) if (AN.queue[i].uid == uid && AN.queue[i].pat) at = i;
@@ -198,7 +198,7 @@ bool ed_an_find(uint64_t uid, unsigned long ver, char *text, size_t n, yc_search
     uv_mutex_unlock(&AN.lock);
     free(gone);
     free(gone_path);
-    yc_search_pat_free(gone_pat);
+    yb_search_pat_free(gone_pat);
     ui_syn_drop(gone_syn);
     return true;
 }

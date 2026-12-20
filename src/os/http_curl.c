@@ -1,5 +1,5 @@
 /* HTTP through a curl process (os/http.h; docs/design/os/network.md N4): Linux's way, built on every platform for
- * the tests and YCODE_HTTP=curl. Everything runs on the loop (yc_http_setup's): the process started by libuv, its
+ * the tests and YCODE_HTTP=curl. Everything runs on the loop (yb_http_setup's): the process started by libuv, its
  * stdout read as it comes, nothing waited on.
  *
  * Its whole configuration goes in on stdin (`-K -`): the URL, the headers with the key, the body (data-raw, which
@@ -28,17 +28,17 @@
 
 static uv_loop_t *g_loop;
 
-struct yc_http {
+struct yb_http {
     uv_process_t proc;
     uv_pipe_t in, out, err;
     uv_timer_t later;            /* an end found before the process ran (it could not start): said on the next turn */
     uv_write_t wr;
     int open;                    /* handles not closed yet */
-    yc_http_callbacks cb;
+    yb_http_callbacks cb;
     void *u;
     char *cfg;                   /* what goes in on stdin (the key in it): wiped once written */
     size_t ncfg;
-    yc_buf head;                 /* the head while it comes */
+    yb_buf head;                 /* the head while it comes */
     char *rbuf;
     char errtail[CURL_ERR_TAIL];
     size_t nerr;
@@ -54,32 +54,32 @@ struct yc_http {
 static const char *curl_path(void) {
     static char *path;
     static bool tried;
-    const char *own = yc_app_env("HTTP_CURL");
+    const char *own = yb_app_env("HTTP_CURL");
     if (own && *own) return own;
     if (tried && path) return path;
     tried = true;
 #if defined(__APPLE__)
-    path = yc_strdup("/usr/bin/curl");
+    path = yb_strdup("/usr/bin/curl");
 #elif defined(_WIN32)
     const char *root = getenv("SystemRoot");
-    char *sys = yc_printf("%s\\System32\\curl.exe", root && *root ? root : "C:\\Windows");
-    if (yc_fs_exists(sys)) path = sys;
+    char *sys = yb_printf("%s\\System32\\curl.exe", root && *root ? root : "C:\\Windows");
+    if (yb_fs_exists(sys)) path = sys;
     else {
         free(sys);
-        path = yc_env_ready() ? yc_env_which("curl") : NULL;
-        if (path) fprintf(stderr, "%s net: no curl in System32, using %s\n", YC_APP.id, path);
+        path = yb_env_ready() ? yb_env_which("curl") : NULL;
+        if (path) fprintf(stderr, "%s net: no curl in System32, using %s\n", YB_APP.id, path);
     }
 #else
-    path = yc_env_ready() ? yc_env_which("curl") : NULL;
-    if (!path && yc_fs_exists("/usr/bin/curl")) path = yc_strdup("/usr/bin/curl");
+    path = yb_env_ready() ? yb_env_which("curl") : NULL;
+    if (!path && yb_fs_exists("/usr/bin/curl")) path = yb_strdup("/usr/bin/curl");
 #endif
-    if (!path) { tried = yc_env_ready(); return "curl"; }   /* (the environment not there yet: looked up again later) */
+    if (!path) { tried = yb_env_ready(); return "curl"; }   /* (the environment not there yet: looked up again later) */
     return path;
 }
 
 /* a value in a curl config file: quoted, its \ " and line ends escaped */
-static void cfg_str(yc_buf *b, const char *s, size_t n) {
-    yc_buf_append(b, "\"", 1);
+static void cfg_str(yb_buf *b, const char *s, size_t n) {
+    yb_buf_append(b, "\"", 1);
     size_t run = 0;
     for (size_t i = 0; i < n; i++) {
         const char *esc = NULL;
@@ -93,35 +93,35 @@ static void cfg_str(yc_buf *b, const char *s, size_t n) {
         default: break;
         }
         if (!esc) continue;
-        yc_buf_append(b, s + run, i - run);
-        yc_buf_puts(b, esc);
+        yb_buf_append(b, s + run, i - run);
+        yb_buf_puts(b, esc);
         run = i + 1;
     }
-    yc_buf_append(b, s + run, n - run);
-    yc_buf_append(b, "\"\n", 2);
+    yb_buf_append(b, s + run, n - run);
+    yb_buf_append(b, "\"\n", 2);
 }
 
-static void cfg_opt(yc_buf *b, const char *name, const char *v) {
-    yc_buf_puts(b, name);
-    yc_buf_puts(b, " = ");
+static void cfg_opt(yb_buf *b, const char *name, const char *v) {
+    yb_buf_puts(b, name);
+    yb_buf_puts(b, " = ");
     cfg_str(b, v, strlen(v));
 }
 
-static char *make_cfg(const yc_http_request *r, size_t *n, bool *proxied) {
-    yc_buf b = { 0 };
-    yc_buf_puts(&b, "silent\nshow-error\ninclude\nno-buffer\nsuppress-connect-headers\n");
+static char *make_cfg(const yb_http_request *r, size_t *n, bool *proxied) {
+    yb_buf b = { 0 };
+    yb_buf_puts(&b, "silent\nshow-error\ninclude\nno-buffer\nsuppress-connect-headers\n");
     cfg_opt(&b, "proto", "=https,http");
     char num[32];
-    yc_snprintf(num, sizeof num, "%.3f", (r->connect_ms > 0 ? r->connect_ms : 15000) / 1000.0);
+    yb_snprintf(num, sizeof num, "%.3f", (r->connect_ms > 0 ? r->connect_ms : 15000) / 1000.0);
     cfg_opt(&b, "connect-timeout", num);
     if (r->max_ms > 0) {
-        yc_snprintf(num, sizeof num, "%.3f", r->max_ms / 1000.0);
+        yb_snprintf(num, sizeof num, "%.3f", r->max_ms / 1000.0);
         cfg_opt(&b, "max-time", num);
     }
     cfg_opt(&b, "request", r->method && *r->method ? r->method : "GET");
     cfg_opt(&b, "url", r->url);
     for (int i = 0; i < r->nheaders; i++) {
-        char *h = yc_printf("%s: %s", r->headers[i].name, r->headers[i].value);
+        char *h = yb_printf("%s: %s", r->headers[i].name, r->headers[i].value);
         cfg_opt(&b, "header", h);
         memset(h, 0, strlen(h));   /* (a key's: not left in freed memory) */
         free(h);
@@ -130,22 +130,22 @@ static char *make_cfg(const yc_http_request *r, size_t *n, bool *proxied) {
     *proxied = false;
     if (r->proxy && !*r->proxy) cfg_opt(&b, "noproxy", "*");
     else if (r->proxy) { cfg_opt(&b, "proxy", r->proxy); *proxied = true; }
-    else *proxied = (yc_env_get("https_proxy") || yc_env_get("HTTPS_PROXY") || yc_env_get("http_proxy") || yc_env_get("ALL_PROXY"));
-    const char *ca = yc_app_env("HTTP_CACERT");   /* (tests only: a local https server's own certificate, tools/test-update.sh) */
+    else *proxied = (yb_env_get("https_proxy") || yb_env_get("HTTPS_PROXY") || yb_env_get("http_proxy") || yb_env_get("ALL_PROXY"));
+    const char *ca = yb_app_env("HTTP_CACERT");   /* (tests only: a local https server's own certificate, tools/test-update.sh) */
     if (ca && *ca) cfg_opt(&b, "cacert", ca);
     if (r->body) {
-        yc_buf_puts(&b, "data-raw = ");
+        yb_buf_puts(&b, "data-raw = ");
         cfg_str(&b, r->body, r->nbody);
     }
     *n = b.len;
-    return yc_buf_take(&b);
+    return yb_buf_take(&b);
 }
 
 /* ---- the end ---- */
 
-static void maybe_free(yc_http *h) {
+static void maybe_free(yb_http *h) {
     if (!h->released || h->open) return;
-    yc_buf_free(&h->head);
+    yb_buf_free(&h->head);
     if (h->cfg) { memset(h->cfg, 0, h->ncfg); free(h->cfg); }
     free(h->rbuf);
     free(h->fail_why);
@@ -156,7 +156,7 @@ static void maybe_free(yc_http *h) {
 }
 
 static void on_closed(uv_handle_t *x) {
-    yc_http *h = x->data;
+    yb_http *h = x->data;
     h->open--;
     maybe_free(h);
 }
@@ -165,7 +165,7 @@ static void close_one(uv_handle_t *x) {
     if (!uv_is_closing(x)) uv_close(x, on_closed);
 }
 
-static void close_all(yc_http *h) {
+static void close_all(yb_http *h) {
     if (h->closing) return;
     h->closing = true;
     close_one((uv_handle_t *)&h->in);
@@ -175,7 +175,7 @@ static void close_all(yc_http *h) {
     close_one((uv_handle_t *)&h->proc);
 }
 
-static void kill_it(yc_http *h) {
+static void kill_it(yb_http *h) {
     if (!h->spawned || h->exited || h->killed) return;
     h->killed = true;
 #ifdef _WIN32
@@ -190,51 +190,51 @@ static void kill_it(yc_http *h) {
 /* curl's exit code as a class (its man page, EXIT CODES) */
 static int class_of(int64_t code, bool proxied) {
     switch (code) {
-    case 2: case 4: return YC_NET_UNAVAILABLE;          /* an option it does not know, a feature not built in */
-    case 5: return YC_NET_PROXY;                         /* the proxy's name */
-    case 6: return YC_NET_DNS;
+    case 2: case 4: return YB_NET_UNAVAILABLE;          /* an option it does not know, a feature not built in */
+    case 5: return YB_NET_PROXY;                         /* the proxy's name */
+    case 6: return YB_NET_DNS;
     case 7: case 55: case 56: case 18:
-        return proxied && code != 18 ? YC_NET_PROXY : YC_NET_CONNECT;   /* (with a proxy, to it is the connection) */
-    case 28: return YC_NET_TIMEOUT;
+        return proxied && code != 18 ? YB_NET_PROXY : YB_NET_CONNECT;   /* (with a proxy, to it is the connection) */
+    case 28: return YB_NET_TIMEOUT;
     case 35: case 51: case 53: case 54: case 58: case 59: case 60: case 64: case 66: case 77: case 80: case 82: case 83: case 90: case 91:
-        return YC_NET_TLS;
-    case 97: return YC_NET_PROXY;                        /* the proxy's handshake */
-    case 63: return YC_NET_TOO_LARGE;
-    default: return YC_NET_PROTOCOL;
+        return YB_NET_TLS;
+    case 97: return YB_NET_PROXY;                        /* the proxy's handshake */
+    case 63: return YB_NET_TOO_LARGE;
+    default: return YB_NET_PROTOCOL;
     }
 }
 
-static void finish(yc_http *h) {
+static void finish(yb_http *h) {
     if (h->done) return;
     h->done = true;
     int err;
     long code = (long)h->exit_status;
     char *why = NULL;
     if (h->fail) { err = h->fail; why = h->fail_why; h->fail_why = NULL; }
-    else if (h->cancelled) err = YC_NET_CANCELLED;
+    else if (h->cancelled) err = YB_NET_CANCELLED;
     else if (h->exit_status == 0) {
-        err = h->head_done ? YC_NET_OK : YC_NET_PROTOCOL;
-        if (!h->head_done) why = yc_strdup("curl: no response head");
+        err = h->head_done ? YB_NET_OK : YB_NET_PROTOCOL;
+        if (!h->head_done) why = yb_strdup("curl: no response head");
     } else {
         err = class_of(h->exit_status, h->proxied);
         size_t n = h->nerr;
         while (n && (h->errtail[n - 1] == '\n' || h->errtail[n - 1] == '\r')) n--;
-        why = n ? yc_strndup(h->errtail, yc_utf8_trim(h->errtail, n)) : yc_printf("curl %ld", code);
+        why = n ? yb_strndup(h->errtail, yb_utf8_trim(h->errtail, n)) : yb_printf("curl %ld", code);
     }
     close_all(h);
     h->cb.on_done(h->u, err, code, why);
     free(why);
 }
 
-static void maybe_finish(yc_http *h) {
+static void maybe_finish(yb_http *h) {
     if (h->done) return;
     if (h->exited && ((h->out_eof && h->err_eof) || h->cancelled || h->fail)) finish(h);
 }
 
-static void fail(yc_http *h, int err, const char *why) {
+static void fail(yb_http *h, int err, const char *why) {
     if (h->fail || h->done) return;
     h->fail = err;
-    h->fail_why = yc_strdup(why);
+    h->fail_why = yb_strdup(why);
     uv_read_stop((uv_stream_t *)&h->out);
     kill_it(h);
     maybe_finish(h);
@@ -244,20 +244,20 @@ static void fail(yc_http *h, int err, const char *why) {
 
 static void alloc_cb(uv_handle_t *x, size_t suggested, uv_buf_t *buf) {
     (void)suggested;
-    yc_http *h = x->data;
+    yb_http *h = x->data;
     if (!h->rbuf) { h->rbuf = malloc(CURL_READ); if (!h->rbuf) abort(); }
     *buf = uv_buf_init(h->rbuf, CURL_READ);   /* (one read at a time: stdout's and stderr's never overlap on the loop) */
 }
 
-static void take_head(yc_http *h, const char *p, size_t n) {
-    yc_buf_append(&h->head, p, n);
+static void take_head(yb_http *h, const char *p, size_t n) {
+    yb_buf_append(&h->head, p, n);
     for (;;) {
         int status = 0;
         size_t hl = 0;
-        int got = yc_http_head_parse(h->head.p, h->head.len, &status, &hl);
+        int got = yb_http_head_parse(h->head.p, h->head.len, &status, &hl);
         if (got == 0) return;
         if (got < 0) {
-            fail(h, h->head.len >= YC_HTTP_HEAD_LIMIT ? YC_NET_TOO_LARGE : YC_NET_PROTOCOL, "curl: not an HTTP response head");
+            fail(h, h->head.len >= YB_HTTP_HEAD_LIMIT ? YB_NET_TOO_LARGE : YB_NET_PROTOCOL, "curl: not an HTTP response head");
             return;
         }
         if (status < 200) {   /* "100 Continue", "103 Early Hints": the real one follows */
@@ -269,13 +269,13 @@ static void take_head(yc_http *h, const char *p, size_t n) {
         size_t rest = h->head.len - hl;
         h->cb.on_head(h->u, status, h->head.p, hl);
         if (rest && !h->done && !h->cancelled && !h->fail) h->cb.on_data(h->u, h->head.p + hl, rest);
-        yc_buf_free(&h->head);
+        yb_buf_free(&h->head);
         return;
     }
 }
 
 static void on_stdout(uv_stream_t *s, ssize_t nread, const uv_buf_t *buf) {
-    yc_http *h = s->data;
+    yb_http *h = s->data;
     if (nread > 0) {
         if (h->done || h->cancelled || h->fail) return;
         if (!h->head_done) take_head(h, buf->base, (size_t)nread);
@@ -288,7 +288,7 @@ static void on_stdout(uv_stream_t *s, ssize_t nread, const uv_buf_t *buf) {
 }
 
 static void on_stderr(uv_stream_t *s, ssize_t nread, const uv_buf_t *buf) {
-    yc_http *h = s->data;
+    yb_http *h = s->data;
     if (nread > 0) {
         size_t n = (size_t)nread;
         const char *p = buf->base;
@@ -308,14 +308,14 @@ static void on_stderr(uv_stream_t *s, ssize_t nread, const uv_buf_t *buf) {
 }
 
 static void on_exit_cb(uv_process_t *p, int64_t status, int sig) {
-    yc_http *h = p->data;
+    yb_http *h = p->data;
     h->exited = true;
     h->exit_status = sig && !status ? -sig : status;
     maybe_finish(h);
 }
 
 static void on_written(uv_write_t *w, int status) {
-    yc_http *h = w->data;
+    yb_http *h = w->data;
     (void)status;   /* (a failed write: curl ends with an error of its own) */
     memset(h->cfg, 0, h->ncfg);
     free(h->cfg);
@@ -327,8 +327,8 @@ static void on_later(uv_timer_t *t) { finish(t->data); }
 
 /* ---- the interface ---- */
 
-static yc_http *curl_start(const yc_http_request *r, const yc_http_callbacks *cb, void *u) {
-    yc_http *h = calloc(1, sizeof *h);
+static yb_http *curl_start(const yb_http_request *r, const yb_http_callbacks *cb, void *u) {
+    yb_http *h = calloc(1, sizeof *h);
     if (!h) abort();
     h->cb = *cb;
     h->u = u;
@@ -354,13 +354,13 @@ static yc_http *curl_start(const yc_http_request *r, const yc_http_callbacks *cb
     memset(&o, 0, sizeof o);
     o.file = exe;
     o.args = args;
-    o.env = yc_env_ready() ? yc_env_list() : NULL;   /* the proxies the person's shell sets (N6) */
+    o.env = yb_env_ready() ? yb_env_list() : NULL;   /* the proxies the person's shell sets (N6) */
     o.exit_cb = on_exit_cb;
     o.stdio_count = 3;
     o.stdio = stdio;
     o.flags = UV_PROCESS_DETACHED | UV_PROCESS_WINDOWS_HIDE;   /* its own group: a cancel ends all of it */
 #ifdef _WIN32
-    h->job = yc_kill_job();
+    h->job = yb_kill_job();
     uv_win_spawn_job(h->job);
 #endif
     int rc = uv_spawn(g_loop, &h->proc, &o);
@@ -370,8 +370,8 @@ static yc_http *curl_start(const yc_http_request *r, const yc_http_callbacks *cb
     h->open++;   /* (the process handle: closed either way) */
     if (rc != 0) {
         h->exited = true;
-        h->fail = YC_NET_UNAVAILABLE;
-        h->fail_why = yc_printf("curl (%s): %s", exe, uv_strerror(rc));
+        h->fail = YB_NET_UNAVAILABLE;
+        h->fail_why = yb_printf("curl (%s): %s", exe, uv_strerror(rc));
         uv_timer_start(&h->later, on_later, 0, 0);
         return h;
     }
@@ -383,7 +383,7 @@ static yc_http *curl_start(const yc_http_request *r, const yc_http_callbacks *cb
     return h;
 }
 
-static void curl_pause(yc_http *h, bool paused) {
+static void curl_pause(yb_http *h, bool paused) {
     if (h->done || h->paused == paused) return;
     h->paused = paused;
     if (h->out_eof || h->cancelled || h->fail) return;
@@ -391,7 +391,7 @@ static void curl_pause(yc_http *h, bool paused) {
     else uv_read_start((uv_stream_t *)&h->out, alloc_cb, on_stdout);
 }
 
-static void curl_cancel(yc_http *h) {
+static void curl_cancel(yb_http *h) {
     if (h->done || h->cancelled) return;
     h->cancelled = true;
     uv_read_stop((uv_stream_t *)&h->out);
@@ -399,14 +399,14 @@ static void curl_cancel(yc_http *h) {
     maybe_finish(h);
 }
 
-static void curl_release(yc_http *h) {
+static void curl_release(yb_http *h) {
     h->released = true;
     if (!h->done) { h->cancelled = true; kill_it(h); }   /* (released early: the owner is gone; nothing said to it) */
     if (!h->done) { h->done = true; close_all(h); }
     maybe_free(h);
 }
 
-static const yc_http_impl CURL_IMPL = { "curl", curl_start, curl_pause, curl_cancel, curl_release };
+static const yb_http_impl CURL_IMPL = { "curl", curl_start, curl_pause, curl_cancel, curl_release };
 
-void yc_http_setup(uv_loop_t *loop) { g_loop = loop; }
-const yc_http_impl *yc_http_curl(void) { return &CURL_IMPL; }
+void yb_http_setup(uv_loop_t *loop) { g_loop = loop; }
+const yb_http_impl *yb_http_curl(void) { return &CURL_IMPL; }

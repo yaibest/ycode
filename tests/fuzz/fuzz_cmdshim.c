@@ -8,12 +8,12 @@
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     char target[64];
     bool own = false;
-    int kind = yc_cmdshim_parse((const char *)data, size, target, sizeof target, &own);
-    if (kind == YC_SHIM_NONE) { if (target[0]) abort(); return 0; }
+    int kind = yb_cmdshim_parse((const char *)data, size, target, sizeof target, &own);
+    if (kind == YB_SHIM_NONE) { if (target[0]) abort(); return 0; }
     size_t n = strlen(target);
     if (!n || n >= sizeof target) abort();
     if (strpbrk(target, "%\"&|<>^!")) abort();
     for (size_t i = 0; i < n; i++) if ((unsigned char)target[i] < 0x20) abort();
-    if (kind != YC_SHIM_NODE && kind != YC_SHIM_EXE) abort();
+    if (kind != YB_SHIM_NODE && kind != YB_SHIM_EXE) abort();
     return 0;
 }

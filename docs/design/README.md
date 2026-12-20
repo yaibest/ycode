@@ -57,7 +57,7 @@ macOS 上功能面已经很宽，已有基准的路径（启动、长对话、�
 | 派活链：中断记下来，人自己的会话给“继续”、子会话交主会话决定、自动化按 bot 开关；bot 可开“自动模式”由 ycode 代为同意（默认关），没开又没人答的到时拒绝；人可以对被调度的会话说话；bot 可去登记的项目派活（以后的管家）；子会话的模型、强度、token 给人和主 agent 看（先不实现） | 12-04 | [`roles/chain.md`](roles/chain.md) |
 | 派活链单独成第 12 批，每一步有闸门；加 J59（启动选项不丢）、J60（agent 之间的消息按卡片显示：Markdown、来源、模型、强度、用时、token）；无人值守的一次运行有总上限 | 12-05 | [`roles/chain.md`](roles/chain.md)、[`../plans/12-chain.md`](../plans/12-chain.md) |
 | 资源层保留骨架，改策略：版本随内容、core 留结果先给旧的、车道按隔离分、每个 root 一份 git 快照（改掉异步资源设计第 7 节“core 只存 hash”和“每个键独立计算”） | 12-04 | [`performance/resource-layer.md`](performance/resource-layer.md) |
-| 自定义高亮：主题按 token 细分配色；用户的语言文件（`yc_language` 的 JSON 形式，可继承内置语言），core 读、两边各自建表；不导入 TextMate / Sublime 语法 | 12-08 | [`editor/custom-syntax.md`](editor/custom-syntax.md)（12-08 已做） |
+| 自定义高亮：主题按 token 细分配色；用户的语言文件（`yb_language` 的 JSON 形式，可继承内置语言），core 读、两边各自建表；不导入 TextMate / Sublime 语法 | 12-08 | [`editor/custom-syntax.md`](editor/custom-syntax.md)（12-08 已做） |
 | 回复翻译：每段回复的复制后面加“翻译”，流式、只在界面显示、不进对话；core 以不落盘的方式起一次 Claude 或 Codex 协议的 CLI（空目录、工具全关），设置里选 agent、模型、思考层级、目标语言 | 12-09 | [`agent/translation.md`](agent/translation.md) |
 | 发送前翻译：你发的消息先自动译成设置的语言（默认英文）再发给 agent，条目里留着原文和译文可以对照；翻译中、失败（重试或发原文）都有状态；全局开关 | 12-10 | [`agent/translation-send.md`](agent/translation-send.md) |
 | 划词翻译：对话、编辑器、终端里选中文字，就地弹出流式译文，不进对话、不落库，内存里 LRU 缓存；文本任务的通道改成 CLI 3 个、直连 6 个分开算（做完） | 12-13 | [`agent/translation-select.md`](agent/translation-select.md) |
@@ -157,7 +157,7 @@ G40–G46（多 agent，已做）──► 第 8 批的派出去的会话和调�
 这些已经在 CLAUDE.md 里，这里只列和本组设计最相关的，评审时对照：
 
 - 新的显示数据做成资源（`RK_*`），不加“请求 + 回复 + loading”。
-- core 的耗时工作经 `core/sched.c` 的车道；loop 上不 `yc_run`、不读写文件。
+- core 的耗时工作经 `core/sched.c` 的车道；loop 上不 `yb_run`、不读写文件。
 - 每个队列、表、缓存有上限，旁边写明到上限时怎么办，并带计数。
 - 解析外部输入的新代码都有 fuzz target（本组新增：`fuzz_lint`、`fuzz_checkers`、`fuzz_wtinclude`、`fuzz_cron`、`fuzz_telegram`、`fuzz_feishu`、`fuzz_pbwire`、`fuzz_ghnotify`、`fuzz_theme`、`fuzz_synlang`；远程：`fuzz_bridge_banner`、`fuzz_zc`，紧凑编码并进 `fuzz_wire`，libnpf 自带的 fuzz 目标接进 `tools/fuzz.sh`）。
 - core 不发英文；界面不写英文字面量。

@@ -52,7 +52,7 @@ static cat_entry *cat_take(const char *agent) {
     }
     c = &CAT[ncat++];
     memset(c, 0, sizeof *c);
-    c->agent = yc_strdup(agent);
+    c->agent = yb_strdup(agent);
     return c;
 }
 
@@ -71,12 +71,12 @@ void yc_catalog_put(const char *agent, const char *models_json, const char *effo
     cat_entry *c = cat_take(agent);
     bool changed = false;
     if (models_json) {
-        if (!same(c->models, models_json)) { yc_replace(&c->models, models_json); changed = true; }
+        if (!same(c->models, models_json)) { yb_replace(&c->models, models_json); changed = true; }
         c->at = (int64_t)time(NULL);   /* fresh, changed or not */
         cat_dirty = true;
     }
-    if (effort && !same(c->effort, effort)) { yc_replace(&c->effort, effort); changed = true; }
-    if (cli && !same(c->cli, cli)) { yc_replace(&c->cli, cli); changed = true; }
+    if (effort && !same(c->effort, effort)) { yb_replace(&c->effort, effort); changed = true; }
+    if (cli && !same(c->cli, cli)) { yb_replace(&c->cli, cli); changed = true; }
     if (changed) { cat_dirty = true; yc_res_invalidate_kind(RK_AGENTOPTS); }
 }
 
@@ -84,8 +84,8 @@ void yc_catalog_defaults(const char *agent, const char *model, const char *effor
     if (!agent || !*agent) return;
     cat_entry *c = cat_take(agent);
     if (same(c->model, model) && same(c->effort, effort)) return;
-    yc_replace(&c->model, model);
-    yc_replace(&c->effort, effort);
+    yb_replace(&c->model, model);
+    yb_replace(&c->effort, effort);
     cat_dirty = true;
     yc_res_invalidate_kind(RK_AGENTOPTS);
 }
@@ -147,7 +147,7 @@ static void prefs_commit(const char *agent, const char *model, const char *id, c
         if (!yyjson_mut_obj_get(bm, model) && yyjson_mut_obj_size(bm) >= PREFS_MODELS) {   /* the first goes */
             yyjson_mut_obj_iter it = yyjson_mut_obj_iter_with(bm);
             yyjson_mut_val *k = yyjson_mut_obj_iter_next(&it);
-            char *first = k ? yc_strdup(yyjson_mut_get_str(k)) : NULL;
+            char *first = k ? yb_strdup(yyjson_mut_get_str(k)) : NULL;
             if (first) yyjson_mut_obj_remove_key(bm, first);
             free(first);
         }
@@ -166,7 +166,7 @@ static const char *prefs_get(yyjson_doc *d, const char *agent, const char *model
 char *yc_prefs_agent(void) {
     yyjson_doc *d = PREFS ? yyjson_read(PREFS, strlen(PREFS), 0) : NULL;
     const char *a = yc_jstr(yyjson_doc_get_root(d), "agent");
-    char *r = a && yc_agent_find(a) ? yc_strdup(a) : NULL;
+    char *r = a && yc_agent_find(a) ? yb_strdup(a) : NULL;
     yyjson_doc_free(d);
     return r;
 }
@@ -284,7 +284,7 @@ static char *thread_wants(const yc_thread *t, const char *agent) {
         yyjson_mut_doc_free(m);
         return json;
     }
-    if (t->agent && !strcmp(agent, t->agent) && t->want_config) return yc_strdup(t->want_config);
+    if (t->agent && !strcmp(agent, t->agent) && t->want_config) return yb_strdup(t->want_config);
     return NULL;
 }
 
@@ -361,7 +361,7 @@ char *yc_catalog_options(const char *agent, const char *model_asked, const yc_th
         if (mine) { free(json); json = mine; }
     } else {   /* an ACP agent, or none known yet: its last report, else a profile's own models */
         const char *last = yc_agent_opts_of(agent);
-        json = last ? yc_strdup(last) : yc_agent_models_option(a, NULL);
+        json = last ? yb_strdup(last) : yc_agent_models_option(a, NULL);
     }
     char *out = json ? apply_choices(json, agent, wants, pd, model_asked && *model_asked) : NULL;
     free(json);
@@ -385,9 +385,9 @@ void yc_catalog_load(void) {
             cat_entry *c = cat_take(yyjson_get_str(k));
             c->models = models;
             models = NULL;
-            yc_replace(&c->effort, yc_jstr(v, "effort"));
-            yc_replace(&c->cli, yc_jstr(v, "cli"));
-            yc_replace(&c->model, yc_jstr(v, "model"));
+            yb_replace(&c->effort, yc_jstr(v, "effort"));
+            yb_replace(&c->cli, yc_jstr(v, "cli"));
+            yb_replace(&c->model, yc_jstr(v, "model"));
             c->at = yyjson_get_sint(yyjson_obj_get(v, "at"));
         }
         free(models);
@@ -493,7 +493,7 @@ void yc_catalog_probe_stale(bool force) {
         if (!force && c && c->models && now - c->at < CAT_STALE) continue;
         bool queued = false;
         for (int q = 0; q < nqueue; q++) queued |= !strcmp(queue[q], a->id);
-        if (!queued && nqueue < CAT_AGENTS) queue[nqueue++] = yc_strdup(a->id);
+        if (!queued && nqueue < CAT_AGENTS) queue[nqueue++] = yb_strdup(a->id);
     }
     kick();
 }

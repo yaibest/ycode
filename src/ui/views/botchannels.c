@@ -38,7 +38,7 @@ static struct {
     int64_t token_for;         /* the channel whose token is being changed; -1 a new Telegram; 0 none */
 } BC;
 
-static void str_to(char *out, size_t cap, yyjson_val *v) { const char *s = yyjson_get_str(v); yc_snprintf(out, cap, "%s", s ? s : ""); }
+static void str_to(char *out, size_t cap, yyjson_val *v) { const char *s = yyjson_get_str(v); yb_snprintf(out, cap, "%s", s ? s : ""); }
 
 static void decode(int64_t bot, const ui_res *r) {
     if (BC.bot != bot) { memset(&BC, 0, sizeof BC); BC.bot = bot; }
@@ -59,7 +59,7 @@ static void decode(int64_t bot, const ui_res *r) {
         c->enabled = yyjson_get_bool(yyjson_obj_get(o, "enabled"));
         c->token = yyjson_get_bool(yyjson_obj_get(o, "token"));
         yyjson_arr_foreach(yyjson_obj_get(o, "members"), j, m, x)
-            if (c->nmembers < MEMBERS_SHOWN && yyjson_is_str(x)) yc_snprintf(c->members[c->nmembers++].id, sizeof c->members[0].id, "%s", yyjson_get_str(x));
+            if (c->nmembers < MEMBERS_SHOWN && yyjson_is_str(x)) yb_snprintf(c->members[c->nmembers++].id, sizeof c->members[0].id, "%s", yyjson_get_str(x));
         yyjson_val *p = yyjson_obj_get(o, "pending");
         str_to(c->pending.id, sizeof c->pending.id, yyjson_obj_get(p, "id"));
         str_to(c->pending.name, sizeof c->pending.name, yyjson_obj_get(p, "name"));
@@ -171,7 +171,7 @@ static void card(cui_ctx *ui, const chan_row *c) {
         for (int i = 0; i < c->nmembers; i++) {
             cui_push_id_int(ui, i);
             char s[160];
-            yc_snprintf(s, sizeof s, "%s \xc3\x97", c->members[i].id);
+            yb_snprintf(s, sizeof s, "%s \xc3\x97", c->members[i].id);
             if (kit_chip(ui, "bc-member", .label = s, .tip = TR(botch_member_remove))) send(c, &(change){ .drop = c->members[i].id, .enabled = -1 });
             cui_pop_id(ui);
         }
@@ -180,7 +180,7 @@ static void card(cui_ctx *ui, const chan_row *c) {
         cui_box(ui, .width = CUI_FILL) { kit_input(ui, "bc-member-id", BC.member, sizeof BC.member, .framed = true, .placeholder = TR(botch_member_hint)); }
         if (kit_button(ui, "bc-member-add", TR(botch_member_add), KIT_BUTTON_NEUTRAL, BC.member[0] != 0)) { send(c, &(change){ .add = BC.member, .enabled = -1 }); BC.member[0] = 0; }
     }
-    if (kit_link(ui, "bc-delete", TR(botch_delete))) { yc_msg *m = yc_msg_new(CMD_BOT_CHANNEL); m->ver = (uint64_t)BC.bot; m->i1 = 1; m->s1 = yc_printf("{\"id\":%lld}", (long long)c->id); yc_core_send(m); }
+    if (kit_link(ui, "bc-delete", TR(botch_delete))) { yc_msg *m = yc_msg_new(CMD_BOT_CHANNEL); m->ver = (uint64_t)BC.bot; m->i1 = 1; m->s1 = yb_printf("{\"id\":%lld}", (long long)c->id); yc_core_send(m); }
     cui_pop_id(ui);
 }
 

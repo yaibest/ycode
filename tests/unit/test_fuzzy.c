@@ -10,8 +10,8 @@
 
 static long score(const char *q, const char *path) {
     char n[256];
-    size_t k = yc_fuzzy_normalize(q, n, sizeof n);
-    return yc_fuzzy_score(n, k, path, NULL);
+    size_t k = yb_fuzzy_normalize(q, n, sizeof n);
+    return yb_fuzzy_score(n, k, path, NULL);
 }
 
 /* the first of two paths wins for q */
@@ -19,9 +19,9 @@ static bool beats(const char *q, const char *a, const char *b) { return score(q,
 
 static bool matched(const char *q, const char *path, const size_t *want, size_t n) {
     char nq[256];
-    size_t k = yc_fuzzy_normalize(q, nq, sizeof nq);
+    size_t k = yb_fuzzy_normalize(q, nq, sizeof nq);
     size_t got[128];
-    if (yc_fuzzy_score(nq, k, path, got) < 0) return n == 0;
+    if (yb_fuzzy_score(nq, k, path, got) < 0) return n == 0;
     for (size_t i = 0; i < n; i++) if (got[i] != want[i]) return false;
     return true;
 }

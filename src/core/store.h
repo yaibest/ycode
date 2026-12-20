@@ -3,7 +3,7 @@
 #define YC_STORE_H
 
 #include "proto/msg.h"   /* YC_RUN_* */
-#include "base/util.h"   /* yc_buf */
+#include "base/util.h"   /* yb_buf */
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -220,7 +220,7 @@ void yc_store_delete_translations_from(int64_t thread, int seq);
 char *yc_store_read_item_text(int64_t thread, int seq, int *kind);   /* NULL: not there */
 /* 1 kept for this text (hash), its text, agent, model (malloc'd); 0 none (or for another text); -1 not read */
 int yc_store_read_translation(int64_t thread, int seq, const char *lang, uint64_t hash, char **text, bool *cut, char **agent, char **model);
-bool yc_store_list_translations(int64_t thread, const char *lang, int max, yc_buf *out);   /* "seq\n" each, the newest first */
+bool yc_store_list_translations(int64_t thread, const char *lang, int max, yb_buf *out);   /* "seq\n" each, the newest first */
 void yc_store_put_checkpoint(int64_t thread, int turn, const char *ref);
 void yc_store_delete_checkpoints_after(int64_t thread, int turn);
 /* The UI's own state (tabs, sidebar), a JSON text per key; get returns NULL or a malloc'd copy. */

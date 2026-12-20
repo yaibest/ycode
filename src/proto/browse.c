@@ -54,32 +54,32 @@ void yc_browse_parse(const char *blob, size_t n, const yc_browse_sink *sink, voi
     }
 }
 
-void yc_browse_put_folder(yc_buf *b, const char *name, int64_t modified, bool with_time) {
+void yc_browse_put_folder(yb_buf *b, const char *name, int64_t modified, bool with_time) {
     if (!name || !*name || strchr(name, '\n')) return;
     if (with_time) {
         char t[24];
-        yc_snprintf(t, sizeof t, "%lld\t", (long long)(modified > 0 ? modified : 0));
-        yc_buf_puts(b, t);
+        yb_snprintf(t, sizeof t, "%lld\t", (long long)(modified > 0 ? modified : 0));
+        yb_buf_puts(b, t);
     }
-    yc_buf_puts(b, name);
-    yc_buf_append(b, "\n", 1);
+    yb_buf_puts(b, name);
+    yb_buf_append(b, "\n", 1);
 }
 
-void yc_browse_put_file(yc_buf *b, const char *name, int64_t modified, uint64_t bytes) {
+void yc_browse_put_file(yb_buf *b, const char *name, int64_t modified, uint64_t bytes) {
     if (!name || !*name || strchr(name, '\n')) return;
     char t[64];
-    yc_snprintf(t, sizeof t, "f\t%lld\t%llu\t", (long long)(modified > 0 ? modified : 0), (unsigned long long)(bytes < 999999999999999999ull ? bytes : 999999999999999999ull));
-    yc_buf_puts(b, t);
-    yc_buf_puts(b, name);
-    yc_buf_append(b, "\n", 1);
+    yb_snprintf(t, sizeof t, "f\t%lld\t%llu\t", (long long)(modified > 0 ? modified : 0), (unsigned long long)(bytes < 999999999999999999ull ? bytes : 999999999999999999ull));
+    yb_buf_puts(b, t);
+    yb_buf_puts(b, name);
+    yb_buf_append(b, "\n", 1);
 }
 
-void yc_browse_put_place(yc_buf *b, int kind, const char *path, const char *name) {
+void yc_browse_put_place(yb_buf *b, int kind, const char *path, const char *name) {
     if (!path || !*path || strpbrk(path, "\t\n")) return;
     char head[4] = { 'p', '\t', (char)kind, '\t' };
-    yc_buf_append(b, head, 4);
-    yc_buf_puts(b, path);
-    yc_buf_append(b, "\t", 1);
-    for (const char *c = name ? name : ""; *c; c++) if (*c != '\t' && *c != '\n') yc_buf_append(b, c, 1);
-    yc_buf_append(b, "\n", 1);
+    yb_buf_append(b, head, 4);
+    yb_buf_puts(b, path);
+    yb_buf_append(b, "\t", 1);
+    for (const char *c = name ? name : ""; *c; c++) if (*c != '\t' && *c != '\n') yb_buf_append(b, c, 1);
+    yb_buf_append(b, "\n", 1);
 }

@@ -28,8 +28,8 @@ static struct {
 
 /* "0123456789abcdef" as "0123-4567-89ab-cdef" */
 static void fingerprint(const char *id, char *out, size_t cap) {
-    if (strlen(id) != 16) { yc_snprintf(out, cap, "%s", id); return; }
-    yc_snprintf(out, cap, "%.4s-%.4s-%.4s-%.4s", id, id + 4, id + 8, id + 12);
+    if (strlen(id) != 16) { yb_snprintf(out, cap, "%s", id); return; }
+    yb_snprintf(out, cap, "%.4s-%.4s-%.4s-%.4s", id, id + 4, id + 8, id + 12);
 }
 
 static void read_answer(void) {
@@ -40,9 +40,9 @@ static void read_answer(void) {
     yyjson_doc *d = yyjson_read(M.platfetch_info, strlen(M.platfetch_info), 0);
     yyjson_val *o = yyjson_doc_get_root(d);
     const char *s;
-    if ((s = yyjson_get_str(yyjson_obj_get(o, "name")))) yc_snprintf(P.name, sizeof P.name, "%s", s);
-    if ((s = yyjson_get_str(yyjson_obj_get(o, "id")))) yc_snprintf(P.id, sizeof P.id, "%s", s);
-    if ((s = yyjson_get_str(yyjson_obj_get(o, "old")))) yc_snprintf(P.old, sizeof P.old, "%s", s);
+    if ((s = yyjson_get_str(yyjson_obj_get(o, "name")))) yb_snprintf(P.name, sizeof P.name, "%s", s);
+    if ((s = yyjson_get_str(yyjson_obj_get(o, "id")))) yb_snprintf(P.id, sizeof P.id, "%s", s);
+    if ((s = yyjson_get_str(yyjson_obj_get(o, "old")))) yb_snprintf(P.old, sizeof P.old, "%s", s);
     P.changed = yyjson_get_bool(yyjson_obj_get(o, "changed"));
     yyjson_doc_free(d);
 }
@@ -56,8 +56,8 @@ static void look_official(void) {
     const char *why = NULL;
     if (c && yc_platform_parse(c, n, &p, &why)) {   /* (once: a small JSON, pure) */
         P.official = 2;
-        yc_snprintf(P.official_name, sizeof P.official_name, "%s", p.name);
-        yc_snprintf(P.official_id, sizeof P.official_id, "%s", p.id);
+        yb_snprintf(P.official_name, sizeof P.official_name, "%s", p.name);
+        yb_snprintf(P.official_id, sizeof P.official_id, "%s", p.id);
         yc_platform_free(&p);
     }
 }
@@ -76,20 +76,20 @@ static bool is_config(const char *s) {
 
 static char test_id[32], test_addr[256];   /* (self test: an address typed into a field, looked up) */
 void ui_platform_test_lookup(const char *id, const char *addr) {
-    yc_snprintf(test_id, sizeof test_id, "%s", id);
-    yc_snprintf(test_addr, sizeof test_addr, "%s", addr);
+    yb_snprintf(test_id, sizeof test_id, "%s", id);
+    yb_snprintf(test_addr, sizeof test_addr, "%s", addr);
 }
 
 const char *ui_platform_field(cui_ctx *ui, const char *id, char *buf, size_t cap, bool offer_official) {
     const char *use = NULL;
     bool test_go = test_id[0] && !strcmp(test_id, id);
-    if (test_go) { yc_snprintf(buf, cap, "%s", test_addr); test_id[0] = 0; }
+    if (test_go) { yb_snprintf(buf, cap, "%s", test_addr); test_id[0] = 0; }
     bool mine = !strcmp(P.asked, id);
     bool waiting = mine && P.seq == M.platfetch_seq;
     if (mine && !waiting && P.got != M.platfetch_seq) read_answer();
     char iid[48], bid[48];
-    yc_snprintf(iid, sizeof iid, "%s-in", id);
-    yc_snprintf(bid, sizeof bid, "%s-go", id);
+    yb_snprintf(iid, sizeof iid, "%s-in", id);
+    yb_snprintf(bid, sizeof bid, "%s-go", id);
     cui_column(ui, .width = CUI_FILL, .gap = 6) {
         cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER) {
             int f = 0;
@@ -103,9 +103,9 @@ const char *ui_platform_field(cui_ctx *ui, const char *id, char *buf, size_t cap
                 else {
                     yc_msg *m = yc_msg_new(CMD_REMOTE);
                     m->i1 = YC_REMOTE_FETCH;
-                    m->s1 = yc_strdup(buf);
+                    m->s1 = yb_strdup(buf);
                     yc_home_send(m);
-                    yc_snprintf(P.asked, sizeof P.asked, "%s", id);
+                    yb_snprintf(P.asked, sizeof P.asked, "%s", id);
                     P.seq = M.platfetch_seq;
                 }
             }
@@ -126,8 +126,8 @@ const char *ui_platform_field(cui_ctx *ui, const char *id, char *buf, size_t cap
                 cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER) {
                     cui_box(ui, .width = CUI_FILL) { kit_text(ui, line, .small = true, .tone = KIT_TONE_MUTED); }
                     char uid[48], cid[48];
-                    yc_snprintf(uid, sizeof uid, "%s-use", id);
-                    yc_snprintf(cid, sizeof cid, "%s-no", id);
+                    yb_snprintf(uid, sizeof uid, "%s-use", id);
+                    yb_snprintf(cid, sizeof cid, "%s-no", id);
                     if (kit_button(ui, cid, TR(common_cancel), KIT_BUTTON_NEUTRAL, true)) P.asked[0] = 0;
                     if (kit_button(ui, uid, P.changed ? TR(platform_field_use_anyway) : TR(remote_platform_use), P.changed ? KIT_BUTTON_DANGER : KIT_BUTTON_PRIMARY, true)) {
                         use = M.platfetch_config;
@@ -140,7 +140,7 @@ const char *ui_platform_field(cui_ctx *ui, const char *id, char *buf, size_t cap
             char fp[24], t[300], lid[48];
             fingerprint(P.official_id, fp, sizeof fp);
             TRF(t, sizeof t, platform_field_official, TS("name", P.official_name), TS("fp", fp));
-            yc_snprintf(lid, sizeof lid, "%s-official", id);
+            yb_snprintf(lid, sizeof lid, "%s-official", id);
             if (kit_link(ui, lid, t)) {
                 size_t n = 0;
                 use = yc_official_platform(&n);

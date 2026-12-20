@@ -16,7 +16,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     char *in = malloc(size ? size : 1);   /* exactly size bytes: nothing to read past */
     memcpy(in, data, size);
     int k = 0;
-    int n = yc_envfile_read(in, size, "/bin/zsh", 1000000, YC_ENVFILE_MAX_AGE, seen, &k);
+    int n = yb_envfile_read(in, size, "/bin/zsh", 1000000, YB_ENVFILE_MAX_AGE, seen, &k);
     if (n < 0 ? k != 0 : n != k) abort();
     free(in);
     return 0;

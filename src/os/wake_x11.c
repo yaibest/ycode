@@ -12,7 +12,7 @@ static Display *g_dpy;
 static Window g_win;
 static uv_mutex_t g_lock;
 
-void yc_wake_init(void *native_window) {
+void yb_wake_init(void *native_window) {
     g_win = (Window)(uintptr_t)native_window;
     g_dpy = XOpenDisplay(NULL);
     uv_mutex_init(&g_lock);
@@ -20,11 +20,11 @@ void yc_wake_init(void *native_window) {
 
 static Atom wake_atom(void) {   /* "<APP ENV>WAKE": YCODE_WAKE */
     char name[64];
-    yc_snprintf(name, sizeof name, "%sWAKE", YC_APP.env);
+    yb_snprintf(name, sizeof name, "%sWAKE", YB_APP.env);
     return XInternAtom(g_dpy, name, False);
 }
 
-void yc_wake_ui(void) {
+void yb_wake_ui(void) {
     if (!g_dpy || !g_win) return;
     XEvent e = { 0 };
     e.xclient.type = ClientMessage;
@@ -37,4 +37,4 @@ void yc_wake_ui(void) {
     uv_mutex_unlock(&g_lock);
 }
 
-void yc_attention(int badge, int bounce) { (void)badge; (void)bounce; }
+void yb_attention(int badge, int bounce) { (void)badge; (void)bounce; }

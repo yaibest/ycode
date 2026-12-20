@@ -30,10 +30,10 @@ char *yc_claude_tool_title(const char *cwd, const char *name, yyjson_val *input)
     for (int k = 0; keys[k]; k++) {
         const char *v = jstr(input, keys[k]);
         if (!v || !*v) continue;
-        if (cwd && *cwd && yc_path_under(cwd, v, buf, sizeof buf)) v = buf;   /* (either separator: "C:\\a\\b.c" on Windows) */
-        return yc_printf("%s: %s", name ? name : "Tool", v);
+        if (cwd && *cwd && yb_path_under(cwd, v, buf, sizeof buf)) v = buf;   /* (either separator: "C:\\a\\b.c" on Windows) */
+        return yb_printf("%s: %s", name ? name : "Tool", v);
     }
-    return yc_strdup(name ? name : "Tool");
+    return yb_strdup(name ? name : "Tool");
 }
 
 /* ---- the items ---- */
@@ -41,9 +41,9 @@ char *yc_claude_tool_title(const char *cwd, const char *name, yyjson_val *input)
 static char *cut(const char *s, size_t max) {
     if (!s) return NULL;
     size_t n = strlen(s);
-    if (n <= max) return yc_strdup(s);
+    if (n <= max) return yb_strdup(s);
     while (n > max || (n && ((unsigned char)s[n] & 0xC0) == 0x80)) n--;   /* at a character */
-    return yc_strndup(s, n);
+    return yb_strndup(s, n);
 }
 
 static void item_free(yc_import_item *it) { free(it->text); free(it->title); free(it->input); free(it->output); free(it->id); }
@@ -86,7 +86,7 @@ static void add_text(yc_import *im, int kind, const char *s) {
         size_t have = strlen(last->text);
         if (have >= YC_IMPORT_TEXT) return;
         char *more = cut(s, YC_IMPORT_TEXT - have);
-        char *joined = yc_printf("%s\n\n%s", last->text, more);
+        char *joined = yb_printf("%s\n\n%s", last->text, more);
         free(more);
         free(last->text);
         last->text = joined;
@@ -98,10 +98,10 @@ static void add_text(yc_import *im, int kind, const char *s) {
 static void add_tool(yc_import *im, const char *id, const char *kind, char *title, const char *input) {
     if (im->head_only) { free(title); return; }
     yc_import_item *it = add(im, IT_TOOL);
-    it->text = yc_strdup(kind);
+    it->text = yb_strdup(kind);
     it->title = title;
     it->input = cut(input, YC_IMPORT_TEXT);
-    it->id = id ? yc_strdup(id) : NULL;
+    it->id = id ? yb_strdup(id) : NULL;
     it->status = TS_DONE;
 }
 
@@ -127,18 +127,18 @@ static bool own_words(const char *s) {
 }
 
 static char *joined_text(yyjson_val *content, const char *type_a, const char *type_b) {
-    if (yyjson_is_str(content)) return yc_strdup(yyjson_get_str(content));
-    yc_buf b = { 0 };
+    if (yyjson_is_str(content)) return yb_strdup(yyjson_get_str(content));
+    yb_buf b = { 0 };
     size_t i, n;
     yyjson_val *c;
     yyjson_arr_foreach(content, i, n, c) {
         const char *t = jstr(c, "type"), *x = jstr(c, "text");
         if (!x || !t || (strcmp(t, type_a) && (!type_b || strcmp(t, type_b)))) continue;
-        if (b.len) yc_buf_puts(&b, "\n");
-        yc_buf_puts(&b, x);
+        if (b.len) yb_buf_puts(&b, "\n");
+        yb_buf_puts(&b, x);
         if (b.len > YC_IMPORT_TEXT) break;
     }
-    return b.p ? yc_buf_take(&b) : NULL;
+    return b.p ? yb_buf_take(&b) : NULL;
 }
 
 /* ---- Claude Code: {"type":"user"|"assistant","message":{"content":...},"cwd","sessionId","isSidechain","isMeta"}
@@ -147,7 +147,7 @@ static void claude_line(yc_import *im, yyjson_val *o) {
     const char *type = jstr(o, "type");
     if (!type) return;
     const char *sid = jstr(o, "sessionId");
-    if (sid && !im->session) im->session = yc_strdup(sid);
+    if (sid && !im->session) im->session = yb_strdup(sid);
     if (!strcmp(type, "ai-title")) {
         const char *t = jstr(o, "aiTitle");
         if (t && *t) { free(im->title); im->title = cut(t, 200); }
@@ -156,7 +156,7 @@ static void claude_line(yc_import *im, yyjson_val *o) {
     bool user = !strcmp(type, "user"), assistant = !strcmp(type, "assistant");
     if (!user && !assistant) return;
     const char *cwd = jstr(o, "cwd");
-    if (cwd && !im->cwd) im->cwd = yc_strdup(cwd);
+    if (cwd && !im->cwd) im->cwd = yb_strdup(cwd);
     if (yyjson_get_bool(yyjson_obj_get(o, "isSidechain")) || yyjson_get_bool(yyjson_obj_get(o, "isMeta"))) return;
     yyjson_val *content = yyjson_obj_get(yyjson_obj_get(o, "message"), "content");
     if (yyjson_is_str(content)) {
@@ -196,10 +196,10 @@ static char *codex_cmd(const char *args) {
     yyjson_val *r = yyjson_doc_get_root(d), *c = yyjson_obj_get(r, "cmd");
     if (!c) c = yyjson_obj_get(r, "command");
     char *s = NULL;
-    if (yyjson_is_str(c)) s = yc_strdup(yyjson_get_str(c));
+    if (yyjson_is_str(c)) s = yb_strdup(yyjson_get_str(c));
     else if (yyjson_is_arr(c)) {   /* ["bash","-lc","make"]: the last is the command line */
         yyjson_val *last = yyjson_arr_get_last(c);
-        if (yyjson_is_str(last)) s = yc_strdup(yyjson_get_str(last));
+        if (yyjson_is_str(last)) s = yb_strdup(yyjson_get_str(last));
     }
     yyjson_doc_free(d);
     return s;
@@ -211,8 +211,8 @@ static void codex_line(yc_import *im, yyjson_val *o) {
     if (!type || !yyjson_is_obj(p)) return;
     if (!strcmp(type, "session_meta")) {
         const char *id = jstr(p, "id"), *cwd = jstr(p, "cwd");
-        if (id && !im->session) im->session = yc_strdup(id);
-        if (cwd && !im->cwd) im->cwd = yc_strdup(cwd);
+        if (id && !im->session) im->session = yb_strdup(id);
+        if (cwd && !im->cwd) im->cwd = yb_strdup(cwd);
         return;
     }
     if (strcmp(type, "response_item")) return;
@@ -245,17 +245,17 @@ static void codex_line(yc_import *im, yyjson_val *o) {
         if (name && (!strcmp(name, "exec_command") || !strcmp(name, "shell") || !strcmp(name, "local_shell") || !strcmp(name, "exec"))) {
             kind = "execute";
             char *cmd = !strcmp(name, "exec") ? NULL : codex_cmd(args);
-            title = cmd ? yc_printf("$ %s", cmd) : yc_strdup(name);
+            title = cmd ? yb_printf("$ %s", cmd) : yb_strdup(name);
             free(cmd);
-        } else if (name && !strcmp(name, "apply_patch")) { kind = "edit"; title = yc_strdup("Edit"); }
-        else if (name && !strcmp(name, "spawn_agent")) { kind = "agent"; title = yc_strdup("Agent"); }
-        else title = yc_strdup(name ? name : "Tool");
+        } else if (name && !strcmp(name, "apply_patch")) { kind = "edit"; title = yb_strdup("Edit"); }
+        else if (name && !strcmp(name, "spawn_agent")) { kind = "agent"; title = yb_strdup("Agent"); }
+        else title = yb_strdup(name ? name : "Tool");
         add_tool(im, jstr(p, "call_id"), kind, title, args);
     } else if (!strcmp(pt, "web_search_call")) {
-        add_tool(im, jstr(p, "id"), "fetch", yc_strdup("Web search"), NULL);
+        add_tool(im, jstr(p, "id"), "fetch", yb_strdup("Web search"), NULL);
     } else if (!strcmp(pt, "function_call_output") || !strcmp(pt, "custom_tool_call_output")) {
         yyjson_val *out = yyjson_obj_get(p, "output");
-        char *s = yyjson_is_str(out) ? yc_strdup(yyjson_get_str(out)) : joined_text(out, "input_text", "output_text");
+        char *s = yyjson_is_str(out) ? yb_strdup(yyjson_get_str(out)) : joined_text(out, "input_text", "output_text");
         tool_result(im, jstr(p, "call_id"), s, false);
         free(s);
     }

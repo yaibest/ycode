@@ -67,7 +67,7 @@ static void where(const char *text, size_t pos, uint32_t *line, uint32_t *col) {
 }
 
 /* ---- JSON ---- */
-static void json_keys(const char *t, size_t n, yc_lint_sink *s, key_set *k) {
+static void json_keys(const char *t, size_t n, yb_lint_sink *s, key_set *k) {
     /* per level: 1 an object expecting a key, 2 an object past its key, 3 an array */
     unsigned char kind[LEVELS_MAX];
     int depth = 0;
@@ -83,7 +83,7 @@ static void json_keys(const char *t, size_t n, yc_lint_sink *s, key_set *k) {
                 if (key_add(k, t, (uint32_t)b, (uint32_t)(e - b))) {
                     uint32_t line, col;
                     where(t, i, &line, &col);
-                    yc_lint_add(s, line, col, (uint32_t)(e - i + 1), YC_PROB_WARNING, YC_RULE_DUP_KEY, t + b, e - b);
+                    yb_lint_add(s, line, col, (uint32_t)(e - i + 1), YB_PROB_WARNING, YB_RULE_DUP_KEY, t + b, e - b);
                 }
                 kind[depth - 1] = 2;
             }
@@ -153,7 +153,7 @@ static int toml_scan(const char *s, size_t n, char *ml) {
     return d;
 }
 
-static void toml_rules(const char *t, size_t n, yc_lint_sink *s, key_set *k) {
+static void toml_rules(const char *t, size_t n, yb_lint_sink *s, key_set *k) {
     key_set *tables = calloc(1, sizeof *tables);   /* the [tables] seen (one level) */
     if (!tables) abort();
     if (!(tables->bytes = malloc(KEY_BYTES))) abort();
@@ -183,7 +183,7 @@ static void toml_rules(const char *t, size_t n, yc_lint_sink *s, key_set *k) {
             level_push(k);   /* a new table: its keys start again */
             uint32_t off;
             if (!arr && nn && keep_text(tables, norm, nn, &off)) {
-                if (key_add(tables, tables->bytes, off, (uint32_t)nn)) yc_lint_add(s, line, (uint32_t)i, (uint32_t)(c - i + 1), YC_PROB_WARNING, YC_RULE_DUP_TABLE, norm, nn);
+                if (key_add(tables, tables->bytes, off, (uint32_t)nn)) yb_lint_add(s, line, (uint32_t)i, (uint32_t)(c - i + 1), YB_PROB_WARNING, YB_RULE_DUP_TABLE, norm, nn);
             }
             goto next;
         }
@@ -197,7 +197,7 @@ static void toml_rules(const char *t, size_t n, yc_lint_sink *s, key_set *k) {
             size_t nn = toml_norm(ls + i, ke - i, norm, sizeof norm);
             uint32_t off;
             if (nn && keep_text(k, norm, nn, &off) && key_add(k, k->bytes, off, (uint32_t)nn))
-                yc_lint_add(s, line, (uint32_t)i, (uint32_t)(ke - i), YC_PROB_WARNING, YC_RULE_DUP_KEY, norm, nn);
+                yb_lint_add(s, line, (uint32_t)i, (uint32_t)(ke - i), YB_PROB_WARNING, YB_RULE_DUP_KEY, norm, nn);
             depth += toml_scan(ls + c + 1, len - c - 1, &ml);
             if (depth < 0) depth = 0;
         }
@@ -257,7 +257,7 @@ static bool yaml_structural(const char *s, size_t n) {
     return false;
 }
 
-static void yaml_rules(const char *t, size_t n, yc_lint_sink *s, key_set *k) {
+static void yaml_rules(const char *t, size_t n, yb_lint_sink *s, key_set *k) {
     bool keys = !yaml_templated(t, n);
     int cols[LEVELS_MAX];   /* each open mapping's column */
     k->nbytes = 0;
@@ -285,7 +285,7 @@ static void yaml_rules(const char *t, size_t n, yc_lint_sink *s, key_set *k) {
         if (ws > ind && yaml_structural(ls + ws, len - ws)) {   /* a tab in a key's or an item's indentation */
             size_t tab = ind;
             while (ls[tab] != '\t') tab++;
-            yc_lint_add(s, line, (uint32_t)tab, 1, YC_PROB_ERROR, YC_RULE_YAML_TAB, NULL, 0);
+            yb_lint_add(s, line, (uint32_t)tab, 1, YB_PROB_ERROR, YB_RULE_YAML_TAB, NULL, 0);
             goto next;
         }
         if (!ind && len >= 3 && (!strncmp(ls, "---", 3) || !strncmp(ls, "...", 3)) && (len == 3 || ls[3] == ' ')) {   /* a new document */
@@ -331,7 +331,7 @@ static void yaml_rules(const char *t, size_t n, yc_lint_sink *s, key_set *k) {
             uint32_t off;
             bool merge = ke - kb == 2 && !strncmp(ls + kb, "<<", 2);
             if (keys && !merge && keep_text(k, ls + kb, ke - kb, &off) && key_add(k, k->bytes, off, (uint32_t)(ke - kb)))
-                yc_lint_add(s, line, (uint32_t)kb, (uint32_t)(ke - kb), YC_PROB_WARNING, YC_RULE_DUP_KEY, ls + kb, ke - kb);
+                yb_lint_add(s, line, (uint32_t)kb, (uint32_t)(ke - kb), YB_PROB_WARNING, YB_RULE_DUP_KEY, ls + kb, ke - kb);
             vi++;   /* past the ':' */
         }
     value:
@@ -349,11 +349,11 @@ static void yaml_rules(const char *t, size_t n, yc_lint_sink *s, key_set *k) {
     }
 }
 
-void yc_lint_config_rules(const char *text, size_t n, const yc_language *lang, yc_lint_sink *s) {
+void yb_lint_config_rules(const char *text, size_t n, const yb_language *lang, yb_lint_sink *s) {
     if (!lang || !lang->id || !n) return;
     bool json = !strcmp(lang->id, "json"), toml = !strcmp(lang->id, "toml"), yaml = !strcmp(lang->id, "yaml");
     if (!json && !toml && !yaml) return;
-    if (json) for (int i = 0; i < s->n; i++) if (s->out[i].rule == YC_RULE_JSON) return;   /* does not parse: its keys do not tell */
+    if (json) for (int i = 0; i < s->n; i++) if (s->out[i].rule == YB_RULE_JSON) return;   /* does not parse: its keys do not tell */
     key_set *k = calloc(1, sizeof *k);
     if (!k) abort();
     if (!json && !(k->bytes = malloc(KEY_BYTES))) abort();

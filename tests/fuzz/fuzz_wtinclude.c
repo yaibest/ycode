@@ -6,17 +6,17 @@
 #include <string.h>
 
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
-    yc_ignore ig;
-    yc_ignore_parse(&ig, (const char *)data, size);
-    if (ig.n > YC_IGNORE_PATTERNS) abort();
-    for (int i = 0; i < ig.n; i++) if (strlen(ig.p[i].pat) > YC_IGNORE_LINE_MAX) abort();
+    yb_ignore ig;
+    yb_ignore_parse(&ig, (const char *)data, size);
+    if (ig.n > YB_IGNORE_PATTERNS) abort();
+    for (int i = 0; i < ig.n; i++) if (strlen(ig.p[i].pat) > YB_IGNORE_LINE_MAX) abort();
     char path[512];   /* paths from the input's bytes, NULs and newlines as '/' */
     size_t n = size < sizeof path - 1 ? size : sizeof path - 1;
     for (size_t i = 0; i < n; i++) path[i] = data[i] && data[i] != '\n' ? (char)data[i] : '/';
     path[n] = 0;
-    (void)yc_ignore_match(&ig, path, false);
-    (void)yc_ignore_match(&ig, path, true);
-    for (int i = 0; i < ig.n && i < 8; i++) (void)yc_ignore_glob(ig.p[i].pat, path);
-    yc_ignore_free(&ig);
+    (void)yb_ignore_match(&ig, path, false);
+    (void)yb_ignore_match(&ig, path, true);
+    for (int i = 0; i < ig.n && i < 8; i++) (void)yb_ignore_glob(ig.p[i].pat, path);
+    yb_ignore_free(&ig);
     return 0;
 }

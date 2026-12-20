@@ -74,7 +74,7 @@ static int thread_slot(int64_t id, const bool *taken) {
 }
 
 static void test_log(const char *fmt, const char *text) {   /* YCODE_TRAY_TEST: what it did, for the self test */
-    char *log = yc_printf("%s.log", test_file);
+    char *log = yb_printf("%s.log", test_file);
     FILE *f = fopen(log, "a");
     if (f) { fprintf(f, fmt, text ? text : ""); fputc('\n', f); fclose(f); }
     free(log);
@@ -104,7 +104,7 @@ static void settings(const char *json) {
     int locale = -1;
     if (lang && strcmp(lang, "auto")) locale = yc_tr_match(lang);
     else if (getenv("YCODE_LANG")) locale = yc_tr_match(getenv("YCODE_LANG"));
-    else { char tag[64]; yc_os_language(tag, sizeof tag); locale = yc_tr_match(tag); }
+    else { char tag[64]; yb_os_language(tag, sizeof tag); locale = yc_tr_match(tag); }
     yc_tr_set_locale(locale < 0 ? YC_TR_EN_US : locale);
     paused_all = yyjson_get_bool(yyjson_obj_get(root, "bots.paused"));
     yyjson_val *shown = yyjson_obj_get(root, "app.trayIcon");   /* (absent: its default, on) */
@@ -121,7 +121,7 @@ static void apply(const yc_msg *m) {
     switch (m->kind) {
     case EV_THREAD:
         if ((i = thread_at(m->thread, true)) < 0) return;
-        yc_snprintf(th[i].title, sizeof th[i].title, "%s", m->s1 ? m->s1 : "");
+        yb_snprintf(th[i].title, sizeof th[i].title, "%s", m->s1 ? m->s1 : "");
         th[i].status = m->i1;
         th[i].sub = m->ver > 0;
         break;
@@ -133,7 +133,7 @@ static void apply(const yc_msg *m) {
     case EV_MARKS: if ((i = thread_at(m->thread, false)) >= 0) th[i].archived = m->i2 != 0; break;
     case EV_BOT:
         if ((i = bot_at((int64_t)m->ver, true)) < 0) return;
-        yc_snprintf(bots[i].name, sizeof bots[i].name, "%s", m->s1 ? m->s1 : "");
+        yb_snprintf(bots[i].name, sizeof bots[i].name, "%s", m->s1 ? m->s1 : "");
         bots[i].paused = m->i1 != 0;
         bots[i].next_min = m->i2;
         bots[i].bits = m->i3;
@@ -150,7 +150,7 @@ static void apply(const yc_msg *m) {
         win.stuck_pid = (int64_t)m->ver;
         if (test_file) {
             char t[96];
-            yc_snprintf(t, sizeof t, "windows=%d lost=%d stuck=%d", win.n, win.lost, win.stuck);
+            yb_snprintf(t, sizeof t, "windows=%d lost=%d stuck=%d", win.n, win.lost, win.stuck);
             test_log("clients: %s", t);
         }
         if (win.lost && !was_lost) window_lost(win.lost_work);
@@ -167,12 +167,12 @@ static void apply(const yc_msg *m) {
 static void middle_cut(const char *s, char *out, size_t cap) {   /* TITLE_CHARS characters at most, the middle as "…" */
     size_t n = strlen(s), chars = 0;
     for (size_t i = 0; i < n; i++) chars += ((unsigned char)s[i] & 0xC0) != 0x80;
-    if (chars <= TITLE_CHARS) { yc_snprintf(out, cap, "%s", s); return; }
+    if (chars <= TITLE_CHARS) { yb_snprintf(out, cap, "%s", s); return; }
     size_t keep = TITLE_CHARS / 2 - 1, head = 0, tail = n, c = 0;
     while (head < n && c < keep) { head++; while (head < n && ((unsigned char)s[head] & 0xC0) == 0x80) head++; c++; }
     c = 0;
     while (tail > head && c < keep) { tail--; while (tail > head && ((unsigned char)s[tail] & 0xC0) == 0x80) tail--; c++; }
-    yc_snprintf(out, cap, "%.*s…%s", (int)head, s, s + tail);
+    yb_snprintf(out, cap, "%.*s…%s", (int)head, s, s + tail);
 }
 
 static int waiting_count(void) {
@@ -203,29 +203,29 @@ static void build(void) {
     ROW(.label = TR(tray_open), .id = ID_OPEN);
     int nw = waiting_count(), nr = running_count();
     ROW(.separator = true);   /* the core's state, always there: what goes on in the background */
-    if (nr) yc_snprintf(text[n].label, sizeof text[n].label, "%s", TRS(tray_status_running, TN("n", nr)));
-    else yc_snprintf(text[n].label, sizeof text[n].label, "%s", TR(tray_status_idle));
-    if (nw) yc_snprintf(text[n].label + strlen(text[n].label), sizeof text[n].label - strlen(text[n].label), " · %s", TRS(tray_status_waiting, TN("n", nw)));
+    if (nr) yb_snprintf(text[n].label, sizeof text[n].label, "%s", TRS(tray_status_running, TN("n", nr)));
+    else yb_snprintf(text[n].label, sizeof text[n].label, "%s", TR(tray_status_idle));
+    if (nw) yb_snprintf(text[n].label + strlen(text[n].label), sizeof text[n].label - strlen(text[n].label), " · %s", TRS(tray_status_waiting, TN("n", nw)));
     ROW(.label = text[n].label, .disabled = true);
     if (win.lost) {
-        yc_snprintf(text[n].label, sizeof text[n].label, "⚠ %s", TRS(tray_lost, TN("n", win.lost_work)));
+        yb_snprintf(text[n].label, sizeof text[n].label, "⚠ %s", TRS(tray_lost, TN("n", win.lost_work)));
         ROW(.label = text[n].label, .disabled = true);
         ROW(.label = TR(tray_reopen), .id = ID_REOPEN, .child = true);
     }
     if (win.stuck) {
-        yc_snprintf(text[n].label, sizeof text[n].label, "⚠ %s", TR(tray_stuck));
+        yb_snprintf(text[n].label, sizeof text[n].label, "⚠ %s", TR(tray_stuck));
         ROW(.label = text[n].label, .disabled = true);
         ROW(.label = TR(tray_restart), .id = ID_RESTART, .child = true);
     }
     if (nw) {
         ROW(.separator = true);
-        yc_snprintf(text[n].label, sizeof text[n].label, "● %s", TRS(tray_waiting, TN("n", nw)));
+        yb_snprintf(text[n].label, sizeof text[n].label, "● %s", TRS(tray_waiting, TN("n", nw)));
         ROW(.label = text[n].label);
         int shown = 0;
         bool taken[THREAD_SLOTS] = { false };
         for (int i = 0; i < nth && n < MENU_MAX - 1; i++) {
             if (th[i].waiting <= 0 || th[i].sub || th[i].archived) continue;
-            if (shown == GROUP_ROWS) { yc_snprintf(text[n].label, sizeof text[n].label, "%s", TRS(tray_more, TN("n", nw - GROUP_ROWS))); ROW(.label = text[n].label, .id = ID_MORE, .child = true); break; }
+            if (shown == GROUP_ROWS) { yb_snprintf(text[n].label, sizeof text[n].label, "%s", TRS(tray_more, TN("n", nw - GROUP_ROWS))); ROW(.label = text[n].label, .id = ID_MORE, .child = true); break; }
             middle_cut(th[i].title, text[n].label, sizeof text[n].label);
             int k = thread_slot(th[i].id, taken);
             taken[k] = true;
@@ -241,23 +241,23 @@ static void build(void) {
         for (int i = 0, listed = 0; i < nbots && listed < GROUP_ROWS; i++) {
             if (!(bots[i].bits & 4)) continue;
             listed++;
-            yc_snprintf(text[n].label, sizeof text[n].label, "%s", bots[i].name);
-            if (bots[i].bits & 1) yc_snprintf(text[n].detail, sizeof text[n].detail, "%s", TR(tray_bot_running));
-            else if (bots[i].paused || paused_all) yc_snprintf(text[n].detail, sizeof text[n].detail, "%s", TR(tray_bot_paused));
+            yb_snprintf(text[n].label, sizeof text[n].label, "%s", bots[i].name);
+            if (bots[i].bits & 1) yb_snprintf(text[n].detail, sizeof text[n].detail, "%s", TR(tray_bot_running));
+            else if (bots[i].paused || paused_all) yb_snprintf(text[n].detail, sizeof text[n].detail, "%s", TR(tray_bot_paused));
             else if (bots[i].next_min > 0) {
                 time_t t = (time_t)bots[i].next_min * 60;
                 struct tm tm;
-                yc_localtime((int64_t)t, &tm);
+                yb_localtime((int64_t)t, &tm);
                 char when[32];
                 strftime(when, sizeof when, (int64_t)t - (int64_t)time(NULL) < 20 * 3600 ? "%H:%M" : "%m-%d %H:%M", &tm);
-                yc_snprintf(text[n].detail, sizeof text[n].detail, "%s", TRS(tray_bot_next, TS("time", when)));
+                yb_snprintf(text[n].detail, sizeof text[n].detail, "%s", TRS(tray_bot_next, TS("time", when)));
             } else text[n].detail[0] = 0;
             ROW(.label = text[n].label, .detail = text[n].detail[0] ? text[n].detail : NULL, .child = true);
         }
         ROW(.label = TR(tray_pause_all), .id = ID_PAUSE, .checked = paused_all);
     }
     ROW(.separator = true);
-    ROW(.label = TR(tray_login), .id = ID_LOGIN, .checked = yc_autostart_get(NULL));
+    ROW(.label = TR(tray_login), .id = ID_LOGIN, .checked = yb_autostart_get(NULL));
     ROW(.label = TR(tray_settings), .id = ID_SETTINGS);
     ROW(.separator = true);
     ROW(.label = TR(tray_quit), .id = ID_QUIT);
@@ -273,19 +273,19 @@ static void build(void) {
         else kit_tray_busy(busy);
     }
     if (!test_file) { kit_tray_menu(rows, n); kit_tray_state(state); return; }
-    yc_buf b = { 0 };   /* the self test's copy: a line a row */
-    char *head = yc_printf("icon: %s%s\n", state == KIT_TRAY_WARN ? "warn" : state == KIT_TRAY_DOT ? "dot" : "plain", icon_shown ? "" : " (hidden)");
-    yc_buf_puts(&b, head);
+    yb_buf b = { 0 };   /* the self test's copy: a line a row */
+    char *head = yb_printf("icon: %s%s\n", state == KIT_TRAY_WARN ? "warn" : state == KIT_TRAY_DOT ? "dot" : "plain", icon_shown ? "" : " (hidden)");
+    yb_buf_puts(&b, head);
     free(head);
     for (int i = 0; i < n; i++) {
-        char *line = rows[i].separator ? yc_strdup("----\n")
-                   : yc_printf("%s#%d %s%s%s%s%s\n", rows[i].child ? "  " : "", rows[i].id, rows[i].checked ? "[x] " : "", rows[i].label,
+        char *line = rows[i].separator ? yb_strdup("----\n")
+                   : yb_printf("%s#%d %s%s%s%s%s\n", rows[i].child ? "  " : "", rows[i].id, rows[i].checked ? "[x] " : "", rows[i].label,
                                rows[i].detail ? " · " : "", rows[i].detail ? rows[i].detail : "", "");
-        yc_buf_puts(&b, line);
+        yb_buf_puts(&b, line);
         free(line);
     }
-    yc_fs_write_atomic(test_file, b.p ? b.p : "", b.len, YC_FS_FILE_SHARED, NULL);
-    yc_buf_free(&b);
+    yb_fs_write_atomic(test_file, b.p ? b.p : "", b.len, YB_FS_FILE_SHARED, NULL);
+    yb_buf_free(&b);
 }
 
 /* ---- what a click does ---- */
@@ -293,7 +293,7 @@ static void build(void) {
 static void open_window(const char *arg) {
     if (test_file) { test_log("open: %s", arg ? arg : "-"); return; }
     char *err = NULL;
-    if (!yc_spawn_detached(window_exe, arg, data_dir, NULL, &err)) fprintf(stderr, "ycode tray: the window not started: %s\n", err ? err : "?");
+    if (!yb_spawn_detached(window_exe, arg, data_dir, NULL, &err)) fprintf(stderr, "ycode tray: the window not started: %s\n", err ? err : "?");
     free(err);
 }
 
@@ -308,8 +308,8 @@ static void window_lost(int work) {
     if (test_file) test_log("notify: %s", text);
     else {
         static bool ready, tried;
-        if (!tried) { tried = true; ready = yc_notify_init(TR(tray_reopen), TR(tray_cancel)); }
-        if (ready) yc_notify_post("ycode-window-lost", "ycode", text, false);
+        if (!tried) { tried = true; ready = yb_notify_init(TR(tray_reopen), TR(tray_cancel)); }
+        if (ready) yb_notify_post("ycode-window-lost", "ycode", text, false);
     }
     if (!win.reopened && !getenv("YCODE_TRAY_NO_REOPEN")) { win.reopened = true; open_window(NULL); }
 }
@@ -317,17 +317,17 @@ static void window_lost(int work) {
 /* "Restart the window": the one that does not answer killed (when it is this program), then another started */
 static void restart_window(void) {
     int64_t pid = win.stuck_pid;
-    if (test_file) { char t[32]; yc_snprintf(t, sizeof t, "%lld", (long long)pid); test_log("restart: %s", t); }
-    else if (pid > 0 && pid != yc_self_pid() && yc_pid_runs_self(pid) && yc_pid_kill(pid)) {
-        double until = yc_now() + DEAD_WAIT;   /* (its window lock goes with it: the next one must not find it held) */
-        while (yc_pid_alive(pid) && yc_now() < until) uv_sleep(20);
+    if (test_file) { char t[32]; yb_snprintf(t, sizeof t, "%lld", (long long)pid); test_log("restart: %s", t); }
+    else if (pid > 0 && pid != yb_self_pid() && yb_pid_runs_self(pid) && yb_pid_kill(pid)) {
+        double until = yb_now() + DEAD_WAIT;   /* (its window lock goes with it: the next one must not find it held) */
+        while (yb_pid_alive(pid) && yb_now() < until) uv_sleep(20);
     }
     open_window(NULL);
 }
 
 static bool confirm(const char *title, const char *text) {
     if (!test_file) return kit_tray_confirm(title, text, TR(tray_quit_ok), TR(tray_cancel));
-    char *log = yc_printf("%s.log", test_file);
+    char *log = yb_printf("%s.log", test_file);
     FILE *f = fopen(log, "a");
     if (f) { fprintf(f, "confirm: %s\n", text); fclose(f); }
     free(log);
@@ -338,28 +338,28 @@ static bool confirm(const char *title, const char *text) {
 static void clicked(int id) {
     if (id == ID_OPEN || id == ID_MORE) open_window(NULL);
     else if (id >= ID_THREAD && id < ID_THREAD + THREAD_SLOTS && menu_threads[id - ID_THREAD]) {
-        char *arg = yc_printf("--open-thread=%lld", (long long)menu_threads[id - ID_THREAD]);
+        char *arg = yb_printf("--open-thread=%lld", (long long)menu_threads[id - ID_THREAD]);
         open_window(arg);
         free(arg);
     } else if (id == ID_SETTINGS) open_window("--open-settings");
     else if (id == ID_PAUSE) {
         yc_msg *m = yc_msg_new(CMD_SETTINGS_SET);
-        m->s1 = yc_strdup("bots.paused");
-        m->s2 = yc_strdup(paused_all ? "false" : "true");
+        m->s1 = yb_strdup("bots.paused");
+        m->s2 = yb_strdup(paused_all ? "false" : "true");
         m->seq = ++settings_seq;
         lk->send(m);
     } else if (id == ID_REOPEN) open_window(NULL);
     else if (id == ID_RESTART) restart_window();
     else if (id == ID_LOGIN) {
-        char *self = yc_self_exe();
-        yc_autostart_set(!yc_autostart_get(NULL), self);
+        char *self = yb_self_exe();
+        yb_autostart_set(!yb_autostart_get(NULL), self);
         free(self);
         dirty = true;
     } else if (id == ID_QUIT) {
         int nb = resident_bots(), nr = running_count();
         char text[600] = "";
-        if (nb) yc_snprintf(text, sizeof text, "%s", TRS(tray_quit_bots, TN("n", nb)));
-        if (nr) yc_snprintf(text + strlen(text), sizeof text - strlen(text), "%s%s", nb ? " " : "", TRS(tray_quit_running, TN("n", nr)));
+        if (nb) yb_snprintf(text, sizeof text, "%s", TRS(tray_quit_bots, TN("n", nb)));
+        if (nr) yb_snprintf(text + strlen(text), sizeof text - strlen(text), "%s%s", nb ? " " : "", TRS(tray_quit_running, TN("n", nr)));
         if ((nb || nr) && !confirm(TR(tray_quit_title), text)) return;
         lk->send(yc_msg_new(CMD_QUIT));   /* the core stops (its agents and its windows with it); the tray after it */
         quitting = true;
@@ -388,15 +388,15 @@ static void ticker(void *u) {   /* a wake each 15 s: the times in the menu */
 }
 
 static void test_loop(void) {
-    char *click = yc_printf("%s.click", test_file), *stop = yc_printf("%s.stop", test_file);
+    char *click = yb_printf("%s.click", test_file), *stop = yb_printf("%s.stop", test_file);
     double last_build = 0;
     while (!core_gone) {
         drain();
-        if (yc_fs_exists(stop) && !quitting) { yc_fs_remove(stop, NULL); lk->send(yc_msg_new(CMD_QUIT)); quitting = true; }
+        if (yb_fs_exists(stop) && !quitting) { yb_fs_remove(stop, NULL); lk->send(yc_msg_new(CMD_QUIT)); quitting = true; }
         size_t n = 0;
-        char *c = yc_fs_read(click, 256, &n);
+        char *c = yb_fs_read(click, 256, &n);
         if (c) {
-            yc_fs_remove(click, NULL);
+            yb_fs_remove(click, NULL);
             int id = atoi(c);
             if (!id) {   /* by the start of a label */
                 if (!strncmp(c, "quit", 4)) id = ID_QUIT;
@@ -409,7 +409,7 @@ static void test_loop(void) {
             if (id) clicked(id);
             free(c);
         }
-        if (yc_now() - last_build > 2) { dirty = true; last_build = yc_now(); }
+        if (yb_now() - last_build > 2) { dirty = true; last_build = yb_now(); }
         uv_sleep(50);
     }
     free(click);
@@ -422,8 +422,8 @@ bool ui_tray_wanted(void) {
 }
 
 int ui_tray_resident(void) {
-    data_dir = getenv("YCODE_DATA_DIR") ? yc_strdup(getenv("YCODE_DATA_DIR")) : yc_data_dir();
-    window_exe = yc_self_exe();   /* the window is this program without --core */
+    data_dir = getenv("YCODE_DATA_DIR") ? yb_strdup(getenv("YCODE_DATA_DIR")) : yb_data_dir();
+    window_exe = yb_self_exe();   /* the window is this program without --core */
     if (!window_exe) return yc_core_serve();
     settings(NULL);   /* the system's language until the core says */
     test_file = getenv("YCODE_TRAY_TEST") && *getenv("YCODE_TRAY_TEST") ? getenv("YCODE_TRAY_TEST") : NULL;
@@ -437,11 +437,11 @@ int ui_tray_resident(void) {
     }
     if (!lk->start(test_file ? NULL : kit_tray_wake)) return yc_core_resident_status();   /* another core has the data folder: 3 */
     if (!test_file) kit_tray_on_reopen(reopened);
-    if (!test_file) yc_autostart_follow(window_exe);   /* the app moved since it was set: set again for here */
+    if (!test_file) yb_autostart_follow(window_exe);   /* the app moved since it was set: set again for here */
     yc_msg *h = yc_msg_new(CMD_HELLO);
     h->i1 = YC_PROTO_VERSION;
-    h->i2 = (int)yc_self_pid();
-    h->s2 = yc_strdup("tray");   /* a window's state is not kept for it (core/clients.c) */
+    h->i2 = (int)yb_self_pid();
+    h->s2 = yb_strdup("tray");   /* a window's state is not kept for it (core/clients.c) */
     lk->send(h);
     if (test_file) test_loop();
     else {

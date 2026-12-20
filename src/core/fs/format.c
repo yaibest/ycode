@@ -33,50 +33,50 @@ static bool inside(const char *rel) {
 
 static void format_work(void *u) {
     format_job *j = u;
-    char *abs = yc_printf("%s/%s", j->root, j->rel);
-    char *dir = yc_strdup(abs);
+    char *abs = yb_printf("%s/%s", j->root, j->rel);
+    char *dir = yb_strdup(abs);
     char *slash = strrchr(dir, '/');
     if (slash) *slash = 0;
     char *exe = NULL;    /* the formatter's name, as its arguments are chosen by (yc_format_argv) */
-    char **head = NULL;  /* what runs it (os/env.h yc_env_command: node and the script of an npm .cmd on Windows) */
+    char **head = NULL;  /* what runs it (os/env.h yb_env_command: node and the script of an npm .cmd on Windows) */
     const char *name = NULL;
     for (int i = 0; !head && yc_format_nth(j->rel, i); i++) {
         const char *f = yc_format_nth(j->rel, i);
         if (!name) name = f;
         if (!strcmp(f, "prettier")) {   /* the project's own first */
 #ifdef _WIN32
-            char *local = yc_printf("%s/node_modules/.bin/prettier.cmd", j->root);   /* (npm's shim there) */
+            char *local = yb_printf("%s/node_modules/.bin/prettier.cmd", j->root);   /* (npm's shim there) */
 #else
-            char *local = yc_printf("%s/node_modules/.bin/prettier", j->root);
+            char *local = yb_printf("%s/node_modules/.bin/prettier", j->root);
 #endif
-            if (yc_fs_exists(local)) head = yc_env_command(local);
+            if (yb_fs_exists(local)) head = yb_env_command(local);
             free(local);
         }
-        if (!head) head = yc_env_command(f);
-        if (head) exe = yc_strdup(f);
+        if (!head) head = yb_env_command(f);
+        if (head) exe = yb_strdup(f);
     }
-    if (!name) { j->err = yc_strdup(YC_T("core-no-formatter")); goto out; }
+    if (!name) { j->err = yb_strdup(YC_T("core-no-formatter")); goto out; }
     if (!exe) { j->err = yc_t("core-no-formatter-installed", name, NULL); goto out; }
-    char *in = yc_printf("%s/format-%d.in", CORE.data_dir, j->seq);
-    if (yc_fs_write_file(in, j->text, strlen(j->text), YC_FS_FILE_PRIVATE, NULL)) {
+    char *in = yb_printf("%s/format-%d.in", CORE.data_dir, j->seq);
+    if (yb_fs_write_file(in, j->text, strlen(j->text), YB_FS_FILE_PRIVATE, NULL)) {
         char *fa[10], *argv[12];
         int argc = yc_format_argv(abs, exe, fa, 10), n = 0;
         for (int k = 0; head[k] && n < 2; k++) argv[n++] = head[k];
         for (int k = 1; k < argc; k++) argv[n++] = fa[k];
         argv[n] = NULL;
-        int rc = yc_run_stdin(dir, argv, in, &j->out, 64u << 20);
+        int rc = yb_run_stdin(dir, argv, in, &j->out, 64u << 20);
         for (int k = 1; k < argc; k++) free(fa[k]);
         if (rc != 0 || !j->out) {
             free(j->out);
             j->out = NULL;
-            j->err = yc_printf("%s could not format this file", yc_basename(exe));
+            j->err = yb_printf("%s could not format this file", yb_basename(exe));
         }
-    } else j->err = yc_strdup(YC_T("core-format-write-failed"));
+    } else j->err = yb_strdup(YC_T("core-format-write-failed"));
 
-    yc_fs_remove(in, NULL);
+    yb_fs_remove(in, NULL);
     free(in);
 out:
-    yc_env_free_list(head);
+    yb_env_free_list(head);
     free(exe);
     free(abs);
     free(dir);
@@ -103,10 +103,10 @@ void yc_format(int64_t root, int seq, const char *rel, const char *text) {
     format_job *j = calloc(1, sizeof *j);
     j->thread = root;   /* EV_FORMATTED goes back to the root */
     j->seq = seq;
-    j->root = yc_strdup(folder);
-    j->rel = yc_strdup(rel);
-    j->text = yc_strdup(text);
-    char *key = yc_printf("format:%s/%s", j->root, j->rel);
-    yc_sched(&(yc_task_opts){ .lane = YC_LANE_IO, .prio = YC_PRIO_VISIBLE, .key = key }, format_work, format_done, j);
+    j->root = yb_strdup(folder);
+    j->rel = yb_strdup(rel);
+    j->text = yb_strdup(text);
+    char *key = yb_printf("format:%s/%s", j->root, j->rel);
+    yb_sched(&(yb_task_opts){ .lane = YC_LANE_IO, .prio = YC_PRIO_VISIBLE, .key = key }, format_work, format_done, j);
     free(key);
 }

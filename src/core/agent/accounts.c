@@ -30,9 +30,9 @@ typedef struct {
     char *warn;                      /* added, but its sessions folder not linked: said after */
 } account_job;
 
-static char *expand(const char *p) {   /* "~/x" from the home folder, with "/" (yc_path_fwd) */
-    char *d = yc_path_expand(p);
-    if (d) yc_path_fwd(d);
+static char *expand(const char *p) {   /* "~/x" from the home folder, with "/" (yb_path_fwd) */
+    char *d = yb_path_expand(p);
+    if (d) yb_path_fwd(d);
     return d;
 }
 
@@ -40,9 +40,9 @@ static char *expand(const char *p) {   /* "~/x" from the home folder, with "/" (
 static void account_work(void *u) {
     account_job *j = u;
     size_t len = 0;
-    char *json = yc_fs_read(j->path, AGENTS_JSON_MAX, &len);
+    char *json = yb_fs_read(j->path, AGENTS_JSON_MAX, &len);
     yyjson_doc *d = json ? yyjson_read(json, len, 0) : NULL;
-    if (json && !yyjson_is_arr(yyjson_doc_get_root(d))) { j->err = yc_strdup(YC_T("core-agents-json-not-list")); goto out; }
+    if (json && !yyjson_is_arr(yyjson_doc_get_root(d))) { j->err = yb_strdup(YC_T("core-agents-json-not-list")); goto out; }
     yyjson_mut_doc *md = yyjson_mut_doc_new(NULL);
     yyjson_mut_val *arr = yyjson_mut_arr(md);
     size_t i, n;
@@ -82,17 +82,17 @@ static void account_work(void *u) {
     }
     if (j->add) {
         int me = 0;
-        if (!yc_fs_mkdirs(j->home, YC_FS_PRIVATE, &me)) {
-            j->err = me == UV_ENOTDIR ? yc_t("core-account-folder-file", j->home, NULL) : yc_t("core-mkdir-failed", j->home, yc_fs_err_text(me));
+        if (!yb_fs_mkdirs(j->home, YB_FS_PRIVATE, &me)) {
+            j->err = me == UV_ENOTDIR ? yc_t("core-account-folder-file", j->home, NULL) : yc_t("core-mkdir-failed", j->home, yb_fs_err_text(me));
             yyjson_mut_doc_free(md);
             goto out;
         }
         if (j->link_to) {   /* its sessions in the default folder: switching accounts keeps the session */
-            char *mine = yc_printf("%s/%s", j->home, j->link_name);
-            if (yc_fs_kind_of(mine, false) == YC_FS_NONE) {
+            char *mine = yb_printf("%s/%s", j->home, j->link_name);
+            if (yb_fs_kind_of(mine, false) == YB_FS_NONE) {
                 int r = 0;
-                if (!yc_fs_mkdirs(j->link_to, YC_FS_PRIVATE, &r) || !yc_fs_link_dir(j->link_to, mine, &r))
-                    j->warn = yc_t("core-account-link-failed", j->link_to, yc_fs_err_text(r));   /* added all the same */
+                if (!yb_fs_mkdirs(j->link_to, YB_FS_PRIVATE, &r) || !yb_fs_link_dir(j->link_to, mine, &r))
+                    j->warn = yc_t("core-account-link-failed", j->link_to, yb_fs_err_text(r));   /* added all the same */
             }
             free(mine);
         }
@@ -107,7 +107,7 @@ static void account_work(void *u) {
     char *out = yyjson_mut_write(md, YYJSON_WRITE_PRETTY, NULL);
     yyjson_mut_doc_free(md);
     int we = UV_ENOMEM;   /* only its owner reads it: it holds keys */
-    if (!out || !yc_fs_write_atomic(j->path, out, strlen(out), YC_FS_FILE_PRIVATE, &we)) j->err = yc_t("core-write-failed-why", j->path, yc_fs_err_text(we));
+    if (!out || !yb_fs_write_atomic(j->path, out, strlen(out), YB_FS_FILE_PRIVATE, &we)) j->err = yc_t("core-write-failed-why", j->path, yb_fs_err_text(we));
     free(out);
 out:
     yyjson_doc_free(d);
@@ -136,29 +136,29 @@ void yc_agent_account(bool add, const char *base, const char *name, const char *
     account_job *j = calloc(1, sizeof *j);
     if (!j) abort();
     j->add = add;
-    j->path = yc_printf("%s/agents.json", CORE.data_dir);
+    j->path = yb_printf("%s/agents.json", CORE.data_dir);
     if (add) {
         for (int n = 2; n < 1000 && !j->id; n++) {   /* <base>-2, -3...: the first free */
-            char *id = yc_printf("%s-%d", b->id, n);
+            char *id = yb_printf("%s-%d", b->id, n);
             if (!yc_agent_find(id)) j->id = id; else free(id);
         }
         if (!j->id) { free(j->path); free(j); return; }
-        j->home = yc_path_from_user(home, NULL);
+        j->home = yb_path_from_user(home, NULL);
         if (!j->home) {   /* a relative one would be the core's working folder's */
             char *e = yc_t("core-account-folder-relative", home, NULL);
             yc_toast(e, 2);
             free(e); free(j->home); free(j->id); free(j->path); free(j);
             return;
         }
-        j->name = yc_strdup(name);
-        j->base = yc_strdup(b->base ? b->base : b->id);   /* a profile of the CLI itself, not of another profile */
-        j->link_name = yc_strdup(claude ? "projects" : "sessions");
+        j->name = yb_strdup(name);
+        j->base = yb_strdup(b->base ? b->base : b->id);   /* a profile of the CLI itself, not of another profile */
+        j->link_name = yb_strdup(claude ? "projects" : "sessions");
         /* the sessions of the agent it is added from: its own folder's (a profile's), else the CLI's default */
-        char *def = b->home ? yc_strdup(b->home) : expand(claude ? "~/.claude" : "~/.codex");
-        j->link_to = yc_printf("%s/%s", def, j->link_name);
+        char *def = b->home ? yb_strdup(b->home) : expand(claude ? "~/.claude" : "~/.codex");
+        j->link_to = yb_printf("%s/%s", def, j->link_name);
         free(def);
-    } else j->id = yc_strdup(b->id);
-    yc_sched(&(yc_task_opts){ .lane = YC_LANE_IO, .flags = YC_TASK_KEEP, .serial = "agents.json" }, account_work, account_after, j);
+    } else j->id = yb_strdup(b->id);
+    yb_sched(&(yb_task_opts){ .lane = YC_LANE_IO, .flags = YB_TASK_KEEP, .serial = "agents.json" }, account_work, account_after, j);
 }
 
 /* CMD_AGENT_ACCOUNT's provider: entry {id (none: new), name, base, url, key, wire, models_url, models}, checked here: a
@@ -177,17 +177,17 @@ void yc_agent_provider_save(const char *entry_json) {
     if (!ok) { yyjson_doc_free(d); yc_toast(YC_T("core-provider-invalid"), 2); return; }
     account_job *j = calloc(1, sizeof *j);
     if (!j) abort();
-    j->path = yc_printf("%s/agents.json", CORE.data_dir);
-    if (old) j->id = yc_strdup(old->id);
+    j->path = yb_printf("%s/agents.json", CORE.data_dir);
+    if (old) j->id = yb_strdup(old->id);
     else {   /* <name's letters>, then -2, -3... until free */
         char slug[48];
         size_t k = 0;
         for (const char *c = name; *c && k < sizeof slug - 1; c++)
             slug[k++] = (*c >= 'A' && *c <= 'Z') ? (char)(*c + 32) : ((*c >= 'a' && *c <= 'z') || (*c >= '0' && *c <= '9')) ? *c : '-';
         slug[k] = 0;
-        if (!k || slug[0] == '-') yc_snprintf(slug, sizeof slug, "provider");
+        if (!k || slug[0] == '-') yb_snprintf(slug, sizeof slug, "provider");
         for (int n = 1; n < 1000 && !j->id; n++) {
-            char *cand = n == 1 ? yc_strdup(slug) : yc_printf("%s-%d", slug, n);
+            char *cand = n == 1 ? yb_strdup(slug) : yb_printf("%s-%d", slug, n);
             if (!yc_agent_find(cand) && !yc_direct_find(cand)) j->id = cand; else free(cand);
         }
     }
@@ -204,7 +204,7 @@ void yc_agent_provider_save(const char *entry_json) {
     yyjson_mut_doc_free(md);
     yyjson_doc_free(d);
     if (!j->id || !j->entry) { account_after(j, false); return; }
-    yc_sched(&(yc_task_opts){ .lane = YC_LANE_IO, .flags = YC_TASK_KEEP, .serial = "agents.json" }, account_work, account_after, j);
+    yb_sched(&(yb_task_opts){ .lane = YC_LANE_IO, .flags = YB_TASK_KEEP, .serial = "agents.json" }, account_work, account_after, j);
     yc_meta_refresh();   /* a provider was added or changed: models.dev's table may be a week old */
 }
 
@@ -223,30 +223,30 @@ void yc_agent_entry_save(const char *entry_json) {
     }
     account_job *j = calloc(1, sizeof *j);
     if (!j) abort();
-    j->path = yc_printf("%s/agents.json", CORE.data_dir);
+    j->path = yb_printf("%s/agents.json", CORE.data_dir);
     yyjson_mut_doc *md = yyjson_mut_doc_new(NULL);
     yyjson_mut_val *out = yyjson_mut_obj(md);
     size_t nargs = yyjson_arr_size(yyjson_obj_get(e, "args")), nenv = yyjson_obj_size(yyjson_obj_get(e, "env"));
     if (builtin) {
-        j->id = yc_strdup(old->id);
+        j->id = yb_strdup(old->id);
         if (enabled && !nargs && !nenv) {   /* its defaults: no override */
             yyjson_mut_doc_free(md); yyjson_doc_free(d);
-            yc_sched(&(yc_task_opts){ .lane = YC_LANE_IO, .flags = YC_TASK_KEEP, .serial = "agents.json" }, account_work, account_after, j);
+            yb_sched(&(yb_task_opts){ .lane = YC_LANE_IO, .flags = YB_TASK_KEEP, .serial = "agents.json" }, account_work, account_after, j);
             return;
         }
         yyjson_mut_obj_add_strcpy(md, out, "id", old->id);
         if (!enabled) yyjson_mut_obj_add_bool(md, out, "enabled", false);
     } else {
-        if (old) j->id = yc_strdup(old->id);
+        if (old) j->id = yb_strdup(old->id);
         else {   /* <name's letters>, then -2, -3... until free */
             char slug[48];
             size_t k = 0;
             for (const char *c = name; *c && k < sizeof slug - 1; c++)
                 slug[k++] = (*c >= 'A' && *c <= 'Z') ? (char)(*c + 32) : ((*c >= 'a' && *c <= 'z') || (*c >= '0' && *c <= '9')) ? *c : '-';
             slug[k] = 0;
-            if (!k || slug[0] == '-') yc_snprintf(slug, sizeof slug, "agent");
+            if (!k || slug[0] == '-') yb_snprintf(slug, sizeof slug, "agent");
             for (int n = 1; n < 1000 && !j->id; n++) {
-                char *cand = n == 1 ? yc_strdup(slug) : yc_printf("%s-%d", slug, n);
+                char *cand = n == 1 ? yb_strdup(slug) : yb_printf("%s-%d", slug, n);
                 if (!yc_agent_find(cand)) j->id = cand; else free(cand);
             }
         }
@@ -264,5 +264,5 @@ void yc_agent_entry_save(const char *entry_json) {
     j->entry = yyjson_mut_write(md, 0, NULL);
     yyjson_mut_doc_free(md);
     yyjson_doc_free(d);
-    yc_sched(&(yc_task_opts){ .lane = YC_LANE_IO, .flags = YC_TASK_KEEP, .serial = "agents.json" }, account_work, account_after, j);
+    yb_sched(&(yb_task_opts){ .lane = YC_LANE_IO, .flags = YB_TASK_KEEP, .serial = "agents.json" }, account_work, account_after, j);
 }

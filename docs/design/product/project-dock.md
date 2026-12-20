@@ -105,7 +105,7 @@ EV_PROJECT_SUMMARY   project
 
 rail 显示时，侧栏顶上的项目按钮（`sidebar.c` 的 `project`）不再显示项目名，只留菜单（同一入口只出现一次）；工作台的项目头本来就没有项目列表。
 
-悬停卡片里的会话列表来自 core：`EV_PROJECT_SUMMARY` 的 blob 带这个项目出错、等你、运行中、待验收的会话（2026-12-16 加了运行中和时间；每种最多 `YC_DOCK_ASKS` 5 个，“线程 id \t e|w|u|r \t 时间 \t 标题”一行一个，时间是 Unix 秒：运行中的是这一轮开始的时间，其余是最后更新的时间；标题截到 80 字节，用 `yc_utf8_cut`），UI 不扫线程。卡片的样子见 `docs/ui.md` 的“悬停卡片”。
+悬停卡片里的会话列表来自 core：`EV_PROJECT_SUMMARY` 的 blob 带这个项目出错、等你、运行中、待验收的会话（2026-12-16 加了运行中和时间；每种最多 `YC_DOCK_ASKS` 5 个，“线程 id \t e|w|u|r \t 时间 \t 标题”一行一个，时间是 Unix 秒：运行中的是这一轮开始的时间，其余是最后更新的时间；标题截到 80 字节，用 `yb_utf8_cut`），UI 不扫线程。卡片的样子见 `docs/ui.md` 的“悬停卡片”。
 
 ## 底部 Dock
 

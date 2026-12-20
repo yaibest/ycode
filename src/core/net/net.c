@@ -30,8 +30,8 @@ typedef struct nreq nreq;
 
 typedef struct natt {
     nreq *r;                     /* NULL once its request let it go */
-    const yc_http_impl *impl;
-    yc_http *h;
+    const yb_http_impl *impl;
+    yb_http *h;
     size_t queued;               /* its bytes in the event queue (ev_lock) */
     bool paused;                 /* (ev_lock) */
     bool done;
@@ -49,13 +49,13 @@ struct nreq {
     bool secret_path;            /* the request's: its path not logged */
     char *method, *url, *body;
     size_t nbody;
-    yc_http_header *hdrs;
+    yb_http_header *hdrs;
     int nhdrs;
-    yc_url pu;
-    char hostkey[YC_HOST_MAX + 8];   /* "host:port": what YC_NET_PER_HOST counts */
+    yb_url pu;
+    char hostkey[YB_HOST_MAX + 8];   /* "host:port": what YC_NET_PER_HOST counts */
     char *proxy;                 /* the request's own (NULL: N6) */
     bool proxy_own, allow_lan, no_redirect, collect;
-    const yc_http_impl *impl;
+    const yb_http_impl *impl;
     int connect_ms;
     size_t max_body;
     uint64_t t0, total_due, idle_ms, last_byte;
@@ -66,7 +66,7 @@ struct nreq {
     char *head;                  /* the final response's */
     size_t nhead;
     int status;
-    yc_buf acc;                  /* collect's body */
+    yb_buf acc;                  /* collect's body */
     size_t bytes;
     /* to_file */
     char *file;
@@ -166,22 +166,22 @@ static void push(natt *a, int kind, int status, int err, long code, const char *
 static void cb_head(void *u, int status, const char *head, size_t n) { push(u, EV_HEAD, status, 0, 0, head, n); }
 static void cb_data(void *u, const char *p, size_t n) { if (n) push(u, EV_DATA, 0, 0, 0, p, n); }
 static void cb_done(void *u, int err, long code, const char *why) { push(u, EV_DONE, 0, err, code, why, why ? strlen(why) : 0); }
-static const yc_http_callbacks WAY_CB = { cb_head, cb_data, cb_done };
+static const yb_http_callbacks WAY_CB = { cb_head, cb_data, cb_done };
 
 /* ---- small things ---- */
 
 const char *yc_net_why_id(int err) {
     switch (err) {
-    case YC_NET_DNS: return YC_T("core-net-dns");
-    case YC_NET_CONNECT: return YC_T("core-net-connect");
-    case YC_NET_PROXY: return YC_T("core-net-proxy");
-    case YC_NET_TLS: return YC_T("core-net-tls");
-    case YC_NET_TIMEOUT: return YC_T("core-net-timeout");
-    case YC_NET_TOO_LARGE: return YC_T("core-net-too-large");
-    case YC_NET_PROTOCOL: return YC_T("core-net-protocol");
-    case YC_NET_CANCELLED: return YC_T("core-net-cancelled");
-    case YC_NET_UNAVAILABLE: return YC_T("core-net-unavailable");
-    case YC_NET_BUSY: return YC_T("core-net-busy");
+    case YB_NET_DNS: return YC_T("core-net-dns");
+    case YB_NET_CONNECT: return YC_T("core-net-connect");
+    case YB_NET_PROXY: return YC_T("core-net-proxy");
+    case YB_NET_TLS: return YC_T("core-net-tls");
+    case YB_NET_TIMEOUT: return YC_T("core-net-timeout");
+    case YB_NET_TOO_LARGE: return YC_T("core-net-too-large");
+    case YB_NET_PROTOCOL: return YC_T("core-net-protocol");
+    case YB_NET_CANCELLED: return YC_T("core-net-cancelled");
+    case YB_NET_UNAVAILABLE: return YC_T("core-net-unavailable");
+    case YB_NET_BUSY: return YC_T("core-net-busy");
     case YC_NET_FILE: return YC_T("core-net-file");
     default: return NULL;
     }
@@ -211,12 +211,12 @@ static int host_running(const char *key) {
 static void log_end(nreq *r, int err) {
     const char *t = getenv("YCODE_TRACE_NET");
     bool trace = t && *t && strcmp(t, "0");
-    if (err == YC_NET_OK && !trace) return;
+    if (err == YB_NET_OK && !trace) return;
     if (r->silent && !trace) return;
-    const char *path = r->secret_path ? "/..." : r->url ? yc_url_path(r->url, &r->pu) : "/";
+    const char *path = r->secret_path ? "/..." : r->url ? yb_url_path(r->url, &r->pu) : "/";
     size_t np = strcspn(path, "?#");   /* never the query: a key may be in it */
     fprintf(stderr, "ycode net: %s %s%.*s %d %s %.0fms %zuB %s%s\n", r->method, r->pu.host, (int)np, path, r->status,
-            err == YC_NET_FILE ? "file" : yc_net_err_name(err), (double)(now_ms() - r->t0), r->bytes, r->impl ? r->impl->name : "-",
+            err == YC_NET_FILE ? "file" : yb_net_err_name(err), (double)(now_ms() - r->t0), r->bytes, r->impl ? r->impl->name : "-",
             r->silent ? " (cancelled)" : "");
 }
 
@@ -234,7 +234,7 @@ static void req_closed(uv_handle_t *h) {
         free((char *)r->hdrs[i].value);
     }
     free(r->hdrs);
-    yc_buf_free(&r->acc);
+    yb_buf_free(&r->acc);
     free(r);
 }
 
@@ -255,14 +255,14 @@ static void deliver(nreq *r, int err, long code, const char *why) {
     r->state = ST_DONE;
     if (was == ST_RUNNING || was == ST_RESOLVING || was == ST_ENDING) N.running--;
     else if (was == ST_WAITING) N.waiting--;
-    N.st.ends[err <= YC_NET_FILE ? err : YC_NET_PROTOCOL]++;
+    N.st.ends[err <= YC_NET_FILE ? err : YB_NET_PROTOCOL]++;
     log_end(r, err);
     if (!r->silent) {
         yc_net_result res = { 0 };
         res.err = err;
         res.status = r->status;
         res.os_code = code;
-        res.why = why ? why : (err != YC_NET_OK ? yc_net_why_id(err) : NULL);
+        res.why = why ? why : (err != YB_NET_OK ? yc_net_why_id(err) : NULL);
         res.head = r->head;
         res.nhead = r->nhead;
         res.body = r->collect ? (r->acc.p ? r->acc.p : "") : NULL;
@@ -286,11 +286,11 @@ static void end(nreq *r, int err, long code, const char *why) {
         r->state = ST_ENDING;
         r->end_err = err;
         r->end_code = code;
-        r->end_why = yc_strdup(why);
+        r->end_why = yb_strdup(why);
         if (!r->writes) {
             r->writes++;
-            yc_task_opts o = { .lane = YC_LANE_IO, .prio = YC_PRIO_BACKGROUND };
-            yc_sched(&o, file_close_work, file_after, r);
+            yb_task_opts o = { .lane = YC_LANE_IO, .prio = YC_PRIO_BACKGROUND };
+            yb_sched(&o, file_close_work, file_after, r);
         }
         return;
     }
@@ -306,7 +306,7 @@ static void file_write_work(void *u) {
     nreq *r = w->r;   /* (only its fd and file are read here; the loop does not change them while writes are out) */
     uv_fs_t q;
     if (r->fd < 0) {
-        yc_fs_remove(r->file, NULL);
+        yb_fs_remove(r->file, NULL);
         int fd = uv_fs_open(NULL, &q, r->file, UV_FS_O_WRONLY | UV_FS_O_CREAT | UV_FS_O_TRUNC, 0600, NULL);
         uv_fs_req_cleanup(&q);
         if (fd < 0) { w->ok = false; return; }
@@ -336,8 +336,8 @@ static void file_write_after(void *u, bool ran) {
     if (r->state == ST_ENDING) {
         if (!r->writes) {
             r->writes++;
-            yc_task_opts o = { .lane = YC_LANE_IO, .prio = YC_PRIO_BACKGROUND };
-            yc_sched(&o, file_close_work, file_after, r);
+            yb_task_opts o = { .lane = YC_LANE_IO, .prio = YC_PRIO_BACKGROUND };
+            yb_sched(&o, file_close_work, file_after, r);
         }
         return;
     }
@@ -348,9 +348,9 @@ static void file_write_after(void *u, bool ran) {
 static void file_close_work(void *u) {
     nreq *r = u;
     uv_fs_t q;
-    bool ok = r->end_err == YC_NET_OK && !r->write_failed;
+    bool ok = r->end_err == YB_NET_OK && !r->write_failed;
     if (r->fd < 0 && ok) {   /* an empty body: an empty file */
-        yc_fs_remove(r->file, NULL);
+        yb_fs_remove(r->file, NULL);
         int fd = uv_fs_open(NULL, &q, r->file, UV_FS_O_WRONLY | UV_FS_O_CREAT | UV_FS_O_TRUNC, 0600, NULL);
         uv_fs_req_cleanup(&q);
         if (fd < 0) r->write_failed = true;
@@ -358,14 +358,14 @@ static void file_close_work(void *u) {
     }
     if (r->fd >= 0) { uv_fs_close(NULL, &q, r->fd, NULL); uv_fs_req_cleanup(&q); }
     r->fd = -1;
-    if (!ok || r->write_failed) yc_fs_remove(r->file, NULL);   /* a part of a body is no file */
+    if (!ok || r->write_failed) yb_fs_remove(r->file, NULL);   /* a part of a body is no file */
 }
 
 static void file_after(void *u, bool ran) {
     nreq *r = u;
     (void)ran;
     r->writes--;
-    int err = r->write_failed && r->end_err == YC_NET_OK ? YC_NET_FILE : r->end_err;
+    int err = r->write_failed && r->end_err == YB_NET_OK ? YC_NET_FILE : r->end_err;
     deliver(r, err, r->end_code, r->end_why);
 }
 
@@ -379,9 +379,9 @@ static void to_file(nreq *r, ev *e) {
     r->writing += w->n;
     r->writes++;
     char key[48];
-    yc_snprintf(key, sizeof key, "net-file-%llu", (unsigned long long)r->id);
-    yc_task_opts o = { .lane = YC_LANE_IO, .prio = YC_PRIO_BACKGROUND, .serial = key };
-    yc_sched(&o, file_write_work, file_write_after, w);
+    yb_snprintf(key, sizeof key, "net-file-%llu", (unsigned long long)r->id);
+    yb_task_opts o = { .lane = YC_LANE_IO, .prio = YC_PRIO_BACKGROUND, .serial = key };
+    yb_sched(&o, file_write_work, file_write_after, w);
 }
 
 /* ---- deadlines ---- */
@@ -402,42 +402,42 @@ static void on_timer(uv_timer_t *t) {
     if (r->state == ST_DONE || r->state == ST_ENDING) return;
     if (r->refused) { char *why = r->end_why; r->end_why = NULL; end(r, r->end_err, 0, why); free(why); return; }
     uint64_t now = now_ms();
-    if (now >= r->total_due || (r->state == ST_RUNNING && now >= r->last_byte + r->idle_ms)) { end(r, YC_NET_TIMEOUT, 0, NULL); return; }
+    if (now >= r->total_due || (r->state == ST_RUNNING && now >= r->last_byte + r->idle_ms)) { end(r, YB_NET_TIMEOUT, 0, NULL); return; }
     arm(r);
 }
 
 /* ---- which URLs go, through which proxy ---- */
 
 static const char *env_any(const char *a, const char *b) {
-    const char *v = yc_env_get(a);
-    if (!v || !*v) v = yc_env_get(b);
+    const char *v = yb_env_get(a);
+    if (!v || !*v) v = yb_env_get(b);
     return v && *v ? v : NULL;
 }
 
 /* N6: NULL the system's way; "" none; else a proxy (malloc'd into *own) */
 static const char *proxy_for(nreq *r, char **own) { return yc_net_proxy_choice(&r->pu, r->proxy_own, r->proxy, own); }
 
-const char *yc_net_proxy_choice(const yc_url *u, bool has_own, const char *own_proxy, char **own) {
+const char *yc_net_proxy_choice(const yb_url *u, bool has_own, const char *own_proxy, char **own) {
     *own = NULL;
-    if (yc_host_loopback(u->host)) return "";
+    if (yb_host_loopback(u->host)) return "";
     if (has_own) return own_proxy;
     if (N.proxy && *N.proxy) return N.proxy;
-    if (!yc_env_ready()) return NULL;
+    if (!yb_env_ready()) return NULL;
     const char *np = env_any("no_proxy", "NO_PROXY");
-    if (np && yc_no_proxy_match(np, u->host)) return "";
-    const char *p = yc_url_secure(u) ? env_any("https_proxy", "HTTPS_PROXY") : env_any("http_proxy", "HTTP_PROXY");
+    if (np && yb_no_proxy_match(np, u->host)) return "";
+    const char *p = yb_url_secure(u) ? env_any("https_proxy", "HTTPS_PROXY") : env_any("http_proxy", "HTTP_PROXY");
     if (!p) p = env_any("all_proxy", "ALL_PROXY");
     if (!p) return NULL;
-    if (!strstr(p, "://")) { *own = yc_printf("http://%s", p); return *own; }   /* "host:port", as curl takes it */
+    if (!strstr(p, "://")) { *own = yb_printf("http://%s", p); return *own; }   /* "host:port", as curl takes it */
     return p;
 }
 
 /* the URL may go (scheme, where http points); "" ok, a YC_T id why not, NULL: a name to look up first */
-static const char *url_check(nreq *r, const yc_url *u) {
+static const char *url_check(nreq *r, const yb_url *u) {
     if (strcmp(u->scheme, "https") && strcmp(u->scheme, "http")) return YC_T("core-net-bad-url");
-    if (yc_url_secure(u) || yc_host_loopback(u->host)) return "";
+    if (yb_url_secure(u) || yb_host_loopback(u->host)) return "";
     if (!r->allow_lan) return YC_T("core-net-http-refused");
-    if (yc_ip_literal(u->host)) return yc_ip_private(u->host) ? "" : YC_T("core-net-http-refused");
+    if (yb_ip_literal(u->host)) return yb_ip_private(u->host) ? "" : YC_T("core-net-http-refused");
     return NULL;
 }
 
@@ -455,13 +455,13 @@ static void on_resolved(uv_getaddrinfo_t *g, int status, struct addrinfo *res) {
         else continue;
         char *pct = strchr(ip, '%');   /* (a zone: fe80::1%en0) */
         if (pct) *pct = 0;
-        ok = yc_ip_private(ip);
+        ok = yb_ip_private(ip);
     }
     if (res) uv_freeaddrinfo(res);
     if (r->state != ST_RESOLVING) return;   /* (ended meanwhile: a timeout, a cancel) */
     r->state = ST_RUNNING;
-    if (status != 0) { end(r, YC_NET_DNS, status, uv_strerror(status)); return; }
-    if (!ok) { end(r, YC_NET_PROTOCOL, 0, YC_T("core-net-http-refused")); return; }
+    if (status != 0) { end(r, YB_NET_DNS, status, uv_strerror(status)); return; }
+    if (!ok) { end(r, YB_NET_PROTOCOL, 0, YC_T("core-net-http-refused")); return; }
     start_attempt(r);
 }
 
@@ -470,14 +470,14 @@ static void resolve(nreq *r) {
     r->state = ST_RESOLVING;
     r->gai.data = r;
     char port[8];
-    yc_snprintf(port, sizeof port, "%d", r->pu.port);
+    yb_snprintf(port, sizeof port, "%d", r->pu.port);
     struct addrinfo hints = { 0 };
     hints.ai_socktype = SOCK_STREAM;
     r->resolving = true;
     if (uv_getaddrinfo(N.loop, &r->gai, on_resolved, r->pu.host, port, &hints) != 0) {
         r->resolving = false;
         r->state = ST_RUNNING;
-        end(r, YC_NET_DNS, 0, NULL);
+        end(r, YB_NET_DNS, 0, NULL);
     }
 }
 
@@ -489,7 +489,7 @@ static void start_attempt(nreq *r) {
     r->att = a;
     r->last_byte = now_ms();
     char *own;
-    yc_http_request q = { 0 };
+    yb_http_request q = { 0 };
     q.method = r->method;
     q.url = r->url;
     q.headers = r->hdrs;
@@ -512,7 +512,7 @@ static void run(nreq *r) {
     const char *why = url_check(r, &r->pu);
     if (!why) { resolve(r); return; }
     r->state = ST_RUNNING;
-    if (*why) { end(r, YC_NET_PROTOCOL, 0, why); return; }
+    if (*why) { end(r, YB_NET_PROTOCOL, 0, why); return; }
     start_attempt(r);
 }
 
@@ -543,18 +543,18 @@ static bool is_redirect(int s) { return s == 301 || s == 302 || s == 303 || s ==
 static bool redirect(nreq *r, const char *head, size_t n, int status) {
     if (r->no_redirect || !is_redirect(status)) return false;
     size_t nl;
-    const char *loc = yc_http_head_get(head, n, "Location", &nl);
+    const char *loc = yb_http_head_get(head, n, "Location", &nl);
     if (!loc || !nl) return false;
-    if (r->redirects >= YC_NET_REDIRECTS) { end(r, YC_NET_PROTOCOL, status, YC_T("core-net-redirects")); return true; }
-    char *to = yc_url_resolve(r->url, loc, nl);
-    yc_url nu;
-    if (!to || !yc_url_parse(to, &nu)) { free(to); end(r, YC_NET_PROTOCOL, status, YC_T("core-net-bad-url")); return true; }
-    if (yc_url_secure(&r->pu) && !yc_url_secure(&nu)) { free(to); end(r, YC_NET_PROTOCOL, status, YC_T("core-net-downgrade")); return true; }
+    if (r->redirects >= YC_NET_REDIRECTS) { end(r, YB_NET_PROTOCOL, status, YC_T("core-net-redirects")); return true; }
+    char *to = yb_url_resolve(r->url, loc, nl);
+    yb_url nu;
+    if (!to || !yb_url_parse(to, &nu)) { free(to); end(r, YB_NET_PROTOCOL, status, YC_T("core-net-bad-url")); return true; }
+    if (yb_url_secure(&r->pu) && !yb_url_secure(&nu)) { free(to); end(r, YB_NET_PROTOCOL, status, YC_T("core-net-downgrade")); return true; }
     const char *why = url_check(r, &nu);
-    if (!why || *why) { free(to); end(r, YC_NET_PROTOCOL, status, why ? why : YC_T("core-net-http-refused")); return true; }
+    if (!why || *why) { free(to); end(r, YB_NET_PROTOCOL, status, why ? why : YC_T("core-net-http-refused")); return true; }
     r->redirects++;
     N.st.redirects++;
-    if (!yc_url_same_origin(&r->pu, &nu)) {   /* another host: its keys stay behind */
+    if (!yb_url_same_origin(&r->pu, &nu)) {   /* another host: its keys stay behind */
         int k = 0;
         for (int i = 0; i < r->nhdrs; i++) {
             if (r->hdrs[i].secret) {
@@ -566,7 +566,7 @@ static bool redirect(nreq *r, const char *head, size_t n, int status) {
         r->nhdrs = k;
     }
     if (status == 303 || ((status == 301 || status == 302) && !strcmp(r->method, "POST"))) {
-        yc_replace(&r->method, "GET");
+        yb_replace(&r->method, "GET");
         free(r->body);
         r->body = NULL;
         r->nbody = 0;
@@ -587,7 +587,7 @@ static void on_event(ev *e) {
         a->impl->release(a->h);
         if (r) {
             r->att = NULL;
-            if (e->err == YC_NET_OK && !r->head) end(r, YC_NET_PROTOCOL, e->code, e->data);
+            if (e->err == YB_NET_OK && !r->head) end(r, YB_NET_PROTOCOL, e->code, e->data);
             else end(r, e->err, e->code, e->data);
         }
         free(a);
@@ -596,7 +596,7 @@ static void on_event(ev *e) {
     if (!r || r->state != ST_RUNNING) return;
     r->last_byte = now_ms();
     if (e->kind == EV_HEAD) {
-        if (e->n > YC_HTTP_HEAD_LIMIT) { end(r, YC_NET_TOO_LARGE, 0, NULL); return; }   /* (a way that takes any head: ours does not) */
+        if (e->n > YB_HTTP_HEAD_LIMIT) { end(r, YB_NET_TOO_LARGE, 0, NULL); return; }   /* (a way that takes any head: ours does not) */
         if (redirect(r, e->data, e->n, e->status)) return;
         r->status = e->status;
         r->head = e->data;
@@ -606,10 +606,10 @@ static void on_event(ev *e) {
         return;
     }
     /* EV_DATA */
-    if (r->bytes + e->n > r->max_body) { end(r, YC_NET_TOO_LARGE, 0, NULL); return; }
+    if (r->bytes + e->n > r->max_body) { end(r, YB_NET_TOO_LARGE, 0, NULL); return; }
     r->bytes += e->n;
     N.st.bytes_in += e->n;
-    if (r->collect) yc_buf_append(&r->acc, e->data, e->n);
+    if (r->collect) yb_buf_append(&r->acc, e->data, e->n);
     else if (r->file) to_file(r, e);
     else if (r->cb.on_data && !r->silent) r->cb.on_data(r->u, r->id, e->data, e->n);
     if (r->cb.on_progress && !r->silent && r->state == ST_RUNNING) r->cb.on_progress(r->u, r->id, r->bytes);
@@ -646,8 +646,8 @@ void yc_net_setup(uv_loop_t *loop) {
     N.loop = loop;
     uv_mutex_init(&ev_lock);
     uv_async_init(loop, &ev_async, on_async);
-    yc_http_setup(loop);
-    N.env_ok = yc_env_ready();
+    yb_http_setup(loop);
+    N.env_ok = yb_env_ready();
     uv_once(&fq_once, fq_init);
     uv_async_init(loop, &fq_async, on_fq);
     fq_made = true;
@@ -660,7 +660,7 @@ void yc_net_env_ready(void) {
     admit();
 }
 
-void yc_net_set_proxy(const char *proxy) { yc_replace(&N.proxy, proxy && *proxy ? proxy : NULL); }
+void yc_net_set_proxy(const char *proxy) { yb_replace(&N.proxy, proxy && *proxy ? proxy : NULL); }
 
 bool yc_net_header_ok(const char *s, bool name) {
     if (!s || (name && !*s)) return false;
@@ -677,8 +677,8 @@ bool yc_net_header_ok(const char *s, bool name) {
 char *yc_net_test_map(const char *url) {
     const char *map = getenv("YCODE_NET_TEST_MAP"), *st = getenv("YCODE_SELFTEST");
     const char *eq = map ? strchr(map, '=') : NULL;
-    if (!eq || !st || !*st || strncmp(url, map, (size_t)(eq - map))) return yc_strdup(url);
-    return yc_printf("%s%s", eq + 1, url + (eq - map));
+    if (!eq || !st || !*st || strncmp(url, map, (size_t)(eq - map))) return yb_strdup(url);
+    return yb_printf("%s%s", eq + 1, url + (eq - map));
 }
 
 uint64_t yc_net_start(const yc_net_req *q, const yc_net_cb *cb, void *u) {
@@ -689,7 +689,7 @@ uint64_t yc_net_start(const yc_net_req *q, const yc_net_cb *cb, void *u) {
     r->secret_path = q->secret_path;
     r->cb = *cb;
     r->u = u;
-    r->method = yc_strdup(q->method && *q->method ? q->method : "GET");
+    r->method = yb_strdup(q->method && *q->method ? q->method : "GET");
     r->url = yc_net_test_map(q->url ? q->url : "");
     if (q->body) { r->body = malloc(q->nbody + 1); if (!r->body) abort(); memcpy(r->body, q->body, q->nbody); r->body[q->nbody] = 0; r->nbody = q->nbody; }
     r->hdrs = calloc((size_t)q->nheaders + 1, sizeof *r->hdrs);
@@ -699,24 +699,24 @@ uint64_t yc_net_start(const yc_net_req *q, const yc_net_cb *cb, void *u) {
     for (int i = 0; i < q->nheaders; i++) {
         if (!yc_net_header_ok(q->headers[i].name, true) || !yc_net_header_ok(q->headers[i].value, false)) { bad = 1; continue; }
         if (same_ci(q->headers[i].name, "User-Agent")) ua = true;
-        yc_http_header *h = &r->hdrs[r->nhdrs++];
-        h->name = yc_strdup(q->headers[i].name);
-        h->value = yc_strdup(q->headers[i].value);
+        yb_http_header *h = &r->hdrs[r->nhdrs++];
+        h->name = yb_strdup(q->headers[i].name);
+        h->value = yb_strdup(q->headers[i].value);
         h->secret = q->headers[i].secret;
     }
     if (!ua) {
-        yc_http_header *h = &r->hdrs[r->nhdrs++];
-        h->name = yc_strdup("User-Agent");
-        h->value = yc_strdup("ycode/" YCODE_VERSION_TEXT " (" NET_PLATFORM ")");
+        yb_http_header *h = &r->hdrs[r->nhdrs++];
+        h->name = yb_strdup("User-Agent");
+        h->value = yb_strdup("ycode/" YCODE_VERSION_TEXT " (" NET_PLATFORM ")");
     }
     r->proxy_own = q->proxy != NULL;
-    r->proxy = yc_strdup(q->proxy);
+    r->proxy = yb_strdup(q->proxy);
     r->allow_lan = q->allow_lan_http;
     r->no_redirect = q->no_redirect;
     r->collect = q->collect;
-    r->file = yc_strdup(q->to_file);
+    r->file = yb_strdup(q->to_file);
     r->fd = -1;
-    r->impl = q->impl ? q->impl : yc_http_default();
+    r->impl = q->impl ? q->impl : yb_http_default();
     r->connect_ms = q->connect_ms > 0 ? q->connect_ms : YC_NET_CONNECT_MS;
     r->max_body = q->max_body;
     if (r->collect && r->max_body > YC_NET_MEM_MAX) r->max_body = YC_NET_MEM_MAX;
@@ -736,17 +736,17 @@ uint64_t yc_net_start(const yc_net_req *q, const yc_net_cb *cb, void *u) {
     /* refused at once: said on the next turn, never from inside this call */
     const char *why = NULL;
     int err = 0;
-    if (N.stopping) { err = YC_NET_CANCELLED; }
-    else if (bad || !yc_url_parse(r->url, &r->pu) || q->total_ms <= 0 || !q->max_body || (r->collect && r->file)) { err = YC_NET_PROTOCOL; why = YC_T("core-net-bad-request"); }
-    else if (N.waiting > YC_NET_QUEUE_MAX) err = YC_NET_BUSY;
+    if (N.stopping) { err = YB_NET_CANCELLED; }
+    else if (bad || !yb_url_parse(r->url, &r->pu) || q->total_ms <= 0 || !q->max_body || (r->collect && r->file)) { err = YB_NET_PROTOCOL; why = YC_T("core-net-bad-request"); }
+    else if (N.waiting > YC_NET_QUEUE_MAX) err = YB_NET_BUSY;
     if (!err) {
-        yc_snprintf(r->hostkey, sizeof r->hostkey, "%s:%d", r->pu.host, r->pu.port);
+        yb_snprintf(r->hostkey, sizeof r->hostkey, "%s:%d", r->pu.host, r->pu.port);
         arm(r);
         admit();
         return r->id;
     }
     r->end_err = err;
-    r->end_why = yc_strdup(why);
+    r->end_why = yb_strdup(why);
     r->refused = true;
     uv_timer_start(&r->timer, on_timer, 0, 0);
     r->timer_on = true;
@@ -757,20 +757,20 @@ void yc_net_cancel(uint64_t id) {
     nreq *r = find(id);
     if (!r) return;
     r->silent = true;
-    if (r->state != ST_ENDING) end(r, YC_NET_CANCELLED, 0, NULL);
+    if (r->state != ST_ENDING) end(r, YB_NET_CANCELLED, 0, NULL);
 }
 
 void yc_net_cancel_owner(uint64_t owner) {
     if (!owner) return;
     for (nreq *r = N.all; r; r = r->next)
-        if (r->owner == owner && r->state != ST_DONE) { r->silent = true; if (r->state != ST_ENDING) end(r, YC_NET_CANCELLED, 0, NULL); }
+        if (r->owner == owner && r->state != ST_DONE) { r->silent = true; if (r->state != ST_ENDING) end(r, YB_NET_CANCELLED, 0, NULL); }
 }
 
 void yc_net_shutdown(void) {
     if (!N.made || N.stopping) return;
     N.stopping = true;
     for (nreq *r = N.all; r; r = r->next)
-        if (r->state != ST_DONE) { r->silent = true; if (r->state != ST_ENDING) end(r, YC_NET_CANCELLED, 0, NULL); }
+        if (r->state != ST_DONE) { r->silent = true; if (r->state != ST_ENDING) end(r, YB_NET_CANCELLED, 0, NULL); }
     /* the ways' late words go nowhere; the attempts still out are left to the process's end */
     uv_mutex_lock(&ev_lock);
     ev_closed = true;
@@ -809,10 +809,10 @@ static void fj_done(void *u, uint64_t id, const yc_net_result *r) {
     j->rep.err = r->err;
     j->rep.status = r->status;
     j->rep.os_code = r->os_code;
-    j->rep.why = yc_strdup(r->why);
-    j->rep.url = yc_strdup(r->url);
-    if (r->head) { j->rep.head = yc_strndup(r->head, r->nhead); j->rep.nhead = r->nhead; }
-    if (r->body) { j->rep.body = yc_strndup(r->body, r->nbody); j->rep.nbody = r->nbody; }
+    j->rep.why = yb_strdup(r->why);
+    j->rep.url = yb_strdup(r->url);
+    if (r->head) { j->rep.head = yb_strndup(r->head, r->nhead); j->rep.nhead = r->nhead; }
+    if (r->body) { j->rep.body = yb_strndup(r->body, r->nbody); j->rep.nbody = r->nbody; }
     j->done = true;
     uv_cond_signal(&j->cond);
     fjob_unref(j);
@@ -859,7 +859,7 @@ static bool fq_push(fjob *j) {
 int yc_net_fetch(const yc_net_req *r, yc_net_reply *out) {
     memset(out, 0, sizeof *out);
     uv_once(&fq_once, fq_init);
-    if (!fq_made || N.stopping || yc_on_loop_thread()) { out->err = YC_NET_UNAVAILABLE; out->why = yc_strdup(yc_net_why_id(YC_NET_UNAVAILABLE)); return out->err; }
+    if (!fq_made || N.stopping || yb_on_loop_thread()) { out->err = YB_NET_UNAVAILABLE; out->why = yb_strdup(yc_net_why_id(YB_NET_UNAVAILABLE)); return out->err; }
     fjob *j = calloc(1, sizeof *j);
     if (!j) abort();
     uv_mutex_init(&j->lock);
@@ -870,16 +870,16 @@ int yc_net_fetch(const yc_net_req *r, yc_net_reply *out) {
         uv_mutex_destroy(&j->lock);
         uv_cond_destroy(&j->cond);
         free(j);
-        out->err = YC_NET_CANCELLED;
-        out->why = yc_strdup(yc_net_why_id(out->err));
+        out->err = YB_NET_CANCELLED;
+        out->why = yb_strdup(yc_net_why_id(out->err));
         return out->err;
     }
-    yc_cancel *cancel = yc_run_limits_now().cancel;
+    yb_cancel *cancel = yb_run_limits_now().cancel;
     uint64_t wait_ns = 200 * 1000000ull;
-    double until = yc_now() + (r->total_ms > 0 ? r->total_ms : 1) / 1000.0 + 10;   /* (core/net's own deadline comes first) */
+    double until = yb_now() + (r->total_ms > 0 ? r->total_ms : 1) / 1000.0 + 10;   /* (core/net's own deadline comes first) */
     uv_mutex_lock(&j->lock);
     while (!j->done) {
-        if (yc_cancel_is_set(cancel) || yc_now() > until) break;
+        if (yb_cancel_is_set(cancel) || yb_now() > until) break;
         uv_cond_timedwait(&j->cond, &j->lock, wait_ns);
     }
     if (j->done) {
@@ -892,13 +892,13 @@ int yc_net_fetch(const yc_net_req *r, yc_net_reply *out) {
     /* given up: the loop cancels it (or never starts it) and lets it go; nothing of it touched here after */
     j->abandoned = true;
     j->req = NULL;
-    bool cancel_set = yc_cancel_is_set(cancel);
+    bool cancel_set = yb_cancel_is_set(cancel);
     if (j->started) {   /* the waiter's ref becomes the trip's: back to the loop for its cancel */
         uv_mutex_unlock(&j->lock);
         if (!fq_push(j)) { uv_mutex_lock(&j->lock); fjob_unref(j); }   /* (shut down meanwhile: left as it is) */
     } else fjob_unref(j);
-    out->err = cancel_set ? YC_NET_CANCELLED : YC_NET_TIMEOUT;
-    out->why = yc_strdup(yc_net_why_id(out->err));
+    out->err = cancel_set ? YB_NET_CANCELLED : YB_NET_TIMEOUT;
+    out->why = yb_strdup(yc_net_why_id(out->err));
     return out->err;
 }
 

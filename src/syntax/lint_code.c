@@ -1,9 +1,9 @@
 /* Lint step 4 (docs/design/editor/lint.md): code.
- *   a name defined twice in one scope (warning, on the second): functions, methods and types of yc_symbols with the
+ *   a name defined twice in one scope (warning, on the second): functions, methods and types of yb_symbols with the
  *   same name, kind and container; only languages without overloading, and never when something between the two may
  *   make them alternatives: a line indented less than the first (an else, a closing brace: another block), a
  *   preprocessor branch, a decorator or a cfg attribute, a declaration without a body (a prototype, an overload)
- *   hints (YC_LINT_HINTS):
+ *   hints (YB_LINT_HINTS):
  *   code after return    a line starting with return / break / continue / throw / raise, complete on its line, and
  *                        the next line of code at the same indentation that is not a block's end or another branch
  *   a local never used   let / const / var / local / := / Python's name = inside a function whose name appears
@@ -46,7 +46,7 @@ static size_t code_of(const src *x, int l, bool strings, char *buf, size_t cap) 
     if (len >= cap) len = cap - 1;
     for (size_t i = 0; i < len; i++) {
         unsigned char c = x->cls[b + i];
-        buf[i] = c == YC_LC_COMMENT || (strings && c == YC_LC_STRING) ? ' ' : x->t[b + i];
+        buf[i] = c == YB_LC_COMMENT || (strings && c == YB_LC_STRING) ? ' ' : x->t[b + i];
     }
     while (len && (buf[len - 1] == ' ' || buf[len - 1] == '\t')) len--;
     buf[len] = 0;
@@ -61,7 +61,7 @@ static bool starts_word(const char *s, const char *w) { size_t n = strlen(w); re
 static const char *const DUP_LANGS[] = { "c", "go", "rust", "python", "javascript", "typescript", NULL };
 
 static int sym_cmp(const void *a, const void *b) {
-    const yc_symbol *x = *(yc_symbol *const *)a, *y = *(yc_symbol *const *)b;
+    const yb_symbol *x = *(yb_symbol *const *)a, *y = *(yb_symbol *const *)b;
     int c = strcmp(x->name, y->name);
     if (c) return c;
     if (x->kind != y->kind) return (int)x->kind - (int)y->kind;
@@ -69,7 +69,7 @@ static int sym_cmp(const void *a, const void *b) {
     return c ? c : x->line - y->line;
 }
 
-static bool same_scope(const yc_symbol *a, const yc_symbol *b) {
+static bool same_scope(const yb_symbol *a, const yb_symbol *b) {
     return !strcmp(a->name, b->name) && a->kind == b->kind && a->depth == b->depth && !strcmp(a->container ? a->container : "", b->container ? b->container : "");
 }
 
@@ -81,14 +81,14 @@ static int prev_code(const src *x, int l, char *buf, size_t cap) {
 
 /* a symbol with a body: from its name, a { or : (Python) comes before a ; at the same depth of ( [ (a TypeScript
  * overload's signature over lines, a prototype: no body) */
-static bool has_body(const src *x, const yc_symbol *y) {
+static bool has_body(const src *x, const yb_symbol *y) {
     if (!strcmp(x->id, "python")) return true;
     size_t at = x->start[y->line] + (size_t)y->col;
-    if (at >= x->n || x->cls[at] != YC_LC_CODE) return false;   /* (a name inside a string: not a definition) */
+    if (at >= x->n || x->cls[at] != YB_LC_CODE) return false;   /* (a name inside a string: not a definition) */
     int d = 0;
     char prev = 0;   /* the last code character before this one (blanks skipped) */
     for (size_t i = at, end = at + 8192 < x->n ? at + 8192 : x->n; i < end; i++) {
-        if (x->cls[i] != YC_LC_CODE) continue;
+        if (x->cls[i] != YB_LC_CODE) continue;
         char c = x->t[i];
         if (c == '(' || c == '[') d++;
         else if (c == ')' || c == ']' || (c == '}' && d > 0)) d--;
@@ -110,10 +110,10 @@ static bool has_body(const src *x, const yc_symbol *y) {
 }
 
 /* nothing that could make the two alternatives or not definitions at all */
-static bool surely_twice(const src *x, const yc_symbol *a, const yc_symbol *b, char *buf, size_t cap) {
-    const yc_symbol *both[2] = { a, b };
+static bool surely_twice(const src *x, const yb_symbol *a, const yb_symbol *b, char *buf, size_t cap) {
+    const yb_symbol *both[2] = { a, b };
     for (int i = 0; i < 2; i++) {
-        const yc_symbol *y = both[i];
+        const yb_symbol *y = both[i];
         if (y->line < 0 || y->line >= x->nlines || !has_body(x, y)) return false;
         size_t n = code_of(x, y->line, true, buf, cap);
         if (n && buf[n - 1] == ';') return false;   /* a prototype, an overload's signature, a declaration */
@@ -142,34 +142,34 @@ static bool surely_twice(const src *x, const yc_symbol *a, const yc_symbol *b, c
     return true;
 }
 
-static void dup_defs(const src *x, const yc_language *lang, yc_lint_sink *s) {
+static void dup_defs(const src *x, const yb_language *lang, yb_lint_sink *s) {
     if (!lang_is(x, DUP_LANGS)) return;
-    yc_symbol *sy = NULL;
-    int ns = yc_symbols(x->t, x->n, lang, &sy);
-    if (ns <= 1) { yc_symbols_free(sy, ns); return; }
-    yc_symbol **v = malloc(sizeof *v * (size_t)ns);
+    yb_symbol *sy = NULL;
+    int ns = yb_symbols(x->t, x->n, lang, &sy);
+    if (ns <= 1) { yb_symbols_free(sy, ns); return; }
+    yb_symbol **v = malloc(sizeof *v * (size_t)ns);
     char *buf = malloc(4096);
     if (!v || !buf) abort();
     int nv = 0;
     for (int i = 0; i < ns; i++) {
-        yc_symbol *y = &sy[i];
-        if (!y->name || !*y->name || !strcmp(y->name, "_") || y->kind == YC_SYM_VARIABLE || y->kind == YC_SYM_HEADING || y->kind == YC_SYM_SECTION || y->kind == YC_SYM_MODULE) continue;
+        yb_symbol *y = &sy[i];
+        if (!y->name || !*y->name || !strcmp(y->name, "_") || y->kind == YB_SYM_VARIABLE || y->kind == YB_SYM_HEADING || y->kind == YB_SYM_SECTION || y->kind == YB_SYM_MODULE) continue;
         if (!strcmp(x->id, "go") && !strcmp(y->name, "init")) continue;   /* Go: init may be many */
-        if (y->kind == YC_SYM_TYPE && (!strcmp(x->id, "typescript") || !strcmp(x->id, "javascript"))) continue;   /* declaration merging */
+        if (y->kind == YB_SYM_TYPE && (!strcmp(x->id, "typescript") || !strcmp(x->id, "javascript"))) continue;   /* declaration merging */
         if (!strcmp(x->id, "c") && (y->col > 0 && y->line < x->nlines && (x->t[x->start[y->line]] == ' ' || x->t[x->start[y->line]] == '\t')))
             continue;   /* C: only the top level defines (inside a function: a macro's block, cui_row(...) { }) */
         v[nv++] = y;
     }
-    yc_qsort(v, (size_t)nv, sizeof *v, sym_cmp);
+    yb_qsort(v, (size_t)nv, sizeof *v, sym_cmp);
     for (int i = 1; i < nv; i++) {
         if (!same_scope(v[i - 1], v[i])) continue;
         if (!surely_twice(x, v[i - 1], v[i], buf, 4096)) continue;
-        const yc_symbol *y = v[i];
-        yc_lint_add(s, (uint32_t)y->line, (uint32_t)y->col, (uint32_t)strlen(y->name), YC_PROB_WARNING, YC_RULE_DUP_DEF, y->name, strlen(y->name));
+        const yb_symbol *y = v[i];
+        yb_lint_add(s, (uint32_t)y->line, (uint32_t)y->col, (uint32_t)strlen(y->name), YB_PROB_WARNING, YB_RULE_DUP_DEF, y->name, strlen(y->name));
     }
     free(v);
     free(buf);
-    yc_symbols_free(sy, ns);
+    yb_symbols_free(sy, ns);
 }
 
 /* ---- code after return ---- */
@@ -187,7 +187,7 @@ static bool is_label(const char *p) {   /* "name:" alone */
     return *p == ':' && !p[1];
 }
 
-static void after_return(const src *x, yc_lint_sink *s) {
+static void after_return(const src *x, yb_lint_sink *s) {
     if (!lang_is(x, AFTER_LANGS)) return;
     bool py = !strcmp(x->id, "python"), go = !strcmp(x->id, "go"), js = !strcmp(x->id, "javascript") || !strcmp(x->id, "typescript");
     static const char *const KW[] = { "return", "break", "continue", "throw", "raise", NULL };
@@ -217,7 +217,7 @@ static void after_return(const src *x, yc_lint_sink *s) {
             starts_word(q, "finally") || starts_word(q, "catch") || (js && (starts_word(q, "function") || starts_word(q, "async"))) ||
             (py && (starts_word(q, "def") || starts_word(q, "class"))))
             continue;
-        yc_lint_add(s, (uint32_t)m, (uint32_t)ib, (uint32_t)strlen(q), YC_PROB_HINT, YC_RULE_UNREACHABLE, kw, strlen(kw));
+        yb_lint_add(s, (uint32_t)m, (uint32_t)ib, (uint32_t)strlen(q), YB_PROB_HINT, YB_RULE_UNREACHABLE, kw, strlen(kw));
         l = m - 1;
     }
 }
@@ -271,7 +271,7 @@ static int brace_end(const src *x, int l) {
     int d = 0, paren = 0;
     bool open = false;
     for (; i < end; i++) {
-        if (x->cls[i] != YC_LC_CODE) continue;
+        if (x->cls[i] != YB_LC_CODE) continue;
         char c = x->t[i];
         if (!open) {
             if (i >= first_by || c == ';') return -1;   /* no body (an arrow's expression, a declaration) */
@@ -289,22 +289,22 @@ static int brace_end(const src *x, int l) {
     return lo;
 }
 
-static int fold_cmp(const void *a, const void *b) { const yc_fold *x = a, *y = b; return x->start - y->start; }
+static int fold_cmp(const void *a, const void *b) { const yb_fold *x = a, *y = b; return x->start - y->start; }
 
-static void unused_locals(const src *x, const yc_language *lang, yc_lint_sink *s) {
+static void unused_locals(const src *x, const yb_language *lang, yb_lint_sink *s) {
     if (!lang_is(x, UNUSED_LANGS)) return;
     bool py = !strcmp(x->id, "python");
-    yc_symbol *sy = NULL;
-    int ns = yc_symbols(x->t, x->n, lang, &sy);
-    yc_fold *fr = NULL;
-    int nf = yc_fold_ranges(x->t, x->n, lang, 4, &fr);
-    if (nf > 0) yc_qsort(fr, (size_t)nf, sizeof *fr, fold_cmp);
+    yb_symbol *sy = NULL;
+    int ns = yb_symbols(x->t, x->n, lang, &sy);
+    yb_fold *fr = NULL;
+    int nf = yb_fold_ranges(x->t, x->n, lang, 4, &fr);
+    if (nf > 0) yb_qsort(fr, (size_t)nf, sizeof *fr, fold_cmp);
     /* each function's lines: the fold that starts on its line (or the next two: a brace below) */
     int *fs = malloc(sizeof *fs * (size_t)(ns + 1)), *fe = malloc(sizeof *fe * (size_t)(ns + 1));
     if (!fs || !fe) abort();
     int nfun = 0;
     for (int i = 0; i < ns; i++) {
-        if (sy[i].kind != YC_SYM_FUNCTION && sy[i].kind != YC_SYM_METHOD) continue;
+        if (sy[i].kind != YB_SYM_FUNCTION && sy[i].kind != YB_SYM_METHOD) continue;
         if (!py) {   /* braces: matched in the code (a fold ends early at a string's text in the first column) */
             int e = brace_end(x, sy[i].line);
             if (e > sy[i].line) { fs[nfun] = sy[i].line; fe[nfun] = e; nfun++; }
@@ -350,23 +350,23 @@ static void unused_locals(const src *x, const yc_language *lang, yc_lint_sink *s
         if (b1 - b0 > budget) { budget = 0; break; }
         budget -= b1 - b0;
         for (size_t i = b0; i + nn <= b1 && count < 2; i++) {
-            if (x->cls[i] == YC_LC_COMMENT) continue;
+            if (x->cls[i] == YB_LC_COMMENT) continue;
             if (py && ((x->t[i] == 'l' && !strncmp(x->t + i, "locals()", 8)) || (x->t[i] == 'v' && !strncmp(x->t + i, "vars()", 6)))) reach = true;
             if (x->t[i] != name[0] || memcmp(x->t + i, name, nn) || (i > b0 && idc(x->t[i - 1])) || (i + nn < b1 && idc(x->t[i + nn]))) continue;
             if (py && i >= 7 && (!strncmp(x->t + i - 7, "global ", 7) || (i >= 9 && !strncmp(x->t + i - 9, "nonlocal ", 9)))) reach = true;
             count++;
         }
-        if (count == 1 && !reach) yc_lint_add(s, (uint32_t)l, (uint32_t)col, (uint32_t)nn, YC_PROB_HINT, YC_RULE_UNUSED, name, nn);
+        if (count == 1 && !reach) yb_lint_add(s, (uint32_t)l, (uint32_t)col, (uint32_t)nn, YB_PROB_HINT, YB_RULE_UNUSED, name, nn);
     }
     free(fs);
     free(fe);
     free(fr);
-    yc_symbols_free(sy, ns);
+    yb_symbols_free(sy, ns);
 }
 
-void yc_lint_code_rules(const char *text, size_t n, const yc_language *lang, unsigned flags, yc_lint_sink *s) {
+void yb_lint_code_rules(const char *text, size_t n, const yb_language *lang, unsigned flags, yb_lint_sink *s) {
     if (!lang || !lang->id || !n) return;
-    bool hints = flags & YC_LINT_HINTS;
+    bool hints = flags & YB_LINT_HINTS;
     if (!lang_is(&(src){ .id = lang->id }, DUP_LANGS) && !(hints && (lang_is(&(src){ .id = lang->id }, AFTER_LANGS) || lang_is(&(src){ .id = lang->id }, UNUSED_LANGS)))) return;
     src x = { .t = text, .n = n, .id = lang->id };
     int lines = 1;
@@ -378,7 +378,7 @@ void yc_lint_code_rules(const char *text, size_t n, const yc_language *lang, uns
     for (size_t i = 0; i < n; i++) if (text[i] == '\n') x.start[++x.nlines] = (uint32_t)i + 1;
     x.nlines++;
     x.start[x.nlines] = (uint32_t)n + 1;
-    unsigned char *cls = yc_lint_classes(text, n, lang);
+    unsigned char *cls = yb_lint_classes(text, n, lang);
     x.cls = cls;
     x.paren = malloc(sizeof *x.paren * (size_t)(x.nlines + 1));
     if (!x.paren) abort();
@@ -386,7 +386,7 @@ void yc_lint_code_rules(const char *text, size_t n, const yc_language *lang, uns
     for (int l = 0; l < x.nlines; l++) {
         x.paren[l] = (int16_t)(d > 30000 ? 30000 : d < 0 ? 0 : d);
         for (size_t i = x.start[l]; i + 1 < x.start[l + 1]; i++) {
-            if (cls[i] != YC_LC_CODE) continue;
+            if (cls[i] != YB_LC_CODE) continue;
             char c = text[i];
             d += (c == '(' || c == '[') - (c == ')' || c == ']');
         }

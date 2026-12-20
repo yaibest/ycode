@@ -1,7 +1,7 @@
 /* WebSocket through WinHTTP, asynchronous (os/wss.h; docs/design/os/network.md N9): the handshake as http_win.c's
  * requests (the system's proxies, its certificate store, a proxy's 407 answered once with the signed-in user's logon),
  * then WinHttpWebSocketCompleteUpgrade. WinHTTP answers pings itself; fragments are put together here. One send at a
- * time is out (WinHTTP's rule): the rest wait in our queue, YC_WSS_QUEUE bytes at most. Closing: our close frame
+ * time is out (WinHTTP's rule): the rest wait in our queue, YB_WSS_QUEUE bytes at most. Closing: our close frame
  * (WinHttpWebSocketShutdown) and the other side's in the receive that is always pending.
  * Callbacks on WinHTTP's threads. A handle lives until its owner released it and WinHTTP closed every handle that
  * carries it: references (the owner's, the request's, the WebSocket's). */
@@ -25,14 +25,14 @@
 
 typedef struct sendq { struct sendq *next; char *data; DWORD n; bool binary; } sendq;
 
-struct yc_wss {
+struct yb_wss {
     CRITICAL_SECTION cs;      /* everything below; callbacks are called holding it (re-entrant) */
     LONG refs;
     HINTERNET connect, request, ws;
-    yc_wss_callbacks cb;
+    yb_wss_callbacks cb;
     void *u;
     char *rbuf;
-    yc_buf msg;               /* a message while its fragments come */
+    yb_buf msg;               /* a message while its fragments come */
     size_t max;
     sendq *q, *q_tail;
     size_t queued;
@@ -51,7 +51,7 @@ static void CALLBACK on_status(HINTERNET hi, DWORD_PTR ctx, DWORD status, LPVOID
 static BOOL CALLBACK init_once(PINIT_ONCE o, PVOID p, PVOID *c) { (void)o; (void)p; (void)c; InitializeCriticalSection(&g_lock); return TRUE; }
 
 static HINTERNET open_session(DWORD access, const wchar_t *proxy) {
-    wchar_t *agent = yc_wide(YC_APP.id);
+    wchar_t *agent = yb_wide(YB_APP.id);
     HINTERNET s = WinHttpOpen(agent, access, proxy ? proxy : WINHTTP_NO_PROXY_NAME, proxy ? L"<local>" : WINHTTP_NO_PROXY_BYPASS, WINHTTP_FLAG_ASYNC);
     free(agent);
     if (!s) return NULL;
@@ -85,12 +85,12 @@ static HINTERNET session_for(const char *proxy, const char **why) {
             else if (!g_named[i].proxy && free_at < 0) free_at = i;
         }
         if (!s && free_at >= 0) {
-            char *name = yc_strndup(hp, strcspn(hp, "/"));
-            wchar_t *w = yc_wide(name);
+            char *name = yb_strndup(hp, strcspn(hp, "/"));
+            wchar_t *w = yb_wide(name);
             s = open_session(WINHTTP_ACCESS_TYPE_NAMED_PROXY, w);
             free(w);
             free(name);
-            if (s) { g_named[free_at].proxy = yc_strdup(proxy); g_named[free_at].s = s; }
+            if (s) { g_named[free_at].proxy = yb_strdup(proxy); g_named[free_at].s = s; }
         } else if (!s) *why = "too many proxies";
     }
     LeaveCriticalSection(&g_lock);
@@ -99,11 +99,11 @@ static HINTERNET session_for(const char *proxy, const char **why) {
 
 /* ---- the end ---- */
 
-static void unref(yc_wss *h) {
+static void unref(yb_wss *h) {
     if (InterlockedDecrement(&h->refs) == 0) {
         DeleteCriticalSection(&h->cs);
         for (sendq *s = h->q, *n; s; s = n) { n = s->next; free(s->data); free(s); }
-        yc_buf_free(&h->msg);
+        yb_buf_free(&h->msg);
         free(h->rbuf);
         free(h->fail_why);
         free(h);
@@ -115,28 +115,28 @@ static char *win_text(DWORD err) {
     DWORD n = FormatMessageW(FORMAT_MESSAGE_FROM_HMODULE | FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS, GetModuleHandleW(L"winhttp.dll"), err, 0, w,
                              sizeof w / sizeof w[0], NULL);
     while (n && (w[n - 1] == L'\r' || w[n - 1] == L'\n' || w[n - 1] == L' ' || w[n - 1] == L'.')) w[--n] = 0;
-    char *u = n ? yc_utf8(w) : NULL;
-    char *out = yc_printf("WinHTTP %lu%s%s", (unsigned long)err, u ? ": " : "", u ? u : "");
+    char *u = n ? yb_utf8(w) : NULL;
+    char *out = yb_printf("WinHTTP %lu%s%s", (unsigned long)err, u ? ": " : "", u ? u : "");
     free(u);
     return out;
 }
 
 static int class_of(DWORD err, bool named_proxy, bool open) {
     switch (err) {
-    case ERROR_WINHTTP_OPERATION_CANCELLED: return YC_NET_CANCELLED;
-    case ERROR_WINHTTP_TIMEOUT: return YC_NET_TIMEOUT;
-    case ERROR_WINHTTP_NAME_NOT_RESOLVED: return named_proxy ? YC_NET_PROXY : YC_NET_DNS;
-    case ERROR_WINHTTP_CANNOT_CONNECT: return named_proxy && !open ? YC_NET_PROXY : YC_NET_CONNECT;
-    case ERROR_WINHTTP_CONNECTION_ERROR: return YC_NET_CONNECT;
+    case ERROR_WINHTTP_OPERATION_CANCELLED: return YB_NET_CANCELLED;
+    case ERROR_WINHTTP_TIMEOUT: return YB_NET_TIMEOUT;
+    case ERROR_WINHTTP_NAME_NOT_RESOLVED: return named_proxy ? YB_NET_PROXY : YB_NET_DNS;
+    case ERROR_WINHTTP_CANNOT_CONNECT: return named_proxy && !open ? YB_NET_PROXY : YB_NET_CONNECT;
+    case ERROR_WINHTTP_CONNECTION_ERROR: return YB_NET_CONNECT;
     case ERROR_WINHTTP_SECURE_FAILURE: case ERROR_WINHTTP_SECURE_CERT_DATE_INVALID: case ERROR_WINHTTP_SECURE_CERT_CN_INVALID:
     case ERROR_WINHTTP_SECURE_INVALID_CA: case ERROR_WINHTTP_SECURE_CERT_REV_FAILED: case ERROR_WINHTTP_SECURE_CHANNEL_ERROR:
     case ERROR_WINHTTP_SECURE_INVALID_CERT: case ERROR_WINHTTP_SECURE_CERT_REVOKED: case ERROR_WINHTTP_SECURE_CERT_WRONG_USAGE:
     case ERROR_WINHTTP_CLIENT_AUTH_CERT_NEEDED:
-        return YC_NET_TLS;
+        return YB_NET_TLS;
     case ERROR_WINHTTP_AUTO_PROXY_SERVICE_ERROR: case ERROR_WINHTTP_AUTODETECTION_FAILED: case ERROR_WINHTTP_UNABLE_TO_DOWNLOAD_SCRIPT:
     case ERROR_WINHTTP_BAD_AUTO_PROXY_SCRIPT: case ERROR_WINHTTP_LOGIN_FAILURE:
-        return YC_NET_PROXY;
-    default: return open ? YC_NET_CONNECT : YC_NET_PROTOCOL;   /* (an open connection broken: the connection's) */
+        return YB_NET_PROXY;
+    default: return open ? YB_NET_CONNECT : YB_NET_PROTOCOL;   /* (an open connection broken: the connection's) */
     }
 }
 
@@ -144,7 +144,7 @@ static DWORD WINAPI close_work(void *p) { WinHttpCloseHandle((HINTERNET)p); retu
 static void close_soon(HINTERNET x) { if (x && !QueueUserWorkItem(close_work, x, WT_EXECUTEDEFAULT)) WinHttpCloseHandle(x); }
 
 /* every handle of it closed (on the pool: HANDLE_CLOSING never from inside a call of ours) (cs held) */
-static void close_handles(yc_wss *h) {
+static void close_handles(yb_wss *h) {
     if (h->closing_handles) return;
     h->closing_handles = true;
     close_soon(h->ws);
@@ -152,7 +152,7 @@ static void close_handles(yc_wss *h) {
 }
 
 /* the end, once (cs held) */
-static void end_it(yc_wss *h, int err, int code, const char *reason, const char *why) {
+static void end_it(yb_wss *h, int err, int code, const char *reason, const char *why) {
     if (h->ended) return;
     h->ended = true;
     h->open = false;
@@ -160,22 +160,22 @@ static void end_it(yc_wss *h, int err, int code, const char *reason, const char 
     close_handles(h);
 }
 
-static void end_err(yc_wss *h, DWORD e) {   /* (cs held) */
+static void end_err(yb_wss *h, DWORD e) {   /* (cs held) */
     char *t = win_text(e);
     int err = class_of(e, h->named_proxy, h->open);
-    end_it(h, err, 1006, NULL, err == YC_NET_CANCELLED ? NULL : t);
+    end_it(h, err, 1006, NULL, err == YB_NET_CANCELLED ? NULL : t);
     free(t);
 }
 
 /* ---- the socket ---- */
 
-static void receive_next(yc_wss *h) {   /* (cs held) */
+static void receive_next(yb_wss *h) {   /* (cs held) */
     if (h->ended || !h->ws) return;
     DWORD r = WinHttpWebSocketReceive(h->ws, h->rbuf, WS_READ, NULL, NULL);
     if (r != NO_ERROR) end_err(h, r);
 }
 
-static void send_next(yc_wss *h) {   /* (cs held) */
+static void send_next(yb_wss *h) {   /* (cs held) */
     if (h->sending || !h->q || h->ended || !h->ws) return;
     sendq *s = h->q;
     h->sending = true;
@@ -183,7 +183,7 @@ static void send_next(yc_wss *h) {   /* (cs held) */
     if (r != NO_ERROR) { h->sending = false; end_err(h, r); }
 }
 
-static void sent(yc_wss *h) {   /* (cs held) */
+static void sent(yb_wss *h) {   /* (cs held) */
     sendq *s = h->q;
     h->sending = false;
     if (!s) return;
@@ -195,7 +195,7 @@ static void sent(yc_wss *h) {   /* (cs held) */
     send_next(h);
 }
 
-static void read_done(yc_wss *h, const WINHTTP_WEB_SOCKET_STATUS *st) {   /* (cs held) */
+static void read_done(yb_wss *h, const WINHTTP_WEB_SOCKET_STATUS *st) {   /* (cs held) */
     if (h->ended) return;
     WINHTTP_WEB_SOCKET_BUFFER_TYPE t = st->eBufferType;
     if (t == WINHTTP_WEB_SOCKET_CLOSE_BUFFER_TYPE) {
@@ -205,15 +205,15 @@ static void read_done(yc_wss *h, const WINHTTP_WEB_SOCKET_STATUS *st) {   /* (cs
         if (WinHttpWebSocketQueryCloseStatus(h->ws, &code, reason, sizeof reason - 1, &got) != NO_ERROR) got = 0;
         reason[got] = 0;
         if (!h->closing) WinHttpWebSocketShutdown(h->ws, code, NULL, 0);   /* their close answered */
-        end_it(h, YC_NET_OK, h->closing && code == 1005 ? h->close_code : code, got ? reason : NULL, NULL);
+        end_it(h, YB_NET_OK, h->closing && code == 1005 ? h->close_code : code, got ? reason : NULL, NULL);
         return;
     }
     if (h->msg.len + st->dwBytesTransferred > h->max) {
         WinHttpWebSocketShutdown(h->ws, 1009, NULL, 0);
-        end_it(h, YC_NET_TOO_LARGE, 1009, NULL, NULL);
+        end_it(h, YB_NET_TOO_LARGE, 1009, NULL, NULL);
         return;
     }
-    yc_buf_append(&h->msg, h->rbuf, st->dwBytesTransferred);
+    yb_buf_append(&h->msg, h->rbuf, st->dwBytesTransferred);
     if (t == WINHTTP_WEB_SOCKET_BINARY_MESSAGE_BUFFER_TYPE || t == WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE) {
         h->cb.on_message(h->u, h->msg.p ? h->msg.p : "", h->msg.len, t == WINHTTP_WEB_SOCKET_BINARY_MESSAGE_BUFFER_TYPE);
         h->msg.len = 0;
@@ -221,11 +221,11 @@ static void read_done(yc_wss *h, const WINHTTP_WEB_SOCKET_STATUS *st) {   /* (cs
     receive_next(h);
 }
 
-static bool send_req(yc_wss *h) {
+static bool send_req(yb_wss *h) {
     return WinHttpSendRequest(h->request, WINHTTP_NO_ADDITIONAL_HEADERS, 0, NULL, 0, 0, (DWORD_PTR)h) != 0;
 }
 
-static void headers_came(yc_wss *h) {   /* (cs held) */
+static void headers_came(yb_wss *h) {   /* (cs held) */
     DWORD status = 0, sz = sizeof status;
     WinHttpQueryHeaders(h->request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &status, &sz, WINHTTP_NO_HEADER_INDEX);
     if (status == 407 && h->auth_tries++ == 0) {
@@ -242,16 +242,16 @@ static void headers_came(yc_wss *h) {   /* (cs held) */
         PCCERT_CONTEXT cert = NULL;
         DWORD cn = sizeof cert;
         if (!WinHttpQueryOption(h->request, WINHTTP_OPTION_SERVER_CERT_CONTEXT, &cert, &cn) || !cert) {
-            char *why = yc_printf("the proxy answered HTTP %lu", (unsigned long)status);
-            end_it(h, YC_NET_PROXY, 1006, NULL, why);
+            char *why = yb_printf("the proxy answered HTTP %lu", (unsigned long)status);
+            end_it(h, YB_NET_PROXY, 1006, NULL, why);
             free(why);
             return;
         }
         CertFreeCertificateContext(cert);
     }
     if (status != 101) {
-        char *why = yc_printf("the handshake was answered HTTP %lu", (unsigned long)status);
-        end_it(h, YC_NET_PROTOCOL, 1006, NULL, why);
+        char *why = yb_printf("the handshake was answered HTTP %lu", (unsigned long)status);
+        end_it(h, YB_NET_PROTOCOL, 1006, NULL, why);
         free(why);
         return;
     }
@@ -268,7 +268,7 @@ static void headers_came(yc_wss *h) {   /* (cs held) */
 
 static void CALLBACK on_status(HINTERNET hi, DWORD_PTR ctx, DWORD status, LPVOID info, DWORD len) {
     (void)len;
-    yc_wss *h = (yc_wss *)ctx;
+    yb_wss *h = (yb_wss *)ctx;
     if (!h) return;
     if (status == WINHTTP_CALLBACK_STATUS_HANDLE_CLOSING) {
         EnterCriticalSection(&h->cs);
@@ -276,7 +276,7 @@ static void CALLBACK on_status(HINTERNET hi, DWORD_PTR ctx, DWORD status, LPVOID
         if (was_ws) h->ws = NULL;
         if (was_req) h->request = NULL;
         /* the WebSocket gone, or the request before it opened: its end, unless said (a cancel, or the send refused) */
-        if (!h->ended && (was_ws || (was_req && !h->open))) end_it(h, h->fail_err ? h->fail_err : YC_NET_CANCELLED, 1006, NULL, h->fail_why);
+        if (!h->ended && (was_ws || (was_req && !h->open))) end_it(h, h->fail_err ? h->fail_err : YB_NET_CANCELLED, 1006, NULL, h->fail_why);
         bool last_handle = !h->request && !h->ws;
         HINTERNET c = last_handle ? h->connect : NULL;
         if (last_handle) h->connect = NULL;
@@ -305,7 +305,7 @@ static void CALLBACK on_status(HINTERNET hi, DWORD_PTR ctx, DWORD status, LPVOID
     case WINHTTP_CALLBACK_STATUS_REQUEST_ERROR: {
         WINHTTP_ASYNC_RESULT *r = info;
         if (!h->ended) {
-            if (h->closing && h->open) end_it(h, YC_NET_OK, h->close_code, NULL, NULL);   /* (ours, and the connection went) */
+            if (h->closing && h->open) end_it(h, YB_NET_OK, h->close_code, NULL, NULL);   /* (ours, and the connection went) */
             else end_err(h, r->dwError);
         }
         break;
@@ -317,7 +317,7 @@ static void CALLBACK on_status(HINTERNET hi, DWORD_PTR ctx, DWORD status, LPVOID
 
 /* ---- the interface ---- */
 
-typedef struct { yc_wss *h; int err; char *why; } fail_job;
+typedef struct { yb_wss *h; int err; char *why; } fail_job;
 static DWORD WINAPI later_fail(void *p) {
     fail_job *f = p;
     EnterCriticalSection(&f->h->cs);
@@ -329,19 +329,19 @@ static DWORD WINAPI later_fail(void *p) {
     return 0;
 }
 
-static yc_wss *fail_soon(yc_wss *h, int err, const char *why) {
+static yb_wss *fail_soon(yb_wss *h, int err, const char *why) {
     fail_job *f = calloc(1, sizeof *f);
     if (!f) abort();
     f->h = h;
     f->err = err;
-    f->why = yc_strdup(why);
+    f->why = yb_strdup(why);
     if (h->connect) { WinHttpCloseHandle(h->connect); h->connect = NULL; }
     if (!QueueUserWorkItem(later_fail, f, WT_EXECUTEDEFAULT)) later_fail(f);
     return h;
 }
 
-static yc_wss *win_start(const yc_wss_request *r, const yc_wss_callbacks *cb, void *u) {
-    yc_wss *h = calloc(1, sizeof *h);
+static yb_wss *win_start(const yb_wss_request *r, const yb_wss_callbacks *cb, void *u) {
+    yb_wss *h = calloc(1, sizeof *h);
     if (!h) abort();
     InitializeCriticalSection(&h->cs);
     h->refs = 2;   /* the owner's, the request handle's */
@@ -353,16 +353,16 @@ static yc_wss *win_start(const yc_wss_request *r, const yc_wss_callbacks *cb, vo
     if (!h->rbuf) abort();
     const char *why = NULL;
     HINTERNET s = session_for(r->proxy, &why);
-    if (!s) return fail_soon(h, YC_NET_PROXY, why ? why : "WinHTTP: no session");
+    if (!s) return fail_soon(h, YB_NET_PROXY, why ? why : "WinHTTP: no session");
     /* WinHTTP cracks http(s) URLs: ws(s) said as them */
-    char *as_http = !strncmp(r->url, "wss://", 6) ? yc_printf("https://%s", r->url + 6) : !strncmp(r->url, "ws://", 5) ? yc_printf("http://%s", r->url + 5) : yc_strdup(r->url);
-    wchar_t *wurl = yc_wide(as_http);
+    char *as_http = !strncmp(r->url, "wss://", 6) ? yb_printf("https://%s", r->url + 6) : !strncmp(r->url, "ws://", 5) ? yb_printf("http://%s", r->url + 5) : yb_strdup(r->url);
+    wchar_t *wurl = yb_wide(as_http);
     free(as_http);
     URL_COMPONENTS uc;
     memset(&uc, 0, sizeof uc);
     uc.dwStructSize = sizeof uc;
     uc.dwHostNameLength = uc.dwUrlPathLength = uc.dwExtraInfoLength = uc.dwSchemeLength = (DWORD)-1;
-    if (!wurl || !WinHttpCrackUrl(wurl, 0, 0, &uc)) { free(wurl); return fail_soon(h, YC_NET_PROTOCOL, "WinHTTP: not a URL"); }
+    if (!wurl || !WinHttpCrackUrl(wurl, 0, 0, &uc)) { free(wurl); return fail_soon(h, YB_NET_PROTOCOL, "WinHTTP: not a URL"); }
     wchar_t *host = calloc(uc.dwHostNameLength + 1, sizeof(wchar_t));
     wchar_t *path = calloc(uc.dwUrlPathLength + uc.dwExtraInfoLength + 2, sizeof(wchar_t));
     if (!host || !path) abort();
@@ -385,21 +385,21 @@ static yc_wss *win_start(const yc_wss_request *r, const yc_wss_callbacks *cb, vo
     WinHttpSetOption(h->request, WINHTTP_OPTION_AUTOLOGON_POLICY, &high, sizeof high);
     int connect_ms = r->connect_ms > 0 ? r->connect_ms : 30000;
     WinHttpSetTimeouts(h->request, connect_ms, connect_ms, connect_ms, 0);   /* (receives wait as long as the connection lives) */
-    yc_buf hb = { 0 };
+    yb_buf hb = { 0 };
     for (int i = 0; i < r->nheaders; i++) {
-        yc_buf_puts(&hb, r->headers[i].name);
-        yc_buf_puts(&hb, ": ");
-        yc_buf_puts(&hb, r->headers[i].value);
-        yc_buf_puts(&hb, "\r\n");
+        yb_buf_puts(&hb, r->headers[i].name);
+        yb_buf_puts(&hb, ": ");
+        yb_buf_puts(&hb, r->headers[i].value);
+        yb_buf_puts(&hb, "\r\n");
     }
     if (hb.len) {
-        wchar_t *wh = yc_wide(hb.p);
+        wchar_t *wh = yb_wide(hb.p);
         WinHttpAddRequestHeaders(h->request, wh, (DWORD)-1, WINHTTP_ADDREQ_FLAG_ADD | WINHTTP_ADDREQ_FLAG_REPLACE);
         SecureZeroMemory(wh, wcslen(wh) * sizeof(wchar_t));
         free(wh);
         SecureZeroMemory(hb.p, hb.len);
     }
-    yc_buf_free(&hb);
+    yb_buf_free(&hb);
     EnterCriticalSection(&h->cs);
     if (!send_req(h)) {   /* its end said when the request handle closes (on the pool, not from inside start) */
         DWORD e = GetLastError();
@@ -412,9 +412,9 @@ static yc_wss *win_start(const yc_wss_request *r, const yc_wss_callbacks *cb, vo
     return h;
 }
 
-static bool win_send(yc_wss *h, const void *data, size_t n, bool binary) {
+static bool win_send(yb_wss *h, const void *data, size_t n, bool binary) {
     EnterCriticalSection(&h->cs);
-    bool ok = h->open && !h->ended && !h->closing && h->queued + n <= YC_WSS_QUEUE && n <= 0xffffffffu;
+    bool ok = h->open && !h->ended && !h->closing && h->queued + n <= YB_WSS_QUEUE && n <= 0xffffffffu;
     if (ok && !binary) {   /* a text message must be UTF-8 */
         ok = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, data, (int)n, NULL, 0) > 0 || n == 0;
     }
@@ -436,7 +436,7 @@ static bool win_send(yc_wss *h, const void *data, size_t n, bool binary) {
     return ok;
 }
 
-static void win_close(yc_wss *h, int code, const char *reason) {
+static void win_close(yb_wss *h, int code, const char *reason) {
     EnterCriticalSection(&h->cs);
     if (!h->ended && h->open && !h->closing) {
         h->closing = true;
@@ -449,13 +449,13 @@ static void win_close(yc_wss *h, int code, const char *reason) {
     LeaveCriticalSection(&h->cs);
 }
 
-static void win_cancel(yc_wss *h) {
+static void win_cancel(yb_wss *h) {
     EnterCriticalSection(&h->cs);
     if (!h->ended) close_handles(h);   /* (HANDLE_CLOSING says CANCELLED) */
     LeaveCriticalSection(&h->cs);
 }
 
-static void win_release(yc_wss *h) {
+static void win_release(yb_wss *h) {
     EnterCriticalSection(&h->cs);
     h->ended = true;   /* (released early: nothing more said) */
     close_handles(h);
@@ -463,7 +463,7 @@ static void win_release(yc_wss *h) {
     unref(h);
 }
 
-static const yc_wss_impl WIN_WSS = { "winhttp", win_start, win_send, win_close, win_cancel, win_release };
-const yc_wss_impl *yc_wss_native(void) { return &WIN_WSS; }
+static const yb_wss_impl WIN_WSS = { "winhttp", win_start, win_send, win_close, win_cancel, win_release };
+const yb_wss_impl *yb_wss_native(void) { return &WIN_WSS; }
 
 #endif

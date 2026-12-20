@@ -20,8 +20,8 @@ void test_wire(void) {
     yc_msg *m = yc_msg_new(EV_RES);
     m->project = -7; m->thread = 1234567890123LL; m->seq = 42; m->ver = 0xfedcba9876543210ull; m->base = 3;
     m->i1 = RK_BRANCHES; m->i2 = -5; m->i3 = RES_SNAP;
-    m->s1 = yc_strdup("src/ui"); m->s3 = yc_strdup("");
-    m->blob = yc_strdup("l\tmain\t*\n"); m->nblob = strlen(m->blob);
+    m->s1 = yb_strdup("src/ui"); m->s3 = yb_strdup("");
+    m->blob = yb_strdup("l\tmain\t*\n"); m->nblob = strlen(m->blob);
     size_t n = 0, used = 0;
     char *bytes = yc_wire_encode(m, &n);
     yc_msg *b = NULL;
@@ -53,7 +53,7 @@ void test_wire(void) {
     yc_msg_free(m);
     /* a NUL in a string a kind does not size: refused */
     m = yc_msg_new(EV_TOAST);
-    m->s1 = yc_strdup("hello");
+    m->s1 = yb_strdup("hello");
     bytes = yc_wire_encode(m, &n);
     bytes[n - 4 * 4 - 3] = 0;   /* inside "hello" */
     CHECK(yc_wire_decode(bytes, n, &x, &used) == -1);
@@ -73,7 +73,7 @@ void test_wire(void) {
     /* a stream of frames in pieces of every size: each message whole, in order; garbage closes it */
     
     size_t n1 = 0, n2 = 0;
-    yc_msg *a1 = yc_msg_new(CMD_PROMPT); a1->seq = 1; a1->s1 = yc_strdup("first");
+    yc_msg *a1 = yc_msg_new(CMD_PROMPT); a1->seq = 1; a1->s1 = yb_strdup("first");
     yc_msg *a2 = yc_msg_new(EV_TERM_DATA); a2->seq = 2; a2->s1 = malloc(3); memcpy(a2->s1, "a\0b", 3); a2->i1 = 3;
     char *f1 = yc_wire_encode(a1, &n1), *f2 = yc_wire_encode(a2, &n2);
     char stream[512];
@@ -101,7 +101,7 @@ void test_wire_compact(void) {
     yc_msg *m = yc_msg_new(EV_RES);
     m->project = -7; m->thread = 1234567890123LL; m->seq = -42; m->ver = 0xfedcba9876543210ull; m->base = 3;
     m->i1 = INT32_MIN; m->i2 = INT32_MAX; m->i3 = RES_SNAP;
-    m->s1 = yc_strdup("src/ui"); m->s3 = yc_strdup("");
+    m->s1 = yb_strdup("src/ui"); m->s3 = yb_strdup("");
     m->blob = malloc(5); memcpy(m->blob, "a\0b\0c", 5); m->nblob = 5;
     size_t n = 0, used = 0;
     char *f = yc_wire_encode_compact(m, &n);
@@ -117,7 +117,7 @@ void test_wire_compact(void) {
     yc_msg_free(m);
 
     yc_msg *t = yc_msg_new(EV_TERM_DATA);   /* one byte of echo */
-    t->thread = 3; t->seq = 1; t->ver = 1000; t->i1 = 1; t->s1 = yc_strdup("x");
+    t->thread = 3; t->seq = 1; t->ver = 1000; t->i1 = 1; t->s1 = yb_strdup("x");
     size_t plain = 0;
     char *pf = yc_wire_encode(t, &plain);
     f = yc_wire_encode_compact(t, &n);
@@ -125,7 +125,7 @@ void test_wire_compact(void) {
     free(pf);
 
     yc_msg *h = yc_msg_new(EV_HELLO);   /* a stream: the plain hello choosing the compact form, then compact frames */
-    h->i1 = 1; h->seq = YC_CAP_COMPACT; h->s1 = yc_strdup("{}");
+    h->i1 = 1; h->seq = YC_CAP_COMPACT; h->s1 = yb_strdup("{}");
     size_t hn = 0;
     char *hf = yc_wire_encode(h, &hn);
     char *stream = malloc(hn + 2 * n);
@@ -151,17 +151,17 @@ void test_wire_compact(void) {
 #include "proto/zc.h"
 void test_wire_zstd(void) {
     yc_msg *h = yc_msg_new(EV_HELLO);
-    h->i1 = 1; h->seq = YC_CAP_COMPACT | YC_CAP_ZSTD; h->s1 = yc_strdup("{}");
+    h->i1 = 1; h->seq = YC_CAP_COMPACT | YC_CAP_ZSTD; h->s1 = yb_strdup("{}");
     size_t hn = 0;
     char *hf = yc_wire_encode(h, &hn);
-    yc_buf stream = { 0 };
-    yc_buf_append(&stream, hf, hn);
+    yb_buf stream = { 0 };
+    yb_buf_append(&stream, hf, hn);
     yc_zc *zc = yc_zc_compressor();
     size_t plain = 0;
     for (int i = 0; i < 200; i++) {
         yc_msg *a = yc_msg_new(EV_APPEND);
         a->thread = 7; a->seq = 12; a->ver = 100 + (uint64_t)i;
-        a->s1 = yc_strdup("{\"path\":\"src/core/clients.c\",\"text\":\"the same words again\"}");
+        a->s1 = yb_strdup("{\"path\":\"src/core/clients.c\",\"text\":\"the same words again\"}");
         size_t n = 0;
         char *f = yc_wire_encode_compact(a, &n);
         plain += n;
@@ -185,16 +185,16 @@ void test_wire_zstd(void) {
         e->seq = YC_CAP_COMPACT | YC_CAP_ZSTD | YC_CAP_EARLY;
         size_t en = 0;
         char *ef = yc_wire_encode(e, &en);
-        yc_buf es = { 0 };
-        yc_buf_append(&es, ef, en);
+        yb_buf es = { 0 };
+        yb_buf_append(&es, ef, en);
         yc_zc *z2 = yc_zc_compressor();
         yc_msg *greet = yc_msg_new(EV_THREAD);
-        greet->thread = 9; greet->s1 = yc_strdup("a thread of the greeting");
+        greet->thread = 9; greet->s1 = yb_strdup("a thread of the greeting");
         size_t gn = 0;
         char *gf = yc_wire_encode_compact(greet, &gn);
         CHECK(yc_zc_put(z2, gf, gn, &es));
         yc_msg *h2 = yc_msg_new(EV_HELLO);
-        h2->i1 = 1; h2->seq = YC_CAP_COMPACT | YC_CAP_ZSTD | YC_CAP_EARLY; h2->s1 = yc_strdup("{}");
+        h2->i1 = 1; h2->seq = YC_CAP_COMPACT | YC_CAP_ZSTD | YC_CAP_EARLY; h2->s1 = yb_strdup("{}");
         size_t h2n = 0;
         char *h2f = yc_wire_encode_compact(h2, &h2n);
         CHECK(yc_zc_put(z2, h2f, h2n, &es));
@@ -208,7 +208,7 @@ void test_wire_zstd(void) {
         for (int i = 0; g2[i]; i++) yc_msg_free(g2[i]);
         yc_wire_reader_free(&r2);
         yc_zc_free(z2);
-        yc_buf_free(&es);
+        yb_buf_free(&es);
         free(ef); free(gf); free(h2f);
         yc_msg_free(e); yc_msg_free(greet); yc_msg_free(h2);
     }
@@ -217,7 +217,7 @@ void test_wire_zstd(void) {
     yc_wire_reader_free(&rd);
     CHECK(!rd.zd);
     yc_zc_free(zc);
-    yc_buf_free(&stream);
+    yb_buf_free(&stream);
     free(hf);
     yc_msg_free(h);
 }

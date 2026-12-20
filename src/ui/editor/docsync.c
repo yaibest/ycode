@@ -56,27 +56,27 @@ static size_t shift(size_t pos, const byte_edit *e) {
     return e->at + e->n;   /* inside what was replaced: to its end */
 }
 
-bool yc_sync_apply(yc_text *t, yc_history *h, const char *new_text, size_t nn, long long origin, double now, size_t *anchor, size_t *caret,
+bool yc_sync_apply(yb_text *t, yb_history *h, const char *new_text, size_t nn, long long origin, double now, size_t *anchor, size_t *caret,
                    size_t *first_line, size_t *last_line) {
-    size_t no = yc_text_len(t);
-    char *old = yc_text_dup(t, 0, no);
+    size_t no = yb_text_len(t);
+    char *old = yb_text_dup(t, 0, no);
     static byte_edit e[MAX_HUNKS];
     int n = diff_edits(old, no, new_text, nn, e, MAX_HUNKS);
     if (n < 0) { e[0] = (byte_edit){ 0, no, new_text, nn }; n = 1; }   /* too different: replace it all, still one step */
     if (n == 0) { free(old); return false; }
-    yc_history_begin(h, *anchor, *caret);
+    yb_history_begin(h, *anchor, *caret);
     for (int i = 0; i < n; i++) {   /* last to first: the earlier offsets stay right */
-        yc_history_replace(h, t, e[i].at, e[i].del, e[i].ins, e[i].n);
+        yb_history_replace(h, t, e[i].at, e[i].del, e[i].ins, e[i].n);
         *anchor = shift(*anchor, &e[i]);
         *caret = shift(*caret, &e[i]);
     }
-    yc_history_commit(h, *anchor, *caret, YC_EDIT_OTHER, origin, now);
+    yb_history_commit(h, *anchor, *caret, YB_EDIT_OTHER, origin, now);
     /* the lines that changed, in the new text: from the first edit to the end of the last */
     size_t lo_at = e[n - 1].at, hi_at = e[0].at;   /* e[0] is the last edit: the others before it moved it */
     long delta = 0;
     for (int i = n - 1; i > 0; i--) delta += (long)e[i].n - (long)e[i].del;
-    *first_line = yc_text_line_of(t, lo_at);
-    *last_line = yc_text_line_of(t, (size_t)((long)hi_at + delta + (long)e[0].n));
+    *first_line = yb_text_line_of(t, lo_at);
+    *last_line = yb_text_line_of(t, (size_t)((long)hi_at + delta + (long)e[0].n));
     free(old);
     return true;
 }
@@ -90,10 +90,10 @@ static bool overlaps(const cui_diff_hunk *x, const cui_diff_hunk *y) {
     return xa < yb && ya < xb;
 }
 
-int yc_sync_merge(yc_text *t, yc_history *h, const char *base, size_t nb, const char *theirs, size_t nt, long long origin, double now,
+int yc_sync_merge(yb_text *t, yb_history *h, const char *base, size_t nb, const char *theirs, size_t nt, long long origin, double now,
                   size_t *anchor, size_t *caret) {
-    size_t nm = yc_text_len(t);
-    char *mine = yc_text_dup(t, 0, nm);
+    size_t nm = yb_text_len(t);
+    char *mine = yb_text_dup(t, 0, nm);
     static cui_diff_hunk ht[MAX_HUNKS], hm[MAX_HUNKS];
     int kt = cui_diff_compute(base, nb, theirs, nt, 0, ht, MAX_HUNKS, NULL);
     int km = cui_diff_compute(base, nb, mine, nm, 0, hm, MAX_HUNKS, NULL);
@@ -104,7 +104,7 @@ int yc_sync_merge(yc_text *t, yc_history *h, const char *base, size_t nb, const 
             if (overlaps(&ht[i], &hm[j])) { free(mine); return -1; }
     size_t lm, lt;
     size_t *sm = line_starts(mine, nm, &lm), *st = line_starts(theirs, nt, &lt);
-    yc_history_begin(h, *anchor, *caret);
+    yb_history_begin(h, *anchor, *caret);
     for (int i = kt - 1; i >= 0; i--) {
         /* where the base line lands in mine: moved by my hunks before it */
         long line = ht[i].old_start;
@@ -114,11 +114,11 @@ int yc_sync_merge(yc_text *t, yc_history *h, const char *base, size_t nb, const 
         size_t a = start_of(sm, lm, (int)line), b = start_of(sm, lm, (int)line + ht[i].old_count);
         size_t c = start_of(st, lt, ht[i].new_start), d = start_of(st, lt, ht[i].new_start + ht[i].new_count);
         byte_edit e = { a, b - a, theirs + c, d - c };
-        yc_history_replace(h, t, e.at, e.del, e.ins, e.n);
+        yb_history_replace(h, t, e.at, e.del, e.ins, e.n);
         *anchor = shift(*anchor, &e);
         *caret = shift(*caret, &e);
     }
-    yc_history_commit(h, *anchor, *caret, YC_EDIT_OTHER, origin, now);
+    yb_history_commit(h, *anchor, *caret, YB_EDIT_OTHER, origin, now);
     free(sm);
     free(st);
     free(mine);

@@ -29,12 +29,12 @@ void cmodel_dirty(const char *key) {
     if (all_dirty) return;
     for (int i = 0; i < ndirty; i++) if (!strcmp(dirty[i], key)) return;
     if (ndirty == YCC_DIRTY) { all_dirty = true; st.dirty_overflows++; return; }
-    yc_snprintf(dirty[ndirty++], YCC_KEY, "%s", key);
+    yb_snprintf(dirty[ndirty++], YCC_KEY, "%s", key);
 }
 
 static void dirtyf(const char *fmt, long long a, long long b) {
     char k[YCC_KEY];
-    yc_snprintf(k, sizeof k, fmt, a, b);
+    yb_snprintf(k, sizeof k, fmt, a, b);
     cmodel_dirty(k);
 }
 
@@ -46,7 +46,7 @@ bool cmodel_is_dirty(const char *key) {
     if (!strncmp(key, "rows:", 5)) {   /* (rows:<id>:<n>, the app's smaller pieces of the index: dirty with any of its pages) */
         char pre[48];
         size_t idn = strcspn(key + 5, ":");
-        yc_snprintf(pre, sizeof pre, "page:%.*s:", (int)(idn < 30 ? idn : 30), key + 5);
+        yb_snprintf(pre, sizeof pre, "page:%.*s:", (int)(idn < 30 ? idn : 30), key + 5);
         size_t pn = strlen(pre);
         for (int i = 0; i < ndirty; i++) if (!strncmp(dirty[i], pre, pn)) return true;
     }
@@ -60,7 +60,7 @@ bool cmodel_is_dirty(const char *key) {
 void cmodel_dirty_clear(void) { ndirty = 0; all_dirty = false; }
 
 static void item_unload(cm_item *it) {
-    yc_buf_free(&it->text);
+    yb_buf_free(&it->text);
     free(it->title); free(it->input); free(it->output); free(it->detail);
     it->title = it->input = it->output = it->detail = NULL;
     it->loaded = false;
@@ -272,11 +272,11 @@ static bool page_fill(cm_thread *t, int p, const page *pg) {
         if (it->loaded && it->ver >= q->e.ver) continue;
         if (q->e.ver < it->ver) { stale = true; continue; }
         item_unload(it);
-        yc_buf_append(&it->text, q->text ? q->text : "", q->text ? q->text_n : 0);
-        it->title = yc_strdup(q->title);
-        it->input = yc_strdup(q->input);
-        it->output = yc_strdup(q->output);
-        it->detail = yc_strdup(q->detail);
+        yb_buf_append(&it->text, q->text ? q->text : "", q->text ? q->text_n : 0);
+        it->title = yb_strdup(q->title);
+        it->input = yb_strdup(q->input);
+        it->output = yb_strdup(q->output);
+        it->detail = yb_strdup(q->detail);
         it->kind = q->e.kind;
         it->status = q->e.status;
         it->resolved = q->e.resolved;
@@ -299,7 +299,7 @@ static void page_changed(const ui_res *r) {
 
 static void agents_changed(const ui_res *r) {
     free(app.agents);
-    app.agents = r->blob ? yc_strndup(r->blob, r->n) : NULL;
+    app.agents = r->blob ? yb_strndup(r->blob, r->n) : NULL;
     cmodel_dirty("agents");
 }
 
@@ -384,7 +384,7 @@ static void toast(const char *text, int tone) {
     cm_toast *x = &app.toasts[app.ntoasts++];
     x->id = ++app.toast_next;
     x->tone = tone;
-    x->text = yc_strdup(text ? text : "");
+    x->text = yb_strdup(text ? text : "");
     cmodel_dirty("app");
 }
 
@@ -402,9 +402,9 @@ void cmodel_apply(const yc_msg *m) {
             p->id = m->project;
             projects[nprojects++] = p;
         }
-        yc_replace(&p->name, m->s1);
-        yc_replace(&p->path, m->s2);
-        yc_replace(&p->tile, m->s3);
+        yb_replace(&p->name, m->s1);
+        yb_replace(&p->path, m->s2);
+        yb_replace(&p->tile, m->s3);
         p->root = m->i1;
         p->order = m->i3;
         cmodel_dirty("projects");
@@ -439,10 +439,10 @@ void cmodel_apply(const yc_msg *m) {
         if (!t) break;
         if (t->project && t->project != m->project) dirtyf("threads:%lld", (long long)t->project, 0);
         t->project = m->project;
-        yc_replace(&t->title, m->s1);
-        yc_replace(&t->agent, m->s2);
-        yc_replace(&t->branch, m->s3);
-        yc_replace(&t->worktree, m->s4);
+        yb_replace(&t->title, m->s1);
+        yb_replace(&t->agent, m->s2);
+        yb_replace(&t->branch, m->s3);
+        yb_replace(&t->worktree, m->s4);
         t->status = m->i1;
         t->saved = (uint32_t)m->i2;
         t->root = m->i3;
@@ -473,7 +473,7 @@ void cmodel_apply(const yc_msg *m) {
         if (!t) break;
         bool was = t->status == TH_RUNNING || t->status == TH_STARTING;
         t->status = m->i1;
-        yc_replace(&t->error, m->s1);
+        yb_replace(&t->error, m->s1);
         t->force_stop = m->i2 != 0;
         dirty_thread(t);
         if (was != (t->status == TH_RUNNING || t->status == TH_STARTING) && t->nitems)   /* the last page's turn end comes or goes */
@@ -490,20 +490,20 @@ void cmodel_apply(const yc_msg *m) {
         t->unseen = (m->base & YC_SUMMARY_UNSEEN) != 0;
         t->auto_approve = (m->base & YC_SUMMARY_AUTO) != 0;
         t->ask_seq = m->seq;
-        yc_replace(&t->ask_title, m->s1);
-        yc_replace(&t->ask_options, m->s2);
-        yc_replace(&t->ask_detail, m->s3);
+        yb_replace(&t->ask_title, m->s1);
+        yb_replace(&t->ask_options, m->s2);
+        yb_replace(&t->ask_detail, m->s3);
         yc_review_get(m->s4, &t->review);
         free(t->bg);   /* (at most YC_BG_TASKS + YC_BG_ENDED + YC_SUBAGENTS lines: the core's bounds) */
-        t->bg = m->blob && m->nblob ? yc_strndup(m->blob, m->nblob < YCC_BG_MAX ? m->nblob : YCC_BG_MAX) : NULL;
+        t->bg = m->blob && m->nblob ? yb_strndup(m->blob, m->nblob < YCC_BG_MAX ? m->nblob : YCC_BG_MAX) : NULL;
         dirty_thread(t);
         break;
     }
     case EV_AGENT_NEXT: {
         cm_thread *t = thread_get(m->thread, false);
         if (!t) break;
-        yc_replace(&t->agent_next, m->s1 && *m->s1 ? m->s1 : NULL);
-        yc_replace(&t->agent_next_model, m->s1 && *m->s1 && m->s2 && *m->s2 ? m->s2 : NULL);
+        yb_replace(&t->agent_next, m->s1 && *m->s1 ? m->s1 : NULL);
+        yb_replace(&t->agent_next_model, m->s1 && *m->s1 && m->s2 && *m->s2 ? m->s2 : NULL);
         dirty_thread(t);
         break;
     }
@@ -512,7 +512,7 @@ void cmodel_apply(const yc_msg *m) {
         if (!t) break;
         t->wt_state = m->i1;
         t->wt_merging = m->i2 == 1;
-        yc_replace(&t->wt_error, m->s1);
+        yb_replace(&t->wt_error, m->s1);
         dirty_thread(t);
         break;
     }
@@ -529,7 +529,7 @@ void cmodel_apply(const yc_msg *m) {
         cm_thread *t = thread_get(m->thread, false);
         if (!t) break;
         free(t->cmds);
-        t->cmds = m->s1 && strlen(m->s1) <= YCC_CMDS_MAX ? yc_strdup(m->s1) : NULL;
+        t->cmds = m->s1 && strlen(m->s1) <= YCC_CMDS_MAX ? yb_strdup(m->s1) : NULL;
         dirtyf("slash:%lld:*", (long long)t->id, 0);
         break;
     }
@@ -545,7 +545,7 @@ void cmodel_apply(const yc_msg *m) {
     case EV_CONFIG: {
         cm_thread *t = thread_get(m->thread, false);
         if (!t) break;
-        yc_replace(&t->configs, m->s1);
+        yb_replace(&t->configs, m->s1);
         dirtyf("thread:%lld", (long long)t->id, 0);
         break;
     }
@@ -554,14 +554,14 @@ void cmodel_apply(const yc_msg *m) {
         if (!t) break;
         t->used_tokens = m->i1;
         t->context = m->i2;
-        yc_replace(&t->cost, m->s1);
+        yb_replace(&t->cost, m->s1);
         dirtyf("thread:%lld", (long long)t->id, 0);
         break;
     }
     case EV_QUEUE: {
         cm_thread *t = thread_get(m->thread, false);
         if (!t) break;
-        yc_replace(&t->queue, m->s1);
+        yb_replace(&t->queue, m->s1);
         t->queue_held = m->i1 != 0;
         dirtyf("thread:%lld", (long long)t->id, 0);
         break;
@@ -576,11 +576,11 @@ void cmodel_apply(const yc_msg *m) {
         it->kind = m->i1;
         it->status = m->i2;
         it->resolved = m->i3;
-        yc_buf_puts(&it->text, m->s1 ? m->s1 : "");
-        it->title = yc_strdup(m->s2);
-        it->input = yc_strdup(m->s3);
-        it->output = yc_strdup(m->s4);
-        it->detail = m->blob && m->nblob ? yc_strndup(m->blob, m->nblob) : NULL;
+        yb_buf_puts(&it->text, m->s1 ? m->s1 : "");
+        it->title = yb_strdup(m->s2);
+        it->input = yb_strdup(m->s3);
+        it->output = yb_strdup(m->s4);
+        it->detail = m->blob && m->nblob ? yb_strndup(m->blob, m->nblob) : NULL;
         it->out_full = (uint32_t)m->base;
         it->ver = m->ver;
         it->text_len = (uint32_t)it->text.len;
@@ -599,7 +599,7 @@ void cmodel_apply(const yc_msg *m) {
         cm_item *it = t ? item_at(t, m->seq, false, NULL) : NULL;
         if (it && m->s1) {
             size_t n = strlen(m->s1);
-            if (it->loaded) yc_buf_append(&it->text, m->s1, n);
+            if (it->loaded) yb_buf_append(&it->text, m->s1, n);
             it->text_len += (uint32_t)n;
             it->lines += yc_count_lines(m->s1, n);
             it->ver = m->ver;
@@ -623,12 +623,12 @@ void cmodel_apply(const yc_msg *m) {
     }
     case EV_TOAST: toast(m->s1, m->i1); break;
     case EV_SETTINGS:
-        yc_replace(&app.settings, m->s1);
+        yb_replace(&app.settings, m->s1);
         cmodel_dirty("settings");
         break;
     case EV_HELLO:
         if (m->i1) {
-            yc_replace(&app.hello, m->s1);
+            yb_replace(&app.hello, m->s1);
             app.epoch = m->ver;
             cmodel_dirty("app");
         }
@@ -642,8 +642,8 @@ void cmodel_apply(const yc_msg *m) {
     case EV_FILE_SAVED: {
         if (app.nsaved == 8) { free(app.saved[0].path); free(app.saved[0].why); memmove(&app.saved[0], &app.saved[1], 7 * sizeof app.saved[0]); app.nsaved--; }
         app.saved[app.nsaved].root = m->thread;
-        app.saved[app.nsaved].path = yc_strdup(m->s1);
-        app.saved[app.nsaved].why = m->i1 ? NULL : yc_strdup(m->s2);
+        app.saved[app.nsaved].path = yb_strdup(m->s1);
+        app.saved[app.nsaved].why = m->i1 ? NULL : yb_strdup(m->s2);
         app.saved[app.nsaved].ok = m->i1 != 0;
         app.saved[app.nsaved].n = ++app.saves;
         app.nsaved++;
@@ -654,8 +654,8 @@ void cmodel_apply(const yc_msg *m) {
     case EV_ATTACHED: {
         if (app.nattached == 8) { free(app.attached[0].path); free(app.attached[0].why); memmove(&app.attached[0], &app.attached[1], 7 * sizeof app.attached[0]); app.nattached--; }
         app.attached[app.nattached].seq = m->seq;
-        app.attached[app.nattached].path = yc_strdup(m->s1);
-        app.attached[app.nattached].why = yc_strdup(m->s2);
+        app.attached[app.nattached].path = yb_strdup(m->s1);
+        app.attached[app.nattached].why = yb_strdup(m->s2);
         app.nattached++;
         cmodel_dirty("app");
         break;

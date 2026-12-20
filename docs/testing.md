@@ -25,14 +25,14 @@
 
 ## 自测的等待和登记（第 1 批，2026-11-30）
 
-- **等待超时就是失败**（T1）：步骤里“等某件事，等不到也往下走”一律写成 `if (STILL_WAITING(还没发生, 起点, 秒)) break;`（`selftest.c`）。超时时打印 `selftest: gave up waiting for <条件> (selftest.c:<行>, N s)`，同一处只报一次，整次运行最后是 `selftest: FAILED`。只是让画面稳定的短暂停顿（1 秒以下的 `yc_now() - at < 0.6`）不算等待。新场景只用 `STILL_WAITING`。
+- **等待超时就是失败**（T1）：步骤里“等某件事，等不到也往下走”一律写成 `if (STILL_WAITING(还没发生, 起点, 秒)) break;`（`selftest.c`）。超时时打印 `selftest: gave up waiting for <条件> (selftest.c:<行>, N s)`，同一处只报一次，整次运行最后是 `selftest: FAILED`。只是让画面稳定的短暂停顿（1 秒以下的 `yb_now() - at < 0.6`）不算等待。新场景只用 `STILL_WAITING`。
 - **断言读的量是这个场景自己产生的**：`clear_env("YCODE_SELFTEST_*")`（一个场景结束）时调 `ui_test_reset()`，把视图里“上次画了什么”的测试量（`ui_git_test_diff_split`、`ui_files_test_drew`、`ui_chat_test_drew`）清零。A1 就是被前一步留下的 `split=1` 盖住的。
 - **每个选项都要跑**（T2）：`run.sh` 开头检查 `selftest.c` 里出现的每个 `YCODE_SELFTEST_<名字>` 都在 `run.sh` 的非注释行里（整名，或 `sock` 的场景名）；只给人手动看的列在 `manual`（PIXEL、SNAPONLY、STARTFRAMES、MCP_REAL）并写明原因。
 - **修缺陷先让断言在旧代码上失败**：第 1 批的做法是临时把修复改回旧行为（或加一个临时的环境变量开关），确认场景失败，再恢复。用来复用数据目录手动跑的场景，测试用的文件名要每次不同（PARKFULL 带时间戳），否则上次留下的备份会让旧代码也通过。
 - 新的环境变量：`YCODE_WORKTREES_DIR`（新工作树的统一根目录，`run.sh` 指到临时目录；不设时建在项目的 `.worktrees` 里，group 25 不带它跑一次，检查 `.git/info/exclude` 和 `git status` 干净）、`YCODE_WT_SLOW=<秒>`（创建工作树前先跑一个可取消的 `sleep`，WTCANCEL、WTTREE 用）。mock：数据目录里有 `mock-claude-lost` 时 `mock_claude.py` 带 `--resume` 启动就在 `system/init` 之前退出（G3）；`mock_codex.py` 认 `turn/interrupt`，“steady”的一轮被中断时以 `interrupted` 结束（G2）。
 - 第 1 批加的场景：GITROOT（A1）、PARKFULL（A3）、STOPEARLY（G1）、LATESTOP（G2，mock-codex）、续接失败（G3，mock-claude）、REVERT（登记，mock-claude）、WTFAIL、WTCANCEL（C1）；单元测试 `test_proc` 的 cwd 用例（A2）、`test_pty`（C2）。
 
-- **第 2 批加的**：`tests/fake_git.sh`（经 `YCODE_TEST_BIN` 放在 PATH 之前；`YCODE_FAKE_GIT_FAILS=<文件>` 里的数字是接下来要被杀掉的 `git status` 次数，`YCODE_FAKE_GIT_SLOW=<秒>` 让 push 先睡）。场景：GITRETRY（A5）、WTDELETE、WTRESTORE、WTCRASH（`YCODE_WT_DIE_AT=<步>` 让 core 在那一步之后 `_exit`）、QUITPUSH（C4，退出要在 3 秒内）、GITCANCEL（C5）、SWITCHBACK（G20）；单元测试 `test_store`（迁移到 11 及以后、线程号不复用）、`test_res` 的键满淘汰、`test_proc` 的 `yc_fs_write_atomic`、`yc_run_bytes_head`、`${}` 展开；`run.sh` 末尾检查没有客户端的 core 会自己退出。在别的场景之前插入会改变“最新的会话”的场景时，要自己建、自己删会话（LATESTOP 就是这样），不然后面 `REUSE` 的场景会接着用它。
+- **第 2 批加的**：`tests/fake_git.sh`（经 `YCODE_TEST_BIN` 放在 PATH 之前；`YCODE_FAKE_GIT_FAILS=<文件>` 里的数字是接下来要被杀掉的 `git status` 次数，`YCODE_FAKE_GIT_SLOW=<秒>` 让 push 先睡）。场景：GITRETRY（A5）、WTDELETE、WTRESTORE、WTCRASH（`YCODE_WT_DIE_AT=<步>` 让 core 在那一步之后 `_exit`）、QUITPUSH（C4，退出要在 3 秒内）、GITCANCEL（C5）、SWITCHBACK（G20）；单元测试 `test_store`（迁移到 11 及以后、线程号不复用）、`test_res` 的键满淘汰、`test_proc` 的 `yb_fs_write_atomic`、`yb_run_bytes_head`、`${}` 展开；`run.sh` 末尾检查没有客户端的 core 会自己退出。在别的场景之前插入会改变“最新的会话”的场景时，要自己建、自己删会话（LATESTOP 就是这样），不然后面 `REUSE` 的场景会接着用它。
 
 ## 并行的全量（T3，2026-11-30）
 
@@ -227,7 +227,7 @@ env YCODE_AGENT=claude-code YCODE_SELFTEST=$R/proj YCODE_DATA_DIR=$R/data YCODE_
 
 - `tools/fuzz.sh` 不带目标名时跑的默认列表里没有 `fuzz_roles`、`fuzz_skillmd`（第 8 批加的，12-05 和 `tests/fuzz/CMakeLists.txt` 对过），`replay` 和 `fuzz.sh 60` 一直跑不到它们；12-05 和新的 `fuzz_msgcard` 一起加进去了（种子 replay 无崩溃）。新加 fuzz target 时两处一起改。
 
-- **测试会往用户的废纸篓里扔东西**（12-05 发现并修了）：`YCODE_TRASH_DIR` 原来只有文件树的删除看，删 bot、删工作树（存储页）、删技能走的 `yc_trash` 不看，所以每次全量都往 `~/.Trash` 里放几个 `bot-1 …`（Daily、Pager、Tray）、`bot-2 …`（Reviewer）、`newone …`（技能）。现在 `yc_trash` 先看这个变量（`os/trash_test.c`）。已经在废纸篓里的那些没有动（12-05 那天就有七十多个，更早的也有），由用户自己决定要不要清。
+- **测试会往用户的废纸篓里扔东西**（12-05 发现并修了）：`YCODE_TRASH_DIR` 原来只有文件树的删除看，删 bot、删工作树（存储页）、删技能走的 `yb_trash` 不看，所以每次全量都往 `~/.Trash` 里放几个 `bot-1 …`（Daily、Pager、Tray）、`bot-2 …`（Reviewer）、`newone …`（技能）。现在 `yb_trash` 先看这个变量（`os/trash_test.c`）。已经在废纸篓里的那些没有动（12-05 那天就有七十多个，更早的也有），由用户自己决定要不要清。
 - `tools/check-cross.sh` 的 Windows 部分有两处不是第 12 批引入的错误：`core/agent/catalog.c` 用了 `time` 没有 `<time.h>`（Windows 上未声明），`ui/test/selftest.c` 的 REALBGAGENT 用了 `setenv`（Windows 没有）。记在这里，没有顺手改。2026-12-10 复查：这两处已经不报了（`catalog.c` 有 `<time.h>`，selftest 的 `setenv` 在 `_WIN32` 分支里）。
 
 - `test_store` 假造的 schema 10 数据库要去掉 11 以后**每一步**加的表和列，否则迁移停在那一步、后面的步骤测不到。12-01 加 `role`（schema 21）时没去掉，此后迁移一直停在 21：stderr 打一行 “could not be brought to 21”，单元测试照样通过。12-05 补齐，并断言迁移完的 `user_version` 等于新建库的版本。以后每加一步 schema，这里同时去掉它加的东西。

@@ -34,7 +34,7 @@ typedef struct ui_res {
     const char *error;      /* RS_ERROR's reason */
     bool retrying;          /* RS_ERROR: a passing one, the core tries again (A5); what is held is old, not gone */
     double loading_since;   /* for kit_skeleton: placeholders after 150 ms */
-    double asked_at;        /* V3: the data asked for (yc_now), its answer not here yet; 0 none */
+    double asked_at;        /* V3: the data asked for (yb_now), its answer not here yet; 0 none */
     /* the registry's */
     int prio, sent_prio;
     bool subscribed;
@@ -98,7 +98,7 @@ void ui_res_reconnected(bool new_epoch);  /* the link back, or a new core: all i
 uint64_t ui_res_epoch(void);              /* the core's, from EV_HELLO; 0 before */
 
 typedef struct { int keys, keys_peak, subscribed; size_t cached_bytes; unsigned long subs, unsubs, snaps, sames, deltas, resyncs, takes, reconnects; double decode_max;
-                 yc_hist first, refresh; unsigned long olds; } ui_res_stats;   /* olds: the core's kept results come old (V6) */   /* decode_max: the longest decode on the UI thread (s). V3: data asked for to its answer, with
+                 yb_hist first, refresh; unsigned long olds; } ui_res_stats;   /* olds: the core's kept results come old (V6) */   /* decode_max: the longest decode on the UI thread (s). V3: data asked for to its answer, with
                                                             * nothing shown meanwhile (first: placeholders) or the old copy shown (refresh) */
 void ui_res_get_stats(ui_res_stats *out);
 int ui_res_pending(bool tell);            /* keys the last frame used still waiting for data (a scene's shot waits for 0); tell: each to stderr */

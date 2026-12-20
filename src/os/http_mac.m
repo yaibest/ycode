@@ -10,9 +10,9 @@
 #include <stdlib.h>
 #include <string.h>
 
-struct yc_http {
+struct yb_http {
     void *task;                  /* NSURLSessionDataTask, retained (CFBridgingRetain) */
-    yc_http_callbacks cb;
+    yb_http_callbacks cb;
     void *u;
     bool done, released;         /* done: set on the delegate's queue; read by pause, cancel (the loop) as a hint only */
 };
@@ -20,40 +20,40 @@ struct yc_http {
 @interface YCHttpDelegate : NSObject <NSURLSessionDataDelegate>
 @end
 
-static NSMutableDictionary<NSNumber *, NSValue *> *g_tasks;   /* taskIdentifier -> yc_http *; @synchronized(g_tasks) */
+static NSMutableDictionary<NSNumber *, NSValue *> *g_tasks;   /* taskIdentifier -> yb_http *; @synchronized(g_tasks) */
 static NSMutableDictionary<NSString *, NSURLSession *> *g_sessions;   /* by proxy choice; made on the loop's thread only */
 static YCHttpDelegate *g_delegate;
 static NSOperationQueue *g_queue;
 
-static yc_http *handle_of(NSURLSessionTask *t) {
-    @synchronized(g_tasks) { return (yc_http *)[g_tasks[@(t.taskIdentifier)] pointerValue]; }
+static yb_http *handle_of(NSURLSessionTask *t) {
+    @synchronized(g_tasks) { return (yb_http *)[g_tasks[@(t.taskIdentifier)] pointerValue]; }
 }
 
-int yc_mac_net_class(NSError *e, bool *cancelled) {
+int yb_mac_net_class(NSError *e, bool *cancelled) {
     *cancelled = false;
     if ([e.domain isEqualToString:NSURLErrorDomain]) {
         switch (e.code) {
-        case NSURLErrorCancelled: *cancelled = true; return YC_NET_CANCELLED;
-        case NSURLErrorTimedOut: return YC_NET_TIMEOUT;
-        case NSURLErrorCannotFindHost: case NSURLErrorDNSLookupFailed: return YC_NET_DNS;
+        case NSURLErrorCancelled: *cancelled = true; return YB_NET_CANCELLED;
+        case NSURLErrorTimedOut: return YB_NET_TIMEOUT;
+        case NSURLErrorCannotFindHost: case NSURLErrorDNSLookupFailed: return YB_NET_DNS;
         case NSURLErrorCannotConnectToHost: case NSURLErrorNetworkConnectionLost: case NSURLErrorNotConnectedToInternet:
         case NSURLErrorInternationalRoamingOff: case NSURLErrorDataNotAllowed: case NSURLErrorCallIsActive:
-            return YC_NET_CONNECT;
+            return YB_NET_CONNECT;
         case NSURLErrorSecureConnectionFailed: case NSURLErrorServerCertificateHasBadDate: case NSURLErrorServerCertificateUntrusted:
         case NSURLErrorServerCertificateHasUnknownRoot: case NSURLErrorServerCertificateNotYetValid: case NSURLErrorClientCertificateRejected:
         case NSURLErrorClientCertificateRequired:
-            return YC_NET_TLS;
-        case NSURLErrorDataLengthExceedsMaximum: return YC_NET_TOO_LARGE;
-        default: return YC_NET_PROTOCOL;   /* (BadServerResponse, an ATS refusal -1022, a bad URL ...) */
+            return YB_NET_TLS;
+        case NSURLErrorDataLengthExceedsMaximum: return YB_NET_TOO_LARGE;
+        default: return YB_NET_PROTOCOL;   /* (BadServerResponse, an ATS refusal -1022, a bad URL ...) */
         }
     }
     if ([e.domain isEqualToString:(__bridge NSString *)kCFErrorDomainCFNetwork]) {
         long c = (long)e.code;
         if (c == kCFErrorHTTPProxyConnectionFailure || c == kCFErrorHTTPBadProxyCredentials || c == kCFErrorHTTPSProxyConnectionFailure ||
             c == kCFErrorPACFileError || c == kCFErrorPACFileAuth || c == kCFErrorHTTPConnectionLost || (c >= 100 && c <= 125) /* SOCKS */)
-            return c == kCFErrorHTTPConnectionLost ? YC_NET_CONNECT : YC_NET_PROXY;
+            return c == kCFErrorHTTPConnectionLost ? YB_NET_CONNECT : YB_NET_PROXY;
     }
-    return YC_NET_PROTOCOL;
+    return YB_NET_PROTOCOL;
 }
 
 @implementation YCHttpDelegate
@@ -77,33 +77,33 @@ int yc_mac_net_class(NSError *e, bool *cancelled) {
 - (void)URLSession:(NSURLSession *)s dataTask:(NSURLSessionDataTask *)t didReceiveResponse:(NSURLResponse *)resp
         completionHandler:(void (^)(NSURLSessionResponseDisposition))done {
     (void)s;
-    yc_http *h = handle_of(t);
+    yb_http *h = handle_of(t);
     if (h && !h->done && [resp isKindOfClass:[NSHTTPURLResponse class]]) {
         NSHTTPURLResponse *r = (NSHTTPURLResponse *)resp;
-        yc_buf b = { 0 };
+        yb_buf b = { 0 };
         char line[64];
-        yc_snprintf(line, sizeof line, "HTTP/1.1 %ld \r\n", (long)r.statusCode);
-        yc_buf_puts(&b, line);
-        yc_buf *bp = &b;
+        yb_snprintf(line, sizeof line, "HTTP/1.1 %ld \r\n", (long)r.statusCode);
+        yb_buf_puts(&b, line);
+        yb_buf *bp = &b;
         [r.allHeaderFields enumerateKeysAndObjectsUsingBlock:^(id k, id v, BOOL *stop) {
             (void)stop;
             const char *ks = [[k description] UTF8String], *vs = [[v description] UTF8String];
             if (!ks || !vs || strpbrk(ks, "\r\n") || strpbrk(vs, "\r\n")) return;
-            yc_buf_puts(bp, ks);
-            yc_buf_puts(bp, ": ");
-            yc_buf_puts(bp, vs);
-            yc_buf_puts(bp, "\r\n");
+            yb_buf_puts(bp, ks);
+            yb_buf_puts(bp, ": ");
+            yb_buf_puts(bp, vs);
+            yb_buf_puts(bp, "\r\n");
         }];
-        yc_buf_puts(&b, "\r\n");
+        yb_buf_puts(&b, "\r\n");
         h->cb.on_head(h->u, (int)r.statusCode, b.p, b.len);
-        yc_buf_free(&b);
+        yb_buf_free(&b);
     }
     done(NSURLSessionResponseAllow);
 }
 
 - (void)URLSession:(NSURLSession *)s dataTask:(NSURLSessionDataTask *)t didReceiveData:(NSData *)data {
     (void)s;
-    yc_http *h = handle_of(t);
+    yb_http *h = handle_of(t);
     if (!h || h->done) return;
     [data enumerateByteRangesUsingBlock:^(const void *bytes, NSRange range, BOOL *stop) {
         (void)stop;
@@ -113,13 +113,13 @@ int yc_mac_net_class(NSError *e, bool *cancelled) {
 
 - (void)URLSession:(NSURLSession *)s task:(NSURLSessionTask *)t didCompleteWithError:(NSError *)e {
     (void)s;
-    yc_http *h = handle_of(t);
+    yb_http *h = handle_of(t);
     @synchronized(g_tasks) { [g_tasks removeObjectForKey:@(t.taskIdentifier)]; }
     if (!h || h->done) return;
     h->done = true;
-    if (!e) { h->cb.on_done(h->u, YC_NET_OK, 0, NULL); return; }
+    if (!e) { h->cb.on_done(h->u, YB_NET_OK, 0, NULL); return; }
     bool cancelled;
-    int err = yc_mac_net_class(e, &cancelled);
+    int err = yb_mac_net_class(e, &cancelled);
     NSString *why = e.localizedDescription;
     h->cb.on_done(h->u, err, (long)e.code, cancelled ? NULL : why.UTF8String);
 }
@@ -141,7 +141,7 @@ static NSDictionary *proxy_dict(const char *proxy) {
               (__bridge NSString *)kCFNetworkProxiesHTTPPort: port, @"HTTPSEnable": @1, @"HTTPSProxy": u.host, @"HTTPSPort": port };
 }
 
-NSURLSessionConfiguration *yc_mac_session_config(const char *proxy, NSString **bad) {
+NSURLSessionConfiguration *yb_mac_session_config(const char *proxy, NSString **bad) {
     NSURLSessionConfiguration *c = [NSURLSessionConfiguration ephemeralSessionConfiguration];
     c.HTTPCookieStorage = nil;
     c.HTTPShouldSetCookies = NO;
@@ -165,15 +165,15 @@ static NSURLSession *session_for(const char *proxy, NSString **bad) {
     NSString *key = !proxy ? @"" : !*proxy ? @"-" : @(proxy);
     NSURLSession *s = g_sessions[key];
     if (s) return s;
-    NSURLSessionConfiguration *c = yc_mac_session_config(proxy, bad);
+    NSURLSessionConfiguration *c = yb_mac_session_config(proxy, bad);
     if (!c) return nil;
     s = [NSURLSession sessionWithConfiguration:c delegate:g_delegate delegateQueue:g_queue];
     g_sessions[key] = s;
     return s;
 }
 
-static void fail_later(yc_http *h, int err, NSString *why) {
-    char *copy = yc_strdup(why.UTF8String);
+static void fail_later(yb_http *h, int err, NSString *why) {
+    char *copy = yb_strdup(why.UTF8String);
     [g_queue addOperationWithBlock:^{   /* (on the delegate's queue, as every end: never from inside start) */
         h->done = true;
         h->cb.on_done(h->u, err, 0, copy);
@@ -181,7 +181,7 @@ static void fail_later(yc_http *h, int err, NSString *why) {
     }];
 }
 
-static yc_http *ns_start(const yc_http_request *r, const yc_http_callbacks *cb, void *u) {
+static yb_http *ns_start(const yb_http_request *r, const yb_http_callbacks *cb, void *u) {
     @autoreleasepool {
         if (!g_queue) {
             g_tasks = [NSMutableDictionary dictionary];
@@ -189,16 +189,16 @@ static yc_http *ns_start(const yc_http_request *r, const yc_http_callbacks *cb, 
             g_delegate = [YCHttpDelegate new];
             g_queue = [NSOperationQueue new];
             g_queue.maxConcurrentOperationCount = 1;
-            g_queue.name = [NSString stringWithFormat:@"%s.http", YC_APP.id];
+            g_queue.name = [NSString stringWithFormat:@"%s.http", YB_APP.id];
         }
-        yc_http *h = calloc(1, sizeof *h);
+        yb_http *h = calloc(1, sizeof *h);
         if (!h) abort();
         h->cb = *cb;
         h->u = u;
         NSString *bad = nil;
         NSURLSession *s = session_for(r->proxy, &bad);
         NSURL *url = [NSURL URLWithString:@(r->url)];
-        if (!s || !url) { fail_later(h, s ? YC_NET_PROTOCOL : YC_NET_PROXY, bad ?: @"not a URL"); return h; }
+        if (!s || !url) { fail_later(h, s ? YB_NET_PROTOCOL : YB_NET_PROXY, bad ?: @"not a URL"); return h; }
         NSMutableURLRequest *q = [NSMutableURLRequest requestWithURL:url];
         q.HTTPMethod = @(r->method && *r->method ? r->method : "GET");
         q.timeoutInterval = r->max_ms > 0 ? r->max_ms / 1000.0 : 600;   /* (between bytes; a backstop) */
@@ -213,21 +213,21 @@ static yc_http *ns_start(const yc_http_request *r, const yc_http_callbacks *cb, 
     }
 }
 
-static void ns_pause(yc_http *h, bool paused) {
+static void ns_pause(yb_http *h, bool paused) {
     if (!h->task || h->done) return;
     NSURLSessionDataTask *t = (__bridge NSURLSessionDataTask *)h->task;
     if (paused) [t suspend];
     else [t resume];
 }
 
-static void ns_cancel(yc_http *h) {
+static void ns_cancel(yb_http *h) {
     if (!h->task || h->done) return;
     NSURLSessionDataTask *t = (__bridge NSURLSessionDataTask *)h->task;
     [t resume];   /* (a suspended task's cancel is said only once it runs) */
     [t cancel];
 }
 
-static void ns_release(yc_http *h) {
+static void ns_release(yb_http *h) {
     if (h->task) {
         NSURLSessionDataTask *t = (NSURLSessionDataTask *)CFBridgingRelease(h->task);
         if (!h->done) {   /* released early: the owner is gone, nothing more said to it */
@@ -241,5 +241,5 @@ static void ns_release(yc_http *h) {
     else free(h);
 }
 
-static const yc_http_impl NS_IMPL = { "nsurlsession", ns_start, ns_pause, ns_cancel, ns_release };
-const yc_http_impl *yc_http_nsurlsession(void) { return &NS_IMPL; }
+static const yb_http_impl NS_IMPL = { "nsurlsession", ns_start, ns_pause, ns_cancel, ns_release };
+const yb_http_impl *yb_http_nsurlsession(void) { return &NS_IMPL; }

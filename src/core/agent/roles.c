@@ -31,9 +31,9 @@ static yc_roles *roles(void) {
 }
 
 void yc_roles_load(void) {
-    char *path = yc_printf("%s/roles.json", CORE.data_dir);
+    char *path = yb_printf("%s/roles.json", CORE.data_dir);
     size_t len = 0;
-    char *json = yc_fs_read(path, YC_ROLE_BG_MAX * (YC_ROLES_MAX + 4), &len);   /* (at start, before the loop runs) */
+    char *json = yb_fs_read(path, YC_ROLE_BG_MAX * (YC_ROLES_MAX + 4), &len);   /* (at start, before the loop runs) */
     free(path);
     if (!json) return;   /* none yet */
     yc_roles *fresh = calloc(1, sizeof *fresh);
@@ -63,7 +63,7 @@ typedef struct { char *path, *text; size_t n; unsigned long no; bool ok; } save_
 
 static void save_work(void *u) {
     save_job *j = u;
-    j->ok = yc_fs_write_atomic(j->path, j->text, j->n, YC_FS_FILE_PRIVATE, NULL);
+    j->ok = yb_fs_write_atomic(j->path, j->text, j->n, YB_FS_FILE_PRIVATE, NULL);
 }
 
 static void save_after(void *u, bool ran) {
@@ -76,12 +76,12 @@ static void save_after(void *u, bool ran) {
 static void save(void) {
     save_job *j = calloc(1, sizeof *j);
     if (!j) abort();
-    j->path = yc_printf("%s/roles.json", CORE.data_dir);
+    j->path = yb_printf("%s/roles.json", CORE.data_dir);
     j->text = yc_roles_write(roles(), &j->n);
     j->no = ++saves;
     if (!j->text) { free(j->path); free(j); return; }
     /* (one key: the saves go in order, each the whole file) */
-    yc_sched(&(yc_task_opts){ .lane = YC_LANE_IO, .prio = YC_PRIO_VISIBLE, .flags = YC_TASK_KEEP, .serial = "roles.json" }, save_work, save_after, j);
+    yb_sched(&(yb_task_opts){ .lane = YC_LANE_IO, .prio = YC_PRIO_VISIBLE, .flags = YB_TASK_KEEP, .serial = "roles.json" }, save_work, save_after, j);
     yc_res_invalidate((yc_rkey){ RK_ROLES, 0, 0, NULL });
 }
 
@@ -91,7 +91,7 @@ static void save(void) {
 void yc_role_command(int op, const char *s1, const char *s2, const char *s3, const char *s4, int i2, const char *blob, size_t nblob) {
     yc_roles *rs = roles();
     if (op == YC_ROLE_SET && blob) {
-        char *wrapped = yc_printf("{\"roles\":[%.*s]}", (int)nblob, blob);
+        char *wrapped = yb_printf("{\"roles\":[%.*s]}", (int)nblob, blob);
         yc_roles one = { 0 };
         char *problems = NULL;
         bool ok = yc_roles_parse(wrapped, strlen(wrapped), &one, &problems);
@@ -104,7 +104,7 @@ void yc_role_command(int op, const char *s1, const char *s2, const char *s3, con
             if (i != at && !strcasecmp(rs->r[i].name, one.r[0].name)) { yc_toast(YC_T("core-role-name-taken"), 2); yc_roles_clear(&one); return; }
         if (at < 0 && rs->n == YC_ROLES_MAX) { yc_toast(YC_T("core-role-too-many"), 2); yc_roles_clear(&one); return; }
         bool was_bot = at >= 0 && rs->r[at].bot;
-        char *was_agent = at >= 0 && rs->r[at].agent ? yc_strdup(rs->r[at].agent) : NULL;   /* P5b: its home's threads on it follow */
+        char *was_agent = at >= 0 && rs->r[at].agent ? yb_strdup(rs->r[at].agent) : NULL;   /* P5b: its home's threads on it follow */
         if (at >= 0) yc_role_free(&rs->r[at]);
         else at = rs->n++;
         rs->r[at] = one.r[0];
@@ -132,8 +132,8 @@ void yc_role_command(int op, const char *s1, const char *s2, const char *s3, con
         for (int i = 0; i < rs->n; i++) if (!strcmp(rs->r[i].id, s1)) r = &rs->r[i];
         if (!r || (r->agent && !strcmp(r->agent, s2))) return;
         char *was = r->agent;
-        if (r->icon && was && !strcmp(r->icon, was)) yc_replace(&r->icon, s2);   /* (its agent's mark: the new one's) */
-        r->agent = yc_strdup(s2);
+        if (r->icon && was && !strcmp(r->icon, was)) yb_replace(&r->icon, s2);   /* (its agent's mark: the new one's) */
+        r->agent = yb_strdup(s2);
         free(r->model); free(r->effort); free(r->speed);
         r->model = r->effort = r->speed = NULL;
         save();
@@ -144,15 +144,15 @@ void yc_role_command(int op, const char *s1, const char *s2, const char *s3, con
         if (!a) {
             if (rs->nagents == YC_ROLE_AGENTS_MAX) return;
             a = &rs->agents[rs->nagents++];
-            a->id = yc_strdup(s1);
+            a->id = yb_strdup(s1);
         }
         free(a->skill);
-        a->skill = s2 && *s2 && strlen(s2) <= YC_ROLE_SKILL_MAX ? yc_strdup(s2) : NULL;
+        a->skill = s2 && *s2 && strlen(s2) <= YC_ROLE_SKILL_MAX ? yb_strdup(s2) : NULL;
         a->callable = i2 != 0;
         free(a->model);
         free(a->effort);
-        a->model = s3 && *s3 && strlen(s3) <= 200 ? yc_strdup(s3) : NULL;
-        a->effort = s4 && *s4 && strlen(s4) <= 64 ? yc_strdup(s4) : NULL;
+        a->model = s3 && *s3 && strlen(s3) <= 200 ? yb_strdup(s3) : NULL;
+        a->effort = s4 && *s4 && strlen(s4) <= 64 ? yb_strdup(s4) : NULL;
         save();
     }
 }
@@ -161,7 +161,7 @@ void yc_role_command(int op, const char *s1, const char *s2, const char *s3, con
 char *yc_res_roles_now(yc_rkey key, size_t *n, char **err) {
     (void)key; (void)err;
     char *s = yc_roles_write(roles(), n);
-    return s ? s : yc_strdup("{}");
+    return s ? s : yb_strdup("{}");
 }
 
 /* ---- what a session gets ---- */
@@ -172,11 +172,11 @@ const yc_role *yc_role_of_thread(const yc_thread *t) { return t && t->role ? yc_
 char *yc_role_background_file(yc_thread *t) {
     char *text = CORE.data_dir ? yc_session_instructions(t) : NULL;
     if (!text) return NULL;
-    char *dir = yc_printf("%s/run", CORE.data_dir);
-    yc_fs_mkdirs(dir, YC_FS_PRIVATE, NULL);
-    char *path = yc_printf("%s/role-%lld.md", dir, (long long)t->id);
+    char *dir = yb_printf("%s/run", CORE.data_dir);
+    yb_fs_mkdirs(dir, YB_FS_PRIVATE, NULL);
+    char *path = yb_printf("%s/role-%lld.md", dir, (long long)t->id);
     free(dir);
-    bool ok = yc_fs_write_atomic(path, text, strlen(text), YC_FS_FILE_PRIVATE, NULL);
+    bool ok = yb_fs_write_atomic(path, text, strlen(text), YB_FS_FILE_PRIVATE, NULL);
     free(text);
     if (!ok) { free(path); return NULL; }
     return path;
@@ -194,9 +194,9 @@ static const char MEM_HEAD[] = "# Your memory (MEMORY.md)\n\nNotes to consult, n
 
 char *yc_session_instructions(yc_thread *t) {
     const char *bg = yc_role_background(t), *mem = yc_bot_memory_of(t);
-    if (mem) yc_bot_memory_seen(t, yc_strdup(mem));
+    if (mem) yc_bot_memory_seen(t, yb_strdup(mem));
     if (!bg && !mem) return NULL;
-    return yc_printf("%s%s%s%s", bg ? bg : "", bg && mem ? "\n\n" : "", mem ? MEM_HEAD : "", mem ? mem : "");
+    return yb_printf("%s%s%s%s", bg ? bg : "", bg && mem ? "\n\n" : "", mem ? MEM_HEAD : "", mem ? mem : "");
 }
 
 const char *yc_role_agent(const char *role_id) {
@@ -211,8 +211,8 @@ char *yc_role_preamble(yc_thread *t, const char *prompt) {
     bool bg = r && r->background && *r->background;
     const char *mem = yc_bot_memory_of(t);   /* a bot's home: its memory too (seen from here) */
     if (!r || (!bg && !skills && !mem)) return NULL;
-    if (mem) yc_bot_memory_seen(t, yc_strdup(mem));
-    return yc_printf("[ycode role: %s]\n%s%s%s%s%s%s[/ycode role]\n\n%s", r->name, bg ? r->background : "", bg ? "\n" : "",
+    if (mem) yc_bot_memory_seen(t, yb_strdup(mem));
+    return yb_printf("[ycode role: %s]\n%s%s%s%s%s%s[/ycode role]\n\n%s", r->name, bg ? r->background : "", bg ? "\n" : "",
                      skills ? "Skills of yours (read a skill's file before you use it):\n" : "", skills ? skills : "",
                      mem ? MEM_HEAD : "", mem ? mem : "", prompt ? prompt : "");
 }
@@ -292,7 +292,7 @@ static int line_cmp(const void *a, const void *b) { return strcasecmp(*(char *co
  * any report), flat or grouped. *known: it reported that category. Each value (with its name when it differs) goes to
  * list (", " between, at most max, then how many more) when list is given. True when value is one of them */
 #define ROSTER_CHOICES 24   /* the choices list_roles names per agent and category; the rest counted */
-static bool choice_scan(const char *agent, const char *category, const char *value, yc_buf *list, int max, bool *known) {
+static bool choice_scan(const char *agent, const char *category, const char *value, yb_buf *list, int max, bool *known) {
     *known = false;
     const char *opts = yc_agent_opts_of(agent);
     char *own = opts ? NULL : yc_agent_models_option(yc_agent_find(agent), NULL);
@@ -316,14 +316,14 @@ static bool choice_scan(const char *agent, const char *category, const char *val
                 if (value && !strcmp(v, value)) found = true;
                 if (!list) continue;
                 if (listed >= max) { more++; continue; }
-                if (listed++) yc_buf_puts(list, ", ");
-                yc_buf_puts(list, v);
-                if (nm && strcmp(nm, v)) { yc_buf_puts(list, " ("); yc_buf_puts(list, nm); yc_buf_puts(list, ")"); }
+                if (listed++) yb_buf_puts(list, ", ");
+                yb_buf_puts(list, v);
+                if (nm && strcmp(nm, v)) { yb_buf_puts(list, " ("); yb_buf_puts(list, nm); yb_buf_puts(list, ")"); }
             }
         }
         break;
     }
-    if (list && more) { char *t = yc_printf(", and %d more", more); yc_buf_puts(list, t); free(t); }
+    if (list && more) { char *t = yb_printf(", and %d more", more); yb_buf_puts(list, t); free(t); }
     yyjson_doc_free(d);
     free(own);
     return found;
@@ -338,11 +338,11 @@ char *yc_agent_choice_refusal(const char *agent, const char *category, const cha
     if (!value || !*value || choice_scan(agent, category, value, NULL, 0, &known)) return NULL;
     const char *what = !strcmp(category, "model") ? "model" : "effort";
     if (!known && strcmp(what, "model")) return NULL;
-    if (!known) return yc_printf("That agent has not reported its %ss yet: leave %s out (it starts with its default).", what, what);
-    yc_buf b = { 0 };
+    if (!known) return yb_printf("That agent has not reported its %ss yet: leave %s out (it starts with its default).", what, what);
+    yb_buf b = { 0 };
     choice_scan(agent, category, NULL, &b, 200, &known);
-    char *text = yc_printf("No such %s for that agent. Its %ss: %s.", what, what, b.len ? b.p : "");
-    yc_buf_free(&b);
+    char *text = yb_printf("No such %s for that agent. Its %ss: %s.", what, what, b.len ? b.p : "");
+    yb_buf_free(&b);
     return text;
 }
 
@@ -358,7 +358,7 @@ const char *yc_role_start_choice(const char *role, const char *agent, const char
     const yc_role *r = role ? yc_role_find(role) : NULL;
     const char *own = r ? (effort ? r->effort : r->model) : NULL;
     if (asked && own && *own && !r->model_free && strcmp(asked, own)) {
-        *refusal = yc_printf("That bot's %s is set (%s) and may not be changed: leave %s out.", word, own, word);
+        *refusal = yb_printf("That bot's %s is set (%s) and may not be changed: leave %s out.", word, own, word);
         return NULL;
     }
     if (asked) { *refusal = yc_agent_choice_refusal(agent, key, asked); return *refusal ? NULL : asked; }
@@ -368,14 +368,14 @@ const char *yc_role_start_choice(const char *role, const char *agent, const char
 }
 
 /* list_roles's line under a role or agent: the models and efforts it may start with */
-static void roster_choices(yc_buf *b, const char *agent) {
+static void roster_choices(yb_buf *b, const char *agent) {
     static const struct { const char *cat, *label; } kinds[] = { { "model", "models" }, { "thought_level", "efforts" } };
     for (size_t k = 0; k < sizeof kinds / sizeof kinds[0]; k++) {
-        yc_buf l = { 0 };
+        yb_buf l = { 0 };
         bool known = false;
         choice_scan(agent, kinds[k].cat, NULL, &l, ROSTER_CHOICES, &known);
-        if (known && l.len) { yc_buf_puts(b, "\n    "); yc_buf_puts(b, kinds[k].label); yc_buf_puts(b, ": "); yc_buf_puts(b, l.p); }
-        yc_buf_free(&l);
+        if (known && l.len) { yb_buf_puts(b, "\n    "); yb_buf_puts(b, kinds[k].label); yb_buf_puts(b, ": "); yb_buf_puts(b, l.p); }
+        yb_buf_free(&l);
     }
 }
 
@@ -388,61 +388,61 @@ char *yc_roles_roster_ex(int max, bool choices) {
     for (int i = 0; R && i < R->n && n < YC_ROLES_MAX; i++) {
         const yc_role *r = &R->r[i];
         if (!r->enabled || !r->sessions || !r->callable || !r->agent || !yc_agent_find(r->agent)) continue;
-        yc_buf l = { 0 };
-        char *head = yc_printf("%s (role %s) - %s%s%s%s%s - %s - mode at most %s%s", r->name, r->id, r->agent, r->model ? ", " : "", r->model ? r->model : "",
+        yb_buf l = { 0 };
+        char *head = yb_printf("%s (role %s) - %s%s%s%s%s - %s - mode at most %s%s", r->name, r->id, r->agent, r->model ? ", " : "", r->model ? r->model : "",
                                r->effort ? ", " : "", r->effort ? r->effort : "", r->skill ? r->skill : "(no description)", mode_text(r->mode),
                                (r->model || r->effort) && !r->model_free ? " - its model and effort fixed" : "");
-        yc_buf_puts(&l, head);
+        yb_buf_puts(&l, head);
         free(head);
         if (choices && (r->model_free || (!r->model && !r->effort))) roster_choices(&l, r->agent);
-        lines[n++] = yc_buf_take(&l);
-        yc_buf_free(&l);
+        lines[n++] = yb_buf_take(&l);
+        yb_buf_free(&l);
     }
     for (int i = 0; n < YC_ROLES_MAX + 64; i++) {
         const yc_agent *a = yc_agent_nth(i);
         if (!a) break;
         if (a->disabled || !agent_callable(a->id)) continue;
         const yc_role_words *w = yc_role_agent_words(a->id);
-        yc_buf l = { 0 };
-        char *head = yc_printf("%s (agent %s) - %s%s%s%s%s - %s", a->name ? a->name : a->id, a->id, a->detail ? a->detail : "",
+        yb_buf l = { 0 };
+        char *head = yb_printf("%s (agent %s) - %s%s%s%s%s - %s", a->name ? a->name : a->id, a->id, a->detail ? a->detail : "",
                                w && w->model ? ", " : "", w && w->model ? w->model : "", w && w->effort ? ", " : "", w && w->effort ? w->effort : "",
                                w && w->skill ? w->skill : "(no description)");
-        yc_buf_puts(&l, head);
+        yb_buf_puts(&l, head);
         free(head);
         if (choices) roster_choices(&l, a->id);
-        lines[n++] = yc_buf_take(&l);
-        yc_buf_free(&l);
+        lines[n++] = yb_buf_take(&l);
+        yb_buf_free(&l);
     }
-    yc_qsort(lines, (size_t)n, sizeof *lines, line_cmp);
-    yc_buf b = { 0 };
+    yb_qsort(lines, (size_t)n, sizeof *lines, line_cmp);
+    yb_buf b = { 0 };
     for (int i = 0; i < n; i++) {
-        if (i < max) { yc_buf_puts(&b, lines[i]); yc_buf_puts(&b, "\n"); }
+        if (i < max) { yb_buf_puts(&b, lines[i]); yb_buf_puts(&b, "\n"); }
         free(lines[i]);
     }
-    if (n > max) { char *more = yc_printf("... and %d more: list_roles has them all.\n", n - max); yc_buf_puts(&b, more); free(more); }
-    char *s = b.len ? yc_buf_take(&b) : yc_strdup("(no roles or agents that may be called)\n");
-    yc_buf_free(&b);
+    if (n > max) { char *more = yb_printf("... and %d more: list_roles has them all.\n", n - max); yb_buf_puts(&b, more); free(more); }
+    char *s = b.len ? yb_buf_take(&b) : yb_strdup("(no roles or agents that may be called)\n");
+    yb_buf_free(&b);
     return s;
 }
 
 /* J10: appended to the message the main agent gets when the person named roles */
 char *yc_role_named_note(const char *const *ids, int n) {
-    yc_buf b = { 0 };
-    yc_buf_puts(&b, "\n\n[ycode: the person named ");
+    yb_buf b = { 0 };
+    yb_buf_puts(&b, "\n\n[ycode: the person named ");
     for (int i = 0; i < n; i++) {
         const yc_role *r = yc_role_find(ids[i]);
         const yc_agent *a = r ? yc_agent_find(r->agent) : yc_agent_find(ids[i]);
-        char *one = r ? yc_printf("%s%s (role %s: %s%s%s; good at: %s; mode at most %s)", i ? ", " : "", r->name, r->id, r->agent ? r->agent : "?",
+        char *one = r ? yb_printf("%s%s (role %s: %s%s%s; good at: %s; mode at most %s)", i ? ", " : "", r->name, r->id, r->agent ? r->agent : "?",
                                   r->model ? ", " : "", r->model ? r->model : "", r->skill ? r->skill : "-", mode_text(r->mode))
-                      : yc_printf("%s%s (agent %s)", i ? ", " : "", a && a->name ? a->name : ids[i], ids[i]);
-        yc_buf_puts(&b, one);
+                      : yb_printf("%s%s (agent %s)", i ? ", " : "", a && a->name ? a->name : ids[i], ids[i]);
+        yb_buf_puts(&b, one);
         free(one);
     }
-    yc_buf_puts(&b, ". They want the named to do this, not you: write a task that can be read on its own, call start_thread with role set to "
+    yb_buf_puts(&b, ". They want the named to do this, not you: write a task that can be read on its own, call start_thread with role set to "
                     "each one (one after the other when the order matters: wait for the first's report), then end this turn; the reports "
                     "come back to you by themselves.]");
-    char *s = yc_buf_take(&b);
-    yc_buf_free(&b);
+    char *s = yb_buf_take(&b);
+    yb_buf_free(&b);
     return s;
 }
 
@@ -459,22 +459,22 @@ char *yc_role_for_bot(const char *name, const char *agent, const char *persona, 
     if (rs->n == YC_ROLES_MAX || !agent) return NULL;
     yc_role r;
     memset(&r, 0, sizeof r);
-    yc_snprintf(r.id, sizeof r.id, "bot-%x", (unsigned)((unsigned long long)(yc_now() * 1000.0) & 0xffffffu));
-    for (int k = 0; yc_role_find(r.id) && k < 16; k++) yc_snprintf(r.id, sizeof r.id, "bot-%x-%d", (unsigned)((unsigned long long)(yc_now() * 1000.0) & 0xffffu), k);
+    yb_snprintf(r.id, sizeof r.id, "bot-%x", (unsigned)((unsigned long long)(yb_now() * 1000.0) & 0xffffffu));
+    for (int k = 0; yc_role_find(r.id) && k < 16; k++) yb_snprintf(r.id, sizeof r.id, "bot-%x-%d", (unsigned)((unsigned long long)(yb_now() * 1000.0) & 0xffffu), k);
     bool taken = yc_role_named(name) != NULL;
     if (taken && !suffix_if_taken) return NULL;
-    r.name = taken ? yc_printf("%s (bot)", name) : yc_strdup(name);
+    r.name = taken ? yb_printf("%s (bot)", name) : yb_strdup(name);
     if (!yc_role_name_ok(r.name) || (taken && yc_role_named(r.name))) { yc_role_free(&r); return NULL; }
-    r.agent = yc_strdup(agent);
+    r.agent = yb_strdup(agent);
     size_t n = persona ? strlen(persona) : 0;
     if (n > YC_ROLE_BG_MAX) { n = YC_ROLE_BG_MAX; while (n && ((unsigned char)persona[n] & 0xC0) == 0x80) n--; }
-    r.background = n ? yc_strndup(persona, n) : NULL;
+    r.background = n ? yb_strndup(persona, n) : NULL;
     r.enabled = r.sessions = r.worktree = true;
     r.bot = true;         /* (a bot's own role: one, as "bot" read with nothing written; 12-10) */
     r.callable = false;   /* (made to stay home: other threads hand it work only when the person names it) */
     rs->r[rs->n++] = r;
     save();
-    return yc_strdup(r.id);
+    return yb_strdup(r.id);
 }
 
 const yc_role *yc_role_named(const char *name) {   /* names are @'s words: one each, case aside */
@@ -488,7 +488,7 @@ void yc_role_rename(const char *id, const char *name) {
     if (!r || !yc_role_name_ok(name) || !strcmp(r->name, name)) return;
     const yc_role *other = yc_role_named(name);
     if (other && other != r) return;
-    yc_replace(&r->name, name);
+    yb_replace(&r->name, name);
     save();
 }
 

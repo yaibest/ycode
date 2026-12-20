@@ -45,7 +45,7 @@ static void file_name(char *out, size_t cap, const char *env, const char *key) {
     for (const char *p = env ? env : ""; *p && k < sizeof e - 1; p++)
         if ((*p >= '0' && *p <= '9') || (*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z')) e[k++] = *p;
     e[k] = 0;
-    yc_snprintf(out, cap, "%s-%016llx.json", e[0] ? e : "none", (unsigned long long)fnv(key));
+    yb_snprintf(out, cap, "%s-%016llx.json", e[0] ? e : "none", (unsigned long long)fnv(key));
 }
 
 static entry *find(const char *name) {
@@ -55,8 +55,8 @@ static entry *find(const char *name) {
 
 static void drop_at(int i) {
     char path[1200];
-    yc_snprintf(path, sizeof path, "%s/%s", V.dir, V.e[i].name);
-    yc_fs_remove(path, NULL);
+    yb_snprintf(path, sizeof path, "%s/%s", V.dir, V.e[i].name);
+    yb_fs_remove(path, NULL);
     V.bytes -= V.e[i].bytes;
     V.e[i] = V.e[--V.n];
 }
@@ -73,10 +73,10 @@ static void fit(size_t more) {
 
 void ycc_vcache_open(const char *data_dir) {
     ycc_vcache_close();
-    yc_snprintf(V.dir, sizeof V.dir, "%s/viewcache", data_dir);
-    V.on = yc_fs_mkdirs(V.dir, 0700, NULL);
+    yb_snprintf(V.dir, sizeof V.dir, "%s/viewcache", data_dir);
+    V.on = yb_fs_mkdirs(V.dir, 0700, NULL);
     if (!V.on) return;
-    yc_fs_sweep_temps(V.dir);
+    yb_fs_sweep_temps(V.dir);
     uv_fs_t req;
     int r = uv_fs_scandir(NULL, &req, V.dir, 0, NULL);
     uv_dirent_t ent;
@@ -84,7 +84,7 @@ void ycc_vcache_open(const char *data_dir) {
         size_t ln = strlen(ent.name);
         if (ent.type == UV_DIRENT_DIR || ln < 6 || ln >= sizeof V.e[0].name || strcmp(ent.name + ln - 5, ".json")) continue;
         char path[1200];
-        yc_snprintf(path, sizeof path, "%s/%s", V.dir, ent.name);
+        yb_snprintf(path, sizeof path, "%s/%s", V.dir, ent.name);
         uv_fs_t st;
         if (uv_fs_stat(NULL, &st, path, NULL) == 0) {
             if (V.n == V.cap) {
@@ -116,7 +116,7 @@ void ycc_vcache_put(const char *env, const char *key, const char *json, size_t n
     file_name(name, sizeof name, env, key);
     entry *e = find(name);
     (void)now;
-    now = yc_now();   /* (wall seconds, as the files' times read at open) */
+    now = yb_now();   /* (wall seconds, as the files' times read at open) */
     if (e && !last && now - e->written < YCC_VCACHE_EVERY) return;
     size_t kn = strlen(key);
     if (e) { V.bytes -= e->bytes; e->bytes = 0; }
@@ -130,12 +130,12 @@ void ycc_vcache_put(const char *env, const char *key, const char *json, size_t n
         }
         e = &V.e[V.n++];
         memset(e, 0, sizeof *e);
-        yc_snprintf(e->name, sizeof e->name, "%s", name);
+        yb_snprintf(e->name, sizeof e->name, "%s", name);
     }
     char path[1200];
-    yc_snprintf(path, sizeof path, "%s/%s", V.dir, name);
-    yc_fs_part parts[3] = { { key, kn }, { "\n", 1 }, { json, n } };
-    if (!yc_fs_write_atomic_parts(path, parts, 3, 0600, NULL)) { e->bytes = 0; return; }
+    yb_snprintf(path, sizeof path, "%s/%s", V.dir, name);
+    yb_fs_part parts[3] = { { key, kn }, { "\n", 1 }, { json, n } };
+    if (!yb_fs_write_atomic_parts(path, parts, 3, 0600, NULL)) { e->bytes = 0; return; }
     e->bytes = kn + 1 + n;
     e->used = e->written = now;
     V.bytes += e->bytes;
@@ -151,9 +151,9 @@ char *ycc_vcache_get(const char *env, const char *key, size_t *n) {
     V.st.reads++;
     if (!e) return NULL;
     char path[1200];
-    yc_snprintf(path, sizeof path, "%s/%s", V.dir, name);
+    yb_snprintf(path, sizeof path, "%s/%s", V.dir, name);
     size_t len = 0;
-    char *text = yc_fs_read(path, YCC_VCACHE_DOC + 1024, &len);
+    char *text = yb_fs_read(path, YCC_VCACHE_DOC + 1024, &len);
     if (!text) return NULL;
     /* its first line is the key (another key with the same hash: not ours); the document an object after it */
     const char *nl = memchr(text, '\n', len);
@@ -169,7 +169,7 @@ char *ycc_vcache_get(const char *env, const char *key, size_t *n) {
     *n = sizeof mark - 1 + body;
     if (body && out[sizeof mark - 1] == '}') { out[sizeof mark - 2] = ' '; }   /* ("{}": no comma before the end) */
     free(text);
-    e->used = yc_now();   /* (read: recently used) */
+    e->used = yb_now();   /* (read: recently used) */
     V.st.hits++;
     return out;
 }

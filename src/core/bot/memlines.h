@@ -52,10 +52,10 @@ typedef struct {
 
 typedef struct {
     char *file;                 /* MEMORY.md as it should be now (malloc'd); NULL: as it is (nothing to write) */
-    yc_buf added, removed;      /* the change kept, a line each */
-    yc_buf pending;             /* the lines kept out for the owner, a line each */
-    yc_buf restored;            /* the lines put back, a line each */
-    yc_buf archived;            /* the lines kept out by the guard, a line each */
+    yb_buf added, removed;      /* the change kept, a line each */
+    yb_buf pending;             /* the lines kept out for the owner, a line each */
+    yb_buf restored;            /* the lines put back, a line each */
+    yb_buf archived;            /* the lines kept out by the guard, a line each */
     int nadded, nremoved, npending, nrestored, narchived;
 } yc_mem_result;
 
@@ -63,7 +63,7 @@ typedef struct {
 void yc_mem_reconcile(const char *record, size_t rn, const char *file, size_t fn, const yc_mem_turn *turn, yc_mem_result *out);
 void yc_mem_result_free(yc_mem_result *r);
 /* the facts b has that a has not (added) and the reverse (removed), a line each; their counts */
-void yc_mem_diff(const char *a, size_t an, const char *b, size_t bn, yc_buf *added, yc_buf *removed, int *nadded, int *nremoved);
+void yc_mem_diff(const char *a, size_t an, const char *b, size_t bn, yb_buf *added, yb_buf *removed, int *nadded, int *nremoved);
 
 /* the edits made through the tools and the window, each the new text (malloc'd), NULL when nothing changed */
 char *yc_mem_add(const char *text, size_t n, const char *line);           /* after the last fact (the end when none) */
@@ -73,13 +73,13 @@ char *yc_mem_replace(const char *text, size_t n, const char *key, const char *li
 char *yc_mem_undo(const char *text, size_t n, const char *added, const char *removed);
 /* M4, tidying up: the numbered lines shown to the bot (1-based, a line each: "3. Fact: …", "* " before the owner's) and
  * their identities (a line each, in the same order), from a text */
-void yc_mem_tidy_list(const char *text, size_t n, yc_buf *shown, yc_buf *keys, int *count);
+void yc_mem_tidy_list(const char *text, size_t n, yb_buf *shown, yb_buf *keys, int *count);
 #define YC_MEM_TIDY_ADDS 6     /* new lines a tidy-up may write; past them left out */
 #define YC_MEM_TIDY_DROPS 500  /* lines it may take out at once */
 /* its answer: {"drop": [numbers], "add": ["Kind(scope): text", ...]} somewhere in it (the first object that parses).
  * drop: the numbers within 1..count; adds: lines made with date, only Fact or Lesson (or untyped and not reading as a
  * rule), at most YC_MEM_TIDY_ADDS; false when there is no such object */
-bool yc_mem_tidy_ops(const char *answer, size_t n, int count, int *drop, int *ndrop, yc_buf *adds, int *nadd, const char *date);
+bool yc_mem_tidy_ops(const char *answer, size_t n, int count, int *drop, int *ndrop, yb_buf *adds, int *nadd, const char *date);
 /* a line made: "- <date> <Kind>(<scope>): <text>[ · from: <from>]"; kind YC_MEM_NONE: untyped; NULL a bad one */
 char *yc_mem_line(int kind, const char *scope, const char *body, const char *date, const char *from);
 

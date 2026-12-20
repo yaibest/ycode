@@ -47,25 +47,25 @@ static void list_clear(void) {
 
 /* ---- roots: where each CLI keeps its sessions (Q2), each profile's home too; on the loop ---- */
 
-typedef struct { yc_buf b; int n; } roots;
+typedef struct { yb_buf b; int n; } roots;
 
 static void add_root(roots *r, int src, const char *path) {
     if (!path || !*path || r->n >= YC_USAGE_ROOTS) return;
     char line[2048];
-    yc_snprintf(line, sizeof line, "%d\t%s\n", src, path);
+    yb_snprintf(line, sizeof line, "%d\t%s\n", src, path);
     if (strstr(r->b.p ? r->b.p : "", line)) return;   /* (the same written twice; real paths compared on the pool) */
-    yc_buf_append(&r->b, line, strlen(line));
+    yb_buf_append(&r->b, line, strlen(line));
     r->n++;
 }
 
 static void add_list(roots *r, int src, const char *list, const char *sub) {   /* CLAUDE_CONFIG_DIR may name several, by commas */
     if (!list || !*list) return;
-    char *copy = yc_strdup(list);
+    char *copy = yb_strdup(list);
     for (char *s = copy, *e; s; s = e) {
         e = strchr(s, ',');
         if (e) *e++ = 0;
         while (*s == ' ') s++;
-        if (*s) { char *p = yc_printf("%s/%s", s, sub); add_root(r, src, p); free(p); }
+        if (*s) { char *p = yb_printf("%s/%s", s, sub); add_root(r, src, p); free(p); }
     }
     free(copy);
 }
@@ -73,41 +73,41 @@ static void add_list(roots *r, int src, const char *list, const char *sub) {   /
 static char *roots_now(void) {
     roots r = { 0 };
     const char *home = getenv("YCODE_IMPORT_HOME");   /* tests: a home of their own */
-    if (!home || !*home) home = yc_home_dir();
+    if (!home || !*home) home = yb_home_dir();
     if (!home) return NULL;
     char *p;
     if (!getenv("YCODE_IMPORT_HOME")) {
-        add_list(&r, YC_USRC_CLAUDE, yc_env_get("CLAUDE_CONFIG_DIR"), "projects");
-        const char *ch = yc_env_get("CODEX_HOME");
-        if (ch && *ch) { p = yc_printf("%s/sessions", ch); add_root(&r, YC_USRC_CODEX, p); free(p); p = yc_printf("%s/archived_sessions", ch); add_root(&r, YC_USRC_CODEX, p); free(p); }
+        add_list(&r, YC_USRC_CLAUDE, yb_env_get("CLAUDE_CONFIG_DIR"), "projects");
+        const char *ch = yb_env_get("CODEX_HOME");
+        if (ch && *ch) { p = yb_printf("%s/sessions", ch); add_root(&r, YC_USRC_CODEX, p); free(p); p = yb_printf("%s/archived_sessions", ch); add_root(&r, YC_USRC_CODEX, p); free(p); }
     }
-    p = yc_printf("%s/.claude/projects", home); add_root(&r, YC_USRC_CLAUDE, p); free(p);
-    p = yc_printf("%s/.config/claude/projects", home); add_root(&r, YC_USRC_CLAUDE, p); free(p);
-    p = yc_printf("%s/.codex/sessions", home); add_root(&r, YC_USRC_CODEX, p); free(p);
-    p = yc_printf("%s/.codex/archived_sessions", home); add_root(&r, YC_USRC_CODEX, p); free(p);
-    p = yc_printf("%s/.omp/agent/sessions", home); add_root(&r, YC_USRC_OMP, p); free(p);
-    p = yc_printf("%s/.pi/agent/sessions", home); add_root(&r, YC_USRC_OMP, p); free(p);
-    const char *xdg = getenv("YCODE_IMPORT_HOME") ? NULL : yc_env_get("XDG_DATA_HOME");   /* OpenCode: its database */
-    if (xdg && *xdg) { p = yc_printf("%s/opencode", xdg); add_root(&r, YC_USRC_OPENCODE, p); free(p); }
-    p = yc_printf("%s/.local/share/opencode", home); add_root(&r, YC_USRC_OPENCODE, p); free(p);
+    p = yb_printf("%s/.claude/projects", home); add_root(&r, YC_USRC_CLAUDE, p); free(p);
+    p = yb_printf("%s/.config/claude/projects", home); add_root(&r, YC_USRC_CLAUDE, p); free(p);
+    p = yb_printf("%s/.codex/sessions", home); add_root(&r, YC_USRC_CODEX, p); free(p);
+    p = yb_printf("%s/.codex/archived_sessions", home); add_root(&r, YC_USRC_CODEX, p); free(p);
+    p = yb_printf("%s/.omp/agent/sessions", home); add_root(&r, YC_USRC_OMP, p); free(p);
+    p = yb_printf("%s/.pi/agent/sessions", home); add_root(&r, YC_USRC_OMP, p); free(p);
+    const char *xdg = getenv("YCODE_IMPORT_HOME") ? NULL : yb_env_get("XDG_DATA_HOME");   /* OpenCode: its database */
+    if (xdg && *xdg) { p = yb_printf("%s/opencode", xdg); add_root(&r, YC_USRC_OPENCODE, p); free(p); }
+    p = yb_printf("%s/.local/share/opencode", home); add_root(&r, YC_USRC_OPENCODE, p); free(p);
     {   /* Antigravity: the conversations folder of each ~/.gemini/antigravity... (the CLI's, the IDE's, its backups), ~/.config/antigravity's */
-        char *g = yc_printf("%s/.gemini", home);
+        char *g = yb_printf("%s/.gemini", home);
         uv_fs_t req;
         uv_dirent_t ent;
         if (uv_fs_scandir(NULL, &req, g, 0, NULL) >= 0)
             while (uv_fs_scandir_next(&req, &ent) != UV_EOF)
-                if (ent.type == UV_DIRENT_DIR && !strncmp(ent.name, "antigravity", 11)) { p = yc_printf("%s/%s/conversations", g, ent.name); add_root(&r, YC_USRC_AGY, p); free(p); }
+                if (ent.type == UV_DIRENT_DIR && !strncmp(ent.name, "antigravity", 11)) { p = yb_printf("%s/%s/conversations", g, ent.name); add_root(&r, YC_USRC_AGY, p); free(p); }
         uv_fs_req_cleanup(&req);
         free(g);
-        p = yc_printf("%s/.config/antigravity/conversations", home); add_root(&r, YC_USRC_AGY, p); free(p);
+        p = yb_printf("%s/.config/antigravity/conversations", home); add_root(&r, YC_USRC_AGY, p); free(p);
     }
     for (int i = 0; yc_agent_nth(i); i++) {   /* each account's own config folder */
         const yc_agent *a = yc_agent_nth(i);
         if (!a->home) continue;
-        if (a->driver == &YC_DRIVER_CLAUDE) { p = yc_printf("%s/projects", a->home); add_root(&r, YC_USRC_CLAUDE, p); free(p); }
+        if (a->driver == &YC_DRIVER_CLAUDE) { p = yb_printf("%s/projects", a->home); add_root(&r, YC_USRC_CLAUDE, p); free(p); }
         else if (a->driver == &YC_DRIVER_CODEX) {
-            p = yc_printf("%s/sessions", a->home); add_root(&r, YC_USRC_CODEX, p); free(p);
-            p = yc_printf("%s/archived_sessions", a->home); add_root(&r, YC_USRC_CODEX, p); free(p);
+            p = yb_printf("%s/sessions", a->home); add_root(&r, YC_USRC_CODEX, p); free(p);
+            p = yb_printf("%s/archived_sessions", a->home); add_root(&r, YC_USRC_CODEX, p); free(p);
         }
     }
     return r.b.p;
@@ -115,14 +115,14 @@ static char *roots_now(void) {
 
 /* "session \t profile \t provider" for ycode's threads: whose account ran a session (Q5) */
 static char *sessions_now(void) {
-    yc_buf b = { 0 };
+    yb_buf b = { 0 };
     int n = 0;
     for (yc_thread *t = CORE.threads; t && n < YC_USAGE_SESSIONS; t = t->next) {
         if (!t->session || !t->agent || strchr(t->session, '\t') || strchr(t->session, '\n')) continue;
         const yc_agent *a = yc_agent_find(t->agent);
         const char *prov = a && a->provider ? a->provider : "";
-        char *line = yc_printf("%s\t%s\t%s\n", t->session, t->agent, strchr(prov, '\n') || strchr(prov, '\t') ? "" : prov);
-        yc_buf_append(&b, line, strlen(line));
+        char *line = yb_printf("%s\t%s\t%s\n", t->session, t->agent, strchr(prov, '\n') || strchr(prov, '\t') ? "" : prov);
+        yb_buf_append(&b, line, strlen(line));
         free(line);
         n++;
     }
@@ -151,7 +151,7 @@ static void scan_add(scan_job *j, const char *path, int src, const uv_stat_t *s,
         j->list = realloc(j->list, (size_t)j->cap * sizeof *j->list);
         if (!j->list) abort();
     }
-    j->list[j->n++] = (work){ yc_strdup(path), src, (int64_t)s->st_size, (int64_t)s->st_mtim.tv_sec, (int64_t)s->st_size, sub };
+    j->list[j->n++] = (work){ yb_strdup(path), src, (int64_t)s->st_size, (int64_t)s->st_mtim.tv_sec, (int64_t)s->st_size, sub };
 }
 
 static void add_db_file(scan_job *j, const char *db, int src);
@@ -163,7 +163,7 @@ static void walk(scan_job *j, int src, const char *dir, int depth, bool sub) {
     uv_dirent_t ent;
     while (uv_fs_scandir_next(&req, &ent) != UV_EOF) {
         if (ent.name[0] == '.') continue;
-        char *p = yc_printf("%s/%s", dir, ent.name);
+        char *p = yb_printf("%s/%s", dir, ent.name);
         if (ent.type == UV_DIRENT_DIR) walk(j, src, p, depth + 1, sub || !strcmp(ent.name, "subagents"));
         else if (ent.type == UV_DIRENT_FILE || ent.type == UV_DIRENT_UNKNOWN) {
             if (src == YC_USRC_AGY) { if (ends_with(ent.name, ".db")) add_db_file(j, p, YC_USRC_AGY); free(p); continue; }
@@ -182,7 +182,7 @@ static void walk(scan_job *j, int src, const char *dir, int depth, bool sub) {
 
 /* a database (and its WAL: a write there leaves the database file as it was): one work item, changed when either is */
 static void add_db_file(scan_job *j, const char *db, int src) {
-    char *wal = yc_printf("%s-wal", db);
+    char *wal = yb_printf("%s-wal", db);
     uv_fs_t st, sw;
     if (uv_fs_stat(NULL, &st, db, NULL) == 0) {
         uv_stat_t s = st.statbuf;
@@ -199,7 +199,7 @@ static void add_db_file(scan_job *j, const char *db, int src) {
 }
 
 static void add_db(scan_job *j, const char *dir) {   /* OpenCode's */
-    char *db = yc_printf("%s/opencode.db", dir);
+    char *db = yb_printf("%s/opencode.db", dir);
     add_db_file(j, db, YC_USRC_OPENCODE);
     free(db);
 }
@@ -228,7 +228,7 @@ static void scan_work(void *u) {
             bool again = false;
             for (int i = 0; i < nreal; i++) again |= !strcmp(real[i], rp.ptr);
             if (!again && nreal < YC_USAGE_ROOTS) {
-            real[nreal++] = yc_strdup(rp.ptr);
+            real[nreal++] = yb_strdup(rp.ptr);
             if (src == YC_USRC_OPENCODE) add_db(j, rp.ptr);
             else walk(j, src, rp.ptr, 0, false);
         }
@@ -251,14 +251,14 @@ static void scan_work(void *u) {
         j->list[keep++] = *w;
     }
     j->n = keep;
-    yc_qsort(j->list, (size_t)j->n, sizeof *j->list, cmp_work);
+    yb_qsort(j->list, (size_t)j->n, sizeof *j->list, cmp_work);
     if (j->n > YC_USAGE_FILES) {   /* the oldest left out */
         for (int i = YC_USAGE_FILES; i < j->n; i++) free(j->list[i].path);
         j->dropped += (unsigned long)(j->n - YC_USAGE_FILES);
         j->n = YC_USAGE_FILES;
     }
     /* the ledger's old keys go (Q3) */
-    char *sql = yc_printf("DELETE FROM seen WHERE day < %lld", (long long)((int64_t)yc_now() / 86400 - YC_USAGE_SEEN_DAYS));
+    char *sql = yb_printf("DELETE FROM seen WHERE day < %lld", (long long)((int64_t)yb_now() / 86400 - YC_USAGE_SEEN_DAYS));
     sqlite3_exec(s, sql, NULL, NULL, NULL);
     free(sql);
     yc_udb_close(db);
@@ -295,7 +295,7 @@ static void scan_after(void *u, bool ran) {
     if (!U.n) {
         yc_res_invalidate_kind(RK_USAGE);   /* (a figure asked for meanwhile says "looking": now it says done) */
         U.st.rounds++;
-        U.st.last_round = yc_now() - U.round_start;
+        U.st.last_round = yb_now() - U.round_start;
         if (getenv("YCODE_USAGE_TRACE")) fprintf(stderr, "usage: round %lu: %.0f ms, nothing new\n", U.st.rounds, U.st.last_round * 1000);
     }
     if (U.n && !U.stopping) schedule_batch();
@@ -304,13 +304,13 @@ static void scan_after(void *u, bool ran) {
 
 /* ---- a batch (pool): the next files' new bytes ---- */
 
-typedef struct { char *p; size_t len, cap; yc_mzone *z; } zbuf;   /* a growing buffer in a zone */
+typedef struct { char *p; size_t len, cap; yb_mzone *z; } zbuf;   /* a growing buffer in a zone */
 
 static void zbuf_add(zbuf *b, const char *s, size_t n) {
     if (b->len + n > b->cap) {
         size_t c = b->cap ? b->cap : 4096;
         while (c < b->len + n) c *= 2;
-        b->p = yc_mzone_realloc(b->z, b->p, c);
+        b->p = yb_mzone_realloc(b->z, b->p, c);
         if (!b->p) abort();
         b->cap = c;
     }
@@ -318,18 +318,18 @@ static void zbuf_add(zbuf *b, const char *s, size_t n) {
     b->len += n;
 }
 
-static void *ya_malloc(void *ctx, size_t n) { return yc_mzone_alloc(ctx, n); }
-static void *ya_realloc(void *ctx, void *p, size_t old, size_t n) { (void)old; return yc_mzone_realloc(ctx, p, n); }
-static void ya_free(void *ctx, void *p) { yc_mzone_free(ctx, p); }
-static void *za_alloc(void *ctx, size_t n) { return yc_mzone_alloc(ctx, n); }
-static void za_free(void *ctx, void *p) { yc_mzone_free(ctx, p); }
+static void *ya_malloc(void *ctx, size_t n) { return yb_mzone_alloc(ctx, n); }
+static void *ya_realloc(void *ctx, void *p, size_t old, size_t n) { (void)old; return yb_mzone_realloc(ctx, p, n); }
+static void ya_free(void *ctx, void *p) { yb_mzone_free(ctx, p); }
+static void *za_alloc(void *ctx, size_t n) { return yb_mzone_alloc(ctx, n); }
+static void za_free(void *ctx, void *p) { yb_mzone_free(ctx, p); }
 
 typedef struct {
     char *db, *sessions;
     yc_meta *prices;
     /* the batch's memory, from a zone of its own destroyed at its end (memzone.h): the read buffer, the line, the
      * parses, the decompression. Taken from the default allocator, the freed large blocks would stay in its cache */
-    yc_mzone *zone;
+    yb_mzone *zone;
     yyjson_alc alc;
     ZSTD_DStream *zst;
     char *zout;
@@ -373,7 +373,7 @@ static void feed(liner *l, const char *data, size_t n) {
     }
 }
 
-static bool cancelled(void) { return yc_cancel_is_set(yc_run_limits_now().cancel); }
+static bool cancelled(void) { return yb_cancel_is_set(yb_run_limits_now().cancel); }
 
 /* a plain file from f->off: lines up to budget bytes (always to a newline), the cursor moved past the last whole line */
 static int64_t read_plain(batch_job *j, yc_ubatch *b, yc_ufile *f, const work *w, int64_t budget, bool *finished, char *buf) {
@@ -450,7 +450,7 @@ static int64_t read_zst(batch_job *j, yc_ubatch *b, yc_ufile *f, const work *w, 
     if (fd < 0) return 0;
     if (!j->zst) {
         j->zst = ZSTD_createDStream_advanced((ZSTD_customMem){ za_alloc, za_free, j->zone });
-        j->zout = yc_mzone_alloc(j->zone, ZSTD_DStreamOutSize());
+        j->zout = yb_mzone_alloc(j->zone, ZSTD_DStreamOutSize());
         if (!j->zst || !j->zout) abort();
         ZSTD_DCtx_setParameter(j->zst, ZSTD_d_windowLogMax, ZST_WINDOW_LOG);
     }
@@ -511,7 +511,7 @@ static int64_t read_opencode(batch_job *j, yc_ubatch *b, yc_ufile *f, const work
         yyjson_val *o = yyjson_doc_get_root(d);
         mark = yyjson_get_sint(yyjson_obj_get(o, "t"));
         const char *id = yyjson_get_str(yyjson_obj_get(o, "id"));
-        if (id) yc_snprintf(last, sizeof last, "%s", id);
+        if (id) yb_snprintf(last, sizeof last, "%s", id);
         yyjson_doc_free(d);
     }
     yc_uparse p;
@@ -535,7 +535,7 @@ static int64_t read_opencode(batch_job *j, yc_ubatch *b, yc_ufile *f, const work
             if (n > 0 && (size_t)n <= YC_USAGE_LINE_MAX) yc_uparse_opencode(&p, id, sess, data, (size_t)n, on_rec, &k);
             else if (n > 0) j->skipped++;
             mark = sqlite3_column_int64(st, 2);
-            yc_snprintf(last, sizeof last, "%s", id ? id : "");
+            yb_snprintf(last, sizeof last, "%s", id ? id : "");
             got++;
         }
         rows += got;
@@ -571,7 +571,7 @@ static int64_t read_agy(batch_job *j, yc_ubatch *b, yc_ufile *f, const work *w, 
     sqlite3_busy_timeout(db, 3000);
     const char *base = strrchr(f->path, '/');
     char session[128];
-    yc_snprintf(session, sizeof session, "%s", base ? base + 1 : f->path);
+    yb_snprintf(session, sizeof session, "%s", base ? base + 1 : f->path);
     char *dot = strstr(session, ".db");
     if (dot) *dot = 0;
     yc_uparse p;
@@ -593,7 +593,7 @@ static int64_t read_agy(batch_job *j, yc_ubatch *b, yc_ufile *f, const work *w, 
             if (idx >= 0 && idx < AGY_STEPS) {
                 if (idx >= nsteps) {
                     int cap = (int)idx + 1 > nsteps * 2 ? (int)idx + 1 : nsteps * 2;
-                    steps = yc_mzone_realloc(j->zone, steps, sizeof *steps * (size_t)cap);
+                    steps = yb_mzone_realloc(j->zone, steps, sizeof *steps * (size_t)cap);
                     if (!steps) abort();
                     for (int q = nsteps; q < cap; q++) steps[q] = 0;
                     nsteps = cap;
@@ -614,7 +614,7 @@ static int64_t read_agy(batch_job *j, yc_ubatch *b, yc_ufile *f, const work *w, 
     }
     sqlite3_finalize(st);
     sqlite3_close(db);
-    yc_mzone_free(j->zone, steps);
+    yb_mzone_free(j->zone, steps);
     j->refused += p.refused;
     *finished = !cancelled();
     return w->todo;
@@ -625,10 +625,10 @@ static void batch_work(void *u) {
     yc_udb *db = yc_udb_open(j->db, true, &j->err);
     if (!db) return;
     yc_ubatch *b = yc_ubatch_begin(db, j->prices, j->sessions);
-    j->zone = yc_mzone_new();
+    j->zone = yb_mzone_new();
     j->alc = (yyjson_alc){ ya_malloc, ya_realloc, ya_free, j->zone };
     j->line.z = j->zone;
-    char *buf = yc_mzone_alloc(j->zone, READ_CHUNK);
+    char *buf = yb_mzone_alloc(j->zone, READ_CHUNK);
     if (!buf) abort();
     int64_t budget = YC_USAGE_BATCH;
     for (int i = 0; i < j->n && budget > 0 && !cancelled(); i++) {
@@ -645,18 +645,18 @@ static void batch_work(void *u) {
         budget -= got > 0 ? got : 1;
         yc_ufile_clear(&f);
     }
-    yc_mzone_free(j->zone, buf);
+    yb_mzone_free(j->zone, buf);
     if (j->zst) ZSTD_freeDStream(j->zst);
-    yc_mzone_free(j->zone, j->zout);
-    yc_mzone_free(j->zone, j->line.p);
+    yb_mzone_free(j->zone, j->zout);
+    yb_mzone_free(j->zone, j->line.p);
     j->zst = NULL;
     j->zout = NULL;
     j->line = (zbuf){ 0 };
     yc_ubatch_stats_get(b, &j->bs);
-    if (cancelled()) { yc_ubatch_commit(b, NULL); j->err = yc_strdup("cancelled"); }   /* (nothing of it is kept: its cursors with it) */
-    else if (!yc_ubatch_commit(b, &j->err) && !j->err) j->err = yc_strdup("commit");
+    if (cancelled()) { yc_ubatch_commit(b, NULL); j->err = yb_strdup("cancelled"); }   /* (nothing of it is kept: its cursors with it) */
+    else if (!yc_ubatch_commit(b, &j->err) && !j->err) j->err = yb_strdup("commit");
     yc_udb_close(db);
-    yc_mzone_destroy(j->zone);   /* everything the batch read and parsed, back to the system at once */
+    yb_mzone_destroy(j->zone);   /* everything the batch read and parsed, back to the system at once */
     j->zone = NULL;
 }
 
@@ -680,8 +680,8 @@ static void batch_after(void *u, bool ran) {
         U.st.skipped_lines += j->skipped;
         U.st.rewritten += j->rewritten;
         U.st.refused += j->refused;
-        if (yc_now() - U.last_invalidate >= INVALIDATE_EVERY && U.next < U.n) {   /* (the last one: below, once the state says done) */
-            U.last_invalidate = yc_now();
+        if (yb_now() - U.last_invalidate >= INVALIDATE_EVERY && U.next < U.n) {   /* (the last one: below, once the state says done) */
+            U.last_invalidate = yb_now();
             yc_res_invalidate_kind(RK_USAGE);
             yc_res_invalidate_kind(RK_USAGE_HEAT);
         }
@@ -702,13 +702,13 @@ static void batch_after(void *u, bool ran) {
     list_clear();
     U.state = YC_USAGE_IDLE;
     U.st.done = U.st.total;
-    U.last_invalidate = yc_now();   /* the round's figures, with the index said to be done (its extra is taken now) */
+    U.last_invalidate = yb_now();   /* the round's figures, with the index said to be done (its extra is taken now) */
     yc_res_invalidate_kind(RK_USAGE);
     yc_res_invalidate_kind(RK_USAGE_HEAT);
     U.st.rounds++;
-    U.st.last_round = yc_now() - U.round_start;
+    U.st.last_round = yb_now() - U.round_start;
     if (getenv("YCODE_USAGE_TRACE")) fprintf(stderr, "usage: round %lu: %.0f ms, %lld bytes, %lu records so far\n", U.st.rounds, U.st.last_round * 1000, (long long)U.st.total, U.st.records);
-    yc_mem_trim();   /* the round done: what its tasks freed, given back from this thread too */
+    yb_mem_trim();   /* the round done: what its tasks freed, given back from this thread too */
     if (U.again && !U.stopping) { U.again = false; yc_usage_refresh(false); }
 }
 
@@ -720,8 +720,8 @@ static void schedule_batch(void) {
      * ms at start; a first run fetches it) up to PRICES_WAIT, then goes without */
     if (U.stopping) { U.busy = false; return; }
     yc_meta *prices = yc_meta_ref();
-    if (!prices && yc_now() - U.wait_since < PRICES_WAIT) {
-        if (!U.wait_since) U.wait_since = yc_now();
+    if (!prices && yb_now() - U.wait_since < PRICES_WAIT) {
+        if (!U.wait_since) U.wait_since = yb_now();
         U.busy = true;
         uv_timer_start(&U.wait, on_wait, 2000, 0);
         return;
@@ -736,13 +736,13 @@ static void schedule_batch(void) {
     j->read = calloc((size_t)n, sizeof *j->read);
     j->finished = calloc((size_t)n, sizeof *j->finished);
     if (!j->w || !j->read || !j->finished) abort();
-    for (int i = 0; i < n; i++) { j->w[i] = U.list[U.next + i]; j->w[i].path = yc_strdup(U.list[U.next + i].path); }
-    j->db = yc_strdup(U.db);
+    for (int i = 0; i < n; i++) { j->w[i] = U.list[U.next + i]; j->w[i].path = yb_strdup(U.list[U.next + i].path); }
+    j->db = yb_strdup(U.db);
     j->sessions = sessions_now();
     j->prices = prices;
     U.busy = true;
     U.state = YC_USAGE_INDEXING;
-    yc_sched(&(yc_task_opts){ .lane = YC_LANE_BULK, .prio = YC_PRIO_BACKGROUND, .key = "usage-batch", .serial = "usage-db" }, batch_work, batch_after, j);
+    yb_sched(&(yb_task_opts){ .lane = YC_LANE_BULK, .prio = YC_PRIO_BACKGROUND, .key = "usage-batch", .serial = "usage-db" }, batch_work, batch_after, j);
 }
 
 /* ---- when ---- */
@@ -783,16 +783,16 @@ void yc_usage_add_direct(const char *profile, const char *provider, const char *
     if (!CORE.data_dir || U.stopping || (in <= 0 && out <= 0) || in > YC_UPARSE_TOKENS_MAX || out > YC_UPARSE_TOKENS_MAX) return;
     direct_job *j = calloc(1, sizeof *j);
     if (!j) abort();
-    j->db = U.db ? yc_strdup(U.db) : yc_usage_db_path(CORE.data_dir);   /* (the index not started, a self test's: its own folder's still) */
-    j->session = yc_printf("api:%s", profile ? profile : "");
-    j->sessions = yc_printf("%s\t%s\t%s\n", j->session, profile ? profile : "", provider ? provider : "");   /* (its profile, by the session) */
-    j->model = yc_strdup(model);
-    j->provider = yc_strdup(provider);
+    j->db = U.db ? yb_strdup(U.db) : yc_usage_db_path(CORE.data_dir);   /* (the index not started, a self test's: its own folder's still) */
+    j->session = yb_printf("api:%s", profile ? profile : "");
+    j->sessions = yb_printf("%s\t%s\t%s\n", j->session, profile ? profile : "", provider ? provider : "");   /* (its profile, by the session) */
+    j->model = yb_strdup(model);
+    j->provider = yb_strdup(provider);
     j->in = in;
     j->out = out;
-    j->ts = (int64_t)yc_now();
+    j->ts = (int64_t)yb_now();
     j->prices = yc_meta_ref();
-    yc_sched(&(yc_task_opts){ .lane = YC_LANE_BULK, .prio = YC_PRIO_BACKGROUND, .serial = "usage-db" }, direct_work, direct_after, j);
+    yb_sched(&(yb_task_opts){ .lane = YC_LANE_BULK, .prio = YC_PRIO_BACKGROUND, .serial = "usage-db" }, direct_work, direct_after, j);
 }
 
 void yc_usage_refresh(bool rebuild) {
@@ -802,14 +802,14 @@ void yc_usage_refresh(bool rebuild) {
     if (U.state == YC_USAGE_INDEXING && !U.rebuild) return;   /* the round going on picks the rest up at its next look */
     scan_job *j = calloc(1, sizeof *j);
     if (!j) abort();
-    j->db = yc_strdup(U.db);
+    j->db = yb_strdup(U.db);
     j->roots = roots_now();
     j->rebuild = U.rebuild;
     U.rebuild = false;
     U.busy = true;
     U.state = YC_USAGE_SCANNING;
-    U.last_scan = U.round_start = yc_now();
-    yc_sched(&(yc_task_opts){ .lane = YC_LANE_BULK, .prio = YC_PRIO_BACKGROUND, .key = "usage-scan", .serial = "usage-db" }, scan_work, scan_after, j);
+    U.last_scan = U.round_start = yb_now();
+    yb_sched(&(yb_task_opts){ .lane = YC_LANE_BULK, .prio = YC_PRIO_BACKGROUND, .key = "usage-scan", .serial = "usage-db" }, scan_work, scan_after, j);
 }
 
 static void on_timer(uv_timer_t *h) {
@@ -840,8 +840,8 @@ void yc_usage_stop(void) {
     uv_close((uv_handle_t *)&U.timer, NULL);
     uv_timer_stop(&U.wait);
     uv_close((uv_handle_t *)&U.wait, NULL);
-    yc_sched_cancel_key("usage-batch");
-    yc_sched_cancel_key("usage-scan");
+    yb_sched_cancel_key("usage-batch");
+    yb_sched_cancel_key("usage-scan");
 }
 
 /* RK_USAGE's extra: {db, state, done, total, projects: [[folder, name]], profiles: [[id, name]]} */
@@ -882,7 +882,7 @@ char *yc_usage_extra(void) {
 static char *db_of(const char *extra) {
     yyjson_doc *d = extra ? yyjson_read(extra, strlen(extra), 0) : NULL;
     const char *p = yyjson_get_str(yyjson_obj_get(yyjson_doc_get_root(d), "db"));
-    char *s = p && *p ? yc_strdup(p) : NULL;
+    char *s = p && *p ? yb_strdup(p) : NULL;
     yyjson_doc_free(d);
     return s;
 }
@@ -890,8 +890,8 @@ static char *db_of(const char *extra) {
 YC_RES_COMPUTE(yc_res_usage) {
     (void)root;
     char *db = db_of(extra);
-    char *s = db ? yc_usage_query(db, key.path, extra, (int64_t)yc_now(), n, err) : NULL;
-    if (!db) *err = yc_strdup("no data folder");
+    char *s = db ? yc_usage_query(db, key.path, extra, (int64_t)yb_now(), n, err) : NULL;
+    if (!db) *err = yb_strdup("no data folder");
     free(db);
     return s;
 }
@@ -899,8 +899,8 @@ YC_RES_COMPUTE(yc_res_usage) {
 YC_RES_COMPUTE(yc_res_usage_heat) {
     (void)root;
     char *db = db_of(extra);
-    char *s = db ? yc_usage_heat(db, key.path, extra, (int64_t)yc_now(), n, err) : NULL;
-    if (!db) *err = yc_strdup("no data folder");
+    char *s = db ? yc_usage_heat(db, key.path, extra, (int64_t)yb_now(), n, err) : NULL;
+    if (!db) *err = yb_strdup("no data folder");
     free(db);
     return s;
 }

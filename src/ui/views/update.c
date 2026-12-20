@@ -30,7 +30,7 @@ static struct {
 
 static void str_of(yyjson_val *o, const char *k, char *out, size_t cap) {
     const char *s = yyjson_get_str(yyjson_obj_get(o, k));
-    yc_snprintf(out, cap, "%s", s ? s : "");
+    yb_snprintf(out, cap, "%s", s ? s : "");
 }
 
 static void *decode(const ui_res *r) {
@@ -46,7 +46,7 @@ static void *decode(const ui_res *r) {
         str_of(o, "how", u->how, sizeof u->how);
         str_of(o, "page", u->page, sizeof u->page);
         const char *e = yyjson_get_str(yyjson_obj_get(o, "error_id"));
-        if (e) yc_snprintf(u->error, sizeof u->error, "%s", yc_tr_core_rot(e));
+        if (e) yb_snprintf(u->error, sizeof u->error, "%s", yc_tr_core_rot(e));
         yyjson_val *s = yyjson_obj_get(o, "summary"), *n = yyjson_obj_get(o, "notes");
         str_of(s, zh ? "zh" : "en", u->summary, sizeof u->summary);
         str_of(n, zh ? "zh" : "en", u->notes, sizeof u->notes);
@@ -100,7 +100,7 @@ static void available_dialog(cui_ctx *ui, const upd *u) {
     char title[160], desc[400];
     TRF(title, sizeof title, update_available, TS("version", u->version));
     const char *managed = managed_text(u);
-    if (*managed) yc_snprintf(desc, sizeof desc, "%s", managed);
+    if (*managed) yb_snprintf(desc, sizeof desc, "%s", managed);
     else TRF(desc, sizeof desc, update_available_desc, TS("current", u->current));
     bool open = true;
     kit_dialog(ui, title, &open, .width = 460, .description = desc) {
@@ -110,7 +110,7 @@ static void available_dialog(cui_ctx *ui, const upd *u) {
         kit_dialog_footer(ui) {
             if (kit_button(ui, "update-skip", TR(update_skip), KIT_BUTTON_GHOST, true)) {
                 char json[96];
-                yc_snprintf(json, sizeof json, "\"%s\"", u->version);
+                yb_snprintf(json, sizeof json, "\"%s\"", u->version);
                 ui_pref_set_json("update.skip", json);
                 open = false;
             }
@@ -151,12 +151,12 @@ void ui_update_frame(cui_ctx *ui) {
     const upd *u = current(YC_PRIO_BACKGROUND);
     if (!u) return;
     if (is(u, "available") && u->version[0] && strcmp(U.asked, u->version)) {
-        yc_snprintf(U.asked, sizeof U.asked, "%s", u->version);
-        yc_snprintf(U.shown, sizeof U.shown, "%s", u->version);
+        yb_snprintf(U.asked, sizeof U.asked, "%s", u->version);
+        yb_snprintf(U.shown, sizeof U.shown, "%s", u->version);
         U.open = true;
     }
     if (is(u, "ready") && u->version[0] && strcmp(U.ready_asked, u->version)) {
-        yc_snprintf(U.ready_asked, sizeof U.ready_asked, "%s", u->version);
+        yb_snprintf(U.ready_asked, sizeof U.ready_asked, "%s", u->version);
         U.open = false;
         U.ready_open = true;
     }
@@ -169,8 +169,8 @@ void ui_update_frame(cui_ctx *ui) {
 /* self test: the state and the version RK_UPDATE says, "" while it has not come */
 void ui_update_test_state(char *state, size_t ns, char *version, size_t nv) {
     const upd *u = current(YC_PRIO_BACKGROUND);
-    yc_snprintf(state, ns, "%s", u ? u->state : "");
-    yc_snprintf(version, nv, "%s", u ? u->version : "");
+    yb_snprintf(state, ns, "%s", u ? u->state : "");
+    yb_snprintf(version, nv, "%s", u ? u->version : "");
 }
 bool ui_update_test_dialog(void) { return U.open || U.ready_open; }
 
@@ -183,12 +183,12 @@ void ui_update_about(cui_ctx *ui) {
         char line[400] = "";
         int action = 0;   /* YC_UPDATE_* the button does, 0 none */
         const char *label = NULL;
-        if (!u || is(u, "idle")) { yc_snprintf(line, sizeof line, "%s", ""); action = YC_UPDATE_CHECK; label = TR(update_check_now); }
-        else if (is(u, "checking")) yc_snprintf(line, sizeof line, "%s", TR(update_checking));
+        if (!u || is(u, "idle")) { yb_snprintf(line, sizeof line, "%s", ""); action = YC_UPDATE_CHECK; label = TR(update_check_now); }
+        else if (is(u, "checking")) yb_snprintf(line, sizeof line, "%s", TR(update_checking));
         else if (is(u, "latest")) {
             char ago[32] = "";
-            if (u->checked_at) ui_ago(u->checked_at, (int64_t)yc_now(), ago, sizeof ago);
-            yc_snprintf(line, sizeof line, "%s%s%s", TR(update_latest), ago[0] ? "  ·  " : "", ago[0] ? TRS(update_checked_at, TS("when", ago)) : "");
+            if (u->checked_at) ui_ago(u->checked_at, (int64_t)yb_now(), ago, sizeof ago);
+            yb_snprintf(line, sizeof line, "%s%s%s", TR(update_latest), ago[0] ? "  ·  " : "", ago[0] ? TRS(update_checked_at, TS("when", ago)) : "");
             action = YC_UPDATE_CHECK;
             label = TR(update_check_now);
         } else if (is(u, "available")) {
@@ -203,7 +203,7 @@ void ui_update_about(cui_ctx *ui) {
             action = YC_UPDATE_APPLY;
             label = TR(update_restart);
         } else if (is(u, "failed")) {
-            yc_snprintf(line, sizeof line, "%s", TR(update_failed));
+            yb_snprintf(line, sizeof line, "%s", TR(update_failed));
             action = YC_UPDATE_CHECK;
             label = TR(update_retry);
         }

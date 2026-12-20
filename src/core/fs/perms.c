@@ -10,7 +10,7 @@
 char *yc_res_perms(const char *root, yc_rkey key, const char *extra, size_t *n, char **err) {
     (void)root; (void)key; (void)extra; (void)err;
     char owner[256] = "";
-    yc_perm_owner(owner, sizeof owner);
+    yb_perm_owner(owner, sizeof owner);
 #if defined(__APPLE__)
     const char *sys = "mac";
 #elif defined(_WIN32)
@@ -18,8 +18,8 @@ char *yc_res_perms(const char *root, yc_rkey key, const char *extra, size_t *n, 
 #else
     const char *sys = "linux";
 #endif
-    char *out = yc_printf("system\t%s\nowner\t%s\nfull\t%d\nscreen\t%d\naccess\t%d\n", sys, owner, yc_perm_full_disk(),
-                          yc_perm_screen(), yc_perm_accessibility());
+    char *out = yb_printf("system\t%s\nowner\t%s\nfull\t%d\nscreen\t%d\naccess\t%d\n", sys, owner, yb_perm_full_disk(),
+                          yb_perm_screen(), yb_perm_accessibility());
     *n = strlen(out);
     return out;
 }

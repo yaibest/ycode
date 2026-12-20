@@ -150,30 +150,30 @@ const char *kit_month_short(int m);     /* m 0..11: "Jan", "1月" */
 
 /* ---- syntax colors (syncolor.c): the lexer's tokens as CUI spans ---- */
 
-struct yc_language;
+struct yb_language;
 void ui_syntax_colors(cui_theme *t, const kit_palette *p);          /* the palette's syntax colors into CUI's kinds */
 cui_color ui_syntax_kind_color(const kit_palette *p, cui_syntax_kind k);   /* the color of a span's kind */
-const struct yc_language *ui_syntax_for_path(const char *path, const char *text);
-const struct yc_language *ui_syntax_for_fence(const char *lang);   /* NULL when unknown */
-cui_syntax_span *ui_syntax_spans(const struct yc_language *l, const char *text, size_t len, int *count);   /* malloc'd, NULL when none */
+const struct yb_language *ui_syntax_for_path(const char *path, const char *text);
+const struct yb_language *ui_syntax_for_fence(const char *lang);   /* NULL when unknown */
+cui_syntax_span *ui_syntax_spans(const struct yb_language *l, const char *text, size_t len, int *count);   /* malloc'd, NULL when none */
 /* the same with scratch of the caller's (one per thread): from a thread of the UI's own (the diff's colors, model.c) */
 typedef struct ui_syn_scratch ui_syn_scratch;
 ui_syn_scratch *ui_syn_scratch_new(void);   /* free() when done */
-cui_syntax_span *ui_syntax_spans_with(const struct yc_language *l, const char *text, size_t len, int *count, ui_syn_scratch *s);
+cui_syntax_span *ui_syntax_spans_with(const struct yb_language *l, const char *text, size_t len, int *count, ui_syn_scratch *s);
 
 /* ---- the person's language files (usersyntax.c, Y4, Y5: docs/design/editor/custom-syntax.md) ---- */
-struct yc_syn_set;
-struct yc_syn_file_result;
-const struct yc_syn_set *ui_syn_set(void);       /* the UI thread's language set (never NULL): every lookup of a language */
-const struct yc_syn_set *ui_syn_hold(void);      /* the same for a thread of the UI's own: its languages used only until */
-void ui_syn_drop(const struct yc_syn_set *s);    /* ...this (a set replaced meanwhile is kept till then) */
-const struct yc_language *ui_syn_detect(const char *path);   /* by file name in ui_syn_set (plain text when unknown) */
-struct yc_syn_set;
-bool ui_syn_put(struct yc_syn_set *s, struct yc_syn_set **old);   /* usersyntax.c's swap: s current, *old retired and held once */
+struct yb_syn_set;
+struct yb_syn_file_result;
+const struct yb_syn_set *ui_syn_set(void);       /* the UI thread's language set (never NULL): every lookup of a language */
+const struct yb_syn_set *ui_syn_hold(void);      /* the same for a thread of the UI's own: its languages used only until */
+void ui_syn_drop(const struct yb_syn_set *s);    /* ...this (a set replaced meanwhile is kept till then) */
+const struct yb_language *ui_syn_detect(const char *path);   /* by file name in ui_syn_set (plain text when unknown) */
+struct yb_syn_set;
+bool ui_syn_put(struct yb_syn_set *s, struct yb_syn_set **old);   /* usersyntax.c's swap: s current, *old retired and held once */
 int ui_syn_retired(void);                        /* sets replaced and still held (self test) */
 void ui_syntaxes_frame(void);                    /* each frame: RK_SYNTAXES built, the set swapped in */
-int ui_syntax_files(const struct yc_syn_file_result **out);   /* the current set's files and what became of each */
-int ui_syntax_more(void);                        /* files left out past YC_SYN_FILES */
+int ui_syntax_files(const struct yb_syn_file_result **out);   /* the current set's files and what became of each */
+int ui_syntax_more(void);                        /* files left out past YB_SYN_FILES */
 long ui_syntax_swaps(void);                      /* sets swapped in (self test) */
 void ui_editor_syntax_changed(void);             /* park.c: the documents' languages found again in the new set */
 void ui_nav_syntax_changed(void);                /* nav.c: the same for the definitions card's */
@@ -185,12 +185,12 @@ void ui_nav_syntax_changed(void);                /* nav.c: the same for the defi
 /* The edits that turn t into new_text as one undoable step from `origin`; the
  * selection moves with them; the lines that changed come back. False when
  * nothing changed. */
-bool yc_sync_apply(yc_text *t, yc_history *h, const char *new_text, size_t n, long long origin, double now, size_t *anchor, size_t *caret,
+bool yc_sync_apply(yb_text *t, yb_history *h, const char *new_text, size_t n, long long origin, double now, size_t *anchor, size_t *caret,
                    size_t *first_line, size_t *last_line);
 /* With unsaved edits: what changed from base to theirs, applied onto t when it
  * overlaps none of t's own changes from base. 1 merged, 0 nothing new, -1 a
  * conflict (t is left as it was). */
-int yc_sync_merge(yc_text *t, yc_history *h, const char *base, size_t nb, const char *theirs, size_t nt, long long origin, double now,
+int yc_sync_merge(yb_text *t, yb_history *h, const char *base, size_t nb, const char *theirs, size_t nt, long long origin, double now,
                   size_t *anchor, size_t *caret);
 
 
@@ -651,9 +651,9 @@ void ui_editor_focus_next(void);
 typedef struct { int line, col; size_t selected; bool crlf, tabs, read_only, can_lock, generated; int indent; const char *language; int errors, warnings; } ui_doc_status;   /* errors, warnings: lint's */
 bool ui_editor_status(ui_doc_status *s);
 void ui_editor_toggle_lock(void);
-const yc_symbol *ui_editor_symbols(int *n);      /* the open document's symbols (syntax/symbols.c), cached */
+const yb_symbol *ui_editor_symbols(int *n);      /* the open document's symbols (syntax/symbols.c), cached */
 int ui_editor_caret_line(void);
-bool ui_editor_name_at_caret(char *out, size_t cap, const yc_language **lang, const char **path);
+bool ui_editor_name_at_caret(char *out, size_t cap, const yb_language **lang, const char **path);
 char *ui_editor_text(size_t *n);
 void ui_editor_test_caret(int line, int col);
 int ui_editor_caret_paints(void);
@@ -680,8 +680,8 @@ void ui_editor_test_format(void);
 bool ui_editor_test_drew(cui_ctx *ui, const char *path, char *first, size_t cap);   /* self test: that file drawn this frame or the last, its first line then */
 #define YC_EDITOR_SLOTS 4   /* the editor's panes (editor_internal.h YC_EDITORS) */
 long ui_editor_find_runs(void);
-int ui_editor_problems(const yc_problem **out);   /* the open file's problems as shown (lint), by line */
-const char *ui_editor_problem_text(const yc_problem *pr);
+int ui_editor_problems(const yb_problem **out);   /* the open file's problems as shown (lint), by line */
+const char *ui_editor_problem_text(const yb_problem *pr);
 void ui_editor_test_next_problem(void);   /* self test: F8 (lint) */
 bool ui_editor_test_problem_point(cui_ctx *ui, float *x, float *y);   /* self test: the middle of the first problem's span on screen */
 bool ui_editor_test_card_open(cui_ctx *ui);                           /* self test: the problem's hover card is open */

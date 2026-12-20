@@ -35,7 +35,7 @@ object Strings {
     }
 
     /** The core's words (proto/msg.h YC_T): "\u0001<id>", its variables $a and $b each after a "\u001f"; a variable that
-     *  is an id itself (YC_T_REF, a leading "\u000e") is translated too. An id nobody knows shows as its name. */
+     *  is an id itself (YB_T_REF, a leading "\u000e") is translated too. An id nobody knows shows as its name. */
     fun core(s: String): String {
         val f = s.drop(1).split('\u001f', limit = 3)
         fun arg(i: Int): String = if (i >= f.size) "" else if (f[i].startsWith("\u000e")) text(f[i].drop(1)) else f[i]

@@ -109,7 +109,7 @@ void ycc_term_exit(int64_t root, int idx, int gen, int status, const char *why) 
     if (x && x->gen == gen) {
         x->exited = true;
         x->status = status;
-        yc_snprintf(x->why, sizeof x->why, "%s", why ? why : "");
+        yb_snprintf(x->why, sizeof x->why, "%s", why ? why : "");
     }
     uv_mutex_unlock(&T.lock);
 }

@@ -92,7 +92,7 @@ void yc_llm_chat_event(yc_llm_dec *d, yyjson_val *root, yc_llm_fn fn, void *u) {
     if (err) {   /* an error in the middle of the stream */
         size_t n = 0;
         const char *m = yyjson_is_obj(err) ? yc_llm_jstr(err, "message", &n) : yyjson_is_str(err) ? yyjson_get_str(err) : NULL;
-        char *why = m ? yc_strndup(m, yc_utf8_cut(m, n ? n : strlen(m), 500)) : NULL;
+        char *why = m ? yb_strndup(m, yb_utf8_cut(m, n ? n : strlen(m), 500)) : NULL;
         yc_llm_fail(d, fn, u, YC_LLM_E_SERVER, why ? why : "the server stopped with an error");
         free(why);
         return;

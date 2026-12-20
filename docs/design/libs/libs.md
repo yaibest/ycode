@@ -111,7 +111,7 @@ ycode 和 YRemote（`../yremote`）用的是同一套底层和界面部件，以
 
 - **不能**整体把 `yc_` 换成 `yb_`：那会把 `yc_msg`、`yc_driver` 和 core 的函数一起改掉。要按 ybase 的符号表逐个替换（带词边界）。符号表从 ybase 的 `.h` 和 `.c` 一起收集：syntax 有 720 个名字只出现在 `.c` 里。
 - 先做 D6，把应用实现的函数从符号表里排除。
-- 在 core 和 ui 头文件里另有前向声明的 27 个名字（`yc_http_header`、`yc_language`、`yc_problem`、`yc_pty` 等），随符号表一起改。
+- 在 core 和 ui 头文件里另有前向声明的 27 个名字（`yb_http_header`、`yb_language`、`yb_problem`、`yb_pty` 等），随符号表一起改。
 - 生成的文件（约 413 处）不手改：改生成脚本（`gen-i18n.py`、`gen-brand-icons.py` 等），然后重新生成。
 - 宏拼接（`themes_builtin.c` 的 `YC_TOK_##k`）正则看不到，按编译报错手改。
 - `docs/` 里的名字（267 处）一起替换。没有名字存进数据库或协议，所以不影响兼容。

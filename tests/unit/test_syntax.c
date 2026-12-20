@@ -35,13 +35,13 @@ static void differential(void) {
     CHECK(expected && corpus);
     if (!expected || !corpus) return;
 
-    static uint32_t chars[YC_SYN_MAX_LINE_CHARS + 8];
-    static yc_token toks[4096];
+    static uint32_t chars[YB_SYN_MAX_LINE_CHARS + 8];
+    static yb_token toks[4096];
     int files = 0, bad_files = 0, lines = 0, bad_lines = 0;
     char *cp = corpus, *ep = expected;
     char *text = NULL, *tp = NULL;
-    const yc_language *lang = NULL;
-    yc_line_state st = { 0, 0, 0 };
+    const yb_language *lang = NULL;
+    yb_line_state st = { 0, 0, 0 };
     bool file_bad = false;
     char name[512] = "";
     while (*ep) {
@@ -64,7 +64,7 @@ static void differential(void) {
             while (text && text[fl] && text[fl] != '\n' && fl + 1 < sizeof first) { first[fl] = text[fl]; fl++; }
             first[fl] = 0;
             const char *base = strrchr(path, '/');
-            lang = yc_syn_detect_first_line(base ? base + 1 : path, first);
+            lang = yb_syn_detect_first_line(base ? base + 1 : path, first);
             if (strcmp(lang->id, id)) printf("  syntax: %s detected as %s, Winc says %s\n", name, lang->id, id);
             CHECK(!strcmp(lang->id, id));
             memset(&st, 0, sizeof st);
@@ -78,12 +78,12 @@ static void differential(void) {
             size_t len = nl ? (size_t)(nl - tp) : strlen(tp);
             tp = nl ? nl + 1 : tp + len;
             if (len && line[len - 1] == '\r') len--;
-            size_t nc = yc_syn_decode(line, len, chars, NULL, YC_SYN_MAX_LINE_CHARS + 4);
+            size_t nc = yb_syn_decode(line, len, chars, NULL, YB_SYN_MAX_LINE_CHARS + 4);
             bool ok = st.tag == t && st.a == a && st.b == b;
             size_t count = 0;
-            yc_line_state next = yc_syn_line(lang, chars, nc, st, toks, 4096, &count);
-            yc_line_state scanned = yc_syn_scan(lang, chars, nc, st);
-            ok &= yc_syn_state_eq(next, scanned);
+            yb_line_state next = yb_syn_line(lang, chars, nc, st, toks, 4096, &count);
+            yb_line_state scanned = yb_syn_scan(lang, chars, nc, st);
+            ok &= yb_syn_state_eq(next, scanned);
             ok &= count == n;
             char *q = ep + used;
             for (size_t k = 0; ok && k < n; k++) {
@@ -118,15 +118,15 @@ static void differential(void) {
 }
 
 static void languages(void) {
-    CHECK(yc_syn_language_count() == 67);
-    CHECK(!strcmp(yc_syn_detect("main.rs")->id, "rust"));
-    CHECK(!strcmp(yc_syn_detect("Dockerfile.dev")->id, "dockerfile"));
-    CHECK(!strcmp(yc_syn_detect("app.log.2026-11-16")->id, "log"));
-    CHECK(yc_syn_detect("nothing.zzz") == yc_syn_plain());
-    CHECK(!strcmp(yc_syn_detect_first_line("run", "#!/usr/bin/env -S python3 -u")->id, "python"));
+    CHECK(yb_syn_language_count() == 67);
+    CHECK(!strcmp(yb_syn_detect("main.rs")->id, "rust"));
+    CHECK(!strcmp(yb_syn_detect("Dockerfile.dev")->id, "dockerfile"));
+    CHECK(!strcmp(yb_syn_detect("app.log.2026-11-16")->id, "log"));
+    CHECK(yb_syn_detect("nothing.zzz") == yb_syn_plain());
+    CHECK(!strcmp(yb_syn_detect_first_line("run", "#!/usr/bin/env -S python3 -u")->id, "python"));
     uint32_t info[8];
-    size_t n = yc_syn_decode("golang", 6, info, NULL, 8);
-    CHECK(yc_syn_fence_language(info, n) >= 0 && !strcmp(yc_syn_language_at(yc_syn_fence_language(info, n))->id, "go"));
+    size_t n = yb_syn_decode("golang", 6, info, NULL, 8);
+    CHECK(yb_syn_fence_language(info, n) >= 0 && !strcmp(yb_syn_language_at(yb_syn_fence_language(info, n))->id, "go"));
 }
 
 void test_syntax(void) {

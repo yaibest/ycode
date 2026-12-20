@@ -65,20 +65,20 @@ static void count(yc_project *p) {
         }
         for (int k = from; k < nlist; k++) kinds[k] = pass_kind[pass];
     }
-    yc_buf b = { 0 };
+    yb_buf b = { 0 };
     for (int i = 0; i < nlist; i++) {
         const char *title = list[i]->title ? list[i]->title : "";
-        size_t n = yc_utf8_cut(title, strlen(title), YC_DOCK_TITLE);
+        size_t n = yb_utf8_cut(title, strlen(title), YC_DOCK_TITLE);
         char head[64];
-        int hn = yc_snprintf(head, sizeof head, "%lld\t%c\t%lld\t", (long long)list[i]->id, kinds[i], (long long)line_time(list[i], kinds[i]));
-        yc_buf_append(&b, head, (size_t)hn);
+        int hn = yb_snprintf(head, sizeof head, "%lld\t%c\t%lld\t", (long long)list[i]->id, kinds[i], (long long)line_time(list[i], kinds[i]));
+        yb_buf_append(&b, head, (size_t)hn);
         for (size_t k = 0; k < n; k++) {   /* one line: no tab or newline of its own */
             char c = title[k] == '\t' || title[k] == '\n' || title[k] == '\r' ? ' ' : title[k];
-            yc_buf_append(&b, &c, 1);
+            yb_buf_append(&b, &c, 1);
         }
-        yc_buf_append(&b, "\n", 1);
+        yb_buf_append(&b, "\n", 1);
     }
-    char *text = b.len ? yc_buf_take(&b) : (yc_buf_free(&b), NULL);
+    char *text = b.len ? yb_buf_take(&b) : (yb_buf_free(&b), NULL);
     bool same = p->sum_sent && run == p->sum_running && wait == p->sum_waiting && review == p->sum_review && err == p->sum_error &&
                 ((!text && !p->sum_list) || (text && p->sum_list && !strcmp(text, p->sum_list)));
     if (same) { free(text); return; }
@@ -92,7 +92,7 @@ static void count(yc_project *p) {
     m->i1 = run; m->i2 = wait; m->i3 = review;
     m->seq = err;
     m->ver = p->sum_ver;
-    if (text) { m->blob = yc_strdup(text); m->nblob = strlen(text); }
+    if (text) { m->blob = yb_strdup(text); m->nblob = strlen(text); }
     yc_emit(m);
 }
 

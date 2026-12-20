@@ -25,14 +25,14 @@ static device devs[YC_DEVICES];
 static int ndevs;
 static bool loaded;
 
-static char *devices_path(void) { char *d = yc_data_dir(); char *p = yc_printf("%s/remote/devices.json", d); free(d); return p; }
+static char *devices_path(void) { char *d = yb_data_dir(); char *p = yb_printf("%s/remote/devices.json", d); free(d); return p; }
 
 static void load(void) {
     if (loaded) return;
     loaded = true;
     char *path = devices_path();
     size_t n = 0;
-    char *text = yc_fs_read(path, 512u << 10, &n);
+    char *text = yb_fs_read(path, 512u << 10, &n);
     free(path);
     yyjson_doc *d = text ? yyjson_read(text, n, 0) : NULL;
     free(text);
@@ -42,9 +42,9 @@ static void load(void) {
         if (ndevs >= YC_DEVICES || !yc_jstr(o, "key")) continue;
         device *v = &devs[ndevs++];
         memset(v, 0, sizeof *v);
-        yc_snprintf(v->key, sizeof v->key, "%s", yc_jstr(o, "key"));
-        yc_snprintf(v->name, sizeof v->name, "%s", yc_jstr(o, "name") ? yc_jstr(o, "name") : "");
-        yc_snprintf(v->route, sizeof v->route, "%s", yc_jstr(o, "route") ? yc_jstr(o, "route") : "");
+        yb_snprintf(v->key, sizeof v->key, "%s", yc_jstr(o, "key"));
+        yb_snprintf(v->name, sizeof v->name, "%s", yc_jstr(o, "name") ? yc_jstr(o, "name") : "");
+        yb_snprintf(v->route, sizeof v->route, "%s", yc_jstr(o, "route") ? yc_jstr(o, "route") : "");
         v->scope = (int)yyjson_get_int(yyjson_obj_get(o, "scope"));
         v->last_seen = yyjson_get_sint(yyjson_obj_get(o, "last_seen"));
         v->revoked = yyjson_get_bool(yyjson_obj_get(o, "revoked"));
@@ -69,22 +69,22 @@ static char *to_json(bool with_connected) {
     }
     char *json = yyjson_mut_write(d, with_connected ? 0 : YYJSON_WRITE_PRETTY, NULL);
     yyjson_mut_doc_free(d);
-    char *out = yc_strdup(json ? json : "[]");
+    char *out = yb_strdup(json ? json : "[]");
     free(json);
     return out;
 }
 
 static void save_work(void *u) {
-    char *text = u, *d = yc_data_dir(), *dir = yc_printf("%s/remote", d), *path = devices_path();
-    yc_fs_mkdirs(dir, YC_FS_PRIVATE, NULL);
-    yc_fs_write_atomic(path, text, strlen(text), YC_FS_FILE_PRIVATE, NULL);
+    char *text = u, *d = yb_data_dir(), *dir = yb_printf("%s/remote", d), *path = devices_path();
+    yb_fs_mkdirs(dir, YB_FS_PRIVATE, NULL);
+    yb_fs_write_atomic(path, text, strlen(text), YB_FS_FILE_PRIVATE, NULL);
     free(d); free(dir); free(path);
 }
 static void save_after(void *u, bool ran) { (void)ran; free(u); }
 
 static void changed(void) {
-    yc_task_opts o = { .lane = YC_LANE_IO, .prio = YC_PRIO_BACKGROUND, .flags = YC_TASK_KEEP, .serial = "devices" };
-    yc_sched(&o, save_work, save_after, to_json(false));
+    yb_task_opts o = { .lane = YC_LANE_IO, .prio = YC_PRIO_BACKGROUND, .flags = YB_TASK_KEEP, .serial = "devices" };
+    yb_sched(&o, save_work, save_after, to_json(false));
     yc_res_invalidate((yc_rkey){ RK_DEVICES, 0, 0, NULL });
 }
 
@@ -106,12 +106,12 @@ int yc_devices_seen(const char *key, const char *name, const char *route, int sc
         }
         v = &devs[ndevs++];
         memset(v, 0, sizeof *v);
-        yc_snprintf(v->key, sizeof v->key, "%s", key);
+        yb_snprintf(v->key, sizeof v->key, "%s", key);
     }
     if (v->revoked) return 0;
-    yc_snprintf(v->name, sizeof v->name, "%s", name ? name : "");
-    yc_snprintf(v->route, sizeof v->route, "%s", route ? route : "");
-    v->last_seen = (int64_t)yc_now();
+    yb_snprintf(v->name, sizeof v->name, "%s", name ? name : "");
+    yb_snprintf(v->route, sizeof v->route, "%s", route ? route : "");
+    v->last_seen = (int64_t)yb_now();
     changed();
     return v->scope && v->scope < scope ? v->scope : scope;
 }
@@ -121,10 +121,10 @@ void yc_devices_gone(void) { if (loaded) yc_res_invalidate((yc_rkey){ RK_DEVICES
 typedef struct { char *dir; char key[96]; } unpair_job;
 static void unpair_work(void *u) {
     unpair_job *j = u;
-    char *rd = yc_printf("%s/remote/requests", j->dir), *path = yc_printf("%s/unpair%llx.req", rd, (unsigned long long)uv_hrtime());
-    char *json = yc_printf("{\"op\":\"unpair\",\"key\":\"%s\"}", j->key);
-    yc_fs_mkdirs(rd, YC_FS_PRIVATE, NULL);
-    yc_fs_write_atomic(path, json, strlen(json), YC_FS_FILE_PRIVATE, NULL);
+    char *rd = yb_printf("%s/remote/requests", j->dir), *path = yb_printf("%s/unpair%llx.req", rd, (unsigned long long)uv_hrtime());
+    char *json = yb_printf("{\"op\":\"unpair\",\"key\":\"%s\"}", j->key);
+    yb_fs_mkdirs(rd, YB_FS_PRIVATE, NULL);
+    yb_fs_write_atomic(path, json, strlen(json), YB_FS_FILE_PRIVATE, NULL);
     free(rd); free(path); free(json);
 }
 static void unpair_after(void *u, bool ran) { (void)ran; unpair_job *j = u; free(j->dir); free(j); }
@@ -141,13 +141,13 @@ void yc_devices_command(int op, const char *key, int scope) {
         yc_clients_device_drop(key);
         if (!strncmp(v->key, "key:", 4)) {   /* paired through libnpf: the helper removes its pairing too (its request file) */
             if (v->scope != YC_SCOPE_VIEW) yc_remote_rotate_key();   /* it may have had the direct key: changed */
-            char *d = yc_data_dir();
+            char *d = yb_data_dir();
             unpair_job *j = calloc(1, sizeof *j);
             if (!j) abort();
             j->dir = d;
-            yc_snprintf(j->key, sizeof j->key, "%s", v->key);
-            yc_task_opts o = { .lane = YC_LANE_IO, .prio = YC_PRIO_VISIBLE, .flags = YC_TASK_KEEP };
-            yc_sched(&o, unpair_work, unpair_after, j);
+            yb_snprintf(j->key, sizeof j->key, "%s", v->key);
+            yb_task_opts o = { .lane = YC_LANE_IO, .prio = YC_PRIO_VISIBLE, .flags = YB_TASK_KEEP };
+            yb_sched(&o, unpair_work, unpair_after, j);
         }
     } else if (op == YC_DEVICE_FORGET) {
         int k = (int)(v - devs);

@@ -30,8 +30,8 @@ static bool under(const char *host, const char *dom) {
 
 void yc_llm_quirks_for(const char *base_url, const char *model, yc_llm_quirks *q) {
     memset(q, 0, sizeof *q);
-    yc_url u;
-    if (!base_url || !yc_url_parse(base_url, &u)) return;
+    yb_url u;
+    if (!base_url || !yb_url_parse(base_url, &u)) return;
     for (size_t i = 0; i < sizeof QUIRKS / sizeof QUIRKS[0]; i++) {
         if (!under(u.host, QUIRKS[i].host)) continue;
         q->max_completion_tokens = QUIRKS[i].max_completion_tokens;

@@ -29,8 +29,8 @@ static void init_once(void) {
     if (done++) return;
     char dir[] = "/tmp/ycode-fuzz-XXXXXX";
     if (!mkdtemp(dir)) abort();
-    CORE.data_dir = yc_strdup(dir);
-    char *path = yc_printf("%s/agents.json", dir);
+    CORE.data_dir = yb_strdup(dir);
+    char *path = yb_printf("%s/agents.json", dir);
     FILE *f = fopen(path, "w");
     fputs(AGENTS, f);
     fclose(f);
@@ -42,8 +42,8 @@ static void init_once(void) {
     if (!yc_store_open(":memory:")) abort();
     yc_agents_load();
     yc_project *p = calloc(1, sizeof *p);
-    p->name = yc_strdup("fuzz");
-    p->path = yc_strdup(dir);   /* not a git repository: checkpoints fail quickly */
+    p->name = yb_strdup("fuzz");
+    p->path = yb_strdup(dir);   /* not a git repository: checkpoints fail quickly */
     p->id = yc_store_add_project(p->name, p->path);
     CORE.projects = p;
 }
@@ -55,8 +55,8 @@ static void command(int kind, yc_thread *t, int seq, const char *s1, const char 
     m->thread = t->id;
     m->project = t->project;
     m->seq = seq;
-    m->s1 = yc_strdup(s1);
-    m->s2 = yc_strdup(s2);
+    m->s1 = yb_strdup(s1);
+    m->s2 = yb_strdup(s2);
     yc_core_handle(m);
     yc_msg_free(m);
 }
@@ -68,7 +68,7 @@ static void prompt(yc_thread *t, const char *text) {
         return;
     }
     yc_item *u = yc_item_new(t, IT_USER);
-    yc_buf_puts(&u->text, text);
+    yb_buf_puts(&u->text, text);
     yc_item_emit(t, u);
     t->text_seq = t->thought_seq = t->plan_seq = -1;
     t->turn++;
@@ -83,12 +83,12 @@ static void answer(yc_thread *t) {
         if (it->kind != IT_PERMISSION || it->resolved) continue;
         yyjson_doc *d = it->input ? yyjson_read(it->input, strlen(it->input), 0) : NULL;
         const char *opt = yc_jstr(yyjson_arr_get_first(yyjson_doc_get_root(d)), "optionId");
-        char *id = yc_strdup(opt ? opt : "allow");
+        char *id = yb_strdup(opt ? opt : "allow");
         if (it->text.len > 3 && !strncmp(it->text.p, "{\"" YC_QUESTIONS_KEY, 4 + 4)) {   /* questions: the form's answer, its first question's */
             yyjson_doc *fd = yyjson_read(it->text.p, it->text.len, 0);
             const char *qid = yc_jstr(yyjson_arr_get_first(yyjson_obj_get(yyjson_doc_get_root(fd), YC_QUESTIONS_KEY)), "id");
             free(id);
-            id = yc_printf("answers:{\"%s\":[\"a\",\"b\"],\"x\":\"y\",\"n\":3}", qid ? qid : "q");
+            id = yb_printf("answers:{\"%s\":[\"a\",\"b\"],\"x\":\"y\",\"n\":3}", qid ? qid : "q");
             yyjson_doc_free(fd);
         }
         yyjson_doc_free(d);
@@ -117,8 +117,8 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     static const char *ids[] = { "fz-acp", "fz-claude", "fz-codex" };
     const char *agent = data[0] >= 0xF0 ? "fz-pi" : ids[data[0] % 3];   /* (pi added after the corpus: its own range) */
     yc_thread *t = yc_thread_alloc(yc_store_add_thread(CORE.projects->id, "New thread", agent), CORE.projects->id);
-    t->agent = yc_strdup(agent);
-    t->title = yc_strdup("New thread");
+    t->agent = yb_strdup(agent);
+    t->title = yb_strdup("New thread");
     t->driver = yc_agent_find(t->agent)->driver;
     t->next = CORE.threads;
     CORE.threads = t;

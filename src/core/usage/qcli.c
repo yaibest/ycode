@@ -91,7 +91,7 @@ static void job_free(qjob *j) {   /* off the running list; freed now, or when it
 
 static void on_deadline(uv_timer_t *t) {   /* no answer in QCLI_SECONDS: ended (its exit frees the job) */
     qjob *j = t->data;
-    finish(j, NULL, "transient", yc_printf("no answer in %.0f s", QCLI_SECONDS));
+    finish(j, NULL, "transient", yb_printf("no answer in %.0f s", QCLI_SECONDS));
     if (j->rpc) yc_rpc_kill(j->rpc);
 }
 
@@ -133,7 +133,7 @@ static void on_message(yc_rpc *r, yyjson_val *msg, void *u) {
             free(text);
         } else {
             const char *e = yc_jstr(resp, "error");
-            finish(j, NULL, "unsupported", yc_strdup(e ? e : "get_usage was refused"));   /* (an older Claude Code) */
+            finish(j, NULL, "unsupported", yb_strdup(e ? e : "get_usage was refused"));   /* (an older Claude Code) */
         }
         yc_rpc_kill(r);
         return;
@@ -143,7 +143,7 @@ static void on_message(yc_rpc *r, yyjson_val *msg, void *u) {
     int64_t n = yyjson_get_sint(id);
     yyjson_val *err = yyjson_obj_get(msg, "error");
     if (n == j->init_id) {
-        if (err) { finish(j, NULL, "transient", yc_strdup(yc_jstr(err, "message") ? yc_jstr(err, "message") : "initialize failed")); yc_rpc_kill(r); return; }
+        if (err) { finish(j, NULL, "transient", yb_strdup(yc_jstr(err, "message") ? yc_jstr(err, "message") : "initialize failed")); yc_rpc_kill(r); return; }
         yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
         yc_rpc_notify(r, "initialized", d, NULL);
         yyjson_mut_doc *d2 = yyjson_mut_doc_new(NULL);
@@ -152,7 +152,7 @@ static void on_message(yc_rpc *r, yyjson_val *msg, void *u) {
         if (err) {   /* an API key's login has no windows ("chatgpt authentication required") */
             const char *m = yc_jstr(err, "message");
             bool api = m && strstr(m, "authentication required");
-            finish(j, NULL, api ? "api" : "transient", yc_strdup(m ? m : "account/rateLimits/read failed"));
+            finish(j, NULL, api ? "api" : "transient", yb_strdup(m ? m : "account/rateLimits/read failed"));
         } else {
             size_t len = 0;
             char *text = yyjson_val_write(yyjson_obj_get(msg, "result"), 0, &len);
@@ -168,7 +168,7 @@ static void on_exit_cb(yc_rpc *r, int64_t status, const char *tail, void *u) {
     qjob *j = u;
     if (!j) return;
     if (!j->answered) {
-        char *text = yc_printf("ended (%lld) before it answered%s%.*s", (long long)status, tail && *tail ? ": " : "", tail ? (int)yc_utf8_cut(tail, strlen(tail), 300) : 0, tail ? tail : "");
+        char *text = yb_printf("ended (%lld) before it answered%s%.*s", (long long)status, tail && *tail ? ": " : "", tail ? (int)yb_utf8_cut(tail, strlen(tail), 300) : 0, tail ? tail : "");
         finish(j, NULL, "transient", text);
     }
     job_free(j);
@@ -179,7 +179,7 @@ static const yc_rpc_handlers HANDLERS = { on_message, on_exit_cb, NULL };
 static bool spawn_rpc(qjob *j, const yc_agent *a) {
     char *err = NULL;
     char **base = yc_agent_argv(a, &err);
-    if (!base) { finish(j, NULL, "unsupported", err ? err : yc_strdup("no command")); return false; }
+    if (!base) { finish(j, NULL, "unsupported", err ? err : yb_strdup("no command")); return false; }
     char *argv[24];
     int n = 0;
     for (int i = 0; base[i] && n < 16; i++) argv[n++] = base[i];
@@ -192,10 +192,10 @@ static bool spawn_rpc(qjob *j, const yc_agent *a) {
     argv[n] = NULL;
     char *extra[] = { "CLAUDE_CODE_ENTRYPOINT=ycode", "YCODE_QUOTA_RUN=1", NULL };   /* (the tests' mocks tell it from a session) */
     char **env = yc_agent_env(a, extra, &err);
-    j->rpc = env ? yc_rpc_spawn(&CORE.loop, argv, yc_home_dir(), env, &HANDLERS, j, &err) : NULL;
-    yc_env_free_list(env);
+    j->rpc = env ? yc_rpc_spawn(&CORE.loop, argv, yb_home_dir(), env, &HANDLERS, j, &err) : NULL;
+    yb_env_free_list(env);
     yc_argv_free(base);
-    if (!j->rpc) { finish(j, NULL, "transient", err ? err : yc_strdup("could not start")); return false; }
+    if (!j->rpc) { finish(j, NULL, "transient", err ? err : yb_strdup("could not start")); return false; }
     free(err);
     uv_timer_init(&CORE.loop, &j->timer);
     j->timer.data = j;
@@ -223,17 +223,17 @@ typedef struct { qjob *j; char **argv; char **env; char *out; int rc; } cmd_job;
 
 static void cmd_work(void *u) {
     cmd_job *c = u;
-    c->rc = yc_run(yc_home_dir(), c->argv, c->env, &c->out, QCLI_OUT_MAX);
+    c->rc = yb_run(yb_home_dir(), c->argv, c->env, &c->out, QCLI_OUT_MAX);
 }
 
 static void cmd_after(void *u, bool ran) {
     cmd_job *c = u;
-    if (!ran) finish(c->j, NULL, "transient", yc_strdup("stopped"));
+    if (!ran) finish(c->j, NULL, "transient", yb_strdup("stopped"));
     else if (c->out && *c->out) take(c->j, c->out, strlen(c->out));
-    else finish(c->j, NULL, "transient", yc_printf("no answer (%d)", c->rc));
+    else finish(c->j, NULL, "transient", yb_printf("no answer (%d)", c->rc));
     job_free(c->j);
     yc_argv_free(c->argv);
-    yc_env_free_list(c->env);
+    yb_env_free_list(c->env);
     free(c->out);
     free(c);
 }
@@ -241,7 +241,7 @@ static void cmd_after(void *u, bool ran) {
 static bool run_cmd(qjob *j, const yc_agent *a) {
     char *err = NULL;
     char **base = yc_agent_argv(a, &err);
-    if (!base) { finish(j, NULL, "unsupported", err ? err : yc_strdup("no command")); return false; }
+    if (!base) { finish(j, NULL, "unsupported", err ? err : yb_strdup("no command")); return false; }
     int n = 0;
     while (base[n]) n++;
     if (n > 1 && !strcmp(base[n - 1], "acp")) { free(base[n - 1]); base[--n] = NULL; }   /* its ACP server's argument: not for this */
@@ -253,17 +253,17 @@ static bool run_cmd(qjob *j, const yc_agent *a) {
     char **argv = calloc((size_t)(n + m + 1), sizeof *argv);
     if (!argv) abort();
     for (int i = 0; i < n; i++) argv[i] = base[i];
-    for (int i = 0; i < m; i++) argv[n + i] = yc_strdup(more[i]);
+    for (int i = 0; i < m; i++) argv[n + i] = yb_strdup(more[i]);
     free(base);   /* (its strings moved to argv) */
     cmd_job *c = calloc(1, sizeof *c);
     if (!c) abort();
     c->j = j;
     c->argv = argv;
-    c->env = yc_agent_env(a, NULL, &err);   /* (yc_run adds it over the login shell's: the same names) */
+    c->env = yc_agent_env(a, NULL, &err);   /* (yb_run adds it over the login shell's: the same names) */
     free(err);
     char key[160];
-    yc_snprintf(key, sizeof key, "qcli:%s", j->agent);
-    yc_sched(&(yc_task_opts){ .lane = YC_LANE_NET, .prio = YC_PRIO_BACKGROUND, .key = key, .seconds = QCLI_SECONDS + 5 }, cmd_work, cmd_after, c);
+    yb_snprintf(key, sizeof key, "qcli:%s", j->agent);
+    yb_sched(&(yb_task_opts){ .lane = YC_LANE_NET, .prio = YC_PRIO_BACKGROUND, .key = key, .seconds = QCLI_SECONDS + 5 }, cmd_work, cmd_after, c);
     return true;
 }
 
@@ -272,7 +272,7 @@ bool yc_qcli_ask(const yc_agent *a, yc_qcli_done done) {
     if (cli == YC_QCLI_NONE || stopping || nrunning >= QCLI_RUNNING) return false;
     qjob *j = calloc(1, sizeof *j);
     if (!j) abort();
-    j->agent = yc_strdup(a->id);
+    j->agent = yb_strdup(a->id);
     j->cli = cli;
     j->done = done;
     j->next = running;

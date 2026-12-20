@@ -63,7 +63,7 @@ static void on_connect(uv_connect_t *c, int status) {
 int yc_askpass_main(const char *endpoint, const char *question) {
     A.rc = 1;   /* cancelled unless answered */
     size_t n = question ? strlen(question) : 0;
-    if (n > ASK_MAX) n = yc_utf8_cut(question, n, ASK_MAX);
+    if (n > ASK_MAX) n = yb_utf8_cut(question, n, ASK_MAX);
     A.out[0] = (char)(n & 0xff); A.out[1] = (char)((n >> 8) & 0xff); A.out[2] = 0; A.out[3] = 0;
     if (n) memcpy(A.out + 4, question, n);
     uv_loop_t *loop = uv_default_loop();

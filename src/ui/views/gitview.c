@@ -56,7 +56,7 @@ static void set_skip(const char *path, bool skip) {
         }
     if (!skip) return;
     M.commit_skip = realloc(M.commit_skip, sizeof *M.commit_skip * (size_t)(M.ncommit_skip + 1));
-    M.commit_skip[M.ncommit_skip++] = yc_strdup(path);
+    M.commit_skip[M.ncommit_skip++] = yb_strdup(path);
 }
 
 static bool untracked(const ui_diff_file *f) { return f->status == '?'; }
@@ -89,7 +89,7 @@ static void untick_new_untracked(void) {
         int at = -1;
         for (int k = 0; k < nseen_untracked && at < 0; k++) if (seen_untracked[k] && !strcmp(seen_untracked[k], f->path)) at = k;
         if (at >= 0) { now[nnow++] = seen_untracked[at]; seen_untracked[at] = NULL; }   /* (moved over) */
-        else { now[nnow++] = yc_strdup(f->path); set_skip(f->path, true); }
+        else { now[nnow++] = yb_strdup(f->path); set_skip(f->path, true); }
     }
     for (int k = 0; k < nseen_untracked; k++) free(seen_untracked[k]);   /* gone from the list */
     free(seen_untracked);
@@ -192,8 +192,8 @@ static void group_rows(cui_ctx *ui, int64_t root, int group, const char *title, 
     int slot = group + 1;
     cui_vec2 mouse = cui_mouse_pos(ui);
     char gid[16], count[16];
-    yc_snprintf(gid, sizeof gid, "grp-%d", group);
-    yc_snprintf(count, sizeof count, "%d", total);
+    yb_snprintf(gid, sizeof gid, "grp-%d", group);
+    yb_snprintf(count, sizeof count, "%d", total);
     float fold;
     int hit = kit_group(ui, gid, !group_closed[slot], &fold, .title = title, .count = count,
                         .box = group < 0 ? KIT_NO_BOX : ticked == total ? 1 : ticked ? 0 : -1, .chevron_x = nested ? 37 : 22, .box_x = nested ? BOX_X + 16 : BOX_X);
@@ -208,13 +208,13 @@ static void group_rows(cui_ctx *ui, int64_t root, int group, const char *title, 
         change_paint r;
         memset(&r, 0, sizeof r);
         const char *sl = strrchr(f->path, '/');
-        yc_snprintf(r.name, sizeof r.name, "%s", sl ? sl + 1 : f->path);
-        if (sl) yc_snprintf(r.dir, sizeof r.dir, "%.*s", (int)(sl - f->path), f->path);
+        yb_snprintf(r.name, sizeof r.name, "%s", sl ? sl + 1 : f->path);
+        if (sl) yb_snprintf(r.dir, sizeof r.dir, "%.*s", (int)(sl - f->path), f->path);
         r.status = f->status;
         r.state = group < 0 ? 2 : skipped(f->path) ? -1 : 1;
         r.selected = i == M.diff_selected && diff_shown;
         char id[24];
-        yc_snprintf(id, sizeof id, "chg-%d", i);
+        yb_snprintf(id, sizeof id, "chg-%d", i);
         r.hovered = kit_hovering(ui, id);
         cui_rect lr = cui_get_rect(ui, cui_make_id(ui, id));
         if (r.hovered) r.on_action = over(action_rect(lr, 1), mouse) ? 1 : group >= 0 && over(action_rect(lr, 2), mouse) ? 2 : 0;
@@ -276,10 +276,10 @@ static bool cbutton(cui_ctx *ui, const char *id, const char *label, bool primary
 static char *ticked_paths(void) {
     int total = 0, ticked = group_ticked(-1, &total);
     if (ticked >= total) return NULL;
-    yc_buf b = { 0 };
+    yb_buf b = { 0 };
     for (int i = 0; i < M.ndiff; i++)
-        if (!skipped(M.diff_files[i].path)) { yc_buf_append(&b, M.diff_files[i].path, strlen(M.diff_files[i].path)); yc_buf_append(&b, "\n", 1); }
-    return yc_buf_take(&b);
+        if (!skipped(M.diff_files[i].path)) { yb_buf_append(&b, M.diff_files[i].path, strlen(M.diff_files[i].path)); yb_buf_append(&b, "\n", 1); }
+    return yb_buf_take(&b);
 }
 
 /* a commit message for the ticked files, written by an installed agent (core/git/jobs.c) */
@@ -298,15 +298,15 @@ static void commit(int64_t root, bool push) {
     int total = 0, ticked = group_ticked(-1, &total);
     char *paths = NULL;
     if (ticked < total) {
-        yc_buf b = { 0 };
+        yb_buf b = { 0 };
         for (int i = 0; i < M.ndiff; i++)
-            if (!skipped(M.diff_files[i].path)) { yc_buf_append(&b, M.diff_files[i].path, strlen(M.diff_files[i].path)); yc_buf_append(&b, "\n", 1); }
-        paths = yc_buf_take(&b);
+            if (!skipped(M.diff_files[i].path)) { yb_buf_append(&b, M.diff_files[i].path, strlen(M.diff_files[i].path)); yb_buf_append(&b, "\n", 1); }
+        paths = yb_buf_take(&b);
     }
     M.git_busy = true;
     yc_msg *m = yc_msg_new(CMD_GIT_COMMIT);
     m->thread = root;   /* the folder's commit (msg.h) */
-    m->s1 = M.commit_msg[0] ? yc_strdup(M.commit_msg) : NULL;
+    m->s1 = M.commit_msg[0] ? yb_strdup(M.commit_msg) : NULL;
     m->s2 = paths;
     m->i1 = (M.commit_amend ? GIT_COMMIT_AMEND : 0) | (push ? GIT_COMMIT_PUSH : 0);
     yc_core_send(m);
@@ -333,7 +333,7 @@ static void commit_card(cui_ctx *ui, int64_t root) {
             bool submit = commit_focused && can && ui_key(ui, UI_K_COMMIT);
             cui_row(ui, .width = CUI_FILL, .gap = 6, .align = CUI_ALIGN_CENTER) {
                 char label[64];
-                if (M.commit_amend && !ticked) yc_snprintf(label, sizeof label, "%s", TR(git_amend_button));
+                if (M.commit_amend && !ticked) yb_snprintf(label, sizeof label, "%s", TR(git_amend_button));
                 else TRF(label, sizeof label, git_commit_files, TN("n", ticked));
                 if (cbutton(ui, "commit", label, true, can) || submit) commit(root, false);
                 if (cbutton(ui, "commit-push", TR(git_commit_push), false, can)) commit(root, true);
@@ -350,16 +350,16 @@ static void commit_card(cui_ctx *ui, int64_t root) {
             if (M.git_fail && M.git_fail_root == root) {   /* the commit failed (a hook, a conflict): what git said, and the agent to fix it */
                 cui_column(ui, .width = CUI_FILL, .gap = 4, .pad = 6, .radius = 6, .bg = kit_c(kit_alpha(p->error, 0.08f))) {
                     char head[400];
-                    yc_snprintf(head, sizeof head, "%.390s", M.git_fail);
+                    yb_snprintf(head, sizeof head, "%.390s", M.git_fail);
                     kit_text(ui, head, .small = true, .tone = KIT_TONE_ERROR, .fill = true);
                     cui_row(ui, .width = CUI_FILL, .gap = 8, .justify = CUI_JUSTIFY_END) {
-                        if (kit_link(ui, "fail-dismiss", TR(git_dismiss))) yc_replace(&M.git_fail, NULL);
+                        if (kit_link(ui, "fail-dismiss", TR(git_dismiss))) yb_replace(&M.git_fail, NULL);
                         ui_thread *to = ui_thread_on_root(root);
                         if (to && kit_button(ui, "fail-fix", TR(git_fix_with_agent), KIT_BUTTON_TINTED, true)) {
-                            char *msg = yc_printf("%s\n\n```\n%s\n```", TR(git_fix_prompt), M.git_fail);
+                            char *msg = yb_printf("%s\n\n```\n%s\n```", TR(git_fix_prompt), M.git_fail);
                             ui_cmd(CMD_PROMPT, 0, to->id, msg, NULL, 0, 0);
                             free(msg);
-                            yc_replace(&M.git_fail, NULL);
+                            yb_replace(&M.git_fail, NULL);
                             ui_select_thread(to->id);
                         }
                     }
@@ -390,7 +390,7 @@ void ui_git_tools(cui_ctx *ui, int64_t root) {
 
 /* self test: a file's box, a commit with the message, a discard as the dialog would */
 void ui_git_test_skip(const char *path, bool skip) { set_skip(path, skip); }
-void ui_git_test_commit(int64_t root, const char *message) { yc_snprintf(M.commit_msg, sizeof M.commit_msg, "%s", message); commit(root, false); }
+void ui_git_test_commit(int64_t root, const char *message) { yb_snprintf(M.commit_msg, sizeof M.commit_msg, "%s", message); commit(root, false); }
 
 /* ---- the other repositories in the folder, and the worktrees (RK_REPOS) ---- */
 
@@ -447,7 +447,7 @@ static void parse_repos(int64_t root) {
     nothers = ntrees = trees_more = 0;
     if (!res->blob) return;
     const char *split = strstr(res->blob, "--\n");
-    char *text = split ? yc_strndup(res->blob, (size_t)(split - res->blob)) : yc_strdup(res->blob);
+    char *text = split ? yb_strndup(res->blob, (size_t)(split - res->blob)) : yb_strdup(res->blob);
     for (char *line = text; line && *line;) {
         char *nl = strchr(line, '\n');
         if (nl) *nl = 0;
@@ -456,18 +456,18 @@ static void parse_repos(int64_t root) {
         if (n == 4 && f[0][0] == 'R' && nothers < MAX_OTHER) {
             other_repo *r = &others[nothers++];
             memset(r, 0, sizeof *r);
-            yc_snprintf(r->rel, sizeof r->rel, "%s", f[1]);
-            yc_snprintf(r->branch, sizeof r->branch, "%s", f[2]);
+            yb_snprintf(r->rel, sizeof r->rel, "%s", f[1]);
+            yb_snprintf(r->branch, sizeof r->branch, "%s", f[2]);
             r->changes = atoi(f[3]);
         } else if (n == 3 && f[0][0] == 'F' && nothers && others[nothers - 1].nfiles < MAX_OTHER_FILES) {
             other_repo *r = &others[nothers - 1];
             r->files[r->nfiles].letter = f[1][0];
-            yc_snprintf(r->files[r->nfiles++].path, sizeof r->files[0].path, "%s", f[2]);
+            yb_snprintf(r->files[r->nfiles++].path, sizeof r->files[0].path, "%s", f[2]);
         }
         line = nl ? nl + 1 : NULL;
     }
     free(text);
-    text = yc_strdup(split ? split + 3 : "");
+    text = yb_strdup(split ? split + 3 : "");
     for (char *line = text; line && *line;) {
         char *nl = strchr(line, '\n');
         if (nl) *nl = 0;
@@ -478,9 +478,9 @@ static void parse_repos(int64_t root) {
             worktree *w = &trees[ntrees++];
             w->main = ntrees == 1;
             w->ours = nf >= 9 && atoi(f[8]) != 0;
-            yc_snprintf(w->path, sizeof w->path, "%s", f[1]);
-            yc_snprintf(w->name, sizeof w->name, "%s", f[2]);
-            yc_snprintf(w->branch, sizeof w->branch, "%s", f[3]);
+            yb_snprintf(w->path, sizeof w->path, "%s", f[1]);
+            yb_snprintf(w->name, sizeof w->name, "%s", f[2]);
+            yb_snprintf(w->branch, sizeof w->branch, "%s", f[3]);
             w->current = atoi(f[4]) != 0;
             w->ahead = atoi(f[5]);
             w->changes = atoi(f[6]);
@@ -520,7 +520,7 @@ static void paint_repo(cui_ctx *ui, cui_rect r, void *user) {
 static int repo_row(cui_ctx *ui, const char *id, const repo_paint *in, bool open, float *fold) {
     repo_paint g = *in;
     char fid[64];
-    yc_snprintf(fid, sizeof fid, "%s-fold", id);
+    yb_snprintf(fid, sizeof fid, "%s-fold", id);
     g.turn = kit_fold_progress(ui, fid, open);
     *fold = g.turn;
     g.hovered = kit_hovering(ui, id);
@@ -574,12 +574,12 @@ static void other_repos(cui_ctx *ui, int64_t root) {
         if (!r->changes) { unchanged++; continue; }
         repo_paint g;
         memset(&g, 0, sizeof g);
-        yc_snprintf(g.name, sizeof g.name, "%s", r->rel);
-        yc_snprintf(g.branch, sizeof g.branch, "%s", r->branch);
-        yc_snprintf(g.count, sizeof g.count, "%d", r->changes);
+        yb_snprintf(g.name, sizeof g.name, "%s", r->rel);
+        yb_snprintf(g.branch, sizeof g.branch, "%s", r->branch);
+        yb_snprintf(g.count, sizeof g.count, "%d", r->changes);
         g.box = KIT_NO_BOX;
         char id[24];
-        yc_snprintf(id, sizeof id, "repo-%d", i);
+        yb_snprintf(id, sizeof id, "repo-%d", i);
         float fold;
         if (repo_row(ui, id, &g, !repo_closed[i + 1], &fold) == KIT_HIT_ROW) repo_closed[i + 1] = !repo_closed[i + 1];
         if (!kit_fold_begin(ui, fold, !repo_closed[i + 1], (float)r->nfiles * KIT_TREE_ROW)) continue;
@@ -587,15 +587,15 @@ static void other_repos(cui_ctx *ui, int64_t root) {
             other_file_paint fp;
             memset(&fp, 0, sizeof fp);
             const char *sl = strrchr(r->files[k].path, '/');
-            yc_snprintf(fp.name, sizeof fp.name, "%s", sl ? sl + 1 : r->files[k].path);
-            if (sl) yc_snprintf(fp.dir, sizeof fp.dir, "%.*s", (int)(sl - r->files[k].path), r->files[k].path);
+            yb_snprintf(fp.name, sizeof fp.name, "%s", sl ? sl + 1 : r->files[k].path);
+            if (sl) yb_snprintf(fp.dir, sizeof fp.dir, "%.*s", (int)(sl - r->files[k].path), r->files[k].path);
             fp.letter = r->files[k].letter;
             char fid[32];
-            yc_snprintf(fid, sizeof fid, "repo-%d-%d", i, k);
+            yb_snprintf(fid, sizeof fid, "repo-%d-%d", i, k);
             fp.hovered = kit_hovering(ui, fid);
             if (kit_painted(ui, fid, CUI_FILL, CUI_PX(KIT_TREE_ROW), paint_other_file, &fp, sizeof fp).clicked && fp.letter != 'D') {
                 char rel[600];
-                yc_snprintf(rel, sizeof rel, "%s/%s", r->rel, r->files[k].path);
+                yb_snprintf(rel, sizeof rel, "%s/%s", r->rel, r->files[k].path);
                 ui_tab_open_file(root, rel, false);
             }
         }
@@ -603,7 +603,7 @@ static void other_repos(cui_ctx *ui, int64_t root) {
     }
     if (!unchanged) return;
     char count[16];
-    yc_snprintf(count, sizeof count, "%d", unchanged);
+    yb_snprintf(count, sizeof count, "%d", unchanged);
     float fold;
     if (kit_group(ui, "repos-clean", !repo_closed[MAX_OTHER + 1], &fold, .title = TR(git_clean_repos), .count = count, .box = KIT_NO_BOX) == KIT_HIT_ROW)
         repo_closed[MAX_OTHER + 1] = !repo_closed[MAX_OTHER + 1];
@@ -612,11 +612,11 @@ static void other_repos(cui_ctx *ui, int64_t root) {
         if (others[i].changes) continue;
         repo_paint g;
         memset(&g, 0, sizeof g);
-        yc_snprintf(g.name, sizeof g.name, "%s", others[i].rel);
-        yc_snprintf(g.branch, sizeof g.branch, "%s", others[i].branch);
+        yb_snprintf(g.name, sizeof g.name, "%s", others[i].rel);
+        yb_snprintf(g.branch, sizeof g.branch, "%s", others[i].branch);
         g.box = KIT_NO_BOX;
         char id[24];
-        yc_snprintf(id, sizeof id, "clean-%d", i);
+        yb_snprintf(id, sizeof id, "clean-%d", i);
         g.hovered = kit_hovering(ui, id);
         kit_painted(ui, id, CUI_FILL, CUI_PX(KIT_TREE_ROW), paint_clean_repo, &g, sizeof g);
     }
@@ -713,7 +713,7 @@ static void worktrees(cui_ctx *ui) {
     if (ntrees < 2) return;   /* only the folder itself: nothing to tell */
     kit_separator(ui);
     char count[16];
-    yc_snprintf(count, sizeof count, "%d", ntrees);
+    yb_snprintf(count, sizeof count, "%d", ntrees);
     float fold;
     if (kit_group(ui, "worktrees", !trees_closed, &fold, .title = TR(git_worktrees), .count = count, .box = KIT_NO_BOX) == KIT_HIT_ROW) trees_closed = !trees_closed;
     if (!kit_fold_begin(ui, fold, !trees_closed, (float)(ntrees + (trees_more > 0)) * KIT_TREE_ROW)) return;
@@ -721,15 +721,15 @@ static void worktrees(cui_ctx *ui) {
         const worktree *w = &trees[i];
         tree_paint tp;
         memset(&tp, 0, sizeof tp);
-        yc_snprintf(tp.name, sizeof tp.name, "%s", w->main ? TR(git_main_worktree) : w->name);   /* (seen from inside a worktree, that one is current) */
-        yc_snprintf(tp.branch, sizeof tp.branch, "%s", w->branch);
+        yb_snprintf(tp.name, sizeof tp.name, "%s", w->main ? TR(git_main_worktree) : w->name);   /* (seen from inside a worktree, that one is current) */
+        yb_snprintf(tp.branch, sizeof tp.branch, "%s", w->branch);
         tp.current = w->current;
         tp.external = !w->main && !w->ours;
-        if (w->changes > 0 || (w->current && w->changes >= 0)) yc_snprintf(tp.right, sizeof tp.right, "%d", w->changes);
-        else if (w->ahead == 0 && w->changes == 0) yc_snprintf(tp.right, sizeof tp.right, "%s", TR(git_merged));
+        if (w->changes > 0 || (w->current && w->changes >= 0)) yb_snprintf(tp.right, sizeof tp.right, "%d", w->changes);
+        else if (w->ahead == 0 && w->changes == 0) yb_snprintf(tp.right, sizeof tp.right, "%s", TR(git_merged));
         else if (w->ahead > 0) TRF(tp.right, sizeof tp.right, git_ahead, TN("n", w->ahead));
         char id[24];
-        yc_snprintf(id, sizeof id, "tree-%d", i);
+        yb_snprintf(id, sizeof id, "tree-%d", i);
         cui_vec2 m = cui_mouse_pos(ui);   /* hovered: its canvas, or last frame's place (the "Open" button over it takes the hover) */
         bool on_btn = tree_hot.row == i && m.x >= tree_hot.r.x && m.x < tree_hot.r.x + tree_hot.r.w && m.y >= tree_hot.r.y && m.y < tree_hot.r.y + tree_hot.r.h;
         tp.hovered = kit_hovering(ui, id) || on_btn || tree_test_open == i || tree_test_hover == i;
@@ -781,8 +781,8 @@ void ui_git_view(cui_ctx *ui) {
     memset(&cp, 0, sizeof cp);
     const char *folder = model_root_path(root), *branch = model_root_branch(root);
     const char *base = folder ? strrchr(folder, '/') : NULL;
-    yc_snprintf(cp.folder, sizeof cp.folder, "%s", base ? base + 1 : folder ? folder : "");
-    yc_snprintf(cp.branch, sizeof cp.branch, "%s", branch ? branch : "");
+    yb_snprintf(cp.folder, sizeof cp.folder, "%s", base ? base + 1 : folder ? folder : "");
+    yb_snprintf(cp.branch, sizeof cp.branch, "%s", branch ? branch : "");
     kit_painted(ui, "git-context", CUI_FILL, CUI_PX(KIT_TREE_ROW + 4), paint_context, &cp, sizeof cp);
     if (M.diff_error) {
         cui_box(ui, .pad = 12, .width = CUI_FILL) {
@@ -813,8 +813,8 @@ void ui_git_view(cui_ctx *ui) {
             int total = 0, ticked = group_ticked(-1, &total);
             repo_paint g;
             memset(&g, 0, sizeof g);
-            yc_snprintf(g.name, sizeof g.name, "%s", cp.folder);
-            yc_snprintf(g.count, sizeof g.count, "%d", total);
+            yb_snprintf(g.name, sizeof g.name, "%s", cp.folder);
+            yb_snprintf(g.count, sizeof g.count, "%d", total);
             g.current = true;
             g.box = !total ? KIT_NO_BOX : ticked == total ? 1 : ticked ? 0 : -1;
             const kit_palette *p = kit_pal();
@@ -867,14 +867,14 @@ static size_t line_at(const line_index *li, int line) { return line < 0 ? 0 : li
 static char *swap_lines(const char *base, int start, int count, const char *src, int from, int many) {
     line_index b = index_lines(base), s = index_lines(src);
     size_t b0 = line_at(&b, start), b1 = line_at(&b, start + count), s0 = line_at(&s, from), s1 = line_at(&s, from + many);
-    yc_buf out = { 0 };
-    yc_buf_append(&out, base, b0);
-    yc_buf_append(&out, src + s0, s1 - s0);
-    if (s1 > s0 && src[s1 - 1] != '\n' && base[b1] != 0) yc_buf_append(&out, "\n", 1);   /* src's last line, now inside */
-    yc_buf_append(&out, base + b1, strlen(base + b1));
+    yb_buf out = { 0 };
+    yb_buf_append(&out, base, b0);
+    yb_buf_append(&out, src + s0, s1 - s0);
+    if (s1 > s0 && src[s1 - 1] != '\n' && base[b1] != 0) yb_buf_append(&out, "\n", 1);   /* src's last line, now inside */
+    yb_buf_append(&out, base + b1, strlen(base + b1));
     free(b.at);
     free(s.at);
-    return yc_buf_take(&out);
+    return yb_buf_take(&out);
 }
 
 /* the staging area's text for the file with hunk h staged (its working tree lines) or unstaged (HEAD's) */
@@ -975,9 +975,9 @@ static void review_bar(cui_ctx *ui, ui_thread *t) {
         TRF(s, sizeof s, git_review_summary, TN("turn", t->review.turn), TN("files", t->review.files));
         kit_text(ui, s, .small = true, .nowrap = true);
         char n[32];
-        yc_snprintf(n, sizeof n, "+%d", t->review.added);
+        yb_snprintf(n, sizeof n, "+%d", t->review.added);
         kit_text(ui, n, .small = true, .mono = true, .tone = KIT_TONE_ADDED, .nowrap = true);
-        yc_snprintf(n, sizeof n, "\xe2\x88\x92%d", t->review.removed);
+        yb_snprintf(n, sizeof n, "\xe2\x88\x92%d", t->review.removed);
         kit_text(ui, n, .small = true, .mono = true, .tone = KIT_TONE_DELETED, .nowrap = true);
         cui_box(ui, .width = CUI_FILL) {}
         if (t->review.problems > 0) {   /* lint step 3: what the turn broke, and the agent asked to fix it (into the composer) */
@@ -1088,7 +1088,7 @@ void ui_diff_tab(cui_ctx *ui) {
         if (staging) cui_gap(ui, 6);
         char n[32];   /* the change n of N (the counts of lines are in the view's header, over each side) */
         if (last.changes) {
-            yc_snprintf(n, sizeof n, "%d/%d", last.current >= 0 ? last.current + 1 : 1, last.changes);
+            yb_snprintf(n, sizeof n, "%d/%d", last.current >= 0 ? last.current + 1 : 1, last.changes);
             kit_text(ui, n, .small = true, .tone = KIT_TONE_DIM, .nowrap = true);
             cui_gap(ui, 6);
         }

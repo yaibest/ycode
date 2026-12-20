@@ -38,7 +38,7 @@ static bool field(const char *t, size_t ls, size_t le, const char *key, const ch
     return true;
 }
 
-bool yc_changelog_parse(const char *text, size_t len, yc_changelog_entry *out) {
+bool yb_changelog_parse(const char *text, size_t len, yb_changelog_entry *out) {
     memset(out, 0, sizeof *out);
     if (!text) return false;
     size_t at = 0, ls, le;
@@ -80,31 +80,31 @@ bool yc_changelog_parse(const char *text, size_t len, yc_changelog_entry *out) {
 }
 
 /* current's MAJOR.MINOR.PATCH: a preview shows its release's file */
-static bool release_of(const char *current, yc_version *v) {
-    if (!current || !yc_version_parse(current, strlen(current), v)) return false;
+static bool release_of(const char *current, yb_version *v) {
+    if (!current || !yb_version_parse(current, strlen(current), v)) return false;
     v->pre = NULL;
     v->npre = 0;
     return true;
 }
 
-int yc_changelog_pick(const yc_changelog_file *files, int n, const char *current, const char *lang, int *out, int max) {
-    if (max > YC_CHANGELOG_SHOW) max = YC_CHANGELOG_SHOW;
-    yc_version cur;
+int yb_changelog_pick(const yb_changelog_file *files, int n, const char *current, const char *lang, int *out, int max) {
+    if (max > YB_CHANGELOG_SHOW) max = YB_CHANGELOG_SHOW;
+    yb_version cur;
     if (!files || n <= 0 || max <= 0 || !release_of(current, &cur)) return 0;
     int got = 0;
     for (int i = 0; i < n; i++) {
-        const yc_changelog_file *f = &files[i];
-        yc_version v;
-        if (!f->version || !f->lang || !yc_version_parse(f->version, strlen(f->version), &v) || yc_version_cmp(&v, &cur) > 0) continue;
+        const yb_changelog_file *f = &files[i];
+        yb_version v;
+        if (!f->version || !f->lang || !yb_version_parse(f->version, strlen(f->version), &v) || yb_version_cmp(&v, &cur) > 0) continue;
         bool mine = lang && !strcmp(f->lang, lang), en = !strcmp(f->lang, "en");
         if (!mine && !en) continue;
         /* the version already taken: lang's file replaces an "en" one */
         int same = -1;
-        for (int k = 0; k < got; k++) if (yc_version_cmp_text(files[out[k]].version, f->version) == 0) { same = k; break; }
+        for (int k = 0; k < got; k++) if (yb_version_cmp_text(files[out[k]].version, f->version) == 0) { same = k; break; }
         if (same >= 0) { if (mine && strcmp(files[out[same]].lang, lang)) out[same] = i; continue; }
         /* in order, newest first; past max the oldest drops */
         int at = got;
-        while (at > 0 && yc_version_cmp_text(files[out[at - 1]].version, f->version) < 0) at--;
+        while (at > 0 && yb_version_cmp_text(files[out[at - 1]].version, f->version) < 0) at--;
         if (at >= max) continue;
         int last = got < max ? got : max - 1;
         for (int k = last; k > at; k--) out[k] = out[k - 1];
@@ -114,7 +114,7 @@ int yc_changelog_pick(const yc_changelog_file *files, int n, const char *current
     return got;
 }
 
-int yc_changelog_is_update(const char *seen, const char *current) {
+int yb_changelog_is_update(const char *seen, const char *current) {
     if (!seen || !seen[0] || !current) return 0;
-    return yc_version_cmp_text(current, seen) > 0;
+    return yb_version_cmp_text(current, seen) > 0;
 }

@@ -13,14 +13,14 @@
 #define DIAGRAMS 32   /* scenes kept (compact: their items, points and text) */
 #define MIN_SCALE 0.6f
 
-typedef struct { uint64_t key; yc_ditem *item; int n; float *pt; char *text; float w, h; int boxes; unsigned long used; bool failed; } dgm;
+typedef struct { uint64_t key; yb_ditem *item; int n; float *pt; char *text; float w, h; int boxes; unsigned long used; bool failed; } dgm;
 static dgm D_[DIAGRAMS];
 static unsigned long frame_no;
 
 /* ---- text: sizes by role, wrapped the same when measured and drawn ---- */
 
-static float role_size(int role) { return role == YC_DT_TITLE ? KIT_FONT + 2 : role == YC_DT_SMALL ? KIT_FONT_SMALL : KIT_FONT; }
-static cui_font role_font(int role) { return role == YC_DT_BOLD || role == YC_DT_TITLE ? CUI_FONT_MEDIUM : CUI_FONT_BODY; }
+static float role_size(int role) { return role == YB_DT_TITLE ? KIT_FONT + 2 : role == YB_DT_SMALL ? KIT_FONT_SMALL : KIT_FONT; }
+static cui_font role_font(int role) { return role == YB_DT_BOLD || role == YB_DT_TITLE ? CUI_FONT_MEDIUM : CUI_FONT_BODY; }
 static float role_lh(int role) { return roundf(role_size(role) * 1.35f); }
 
 typedef void (*line_fn)(void *u, const char *s, int n, float w);
@@ -82,10 +82,10 @@ static const dgm *scene_for(cui_ctx *ui, const char *code, int len) {
     }
     if (!slot) return NULL;   /* all drawn this frame: this one waits */
     drop(slot);
-    static yc_dscene work;   /* large: built here, kept compact (UI thread) */
+    static yb_dscene work;   /* large: built here, kept compact (UI thread) */
     slot->key = key;
     slot->used = frame_no;
-    if (!yc_mermaid_build(code, (size_t)len, measure, ui, &work)) { slot->failed = true; return NULL; }
+    if (!yb_mermaid_build(code, (size_t)len, measure, ui, &work)) { slot->failed = true; return NULL; }
     slot->item = malloc(sizeof *slot->item * (size_t)work.n);
     slot->pt = malloc(sizeof(float) * 2 * (size_t)(work.npt ? work.npt : 1));
     slot->text = malloc(work.ntext ? work.ntext : 1);
@@ -94,7 +94,7 @@ static const dgm *scene_for(cui_ctx *ui, const char *code, int len) {
     memcpy(slot->pt, work.pt, sizeof(float) * 2 * (size_t)work.npt);
     memcpy(slot->text, work.text, work.ntext);
     slot->n = work.n; slot->w = work.width; slot->h = work.height;
-    for (int i = 0; i < work.n; i++) slot->boxes += work.item[i].kind == YC_DI_BOX;
+    for (int i = 0; i < work.n; i++) slot->boxes += work.item[i].kind == YB_DI_BOX;
     return slot;
 }
 
@@ -102,42 +102,42 @@ static const dgm *scene_for(cui_ctx *ui, const char *code, int len) {
 
 static cui_color fill_of(const kit_palette *p, int c) {
     switch (c) {
-    case YC_DC_NONE: return (cui_color){ 0, 0, 0, 0 };
-    case YC_DC_NODE: return kit_c(kit_alpha(p->accent_fill, 0.12f));
-    case YC_DC_CLUSTER: return kit_c(kit_alpha(p->text, 0.04f));
-    case YC_DC_NOTE: return kit_c(kit_alpha(p->warning, 0.20f));
-    case YC_DC_ACCENT: return kit_c(p->accent_fill);
-    case YC_DC_MUTED: return kit_c(kit_alpha(p->text_dim, 0.22f));
-    case YC_DC_CRIT: return kit_c(kit_alpha(p->error, 0.75f));
-    case YC_DC_DONE: return kit_c(kit_alpha(p->text_dim, 0.45f));
-    case YC_DC_ACTIVE: return kit_c(kit_alpha(p->accent_fill, 0.45f));
-    case YC_DC_BG: return kit_c(p->editor_bg);
-    case YC_DC_GRID: return kit_c(kit_alpha(p->text, 0.08f));
-    case YC_DC_LINE: return kit_c(p->text_muted);
-    case YC_DC_TEXT: return kit_c(p->text);
-    case YC_DC_TEXT_MUTED: return kit_c(p->text_muted);
-    case YC_DC_ON_ACCENT: return kit_c(p->text_on_accent);
+    case YB_DC_NONE: return (cui_color){ 0, 0, 0, 0 };
+    case YB_DC_NODE: return kit_c(kit_alpha(p->accent_fill, 0.12f));
+    case YB_DC_CLUSTER: return kit_c(kit_alpha(p->text, 0.04f));
+    case YB_DC_NOTE: return kit_c(kit_alpha(p->warning, 0.20f));
+    case YB_DC_ACCENT: return kit_c(p->accent_fill);
+    case YB_DC_MUTED: return kit_c(kit_alpha(p->text_dim, 0.22f));
+    case YB_DC_CRIT: return kit_c(kit_alpha(p->error, 0.75f));
+    case YB_DC_DONE: return kit_c(kit_alpha(p->text_dim, 0.45f));
+    case YB_DC_ACTIVE: return kit_c(kit_alpha(p->accent_fill, 0.45f));
+    case YB_DC_BG: return kit_c(p->editor_bg);
+    case YB_DC_GRID: return kit_c(kit_alpha(p->text, 0.08f));
+    case YB_DC_LINE: return kit_c(p->text_muted);
+    case YB_DC_TEXT: return kit_c(p->text);
+    case YB_DC_TEXT_MUTED: return kit_c(p->text_muted);
+    case YB_DC_ON_ACCENT: return kit_c(p->text_on_accent);
     default:
-        if (c >= YC_DC_SOLID) return kit_c(p->badges[(c - YC_DC_SOLID) % KIT_BADGE_COLORS].bg);
-        return kit_c(kit_alpha(p->badges[(c - YC_DC_PAL) % KIT_BADGE_COLORS].bg, 0.20f));
+        if (c >= YB_DC_SOLID) return kit_c(p->badges[(c - YB_DC_SOLID) % KIT_BADGE_COLORS].bg);
+        return kit_c(kit_alpha(p->badges[(c - YB_DC_PAL) % KIT_BADGE_COLORS].bg, 0.20f));
     }
 }
 
 static cui_color stroke_of(const kit_palette *p, int c) {
     switch (c) {
-    case YC_DC_NONE: return (cui_color){ 0, 0, 0, 0 };
-    case YC_DC_ACCENT: return kit_c(p->accent);
-    case YC_DC_LINE: return kit_c(p->text_muted);
-    case YC_DC_GRID: return kit_c(kit_alpha(p->text, 0.22f));
-    case YC_DC_TEXT: return kit_c(p->text);
-    case YC_DC_TEXT_MUTED: return kit_c(p->text_muted);
-    case YC_DC_NOTE: return kit_c(kit_alpha(p->warning, 0.8f));
-    case YC_DC_CRIT: return kit_c(p->error);
-    case YC_DC_ON_ACCENT: return kit_c(p->text_on_accent);
-    case YC_DC_BG: return kit_c(p->editor_bg);
+    case YB_DC_NONE: return (cui_color){ 0, 0, 0, 0 };
+    case YB_DC_ACCENT: return kit_c(p->accent);
+    case YB_DC_LINE: return kit_c(p->text_muted);
+    case YB_DC_GRID: return kit_c(kit_alpha(p->text, 0.22f));
+    case YB_DC_TEXT: return kit_c(p->text);
+    case YB_DC_TEXT_MUTED: return kit_c(p->text_muted);
+    case YB_DC_NOTE: return kit_c(kit_alpha(p->warning, 0.8f));
+    case YB_DC_CRIT: return kit_c(p->error);
+    case YB_DC_ON_ACCENT: return kit_c(p->text_on_accent);
+    case YB_DC_BG: return kit_c(p->editor_bg);
     default:
-        if (c >= YC_DC_SOLID) return kit_c(p->badges[(c - YC_DC_SOLID) % KIT_BADGE_COLORS].bg);
-        if (c >= YC_DC_PAL) return kit_c(p->badges[(c - YC_DC_PAL) % KIT_BADGE_COLORS].bg);
+        if (c >= YB_DC_SOLID) return kit_c(p->badges[(c - YB_DC_SOLID) % KIT_BADGE_COLORS].bg);
+        if (c >= YB_DC_PAL) return kit_c(p->badges[(c - YB_DC_PAL) % KIT_BADGE_COLORS].bg);
         return fill_of(p, c);
     }
 }
@@ -161,7 +161,7 @@ static void ellipse_pts(cui_vec2 *out, int n, float cx, float cy, float rx, floa
 typedef struct { cui_ctx *ui; float cx, y, lh, s; cui_font f; float size; cui_color c; int k, align; float left, width; } draw_ctx;
 static void draw_line_text(void *u, const char *str, int n, float w) {
     draw_ctx *d = u;
-    float x = d->align == YC_DA_LEFT ? d->left : d->align == YC_DA_RIGHT ? d->left + d->width - w * d->s : d->cx - w * d->s / 2;
+    float x = d->align == YB_DA_LEFT ? d->left : d->align == YB_DA_RIGHT ? d->left + d->width - w * d->s : d->cx - w * d->s / 2;
     if (n > 0) cui_draw_text(d->ui, d->f, d->size, (cui_vec2){ x, kit_text_top(d->ui, d->f, d->size, d->y + (float)d->k * d->lh, d->lh) }, d->c, str, n);
     d->k++;
 }
@@ -177,35 +177,35 @@ static void text_in(cui_ctx *ui, const char *t, int n, int role, int align, floa
 }
 
 /* a box's shape in fill and edge; where its text goes */
-static cui_rect shape(cui_ctx *ui, const xf *t, const yc_ditem *it, const kit_palette *p, cui_color fill, cui_color edge) {
+static cui_rect shape(cui_ctx *ui, const xf *t, const yb_ditem *it, const kit_palette *p, cui_color fill, cui_color edge) {
     cui_rect b = { t->ox + it->x * t->s, t->oy + it->y * t->s, it->w * t->s, it->h * t->s };
     float th = (it->bold_border ? 2.5f : 1.25f), s = t->s, cx = b.x + b.w / 2, cy = b.y + b.h / 2;
     cui_rect tb = b;   /* where the text goes */
     switch (it->shape) {
-    case YC_DS_ROUND: cui_draw_rect_border(ui, b, CUI_CORNERS(8 * s), fill, edge, edge.a ? th : 0); break;
-    case YC_DS_STADIUM: case YC_DS_CIRCLE: cui_draw_rect_border(ui, b, CUI_CORNERS((b.h < b.w ? b.h : b.w) / 2), fill, edge, edge.a ? th : 0); break;
-    case YC_DS_DCIRCLE:
+    case YB_DS_ROUND: cui_draw_rect_border(ui, b, CUI_CORNERS(8 * s), fill, edge, edge.a ? th : 0); break;
+    case YB_DS_STADIUM: case YB_DS_CIRCLE: cui_draw_rect_border(ui, b, CUI_CORNERS((b.h < b.w ? b.h : b.w) / 2), fill, edge, edge.a ? th : 0); break;
+    case YB_DS_DCIRCLE:
         cui_draw_rect_border(ui, b, CUI_CORNERS(b.h / 2), fill, edge, edge.a ? th : 0);
         cui_draw_rect_border(ui, (cui_rect){ b.x + 4 * s, b.y + 4 * s, b.w - 8 * s, b.h - 8 * s }, CUI_CORNERS(b.h / 2 - 4 * s), (cui_color){ 0, 0, 0, 0 }, edge, th);
         break;
-    case YC_DS_DIAMOND: { cui_vec2 v[4] = { { cx, b.y }, { b.x + b.w, cy }, { cx, b.y + b.h }, { b.x, cy } }; poly(ui, v, 4, fill, edge, th); break; }
-    case YC_DS_HEXAGON: {
+    case YB_DS_DIAMOND: { cui_vec2 v[4] = { { cx, b.y }, { b.x + b.w, cy }, { cx, b.y + b.h }, { b.x, cy } }; poly(ui, v, 4, fill, edge, th); break; }
+    case YB_DS_HEXAGON: {
         float in = b.h / 2;
         cui_vec2 v[6] = { { b.x + in, b.y }, { b.x + b.w - in, b.y }, { b.x + b.w, cy }, { b.x + b.w - in, b.y + b.h }, { b.x + in, b.y + b.h }, { b.x, cy } };
         poly(ui, v, 6, fill, edge, th);
         break;
     }
-    case YC_DS_PARALLEL: case YC_DS_PARALLEL_ALT: case YC_DS_TRAPEZOID: case YC_DS_TRAPEZOID_ALT: {
+    case YB_DS_PARALLEL: case YB_DS_PARALLEL_ALT: case YB_DS_TRAPEZOID: case YB_DS_TRAPEZOID_ALT: {
         float k = b.h / 2;
         cui_vec2 v[4];
-        if (it->shape == YC_DS_PARALLEL) { v[0] = (cui_vec2){ b.x + k, b.y }; v[1] = (cui_vec2){ b.x + b.w, b.y }; v[2] = (cui_vec2){ b.x + b.w - k, b.y + b.h }; v[3] = (cui_vec2){ b.x, b.y + b.h }; }
-        else if (it->shape == YC_DS_PARALLEL_ALT) { v[0] = (cui_vec2){ b.x, b.y }; v[1] = (cui_vec2){ b.x + b.w - k, b.y }; v[2] = (cui_vec2){ b.x + b.w, b.y + b.h }; v[3] = (cui_vec2){ b.x + k, b.y + b.h }; }
-        else if (it->shape == YC_DS_TRAPEZOID) { v[0] = (cui_vec2){ b.x + k, b.y }; v[1] = (cui_vec2){ b.x + b.w - k, b.y }; v[2] = (cui_vec2){ b.x + b.w, b.y + b.h }; v[3] = (cui_vec2){ b.x, b.y + b.h }; }
+        if (it->shape == YB_DS_PARALLEL) { v[0] = (cui_vec2){ b.x + k, b.y }; v[1] = (cui_vec2){ b.x + b.w, b.y }; v[2] = (cui_vec2){ b.x + b.w - k, b.y + b.h }; v[3] = (cui_vec2){ b.x, b.y + b.h }; }
+        else if (it->shape == YB_DS_PARALLEL_ALT) { v[0] = (cui_vec2){ b.x, b.y }; v[1] = (cui_vec2){ b.x + b.w - k, b.y }; v[2] = (cui_vec2){ b.x + b.w, b.y + b.h }; v[3] = (cui_vec2){ b.x + k, b.y + b.h }; }
+        else if (it->shape == YB_DS_TRAPEZOID) { v[0] = (cui_vec2){ b.x + k, b.y }; v[1] = (cui_vec2){ b.x + b.w - k, b.y }; v[2] = (cui_vec2){ b.x + b.w, b.y + b.h }; v[3] = (cui_vec2){ b.x, b.y + b.h }; }
         else { v[0] = (cui_vec2){ b.x, b.y }; v[1] = (cui_vec2){ b.x + b.w, b.y }; v[2] = (cui_vec2){ b.x + b.w - k, b.y + b.h }; v[3] = (cui_vec2){ b.x + k, b.y + b.h }; }
         poly(ui, v, 4, fill, edge, th);
         break;
     }
-    case YC_DS_ASYM: {
+    case YB_DS_ASYM: {
         float k = b.h / 3;
         cui_vec2 body[4] = { { b.x + k, b.y }, { b.x + b.w, b.y }, { b.x + b.w, b.y + b.h }, { b.x + k, b.y + b.h } };
         cui_vec2 t1[3] = { { b.x, b.y }, { b.x + k, b.y }, { b.x + k, cy } }, t2[3] = { { b.x + k, cy }, { b.x + k, b.y + b.h }, { b.x, b.y + b.h } };
@@ -214,11 +214,11 @@ static cui_rect shape(cui_ctx *ui, const xf *t, const yc_ditem *it, const kit_pa
         if (edge.a) cui_draw_polyline(ui, v, 5, th, edge, true);
         break;
     }
-    case YC_DS_SUBROUTINE:
+    case YB_DS_SUBROUTINE:
         cui_draw_rect_border(ui, b, CUI_CORNERS(2), fill, edge, edge.a ? th : 0);
         if (edge.a) { cui_draw_line(ui, (cui_vec2){ b.x + 8 * s, b.y }, (cui_vec2){ b.x + 8 * s, b.y + b.h }, th, edge); cui_draw_line(ui, (cui_vec2){ b.x + b.w - 8 * s, b.y }, (cui_vec2){ b.x + b.w - 8 * s, b.y + b.h }, th, edge); }
         break;
-    case YC_DS_CYLINDER: {
+    case YB_DS_CYLINDER: {
         float e = 8 * s;
         cui_vec2 top[24], bot[13];
         if (fill.a) cui_draw_rect(ui, (cui_rect){ b.x, b.y + e, b.w, b.h - 2 * e }, CUI_CORNERS(0), fill);
@@ -234,14 +234,14 @@ static cui_rect shape(cui_ctx *ui, const xf *t, const yc_ditem *it, const kit_pa
         tb.y += e; tb.h -= e;
         break;
     }
-    case YC_DS_DOT: cui_draw_rect(ui, b, CUI_CORNERS(b.w / 2), kit_c(p->text)); break;
-    case YC_DS_BULLSEYE:
+    case YB_DS_DOT: cui_draw_rect(ui, b, CUI_CORNERS(b.w / 2), kit_c(p->text)); break;
+    case YB_DS_BULLSEYE:
         cui_draw_rect_border(ui, b, CUI_CORNERS(b.w / 2), (cui_color){ 0, 0, 0, 0 }, kit_c(p->text), 1.5f);
         cui_draw_rect(ui, (cui_rect){ b.x + 4 * s, b.y + 4 * s, b.w - 8 * s, b.h - 8 * s }, CUI_CORNERS((b.w - 8 * s) / 2), kit_c(p->text));
         break;
-    case YC_DS_BAR: cui_draw_rect(ui, b, CUI_CORNERS(2), kit_c(p->text)); break;
-    case YC_DS_NOTE: cui_draw_rect_border(ui, b, CUI_CORNERS(2), fill_of(p, YC_DC_NOTE), stroke_of(p, YC_DC_NOTE), 1); break;
-    case YC_DS_ACTOR: {
+    case YB_DS_BAR: cui_draw_rect(ui, b, CUI_CORNERS(2), kit_c(p->text)); break;
+    case YB_DS_NOTE: cui_draw_rect_border(ui, b, CUI_CORNERS(2), fill_of(p, YB_DC_NOTE), stroke_of(p, YB_DC_NOTE), 1); break;
+    case YB_DS_ACTOR: {
         cui_color c = edge.a ? edge : kit_c(p->text_muted);
         float hx = cx, hy = b.y + 7 * s, r = 6 * s;
         cui_draw_rect_border(ui, (cui_rect){ hx - r, hy - r, 2 * r, 2 * r }, CUI_CORNERS(r), (cui_color){ 0, 0, 0, 0 }, c, 1.5f);
@@ -252,25 +252,25 @@ static cui_rect shape(cui_ctx *ui, const xf *t, const yc_ditem *it, const kit_pa
         tb.y = b.y + 36 * s; tb.h = b.h - 36 * s;
         break;
     }
-    case YC_DS_UNDERLINE: if (edge.a) cui_draw_rect(ui, (cui_rect){ b.x, b.y + b.h - 2 * s, b.w, 2 * s }, CUI_CORNERS(1), edge); break;
-    case YC_DS_PLAIN: break;
+    case YB_DS_UNDERLINE: if (edge.a) cui_draw_rect(ui, (cui_rect){ b.x, b.y + b.h - 2 * s, b.w, 2 * s }, CUI_CORNERS(1), edge); break;
+    case YB_DS_PLAIN: break;
     default: cui_draw_rect_border(ui, b, CUI_CORNERS(3 * s), fill, edge, edge.a ? th : 0); break;
     }
     return tb;
 }
 
-static void box(cui_ctx *ui, const xf *t, const dgm *dg, const yc_ditem *it, const kit_palette *p) {
+static void box(cui_ctx *ui, const xf *t, const dgm *dg, const yb_ditem *it, const kit_palette *p) {
     cui_color fill = fill_of(p, it->fill), edge = stroke_of(p, it->stroke), none = { 0, 0, 0, 0 };
     /* a see-through tint (a node's, a hue's) over the page first, so lines behind it do not show through;
      * a cluster's stays see-through (one inside another is darker) */
-    bool tint = fill.a > 0 && fill.a < 250 && it->fill != YC_DC_CLUSTER && it->fill != YC_DC_GRID && it->shape != YC_DS_DOT &&
-                it->shape != YC_DS_BULLSEYE && it->shape != YC_DS_BAR && it->shape != YC_DS_ACTOR;
+    bool tint = fill.a > 0 && fill.a < 250 && it->fill != YB_DC_CLUSTER && it->fill != YB_DC_GRID && it->shape != YB_DS_DOT &&
+                it->shape != YB_DS_BULLSEYE && it->shape != YB_DS_BAR && it->shape != YB_DS_ACTOR;
     if (tint) shape(ui, t, it, p, kit_c(p->editor_bg), none);
     cui_rect tb = shape(ui, t, it, p, fill, edge);
     float s = t->s;
     if (it->text >= 0) {
         cui_color tc = it->tcolor ? stroke_of(p, it->tcolor) : kit_c(p->text);
-        text_in(ui, dg->text + it->text, it->len, it->role, YC_DA_CENTER, it->wrap, tb, s, tc);
+        text_in(ui, dg->text + it->text, it->len, it->role, YB_DA_CENTER, it->wrap, tb, s, tc);
     }
 }
 
@@ -279,30 +279,30 @@ static float end_mark(cui_ctx *ui, int kind, cui_vec2 P, float dx, float dy, flo
     float nx = -dy, ny = dx, L;
 #define PT(a, b) ((cui_vec2){ P.x - dx * (a) * s + nx * (b) * s, P.y - dy * (a) * s + ny * (b) * s })
     switch (kind) {
-    case YC_DE_ARROW: { cui_vec2 v[3] = { P, PT(9, 4.5f), PT(9, -4.5f) }; cui_draw_polygon(ui, v, 3, c); return 8 * s; }
-    case YC_DE_OPEN: cui_draw_line(ui, P, PT(9, 4.5f), th, c); cui_draw_line(ui, P, PT(9, -4.5f), th, c); return 0;
-    case YC_DE_HALF: cui_draw_line(ui, P, PT(9, 4.5f), th, c); return 0;
-    case YC_DE_TRIANGLE: { cui_vec2 v[3] = { P, PT(12, 6), PT(12, -6) }; cui_draw_polygon(ui, v, 3, bg); cui_draw_polyline(ui, v, 3, th, c, true); return 12 * s; }
-    case YC_DE_DIAMOND: case YC_DE_DIAMOND_O: {
+    case YB_DE_ARROW: { cui_vec2 v[3] = { P, PT(9, 4.5f), PT(9, -4.5f) }; cui_draw_polygon(ui, v, 3, c); return 8 * s; }
+    case YB_DE_OPEN: cui_draw_line(ui, P, PT(9, 4.5f), th, c); cui_draw_line(ui, P, PT(9, -4.5f), th, c); return 0;
+    case YB_DE_HALF: cui_draw_line(ui, P, PT(9, 4.5f), th, c); return 0;
+    case YB_DE_TRIANGLE: { cui_vec2 v[3] = { P, PT(12, 6), PT(12, -6) }; cui_draw_polygon(ui, v, 3, bg); cui_draw_polyline(ui, v, 3, th, c, true); return 12 * s; }
+    case YB_DE_DIAMOND: case YB_DE_DIAMOND_O: {
         cui_vec2 v[4] = { P, PT(8, 4.5f), PT(16, 0), PT(8, -4.5f) };
-        cui_draw_polygon(ui, v, 4, kind == YC_DE_DIAMOND ? c : bg);
+        cui_draw_polygon(ui, v, 4, kind == YB_DE_DIAMOND ? c : bg);
         cui_draw_polyline(ui, v, 4, th, c, true);
         return 16 * s;
     }
-    case YC_DE_CIRCLE: { cui_vec2 m = PT(4, 0); cui_draw_rect(ui, (cui_rect){ m.x - 4 * s, m.y - 4 * s, 8 * s, 8 * s }, CUI_CORNERS(4 * s), c); return 8 * s; }
-    case YC_DE_CROSS: { cui_draw_line(ui, PT(1, 4), PT(9, -4), th + 0.5f, c); cui_draw_line(ui, PT(1, -4), PT(9, 4), th + 0.5f, c); return 4 * s; }
-    case YC_DE_ER_ONE: cui_draw_line(ui, PT(6, 6), PT(6, -6), th, c); cui_draw_line(ui, PT(11, 6), PT(11, -6), th, c); return 0;
-    case YC_DE_ER_ZERO_ONE: {
+    case YB_DE_CIRCLE: { cui_vec2 m = PT(4, 0); cui_draw_rect(ui, (cui_rect){ m.x - 4 * s, m.y - 4 * s, 8 * s, 8 * s }, CUI_CORNERS(4 * s), c); return 8 * s; }
+    case YB_DE_CROSS: { cui_draw_line(ui, PT(1, 4), PT(9, -4), th + 0.5f, c); cui_draw_line(ui, PT(1, -4), PT(9, 4), th + 0.5f, c); return 4 * s; }
+    case YB_DE_ER_ONE: cui_draw_line(ui, PT(6, 6), PT(6, -6), th, c); cui_draw_line(ui, PT(11, 6), PT(11, -6), th, c); return 0;
+    case YB_DE_ER_ZERO_ONE: {
         cui_draw_line(ui, PT(6, 6), PT(6, -6), th, c);
         cui_vec2 m = PT(15, 0);
         cui_draw_rect_border(ui, (cui_rect){ m.x - 4 * s, m.y - 4 * s, 8 * s, 8 * s }, CUI_CORNERS(4 * s), bg, c, th);
         return 0;
     }
-    case YC_DE_ER_MANY: case YC_DE_ER_ZERO_MANY:
+    case YB_DE_ER_MANY: case YB_DE_ER_ZERO_MANY:
         cui_draw_line(ui, PT(0, 7), PT(11, 0), th, c);
         cui_draw_line(ui, PT(0, -7), PT(11, 0), th, c);
         cui_draw_line(ui, P, PT(11, 0), th, c);
-        if (kind == YC_DE_ER_MANY) cui_draw_line(ui, PT(14, 6), PT(14, -6), th, c);
+        if (kind == YB_DE_ER_MANY) cui_draw_line(ui, PT(14, 6), PT(14, -6), th, c);
         else { cui_vec2 m = PT(18, 0); cui_draw_rect_border(ui, (cui_rect){ m.x - 4 * s, m.y - 4 * s, 8 * s, 8 * s }, CUI_CORNERS(4 * s), bg, c, th); }
         return 0;
     default: (void)L; return 0;
@@ -311,7 +311,7 @@ static float end_mark(cui_ctx *ui, int kind, cui_vec2 P, float dx, float dy, flo
 }
 
 #define LINE_SAMPLES 512
-static void line(cui_ctx *ui, const xf *t, const dgm *dg, const yc_ditem *it, const kit_palette *p) {
+static void line(cui_ctx *ui, const xf *t, const dgm *dg, const yb_ditem *it, const kit_palette *p) {
     static cui_vec2 v[LINE_SAMPLES];
     int nv = 0, np = it->npts;
     const float *P = dg->pt + it->pts * 2;
@@ -364,7 +364,7 @@ static void line(cui_ctx *ui, const xf *t, const dgm *dg, const yc_ditem *it, co
     }
 }
 
-static void wedge(cui_ctx *ui, const xf *t, const yc_ditem *it, const kit_palette *p) {
+static void wedge(cui_ctx *ui, const xf *t, const yb_ditem *it, const kit_palette *p) {
     cui_color c = stroke_of(p, it->fill);
     cui_vec2 ctr = at(t, it->x, it->y);
     float r = it->w * t->s, a0 = it->a0, a1 = it->a1;
@@ -386,19 +386,19 @@ static void paint_diagram(cui_ctx *ui, cui_rect r, void *user) {
     const kit_palette *p = kit_pal();
     xf t = { ui, r.x, r.y, dp->scale };
     for (int i = 0; i < dg->n; i++) {
-        const yc_ditem *it = &dg->item[i];
-        if (it->kind == YC_DI_BOX) box(ui, &t, dg, it, p);
-        else if (it->kind == YC_DI_LINE) line(ui, &t, dg, it, p);
-        else if (it->kind == YC_DI_WEDGE) wedge(ui, &t, it, p);
-        else if (it->kind == YC_DI_TEXT && it->text >= 0) {
+        const yb_ditem *it = &dg->item[i];
+        if (it->kind == YB_DI_BOX) box(ui, &t, dg, it, p);
+        else if (it->kind == YB_DI_LINE) line(ui, &t, dg, it, p);
+        else if (it->kind == YB_DI_WEDGE) wedge(ui, &t, it, p);
+        else if (it->kind == YB_DI_TEXT && it->text >= 0) {
             cui_rect b = { t.ox + it->x * t.s, t.oy + it->y * t.s, it->w * t.s, it->h * t.s };
-            text_in(ui, dg->text + it->text, it->len, it->role, it->align, it->w, b, t.s, stroke_of(p, it->stroke ? it->stroke : YC_DC_TEXT));
+            text_in(ui, dg->text + it->text, it->len, it->role, it->align, it->w, b, t.s, stroke_of(p, it->stroke ? it->stroke : YB_DC_TEXT));
         }
     }
 }
 
 bool ui_mermaid_view(cui_ctx *ui, const char *id, const char *code, int len, float max_w) {
-    if (!yc_mermaid_kind(code, (size_t)len)) return false;
+    if (!yb_mermaid_kind(code, (size_t)len)) return false;
     const dgm *dg = scene_for(ui, code, len);
     if (!dg || dg->w <= 0) return false;   /* nothing to draw: the source as code */
     float avail = max_w > 0 ? max_w : 600, scale = dg->w > avail ? avail / dg->w : 1;

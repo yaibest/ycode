@@ -18,13 +18,13 @@
 
 static bool sh(const char *dir, const char *cmd) {
     char *argv[] = { "/bin/sh", "-c", (char *)cmd, NULL };
-    return yc_run(dir, argv, NULL, NULL, 0) == 0;
+    return yb_run(dir, argv, NULL, NULL, 0) == 0;
 }
 
 static char *line(const char *dir, const char *cmd) {
     char *argv[] = { "/bin/sh", "-c", (char *)cmd, NULL };
     char *out = NULL;
-    if (yc_run(dir, argv, NULL, &out, 4096) != 0) { free(out); return NULL; }
+    if (yb_run(dir, argv, NULL, &out, 4096) != 0) { free(out); return NULL; }
     if (out) out[strcspn(out, "\n")] = 0;
     return out;
 }
@@ -44,7 +44,7 @@ static bool has(const seen_files *s, const char *want) {
 }
 
 static void changes(const char *dir) {
-    char *repo = yc_printf("%s/ch", dir);
+    char *repo = yb_printf("%s/ch", dir);
     CHECK(sh(dir, "mkdir ch && cd ch && git init -q && printf 'a1\\n' > mod.txt && printf 's1\\n' > staged.txt && printf 'b1\\n' > both.txt && "
                   "printf 'd1\\n' > gone.txt && printf 'x\\000y' > bin.dat && git add . && git -c user.email=t@t -c user.name=t commit -qm init && "
                   "printf 'a2\\n' > mod.txt && printf 's2\\n' > staged.txt && git add staged.txt && printf 'b2\\n' > both.txt && git add both.txt && "
@@ -72,12 +72,12 @@ static void changes(const char *dir) {
 
 void test_checkpoint(void) {
 #ifndef _WIN32
-    if (!yc_env_ready()) { yc_env_prepare(); yc_env_init(); }   /* git found through PATH, as the core's (the process' own from a terminal) */
+    if (!yb_env_ready()) { yb_env_prepare(); yb_env_init(); }   /* git found through PATH, as the core's (the process' own from a terminal) */
     char tmpl[] = "/tmp/ycode-unit-cp.XXXXXX";
     char *dir = mkdtemp(tmpl);
     CHECK(dir != NULL);
     if (!dir) return;
-    char *idx = yc_printf("%s/cp.index", dir), *repo = yc_printf("%s/repo", dir);
+    char *idx = yb_printf("%s/cp.index", dir), *repo = yb_printf("%s/repo", dir);
     CHECK(sh(dir, "mkdir repo && cd repo && git init -q && mkdir src && echo one > a.txt && echo two > src/b.txt && git add . && "
                   "git -c user.email=t@t -c user.name=t commit -qm init"));
     char *head_index = line(repo, "git ls-files -s | git hash-object --stdin");   /* the user's index, as it is */
@@ -95,7 +95,7 @@ void test_checkpoint(void) {
         free(err);
     }
     CHECK(yc_git_checkpoint_rebuilds() == before);   /* the kept index went on: none made again */
-    CHECK(yc_fs_exists(idx));
+    CHECK(yb_fs_exists(idx));
     /* the last checkpoint's tree: what a fresh index of the working tree makes */
     char *tree = line(repo, "git rev-parse 'refs/ycode-test/cp/3^{tree}'");
     char *fresh = line(repo, "cp .git/index ../fresh.index && GIT_INDEX_FILE=../fresh.index git add -A -- . && GIT_INDEX_FILE=../fresh.index git write-tree");
@@ -104,7 +104,7 @@ void test_checkpoint(void) {
     CHECK(head_index && after_index && !strcmp(head_index, after_index));   /* the user's staging untouched */
     free(tree); free(fresh); free(head_index); free(after_index);
     changes(dir);
-    char *rm = yc_printf("rm -rf '%s'", dir);
+    char *rm = yb_printf("rm -rf '%s'", dir);
     sh("/", rm);
     free(rm);
     free(idx);

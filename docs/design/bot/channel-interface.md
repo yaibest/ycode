@@ -171,9 +171,9 @@ typedef struct { const char *key; int label; int kind; bool required; const char
 
 ```c
 /* src/os/wss.h */
-yc_wss *yc_wss_connect(const char *url, const yc_wss_opts *opts, const yc_wss_cb *cb, void *user);
-bool    yc_wss_send(yc_wss *w, const void *data, size_t n, bool binary);   /* false：发送队列满了 */
-void    yc_wss_close(yc_wss *w);                                           /* 之后不再有回调 */
+yb_wss *yc_wss_connect(const char *url, const yc_wss_opts *opts, const yc_wss_cb *cb, void *user);
+bool    yc_wss_send(yb_wss *w, const void *data, size_t n, bool binary);   /* false：发送队列满了 */
+void    yc_wss_close(yb_wss *w);                                           /* 之后不再有回调 */
 /* 回调：on_open、on_message（完整的一条）、on_closed（码、原因）。可能在别的线程上调用。 */
 ```
 

@@ -36,14 +36,14 @@ int64_t yc_root_of(const char *raw) {
     if (!raw) return 0;
     char fwd[4096], *path = fwd;   /* one key for "C:\\a" and "C:/a" (Windows) */
     size_t n = strlen(raw);
-    if (n < sizeof fwd) { memcpy(fwd, raw, n + 1); yc_path_fwd(fwd); } else path = (char *)raw;
+    if (n < sizeof fwd) { memcpy(fwd, raw, n + 1); yb_path_fwd(fwd); } else path = (char *)raw;
     for (int i = 0; i < nroots; i++) if (!strcmp(roots[i], path)) return i + 1;
     if (nroots == caproots) {
         caproots = caproots ? caproots * 2 : 16;
         roots = realloc(roots, sizeof *roots * (size_t)caproots);
         if (!roots) abort();
     }
-    roots[nroots++] = yc_strdup(path);
+    roots[nroots++] = yb_strdup(path);
     return nroots;
 }
 
@@ -68,7 +68,7 @@ void yc_emit(yc_msg *m) {
 
 void yc_toast(const char *text, int tone) {
     yc_msg *m = yc_msg_new(EV_TOAST);
-    m->s1 = yc_strdup(text);
+    m->s1 = yb_strdup(text);
     m->i1 = tone;
     yc_emit(m);
 }
@@ -103,12 +103,12 @@ const char *yc_thread_cwd(yc_thread *t) {
 void yc_emit_project(yc_project *p) {
     yc_msg *m = yc_msg_new(EV_PROJECT);
     m->project = p->id;
-    m->s1 = yc_strdup(p->name);
-    m->s2 = yc_strdup(p->path);
+    m->s1 = yb_strdup(p->name);
+    m->s2 = yb_strdup(p->path);
     m->i1 = (int)yc_root_of(p->path);
     m->i2 = (int)yc_bot_of_project(p->id);   /* a bot's folder: its id, 0 none */
     m->i3 = p->sort_order;
-    if (p->icon && p->icon[0] == '=') m->s3 = yc_strdup(p->icon + 1);   /* its tile's name (12-10) */
+    if (p->icon && p->icon[0] == '=') m->s3 = yb_strdup(p->icon + 1);   /* its tile's name (12-10) */
     yc_emit(m);
     yc_project_dirty(p->id);   /* (a new one: its first summary) */
 }
@@ -117,10 +117,10 @@ void yc_emit_thread(yc_thread *t) {
     yc_msg *m = yc_msg_new(EV_THREAD);
     m->thread = t->id;
     m->project = t->project;
-    m->s1 = yc_strdup(t->title);
-    m->s2 = yc_strdup(t->agent);
-    m->s3 = yc_strdup(t->branch);
-    m->s4 = yc_strdup(t->worktree);
+    m->s1 = yb_strdup(t->title);
+    m->s2 = yb_strdup(t->agent);
+    m->s3 = yb_strdup(t->branch);
+    m->s4 = yb_strdup(t->worktree);
     m->i1 = t->status;
     m->i2 = (int)(uint32_t)t->updated;   /* seconds, as 32 bits without a sign (to 2106): the list orders by them, a minute is too coarse */
     m->i3 = (int)yc_root_of(yc_thread_cwd(t));
@@ -129,19 +129,19 @@ void yc_emit_thread(yc_thread *t) {
     m->base = (uint64_t)(t->origin > 0 ? t->origin : 0);   /* G44: the thread that started it */
     /* batch 8: blob "role \x1f driver": the role it runs as ("" none), the thread that drives it (J15; none: nothing after) */
     if (t->role || t->driven || t->taken) {   /* J53: "role \x1f driver \x1f the one it can be given back to" when taken over */
-        m->blob = t->taken && t->origin > 0 ? yc_printf("%s\x1f" "0\x1f%lld", t->role ? t->role : "", (long long)t->origin)
-                : t->driven ? yc_printf("%s\x1f%lld", t->role ? t->role : "", (long long)t->driven) : yc_strdup(t->role);
+        m->blob = t->taken && t->origin > 0 ? yb_printf("%s\x1f" "0\x1f%lld", t->role ? t->role : "", (long long)t->origin)
+                : t->driven ? yb_printf("%s\x1f%lld", t->role ? t->role : "", (long long)t->driven) : yb_strdup(t->role);
         m->nblob = strlen(m->blob);
     }
     yc_emit(m);
 }
 
-static int64_t now_ms(void) { return (int64_t)(yc_now() * 1000.0); }
+static int64_t now_ms(void) { return (int64_t)(yb_now() * 1000.0); }
 
 void yc_set_status(yc_thread *t, int status) {
     bool turn_starts = status == TH_STARTING || (status == TH_RUNNING && t->status != TH_RUNNING && t->status != TH_STARTING);
     t->status = status;
-    t->idle_since = status == TH_IDLE ? yc_now() : 0;
+    t->idle_since = status == TH_IDLE ? yb_now() : 0;
     yc_msg *m = yc_msg_new(EV_STATUS);
     m->thread = t->id;
     m->i1 = status;
@@ -164,15 +164,15 @@ void yc_set_status(yc_thread *t, int status) {
 }
 
 /* s's first line (to a tab or a newline) is kind */
-static bool kind_is(const yc_buf *s, const char *kind) {
+static bool kind_is(const yb_buf *s, const char *kind) {
     size_t n = strlen(kind);
     return s->len >= n && !strncmp(s->p, kind, n) && (s->len == n || s->p[n] == '\t' || s->p[n] == '\n');
 }
 
 /* n bytes of text as one field of a line: tabs and newlines as spaces, at most YC_BG_WHAT bytes, not cut inside a character */
-static void field(yc_buf *b, const char *text, size_t n) {
+static void field(yb_buf *b, const char *text, size_t n) {
     if (n > YC_BG_WHAT) { n = YC_BG_WHAT; while (n > 0 && ((unsigned char)text[n] & 0xC0) == 0x80) n--; }
-    for (size_t i = 0; i < n; i++) { char c = text[i] == '\t' || text[i] == '\n' || text[i] == '\r' ? ' ' : text[i]; yc_buf_append(b, &c, 1); }
+    for (size_t i = 0; i < n; i++) { char c = text[i] == '\t' || text[i] == '\n' || text[i] == '\r' ? ' ' : text[i]; yb_buf_append(b, &c, 1); }
 }
 
 /* ---- background tasks: their times, the ones just ended (msg.h EV_SUMMARY) ---- */
@@ -215,7 +215,7 @@ static const char *bg_field(const char *line, size_t n, int k, size_t *len) {
 
 static void bg_copy(char *dst, size_t cap, const char *src, size_t n) {   /* cut at a character when it does not fit */
     if (!src) n = 0;
-    if (n >= cap) n = yc_utf8_cut(src, n, cap - 1);
+    if (n >= cap) n = yb_utf8_cut(src, n, cap - 1);
     if (n) memcpy(dst, src, n);
     dst[n] = 0;
 }
@@ -248,8 +248,8 @@ static bool bg_listed(const char *lines, const char *id, size_t n) {
 
 static void bg_took(char *out, size_t cap, int64_t ms) {   /* "1:02:03", "2:03": no words (the core sends no English) */
     long long s = ms > 0 ? (long long)(ms / 1000) : 0;
-    if (s >= 3600) yc_snprintf(out, cap, "%lld:%02lld:%02lld", s / 3600, s / 60 % 60, s % 60);
-    else yc_snprintf(out, cap, "%lld:%02lld", s / 60, s % 60);
+    if (s >= 3600) yb_snprintf(out, cap, "%lld:%02lld:%02lld", s / 3600, s / 60 % 60, s % 60);
+    else yb_snprintf(out, cap, "%lld:%02lld", s / 60, s % 60);
 }
 
 static void bg_note(yc_thread *t, int i) {
@@ -334,9 +334,9 @@ void yc_ev_bg_command(yc_thread *t, const char *id, const char *cmd) {
     while (i < b->ncmds && !bg_same(b->cmds[i].id, id, idn)) i++;
     char *whole;
     if (n > YC_BG_CMD_MAX) {   /* cut at a character, marked */
-        size_t keep = yc_utf8_cut(cmd, n, YC_BG_CMD_MAX);
-        whole = yc_printf("%.*s \xe2\x80\xa6", (int)keep, cmd);
-    } else whole = yc_strdup(cmd);
+        size_t keep = yb_utf8_cut(cmd, n, YC_BG_CMD_MAX);
+        whole = yb_printf("%.*s \xe2\x80\xa6", (int)keep, cmd);
+    } else whole = yb_strdup(cmd);
     if (i < b->ncmds) {
         bool same = !strcmp(b->cmds[i].cmd, whole);
         free(b->cmds[i].cmd);
@@ -359,9 +359,9 @@ char *yc_res_bgcmd_now(yc_rkey key, size_t *n, char **err) {
     const yc_thread *t = key.id > 0 ? yc_thread_get(key.id) : NULL;
     size_t idn = key.path ? strlen(key.path) : 0;
     for (int i = 0; t && t->bgs && idn && i < t->bgs->ncmds; i++)
-        if (bg_same(t->bgs->cmds[i].id, key.path, idn)) { *n = strlen(t->bgs->cmds[i].cmd); return yc_strdup(t->bgs->cmds[i].cmd); }
+        if (bg_same(t->bgs->cmds[i].id, key.path, idn)) { *n = strlen(t->bgs->cmds[i].cmd); return yb_strdup(t->bgs->cmds[i].cmd); }
     *n = 0;
-    return yc_strdup("");
+    return yb_strdup("");
 }
 
 void yc_bg_hold(yc_thread *t, bool hold) {
@@ -375,20 +375,20 @@ void yc_bg_hold(yc_thread *t, bool hold) {
 /* EV_SUMMARY's blob: the background tasks (a sub-agent among them dropped while its row is listed; one already ended,
  * not), then those just ended, then the sub-agent rows (msg.h); NULL none */
 static char *summary_tasks(yc_thread *t) {
-    yc_buf b = { 0 };
+    yb_buf b = { 0 };
     for (const char *line = t->bg; line && *line;) {
         const char *end = strchr(line, '\n');
         size_t n = end ? (size_t)(end - line) : strlen(line), idn;
         const char *kind = memchr(line, '\t', n), *id = bg_field(line, n, 0, &idn);
         bool agent = kind && !strncmp(kind + 1, "agent\t", 6);
         if ((!agent || !t->nsubs) && bg_ended_find(t, id, idn) < 0) {   /* its six fields (the missing ones empty), then since */
-            yc_buf_append(&b, line, n);
+            yb_buf_append(&b, line, n);
             int tabs = 0;
             for (size_t i = 0; i < n; i++) tabs += line[i] == '\t';
-            for (; tabs < 5; tabs++) yc_buf_puts(&b, "\t");
+            for (; tabs < 5; tabs++) yb_buf_puts(&b, "\t");
             char since[32];
-            yc_snprintf(since, sizeof since, "\t%lld\n", (long long)bg_since_of(t, id, idn));
-            yc_buf_puts(&b, since);
+            yb_snprintf(since, sizeof since, "\t%lld\n", (long long)bg_since_of(t, id, idn));
+            yb_buf_puts(&b, since);
         }
         line = end ? end + 1 : NULL;
     }
@@ -396,15 +396,15 @@ static char *summary_tasks(yc_thread *t) {
     for (int i = 0; t->bgs && i < t->bgs->nended; i++) {
         if (t->bgs->ended[i].ended < old) continue;
         char head[160];
-        yc_buf_puts(&b, "!");
-        yc_buf_puts(&b, t->bgs->ended[i].id);
-        yc_buf_puts(&b, "\t");
-        yc_buf_puts(&b, t->bgs->ended[i].kind);
-        yc_buf_puts(&b, "\t");
-        yc_buf_puts(&b, t->bgs->ended[i].what);
-        yc_snprintf(head, sizeof head, "\t%d\t%lld\t%lld\t%lld\n", t->bgs->ended[i].how, (long long)t->bgs->ended[i].since,
+        yb_buf_puts(&b, "!");
+        yb_buf_puts(&b, t->bgs->ended[i].id);
+        yb_buf_puts(&b, "\t");
+        yb_buf_puts(&b, t->bgs->ended[i].kind);
+        yb_buf_puts(&b, "\t");
+        yb_buf_puts(&b, t->bgs->ended[i].what);
+        yb_snprintf(head, sizeof head, "\t%d\t%lld\t%lld\t%lld\n", t->bgs->ended[i].how, (long long)t->bgs->ended[i].since,
                     (long long)t->bgs->ended[i].ended, (long long)t->bgs->ended[i].limit);
-        yc_buf_puts(&b, head);
+        yb_buf_puts(&b, head);
     }
     for (int k = 0; k < t->nsubs; k++) {
         const yc_item *it = yc_item_get(t, t->subs[k].seq);
@@ -413,16 +413,16 @@ static char *summary_tasks(yc_thread *t) {
         const char *last = NULL;
         for (size_t i = 0; i < it->text.len; i++) if (it->text.p[i] == '\n') { steps++; last = it->text.p + i + 1; }
         char head[160];
-        yc_snprintf(head, sizeof head, "@%d\t%d\t%lld\t%lld\t%d\t%d\t", it->seq, it->status, (long long)t->subs[k].started_ms,
+        yb_snprintf(head, sizeof head, "@%d\t%d\t%lld\t%lld\t%d\t%d\t", it->seq, it->status, (long long)t->subs[k].started_ms,
                  (long long)t->subs[k].ended_ms, steps, t->subs[k].tokens);
-        yc_buf_puts(&b, head);
+        yb_buf_puts(&b, head);
         const char *title = it->title ? it->title : "";
         field(&b, title, strcspn(title, "\n"));
-        yc_buf_puts(&b, "\t");
+        yb_buf_puts(&b, "\t");
         if (last) field(&b, last, (size_t)(it->text.p + it->text.len - last));
-        yc_buf_puts(&b, "\n");
+        yb_buf_puts(&b, "\n");
     }
-    return b.len ? yc_buf_take(&b) : (yc_buf_free(&b), NULL);
+    return b.len ? yb_buf_take(&b) : (yb_buf_free(&b), NULL);
 }
 
 void yc_emit_summary(yc_thread *t) {
@@ -457,13 +457,13 @@ void yc_emit_summary(yc_thread *t) {
     m->base |= (uint64_t)(t->auto_approved < YC_SUMMARY_AUTO_MAX ? t->auto_approved : YC_SUMMARY_AUTO_MAX) << YC_SUMMARY_AUTO_SHIFT;   /* 12-11: to review, an error not seen (the UI's ui_thread_to_review) */
     if (ask) {
         m->seq = ask->seq;
-        m->s1 = yc_strdup(ask->title);
-        m->s2 = yc_strdup(ask->input);
+        m->s1 = yb_strdup(ask->title);
+        m->s2 = yb_strdup(ask->input);
         bool form = ask->text.len > 3 && !strncmp(ask->text.p, "{\"" YC_QUESTIONS_KEY "\"", strlen(YC_QUESTIONS_KEY) + 3);   /* questions: whole */
         size_t most = form ? YC_ASK_QUESTIONS : YC_ASK_DETAIL;
         size_t n = ask->text.len < most ? ask->text.len : most;
         while (n < ask->text.len && n > 0 && ((unsigned char)ask->text.p[n] & 0xC0) == 0x80) n--;   /* not inside a character */
-        if (n) m->s3 = yc_strndup(ask->text.p, n);
+        if (n) m->s3 = yb_strndup(ask->text.p, n);
     }
     yc_emit(m);
     yc_thread *driver = t->driven ? yc_thread_get(t->driven) : NULL;   /* (its counts change with it; drivers drive no further) */
@@ -477,13 +477,13 @@ char *yc_review_text(const yc_thread *t) {
     char s[YC_REVIEW_TEXT];
     yc_review_put(s, sizeof s, &t->review);
     if (!s[0]) return NULL;
-    return t->review_list && *t->review_list ? yc_printf("%s\n%s", s, t->review_list) : yc_strdup(s);
+    return t->review_list && *t->review_list ? yb_printf("%s\n%s", s, t->review_list) : yb_strdup(s);
 }
 
 void yc_set_review_list(yc_thread *t, const yc_review *r, const char *list) {
     yc_review none = { 0 };
     t->review = r ? *r : none;
-    yc_replace(&t->review_list, r ? list : NULL);
+    yb_replace(&t->review_list, r ? list : NULL);
     if (t->id > 0) {
         char *s = yc_review_text(t);
         yc_store_set_review(t->id, s);
@@ -519,7 +519,7 @@ yc_thread *yc_thread_alloc(int64_t id, int64_t project) {
 }
 
 static void item_free(yc_item *it) {
-    yc_buf_free(&it->text);
+    yb_buf_free(&it->text);
     free(it->title); free(it->input); free(it->output); free(it->detail);
     free(it->tool_id); free(it->token); free(it->msg_id);
 }
@@ -567,7 +567,7 @@ void yc_thread_free(yc_thread *t) {
     free(t->bg);
     free(t->resume_at);
     free(t->wt_error);
-    yc_buf_free(&t->append);
+    yb_buf_free(&t->append);
     for (int i = 0; i < nappend_waiting; i++)   /* K1: it waits no more */
         if (append_waiting[i] == t->id) { append_waiting[i] = append_waiting[--nappend_waiting]; break; }
     free(t->refs_ns);
@@ -596,10 +596,10 @@ static void load_now(yc_thread *t);
 static char *item_output(const yc_item *it, size_t *full) {
     *full = it->out_full;
     if (!it->output) return NULL;
-    if (it->out_full || it->kind != IT_TOOL) return yc_strdup(it->output);   /* cut already, or not a tool's */
+    if (it->out_full || it->kind != IT_TOOL) return yb_strdup(it->output);   /* cut already, or not a tool's */
     size_t n = strlen(it->output);
     char *cut = yc_out_cut(it->output, n);
-    if (!cut) return yc_strdup(it->output);
+    if (!cut) return yb_strdup(it->output);
     *full = n;
     return cut;
 }
@@ -680,19 +680,19 @@ void yc_item_emit(yc_thread *t, yc_item *it) {
     m->i1 = it->kind;
     m->i2 = it->status;
     m->i3 = it->resolved;
-    m->s1 = yc_strdup(it->text.p ? it->text.p : "");
-    m->s2 = yc_strdup(it->title);
-    m->s3 = yc_strdup(it->input);
+    m->s1 = yb_strdup(it->text.p ? it->text.p : "");
+    m->s2 = yb_strdup(it->title);
+    m->s3 = yb_strdup(it->input);
     size_t full = 0;
     m->s4 = item_output(it, &full);
     m->base = full;
-    if (it->detail) { m->blob = yc_strdup(it->detail); m->nblob = strlen(it->detail); }   /* a tool's detail (s1..s4 are taken) */
+    if (it->detail) { m->blob = yb_strdup(it->detail); m->nblob = strlen(it->detail); }   /* a tool's detail (s1..s4 are taken) */
     yc_emit(m);
 }
 
 void yc_add_note(yc_thread *t, int kind, const char *text) {
     yc_item *it = yc_item_new(t, kind);
-    yc_buf_puts(&it->text, text);
+    yb_buf_puts(&it->text, text);
     yc_item_emit(t, it);
     yc_item_save(t, it);
 }
@@ -706,7 +706,7 @@ static void flush_some(int cap) {
     for (yc_thread *t = CORE.threads; t && !any; t = t->next) any = t->dirty_from >= 0 || t->counts_dirty;
     if (!any) return;
     int saved = 0;
-    double now = yc_now();
+    double now = yb_now();
     yc_store_begin();
     for (yc_thread *t = CORE.threads; t; t = t->next) {
         if (t->dirty_from >= 0) {
@@ -733,7 +733,7 @@ void yc_flush_all(void) {
     yc_agent_opts_flush();
     yc_catalog_flush();
     /* the items of threads nobody looks at go from memory a while after (all written now) */
-    double now = yc_now();
+    double now = yb_now();
     for (yc_thread *t = CORE.threads; t; t = t->next)
         if (t->loaded && t->id > 0 && t->nitems && !t->items_watched && !t->drv && !t->deferred && t->unwatched_since > 0 && t->dirty_from < 0 &&
             now - t->unwatched_since > YC_UNLOAD_SECONDS && (t->status == TH_IDLE || t->status == TH_ERROR)) {
@@ -756,7 +756,7 @@ static void close_streams(yc_thread *t) { t->text_seq = t->thought_seq = -1; }
 
 void yc_ev_session(yc_thread *t, const char *session_id) {
     if (!session_id) return;
-    yc_replace(&t->session, session_id);
+    yb_replace(&t->session, session_id);
     yc_save_thread(t);
 }
 
@@ -769,7 +769,7 @@ char *yc_session_lost(yc_thread *t, const char *note) {
     yc_save_thread(t);
     int user = -1;   /* the message being sent: the last one of the user's */
     for (int i = t->nitems - 1; i >= 0 && user < 0; i--) if (t->items[i].kind == IT_USER) user = i;
-    char *msg = yc_strdup(user >= 0 && t->items[user].text.p ? t->items[user].text.p : "");
+    char *msg = yb_strdup(user >= 0 && t->items[user].text.p ? t->items[user].text.p : "");
     int window = 0;   /* G25: the same agent: its window as it last said ("used size\tcost") */
     if (t->usage) sscanf(t->usage, "%*d %d", &window);
     yc_handoff_opts ho = { .message = msg, .budget = yc_handoff_budget(window, strlen(msg)), .thread_id = t->id };
@@ -796,10 +796,10 @@ void yc_appends_flush(yc_thread *t) {
         m->ver = t->items_ver;
         m->thread = t->id;
         m->seq = t->append_seq;
-        m->s1 = yc_buf_take(&t->append);
+        m->s1 = yb_buf_take(&t->append);
         yc_emit(m);
     }
-    yc_buf_free(&t->append);
+    yb_buf_free(&t->append);
     for (int i = 0; i < nappend_waiting; i++)
         if (append_waiting[i] == t->id) { append_waiting[i] = append_waiting[--nappend_waiting]; break; }
 }
@@ -847,9 +847,9 @@ void yc_ev_tool_output(yc_thread *t, const char *tool_id, const char *chunk, siz
     if (!it || it->out_full || (it->status != TS_RUNNING && it->status != TS_PENDING)) return;   /* not here, or over: its whole output came */
     if (it->live_seen > (uint64_t)1 << 40) return;   /* (a counter that cannot wrap) */
     size_t have = it->output ? strlen(it->output) : 0;
-    yc_buf b = { 0 };
-    if (have) yc_buf_append(&b, it->output, have);
-    for (size_t i = 0; i < n; i++) { char c = chunk[i] ? chunk[i] : '?'; yc_buf_append(&b, &c, 1); }   /* a C string: no NUL in it */
+    yb_buf b = { 0 };
+    if (have) yb_buf_append(&b, it->output, have);
+    for (size_t i = 0; i < n; i++) { char c = chunk[i] ? chunk[i] : '?'; yb_buf_append(&b, &c, 1); }   /* a C string: no NUL in it */
     it->live_seen += n;
     if (b.len > LIVE_OUT_MAX) {   /* the start kept, a line for what is left out, the end */
         size_t head = LIVE_HEAD, tail = LIVE_OUT_MAX / 2;
@@ -857,17 +857,17 @@ void yc_ev_tool_output(yc_thread *t, const char *tool_id, const char *chunk, siz
         size_t from = b.len - tail;
         while (from < b.len && ((unsigned char)b.p[from] & 0xc0) == 0x80) from++;
         char note[96];
-        int nn = yc_snprintf(note, sizeof note, "\n[ycode: %llu bytes of output left out here]\n", (unsigned long long)(it->live_seen - head - (b.len - from)));
-        yc_buf c = { 0 };
-        yc_buf_append(&c, b.p, head);
-        yc_buf_append(&c, note, (size_t)nn);
-        yc_buf_append(&c, b.p + from, b.len - from);
-        yc_buf_free(&b);
+        int nn = yb_snprintf(note, sizeof note, "\n[ycode: %llu bytes of output left out here]\n", (unsigned long long)(it->live_seen - head - (b.len - from)));
+        yb_buf c = { 0 };
+        yb_buf_append(&c, b.p, head);
+        yb_buf_append(&c, note, (size_t)nn);
+        yb_buf_append(&c, b.p + from, b.len - from);
+        yb_buf_free(&b);
         b = c;
     }
     free(it->output);
-    it->output = yc_buf_take(&b);
-    yc_buf_free(&b);
+    it->output = yb_buf_take(&b);
+    yb_buf_free(&b);
     t->items_ver++;   /* (not written to the database: the whole output at its end is) */
     it->ver = t->items_ver;
     if (!live_ready) { yc_item_emit(t, it); yc_live_sent++; return; }
@@ -895,7 +895,7 @@ void yc_ev_text(yc_thread *t, bool thought, const char *msg_id, const char *text
     if (it && (t->items[t->nitems - 1].seq != it->seq || (msg_id && it->msg_id && strcmp(msg_id, it->msg_id)))) it = NULL;
     if (!it) {
         it = yc_item_new(t, thought ? IT_THOUGHT : IT_TEXT);
-        it->msg_id = yc_strdup(msg_id);
+        it->msg_id = yb_strdup(msg_id);
         *open = it->seq;
         if (thought) t->text_seq = -1; else t->thought_seq = -1;
         yc_item_emit(t, it);
@@ -905,13 +905,13 @@ void yc_ev_text(yc_thread *t, bool thought, const char *msg_id, const char *text
     if (it->text.len + len > YC_ITEM_TEXT_MAX) {   /* the part that fits, then the note: whole lines are not looked for */
         len = YC_ITEM_TEXT_MAX - it->text.len;
         while (len && ((unsigned char)text[len] & 0xC0) == 0x80) len--;   /* not in the middle of a character */
-        yc_buf_append(&it->text, text, len);
-        yc_buf_append(&it->text, cut_note, sizeof cut_note - 1);
+        yb_buf_append(&it->text, text, len);
+        yb_buf_append(&it->text, cut_note, sizeof cut_note - 1);
         text = it->text.p + it->text.len - len - (sizeof cut_note - 1);
         len += sizeof cut_note - 1;   /* what goes to the window: the part that fit and the note */
-    } else yc_buf_append(&it->text, text, len);
+    } else yb_buf_append(&it->text, text, len);
     yc_item_dirty(t, it);
-    it->grew_at = yc_now();
+    it->grew_at = yb_now();
     bool counted = it->sizes_key == it->ver + 1 && it->sizes_len + len == it->text.len;   /* K3: up to date before this append */
     t->items_ver++;
     it->ver = t->items_ver;
@@ -927,19 +927,19 @@ void yc_ev_text(yc_thread *t, bool thought, const char *msg_id, const char *text
         append_waiting[nappend_waiting++] = t->id;
     }
     t->append_seq = it->seq;
-    yc_buf_append(&t->append, text, len);
+    yb_buf_append(&t->append, text, len);
 }
 
 /* the row's first line, "agent \t seconds \t tokens", once its time or tokens are known */
 static void sub_stats(yc_item *it, int secs, int tokens) {
     char head[64];
-    int n = yc_snprintf(head, sizeof head, "agent\t%d\t%d", secs, tokens);
+    int n = yb_snprintf(head, sizeof head, "agent\t%d\t%d", secs, tokens);
     size_t old = strcspn(it->text.p ? it->text.p : "", "\n");
     if (old > it->text.len) old = it->text.len;
-    yc_buf b = { 0 };
-    yc_buf_append(&b, head, (size_t)n);
-    yc_buf_append(&b, it->text.p + old, it->text.len - old);
-    yc_buf_free(&it->text);
+    yb_buf b = { 0 };
+    yb_buf_append(&b, head, (size_t)n);
+    yb_buf_append(&b, it->text.p + old, it->text.len - old);
+    yb_buf_free(&it->text);
     it->text = b;
 }
 
@@ -989,10 +989,10 @@ yc_thread *yc_sub_thread(yc_thread *parent, const char *tool_id, const char *tit
     x = yc_thread_alloc(id, parent->project);
     x->parent = parent->id;
     x->parent_seq = row->seq;
-    x->title = yc_strdup(title && *title ? title : row->title ? row->title : "Sub-agent");
-    x->agent = yc_strdup(parent->agent);
-    x->branch = yc_strdup(parent->branch);
-    x->worktree = yc_strdup(parent->worktree);   /* its folder: the parent's */
+    x->title = yb_strdup(title && *title ? title : row->title ? row->title : "Sub-agent");
+    x->agent = yb_strdup(parent->agent);
+    x->branch = yb_strdup(parent->branch);
+    x->worktree = yb_strdup(parent->worktree);   /* its folder: the parent's */
     x->driver = parent->driver;
     x->loaded = true;
     x->status = TH_RUNNING;
@@ -1004,7 +1004,7 @@ yc_thread *yc_sub_thread(yc_thread *parent, const char *tool_id, const char *tit
     yc_prune_children(parent->id);   /* B9: the newest YC_SUB_KEEP of them stay */
     if (prompt && *prompt) {   /* what it was asked: its first message */
         yc_item *u = yc_item_new(x, IT_USER);
-        yc_buf_puts(&u->text, prompt);
+        yb_buf_puts(&u->text, prompt);
         yc_item_emit(x, u);
     }
     return x;
@@ -1028,7 +1028,7 @@ void yc_sub_thread_end(yc_thread *x, bool failed) {
 
 void yc_ev_limits(yc_thread *t, const char *limits_json) {
     if (!t->agent || !limits_json) return;
-    char *key = yc_printf("limits:%s", t->agent);
+    char *key = yb_printf("limits:%s", t->agent);
     yc_agent_opts_put(key, limits_json);   /* the account's, not the thread's: every thread of that agent shows it */
     free(key);
     yc_quota_session_said(t->agent);   /* batch 13: RK_QUOTA shows them too */
@@ -1062,15 +1062,15 @@ void yc_ev_tool(yc_thread *t, const char *tool_id, const char *title, const char
         if (t->items[i].kind == IT_TOOL && t->items[i].tool_id && !strcmp(t->items[i].tool_id, tool_id)) { it = &t->items[i]; break; }
     if (!it) {
         it = yc_item_new(t, IT_TOOL);
-        it->tool_id = yc_strdup(tool_id);
+        it->tool_id = yb_strdup(tool_id);
         close_streams(t);
     }
-    if (title) yc_replace(&it->title, title);
-    if (kind && !it->text.len) yc_buf_puts(&it->text, kind);   /* the tool kind rides in text */
+    if (title) yb_replace(&it->title, title);
+    if (kind && !it->text.len) yb_buf_puts(&it->text, kind);   /* the tool kind rides in text */
     if (status >= 0) it->status = status;
     if (it->status != TS_RUNNING && it->status != TS_PENDING) it->runs_on = false;   /* ended: nothing goes on */
-    if (input) yc_replace(&it->input, input);
-    if (output) { yc_replace(&it->output, output); it->out_full = 0; }   /* whole again */
+    if (input) yb_replace(&it->input, input);
+    if (output) { yb_replace(&it->output, output); it->out_full = 0; }   /* whole again */
     bool listed = kind_is(&it->text, "agent") && sub_track(t, it);
     yc_item_emit(t, it);
     if (listed) yc_emit_summary(t);
@@ -1120,8 +1120,8 @@ void yc_ev_tool_note(yc_thread *t, const char *tool_id, const char *line) {
     if (yc_count_lines(it->text.p, it->text.len) > YC_SUB_LINES) return;
     size_t n = strcspn(line, "\n");
     if (n > 300) n = 300;   /* one step, one short line */
-    yc_buf_puts(&it->text, "\n");
-    yc_buf_append(&it->text, line, n);
+    yb_buf_puts(&it->text, "\n");
+    yb_buf_append(&it->text, line, n);
     yc_item_emit(t, it);
     for (int k = 0; k < t->nsubs; k++) if (t->subs[k].seq == it->seq) { yc_emit_summary(t); break; }   /* its step, in the list */
 }
@@ -1130,7 +1130,7 @@ void yc_ev_background(yc_thread *t, const char *lines) {
     if (lines && !*lines) lines = NULL;
     if ((!lines && !t->bg) || (lines && t->bg && !strcmp(lines, t->bg))) return;
     char *was = t->bg;
-    t->bg = lines ? yc_strdup(lines) : NULL;
+    t->bg = lines ? yb_strdup(lines) : NULL;
     int64_t now = now_ms();
     for (const char *line = was; line && *line;) {   /* those it no longer lists: ended (how, when told) */
         const char *end = strchr(line, '\n');
@@ -1202,17 +1202,17 @@ void yc_ev_plan(yc_thread *t, const char *entries_json) {
     yc_item *it = t->plan_seq >= 0 ? yc_item_get(t, t->plan_seq) : NULL;
     if (!it) { it = yc_item_new(t, IT_PLAN); t->plan_seq = it->seq; }
     it->text.len = 0;
-    yc_buf_puts(&it->text, entries_json ? entries_json : "[]");
+    yb_buf_puts(&it->text, entries_json ? entries_json : "[]");
     yc_item_emit(t, it);
 }
 
 yc_item *yc_ev_permission(yc_thread *t, const char *title, const char *detail, const char *options_json, const char *token) {
     yc_item *it = yc_item_new(t, IT_PERMISSION);
-    it->title = yc_strdup(title ? title : YC_T("core-permission"));
-    it->input = yc_strdup(options_json ? options_json : "[]");
-    it->token = yc_strdup(token);
-    if (detail) yc_buf_puts(&it->text, detail);
-    it->asked_at = yc_now();   /* J52: nobody there to answer it: refused in agents.unattendedAsk */
+    it->title = yb_strdup(title ? title : YC_T("core-permission"));
+    it->input = yb_strdup(options_json ? options_json : "[]");
+    it->token = yb_strdup(token);
+    if (detail) yb_buf_puts(&it->text, detail);
+    it->asked_at = yb_now();   /* J52: nobody there to answer it: refused in agents.unattendedAsk */
     close_streams(t);
     yc_item_emit(t, it);
     yc_item_save(t, it);
@@ -1297,7 +1297,7 @@ yc_item *yc_ev_question(yc_thread *t, yyjson_val *questions, bool other_default,
         yyjson_val *o;
         yyjson_arr_foreach(yyjson_obj_get(first, "options"), i, n, o) {
             yyjson_mut_val *x = yyjson_mut_obj(od);
-            char *oid = yc_printf("answer:%s", yc_jstr(o, "label"));
+            char *oid = yb_printf("answer:%s", yc_jstr(o, "label"));
             yyjson_mut_obj_add_strcpy(od, x, "optionId", oid);
             yyjson_mut_obj_add_strcpy(od, x, "name", yc_jstr(o, "label"));
             yyjson_mut_obj_add_str(od, x, "kind", "allow_once");
@@ -1360,8 +1360,8 @@ void yc_config_keep(yc_thread *t) {
     yyjson_obj_foreach(yyjson_doc_get_root(d), i, n, key, val) {
         const char *id = yyjson_get_str(key), *cur = yyjson_get_str(val);
         if (!id || !cur || k == 16 || yyjson_obj_get(yyjson_doc_get_root(wd), id)) continue;
-        ids[k] = yc_strdup(id);
-        values[k++] = yc_strdup(cur);
+        ids[k] = yb_strdup(id);
+        values[k++] = yb_strdup(cur);
     }
     yyjson_doc_free(wd);
     yyjson_doc_free(d);
@@ -1373,7 +1373,7 @@ char *yc_want_get(const yc_thread *t, const char *id) {
     if (!t->want_config || !id) return NULL;
     yyjson_doc *d = yyjson_read(t->want_config, strlen(t->want_config), 0);
     yyjson_val *v = yyjson_obj_get(yyjson_doc_get_root(d), id);
-    char *value = yyjson_is_str(v) ? yc_strdup(yyjson_get_str(v)) : NULL;
+    char *value = yyjson_is_str(v) ? yb_strdup(yyjson_get_str(v)) : NULL;
     yyjson_doc_free(d);
     return value;
 }
@@ -1385,7 +1385,7 @@ char *yc_want_take(yc_thread *t, const char *id) {
     yyjson_doc_free(d);
     yyjson_mut_val *root = yyjson_mut_doc_get_root(m);
     yyjson_mut_val *v = yyjson_mut_obj_get(root, id);
-    char *value = yyjson_mut_is_str(v) ? yc_strdup(yyjson_mut_get_str(v)) : NULL;
+    char *value = yyjson_mut_is_str(v) ? yb_strdup(yyjson_mut_get_str(v)) : NULL;
     if (value) yyjson_mut_obj_remove_key(root, id);
     free(t->want_config);
     t->want_config = yyjson_mut_obj_size(root) ? yyjson_mut_write(m, 0, NULL) : NULL;
@@ -1410,9 +1410,9 @@ static void apply_wanted(yc_thread *t, const char *config_json) {
         const char *id = yc_jstr(o, "id"), *cur = yc_jstr(o, "currentValue");
         yyjson_val *w = id ? yyjson_obj_get(yyjson_doc_get_root(wd), id) : NULL;
         if (!yyjson_is_str(w) || nids == 16) continue;
-        if (cur && !strcmp(cur, yyjson_get_str(w))) { ids[nids] = yc_strdup(id); set[nids++] = false; continue; }   /* in effect */
+        if (cur && !strcmp(cur, yyjson_get_str(w))) { ids[nids] = yb_strdup(id); set[nids++] = false; continue; }   /* in effect */
         yyjson_arr_foreach(yyjson_obj_get(o, "options"), j, k, c)   /* a value it offers */
-            if (yc_jstr(c, "value") && !strcmp(yc_jstr(c, "value"), yyjson_get_str(w))) { ids[nids] = yc_strdup(id); set[nids++] = true; break; }
+            if (yc_jstr(c, "value") && !strcmp(yc_jstr(c, "value"), yyjson_get_str(w))) { ids[nids] = yb_strdup(id); set[nids++] = true; break; }
     }
     yyjson_doc_free(wd);
     yyjson_doc_free(d);
@@ -1464,14 +1464,14 @@ void yc_ev_config(yc_thread *t, const char *config_json) {
     if (!config_json) return;
     char *own = yc_agent_config_models(yc_agent_find(t->agent), config_json);   /* a profile's models in the agent's place */
     if (own) config_json = own;
-    yc_replace(&t->config_json, config_json);
+    yb_replace(&t->config_json, config_json);
     config_now_put(t, config_json);   /* before apply_wanted takes from want_config: one of the two always has it */
     yc_agent_opts_put(t->agent, config_json);   /* the agent's options, for a draft of it */
     yc_prefs_confirm(t, config_json);   /* the person's picks it took: kept for their next draft */
     apply_wanted(t, config_json);
     yc_msg *m = yc_msg_new(EV_CONFIG);
     m->thread = t->id;
-    m->s1 = yc_strdup(config_json);
+    m->s1 = yb_strdup(config_json);
     yc_emit(m);
     free(own);
 }
@@ -1480,9 +1480,9 @@ void yc_ev_config(yc_thread *t, const char *config_json) {
 
 void yc_ev_usage(yc_thread *t, int used, int size, const char *cost) {
     char s[USAGE_TEXT];
-    yc_snprintf(s, sizeof s, "%d %d\t%s", used, size, cost ? cost : "");
+    yb_snprintf(s, sizeof s, "%d %d\t%s", used, size, cost ? cost : "");
     if (!t->usage || strcmp(t->usage, s)) {   /* kept, so an old thread's header has it before its agent runs again */
-        yc_replace(&t->usage, s);
+        yb_replace(&t->usage, s);
         if (t->id > 0) yc_store_set_usage(t->id, s);
     }
     yc_emit_usage(t);
@@ -1513,11 +1513,11 @@ void yc_emit_usage(yc_thread *t) {
     m->thread = t->id;
     m->i1 = ctx ? used : 0;
     m->i2 = ctx ? size : 0;
-    m->s1 = ctx && tab[1] ? yc_strdup(tab + 1) : NULL;
+    m->s1 = ctx && tab[1] ? yb_strdup(tab + 1) : NULL;
     m->ver = (uint64_t)yc_spent_tokens(&t->spent);
     m->base = (uint64_t)yc_spent_tokens(&k);
-    if (t->spent.usd >= 0) m->s2 = yc_printf("%.2f", t->spent.usd);
-    if (k.usd >= 0) m->s3 = yc_printf("%.2f", k.usd);
+    if (t->spent.usd >= 0) m->s2 = yb_printf("%.2f", t->spent.usd);
+    if (k.usd >= 0) m->s3 = yb_printf("%.2f", k.usd);
     yc_emit(m);
 }
 
@@ -1531,7 +1531,7 @@ void yc_ev_spent(yc_thread *t, const yc_spent *s) {
         if (s->usd >= 0) both[i]->usd = (both[i]->usd < 0 ? 0 : both[i]->usd) + s->usd;
     }
     if (t->id > 0) {
-        char *row = yc_printf("%lld %lld %lld %lld %.6f", (long long)t->spent.in, (long long)t->spent.out, (long long)t->spent.cache_read,
+        char *row = yb_printf("%lld %lld %lld %lld %.6f", (long long)t->spent.in, (long long)t->spent.out, (long long)t->spent.cache_read,
                               (long long)t->spent.cache_write, t->spent.usd);
         yc_store_set_spent(t->id, row);
         free(row);
@@ -1560,13 +1560,13 @@ void yc_want_put(yc_thread *t, const char *id, const char *value) {
 void yc_ev_commands(yc_thread *t, const char *commands_json) {
     if (!commands_json) return;
     if (t->agent) {   /* for a draft of its agent, and its old threads (RK_AGENTOPTS "cmds:<agent>") */
-        char *key = yc_printf("cmds:%s", t->agent);
+        char *key = yb_printf("cmds:%s", t->agent);
         yc_agent_opts_put(key, commands_json);
         free(key);
     }
     yc_msg *m = yc_msg_new(EV_COMMANDS);
     m->thread = t->id;
-    m->s1 = yc_strdup(commands_json);
+    m->s1 = yb_strdup(commands_json);
     yc_emit(m);
 }
 
@@ -1583,7 +1583,7 @@ void yc_cmd_add(yyjson_mut_doc *d, yyjson_mut_val *arr, const char *name, const 
     yyjson_mut_val *o = yyjson_mut_obj(d);
     yyjson_mut_obj_add_strncpy(d, o, "name", name, strcspn(name, " \t\r\n"));
     yyjson_mut_obj_add_strcpy(d, o, "description", desc);
-    yyjson_mut_obj_add_strncpy(d, o, "hint", hint ? hint : "", hint ? yc_utf8_cut(hint, strlen(hint), 120) : 0);
+    yyjson_mut_obj_add_strncpy(d, o, "hint", hint ? hint : "", hint ? yb_utf8_cut(hint, strlen(hint), 120) : 0);
     yyjson_mut_obj_add_str(d, o, "group", group ? group : "other");
     yyjson_mut_arr_append(arr, o);
 }
@@ -1603,17 +1603,17 @@ void yc_ev_compact(yc_thread *t, int state, const char *trigger, int before, int
     int b = 0, a = 0;
     if (it->text.p && it->text.len) sscanf(it->text.p, "%15[^\t]\t%d\t%d", was, &b, &a);
     char line[64];
-    yc_snprintf(line, sizeof line, "%s\t%d\t%d", trigger ? trigger : was, before > 0 ? before : b, after > 0 ? after : a);
+    yb_snprintf(line, sizeof line, "%s\t%d\t%d", trigger ? trigger : was, before > 0 ? before : b, after > 0 ? after : a);
     it->text.len = 0;
-    yc_buf_puts(&it->text, line);
+    yb_buf_puts(&it->text, line);
     it->status = state == 0 ? TS_RUNNING : state == 1 ? TS_DONE : TS_FAILED;
     yc_item_emit(t, it);
 }
 
 void yc_ev_title(yc_thread *t, const char *title) {
     if (!title || !*title || (t->title && !strcmp(t->title, title))) return;   /* (an agent saying back the name it was told) */
-    yc_replace(&t->title, title);
-    t->title[yc_utf8_trim(t->title, strlen(t->title))] = 0;   /* an agent's title cut inside a character */
+    yb_replace(&t->title, title);
+    t->title[yb_utf8_trim(t->title, strlen(t->title))] = 0;   /* an agent's title cut inside a character */
     yc_save_thread(t);
     yc_emit_thread(t);
 }
@@ -1663,7 +1663,7 @@ void yc_agent_gone(yc_thread *t) {
         }
         if (it->kind == IT_PERMISSION && !it->resolved) {
             it->resolved = 2;
-            yc_replace(&it->output, "Expired");
+            yb_replace(&it->output, "Expired");
             free(it->token);
             it->token = NULL;
             yc_item_emit(t, it);
@@ -1708,7 +1708,7 @@ void yc_ev_turn_ended(yc_thread *t, const char *stop, const char *error) {
         }
         if (it->kind == IT_PERMISSION && !it->resolved) {
             it->resolved = 2;
-            yc_replace(&it->output, "Expired");
+            yb_replace(&it->output, "Expired");
             free(it->token);
             it->token = NULL;
             yc_item_emit(t, it);
@@ -1718,15 +1718,15 @@ void yc_ev_turn_ended(yc_thread *t, const char *stop, const char *error) {
     if (t->turn_started_ms > 0) t->last_turn_secs = (int)((now_ms() - t->turn_started_ms + 500) / 1000);   /* J60: its report's card */
     if (t->turn_open) { t->turn_open = 0; if (t->id > 0) yc_store_set_turn_open(t->id, 0); }   /* J50: ended (done, failed or stopped) */
     t->turn_started_ms = 0;
-    t->ended_at = yc_now();   /* J58: reports that come soon after wait a little (core.c queue_report) */
+    t->ended_at = yb_now();   /* J58: reports that come soon after wait a little (core.c queue_report) */
     yc_emit_summary(t);
     if (!error) t->limit_until = 0;   /* a limit said but the turn went well: nothing to go on with */
     if (error) {
         yc_add_note(t, IT_ERROR, error);
         if (t->limit_until) {   /* a usage limit: the error says when it goes on (msg.h YC_LIMIT_MARGIN) */
             yc_item *e = &t->items[t->nitems - 1];
-            char *in = yc_printf("{\"continue_at\":%lld}", (long long)t->limit_until);
-            yc_replace(&e->input, in);
+            char *in = yb_printf("{\"continue_at\":%lld}", (long long)t->limit_until);
+            yb_replace(&e->input, in);
             free(in);
             t->limit_item = e->seq;
             yc_item_emit(t, e);
@@ -1766,7 +1766,7 @@ static yc_item *turn_user_item(yc_thread *t, int turn) {
 void yc_ev_resume_point(yc_thread *t, const char *point) {
     yc_item *u = turn_user_item(t, t->turn);
     if (!u || !point) return;
-    yc_replace(&u->output, point);   /* user items have no other use for output */
+    yb_replace(&u->output, point);   /* user items have no other use for output */
     yc_item_dirty(t, u);
 }
 
@@ -1781,16 +1781,16 @@ yc_files *yc_files_copy(const yc_files *f) {
     if (!f || !f->n) return NULL;
     yc_files *c = calloc(1, sizeof *c);
     c->paths = calloc((size_t)f->n + 1, sizeof(char *));
-    for (int i = 0; i < f->n; i++) c->paths[c->n++] = yc_strdup(f->paths[i]);
+    for (int i = 0; i < f->n; i++) c->paths[c->n++] = yb_strdup(f->paths[i]);
     if (f->labels) {
         c->labels = calloc((size_t)f->n + 1, sizeof(char *));
         if (!c->labels) abort();
-        for (int i = 0; i < f->n; i++) c->labels[i] = f->labels[i] ? yc_strdup(f->labels[i]) : NULL;
+        for (int i = 0; i < f->n; i++) c->labels[i] = f->labels[i] ? yb_strdup(f->labels[i]) : NULL;
     }
     if (f->b64) {
         c->b64 = calloc((size_t)f->n + 1, sizeof(char *));
         if (!c->b64) abort();
-        for (int i = 0; i < f->n; i++) c->b64[i] = yc_strdup(f->b64[i]);
+        for (int i = 0; i < f->n; i++) c->b64[i] = yb_strdup(f->b64[i]);
     }
     return c;
 }
@@ -1812,9 +1812,9 @@ void yc_files_parse(const char *json, yc_files *f) {
         const char *label = yyjson_is_obj(x) ? yc_jstr(x, "label") : NULL;
         if (label && *label && strlen(label) <= FILES_LABEL_MAX) {
             if (!f->labels) { f->labels = calloc(cap + 1, sizeof(char *)); if (!f->labels) abort(); }
-            f->labels[f->n] = yc_strdup(label);
+            f->labels[f->n] = yb_strdup(label);
         }
-        f->paths[f->n++] = yc_strdup(path);
+        f->paths[f->n++] = yb_strdup(path);
     }
     yyjson_doc_free(d);
 }
@@ -1837,11 +1837,11 @@ void yc_files_free(yc_files *f) {
 }
 
 char *yc_image_base64(const char *path) {
-    if (!yc_image_mime(path)) return NULL;
+    if (!yb_image_mime(path)) return NULL;
     size_t len = 0;
-    char *data = yc_fs_read(path, YC_IMAGE_MAX, &len);
+    char *data = yb_fs_read(path, YC_IMAGE_MAX, &len);
     if (!data) return NULL;
-    char *b64 = yc_base64((const unsigned char *)data, len);
+    char *b64 = yb_base64((const unsigned char *)data, len);
     free(data);
     return b64;
 }
@@ -1895,15 +1895,15 @@ static void load_row(void *u, const yc_item_row *r) {
     it->kind = r->kind;
     it->status = r->status;
     it->resolved = r->resolved;
-    yc_buf_puts(&it->text, r->text ? r->text : "");
-    it->title = yc_strdup(r->title);
-    it->input = yc_strdup(r->input);
-    it->detail = yc_strdup(r->detail);
+    yb_buf_puts(&it->text, r->text ? r->text : "");
+    it->title = yb_strdup(r->title);
+    it->input = yb_strdup(r->input);
+    it->detail = yb_strdup(r->detail);
     /* a long tool output stays in the database: here its head and tail (RK_TOOLOUT reads it whole) */
     size_t n = r->output && r->kind == IT_TOOL ? strlen(r->output) : 0;
     char *cut = n ? yc_out_cut(r->output, n) : NULL;
     if (cut) { it->output = cut; it->out_full = (uint32_t)n; }
-    else it->output = yc_strdup(r->output);
+    else it->output = yb_strdup(r->output);
 }
 
 static void load_work(void *u) {
@@ -1947,7 +1947,7 @@ static void install(yc_thread *t, yc_item *items, int n) {
             }
         }
         if (!stale_fix(it->kind, &it->status, &it->resolved)) continue;
-        if (it->kind == IT_PERMISSION) yc_replace(&it->output, "Expired");
+        if (it->kind == IT_PERMISSION) yb_replace(&it->output, "Expired");
         yc_item_dirty(t, it);
         it->ver = ++t->items_ver;
     }
@@ -2001,8 +2001,8 @@ void yc_thread_load(yc_thread *t) {
     if (!j) abort();
     j->thread = t->id;
     char key[48];
-    yc_snprintf(key, sizeof key, "items:%lld", (long long)t->id);
-    yc_sched(&(yc_task_opts){ .lane = YC_LANE_DB, .prio = YC_PRIO_VISIBLE, .key = key }, load_work, load_done, j);
+    yb_snprintf(key, sizeof key, "items:%lld", (long long)t->id);
+    yb_sched(&(yb_task_opts){ .lane = YC_LANE_DB, .prio = YC_PRIO_VISIBLE, .key = key }, load_work, load_done, j);
 }
 
 /* the last resort (yc_item_new on a thread not read): on the loop, at once */
@@ -2031,7 +2031,7 @@ static void send_res(int64_t thread, int op, uint64_t ver) {
  * text: the pages have that) */
 static void send_snapshot(yc_thread *t, uint64_t have) {
     if (have && have == t->items_ver) { send_res(t->id, RES_SAME, t->items_ver); return; }
-    yc_buf b = { 0 };
+    yb_buf b = { 0 };
     for (int i = 0; i < t->nitems; i++) {
         yc_index_entry e = item_entry(&t->items[i]);
         yc_index_put(&b, &e);
@@ -2041,17 +2041,17 @@ static void send_snapshot(yc_thread *t, uint64_t have) {
     m->i3 = RES_SNAP;
     m->ver = t->items_ver;
     m->nblob = b.len;
-    m->blob = b.len ? yc_buf_take(&b) : NULL;
-    yc_buf_free(&b);
+    m->blob = b.len ? yb_buf_take(&b) : NULL;
+    yb_buf_free(&b);
     yc_emit(m);
 }
 
 /* RK_PAGE: from the items in memory when the thread is read; else NULL, and the pool reads the database's */
 char *yc_res_page_now(yc_rkey key, size_t *n, char **err) {
     yc_thread *t = key.id > 0 ? yc_thread_get(key.id) : NULL;
-    if (!t) { *err = yc_strdup(YC_T("core-no-thread")); return NULL; }
+    if (!t) { *err = yb_strdup(YC_T("core-no-thread")); return NULL; }
     if (!t->loaded) return NULL;   /* the database's (yc_res_page, on the pool) */
-    yc_buf b = { 0 };
+    yb_buf b = { 0 };
     int from = key.n * YC_PAGE_ITEMS;
     for (int i = from; i >= 0 && i < t->nitems && i < from + YC_PAGE_ITEMS; i++) {
         yc_item *it = &t->items[i];
@@ -2062,8 +2062,8 @@ char *yc_res_page_now(yc_rkey key, size_t *n, char **err) {
         free(out);
     }
     *n = b.len;
-    char *data = b.len ? yc_buf_take(&b) : yc_strdup("");
-    yc_buf_free(&b);
+    char *data = b.len ? yb_buf_take(&b) : yb_strdup("");
+    yb_buf_free(&b);
     return data;
 }
 
@@ -2071,26 +2071,26 @@ char *yc_res_page_now(yc_rkey key, size_t *n, char **err) {
  * (yc_res_toolout, from the database) */
 char *yc_res_toolout_now(yc_rkey key, size_t *n, char **err) {
     yc_thread *t = key.id > 0 ? yc_thread_get(key.id) : NULL;
-    if (!t) { *err = yc_strdup(YC_T("core-no-thread")); return NULL; }
+    if (!t) { *err = yb_strdup(YC_T("core-no-thread")); return NULL; }
     if (!t->loaded) return NULL;   /* the database's */
     yc_item *it = yc_item_get(t, key.n);
-    if (!it) { *err = yc_strdup(YC_T("core-no-item")); return NULL; }
+    if (!it) { *err = yb_strdup(YC_T("core-no-item")); return NULL; }
     if (it->out_full) return NULL;   /* in the database only */
     *n = it->output ? strlen(it->output) : 0;
-    return yc_strdup(it->output ? it->output : "");
+    return yb_strdup(it->output ? it->output : "");
 }
 
 char *yc_res_toolout(const char *root, yc_rkey key, const char *extra, size_t *n, char **err) {
     (void)root; (void)extra;
     char *out = yc_store_read_output(key.id, key.n, n);
-    if (!out) *err = yc_strdup(YC_T("core-output-failed"));
+    if (!out) *err = yb_strdup(YC_T("core-output-failed"));
 
     return out;
 }
 
 /* ---- a thread not read: what the database has, without reading it into memory ---- */
 
-typedef struct { int64_t thread; yc_buf b; bool ok; } index_job;
+typedef struct { int64_t thread; yb_buf b; bool ok; } index_job;
 
 static void index_row(void *u, const yc_index_row *r) {
     index_job *j = u;
@@ -2115,7 +2115,7 @@ static void index_done(void *u, bool ran) {
             yc_msg *m = yc_msg_new(EV_RES);
             yc_msg_set_key(m, (yc_rkey){ RK_ITEMS, t->id, 0, NULL });
             m->i3 = RES_ERROR;
-            m->blob = yc_strdup(YC_T("core-load-failed"));
+            m->blob = yb_strdup(YC_T("core-load-failed"));
             m->nblob = strlen(m->blob);
             yc_emit(m);
         } else {
@@ -2124,16 +2124,16 @@ static void index_done(void *u, bool ran) {
             m->i3 = RES_SNAP;
             m->ver = t->items_ver;   /* not read, nothing changed it: the version stands for what the database has */
             m->nblob = j->b.len;
-            m->blob = j->b.len ? yc_buf_take(&j->b) : NULL;
+            m->blob = j->b.len ? yb_buf_take(&j->b) : NULL;
             yc_emit(m);
         }
     }
-    yc_buf_free(&j->b);
+    yb_buf_free(&j->b);
     free(j);
 }
 
 /* RK_PAGE of a thread not read: its rows from the database, as the items would be once read */
-typedef struct { yc_buf b; } page_job;
+typedef struct { yb_buf b; } page_job;
 
 static void page_row(void *u, const yc_item_row *r) {
     page_job *j = u;
@@ -2152,13 +2152,13 @@ char *yc_res_page(const char *root, yc_rkey key, const char *extra, size_t *n, c
     (void)root; (void)extra;
     page_job j = { { 0 } };
     if (!yc_store_read_items_at(key.id, key.n * YC_PAGE_ITEMS, YC_PAGE_ITEMS, page_row, &j)) {
-        yc_buf_free(&j.b);
-        *err = yc_strdup(YC_T("core-load-failed"));
+        yb_buf_free(&j.b);
+        *err = yb_strdup(YC_T("core-load-failed"));
         return NULL;
     }
     *n = j.b.len;
-    char *data = j.b.len ? yc_buf_take(&j.b) : yc_strdup("");
-    yc_buf_free(&j.b);
+    char *data = j.b.len ? yb_buf_take(&j.b) : yb_strdup("");
+    yb_buf_free(&j.b);
     return data;
 }
 
@@ -2168,7 +2168,7 @@ char *yc_res_page(const char *root, yc_rkey key, const char *extra, size_t *n, c
 #define TS_SEARCH_ALL 60
 #define TS_SEARCH_THREAD 500
 #define TS_SEARCH_PER_THREAD 3
-typedef struct { yc_buf b; const char *q; bool all; int64_t last; int run; } search_job;
+typedef struct { yb_buf b; const char *q; bool all; int64_t last; int run; } search_job;
 
 static void search_hit(void *u, int64_t thread, int seq, const char *text) {
     search_job *j = u;
@@ -2183,10 +2183,10 @@ static void search_hit(void *u, int64_t thread, int seq, const char *text) {
     size_t from = at > 40 ? at - 40 : 0, to = at + qn + 80 < tn ? at + qn + 80 : tn;
     while (from > 0 && ((unsigned char)text[from] & 0xC0) == 0x80) from--;
     while (to < tn && ((unsigned char)text[to] & 0xC0) == 0x80) to++;
-    char *snip = yc_strndup(text ? text + from : "", to - from);
+    char *snip = yb_strndup(text ? text + from : "", to - from);
     for (char *p = snip; *p; p++) if (*p == '\n' || *p == '\t' || *p == '\r') *p = ' ';   /* one line, no tab */
-    char *line = yc_printf("%lld\t%d\t%s%s%s\n", (long long)thread, seq, from ? "\xe2\x80\xa6" : "", snip, to < tn ? "\xe2\x80\xa6" : "");
-    yc_buf_puts(&j->b, line);
+    char *line = yb_printf("%lld\t%d\t%s%s%s\n", (long long)thread, seq, from ? "\xe2\x80\xa6" : "", snip, to < tn ? "\xe2\x80\xa6" : "");
+    yb_buf_puts(&j->b, line);
     free(line);
     free(snip);
 }
@@ -2194,15 +2194,15 @@ static void search_hit(void *u, int64_t thread, int seq, const char *text) {
 char *yc_res_threadsearch(const char *root, yc_rkey key, const char *extra, size_t *n, char **err) {
     (void)root; (void)extra;
     search_job j = { { 0 }, key.path ? key.path : "", key.id == 0, 0, 0 };
-    if (!yc_store_search(j.q, key.id, key.id ? TS_SEARCH_THREAD : TS_SEARCH_ALL, search_hit, &j)) { yc_buf_free(&j.b); *err = yc_strdup(YC_T("core-load-failed")); return NULL; }
+    if (!yc_store_search(j.q, key.id, key.id ? TS_SEARCH_THREAD : TS_SEARCH_ALL, search_hit, &j)) { yb_buf_free(&j.b); *err = yb_strdup(YC_T("core-load-failed")); return NULL; }
     *n = j.b.len;
-    char *data = j.b.len ? yc_buf_take(&j.b) : yc_strdup("");
-    yc_buf_free(&j.b);
+    char *data = j.b.len ? yb_buf_take(&j.b) : yb_strdup("");
+    yb_buf_free(&j.b);
     return data;
 }
 
 /* RK_PROMPTS (the DB lane): key.id a project; see msg.h. A text seen already is left out (a hash each: YC_PROMPTS_MAX of them) */
-typedef struct { yc_buf b; uint64_t seen[YC_PROMPTS_MAX]; int n; } prompts_job;
+typedef struct { yb_buf b; uint64_t seen[YC_PROMPTS_MAX]; int n; } prompts_job;
 
 static void prompt_row(void *u, int64_t thread, const char *text) {
     prompts_job *j = u;
@@ -2213,12 +2213,12 @@ static void prompt_row(void *u, int64_t thread, const char *text) {
     for (int i = 0; i < j->n; i++) if (j->seen[i] == h) return;
     j->seen[j->n++] = h;
     char head[32];
-    yc_snprintf(head, sizeof head, "%lld\t", (long long)thread);
-    yc_buf_puts(&j->b, head);
+    yb_snprintf(head, sizeof head, "%lld\t", (long long)thread);
+    yb_buf_puts(&j->b, head);
     size_t at = j->b.len;
-    yc_buf_append(&j->b, text, tn);
+    yb_buf_append(&j->b, text, tn);
     for (size_t i = at; i < j->b.len; i++) if (j->b.p[i] == '\x1e') j->b.p[i] = ' ';
-    yc_buf_puts(&j->b, "\x1e");
+    yb_buf_puts(&j->b, "\x1e");
 }
 
 char *yc_res_prompts(const char *root, yc_rkey key, const char *extra, size_t *n, char **err) {
@@ -2226,10 +2226,10 @@ char *yc_res_prompts(const char *root, yc_rkey key, const char *extra, size_t *n
     prompts_job *j = calloc(1, sizeof *j);
     if (!j) abort();
     /* more rows than kept: the ones left out (repeated, too long) leave room for older ones */
-    if (!yc_store_prompts(key.id, 2 * YC_PROMPTS_MAX, prompt_row, j)) { yc_buf_free(&j->b); free(j); *err = yc_strdup(YC_T("core-load-failed")); return NULL; }
+    if (!yc_store_prompts(key.id, 2 * YC_PROMPTS_MAX, prompt_row, j)) { yb_buf_free(&j->b); free(j); *err = yb_strdup(YC_T("core-load-failed")); return NULL; }
     *n = j->b.len;
-    char *data = j->b.len ? yc_buf_take(&j->b) : yc_strdup("");
-    yc_buf_free(&j->b);
+    char *data = j->b.len ? yb_buf_take(&j->b) : yb_strdup("");
+    yb_buf_free(&j->b);
     free(j);
     return data;
 }
@@ -2250,15 +2250,15 @@ void yc_items_sub(int64_t thread, uint64_t have, int client) {
     if (!j) abort();
     j->thread = t->id;
     char key[48];
-    yc_snprintf(key, sizeof key, "index:%lld", (long long)t->id);
-    yc_sched(&(yc_task_opts){ .lane = YC_LANE_DB, .prio = YC_PRIO_VISIBLE, .key = key }, index_work, index_done, j);
+    yb_snprintf(key, sizeof key, "index:%lld", (long long)t->id);
+    yb_sched(&(yb_task_opts){ .lane = YC_LANE_DB, .prio = YC_PRIO_VISIBLE, .key = key }, index_work, index_done, j);
 }
 
 void yc_items_unsub(int64_t thread, int client) {
     yc_thread *t = thread > 0 ? yc_thread_get(thread) : NULL;
     if (!t) return;
     t->items_watched &= ~yc_client_bit((uint32_t)client);
-    if (!t->items_watched) t->unwatched_since = yc_now();
+    if (!t->items_watched) t->unwatched_since = yb_now();
 }
 
 /* F5: a background task's output file, from its line in t->bg ("id \t kind \t what \t flags \t path"); malloc'd, NULL none.
@@ -2274,8 +2274,8 @@ char *yc_bg_output_path(int64_t thread, const char *task) {
             size_t fn;
             const char *f = bg_field(line, n, 4, &fn);   /* (a field of its own: the limit after it) */
             if (!f || !fn) return NULL;
-            char *path = yc_strndup(f, fn);
-            if (!yc_path_absolute(path)) { free(path); return NULL; }   /* (C:\... on Windows) */
+            char *path = yb_strndup(f, fn);
+            if (!yb_path_absolute(path)) { free(path); return NULL; }   /* (C:\... on Windows) */
             return path;
         }
         line = end ? end + 1 : NULL;
@@ -2301,15 +2301,15 @@ bool yc_bg_stoppable(yc_thread *t, const char *task) {   /* its line's flags hav
 /* RK_BGOUT (the IO lane): the end of the file the extra names, cut on a line's start; "" none yet */
 char *yc_res_bgout(const char *root, yc_rkey key, const char *extra, size_t *n, char **err) {
     (void)root; (void)key;
-    if (!extra || !*extra) { *n = 0; return yc_strdup(""); }
+    if (!extra || !*extra) { *n = 0; return yb_strdup(""); }
     FILE *f = fopen(extra, "rb");
-    if (!f) { *n = 0; return yc_strdup(""); }   /* not written yet */
+    if (!f) { *n = 0; return yb_strdup(""); }   /* not written yet */
     fseek(f, 0, SEEK_END);
     long size = ftell(f);
     long from = size > (long)YC_BGOUT_TAIL ? size - (long)YC_BGOUT_TAIL : 0;
     fseek(f, from, SEEK_SET);
     char *buf = malloc((size_t)(size - from) + 1);
-    if (!buf) { fclose(f); *err = yc_strdup(YC_T("core-load-failed")); return NULL; }
+    if (!buf) { fclose(f); *err = yb_strdup(YC_T("core-load-failed")); return NULL; }
     size_t got = fread(buf, 1, (size_t)(size - from), f);
     fclose(f);
     buf[got] = 0;

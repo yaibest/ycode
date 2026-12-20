@@ -1,5 +1,5 @@
 /* WebSocket through NSURLSessionWebSocketTask (os/wss.h; docs/design/os/network.md N9): the sessions are configured
- * as http_mac.m's (yc_mac_session_config: the system's proxies, certificate trust, no cookies or cache), one per proxy
+ * as http_mac.m's (yb_mac_session_config: the system's proxies, certificate trust, no cookies or cache), one per proxy
  * choice. The system answers pings and puts fragments together; maximumMessageSize is the message limit.
  * A connection's state is an object (YCWss) the blocks keep alive: a receive or send finishing after the owner let go
  * touches nothing freed. Callbacks come on the delegate's serial queue. ARC (-fobjc-arc). */
@@ -13,7 +13,7 @@
 
 @interface YCWss : NSObject {
 @public
-    yc_wss_callbacks cb;
+    yb_wss_callbacks cb;
     void *u;
     NSURLSessionWebSocketTask *task;
     size_t queued;               /* bytes sent but not done (@synchronized(self)) */
@@ -54,7 +54,7 @@ static void receive_next(YCWss *b) {
         if (e) {   /* (the task's own end follows; a message too long is said here, it says only "cancelled") */
             if ([e.domain isEqualToString:NSPOSIXErrorDomain] && e.code == EMSGSIZE) {
                 [b->task cancelWithCloseCode:NSURLSessionWebSocketCloseCodeMessageTooBig reason:nil];
-                end_it(b, YC_NET_TOO_LARGE, 1009, nil, e.localizedDescription);
+                end_it(b, YB_NET_TOO_LARGE, 1009, nil, e.localizedDescription);
             }
             return;
         }
@@ -88,7 +88,7 @@ static void receive_next(YCWss *b) {
     YCWss *b = conn_of(t);
     if (!b) return;
     NSString *r = reason.length ? [[NSString alloc] initWithData:reason encoding:NSUTF8StringEncoding] : nil;
-    end_it(b, YC_NET_OK, (int)code, r, nil);
+    end_it(b, YB_NET_OK, (int)code, r, nil);
 }
 
 - (void)URLSession:(NSURLSession *)s task:(NSURLSessionTask *)t didCompleteWithError:(NSError *)e {
@@ -96,20 +96,20 @@ static void receive_next(YCWss *b) {
     YCWss *b = conn_of(t);
     if (!b) return;
     bool cancelled = false;
-    int err = e ? yc_mac_net_class(e, &cancelled) : YC_NET_OK;
+    int err = e ? yb_mac_net_class(e, &cancelled) : YB_NET_OK;
     BOOL closing;
     int code;
     @synchronized(b) { closing = b->closing; code = b->close_code; }
-    if (closing && (!e || cancelled)) { end_it(b, YC_NET_OK, code, nil, nil); return; }   /* our close, done */
-    if (!e) { end_it(b, YC_NET_CONNECT, 1006, nil, @"the connection ended"); return; }
+    if (closing && (!e || cancelled)) { end_it(b, YB_NET_OK, code, nil, nil); return; }   /* our close, done */
+    if (!e) { end_it(b, YB_NET_CONNECT, 1006, nil, @"the connection ended"); return; }
     if (!cancelled && [t.response isKindOfClass:[NSHTTPURLResponse class]]) {   /* the handshake answered, not with 101 */
         long st = (long)((NSHTTPURLResponse *)t.response).statusCode;
-        if (st && st != 101) { end_it(b, YC_NET_PROTOCOL, 1006, nil, [NSString stringWithFormat:@"the handshake was answered HTTP %ld", st]); return; }
+        if (st && st != 101) { end_it(b, YB_NET_PROTOCOL, 1006, nil, [NSString stringWithFormat:@"the handshake was answered HTTP %ld", st]); return; }
     }
     BOOL was_open;
     @synchronized(b) { was_open = b->open; }
     /* a named proxy refusing the tunnel shows as "the connection was lost" before the handshake: the proxy's doing */
-    if (!was_open && b->named_proxy && err == YC_NET_CONNECT) err = YC_NET_PROXY;
+    if (!was_open && b->named_proxy && err == YB_NET_CONNECT) err = YB_NET_PROXY;
     end_it(b, err, 1006, nil, cancelled ? nil : e.localizedDescription);
 }
 
@@ -134,14 +134,14 @@ static NSURLSession *session_for(const char *proxy, NSString **bad) {
     NSString *key = !proxy ? @"" : !*proxy ? @"-" : @(proxy);
     NSURLSession *s = g_sessions[key];
     if (s) return s;
-    NSURLSessionConfiguration *c = yc_mac_session_config(proxy, bad);
+    NSURLSessionConfiguration *c = yb_mac_session_config(proxy, bad);
     if (!c) return nil;
     s = [NSURLSession sessionWithConfiguration:c delegate:g_delegate delegateQueue:g_queue];
     g_sessions[key] = s;
     return s;
 }
 
-static yc_wss *ns_start(const yc_wss_request *r, const yc_wss_callbacks *cb, void *u) {
+static yb_wss *ns_start(const yb_wss_request *r, const yb_wss_callbacks *cb, void *u) {
     @autoreleasepool {
         if (!g_queue) {
             g_conns = [NSMutableDictionary dictionary];
@@ -149,7 +149,7 @@ static yc_wss *ns_start(const yc_wss_request *r, const yc_wss_callbacks *cb, voi
             g_delegate = [YCWssDelegate new];
             g_queue = [NSOperationQueue new];
             g_queue.maxConcurrentOperationCount = 1;
-            g_queue.name = [NSString stringWithFormat:@"%s.wss", YC_APP.id];
+            g_queue.name = [NSString stringWithFormat:@"%s.wss", YB_APP.id];
         }
         YCWss *b = [YCWss new];
         b->cb = *cb;
@@ -159,10 +159,10 @@ static yc_wss *ns_start(const yc_wss_request *r, const yc_wss_callbacks *cb, voi
         NSURLSession *s = session_for(r->proxy, &bad);
         NSURL *url = [NSURL URLWithString:@(r->url)];
         if (!s || !url) {
-            int err = s ? YC_NET_PROTOCOL : YC_NET_PROXY;
+            int err = s ? YB_NET_PROTOCOL : YB_NET_PROXY;
             NSString *why = bad ?: @"not a URL";
             [g_queue addOperationWithBlock:^{ end_it(b, err, 1006, nil, why); }];
-            return (yc_wss *)CFBridgingRetain(b);
+            return (yb_wss *)CFBridgingRetain(b);
         }
         NSMutableURLRequest *q = [NSMutableURLRequest requestWithURL:url];
         q.timeoutInterval = r->connect_ms > 0 ? r->connect_ms / 1000.0 : 30;
@@ -171,11 +171,11 @@ static yc_wss *ns_start(const yc_wss_request *r, const yc_wss_callbacks *cb, voi
         b->task.maximumMessageSize = (NSInteger)(r->max_message ? r->max_message : (1u << 20));
         @synchronized(g_conns) { g_conns[@(b->task.taskIdentifier)] = b; }
         [b->task resume];
-        return (yc_wss *)CFBridgingRetain(b);
+        return (yb_wss *)CFBridgingRetain(b);
     }
 }
 
-static bool ns_send(yc_wss *w, const void *data, size_t n, bool binary) {
+static bool ns_send(yb_wss *w, const void *data, size_t n, bool binary) {
     YCWss *b = (__bridge YCWss *)w;
     NSURLSessionWebSocketMessage *m;
     if (binary) m = [[NSURLSessionWebSocketMessage alloc] initWithData:[NSData dataWithBytes:data length:n]];
@@ -185,7 +185,7 @@ static bool ns_send(yc_wss *w, const void *data, size_t n, bool binary) {
         m = [[NSURLSessionWebSocketMessage alloc] initWithString:str];
     }
     @synchronized(b) {
-        if (!b->open || b->ended || b->closing || b->queued + n > YC_WSS_QUEUE) return false;
+        if (!b->open || b->ended || b->closing || b->queued + n > YB_WSS_QUEUE) return false;
         b->queued += n;
     }
     [b->task sendMessage:m completionHandler:^(NSError *e) {
@@ -195,7 +195,7 @@ static bool ns_send(yc_wss *w, const void *data, size_t n, bool binary) {
     return true;
 }
 
-static void ns_close(yc_wss *w, int code, const char *reason) {
+static void ns_close(yb_wss *w, int code, const char *reason) {
     YCWss *b = (__bridge YCWss *)w;
     @synchronized(b) {
         if (b->ended || b->closing || !b->task) return;
@@ -206,13 +206,13 @@ static void ns_close(yc_wss *w, int code, const char *reason) {
     [b->task cancelWithCloseCode:(NSURLSessionWebSocketCloseCode)code reason:r];
 }
 
-static void ns_cancel(yc_wss *w) {
+static void ns_cancel(yb_wss *w) {
     YCWss *b = (__bridge YCWss *)w;
     @synchronized(b) { if (b->ended) return; }
     [b->task cancel];
 }
 
-static void ns_release(yc_wss *w) {
+static void ns_release(yb_wss *w) {
     YCWss *b = (YCWss *)CFBridgingRelease(w);
     BOOL ended;
     @synchronized(b) { ended = b->ended; b->ended = YES; }   /* (released early: nothing more said) */
@@ -222,5 +222,5 @@ static void ns_release(yc_wss *w) {
     }
 }
 
-static const yc_wss_impl NS_WSS = { "nsurlsession", ns_start, ns_send, ns_close, ns_cancel, ns_release };
-const yc_wss_impl *yc_wss_native(void) { return &NS_WSS; }
+static const yb_wss_impl NS_WSS = { "nsurlsession", ns_start, ns_send, ns_close, ns_cancel, ns_release };
+const yb_wss_impl *yb_wss_native(void) { return &NS_WSS; }

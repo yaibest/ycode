@@ -20,7 +20,7 @@ static char *str_or(yyjson_val *o, const char *key, size_t max, bool *too_long) 
     size_t n = yyjson_get_len(v);
     if (memchr(s, 0, n)) return NULL;   /* (an embedded NUL: not a string we keep) */
     if (n > max) { if (too_long) *too_long = true; return NULL; }
-    return yc_strdup(s);
+    return yb_strdup(s);
 }
 
 static bool bool_or(yyjson_val *o, const char *key, bool dflt) {
@@ -54,7 +54,7 @@ static int list_of(yyjson_val *o, const char *key, char **out, int max) {
     int k = 0;
     yyjson_arr_foreach(a, i, n, v) {
         const char *s = yyjson_get_str(v);
-        if (k < max && s && *s && yyjson_get_len(v) <= YC_ROLE_ID_MAX * 4 && !memchr(s, 0, yyjson_get_len(v))) out[k++] = yc_strdup(s);
+        if (k < max && s && *s && yyjson_get_len(v) <= YC_ROLE_ID_MAX * 4 && !memchr(s, 0, yyjson_get_len(v))) out[k++] = yb_strdup(s);
     }
     return k;
 }
@@ -78,7 +78,7 @@ static bool role_of(yyjson_val *o, yc_role *r, const char **why) {
     memset(r, 0, sizeof *r);
     const char *id = yyjson_get_str(yyjson_obj_get(o, "id"));
     if (!yc_role_id_ok(id)) { *why = "core-role-bad-id"; return false; }
-    yc_snprintf(r->id, sizeof r->id, "%s", id);
+    yb_snprintf(r->id, sizeof r->id, "%s", id);
     bool long_bg = false, long_skill = false;
     r->name = str_or(o, "name", YC_ROLE_NAME_MAX, NULL);
     if (!yc_role_name_ok(r->name)) { *why = "core-role-bad-name"; yc_role_free(r); return false; }
@@ -115,19 +115,19 @@ bool yc_roles_parse(const char *json, size_t n, yc_roles *out, char **problems) 
     yyjson_val *root = yyjson_doc_get_root(d);
     if (d && !yyjson_is_obj(root)) { yyjson_doc_free(d); return false; }
     yc_roles_clear(out);   /* (only now: what out held is replaced, and freed) */
-    yc_buf why = { 0 };
+    yb_buf why = { 0 };
     yyjson_val *arr = yyjson_obj_get(root, "roles"), *o;
     size_t i, len;
     yyjson_arr_foreach(arr, i, len, o) {
         if (!yyjson_is_obj(o)) continue;
-        if (out->n == YC_ROLES_MAX) { yc_buf_puts(&why, YC_T("core-role-too-many")); yc_buf_puts(&why, "\n"); break; }
+        if (out->n == YC_ROLES_MAX) { yb_buf_puts(&why, YC_T("core-role-too-many")); yb_buf_puts(&why, "\n"); break; }
         const char *bad = NULL;
         yc_role r;
         if (!role_of(o, &r, &bad)) {
             const char *name = yyjson_get_str(yyjson_obj_get(o, "name"));
             char *line = yc_t(bad, name && strlen(name) < 80 ? name : "?", NULL);
-            yc_buf_puts(&why, line);
-            yc_buf_puts(&why, "\n");
+            yb_buf_puts(&why, line);
+            yb_buf_puts(&why, "\n");
             free(line);
             continue;
         }
@@ -143,15 +143,15 @@ bool yc_roles_parse(const char *json, size_t n, yc_roles *out, char **problems) 
         const char *id = yyjson_get_str(key);
         if (!id || !*id || yyjson_get_len(key) > 128 || !yyjson_is_obj(val)) continue;
         yc_role_words *a = &out->agents[out->nagents++];
-        a->id = yc_strdup(id);
+        a->id = yb_strdup(id);
         a->skill = str_or(val, "skill", YC_ROLE_SKILL_MAX, NULL);
         a->callable = bool_or(val, "callable", true);
         a->model = str_or(val, "model", 200, NULL);
         a->effort = str_or(val, "effort", 64, NULL);
     }
     yyjson_doc_free(d);
-    if (problems && why.len) *problems = yc_buf_take(&why);
-    yc_buf_free(&why);
+    if (problems && why.len) *problems = yb_buf_take(&why);
+    yb_buf_free(&why);
     return true;
 }
 

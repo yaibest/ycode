@@ -2,20 +2,20 @@
 #include <math.h>
 #include <string.h>
 
-void yc_ds_init(yc_dscene *s) { s->n = 0; s->npt = 0; s->ntext = 0; s->width = s->height = 0; s->cut = false; }
+void yb_ds_init(yb_dscene *s) { s->n = 0; s->npt = 0; s->ntext = 0; s->width = s->height = 0; s->cut = false; }
 
-int yc_ds_text_keep(yc_dscene *s, const char *t, int n) {
+int yb_ds_text_keep(yb_dscene *s, const char *t, int n) {
     if (!t || n <= 0) return -1;
-    if (s->ntext + (size_t)n > YC_DS_TEXT) { s->cut = true; return -1; }
+    if (s->ntext + (size_t)n > YB_DS_TEXT) { s->cut = true; return -1; }
     memcpy(s->text + s->ntext, t, (size_t)n);
     int at = (int)s->ntext;
     s->ntext += (size_t)n;
     return at;
 }
 
-static yc_ditem *add(yc_dscene *s, int kind) {
-    if (s->n == YC_DS_ITEMS) { s->cut = true; return NULL; }
-    yc_ditem *it = &s->item[s->n++];
+static yb_ditem *add(yb_dscene *s, int kind) {
+    if (s->n == YB_DS_ITEMS) { s->cut = true; return NULL; }
+    yb_ditem *it = &s->item[s->n++];
     memset(it, 0, sizeof *it);
     it->kind = (uint8_t)kind;
     it->text = -1;
@@ -25,32 +25,32 @@ static yc_ditem *add(yc_dscene *s, int kind) {
 
 static float fin(float v) { return isfinite(v) ? v : 0; }
 
-int yc_ds_box(yc_dscene *s, int shape, float x, float y, float w, float h, int fill, int stroke, const char *t, int n, int role, float wrap) {
-    yc_ditem *it = add(s, YC_DI_BOX);
+int yb_ds_box(yb_dscene *s, int shape, float x, float y, float w, float h, int fill, int stroke, const char *t, int n, int role, float wrap) {
+    yb_ditem *it = add(s, YB_DI_BOX);
     if (!it) return -1;
-    it->shape = (uint8_t)shape; it->fill = (uint8_t)fill; it->stroke = (uint8_t)stroke; it->role = (uint8_t)role; it->align = YC_DA_CENTER;
+    it->shape = (uint8_t)shape; it->fill = (uint8_t)fill; it->stroke = (uint8_t)stroke; it->role = (uint8_t)role; it->align = YB_DA_CENTER;
     it->x = fin(x); it->y = fin(y); it->w = fin(w) > 0 ? fin(w) : 0; it->h = fin(h) > 0 ? fin(h) : 0;
     it->wrap = wrap;
-    it->text = yc_ds_text_keep(s, t, n);
+    it->text = yb_ds_text_keep(s, t, n);
     it->len = it->text >= 0 ? n : 0;
     return (int)(it - s->item);
 }
 
-int yc_ds_text(yc_dscene *s, float x, float y, float w, float h, const char *t, int n, int role, int align, int color) {
+int yb_ds_text(yb_dscene *s, float x, float y, float w, float h, const char *t, int n, int role, int align, int color) {
     if (!t || n <= 0) return -1;
-    yc_ditem *it = add(s, YC_DI_TEXT);
+    yb_ditem *it = add(s, YB_DI_TEXT);
     if (!it) return -1;
     it->x = fin(x); it->y = fin(y); it->w = fin(w) > 0 ? fin(w) : 0; it->h = fin(h) > 0 ? fin(h) : 0;
     it->role = (uint8_t)role; it->align = (uint8_t)align; it->stroke = (uint8_t)color;
-    it->text = yc_ds_text_keep(s, t, n);
+    it->text = yb_ds_text_keep(s, t, n);
     it->len = it->text >= 0 ? n : 0;
     return (int)(it - s->item);
 }
 
-int yc_ds_line(yc_dscene *s, const float *xy, int npts, int color, bool dashed, bool thick, int end0, int end1, int curve) {
+int yb_ds_line(yb_dscene *s, const float *xy, int npts, int color, bool dashed, bool thick, int end0, int end1, int curve) {
     if (npts < 2) return -1;
-    if (s->npt + npts > YC_DS_POINTS) { s->cut = true; return -1; }
-    yc_ditem *it = add(s, YC_DI_LINE);
+    if (s->npt + npts > YB_DS_POINTS) { s->cut = true; return -1; }
+    yb_ditem *it = add(s, YB_DI_LINE);
     if (!it) return -1;
     it->stroke = (uint8_t)color; it->dashed = dashed; it->thick = thick; it->end0 = (uint8_t)end0; it->end1 = (uint8_t)end1; it->curve = (uint8_t)(curve == 2 && npts != 4 ? 1 : curve);
     it->pts = s->npt;
@@ -60,20 +60,20 @@ int yc_ds_line(yc_dscene *s, const float *xy, int npts, int color, bool dashed, 
     return (int)(it - s->item);
 }
 
-int yc_ds_wedge(yc_dscene *s, float cx, float cy, float r, float a0, float a1, int fill) {
-    yc_ditem *it = add(s, YC_DI_WEDGE);
+int yb_ds_wedge(yb_dscene *s, float cx, float cy, float r, float a0, float a1, int fill) {
+    yb_ditem *it = add(s, YB_DI_WEDGE);
     if (!it) return -1;
     it->x = fin(cx); it->y = fin(cy); it->w = fin(r) > 0 ? fin(r) : 0; it->a0 = fin(a0); it->a1 = fin(a1); it->fill = (uint8_t)fill;
     return (int)(it - s->item);
 }
 
-void yc_ds_finish(yc_dscene *s, float margin) {
+void yb_ds_finish(yb_dscene *s, float margin) {
     float x0 = 1e30f, y0 = 1e30f, x1 = -1e30f, y1 = -1e30f;
 #define GROW(ax, ay, bx, by) do { if ((ax) < x0) x0 = (ax); if ((ay) < y0) y0 = (ay); if ((bx) > x1) x1 = (bx); if ((by) > y1) y1 = (by); } while (0)
     for (int i = 0; i < s->n; i++) {
-        const yc_ditem *it = &s->item[i];
-        if (it->kind == YC_DI_LINE) for (int k = 0; k < it->npts; k++) { float px = s->pt[(it->pts + k) * 2], py = s->pt[(it->pts + k) * 2 + 1]; GROW(px - 8, py - 8, px + 8, py + 8); }
-        else if (it->kind == YC_DI_WEDGE) GROW(it->x - it->w, it->y - it->w, it->x + it->w, it->y + it->w);
+        const yb_ditem *it = &s->item[i];
+        if (it->kind == YB_DI_LINE) for (int k = 0; k < it->npts; k++) { float px = s->pt[(it->pts + k) * 2], py = s->pt[(it->pts + k) * 2 + 1]; GROW(px - 8, py - 8, px + 8, py + 8); }
+        else if (it->kind == YB_DI_WEDGE) GROW(it->x - it->w, it->y - it->w, it->x + it->w, it->y + it->w);
         else GROW(it->x, it->y, it->x + it->w, it->y + it->h);
     }
 #undef GROW

@@ -13,7 +13,7 @@ static bool unpacks_to_sample(const unsigned char *x, size_t n) {
     char *out = NULL;
     size_t got = 0;
     const char *why = NULL;
-    bool ok = yc_unxz(x, n, 1 << 20, &out, &got, &why) && got == 9600 && !why && !memcmp(out, "ycoded host build \x7f" "ELF", 22) && out[got] == 0;
+    bool ok = yb_unxz(x, n, 1 << 20, &out, &got, &why) && got == 9600 && !why && !memcmp(out, "ycoded host build \x7f" "ELF", 22) && out[got] == 0;
     free(out);
     return ok;
 }
@@ -25,22 +25,22 @@ void test_unxz(void) {
     char *out = NULL;
     size_t got = 0;
     const char *why = NULL;
-    CHECK(!yc_unxz(XZ_PLAIN, sizeof XZ_PLAIN - 1, 1 << 20, &out, &got, &why) && !out && why);   /* cut */
+    CHECK(!yb_unxz(XZ_PLAIN, sizeof XZ_PLAIN - 1, 1 << 20, &out, &got, &why) && !out && why);   /* cut */
     unsigned char bad[sizeof XZ_X86];
     memcpy(bad, XZ_X86, sizeof bad);
     bad[40] ^= 0x10;   /* a byte of the compressed data: the check fails */
-    CHECK(!yc_unxz(bad, sizeof bad, 1 << 20, &out, &got, &why) && !out && why);
-    CHECK(!yc_unxz(XZ_PLAIN, sizeof XZ_PLAIN, 9599, &out, &got, &why) && !out && why && strstr(why, "larger"));   /* the limit */
-    CHECK(yc_unxz(XZ_PLAIN, sizeof XZ_PLAIN, 9600, &out, &got, &why) && got == 9600);   /* exactly at it */
+    CHECK(!yb_unxz(bad, sizeof bad, 1 << 20, &out, &got, &why) && !out && why);
+    CHECK(!yb_unxz(XZ_PLAIN, sizeof XZ_PLAIN, 9599, &out, &got, &why) && !out && why && strstr(why, "larger"));   /* the limit */
+    CHECK(yb_unxz(XZ_PLAIN, sizeof XZ_PLAIN, 9600, &out, &got, &why) && got == 9600);   /* exactly at it */
     free(out);
     unsigned char two[sizeof XZ_PLAIN * 2 + 4], junk[sizeof XZ_PLAIN + 3];
     memcpy(two, XZ_PLAIN, sizeof XZ_PLAIN);
     memset(two + sizeof XZ_PLAIN, 0, 4);   /* stream padding */
     memcpy(two + sizeof XZ_PLAIN + 4, XZ_ARM64, sizeof XZ_ARM64);
-    CHECK(yc_unxz(two, sizeof two, 1 << 20, &out, &got, &why) && got == 19200);
+    CHECK(yb_unxz(two, sizeof two, 1 << 20, &out, &got, &why) && got == 19200);
     free(out);
     memcpy(junk, XZ_PLAIN, sizeof XZ_PLAIN);
     memcpy(junk + sizeof XZ_PLAIN, "abc", 3);
-    CHECK(!yc_unxz(junk, sizeof junk, 1 << 20, &out, &got, &why) && !out);
-    CHECK(!yc_unxz("", 0, 100, &out, &got, &why) && !yc_unxz("hello", 5, 100, &out, &got, &why));
+    CHECK(!yb_unxz(junk, sizeof junk, 1 << 20, &out, &got, &why) && !out);
+    CHECK(!yb_unxz("", 0, 100, &out, &got, &why) && !yb_unxz("hello", 5, 100, &out, &got, &why));
 }

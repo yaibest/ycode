@@ -34,7 +34,7 @@ static size_t decode(const char *s, uint32_t *out, size_t cap) {
 }
 
 /* the query as it is matched (UTF-8): no white space, \ as /, ASCII in lower case */
-size_t yc_fuzzy_normalize(const char *query, char *out, size_t cap) {
+size_t yb_fuzzy_normalize(const char *query, char *out, size_t cap) {
     size_t n = 0, chars = 0;
     for (const unsigned char *p = (const unsigned char *)query; *p && n + 1 < cap; p++) {
         if (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r') continue;
@@ -75,7 +75,7 @@ static uint32_t rate(const size_t *pos, size_t n, const uint32_t *lower, const u
 /* the score of path for the normalized query (UTF-8), or -1 when it does not
  * match; matched (may be NULL, room for the query's characters) gets the code
  * point positions of the best alignment */
-long yc_fuzzy_score(const char *needle_utf8, size_t nbytes, const char *path, size_t *matched) {
+long yb_fuzzy_score(const char *needle_utf8, size_t nbytes, const char *path, size_t *matched) {
     (void)nbytes;
     uint32_t needle[MAX_QUERY], orig[MAX_PATH_LEN], lower[MAX_PATH_LEN];
     size_t nq = decode(needle_utf8, needle, MAX_QUERY);
@@ -116,7 +116,7 @@ long yc_fuzzy_score(const char *needle_utf8, size_t nbytes, const char *path, si
 
 /* the cap best (score, item) pairs, best first, kept by insertion (a tie keeps the one added first): one sorted array
  * of scores beside the caller's items; past cap a score no better than the last is dropped */
-void yc_topk_add(long *best, int *items, int *n, int cap, long score, int item) {
+void yb_topk_add(long *best, int *items, int *n, int cap, long score, int item) {
     if (cap <= 0 || (*n == cap && score <= best[cap - 1])) return;
     int at = *n < cap ? (*n)++ : cap - 1;
     while (at > 0 && score > best[at - 1]) { best[at] = best[at - 1]; items[at] = items[at - 1]; at--; }

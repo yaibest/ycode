@@ -12,7 +12,7 @@
 #define MERGE_SECONDS 1.0
 
 typedef struct {
-    yc_edit *edits;
+    yb_edit *edits;
     size_t n, cap;
     size_t anchor0, caret0, anchor1, caret1;   /* the selection before and after */
     int kind;
@@ -20,7 +20,7 @@ typedef struct {
     double at;
 } transaction;
 
-struct yc_history {
+struct yb_history {
     transaction *done, *undone;
     size_t ndone, capdone, nundone, capundone;
     transaction open;
@@ -28,7 +28,7 @@ struct yc_history {
     unsigned long version;
 };
 
-yc_history *yc_history_new(void) { return calloc(1, sizeof(yc_history)); }
+yb_history *yb_history_new(void) { return calloc(1, sizeof(yb_history)); }
 
 static void tx_free(transaction *x) {
     for (size_t i = 0; i < x->n; i++) { free(x->edits[i].removed); free(x->edits[i].inserted); }
@@ -36,7 +36,7 @@ static void tx_free(transaction *x) {
     memset(x, 0, sizeof *x);
 }
 
-void yc_history_free(yc_history *h) {
+void yb_history_free(yb_history *h) {
     if (!h) return;
     for (size_t i = 0; i < h->ndone; i++) tx_free(&h->done[i]);
     for (size_t i = 0; i < h->nundone; i++) tx_free(&h->undone[i]);
@@ -46,7 +46,7 @@ void yc_history_free(yc_history *h) {
     free(h);
 }
 
-void yc_history_begin(yc_history *h, size_t anchor, size_t caret) {
+void yb_history_begin(yb_history *h, size_t anchor, size_t caret) {
     if (h->is_open) tx_free(&h->open);
     memset(&h->open, 0, sizeof h->open);
     h->open.anchor0 = anchor;
@@ -61,12 +61,12 @@ static char *copy(const char *s, size_t n) {
     return d;
 }
 
-void yc_history_replace(yc_history *h, yc_text *t, size_t at, size_t del, const char *ins, size_t n) {
-    size_t len = yc_text_len(t);
+void yb_history_replace(yb_history *h, yb_text *t, size_t at, size_t del, const char *ins, size_t n) {
+    size_t len = yb_text_len(t);
     if (at > len) at = len;
     if (del > len - at) del = len - at;
-    yc_edit e = { at, yc_text_dup(t, at, del), del, copy(ins, n), n };
-    yc_text_replace(t, at, del, ins, n);
+    yb_edit e = { at, yb_text_dup(t, at, del), del, copy(ins, n), n };
+    yb_text_replace(t, at, del, ins, n);
     transaction *x = &h->open;
     if (x->n == x->cap) { x->cap = x->cap ? x->cap * 2 : 4; x->edits = realloc(x->edits, sizeof *x->edits * x->cap); }
     x->edits[x->n++] = e;
@@ -77,7 +77,7 @@ static void push(transaction **list, size_t *n, size_t *cap, transaction *x) {
     (*list)[(*n)++] = *x;
 }
 
-void yc_history_commit(yc_history *h, size_t anchor, size_t caret, int kind, long long origin, double now) {
+void yb_history_commit(yb_history *h, size_t anchor, size_t caret, int kind, long long origin, double now) {
     if (!h->is_open) return;
     h->is_open = false;
     transaction x = h->open;
@@ -92,7 +92,7 @@ void yc_history_commit(yc_history *h, size_t anchor, size_t caret, int kind, lon
     h->nundone = 0;
     h->version++;
     transaction *last = h->ndone ? &h->done[h->ndone - 1] : NULL;
-    if (last && kind != YC_EDIT_OTHER && last->kind == kind && last->origin == origin && now - last->at < MERGE_SECONDS) {
+    if (last && kind != YB_EDIT_OTHER && last->kind == kind && last->origin == origin && now - last->at < MERGE_SECONDS) {
         for (size_t i = 0; i < x.n; i++) {
             if (last->n == last->cap) { last->cap = last->cap ? last->cap * 2 : 4; last->edits = realloc(last->edits, sizeof *last->edits * last->cap); }
             last->edits[last->n++] = x.edits[i];
@@ -106,12 +106,12 @@ void yc_history_commit(yc_history *h, size_t anchor, size_t caret, int kind, lon
     push(&h->done, &h->ndone, &h->capdone, &x);
 }
 
-bool yc_history_undo(yc_history *h, yc_text *t, size_t *anchor, size_t *caret, long long *origin) {
+bool yb_history_undo(yb_history *h, yb_text *t, size_t *anchor, size_t *caret, long long *origin) {
     if (!h->ndone) return false;
     transaction x = h->done[--h->ndone];
     for (size_t i = x.n; i-- > 0;) {
-        yc_edit *e = &x.edits[i];
-        yc_text_replace(t, e->at, e->ninserted, e->removed, e->nremoved);
+        yb_edit *e = &x.edits[i];
+        yb_text_replace(t, e->at, e->ninserted, e->removed, e->nremoved);
     }
     if (anchor) *anchor = x.anchor0;
     if (caret) *caret = x.caret0;
@@ -121,12 +121,12 @@ bool yc_history_undo(yc_history *h, yc_text *t, size_t *anchor, size_t *caret, l
     return true;
 }
 
-bool yc_history_redo(yc_history *h, yc_text *t, size_t *anchor, size_t *caret, long long *origin) {
+bool yb_history_redo(yb_history *h, yb_text *t, size_t *anchor, size_t *caret, long long *origin) {
     if (!h->nundone) return false;
     transaction x = h->undone[--h->nundone];
     for (size_t i = 0; i < x.n; i++) {
-        yc_edit *e = &x.edits[i];
-        yc_text_replace(t, e->at, e->nremoved, e->inserted, e->ninserted);
+        yb_edit *e = &x.edits[i];
+        yb_text_replace(t, e->at, e->nremoved, e->inserted, e->ninserted);
     }
     if (anchor) *anchor = x.anchor1;
     if (caret) *caret = x.caret1;
@@ -137,6 +137,6 @@ bool yc_history_redo(yc_history *h, yc_text *t, size_t *anchor, size_t *caret, l
     return true;
 }
 
-bool yc_history_can_undo(const yc_history *h) { return h->ndone > 0; }
-bool yc_history_can_redo(const yc_history *h) { return h->nundone > 0; }
-unsigned long yc_history_version(const yc_history *h) { return h->version; }
+bool yb_history_can_undo(const yb_history *h) { return h->ndone > 0; }
+bool yb_history_can_redo(const yb_history *h) { return h->nundone > 0; }
+unsigned long yb_history_version(const yb_history *h) { return h->version; }

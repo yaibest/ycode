@@ -11,17 +11,17 @@ static char OUT[4096];
 static const char *outline(const char *ext, const char *text, bool with_kind) {
     char file[32];
     snprintf(file, sizeof file, "x.%s", ext);
-    yc_symbol *s;
-    int n = yc_symbols(text, strlen(text), yc_syn_detect(file), &s);
+    yb_symbol *s;
+    int n = yb_symbols(text, strlen(text), yb_syn_detect(file), &s);
     OUT[0] = 0;
     size_t used = 0;
     for (int i = 0; i < n; i++) {
         if (with_kind)
-            used += (size_t)snprintf(OUT + used, sizeof OUT - used, "%s%s:%s%s%s", i ? ", " : "", s[i].name, yc_symbol_kind_name(s[i].kind),
+            used += (size_t)snprintf(OUT + used, sizeof OUT - used, "%s%s:%s%s%s", i ? ", " : "", s[i].name, yb_symbol_kind_name(s[i].kind),
                                      s[i].container ? "@" : "", s[i].container ? s[i].container : "");
         else used += (size_t)snprintf(OUT + used, sizeof OUT - used, "%s%s", i ? ", " : "", s[i].name);
     }
-    yc_symbols_free(s, n);
+    yb_symbols_free(s, n);
     return OUT;
 }
 
@@ -66,10 +66,10 @@ void test_symbols(void) {
                       "                     unsigned limit);\n};\n}\n";
     OUTLINE("hpp", cpp, "example:Module, Conversion:Type, set_destination:Method@Conversion, add:Method@Conversion, destination_at:Method@Conversion, count:Method@Conversion");
     OUTLINE("h", cpp, "example:Module, Conversion:Type, set_destination:Method@Conversion, add:Method@Conversion, destination_at:Method@Conversion, count:Method@Conversion");
-    yc_symbol *s;
-    int n = yc_symbols(cpp, strlen(cpp), yc_syn_detect("x.h"), &s);
+    yb_symbol *s;
+    int n = yb_symbols(cpp, strlen(cpp), yb_syn_detect("x.h"), &s);
     CHECK(n > 3 && s[3].line == 4 && s[3].col == 9 && s[3].depth == 1);   /* add: its line, its column, inside Conversion */
-    yc_symbols_free(s, n);
+    yb_symbols_free(s, n);
     NAMES("hpp",
           "class Store {\npublic:\n    explicit Store(int size,\n                   int limit) : size_(size), limit_{limit} {\n        Guard guard(size,\n                    limit);\n"
           "        if (size &&\n            limit) {\n        }\n    }\n    Store(const Store& other,\n          int limit) {\n        copy(other);\n    }\n"

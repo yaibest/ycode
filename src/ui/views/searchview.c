@@ -2,7 +2,7 @@
  * layout/workspace/panel.rs, Apache-2.0): a query over every file of the thread's folder
  * (core/fs/search.c). The query's field holds, from the left, the arrow that opens the replacement,
  * the text, the toggles for case, whole words and regular expressions, and the filter that opens
- * Include and Exclude (globs, text/searchmatch.h yc_search_path_ok) with the files git ignores as a toggle.
+ * Include and Exclude (globs, text/searchmatch.h yb_search_path_ok) with the files git ignores as a toggle.
  * Under them the count, then the hits by file: a row for the file (its name, its folder in the dim
  * color, the count in a pill) and one for each match (the text around it, the match marked, the
  * line number at the right). A hovered row trades its number for a button that drops it from the
@@ -69,10 +69,10 @@ static void use_hits(void) { S = model_search(&V.key, YC_PRIO_VISIBLE, &S_runnin
 void ui_search_focus(void) { V.focus = true; }
 
 static void ask(int64_t root) {
-    yc_snprintf(V.asked, sizeof V.asked, "%s", V.query);
+    yb_snprintf(V.asked, sizeof V.asked, "%s", V.query);
     V.asked_flags = V.flags;
-    yc_snprintf(V.asked_filters, sizeof V.asked_filters, "%s\t%s", V.include, V.exclude);
-    char *before = V.key.spec ? yc_strdup(V.key.spec) : NULL;
+    yb_snprintf(V.asked_filters, sizeof V.asked_filters, "%s\t%s", V.include, V.exclude);
+    char *before = V.key.spec ? yb_strdup(V.key.spec) : NULL;
     int64_t was_root = V.key.root;
     int flags = V.key.flags;
     model_search_set(&V.key, root, V.flags, V.include, V.exclude, NULL, V.query);
@@ -110,7 +110,7 @@ static bool folded(int first) {
 
 static void fold_toggle(int first) {
     V.anim_first = first;
-    V.anim_until = yc_now() + 0.2;
+    V.anim_until = yb_now() + 0.2;
     if (first < 0) return;
     if (first >= V.fold_cap) {   /* grown to the hits: at most SEARCH_HITS_MAX of them */
         int cap = S->nhits > first + 1 ? S->nhits : first + 1;
@@ -154,7 +154,7 @@ static int count_in_file(int first) {
 static void open_hit(int64_t root, const ui_search_hit *h, bool keep) {
     ui_files *F = &M.files;
     free(F->reveal_path);
-    F->reveal_path = yc_strdup(h->path);
+    F->reveal_path = yb_strdup(h->path);
     F->reveal_line = h->line;
     F->reveal_at = h->at;
     F->reveal_len = h->len;
@@ -291,13 +291,13 @@ static void fields(cui_ctx *ui, int64_t root) {
         if (r & CUI_CHANGED) V.changed_at = cui_time(ui);
         if (r & CUI_SUBMITTED) due_now(ui);
         static const struct { int kind, flag, tip; } toggles[3] = {
-            { KIT_TOOL_CASE, YC_SEARCH_CASE, TR_search_case }, { KIT_TOOL_WORD, YC_SEARCH_WORD, TR_search_word }, { KIT_TOOL_REGEX, YC_SEARCH_REGEX, TR_search_regex } };
+            { KIT_TOOL_CASE, YB_SEARCH_CASE, TR_search_case }, { KIT_TOOL_WORD, YB_SEARCH_WORD, TR_search_word }, { KIT_TOOL_REGEX, YB_SEARCH_REGEX, TR_search_regex } };
         for (int k = 0; k < 3; k++) {
             char id[16];
-            yc_snprintf(id, sizeof id, "opt-%d", k);
+            yb_snprintf(id, sizeof id, "opt-%d", k);
             if (tool(ui, id, toggles[k].kind, (V.flags & toggles[k].flag) != 0, true, 0, yc_tr(toggles[k].tip))) { V.flags ^= toggles[k].flag; due_now(ui); }
         }
-        bool filtering = V.details_open || V.include[0] || V.exclude[0] || (V.flags & YC_SEARCH_IGNORED);
+        bool filtering = V.details_open || V.include[0] || V.exclude[0] || (V.flags & YB_SEARCH_IGNORED);
         if (tool(ui, "details", KIT_TOOL_FILTER, filtering, true, 0, TR(search_filters))) V.details_open = !V.details_open;
     }
     kit_field_end(ui);
@@ -308,7 +308,7 @@ static void fields(cui_ctx *ui, int64_t root) {
             cui_gap(ui, 20);
             int r = field_text(ui, "search-replace", V.repl, sizeof V.repl, TR(search_replace), F_REPLACE, false);
             bool can = V.query[0] && V.key.root == root && S->nhits && !S_running;
-            if (tool(ui, "replace-all", KIT_TOOL_REPLACE_ALL, false, can, 0, V.flags & YC_SEARCH_REGEX ? TR(search_replace_all_regex) : TR(search_replace_all)) ||
+            if (tool(ui, "replace-all", KIT_TOOL_REPLACE_ALL, false, can, 0, V.flags & YB_SEARCH_REGEX ? TR(search_replace_all_regex) : TR(search_replace_all)) ||
                 (can && (r & CUI_SUBMITTED)))
                 ui_search_replace_all(root);
         }
@@ -329,8 +329,8 @@ static void fields(cui_ctx *ui, int64_t root) {
                 int r = field_text(ui, rows[k].id, buf, sizeof V.include, yc_tr(rows[k].example), rows[k].which, false);
                 if (r & CUI_CHANGED) V.changed_at = cui_time(ui);
                 if (r & CUI_SUBMITTED) due_now(ui);
-                if (k == 1 && tool(ui, "ignored", KIT_TOOL_IGNORED, (V.flags & YC_SEARCH_IGNORED) != 0, true, 0, TR(search_ignored))) {
-                    V.flags ^= YC_SEARCH_IGNORED;
+                if (k == 1 && tool(ui, "ignored", KIT_TOOL_IGNORED, (V.flags & YB_SEARCH_IGNORED) != 0, true, 0, TR(search_ignored))) {
+                    V.flags ^= YB_SEARCH_IGNORED;
                     due_now(ui);
                 }
             }
@@ -359,12 +359,12 @@ void ui_search_tools(cui_ctx *ui, int64_t root) {
 /* a hit's row */
 static void hit_row(cui_ctx *ui, int64_t root, int v, float numbers, float rh, cui_vec2 mouse) {
     char id[32];
-    yc_snprintf(id, sizeof id, "sh-%d", v);
+    yb_snprintf(id, sizeof id, "sh-%d", v);
         const ui_search_hit *h = &S->hits[v];
         hit_paint hp;
         memset(&hp, 0, sizeof hp);
-        yc_snprintf(hp.text, sizeof hp.text, "%s", h->text);
-        yc_snprintf(hp.number, sizeof hp.number, "%d", h->line);   /* from 1 already */
+        yb_snprintf(hp.text, sizeof hp.text, "%s", h->text);
+        yb_snprintf(hp.number, sizeof hp.number, "%d", h->line);   /* from 1 already */
         hp.col = h->col < (int)strlen(hp.text) ? h->col : (int)strlen(hp.text);
         hp.len = hp.col + h->len <= (int)strlen(hp.text) ? h->len : (int)strlen(hp.text) - hp.col;
         hp.numbers = numbers;
@@ -393,12 +393,12 @@ void ui_search_view(cui_ctx *ui) {
         if (V.asked[0] && V.key.root == root) {
             if (S->nhits) {
                 char shown[24];
-                yc_snprintf(shown, sizeof shown, "%d%s", S->nhits, S->nhits >= 5000 ? "+" : "");
+                yb_snprintf(shown, sizeof shown, "%d%s", S->nhits, S->nhits >= 5000 ? "+" : "");
                 TRF(sum, sizeof sum, search_summary, TN("results", S->nhits), TS("shown", shown), TN("files", S->files), TS("more", S_running ? "\xe2\x80\xa6" : ""));
             } else if (S_error) {   /* it failed (git could not list the files): why, not "no results" (A4) */
                 char why[80];
-                yc_snprintf(sum, sizeof sum, "%s", yc_tr_core(S_error, why, sizeof why));
-            } else yc_snprintf(sum, sizeof sum, "%s", S_running ? TR(search_running) : TR(search_none));
+                yb_snprintf(sum, sizeof sum, "%s", yc_tr_core(S_error, why, sizeof why));
+            } else yb_snprintf(sum, sizeof sum, "%s", S_running ? TR(search_running) : TR(search_none));
 
         }
         if (sum[0])
@@ -412,7 +412,7 @@ void ui_search_view(cui_ctx *ui) {
     if (V.changed_at > 0 && !due) cui_request_wakeup(ui, (float)(SEARCH_DELAY - (cui_time(ui) - V.changed_at)));
     if (due || (V.asked[0] && V.key.root != root)) {
         char filters[520];
-        yc_snprintf(filters, sizeof filters, "%s\t%s", V.include, V.exclude);
+        yb_snprintf(filters, sizeof filters, "%s\t%s", V.include, V.exclude);
         if (strcmp(V.asked, V.query) || V.asked_flags != V.flags || V.key.root != root || strcmp(filters, V.asked_filters) || due) ask(root);
     }
     if (V.key.root != root) return;
@@ -421,7 +421,7 @@ void ui_search_view(cui_ctx *ui) {
     int widest = 0;
     for (int i = 0; i < S->nhits; i++) if (S->hits[i].line > widest) widest = S->hits[i].line;
     char wn[16];
-    yc_snprintf(wn, sizeof wn, "%d", widest);
+    yb_snprintf(wn, sizeof wn, "%d", widest);
     float numbers = cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, wn, -1).width;
     float rh = KIT_TREE_ROW;
     static double wait_since;   /* searching, no hit yet: placeholder rows where the hits will be, at once */
@@ -438,19 +438,19 @@ void ui_search_view(cui_ctx *ui) {
         for (int k = first; k < last; k++) {
             int v = V.rows[k];
             char id[32];
-            yc_snprintf(id, sizeof id, "sh-%d", v);
+            yb_snprintf(id, sizeof id, "sh-%d", v);
             if (v < 0) {
                 int i = -1 - v;
                 const ui_search_hit *h = &S->hits[i];
                 head_paint hp;
                 memset(&hp, 0, sizeof hp);
                 const char *slash = strrchr(h->path, '/');
-                yc_snprintf(hp.name, sizeof hp.name, "%s", slash ? slash + 1 : h->path);
-                if (slash) yc_snprintf(hp.dir, sizeof hp.dir, "%.*s", (int)(slash - h->path), h->path);
-                yc_snprintf(hp.count, sizeof hp.count, "%d", count_in_file(i));
+                yb_snprintf(hp.name, sizeof hp.name, "%s", slash ? slash + 1 : h->path);
+                if (slash) yb_snprintf(hp.dir, sizeof hp.dir, "%.*s", (int)(slash - h->path), h->path);
+                yb_snprintf(hp.count, sizeof hp.count, "%d", count_in_file(i));
                 hp.open = !folded(i);
                 char fid[32];
-                yc_snprintf(fid, sizeof fid, "sh-fold-%d", i);
+                yb_snprintf(fid, sizeof fid, "sh-fold-%d", i);
                 hp.turn = kit_fold_progress(ui, fid, hp.open);
                 hp.hovered = kit_hovering(ui, id);
                 cui_rect last_rect = cui_get_rect(ui, cui_make_id(ui, id));
@@ -482,7 +482,7 @@ void ui_search_view(cui_ctx *ui) {
             } else hit_row(ui, root, v, numbers, rh, mouse);
         }
     }
-    if (V.anim_first >= 0 && yc_now() >= V.anim_until) { V.anim_first = -1; V.rows_for = -1; }   /* it has closed: its rows go */
+    if (V.anim_first >= 0 && yb_now() >= V.anim_until) { V.anim_first = -1; V.rows_for = -1; }   /* it has closed: its rows go */
     else if (V.anim_first >= 0) cui_request_wakeup(ui, 0);
 }
 
@@ -490,9 +490,9 @@ void ui_search_replace_all(int64_t root) {
     if (!root || !V.query[0]) return;
     yc_msg *m = yc_msg_new(CMD_SEARCH_REPLACE);
     m->thread = root;
-    m->s1 = yc_strdup(V.query);
-    m->s2 = yc_strdup(V.repl);
-    m->s3 = yc_printf("%s\t%s", V.include, V.exclude);
+    m->s1 = yb_strdup(V.query);
+    m->s2 = yb_strdup(V.repl);
+    m->s3 = yb_printf("%s\t%s", V.include, V.exclude);
     m->i1 = V.flags;
     yc_core_send(m);
 }
@@ -500,21 +500,21 @@ void ui_search_replace_all(int64_t root) {
 /* EV_REPLACED: what changed, and the search again over the files as they are now */
 void ui_search_replaced(const yc_msg *m) {
     char text[160];
-    if (m->s1) yc_snprintf(text, sizeof text, "%s", m->s1);
+    if (m->s1) yb_snprintf(text, sizeof text, "%s", m->s1);
     else TRF(text, sizeof text, search_replaced, TN("n", m->i1), TN("files", m->i2));
 
-    yc_replace(&M.toast_text, text);   /* as EV_TOAST shows one */
+    yb_replace(&M.toast_text, text);   /* as EV_TOAST shows one */
     M.toast_tone = m->s1 ? 2 : 1;
     V.changed_at = 1e-9;   /* due at once */
     V.last_replaced = m->i1;
 }
 
 int ui_search_test_replaced(void) { return V.last_replaced; }
-void ui_search_test_replace(int64_t root, const char *repl) { yc_snprintf(V.repl, sizeof V.repl, "%s", repl); V.last_replaced = -1; ui_search_replace_all(root); }
+void ui_search_test_replace(int64_t root, const char *repl) { yb_snprintf(V.repl, sizeof V.repl, "%s", repl); V.last_replaced = -1; ui_search_replace_all(root); }
 
 /* self test: search for q now */
 void ui_search_test(cui_ctx *ui, const char *q) {
-    yc_snprintf(V.query, sizeof V.query, "%s", q);
+    yb_snprintf(V.query, sizeof V.query, "%s", q);
     V.changed_at = cui_time(ui) - SEARCH_DELAY;
 }
 
@@ -537,8 +537,8 @@ int ui_search_test_hits(int *files, bool *running) {
 
 /* self test: the fields shown and Include and Exclude set, searched at once */
 void ui_search_test_filters(cui_ctx *ui, const char *include, const char *exclude, bool replace_open, bool details_open) {
-    yc_snprintf(V.include, sizeof V.include, "%s", include ? include : "");
-    yc_snprintf(V.exclude, sizeof V.exclude, "%s", exclude ? exclude : "");
+    yb_snprintf(V.include, sizeof V.include, "%s", include ? include : "");
+    yb_snprintf(V.exclude, sizeof V.exclude, "%s", exclude ? exclude : "");
     V.replace_open = replace_open;
     V.details_open = details_open;
     due_now(ui);

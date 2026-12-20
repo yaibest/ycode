@@ -52,8 +52,8 @@ void test_items(void) {
     CHECK(yc_out_cut(big, YC_OUT_KEEP) == NULL);
     free(big);
     /* long, of lines and of three byte characters: cut between them, head and tail kept, the rest counted */
-    yc_buf b = { 0 };
-    for (int i = 0; i < 2000; i++) yc_buf_puts(&b, i % 3 ? "line \xe4\xb8\xad\xe6\x96\x87 of output\n" : "\xe2\x8b\xaf\xe2\x8b\xaf\xe2\x8b\xaf");
+    yb_buf b = { 0 };
+    for (int i = 0; i < 2000; i++) yb_buf_puts(&b, i % 3 ? "line \xe4\xb8\xad\xe6\x96\x87 of output\n" : "\xe2\x8b\xaf\xe2\x8b\xaf\xe2\x8b\xaf");
     char *cut = yc_out_cut(b.p, b.len);
     CHECK(cut != NULL);
     if (cut) {
@@ -64,28 +64,28 @@ void test_items(void) {
         CHECK(strstr(cut, "bytes not shown") != NULL);
         free(cut);
     }
-    yc_buf_free(&b);
+    yb_buf_free(&b);
     /* no newline at all, one long line of two byte characters */
-    yc_buf_free(&b);
-    for (int i = 0; i < 6000; i++) yc_buf_puts(&b, "\xc3\xa9");
+    yb_buf_free(&b);
+    for (int i = 0; i < 6000; i++) yb_buf_puts(&b, "\xc3\xa9");
     cut = yc_out_cut(b.p, b.len);
     CHECK(cut && utf8_ok(cut));
     free(cut);
-    yc_buf_free(&b);
+    yb_buf_free(&b);
 
     /* the index */
     yc_index_entry e = { 77, 4, 2, 1, 0x123456789ull, 1500, 12, 6000 }, g;
-    yc_buf ix = { 0 };
+    yb_buf ix = { 0 };
     yc_index_put(&ix, &e);
     yc_index_put(&ix, &e);
     CHECK(ix.len == 2 * YC_INDEX_ENTRY && yc_index_count(ix.len) == 2);
     CHECK(yc_index_get(ix.p, ix.len, 1, &g) && g.seq == 77 && g.kind == 4 && g.status == 2 && g.resolved == 1 && g.ver == 0x123456789ull &&
           g.text_len == 1500 && g.lines == 12 && g.out_full == 6000);
     CHECK(!yc_index_get(ix.p, ix.len, 2, &g) && !yc_index_get(ix.p, ix.len - 1, 1, &g));
-    yc_buf_free(&ix);
+    yb_buf_free(&ix);
 
     /* a page: two items, the second with no title and a text with a NUL in it */
-    yc_buf pg = { 0 };
+    yb_buf pg = { 0 };
     yc_page_put(&pg, &e, "hello", 5, "Read a.c", "{}", "out", "{\"v\":1}");
     yc_index_entry e2 = e;
     e2.seq = 78;
@@ -109,6 +109,6 @@ void test_items(void) {
     pg.p[YC_INDEX_ENTRY] = (char)0xF0;
     at = 0;
     CHECK(!yc_page_next(pg.p, pg.len, &at, &it));
-    yc_buf_free(&pg);
+    yb_buf_free(&pg);
     CHECK(yc_count_lines("a\nb\n", 4) == 2 && yc_count_lines(NULL, 0) == 0 && yc_count_lines("x", 1) == 0);
 }

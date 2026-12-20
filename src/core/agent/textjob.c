@@ -35,7 +35,7 @@ typedef struct tjob {
     yc_rpc *rpc;
     int64_t init_id, thread_id_req, turn_id_req;
     char *thread;                /* Codex: its thread's id */
-    yc_buf text;                 /* what came so far (deltas) */
+    yb_buf text;                 /* what came so far (deltas) */
     uint64_t usage_in, usage_out;   /* Codex: its turn's last request's tokens (each update replaces them) */
     bool ended;                  /* fn told it ended (or it was cancelled): nothing more goes to fn */
     bool cut;                    /* past max_out: the rest not taken */
@@ -56,7 +56,7 @@ void yc_textjob_get_stats(yc_textjob_stats *out) { *out = ST; out->running = nru
 
 static void job_free_now(tjob *j) {
     free(j->agent); free(j->model); free(j->effort); free(j->system); free(j->prompt); free(j->folder); free(j->thread);
-    yc_buf_free(&j->text);
+    yb_buf_free(&j->text);
     free(j);
 }
 
@@ -85,11 +85,11 @@ static void fail_with(tjob *j, const char *why) { finish(j, YC_TEXTJOB_FAILED, w
 static void take_delta(tjob *j, const char *s, size_t n) {
     if (j->ended || !n) return;
     if (j->text.len + n > j->max_out) {   /* past the limit: what fits (at a character), then ended as it is */
-        n = yc_utf8_cut(s, n, j->max_out > j->text.len ? j->max_out - j->text.len : 0);
+        n = yb_utf8_cut(s, n, j->max_out > j->text.len ? j->max_out - j->text.len : 0);
         j->cut = true;
     }
     if (n) {
-        yc_buf_append(&j->text, s, n);
+        yb_buf_append(&j->text, s, n);
         ST.bytes_out += n;
         j->fn(j->u, YC_TEXTJOB_DELTA, s, n, false);
     }
@@ -154,7 +154,7 @@ static void on_message(yc_rpc *r, yyjson_val *msg, void *u) {
                             + (uint64_t)yyjson_get_uint(yyjson_obj_get(us, "cache_read_input_tokens"));
             ST.tokens_out += (uint64_t)yyjson_get_uint(yyjson_obj_get(us, "output_tokens"));
             if (k == YC_TJ_RESULT) take_end(j, text, n);
-            else { char *why = yc_strndup(text, yc_utf8_cut(text, n, 400)); fail_with(j, why); free(why); }
+            else { char *why = yb_strndup(text, yb_utf8_cut(text, n, 400)); fail_with(j, why); free(why); }
             yc_rpc_kill(r);
         }
         return;
@@ -183,7 +183,7 @@ static void on_message(yc_rpc *r, yyjson_val *msg, void *u) {
         } else if (rid == j->thread_id_req) {
             const char *tid = yc_jstr(yyjson_obj_get(yyjson_obj_get(msg, "result"), "thread"), "id");
             if (!tid) { fail_with(j, "thread/start gave no thread"); yc_rpc_kill(r); return; }
-            j->thread = yc_strdup(tid);
+            j->thread = yb_strdup(tid);
             codex_turn(j);
         }
         return;
@@ -203,7 +203,7 @@ static void on_message(yc_rpc *r, yyjson_val *msg, void *u) {
     else if (k == YC_TJ_END || k == YC_TJ_ERROR) {
         ST.tokens_in += j->usage_in; ST.tokens_out += j->usage_out;
         if (k == YC_TJ_END) take_end(j, NULL, 0);
-        else { char *why = yc_strndup(text, yc_utf8_cut(text, n, 400)); fail_with(j, why); free(why); }
+        else { char *why = yb_strndup(text, yb_utf8_cut(text, n, 400)); fail_with(j, why); free(why); }
         yc_rpc_kill(r);
     }
 }
@@ -216,8 +216,8 @@ static void on_exit_cb(yc_rpc *r, int64_t status, const char *tail, void *u) {
     if (!j->ended) {   /* ended before it answered: its last words say why */
         size_t tn = tail ? strlen(tail) : 0;
         while (tn && (tail[tn - 1] == '\n' || tail[tn - 1] == '\r' || tail[tn - 1] == ' ')) tn--;
-        size_t from = tn > 300 ? yc_utf8_ceil(tail, tn, tn - 300) : 0;
-        char *why = tn ? yc_printf("%.*s", (int)(tn - from), tail + from) : yc_t("core-text-ended", NULL, NULL);
+        size_t from = tn > 300 ? yb_utf8_ceil(tail, tn, tn - 300) : 0;
+        char *why = tn ? yb_printf("%.*s", (int)(tn - from), tail + from) : yc_t("core-text-ended", NULL, NULL);
         (void)status;
         fail_with(j, why);
         free(why);
@@ -254,7 +254,7 @@ static void on_llm(void *u, const yc_llm_event *e) {
         j->llm = 0;
         if (e->kind == YC_LLM_DONE) take_end(j, NULL, 0);
         else {
-            char *why = e->n ? yc_strndup(e->text, e->n) : NULL;
+            char *why = e->n ? yb_strndup(e->text, e->n) : NULL;
             fail_with(j, why ? why : YC_T("core-direct-failed"));
             free(why);
         }
@@ -313,8 +313,8 @@ static void spawn(tjob *j) {
         argv[n++] = "--setting-sources=";
         argv[n++] = "--system-prompt";
         argv[n++] = j->system;
-        if (j->model && *j->model) { a_model = yc_printf("--model=%s", j->model); argv[n++] = a_model; }
-        if (j->effort && *j->effort) { a_effort = yc_printf("--effort=%s", j->effort); argv[n++] = a_effort; }
+        if (j->model && *j->model) { a_model = yb_printf("--model=%s", j->model); argv[n++] = a_model; }
+        if (j->effort && *j->effort) { a_effort = yb_printf("--effort=%s", j->effort); argv[n++] = a_effort; }
     } else {
         nown = yc_agent_codex_args(a, own, 12);   /* a provider's API as a model provider of its own */
         for (int i = 0; i < nown && n < 44; i++) argv[n++] = own[i];
@@ -323,7 +323,7 @@ static void spawn(tjob *j) {
     char *extra[] = { "CLAUDE_CODE_ENTRYPOINT=ycode", "YCODE_TEXT_RUN=1", NULL };   /* (the tests' mocks tell it from a session) */
     char **env = yc_agent_env(a, extra, &err);
     j->rpc = env ? yc_rpc_spawn(&CORE.loop, argv, j->folder, env, &HANDLERS, j, &err) : NULL;
-    yc_env_free_list(env);
+    yb_env_free_list(env);
     yc_argv_free(base);
     for (int i = 0; i < nown; i++) free(own[i]);
     free(a_model); free(a_effort);
@@ -434,8 +434,8 @@ static char *first_choice(const char *json, const char *category, bool cheap) {
         yyjson_arr_foreach(yyjson_obj_get(opt, "options"), k, m, x) {
             const char *v = yc_jstr(x, "value");
             if (!v) continue;
-            if (!out && !cheap) out = yc_strdup(v);
-            if (cheap && !out && cheap_name(v)) out = yc_strdup(v);
+            if (!out && !cheap) out = yb_strdup(v);
+            if (cheap && !out && cheap_name(v)) out = yb_strdup(v);
         }
         break;
     }
@@ -453,8 +453,8 @@ char *yc_textjob_direct_model(const yc_agent *a) {
     yyjson_arr_foreach(yyjson_doc_get_root(d), i, n, x) {
         const char *v = yc_jstr(x, "value");
         if (!v || !*v) continue;
-        if (!first) first = yc_strdup(v);
-        if (!cheap && cheap_name(v)) cheap = yc_strdup(v);
+        if (!first) first = yb_strdup(v);
+        if (!cheap && cheap_name(v)) cheap = yb_strdup(v);
     }
     yyjson_doc_free(d);
     if (cheap) { free(first); return cheap; }
@@ -472,12 +472,12 @@ char *yc_textjob_default_model(const yc_agent *a) {
         yyjson_val *x;
         yyjson_arr_foreach(yyjson_doc_get_root(d), i, n, x) {
             const char *v = yc_jstr(x, "value");
-            if (v && !m && cheap_name(v)) m = yc_strdup(v);
+            if (v && !m && cheap_name(v)) m = yb_strdup(v);
         }
         yyjson_doc_free(d);
         if (m) return m;
     }
-    if (a->driver == &YC_DRIVER_CLAUDE) return yc_strdup("haiku");
+    if (a->driver == &YC_DRIVER_CLAUDE) return yb_strdup("haiku");
     return yc_agent_start_model(a, NULL);   /* a provider's own; NULL: the CLI's default */
 }
 
@@ -485,7 +485,7 @@ char *yc_textjob_default_effort(const yc_agent *a, const char *model) {
     char *opts = yc_catalog_options(a->id, model, NULL);
     char *e = first_choice(opts, "thought_level", false);   /* (lowest first, as the CLIs list them) */
     free(opts);
-    return e ? e : yc_strdup("low");
+    return e ? e : yb_strdup("low");
 }
 
 /* ---- the interface ---- */
@@ -495,18 +495,18 @@ uint64_t yc_textjob_start(const yc_textjob_req *r, yc_textjob_fn fn, void *u) {
     const yc_agent *a = direct ? yc_direct_resolve(r->agent) : yc_agent_find(r->agent);
     if (stopping || (direct ? !a : !is_text_agent(a))) return 0;
     if (nwaiting >= YC_TEXTJOB_QUEUE) { ST.refused++; return 0; }
-    char *dd = yc_data_dir();
-    char *folder = yc_printf("%s/agents/%s", dd, r->folder ? r->folder : "text");
+    char *dd = yb_data_dir();
+    char *folder = yb_printf("%s/agents/%s", dd, r->folder ? r->folder : "text");
     free(dd);
-    if (!yc_fs_mkdirs(folder, YC_FS_SHARED, NULL)) { free(folder); return 0; }
+    if (!yb_fs_mkdirs(folder, YB_FS_SHARED, NULL)) { free(folder); return 0; }
     tjob *j = calloc(1, sizeof *j);
     if (!j) abort();
     j->id = ++next_id;
-    j->agent = direct ? yc_strdup(r->agent) : yc_strdup(a->id);   /* ("api:<id>" kept: it is asked so) */
-    j->model = yc_strdup(r->model);
-    j->effort = yc_strdup(r->effort);
-    j->system = yc_strdup(r->system ? r->system : "");
-    j->prompt = yc_strdup(r->prompt ? r->prompt : "");
+    j->agent = direct ? yb_strdup(r->agent) : yb_strdup(a->id);   /* ("api:<id>" kept: it is asked so) */
+    j->model = yb_strdup(r->model);
+    j->effort = yb_strdup(r->effort);
+    j->system = yb_strdup(r->system ? r->system : "");
+    j->prompt = yb_strdup(r->prompt ? r->prompt : "");
     j->folder = folder;
     j->max_out = r->max_out ? r->max_out : YC_TEXTJOB_OUT;
     j->fn = fn;

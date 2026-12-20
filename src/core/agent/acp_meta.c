@@ -46,8 +46,8 @@ char *yc_acp_review_text(yyjson_val *review) {
     const char *decision = yyjson_get_str(yyjson_obj_get(review, "decision"));
     if (!decision || strcmp(decision, "escalated")) return NULL;
     const char *type = yyjson_get_str(yyjson_obj_get(yyjson_obj_get(review, "trigger"), "type"));
-    if (!type || !*type || !strcmp(type, "default_fallback")) return yc_strdup(YC_T("core-acp-review-fallback"));
+    if (!type || !*type || !strcmp(type, "default_fallback")) return yb_strdup(YC_T("core-acp-review-fallback"));
     char t[64];
-    yc_snprintf(t, sizeof t, "%s", type);   /* (an agent's word: cut at a character) */
+    yb_snprintf(t, sizeof t, "%s", type);   /* (an agent's word: cut at a character) */
     return yc_t("core-acp-review", t, NULL);
 }

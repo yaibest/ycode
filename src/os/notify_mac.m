@@ -4,7 +4,7 @@
 #import <Cocoa/Cocoa.h>
 #import <UserNotifications/UserNotifications.h>
 #include "os/notify.h"
-#include "base/util.h"   /* yc_snprintf */
+#include "base/util.h"   /* yb_snprintf */
 #include "os/wake.h"
 #include <pthread.h>
 #include <stdio.h>
@@ -12,18 +12,18 @@
 
 static bool available;
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;   /* guards answers and status: the center's queue writes, the UI thread reads */
-static int status = YC_NOTIFY_UNDECIDED;
-static struct { char id[128]; int action; } answers[YC_NOTIFY_ANSWERS];
+static int status = YB_NOTIFY_UNDECIDED;
+static struct { char id[128]; int action; } answers[YB_NOTIFY_ANSWERS];
 static int nanswers;
 
 static void answered(NSString *ident, int action) {
     pthread_mutex_lock(&lock);
-    if (nanswers == YC_NOTIFY_ANSWERS) { memmove(&answers[0], &answers[1], sizeof answers[0] * (YC_NOTIFY_ANSWERS - 1)); nanswers--; }
-    yc_snprintf(answers[nanswers].id, sizeof answers[0].id, "%s", ident.UTF8String ? ident.UTF8String : "");
+    if (nanswers == YB_NOTIFY_ANSWERS) { memmove(&answers[0], &answers[1], sizeof answers[0] * (YB_NOTIFY_ANSWERS - 1)); nanswers--; }
+    yb_snprintf(answers[nanswers].id, sizeof answers[0].id, "%s", ident.UTF8String ? ident.UTF8String : "");
     answers[nanswers].action = action;
     nanswers++;
     pthread_mutex_unlock(&lock);
-    yc_wake_ui();
+    yb_wake_ui();
 }
 
 @interface YcNotifyDelegate : NSObject <UNUserNotificationCenterDelegate>
@@ -34,7 +34,7 @@ static void answered(NSString *ident, int action) {
          withCompletionHandler:(void (^)(void))completionHandler {
     (void)center;
     NSString *a = response.actionIdentifier;
-    int action = [a isEqualToString:@"allow"] ? YC_NOTIFY_ALLOW : [a isEqualToString:@"reject"] ? YC_NOTIFY_REJECT : YC_NOTIFY_OPEN;
+    int action = [a isEqualToString:@"allow"] ? YB_NOTIFY_ALLOW : [a isEqualToString:@"reject"] ? YB_NOTIFY_REJECT : YB_NOTIFY_OPEN;
     answered(response.notification.request.identifier, action);
     completionHandler();
 }
@@ -48,7 +48,7 @@ static void answered(NSString *ident, int action) {
 
 static YcNotifyDelegate *delegate;
 
-bool yc_notify_init(const char *allow_label, const char *reject_label) {
+bool yb_notify_init(const char *allow_label, const char *reject_label) {
     if (!NSBundle.mainBundle.bundleIdentifier) return false;   /* not an app bundle: the center would throw */
     @autoreleasepool {
         UNUserNotificationCenter *c = UNUserNotificationCenter.currentNotificationCenter;
@@ -62,13 +62,13 @@ bool yc_notify_init(const char *allow_label, const char *reject_label) {
                                                                              options:UNNotificationCategoryOptionNone];
         [c setNotificationCategories:[NSSet setWithObject:ask]];
         [c requestAuthorizationWithOptions:(UNAuthorizationOptionAlert | UNAuthorizationOptionSound)
-                         completionHandler:^(BOOL granted, NSError *error) { (void)granted; (void)error; yc_notify_refresh(); }];
+                         completionHandler:^(BOOL granted, NSError *error) { (void)granted; (void)error; yb_notify_refresh(); }];
     }
     available = true;
     return true;
 }
 
-void yc_notify_post(const char *id, const char *title, const char *body, bool ask) {
+void yb_notify_post(const char *id, const char *title, const char *body, bool ask) {
     if (!available || !id) return;
     @autoreleasepool {
         UNMutableNotificationContent *n = [UNMutableNotificationContent new];
@@ -81,18 +81,18 @@ void yc_notify_post(const char *id, const char *title, const char *body, bool as
     }
 }
 
-void yc_notify_remove(const char *id) {
+void yb_notify_remove(const char *id) {
     if (!available || !id) return;
     @autoreleasepool {
         [UNUserNotificationCenter.currentNotificationCenter removeDeliveredNotificationsWithIdentifiers:@[ @(id) ]];
     }
 }
 
-bool yc_notify_take(char *id, size_t cap, int *action) {
+bool yb_notify_take(char *id, size_t cap, int *action) {
     pthread_mutex_lock(&lock);
     bool got = nanswers > 0;
     if (got) {
-        yc_snprintf(id, cap, "%s", answers[0].id);
+        yb_snprintf(id, cap, "%s", answers[0].id);
         *action = answers[0].action;
         memmove(&answers[0], &answers[1], sizeof answers[0] * (size_t)(nanswers - 1));
         nanswers--;
@@ -101,33 +101,33 @@ bool yc_notify_take(char *id, size_t cap, int *action) {
     return got;
 }
 
-int yc_notify_status(void) {
-    if (!available) return YC_NOTIFY_NONE;
+int yb_notify_status(void) {
+    if (!available) return YB_NOTIFY_NONE;
     pthread_mutex_lock(&lock);
     int s = status;
     pthread_mutex_unlock(&lock);
     return s;
 }
 
-void yc_notify_refresh(void) {
+void yb_notify_refresh(void) {
     if (!available) return;
     @autoreleasepool {
         [UNUserNotificationCenter.currentNotificationCenter getNotificationSettingsWithCompletionHandler:^(UNNotificationSettings *settings) {
             UNAuthorizationStatus a = settings.authorizationStatus;
-            int s = a == UNAuthorizationStatusNotDetermined ? YC_NOTIFY_UNDECIDED : a == UNAuthorizationStatusDenied ? YC_NOTIFY_DENIED : YC_NOTIFY_ALLOWED;
+            int s = a == UNAuthorizationStatusNotDetermined ? YB_NOTIFY_UNDECIDED : a == UNAuthorizationStatusDenied ? YB_NOTIFY_DENIED : YB_NOTIFY_ALLOWED;
             pthread_mutex_lock(&lock);
             bool changed = s != status;
             status = s;
             pthread_mutex_unlock(&lock);
-            if (changed) yc_wake_ui();
+            if (changed) yb_wake_ui();
         }];
     }
 }
 
-void yc_notify_request(void) {
+void yb_notify_request(void) {
     if (!available) return;
     @autoreleasepool {
         [UNUserNotificationCenter.currentNotificationCenter requestAuthorizationWithOptions:(UNAuthorizationOptionAlert | UNAuthorizationOptionSound)
-                                                                          completionHandler:^(BOOL granted, NSError *error) { (void)granted; (void)error; yc_notify_refresh(); }];
+                                                                          completionHandler:^(BOOL granted, NSError *error) { (void)granted; (void)error; yb_notify_refresh(); }];
     }
 }

@@ -236,12 +236,12 @@ static bool append_raw(yc_wire_reader *r, const char *data, size_t n);
 
 bool yc_wire_read(yc_wire_reader *r, const char *data, size_t n, void (*on)(void *u, yc_msg *m), void *u) {
     if (n && r->zd) {   /* compressed: what it decompresses to is the stream */
-        yc_buf plain = { 0 };
+        yb_buf plain = { 0 };
         bool ok = yc_zc_take(r->zd, data, n, &plain, (size_t)YC_WIRE_MAX + 64);
         r->zin += n;
         r->zout += plain.len;
         ok = ok && append_raw(r, plain.p, plain.len);
-        yc_buf_free(&plain);
+        yb_buf_free(&plain);
         if (!ok) return false;
         n = 0;
     }
@@ -266,13 +266,13 @@ bool yc_wire_read(yc_wire_reader *r, const char *data, size_t n, void (*on)(void
             if (rest && !tail) abort();
             if (rest) memcpy(tail, r->p + at, rest);
             r->len = at;
-            yc_buf plain = { 0 };
+            yb_buf plain = { 0 };
             bool ok = !rest || yc_zc_take(r->zd, tail, rest, &plain, (size_t)YC_WIRE_MAX + 64);
             r->zin += rest;
             r->zout += plain.len;
             free(tail);
             ok = ok && append_raw(r, plain.p, plain.len);
-            yc_buf_free(&plain);
+            yb_buf_free(&plain);
             if (!ok) return false;
         }
     }

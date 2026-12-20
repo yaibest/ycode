@@ -29,7 +29,7 @@ static dstate *find(const char *id, bool make) {
     }
     dstate *s = &D[nd++];
     memset(s, 0, sizeof *s);
-    yc_snprintf(s->id, sizeof s->id, "%s", id);
+    yb_snprintf(s->id, sizeof s->id, "%s", id);
     return s;
 }
 
@@ -45,7 +45,7 @@ typedef struct { char *path, *json; size_t n; } fjob;
 
 static void load_work(void *u) {
     fjob *j = u;
-    j->json = yc_fs_read(j->path, 1 << 20, &j->n);
+    j->json = yb_fs_read(j->path, 1 << 20, &j->n);
 }
 
 static void load_after(void *u, bool ran) {
@@ -59,7 +59,7 @@ static void load_after(void *u, bool ran) {
         if (!s || s->state == YC_DIRECT_TESTING) continue;
         s->state = yyjson_get_bool(yyjson_obj_get(v, "ok")) ? YC_DIRECT_OK : YC_DIRECT_REFUSED;
         const char *why = yc_jstr(v, "why");
-        yc_snprintf(s->why, sizeof s->why, "%s", why ? why : "");
+        yb_snprintf(s->why, sizeof s->why, "%s", why ? why : "");
         yyjson_val *at = yyjson_obj_get(v, "at");
         s->at = yyjson_is_num(at) ? yyjson_get_num(at) : 0;
     }
@@ -72,13 +72,13 @@ void yc_direct_load(void) {
     if (!CORE.data_dir) return;
     fjob *j = calloc(1, sizeof *j);
     if (!j) abort();
-    j->path = yc_printf("%s/direct.json", CORE.data_dir);
-    yc_sched(&(yc_task_opts){ .lane = YC_LANE_IO, .prio = YC_PRIO_BACKGROUND, .serial = "direct.json" }, load_work, load_after, j);
+    j->path = yb_printf("%s/direct.json", CORE.data_dir);
+    yb_sched(&(yb_task_opts){ .lane = YC_LANE_IO, .prio = YC_PRIO_BACKGROUND, .serial = "direct.json" }, load_work, load_after, j);
 }
 
 static void save_work(void *u) {
     fjob *j = u;
-    yc_fs_write_atomic(j->path, j->json, j->n, YC_FS_FILE_SHARED, NULL);
+    yb_fs_write_atomic(j->path, j->json, j->n, YB_FS_FILE_SHARED, NULL);
 }
 
 static void save_after(void *u, bool ran) { (void)ran; fjob *j = u; free(j->json); free(j->path); free(j); }
@@ -99,9 +99,9 @@ static void save(void) {
     if (!j) abort();
     j->json = yyjson_mut_write(d, YYJSON_WRITE_PRETTY, &j->n);
     yyjson_mut_doc_free(d);
-    j->path = yc_printf("%s/direct.json", CORE.data_dir);
+    j->path = yb_printf("%s/direct.json", CORE.data_dir);
     if (!j->json) { save_after(j, false); return; }
-    yc_sched(&(yc_task_opts){ .lane = YC_LANE_IO, .flags = YC_TASK_KEEP, .serial = "direct.json" }, save_work, save_after, j);
+    yb_sched(&(yb_task_opts){ .lane = YC_LANE_IO, .flags = YB_TASK_KEEP, .serial = "direct.json" }, save_work, save_after, j);
 }
 
 /* ---- the test ---- */
@@ -113,10 +113,10 @@ static void ended(tjob *t, int state, const char *why) {
     if (s && s->job == t->job) {
         s->state = state;
         s->job = 0;
-        s->at = yc_now();
+        s->at = yb_now();
         size_t n = why ? strlen(why) : 0;
-        if (why && why[0] == '\x01') { yc_snprintf(s->why, sizeof s->why, "%s", why); }   /* (a message id: whole) */
-        else yc_snprintf(s->why, sizeof s->why, "%.*s", (int)yc_utf8_cut(why ? why : "", n, DIRECT_WHY_MAX), why ? why : "");
+        if (why && why[0] == '\x01') { yb_snprintf(s->why, sizeof s->why, "%s", why); }   /* (a message id: whole) */
+        else yb_snprintf(s->why, sizeof s->why, "%.*s", (int)yb_utf8_cut(why ? why : "", n, DIRECT_WHY_MAX), why ? why : "");
         save();
         yc_res_invalidate((yc_rkey){ RK_AGENTS, 0, 0, NULL });
     }
@@ -126,7 +126,7 @@ static void on_ev(void *u, const yc_llm_event *e) {
     tjob *t = u;
     if (e->kind == YC_LLM_DONE) { ended(t, YC_DIRECT_OK, NULL); free(t); }
     else if (e->kind == YC_LLM_ERROR) {
-        char *why = e->n ? yc_strndup(e->text, e->n) : NULL;
+        char *why = e->n ? yb_strndup(e->text, e->n) : NULL;
         ended(t, YC_DIRECT_REFUSED, why ? why : YC_T("core-direct-failed"));
         free(why);
         free(t);
@@ -138,7 +138,7 @@ static char *first_model(const yc_agent *a) {
     if (!a->models) return NULL;
     yyjson_doc *d = yyjson_read(a->models, strlen(a->models), 0);
     const char *v = yc_jstr(yyjson_arr_get_first(yyjson_doc_get_root(d)), "value");
-    char *out = v && *v ? yc_strdup(v) : NULL;
+    char *out = v && *v ? yb_strdup(v) : NULL;
     yyjson_doc_free(d);
     return out;
 }
@@ -149,7 +149,7 @@ void yc_direct_test(const char *id) {
     if (!s) return;
     if (!a) {
         s->state = YC_DIRECT_REFUSED;
-        yc_snprintf(s->why, sizeof s->why, "%s", YC_T("core-direct-cannot"));
+        yb_snprintf(s->why, sizeof s->why, "%s", YC_T("core-direct-cannot"));
         yc_res_invalidate((yc_rkey){ RK_AGENTS, 0, 0, NULL });
         return;
     }
@@ -157,14 +157,14 @@ void yc_direct_test(const char *id) {
     char *url = yc_agent_expand(a->url, &missing), *key = a->key && *a->key ? yc_agent_expand(a->key, &missing) : NULL;
     if (!model || !url || (a->key && *a->key && !key)) {
         s->state = YC_DIRECT_REFUSED;
-        yc_snprintf(s->why, sizeof s->why, "%s", !model ? YC_T("core-direct-no-model") : YC_T("core-direct-no-key"));
+        yb_snprintf(s->why, sizeof s->why, "%s", !model ? YC_T("core-direct-no-model") : YC_T("core-direct-no-key"));
         free(model); free(url); free(key); free(missing);
         yc_res_invalidate((yc_rkey){ RK_AGENTS, 0, 0, NULL });
         return;
     }
     tjob *t = calloc(1, sizeof *t);
     if (!t) abort();
-    yc_snprintf(t->id, sizeof t->id, "%s", s->id);
+    yb_snprintf(t->id, sizeof t->id, "%s", s->id);
     yc_llm_msg m[] = { { "user", "ping" } };
     yc_llm_req r = { .api = yc_direct_api(a), .base_url = url, .key = key, .model = model, .msgs = m, .nmsgs = 1, .max_tokens = 1,
                      .think = YC_LLM_THINK_OFF, .temperature = -1, .total_ms = 30000, .idle_ms = 30000, .max_text = 4096, .allow_lan = a->allow_lan };

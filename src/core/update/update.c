@@ -62,7 +62,7 @@ static struct {
     uv_timer_t timer;
     bool checking, downloading;     /* a job of each kind runs */
     bool asked;                     /* the person asked for this check (CMD_UPDATE): told even when nothing is new */
-    int64_t checked_at;             /* yc_now of the last answer, 0 none */
+    int64_t checked_at;             /* yb_now of the last answer, 0 none */
     yc_upd_manifest m;              /* the newest one found, when state >= AVAILABLE */
     char *error;                    /* the last failure (English, a log line), shown as a detail */
     char *error_id;                 /* its message for the person (YC_T), NULL none */
@@ -75,8 +75,8 @@ static struct {
 static void invalidate(void) { yc_res_invalidate((yc_rkey){ RK_UPDATE, 0, 0, NULL }); }
 
 static void set_error(const char *id, const char *detail) {
-    yc_replace(&U.error_id, id);
-    yc_replace(&U.error, detail);
+    yb_replace(&U.error_id, id);
+    yb_replace(&U.error, detail);
     if (detail) fprintf(stderr, "ycode update: %s\n", detail);
 }
 
@@ -121,8 +121,8 @@ static const char *managed_by(char *exe) {
 
 static const char *how(void) {
     static char how_buf[64];
-    char *exe = yc_self_exe();
-    yc_snprintf(how_buf, sizeof how_buf, "%s", managed_by(exe));
+    char *exe = yb_self_exe();
+    yb_snprintf(how_buf, sizeof how_buf, "%s", managed_by(exe));
     free(exe);
     return how_buf;
 }
@@ -134,7 +134,7 @@ static bool in_rollout(int rollout) {
     return (int)(v % 100) < rollout;
 }
 
-static char *user_agent(void) { return yc_printf("ycode/%s (%s)", YCODE_VERSION_TEXT, UPD_PLATFORM); }
+static char *user_agent(void) { return yb_printf("ycode/%s (%s)", YCODE_VERSION_TEXT, UPD_PLATFORM); }
 
 /* ---- RK_UPDATE ----
  * {state (idle, checking, latest, available, downloading, ready, failed), current, channel, how ("" this copy updates
@@ -193,15 +193,15 @@ typedef struct {
  * https only: core/net never follows a redirect to http (the tests: YCODE_HTTP=curl and YCODE_HTTP_CACERT, a local
  * server's own certificate; the signature still decides) */
 static char *get(const char *url, const char *ua, size_t max, size_t *n, char **why) {
-    yc_replace(why, NULL);
-    if (strncmp(url, "https://", 8)) { *why = yc_printf("%s: not https", url); return NULL; }
-    yc_http_header h[] = { { "User-Agent", ua, false } };
+    yb_replace(why, NULL);
+    if (strncmp(url, "https://", 8)) { *why = yb_printf("%s: not https", url); return NULL; }
+    yb_http_header h[] = { { "User-Agent", ua, false } };
     yc_net_reply r;
     yc_net_fetch(&(yc_net_req){ .url = url, .headers = h, .nheaders = 1, .total_ms = UPD_GET_SECONDS * 1000, .idle_ms = UPD_GET_SECONDS * 1000,
                                 .max_body = max }, &r);
     char *out = NULL;
-    if (r.err != YC_NET_OK) *why = yc_printf("%s: %s %s", url, yc_net_err_name(r.err), r.why && r.why[0] != '\x01' ? r.why : "");
-    else if (r.status < 200 || r.status >= 300) *why = yc_printf("%s: HTTP %d", url, r.status);
+    if (r.err != YB_NET_OK) *why = yb_printf("%s: %s %s", url, yb_net_err_name(r.err), r.why && r.why[0] != '\x01' ? r.why : "");
+    else if (r.status < 200 || r.status >= 300) *why = yb_printf("%s: HTTP %d", url, r.status);
     else { out = r.body; *n = r.nbody; r.body = NULL; }
     yc_net_reply_free(&r);
     return out;
@@ -211,12 +211,12 @@ static void check_work(void *u) {
     check_job *j = u;
     unsigned char keyid[8], pk[32];
     if (!yc_upd_pubkey(j->pubkey, strlen(j->pubkey), keyid, pk)) {
-        j->why = yc_strdup("no usable update key in this build");
+        j->why = yb_strdup("no usable update key in this build");
         j->why_id = YC_T("core-update-no-key");
         return;
     }
     const char *urls[2];
-    char *site = yc_printf("%s%s.json", UPD_SITE, j->chan);
+    char *site = yb_printf("%s%s.json", UPD_SITE, j->chan);
     const char *own = getenv("YCODE_UPDATE_URL");   /* (tests, and a draft release's manifest before it is published) */
     int nurls = 0;
     if (own && *own) urls[nurls++] = own;
@@ -229,27 +229,27 @@ static void check_work(void *u) {
         j->json = j->sig = NULL;
         j->json = get(urls[i], j->ua, YC_UPD_MANIFEST_MAX, &j->njson, &j->why);
         if (!j->json) { j->why_id = YC_T("core-update-unreachable"); continue; }
-        char *sig_url = yc_printf("%s.minisig", urls[i]);
+        char *sig_url = yb_printf("%s.minisig", urls[i]);
         j->sig = get(sig_url, j->ua, YC_UPD_SIG_MAX, &j->nsig, &j->why);
         free(sig_url);
         if (!j->sig) { j->why_id = YC_T("core-update-unreachable"); continue; }
         const char *why = NULL;
         if (!yc_upd_verify(keyid, pk, j->json, j->njson, j->sig, j->nsig, &why)) {   /* not ours: never read further */
-            yc_replace(&j->why, NULL);
-            j->why = yc_printf("%s: %s", urls[i], why);
+            yb_replace(&j->why, NULL);
+            j->why = yb_printf("%s: %s", urls[i], why);
             j->why_id = YC_T("core-update-bad-signature");
             continue;
         }
         if (!yc_upd_parse(j->json, j->njson, UPD_PLATFORM, &j->m, &why)) {
-            yc_replace(&j->why, NULL);
-            j->why = yc_printf("%s: %s", urls[i], why);
+            yb_replace(&j->why, NULL);
+            j->why = yb_printf("%s: %s", urls[i], why);
             j->why_id = YC_T("core-update-bad-manifest");
             continue;
         }
         /* a preview's manifest only on the preview channel; a stable one on either */
-        if (!strcmp(j->m.channel, "preview") && strcmp(j->chan, "preview")) { j->why = yc_strdup("a preview's manifest on the stable channel"); j->why_id = YC_T("core-update-bad-manifest"); continue; }
+        if (!strcmp(j->m.channel, "preview") && strcmp(j->chan, "preview")) { j->why = yb_strdup("a preview's manifest on the stable channel"); j->why_id = YC_T("core-update-bad-manifest"); continue; }
         j->ok = true;
-        j->newer = yc_version_cmp_text(j->m.version, YCODE_VERSION_TEXT) > 0;
+        j->newer = yb_version_cmp_text(j->m.version, YCODE_VERSION_TEXT) > 0;
     }
     free(site);
 }
@@ -264,7 +264,7 @@ static void check_after(void *u, bool ran) {
     bool asked = U.asked;
     U.asked = false;
     if (ran && j->ok) {
-        U.checked_at = (int64_t)yc_now();
+        U.checked_at = (int64_t)yb_now();
         set_error(NULL, NULL);
         if (!j->newer) {
             if (U.state < UPD_AVAILABLE || U.state == UPD_FAILED) U.state = UPD_LATEST;
@@ -272,9 +272,9 @@ static void check_after(void *u, bool ran) {
             /* the same one again: what is under way goes on */
         } else {
             bool skipped = false;
-            char skip[YC_VERSION_MAX + 1];
+            char skip[YB_VERSION_MAX + 1];
             if (!asked && yc_setting_str("update.skip", skip, sizeof skip) && !strcmp(skip, j->m.version)) skipped = true;
-            if (j->m.min_from[0] && yc_version_cmp_text(YCODE_VERSION_TEXT, j->m.min_from) < 0 && j->m.has_file)
+            if (j->m.min_from[0] && yb_version_cmp_text(YCODE_VERSION_TEXT, j->m.min_from) < 0 && j->m.has_file)
                 strcpy(j->m.file.kind, "notify");   /* too far apart to go in one step: the download page */
             if (!skipped) {
                 U.m = j->m;
@@ -306,13 +306,13 @@ static void check_start(bool asked) {
     if (!j) abort();
     j->ua = user_agent();
     const char *key = getenv("YCODE_UPDATE_PUBKEY");   /* (tests: their own key) */
-    j->pubkey = yc_strdup(key && *key ? key : UPD_PUBKEY);
-    j->chan = yc_strdup(channel());
+    j->pubkey = yb_strdup(key && *key ? key : UPD_PUBKEY);
+    j->chan = yb_strdup(channel());
     U.checking = true;
     U.asked = asked;
     if (U.state < UPD_AVAILABLE || U.state == UPD_FAILED) U.state = UPD_CHECKING;
     invalidate();
-    yc_sched(&(yc_task_opts){ .lane = YC_LANE_NET, .key = "update-check", .seconds = UPD_CHECK_SECONDS }, check_work, check_after, j);
+    yb_sched(&(yb_task_opts){ .lane = YC_LANE_NET, .key = "update-check", .seconds = UPD_CHECK_SECONDS }, check_work, check_after, j);
 }
 
 /* ---- the download ---- */
@@ -328,62 +328,62 @@ typedef struct {
 static bool file_sha256(const char *path, int64_t want_size, const char *want_hex) {
     FILE *f = fopen(path, "rb");
     if (!f) return false;
-    yc_sha256 s;
-    yc_sha256_init(&s);
+    yb_sha256 s;
+    yb_sha256_init(&s);
     unsigned char buf[64 * 1024];
     size_t got;
     int64_t total = 0;
     while ((got = fread(buf, 1, sizeof buf, f)) > 0) {
-        yc_sha256_add(&s, buf, got);
+        yb_sha256_add(&s, buf, got);
         total += (int64_t)got;
         if (total > want_size) break;
     }
     fclose(f);
     unsigned char h[32];
     char hex[65];
-    yc_sha256_done(&s, h);
-    yc_hex(h, 32, hex);
+    yb_sha256_done(&s, h);
+    yb_hex(h, 32, hex);
     return total == want_size && !strcmp(hex, want_hex);
 }
 
 static void dl_work(void *u) {
     dl_job *j = u;
-    char *vdir = yc_printf("%s/%s", j->dir, j->version);
-    yc_selfupdate_rmtree(j->dir);   /* one download kept: an older one's files go */
-    if (!yc_fs_mkdirs(vdir, YC_FS_SHARED, NULL)) { j->why = yc_printf("%s: cannot be made", vdir); j->why_id = YC_T("core-update-disk"); free(vdir); return; }
+    char *vdir = yb_printf("%s/%s", j->dir, j->version);
+    yb_selfupdate_rmtree(j->dir);   /* one download kept: an older one's files go */
+    if (!yb_fs_mkdirs(vdir, YB_FS_SHARED, NULL)) { j->why = yb_printf("%s: cannot be made", vdir); j->why_id = YC_T("core-update-disk"); free(vdir); return; }
     bool zip = !strcmp(j->kind, "app-zip");
-    char *final = yc_printf("%s/%s", vdir, zip ? "ycode.zip" : "ycode-setup.exe"), *part = yc_printf("%s.part", final);
-    yc_http_header h[] = { { "User-Agent", j->ua, false } };
+    char *final = yb_printf("%s/%s", vdir, zip ? "ycode.zip" : "ycode-setup.exe"), *part = yb_printf("%s.part", final);
+    yb_http_header h[] = { { "User-Agent", j->ua, false } };
     yc_net_reply r = { 0 };
     for (int attempt = 0; attempt < 3; attempt++) {   /* a passing network fault tried again, as curl's --retry did */
         yc_net_reply_free(&r);
         yc_net_fetch(&(yc_net_req){ .url = j->url, .headers = h, .nheaders = 1, .to_file = part, .max_body = UPD_FILE_MAX,
                                     .total_ms = (UPD_DOWNLOAD_SECONDS - 60) * 1000, .idle_ms = 60000 }, &r);
-        if (r.err == YC_NET_OK || !yc_net_err_transient(r.err)) break;
+        if (r.err == YB_NET_OK || !yb_net_err_transient(r.err)) break;
     }
-    bool fetched = strncmp(j->url, "https://", 8) == 0 && r.err == YC_NET_OK && r.status >= 200 && r.status < 300;
+    bool fetched = strncmp(j->url, "https://", 8) == 0 && r.err == YB_NET_OK && r.status >= 200 && r.status < 300;
     if (!fetched) {
-        j->why = r.err != YC_NET_OK ? yc_printf("%s: %s", j->url, yc_net_err_name(r.err)) : yc_printf("%s: HTTP %d", j->url, r.status);
+        j->why = r.err != YB_NET_OK ? yb_printf("%s: %s", j->url, yb_net_err_name(r.err)) : yb_printf("%s: HTTP %d", j->url, r.status);
         j->why_id = YC_T("core-update-unreachable");
         yc_net_reply_free(&r);
         goto out;
     }
     yc_net_reply_free(&r);
-    if (!file_sha256(part, j->size, j->sha)) { j->why = yc_printf("%s: not the file the manifest names", j->url); j->why_id = YC_T("core-update-bad-download"); goto out; }
-    if (!yc_fs_rename(part, final, NULL)) { j->why = yc_printf("%s: cannot be kept", final); j->why_id = YC_T("core-update-disk"); goto out; }
+    if (!file_sha256(part, j->size, j->sha)) { j->why = yb_printf("%s: not the file the manifest names", j->url); j->why_id = YC_T("core-update-bad-download"); goto out; }
+    if (!yb_fs_rename(part, final, NULL)) { j->why = yb_printf("%s: cannot be kept", final); j->why_id = YC_T("core-update-disk"); goto out; }
     if (zip) {
         char *why = NULL;
-        char *app = yc_selfupdate_unpack(final, vdir, &why);   /* os/selfupdate: unpacked and its signature checked */
-        if (!app) { j->why = why ? why : yc_strdup("the app could not be unpacked"); j->why_id = YC_T("core-update-bad-download"); goto out; }
+        char *app = yb_selfupdate_unpack(final, vdir, &why);   /* os/selfupdate: unpacked and its signature checked */
+        if (!app) { j->why = why ? why : yb_strdup("the app could not be unpacked"); j->why_id = YC_T("core-update-bad-download"); goto out; }
         free(why);
-        yc_fs_remove(final, NULL);
+        yb_fs_remove(final, NULL);
         j->result = app;
     } else {
         j->result = final;
         final = NULL;
     }
 out:
-    if (!j->result) yc_fs_remove(part, NULL);
+    if (!j->result) yb_fs_remove(part, NULL);
     free(final); free(part); free(vdir);
 }
 
@@ -412,18 +412,18 @@ static void download_start(bool on_its_own) {
     if (U.downloading || U.state != UPD_AVAILABLE || !U.m.has_file || !strcmp(U.m.file.kind, "notify") || *how()) return;
     dl_job *j = calloc(1, sizeof *j);
     if (!j) abort();
-    j->url = yc_strdup(U.m.file.url);
+    j->url = yb_strdup(U.m.file.url);
     j->ua = user_agent();
-    j->dir = yc_strdup(U.installer_dir);
-    j->sha = yc_strdup(U.m.file.sha256);
-    j->kind = yc_strdup(U.m.file.kind);
-    j->version = yc_strdup(U.m.version);
+    j->dir = yb_strdup(U.installer_dir);
+    j->sha = yb_strdup(U.m.file.sha256);
+    j->kind = yb_strdup(U.m.file.kind);
+    j->version = yb_strdup(U.m.version);
     j->size = U.m.file.size;
     U.downloading = true;
     U.state = UPD_DOWNLOADING;
     set_error(NULL, NULL);
     invalidate();
-    yc_sched(&(yc_task_opts){ .lane = YC_LANE_NET, .key = "update-download", .seconds = UPD_DOWNLOAD_SECONDS }, dl_work, dl_after, j);
+    yb_sched(&(yb_task_opts){ .lane = YC_LANE_NET, .key = "update-download", .seconds = UPD_DOWNLOAD_SECONDS }, dl_work, dl_after, j);
 }
 
 /* ---- the timer, the commands, the end ---- */
@@ -437,7 +437,7 @@ static void on_timer(uv_timer_t *t) {
 void yc_update_start(void) {
     if (U.started || !CORE.data_dir) return;
     U.started = true;
-    U.installer_dir = yc_printf("%s/update", CORE.data_dir);
+    U.installer_dir = yb_printf("%s/update", CORE.data_dir);
     uv_timer_init(&CORE.loop, &U.timer);
     uv_unref((uv_handle_t *)&U.timer);   /* it does not keep the core running */
     const char *first = getenv("YCODE_UPDATE_FIRST_MS");   /* (tests: sooner) */
@@ -452,7 +452,7 @@ void yc_update_cmd(int op) {
     case YC_UPDATE_DOWNLOAD: download_start(false); break;
     case YC_UPDATE_APPLY: if (U.state == UPD_READY) U.relaunch = true; break;   /* the client quits next (CMD_QUIT) */
     case YC_UPDATE_CANCEL:
-        if (U.downloading) { yc_sched_cancel_key("update-download"); }
+        if (U.downloading) { yb_sched_cancel_key("update-download"); }
         break;
     }
     invalidate();
@@ -462,12 +462,12 @@ void yc_update_cmd(int op) {
  * longer the one that downloaded it (someone installed another meanwhile) */
 void yc_update_at_exit(void) {
     if (U.state != UPD_READY || !U.package || getenv("YCODE_UPDATE_NO_APPLY")) return;
-    char *now = yc_build_id_now();
-    bool replaced = now && strcmp(now, yc_build_id());
+    char *now = yb_build_id_now();
+    bool replaced = now && strcmp(now, yb_build_id());
     free(now);
     if (replaced) { fprintf(stderr, "ycode update: the program changed meanwhile: %s not put in place\n", U.m.version); return; }
     char *why = NULL;
-    if (!yc_selfupdate_launch(CORE.data_dir, U.package, U.relaunch, &why)) fprintf(stderr, "ycode update: %s\n", why ? why : "not started");
+    if (!yb_selfupdate_launch(CORE.data_dir, U.package, U.relaunch, &why)) fprintf(stderr, "ycode update: %s\n", why ? why : "not started");
     else fprintf(stderr, "ycode update: %s goes in place%s\n", U.m.version, U.relaunch ? ", then starts again" : "");
     free(why);
 }

@@ -20,7 +20,7 @@ typedef struct {
     uint64_t job, gen;         /* gen: never used again (the job's callback finds its slot by it) */
     char lang[24];
     char *agent, *model;
-    yc_buf text;
+    yb_buf text;
 } st_entry;
 
 static st_entry S[YC_SENDTR_MAX];
@@ -41,7 +41,7 @@ static st_entry *find(int64_t thread, int seq) {
 
 static void entry_free(st_entry *e) {
     free(e->agent); free(e->model);
-    yc_buf_free(&e->text);
+    yb_buf_free(&e->text);
     memset(e, 0, sizeof *e);
 }
 
@@ -55,7 +55,7 @@ static bool valid_lang(const char *s) {   /* "en", "zh-CN": letters, digits and 
 static void send_lang(char *out, size_t cap) {
     char set[32] = "";
     yc_setting_str("translation.sendLanguage", set, sizeof set);
-    yc_snprintf(out, cap, "%s", valid_lang(set) ? set : "en");
+    yb_snprintf(out, cap, "%s", valid_lang(set) ? set : "en");
 }
 
 /* the item's detail now as state says (and pushed, and written) */
@@ -117,12 +117,12 @@ static void on_text(void *u, int what, const char *text, size_t n, bool cut) {
     if (!e) return;
     if (what == YC_TEXTJOB_DELTA) {
         e->state = YC_SEND_RUNNING;
-        yc_buf_append(&e->text, text, n);
+        yb_buf_append(&e->text, text, n);
         mark_dirty(e);
         return;
     }
     if (what == YC_TEXTJOB_FAILED) {
-        char *why = yc_strndup(text, n);
+        char *why = yb_strndup(text, n);
         entry_failed(e, why && *why ? why : YC_T("core-send-tr-failed"));
         free(why);
         return;
@@ -133,7 +133,7 @@ static void on_text(void *u, int what, const char *text, size_t n, bool cut) {
     int seq = e->seq;
     char lang[sizeof e->lang];
     memcpy(lang, e->lang, sizeof lang);
-    char *agent = e->agent, *model = e->model, *whole = yc_strndup(text, n);
+    char *agent = e->agent, *model = e->model, *whole = yb_strndup(text, n);
     e->agent = e->model = NULL;
     entry_free(e);
     if (it) {
@@ -172,7 +172,7 @@ void yc_sendtr_start(yc_thread *t, int seq, const char *lang) {
     e->seq = seq;
     e->state = YC_SEND_WAITING;
     e->gen = ++gen_next;
-    yc_snprintf(e->lang, sizeof e->lang, "%s", lang);
+    yb_snprintf(e->lang, sizeof e->lang, "%s", lang);
     e->agent = agent;
     e->model = model;
     yc_sendtr_started++;
@@ -237,7 +237,7 @@ void yc_sendtr_cmd(yc_thread *t, int seq, int op) {
         return;
     }
     if (op != YC_TRANSLATE_SEND_ORIGINAL) return;
-    char *text = yc_strndup(it->text.p ? it->text.p : "", it->text.len);
+    char *text = yb_strndup(it->text.p ? it->text.p : "", it->text.len);
     put_detail(t, it, YC_SEND_ORIGINAL, lang, NULL, 0, NULL, NULL, NULL);
     if (it->kind == IT_STEER) yc_steer_item(t, seq, text);
     else {

@@ -72,13 +72,13 @@ static void note(root *r, const char *rel) {
     size_t n = rel ? strlen(rel) : 0;
     if (rel && (!strcmp(rel, ".git") || !strncmp(rel, ".git/", 5)) && (n <= 5 || !git_path_counts(rel))) return;
     if (rel && n > 11 && !strcmp(rel + n - 11, ".ycode-save")) return;   /* our own save, renamed over the file right after */
-    if (rel && !strncmp(rel, YC_WORKTREES_SUBDIR, 10) && (!rel[10] || rel[10] == '/')) return;   /* the threads' worktrees: their own roots */
+    if (rel && !strncmp(rel, YB_WORKTREES_SUBDIR, 10) && (!rel[10] || rel[10] == '/')) return;   /* the threads' worktrees: their own roots */
     if (!r->npending && !r->everything) uv_timer_start(&r->timer, flush, WATCH_DELAY_MS, 0);
     if (r->everything) return;
     if (!rel) { r->everything = true; return; }
     for (int i = 0; i < r->npending; i++) if (!strcmp(r->pending[i], rel)) return;
     if (r->npending == WATCH_PATHS_MAX) { r->everything = true; return; }
-    r->pending[r->npending++] = yc_strdup(rel);
+    r->pending[r->npending++] = yb_strdup(rel);
 }
 
 static void on_event(uv_fs_event_t *ev, const char *filename, int events, int status) {
@@ -86,7 +86,7 @@ static void on_event(uv_fs_event_t *ev, const char *filename, int events, int st
     handle *h = ev->data;
     if (status < 0) { note(h->owner, NULL); return; }
     if (!filename) { note(h->owner, NULL); return; }
-    char *rel = *h->dir ? yc_printf("%s/%s", h->dir, filename) : yc_strdup(filename);
+    char *rel = *h->dir ? yb_printf("%s/%s", h->dir, filename) : yb_strdup(filename);
     for (char *p = rel; *p; p++) if (*p == '\\') *p = '/';   /* Windows */
     note(h->owner, rel);
     free(rel);
@@ -101,7 +101,7 @@ static bool start_handle(handle *h) {
     if (!base) return false;
     uv_fs_event_t *ev = malloc(sizeof *ev);
     if (!ev) abort();
-    char *path = *h->dir ? yc_printf("%s/%s", base, h->dir) : yc_strdup(base);
+    char *path = *h->dir ? yb_printf("%s/%s", base, h->dir) : yb_strdup(base);
     uv_fs_event_init(&CORE.loop, ev);
     ev->data = h;
     int rc = uv_fs_event_start(ev, on_event, path, RECURSIVE ? UV_FS_EVENT_RECURSIVE : 0);
@@ -129,7 +129,7 @@ static handle *open_handle(root *r, const char *dir) {
     handle *h = calloc(1, sizeof *h);
     if (!h) abort();
     h->owner = r;
-    h->dir = yc_strdup(dir);
+    h->dir = yb_strdup(dir);
     start_handle(h);
     h->next = r->handles;
     r->handles = h;

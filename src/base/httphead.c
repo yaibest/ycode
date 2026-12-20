@@ -21,8 +21,8 @@ static int status_of(const char *p, size_t n) {
     return code >= 100 ? code : -1;
 }
 
-int yc_http_head_parse(const char *p, size_t n, int *status, size_t *head_len) {
-    size_t lim = n < YC_HTTP_HEAD_LIMIT ? n : YC_HTTP_HEAD_LIMIT;
+int yb_http_head_parse(const char *p, size_t n, int *status, size_t *head_len) {
+    size_t lim = n < YB_HTTP_HEAD_LIMIT ? n : YB_HTTP_HEAD_LIMIT;
     size_t line = 0;   /* where the current line starts */
     int code = -2;     /* -2: the status line not whole yet */
     for (size_t i = 0; i < lim; i++) {
@@ -46,12 +46,12 @@ int yc_http_head_parse(const char *p, size_t n, int *status, size_t *head_len) {
         }
         line = i + 1;
     }
-    if (n >= YC_HTTP_HEAD_LIMIT) return -1;
+    if (n >= YB_HTTP_HEAD_LIMIT) return -1;
     if (code == -2 && memcmp(p, "HTTP/", n < 5 ? n : 5)) return -1;   /* cannot become a status line */
     return 0;
 }
 
-const char *yc_http_head_get(const char *head, size_t n, const char *name, size_t *len) {
+const char *yb_http_head_get(const char *head, size_t n, const char *name, size_t *len) {
     size_t nl = strlen(name);
     size_t i = 0;
     while (i < n) {

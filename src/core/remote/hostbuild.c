@@ -69,14 +69,14 @@ static uint64_t now_ms(void) { return uv_now(&CORE.loop); }
 static void hb_tell(hb_job *j, const char *why, const char *detail) {
     if (!j->clients) return;
     yc_msg *m = yc_msg_new(EV_HOSTBUILD);
-    m->s1 = yc_strdup(j->machine);
+    m->s1 = yb_strdup(j->machine);
     m->i1 = j->state;
     m->i2 = (int)j->bytes;
     m->i3 = (int)j->total;
-    if (j->state == YC_HOSTBUILD_READY) { m->s2 = yc_strdup(j->final); m->s3 = yc_strdup(j->info); }
+    if (j->state == YC_HOSTBUILD_READY) { m->s2 = yb_strdup(j->final); m->s3 = yb_strdup(j->info); }
     else {
-        if (why) m->s2 = yc_strdup(why);
-        if (detail) m->s3 = yc_strdup(detail);
+        if (why) m->s2 = yb_strdup(why);
+        if (detail) m->s3 = yb_strdup(detail);
     }
     m->to = j->clients;
     yc_emit(m);
@@ -118,21 +118,21 @@ typedef struct { uint64_t gen; char *part, *final, *infopath, *machine, *url, *b
 static void check_work(void *u) {
     check_job *c = u;
     size_t n = 0;
-    char *xz = yc_fs_read(c->part, HB_FILE_MAX, &n);
-    if (!xz) { yc_snprintf(c->why, sizeof c->why, "%s: cannot be read", c->part); goto bad; }
+    char *xz = yb_fs_read(c->part, HB_FILE_MAX, &n);
+    if (!xz) { yb_snprintf(c->why, sizeof c->why, "%s: cannot be read", c->part); goto bad; }
     unsigned char h[32];
     char hex[65], rhex[65];
-    yc_sha256_of(xz, n, h);
-    yc_hex(h, 32, hex);
-    if (strcmp(hex, c->sha)) { yc_snprintf(c->why, sizeof c->why, "not the file SHA256SUMS names"); free(xz); goto bad; }
+    yb_sha256_of(xz, n, h);
+    yb_hex(h, 32, hex);
+    if (strcmp(hex, c->sha)) { yb_snprintf(c->why, sizeof c->why, "not the file SHA256SUMS names"); free(xz); goto bad; }
     char *raw = NULL;
     size_t nraw = 0;
     const char *why = NULL;
-    bool unpacked = yc_unxz(xz, n, HB_RAW_MAX, &raw, &nraw, &why);
+    bool unpacked = yb_unxz(xz, n, HB_RAW_MAX, &raw, &nraw, &why);
     free(xz);
-    if (!unpacked) { yc_snprintf(c->why, sizeof c->why, "the .xz does not unpack: %s", why); goto bad; }
-    yc_sha256_of(raw, nraw, h);
-    yc_hex(h, 32, rhex);
+    if (!unpacked) { yb_snprintf(c->why, sizeof c->why, "the .xz does not unpack: %s", why); goto bad; }
+    yb_sha256_of(raw, nraw, h);
+    yb_hex(h, 32, rhex);
     free(raw);
     yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
     yyjson_mut_val *o = yyjson_mut_obj(d);
@@ -150,21 +150,21 @@ static void check_work(void *u) {
     yyjson_mut_obj_add_uint(d, o, "raw_size", nraw);
     yyjson_mut_obj_add_str(d, o, "raw_sha256", rhex);
     yyjson_mut_obj_add_str(d, o, "from", c->url);
-    yyjson_mut_obj_add_int(d, o, "at", (int64_t)yc_now());
+    yyjson_mut_obj_add_int(d, o, "at", (int64_t)yb_now());
     c->info = yyjson_mut_write(d, YYJSON_WRITE_PRETTY, NULL);
     yyjson_mut_doc_free(d);
     if (!c->info) abort();
     /* the file first, then what says it is whole: an info.json is only ever beside its file */
-    if (!yc_fs_rename(c->part, c->final, NULL) || !yc_fs_write_atomic(c->infopath, c->info, strlen(c->info), 0600, NULL)) {
-        yc_snprintf(c->why, sizeof c->why, "%s: cannot be kept", c->final);
-        yc_fs_remove(c->final, NULL);
+    if (!yb_fs_rename(c->part, c->final, NULL) || !yb_fs_write_atomic(c->infopath, c->info, strlen(c->info), 0600, NULL)) {
+        yb_snprintf(c->why, sizeof c->why, "%s: cannot be kept", c->final);
+        yb_fs_remove(c->final, NULL);
         free(c->info);
         c->info = NULL;
         goto bad;
     }
     return;
 bad:
-    yc_fs_remove(c->part, NULL);
+    yb_fs_remove(c->part, NULL);
 }
 
 static void check_after(void *u, bool ran) {
@@ -173,7 +173,7 @@ static void check_after(void *u, bool ran) {
     if (j) {
         if (ran && c->info) { H.downloads++; j->state = YC_HOSTBUILD_READY; j->info = c->info; c->info = NULL; hb_tell(j, NULL, NULL); job_free(j); }
         else fail(j, YC_T("core-hostbuild-bad"), c->why[0] ? c->why : "the check did not run");
-    } else if (!ran) yc_fs_remove(c->part, NULL);
+    } else if (!ran) yb_fs_remove(c->part, NULL);
     free(c->part); free(c->final); free(c->infopath); free(c->machine); free(c->url); free(c->build); free(c->info);
     free(c);
 }
@@ -212,11 +212,11 @@ static void file_done(void *u, uint64_t id, const yc_net_result *r) {
     hb_job *j = by_gen((uint64_t)(uintptr_t)u);
     if (!j) return;
     j->req = 0;
-    if (r->err != YC_NET_OK || r->status < 200 || r->status >= 300) {
+    if (r->err != YB_NET_OK || r->status < 200 || r->status >= 300) {
         char d[200];
-        if (r->err != YC_NET_OK) yc_snprintf(d, sizeof d, "%s%s: %s", j->base, j->name, yc_net_err_name(r->err));
-        else yc_snprintf(d, sizeof d, "%s%s: HTTP %d", j->base, j->name, r->status);
-        fail(j, r->status == 404 ? YC_T("core-hostbuild-none") : r->err == YC_NET_TOO_LARGE ? YC_T("core-hostbuild-bad") : YC_T("core-hostbuild-unreachable"), d);
+        if (r->err != YB_NET_OK) yb_snprintf(d, sizeof d, "%s%s: %s", j->base, j->name, yb_net_err_name(r->err));
+        else yb_snprintf(d, sizeof d, "%s%s: HTTP %d", j->base, j->name, r->status);
+        fail(j, r->status == 404 ? YC_T("core-hostbuild-none") : r->err == YB_NET_TOO_LARGE ? YC_T("core-hostbuild-bad") : YC_T("core-hostbuild-unreachable"), d);
         return;
     }
     j->bytes = r->bytes;
@@ -225,14 +225,14 @@ static void file_done(void *u, uint64_t id, const yc_net_result *r) {
     check_job *c = calloc(1, sizeof *c);
     if (!c) abort();
     c->gen = j->gen;
-    c->part = yc_strdup(j->part);
-    c->final = yc_strdup(j->final);
-    c->infopath = yc_printf("%s/info.json", j->dir);
-    c->machine = yc_strdup(j->machine);
-    c->url = yc_printf("%s%s", j->base, j->name);
-    c->build = yc_strdup(yc_build_number());
+    c->part = yb_strdup(j->part);
+    c->final = yb_strdup(j->final);
+    c->infopath = yb_printf("%s/info.json", j->dir);
+    c->machine = yb_strdup(j->machine);
+    c->url = yb_printf("%s%s", j->base, j->name);
+    c->build = yb_strdup(yc_build_number());
     memcpy(c->sha, j->sha, sizeof c->sha);
-    yc_sched(&(yc_task_opts){ .lane = YC_LANE_IO, .prio = YC_PRIO_VISIBLE, .seconds = 30 }, check_work, check_after, c);
+    yb_sched(&(yb_task_opts){ .lane = YC_LANE_IO, .prio = YC_PRIO_VISIBLE, .seconds = 30 }, check_work, check_after, c);
 }
 
 static const char *pubkey(void) {
@@ -247,9 +247,9 @@ static void sig_done(void *u, uint64_t id, const yc_net_result *r) {
     hb_job *j = by_gen((uint64_t)(uintptr_t)u);
     if (!j) return;
     j->req = 0;
-    if (r->err != YC_NET_OK || r->status != 200 || !r->body) {
+    if (r->err != YB_NET_OK || r->status != 200 || !r->body) {
         char d[200];
-        yc_snprintf(d, sizeof d, "%sSHA256SUMS.minisig: %s %d", j->base, yc_net_err_name(r->err), r->status);
+        yb_snprintf(d, sizeof d, "%sSHA256SUMS.minisig: %s %d", j->base, yb_net_err_name(r->err), r->status);
         fail(j, r->status == 404 ? YC_T("core-hostbuild-none") : YC_T("core-hostbuild-unreachable"), d);
         return;
     }
@@ -262,7 +262,7 @@ static void sig_done(void *u, uint64_t id, const yc_net_result *r) {
     j->sums = NULL;
     j->state = YC_HOSTBUILD_DOWNLOADING;
     hb_tell(j, NULL, NULL);
-    char *url = yc_printf("%s%s", j->base, j->name);
+    char *url = yb_printf("%s%s", j->base, j->name);
     yc_net_cb cb = { .on_head = file_head, .on_done = file_done, .on_progress = file_progress };
     j->req = yc_net_start(&(yc_net_req){ .url = url, .to_file = j->part, .max_body = HB_FILE_MAX, .total_ms = HB_FILE_MS,
                                          .idle_ms = HB_IDLE_MS }, &cb, (void *)(uintptr_t)j->gen);
@@ -274,9 +274,9 @@ static void sums_done(void *u, uint64_t id, const yc_net_result *r) {
     hb_job *j = by_gen((uint64_t)(uintptr_t)u);
     if (!j) return;
     j->req = 0;
-    if (r->err != YC_NET_OK || r->status != 200 || !r->body) {
+    if (r->err != YB_NET_OK || r->status != 200 || !r->body) {
         char d[200];
-        yc_snprintf(d, sizeof d, "%sSHA256SUMS: %s %d", j->base, yc_net_err_name(r->err), r->status);
+        yb_snprintf(d, sizeof d, "%sSHA256SUMS: %s %d", j->base, yb_net_err_name(r->err), r->status);
         fail(j, r->status == 404 ? YC_T("core-hostbuild-none") : YC_T("core-hostbuild-unreachable"), d);
         return;
     }
@@ -285,7 +285,7 @@ static void sums_done(void *u, uint64_t id, const yc_net_result *r) {
     memcpy(j->sums, r->body, r->nbody);
     j->sums[r->nbody] = 0;
     j->nsums = r->nbody;
-    char *url = yc_printf("%sSHA256SUMS.minisig", j->base);
+    char *url = yb_printf("%sSHA256SUMS.minisig", j->base);
     yc_net_cb cb = { .on_done = sig_done };
     j->req = yc_net_start(&(yc_net_req){ .url = url, .collect = true, .max_body = YC_UPD_SIG_MAX, .total_ms = HB_SMALL_MS,
                                          .idle_ms = HB_SMALL_MS }, &cb, (void *)(uintptr_t)j->gen);
@@ -298,9 +298,9 @@ typedef struct { uint64_t gen; char *root, *dir, *final, *infopath; char busy[HB
 
 /* a folder's info.json, when it is for this version and its file is there whole (its size); else NULL */
 static char *info_if_current(const char *dir) {
-    char *ip = yc_printf("%s/info.json", dir);
+    char *ip = yb_printf("%s/info.json", dir);
     size_t n = 0;
-    char *text = yc_fs_read(ip, HB_INFO_MAX, &n);
+    char *text = yb_fs_read(ip, HB_INFO_MAX, &n);
     free(ip);
     if (!text) return NULL;
     yyjson_doc *d = yyjson_read(text, n, 0);
@@ -309,7 +309,7 @@ static char *info_if_current(const char *dir) {
     yyjson_val *sz = yyjson_obj_get(o, "size");
     bool ok = v && !strcmp(v, YCODE_VERSION_TEXT) && f && !strcmp(f, "ycoded.xz") && yyjson_is_uint(sz);
     if (ok) {
-        char *fp = yc_printf("%s/%s", dir, f);
+        char *fp = yb_printf("%s/%s", dir, f);
         uv_fs_t st;
         ok = uv_fs_stat(NULL, &st, fp, NULL) == 0 && (st.statbuf.st_mode & S_IFMT) == S_IFREG && st.statbuf.st_size == yyjson_get_uint(sz);
         uv_fs_req_cleanup(&st);
@@ -330,19 +330,19 @@ static void look_work(void *u) {
             bool busy = false;
             for (int i = 0; i < HB_JOBS; i++) if (l->busy[i][0] && !strcmp(l->busy[i], e.name)) busy = true;
             if (busy) continue;
-            char *p = yc_printf("%s/%s", l->root, e.name);
+            char *p = yb_printf("%s/%s", l->root, e.name);
             char *info = e.type == UV_DIRENT_DIR ? info_if_current(p) : NULL;
             if (info) free(info);
-            else if (e.type == UV_DIRENT_DIR) yc_fs_rmtree(p, 2, NULL);
-            else yc_fs_remove(p, NULL);
+            else if (e.type == UV_DIRENT_DIR) yb_fs_rmtree(p, 2, NULL);
+            else yb_fs_remove(p, NULL);
             free(p);
         }
     }
     uv_fs_req_cleanup(&req);
     l->info = info_if_current(l->dir);
     if (l->info) return;
-    yc_fs_rmtree(l->dir, 2, NULL);   /* (whatever was there: another version, a part) */
-    l->made = yc_fs_mkdirs(l->dir, YC_FS_PRIVATE, NULL);
+    yb_fs_rmtree(l->dir, 2, NULL);   /* (whatever was there: another version, a part) */
+    l->made = yb_fs_mkdirs(l->dir, YB_FS_PRIVATE, NULL);
 }
 
 static void look_after(void *u, bool ran) {
@@ -352,7 +352,7 @@ static void look_after(void *u, bool ran) {
         if (ran && l->info) { H.cached++; j->state = YC_HOSTBUILD_READY; j->info = l->info; l->info = NULL; hb_tell(j, NULL, NULL); job_free(j); }
         else if (!ran || !l->made) fail(j, YC_T("core-hostbuild-disk"), j->dir);
         else {
-            char *url = yc_printf("%sSHA256SUMS", j->base);
+            char *url = yb_printf("%sSHA256SUMS", j->base);
             yc_net_cb cb = { .on_done = sums_done };
             j->req = yc_net_start(&(yc_net_req){ .url = url, .collect = true, .max_body = HB_SUMS_MAX, .total_ms = HB_SMALL_MS,
                                                  .idle_ms = HB_SMALL_MS }, &cb, (void *)(uintptr_t)j->gen);
@@ -380,7 +380,7 @@ void yc_hostbuild_cmd(const char *machine, bool give_up) {
     }
     if (j) { j->clients |= me; hb_tell(j, NULL, NULL); return; }   /* (under way: this window told where it is) */
     hb_job tmp = { 0 };
-    yc_snprintf(tmp.machine, sizeof tmp.machine, "%s", machine);
+    yb_snprintf(tmp.machine, sizeof tmp.machine, "%s", machine);
     tmp.clients = me;
     tmp.state = YC_HOSTBUILD_FAILED;
     const char *v = YCODE_VERSION_TEXT;
@@ -394,20 +394,20 @@ void yc_hostbuild_cmd(const char *machine, bool give_up) {
     j->gen = ++H.gen;
     j->state = YC_HOSTBUILD_CHECKING;
     const char *own = getenv("YCODE_HOSTBUILD_URL");   /* (tests: a folder served by tests/mock_net.py) */
-    j->base = own && *own ? yc_strdup(own) : yc_printf("%s%s/", HB_BASE, v);
-    j->name = yc_printf("ycoded-%s.xz", machine);
-    j->dir = yc_printf("%s/hostbuilds/%s", CORE.data_dir, machine);
-    j->final = yc_printf("%s/ycoded.xz", j->dir);
-    j->part = yc_printf("%s.part", j->final);
+    j->base = own && *own ? yb_strdup(own) : yb_printf("%s%s/", HB_BASE, v);
+    j->name = yb_printf("ycoded-%s.xz", machine);
+    j->dir = yb_printf("%s/hostbuilds/%s", CORE.data_dir, machine);
+    j->final = yb_printf("%s/ycoded.xz", j->dir);
+    j->part = yb_printf("%s.part", j->final);
     hb_tell(j, NULL, NULL);
     look_job *l = calloc(1, sizeof *l);
     if (!l) abort();
     l->gen = j->gen;
-    l->root = yc_printf("%s/hostbuilds", CORE.data_dir);
-    l->dir = yc_strdup(j->dir);
-    l->final = yc_strdup(j->final);
-    for (int i = 0; i < HB_JOBS; i++) if (H.j[i].on && &H.j[i] != j) yc_snprintf(l->busy[i], sizeof l->busy[i], "%s", H.j[i].machine);
-    yc_sched(&(yc_task_opts){ .lane = YC_LANE_IO, .prio = YC_PRIO_VISIBLE, .seconds = 30 }, look_work, look_after, l);
+    l->root = yb_printf("%s/hostbuilds", CORE.data_dir);
+    l->dir = yb_strdup(j->dir);
+    l->final = yb_strdup(j->final);
+    for (int i = 0; i < HB_JOBS; i++) if (H.j[i].on && &H.j[i] != j) yb_snprintf(l->busy[i], sizeof l->busy[i], "%s", H.j[i].machine);
+    yb_sched(&(yb_task_opts){ .lane = YC_LANE_IO, .prio = YC_PRIO_VISIBLE, .seconds = 30 }, look_work, look_after, l);
 }
 
 void yc_hostbuild_stats(unsigned long *downloads, unsigned long *cached, unsigned long *failures, int *running) {

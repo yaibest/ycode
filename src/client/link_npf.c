@@ -68,7 +68,7 @@ static struct {
     int state;                     /* YC_LINK_* (written by the transport thread) */
     bool ever_up, failed;
     double last_rx;
-    yc_buf out;                    /* frames not yet taken by the channel (transport thread) */
+    yb_buf out;                    /* frames not yet taken by the channel (transport thread) */
     size_t out_at;
     unsigned long dropped;
     char host[256], dir[1024];
@@ -84,9 +84,9 @@ static struct {
     bool session_new;              /* came up: the service to ask for */
     uint32_t channel;              /* the service's main channel, 0 none */
     bool channel_new, channel_gone, writable;
-    yc_buf in;                     /* the channel's bytes not yet read */
+    yb_buf in;                     /* the channel's bytes not yet read */
     uint32_t xch[YC_CH_COUNT];     /* the host's other channels (terminal, bulk, prefetch: proto/chan.h), by tag; [0] unused */
-    yc_buf xin[YC_CH_COUNT];       /* their bytes not yet read */
+    yb_buf xin[YC_CH_COUNT];       /* their bytes not yet read */
     char status[256];
     int path, net_ms, app_ms;      /* the status bar's (yc_link_npf_quality): NPF_PATH_*, the transport's round trip, the
                                     * core's answer to a ping; 0 / -1 not known */
@@ -103,11 +103,11 @@ static double udp_bad_until;
 static int udp_bad_why;            /* ... the signs that made it (NPF_UDPBAD_* bits), when (Unix s): the status bar's card */
 static int64_t udp_bad_at;
 
-static void set_status(const char *t) { uv_mutex_lock(&S.lock); yc_snprintf(S.status, sizeof S.status, "%s", t); uv_mutex_unlock(&S.lock); }
+static void set_status(const char *t) { uv_mutex_lock(&S.lock); yb_snprintf(S.status, sizeof S.status, "%s", t); uv_mutex_unlock(&S.lock); }
 
 void yc_link_npf_status(char *out, size_t cap, bool *failed) {
     uv_mutex_lock(&S.lock);
-    yc_snprintf(out, cap, "%s", S.status);
+    yb_snprintf(out, cap, "%s", S.status);
     if (failed) *failed = S.failed;
     uv_mutex_unlock(&S.lock);
 }
@@ -299,7 +299,7 @@ static void cb_service(void *user, int rc, uint32_t service, const char *body, c
          * asked again: another protocol, or not allowed */
         S.svc_retry = true;
         if (rc == NPF_EVERSION || rc == NPF_EFORBIDDEN || rc == NPF_EUNAVAIL)
-            yc_snprintf(S.status, sizeof S.status, rc == NPF_EVERSION ? "incompatible" : "no service");
+            yb_snprintf(S.status, sizeof S.status, rc == NPF_EVERSION ? "incompatible" : "no service");
         if (rc == NPF_EVERSION || rc == NPF_EFORBIDDEN) S.failed = true;
     }
     uv_mutex_unlock(&S.lock);
@@ -309,8 +309,8 @@ static void cb_service(void *user, int rc, uint32_t service, const char *body, c
 static void cb_channel_data(void *user, uint32_t channel, const void *buf, size_t len) {
     (void)user;
     uv_mutex_lock(&S.lock);
-    if (channel == S.channel) yc_buf_append(&S.in, buf, len);
-    else for (int t = 1; t < YC_CH_COUNT; t++) if (channel && S.xch[t] == channel) yc_buf_append(&S.xin[t], buf, len);
+    if (channel == S.channel) yb_buf_append(&S.in, buf, len);
+    else for (int t = 1; t < YC_CH_COUNT; t++) if (channel && S.xch[t] == channel) yb_buf_append(&S.xin[t], buf, len);
     uv_mutex_unlock(&S.lock);
     uv_async_send(&S.npf_ev);
 }
@@ -351,7 +351,7 @@ static int caps = -1;                     /* the core's hello's capability bits,
 /* uploads (transport.md "客户端 → core"): a command's frame over YC_CH_BULK_FROM goes as CMD_UPLOAD on the host's bulk
  * channel (once it has opened it and the core said YC_CAP_UPLOAD), CMD_UPLOADED in its place on the main one: the small
  * commands behind it are not stuck behind its bytes; the core runs them in order all the same */
-static yc_buf up_out;
+static yb_buf up_out;
 static size_t up_at;
 static uint32_t up_seq;
 static unsigned long uploads;   /* (metrics) */
@@ -399,10 +399,10 @@ static void write_msg(yc_msg *m) {
         char *uf = yc_wire_encode(u, &un), *rf = yc_wire_encode(r, &rn);
         yc_msg_free(u); yc_msg_free(r);
         const char *late = getenv("YCODE_UPLOAD_LATE");   /* (self tests: "1" the first upload late; "drop" also the second never sent) */
-        if (uf && rf && late && strstr(late, "drop") && up_seq == 2) { yc_buf_append(&S.out, rf, rn); uploads++; }
+        if (uf && rf && late && strstr(late, "drop") && up_seq == 2) { yb_buf_append(&S.out, rf, rn); uploads++; }
         else if (uf && rf) {
-            yc_buf_append(&up_out, uf, un);
-            yc_buf_append(&S.out, rf, rn);
+            yb_buf_append(&up_out, uf, un);
+            yb_buf_append(&S.out, rf, rn);
             uploads++;
             if (late && up_seq == 1) up_late = true;
         } else S.dropped++;
@@ -412,7 +412,7 @@ static void write_msg(yc_msg *m) {
         return;
     }
     if (S.out.len - S.out_at + n > NPF_SEND_MAX) { S.dropped++; free(f); return; }   /* the host takes nothing: dropped, counted */
-    yc_buf_append(&S.out, f, n);
+    yb_buf_append(&S.out, f, n);
     free(f);
     flush_out();
 }
@@ -451,7 +451,7 @@ static void on_frame(void *u, yc_msg *m) {
     if (m->kind == EV_HELLO && m->i1 == 0) {   /* the protocols do not meet, or this device was revoked: said, not tried again */
         uv_mutex_lock(&S.lock);
         S.failed = true;
-        yc_snprintf(S.status, sizeof S.status, "%s", m->s1 && strstr(m->s1, "\"revoked\"") ? "revoked" : "incompatible");
+        yb_snprintf(S.status, sizeof S.status, "%s", m->s1 && strstr(m->s1, "\"revoked\"") ? "revoked" : "incompatible");
         uv_mutex_unlock(&S.lock);
         yc_msg_free(m);
         return;
@@ -478,8 +478,8 @@ static void on_frame(void *u, yc_msg *m) {
         npf_session_info si;   /* (the path now: the quality timer's may not have run yet) */
         int path = session && npf_session_get(S.n, session, &si) == NPF_OK ? si.path : 0;
         char ses[24];
-        if (S.t_session > 0) yc_snprintf(ses, sizeof ses, "+%d", (int)((S.t_session - t0) * 1000));
-        else yc_snprintf(ses, sizeof ses, "kept");   /* (the same session: only its channel had ended) */
+        if (S.t_session > 0) yb_snprintf(ses, sizeof ses, "+%d", (int)((S.t_session - t0) * 1000));
+        else yb_snprintf(ses, sizeof ses, "kept");   /* (the same session: only its channel had ended) */
         fprintf(stderr, "ycode npf link: up in %d ms (session %s, service asked +%d, channel +%d, hello +%d; path %s; %s, %u asked again)\n", total,
                 ses, S.t_asked > 0 ? (int)((S.t_asked - t0) * 1000) : -1, S.t_channel > 0 ? (int)((S.t_channel - t0) * 1000) : -1, total,
                 path_name(path), again ? "again" : "first", reasked);
@@ -503,7 +503,7 @@ static void channel_down(void) {   /* the main channel gone (the host's close, i
     chan = 0;
     caps = -1;
     uv_mutex_lock(&S.lock);
-    for (int t = 1; t < YC_CH_COUNT; t++) { S.xch[t] = 0; yc_buf_free(&S.xin[t]); }
+    for (int t = 1; t < YC_CH_COUNT; t++) { S.xch[t] = 0; yb_buf_free(&S.xin[t]); }
     uv_mutex_unlock(&S.lock);
     for (int t = 1; t < YC_CH_COUNT; t++) yc_wire_reader_free(&xrd[t]);
     yc_wire_reader_free(&S.rd);
@@ -550,9 +550,9 @@ static void on_npf_ev(uv_async_t *a) {
     S.kick = S.resume = S.renew = false;
     S.svc_retry = S.svc_due = false;
     S.session_new = S.channel_new = S.channel_gone = S.writable = false;
-    yc_buf in = S.in;
+    yb_buf in = S.in;
     memset(&S.in, 0, sizeof S.in);
-    yc_buf xin[YC_CH_COUNT];
+    yb_buf xin[YC_CH_COUNT];
     memset(xin, 0, sizeof xin);
     if (caps >= 0) for (int t = 1; t < YC_CH_COUNT; t++) { xin[t] = S.xin[t]; memset(&S.xin[t], 0, sizeof S.xin[t]); }
     uv_mutex_unlock(&S.lock);
@@ -634,11 +634,11 @@ static void on_npf_ev(uv_async_t *a) {
         on_wake_tx(NULL);
     }
     bool broken = in.len && chan && !yc_wire_read(&S.rd, in.p, in.len, on_frame, NULL);
-    yc_buf_free(&in);
+    yb_buf_free(&in);
     bool caps_now = caps >= 0;
     for (int t = 1; t < YC_CH_COUNT && chan && !broken; t++)   /* the other channels: each its own frames */
         if (xin[t].len && !yc_wire_read(&xrd[t], xin[t].p, xin[t].len, on_frame, NULL)) broken = true;
-    for (int t = 1; t < YC_CH_COUNT; t++) yc_buf_free(&xin[t]);
+    for (int t = 1; t < YC_CH_COUNT; t++) yb_buf_free(&xin[t]);
     if (broken) {   /* not frames: the channel closed, the service asked again on this session */
         fprintf(stderr, "ycode npf link: not frames from the host: its channel closed, asked again\n");
         close_local();
@@ -704,18 +704,18 @@ static void transport_main(void *arg) {
 void yc_link_npf_platform(const char *config, uint64_t number, const char *secret, const char *dir) {
     S.platform = true;
     free(S.config);
-    S.config = yc_strdup(config ? config : "");
+    S.config = yb_strdup(config ? config : "");
     S.number = number;
-    yc_snprintf(S.secret, sizeof S.secret, "%s", secret ? secret : "");
-    yc_snprintf(S.dir, sizeof S.dir, "%s", dir ? dir : "");
+    yb_snprintf(S.secret, sizeof S.secret, "%s", secret ? secret : "");
+    yb_snprintf(S.dir, sizeof S.dir, "%s", dir ? dir : "");
 }
 
 void yc_link_npf_target(const char *host, int port, const uint8_t psk[32], const char *dir) {
     S.platform = false;
-    yc_snprintf(S.host, sizeof S.host, "%s", host ? host : "");
+    yb_snprintf(S.host, sizeof S.host, "%s", host ? host : "");
     S.port = port;
     memcpy(S.psk, psk, 32);
-    yc_snprintf(S.dir, sizeof S.dir, "%s", dir ? dir : "");
+    yb_snprintf(S.dir, sizeof S.dir, "%s", dir ? dir : "");
 }
 
 static bool npf_link_start(yc_wake_fn wake) {
@@ -742,7 +742,7 @@ static bool npf_link_start(yc_wake_fn wake) {
     memset(&S.rd, 0, sizeof S.rd);
     S.rd.compact_after_hello = true;   /* (the core's frames are compact after its hello: proto/wire.h) */
     set_status("starting");
-    yc_fs_mkdirs(S.dir, YC_FS_PRIVATE, NULL);
+    yb_fs_mkdirs(S.dir, YB_FS_PRIVATE, NULL);
     npf_callbacks cb;
     npf_callbacks_init(&cb);
     cb.log = cb_log;
@@ -780,7 +780,7 @@ static bool npf_link_start(yc_wake_fn wake) {
     if (getenv("YCODE_NPF_NO_BYPASS")) npf_udp_hook_set(npf_no_bypass, NULL);
     int crc = npf_create(&o, &S.n, err, sizeof err);
     yc_platform_free(&pl);
-    if (crc != NPF_OK) { char st[300]; yc_snprintf(st, sizeof st, "libnpf: %s", err); set_status(st); S.failed = true; return true; }
+    if (crc != NPF_OK) { char st[300]; yb_snprintf(st, sizeof st, "libnpf: %s", err); set_status(st); S.failed = true; return true; }
     if (getenv("YCODE_NPF_UDP_BAD_MS") && atoi(getenv("YCODE_NPF_UDP_BAD_MS")) > 0 && udp_bad_until <= now_s()) udp_bad_until = now_s() + atoi(getenv("YCODE_NPF_UDP_BAD_MS")) / 1000.0;   /* (tests: a link starting with it) */
     if (udp_bad_until > now_s()) npf_relay_udp_bad_set(S.n, (int64_t)((udp_bad_until - now_s()) * 1000));   /* (before npf_start: at once) */
     npf_peer_opt po;
@@ -797,7 +797,7 @@ static bool npf_link_start(yc_wake_fn wake) {
     }
     po.connect = NPF_CONNECT_KEEP;
     po.flags = NPF_CONFIGURED;
-    if (npf_peer_create(S.n, &po, &S.peer, err, sizeof err) != NPF_OK) { char st[300]; yc_snprintf(st, sizeof st, "libnpf: %s", err); set_status(st); S.failed = true; }
+    if (npf_peer_create(S.n, &po, &S.peer, err, sizeof err) != NPF_OK) { char st[300]; yb_snprintf(st, sizeof st, "libnpf: %s", err); set_status(st); S.failed = true; }
     memset(S.psk, 0, sizeof S.psk);   /* (libnpf's now) */
     memset(S.secret, 0, sizeof S.secret);
     uv_loop_init(&S.loop);
@@ -841,13 +841,13 @@ static void npf_link_stop(void) {
     yc_queue_free(S.in_q);
     yc_queue_free(S.out_q);
     S.in_q = S.out_q = NULL;
-    yc_buf_free(&S.out);
+    yb_buf_free(&S.out);
     S.out_at = 0;
-    yc_buf_free(&up_out);
+    yb_buf_free(&up_out);
     up_at = 0;
-    yc_buf_free(&S.in);
+    yb_buf_free(&S.in);
     yc_wire_reader_free(&S.rd);
-    for (int t = 1; t < YC_CH_COUNT; t++) { yc_buf_free(&S.xin[t]); yc_wire_reader_free(&xrd[t]); S.xch[t] = 0; }
+    for (int t = 1; t < YC_CH_COUNT; t++) { yb_buf_free(&S.xin[t]); yc_wire_reader_free(&xrd[t]); S.xch[t] = 0; }
     S.state = YC_LINK_DOWN;
 }
 

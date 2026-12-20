@@ -304,7 +304,7 @@ bool ui_scene_enabled(void) { const char *s = getenv("YCODE_SCENE"); return s &&
 
 static void step_done(void) { D.at++; D.step_t = D.now; D.typed = 0; D.quiet_since = 0; D.from_x = D.px; D.from_y = D.py; }
 
-static int ch_len(const char *p) { size_t n = yc_utf8_ceil(p, strlen(p), 1); return n ? (int)n : 1; }   /* the character at p, in bytes */
+static int ch_len(const char *p) { size_t n = yb_utf8_ceil(p, strlen(p), 1); return n ? (int)n : 1; }   /* the character at p, in bytes */
 
 static float ease(float k) { return k < 0 ? 0 : k > 1 ? 1 : k < 0.5f ? 4 * k * k * k : 1 - powf(-2 * k + 2, 3) / 2; }
 
@@ -337,7 +337,7 @@ void ui_scene_frame(cui_ctx *ui, cui_app *app) {
     if (!D.sc) return;
     /* At high DPI an encode can take longer than a frame. Keep pointer motion and
      * Dock animation on the same clock, even with the software renderer. */
-    D.now = D.promo && ui_record_enabled() ? cui_time(ui) : yc_now();
+    D.now = D.promo && ui_record_enabled() ? cui_time(ui) : yb_now();
     if (!D.step_t) D.step_t = D.now;
     const scene_step *s = &D.sc->steps[D.at];
     double el = D.now - D.step_t;
@@ -427,8 +427,8 @@ void ui_scene_frame(cui_ctx *ui, cui_app *app) {
         const ui_project *p = project_named(s->s);
         if (p && M.nagents) {
             yc_msg *m = yc_msg_new(CMD_NEW_THREAD);
-            m->project = p->id; m->s1 = yc_strdup(s->agent ? s->agent : "claude-code"); m->i1 = s->i;
-            m->s2 = yc_strdup(text_of(s));
+            m->project = p->id; m->s1 = yb_strdup(s->agent ? s->agent : "claude-code"); m->i1 = s->i;
+            m->s2 = yb_strdup(text_of(s));
             yc_core_send(m);
             step_done();
         } else if (el > READY_LIMIT) { fprintf(stderr, "scene: no project %s\n", s->s); step_done(); }

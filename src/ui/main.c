@@ -47,7 +47,7 @@ static void drain(cui_ctx *ui) {
         while (fresh->next) fresh = fresh->next;
         pending_tail = fresh;
     }
-    double t0 = yc_now();
+    double t0 = yb_now();
     size_t bytes = 0, n = 0;
     while (pending) {
         yc_msg *m = pending;
@@ -57,7 +57,7 @@ static void drain(cui_ctx *ui) {
         model_apply(m);
         yc_msg_free(m);
         n++;
-        if (pending && (bytes >= DRAIN_BYTES || yc_now() - t0 >= DRAIN_SECONDS)) break;
+        if (pending && (bytes >= DRAIN_BYTES || yb_now() - t0 >= DRAIN_SECONDS)) break;
     }
     if (n > drained_most) drained_most = n;
     if (pending) cui_request_wakeup(ui, 0);   /* the rest next frame, at once */
@@ -76,14 +76,14 @@ static void drain(cui_ctx *ui) {
 #define PREFETCH_WAIT 0.03
 
 static void prefetch(void) {
-    double until = yc_now() + PREFETCH_WAIT;
+    double until = yb_now() + PREFETCH_WAIT;
     for (;;) {
         for (yc_msg *m = yc_core_take_events(), *n; m; m = n) {
             n = m->next;
             model_apply(m);
             yc_msg_free(m);
         }
-        if (ui_res_epoch() || yc_now() >= until) break;
+        if (ui_res_epoch() || yb_now() >= until) break;
         uv_sleep(1);
     }
     if (ui_res_epoch()) ui_session_prefetch();
@@ -102,20 +102,20 @@ static void set_env(const char *name, const char *value) {
  * front with what it was started for (CMD_RAISE, EV_RAISE to that window), says goodbye and ends. Only with a core of
  * its own process; not for the self tests (two windows on one core: tests/run.sh), unless YCODE_SINGLE_INSTANCE. */
 static bool another_window(const char *arg) {
-    char *dir = yc_data_dir(), *run = yc_printf("%s/run", dir), *lock = yc_printf("%s/window.lock", run);
-    yc_fs_mkdirs(run, YC_FS_SHARED, NULL);
-    bool mine = yc_lock_take(lock);
+    char *dir = yb_data_dir(), *run = yb_printf("%s/run", dir), *lock = yb_printf("%s/window.lock", run);
+    yb_fs_mkdirs(run, YB_FS_SHARED, NULL);
+    bool mine = yb_lock_take(lock);
     free(dir); free(run); free(lock);
     if (mine) return false;
     yc_core_start(NULL);
     if (yc_link_state() != YC_LINK_LOCAL) {
         yc_msg *h = yc_msg_new(CMD_HELLO);
         h->i1 = YC_PROTO_VERSION;
-        h->i2 = (int)yc_self_pid();
-        h->s2 = yc_strdup("raise");
+        h->i2 = (int)yb_self_pid();
+        h->s2 = yb_strdup("raise");
         yc_core_send(h);
         yc_msg *r = yc_msg_new(CMD_RAISE);
-        r->s1 = arg ? yc_strdup(arg) : NULL;
+        r->s1 = arg ? yb_strdup(arg) : NULL;
         yc_core_send(r);
         yc_core_send(yc_msg_new(CMD_BYE));
         fprintf(stderr, "ycode: a window is open for this data folder: brought to the front\n");
@@ -128,7 +128,7 @@ int main(int argc, char **argv) {
     /* the resident process (plan 11): the core and, where there is a tray, the tray with it on this thread */
     if (argc > 1 && !strcmp(argv[1], "--core")) return ui_tray_wanted() ? ui_tray_resident() : yc_core_serve();
     /* a copy of this program the core started as it ended (os/selfupdate.h): the new app put in place, nothing else */
-    if (argc > 1 && !strcmp(argv[1], "--apply-update")) return yc_selfupdate_apply();
+    if (argc > 1 && !strcmp(argv[1], "--apply-update")) return yb_selfupdate_apply();
     /* batch 9: ssh asking through SSH_ASKPASS (its question the only argument): the window that runs it asks the person */
     if (getenv("YCODE_ASKPASS") && *getenv("YCODE_ASKPASS") && (argc < 2 || strncmp(argv[1], "--", 2))) {
         extern int yc_askpass_main(const char *endpoint, const char *question);
@@ -140,7 +140,7 @@ int main(int argc, char **argv) {
 #ifdef YCODE_NPF
     if (argc > 1 && !strcmp(argv[1], "--remote-host")) return yc_remote_host_main();   /* its helper (the core starts it) */
 #endif
-    double started = yc_now();   /* YCODE_BENCH=start: to the first frame built */
+    double started = yb_now();   /* YCODE_BENCH=start: to the first frame built */
     /* from the tray (ui/tray/tray.c), or a second launch's (EV_RAISE): a thread to show, or the settings */
     const char *arg = argc > 1 ? argv[1] : NULL;
     int64_t open_thread = arg && !strncmp(arg, "--open-thread=", 14) ? atoll(arg + 14) : 0;
@@ -160,16 +160,16 @@ int main(int argc, char **argv) {
     if (test && !getenv("YCODE_TRAY_TEST")) set_env("YCODE_NO_TRAY", "1");
     if (sock) yc_link_use(&YC_LINK_SOCKET);
     if (sock && (!test || getenv("YCODE_SINGLE_INSTANCE")) && another_window(arg)) return 0;
-    yc_core_start(yc_wake_ui);
+    yc_core_start(yb_wake_ui);
     ui_res_hooks(yc_core_send);
     ui_res_text_hook(yc_tr_core_rot, res_too_many_text);
     ui_res_home_hook(yc_home_send, yc_link_remote_on);
     model_res_kinds();
     extern int ui_res_hello_pid;
-    ui_res_hello_pid = (int)yc_self_pid();
+    ui_res_hello_pid = (int)yb_self_pid();
     ui_res_hello();
     prefetch();
-    double t_core = yc_now();
+    double t_core = yb_now();
     int win_w = 1360, win_h = 860;   /* YCODE_WINDOW=WxH (the self tests' small windows) */
     if (getenv("YCODE_WINDOW")) sscanf(getenv("YCODE_WINDOW"), "%dx%d", &win_w, &win_h);
     cui_app *app = cui_app_create(&(cui_app_desc){ .title = "YCode", .width = win_w, .height = win_h, .min_width = 720, .min_height = 480,
@@ -192,15 +192,15 @@ int main(int argc, char **argv) {
     if (!app) { yc_core_stop(); return 1; }
     bool timing = getenv("YCODE_BENCH") && !strcmp(getenv("YCODE_BENCH"), "start");   /* where the start goes */
     bool restore = getenv("YCODE_BENCH") && !strcmp(getenv("YCODE_BENCH"), "restore");   /* a restart's things, as they come */
-    double t_app = yc_now();
+    double t_app = yb_now();
     ui_kit_host_install();   /* (ykit's words, marks, shortcuts and ycode's themes before the look: kit_look_install) */
     kit_look_install(cui_app_ui(app));
-    double t_look = yc_now();
+    double t_look = yb_now();
     ui_fonts_install(cui_app_ui(app));
-    double t_fonts = yc_now();
+    double t_fonts = yb_now();
     term_install(cui_app_ui(app));
-    yc_wake_init(cui_app_native_window(app));
-    double t_ready = yc_now();
+    yb_wake_init(cui_app_native_window(app));
+    double t_ready = yb_now();
     if (timing) fprintf(stderr, "bench: start-core %.0f ms\nbench: start-window %.0f ms\nbench: start-look %.0f ms\nbench: start-fonts %.0f ms\nbench: start-terminal %.0f ms\n",
                         (t_core - started) * 1000, (t_app - t_core) * 1000, (t_look - t_app) * 1000, (t_fonts - t_look) * 1000, (t_ready - t_fonts) * 1000);
     bool first = true;
@@ -215,7 +215,7 @@ int main(int argc, char **argv) {
             }
             break;
         }
-        double frame_t0 = yc_now();
+        double frame_t0 = yb_now();
         if (first && timing) fprintf(stderr, "bench: start-wait %.0f ms\n", (frame_t0 - t_ready) * 1000);   /* the first frame's events */
         cui_ctx *ui = cui_app_ui(app);
         ui_editor_frame_begin();   /* the keys of this frame went to last frame's editors already */
@@ -238,7 +238,7 @@ int main(int argc, char **argv) {
             M.raise = false;
             cui_app_activate(app);
             const char *ra = M.raise_args;
-            if (ra && !strncmp(ra, "--open-thread=", 14)) { open_thread = atoll(ra + 14); started = yc_now(); }
+            if (ra && !strncmp(ra, "--open-thread=", 14)) { open_thread = atoll(ra + 14); started = yb_now(); }
             if (ra && !strcmp(ra, "--open-settings")) open_settings = true;
             if (ra && !strncmp(ra, "--env=", 6)) ui_env_want(ra + 6);
             if (ra && !strncmp(ra, "ycode://env/", 12)) ui_env_want(ra + 12);
@@ -246,7 +246,7 @@ int main(int argc, char **argv) {
         }
         if (M.front) { M.front = false; cui_app_activate(app); }   /* (a notification clicked: ui_go_to_thread) */
         if (open_thread && model_thread(open_thread)) { ui_select_thread(open_thread); open_thread = 0; }
-        else if (open_thread && yc_now() - started > 10) open_thread = 0;   /* (not there: deleted meanwhile) */
+        else if (open_thread && yb_now() - started > 10) open_thread = 0;   /* (not there: deleted meanwhile) */
         ui_env_frame_begin();   /* an environment switch asked last frame: here, the frame before it painted (env.h) */
         ui_env_focus(cui_window_focused(ui));
         view_frame(ui);
@@ -258,9 +258,9 @@ int main(int argc, char **argv) {
         selftest_after(ui, app);
         ui_record_frame(ui, app);
         if (M.quit_all || M.core_bye) cui_app_quit(app);   /* "Quit completely": the core told after the loop; EV_BYE: it is ending */
-        ui_bench_frame_done(yc_now() - frame_t0);
-        if (yc_now() - frame_t0 > slowest_frame) slowest_frame = yc_now() - frame_t0;
-        if (first && timing) fprintf(stderr, "bench: start-frame %.0f ms\nbench: start %.0f ms\n", (yc_now() - frame_t0) * 1000, (yc_now() - started) * 1000);
+        ui_bench_frame_done(yb_now() - frame_t0);
+        if (yb_now() - frame_t0 > slowest_frame) slowest_frame = yb_now() - frame_t0;
+        if (first && timing) fprintf(stderr, "bench: start-frame %.0f ms\nbench: start %.0f ms\n", (yb_now() - frame_t0) * 1000, (yb_now() - started) * 1000);
         first = false;
     }
     ui_record_end();

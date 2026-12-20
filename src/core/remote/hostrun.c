@@ -77,11 +77,11 @@ static void helper_exited(uv_process_t *p, int64_t status, int sig) {
     uv_close((uv_handle_t *)&R.proc, on_closed);
     if (!R.wanted || R.stopping || CORE.quitting) return;
     if (R.restart) { R.restart = false; if (!R.timer) { uv_timer_init(&CORE.loop, &R.again); R.timer = true; } uv_timer_start(&R.again, (uv_timer_cb)start, 300, 0); return; }
-    double now = yc_now();
+    double now = yb_now();
     int recent = 0;
     for (int i = 0; i < R.nstarts; i++) recent += now - R.starts[i] < HOST_WINDOW;
     if (recent >= HOST_RESTARTS) {   /* crashing again and again: not started again, said why */
-        yc_snprintf(R.why, sizeof R.why, "ended %d times within %.0f s (last: status %lld, signal %d)", recent, HOST_WINDOW, (long long)status, sig);
+        yb_snprintf(R.why, sizeof R.why, "ended %d times within %.0f s (last: status %lld, signal %d)", recent, HOST_WINDOW, (long long)status, sig);
         fprintf(stderr, "ycode core: the remote host's helper is not started again: %s\n", R.why);
         R.wanted = false;
         return;
@@ -92,7 +92,7 @@ static void helper_exited(uv_process_t *p, int64_t status, int sig) {
 
 static void start(void) {
     if (R.running || !R.wanted || CORE.quitting) return;
-    char *exe = yc_self_exe(), *log = yc_printf("%s/remote-host.log", CORE.data_dir);
+    char *exe = yb_self_exe(), *log = yb_printf("%s/remote-host.log", CORE.data_dir);
     if (!exe) { free(log); return; }
     uv_fs_t req;
     uv_file fd = uv_fs_open(NULL, &req, log, UV_FS_O_WRONLY | UV_FS_O_CREAT | UV_FS_O_APPEND, 0600, NULL);   /* (once a start) */
@@ -106,7 +106,7 @@ static void start(void) {
     if (!env) abort();
     int k = 0;
     for (int i = 0; i < ne; i++) if (strncmp(environ[i], "YCODE_HOST_PARENT=", 18)) env[k++] = environ[i];
-    char *parent = yc_printf("YCODE_HOST_PARENT=%lld", (long long)yc_self_pid());
+    char *parent = yb_printf("YCODE_HOST_PARENT=%lld", (long long)yb_self_pid());
     env[k++] = parent;
     env[k] = NULL;
     uv_pipe_init(&CORE.loop, &R.ctl, 0);
@@ -120,11 +120,11 @@ static void start(void) {
     if (fd >= 0) { uv_fs_close(NULL, &req, fd, NULL); uv_fs_req_cleanup(&req); }
     free(exe);
     free(log);
-    if (rc != 0) { uv_close((uv_handle_t *)&R.ctl, NULL); yc_snprintf(R.why, sizeof R.why, "not started: %s", uv_strerror(rc)); R.wanted = false; return; }
+    if (rc != 0) { uv_close((uv_handle_t *)&R.ctl, NULL); yb_snprintf(R.why, sizeof R.why, "not started: %s", uv_strerror(rc)); R.wanted = false; return; }
     R.ctl_open = true;
     R.running = true;
     if (R.nstarts == HOST_RESTARTS) { memmove(R.starts, R.starts + 1, sizeof R.starts[0] * (HOST_RESTARTS - 1)); R.nstarts--; }
-    R.starts[R.nstarts++] = yc_now();
+    R.starts[R.nstarts++] = yb_now();
     fprintf(stderr, "ycode core: the remote host's helper started (pid %d)\n", R.proc.pid);
 }
 
@@ -173,13 +173,13 @@ const char *yc_remote_host_why(void) { return R.why; }
 typedef struct { char text[1024]; char nodes[YC_NODES_JSON_MAX]; } status_job;
 static void status_work(void *u) {
     status_job *j = u;
-    char *path = yc_printf("%s/remote/host-status.json", CORE.data_dir), *np = yc_printf("%s/remote/nodes.json", CORE.data_dir);
+    char *path = yb_printf("%s/remote/host-status.json", CORE.data_dir), *np = yb_printf("%s/remote/nodes.json", CORE.data_dir);
     size_t n = 0;
-    char *t = yc_fs_read(path, sizeof j->text - 1, &n);
-    yc_snprintf(j->text, sizeof j->text, "%.*s", t ? (int)n : 0, t ? t : "");
+    char *t = yb_fs_read(path, sizeof j->text - 1, &n);
+    yb_snprintf(j->text, sizeof j->text, "%.*s", t ? (int)n : 0, t ? t : "");
     free(t);
     n = 0;
-    t = yc_fs_read(np, sizeof j->nodes - 1, &n);
+    t = yb_fs_read(np, sizeof j->nodes - 1, &n);
     if (t && n < sizeof j->nodes) { memcpy(j->nodes, t, n); j->nodes[n] = 0; }
     free(t);
     free(path); free(np);
@@ -187,7 +187,7 @@ static void status_work(void *u) {
 static void status_after(void *u, bool ran) {
     status_job *j = u;
     bool changed = false;
-    if (ran && strcmp(j->text, R.status)) { yc_snprintf(R.status, sizeof R.status, "%s", j->text); changed = true; }
+    if (ran && strcmp(j->text, R.status)) { yb_snprintf(R.status, sizeof R.status, "%s", j->text); changed = true; }
     if (ran && strcmp(j->nodes, R.nodes)) { memcpy(R.nodes, j->nodes, sizeof R.nodes); changed = true; }
     if (changed) yc_res_invalidate((yc_rkey){ RK_REMOTE, 0, 0, NULL });
     free(j);
@@ -195,8 +195,8 @@ static void status_after(void *u, bool ran) {
 static void on_status_timer(uv_timer_t *t) {
     (void)t;
     if (!R.running) return;
-    yc_task_opts o = { .lane = YC_LANE_IO, .prio = YC_PRIO_BACKGROUND, .key = "host-status" };
-    yc_sched(&o, status_work, status_after, calloc(1, sizeof(status_job)));
+    yb_task_opts o = { .lane = YC_LANE_IO, .prio = YC_PRIO_BACKGROUND, .key = "host-status" };
+    yb_sched(&o, status_work, status_after, calloc(1, sizeof(status_job)));
 }
 
 char *yc_res_remote_now(yc_rkey key, size_t *n, char **err) {
@@ -216,7 +216,7 @@ char *yc_res_remote_now(yc_rkey key, size_t *n, char **err) {
     char sys[256];
     yc_computer_name(sys, sizeof sys, true);
     for (char *c = sys; *c; c++) if (*c == '"' || *c == '\\' || (unsigned char)*c < 0x20) *c = '_';
-    char *json = yc_printf("{\"system_name\":\"%s\",\"enabled\":%s,\"port\":%d,\"host\":\"%s\",\"running\":%s,\"why\":\"%s\",\"remote\":%d,\"process\":%s,\"nodes\":%s,\"platform\":%.*s}",
+    char *json = yb_printf("{\"system_name\":\"%s\",\"enabled\":%s,\"port\":%d,\"host\":\"%s\",\"running\":%s,\"why\":\"%s\",\"remote\":%d,\"process\":%s,\"nodes\":%s,\"platform\":%.*s}",
                            sys, have && c.enabled ? "true" : "false", have ? c.direct_port : YC_HOST_PORT, have ? c.direct_host : "",
                            R.running ? "true" : "false", R.why, yc_clients_remote_count(), R.allowed ? "true" : "false",
                            nodes ? R.nodes : "null", obj ? (int)sl : 4, obj ? st : "null");
@@ -239,34 +239,34 @@ static void save_after(void *u, bool ran) {
 typedef struct { char label[96]; char out[512]; bool ok; uint32_t client; } share_job;
 static void share_work(void *u) {
     share_job *j = u;
-    char *rd = yc_printf("%s/remote/requests", CORE.data_dir), *req = yc_printf("%s/core%u.req", rd, j->client), *ans = yc_printf("%s/core%u.out", rd, j->client);
-    yc_fs_mkdirs(rd, YC_FS_PRIVATE, NULL);
-    yc_fs_remove(ans, NULL);
-    char *json = yc_printf("{\"op\":\"share\",\"uses\":1,\"ttl\":86400,\"label\":\"%s\"}", j->label);
-    bool ok = yc_fs_write_atomic(req, json, strlen(json), YC_FS_FILE_PRIVATE, NULL);
+    char *rd = yb_printf("%s/remote/requests", CORE.data_dir), *req = yb_printf("%s/core%u.req", rd, j->client), *ans = yb_printf("%s/core%u.out", rd, j->client);
+    yb_fs_mkdirs(rd, YB_FS_PRIVATE, NULL);
+    yb_fs_remove(ans, NULL);
+    char *json = yb_printf("{\"op\":\"share\",\"uses\":1,\"ttl\":86400,\"label\":\"%s\"}", j->label);
+    bool ok = yb_fs_write_atomic(req, json, strlen(json), YB_FS_FILE_PRIVATE, NULL);
     free(json);
-    yc_snprintf(j->out, sizeof j->out, "%s", ok ? "no answer from the remote host's helper" : "not written");
+    yb_snprintf(j->out, sizeof j->out, "%s", ok ? "no answer from the remote host's helper" : "not written");
     for (int i = 0; ok && i < 200; i++) {
         size_t n = 0;
-        char *text = yc_fs_read(ans, 4096, &n);
+        char *text = yb_fs_read(ans, 4096, &n);
         if (text) {
-            yc_fs_remove(ans, NULL);
+            yb_fs_remove(ans, NULL);
             j->ok = strstr(text, "\"ok\":true") != NULL;
             const char *v = strstr(text, j->ok ? "\"link\":\"" : "\"error\":\"");
-            if (v) { v = strchr(v + 3, ':') + 2; const char *e = strchr(v, '"'); if (e) yc_snprintf(j->out, sizeof j->out, "%.*s", (int)(e - v), v); }
+            if (v) { v = strchr(v + 3, ':') + 2; const char *e = strchr(v, '"'); if (e) yb_snprintf(j->out, sizeof j->out, "%.*s", (int)(e - v), v); }
             free(text);
             break;
         }
         uv_sleep(100);
     }
-    yc_fs_remove(req, NULL);
+    yb_fs_remove(req, NULL);
     free(rd); free(req); free(ans);
 }
 static void share_after(void *u, bool ran) {
     share_job *j = u;
     yc_msg *m = yc_msg_new(EV_REMOTE_KEY);
     m->i1 = 1;
-    if (ran && j->ok) m->s1 = yc_strdup(j->out); else m->s2 = yc_strdup(ran ? j->out : "cancelled");
+    if (ran && j->ok) m->s1 = yb_strdup(j->out); else m->s2 = yb_strdup(ran ? j->out : "cancelled");
     m->to = yc_client_bit(j->client);
     yc_emit(m);
     free(j);
@@ -275,10 +275,10 @@ static void share_after(void *u, bool ran) {
 typedef struct { char *text; } platform_job;
 static void platform_work(void *u) {
     platform_job *j = u;
-    char *dir = yc_printf("%s/remote", CORE.data_dir), *path = yc_printf("%s/platform.json", dir);
-    yc_fs_mkdirs(dir, YC_FS_PRIVATE, NULL);
-    if (j->text) yc_fs_write_atomic(path, j->text, strlen(j->text), YC_FS_FILE_PRIVATE, NULL);
-    else yc_fs_remove(path, NULL);
+    char *dir = yb_printf("%s/remote", CORE.data_dir), *path = yb_printf("%s/platform.json", dir);
+    yb_fs_mkdirs(dir, YB_FS_PRIVATE, NULL);
+    if (j->text) yb_fs_write_atomic(path, j->text, strlen(j->text), YB_FS_FILE_PRIVATE, NULL);
+    else yb_fs_remove(path, NULL);
     free(dir); free(path);
 }
 static void platform_after(void *u, bool ran) { (void)ran; platform_job *j = u; free(j->text); free(j); R.status[0] = 0; yc_remote_host_apply(); yc_res_invalidate((yc_rkey){ RK_REMOTE, 0, 0, NULL }); }
@@ -296,24 +296,24 @@ void yc_remote_host_text(int op, const char *s1) {
     if (op == YC_REMOTE_CLAIM) {   /* the helper logs in with it within a second (host.c on_requests) */
         platform_job *j = calloc(1, sizeof *j);
         if (!j) abort();
-        j->text = yc_strdup(s1 ? s1 : "");
-        yc_task_opts o = { .lane = YC_LANE_IO, .prio = YC_PRIO_VISIBLE, .flags = YC_TASK_KEEP, .serial = "hostcfg" };
-        yc_sched(&o, claim_work, claim_after, j);
+        j->text = yb_strdup(s1 ? s1 : "");
+        yb_task_opts o = { .lane = YC_LANE_IO, .prio = YC_PRIO_VISIBLE, .flags = YB_TASK_KEEP, .serial = "hostcfg" };
+        yb_sched(&o, claim_work, claim_after, j);
         return;
     }
     if (op == YC_REMOTE_SHARE) {
         share_job *j = calloc(1, sizeof *j);
         if (!j) abort();
-        yc_snprintf(j->label, sizeof j->label, "%s", s1 && !strpbrk(s1, "\"\\") ? s1 : "");
+        yb_snprintf(j->label, sizeof j->label, "%s", s1 && !strpbrk(s1, "\"\\") ? s1 : "");
         j->client = yc_requester_now();
-        yc_task_opts o = { .lane = YC_LANE_NET, .prio = YC_PRIO_VISIBLE, .flags = YC_TASK_KEEP };
-        yc_sched(&o, share_work, share_after, j);
+        yb_task_opts o = { .lane = YC_LANE_NET, .prio = YC_PRIO_VISIBLE, .flags = YB_TASK_KEEP };
+        yb_sched(&o, share_work, share_after, j);
     } else if (op == YC_REMOTE_PLATFORM) {
         platform_job *j = calloc(1, sizeof *j);
         if (!j) abort();
-        j->text = s1 && *s1 ? yc_strdup(s1) : NULL;
-        yc_task_opts o = { .lane = YC_LANE_IO, .prio = YC_PRIO_VISIBLE, .flags = YC_TASK_KEEP, .serial = "hostcfg" };
-        yc_sched(&o, platform_work, platform_after, j);
+        j->text = s1 && *s1 ? yb_strdup(s1) : NULL;
+        yb_task_opts o = { .lane = YC_LANE_IO, .prio = YC_PRIO_VISIBLE, .flags = YB_TASK_KEEP, .serial = "hostcfg" };
+        yb_sched(&o, platform_work, platform_after, j);
     }
 }
 
@@ -321,9 +321,9 @@ void yc_remote_host_text(int op, const char *s1) {
 typedef struct { char *json; } relay_job;
 static void relay_work(void *u) {
     relay_job *j = u;
-    char *dir = yc_printf("%s/remote/requests", CORE.data_dir), *tmp = yc_printf("%s/relay.tmp", dir), *req = yc_printf("%s/relay.req", dir);
-    yc_fs_mkdirs(dir, YC_FS_PRIVATE, NULL);
-    if (yc_fs_write_atomic(tmp, j->json, strlen(j->json), YC_FS_FILE_PRIVATE, NULL)) yc_fs_rename(tmp, req, NULL);
+    char *dir = yb_printf("%s/remote/requests", CORE.data_dir), *tmp = yb_printf("%s/relay.tmp", dir), *req = yb_printf("%s/relay.req", dir);
+    yb_fs_mkdirs(dir, YB_FS_PRIVATE, NULL);
+    if (yb_fs_write_atomic(tmp, j->json, strlen(j->json), YB_FS_FILE_PRIVATE, NULL)) yb_fs_rename(tmp, req, NULL);
     free(dir); free(tmp); free(req);
 }
 static void relay_after(void *u, bool ran) { (void)ran; relay_job *j = u; free(j->json); free(j); }
@@ -332,30 +332,30 @@ void yc_remote_host_relay(const char *node) {
     yyjson_mut_val *o = yyjson_mut_obj(d);
     yyjson_mut_doc_set_root(d, o);
     yyjson_mut_obj_add_str(d, o, "op", "relay_pref");
-    yyjson_mut_obj_add_strncpy(d, o, "node", node ? node : "", node ? yc_utf8_cut(node, strlen(node), 40) : 0);
+    yyjson_mut_obj_add_strncpy(d, o, "node", node ? node : "", node ? yb_utf8_cut(node, strlen(node), 40) : 0);
     relay_job *j = malloc(sizeof *j);
     if (!j) abort();
     j->json = yyjson_mut_write(d, 0, NULL);
     yyjson_mut_doc_free(d);
     if (!j->json) abort();
-    yc_task_opts o2 = { .lane = YC_LANE_IO, .prio = YC_PRIO_VISIBLE, .flags = YC_TASK_KEEP, .serial = "hostcfg" };
-    yc_sched(&o2, relay_work, relay_after, j);
+    yb_task_opts o2 = { .lane = YC_LANE_IO, .prio = YC_PRIO_VISIBLE, .flags = YB_TASK_KEEP, .serial = "hostcfg" };
+    yb_sched(&o2, relay_work, relay_after, j);
 }
 
 /* the settings page's "measure again": a request to the helper (host.c on_requests) */
 static void probe_work(void *u) {
     (void)u;
-    char *dir = yc_printf("%s/remote/requests", CORE.data_dir), *tmp = yc_printf("%s/probe.tmp", dir), *req = yc_printf("%s/probe.req", dir);
-    yc_fs_mkdirs(dir, YC_FS_PRIVATE, NULL);
-    if (yc_fs_write_atomic(tmp, "{\"op\":\"probe\"}\n", 15, YC_FS_FILE_PRIVATE, NULL)) yc_fs_rename(tmp, req, NULL);
+    char *dir = yb_printf("%s/remote/requests", CORE.data_dir), *tmp = yb_printf("%s/probe.tmp", dir), *req = yb_printf("%s/probe.req", dir);
+    yb_fs_mkdirs(dir, YB_FS_PRIVATE, NULL);
+    if (yb_fs_write_atomic(tmp, "{\"op\":\"probe\"}\n", 15, YB_FS_FILE_PRIVATE, NULL)) yb_fs_rename(tmp, req, NULL);
     free(dir); free(tmp); free(req);
 }
 static void probe_after(void *u, bool ran) { (void)u; (void)ran; }
 
 void yc_remote_host_command(int op, int port) {
     if (op == YC_REMOTE_PROBE) {
-        yc_task_opts o = { .lane = YC_LANE_IO, .prio = YC_PRIO_VISIBLE, .key = "host-probe" };
-        yc_sched(&o, probe_work, probe_after, NULL);
+        yb_task_opts o = { .lane = YC_LANE_IO, .prio = YC_PRIO_VISIBLE, .key = "host-probe" };
+        yb_sched(&o, probe_work, probe_after, NULL);
         return;
     }
     if (op == YC_REMOTE_APPLY) { yc_remote_host_apply(); yc_res_invalidate((yc_rkey){ RK_REMOTE, 0, 0, NULL }); return; }
@@ -379,8 +379,8 @@ void yc_remote_host_command(int op, int port) {
     if (!j) abort();
     j->c = c;
     memset(&c, 0, sizeof c);
-    yc_task_opts o = { .lane = YC_LANE_IO, .prio = YC_PRIO_VISIBLE, .flags = YC_TASK_KEEP, .serial = "hostcfg" };
-    yc_sched(&o, save_work, save_after, j);
+    yb_task_opts o = { .lane = YC_LANE_IO, .prio = YC_PRIO_VISIBLE, .flags = YB_TASK_KEEP, .serial = "hostcfg" };
+    yb_sched(&o, save_work, save_after, j);
 }
 
 /* offline direct (remote.md): a "full" device that came through the platform gets the direct key, the port and this
@@ -389,14 +389,14 @@ void yc_remote_direct_key_to(uint32_t client) {
     if (!R.have_psk || !R.running) return;
     uv_interface_address_t *ifs = NULL;
     int nif = 0;
-    yc_buf addrs = { 0 };
+    yb_buf addrs = { 0 };
     if (uv_interface_addresses(&ifs, &nif) == 0) {
         for (int i = 0; i < nif && addrs.len < 400; i++) {
             if (ifs[i].is_internal || ifs[i].address.address4.sin_family != AF_INET) continue;
             char ip[64];
             uv_ip4_name(&ifs[i].address.address4, ip, sizeof ip);
-            if (addrs.len) yc_buf_append(&addrs, ",", 1);
-            yc_buf_puts(&addrs, ip);
+            if (addrs.len) yb_buf_append(&addrs, ",", 1);
+            yb_buf_puts(&addrs, ip);
         }
         uv_free_interface_addresses(ifs, nif);
     }
@@ -405,7 +405,7 @@ void yc_remote_direct_key_to(uint32_t client) {
     if (!m->s1) abort();
     yc_psk_hex(R.psk, m->s1);
     m->i1 = R.port;
-    m->s2 = addrs.p ? addrs.p : yc_strdup("");
+    m->s2 = addrs.p ? addrs.p : yb_strdup("");
     m->to = yc_client_bit(client);
     yc_emit(m);
 }
@@ -420,7 +420,7 @@ void yc_remote_rotate_key(void) {
     if (!j) abort();
     j->c = c;
     memset(&c, 0, sizeof c);
-    yc_task_opts o = { .lane = YC_LANE_IO, .prio = YC_PRIO_VISIBLE, .flags = YC_TASK_KEEP, .serial = "hostcfg" };
-    yc_sched(&o, save_work, save_after, j);   /* (then applied: the helper started again with the new key) */
+    yb_task_opts o = { .lane = YC_LANE_IO, .prio = YC_PRIO_VISIBLE, .flags = YB_TASK_KEEP, .serial = "hostcfg" };
+    yb_sched(&o, save_work, save_after, j);   /* (then applied: the helper started again with the new key) */
     fprintf(stderr, "ycode core: the direct key changed (a device revoked)\n");
 }

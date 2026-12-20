@@ -146,7 +146,7 @@ typedef struct { char **paths; int n; char **b64; char **labels; } yc_files;   /
                                                                                * text), sent just before the picture; NULL, or NULL ones, none */
 const char *yc_files_b64(const yc_files *f, int i);   /* the picture's base64 made before, NULL none (not a picture, too big) */
 #define YC_IMAGE_MAX (10u << 20)   /* larger images are sent as links */
-struct yc_pty;
+struct yb_pty;
 
 /* ---- state ---- */
 
@@ -154,7 +154,7 @@ struct yc_pty;
 
 typedef struct {
     int seq, kind, status, resolved;
-    yc_buf text;
+    yb_buf text;
     char *title, *input, *output;
     char *detail;         /* a tool's detail (agent/tooldetail.h): what its row and card draw, JSON; NULL none */
     char *tool_id;        /* the driver's id for a tool call */
@@ -171,7 +171,7 @@ typedef struct {
     bool dirty;
     size_t saved_len;     /* K5: its text's length when last written */
     double grew_at;       /* when text last came in (yc_ev_text) */
-    double asked_at;      /* J52: a permission asked, the core's clock (yc_now); 0 none (or read back: expired anyway) */
+    double asked_at;      /* J52: a permission asked, the core's clock (yb_now); 0 none (or read back: expired anyway) */
     bool runs_on;         /* a tool that goes on past its turn (a sub-agent in the background, yc_ev_tool_runs_on): the turn's
                            * end leaves it running; its own end, or its agent's process going, settles it. Not kept */
 } yc_item;
@@ -212,7 +212,7 @@ typedef struct yc_thread {
     uint32_t items_watched;                /* the clients subscribed to RK_ITEMS (a bit each): changes to its items go to them */
     uint64_t items_ver;                    /* goes up with every change to its items */
     uint64_t snapshot_have;                /* the version the last subscriber holds, for the snapshot once loaded */
-    double unwatched_since;                /* when the UI let go of its items (yc_now), 0 while it holds them */
+    double unwatched_since;                /* when the UI let go of its items (yb_now), 0 while it holds them */
     int total_items, last_seq;             /* kept in its row (store.h) */
     bool counts_dirty;
     int pending;                           /* permission requests not answered */
@@ -239,7 +239,7 @@ typedef struct yc_thread {
     bool queue_held, queue_due;
     bool rename_pending;                   /* renamed in ycode while its agent was not running: told the agent when its session is
                                             * ready (yc_driver.rename); till then the agent's own name for it is not taken. Not kept */
-    double cancel_at;                      /* when a stop was asked (yc_now), 0 none; unresponsive past YC_STOP_GRACE */
+    double cancel_at;                      /* when a stop was asked (yb_now), 0 none; unresponsive past YC_STOP_GRACE */
     int revert_turn;                       /* G8: a rollback asked of the agent, applied when it answers; -1 none */
     bool revert_keep;
     int64_t origin;                        /* G40: the thread that started it (MCP start_thread), 0 the person (schema 14) */
@@ -263,7 +263,7 @@ typedef struct yc_thread {
     int tells;                             /* J57: tell_driver calls this turn (at most YC_TELLS_MAX) */
     int asking;                            /* J57: the question it waits on an answer to (tell_driver wait true), 0 none: not
                                             * counted among the agents at work (G46) meanwhile */
-    double ended_at;                       /* J58: when its last turn ended (yc_now), 0 none since start */
+    double ended_at;                       /* J58: when its last turn ended (yb_now), 0 none since start */
     double wake_at;                        /* J58: reports that came within YC_REPORT_THROTTLE of that start then, 0 none */
     unsigned facts_gen;                    /* J58: its report's git facts asked (mcp.c): an answer of an older one is dropped */
     bool facts_waiting;                    /* J58: its report waits for them (at most YC_FACTS_WAIT) */
@@ -311,8 +311,8 @@ typedef struct yc_thread {
                                               all of it (an agent new to it), n what happened since that agent left; -1 none */
     char *parked;                          /* the sessions it left, by continuation: {key: {agent, session, seq}} (JSON) */
     bool handoff_sent;                     /* this turn's message carried the handoff: cleared when it ends well */
-    double idle_since;                     /* when it last went idle with its agent running (yc_now), 0 not: hibernation's clock */
-    yc_buf append;                         /* K1: text streamed this loop turn, not sent yet (append_seq's item) */
+    double idle_since;                     /* when it last went idle with its agent running (yb_now), 0 not: hibernation's clock */
+    yb_buf append;                         /* K1: text streamed this loop turn, not sent yet (append_seq's item) */
     int append_seq;
     struct yc_thread *next;
 } yc_thread;
@@ -490,7 +490,7 @@ const char *yc_role_start_choice(const char *role, const char *agent, const char
 char *yc_skills_dirs(const char *root);
 /* J30: what a running agent reports itself: lines made with yc_skill_report_add (own_row: a skill not in the folders
  * gets its own row), taken (NULL: none) and kept as its last report */
-void yc_skill_report_add(yc_buf *b, const char *name, const char *desc, const char *path, const char *source, bool own_row);
+void yc_skill_report_add(yb_buf *b, const char *name, const char *desc, const char *path, const char *source, bool own_row);
 void yc_skills_reported(const char *agent, char *lines);
 void yc_skills_watch(bool on);   /* res.c: RK_SKILLS subscribed (counted): its folders watched while so */
 char *yc_role_for_bot(const char *name, const char *agent, const char *persona, bool suffix_if_taken);   /* J7: "New bot…"'s definition, its id */
@@ -552,11 +552,11 @@ void yc_themes_reveal(void);                     /* CMD_THEMES_REVEAL */
 void yc_syntaxes_start(void);                    /* fs/syntaxes.c (Y4): the folder made and watched, the core's set built */
 void yc_syntaxes_stop(void);
 void yc_syntax_cmd(int op);                      /* CMD_SYNTAX (YC_SYNTAX_*) */
-void yc_syntaxes_stats(yc_buf *b);               /* RK_STATS' "syntaxes" line */
+void yc_syntaxes_stats(yb_buf *b);               /* RK_STATS' "syntaxes" line */
 /* Y5: the core's language set for a task, any thread: held until dropped (a set replaced meanwhile is kept for it); the
  * languages found in it are used only until then. Never NULL (the built-in set before the files are read). */
-const struct yc_syn_set *yc_core_syn_hold(void);
-void yc_core_syn_drop(const struct yc_syn_set *s);
+const struct yb_syn_set *yc_core_syn_hold(void);
+void yc_core_syn_drop(const struct yb_syn_set *s);
 char *yc_attach_shrink(const char *path);   /* fs/attach.c (F12, the pool): a picture too large shrunk to a PNG beside the pasted ones; NULL as it is */
 char *yc_bg_output_path(int64_t thread, const char *task);   /* state.c, F5: a background task's output file, NULL none */
 bool yc_bg_stoppable(yc_thread *t, const char *task);
@@ -569,10 +569,10 @@ char *yc_bot_memory_delta(yc_thread *t);         /* bot.c: what changed in it si
 void yc_bot_memory_seen(yc_thread *t, char *view);   /* bot.c: t's session has this view now (taken: freed here) */
 char *yc_session_instructions(yc_thread *t);     /* roles.c: its role's background and (a bot's home) its memory, for a system prompt; NULL none */
 enum { YC_AUTO_WAIT, YC_AUTO_RUN, YC_AUTO_MISSED };
-struct yc_cron; struct yc_cron_clock;
+struct yb_cron; struct yb_cron_clock;
 /* botfiles.c: what a schedule due at next_at does now: YC_AUTO_RUN (*due the latest time due: within grace), _MISSED
  * (past it), _WAIT (not due); *next its next time after now */
-int yc_auto_decide(const struct yc_cron *c, const struct yc_cron_clock *clock, int64_t next_at, int64_t now, int grace_min, int64_t *due, int64_t *next);
+int yc_auto_decide(const struct yb_cron *c, const struct yb_cron_clock *clock, int64_t next_at, int64_t now, int grace_min, int64_t *due, int64_t *next);
 yc_thread *yc_thread_get(int64_t id);
 const char *yc_thread_cwd(yc_thread *t);       /* the worktree, else the project folder */
 int64_t yc_root_of(const char *path);          /* the folder's root id (made the first time), the key of its resources */
@@ -1000,7 +1000,7 @@ char *yc_agents_snapshot(void);                /* RK_AGENTS' input, on the loop:
 char **yc_agent_argv(const yc_agent *a, char **err);
 /* the environment it starts in: the login shell's without a host session's variables (and, for a profile with its own
  * routing, its family's), its home and variables set, `extra` (NAME=value) on top. NULL and *err when a ${NAME} it uses
- * is not set. Free with yc_env_free_list */
+ * is not set. Free with yb_env_free_list */
 char **yc_agent_env(const yc_agent *a, char **extra, char **err);
 char *yc_agent_expand(const char *raw, char **missing);
 bool yc_env_name_secret(const char *name, size_t n);

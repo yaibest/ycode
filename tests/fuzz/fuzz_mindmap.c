@@ -15,22 +15,22 @@ static void measure(void *u, const char *t, int len, int depth, float *w, float 
 }
 
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
-    static yc_mindmap m;
-    if (!yc_mindmap_parse((const char *)data, size, &m)) return 0;
-    if (m.count < 1 || m.count > YC_MM_NODES || m.used > YC_MM_TEXT) abort();
+    static yb_mindmap m;
+    if (!yb_mindmap_parse((const char *)data, size, &m)) return 0;
+    if (m.count < 1 || m.count > YB_MM_NODES || m.used > YB_MM_TEXT) abort();
     for (int i = 0; i < m.count; i++) {
-        const yc_mm_node *n = &m.n[i];
+        const yb_mm_node *n = &m.n[i];
         if (i == 0 ? n->parent != -1 : (n->parent < 0 || n->parent >= i)) abort();
         if (i && n->depth != m.n[n->parent].depth + 1) abort();
-        if (n->depth > YC_MM_DEPTH || n->len < 0) abort();
+        if (n->depth > YB_MM_DEPTH || n->len < 0) abort();
         if (n->len && (n->text < m.text || n->text + n->len > m.text + m.used)) abort();
     }
-    yc_mindmap_layout(&m, measure, NULL, 36, 10);
+    yb_mindmap_layout(&m, measure, NULL, 36, 10);
     for (int i = 0; i < m.count; i++) {
-        const yc_mm_node *a = &m.n[i];
+        const yb_mm_node *a = &m.n[i];
         if (a->x < -0.5f || a->y < -0.5f || a->x + a->w > m.width + 0.5f || a->y + a->h > m.height + 0.5f) abort();
         for (int j = i + 1; j < m.count; j++) {
-            const yc_mm_node *b = &m.n[j];
+            const yb_mm_node *b = &m.n[j];
             if (a->x < b->x + b->w - 0.5f && b->x < a->x + a->w - 0.5f && a->y < b->y + b->h - 0.5f && b->y < a->y + a->h - 0.5f) abort();
         }
     }

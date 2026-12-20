@@ -37,38 +37,38 @@ int yc_api_req(const char *url, const char *key, const char *method, const char 
                char **out, size_t *body, char **err) {
     *out = NULL;
     *body = 0;
-    yc_http_header hs[12];
+    yb_http_header hs[12];
     char *made[12];
     int n = 0, nm = 0;
     for (int i = 0; headers && headers[i] && n < 10; i++) {
         const char *c = strchr(headers[i], ':');
         if (!c) continue;
-        char *name = yc_strndup(headers[i], (size_t)(c - headers[i]));
+        char *name = yb_strndup(headers[i], (size_t)(c - headers[i]));
         c++;
         while (*c == ' ') c++;
         made[nm++] = name;
-        hs[n++] = (yc_http_header){ name, c, true };
+        hs[n++] = (yb_http_header){ name, c, true };
     }
     if (!headers && key && *key) {
-        char *bearer = yc_printf("Bearer %s", key);
+        char *bearer = yb_printf("Bearer %s", key);
         made[nm++] = bearer;
-        hs[n++] = (yc_http_header){ "Authorization", bearer, true };
-        hs[n++] = (yc_http_header){ "x-api-key", key, true };
+        hs[n++] = (yb_http_header){ "Authorization", bearer, true };
+        hs[n++] = (yb_http_header){ "x-api-key", key, true };
     }
-    hs[n++] = (yc_http_header){ "anthropic-version", "2023-06-01", false };
-    if (data) hs[n++] = (yc_http_header){ "Content-Type", "application/json", false };
+    hs[n++] = (yb_http_header){ "anthropic-version", "2023-06-01", false };
+    if (data) hs[n++] = (yb_http_header){ "Content-Type", "application/json", false };
     yc_net_req q = { .method = method, .url = url, .headers = hs, .nheaders = n, .body = data, .nbody = data ? strlen(data) : 0,
                      .total_ms = MODELS_SECONDS * 1000, .idle_ms = MODELS_SECONDS * 1000, .max_body = MODELS_BODY_MAX };
     yc_net_reply r;
     yc_net_fetch(&q, &r);
     for (int i = 0; i < nm; i++) { memset(made[i], 0, strlen(made[i])); free(made[i]); }
     int code = 0;
-    if (r.err == YC_NET_OK) {
+    if (r.err == YB_NET_OK) {
         code = r.status;
-        *out = r.body ? r.body : yc_strdup("");
+        *out = r.body ? r.body : yb_strdup("");
         *body = r.nbody;
         r.body = NULL;
-    } else yc_replace(err, yc_net_reply_why(&r));
+    } else yb_replace(err, yc_net_reply_why(&r));
     yc_net_reply_free(&r);
     return code;
 }
@@ -91,8 +91,8 @@ static void fetch_work(void *u) {
         if (models && strcmp(models, "[]")) j->models = models;
         else {
             free(models);
-            char *e = code ? yc_printf("%s: HTTP %d %.*s", j->urls[i], code, (int)(out ? yc_utf8_cut(out, body, 200) : 0), out ? out : "")
-                           : yc_printf("%s: %.*s", j->urls[i], out ? (int)yc_utf8_cut(out, strlen(out), 200) : 9, out ? out : "no answer");
+            char *e = code ? yb_printf("%s: HTTP %d %.*s", j->urls[i], code, (int)(out ? yb_utf8_cut(out, body, 200) : 0), out ? out : "")
+                           : yb_printf("%s: %.*s", j->urls[i], out ? (int)yb_utf8_cut(out, strlen(out), 200) : 9, out ? out : "no answer");
             free(j->err);
             j->err = e;   /* the last one's reason, if none answers */
             if (code == 401 || code == 403) { free(out); break; }   /* the key: other URLs will not do better */
@@ -106,8 +106,8 @@ static void fetch_after(void *u, bool ran) {
     yc_msg *m = yc_msg_new(EV_PROVIDER_MODELS);
     m->seq = j->seq;
     m->i1 = ran && j->models;
-    m->s1 = yc_strdup(j->models ? NULL : j->err ? j->err : YC_T("core-provider-no-models"));
-    m->s2 = yc_strdup(j->models);
+    m->s1 = yb_strdup(j->models ? NULL : j->err ? j->err : YC_T("core-provider-no-models"));
+    m->s2 = yb_strdup(j->models);
     yc_emit(m);   /* to the client that asked (route.c) */
     for (int i = 0; i < j->nurls; i++) free(j->urls[i]);
     free(j->key); free(j->models); free(j->err);
@@ -127,11 +127,11 @@ void yc_provider_models(int64_t seq, const char *url, const char *key, const cha
     if (raw && !j->key) j->err = yc_t("core-agent-env-missing", url ? url : "?", missing ? missing : "?");
     free(missing);
     if (!j->nurls || j->err) {
-        if (!j->err) j->err = yc_strdup(YC_T("core-provider-no-url"));
+        if (!j->err) j->err = yb_strdup(YC_T("core-provider-no-url"));
         fetch_after(j, true);
         return;
     }
-    yc_sched(&(yc_task_opts){ .lane = YC_LANE_NET, .key = "provider-models", .seconds = MODELS_SECONDS + 5 }, fetch_work, fetch_after, j);
+    yb_sched(&(yb_task_opts){ .lane = YC_LANE_NET, .key = "provider-models", .seconds = MODELS_SECONDS + 5 }, fetch_work, fetch_after, j);
 }
 
 /* at start: a curl config file left by a core of an older build that ended mid-request (it holds a key; requests no
@@ -145,8 +145,8 @@ static void sweep_work(void *u) {
     while (uv_fs_scandir_next(&req, &e) != UV_EOF && seen++ < 100000) {   /* bounded, whatever is there */
         size_t len = strlen(e.name);
         if (e.type != UV_DIRENT_FILE || strncmp(e.name, "curl-", 5) || len < 9 || strcmp(e.name + len - 4, ".cfg")) continue;
-        char *path = yc_printf("%s/%s", dir, e.name);
-        yc_fs_remove(path, NULL);
+        char *path = yb_printf("%s/%s", dir, e.name);
+        yb_fs_remove(path, NULL);
         free(path);
     }
     uv_fs_req_cleanup(&req);
@@ -156,5 +156,5 @@ static void sweep_done(void *u, bool ran) { (void)ran; free(u); }
 
 void yc_provider_sweep(void) {
     if (!CORE.data_dir) return;
-    yc_sched(&(yc_task_opts){ .lane = YC_LANE_IO, .prio = YC_PRIO_BACKGROUND, .key = "provider-sweep" }, sweep_work, sweep_done, yc_strdup(CORE.data_dir));
+    yb_sched(&(yb_task_opts){ .lane = YC_LANE_IO, .prio = YC_PRIO_BACKGROUND, .key = "provider-sweep" }, sweep_work, sweep_done, yb_strdup(CORE.data_dir));
 }

@@ -6,7 +6,7 @@
 #include <stdlib.h>
 #include <windows.h>
 
-int yc_volumes(yc_volume *out, int cap) {
+int yb_volumes(yb_volume *out, int cap) {
     DWORD drives = GetLogicalDrives();
     int k = 0;
     for (int i = 0; i < 26 && k < cap; i++) {
@@ -22,11 +22,11 @@ int yc_volumes(yc_volume *out, int cap) {
                 SetThreadErrorMode(previous, NULL);
             }
         }
-        yc_snprintf(out[k].path, sizeof out[k].path, "%c:\\", 'A' + i);
-        char *u = name[0] ? yc_utf8(name) : NULL;
-        yc_snprintf(out[k].name, sizeof out[k].name, "%s", u ? u : "");
+        yb_snprintf(out[k].path, sizeof out[k].path, "%c:\\", 'A' + i);
+        char *u = name[0] ? yb_utf8(name) : NULL;
+        yb_snprintf(out[k].name, sizeof out[k].name, "%s", u ? u : "");
         free(u);
-        out[k].kind = type == DRIVE_REMOTE ? YC_VOL_NETWORK : type == DRIVE_REMOVABLE || type == DRIVE_CDROM ? YC_VOL_REMOVABLE : YC_VOL_DISK;
+        out[k].kind = type == DRIVE_REMOTE ? YB_VOL_NETWORK : type == DRIVE_REMOVABLE || type == DRIVE_CDROM ? YB_VOL_REMOVABLE : YB_VOL_DISK;
         k++;
     }
     return k;

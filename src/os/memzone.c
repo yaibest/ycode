@@ -9,20 +9,20 @@
 
 typedef struct { size_t size, total; uint32_t magic, pad; uint64_t align; } head;   /* 32 bytes: blocks stay 16 aligned */
 
-struct yc_mzone { size_t mapped; };
+struct yb_mzone { size_t mapped; };
 
-yc_mzone *yc_mzone_new(void) {
-    yc_mzone *z = calloc(1, sizeof *z);
+yb_mzone *yb_mzone_new(void) {
+    yb_mzone *z = calloc(1, sizeof *z);
     if (!z) abort();
     return z;
 }
 
-void *yc_mzone_alloc(yc_mzone *z, size_t n) {
+void *yb_mzone_alloc(yb_mzone *z, size_t n) {
     if (n > SIZE_MAX - sizeof(head) - 65536) return NULL;
     head *h;
-    if (n >= YC_MZONE_BIG) {
+    if (n >= YB_MZONE_BIG) {
         size_t total = (n + sizeof(head) + 4095) & ~(size_t)4095;
-        h = yc_mzone_map(total);
+        h = yb_mzone_map(total);
         if (!h) return NULL;
         h->magic = MAGIC_MAP;
         h->total = total;
@@ -37,35 +37,35 @@ void *yc_mzone_alloc(yc_mzone *z, size_t n) {
     return h + 1;
 }
 
-void yc_mzone_free(yc_mzone *z, void *p) {
+void yb_mzone_free(yb_mzone *z, void *p) {
     if (!p) return;
     head *h = (head *)p - 1;
     if (h->magic == MAGIC_MAP) {
         z->mapped -= h->total;
-        yc_mzone_unmap(h, h->total);
+        yb_mzone_unmap(h, h->total);
     } else free(h);
 }
 
-void *yc_mzone_realloc(yc_mzone *z, void *p, size_t n) {
-    if (!p) return yc_mzone_alloc(z, n);
+void *yb_mzone_realloc(yb_mzone *z, void *p, size_t n) {
+    if (!p) return yb_mzone_alloc(z, n);
     head *h = (head *)p - 1;
-    if (h->magic == MAGIC_HEAP && n < YC_MZONE_BIG) {   /* stays small */
+    if (h->magic == MAGIC_HEAP && n < YB_MZONE_BIG) {   /* stays small */
         head *g = realloc(h, sizeof(head) + (n ? n : 1));
         if (!g) return NULL;
         g->size = n;
         return g + 1;
     }
-    if (h->magic == MAGIC_MAP && n >= YC_MZONE_BIG && n + sizeof(head) <= h->total) { h->size = n; return p; }   /* fits its pages */
-    void *q = yc_mzone_alloc(z, n);
+    if (h->magic == MAGIC_MAP && n >= YB_MZONE_BIG && n + sizeof(head) <= h->total) { h->size = n; return p; }   /* fits its pages */
+    void *q = yb_mzone_alloc(z, n);
     if (!q) return NULL;
     memcpy(q, p, h->size < n ? h->size : n);
-    yc_mzone_free(z, p);
+    yb_mzone_free(z, p);
     return q;
 }
 
-size_t yc_mzone_mapped(const yc_mzone *z) { return z ? z->mapped : 0; }
+size_t yb_mzone_mapped(const yb_mzone *z) { return z ? z->mapped : 0; }
 
-void yc_mzone_destroy(yc_mzone *z) {
+void yb_mzone_destroy(yb_mzone *z) {
     free(z);
-    yc_mem_trim();
+    yb_mem_trim();
 }

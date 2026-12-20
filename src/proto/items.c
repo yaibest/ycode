@@ -1,15 +1,15 @@
 /* Items' index, pages and cut outputs (items.h). Little endian, fixed widths. */
 #include "proto/items.h"
-#include "base/util.h"   /* yc_snprintf */
+#include "base/util.h"   /* yb_snprintf */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #define NONE 0xFFFFFFFFu   /* a page string that is not there */
 
-static void put32(yc_buf *b, uint32_t v) {
+static void put32(yb_buf *b, uint32_t v) {
     unsigned char c[4] = { (unsigned char)v, (unsigned char)(v >> 8), (unsigned char)(v >> 16), (unsigned char)(v >> 24) };
-    yc_buf_append(b, (const char *)c, 4);
+    yb_buf_append(b, (const char *)c, 4);
 }
 
 static uint32_t get32(const char *p) {
@@ -36,7 +36,7 @@ char *yc_out_cut(const char *s, size_t n) {
     size_t h = head_end(s, YC_OUT_HEAD), t = tail_start(s, n, n - YC_OUT_TAIL);
     if (t < h) t = h;
     char mid[96];
-    yc_snprintf(mid, sizeof mid, "%s\xe2\x8b\xaf %zu bytes not shown \xe2\x8b\xaf\n", h && s[h - 1] != '\n' ? "\n" : "", t - h);
+    yb_snprintf(mid, sizeof mid, "%s\xe2\x8b\xaf %zu bytes not shown \xe2\x8b\xaf\n", h && s[h - 1] != '\n' ? "\n" : "", t - h);
     size_t m = strlen(mid);
     char *out = malloc(h + m + (n - t) + 1);
     if (!out) abort();
@@ -47,10 +47,10 @@ char *yc_out_cut(const char *s, size_t n) {
     return out;
 }
 
-void yc_index_put(yc_buf *b, const yc_index_entry *e) {
+void yc_index_put(yb_buf *b, const yc_index_entry *e) {
     put32(b, (uint32_t)e->seq);
     unsigned char k[4] = { (unsigned char)e->kind, (unsigned char)e->status, (unsigned char)e->resolved, 0 };
-    yc_buf_append(b, (const char *)k, 4);
+    yb_buf_append(b, (const char *)k, 4);
     put32(b, (uint32_t)e->ver);
     put32(b, (uint32_t)(e->ver >> 32));
     put32(b, e->text_len);
@@ -76,15 +76,15 @@ bool yc_index_get(const char *data, size_t n, int i, yc_index_entry *e) {
     return true;
 }
 
-static void put_str(yc_buf *b, const char *s, size_t n) {
+static void put_str(yb_buf *b, const char *s, size_t n) {
     if (!s) return;
-    yc_buf_append(b, s, n);
-    yc_buf_append(b, "", 1);   /* the NUL: the reader's pointer is a C string */
+    yb_buf_append(b, s, n);
+    yb_buf_append(b, "", 1);   /* the NUL: the reader's pointer is a C string */
 }
 
 #define PAGE_STRS 5   /* an item's strings in a page: text, title, input, output, detail */
 
-void yc_page_put(yc_buf *b, const yc_index_entry *e, const char *text, size_t text_n, const char *title, const char *input, const char *output,
+void yc_page_put(yb_buf *b, const yc_index_entry *e, const char *text, size_t text_n, const char *title, const char *input, const char *output,
                  const char *detail) {
     yc_index_put(b, e);
     size_t ln[PAGE_STRS] = { text_n, title ? strlen(title) : 0, input ? strlen(input) : 0, output ? strlen(output) : 0, detail ? strlen(detail) : 0 };
@@ -123,8 +123,8 @@ uint32_t yc_count_lines(const char *s, size_t n) {
 void yc_review_put(char *out, size_t cap, const yc_review *r) {
     if (!cap) return;
     if (!r || r->turn <= 0) { out[0] = 0; return; }
-    if (r->problems > 0) yc_snprintf(out, cap, "%d %d %d %d %d", r->turn, r->files, r->added, r->removed, r->problems);
-    else yc_snprintf(out, cap, "%d %d %d %d", r->turn, r->files, r->added, r->removed);
+    if (r->problems > 0) yb_snprintf(out, cap, "%d %d %d %d %d", r->turn, r->files, r->added, r->removed, r->problems);
+    else yb_snprintf(out, cap, "%d %d %d %d", r->turn, r->files, r->added, r->removed);
 }
 
 bool yc_review_get(const char *s, yc_review *r) {

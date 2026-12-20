@@ -4,7 +4,7 @@
 
 #include "proto/msg.h"
 #include "proto/items.h"   /* yc_review */
-#include "syntax/lint.h"   /* yc_problem */
+#include "syntax/lint.h"   /* yb_problem */
 #include "base/util.h"
 #include <cui/cui.h>
 #include <stdbool.h>
@@ -14,7 +14,7 @@
  * or EV_ITEM as it changes) */
 typedef struct {
     int seq, kind, status, resolved;
-    yc_buf text;
+    yb_buf text;
     char *title, *input, *output;  /* output: a long tool output cut (out_full its whole length; RK_TOOLOUT) */
     char *detail;                 /* a tool's detail (core/agent/tooldetail.h, JSON): what views/toolview.c draws; NULL none */
     float height;                 /* last measured height, for virtualization; 0 none (then estimated) */
@@ -49,7 +49,7 @@ typedef struct { char *name, *description, *hint; int group; } ui_command;
 /* a sub-agent of the current turn, as EV_SUMMARY lists it (its row is the item seq) */
 typedef struct {
     int seq, status, steps, tokens;   /* tokens 0: not known */
-    double started, ended;            /* on yc_now's clock (the core's, R7); ended 0 while it runs */
+    double started, ended;            /* on yb_now's clock (the core's, R7); ended 0 while it runs */
     char *what, *step;                /* its row's title; the step it is on (or did last), "" none */
 } ui_subagent;
 
@@ -207,7 +207,7 @@ typedef struct { cui_line_mark *m; int n; } ui_marks;
 /* RK_BRANCHES decoded (model.c): l local, r remote, t tag */
 struct ui_branch { char kind; char *name; bool current; };
 typedef struct { struct ui_branch *b; int n; } ui_branches;
-typedef struct { yc_problem *p; int n; } ui_problems;   /* RK_PROBLEMS decoded (lint step 2) */
+typedef struct { yb_problem *p; int n; } ui_problems;   /* RK_PROBLEMS decoded (lint step 2) */
 
 typedef struct {
     char *id, *name, *detail;
@@ -333,7 +333,7 @@ typedef struct {
 typedef struct {
     int64_t root;
     int flags;                    /* YC_SEARCH_* */
-    char *spec;                   /* yc_search_spec's; NULL: no search */
+    char *spec;                   /* yb_search_spec's; NULL: no search */
 } ui_search_key;
 
 enum { PANEL_CHANGES = 0, PANEL_FILES };
@@ -351,7 +351,7 @@ typedef struct {
     int mode;                     /* a file that previews: FILE_MODE_* */
     int pane;                     /* the leaf of the pane tree it is in (panes.c) */
     bool shown;                   /* the one its pane shows */
-    double opened;                /* when it was added (yc_now): it grows in (tabs.c); 0 restored, no motion */
+    double opened;                /* when it was added (yb_now): it grows in (tabs.c); 0 restored, no motion */
     uint32_t uid;                 /* its own number, never given again (ui_tab_uid): its canvas's id, which an index would
                                    * hand to the next tab the frame after one before it closes */
 } ui_tab;
@@ -397,7 +397,7 @@ typedef struct {
     char *raise_args;             /* what that launch was started with (--open-thread=N, --open-settings), NULL none */
     bool front;                   /* the window to the front, no more (a notification clicked: ui_go_to_thread; main.c) */
     int link_state;               /* the link to the core (proto/link.h YC_LINK_*), from EV_LINK; 0 in process too until told */
-    double link_back_at;          /* when it last came back (yc_now) */
+    double link_back_at;          /* when it last came back (yb_now) */
     bool git_busy;
     bool git_net;                 /* the busy one is a push, pull or fetch: it can be cancelled (CMD_GIT_CANCEL, C5) */
     bool git_writing;             /* a commit message being written by an agent (CMD_GIT_MESSAGE) */

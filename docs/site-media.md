@@ -64,7 +64,7 @@ tools/site/promo.py --scene work                    # 1440×900，3 倍，4320×
 
 `YCODE_RECORD=<路径>`：每帧读回（`cui_app_screenshot`）后把 RGBA 原始帧写进这个路径；先原子地写 `<路径>.size`（“宽 高 fps”）。`tools/site/record.sh` 建 FIFO、等 size、起 ffmpeg 读管道，一进两出直接编 AV1 和 H.264（缩到一半），再取最后一帧做海报；`--master` 另出 ProRes HQ。FIFO 的背压保证不丢帧：编码慢了 app 就慢。
 
-- 时间：`cui_app_desc.fixed_dt = 1/fps`（CUI，`docs/cui.md`），每帧 `cui_time` 正好前进一步、帧按这个节拍出。core 和 mock 在别的线程、进程里按真实时间跑，所以录像不是逐字节可复现的；读回足够快时虚拟时钟和真实时钟一致，`yc_now()` 上的约 40 处动画也就对。录完会打印“N 帧、视频 X 秒、实际 Y 秒”：2880×1800、30 fps，ASan 调试构建 98%。
+- 时间：`cui_app_desc.fixed_dt = 1/fps`（CUI，`docs/cui.md`），每帧 `cui_time` 正好前进一步、帧按这个节拍出。core 和 mock 在别的线程、进程里按真实时间跑，所以录像不是逐字节可复现的；读回足够快时虚拟时钟和真实时钟一致，`yb_now()` 上的约 40 处动画也就对。录完会打印“N 帧、视频 X 秒、实际 Y 秒”：2880×1800、30 fps，ASan 调试构建 98%。
 - 指针：读回里没有系统光标，`record.c` 在帧上画一个箭头（3×3 采样抗锯齿，带白边和阴影）和点击的蓝色涟漪，位置取 `cui_mouse_pos`，第一次移动前不画。
 - 窗口算作在前台（每帧 `cui_input_focus(true)`），Dock 图块的动画只在窗口在前时跑。
 - `YCODE_RECORD_FPS`（默认 30）、`YCODE_RECORD_WAIT=1`（先暂停，镜头准备好后 `ui_record_set(true)`）。窗口尺寸变了就停止并说明。

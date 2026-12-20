@@ -144,13 +144,13 @@ static void tail_add(yc_rpc *r, const char *text) {
 }
 
 static void wait_check(uv_timer_t *t) {
-    double now = yc_now();
+    double now = yb_now();
     bool any = false;
     for (yc_rpc *r = live; r; r = r->next_live) {
         for (int i = 0; i < r->nwaits; i++)
             if (r->waits[i].due <= now && !r->exited && !r->killing) {
                 char note[160];
-                yc_snprintf(note, sizeof note, "\nycode: no answer to %s within %.0f s; the agent was ended.\n", r->waits[i].what, r->waits[i].secs);
+                yb_snprintf(note, sizeof note, "\nycode: no answer to %s within %.0f s; the agent was ended.\n", r->waits[i].what, r->waits[i].secs);
                 tail_add(r, note);
                 r->nwaits = 0;
                 yc_rpc_kill(r);
@@ -165,8 +165,8 @@ static void add_wait(yc_rpc *r, int64_t id, const char *what, double secs) {
     if (r->nwaits == (int)(sizeof r->waits / sizeof r->waits[0])) { memmove(&r->waits[0], &r->waits[1], sizeof r->waits[0] * (size_t)(r->nwaits - 1)); r->nwaits--; }
     r->waits[r->nwaits].id = id;
     r->waits[r->nwaits].secs = secs;
-    r->waits[r->nwaits].due = yc_now() + secs;
-    yc_snprintf(r->waits[r->nwaits].what, sizeof r->waits[0].what, "%s", what);
+    r->waits[r->nwaits].due = yb_now() + secs;
+    yb_snprintf(r->waits[r->nwaits].what, sizeof r->waits[0].what, "%s", what);
     r->nwaits++;
     if (!wait_timer_made) { uv_timer_init(r->loop, &wait_timer); uv_unref((uv_handle_t *)&wait_timer); wait_timer_made = true; }
     if (!uv_is_active((uv_handle_t *)&wait_timer)) uv_timer_start(&wait_timer, wait_check, 1000, 1000);
@@ -270,7 +270,7 @@ yc_rpc *yc_rpc_spawn(uv_loop_t *loop, char **argv, const char *cwd, char **env, 
 #ifdef _WIN32
     /* L5: its kill-on-close job given before it runs (libuv starts it suspended; uv.h's uv_win_spawn_job, ycode's
      * change): what it starts stays in the job, the whole tree ends with it */
-    r->job = yc_kill_job();
+    r->job = yb_kill_job();
     uv_win_spawn_job(r->job);
 #endif
     int rc = uv_spawn(loop, &r->proc, &o);
@@ -331,7 +331,7 @@ void yc_rpc_write_raw(yc_rpc *r, const char *text) {
     size_t len = strlen(text);
     write_req *wr = calloc(1, sizeof *wr);
     if (!wr) abort();
-    wr->data = yc_strndup(text, len);
+    wr->data = yb_strndup(text, len);
     uv_buf_t b = uv_buf_init(wr->data, (unsigned)len);
     if (uv_write(&wr->req, (uv_stream_t *)&r->in, &b, 1, on_written) != 0) { free(wr->data); free(wr); }
 }

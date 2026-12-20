@@ -16,9 +16,9 @@
 #define KIND_DIR 0040000
 #define KIND_REG 0100000
 
-/* yc_fs_write_atomic's temporary files: <name>.<app id>-<8 hex> (<name>.ycode-1a2b3c4d) */
+/* yb_fs_write_atomic's temporary files: <name>.<app id>-<8 hex> (<name>.ycode-1a2b3c4d) */
 #define TEMP_STALE_S 60              /* a temporary file older than this nobody is writing any more */
-#define SWEEP_MAX 4096               /* entries looked at in one folder by yc_fs_sweep_temps: the rest next start */
+#define SWEEP_MAX 4096               /* entries looked at in one folder by yb_fs_sweep_temps: the rest next start */
 
 static bool fail(int *err, int e) { if (err) *err = e; return e == 0; }
 
@@ -60,34 +60,34 @@ static int do_rmdir(const char *path) {
     return r;
 }
 
-yc_fs_kind yc_fs_kind_of(const char *path, bool follow) {
-    if (!path || !*path) return YC_FS_NONE;
+yb_fs_kind yb_fs_kind_of(const char *path, bool follow) {
+    if (!path || !*path) return YB_FS_NONE;
     uv_fs_t req;
     int r = follow ? uv_fs_stat(NULL, &req, path, NULL) : uv_fs_lstat(NULL, &req, path, NULL);
     unsigned long mode = r == 0 ? (unsigned long)(req.statbuf.st_mode & S_IFMT) : 0;
     uv_fs_req_cleanup(&req);
-    if (r != 0) return YC_FS_NONE;
-    if (mode == KIND_LNK) return YC_FS_LINK;
+    if (r != 0) return YB_FS_NONE;
+    if (mode == KIND_LNK) return YB_FS_LINK;
 #ifdef _WIN32
     if (mode == KIND_DIR && !follow) {   /* a junction libuv calls a folder: one it can read as a link is a link */
         int l = uv_fs_readlink(NULL, &req, path, NULL);
         uv_fs_req_cleanup(&req);
-        if (l == 0) return YC_FS_LINK;
+        if (l == 0) return YB_FS_LINK;
     }
 #endif
-    return mode == KIND_DIR ? YC_FS_DIR : mode == KIND_REG ? YC_FS_FILE : YC_FS_OTHER;
+    return mode == KIND_DIR ? YB_FS_DIR : mode == KIND_REG ? YB_FS_FILE : YB_FS_OTHER;
 }
 
-bool yc_fs_exists(const char *path) { return yc_fs_kind_of(path, true) != YC_FS_NONE; }
+bool yb_fs_exists(const char *path) { return yb_fs_kind_of(path, true) != YB_FS_NONE; }
 
-char *yc_fs_read_err(const char *path, size_t max, size_t *len, int *err) {
+char *yb_fs_read_err(const char *path, size_t max, size_t *len, int *err) {
     if (len) *len = 0;
     if (err) *err = 0;
     uv_fs_t req;
     int fd = uv_fs_open(NULL, &req, path, UV_FS_O_RDONLY, 0, NULL);
     uv_fs_req_cleanup(&req);
     if (fd < 0) { fail(err, sized(path, fd)); return NULL; }
-    yc_buf b = { 0 };
+    yb_buf b = { 0 };
     char chunk[16384];
     int e = 0;
     for (;;) {
@@ -97,27 +97,27 @@ char *yc_fs_read_err(const char *path, size_t max, size_t *len, int *err) {
         if (n < 0) { e = n; break; }
         if (n == 0) break;
         if (b.len + (size_t)n > max) { e = UV_EFBIG; break; }
-        yc_buf_append(&b, chunk, (size_t)n);
+        yb_buf_append(&b, chunk, (size_t)n);
     }
     uv_fs_close(NULL, &req, fd, NULL);
     uv_fs_req_cleanup(&req);
-    if (e) { yc_buf_free(&b); fail(err, e); return NULL; }
+    if (e) { yb_buf_free(&b); fail(err, e); return NULL; }
     if (len) *len = b.len;
-    return yc_buf_take(&b);   /* (NUL after it) */
+    return yb_buf_take(&b);   /* (NUL after it) */
 }
 
-char *yc_fs_read(const char *path, size_t max, size_t *len) { return yc_fs_read_err(path, max, len, NULL); }
+char *yb_fs_read(const char *path, size_t max, size_t *len) { return yb_fs_read_err(path, max, len, NULL); }
 
-bool yc_fs_mkdir(const char *path, int mode, int *err) {
+bool yb_fs_mkdir(const char *path, int mode, int *err) {
     uv_fs_t req;
     int r = uv_fs_mkdir(NULL, &req, path, mode, NULL);
     uv_fs_req_cleanup(&req);
     return fail(err, r);
 }
 
-bool yc_fs_mkdirs(const char *path, int mode, int *err) {
+bool yb_fs_mkdirs(const char *path, int mode, int *err) {
     if (!path || !*path) return fail(err, UV_EINVAL);
-    char *p = yc_strdup(path);
+    char *p = yb_strdup(path);
     int e = 0;
     for (char *s = p + 1; ; s++) {
         if (*s == '/' || *s == '\\' || !*s) {
@@ -133,22 +133,22 @@ bool yc_fs_mkdirs(const char *path, int mode, int *err) {
     }
     free(p);
     if (!e) {
-        yc_fs_kind k = yc_fs_kind_of(path, true);
-        if (k == YC_FS_NONE) e = UV_ENOENT;
-        else if (k != YC_FS_DIR) e = UV_ENOTDIR;
+        yb_fs_kind k = yb_fs_kind_of(path, true);
+        if (k == YB_FS_NONE) e = UV_ENOENT;
+        else if (k != YB_FS_DIR) e = UV_ENOTDIR;
     }
     return fail(err, sized(path, e));
 }
 
-bool yc_fs_write_atomic(const char *path, const void *data, size_t n, int new_mode, int *err) {
-    yc_fs_part one = { data, n };
-    return yc_fs_write_atomic_parts(path, &one, 1, new_mode, err);
+bool yb_fs_write_atomic(const char *path, const void *data, size_t n, int new_mode, int *err) {
+    yb_fs_part one = { data, n };
+    return yb_fs_write_atomic_parts(path, &one, 1, new_mode, err);
 }
 
-bool yc_fs_write_atomic_parts(const char *path, const yc_fs_part *parts, int nparts, int new_mode, int *err) {
+bool yb_fs_write_atomic_parts(const char *path, const yb_fs_part *parts, int nparts, int new_mode, int *err) {
     uv_fs_t req;
     char *real = NULL;
-    if (uv_fs_realpath(NULL, &req, path, NULL) == 0 && req.ptr) real = yc_strdup(req.ptr);
+    if (uv_fs_realpath(NULL, &req, path, NULL) == 0 && req.ptr) real = yb_strdup(req.ptr);
     uv_fs_req_cleanup(&req);
     const char *target = real ? real : path;   /* not there yet: as named */
     int mode = new_mode;
@@ -158,7 +158,7 @@ bool yc_fs_write_atomic_parts(const char *path, const yc_fs_part *parts, int npa
     uv_fs_req_cleanup(&req);
     unsigned char rnd[4] = { 0 };
     uv_random(NULL, NULL, rnd, sizeof rnd, 0, NULL);
-    char *tmp = yc_printf("%s.%s-%02x%02x%02x%02x", target, YC_APP.id, rnd[0], rnd[1], rnd[2], rnd[3]);
+    char *tmp = yb_printf("%s.%s-%02x%02x%02x%02x", target, YB_APP.id, rnd[0], rnd[1], rnd[2], rnd[3]);
     int e = 0;
     int fd = uv_fs_open(NULL, &req, tmp, UV_FS_O_WRONLY | UV_FS_O_CREAT | UV_FS_O_EXCL, mode, NULL);   /* its mode from the start */
     uv_fs_req_cleanup(&req);
@@ -188,7 +188,7 @@ bool yc_fs_write_atomic_parts(const char *path, const yc_fs_part *parts, int npa
     return fail(err, sized(path, e));
 }
 
-bool yc_fs_write_file(const char *path, const void *data, size_t n, int mode, int *err) {
+bool yb_fs_write_file(const char *path, const void *data, size_t n, int mode, int *err) {
     uv_fs_t req;
     int fd = uv_fs_open(NULL, &req, path, UV_FS_O_WRONLY | UV_FS_O_CREAT | UV_FS_O_TRUNC, mode, NULL);
     uv_fs_req_cleanup(&req);
@@ -206,20 +206,20 @@ bool yc_fs_write_file(const char *path, const void *data, size_t n, int mode, in
     return fail(err, e ? e : c);
 }
 
-bool yc_fs_rename(const char *from, const char *to, int *err) {
+bool yb_fs_rename(const char *from, const char *to, int *err) {
     int rc;
     RETRY(do_rename(from, to));
     return fail(err, sized(strlen(from) > strlen(to) ? from : to, rc));
 }
 
-bool yc_fs_remove(const char *path, int *err) {
+bool yb_fs_remove(const char *path, int *err) {
     int rc;
-    yc_fs_kind k = yc_fs_kind_of(path, false);
-    if (k == YC_FS_NONE) return fail(err, 0);
-    if (k == YC_FS_DIR) RETRY(do_rmdir(path));
+    yb_fs_kind k = yb_fs_kind_of(path, false);
+    if (k == YB_FS_NONE) return fail(err, 0);
+    if (k == YB_FS_DIR) RETRY(do_rmdir(path));
     else {
         RETRY(do_unlink(path));
-        if (rc != 0 && k == YC_FS_LINK) rc = do_rmdir(path) == 0 ? 0 : rc;   /* a link to a folder some systems remove as a folder */
+        if (rc != 0 && k == YB_FS_LINK) rc = do_rmdir(path) == 0 ? 0 : rc;   /* a link to a folder some systems remove as a folder */
     }
     return fail(err, rc);
 }
@@ -231,10 +231,10 @@ static int rmtree(const char *path, int depth, int max_depth) {
     if (uv_fs_scandir(NULL, &req, path, 0, NULL) >= 0) {
         uv_dirent_t d;
         while (uv_fs_scandir_next(&req, &d) != UV_EOF) {
-            char *p = yc_printf("%s/%s", path, d.name);
+            char *p = yb_printf("%s/%s", path, d.name);
             int r = 0;
-            if (yc_fs_kind_of(p, false) == YC_FS_DIR) r = rmtree(p, depth + 1, max_depth);   /* a link is not followed */
-            else yc_fs_remove(p, &r);
+            if (yb_fs_kind_of(p, false) == YB_FS_DIR) r = rmtree(p, depth + 1, max_depth);   /* a link is not followed */
+            else yb_fs_remove(p, &r);
             if (r && !e) e = r;
             free(p);
         }
@@ -242,18 +242,18 @@ static int rmtree(const char *path, int depth, int max_depth) {
     uv_fs_req_cleanup(&req);
     if (e) return e;
     int r = 0;
-    yc_fs_remove(path, &r);
+    yb_fs_remove(path, &r);
     return r;
 }
 
-bool yc_fs_rmtree(const char *path, int max_depth, int *err) {
-    yc_fs_kind k = yc_fs_kind_of(path, false);
-    if (k == YC_FS_NONE) return fail(err, 0);
-    if (k != YC_FS_DIR) return yc_fs_remove(path, err);
+bool yb_fs_rmtree(const char *path, int max_depth, int *err) {
+    yb_fs_kind k = yb_fs_kind_of(path, false);
+    if (k == YB_FS_NONE) return fail(err, 0);
+    if (k != YB_FS_DIR) return yb_fs_remove(path, err);
     return fail(err, rmtree(path, 0, max_depth));
 }
 
-bool yc_fs_link_dir(const char *target, const char *at, int *err) {
+bool yb_fs_link_dir(const char *target, const char *at, int *err) {
     uv_fs_t req;
     int r = uv_fs_symlink(NULL, &req, target, at, UV_FS_SYMLINK_DIR | UV_FS_SYMLINK_JUNCTION, NULL);
     uv_fs_req_cleanup(&req);
@@ -262,7 +262,7 @@ bool yc_fs_link_dir(const char *target, const char *at, int *err) {
 
 static bool temp_name(const char *name) {   /* <something>.ycode-<8 hex> */
     char mark[48];
-    yc_snprintf(mark, sizeof mark, ".%s-", YC_APP.id);
+    yb_snprintf(mark, sizeof mark, ".%s-", YB_APP.id);
     const char *m = strstr(name, mark);
     if (!m || m == name) return false;
     const char *h = m + strlen(mark);
@@ -273,7 +273,7 @@ static bool temp_name(const char *name) {   /* <something>.ycode-<8 hex> */
     return h[8] == 0;
 }
 
-int yc_fs_sweep_temps(const char *dir) {
+int yb_fs_sweep_temps(const char *dir) {
     uv_fs_t req;
     int n = 0, seen = 0;
     if (uv_fs_scandir(NULL, &req, dir, 0, NULL) < 0) { uv_fs_req_cleanup(&req); return 0; }
@@ -282,32 +282,32 @@ int yc_fs_sweep_temps(const char *dir) {
     uv_dirent_t d;
     while (uv_fs_scandir_next(&req, &d) != UV_EOF && seen++ < SWEEP_MAX) {
         if (d.type == UV_DIRENT_DIR || !temp_name(d.name)) continue;
-        char *p = yc_printf("%s/%s", dir, d.name);
+        char *p = yb_printf("%s/%s", dir, d.name);
         uv_fs_t st;
         bool old = uv_fs_lstat(NULL, &st, p, NULL) == 0 && now.tv_sec - (int64_t)st.statbuf.st_mtim.tv_sec > TEMP_STALE_S;
         uv_fs_req_cleanup(&st);
-        if (old && yc_fs_remove(p, NULL)) n++;
+        if (old && yb_fs_remove(p, NULL)) n++;
         free(p);
     }
     uv_fs_req_cleanup(&req);
     return n;
 }
 
-const char *yc_fs_err_text(int err) {
+const char *yb_fs_err_text(int err) {
     switch (err) {
-    case UV_EACCES: case UV_EPERM: return YC_T_REF "core-fs-err-access";
-    case UV_ENOENT: return YC_T_REF "core-fs-err-missing";
-    case UV_ENOTDIR: return YC_T_REF "core-fs-err-notdir";
-    case UV_EISDIR: return YC_T_REF "core-fs-err-isdir";
-    case UV_EEXIST: return YC_T_REF "core-fs-err-exists";
-    case UV_ENAMETOOLONG: return YC_T_REF "core-fs-err-toolong";
-    case UV_EBUSY: return YC_T_REF "core-fs-err-busy";
-    case UV_ENOSPC: return YC_T_REF "core-fs-err-full";
-    case UV_EROFS: return YC_T_REF "core-fs-err-readonly";
-    case UV_EINVAL: return YC_T_REF "core-fs-err-name";
-    case UV_EXDEV: return YC_T_REF "core-fs-err-otherdisk";
-    case UV_ELOOP: return YC_T_REF "core-fs-err-deep";
-    case UV_EFBIG: return YC_T_REF "core-fs-err-large";
+    case UV_EACCES: case UV_EPERM: return YB_T_REF "core-fs-err-access";
+    case UV_ENOENT: return YB_T_REF "core-fs-err-missing";
+    case UV_ENOTDIR: return YB_T_REF "core-fs-err-notdir";
+    case UV_EISDIR: return YB_T_REF "core-fs-err-isdir";
+    case UV_EEXIST: return YB_T_REF "core-fs-err-exists";
+    case UV_ENAMETOOLONG: return YB_T_REF "core-fs-err-toolong";
+    case UV_EBUSY: return YB_T_REF "core-fs-err-busy";
+    case UV_ENOSPC: return YB_T_REF "core-fs-err-full";
+    case UV_EROFS: return YB_T_REF "core-fs-err-readonly";
+    case UV_EINVAL: return YB_T_REF "core-fs-err-name";
+    case UV_EXDEV: return YB_T_REF "core-fs-err-otherdisk";
+    case UV_ELOOP: return YB_T_REF "core-fs-err-deep";
+    case UV_EFBIG: return YB_T_REF "core-fs-err-large";
     default: return err ? uv_strerror(err) : "";
     }
 }

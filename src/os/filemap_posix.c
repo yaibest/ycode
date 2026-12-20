@@ -1,4 +1,4 @@
-/* yc_file_map on macOS and Linux: mmap, so a 70 MB font collection costs only
+/* yb_file_map on macOS and Linux: mmap, so a 70 MB font collection costs only
  * the pages that are read. */
 #include "os/filemap.h"
 #include <fcntl.h>
@@ -6,7 +6,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-const void *yc_file_map(const char *path, size_t *size) {
+const void *yb_file_map(const char *path, size_t *size) {
     int fd = open(path, O_RDONLY | O_CLOEXEC);
     if (fd < 0) return NULL;
     struct stat st;
@@ -19,6 +19,6 @@ const void *yc_file_map(const char *path, size_t *size) {
     return p;
 }
 
-void yc_file_unmap(const void *data, size_t size) {
+void yb_file_unmap(const void *data, size_t size) {
     if (data) munmap((void *)data, size);
 }

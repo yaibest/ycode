@@ -51,7 +51,7 @@ typedef struct hconn {
     uv_connect_t connect;
     bool pipe_open, connected, reading;
     /* under H.lock: */
-    yc_buf to_core;                   /* from the device (channel_data), not written to the core yet */
+    yb_buf to_core;                   /* from the device (channel_data), not written to the core yet */
     unsigned paused;                  /* the channels paused for it (a bit each, by record channel) */
     bool gone;                        /* the channel or session ended (npf's side) */
     uint32_t service;                 /* the device's service (its channels belong to it) */
@@ -59,7 +59,7 @@ typedef struct hconn {
     bool writable;                    /* under H.lock: channel_writable came for one of them */
     /* the loop's: */
     yc_chan_reader crd;               /* the core's records */
-    yc_buf pend[YC_CH_COUNT];         /* a channel's bytes from the core not taken by libnpf yet (NPF_EBUSY): within its credit */
+    yb_buf pend[YC_CH_COUNT];         /* a channel's bytes from the core not taken by libnpf yet (NPF_EBUSY): within its credit */
     size_t pend_at[YC_CH_COUNT];
     size_t in_flight;                 /* bytes written to the core not yet done */
 } hconn;
@@ -106,13 +106,13 @@ static void session_key(uint32_t session, char *out, size_t cap) {
     out[0] = 0;
     if (json) {
         char needle[48];
-        yc_snprintf(needle, sizeof needle, "\"session\":%u", session);
+        yb_snprintf(needle, sizeof needle, "\"session\":%u", session);
         const char *at = strstr(json, needle);
         const char *peer = at ? strstr(at, "\"peer\":\"") : NULL;
-        if (peer) { peer += 8; const char *end = strchr(peer, '"'); if (end) yc_snprintf(out, cap, "%.*s", (int)(end - peer), peer); }
+        if (peer) { peer += 8; const char *end = strchr(peer, '"'); if (end) yb_snprintf(out, cap, "%.*s", (int)(end - peer), peer); }
         npf_free(json);
     }
-    if (!out[0]) yc_snprintf(out, cap, "session-%u", session);
+    if (!out[0]) yb_snprintf(out, cap, "session-%u", session);
 }
 
 static void on_service_request(void *user, uint32_t session, uint32_t service, const char *res, const char *svc,
@@ -150,8 +150,8 @@ static void on_channel_data(void *user, uint32_t channel, const void *buf, size_
     if (c && !c->gone && k >= 0) {
         char head[5];
         yc_chan_head(head, k, (uint32_t)len);   /* to the core as a record of that channel */
-        yc_buf_append(&c->to_core, head, 5);
-        yc_buf_append(&c->to_core, buf, len);
+        yb_buf_append(&c->to_core, head, 5);
+        yb_buf_append(&c->to_core, buf, len);
         if (c->to_core.len > HOST_PENDING && !(c->paused & (1u << k))) { c->paused |= 1u << k; npf_channel_pause(H.n, channel, 1); }
     }
     uv_mutex_unlock(&H.lock);
@@ -183,14 +183,14 @@ typedef struct { uv_write_t w; hconn *c; size_t n; char data[]; } wreq;
 static void conn_closed(uv_handle_t *h) {
     hconn *c = h->data;
     uv_mutex_lock(&H.lock);
-    yc_buf_free(&c->to_core);
+    yb_buf_free(&c->to_core);
     bool had_channel = c->channel != 0;
     uint32_t chs[YC_CH_COUNT];
     memcpy(chs, c->chs, sizeof chs);
     c->used = false;
     uv_mutex_unlock(&H.lock);
     yc_chan_reader_free(&c->crd);
-    for (int i = 0; i < YC_CH_COUNT; i++) { yc_buf_free(&c->pend[i]); c->pend_at[i] = 0; }
+    for (int i = 0; i < YC_CH_COUNT; i++) { yb_buf_free(&c->pend[i]); c->pend_at[i] = 0; }
     /* the core ended it: the device's channels too; or the device's main one ended: the others this side opened (a
      * session has 30 streams: a device that comes back on the same session must not find them used up). One that has
      * ended already: NPF_ENOENT, nothing */
@@ -270,7 +270,7 @@ static void flush_ch(hconn *c, int ch) {
 static void on_core_record(void *u, int ch, const char *p, size_t len) {
     hconn *c = u;
     if (ch == YC_CH_CREDIT || c->closing) return;   /* (the core sends no credits) */
-    yc_buf_append(&c->pend[ch], p, len);
+    yb_buf_append(&c->pend[ch], p, len);
     flush_ch(c, ch);
 }
 
@@ -284,12 +284,12 @@ static void on_core_read(uv_stream_t *s, ssize_t n, const uv_buf_t *b) {
 static void on_core_connected(uv_connect_t *req, int status) {
     hconn *c = req->data;
     if (status < 0) { fprintf(stderr, "ycode host: the core is not there (%s)\n", uv_strerror(status)); close_conn(c); return; }
-    char *token = yc_core_token(H.dir);
+    char *token = yb_core_token(H.dir);
     if (!token) { close_conn(c); return; }
     yc_msg *m = yc_msg_new(CMD_BRIDGE);   /* the core counts it as a remote client's (core/clients.c) */
     m->s1 = token;
-    m->s2 = yc_strdup("npf");
-    m->s3 = yc_strdup(c->device);
+    m->s2 = yb_strdup("npf");
+    m->s3 = yb_strdup(c->device);
     m->i1 = YC_SCOPE_FULL;   /* a direct key is given to "full" devices only (remote.md "离线直连") */
     m->i2 = 1;               /* records follow, on channels (proto/chan.h) */
     size_t fn = 0;
@@ -312,14 +312,14 @@ static void on_wake(uv_async_t *a) {
         uv_mutex_lock(&H.lock);
         bool used = c->used && c->channel, gone = c->gone, writable = c->writable;
         c->writable = false;
-        yc_buf from = { 0 };
+        yb_buf from = { 0 };
         if (used && c->connected && c->to_core.len && c->in_flight < HOST_PENDING) { from = c->to_core; memset(&c->to_core, 0, sizeof c->to_core); }
         unsigned resume = !c->to_core.len ? c->paused : 0;
         uint32_t rch[YC_CH_COUNT];
         memcpy(rch, c->chs, sizeof rch);
         if (resume) c->paused = 0;
         uv_mutex_unlock(&H.lock);
-        if (!used || c->closing) { yc_buf_free(&from); continue; }
+        if (!used || c->closing) { yb_buf_free(&from); continue; }
         if (!c->pipe_open && !gone) {   /* a new device: its connection to the core */
             uv_pipe_init(H.loop, &c->pipe, 0);
             c->pipe.data = c;
@@ -328,7 +328,7 @@ static void on_wake(uv_async_t *a) {
             uv_pipe_connect(&c->connect, &c->pipe, H.endpoint, on_core_connected);
         }
         if (from.len) write_core(c, from.p, from.len);
-        yc_buf_free(&from);
+        yb_buf_free(&from);
         for (int k = 0; k < YC_CH_COUNT; k++) if ((resume & (1u << k)) && rch[k]) npf_channel_pause(H.n, rch[k], 0);
         if (writable) for (int k = 0; k < YC_CH_COUNT; k++) flush_ch(c, k);
         if (gone) close_conn(c);
@@ -363,23 +363,23 @@ static const npf_module ycode_module = { .name = "ycode", .create = by_login_cre
 
 static void write_status(void) {
     if (!PL.on) return;
-    char *json = yc_printf("{\"platform\":\"%s\",\"name\":\"%s\",\"number\":\"%llu\",\"online\":%s,\"owner\":\"%llu\",\"error\":\"%s\"}\n",
+    char *json = yb_printf("{\"platform\":\"%s\",\"name\":\"%s\",\"number\":\"%llu\",\"online\":%s,\"owner\":\"%llu\",\"error\":\"%s\"}\n",
                            PL.p.id, PL.p.name, (unsigned long long)PL.number, PL.online ? "true" : "false", (unsigned long long)PL.owner, PL.error);
-    yc_fs_write_atomic(PL.status_path, json, strlen(json), YC_FS_FILE_PRIVATE, NULL);
+    yb_fs_write_atomic(PL.status_path, json, strlen(json), YB_FS_FILE_PRIVATE, NULL);
     free(json);
 }
 
 static void on_login(void *user, int ok, const char *reply) {
     (void)user;
     PL.logging_in = false;
-    if (ok || reply) yc_fs_remove(PL.account_path, NULL);   /* (a refusal too: not sent again each second; the error shown) */
+    if (ok || reply) yb_fs_remove(PL.account_path, NULL);   /* (a refusal too: not sent again each second; the error shown) */
     if (ok) PL.error[0] = 0;
     else {   /* the platform's error key and message, not its whole reply */
         yyjson_doc *d = reply ? yyjson_read(reply, strlen(reply), 0) : NULL;
         const char *k = yyjson_get_str(yyjson_obj_get(yyjson_doc_get_root(d), "error"));
         const char *msg = yyjson_get_str(yyjson_obj_get(yyjson_doc_get_root(d), "message"));
-        if (k) yc_snprintf(PL.error, sizeof PL.error, "login: %.60s%s%.100s%s", k, msg ? " (" : "", msg ? msg : "", msg ? ")" : "");
-        else yc_snprintf(PL.error, sizeof PL.error, "login: %.150s", reply ? reply : "refused");
+        if (k) yb_snprintf(PL.error, sizeof PL.error, "login: %.60s%s%.100s%s", k, msg ? " (" : "", msg ? msg : "", msg ? ")" : "");
+        else yb_snprintf(PL.error, sizeof PL.error, "login: %.150s", reply ? reply : "refused");
         yyjson_doc_free(d);
     }
     for (char *e = PL.error; *e; e++) if (*e == '"' || *e == '\\' || (unsigned char)*e < 0x20) *e = '\'';   /* (into the status's JSON) */
@@ -391,7 +391,7 @@ static void on_login(void *user, int ok, const char *reply) {
 static void account_login(void) {
     if (!PL.on || !PL.online || PL.logging_in) return;
     size_t n = 0;
-    char *text = yc_fs_read(PL.account_path, 4096, &n);
+    char *text = yb_fs_read(PL.account_path, 4096, &n);
     if (!text) return;
     PL.logging_in = true;
     if (npf_request(H.n, "account_login", text, 1, on_login, NULL) != NPF_OK) PL.logging_in = false;
@@ -402,7 +402,7 @@ static void account_login(void) {
 static void npf_event(void *user, const char *name, const char *json) {
     (void)user;
     if (!strcmp(name, "online") || !strcmp(name, "offline") || !strcmp(name, "enrolled") || !strcmp(name, "account") || !strcmp(name, "enroll_failed")) {
-        if (!strcmp(name, "enroll_failed")) yc_snprintf(PL.error, sizeof PL.error, "enrolment: %.150s", json ? json : "");
+        if (!strcmp(name, "enroll_failed")) yb_snprintf(PL.error, sizeof PL.error, "enrolment: %.150s", json ? json : "");
         uv_async_send(&H.wake);   /* (the loop reads the node's state and writes the status) */
     }
 }
@@ -416,22 +416,22 @@ static void pair_address(char *out, size_t cap) {
     if (n > 6 && !memcmp(p + n - 4, ":443", 4)) n -= 4;
     for (size_t i = 0; i < n; i++)
         if (!((p[i] >= 'a' && p[i] <= 'z') || (p[i] >= 'A' && p[i] <= 'Z') || (p[i] >= '0' && p[i] <= '9') || p[i] == '.' || p[i] == '-' || p[i] == ':')) { out[0] = 0; return; }
-    yc_snprintf(out, cap, "%.*s", (int)n, p);
+    yb_snprintf(out, cap, "%.*s", (int)n, p);
 }
 
 typedef struct { char id[64]; } share_req;
 static void on_share(void *user, int rc, const char *code, const npf_share_info *s) {
     share_req *r = user;
     (void)s;
-    char *path = yc_printf("%s/%s.out", PL.req_dir, r->id), *json;
+    char *path = yb_printf("%s/%s.out", PL.req_dir, r->id), *json;
     char addr[256] = "";
     pair_address(addr, sizeof addr);
     if (rc == NPF_OK && code)
-        json = yc_printf("{\"ok\":true,\"code\":\"%s\",\"number\":\"%llu\",\"link\":\"ycode://pair/%s/%llu/%s%s%s\"}\n", code,
+        json = yb_printf("{\"ok\":true,\"code\":\"%s\",\"number\":\"%llu\",\"link\":\"ycode://pair/%s/%llu/%s%s%s\"}\n", code,
                          (unsigned long long)PL.number, PL.p.id, (unsigned long long)PL.number, code, addr[0] ? "?a=" : "", addr);
-    else json = yc_printf("{\"ok\":false,\"error\":\"%s\"}\n", rc == NPF_EUNAVAIL ? "no owner: log in to an account first (ycode remote login)" :
+    else json = yb_printf("{\"ok\":false,\"error\":\"%s\"}\n", rc == NPF_EUNAVAIL ? "no owner: log in to an account first (ycode remote login)" :
                           rc == NPF_ESTATE ? "not online" : rc == NPF_EBUSY ? "too many codes" : "refused");
-    yc_fs_write_atomic(path, json, strlen(json), YC_FS_FILE_PRIVATE, NULL);
+    yb_fs_write_atomic(path, json, strlen(json), YB_FS_FILE_PRIVATE, NULL);
     free(json); free(path); free(r);
 }
 
@@ -449,17 +449,17 @@ static void on_requests(uv_timer_t *t) {
     while (uv_fs_scandir_next(&req, &e) != UV_EOF) {
         size_t l = strlen(e.name);
         if (l < 5 || l > 60 || strcmp(e.name + l - 4, ".req")) continue;
-        char *path = yc_printf("%s/%s", PL.req_dir, e.name);
+        char *path = yb_printf("%s/%s", PL.req_dir, e.name);
         size_t n = 0;
-        char *text = yc_fs_read(path, 4096, &n);
-        yc_fs_remove(path, NULL);   /* (taken: answered once) */
+        char *text = yb_fs_read(path, 4096, &n);
+        yb_fs_remove(path, NULL);   /* (taken: answered once) */
         free(path);
         yyjson_doc *d = text ? yyjson_read(text, n, 0) : NULL;
         if (text) { memset(text, 0, n); free(text); }
         yyjson_val *o = yyjson_doc_get_root(d);
         const char *op = yyjson_get_str(yyjson_obj_get(o, "op"));
         char id[64];
-        yc_snprintf(id, sizeof id, "%.*s", (int)(l - 4), e.name);
+        yb_snprintf(id, sizeof id, "%.*s", (int)(l - 4), e.name);
         if (op && !strcmp(op, "share")) {
             npf_share_opt so;
             npf_share_opt_init(&so);
@@ -471,7 +471,7 @@ static void on_requests(uv_timer_t *t) {
             so.label = label && *label ? label : NULL;
             share_req *r = calloc(1, sizeof *r);
             if (!r) abort();
-            yc_snprintf(r->id, sizeof r->id, "%s", id);
+            yb_snprintf(r->id, sizeof r->id, "%s", id);
             char err[200] = "";
             int rc = npf_share_new(H.n, &so, on_share, r, err, sizeof err);
             if (rc != NPF_OK) on_share(r, rc, NULL, NULL);
@@ -502,8 +502,8 @@ static void on_requests(uv_timer_t *t) {
             const char *v = yyjson_get_str(yyjson_obj_get(o, "value"));
             char err[200] = "";
             int rc = v ? npf_pairing_password_set(H.n, v, err, sizeof err) : NPF_EINVAL;
-            char *out = yc_printf("%s/%s.out", PL.req_dir, id), *json = yc_printf("{\"ok\":%s,\"error\":\"%s\"}\n", rc == NPF_OK ? "true" : "false", rc == NPF_OK ? "" : "not set (8 to 127 bytes)");
-            yc_fs_write_atomic(out, json, strlen(json), YC_FS_FILE_PRIVATE, NULL);
+            char *out = yb_printf("%s/%s.out", PL.req_dir, id), *json = yb_printf("{\"ok\":%s,\"error\":\"%s\"}\n", rc == NPF_OK ? "true" : "false", rc == NPF_OK ? "" : "not set (8 to 127 bytes)");
+            yb_fs_write_atomic(out, json, strlen(json), YB_FS_FILE_PRIVATE, NULL);
             free(out); free(json);
         }
         yyjson_doc_free(d);
@@ -514,7 +514,7 @@ static void on_requests(uv_timer_t *t) {
 /* ---- the relay nodes probed (core/remote/hostprobe.c): when online, each YC_PROBE_EVERY_S, and when asked ---- */
 #define YC_PROBE_EVERY_S 600
 #define YC_LIST_EVERY_S 60    /* the list (the account's relay node choice: another computer may change it) */
-static double probe_last, list_last;   /* yc_now() of the last round, the last list asked; 0 none */
+static double probe_last, list_last;   /* yb_now() of the last round, the last list asked; 0 none */
 static bool probe_asking, list_asking;
 static void on_reported(void *user, int ok, const char *reply) { (void)user; (void)reply; if (!ok) fprintf(stderr, "ycode host: probe report refused\n"); }
 static void on_probed(void *user, const char *report) {
@@ -533,11 +533,11 @@ static void on_list(void *user, int ok, const char *reply) {
 }
 static void probe_ask(bool now) {
     if (!PL.on || !PL.online || probe_asking) return;
-    if (now || !probe_last || yc_now() - probe_last >= YC_PROBE_EVERY_S) {
-        probe_last = list_last = yc_now();
+    if (now || !probe_last || yb_now() - probe_last >= YC_PROBE_EVERY_S) {
+        probe_last = list_last = yb_now();
         probe_asking = npf_request(H.n, "relay_nodes", "{}", 1, on_nodes, NULL) == NPF_OK;
-    } else if (!list_asking && yc_now() - list_last >= YC_LIST_EVERY_S) {
-        list_last = yc_now();
+    } else if (!list_asking && yb_now() - list_last >= YC_LIST_EVERY_S) {
+        list_last = yb_now();
         list_asking = npf_request(H.n, "relay_nodes", "{}", 1, on_list, NULL) == NPF_OK;
     }
 }
@@ -567,7 +567,7 @@ static void platform_state(void) {
 static int64_t parent_pid;
 static void on_parent_check(uv_timer_t *t) {
     (void)t;
-    if (parent_pid > 0 && !yc_pid_alive(parent_pid)) { fprintf(stderr, "ycode host: its core has gone: ending\n"); H.stopping = true; uv_stop(H.loop); }
+    if (parent_pid > 0 && !yb_pid_alive(parent_pid)) { fprintf(stderr, "ycode host: its core has gone: ending\n"); H.stopping = true; uv_stop(H.loop); }
 }
 
 static void on_signal(uv_signal_t *s, int sig) {
@@ -591,50 +591,50 @@ int yc_remote_host_main(void) {
 #endif
     memset(&H, 0, sizeof H);
     H.loop = uv_default_loop();
-    H.dir = yc_data_dir();
-    H.endpoint = yc_core_endpoint(H.dir);
+    H.dir = yb_data_dir();
+    H.endpoint = yb_core_endpoint(H.dir);
     yc_host_cfg cfg;
     char why[200];
     if (!yc_host_cfg_load(H.dir, &cfg, why, sizeof why)) { fprintf(stderr, "ycode host: %s\n", why); return 2; }
     /* a platform imported (remote/platform.json, `ycode remote platform import`): this node on it, else direct only */
-    char *ppath = yc_printf("%s/remote/platform.json", H.dir);
+    char *ppath = yb_printf("%s/remote/platform.json", H.dir);
     size_t pn = 0;
-    char *ptext = yc_fs_read(ppath, YC_PLATFORM_MAX, &pn);
+    char *ptext = yb_fs_read(ppath, YC_PLATFORM_MAX, &pn);
     free(ppath);
     const char *pwhy = NULL;
     PL.on = ptext && yc_platform_parse(ptext, pn, &PL.p, &pwhy) && PL.p.model_cred[0];
     if (ptext && !PL.on) fprintf(stderr, "ycode host: remote/platform.json not used: %s\n", pwhy ? pwhy : "no model credential");
     free(ptext);
-    char *npf_dir = yc_printf("%s/remote/%s", H.dir, PL.on ? "host-node" : "host-npf");
+    char *npf_dir = yb_printf("%s/remote/%s", H.dir, PL.on ? "host-node" : "host-npf");
     if (PL.on) {
-        yc_snprintf(PL.status_path, sizeof PL.status_path, "%s/remote/host-status.json", H.dir);
-        yc_snprintf(PL.req_dir, sizeof PL.req_dir, "%s/remote/requests", H.dir);
-        yc_snprintf(PL.account_path, sizeof PL.account_path, "%s/remote/host-account.json", H.dir);
-        yc_fs_mkdirs(PL.req_dir, YC_FS_PRIVATE, NULL);
+        yb_snprintf(PL.status_path, sizeof PL.status_path, "%s/remote/host-status.json", H.dir);
+        yb_snprintf(PL.req_dir, sizeof PL.req_dir, "%s/remote/requests", H.dir);
+        yb_snprintf(PL.account_path, sizeof PL.account_path, "%s/remote/host-account.json", H.dir);
+        yb_fs_mkdirs(PL.req_dir, YB_FS_PRIVATE, NULL);
         npf_register_module(&ycode_module);
     }
     if (PL.on) {
         /* the node's identity there (its number, its credential) is that platform's: another platform's (an import,
          * a platform installed again with new keys) is refused by it for ever ("unauthenticated", 2026-12-17 on
          * 102windev). Its platform's id kept beside it; another one now: the folder kept aside, enrolled anew */
-        char *mark = yc_printf("%s/platform-id", npf_dir);
+        char *mark = yb_printf("%s/platform-id", npf_dir);
         size_t mn = 0;
-        char *was = yc_fs_read(mark, 64, &mn);
+        char *was = yb_fs_read(mark, 64, &mn);
         if (was && (mn != strlen(PL.p.id) || memcmp(was, PL.p.id, mn))) {
-            char *aside = yc_printf("%s.%.*s.old", npf_dir, (int)(mn < 32 ? mn : 32), was);
-            for (int i = 2; yc_fs_exists(aside) && i < 100; i++) { free(aside); aside = yc_printf("%s.%.*s.old%d", npf_dir, (int)(mn < 32 ? mn : 32), was, i); }
-            bool moved = yc_fs_rename(npf_dir, aside, NULL);
+            char *aside = yb_printf("%s.%.*s.old", npf_dir, (int)(mn < 32 ? mn : 32), was);
+            for (int i = 2; yb_fs_exists(aside) && i < 100; i++) { free(aside); aside = yb_printf("%s.%.*s.old%d", npf_dir, (int)(mn < 32 ? mn : 32), was, i); }
+            bool moved = yb_fs_rename(npf_dir, aside, NULL);
             fprintf(stderr, "ycode host: the node's identity was another platform's (%.*s): %s %s\n", (int)(mn < 32 ? mn : 32), was,
                     moved ? "kept aside as" : "could not be moved to", aside);
             free(aside);
         }
         free(was);
-        yc_fs_mkdirs(npf_dir, YC_FS_PRIVATE, NULL);
-        if (!yc_fs_exists(mark)) yc_fs_write_atomic(mark, PL.p.id, strlen(PL.p.id), YC_FS_FILE_PRIVATE, NULL);   /* (a folder from
+        yb_fs_mkdirs(npf_dir, YB_FS_PRIVATE, NULL);
+        if (!yb_fs_exists(mark)) yb_fs_write_atomic(mark, PL.p.id, strlen(PL.p.id), YB_FS_FILE_PRIVATE, NULL);   /* (a folder from
                                                                    * before this mark: taken as this platform's) */
         free(mark);
     }
-    yc_fs_mkdirs(npf_dir, YC_FS_PRIVATE, NULL);
+    yb_fs_mkdirs(npf_dir, YB_FS_PRIVATE, NULL);
     uv_mutex_init(&H.lock);
     uv_async_init(H.loop, &H.wake, on_wake);
     uv_signal_init(H.loop, &H.sigterm);
@@ -717,7 +717,7 @@ int yc_remote_host_main(void) {
         npf_resource_list(H.n, 0, res, 8, &nres);
         size_t at = 0;
         for (size_t i = 0; i < nres && i < 8; i++) {
-            yc_snprintf(names + at, sizeof names - at, "%s%s/%d", i ? "," : "", res[i].name, res[i].type);
+            yb_snprintf(names + at, sizeof names - at, "%s%s/%d", i ? "," : "", res[i].name, res[i].type);
             at = strlen(names);
         }
         fprintf(stderr, "ycode host: in effect hosted_trust=%s remote_admin=%s published=%zu (%s)\n", ht, ra, nres, names);

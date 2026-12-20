@@ -52,7 +52,7 @@ static int kind_of(const char *name) {
 static const char *name_of(int kind) {
     static char t[16];
     for (size_t i = 0; i < sizeof KINDS / sizeof *KINDS; i++) if (KINDS[i].kind == kind) return KINDS[i].name;
-    yc_snprintf(t, sizeof t, "%d", kind);
+    yb_snprintf(t, sizeof t, "%d", kind);
     return t;
 }
 
@@ -148,7 +148,7 @@ static void spawn(char **argv) {
         if (r < 0) die("no bridge line");
         if (r == 1) {
             printf("bridge build=%s machine=%s proto=%d..%d junk=%zu\n", h.build, h.machine, h.proto_min, h.proto_max, junk);
-            yc_snprintf(token, sizeof token, "%s", h.token);
+            yb_snprintf(token, sizeof token, "%s", h.token);
             memmove(rbuf, rbuf + used, rlen - used);
             rlen -= used;
             return;
@@ -163,7 +163,7 @@ static void connect_endpoint(const char *path) {
     struct sockaddr_un a;
     memset(&a, 0, sizeof a);
     a.sun_family = AF_UNIX;
-    yc_snprintf(a.sun_path, sizeof a.sun_path, "%s", path);
+    yb_snprintf(a.sun_path, sizeof a.sun_path, "%s", path);
     if (s < 0 || connect(s, (struct sockaddr *)&a, sizeof a)) die("cannot connect to the endpoint");
     rfd = wfd = s;
 }
@@ -174,7 +174,7 @@ int main(int argc, char **argv) {
     int i = 1;
     for (; i < argc; i++) {
         if (!strcmp(argv[i], "--endpoint") && i + 1 < argc) endpoint = argv[++i];
-        else if (!strcmp(argv[i], "--token") && i + 1 < argc) yc_snprintf(token, sizeof token, "%s", argv[++i]);
+        else if (!strcmp(argv[i], "--token") && i + 1 < argc) yb_snprintf(token, sizeof token, "%s", argv[++i]);
         else if (!strcmp(argv[i], "--bridge") && i + 1 < argc) bridge = argv[++i];
         else if (!strcmp(argv[i], "--spawn") && i + 1 < argc) { i++; break; }
         else die("usage: wireclient (--spawn cmd args... | --endpoint path --token t [--bridge view|full]) < script");
@@ -183,9 +183,9 @@ int main(int argc, char **argv) {
         connect_endpoint(endpoint);
         if (bridge) {
             yc_msg *b = yc_msg_new(CMD_BRIDGE);
-            b->s1 = yc_strdup(token);
-            b->s2 = yc_strdup("npf");
-            b->s3 = yc_strdup("SHA256:test-device");
+            b->s1 = yb_strdup(token);
+            b->s2 = yb_strdup("npf");
+            b->s3 = yb_strdup("SHA256:test-device");
             b->i1 = !strcmp(bridge, "view") ? YC_SCOPE_VIEW : YC_SCOPE_FULL;
             put(b);
         }
@@ -202,9 +202,9 @@ int main(int argc, char **argv) {
         if (!nw || w[0][0] == '#') continue;
         if (!strcmp(w[0], "hello")) {
             yc_msg *h = yc_msg_new(CMD_HELLO);
-            h->s1 = yc_strdup(token);
-            h->s2 = yc_strdup(nw > 1 ? w[1] : "wireclient");
-            h->s3 = nw > 2 ? yc_strdup(w[2]) : NULL;
+            h->s1 = yb_strdup(token);
+            h->s2 = yb_strdup(nw > 1 ? w[1] : "wireclient");
+            h->s3 = nw > 2 ? yb_strdup(w[2]) : NULL;
             h->i3 = nw > 3 ? atoi(w[3]) : YC_PROTO_MIN;
             h->i1 = nw > 4 ? atoi(w[4]) : YC_PROTO_VERSION;
             h->i2 = (int)getpid();
@@ -215,7 +215,7 @@ int main(int argc, char **argv) {
             return 1;
         } else if (!strcmp(w[0], "send") && nw > 1) {
             yc_msg *m = yc_msg_new(kind_of(w[1]));
-            m->s1 = nw > 2 ? yc_strdup(w[2]) : NULL;
+            m->s1 = nw > 2 ? yb_strdup(w[2]) : NULL;
             m->i1 = nw > 3 ? atoi(w[3]) : 0;
             put(m);
         } else if (!strcmp(w[0], "sendf") && nw > 1) {
@@ -232,7 +232,7 @@ int main(int argc, char **argv) {
                 else if (!strcmp(f, "i1")) m->i1 = atoi(v);
                 else if (!strcmp(f, "i2")) m->i2 = atoi(v);
                 else if (!strcmp(f, "i3")) m->i3 = atoi(v);
-                else if (f[0] == 's' && f[1] >= '1' && f[1] <= '4' && !f[2]) { char **sl[4] = { &m->s1, &m->s2, &m->s3, &m->s4 }; free(*sl[f[1] - '1']); *sl[f[1] - '1'] = yc_strdup(v); }
+                else if (f[0] == 's' && f[1] >= '1' && f[1] <= '4' && !f[2]) { char **sl[4] = { &m->s1, &m->s2, &m->s3, &m->s4 }; free(*sl[f[1] - '1']); *sl[f[1] - '1'] = yb_strdup(v); }
                 free(v);
             }
             put(m);

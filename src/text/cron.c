@@ -49,9 +49,9 @@ static bool field(const char *s, size_t n, int lo, int hi, const char *const *na
     return *bits != 0;
 }
 
-bool yc_cron_parse(const char *text, size_t n, yc_cron *out) {
+bool yb_cron_parse(const char *text, size_t n, yb_cron *out) {
     memset(out, 0, sizeof *out);
-    if (!text || !n || n > YC_CRON_MAX) return false;
+    if (!text || !n || n > YB_CRON_MAX) return false;
     size_t at[5], len[5], k = 0, i = 0;
     while (i < n && k < 5) {
         while (i < n && (text[i] == ' ' || text[i] == '\t')) i++;
@@ -84,7 +84,7 @@ bad:
     return false;
 }
 
-static bool day_ok(const yc_cron *c, const struct tm *tm) {
+static bool day_ok(const yb_cron *c, const struct tm *tm) {
     bool md = (c->mday >> tm->tm_mday) & 1, wd = (c->wday >> tm->tm_wday) & 1;
     if (c->mday_any && c->wday_any) return true;
     if (c->mday_any) return wd;
@@ -92,12 +92,12 @@ static bool day_ok(const yc_cron *c, const struct tm *tm) {
     return md || wd;
 }
 
-int64_t yc_cron_next(const yc_cron *c, int64_t after, const yc_cron_clock *clock) {
+int64_t yb_cron_next(const yb_cron *c, int64_t after, const yb_cron_clock *clock) {
     if (!c->minute || !c->hour || !c->mday || !c->month || !c->wday) return 0;
     int64_t t = after - (after % 60 + 60) % 60 + 60;   /* the next whole minute */
     struct tm tm;
     clock->to_local(t, &tm);
-    int end_year = tm.tm_year + YC_CRON_YEARS;
+    int end_year = tm.tm_year + YB_CRON_YEARS;
     for (int guard = 0; guard < 200000; guard++) {
         if (tm.tm_year > end_year) return 0;
         if (!((c->month >> (tm.tm_mon + 1)) & 1)) {   /* the next month's first minute */

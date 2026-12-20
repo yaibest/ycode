@@ -160,7 +160,7 @@ macOS 用模板图像（跟随深浅色）；Windows 用彩色的那张。
 | Windows | `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 里一项 |
 | Linux | `~/.config/autostart/ycode.desktop`（XDG） |
 
-- 放在 `src/os/autostart_<平台>`：`yc_autostart_get()` / `yc_autostart_set(bool)`。**状态以系统为准**，设置页每次打开时读一次，不自己存一份（用户可能在系统设置里关掉）。
+- 放在 `src/os/autostart_<平台>`：`yb_autostart_get()` / `yb_autostart_set(bool)`。**状态以系统为准**，设置页每次打开时读一次，不自己存一份（用户可能在系统设置里关掉）。
 - 写进去的是当前可执行文件的路径；app 被移动后启动时发现路径不对就重写。
 - 登录时启动只启动常驻进程（core + 托盘），**不开窗口，不启动任何 agent**。系统唤醒后的定时仍然先等 2 分钟（[`bot/bot.md`](../bot/bot.md)）。
 
@@ -181,7 +181,7 @@ macOS 用模板图像（跟随深浅色）；Windows 用彩色的那张。
 
 ## 测试
 
-- 单元测试：`yc_autostart_set` 在临时的 HOME / 注册表测试键下写入、读回、删除。
+- 单元测试：`yb_autostart_set` 在临时的 HOME / 注册表测试键下写入、读回、删除。
 - 自测 TRAY：`YCODE_TRAY_TEST=<file>` 时托盘不建真实图标，把"当前菜单"按文本写到一个文件；场景断言：有会话在等时出现那一行、bot 暂停后状态变了、点"退出"在有 bot 时先要确认。
 - 第 11 批新增：异常断开后出现"窗口异常退出"行、⌘Q 后三个进程都没、第二个实例只前置已有窗口、进程内托盘与一个套接字窗口并存。
 - 手动：macOS 深色和浅色菜单栏下各看一眼；登录后图标在、没有窗口弹出。

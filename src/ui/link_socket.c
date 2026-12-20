@@ -115,7 +115,7 @@ static void write_msg(yc_msg *m) {
 }
 
 /* the token the core wrote when it started: the first frame must carry it (research 12) */
-static char *read_token(void) { return yc_core_token(S.data_dir); }
+static char *read_token(void) { return yb_core_token(S.data_dir); }
 
 static void flush_out(void) {
     yc_msg *list = yc_queue_take_all(S.out);
@@ -130,7 +130,7 @@ static void flush_out(void) {
                 free(h->s1);
                 h->s1 = read_token();
                 free(h->s3);
-                h->s3 = yc_strdup(yc_build_id());   /* a core of another build retires (core/core.c) */
+                h->s3 = yb_strdup(yb_build_id());   /* a core of another build retires (core/core.c) */
                 write_msg(h);
             }
             continue;
@@ -215,8 +215,8 @@ static void on_connected(uv_connect_t *c, int status) {
          * one, or it crashed): started again, at most once a retry */
         if ((!S.spawned || now_s() - S.spawned_at > SPAWN_FAST) && S.exe) {
             S.spawned = true;
-            char *log = yc_printf("%s/core.log", S.data_dir), *err = NULL;
-            if (!yc_spawn_core(S.exe, S.data_dir, log, &err)) { fprintf(stderr, "ycode: the core could not be started: %s\n", err ? err : "?"); start_result(false); }
+            char *log = yb_printf("%s/core.log", S.data_dir), *err = NULL;
+            if (!yb_spawn_core(S.exe, S.data_dir, log, &err)) { fprintf(stderr, "ycode: the core could not be started: %s\n", err ? err : "?"); start_result(false); }
             else { S.spawned_at = now_s(); start_result(true); }   /* it comes up while the window is made (research 9.1): not waited for */
             free(err);
             free(log);
@@ -237,7 +237,7 @@ static void on_connected(uv_connect_t *c, int status) {
         free(h->s1);
         h->s1 = read_token();
         free(h->s3);
-        h->s3 = yc_strdup(yc_build_id());
+        h->s3 = yb_strdup(yb_build_id());
         write_msg(h);
     }
     for (yc_msg *m = S.held, *n; m; m = n) { n = m->next; m->next = NULL; write_msg(m); }   /* what waited for this first connection */
@@ -300,12 +300,12 @@ static bool sock_start(yc_wake_fn wake) {
     S.began = now_s();
     S.in = yc_queue_new();
     S.out = yc_queue_new();
-    S.data_dir = yc_data_dir();
-    char *run = yc_printf("%s/run", S.data_dir);
-    yc_fs_mkdirs(run, YC_FS_SHARED, NULL);
+    S.data_dir = yb_data_dir();
+    char *run = yb_printf("%s/run", S.data_dir);
+    yb_fs_mkdirs(run, YB_FS_SHARED, NULL);
     free(run);
-    S.endpoint = yc_core_endpoint(S.data_dir);
-    S.exe = getenv("YCODE_CORE_EXE") ? yc_strdup(getenv("YCODE_CORE_EXE")) : yc_self_exe();
+    S.endpoint = yb_core_endpoint(S.data_dir);
+    S.exe = getenv("YCODE_CORE_EXE") ? yb_strdup(getenv("YCODE_CORE_EXE")) : yb_self_exe();
     S.state = YC_LINK_CONNECTING;
     uv_mutex_init(&S.lock);
     uv_cond_init(&S.cond);
@@ -385,8 +385,8 @@ static int sock_state(void) { return S.state; }
 /* "End it" on the banner: the core that does not answer is killed by its pid; the connection closes and the link
  * starts another (the lock is the dead one's no more) */
 static void sock_end_core(void) {
-    int64_t pid = yc_core_pid(S.data_dir);
-    if (pid > 0 && pid != yc_self_pid() && yc_pid_runs_self(pid)) yc_pid_kill(pid);   /* (core.pid may outlive its core: the id another's now) */
+    int64_t pid = yb_core_pid(S.data_dir);
+    if (pid > 0 && pid != yb_self_pid() && yb_pid_runs_self(pid)) yb_pid_kill(pid);   /* (core.pid may outlive its core: the id another's now) */
 }
 
 const yc_link_impl YC_LINK_SOCKET = { sock_start, sock_settle, sock_stop, sock_send, sock_take, sock_stats, sock_state, sock_end_core };

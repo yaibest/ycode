@@ -67,7 +67,7 @@ const char *yc_mcp_token(int64_t thread) {
     if (t->mcp_tok[0]) return t->mcp_tok;
     unsigned char r[16];
     if (uv_random(NULL, NULL, r, sizeof r, 0, NULL) != 0) return NULL;   /* no randomness: no tools rather than a guessable token */
-    for (int i = 0; i < 16; i++) yc_snprintf(t->mcp_tok + i * 2, 3, "%02x", r[i]);
+    for (int i = 0; i < 16; i++) yb_snprintf(t->mcp_tok + i * 2, 3, "%02x", r[i]);
     return t->mcp_tok;
 }
 
@@ -107,7 +107,7 @@ static bool current_of(const char *json, char *out, size_t cap) {
     bool got = false;
     yyjson_arr_foreach(yyjson_doc_get_root(d), i, n, o) {
         const char *c = yc_jstr(o, "category"), *v = yc_jstr(o, "currentValue");
-        if (c && v && !strcmp(c, "mode")) { yc_snprintf(out, cap, "%s", v); got = true; break; }
+        if (c && v && !strcmp(c, "mode")) { yb_snprintf(out, cap, "%s", v); got = true; break; }
     }
     yyjson_doc_free(d);
     return got;
@@ -135,7 +135,7 @@ static char *child_choices(yc_thread *caller, const char *agent, const char *ask
     if (!current_of(caller->config_json, cap, sizeof cap) && caller->want_config) {   /* not reported yet: as chosen */
         yyjson_doc *d = yyjson_read(caller->want_config, strlen(caller->want_config), 0);
         const char *v = yc_jstr(yyjson_doc_get_root(d), "mode");
-        if (v) yc_snprintf(cap, sizeof cap, "%s", v);
+        if (v) yb_snprintf(cap, sizeof cap, "%s", v);
         yyjson_doc_free(d);
     }
     int top = cap[0] && yc_mode_rank(cap) >= 0 ? yc_mode_rank(cap) : 1;   /* not known: asking for every change */
@@ -159,8 +159,8 @@ static char *child_choices(yc_thread *caller, const char *agent, const char *ask
         }
     }
     char *out = NULL;
-    if (best) out = yc_printf("{\"mode\":\"%s\"}", best);
-    else if (!d && caller->agent && !strcmp(caller->agent, agent) && (asked || cap[0])) out = yc_printf("{\"mode\":\"%s\"}", asked ? asked : cap);
+    if (best) out = yb_printf("{\"mode\":\"%s\"}", best);
+    else if (!d && caller->agent && !strcmp(caller->agent, agent) && (asked || cap[0])) out = yb_printf("{\"mode\":\"%s\"}", asked ? asked : cap);
     yyjson_doc_free(d);
     if (!out && !d) *err = NULL;   /* nothing known of that agent's modes: it starts as it does (its own default) */
     return out;
@@ -177,13 +177,13 @@ static int started_by(int64_t thread) {
 char *yc_mcp_claude_config(int64_t thread) {
     const char *tok = port ? yc_mcp_token(thread) : NULL;
     if (!tok || !CORE.data_dir) return NULL;
-    char *dir = yc_printf("%s/mcp", CORE.data_dir);
-    yc_fs_mkdirs(dir, YC_FS_PRIVATE, NULL);
-    char *path = yc_printf("%s/thread-%lld.json", dir, (long long)thread);
+    char *dir = yb_printf("%s/mcp", CORE.data_dir);
+    yb_fs_mkdirs(dir, YB_FS_PRIVATE, NULL);
+    char *path = yb_printf("%s/thread-%lld.json", dir, (long long)thread);
     free(dir);
-    char *text = yc_printf("{\"mcpServers\":{\"ycode\":{\"type\":\"http\",\"url\":\"http://127.0.0.1:%d/mcp\",\"headers\":{\"Authorization\":\"Bearer %s\"}}}}\n",
+    char *text = yb_printf("{\"mcpServers\":{\"ycode\":{\"type\":\"http\",\"url\":\"http://127.0.0.1:%d/mcp\",\"headers\":{\"Authorization\":\"Bearer %s\"}}}}\n",
                            port, tok);
-    bool ok = yc_fs_write_atomic(path, text, strlen(text), YC_FS_FILE_PRIVATE, NULL);
+    bool ok = yb_fs_write_atomic(path, text, strlen(text), YB_FS_FILE_PRIVATE, NULL);
     free(text);
     if (!ok) { free(path); return NULL; }
     return path;
@@ -226,7 +226,7 @@ static void send_http(conn *c, int status, const char *body) {
 
 /* {"jsonrpc":"2.0","id":<id>,"result":<result>} */
 static void send_result(conn *c, const char *id, const char *result) {
-    char *body = yc_printf("{\"jsonrpc\":\"2.0\",\"id\":%s,\"result\":%s}", id ? id : "null", result);
+    char *body = yb_printf("{\"jsonrpc\":\"2.0\",\"id\":%s,\"result\":%s}", id ? id : "null", result);
     send_http(c, 200, body);
     free(body);
 }
@@ -235,7 +235,7 @@ static void send_error(conn *c, const char *id, int code, const char *message) {
     yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
     yyjson_mut_val *s = yyjson_mut_str(d, message);
     char *m = yyjson_mut_val_write(s, 0, NULL);
-    char *body = yc_printf("{\"jsonrpc\":\"2.0\",\"id\":%s,\"error\":{\"code\":%d,\"message\":%s}}", id ? id : "null", code, m ? m : "\"\"");
+    char *body = yb_printf("{\"jsonrpc\":\"2.0\",\"id\":%s,\"error\":{\"code\":%d,\"message\":%s}}", id ? id : "null", code, m ? m : "\"\"");
     send_http(c, 200, body);
     free(body);
     free(m);
@@ -343,7 +343,7 @@ static const char PROJ_TOOL[] =
 static void send_tools(conn *c, const char *id, const yc_thread *me) {
     bool mem = me && !me->worktree && yc_bot_of_project(me->project), tell = me && me->driven > 0;
     if (!mem && !tell) { send_result(c, id, TOOLS); return; }
-    char *all = yc_printf("%.*s%s%s%s%s]}", (int)(sizeof TOOLS - 1 - 2), TOOLS, tell ? TELL_TOOL : "", mem ? MEM_TOOLS : "", mem ? PROJ_TOOL : "",
+    char *all = yb_printf("%.*s%s%s%s%s]}", (int)(sizeof TOOLS - 1 - 2), TOOLS, tell ? TELL_TOOL : "", mem ? MEM_TOOLS : "", mem ? PROJ_TOOL : "",
                           mem ? REPLY_TOOL : "");   /* (TOOLS ends "]}") */
     send_result(c, id, all);
     free(all);
@@ -378,8 +378,8 @@ static char *last_reply(const yc_thread *t, bool *failed) {
         const yc_item *it = &t->items[i];
         if (it->kind == IT_ERROR) *failed = true;
         if ((it->kind == IT_TEXT || it->kind == IT_ERROR) && it->text.p) {
-            size_t n = yc_utf8_cut(it->text.p, it->text.len, 16384);
-            return yc_strndup(it->text.p, n);
+            size_t n = yb_utf8_cut(it->text.p, it->text.len, 16384);
+            return yb_strndup(it->text.p, n);
         }
     }
     return NULL;
@@ -391,12 +391,12 @@ typedef struct { bool known, late; int dirty, ahead; } git_facts;   /* J58: a re
 
 /* J58: its git facts as a line of a report */
 static char *git_line(const git_facts *g) {
-    if (g->late) return yc_strdup("\nGit: its changes could not be counted in time.");
-    if (!g->known) return yc_strdup("");
+    if (g->late) return yb_strdup("\nGit: its changes could not be counted in time.");
+    if (!g->known) return yb_strdup("");
     if (g->ahead >= 0)
-        return yc_printf("\nGit: %d file%s changed and not committed; %d commit%s on its branch since it started.", g->dirty, g->dirty == 1 ? "" : "s",
+        return yb_printf("\nGit: %d file%s changed and not committed; %d commit%s on its branch since it started.", g->dirty, g->dirty == 1 ? "" : "s",
                          g->ahead, g->ahead == 1 ? "" : "s");
-    return yc_printf("\nGit: %d file%s changed and not committed in its folder.", g->dirty, g->dirty == 1 ? "" : "s");
+    return yb_printf("\nGit: %d file%s changed and not committed in its folder.", g->dirty, g->dirty == 1 ? "" : "s");
 }
 
 /* git_at: where its git facts' line goes (J58: filled in when they come), NULL none */
@@ -406,19 +406,19 @@ static char *report(yc_thread *t, yc_card *card, size_t *git_at) {   /* card: J6
     const char *how = t->pending ? "is waiting for the person (a permission to answer)"
                     : t->last_end == YC_END_STOPPED ? "was stopped by the person"
                     : t->last_end == YC_END_ERROR || failed ? "ended with an error" : "finished its turn";
-    yc_buf b = { 0 };
+    yb_buf b = { 0 };
     yc_thread *by = t->origin > 0 ? yc_thread_get(t->origin) : NULL;
     yc_project *in = by && by->project != t->project ? yc_project_get(t->project) : NULL;   /* J55: another project's: named */
-    char *where = in ? yc_printf(" in the project \"%s\"", in->name ? in->name : "") : yc_strdup("");
-    char *head = yc_printf("Thread %lld (\"%s\", %s)%s %s.", (long long)t->id, t->title ? t->title : "", t->agent ? t->agent : "?", where, how);
+    char *where = in ? yb_printf(" in the project \"%s\"", in->name ? in->name : "") : yb_strdup("");
+    char *head = yb_printf("Thread %lld (\"%s\", %s)%s %s.", (long long)t->id, t->title ? t->title : "", t->agent ? t->agent : "?", where, how);
     free(where);
-    yc_buf_puts(&b, head);
+    yb_buf_puts(&b, head);
     free(head);
     char *facts = yc_thread_facts(t);   /* J54: model, thinking, context, what it spent, how long */
-    if (facts) { yc_buf_puts(&b, "\n"); yc_buf_puts(&b, facts); yc_buf_puts(&b, "."); free(facts); }
+    if (facts) { yb_buf_puts(&b, "\n"); yb_buf_puts(&b, facts); yb_buf_puts(&b, "."); free(facts); }
     if (t->worktree) {
-        char *w = yc_printf("\nWorktree: %s%s%s%s", t->worktree, t->branch ? " (branch " : "", t->branch ? t->branch : "", t->branch ? ")" : "");
-        yc_buf_puts(&b, w);
+        char *w = yb_printf("\nWorktree: %s%s%s%s", t->worktree, t->branch ? " (branch " : "", t->branch ? t->branch : "", t->branch ? ")" : "");
+        yb_buf_puts(&b, w);
         free(w);
     }
     if (git_at) *git_at = b.len;
@@ -428,33 +428,33 @@ static char *report(yc_thread *t, yc_card *card, size_t *git_at) {   /* card: J6
     for (int i = from; i < t->nitems && files < 20; i++) {
         const yc_item *it = &t->items[i];
         if (it->kind != IT_TOOL || !it->title || it->text.len < 4 || strncmp(it->text.p, "edit", 4)) continue;
-        yc_buf_puts(&b, files++ ? "; " : "\nFiles it edited: ");
-        yc_buf_puts(&b, it->title);
+        yb_buf_puts(&b, files++ ? "; " : "\nFiles it edited: ");
+        yb_buf_puts(&b, it->title);
     }
     if (reply) {
         size_t n = strlen(reply);
-        yc_buf_puts(&b, "\n\nIts last reply:\n\n");
+        yb_buf_puts(&b, "\n\nIts last reply:\n\n");
         if (card) { card->body_at = b.len; card->body_len = n > REPORT_REPLY ? 0 : n; card->cut = 0; }
         if (n > REPORT_REPLY) {
             size_t k = REPORT_REPLY;
             while (k && ((unsigned char)reply[k] & 0xC0) == 0x80) k--;
-            yc_buf_append(&b, reply, k);
+            yb_buf_append(&b, reply, k);
             if (card) { card->body_len = k; card->cut = n; }
-            char *more = yc_printf(" […]\n(cut here: read_thread with thread_id %lld has it whole)", (long long)t->id);
-            yc_buf_puts(&b, more);
+            char *more = yb_printf(" […]\n(cut here: read_thread with thread_id %lld has it whole)", (long long)t->id);
+            yb_buf_puts(&b, more);
             free(more);
-        } else yc_buf_puts(&b, reply);
+        } else yb_buf_puts(&b, reply);
     }
     free(reply);
     if (card) card->files = files;
-    char *r = yc_buf_take(&b);
-    yc_buf_free(&b);
+    char *r = yb_buf_take(&b);
+    yb_buf_free(&b);
     return r;
 }
 
 static void answer_wait(conn *c, yc_thread *t, bool timed_out) {
-    char *text = !t ? yc_strdup("The thread is gone (it was deleted).")
-               : timed_out ? yc_printf("Thread %lld is still %s after the time given. %s", (long long)t->id, status_name(t),
+    char *text = !t ? yb_strdup("The thread is gone (it was deleted).")
+               : timed_out ? yb_printf("Thread %lld is still %s after the time given. %s", (long long)t->id, status_name(t),
                                        t->report_quiet ? "Wait again later if you need its result."
                                                        : "It will wake you when it finishes: do not wait again or poll; go on with other "
                                                          "work, and if there is none, end this turn.")
@@ -473,11 +473,11 @@ static void answer_read(conn *c, yc_thread *t) {
     if (c->read_item > 0) {
         const yc_item *it = NULL;
         for (int i = 0; i < t->nitems && !it; i++) if (t->items[i].seq == c->read_item) it = &t->items[i];
-        body = it ? yc_handoff_item(it, c->read_offset) : yc_printf("Thread %lld has no item %d.", (long long)t->id, c->read_item);
-        text = yc_strdup(body);
+        body = it ? yc_handoff_item(it, c->read_offset) : yb_printf("Thread %lld has no item %d.", (long long)t->id, c->read_item);
+        text = yb_strdup(body);
     } else {
         body = yc_handoff_page(t->items, t->nitems, c->read_before, MCP_READ_MAX);
-        text = yc_printf("Thread %lld \"%s\" (%s, %s):\n%s", (long long)t->id, t->title ? t->title : "", t->agent ? t->agent : "?",
+        text = yb_printf("Thread %lld \"%s\" (%s, %s):\n%s", (long long)t->id, t->title ? t->title : "", t->agent ? t->agent : "?",
                          status_name(t), body);
     }
     send_tool(c, c->held_id, text, false);
@@ -495,7 +495,7 @@ static void handle(conn *c, const yc_http_req *r);
 static void close_conn(conn *c);
 
 static char *started_text(yc_thread *t) {
-    return yc_printf("Started thread %lld (%s)%s%s. %s", (long long)t->id, t->agent, t->worktree ? ", in the worktree " : "",
+    return yb_printf("Started thread %lld (%s)%s%s. %s", (long long)t->id, t->agent, t->worktree ? ", in the worktree " : "",
                      t->worktree ? t->worktree : "",
                      t->report_quiet ? "Call wait_thread to see how it goes." : "Its report comes to you as a message when its turn ends: no need to wait.");
 }
@@ -505,8 +505,8 @@ static char *started_text(yc_thread *t) {
 static void answer_start(conn *c, yc_thread *t) {
     bool ok = t && t->wt_state != YC_WT_FAILED && t->wt_state != YC_WT_PREPARING;
     char *text = ok ? started_text(t)
-               : !t ? yc_strdup("The thread is gone.")
-               : yc_printf("The worktree could not be made: %s", t->wt_error ? t->wt_error : "?");
+               : !t ? yb_strdup("The thread is gone.")
+               : yb_printf("The worktree could not be made: %s", t->wt_error ? t->wt_error : "?");
     send_tool(c, c->held_id, text, !ok);
     free(text);
     c->held = 0;
@@ -546,9 +546,9 @@ static void hold(conn *c, int what, int64_t thread, double seconds, const char *
     c->held = what;
     c->held_thread = thread;
     c->held_by = 0;
-    c->held_until = yc_now() + seconds;
+    c->held_until = yb_now() + seconds;
     free(c->held_id);
-    c->held_id = yc_strdup(id);
+    c->held_id = yb_strdup(id);
     if (!uv_is_active((uv_handle_t *)&tick)) uv_timer_start(&tick, on_tick, 100, 100);
 }
 
@@ -572,8 +572,8 @@ static void told_add(yc_thread *t, const char *text) {
     size_t had = t->told ? strlen(t->told) : 0;
     if (had >= YC_SAID_MAX) return;
     size_t room = YC_SAID_MAX - had - (had ? 2 : 0), n = strlen(text);
-    size_t take = yc_utf8_cut(text, n, room > 8 ? room - 8 : 0);
-    char *both = yc_printf("%s%s%.*s%s", had ? t->told : "", had ? "\n\n" : "", (int)take, text, take < n ? " [\xe2\x80\xa6]" : "");
+    size_t take = yb_utf8_cut(text, n, room > 8 ? room - 8 : 0);
+    char *both = yb_printf("%s%s%.*s%s", had ? t->told : "", had ? "\n\n" : "", (int)take, text, take < n ? " [\xe2\x80\xa6]" : "");
     free(t->told);
     t->told = both;
 }
@@ -597,21 +597,21 @@ static void answer_ask(conn *c, yc_thread *t, const char *text, bool error) {
 /* J55: the projects the caller reaches, a line each ("id \t name \t folder \t threads working"); its own first */
 #define PROJECTS_LISTED 300   /* lines at most (BOT_PROJECTS_MAX and its home fit); past it said so */
 static char *reached_text(const yc_thread *caller) {
-    yc_buf b = { 0 };
+    yb_buf b = { 0 };
     int n = 0;
-    yc_buf_puts(&b, "id\tname\tfolder\tthreads working\n");
+    yb_buf_puts(&b, "id\tname\tfolder\tthreads working\n");
     for (int pass = 0; pass < 2; pass++)
         for (yc_project *p = CORE.projects; p; p = p->next) {
             if ((pass == 0) != (p->id == caller->project) || !reaches(caller, p->id)) continue;
-            if (++n > PROJECTS_LISTED) { yc_buf_puts(&b, "(more left out)\n"); pass = 2; break; }
+            if (++n > PROJECTS_LISTED) { yb_buf_puts(&b, "(more left out)\n"); pass = 2; break; }
             int working = 0;
             for (yc_thread *t = CORE.threads; t; t = t->next) working += t->project == p->id && !t->parent && (t->status == TH_RUNNING || t->status == TH_STARTING);
-            char *line = yc_printf("%lld\t%s\t%s\t%d%s\n", (long long)p->id, p->name ? p->name : "", p->path ? p->path : "", working,
+            char *line = yb_printf("%lld\t%s\t%s\t%d%s\n", (long long)p->id, p->name ? p->name : "", p->path ? p->path : "", working,
                                    p->id == caller->project ? "\t(this thread's: your home)" : "");
-            yc_buf_puts(&b, line);
+            yb_buf_puts(&b, line);
             free(line);
         }
-    return yc_buf_take(&b);
+    return yb_buf_take(&b);
 }
 
 /* J55: a tool's "project" (an id, or a name: one project's, case not minded), the caller's own when not given; 0 and *err
@@ -633,8 +633,8 @@ static int64_t project_arg(const yc_thread *caller, yyjson_val *args, char **err
     }
     if (id > 0 && yc_project_get(id) && reaches(caller, id)) return id;
     char *list = home_bot(caller) ? reached_text(caller) : NULL;
-    *err = list ? yc_printf("No such project you may work in. Those you may (as the person set them for you):\n%s", list)
-                : yc_strdup("This thread works in its own project only (another project: a bot's home only, where the person allows it).");
+    *err = list ? yb_printf("No such project you may work in. Those you may (as the person set them for you):\n%s", list)
+                : yb_strdup("This thread works in its own project only (another project: a bot's home only, where the person allows it).");
     free(list);
     return 0;
 }
@@ -655,21 +655,21 @@ static void call_tool(conn *c, token *me, const char *id, yyjson_val *params) {
         char *perr = NULL;
         int64_t where = project_arg(caller, args, &perr);
         if (!where) { send_tool(c, id, perr, true); free(perr); return; }
-        yc_buf b = { 0 };
+        yb_buf b = { 0 };
         for (yc_thread *t = CORE.threads; t; t = t->next) {
             if (t->parent || t->project != where) continue;
             char *facts = t->origin == caller->id ? yc_thread_facts(t) : NULL;   /* J54: of the ones it started: model, spending */
-            char *line = yc_printf("%lld\t%s\t%s\t%s%s%s%s\n", (long long)t->id, t->title ? t->title : "", t->agent ? t->agent : "?", status_name(t),
+            char *line = yb_printf("%lld\t%s\t%s\t%s%s%s%s\n", (long long)t->id, t->title ? t->title : "", t->agent ? t->agent : "?", status_name(t),
                                    t->id == caller->id ? "\t(this thread)" : t->driven == caller->id ? "\t(you drive it)" : "",
                                    facts ? "\t" : "", facts ? facts : "");
             free(facts);
-            yc_buf_puts(&b, line);
+            yb_buf_puts(&b, line);
             free(line);
         }
-        char *text = yc_printf("id\ttitle\tagent\tstatus\n%s", b.p ? b.p : "");
+        char *text = yb_printf("id\ttitle\tagent\tstatus\n%s", b.p ? b.p : "");
         send_tool(c, id, text, false);
         free(text);
-        yc_buf_free(&b);
+        yb_buf_free(&b);
         return;
     }
     int64_t tid = (int64_t)yyjson_get_sint(yyjson_obj_get(args, "thread_id"));
@@ -734,7 +734,7 @@ static void call_tool(conn *c, token *me, const char *id, yyjson_val *params) {
             return;
         }
         if (wait && waits_on(d->id, caller->id, 0)) {   /* G47: it holds a wait_thread for this one: it cannot answer now */
-            char *no = yc_printf("Thread %lld is waiting for this thread right now (wait_thread), so it cannot answer: end this turn and "
+            char *no = yb_printf("Thread %lld is waiting for this thread right now (wait_thread), so it cannot answer: end this turn and "
                                  "put the question in your reply.", (long long)d->id);
             send_tool(c, id, no, true);
             free(no);
@@ -743,18 +743,18 @@ static void call_tool(conn *c, token *me, const char *id, yyjson_val *params) {
         caller->tells++;
         if (!wait) {
             told_add(caller, msg);
-            char *ok = yc_printf("Passed on: thread %lld gets it with your report when this turn ends (it is not woken for it). Go on with the task.", (long long)d->id);
+            char *ok = yb_printf("Passed on: thread %lld gets it with your report when this turn ends (it is not woken for it). Go on with the task.", (long long)d->id);
             send_tool(c, id, ok, false);
             free(ok);
             return;
         }
         static int asks;   /* the questions' numbers, this run's (an ask does not outlive the process: J50 then) */
         int q = ++asks;
-        char *head = yc_printf("[From ycode: thread %lld (\"%s\"), which you drive, asks you this in the middle of its turn and waits for "
+        char *head = yb_printf("[From ycode: thread %lld (\"%s\"), which you drive, asks you this in the middle of its turn and waits for "
                                "the answer (question %d). Answer with send_to_thread: thread_id %lld, reply_to %d, the answer as the "
                                "message. If no answer comes in 10 minutes it goes on with its own judgment. It is not a message of the "
                                "person.]\n\n", (long long)caller->id, caller->title ? caller->title : "", q, (long long)caller->id, q);
-        char *text = yc_printf("%s%s", head, msg);
+        char *text = yb_printf("%s%s", head, msg);
         yc_card card = { .kind = YC_CARD_ASK, .from = caller, .end = -1, .files = -1, .body_at = strlen(head), .body_len = strlen(msg) };
         caller->asking = q;
         hold(c, 5, caller->id, ask_wait(), id);
@@ -768,7 +768,7 @@ static void call_tool(conn *c, token *me, const char *id, yyjson_val *params) {
     }
     if (!strcmp(name, "list_roles")) {   /* J13: the whole roster, as it is now */
         char *roster = yc_roles_roster_ex(1000, true);
-        char *text = yc_printf("Roles and agents work may be handed to (start_thread's role):\n%s", roster);
+        char *text = yb_printf("Roles and agents work may be handed to (start_thread's role):\n%s", roster);
         send_tool(c, id, text, false);
         free(text);
         free(roster);
@@ -815,8 +815,8 @@ static void call_tool(conn *c, token *me, const char *id, yyjson_val *params) {
         }
         /* G43: in a worktree, the result is to be on its branch */
         yc_project *home = where != caller->project ? yc_project_get(caller->project) : NULL;
-        char *from_where = home ? yc_printf(" (in the project \"%s\")", home->name ? home->name : "") : yc_strdup("");
-        char *full = yc_printf("%s\n\n(This task comes from thread %lld%s: read_thread it for more background.%s)", task, (long long)caller->id,
+        char *from_where = home ? yb_printf(" (in the project \"%s\")", home->name ? home->name : "") : yb_strdup("");
+        char *full = yb_printf("%s\n\n(This task comes from thread %lld%s: read_thread it for more background.%s)", task, (long long)caller->id,
                                from_where, worktree ? " When you are done, commit your changes to this worktree's branch." : "");
         free(from_where);
         /* its start: the HEAD of the folder the caller works in (its worktree, if it has one), without its changes */
@@ -855,7 +855,7 @@ static void call_tool(conn *c, token *me, const char *id, yyjson_val *params) {
         if (!t || t->driven != caller->id) { send_tool(c, id, "That is not a thread you drive (start it with start_thread; one the person took over is theirs).", true); return; }
         if (!strcmp(name, "stop_thread")) {
             yc_driven_stop(t);
-            char *text = yc_printf("Thread %lld is being stopped; its report comes to you.", (long long)t->id);
+            char *text = yb_printf("Thread %lld is being stopped; its report comes to you.", (long long)t->id);
             send_tool(c, id, text, false);
             free(text);
             return;
@@ -868,17 +868,17 @@ static void call_tool(conn *c, token *me, const char *id, yyjson_val *params) {
             conn *a = NULL;
             for (conn *k = conns; k && !a; k = k->next) if (k->held == 5 && k->held_thread == t->id && k->ask == reply_to && !k->answer) a = k;
             if (!a) {
-                char *no = yc_printf("Thread %lld has no question %lld waiting (it was answered, timed out, or its turn ended). Send it "
+                char *no = yb_printf("Thread %lld has no question %lld waiting (it was answered, timed out, or its turn ended). Send it "
                                      "without reply_to if it still matters: it is queued for its next turn.", (long long)t->id, (long long)reply_to);
                 send_tool(c, id, no, true);
                 free(no);
                 return;
             }
-            a->answer = yc_printf("The answer from thread %lld, which drives you:\n\n%s", (long long)caller->id, msg);
+            a->answer = yb_printf("The answer from thread %lld, which drives you:\n\n%s", (long long)caller->id, msg);
             yc_chain_answered();
             if (yc_agents_room()) { answer_ask(a, t, a->answer, false); drain(a); }
             /* else (G46) it waits for a place: the tick gives it then */
-            char *ok = yc_printf("Answered: thread %lld goes on with it in its running turn%s.", (long long)t->id,
+            char *ok = yb_printf("Answered: thread %lld goes on with it in its running turn%s.", (long long)t->id,
                                  a->held == 5 ? " (once an agent at work ends: as many work at once as the settings allow)" : "");
             send_tool(c, id, ok, false);
             free(ok);
@@ -894,7 +894,7 @@ static void call_tool(conn *c, token *me, const char *id, yyjson_val *params) {
         bool can_steer = steer && busy && t->driver && t->driver->steer && (t->driver != &YC_DRIVER_ACP || yc_acp_can_steer(t));
         t->report_quiet = false;
         yc_driven_send(t, msg, steer);
-        char *text = yc_printf("Sent to thread %lld%s. Its report comes to you when the turn ends.", (long long)t->id,
+        char *text = yb_printf("Sent to thread %lld%s. Its report comes to you when the turn ends.", (long long)t->id,
                                !busy ? "; it starts now" : can_steer ? " into its running turn" : steer ? "; this agent cannot be steered, so it is queued after the running turn" : "; queued after its running turn");
         send_tool(c, id, text, false);
         free(text);
@@ -922,11 +922,11 @@ static void handle(conn *c, const yc_http_req *r) {
         /* J13: the roster in the instructions, made for this thread (when its session starts: no push afterwards) */
         char *roster = yc_roles_roster(16);
         yyjson_mut_doc *rd = yyjson_mut_doc_new(NULL);
-        char *ins = yc_printf("ycode runs this agent; these tools reach the other threads of the project. Who work may be handed to "
+        char *ins = yb_printf("ycode runs this agent; these tools reach the other threads of the project. Who work may be handed to "
                               "(start_thread's role):\n%s", roster);
         char *ins_json = yyjson_mut_val_write(yyjson_mut_strcpy(rd, ins), 0, NULL);   /* (quoted, escaped) */
         yyjson_mut_doc_free(rd);
-        char *res = yc_printf("{\"protocolVersion\":\"%s\",\"capabilities\":{\"tools\":{\"listChanged\":false}},"
+        char *res = yb_printf("{\"protocolVersion\":\"%s\",\"capabilities\":{\"tools\":{\"listChanged\":false}},"
                               "\"serverInfo\":{\"name\":\"ycode\",\"version\":\"1\"},\"instructions\":%s}",
                               v && strlen(v) < 32 && !strchr(v, '"') && !strchr(v, '\\') ? v : "2025-06-18", ins_json ? ins_json : "\"\"");
         free(roster);
@@ -974,7 +974,7 @@ static void on_connection(uv_stream_t *srv, int status) {
 static void on_tick(uv_timer_t *h) {
     (void)h;
     bool any = false;
-    double now = yc_now();
+    double now = yb_now();
     for (conn *c = conns; c; c = c->next) {
         if (!c->held) continue;
         yc_thread *t = yc_thread_get(c->held_thread);
@@ -1031,19 +1031,19 @@ static void held_build(yc_thread *t) {
     held_report *h = calloc(1, sizeof *h);
     if (!h) abort();
     if (t->said) {   /* J53: what the person said to it, first */
-        char *sh = yc_printf("[From ycode: the person said this to thread %lld (\"%s\"), which you drive; it has it too. It is not a "
+        char *sh = yb_printf("[From ycode: the person said this to thread %lld (\"%s\"), which you drive; it has it too. It is not a "
                              "message to you.]\n\n", (long long)t->id, t->title ? t->title : "");
         yc_card sc = { .kind = YC_CARD_SAID, .from = t, .end = -1, .files = -1, .body_at = strlen(sh), .body_len = strlen(t->said) };
-        held_add(h, yc_printf("%s%s", sh, t->said), &sc);
+        held_add(h, yb_printf("%s%s", sh, t->said), &sc);
         free(sh);
         free(t->said);
         t->said = NULL;
     }
     if (t->told) {   /* J57: what it told along the way (tell_driver, wait false) */
-        char *th = yc_printf("[From ycode: thread %lld (\"%s\"), which you drive, told you this during its turn.]\n\n", (long long)t->id,
+        char *th = yb_printf("[From ycode: thread %lld (\"%s\"), which you drive, told you this during its turn.]\n\n", (long long)t->id,
                              t->title ? t->title : "");
         yc_card tc = { .kind = YC_CARD_PROGRESS, .from = t, .end = -1, .files = -1, .body_at = strlen(th), .body_len = strlen(t->told) };
-        held_add(h, yc_printf("%s%s", th, t->told), &tc);
+        held_add(h, yb_printf("%s%s", th, t->told), &tc);
         free(th);
         free(t->told);
         t->told = NULL;
@@ -1051,11 +1051,11 @@ static void held_build(yc_thread *t) {
     yc_card card = { .kind = YC_CARD_REPORT, .from = t, .end = t->last_end, .waiting = t->pending > 0, .files = -1 };
     size_t git_at = 0;
     char *r = report(t, &card, &git_at);
-    char *head = yc_printf("[A report from ycode: thread %lld, which you started, ended its turn. It is not a message of the person.]\n",
+    char *head = yb_printf("[A report from ycode: thread %lld, which you started, ended its turn. It is not a message of the person.]\n",
                            (long long)t->id);
     card.body_at += strlen(head);   /* J60: the reply's place in the whole text */
     h->git_at = git_at + strlen(head);
-    held_add(h, yc_printf("%s%s", head, r), &card);
+    held_add(h, yb_printf("%s%s", head, r), &card);
     free(head);
     free(r);
     t->held_report = h;
@@ -1067,7 +1067,7 @@ static char *card_git(const char *json, const git_facts *g, size_t line) {
     yyjson_mut_doc *m = d ? yyjson_doc_mut_copy(d, NULL) : NULL;
     yyjson_doc_free(d);
     yyjson_mut_val *o = m ? yyjson_mut_doc_get_root(m) : NULL;
-    if (!yyjson_mut_is_obj(o)) { yyjson_mut_doc_free(m); return yc_strdup(json); }
+    if (!yyjson_mut_is_obj(o)) { yyjson_mut_doc_free(m); return yb_strdup(json); }
     if (g->late) yyjson_mut_obj_add_bool(m, o, "git_late", true);
     else if (g->known) {
         yyjson_mut_obj_add_int(m, o, "dirty", g->dirty);
@@ -1077,7 +1077,7 @@ static char *card_git(const char *json, const git_facts *g, size_t line) {
     if (at && len && yyjson_mut_get_uint(len) > 0) yyjson_mut_set_uint(at, yyjson_mut_get_uint(at) + line);
     char *r = yyjson_mut_write(m, 0, NULL);
     yyjson_mut_doc_free(m);
-    return r ? r : yc_strdup(json);
+    return r ? r : yb_strdup(json);
 }
 
 static void send_report(yc_thread *t, const git_facts *g) {
@@ -1089,7 +1089,7 @@ static void send_report(yc_thread *t, const git_facts *g) {
         if (i == h->n - 1) {   /* the report: its git line put in */
             char *line = git_line(g), *text = h->text[i];
             size_t at = h->git_at <= strlen(text) ? h->git_at : strlen(text);
-            char *full = yc_printf("%.*s%s%s", (int)at, text, line, text + at);
+            char *full = yb_printf("%.*s%s%s", (int)at, text, line, text + at);
             char *card = card_git(h->card[i], g, strlen(line));
             yc_queue_report_json(o, full, card);
             free(full);
@@ -1110,15 +1110,15 @@ typedef struct { int64_t thread; unsigned gen; char *cwd, *base; git_facts g; } 
 static void facts_work(void *u) {
     facts_job *j = u;
     char *st[] = { "git", "status", "--porcelain", NULL }, *out = NULL;
-    if (yc_run(j->cwd, st, NULL, &out, FACTS_OUT) != 0) { free(out); return; }
+    if (yb_run(j->cwd, st, NULL, &out, FACTS_OUT) != 0) { free(out); return; }
     int n = 0;
     for (const char *p = out; p && *p; p++) if (*p == '\n') n++;
     free(out);
     j->g.dirty = n;
     j->g.ahead = -1;
     if (j->base) {
-        char *range = yc_printf("%s..HEAD", j->base), *rl[] = { "git", "rev-list", "--count", range, NULL }, *cnt = NULL;
-        if (yc_run(j->cwd, rl, NULL, &cnt, 64) == 0 && cnt) j->g.ahead = atoi(cnt);
+        char *range = yb_printf("%s..HEAD", j->base), *rl[] = { "git", "rev-list", "--count", range, NULL }, *cnt = NULL;
+        if (yb_run(j->cwd, rl, NULL, &cnt, 64) == 0 && cnt) j->g.ahead = atoi(cnt);
         free(cnt);
         free(range);
     }
@@ -1149,12 +1149,12 @@ void yc_mcp_turn_ended(yc_thread *t) {
     if (!j) abort();
     j->thread = t->id;
     j->gen = ++t->facts_gen;
-    j->cwd = yc_strdup(yc_thread_cwd(t));
-    j->base = t->worktree && t->wt_base ? yc_strdup(t->wt_base) : NULL;
+    j->cwd = yb_strdup(yc_thread_cwd(t));
+    j->base = t->worktree && t->wt_base ? yb_strdup(t->wt_base) : NULL;
     t->facts_waiting = true;
-    t->facts_until = yc_now() + YC_FACTS_WAIT;
+    t->facts_until = yb_now() + YC_FACTS_WAIT;
     if (!uv_is_active((uv_handle_t *)&tick)) uv_timer_start(&tick, on_tick, 100, 100);
-    yc_sched(&(yc_task_opts){ .lane = YC_LANE_GIT, .prio = YC_PRIO_BACKGROUND, .seconds = 30 }, facts_work, facts_after, j);
+    yb_sched(&(yb_task_opts){ .lane = YC_LANE_GIT, .prio = YC_PRIO_BACKGROUND, .seconds = 30 }, facts_work, facts_after, j);
 }
 
 void yc_mcp_start(void) {
@@ -1181,11 +1181,11 @@ void yc_mcp_stop(void) {
     if (!uv_is_closing((uv_handle_t *)&tick)) uv_close((uv_handle_t *)&tick, NULL);
     port = 0;
     if (CORE.data_dir) {   /* the configs written for Claude Code: their tokens are dead now */
-        char *dir = yc_printf("%s/mcp", CORE.data_dir);
+        char *dir = yb_printf("%s/mcp", CORE.data_dir);
         uv_fs_t req;
         if (uv_fs_scandir(NULL, &req, dir, 0, NULL) >= 0) {
             uv_dirent_t e;
-            while (uv_fs_scandir_next(&req, &e) != UV_EOF) { char *p = yc_printf("%s/%s", dir, e.name); yc_fs_remove(p, NULL); free(p); }
+            while (uv_fs_scandir_next(&req, &e) != UV_EOF) { char *p = yb_printf("%s/%s", dir, e.name); yb_fs_remove(p, NULL); free(p); }
         }
         uv_fs_req_cleanup(&req);
         free(dir);

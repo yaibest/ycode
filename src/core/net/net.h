@@ -32,12 +32,12 @@
 #define YC_NET_REDIRECTS 3
 #define YC_NET_CONNECT_MS 15000
 
-enum { YC_NET_FILE = YC_NET_ERRS };    /* the body could not be written to its file (to_file) */
+enum { YC_NET_FILE = YB_NET_ERRS };    /* the body could not be written to its file (to_file) */
 
 typedef struct {
     const char *method;                /* NULL: GET */
     const char *url;
-    const yc_http_header *headers;     /* copied */
+    const yb_http_header *headers;     /* copied */
     int nheaders;
     const char *body;                  /* copied */
     size_t nbody;
@@ -51,7 +51,7 @@ typedef struct {
     bool no_redirect;                  /* a 3xx is the answer */
     bool secret_path;                  /* its path holds a key (Telegram's token): never logged, "/..." instead */
     const char *proxy;                 /* NULL: N6's choice; "": none; else that one */
-    const yc_http_impl *impl;          /* NULL: yc_http_default() (tests choose) */
+    const yb_http_impl *impl;          /* NULL: yb_http_default() (tests choose) */
 } yc_net_req;
 
 typedef struct {
@@ -103,7 +103,7 @@ const char *yc_net_reply_why(const yc_net_reply *r);
 
 typedef struct {
     unsigned long started, redirects, pauses;
-    unsigned long ends[YC_NET_ERRS + 1];     /* by how they ended (YC_NET_FILE last) */
+    unsigned long ends[YB_NET_ERRS + 1];     /* by how they ended (YC_NET_FILE last) */
     unsigned long long bytes_in;
     int running, waiting, waiting_peak;
 } yc_net_stats;
@@ -112,7 +112,7 @@ const char *yc_net_why_id(int err);          /* a YC_T id saying the class to a 
 
 /* shared with ws.c: N6's proxy for a URL (NULL the system's, "" none; a malloc'd one in *own); a header's name or value
  * fit to send (no line breaks, no control characters); the self tests' YCODE_NET_TEST_MAP applied (malloc'd) */
-const char *yc_net_proxy_choice(const yc_url *u, bool has_own, const char *own_proxy, char **own);
+const char *yc_net_proxy_choice(const yb_url *u, bool has_own, const char *own_proxy, char **own);
 bool yc_net_header_ok(const char *s, bool name);
 char *yc_net_test_map(const char *url);
 

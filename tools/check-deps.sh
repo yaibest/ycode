@@ -72,7 +72,7 @@ while IFS= read -r hit; do
     [ $skip = 1 ] && continue
     echo "check-deps: $hit: the UI opens a file itself (CLAUDE.md R1)"
     status=1
-done < <(grep -rnE '\b(fopen|opendir|yc_fs_read|yc_fs_read_err|yc_file_map|cui_image_load)\(|[^_a-z]stat\(' src/ui --include='*.c')
+done < <(grep -rnE '\b(fopen|opendir|yb_fs_read|yb_fs_read_err|yb_file_map|cui_image_load)\(|[^_a-z]stat\(' src/ui --include='*.c')
 
 # network.md N1: only the core makes network requests; a window asks the core (remote: the data is not where the window is)
 while IFS= read -r hit; do
@@ -95,21 +95,21 @@ while IFS= read -r hit; do
     status=1
 done < <(grep -rnE 'yc_toast\("' src/core --include='*.c')
 
-# UTF-8: text is never cut inside a character (a split one draws as U+FFFD; 2026-12-07). yc_snprintf takes an
-# unfinished character off the end of what it wrote; a cut followed by more text uses yc_utf8_cut (base/util.h)
+# UTF-8: text is never cut inside a character (a split one draws as U+FFFD; 2026-12-07). yb_snprintf takes an
+# unfinished character off the end of what it wrote; a cut followed by more text uses yb_utf8_cut (base/util.h)
 while IFS= read -r hit; do
-    echo "check-deps: $hit: bare snprintf (use yc_snprintf: it does not leave half a UTF-8 character)"
+    echo "check-deps: $hit: bare snprintf (use yb_snprintf: it does not leave half a UTF-8 character)"
     status=1
 done < <(grep -rnE '(^|[^_a-z])snprintf\(' src --include='*.c' --include='*.m' --include='*.h' | grep -v '^src/base/util\.[ch]:')
 # TRF / TRS with no variables: an empty compound literal ((yc_targ[]){ }), not C99; MSVC's Release compiler crashed on
-# its zero sizeof (2026-12-15). A message with no variables is TR(id), copied with yc_snprintf if it must be in a buffer
+# its zero sizeof (2026-12-15). A message with no variables is TR(id), copied with yb_snprintf if it must be in a buffer
 while IFS= read -r hit; do
     echo "check-deps: $hit: TRF/TRS with no variables (use TR: an empty argument list is not C99)"
     status=1
 done < <(grep -rnE '\bTRF\(([^(),]|\([^()]*\))+, ([^(),]|\([^()]*\))+, [a-z0-9_]+\)|\bTRS\([a-z0-9_]+\)' src --include='*.c')
-# qsort's array must not be NULL even for no elements (glibc's nonnull; UBSan stops on Linux): yc_qsort skips fewer than two
+# qsort's array must not be NULL even for no elements (glibc's nonnull; UBSan stops on Linux): yb_qsort skips fewer than two
 while IFS= read -r hit; do
-    echo "check-deps: $hit: bare qsort (use yc_qsort: an empty list may be NULL)"
+    echo "check-deps: $hit: bare qsort (use yb_qsort: an empty list may be NULL)"
     status=1
 done < <(grep -rnE '(^|[^_a-z])qsort\(' src --include='*.c' --include='*.m' --include='*.h' | grep -v '^src/base/util\.[ch]:')
 

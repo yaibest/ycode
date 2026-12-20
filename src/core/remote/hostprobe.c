@@ -23,7 +23,7 @@ typedef struct {
     int load;                    /* the platform's (percent), then the node's own answer's */
     struct sockaddr_storage sa;
     bool have_sa;
-    double sent[YC_PROBE_COUNT]; /* yc_now() at each send; 0 not sent */
+    double sent[YC_PROBE_COUNT]; /* yb_now() at each send; 0 not sent */
     double rtt[YC_PROBE_COUNT];  /* ms; < 0 no answer */
 } node;
 
@@ -48,7 +48,7 @@ static struct {
 
 void yc_probe_init(uv_loop_t *loop, const char *data_dir) {
     P.loop = loop;
-    yc_snprintf(P.path, sizeof P.path, "%s/remote/nodes.json", data_dir);
+    yb_snprintf(P.path, sizeof P.path, "%s/remote/nodes.json", data_dir);
 }
 
 static void on_alloc(uv_handle_t *h, size_t want, uv_buf_t *b) {
@@ -63,7 +63,7 @@ static void on_recv(uv_udp_t *u, ssize_t nread, const uv_buf_t *b, const struct 
     const uint8_t *nonce = (const uint8_t *)b->base + 8;   /* node index, probe, salt */
     int i = nonce[0], k = nonce[1];
     if (i >= P.n || k >= YC_PROBE_COUNT || memcmp(nonce + 2, P.salt, sizeof P.salt) || P.nodes[i].sent[k] == 0 || P.nodes[i].rtt[k] >= 0) return;
-    P.nodes[i].rtt[k] = (yc_now() - P.nodes[i].sent[k]) * 1000.0;
+    P.nodes[i].rtt[k] = (yb_now() - P.nodes[i].sent[k]) * 1000.0;
     P.nodes[i].load = (uint8_t)b->base[7] <= 100 ? (uint8_t)b->base[7] : 100;
 }
 
@@ -78,7 +78,7 @@ static void write_nodes(bool probed, char **report_out) {
     yyjson_mut_val *o = yyjson_mut_obj(d), *arr = yyjson_mut_arr(d), *ro = yyjson_mut_obj(r), *rarr = yyjson_mut_arr(r);
     yyjson_mut_doc_set_root(d, o);
     yyjson_mut_doc_set_root(r, ro);
-    yyjson_mut_obj_add_int(d, o, "at", (int64_t)yc_now());
+    yyjson_mut_obj_add_int(d, o, "at", (int64_t)yb_now());
     yyjson_mut_obj_add_strcpy(d, o, "pref", P.pref);
     yyjson_mut_obj_add_strcpy(d, o, "pref_name", P.pref_name);
     yyjson_mut_obj_add_strcpy(d, o, "pref_prev", P.pref_prev);
@@ -93,10 +93,10 @@ static void write_nodes(bool probed, char **report_out) {
             double got[YC_PROBE_COUNT];
             int ng = 0;
             for (int k = 0; k < YC_PROBE_COUNT; k++) if (x->sent[k] > 0 && x->rtt[k] >= 0) got[ng++] = x->rtt[k];
-            yc_qsort(got, (size_t)ng, sizeof *got, cmp_d);
+            yb_qsort(got, (size_t)ng, sizeof *got, cmp_d);
             rtt = ng ? (int)(got[ng / 2] + 0.5) : -1;
             loss = x->have_sa ? (YC_PROBE_COUNT - ng) * 100 / YC_PROBE_COUNT : 100;
-            yc_snprintf(P.last[nlast].id, sizeof P.last[0].id, "%s", x->id);
+            yb_snprintf(P.last[nlast].id, sizeof P.last[0].id, "%s", x->id);
             P.last[nlast].rtt = rtt; P.last[nlast].loss = loss; nlast++;
         } else for (int k = 0; k < P.nlast; k++) if (!strcmp(P.last[k].id, x->id)) { rtt = P.last[k].rtt; loss = P.last[k].loss; }
         yyjson_mut_val *e = yyjson_mut_obj(d);
@@ -124,7 +124,7 @@ static void write_nodes(bool probed, char **report_out) {
     if (probed) P.nlast = nlast;
     size_t len = 0;
     char *json = yyjson_mut_write(d, 0, &len), *report = yyjson_mut_write(r, 0, NULL);
-    if (json) yc_fs_write_atomic(P.path, json, len, YC_FS_FILE_PRIVATE, NULL);
+    if (json) yb_fs_write_atomic(P.path, json, len, YB_FS_FILE_PRIVATE, NULL);
     free(json);
     yyjson_mut_doc_free(d); yyjson_mut_doc_free(r);
     if (report_out) *report_out = report; else free(report);
@@ -201,7 +201,7 @@ static void on_tick(uv_timer_t *t) {
         pkt[8] = (char)i; pkt[9] = (char)k;
         memcpy(pkt + 10, P.salt, sizeof P.salt);
         uv_buf_t b = uv_buf_init(pkt, 16);
-        x->sent[k] = yc_now();
+        x->sent[k] = yb_now();
         if (uv_udp_send(s, &P.sock, &b, 1, (const struct sockaddr *)&x->sa, on_sent) != 0) { free(s); x->sent[k] = 0; }
     }
     uv_timer_start(&P.timer, on_tick, P.sent_rounds >= YC_PROBE_COUNT ? YC_PROBE_WAIT_MS : YC_PROBE_GAP_MS, 0);
@@ -216,16 +216,16 @@ static bool parse_addr(const char *s, struct sockaddr_storage *out) {
     if (port <= 0 || port > 65535) return false;
     if (s[0] == '[') {
         if (colon[-1] != ']') return false;
-        yc_snprintf(host, sizeof host, "%.*s", (int)(colon - s - 2), s + 1);
+        yb_snprintf(host, sizeof host, "%.*s", (int)(colon - s - 2), s + 1);
         return uv_ip6_addr(host, port, (struct sockaddr_in6 *)out) == 0;
     }
-    yc_snprintf(host, sizeof host, "%.*s", (int)(colon - s), s);
+    yb_snprintf(host, sizeof host, "%.*s", (int)(colon - s), s);
     return uv_ip4_addr(host, port, (struct sockaddr_in *)out) == 0;
 }
 
 static void cp(char *dst, size_t cap, yyjson_val *v) {
     const char *s = yyjson_get_str(v);
-    yc_snprintf(dst, cap, "%s", s ? s : "");
+    yb_snprintf(dst, cap, "%s", s ? s : "");
     for (char *c = dst; *c; c++) if ((unsigned char)*c < 0x20) *c = ' ';
 }
 

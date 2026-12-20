@@ -34,7 +34,7 @@ static void end_rpc(void) {
 
 static void fail(const char *why) {
     OA.state = YC_MCP_LOGIN_FAILED;
-    yc_replace(&OA.error, why);
+    yb_replace(&OA.error, why);
     free(OA.url); OA.url = NULL;
     end_rpc();
     changed();
@@ -74,7 +74,7 @@ static void on_message(yc_rpc *r, yyjson_val *msg, void *u) {
     } else if (id == OA.login_id) {
         const char *url = yc_jstr(res, "authorizationUrl");
         if (!url || strncmp(url, "http", 4)) { fail(YC_T("core-mcp-login-failed")); return; }
-        yc_replace(&OA.url, url);
+        yb_replace(&OA.url, url);
         OA.state = YC_MCP_LOGIN_WAITING;
         changed();
     }
@@ -93,16 +93,16 @@ void yc_mcp_oauth_start(const char *agent, const char *name) {
     const yc_agent *a = agent ? yc_agent_find(agent) : NULL;
     if (!a || a->driver != &YC_DRIVER_CODEX || !name || !*name) return;
     end_rpc();
-    yc_replace(&OA.agent, agent);
-    yc_replace(&OA.name, name);
+    yb_replace(&OA.agent, agent);
+    yb_replace(&OA.name, name);
     free(OA.url); OA.url = NULL;
     free(OA.error); OA.error = NULL;
     char *err = NULL;
     char **argv = yc_agent_argv(a, &err);
     char **env = argv ? yc_agent_env(a, NULL, &err) : NULL;
-    if (!argv || !env) { yc_argv_free(argv); yc_env_free_list(env); fail(err ? err : YC_T("core-mcp-login-failed")); free(err); return; }
+    if (!argv || !env) { yc_argv_free(argv); yb_env_free_list(env); fail(err ? err : YC_T("core-mcp-login-failed")); free(err); return; }
     OA.rpc = yc_rpc_spawn(&CORE.loop, argv, NULL, env, &HANDLERS, &OA, &err);   /* (the user pointer: any non-NULL) */
-    yc_env_free_list(env);
+    yb_env_free_list(env);
     yc_argv_free(argv);
     if (!OA.rpc) { fail(err ? err : YC_T("core-mcp-login-failed")); free(err); return; }
     yc_rpc_set_bare(OA.rpc, true);
@@ -133,8 +133,8 @@ void yc_mcp_oauth_stop(void) { end_rpc(); if (OA.timer_made) { uv_close((uv_hand
 char *yc_mcp_oauth_line(void) {
     if (OA.state == YC_MCP_LOGIN_NONE || !OA.name) return NULL;
     char err[300] = "";
-    yc_snprintf(err, sizeof err, "%s", OA.error ? OA.error : "");
+    yb_snprintf(err, sizeof err, "%s", OA.error ? OA.error : "");
     for (char *c = err; *c; c++) if (*c == '\t' || *c == '\n' || *c == '\r') *c = ' ';
     const char *url = OA.url && !strpbrk(OA.url, "\t\n") ? OA.url : "";
-    return yc_printf("#login\t%s\t%d\t%s\t%s\n", OA.name, OA.state, url, err);
+    return yb_printf("#login\t%s\t%d\t%s\t%s\n", OA.name, OA.state, url, err);
 }

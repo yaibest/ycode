@@ -124,15 +124,15 @@ static void fetch_work(void *u) {   /* on the pool: the public file, no key */
     meta_job *j = u;
     char *out = NULL, *why = NULL;
     size_t body = 0;
-    int64_t now = (int64_t)yc_now();
+    int64_t now = (int64_t)yb_now();
     int code = yc_api_get(YC_META_URL, NULL, &out, &body, &why);
     if (code == 200 && out && body) {
         j->m = yc_meta_parse(out, body);
         if (j->m) {
             j->m->fetched_at = now;
-            if (!yc_meta_store(j->dir, out, body, now)) yc_replace(&j->err, "could not write the cache");
-        } else yc_replace(&j->err, "the answer is not a models.dev list");
-    } else yc_replace(&j->err, why ? why : "no answer");
+            if (!yc_meta_store(j->dir, out, body, now)) yb_replace(&j->err, "could not write the cache");
+        } else yb_replace(&j->err, "the answer is not a models.dev list");
+    } else yb_replace(&j->err, why ? why : "no answer");
     free(out);
     free(why);
 }
@@ -149,7 +149,7 @@ static void load_work(void *u) {   /* on the pool: the cached file */
     meta_job *j = u;
     int64_t when = 0;
     j->m = yc_meta_load(j->dir, &when);
-    j->stale = !when || (int64_t)yc_now() - when > YC_META_TTL;
+    j->stale = !when || (int64_t)yb_now() - when > YC_META_TTL;
 }
 
 static void load_after(void *u, bool ran) {   /* on the loop */
@@ -166,9 +166,9 @@ void yc_meta_start(void) {
     if (!CORE.data_dir) return;
     meta_job *j = calloc(1, sizeof *j);
     if (!j) abort();
-    j->dir = yc_strdup(CORE.data_dir);
+    j->dir = yb_strdup(CORE.data_dir);
     g_loads++;
-    yc_sched(&(yc_task_opts){ .lane = YC_LANE_IO, .prio = YC_PRIO_BACKGROUND, .key = "models-dev-load" }, load_work, load_after, j);
+    yb_sched(&(yb_task_opts){ .lane = YC_LANE_IO, .prio = YC_PRIO_BACKGROUND, .key = "models-dev-load" }, load_work, load_after, j);
 }
 
 /* fetch it now (a provider was added or changed; a person asked): one fetch at a time, the old table kept until the
@@ -177,7 +177,7 @@ void yc_meta_refresh(void) {
     if (!CORE.data_dir) return;
     meta_job *j = calloc(1, sizeof *j);
     if (!j) abort();
-    j->dir = yc_strdup(CORE.data_dir);
+    j->dir = yb_strdup(CORE.data_dir);
     g_fetches++;
-    yc_sched(&(yc_task_opts){ .lane = YC_LANE_NET, .key = "models-dev-fetch", .seconds = YC_META_SECONDS }, fetch_work, fetch_after, j);
+    yb_sched(&(yb_task_opts){ .lane = YC_LANE_NET, .key = "models-dev-fetch", .seconds = YC_META_SECONDS }, fetch_work, fetch_after, j);
 }

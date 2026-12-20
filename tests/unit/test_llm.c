@@ -9,24 +9,24 @@
 #include <stdlib.h>
 #include <string.h>
 
-typedef struct { yc_buf out; yc_llm_dec *d; } seen;
+typedef struct { yb_buf out; yc_llm_dec *d; } seen;
 
 static void on_ev(void *u, const yc_llm_event *e) {
     seen *s = u;
     char line[400];
     switch (e->kind) {
-    case YC_LLM_TEXT: yc_snprintf(line, sizeof line, "T(%.*s)", (int)e->n, e->text); break;
-    case YC_LLM_REASONING: yc_snprintf(line, sizeof line, "R(%.*s)", (int)e->n, e->text); break;
-    case YC_LLM_TOOL_START: yc_snprintf(line, sizeof line, "S%d(%.*s,%.*s)", e->index, (int)e->nid, e->id ? e->id : "", (int)e->n, e->text ? e->text : ""); break;
-    case YC_LLM_TOOL_ARGS: yc_snprintf(line, sizeof line, "A%d(%.*s)", e->index, (int)e->n, e->text); break;
-    case YC_LLM_TOOL_END: yc_snprintf(line, sizeof line, "E%d", e->index); break;
-    case YC_LLM_USAGE: yc_snprintf(line, sizeof line, "U(%lld,%lld,%lld,%lld,%lld)", (long long)e->in, (long long)e->out, (long long)e->cache_read, (long long)e->cache_write, (long long)e->reasoning); break;
-    case YC_LLM_DONE: yc_snprintf(line, sizeof line, "D%d", e->finish); break;
-    case YC_LLM_ERROR: yc_snprintf(line, sizeof line, "X%d(%.*s)", e->err, (int)e->n, e->text ? e->text : ""); break;
-    default: yc_snprintf(line, sizeof line, "?"); break;
+    case YC_LLM_TEXT: yb_snprintf(line, sizeof line, "T(%.*s)", (int)e->n, e->text); break;
+    case YC_LLM_REASONING: yb_snprintf(line, sizeof line, "R(%.*s)", (int)e->n, e->text); break;
+    case YC_LLM_TOOL_START: yb_snprintf(line, sizeof line, "S%d(%.*s,%.*s)", e->index, (int)e->nid, e->id ? e->id : "", (int)e->n, e->text ? e->text : ""); break;
+    case YC_LLM_TOOL_ARGS: yb_snprintf(line, sizeof line, "A%d(%.*s)", e->index, (int)e->n, e->text); break;
+    case YC_LLM_TOOL_END: yb_snprintf(line, sizeof line, "E%d", e->index); break;
+    case YC_LLM_USAGE: yb_snprintf(line, sizeof line, "U(%lld,%lld,%lld,%lld,%lld)", (long long)e->in, (long long)e->out, (long long)e->cache_read, (long long)e->cache_write, (long long)e->reasoning); break;
+    case YC_LLM_DONE: yb_snprintf(line, sizeof line, "D%d", e->finish); break;
+    case YC_LLM_ERROR: yb_snprintf(line, sizeof line, "X%d(%.*s)", e->err, (int)e->n, e->text ? e->text : ""); break;
+    default: yb_snprintf(line, sizeof line, "?"); break;
     }
-    yc_buf_puts(&s->out, line);
-    yc_buf_puts(&s->out, " ");
+    yb_buf_puts(&s->out, line);
+    yb_buf_puts(&s->out, " ");
 }
 
 static void on_sse(void *u, const char *ev, size_t nev, const char *data, size_t nd) {
@@ -37,10 +37,10 @@ static void on_sse(void *u, const char *ev, size_t nev, const char *data, size_t
 /* a sample read whole (step 0) or a byte at a time (step 1): its events as a line */
 static char *run_sample(int api, const char *name, int step) {
     char path[600];
-    yc_snprintf(path, sizeof path, "%s/tests/unit/data/llm/%s", YCODE_SOURCE_DIR, name);
+    yb_snprintf(path, sizeof path, "%s/tests/unit/data/llm/%s", YCODE_SOURCE_DIR, name);
     size_t n = 0;
-    char *data = yc_fs_read(path, 1 << 20, &n);
-    if (!data) return yc_strdup("(no file)");
+    char *data = yb_fs_read(path, 1 << 20, &n);
+    if (!data) return yb_strdup("(no file)");
     yc_llm_dec d = { 0 };
     d.api = api;
     seen s = { { 0 }, &d };
@@ -54,8 +54,8 @@ static char *run_sample(int api, const char *name, int step) {
     }
     yc_llm_dec_free(&d);
     free(data);
-    char *line = yc_buf_take(&s.out);
-    return line ? line : yc_strdup("");
+    char *line = yb_buf_take(&s.out);
+    return line ? line : yb_strdup("");
 }
 
 static void sample(int api, const char *name, const char *want) {
@@ -86,13 +86,13 @@ void test_llm(void) {
     seen s = { { 0 }, &d };
     yc_llm_dec_end(&d, on_ev, &s);
     CHECK(s.out.p && !strncmp(s.out.p, "X8", 2));
-    yc_buf_free(&s.out);
+    yb_buf_free(&s.out);
     /* 16 lines in a row that are not JSON: a protocol error */
     memset(&d, 0, sizeof d);
     d.api = YC_LLM_CHAT;
     for (int i = 0; i < YC_LLM_BAD_EVENTS; i++) yc_llm_dec_event(&d, "", 0, "not json", 8, on_ev, &s);
     CHECK(s.out.p && strstr(s.out.p, "X7("));
-    yc_buf_free(&s.out);
+    yb_buf_free(&s.out);
 
     /* the bodies */
     yc_llm_msg m[] = { { "user", "hi \"there\"" } };

@@ -9,11 +9,11 @@
 #include "os/sched.h"
 
 enum { YC_LANE_IO, YC_LANE_GIT, YC_LANE_BULK, YC_LANE_NET, YC_LANE_DB, YC_LANE_GITW, YC_LANES };
-extern const yc_lane YC_CORE_LANES[YC_LANES];
-#define yc_core_sched_init(loop) yc_sched_init((loop), YC_CORE_LANES, YC_LANES)
+extern const yb_lane YC_CORE_LANES[YC_LANES];
+#define yc_core_sched_init(loop) yb_sched_init((loop), YC_CORE_LANES, YC_LANES)
 
 /* the client whose command the core handles (proto/route.h YC_AUD_REQUESTER): the scheduler's context */
-#define yc_requester yc_sched_ctx
-#define yc_requester_now yc_sched_ctx_now
+#define yc_requester yb_sched_ctx
+#define yc_requester_now yb_sched_ctx_now
 
 #endif

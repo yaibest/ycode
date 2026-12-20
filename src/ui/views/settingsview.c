@@ -199,7 +199,7 @@ bool ui_settings_shown(void) { return V.open; }
 int ui_settings_test_rows(void) { return V.rows_built; }
 void ui_settings_test_scroll(float y) { V.jump = y; }
 float ui_settings_test_overflow(void) { return V.overflow; }
-void ui_settings_test_search(const char *q) { yc_snprintf(V.query, sizeof V.query, "%s", q ? q : ""); }
+void ui_settings_test_search(const char *q) { yb_snprintf(V.query, sizeof V.query, "%s", q ? q : ""); }
 void ui_settings_close(void) { V.open = false; }
 void ui_settings_test_close(void) { ui_settings_close(); }
 
@@ -229,7 +229,7 @@ static int choice_labels(int pref, const char **out) {
         return 3;
     case PREF_UI_ZOOM: {   /* "110%": numbers, the same in every language */
         static char pct[UI_ZOOMS][8];
-        for (int i = 0; i < UI_ZOOMS; i++) { yc_snprintf(pct[i], sizeof pct[i], "%d%%", ui_zoom_percent(i)); out[i] = pct[i]; }
+        for (int i = 0; i < UI_ZOOMS; i++) { yb_snprintf(pct[i], sizeof pct[i], "%d%%", ui_zoom_percent(i)); out[i] = pct[i]; }
         return UI_ZOOMS;
     }
     case PREF_FILE_PICKER:
@@ -303,13 +303,13 @@ static struct { int pref; char family[128]; bool pick; int menu_pref; int menu; 
 void ui_settings_test_font_menu(int pref, const char *query) {
     font_test.menu_pref = pref;
     font_test.menu = query ? 1 : 2;
-    yc_snprintf(font_test.query, sizeof font_test.query, "%s", query ? query : "");
+    yb_snprintf(font_test.query, sizeof font_test.query, "%s", query ? query : "");
 }
 int ui_settings_test_font_rows(void) { return font_test.rows; }
 
 void ui_settings_test_font(int pref, const char *family) {
     font_test.pref = pref;
-    yc_snprintf(font_test.family, sizeof font_test.family, "%s", family ? family : "");
+    yb_snprintf(font_test.family, sizeof font_test.family, "%s", family ? family : "");
     font_test.pick = true;
 }
 
@@ -329,16 +329,16 @@ static void font_label(int pref, char *out, size_t cap) {
     int slot = pref == PREF_TERM_FONT ? UI_FONT_TERM : UI_FONT_CODE;
     if (!f->family[0]) {
         const char *def = ui_fonts_default_family();
-        if (slot == UI_FONT_TERM) yc_snprintf(out, cap, "%s", TR(settings_font_follow_editor));
+        if (slot == UI_FONT_TERM) yb_snprintf(out, cap, "%s", TR(settings_font_follow_editor));
         else if (def[0]) TRF(out, cap, settings_font_default, TS("name", def));
-        else yc_snprintf(out, cap, "%s", TR(settings_font_default_plain));
+        else yb_snprintf(out, cap, "%s", TR(settings_font_default_plain));
         return;
     }
     switch (ui_fonts_status(slot)) {
     case UI_FONT_MISSING: TRF(out, cap, settings_font_missing, TS("name", f->family)); break;
     case UI_FONT_FULL: TRF(out, cap, settings_font_later, TS("name", f->family)); break;
     case UI_FONT_PENDING: TRF(out, cap, settings_font_finding, TS("name", f->family)); break;
-    default: yc_snprintf(out, cap, "%s", f->family);
+    default: yb_snprintf(out, cap, "%s", f->family);
     }
 }
 
@@ -347,7 +347,7 @@ static void font_label(int pref, char *out, size_t cap) {
 static void font_menu(cui_ctx *ui, int pref, bool opened) {
     const ui_font_pref *cur = ui_pref_font(pref);
     if (opened) { FP.query[0] = 0; FP.since = cui_time(ui); ui_font_families_scan(); }
-    else if (font_test.query[0]) { yc_snprintf(FP.query, sizeof FP.query, "%s", font_test.query); font_test.query[0] = 0; }
+    else if (font_test.query[0]) { yb_snprintf(FP.query, sizeof FP.query, "%s", font_test.query); font_test.query[0] = 0; }
     cui_box(ui, .width = CUI_FILL, .pad_left = 4, .pad_right = 4, .pad_bottom = 4) {
         kit_search_field(ui, "font-search", FP.query, sizeof FP.query, TR(settings_font_search), true, NULL);
     }
@@ -389,10 +389,10 @@ static void font_menu(cui_ctx *ui, int pref, bool opened) {
             cui_box(ui, .width = CUI_FILL, .height = CUI_PX(FONT_MENU_ROW)) {
                 if (k == -1) {
                     char label[192];
-                    yc_snprintf(label, sizeof label, "%s", "");
-                    if (pref == PREF_TERM_FONT) yc_snprintf(label, sizeof label, "%s", TR(settings_font_follow_editor));
+                    yb_snprintf(label, sizeof label, "%s", "");
+                    if (pref == PREF_TERM_FONT) yb_snprintf(label, sizeof label, "%s", TR(settings_font_follow_editor));
                     else if (ui_fonts_default_family()[0]) TRF(label, sizeof label, settings_font_default, TS("name", ui_fonts_default_family()));
-                    else yc_snprintf(label, sizeof label, "%s", TR(settings_font_default_plain));
+                    else yb_snprintf(label, sizeof label, "%s", TR(settings_font_default_plain));
                     if (kit_menu_item(ui, label, .checked = !cur->family[0])) ui_pref_set_font(pref, NULL, NULL, 0);
                 } else if (k == -2) kit_menu_label(ui, TR(settings_font_mono));
                 else if (k == -3) kit_menu_label(ui, TR(settings_font_other));
@@ -414,11 +414,11 @@ static void font_control(cui_ctx *ui, int pref) {
     char label[192];
     font_label(pref, label, sizeof label);
     char id[24];
-    yc_snprintf(id, sizeof id, "font-%d", pref);
+    yb_snprintf(id, sizeof id, "font-%d", pref);
     cui_box(ui, .width = CUI_PX(FONT_FIELD_W)) {
         if (font_test.menu && font_test.menu_pref == pref) {   /* self test */
             char mid[40];
-            yc_snprintf(mid, sizeof mid, "%s-menu", id);
+            yb_snprintf(mid, sizeof mid, "%s-menu", id);
             if (font_test.menu == 1) cui_popover_open(ui, mid);
             else cui_popover_close(ui, mid);
             font_test.menu = 0;
@@ -441,12 +441,12 @@ static void login_row(cui_ctx *ui, const row_def *r) {
     static bool on;
     static unsigned long seen;
     unsigned long f = cui_frame_count(ui);
-    if (f - seen > 2) on = yc_autostart_get(NULL);
+    if (f - seen > 2) on = yb_autostart_get(NULL);
     seen = f;
     kit_setting_begin_ex(ui, "set-login", yc_tr(r->label), &(kit_setting_opts){ .description = yc_tr(r->desc) });
     if (kit_switch(ui, "switch", on)) {
-        char *self = yc_self_exe();   /* `ycode --core`: the core and its tray, no window */
-        if (self && yc_autostart_set(!on, self)) on = !on;
+        char *self = yb_self_exe();   /* `ycode --core`: the core and its tray, no window */
+        if (self && yb_autostart_set(!on, self)) on = !on;
         free(self);
     }
     kit_setting_end(ui);
@@ -503,7 +503,7 @@ static void theme_files_row(cui_ctx *ui, const row_def *r) {
         cui_push_id_int(ui, i);
         cui_box(ui, .width = CUI_FILL, .pad_x = 16, .pad_y = 2) {
             char line[400];
-            yc_snprintf(line, sizeof line, "%s: %s", name, why);
+            yb_snprintf(line, sizeof line, "%s: %s", name, why);
             kit_text(ui, line, .small = true, .tone = KIT_TONE_WARNING, .fill = true);
         }
         cui_pop_id(ui);
@@ -512,25 +512,25 @@ static void theme_files_row(cui_ctx *ui, const row_def *r) {
 }
 
 /* Y4: what became of a language file, in the person's language */
-static void syntax_file_says(const yc_syn_file_result *f, char *out, size_t cap) {
+static void syntax_file_says(const yb_syn_file_result *f, char *out, size_t cap) {
     yc_targ id = TS("id", f->id), field = TS("field", f->field), value = TS("value", f->value);
     switch (f->code) {
-    case YC_SYNF_OK: if (f->changed_builtin) TRF(out, cap, syntax_ok_builtin, id); else TRF(out, cap, syntax_ok, id); break;
-    case YC_SYNF_TOO_LARGE: yc_snprintf(out, cap, "%s", TR(syntax_too_large)); break;
-    case YC_SYNF_JSON: TRF(out, cap, syntax_json, TN("line", f->line), value); break;
-    case YC_SYNF_ID: yc_snprintf(out, cap, "%s", TR(syntax_id)); break;
-    case YC_SYNF_UNKNOWN_KEY: if (f->field[0]) TRF(out, cap, syntax_unknown_key_in, field, value); else TRF(out, cap, syntax_unknown_key, value); break;
-    case YC_SYNF_TYPE: TRF(out, cap, syntax_type, field); break;
-    case YC_SYNF_LOCKED: TRF(out, cap, syntax_locked, field); break;
-    case YC_SYNF_TOO_MANY: TRF(out, cap, syntax_too_many, field); break;
-    case YC_SYNF_TOO_LONG: TRF(out, cap, syntax_too_long, field, value); break;
-    case YC_SYNF_EMPTY: TRF(out, cap, syntax_empty, field); break;
-    case YC_SYNF_WORD: TRF(out, cap, syntax_word, field, value); break;
-    case YC_SYNF_BASE: TRF(out, cap, syntax_base, value); break;
-    case YC_SYNF_CLASH: TRF(out, cap, syntax_clash, value); break;
-    case YC_SYNF_MERGE: TRF(out, cap, syntax_merge, value); break;
-    case YC_SYNF_DUP: TRF(out, cap, syntax_dup, id); break;
-    case YC_SYNF_FULL: yc_snprintf(out, cap, "%s", TR(syntax_full)); break;
+    case YB_SYNF_OK: if (f->changed_builtin) TRF(out, cap, syntax_ok_builtin, id); else TRF(out, cap, syntax_ok, id); break;
+    case YB_SYNF_TOO_LARGE: yb_snprintf(out, cap, "%s", TR(syntax_too_large)); break;
+    case YB_SYNF_JSON: TRF(out, cap, syntax_json, TN("line", f->line), value); break;
+    case YB_SYNF_ID: yb_snprintf(out, cap, "%s", TR(syntax_id)); break;
+    case YB_SYNF_UNKNOWN_KEY: if (f->field[0]) TRF(out, cap, syntax_unknown_key_in, field, value); else TRF(out, cap, syntax_unknown_key, value); break;
+    case YB_SYNF_TYPE: TRF(out, cap, syntax_type, field); break;
+    case YB_SYNF_LOCKED: TRF(out, cap, syntax_locked, field); break;
+    case YB_SYNF_TOO_MANY: TRF(out, cap, syntax_too_many, field); break;
+    case YB_SYNF_TOO_LONG: TRF(out, cap, syntax_too_long, field, value); break;
+    case YB_SYNF_EMPTY: TRF(out, cap, syntax_empty, field); break;
+    case YB_SYNF_WORD: TRF(out, cap, syntax_word, field, value); break;
+    case YB_SYNF_BASE: TRF(out, cap, syntax_base, value); break;
+    case YB_SYNF_CLASH: TRF(out, cap, syntax_clash, value); break;
+    case YB_SYNF_MERGE: TRF(out, cap, syntax_merge, value); break;
+    case YB_SYNF_DUP: TRF(out, cap, syntax_dup, id); break;
+    case YB_SYNF_FULL: yb_snprintf(out, cap, "%s", TR(syntax_full)); break;
     default: TRF(out, cap, syntax_value, field, value); break;
     }
 }
@@ -542,15 +542,15 @@ static void syntax_files_row(cui_ctx *ui, const row_def *r) {
         if (kit_link(ui, "syntax-new", TR(settings_syntax_new))) ui_cmd(CMD_SYNTAX, 0, 0, NULL, NULL, YC_SYNTAX_NEW, 0);
     }
     kit_setting_end(ui);
-    const yc_syn_file_result *files;
+    const yb_syn_file_result *files;
     int n = ui_syntax_files(&files);
     for (int i = 0; i < n; i++) {   /* each file: the language it made, or why not */
         cui_push_id_int(ui, i);
         cui_box(ui, .width = CUI_FILL, .pad_x = 16, .pad_y = 2) {
             char says[300], line[420];
             syntax_file_says(&files[i], says, sizeof says);
-            yc_snprintf(line, sizeof line, "%s: %s", files[i].file, says);
-            kit_text(ui, line, .small = true, .tone = files[i].code == YC_SYNF_OK ? KIT_TONE_DIM : KIT_TONE_WARNING, .fill = true);
+            yb_snprintf(line, sizeof line, "%s: %s", files[i].file, says);
+            kit_text(ui, line, .small = true, .tone = files[i].code == YB_SYNF_OK ? KIT_TONE_DIM : KIT_TONE_WARNING, .fill = true);
         }
         cui_pop_id(ui);
     }
@@ -568,7 +568,7 @@ static void build_row(cui_ctx *ui, int i) {
     if (r->control == CTL_TRANSLATE) { tr_row(ui, r); V.rows_built++; return; }
     const ui_pref_def *d = ui_pref_info(r->pref);
     char id[32];
-    yc_snprintf(id, sizeof id, "set-%s", d->key);
+    yb_snprintf(id, sizeof id, "set-%s", d->key);
     int v = ui_pref(r->pref);
     kit_setting_begin_ex(ui, id, yc_tr(r->label), &(kit_setting_opts){ .description = r->desc >= 0 ? yc_tr(r->desc) : NULL, .reset = ui_pref_changed(r->pref) });
     switch (r->control) {
@@ -603,9 +603,9 @@ static void text_row(cui_ctx *ui, const row_def *r) {
     static char buf[PREF_TEXTS][1024];
     static bool editing[PREF_TEXTS];
     int k = r->pref;
-    if (!editing[k]) yc_snprintf(buf[k], sizeof buf[k], "%s", ui_pref_text(k));
+    if (!editing[k]) yb_snprintf(buf[k], sizeof buf[k], "%s", ui_pref_text(k));
     char id[32];
-    yc_snprintf(id, sizeof id, "set-text-%d", k);
+    yb_snprintf(id, sizeof id, "set-text-%d", k);
     kit_setting_begin_ex(ui, id, yc_tr(r->label), &(kit_setting_opts){ .description = r->desc >= 0 ? yc_tr(r->desc) : NULL, .reset = ui_pref_text(k)[0] != 0 });
     cui_column(ui, .width = CUI_PX(260)) {
         int f = kit_input(ui, "text", buf[k], sizeof buf[k], .framed = true,
@@ -635,9 +635,9 @@ static void shell_row(cui_ctx *ui, const row_def *r) {
     size_t dl = strcspn(list, "\n");
     if (dl < sizeof def) { memcpy(def, list, dl); def[dl] = 0; }
     char label[600];
-    if (cur[0]) yc_snprintf(label, sizeof label, "%s", cur);
+    if (cur[0]) yb_snprintf(label, sizeof label, "%s", cur);
     else if (def[0]) TRF(label, sizeof label, settings_term_shell_default, TS("name", base_name(def)));
-    else yc_snprintf(label, sizeof label, "%s", TR(settings_term_shell_default_plain));
+    else yb_snprintf(label, sizeof label, "%s", TR(settings_term_shell_default_plain));
     kit_setting_begin_ex(ui, "set-term-shell", yc_tr(r->label), &(kit_setting_opts){ .description = yc_tr(r->desc), .reset = cur[0] != 0 });
     cui_box(ui, .width = CUI_PX(FONT_FIELD_W)) {
         kit_select_field(ui, "shell", label) {
@@ -686,7 +686,7 @@ static void tr_options_clear(tr_options *o) {
 static const tr_options *tr_choices(int which, const char *path, const char *category) {
     tr_options *o = &tr_opt[which];
     const ui_res *r = ui_res_use((yc_rkey){ RK_AGENTOPTS, 0, 0, path }, YC_PRIO_VISIBLE);
-    if (strcmp(o->path, path)) { tr_options_clear(o); yc_snprintf(o->path, sizeof o->path, "%s", path); o->ver = 0; }
+    if (strcmp(o->path, path)) { tr_options_clear(o); yb_snprintf(o->path, sizeof o->path, "%s", path); o->ver = 0; }
     if (!r || r->state != RS_READY || !r->blob || r->ver == o->ver) return o;
     o->ver = r->ver;
     tr_options_clear(o);
@@ -699,8 +699,8 @@ static const tr_options *tr_choices(int which, const char *path, const char *cat
         yyjson_arr_foreach(yyjson_obj_get(opt, "options"), j, m, x) {
             const char *v = yyjson_get_str(yyjson_obj_get(x, "value")), *nm = yyjson_get_str(yyjson_obj_get(x, "name"));
             if (!v || o->n == TR_CHOICES) continue;
-            o->value[o->n] = yc_strdup(v);
-            o->name[o->n] = yc_strdup(nm ? nm : v);
+            o->value[o->n] = yb_strdup(v);
+            o->name[o->n] = yb_strdup(nm ? nm : v);
             o->n++;
         }
         break;
@@ -722,25 +722,25 @@ static void url_host(const char *url, char *out, size_t cap) {
     const char *h = url ? strstr(url, "://") : NULL;
     h = h ? h + 3 : url ? url : "";
     size_t n = *h == '[' ? strcspn(h, "]") + (strchr(h, ']') ? 1 : 0) : strcspn(h, "/:?#");   /* ("[::1]": the brackets with it) */
-    yc_snprintf(out, cap, "%.*s", (int)(n < cap ? n : cap - 1), h);
+    yb_snprintf(out, cap, "%.*s", (int)(n < cap ? n : cap - 1), h);
 }
 
 /* a direct one's models (its own list) as the model row's choices */
 static const tr_options *tr_direct_models(const ui_agent *a) {
     tr_options *o = &tr_opt[0];
     char path[256];
-    yc_snprintf(path, sizeof path, "api:%s|%d", a->id, a->nmodels);
+    yb_snprintf(path, sizeof path, "api:%s|%d", a->id, a->nmodels);
     if (!strcmp(o->path, path)) return o;
     tr_options_clear(o);
-    yc_snprintf(o->path, sizeof o->path, "%s", path);
+    yb_snprintf(o->path, sizeof o->path, "%s", path);
     yyjson_doc *d = a->models ? yyjson_read(a->models, strlen(a->models), 0) : NULL;
     size_t i, n;
     yyjson_val *x;
     yyjson_arr_foreach(yyjson_doc_get_root(d), i, n, x) {
         const char *v = yyjson_get_str(yyjson_obj_get(x, "value")), *nm = yyjson_get_str(yyjson_obj_get(x, "name"));
         if (!v || o->n == TR_CHOICES) continue;
-        o->value[o->n] = yc_strdup(v);
-        o->name[o->n] = yc_strdup(nm ? nm : v);
+        o->value[o->n] = yb_strdup(v);
+        o->name[o->n] = yb_strdup(nm ? nm : v);
         o->n++;
     }
     yyjson_doc_free(d);
@@ -750,12 +750,12 @@ static const tr_options *tr_direct_models(const ui_agent *a) {
 /* one direct choice in the agent menu: its name, its host at the right, greyed out when refused or unavailable */
 static void tr_direct_item(cui_ctx *ui, const ui_agent *x, const char *cur, int key) {
     char spec[160], host[96], right[200];
-    yc_snprintf(spec, sizeof spec, "api:%s", x->id);
+    yb_snprintf(spec, sizeof spec, "api:%s", x->id);
     url_host(x->url, host, sizeof host);
     bool refused = x->direct == YC_DIRECT_REFUSED + 1, testing = x->direct == YC_DIRECT_TESTING + 1;
     if (refused) TRF(right, sizeof right, settings_tr_direct_refused, TS("host", host));
     else if (testing) TRF(right, sizeof right, settings_tr_direct_testing, TS("host", host));
-    else yc_snprintf(right, sizeof right, "%s", host);
+    else yb_snprintf(right, sizeof right, "%s", host);
     cui_push_id_int(ui, key);
     if (kit_menu_item(ui, x->name ? x->name : x->id, .checked = !strcmp(spec, cur), .disabled = !x->available || refused, .brand = x->brand ? x->brand : x->id,
                       .shortcut = right) && strcmp(spec, cur)) {
@@ -779,14 +779,14 @@ static void tr_row(cui_ctx *ui, const row_def *r) {
     int k = r->pref;
     const char *cur = ui_pref_text(k), *agent = ui_pref_text(PREF_TEXT_TR_AGENT);
     char id[32], label[300];
-    yc_snprintf(id, sizeof id, "set-tr-%d", k);
+    yb_snprintf(id, sizeof id, "set-tr-%d", k);
     kit_setting_begin_ex(ui, id, yc_tr(r->label), &(kit_setting_opts){ .description = r->desc >= 0 ? yc_tr(r->desc) : NULL, .reset = cur[0] != 0 });
     cui_box(ui, .width = CUI_PX(FONT_FIELD_W)) {
         if (k == PREF_TEXT_TR_AGENT) {
             const ui_agent *dx = tr_direct(cur);
             const ui_agent *a = dx ? dx : cur[0] ? model_agent(cur) : NULL;
             if (dx) TRF(label, sizeof label, settings_tr_direct_name, TS("name", dx->name ? dx->name : dx->id));
-            else yc_snprintf(label, sizeof label, "%s", cur[0] ? (a && a->name ? a->name : cur) : TR(settings_tr_auto_agent));
+            else yb_snprintf(label, sizeof label, "%s", cur[0] ? (a && a->name ? a->name : cur) : TR(settings_tr_auto_agent));
             kit_select_field(ui, "tr-agent", label) {
                 if (kit_menu_item(ui, TR(settings_tr_auto_agent), .checked = !cur[0])) {
                     ui_pref_set_text(PREF_TEXT_TR_AGENT, NULL); ui_pref_set_text(PREF_TEXT_TR_MODEL, NULL); ui_pref_set_text(PREF_TEXT_TR_EFFORT, NULL);
@@ -819,13 +819,13 @@ static void tr_row(cui_ctx *ui, const row_def *r) {
             else if (agent[0]) {   /* the agent's models; a model's levels (its own, once one is chosen) */
                 char path[256];
                 const char *m = ui_pref_text(PREF_TEXT_TR_MODEL);
-                yc_snprintf(path, sizeof path, "%s%s%s", agent, !model && m[0] ? "\t" : "", !model && m[0] ? m : "");
+                yb_snprintf(path, sizeof path, "%s%s%s", agent, !model && m[0] ? "\t" : "", !model && m[0] ? m : "");
                 o = tr_choices(model ? 0 : 1, path, model ? "model" : "thought_level");
             }
             const char *shown = NULL;
             for (int i = 0; o && cur[0] && i < o->n; i++) if (!strcmp(o->value[i], cur)) shown = o->name[i];
             const char *dflt = model ? TR(settings_tr_cheapest) : TR(settings_tr_lowest);
-            yc_snprintf(label, sizeof label, "%s", cur[0] ? (shown ? shown : cur) : dflt);
+            yb_snprintf(label, sizeof label, "%s", cur[0] ? (shown ? shown : cur) : dflt);
             kit_select_field(ui, model ? "tr-model" : "tr-effort", label) {
                 if (kit_menu_item(ui, dflt, .checked = !cur[0])) ui_pref_set_text(k, NULL);
                 if (!agent[0]) kit_menu_item(ui, TR(settings_tr_pick_agent), .disabled = true);
@@ -843,7 +843,7 @@ static void tr_row(cui_ctx *ui, const row_def *r) {
             const char *want = cur[0] ? cur : send ? "en-US" : NULL;   /* (the core's default "en": the same) */
             const char *shown = NULL;
             for (size_t i = 0; i < sizeof TR_LANGS / sizeof TR_LANGS[0]; i++) if (want && !strcmp(TR_LANGS[i].tag, want)) shown = TR_LANGS[i].name;
-            if (want) yc_snprintf(label, sizeof label, "%s", shown ? shown : want);
+            if (want) yb_snprintf(label, sizeof label, "%s", shown ? shown : want);
             else TRF(label, sizeof label, settings_tr_lang_ui, TS("name", yc_tr_native_name(yc_tr_locale())));
             kit_select_field(ui, send ? "tr-send-lang" : "tr-lang", label) {
                 if (!send) {
@@ -899,8 +899,8 @@ static bool login_command(const ui_agent *a, char *out, size_t cap) {
     const ui_agent *b = a->base ? model_agent(a->base) : NULL;
     const char *driver = b && b->detail ? b->detail : "";
     if (!a->home) return false;
-    if (!strncmp(driver, "claude", 6)) yc_snprintf(out, cap, "CLAUDE_CONFIG_DIR=%s claude", a->home);
-    else if (!strncmp(driver, "codex", 5)) yc_snprintf(out, cap, "CODEX_HOME=%s codex login", a->home);
+    if (!strncmp(driver, "claude", 6)) yb_snprintf(out, cap, "CLAUDE_CONFIG_DIR=%s claude", a->home);
+    else if (!strncmp(driver, "codex", 5)) yb_snprintf(out, cap, "CODEX_HOME=%s codex login", a->home);
     else return false;
     return true;
 }
@@ -917,9 +917,9 @@ static const char *const HOW[2][3] = { { "claudeai", "console", "sso" }, { "chat
 /* self test: an account added as the dialog adds it, of any base (a mock's), logged in once listed */
 void ui_account_test_add(cui_ctx *ui, const char *base, const char *name, const char *folder, const char *how) {
     ui_agent_account_add(base, name, folder);
-    yc_snprintf(PENDING.name, sizeof PENDING.name, "%s", name);
-    yc_snprintf(PENDING.base, sizeof PENDING.base, "%s", base);
-    yc_snprintf(PENDING.how, sizeof PENDING.how, "%s", how);
+    yb_snprintf(PENDING.name, sizeof PENDING.name, "%s", name);
+    yb_snprintf(PENDING.base, sizeof PENDING.base, "%s", base);
+    yb_snprintf(PENDING.how, sizeof PENDING.how, "%s", how);
     PENDING.key[0] = 0;
     PENDING.until = cui_time(ui) + 15;
 }
@@ -938,7 +938,7 @@ void ui_account_pending_login(double now) {
 }
 
 static void account_folder_default(void) {   /* ~/.claude-<name>: lower case, a dash for a space */
-    yc_snprintf(ACC.folder, sizeof ACC.folder, ACC.cli ? "~/.codex-%s" : "~/.claude-%s", ACC.name[0] ? ACC.name : "2");
+    yb_snprintf(ACC.folder, sizeof ACC.folder, ACC.cli ? "~/.codex-%s" : "~/.claude-%s", ACC.name[0] ? ACC.name : "2");
     for (char *c = ACC.folder; *c; c++) *c = *c == ' ' ? '-' : (char)tolower((unsigned char)*c);
 }
 
@@ -948,7 +948,7 @@ static void copy_button(cui_ctx *ui, const char *text) {   /* a command to copy 
 
 void ui_settings_test_account(bool open) {   /* self test: the dialog as "Add Account…" opens it */
     ACC.open = open;
-    yc_snprintf(ACC.name, sizeof ACC.name, "Work");
+    yb_snprintf(ACC.name, sizeof ACC.name, "Work");
     account_folder_default();
 }
 
@@ -961,7 +961,7 @@ static void account_dialog(cui_ctx *ui) {
         cui_column(ui, .width = CUI_FILL, .gap = 4) {   /* each label with its field */
             kit_text(ui, TR(settings_account_name), .small = true, .tone = KIT_TONE_DIM);
             char was[64];
-            yc_snprintf(was, sizeof was, "%s", ACC.name);
+            yb_snprintf(was, sizeof was, "%s", ACC.name);
             f = kit_input(ui, "account-name", ACC.name, sizeof ACC.name, .framed = true, .autofocus = true);
             if (strcmp(was, ACC.name)) account_folder_default();   /* the folder follows the name until it is typed in */
         }
@@ -984,10 +984,10 @@ static void account_dialog(cui_ctx *ui) {
             bool ok = ACC.name[0] && ACC.folder[0] && (!by_key || ACC.key[0]);
             if ((kit_button(ui, "account-add", TR(settings_account_add), KIT_BUTTON_PRIMARY, ok) || ((f | g) & CUI_SUBMITTED)) && ok) {
                 ui_agent_account_add(ACC_CLI[ACC.cli], ACC.name, ACC.folder);
-                yc_snprintf(PENDING.name, sizeof PENDING.name, "%s", ACC.name);   /* logged in when the catalog has it */
-                yc_snprintf(PENDING.base, sizeof PENDING.base, "%s", ACC_CLI[ACC.cli]);
-                yc_snprintf(PENDING.how, sizeof PENDING.how, "%s", HOW[ACC.cli][ACC.how]);
-                yc_snprintf(PENDING.key, sizeof PENDING.key, "%s", by_key ? ACC.key : "");
+                yb_snprintf(PENDING.name, sizeof PENDING.name, "%s", ACC.name);   /* logged in when the catalog has it */
+                yb_snprintf(PENDING.base, sizeof PENDING.base, "%s", ACC_CLI[ACC.cli]);
+                yb_snprintf(PENDING.how, sizeof PENDING.how, "%s", HOW[ACC.cli][ACC.how]);
+                yb_snprintf(PENDING.key, sizeof PENDING.key, "%s", by_key ? ACC.key : "");
                 PENDING.until = cui_time(ui) + 15;
                 ACC.open = false;
             }
@@ -1039,11 +1039,11 @@ static void agent_edit(const ui_agent *a) {   /* NULL: a new one (ACP until anot
     if (!a) return;
     AG.builtin = a->builtin;
     AG.proto = proto_of(a->driver);
-    yc_snprintf(AG.id, sizeof AG.id, "%s", a->id);
-    yc_snprintf(AG.name, sizeof AG.name, "%s", a->name);
-    yc_snprintf(AG.command, sizeof AG.command, "%s", a->cmd ? a->cmd : "");
-    yc_snprintf(AG.args, sizeof AG.args, "%s", a->args_text ? a->args_text : "");
-    yc_snprintf(AG.env, sizeof AG.env, "%s", a->env_text ? a->env_text : "");
+    yb_snprintf(AG.id, sizeof AG.id, "%s", a->id);
+    yb_snprintf(AG.name, sizeof AG.name, "%s", a->name);
+    yb_snprintf(AG.command, sizeof AG.command, "%s", a->cmd ? a->cmd : "");
+    yb_snprintf(AG.args, sizeof AG.args, "%s", a->args_text ? a->args_text : "");
+    yb_snprintf(AG.env, sizeof AG.env, "%s", a->env_text ? a->env_text : "");
 }
 
 /* the dialog's fields (or a row's: its switch flipped) to agents.json: arguments split at spaces ("…" keeps one),
@@ -1079,8 +1079,8 @@ static void agent_send(const char *id, bool builtin, bool enabled, const char *n
         const char *eq = memchr(c, '=', n);
         if (eq && eq > c) {
             char key[128], val[1024];
-            yc_snprintf(key, sizeof key, "%.*s", (int)(eq - c), c);
-            yc_snprintf(val, sizeof val, "%.*s", (int)(n - (size_t)(eq - c) - 1), eq + 1);
+            yb_snprintf(key, sizeof key, "%.*s", (int)(eq - c), c);
+            yb_snprintf(val, sizeof val, "%.*s", (int)(n - (size_t)(eq - c) - 1), eq + 1);
             char *k = key;
             while (*k == ' ') k++;
             for (char *e = k + strlen(k); e > k && e[-1] == ' '; ) *--e = 0;
@@ -1098,7 +1098,7 @@ static void agent_send(const char *id, bool builtin, bool enabled, const char *n
 }
 
 /* the agent's program chosen (ui_pick) into the field */
-static void agent_command_picked(const char *path, int64_t a, int64_t b) { (void)a; (void)b; yc_snprintf(AG.command, sizeof AG.command, "%s", path); }
+static void agent_command_picked(const char *path, int64_t a, int64_t b) { (void)a; (void)b; yb_snprintf(AG.command, sizeof AG.command, "%s", path); }
 
 static void agent_dialog(cui_ctx *ui) {
     if (!AG.open) return;
@@ -1115,7 +1115,7 @@ static void agent_dialog(cui_ctx *ui) {
                 const char *protos[] = { TR(settings_agent_proto_acp), TR(settings_agent_proto_claude), TR(settings_agent_proto_codex) };
                 int was = AG.proto;
                 if (kit_segmented(ui, "agent-proto", protos, 3, &AG.proto) && AG.proto != was && !strcmp(AG.args, PROTO_ARGS[was]))
-                    yc_snprintf(AG.args, sizeof AG.args, "%s", PROTO_ARGS[AG.proto]);   /* the arguments it needs, unless changed */
+                    yb_snprintf(AG.args, sizeof AG.args, "%s", PROTO_ARGS[AG.proto]);   /* the arguments it needs, unless changed */
             }
             cui_column(ui, .width = CUI_FILL, .gap = 4) {
                 kit_text(ui, TR(settings_agent_command), .small = true, .tone = KIT_TONE_DIM);
@@ -1171,7 +1171,7 @@ void ui_agent_test_switch(const char *id) {
 static void agent_row(cui_ctx *ui, int i) {
     const ui_agent *a = &M.agents[i];
     char desc[400];
-    yc_snprintf(desc, sizeof desc, "%s", a->detail ? a->detail : "");
+    yb_snprintf(desc, sizeof desc, "%s", a->detail ? a->detail : "");
     cui_push_id_int(ui, i);
     kit_setting_begin_ex(ui, "agent", a->name, &(kit_setting_opts){ .description = desc });
     char login[400];
@@ -1275,9 +1275,9 @@ static void keys_page(cui_ctx *ui, const char *q) {
     static const struct { int name, desc; } MOUSE_ROWS[] = { { TR_settings_mouse_sideways, TR_settings_mouse_sideways_desc } };
     char wheel[64];
 #ifdef __APPLE__
-    yc_snprintf(wheel, sizeof wheel, "\xe2\x87\xa7 %s", TR(settings_mouse_wheel));   /* (as a binding reads here: ⇧ first) */
+    yb_snprintf(wheel, sizeof wheel, "\xe2\x87\xa7 %s", TR(settings_mouse_wheel));   /* (as a binding reads here: ⇧ first) */
 #else
-    yc_snprintf(wheel, sizeof wheel, "Shift+%s", TR(settings_mouse_wheel));
+    yb_snprintf(wheel, sizeof wheel, "Shift+%s", TR(settings_mouse_wheel));
 #endif
     any = false;
     for (int i = 0; i < (int)(sizeof MOUSE_ROWS / sizeof MOUSE_ROWS[0]); i++) {
@@ -1346,8 +1346,8 @@ static bool row_matches(int i, const char *q) {
 /* "Agents › Usage": the entry's name, and the tab's or the page's when it is another */
 static void page_path(int page, char *out, size_t cap) {
     int n = nav_of(page), title = NAV[n].tabs ? tab_title(page) : page_title(page);
-    if (title == NAV[n].title) yc_snprintf(out, cap, "%s", yc_tr(title));
-    else yc_snprintf(out, cap, "%s \xe2\x80\xba %s", yc_tr(NAV[n].title), yc_tr(title));
+    if (title == NAV[n].title) yb_snprintf(out, cap, "%s", yc_tr(title));
+    else yb_snprintf(out, cap, "%s \xe2\x80\xba %s", yc_tr(NAV[n].title), yc_tr(title));
 }
 
 /* the pages and tabs whose name has the query, each with a link to it (most of what is on them is not rows of the

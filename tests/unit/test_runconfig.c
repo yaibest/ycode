@@ -17,14 +17,14 @@
 #include <sys/stat.h>
 
 static void put(const char *dir, const char *name, const char *text) {
-    char *p = yc_printf("%s/%s", dir, name);
+    char *p = yb_printf("%s/%s", dir, name);
     FILE *f = fopen(p, "wb");
     if (f) { fputs(text, f); fclose(f); }
     free(p);
 }
 
 static void gone(const char *dir, const char *name) {
-    char *p = yc_printf("%s/%s", dir, name);
+    char *p = yb_printf("%s/%s", dir, name);
     remove(p);
     free(p);
 }
@@ -49,8 +49,8 @@ void test_runconfig(void) {
     free(problems);
 
     /* the file wins: args quoted for the shell, cwd and env kept; bad entries reported */
-    char *ydir = yc_printf("%s/.ycode", dir);
-    yc_fs_mkdirs(ydir, YC_FS_SHARED, NULL);
+    char *ydir = yb_printf("%s/.ycode", dir);
+    yb_fs_mkdirs(ydir, YB_FS_SHARED, NULL);
     put(dir, ".ycode/run.json",
         "{\n  // comments allowed\n  \"configurations\": [\n"
         "    { \"name\": \"serve\", \"command\": \"python3 -m http.server\", \"args\": [\"8000\", \"it's\"], \"cwd\": \"web\", \"env\": { \"A\": \"1\", \"B\": \"two\" } },\n"

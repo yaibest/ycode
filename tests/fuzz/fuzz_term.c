@@ -13,8 +13,8 @@ static void ghostty_buf_free(void *u, uint8_t *p, size_t len) { ghostty_free((co
 
 static bool decode_png(void *user, const GhosttyAllocator *allocator, const uint8_t *data, size_t len, GhosttySysImage *out) {
     (void)user;
-    yc_png_alloc a = { ghostty_buf, ghostty_buf_free, (void *)allocator };
-    return yc_decode_png(data, len, &a, &out->width, &out->height, &out->data, &out->data_len);
+    yb_png_alloc a = { ghostty_buf, ghostty_buf_free, (void *)allocator };
+    return yb_decode_png(data, len, &a, &out->width, &out->height, &out->data, &out->data_len);
 }
 
 static void on_write_pty(GhosttyTerminal t, void *user, const uint8_t *data, size_t len) { (void)t; (void)user; (void)data; (void)len; }
@@ -24,14 +24,14 @@ static void on_title(GhosttyTerminal t, void *user) {
     (void)user;
     GhosttyString str = { 0 };
     char out[121];
-    if (ghostty_terminal_get(t, GHOSTTY_TERMINAL_DATA_TITLE, &str) == GHOSTTY_SUCCESS) yc_clean_line(out, sizeof out, (const char *)str.ptr, str.len, 120);
+    if (ghostty_terminal_get(t, GHOSTTY_TERMINAL_DATA_TITLE, &str) == GHOSTTY_SUCCESS) yb_clean_line(out, sizeof out, (const char *)str.ptr, str.len, 120);
 }
 
 static void on_note(GhosttyTerminal t, void *user, const GhosttyTerminalDesktopNotification *n) {
     (void)t; (void)user;
     char a[201], b[1001];
-    yc_clean_line(a, sizeof a, (const char *)n->title.ptr, n->title.len, 200);
-    yc_clean_line(b, sizeof b, (const char *)n->body.ptr, n->body.len, 1000);
+    yb_clean_line(a, sizeof a, (const char *)n->title.ptr, n->title.len, 200);
+    yb_clean_line(b, sizeof b, (const char *)n->body.ptr, n->body.len, 1000);
 }
 
 static void on_bell(GhosttyTerminal t, void *user) { (void)t; (void)user; }

@@ -35,17 +35,17 @@ enum { I_CHAR, I_CLASS, I_ANY, I_SPLIT, I_JMP, I_SAVE, I_BOL, I_EOL, I_WORDB, I_
 
 typedef struct { uint8_t op, c; int x, y; } rx_inst;   /* I_SPLIT: x first; I_CLASS: x the set; I_SAVE: x the slot */
 
-struct yc_rx {
+struct yb_rx {
     rx_inst *prog;
     int n, cap;
     rx_set *sets;
     int nsets, capsets;
     int groups;                  /* the whole match included */
-    char names[YC_RX_GROUPS][32];
+    char names[YB_RX_GROUPS][32];
 };
 
 typedef struct {
-    yc_rx *rx;
+    yb_rx *rx;
     const char *p, *end;
     bool fold, bad;
     int depth;
@@ -72,7 +72,7 @@ static void add_kid(rx_node *n, rx_node *k) {
     n->kids[n->nkids++] = k;
 }
 
-static int new_set(yc_rx *rx) {
+static int new_set(yb_rx *rx) {
     if (rx->nsets == rx->capsets) { rx->capsets = rx->capsets ? rx->capsets * 2 : 8; rx->sets = realloc(rx->sets, sizeof *rx->sets * (size_t)rx->capsets); }
     memset(&rx->sets[rx->nsets], 0, sizeof *rx->sets);
     return rx->nsets++;
@@ -191,7 +191,7 @@ static rx_node *parse_atom(rx_parse *P) {
             P->p += 3;
             const char *name = P->p;
             while (more(P) && *P->p != '>') P->p++;
-            if (!more(P) || P->rx->groups >= YC_RX_GROUPS) { P->bad = true; return NULL; }
+            if (!more(P) || P->rx->groups >= YB_RX_GROUPS) { P->bad = true; return NULL; }
             size_t len = (size_t)(P->p - name);
             if (len >= sizeof P->rx->names[0]) len = sizeof P->rx->names[0] - 1;
             memcpy(P->rx->names[P->rx->groups], name, len);
@@ -200,7 +200,7 @@ static rx_node *parse_atom(rx_parse *P) {
             g->group = P->rx->groups++;
         } else if (more(P) && *P->p == '?') { P->bad = true; return NULL; }   /* (?=, (?!, ...: not supported */
         else {
-            if (P->rx->groups >= YC_RX_GROUPS) { P->bad = true; return NULL; }
+            if (P->rx->groups >= YB_RX_GROUPS) { P->bad = true; return NULL; }
             g->group = P->rx->groups++;
         }
         if (++P->depth > RX_MAX_DEPTH) { P->bad = true; return NULL; }
@@ -300,14 +300,14 @@ static rx_node *parse_alt(rx_parse *P) {
 
 /* ---- the program ---- */
 
-static int emit(yc_rx *rx, int op, int c, int x, int y) {
+static int emit(yb_rx *rx, int op, int c, int x, int y) {
     if (rx->n >= RX_MAX_PROG) return -1;
     if (rx->n == rx->cap) { rx->cap = rx->cap ? rx->cap * 2 : 64; rx->prog = realloc(rx->prog, sizeof *rx->prog * (size_t)rx->cap); }
     rx->prog[rx->n] = (rx_inst){ (uint8_t)op, (uint8_t)c, x, y };
     return rx->n++;
 }
 
-static bool compile(yc_rx *rx, const rx_node *n) {
+static bool compile(yb_rx *rx, const rx_node *n) {
     switch (n->kind) {
     case N_EMPTY: return true;
     case N_CHAR: return emit(rx, I_CHAR, n->c, 0, 0) >= 0;
@@ -372,11 +372,11 @@ static bool compile(yc_rx *rx, const rx_node *n) {
     return false;
 }
 
-yc_rx *yc_rx_new(const char *pattern) {
+yb_rx *yb_rx_new(const char *pattern) {
     if (!pattern) return NULL;
     size_t len = strlen(pattern);
     if (len > RX_MAX_PATTERN) return NULL;
-    yc_rx *rx = calloc(1, sizeof *rx);
+    yb_rx *rx = calloc(1, sizeof *rx);
     rx->groups = 1;
     rx_parse P = { rx, pattern, pattern + len, false, false, 0, NULL, 0, 0 };
     if (len >= 4 && !strncmp(pattern, "(?i)", 4)) { P.fold = true; P.p += 4; }
@@ -385,20 +385,20 @@ yc_rx *yc_rx_new(const char *pattern) {
     bool ok = !P.bad && emit(rx, I_SAVE, 0, 0, 0) >= 0 && compile(rx, root) && emit(rx, I_SAVE, 0, 1, 0) >= 0 && emit(rx, I_MATCH, 0, 0, 0) >= 0;
     for (int i = 0; i < P.nall; i++) { free(P.all[i]->kids); free(P.all[i]); }
     free(P.all);
-    if (!ok) { yc_rx_free(rx); return NULL; }
+    if (!ok) { yb_rx_free(rx); return NULL; }
     return rx;
 }
 
-void yc_rx_free(yc_rx *rx) {
+void yb_rx_free(yb_rx *rx) {
     if (!rx) return;
     free(rx->prog);
     free(rx->sets);
     free(rx);
 }
 
-int yc_rx_groups(const yc_rx *rx) { return rx ? rx->groups : 0; }
+int yb_rx_groups(const yb_rx *rx) { return rx ? rx->groups : 0; }
 
-int yc_rx_group(const yc_rx *rx, const char *name) {
+int yb_rx_group(const yb_rx *rx, const char *name) {
     if (!rx || !name) return -1;
     for (int g = 1; g < rx->groups; g++) if (!strcmp(rx->names[g], name)) return g;
     return -1;
@@ -413,7 +413,7 @@ typedef struct {
 } rx_list;
 
 typedef struct {
-    const yc_rx *rx;
+    const yb_rx *rx;
     const unsigned char *s;
     size_t n;
     int nslots;
@@ -474,7 +474,7 @@ static void add(rx_vm *v, rx_list *l, int pc0, const long *caps0, size_t at) {
     }
 }
 
-bool yc_rx_find(const yc_rx *rx, const char *s, size_t n, size_t from, yc_rx_match *m) {
+bool yb_rx_find(const yb_rx *rx, const char *s, size_t n, size_t from, yb_rx_match *m) {
     if (!rx || from > n) return false;
     int prog = rx->n, ns = 2 * rx->groups;
     rx_vm v = { rx, (const unsigned char *)s, n, ns, calloc((size_t)prog, sizeof(unsigned)), 0, NULL, NULL };
@@ -482,7 +482,7 @@ bool yc_rx_find(const yc_rx *rx, const char *s, size_t n, size_t from, yc_rx_mat
     v.stack_caps = malloc(sizeof(long) * (size_t)(prog + 2) * (size_t)ns);
     rx_list cur = { malloc(sizeof(int) * (size_t)prog), malloc(sizeof(long) * (size_t)prog * (size_t)ns), 0 };
     rx_list next = { malloc(sizeof(int) * (size_t)prog), malloc(sizeof(long) * (size_t)prog * (size_t)ns), 0 };
-    long *start = malloc(sizeof(long) * (size_t)ns), best[2 * YC_RX_GROUPS];
+    long *start = malloc(sizeof(long) * (size_t)ns), best[2 * YB_RX_GROUPS];
     for (int i = 0; i < ns; i++) start[i] = -1;
     bool matched = false;
     v.gen = 1;
@@ -515,7 +515,7 @@ bool yc_rx_find(const yc_rx *rx, const char *s, size_t n, size_t from, yc_rx_mat
         }
     }
     if (matched && m) {
-        for (int g = 0; g < YC_RX_GROUPS; g++) {
+        for (int g = 0; g < YB_RX_GROUPS; g++) {
             m->start[g] = g < rx->groups ? best[2 * g] : -1;
             m->end[g] = g < rx->groups ? best[2 * g + 1] : -1;
             if (m->start[g] < 0 || m->end[g] < 0) m->start[g] = m->end[g] = -1;

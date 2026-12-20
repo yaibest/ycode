@@ -12,24 +12,24 @@
  * Bytes, not characters: \w also takes every byte from 0x80 (so UTF-8 names
  * are words). Matching is leftmost-first like Perl and Rust (greedy and lazy
  * as written), in time linear in the subject: a Pike VM, all threads at once. */
-#ifndef YC_RX_H
-#define YC_RX_H
+#ifndef YB_RX_H
+#define YB_RX_H
 
 #include <stdbool.h>
 #include <stddef.h>
 
-#define YC_RX_GROUPS 48                  /* groups counted from 1; 0 is the whole match */
+#define YB_RX_GROUPS 48                  /* groups counted from 1; 0 is the whole match */
 
-typedef struct yc_rx yc_rx;
+typedef struct yb_rx yb_rx;
 
-typedef struct { long start[YC_RX_GROUPS], end[YC_RX_GROUPS]; } yc_rx_match;   /* -1 when a group took no part */
+typedef struct { long start[YB_RX_GROUPS], end[YB_RX_GROUPS]; } yb_rx_match;   /* -1 when a group took no part */
 
-yc_rx *yc_rx_new(const char *pattern);   /* NULL when it does not parse, or is too large */
-void yc_rx_free(yc_rx *rx);
-int yc_rx_groups(const yc_rx *rx);       /* groups in the pattern, the whole match included */
-int yc_rx_group(const yc_rx *rx, const char *name);   /* the number of (?P<name>...), -1 none */
+yb_rx *yb_rx_new(const char *pattern);   /* NULL when it does not parse, or is too large */
+void yb_rx_free(yb_rx *rx);
+int yb_rx_groups(const yb_rx *rx);       /* groups in the pattern, the whole match included */
+int yb_rx_group(const yb_rx *rx, const char *name);   /* the number of (?P<name>...), -1 none */
 
 /* the leftmost match in s[from, n), the subject being s[0, n) (^ and \b see what is before from) */
-bool yc_rx_find(const yc_rx *rx, const char *s, size_t n, size_t from, yc_rx_match *m);
+bool yb_rx_find(const yb_rx *rx, const char *s, size_t n, size_t from, yb_rx_match *m);
 
 #endif

@@ -19,19 +19,19 @@
 #define TERM_GRACE 0.5   /* seconds between SIGTERM and SIGKILL */
 
 /* why to stop now, 0 when not */
-static int stop_reason(const yc_run_limits *l, double started) {
-    if (yc_cancel_is_set(l->cancel)) return YC_RUN_CANCELLED;
-    if (yc_now() - started >= l->seconds) return YC_RUN_TIMEOUT;
+static int stop_reason(const yb_run_limits *l, double started) {
+    if (yb_cancel_is_set(l->cancel)) return YB_RUN_CANCELLED;
+    if (yb_now() - started >= l->seconds) return YB_RUN_TIMEOUT;
     return 0;
 }
 
 /* the whole group: SIGTERM, a moment, then SIGKILL; reaps pid */
 static void stop_group(pid_t pid) {
     kill(-pid, SIGTERM);
-    double t0 = yc_now();
+    double t0 = yb_now();
     int st;
     while (waitpid(pid, &st, WNOHANG) == 0) {
-        if (yc_now() - t0 >= TERM_GRACE) { kill(-pid, SIGKILL); while (waitpid(pid, &st, 0) < 0 && errno == EINTR) {} break; }
+        if (yb_now() - t0 >= TERM_GRACE) { kill(-pid, SIGKILL); while (waitpid(pid, &st, 0) < 0 && errno == EINTR) {} break; }
         usleep(10000);
     }
     kill(-pid, SIGKILL);   /* what it started and left running */
@@ -96,26 +96,26 @@ static int run(const char *cwd, char **argv, char **extra_env, char **out, size_
                bool *cut) {   /* cut: over max_out, the first max_out bytes kept and *cut set (else none) */
     if (out) *out = NULL;
     if (out_len) *out_len = 0;
-    yc_run_limits lim = yc_run_limits_now();
-    if (yc_cancel_is_set(lim.cancel)) return YC_RUN_CANCELLED;
-    char *exe = yc_env_which(argv[0]);
-    if (!exe) return YC_RUN_FAILED;
+    yb_run_limits lim = yb_run_limits_now();
+    if (yb_cancel_is_set(lim.cancel)) return YB_RUN_CANCELLED;
+    char *exe = yb_env_which(argv[0]);
+    if (!exe) return YB_RUN_FAILED;
     /* environment: what this command adds, then the captured login environment */
-    char **extra = yc_run_env_extra(argv, extra_env);
-    char **base = yc_env_list();
+    char **extra = yb_run_env_extra(argv, extra_env);
+    char **base = yb_env_list();
     int nb = 0, ne = 0;
     while (base && base[nb]) nb++;
     while (extra[ne]) ne++;
     char **env = calloc((size_t)(nb + ne + 1), sizeof(char *));
     if (!env) abort();
     for (int i = 0; i < ne; i++) env[i] = extra[i];
-    const char *const *drop = yc_run_env_drop(argv);
+    const char *const *drop = yb_run_env_drop(argv);
     int kept = ne;
-    for (int i = 0; i < nb; i++) if (!drop || !yc_env_dropped(base[i], drop)) env[kept++] = base[i];
+    for (int i = 0; i < nb; i++) if (!drop || !yb_env_dropped(base[i], drop)) env[kept++] = base[i];
     env[kept] = NULL;
 
     int fds[2];
-    if (pipe(fds) != 0) { free(env); free(extra); free(exe); return YC_RUN_FAILED; }
+    if (pipe(fds) != 0) { free(env); free(extra); free(exe); return YB_RUN_FAILED; }
     fcntl(fds[0], F_SETFD, FD_CLOEXEC);
     fcntl(fds[1], F_SETFD, FD_CLOEXEC);   /* not in a command another thread starts meanwhile; its copy as stdout is not close-on-exec */
     pid_t pid;
@@ -124,10 +124,10 @@ static int run(const char *cwd, char **argv, char **extra_env, char **out, size_
     free(env);
     free(extra);
     free(exe);
-    if (rc != 0) { close(fds[0]); return YC_RUN_FAILED; }
-    double started = yc_now();
+    if (rc != 0) { close(fds[0]); return YB_RUN_FAILED; }
+    double started = yb_now();
 
-    yc_buf b = { 0 };
+    yb_buf b = { 0 };
     char chunk[16384];
     bool over = false;
     int stopped = 0;
@@ -139,7 +139,7 @@ static int run(const char *cwd, char **argv, char **extra_env, char **out, size_
             ssize_t n = read(fds[0], chunk, sizeof chunk);
             if (n == 0) break;   /* every writer closed it */
             if (n < 0) { if (errno == EINTR || errno == EAGAIN) continue; break; }
-            if (!over) yc_buf_append(&b, chunk, (size_t)n);
+            if (!over) yb_buf_append(&b, chunk, (size_t)n);
             if (b.len > max_out) over = true;   /* keep draining, so the command is not blocked writing */
         }
         if ((stopped = stop_reason(&lim, started)) != 0) break;
@@ -155,39 +155,39 @@ static int run(const char *cwd, char **argv, char **extra_env, char **out, size_
         }
     }
     if (stopped) stop_group(pid);
-    int status = stopped ? stopped : WIFEXITED(st) ? WEXITSTATUS(st) : YC_RUN_FAILED;
+    int status = stopped ? stopped : WIFEXITED(st) ? WEXITSTATUS(st) : YB_RUN_FAILED;
     if (stopped && merge_err && !over) {
-        char *note = yc_run_stop_note(argv, stopped, lim.seconds);
-        if (note) { yc_buf_puts(&b, note); free(note); }
+        char *note = yb_run_stop_note(argv, stopped, lim.seconds);
+        if (note) { yb_buf_puts(&b, note); free(note); }
     }
     if (cut) *cut = over;
     if (over && cut) { b.len = max_out; over = false; }   /* the head, whole lines or not: the caller trims */
     if (out && !over && out_len) *out_len = b.len;
-    if (out) *out = over ? (yc_buf_free(&b), NULL) : yc_buf_take(&b);
-    else yc_buf_free(&b);
+    if (out) *out = over ? (yb_buf_free(&b), NULL) : yb_buf_take(&b);
+    else yb_buf_free(&b);
     return status;
 }
 
-int yc_run(const char *cwd, char **argv, char **extra_env, char **out, size_t max_out) {
+int yb_run(const char *cwd, char **argv, char **extra_env, char **out, size_t max_out) {
     return run(cwd, argv, extra_env, out, NULL, max_out, false, NULL, NULL);
 }
 
-int yc_run_merged(const char *cwd, char **argv, char **out, size_t max_out) {
+int yb_run_merged(const char *cwd, char **argv, char **out, size_t max_out) {
     return run(cwd, argv, NULL, out, NULL, max_out, true, NULL, NULL);
 }
 
-int yc_run_bytes(const char *cwd, char **argv, char **out, size_t *out_len, size_t max_out) {
+int yb_run_bytes(const char *cwd, char **argv, char **out, size_t *out_len, size_t max_out) {
     return run(cwd, argv, NULL, out, out_len, max_out, false, NULL, NULL);
 }
 
-int yc_run_bytes_head(const char *cwd, char **argv, char **out, size_t *out_len, size_t max_out, bool *cut) {
+int yb_run_bytes_head(const char *cwd, char **argv, char **out, size_t *out_len, size_t max_out, bool *cut) {
     return run(cwd, argv, NULL, out, out_len, max_out, false, NULL, cut);
 }
 
-int yc_run_stdin(const char *cwd, char **argv, const char *in_path, char **out, size_t max_out) {
+int yb_run_stdin(const char *cwd, char **argv, const char *in_path, char **out, size_t max_out) {
     return run(cwd, argv, NULL, out, NULL, max_out, false, in_path, NULL);
 }
 
-int yc_run_stdin_bytes(const char *cwd, char **argv, const char *in_path, char **out, size_t *out_len, size_t max_out) {
+int yb_run_stdin_bytes(const char *cwd, char **argv, const char *in_path, char **out, size_t *out_len, size_t max_out) {
     return run(cwd, argv, NULL, out, out_len, max_out, false, in_path, NULL);
 }

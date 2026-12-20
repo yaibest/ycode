@@ -57,7 +57,7 @@ yc_file_kind yc_file_kind_of(const char *name) {
     for (size_t i = 0; i < n; i++) lower[i] = (char)tolower((unsigned char)name[i]);
     lower[n] = 0;
     char stem[256];
-    yc_snprintf(stem, sizeof stem, "%s", lower);
+    yb_snprintf(stem, sizeof stem, "%s", lower);
     char *dot = strchr(stem, '.');
     if (dot) *dot = 0;
     const kind *w = lookup(yc_file_kinds_by_name, yc_file_kinds_by_name_count, lower);
@@ -74,8 +74,8 @@ yc_file_kind yc_file_kind_of(const char *name) {
     const kind *known = by_extension(ext);
     kind lang;
     if (!known) {   /* a language the editor colors: its main extension's mark, or Code */
-        const yc_language *l = ui_syn_detect(name);   /* (Y4: the person's languages too) */
-        if (!yc_syn_is_plain(l)) {
+        const yb_language *l = ui_syn_detect(name);   /* (Y4: the person's languages too) */
+        if (!yb_syn_is_plain(l)) {
             const kind *m = l->extensions && l->extensions[0] ? by_extension(l->extensions[0]) : NULL;
             lang = m ? *m : (kind){ G_CODE, NULL, GREY_C };
             known = &lang;
@@ -436,14 +436,14 @@ void ui_icon_symbol(cui_ctx *ui, float x, float y, int kind, cui_color c) {
     float cx = x + FILE_W / 2, cy = y + 7.5f, s = MARK_SCALE;
 #define L(x0, y0, x1, y1) LINE(cx + (x0) * s, cy + (y0) * s, cx + (x1) * s, cy + (y1) * s)
     switch (kind) {
-    case YC_SYM_FUNCTION: case YC_SYM_METHOD: {   /* a cube: the hexagon and three edges from the middle */
+    case YB_SYM_FUNCTION: case YB_SYM_METHOD: {   /* a cube: the hexagon and three edges from the middle */
         const float w = 3, h = 1.75f;
         kit_stroke m[9] = { L(0, -2 * h, w, -h), L(w, -h, w, h), L(w, h, 0, 2 * h), L(0, 2 * h, -w, h), L(-w, h, -w, -h), L(-w, -h, 0, -2 * h),
                            L(-w, -h, 0, 0), L(0, 0, w, -h), L(0, 0, 0, 2 * h) };
         kit_stroke_draw(ui, m, 9, KIT_STROKE_W, c);
         break;
     }
-    case YC_SYM_TYPE: {   /* a card with a header line */
+    case YB_SYM_TYPE: {   /* a card with a header line */
         kit_stroke m[9];
         float w = 6 * s, h = 6 * s;
         int n = rounded_outline(m, cx - w / 2, cy - h / 2, w, h, 1.5f);
@@ -451,7 +451,7 @@ void ui_icon_symbol(cui_ctx *ui, float x, float y, int kind, cui_color c) {
         kit_stroke_draw(ui, m, n, KIT_STROKE_W, c);
         break;
     }
-    case YC_SYM_MODULE:
+    case YB_SYM_MODULE:
         for (int side = -1; side <= 1; side += 2) {   /* braces */
             float sd = (float)side;
             kit_stroke m[6] = { L(sd * 1, -3.5f, sd * 2, -3), L(sd * 2, -3, sd * 2, -0.75f), L(sd * 2, -0.75f, sd * 3, 0),
@@ -459,13 +459,13 @@ void ui_icon_symbol(cui_ctx *ui, float x, float y, int kind, cui_color c) {
             kit_stroke_draw(ui, m, 6, KIT_STROKE_W, c);
         }
         break;
-    case YC_SYM_VARIABLE: {   /* a circle with a dot */
+    case YB_SYM_VARIABLE: {   /* a circle with a dot */
         kit_stroke ring[1] = { CIRCLE(cx, cy, 3 * s) }, dot[1] = { LINE(cx, cy, cx, cy) };
         kit_stroke_draw(ui, ring, 1, KIT_STROKE_W, c);
         kit_stroke_draw(ui, dot, 1, DOT, c);
         break;
     }
-    case YC_SYM_HEADING: {   /* lines of text, the last short */
+    case YB_SYM_HEADING: {   /* lines of text, the last short */
         kit_stroke m[3] = { L(-3.25f, -2.5f, 3.25f, -2.5f), L(-3.25f, 0, 3.25f, 0), L(-3.25f, 2.5f, 1, 2.5f) };
         kit_stroke_draw(ui, m, 3, KIT_STROKE_W, c);
         break;

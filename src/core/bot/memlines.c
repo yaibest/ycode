@@ -61,14 +61,14 @@ static bool is_date(const char *p, const char *e) {
     return p + 10 == e || is_space(p[10]);
 }
 
-static void put_norm(yc_buf *b, const char *p, size_t n) {   /* spaces folded, ASCII in lower case */
+static void put_norm(yb_buf *b, const char *p, size_t n) {   /* spaces folded, ASCII in lower case */
     bool sp = false;
     for (size_t i = 0; i < n; i++) {
         char c = p[i];
         if (is_space(c)) { sp = b->len > 0; continue; }
-        if (sp) { yc_buf_append(b, " ", 1); sp = false; }
+        if (sp) { yb_buf_append(b, " ", 1); sp = false; }
         char l = lower(c);
-        yc_buf_append(b, &l, 1);
+        yb_buf_append(b, &l, 1);
     }
 }
 
@@ -121,16 +121,16 @@ static bool parse_line(const char *base, const char *s, const char *e, yc_mem_fa
     f->at = (size_t)(s - base);
     f->len = (size_t)(e - s);
     f->prot = yc_mem_owner_kind(f->kind) || (f->kind == YC_MEM_NONE && standing(q, te));
-    yc_buf b = { 0 };
+    yb_buf b = { 0 };
     if (f->kind) {
-        yc_buf_puts(&b, KIND_WORDS[f->kind]);
+        yb_buf_puts(&b, KIND_WORDS[f->kind]);
         b.p[0] = lower(b.p[0]);
-        if (f->scope_len) { yc_buf_puts(&b, "("); put_norm(&b, base + f->scope_at, f->scope_len); yc_buf_puts(&b, ")"); }
-        yc_buf_puts(&b, ": ");
+        if (f->scope_len) { yb_buf_puts(&b, "("); put_norm(&b, base + f->scope_at, f->scope_len); yb_buf_puts(&b, ")"); }
+        yb_buf_puts(&b, ": ");
     }
     put_norm(&b, q, (size_t)(te - q));
-    f->key = yc_buf_take(&b);
-    yc_buf_free(&b);
+    f->key = yb_buf_take(&b);
+    yb_buf_free(&b);
     return true;
 }
 
@@ -179,7 +179,7 @@ char *yc_mem_key_of(const char *line, size_t n) {
     const char *p = line;
     size_t k = 0;
     while (k < n && is_space(p[k])) k++;
-    if (!(k + 1 < n && (p[k] == '-' || p[k] == '*' || p[k] == '+') && is_space(p[k + 1]))) { with = yc_printf("- %.*s", (int)n, line); p = with; n = strlen(with); }
+    if (!(k + 1 < n && (p[k] == '-' || p[k] == '*' || p[k] == '+') && is_space(p[k + 1]))) { with = yb_printf("- %.*s", (int)n, line); p = with; n = strlen(with); }
     const char *nl = memchr(p, '\n', n);
     yc_mem_fact f;
     char *key = parse_line(p, p, nl ? nl : p + n, &f) ? f.key : NULL;
@@ -223,32 +223,32 @@ static bool alike(const char *ta, const yc_mem_fact *a, const char *tb, const yc
 
 /* the line a fact's text is on, with its date and mark filled in as asked (malloc'd) */
 static char *filled(const char *text, const yc_mem_fact *f, const char *date, const char *from) {
-    yc_buf b = { 0 };
+    yb_buf b = { 0 };
     const char *s = text + f->at;
     size_t len = f->len;
     while (len && s[len - 1] == '\r') len--;
     bool add_date = !f->dated && date && *date;
     bool add_from = !f->marked && from && *from;
     if (add_date) {
-        yc_buf_append(&b, s, f->head - f->at);
-        yc_buf_puts(&b, date);
-        yc_buf_puts(&b, " ");
-        yc_buf_append(&b, text + f->head, len - (f->head - f->at));
-    } else yc_buf_append(&b, s, len);
+        yb_buf_append(&b, s, f->head - f->at);
+        yb_buf_puts(&b, date);
+        yb_buf_puts(&b, " ");
+        yb_buf_append(&b, text + f->head, len - (f->head - f->at));
+    } else yb_buf_append(&b, s, len);
     if (add_from) {
         while (b.len && is_space(b.p[b.len - 1])) b.len--;
-        yc_buf_puts(&b, MARK);
-        for (const char *c = from; *c; c++) if (*c != '\n' && *c != '\r') yc_buf_append(&b, c, 1);
+        yb_buf_puts(&b, MARK);
+        for (const char *c = from; *c; c++) if (*c != '\n' && *c != '\r') yb_buf_append(&b, c, 1);
     }
-    char *out = yc_buf_take(&b);
-    yc_buf_free(&b);
+    char *out = yb_buf_take(&b);
+    yb_buf_free(&b);
     return out;
 }
 
-static void line_to(yc_buf *b, const char *s, size_t n) {   /* a line into a buffer of lines (its \r dropped) */
+static void line_to(yb_buf *b, const char *s, size_t n) {   /* a line into a buffer of lines (its \r dropped) */
     while (n && s[n - 1] == '\r') n--;
-    yc_buf_append(b, s, n);
-    yc_buf_puts(b, "\n");
+    yb_buf_append(b, s, n);
+    yb_buf_puts(b, "\n");
 }
 
 /* the non-blank line before `at` in text ([*s, *e)), false when it is the first */
@@ -294,7 +294,7 @@ void yc_mem_reconcile(const char *record, size_t rn, const char *file, size_t fn
         if (find_key(&R, F.f[j].key) >= 0) continue;
         fate[j] = 1;
         if (!owner && turn && turn->guard) {   /* M4: a tidy-up took it out lately: kept out (archived), not an edit of anything */
-            char *g = yc_printf("\n%s\n", F.f[j].key);
+            char *g = yb_printf("\n%s\n", F.f[j].key);
             if (strstr(turn->guard, g)) fate[j] = 3;
             free(g);
         }
@@ -325,7 +325,7 @@ void yc_mem_reconcile(const char *record, size_t rn, const char *file, size_t fn
     }
     for (int j = 0; j < F.n; j++) if (fate[j] == 1 && !owner && F.f[j].prot) fate[j] = 2;   /* the owner's kinds, from someone else */
     /* the file again: the new lines filled in or left out, the lost ones back after the line they followed */
-    yc_buf b = { 0 };
+    yb_buf b = { 0 };
     int fi = 0;
     bool in_fence = false;   /* (a lost line never goes inside a code fence: it would stop being a fact) */
     for (int k = 0; k < nback; k++)
@@ -356,8 +356,8 @@ void yc_mem_reconcile(const char *record, size_t rn, const char *file, size_t fn
             out->nadded++;
             free(l);
         } else {
-            yc_buf_append(&b, s, (size_t)(e - s));
-            if (nl) yc_buf_puts(&b, "\n");
+            yb_buf_append(&b, s, (size_t)(e - s));
+            if (nl) yb_buf_puts(&b, "\n");
         }
         if (fence(s, e)) in_fence = !in_fence;
         const char *cur = s;
@@ -366,7 +366,7 @@ void yc_mem_reconcile(const char *record, size_t rn, const char *file, size_t fn
             moved = false;
             for (int k = 0; k < nback; k++) {
                 if (back[k].placed || !same_line(back[k].as, back[k].an, cur, curn)) continue;
-                if (b.len && b.p[b.len - 1] != '\n') yc_buf_puts(&b, "\n");
+                if (b.len && b.p[b.len - 1] != '\n') yb_buf_puts(&b, "\n");
                 const yc_mem_fact *rf = &R.f[back[k].r];
                 line_to(&b, record + rf->at, rf->len);
                 back[k].placed = true;
@@ -380,13 +380,13 @@ void yc_mem_reconcile(const char *record, size_t rn, const char *file, size_t fn
     }
     for (int k = 0; k < nback; k++)
         if (!back[k].placed) {
-            if (b.len && b.p[b.len - 1] != '\n') yc_buf_puts(&b, "\n");
-            if (in_fence) { yc_buf_puts(&b, "```\n"); in_fence = false; }   /* (a fence left open: closed first) */
+            if (b.len && b.p[b.len - 1] != '\n') yb_buf_puts(&b, "\n");
+            if (in_fence) { yb_buf_puts(&b, "```\n"); in_fence = false; }   /* (a fence left open: closed first) */
             line_to(&b, record + R.f[back[k].r].at, R.f[back[k].r].len);
         }
-    if (b.len != fn || (fn && memcmp(b.p, file, fn))) out->file = yc_buf_take(&b);
-    else if (!fn && b.len) out->file = yc_buf_take(&b);
-    yc_buf_free(&b);
+    if (b.len != fn || (fn && memcmp(b.p, file, fn))) out->file = yb_buf_take(&b);
+    else if (!fn && b.len) out->file = yb_buf_take(&b);
+    yb_buf_free(&b);
     free(fate); free(gone); free(pair); free(back);
     yc_mem_facts_free(&R);
     yc_mem_facts_free(&F);
@@ -394,11 +394,11 @@ void yc_mem_reconcile(const char *record, size_t rn, const char *file, size_t fn
 
 void yc_mem_result_free(yc_mem_result *r) {
     free(r->file);
-    yc_buf_free(&r->added); yc_buf_free(&r->removed); yc_buf_free(&r->pending); yc_buf_free(&r->restored); yc_buf_free(&r->archived);
+    yb_buf_free(&r->added); yb_buf_free(&r->removed); yb_buf_free(&r->pending); yb_buf_free(&r->restored); yb_buf_free(&r->archived);
     memset(r, 0, sizeof *r);
 }
 
-void yc_mem_diff(const char *a, size_t an, const char *b, size_t bn, yc_buf *added, yc_buf *removed, int *nadded, int *nremoved) {
+void yc_mem_diff(const char *a, size_t an, const char *b, size_t bn, yb_buf *added, yb_buf *removed, int *nadded, int *nremoved) {
     yc_mem_facts A, B;
     yc_mem_parse(a, an, &A);
     yc_mem_parse(b, bn, &B);
@@ -411,13 +411,13 @@ void yc_mem_diff(const char *a, size_t an, const char *b, size_t bn, yc_buf *add
 
 /* ---- the edits of the tools and the window ---- */
 static char *splice(const char *text, size_t n, size_t at, size_t cut, const char *put) {   /* [at, at+cut) replaced */
-    yc_buf b = { 0 };
-    yc_buf_append(&b, text, at);
-    if (put) yc_buf_puts(&b, put);
-    yc_buf_append(&b, text + at + cut, n - at - cut);
-    char *s = yc_buf_take(&b);
-    yc_buf_free(&b);
-    return s ? s : yc_strdup("");
+    yb_buf b = { 0 };
+    yb_buf_append(&b, text, at);
+    if (put) yb_buf_puts(&b, put);
+    yb_buf_append(&b, text + at + cut, n - at - cut);
+    char *s = yb_buf_take(&b);
+    yb_buf_free(&b);
+    return s ? s : yb_strdup("");
 }
 
 static size_t line_end(const char *text, size_t n, const yc_mem_fact *f) {   /* past its newline */
@@ -441,7 +441,7 @@ char *yc_mem_add(const char *text, size_t n, const char *line) {
             if (fence(ls, le)) open = !open;
             k = (size_t)(le - text) + (nl ? 1 : 0);
         }
-        char *put = yc_printf("%s%s%s\n", nl_before ? "\n" : "", open ? "```\n" : "", line);
+        char *put = yb_printf("%s%s%s\n", nl_before ? "\n" : "", open ? "```\n" : "", line);
         out = splice(text ? text : "", n, at, 0, put);
         free(put);
     }
@@ -484,7 +484,7 @@ char *yc_mem_replace(const char *text, size_t n, const char *key, const char *li
 }
 
 char *yc_mem_undo(const char *text, size_t n, const char *added, const char *removed) {
-    char *cur = yc_strndup(text ? text : "", n);
+    char *cur = yb_strndup(text ? text : "", n);
     bool changed = false;
     for (const char *p = added; p && *p;) {   /* what the change added, out when still there */
         const char *nl = strchr(p, '\n');
@@ -498,7 +498,7 @@ char *yc_mem_undo(const char *text, size_t n, const char *added, const char *rem
     for (const char *p = removed; p && *p;) {   /* what it took out, back when gone */
         const char *nl = strchr(p, '\n');
         size_t len = nl ? (size_t)(nl - p) : strlen(p);
-        char *line = yc_strndup(p, len);
+        char *line = yb_strndup(p, len);
         char *next = yc_mem_add(cur, strlen(cur), line);
         if (next) { free(cur); cur = next; changed = true; }
         free(line);
@@ -517,7 +517,7 @@ char *yc_mem_line(int kind, const char *scope, const char *body, const char *dat
     bool sc = kind && scope && *scope;
     if (sc && (strlen(scope) > YC_MEM_SCOPE_MAX || strpbrk(scope, "()\n\r"))) return NULL;
     if (from && strpbrk(from, "\n\r")) return NULL;
-    char *line = yc_printf("- %s%s%s%s%s%s%s%.*s%s%s", date && *date ? date : "", date && *date ? " " : "", kind ? KIND_WORDS[kind] : "",
+    char *line = yb_printf("- %s%s%s%s%s%s%s%.*s%s%s", date && *date ? date : "", date && *date ? " " : "", kind ? KIND_WORDS[kind] : "",
                            sc ? "(" : "", sc ? scope : "", sc ? ")" : "", kind ? ": " : "", (int)bn, body, from && *from ? MARK : "", from && *from ? from : "");
     char *key = yc_mem_key_of(line, strlen(line));
     if (!key || strlen(line) > YC_MEM_LINE_MAX) { free(key); free(line); return NULL; }
@@ -526,25 +526,25 @@ char *yc_mem_line(int kind, const char *scope, const char *body, const char *dat
 }
 
 /* ---- M4: tidying up ---- */
-void yc_mem_tidy_list(const char *text, size_t n, yc_buf *shown, yc_buf *keys, int *count) {
+void yc_mem_tidy_list(const char *text, size_t n, yb_buf *shown, yb_buf *keys, int *count) {
     yc_mem_facts fs;
     yc_mem_parse(text, n, &fs);
     *count = 0;
     for (int i = 0; i < fs.n; i++) {
         if (find_key(&fs, fs.f[i].key) != i) continue;   /* (a fact twice: once) */
-        char *num = yc_printf("%s%d. ", fs.f[i].prot ? "* " : "", ++*count);
-        yc_buf_puts(shown, num);
+        char *num = yb_printf("%s%d. ", fs.f[i].prot ? "* " : "", ++*count);
+        yb_buf_puts(shown, num);
         free(num);
-        yc_buf_append(shown, text + fs.f[i].body_at, fs.f[i].at + fs.f[i].len - fs.f[i].body_at);
+        yb_buf_append(shown, text + fs.f[i].body_at, fs.f[i].at + fs.f[i].len - fs.f[i].body_at);
         if (shown->len && shown->p[shown->len - 1] == '\r') shown->len--;
-        yc_buf_puts(shown, "\n");
-        yc_buf_puts(keys, fs.f[i].key);
-        yc_buf_puts(keys, "\n");
+        yb_buf_puts(shown, "\n");
+        yb_buf_puts(keys, fs.f[i].key);
+        yb_buf_puts(keys, "\n");
     }
     yc_mem_facts_free(&fs);
 }
 
-bool yc_mem_tidy_ops(const char *answer, size_t n, int count, int *drop, int *ndrop, yc_buf *adds, int *nadd, const char *date) {
+bool yc_mem_tidy_ops(const char *answer, size_t n, int count, int *drop, int *ndrop, yb_buf *adds, int *nadd, const char *date) {
     *ndrop = *nadd = 0;
     for (size_t at = 0; answer && at < n; at++) {
         if (answer[at] != '{') continue;
@@ -564,14 +564,14 @@ bool yc_mem_tidy_ops(const char *answer, size_t n, int count, int *drop, int *nd
         yyjson_arr_foreach(yyjson_obj_get(o, "add"), i, m, v) {
             const char *s = yyjson_get_str(v);
             if (!s || *nadd == YC_MEM_TIDY_ADDS || strchr(s, '\n')) continue;
-            char *line = yc_printf("- %s%s%s", date && *date ? date : "", date && *date ? " " : "", s);
+            char *line = yb_printf("- %s%s%s", date && *date ? date : "", date && *date ? " " : "", s);
             yc_mem_fact f;
             bool ok = strlen(line) <= YC_MEM_LINE_MAX && parse_line(line, line, line + strlen(line), &f);
             if (ok) {
                 ok = !f.prot && !f.marked && (f.kind == YC_MEM_FACT || f.kind == YC_MEM_LESSON || f.kind == YC_MEM_NONE);
                 free(f.key);
             }
-            if (ok) { yc_buf_puts(adds, line); yc_buf_puts(adds, "\n"); (*nadd)++; }
+            if (ok) { yb_buf_puts(adds, line); yb_buf_puts(adds, "\n"); (*nadd)++; }
             free(line);
         }
         yyjson_doc_free(d);

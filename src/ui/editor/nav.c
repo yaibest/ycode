@@ -18,7 +18,7 @@ static struct {
     bool open, usages;
     char name[128], title[200];
     char *path;                    /* the open file's, relative */
-    const yc_language *lang;
+    const yb_language *lang;
     ui_nav_hit *here;              /* the open file's results */
     char **texts;
     int nhere;
@@ -29,7 +29,7 @@ static struct {
 
 /* Y5: a new language set: the card's language found again in it (the old one is still there while this runs) */
 void ui_nav_syntax_changed(void) {
-    if (N.lang) N.lang = yc_syn_set_find(ui_syn_set(), N.lang->id);
+    if (N.lang) N.lang = yb_syn_set_find(ui_syn_set(), N.lang->id);
 }
 
 /* the project's hits so far, used this frame while the card is open */
@@ -58,7 +58,7 @@ static void add_here(const char *text, size_t n, int line, int col, int len) {
     while (lead < ln && (s[lead] == ' ' || s[lead] == '\t')) lead++;
     N.here = realloc(N.here, sizeof *N.here * (size_t)(N.nhere + 1));
     N.texts = realloc(N.texts, sizeof *N.texts * (size_t)(N.nhere + 1));
-    size_t keep = yc_utf8_cut(s + lead, ln - lead, 200);
+    size_t keep = yb_utf8_cut(s + lead, ln - lead, 200);
     char *t = malloc(keep + 1);
     memcpy(t, s + lead, keep);
     t[keep] = 0;
@@ -74,11 +74,11 @@ void ui_nav_find(cui_ctx *ui, bool usages) {
     (void)ui;
     ui_tab *tab = ui_tab_active();
     int64_t root = tab && tab->kind == TAB_FILE ? tab->root : 0;
-    const yc_language *lang;
+    const yb_language *lang;
     const char *path;
     char name[128];
     if (!root || !ui_editor_name_at_caret(name, sizeof name, &lang, &path)) {
-        yc_replace(&M.toast_text, TR(nav_no_name));
+        yb_replace(&M.toast_text, TR(nav_no_name));
         M.toast_tone = 1;
         return;
     }
@@ -88,54 +88,54 @@ void ui_nav_find(cui_ctx *ui, bool usages) {
     N.jumped = false;
     N.root = root;
     N.lang = lang;
-    yc_snprintf(N.name, sizeof N.name, "%s", name);
+    yb_snprintf(N.name, sizeof N.name, "%s", name);
     if (usages) TRF(N.title, sizeof N.title, nav_usages_of, TS("name", name));
     else TRF(N.title, sizeof N.title, nav_definitions_of, TS("name", name));
 
-    yc_replace(&N.path, path);
+    yb_replace(&N.path, path);
     size_t n = 0;
     char *text = ui_editor_text(&n);
-    bool ignore_case = yc_usage_ignores_case(name, lang);
+    bool ignore_case = yb_usage_ignores_case(name, lang);
     if (!usages) {
-        yc_def_finder *f = yc_def_finder_new(name, true, ignore_case);   /* the open file: local ones too */
-        yc_definition *d;
-        int k = f ? yc_def_in_text(f, text, n, lang, &d) : 0;
+        yb_def_finder *f = yb_def_finder_new(name, true, ignore_case);   /* the open file: local ones too */
+        yb_definition *d;
+        int k = f ? yb_def_in_text(f, text, n, lang, &d) : 0;
         for (int i = 0; i < k; i++) add_here(text, n, d[i].line, d[i].col, (int)strlen(name));
         if (k) free(d);
-        yc_def_finder_free(f);
+        yb_def_finder_free(f);
     } else {
-        yc_usage_filter *u = yc_usage_filter_new(name, lang);
+        yb_usage_filter *u = yb_usage_filter_new(name, lang);
         if (u) {
-            int *ls, *cs, k = yc_usage_occurrences(u, text, n, &ls, &cs);
+            int *ls, *cs, k = yb_usage_occurrences(u, text, n, &ls, &cs);
             bool *ok = malloc(sizeof(bool) * (size_t)(k ? k : 1));
-            yc_usages(u, lang, text, n, ls, cs, k, ok);
+            yb_usages(u, lang, text, n, ls, cs, k, ok);
             for (int i = 0; i < k; i++) if (ok[i]) add_here(text, n, ls[i], cs[i], (int)strlen(name));
             free(ok); free(ls); free(cs);
-            yc_usage_filter_free(u);
+            yb_usage_filter_free(u);
         }
     }
     free(text);
     /* the project: the forms as one pattern, or the name as a whole word */
-    int flags = YC_SEARCH_NAV | (ignore_case ? 0 : YC_SEARCH_CASE);
+    int flags = YB_SEARCH_NAV | (ignore_case ? 0 : YB_SEARCH_CASE);
     char check[200];   /* the core checks each file's hits as Winc does: real definitions, real uses */
-    yc_snprintf(check, sizeof check, "%s\t%s\t%s", usages ? "u" : "d", name, lang->id);
+    yb_snprintf(check, sizeof check, "%s\t%s\t%s", usages ? "u" : "d", name, lang->id);
     if (!usages) {
-        char *q = yc_def_query(name, ignore_case);
-        model_search_set(&N.key, root, flags | YC_SEARCH_REGEX, NULL, NULL, check, q);
+        char *q = yb_def_query(name, ignore_case);
+        model_search_set(&N.key, root, flags | YB_SEARCH_REGEX, NULL, NULL, check, q);
         free(q);
-    } else model_search_set(&N.key, root, flags | YC_SEARCH_WORD, NULL, NULL, check, name);
+    } else model_search_set(&N.key, root, flags | YB_SEARCH_WORD, NULL, NULL, check, name);
     model_search_again(&N.key);   /* the same name again: over the files as they are now */
 }
 
 /* the project's hits worth listing: not in the open file (those are found above), of a related language */
 static bool keep_hit(const ui_search_hit *h) {
     if (N.path && !strcmp(h->path, N.path)) return false;
-    return !N.usages || yc_syn_is_related(N.lang, ui_syn_detect(h->path));
+    return !N.usages || yb_syn_is_related(N.lang, ui_syn_detect(h->path));
 }
 
 /* Winc's rank: a related language first, then the open file's folder */
 static int rank_of(const ui_search_hit *h) {
-    bool related = yc_syn_is_related(N.lang, ui_syn_detect(h->path));
+    bool related = yb_syn_is_related(N.lang, ui_syn_detect(h->path));
     const char *a = strrchr(h->path, '/'), *b = N.path ? strrchr(N.path, '/') : NULL;
     size_t da = a ? (size_t)(a - h->path) : 0, db = b ? (size_t)(b - N.path) : 0;
     bool same_dir = da == db && (!da || !strncmp(h->path, N.path, da));
@@ -173,7 +173,7 @@ void ui_nav_choose(int i) {
         ui_editor_focus_next();
     } else {
         free(F->reveal_path);
-        F->reveal_path = yc_strdup(h.path);
+        F->reveal_path = yb_strdup(h.path);
         F->reveal_line = h.line;
         F->reveal_at = h.col;
         F->reveal_len = h.len;

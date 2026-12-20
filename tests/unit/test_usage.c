@@ -17,10 +17,10 @@ static void take(void *u, const yc_urec *r) {
     if (g->n >= 16) return;
     int i = g->n++;
     g->r[i] = *r;
-    yc_snprintf(g->model[i], sizeof g->model[i], "%s", r->model ? r->model : "");
-    yc_snprintf(g->provider[i], sizeof g->provider[i], "%s", r->provider ? r->provider : "");
-    yc_snprintf(g->project[i], sizeof g->project[i], "%s", r->project ? r->project : "");
-    yc_snprintf(g->session[i], sizeof g->session[i], "%s", r->session ? r->session : "");
+    yb_snprintf(g->model[i], sizeof g->model[i], "%s", r->model ? r->model : "");
+    yb_snprintf(g->provider[i], sizeof g->provider[i], "%s", r->provider ? r->provider : "");
+    yb_snprintf(g->project[i], sizeof g->project[i], "%s", r->project ? r->project : "");
+    yb_snprintf(g->session[i], sizeof g->session[i], "%s", r->session ? r->session : "");
 }
 
 static void feed(yc_uparse *p, got *g, const char *line) { yc_uparse_line(p, line, strlen(line), take, g); }
@@ -198,11 +198,11 @@ static void test_agy(void) {
     pbw m = { { 0 }, 0 };
     pw_int(&m, 1, 300);
     pw_bytes(&m, 2, "abc", 3);
-    yc_pb_reader r = yc_pb_of(m.b, m.n);
-    yc_pb_field f;
-    CHECK(yc_pb_next(&r, &f) && f.number == 1 && f.value == 300 && yc_pb_next(&r, &f) && f.number == 2 && f.len == 3 && !yc_pb_next(&r, &f) && !r.broken);
-    r = yc_pb_of(m.b, m.n - 1);
-    CHECK(yc_pb_next(&r, &f) && !yc_pb_next(&r, &f) && r.broken);
+    yb_pb_reader r = yb_pb_of(m.b, m.n);
+    yb_pb_field f;
+    CHECK(yb_pb_next(&r, &f) && f.number == 1 && f.value == 300 && yb_pb_next(&r, &f) && f.number == 2 && f.len == 3 && !yb_pb_next(&r, &f) && !r.broken);
+    r = yb_pb_of(m.b, m.n - 1);
+    CHECK(yb_pb_next(&r, &f) && !yb_pb_next(&r, &f) && r.broken);
     /* a generation: usage (2 in, 3 out, 5 cache read, 11 response id), a retry mirroring it (left out) and one of its own,
      * the model's name, its steps 3 and 4 (packed) whose first time dates it */
     pbw use = { { 0 }, 0 }, retry = { { 0 }, 0 }, own = { { 0 }, 0 }, own_r = { { 0 }, 0 }, chat = { { 0 }, 0 }, gen = { { 0 }, 0 };
@@ -292,7 +292,7 @@ static yyjson_doc *query(const char *db, const char *spec, int64_t now, bool hea
 
 static int64_t num(yyjson_val *o, const char *path) {   /* "totals/in" */
     char buf[64];
-    yc_snprintf(buf, sizeof buf, "%s", path);
+    yb_snprintf(buf, sizeof buf, "%s", path);
     for (char *p = buf, *e; p; p = e) {
         e = strchr(p, '/');
         if (e) *e++ = 0;
@@ -391,7 +391,7 @@ static void test_index(void) {
     CHECK(yyjson_arr_size(days) == 7 && yyjson_get_sint(yyjson_arr_get(days, 6)) == 10 + 20 + 1 + 1 && yyjson_get_sint(yyjson_arr_get(days, 5)) == 3100000);
     yyjson_doc_free(d);
     /* no database yet: an empty answer, not an error */
-    char *none = yc_printf("%s/none.db", dir);
+    char *none = yb_printf("%s/none.db", dir);
     d = query(none, "range=year", now, false);
     CHECK(d && num(yyjson_doc_get_root(d), "totals/req") == 0);
     yyjson_doc_free(d);

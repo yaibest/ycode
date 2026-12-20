@@ -29,7 +29,7 @@
 
 #define PROJECTS_SCANNED 500    /* projects whose .worktrees is looked in; past it not listed */
 
-static bool under_root(const char *path) { return yc_worktree_ours(path); }   /* where ycode puts worktrees, no ".." */
+static bool under_root(const char *path) { return yb_worktree_ours(path); }   /* where ycode puts worktrees, no ".." */
 
 /* the folders in `parent` (one repository's worktrees) not registered, into loose */
 static void scan_parent(const char *parent, yyjson_doc *rd, yyjson_mut_doc *d, yyjson_mut_val *loose, int *count) {
@@ -38,7 +38,7 @@ static void scan_parent(const char *parent, yyjson_doc *rd, yyjson_mut_doc *d, y
     uv_dirent_t f;
     while (uv_fs_scandir_next(&req, &f) != UV_EOF && *count < LOOSE_MAX) {
         if (f.type != UV_DIRENT_DIR && f.type != UV_DIRENT_UNKNOWN) continue;
-        char *path = yc_printf("%s/%s", parent, f.name);
+        char *path = yb_printf("%s/%s", parent, f.name);
         bool known = false;
         size_t i, max;
         yyjson_val *w;
@@ -57,14 +57,14 @@ char *yc_res_storage(const char *root, yc_rkey key, const char *extra, size_t *n
     (void)root; (void)key; (void)extra;
     size_t jn = 0;
     char *rows = yc_store_storage_json(&jn);
-    if (!rows) { *err = yc_strdup(YC_T("core-load-failed")); return NULL; }
+    if (!rows) { *err = yb_strdup(YC_T("core-load-failed")); return NULL; }
     yyjson_doc *rd = yyjson_read(rows, jn, 0);
     yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
     yyjson_mut_val *o = yyjson_mut_obj(d), *loose = yyjson_mut_arr(d);
     yyjson_mut_doc_set_root(d, o);
     yyjson_mut_obj_add_val(d, o, "worktrees", yyjson_val_mut_copy(d, yyjson_doc_get_root(rd)));
     yyjson_mut_obj_add_val(d, o, "loose", loose);
-    char *base = yc_worktrees_dir();   /* NULL: each project's .worktrees ("root" empty) */
+    char *base = yb_worktrees_dir();   /* NULL: each project's .worktrees ("root" empty) */
     yyjson_mut_obj_add_strcpy(d, o, "root", base ? base : "");
     int count = 0;
     if (base) {   /* <root>/<repo>-<hash>/<folder> */
@@ -73,7 +73,7 @@ char *yc_res_storage(const char *root, yc_rkey key, const char *extra, size_t *n
             uv_dirent_t e;
             while (uv_fs_scandir_next(&req, &e) != UV_EOF && count < LOOSE_MAX) {
                 if (e.type != UV_DIRENT_DIR && e.type != UV_DIRENT_UNKNOWN) continue;
-                char *repo = yc_printf("%s/%s", base, e.name);
+                char *repo = yb_printf("%s/%s", base, e.name);
                 scan_parent(repo, rd, d, loose, &count);
                 free(repo);
             }
@@ -84,7 +84,7 @@ char *yc_res_storage(const char *root, yc_rkey key, const char *extra, size_t *n
         for (char *l = paths; l && *l && count < LOOSE_MAX; ) {
             char *nl = strchr(l, '\n');
             if (nl) *nl = 0;
-            char *parent = yc_worktree_parent(l);
+            char *parent = yb_worktree_parent(l);
             scan_parent(parent, rd, d, loose, &count);
             free(parent);
             l = nl ? nl + 1 : l + strlen(l);
@@ -96,7 +96,7 @@ char *yc_res_storage(const char *root, yc_rkey key, const char *extra, size_t *n
     yyjson_mut_doc_free(d);
     yyjson_doc_free(rd);
     free(rows);
-    return out ? out : yc_strdup("{}");
+    return out ? out : yb_strdup("{}");
 }
 
 /* RK_DIRSIZE (the BULK lane): "bytes \t files \t 1 (cut: at least)" */
@@ -106,7 +106,7 @@ static void walk(const char *dir, long long *bytes, long long *files, long *entr
     uv_dirent_t e;
     while (uv_fs_scandir_next(&req, &e) != UV_EOF && *entries <= DIRSIZE_ENTRIES) {
         (*entries)++;
-        char *p = yc_printf("%s/%s", dir, e.name);
+        char *p = yb_printf("%s/%s", dir, e.name);
         uv_fs_t st;
         if (uv_fs_lstat(NULL, &st, p, NULL) == 0) {
             bool is_dir = (st.statbuf.st_mode & 0170000) == 0040000;
@@ -121,18 +121,18 @@ static void walk(const char *dir, long long *bytes, long long *files, long *entr
 
 char *yc_res_dirsize(const char *root, yc_rkey key, const char *extra, size_t *n, char **err) {
     (void)root; (void)extra;
-    if (!key.path || !under_root(key.path)) { *err = yc_strdup(YC_T("core-outside")); return NULL; }
+    if (!key.path || !under_root(key.path)) { *err = yb_strdup(YC_T("core-outside")); return NULL; }
     long long bytes = 0, files = 0;
     long entries = 0;
     walk(key.path, &bytes, &files, &entries, 0);
-    char *out = yc_printf("%lld\t%lld\t%d", bytes, files, entries > DIRSIZE_ENTRIES);
+    char *out = yb_printf("%lld\t%lld\t%d", bytes, files, entries > DIRSIZE_ENTRIES);
     *n = strlen(out);
     return out;
 }
 
 /* ---- CMD_STORAGE ---- */
 typedef struct { char *path; char err[256]; bool ok; } trash_job;
-static void trash_work(void *u) { trash_job *j = u; j->ok = yc_trash(j->path, j->err, sizeof j->err) == 0; }
+static void trash_work(void *u) { trash_job *j = u; j->ok = yb_trash(j->path, j->err, sizeof j->err) == 0; }
 static void trash_after(void *u, bool ran) {
     trash_job *j = u;
     if (ran && !j->ok) yc_toast(j->err, 2);
@@ -148,8 +148,8 @@ void yc_storage_command(int op, int64_t id, const char *path, int value) {
     else if (op == YC_STORE_TRASH && path && under_root(path)) {
         trash_job *j = calloc(1, sizeof *j);
         if (!j) abort();
-        j->path = yc_strdup(path);
-        yc_sched(&(yc_task_opts){ .lane = YC_LANE_IO, .prio = YC_PRIO_VISIBLE, .flags = YC_TASK_KEEP }, trash_work, trash_after, j);
+        j->path = yb_strdup(path);
+        yb_sched(&(yb_task_opts){ .lane = YC_LANE_IO, .prio = YC_PRIO_VISIBLE, .flags = YB_TASK_KEEP }, trash_work, trash_after, j);
         return;
     }
     yc_res_invalidate((yc_rkey){ RK_STORAGE, 0, 0, NULL });
@@ -163,13 +163,13 @@ static void clean_work(void *u) {   /* each: merged into its start, nothing unco
     for (int i = 0; i < j->n; i++) {
         char *st[] = { "git", "status", "--porcelain", NULL };
         char *out = NULL;
-        int rc = yc_run(j->paths[i], st, NULL, &out, 4096);
+        int rc = yb_run(j->paths[i], st, NULL, &out, 4096);
         bool clean = rc == 0 && out && !*out;
         free(out);
         bool merged = false;
         if (clean && j->branches[i] && j->bases[i]) {
             char *anc[] = { "git", "merge-base", "--is-ancestor", j->branches[i], j->bases[i], NULL };
-            merged = yc_run(j->repos[i], anc, NULL, NULL, 0) == 0;
+            merged = yb_run(j->repos[i], anc, NULL, NULL, 0) == 0;
         }
         j->go[i] = clean && merged;
     }
@@ -188,7 +188,7 @@ void yc_storage_tick(void) {   /* each second: an hour after the last look, the 
     static double last;
     static int every = 0;
     if (!every) { const char *e = getenv("YCODE_WT_CLEAN_EVERY"); every = e && atoi(e) > 0 ? atoi(e) : CLEAN_EVERY_S; }
-    double now = yc_now();
+    double now = yb_now();
     if (last && now - last < every) return;
     last = now;
     int days = yc_setting_int("git.worktreeCleanDays", 0);
@@ -204,14 +204,14 @@ void yc_storage_tick(void) {   /* each second: an hour after the last look, the 
         if (!yc_store_wt_get(ids[i], &r)) continue;
         if ((p = yc_project_get(r.project)) && r.path && r.branch && (r.base_ref || r.base_oid)) {
             j->ids[j->n] = ids[i];
-            j->repos[j->n] = yc_strdup(p->path);
-            j->paths[j->n] = yc_strdup(r.path);
-            j->branches[j->n] = yc_strdup(r.branch);
-            j->bases[j->n] = yc_strdup(r.base_ref ? r.base_ref : r.base_oid);
+            j->repos[j->n] = yb_strdup(p->path);
+            j->paths[j->n] = yb_strdup(r.path);
+            j->branches[j->n] = yb_strdup(r.branch);
+            j->bases[j->n] = yb_strdup(r.base_ref ? r.base_ref : r.base_oid);
             j->n++;
         }
         yc_wt_row_free(&r);
     }
     if (!j->n) { free(j); return; }
-    yc_sched(&(yc_task_opts){ .lane = YC_LANE_GIT, .prio = YC_PRIO_BACKGROUND }, clean_work, clean_after, j);
+    yb_sched(&(yb_task_opts){ .lane = YC_LANE_GIT, .prio = YC_PRIO_BACKGROUND }, clean_work, clean_after, j);
 }

@@ -40,7 +40,7 @@ void ui_files_refresh(void) {
 bool ui_files_test_has(const char *path) {   /* self test: the tree lists path (its folder as listed now) */
     const char *slash = strrchr(path, '/');
     char parent[512];
-    yc_snprintf(parent, sizeof parent, "%.*s", slash ? (int)(slash - path) : 0, path);
+    yb_snprintf(parent, sizeof parent, "%.*s", slash ? (int)(slash - path) : 0, path);
     const ui_res *r = M.files.root ? ui_res_peek(dir_key(parent)) : NULL;
     const ui_dir *d = r ? r->data : NULL;
     for (int i = 0; d && i < d->n; i++) if (!strcmp(d->names[i], slash ? slash + 1 : path)) return true;
@@ -50,7 +50,7 @@ bool ui_files_test_has(const char *path) {   /* self test: the tree lists path (
 int ui_files_test_ignored(const char *path) {   /* self test: the tree has path as ignored by git (1) or not (0); -1 not listed yet */
     const char *slash = strrchr(path, '/');
     char parent[512];
-    yc_snprintf(parent, sizeof parent, "%.*s", slash ? (int)(slash - path) : 0, path);
+    yb_snprintf(parent, sizeof parent, "%.*s", slash ? (int)(slash - path) : 0, path);
     const ui_dir *d = find_dir(parent);
     for (int i = 0; d && i < d->n; i++) if (!strcmp(d->names[i], slash ? slash + 1 : path)) return d->ignored[i];
     return -1;
@@ -81,7 +81,7 @@ static void toggle_open(int64_t root, const char *path) {
         return;
     }
     F->open = realloc(F->open, sizeof(char *) * (size_t)(F->nopen + 1));
-    F->open[F->nopen++] = yc_strdup(path);   /* listed as the tree uses it (find_dir) */
+    F->open[F->nopen++] = yb_strdup(path);   /* listed as the tree uses it (find_dir) */
     (void)root;
 }
 
@@ -90,7 +90,7 @@ static void toggle_open(int64_t root, const char *path) {
 void ui_files_open(int64_t root, const char *path) {
     (void)root;
     ui_files *F = &M.files;
-    yc_replace(&F->path, path);
+    yb_replace(&F->path, path);
     F->goto_line = F->goto_at = F->goto_len = 0;
     F->markdown_source = false;
 }
@@ -142,13 +142,13 @@ static float file_shown(cui_ctx *ui) {
 static struct { char *path; uint64_t ver, syn; const char *text; cui_syntax_span *spans; int n; } PV;
 
 static void preview_spans(const char *path, uint64_t ver, const char *text) {
-    uint64_t syn = yc_syn_set_version(ui_syn_set());   /* Y5: a new language set colors it again */
+    uint64_t syn = yb_syn_set_version(ui_syn_set());   /* Y5: a new language set colors it again */
     if (PV.path && !strcmp(PV.path, path) && PV.ver == ver && PV.text == text && PV.syn == syn) return;
     PV.syn = syn;
     free(PV.spans);
     PV.spans = NULL;
     PV.n = 0;
-    yc_replace(&PV.path, path);
+    yb_replace(&PV.path, path);
     PV.ver = ver;
     PV.text = text;
     if (text) PV.spans = ui_syntax_spans(ui_syntax_for_path(path, text), text, strlen(text), &PV.n);
@@ -249,7 +249,7 @@ static struct {
 
 static void parent_of(const char *path, char *out, size_t cap) {
     const char *slash = path ? strrchr(path, '/') : NULL;
-    yc_snprintf(out, cap, "%.*s", slash ? (int)(slash - path) : 0, slash ? path : "");
+    yb_snprintf(out, cap, "%.*s", slash ? (int)(slash - path) : 0, slash ? path : "");
 }
 
 /* a name field for a new file or folder in `parent` ("" the root; NULL: beside the file shown,
@@ -259,15 +259,15 @@ static void new_in(int64_t root, bool dir, const char *parent) {
     memset(&NEW, 0, sizeof NEW);
     NEW.on = NEW.focus = true;
     NEW.dir = dir;
-    if (parent) yc_snprintf(NEW.parent, sizeof NEW.parent, "%s", parent);
-    else if (M.files.folder_pick && *M.files.folder_pick) yc_snprintf(NEW.parent, sizeof NEW.parent, "%s", M.files.folder_pick);
+    if (parent) yb_snprintf(NEW.parent, sizeof NEW.parent, "%s", parent);
+    else if (M.files.folder_pick && *M.files.folder_pick) yb_snprintf(NEW.parent, sizeof NEW.parent, "%s", M.files.folder_pick);
     else parent_of(M.files.path, NEW.parent, sizeof NEW.parent);
     /* the folders above it open, so the field shows */
     char at[512] = "";
     for (const char *p = NEW.parent; *p;) {
         const char *s = strchr(p, '/');
         size_t n = s ? (size_t)(s - NEW.parent) : strlen(NEW.parent);
-        yc_snprintf(at, sizeof at, "%.*s", (int)n, NEW.parent);
+        yb_snprintf(at, sizeof at, "%.*s", (int)n, NEW.parent);
         if (open_index(at) < 0) toggle_open(root, at);
         if (!s) break;
         p = s + 1;
@@ -301,7 +301,7 @@ static int name_field(cui_ctx *ui, const char *id, int depth, bool dir, char *bu
         memset(&e, 0, sizeof e);
         e.dir = dir;
         e.depth = depth;
-        yc_snprintf(e.name, sizeof e.name, "%s", buf);
+        yb_snprintf(e.name, sizeof e.name, "%s", buf);
         cui_canvas(ui, "entry-pill", CUI_FILL, CUI_FILL, paint_entry, &e, sizeof e);
         cui_row(ui, .width = CUI_FILL, .height = CUI_FILL, .align = CUI_ALIGN_CENTER, .pad_left = 48 + (float)depth * KIT_TREE_INDENT, .pad_right = 12) {
             r = kit_input(ui, id, buf, cap, .placeholder = placeholder, .autofocus = autofocus, .height = KIT_TREE_ROW - 4);
@@ -325,7 +325,7 @@ static void open_renamed(const char *from, const char *to);
 void ui_files_op_done(int64_t root, int op, bool ok, const char *path, const char *error, const char *from) {
     sel_collected(op, ok, path);
     if (!ok) {
-        if (error) { yc_replace(&M.toast_text, error); M.toast_tone = 2; }
+        if (error) { yb_replace(&M.toast_text, error); M.toast_tone = 2; }
         if (op == FILE_OP_RENAME) REN.pending[0] = 0;   /* only the rename's own reply ends it */
         return;
     }
@@ -350,8 +350,8 @@ static void rename_entry(cui_ctx *ui, int64_t root, int depth, bool dir) {
             REN.on = false;
             const char *slash = strrchr(REN.path, '/'), *old = slash ? slash + 1 : REN.path;
             if (REN.name[0] && strcmp(REN.name, old) && !strchr(REN.name, '/') && strcmp(REN.name, ".") && strcmp(REN.name, "..")) {
-                char *to = slash ? yc_printf("%.*s/%s", (int)(slash - REN.path), REN.path, REN.name) : yc_strdup(REN.name);
-                yc_snprintf(REN.pending, sizeof REN.pending, "%s", REN.path);
+                char *to = slash ? yb_printf("%.*s/%s", (int)(slash - REN.path), REN.path, REN.name) : yb_strdup(REN.name);
+                yb_snprintf(REN.pending, sizeof REN.pending, "%s", REN.path);
                 ui_cmd(CMD_FILE_OP, 0, root, REN.path, to, FILE_OP_RENAME, 0);
                 free(to);
             }
@@ -406,7 +406,7 @@ static void sel_add(const char *path) {
     if (!SEL.p) SEL.p = malloc(sizeof *SEL.p * SEL_MAX);
     if (!SEL.p) abort();
     memmove(&SEL.p[at + 1], &SEL.p[at], sizeof *SEL.p * (size_t)(SEL.n - at));
-    SEL.p[at] = yc_strdup(path);
+    SEL.p[at] = yb_strdup(path);
     SEL.n++;
 }
 
@@ -422,7 +422,7 @@ static void sel_remove(const char *path) {
 static void sel_only(const char *path) {
     sel_clear();
     sel_add(path);
-    yc_snprintf(SEL.anchor, sizeof SEL.anchor, "%s", path);
+    yb_snprintf(SEL.anchor, sizeof SEL.anchor, "%s", path);
 }
 
 /* is path under (or) folder? */
@@ -448,10 +448,10 @@ static void sel_range(const char *to) {
     if (b < 0) return;
     if (a > b) { int t = a; a = b; b = t; }
     char keep[512];
-    yc_snprintf(keep, sizeof keep, "%s", SEL.anchor[0] ? SEL.anchor : from);
+    yb_snprintf(keep, sizeof keep, "%s", SEL.anchor[0] ? SEL.anchor : from);
     sel_clear();
     for (int i = a; i <= b && SEL.n < SEL_MAX; i++) if (FL[i].path) sel_add(FL[i].path);
-    yc_snprintf(SEL.anchor, sizeof SEL.anchor, "%s", keep);
+    yb_snprintf(SEL.anchor, sizeof SEL.anchor, "%s", keep);
     SEL.multi = true;
 }
 
@@ -461,9 +461,9 @@ static void sel_from_shown(void) {
     char base[512] = "";
     if (SEL.n == 1) {
         int i = flat_index(SEL.p[0]);
-        if ((i >= 0 && FL[i].dir) || (M.files.path && !strcmp(M.files.path, SEL.p[0]))) yc_snprintf(base, sizeof base, "%s", SEL.p[0]);
+        if ((i >= 0 && FL[i].dir) || (M.files.path && !strcmp(M.files.path, SEL.p[0]))) yb_snprintf(base, sizeof base, "%s", SEL.p[0]);
     }
-    if (!base[0] && M.files.path) yc_snprintf(base, sizeof base, "%s", M.files.path);
+    if (!base[0] && M.files.path) yb_snprintf(base, sizeof base, "%s", M.files.path);
     sel_clear();
     if (base[0]) sel_add(base);
 }
@@ -476,7 +476,7 @@ static bool sel_click(cui_ctx *ui, const char *child) {
     if (mods & CUI_MOD_PRIMARY) {
         if (!SEL.multi) sel_from_shown();
         if (sel_has(child)) sel_remove(child); else sel_add(child);
-        yc_snprintf(SEL.anchor, sizeof SEL.anchor, "%s", child);
+        yb_snprintf(SEL.anchor, sizeof SEL.anchor, "%s", child);
         SEL.multi = true;
         return false;
     }
@@ -532,7 +532,7 @@ static void drop_target(cui_vec2 m, const cui_scroll_info *si) {
         if (FL[idx].dir) { DR.over = idx; target = FL[idx].path; }
         else { DR.over = FL[idx].parent; target = DR.over >= 0 ? FL[DR.over].path : ""; }
     }
-    yc_snprintf(DR.target, sizeof DR.target, "%s", target);
+    yb_snprintf(DR.target, sizeof DR.target, "%s", target);
     if (DR.outside) { DR.target_ok = true; return; }
     const char *items[SEL_MAX];
     int n = drag_items(items, SEL_MAX), moving = 0;
@@ -551,15 +551,15 @@ static void drop_rows(int64_t root) {
     int n = drag_items(items, SEL_MAX), sent = 0;
     char **copies = malloc(sizeof *copies * (size_t)(n ? n : 1));   /* (the selection is cleared below: the paths kept) */
     if (!copies) abort();
-    for (int i = 0; i < n; i++) copies[i] = yc_strdup(items[i]);
+    for (int i = 0; i < n; i++) copies[i] = yb_strdup(items[i]);
     sel_clear();
     for (int i = 0; i < n; i++) {
         char parent[512];
         parent_of(copies[i], parent, sizeof parent);
         if (DR.copy) { ui_cmd(CMD_FILE_OP, 0, root, copies[i], DR.target, FILE_OP_COPY, 0); sent++; }
         else if (strcmp(parent, DR.target)) {
-            const char *name = yc_basename(copies[i]);
-            char *to = *DR.target ? yc_printf("%s/%s", DR.target, name) : yc_strdup(name);
+            const char *name = yb_basename(copies[i]);
+            char *to = *DR.target ? yb_printf("%s/%s", DR.target, name) : yb_strdup(name);
             ui_cmd(CMD_FILE_OP, 0, root, copies[i], to, FILE_OP_MOVE, 0);
             free(to);
             sent++;
@@ -680,7 +680,7 @@ static void drag_paint(cui_ctx *ui, const cui_scroll_info *si) {
         g.many = n > 1;
         g.dir = DR.press_dir;
         if (n > 1) TRF(g.label, sizeof g.label, files_drag_items, TN("n", n));
-        else yc_snprintf(g.label, sizeof g.label, "%s", yc_basename(DR.press));
+        else yb_snprintf(g.label, sizeof g.label, "%s", yb_basename(DR.press));
         cui_paint_overlay(ui, paint_ghost, &g, sizeof g);
     }
 }
@@ -699,7 +699,7 @@ void ui_files_test_click(cui_ctx *ui, const char *path, int mods) {
     else if (mods & CUI_MOD_PRIMARY) {
         if (!SEL.multi) sel_from_shown();
         if (sel_has(path)) sel_remove(path); else sel_add(path);
-        yc_snprintf(SEL.anchor, sizeof SEL.anchor, "%s", path);
+        yb_snprintf(SEL.anchor, sizeof SEL.anchor, "%s", path);
         SEL.multi = true;
     } else {   /* as a click: a file opens */
         sel_only(path);
@@ -709,8 +709,8 @@ void ui_files_test_click(cui_ctx *ui, const char *path, int mods) {
 }
 int ui_files_test_selected(const char ***paths) { if (paths) *paths = (const char **)SEL.p; return SEL.multi ? SEL.n : SEL.n ? 1 : 0; }
 void ui_files_test_drop(int64_t root, const char *press, const char *folder, bool copy) {
-    yc_snprintf(DR.press, sizeof DR.press, "%s", press);
-    yc_snprintf(DR.target, sizeof DR.target, "%s", folder);
+    yb_snprintf(DR.press, sizeof DR.press, "%s", press);
+    yb_snprintf(DR.target, sizeof DR.target, "%s", folder);
     DR.copy = copy;
     drop_rows(root);
 }
@@ -723,14 +723,14 @@ static void sel_collected(int op, bool ok, const char *path) {
     if (!ok || !path) return;
     sel_add(path);
     SEL.multi = SEL.n > 1 || (M.files.path && strcmp(M.files.path, path));
-    yc_snprintf(SEL.anchor, sizeof SEL.anchor, "%s", path);
+    yb_snprintf(SEL.anchor, sizeof SEL.anchor, "%s", path);
 }
 
 /* folders open under a renamed or moved one stay open where it went */
 static void open_renamed(const char *from, const char *to) {
     for (int i = 0; i < M.files.nopen; i++)
         if (within(M.files.open[i], from) && *from) {
-            char *now = yc_printf("%s%s", to, M.files.open[i] + strlen(from));
+            char *now = yb_printf("%s%s", to, M.files.open[i] + strlen(from));
             free(M.files.open[i]);
             M.files.open[i] = now;
         }
@@ -740,7 +740,7 @@ static void open_renamed(const char *from, const char *to) {
 static void row_menu(cui_ctx *ui, int64_t root, const char *child, const char *name, bool dir) {
     if (!kit_context_menu_begin(ui, "row-menu")) return;
     char parent[512];
-    if (dir) yc_snprintf(parent, sizeof parent, "%s", child);
+    if (dir) yb_snprintf(parent, sizeof parent, "%s", child);
     else parent_of(child, parent, sizeof parent);
     if (kit_menu_item(ui, TR(files_new_file))) new_in(root, false, parent);
     if (kit_menu_item(ui, TR(files_new_folder))) new_in(root, true, parent);
@@ -749,7 +749,7 @@ static void row_menu(cui_ctx *ui, int64_t root, const char *child, const char *n
     if (!M.core.remote && kit_menu_item(ui, reveal)) ui_cmd(CMD_FILE_OP, 0, root, child, NULL, FILE_OP_REVEAL, 0);   /* (batch 9: not on another machine) */
     kit_menu_separator(ui);
     if (kit_menu_item(ui, TR(files_copy_path))) {
-        char *full = yc_printf("%s/%s", model_root_path(root), child);
+        char *full = yb_printf("%s/%s", model_root_path(root), child);
         cui_set_clipboard_text(ui, full);
         free(full);
     }
@@ -759,13 +759,13 @@ static void row_menu(cui_ctx *ui, int64_t root, const char *child, const char *n
     if (many) {
         TRF(label, sizeof label, files_copy_paths, TN("n", SEL.n));
         if (kit_menu_item(ui, label)) {
-            yc_buf b = { 0 };
+            yb_buf b = { 0 };
             for (int i = 0; i < SEL.n; i++) {
-                char *full = yc_printf("%s/%s\n", model_root_path(root), SEL.p[i]);
-                yc_buf_puts(&b, full);
+                char *full = yb_printf("%s/%s\n", model_root_path(root), SEL.p[i]);
+                yb_buf_puts(&b, full);
                 free(full);
             }
-            char *text = yc_buf_take(&b);
+            char *text = yb_buf_take(&b);
             if (text) { size_t n = strlen(text); if (n) text[n - 1] = 0; cui_set_clipboard_text(ui, text); }
             free(text);
         }
@@ -773,8 +773,8 @@ static void row_menu(cui_ctx *ui, int64_t root, const char *child, const char *n
     kit_menu_separator(ui);
     if (!many && kit_menu_item(ui, TR(files_rename))) {
         REN.on = REN.focus = true;
-        yc_snprintf(REN.path, sizeof REN.path, "%s", child);
-        yc_snprintf(REN.name, sizeof REN.name, "%s", name);
+        yb_snprintf(REN.path, sizeof REN.path, "%s", child);
+        yb_snprintf(REN.name, sizeof REN.name, "%s", name);
     }
     if (many) {
         TRF(label, sizeof label, files_trash_items, TN("n", SEL.n));
@@ -790,14 +790,14 @@ static void row_menu(cui_ctx *ui, int64_t root, const char *child, const char *n
 
 /* self test: rename and trash, as the menu would */
 void ui_files_test_rename(int64_t root, const char *from, const char *to) {
-    yc_snprintf(REN.pending, sizeof REN.pending, "%s", from);
+    yb_snprintf(REN.pending, sizeof REN.pending, "%s", from);
     ui_cmd(CMD_FILE_OP, 0, root, from, to, FILE_OP_RENAME, 0);
 }
 void ui_files_test_trash(int64_t root, const char *path) { ui_cmd(CMD_FILE_OP, 0, root, path, NULL, FILE_OP_TRASH, 0); }
 
 /* self test: a new file in folder, named name, as the field's Enter would */
 void ui_files_test_new(int64_t root, const char *folder, const char *name) {
-    char *rel = *folder ? yc_printf("%s/%s", folder, name) : yc_strdup(name);
+    char *rel = *folder ? yb_printf("%s/%s", folder, name) : yb_strdup(name);
     ui_cmd(CMD_FILE_OP, 0, root, rel, NULL, FILE_OP_NEW_FILE, 0);
     free(rel);
 }
@@ -824,7 +824,7 @@ static void new_entry(cui_ctx *ui, int64_t root, int depth) {
         if (r & CUI_SUBMITTED) {
             NEW.on = false;
             if (name_ok(NEW.name)) {
-                char *rel = *NEW.parent ? yc_printf("%s/%s", NEW.parent, NEW.name) : yc_strdup(NEW.name);
+                char *rel = *NEW.parent ? yb_printf("%s/%s", NEW.parent, NEW.name) : yb_strdup(NEW.name);
                 ui_cmd(CMD_FILE_OP, 0, root, rel, NULL, NEW.dir ? FILE_OP_NEW_DIR : FILE_OP_NEW_FILE, 0);
                 free(rel);
             }
@@ -841,7 +841,7 @@ static int row_of(const char *path, const char *target, int *row) {
     const ui_dir *d = find_dir(path);
     if (!d) return -1;
     for (int i = 0; i < d->n; i++) {
-        char *child = *path ? yc_printf("%s/%s", path, d->names[i]) : yc_strdup(d->names[i]);
+        char *child = *path ? yb_printf("%s/%s", path, d->names[i]) : yb_strdup(d->names[i]);
         int at = (*row)++;
         if (!strcmp(child, target)) { free(child); return at; }
         int found = d->dirs[i] && open_index(child) >= 0 ? row_of(child, target, row) : -1;
@@ -855,7 +855,7 @@ void ui_files_locate(int64_t root) {
     if (!root || !M.files.path) return;
     char at[512];
     for (const char *s = strchr(M.files.path, '/'); s; s = strchr(s + 1, '/')) {
-        yc_snprintf(at, sizeof at, "%.*s", (int)(s - M.files.path), M.files.path);
+        yb_snprintf(at, sizeof at, "%.*s", (int)(s - M.files.path), M.files.path);
         if (open_index(at) < 0) toggle_open(root, at);
     }
     M.sidebar_view = VIEW_FILES;
@@ -880,7 +880,7 @@ static int rows_under(const char *path) {
     int n = d->n + (NEW.on && !strcmp(NEW.parent, path)) + (d->more > 0);
     for (int i = 0; i < d->n; i++) {
         if (!d->dirs[i]) continue;
-        char *child = *path ? yc_printf("%s/%s", path, d->names[i]) : yc_strdup(d->names[i]);
+        char *child = *path ? yb_printf("%s/%s", path, d->names[i]) : yb_strdup(d->names[i]);
         if (open_index(child) >= 0) n += rows_under(child);
         free(child);
     }
@@ -954,7 +954,7 @@ static void tree(cui_ctx *ui, int64_t root, const char *path, int depth) {
         return;
     }
     for (int i = 0; i < d->n; i++) {
-        char *child = *path ? yc_printf("%s/%s", path, d->names[i]) : yc_strdup(d->names[i]);
+        char *child = *path ? yb_printf("%s/%s", path, d->names[i]) : yb_strdup(d->names[i]);
         bool open = d->dirs[i] && open_index(child) >= 0;
         if (VT.on && !(REN.on && !strcmp(REN.path, child)) && vt_skip(open ? rows_under(child) : 0)) { free(child); continue; }
         vt_flush(ui);
@@ -962,7 +962,7 @@ static void tree(cui_ctx *ui, int64_t root, const char *path, int depth) {
         cui_push_id(ui, child);
         tree_row_paint r;
         memset(&r, 0, sizeof r);
-        yc_snprintf(r.name, sizeof r.name, "%s", d->names[i]);
+        yb_snprintf(r.name, sizeof r.name, "%s", d->names[i]);
         r.depth = depth;
         r.dir = d->dirs[i];
         r.ignored = d->ignored && d->ignored[i];
@@ -1002,12 +1002,12 @@ static void tree(cui_ctx *ui, int64_t root, const char *path, int depth) {
             DR.held = true;
             DR.dragging = false;
             DR.at = cui_mouse_pos(ui);
-            yc_snprintf(DR.press, sizeof DR.press, "%s", child);
+            yb_snprintf(DR.press, sizeof DR.press, "%s", child);
             DR.press_dir = d->dirs[i];
         }
         if (res.clicked && !DR.dragging && !DR.dropped) {
             M.files.tree_focused = true;
-            yc_replace(&M.files.folder_pick, d->dirs[i] ? child : path);
+            yb_replace(&M.files.folder_pick, d->dirs[i] ? child : path);
             if (!sel_click(ui, child)) { /* Shift or Cmd: only the selection */ }
             else if (d->dirs[i]) toggle_open(root, child);
             else ui_tab_open_file(root, child, ui_pref(PREF_PREVIEW_TABS) && !ui_double_click(ui, child));   /* one click a preview tab (Files > Preview Tabs), two a tab that stays */
@@ -1043,7 +1043,7 @@ static bool ends_with(const char *s, const char *suffix) {
 /* U19: decoded by the core (RK_IMAGE, its longer side at most 2048 pixels), not on the UI thread; the texture is the
  * picture cache's (look/pictures.c). Waiting: a placeholder; it cannot be read: the reason */
 static void image_preview(cui_ctx *ui, int64_t root, const char *rel) {
-    if (!IMG.path || strcmp(IMG.path, rel)) { yc_replace(&IMG.path, rel); memset(&IMG.view, 0, sizeof IMG.view); }
+    if (!IMG.path || strcmp(IMG.path, rel)) { yb_replace(&IMG.path, rel); memset(&IMG.view, 0, sizeof IMG.view); }
     ui_picture pic = ui_picture_use(ui, root, rel, 2048, YC_PRIO_VISIBLE);
     if (pic.state == UI_PIC_LOADING) {
         kit_skeleton_box(ui, "image-wait", CUI_FILL, CUI_FILL, KIT_SKELETON_CODE, UI_CODE_LINE, KIT_AT_ONCE(pic.since > 0 ? pic.since : cui_time(ui)));
@@ -1107,7 +1107,7 @@ static void csv_row(cui_ctx *ui, const char *text, int i, bool head) {
     c->odd = i % 2;
     memcpy(c->w, CSV.w, sizeof c->w);
     size_t end = i + 1 < CSV.nrows ? CSV.rows[i + 1] : CSV.n;
-    for (int k = 0; k < CSV.ncols; k++) yc_csv_cell(text, CSV.rows[i], end, CSV.sep, k, c->text[k], CSV_CELL);
+    for (int k = 0; k < CSV.ncols; k++) yb_csv_cell(text, CSV.rows[i], end, CSV.sep, k, c->text[k], CSV_CELL);
     float total = 0;
     for (int k = 0; k < CSV.ncols; k++) total += CSV.w[k];
     kit_painted(ui, "csv-row", CUI_PX(total), CUI_PX(CSV_ROW), paint_csv_row, c, sizeof *c);
@@ -1123,17 +1123,17 @@ static void csv_preview(cui_ctx *ui, int64_t root, const char *path) {
     if (fs.n > CSV_TABLE_MAX) { cui_box(ui, .width = CUI_FILL, .pad = 16) { kit_alert(ui, TR(files_csv_too_large), NULL, KIT_TONE_WARNING); } return; }
     if (CSV.root != root || !CSV.path || strcmp(CSV.path, path) || CSV.ver != fs.ver || CSV.n != fs.n) {   /* indexed again */
         CSV.root = root;
-        yc_replace(&CSV.path, path);
+        yb_replace(&CSV.path, path);
         CSV.ver = fs.ver;
         CSV.n = fs.n;
-        CSV.sep = yc_csv_sep(path);
-        if (!CSV.rows) CSV.rows = malloc(sizeof(uint32_t) * YC_CSV_ROWS);
+        CSV.sep = yb_csv_sep(path);
+        if (!CSV.rows) CSV.rows = malloc(sizeof(uint32_t) * YB_CSV_ROWS);
         if (!CSV.rows) abort();
-        CSV.nrows = yc_csv_rows(text, fs.n, CSV.sep, CSV.rows, YC_CSV_ROWS, &CSV.more);
+        CSV.nrows = yb_csv_rows(text, fs.n, CSV.sep, CSV.rows, YB_CSV_ROWS, &CSV.more);
         CSV.ncols = 0;
         for (int i = 0; i < CSV.nrows && i < CSV_MEASURE; i++) {
             size_t end = i + 1 < CSV.nrows ? CSV.rows[i + 1] : CSV.n;
-            int nc = yc_csv_cell(text, CSV.rows[i], end, CSV.sep, -1, NULL, 0);
+            int nc = yb_csv_cell(text, CSV.rows[i], end, CSV.sep, -1, NULL, 0);
             if (nc > CSV.ncols) CSV.ncols = nc > CSV_SHOWN_COLS ? CSV_SHOWN_COLS : nc;
         }
         for (int k = 0; k < CSV.ncols; k++) {
@@ -1141,7 +1141,7 @@ static void csv_preview(cui_ctx *ui, int64_t root, const char *path) {
             for (int i = 0; i < CSV.nrows && i < CSV_MEASURE; i++) {
                 char cell[CSV_CELL];
                 size_t end = i + 1 < CSV.nrows ? CSV.rows[i + 1] : CSV.n;
-                yc_csv_cell(text, CSV.rows[i], end, CSV.sep, k, cell, sizeof cell);
+                yb_csv_cell(text, CSV.rows[i], end, CSV.sep, k, cell, sizeof cell);
                 float cw = cui_measure_text(ui, i ? CUI_FONT_BODY : CUI_FONT_MEDIUM, KIT_FONT_SMALL, cell, -1).width + 20;
                 if (cw > w) w = cw;
             }
@@ -1208,12 +1208,12 @@ static void preview(cui_ctx *ui, int64_t root) {
         if (M.core.remote && kit_icon_button(ui, CUI_ICON_FOLDER_OPEN, TR(files_open_system))) {   /* another machine's: its bytes here first */
             static int fetch_seq;
             yc_msg *m = yc_msg_new(CMD_FETCH_FILE);
-            m->thread = root; m->seq = ++fetch_seq; m->s1 = yc_strdup(F->path);
+            m->thread = root; m->seq = ++fetch_seq; m->s1 = yb_strdup(F->path);
             yc_core_send(m);
-            yc_replace(&M.toast_text, TR(files_open_fetching)); M.toast_tone = 1;
+            yb_replace(&M.toast_text, TR(files_open_fetching)); M.toast_tone = 1;
         } else if (!M.core.remote && kit_icon_button(ui, CUI_ICON_FOLDER_OPEN, TR(files_open_system))) {
-            char *path = yc_printf("%s/%s", model_root_path(root), F->path);
-            char *full = yc_file_url(path);
+            char *path = yb_printf("%s/%s", model_root_path(root), F->path);
+            char *full = yb_file_url(path);
             cui_app_open_url(full);
             free(full); free(path);
         }
@@ -1260,7 +1260,7 @@ static void flatten(const char *path, int depth, int parent) {
     for (int i = 0; i < d->n; i++) {
         if (nfl == capfl) { capfl = capfl ? capfl * 2 : 256; FL = realloc(FL, sizeof *FL * (size_t)capfl); }
         int at = nfl++;
-        char *child = *path ? yc_printf("%s/%s", path, d->names[i]) : yc_strdup(d->names[i]);
+        char *child = *path ? yb_printf("%s/%s", path, d->names[i]) : yb_strdup(d->names[i]);
         bool open = d->dirs[i] && open_index(child) >= 0;
         FL[at] = (flat_row){ child, d->names[i], depth, parent, 0, d->dirs[i], open };
         if (open) flatten(child, depth + 1, at);
@@ -1379,9 +1379,9 @@ static void paint_outline_row(cui_ctx *ui, cui_rect row, void *user) {
         cui_draw_rect(ui, (cui_rect){ roundf(indent + (float)level * KIT_TREE_INDENT + 4), row.y, 1, row.h }, CUI_CORNERS(0), kit_c(p->indent_guide));
     float x = indent + (float)o->depth * KIT_TREE_INDENT;
     /* Winc's symbol_look: the syntax color of names of that kind; headings and sections muted */
-    kit_color c = o->kind == YC_SYM_FUNCTION || o->kind == YC_SYM_METHOD ? p->syntax[KIT_SC_FUNCTION]
-               : o->kind == YC_SYM_TYPE ? p->syntax[KIT_SC_BUILTIN] : o->kind == YC_SYM_MODULE ? p->syntax[KIT_SC_KEYWORD]
-               : o->kind == YC_SYM_VARIABLE ? p->syntax[KIT_SC_PROPERTY] : p->text_muted;
+    kit_color c = o->kind == YB_SYM_FUNCTION || o->kind == YB_SYM_METHOD ? p->syntax[KIT_SC_FUNCTION]
+               : o->kind == YB_SYM_TYPE ? p->syntax[KIT_SC_BUILTIN] : o->kind == YB_SYM_MODULE ? p->syntax[KIT_SC_KEYWORD]
+               : o->kind == YB_SYM_VARIABLE ? p->syntax[KIT_SC_PROPERTY] : p->text_muted;
     ui_icon_symbol(ui, x + 14 + 1.5f, cy - 7.5f, o->kind, kit_c(c));
     float lx = row.x + 48 + (float)o->depth * KIT_TREE_INDENT;
     char shown[200];
@@ -1405,7 +1405,7 @@ static void outline_section(cui_ctx *ui) {
 static void outline_rows(cui_ctx *ui) {
     ui_tab *tab = ui_tab_active();
     int n = 0;
-    const yc_symbol *s = tab && tab->kind == TAB_FILE ? ui_editor_symbols(&n) : NULL;
+    const yb_symbol *s = tab && tab->kind == TAB_FILE ? ui_editor_symbols(&n) : NULL;
     if (!n) {
         cui_box(ui, .width = CUI_FILL, .height = CUI_PX(OUTLINE_ROWS * KIT_TREE_ROW), .align = CUI_ALIGN_CENTER, .justify = CUI_JUSTIFY_CENTER) {
             kit_text(ui, tab && tab->kind == TAB_FILE ? TR(files_no_symbols) : TR(files_open_for_symbols), .small = true, .tone = KIT_TONE_DIM, .nowrap = true);
@@ -1421,13 +1421,13 @@ static void outline_rows(cui_ctx *ui) {
             if (s[i].heading) {   /* Markdown headings as written: their #s show the level */
                 char marks[8] = "######";
                 marks[s[i].heading > 6 ? 6 : s[i].heading] = 0;
-                yc_snprintf(o.label, sizeof o.label, "%s %s", marks, s[i].name);
-            } else yc_snprintf(o.label, sizeof o.label, "%s", s[i].name);
+                yb_snprintf(o.label, sizeof o.label, "%s %s", marks, s[i].name);
+            } else yb_snprintf(o.label, sizeof o.label, "%s", s[i].name);
             o.kind = s[i].kind;
             o.depth = s[i].depth;
             o.current = i == current;
             char id[24];
-            yc_snprintf(id, sizeof id, "sym-%d", i);
+            yb_snprintf(id, sizeof id, "sym-%d", i);
             o.hovered = kit_hovering(ui, id);
             if (kit_painted(ui, id, CUI_FILL, CUI_PX(KIT_TREE_ROW), paint_outline_row, &o, sizeof o).clicked) {
                 M.files.goto_line = s[i].line + 1;
@@ -1435,7 +1435,7 @@ static void outline_rows(cui_ctx *ui) {
                 M.files.goto_len = (int)strlen(s[i].name);
                 ui_editor_focus_next();
             }
-            if (o.hovered) kit_tooltip(ui, yc_symbol_kind_name(s[i].kind), UI_K_NONE);
+            if (o.hovered) kit_tooltip(ui, yb_symbol_kind_name(s[i].kind), UI_K_NONE);
         }
     }
 }
@@ -1464,7 +1464,7 @@ bool ui_files_test_row_point(const char *path, float *x, float *y) {
     *y = test_row_rect.y + test_row_rect.h / 2;
     return true;
 }
-float ui_files_test_fold(const char *path) { yc_snprintf(fold_probe, sizeof fold_probe, "%s", path); return fold_probed; }
+float ui_files_test_fold(const char *path) { yb_snprintf(fold_probe, sizeof fold_probe, "%s", path); return fold_probed; }
 void ui_files_test_hovers(int *rows, bool *head) { *rows = hovered_rows_last; *head = head_hovered; }
 
 void ui_files_tree(cui_ctx *ui) {
@@ -1522,7 +1522,7 @@ void ui_files_tree(cui_ctx *ui) {
             for (int i = 0; i < nst; i++) {
                 const flat_row *f = &FL[st[i].index];
                 tree_row_paint *r = &sp.rows[i];
-                yc_snprintf(r->name, sizeof r->name, "%s", f->name ? f->name : "");
+                yb_snprintf(r->name, sizeof r->name, "%s", f->name ? f->name : "");
                 r->depth = f->depth;
                 r->dir = true;
                 r->open = true;
@@ -1559,7 +1559,7 @@ void ui_file_view(cui_ctx *ui) {
     ui_file_state fs = model_file(root, tab->path, YC_PRIO_VISIBLE);
     if (FV.root != root || !FV.path || strcmp(FV.path, tab->path)) {   /* another file: its own wait and fade */
         FV.root = root;
-        yc_replace(&FV.path, tab->path);
+        yb_replace(&FV.path, tab->path);
         FV.waited = FV.held = false;
         FV.shown_at = FV.since = 0;
     }

@@ -93,7 +93,7 @@ static uint32_t utf8_next(const unsigned char **p, const unsigned char *end) {
     return c;
 }
 
-size_t yc_syn_decode(const char *str, size_t len, uint32_t *out, uint32_t *offsets, size_t cap) {
+size_t yb_syn_decode(const char *str, size_t len, uint32_t *out, uint32_t *offsets, size_t cap) {
     const unsigned char *s = (const unsigned char *)str, *end = s + len, *start = s;
     size_t n = 0;
     while (s < end && n < cap) {
@@ -106,10 +106,10 @@ size_t yc_syn_decode(const char *str, size_t len, uint32_t *out, uint32_t *offse
 
 /* ---- the lexer ---- */
 
-typedef struct { yc_token *buf; size_t cap, count; } tokbuf;
+typedef struct { yb_token *buf; size_t cap, count; } tokbuf;
 
 typedef struct {
-    const yc_language *L;
+    const yb_language *L;
     const uint32_t *c;
     size_t n;
     tokbuf *tok;           /* NULL: only the line's end state is wanted */
@@ -117,20 +117,20 @@ typedef struct {
     uint8_t depth, unclosed;
     bool closes_known;
     bool has_heredoc;
-    yc_line_state heredoc;
+    yb_line_state heredoc;
     bool selector, expect_property, in_value, table_row;
 } lexer;
 
-typedef struct { bool done; size_t at; yc_line_state st; } res;
+typedef struct { bool done; size_t at; yb_line_state st; } res;
 static res go(size_t at) { res r = { false, at, { 0, 0, 0 } }; return r; }
-static res stop(yc_line_state st) { res r = { true, 0, st }; return r; }
+static res stop(yb_line_state st) { res r = { true, 0, st }; return r; }
 
-static yc_line_state ls(uint8_t tag, uint8_t a, uint16_t b) { yc_line_state s = { tag, a, b }; return s; }
-static const yc_line_state NORMAL = { YC_LS_NORMAL, 0, 0 };
-bool yc_syn_state_eq(yc_line_state a, yc_line_state b) { return a.tag == b.tag && a.a == b.a && a.b == b.b; }
-static bool is_normal(yc_line_state s) { return s.tag == YC_LS_NORMAL; }
+static yb_line_state ls(uint8_t tag, uint8_t a, uint16_t b) { yb_line_state s = { tag, a, b }; return s; }
+static const yb_line_state NORMAL = { YB_LS_NORMAL, 0, 0 };
+bool yb_syn_state_eq(yb_line_state a, yb_line_state b) { return a.tag == b.tag && a.a == b.a && a.b == b.b; }
+static bool is_normal(yb_line_state s) { return s.tag == YB_LS_NORMAL; }
 
-static void lexer_init(lexer *x, const yc_language *L, const uint32_t *c, size_t n, tokbuf *tok, size_t base) {
+static void lexer_init(lexer *x, const yb_language *L, const uint32_t *c, size_t n, tokbuf *tok, size_t base) {
     memset(x, 0, sizeof *x);
     x->L = L; x->c = c; x->n = n; x->tok = tok; x->base = base;
 }
@@ -139,7 +139,7 @@ static void push(lexer *x, size_t start, size_t end, int kind) {
     if (end <= start || !x->tok) return;
     tokbuf *t = x->tok;
     /* tokens come in order; a full buffer keeps the first ones */
-    if (t->count < t->cap) t->buf[t->count] = (yc_token){ (uint32_t)(x->base + start), (uint32_t)(x->base + end), (uint8_t)kind };
+    if (t->count < t->cap) t->buf[t->count] = (yb_token){ (uint32_t)(x->base + start), (uint32_t)(x->base + end), (uint8_t)kind };
     t->count++;
 }
 
@@ -246,50 +246,50 @@ static size_t escape_len(const uint32_t *c, size_t n, size_t j) {
 
 /* ---- states of embedded code in one byte ---- */
 
-static uint8_t compact(yc_line_state s) {
+static uint8_t compact(yb_line_state s) {
     switch (s.tag) {
-    case YC_LS_BACKTICK: return 1;
-    case YC_LS_STYLE_VALUE: return 2;
-    case YC_LS_TRIPLE_DOUBLE: return 3;
-    case YC_LS_TRIPLE_SINGLE: return 4;
-    case YC_LS_DOUBLE_QUOTE: return 5;
-    case YC_LS_SINGLE_QUOTE: return 6;
-    case YC_LS_RAW0: return 7;
-    case YC_LS_RAW1: return 8;
-    case YC_LS_RAW2: return 9;
-    case YC_LS_BLOCK_STRING: return s.a < 0x10 ? (uint8_t)(0x10 | s.a) : 0;
-    case YC_LS_TAG: return s.a < 0x10 ? (uint8_t)(0x20 | s.a) : 0;
-    case YC_LS_BLOCK_COMMENT: return s.a < 8 && s.b < 8 ? (uint8_t)(0x40 | s.a << 3 | s.b) : 0;
-    case YC_LS_LONG_STRING: return s.a < 0x40 ? (uint8_t)(0x80 | s.a) : 0;
-    case YC_LS_LONG_COMMENT: return s.a < 0x40 ? (uint8_t)(0xC0 | s.a) : 0;
+    case YB_LS_BACKTICK: return 1;
+    case YB_LS_STYLE_VALUE: return 2;
+    case YB_LS_TRIPLE_DOUBLE: return 3;
+    case YB_LS_TRIPLE_SINGLE: return 4;
+    case YB_LS_DOUBLE_QUOTE: return 5;
+    case YB_LS_SINGLE_QUOTE: return 6;
+    case YB_LS_RAW0: return 7;
+    case YB_LS_RAW1: return 8;
+    case YB_LS_RAW2: return 9;
+    case YB_LS_BLOCK_STRING: return s.a < 0x10 ? (uint8_t)(0x10 | s.a) : 0;
+    case YB_LS_TAG: return s.a < 0x10 ? (uint8_t)(0x20 | s.a) : 0;
+    case YB_LS_BLOCK_COMMENT: return s.a < 8 && s.b < 8 ? (uint8_t)(0x40 | s.a << 3 | s.b) : 0;
+    case YB_LS_LONG_STRING: return s.a < 0x40 ? (uint8_t)(0x80 | s.a) : 0;
+    case YB_LS_LONG_COMMENT: return s.a < 0x40 ? (uint8_t)(0xC0 | s.a) : 0;
     default: return 0;
     }
 }
 
-static yc_line_state expand(uint8_t v) {
+static yb_line_state expand(uint8_t v) {
     switch (v) {
-    case 1: return ls(YC_LS_BACKTICK, 0, 0);
-    case 2: return ls(YC_LS_STYLE_VALUE, 0, 0);
-    case 3: return ls(YC_LS_TRIPLE_DOUBLE, 0, 0);
-    case 4: return ls(YC_LS_TRIPLE_SINGLE, 0, 0);
-    case 5: return ls(YC_LS_DOUBLE_QUOTE, 0, 0);
-    case 6: return ls(YC_LS_SINGLE_QUOTE, 0, 0);
-    case 7: return ls(YC_LS_RAW0, 0, 0);
-    case 8: return ls(YC_LS_RAW1, 0, 0);
-    case 9: return ls(YC_LS_RAW2, 0, 0);
+    case 1: return ls(YB_LS_BACKTICK, 0, 0);
+    case 2: return ls(YB_LS_STYLE_VALUE, 0, 0);
+    case 3: return ls(YB_LS_TRIPLE_DOUBLE, 0, 0);
+    case 4: return ls(YB_LS_TRIPLE_SINGLE, 0, 0);
+    case 5: return ls(YB_LS_DOUBLE_QUOTE, 0, 0);
+    case 6: return ls(YB_LS_SINGLE_QUOTE, 0, 0);
+    case 7: return ls(YB_LS_RAW0, 0, 0);
+    case 8: return ls(YB_LS_RAW1, 0, 0);
+    case 9: return ls(YB_LS_RAW2, 0, 0);
     default: break;
     }
-    if (v >= 0x10 && v <= 0x1F) return ls(YC_LS_BLOCK_STRING, v & 0x0F, 0);
-    if (v >= 0x20 && v <= 0x2F) return ls(YC_LS_TAG, v & 0x0F, 0);
-    if (v >= 0x40 && v <= 0x7F) { uint16_t d = v & 7; return ls(YC_LS_BLOCK_COMMENT, (v >> 3) & 7, d ? d : 1); }
-    if (v >= 0x80 && v <= 0xBF) return ls(YC_LS_LONG_STRING, v & 0x3F, 0);
-    if (v >= 0xC0) return ls(YC_LS_LONG_COMMENT, v & 0x3F, 0);
+    if (v >= 0x10 && v <= 0x1F) return ls(YB_LS_BLOCK_STRING, v & 0x0F, 0);
+    if (v >= 0x20 && v <= 0x2F) return ls(YB_LS_TAG, v & 0x0F, 0);
+    if (v >= 0x40 && v <= 0x7F) { uint16_t d = v & 7; return ls(YB_LS_BLOCK_COMMENT, (v >> 3) & 7, d ? d : 1); }
+    if (v >= 0x80 && v <= 0xBF) return ls(YB_LS_LONG_STRING, v & 0x3F, 0);
+    if (v >= 0xC0) return ls(YB_LS_LONG_COMMENT, v & 0x3F, 0);
     return NORMAL;
 }
 
-const yc_language *yc_syn_state_language(yc_line_state s) {
-    if (s.tag == YC_LS_EMBEDDED) return s.a ? yc_syn_embedded(true) : yc_syn_find("css");
-    if (s.tag == YC_LS_FENCE) return yc_syn_language_at(s.b >> 8);
+const yb_language *yb_syn_state_language(yb_line_state s) {
+    if (s.tag == YB_LS_EMBEDDED) return s.a ? yb_syn_embedded(true) : yb_syn_find("css");
+    if (s.tag == YB_LS_FENCE) return yb_syn_language_at(s.b >> 8);
     return NULL;
 }
 
@@ -299,7 +299,7 @@ typedef struct {
     const char *close;
     bool escapes, escape_tokens, doubled;
     int kind;
-    yc_line_state carry;
+    yb_line_state carry;
     const char *interp_open;   /* NULL: no interpolation */
     uint32_t interp_close;
     bool variables;
@@ -307,33 +307,33 @@ typedef struct {
 
 typedef struct { bool raw, interpolated; } prefix;
 
-static prefix plain_prefix(const yc_language *L) {
+static prefix plain_prefix(const yb_language *L) {
     prefix p = { false, L->interpolation && (!L->interpolation->prefixes || !L->interpolation->prefixes[0]) };
     return p;
 }
 
-static span quoted_span(const yc_language *L, const char *close, bool single, prefix pre, yc_line_state carry) {
+static span quoted_span(const yb_language *L, const char *close, bool single, prefix pre, yb_line_state carry) {
     span s;
     memset(&s, 0, sizeof s);
     s.escapes = !single || L->single_quote_escapes;
-    const yc_interpolation *it = L->interpolation && pre.interpolated && (!single || L->interpolation->single_quotes) ? L->interpolation : NULL;
+    const yb_interpolation *it = L->interpolation && pre.interpolated && (!single || L->interpolation->single_quotes) ? L->interpolation : NULL;
     bool vars;
     switch (L->variables) {
-    case YC_VARS_NONE: case YC_VARS_RUBY: vars = false; break;
-    case YC_VARS_IN_STRINGS: vars = it != NULL; break;
+    case YB_VARS_NONE: case YB_VARS_RUBY: vars = false; break;
+    case YB_VARS_IN_STRINGS: vars = it != NULL; break;
     default: vars = !single && !pre.raw; break;
     }
     s.close = close;
     s.escape_tokens = s.escapes && !pre.raw;
     s.doubled = L->doubled_quotes;
-    s.kind = YC_TOK_STRING;
+    s.kind = YB_TOK_STRING;
     s.carry = carry;
     if (it) { s.interp_open = it->open; s.interp_close = it->close; }
     s.variables = vars;
     return s;
 }
 
-static span literal_span(const char *close, int kind, yc_line_state carry) {
+static span literal_span(const char *close, int kind, yb_line_state carry) {
     span s;
     memset(&s, 0, sizeof s);
     s.close = close;
@@ -342,87 +342,87 @@ static span literal_span(const char *close, int kind, yc_line_state carry) {
     return s;
 }
 
-static span backtick_span(const yc_language *L) {
-    if (L->quoted_identifiers) return literal_span("`", YC_TOK_PROPERTY, NORMAL);
+static span backtick_span(const yb_language *L) {
+    if (L->quoted_identifiers) return literal_span("`", YB_TOK_PROPERTY, NORMAL);
     span s;
     memset(&s, 0, sizeof s);
     s.close = "`";
     s.escapes = s.escape_tokens = L->backtick_escapes;
-    s.kind = YC_TOK_STRING;
-    s.carry = ls(YC_LS_BACKTICK, 0, 0);
+    s.kind = YB_TOK_STRING;
+    s.carry = ls(YB_LS_BACKTICK, 0, 0);
     if (L->template_interpolation) { s.interp_open = "${"; s.interp_close = '}'; }
-    s.variables = !(L->variables == YC_VARS_NONE || L->variables == YC_VARS_IN_STRINGS || L->variables == YC_VARS_RUBY);
+    s.variables = !(L->variables == YB_VARS_NONE || L->variables == YB_VARS_IN_STRINGS || L->variables == YB_VARS_RUBY);
     return s;
 }
 
-static size_t block_count(const yc_language *L) {
+static size_t block_count(const yb_language *L) {
     size_t k = 0;
     while (L->block_strings && L->block_strings[k].open) k++;
     return k;
 }
 
-static bool block_string_span(const yc_language *L, uint8_t index, span *out) {
+static bool block_string_span(const yb_language *L, uint8_t index, span *out) {
     if (index >= block_count(L)) return false;
-    const yc_block_string *b = &L->block_strings[index];
+    const yb_block_string *b = &L->block_strings[index];
     span s;
     memset(&s, 0, sizeof s);
     s.close = b->close;
     s.doubled = L->doubled_quotes;
-    s.kind = YC_TOK_STRING;
-    s.carry = ls(YC_LS_BLOCK_STRING, index, 0);
+    s.kind = YB_TOK_STRING;
+    s.carry = ls(YB_LS_BLOCK_STRING, index, 0);
     if (L->interpolation && b->interpolate) { s.interp_open = L->interpolation->open; s.interp_close = L->interpolation->close; }
-    s.variables = b->interpolate && L->variables != YC_VARS_NONE;
+    s.variables = b->interpolate && L->variables != YB_VARS_NONE;
     *out = s;
     return true;
 }
 
 static const char *const RAW_CLOSE[3] = { "\"", "\"#", "\"##" };
 
-static bool state_span(yc_line_state st, const yc_language *L, span *out) {
+static bool state_span(yb_line_state st, const yb_language *L, span *out) {
     prefix plain = plain_prefix(L);
     switch (st.tag) {
-    case YC_LS_TRIPLE_DOUBLE: *out = quoted_span(L, "\"\"\"", false, plain, st); return true;
-    case YC_LS_TRIPLE_SINGLE: *out = quoted_span(L, "'''", true, plain, st); return true;
-    case YC_LS_DOUBLE_QUOTE: *out = quoted_span(L, "\"", false, plain, st); return true;
-    case YC_LS_SINGLE_QUOTE: *out = quoted_span(L, "'", true, plain, st); return true;
-    case YC_LS_BACKTICK: *out = backtick_span(L); return true;
-    case YC_LS_RAW0: case YC_LS_RAW1: case YC_LS_RAW2: *out = literal_span(RAW_CLOSE[st.tag - YC_LS_RAW0], YC_TOK_STRING, st); return true;
-    case YC_LS_BLOCK_STRING: return block_string_span(L, st.a, out);
+    case YB_LS_TRIPLE_DOUBLE: *out = quoted_span(L, "\"\"\"", false, plain, st); return true;
+    case YB_LS_TRIPLE_SINGLE: *out = quoted_span(L, "'''", true, plain, st); return true;
+    case YB_LS_DOUBLE_QUOTE: *out = quoted_span(L, "\"", false, plain, st); return true;
+    case YB_LS_SINGLE_QUOTE: *out = quoted_span(L, "'", true, plain, st); return true;
+    case YB_LS_BACKTICK: *out = backtick_span(L); return true;
+    case YB_LS_RAW0: case YB_LS_RAW1: case YB_LS_RAW2: *out = literal_span(RAW_CLOSE[st.tag - YB_LS_RAW0], YB_TOK_STRING, st); return true;
+    case YB_LS_BLOCK_STRING: return block_string_span(L, st.a, out);
     default: return false;
     }
 }
 
 /* ---- forward declarations ---- */
 
-static yc_line_state run(lexer *x, yc_line_state state);
+static yb_line_state run(lexer *x, yb_line_state state);
 static size_t token(lexer *x, size_t i);
 static size_t close_span(lexer *x, size_t start, size_t from, const span *s);
 static bool opening(lexer *x, size_t i, size_t *len, span *out);
-static yc_line_state markup_line(lexer *x, yc_line_state state);
-static bool fence(lexer *x, yc_line_state state, yc_line_state *next);
+static yb_line_state markup_line(lexer *x, yb_line_state state);
+static bool fence(lexer *x, yb_line_state state, yb_line_state *next);
 static res markdown_block(lexer *x);
 static size_t markdown_inline(lexer *x, size_t i);
 static size_t section_header(lexer *x);
-static void style_line_start(lexer *x, yc_line_state state);
+static void style_line_start(lexer *x, yb_line_state state);
 static size_t style_token(lexer *x, size_t i);
 static size_t key(lexer *x);
 static bool block_scalar_start(const lexer *x, uint8_t *key_col);
 static res block_scalar_line(lexer *x, uint8_t key_col);
-static yc_line_state heredoc_line(lexer *x, uint16_t tag);
+static yb_line_state heredoc_line(lexer *x, uint16_t tag);
 static bool heredoc_opening(const lexer *x, size_t i, size_t *end, uint16_t *tag);
 static bool variable(const lexer *x, size_t i, bool in_string, size_t *end, int *kind);
-static yc_line_state log_line(lexer *x);
+static yb_line_state log_line(lexer *x);
 static int classify(const lexer *x, size_t start, size_t end);
 
 /* ---- the line ---- */
 
-static yc_line_state line_end(lexer *x, yc_line_state carry) {
+static yb_line_state line_end(lexer *x, yb_line_state carry) {
     if (is_normal(carry)) {
         if (x->has_heredoc) return x->heredoc;
-        if (x->in_value) return ls(YC_LS_STYLE_VALUE, 0, 0);
+        if (x->in_value) return ls(YB_LS_STYLE_VALUE, 0, 0);
         if (x->L->block_scalars) {
             uint8_t k;
-            return block_scalar_start(x, &k) ? ls(YC_LS_BLOCK_SCALAR, k, 0) : NORMAL;
+            return block_scalar_start(x, &k) ? ls(YB_LS_BLOCK_SCALAR, k, 0) : NORMAL;
         }
     }
     return carry;
@@ -438,30 +438,30 @@ static size_t directive(lexer *x, size_t first) {
     size_t start = blank_from(x, first + 1), end = scan(x->c, x->n, start, p_word_dir);
     char name[32];
     if (!ascii_word(x->c + start, end - start, name, false) || !in_list(CODE_DIRECTIVES, name)) return NONE;
-    push(x, first, end, YC_TOK_DECORATOR);
+    push(x, first, end, YB_TOK_DECORATOR);
     size_t next = blank_from(x, end);
     if (!strcmp(name, "define") || !strcmp(name, "undef")) {
         size_t name_end = scan(x->c, x->n, next, p_word_dir);
-        push(x, next, name_end, YC_TOK_FUNCTION);
+        push(x, next, name_end, YB_TOK_FUNCTION);
         return name_end;
     }
     if ((!strcmp(name, "include") || !strcmp(name, "include_next") || !strcmp(name, "import")) && at(x, next) == '<') {
         for (size_t k = next; k < x->n; k++)
-            if (x->c[k] == '>') { push(x, next, k + 1, YC_TOK_STRING); return k + 1; }
+            if (x->c[k] == '>') { push(x, next, k + 1, YB_TOK_STRING); return k + 1; }
         return NONE;
     }
     return end;
 }
 
-static yc_line_state diff_line(lexer *x) {
+static yb_line_state diff_line(lexer *x) {
     const uint32_t *c = x->c;
     size_t n = x->n;
     int kind = -1;
-    if (starts_with(c, n, 0, "+++ ") || starts_with(c, n, 0, "--- ")) kind = YC_TOK_KEYWORD;
-    else if (starts_with(c, n, 0, "@@")) kind = YC_TOK_FUNCTION;
-    else if (n && c[0] == '+') kind = YC_TOK_INSERTED;
-    else if (n && c[0] == '-') kind = YC_TOK_DELETED;
-    else if (n && c[0] == '\\') kind = YC_TOK_COMMENT;
+    if (starts_with(c, n, 0, "+++ ") || starts_with(c, n, 0, "--- ")) kind = YB_TOK_KEYWORD;
+    else if (starts_with(c, n, 0, "@@")) kind = YB_TOK_FUNCTION;
+    else if (n && c[0] == '+') kind = YB_TOK_INSERTED;
+    else if (n && c[0] == '-') kind = YB_TOK_DELETED;
+    else if (n && c[0] == '\\') kind = YB_TOK_COMMENT;
     if (kind >= 0) push(x, 0, n, kind);
     return NORMAL;
 }
@@ -471,14 +471,14 @@ static bool followed_by_colon(const lexer *x, size_t end) {
     return false;
 }
 
-static size_t comment_pairs(const yc_language *L) {
+static size_t comment_pairs(const yb_language *L) {
     size_t k = 0;
     while (L->block_comments && L->block_comments[k].open) k++;
     return k;
 }
 
 static bool comment_opening(const lexer *x, size_t i, uint8_t *index, size_t *len) {
-    const yc_language *L = x->L;
+    const yb_language *L = x->L;
     if (L->line_start_comments && i != 0) return false;
     size_t np = comment_pairs(L);
     for (size_t k = 0; k < np && k < 256; k++)
@@ -491,14 +491,14 @@ static bool comment_opening(const lexer *x, size_t i, uint8_t *index, size_t *le
 }
 
 static res comment_close(lexer *x, size_t start, size_t from, uint8_t index, uint16_t depth) {
-    const yc_language *L = x->L;
+    const yb_language *L = x->L;
     size_t n = x->n;
     if (index >= comment_pairs(L)) return go(from);
     const char *open = L->block_comments[index].open, *close = L->block_comments[index].close;
     if (L->line_start_comments) {
-        push(x, start, n, YC_TOK_COMMENT);
+        push(x, start, n, YB_TOK_COMMENT);
         if (from == 0 && starts_with(x->c, n, 0, close)) return go(n);
-        return stop(ls(YC_LS_BLOCK_COMMENT, index, depth));
+        return stop(ls(YB_LS_BLOCK_COMMENT, index, depth));
     }
     size_t j = from, ol = utf8_count(open), cl = utf8_count(close);
     while (j < n) {
@@ -508,11 +508,11 @@ static res comment_close(lexer *x, size_t start, size_t from, uint8_t index, uin
         } else if (starts_with(x->c, n, j, close)) {
             j += cl;
             depth--;
-            if (depth == 0) { push(x, start, j, YC_TOK_COMMENT); return go(j); }
+            if (depth == 0) { push(x, start, j, YB_TOK_COMMENT); return go(j); }
         } else j++;
     }
-    push(x, start, n, YC_TOK_COMMENT);
-    return stop(ls(YC_LS_BLOCK_COMMENT, index, depth));
+    push(x, start, n, YB_TOK_COMMENT);
+    return stop(ls(YB_LS_BLOCK_COMMENT, index, depth));
 }
 
 static bool at_line_comment(const lexer *x, size_t i) {
@@ -528,12 +528,12 @@ static size_t hash_attribute(lexer *x, size_t i) {
     else if (starts_with(x->c, x->n, i + 1, "![")) open = i + 3;
     else return NONE;
     size_t end = scan(x->c, x->n, open, p_attr_path);
-    push(x, i, end, YC_TOK_DECORATOR);
+    push(x, i, end, YB_TOK_DECORATOR);
     return end;
 }
 
 static prefix prefix_at(const lexer *x, size_t i) {
-    const yc_language *L = x->L;
+    const yb_language *L = x->L;
     size_t start = 0;
     for (size_t k = i; k > 0; k--)
         if (!(is_ident(x->c[k - 1]) || x->c[k - 1] == '@')) { start = k; break; }
@@ -580,10 +580,10 @@ static bool apostrophe(const lexer *x, size_t i) {
     return x->L->apostrophes && i > 0 && (u_alnum(x->c[i - 1]) || x->c[i - 1] == '_');
 }
 
-static bool raw_opening(const lexer *x, size_t i, size_t *len, yc_line_state *state) {
+static bool raw_opening(const lexer *x, size_t i, size_t *len, yb_line_state *state) {
     const uint32_t *c = x->c;
     if (i > 0 && is_ident(c[i - 1])) return false;
-    bool rust = x->L->raw_strings == YC_RAW_RUST;
+    bool rust = x->L->raw_strings == YB_RAW_RUST;
     size_t j = i;
     if (rust) {
         if (at(x, j) == 'b') j++;
@@ -595,12 +595,12 @@ static bool raw_opening(const lexer *x, size_t i, size_t *len, yc_line_state *st
     if (hashes > 2) return false;
     if (at(x, j + hashes) != '"') return false;
     *len = j + hashes + 1 - i;
-    *state = ls((uint8_t)(YC_LS_RAW0 + hashes), 0, 0);
+    *state = ls((uint8_t)(YB_LS_RAW0 + hashes), 0, 0);
     return true;
 }
 
 static bool opening(lexer *x, size_t i, size_t *len, span *out) {
-    const yc_language *L = x->L;
+    const yb_language *L = x->L;
     uint32_t c = x->c[i];
     size_t nb = block_count(L);
     for (size_t k = 0; k < nb && k < 256; k++)
@@ -609,15 +609,15 @@ static bool opening(lexer *x, size_t i, size_t *len, span *out) {
             return block_string_span(L, (uint8_t)k, out);
         }
     if (L->triple_quotes) {
-        if (starts_with(x->c, x->n, i, "\"\"\"")) { *out = quoted_span(L, "\"\"\"", false, prefix_at(x, i), ls(YC_LS_TRIPLE_DOUBLE, 0, 0)); *len = 3; return true; }
-        if (starts_with(x->c, x->n, i, "'''")) { *out = quoted_span(L, "'''", true, prefix_at(x, i), ls(YC_LS_TRIPLE_SINGLE, 0, 0)); *len = 3; return true; }
+        if (starts_with(x->c, x->n, i, "\"\"\"")) { *out = quoted_span(L, "\"\"\"", false, prefix_at(x, i), ls(YB_LS_TRIPLE_DOUBLE, 0, 0)); *len = 3; return true; }
+        if (starts_with(x->c, x->n, i, "'''")) { *out = quoted_span(L, "'''", true, prefix_at(x, i), ls(YB_LS_TRIPLE_SINGLE, 0, 0)); *len = 3; return true; }
     }
-    if (L->raw_strings == YC_RAW_RUST || L->raw_strings == YC_RAW_SWIFT) {
-        yc_line_state st;
+    if (L->raw_strings == YB_RAW_RUST || L->raw_strings == YB_RAW_SWIFT) {
+        yb_line_state st;
         if (raw_opening(x, i, len, &st)) return state_span(st, L, out);
     }
     if (c == '"' && L->quoted_identifiers) {
-        *out = literal_span("\"", YC_TOK_PROPERTY, NORMAL);
+        *out = literal_span("\"", YB_TOK_PROPERTY, NORMAL);
         out->doubled = true;
         *len = 1;
         return true;
@@ -625,12 +625,12 @@ static bool opening(lexer *x, size_t i, size_t *len, span *out) {
     if (c == '"' && !L->double_quote_string) return false;
     if ((c == '"' || c == '\'') && L->prose_quotes && after_word(x, i)) return false;
     if (c == '"') {
-        *out = quoted_span(L, "\"", false, prefix_at(x, i), L->multiline_strings ? ls(YC_LS_DOUBLE_QUOTE, 0, 0) : NORMAL);
+        *out = quoted_span(L, "\"", false, prefix_at(x, i), L->multiline_strings ? ls(YB_LS_DOUBLE_QUOTE, 0, 0) : NORMAL);
         *len = 1;
         return true;
     }
     if (c == '\'' && L->single_quote_string && !apostrophe(x, i)) {
-        *out = quoted_span(L, "'", true, prefix_at(x, i), L->multiline_strings ? ls(YC_LS_SINGLE_QUOTE, 0, 0) : NORMAL);
+        *out = quoted_span(L, "'", true, prefix_at(x, i), L->multiline_strings ? ls(YB_LS_SINGLE_QUOTE, 0, 0) : NORMAL);
         *len = 1;
         return true;
     }
@@ -673,12 +673,12 @@ static size_t interpolation_to_close(lexer *x, size_t start, size_t from, uint32
         x->tok = keep;
         if (end == NONE) return NONE;
         x->closes_known = true;
-        push(x, start, from, YC_TOK_STRING);
+        push(x, start, from, YB_TOK_STRING);
         end = interpolation_body(x, from, closer);
         x->closes_known = false;
         return end;
     }
-    push(x, start, from, YC_TOK_STRING);
+    push(x, start, from, YB_TOK_STRING);
     return interpolation_body(x, from, closer);
 }
 
@@ -758,11 +758,11 @@ static size_t cpp_raw_close(lexer *x, size_t start, size_t from, uint16_t hash) 
         if (c[paren] != ')') continue;
         for (size_t q = paren + 1; q < n && q < paren + 18; q++)
             if (c[q] == '"') {
-                if (delimiter_hash(c + paren + 1, q - paren - 1) == hash) { push(x, start, q + 1, YC_TOK_STRING); return q + 1; }
+                if (delimiter_hash(c + paren + 1, q - paren - 1) == hash) { push(x, start, q + 1, YB_TOK_STRING); return q + 1; }
                 break;
             }
     }
-    push(x, start, n, YC_TOK_STRING);
+    push(x, start, n, YB_TOK_STRING);
     return NONE;
 }
 
@@ -796,14 +796,14 @@ static res percent_close(lexer *x, size_t start, size_t from, uint8_t open, uint
         if (ch == '\\') { j += 2; continue; }
         if (ch == cc) {
             depth--;
-            if (depth == 0) { push(x, start, j + 1, YC_TOK_STRING); return go(j + 1); }
+            if (depth == 0) { push(x, start, j + 1, YB_TOK_STRING); return go(j + 1); }
         } else if (ch == oc) {
             if (depth < 0xFFFF) depth++;
         }
         j++;
     }
-    push(x, start, n, YC_TOK_STRING);
-    return stop(ls(YC_LS_PERCENT, open, depth));
+    push(x, start, n, YB_TOK_STRING);
+    return stop(ls(YB_LS_PERCENT, open, depth));
 }
 
 static bool long_opening(const lexer *x, size_t i, const char *comment, size_t *end, uint8_t *level, bool *is_comment) {
@@ -823,14 +823,14 @@ static bool long_opening(const lexer *x, size_t i, const char *comment, size_t *
 static res long_close(lexer *x, size_t start, size_t from, uint8_t level, bool comment) {
     const uint32_t *c = x->c;
     size_t n = x->n;
-    int kind = comment ? YC_TOK_COMMENT : YC_TOK_STRING;
+    int kind = comment ? YB_TOK_COMMENT : YB_TOK_STRING;
     for (size_t b = from; b < n; b++) {
         if (c[b] != ']') continue;
         size_t eq = scan(c, n, b + 1, p_eq);
         if (eq - b - 1 == level && at(x, eq) == ']') { push(x, start, eq + 1, kind); return go(eq + 1); }
     }
     push(x, start, n, kind);
-    return stop(ls(comment ? YC_LS_LONG_COMMENT : YC_LS_LONG_STRING, level, 0));
+    return stop(ls(comment ? YB_LS_LONG_COMMENT : YB_LS_LONG_STRING, level, 0));
 }
 
 /* ---- closing a string ---- */
@@ -856,7 +856,7 @@ static size_t close_span(lexer *x, size_t start, size_t from, const span *s) {
             size_t len = escape_len(x->c, n, j);
             if (s->escape_tokens) {
                 push(x, start, j, s->kind);
-                push(x, j, j + len < n ? j + len : n, YC_TOK_ESCAPE);
+                push(x, j, j + len < n ? j + len : n, YB_TOK_ESCAPE);
                 start = j + len < n ? j + len : n;
             }
             j += len > 2 ? len : 2;
@@ -878,16 +878,16 @@ static size_t close_span(lexer *x, size_t start, size_t from, const span *s) {
 
 /* ---- the line, from the state it starts in ---- */
 
-static res resume(lexer *x, yc_line_state st) {
+static res resume(lexer *x, yb_line_state st) {
     switch (st.tag) {
-    case YC_LS_NORMAL: return go(0);
-    case YC_LS_HEREDOC: return stop(heredoc_line(x, st.b));
-    case YC_LS_CPP_RAW: { size_t e = cpp_raw_close(x, 0, 0, st.b); return e == NONE ? stop(st) : go(e); }
-    case YC_LS_BLOCK_COMMENT: return comment_close(x, 0, 0, st.a, st.b);
-    case YC_LS_LONG_STRING: return long_close(x, 0, 0, st.a, false);
-    case YC_LS_LONG_COMMENT: return long_close(x, 0, 0, st.a, true);
-    case YC_LS_PERCENT: return percent_close(x, 0, 0, st.a, st.b);
-    case YC_LS_BLOCK_SCALAR: return block_scalar_line(x, st.a);
+    case YB_LS_NORMAL: return go(0);
+    case YB_LS_HEREDOC: return stop(heredoc_line(x, st.b));
+    case YB_LS_CPP_RAW: { size_t e = cpp_raw_close(x, 0, 0, st.b); return e == NONE ? stop(st) : go(e); }
+    case YB_LS_BLOCK_COMMENT: return comment_close(x, 0, 0, st.a, st.b);
+    case YB_LS_LONG_STRING: return long_close(x, 0, 0, st.a, false);
+    case YB_LS_LONG_COMMENT: return long_close(x, 0, 0, st.a, true);
+    case YB_LS_PERCENT: return percent_close(x, 0, 0, st.a, st.b);
+    case YB_LS_BLOCK_SCALAR: return block_scalar_line(x, st.a);
     default: {
         span s;
         if (!state_span(st, x->L, &s)) return go(0);
@@ -898,7 +898,7 @@ static res resume(lexer *x, yc_line_state st) {
 }
 
 static res step(lexer *x, size_t i) {
-    const yc_language *L = x->L;
+    const yb_language *L = x->L;
     size_t n = x->n, end;
     if (L->hash_attributes && (end = hash_attribute(x, i)) != NONE) return go(end);
     if (L->long_brackets) {
@@ -913,13 +913,13 @@ static res step(lexer *x, size_t i) {
         uint8_t open;
         if (percent_opening(x, i, &end, &open)) return percent_close(x, i, end, open, 1);
     }
-    if (at_line_comment(x, i)) { push(x, i, n, YC_TOK_COMMENT); return stop(line_end(x, NORMAL)); }
-    if (L->line_string && starts_with(x->c, n, i, L->line_string)) { push(x, i, n, YC_TOK_STRING); return stop(line_end(x, NORMAL)); }
-    if (L->raw_strings == YC_RAW_CPP) {
+    if (at_line_comment(x, i)) { push(x, i, n, YB_TOK_COMMENT); return stop(line_end(x, NORMAL)); }
+    if (L->line_string && starts_with(x->c, n, i, L->line_string)) { push(x, i, n, YB_TOK_STRING); return stop(line_end(x, NORMAL)); }
+    if (L->raw_strings == YB_RAW_CPP) {
         uint16_t hash;
         if (cpp_raw_opening(x, i, &end, &hash)) {
             size_t e = cpp_raw_close(x, i, end, hash);
-            return e == NONE ? stop(ls(YC_LS_CPP_RAW, 0, hash)) : go(e);
+            return e == NONE ? stop(ls(YB_LS_CPP_RAW, 0, hash)) : go(e);
         }
     }
     span s;
@@ -927,17 +927,17 @@ static res step(lexer *x, size_t i) {
         size_t before = token_count(x);
         size_t e = close_span(x, i, i + len, &s);
         if (e == NONE) return stop(line_end(x, s.carry));
-        if (L->quoted_keys && x->c[i] == '"' && followed_by_colon(x, e)) retag(x, before, YC_TOK_PROPERTY);
+        if (L->quoted_keys && x->c[i] == '"' && followed_by_colon(x, e)) retag(x, before, YB_TOK_PROPERTY);
         return go(e);
     }
     return go(token(x, i));
 }
 
-static yc_line_state run(lexer *x, yc_line_state state) {
-    const yc_language *L = x->L;
-    if (L->markup != YC_MARKUP_NONE) return markup_line(x, state);
+static yb_line_state run(lexer *x, yb_line_state state) {
+    const yb_language *L = x->L;
+    if (L->markup != YB_MARKUP_NONE) return markup_line(x, state);
     size_t n = x->n;
-    yc_line_state next;
+    yb_line_state next;
     if (L->markdown && fence(x, state, &next)) return next;
     res r = resume(x, state);
     if (r.done) return r.st;
@@ -950,7 +950,7 @@ static yc_line_state run(lexer *x, yc_line_state state) {
             for (size_t k = 0; k < n; k++) if (!u_space(x->c[k])) { first = k; break; }
             if (first != NONE && x->c[first] == '#' && !(at(x, first + 1) == '"' || at(x, first + 1) == '#' || at(x, first + 1) == '[')) {
                 size_t end = directive(x, first);
-                if (end == NONE) { push(x, first, n, YC_TOK_DECORATOR); return NORMAL; }
+                if (end == NONE) { push(x, first, n, YB_TOK_DECORATOR); return NORMAL; }
                 i = end;
             }
         }
@@ -965,7 +965,7 @@ static yc_line_state run(lexer *x, yc_line_state state) {
         }
         if (L->stylesheet) style_line_start(x, state);
         /* a continued declaration value does not start with a property name */
-        if (i == 0 && state.tag != YC_LS_STYLE_VALUE && L->key_separators && L->key_separators[0]) {
+        if (i == 0 && state.tag != YB_LS_STYLE_VALUE && L->key_separators && L->key_separators[0]) {
             size_t end = key(x);
             if (end != NONE) { i = end; x->selector = false; x->in_value = L->stylesheet; }
         }
@@ -990,27 +990,27 @@ static size_t number(lexer *x, size_t i) {
     /* more "dot digit" makes a version or an address (1.4.1, 127.0.0.1); after @ a package version */
     bool version = i > 0 && c[i - 1] == '@';
     while (DOT_DIGIT(end)) { version = true; end = DIGITS(end + 1); }
-    if (!version) push(x, i, end, YC_TOK_NUMBER);
+    if (!version) push(x, i, end, YB_TOK_NUMBER);
     return end;
 #undef DIGITS
 #undef DOT_DIGIT
 }
 
 static int classify(const lexer *x, size_t start, size_t end) {
-    const yc_language *L = x->L;
+    const yb_language *L = x->L;
     char w[32];
     if (ascii_word(x->c + start, end - start, w, L->ignore_case)) {
-        if (in_list(L->keywords, w)) return YC_TOK_KEYWORD;
-        if (in_list(L->builtins, w)) return YC_TOK_BUILTIN;
+        if (in_list(L->keywords, w)) return YB_TOK_KEYWORD;
+        if (in_list(L->builtins, w)) return YB_TOK_BUILTIN;
     }
     if (L->capitalized_types && u_upper(x->c[start])) {
-        for (size_t k = start; k < end; k++) if (u_lower(x->c[k])) return YC_TOK_TYPE;
+        for (size_t k = start; k < end; k++) if (u_lower(x->c[k])) return YB_TOK_TYPE;
     }
     if (!L->code_tokens || (end - start == 1 && x->c[start] == '$')) return -1;   /* $ of $(...) is no function */
-    if (L->macros && at(x, end) == '!' && (at(x, end + 1) == '(' || at(x, end + 1) == '[' || at(x, end + 1) == '{')) return YC_TOK_FUNCTION;
+    if (L->macros && at(x, end) == '!' && (at(x, end + 1) == '(' || at(x, end + 1) == '[' || at(x, end + 1) == '{')) return YB_TOK_FUNCTION;
     for (size_t k = end; k < x->n; k++) {
         if (x->c[k] == ' ' || x->c[k] == '\t') continue;
-        return x->c[k] == '(' ? YC_TOK_FUNCTION : -1;
+        return x->c[k] == '(' ? YB_TOK_FUNCTION : -1;
     }
     return -1;
 }
@@ -1026,7 +1026,7 @@ static size_t symbol(const lexer *x, size_t i) {
 }
 
 static size_t token(lexer *x, size_t i) {
-    const yc_language *L = x->L;
+    const yb_language *L = x->L;
     const uint32_t *c = x->c;
     size_t n = x->n, end;
     uint32_t ch = c[i];
@@ -1034,22 +1034,22 @@ static size_t token(lexer *x, size_t i) {
     if (L->stylesheet && (end = style_token(x, i)) != NONE) return end;
     if (ch == '\\' && L->backslash_commands) {
         end = scan(c, n, i + 1, p_alpha);
-        if (end > i + 1) { push(x, i, end, YC_TOK_KEYWORD); return end; }
+        if (end > i + 1) { push(x, i, end, YB_TOK_KEYWORD); return end; }
         return i + 2;
     }
     if (ch == L->escape_char && L->code_escapes) return i + 2;
     int kind;
     if ((ch == '$' || ch == '@' || ch == '%' || ch == '!') && variable(x, i, false, &end, &kind)) { push(x, i, end, kind); return end; }
-    if (ch == '<' && L->heredocs != YC_HEREDOC_NONE) {
+    if (ch == '<' && L->heredocs != YB_HEREDOC_NONE) {
         uint16_t tag;
         if (heredoc_opening(x, i, &end, &tag)) {
-            push(x, i, end, YC_TOK_KEYWORD);
-            if (!x->has_heredoc) { x->has_heredoc = true; x->heredoc = ls(YC_LS_HEREDOC, 0, tag); }
+            push(x, i, end, YB_TOK_KEYWORD);
+            if (!x->has_heredoc) { x->has_heredoc = true; x->heredoc = ls(YB_LS_HEREDOC, 0, tag); }
             return end;
         }
     }
-    if (ch == '/' && L->regex_literals && (end = regex_end(x, i)) != NONE) { push(x, i, end, YC_TOK_STRING); return end; }
-    if (ch == ':' && L->colon_symbols && (end = symbol(x, i)) != NONE) { push(x, i, end, YC_TOK_VARIABLE); return end; }
+    if (ch == '/' && L->regex_literals && (end = regex_end(x, i)) != NONE) { push(x, i, end, YB_TOK_STRING); return end; }
+    if (ch == ':' && L->colon_symbols && (end = symbol(x, i)) != NONE) { push(x, i, end, YB_TOK_VARIABLE); return end; }
     /* where single quotes are no strings, 'a' and '\n' are character literals; the rest
      * (Rust's lifetimes) is plain text */
     if (ch == '\'' && !L->single_quote_string && L->code_tokens) {
@@ -1057,13 +1057,13 @@ static size_t token(lexer *x, size_t i) {
         if (at(x, i + 1) == '\\') {
             for (size_t j = i + 3; j < n && j < i + 12; j++) if (c[j] == '\'') { end = j + 1; break; }
         } else if (at(x, i + 2) == '\'') end = i + 3;
-        if (end != NONE) { push(x, i, end, YC_TOK_STRING); return end; }
+        if (end != NONE) { push(x, i, end, YB_TOK_STRING); return end; }
         return i + 1;
     }
     /* a decorator's @ has a name right after it; with spaces around it is an operator (a @ b) */
     if (ch == '@' && L->decorators && has(x, i + 1) && is_ident_start(c[i + 1])) {
         end = scan(c, n, i + 1, p_decorator);
-        push(x, i, end, YC_TOK_DECORATOR);
+        push(x, i, end, YB_TOK_DECORATOR);
         return end;
     }
     if (u_digit(ch) && L->code_tokens && (i == 0 || !is_ident(c[i - 1]))) return number(x, i);
@@ -1113,17 +1113,17 @@ static bool variable(const lexer *x, size_t i, bool in_string, size_t *end, int 
     uint32_t sigil = c[i];
     if (!has(x, i + 1)) return false;
     uint32_t next = c[i + 1];
-    *kind = YC_TOK_VARIABLE;
+    *kind = YB_TOK_VARIABLE;
     size_t e;
     switch (x->L->variables) {
-    case YC_VARS_NONE: return false;
-    case YC_VARS_SHELL:
+    case YB_VARS_NONE: return false;
+    case YB_VARS_SHELL:
         if (sigil != '$') return false;
         if (next == '{') { if ((e = shell_braced(x, i + 2)) == NONE) return false; *end = e; return true; }
         if (name_start(next)) { *end = scan(c, n, i + 2, p_name); return true; }
         if (u_digit(next) || in_str("@*#?$!-", next)) { *end = i + 2; return true; }
         return false;
-    case YC_VARS_MAKE:
+    case YB_VARS_MAKE:
         if (sigil != '$') return false;
         if (next == '(' || next == '{') {
             uint32_t cl = next == '(' ? ')' : '}';
@@ -1132,7 +1132,7 @@ static bool variable(const lexer *x, size_t i, bool in_string, size_t *end, int 
             uint32_t d = c[name_end];
             if (d == cl) { *end = name_end + 1; return true; }
             if (d == ':') { if ((e = braced(x, name_end, cl)) == NONE) return false; *end = e; return true; }
-            if (u_space(d)) { *end = name_end; *kind = YC_TOK_FUNCTION; return true; }
+            if (u_space(d)) { *end = name_end; *kind = YB_TOK_FUNCTION; return true; }
             return false;
         }
         if (next == '$') {
@@ -1144,7 +1144,7 @@ static bool variable(const lexer *x, size_t i, bool in_string, size_t *end, int 
         }
         if (u_alnum(next) || in_str("@<^*?+|%", next)) { *end = i + 2; return true; }
         return false;
-    case YC_VARS_DOLLAR:
+    case YB_VARS_DOLLAR:
         if (sigil != '$') return false;
         if (next == '{') { if ((e = braced(x, i + 2, '}')) == NONE) return false; *end = e; return true; }
         if (name_start(next)) {
@@ -1155,16 +1155,16 @@ static bool variable(const lexer *x, size_t i, bool in_string, size_t *end, int 
             return true;
         }
         return false;
-    case YC_VARS_IN_STRINGS:
+    case YB_VARS_IN_STRINGS:
         if (sigil != '$' || !in_string || !name_start(next)) return false;
         *end = scan(c, n, i + 2, p_name);
         return true;
-    case YC_VARS_RUBY:
+    case YB_VARS_RUBY:
         if (sigil == '@' && next == '@' && has(x, i + 2) && name_start(c[i + 2])) { *end = scan(c, n, i + 2, p_name); return true; }
         if ((sigil == '@' || sigil == '$') && name_start(next)) { *end = scan(c, n, i + 1, p_name); return true; }
         if (sigil == '$' && (u_digit(next) || in_str("!@~&`'+/\\;,.<>_*$?:\"", next))) { *end = i + 2; return true; }
         return false;
-    case YC_VARS_BATCH:
+    case YB_VARS_BATCH:
         if (sigil == '%' && next == '%' && has(x, i + 2) && u_alpha(c[i + 2])) { *end = i + 3; return true; }
         if (sigil == '%' && (u_digit(next) || next == '*')) { *end = i + 2; return true; }
         if (sigil == '%' && next == '~') { *end = scan(c, n, i + 2, p_alnum); return true; }
@@ -1187,12 +1187,12 @@ static bool p_heredoc_word(uint32_t c) { return !u_space(c) && !in_str(";|&<>()'
 static bool heredoc_opening(const lexer *x, size_t i, size_t *end, uint16_t *tag) {
     const uint32_t *c = x->c;
     size_t n = x->n;
-    yc_heredocs style = x->L->heredocs;
-    const char *arrows = style == YC_HEREDOC_PHP ? "<<<" : "<<";
+    yb_heredocs style = x->L->heredocs;
+    const char *arrows = style == YB_HEREDOC_PHP ? "<<<" : "<<";
     size_t al = strlen(arrows);
     if (!starts_with(c, n, i, arrows) || at(x, i + al) == '<') return false;
     if (i > 0 && c[i - 1] == '<') return false;
-    if (style == YC_HEREDOC_SHELL) {   /* inside (( )) it is a shift */
+    if (style == YB_HEREDOC_SHELL) {   /* inside (( )) it is a shift */
         size_t open = 0, close = 0;
         for (size_t k = 0; k + 1 < i; k++) {
             if (c[k] == '(' && c[k + 1] == '(') open++;
@@ -1201,10 +1201,10 @@ static bool heredoc_opening(const lexer *x, size_t i, size_t *end, uint16_t *tag
         if (open > close) return false;
     }
     size_t j = i + al;
-    bool dash = style == YC_HEREDOC_PHP;
+    bool dash = style == YB_HEREDOC_PHP;
     uint32_t d = at(x, j);
-    if ((style == YC_HEREDOC_SHELL && d == '-') || (style == YC_HEREDOC_COMPACT && (d == '-' || d == '~'))) { dash = true; j++; }
-    if (style != YC_HEREDOC_COMPACT) j = scan(c, n, j, p_blank);
+    if ((style == YB_HEREDOC_SHELL && d == '-') || (style == YB_HEREDOC_COMPACT && (d == '-' || d == '~'))) { dash = true; j++; }
+    if (style != YB_HEREDOC_COMPACT) j = scan(c, n, j, p_blank);
     if (!has(x, j)) return false;
     size_t ws, we, e;
     bool quoted;
@@ -1214,12 +1214,12 @@ static bool heredoc_opening(const lexer *x, size_t i, size_t *end, uint16_t *tag
         for (size_t k = j + 1; k < n; k++) if (c[k] == q) { close = k; break; }
         if (close == NONE) return false;
         ws = j + 1; we = close; e = close + 1;
-        quoted = !(style == YC_HEREDOC_PHP && q == '"');
-    } else if (q == '\\' && style == YC_HEREDOC_SHELL) {
+        quoted = !(style == YB_HEREDOC_PHP && q == '"');
+    } else if (q == '\\' && style == YB_HEREDOC_SHELL) {
         we = scan(c, n, j + 1, p_heredoc_word);
         ws = j + 1; e = we; quoted = true;
     } else if (u_alpha(q) || q == '_') {
-        we = style == YC_HEREDOC_SHELL ? scan(c, n, j, p_heredoc_word) : scan(c, n, j, p_name);
+        we = style == YB_HEREDOC_SHELL ? scan(c, n, j, p_heredoc_word) : scan(c, n, j, p_name);
         ws = j; e = we; quoted = false;
     } else return false;
     if (we == ws) return false;
@@ -1231,36 +1231,36 @@ static bool heredoc_opening(const lexer *x, size_t i, size_t *end, uint16_t *tag
     return true;
 }
 
-static yc_line_state heredoc_line(lexer *x, uint16_t tag) {
+static yb_line_state heredoc_line(lexer *x, uint16_t tag) {
     const uint32_t *c = x->c;
     size_t n = x->n;
-    yc_heredocs style = x->L->heredocs;
+    yb_heredocs style = x->L->heredocs;
     size_t from = 0;
-    if (tag & HEREDOC_DASH) from = style == YC_HEREDOC_SHELL ? scan(c, n, 0, p_tab) : scan(c, n, 0, p_space);
+    if (tag & HEREDOC_DASH) from = style == YB_HEREDOC_SHELL ? scan(c, n, 0, p_tab) : scan(c, n, 0, p_space);
     size_t to = n;
-    if (style == YC_HEREDOC_PHP) to = scan(c, n, from, p_name);
-    else if (style == YC_HEREDOC_COMPACT) { while (to > 0 && u_space(c[to - 1])) to--; }
+    if (style == YB_HEREDOC_PHP) to = scan(c, n, from, p_name);
+    else if (style == YB_HEREDOC_COMPACT) { while (to > 0 && u_space(c[to - 1])) to--; }
     if (to > from && (delimiter_hash(c + from, to - from) & HEREDOC_HASH) == (tag & HEREDOC_HASH)) {
-        push(x, from, to, YC_TOK_KEYWORD);
+        push(x, from, to, YB_TOK_KEYWORD);
         return NORMAL;
     }
-    if ((tag & HEREDOC_QUOTED) || x->L->variables == YC_VARS_NONE) {
-        push(x, 0, n, YC_TOK_STRING);
-        return ls(YC_LS_HEREDOC, 0, tag);
+    if ((tag & HEREDOC_QUOTED) || x->L->variables == YB_VARS_NONE) {
+        push(x, 0, n, YB_TOK_STRING);
+        return ls(YB_LS_HEREDOC, 0, tag);
     }
     size_t start = 0, j = 0, end;
     int kind;
     while (j < n) {
         if (c[j] == x->L->escape_char) j += 2;
         else if ((c[j] == '$' || c[j] == '%' || c[j] == '!') && variable(x, j, true, &end, &kind)) {
-            push(x, start, j, YC_TOK_STRING);
+            push(x, start, j, YB_TOK_STRING);
             push(x, j, end, kind);
             start = end;
             j = end;
         } else j++;
     }
-    push(x, start, n, YC_TOK_STRING);
-    return ls(YC_LS_HEREDOC, 0, tag);
+    push(x, start, n, YB_TOK_STRING);
+    return ls(YB_LS_HEREDOC, 0, tag);
 }
 
 /* ---- markup: tags, attributes, entities, embedded script and style ---- */
@@ -1271,7 +1271,7 @@ static bool cdata(const lexer *x, size_t i, size_t *len, span *out) {
     size_t nb = block_count(x->L);
     for (size_t k = 0; k < nb && k < 256; k++)
         if (starts_with(x->c, x->n, i, x->L->block_strings[k].open)) {
-            *out = literal_span(x->L->block_strings[k].close, YC_TOK_STRING, ls(YC_LS_BLOCK_STRING, (uint8_t)k, 0));
+            *out = literal_span(x->L->block_strings[k].close, YB_TOK_STRING, ls(YB_LS_BLOCK_STRING, (uint8_t)k, 0));
             *len = utf8_count(x->L->block_strings[k].open);
             return true;
         }
@@ -1284,14 +1284,14 @@ static bool tag_open(lexer *x, size_t i, size_t *end_out, uint8_t *content) {
     size_t name;
     int kind;
     uint32_t d = c[i + 1];
-    if (d == '/') { name = i + 2; kind = YC_TOK_TAG; }
-    else if (d == '!' || d == '?') { name = i + 2; kind = YC_TOK_DECORATOR; }
-    else { name = i + 1; kind = YC_TOK_TAG; }
+    if (d == '/') { name = i + 2; kind = YB_TOK_TAG; }
+    else if (d == '!' || d == '?') { name = i + 2; kind = YB_TOK_DECORATOR; }
+    else { name = i + 1; kind = YB_TOK_TAG; }
     if (!has(x, name) || !u_alpha(c[name])) return false;
     size_t end = scan(c, x->n, name, p_tag_name);
-    push(x, kind == YC_TOK_DECORATOR ? i + 1 : name, end, kind);
+    push(x, kind == YB_TOK_DECORATOR ? i + 1 : name, end, kind);
     uint8_t ct = CONTENT;
-    if (name == i + 1 && x->L->markup == YC_MARKUP_HTML) {
+    if (name == i + 1 && x->L->markup == YB_MARKUP_HTML) {
         for (const char *const *t = x->L->script_tags; t && *t; t++)
             if (end - name == strlen(*t) && starts_with_nocase(c, x->n, name, *t)) ct = SCRIPT;
         if (ct == CONTENT && end - name == 5 && starts_with_nocase(c, x->n, name, "style")) ct = STYLE;
@@ -1312,7 +1312,7 @@ static size_t attribute_value(lexer *x, size_t i) {
     if (q == '"' || q == '\'') {
         size_t end = n;
         for (size_t k = i + 1; k < n; k++) if (c[k] == q) { end = k + 1; break; }
-        push(x, i, end, YC_TOK_STRING);
+        push(x, i, end, YB_TOK_STRING);
         return end;
     }
     if (q == '{') {
@@ -1325,7 +1325,7 @@ static size_t attribute_value(lexer *x, size_t i) {
         return n;
     }
     size_t end = scan(c, n, i, p_attr_value);
-    push(x, i, end, YC_TOK_STRING);
+    push(x, i, end, YB_TOK_STRING);
     return end > i + 1 ? end : i + 1;
 }
 
@@ -1340,7 +1340,7 @@ static bool inside_tag(lexer *x, size_t i, size_t *pos) {
     if (u_space(ch) || ch == '/' || ch == '?') { *pos = i + 1; return true; }
     if (ch == '"' || ch == '\'' || ch == '{') { *pos = attribute_value(x, i); return true; }
     size_t end = scan(c, n, i, p_attr_name);
-    push(x, i, end, YC_TOK_ATTRIBUTE);
+    push(x, i, end, YB_TOK_ATTRIBUTE);
     size_t p = end > i + 1 ? end : i + 1;
     *pos = p < n ? p : n;
     return true;
@@ -1350,7 +1350,7 @@ static size_t entity(lexer *x, size_t i) {
     size_t name = i + 1 + (at(x, i + 1) == '#' ? 1 : 0);
     size_t end = scan(x->c, x->n, name, p_alnum);
     if (end == name || at(x, end) != ';') return NONE;
-    push(x, i, end + 1, YC_TOK_ESCAPE);
+    push(x, i, end + 1, YB_TOK_ESCAPE);
     return end + 1;
 }
 
@@ -1365,18 +1365,18 @@ static res embedded(lexer *x, size_t from, bool script, uint8_t inner) {
     }
     size_t stop_at = end == NONE ? n : end;
     lexer sub;
-    lexer_init(&sub, yc_syn_set_embedded(x->L->set, script), c + from, stop_at - from, x->tok, x->base + from);
-    yc_line_state next = run(&sub, expand(inner));
-    if (end == NONE) return stop(ls(YC_LS_EMBEDDED, script, compact(next)));
+    lexer_init(&sub, yb_syn_set_embedded(x->L->set, script), c + from, stop_at - from, x->tok, x->base + from);
+    yb_line_state next = run(&sub, expand(inner));
+    if (end == NONE) return stop(ls(YB_LS_EMBEDDED, script, compact(next)));
     return go(end);
 }
 
-static yc_line_state markup_line(lexer *x, yc_line_state state) {
+static yb_line_state markup_line(lexer *x, yb_line_state state) {
     size_t n = x->n, i;
     bool in_tag = false;
     uint8_t tag_kind = 0;
-    if (state.tag == YC_LS_TAG) { in_tag = true; tag_kind = state.a; i = 0; }
-    else if (state.tag == YC_LS_EMBEDDED) {
+    if (state.tag == YB_LS_TAG) { in_tag = true; tag_kind = state.a; i = 0; }
+    else if (state.tag == YB_LS_EMBEDDED) {
         res r = embedded(x, 0, state.a, (uint8_t)state.b);
         if (r.done) return r.st;
         i = r.at;
@@ -1425,13 +1425,13 @@ static yc_line_state markup_line(lexer *x, yc_line_state state) {
             i = e == NONE ? i + 1 : e;
         } else i++;
     }
-    return in_tag ? ls(YC_LS_TAG, tag_kind, 0) : NORMAL;
+    return in_tag ? ls(YB_LS_TAG, tag_kind, 0) : NORMAL;
 }
 
 /* ---- style sheets ---- */
 
-static void style_line_start(lexer *x, yc_line_state state) {
-    if (state.tag == YC_LS_STYLE_VALUE) { x->selector = false; x->expect_property = false; x->in_value = true; return; }
+static void style_line_start(lexer *x, yb_line_state state) {
+    if (state.tag == YB_LS_STYLE_VALUE) { x->selector = false; x->expect_property = false; x->in_value = true; return; }
     size_t first = NONE, last = NONE;
     for (size_t k = 0; k < x->n; k++) if (!u_space(x->c[k])) { if (first == NONE) first = k; last = k; }
     if (first == NONE) return;
@@ -1448,24 +1448,24 @@ static size_t selector_token(lexer *x, size_t i) {
     uint32_t ch = c[i];
     if ((ch == '.' || ch == '#') && has(x, i + 1) && (u_alpha(c[i + 1]) || c[i + 1] == '_' || c[i + 1] == '-')) {
         size_t end = scan(c, n, i + 1, p_css);
-        push(x, i, end, YC_TOK_ATTRIBUTE);
+        push(x, i, end, YB_TOK_ATTRIBUTE);
         return end;
     }
     if (ch == ':') {
         size_t name = i;
         while (name < n && c[name] == ':') name++;
         size_t end = scan(c, n, name, p_css);
-        push(x, i, end, YC_TOK_BUILTIN);
+        push(x, i, end, YB_TOK_BUILTIN);
         return end > i + 1 ? end : i + 1;
     }
-    if (ch == '&') { push(x, i, i + 1, YC_TOK_KEYWORD); return i + 1; }
+    if (ch == '&') { push(x, i, i + 1, YB_TOK_KEYWORD); return i + 1; }
     if (ch == '[') {
         for (size_t k = i; k < n; k++) if (c[k] == ']') return k + 1;
         return i + 1;
     }
     if (u_alpha(ch)) {
         size_t end = scan(c, n, i, p_css);
-        push(x, i, end, classify(x, i, end) == YC_TOK_KEYWORD ? YC_TOK_KEYWORD : YC_TOK_TAG);
+        push(x, i, end, classify(x, i, end) == YB_TOK_KEYWORD ? YB_TOK_KEYWORD : YB_TOK_TAG);
         return end;
     }
     return NONE;
@@ -1488,7 +1488,7 @@ static size_t style_token(lexer *x, size_t i) {
     if (x->selector) return selector_token(x, i);
     if (ch == '#') {
         size_t end = scan(c, n, i + 1, p_hex), len = end - i - 1;
-        if ((len == 3 || len == 4 || len == 6 || len == 8) && !(has(x, end) && p_css(c[end]))) { push(x, i, end, YC_TOK_NUMBER); return end; }
+        if ((len == 3 || len == 4 || len == 6 || len == 8) && !(has(x, end) && p_css(c[end]))) { push(x, i, end, YB_TOK_NUMBER); return end; }
         return NONE;
     }
     bool starts_name = u_alpha(ch) || (ch == '-' && has(x, i + 1) && (u_alpha(c[i + 1]) || c[i + 1] == '-'));
@@ -1496,7 +1496,7 @@ static size_t style_token(lexer *x, size_t i) {
         size_t end = scan(c, n, i, p_css);
         x->expect_property = false;
         size_t colon = scan(c, n, end, p_space);
-        if (at(x, colon) == ':') { push(x, i, end, YC_TOK_PROPERTY); x->in_value = true; return end; }
+        if (at(x, colon) == ':') { push(x, i, end, YB_TOK_PROPERTY); x->in_value = true; return end; }
         return NONE;
     }
     if (!u_space(ch)) x->expect_property = false;
@@ -1505,47 +1505,47 @@ static size_t style_token(lexer *x, size_t i) {
 
 /* ---- Markdown ---- */
 
-static bool fence(lexer *x, yc_line_state state, yc_line_state *next) {
+static bool fence(lexer *x, yb_line_state state, yb_line_state *next) {
     const uint32_t *c = x->c;
     size_t n = x->n, indent = scan(c, n, 0, p_space);
     uint32_t marker = has(x, indent) && (c[indent] == '`' || c[indent] == '~') ? c[indent] : 0;
     size_t run_end = indent;
     if (marker) while (run_end < n && c[run_end] == marker) run_end++;
     bool is_fence = run_end - indent >= 3;
-    if (state.tag == YC_LS_FENCE) {
+    if (state.tag == YB_LS_FENCE) {
         uint32_t close = state.a ? '~' : '`';
         bool rest_blank = true;
         for (size_t k = run_end; k < n; k++) rest_blank &= u_space(c[k]);
-        if (is_fence && marker == close && rest_blank) { push(x, indent, n, YC_TOK_STRING); *next = NORMAL; return true; }
+        if (is_fence && marker == close && rest_blank) { push(x, indent, n, YB_TOK_STRING); *next = NORMAL; return true; }
         uint8_t lang = (uint8_t)(state.b >> 8), inner = (uint8_t)(state.b & 0xFF);
-        const yc_language *code = yc_syn_set_at(x->L->set, lang);   /* (Y3: in the Markdown language's own set) */
-        if (!code) { push(x, 0, n, YC_TOK_STRING); *next = state; return true; }
+        const yb_language *code = yb_syn_set_at(x->L->set, lang);   /* (Y3: in the Markdown language's own set) */
+        if (!code) { push(x, 0, n, YB_TOK_STRING); *next = state; return true; }
         lexer sub;
         lexer_init(&sub, code, c, n, x->tok, x->base);
-        yc_line_state nx = run(&sub, expand(inner));
-        *next = ls(YC_LS_FENCE, state.a, (uint16_t)(lang << 8 | compact(nx)));
+        yb_line_state nx = run(&sub, expand(inner));
+        *next = ls(YB_LS_FENCE, state.a, (uint16_t)(lang << 8 | compact(nx)));
         return true;
     }
     if (!is_fence || !is_normal(state)) return false;
     if (marker == '`') for (size_t k = run_end; k < n; k++) if (c[k] == '`') return false;
-    push(x, indent, n, YC_TOK_STRING);
-    int lang = yc_syn_set_fence_language(x->L->set, c + run_end, n - run_end);
-    *next = ls(YC_LS_FENCE, marker == '~', (uint16_t)((lang < 0 ? 0xFF : lang) << 8));
+    push(x, indent, n, YB_TOK_STRING);
+    int lang = yb_syn_set_fence_language(x->L->set, c + run_end, n - run_end);
+    *next = ls(YB_LS_FENCE, marker == '~', (uint16_t)((lang < 0 ? 0xFF : lang) << 8));
     return true;
 }
 
 static res markdown_block(lexer *x) {
     const uint32_t *c = x->c;
     size_t n = x->n, i = scan(c, n, 0, p_space);
-    while (at(x, i) == '>') { push(x, i, i + 1, YC_TOK_KEYWORD); i = scan(c, n, i + 1, p_space); }
+    while (at(x, i) == '>') { push(x, i, i + 1, YB_TOK_KEYWORD); i = scan(c, n, i + 1, p_space); }
     size_t hashes = scan(c, n, i, p_hash) - i;
-    if (hashes >= 1 && hashes <= 6 && (!has(x, i + hashes) || u_space(c[i + hashes]))) { push(x, i, n, YC_TOK_HEADING); return stop(NORMAL); }
+    if (hashes >= 1 && hashes <= 6 && (!has(x, i + hashes) || u_space(c[i + hashes]))) { push(x, i, n, YB_TOK_HEADING); return stop(NORMAL); }
     if (at(x, i) == '=') {
         size_t last = NONE;
         for (size_t k = n; k > i; k--) if (c[k - 1] != ' ' && c[k - 1] != '\t') { last = k - 1; break; }
         bool all = last != NONE;
         for (size_t k = i; all && k <= last; k++) all = c[k] == '=';
-        if (all) { push(x, i, n, YC_TOK_HEADING); return stop(NORMAL); }
+        if (all) { push(x, i, n, YB_TOK_HEADING); return stop(NORMAL); }
     }
     bool bar = false, dash = false, table_rule = true;
     for (size_t k = i; k < n; k++) {
@@ -1553,24 +1553,24 @@ static res markdown_block(lexer *x) {
         dash |= c[k] == '-';
         table_rule &= in_str("|-: \t", c[k]);
     }
-    if (bar && dash && table_rule) { push(x, i, n, YC_TOK_KEYWORD); return stop(NORMAL); }
+    if (bar && dash && table_rule) { push(x, i, n, YB_TOK_KEYWORD); return stop(NORMAL); }
     x->table_row = at(x, i) == '|';
     uint32_t mark = at(x, i);
     if (mark == '-' || mark == '*' || mark == '_') {
         bool only = true;
         size_t count = 0;
         for (size_t k = i; k < n; k++) { only &= c[k] == mark || c[k] == ' ' || c[k] == '\t'; count += c[k] == mark; }
-        if (only && count >= 3) { push(x, i, n, YC_TOK_KEYWORD); return stop(NORMAL); }
+        if (only && count >= 3) { push(x, i, n, YB_TOK_KEYWORD); return stop(NORMAL); }
     }
     if (at(x, i) == '[') {
         size_t close = NONE;
         for (size_t k = i; k < n; k++) if (c[k] == ']') { close = k; break; }
         if (close != NONE && at(x, close + 1) == ':') {
             size_t label_end = close + 1;
-            push(x, i, label_end, YC_TOK_LINK);
+            push(x, i, label_end, YB_TOK_LINK);
             size_t url = scan(c, n, label_end + 1, p_space), url_end = url;
             while (url_end < n && !u_space(c[url_end])) url_end++;
-            push(x, url, url_end, YC_TOK_STRING);
+            push(x, url, url_end, YB_TOK_STRING);
             return go(url_end);
         }
     }
@@ -1582,10 +1582,10 @@ static res markdown_block(lexer *x) {
         if (digits - i <= 9 && (at(x, digits) == '.' || at(x, digits) == ')')) marker_end = digits + 1;
     }
     if (marker_end != NONE && (!has(x, marker_end) || u_space(c[marker_end]))) {
-        push(x, i, marker_end, YC_TOK_KEYWORD);
+        push(x, i, marker_end, YB_TOK_KEYWORD);
         i = scan(c, n, marker_end, p_space);
         if (at(x, i) == '[' && (at(x, i + 1) == ' ' || at(x, i + 1) == 'x' || at(x, i + 1) == 'X') && at(x, i + 2) == ']') {
-            push(x, i, i + 3, YC_TOK_KEYWORD);
+            push(x, i, i + 3, YB_TOK_KEYWORD);
             i += 3;
         }
     }
@@ -1603,7 +1603,7 @@ static size_t code_span(lexer *x, size_t i) {
     while (j < x->n) {
         if (x->c[j] != '`') { j++; continue; }
         size_t r = run_of(x, j, '`');
-        if (r == len) { push(x, i, j + r, YC_TOK_STRING); return j + r; }
+        if (r == len) { push(x, i, j + r, YB_TOK_STRING); return j + r; }
         j += r;
     }
     return open;
@@ -1620,7 +1620,7 @@ static size_t emphasis(lexer *x, size_t i) {
         if (c[j] != mark) { j++; continue; }
         size_t r = run_of(x, j, mark), run_end = j + r;
         if (r == len && !u_space(c[j - 1]) && !(mark == '_' && WORD(run_end))) {
-            push(x, i, run_end, (mark == '~' || len == 1) ? YC_TOK_EMPHASIS : YC_TOK_STRONG);
+            push(x, i, run_end, (mark == '~' || len == 1) ? YB_TOK_EMPHASIS : YB_TOK_STRONG);
             return run_end;
         }
         j = run_end;
@@ -1645,7 +1645,7 @@ static size_t highlight(lexer *x, size_t i) {
             bool blank_first = j == i + 2 || u_space(c[i + 2]);
             bool blank_last = j == i + 2 || u_space(c[j - 1]);
             if (blank_first || blank_last) break;
-            push(x, i, j + 2, YC_TOK_EMPHASIS);
+            push(x, i, j + 2, YB_TOK_EMPHASIS);
             return j + 2;
         } else if (ch == '=') j += run_of(x, j, '=');
         else j++;
@@ -1674,8 +1674,8 @@ static size_t link(lexer *x, size_t start, size_t bracket) {
         if (depth == 0) { end = k; break; }
     }
     if (end == NONE) return NONE;
-    push(x, start, close + 1, YC_TOK_LINK);
-    push(x, close + 1, end + 1, YC_TOK_STRING);
+    push(x, start, close + 1, YB_TOK_LINK);
+    push(x, close + 1, end + 1, YB_TOK_STRING);
     return end + 1;
 }
 
@@ -1688,7 +1688,7 @@ static size_t angle(lexer *x, size_t i) {
     if (!(a_alpha(first) || first == '/' || first == '!')) return NONE;
     bool space = false, mark = false;
     for (size_t k = i + 1; k < close; k++) { space |= u_space(c[k]); mark |= c[k] == ':' || c[k] == '@'; }
-    push(x, i, close + 1, !space && mark ? YC_TOK_LINK : YC_TOK_TAG);
+    push(x, i, close + 1, !space && mark ? YB_TOK_LINK : YB_TOK_TAG);
     return close + 1;
 }
 
@@ -1700,7 +1700,7 @@ static size_t bare_url(lexer *x, size_t i) {
     if (!starts_with(c, x->n, i, "https://") && !starts_with(c, x->n, i, "http://") && !starts_with(c, x->n, i, "www.")) return NONE;
     size_t end = scan(c, x->n, i, p_url_char);
     while (end > i && in_str(".,:;!?)*_", c[end - 1])) end--;
-    push(x, i, end, YC_TOK_LINK);
+    push(x, i, end, YB_TOK_LINK);
     return end;
 }
 
@@ -1717,7 +1717,7 @@ static size_t markdown_inline(lexer *x, size_t i) {
     case 'h': case 'w': return bare_url(x, i);
     case '|':
         if (!x->table_row) return NONE;
-        push(x, i, i + 1, YC_TOK_KEYWORD);
+        push(x, i, i + 1, YB_TOK_KEYWORD);
         return i + 1;
     default: return NONE;
     }
@@ -1754,8 +1754,8 @@ static bool block_scalar_start(const lexer *x, uint8_t *key_col) {
 static res block_scalar_line(lexer *x, uint8_t key_col) {
     size_t first = NONE;
     for (size_t k = 0; k < x->n; k++) if (!u_space(x->c[k])) { first = k; break; }
-    if (first == NONE) return stop(ls(YC_LS_BLOCK_SCALAR, key_col, 0));
-    if (first > key_col) { push(x, first, x->n, YC_TOK_STRING); return stop(ls(YC_LS_BLOCK_SCALAR, key_col, 0)); }
+    if (first == NONE) return stop(ls(YB_LS_BLOCK_SCALAR, key_col, 0));
+    if (first > key_col) { push(x, first, x->n, YB_TOK_STRING); return stop(ls(YB_LS_BLOCK_SCALAR, key_col, 0)); }
     return go(0);
 }
 
@@ -1772,7 +1772,7 @@ static size_t section_header(lexer *x) {
         if (!(is_name(c[k]) || in_str("[].-\"' /:", c[k]))) return NONE;
     size_t rest = scan(c, n, end, p_space);
     if (rest < n && !at_line_comment(x, rest)) return NONE;
-    push(x, start, end, YC_TOK_HEADING);
+    push(x, start, end, YB_TOK_HEADING);
     return end;
 }
 
@@ -1798,17 +1798,17 @@ static size_t key(lexer *x) {
     if (!in_chars(x->L->key_separators, s)) return NONE;
     bool quoted = q == '"' || q == '\'';
     if (s == ':' && !quoted && has(x, sep + 1) && !u_space(c[sep + 1])) return NONE;
-    push(x, start, end, YC_TOK_PROPERTY);
+    push(x, start, end, YB_TOK_PROPERTY);
     return end;
 }
 
 /* ---- logs ---- */
 
 static const struct { const char *name; int kind; } LEVELS[] = {
-    { "TRACE", YC_TOK_COMMENT }, { "VERBOSE", YC_TOK_COMMENT }, { "DEBUG", YC_TOK_BUILTIN }, { "INFO", YC_TOK_INSERTED },
-    { "NOTICE", YC_TOK_INSERTED }, { "WARN", YC_TOK_WARNING }, { "WARNING", YC_TOK_WARNING }, { "ERROR", YC_TOK_DELETED },
-    { "ERR", YC_TOK_DELETED }, { "FATAL", YC_TOK_DELETED }, { "CRITICAL", YC_TOK_DELETED }, { "CRIT", YC_TOK_DELETED },
-    { "SEVERE", YC_TOK_DELETED }, { "PANIC", YC_TOK_DELETED }, { "ALERT", YC_TOK_DELETED }, { "EMERG", YC_TOK_DELETED },
+    { "TRACE", YB_TOK_COMMENT }, { "VERBOSE", YB_TOK_COMMENT }, { "DEBUG", YB_TOK_BUILTIN }, { "INFO", YB_TOK_INSERTED },
+    { "NOTICE", YB_TOK_INSERTED }, { "WARN", YB_TOK_WARNING }, { "WARNING", YB_TOK_WARNING }, { "ERROR", YB_TOK_DELETED },
+    { "ERR", YB_TOK_DELETED }, { "FATAL", YB_TOK_DELETED }, { "CRITICAL", YB_TOK_DELETED }, { "CRIT", YB_TOK_DELETED },
+    { "SEVERE", YB_TOK_DELETED }, { "PANIC", YB_TOK_DELETED }, { "ALERT", YB_TOK_DELETED }, { "EMERG", YB_TOK_DELETED },
 };
 static const char *const LEVEL_KEYS[] = { "level", "lvl", "severity", "loglevel", "log_level", NULL };
 static const char *const MONTHS[] = { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec", NULL };
@@ -1952,10 +1952,10 @@ static size_t number_end(line_ref l, size_t i) {
 
 static bool numeric(line_ref l, size_t i, size_t *end, int *kind) {
     size_t e = timestamp_end(l, i);
-    if (e != NONE) { *end = e; *kind = YC_TOK_COMMENT; return true; }
+    if (e != NONE) { *end = e; *kind = YB_TOK_COMMENT; return true; }
     if ((e = uuid_end(l, i)) == NONE && (e = ip_end(l, i)) == NONE && (e = number_end(l, i)) == NONE) return false;
     *end = e;
-    *kind = YC_TOK_NUMBER;
+    *kind = YB_TOK_NUMBER;
     return true;
 }
 
@@ -2040,13 +2040,13 @@ static bool log_word(line_ref l, size_t i, bool frame, size_t *out, int *kind) {
         while (day < l.n && l.c[day] == ' ') day++;
         size_t time = digits_end(l, day), t;
         if (day - i - 3 >= 1 && day - i - 3 <= 2 && time - day >= 1 && time - day <= 2 && lat(l, time) == ' ' &&
-            (t = time_end(l, time + 1)) != NONE && ends(l, t)) { *out = t; *kind = YC_TOK_COMMENT; return true; }
+            (t = time_end(l, time + 1)) != NONE && ends(l, t)) { *out = t; *kind = YB_TOK_COMMENT; return true; }
     }
     size_t e;
-    if ((e = url_end(l, i)) != NONE) { *out = e; *kind = YC_TOK_LINK; return true; }
+    if ((e = url_end(l, i)) != NONE) { *out = e; *kind = YB_TOK_LINK; return true; }
     if (end == i + 1 && a_alpha(l.c[i]) && lat(l, end) == ':' && (lat(l, end + 1) == '\\' || lat(l, end + 1) == '/') &&
-        lhas(l, end + 2) && (u_alnum(l.c[end + 2]) || l.c[end + 2] == '_')) { *out = path_tail(l, end + 2); *kind = YC_TOK_LINK; return true; }
-    if ((e = uuid_end(l, i)) != NONE) { *out = e; *kind = YC_TOK_NUMBER; return true; }
+        lhas(l, end + 2) && (u_alnum(l.c[end + 2]) || l.c[end + 2] == '_')) { *out = path_tail(l, end + 2); *kind = YB_TOK_LINK; return true; }
+    if ((e = uuid_end(l, i)) != NONE) { *out = e; *kind = YB_TOK_NUMBER; return true; }
     int lv = level(l, i, end);
     if (lv >= 0) { *out = end; *kind = lv; return true; }
     const uint32_t *w = l.c + i;
@@ -2055,43 +2055,43 @@ static bool log_word(line_ref l, size_t i, bool frame, size_t *out, int *kind) {
     else if (eq_str(w, wl, "Traceback") && starts_with(l.c, l.n, end, " (most recent call last)")) marker = end;
     else if (eq_str(w, wl, "panic") && lat(l, end) == ':') marker = end;
     else if (eq_str(w, wl, "panicked") && starts_with(l.c, l.n, end, " at ")) marker = end;
-    if (marker != NONE) { *out = marker; *kind = YC_TOK_KEYWORD; return true; }
+    if (marker != NONE) { *out = marker; *kind = YB_TOK_KEYWORD; return true; }
     size_t dotted = end, last = i;
     while ((lat(l, dotted) == '.' || lat(l, dotted) == '$') && lhas(l, dotted + 1) && is_word(l.c[dotted + 1])) {
         last = dotted + 1;
         dotted = word_end(l, last);
     }
-    if (frame && lat(l, dotted) == '(') { *out = dotted; *kind = YC_TOK_FUNCTION; return true; }
+    if (frame && lat(l, dotted) == '(') { *out = dotted; *kind = YB_TOK_FUNCTION; return true; }
     const uint32_t *nm = l.c + last;
     size_t nl = dotted - last;
     bool exception = ends_with_str(nm, nl, "Exception") || (ends_with_str(nm, nl, "Error") && !eq_str(nm, nl, "Error"));
-    if (exception && nl && u_upper(nm[0])) { *out = dotted; *kind = YC_TOK_TYPE; return true; }
+    if (exception && nl && u_upper(nm[0])) { *out = dotted; *kind = YB_TOK_TYPE; return true; }
     size_t k = end;
     while ((lat(l, k) == '.' || lat(l, k) == '-') && lhas(l, k + 1) && is_word(l.c[k + 1])) k = word_end(l, k + 1);
     bool starts = i == 0 || u_space(l.c[i - 1]) || in_str("([{,;|", l.c[i - 1]);
     bool value = lhas(l, k + 1) && !u_space(l.c[k + 1]) && l.c[k + 1] != '=';
-    if (starts && lat(l, k) == '=' && value) { *out = k; *kind = YC_TOK_PROPERTY; return true; }
+    if (starts && lat(l, k) == '=' && value) { *out = k; *kind = YB_TOK_PROPERTY; return true; }
     return false;
 }
 
-static yc_line_state log_line(lexer *x) {
+static yb_line_state log_line(lexer *x) {
     if (!x->tok) return NORMAL;
     line_ref l = { x->c, x->n };
     size_t n = x->n, i = 0;
     while (i < n && u_space(x->c[i])) i++;
     bool frame = i > 0 && starts_with(x->c, n, i, "at ");
-    if (frame) { push(x, i, i + 2, YC_TOK_KEYWORD); i += 2; }
+    if (frame) { push(x, i, i + 2, YB_TOK_KEYWORD); i += 2; }
     bool quotes = true;
     while (i < n) {
         uint32_t ch = x->c[i];
         size_t end = NONE;
         int kind = -1;
-        if (ch == '"') { end = string_end(l, i, '"'); kind = YC_TOK_STRING; }
+        if (ch == '"') { end = string_end(l, i, '"'); kind = YB_TOK_STRING; }
         else if (ch == '\'' && quotes) {
             end = string_end(l, i, '\'');
             quotes = end != NONE || (i > 0 && is_word(x->c[i - 1]));
-            kind = YC_TOK_STRING;
-        } else if (ch == '/' || ch == '.' || ch == '~') { end = path_end(l, i); kind = YC_TOK_LINK; }
+            kind = YB_TOK_STRING;
+        } else if (ch == '/' || ch == '.' || ch == '~') { end = path_end(l, i); kind = YB_TOK_LINK; }
         else if (u_digit(ch)) { if (!numeric(l, i, &end, &kind)) end = NONE; }
         else if (is_word(ch)) { if (!log_word(l, i, frame, &end, &kind)) end = NONE; }
         if (end != NONE) { push(x, i, end, kind); i = end; }
@@ -2103,17 +2103,17 @@ static yc_line_state log_line(lexer *x) {
 
 /* ---- entry points ---- */
 
-yc_line_state yc_syn_line(const yc_language *l, const uint32_t *chars, size_t n, yc_line_state state, yc_token *tokens, size_t cap,
+yb_line_state yb_syn_line(const yb_language *l, const uint32_t *chars, size_t n, yb_line_state state, yb_token *tokens, size_t cap,
                           size_t *count) {
     tokbuf t = { tokens, cap, 0 };
     lexer x;
     lexer_init(&x, l, chars, n, &t, 0);
-    yc_line_state next = run(&x, state);
+    yb_line_state next = run(&x, state);
     if (count) *count = t.count < cap ? t.count : cap;
     return next;
 }
 
-yc_line_state yc_syn_scan(const yc_language *l, const uint32_t *chars, size_t n, yc_line_state state) {
+yb_line_state yb_syn_scan(const yb_language *l, const uint32_t *chars, size_t n, yb_line_state state) {
     lexer x;
     lexer_init(&x, l, chars, n, NULL, 0);
     return run(&x, state);

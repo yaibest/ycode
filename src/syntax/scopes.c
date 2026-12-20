@@ -12,15 +12,15 @@
 
 #define MAX_LINE_BYTES 4096   /* what is looked at of a line: its indent and its start */
 
-typedef struct { yc_fold *v; int n, cap; } folds;
+typedef struct { yb_fold *v; int n, cap; } folds;
 
 static void push(folds *f, int start, int end, int level) {
     if (f->n == f->cap) { f->cap = f->cap ? f->cap * 2 : 64; f->v = realloc(f->v, sizeof *f->v * (size_t)f->cap); }
-    f->v[f->n++] = (yc_fold){ start, end, level };
+    f->v[f->n++] = (yb_fold){ start, end, level };
 }
 
 static int cmp_start(const void *a, const void *b) {
-    const yc_fold *x = a, *y = b;
+    const yb_fold *x = a, *y = b;
     return x->start != y->start ? x->start - y->start : y->end - x->end;
 }
 
@@ -40,7 +40,7 @@ static int indent_cells(const char *s, size_t n, int tab) {
 }
 
 /* a comment line, or a preprocessor line: # or * or /x first (Winc's is_comment) */
-static bool is_comment(const char *t, size_t n, const yc_language *l) {
+static bool is_comment(const char *t, size_t n, const yb_language *l) {
     for (const char *const *c = l->line_comments; c && *c; c++) {
         size_t k = strlen(*c);
         if (n >= k && !memcmp(t, *c, k)) return true;
@@ -81,7 +81,7 @@ static int split(const char *text, size_t n, line_t **out) {
     return count;
 }
 
-static int heading_ranges(const line_t *L, int count, yc_fold **out) {
+static int heading_ranges(const line_t *L, int count, yb_fold **out) {
     folds f = { 0 };
     struct heading_open { int level, start; } open[8];
     int no = 0, last = 0;
@@ -98,12 +98,12 @@ static int heading_ranges(const line_t *L, int count, yc_fold **out) {
         if (!blank(L[line].s, L[line].n)) last = line;
     }
     while (no) { no--; if (last > open[no].start) push(&f, open[no].start, last, no + 1); }
-    yc_qsort(f.v, (size_t)f.n, sizeof *f.v, cmp_start);
+    yb_qsort(f.v, (size_t)f.n, sizeof *f.v, cmp_start);
     *out = f.v;
     return f.n;
 }
 
-int yc_fold_ranges(const char *text, size_t n, const yc_language *lang, int tab_width, yc_fold **out) {
+int yb_fold_ranges(const char *text, size_t n, const yb_language *lang, int tab_width, yb_fold **out) {
     *out = NULL;
     if (!lang || tab_width <= 0) return 0;
     line_t *L;
@@ -138,7 +138,7 @@ int yc_fold_ranges(const char *text, size_t n, const yc_language *lang, int tab_
     while (no) { no--; if (open[no].end >= 0) push(&f, open[no].start, open[no].end, no + 1); }
     free(open);
     free(L);
-    yc_qsort(f.v, (size_t)f.n, sizeof *f.v, cmp_start);
+    yb_qsort(f.v, (size_t)f.n, sizeof *f.v, cmp_start);
     *out = f.v;
     return f.n;
 }

@@ -14,7 +14,7 @@
 
 enum { CHECK_NONE, CHECK_STATEMENT, CHECK_CDECL, CHECK_ENUM };
 
-typedef struct { const char *pattern; yc_def_kind kind; int check; bool local_only; } form;
+typedef struct { const char *pattern; yb_def_kind kind; int check; bool local_only; } form;
 
 static const form FORMS[] = {
 #include "syntax/definition_forms.inc"
@@ -35,7 +35,7 @@ static const char *const NOT_TYPES[] = {
 static bool is_space(char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == '\v'; }
 static bool word_byte(unsigned char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c >= 0x80; }
 
-bool yc_def_is_local(const yc_definition *d) { return d->kind == YC_DEF_PARAMETER || (d->indented && d->kind != YC_DEF_DECLARATION); }
+bool yb_def_is_local(const yb_definition *d) { return d->kind == YB_DEF_PARAMETER || (d->indented && d->kind != YB_DEF_DECLARATION); }
 
 /* ---- the patterns ---- */
 
@@ -88,16 +88,16 @@ static char *expand(const char *pattern, const char *escaped, const char *after)
     return b;
 }
 
-struct yc_def_finder {
+struct yb_def_finder {
     char *name;
     bool ignore_case;
-    yc_rx *rx[NFORMS];         /* NULL: not used (a local only form) or did not compile */
+    yb_rx *rx[NFORMS];         /* NULL: not used (a local only form) or did not compile */
 };
 
-yc_def_finder *yc_def_finder_new(const char *name, bool local, bool ignore_case) {
+yb_def_finder *yb_def_finder_new(const char *name, bool local, bool ignore_case) {
     if (!name || !*name) return NULL;
     for (const char *p = name; *p; p++) if (is_space(*p)) return NULL;
-    yc_def_finder *f = calloc(1, sizeof *f);
+    yb_def_finder *f = calloc(1, sizeof *f);
     f->name = malloc(strlen(name) + 1);
     strcpy(f->name, name);
     f->ignore_case = ignore_case;
@@ -115,21 +115,21 @@ yc_def_finder *yc_def_finder_new(const char *name, bool local, bool ignore_case)
             free(p);
             p = q;
         }
-        f->rx[i] = yc_rx_new(p);
+        f->rx[i] = yb_rx_new(p);
         free(p);
     }
     free(escaped);
     return f;
 }
 
-void yc_def_finder_free(yc_def_finder *f) {
+void yb_def_finder_free(yb_def_finder *f) {
     if (!f) return;
-    for (int i = 0; i < NFORMS; i++) yc_rx_free(f->rx[i]);
+    for (int i = 0; i < NFORMS; i++) yb_rx_free(f->rx[i]);
     free(f->name);
     free(f);
 }
 
-char *yc_def_query(const char *name, bool ignore_case) {
+char *yb_def_query(const char *name, bool ignore_case) {
     if (!name || !*name) return NULL;
     unsigned char last = (unsigned char)name[strlen(name) - 1];
     const char *after = word_byte(last) ? "(?:[^\\w$'?!-]|$)" : "(?:[^\\w]|$)";
@@ -216,15 +216,15 @@ static bool not_a_type(const char *before, size_t n) {
 }
 
 /* the leftmost definition in the line among the forms, an earlier form on a tie; its check in *check */
-static bool matched(const yc_def_finder *f, const char *line, size_t n, yc_definition *d, int *check) {
+static bool matched(const yb_def_finder *f, const char *line, size_t n, yb_definition *d, int *check) {
     while (n && (line[n - 1] == '\n' || line[n - 1] == '\r')) n--;
     long best = -1, best_end = 0;
     int which = -1;
-    yc_rx_match m;
+    yb_rx_match m;
     for (int i = 0; i < NFORMS; i++) {
-        if (!f->rx[i] || !yc_rx_find(f->rx[i], line, n, 0, &m)) continue;
+        if (!f->rx[i] || !yb_rx_find(f->rx[i], line, n, 0, &m)) continue;
         if (which < 0 || m.start[0] < best) {
-            int g = yc_rx_group(f->rx[i], "NAME");
+            int g = yb_rx_group(f->rx[i], "NAME");
             if (g < 0 || m.start[g] < 0) continue;
             best = m.start[0];
             best_end = m.start[g];
@@ -243,7 +243,7 @@ static bool matched(const yc_def_finder *f, const char *line, size_t n, yc_defin
     return true;
 }
 
-bool yc_def_in_line(const yc_def_finder *f, const char *line, size_t n, yc_definition *d) {
+bool yb_def_in_line(const yb_def_finder *f, const char *line, size_t n, yb_definition *d) {
     int check;
     return f && matched(f, line, n, d, &check);
 }
@@ -303,35 +303,35 @@ static bool in_enum(const lines_t *L, int line) {
     return false;
 }
 
-static bool definition_at(const yc_def_finder *f, const lines_t *L, int index, yc_definition *d) {
+static bool definition_at(const yb_def_finder *f, const lines_t *L, int index, yb_definition *d) {
     size_t len;
     const char *s = line_of(L, index, &len);
     int check;
     if (!matched(f, s, len, d, &check)) return false;
     d->line = index;
     if (check == CHECK_ENUM) return in_enum(L, index);
-    if (d->kind == YC_DEF_ASSIGNMENT && d->indented && in_enum(L, index)) d->kind = YC_DEF_DECLARATION;
+    if (d->kind == YB_DEF_ASSIGNMENT && d->indented && in_enum(L, index)) d->kind = YB_DEF_DECLARATION;
     return true;
 }
 
 /* ---- tokens: what kind of token stands at a place (comments and strings are text, not code) ---- */
 
 /* for each (line, col) sorted by line: the token kind there, -1 none */
-static void token_kinds(const lines_t *L, const yc_language *lang, const int *lines, const int *cols, int count, int *kinds) {
-    yc_line_state st = { 0 };
+static void token_kinds(const lines_t *L, const yb_language *lang, const int *lines, const int *cols, int count, int *kinds) {
+    yb_line_state st = { 0 };
     int at = 0;
     uint32_t *cp = NULL, *off = NULL;
     size_t capcp = 0;
-    yc_token tok[512];
+    yb_token tok[512];
     for (int line = 0; line < L->count && at < count; line++) {
         size_t len;
         const char *s = line_of(L, line, &len);
         while (len && s[len - 1] == '\r') len--;
         if (len + 1 > capcp) { capcp = len + 1; cp = realloc(cp, sizeof *cp * capcp); off = realloc(off, sizeof *off * (capcp + 1)); }
-        size_t ncp = yc_syn_decode(s, len, cp, off, capcp);
-        if (lines[at] != line) { st = yc_syn_scan(lang, cp, ncp, st); continue; }
+        size_t ncp = yb_syn_decode(s, len, cp, off, capcp);
+        if (lines[at] != line) { st = yb_syn_scan(lang, cp, ncp, st); continue; }
         size_t nt = 0;
-        yc_line_state next = yc_syn_line(lang, cp, ncp, st, tok, 512, &nt);
+        yb_line_state next = yb_syn_line(lang, cp, ncp, st, tok, 512, &nt);
         for (; at < count && lines[at] == line; at++) {
             kinds[at] = -1;
             for (size_t t = 0; t < nt; t++) {
@@ -346,7 +346,7 @@ static void token_kinds(const lines_t *L, const yc_language *lang, const int *li
     free(off);
 }
 
-static bool is_text_kind(int k) { return k == YC_TOK_COMMENT || k == YC_TOK_STRING; }
+static bool is_text_kind(int k) { return k == YB_TOK_COMMENT || k == YB_TOK_STRING; }
 
 static bool contains_name(const char *s, size_t n, const char *name, bool ci) {
     size_t k = strlen(name);
@@ -362,18 +362,18 @@ static bool contains_name(const char *s, size_t n, const char *name, bool ci) {
     return false;
 }
 
-int yc_def_in_text(const yc_def_finder *f, const char *text, size_t n, const yc_language *lang, yc_definition **out) {
+int yb_def_in_text(const yb_def_finder *f, const char *text, size_t n, const yb_language *lang, yb_definition **out) {
     *out = NULL;
     if (!f) return 0;
     lines_t L;
     index_lines(&L, text, n);
     int count = 0, cap = 0;
-    yc_definition *found = NULL;
+    yb_definition *found = NULL;
     for (int i = 0; i < L.count; i++) {
         size_t len;
         const char *s = line_of(&L, i, &len);
         if (!contains_name(s, len, f->name, f->ignore_case)) continue;   /* no name: no pattern to run */
-        yc_definition d;
+        yb_definition d;
         if (!definition_at(f, &L, i, &d)) continue;
         if (count == cap) { cap = cap ? cap * 2 : 16; found = realloc(found, sizeof *found * (size_t)cap); }
         found[count++] = d;
@@ -394,11 +394,11 @@ int yc_def_in_text(const yc_def_finder *f, const char *text, size_t n, const yc_
 
 /* ---- usages ---- */
 
-struct yc_usage_filter {
+struct yb_usage_filter {
     char *name;
-    const yc_language *origin;
+    const yb_language *origin;
     bool ignore_case;
-    yc_def_finder *finder;   /* other definitions of the same name */
+    yb_def_finder *finder;   /* other definitions of the same name */
 };
 
 static bool in_chars(const uint32_t *list, uint32_t c) {
@@ -406,31 +406,31 @@ static bool in_chars(const uint32_t *list, uint32_t c) {
     return false;
 }
 
-bool yc_usage_ignores_case(const char *name, const yc_language *l) {
+bool yb_usage_ignores_case(const char *name, const yb_language *l) {
     return l->ignore_case && !(name[0] && in_chars(l->name_sigils, (unsigned char)name[0]));
 }
 
-yc_usage_filter *yc_usage_filter_new(const char *name, const yc_language *origin) {
-    if (!name || !origin || !yc_syn_is_name(origin, name, strlen(name))) return NULL;
-    yc_usage_filter *u = calloc(1, sizeof *u);
+yb_usage_filter *yb_usage_filter_new(const char *name, const yb_language *origin) {
+    if (!name || !origin || !yb_syn_is_name(origin, name, strlen(name))) return NULL;
+    yb_usage_filter *u = calloc(1, sizeof *u);
     u->name = malloc(strlen(name) + 1);
     strcpy(u->name, name);
     u->origin = origin;
-    u->ignore_case = yc_usage_ignores_case(name, origin);
-    u->finder = yc_def_finder_new(name, false, u->ignore_case);
-    if (!u->finder) { yc_usage_filter_free(u); return NULL; }
+    u->ignore_case = yb_usage_ignores_case(name, origin);
+    u->finder = yb_def_finder_new(name, false, u->ignore_case);
+    if (!u->finder) { yb_usage_filter_free(u); return NULL; }
     return u;
 }
 
-void yc_usage_filter_free(yc_usage_filter *u) {
+void yb_usage_filter_free(yb_usage_filter *u) {
     if (!u) return;
-    yc_def_finder_free(u->finder);
+    yb_def_finder_free(u->finder);
     free(u->name);
     free(u);
 }
 
 /* the name itself at byte col of s: the same bytes, no name byte or sigil just before, no name byte or suffix just after */
-static bool is_name_at(const yc_usage_filter *u, const char *s, size_t n, size_t col) {
+static bool is_name_at(const yb_usage_filter *u, const char *s, size_t n, size_t col) {
     size_t k = strlen(u->name), end = col + k;
     if (end > n) return false;
     for (size_t i = 0; i < k; i++) {
@@ -440,16 +440,16 @@ static bool is_name_at(const yc_usage_filter *u, const char *s, size_t n, size_t
     }
     if (col > 0) {
         unsigned char c = (unsigned char)s[col - 1];
-        if (yc_syn_is_name_char(u->origin, c) || in_chars(u->origin->name_sigils, c)) return false;
+        if (yb_syn_is_name_char(u->origin, c) || in_chars(u->origin->name_sigils, c)) return false;
     }
     if (end < n) {
         unsigned char c = (unsigned char)s[end];
-        if (yc_syn_is_name_char(u->origin, c) || in_chars(u->origin->name_suffixes, c)) return false;
+        if (yb_syn_is_name_char(u->origin, c) || in_chars(u->origin->name_suffixes, c)) return false;
     }
     return true;
 }
 
-int yc_usage_occurrences(const yc_usage_filter *u, const char *text, size_t n, int **lines, int **cols) {
+int yb_usage_occurrences(const yb_usage_filter *u, const char *text, size_t n, int **lines, int **cols) {
     lines_t L;
     index_lines(&L, text, n);
     int count = 0, cap = 0;
@@ -471,11 +471,11 @@ int yc_usage_occurrences(const yc_usage_filter *u, const char *text, size_t n, i
     return count;
 }
 
-void yc_usages(const yc_usage_filter *u, const yc_language *lang, const char *text, size_t n, const int *lines, const int *cols, int count,
+void yb_usages(const yb_usage_filter *u, const yb_language *lang, const char *text, size_t n, const int *lines, const int *cols, int count,
                bool *out) {
-    if (!yc_syn_is_related(u->origin, lang)) { for (int i = 0; i < count; i++) out[i] = false; return; }
+    if (!yb_syn_is_related(u->origin, lang)) { for (int i = 0; i < count; i++) out[i] = false; return; }
     /* stylesheets' class names live in HTML's attribute values: in these, names in strings are uses */
-    bool strings_count = u->origin->stylesheet || u->origin->markup != YC_MARKUP_NONE;
+    bool strings_count = u->origin->stylesheet || u->origin->markup != YB_MARKUP_NONE;
     lines_t L;
     index_lines(&L, text, n);
     /* token kinds want the hits by line: an order to visit them in */
@@ -495,8 +495,8 @@ void yc_usages(const yc_usage_filter *u, const yc_language *lang, const char *te
         size_t len;
         const char *s = line_of(&L, lines[h], &len);
         while (len && s[len - 1] == '\r') len--;
-        bool in_text = kinds[i] == YC_TOK_COMMENT || (kinds[i] == YC_TOK_STRING && !strings_count);
-        yc_definition d;
+        bool in_text = kinds[i] == YB_TOK_COMMENT || (kinds[i] == YB_TOK_STRING && !strings_count);
+        yb_definition d;
         bool elsewhere = definition_at(u->finder, &L, lines[h], &d) && d.col == cols[h];
         out[h] = is_name_at(u, s, len, (size_t)cols[h]) && !in_text && !elsewhere;
     }

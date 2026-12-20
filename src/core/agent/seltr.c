@@ -26,7 +26,7 @@ typedef struct {
     char lang[24];
     int state;
     uint64_t job, gen;         /* gen: never used again (the job's callback finds its entry by it) */
-    yc_buf text;
+    yb_buf text;
     char *error, *agent, *model;
     unsigned long used_at;     /* the LRU's tick */
 } sl_entry;
@@ -66,7 +66,7 @@ static void drop(sl_entry *e) {
     if (e->job) yc_textjob_cancel(e->job);
     char path[sizeof e->path];
     memcpy(path, e->path, sizeof path);
-    yc_buf_free(&e->text);
+    yb_buf_free(&e->text);
     free(e->error); free(e->agent); free(e->model);
     memset(e, 0, sizeof *e);
     yc_res_invalidate((yc_rkey){ RK_TEXT_TRANSLATION, 0, 0, path });
@@ -123,7 +123,7 @@ static void mark_dirty(sl_entry *e) {
 static void fail(sl_entry *e, const char *why) {
     e->state = SL_ERROR;
     e->job = 0;
-    yc_replace(&e->error, why);
+    yb_replace(&e->error, why);
     e->dirty = false;
     ST.failed++;
     invalidate(e);
@@ -136,21 +136,21 @@ static void on_text(void *u, int what, const char *text, size_t n, bool cut) {
     if (!e) return;
     if (what == YC_TEXTJOB_DELTA) {
         if (e->state == SL_WAITING) e->state = SL_RUNNING;
-        yc_buf_append(&e->text, text, n);
+        yb_buf_append(&e->text, text, n);
         mark_dirty(e);
         return;
     }
     if (what == YC_TEXTJOB_FAILED) {
-        char *why = yc_strndup(text, n);
-        yc_buf_free(&e->text);
+        char *why = yb_strndup(text, n);
+        yb_buf_free(&e->text);
         fail(e, why);
         free(why);
         return;
     }
     e->state = SL_DONE;   /* the whole text (the same as the pieces, or the result's when none came) */
     e->job = 0;
-    yc_buf_free(&e->text);
-    yc_buf_append(&e->text, text, n);
+    yb_buf_free(&e->text);
+    yb_buf_append(&e->text, text, n);
     e->cut = e->cut || cut;
     e->dirty = false;
     ST.done++;
@@ -161,7 +161,7 @@ static void on_text(void *u, int what, const char *text, size_t n, bool cut) {
 /* the system prompt: the reply translation's, and a word on what a selection may be */
 static const char *system_prompt(void) {
     static char *s;
-    if (!s) s = yc_printf("%s A selection may be only part of a sentence, a log line or a piece of code: translate it as it "
+    if (!s) s = yb_printf("%s A selection may be only part of a sentence, a log line or a piece of code: translate it as it "
                           "is, never complete or explain it; when it is all code or commands, answer with it unchanged.",
                           yc_translate_system());
     return s;
@@ -182,7 +182,7 @@ static void start(const char *lang, const char *text, size_t n, bool was_cut) {
     if (!e) { ST.refused++; yc_toast(YC_T("core-translate-busy"), 2); return; }   /* (every entry runs: cannot be, YC_SELTR_RUNNING) */
     e->used = true;
     memcpy(e->path, path, sizeof path);
-    yc_snprintf(e->lang, sizeof e->lang, "%s", lang);
+    yb_snprintf(e->lang, sizeof e->lang, "%s", lang);
     e->state = SL_WAITING;
     e->gen = ++gen_next;
     e->used_at = ++tick;
@@ -193,8 +193,8 @@ static void start(const char *lang, const char *text, size_t n, bool was_cut) {
     bool cut = false;
     char *prompt = yc_translate_prompt(lang, text, n, &cut);
     e->cut = cut || was_cut;
-    yc_replace(&e->agent, agent);
-    yc_replace(&e->model, model);
+    yb_replace(&e->agent, agent);
+    yb_replace(&e->model, model);
     yc_textjob_req r = { agent, model, effort, system_prompt(), prompt, "translation", YC_SELTR_OUT, .urgent = true };
     e->job = yc_textjob_start(&r, on_text, (void *)(uintptr_t)e->gen);
     free(prompt); free(agent); free(model); free(effort);
@@ -217,14 +217,14 @@ void yc_seltr_cmd(const yc_msg *m) {
     if (!m->s2 || !*m->s2) return;
     size_t n = strlen(m->s2);
     bool cut = m->i2 != 0;   /* the client cut it at YC_SELTR_IN */
-    if (n > YC_SELTR_IN) { n = yc_utf8_cut(m->s2, n, YC_SELTR_IN); cut = true; }   /* (yc_seltr_path cuts so too: the same key) */
+    if (n > YC_SELTR_IN) { n = yb_utf8_cut(m->s2, n, YC_SELTR_IN); cut = true; }   /* (yc_seltr_path cuts so too: the same key) */
     start(m->s1, m->s2, n, cut);
 }
 
 void yc_seltr_shutdown(void) {
     for (int i = 0; i < YC_SELTR_CACHE; i++)
         if (E[i].used) {
-            yc_buf_free(&E[i].text);
+            yb_buf_free(&E[i].text);
             free(E[i].error); free(E[i].agent); free(E[i].model);
             memset(&E[i], 0, sizeof E[i]);
         }

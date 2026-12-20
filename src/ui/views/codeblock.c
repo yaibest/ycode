@@ -20,7 +20,7 @@ static uint64_t code_key(const char *lang, const char *code, int len) {
     uint64_t key = 1469598103934665603ull;
     for (const char *p = lang; *p; p++) key = (key ^ (uint8_t)*p) * 1099511628211ull;
     key = (key ^ 0xFF) * 1099511628211ull;
-    key = (key ^ yc_syn_set_version(ui_syn_set())) * 1099511628211ull;   /* Y5: a new language set colors it again */
+    key = (key ^ yb_syn_set_version(ui_syn_set())) * 1099511628211ull;   /* Y5: a new language set colors it again */
     for (int i = 0; i < len; i++) key = (key ^ (uint8_t)code[i]) * 1099511628211ull;
     return key;
 }
@@ -163,7 +163,7 @@ void ui_code_view(cui_ctx *ui, const char *id, const char *lang, const char *cod
     int nsel = code_lines(ui, &cp, &sel, &widest);
     /* wider than the block: a sideways scroll area, the canvas as wide as its widest line (last frame's view says) */
     char sid[64];
-    yc_snprintf(sid, sizeof sid, "%s-x", id);
+    yb_snprintf(sid, sizeof sid, "%s-x", id);
     cui_scroll_info si = cui_scroll_get(ui, sid);
     float full = widest + 2 * CODE_PAD;
     bool wide = si.view_w > 0 && full > si.view_w + 0.5f;
@@ -201,7 +201,7 @@ void ui_code_view(cui_ctx *ui, const char *id, const char *lang, const char *cod
 bool ui_markdown_code(cui_ctx *ui, void *user, const char *lang, const char *code, int len, int index) {
     (void)user;
     char id[24];
-    yc_snprintf(id, sizeof id, "code-%d", index);
+    yb_snprintf(id, sizeof id, "code-%d", index);
     if (lang && !strcmp(lang, "mermaid") && ui_mermaid_view(ui, id, code, len, 0)) return true;   /* a diagram: drawn */
     ui_code_view(ui, id, lang, code, len, 0);
     return true;

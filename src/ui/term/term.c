@@ -96,7 +96,7 @@ static void send_input(const struct ui_term *x, const char *data, size_t len) {
     yc_msg *m = yc_msg_new(CMD_TERM_INPUT);
     m->thread = x->root;
     m->i3 = x->slot;
-    m->s1 = yc_strndup(data, len);
+    m->s1 = yb_strndup(data, len);
     m->i1 = (int)len;
     yc_core_send(m);
 }
@@ -125,7 +125,7 @@ static void on_title(GhosttyTerminal t, void *user) {   /* OSC 0 / 2 */
     ui_term *x = user;
     GhosttyString str = { 0 };
     if (ghostty_terminal_get(t, GHOSTTY_TERMINAL_DATA_TITLE, &str) != GHOSTTY_SUCCESS) str.len = 0;
-    yc_clean_line(x->title, sizeof x->title, (const char *)str.ptr, str.len, TERM_TITLE_MAX);
+    yb_clean_line(x->title, sizeof x->title, (const char *)str.ptr, str.len, TERM_TITLE_MAX);
     x->titles++;
 }
 
@@ -150,9 +150,9 @@ static void on_notification(GhosttyTerminal t, void *user, const GhosttyTerminal
     if (x->note_at && now - x->note_at < TERM_NOTE_EVERY) return;   /* a program sending many: the first only */
     x->note_at = now;
     char title[TERM_NOTE_TITLE_MAX + 1], body[TERM_NOTE_BODY_MAX + 1];
-    yc_clean_line(title, sizeof title, (const char *)n->title.ptr, n->title.len, TERM_NOTE_TITLE_MAX);
-    yc_clean_line(body, sizeof body, (const char *)n->body.ptr, n->body.len, TERM_NOTE_BODY_MAX);
-    if (!title[0]) yc_snprintf(title, sizeof title, "%s", x->title[0] ? x->title : TR(term_note_title));
+    yb_clean_line(title, sizeof title, (const char *)n->title.ptr, n->title.len, TERM_NOTE_TITLE_MAX);
+    yb_clean_line(body, sizeof body, (const char *)n->body.ptr, n->body.len, TERM_NOTE_BODY_MAX);
+    if (!title[0]) yb_snprintf(title, sizeof title, "%s", x->title[0] ? x->title : TR(term_note_title));
     x->bell = true;   /* its tab marked too */
     ui_notify_terminal(x->root, x->slot, title, body);
 }
@@ -289,7 +289,7 @@ void term_exited(int64_t root, int slot, int gen, int status, const char *why) {
     x->exited = true;
     x->started = false;
     x->exit_status = status;
-    yc_snprintf(x->exit_why, sizeof x->exit_why, "%s", why ? why : "");
+    yb_snprintf(x->exit_why, sizeof x->exit_why, "%s", why ? why : "");
 }
 
 const char *term_test_exit_why(int64_t root, int slot) {
@@ -344,9 +344,9 @@ void term_set_command(int64_t root, int slot, const char *command, const char *c
     ui_term *x = term_get(root, slot, true);
     if (!x) return;
     free(x->command); free(x->cwd); free(x->env);
-    x->command = command ? yc_strdup(command) : NULL;
-    x->cwd = cwd ? yc_strdup(cwd) : NULL;
-    x->env = env ? yc_strdup(env) : NULL;
+    x->command = command ? yb_strdup(command) : NULL;
+    x->cwd = cwd ? yb_strdup(cwd) : NULL;
+    x->env = env ? yb_strdup(env) : NULL;
 }
 
 /* the program ends; its output stays (the exit arrives as for any end) */
@@ -428,7 +428,7 @@ static char *selection_text(ui_term *x) {
     size_t n = 0;
     char *text = NULL;
     if (ghostty_formatter_format_alloc(f, NULL, &out, &n) == GHOSTTY_SUCCESS && out) {
-        text = yc_strndup((const char *)out, n);   /* NUL ended */
+        text = yb_strndup((const char *)out, n);   /* NUL ended */
         ghostty_free(NULL, out, n);
     }
     ghostty_formatter_free(f);
@@ -674,7 +674,7 @@ static GhosttyMods map_mods(int m) {
 static void paste_text(ui_term *x, const char *clip) {
     if (!clip || !*clip) return;
     size_t n = strlen(clip);
-    if (n > PASTE_MAX) n = yc_utf8_cut(clip, n, PASTE_MAX);
+    if (n > PASTE_MAX) n = yb_utf8_cut(clip, n, PASTE_MAX);
     bool bracketed = term_mode(x, GHOSTTY_MODE_BRACKETED_PASTE);
     char *data = malloc(n ? n : 1);
     if (!data) return;   /* a large allocation: nothing pasted */
@@ -751,8 +751,8 @@ static uint8_t *ghostty_buf(void *u, size_t len) { return ghostty_alloc((const G
 static void ghostty_buf_free(void *u, uint8_t *p, size_t len) { ghostty_free((const GhosttyAllocator *)u, p, len); }
 
 static bool decode_png(void *user, const GhosttyAllocator *allocator, const uint8_t *data, size_t len, GhosttySysImage *out) {
-    yc_png_alloc a = { ghostty_buf, ghostty_buf_free, (void *)allocator };
-    return yc_decode_png(data, len, &a, &out->width, &out->height, &out->data, &out->data_len);
+    yb_png_alloc a = { ghostty_buf, ghostty_buf_free, (void *)allocator };
+    return yb_decode_png(data, len, &a, &out->width, &out->height, &out->data, &out->data_len);
 }
 
 void term_install(cui_ctx *ui) {
@@ -1258,7 +1258,7 @@ void term_view(cui_ctx *ui, int64_t root, int slot, float height) {
             yc_msg *o = yc_msg_new(CMD_TERM_OPEN);
             o->thread = root; o->i3 = slot; o->i1 = cols; o->i2 = rows; o->seq = x->gen;
             o->ver = x->received;   /* 0 for a new one; after a reconnect, what it has: the core attaches it to the running shell */
-            if (x->command) { o->s1 = yc_strdup(x->command); o->s2 = x->cwd ? yc_strdup(x->cwd) : NULL; o->s3 = x->env ? yc_strdup(x->env) : NULL; }
+            if (x->command) { o->s1 = yb_strdup(x->command); o->s2 = x->cwd ? yb_strdup(x->cwd) : NULL; o->s3 = x->env ? yb_strdup(x->env) : NULL; }
             yc_core_send(o);
             x->started = true;
             x->want_focus = true;

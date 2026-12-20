@@ -87,7 +87,7 @@ bool yc_brand_mask(const yc_brand_icon *icon, int px, uint8_t *cov) {
                 xs[nx++].dir = e->dir;
             }
             if (nx < 2) continue;
-            yc_qsort(xs, (size_t)nx, sizeof xs[0], by_x);
+            yb_qsort(xs, (size_t)nx, sizeof xs[0], by_x);
             int wind = 0;
             for (int i = 0; i + 1 < nx; i++) {
                 wind += icon->evenodd ? 1 : xs[i].dir;

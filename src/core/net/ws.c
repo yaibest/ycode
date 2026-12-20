@@ -19,11 +19,11 @@ typedef struct wconn {
     void *u;
     int state;
     bool ended, silent, way_done, refused, overflow, freeing;   /* overflow: (q_lock) */
-    const yc_wss_impl *impl;
-    yc_wss *w;
+    const yb_wss_impl *impl;
+    yb_wss *w;
     char *url;
-    yc_url pu;
-    yc_http_header *hdrs;
+    yb_url pu;
+    yb_http_header *hdrs;
     int nhdrs;
     int idle_ms, refuse_err;
     const char *refuse_why;
@@ -97,11 +97,11 @@ static void cb_closed(void *u, int err, int code, const char *reason, const char
     wev *e = ev_new(u, E_CLOSED);
     e->err = err;
     e->code = code;
-    e->reason = yc_strdup(reason);
-    e->why = yc_strdup(why);
+    e->reason = yb_strdup(reason);
+    e->why = yb_strdup(why);
     push(e);
 }
-static const yc_wss_callbacks WAY_CB = { cb_open, cb_message, cb_closed };
+static const yb_wss_callbacks WAY_CB = { cb_open, cb_message, cb_closed };
 
 /* ---- the end ---- */
 
@@ -130,13 +130,13 @@ static void maybe_free(wconn *c) {
 static void log_end(wconn *c, int err, int code, const char *why) {
     const char *t = getenv("YCODE_TRACE_NET");
     bool trace = t && *t && strcmp(t, "0");
-    if (!trace && (err == YC_NET_OK || c->silent)) return;
-    const char *path = c->pu.host[0] ? yc_url_path(c->url, &c->pu) : "/";
+    if (!trace && (err == YB_NET_OK || c->silent)) return;
+    const char *path = c->pu.host[0] ? yb_url_path(c->url, &c->pu) : "/";
     size_t np = strcspn(path, "?#");
     fprintf(stderr, "ycode ws: %s%.*s %d %s %.0fms in %lu/%lluB out %lu/%lluB %s%s%s%.*s\n", c->pu.host, (int)np, path, code,
-            yc_net_err_name(err), (double)(now_ms() - c->t0), c->msgs_in, c->bytes_in, c->msgs_out, c->bytes_out,
+            yb_net_err_name(err), (double)(now_ms() - c->t0), c->msgs_in, c->bytes_in, c->msgs_out, c->bytes_out,
             c->impl ? c->impl->name : "-", c->silent ? " (cancelled)" : "", why && *why != '\x01' ? ": " : "",
-            why && *why != '\x01' ? (int)yc_utf8_cut(why, strlen(why), 160) : 0, why ? why : "");
+            why && *why != '\x01' ? (int)yb_utf8_cut(why, strlen(why), 160) : 0, why ? why : "");
 }
 
 /* the end said, once; the way told to stop when it has not ended by itself */
@@ -144,12 +144,12 @@ static void finish(wconn *c, int err, int code, const char *reason, const char *
     if (c->ended) return;
     c->ended = true;
     if (!c->refused) W.open--;
-    if (err == YC_NET_OK) W.st.ended_ok++;
+    if (err == YB_NET_OK) W.st.ended_ok++;
     else W.st.ended_bad++;
     log_end(c, err, code, why);
     if (c->w && !c->way_done) c->impl->cancel(c->w);
     if (!c->silent && c->cb.on_closed) {
-        yc_ws_end e = { err, code, reason, why ? why : err != YC_NET_OK ? yc_net_why_id(err) : NULL, (double)(now_ms() - c->t0) };
+        yc_ws_end e = { err, code, reason, why ? why : err != YB_NET_OK ? yc_net_why_id(err) : NULL, (double)(now_ms() - c->t0) };
         c->cb.on_closed(c->u, c->id, &e);
     }
     maybe_free(c);
@@ -176,9 +176,9 @@ static void on_timer(uv_timer_t *t) {
     if (c->ended) return;
     if (c->refused) { finish(c, c->refuse_err, 1006, NULL, c->refuse_why); return; }
     uint64_t now = now_ms();
-    if (c->state == WS_OPENING && now >= c->connect_due) { finish(c, YC_NET_TIMEOUT, 1006, NULL, NULL); return; }
-    if (c->state == WS_CLOSING && now >= c->close_due) { finish(c, YC_NET_TIMEOUT, 1006, NULL, NULL); return; }
-    if (c->state == WS_OPEN && c->idle_ms > 0 && now >= c->last_msg + (uint64_t)c->idle_ms) { finish(c, YC_NET_TIMEOUT, 1006, NULL, NULL); return; }
+    if (c->state == WS_OPENING && now >= c->connect_due) { finish(c, YB_NET_TIMEOUT, 1006, NULL, NULL); return; }
+    if (c->state == WS_CLOSING && now >= c->close_due) { finish(c, YB_NET_TIMEOUT, 1006, NULL, NULL); return; }
+    if (c->state == WS_OPEN && c->idle_ms > 0 && now >= c->last_msg + (uint64_t)c->idle_ms) { finish(c, YB_NET_TIMEOUT, 1006, NULL, NULL); return; }
     arm(c);
 }
 
@@ -206,7 +206,7 @@ static void on_event(wev *e) {
     uv_mutex_lock(&q_lock);
     over = c->overflow;
     uv_mutex_unlock(&q_lock);
-    if (over) { finish(c, YC_NET_TOO_LARGE, 1009, NULL, YC_T("core-net-too-large")); return; }
+    if (over) { finish(c, YB_NET_TOO_LARGE, 1009, NULL, YC_T("core-net-too-large")); return; }
     c->last_msg = now_ms();
     c->msgs_in++;
     c->bytes_in += e->n;
@@ -246,7 +246,7 @@ void yc_ws_setup(uv_loop_t *loop) {
     uv_async_init(loop, &q_async, on_async);
 }
 
-bool yc_ws_available(void) { return yc_wss_native() != NULL; }
+bool yc_ws_available(void) { return yb_wss_native() != NULL; }
 
 static wconn *find(uint64_t id) {
     for (wconn *c = W.all; c; c = c->next) if (c->id == id && !c->ended) return c;
@@ -254,11 +254,11 @@ static wconn *find(uint64_t id) {
 }
 
 /* the URL may go: "" yes, a YC_T id why not */
-static const char *url_check(const yc_url *u, bool allow_lan) {
+static const char *url_check(const yb_url *u, bool allow_lan) {
     if (!strcmp(u->scheme, "wss")) return "";
     if (strcmp(u->scheme, "ws")) return YC_T("core-net-bad-url");
-    if (yc_host_loopback(u->host)) return "";
-    if (allow_lan && yc_ip_literal(u->host) && yc_ip_private(u->host)) return "";
+    if (yb_host_loopback(u->host)) return "";
+    if (allow_lan && yb_ip_literal(u->host) && yb_ip_private(u->host)) return "";
     return YC_T("core-net-http-refused");
 }
 
@@ -273,7 +273,7 @@ uint64_t yc_ws_open(const yc_ws_req *r, const yc_ws_cb *cb, void *u) {
     c->t0 = now_ms();
     c->connect_due = c->t0 + (uint64_t)(r->connect_ms > 0 ? r->connect_ms : 30000);
     c->idle_ms = r->idle_ms;
-    c->impl = r->impl ? r->impl : yc_wss_native();
+    c->impl = r->impl ? r->impl : yb_wss_native();
     c->url = yc_net_test_map(r->url ? r->url : "");
     c->hdrs = calloc((size_t)r->nheaders + 2, sizeof *c->hdrs);
     if (!c->hdrs) abort();
@@ -281,9 +281,9 @@ uint64_t yc_ws_open(const yc_ws_req *r, const yc_ws_cb *cb, void *u) {
     for (int i = 0; i < r->nheaders; i++) {
         if (!yc_net_header_ok(r->headers[i].name, true) || !yc_net_header_ok(r->headers[i].value, false)) { bad = true; continue; }
         if (!strcmp(r->headers[i].name, "User-Agent")) ua = true;
-        c->hdrs[c->nhdrs++] = (yc_http_header){ yc_strdup(r->headers[i].name), yc_strdup(r->headers[i].value), r->headers[i].secret };
+        c->hdrs[c->nhdrs++] = (yb_http_header){ yb_strdup(r->headers[i].name), yb_strdup(r->headers[i].value), r->headers[i].secret };
     }
-    if (!ua) c->hdrs[c->nhdrs++] = (yc_http_header){ yc_strdup("User-Agent"), yc_strdup("ycode"), false };
+    if (!ua) c->hdrs[c->nhdrs++] = (yb_http_header){ yb_strdup("User-Agent"), yb_strdup("ycode"), false };
     uv_timer_init(W.loop, &c->timer);
     c->timer.data = c;
     c->next = W.all;
@@ -291,11 +291,11 @@ uint64_t yc_ws_open(const yc_ws_req *r, const yc_ws_cb *cb, void *u) {
     W.st.opened++;
     const char *why = NULL;
     int err = 0;
-    if (W.stopping) err = YC_NET_CANCELLED;
-    else if (!c->impl) err = YC_NET_UNAVAILABLE;
-    else if (bad || !yc_url_parse(c->url, &c->pu)) { err = YC_NET_PROTOCOL; why = YC_T("core-net-bad-request"); }
-    else if (*(why = url_check(&c->pu, r->allow_lan))) err = YC_NET_PROTOCOL;
-    else if (W.open >= YC_WS_MAX) { err = YC_NET_BUSY; why = NULL; }
+    if (W.stopping) err = YB_NET_CANCELLED;
+    else if (!c->impl) err = YB_NET_UNAVAILABLE;
+    else if (bad || !yb_url_parse(c->url, &c->pu)) { err = YB_NET_PROTOCOL; why = YC_T("core-net-bad-request"); }
+    else if (*(why = url_check(&c->pu, r->allow_lan))) err = YB_NET_PROTOCOL;
+    else if (W.open >= YC_WS_MAX) { err = YB_NET_BUSY; why = NULL; }
     if (err) {   /* said on the next turn, never from inside this call */
         c->refused = true;
         c->refuse_err = err;
@@ -307,7 +307,7 @@ uint64_t yc_ws_open(const yc_ws_req *r, const yc_ws_cb *cb, void *u) {
     char *own = NULL;
     size_t max = r->max_message ? r->max_message : YC_WS_MESSAGE_MAX;
     if (max > (16u << 20)) max = 16u << 20;
-    yc_wss_request q = { c->url, c->hdrs, c->nhdrs, yc_net_proxy_choice(&c->pu, r->proxy != NULL, r->proxy, &own),
+    yb_wss_request q = { c->url, c->hdrs, c->nhdrs, yc_net_proxy_choice(&c->pu, r->proxy != NULL, r->proxy, &own),
                          r->connect_ms > 0 ? r->connect_ms + 5000 : 35000, max };
     c->w = c->impl->start(&q, &WAY_CB, c);
     free(own);
@@ -329,7 +329,7 @@ bool yc_ws_send(uint64_t id, const void *data, size_t n, bool binary) {
 void yc_ws_close(uint64_t id, int code, const char *reason) {
     wconn *c = find(id);
     if (!c || c->refused) return;
-    if (c->state == WS_OPENING) { finish(c, YC_NET_CANCELLED, 1006, NULL, NULL); return; }
+    if (c->state == WS_OPENING) { finish(c, YB_NET_CANCELLED, 1006, NULL, NULL); return; }
     if (c->state != WS_OPEN) return;
     c->state = WS_CLOSING;
     c->close_due = now_ms() + YC_WS_CLOSE_MS;
@@ -341,14 +341,14 @@ void yc_ws_cancel(uint64_t id) {
     wconn *c = find(id);
     if (!c) return;
     c->silent = true;
-    finish(c, YC_NET_CANCELLED, 1006, NULL, NULL);
+    finish(c, YB_NET_CANCELLED, 1006, NULL, NULL);
 }
 
 void yc_ws_cancel_owner(uint64_t owner) {
     if (!owner) return;
     for (wconn *c = W.all, *nx; c; c = nx) {
         nx = c->next;
-        if (c->owner == owner && !c->ended) { c->silent = true; finish(c, YC_NET_CANCELLED, 1006, NULL, NULL); }
+        if (c->owner == owner && !c->ended) { c->silent = true; finish(c, YB_NET_CANCELLED, 1006, NULL, NULL); }
     }
 }
 
@@ -357,7 +357,7 @@ void yc_ws_shutdown(void) {
     W.stopping = true;
     for (wconn *c = W.all, *nx; c; c = nx) {
         nx = c->next;
-        if (!c->ended) { c->silent = true; finish(c, YC_NET_CANCELLED, 1006, NULL, NULL); }
+        if (!c->ended) { c->silent = true; finish(c, YB_NET_CANCELLED, 1006, NULL, NULL); }
     }
     uv_mutex_lock(&q_lock);
     q_closed = true;

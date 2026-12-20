@@ -32,7 +32,7 @@ typedef struct {
 
 typedef struct {
     int64_t root;                 /* 0: a free entry */
-    struct yc_pty *pty[YC_TERMS];
+    struct yb_pty *pty[YC_TERMS];
     term_ref *ref[YC_TERMS];
     term_wait wait[YC_TERMS];
 } term_host;
@@ -60,14 +60,14 @@ struct term_ref {
     uint32_t attached;
     int gen[YC_CLIENTS];
     uint64_t acked[YC_CLIENTS];
-    double ack_at[YC_CLIENTS];   /* batch 9: when the last ack came (yc_now), and the delivery rate it showed (bytes/s, smoothed) */
+    double ack_at[YC_CLIENTS];   /* batch 9: when the last ack came (yb_now), and the delivery rate it showed (bytes/s, smoothed) */
     double rate[YC_CLIENTS];
     /* The size (CLAUDE.md 架构: one PTY, many clients): each client's grid (0: not told), and whose the PTY has -- the
      * client that last typed in it, opened it or took focus on it (CMD_TERM_RESIZE seq 1). Another client's layout
      * change is only noted: a window back from another computer gets its width again on its first key or focus,
      * without being resized by hand. The owner gone, the one attached most lately active has it. */
     int cols[YC_CLIENTS], rows[YC_CLIENTS];
-    double active_at[YC_CLIENTS];   /* yc_now of its last claim */
+    double active_at[YC_CLIENTS];   /* yb_now of its last claim */
     int owner;                      /* -1: nobody's yet */
     int pty_cols, pty_rows;         /* the PTY's size now */
     char *ring;                  /* the bytes from offset start to sent, at offset % cap */
@@ -139,7 +139,7 @@ static uint64_t credit_of(const term_ref *r, int c) {
 }
 
 /* behind the shell by more than the credit, every client attached: stop reading it; one half that behind: go on */
-static void pace(term_ref *r, yc_pty *p) {
+static void pace(term_ref *r, yb_pty *p) {
     bool all_behind = r->attached != 0, one_near = r->attached == 0;
     for (int c = 0; c < YC_CLIENTS; c++) {
         if (!(r->attached & (1u << c))) continue;
@@ -147,8 +147,8 @@ static void pace(term_ref *r, yc_pty *p) {
         if (behind <= credit) all_behind = false;
         if (behind <= credit / 2) one_near = true;
     }
-    if (!r->paused && all_behind) { r->paused = true; yc_pty_pause(p, true); }
-    else if (r->paused && one_near) { r->paused = false; yc_pty_pause(p, false); }
+    if (!r->paused && all_behind) { r->paused = true; yb_pty_pause(p, true); }
+    else if (r->paused && one_near) { r->paused = false; yb_pty_pause(p, false); }
 }
 
 static void send_data(term_ref *r, int c, uint64_t at, const char *data, size_t len) {
@@ -157,7 +157,7 @@ static void send_data(term_ref *r, int c, uint64_t at, const char *data, size_t 
     m->thread = r->h->root;
     m->i3 = r->slot;
     m->seq = r->gen[c];
-    m->s1 = yc_strndup(data, len);
+    m->s1 = yb_strndup(data, len);
     m->i1 = (int)len;
     m->ver = at;
     yc_emit(m);
@@ -196,7 +196,7 @@ static void tell_exit(int64_t root, int slot, int c, int gen, int status, const 
     m->i3 = slot;
     m->seq = gen;
     m->i1 = status;
-    m->s1 = why ? yc_strdup(why) : NULL;
+    m->s1 = why ? yb_strdup(why) : NULL;
     yc_emit(m);
 }
 
@@ -214,7 +214,7 @@ static int folder_state(int64_t root) {
     return gone ? FOLDER_GONE : FOLDER_THERE;
 }
 
-static void on_data(yc_pty *p, const char *data, size_t len, void *u) {
+static void on_data(yb_pty *p, const char *data, size_t len, void *u) {
     term_ref *r = u;
     ring_put(r, data, len);
     for (int c = 0; c < YC_CLIENTS; c++) if (r->attached & (1u << c)) send_data(r, c, r->sent, data, len);
@@ -228,9 +228,9 @@ static int client_index(void) { return yc_requester >= 1 && yc_requester <= YC_C
 
 /* the PTY to this size, unless it has it (a resize is a SIGWINCH: the shell redraws its prompt) */
 static void pty_size(term_ref *r, int cols, int rows) {
-    yc_pty *p = r->h->pty[r->slot];
+    yb_pty *p = r->h->pty[r->slot];
     if (!p || cols <= 0 || rows <= 0 || (cols == r->pty_cols && rows == r->pty_rows)) return;
-    yc_pty_resize(p, cols, rows);
+    yb_pty_resize(p, cols, rows);
     r->pty_cols = cols;
     r->pty_rows = rows;
 }
@@ -238,7 +238,7 @@ static void pty_size(term_ref *r, int cols, int rows) {
 /* client c acts on the terminal (typed, opened it, focused it): the PTY takes its size */
 static void claim(term_ref *r, int c) {
     r->owner = c;
-    r->active_at[c] = yc_now();
+    r->active_at[c] = yb_now();
     pty_size(r, r->cols[c], r->rows[c]);
 }
 
@@ -247,7 +247,7 @@ void yc_term_ack(int64_t root, int slot, int gen, uint64_t upto) {
     term_ref *r = h && slot_ok(slot) ? h->ref[slot] : NULL;
     int c = client_index();
     if (!r || !(r->attached & (1u << c)) || r->gen[c] != gen || upto > r->sent || upto <= r->acked[c]) return;   /* an old shell's, or nothing new */
-    double now = yc_now(), dt = r->ack_at[c] > 0 ? now - r->ack_at[c] : 0;
+    double now = yb_now(), dt = r->ack_at[c] > 0 ? now - r->ack_at[c] : 0;
     if (dt > 0.001 && dt < 5) {   /* the rate it takes the output at (a pause between programs is not a slow link) */
         double rate = (double)(upto - r->acked[c]) / dt;
         r->rate[c] = r->rate[c] > 0 ? r->rate[c] * 0.7 + rate * 0.3 : rate;
@@ -318,7 +318,7 @@ void yc_term_client_gone(int client) {
         }
 }
 
-static void on_shell_exit(yc_pty *p, int status, void *u) {
+static void on_shell_exit(yb_pty *p, int status, void *u) {
     (void)p;
     term_ref *r = u;
     term_host *h = r->h;
@@ -339,7 +339,7 @@ static void on_shell_exit(yc_pty *p, int status, void *u) {
     host_release(h);
 }
 
-static const yc_pty_handlers HANDLERS = { on_data, on_shell_exit };
+static const yb_pty_handlers HANDLERS = { on_data, on_shell_exit };
 
 /* a relative folder inside the root, no ".." part */
 static bool inside(const char *rel) {
@@ -356,7 +356,7 @@ static bool inside(const char *rel) {
 /* RK_SHELLS: the shells installed, a full path a line, the default first (os/pty.h; the settings' Terminal page) */
 char *yc_res_shells(const char *root, yc_rkey key, const char *extra, size_t *n, char **err) {
     (void)root; (void)key; (void)extra; (void)err;
-    char *s = yc_pty_shells();
+    char *s = yb_pty_shells();
     *n = strlen(s);
     return s;
 }
@@ -366,9 +366,9 @@ char *yc_res_shells(const char *root, yc_rkey key, const char *extra, size_t *n,
 static char *chosen_shell(void) {
     char want[1024];
     if (!yc_setting_str("terminal.shell", want, sizeof want)) return NULL;
-    char *full = yc_path_expand(want);   /* (a name stays a name: looked up on the PATH) */
-    if (!full) full = yc_strdup(want);
-    char *found = yc_env_which(full);   /* a path: as it is when it exists; a name: on the PATH */
+    char *full = yb_path_expand(want);   /* (a name stays a name: looked up on the PATH) */
+    if (!full) full = yb_strdup(want);
+    char *found = yb_env_which(full);   /* a path: as it is when it exists; a name: on the PATH */
     if (!found) {
         char *msg = yc_t("core-shell-missing", want, NULL);
         yc_toast(msg, 2);
@@ -392,12 +392,12 @@ static bool start_shell(term_host *h, int slot, int c, int gen, int cols, int ro
     r->cols[c] = cols;
     r->rows[c] = rows;
     r->owner = c;
-    r->active_at[c] = yc_now();
+    r->active_at[c] = yb_now();
     r->pty_cols = cols;
     r->pty_rows = rows;
-    char *dir = command && cwd && *cwd && strcmp(cwd, ".") && inside(cwd) ? yc_printf("%s/%s", folder, cwd) : yc_strdup(folder);
+    char *dir = command && cwd && *cwd && strcmp(cwd, ".") && inside(cwd) ? yb_printf("%s/%s", folder, cwd) : yb_strdup(folder);
     char *extra[33] = { NULL };   /* a run configuration's environment: NAME=value, \x1f between */
-    char *envs = command && env ? yc_strdup(env) : NULL;
+    char *envs = command && env ? yb_strdup(env) : NULL;
     int n = 0;
     for (char *p = envs; p && *p && n < 32;) {
         char *e = strchr(p, '\x1f');
@@ -407,13 +407,13 @@ static bool start_shell(term_host *h, int slot, int c, int gen, int cols, int ro
     }
     bool run = command && *command;
     char *shell = run ? NULL : chosen_shell();
-    h->pty[slot] = yc_pty_open(&CORE.loop, dir, yc_env_list(), n ? extra : NULL, shell, run ? command : NULL, cols, rows, &HANDLERS, r, &err);
+    h->pty[slot] = yb_pty_open(&CORE.loop, dir, yb_env_list(), n ? extra : NULL, shell, run ? command : NULL, cols, rows, &HANDLERS, r, &err);
     free(shell);
     free(dir);
     free(envs);
     if (!h->pty[slot]) {
         free(r);   /* no ring yet */
-        char *why = err ? yc_t("core-shell-failed-why", err, NULL) : yc_strdup(YC_T("core-shell-failed"));   /* (the OS's words) */
+        char *why = err ? yc_t("core-shell-failed-why", err, NULL) : yb_strdup(YC_T("core-shell-failed"));   /* (the OS's words) */
         tell_exit(h->root, slot, c, gen, 127, why);
         free(why);
         free(err);
@@ -445,9 +445,9 @@ void yc_term_open(int64_t root, int slot, int cols, int rows, int gen, uint64_t 
         if (!w->on || !!command != !!w->command || (command && strcmp(command, w->command))) {   /* (another command asked: the last one) */
             wait_clear(w);
             w->on = true;
-            w->command = command ? yc_strdup(command) : NULL;
-            w->cwd = cwd ? yc_strdup(cwd) : NULL;
-            w->env = env ? yc_strdup(env) : NULL;
+            w->command = command ? yb_strdup(command) : NULL;
+            w->cwd = cwd ? yb_strdup(cwd) : NULL;
+            w->env = env ? yb_strdup(env) : NULL;
         }
         w->clients |= 1u << c;
         w->gen[c] = gen;
@@ -500,7 +500,7 @@ char *yc_res_runconfigs(const char *root, yc_rkey key, const char *extra, size_t
     (void)err; (void)key;
     bool detected = false;
     char *problems = NULL, *lines = yc_run_configs(root, &detected, &problems);
-    char *s = yc_printf("%s\n%s\x1e%s", detected ? "d" : "f", problems ? problems : "", lines ? lines : "");
+    char *s = yb_printf("%s\n%s\x1e%s", detected ? "d" : "f", problems ? problems : "", lines ? lines : "");
     free(problems);
     free(lines);
     *n = strlen(s);
@@ -511,13 +511,13 @@ typedef struct { int64_t thread; char *root; } edit_job;
 
 static void edit_work(void *u) {   /* .ycode/run.json: written from the template when there is none */
     edit_job *j = u;
-    char *path = yc_printf("%s/.ycode/run.json", j->root);
-    if (!yc_fs_exists(path)) {
-        char *dir = yc_printf("%s/.ycode", j->root);
-        yc_fs_mkdirs(dir, YC_FS_SHARED, NULL);
+    char *path = yb_printf("%s/.ycode/run.json", j->root);
+    if (!yb_fs_exists(path)) {
+        char *dir = yb_printf("%s/.ycode", j->root);
+        yb_fs_mkdirs(dir, YB_FS_SHARED, NULL);
         free(dir);
         char *text = yc_run_template(j->root);
-        yc_fs_write_atomic(path, text, strlen(text), YC_FS_FILE_SHARED, NULL);
+        yb_fs_write_atomic(path, text, strlen(text), YB_FS_FILE_SHARED, NULL);
         free(text);
     }
     free(path);
@@ -540,8 +540,8 @@ void yc_term_run_configs(int64_t root) {
     edit_job *j = folder ? calloc(1, sizeof *j) : NULL;
     if (!j) return;
     j->thread = root;   /* EV_RUN_CONFIGS goes back to the root */
-    j->root = yc_strdup(folder);
-    yc_sched(&(yc_task_opts){ .lane = YC_LANE_IO, .prio = YC_PRIO_VISIBLE, .flags = YC_TASK_KEEP, .serial = j->root }, edit_work, edit_done, j);
+    j->root = yb_strdup(folder);
+    yb_sched(&(yb_task_opts){ .lane = YC_LANE_IO, .prio = YC_PRIO_VISIBLE, .flags = YB_TASK_KEEP, .serial = j->root }, edit_work, edit_done, j);
 }
 
 void yc_term_input(int64_t root, int slot, const char *data, size_t len) {
@@ -550,8 +550,8 @@ void yc_term_input(int64_t root, int slot, const char *data, size_t len) {
     term_ref *r = h->ref[slot];
     int c = client_index();
     if (r && (r->attached & (1u << c)) && r->owner != c) claim(r, c);   /* typing here: the PTY takes this client's size */
-    if (!yc_pty_write(h->pty[slot], data, len))
-        yc_toast(YC_T("core-term-input-dropped"), 2);   /* the program is not reading: more than YC_PTY_INPUT_MAX waits */
+    if (!yb_pty_write(h->pty[slot], data, len))
+        yc_toast(YC_T("core-term-input-dropped"), 2);   /* the program is not reading: more than YB_PTY_INPUT_MAX waits */
 }
 
 void yc_term_resize(int64_t root, int slot, int cols, int rows, bool take) {
@@ -574,11 +574,11 @@ static void close_slots(term_host *h, int slot) {   /* -1: every one */
             wait_clear(&h->wait[k]);
         }
         if (!h->pty[k]) continue;
-        yc_pty *p = h->pty[k];
+        yb_pty *p = h->pty[k];
         h->pty[k] = NULL;
         term_ref *ref = h->ref[k];
         h->ref[k] = NULL;
-        yc_pty_close(p);   /* no callback follows, so the exit is reported here */
+        yb_pty_close(p);   /* no callback follows, so the exit is reported here */
         for (int c = 0; ref && c < YC_CLIENTS; c++) {
             if (!(ref->attached & (1u << c))) continue;
             yc_msg *m = yc_msg_new(EV_TERM_EXIT);
@@ -621,6 +621,6 @@ int yc_term_hosts(void) {   /* roots with shells now (the self test, the fuzz ta
  * prompt does not. */
 bool yc_term_busy(void) {
     for (int i = 0; i < TERM_HOSTS; i++)
-        for (int k = 0; k < YC_TERMS; k++) if (HOSTS[i].pty[k] && yc_pty_foreground_busy(HOSTS[i].pty[k])) return true;
+        for (int k = 0; k < YC_TERMS; k++) if (HOSTS[i].pty[k] && yb_pty_foreground_busy(HOSTS[i].pty[k])) return true;
     return false;
 }

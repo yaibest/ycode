@@ -14,39 +14,39 @@ typedef struct { int id, idn, label, ln; er_attr at[ER_ATTRS]; int nat; float co
 typedef struct { int a, b, text, tn, end0, end1; bool dashed; } er_rel;
 
 typedef struct {
-    yc_dtext t;
-    er_ent v[YC_LG_NODES];
+    yb_dtext t;
+    er_ent v[YB_LG_NODES];
     int nv;
-    er_rel r[YC_LG_EDGES];
+    er_rel r[YB_LG_EDGES];
     int nr;
     int dir;
     bool cut;
-    yc_lgraph g;
+    yb_lgraph g;
 } er;
 
 static int entity(er *d, const char *s, const char *e) {
-    s = yc_dp_skip(s, e); e = yc_dp_rtrim(s, e);
+    s = yb_dp_skip(s, e); e = yb_dp_rtrim(s, e);
     if (e - s >= 2 && *s == '"' && e[-1] == '"') { s++; e--; }
-    const char *lab = memchr(s, '[', (size_t)(e - s)), *ie = lab ? yc_dp_rtrim(s, lab) : e;
+    const char *lab = memchr(s, '[', (size_t)(e - s)), *ie = lab ? yb_dp_rtrim(s, lab) : e;
     if (ie <= s) return -1;
     for (int i = 0; i < d->nv; i++) if (d->v[i].idn == ie - s && !memcmp(d->t.buf + d->v[i].id, s, (size_t)(ie - s))) return i;
-    if (d->nv == YC_LG_NODES) { d->cut = true; return -1; }
+    if (d->nv == YB_LG_NODES) { d->cut = true; return -1; }
     er_ent *v = &d->v[d->nv];
     memset(v, 0, sizeof *v);
-    v->id = yc_dt_raw(&d->t, s, (int)(ie - s));
+    v->id = yb_dt_raw(&d->t, s, (int)(ie - s));
     if (v->id < 0) { d->cut = true; return -1; }
     v->idn = (int)(ie - s); v->label = v->id; v->ln = v->idn;
-    if (lab) { const char *le = memchr(lab, ']', (size_t)(e - lab)); if (le) { int at = yc_dt_add(&d->t, lab + 1, le, &v->ln); if (at >= 0) v->label = at; else v->ln = v->idn; } }
+    if (lab) { const char *le = memchr(lab, ']', (size_t)(e - lab)); if (le) { int at = yb_dt_add(&d->t, lab + 1, le, &v->ln); if (at >= 0) v->label = at; else v->ln = v->idn; } }
     return d->nv++;
 }
 
 static int card(const char *s, int n) {   /* an end's marks, as written on either side */
-    if (n != 2) return YC_DE_NONE;
-    if ((s[0] == '|' && s[1] == '|')) return YC_DE_ER_ONE;
-    if ((s[0] == '|' && s[1] == 'o') || (s[0] == 'o' && s[1] == '|')) return YC_DE_ER_ZERO_ONE;
-    if ((s[0] == '}' && s[1] == 'o') || (s[0] == 'o' && s[1] == '{')) return YC_DE_ER_ZERO_MANY;
-    if ((s[0] == '}' && s[1] == '|') || (s[0] == '|' && s[1] == '{')) return YC_DE_ER_MANY;
-    return YC_DE_NONE;
+    if (n != 2) return YB_DE_NONE;
+    if ((s[0] == '|' && s[1] == '|')) return YB_DE_ER_ONE;
+    if ((s[0] == '|' && s[1] == 'o') || (s[0] == 'o' && s[1] == '|')) return YB_DE_ER_ZERO_ONE;
+    if ((s[0] == '}' && s[1] == 'o') || (s[0] == 'o' && s[1] == '{')) return YB_DE_ER_ZERO_MANY;
+    if ((s[0] == '}' && s[1] == '|') || (s[0] == '|' && s[1] == '{')) return YB_DE_ER_MANY;
+    return YB_DE_NONE;
 }
 
 static bool relation(er *d, const char *s, const char *e) {
@@ -61,8 +61,8 @@ static bool relation(er *d, const char *s, const char *e) {
         r.b = entity(d, p + 4, le);
         if (r.a < 0 || r.b < 0) return true;
         r.end0 = a0; r.end1 = a1; r.dashed = p[0] == '.';
-        r.text = c ? yc_dt_add(&d->t, c + 1, e, &r.tn) : -1;
-        if (d->nr == YC_LG_EDGES) { d->cut = true; return true; }
+        r.text = c ? yb_dt_add(&d->t, c + 1, e, &r.tn) : -1;
+        if (d->nr == YB_LG_EDGES) { d->cut = true; return true; }
         d->r[d->nr++] = r;
         return true;
     }
@@ -75,34 +75,34 @@ static void attribute(er *d, int vi, const char *s, const char *e) {
     if (v->nat == ER_ATTRS) { d->cut = true; return; }
     er_attr *a = &v->at[v->nat];
     for (int k = 0; k < 4; k++) a->f[k] = -1, a->fn[k] = 0;
-    const char *p = yc_dp_skip(s, e);
+    const char *p = yb_dp_skip(s, e);
     for (int k = 0; k < 3 && p < e; k++) {   /* type, name, then keys (PK, FK, UK, comma separated) */
         if (*p == '"') break;
         const char *w = p;
-        if (k == 2) { while (p < e && *p != '"') p++; const char *we = yc_dp_rtrim(w, p); if (we > w) a->f[2] = yc_dt_add(&d->t, w, we, &a->fn[2]); break; }
+        if (k == 2) { while (p < e && *p != '"') p++; const char *we = yb_dp_rtrim(w, p); if (we > w) a->f[2] = yb_dt_add(&d->t, w, we, &a->fn[2]); break; }
         while (p < e && *p != ' ' && *p != '\t') p++;
-        a->f[k] = yc_dt_add(&d->t, w, p, &a->fn[k]);
-        p = yc_dp_skip(p, e);
+        a->f[k] = yb_dt_add(&d->t, w, p, &a->fn[k]);
+        p = yb_dp_skip(p, e);
     }
     const char *q = memchr(s, '"', (size_t)(e - s));
-    if (q) { const char *q2 = memchr(q + 1, '"', (size_t)(e - q - 1)); if (q2) a->f[3] = yc_dt_add(&d->t, q + 1, q2, &a->fn[3]); }
+    if (q) { const char *q2 = memchr(q + 1, '"', (size_t)(e - q - 1)); if (q2) a->f[3] = yb_dt_add(&d->t, q + 1, q2, &a->fn[3]); }
     if (a->f[0] >= 0 || a->f[1] >= 0) v->nat++;
 }
 
-bool yc_dg_er(const char *code, size_t n, yc_dmeasure measure, void *user, yc_dscene *sc) {
+bool yb_dg_er(const char *code, size_t n, yb_dmeasure measure, void *user, yb_dscene *sc) {
     er *d = calloc(1, sizeof *d);
     if (!d) return false;
-    yc_dlines L;
-    yc_dline ln;
-    yc_dl_init(&L, code, n);
+    yb_dlines L;
+    yb_dline ln;
+    yb_dl_init(&L, code, n);
     bool header = false;
     int body = -1;
-    while (yc_dl_next(&L, &ln)) {
+    while (yb_dl_next(&L, &ln)) {
         const char *s = ln.s, *e = ln.e;
         if (!header) { header = true; continue; }
         if (body >= 0) { if (*s == '}') body = -1; else attribute(d, body, s, e[-1] == '}' ? e - 1 : e); if (e[-1] == '}') body = -1; continue; }
-        if (yc_dp_word(s, e, "direction")) { const char *p = yc_dp_skip(s + 9, e); d->dir = yc_dp_starts(p, e, "LR") ? YC_LG_LR : yc_dp_starts(p, e, "RL") ? YC_LG_RL : yc_dp_starts(p, e, "BT") ? YC_LG_BT : YC_LG_TB; continue; }
-        if (yc_dp_word(s, e, "title") || yc_dp_word(s, e, "accTitle") || yc_dp_word(s, e, "accDescr") || yc_dp_word(s, e, "style") || yc_dp_word(s, e, "classDef") || yc_dp_word(s, e, "class")) continue;
+        if (yb_dp_word(s, e, "direction")) { const char *p = yb_dp_skip(s + 9, e); d->dir = yb_dp_starts(p, e, "LR") ? YB_LG_LR : yb_dp_starts(p, e, "RL") ? YB_LG_RL : yb_dp_starts(p, e, "BT") ? YB_LG_BT : YB_LG_TB; continue; }
+        if (yb_dp_word(s, e, "title") || yb_dp_word(s, e, "accTitle") || yb_dp_word(s, e, "accDescr") || yb_dp_word(s, e, "style") || yb_dp_word(s, e, "classDef") || yb_dp_word(s, e, "class")) continue;
         if (relation(d, s, e)) continue;   /* first: its ends have braces (o{, }|) */
         const char *br = memchr(s, '{', (size_t)(e - s));
         if (br) {   /* ENTITY { attributes } */
@@ -114,13 +114,13 @@ bool yc_dg_er(const char *code, size_t n, yc_dmeasure measure, void *user, yc_ds
         entity(d, s, e);
     }
     if (!d->nv) { free(d); return false; }
-    yc_lgraph *g = &d->g;
+    yb_lgraph *g = &d->g;
     g->n = d->nv; g->e = d->nr; g->dir = d->dir; g->rank_sep = 60; g->node_sep = 50;
-    static float head_h[YC_LG_NODES], row_h[YC_LG_NODES];
+    static float head_h[YB_LG_NODES], row_h[YB_LG_NODES];
     for (int i = 0; i < d->nv; i++) {
         er_ent *v = &d->v[i];
         float tw, th;
-        measure(user, d->t.buf + v->label, v->ln, YC_DT_BOLD, 0, &tw, &th);
+        measure(user, d->t.buf + v->label, v->ln, YB_DT_BOLD, 0, &tw, &th);
         head_h[i] = th + 14;
         float w = tw + 32;
         row_h[i] = 0;
@@ -129,7 +129,7 @@ bool yc_dg_er(const char *code, size_t n, yc_dmeasure measure, void *user, yc_ds
             for (int k = 0; k < 4; k++) {
                 if (v->at[a].f[k] < 0) continue;
                 float cw, ch;
-                measure(user, d->t.buf + v->at[a].f[k], v->at[a].fn[k], k == 0 || k == 3 ? YC_DT_SMALL : YC_DT_NORMAL, 0, &cw, &ch);
+                measure(user, d->t.buf + v->at[a].f[k], v->at[a].fn[k], k == 0 || k == 3 ? YB_DT_SMALL : YB_DT_NORMAL, 0, &cw, &ch);
                 if (cw > v->col[k]) v->col[k] = cw;
                 if (ch + 8 > row_h[i]) row_h[i] = ch + 8;
             }
@@ -142,36 +142,36 @@ bool yc_dg_er(const char *code, size_t n, yc_dmeasure measure, void *user, yc_ds
     }
     for (int k = 0; k < d->nr; k++) {
         g->ea[k] = d->r[k].a; g->eb[k] = d->r[k].b; g->elw[k] = g->elh[k] = 0;
-        if (d->r[k].text >= 0) { float tw, th; measure(user, d->t.buf + d->r[k].text, d->r[k].tn, YC_DT_SMALL, YC_DG_LABEL_WRAP, &tw, &th); g->elw[k] = tw + 10; g->elh[k] = th + 6; }
+        if (d->r[k].text >= 0) { float tw, th; measure(user, d->t.buf + d->r[k].text, d->r[k].tn, YB_DT_SMALL, YB_DG_LABEL_WRAP, &tw, &th); g->elw[k] = tw + 10; g->elh[k] = th + 6; }
     }
-    yc_lg_layout(g);
-    yc_ds_init(sc);
+    yb_lg_layout(g);
+    yb_ds_init(sc);
     for (int k = 0; k < d->nr; k++) {
         if (g->enp[k] < 2) continue;
-        yc_ds_line(sc, g->pt + g->ep[k] * 2, g->enp[k], YC_DC_LINE, d->r[k].dashed, false, d->r[k].end0, d->r[k].end1, true);
-        if (d->r[k].text >= 0) yc_ds_box(sc, YC_DS_RECT, g->lx[k] - g->elw[k] / 2, g->ly[k] - g->elh[k] / 2, g->elw[k], g->elh[k], YC_DC_BG, YC_DC_NONE, d->t.buf + d->r[k].text, d->r[k].tn, YC_DT_SMALL, YC_DG_LABEL_WRAP);
+        yb_ds_line(sc, g->pt + g->ep[k] * 2, g->enp[k], YB_DC_LINE, d->r[k].dashed, false, d->r[k].end0, d->r[k].end1, true);
+        if (d->r[k].text >= 0) yb_ds_box(sc, YB_DS_RECT, g->lx[k] - g->elw[k] / 2, g->ly[k] - g->elh[k] / 2, g->elw[k], g->elh[k], YB_DC_BG, YB_DC_NONE, d->t.buf + d->r[k].text, d->r[k].tn, YB_DT_SMALL, YB_DG_LABEL_WRAP);
     }
     for (int i = 0; i < d->nv; i++) {
         const er_ent *v = &d->v[i];
         float x = g->x[i], y = g->y[i], w = g->w[i];
-        yc_ds_box(sc, YC_DS_RECT, x, y, w, g->h[i], YC_DC_BG, YC_DC_ACCENT, NULL, 0, 0, 0);
-        yc_ds_box(sc, YC_DS_RECT, x, y, w, head_h[i], YC_DC_NODE, YC_DC_ACCENT, d->t.buf + v->label, v->ln, YC_DT_BOLD, 0);
+        yb_ds_box(sc, YB_DS_RECT, x, y, w, g->h[i], YB_DC_BG, YB_DC_ACCENT, NULL, 0, 0, 0);
+        yb_ds_box(sc, YB_DS_RECT, x, y, w, head_h[i], YB_DC_NODE, YB_DC_ACCENT, d->t.buf + v->label, v->ln, YB_DT_BOLD, 0);
         float yy = y + head_h[i] + 2;
         for (int a = 0; a < v->nat; a++) {
             float cx = x + 10;
-            if (a) { float P[4] = { x, yy, x + w, yy }; yc_ds_line(sc, P, 2, YC_DC_GRID, false, false, YC_DE_NONE, YC_DE_NONE, false); }
+            if (a) { float P[4] = { x, yy, x + w, yy }; yb_ds_line(sc, P, 2, YB_DC_GRID, false, false, YB_DE_NONE, YB_DE_NONE, false); }
             for (int k = 0; k < 4; k++) {
                 if (v->col[k] <= 0) continue;
                 if (v->at[a].f[k] >= 0)
-                    yc_ds_text(sc, cx, yy, v->col[k] + 2, row_h[i], d->t.buf + v->at[a].f[k], v->at[a].fn[k], k == 0 || k == 3 ? YC_DT_SMALL : YC_DT_NORMAL, YC_DA_LEFT,
-                               k == 1 ? YC_DC_TEXT : YC_DC_TEXT_MUTED);
+                    yb_ds_text(sc, cx, yy, v->col[k] + 2, row_h[i], d->t.buf + v->at[a].f[k], v->at[a].fn[k], k == 0 || k == 3 ? YB_DT_SMALL : YB_DT_NORMAL, YB_DA_LEFT,
+                               k == 1 ? YB_DC_TEXT : YB_DC_TEXT_MUTED);
                 cx += v->col[k] + 14;
             }
             yy += row_h[i];
         }
     }
     if (d->cut || d->t.cut) sc->cut = true;
-    yc_ds_finish(sc, 4);
+    yb_ds_finish(sc, 4);
     free(d);
     return true;
 }

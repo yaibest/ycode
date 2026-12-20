@@ -1,5 +1,5 @@
 /* .xz unpacked in memory (unxz.h), with XZ Embedded's stream decoder: its dictionary allocated as the stream says, up to
- * YC_UNXZ_DICT_MAX; the output grown as it comes, never past max_out. */
+ * YB_UNXZ_DICT_MAX; the output grown as it comes, never past max_out. */
 #include "media/unxz.h"
 #include <stdint.h>
 #include <stdlib.h>
@@ -9,13 +9,13 @@
 #endif
 #include "xz.h"
 
-bool yc_unxz(const void *in, size_t n, size_t max_out, char **out, size_t *nout, const char **why) {
+bool yb_unxz(const void *in, size_t n, size_t max_out, char **out, size_t *nout, const char **why) {
     *out = NULL;
     *nout = 0;
     static const char *const no_mem = "out of memory";
     xz_crc32_init();
     xz_crc64_init();
-    struct xz_dec *d = xz_dec_init(XZ_DYNALLOC, YC_UNXZ_DICT_MAX);
+    struct xz_dec *d = xz_dec_init(XZ_DYNALLOC, YB_UNXZ_DICT_MAX);
     if (!d) { *why = no_mem; return false; }
     size_t cap = n * 3 + 4096 < max_out + 1 ? n * 3 + 4096 : max_out + 1;   /* (a guess; grown as it fills) */
     char *buf = malloc(cap + 1);

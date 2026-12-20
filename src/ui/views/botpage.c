@@ -79,8 +79,8 @@ static void avatar(cui_ctx *ui, const char *id, const ui_bot *b, float d) {
     ui_role fallback;
     if (!r) {   /* (its role not here yet: its name's first character) */
         memset(&fallback, 0, sizeof fallback);
-        yc_snprintf(fallback.id, sizeof fallback.id, "%lld", (long long)b->id);
-        yc_snprintf(fallback.name, sizeof fallback.name, "%s", b->name ? b->name : "?");
+        yb_snprintf(fallback.id, sizeof fallback.id, "%lld", (long long)b->id);
+        yb_snprintf(fallback.name, sizeof fallback.name, "%s", b->name ? b->name : "?");
         r = &fallback;
     }
     cui_canvas(ui, id, CUI_PX(d), CUI_PX(d), paint_avatar, r, sizeof *r);
@@ -103,8 +103,8 @@ void ui_bot_page_header(cui_ctx *ui, ui_thread *t, const ui_bot *b) {
                 if (kit_menu_item(ui, M.agents[i].name, .brand = M.agents[i].id, .checked = on, .shortcut = M.agents[i].detail) && !on) {
                     yc_msg *m = yc_msg_new(CMD_ROLE);
                     m->i1 = YC_ROLE_BOT_AGENT;
-                    m->s1 = yc_strdup(b->role);
-                    m->s2 = yc_strdup(M.agents[i].id);
+                    m->s1 = yb_strdup(b->role);
+                    m->s2 = yb_strdup(M.agents[i].id);
                     yc_core_send(m);
                 }
                 cui_pop_id(ui);
@@ -123,7 +123,7 @@ void ui_bot_page_header(cui_ctx *ui, ui_thread *t, const ui_bot *b) {
     else if (b->next_min > 0) {
         char when[32], s[64];
         struct tm tm;
-        yc_localtime(b->next_min * 60, &tm);
+        yb_localtime(b->next_min * 60, &tm);
         strftime(when, sizeof when, "%H:%M", &tm);
         TRF(s, sizeof s, botpage_next, TS("time", when));
         kit_text(ui, s, .small = true, .tone = KIT_TONE_DIM, .nowrap = true);
@@ -214,8 +214,8 @@ static void chats_tab(cui_ctx *ui, const ui_bot *b, float h) {
             row_paint rp;
             memset(&rp, 0, sizeof rp);
             bool home = t->id == b->home_thread;
-            if (home) yc_snprintf(rp.title, sizeof rp.title, "%s", TR(botpage_main));
-            else yc_snprintf(rp.title, sizeof rp.title, "%s", t->title ? t->title : TR(common_thread));
+            if (home) yb_snprintf(rp.title, sizeof rp.title, "%s", TR(botpage_main));
+            else yb_snprintf(rp.title, sizeof rp.title, "%s", t->title ? t->title : TR(common_thread));
             rp.home = home;
             rp.indent = chats[k].indent;
             rp.selected = M.selected == t->id;
@@ -251,7 +251,7 @@ static void activity_decode(int64_t bot, const ui_res *r) {
         a->added = (int)yyjson_get_int(yyjson_obj_get(o, "added"));
         a->removed = (int)yyjson_get_int(yyjson_obj_get(o, "removed"));
         const char *t = yyjson_get_str(yyjson_obj_get(o, "title"));
-        yc_snprintf(a->title, sizeof a->title, "%s", t ? t : "");
+        yb_snprintf(a->title, sizeof a->title, "%s", t ? t : "");
     }
     yyjson_doc_free(d);
 }
@@ -272,12 +272,12 @@ static void activity_tab(cui_ctx *ui, const ui_bot *b, float h) {
             memset(&rp, 0, sizeof rp);
             char when[24];
             struct tm tm;
-            yc_localtime(a->at, &tm);
+            yb_localtime(a->at, &tm);
             strftime(when, sizeof when, "%m-%d %H:%M", &tm);
             const char *what = a->kind == 0 ? ui_bot_run_status_text(a->status) : a->kind == 1 ? TR(botpage_act_memory) : TR(botpage_act_sent);
-            yc_snprintf(rp.title, sizeof rp.title, "%s \xc2\xb7 %s", what, a->title[0] ? a->title : "\xe2\x80\x94");
-            if (a->kind == 1) yc_snprintf(rp.right, sizeof rp.right, "+%d \xe2\x88\x92%d \xc2\xb7 %s", a->added, a->removed, when);
-            else yc_snprintf(rp.right, sizeof rp.right, "%s", when);
+            yb_snprintf(rp.title, sizeof rp.title, "%s \xc2\xb7 %s", what, a->title[0] ? a->title : "\xe2\x80\x94");
+            if (a->kind == 1) yb_snprintf(rp.right, sizeof rp.right, "+%d \xe2\x88\x92%d \xc2\xb7 %s", a->added, a->removed, when);
+            else yb_snprintf(rp.right, sizeof rp.right, "%s", when);
             rp.running = a->kind == 0 && a->status == YC_BOTRUN_RUNNING;
             rp.selected = a->thread > 0 && M.selected == a->thread;
             if (list_row(ui, &rp)) {
@@ -310,7 +310,7 @@ static void panel(cui_ctx *ui, const ui_bot *b) {
     float seen = 1;
     for (int i = 0; i < BOT_TABS; i++) {
         char id[16];
-        yc_snprintf(id, sizeof id, "bp-tab-%d", i);
+        yb_snprintf(id, sizeof id, "bp-tab-%d", i);
         float k = kit_ease_progress(ui, id, BP.tab == i);
         if (i == BP.tab) seen = k;
     }
@@ -369,7 +369,7 @@ static void ask_new(cui_ctx *ui) {   /* "start a new main conversation?" */
 }
 
 /* a bot with no home yet, picked in the sidebar: "give it a home?" (its own conversations, memory, automations) */
-void ui_bot_page_ask_home(const char *role_id) { yc_snprintf(BP.ask_home, sizeof BP.ask_home, "%s", role_id ? role_id : ""); }
+void ui_bot_page_ask_home(const char *role_id) { yb_snprintf(BP.ask_home, sizeof BP.ask_home, "%s", role_id ? role_id : ""); }
 
 void ui_bot_page_arrived(const ui_bot *b) {
     if (!BP.wait_home[0] || !b->role || strcmp(b->role, BP.wait_home) || b->project <= 0 || !model_project(b->project)) return;
@@ -388,9 +388,9 @@ static void ask_home(cui_ctx *ui) {
             if (kit_button(ui, "Cancel", TR(common_cancel), KIT_BUTTON_GHOST, true)) open = false;
             if (kit_button(ui, "Make", TR(botpage_start), KIT_BUTTON_PRIMARY, true)) {
                 yc_msg *m = yc_msg_new(CMD_BOT_CREATE);
-                m->s4 = yc_strdup(r->id);
+                m->s4 = yb_strdup(r->id);
                 yc_core_send(m);
-                yc_snprintf(BP.wait_home, sizeof BP.wait_home, "%s", r->id);
+                yb_snprintf(BP.wait_home, sizeof BP.wait_home, "%s", r->id);
                 open = false;
             }
         }
@@ -405,9 +405,9 @@ void ui_bot_page_dialogs(cui_ctx *ui) {
 bool ui_bot_page_test_home_asked(void) { return BP.ask_home[0] != 0; }
 void ui_bot_page_test_make_home(void) {   /* self test: as if "Make its home" were clicked */
     yc_msg *m = yc_msg_new(CMD_BOT_CREATE);
-    m->s4 = yc_strdup(BP.ask_home);
+    m->s4 = yb_strdup(BP.ask_home);
     yc_core_send(m);
-    yc_snprintf(BP.wait_home, sizeof BP.wait_home, "%s", BP.ask_home);
+    yb_snprintf(BP.wait_home, sizeof BP.wait_home, "%s", BP.ask_home);
     BP.ask_home[0] = 0;
 }
 void ui_bot_page_test_new_main(int64_t bot) { BP.ask_new = bot; }

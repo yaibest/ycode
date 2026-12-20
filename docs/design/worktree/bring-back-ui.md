@@ -62,7 +62,7 @@
 | 文件夹里嵌着别的仓库 | 只为项目自己的仓库建；嵌着的仓库不在新工作树里，卡片上注明 |
 | 分支名已存在 | 新建的名字带会话号，不会撞 |
 | 交互提示 | 所有 git：`GIT_TERMINAL_PROMPT=0`（已有）。获取和推送再加 `GIT_ASKPASS=`、`GCM_INTERACTIVE=never`、`SSH_ASKPASS_REQUIRE=never`、`GIT_SSH_COMMAND="ssh -o BatchMode=yes"`（用户没有自己设时） |
-| 继承来的 git 环境变量 | `yc_run` 启动 git 前去掉 `GIT_DIR`、`GIT_WORK_TREE`、`GIT_INDEX_FILE`、`GIT_CONFIG_COUNT`、`GIT_CONFIG_KEY_*`、`GIT_CONFIG_VALUE_*` |
+| 继承来的 git 环境变量 | `yb_run` 启动 git 前去掉 `GIT_DIR`、`GIT_WORK_TREE`、`GIT_INDEX_FILE`、`GIT_CONFIG_COUNT`、`GIT_CONFIG_KEY_*`、`GIT_CONFIG_VALUE_*` |
 | 并发 | 同一仓库的工作树操作（建、删、移、合并）串行，用调度器已有的按仓库串行键；只读的状态查询带 `GIT_OPTIONAL_LOCKS=0` |
 | Windows | 路径短；建的时候带 `-c core.longpaths=true`；删除前必须先停掉里面的进程；删除失败按“被占用”重试几次 |
 | git 版本 | 启动时取一次 `git --version`；`worktree list -z` 要 2.36，`merge-tree --write-tree` 要 2.38，老版本退回或不显示 |

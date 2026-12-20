@@ -7,16 +7,16 @@
 #include <time.h>
 #include <uv.h>
 
-char *yc_strdup(const char *s) { return s ? yc_strndup(s, strlen(s)) : NULL; }
+char *yb_strdup(const char *s) { return s ? yb_strndup(s, strlen(s)) : NULL; }
 
-char *yc_strndup(const char *s, size_t n) {
+char *yb_strndup(const char *s, size_t n) {
     char *d = malloc(n + 1);
     memcpy(d, s, n);
     d[n] = 0;
     return d;
 }
 
-char *yc_printf(const char *fmt, ...) {
+char *yb_printf(const char *fmt, ...) {
     va_list ap, ap2;
     va_start(ap, fmt);
     va_copy(ap2, ap);
@@ -28,28 +28,28 @@ char *yc_printf(const char *fmt, ...) {
     return s;
 }
 
-size_t yc_utf8_cut(const char *s, size_t len, size_t max) {
+size_t yb_utf8_cut(const char *s, size_t len, size_t max) {
     if (len <= max) return len;
     while (max && ((unsigned char)s[max] & 0xC0) == 0x80) max--;   /* s[max] starts the next character */
     return max;
 }
 
-size_t yc_clean_line(char *out, size_t cap, const char *in, size_t len, size_t max) {
+size_t yb_clean_line(char *out, size_t cap, const char *in, size_t len, size_t max) {
     if (!cap) return 0;
     if (!in) len = 0;
-    if (len > max) len = yc_utf8_cut(in, len, max);
-    if (len >= cap) len = yc_utf8_cut(in, len, cap - 1);
+    if (len > max) len = yb_utf8_cut(in, len, max);
+    if (len >= cap) len = yb_utf8_cut(in, len, cap - 1);
     for (size_t i = 0; i < len; i++) { unsigned char c = (unsigned char)in[i]; out[i] = c < 0x20 || c == 0x7f ? ' ' : (char)c; }
     out[len] = 0;
     return len;
 }
 
-size_t yc_utf8_ceil(const char *s, size_t len, size_t at) {
+size_t yb_utf8_ceil(const char *s, size_t len, size_t at) {
     while (at < len && ((unsigned char)s[at] & 0xC0) == 0x80) at++;
     return at;
 }
 
-size_t yc_utf8_trim(const char *s, size_t len) {
+size_t yb_utf8_trim(const char *s, size_t len) {
     size_t i = len;
     int k = 0;
     while (i && k < 3 && ((unsigned char)s[i - 1] & 0xC0) == 0x80) { i--; k++; }
@@ -59,25 +59,25 @@ size_t yc_utf8_trim(const char *s, size_t len) {
     return lead >= 0xC0 && need > k + 1 ? i - 1 : len;   /* (other bad bytes are left as they are) */
 }
 
-int yc_snprintf(char *buf, size_t cap, const char *fmt, ...) {
+int yb_snprintf(char *buf, size_t cap, const char *fmt, ...) {
     va_list ap;
     va_start(ap, fmt);
     int r = vsnprintf(buf, cap, fmt, ap);
     va_end(ap);
     if (!cap || r < 0) return r;
-    size_t len = (size_t)r < cap ? (size_t)r : cap - 1, t = yc_utf8_trim(buf, len);
+    size_t len = (size_t)r < cap ? (size_t)r : cap - 1, t = yb_utf8_trim(buf, len);
     if (t == len) return r;
     buf[t] = 0;
     return (size_t)r < cap ? (int)t : r;
 }
 
-void yc_replace(char **dst, const char *src) {
-    char *n = yc_strdup(src);
+void yb_replace(char **dst, const char *src) {
+    char *n = yb_strdup(src);
     free(*dst);
     *dst = n;
 }
 
-void yc_buf_append(yc_buf *b, const char *s, size_t n) {
+void yb_buf_append(yb_buf *b, const char *s, size_t n) {
     if (b->len + n + 1 > b->cap) {
         size_t c = b->cap ? b->cap : 256;
         while (c < b->len + n + 1) c *= 2;
@@ -89,29 +89,29 @@ void yc_buf_append(yc_buf *b, const char *s, size_t n) {
     b->p[b->len] = 0;
 }
 
-void yc_buf_puts(yc_buf *b, const char *s) { if (s) yc_buf_append(b, s, strlen(s)); }
-void yc_buf_free(yc_buf *b) { free(b->p); b->p = NULL; b->len = b->cap = 0; }
+void yb_buf_puts(yb_buf *b, const char *s) { if (s) yb_buf_append(b, s, strlen(s)); }
+void yb_buf_free(yb_buf *b) { free(b->p); b->p = NULL; b->len = b->cap = 0; }
 
-char *yc_buf_take(yc_buf *b) {
-    char *p = b->p ? b->p : yc_strdup("");
+char *yb_buf_take(yb_buf *b) {
+    char *p = b->p ? b->p : yb_strdup("");
     b->p = NULL; b->len = b->cap = 0;
     return p;
 }
 
-const char *yc_basename(const char *path) {
+const char *yb_basename(const char *path) {
     const char *b = path;
     for (const char *p = path; *p; p++)
         if ((*p == '/' || *p == '\\') && p[1]) b = p + 1;
     return b;
 }
 
-bool yc_path_absolute(const char *p) {
+bool yb_path_absolute(const char *p) {
     if (!p || !*p) return false;
     if (p[0] == '/' || p[0] == '\\') return true;
     return ((p[0] >= 'A' && p[0] <= 'Z') || (p[0] >= 'a' && p[0] <= 'z')) && p[1] == ':' && (p[2] == '/' || p[2] == '\\');
 }
 
-void yc_path_fwd(char *p) {
+void yb_path_fwd(char *p) {
 #ifdef _WIN32
     for (; p && *p; p++) if (*p == '\\') *p = '/';
 #else
@@ -119,10 +119,10 @@ void yc_path_fwd(char *p) {
 #endif
 }
 
-char *yc_path_fwd_dup(const char *p) {
+char *yb_path_fwd_dup(const char *p) {
     if (!p) return NULL;
-    char *d = yc_strdup(p);
-    yc_path_fwd(d);
+    char *d = yb_strdup(p);
+    yb_path_fwd(d);
     return d;
 }
 
@@ -143,7 +143,7 @@ static bool path_same_char(char a, char b) {
     return a == b;
 }
 
-const char *yc_path_under(const char *root, const char *path, char *buf, size_t cap) {
+const char *yb_path_under(const char *root, const char *path, char *buf, size_t cap) {
     if (!root || !path || !*root || !buf || !cap) return NULL;
     size_t n = strlen(root);
     while (n > 1 && path_sep(root[n - 1])) n--;   /* "/a/b/" as "/a/b" */
@@ -157,11 +157,11 @@ const char *yc_path_under(const char *root, const char *path, char *buf, size_t 
     size_t len = strlen(rest);
     if (!len || len >= cap) return NULL;
     memcpy(buf, rest, len + 1);
-    yc_path_fwd(buf);
+    yb_path_fwd(buf);
     return buf;
 }
 
-bool yc_path_same(const char *a, const char *b) {
+bool yb_path_same(const char *a, const char *b) {
     if (!a || !b) return false;
     size_t n = strlen(a), m = strlen(b);
     while (n > 1 && path_sep(a[n - 1])) n--;
@@ -171,28 +171,28 @@ bool yc_path_same(const char *a, const char *b) {
     return true;
 }
 
-char *yc_file_url(const char *path) {
-    char *p = yc_path_fwd_dup(path ? path : "");
-    char *u = yc_printf("file://%s%s", p[0] == '/' ? "" : "/", p);
+char *yb_file_url(const char *path) {
+    char *p = yb_path_fwd_dup(path ? path : "");
+    char *u = yb_printf("file://%s%s", p[0] == '/' ? "" : "/", p);
     free(p);
     return u;
 }
 
-char *yc_expand_vars(const char *raw, const char *(*get)(const char *name, void *u), void *u, char **missing) {
+char *yb_expand_vars(const char *raw, const char *(*get)(const char *name, void *u), void *u, char **missing) {
     if (missing) *missing = NULL;
-    yc_buf b = { 0 };
+    yb_buf b = { 0 };
     for (const char *s = raw ? raw : ""; *s;) {
         const char *open = strstr(s, "${"), *close = open ? strchr(open + 2, '}') : NULL;
-        if (!open || !close) { yc_buf_puts(&b, s); break; }   /* "${" with no "}": as it is */
-        yc_buf_append(&b, s, (size_t)(open - s));
+        if (!open || !close) { yb_buf_puts(&b, s); break; }   /* "${" with no "}": as it is */
+        yb_buf_append(&b, s, (size_t)(open - s));
         char name[128];
-        yc_snprintf(name, sizeof name, "%.*s", (int)(close - open - 2 < 127 ? close - open - 2 : 127), open + 2);
+        yb_snprintf(name, sizeof name, "%.*s", (int)(close - open - 2 < 127 ? close - open - 2 : 127), open + 2);
         const char *v = name[0] ? get(name, u) : NULL;
-        if (!v) { if (missing) *missing = yc_strdup(name); yc_buf_free(&b); return NULL; }
-        yc_buf_puts(&b, v);
+        if (!v) { if (missing) *missing = yb_strdup(name); yb_buf_free(&b); return NULL; }
+        yb_buf_puts(&b, v);
         s = close + 1;
     }
-    return b.len ? yc_buf_take(&b) : yc_strdup("");
+    return b.len ? yb_buf_take(&b) : yb_strdup("");
 }
 
 /* Worktrees go in the project: <project>/.worktrees/t<thread> (2026-12-03: one place per project, deleted with it,
@@ -203,46 +203,46 @@ static uv_mutex_t wt_lock;
 static uv_once_t wt_once = UV_ONCE_INIT;
 static void wt_lock_init(void) { uv_mutex_init(&wt_lock); }
 
-void yc_worktrees_dir_set(const char *dir) {
+void yb_worktrees_dir_set(const char *dir) {
     uv_once(&wt_once, wt_lock_init);
-    char *v = dir && *dir ? yc_strdup(dir) : NULL;
+    char *v = dir && *dir ? yb_strdup(dir) : NULL;
     uv_mutex_lock(&wt_lock);
     free(wt_setting);
     wt_setting = v;
     uv_mutex_unlock(&wt_lock);
 }
 
-char *yc_worktrees_dir(void) {
-    const char *over = yc_app_env("WORKTREES_DIR");
-    if (over && *over) return yc_path_fwd_dup(over);   /* (tests: before the setting) */
+char *yb_worktrees_dir(void) {
+    const char *over = yb_app_env("WORKTREES_DIR");
+    if (over && *over) return yb_path_fwd_dup(over);   /* (tests: before the setting) */
     uv_once(&wt_once, wt_lock_init);
     uv_mutex_lock(&wt_lock);
-    char *set = wt_setting ? yc_path_fwd_dup(wt_setting) : NULL;
+    char *set = wt_setting ? yb_path_fwd_dup(wt_setting) : NULL;
     uv_mutex_unlock(&wt_lock);
     return set;
 }
 
-char *yc_worktree_parent(const char *repo) {
-    char *root = yc_worktrees_dir();
-    if (!root) return yc_printf("%s/" YC_WORKTREES_SUBDIR, repo);
+char *yb_worktree_parent(const char *repo) {
+    char *root = yb_worktrees_dir();
+    if (!root) return yb_printf("%s/" YB_WORKTREES_SUBDIR, repo);
     unsigned h = 2166136261u;   /* <repo>-<6 hex of its path's hash>: two repositories of one name stay apart */
     for (const char *p = repo; *p; p++) { h ^= (unsigned char)*p; h *= 16777619u; }
-    char *d = yc_printf("%s/%s-%06x", root, yc_basename(repo), h & 0xffffffu);
+    char *d = yb_printf("%s/%s-%06x", root, yb_basename(repo), h & 0xffffffu);
     free(root);
     return d;
 }
 
-bool yc_worktree_ours(const char *path) {
+bool yb_worktree_ours(const char *path) {
     if (!path || strstr(path, "..")) return false;
-    char *root = yc_worktrees_dir();
+    char *root = yb_worktrees_dir();
     size_t n = root ? strlen(root) : 0;
     bool ok = root && !strncmp(path, root, n) && (path[n] == '/' || path[n] == '\\');
     free(root);
     if (ok) return true;
     const char *last = NULL, *prev = NULL;   /* the last two separators: <x>/.worktrees/<name> */
     for (const char *p = path; *p; p++) if (*p == '/' || *p == '\\') { prev = last; last = p; }
-    size_t sl = strlen(YC_WORKTREES_SUBDIR);
-    return prev && last && last[1] && (size_t)(last - prev - 1) == sl && !strncmp(prev + 1, YC_WORKTREES_SUBDIR, sl);
+    size_t sl = strlen(YB_WORKTREES_SUBDIR);
+    return prev && last && last[1] && (size_t)(last - prev - 1) == sl && !strncmp(prev + 1, YB_WORKTREES_SUBDIR, sl);
 }
 
 static char g_home[4096];
@@ -251,41 +251,41 @@ static uv_once_t g_home_once = UV_ONCE_INIT;   /* g_home written once under it, 
 static void home_init(void) {
     const char *h = getenv("HOME");
     size_t n = h ? strlen(h) : 0;
-    if (n && n < sizeof g_home) { memcpy(g_home, h, n + 1); yc_path_fwd(g_home); return; }
+    if (n && n < sizeof g_home) { memcpy(g_home, h, n + 1); yb_path_fwd(g_home); return; }
     n = sizeof g_home;
     if (uv_os_homedir(g_home, &n) != 0) g_home[0] = 0;
-    yc_path_fwd(g_home);   /* (Windows' USERPROFILE: "C:\\Users\\x") */
+    yb_path_fwd(g_home);   /* (Windows' USERPROFILE: "C:\\Users\\x") */
 }
 
-const char *yc_home_dir(void) {
+const char *yb_home_dir(void) {
     uv_once(&g_home_once, home_init);
     return g_home[0] ? g_home : NULL;
 }
 
-char *yc_path_expand(const char *p) {
+char *yb_path_expand(const char *p) {
     if (!p) return NULL;
-    if (p[0] != '~' || (p[1] && p[1] != '/' && p[1] != '\\')) return yc_strdup(p);
-    const char *home = yc_home_dir();
-    return home ? yc_printf("%s%s", home, p + 1) : NULL;
+    if (p[0] != '~' || (p[1] && p[1] != '/' && p[1] != '\\')) return yb_strdup(p);
+    const char *home = yb_home_dir();
+    return home ? yb_printf("%s%s", home, p + 1) : NULL;
 }
 
-char *yc_path_from_user(const char *raw, int *why) {
-    if (why) *why = YC_PATH_OK;
+char *yb_path_from_user(const char *raw, int *why) {
+    if (why) *why = YB_PATH_OK;
     const char *a = raw ? raw : "", *e = a + strlen(a);
     while (a < e && (*a == ' ' || *a == '\t' || *a == '\n' || *a == '\r')) a++;
     while (e > a && (e[-1] == ' ' || e[-1] == '\t' || e[-1] == '\n' || e[-1] == '\r')) e--;
     if (e - a >= 2 && ((*a == '"' && e[-1] == '"') || (*a == '\'' && e[-1] == '\''))) { a++; e--; }   /* (Windows' "Copy as path") */
-    if (a == e) { if (why) *why = YC_PATH_EMPTY; return NULL; }
-    char *t = yc_strndup(a, (size_t)(e - a));
-    char *x = yc_path_expand(t);
+    if (a == e) { if (why) *why = YB_PATH_EMPTY; return NULL; }
+    char *t = yb_strndup(a, (size_t)(e - a));
+    char *x = yb_path_expand(t);
     free(t);
-    if (!x) { if (why) *why = YC_PATH_NO_HOME; return NULL; }
-    yc_path_fwd(x);
-    if (!yc_path_absolute(x)) { if (why) *why = YC_PATH_RELATIVE; free(x); return NULL; }
+    if (!x) { if (why) *why = YB_PATH_NO_HOME; return NULL; }
+    yb_path_fwd(x);
+    if (!yb_path_absolute(x)) { if (why) *why = YB_PATH_RELATIVE; free(x); return NULL; }
     return x;
 }
 
-bool yc_path_name_ok(const char *name, size_t n) {
+bool yb_path_name_ok(const char *name, size_t n) {
     if (!name || !n || n > 255) return false;
     if ((n == 1 && name[0] == '.') || (n == 2 && name[0] == '.' && name[1] == '.')) return false;
     for (size_t i = 0; i < n; i++) {
@@ -307,20 +307,20 @@ bool yc_path_name_ok(const char *name, size_t n) {
 }
 
 /* The data directory: ~/.ycode on every platform (2026-12-03, as other developer tools keep theirs) */
-char *yc_data_dir(void) {
-    const char *over = yc_app_env("DATA_DIR");   /* tests and the self test use their own directory */
-    if (over && *over) return yc_path_fwd_dup(over);
-    const char *home = yc_home_dir();
-    return yc_printf("%s/%s", home ? home : ".", YC_APP.home);
+char *yb_data_dir(void) {
+    const char *over = yb_app_env("DATA_DIR");   /* tests and the self test use their own directory */
+    if (over && *over) return yb_path_fwd_dup(over);
+    const char *home = yb_home_dir();
+    return yb_printf("%s/%s", home ? home : ".", YB_APP.home);
 }
 
-double yc_now(void) {
+double yb_now(void) {
     uv_timeval64_t tv;
     uv_gettimeofday(&tv);
     return (double)tv.tv_sec + tv.tv_usec / 1e6;
 }
 
-char *yc_base64(const unsigned char *data, size_t len) {
+char *yb_base64(const unsigned char *data, size_t len) {
     static const char T[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     char *out = malloc((len + 2) / 3 * 4 + 1), *o = out;
     size_t i = 0;
@@ -338,7 +338,7 @@ char *yc_base64(const unsigned char *data, size_t len) {
     return out;
 }
 
-const char *yc_image_mime(const char *path) {
+const char *yb_image_mime(const char *path) {
     static const char *map[][2] = { { ".png", "image/png" }, { ".jpg", "image/jpeg" }, { ".jpeg", "image/jpeg" },
                                     { ".gif", "image/gif" }, { ".webp", "image/webp" } };
     size_t n = strlen(path);
@@ -358,7 +358,7 @@ const char *yc_image_mime(const char *path) {
 
 static int hexv(char c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1; }
 
-bool yc_path_resolve(const char *dir, const char *src, size_t n, char *out, size_t cap) {
+bool yb_path_resolve(const char *dir, const char *src, size_t n, char *out, size_t cap) {
     if (!src || !out || cap < 2 || n == 0 || n > 4096) return false;
     char s[4097];
     size_t k = 0;
@@ -407,7 +407,7 @@ bool yc_path_resolve(const char *dir, const char *src, size_t n, char *out, size
     return o > 0;
 }
 
-void yc_localtime(int64_t t, struct tm *out) {
+void yb_localtime(int64_t t, struct tm *out) {
     time_t x = (time_t)t;
 #ifdef _WIN32
     localtime_s(out, &x);
@@ -416,6 +416,6 @@ void yc_localtime(int64_t t, struct tm *out) {
 #endif
 }
 
-void yc_qsort(void *base, size_t n, size_t size, int (*cmp)(const void *, const void *)) {
+void yb_qsort(void *base, size_t n, size_t size, int (*cmp)(const void *, const void *)) {
     if (n > 1) qsort(base, n, size, cmp);
 }

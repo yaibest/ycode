@@ -498,7 +498,7 @@ bool yc_store_thread_place(int64_t thread, int64_t *chan, char **ref) {
     sqlite3_stmt *st = prep("SELECT channel_id, ref FROM bot_places WHERE thread_id = ? LIMIT 1");
     sqlite3_bind_int64(st, 1, thread);
     bool got = st && sqlite3_step(st) == SQLITE_ROW;
-    if (got) { *chan = sqlite3_column_int64(st, 0); *ref = col(st, 1) ? yc_strdup(col(st, 1)) : NULL; }
+    if (got) { *chan = sqlite3_column_int64(st, 0); *ref = col(st, 1) ? yb_strdup(col(st, 1)) : NULL; }
     sqlite3_finalize(st);
     return got;
 }
@@ -793,7 +793,7 @@ int yc_store_mem_pending_add(int64_t bot, const char *label, const char *line, i
 char *yc_store_mem_pending_take(int64_t id, int64_t bot) {   /* its line, the row gone; NULL none */
     sqlite3_stmt *st = prep("SELECT line FROM bot_memory_pending WHERE id = ? AND bot_id = ?");
     sqlite3_bind_int64(st, 1, id); sqlite3_bind_int64(st, 2, bot);
-    char *line = st && sqlite3_step(st) == SQLITE_ROW ? yc_strdup(col(st, 0)) : NULL;
+    char *line = st && sqlite3_step(st) == SQLITE_ROW ? yb_strdup(col(st, 0)) : NULL;
     sqlite3_finalize(st);
     st = prep("DELETE FROM bot_memory_pending WHERE id = ? AND bot_id = ?");
     sqlite3_bind_int64(st, 1, id); sqlite3_bind_int64(st, 2, bot);
@@ -815,16 +815,16 @@ bool yc_store_mem_undo_info(int64_t id, int64_t bot, char **added, char **remove
     sqlite3_stmt *st = prep("SELECT added, removed FROM bot_memory_history WHERE id = ? AND bot_id = ? AND undone = 0");
     sqlite3_bind_int64(st, 1, id); sqlite3_bind_int64(st, 2, bot);
     bool ok = st && sqlite3_step(st) == SQLITE_ROW;
-    if (ok) { *added = yc_strdup(col(st, 0) ? col(st, 0) : ""); *removed = yc_strdup(col(st, 1) ? col(st, 1) : ""); }
+    if (ok) { *added = yb_strdup(col(st, 0) ? col(st, 0) : ""); *removed = yb_strdup(col(st, 1) ? col(st, 1) : ""); }
     sqlite3_finalize(st);
     if (!ok) return false;
-    yc_buf b = { 0 };
+    yb_buf b = { 0 };
     st = prep("SELECT added, removed FROM bot_memory_history WHERE bot_id = ? AND id > ?");
     sqlite3_bind_int64(st, 1, bot); sqlite3_bind_int64(st, 2, id);
-    while (st && sqlite3_step(st) == SQLITE_ROW) { yc_buf_puts(&b, col(st, 0) ? col(st, 0) : ""); yc_buf_puts(&b, col(st, 1) ? col(st, 1) : ""); }
+    while (st && sqlite3_step(st) == SQLITE_ROW) { yb_buf_puts(&b, col(st, 0) ? col(st, 0) : ""); yb_buf_puts(&b, col(st, 1) ? col(st, 1) : ""); }
     sqlite3_finalize(st);
-    *later = b.len ? yc_buf_take(&b) : yc_strdup("");
-    yc_buf_free(&b);
+    *later = b.len ? yb_buf_take(&b) : yb_strdup("");
+    yb_buf_free(&b);
     st = prep("UPDATE bot_memory_history SET undone = 1 WHERE id = ?");
     sqlite3_bind_int64(st, 1, id);
     step_done(st);
@@ -835,7 +835,7 @@ void yc_store_bot_tidy(int64_t bot, bool *on, char *day, size_t cap, int *fails)
     sqlite3_stmt *st = prep("SELECT tidy, tidy_day, tidy_fails FROM bots WHERE id = ?");
     sqlite3_bind_int64(st, 1, bot);
     *on = false; *fails = 0; if (cap) day[0] = 0;
-    if (st && sqlite3_step(st) == SQLITE_ROW) { *on = sqlite3_column_int(st, 0) != 0; yc_snprintf(day, cap, "%s", col(st, 1) ? col(st, 1) : ""); *fails = sqlite3_column_int(st, 2); }
+    if (st && sqlite3_step(st) == SQLITE_ROW) { *on = sqlite3_column_int(st, 0) != 0; yb_snprintf(day, cap, "%s", col(st, 1) ? col(st, 1) : ""); *fails = sqlite3_column_int(st, 2); }
     sqlite3_finalize(st);
 }
 
@@ -848,11 +848,11 @@ void yc_store_bot_tidy_set(int64_t bot, bool on, const char *day, int fails) {
 char *yc_store_mem_tidied(int64_t bot, int64_t since) {   /* the lines tidy-ups took out since then, a line each */
     sqlite3_stmt *st = prep("SELECT removed FROM bot_memory_history WHERE bot_id = ? AND by = ? AND undone = 0 AND at >= ?");
     sqlite3_bind_int64(st, 1, bot); sqlite3_bind_int(st, 2, YC_MEMBY_TIDY); sqlite3_bind_int64(st, 3, since);
-    yc_buf b = { 0 };
-    while (st && sqlite3_step(st) == SQLITE_ROW) yc_buf_puts(&b, col(st, 0) ? col(st, 0) : "");
+    yb_buf b = { 0 };
+    while (st && sqlite3_step(st) == SQLITE_ROW) yb_buf_puts(&b, col(st, 0) ? col(st, 0) : "");
     sqlite3_finalize(st);
-    char *s = b.len ? yc_buf_take(&b) : NULL;
-    yc_buf_free(&b);
+    char *s = b.len ? yb_buf_take(&b) : NULL;
+    yb_buf_free(&b);
     return s;
 }
 
@@ -934,7 +934,7 @@ bool yc_store_fts_backfill(void) {
         if (st) { sqlite3_bind_int64(st, 1, from); sqlite3_bind_int64(st, 2, next); step_done(st); }
     }
     char v[32];
-    yc_snprintf(v, sizeof v, "%lld", next >= last ? last + 1 : next);
+    yb_snprintf(v, sizeof v, "%lld", next >= last ? last + 1 : next);
     yc_store_put_ui("fts-backfill", v);
     return next < last;
 }
@@ -946,10 +946,10 @@ bool yc_store_search(const char *query, int64_t thread, int limit, void (*hit)(v
     sqlite3 *rd = NULL;
     if (sqlite3_open_v2(db_path, &rd, SQLITE_OPEN_READONLY, NULL) != SQLITE_OK) { sqlite3_close(rd); return false; }
     sqlite3_busy_timeout(rd, 2000);
-    yc_buf phrase = { 0 };   /* "the query", its quotes doubled */
-    yc_buf_puts(&phrase, "\"");
-    for (const char *p = query; *p; p++) { if (*p == '"') yc_buf_puts(&phrase, "\""); yc_buf_append(&phrase, p, 1); }
-    yc_buf_puts(&phrase, "\"");
+    yb_buf phrase = { 0 };   /* "the query", its quotes doubled */
+    yb_buf_puts(&phrase, "\"");
+    for (const char *p = query; *p; p++) { if (*p == '"') yb_buf_puts(&phrase, "\""); yb_buf_append(&phrase, p, 1); }
+    yb_buf_puts(&phrase, "\"");
     const char *sql = thread
         ? "SELECT i.thread_id, i.seq, i.text FROM items_fts f JOIN items i ON i.rowid = f.rowid WHERE items_fts MATCH ? AND i.thread_id = ?"
           " ORDER BY i.seq LIMIT ?"
@@ -965,7 +965,7 @@ bool yc_store_search(const char *query, int64_t thread, int limit, void (*hit)(v
         while (sqlite3_step(st) == SQLITE_ROW) hit(u, sqlite3_column_int64(st, 0), sqlite3_column_int(st, 1), col(st, 2));
         sqlite3_finalize(st);
     }
-    yc_buf_free(&phrase);
+    yb_buf_free(&phrase);
     sqlite3_close(rd);
     return ok;
 }
@@ -1018,20 +1018,20 @@ static void backup_before_migrate(const char *path, int from) {
     const char *bs = strrchr(path, '\\');
     if (bs && (!slash || bs > slash)) slash = bs;
 #endif
-    char *dir = slash ? yc_printf("%.*s/backup", (int)(slash - path), path) : yc_strdup("backup");
-    if (!yc_fs_mkdirs(dir, YC_FS_SHARED, NULL)) { free(dir); return; }
+    char *dir = slash ? yb_printf("%.*s/backup", (int)(slash - path), path) : yb_strdup("backup");
+    if (!yb_fs_mkdirs(dir, YB_FS_SHARED, NULL)) { free(dir); return; }
     for (int v = from - STORE_BACKUPS; v >= 0 && v >= from - STORE_BACKUPS - 64; v--) {   /* the older copies */
-        char *old = yc_printf("%s/state-v%d.sqlite", dir, v);
-        yc_fs_remove(old, NULL);
+        char *old = yb_printf("%s/state-v%d.sqlite", dir, v);
+        yb_fs_remove(old, NULL);
         free(old);
     }
-    char *to = yc_printf("%s/state-v%d.sqlite", dir, from);
-    yc_fs_remove(to, NULL);   /* (VACUUM INTO wants no file there) */
+    char *to = yb_printf("%s/state-v%d.sqlite", dir, from);
+    yb_fs_remove(to, NULL);   /* (VACUUM INTO wants no file there) */
     char *sql = sqlite3_mprintf("VACUUM INTO %Q", to);
     char *err = NULL;
     if (sql && sqlite3_exec(db, sql, NULL, NULL, &err) != SQLITE_OK) {
         fprintf(stderr, "ycode: the copy before the migration failed: %s\n", err ? err : "?");
-        yc_fs_remove(to, NULL);
+        yb_fs_remove(to, NULL);
     }
     sqlite3_free(err);
     sqlite3_free(sql);
@@ -1064,7 +1064,7 @@ bool yc_store_open(const char *path) {
     if (found > 0 && found < STORE_VERSION && !getenv("YCODE_NO_DB_BACKUP")) backup_before_migrate(path, found);
     migrate();
     free(db_path);
-    db_path = yc_strdup(path);
+    db_path = yb_strdup(path);
     return true;
 }
 
@@ -1172,7 +1172,7 @@ char *yc_store_read_output(int64_t thread, int seq, size_t *n) {
         if (sqlite3_step(st) == SQLITE_ROW && sqlite3_column_type(st, 0) != SQLITE_NULL) {
             const char *p = (const char *)sqlite3_column_text(st, 0);
             *n = (size_t)sqlite3_column_bytes(st, 0);
-            out = yc_strndup(p ? p : "", *n);
+            out = yb_strndup(p ? p : "", *n);
         }
     }
     sqlite3_finalize(st);
@@ -1206,7 +1206,7 @@ int64_t yc_store_add_project(const char *name, const char *path) {
      * is another project's: a bot's home made so was the person's own project, and deleting the bot deleted it (12-05) */
     if (rc != SQLITE_DONE) return 0;
     char v[24];
-    yc_snprintf(v, sizeof v, "%lld", (long long)(high + 1));
+    yb_snprintf(v, sizeof v, "%lld", (long long)(high + 1));
     yc_store_put_ui("project-id-high", v);
     return high + 1;
 }
@@ -1309,7 +1309,7 @@ int64_t yc_store_add_thread(int64_t project, const char *title, const char *agen
     sqlite3_bind_int64(st, 5, (sqlite3_int64)time(NULL)); sqlite3_bind_int64(st, 6, (sqlite3_int64)time(NULL));
     step_done(st);
     char v[24];
-    yc_snprintf(v, sizeof v, "%lld", (long long)(high + 1));
+    yb_snprintf(v, sizeof v, "%lld", (long long)(high + 1));
     yc_store_put_ui("thread-id-high", v);
     return high + 1;
 }
@@ -1394,7 +1394,7 @@ char *yc_store_wt_opts(int64_t id) {
     char *r = NULL;
     if (!st) return NULL;
     sqlite3_bind_int64(st, 1, id);
-    if (sqlite3_step(st) == SQLITE_ROW && col(st, 0)) r = yc_strdup(col(st, 0));
+    if (sqlite3_step(st) == SQLITE_ROW && col(st, 0)) r = yb_strdup(col(st, 0));
     sqlite3_finalize(st);
     return r;
 }
@@ -1415,8 +1415,8 @@ bool yc_store_wt_get(int64_t id, yc_wt_row *out) {
     bool got = sqlite3_step(st) == SQLITE_ROW;
     if (got) {
         out->id = sqlite3_column_int64(st, 0); out->project = sqlite3_column_int64(st, 1);
-        out->path = yc_path_fwd_dup(col(st, 2)); out->branch = yc_strdup(col(st, 3)); out->base_ref = yc_strdup(col(st, 4));
-        out->base_oid = yc_strdup(col(st, 5)); out->managed = sqlite3_column_int(st, 6) != 0; out->state = sqlite3_column_int(st, 7);
+        out->path = yb_path_fwd_dup(col(st, 2)); out->branch = yb_strdup(col(st, 3)); out->base_ref = yb_strdup(col(st, 4));
+        out->base_oid = yb_strdup(col(st, 5)); out->managed = sqlite3_column_int(st, 6) != 0; out->state = sqlite3_column_int(st, 7);
         out->step = sqlite3_column_int(st, 8);
     }
     sqlite3_finalize(st);
@@ -1430,7 +1430,7 @@ int yc_store_wt_expired(int64_t before, int64_t *ids, char **refs, char **paths,
     if (!st) return 0;
     sqlite3_bind_int(st, 1, YC_WT_DELETED);
     sqlite3_bind_int64(st, 2, before);
-    while (n < max && sqlite3_step(st) == SQLITE_ROW) { ids[n] = sqlite3_column_int64(st, 0); refs[n] = yc_strdup(col(st, 1)); paths[n++] = yc_strdup(col(st, 2)); }
+    while (n < max && sqlite3_step(st) == SQLITE_ROW) { ids[n] = sqlite3_column_int64(st, 0); refs[n] = yb_strdup(col(st, 1)); paths[n++] = yb_strdup(col(st, 2)); }
     sqlite3_finalize(st);
     return n;
 }
@@ -1616,7 +1616,7 @@ char *yc_store_read_item_text(int64_t thread, int seq, int *kind) {
         if (sqlite3_step(st) == SQLITE_ROW) {
             *kind = sqlite3_column_int(st, 0);
             const char *p = (const char *)sqlite3_column_text(st, 1);
-            out = yc_strndup(p ? p : "", (size_t)sqlite3_column_bytes(st, 1));
+            out = yb_strndup(p ? p : "", (size_t)sqlite3_column_bytes(st, 1));
         }
     }
     sqlite3_finalize(st);
@@ -1640,10 +1640,10 @@ int yc_store_read_translation(int64_t thread, int seq, const char *lang, uint64_
         found = 0;
         if (rc == SQLITE_ROW && (uint64_t)sqlite3_column_int64(st, 4) == hash) {
             const char *p = (const char *)sqlite3_column_text(st, 0);
-            *text = yc_strndup(p ? p : "", (size_t)sqlite3_column_bytes(st, 0));
+            *text = yb_strndup(p ? p : "", (size_t)sqlite3_column_bytes(st, 0));
             *cut = sqlite3_column_int(st, 1) != 0;
-            *agent = yc_strdup((const char *)sqlite3_column_text(st, 2));
-            *model = yc_strdup((const char *)sqlite3_column_text(st, 3));
+            *agent = yb_strdup((const char *)sqlite3_column_text(st, 2));
+            *model = yb_strdup((const char *)sqlite3_column_text(st, 3));
             found = 1;
         } else if (rc != SQLITE_ROW && rc != SQLITE_DONE) found = -1;
     }
@@ -1652,7 +1652,7 @@ int yc_store_read_translation(int64_t thread, int seq, const char *lang, uint64_
     return found;
 }
 
-bool yc_store_list_translations(int64_t thread, const char *lang, int max, yc_buf *out) {
+bool yc_store_list_translations(int64_t thread, const char *lang, int max, yb_buf *out) {
     sqlite3 *rd = open_reader();
     if (!rd) return false;
     sqlite3_stmt *st = NULL;
@@ -1664,8 +1664,8 @@ bool yc_store_list_translations(int64_t thread, const char *lang, int max, yc_bu
         int rc;
         char line[24];
         while ((rc = sqlite3_step(st)) == SQLITE_ROW) {
-            int w = yc_snprintf(line, sizeof line, "%d\n", sqlite3_column_int(st, 0));
-            yc_buf_append(out, line, (size_t)w);
+            int w = yb_snprintf(line, sizeof line, "%d\n", sqlite3_column_int(st, 0));
+            yb_buf_append(out, line, (size_t)w);
         }
         ok = rc == SQLITE_DONE;
     }
@@ -1685,7 +1685,7 @@ char *yc_store_get_ui(const char *key) {
     char *v = NULL;
     if (!st) return NULL;
     bind_text(st, 1, key);
-    if (sqlite3_step(st) == SQLITE_ROW && col(st, 0)) v = yc_strdup(col(st, 0));
+    if (sqlite3_step(st) == SQLITE_ROW && col(st, 0)) v = yb_strdup(col(st, 0));
     sqlite3_finalize(st);
     return v;
 }
@@ -1746,15 +1746,15 @@ char *yc_store_project_paths(int max) {
     sqlite3_busy_timeout(rd, 2000);
     sqlite3_stmt *st = NULL;
     bool ok = sqlite3_prepare_v2(rd, "SELECT path FROM projects WHERE deleted = 0 ORDER BY id LIMIT ?", -1, &st, NULL) == SQLITE_OK;
-    yc_buf b = { 0 };
+    yb_buf b = { 0 };
     if (ok) sqlite3_bind_int(st, 1, max);
     while (ok && sqlite3_step(st) == SQLITE_ROW) {
         const char *p = col(st, 0);
-        if (p && *p && !strchr(p, '\n')) { yc_buf_puts(&b, p); yc_buf_puts(&b, "\n"); }
+        if (p && *p && !strchr(p, '\n')) { yb_buf_puts(&b, p); yb_buf_puts(&b, "\n"); }
     }
     if (st) sqlite3_finalize(st);
     sqlite3_close(rd);
-    return ok ? (b.p ? yc_buf_take(&b) : yc_strdup("")) : (free(b.p), NULL);
+    return ok ? (b.p ? yb_buf_take(&b) : yb_strdup("")) : (free(b.p), NULL);
 }
 
 void yc_store_wt_set_keep(int64_t id, bool keep) {
@@ -1782,7 +1782,7 @@ char *yc_store_wt_trash_ref(int64_t id) {   /* a deleted worktree's snapshot ref
     char *r = NULL;
     if (!st) return NULL;
     sqlite3_bind_int64(st, 1, id);
-    if (sqlite3_step(st) == SQLITE_ROW && col(st, 0)) r = yc_strdup(col(st, 0));
+    if (sqlite3_step(st) == SQLITE_ROW && col(st, 0)) r = yb_strdup(col(st, 0));
     sqlite3_finalize(st);
     return r;
 }

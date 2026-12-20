@@ -36,7 +36,7 @@ static uint64_t fnv(uint64_t h, const char *s) {
 
 static char *backup_path(const char *folder, const char *rel) {
     uint64_t h = fnv(fnv(fnv(1469598103934665603ull, folder), "\t"), rel);
-    return yc_printf("%s/backups/%016llx.txt", CORE.data_dir, (unsigned long long)h);
+    return yb_printf("%s/backups/%016llx.txt", CORE.data_dir, (unsigned long long)h);
 }
 
 /* RK_BACKUP's task's serial key (res.c): the file's saves' own, so a read of the backup waits for a save of it asked
@@ -45,24 +45,24 @@ char *yc_backup_serial(const char *folder, const char *rel) { return folder && r
 
 static char *old_backup_path(int64_t thread, const char *rel) {   /* before 2026-11-26: by thread */
     char head[64];
-    yc_snprintf(head, sizeof head, "%lld\t", (long long)thread);
+    yb_snprintf(head, sizeof head, "%lld\t", (long long)thread);
     uint64_t h = fnv(fnv(1469598103934665603ull, head), rel);
-    return yc_printf("%s/backups/%016llx.txt", CORE.data_dir, (unsigned long long)h);
+    return yb_printf("%s/backups/%016llx.txt", CORE.data_dir, (unsigned long long)h);
 }
 
 #define OLD_IDS 32   /* threads on a folder whose old backups are looked for; past them, not */
 
 /* on the loop: the threads on a folder, "id id ...", for their old backups; NULL none */
 char *yc_backup_old_ids(const char *folder) {
-    yc_buf b = { 0 };
+    yb_buf b = { 0 };
     int n = 0;
     for (yc_thread *t = CORE.threads; t && folder && n < OLD_IDS; t = t->next)
         if (!strcmp(yc_thread_cwd(t), folder)) {
             char id[24];
-            yc_snprintf(id, sizeof id, "%s%lld", n++ ? " " : "", (long long)t->id);
-            yc_buf_puts(&b, id);
+            yb_snprintf(id, sizeof id, "%s%lld", n++ ? " " : "", (long long)t->id);
+            yb_buf_puts(&b, id);
         }
-    return b.len ? yc_buf_take(&b) : (yc_buf_free(&b), NULL);
+    return b.len ? yb_buf_take(&b) : (yb_buf_free(&b), NULL);
 }
 
 typedef struct { char *dir, *path, *text, *head, *rel, *olds[OLD_IDS]; int nolds; int64_t root; } backup_job;
@@ -70,10 +70,10 @@ typedef struct { char *dir, *path, *text, *head, *rel, *olds[OLD_IDS]; int nolds
 /* on the pool: the text to a file beside the backup, then renamed over it; NULL text removes it */
 static void backup_work(void *u) {
     backup_job *j = u;
-    for (int i = 0; i < j->nolds; i++) yc_fs_remove(j->olds[i], NULL);   /* the old names go: this one is newer */
-    if (!j->text) { yc_fs_remove(j->path, NULL); return; }
-    yc_fs_part parts[2] = { { j->head, strlen(j->head) }, { j->text, strlen(j->text) } };
-    if (yc_fs_mkdirs(j->dir, YC_FS_PRIVATE, NULL)) yc_fs_write_atomic_parts(j->path, parts, 2, YC_FS_FILE_PRIVATE, NULL);
+    for (int i = 0; i < j->nolds; i++) yb_fs_remove(j->olds[i], NULL);   /* the old names go: this one is newer */
+    if (!j->text) { yb_fs_remove(j->path, NULL); return; }
+    yb_fs_part parts[2] = { { j->head, strlen(j->head) }, { j->text, strlen(j->text) } };
+    if (yb_fs_mkdirs(j->dir, YB_FS_PRIVATE, NULL)) yb_fs_write_atomic_parts(j->path, parts, 2, YB_FS_FILE_PRIVATE, NULL);
 }
 
 static void backup_done(void *u, bool ran) {
@@ -94,16 +94,16 @@ void yc_backup_save(int64_t root, const char *rel, const char *text, uint32_t ba
     if (!rel || !folder || !CORE.data_dir) return;
     backup_job *j = calloc(1, sizeof *j);
     if (!j) abort();
-    j->dir = yc_printf("%s/backups", CORE.data_dir);
+    j->dir = yb_printf("%s/backups", CORE.data_dir);
     j->path = backup_path(folder, rel);
-    j->text = text ? yc_strdup(text) : NULL;
-    j->head = base_hash ? yc_printf("%s\t%s\t%08x\n", folder, rel, (unsigned)base_hash) : yc_printf("%s\t%s\n", folder, rel);
-    j->rel = yc_strdup(rel);
+    j->text = text ? yb_strdup(text) : NULL;
+    j->head = base_hash ? yb_printf("%s\t%s\t%08x\n", folder, rel, (unsigned)base_hash) : yb_printf("%s\t%s\n", folder, rel);
+    j->rel = yb_strdup(rel);
     j->root = root;
     for (yc_thread *t = CORE.threads; t && j->nolds < OLD_IDS; t = t->next)
         if (!strcmp(yc_thread_cwd(t), folder)) j->olds[j->nolds++] = old_backup_path(t->id, rel);
-    char *key = yc_printf("backup:%s", j->path);
-    yc_sched(&(yc_task_opts){ .lane = YC_LANE_IO, .prio = YC_PRIO_BACKGROUND, .flags = YC_TASK_KEEP, .key = key, .serial = j->path },
+    char *key = yb_printf("backup:%s", j->path);
+    yb_sched(&(yb_task_opts){ .lane = YC_LANE_IO, .prio = YC_PRIO_BACKGROUND, .flags = YB_TASK_KEEP, .key = key, .serial = j->path },
              backup_work, backup_done, j);
     free(key);
 }
@@ -112,7 +112,7 @@ void yc_backup_save(int64_t root, const char *rel, const char *text, uint32_t ba
  * same hash is not); *hash the hex, 0 none (an older backup) */
 static char *read_backup(const char *path, const char *key, const char *rel, size_t max, uint32_t *hash) {
     size_t n = 0;
-    char *all = yc_fs_read(path, max, &n);
+    char *all = yb_fs_read(path, max, &n);
     if (!all) return NULL;
     size_t kn = strlen(key), rn = strlen(rel), at = kn + 1 + rn;
     if (n < at + 1 || memcmp(all, key, kn) || all[kn] != '\t' || memcmp(all + kn + 1, rel, rn)) {
@@ -136,7 +136,7 @@ static char *read_backup(const char *path, const char *key, const char *rel, siz
         free(all);
         return NULL;
     }
-    char *text = yc_strdup(all + at + 1);
+    char *text = yb_strdup(all + at + 1);
     free(all);
     return text;
 }
@@ -163,16 +163,16 @@ char *yc_backup_read(const char *folder, const char *rel, const char *old_ids, s
         long long id = strtoll(p, &end, 10);
         if (end == p) break;
         char *op = old_backup_path(id, rel), key[24];
-        yc_snprintf(key, sizeof key, "%lld", id);
+        yb_snprintf(key, sizeof key, "%lld", id);
         text = read_backup(op, key, rel, max, &hash);
         if (text) { free(path); path = op; from = op; }
         else free(op);
         p = end;
         while (*p == ' ') p++;
     }
-    if (text && hash) yc_snprintf(mark, 9, "%08x", (unsigned)hash);
+    if (text && hash) yb_snprintf(mark, 9, "%08x", (unsigned)hash);
     else if (text) {
-        char *disk = yc_printf("%s/%s", folder, rel);
+        char *disk = yb_printf("%s/%s", folder, rel);
         double dt = mtime_of(disk), bt = mtime_of(from);
         if (dt >= 0 && bt >= 0 && dt > bt) strcpy(mark, "!");
         free(disk);

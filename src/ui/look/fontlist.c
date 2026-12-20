@@ -66,7 +66,7 @@ static bool font_ext(const char *name) {
 
 static void read_file(scan_state *s, const char *path) {
     size_t size;
-    const unsigned char *d = yc_file_map(path, &size);
+    const unsigned char *d = yb_file_map(path, &size);
     if (!d) return;
     s->files++;
     int n = yc_font_face_count(d, size);
@@ -79,9 +79,9 @@ static void read_file(scan_state *s, const char *path) {
             if (!s->e) abort();
         }
         int w = fi.weight - 400;
-        s->e[s->n++] = (face_entry){ yc_strdup(fi.family), yc_strdup(path), i, (w < 0 ? -w : w) + (fi.italic ? 1000 : 0), fi.mono != 0 };
+        s->e[s->n++] = (face_entry){ yb_strdup(fi.family), yb_strdup(path), i, (w < 0 ? -w : w) + (fi.italic ? 1000 : 0), fi.mono != 0 };
     }
-    yc_file_unmap(d, size);
+    yb_file_unmap(d, size);
 }
 
 static void walk(scan_state *s, const char *dir, int depth) {
@@ -92,7 +92,7 @@ static void walk(scan_state *s, const char *dir, int depth) {
     char path[2048];
     while (uv_fs_scandir_next(&req, &ent) != UV_EOF && s->files < FONT_FILES_MAX) {
         if (ent.name[0] == '.') continue;
-        yc_snprintf(path, sizeof path, "%s/%s", dir, ent.name);
+        yb_snprintf(path, sizeof path, "%s/%s", dir, ent.name);
         uv_dirent_type_t t = ent.type;
         if (t == UV_DIRENT_UNKNOWN || t == UV_DIRENT_LINK) {   /* what it points at */
             uv_fs_t st;
@@ -125,25 +125,25 @@ static void scan_main(void *arg) {
     (void)arg;
     scan_state s = { 0 };
     char dir[1024];
-    const char *home = yc_home_dir();
+    const char *home = yb_home_dir();
 #if defined(__APPLE__)
     walk(&s, "/System/Library/Fonts", 0);
     walk(&s, "/Library/Fonts", 0);
-    if (home) { yc_snprintf(dir, sizeof dir, "%s/Library/Fonts", home); walk(&s, dir, 0); }
+    if (home) { yb_snprintf(dir, sizeof dir, "%s/Library/Fonts", home); walk(&s, dir, 0); }
 #elif defined(_WIN32)
     const char *win = getenv("WINDIR"), *local = getenv("LOCALAPPDATA");
     (void)home;
-    if (win) { yc_snprintf(dir, sizeof dir, "%s/Fonts", win); walk(&s, dir, 0); }
-    if (local) { yc_snprintf(dir, sizeof dir, "%s/Microsoft/Windows/Fonts", local); walk(&s, dir, 0); }
+    if (win) { yb_snprintf(dir, sizeof dir, "%s/Fonts", win); walk(&s, dir, 0); }
+    if (local) { yb_snprintf(dir, sizeof dir, "%s/Microsoft/Windows/Fonts", local); walk(&s, dir, 0); }
 #else
     walk(&s, "/usr/share/fonts", 0);
     walk(&s, "/usr/local/share/fonts", 0);
     const char *xdg = getenv("XDG_DATA_HOME");
-    if (xdg && *xdg) { yc_snprintf(dir, sizeof dir, "%s/fonts", xdg); walk(&s, dir, 0); }
-    else if (home) { yc_snprintf(dir, sizeof dir, "%s/.local/share/fonts", home); walk(&s, dir, 0); }
-    if (home) { yc_snprintf(dir, sizeof dir, "%s/.fonts", home); walk(&s, dir, 0); }
+    if (xdg && *xdg) { yb_snprintf(dir, sizeof dir, "%s/fonts", xdg); walk(&s, dir, 0); }
+    else if (home) { yb_snprintf(dir, sizeof dir, "%s/.local/share/fonts", home); walk(&s, dir, 0); }
+    if (home) { yb_snprintf(dir, sizeof dir, "%s/.fonts", home); walk(&s, dir, 0); }
 #endif
-    if (s.n) yc_qsort(s.e, (size_t)s.n, sizeof *s.e, by_name);
+    if (s.n) yb_qsort(s.e, (size_t)s.n, sizeof *s.e, by_name);
     family_list *out = calloc(1, sizeof *out);
     if (!out) abort();
     out->fam = malloc(sizeof *out->fam * (size_t)(s.n ? s.n : 1));
@@ -158,7 +158,7 @@ static void scan_main(void *arg) {
     L.done = out;
     L.running = false;
     uv_mutex_unlock(&L.mu);
-    yc_wake_ui();
+    yb_wake_ui();
 }
 
 /* ---- the UI thread ---- */
@@ -183,7 +183,7 @@ static bool take_done(void) {
     L.cur = *d;
     free(d);
     L.have = true;
-    L.finished = yc_now();
+    L.finished = yb_now();
     return true;
 }
 
@@ -198,7 +198,7 @@ static bool scanning(void) {
 void ui_font_families_scan(void) {
     if (!L.mu_ready) { uv_mutex_init(&L.mu); L.mu_ready = true; }
     take_done();
-    if (scanning() || (L.have && yc_now() - L.finished < FONT_RESCAN_AFTER)) return;
+    if (scanning() || (L.have && yb_now() - L.finished < FONT_RESCAN_AFTER)) return;
     uv_mutex_lock(&L.mu);
     L.running = true;
     L.stop = false;

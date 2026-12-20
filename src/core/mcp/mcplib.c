@@ -39,24 +39,24 @@ static bool str_ok(yyjson_val *v) {
 static bool server_of(yyjson_val *o, const char *name, yc_mcp_server *s, const char **why) {
     memset(s, 0, sizeof *s);
     if (!yc_mcp_name_ok(name)) { *why = "core-mcp-bad-name"; return false; }
-    yc_snprintf(s->name, sizeof s->name, "%s", name);
+    yb_snprintf(s->name, sizeof s->name, "%s", name);
     const char *type = yyjson_get_str(yyjson_obj_get(o, "transport"));
     if (!type) type = yyjson_get_str(yyjson_obj_get(o, "type"));
     yyjson_val *cmd = yyjson_obj_get(o, "command"), *url = yyjson_obj_get(o, "url");
     s->transport = (type && (!strcmp(type, "http") || !strcmp(type, "sse") || !strcmp(type, "streamable-http"))) || (!cmd && url) ? YC_MCP_HTTP : YC_MCP_STDIO;
     if (s->transport == YC_MCP_STDIO) {
         if (!str_ok(cmd) || !yyjson_get_len(cmd)) { *why = "core-mcp-no-command"; yc_mcp_server_free(s); return false; }
-        s->command = yc_strdup(yyjson_get_str(cmd));
+        s->command = yb_strdup(yyjson_get_str(cmd));
     } else {
         if (!str_ok(url) || strncmp(yyjson_get_str(url), "http", 4)) { *why = "core-mcp-no-url"; yc_mcp_server_free(s); return false; }
-        s->url = yc_strdup(yyjson_get_str(url));
+        s->url = yb_strdup(yyjson_get_str(url));
     }
     yyjson_val *a = yyjson_obj_get(o, "args"), *v, *k;
     size_t i, max;
     yyjson_arr_foreach(a, i, max, v) {
         if (s->nargs == YC_MCP_ITEMS) break;
         if (!str_ok(v)) { *why = "core-mcp-bad-value"; yc_mcp_server_free(s); return false; }
-        s->args[s->nargs++] = yc_strdup(yyjson_get_str(v));
+        s->args[s->nargs++] = yb_strdup(yyjson_get_str(v));
     }
     struct { const char *key; char **into; int *n; const char *sep; } maps[] = {
         { "env", s->env, &s->nenv, "=" }, { "headers", s->headers, &s->nheaders, ": " } };
@@ -67,7 +67,7 @@ static bool server_of(yyjson_val *o, const char *name, yc_mcp_server *s, const c
             if (*maps[m].n == YC_MCP_ITEMS) break;
             const char *kn = yyjson_get_str(k);
             if (!kn || !*kn || strchr(kn, '=') || strchr(kn, ':') || !str_ok(v) || strlen(kn) > 128) { *why = "core-mcp-bad-value"; yc_mcp_server_free(s); return false; }
-            maps[m].into[(*maps[m].n)++] = yc_printf("%s%s%s", kn, maps[m].sep, yyjson_get_str(v));
+            maps[m].into[(*maps[m].n)++] = yb_printf("%s%s%s", kn, maps[m].sep, yyjson_get_str(v));
         }
     }
     yyjson_val *en = yyjson_obj_get(o, "enabled");
@@ -93,18 +93,18 @@ bool yc_mcp_lib_parse(const char *json, size_t n, yc_mcp_lib *out, char **proble
     if (n && !d) return false;
     yyjson_val *root = yyjson_doc_get_root(d);
     if (d && !yyjson_is_obj(root)) { yyjson_doc_free(d); return false; }
-    yc_buf why = { 0 };
+    yb_buf why = { 0 };
     yyjson_val *o;
     size_t i, max;
     yyjson_arr_foreach(yyjson_obj_get(root, "servers"), i, max, o) {
         if (!yyjson_is_obj(o)) continue;
-        if (out->n == YC_MCP_LIB_MAX) { yc_buf_puts(&why, YC_T("core-mcp-too-many")); yc_buf_puts(&why, "\n"); break; }
+        if (out->n == YC_MCP_LIB_MAX) { yb_buf_puts(&why, YC_T("core-mcp-too-many")); yb_buf_puts(&why, "\n"); break; }
         const char *bad = NULL, *name = yyjson_get_str(yyjson_obj_get(o, "name"));
         yc_mcp_server s;
         if (!server_of(o, name, &s, &bad)) {
             char *line = yc_t(bad, name && strlen(name) < 80 ? name : "?", NULL);
-            yc_buf_puts(&why, line);
-            yc_buf_puts(&why, "\n");
+            yb_buf_puts(&why, line);
+            yb_buf_puts(&why, "\n");
             free(line);
             continue;
         }
@@ -120,12 +120,12 @@ bool yc_mcp_lib_parse(const char *json, size_t n, yc_mcp_lib *out, char **proble
             if (!nm || !yc_mcp_own_name_ok(nm) || out->noff[c] == YC_MCP_OWN_OFF_MAX) continue;
             bool dup = false;
             for (int k = 0; k < out->noff[c] && !dup; k++) dup = !strcmp(out->own_off[c][k], nm);
-            if (!dup) yc_snprintf(out->own_off[c][out->noff[c]++], YC_MCP_NAME_MAX + 1, "%s", nm);
+            if (!dup) yb_snprintf(out->own_off[c][out->noff[c]++], YC_MCP_NAME_MAX + 1, "%s", nm);
         }
     }
     yyjson_doc_free(d);
-    if (problems && why.len) *problems = yc_buf_take(&why);
-    yc_buf_free(&why);
+    if (problems && why.len) *problems = yb_buf_take(&why);
+    yb_buf_free(&why);
     return true;
 }
 
@@ -164,7 +164,7 @@ int yc_mcp_codex_names(const char *toml, size_t n, char (*names)[YC_MCP_NAME_MAX
                 int dup = -1;
                 for (int x = 0; ok && x < k && dup < 0; x++) if (!strcmp(names[x], nm)) dup = x;
                 bool own_table = a < e && toml[a] == ']';   /* [mcp_servers.x], not [mcp_servers.x.env] */
-                if (ok && dup < 0) { if (http) http[k] = 0; yc_snprintf(names[k++], YC_MCP_NAME_MAX + 1, "%s", nm); dup = k - 1; }
+                if (ok && dup < 0) { if (http) http[k] = 0; yb_snprintf(names[k++], YC_MCP_NAME_MAX + 1, "%s", nm); dup = k - 1; }
                 if (ok && own_table) cur = dup;
             }
         }
@@ -274,7 +274,7 @@ static int reply_of(yyjson_val *o, long long id, int *tools, char *err, size_t e
     }
     const char *m = yyjson_get_str(yyjson_obj_get(e, "message"));
     if (errcap) {
-        yc_snprintf(err, errcap, "%s", m ? m : "error");
+        yb_snprintf(err, errcap, "%s", m ? m : "error");
         for (char *c = err; *c; c++) if ((unsigned char)*c < 0x20) *c = ' ';
     }
     return 0;

@@ -12,7 +12,7 @@ static const uint32_t K[64] = {
 
 #define ROR(x, n) (((x) >> (n)) | ((x) << (32 - (n))))
 
-static void block(yc_sha256 *s, const unsigned char *p) {
+static void block(yb_sha256 *s, const unsigned char *p) {
     uint32_t w[64], a, b, c, d, e, f, g, h;
     for (int i = 0; i < 16; i++) w[i] = (uint32_t)p[i * 4] << 24 | (uint32_t)p[i * 4 + 1] << 16 | (uint32_t)p[i * 4 + 2] << 8 | p[i * 4 + 3];
     for (int i = 16; i < 64; i++) {
@@ -28,14 +28,14 @@ static void block(yc_sha256 *s, const unsigned char *p) {
     s->h[0] += a, s->h[1] += b, s->h[2] += c, s->h[3] += d, s->h[4] += e, s->h[5] += f, s->h[6] += g, s->h[7] += h;
 }
 
-void yc_sha256_init(yc_sha256 *s) {
+void yb_sha256_init(yb_sha256 *s) {
     static const uint32_t H[8] = { 0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19 };
     memcpy(s->h, H, sizeof H);
     s->len = 0;
     s->nbuf = 0;
 }
 
-void yc_sha256_add(yc_sha256 *s, const void *data, size_t n) {
+void yb_sha256_add(yb_sha256 *s, const void *data, size_t n) {
     const unsigned char *p = data;
     s->len += n;
     while (n) {
@@ -46,45 +46,45 @@ void yc_sha256_add(yc_sha256 *s, const void *data, size_t n) {
     }
 }
 
-void yc_sha256_done(yc_sha256 *s, unsigned char out[32]) {
+void yb_sha256_done(yb_sha256 *s, unsigned char out[32]) {
     uint64_t bits = s->len * 8;
     unsigned char pad = 0x80, zero = 0;
-    yc_sha256_add(s, &pad, 1);
-    while (s->nbuf != 56) yc_sha256_add(s, &zero, 1);
+    yb_sha256_add(s, &pad, 1);
+    while (s->nbuf != 56) yb_sha256_add(s, &zero, 1);
     unsigned char lenb[8];
     for (int i = 0; i < 8; i++) lenb[i] = (unsigned char)(bits >> (56 - 8 * i));
-    yc_sha256_add(s, lenb, 8);
+    yb_sha256_add(s, lenb, 8);
     for (int i = 0; i < 8; i++) {
         out[i * 4] = (unsigned char)(s->h[i] >> 24), out[i * 4 + 1] = (unsigned char)(s->h[i] >> 16);
         out[i * 4 + 2] = (unsigned char)(s->h[i] >> 8), out[i * 4 + 3] = (unsigned char)s->h[i];
     }
 }
 
-void yc_sha256_of(const void *data, size_t n, unsigned char out[32]) {
-    yc_sha256 s;
-    yc_sha256_init(&s);
-    yc_sha256_add(&s, data, n);
-    yc_sha256_done(&s, out);
+void yb_sha256_of(const void *data, size_t n, unsigned char out[32]) {
+    yb_sha256 s;
+    yb_sha256_init(&s);
+    yb_sha256_add(&s, data, n);
+    yb_sha256_done(&s, out);
 }
 
-void yc_hmac_sha256(const void *key, size_t keylen, const void *data, size_t n, unsigned char out[32]) {
+void yb_hmac_sha256(const void *key, size_t keylen, const void *data, size_t n, unsigned char out[32]) {
     unsigned char k[64] = { 0 }, pad[64], inner[32];
-    if (keylen > 64) yc_sha256_of(key, keylen, k);
+    if (keylen > 64) yb_sha256_of(key, keylen, k);
     else memcpy(k, key, keylen);
-    yc_sha256 s;
+    yb_sha256 s;
     for (int i = 0; i < 64; i++) pad[i] = k[i] ^ 0x36;
-    yc_sha256_init(&s);
-    yc_sha256_add(&s, pad, 64);
-    yc_sha256_add(&s, data, n);
-    yc_sha256_done(&s, inner);
+    yb_sha256_init(&s);
+    yb_sha256_add(&s, pad, 64);
+    yb_sha256_add(&s, data, n);
+    yb_sha256_done(&s, inner);
     for (int i = 0; i < 64; i++) pad[i] = k[i] ^ 0x5c;
-    yc_sha256_init(&s);
-    yc_sha256_add(&s, pad, 64);
-    yc_sha256_add(&s, inner, 32);
-    yc_sha256_done(&s, out);
+    yb_sha256_init(&s);
+    yb_sha256_add(&s, pad, 64);
+    yb_sha256_add(&s, inner, 32);
+    yb_sha256_done(&s, out);
 }
 
-void yc_hex(const unsigned char *b, size_t n, char *out) {
+void yb_hex(const unsigned char *b, size_t n, char *out) {
     static const char D[] = "0123456789abcdef";
     for (size_t i = 0; i < n; i++) { out[i * 2] = D[b[i] >> 4]; out[i * 2 + 1] = D[b[i] & 15]; }
     out[n * 2] = 0;

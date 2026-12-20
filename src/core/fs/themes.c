@@ -17,14 +17,14 @@
 static uv_fs_event_t watch;
 static bool watching;
 
-static char *themes_dir(void) { return CORE.data_dir ? yc_printf("%s/themes", CORE.data_dir) : NULL; }
+static char *themes_dir(void) { return CORE.data_dir ? yb_printf("%s/themes", CORE.data_dir) : NULL; }
 
 static int cmp_names(const void *a, const void *b) { return strcmp(*(char *const *)a, *(char *const *)b); }
 
 /* RK_THEMES (the IO lane): "name \t length \n bytes" for each .json, in name order; "more \t N \n" when some were left */
 char *yc_res_themes(const char *root, yc_rkey key, const char *extra, size_t *n, char **err) {
     (void)root; (void)key; (void)extra; (void)err;
-    yc_buf b = { 0 };
+    yb_buf b = { 0 };
     char *dir = themes_dir();
     uv_fs_t req;
     char *names[256];
@@ -34,28 +34,28 @@ char *yc_res_themes(const char *root, yc_rkey key, const char *extra, size_t *n,
         while (uv_fs_scandir_next(&req, &e) != UV_EOF) {
             size_t l = strlen(e.name);
             if (e.type == UV_DIRENT_DIR || l < 6 || strcmp(e.name + l - 5, ".json") || strchr(e.name, '\t') || strchr(e.name, '\n')) continue;
-            if (nn < 256) names[nn++] = yc_strdup(e.name);
+            if (nn < 256) names[nn++] = yb_strdup(e.name);
         }
     }
     if (dir) uv_fs_req_cleanup(&req);
-    yc_qsort(names, (size_t)nn, sizeof names[0], cmp_names);
+    yb_qsort(names, (size_t)nn, sizeof names[0], cmp_names);
     for (int i = 0; i < nn; i++) {
         if (i >= YC_THEME_FILES) { more++; free(names[i]); continue; }
-        char *path = yc_printf("%s/%s", dir, names[i]);
+        char *path = yb_printf("%s/%s", dir, names[i]);
         size_t len = 0;
-        char *data = yc_fs_read(path, YC_THEME_BYTES, &len);
+        char *data = yb_fs_read(path, YC_THEME_BYTES, &len);
         char head[600];
-        yc_snprintf(head, sizeof head, "%s\t%lld\n", names[i], data ? (long long)len : -1LL);
-        yc_buf_puts(&b, head);
-        if (data) yc_buf_append(&b, data, len);
+        yb_snprintf(head, sizeof head, "%s\t%lld\n", names[i], data ? (long long)len : -1LL);
+        yb_buf_puts(&b, head);
+        if (data) yb_buf_append(&b, data, len);
         free(data);
         free(path);
         free(names[i]);
     }
-    if (more) { char m[32]; yc_snprintf(m, sizeof m, "more\t%d\n", more); yc_buf_puts(&b, m); }   /* ("more" has no .json: not a file's) */
+    if (more) { char m[32]; yb_snprintf(m, sizeof m, "more\t%d\n", more); yb_buf_puts(&b, m); }   /* ("more" has no .json: not a file's) */
     free(dir);
     *n = b.len;
-    return b.len ? yc_buf_take(&b) : yc_strdup("");
+    return b.len ? yb_buf_take(&b) : yb_strdup("");
 }
 
 static void on_change(uv_fs_event_t *h, const char *file, int events, int status) {
@@ -64,7 +64,7 @@ static void on_change(uv_fs_event_t *h, const char *file, int events, int status
 }
 
 typedef struct { char *dir; bool ok; } mkdir_job;
-static void mkdir_work(void *u) { mkdir_job *j = u; j->ok = yc_fs_mkdirs(j->dir, YC_FS_SHARED, NULL); }
+static void mkdir_work(void *u) { mkdir_job *j = u; j->ok = yb_fs_mkdirs(j->dir, YB_FS_SHARED, NULL); }
 static void mkdir_after(void *u, bool ran) {
     mkdir_job *j = u;
     if (ran && j->ok && !watching && uv_fs_event_init(&CORE.loop, &watch) == 0) {
@@ -82,7 +82,7 @@ void yc_themes_start(void) {
     mkdir_job *j = calloc(1, sizeof *j);
     if (!j) abort();
     j->dir = dir;
-    yc_sched(&(yc_task_opts){ .lane = YC_LANE_IO, .prio = YC_PRIO_BACKGROUND }, mkdir_work, mkdir_after, j);
+    yb_sched(&(yb_task_opts){ .lane = YC_LANE_IO, .prio = YC_PRIO_BACKGROUND }, mkdir_work, mkdir_after, j);
 }
 
 void yc_themes_stop(void) {
@@ -110,10 +110,10 @@ static const char SAMPLE[] =
 typedef struct { char *dir, *path; } new_job;
 static void new_work(void *u) {
     new_job *j = u;
-    yc_fs_mkdirs(j->dir, YC_FS_SHARED, NULL);
+    yb_fs_mkdirs(j->dir, YB_FS_SHARED, NULL);
     for (int k = 1; k < 100 && !j->path; k++) {
-        char *p = k == 1 ? yc_printf("%s/my-theme.json", j->dir) : yc_printf("%s/my-theme-%d.json", j->dir, k);
-        if (!yc_fs_exists(p) && yc_fs_write_atomic(p, SAMPLE, sizeof SAMPLE - 1, YC_FS_FILE_SHARED, NULL)) j->path = p;
+        char *p = k == 1 ? yb_printf("%s/my-theme.json", j->dir) : yb_printf("%s/my-theme-%d.json", j->dir, k);
+        if (!yb_fs_exists(p) && yb_fs_write_atomic(p, SAMPLE, sizeof SAMPLE - 1, YB_FS_FILE_SHARED, NULL)) j->path = p;
         else free(p);
     }
 }
@@ -131,7 +131,7 @@ void yc_theme_new(void) {
     new_job *j = calloc(1, sizeof *j);
     if (!j) abort();
     j->dir = dir;
-    yc_sched(&(yc_task_opts){ .lane = YC_LANE_IO, .prio = YC_PRIO_VISIBLE, .flags = YC_TASK_KEEP }, new_work, new_after, j);
+    yb_sched(&(yb_task_opts){ .lane = YC_LANE_IO, .prio = YC_PRIO_VISIBLE, .flags = YB_TASK_KEEP }, new_work, new_after, j);
 }
 
 void yc_themes_reveal(void) { char *dir = themes_dir(); if (dir) yc_reveal_later(dir); free(dir); }

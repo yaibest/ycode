@@ -18,21 +18,21 @@
 
 extern pid_t responsibility_get_pid_responsible_for_pid(pid_t pid) __attribute__((weak_import));
 
-int yc_perm_full_disk(void) {
-    const char *home = yc_home_dir();
+int yb_perm_full_disk(void) {
+    const char *home = yb_home_dir();
     char p[1024];
-    if (!home) return YC_PERM_UNKNOWN;
-    yc_snprintf(p, sizeof p, "%s/Library/Application Support/com.apple.TCC/TCC.db", home);
+    if (!home) return YB_PERM_UNKNOWN;
+    yb_snprintf(p, sizeof p, "%s/Library/Application Support/com.apple.TCC/TCC.db", home);
     int fd = open(p, O_RDONLY);
-    if (fd >= 0) { close(fd); return YC_PERM_GRANTED; }
-    return errno == EPERM || errno == EACCES ? YC_PERM_DENIED : YC_PERM_UNKNOWN;
+    if (fd >= 0) { close(fd); return YB_PERM_GRANTED; }
+    return errno == EPERM || errno == EACCES ? YB_PERM_DENIED : YB_PERM_UNKNOWN;
 }
 
-int yc_perm_screen(void) { return CGPreflightScreenCaptureAccess() ? YC_PERM_GRANTED : YC_PERM_DENIED; }
+int yb_perm_screen(void) { return CGPreflightScreenCaptureAccess() ? YB_PERM_GRANTED : YB_PERM_DENIED; }
 
-int yc_perm_accessibility(void) { return AXIsProcessTrusted() ? YC_PERM_GRANTED : YC_PERM_DENIED; }
+int yb_perm_accessibility(void) { return AXIsProcessTrusted() ? YB_PERM_GRANTED : YB_PERM_DENIED; }
 
-bool yc_perm_owner(char *name, size_t cap) {
+bool yb_perm_owner(char *name, size_t cap) {
     if (!responsibility_get_pid_responsible_for_pid) return false;
     pid_t self = getpid(), r = responsibility_get_pid_responsible_for_pid(self);
     if (r <= 0 || r == self) return false;
@@ -43,22 +43,22 @@ bool yc_perm_owner(char *name, size_t cap) {
     if (app) {
         *app = 0;
         char *slash = strrchr(path, '/');
-        yc_snprintf(name, cap, "%s", slash ? slash + 1 : path);
+        yb_snprintf(name, cap, "%s", slash ? slash + 1 : path);
     } else {
         char *slash = strrchr(path, '/');
-        yc_snprintf(name, cap, "%s", slash ? slash + 1 : path);
+        yb_snprintf(name, cap, "%s", slash ? slash + 1 : path);
     }
     return true;
 }
 
 static bool cfstr(CFStringRef s, char *out, size_t cap) { return s && CFStringGetCString(s, out, (CFIndex)cap, kCFStringEncodingUTF8); }
 
-int yc_perm_signature(char *who, size_t cap) {
+int yb_perm_signature(char *who, size_t cap) {
     if (cap) who[0] = 0;
     SecCodeRef self = NULL;
     SecStaticCodeRef st = NULL;
     CFDictionaryRef info = NULL;
-    int kind = YC_SIGN_NONE;
+    int kind = YB_SIGN_NONE;
     if (SecCodeCopySelf(kSecCSDefaultFlags, &self) == errSecSuccess && SecCodeCopyStaticCode(self, kSecCSDefaultFlags, &st) == errSecSuccess &&
         SecCodeCopySigningInformation(st, kSecCSSigningInformation, &info) == errSecSuccess && info) {
         CFArrayRef certs = CFDictionaryGetValue(info, kSecCodeInfoCertificates);
@@ -66,8 +66,8 @@ int yc_perm_signature(char *who, size_t cap) {
             CFStringRef s = SecCertificateCopySubjectSummary((SecCertificateRef)CFArrayGetValueAtIndex(certs, 0));
             cfstr(s, who, cap);
             if (s) CFRelease(s);
-            kind = !strncmp(who, "Developer ID Application", 24) ? YC_SIGN_DEVID : YC_SIGN_CERT;
-        } else if (CFDictionaryGetValue(info, kSecCodeInfoIdentifier)) kind = YC_SIGN_ADHOC;   /* signed, by no one: the linker's or `codesign -s -` */
+            kind = !strncmp(who, "Developer ID Application", 24) ? YB_SIGN_DEVID : YB_SIGN_CERT;
+        } else if (CFDictionaryGetValue(info, kSecCodeInfoIdentifier)) kind = YB_SIGN_ADHOC;   /* signed, by no one: the linker's or `codesign -s -` */
     }
     if (info) CFRelease(info);
     if (st) CFRelease(st);

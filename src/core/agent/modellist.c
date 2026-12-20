@@ -53,22 +53,22 @@ char *yc_models_parse(const char *json, size_t len) {
  * face (…/anthropic, Alibaba's …/apps/anthropic) also its OpenAI one's. Returns how many (malloc'd each) */
 int yc_models_urls(const char *base, const char *models_url, char **out, int max) {
     int n = 0;
-    if (models_url && *models_url) { if (max > 0) out[n++] = yc_strdup(models_url); return n; }
+    if (models_url && *models_url) { if (max > 0) out[n++] = yb_strdup(models_url); return n; }
     if (!base || !*base) return 0;
     size_t len = strlen(base);
     while (len && base[len - 1] == '/') len--;
-    char *b = yc_strndup(base, len);
+    char *b = yb_strndup(base, len);
     const char *last = strrchr(b, '/');
     bool versioned = last && last[1] == 'v' && last[2] >= '0' && last[2] <= '9';   /* …/v1, …/v4, …/v3 */
-    if (versioned && n < max) out[n++] = yc_printf("%s/models", b);
+    if (versioned && n < max) out[n++] = yb_printf("%s/models", b);
     else {
-        if (n < max) out[n++] = yc_printf("%s/v1/models", b);
-        if (n < max) out[n++] = yc_printf("%s/models", b);
+        if (n < max) out[n++] = yb_printf("%s/v1/models", b);
+        if (n < max) out[n++] = yb_printf("%s/models", b);
     }
     char *apps = strstr(b, "/apps/anthropic");
     char *anth = !apps && len >= 10 && !strcmp(b + len - 10, "/anthropic") ? b + len - 10 : NULL;
-    if (apps && n < max) out[n++] = yc_printf("%.*s/compatible-mode/v1/models", (int)(apps - b), b);
-    if (anth && n < max) out[n++] = yc_printf("%.*s/v1/models", (int)(anth - b), b);
+    if (apps && n < max) out[n++] = yb_printf("%.*s/compatible-mode/v1/models", (int)(apps - b), b);
+    if (anth && n < max) out[n++] = yb_printf("%.*s/v1/models", (int)(anth - b), b);
     free(b);
     return n;
 }

@@ -20,14 +20,14 @@ int LLVMFuzzerTestOneInput(const uint8_t *d, size_t n) {
     char *s = malloc(ns ? ns : 1);
     memcpy(s, nul + 1, ns);
     size_t from = ns ? d[0] % (ns + 1) : 0;
-    yc_rx *rx = yc_rx_new(pat);
-    yc_rx_match m;
-    if (rx && yc_rx_find(rx, s, ns, from, &m)) {
+    yb_rx *rx = yb_rx_new(pat);
+    yb_rx_match m;
+    if (rx && yb_rx_find(rx, s, ns, from, &m)) {
         if (m.start[0] < (long)from || m.end[0] < m.start[0] || m.end[0] > (long)ns) abort();
-        for (int g = 1; g < yc_rx_groups(rx); g++)
+        for (int g = 1; g < yb_rx_groups(rx); g++)
             if (m.start[g] >= 0 && (m.start[g] < m.start[0] || m.end[g] > m.end[0] || m.end[g] < m.start[g])) abort();
     }
-    yc_rx_free(rx);
+    yb_rx_free(rx);
     free(s);
     free(pat);
     return 0;

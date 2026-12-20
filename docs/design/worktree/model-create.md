@@ -130,4 +130,4 @@ worktrees(
 | 列表失败当成“一个都没有”，清掉活着的登记 | A4：git 失败是错误，不是空 |
 | 目录名复用 | `t<会话号>` 不复用 |
 | 分段检出，agent 启动时文件还不在 | 不做分段检出 |
-| 继承的 `GIT_DIR` 一类变量让 git 全部失败 | `yc_run` 启动 git 前去掉（见 [`bring-back-ui.md`](bring-back-ui.md) 的健壮性清单） |
+| 继承的 `GIT_DIR` 一类变量让 git 全部失败 | `yb_run` 启动 git 前去掉（见 [`bring-back-ui.md`](bring-back-ui.md) 的健壮性清单） |

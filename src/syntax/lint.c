@@ -1,8 +1,8 @@
-/* yc_lint (lint.h). Each line goes through the lexer from the state the last left; what its string, escape and
+/* yb_lint (lint.h). Each line goes through the lexer from the state the last left; what its string, escape and
  * comment tokens cover is not code. Brackets: a stack; the first that does not pair is the one problem (no cascade).
  * C's preprocessor: each branch of #if / #elif / #else starts from the stack as it was at #if; branches that end with
  * different stacks make the rule give up on the file (an #ifdef that opens a brace twice is fine C). A line longer
- * than the lexer reads (YC_SYN_MAX_LINE_CHARS) makes the bracket and open-at-the-end rules give up too. */
+ * than the lexer reads (YB_SYN_MAX_LINE_CHARS) makes the bracket and open-at-the-end rules give up too. */
 #include "base/util.h"
 #include "syntax/lint_internal.h"
 #include "yyjson.h"
@@ -20,18 +20,18 @@ static const char *const RELIABLE[] = { "c", "cpp", "rust", "go", "java", "cshar
                                         * their lexer does not always see; not CSS: quotes in selectors; each made a bracket wrong
                                         * on right code, test_lint's gate with YCODE_LINT_GATE=all) */
 
-bool yc_lint_reliable(const yc_language *lang) {
+bool yb_lint_reliable(const yb_language *lang) {
     if (!lang || !lang->id) return false;
     for (int i = 0; RELIABLE[i]; i++) if (!strcmp(RELIABLE[i], lang->id)) return true;
     return false;
 }
 
-typedef yc_lint_sink sink;
-#define add yc_lint_add
+typedef yb_lint_sink sink;
+#define add yb_lint_add
 
-void yc_lint_add(sink *s, uint32_t line, uint32_t col, uint32_t len, int level, int rule, const char *arg, size_t alen) {
+void yb_lint_add(sink *s, uint32_t line, uint32_t col, uint32_t len, int level, int rule, const char *arg, size_t alen) {
     if (s->n >= s->cap) return;
-    yc_problem *p = &s->out[s->n++];
+    yb_problem *p = &s->out[s->n++];
     memset(p, 0, sizeof *p);
     p->line = line;
     p->col = col;
@@ -62,7 +62,7 @@ typedef struct {
 } pp_level;
 
 static int tok_cmp(const void *a, const void *b) {
-    const yc_token *x = a, *y = b;
+    const yb_token *x = a, *y = b;
     return x->start < y->start ? -1 : x->start > y->start;
 }
 
@@ -88,18 +88,18 @@ static int directive(const char *line, size_t n) {
     return 0;
 }
 
-static bool is_pp_lang(const yc_language *l) { return l && l->id && (!strcmp(l->id, "c") || !strcmp(l->id, "cpp") || !strcmp(l->id, "objc")); }
+static bool is_pp_lang(const yb_language *l) { return l && l->id && (!strcmp(l->id, "c") || !strcmp(l->id, "cpp") || !strcmp(l->id, "objc")); }
 
 /* the lexer's rules: brackets and what is open at the end */
-static void code_rules(const char *text, size_t n, const yc_language *lang, sink *s) {
-    uint32_t *chars = malloc(sizeof *chars * (YC_SYN_MAX_LINE_CHARS + 2)), *offs = malloc(sizeof *offs * (YC_SYN_MAX_LINE_CHARS + 3));
-    yc_token *toks = malloc(sizeof *toks * TOKS_MAX);
+static void code_rules(const char *text, size_t n, const yb_language *lang, sink *s) {
+    uint32_t *chars = malloc(sizeof *chars * (YB_SYN_MAX_LINE_CHARS + 2)), *offs = malloc(sizeof *offs * (YB_SYN_MAX_LINE_CHARS + 3));
+    yb_token *toks = malloc(sizeof *toks * TOKS_MAX);
     br_stack *stack = calloc(1, sizeof *stack);
     pp_level *pp = calloc(PP_MAX, sizeof *pp);
     if (!chars || !offs || !toks || !stack || !pp) abort();   /* small: fatal when it fails */
     bool brackets = true, open_known = true, pp_on = is_pp_lang(lang);
     int npp = 0;
-    yc_line_state st = { 0, 0, 0 };
+    yb_line_state st = { 0, 0, 0 };
     uint32_t open_line = 0;   /* where the state last left normal */
     uint32_t line = 0;
     for (size_t at = 0; at <= n && (brackets || open_known); line++) {
@@ -107,7 +107,7 @@ static void code_rules(const char *text, size_t n, const yc_language *lang, sink
         const char *nl = at < n ? memchr(ls, '\n', n - at) : NULL;
         size_t len = nl ? (size_t)(nl - ls) : n - at;
         size_t ll = len && ls[len - 1] == '\r' ? len - 1 : len;
-        bool was_normal = st.tag == YC_LS_NORMAL;
+        bool was_normal = st.tag == YB_LS_NORMAL;
         if (pp_on && was_normal && brackets) {
             int d = directive(ls, ll);
             if (d == 1) {
@@ -124,17 +124,17 @@ static void code_rules(const char *text, size_t n, const yc_language *lang, sink
                 npp--;
             }
         }
-        size_t nc = yc_syn_decode(ls, ll, chars, offs, YC_SYN_MAX_LINE_CHARS + 1);
-        if (nc > YC_SYN_MAX_LINE_CHARS) { brackets = open_known = false; break; }   /* past what the lexer reads */
+        size_t nc = yb_syn_decode(ls, ll, chars, offs, YB_SYN_MAX_LINE_CHARS + 1);
+        if (nc > YB_SYN_MAX_LINE_CHARS) { brackets = open_known = false; break; }   /* past what the lexer reads */
         size_t ntok = 0;
-        yc_line_state next = yc_syn_line(lang, chars, nc, st, toks, TOKS_MAX, &ntok);
+        yb_line_state next = yb_syn_line(lang, chars, nc, st, toks, TOKS_MAX, &ntok);
         if (ntok == TOKS_MAX) brackets = false;   /* a line of more tokens than kept: not known */
-        yc_qsort(toks, ntok, sizeof *toks, tok_cmp);   /* (the lexer's order is not always the line's) */
+        yb_qsort(toks, ntok, sizeof *toks, tok_cmp);   /* (the lexer's order is not always the line's) */
         size_t k = 0;
         for (size_t c = 0; c < nc && brackets; c++) {
             while (k < ntok && toks[k].end <= c) k++;
             bool masked = k < ntok && toks[k].start <= c &&
-                          (toks[k].kind == YC_TOK_STRING || toks[k].kind == YC_TOK_ESCAPE || toks[k].kind == YC_TOK_COMMENT);
+                          (toks[k].kind == YB_TOK_STRING || toks[k].kind == YB_TOK_ESCAPE || toks[k].kind == YB_TOK_COMMENT);
             if (masked) continue;
             uint32_t ch = chars[c];
             if (ch == '(' || ch == '[' || ch == '{') {
@@ -145,14 +145,14 @@ static void code_rules(const char *text, size_t n, const yc_language *lang, sink
                 if (!stack->n || stack->st[stack->n - 1].c != want) {
                     if (npp) { brackets = false; break; }   /* inside a preprocessor branch: not judged */
                     char a[2] = { (char)ch, 0 };
-                    add(s, line, offs[c], 1, YC_PROB_ERROR, YC_RULE_BRACKET, a, 1);
+                    add(s, line, offs[c], 1, YB_PROB_ERROR, YB_RULE_BRACKET, a, 1);
                     brackets = false;
                     break;
                 }
                 stack->n--;
             }
         }
-        if (was_normal && next.tag != YC_LS_NORMAL) open_line = line;
+        if (was_normal && next.tag != YB_LS_NORMAL) open_line = line;
         st = next;
         if (!nl) break;
         at += len + 1;
@@ -160,10 +160,10 @@ static void code_rules(const char *text, size_t n, const yc_language *lang, sink
     if (brackets && stack->n && !npp) {   /* opened, never closed: the innermost one */
         open_br *o = &stack->st[stack->n - 1];
         char a[2] = { o->c, 0 };
-        add(s, o->line, o->col, 1, YC_PROB_ERROR, YC_RULE_BRACKET, a, 1);
+        add(s, o->line, o->col, 1, YB_PROB_ERROR, YB_RULE_BRACKET, a, 1);
     }
-    if (open_known && st.tag != YC_LS_NORMAL && st.tag != YC_LS_EMBEDDED)
-        add(s, open_line, 0, 0, YC_PROB_ERROR, YC_RULE_UNCLOSED, NULL, 0);
+    if (open_known && st.tag != YB_LS_NORMAL && st.tag != YB_LS_EMBEDDED)
+        add(s, open_line, 0, 0, YB_PROB_ERROR, YB_RULE_UNCLOSED, NULL, 0);
     free(chars);
     free(offs);
     free(toks);
@@ -187,7 +187,7 @@ static void conflict_rule(const char *text, size_t n, sink *s) {
         size_t len = nl ? (size_t)(nl - ls) : n - at;
         if (marker(ls, len, '<')) { phase = 1; start = line; }
         else if (phase == 1 && marker(ls, len, '=') && (len == 7 || ls[7] == '\r')) phase = 2;
-        else if (phase == 2 && marker(ls, len, '>')) { add(s, start, 0, 7, YC_PROB_ERROR, YC_RULE_CONFLICT, NULL, 0); phase = 0; }
+        else if (phase == 2 && marker(ls, len, '>')) { add(s, start, 0, 7, YB_PROB_ERROR, YB_RULE_CONFLICT, NULL, 0); phase = 0; }
         if (!nl) break;
         at += len + 1;
     }
@@ -206,26 +206,26 @@ static void json_rule(const char *text, size_t n, const char *name, sink *s) {
     size_t ls = 0;
     for (size_t i = 0; i < pos; i++) if (text[i] == '\n') { line++; ls = i + 1; }
     const char *msg = err.msg ? err.msg : "";
-    add(s, line, (uint32_t)(pos - ls), 1, YC_PROB_ERROR, YC_RULE_JSON, msg, strlen(msg));
+    add(s, line, (uint32_t)(pos - ls), 1, YB_PROB_ERROR, YB_RULE_JSON, msg, strlen(msg));
 }
 
 /* TODO and FIXME in a comment: the word and what follows on its line (information) */
-static void todo_rule(const char *text, size_t n, const yc_language *lang, sink *s) {
-    uint32_t *chars = malloc(sizeof *chars * (YC_SYN_MAX_LINE_CHARS + 2)), *offs = malloc(sizeof *offs * (YC_SYN_MAX_LINE_CHARS + 3));
-    yc_token *toks = malloc(sizeof *toks * TOKS_MAX);
+static void todo_rule(const char *text, size_t n, const yb_language *lang, sink *s) {
+    uint32_t *chars = malloc(sizeof *chars * (YB_SYN_MAX_LINE_CHARS + 2)), *offs = malloc(sizeof *offs * (YB_SYN_MAX_LINE_CHARS + 3));
+    yb_token *toks = malloc(sizeof *toks * TOKS_MAX);
     if (!chars || !offs || !toks) abort();
-    yc_line_state st = { 0, 0, 0 };
+    yb_line_state st = { 0, 0, 0 };
     uint32_t line = 0;
     for (size_t at = 0; at < n; line++) {
         const char *ls = text + at;
         const char *nl = memchr(ls, '\n', n - at);
         size_t len = nl ? (size_t)(nl - ls) : n - at;
-        size_t nc = yc_syn_decode(ls, len, chars, offs, YC_SYN_MAX_LINE_CHARS + 1);
-        if (nc <= YC_SYN_MAX_LINE_CHARS) {
+        size_t nc = yb_syn_decode(ls, len, chars, offs, YB_SYN_MAX_LINE_CHARS + 1);
+        if (nc <= YB_SYN_MAX_LINE_CHARS) {
             size_t ntok = 0;
-            st = yc_syn_line(lang, chars, nc, st, toks, TOKS_MAX, &ntok);
+            st = yb_syn_line(lang, chars, nc, st, toks, TOKS_MAX, &ntok);
             for (size_t k = 0; k < ntok; k++) {
-                if (toks[k].kind != YC_TOK_COMMENT) continue;
+                if (toks[k].kind != YB_TOK_COMMENT) continue;
                 size_t b0 = offs[toks[k].start], b1 = offs[toks[k].end];
                 for (size_t b = b0; b + 4 <= b1; b++) {
                     size_t wl = !strncmp(ls + b, "TODO", 4) ? 4 : b + 5 <= b1 && !strncmp(ls + b, "FIXME", 5) ? 5 : 0;
@@ -235,7 +235,7 @@ static void todo_rule(const char *text, size_t n, const yc_language *lang, sink 
                     if (!word) continue;
                     size_t e = b1;
                     while (e > b && (ls[e - 1] == ' ' || ls[e - 1] == '\r' || ls[e - 1] == '/' || ls[e - 1] == '*')) e--;   /* a closing marker off */
-                    add(s, line, (uint32_t)b, (uint32_t)wl, YC_PROB_INFO, YC_RULE_TODO, ls + b, e - b);
+                    add(s, line, (uint32_t)b, (uint32_t)wl, YB_PROB_INFO, YB_RULE_TODO, ls + b, e - b);
                     break;
                 }
             }
@@ -248,27 +248,27 @@ static void todo_rule(const char *text, size_t n, const yc_language *lang, sink 
     free(toks);
 }
 
-unsigned char *yc_lint_classes(const char *text, size_t n, const yc_language *lang) {
+unsigned char *yb_lint_classes(const char *text, size_t n, const yb_language *lang) {
     unsigned char *cls = calloc(n + 1, 1);
-    uint32_t *chars = malloc(sizeof *chars * (YC_SYN_MAX_LINE_CHARS + 2)), *offs = malloc(sizeof *offs * (YC_SYN_MAX_LINE_CHARS + 3));
-    yc_token *toks = malloc(sizeof *toks * TOKS_MAX);
+    uint32_t *chars = malloc(sizeof *chars * (YB_SYN_MAX_LINE_CHARS + 2)), *offs = malloc(sizeof *offs * (YB_SYN_MAX_LINE_CHARS + 3));
+    yb_token *toks = malloc(sizeof *toks * TOKS_MAX);
     if (!cls || !chars || !offs || !toks) abort();
-    yc_line_state st = { 0, 0, 0 };
+    yb_line_state st = { 0, 0, 0 };
     for (size_t at = 0; at < n;) {
         const char *ls = text + at;
         const char *nl = memchr(ls, '\n', n - at);
         size_t len = nl ? (size_t)(nl - ls) : n - at;
-        size_t nc = yc_syn_decode(ls, len, chars, offs, YC_SYN_MAX_LINE_CHARS + 1);
-        if (nc > YC_SYN_MAX_LINE_CHARS) memset(cls + at, YC_LC_COMMENT, len);   /* past what the lexer reads: not judged */
+        size_t nc = yb_syn_decode(ls, len, chars, offs, YB_SYN_MAX_LINE_CHARS + 1);
+        if (nc > YB_SYN_MAX_LINE_CHARS) memset(cls + at, YB_LC_COMMENT, len);   /* past what the lexer reads: not judged */
         else {
             size_t ntok = 0;
-            st = yc_syn_line(lang, chars, nc, st, toks, TOKS_MAX, &ntok);
+            st = yb_syn_line(lang, chars, nc, st, toks, TOKS_MAX, &ntok);
             for (size_t k = 0; k < ntok; k++) {
-                int c = toks[k].kind == YC_TOK_COMMENT ? YC_LC_COMMENT : toks[k].kind == YC_TOK_STRING || toks[k].kind == YC_TOK_ESCAPE ? YC_LC_STRING : -1;
+                int c = toks[k].kind == YB_TOK_COMMENT ? YB_LC_COMMENT : toks[k].kind == YB_TOK_STRING || toks[k].kind == YB_TOK_ESCAPE ? YB_LC_STRING : -1;
                 if (c < 0 || toks[k].end > nc) continue;
                 size_t b0 = offs[toks[k].start], b1 = offs[toks[k].end];
                 if (b1 > len) b1 = len;
-                for (size_t b = b0; b < b1; b++) if (cls[at + b] != YC_LC_COMMENT) cls[at + b] = (unsigned char)c;
+                for (size_t b = b0; b < b1; b++) if (cls[at + b] != YB_LC_COMMENT) cls[at + b] = (unsigned char)c;
             }
         }
         if (!nl) break;
@@ -280,14 +280,14 @@ unsigned char *yc_lint_classes(const char *text, size_t n, const yc_language *la
     return cls;
 }
 
-static bool has_conflict(const sink *s) { for (int i = 0; i < s->n; i++) if (s->out[i].rule == YC_RULE_CONFLICT) return true; return false; }
+static bool has_conflict(const sink *s) { for (int i = 0; i < s->n; i++) if (s->out[i].rule == YB_RULE_CONFLICT) return true; return false; }
 
-int yc_lint(const char *text, size_t n, const yc_language *lang, const char *name, yc_problem *out, int cap) {
-    return yc_lint_ex(text, n, lang, name, out, cap, 0);
+int yb_lint(const char *text, size_t n, const yb_language *lang, const char *name, yb_problem *out, int cap) {
+    return yb_lint_ex(text, n, lang, name, out, cap, 0);
 }
 
-int yc_lint_ex(const char *text, size_t n, const yc_language *lang, const char *name, yc_problem *out, int cap, unsigned flags) {
-    if (!text || n > YC_LINT_MAX_BYTES || cap <= 0) return 0;
+int yb_lint_ex(const char *text, size_t n, const yb_language *lang, const char *name, yb_problem *out, int cap, unsigned flags) {
+    if (!text || n > YB_LINT_MAX_BYTES || cap <= 0) return 0;
     sink s = { out, cap, 0 };
     conflict_rule(text, n, &s);
     size_t nl = name ? strlen(name) : 0;   /* a .json file (not .ndjson, .jsonl: a document a line) */
@@ -295,11 +295,11 @@ int yc_lint_ex(const char *text, size_t n, const yc_language *lang, const char *
                 (!name || (nl >= 5 && !strcmp(name + nl - 5, ".json") && !(nl >= 7 && !strcmp(name + nl - 7, ".ndjson"))) ||
                  (nl >= 6 && !strcmp(name + nl - 6, ".jsonc")));
     if (json && n) json_rule(text, n, name, &s);
-    else if (yc_lint_reliable(lang) && !s.n) code_rules(text, n, lang, &s);   /* a merge left in: its brackets do not tell */
+    else if (yb_lint_reliable(lang) && !s.n) code_rules(text, n, lang, &s);   /* a merge left in: its brackets do not tell */
     if (lang && !has_conflict(&s)) {   /* (a merge left in: the file is two files at once) */
-        yc_lint_config_rules(text, n, lang, &s);
-        yc_lint_md_anchors(text, n, lang, &s);
-        yc_lint_code_rules(text, n, lang, flags, &s);
+        yb_lint_config_rules(text, n, lang, &s);
+        yb_lint_md_anchors(text, n, lang, &s);
+        yb_lint_code_rules(text, n, lang, flags, &s);
     }
     if (lang) todo_rule(text, n, lang, &s);
     return s.n;

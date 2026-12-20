@@ -29,7 +29,7 @@ extern char **environ;
 #define ENV_OUT_MAX (1u << 20)   /* A10: the login shell's output read at most (env is a few KB); past it the start's environment */
 #define ENV_EXIT_MS 5000          /* A10: its exit waited for this long after its output closed */
 
-/* the environment being made (yc_env_init's thread, or yc_env_load_cache before it starts): published whole when done */
+/* the environment being made (yb_env_init's thread, or yb_env_load_cache before it starts): published whole when done */
 static char **g_env;
 static int g_count;
 
@@ -56,9 +56,9 @@ static void env_set(const char *kv) {
     if (!eq || eq == kv) return;
     size_t nl = (size_t)(eq - kv);
     for (int i = 0; i < g_count; i++)
-        if (name_eq(g_env[i], kv, nl) && g_env[i][nl] == '=') { free(g_env[i]); g_env[i] = yc_strdup(kv); return; }
+        if (name_eq(g_env[i], kv, nl) && g_env[i][nl] == '=') { free(g_env[i]); g_env[i] = yb_strdup(kv); return; }
     g_env = realloc(g_env, sizeof(char *) * (size_t)(g_count + 2));
-    g_env[g_count++] = yc_strdup(kv);
+    g_env[g_count++] = yb_strdup(kv);
     g_env[g_count] = NULL;
 }
 
@@ -73,7 +73,7 @@ static bool capture_login_env(void) {
     const char *shell = getenv("SHELL");
     if (!shell || !*shell) shell = "/bin/zsh";
     int timeout = ENV_TIMEOUT_MS;
-    if (yc_app_env("ENV_TIMEOUT")) timeout = atoi(yc_app_env("ENV_TIMEOUT"));
+    if (yb_app_env("ENV_TIMEOUT")) timeout = atoi(yb_app_env("ENV_TIMEOUT"));
     int fds[2];
     if (pipe(fds) != 0) return false;
     posix_spawn_file_actions_t fa;
@@ -95,7 +95,7 @@ static bool capture_login_env(void) {
     posix_spawnattr_destroy(&at);
     close(fds[1]);
     if (rc != 0) { close(fds[0]); return false; }
-    yc_buf b = {0};
+    yb_buf b = {0};
     char chunk[8192];
     uint64_t deadline = uv_hrtime() / 1000000 + (uint64_t)timeout;
     bool timed_out = false;
@@ -110,7 +110,7 @@ static bool capture_login_env(void) {
         if (n < 0 && errno == EINTR) continue;
         if (n <= 0) break;   /* the shell is done */
         if (b.len + (size_t)n > ENV_OUT_MAX) { timed_out = true; break; }   /* A10: a profile printing without end: given up on */
-        yc_buf_append(&b, chunk, (size_t)n);
+        yb_buf_append(&b, chunk, (size_t)n);
     }
     close(fds[0]);
     if (timed_out) kill(-pid, SIGKILL);
@@ -124,8 +124,8 @@ static bool capture_login_env(void) {
         usleep(10000);
     }
     if (timed_out) {
-        fprintf(stderr, "%s: the login shell (%s) did not answer in %d ms; using the environment %s was started with\n", YC_APP.id, shell, timeout, YC_APP.id);
-        yc_buf_free(&b);
+        fprintf(stderr, "%s: the login shell (%s) did not answer in %d ms; using the environment %s was started with\n", YB_APP.id, shell, timeout, YB_APP.id);
+        yb_buf_free(&b);
         return false;
     }
     if (!b.p) return false;
@@ -137,14 +137,14 @@ static bool capture_login_env(void) {
     if (s)
         for (size_t i = (size_t)(s - b.p); i + strlen(end_m) <= b.len; i++)
             if (!memcmp(b.p + i, end_m, strlen(end_m))) { e = b.p + i; break; }
-    if (!s || !e) { yc_buf_free(&b); return false; }
+    if (!s || !e) { yb_buf_free(&b); return false; }
     int got = 0;
     for (char *p = s; p < e;) {
         size_t len = strnlen(p, (size_t)(e - p));
-        if (len) { char *kv = yc_strndup(p, len); env_set(kv); free(kv); got++; }
+        if (len) { char *kv = yb_strndup(p, len); env_set(kv); free(kv); got++; }
         p += len + 1;
     }
-    yc_buf_free(&b);
+    yb_buf_free(&b);
     return got > 0;
 }
 
@@ -152,23 +152,23 @@ static bool capture_login_env(void) {
 static void common_path(void) {
     const char *path = NULL;
     for (int i = 0; i < g_count; i++) if (name_eq(g_env[i], "PATH=", 5)) path = g_env[i] + 5;
-    yc_buf b = { 0 };
-    yc_buf_puts(&b, "PATH=");
-    yc_buf_puts(&b, path ? path : "/usr/bin:/bin:/usr/sbin:/sbin");
+    yb_buf b = { 0 };
+    yb_buf_puts(&b, "PATH=");
+    yb_buf_puts(&b, path ? path : "/usr/bin:/bin:/usr/sbin:/sbin");
     const char *dirs[] = { "/opt/homebrew/bin", "/usr/local/bin", "~/.local/bin", "~/.cargo/bin", "~/bin", "~/go/bin" };
     for (size_t i = 0; i < sizeof dirs / sizeof dirs[0]; i++) {
-        char *d = yc_path_expand(dirs[i]);
-        if (d && yc_fs_kind_of(d, true) == YC_FS_DIR) {
+        char *d = yb_path_expand(dirs[i]);
+        if (d && yb_fs_kind_of(d, true) == YB_FS_DIR) {
             size_t n = strlen(d);
             const char *at = path ? strstr(path, d) : NULL;
             bool there = at && (at[n] == ':' || at[n] == 0);
-            if (!there) { yc_buf_puts(&b, ":"); yc_buf_puts(&b, d); }
+            if (!there) { yb_buf_puts(&b, ":"); yb_buf_puts(&b, d); }
         }
         free(d);
     }
-    yc_buf_append(&b, "", 1);
+    yb_buf_append(&b, "", 1);
     env_set(b.p);
-    yc_buf_free(&b);
+    yb_buf_free(&b);
 }
 #endif
 
@@ -208,18 +208,18 @@ static void publish(void) {
     ready = true;
     uv_mutex_unlock(&ready_lock);
 }
-void yc_env_prepare(void) { if (!ready_inited) { uv_mutex_init(&ready_lock); ready_inited = true; } }
+void yb_env_prepare(void) { if (!ready_inited) { uv_mutex_init(&ready_lock); ready_inited = true; } }
 
-bool yc_env_ready(void) {
+bool yb_env_ready(void) {
     if (!ready_inited) return false;
-    uv_mutex_lock(&ready_lock);   /* also orders what yc_env_init wrote before it */
+    uv_mutex_lock(&ready_lock);   /* also orders what yb_env_init wrote before it */
     bool r = ready;
     uv_mutex_unlock(&ready_lock);
     return r;
 }
 
-void yc_env_init(void) {
-    yc_env_prepare();
+void yb_env_init(void) {
+    yb_env_prepare();
 #ifndef _WIN32
     for (char **e = environ; e && *e; e++) env_set(*e);
     /* started from a terminal (TERM set): what it inherited is the shell's environment already (Winc's rule) */
@@ -234,7 +234,7 @@ void yc_env_init(void) {
      * the whole block (EINVAL: every agent failed to start once one variable held Korean text). */
     wchar_t *we = GetEnvironmentStringsW();
     for (const wchar_t *p = we; p && *p; p += wcslen(p) + 1) {
-        char *kv = yc_utf8(p);
+        char *kv = yb_utf8(p);
         if (kv) env_set(kv);   /* ("=C:=C:\\…": a drive's folder, no name; env_set skips it) */
         free(kv);
     }
@@ -243,7 +243,7 @@ void yc_env_init(void) {
     publish();
 }
 
-bool yc_env_changed(void) {
+bool yb_env_changed(void) {
     if (!ready_inited) return false;
     uv_mutex_lock(&ready_lock);
     bool c = g_changed;
@@ -260,17 +260,17 @@ static const char *login_shell(void) {
 static void cache_take(void *u, const char *kv) { (void)u; env_set(kv); }
 #endif
 
-bool yc_env_load_cache(const char *path) {
+bool yb_env_load_cache(const char *path) {
 #ifdef _WIN32
     (void)path;
-    return false;   /* the user's environment is inherited there (yc_env_init): nothing to wait for */
+    return false;   /* the user's environment is inherited there (yb_env_init): nothing to wait for */
 #else
-    yc_env_prepare();
+    yb_env_prepare();
     if (!path || cur()) return false;
     size_t n = 0;
-    char *buf = yc_fs_read(path, YC_ENVFILE_MAX, &n);
+    char *buf = yb_fs_read(path, YB_ENVFILE_MAX, &n);
     if (!buf) return false;
-    int k = yc_envfile_read(buf, n, login_shell(), (long long)time(NULL), YC_ENVFILE_MAX_AGE, cache_take, NULL);
+    int k = yb_envfile_read(buf, n, login_shell(), (long long)time(NULL), YB_ENVFILE_MAX_AGE, cache_take, NULL);
     free(buf);
     if (k <= 0) {   /* (what cache_take set: none when it does not stand) */
         for (int i = 0; i < g_count; i++) free(g_env[i]);
@@ -284,25 +284,25 @@ bool yc_env_load_cache(const char *path) {
 #endif
 }
 
-bool yc_env_save_cache(const char *path) {
+bool yb_env_save_cache(const char *path) {
 #ifdef _WIN32
     (void)path;
     return false;
 #else
     env_snap *s = cur();
     if (!path || !s || !g_captured) return false;   /* the fallback's (the shell did not answer) is not kept */
-    yc_buf b = { 0 };
-    yc_envfile_write(&b, login_shell(), (long long)time(NULL), s->list);
+    yb_buf b = { 0 };
+    yb_envfile_write(&b, login_shell(), (long long)time(NULL), s->list);
     /* only its owner reads it: it holds what the shell exports, tokens too */
-    bool ok = b.len <= YC_ENVFILE_MAX && yc_fs_write_atomic(path, b.p ? b.p : "", b.len, YC_FS_FILE_PRIVATE, NULL);
-    yc_buf_free(&b);
+    bool ok = b.len <= YB_ENVFILE_MAX && yb_fs_write_atomic(path, b.p ? b.p : "", b.len, YB_FS_FILE_PRIVATE, NULL);
+    yb_buf_free(&b);
     return ok;
 #endif
 }
 
-char **yc_env_list(void) { env_snap *s = cur(); return s ? s->list : NULL; }
+char **yb_env_list(void) { env_snap *s = cur(); return s ? s->list : NULL; }
 
-const char *yc_env_get(const char *name) {
+const char *yb_env_get(const char *name) {
     env_snap *s = cur();
     size_t nl = strlen(name);
     for (int i = 0; s && i < s->count; i++)
@@ -322,19 +322,19 @@ static bool exe_file(const char *p) {   /* .exe, .com: what CreateProcessW runs 
 }
 #endif
 
-char *yc_env_which(const char *cmd) {
+char *yb_env_which(const char *cmd) {
     if (!cmd || !*cmd) return NULL;
 #ifdef _WIN32
-    if (batch_file(cmd)) return NULL;   /* (yc_env_command reads an npm one instead) */
+    if (batch_file(cmd)) return NULL;   /* (yb_env_command reads an npm one instead) */
 #endif
-    if (strchr(cmd, '/') || strchr(cmd, '\\')) return yc_fs_exists(cmd) ? yc_strdup(cmd) : NULL;
-    const char *first = yc_app_env("TEST_BIN");   /* tests: their stand-ins (tests/fake_git.sh) before the PATH's */
+    if (strchr(cmd, '/') || strchr(cmd, '\\')) return yb_fs_exists(cmd) ? yb_strdup(cmd) : NULL;
+    const char *first = yb_app_env("TEST_BIN");   /* tests: their stand-ins (tests/fake_git.sh) before the PATH's */
     if (first && *first) {
-        char *full = yc_printf("%s/%s", first, cmd);
-        if (yc_fs_exists(full)) return full;
+        char *full = yb_printf("%s/%s", first, cmd);
+        if (yb_fs_exists(full)) return full;
         free(full);
     }
-    const char *path = yc_env_get("PATH");
+    const char *path = yb_env_get("PATH");
     if (!path) return NULL;
 #ifdef _WIN32
     const char sep = ';';
@@ -356,12 +356,12 @@ char *yc_env_which(const char *cmd) {
         size_t n = q ? (size_t)(q - p) : strlen(p);
         if (n) {
             for (size_t k = 0; k < nexts; k++) {
-                char *full = yc_printf("%.*s/%s%s", (int)n, p, cmd, exts[k]);
+                char *full = yb_printf("%.*s/%s%s", (int)n, p, cmd, exts[k]);
 #ifndef _WIN32
                 struct stat st;
                 if (stat(full, &st) == 0 && S_ISREG(st.st_mode) && access(full, X_OK) == 0) return full;
 #else
-                if (yc_fs_exists(full)) return full;
+                if (yb_fs_exists(full)) return full;
 #endif
                 free(full);
             }
@@ -376,14 +376,14 @@ char *yc_env_which(const char *cmd) {
 static char *which_cmd_shim(const char *cmd) {   /* <cmd>.cmd on the PATH (or cmd itself, a path to one) */
     size_t cl = strlen(cmd);
     if (strchr(cmd, '/') || strchr(cmd, '\\'))
-        return cl > 4 && !_stricmp(cmd + cl - 4, ".cmd") && yc_fs_exists(cmd) ? yc_strdup(cmd) : NULL;
-    const char *path = yc_env_get("PATH");
+        return cl > 4 && !_stricmp(cmd + cl - 4, ".cmd") && yb_fs_exists(cmd) ? yb_strdup(cmd) : NULL;
+    const char *path = yb_env_get("PATH");
     for (const char *p = path; p && *p;) {
         const char *q = strchr(p, ';');
         size_t n = q ? (size_t)(q - p) : strlen(p);
         if (n) {
-            char *full = yc_printf("%.*s/%s.cmd", (int)n, p, cmd);
-            if (yc_fs_exists(full)) return full;
+            char *full = yb_printf("%.*s/%s.cmd", (int)n, p, cmd);
+            if (yb_fs_exists(full)) return full;
             free(full);
         }
         p += n;
@@ -393,31 +393,31 @@ static char *which_cmd_shim(const char *cmd) {   /* <cmd>.cmd on the PATH (or cm
 }
 #endif
 
-char **yc_env_command(const char *cmd) {
+char **yb_env_command(const char *cmd) {
     char **out = calloc(3, sizeof(char *));
     if (!out) abort();
-    if ((out[0] = yc_env_which(cmd))) return out;
+    if ((out[0] = yb_env_which(cmd))) return out;
 #ifdef _WIN32
     char *shim = cmd && *cmd ? which_cmd_shim(cmd) : NULL;
     if (shim) {
         FILE *f = fopen(shim, "rb");
-        char *text = f ? malloc(YC_SHIM_MAX + 1) : NULL;
-        size_t len = f && text ? fread(text, 1, YC_SHIM_MAX + 1, f) : 0;
+        char *text = f ? malloc(YB_SHIM_MAX + 1) : NULL;
+        size_t len = f && text ? fread(text, 1, YB_SHIM_MAX + 1, f) : 0;
         if (f) fclose(f);
         char target[1024];
         bool own = false;
-        int kind = text && len <= YC_SHIM_MAX ? yc_cmdshim_parse(text, len, target, sizeof target, &own) : YC_SHIM_NONE;
+        int kind = text && len <= YB_SHIM_MAX ? yb_cmdshim_parse(text, len, target, sizeof target, &own) : YB_SHIM_NONE;
         free(text);
         const char *slash = strrchr(shim, '/'), *bs = strrchr(shim, '\\');
         if (bs && (!slash || bs > slash)) slash = bs;
-        char *dir = slash ? yc_strndup(shim, (size_t)(slash - shim)) : yc_strdup(".");
-        char *script = kind ? yc_printf("%s/%s", dir, target) : NULL;
-        if (script && yc_fs_exists(script)) {
-            if (kind == YC_SHIM_EXE) { out[0] = script; script = NULL; }
+        char *dir = slash ? yb_strndup(shim, (size_t)(slash - shim)) : yb_strdup(".");
+        char *script = kind ? yb_printf("%s/%s", dir, target) : NULL;
+        if (script && yb_fs_exists(script)) {
+            if (kind == YB_SHIM_EXE) { out[0] = script; script = NULL; }
             else {
-                char *own_node = own ? yc_printf("%s/node.exe", dir) : NULL;
-                if (own_node && !yc_fs_exists(own_node)) { free(own_node); own_node = NULL; }
-                out[0] = own_node ? own_node : yc_env_which("node");
+                char *own_node = own ? yb_printf("%s/node.exe", dir) : NULL;
+                if (own_node && !yb_fs_exists(own_node)) { free(own_node); own_node = NULL; }
+                out[0] = own_node ? own_node : yb_env_which("node");
                 if (out[0]) { out[1] = script; script = NULL; }
             }
         }
@@ -432,7 +432,7 @@ char **yc_env_command(const char *cmd) {
 }
 
 static bool dropped(const char *kv, size_t nl, const char *const *drop);
-bool yc_env_dropped(const char *kv, const char *const *drop) { return dropped(kv, strcspn(kv, "="), drop); }
+bool yb_env_dropped(const char *kv, const char *const *drop) { return dropped(kv, strcspn(kv, "="), drop); }
 
 static bool dropped(const char *kv, size_t nl, const char *const *drop) {
     for (int j = 0; drop && drop[j]; j++) {
@@ -442,7 +442,7 @@ static bool dropped(const char *kv, size_t nl, const char *const *drop) {
     return false;
 }
 
-char **yc_env_edit(const char *const *drop, char **set) {
+char **yb_env_edit(const char *const *drop, char **set) {
     int ne = 0;
     while (set && set[ne]) ne++;
     env_snap *s = cur();
@@ -455,15 +455,15 @@ char **yc_env_edit(const char *const *drop, char **set) {
         size_t nl = strcspn(list[i], "=");
         bool replaced = dropped(list[i], nl, drop);
         for (int j = 0; j < ne && !replaced; j++) replaced = name_eq(set[j], list[i], nl) && set[j][nl] == '=';
-        if (!replaced) out[k++] = yc_strdup(list[i]);
+        if (!replaced) out[k++] = yb_strdup(list[i]);
     }
-    for (int j = 0; j < ne; j++) out[k++] = yc_strdup(set[j]);
+    for (int j = 0; j < ne; j++) out[k++] = yb_strdup(set[j]);
     return out;
 }
 
-char **yc_env_with(char **extra) { return yc_env_edit(NULL, extra); }
+char **yb_env_with(char **extra) { return yb_env_edit(NULL, extra); }
 
-void yc_env_free_list(char **env) {
+void yb_env_free_list(char **env) {
     if (!env) return;
     for (int i = 0; env[i]; i++) free(env[i]);
     free(env);

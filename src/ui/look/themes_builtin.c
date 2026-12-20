@@ -7,7 +7,7 @@
 #include <ykit/theme.h>
 #include <string.h>
 
-typedef char yc__tok_count_matches[YC_TOK_COUNT == KIT_TOKEN_COLORS ? 1 : -1];
+typedef char yc__tok_count_matches[YB_TOK_COUNT == KIT_TOKEN_COLORS ? 1 : -1];
 
 /* One theme as written below: 0xRRGGBB; in tok[] 0 means "the syntax color it shares". syntax[] is text, keyword,
  * builtin, string, number, comment, function, decorator, property (YC_SC_*); git[] modified, added, deleted,
@@ -19,7 +19,7 @@ typedef struct {
     uint32_t git[KIT_GIT_COUNT], syntax[KIT_SC_COUNT], tok[KIT_TOKEN_COLORS], ansi[16];
 } spec;
 
-#define TK(k, c) [YC_TOK_##k] = 0x##c
+#define TK(k, c) [YB_TOK_##k] = 0x##c
 
 static const spec SPECS[] = {
     /* ---- the IDEs' own ---- */

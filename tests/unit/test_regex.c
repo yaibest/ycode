@@ -4,9 +4,9 @@
 #include <string.h>
 
 static bool m(const char *p, bool lua, const char *s) {
-    yc_regex *re = yc_regex_new(p, lua);
-    bool r = re && yc_regex_search(re, s, strlen(s));
-    yc_regex_free(re);
+    yb_regex *re = yb_regex_new(p, lua);
+    bool r = re && yb_regex_search(re, s, strlen(s));
+    yb_regex_free(re);
     return r;
 }
 
@@ -24,7 +24,7 @@ void test_regex(void) {
     CHECK(m("^$", 0, "") && !m("^$", 0, "a") && m("x$", 0, "ax") && !m("x$", 0, "xa"));
     CHECK(!m("[^a-c]", 0, "abc") && m("[^a-c]", 0, "abcd") && m("\\.", 0, "a.b") && !m("\\.", 0, "ab") && m("(a(b|c))+d", 0, "abacd"));
     /* broken patterns do not compile */
-    CHECK(!yc_regex_new("(", false) && !yc_regex_new("a)", false) && !yc_regex_new("[ab", false));
+    CHECK(!yb_regex_new("(", false) && !yb_regex_new("a)", false) && !yb_regex_new("[ab", false));
     /* Lua patterns */
     CHECK(m("^%d+$", 1, "123") && !m("^%d+$", 1, "12a") && m("^--", 1, "anything") && m("^%u%l*$", 1, "Hello") && !m("^%u%l*$", 1, "hello"));
     /* no backtracking: what takes exponential time elsewhere is linear here */

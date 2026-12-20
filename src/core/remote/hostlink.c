@@ -40,9 +40,9 @@ static struct {
 typedef struct { char *json; } file_job;
 static void file_work(void *u) {
     file_job *j = u;
-    char *dir = yc_printf("%s/remote", CORE.data_dir), *path = yc_printf("%s/link.json", dir);
-    yc_fs_mkdirs(dir, YC_FS_PRIVATE, NULL);
-    yc_fs_write_atomic(path, j->json, strlen(j->json), YC_FS_FILE_PRIVATE, NULL);
+    char *dir = yb_printf("%s/remote", CORE.data_dir), *path = yb_printf("%s/link.json", dir);
+    yb_fs_mkdirs(dir, YB_FS_PRIVATE, NULL);
+    yb_fs_write_atomic(path, j->json, strlen(j->json), YB_FS_FILE_PRIVATE, NULL);
     free(dir); free(path);
 }
 static void file_after(void *u, bool ran) { (void)ran; file_job *j = u; free(j->json); free(j); }
@@ -63,17 +63,17 @@ static void state(const char *st, const char *url, const char *login, const char
     j->json = yyjson_mut_write(d, 0, NULL);
     yyjson_mut_doc_free(d);
     if (!j->json) abort();
-    yc_task_opts t = { .lane = YC_LANE_IO, .prio = YC_PRIO_VISIBLE, .flags = YC_TASK_KEEP, .serial = "hostlink" };
-    yc_sched(&t, file_work, file_after, j);
+    yb_task_opts t = { .lane = YC_LANE_IO, .prio = YC_PRIO_VISIBLE, .flags = YB_TASK_KEEP, .serial = "hostlink" };
+    yb_sched(&t, file_work, file_after, j);
 }
 
 /* to the window that asked: i1 2 the page to open (s1) and the code (s3); i1 3 over (s1 the login, or s2 why) */
 static void to_window(int what, const char *s1, const char *s2) {
     yc_msg *m = yc_msg_new(EV_REMOTE_KEY);
     m->i1 = what;
-    if (s1) m->s1 = yc_strdup(s1);
-    if (s2) m->s2 = yc_strdup(s2);
-    if (what == 2 && L.code[0]) m->s3 = yc_strdup(L.code);
+    if (s1) m->s1 = yb_strdup(s1);
+    if (s2) m->s2 = yb_strdup(s2);
+    if (what == 2 && L.code[0]) m->s3 = yb_strdup(L.code);
     if (L.client) m->to = yc_client_bit(L.client);
     yc_emit(m);
 }
@@ -114,9 +114,9 @@ static void post(const char *path, const char *body, void (*done)(void *, uint64
 static void on_poll(void *u, uint64_t id, const yc_net_result *r);
 static void poll_now(uv_timer_t *t) {
     (void)t;
-    if (yc_now() > L.until) { over("expired", NULL, "core-link-expired", 2); return; }
+    if (yb_now() > L.until) { over("expired", NULL, "core-link-expired", 2); return; }
     char body[160];
-    yc_snprintf(body, sizeof body, "{\"device_code\":\"%s\"}", L.dev);
+    yb_snprintf(body, sizeof body, "{\"device_code\":\"%s\"}", L.dev);
     post("/api/link/poll", body, on_poll);
 }
 static void again(void) { uv_timer_start(&L.timer, poll_now, (uint64_t)L.interval_s * 1000, 0); }
@@ -124,7 +124,7 @@ static void again(void) { uv_timer_start(&L.timer, poll_now, (uint64_t)L.interva
 static void on_poll(void *u, uint64_t id, const yc_net_result *r) {
     if ((uint64_t)(uintptr_t)u != L.gen || id != L.req) return;
     L.req = 0;
-    yyjson_doc *d = r->err == YC_NET_OK && r->status == 200 && r->body ? yyjson_read(r->body, r->nbody, 0) : NULL;
+    yyjson_doc *d = r->err == YB_NET_OK && r->status == 200 && r->body ? yyjson_read(r->body, r->nbody, 0) : NULL;
     yyjson_val *o = yyjson_doc_get_root(d);
     const char *st = yyjson_get_str(yyjson_obj_get(o, "status"));
     if (!st) {   /* the network, the platform restarting: again, a few times */
@@ -142,10 +142,10 @@ static void on_poll(void *u, uint64_t id, const yc_net_result *r) {
             claim_job *j = calloc(1, sizeof *j);
             if (!j) abort();
             memcpy(j->claim, norm, sizeof norm);
-            yc_snprintf(j->login, sizeof j->login, "%s", login ? login : "");
+            yb_snprintf(j->login, sizeof j->login, "%s", login ? login : "");
             j->gen = L.gen;
-            yc_task_opts t = { .lane = YC_LANE_IO, .prio = YC_PRIO_VISIBLE, .flags = YC_TASK_KEEP, .serial = "hostcfg" };
-            yc_sched(&t, claim_work, claim_after, j);
+            yb_task_opts t = { .lane = YC_LANE_IO, .prio = YC_PRIO_VISIBLE, .flags = YB_TASK_KEEP, .serial = "hostcfg" };
+            yb_sched(&t, claim_work, claim_after, j);
         }
     } else if (!strcmp(st, "denied")) over("denied", NULL, "core-link-denied", 2);
     else over("expired", NULL, "core-link-expired", 2);
@@ -155,7 +155,7 @@ static void on_poll(void *u, uint64_t id, const yc_net_result *r) {
 static void on_start(void *u, uint64_t id, const yc_net_result *r) {
     if ((uint64_t)(uintptr_t)u != L.gen || id != L.req) return;
     L.req = 0;
-    yyjson_doc *d = r->err == YC_NET_OK && r->status == 200 && r->body ? yyjson_read(r->body, r->nbody, 0) : NULL;
+    yyjson_doc *d = r->err == YB_NET_OK && r->status == 200 && r->body ? yyjson_read(r->body, r->nbody, 0) : NULL;
     yyjson_val *o = yyjson_doc_get_root(d);
     const char *dev = yyjson_get_str(yyjson_obj_get(o, "device_code")), *code = yyjson_get_str(yyjson_obj_get(o, "user_code"));
     const char *url = yyjson_get_str(yyjson_obj_get(o, "url"));
@@ -165,12 +165,12 @@ static void on_start(void *u, uint64_t id, const yc_net_result *r) {
     if (!dev || strlen(dev) >= sizeof L.dev || strpbrk(dev, "\"\\") || !code || strlen(code) >= sizeof L.code || !same || strpbrk(url, "\"\\ ")) {
         const char *why = r->status == 429 ? "core-link-rate" : "core-link-failed";
         over("failed", NULL, why, 2);
-        if (r->err != YC_NET_OK || r->status != 200) fprintf(stderr, "ycode core: link start: status %d err %d\n", r->status, r->err);
+        if (r->err != YB_NET_OK || r->status != 200) fprintf(stderr, "ycode core: link start: status %d err %d\n", r->status, r->err);
     } else {
-        yc_snprintf(L.dev, sizeof L.dev, "%s", dev);
-        yc_snprintf(L.code, sizeof L.code, "%s", code);
+        yb_snprintf(L.dev, sizeof L.dev, "%s", dev);
+        yb_snprintf(L.code, sizeof L.code, "%s", code);
         L.interval_s = interval >= 1 && interval <= 30 ? interval : 3;
-        L.until = yc_now() + (life > 0 && life < LINK_LIFE_S ? life : LINK_LIFE_S);
+        L.until = yb_now() + (life > 0 && life < LINK_LIFE_S ? life : LINK_LIFE_S);
         L.fails = 0;
         state("waiting", url, NULL, NULL);
         to_window(2, url, NULL);
@@ -180,8 +180,8 @@ static void on_start(void *u, uint64_t id, const yc_net_result *r) {
 }
 
 static void post(const char *path, const char *body, void (*done)(void *, uint64_t, const yc_net_result *)) {
-    char *url = yc_printf("%s%s", L.base, path);
-    yc_http_header h[] = { { "Content-Type", "application/json", false } };
+    char *url = yb_printf("%s%s", L.base, path);
+    yb_http_header h[] = { { "Content-Type", "application/json", false } };
     yc_net_req q = { .method = "POST", .url = url, .headers = h, .nheaders = 1, .body = body, .nbody = strlen(body),
                      .total_ms = 30000, .idle_ms = 20000, .max_body = LINK_BODY_MAX, .collect = true, .no_redirect = true };
     yc_net_cb cb = { .on_done = done };
@@ -193,9 +193,9 @@ static void post(const char *path, const char *body, void (*done)(void *, uint64
 typedef struct { char base[300], host[128]; uint64_t gen; } read_job;
 static void read_work(void *u) {
     read_job *j = u;
-    char *path = yc_printf("%s/remote/platform.json", CORE.data_dir);
+    char *path = yb_printf("%s/remote/platform.json", CORE.data_dir);
     size_t n = 0;
-    char *text = yc_fs_read(path, YC_PLATFORM_MAX, &n);
+    char *text = yb_fs_read(path, YC_PLATFORM_MAX, &n);
     free(path);
     yc_platform p;
     const char *why = NULL;
@@ -212,9 +212,9 @@ static void read_after(void *u, bool ran) {
     if (j->gen == L.gen) {
         if (!ran || !j->base[0]) over("failed", NULL, "core-link-no-platform", 2);
         else {
-            yc_snprintf(L.base, sizeof L.base, "%s", j->base);
+            yb_snprintf(L.base, sizeof L.base, "%s", j->base);
             for (char *c = j->host; *c; c++) if (*c == '"' || *c == '\\' || (unsigned char)*c < 0x20) *c = '_';
-            char *body = yc_printf("{\"name\":\"%s\",\"host\":\"%s\"}", j->host, j->host);
+            char *body = yb_printf("{\"name\":\"%s\",\"host\":\"%s\"}", j->host, j->host);
             post("/api/link/start", body, on_start);
             free(body);
         }
@@ -236,6 +236,6 @@ void yc_remote_host_link(void) {
     read_job *j = calloc(1, sizeof *j);
     if (!j) abort();
     j->gen = L.gen;
-    yc_task_opts t = { .lane = YC_LANE_IO, .prio = YC_PRIO_VISIBLE, .flags = YC_TASK_KEEP, .serial = "hostlink" };
-    yc_sched(&t, read_work, read_after, j);
+    yb_task_opts t = { .lane = YC_LANE_IO, .prio = YC_PRIO_VISIBLE, .flags = YB_TASK_KEEP, .serial = "hostlink" };
+    yb_sched(&t, read_work, read_after, j);
 }

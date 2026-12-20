@@ -28,14 +28,14 @@ static struct {
 } SK = { .agent = -1 };
 
 static void home_short(const char *path, char *out, size_t cap) {
-    const char *home = yc_home_dir();
+    const char *home = yb_home_dir();
     size_t hn = home ? strlen(home) : 0;
     char full[1200];
-    if (hn && !strncmp(path, home, hn) && path[hn] == '/') yc_snprintf(full, sizeof full, "~%s", path + hn);
-    else yc_snprintf(full, sizeof full, "%s", path);
+    if (hn && !strncmp(path, home, hn) && path[hn] == '/') yb_snprintf(full, sizeof full, "~%s", path + hn);
+    else yb_snprintf(full, sizeof full, "%s", path);
     size_t n = strlen(full);
-    if (n <= 60) yc_snprintf(out, cap, "%s", full);
-    else yc_snprintf(out, cap, "%.*s\xe2\x80\xa6%s", (int)yc_utf8_cut(full, n, 24), full, full + yc_utf8_ceil(full, n, n - 32));
+    if (n <= 60) yb_snprintf(out, cap, "%s", full);
+    else yb_snprintf(out, cap, "%.*s\xe2\x80\xa6%s", (int)yb_utf8_cut(full, n, 24), full, full + yb_utf8_ceil(full, n, n - 32));
 }
 
 static void decode(const ui_res *r) {
@@ -51,16 +51,16 @@ static void decode(const ui_res *r) {
         if (SK.n == SKILLS_SHOWN) break;
         skill_row *x = &SK.rows[SK.n++];
         const char *s;
-        yc_snprintf(x->name, sizeof x->name, "%s", (s = yyjson_get_str(yyjson_obj_get(o, "name"))) ? s : "");
-        yc_snprintf(x->desc, sizeof x->desc, "%s", (s = yyjson_get_str(yyjson_obj_get(o, "description"))) ? s : "");
+        yb_snprintf(x->name, sizeof x->name, "%s", (s = yyjson_get_str(yyjson_obj_get(o, "name"))) ? s : "");
+        yb_snprintf(x->desc, sizeof x->desc, "%s", (s = yyjson_get_str(yyjson_obj_get(o, "description"))) ? s : "");
         home_short((s = yyjson_get_str(yyjson_obj_get(o, "path"))) ? s : "", x->path, sizeof x->path);
-        yc_snprintf(x->full, sizeof x->full, "%s", s ? s : "");
+        yb_snprintf(x->full, sizeof x->full, "%s", s ? s : "");
         x->ours = yyjson_is_true(yyjson_obj_get(o, "ours"));
-        yc_snprintf(x->agents, sizeof x->agents, "%s", (s = yyjson_get_str(yyjson_obj_get(o, "agents"))) ? s : "");
+        yb_snprintf(x->agents, sizeof x->agents, "%s", (s = yyjson_get_str(yyjson_obj_get(o, "agents"))) ? s : "");
         x->link = yyjson_is_true(yyjson_obj_get(o, "link"));
         x->off = yyjson_is_true(yyjson_obj_get(o, "off"));   /* J32 */
-        yc_snprintf(x->reported, sizeof x->reported, "%s", (s = yyjson_get_str(yyjson_obj_get(o, "reported"))) ? s : "");   /* J30: who said it has it */
-        yc_snprintf(x->source, sizeof x->source, "%s", (s = yyjson_get_str(yyjson_obj_get(o, "source"))) ? s : "");
+        yb_snprintf(x->reported, sizeof x->reported, "%s", (s = yyjson_get_str(yyjson_obj_get(o, "reported"))) ? s : "");   /* J30: who said it has it */
+        yb_snprintf(x->source, sizeof x->source, "%s", (s = yyjson_get_str(yyjson_obj_get(o, "source"))) ? s : "");
         x->scanned = (s = yyjson_get_str(yyjson_obj_get(o, "dirs"))) && *s;   /* found in a folder (not only an agent's report) */
     }
     SK.more = (int)yyjson_get_int(yyjson_obj_get(root, "more"));
@@ -81,9 +81,9 @@ static bool has_agent(const char *list, const char *id) {
 
 static void filter(void) {   /* the rows the search and the filter keep, again only when they change */
     char key[160];
-    yc_snprintf(key, sizeof key, "%llu\t%s\t%d", (unsigned long long)SK.ver, SK.query, SK.agent);
+    yb_snprintf(key, sizeof key, "%llu\t%s\t%d", (unsigned long long)SK.ver, SK.query, SK.agent);
     if (!strcmp(key, SK.shown_key)) return;
-    yc_snprintf(SK.shown_key, sizeof SK.shown_key, "%s", key);
+    yb_snprintf(SK.shown_key, sizeof SK.shown_key, "%s", key);
     SK.nshown = 0;
     const char *aid = SK.agent >= 0 && SK.agent < M.nagents ? M.agents[SK.agent].id : NULL;
     for (int i = 0; i < SK.n; i++) {
@@ -103,20 +103,20 @@ static void skill_line(cui_ctx *ui, const skill_row *x) {
             char sub[640], rep[200] = "";
             if (x->reported[0]) {   /* J30: the agents that said they have it (one only an agent knows: no folder here) */
                 char names[120] = "", copy[160];
-                yc_snprintf(copy, sizeof copy, "%s", x->reported);
+                yb_snprintf(copy, sizeof copy, "%s", x->reported);
                 for (char *tok = strtok(copy, ","); tok; tok = strtok(NULL, ",")) {
                     const ui_agent *a = model_agent(tok);
                     size_t k = strlen(names);
-                    yc_snprintf(names + k, sizeof names - k, "%s%s", k ? ", " : "", a && a->name ? a->name : tok);
+                    yb_snprintf(names + k, sizeof names - k, "%s%s", k ? ", " : "", a && a->name ? a->name : tok);
                 }
                 if (x->source[0]) TRF(rep, sizeof rep, skills_reported_from, TS("who", names), TS("source", x->source));
                 else TRF(rep, sizeof rep, skills_reported_by, TS("who", names));
             }
-            yc_snprintf(sub, sizeof sub, "%s%s%s%s%s", x->desc, x->desc[0] && (x->path[0] || rep[0]) ? " \xc2\xb7 " : "", x->path, x->path[0] && rep[0] ? " \xc2\xb7 " : "", rep);
+            yb_snprintf(sub, sizeof sub, "%s%s%s%s%s", x->desc, x->desc[0] && (x->path[0] || rep[0]) ? " \xc2\xb7 " : "", x->path, x->path[0] && rep[0] ? " \xc2\xb7 " : "", rep);
             kit_text(ui, sub, .small = true, .tone = KIT_TONE_DIM, .nowrap = true, .fill = true);
         }
         char copy[160];   /* who sees it: their marks */
-        yc_snprintf(copy, sizeof copy, "%s", x->agents);
+        yb_snprintf(copy, sizeof copy, "%s", x->agents);
         int k = 0;
         for (char *tok = strtok(copy, ","); tok && k < 6; tok = strtok(NULL, ","), k++) {   /* (marks only: the text keeps its room) */
             cui_push_id_int(ui, k);
@@ -128,13 +128,13 @@ static void skill_line(cui_ctx *ui, const skill_row *x) {
         if (x->ours && kit_link(ui, "update", TR(skills_update))) {   /* git pull, its diff shown first (a folder copied in: refused, said) */
             yc_msg *m = yc_msg_new(CMD_SKILL);
             m->i1 = YC_SKILL_UPDATE;
-            m->s1 = yc_strdup(x->name);
+            m->s1 = yb_strdup(x->name);
             yc_core_send(m);
         }
         if (x->ours && kit_link(ui, "remove", TR(skills_remove))) {   /* only ycode's own (and its links) */
             yc_msg *m = yc_msg_new(CMD_SKILL);
             m->i1 = YC_SKILL_REMOVE;
-            m->s1 = yc_strdup(x->name);
+            m->s1 = yb_strdup(x->name);
             yc_core_send(m);
         }
         if (kit_switch(ui, "on", !x->off)) ui_skill_test_enable(x->name, x->off);   /* J32: for every session from now on */
@@ -158,11 +158,11 @@ void ui_skill_staged(const yc_msg *m) {
     free(AD.md); free(AD.files);
     AD.staged = true;
     AD.update = m->i2 == 1;
-    yc_snprintf(AD.tmp, sizeof AD.tmp, "%s", m->s1 ? m->s1 : "");
-    yc_snprintf(AD.name, sizeof AD.name, "%s", m->s2 ? m->s2 : "");
-    yc_snprintf(AD.where, sizeof AD.where, "%s", m->s4 ? m->s4 : "");
-    AD.md = yc_strdup(m->s3 ? m->s3 : "");
-    AD.files = m->blob ? yc_strndup(m->blob, m->nblob) : yc_strdup("");
+    yb_snprintf(AD.tmp, sizeof AD.tmp, "%s", m->s1 ? m->s1 : "");
+    yb_snprintf(AD.name, sizeof AD.name, "%s", m->s2 ? m->s2 : "");
+    yb_snprintf(AD.where, sizeof AD.where, "%s", m->s4 ? m->s4 : "");
+    AD.md = yb_strdup(m->s3 ? m->s3 : "");
+    AD.files = m->blob ? yb_strndup(m->blob, m->nblob) : yb_strdup("");
     AD.replace_links = false;
 }
 
@@ -170,7 +170,7 @@ static void confirm(bool install) {
     if (AD.update && !install) { AD.staged = false; return; }   /* (an update not wanted: nothing to take back) */
     yc_msg *m = yc_msg_new(CMD_SKILL);
     m->i1 = AD.update ? YC_SKILL_UPDATE_APPLY : install ? YC_SKILL_INSTALL : YC_SKILL_DISCARD;
-    m->s1 = yc_strdup(AD.tmp);
+    m->s1 = yb_strdup(AD.tmp);
     m->i2 = install && AD.replace_links;   /* J31: the links elsewhere replaced, as ticked */
     yc_core_send(m);
     AD.staged = false;
@@ -227,7 +227,7 @@ void ui_skill_dialogs(cui_ctx *ui) {
             if (n > 6 && !strncmp(p, "#link\t", 6)) { k--; links++; p = e ? e + 1 : p + n; continue; }   /* (below) */
             if (n > 2 && p[n - 1] == '1') {   /* a script: marked */
                 char nm[340];
-                yc_snprintf(nm, sizeof nm, "%s  %.*s", TR(skills_script), (int)(n - 2 < 300 ? n - 2 : 300), p);
+                yb_snprintf(nm, sizeof nm, "%s  %.*s", TR(skills_script), (int)(n - 2 < 300 ? n - 2 : 300), p);
                 cui_push_id_int(ui, k);
                 kit_text(ui, nm, .small = true, .mono = true, .tone = KIT_TONE_WARNING);
                 cui_pop_id(ui);
@@ -242,7 +242,7 @@ void ui_skill_dialogs(cui_ctx *ui) {
             size_t n = e ? (size_t)(e - p) : strlen(p);
             if (n > 6 && !strncmp(p, "#link\t", 6)) {
                 char line[1200], at[600] = "", to[600] = "";
-                yc_snprintf(line, sizeof line, "%.*s", (int)(n - 6 < sizeof line - 1 ? n - 6 : sizeof line - 1), p + 6);
+                yb_snprintf(line, sizeof line, "%.*s", (int)(n - 6 < sizeof line - 1 ? n - 6 : sizeof line - 1), p + 6);
                 char *tab = strchr(line, '\t');
                 if (tab) { *tab = 0; home_short(line, at, sizeof at); home_short(tab + 1, to, sizeof to); }
                 char txt[1400];
@@ -265,27 +265,27 @@ void ui_skill_test_add(const char *source, bool project) { ui_skill_test_add_for
 void ui_skill_test_enable(const char *name, bool on) {
     yc_msg *m = yc_msg_new(CMD_SKILL);
     m->i1 = YC_SKILL_ENABLE;
-    m->s1 = yc_strdup(name);
+    m->s1 = yb_strdup(name);
     m->i2 = on;
     yc_core_send(m);
 }
 bool ui_skill_test_row(const char *name, char *reported, size_t cap, bool *folder) {   /* self test: a row of the table, who reported it */
     for (int i = 0; i < SK.n; i++)
-        if (!strcmp(SK.rows[i].name, name)) { yc_snprintf(reported, cap, "%s", SK.rows[i].reported); *folder = SK.rows[i].full[0] != 0; return true; }
+        if (!strcmp(SK.rows[i].name, name)) { yb_snprintf(reported, cap, "%s", SK.rows[i].reported); *folder = SK.rows[i].full[0] != 0; return true; }
     return false;
 }
 bool ui_skill_test_off(const char *name) { for (int i = 0; i < SK.n; i++) if (!strcmp(SK.rows[i].name, name)) return SK.rows[i].off; return false; }
 void ui_skill_test_add_for(const char *source, bool project, const char *role) {
     yc_msg *m = yc_msg_new(CMD_SKILL);
     m->i1 = YC_SKILL_STAGE;
-    m->s1 = yc_strdup(source);
-    m->s2 = role ? yc_strdup(role) : NULL;
+    m->s1 = yb_strdup(source);
+    m->s2 = role ? yb_strdup(role) : NULL;
     m->i2 = project;
     m->ver = (uint64_t)model_current_root();
     yc_core_send(m);
 }
 const char *ui_skill_test_update_diff(void) { return AD.staged && AD.update ? AD.md : NULL; }   /* self test: an update offered, its diff */
-bool ui_skill_test_staged(char *name, size_t cap) { if (AD.staged) yc_snprintf(name, cap, "%s", AD.name); return AD.staged; }
+bool ui_skill_test_staged(char *name, size_t cap) { if (AD.staged) yb_snprintf(name, cap, "%s", AD.name); return AD.staged; }
 void ui_skill_test_confirm(bool install) { if (AD.staged) confirm(install); }
 int ui_skill_test_links_asked(void) {   /* self test: the staged one's "#link" lines (links elsewhere asked about) */
     int n = 0;

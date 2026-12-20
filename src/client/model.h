@@ -36,7 +36,7 @@ typedef struct {
     uint64_t ver;
     uint32_t text_len, lines, out_full;
     bool loaded;              /* its content is here (text ... detail) */
-    yc_buf text;
+    yb_buf text;
     char *title, *input, *output, *detail;
 } cm_item;
 

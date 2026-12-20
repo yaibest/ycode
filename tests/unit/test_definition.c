@@ -8,10 +8,10 @@
 
 /* the column of name's definition in line, -1 none */
 static int finds(const char *name, const char *line) {
-    yc_def_finder *f = yc_def_finder_new(name, false, false);
-    yc_definition d;
-    int col = f && yc_def_in_line(f, line, strlen(line), &d) ? d.col : -1;
-    yc_def_finder_free(f);
+    yb_def_finder *f = yb_def_finder_new(name, false, false);
+    yb_definition d;
+    int col = f && yb_def_in_line(f, line, strlen(line), &d) ? d.col : -1;
+    yb_def_finder_free(f);
     return col;
 }
 
@@ -32,19 +32,19 @@ void test_definition(void) {
 
     /* the whole text, line by line; local: indented assignments too */
     const char *py = "x = run()\r\ndef run():\r\n    run = 2\r\nrun = 1\r\n";
-    yc_def_finder *f = yc_def_finder_new("run", false, false), *l = yc_def_finder_new("run", true, false);
-    yc_definition *d;
-    int n = yc_def_in_text(f, py, strlen(py), yc_syn_detect("a.py"), &d);
+    yb_def_finder *f = yb_def_finder_new("run", false, false), *l = yb_def_finder_new("run", true, false);
+    yb_definition *d;
+    int n = yb_def_in_text(f, py, strlen(py), yb_syn_detect("a.py"), &d);
     CHECK(n == 2 && d[0].line == 1 && d[0].col == 4 && d[1].line == 3 && d[1].col == 0);
     free(d);
-    n = yc_def_in_text(l, py, strlen(py), yc_syn_detect("a.py"), &d);
+    n = yb_def_in_text(l, py, strlen(py), yb_syn_detect("a.py"), &d);
     CHECK(n == 3 && d[1].line == 2 && d[1].col == 4);
     free(d);
-    yc_definition one;
-    CHECK(!yc_def_in_line(l, "    run == 2", 12, &one));
-    yc_def_finder_free(f);
-    yc_def_finder_free(l);
-    CHECK(yc_def_finder_new("a b", false, false) == NULL && yc_def_finder_new("", false, false) == NULL);
+    yb_definition one;
+    CHECK(!yb_def_in_line(l, "    run == 2", 12, &one));
+    yb_def_finder_free(f);
+    yb_def_finder_free(l);
+    CHECK(yb_def_finder_new("a b", false, false) == NULL && yb_def_finder_new("", false, false) == NULL);
 
     static const struct { const char *name, *line; int col; } more[] = {
         { "bar", "int Foo::bar(int x) {", 9 }, { "compute", "    int compute(int x) {", 8 },

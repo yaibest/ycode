@@ -91,7 +91,7 @@ static void keep(char *dst, size_t cap, const char *s) {   /* into the state, cu
     dst[0] = 0;
     if (!s) return;
     size_t n = strlen(s);
-    if (n >= cap) n = yc_utf8_cut(s, n, cap - 1);
+    if (n >= cap) n = yb_utf8_cut(s, n, cap - 1);
     memcpy(dst, s, n);
     dst[n] = 0;
 }
@@ -173,7 +173,7 @@ static void line_claude(yc_uparse *p, yyjson_val *root, yc_urec_fn fn, void *u) 
         const char *t = str_of(it, "type");
         if (!t || strcmp(t, "advisor_message") || i >= 64) continue;
         char tag[24];
-        yc_snprintf(tag, sizeof tag, "adv%zu", i);
+        yb_snprintf(tag, sizeof tag, "adv%zu", i);
         emit_claude(p, root, msg, it, str_of(it, "model") ? str_of(it, "model") : model, key ? hash_str(key, tag) : 0, 0, fn, u);
     }
 }
@@ -250,7 +250,7 @@ static void line_codex(yc_uparse *p, yyjson_val *root, yc_urec_fn fn, void *u) {
     uint64_t key = 0;
     if (have_total) {
         char buf[160];
-        yc_snprintf(buf, sizeof buf, "%lld %lld %lld %lld", (long long)total[0], (long long)total[1], (long long)total[2], (long long)total[3]);
+        yb_snprintf(buf, sizeof buf, "%lld %lld %lld %lld", (long long)total[0], (long long)total[1], (long long)total[2], (long long)total[3]);
         key = hash_str(hash_str(hash_str(0, "x"), p->session), buf);
         memcpy(p->total, total, sizeof total);
         p->have_total = true;
@@ -306,7 +306,7 @@ static void line_omp(yc_uparse *p, yyjson_val *root, yc_urec_fn fn, void *u) {
     r.ts = timestamp_of(yyjson_obj_get(root, "timestamp"));
     if (r.ts < 0) { p->refused++; return; }
     char buf[96];
-    yc_snprintf(buf, sizeof buf, "%lld %lld %lld", (long long)r.in, (long long)r.out, (long long)r.cache_read);
+    yb_snprintf(buf, sizeof buf, "%lld %lld %lld", (long long)r.in, (long long)r.out, (long long)r.cache_read);
     const char *id = str_of(root, "id");
     r.key = id ? hash_str(hash_str(hash_str(hash_str(0, "o"), id), str_of(root, "timestamp")), buf) : 0;   /* a fork's copy: the same */
     r.model = str_of(at, "model");
@@ -325,10 +325,10 @@ typedef struct { uint64_t in, out, cw, cr, think, visible; const unsigned char *
 
 static agy_usage agy_usage_of(const unsigned char *d, size_t n) {
     agy_usage u = { 0 };
-    yc_pb_reader r = yc_pb_of(d, n);
-    yc_pb_field f;
-    while (yc_pb_next(&r, &f)) {
-        if (f.wire == YC_PB_VARINT) {
+    yb_pb_reader r = yb_pb_of(d, n);
+    yb_pb_field f;
+    while (yb_pb_next(&r, &f)) {
+        if (f.wire == YB_PB_VARINT) {
             uint64_t v = f.value > (uint64_t)YC_UPARSE_TOKENS_MAX ? 0 : f.value;
             switch (f.number) {
             case 2: u.in = v; break;
@@ -339,7 +339,7 @@ static agy_usage agy_usage_of(const unsigned char *d, size_t n) {
             case 10: u.visible = v; break;
             default: break;
             }
-        } else if (f.wire == YC_PB_BYTES && (f.number == 11 || (f.number == 7 && !u.rid))) { u.rid = f.data; u.rid_n = f.len; }
+        } else if (f.wire == YB_PB_BYTES && (f.number == 11 || (f.number == 7 && !u.rid))) { u.rid = f.data; u.rid_n = f.len; }
     }
     if (u.visible + u.think > u.out) u.out = u.visible + u.think;
     u.any = u.in + u.out + u.cw + u.cr > 0;
@@ -356,7 +356,7 @@ static void agy_emit(yc_uparse *p, const agy_usage *a, int64_t ts, const char *m
     r.usd = -1;
     r.ts = ts;
     char tag[64];
-    yc_snprintf(tag, sizeof tag, "%lld/%d", (long long)idx, k);
+    yb_snprintf(tag, sizeof tag, "%lld/%d", (long long)idx, k);
     r.key = a->rid && a->rid_n ? yc_uparse_hash(hash_str(0, "ag"), (const char *)a->rid, a->rid_n) : hash_str(hash_str(hash_str(0, "ag"), session), tag);
     r.model = model;
     r.session = session;
@@ -367,21 +367,21 @@ static void agy_emit(yc_uparse *p, const agy_usage *a, int64_t ts, const char *m
 /* a Timestamp message ({1: seconds, 2: nanos}) to Unix seconds, 0 none */
 static int64_t pb_time(const unsigned char *m, size_t n) {
     uint64_t secs = 0;
-    return yc_pb_varint(m, n, 1, &secs) && secs > 946684800ULL && secs < 100000000000ULL ? (int64_t)secs : 0;
+    return yb_pb_varint(m, n, 1, &secs) && secs > 946684800ULL && secs < 100000000000ULL ? (int64_t)secs : 0;
 }
 
 int64_t yc_uparse_agy_conv_time(const unsigned char *data, size_t n) {
     const unsigned char *t = NULL;
     size_t tn = 0;
-    return data && yc_pb_bytes(data, n, 2, &t, &tn) ? pb_time(t, tn) : 0;
+    return data && yb_pb_bytes(data, n, 2, &t, &tn) ? pb_time(t, tn) : 0;
 }
 
 int64_t yc_uparse_agy_step_time(const unsigned char *data, size_t n) {
     const unsigned char *t = NULL;
     size_t tn = 0;
     int64_t ts = 0;
-    if (data && yc_pb_bytes(data, n, 8, &t, &tn)) ts = pb_time(t, tn);
-    if (!ts && data && yc_pb_bytes(data, n, 1, &t, &tn)) ts = pb_time(t, tn);
+    if (data && yb_pb_bytes(data, n, 8, &t, &tn)) ts = pb_time(t, tn);
+    if (!ts && data && yb_pb_bytes(data, n, 1, &t, &tn)) ts = pb_time(t, tn);
     return ts;
 }
 
@@ -389,8 +389,8 @@ static void agy_model(const unsigned char *m, size_t n, uint32_t a, uint32_t b, 
     const unsigned char *t = NULL;
     size_t tn = 0;
     out[0] = 0;
-    if ((yc_pb_bytes(m, n, a, &t, &tn) || yc_pb_bytes(m, n, b, &t, &tn)) && tn) {
-        size_t k = tn < cap ? tn : yc_utf8_cut((const char *)t, tn, cap - 1);
+    if ((yb_pb_bytes(m, n, a, &t, &tn) || yb_pb_bytes(m, n, b, &t, &tn)) && tn) {
+        size_t k = tn < cap ? tn : yb_utf8_cut((const char *)t, tn, cap - 1);
         memcpy(out, t, k);
         out[k] = 0;
     }
@@ -402,17 +402,17 @@ static void agy_usages(yc_uparse *p, const unsigned char *m, size_t n, uint32_t 
     const unsigned char *b = NULL;
     size_t bn = 0;
     agy_usage main = { 0 };
-    if (yc_pb_bytes(m, n, usage_field, &b, &bn)) main = agy_usage_of(b, bn);
+    if (yb_pb_bytes(m, n, usage_field, &b, &bn)) main = agy_usage_of(b, bn);
     agy_emit(p, &main, ts, model, session, idx, 0, fn, u);
     bool mirrored = false;
-    yc_pb_reader r = yc_pb_of(m, n);
-    yc_pb_field f;
+    yb_pb_reader r = yb_pb_of(m, n);
+    yb_pb_field f;
     int k = 1;
-    while (yc_pb_next(&r, &f) && k < 64) {
-        if (f.number != retry_field || f.wire != YC_PB_BYTES) continue;
+    while (yb_pb_next(&r, &f) && k < 64) {
+        if (f.number != retry_field || f.wire != YB_PB_BYTES) continue;
         const unsigned char *ru = NULL;
         size_t rn = 0;
-        if (!yc_pb_bytes(f.data, f.len, 2, &ru, &rn)) continue;
+        if (!yb_pb_bytes(f.data, f.len, 2, &ru, &rn)) continue;
         agy_usage a = agy_usage_of(ru, rn);
         if (!mirrored && main.any && a.in == main.in && a.out == main.out && a.cr == main.cr && a.cw == main.cw) { mirrored = true; continue; }
         agy_emit(p, &a, ts, model, session, idx, k++, fn, u);
@@ -424,18 +424,18 @@ void yc_uparse_agy(yc_uparse *p, const unsigned char *data, size_t n, const char
     p->lines++;
     const unsigned char *chat = NULL;
     size_t cn = 0;
-    if (!data || !yc_pb_bytes(data, n, 1, &chat, &cn)) return;   /* its chat model's message */
+    if (!data || !yb_pb_bytes(data, n, 1, &chat, &cn)) return;   /* its chat model's message */
     int64_t ts = 0;
     const unsigned char *gen = NULL, *tsm = NULL;
     size_t gn = 0, tn = 0;
-    if (yc_pb_bytes(chat, cn, 9, &gen, &gn) && yc_pb_bytes(gen, gn, 4, &tsm, &tn)) ts = pb_time(tsm, tn);
+    if (yb_pb_bytes(chat, cn, 9, &gen, &gn) && yb_pb_bytes(gen, gn, 4, &tsm, &tn)) ts = pb_time(tsm, tn);
     if (!ts) {   /* its steps (2: varints, or packed): the first one's time */
-        yc_pb_reader r = yc_pb_of(data, n);
-        yc_pb_field f;
-        while (yc_pb_next(&r, &f)) {
+        yb_pb_reader r = yb_pb_of(data, n);
+        yb_pb_field f;
+        while (yb_pb_next(&r, &f)) {
             if (f.number != 2) continue;
-            if (f.wire == YC_PB_VARINT) { if (f.value < (uint64_t)nsteps && step_ts[f.value] && (!ts || step_ts[f.value] < ts)) ts = step_ts[f.value]; continue; }
-            if (f.wire != YC_PB_BYTES) continue;
+            if (f.wire == YB_PB_VARINT) { if (f.value < (uint64_t)nsteps && step_ts[f.value] && (!ts || step_ts[f.value] < ts)) ts = step_ts[f.value]; continue; }
+            if (f.wire != YB_PB_BYTES) continue;
             const unsigned char *q = f.data, *e = f.data + f.len;
             while (q < e) {
                 uint64_t v = 0;
@@ -451,7 +451,7 @@ void yc_uparse_agy(yc_uparse *p, const unsigned char *data, size_t n, const char
     agy_model(chat, cn, 19, 21, model, sizeof model);
     if (!model[0]) {
         uint64_t id = 0;
-        if (yc_pb_varint(chat, cn, 3, &id) && id) yc_snprintf(model, sizeof model, "antigravity-model-%llu", (unsigned long long)id);
+        if (yb_pb_varint(chat, cn, 3, &id) && id) yb_snprintf(model, sizeof model, "antigravity-model-%llu", (unsigned long long)id);
     }
     agy_usages(p, chat, cn, 4, 17, ts, model[0] ? model : NULL, session, idx, fn, u);
 }
@@ -465,7 +465,7 @@ void yc_uparse_agy_step(yc_uparse *p, const unsigned char *data, size_t n, const
     char model[YC_UPARSE_STR] = "";
     const unsigned char *mi = NULL;
     size_t mn = 0;
-    if (yc_pb_bytes(data, n, 24, &mi, &mn)) agy_model(mi, mn, 12, 8, model, sizeof model);
+    if (yb_pb_bytes(data, n, 24, &mi, &mn)) agy_model(mi, mn, 12, 8, model, sizeof model);
     agy_usages(p, data, n, 9, 28, ts, model[0] ? model : NULL, session, -1 - idx, fn, u);   /* (its index apart from the generations') */
 }
 

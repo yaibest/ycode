@@ -82,7 +82,7 @@ char *yc_quota_url(int kind, const char *base_url, const char *path, int second)
     default: return NULL;
     }
     if (!p || p[0] != '/' || strstr(p, "//") || strchr(p, '\n') || strchr(p, '\r') || strchr(p, ' ')) return NULL;   /* only a path: the host stays the profile's */
-    return yc_printf("%s%s", origin, p);
+    return yb_printf("%s%s", origin, p);
 }
 
 /* ---- reading ---- */
@@ -169,8 +169,8 @@ static char *out_end(out *o, bool any) {
 static void why_text(char **why, const char *text, size_t n) {   /* a provider's message: a line, cut */
     if (!why) return;
     free(*why);
-    if (n > 200) n = yc_utf8_cut(text, n, 200);
-    char *s = yc_strndup(text, n);
+    if (n > 200) n = yb_utf8_cut(text, n, 200);
+    char *s = yb_strndup(text, n);
     for (char *p = s; *p; p++) if (*p == '\n' || *p == '\r' || *p == '\t') *p = ' ';
     *why = s;
 }
@@ -196,10 +196,10 @@ static bool read_glm(out *o, yyjson_val *root, char **why) {
             continue;
         }
         char name[24];
-        if (unit == 3) { if (number == 5 || number <= 0) yc_snprintf(name, sizeof name, "5h"); else yc_snprintf(name, sizeof name, "%dh", number); }
-        else if (unit == 6) yc_snprintf(name, sizeof name, "%s", number >= 28 ? "month" : number == 1 || number == 7 ? "week" : "day");
-        else if (unit == 5) yc_snprintf(name, sizeof name, "%dmin", number > 0 ? number : 1);
-        else yc_snprintf(name, sizeof name, "%s", type ? type : "limit");
+        if (unit == 3) { if (number == 5 || number <= 0) yb_snprintf(name, sizeof name, "5h"); else yb_snprintf(name, sizeof name, "%dh", number); }
+        else if (unit == 6) yb_snprintf(name, sizeof name, "%s", number >= 28 ? "month" : number == 1 || number == 7 ? "week" : "day");
+        else if (unit == 5) yb_snprintf(name, sizeof name, "%dmin", number > 0 ? number : 1);
+        else yb_snprintf(name, sizeof name, "%s", type ? type : "limit");
         put_window(o, name, pct, -1, -1, NULL, resets);
     }
     return true;
@@ -325,8 +325,8 @@ static bool read_sub2api(out *o, yyjson_val *root, char **why) {
         static const char *const P[] = { "daily", "weekly", "monthly" }, *const N[] = { "day", "week", "month" };
         for (int k = 0; k < 3; k++) {
             char a[32], b[32];
-            yc_snprintf(a, sizeof a, "%s_usage_usd", P[k]);
-            yc_snprintf(b, sizeof b, "%s_limit_usd", P[k]);
+            yb_snprintf(a, sizeof a, "%s_usage_usd", P[k]);
+            yb_snprintf(b, sizeof b, "%s_limit_usd", P[k]);
             double lim = num_of(yyjson_obj_get(sub, b));
             if (lim > 0) put_window(o, N[k], -1, num_of(yyjson_obj_get(sub, a)), lim, "USD", 0);
         }
@@ -384,7 +384,7 @@ static bool read_volc(out *o, yyjson_val *root, char **why) {
     if (yyjson_is_obj(er)) {
         const char *code = str_of(er, "Code"), *m = str_of(er, "Message");
         char t[256];
-        yc_snprintf(t, sizeof t, "%s%s%s", code ? code : "", code && m ? ": " : "", m ? m : "");
+        yb_snprintf(t, sizeof t, "%s%s%s", code ? code : "", code && m ? ": " : "", m ? m : "");
         why_text(why, t, strlen(t));
         return false;
     }
@@ -397,7 +397,7 @@ static bool read_volc(out *o, yyjson_val *root, char **why) {
         yyjson_arr_foreach(v, a, b, w) {
             const char *lv = str_of(w, "Level") ? str_of(w, "Level") : str_of(w, "Window") ? str_of(w, "Window") : str_of(w, "Period");
             char name[32];
-            yc_snprintf(name, sizeof name, "%s", !lv ? "limit" : !strcasecmp(lv, "session") || !strcasecmp(lv, "5h") ? "5h"
+            yb_snprintf(name, sizeof name, "%s", !lv ? "limit" : !strcasecmp(lv, "session") || !strcasecmp(lv, "5h") ? "5h"
                                              : !strcasecmp(lv, "weekly") || !strcasecmp(lv, "week") ? "week" : !strcasecmp(lv, "monthly") || !strcasecmp(lv, "month") ? "month"
                                              : !strcasecmp(lv, "daily") || !strcasecmp(lv, "day") ? "day" : lv);
             double pct = num_of(yyjson_obj_get(w, "Percent"));
@@ -485,10 +485,10 @@ static bool from_claude(out *o, yyjson_val *r, char **why) {
             double pct = num_of(yyjson_obj_get(l, "percent_precise"));
             if (pct < 0) pct = num_of(yyjson_obj_get(l, "percent"));
             char name[96];
-            if (kind && !strcmp(kind, "session")) yc_snprintf(name, sizeof name, "5h");
-            else if (kind && !strcmp(kind, "weekly_all")) yc_snprintf(name, sizeof name, "week");
-            else if (model) yc_snprintf(name, sizeof name, "week %s", model);
-            else yc_snprintf(name, sizeof name, "%s", kind ? kind : "limit");
+            if (kind && !strcmp(kind, "session")) yb_snprintf(name, sizeof name, "5h");
+            else if (kind && !strcmp(kind, "weekly_all")) yb_snprintf(name, sizeof name, "week");
+            else if (model) yb_snprintf(name, sizeof name, "week %s", model);
+            else yb_snprintf(name, sizeof name, "%s", kind ? kind : "limit");
             put_window(o, name, pct, -1, -1, NULL, time_of(yyjson_obj_get(l, "resets_at")));
         }
     } else {
@@ -521,11 +521,11 @@ static bool from_codex(out *o, yyjson_val *r) {
         if (!yyjson_is_obj(w)) continue;
         int mins = int_of(yyjson_obj_get(w, "windowDurationMins"));
         char name[24];
-        if (mins == 10080) yc_snprintf(name, sizeof name, "week");
-        else if (mins == 300) yc_snprintf(name, sizeof name, "5h");
-        else if (mins >= 1440 && mins % 1440 == 0) yc_snprintf(name, sizeof name, "%dd", mins / 1440);
-        else if (mins >= 60) yc_snprintf(name, sizeof name, "%dh", mins / 60);
-        else yc_snprintf(name, sizeof name, "%s", SIDES[k]);
+        if (mins == 10080) yb_snprintf(name, sizeof name, "week");
+        else if (mins == 300) yb_snprintf(name, sizeof name, "5h");
+        else if (mins >= 1440 && mins % 1440 == 0) yb_snprintf(name, sizeof name, "%dd", mins / 1440);
+        else if (mins >= 60) yb_snprintf(name, sizeof name, "%dh", mins / 60);
+        else yb_snprintf(name, sizeof name, "%s", SIDES[k]);
         put_window(o, name, num_of(yyjson_obj_get(w, "usedPercent")), -1, -1, NULL, time_of(yyjson_obj_get(w, "resetsAt")));
         any = true;
     }
@@ -551,7 +551,7 @@ static bool from_agy(out *o, yyjson_val *r, char **why) {
             long long resets = time_of(yyjson_obj_get(b, "reset_time"));
             if (resets < 86400) resets = 0;   /* 1970: never used, no reset */
             char name[160];
-            yc_snprintf(name, sizeof name, "%s%s%s", win && !strcmp(win, "weekly") ? "week" : win ? win : "limit", gname ? " " : "", gname ? gname : "");
+            yb_snprintf(name, sizeof name, "%s%s%s", win && !strcmp(win, "weekly") ? "week" : win ? win : "limit", gname ? " " : "", gname ? gname : "");
             put_window(o, name, (1 - (left > 1 ? 1 : left)) * 100, -1, -1, NULL, resets);
         }
     }
@@ -567,13 +567,13 @@ static bool from_omp(out *o, yyjson_val *r) {
     char plans[160] = "";
     yyjson_arr_foreach(reports, i, n, rep) {
         const char *prov = str_of(rep, "provider"), *plan = str_of(yyjson_obj_get(rep, "metadata"), "planType");
-        if (plan && strlen(plans) + strlen(plan) + 8 < sizeof plans) yc_snprintf(plans + strlen(plans), sizeof plans - strlen(plans), "%s%s", plans[0] ? ", " : "", plan);
+        if (plan && strlen(plans) + strlen(plan) + 8 < sizeof plans) yb_snprintf(plans + strlen(plans), sizeof plans - strlen(plans), "%s%s", plans[0] ? ", " : "", plan);
         yyjson_arr_foreach(yyjson_obj_get(rep, "limits"), j, m, l) {
             yyjson_val *w = yyjson_obj_get(l, "window"), *amt = yyjson_obj_get(l, "amount");
             const char *wid = str_of(w, "id"), *label = str_of(l, "label");
             double frac = num_of(yyjson_obj_get(amt, "usedFraction"));
             char name[160];
-            yc_snprintf(name, sizeof name, "%s %s", wid && !strcmp(wid, "7d") ? "week" : wid ? wid : label ? label : "limit", prov ? prov : "");
+            yb_snprintf(name, sizeof name, "%s %s", wid && !strcmp(wid, "7d") ? "week" : wid ? wid : label ? label : "limit", prov ? prov : "");
             put_window(o, name, frac >= 0 ? frac * 100 : -1, -1, -1, NULL, time_of(yyjson_obj_get(w, "resetsAt")));
         }
     }

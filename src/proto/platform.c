@@ -38,7 +38,7 @@ bool yc_b64url_decode(const char *s, size_t len, uint8_t *out, size_t cap, size_
 
 static void field(char *out, size_t cap, yyjson_val *o, const char *key) {
     const char *v = yyjson_get_str(yyjson_obj_get(o, key));
-    yc_snprintf(out, cap, "%s", v ? v : "");
+    yb_snprintf(out, cap, "%s", v ? v : "");
 }
 
 bool yc_platform_parse(const char *text, size_t n, yc_platform *out, const char **why) {
@@ -82,9 +82,9 @@ bool yc_platform_parse(const char *text, size_t n, yc_platform *out, const char 
     }
     yyjson_doc_free(d);
     unsigned char h[32];
-    yc_sha256_of(out->roots[0], 32, h);
-    yc_hex(h, 8, out->id);
-    if (!out->name[0]) yc_snprintf(out->name, sizeof out->name, "%s", out->id);
+    yb_sha256_of(out->roots[0], 32, h);
+    yb_hex(h, 8, out->id);
+    if (!out->name[0]) yb_snprintf(out->name, sizeof out->name, "%s", out->id);
     return true;
 }
 
@@ -102,6 +102,6 @@ bool yc_platform_address(const char *in, char *out, size_t cap) {
     else if (strstr(in, "://")) return false;
     size_t n = strcspn(rest, "/?# \t\r\n");
     if (n == 0 || n > 200 || memchr(rest, '@', n) || memchr(rest, '"', n) || memchr(rest, '\\', n)) return false;
-    yc_snprintf(out, cap, "%s%.*s/.well-known/ycode-platform.json", scheme, (int)n, rest);
+    yb_snprintf(out, cap, "%s%.*s/.well-known/ycode-platform.json", scheme, (int)n, rest);
     return true;
 }

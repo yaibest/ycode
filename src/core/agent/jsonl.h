@@ -12,7 +12,7 @@
 #define YC_JSONL_MAX_LINE (64u << 20)   /* a longer line is a broken peer */
 
 typedef struct {
-    yc_buf partial;                     /* the line read so far */
+    yb_buf partial;                     /* the line read so far */
     void (*on_object)(void *u, yyjson_val *obj);   /* an object line; valid only during the call */
     void *u;
 } yc_jsonl;

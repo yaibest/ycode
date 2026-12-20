@@ -124,10 +124,10 @@ void test_fonts(void) {
     }
 
     /* the variant for the user's language */
-    CHECK(yc_sysfont_variant("zh-Hans-CN") == YC_ZH_SC && yc_sysfont_variant("zh-CN") == YC_ZH_SC && yc_sysfont_variant("zh_SG.UTF-8") == YC_ZH_SC);
-    CHECK(yc_sysfont_variant("zh-Hant-TW") == YC_ZH_TC && yc_sysfont_variant("zh-TW") == YC_ZH_TC && yc_sysfont_variant("zh_TW.UTF-8") == YC_ZH_TC);
-    CHECK(yc_sysfont_variant("zh-MO") == YC_ZH_TC && yc_sysfont_variant("zh-Hant") == YC_ZH_TC);
-    CHECK(yc_sysfont_variant("zh-HK") == YC_ZH_HK && yc_sysfont_variant("zh-Hant-HK") == YC_ZH_HK && yc_sysfont_variant("zh_HK") == YC_ZH_HK);
-    CHECK(yc_sysfont_variant("en-US") == YC_ZH_SC && yc_sysfont_variant("zhx") == YC_ZH_SC && yc_sysfont_variant("") == YC_ZH_SC &&
-          yc_sysfont_variant(NULL) == YC_ZH_SC && yc_sysfont_variant("C") == YC_ZH_SC);
+    CHECK(yb_sysfont_variant("zh-Hans-CN") == YB_ZH_SC && yb_sysfont_variant("zh-CN") == YB_ZH_SC && yb_sysfont_variant("zh_SG.UTF-8") == YB_ZH_SC);
+    CHECK(yb_sysfont_variant("zh-Hant-TW") == YB_ZH_TC && yb_sysfont_variant("zh-TW") == YB_ZH_TC && yb_sysfont_variant("zh_TW.UTF-8") == YB_ZH_TC);
+    CHECK(yb_sysfont_variant("zh-MO") == YB_ZH_TC && yb_sysfont_variant("zh-Hant") == YB_ZH_TC);
+    CHECK(yb_sysfont_variant("zh-HK") == YB_ZH_HK && yb_sysfont_variant("zh-Hant-HK") == YB_ZH_HK && yb_sysfont_variant("zh_HK") == YB_ZH_HK);
+    CHECK(yb_sysfont_variant("en-US") == YB_ZH_SC && yb_sysfont_variant("zhx") == YB_ZH_SC && yb_sysfont_variant("") == YB_ZH_SC &&
+          yb_sysfont_variant(NULL) == YB_ZH_SC && yb_sysfont_variant("C") == YB_ZH_SC);
 }

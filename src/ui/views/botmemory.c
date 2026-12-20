@@ -44,7 +44,7 @@ static void clear(void) {
     BM.nf = BM.np = BM.nh = 0;
 }
 
-static char *dup_of(yyjson_val *o, const char *k) { const char *s = yyjson_get_str(yyjson_obj_get(o, k)); return yc_strdup(s ? s : ""); }
+static char *dup_of(yyjson_val *o, const char *k) { const char *s = yyjson_get_str(yyjson_obj_get(o, k)); return yb_strdup(s ? s : ""); }
 
 static int count_lines(const char *s) { int n = 0; for (; s && *s; s++) if (*s == '\n') n++; return n; }
 
@@ -112,15 +112,15 @@ static void send(int op, int64_t row, const char *s1, const char *s2) {
     m->ver = (uint64_t)BM.bot;
     m->i1 = op;
     m->i2 = (int)row;
-    m->s1 = s1 ? yc_strdup(s1) : NULL;
-    m->s2 = s2 ? yc_strdup(s2) : NULL;
+    m->s1 = s1 ? yb_strdup(s1) : NULL;
+    m->s2 = s2 ? yb_strdup(s2) : NULL;
     yc_core_send(m);
 }
 
 static void when(int64_t t, char *out, size_t cap) {
-    if (t <= 0) { yc_snprintf(out, cap, "\xe2\x80\x94"); return; }
+    if (t <= 0) { yb_snprintf(out, cap, "\xe2\x80\x94"); return; }
     struct tm tm;
-    yc_localtime(t, &tm);
+    yb_localtime(t, &tm);
     strftime(out, cap, "%m-%d %H:%M", &tm);
 }
 
@@ -163,7 +163,7 @@ static void fact_line(cui_ctx *ui, int idx) {
         } else {
             kit_text(ui, f->text, .nowrap = true, .fill = true);
             if (f->from[0]) { char from[160]; TRF(from, sizeof from, botmem_from, TS("from", f->from)); kit_text(ui, from, .small = true, .tone = KIT_TONE_DIM, .nowrap = true); }
-            if (kit_link(ui, "edit", TR(botmem_edit))) { BM.editing = idx; BM.focus = true; yc_snprintf(BM.edit, sizeof BM.edit, "%s", f->line); }
+            if (kit_link(ui, "edit", TR(botmem_edit))) { BM.editing = idx; BM.focus = true; yb_snprintf(BM.edit, sizeof BM.edit, "%s", f->line); }
             if (kit_link(ui, "forget", TR(botmem_forget))) send(YC_MEMCMD_FORGET, 0, f->line, NULL);
         }
     }
@@ -174,7 +174,7 @@ static void lines_shown(cui_ctx *ui, const char *lines, const char *sign, int to
     for (const char *p = lines; p && *p && k < most; k++) {
         const char *nl = strchr(p, '\n');
         char one[300];
-        yc_snprintf(one, sizeof one, "%s %.*s", sign, (int)(nl ? nl - p : (long)strlen(p)), p);
+        yb_snprintf(one, sizeof one, "%s %.*s", sign, (int)(nl ? nl - p : (long)strlen(p)), p);
         kit_text(ui, one, .small = true, .mono = true, .tone = tone, .nowrap = true, .fill = true);
         p = nl ? nl + 1 : p + strlen(p);
     }
@@ -233,7 +233,7 @@ static void memory_body(cui_ctx *ui, const ui_res *r) {
                     char at[32], what[200];
                     when(hr->at, at, sizeof at);
                     kit_text(ui, at, .small = true, .tone = KIT_TONE_DIM, .nowrap = true);
-                    yc_snprintf(what, sizeof what, "%s%s%s", by_text(hr), hr->label[0] ? " \xc2\xb7 " : "", hr->label);
+                    yb_snprintf(what, sizeof what, "%s%s%s", by_text(hr), hr->label[0] ? " \xc2\xb7 " : "", hr->label);
                     kit_text(ui, what, .small = true, .nowrap = true, .fill = true);
                     if (hr->undone) kit_text(ui, TR(botmem_undone), .small = true, .tone = KIT_TONE_DIM, .nowrap = true);
                     else if (kit_link(ui, "undo", TR(botmem_undo))) send(YC_MEMCMD_UNDO, hr->id, NULL, NULL);

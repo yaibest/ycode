@@ -100,7 +100,7 @@ static void tile_of(cui_ctx *ui, const ui_project *p, kit_tile *t, bool hovered,
     t->count = p->sum_waiting;
     t->color = ui_badge_color(p);
     t->look = ui_pref(PREF_DOCK_TILES);
-    if (p->label && *p->label) yc_snprintf(t->initials, sizeof t->initials, "%s", p->label);   /* the person's name for it (12-10) */
+    if (p->label && *p->label) yb_snprintf(t->initials, sizeof t->initials, "%s", p->label);   /* the person's name for it (12-10) */
     else if (t->look == KIT_TILE_SOLID) initials(p->name, t->initials);   /* (as it always was) */
     else {
         initials_apart(p, t->initials);
@@ -302,7 +302,7 @@ static bool card_line(const char *s, size_t len, long long *th, char *kind, long
         if (!t) return false;
         t++;
     }
-    yc_snprintf(title, cap, "%.*s", (int)(len - (size_t)(t - s)), t);
+    yb_snprintf(title, cap, "%.*s", (int)(len - (size_t)(t - s)), t);
     return true;
 }
 
@@ -312,13 +312,13 @@ static void card_time(int group, long long when, time_t now, char *out, size_t c
     long d = (long)(now - when);
     if (d < 0) d = 0;
     if (group == CARD_RUNNING) {   /* counting: 03:25, 1:02:07 */
-        if (d >= 3600) yc_snprintf(out, cap, "%ld:%02ld:%02ld", d / 3600, d / 60 % 60, d % 60);
-        else yc_snprintf(out, cap, "%02ld:%02ld", d / 60, d % 60);
+        if (d >= 3600) yb_snprintf(out, cap, "%ld:%02ld:%02ld", d / 3600, d / 60 % 60, d % 60);
+        else yb_snprintf(out, cap, "%02ld:%02ld", d / 60, d % 60);
         return;
     }
     char ago[32];
     ui_ago(when, now, ago, sizeof ago);
-    if (d < 60) yc_snprintf(out, cap, "%s", ago);   /* ("just now": no "ago" after it) */
+    if (d < 60) yb_snprintf(out, cap, "%s", ago);   /* ("just now": no "ago" after it) */
     else TRF(out, cap, dock_card_ago, TS("when", ago));
 }
 
@@ -335,12 +335,12 @@ static bool card_body(cui_ctx *ui, const ui_project *p, float max_h) {
         h.t.active = false;
         h.t.parts = 0;   /* (its letters or picture alone: what it is at is in the groups under it) */
         h.t.fx = 0;
-        yc_snprintf(h.name, sizeof h.name, "%s", p->label && *p->label ? p->label : p->name ? p->name : "");
-        if (p->label && *p->label && p->name) yc_snprintf(h.name, sizeof h.name, "%s", p->name);
+        yb_snprintf(h.name, sizeof h.name, "%s", p->label && *p->label ? p->label : p->name ? p->name : "");
+        if (p->label && *p->label && p->name) yb_snprintf(h.name, sizeof h.name, "%s", p->name);
         const char *home = getenv("HOME"), *path = p->path ? p->path : "";
         size_t hl = home ? strlen(home) : 0;
-        if (hl > 1 && !strncmp(path, home, hl) && (path[hl] == '/' || !path[hl])) yc_snprintf(h.path, sizeof h.path, "~%s", path + hl);
-        else yc_snprintf(h.path, sizeof h.path, "%s", path);
+        if (hl > 1 && !strncmp(path, home, hl) && (path[hl] == '/' || !path[hl])) yb_snprintf(h.path, sizeof h.path, "~%s", path + hl);
+        else yb_snprintf(h.path, sizeof h.path, "%s", path);
         kit_painted(ui, "card-head", CUI_FILL, CUI_PX(CARD_HEAD_TILE + 12), paint_card_head, &h, sizeof h);
     }
     bool any = false, picked = false, counting = false;
@@ -365,8 +365,8 @@ static bool card_body(cui_ctx *ui, const ui_project *p, float max_h) {
         any = true;
         cui_push_id_int(ui, g);
         card_group_paint gp;
-        yc_snprintf(gp.name, sizeof gp.name, "%s", yc_tr(group_name[g]));
-        yc_snprintf(gp.count, sizeof gp.count, "%d", counts[g]);
+        yb_snprintf(gp.name, sizeof gp.name, "%s", yc_tr(group_name[g]));
+        yb_snprintf(gp.count, sizeof gp.count, "%d", counts[g]);
         kit_painted(ui, "card-group", CUI_FILL, CUI_PX(24), paint_card_group, &gp, sizeof gp);
         for (const char *s = p->sum_list; s && *s;) {
             const char *e = strchr(s, '\n');
@@ -376,7 +376,7 @@ static bool card_body(cui_ctx *ui, const ui_project *p, float max_h) {
             long long th = 0, when = 0;
             char kind = 0;
             if (card_line(s, len, &th, &kind, &when, rp.title, sizeof rp.title) && kind == card_kind[g]) {
-                if (!rp.title[0]) yc_snprintf(rp.title, sizeof rp.title, "%s", TR(common_thread));
+                if (!rp.title[0]) yb_snprintf(rp.title, sizeof rp.title, "%s", TR(common_thread));
                 rp.group = g;
                 rp.now = cui_time(ui);
                 card_time(g, when, now, rp.right, sizeof rp.right);
@@ -717,7 +717,7 @@ static void paint_handle(cui_ctx *ui, cui_rect window, void *user) {
     }
     if (h->more) {
         char n[16];
-        yc_snprintf(n, sizeof n, "+%d", h->more);
+        yb_snprintf(n, sizeof n, "+%d", h->more);
         cui_color c = kit_c(dot_color(p, h->more_state));   /* (colored as the most pressing of the ones it stands for) */
         c.a = (uint8_t)(c.a * h->fade);
         cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ x + 2, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT_SMALL, h->r.y, h->r.h) }, c, n, -1);
@@ -944,7 +944,7 @@ void ui_dock_layer(cui_ctx *ui) {
     int64_t hid = 0;
     cui_rect hr = { 0 };
     lift_paint lift = { 0 };
-    double t0 = yc_now();
+    double t0 = yb_now();
     cui_box(ui, .dir = CUI_STACK, .width = CUI_FILL, .height = CUI_FILL) {
         if (B.notch)   /* the handle on the message box's top edge: a canvas of its own there, so a click on it is not the box's */
             cui_box(ui, .width = CUI_FILL, .height = CUI_FILL, .pad_left = notch_paint.r.x, .pad_top = notch_paint.r.y)
@@ -1055,7 +1055,7 @@ void ui_dock_layer(cui_ctx *ui) {
     }
     if (B.menu && B.open) B.menu_kept++;
     if (shut) { cui_popover_close(ui, "dock-bottom-card"); dock_shut(); }
-    double ms = (yc_now() - t0) * 1000;
+    double ms = (yb_now() - t0) * 1000;
     if (B.open && ms > B.build_ms) B.build_ms = ms;
     if (add) ui_add_project();   /* (the folder picker: the Dock going) */
 }

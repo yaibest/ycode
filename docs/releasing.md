@@ -39,7 +39,7 @@
 - **设置**（设置 → 通用 → 更新，core 读）：`update.check`（开）、`update.autoDownload`（**关**，用户定的）、`update.channel`（stable；预览版本身默认 preview）；`update.skip` 是“跳过这个版本”记下的版本。`YCODE_UPDATE=off` 整个关掉。
 - **提示**：发现新版弹一次对话框（下载 / 以后再说 / 跳过这个版本），每次运行每个版本一次；开了自动下载并且落在灰度里（`install-id` 的随机数 % 100 < rollout）就直接下载。下完弹“已准备好”（以后再说 / 重启以更新）。设置的“关于”页一直显示状态和对应的按钮。
 - **下载**：`<数据目录>/update/<版本>/`，先 `.part`，大小和 SHA-256 对上才改名；只留一份。macOS 解压后 `codesign --verify --deep --strict`，当前 app 有签名团队时新的必须是同一个团队。
-- **安装**：只在 core 结束时（完全退出，或“重启以更新”= `CMD_UPDATE` APPLY 再 `CMD_QUIT`）。磁盘上的程序和运行中的不是同一个（`yc_build_id_now`，比如期间手动装了别的）就不装。
+- **安装**：只在 core 结束时（完全退出，或“重启以更新”= `CMD_UPDATE` APPLY 再 `CMD_QUIT`）。磁盘上的程序和运行中的不是同一个（`yb_build_id_now`，比如期间手动装了别的）就不装。
   - macOS：把整个 app 复制到 `<数据目录>/update/ycode-apply.app`（APFS 上是克隆，不占空间），运行其中的可执行文件，按 `apply.plan` 以 `--apply-update` 启动；它等 core 的进程结束（最多 20 秒），把旧 app 改名成 `YCode.app.ycode-old`、新的移进来（跨卷用 ditto），成功删掉旧的，失败改回去；要求重启时 `open` 它。日志在 `update/apply.log`。只复制可执行文件不行：用 Developer ID 签名、开了 hardened runtime 的可执行文件，离开它的包（Info.plist 和资源都封在签名里）一运行就被系统杀掉（SIGKILL）；ad hoc 签名时没有这个问题，所以 0.3.0 之前没发现。
   - Windows：以 `/S` 启动下载的安装包，`YCODE_UPDATE_RELAUNCH=1` 时它装完再启动 YCode（`ycode.nsi` 的 `.onInstSuccess`）；它原本就会关掉在跑的 ycode、静默卸载旧版；桌面快捷方式原来有就重建。
   - Linux、Homebrew、Scoop、zip 解压的、源码构建的：只提示怎么更新（`RK_UPDATE` 的 `how`），不自己换。
@@ -50,7 +50,7 @@
 2026-12-18 加。更新前的对话框照旧只给一段摘要（清单的 `summary`）和网站链接；更新后 app 自己说一次，日志随程序带着，离线也能看，包管理器、zip、源码构建装的也一样。
 
 - **日志编进程序**：CMake 配置时读 `changelog/<版本>.<语言>.md`（文件名就是版本和语言），按版本从新到旧写成字节数组，生成构建目录里的 `whatsnew_data.c`（模板 `src/ui/views/whatsnew_data.c.in`，不进版本管理）。总共最多 `YC_CHANGELOG_BYTES`（512 KB），超出时更旧的不带（网站上都有），配置时打一行 `changelog: … left out`。改了日志文件会重新配置（`CMAKE_CONFIGURE_DEPENDS`）。现在 16 个文件约 40 KB。
-- **读日志**：`text/changelog.c`（纯的，单测 `test_changelog`）：开头的 `version`、`date`、`released`，正文，摘要 = 正文第一段（正文以标题或列表开头时没有摘要）。挑哪些版本：不比当前版本新（预览版 `X.Y.Z-pre` 显示 `X.Y.Z` 的那份，发版前就写好、`released: false`），每个版本一份（界面语言的，没有就英文），从新到旧最多 `YC_CHANGELOG_SHOW`（12）个。日志文件是仓库自己的，不算外部输入，没有 fuzz；解析照样只按长度读、没有开头的版本信息就不算。
+- **读日志**：`text/changelog.c`（纯的，单测 `test_changelog`）：开头的 `version`、`date`、`released`，正文，摘要 = 正文第一段（正文以标题或列表开头时没有摘要）。挑哪些版本：不比当前版本新（预览版 `X.Y.Z-pre` 显示 `X.Y.Z` 的那份，发版前就写好、`released: false`），每个版本一份（界面语言的，没有就英文），从新到旧最多 `YB_CHANGELOG_SHOW`（12）个。日志文件是仓库自己的，不算外部输入，没有 fuzz；解析照样只按长度读、没有开头的版本信息就不算。
 - **记住上次的版本**：设置 `ui.seenVersion`（本机的设置，`ui.` 开头的键都是；`settings.c` 的 `ui_pref_seen_version`）。启动后设置到了再等 3 秒（窗口稳定、项目列表到了）看一次：比上次的新就提示，并记下当前版本；相同不做事；降级、第一次运行（没有记录、也没有项目）只记下不提示。没有记录但已经有项目的，当成从加这个设置之前的版本升上来，也提示（只把当前版本标成“新”）。自测、基准（`YCODE_BENCH`）、录制（`YCODE_RECORD`）不看也不记，`WHATSNEW` 场景自己设上次的版本。
 - **提示**：一条 toast（`kit_toast_action`）：“已更新到 YCode X.Y.Z”，下面是摘要的第一句（最多 110 字节，按字符截断加“…”），按钮“看看新内容”，停 20 秒（鼠标放上去时不走）。不弹对话框，不打断手上的事。
 - **面板**：`ui/views/whatsnew.c`，窗口级的 `kit_modal`（640×600，窗口小时收进窗口）。版本号、日期，比上次运行的版本新的标“新”，没发布的标“预览”；正文用 `cui_markdown`（`compact`，标题比版本号小），整个放在滚动区里；“网站上的全部版本”固定在滚动区下面。打开面板时 toast 收掉。入口：toast 的按钮、命令面板的“YCode 的更新内容”（不进菜单栏，没有“帮助”菜单）、设置“关于”页版本号下面的链接（先关掉设置）。

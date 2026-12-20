@@ -24,7 +24,7 @@ enum Strings {
     }
 
     /// The core's words (proto/msg.h YC_T): "\u{1}<id>", its variables $a and $b each after a "\u{1f}"; a variable that
-    /// is an id itself (YC_T_REF, a leading "\u{e}") is translated too. An id nobody knows shows as its name.
+    /// is an id itself (YB_T_REF, a leading "\u{e}") is translated too. An id nobody knows shows as its name.
     static func core(_ s: String) -> String {
         let f = s.dropFirst().split(separator: "\u{1f}", maxSplits: 2, omittingEmptySubsequences: false).map(String.init)
         func arg(_ i: Int) -> String {

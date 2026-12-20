@@ -40,13 +40,13 @@ typedef struct {
  * boundaries where they are near: malloc'd. NULL when it is not longer than YC_OUT_KEEP. */
 char *yc_out_cut(const char *s, size_t n);
 
-void yc_index_put(yc_buf *b, const yc_index_entry *e);
+void yc_index_put(yb_buf *b, const yc_index_entry *e);
 /* entry i of an index of n bytes; false past its end */
 bool yc_index_get(const char *data, size_t n, int i, yc_index_entry *e);
 static inline int yc_index_count(size_t n) { return (int)(n / YC_INDEX_ENTRY); }
 
 /* an item into a page; the strings may be NULL, and text has text_n bytes */
-void yc_page_put(yc_buf *b, const yc_index_entry *e, const char *text, size_t text_n, const char *title, const char *input, const char *output,
+void yc_page_put(yb_buf *b, const yc_index_entry *e, const char *text, size_t text_n, const char *title, const char *input, const char *output,
                  const char *detail);
 /* the next item of a page from *at (an offset into its n bytes); false at its end or where it is
  * not well formed */

@@ -1,6 +1,6 @@
 /* Lint step 5's two editor helpers (docs/design/editor/lint.md, "顺带的两个小功能"):
  *   rename in the block   F2 (UI_K_RENAME): the name at the caret selected at each of its uses in the innermost block
- *                         around it (yc_usage_occurrences, yc_usages): typing changes them together. A name not inside
+ *                         around it (yb_usage_occurrences, yb_usages): typing changes them together. A name not inside
  *                         a block (the top level) is not done: other files may use it
  *   word completion       the setting editor.wordComplete (off): the caret at a line's end after a word of 2 or more
  *                         characters: the most frequent longer word of this file with that start shown after it, dim;
@@ -61,7 +61,7 @@ void ed_words_build(const char *text, size_t n, ed_words *w) {
     int k = 0;
     size_t bytes = 0;
     for (uint32_t s = 0; s < table; s++) if (t[s].len) { order[k++] = (entry){ text + t[s].off, t[s].len, t[s].count }; bytes += t[s].len + 1; }
-    yc_qsort(order, (size_t)k, sizeof *order, word_cmp);
+    yb_qsort(order, (size_t)k, sizeof *order, word_cmp);
     w->blob = malloc(bytes ? bytes : 1);
     w->off = malloc(sizeof *w->off * (size_t)(k ? k : 1));
     w->count = malloc(sizeof *w->count * (size_t)(k ? k : 1));
@@ -106,25 +106,25 @@ void ed_complete_frame(void) {
     bool focused = D.focused || getenv("YCODE_SELFTEST_FOCUS");   /* (a hidden test window's editor has no keyboard) */
     if (!ui_pref(PREF_WORD_COMPLETE) || !D.text || !focused || D.read_only || D.nex || D.caret != D.anchor || !D.words.n) return;
     if (D.ghost_off == D.caret + 1 || ed_suggest_shown()) return;   /* Esc put it away here; the completion list is up */
-    size_t line = yc_text_line_of(D.text, D.caret), le = yc_text_line_end(D.text, line);
+    size_t line = yb_text_line_of(D.text, D.caret), le = yb_text_line_end(D.text, line);
     if (D.caret != le) return;   /* (the line's end only: it does not cover text after it) */
-    size_t ls = yc_text_line_start(D.text, line), b = D.caret;
-    while (b > ls && D.caret - b < WORD_MAXLEN && wordc(yc_text_byte(D.text, b - 1))) b--;
-    if (D.caret - b < 2 || (b > ls && wordc(yc_text_byte(D.text, b - 1)))) return;
+    size_t ls = yb_text_line_start(D.text, line), b = D.caret;
+    while (b > ls && D.caret - b < WORD_MAXLEN && wordc(yb_text_byte(D.text, b - 1))) b--;
+    if (D.caret - b < 2 || (b > ls && wordc(yb_text_byte(D.text, b - 1)))) return;
     char prefix[WORD_MAXLEN + 1];
     size_t pn = D.caret - b;
-    for (size_t i = 0; i < pn; i++) prefix[i] = (char)yc_text_byte(D.text, b + i);
+    for (size_t i = 0; i < pn; i++) prefix[i] = (char)yb_text_byte(D.text, b + i);
     prefix[pn] = 0;
     if (prefix[0] >= '0' && prefix[0] <= '9') return;
     const char *best = ed_words_best(&D.words, prefix, pn);
-    if (best) yc_snprintf(D.ghost, sizeof D.ghost, "%s", best + pn);
+    if (best) yb_snprintf(D.ghost, sizeof D.ghost, "%s", best + pn);
 }
 
 bool ed_complete_key(cui_ctx *ui, int key) {   /* Tab takes the ghost, Esc puts it away; true: used */
     if (!D.ghost[0]) return false;
     if (key == CUI_KEY_TAB) {
         ed_action act = { 0, false, false, false, D.ghost, strlen(D.ghost) };
-        apply_all(ui, &act, YC_EDIT_TYPING);
+        apply_all(ui, &act, YB_EDIT_TYPING);
         D.ghost[0] = 0;
         return true;
     }
@@ -135,30 +135,30 @@ bool ed_complete_key(cui_ctx *ui, int key) {   /* Tab takes the ghost, Esc puts 
 /* F2: each use of the name at the caret inside its innermost block, selected (the caret's one the primary) */
 int ed_rename_in_block(void) {
     if (!D.text || !D.lang) return 0;
-    size_t total = yc_text_len(D.text), a = D.caret, b = D.caret;
-    while (a > 0 && wordc(yc_text_byte(D.text, a - 1))) a--;
-    while (b < total && wordc(yc_text_byte(D.text, b))) b++;
+    size_t total = yb_text_len(D.text), a = D.caret, b = D.caret;
+    while (a > 0 && wordc(yb_text_byte(D.text, a - 1))) a--;
+    while (b < total && wordc(yb_text_byte(D.text, b))) b++;
     if (b <= a || b - a > 200) return 0;
     char name[201];
-    for (size_t i = a; i < b; i++) name[i - a] = (char)yc_text_byte(D.text, i);
+    for (size_t i = a; i < b; i++) name[i - a] = (char)yb_text_byte(D.text, i);
     name[b - a] = 0;
-    int line = (int)yc_text_line_of(D.text, a), in = -1;
+    int line = (int)yb_text_line_of(D.text, a), in = -1;
     for (int i = 0; i < D.nblk; i++)   /* the innermost block around the line (not one it starts) */
         if (D.blk[i].start < line && D.blk[i].end >= line && (in < 0 || D.blk[i].start > D.blk[in].start)) in = i;
     if (in < 0) return 0;   /* the top level: not done */
-    yc_usage_filter *u = yc_usage_filter_new(name, D.lang);
+    yb_usage_filter *u = yb_usage_filter_new(name, D.lang);
     if (!u) return 0;
     size_t n = 0;
     char *text = ui_editor_text(&n);
-    int *ls, *cs, k = yc_usage_occurrences(u, text, n, &ls, &cs);
+    int *ls, *cs, k = yb_usage_occurrences(u, text, n, &ls, &cs);
     bool *ok = malloc(sizeof(bool) * (size_t)(k ? k : 1));
     if (!ok) abort();
-    yc_usages(u, D.lang, text, n, ls, cs, k, ok);
+    yb_usages(u, D.lang, text, n, ls, cs, k, ok);
     int got = 0;
     D.nex = 0;
     for (int i = 0; i < k; i++) {
         if (!ok[i] || ls[i] < D.blk[in].start || ls[i] > D.blk[in].end) continue;
-        size_t at = yc_text_line_start(D.text, (size_t)ls[i]) + (size_t)cs[i];
+        size_t at = yb_text_line_start(D.text, (size_t)ls[i]) + (size_t)cs[i];
         if (at == a) { D.anchor = a; D.caret = b; got++; continue; }
         if (D.nex >= MAX_CURSORS) continue;
         D.ex[D.nex++] = (struct ed_cursor){ at, at + (b - a), -1 };
@@ -168,7 +168,7 @@ int ed_rename_in_block(void) {
     else if (D.caret != b) { D.anchor = a; D.caret = b; }   /* (the caret's own was not among them: selected anyway) */
     free(ok); free(ls); free(cs);
     free(text);
-    yc_usage_filter_free(u);
+    yb_usage_filter_free(u);
     D.reveal = true;
     return got;
 }

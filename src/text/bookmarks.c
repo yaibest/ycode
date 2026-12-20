@@ -4,7 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-static int find(const yc_bookmarks *b, size_t line, bool *found) {   /* where it is, or would go */
+static int find(const yb_bookmarks *b, size_t line, bool *found) {   /* where it is, or would go */
     int lo = 0, hi = b->n;
     while (lo < hi) {
         int mid = (lo + hi) / 2;
@@ -15,13 +15,13 @@ static int find(const yc_bookmarks *b, size_t line, bool *found) {   /* where it
     return lo;
 }
 
-bool yc_bookmarks_has(const yc_bookmarks *b, size_t line) {
+bool yb_bookmarks_has(const yb_bookmarks *b, size_t line) {
     bool f;
     find(b, line, &f);
     return f;
 }
 
-void yc_bookmarks_set(yc_bookmarks *b, size_t line, bool on) {
+void yb_bookmarks_set(yb_bookmarks *b, size_t line, bool on) {
     bool f;
     int at = find(b, line, &f);
     if (f == on) return;
@@ -42,27 +42,27 @@ void yc_bookmarks_set(yc_bookmarks *b, size_t line, bool on) {
     b->n++;
 }
 
-bool yc_bookmarks_toggle(yc_bookmarks *b, size_t line) {
-    bool on = !yc_bookmarks_has(b, line);
-    yc_bookmarks_set(b, line, on);
+bool yb_bookmarks_toggle(yb_bookmarks *b, size_t line) {
+    bool on = !yb_bookmarks_has(b, line);
+    yb_bookmarks_set(b, line, on);
     return on;
 }
 
-bool yc_bookmarks_next(const yc_bookmarks *b, size_t line, size_t *out) {
+bool yb_bookmarks_next(const yb_bookmarks *b, size_t line, size_t *out) {
     if (!b->n) return false;
     for (int i = 0; i < b->n; i++) if (b->lines[i] > line) { *out = b->lines[i]; return true; }
     *out = b->lines[0];
     return true;
 }
 
-bool yc_bookmarks_prev(const yc_bookmarks *b, size_t line, size_t *out) {
+bool yb_bookmarks_prev(const yb_bookmarks *b, size_t line, size_t *out) {
     if (!b->n) return false;
     for (int i = b->n - 1; i >= 0; i--) if (b->lines[i] < line) { *out = b->lines[i]; return true; }
     *out = b->lines[b->n - 1];
     return true;
 }
 
-void yc_bookmarks_edit(yc_bookmarks *b, size_t start_line, size_t end_line, long long delta, bool whole_lines) {
+void yb_bookmarks_edit(yb_bookmarks *b, size_t start_line, size_t end_line, long long delta, bool whole_lines) {
     if (!b->n) return;
     /* first..last are the lines removed: from the one after start_line; from start_line itself when
      * whole lines go. With whole lines end_line is the line after the range, still there. */
@@ -83,18 +83,18 @@ void yc_bookmarks_edit(yc_bookmarks *b, size_t start_line, size_t end_line, long
     b->n = k;
 }
 
-void yc_bookmarks_follow(void *user, const yc_text *t, size_t at, size_t del, size_t ins_lines) {
-    yc_bookmarks *b = user;
+void yb_bookmarks_follow(void *user, const yb_text *t, size_t at, size_t del, size_t ins_lines) {
+    yb_bookmarks *b = user;
     if (!b->n) return;
-    size_t s = yc_text_line_of(t, at), e = yc_text_line_of(t, at + del);
-    bool whole = del > 0 && at == yc_text_line_start(t, s) && at + del == yc_text_line_start(t, e) && e > s;
+    size_t s = yb_text_line_of(t, at), e = yb_text_line_of(t, at + del);
+    bool whole = del > 0 && at == yb_text_line_start(t, s) && at + del == yb_text_line_start(t, e) && e > s;
     long long delta = (long long)ins_lines - (long long)(e - s);
     if (!del && !ins_lines) return;
-    if (!del) { yc_bookmarks_edit(b, s, s, delta, false); return; }   /* an insert: later lines move */
-    yc_bookmarks_edit(b, s, e, delta, whole);
+    if (!del) { yb_bookmarks_edit(b, s, s, delta, false); return; }   /* an insert: later lines move */
+    yb_bookmarks_edit(b, s, e, delta, whole);
 }
 
-void yc_bookmarks_free(yc_bookmarks *b) {
+void yb_bookmarks_free(yb_bookmarks *b) {
     free(b->lines);
     memset(b, 0, sizeof *b);
 }

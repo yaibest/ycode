@@ -25,7 +25,7 @@ typedef struct ljob {
     int api;
     char *url, *body;
     size_t nbody;
-    yc_http_header *hdrs;
+    yb_http_header *hdrs;
     int nhdrs;
     yc_llm_quirks q;
     int total_ms, idle_ms;
@@ -34,7 +34,7 @@ typedef struct ljob {
     int status, tries, retry_ms;
     yc_sse sse;
     yc_llm_dec dec;
-    yc_buf body_in;
+    yb_buf body_in;
     uv_timer_t timer;
 } ljob;
 
@@ -49,9 +49,9 @@ void yc_llm_get_stats(yc_llm_stats *out) {
 char *yc_llm_url(int api, const char *base) {
     size_t n = base ? strlen(base) : 0;
     while (n && base[n - 1] == '/') n--;
-    if (api == YC_LLM_CHAT) return yc_printf("%.*s/chat/completions", (int)n, base ? base : "");
+    if (api == YC_LLM_CHAT) return yb_printf("%.*s/chat/completions", (int)n, base ? base : "");
     bool v1 = n >= 3 && !memcmp(base + n - 3, "/v1", 3);   /* ".../v1": the version given; else the Anthropic base */
-    return yc_printf("%.*s%s/messages", (int)n, base ? base : "", v1 ? "" : "/v1");
+    return yb_printf("%.*s%s/messages", (int)n, base ? base : "", v1 ? "" : "/v1");
 }
 
 /* ---- the end ---- */
@@ -69,7 +69,7 @@ static void job_closed(uv_handle_t *h) {
     free(j->hdrs);
     yc_sse_free(&j->sse);
     yc_llm_dec_free(&j->dec);
-    yc_buf_free(&j->body_in);
+    yb_buf_free(&j->body_in);
     free(j);
 }
 
@@ -110,7 +110,7 @@ static void from_codec(void *u, const yc_llm_event *e) {
     if (j->ended) return;
     if (e->kind == YC_LLM_TEXT && j->text + e->n > j->max_text) {
         yc_llm_event part = *e;
-        part.n = yc_utf8_cut(e->text, e->n, j->max_text > j->text ? j->max_text - j->text : 0);
+        part.n = yb_utf8_cut(e->text, e->n, j->max_text > j->text ? j->max_text - j->text : 0);
         if (part.n) { j->text += part.n; L.st.text_bytes += part.n; hand_on(j, &part); }
         yc_llm_event done = { 0 };
         done.kind = YC_LLM_DONE;
@@ -170,9 +170,9 @@ static void on_head(void *u, uint64_t id, int status, const char *head, size_t n
     ljob *j = u;
     j->status = status;
     size_t ct = 0, ra = 0;
-    const char *t = yc_http_head_get(head, n, "Content-Type", &ct);
+    const char *t = yb_http_head_get(head, n, "Content-Type", &ct);
     j->streaming = status >= 200 && status < 300 && t && ct >= 17 && !memcmp(t, "text/event-stream", 17);
-    const char *r = yc_http_head_get(head, n, "Retry-After", &ra);
+    const char *r = yb_http_head_get(head, n, "Retry-After", &ra);
     j->retry_ms = 0;
     if (r && ra && ra < 8) {   /* seconds (a date: not waited for, the usual backoff instead) */
         int s = 0;
@@ -190,7 +190,7 @@ static void on_data(void *u, uint64_t id, const char *p, size_t n) {
         if (yc_sse_feed(&j->sse, p, n, on_sse, j) < 0) fail(j, YC_LLM_E_PROTOCOL, j->status, 0, YC_T("core-net-too-large"));
         return;
     }
-    if (j->body_in.len < YC_LLM_BODY_MAX) yc_buf_append(&j->body_in, p, n < YC_LLM_BODY_MAX - j->body_in.len ? n : YC_LLM_BODY_MAX - j->body_in.len);
+    if (j->body_in.len < YC_LLM_BODY_MAX) yb_buf_append(&j->body_in, p, n < YC_LLM_BODY_MAX - j->body_in.len ? n : YC_LLM_BODY_MAX - j->body_in.len);
 }
 
 static void on_done(void *u, uint64_t id, const yc_net_result *r) {
@@ -198,8 +198,8 @@ static void on_done(void *u, uint64_t id, const yc_net_result *r) {
     ljob *j = u;
     j->net = 0;
     if (j->ended) return;
-    if (r->err != YC_NET_OK) {
-        if (yc_net_err_transient(r->err) && retry(j, 0)) return;
+    if (r->err != YB_NET_OK) {
+        if (yb_net_err_transient(r->err) && retry(j, 0)) return;
         fail(j, YC_LLM_E_NET, 0, r->err, r->why);
         return;
     }
@@ -213,7 +213,7 @@ static void on_done(void *u, uint64_t id, const yc_net_result *r) {
     int s = j->status, err = YC_LLM_E_REJECTED;
     if (s == 400 && why && strstr(why, "stream_options") && drop_stream_options(j)) {   /* (not a try of its own) */
         free(why);
-        yc_buf_free(&j->body_in);
+        yb_buf_free(&j->body_in);
         send_it(j);
         return;
     }
@@ -221,8 +221,8 @@ static void on_done(void *u, uint64_t id, const yc_net_result *r) {
     else if (s == 404) err = YC_LLM_E_MODEL;
     else if (s == 429) err = YC_LLM_E_RATE;
     else if (s >= 500) err = YC_LLM_E_SERVER;
-    if ((err == YC_LLM_E_RATE || err == YC_LLM_E_SERVER) && retry(j, j->retry_ms)) { free(why); yc_buf_free(&j->body_in); return; }
-    char *said = why ? why : yc_printf("HTTP %d", s);
+    if ((err == YC_LLM_E_RATE || err == YC_LLM_E_SERVER) && retry(j, j->retry_ms)) { free(why); yb_buf_free(&j->body_in); return; }
+    char *said = why ? why : yb_printf("HTTP %d", s);
     fail(j, err, s, 0, said);
     free(said);
 }
@@ -233,7 +233,7 @@ static void send_it(ljob *j) {
     yc_sse_free(&j->sse);
     yc_llm_dec_free(&j->dec);
     j->dec.api = j->api;
-    yc_buf_free(&j->body_in);
+    yb_buf_free(&j->body_in);
     j->status = 0;
     j->streaming = false;
     yc_net_req q = { .method = "POST", .url = j->url, .headers = j->hdrs, .nheaders = j->nhdrs, .body = j->body, .nbody = j->nbody,
@@ -244,7 +244,7 @@ static void send_it(ljob *j) {
 /* ---- the interface ---- */
 
 static void add_header(ljob *j, const char *name, const char *value, bool secret) {
-    j->hdrs[j->nhdrs++] = (yc_http_header){ yc_strdup(name), yc_strdup(value), secret };
+    j->hdrs[j->nhdrs++] = (yb_http_header){ yb_strdup(name), yb_strdup(value), secret };
 }
 
 uint64_t yc_llm_start(const yc_llm_req *r, yc_llm_fn fn, void *u) {
@@ -270,7 +270,7 @@ uint64_t yc_llm_start(const yc_llm_req *r, yc_llm_fn fn, void *u) {
     if (r->key && *r->key) {
         if (j->api == YC_LLM_MESSAGES && j->q.x_api_key) add_header(j, "x-api-key", r->key, true);
         else {
-            char *b = yc_printf("Bearer %s", r->key);
+            char *b = yb_printf("Bearer %s", r->key);
             add_header(j, "Authorization", b, true);
             memset(b, 0, strlen(b));
             free(b);

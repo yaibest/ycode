@@ -142,7 +142,7 @@ char *yc_llm_error_text(const char *body, size_t n) {
     else if (yyjson_is_str(e)) { m = yyjson_get_str(e); len = yyjson_get_len(e); }
     if (!m) m = yc_llm_jstr(root, "message", &len);
     if (!m) m = yc_llm_jstr(root, "detail", &len);
-    char *out = m && len ? yc_strndup(m, yc_utf8_cut(m, len, 500)) : NULL;
+    char *out = m && len ? yb_strndup(m, yb_utf8_cut(m, len, 500)) : NULL;
     yyjson_doc_free(doc);
     return out;
 }

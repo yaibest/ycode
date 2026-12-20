@@ -16,8 +16,8 @@
 #include "wuffs-v0.4.c"
 
 /* one decoder's way through Wuffs: PNG's and JPEG's have the same calls */
-#define YC_DECODE(name, kind)                                                                                                     \
-    static bool name(const uint8_t *data, size_t len, const yc_png_alloc *a, uint32_t *w, uint32_t *h, uint8_t **out, size_t *out_len) { \
+#define YB_DECODE(name, kind)                                                                                                     \
+    static bool name(const uint8_t *data, size_t len, const yb_png_alloc *a, uint32_t *w, uint32_t *h, uint8_t **out, size_t *out_len) { \
         size_t dsize = sizeof__wuffs_##kind##__decoder();                                                                         \
         wuffs_##kind##__decoder *dec = malloc(dsize);                                                                             \
         if (!dec) return false;                                                                                                   \
@@ -31,11 +31,11 @@
         st = wuffs_##kind##__decoder__decode_image_config(dec, &ic, &src);                                                        \
         if (!wuffs_base__status__is_ok(&st)) goto done;                                                                           \
         uint32_t iw = wuffs_base__pixel_config__width(&ic.pixcfg), ih = wuffs_base__pixel_config__height(&ic.pixcfg);             \
-        if (!iw || !ih || iw > YC_PNG_MAX_SIDE || ih > YC_PNG_MAX_SIDE || (uint64_t)iw * ih * 4 > YC_PNG_MAX_BYTES) goto done;     \
+        if (!iw || !ih || iw > YB_PNG_MAX_SIDE || ih > YB_PNG_MAX_SIDE || (uint64_t)iw * ih * 4 > YB_PNG_MAX_BYTES) goto done;     \
         wuffs_base__pixel_config__set(&ic.pixcfg, WUFFS_BASE__PIXEL_FORMAT__RGBA_NONPREMUL, WUFFS_BASE__PIXEL_SUBSAMPLING__NONE, iw, ih); \
         n = (size_t)iw * ih * 4;                                                                                                  \
         uint64_t wlen = wuffs_##kind##__decoder__workbuf_len(dec).max_incl;                                                       \
-        if (wlen > YC_PNG_MAX_BYTES * 2u) goto done;                                                                              \
+        if (wlen > YB_PNG_MAX_BYTES * 2u) goto done;                                                                              \
         work = malloc(wlen ? (size_t)wlen : 1);                                                                                   \
         px = a->alloc(a->u, n);                                                                                                   \
         if (!work || !px) goto done;                                                                                              \
@@ -54,25 +54,25 @@
         return ok;                                                                                                                \
     }
 
-YC_DECODE(decode_png, png)
-YC_DECODE(decode_jpeg, jpeg)
+YB_DECODE(decode_png, png)
+YB_DECODE(decode_jpeg, jpeg)
 
-bool yc_decode_png(const uint8_t *data, size_t len, const yc_png_alloc *a, uint32_t *w, uint32_t *h, uint8_t **out, size_t *out_len) {
+bool yb_decode_png(const uint8_t *data, size_t len, const yb_png_alloc *a, uint32_t *w, uint32_t *h, uint8_t **out, size_t *out_len) {
     return decode_png(data, len, a, w, h, out, out_len);
 }
 
 static bool is_png(const uint8_t *d, size_t n) { return n >= 8 && !memcmp(d, "\x89PNG\r\n\x1a\n", 8); }
 static bool is_jpeg(const uint8_t *d, size_t n) { return n >= 3 && d[0] == 0xFF && d[1] == 0xD8 && d[2] == 0xFF; }
-bool yc_image_known(const uint8_t *data, size_t len) { return data && (is_png(data, len) || is_jpeg(data, len)); }
+bool yb_image_known(const uint8_t *data, size_t len) { return data && (is_png(data, len) || is_jpeg(data, len)); }
 
-bool yc_decode_image(const uint8_t *data, size_t len, const yc_png_alloc *a, uint32_t *w, uint32_t *h, uint8_t **out, size_t *out_len) {
+bool yb_decode_image(const uint8_t *data, size_t len, const yb_png_alloc *a, uint32_t *w, uint32_t *h, uint8_t **out, size_t *out_len) {
     if (!data) return false;
     if (is_png(data, len)) return decode_png(data, len, a, w, h, out, out_len);
     if (is_jpeg(data, len)) return decode_jpeg(data, len, a, w, h, out, out_len);
     return false;
 }
 
-uint8_t *yc_image_shrink(const uint8_t *rgba, uint32_t w, uint32_t h, uint32_t max_side, uint32_t *ow, uint32_t *oh) {
+uint8_t *yb_image_shrink(const uint8_t *rgba, uint32_t w, uint32_t h, uint32_t max_side, uint32_t *ow, uint32_t *oh) {
     if (!rgba || !w || !h || !max_side || (w <= max_side && h <= max_side)) return NULL;
     uint32_t nw = w >= h ? max_side : (uint32_t)((uint64_t)w * max_side / h), nh = w >= h ? (uint32_t)((uint64_t)h * max_side / w) : max_side;
     if (!nw) nw = 1;

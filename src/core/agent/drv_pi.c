@@ -59,7 +59,7 @@ static pi_sess *sess(yc_thread *t) { return t->drv; }
 static int64_t send_cmd(pi_sess *s, yyjson_mut_doc *d, yyjson_mut_val *o, const char *type) {
     int64_t id = ++s->next;
     char ids[32];
-    yc_snprintf(ids, sizeof ids, "y%lld", (long long)id);
+    yb_snprintf(ids, sizeof ids, "y%lld", (long long)id);
     yyjson_mut_obj_add_strcpy(d, o, "id", ids);
     yyjson_mut_obj_add_str(d, o, "type", type);
     yyjson_mut_doc_set_root(d, o);
@@ -73,12 +73,12 @@ static int64_t simple(pi_sess *s, const char *type) {
 }
 
 /* the images as pi's ImageContent; other files named in the text */
-static void add_images(yyjson_mut_doc *d, yyjson_mut_val *o, yc_buf *text, const yc_files *files) {
+static void add_images(yyjson_mut_doc *d, yyjson_mut_val *o, yb_buf *text, const yc_files *files) {
     yyjson_mut_val *imgs = NULL;
     for (int i = 0; files && i < files->n; i++) {
         const char *b64 = yc_files_b64(files, i);   /* made on the pool (C3) */
-        const char *mime = yc_image_mime(files->paths[i]);
-        if (!b64 || !mime) { yc_buf_puts(text, "\nAttached file: "); yc_buf_puts(text, files->paths[i]); continue; }
+        const char *mime = yb_image_mime(files->paths[i]);
+        if (!b64 || !mime) { yb_buf_puts(text, "\nAttached file: "); yb_buf_puts(text, files->paths[i]); continue; }
         if (!imgs) imgs = yyjson_mut_arr(d);
         yyjson_mut_val *im = yyjson_mut_arr_add_obj(d, imgs);
         yyjson_mut_obj_add_str(d, im, "type", "image");
@@ -108,11 +108,11 @@ static void send_prompt(yc_thread *t, const char *text, const yc_files *files) {
     }
     yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
     yyjson_mut_val *o = yyjson_mut_obj(d);
-    yc_buf body = { 0 };
-    yc_buf_puts(&body, text ? text : "");
+    yb_buf body = { 0 };
+    yb_buf_puts(&body, text ? text : "");
     add_images(d, o, &body, files);
     yyjson_mut_obj_add_strcpy(d, o, "message", body.p ? body.p : "");
-    yc_buf_free(&body);
+    yb_buf_free(&body);
     s->prompt_req = send_cmd(s, d, o, "prompt");
     s->in_turn = true;
     yc_ev_turn_started(t);
@@ -123,7 +123,7 @@ static void send_prompt(yc_thread *t, const char *text, const yc_files *files) {
 /* the model's "provider/id" */
 static char *model_value(yyjson_val *m) {
     const char *p = yc_jstr(m, "provider"), *id = yc_jstr(m, "id");
-    return id ? (p ? yc_printf("%s/%s", p, id) : yc_strdup(id)) : NULL;
+    return id ? (p ? yb_printf("%s/%s", p, id) : yb_strdup(id)) : NULL;
 }
 
 static void emit_config(yc_thread *t) {
@@ -245,14 +245,14 @@ static yyjson_doc *claude_input(const char *cname, yyjson_val *args) {
 }
 
 static char *result_text(yyjson_val *result) {
-    yc_buf b = { 0 };
+    yb_buf b = { 0 };
     size_t i, n;
     yyjson_val *c;
     yyjson_arr_foreach(yyjson_obj_get(result, "content"), i, n, c) {
         const char *x = yc_jstr(c, "type") && !strcmp(yc_jstr(c, "type"), "text") ? yc_jstr(c, "text") : NULL;
-        if (x) { if (b.len) yc_buf_puts(&b, "\n"); yc_buf_puts(&b, x); }
+        if (x) { if (b.len) yb_buf_puts(&b, "\n"); yb_buf_puts(&b, x); }
     }
-    return b.p ? yc_buf_take(&b) : NULL;
+    return b.p ? yb_buf_take(&b) : NULL;
 }
 
 static int tool_slot(pi_sess *s, const char *id, bool make) {
@@ -263,7 +263,7 @@ static int tool_slot(pi_sess *s, const char *id, bool make) {
         if (!s->tools[i].id[0] && free_at < 0) free_at = i;
     }
     if (!make || free_at < 0) return -1;
-    yc_snprintf(s->tools[free_at].id, PI_ID_MAX, "%s", id);
+    yb_snprintf(s->tools[free_at].id, PI_ID_MAX, "%s", id);
     s->tools[free_at].seen = 0;
     return free_at;
 }
@@ -315,9 +315,9 @@ static void on_tool_end(yc_thread *t, yyjson_val *ev) {
     if (yyjson_is_num(code) || yyjson_is_num(ms)) {   /* a command's exit and time, into its detail */
         char det[160];
         if (yyjson_is_num(code) && yyjson_is_num(ms))
-            yc_snprintf(det, sizeof det, "{\"v\":1,\"cmd\":{\"exit\":%d,\"ms\":%lld}}", (int)yyjson_get_num(code), (long long)yyjson_get_num(ms));
-        else if (yyjson_is_num(code)) yc_snprintf(det, sizeof det, "{\"v\":1,\"cmd\":{\"exit\":%d}}", (int)yyjson_get_num(code));
-        else yc_snprintf(det, sizeof det, "{\"v\":1,\"cmd\":{\"ms\":%lld}}", (long long)yyjson_get_num(ms));
+            yb_snprintf(det, sizeof det, "{\"v\":1,\"cmd\":{\"exit\":%d,\"ms\":%lld}}", (int)yyjson_get_num(code), (long long)yyjson_get_num(ms));
+        else if (yyjson_is_num(code)) yb_snprintf(det, sizeof det, "{\"v\":1,\"cmd\":{\"exit\":%d}}", (int)yyjson_get_num(code));
+        else yb_snprintf(det, sizeof det, "{\"v\":1,\"cmd\":{\"ms\":%lld}}", (long long)yyjson_get_num(ms));
         if (yc_jstr(yyjson_obj_get(ev, "args"), "command")) yc_ev_tool_detail(t, id, det);   /* (a command's only) */
     }
     free(out);
@@ -327,19 +327,19 @@ static void on_tool_end(yc_thread *t, yyjson_val *ev) {
 
 static char *strip_ansi(const char *s) {
     if (!s) return NULL;
-    yc_buf b = { 0 };
+    yb_buf b = { 0 };
     for (const char *p = s; *p && b.len < PI_NOTE_MAX; p++) {
         if (*p == 0x1b) {   /* ESC [ ... final byte */
             if (p[1] == '[') { p += 2; while (*p && !(*p >= 0x40 && *p <= 0x7e)) p++; if (!*p) break; }
             continue;
         }
         char c[2] = { *p, 0 };
-        yc_buf_puts(&b, c);
+        yb_buf_puts(&b, c);
     }
-    if (!b.p) return yc_strdup("");
-    size_t n = yc_utf8_cut(b.p, b.len, PI_NOTE_MAX);
+    if (!b.p) return yb_strdup("");
+    size_t n = yb_utf8_cut(b.p, b.len, PI_NOTE_MAX);
     b.p[n] = 0;
-    return yc_buf_take(&b);
+    return yb_buf_take(&b);
 }
 
 static void ui_respond(pi_sess *s, const char *id, const char *key, const char *value, int confirmed) {
@@ -364,7 +364,7 @@ static void on_dialog(yc_thread *t, yyjson_val *ev, const char *id, const char *
     yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
     yyjson_mut_val *qs = yyjson_mut_arr(d), *q = yyjson_mut_arr_add_obj(d, qs), *opts = yyjson_mut_arr(d);
     yyjson_mut_obj_add_str(d, q, "id", "q");
-    char *text = message && *message ? yc_printf("%s\n\n%s", title ? title : "", message) : yc_strdup(title ? title : YC_T("core-question"));
+    char *text = message && *message ? yb_printf("%s\n\n%s", title ? title : "", message) : yb_strdup(title ? title : YC_T("core-question"));
     yyjson_mut_obj_add_strcpy(d, q, "question", text);
     free(text);
     if (select) {
@@ -382,28 +382,28 @@ static void on_dialog(yc_thread *t, yyjson_val *ev, const char *id, const char *
     yyjson_mut_doc_set_root(d, qs);
     yyjson_doc *im = yyjson_mut_doc_imut_copy(d, NULL);
     yyjson_mut_doc_free(d);
-    char *token = yc_printf("x%s\x1f%s", method, id);   /* the method, then pi's id: drv_answer's */
+    char *token = yb_printf("x%s\x1f%s", method, id);   /* the method, then pi's id: drv_answer's */
     yc_item *it = yc_ev_question(t, yyjson_doc_get_root(im), !select && !confirm, token);
     free(token);
     yyjson_doc_free(im);
     if (!it || it->resolved) return;   /* (answered at once: a bot's auto mode does not answer questions, but be safe) */
-    yc_snprintf(s->dialogs[k].id, PI_ID_MAX, "%s", id);
+    yb_snprintf(s->dialogs[k].id, PI_ID_MAX, "%s", id);
     double ms = yyjson_get_num(yyjson_obj_get(ev, "timeout"));
-    s->dialogs[k].until = ms > 0 ? yc_now() + ms / 1000.0 : 0;
+    s->dialogs[k].until = ms > 0 ? yb_now() + ms / 1000.0 : 0;
     s->dialogs[k].seq = it->seq;
 }
 
 /* a dialog past its timeout: pi gave up on it by itself (it does not say so), its card expired */
 static void dialogs_expire(yc_thread *t) {
     pi_sess *s = sess(t);
-    double now = yc_now();
+    double now = yb_now();
     for (int k = 0; k < PI_DIALOGS; k++) {
         if (!s->dialogs[k].id[0] || !s->dialogs[k].until || now < s->dialogs[k].until) continue;
         s->dialogs[k].id[0] = 0;
         yc_item *it = yc_item_get(t, s->dialogs[k].seq);
         if (!it || it->resolved) continue;
         it->resolved = 2;
-        yc_replace(&it->output, "Expired");
+        yb_replace(&it->output, "Expired");
         free(it->token);
         it->token = NULL;
         yc_item_emit(t, it);
@@ -450,7 +450,7 @@ static void on_message_end(yc_thread *t, yyjson_val *msg) {
     }
     if (strcmp(role, "assistant")) return;
     const char *stop = yc_jstr(msg, "stopReason");
-    if (stop && !strcmp(stop, "error")) yc_replace(&s->error, yc_jstr(msg, "errorMessage") ? yc_jstr(msg, "errorMessage") : YC_T("core-prompt-failed"));
+    if (stop && !strcmp(stop, "error")) yb_replace(&s->error, yc_jstr(msg, "errorMessage") ? yc_jstr(msg, "errorMessage") : YC_T("core-prompt-failed"));
     else if (stop && !strcmp(stop, "aborted")) s->aborted = true;
     else if (stop) { free(s->error); s->error = NULL; }
     yyjson_val *u = yyjson_obj_get(msg, "usage");   /* J54: this reply's */
@@ -475,7 +475,7 @@ static void on_update(yc_thread *t, yyjson_val *ev) {
     if (thought || !strcmp(type, "text_delta")) {
         const char *delta = yc_jstr(a, "delta");
         char mid[48];
-        yc_snprintf(mid, sizeof mid, "pi%d.%d", s->msg_no, (int)yyjson_get_num(yyjson_obj_get(a, "contentIndex")));
+        yb_snprintf(mid, sizeof mid, "pi%d.%d", s->msg_no, (int)yyjson_get_num(yyjson_obj_get(a, "contentIndex")));
         if (delta && *delta) yc_ev_text(t, thought, mid, delta, strlen(delta));
     }
 }
@@ -517,11 +517,11 @@ static void on_event(yc_thread *t, const char *type, yyjson_val *ev) {
     } else if (!strcmp(type, "session_info_changed")) {
         if (yc_jstr(ev, "name")) yc_ev_title(t, yc_jstr(ev, "name"));
     } else if (!strcmp(type, "thinking_level_changed")) {
-        if (yc_jstr(ev, "level")) { yc_replace(&s->level, yc_jstr(ev, "level")); emit_config(t); }
+        if (yc_jstr(ev, "level")) { yb_replace(&s->level, yc_jstr(ev, "level")); emit_config(t); }
     } else if (!strcmp(type, "extension_ui_request")) {
         on_extension(t, ev);
     } else if (!strcmp(type, "extension_error")) {
-        char *m = yc_printf("%s: %s", yc_jstr(ev, "extensionPath") ? yc_jstr(ev, "extensionPath") : "extension", yc_jstr(ev, "error") ? yc_jstr(ev, "error") : "");
+        char *m = yb_printf("%s: %s", yc_jstr(ev, "extensionPath") ? yc_jstr(ev, "extensionPath") : "extension", yc_jstr(ev, "error") ? yc_jstr(ev, "error") : "");
         char *clean = strip_ansi(m);
         yc_add_note(t, IT_INFO, clean);
         free(clean);
@@ -549,7 +549,7 @@ static void on_state(yc_thread *t, yyjson_val *data) {
     const char *file = yc_jstr(data, "sessionFile"), *sid = yc_jstr(data, "sessionId");
     if (file || sid) yc_ev_session(t, file ? file : sid);   /* --session takes the file wherever the thread's folder is */
     take_model(s, yyjson_obj_get(data, "model"));
-    if (yc_jstr(data, "thinkingLevel")) yc_replace(&s->level, yc_jstr(data, "thinkingLevel"));
+    if (yc_jstr(data, "thinkingLevel")) yb_replace(&s->level, yc_jstr(data, "thinkingLevel"));
     if (yc_jstr(data, "sessionName") && (!t->title || !*t->title)) yc_ev_title(t, yc_jstr(data, "sessionName"));
     if (!s->levels_req) s->levels_req = simple(s, "get_available_thinking_levels");
     if (s->phase == PH_START && s->fork_at) {   /* G8: back to the turn kept first */
@@ -637,7 +637,7 @@ static void on_response(yc_thread *t, int64_t id, yyjson_val *msg) {
         int size = yc_jcount(yyjson_get_num(yyjson_obj_get(cu, "contextWindow")));
         if (size <= 0) size = s->window;
         double cost = yyjson_get_num(yyjson_obj_get(data, "cost"));
-        char *ctext = cost > 0 ? yc_printf("%.2f USD", cost) : NULL;
+        char *ctext = cost > 0 ? yb_printf("%.2f USD", cost) : NULL;
         if (ok && used > 0 && size > 0) yc_ev_usage(t, used, size, ctext);   /* (null after a compaction: kept as it was) */
         free(ctext);
     } else if (id == s->points_req) {   /* the last message's entry: this turn's (G8) */
@@ -727,8 +727,8 @@ static void on_agent_exit(yc_rpc *r, int64_t status, const char *tail, void *u) 
     free(held);
     yc_files_free(held_files);
     if (!was_busy) return;
-    char code[24], *more = tail && *tail ? yc_printf("\n\n%s", tail) : NULL;
-    yc_snprintf(code, sizeof code, "%lld", (long long)status);
+    char code[24], *more = tail && *tail ? yb_printf("\n\n%s", tail) : NULL;
+    yb_snprintf(code, sizeof code, "%lld", (long long)status);
     char *e = yc_t("core-agent-exited", code, more ? more : "");
     free(more);
     yc_ev_turn_ended(t, NULL, e);
@@ -740,8 +740,8 @@ static const yc_rpc_handlers RPC = { on_message, on_agent_exit, NULL };
 static void argv_add(char ***argv, int *n, const char *a, const char *b) {
     *argv = realloc(*argv, sizeof(char *) * (size_t)(*n + 3));
     if (!*argv) abort();
-    (*argv)[(*n)++] = yc_strdup(a);
-    if (b) (*argv)[(*n)++] = yc_strdup(b);
+    (*argv)[(*n)++] = yb_strdup(a);
+    if (b) (*argv)[(*n)++] = yb_strdup(b);
     (*argv)[*n] = NULL;
 }
 
@@ -765,10 +765,10 @@ static bool start(yc_thread *t) {
     char *bg = yc_session_instructions(t);   /* batch 8 J2: a role's background (a bot's memory with it), again on a resume (it may have changed) */
     if (bg && *bg) argv_add(&argv, &n, "--append-system-prompt", bg);
     free(bg);
-    if (t->resume_at) s->fork_at = yc_strdup(t->resume_at);   /* G8: a rollback made while it was not running */
+    if (t->resume_at) s->fork_at = yb_strdup(t->resume_at);   /* G8: a rollback made while it was not running */
     char **env = yc_agent_env(a, NULL, &err);
     s->rpc = env ? yc_rpc_spawn(&CORE.loop, argv, yc_thread_cwd(t), env, &RPC, t, &err) : NULL;
-    yc_env_free_list(env);
+    yb_env_free_list(env);
     yc_argv_free(argv);
     if (!s->rpc) {
         t->drv = NULL;
@@ -790,7 +790,7 @@ static bool start(yc_thread *t) {
 static void drv_prompt(yc_thread *t, const char *text, const yc_files *files) {
     if (t->drv && sess(t)->phase == PH_READY && !sess(t)->in_turn) { send_prompt(t, text, files); return; }
     if (!t->drv && !start(t)) return;
-    yc_replace(&sess(t)->pending, text);
+    yb_replace(&sess(t)->pending, text);
     yc_files_free(sess(t)->pending_files);
     sess(t)->pending_files = yc_files_copy(files);
 }
@@ -820,7 +820,7 @@ static void drv_answer(yc_thread *t, yc_item *it, const char *option) {
     const char *sep = strchr(it->token, '\x1f');
     if (!sep) return;
     char method[16];
-    yc_snprintf(method, sizeof method, "%.*s", (int)(sep - it->token - 1), it->token + 1);
+    yb_snprintf(method, sizeof method, "%.*s", (int)(sep - it->token - 1), it->token + 1);
     const char *id = sep + 1;
     for (int k = 0; k < PI_DIALOGS; k++) if (!strcmp(s->dialogs[k].id, id)) s->dialogs[k].id[0] = 0;
     yyjson_doc *ad = option && strcmp(option, YC_QUESTION_SKIP) ? yc_question_answers(it, option) : NULL;
@@ -841,11 +841,11 @@ static void drv_set_config(yc_thread *t, const char *cid, const char *value) {
         const char *sl = strchr(value, '/');
         if (sl) { yyjson_mut_obj_add_strncpy(d, o, "provider", value, (size_t)(sl - value)); yyjson_mut_obj_add_strcpy(d, o, "modelId", sl + 1); }
         else yyjson_mut_obj_add_strcpy(d, o, "modelId", value);
-        yc_replace(&s->want_model, value);
+        yb_replace(&s->want_model, value);
         s->model_req = send_cmd(s, d, o, "set_model");
     } else if (!strcmp(cid, "thought_level")) {
         yyjson_mut_obj_add_strcpy(d, o, "level", value);
-        yc_replace(&s->want_level, value);
+        yb_replace(&s->want_level, value);
         s->level_req = send_cmd(s, d, o, "set_thinking_level");
     } else {
         yyjson_mut_doc_free(d);
@@ -885,7 +885,7 @@ static int drv_rollback(yc_thread *t, int keep) {
         return YC_ROLLBACK_ASKED;   /* G8: its answer decides */
     }
     if (t->drv) drv_shutdown(t);
-    yc_replace(&t->resume_at, at);   /* forked first when it starts again */
+    yb_replace(&t->resume_at, at);   /* forked first when it starts again */
     yc_save_resume(t);
     return YC_ROLLBACK_DONE;
 }
@@ -896,12 +896,12 @@ static bool drv_steer(yc_thread *t, const char *text, const yc_files *files) {
     if (!s || s->phase != PH_READY || !s->in_turn || s->compacting || s->steer_req) return false;
     yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
     yyjson_mut_val *o = yyjson_mut_obj(d);
-    yc_buf body = { 0 };
-    yc_buf_puts(&body, text ? text : "");
+    yb_buf body = { 0 };
+    yb_buf_puts(&body, text ? text : "");
     add_images(d, o, &body, files);
     yyjson_mut_obj_add_strcpy(d, o, "message", body.p ? body.p : "");
-    yc_buf_free(&body);
-    yc_replace(&s->steer_text, text);
+    yb_buf_free(&body);
+    yb_replace(&s->steer_text, text);
     s->steer_req = send_cmd(s, d, o, "steer");
     return true;
 }

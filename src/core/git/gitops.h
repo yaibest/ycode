@@ -98,6 +98,6 @@ int yc_git_parse_name_status(const char *out, size_t n, yc_git_entry *e, int max
 #define YC_BLAME_COMMITS 4096
 #define YC_BLAME_LINES 200000
 #include "base/util.h"
-int yc_git_parse_blame(const char *out, size_t n, yc_buf *b);
+int yc_git_parse_blame(const char *out, size_t n, yb_buf *b);
 
 #endif

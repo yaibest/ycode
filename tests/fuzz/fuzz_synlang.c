@@ -26,36 +26,36 @@ static bool read_line(void *user, size_t i, const char **bytes, size_t *len) {
     return true;
 }
 
-static void lex_all(const yc_language *l, const char *text, size_t n) {
-    static uint32_t chars[YC_SYN_MAX_LINE_CHARS + 2];
-    static yc_token toks[1024];
+static void lex_all(const yb_language *l, const char *text, size_t n) {
+    static uint32_t chars[YB_SYN_MAX_LINE_CHARS + 2];
+    static yb_token toks[1024];
     size_t *starts = malloc(sizeof *starts * (n + 2)), nlines = 0;
-    yc_line_state *states = malloc(sizeof *states * (n + 2));
+    yb_line_state *states = malloc(sizeof *states * (n + 2));
     if (!starts || !states) abort();
-    yc_line_state st = { 0, 0, 0 };
+    yb_line_state st = { 0, 0, 0 };
     for (size_t at = 0;;) {
         starts[nlines] = at;
         states[nlines++] = st;
         const char *nl = memchr(text + at, '\n', n - at);
         size_t end = nl ? (size_t)(nl - text) : n;
-        size_t nc = yc_syn_decode(text + at, end - at, chars, NULL, YC_SYN_MAX_LINE_CHARS + 1);
-        if (nc <= YC_SYN_MAX_LINE_CHARS) {
+        size_t nc = yb_syn_decode(text + at, end - at, chars, NULL, YB_SYN_MAX_LINE_CHARS + 1);
+        if (nc <= YB_SYN_MAX_LINE_CHARS) {
             size_t count = 0;
-            (void)yc_syn_line(l, chars, nc, st, toks, 1024, &count);
+            (void)yb_syn_line(l, chars, nc, st, toks, 1024, &count);
             for (size_t k = 0; k < count; k++)
-                if (toks[k].start >= toks[k].end || toks[k].end > nc || toks[k].kind >= YC_TOK_COUNT) abort();
-            st = yc_syn_scan(l, chars, nc, st);
+                if (toks[k].start >= toks[k].end || toks[k].end > nc || toks[k].kind >= YB_TOK_COUNT) abort();
+            st = yb_syn_scan(l, chars, nc, st);
         }
         if (!nl) break;
         at = end + 1;
     }
     doc d = { text, n, starts, nlines };
-    yc_highlighter *h = yc_highlighter_new(l);
+    yb_highlighter *h = yb_highlighter_new(l);
     for (size_t i = 0; i < nlines; i++) {
-        yc_line_state got;
-        if (yc_highlighter_state_at(h, read_line, &d, nlines, i, nlines + 1, &got) && !yc_syn_state_eq(got, states[i])) abort();
+        yb_line_state got;
+        if (yb_highlighter_state_at(h, read_line, &d, nlines, i, nlines + 1, &got) && !yb_syn_state_eq(got, states[i])) abort();
     }
-    yc_highlighter_free(h);
+    yb_highlighter_free(h);
     free(starts);
     free(states);
 }
@@ -96,8 +96,8 @@ static size_t made_file(const uint8_t *p, size_t n, char *out, size_t cap) {
     size_t used = n < sizeof b ? n : sizeof b;
     memcpy(b, p, used);
     const char *base = PICK(BASES, b[0]);
-    size_t at = (size_t)yc_snprintf(out, cap, "{\"id\": \"made\"");
-#define ADD(...) at += (size_t)yc_snprintf(out + at, cap - at, __VA_ARGS__)
+    size_t at = (size_t)yb_snprintf(out, cap, "{\"id\": \"made\"");
+#define ADD(...) at += (size_t)yb_snprintf(out + at, cap - at, __VA_ARGS__)
     if (base) ADD(", \"base\": \"%s\"", base);
     ADD(", \"extensions\": [\"made\"]");
     uint32_t bits = (uint32_t)b[1] | (uint32_t)b[2] << 8 | (uint32_t)b[3] << 16 | (uint32_t)b[4] << 24;
@@ -148,22 +148,22 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     const char *names[3] = { "a.json", "b.json", "c.json" };
     const char *texts[3] = { file, file, NULL };
     size_t lens[3] = { flen, flen, 0 };
-    yc_syn_report rep;
-    yc_syn_set *s = yc_syn_set_build(names, texts, lens, 3, 1, &rep);
-    if (rep.n != 3 || rep.files[2].code != YC_SYNF_TOO_LARGE || rep.files[0].code >= YC_SYNF_COUNT) abort();
-    if (rep.files[0].code == YC_SYNF_OK && rep.files[1].code != YC_SYNF_DUP) abort();
-    const yc_language *l = rep.files[0].code == YC_SYNF_OK ? yc_syn_set_find(s, rep.files[0].id) : NULL;
-    if (rep.files[0].code == YC_SYNF_OK && (!l || l->set != s)) abort();
+    yb_syn_report rep;
+    yb_syn_set *s = yb_syn_set_build(names, texts, lens, 3, 1, &rep);
+    if (rep.n != 3 || rep.files[2].code != YB_SYNF_TOO_LARGE || rep.files[0].code >= YB_SYNF_COUNT) abort();
+    if (rep.files[0].code == YB_SYNF_OK && rep.files[1].code != YB_SYNF_DUP) abort();
+    const yb_language *l = rep.files[0].code == YB_SYNF_OK ? yb_syn_set_find(s, rep.files[0].id) : NULL;
+    if (rep.files[0].code == YB_SYNF_OK && (!l || l->set != s)) abort();
     if (l) {
         lex_all(l, text, n);
         /* the same text in a fence of the set's Markdown */
         char *md = malloc(n + 64);
         if (!md) abort();
-        int k = yc_snprintf(md, 64, "```%s\n", l->id);
+        int k = yb_snprintf(md, 64, "```%s\n", l->id);
         memcpy(md + k, text, n);
-        lex_all(yc_syn_set_find(s, "markdown"), md, (size_t)k + n);
+        lex_all(yb_syn_set_find(s, "markdown"), md, (size_t)k + n);
         free(md);
     }
-    yc_syn_set_free(s);
+    yb_syn_set_free(s);
     return 0;
 }

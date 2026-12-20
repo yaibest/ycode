@@ -127,11 +127,11 @@ bool yc_upd_parse(const char *json, size_t n, const char *platform, yc_upd_manif
     yyjson_doc *d = yyjson_read(json, n, 0);
     yyjson_val *o = yyjson_doc_get_root(d);
     bool ok = false;
-    yc_version v;
+    yb_version v;
     if (!yyjson_is_obj(o) || yyjson_get_int(yyjson_obj_get(o, "schema")) != 1) { *why = "not a manifest of schema 1"; goto done; }
-    if (!str_into(o, "version", out->version, sizeof out->version, true) || !yc_version_parse(out->version, strlen(out->version), &v)) { *why = "no version"; goto done; }
+    if (!str_into(o, "version", out->version, sizeof out->version, true) || !yb_version_parse(out->version, strlen(out->version), &v)) { *why = "no version"; goto done; }
     if (!str_into(o, "channel", out->channel, sizeof out->channel, true) || (strcmp(out->channel, "stable") && strcmp(out->channel, "preview"))) { *why = "no channel"; goto done; }
-    if (!str_into(o, "min_from", out->min_from, sizeof out->min_from, false) || (out->min_from[0] && !yc_version_parse(out->min_from, strlen(out->min_from), &v))) { *why = "a bad min_from"; goto done; }
+    if (!str_into(o, "min_from", out->min_from, sizeof out->min_from, false) || (out->min_from[0] && !yb_version_parse(out->min_from, strlen(out->min_from), &v))) { *why = "a bad min_from"; goto done; }
     if (!str_into(o, "date", out->date, sizeof out->date, false)) goto done;
     yyjson_val *notes = yyjson_obj_get(o, "notes"), *sum = yyjson_obj_get(o, "summary");
     if ((notes && !yyjson_is_obj(notes)) || (sum && !yyjson_is_obj(sum))) goto done;

@@ -27,7 +27,7 @@
 | `src/core/remote/envs.c` | 环境目录 `remote/environments.json`、`EV_ENVS`、`CMD_ENV`、每个远程环境的窗口状态（`ui_state` 的 `env:<id>`） |
 | `src/core/remote/browse.c` | `RK_BROWSE`：远程窗口添加项目时列那台机器的文件夹 |
 | `src/core/headless.c` | `ycoded`：不链接 CUI 的 core（`--core`、`--bridge`、`--version`） |
-| `src/os/machine.c` | `yc_machine_id`：数据目录里的 `machine.id`（随机 128 位） |
+| `src/os/machine.c` | `yb_machine_id`：数据目录里的 `machine.id`（随机 128 位） |
 | `src/ui/link_ssh.c` | 系统的 `ssh -T`、找 bridge 那一行、按帧说话、退避重连、askpass 的本机端点、发构建 |
 | `src/client/link_npf.c` | 直连环境：libnpf 的直连实例、`ycode` 服务、主通道上按帧说话 |
 | `src/core/remote/host.c` | `ycode --remote-host`：主机的辅助进程（libnpf 只在这里跑） |
@@ -43,7 +43,7 @@
 - **权限档**：远程连接的第一帧是 `CMD_BRIDGE`（token、路线 `ssh`/`npf`、设备指纹、档 VIEW/FULL），之后才是客户端自己的 `CMD_HELLO`。bridge 和以后的辅助进程都这样标，`clients.c` 不解析别的东西。本机客户端的档是 LOCAL。每帧在交给 core 之前查 `yc_scope_allows`，不够的回 `EV_TOAST core-remote-refused`（`CMD_QUIT`、`CMD_RAISE` 只记日志不提示：远程 link 本来就不发）。没登记的 `CMD_*` 从任何客户端都会被拒，`test_route` 断言全部登记了（`CMD_KINDS` 是哨兵）。
 - **协议范围**：`CMD_HELLO` 的 i3 是最低版本（0 当作只有 i1），ver 是能力位；core 取交集。不相交时远程客户端收到 `EV_HELLO i1=0, s1={"incompatible":true,"min","max"}`，写完再断开（`uv_shutdown`）。本机客户端照旧直接关。`YC_CAPS` 现在是 0（紧凑编码在第 2 步）。
 - **retire 只看本机**：远程客户端的构建不同不再触发 `yc_core_retire`。
-- **构建号**：`yc_build_number()` = 版本 + `+` + 配置时的提交号（`git rev-parse --short=10`，CMake 配置时取，不在 git 里是 `nogit`）。开发时提交后不重新配置，号码就是旧的：SSH 路线两边比的是号码，自己编的两边都要重新配置。`yc_build_id` 保留给本机的“文件被替换”。
+- **构建号**：`yc_build_number()` = 版本 + `+` + 配置时的提交号（`git rev-parse --short=10`，CMake 配置时取，不在 git 里是 `nogit`）。开发时提交后不重新配置，号码就是旧的：SSH 路线两边比的是号码，自己编的两边都要重新配置。`yb_build_id` 保留给本机的“文件被替换”。
 - **EV_HELLO 的 s1**：`{machine, os, sep, home, build, remote, scope, route}`；base 是 core 的时钟（毫秒），`EV_PONG` 也带。UI 存在 `M.core`，`clock_skew` 还没有地方用（R7 的“3 分钟前”以后改）。
 - **慢客户端**：远程客户端写出未取的字节过 `REMOTE_BACKLOG`（4 MB，`YCODE_REMOTE_BACKLOG`）后不再写，事件进 `yc_hold` 合并：同一条目的 `EV_APPEND` 接成一条、整条 `EV_ITEM` 顶掉之前的步骤（不越过同线程的 `EV_TRUNCATE`）、资源的快照顶掉同键之前的、线程和项目的状态类事件原位替换（保持位置，免得条目跑到线程前面）。降到一半再按预算写。合并后超过 `YC_HOLD_MAX`（16 MB）或 60 s 一个字节都没取，断开。`yc_clients_backlog`（B7：停读 agent 的依据）只算本机客户端。计数：`yc_clients_remote_stats`。
 - **通知只发一处**：core 记每个远程客户端最近一次“人的”命令（不算 ping、订阅、ACK、窗口状态）的时间；`YC_NOTIFY_RECENT`（300 s）内有过的里面挑最近的，没有就都发。每个远程客户端在自己那份变了时收到 `EV_NOTIFIER`。`view.c` 的 `post` 在 `M.core.remote && !notify_here` 时不弹。本机窗口不收这个事件，照旧。
@@ -67,7 +67,7 @@
   - 界面：连接中的横条换成一张卡片（`view.c` 的 `paint_install_card`，内容由 `envview.c` 的 `ui_env_install_card` 算）：“正在把 YCode 装到 <名字>（<机器>）”，三步“下载到本机 / 上传到主机 / 在主机上启动”（本机已有时第一步是“本机已有”），做完的打勾，当前一步下面是进度条和“1.2 / 3.1 MB”，发的是 .xz 时写“已压缩（主机解压后 8.4 MB）”；还在核对签名清单、或字节数未知时是来回走的进度条。
   - 为什么经 core：出站 HTTP 只有 core 发（`core/net`）。为什么是 CMD + EV、不是资源：资源只从当前环境的 core 来，这件事归本机 core，而当前环境是远程那个；和 `EV_ENV_BACKUP` 一样走“这台电脑的事件”（`proto/link.c` 的 `home_kind`）。
   - 测试：`tests/run.sh` 第 29 组两次：先是 PATH 里没有 xz 的主机（macOS 的 `/usr/bin`）：从假的 Release（`tests/mock_net.py` 的 `/rel/`，大文件分块慢慢发；`YCODE_HOSTBUILD_FETCH=1` 不用本机的、`YCODE_HOSTBUILD_URL`、`YCODE_UPDATE_PUBKEY` 测试自己生成的钥匙）下载、本机解开、发 raw，看到三步和两张截图（`envswitch-install-download`、`envswitch-install-upload`），`info.json` 写了这个版本，事先放的别的版本的目录和旧布局的目录被删掉；再是 PATH 里有 xz 的主机：不再下载，`.xz` 原样发过去由主机解开。单测 `test_unxz`（xz 5.4.6 做的三种样本：不加过滤器、x86、ARM64；截断、改坏、上限、两个流、尾部垃圾）、`test_bridgeline`（need 行的 xz 版本）、`test_update`（`SHA256SUMS`）；fuzz `fuzz_unxz`，`fuzz_update`、`fuzz_bridge_banner` 也喂新代码。
-- bridge 连 `run/core.sock`，没有就 `yc_spawn_core` 起一个（15 s 内等它监听）；写一行 `\0ycode-bridge 1 <最低> <最高> <构建号> <机器 id> <token>`，再给 core 写 `CMD_BRIDGE`（路线 ssh、档 FULL：SSH 已经让这个人以本机用户身份进来了）。两个方向各有 8 MB 的未取上限，超过就停读另一边。
+- bridge 连 `run/core.sock`，没有就 `yb_spawn_core` 起一个（15 s 内等它监听）；写一行 `\0ycode-bridge 1 <最低> <最高> <构建号> <机器 id> <token>`，再给 core 写 `CMD_BRIDGE`（路线 ssh、档 FULL：SSH 已经让这个人以本机用户身份进来了）。两个方向各有 8 MB 的未取上限，超过就停读另一边。
 - 客户端找那一行时丢掉前面最多 64 KB（shell 启动时的输出），然后同一块里剩下的字节就是帧。
 
 ### link_ssh

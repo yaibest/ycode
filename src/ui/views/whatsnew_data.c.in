@@ -4,7 +4,7 @@
 #include <stddef.h>
 
 @YC_CHANGELOG_ARRAYS@
-const yc_changelog_file yc_changelog_files[] = {
+const yb_changelog_file yc_changelog_files[] = {
 @YC_CHANGELOG_TABLE@    { NULL, NULL, NULL, 0 }
 };
 const int yc_changelog_nfiles = (int)(sizeof yc_changelog_files / sizeof yc_changelog_files[0]) - 1;

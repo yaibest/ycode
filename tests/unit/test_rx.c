@@ -7,20 +7,20 @@
 /* the group g of the first match of p in s, "" none, "<no>" when nothing matches */
 static const char *grp(const char *p, const char *s, int g) {
     static char out[256];
-    yc_rx *rx = yc_rx_new(p);
-    yc_rx_match m;
+    yb_rx *rx = yb_rx_new(p);
+    yb_rx_match m;
     if (!rx) return "<bad>";
-    if (!yc_rx_find(rx, s, strlen(s), 0, &m)) { yc_rx_free(rx); return "<no>"; }
+    if (!yb_rx_find(rx, s, strlen(s), 0, &m)) { yb_rx_free(rx); return "<no>"; }
     if (m.start[g] < 0) snprintf(out, sizeof out, "<unset>");
     else snprintf(out, sizeof out, "%.*s", (int)(m.end[g] - m.start[g]), s + m.start[g]);
-    yc_rx_free(rx);
+    yb_rx_free(rx);
     return out;
 }
 
 static const char *named(const char *p, const char *s, const char *name) {
-    yc_rx *rx = yc_rx_new(p);
-    int g = yc_rx_group(rx, name);
-    yc_rx_free(rx);
+    yb_rx *rx = yb_rx_new(p);
+    int g = yb_rx_group(rx, name);
+    yb_rx_free(rx);
     return g < 0 ? "<noname>" : grp(p, s, g);
 }
 
@@ -41,9 +41,9 @@ void test_rx(void) {
     CHECK(!strcmp(grp("^a", "ba", 0), "<no>") && !strcmp(grp("a$", "ab", 0), "<no>"));
     CHECK(!strcmp(grp("(a*)*b", "aab", 0), "aab"));                     /* an empty loop ends */
     CHECK(!strcmp(grp("\\w+", "名字x", 0), "名字x"));                     /* UTF-8 bytes are word bytes */
-    CHECK(yc_rx_new("(") == NULL && yc_rx_new("a)") == NULL && yc_rx_new("[a") == NULL && yc_rx_new("(?=a)") == NULL);
-    yc_rx *rx = yc_rx_new("o");
-    yc_rx_match m;
-    CHECK(yc_rx_find(rx, "foo", 3, 2, &m) && m.start[0] == 2);           /* from a position */
-    yc_rx_free(rx);
+    CHECK(yb_rx_new("(") == NULL && yb_rx_new("a)") == NULL && yb_rx_new("[a") == NULL && yb_rx_new("(?=a)") == NULL);
+    yb_rx *rx = yb_rx_new("o");
+    yb_rx_match m;
+    CHECK(yb_rx_find(rx, "foo", 3, 2, &m) && m.start[0] == 2);           /* from a position */
+    yb_rx_free(rx);
 }

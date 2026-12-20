@@ -38,8 +38,8 @@ typedef struct {
 } yc_browse_sink;   /* any of them NULL: not wanted. The pointers are into the blob */
 void yc_browse_parse(const char *blob, size_t n, const yc_browse_sink *sink, void *u);
 
-void yc_browse_put_folder(yc_buf *b, const char *name, int64_t modified, bool with_time);   /* (a name with '\n': left out) */
-void yc_browse_put_file(yc_buf *b, const char *name, int64_t modified, uint64_t bytes);     /* (the same) */
-void yc_browse_put_place(yc_buf *b, int kind, const char *path, const char *name);           /* (a path with '\t' or '\n': left out) */
+void yc_browse_put_folder(yb_buf *b, const char *name, int64_t modified, bool with_time);   /* (a name with '\n': left out) */
+void yc_browse_put_file(yb_buf *b, const char *name, int64_t modified, uint64_t bytes);     /* (the same) */
+void yc_browse_put_place(yb_buf *b, int kind, const char *path, const char *name);           /* (a path with '\t' or '\n': left out) */
 
 #endif

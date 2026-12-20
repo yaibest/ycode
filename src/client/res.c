@@ -120,25 +120,25 @@ static void slot_del(ui_res *r) {
 
 const ui_res *ui_res_peek(yc_rkey key) { return find(key); }
 
-static int trace = -1, trace_left = YC_TRACE_LINES;
+static int trace = -1, trace_left = YB_TRACE_LINES;
 #define TRACE_FIRST 0.3
 
 /* asks the core for the data (CMD_SUB): its answer is timed from the first ask (V3) */
 static void send_key(int kind, const ui_res *r, int i3, uint64_t ver);
 static void ask(ui_res *r, int i3, uint64_t ver) {
-    if (!r->asked_at) r->asked_at = yc_now();
+    if (!r->asked_at) r->asked_at = yb_now();
     send_key(CMD_SUB, r, i3, ver);
 }
 
 /* the answer is in: counted as a first look (placeholders meanwhile) or a refresh (the old copy shown) */
 static void answered(ui_res *r, bool shown, const char *how) {
     if (!r->asked_at) return;
-    double took = yc_now() - r->asked_at;
+    double took = yb_now() - r->asked_at;
     r->asked_at = 0;
-    yc_hist_add(shown ? &st.refresh : &st.first, took);
-    if (trace < 0) trace = yc_trace_on();
+    yb_hist_add(shown ? &st.refresh : &st.first, took);
+    if (trace < 0) trace = yb_trace_on();
     if (trace && took >= TRACE_FIRST)
-        yc_trace_line(&trace_left, "ui kind %d id %lld n %d %s: %s after %.0f ms (%s)", r->key.kind, (long long)r->key.id, r->key.n, r->key.path ? r->key.path : "", how,
+        yb_trace_line(&trace_left, "ui kind %d id %lld n %d %s: %s after %.0f ms (%s)", r->key.kind, (long long)r->key.id, r->key.n, r->key.path ? r->key.path : "", how,
                       took * 1000, shown ? "the old copy shown" : "nothing shown");
 }
 
@@ -181,7 +181,7 @@ const ui_res *ui_res_use(yc_rkey key, int prio) {
         r = calloc(1, sizeof *r);
         if (!r) abort();
         r->key = key;
-        r->key.path = yc_strdup(key.path);
+        r->key.path = yb_strdup(key.path);
         r->sent_prio = -1;
         r->next = list;
         list = r;
@@ -347,13 +347,13 @@ void ui_res_apply(const yc_msg *m) {
         r->state = RS_READY;
         r->refreshing = m->seq == 2;   /* V6: the core's kept copy, old: shown while it is computed again */
         st.olds += m->seq == 2;
-        if (r->refreshing && !r->asked_at) r->asked_at = yc_now();   /* (its new answer timed as a refresh) */
+        if (r->refreshing && !r->asked_at) r->asked_at = yb_now();   /* (its new answer timed as a refresh) */
         free((char *)r->error);
         r->error = NULL;
         if (kinds[r->key.kind].decode) {
-            double t0 = yc_now();
+            double t0 = yb_now();
             r->data = kinds[r->key.kind].decode(r);
-            if (yc_now() - t0 > decode_max) decode_max = yc_now() - t0;
+            if (yb_now() - t0 > decode_max) decode_max = yb_now() - t0;
         }
         if (kinds[r->key.kind].changed) kinds[r->key.kind].changed(r);
         st.snaps++;
@@ -390,8 +390,8 @@ void ui_res_apply(const yc_msg *m) {
     case RES_ERROR:
         free((char *)r->error);
         {   /* the core's reasons come as ids: in this language */
-            char *raw = yc_strndup(m->blob ? m->blob : "", m->nblob);
-            r->error = yc_strdup(core_text(raw));
+            char *raw = yb_strndup(m->blob ? m->blob : "", m->nblob);
+            r->error = yb_strdup(core_text(raw));
             free(raw);
         }
 
@@ -452,7 +452,7 @@ void ui_res_hello(void) {
     yc_msg *m = yc_msg_new(CMD_HELLO);
     m->i1 = YC_PROTO_VERSION;
     m->i2 = ui_res_hello_pid;
-    m->s2 = yc_strdup("local");   /* this computer's window: its state is kept as "window" (core/clients.c) */
+    m->s2 = yb_strdup("local");   /* this computer's window: its state is kept as "window" (core/clients.c) */
     if (send_fn) send_fn(m); else yc_msg_free(m);
 }
 

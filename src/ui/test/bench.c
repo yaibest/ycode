@@ -84,7 +84,7 @@ static int cmp_double(const void *a, const void *b) {
 
 static void report_p95(const char *name) {
     if (!B.n) { fprintf(stderr, "bench: %s none ms\n", name); return; }
-    yc_qsort(B.times, (size_t)B.n, sizeof B.times[0], cmp_double);
+    yb_qsort(B.times, (size_t)B.n, sizeof B.times[0], cmp_double);
     double p95 = B.times[(int)(B.n * 0.95) < B.n ? (int)(B.n * 0.95) : B.n - 1];
     fprintf(stderr, "bench: %s %.2f ms (p50 %.2f, max %.2f, %d frames)\n", name, p95 * 1000, B.times[B.n / 2] * 1000, B.times[B.n - 1] * 1000, B.n);
 }
@@ -134,7 +134,7 @@ static yc_rkey ct_key(int probe, int64_t root, const ui_thread *lt, int round) {
     case P_STATUS: return ui_rkey(RK_GITSTATUS, root);
     case P_CHANGES: return (yc_rkey){ RK_CHANGES, root, 0, NULL };
     case P_DIR: return (yc_rkey){ RK_DIR, root, 0, "" };
-    case P_SUBDIR: yc_snprintf(CT.sub, sizeof CT.sub, "m%d", round * 37 % 500); return (yc_rkey){ RK_DIR, root, 0, CT.sub };   /* (bench.sh's big repository) */
+    case P_SUBDIR: yb_snprintf(CT.sub, sizeof CT.sub, "m%d", round * 37 % 500); return (yc_rkey){ RK_DIR, root, 0, CT.sub };   /* (bench.sh's big repository) */
     case P_INDEX: return ui_rkey(RK_FILEINDEX, root);
     case P_BRANCHES: return ui_rkey(RK_BRANCHES, root);
     default: {
@@ -152,16 +152,16 @@ static void ct_report(void) {
             int n = CT.n[l][p];
             if (!n) continue;
             double *v = CT.took[l][p];
-            yc_qsort(v, (size_t)n, sizeof v[0], cmp_ms);
+            yb_qsort(v, (size_t)n, sizeof v[0], cmp_ms);
             fprintf(stderr, "bench: contention-%s-%s %.0f ms p95 (p50 %.0f, max %.0f, %d asks)\n", l ? "load" : "quiet", CT_NAMES[p],
                     v[(int)(n * 0.95) < n ? (int)(n * 0.95) : n - 1] * 1000, v[n / 2] * 1000, v[n - 1] * 1000, n);
         }
     ui_res_stats rs;
     ui_res_get_stats(&rs);
-    fprintf(stderr, "bench: contention-ui-first %.0f ms p95 (p50 %.0f, max %.0f, %u answers; placeholders meanwhile)\n", yc_hist_ms(&rs.first, 0.95),
-            yc_hist_ms(&rs.first, 0.5), rs.first.max * 1000, rs.first.count);
-    fprintf(stderr, "bench: contention-ui-refresh %.0f ms p95 (p50 %.0f, max %.0f, %u answers; the old copy shown)\n", yc_hist_ms(&rs.refresh, 0.95),
-            yc_hist_ms(&rs.refresh, 0.5), rs.refresh.max * 1000, rs.refresh.count);
+    fprintf(stderr, "bench: contention-ui-first %.0f ms p95 (p50 %.0f, max %.0f, %u answers; placeholders meanwhile)\n", yb_hist_ms(&rs.first, 0.95),
+            yb_hist_ms(&rs.first, 0.5), rs.first.max * 1000, rs.first.count);
+    fprintf(stderr, "bench: contention-ui-refresh %.0f ms p95 (p50 %.0f, max %.0f, %u answers; the old copy shown)\n", yb_hist_ms(&rs.refresh, 0.95),
+            yb_hist_ms(&rs.refresh, 0.5), rs.refresh.max * 1000, rs.refresh.count);
     fprintf(stderr, "bench: contention-load %d turns, %d files written\n", CT.turns, CT.writes);
 }
 
@@ -181,7 +181,7 @@ static void ct_load(ui_thread *t, double now) {
     if (proj && now - CT.last_write >= 0.25) {   /* (the bench's own project: a test may write it, R1 is the views') */
         CT.last_write = now;
         char path[1024];
-        yc_snprintf(path, sizeof path, "%s/bench-load-%d.txt", proj, CT.writes % 20);
+        yb_snprintf(path, sizeof path, "%s/bench-load-%d.txt", proj, CT.writes % 20);
         FILE *f = fopen(path, "w");
         if (f) { fprintf(f, "write %d\n", CT.writes); fclose(f); }
         CT.writes++;
@@ -263,7 +263,7 @@ static bool busy_step(cui_ctx *ui, double now) {
     if (B.n < BENCH_FRAMES) return false;
     B.recording = false;
     report_p95("busy");
-    yc_qsort(gaps, (size_t)ngaps, sizeof gaps[0], cmp_double);
+    yb_qsort(gaps, (size_t)ngaps, sizeof gaps[0], cmp_double);
     if (ngaps) fprintf(stderr, "bench: busy-gap %.1f ms p95 (p50 %.1f, max %.1f; %d agents streaming)\n", gaps[(int)(ngaps * 0.95)] * 1000,
                        gaps[ngaps / 2] * 1000, gaps[ngaps - 1] * 1000, made);
     fprintf(stderr, "bench: busy-drained %zu events at most in a frame\n", ui_drain_most());
@@ -274,7 +274,7 @@ static bool busy_step(cui_ctx *ui, double now) {
 bool ui_bench_step(cui_ctx *ui) {
     const char *what = getenv("YCODE_BENCH");
     if (!what) return true;
-    double now = yc_now();
+    double now = yb_now();
     if (!strcmp(what, "scroll")) {
         if (B.phase == 0) { B.recording = true; B.phase = 1; }
         ui_editor_test_scroll(B.step++ * 40 % (ui_editor_lines() > 50 ? ui_editor_lines() - 50 : 1));
@@ -349,7 +349,7 @@ bool ui_bench_step(cui_ctx *ui) {
             if (now - B.t0 < 2.0) return false;
             if (with_term && B.step == 0) {
                 const char *cmd = "seq 1 40000 | sed 's/$/ of a line long enough to wrap when the terminal is narrow, and it is/'\r";
-                yc_msg *m = yc_msg_new(CMD_TERM_INPUT); m->thread = ui_term_root(); m->s1 = yc_strdup(cmd); m->i1 = (int)strlen(cmd); yc_core_send(m);
+                yc_msg *m = yc_msg_new(CMD_TERM_INPUT); m->thread = ui_term_root(); m->s1 = yb_strdup(cmd); m->i1 = (int)strlen(cmd); yc_core_send(m);
                 B.step = 1; B.t0 = now; return false;
             }
             if (with_term && now - B.t0 < 4.0) return false;
@@ -371,7 +371,7 @@ bool ui_bench_step(cui_ctx *ui) {
             if (B.step < 16 || now - B.t0 < 0.4) return false;
             B.recording = false;
             report_p95(what);
-            yc_qsort(gaps, (size_t)ngaps, sizeof gaps[0], cmp_double);
+            yb_qsort(gaps, (size_t)ngaps, sizeof gaps[0], cmp_double);
             if (ngaps) fprintf(stderr, "bench: %s-gap %.1f ms (p50 %.1f, max %.1f, %d frames in 16 moves, %lu terminal resizes)\n", what,
                                gaps[(int)(ngaps * 0.95)] * 1000, gaps[ngaps / 2] * 1000, gaps[ngaps - 1] * 1000, ngaps, ui_term_test_resizes() - resizes0);
         }
@@ -385,7 +385,7 @@ bool ui_bench_step(cui_ctx *ui) {
                 M.sidebar_view = VIEW_FILES; M.sidebar_shown = true;
                 ui_files_expand(t->root, "big");
                 int dirs = getenv("YCODE_BENCH_DIRS") ? atoi(getenv("YCODE_BENCH_DIRS")) : 300;
-                for (int i = 0; i < dirs; i++) { char p[32]; yc_snprintf(p, sizeof p, "big/d%d", i); ui_files_expand(t->root, p); }
+                for (int i = 0; i < dirs; i++) { char p[32]; yb_snprintf(p, sizeof p, "big/d%d", i); ui_files_expand(t->root, p); }
             } else if (!strcmp(what, "mention")) {
                 ui_tab_open_thread(t->id);
             } else if (!strcmp(what, "quickopen")) {
@@ -421,8 +421,8 @@ bool ui_bench_step(cui_ctx *ui) {
             B.recording = true; B.phase = 2; B.step = 0;
         }
         char q[32];   /* the queries: a new one each frame, as typing makes them */
-        if (!strcmp(what, "mention") && t) yc_snprintf(ui_draft(t), UI_DRAFT_CAP, "@f%d", B.step % 97);
-        if (!strcmp(what, "quickopen")) { yc_snprintf(q, sizeof q, "f%d", B.step % 97); ui_picker_test_query(q); }
+        if (!strcmp(what, "mention") && t) yb_snprintf(ui_draft(t), UI_DRAFT_CAP, "@f%d", B.step % 97);
+        if (!strcmp(what, "quickopen")) { yb_snprintf(q, sizeof q, "f%d", B.step % 97); ui_picker_test_query(q); }
         if (!strcmp(what, "mdpreview")) ui_markdown_test_jump((float)(B.step % 200) * 300);
         B.step++;
         if (B.n < BENCH_FRAMES) return false;
@@ -513,7 +513,7 @@ static void mark_at(restore_mark *m, bool there, double now, int frame) {
 bool ui_bench_restore(cui_ctx *ui, double started) {
     static int frame;
     static double first;
-    double now = yc_now();
+    double now = yb_now();
     frame++;
     if (!first) first = now;
     mark_at(&RM[R_HELLO], ui_res_epoch() != 0, now, frame);

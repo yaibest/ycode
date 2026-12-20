@@ -28,7 +28,7 @@ typedef struct {
     char lang[24];
     int state;
     uint64_t job, hash, gen;   /* gen: never used again, so a pool read of an entry since replaced is told apart */
-    yc_buf text;
+    yb_buf text;
     char *error, *agent, *model;
     bool cut, dirty;
     double at;
@@ -61,7 +61,7 @@ static tr_entry *by_gen(uint64_t gen) {
 }
 
 static void entry_clear(tr_entry *e) {
-    yc_buf_free(&e->text);
+    yb_buf_free(&e->text);
     free(e->error); free(e->agent); free(e->model);
     memset(e, 0, sizeof *e);
 }
@@ -82,7 +82,7 @@ static tr_entry *take_entry(void) {
         tr_entry gone = *old;
         memset(old, 0, sizeof *old);
         yc_res_invalidate((yc_rkey){ RK_TRANSLATION, gone.thread, gone.seq, gone.lang });
-        yc_buf_free(&gone.text);
+        yb_buf_free(&gone.text);
         free(gone.error); free(gone.agent); free(gone.model);
     }
     return old;
@@ -106,8 +106,8 @@ static void mark_dirty(tr_entry *e) {
 static void fail(tr_entry *e, const char *why) {
     e->state = TR_ERROR;
     e->job = 0;
-    yc_replace(&e->error, why);
-    e->at = yc_now();
+    yb_replace(&e->error, why);
+    e->at = yb_now();
     e->dirty = false;
     invalidate(e, false);
 }
@@ -119,22 +119,22 @@ static void on_text(void *u, int what, const char *text, size_t n, bool cut) {
     if (!e) return;
     if (what == YC_TEXTJOB_DELTA) {
         if (e->state == TR_WAITING) e->state = TR_RUNNING;
-        yc_buf_append(&e->text, text, n);
+        yb_buf_append(&e->text, text, n);
         mark_dirty(e);
         return;
     }
     if (what == YC_TEXTJOB_FAILED) {
-        char *why = yc_strndup(text, n);
+        char *why = yb_strndup(text, n);
         fail(e, why);
         free(why);
         return;
     }
     e->state = TR_DONE;   /* the whole text: what came (the same as the pieces, or the result's when none came) */
     e->job = 0;
-    yc_buf_free(&e->text);
-    yc_buf_append(&e->text, text, n);
+    yb_buf_free(&e->text);
+    yb_buf_append(&e->text, text, n);
     e->cut = e->cut || cut;
-    e->at = yc_now();
+    e->at = yb_now();
     e->dirty = false;
     yc_store_put_translation(e->thread, e->seq, e->lang, e->hash, e->text.p ? e->text.p : "", e->cut, e->agent, e->model);
     yc_translate_kept++;
@@ -151,9 +151,9 @@ const char *yc_translate_pick(char **agent, char **model, char **effort) {
     yc_setting_str("translation.effort", effort_set, sizeof effort_set);
     bool direct = !strncmp(want, "api:", 4);   /* api-client.md AP8: an endpoint asked directly */
     bool chosen = want[0] && (direct || !strcmp(want, a->id));   /* (the model and level go with the agent they were chosen for) */
-    *agent = yc_strdup(direct ? want : a->id);
-    *model = chosen && model_set[0] ? yc_strdup(model_set) : direct ? yc_textjob_direct_model(a) : yc_textjob_default_model(a);
-    *effort = direct ? NULL : chosen && effort_set[0] ? yc_strdup(effort_set) : yc_textjob_default_effort(a, *model);
+    *agent = yb_strdup(direct ? want : a->id);
+    *model = chosen && model_set[0] ? yb_strdup(model_set) : direct ? yc_textjob_direct_model(a) : yc_textjob_default_model(a);
+    *effort = direct ? NULL : chosen && effort_set[0] ? yb_strdup(effort_set) : yc_textjob_default_effort(a, *model);
     return NULL;
 }
 
@@ -164,8 +164,8 @@ static void start_job(tr_entry *e, const char *reply, size_t n) {
     bool cut = false;
     char *prompt = yc_translate_prompt(e->lang, reply, n, &cut);
     e->cut = cut;
-    yc_replace(&e->agent, agent);
-    yc_replace(&e->model, model);
+    yb_replace(&e->agent, agent);
+    yb_replace(&e->model, model);
     yc_textjob_req r = { agent, model, effort, yc_translate_system(), prompt, "translation", TR_OUTPUT };
     e->job = yc_textjob_start(&r, on_text, (void *)(uintptr_t)e->gen);
     free(prompt); free(agent); free(model); free(effort);
@@ -207,11 +207,11 @@ static void read_after(void *u, bool ran) {
         else if (j->kept == 1) {   /* translated before, the same text: that one */
             e->state = TR_DONE;
             e->hash = j->hash;
-            yc_buf_append(&e->text, j->text, strlen(j->text));
+            yb_buf_append(&e->text, j->text, strlen(j->text));
             e->cut = j->cut;
-            yc_replace(&e->agent, j->agent);
-            yc_replace(&e->model, j->model);
-            e->at = yc_now();
+            yb_replace(&e->agent, j->agent);
+            yb_replace(&e->model, j->model);
+            e->at = yb_now();
             yc_translate_reused++;
             invalidate(e, true);
         } else {
@@ -232,28 +232,28 @@ static void start(int64_t thread, int seq, const char *lang) {
     e->used = true;
     e->thread = thread;
     e->seq = seq;
-    yc_snprintf(e->lang, sizeof e->lang, "%s", lang);
+    yb_snprintf(e->lang, sizeof e->lang, "%s", lang);
     e->state = TR_WAITING;
     e->gen = ++gen_next;
-    e->at = yc_now();
+    e->at = yb_now();
     invalidate(e, false);
     read_job *j = calloc(1, sizeof *j);
     if (!j) abort();
     j->gen = e->gen;
     j->thread = thread;
     j->seq = seq;
-    yc_snprintf(j->lang, sizeof j->lang, "%s", lang);
+    yb_snprintf(j->lang, sizeof j->lang, "%s", lang);
     yc_thread *t = yc_thread_get(thread);   /* in memory: its text as it is now (the table may be a second behind) */
     for (int i = 0; t && t->loaded && i < t->nitems; i++)
         if (t->items[i].seq == seq) {
             j->kind = t->items[i].kind;
-            j->reply = yc_strndup(t->items[i].text.p ? t->items[i].text.p : "", t->items[i].text.len);
+            j->reply = yb_strndup(t->items[i].text.p ? t->items[i].text.p : "", t->items[i].text.len);
             j->nreply = t->items[i].text.len;
             break;
         }
     char key[96];
-    yc_snprintf(key, sizeof key, "translate:%lld:%d:%s", (long long)thread, seq, lang);
-    yc_sched(&(yc_task_opts){ .lane = YC_LANE_DB, .prio = YC_PRIO_VISIBLE, .key = key }, read_work, read_after, j);
+    yb_snprintf(key, sizeof key, "translate:%lld:%d:%s", (long long)thread, seq, lang);
+    yb_sched(&(yb_task_opts){ .lane = YC_LANE_DB, .prio = YC_PRIO_VISIBLE, .key = key }, read_work, read_after, j);
 }
 
 static void stop(int64_t thread, int seq, const char *lang) {
@@ -263,7 +263,7 @@ static void stop(int64_t thread, int seq, const char *lang) {
     tr_entry gone = *e;
     memset(e, 0, sizeof *e);
     invalidate(&gone, false);
-    yc_buf_free(&gone.text);
+    yb_buf_free(&gone.text);
     free(gone.error); free(gone.agent); free(gone.model);
 }
 
@@ -281,7 +281,7 @@ static void drop_where(int64_t thread, int from_seq) {
         tr_entry gone = *e;
         memset(e, 0, sizeof *e);
         invalidate(&gone, true);
-        yc_buf_free(&gone.text);
+        yb_buf_free(&gone.text);
         free(gone.error); free(gone.agent); free(gone.model);
     }
 }
@@ -327,35 +327,35 @@ char *yc_res_translation_now(yc_rkey key, size_t *n, char **err) {
 
 YC_RES_COMPUTE(yc_res_translation) {
     (void)root; (void)extra;
-    if (!key.path) { *err = yc_strdup(YC_T("core-translate-failed")); return NULL; }
+    if (!key.path) { *err = yb_strdup(YC_T("core-translate-failed")); return NULL; }
     int kind = 0;
     char *reply = yc_store_read_item_text(key.id, key.n, &kind);
     char *text = NULL, *agent = NULL, *model = NULL;
     bool cut = false;
     int kept = reply ? yc_store_read_translation(key.id, key.n, key.path, yc_translate_hash(reply, strlen(reply)), &text, &cut, &agent, &model) : 0;
     free(reply);
-    if (kept < 0) { *err = yc_strdup(YC_T("core-translate-failed")); return NULL; }
+    if (kept < 0) { *err = yb_strdup(YC_T("core-translate-failed")); return NULL; }
     tr_entry e = { 0 };
     e.state = kept == 1 ? TR_DONE : TR_NONE;
-    if (text) yc_buf_append(&e.text, text, strlen(text));
+    if (text) yb_buf_append(&e.text, text, strlen(text));
     e.cut = cut;
     e.agent = agent;
     e.model = model;
     char *out = entry_json(&e, n);
-    yc_buf_free(&e.text);
+    yb_buf_free(&e.text);
     free(text); free(agent); free(model);
     return out;
 }
 
 YC_RES_COMPUTE(yc_res_translations) {
     (void)root; (void)extra;
-    yc_buf b = { 0 };
+    yb_buf b = { 0 };
     if (!key.path || !yc_store_list_translations(key.id, key.path, YC_TRANSLATED_SEQS, &b)) {
-        yc_buf_free(&b);
-        *err = yc_strdup(YC_T("core-translate-failed"));
+        yb_buf_free(&b);
+        *err = yb_strdup(YC_T("core-translate-failed"));
         return NULL;
     }
     *n = b.len;
-    char *out = yc_buf_take(&b);
+    char *out = yb_buf_take(&b);
     return out;
 }

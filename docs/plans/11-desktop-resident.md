@@ -75,7 +75,7 @@
 
 ## 开工时先验证的
 
-- 第 1 步：托盘在主线程、core 在子线程时，core 里“必须在 loop 线程”的假设（`yc_on_loop_thread`）仍成立；`yc_tray_run` 返回后 core 线程能干净结束。
+- 第 1 步：托盘在主线程、core 在子线程时，core 里“必须在 loop 线程”的假设（`yb_on_loop_thread`）仍成立；`yc_tray_run` 返回后 core 线程能干净结束。
 - 第 2 步：进程内托盘 + 套接字窗口并存时，`yc_route` 的 `to` 与受众表、每客户端资源版本（`yc_res_client_gone`）、终端 detach / reattach 都对；先照 `tests/run.sh` 里“two windows”的场景加一个套接字客户端，再加进程内的第三个。
 - 第 6 步：托盘进程发系统通知在 macOS 上是否需要 bundle 或授权；不行就只留菜单行。
 - 第 8 步：GNOME、KDE 的 StatusNotifierItem 在 Wayland 和无头下的可用性；探测失败必须退回“窗口退出即全退”。

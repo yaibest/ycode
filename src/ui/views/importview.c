@@ -36,7 +36,7 @@ static void parse(const ui_res *r) {
     if (r->ver == V.ver && V.text) return;
     V.ver = r->ver;
     free(V.text);
-    V.text = r->blob ? yc_strdup(r->blob) : NULL;
+    V.text = r->blob ? yb_strdup(r->blob) : NULL;
     V.n = 0;
     for (char *line = V.text; line && *line && V.n < IMPORT_ROWS;) {
         char *nl = strchr(line, '\n');
@@ -73,7 +73,7 @@ static const ui_project *project_for(const char *folder) {
     for (int i = 0; i < M.nprojects; i++) {
         const ui_project *p = &M.projects[i];
         size_t n = strlen(p->path);
-        bool in = yc_path_same(p->path, folder) || yc_path_under(p->path, folder, buf, sizeof buf);   /* (either separator: Windows) */
+        bool in = yb_path_same(p->path, folder) || yb_path_under(p->path, folder, buf, sizeof buf);   /* (either separator: Windows) */
         if (in && n > best_len) { best = p; best_len = n; }
     }
     return best;
@@ -81,10 +81,10 @@ static const ui_project *project_for(const char *folder) {
 
 void ui_import_send(const char *file, const char *agent, const char *folder, const char *session) {
     yc_msg *m = yc_msg_new(CMD_IMPORT_THREAD);
-    m->s1 = yc_strdup(file);
-    m->s2 = yc_strdup(agent);
-    m->s3 = yc_strdup(folder);
-    m->s4 = yc_strdup(session);
+    m->s1 = yb_strdup(file);
+    m->s2 = yb_strdup(agent);
+    m->s3 = yb_strdup(folder);
+    m->s4 = yb_strdup(session);
     yc_core_send(m);
 }
 
@@ -117,7 +117,7 @@ static void row(cui_ctx *ui, const import_row *r, int i) {
             kit_text(ui, r->title[0] ? r->title : r->session, .medium = true, .nowrap = true, .fill = true);
             char when[48], meta[1200];
             ui_ago(r->mtime, time(NULL), when, sizeof when);
-            yc_snprintf(meta, sizeof meta, "%s  ·  %s", r->folder, when);
+            yb_snprintf(meta, sizeof meta, "%s  ·  %s", r->folder, when);
             kit_text(ui, meta, .small = true, .tone = KIT_TONE_MUTED, .nowrap = true, .fill = true);
         }
         if (r->thread > 0) {

@@ -59,7 +59,7 @@ static void attention(cui_ctx *ui) {
     }
     bool away = !cui_window_focused(ui);
     if (pending != last_pending || busy < last_busy)
-        yc_attention(pending, away && (pending > last_pending || busy < last_busy));
+        yb_attention(pending, away && (pending > last_pending || busy < last_busy));
     last_pending = pending;
     last_busy = busy;
 }
@@ -74,12 +74,12 @@ static struct { char id[64]; int action; } test_answer;
 void ui_notify_test(void (*sink)(const char *id, const char *title, const char *body, bool ask)) { notify_sink = sink; }
 static int looking_test = -1;   /* self test: 1 the window counts as in front for "seen" (CMD_THREAD_SEEN), 0 as not; -1 as it is */
 void ui_seen_test(int looking) { looking_test = looking; }
-void ui_notify_test_answer(const char *id, int action) { yc_snprintf(test_answer.id, sizeof test_answer.id, "%s", id); test_answer.action = action; }
+void ui_notify_test_answer(const char *id, int action) { yb_snprintf(test_answer.id, sizeof test_answer.id, "%s", id); test_answer.action = action; }
 
 static void post(const char *id, const char *title, const char *body, bool ask) {
     if (M.core.remote && !M.core.notify_here) return;   /* batch 9: another remote client of that core posts them (EV_NOTIFIER) */
     if (notify_sink) notify_sink(id, title, body, ask);
-    else yc_notify_post(id, title, body, ask);
+    else yb_notify_post(id, title, body, ask);
 }
 
 /* a program in a terminal asked for one (OSC 9 / 777; term.c, which checks nobody looks at it): opened, the terminal shown */
@@ -87,7 +87,7 @@ bool ui_notify_away_test(void) { return notify_sink != NULL; }   /* self test: a
 
 void ui_notify_terminal(int64_t root, int slot, const char *title, const char *body) {
     char id[64];
-    yc_snprintf(id, sizeof id, "term-%lld-%d", (long long)root, slot);
+    yb_snprintf(id, sizeof id, "term-%lld-%d", (long long)root, slot);
     post(id, title, body, false);
 }
 
@@ -97,21 +97,21 @@ static void notify_answer(const char *id, int action) {
     if (sscanf(id, "ask-%lld-%d", &th, &seq) == 2) {
         ui_thread *t = model_thread(th);
         if (!t) return;
-        if (action == YC_NOTIFY_OPEN || t->ask_seq != seq) { ui_go_to_thread(t->id); return; }   /* opened, or answered meanwhile: its project, it */
+        if (action == YB_NOTIFY_OPEN || t->ask_seq != seq) { ui_go_to_thread(t->id); return; }   /* opened, or answered meanwhile: its project, it */
         ui_ask_option o[UI_ASK_OPTIONS];
         int n = ui_ask_options(t, o, UI_ASK_OPTIONS);
         for (int k = 0; k < n; k++)
-            if (o[k].role == (action == YC_NOTIFY_ALLOW ? UI_ASK_ALLOW : UI_ASK_REJECT)) { ui_ask_answer(t, o[k].id); return; }
+            if (o[k].role == (action == YB_NOTIFY_ALLOW ? UI_ASK_ALLOW : UI_ASK_REJECT)) { ui_ask_answer(t, o[k].id); return; }
     } else if (sscanf(id, "end-%lld", &th) == 1 && model_thread(th)) ui_go_to_thread(th);   /* 12-10: its project switched to */
     else if (sscanf(id, "term-%lld-%d", &th, &seq) == 2) { ui_go_to_root(th); ui_term_show(true); term_focus(th, seq); }   /* its folder's project first */
 }
 
 static void notifications(cui_ctx *ui) {
     static bool inited;
-    if (!inited) { inited = true; yc_notify_init(TR(notify_allow), TR(notify_reject)); }
+    if (!inited) { inited = true; yb_notify_init(TR(notify_allow), TR(notify_reject)); }
     char aid[128];
     int action;
-    while (yc_notify_take(aid, sizeof aid, &action)) notify_answer(aid, action);
+    while (yb_notify_take(aid, sizeof aid, &action)) notify_answer(aid, action);
     if (test_answer.id[0]) { notify_answer(test_answer.id, test_answer.action); test_answer.id[0] = 0; }
     /* F11: three switches: a turn finished, one failed, a request waiting */
     bool on_done = ui_pref(PREF_NOTIFY), on_failed = ui_pref(PREF_NOTIFY_FAILED), on_wait = ui_pref(PREF_NOTIFY_WAITING);
@@ -147,19 +147,19 @@ static void notifications(cui_ctx *ui) {
             for (int j = 0; j < n; j++) { allow += o[j].role == UI_ASK_ALLOW; reject += o[j].role == UI_ASK_REJECT; }
             char body[512];
             const char *detail = ui_ask_is_form(t) ? NULL : t->ask_detail;   /* questions: the first one's text (the title) */
-            yc_snprintf(body, sizeof body, "%s%s%s", t->ask_title ? yc_tr_core_rot(t->ask_title) : "", detail ? "\n" : "", detail ? detail : "");
-            yc_snprintf(id, sizeof id, "ask-%lld-%d", (long long)t->id, t->ask_seq);
+            yb_snprintf(body, sizeof body, "%s%s%s", t->ask_title ? yc_tr_core_rot(t->ask_title) : "", detail ? "\n" : "", detail ? detail : "");
+            yb_snprintf(id, sizeof id, "ask-%lld-%d", (long long)t->id, t->ask_seq);
             TRF(title, sizeof title, notify_ask, TS("title", name));
             post(id, title, body, t->pending == 1 && allow && reject);   /* the buttons only when it is the one request */
         }
         if (t->note_ask && t->note_ask != t->ask_seq && !notify_sink) {   /* answered (here or there): its notification goes */
-            yc_snprintf(id, sizeof id, "ask-%lld-%d", (long long)t->id, t->note_ask);
-            yc_notify_remove(id);
+            yb_snprintf(id, sizeof id, "ask-%lld-%d", (long long)t->id, t->note_ask);
+            yb_notify_remove(id);
         }
         bool was = t->note_status == TH_RUNNING || t->note_status == TH_STARTING, now = t->status == TH_RUNNING || t->status == TH_STARTING;
         if (was && !now && !looking && ((t->status == TH_IDLE && on_done) || (t->status == TH_ERROR && on_failed))) {   /* a turn's end */
             const ui_project *p = model_project(t->project);
-            yc_snprintf(id, sizeof id, "end-%lld", (long long)t->id);
+            yb_snprintf(id, sizeof id, "end-%lld", (long long)t->id);
             if (t->status == TH_ERROR) TRF(title, sizeof title, notify_failed, TS("title", name));
             else TRF(title, sizeof title, notify_done, TS("title", name));
             post(id, title, p && p->name ? p->name : "", false);
@@ -199,7 +199,7 @@ static void pane_leaf(cui_ctx *ui, int leaf) {
     if (!ui_pane_in_top_row(leaf)) {
         kit_separator(ui);
         char rid[24];
-        yc_snprintf(rid, sizeof rid, "pane-tabs-%d", leaf);
+        yb_snprintf(rid, sizeof rid, "pane-tabs-%d", leaf);
         cui_rect last = cui_get_rect(ui, cui_make_id(ui, rid));
         cui_row(ui, .id = rid, .width = CUI_FILL, .height = CUI_PX(KIT_TOP_BAR), .align = CUI_ALIGN_CENTER, .pad_left = KIT_TAB_INSET, .gap = KIT_TAB_GAP, .clip = true) {
             ui_tabs_strip(ui, leaf, last.w > 0 ? last.w - 2 * KIT_TAB_INSET : 0);
@@ -280,7 +280,7 @@ static void start_page(cui_ctx *ui) {
                 int64_t project = t ? t->project : (M.nprojects ? M.projects[0].id : 0);
                 if (i == START_NEW_THREAD && !project) continue;   /* nothing to start it in yet */
                 char id[16];
-                yc_snprintf(id, sizeof id, "start-%d", i);
+                yb_snprintf(id, sizeof id, "start-%d", i);
                 start_paint sp = { i, kit_hovering(ui, id) };
                 if (!kit_painted(ui, id, CUI_FILL, CUI_PX(36), paint_start_row, &sp, sizeof sp).clicked) continue;
                 switch (i) {
@@ -334,7 +334,7 @@ typedef struct { ui_env_card c; float t; } card_paint;
 /* the bytes of text that fit in width (whole characters; a short card's words are cut, not wrapped) */
 static int fit_len(cui_ctx *ui, cui_font f, float size, const char *t, float width) {
     size_t n = strlen(t);
-    while (n > 0 && cui_measure_text(ui, f, size, t, (int)n).width > width) n = yc_utf8_cut(t, n, n - 1);
+    while (n > 0 && cui_measure_text(ui, f, size, t, (int)n).width > width) n = yb_utf8_cut(t, n, n - 1);
     return (int)n;
 }
 
@@ -368,7 +368,7 @@ static void paint_install_card(cui_ctx *ui, cui_rect r, void *user) {
             cui_draw_circle(ui, (cui_vec2){ xs[i], cy }, rad, kit_c(now ? p->accent_fill : p->border));
             cui_draw_circle(ui, (cui_vec2){ xs[i], cy }, rad - 2, kit_c(p->popup_bg));
             char num[4];
-            yc_snprintf(num, sizeof num, "%d", i + 1);
+            yb_snprintf(num, sizeof num, "%d", i + 1);
             float nw = cui_measure_text(ui, CUI_FONT_MEDIUM, KIT_FONT_SMALL, num, -1).width;
             cui_draw_text(ui, CUI_FONT_MEDIUM, KIT_FONT_SMALL, (cui_vec2){ xs[i] - nw / 2, kit_text_top(ui, CUI_FONT_MEDIUM, KIT_FONT_SMALL, cy - rad, rad * 2) },
                           kit_c(now ? p->accent : p->text_dim), num, -1);
@@ -427,7 +427,7 @@ static void link_banner(cui_ctx *ui) {
     bool long_stuck = s == YC_LINK_STUCK && cui_time(ui) - stuck_since >= LINK_STUCK_LONG;
     banner_paint b;
     memset(&b, 0, sizeof b);
-    yc_snprintf(b.text, sizeof b.text, "%s", s != YC_LINK_STUCK ? TR(app_link_down) : long_stuck ? TR(app_link_stuck) : TR(app_link_slow));
+    yb_snprintf(b.text, sizeof b.text, "%s", s != YC_LINK_STUCK ? TR(app_link_down) : long_stuck ? TR(app_link_stuck) : TR(app_link_slow));
     b.error = long_stuck;
     cui_paint_overlay(ui, paint_banner, &b, sizeof b);
     cui_request_wakeup(ui, 0.25f);   /* the link's state changes without an event to the UI thread (it is read here) */

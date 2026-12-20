@@ -78,7 +78,7 @@ static void parse_spec(const char *text, spec *s) {
     strcpy(s->metric, "tokens");
     s->bucket = -1;
     s->days = 371;
-    char *copy = yc_strdup(text ? text : "");
+    char *copy = yb_strdup(text ? text : "");
     for (char *part = copy, *next; part && *part; part = next) {
         next = strchr(part, ';');
         if (next) *next++ = 0;
@@ -86,15 +86,15 @@ static void parse_spec(const char *text, spec *s) {
         if (!eq) continue;
         *eq = 0;
         const char *k = part, *v = eq + 1;
-        if (!strcmp(k, "range")) yc_snprintf(s->range, sizeof s->range, "%s", v);
+        if (!strcmp(k, "range")) yb_snprintf(s->range, sizeof s->range, "%s", v);
         else if (!strcmp(k, "back")) s->back = atoi(v) < 0 ? 0 : atoi(v) > 10000 ? 10000 : atoi(v);
         else if (!strcmp(k, "from")) s->from = atoll(v);
         else if (!strcmp(k, "to")) s->to = atoll(v);
-        else if (!strcmp(k, "metric")) yc_snprintf(s->metric, sizeof s->metric, "%s", v);
+        else if (!strcmp(k, "metric")) yb_snprintf(s->metric, sizeof s->metric, "%s", v);
         else if (!strcmp(k, "days")) s->days = atoi(v) < 1 ? 1 : atoi(v) > 3700 ? 3700 : atoi(v);
         else if (!strcmp(k, "bucket")) s->bucket = !strcmp(v, "hour") ? B_HOUR : !strcmp(v, "day") ? B_DAY : !strcmp(v, "week") ? B_WEEK : !strcmp(v, "month") ? B_MONTH : -1;
         else if (!strcmp(k, "group")) { for (int g = 0; g < G_N; g++) if (!strcmp(v, G_NAMES[g])) s->group = g; }
-        else if (!strncmp(k, "f.", 2)) { for (int g = 0; g < G_N; g++) if (!strcmp(k + 2, G_NAMES[g]) && *v) { free(s->filter[g]); s->filter[g] = yc_strdup(v); } }
+        else if (!strncmp(k, "f.", 2)) { for (int g = 0; g < G_N; g++) if (!strcmp(k + 2, G_NAMES[g]) && *v) { free(s->filter[g]); s->filter[g] = yb_strdup(v); } }
     }
     free(copy);
 }
@@ -112,7 +112,7 @@ static int64_t local_mk(int y, int mon, int day) {   /* a local day's start (mon
 
 static int64_t bucket_start(int64_t t, int bucket) {
     struct tm tm;
-    yc_localtime(t, &tm);
+    yb_localtime(t, &tm);
     switch (bucket) {
     case B_HOUR: return t - (t % 3600 + 3600) % 3600;
     case B_DAY: return local_mk(tm.tm_year + 1900, tm.tm_mon, tm.tm_mday);
@@ -123,7 +123,7 @@ static int64_t bucket_start(int64_t t, int bucket) {
 
 static int64_t bucket_next(int64_t start, int bucket) {
     struct tm tm;
-    yc_localtime(start, &tm);
+    yb_localtime(start, &tm);
     switch (bucket) {
     case B_HOUR: return start + 3600;
     case B_DAY: return local_mk(tm.tm_year + 1900, tm.tm_mon, tm.tm_mday + 1);
@@ -135,7 +135,7 @@ static int64_t bucket_next(int64_t start, int bucket) {
 /* the range's [from, to) and its bucket, back ranges before the one now is in */
 static void range_of(spec *s, int64_t now) {
     struct tm tm;
-    yc_localtime(now, &tm);
+    yb_localtime(now, &tm);
     int y = tm.tm_year + 1900, b = s->back;
     int def = B_DAY;
     if (!strcmp(s->range, "day")) { s->from = local_mk(y, tm.tm_mon, tm.tm_mday - b); s->to = local_mk(y, tm.tm_mon, tm.tm_mday - b + 1); def = B_HOUR; }
@@ -172,10 +172,10 @@ static void load_names(sqlite3 *db, names *out) {
     while (sqlite3_step(st) == SQLITE_ROW && out->n < 5 * YC_USAGE_DIMS + 8) {
         if (out->n == cap) { cap = cap ? cap * 2 : 256; out->r = realloc(out->r, (size_t)cap * sizeof *out->r); if (!out->r) abort(); }
         const char *t = (const char *)sqlite3_column_text(st, 1);
-        out->r[out->n++] = (name_row){ sqlite3_column_int64(st, 0), yc_strdup(t ? t : ""), sqlite3_column_int(st, 2) };
+        out->r[out->n++] = (name_row){ sqlite3_column_int64(st, 0), yb_strdup(t ? t : ""), sqlite3_column_int(st, 2) };
     }
     sqlite3_finalize(st);
-    yc_qsort(out->r, (size_t)out->n, sizeof *out->r, cmp_name);
+    yb_qsort(out->r, (size_t)out->n, sizeof *out->r, cmp_name);
 }
 
 static void free_names(names *n) {
@@ -193,27 +193,27 @@ static const char *name_of(const names *n, int64_t id) {
 static void label(int group, int64_t id, const names *nm, yyjson_val *extra, char *key, size_t kcap, char *shown, size_t scap) {
     if (group == G_SRC) {
         const char *s = id > 0 && id < YC_USRC_N ? YC_USRC_NAMES[id] : "";
-        yc_snprintf(key, kcap, "%s", s);
-        yc_snprintf(shown, scap, "%s", s);
+        yb_snprintf(key, kcap, "%s", s);
+        yb_snprintf(shown, scap, "%s", s);
         return;
     }
     const char *t = id ? name_of(nm, id) : NULL;
-    yc_snprintf(key, kcap, "%s", t ? t : "");
-    yc_snprintf(shown, scap, "%s", t ? t : "");
+    yb_snprintf(key, kcap, "%s", t ? t : "");
+    yb_snprintf(shown, scap, "%s", t ? t : "");
     if (!t) return;
     const char *list = group == G_PROFILE ? "profiles" : group == G_PROJECT ? "projects" : NULL;
     yyjson_val *arr = list ? yyjson_obj_get(extra, list) : NULL, *e;
     size_t i, n;
     yyjson_arr_foreach(arr, i, n, e) {
         const char *a = yyjson_get_str(yyjson_arr_get(e, 0)), *b = yyjson_get_str(yyjson_arr_get(e, 1));
-        if (a && b && !strcmp(a, t)) { yc_snprintf(shown, scap, "%s", b); return; }
+        if (a && b && !strcmp(a, t)) { yb_snprintf(shown, scap, "%s", b); return; }
     }
 }
 
 /* the rows of [from, to) with the filters: "SELECT hour, src, model, provider, profile, project, sums..." */
 static sqlite3_stmt *select_rows(sqlite3 *db, const spec *s, const names *nm, int64_t from, int64_t to, bool *none) {
-    yc_buf q = { 0 };
-    yc_buf_puts(&q, "SELECT hour, src, model, provider, profile, project, inp, outp, cr, cw5, cw1h, req, cost, cost_n FROM hourly WHERE hour >= ? AND hour < ?");
+    yb_buf q = { 0 };
+    yb_buf_puts(&q, "SELECT hour, src, model, provider, profile, project, inp, outp, cr, cw5, cw1h, req, cost, cost_n FROM hourly WHERE hour >= ? AND hour < ?");
     int64_t want[G_N];
     *none = false;
     for (int g = 0; g < G_N; g++) {
@@ -223,12 +223,12 @@ static sqlite3_stmt *select_rows(sqlite3 *db, const spec *s, const names *nm, in
         else for (int i = 0; i < nm->n; i++) if (nm->r[i].kind == G_KIND[g] && !strcmp(nm->r[i].text, s->filter[g])) { want[g] = nm->r[i].id; break; }
         if (want[g] < 0) { *none = true; break; }
         char c[64];
-        yc_snprintf(c, sizeof c, " AND %s = %lld", G_COLS[g], (long long)want[g]);
-        yc_buf_puts(&q, c);
+        yb_snprintf(c, sizeof c, " AND %s = %lld", G_COLS[g], (long long)want[g]);
+        yb_buf_puts(&q, c);
     }
     sqlite3_stmt *st = NULL;
-    if (*none || sqlite3_prepare_v2(db, q.p, -1, &st, NULL) != SQLITE_OK) { yc_buf_free(&q); return NULL; }
-    yc_buf_free(&q);
+    if (*none || sqlite3_prepare_v2(db, q.p, -1, &st, NULL) != SQLITE_OK) { yb_buf_free(&q); return NULL; }
+    yb_buf_free(&q);
     sqlite3_bind_int64(st, 1, from / 3600);
     sqlite3_bind_int64(st, 2, (to + 3599) / 3600);
     return st;
@@ -320,7 +320,7 @@ char *yc_usage_query(const char *db_path, const char *spec_text, const char *ext
         }
         sqlite3_finalize(st);
         if (pass == 0) {
-            yc_qsort(g, (size_t)ng, sizeof *g, cmp_grp);
+            yb_qsort(g, (size_t)ng, sizeof *g, cmp_grp);
             cell = calloc((size_t)(nb ? nb : 1) * (SERIES_GROUPS + 1), sizeof *cell);
             if (!cell) abort();
         }
@@ -402,7 +402,7 @@ char *yc_usage_heat(const char *db_path, const char *spec_text, const char *extr
     spec s;
     parse_spec(spec_text, &s);
     struct tm tm;
-    yc_localtime(now, &tm);
+    yb_localtime(now, &tm);
     int64_t from = local_mk(tm.tm_year + 1900, tm.tm_mon, tm.tm_mday - (s.days - 1)), to = local_mk(tm.tm_year + 1900, tm.tm_mon, tm.tm_mday + 1);
     int metric = !strcmp(s.metric, "cost") ? 1 : !strcmp(s.metric, "req") ? 2 : 0;
     int64_t *day = calloc((size_t)s.days, sizeof *day), *sorted = calloc((size_t)s.days, sizeof *sorted);
@@ -442,7 +442,7 @@ char *yc_usage_heat(const char *db_path, const char *spec_text, const char *extr
         if (day[i] > 0) sorted[nz++] = day[i];
     }
     yyjson_mut_obj_add_val(d, o, "days", a);
-    yc_qsort(sorted, (size_t)nz, sizeof *sorted, cmp_i64);
+    yb_qsort(sorted, (size_t)nz, sizeof *sorted, cmp_i64);
     yyjson_mut_val *q = yyjson_mut_arr(d);   /* the days with any: quartiles, so five levels (none, and four) */
     for (int i = 1; i <= 4; i++) {
         int64_t v = nz ? sorted[(nz - 1) * i / 4] : 0;

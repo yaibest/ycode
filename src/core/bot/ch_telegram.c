@@ -41,7 +41,7 @@ static yc_ch_action *http(yc_ch_out *out, int64_t id, const char *method, char *
     yc_ch_action *a = yc_ch_add(out, YC_CHA_HTTP);
     if (!a) { free(url); free(body); return NULL; }
     a->id = id;
-    a->method = yc_strdup(method);
+    a->method = yb_strdup(method);
     a->url = url;
     a->body = body;
     a->nbody = body ? strlen(body) : 0;
@@ -55,13 +55,13 @@ static void state(yc_ch_out *out, int st, const char *why) {
     yc_ch_action *a = yc_ch_add(out, YC_CHA_STATE);
     if (!a) return;
     a->state = st;
-    a->why = why ? yc_strdup(why) : NULL;
+    a->why = why ? yb_strdup(why) : NULL;
 }
 
 static void poll(tg *s, yc_ch_out *out) {
     if (s->stopped) return;
     /* allowed_updates: only messages and button presses (["message","callback_query"], encoded) */
-    char *url = yc_printf(TG_API "getUpdates?timeout=%d&offset=%lld&allowed_updates=%%5B%%22message%%22%%2C%%22callback_query%%22%%5D",
+    char *url = yb_printf(TG_API "getUpdates?timeout=%d&offset=%lld&allowed_updates=%%5B%%22message%%22%%2C%%22callback_query%%22%%5D",
                           TG_POLL_SECONDS, (long long)s->offset);
     if (http(out, ID_POLL, "GET", url, NULL, (TG_POLL_SECONDS + 20) * 1000)) s->polling = true;
 }
@@ -69,21 +69,21 @@ static void poll(tg *s, yc_ch_out *out) {
 /* the API's own words for a failure ("description"), else NULL */
 static char *description(yyjson_val *root) {
     const char *d = yyjson_get_str(yyjson_obj_get(root, "description"));
-    return d ? yc_strndup(d, yc_utf8_cut(d, strlen(d), 200)) : NULL;
+    return d ? yb_strndup(d, yb_utf8_cut(d, strlen(d), 200)) : NULL;
 }
 
 static char *num_str(yyjson_val *v) {   /* an id as text (Telegram's are integers, up to 52 bits) */
-    if (yyjson_is_int(v)) return yc_printf("%lld", (long long)yyjson_get_sint(v));
-    if (yyjson_is_str(v)) return yc_strndup(yyjson_get_str(v), yc_utf8_cut(yyjson_get_str(v), yyjson_get_len(v), YC_CH_NAME_MAX));
+    if (yyjson_is_int(v)) return yb_printf("%lld", (long long)yyjson_get_sint(v));
+    if (yyjson_is_str(v)) return yb_strndup(yyjson_get_str(v), yb_utf8_cut(yyjson_get_str(v), yyjson_get_len(v), YC_CH_NAME_MAX));
     return NULL;
 }
 
 static char *name_of(yyjson_val *from) {   /* "First Last", else @username, else its id */
     const char *f = yyjson_get_str(yyjson_obj_get(from, "first_name")), *l = yyjson_get_str(yyjson_obj_get(from, "last_name"));
     const char *u = yyjson_get_str(yyjson_obj_get(from, "username"));
-    char *s = f ? yc_printf("%s%s%s", f, l ? " " : "", l ? l : "") : u ? yc_printf("@%s", u) : num_str(yyjson_obj_get(from, "id"));
-    if (!s) return yc_strdup("?");
-    s[yc_utf8_cut(s, strlen(s), YC_CH_NAME_MAX)] = 0;
+    char *s = f ? yb_printf("%s%s%s", f, l ? " " : "", l ? l : "") : u ? yb_printf("@%s", u) : num_str(yyjson_obj_get(from, "id"));
+    if (!s) return yb_strdup("?");
+    s[yb_utf8_cut(s, strlen(s), YC_CH_NAME_MAX)] = 0;
     return s;
 }
 
@@ -99,7 +99,7 @@ static bool ieq_n(const char *a, const char *b, size_t n) {
 
 /* the text with "@me" taken out (each, as a word); *named set when it was there */
 static char *without_me(const tg *s, const char *text, size_t n, bool *named) {
-    yc_buf b = { 0 };
+    yb_buf b = { 0 };
     size_t ml = strlen(s->me);
     for (size_t i = 0; i < n;) {
         bool word_start = i == 0 || text[i - 1] == ' ' || text[i - 1] == '\n';
@@ -110,11 +110,11 @@ static char *without_me(const tg *s, const char *text, size_t n, bool *named) {
             while (i < n && text[i] == ' ') i++;
             continue;
         }
-        yc_buf_append(&b, text + i, 1);
+        yb_buf_append(&b, text + i, 1);
         i++;
     }
-    char *out = b.len ? yc_buf_take(&b) : yc_strdup("");
-    yc_buf_free(&b);
+    char *out = b.len ? yb_buf_take(&b) : yb_strdup("");
+    yb_buf_free(&b);
     size_t k = strlen(out);   /* (a NUL inside: cut there, as text) */
     while (k && (out[k - 1] == ' ' || out[k - 1] == '\n')) out[--k] = 0;
     return out;
@@ -129,10 +129,10 @@ static void message(tg *s, int64_t update_id, yyjson_val *m, yc_ch_out *out) {
     yc_ch_action *a = yc_ch_add(out, YC_CHA_EVENT);
     if (!a) { free(place); free(mid); return; }
     yc_ch_event *e = &a->ev;
-    e->key = yc_printf("tg:%lld", (long long)update_id);
+    e->key = yb_printf("tg:%lld", (long long)update_id);
     e->at = yyjson_get_sint(yyjson_obj_get(m, "date"));
     e->from_id = num_str(yyjson_obj_get(from, "id"));
-    if (!e->from_id) e->from_id = yc_strdup("");
+    if (!e->from_id) e->from_id = yb_strdup("");
     e->from_name = name_of(from);
     e->from_bot = yyjson_get_bool(yyjson_obj_get(from, "is_bot"));
     const char *type = yyjson_get_str(yyjson_obj_get(chat, "type"));
@@ -141,13 +141,13 @@ static void message(tg *s, int64_t update_id, yyjson_val *m, yc_ch_out *out) {
     bool named = false;
     size_t tn = text ? strlen(text) : 0;
     e->text = without_me(s, text ? text : "", tn, &named);
-    size_t cut = yc_utf8_cut(e->text, strlen(e->text), YC_CH_TEXT_MAX);
+    size_t cut = yb_utf8_cut(e->text, strlen(e->text), YC_CH_TEXT_MAX);
     if (e->text[cut]) { e->text[cut] = 0; e->cut = true; }
     yyjson_val *rt = yyjson_obj_get(yyjson_obj_get(m, "reply_to_message"), "from");   /* a reply to it is to it */
     const char *ru = yyjson_get_str(yyjson_obj_get(rt, "username"));
     bool to_me = s->me[0] && ru && yyjson_get_bool(yyjson_obj_get(rt, "is_bot")) && strlen(ru) == strlen(s->me) && ieq_n(ru, s->me, strlen(s->me));
     e->mentions_me = named || to_me;
-    e->ref = yc_printf("%s:%s", place, mid);
+    e->ref = yb_printf("%s:%s", place, mid);
     free(mid);
 }
 
@@ -162,7 +162,7 @@ static void callback(tg *s, yyjson_val *q, yc_ch_out *out) {
             a->id = pid;
             a->choice = choice;
             a->from_id = num_str(yyjson_obj_get(yyjson_obj_get(q, "from"), "id"));
-            if (!a->from_id) a->from_id = yc_strdup("");
+            if (!a->from_id) a->from_id = yb_strdup("");
         }
     }
     if (qid) {   /* the button stops spinning (what it did is said in the chat by the core) */
@@ -170,7 +170,7 @@ static void callback(tg *s, yyjson_val *q, yc_ch_out *out) {
         yyjson_mut_val *o = yyjson_mut_obj(d);
         yyjson_mut_doc_set_root(d, o);
         yyjson_mut_obj_add_strcpy(d, o, "callback_query_id", qid);
-        http(out, ID_CALLBACK, "POST", yc_strdup(TG_API "answerCallbackQuery"), yyjson_mut_write(d, 0, NULL), 30000);
+        http(out, ID_CALLBACK, "POST", yb_strdup(TG_API "answerCallbackQuery"), yyjson_mut_write(d, 0, NULL), 30000);
         yyjson_mut_doc_free(d);
     }
 }
@@ -192,7 +192,7 @@ static void updates(tg *s, yyjson_val *result, yc_ch_out *out) {
     if (last + 1 > s->offset) {
         s->offset = last + 1;
         yc_ch_action *a = yc_ch_add(out, YC_CHA_SAVE);
-        if (a) { a->key = yc_strdup("offset"); a->value = yc_printf("%lld", (long long)s->offset); }
+        if (a) { a->key = yb_strdup("offset"); a->value = yb_printf("%lld", (long long)s->offset); }
     }
 }
 
@@ -207,7 +207,7 @@ static void http_done(tg *s, const yc_ch_input *in, yc_ch_out *out) {
         else if (!ok) state(out, YC_CH_ERROR, why ? why : in->status ? NULL : "no answer");
         else if (in->id == ID_ME) {
             const char *u = yyjson_get_str(yyjson_obj_get(yyjson_obj_get(root, "result"), "username"));
-            yc_snprintf(s->me, sizeof s->me, "%s", u ? u : "");
+            yb_snprintf(s->me, sizeof s->me, "%s", u ? u : "");
             state(out, YC_CH_CONNECTED, NULL);
             poll(s, out);
         } else {
@@ -219,7 +219,7 @@ static void http_done(tg *s, const yc_ch_input *in, yc_ch_out *out) {
         if (a) {
             a->id = (in->id - ID_SEND) / 2;
             a->sent = ok ? YC_CH_SENT_OK : in->status == 400 || in->status == 403 || in->status == 401 || in->status == 404 ? YC_CH_SENT_NEVER : YC_CH_SENT_AGAIN;
-            a->why = ok ? NULL : why ? yc_strdup(why) : NULL;
+            a->why = ok ? NULL : why ? yb_strdup(why) : NULL;
         }
     }
     free(why);
@@ -242,8 +242,8 @@ static bool put_ref(yyjson_mut_doc *d, yyjson_mut_val *o, const char *ref) {
 }
 
 static char *cut_text(const char *s, size_t max, const char *more) {
-    size_t n = s ? strlen(s) : 0, k = yc_utf8_cut(s ? s : "", n, max);
-    return k < n ? yc_printf("%.*s%s", (int)k, s, more) : yc_strdup(s ? s : "");
+    size_t n = s ? strlen(s) : 0, k = yb_utf8_cut(s ? s : "", n, max);
+    return k < n ? yb_printf("%.*s%s", (int)k, s, more) : yb_strdup(s ? s : "");
 }
 
 static void send(tg *s, const yc_ch_input *in, bool question, yc_ch_out *out) {
@@ -254,7 +254,7 @@ static void send(tg *s, const yc_ch_input *in, bool question, yc_ch_out *out) {
     if (!put_ref(d, o, in->ref)) {   /* a ref it never gave: never sendable */
         yyjson_mut_doc_free(d);
         yc_ch_action *a = yc_ch_add(out, YC_CHA_SENT);
-        if (a) { a->id = in->id; a->sent = YC_CH_SENT_NEVER; a->why = yc_strdup("bad ref"); }
+        if (a) { a->id = in->id; a->sent = YC_CH_SENT_NEVER; a->why = yb_strdup("bad ref"); }
         return;
     }
     char *text = cut_text(in->text, TG_OUT_MAX, "\n\xe2\x80\xa6 (cut)");
@@ -265,7 +265,7 @@ static void send(tg *s, const yc_ch_input *in, bool question, yc_ch_out *out) {
         for (int i = 0; i < in->noptions && i < YC_CH_OPTIONS_MAX; i++) {
             yyjson_mut_val *row = yyjson_mut_arr(d), *b = yyjson_mut_obj(d);
             char *label = cut_text(in->options[i] ? in->options[i] : "?", TG_BUTTON_MAX, "\xe2\x80\xa6");
-            char *data = yc_printf("p:%lld:%d", (long long)in->id, i);
+            char *data = yb_printf("p:%lld:%d", (long long)in->id, i);
             yyjson_mut_obj_add_strcpy(d, b, "text", label[0] ? label : "?");
             yyjson_mut_obj_add_strcpy(d, b, "callback_data", data);
             free(label); free(data);
@@ -276,7 +276,7 @@ static void send(tg *s, const yc_ch_input *in, bool question, yc_ch_out *out) {
         yyjson_mut_obj_add_val(d, mk, "inline_keyboard", rows);
         yyjson_mut_obj_add_val(d, o, "reply_markup", mk);
     }
-    http(out, ID_SEND + in->id * 2 + (question ? 1 : 0), "POST", yc_strdup(TG_API "sendMessage"), yyjson_mut_write(d, 0, NULL), 30000);
+    http(out, ID_SEND + in->id * 2 + (question ? 1 : 0), "POST", yb_strdup(TG_API "sendMessage"), yyjson_mut_write(d, 0, NULL), 30000);
     yyjson_mut_doc_free(d);
 }
 
@@ -290,7 +290,7 @@ static void tg_input(void *st, const yc_ch_input *in, yc_ch_out *out) {
         const char *o = in->saved ? strstr(in->saved, "offset=") : NULL;
         if (o && (o == in->saved || o[-1] == '\n') && sscanf(o + 7, "%lld", &off) == 1 && off > 0) s->offset = off;
         state(out, YC_CH_CONNECTING, NULL);
-        http(out, ID_ME, "GET", yc_strdup(TG_API "getMe"), NULL, 30000);
+        http(out, ID_ME, "GET", yb_strdup(TG_API "getMe"), NULL, 30000);
         break;
     }
     case YC_CHI_STOP: s->stopped = true; break;

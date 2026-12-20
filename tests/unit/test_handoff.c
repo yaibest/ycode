@@ -11,14 +11,14 @@ static yc_item item(int kind, const char *text, const char *title, const char *o
     memset(&it, 0, sizeof it);
     it.kind = kind;
     it.status = status;
-    if (text) yc_buf_puts(&it.text, text);
+    if (text) yb_buf_puts(&it.text, text);
     it.title = (char *)title;
     it.output = (char *)output;
     return it;
 }
 
 static void seqs(yc_item *it, int n) { for (int i = 0; i < n; i++) it[i].seq = i + 1; }
-static void drop(yc_item *it, int n) { for (int i = 0; i < n; i++) yc_buf_free(&it[i].text); }
+static void drop(yc_item *it, int n) { for (int i = 0; i < n; i++) yb_buf_free(&it[i].text); }
 
 void test_handoff(void) {
     yc_item items[4] = { item(IT_USER, "make it build", NULL, NULL, 0), item(IT_THOUGHT, "secret thinking", NULL, NULL, 0),
@@ -75,14 +75,14 @@ void test_handoff(void) {
     free(s);
     yc_item big = item(IT_TEXT, NULL, NULL, NULL, 0);
     big.seq = 9;
-    for (int i = 0; i < 10; i++) yc_buf_puts(&big.text, text);
+    for (int i = 0; i < 10; i++) yb_buf_puts(&big.text, text);
     s = yc_handoff_item(&big, 0);
     CHECK(strstr(s, "more bytes: item 9 again with offset 4000]") != NULL);
     free(s);
     s = yc_handoff_item(&big, 9000);
     CHECK(strlen(s) < 2000 && !strstr(s, "more bytes"));
     free(s);
-    yc_buf_free(&big.text);
+    yb_buf_free(&big.text);
     drop(many, N);
 
     /* G27: a reply with a long run of the fence's marks: the fence is longer */

@@ -92,34 +92,34 @@ static bool caret_advance(double now, size_t pos, float x, float y, bool scrolle
 
 /* ---- lines ---- */
 
-static char line_buf[YC_SYN_MAX_LINE_CHARS * 4 + 8];
+static char line_buf[YB_SYN_MAX_LINE_CHARS * 4 + 8];
 
 /* the line read last: the next one starts after it, with no walk down the piece tree (finding a
  * line's start counts the breaks in its piece, so reading a file line by line that way costs the
  * square of a piece's lines). Forgotten at each frame's start, as the text may have changed. */
-static struct { const yc_text *t; size_t line, end; bool have; } read_at;
+static struct { const yb_text *t; size_t line, end; bool have; } read_at;
 
 static void read_line_forget(void) { read_at.have = false; }
 
 static bool read_line(void *user, size_t i, const char **bytes, size_t *len) {
-    const yc_text *t = user;
-    if (i >= yc_text_lines(t)) return false;
-    size_t total = yc_text_len(t), s;
+    const yb_text *t = user;
+    if (i >= yb_text_lines(t)) return false;
+    size_t total = yb_text_len(t), s;
     if (read_at.have && read_at.t == t && i == read_at.line + 1 && read_at.end < total) s = read_at.end + 1;
-    else s = yc_text_line_start(t, i);
+    else s = yb_text_line_start(t, i);
     /* a short read first: most lines end well within it, and copying the whole buffer (40 KB) for
      * each line was most of the cost of catching the highlighter up after an edit */
     size_t room = total - s < sizeof line_buf ? total - s : sizeof line_buf;
-    size_t n = yc_text_read(t, s, room < 512 ? room : 512, line_buf);
+    size_t n = yb_text_read(t, s, room < 512 ? room : 512, line_buf);
     const char *nl = memchr(line_buf, '\n', n);
     if (!nl && n < room) {   /* a longer line: the rest of what the buffer holds */
-        n += yc_text_read(t, s + n, room - n, line_buf + n);
+        n += yb_text_read(t, s + n, room - n, line_buf + n);
         nl = memchr(line_buf, '\n', n);
     }
     size_t e;
     if (nl) { e = s + (size_t)(nl - line_buf); n = (size_t)(nl - line_buf); }
     else if (s + n >= total) e = total;
-    else e = yc_text_line_end(t, i);   /* longer than any line the lexer looks at: it keeps the state */
+    else e = yb_text_line_end(t, i);   /* longer than any line the lexer looks at: it keeps the state */
     read_at.t = t;
     read_at.line = i;
     read_at.end = e;
@@ -131,8 +131,8 @@ static bool read_line(void *user, size_t i, const char **bytes, size_t *len) {
 
 /* where the caret may stand at the end of a line: before a CRLF's '\r' */
 size_t line_end_at(size_t line) {
-    size_t e = yc_text_line_end(D.text, line);
-    if (e > yc_text_line_start(D.text, line) && yc_text_byte(D.text, e - 1) == '\r') e--;
+    size_t e = yb_text_line_end(D.text, line);
+    if (e > yb_text_line_start(D.text, line) && yb_text_byte(D.text, e - 1) == '\r') e--;
     return e;
 }
 
@@ -140,10 +140,10 @@ static size_t cp_len(int b) { return b < 0x80 ? 1 : (b & 0xE0) == 0xC0 ? 2 : (b 
 
 /* x of byte `at` in its line, from the text's left edge: tabs to the next stop of 4 cells */
 static float x_in_line(cui_ctx *ui, size_t line, size_t at) {
-    size_t s = yc_text_line_start(D.text, line);
+    size_t s = yb_text_line_start(D.text, line);
     char buf[MAX_DRAWN * 4];
     size_t n = at - s < sizeof buf ? at - s : sizeof buf;
-    n = yc_text_read(D.text, s, n, buf);
+    n = yb_text_read(D.text, s, n, buf);
     float x = 0, stop = TAB_COLS * D.cw;
     size_t run = 0;
     for (size_t i = 0; i <= n; i++) {
@@ -158,16 +158,16 @@ static float x_in_line(cui_ctx *ui, size_t line, size_t at) {
 
 /* the byte in `line` nearest to x */
 static size_t at_x(cui_ctx *ui, size_t line, float x) {
-    size_t s = yc_text_line_start(D.text, line), e = line_end_at(line), best = s;
+    size_t s = yb_text_line_start(D.text, line), e = line_end_at(line), best = s;
     float px = 0, stop = TAB_COLS * D.cw;
     for (size_t i = s; i < e;) {
-        int b = yc_text_byte(D.text, i);
+        int b = yb_text_byte(D.text, i);
         size_t len = cp_len(b);
         float w;
         if (b == '\t') w = (floorf(px / stop + 0.001f) + 1) * stop - px;
         else {
             char cp[4];
-            size_t got = yc_text_read(D.text, i, len, cp);
+            size_t got = yb_text_read(D.text, i, len, cp);
             w = cui_measure_text(ui, CUI_FONT_MONO, UI_CODE_FONT, cp, (int)got).width;
         }
         if (x < px + w / 2) return i;
@@ -184,14 +184,14 @@ static size_t at_x(cui_ctx *ui, size_t line, float x) {
 static size_t prev_cp(size_t at) {
     if (!at) return 0;
     at--;
-    while (at && (yc_text_byte(D.text, at) & 0xC0) == 0x80) at--;
+    while (at && (yb_text_byte(D.text, at) & 0xC0) == 0x80) at--;
     return at;
 }
 
 static size_t next_cp(size_t at) {
-    size_t len = yc_text_len(D.text);
+    size_t len = yb_text_len(D.text);
     if (at >= len) return len;
-    return at + cp_len(yc_text_byte(D.text, at));
+    return at + cp_len(yb_text_byte(D.text, at));
 }
 
 static int word_class(int b) {
@@ -203,21 +203,21 @@ static int word_class(int b) {
 }
 
 static size_t word_left(size_t at) {
-    while (at && word_class(yc_text_byte(D.text, at - 1)) == 0) at--;
+    while (at && word_class(yb_text_byte(D.text, at - 1)) == 0) at--;
     if (!at) return 0;
-    int k = word_class(yc_text_byte(D.text, at - 1));
+    int k = word_class(yb_text_byte(D.text, at - 1));
     if (k == 3) return at - 1;
-    while (at && word_class(yc_text_byte(D.text, at - 1)) == k) at--;
+    while (at && word_class(yb_text_byte(D.text, at - 1)) == k) at--;
     return at;
 }
 
 static size_t word_right(size_t at) {
-    size_t len = yc_text_len(D.text);
-    while (at < len && word_class(yc_text_byte(D.text, at)) == 0) at++;
+    size_t len = yb_text_len(D.text);
+    while (at < len && word_class(yb_text_byte(D.text, at)) == 0) at++;
     if (at >= len) return len;
-    int k = word_class(yc_text_byte(D.text, at));
+    int k = word_class(yb_text_byte(D.text, at));
     if (k == 3) return at + 1;
-    while (at < len && word_class(yc_text_byte(D.text, at)) == k) at++;
+    while (at < len && word_class(yb_text_byte(D.text, at)) == k) at++;
     return at;
 }
 
@@ -239,32 +239,32 @@ static size_t shifted(size_t pos, size_t at, size_t del, size_t ins);
 
 void replace(size_t at, size_t del, const char *s, size_t n, int kind) {
     if (D.read_only || D.locked) {
-        if (D.generated) { yc_replace(&M.toast_text, TR(editor_bot_generated)); M.toast_tone = 0; }   /* P5a: why */
+        if (D.generated) { yb_replace(&M.toast_text, TR(editor_bot_generated)); M.toast_tone = 0; }   /* P5a: why */
         return;
     }
     if (D.nfold) {
-        size_t l0 = yc_text_line_of(D.text, at), l1 = yc_text_line_of(D.text, at + del);
+        size_t l0 = yb_text_line_of(D.text, at), l1 = yb_text_line_of(D.text, at + del);
         long added = 0;
         for (size_t k = 0; k < n; k++) added += s[k] == '\n';
         folds_edited(l0, l1, added - (long)(l1 - l0));
     }
     if (D.batch) {   /* one caret of many: the edit goes into the open step, the other carets move with it */
-        yc_history_replace(D.hist, D.text, at, del, s, n);
+        yb_history_replace(D.hist, D.text, at, del, s, n);
         for (int k = 0; k < D.nbatch; k++) {
             if (k == D.batch_self) continue;
             D.batch[k].anchor = shifted(D.batch[k].anchor, at, del, n);
             D.batch[k].caret = shifted(D.batch[k].caret, at, del, n);
         }
         D.caret = D.anchor = at + n;
-        yc_highlighter_invalidate_from(D.hl, yc_text_line_of(D.text, at));
+        yb_highlighter_invalidate_from(D.hl, yb_text_line_of(D.text, at));
         D.want_x = -1;
         return;
     }
-    yc_history_begin(D.hist, D.anchor, D.caret);
-    yc_history_replace(D.hist, D.text, at, del, s, n);
+    yb_history_begin(D.hist, D.anchor, D.caret);
+    yb_history_replace(D.hist, D.text, at, del, s, n);
     D.caret = D.anchor = at + n;
-    yc_history_commit(D.hist, D.anchor, D.caret, kind, 0, cui_time(D.ui));
-    yc_highlighter_invalidate_from(D.hl, yc_text_line_of(D.text, at));
+    yb_history_commit(D.hist, D.anchor, D.caret, kind, 0, cui_time(D.ui));
+    yb_highlighter_invalidate_from(D.hl, yb_text_line_of(D.text, at));
     D.want_x = -1;
     D.reveal = true;
     D.blink_t = cui_time(D.ui);
@@ -280,10 +280,10 @@ void insert(const char *s, size_t n, int kind) { replace(sel_from(), sel_to() - 
 
 static long scan_bracket(size_t at, char open, char close, bool forward) {
     long depth = 0, budget = BRACE_SCAN_LIMIT;
-    size_t len = yc_text_len(D.text);
+    size_t len = yb_text_len(D.text);
     for (size_t i = at;; ) {
         if (--budget < 0) return -1;
-        int c = yc_text_byte(D.text, i);
+        int c = yb_text_byte(D.text, i);
         depth += (c == open) - (c == close);
         if (depth == 0) return (long)i;
         if (forward) { if (++i >= len) return -1; }
@@ -294,11 +294,11 @@ static long scan_bracket(size_t at, char open, char close, bool forward) {
 /* the pair at the caret, smaller first; false none; cached until the caret or the text moves */
 static bool matching_bracket(size_t *a, size_t *b) {
     static uint64_t seen_uid;   /* with the text: its address may be a closed file's, freed and given to the next one */
-    static const yc_text *seen;
+    static const yb_text *seen;
     static unsigned long version;
     static size_t at = (size_t)-1, ra, rb;
     static bool found;
-    unsigned long v = yc_history_version(D.hist);
+    unsigned long v = yb_history_version(D.hist);
     uint64_t uid = ed_doc_uid();
     if (seen_uid == uid && seen == D.text && version == v && at == D.caret) { *a = ra; *b = rb; return found; }
     seen_uid = uid;
@@ -306,13 +306,13 @@ static bool matching_bracket(size_t *a, size_t *b) {
     version = v;
     at = D.caret;
     found = false;
-    size_t line = yc_text_line_of(D.text, D.caret), ls = yc_text_line_start(D.text, line), le = yc_text_line_end(D.text, line);
+    size_t line = yb_text_line_of(D.text, D.caret), ls = yb_text_line_start(D.text, line), le = yb_text_line_end(D.text, line);
     size_t cand[2];
     int nc = 0;
     if (D.caret > ls) cand[nc++] = D.caret - 1;
     if (D.caret < le) cand[nc++] = D.caret;
     for (int k = 0; k < nc && !found; k++) {
-        int c = yc_text_byte(D.text, cand[k]);
+        int c = yb_text_byte(D.text, cand[k]);
         char open, close;
         bool forward;
         switch (c) {
@@ -339,7 +339,7 @@ static bool matching_bracket(size_t *a, size_t *b) {
 /* ---- toggling comments (Winc's toggle_comment and toggle_block_comment, crates/winc-core/src/editing/edit.rs,
  * and Language::comment_prefix, Apache-2.0) ---- */
 
-static const char *comment_prefix(const yc_language *l) {
+static const char *comment_prefix(const yb_language *l) {
     const char *c = l && l->line_comments ? l->line_comments[0] : NULL;
     if (!c) return NULL;
     static const char *const spaced[][2] = { { "#", "# " }, { "//", "// " }, { "--", "-- " }, { ";", "; " }, { "%", "% " }, { "::", ":: " } };
@@ -349,14 +349,14 @@ static const char *comment_prefix(const yc_language *l) {
 
 static size_t leading_blank(size_t ls, size_t le) {
     size_t i = ls;
-    while (i < le) { int c = yc_text_byte(D.text, i); if (c != ' ' && c != '\t') break; i++; }
+    while (i < le) { int c = yb_text_byte(D.text, i); if (c != ' ' && c != '\t') break; i++; }
     return i - ls;
 }
 
 static bool text_at(size_t at, size_t end, const char *s) {
     size_t n = strlen(s);
     if (at + n > end) return false;
-    for (size_t i = 0; i < n; i++) if (yc_text_byte(D.text, at + i) != (unsigned char)s[i]) return false;
+    for (size_t i = 0; i < n; i++) if (yb_text_byte(D.text, at + i) != (unsigned char)s[i]) return false;
     return true;
 }
 
@@ -368,44 +368,44 @@ static size_t shifted(size_t pos, size_t at, size_t del, size_t ins) {
 }
 
 static void edit_keep(size_t at, size_t del, const char *s, size_t n) {
-    yc_history_replace(D.hist, D.text, at, del, s, n);
+    yb_history_replace(D.hist, D.text, at, del, s, n);
     D.caret = shifted(D.caret, at, del, n);
     D.anchor = shifted(D.anchor, at, del, n);
 }
 
 /* the lines the selection covers; one that it reaches only at its start is left out */
 static void selected_lines(size_t *first, size_t *last) {
-    *first = yc_text_line_of(D.text, sel_from());
-    *last = yc_text_line_of(D.text, sel_to());
-    if (*last > *first && sel_to() == yc_text_line_start(D.text, *last)) (*last)--;
+    *first = yb_text_line_of(D.text, sel_from());
+    *last = yb_text_line_of(D.text, sel_to());
+    if (*last > *first && sel_to() == yb_text_line_start(D.text, *last)) (*last)--;
 }
 void ed_selected_lines(size_t *first, size_t *last) { selected_lines(first, last); }   /* (typing.c) */
 void ed_edit_keep(size_t at, size_t del, const char *s, size_t n) { edit_keep(at, del, s, n); }
 
 static void toggle_comment(void) {
     if (D.read_only || D.locked) return;
-    const yc_language *l = D.path ? ui_syn_detect(D.path) : NULL;
+    const yb_language *l = D.path ? ui_syn_detect(D.path) : NULL;
     const char *prefix = comment_prefix(l);
     size_t first, last;
     selected_lines(&first, &last);
-    yc_history_begin(D.hist, D.anchor, D.caret);
+    yb_history_begin(D.hist, D.anchor, D.caret);
     bool changed = false;
     if (prefix) {
         char trimmed[16];
-        yc_snprintf(trimmed, sizeof trimmed, "%s", prefix);
+        yb_snprintf(trimmed, sizeof trimmed, "%s", prefix);
         for (size_t k = strlen(trimmed); k && trimmed[k - 1] == ' ';) trimmed[--k] = 0;
         bool all = true, any = false;
         size_t column = (size_t)-1;
         for (size_t ln = first; ln <= last; ln++) {
-            size_t ls = yc_text_line_start(D.text, ln), le = yc_text_line_end(D.text, ln), ind = leading_blank(ls, le);
+            size_t ls = yb_text_line_start(D.text, ln), le = yb_text_line_end(D.text, ln), ind = leading_blank(ls, le);
             if (ls + ind >= le) continue;   /* blank */
             any = true;
             if (!text_at(ls + ind, le, trimmed)) all = false;
             if (ind < column) column = ind;
         }
-        if (!any) { yc_history_commit(D.hist, D.anchor, D.caret, YC_EDIT_OTHER, 0, cui_time(D.ui)); return; }
+        if (!any) { yb_history_commit(D.hist, D.anchor, D.caret, YB_EDIT_OTHER, 0, cui_time(D.ui)); return; }
         for (size_t ln = last + 1; ln-- > first;) {   /* the last line first: the earlier offsets stay */
-            size_t ls = yc_text_line_start(D.text, ln), le = yc_text_line_end(D.text, ln), ind = leading_blank(ls, le);
+            size_t ls = yb_text_line_start(D.text, ln), le = yb_text_line_end(D.text, ln), ind = leading_blank(ls, le);
             if (ls + ind >= le) continue;
             if (all) {
                 const char *rm = text_at(ls + ind, le, prefix) ? prefix : trimmed;
@@ -417,31 +417,31 @@ static void toggle_comment(void) {
         const char *open = l->block_comments[0].open, *close = l->block_comments[0].close;
         long top = -1, bottom = -1;
         for (size_t ln = first; ln <= last; ln++) {
-            size_t ls = yc_text_line_start(D.text, ln), le = yc_text_line_end(D.text, ln);
+            size_t ls = yb_text_line_start(D.text, ln), le = yb_text_line_end(D.text, ln);
             if (ls + leading_blank(ls, le) < le) { if (top < 0) top = (long)ln; bottom = (long)ln; }
         }
         if (top >= 0) {
-            size_t ts = yc_text_line_start(D.text, (size_t)top), start = ts + leading_blank(ts, yc_text_line_end(D.text, (size_t)top));
-            size_t end = yc_text_line_end(D.text, (size_t)bottom);
-            while (end > start) { int c = yc_text_byte(D.text, end - 1); if (c != ' ' && c != '\t' && c != '\r') break; end--; }
+            size_t ts = yb_text_line_start(D.text, (size_t)top), start = ts + leading_blank(ts, yb_text_line_end(D.text, (size_t)top));
+            size_t end = yb_text_line_end(D.text, (size_t)bottom);
+            while (end > start) { int c = yb_text_byte(D.text, end - 1); if (c != ' ' && c != '\t' && c != '\r') break; end--; }
             size_t on = strlen(open), cn = strlen(close);
             if (end - start >= on + cn && text_at(start, end, open) && text_at(end - cn, end, close)) {
-                bool spaced = end - start >= on + cn + 2 && yc_text_byte(D.text, start + on) == ' ' && yc_text_byte(D.text, end - cn - 1) == ' ';
+                bool spaced = end - start >= on + cn + 2 && yb_text_byte(D.text, start + on) == ' ' && yb_text_byte(D.text, end - cn - 1) == ' ';
                 size_t hn = on + spaced, fn = cn + spaced;
                 edit_keep(end - fn, fn, "", 0);
                 edit_keep(start, hn, "", 0);
             } else {
                 char head[16], foot[16];
-                yc_snprintf(head, sizeof head, "%s ", open);
-                yc_snprintf(foot, sizeof foot, " %s", close);
+                yb_snprintf(head, sizeof head, "%s ", open);
+                yb_snprintf(foot, sizeof foot, " %s", close);
                 edit_keep(end, 0, foot, strlen(foot));
                 edit_keep(start, 0, head, strlen(head));
             }
             changed = true;
         }
     }
-    yc_history_commit(D.hist, D.anchor, D.caret, YC_EDIT_OTHER, 0, cui_time(D.ui));
-    if (changed) yc_highlighter_invalidate_from(D.hl, first);
+    yb_history_commit(D.hist, D.anchor, D.caret, YB_EDIT_OTHER, 0, cui_time(D.ui));
+    if (changed) yb_highlighter_invalidate_from(D.hl, first);
     D.reveal = true;
 }
 
@@ -449,16 +449,16 @@ static void toggle_comment(void) {
 static void newline(void) { ed_newline(); }
 
 static void delete_back(bool word) {
-    if (has_selection()) { insert("", 0, YC_EDIT_DELETING); return; }
+    if (has_selection()) { insert("", 0, YB_EDIT_DELETING); return; }
     if (!word && ed_delete_pair()) return;   /* "(|)": both */
     size_t to = D.caret, from = word ? word_left(to) : prev_cp(to);
-    if (from < to) { D.anchor = from; insert("", 0, YC_EDIT_DELETING); }
+    if (from < to) { D.anchor = from; insert("", 0, YB_EDIT_DELETING); }
 }
 
 static void delete_forward(bool word) {
-    if (has_selection()) { insert("", 0, YC_EDIT_DELETING); return; }
+    if (has_selection()) { insert("", 0, YB_EDIT_DELETING); return; }
     size_t from = D.caret, to = word ? word_right(from) : next_cp(from);
-    if (to > from) { D.anchor = to; insert("", 0, YC_EDIT_DELETING); }
+    if (to > from) { D.anchor = to; insert("", 0, YB_EDIT_DELETING); }
 }
 
 /* what a key or typed text does at one caret: key 0 with text inserts it */
@@ -469,7 +469,7 @@ static void copy_selection(bool cut) {
         int n = 0;
         all[n++] = (struct ed_cursor){ D.anchor, D.caret, D.want_x };
         for (int i = 0; i < D.nex; i++) all[n++] = D.ex[i];
-        yc_buf b = { 0 };
+        yb_buf b = { 0 };
         /* in the file's order */
         for (int i = 1; i < n; i++) {
             struct ed_cursor v = all[i];
@@ -482,37 +482,37 @@ static void copy_selection(bool cut) {
         for (int i = 0; i < n; i++) {
             size_t lo = all[i].caret < all[i].anchor ? all[i].caret : all[i].anchor, hi = all[i].caret < all[i].anchor ? all[i].anchor : all[i].caret;
             if (hi == lo) continue;
-            char *s = yc_text_dup(D.text, lo, hi - lo);
-            if (any) yc_buf_append(&b, "\n", 1);
-            yc_buf_append(&b, s, hi - lo);
+            char *s = yb_text_dup(D.text, lo, hi - lo);
+            if (any) yb_buf_append(&b, "\n", 1);
+            yb_buf_append(&b, s, hi - lo);
             free(s);
             any = true;
         }
-        if (any) { char *s = yc_buf_take(&b); cui_set_clipboard_text(D.ui, s); free(s); }
-        yc_buf_free(&b);
-        if (cut && any) { ed_action del = { 0, false, false, false, "", 0 }; apply_all(D.ui, &del, YC_EDIT_OTHER); }
+        if (any) { char *s = yb_buf_take(&b); cui_set_clipboard_text(D.ui, s); free(s); }
+        yb_buf_free(&b);
+        if (cut && any) { ed_action del = { 0, false, false, false, "", 0 }; apply_all(D.ui, &del, YB_EDIT_OTHER); }
         return;
     }
     if (!has_selection()) {   /* nothing selected: the caret's whole line, its break included */
-        size_t ln = yc_text_line_of(D.text, D.caret), a = yc_text_line_start(D.text, ln), b = yc_text_line_start(D.text, ln + 1);
+        size_t ln = yb_text_line_of(D.text, D.caret), a = yb_text_line_start(D.text, ln), b = yb_text_line_start(D.text, ln + 1);
         if (b <= a) return;
-        char *s = yc_text_dup(D.text, a, b - a);
+        char *s = yb_text_dup(D.text, a, b - a);
         cui_set_clipboard_text(D.ui, s);
         free(s);
-        if (cut && !D.read_only) { size_t c = D.caret; D.anchor = a; D.caret = b; insert("", 0, YC_EDIT_OTHER); D.anchor = D.caret = a < c ? a : c; }
+        if (cut && !D.read_only) { size_t c = D.caret; D.anchor = a; D.caret = b; insert("", 0, YB_EDIT_OTHER); D.anchor = D.caret = a < c ? a : c; }
         return;
     }
-    char *s = yc_text_dup(D.text, sel_from(), sel_to() - sel_from());
+    char *s = yb_text_dup(D.text, sel_from(), sel_to() - sel_from());
     cui_set_clipboard_text(D.ui, s);
     free(s);
-    if (cut) insert("", 0, YC_EDIT_OTHER);
+    if (cut) insert("", 0, YB_EDIT_OTHER);
 }
 
 void save(void) {
     if (!D.text || D.read_only || !dirty() || D.saving) return;
-    size_t n = yc_text_len(D.text);
-    char *s = yc_text_dup(D.text, 0, n);
-    D.saving = yc_history_version(D.hist);
+    size_t n = yb_text_len(D.text);
+    char *s = yb_text_dup(D.text, 0, n);
+    D.saving = yb_history_version(D.hist);
     ui_cmd(CMD_SAVE_FILE, 0, D.root, D.path, s, (int)n, 0);
     free(D.saving_text);
     D.saving_text = s;
@@ -575,25 +575,25 @@ void ui_editor_release(int slot) {   /* a pane closed: its editor gives the docu
 void undo(bool redo) {
     size_t a, c;
     long long origin;
-    bool ok = redo ? yc_history_redo(D.hist, D.text, &a, &c, &origin) : yc_history_undo(D.hist, D.text, &a, &c, &origin);
+    bool ok = redo ? yb_history_redo(D.hist, D.text, &a, &c, &origin) : yb_history_undo(D.hist, D.text, &a, &c, &origin);
     if (!ok) return;
     D.anchor = a;
     D.caret = c;
     /* a step's edits are around its selection, but one can reach further (an agent's): in files
      * of ordinary size the states are worked out again from the top */
-    size_t line = yc_text_line_of(D.text, a < c ? a : c);
-    yc_highlighter_invalidate_from(D.hl, yc_text_lines(D.text) < 200000 ? 0 : line);
+    size_t line = yb_text_line_of(D.text, a < c ? a : c);
+    yb_highlighter_invalidate_from(D.hl, yb_text_lines(D.text) < 200000 ? 0 : line);
     D.reveal = true;
 }
 
 /* ---- keys and text (from term.c's input hook, which sees them first) ---- */
 
 static void vertical(cui_ctx *ui, int lines, bool extend) {
-    size_t line = yc_text_line_of(D.text, D.caret), total = yc_text_lines(D.text);
+    size_t line = yb_text_line_of(D.text, D.caret), total = yb_text_lines(D.text);
     if (D.want_x < 0) D.want_x = x_in_line(ui, line, D.caret);
     long target = row_of(line) + lines;   /* rows: a folded block is stepped over */
     if (target < 0) { move_to(0, extend); return; }
-    if ((size_t)target >= rows_total()) { move_to(yc_text_len(D.text), extend); return; }
+    if ((size_t)target >= rows_total()) { move_to(yb_text_len(D.text), extend); return; }
     (void)total;
     float keep = D.want_x;
     move_to(at_x(ui, line_of_row(target), keep), extend);
@@ -605,34 +605,34 @@ static void vertical(cui_ctx *ui, int lines, bool extend) {
 
 /* the action at the primary caret (D.caret, D.anchor, D.want_x) */
 static void apply_one(cui_ctx *ui, const ed_action *a) {
-    size_t line = yc_text_line_of(D.text, D.caret);
+    size_t line = yb_text_line_of(D.text, D.caret);
     float page = D.area.h > 0 ? D.area.h : 600;
     int page_lines = (int)(page / UI_CODE_LINE) - 1;
     bool shift = a->shift, alt = a->alt, cmd = a->cmd;
-    if (!a->key) { ed_type_text(a->text, a->n, YC_EDIT_TYPING); return; }   /* (a bracket or quote: its pair, typing.c) */
+    if (!a->key) { ed_type_text(a->text, a->n, YB_EDIT_TYPING); return; }   /* (a bracket or quote: its pair, typing.c) */
     switch (a->key) {
     case CUI_KEY_LEFT:
         if (has_selection() && !shift && !cmd && !alt) { move_to(sel_from(), false); break; }
-        move_to(cmd ? yc_text_line_start(D.text, line) : alt ? word_left(D.caret) : prev_cp(D.caret), shift);
-        { int f = hiding(yc_text_line_of(D.text, D.caret)); if (f >= 0) move_to(line_end_at((size_t)D.fold[f].start), shift); }   /* over the fold */
+        move_to(cmd ? yb_text_line_start(D.text, line) : alt ? word_left(D.caret) : prev_cp(D.caret), shift);
+        { int f = hiding(yb_text_line_of(D.text, D.caret)); if (f >= 0) move_to(line_end_at((size_t)D.fold[f].start), shift); }   /* over the fold */
         D.want_x = -1;
         break;
     case CUI_KEY_RIGHT:
         if (has_selection() && !shift && !cmd && !alt) { move_to(sel_to(), false); break; }
         move_to(cmd ? line_end_at(line) : alt ? word_right(D.caret) : next_cp(D.caret), shift);
         {
-            int f = hiding(yc_text_line_of(D.text, D.caret));
+            int f = hiding(yb_text_line_of(D.text, D.caret));
             if (f >= 0) {
                 size_t after = (size_t)D.fold[f].end + 1;
-                move_to(after < yc_text_lines(D.text) ? yc_text_line_start(D.text, after) : yc_text_len(D.text), shift);
+                move_to(after < yb_text_lines(D.text) ? yb_text_line_start(D.text, after) : yb_text_len(D.text), shift);
             }
         }
         D.want_x = -1;
         break;
     case CUI_KEY_UP: if (cmd) move_to(0, shift); else vertical(ui, -1, shift); break;
-    case CUI_KEY_DOWN: if (cmd) move_to(yc_text_len(D.text), shift); else vertical(ui, 1, shift); break;
-    case CUI_KEY_HOME: move_to(cmd ? 0 : yc_text_line_start(D.text, line), shift); D.want_x = -1; break;
-    case CUI_KEY_END: move_to(cmd ? yc_text_len(D.text) : line_end_at(line), shift); D.want_x = -1; break;
+    case CUI_KEY_DOWN: if (cmd) move_to(yb_text_len(D.text), shift); else vertical(ui, 1, shift); break;
+    case CUI_KEY_HOME: move_to(cmd ? 0 : yb_text_line_start(D.text, line), shift); D.want_x = -1; break;
+    case CUI_KEY_END: move_to(cmd ? yb_text_len(D.text) : line_end_at(line), shift); D.want_x = -1; break;
     case CUI_KEY_PAGE_UP: vertical(ui, -page_lines, shift); break;
     case CUI_KEY_PAGE_DOWN: vertical(ui, page_lines, shift); break;
     case CUI_KEY_BACKSPACE: delete_back(alt); break;
@@ -655,7 +655,7 @@ static void merge_cursors(void) {
     int n = 0;
     all[n++] = (struct ed_cursor){ D.anchor, D.caret, D.want_x };
     for (int i = 0; i < D.nex; i++) all[n++] = D.ex[i];
-    yc_qsort(all, (size_t)n, sizeof *all, cmp_cursor_desc);
+    yb_qsort(all, (size_t)n, sizeof *all, cmp_cursor_desc);
     int w = 0;
     for (int i = 0; i < n; i++) {
         size_t lo = all[i].caret < all[i].anchor ? all[i].caret : all[i].anchor, hi = all[i].caret < all[i].anchor ? all[i].anchor : all[i].caret;
@@ -693,9 +693,9 @@ void apply_all(cui_ctx *ui, const ed_action *a, int kind) {
     int n = 0;
     all[n++] = (struct ed_cursor){ D.anchor, D.caret, D.want_x };
     for (int i = 0; i < D.nex; i++) all[n++] = D.ex[i];
-    yc_qsort(all, (size_t)n, sizeof *all, cmp_cursor_desc);
+    yb_qsort(all, (size_t)n, sizeof *all, cmp_cursor_desc);
     bool edits = kind >= 0 && !D.read_only && !D.locked;
-    if (edits) yc_history_begin(D.hist, D.anchor, D.caret);
+    if (edits) yb_history_begin(D.hist, D.anchor, D.caret);
     D.batch = all;
     D.nbatch = n;
     for (int i = 0; i < n; i++) {
@@ -712,7 +712,7 @@ void apply_all(cui_ctx *ui, const ed_action *a, int kind) {
     D.want_x = all[0].want_x;
     D.nex = n - 1;
     for (int i = 1; i < n; i++) D.ex[i - 1] = all[i];
-    if (edits) yc_history_commit(D.hist, D.anchor, D.caret, kind == YC_EDIT_TYPING && D.nex ? YC_EDIT_OTHER : kind, 0, cui_time(ui));
+    if (edits) yb_history_commit(D.hist, D.anchor, D.caret, kind == YB_EDIT_TYPING && D.nex ? YB_EDIT_OTHER : kind, 0, cui_time(ui));
     merge_cursors();
     D.reveal = true;
     D.blink_t = cui_time(ui);
@@ -723,8 +723,8 @@ static void add_cursor_vertical(cui_ctx *ui, int dir) {
     if (D.nex >= MAX_CURSORS) return;
     size_t edge = D.caret;
     for (int i = 0; i < D.nex; i++) edge = dir < 0 ? (D.ex[i].caret < edge ? D.ex[i].caret : edge) : (D.ex[i].caret > edge ? D.ex[i].caret : edge);
-    size_t line = yc_text_line_of(D.text, edge);
-    if ((dir < 0 && line == 0) || (dir > 0 && line + 1 >= yc_text_lines(D.text))) return;
+    size_t line = yb_text_line_of(D.text, edge);
+    if ((dir < 0 && line == 0) || (dir > 0 && line + 1 >= yb_text_lines(D.text))) return;
     float x = x_in_line(ui, line, edge);
     size_t at = at_x(ui, dir < 0 ? line - 1 : line + 1, x);
     D.ex[D.nex++] = (struct ed_cursor){ D.anchor, D.caret, D.want_x };   /* the old primary becomes an extra; the new one leads */
@@ -744,15 +744,15 @@ static void add_next_occurrence(void) {
         return;
     }
     if (D.nex >= MAX_CURSORS) return;
-    size_t lo = sel_from(), hi = sel_to(), len = hi - lo, total = yc_text_len(D.text);
-    char *want = yc_text_dup(D.text, lo, len);
+    size_t lo = sel_from(), hi = sel_to(), len = hi - lo, total = yb_text_len(D.text);
+    char *want = yb_text_dup(D.text, lo, len);
     size_t furthest = hi;   /* after the furthest selection, wrapping round */
     for (int i = 0; i < D.nex; i++) { size_t e = D.ex[i].caret > D.ex[i].anchor ? D.ex[i].caret : D.ex[i].anchor; if (e > furthest) furthest = e; }
     for (size_t step = 0; step < total; step++) {
         size_t at = (furthest + step) % total;
         if (at + len > total) continue;
         bool same = true;
-        for (size_t k = 0; k < len && same; k++) same = yc_text_byte(D.text, at + k) == (unsigned char)want[k];
+        for (size_t k = 0; k < len && same; k++) same = yb_text_byte(D.text, at + k) == (unsigned char)want[k];
         if (!same) continue;
         bool taken = at == lo;
         for (int i = 0; i < D.nex && !taken; i++) taken = (D.ex[i].caret < D.ex[i].anchor ? D.ex[i].caret : D.ex[i].anchor) == at;
@@ -787,21 +787,21 @@ bool ui_editor_input(cui_ctx *ui, const cui_input_event *e) {   /* to the editor
 /* the next (dir 1) or previous error or warning from the caret's line, around the end; the caret to it */
 static void problem_step(int dir) {
     int nsp;
-    const yc_problem *sp = ed_problems(&nsp);
+    const yb_problem *sp = ed_problems(&nsp);
     if (!D.text || !nsp) return;
-    size_t cl = yc_text_line_of(D.text, D.caret), cc = D.caret - yc_text_line_start(D.text, cl);
+    size_t cl = yb_text_line_of(D.text, D.caret), cc = D.caret - yb_text_line_start(D.text, cl);
     int pick = -1;
     for (int pass = 0; pass < 2 && pick < 0; pass++)
         for (int k = 0; k < nsp && pick < 0; k++) {
             int i = dir > 0 ? k : nsp - 1 - k;
-            const yc_problem *pr = &sp[i];
-            if (pr->level > YC_PROB_WARNING) continue;
+            const yb_problem *pr = &sp[i];
+            if (pr->level > YB_PROB_WARNING) continue;
             bool after = pr->line > cl || (pr->line == cl && pr->col > cc), before = pr->line < cl || (pr->line == cl && pr->col < cc);
             if (pass == 1 || (dir > 0 ? after : before)) pick = i;   /* the second pass: around the end */
         }
     if (pick < 0) return;
-    size_t at = yc_text_line_start(D.text, sp[pick].line) + sp[pick].col;
-    if (at > yc_text_len(D.text)) at = yc_text_len(D.text);
+    size_t at = yb_text_line_start(D.text, sp[pick].line) + sp[pick].col;
+    if (at > yb_text_len(D.text)) at = yb_text_len(D.text);
     D.anchor = D.caret = at;
     unfold_around(sp[pick].line);
     D.reveal = true;
@@ -809,14 +809,14 @@ static void problem_step(int dir) {
 
 /* the hover card (the problem under the pointer): a copy of it, since the lint may replace the problems while the card is up,
  * and the rectangle of its span, which the card is placed under and stays open for while the pointer is on it */
-static yc_problem hover_pr;
+static yb_problem hover_pr;
 static cui_rect hover_span;
 static bool hover_have;
 static bool card_open;   /* the card was open at the end of the editor's last build (self test) */
 
 /* the screen rectangle of a problem's span: its row, its columns (at least 4 px; a "never closed" one to the line's end) */
-static cui_rect problem_span(cui_ctx *ui, const yc_problem *pr) {
-    size_t ln = pr->line, ls = yc_text_line_start(D.text, ln), le = yc_text_line_end(D.text, ln);
+static cui_rect problem_span(cui_ctx *ui, const yb_problem *pr) {
+    size_t ln = pr->line, ls = yb_text_line_start(D.text, ln), le = yb_text_line_end(D.text, ln);
     size_t a = ls + pr->col < le ? ls + pr->col : le;
     size_t b = pr->len ? ls + pr->col + pr->len : le;
     if (b > le) b = le;
@@ -831,7 +831,7 @@ static cui_rect problem_span(cui_ctx *ui, const yc_problem *pr) {
 /* self test: the middle of the first problem's span on screen (last frame's layout); false when none is shown */
 bool ui_editor_test_problem_point(cui_ctx *ui, float *x, float *y) {
     int nsp;
-    const yc_problem *sp = ed_problems(&nsp);
+    const yb_problem *sp = ed_problems(&nsp);
     if (!D.text || !nsp || !D.area.w) return false;
     cui_rect s = problem_span(ui, &sp[0]);
     *x = s.x + s.w / 2; *y = s.y + s.h / 2;
@@ -840,16 +840,16 @@ bool ui_editor_test_problem_point(cui_ctx *ui, float *x, float *y) {
 bool ui_editor_test_card_open(cui_ctx *ui) { (void)ui; return card_open; }   /* as the editor's build last saw it (ids hash the scope they are asked in) */
 /* the card: its level and tool in a head, the words selectable, a copy button with the words and the tool's name */
 static void problem_card(cui_ctx *ui) {
-    const yc_problem *pr = &hover_pr;
+    const yb_problem *pr = &hover_pr;
     const kit_palette *p = kit_pal();
-    const char *level = pr->level == YC_PROB_ERROR ? TR(editor_problem_level_error)
-                      : pr->level == YC_PROB_WARNING ? TR(editor_problem_level_warning) : TR(editor_problem_level_hint);
-    int tone = pr->level == YC_PROB_ERROR ? KIT_TONE_ERROR : pr->level == YC_PROB_WARNING ? KIT_TONE_WARNING : KIT_TONE_MUTED;
-    cui_color border = pr->level == YC_PROB_ERROR ? kit_c(p->error) : pr->level == YC_PROB_WARNING ? kit_c(p->warning) : (cui_color){ 0, 0, 0, 0 };
+    const char *level = pr->level == YB_PROB_ERROR ? TR(editor_problem_level_error)
+                      : pr->level == YB_PROB_WARNING ? TR(editor_problem_level_warning) : TR(editor_problem_level_hint);
+    int tone = pr->level == YB_PROB_ERROR ? KIT_TONE_ERROR : pr->level == YB_PROB_WARNING ? KIT_TONE_WARNING : KIT_TONE_MUTED;
+    cui_color border = pr->level == YB_PROB_ERROR ? kit_c(p->error) : pr->level == YB_PROB_WARNING ? kit_c(p->warning) : (cui_color){ 0, 0, 0, 0 };
     const char *msg = ed_problem_text(pr);
     char copy[384];   /* the words with the tool's name, cut at the end when long (the card shows them whole) */
-    if (pr->source[0]) yc_snprintf(copy, sizeof copy, "%s: %s", pr->source, msg);
-    else yc_snprintf(copy, sizeof copy, "%s", msg);
+    if (pr->source[0]) yb_snprintf(copy, sizeof copy, "%s: %s", pr->source, msg);
+    else yb_snprintf(copy, sizeof copy, "%s", msg);
     kit_popover(ui, "lint-card", .placement = CUI_PLACE_BOTTOM_START, .width = 340, .pad = 12, .gap = 8, .max_height = 260,
                 .anchor = hover_span, .hover = true, .border = border) {
         cui_row(ui, .width = CUI_FILL, .align = CUI_ALIGN_CENTER, .justify = CUI_JUSTIFY_BETWEEN, .gap = 8) {
@@ -862,22 +862,22 @@ static void problem_card(cui_ctx *ui) {
 }
 
 /* what a problem says (the interface's words; a tool's or the parser's message as it is) */
-const char *ed_problem_text(const yc_problem *pr) {
+const char *ed_problem_text(const yb_problem *pr) {
     switch (pr->rule) {
-    case YC_RULE_BRACKET: return TRS(editor_problem_bracket, TS("b", pr->arg));
-    case YC_RULE_UNCLOSED: return TR(editor_problem_unclosed);
-    case YC_RULE_CONFLICT: return TR(editor_problem_conflict);
-    case YC_RULE_JSON: return TRS(editor_problem_json, TS("msg", pr->arg));
-    case YC_RULE_TODO: return pr->arg;
-    case YC_RULE_TOOL: return TRS(editor_problem_tool, TS("tool", pr->source), TS("msg", pr->arg));   /* its words as they are */
-    case YC_RULE_DUP_KEY: return TRS(editor_problem_dup_key, TS("key", pr->arg));
-    case YC_RULE_DUP_TABLE: return TRS(editor_problem_dup_table, TS("table", pr->arg));
-    case YC_RULE_YAML_TAB: return TR(editor_problem_yaml_tab);
-    case YC_RULE_DUP_DEF: return TRS(editor_problem_dup_def, TS("name", pr->arg));
-    case YC_RULE_UNREACHABLE: return TRS(editor_problem_unreachable, TS("kw", pr->arg));
-    case YC_RULE_UNUSED: return TRS(editor_problem_unused, TS("name", pr->arg));
-    case YC_RULE_MISSING_FILE: return TRS(editor_problem_missing_file, TS("path", pr->arg));
-    case YC_RULE_MISSING_ANCHOR: return TRS(editor_problem_missing_anchor, TS("anchor", pr->arg));
+    case YB_RULE_BRACKET: return TRS(editor_problem_bracket, TS("b", pr->arg));
+    case YB_RULE_UNCLOSED: return TR(editor_problem_unclosed);
+    case YB_RULE_CONFLICT: return TR(editor_problem_conflict);
+    case YB_RULE_JSON: return TRS(editor_problem_json, TS("msg", pr->arg));
+    case YB_RULE_TODO: return pr->arg;
+    case YB_RULE_TOOL: return TRS(editor_problem_tool, TS("tool", pr->source), TS("msg", pr->arg));   /* its words as they are */
+    case YB_RULE_DUP_KEY: return TRS(editor_problem_dup_key, TS("key", pr->arg));
+    case YB_RULE_DUP_TABLE: return TRS(editor_problem_dup_table, TS("table", pr->arg));
+    case YB_RULE_YAML_TAB: return TR(editor_problem_yaml_tab);
+    case YB_RULE_DUP_DEF: return TRS(editor_problem_dup_def, TS("name", pr->arg));
+    case YB_RULE_UNREACHABLE: return TRS(editor_problem_unreachable, TS("kw", pr->arg));
+    case YB_RULE_UNUSED: return TRS(editor_problem_unused, TS("name", pr->arg));
+    case YB_RULE_MISSING_FILE: return TRS(editor_problem_missing_file, TS("path", pr->arg));
+    case YB_RULE_MISSING_ANCHOR: return TRS(editor_problem_missing_anchor, TS("anchor", pr->arg));
     }
     return "";
 }
@@ -892,7 +892,7 @@ static bool editor_input(cui_ctx *ui, const cui_input_event *e) {
         const char *s = e->text;
         if ((unsigned char)s[0] < 0x20 || s[0] == 0x7F) return true;   /* controls come as keys */
         ed_action act = { 0, false, false, false, s, strlen(s) };
-        apply_all(ui, &act, YC_EDIT_TYPING);
+        apply_all(ui, &act, YB_EDIT_TYPING);
         ed_suggest_typed();   /* the completion list follows typing */
         return true;
     }
@@ -913,7 +913,7 @@ static bool editor_input(cui_ctx *ui, const cui_input_event *e) {
     case UI_K_RENAME: ed_rename_in_block(); return true;
     case UI_K_FOLD: fold_caret(true); return true;
     case UI_K_UNFOLD: fold_caret(false); return true;
-    case UI_K_SELECT_ALL: D.anchor = 0; D.caret = yc_text_len(D.text); return true;
+    case UI_K_SELECT_ALL: D.anchor = 0; D.caret = yb_text_len(D.text); return true;
     case UI_K_COPY_REFERENCE: copy_reference(); return true;
     case UI_K_COPY: copy_selection(false); return true;
     case UI_K_CUT: if (!D.read_only) copy_selection(true); return true;
@@ -949,8 +949,8 @@ static bool editor_input(cui_ctx *ui, const cui_input_event *e) {
         D.sy += (e->key == CUI_KEY_PAGE_UP ? -1 : 1) * page_lines * UI_CODE_LINE;
         break;
     }
-    case CUI_KEY_BACKSPACE: case CUI_KEY_DELETE: apply_all(ui, &act, YC_EDIT_DELETING); break;
-    case CUI_KEY_ENTER: if (cmd) return false; apply_all(ui, &act, YC_EDIT_OTHER); break;
+    case CUI_KEY_BACKSPACE: case CUI_KEY_DELETE: apply_all(ui, &act, YB_EDIT_DELETING); break;
+    case CUI_KEY_ENTER: if (cmd) return false; apply_all(ui, &act, YB_EDIT_OTHER); break;
     case CUI_KEY_TAB: {
         if (cmd) return false;
         if (!shift && ed_complete_key(ui, CUI_KEY_TAB)) break;
@@ -958,7 +958,7 @@ static bool editor_input(cui_ctx *ui, const cui_input_event *e) {
         char unit[16];   /* the file's indent unit (typing.c), not always four spaces */
         ed_indent_unit(unit, sizeof unit);
         act.text = unit; act.n = strlen(unit); act.key = 0;
-        apply_all(ui, &act, YC_EDIT_TYPING);
+        apply_all(ui, &act, YB_EDIT_TYPING);
         break;
     }
     case CUI_KEY_ESCAPE:
@@ -1034,7 +1034,7 @@ typedef struct {
 static cui_color token_color(const kit_palette *p, int kind) { return kit_c(p->tok[kind >= 0 && kind < KIT_TOKEN_COLORS ? kind : 0]); }
 
 /* expands tabs to the next stop of 4 columns and keeps the color runs over the expanded text */
-static void build_line(drawn_line *dl, const char *bytes, size_t n, const yc_token *toks, size_t ntok, const uint32_t *offsets,
+static void build_line(drawn_line *dl, const char *bytes, size_t n, const yb_token *toks, size_t ntok, const uint32_t *offsets,
                        const kit_palette *p) {
     int map[MAX_DRAWN + 1];
     int out = 0, col = 0;
@@ -1054,7 +1054,7 @@ static void build_line(drawn_line *dl, const char *bytes, size_t n, const yc_tok
     dl->len = out;
     dl->nruns = 0;
     int at = 0;
-    cui_color plain = token_color(p, YC_TOK_TEXT);
+    cui_color plain = token_color(p, YB_TOK_TEXT);
     for (size_t k = 0; k < ntok && dl->nruns < MAX_RUNS - 2; k++) {
         size_t sb = offsets[toks[k].start], eb = offsets[toks[k].end];
         if (sb >= lim) break;
@@ -1141,12 +1141,12 @@ static void paint_editor(cui_ctx *ui, cui_rect r, void *user) {
         }
         cui_pop_clip(ui);
         char num[16];
-        yc_snprintf(num, sizeof num, "%d", line + 1);
+        yb_snprintf(num, sizeof num, "%d", line + 1);
         float nw = cui_measure_text(ui, CUI_FONT_MONO, e->size, num, -1).width;
         cui_draw_text(ui, CUI_FONT_MONO, e->size, (cui_vec2){ r.x + e->gutter - KIT_GUTTER_PADDING - nw, ui_line_top(ui, CUI_FONT_MONO, e->size, y, e->lh) },
                       kit_c(caret_line ? p->gutter_text_current : p->gutter_text), num, -1);
         if (dl->pdot >= 0) {   /* lint: a dot by the numbers, the line's worst problem's color */
-            cui_color dc = kit_c(dl->pdot == YC_PROB_ERROR ? p->error : p->warning);
+            cui_color dc = kit_c(dl->pdot == YB_PROB_ERROR ? p->error : p->warning);
             cui_draw_circle(ui, (cui_vec2){ r.x + 9, y + e->lh / 2 }, 3, dc);
         }
         if (dl->bookmark) {   /* a ribbon at the gutter's left */
@@ -1181,12 +1181,12 @@ static void paint_editor(cui_ctx *ui, cui_rect r, void *user) {
         if (line == e->link_line)   /* ⌘ over a link: underlined, a click follows it */
             cui_draw_rect(ui, (cui_rect){ tx + e->link_x0, y + e->lh - 3, fmaxf(e->link_x1 - e->link_x0, 2), 1 }, CUI_CORNERS(0), kit_c(p->accent));
         for (int k = 0; k < dl->np; k++) {   /* lint: a wavy line under the problem, its level's color; a hint dotted, dim */
-            if (dl->plevel[k] == YC_PROB_HINT) {
+            if (dl->plevel[k] == YB_PROB_HINT) {
                 float hy = y + e->lh - 2, x0 = tx + dl->px0[k], x1 = tx + fmaxf(dl->px1[k], dl->px0[k] + 4);
                 for (float hx = x0; hx < x1; hx += 4) cui_draw_rect(ui, (cui_rect){ hx, hy, 2, 1 }, CUI_CORNERS(0), kit_c(p->text_dim));
                 continue;
             }
-            cui_color wc = kit_c(dl->plevel[k] == YC_PROB_ERROR ? p->error : p->warning);
+            cui_color wc = kit_c(dl->plevel[k] == YB_PROB_ERROR ? p->error : p->warning);
             float wy = y + e->lh - 3, x0 = tx + dl->px0[k], x1 = tx + fmaxf(dl->px1[k], dl->px0[k] + 4);
             for (float wx = x0; wx < x1; wx += 2) {
                 bool up = ((int)((wx - x0) / 2)) & 1;
@@ -1232,7 +1232,7 @@ static void paint_editor(cui_ctx *ui, cui_rect r, void *user) {
             float y = r.y + e->sticky_y[i];
             cui_draw_rect(ui, (cui_rect){ r.x, y, r.w, e->lh }, CUI_CORNERS(0), kit_c(p->editor_bg));
             char num[16];
-            yc_snprintf(num, sizeof num, "%d", e->sticky_line[i] + 1);
+            yb_snprintf(num, sizeof num, "%d", e->sticky_line[i] + 1);
             float nw = cui_measure_text(ui, CUI_FONT_MONO, e->size, num, -1).width;
             cui_draw_text(ui, CUI_FONT_MONO, e->size, (cui_vec2){ r.x + e->gutter - KIT_GUTTER_PADDING - nw, ui_line_top(ui, CUI_FONT_MONO, e->size, y, e->lh) },
                           kit_c(p->gutter_text), num, -1);
@@ -1273,10 +1273,10 @@ static void paint_editor(cui_ctx *ui, cui_rect r, void *user) {
 
 static size_t at_point(cui_ctx *ui, cui_vec2 m) {
     double y = m.y - D.area.y + D.sy;
-    size_t total = yc_text_lines(D.text);
+    size_t total = yb_text_lines(D.text);
     long row = (long)floor(y / UI_CODE_LINE);
     if (row < 0) return 0;
-    if ((size_t)row >= rows_total()) return yc_text_len(D.text);
+    if ((size_t)row >= rows_total()) return yb_text_len(D.text);
     (void)total;
     return at_x(ui, line_of_row(row), (float)(m.x - (D.area.x + D.gutter + KIT_TEXT_PAD) + D.sx));
 }
@@ -1322,7 +1322,7 @@ static void pointer(cui_ctx *ui, cui_canvas_result r, bool over_bar) {
             if (m.y >= (top > D.area.y ? top : D.area.y) && m.y < top + UI_CODE_LINE) {
                 size_t line = (size_t)D.sticky_hit[i].line;
                 D.nex = 0;
-                move_to(yc_text_line_start(D.text, line), false);
+                move_to(yb_text_line_start(D.text, line), false);
                 D.sy = ((double)row_of(line) - i) * UI_CODE_LINE;
                 if (D.sy < 0) D.sy = 0;
                 D.want_x = -1;
@@ -1343,9 +1343,9 @@ static void pointer(cui_ctx *ui, cui_canvas_result r, bool over_bar) {
         if (!extend) D.nex = 0;   /* a plain click: one caret again */
         if (D.clicks == 2) { D.anchor = word_left(next_cp(at)); D.caret = word_right(at); }
         else if (D.clicks >= 3) {
-            size_t line = yc_text_line_of(D.text, at);
-            D.anchor = yc_text_line_start(D.text, line);
-            D.caret = line + 1 < yc_text_lines(D.text) ? yc_text_line_start(D.text, line + 1) : yc_text_len(D.text);
+            size_t line = yb_text_line_of(D.text, at);
+            D.anchor = yb_text_line_start(D.text, line);
+            D.caret = line + 1 < yb_text_lines(D.text) ? yb_text_line_start(D.text, line + 1) : yb_text_len(D.text);
         } else move_to(at, extend);
         D.selecting = true;
         D.want_x = -1;
@@ -1376,7 +1376,7 @@ static void translate_selection(cui_ctx *ui) {
     if (!has_selection()) return;
     size_t lo = D.caret < D.anchor ? D.caret : D.anchor, hi = D.caret < D.anchor ? D.anchor : D.caret;
     size_t n = hi - lo > YC_SELTR_IN + 4 ? YC_SELTR_IN + 4 : hi - lo;   /* (a few bytes more: it knows it was cut, at a character) */
-    char *s = yc_text_dup(D.text, lo, n);
+    char *s = yb_text_dup(D.text, lo, n);
     ui_seltr_open(ui, s, n, caret_seen);
     free(s);
 }   /* drawing a pane without the focus: no jumps, no keyboard */
@@ -1393,7 +1393,7 @@ static int ndrew;
 bool ui_editor_test_drew(cui_ctx *ui, const char *path, char *first, size_t cap) {
     for (int i = 0; i < ndrew; i++)
         if (!strcmp(drew[i].path, path)) {
-            yc_snprintf(first, cap, "%s", drew[i].first);
+            yb_snprintf(first, cap, "%s", drew[i].first);
             return drew[i].frame + 1 >= cui_frame_count(ui);
         }
     if (cap) first[0] = 0;
@@ -1416,8 +1416,8 @@ static void take_disk(double now) {
     D.theirs = NULL;
     size_t a, b;
     yc_sync_apply(D.text, D.hist, theirs, strlen(theirs), DISK_ORIGIN, now, &D.anchor, &D.caret, &a, &b);
-    yc_highlighter_invalidate_from(D.hl, 0);
-    D.saved = yc_history_version(D.hist);
+    yb_highlighter_invalidate_from(D.hl, 0);
+    D.saved = yb_history_version(D.hist);
     free(D.base);
     D.base = theirs;
 }
@@ -1431,7 +1431,7 @@ void disk_bar(cui_ctx *ui) {
         kit_text(ui, D.theirs_restored ? TR(editor_conflict_restored) : TR(editor_conflict), .tone = KIT_TONE_WARNING, .fill = true, .nowrap = true);
         if (kit_button(ui, "Use the disk version", TR(editor_use_disk), KIT_BUTTON_NEUTRAL, true)) take_disk(cui_time(ui));
         if (kit_button(ui, "Keep mine", TR(editor_keep_mine), KIT_BUTTON_GHOST, true)) {
-            yc_replace(&D.base, D.theirs);
+            yb_replace(&D.base, D.theirs);
             free(D.theirs);
             D.theirs = NULL;
             D.backed = 0;   /* backed up again: over the disk text it is now */
@@ -1492,14 +1492,14 @@ static void editor_frame(cui_ctx *ui) {
         while (at < ndrew && strcmp(drew[at].path, path)) at++;
         if (at == ndrew) { if (ndrew < YC_EDITORS) ndrew++; else at = 0; }   /* one per pane, at most */
         drew[at].frame = cui_frame_count(ui);
-        yc_snprintf(drew[at].path, sizeof drew[at].path, "%s", path);
+        yb_snprintf(drew[at].path, sizeof drew[at].path, "%s", path);
         ui_editor_first_line(drew[at].first, sizeof drew[at].first);
     }
     backup_tick(cui_time(ui));
     const kit_palette *p = kit_pal();
     float size = UI_CODE_FONT, lh = UI_CODE_LINE;
     D.cw = cui_measure_text(ui, CUI_FONT_MONO, size, "M", 1).width;
-    size_t total = yc_text_lines(D.text);
+    size_t total = yb_text_lines(D.text);
     int digits = 1;
     for (size_t v = total; v >= 10; v /= 10) digits++;
     float gutter = (float)(digits < 2 ? 2 : digits) * D.cw + 2 * KIT_GUTTER_PADDING;
@@ -1522,7 +1522,7 @@ static void editor_frame(cui_ctx *ui) {
         unfold_around((size_t)(M.files.goto_line - 1));
         D.sy = (double)row_of((size_t)(M.files.goto_line - 1)) * lh - D.area.h / 3;
         D.sy_slack = 0;
-        size_t ls = yc_text_line_start(D.text, (size_t)(M.files.goto_line - 1)), le = yc_text_line_end(D.text, (size_t)(M.files.goto_line - 1));
+        size_t ls = yb_text_line_start(D.text, (size_t)(M.files.goto_line - 1)), le = yb_text_line_end(D.text, (size_t)(M.files.goto_line - 1));
         size_t a = ls + (size_t)M.files.goto_at < le ? ls + (size_t)M.files.goto_at : le;
         size_t b = a + (size_t)M.files.goto_len < le ? a + (size_t)M.files.goto_len : le;
         move_to(a, false);
@@ -1538,10 +1538,10 @@ static void editor_frame(cui_ctx *ui) {
         else { fm_e = 1 - (float)((1 - g) * (1 - g) * (1 - g)); cui_request_wakeup(ui, 0); }
     }
     float view_h = D.area.h > 0 ? D.area.h : 600;
-    size_t caret_line = yc_text_line_of(D.text, D.caret);
+    size_t caret_line = yb_text_line_of(D.text, D.caret);
     if (hiding(caret_line) >= 0) unfold_around(caret_line);   /* a caret moved into a folded block (find, undo): it opens */
     for (int k = 0; k < D.nex; k++) {
-        size_t l = yc_text_line_of(D.text, D.ex[k].caret);
+        size_t l = yb_text_line_of(D.text, D.ex[k].caret);
         if (hiding(l) >= 0) unfold_around(l);
     }
     size_t rows = rows_total();
@@ -1661,9 +1661,9 @@ static void editor_frame(cui_ctx *ui) {
     if ((cui_key_mods(ui) & CUI_MOD_PRIMARY) && !frame_idle && mouse.x >= D.area.x + gutter && mouse.x < D.area.x + D.area.w &&
         mouse.y >= D.area.y && mouse.y < D.area.y + D.area.h && !D.selecting) {   /* ⌘ held over a link: underlined (last frame's layout) */
         size_t at = at_point(ui, mouse), ls = 0;
-        yc_link k;
+        yb_link k;
         if (ed_link_at(at, &k, &ls)) {
-            size_t ln = yc_text_line_of(D.text, at);
+            size_t ln = yb_text_line_of(D.text, at);
             e.link_line = (int)ln;
             e.link_x0 = x_in_line(ui, ln, ls + k.start);
             e.link_x1 = x_in_line(ui, ln, ls + k.start + k.len);
@@ -1676,7 +1676,7 @@ static void editor_frame(cui_ctx *ui) {
         /* the caret slides only where it is moved (keys, a click, a jump); moved by an edit (typing,
          * deleting, paste, undo) it is where the text is at once: sliding after the text, it sat on the
          * letter just typed or in the space just deleted, back and forth while typing */
-        unsigned long hv = D.hist ? yc_history_version(D.hist) : 0;
+        unsigned long hv = D.hist ? yb_history_version(D.hist) : 0;
         bool edited = hv != D.caret_hist;
         D.caret_hist = hv;
         float tx = gutter + KIT_TEXT_PAD + e.caret_x - (float)D.sx, ty = (float)((double)row_of(caret_line) * lh - D.sy);
@@ -1694,8 +1694,8 @@ static void editor_frame(cui_ctx *ui) {
     if (D.was_focused) {
         cui_request_wakeup(ui, (float)(BLINK - fmod(now - D.blink_t, BLINK)));
         int pc = 0;
-        yc_snprintf(e.preedit, sizeof e.preedit, "%s", cui_preedit_text(ui, &pc));
-        yc_snprintf(e.ghost, sizeof e.ghost, "%s", e.preedit[0] ? "" : D.ghost);
+        yb_snprintf(e.preedit, sizeof e.preedit, "%s", cui_preedit_text(ui, &pc));
+        yb_snprintf(e.ghost, sizeof e.ghost, "%s", e.preedit[0] ? "" : D.ghost);
         float cy = D.area.y + (float)((double)row_of(caret_line) * lh - D.sy);
         caret_seen = (cui_rect){ D.area.x + gutter + KIT_TEXT_PAD + e.caret_x - (float)D.sx, cy, 2, lh };
         cui_set_text_input_rect(ui, caret_seen);
@@ -1705,13 +1705,13 @@ static void editor_frame(cui_ctx *ui) {
         ed_blame_text(caret_line, e.blame, sizeof e.blame))   /* the caret line's blame, a few cells after its text */
         e.blame_x = x_in_line(ui, caret_line, line_end_at(caret_line)) + 4 * D.cw;
 
-    yc_line_state st = { 0, 0, 0 };
+    yb_line_state st = { 0, 0, 0 };
     size_t first_line = line_of_row(first);
-    if (total > HUGE_LINES) st = yc_highlighter_state_near(D.hl, read_line, D.text, first_line, LOOKBACK);
-    else if (!yc_highlighter_state_at(D.hl, read_line, D.text, total, first_line, HIGHLIGHT_BUDGET, &st)) cui_request_wakeup(ui, 0);
+    if (total > HUGE_LINES) st = yb_highlighter_state_near(D.hl, read_line, D.text, first_line, LOOKBACK);
+    else if (!yb_highlighter_state_at(D.hl, read_line, D.text, total, first_line, HIGHLIGHT_BUDGET, &st)) cui_request_wakeup(ui, 0);
 
-    static uint32_t chars[YC_SYN_MAX_LINE_CHARS + 2], offsets[YC_SYN_MAX_LINE_CHARS + 3];
-    static yc_token toks[1024];
+    static uint32_t chars[YB_SYN_MAX_LINE_CHARS + 2], offsets[YB_SYN_MAX_LINE_CHARS + 3];
+    static yb_token toks[1024];
     size_t sf = sel_from(), stt = sel_to();
     size_t brace_a = 0, brace_b = 0;
     bool have_brace = !has_selection() && matching_bracket(&brace_a, &brace_b);
@@ -1720,22 +1720,22 @@ static void editor_frame(cui_ctx *ui) {
     static const ui_marks no_marks = { NULL, 0 };
     if (!marks) marks = &no_marks;   /* a mapped file (over EDIT_MAX): too large to be marked */
     int lnsp;
-    const yc_problem *lsp = ed_problems(&lnsp);   /* for the rows only: the find bar collects the analysis below, which may free it */
+    const yb_problem *lsp = ed_problems(&lnsp);   /* for the rows only: the find bar collects the analysis below, which may free it */
     for (int i = 0; i < count; i++) {
         size_t ln = line_of_row(first + i);
         if (ln != prev_ln + (i ? 1 : 0) && total <= HUGE_LINES)   /* after a folded block: the state where this line starts */
-            yc_highlighter_state_at(D.hl, read_line, D.text, total, ln, HIGHLIGHT_BUDGET, &st);
+            yb_highlighter_state_at(D.hl, read_line, D.text, total, ln, HIGHLIGHT_BUDGET, &st);
         prev_ln = ln;
         const char *bytes;
         size_t len;
         read_line(D.text, ln, &bytes, &len);
         if (len && bytes[len - 1] == '\r') len--;
-        size_t nc = yc_syn_decode(bytes, len, chars, offsets, YC_SYN_MAX_LINE_CHARS + 1);
+        size_t nc = yb_syn_decode(bytes, len, chars, offsets, YB_SYN_MAX_LINE_CHARS + 1);
         size_t ntok = 0;
-        yc_line_state next = st;
-        if (nc <= YC_SYN_MAX_LINE_CHARS) {
-            yc_syn_line(D.lang, chars, nc, st, toks, 1024, &ntok);
-            next = yc_syn_scan(D.lang, chars, nc, st);
+        yb_line_state next = st;
+        if (nc <= YB_SYN_MAX_LINE_CHARS) {
+            yb_syn_line(D.lang, chars, nc, st, toks, 1024, &ntok);
+            next = yb_syn_scan(D.lang, chars, nc, st);
         }
         drawn_line *dl = &e.lines[i];
         build_line(dl, bytes, len, toks, ntok, offsets, p);
@@ -1744,7 +1744,7 @@ static void editor_frame(cui_ctx *ui) {
             if (w > D.wide) D.wide = w;
         }
         dl->line = (int)ln;
-        dl->bookmark = D.bm && yc_bookmarks_has(D.bm, ln);
+        dl->bookmark = D.bm && yb_bookmarks_has(D.bm, ln);
         dl->folded = fold_at((int)ln) >= 0;
         dl->foldable = dl->folded || find_block((int)ln) >= 0;
         st = next;
@@ -1759,7 +1759,7 @@ static void editor_frame(cui_ctx *ui) {
         if (have_brace)
             for (int k = 0; k < 2; k++) {
                 size_t at = k ? brace_b : brace_a;
-                if (yc_text_line_of(D.text, at) != ln) continue;
+                if (yb_text_line_of(D.text, at) != ln) continue;
                 dl->bx[dl->nb] = x_in_line(ui, ln, at);
                 dl->bw[dl->nb] = x_in_line(ui, ln, at + 1) - dl->bx[dl->nb];
                 dl->nb++;
@@ -1769,11 +1769,11 @@ static void editor_frame(cui_ctx *ui) {
         if (lnsp) {
             int lo = 0, hi = lnsp;
             while (lo < hi) { int mid = (lo + hi) / 2; if (lsp[mid].line < ln) lo = mid + 1; else hi = mid; }
-            size_t ls = yc_text_line_start(D.text, ln), le = yc_text_line_end(D.text, ln);
+            size_t ls = yb_text_line_start(D.text, ln), le = yb_text_line_end(D.text, ln);
             for (int k = lo; k < lnsp && lsp[k].line == ln; k++) {
-                const yc_problem *pr = &lsp[k];
-                if (pr->level > YC_PROB_HINT) continue;   /* TODOs: the list's, not drawn */
-                if (pr->level <= YC_PROB_WARNING && (dl->pdot < 0 || pr->level < dl->pdot)) dl->pdot = pr->level;   /* (a hint: no dot) */
+                const yb_problem *pr = &lsp[k];
+                if (pr->level > YB_PROB_HINT) continue;   /* TODOs: the list's, not drawn */
+                if (pr->level <= YB_PROB_WARNING && (dl->pdot < 0 || pr->level < dl->pdot)) dl->pdot = pr->level;   /* (a hint: no dot) */
                 if (dl->np == 4) continue;
                 size_t a = ls + pr->col < le ? ls + pr->col : le, b = pr->len ? (a + pr->len < le ? a + pr->len : le) : le;
                 dl->px0[dl->np] = x_in_line(ui, ln, a);
@@ -1782,7 +1782,7 @@ static void editor_frame(cui_ctx *ui) {
             }
         }
         if (FD.open && FD.n) {   /* the matches that start on this line */
-            size_t ls = yc_text_line_start(D.text, ln), le = yc_text_line_end(D.text, ln);
+            size_t ls = yb_text_line_start(D.text, ln), le = yb_text_line_end(D.text, ln);
             int lo = 0, hi = FD.n;
             while (lo < hi) { int mid = (lo + hi) / 2; if (FD.at[mid] < ls) lo = mid + 1; else hi = mid; }
             for (int k = lo; k < FD.n && FD.at[k] < le && dl->nm < 16; k++) {
@@ -1794,7 +1794,7 @@ static void editor_frame(cui_ctx *ui) {
             }
         }
         if (stt > sf) {
-            size_t ls = yc_text_line_start(D.text, ln), le = yc_text_line_end(D.text, ln);
+            size_t ls = yb_text_line_start(D.text, ln), le = yb_text_line_end(D.text, ln);
             if (sf <= le && stt >= ls && !(stt == ls && sf < ls)) {
                 size_t a = sf > ls ? sf : ls, b = stt < le ? stt : le;
                 dl->sel_x0 = x_in_line(ui, ln, a);
@@ -1805,18 +1805,18 @@ static void editor_frame(cui_ctx *ui) {
         for (int k = 0; k < D.nex; k++) {   /* the other carets and their selections */
             const struct ed_cursor *c = &D.ex[k];
             size_t lo = c->caret < c->anchor ? c->caret : c->anchor, hi = c->caret < c->anchor ? c->anchor : c->caret;
-            size_t ls = yc_text_line_start(D.text, ln), le = yc_text_line_end(D.text, ln);
+            size_t ls = yb_text_line_start(D.text, ln), le = yb_text_line_end(D.text, ln);
             if (hi > lo && lo <= le && hi >= ls && !(hi == ls && lo < ls) && dl->nxs < 8) {
                 size_t a = lo > ls ? lo : ls, b = hi < le ? hi : le;
                 dl->xs0[dl->nxs] = x_in_line(ui, ln, a);
                 dl->xs1[dl->nxs++] = x_in_line(ui, ln, b) + (hi > le ? D.cw / 2 : 0);
             }
-            if (yc_text_line_of(D.text, c->caret) == ln && dl->nxc < 8) dl->xc[dl->nxc++] = x_in_line(ui, ln, c->caret);
+            if (yb_text_line_of(D.text, c->caret) == ln && dl->nxc < 8) dl->xc[dl->nxc++] = x_in_line(ui, ln, c->caret);
         }
     }
     /* ---- sticky lines: the first lines of the blocks the top of the view is in ---- */
     {
-        const yc_fold *folds = D.blk;
+        const yb_fold *folds = D.blk;
         int nfolds = D.nblk;
         bool has_blocks = D.nblk > 0 && ui_pref(PREF_STICKY);   /* Editor > Sticky Scroll */
         int max = (int)(view_h / lh) * 2 / 5;
@@ -1835,14 +1835,14 @@ static void editor_frame(cui_ctx *ui) {
             if (y + lh <= 0) break;
             /* the line, colored from its state */
             size_t ln = (size_t)folds[pick].start;
-            yc_line_state lst = { 0, 0, 0 };
-            if (total <= HUGE_LINES) yc_highlighter_state_at(D.hl, read_line, D.text, total, ln, HIGHLIGHT_BUDGET, &lst);
+            yb_line_state lst = { 0, 0, 0 };
+            if (total <= HUGE_LINES) yb_highlighter_state_at(D.hl, read_line, D.text, total, ln, HIGHLIGHT_BUDGET, &lst);
             const char *bytes;
             size_t len;
             read_line(D.text, ln, &bytes, &len);
             if (len && bytes[len - 1] == '\r') len--;
-            size_t nc = yc_syn_decode(bytes, len, chars, offsets, YC_SYN_MAX_LINE_CHARS + 1), ntok = 0;
-            if (nc <= YC_SYN_MAX_LINE_CHARS) yc_syn_line(D.lang, chars, nc, lst, toks, 1024, &ntok);
+            size_t nc = yb_syn_decode(bytes, len, chars, offsets, YB_SYN_MAX_LINE_CHARS + 1), ntok = 0;
+            if (nc <= YB_SYN_MAX_LINE_CHARS) yb_syn_line(D.lang, chars, nc, lst, toks, 1024, &ntok);
             build_line(&sticky[e.nsticky], bytes, len, toks, ntok, offsets, p);
             e.sticky_line[e.nsticky] = (int)ln;
             e.sticky_y[e.nsticky] = y;
@@ -1854,7 +1854,7 @@ static void editor_frame(cui_ctx *ui) {
         sticky_seen[0] = 0;
         for (int i = 0; i < e.nsticky; i++) {
             size_t l = strlen(sticky_seen);
-            yc_snprintf(sticky_seen + l, sizeof sticky_seen - l, "%s%d", i ? "," : "", e.sticky_line[i]);
+            yb_snprintf(sticky_seen + l, sizeof sticky_seen - l, "%s%d", i ? "," : "", e.sticky_line[i]);
         }
     }
     disk_bar(ui);
@@ -1876,8 +1876,8 @@ static void editor_frame(cui_ctx *ui) {
             if (kit_menu_item(ui, TR(cmd_format), .keys = UI_K_FORMAT, .disabled = !editable)) format_doc();
             bool any = false;   /* lint step 2: the problems shown, into the composer */
             int nsp;
-            const yc_problem *sp = ed_problems(&nsp);
-            for (int k = 0; k < nsp && !any; k++) any = sp[k].level <= YC_PROB_WARNING;
+            const yb_problem *sp = ed_problems(&nsp);
+            for (int k = 0; k < nsp && !any; k++) any = sp[k].level <= YB_PROB_WARNING;
             if (kit_menu_item(ui, TR(editor_fix), .disabled = !any)) ed_fix_problems();
             kit_menu_separator(ui);
             if (kit_menu_item(ui, TR(cmd_cut), .keys = UI_K_CUT, .disabled = !editable)) copy_selection(true);
@@ -1901,13 +1901,13 @@ static void editor_frame(cui_ctx *ui) {
     D.area = r.rect;
     pointer(ui, r, over_bar || over_hbar || D.hbar_drag);
     int nsp;
-    const yc_problem *sp = ed_problems(&nsp);
+    const yb_problem *sp = ed_problems(&nsp);
     if (r.hovered && nsp && !D.selecting) {   /* lint: the problem under the pointer opens its hover card */
         size_t at = at_point(ui, cui_mouse_pos(ui));
-        size_t ln = yc_text_line_of(D.text, at), col = at - yc_text_line_start(D.text, ln);
+        size_t ln = yb_text_line_of(D.text, at), col = at - yb_text_line_start(D.text, ln);
         for (int k = 0; k < nsp; k++) {
-            const yc_problem *pr = &sp[k];
-            if (pr->line != ln || pr->level > YC_PROB_HINT) continue;
+            const yb_problem *pr = &sp[k];
+            if (pr->line != ln || pr->level > YB_PROB_HINT) continue;
             size_t end = pr->len ? pr->col + pr->len : (size_t)-1;
             if (col + 1 < pr->col || col > end) continue;
             hover_pr = *pr;   /* a copy: the lint may replace the problems while the card is up */
@@ -1924,7 +1924,7 @@ static void editor_frame(cui_ctx *ui) {
 
 /* where the text's byte `at` is drawn, in window coordinates: a caret-wide rectangle on its row (last frame's layout) */
 cui_rect ed_text_rect(cui_ctx *ui, size_t at) {
-    size_t ln = yc_text_line_of(D.text, at);
+    size_t ln = yb_text_line_of(D.text, at);
     float x = D.area.x + D.gutter + KIT_TEXT_PAD - (float)D.sx + x_in_line(ui, ln, at);
     float y = D.area.y + (float)((double)row_of(ln) * UI_CODE_LINE - D.sy);
     return (cui_rect){ x, y, 2, UI_CODE_LINE };
@@ -1946,12 +1946,12 @@ static uint64_t flat_serial;
 
 static const char *doc_flat(ed_doc *d, size_t *len, uint64_t *key) {
     if (!d->text || d->map) return NULL;
-    size_t n = yc_text_len(d->text);
+    size_t n = yb_text_len(d->text);
     if (n > FLAT_MAX) return NULL;
-    unsigned long v = d->hist ? yc_history_version(d->hist) : 0;
+    unsigned long v = d->hist ? yb_history_version(d->hist) : 0;
     if (!d->flat || d->flat_ver != v || d->flat_len != n) {
         free(d->flat);
-        d->flat = yc_text_dup(d->text, 0, n);
+        d->flat = yb_text_dup(d->text, 0, n);
         d->flat_len = n;
         d->flat_ver = v;
         d->flat_key = ++flat_serial | (1ull << 62);   /* apart from the file copies' versions */
@@ -1985,19 +1985,19 @@ void ui_editor_focus_next(void) { want_focus = true; }
 bool ui_editor_status(ui_doc_status *s) {
     memset(s, 0, sizeof *s);
     if (!D.text) return false;
-    size_t line = yc_text_line_of(D.text, D.caret), ls = yc_text_line_start(D.text, line);
+    size_t line = yb_text_line_of(D.text, D.caret), ls = yb_text_line_start(D.text, line);
     /* the caches below are keyed by the document's id with its text: a text's address alone may be a closed file's,
      * since freed and given to the next one */
     uint64_t uid = ed_doc_uid();
     static uint64_t col_uid;
-    static const yc_text *col_text;   /* U16: the column counted again only when the text, its version or the caret moved */
+    static const yb_text *col_text;   /* U16: the column counted again only when the text, its version or the caret moved */
     static unsigned long col_ver;
     static size_t col_caret;
     static int col;
-    unsigned long ver = D.hist ? yc_history_version(D.hist) : 0;
+    unsigned long ver = D.hist ? yb_history_version(D.hist) : 0;
     if (col_uid != uid || col_text != D.text || col_ver != ver || col_caret != D.caret) {
         col_uid = uid; col_text = D.text; col_ver = ver; col_caret = D.caret;
-        char *head = yc_text_dup(D.text, ls, D.caret - ls);
+        char *head = yb_text_dup(D.text, ls, D.caret - ls);
         col = 0;
         for (const unsigned char *p = (const unsigned char *)head; *p; p++) col += (*p & 0xC0) != 0x80;
         free(head);
@@ -2009,23 +2009,23 @@ bool ui_editor_status(ui_doc_status *s) {
     s->can_lock = !D.read_only;   /* read only by its own state (too large): no switch */
     s->generated = D.generated;   /* P5a: shown locked, why in its tip */
     int nsp;   /* fetched here, not a pointer kept from the editor's build: that one may be freed since (see ed_problems) */
-    const yc_problem *sp = ed_problems(&nsp);
-    for (int k = 0; k < nsp; k++) { s->errors += sp[k].level == YC_PROB_ERROR; s->warnings += sp[k].level == YC_PROB_WARNING; }
+    const yb_problem *sp = ed_problems(&nsp);
+    for (int k = 0; k < nsp; k++) { s->errors += sp[k].level == YB_PROB_ERROR; s->warnings += sp[k].level == YB_PROB_WARNING; }
     /* the line ending and the indent: worked out when the file opens (as Winc does), not on each key */
     static uint64_t seen_uid;
-    static const yc_text *seen_text;
+    static const yb_text *seen_text;
     static bool crlf;
     static int found;
-    const yc_language *lang0 = D.path ? ui_syn_detect(D.path) : NULL;
+    const yb_language *lang0 = D.path ? ui_syn_detect(D.path) : NULL;
     if (seen_uid != uid || seen_text != D.text) {
         seen_uid = uid; seen_text = D.text;
-        size_t n = yc_text_lines(D.text), lines = n < 2000 ? n : 2000;
+        size_t n = yb_text_lines(D.text), lines = n < 2000 ? n : 2000;
         crlf = false;
         for (size_t i = 0; i < lines && !crlf; i++) {
-            size_t a = yc_text_line_start(D.text, i), b = yc_text_line_end(D.text, i);
-            if (b > a && yc_text_byte(D.text, b - 1) == '\r') crlf = true;
+            size_t a = yb_text_line_start(D.text, i), b = yb_text_line_end(D.text, i);
+            if (b > a && yb_text_byte(D.text, b - 1) == '\r') crlf = true;
         }
-        found = yc_indent_detect(D.text);   /* else the language's unit (Winc's Document::indent) */
+        found = yb_indent_detect(D.text);   /* else the language's unit (Winc's Document::indent) */
         if (!found) {
             const char *unit = lang0 && lang0->indent_unit ? lang0->indent_unit : "    ";
             size_t un = strlen(unit);
@@ -2035,13 +2035,13 @@ bool ui_editor_status(ui_doc_status *s) {
     s->crlf = crlf;
     s->tabs = found < 0;
     s->indent = found < 0 ? 4 : found;
-    const yc_language *lang = D.path ? ui_syn_detect(D.path) : NULL;
+    const yb_language *lang = D.path ? ui_syn_detect(D.path) : NULL;
     s->language = lang ? lang->name : TR(editor_plain_text);
     return true;
 }
 
 /* the open document's symbols, worked out again when its text changes; NULL with *n 0 when none */
-const yc_symbol *ui_editor_symbols(int *n) {   /* U12: the document's own, from the analysis thread for a large text */
+const yb_symbol *ui_editor_symbols(int *n) {   /* U12: the document's own, from the analysis thread for a large text */
     *n = 0;
     if (!D.text) return NULL;
     ed_an_collect();
@@ -2051,13 +2051,13 @@ const yc_symbol *ui_editor_symbols(int *n) {   /* U12: the document's own, from 
 }
 
 /* the name at or just before the caret (the document's language's rule), its language and the path */
-bool ui_editor_name_at_caret(char *out, size_t cap, const yc_language **lang, const char **path) {
+bool ui_editor_name_at_caret(char *out, size_t cap, const yb_language **lang, const char **path) {
     if (!D.text || !D.path) return false;
-    const yc_language *l = ui_syn_detect(D.path);
-    size_t line = yc_text_line_of(D.text, D.caret), ls = yc_text_line_start(D.text, line), le = yc_text_line_end(D.text, line);
-    char *s = yc_text_dup(D.text, ls, le - ls);
+    const yb_language *l = ui_syn_detect(D.path);
+    size_t line = yb_text_line_of(D.text, D.caret), ls = yb_text_line_start(D.text, line), le = yb_text_line_end(D.text, line);
+    char *s = yb_text_dup(D.text, ls, le - ls);
     size_t a, b;
-    bool ok = yc_syn_name_range(l, s, le - ls, D.caret - ls, &a, &b) && b - a < cap;
+    bool ok = yb_syn_name_range(l, s, le - ls, D.caret - ls, &a, &b) && b - a < cap;
     if (ok) { memcpy(out, s + a, b - a); out[b - a] = 0; }
     free(s);
     if (lang) *lang = l;
@@ -2067,8 +2067,8 @@ bool ui_editor_name_at_caret(char *out, size_t cap, const yc_language **lang, co
 
 /* self test: the caret at a line and byte */
 void ui_editor_test_caret(int line, int col) {
-    if (!D.text || line < 0 || (size_t)line >= yc_text_lines(D.text)) return;
-    D.caret = D.anchor = yc_text_line_start(D.text, (size_t)line) + (size_t)col;
+    if (!D.text || line < 0 || (size_t)line >= yb_text_lines(D.text)) return;
+    D.caret = D.anchor = yb_text_line_start(D.text, (size_t)line) + (size_t)col;
 }
 
 /* self test: the view scrolled so line (from 0) is at the top; the lines pinned last frame, "a,b" */
@@ -2083,7 +2083,7 @@ bool ui_editor_test_view(double *sy, double *sx, float *text_w, float *view_h, f
     *sx = D.sx;
     *text_w = text_view_w(D.area, D.gutter);
     *view_h = D.area.h;
-    *caret_x = x_in_line(D.ui, yc_text_line_of(D.text, D.caret), D.caret);
+    *caret_x = x_in_line(D.ui, yb_text_line_of(D.text, D.caret), D.caret);
     return true;
 }
 
@@ -2099,7 +2099,7 @@ double ui_editor_top_line(void) {
 
 void ui_editor_scroll_line(double line) {
     if (!D.text || D.map || line < 0) return;
-    size_t last = yc_text_lines(D.text) - 1, l = (size_t)line;
+    size_t last = yb_text_lines(D.text) - 1, l = (size_t)line;
     if (l > last) l = last;
     D.sy = ((double)row_of(l) + (line - (double)(size_t)line)) * UI_CODE_LINE;
     D.sy_slack = 0;
@@ -2175,7 +2175,7 @@ bool ui_editor_test_char(cui_ctx *ui, const char *s) {   /* typed text as the wi
     D.focused = was;
     return true;
 }
-void ui_editor_test_type(cui_ctx *ui, const char *s) { ed_action a = { 0, false, false, false, s, strlen(s) }; apply_all(ui, &a, YC_EDIT_TYPING); ed_suggest_typed(); }
+void ui_editor_test_type(cui_ctx *ui, const char *s) { ed_action a = { 0, false, false, false, s, strlen(s) }; apply_all(ui, &a, YB_EDIT_TYPING); ed_suggest_typed(); }
 void ui_editor_test_undo_one(void) { D.nex = 0; undo(false); }
 bool ui_editor_test_disk_bar(void) { return D.text && D.theirs; }
 void ui_editor_test_use_disk(void) { if (D.text && D.theirs) take_disk(D.ui ? cui_time(D.ui) : 0); }
@@ -2194,11 +2194,11 @@ bool ui_editor_test_bracket(long *a, long *b) {
 /* the whole text, malloc'd; NULL with no document */
 char *ui_editor_text(size_t *n) {
     if (!D.text) return NULL;
-    *n = yc_text_len(D.text);
-    return yc_text_dup(D.text, 0, *n);
+    *n = yb_text_len(D.text);
+    return yb_text_dup(D.text, 0, *n);
 }
 
-int ui_editor_caret_line(void) { return D.text ? (int)yc_text_line_of(D.text, D.caret) : -1; }
+int ui_editor_caret_line(void) { return D.text ? (int)yb_text_line_of(D.text, D.caret) : -1; }
 
 void ui_editor_toggle_lock(void) { if (D.text && !D.read_only) D.locked = !D.locked; }
 bool ui_editor_focused(void) { return D.text && D.focused; }
@@ -2206,64 +2206,64 @@ int ui_editor_caret_paints(void) { return caret_paints; }
 /* self test: a selection from (line, column) to (line, column), from 0 */
 void ui_editor_test_select(int l0, int c0, int l1, int c1) {
     if (!D.text) return;
-    D.anchor = yc_text_line_start(D.text, (size_t)l0) + (size_t)c0;
-    D.caret = yc_text_line_start(D.text, (size_t)l1) + (size_t)c1;
+    D.anchor = yb_text_line_start(D.text, (size_t)l0) + (size_t)c0;
+    D.caret = yb_text_line_start(D.text, (size_t)l1) + (size_t)c1;
 }
 /* self test: the middle of a line's fold arrow, in the window; false when the line is not on screen */
 bool ui_editor_test_fold_point(int line, float *x, float *y) {
-    if (!D.text || line < 0 || (size_t)line >= yc_text_lines(D.text) || hiding((size_t)line) >= 0) return false;
+    if (!D.text || line < 0 || (size_t)line >= yb_text_lines(D.text) || hiding((size_t)line) >= 0) return false;
     *x = D.area.x + D.gutter - KIT_GUTTER_PADDING / 2;
     *y = (float)(D.area.y + (double)row_of((size_t)line) * UI_CODE_LINE - D.sy + UI_CODE_LINE / 2);
     return *y > D.area.y && *y < D.area.y + D.area.h;
 }
-int ui_editor_lines(void) { return D.text ? (int)yc_text_lines(D.text) : 0; }
+int ui_editor_lines(void) { return D.text ? (int)yb_text_lines(D.text) : 0; }
 
 /* the first line in view, for the self test */
 void ui_editor_first_line(char *out, size_t cap) {
     out[0] = 0;
     if (!D.text || !cap) return;
-    size_t line = line_of_row((long)(D.sy / UI_CODE_LINE)), s = yc_text_line_start(D.text, line), e = yc_text_line_end(D.text, line);
+    size_t line = line_of_row((long)(D.sy / UI_CODE_LINE)), s = yb_text_line_start(D.text, line), e = yb_text_line_end(D.text, line);
     size_t n = e - s < cap - 1 ? e - s : cap - 1;
-    out[yc_text_read(D.text, s, n, out)] = 0;
+    out[yb_text_read(D.text, s, n, out)] = 0;
 }
 
 /* for the self test: the open text holds s, and undoing the last step takes it out again (then redone) */
 bool ui_editor_has_text(const char *s) {
     if (!D.text) return false;
-    char *all = yc_text_dup(D.text, 0, yc_text_len(D.text));
+    char *all = yb_text_dup(D.text, 0, yb_text_len(D.text));
     bool in = strstr(all, s) != NULL;
     free(all);
     if (!in) return false;
     size_t a, c;
     long long origin = 0;
-    if (!yc_history_undo(D.hist, D.text, &a, &c, &origin) || origin != DISK_ORIGIN) return false;
-    all = yc_text_dup(D.text, 0, yc_text_len(D.text));
+    if (!yb_history_undo(D.hist, D.text, &a, &c, &origin) || origin != DISK_ORIGIN) return false;
+    all = yb_text_dup(D.text, 0, yb_text_len(D.text));
     bool gone = strstr(all, s) == NULL;
     free(all);
-    yc_history_redo(D.hist, D.text, &a, &c, &origin);
+    yb_history_redo(D.hist, D.text, &a, &c, &origin);
     return gone;
 }
 
 /* for the self test: find, replace every match, report how many were found and remain */
 /* self test: the find bar open on a query, its filter on or off */
 long ui_editor_find_runs(void) { return ed_find_runs; }
-int ui_editor_problems(const yc_problem **out) { int n; *out = ed_problems(&n); return n; }   /* the open file's, as shown; borrowed (ed_problems) */
-const char *ui_editor_problem_text(const yc_problem *pr) { return ed_problem_text(pr); }
+int ui_editor_problems(const yb_problem **out) { int n; *out = ed_problems(&n); return n; }   /* the open file's, as shown; borrowed (ed_problems) */
+const char *ui_editor_problem_text(const yb_problem *pr) { return ed_problem_text(pr); }
 void ui_editor_test_next_problem(void) { problem_step(1); }   /* self test: F8 */
 bool ui_editor_test_fix(void) { return ed_fix_problems(); }   /* self test: the menu's "Fix the problems" */   /* self test (U12): searches run */
 
 void ui_editor_test_filter(const char *q, bool only) {
     find_open(false);
-    yc_snprintf(FD.query, sizeof FD.query, "%s", q);
+    yb_snprintf(FD.query, sizeof FD.query, "%s", q);
     FD.only = only;
     find_update();
 }
 
 void ui_editor_test_find(const char *q, const char *repl, int *found, int *left) {
     find_open(true);
-    yc_snprintf(FD.query, sizeof FD.query, "%s", q);
-    yc_snprintf(FD.repl, sizeof FD.repl, "%s", repl);
-    FD.flags = getenv("YCODE_SELFTEST_FIND_REGEX") ? YC_SEARCH_REGEX : 0;   /* the toggles a test sets */
+    yb_snprintf(FD.query, sizeof FD.query, "%s", q);
+    yb_snprintf(FD.repl, sizeof FD.repl, "%s", repl);
+    FD.flags = getenv("YCODE_SELFTEST_FIND_REGEX") ? YB_SEARCH_REGEX : 0;   /* the toggles a test sets */
     find_update();
     *found = FD.n;
     replace_all();
@@ -2271,12 +2271,12 @@ void ui_editor_test_find(const char *q, const char *repl, int *found, int *left)
 }
 
 /* self test FINDBIG: the bar open on q as typing it would leave it (searched the frame's way); its count, a search out */
-void ui_editor_test_find_frame(const char *q) { FD.open = true; yc_snprintf(FD.query, sizeof FD.query, "%s", q); }
+void ui_editor_test_find_frame(const char *q) { FD.open = true; yb_snprintf(FD.query, sizeof FD.query, "%s", q); }
 int ui_editor_test_find_count(bool *out) { *out = FD.pend_gen != 0; return FD.last_text == D.text && !strcmp(FD.last, FD.query) ? FD.n : -1; }
 
 void ui_editor_test_find_open(const char *q) {   /* bench typefind: the find bar open on q (nothing replaced) */
     find_open(true);
-    yc_snprintf(FD.query, sizeof FD.query, "%s", q);
+    yb_snprintf(FD.query, sizeof FD.query, "%s", q);
     find_update();
 }
 
@@ -2286,7 +2286,7 @@ void ui_editor_test_undo(void) { if (D.text) undo(false); }
 bool ui_editor_selection_is(const char *s) {
     if (!D.text || D.caret == D.anchor) return false;
     size_t a = D.caret < D.anchor ? D.caret : D.anchor, b = D.caret < D.anchor ? D.anchor : D.caret;
-    char *sel = yc_text_dup(D.text, a, b - a);
+    char *sel = yb_text_dup(D.text, a, b - a);
     bool same = !strcmp(sel, s);
     free(sel);
     return same;
@@ -2294,7 +2294,7 @@ bool ui_editor_selection_is(const char *s) {
 
 bool ui_editor_contains(const char *s) {
     if (!D.text) return false;
-    char *all = yc_text_dup(D.text, 0, yc_text_len(D.text));
+    char *all = yb_text_dup(D.text, 0, yb_text_len(D.text));
     bool in = strstr(all, s) != NULL;
     free(all);
     return in;
@@ -2311,13 +2311,13 @@ int ui_editor_test_park_max(int n) {
 void ui_editor_test_insert(int line, const char *text) {
     if (!D.text) return;
     move_to(line_end_at((size_t)line), false);
-    insert(text, strlen(text), YC_EDIT_TYPING);
+    insert(text, strlen(text), YB_EDIT_TYPING);
 }
 
 void ui_editor_test_edit(int line, const char *text) {
     if (!D.text) return;
     move_to(line_end_at((size_t)line), false);
-    insert(text, strlen(text), YC_EDIT_TYPING);
+    insert(text, strlen(text), YB_EDIT_TYPING);
     save();
 }
 
@@ -2328,13 +2328,13 @@ void ui_editor_formatted(int64_t root, int seq, const char *path, const char *te
         ed = &eds[i];
         if (!D.text || !seq || D.format_seq != seq || D.root != root || !D.path || !path || strcmp(D.path, path)) continue;
         D.format_seq = 0;
-        if (!text) { yc_replace(&M.toast_text, err ? err : TR(editor_format_failed)); M.toast_tone = err && !strncmp(err, YC_T("core-no-formatter"), strlen(YC_T("core-no-formatter"))) ? 0 : 2;
+        if (!text) { yb_replace(&M.toast_text, err ? err : TR(editor_format_failed)); M.toast_tone = err && !strncmp(err, YC_T("core-no-formatter"), strlen(YC_T("core-no-formatter"))) ? 0 : 2;
  }
-        else if (yc_history_version(D.hist) != D.format_ver) { yc_replace(&M.toast_text, TR(editor_format_stale)); M.toast_tone = 0; }
+        else if (yb_history_version(D.hist) != D.format_ver) { yb_replace(&M.toast_text, TR(editor_format_stale)); M.toast_tone = 0; }
         else {
             size_t a, b;
             if (!yc_sync_apply(D.text, D.hist, text, strlen(text), 0, D.ui ? cui_time(D.ui) : 0, &D.anchor, &D.caret, &a, &b)) {
-                yc_replace(&M.toast_text, TR(editor_formatted_already));
+                yb_replace(&M.toast_text, TR(editor_formatted_already));
 
                 M.toast_tone = 0;
             }
@@ -2353,9 +2353,9 @@ int ui_editor_bookmarks(const size_t **lines) {
 void ui_editor_line_text(size_t line, char *out, size_t cap) {
     out[0] = 0;
     if (!D.text || !cap) return;
-    size_t a = yc_text_line_start(D.text, line), b = yc_text_line_end(D.text, line);
-    while (a < b && (yc_text_byte(D.text, a) == ' ' || yc_text_byte(D.text, a) == '\t')) a++;
-    size_t n = yc_text_read(D.text, a, b - a < cap - 1 ? b - a : cap - 1, out);
+    size_t a = yb_text_line_start(D.text, line), b = yb_text_line_end(D.text, line);
+    while (a < b && (yb_text_byte(D.text, a) == ' ' || yb_text_byte(D.text, a) == '\t')) a++;
+    size_t n = yb_text_read(D.text, a, b - a < cap - 1 ? b - a : cap - 1, out);
     while (n && (out[n - 1] == '\r' || out[n - 1] == ' ')) n--;
     out[n] = 0;
 }
@@ -2364,5 +2364,5 @@ void ui_editor_line_text(size_t line, char *out, size_t cap) {
 bool ui_editor_test_menu_open(cui_ctx *ui) { return menu_frame && menu_frame + 1 >= cui_frame_count(ui); }
 
 /* self test: the caret to a line (from 0) and a bookmark toggled there */
-bool ui_editor_test_bookmark(size_t line) { if (!D.text) return false; D.anchor = D.caret = yc_text_line_start(D.text, line); toggle_bookmark(); return line_bookmarked(); }
+bool ui_editor_test_bookmark(size_t line) { if (!D.text) return false; D.anchor = D.caret = yb_text_line_start(D.text, line); toggle_bookmark(); return line_bookmarked(); }
 void ui_editor_test_format(void) { format_doc(); }

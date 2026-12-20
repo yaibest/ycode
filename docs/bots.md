@@ -35,7 +35,7 @@
 - **窗口**：打开窗口、打开某个会话、打开设置都是启动 `ycode` 本身（`--open-thread=<id>`、`--open-settings`）；已有窗口时新启动的那个只请 core 把已有的窗口提到前面（单实例，`docs/core.md`）。窗口异常退出时发一条系统通知（`os/notify.h`；macOS 要 app 包，开发构建没有通知，只有菜单行），并自动重开一次，第二次只提示不自动（防崩溃循环；`YCODE_TRAY_NO_REOPEN` 关掉自动重开）。“重启窗口”按 `EV_CLIENTS` 给的 pid 杀掉卡住的窗口（先核对是本程序，pid 可能已被复用），最多等 2 s 它真的没了（它的窗口锁跟着放掉）再启动新的。
 - **退出**：有开着自动化的 bot 或在运行的会话时先用系统的提示框确认（“会停掉 N 个 bot 的定时”），然后发 `CMD_QUIT`：core 给窗口发 `EV_BYE`（窗口跟着退出），core 结束后托盘退出，整个进程结束。
 - **什么时候有托盘**：常驻进程在就有（点 app 时窗口拉起它，登录项启动它）；设置“通用 > 启动 > 在菜单栏显示”（`app.trayIcon`）关掉时只是不显示图标（`yc_tray_show`），进程照样常驻。每个数据目录一个（就是 core 的 `run/core.lock`）。
-- **登录时启动** `os/autostart.h`：macOS 和 Linux 是 `autostart_posix.c`（`~/Library/LaunchAgents/dev.ycode.tray.plist` 带 `RunAtLoad`，在系统设置的“登录项”里看得到；`~/.config/autostart/ycode-tray.desktop`），Windows 是 `autostart_win.c`（`HKCU\…\Run`）。**以系统为准**，不自己存：设置窗口“通用 > 启动 > 登录时启动”在设置进入视野时读一次（不是每帧读文件），托盘的菜单项也读它；登记的是 `ycode --core`（第 11 批起；plist 的第二个参数、`.desktop` 的 Exec 末尾、注册表值的引号后面）；托盘启动时发现登记的路径不是自己（app 被移动）或是第 11 批以前的 `ycode-tray` 条目就重写（`yc_autostart_follow`）。设计里 macOS 13+ 用 `SMAppService`：它要求是签过名的 bundle，开发构建用不了，所以统一用 LaunchAgent，13+ 上同样出现在“登录项”里。`test_autostart` 在临时 HOME 下写、读、跟随、关掉。
+- **登录时启动** `os/autostart.h`：macOS 和 Linux 是 `autostart_posix.c`（`~/Library/LaunchAgents/dev.ycode.tray.plist` 带 `RunAtLoad`，在系统设置的“登录项”里看得到；`~/.config/autostart/ycode-tray.desktop`），Windows 是 `autostart_win.c`（`HKCU\…\Run`）。**以系统为准**，不自己存：设置窗口“通用 > 启动 > 登录时启动”在设置进入视野时读一次（不是每帧读文件），托盘的菜单项也读它；登记的是 `ycode --core`（第 11 批起；plist 的第二个参数、`.desktop` 的 Exec 末尾、注册表值的引号后面）；托盘启动时发现登记的路径不是自己（app 被移动）或是第 11 批以前的 `ycode-tray` 条目就重写（`yb_autostart_follow`）。设计里 macOS 13+ 用 `SMAppService`：它要求是签过名的 bundle，开发构建用不了，所以统一用 LaunchAgent，13+ 上同样出现在“登录项”里。`test_autostart` 在临时 HOME 下写、读、跟随、关掉。
 - 自测 TRAY（socket 连接，`YCODE_TRAY_TEST=<文件>`：托盘不建真的图标，把菜单按行写进文件，从 `<文件>.click` 读点击，确认框按 `YCODE_TRAY_TEST_CONFIRM` 回答，确认框、要开的窗口、通知和 `EV_CLIENTS` 记到 `<文件>.log`，`<文件>.stop` 让它退出 core）：窗口拉起的常驻进程里托盘一开始就在、写着“后台：空闲”；建了带自动化的 bot 后菜单里有它和下一次的时间；一个等权限的会话出现在菜单里和后台一行、图标加点；暂停后显示“已暂停”；点“退出”先问（答否，还在）；最后删掉 bot，窗口退出后常驻进程留着（`run.sh` 结束它）。第 11 批的 TRAYLOST、TRAYHANG、SINGLE 见 `docs/testing.md`。
 
 还没做的：第一次打开定时时提示一次“要不要登录时启动”；图标的警告状态（断路器、渠道连不上，第 3 步以后才有）；Windows 的托盘（第 7 批）；bot 的模型和模式（记录里有列，界面上还不能设）；自动化接着某个会话跑（现在每次新会话）；渠道。
@@ -94,7 +94,7 @@
 - **位置**（12-03 用户：和会话分开、突出）：C 里在侧栏最上面、“会话”标题之上，自己的标题“Bots”和 ＋，最多 6 行再滚动（`threadpage.c` 的 `ui_threadpage_sidebar`）；A 里是侧栏底部会话面板上面的一个同样的折叠面板（`sidebar.c` 的 `bots_panel`，标题画法和会话面板共用，收起时也写着几项等你，最多 5 行再滚动，`M.bots_panel_closed`；会话面板算高度时扣掉它）。列表本身是 `threadlist.c` 的 `ui_bots_list`，标题归调用方。
 - **Bots 区一直在**：标题右边一直有 ＋（“新建 bot…”）；一个 bot 都没有时是一张卡片（“你的 AI 队友”、一句说明、“新建 bot”按钮）；有的话每个 bot 一行：有家的照 P2；**没有家的也列出来**（`homeless_row`：暗色、右边“未启用”），点了问“启用 X？”（`ui_bot_page_ask_home`，确认框在 `ui_bot_page_dialogs`），确认后发 `CMD_BOT_CREATE`（s4 它的 id），家建好时（`ui_bot_arrived` → `ui_bot_page_arrived`）打开它的 bot 页。
 - **新建的 bot 一律带家**：core 的 `YC_ROLE_SET` 加的是新 id 时，存好后马上 `yc_bot_create(…, id)` 给它建家（设置里“添加 bot…”、“复制成 bot”都走这条）；“新建 bot…”本来就建家。以前的、没有家的 bot 不动，在侧栏里显示“未启用”。“新建 bot…”建好后直接打开它的 bot 页（`ui_bot_page_open`）。
-- **数据目录改成 `~/.ycode`**（12-03，`base/util.c` 的 `yc_data_dir`，三个平台一样，Windows 是 `%USERPROFILE%\.ycode`；`YCODE_DATA_DIR` 照旧优先）。还是开发版本，不做兼容：原来的目录（macOS `~/Library/Application Support/ycode`、Windows `%APPDATA%\ycode`、Linux `~/.local/share/ycode`）不再读、也不自动搬，要留的数据手动移过去。手动移过去以后，bot 家的项目在数据库里还存着旧路径：**启动时 `yc_bots_load` 把每个 bot 的项目改到 `<数据目录>/bots/<folder>`**（`yc_project_move`，12-04：否则 agent 在不存在的目录里启动，`uv_spawn` 报 ENOENT，看起来像是找不到程序）。另外 `acp.c` 启动失败且是 ENOENT 时看一次工作目录，不在就报 `core-cwd-missing`（“工作目录 … 不存在”），不再说成程序不存在。Windows 安装包卸载时可选删 `%USERPROFILE%\.ycode`。
+- **数据目录改成 `~/.ycode`**（12-03，`base/util.c` 的 `yb_data_dir`，三个平台一样，Windows 是 `%USERPROFILE%\.ycode`；`YCODE_DATA_DIR` 照旧优先）。还是开发版本，不做兼容：原来的目录（macOS `~/Library/Application Support/ycode`、Windows `%APPDATA%\ycode`、Linux `~/.local/share/ycode`）不再读、也不自动搬，要留的数据手动移过去。手动移过去以后，bot 家的项目在数据库里还存着旧路径：**启动时 `yc_bots_load` 把每个 bot 的项目改到 `<数据目录>/bots/<folder>`**（`yc_project_move`，12-04：否则 agent 在不存在的目录里启动，`uv_spawn` 报 ENOENT，看起来像是找不到程序）。另外 `acp.c` 启动失败且是 ENOENT 时看一次工作目录，不在就报 `core-cwd-missing`（“工作目录 … 不存在”），不再说成程序不存在。Windows 安装包卸载时可选删 `%USERPROFILE%\.ycode`。
 - 自测 BOTPAGE 加了 `card`（没有 bot 时画了卡片，截图 `bots-card`）、`homeless`（拆掉家后它还在、暗着）、`reopened`（点了、“启用”后打开的是它的 bot 页，截图 `bot-start`）。
 - **动画**（12-03，CLAUDE.md 的新规则“开合和切换一律有动画”）：bot 页的面板开合用 `kit_fold_progress`（`bp-panel`，160 ms）：面板按完整宽度排版、边长边露出，宽窗口里对话跟着变窄，窄窗口里被盖住的对话按原宽度排版、同时淡出（`kit_squeeze_opacity`）；面板的标签切换，分段的选中块本来就滑动，下面的内容按各自的 `kit_ease_progress`（`bp-tab-N`）淡入。自测 BOTPAGE 的第二次运行在点开面板后数“在路上”的帧（`ui_bot_page_test_moving`，至少 3 帧）。
 
@@ -112,7 +112,7 @@
 - 没做：系统通知（到上限时只写在对话和运行记录里；系统通知现在由窗口按“等你”发，core 没有直接发的路）；渠道触发的运行另一个开关（渠道还没有）。
 - **12-05 一并修的两个缺陷**（AUTOMODE 跟在 RUNCAP 后面跑时暴露的）：
   - bot 的 id 在表空了以后会被重新用上（`INTEGER PRIMARY KEY` 取最大值加一），文件夹 `bot-<id>` 跟着重名；被删的那个 bot 的项目行还在（标了删除、等清理），路径一样，新项目插不进去（`path UNIQUE`），而 `yc_store_add_project` 失败时返回了 `sqlite3_last_insert_rowid()`——**别的项目的 id**：新 bot 的家就成了用户的项目 1，删这个 bot 时把项目 1 连同它的会话一起删了。现在：插入失败返回 0（`yc_add_project_named` 返回 NULL 并提示“这个文件夹的项目还在删除中”），bot 建家时文件夹名跳过任何项目行（包括已删的）用着的路径（`bot-<id>-2` …，`yc_store_project_path_taken`），池里建文件夹时磁盘上已有同名的也换一个。单元测试 `test_store` 断言冲突时返回 0。
-  - 测试里删 bot（还有工作树的存储页、删技能）会把文件夹扔进**用户自己的废纸篓**：`YCODE_TRASH_DIR` 只有文件树的删除看了。现在每个平台的 `yc_trash` 先问 `yc_trash_test`（`os/trash_test.c`）：设了这个变量就移进那个文件夹。
+  - 测试里删 bot（还有工作树的存储页、删技能）会把文件夹扔进**用户自己的废纸篓**：`YCODE_TRASH_DIR` 只有文件树的删除看了。现在每个平台的 `yb_trash` 先问 `yb_trash_test`（`os/trash_test.c`）：设了这个变量就移进那个文件夹。
 
 ## 默认关闭，和“只是角色”（2026-12-10）
 
@@ -151,7 +151,7 @@ bot 还在完善，先做成默认关闭；同时每个 bot 可以关掉“作�
 
 - **bot 的默认**：标题栏 bot 名字后面一个 `kit_dropdown`（`bp-agent`），列出可用的 agent；选了发 `CMD_ROLE` 的 `YC_ROLE_BOT_AGENT`（`roles.c`：换 agent，清掉模型、强度、速度，头像是旧 agent 的标志就换成新的，存盘，`yc_bot_role_changed(id, 旧 agent)`）。设置里改 agent（`YC_ROLE_SET`）同样把旧 agent 传过去。
 - **跟不跟**：`yc_bot_threads_follow(project, role, was)`：家里身份是这个 bot 的会话，现在（或下一条消息要换到）的 agent 既不是 `was` 也不是新的，就是单独换过的，不动；其余照旧跟（没说过话的立刻，说过的从下一条消息起）。不另存标记：换过的会话换回 bot 当时的默认，就和没换过一样。
-- **单个会话**（`core.c`）：`CMD_SET_AGENT` 对家里的会话放开。`who_in`：家里、身份是这个 bot 的会话收到普通的 agent id，就是“这个 bot 跑在这个 agent 上”（`t->role` 保留，复制进局部缓冲再交给 `switch_agent`，免得 `yc_replace` 用到被自己释放的字符串）；`role:<bot>` 是回到 bot 的默认。`cmd_set_agent`、`agent_next_apply` 都经它。
+- **单个会话**（`core.c`）：`CMD_SET_AGENT` 对家里的会话放开。`who_in`：家里、身份是这个 bot 的会话收到普通的 agent id，就是“这个 bot 跑在这个 agent 上”（`t->role` 保留，复制进局部缓冲再交给 `switch_agent`，免得 `yb_replace` 用到被自己释放的字符串）；`role:<bot>` 是回到 bot 的默认。`cmd_set_agent`、`agent_next_apply` 都经它。
   - 新会话：草稿的选择里 `"bot_agent": "<id>"`（`model_draft_choices`，只在草稿上单独选过时带：`ui_thread.draft_agent_own`），`cmd_new_thread` 用它，身份仍是 bot。
   - 起始选项：`yc_role_want_on(role, agent, draft)`：跑在别的 agent 上时不带角色的模型、强度、速度（那是它默认 agent 的），权限上限照旧；`"bot_agent"` 从选项里去掉（`catalog.c` 也不把它记成人的偏好）。
 - **界面**（`composer.c` 的 `bot_agent_picker`）：家里的会话，输入框的 agent 块可以点：“跟着 bot（X）”加上其余可用的 agent；显示 agent 的名字；单独换过的提示 `composer-bot-agent-own`。草稿没单独选时跟着 bot 现在的 agent 走。在跑的会话只显示（和别的会话一样）。

@@ -12,7 +12,7 @@
 
 | 哪里 | 做什么 | 怎么做 | 时限、上限 |
 |---|---|---|---|
-| `core/agent/providers.c` `yc_curl_req` | 拉模型列表 | `curl -K <0600 临时配置>`，URL、头、key、请求体都在配置里，`yc_run` 等它结束 | `MODELS_BODY_MAX` |
+| `core/agent/providers.c` `yc_curl_req` | 拉模型列表 | `curl -K <0600 临时配置>`，URL、头、key、请求体都在配置里，`yb_run` 等它结束 | `MODELS_BODY_MAX` |
 | `core/usage/quota.c` | 查额度（GET / POST） | 同上，`yc_curl_req` | 任务 25 s，curl 每次 20 s |
 | `core/agent/modelmeta_state.c` | 抓 models.dev | 同上，`yc_curl_get` | 任务 35 s |
 | `core/agent/login.c` | 替浏览器完成 Codex 的 localhost 回调 | 同上 | |
@@ -24,7 +24,7 @@
 
 ### 问题
 
-1. **没有流式。** `yc_run` 等进程结束才返回全部输出。翻译、直连 API、长轮询都做不了。
+1. **没有流式。** `yb_run` 等进程结束才返回全部输出。翻译、直连 API、长轮询都做不了。
 2. **占线程。** 每个请求在 NET 车道上占一个池线程直到结束。NET 车道并发只有 3（`sched.c` 的 `CAP`），还要和 git 的 fetch / push 共用。一次 600 s 的更新下载、一次 60 s 的流式翻译、一个 50 s 的长轮询就把它占满，此时 git push 只能排队。流式和长轮询本质上是“等网络”，不该占线程。
 3. **代理。** curl 只认环境变量，不读系统代理。macOS 上 core 捕获登录 shell 的环境，有时能碰上；Windows 的 GUI 程序没有这个来源。国内用户和公司网络里的用户（系统代理、PAC）连不上。
 4. **证书。** Windows 上按 PATH 找到的常常是 Git for Windows、MSYS2、Anaconda 带的 OpenSSL 版 curl，不认装进系统证书库的企业根证书；系统自带的 Schannel 版 curl 默认查吊销，内网里会报 `CRYPT_E_REVOCATION_OFFLINE`。macOS 的 `/usr/bin/curl` 用 LibreSSL 和自己的 CA 文件，钥匙串里的企业根证书可能不生效（行为随系统版本变过，没有逐个核实）。
@@ -83,27 +83,27 @@ src/base/url.c       URL 拆解、loopback 判断（os 和 core 都要，所以�
 
 ```c
 /* src/os/http.h */
-typedef struct { const char *name; size_t nname; const char *value; size_t nvalue; bool secret; } yc_http_header;
+typedef struct { const char *name; size_t nname; const char *value; size_t nvalue; bool secret; } yb_http_header;
 
 typedef struct {
     const char *method;                 /* "GET"、"POST"… */
     const char *url;                    /* https://…；http:// 只能是 loopback（N5） */
-    const yc_http_header *headers; int nheaders;
+    const yb_http_header *headers; int nheaders;
     const void *body; size_t nbody;     /* 借用，直到 on_done */
     const char *proxy;                  /* NULL：按 N6 的规则；"" 直连；否则 "http://host:port" */
     int connect_ms;                     /* 连上为止 */
 } yc_http_req;
 
 typedef struct {
-    void (*on_head)(void *u, int status, const yc_http_header *h, int nh);        /* 一次 */
+    void (*on_head)(void *u, int status, const yb_http_header *h, int nh);        /* 一次 */
     void (*on_data)(void *u, const void *p, size_t n);                             /* 0 到多次 */
     void (*on_done)(void *u, int err, int os_code, const char *why);              /* 恰好一次，之后不再有回调 */
 } yc_http_cb;
 
-yc_http *yc_http_start(const yc_http_req *r, const yc_http_cb *cb, void *u);
-void     yc_http_pause(yc_http *h, bool paused);   /* 背压：暂停后不再有 on_data，直到恢复 */
-void     yc_http_cancel(yc_http *h);               /* 之后只剩一次 on_done(YC_NET_CANCELLED) */
-const char *yc_http_impl(void);                    /* "nsurlsession"、"winhttp"、"curl"：进指标和日志 */
+yb_http *yc_http_start(const yc_http_req *r, const yc_http_cb *cb, void *u);
+void     yc_http_pause(yb_http *h, bool paused);   /* 背压：暂停后不再有 on_data，直到恢复 */
+void     yc_http_cancel(yb_http *h);               /* 之后只剩一次 on_done(YB_NET_CANCELLED) */
+const char *yb_http_impl(void);                    /* "nsurlsession"、"winhttp"、"curl"：进指标和日志 */
 ```
 
 - **回调可能在任何线程上。** 三个实现都按这个对待，`core/net/` 统一用 `uv_async` 转回 loop，数据块转交所有权，不复制第二次。这和 bot 文档里 `os/wss` 的约定一样。
@@ -165,7 +165,7 @@ loopback 永远直连。环境变量在系统代理之前（12-11 定），让 y
 
 | 类别 | 例子 | 暂时性？ |
 |---|---|---|
-| `YC_NET_OK` | | |
+| `YB_NET_OK` | | |
 | `DNS` | 主机名解析不了 | 是 |
 | `CONNECT` | 拒绝连接、网络不可达 | 是 |
 | `PROXY` | 代理连不上、代理要认证 | 否（要改设置） |

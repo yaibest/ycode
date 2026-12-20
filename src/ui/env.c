@@ -58,18 +58,18 @@ void ui_env_note(const yc_msg *m) {
 
 static void cache_save(const char *id) {
     if (!strcmp(revoked_env, id)) { yc_hold_free(&cache); return; }
-    yc_buf b = { 0 };
+    yb_buf b = { 0 };
     for (yc_msg *m = cache.head; m && b.len < YC_ENV_CACHE_MAX; m = m->next) {
         size_t n = 0;
         char *f = yc_wire_encode(m, &n);
-        if (f) yc_buf_append(&b, f, n);
+        if (f) yb_buf_append(&b, f, n);
         free(f);
     }
     yc_hold_free(&cache);
-    if (!b.len || b.len > YC_ENV_CACHE_MAX) { yc_buf_free(&b); return; }
+    if (!b.len || b.len > YC_ENV_CACHE_MAX) { yb_buf_free(&b); return; }
     yc_msg *c = yc_msg_new(CMD_ENV);
     c->i1 = YC_ENV_CACHE;
-    c->s1 = yc_strdup(id);
+    c->s1 = yb_strdup(id);
     c->blob = b.p;
     c->nblob = b.len;
     yc_home_send(c);
@@ -79,7 +79,7 @@ static void cache_clear(const char *id) {
     yc_hold_free(&cache);
     yc_msg *c = yc_msg_new(CMD_ENV);
     c->i1 = YC_ENV_CACHE;
-    c->s1 = yc_strdup(id);
+    c->s1 = yb_strdup(id);
     yc_home_send(c);
 }
 
@@ -112,7 +112,7 @@ static struct {
     bool direct;               /* the current remote one is a direct environment (libnpf), not SSH */
     bool on_platform;          /* ... one by number on a platform (libnpf too) */
     char secret[128];          /* the next platform connection's first pairing (a share code or a password), "" none */
-    double switched_at;        /* when the current remote one was switched to (yc_now) */
+    double switched_at;        /* when the current remote one was switched to (yb_now) */
     double up_at;              /* when its link was last seen up or slow (STUCK: connected, answering late), 0 never */
     bool fallback;             /* the current platform one runs on its offline direct key now */
     bool identity_changed;     /* the current remote one said another machine id than the one kept */
@@ -139,7 +139,7 @@ static void hostbuild_give_up(void) {
     yc_msg *m = yc_msg_new(CMD_ENV);
     m->i1 = YC_ENV_HOSTBUILD;
     m->i2 = 1;
-    m->s1 = yc_strdup(HB.machine);
+    m->s1 = yb_strdup(HB.machine);
     yc_home_send(m);
 }
 
@@ -151,12 +151,12 @@ static void hostbuild_frame(void) {
     if (in.phase != YC_SSH_INSTALL_NEED || in.attempt == HB.asked) return;
     HB.asked = in.attempt;
     HB.open = true;
-    yc_snprintf(HB.machine, sizeof HB.machine, "%s", in.machine);
+    yb_snprintf(HB.machine, sizeof HB.machine, "%s", in.machine);
     HB.state = YC_HOSTBUILD_CHECKING;
     HB.bytes = HB.total = 0;
     yc_msg *m = yc_msg_new(CMD_ENV);
     m->i1 = YC_ENV_HOSTBUILD;
-    m->s1 = yc_strdup(in.machine);
+    m->s1 = yb_strdup(in.machine);
     yc_home_send(m);
 }
 
@@ -187,9 +187,9 @@ bool ui_env_install(ui_env_install_view *out) {
     if (in.phase == YC_SSH_INSTALL_NONE) return false;
     out->step = in.phase == YC_SSH_INSTALL_NEED ? 0 : in.phase == YC_SSH_INSTALL_SENDING ? 1 : 2;
     out->fetched = in.fetched;
-    yc_snprintf(out->machine, sizeof out->machine, "%s", in.machine);
+    yb_snprintf(out->machine, sizeof out->machine, "%s", in.machine);
     out->raw_total = in.raw_total;   /* (step 1's, kept through step 2) */
-    yc_snprintf(out->codec, sizeof out->codec, "%s", in.codec);
+    yb_snprintf(out->codec, sizeof out->codec, "%s", in.codec);
     if (in.phase == YC_SSH_INSTALL_NEED) {
         out->checking = HB.state != YC_HOSTBUILD_DOWNLOADING;
         out->done = HB.bytes;
@@ -220,7 +220,7 @@ static void hello_to(void (*send)(yc_msg *), const char *name) {
     m->i3 = YC_PROTO_MIN;
     m->ver = YC_CAPS;
     m->i2 = ui_res_hello_pid;
-    m->s2 = yc_strdup(name);
+    m->s2 = yb_strdup(name);
     send(m);
 }
 
@@ -257,14 +257,14 @@ bool ui_env_switch(const char *id) {
     ui_session_reset();
     ui_term_reclaim();
     yc_link_remote_stop();                /* the old remote one's ssh ends (its agents go on there) */
-    yc_snprintf(M.env, sizeof M.env, "%s", to ? to->id : "");
+    yb_snprintf(M.env, sizeof M.env, "%s", to ? to->id : "");
     ui_settings_env_switched();
     E.identity_changed = false;
     E.switches++;
     M.core.remote = false;
     E.direct = direct || plat;
     E.on_platform = plat != NULL;
-    E.switched_at = yc_now();
+    E.switched_at = yb_now();
     E.up_at = 0;
     E.backups_asked = false;
     E.fallback = false;
@@ -272,7 +272,7 @@ bool ui_env_switch(const char *id) {
         const yc_link_impl *link = &YC_LINK_SSH;
 #ifdef YCODE_NPF
         if (direct || plat) {
-            char *data = yc_data_dir(), *dir = yc_printf("%s/remote/%s/npf", data, to->id);
+            char *data = yb_data_dir(), *dir = yb_printf("%s/remote/%s/npf", data, to->id);
             if (plat) yc_link_npf_platform(plat->config, number, E.secret[0] ? E.secret : NULL, dir);
             else yc_link_npf_target(dhost, dport, dpsk, dir);
             memset(E.secret, 0, sizeof E.secret);   /* (the first pairing's: libnpf has it now) */
@@ -284,11 +284,11 @@ bool ui_env_switch(const char *id) {
         memset(dpsk, 0, sizeof dpsk);
         if (!yc_link_remote_start(link)) { M.env[0] = 0; hello_to(yc_home_send, "local"); return false; }
         char name[64];
-        yc_snprintf(name, sizeof name, "device-%.32s", M.home_machine[0] ? M.home_machine : "unknown");
+        yb_snprintf(name, sizeof name, "device-%.32s", M.home_machine[0] ? M.home_machine : "unknown");
         hello_to(yc_core_send, name);    /* the remote core greets it: settings, projects, threads, then EV_HELLO */
         yc_msg *g = yc_msg_new(CMD_ENV);   /* its display cache, drawn until then */
         g->i1 = YC_ENV_CACHE_GET;
-        g->s1 = yc_strdup(to->id);
+        g->s1 = yb_strdup(to->id);
         yc_home_send(g);
     } else {
         hello_to(yc_home_send, "local");   /* this computer's core greets the window again: no new connection */
@@ -314,12 +314,12 @@ void ui_env_hello(void) {
     }
     yc_msg *s = yc_msg_new(CMD_ENV);
     s->i1 = YC_ENV_SEEN;
-    s->s1 = yc_strdup(e->id);
-    s->s2 = yc_strdup(M.core.machine);
-    s->s3 = yc_strdup(E.on_platform ? "npf" : E.direct ? "direct" : "ssh");
+    s->s1 = yb_strdup(e->id);
+    s->s2 = yb_strdup(M.core.machine);
+    s->s3 = yb_strdup(E.on_platform ? "npf" : E.direct ? "direct" : "ssh");
     yc_home_send(s);
     yc_msg *g = yc_msg_new(CMD_UI_STATE_GET);
-    g->s2 = yc_strdup(e->id);
+    g->s2 = yb_strdup(e->id);
     yc_home_send(g);
 }
 
@@ -327,15 +327,15 @@ void ui_env_hello(void) {
 void ui_env_add_platform(const char *config) {
     yc_msg *m = yc_msg_new(CMD_ENV);
     m->i1 = YC_ENV_PLATFORM;
-    m->s1 = yc_strdup(config);
+    m->s1 = yb_strdup(config);
     yc_home_send(m);
 }
 
 /* an environment by number on a platform: its route, and the secret its first connection pairs with (not kept) */
 void ui_env_add_npf(const char *name, const char *platform_id, unsigned long long number, const char *secret) {
     char route[96];
-    yc_snprintf(route, sizeof route, "npf:%s:%llu", platform_id, number);
-    yc_snprintf(E.secret, sizeof E.secret, "%s", secret ? secret : "");
+    yb_snprintf(route, sizeof route, "npf:%s:%llu", platform_id, number);
+    yb_snprintf(E.secret, sizeof E.secret, "%s", secret ? secret : "");
     ui_env_add(name, route, true);
 }
 
@@ -348,7 +348,7 @@ int ui_env_pair_link(const char *link, const char *name) {
     for (int i = 0; i < M.nplatforms; i++)
         if (!strcmp(M.platforms[i].id, pid)) {
             char nm[64];
-            yc_snprintf(nm, sizeof nm, "%llu", number);
+            yb_snprintf(nm, sizeof nm, "%llu", number);
             ui_env_add_npf(name && *name ? name : nm, pid, number, code);
             return 1;
         }
@@ -357,8 +357,8 @@ int ui_env_pair_link(const char *link, const char *name) {
 
 void ui_env_add(const char *name, const char *ssh, bool then_switch) {
     char route[512];
-    if (!strncmp(ssh, "direct:", 7) || !strncmp(ssh, "npf:", 4)) yc_snprintf(route, sizeof route, "%s", ssh);   /* libnpf's routes as they are */
-    else yc_snprintf(route, sizeof route, "ssh:%s", ssh);
+    if (!strncmp(ssh, "direct:", 7) || !strncmp(ssh, "npf:", 4)) yb_snprintf(route, sizeof route, "%s", ssh);   /* libnpf's routes as they are */
+    else yb_snprintf(route, sizeof route, "ssh:%s", ssh);
     yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
     yyjson_mut_val *o = yyjson_mut_obj(d);
     yyjson_mut_doc_set_root(d, o);
@@ -368,17 +368,17 @@ void ui_env_add(const char *name, const char *ssh, bool then_switch) {
     yyjson_mut_doc_free(d);
     yc_msg *m = yc_msg_new(CMD_ENV);
     m->i1 = YC_ENV_SET;
-    m->s1 = json ? yc_strdup(json) : NULL;
+    m->s1 = json ? yb_strdup(json) : NULL;
     free(json);
     yc_home_send(m);
-    if (then_switch) yc_snprintf(E.pending_route, sizeof E.pending_route, "%s", route);
+    if (then_switch) yb_snprintf(E.pending_route, sizeof E.pending_route, "%s", route);
 }
 
 void ui_env_remove(const char *id) {
     if (!strcmp(M.env, id)) ui_env_switch_soon(NULL);   /* (from the list's dialog: at the next frame's start) */
     yc_msg *m = yc_msg_new(CMD_ENV);
     m->i1 = YC_ENV_DELETE;
-    m->s1 = yc_strdup(id);
+    m->s1 = yb_strdup(id);
     yc_home_send(m);
 }
 
@@ -393,7 +393,7 @@ void ui_env_rename(const char *id, const char *name) {
     yyjson_mut_doc_free(d);
     yc_msg *m = yc_msg_new(CMD_ENV);
     m->i1 = YC_ENV_SET;
-    m->s1 = json ? yc_strdup(json) : NULL;
+    m->s1 = json ? yb_strdup(json) : NULL;
     free(json);
     yc_home_send(m);
 }
@@ -401,13 +401,13 @@ void ui_env_rename(const char *id, const char *name) {
 void ui_env_platform_forget(const char *platform_id) {
     yc_msg *m = yc_msg_new(CMD_ENV);
     m->i1 = YC_ENV_PLATFORM_DELETE;
-    m->s1 = yc_strdup(platform_id);
+    m->s1 = yb_strdup(platform_id);
     yc_home_send(m);
 }
 
 int ui_env_platform_users(const char *platform_id) {
     char pre[24];
-    yc_snprintf(pre, sizeof pre, "npf:%s:", platform_id);
+    yb_snprintf(pre, sizeof pre, "npf:%s:", platform_id);
     int n = 0;
     for (int i = 0; i < M.nenvs; i++) if (!strncmp(M.envs[i].route, pre, strlen(pre))) n++;
     return n;
@@ -419,36 +419,36 @@ void ui_env_route_text(const struct ui_env *e, char *kind, size_t kcap, char *ad
     unsigned long long number = 0;
     int port = 0;
     char host[256];
-    if (!strncmp(r, "ssh:", 4)) { yc_snprintf(kind, kcap, "%s", TR(env_kind_ssh)); yc_snprintf(addr, acap, "%s", r + 4); }
+    if (!strncmp(r, "ssh:", 4)) { yb_snprintf(kind, kcap, "%s", TR(env_kind_ssh)); yb_snprintf(addr, acap, "%s", r + 4); }
     else if (!strncmp(r, "direct:", 7)) {   /* direct:<host>:<port>:<key>: the key is a secret, never shown */
-        yc_snprintf(kind, kcap, "%s", TR(env_kind_direct));
+        yb_snprintf(kind, kcap, "%s", TR(env_kind_direct));
         const char *last = strrchr(r, ':');
         const char *mid = last ? last - 1 : NULL;
         while (mid && mid > r + 7 && *mid != ':') mid--;
         if (last && mid && mid > r + 7 && (port = atoi(mid + 1)) > 0) {
-            yc_snprintf(host, sizeof host, "%.*s", (int)(mid - (r + 7)), r + 7);
-            yc_snprintf(addr, acap, "%s:%d", host, port);
-        } else yc_snprintf(addr, acap, "%s", "?");
+            yb_snprintf(host, sizeof host, "%.*s", (int)(mid - (r + 7)), r + 7);
+            yb_snprintf(addr, acap, "%s:%d", host, port);
+        } else yb_snprintf(addr, acap, "%s", "?");
     } else if (!strncmp(r, "npf:", 4) && sscanf(r + 4, "%16[0-9a-f]:%llu", pid, &number) == 2) {
         const char *pname = NULL;
         for (int i = 0; i < M.nplatforms; i++) if (!strcmp(M.platforms[i].id, pid)) pname = M.platforms[i].name;
-        yc_snprintf(kind, kcap, "%s", pname && *pname ? pname : TR(env_kind_platform));
+        yb_snprintf(kind, kcap, "%s", pname && *pname ? pname : TR(env_kind_platform));
         char num[24];
-        yc_snprintf(num, sizeof num, "%llu", number);
+        yb_snprintf(num, sizeof num, "%llu", number);
         TRF(addr, acap, env_host_number, TS("number", num));
-    } else { yc_snprintf(kind, kcap, "%s", "?"); addr[0] = 0; }
+    } else { yb_snprintf(kind, kcap, "%s", "?"); addr[0] = 0; }
 }
 
 static char wanted[24];   /* `--env=<id>`: switched to once it is listed */
 
 void ui_env_want(const char *id) {
-    yc_snprintf(wanted, sizeof wanted, "%s", id ? id : "");
+    yb_snprintf(wanted, sizeof wanted, "%s", id ? id : "");
     if (wanted[0] && ui_env_find(wanted)) { ui_env_switch(wanted); wanted[0] = 0; }
 }
 
 /* EV_ENVS came (model.c): a "connect" waiting for its environment to be listed goes now */
 void ui_env_listed(void) {
-    if (wanted[0] && ui_env_find(wanted)) { char id[24]; yc_snprintf(id, sizeof id, "%s", wanted); wanted[0] = 0; ui_env_switch(id); }
+    if (wanted[0] && ui_env_find(wanted)) { char id[24]; yb_snprintf(id, sizeof id, "%s", wanted); wanted[0] = 0; ui_env_switch(id); }
     if (!E.pending_route[0]) return;
     for (int i = M.nenvs - 1; i >= 0; i--)
         if (!strcmp(M.envs[i].route, E.pending_route)) { E.pending_route[0] = 0; ui_env_switch(M.envs[i].id); return; }
@@ -482,7 +482,7 @@ bool ui_env_quality(ui_env_q *q) {
         }
     }
     if (q->path && q->path != last_path) {
-        if (last_path) { prev_path = last_path; last_change = yc_now(); }
+        if (last_path) { prev_path = last_path; last_change = yb_now(); }
         last_path = q->path;
     }
     q->prev_path = prev_path;
@@ -492,8 +492,8 @@ bool ui_env_quality(ui_env_q *q) {
 }
 
 void ui_env_status(char *out, size_t cap, bool *failed) {
-    if (E.identity_changed) { yc_snprintf(out, cap, "identity"); if (failed) *failed = true; return; }
-    if (!yc_link_remote_on()) { yc_snprintf(out, cap, "%s", ""); if (failed) *failed = false; return; }
+    if (E.identity_changed) { yb_snprintf(out, cap, "identity"); if (failed) *failed = true; return; }
+    if (!yc_link_remote_on()) { yb_snprintf(out, cap, "%s", ""); if (failed) *failed = false; return; }
 #ifdef YCODE_NPF
     if (E.direct) { yc_link_npf_status(out, cap, failed); return; }
 #endif
@@ -502,7 +502,7 @@ void ui_env_status(char *out, size_t cap, bool *failed) {
 
 static struct { int what; char id[24]; } SOON;   /* 1 a switch, 2 a retry; 0 none (ui_env_switch_soon) */
 
-void ui_env_switch_soon(const char *id) { SOON.what = 1; yc_snprintf(SOON.id, sizeof SOON.id, "%s", id ? id : ""); }
+void ui_env_switch_soon(const char *id) { SOON.what = 1; yb_snprintf(SOON.id, sizeof SOON.id, "%s", id ? id : ""); }
 void ui_env_retry_soon(void) { SOON.what = 2; SOON.id[0] = 0; }
 bool ui_env_switch_due(void) { return SOON.what != 0; }
 
@@ -529,7 +529,7 @@ void ui_env_retry(void) {
     }
 #endif
     char id[24];
-    yc_snprintf(id, sizeof id, "%s", e->id);
+    yb_snprintf(id, sizeof id, "%s", e->id);
     ui_env_switch(NULL);
     ui_env_switch(id);
 }
@@ -548,7 +548,7 @@ void ui_env_direct_key(const char *addrs, int port, const char *key) {
     const struct ui_env *e = ui_env_now();
     if (!e || !E.on_platform || !addrs || !*addrs || !key || strlen(key) != 64 || port <= 0) return;
     char direct[512];
-    yc_snprintf(direct, sizeof direct, "%s|%d|%s", addrs, port, key);
+    yb_snprintf(direct, sizeof direct, "%s|%d|%s", addrs, port, key);
     if (!strcmp(e->direct, direct)) return;
     yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
     yyjson_mut_val *o = yyjson_mut_obj(d);
@@ -559,7 +559,7 @@ void ui_env_direct_key(const char *addrs, int port, const char *key) {
     yyjson_mut_doc_free(d);
     yc_msg *m = yc_msg_new(CMD_ENV);
     m->i1 = YC_ENV_SET;
-    m->s1 = json ? yc_strdup(json) : NULL;
+    m->s1 = json ? yb_strdup(json) : NULL;
     free(json);
     yc_home_send(m);
 }
@@ -573,7 +573,7 @@ void ui_env_frame(void) {
         bool failed = false;
         ui_env_status(st, sizeof st, &failed);
         if (failed && !strcmp(st, "revoked")) {   /* this device let in no more: what it showed of that machine goes (plan 09 "安全底线") */
-            yc_snprintf(revoked_env, sizeof revoked_env, "%s", M.env);
+            yb_snprintf(revoked_env, sizeof revoked_env, "%s", M.env);
             fprintf(stderr, "ycode: environment %s revoked this device: its display cache cleared\n", M.env);
             cache_clear(M.env);
             ui_res_switch();
@@ -584,19 +584,19 @@ void ui_env_frame(void) {
         E.backups_asked = true;
         yc_msg *g = yc_msg_new(CMD_ENV);
         g->i1 = YC_ENV_BACKUPS_GET;
-        g->s1 = yc_strdup(M.env);
+        g->s1 = yb_strdup(M.env);
         yc_home_send(g);
     }
 #ifdef YCODE_NPF
     const struct ui_env *e = ui_env_now();
     static double told;
-    if (getenv("YCODE_TRACE_ENV") && e && yc_now() - told > 3) { told = yc_now(); fprintf(stderr, "trace: env frame on_platform=%d fallback=%d direct=%d link=%d since=%.1f\n", E.on_platform, E.fallback, e->direct[0] != 0, yc_link_state(), yc_now() - E.switched_at); }
+    if (getenv("YCODE_TRACE_ENV") && e && yb_now() - told > 3) { told = yb_now(); fprintf(stderr, "trace: env frame on_platform=%d fallback=%d direct=%d link=%d since=%.1f\n", E.on_platform, E.fallback, e->direct[0] != 0, yc_link_state(), yb_now() - E.switched_at); }
     /* (not reached: down or connecting for FALLBACK_AFTER since the switch or since it was last up. A slow link, STUCK
      * behind a throttled relay that is still delivering, is reached: the direct key is no cure for it) */
     int ls = yc_link_state();
-    if (ls == YC_LINK_UP || ls == YC_LINK_STUCK) E.up_at = yc_now();
+    if (ls == YC_LINK_UP || ls == YC_LINK_STUCK) E.up_at = yb_now();
     double since = E.up_at > E.switched_at ? E.up_at : E.switched_at;
-    if (!e || !E.on_platform || E.fallback || !e->direct[0] || ls == YC_LINK_UP || ls == YC_LINK_STUCK || yc_now() - since < FALLBACK_AFTER) return;
+    if (!e || !E.on_platform || E.fallback || !e->direct[0] || ls == YC_LINK_UP || ls == YC_LINK_STUCK || yb_now() - since < FALLBACK_AFTER) return;
     char addrs[400], key[80];
     int port = 0;
     if (sscanf(e->direct, "%399[^|]|%d|%79s", addrs, &port, key) != 3 || strlen(key) != 64) return;
@@ -606,14 +606,14 @@ void ui_env_frame(void) {
     for (int i = 0; i < 32; i++) { unsigned v = 0; sscanf(key + i * 2, "%2x", &v); psk[i] = (uint8_t)v; }
     E.fallback = true;
     fprintf(stderr, "ycode: environment %s: the platform not reached, its offline direct key tried (%s:%d)\n", e->name, addrs, port);
-    char *data = yc_data_dir(), *dir = yc_printf("%s/remote/%s/npf-direct", data, e->id);
+    char *data = yb_data_dir(), *dir = yb_printf("%s/remote/%s/npf-direct", data, e->id);
     yc_link_remote_stop();
     yc_link_npf_target(addrs, port, psk, dir);
     memset(psk, 0, sizeof psk);
     free(dir); free(data);
     if (yc_link_remote_start(&YC_LINK_NPF)) {
         char name[64];
-        yc_snprintf(name, sizeof name, "device-%.32s", M.home_machine[0] ? M.home_machine : "unknown");
+        yb_snprintf(name, sizeof name, "device-%.32s", M.home_machine[0] ? M.home_machine : "unknown");
         hello_to(yc_core_send, name);
     }
 #endif
@@ -626,12 +626,12 @@ void ui_env_backup_copy(int64_t root, const char *path, const char *text, int ha
     if (!folder || !path) return;
     yc_msg *m = yc_msg_new(CMD_ENV);
     m->i1 = YC_ENV_BACKUP;
-    m->s1 = yc_strdup(M.env);
-    m->s2 = yc_strdup(folder);
-    m->s3 = yc_strdup(path);
+    m->s1 = yb_strdup(M.env);
+    m->s2 = yb_strdup(folder);
+    m->s3 = yb_strdup(path);
     m->i2 = (uint32_t)hash;
     m->i3 = text ? 0 : 1;
-    if (text) { m->nblob = strlen(text); m->blob = yc_strndup(text, m->nblob); }
+    if (text) { m->nblob = strlen(text); m->blob = yb_strndup(text, m->nblob); }
     yc_home_send(m);
 }
 
@@ -642,8 +642,8 @@ void ui_env_backup_arrived(const yc_msg *m) {
     if (!root) return;
     yc_msg *c = yc_msg_new(CMD_BACKUP_SAVE);
     c->thread = root;
-    c->s1 = yc_strdup(m->s3);
-    c->s2 = yc_strndup(m->blob ? m->blob : "", m->nblob);
+    c->s1 = yb_strdup(m->s3);
+    c->s2 = yb_strndup(m->blob ? m->blob : "", m->nblob);
     c->i1 = (int)(uint32_t)m->i1;
     yc_core_send(c);
     E.backups_resent++;

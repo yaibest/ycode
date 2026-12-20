@@ -133,11 +133,11 @@ typedef struct entry {
     bool done;              /* a streamed kind: its last computation finished (ver is whole) */
     bool failed;            /* the last computation failed (RES_ERROR sent): the next good one answers every subscriber */
     int fails;              /* passing failures in a row (A5): the next try waits 2^(fails-1) s, at most RETRY_MAX_S */
-    double last_used, last_run, due;   /* due: a computation put off for min_ms (yc_now), 0 none */
+    double last_used, last_run, due;   /* due: a computation put off for min_ms (yb_now), 0 none */
     double asked_at;        /* V3: when a subscriber began to wait for an answer (owed), 0 none waits */
     char *kept;             /* V6: the last result published (version ver), kept_n bytes; NULL none */
     size_t kept_n;
-    double linger_until;    /* V6: let go of, still watched until then (yc_now); 0 not lingering */
+    double linger_until;    /* V6: let go of, still watched until then (yb_now); 0 not lingering */
     unsigned long computes; /* its computations started (RK_STATS with a key: the tests count one key's, not every key's) */
     struct entry *next;
 } entry;
@@ -146,19 +146,19 @@ static entry *entries;
 static int nentries;
 static size_t kept_bytes;            /* V6: every entry's kept_n together, at most YC_RES_KEEP_BYTES */
 static unsigned long computed, kept_answers, kept_dropped;   /* V6: computations started; answers from a kept result; kept ones let go for room */
-static yc_hist first_answer;   /* V3: a subscription (new, or fresh) to its answer: data, the same, or an error */
+static yb_hist first_answer;   /* V3: a subscription (new, or fresh) to its answer: data, the same, or an error */
 #define TRACE_FIRST 0.2
-static int trace = -1, trace_left = YC_TRACE_LINES;
+static int trace = -1, trace_left = YB_TRACE_LINES;
 
 /* the subscribers waiting were answered: how long it took, and said when slow (YCODE_TRACE_RES) */
 static void answered(entry *e, const char *how) {
     if (!e->asked_at) return;
-    double took = yc_now() - e->asked_at;
+    double took = yb_now() - e->asked_at;
     e->asked_at = 0;
-    yc_hist_add(&first_answer, took);
-    if (trace < 0) trace = yc_trace_on();
+    yb_hist_add(&first_answer, took);
+    if (trace < 0) trace = yb_trace_on();
     if (trace && took >= TRACE_FIRST)
-        yc_trace_line(&trace_left, "res kind %d id %lld n %d %s: %s after %.0f ms", e->key.kind, (long long)e->key.id, e->key.n, e->key.path ? e->key.path : "", how, took * 1000);
+        yb_trace_line(&trace_left, "res kind %d id %lld n %d %s: %s after %.0f ms", e->key.kind, (long long)e->key.id, e->key.n, e->key.path ? e->key.path : "", how, took * 1000);
 }
 static unsigned long retries;   /* computations tried again after a passing failure (yc_res_retries) */
 static uint64_t epoch;
@@ -268,7 +268,7 @@ static entry *find_or_add(yc_rkey key) {
     e = calloc(1, sizeof *e);
     if (!e) abort();
     e->key = key;
-    e->key.path = yc_strdup(key.path);
+    e->key.path = yb_strdup(key.path);
     e->prio = YC_PRIO_BACKGROUND;
     const provider *p = provider_of(key.kind);
     bool by_thread = id_kind(p, key) == ID_THREAD_FOLDER;
@@ -307,7 +307,7 @@ static void retry_later(entry *e) {
     e->fails++;
     retries++;
     int s = e->fails > 5 ? RETRY_MAX_S : 1 << (e->fails - 1);
-    e->due = yc_now() + (s < RETRY_MAX_S ? s : RETRY_MAX_S);
+    e->due = yb_now() + (s < RETRY_MAX_S ? s : RETRY_MAX_S);
     arm_tick();
 }
 
@@ -323,7 +323,7 @@ static void publish(entry *e, char *blob, size_t n, char *err, uint64_t hash, ch
     if (err || !blob) {
         free(blob);
         free(copy);
-        if (!err) err = yc_strdup(YC_T("core-res-failed"));
+        if (!err) err = yb_strdup(YC_T("core-res-failed"));
         bool passing = err[0] == YC_ERR_TRANSIENT[0];   /* a timeout, a stop, a lock: tried again (A5) */
         if (passing) memmove(err, err + 1, strlen(err));
         e->owed = 0;
@@ -358,7 +358,7 @@ struct yc_res_stream {
     yc_rkey key;            /* the job's */
     uint64_t ver;           /* the version sent last (the first batch's to be, before it) */
     bool sent, finished;
-    yc_cancel *cancel;      /* the task's (sched.c), while it runs */
+    yb_cancel *cancel;      /* the task's (sched.c), while it runs */
     uint32_t to;            /* the subscribers when it started: the batches go to them */
 };
 
@@ -383,7 +383,7 @@ static void job_free(job *j) {
     free(j);
 }
 
-bool yc_res_stream_stopped(const yc_res_stream *s) { return yc_cancel_is_set(s->cancel); }
+bool yc_res_stream_stopped(const yc_res_stream *s) { return yb_cancel_is_set(s->cancel); }
 
 bool yc_res_stream_put(yc_res_stream *s, char *blob, size_t n, bool last) {
     if (yc_res_stream_stopped(s)) { free(blob); return false; }
@@ -403,9 +403,9 @@ static void job_work(void *u) {
     job *j = u;
     if (j->p->stream) {
         j->s.key = j->key;
-        j->s.cancel = yc_run_limits_now().cancel;
+        j->s.cancel = yb_run_limits_now().cancel;
         j->p->stream(j->root, j->key, &j->s);
-        if (!j->s.finished) yc_res_stream_put(&j->s, yc_strdup("\tdone\n"), 6, true);   /* it ended without saying so */
+        if (!j->s.finished) yc_res_stream_put(&j->s, yb_strdup("\tdone\n"), 6, true);   /* it ended without saying so */
         j->s.cancel = NULL;   /* the task's, gone after it */
         return;
     }
@@ -436,7 +436,7 @@ static void job_done(void *u, bool ran) {
 }
 
 static char *task_key(yc_rkey k) {
-    return yc_printf("res:%d:%lld:%d:%s", k.kind, (long long)k.id, k.n, k.path ? k.path : "");
+    return yb_printf("res:%d:%lld:%d:%s", k.kind, (long long)k.id, k.n, k.path ? k.path : "");
 }
 
 /* what a thread's kind needs besides its folder: the refs of a turn's checkpoints, or the current turn's first */
@@ -449,7 +449,7 @@ static char *extra_of(const entry *e) {
         return (t->status == TH_RUNNING || t->status == TH_STARTING) && t->turn > 0 ? yc_checkpoint_ref(t, t->turn - 1) : NULL;
     if (e->key.n > 0) {
         char *a = yc_checkpoint_ref(t, e->key.n - 1), *b = yc_checkpoint_ref(t, e->key.n);
-        char *both = yc_printf("%s\t%s", a, b);
+        char *both = yb_printf("%s\t%s", a, b);
         free(a); free(b);
         return both;
     }
@@ -472,14 +472,14 @@ static void arm_tick(void) {
     double soonest = 0;
     for (entry *e = entries; e; e = e->next) if (e->due > 0 && (!soonest || e->due < soonest)) soonest = e->due;
     if (!soonest) return;
-    double wait = soonest - yc_now();
+    double wait = soonest - yb_now();
     timers_init();
     uv_timer_start(&tick, tick_fired, wait > 0 ? (uint64_t)(wait * 1000) + 1 : 1, 0);
 }
 
 static void tick_fired(uv_timer_t *t) {
     (void)t;
-    double now = yc_now();
+    double now = yb_now();
     for (entry *e = entries; e; e = e->next)
         if (e->due > 0 && e->due <= now) { e->due = 0; if (e->clients) compute(e); }
     arm_tick();
@@ -487,11 +487,11 @@ static void tick_fired(uv_timer_t *t) {
 
 static void compute(entry *e) {
     const provider *p = provider_of(e->key.kind);
-    if (!p) { send_res(e->clients, e->key, RES_ERROR, 0, yc_strdup(YC_T("core-no-resource")), strlen(YC_T("core-no-resource")));
+    if (!p) { send_res(e->clients, e->key, RES_ERROR, 0, yb_strdup(YC_T("core-no-resource")), strlen(YC_T("core-no-resource")));
  return; }
-    if (p->needs_env && !yc_env_ready()) { e->dirty = true; return; }   /* yc_res_env_ready computes it */
+    if (p->needs_env && !yb_env_ready()) { e->dirty = true; return; }   /* yc_res_env_ready computes it */
     if (e->busy) { e->again = true; return; }
-    double now = yc_now();
+    double now = yb_now();
     if (e->quiet && p->min_ms && now - e->last_run < p->min_ms / 1000.0) {   /* a watch's event soon after the last time: later */
         if (!e->due) { e->due = e->last_run + p->min_ms / 1000.0; arm_tick(); }
         return;
@@ -510,10 +510,10 @@ static void compute(entry *e) {
     job *j = calloc(1, sizeof *j);
     if (!j) abort();
     j->key = e->key;
-    j->key.path = yc_strdup(e->key.path);
+    j->key.path = yb_strdup(e->key.path);
     j->p = p;
-    j->root = yc_strdup(folder);
-    j->extra = e->key.kind == RK_PROBLEMS ? yc_printf("%d%d", yc_setting_bool("editor.problemTools", true), yc_setting_bool("editor.problemHints", false))   /* (the settings are the loop's) */
+    j->root = yb_strdup(folder);
+    j->extra = e->key.kind == RK_PROBLEMS ? yb_printf("%d%d", yc_setting_bool("editor.problemTools", true), yc_setting_bool("editor.problemHints", false))   /* (the settings are the loop's) */
              : e->key.kind == RK_WTSUMMARY ? yc_wt_summary_extra(e->key.id) : e->key.kind == RK_REPOS ? yc_wt_paths_extra()   /* (the threads are the loop's) */
              : id_kind(p, e->key) == ID_THREAD_FOLDER ? extra_of(e) : e->key.kind == RK_AGENTS ? yc_agents_snapshot() : e->key.kind == RK_IMPORTS ? yc_import_known_sessions()
              : e->key.kind == RK_BACKUP ? yc_backup_old_ids(folder)
@@ -535,7 +535,7 @@ static void compute(entry *e) {
     char *serial = e->key.kind == RK_BACKUP ? yc_backup_serial(folder, e->key.path) : NULL;   /* after a save of it asked before */
     /* V4: computed again for a change nearby (quiet), with its old copy on screen: not as urgent as a view with nothing */
     int prio = e->quiet && e->prio == YC_PRIO_VISIBLE ? YC_PRIO_PREFETCH : e->prio;
-    yc_sched(&(yc_task_opts){ .lane = p->lane, .prio = prio, .key = key, .serial = serial }, job_work, job_done, j);
+    yb_sched(&(yb_task_opts){ .lane = p->lane, .prio = prio, .key = key, .serial = serial }, job_work, job_done, j);
     free(serial);
     free(key);
 }
@@ -545,10 +545,10 @@ static void compute(entry *e) {
 /* the folder a key's watch is on: its own (a folder's listing), the one it is in (a file), or the root */
 static char *watch_dir(const entry *e, const provider *p) {
     const char *path = e->key.path ? e->key.path : "";
-    if (p->watch == WATCH_ROOT) return yc_strdup("");
-    if (p->watch == WATCH_DIR) return yc_strdup(path);
+    if (p->watch == WATCH_ROOT) return yb_strdup("");
+    if (p->watch == WATCH_DIR) return yb_strdup(path);
     const char *slash = strrchr(path, '/');
-    return slash ? yc_strndup(path, (size_t)(slash - path)) : yc_strdup("");
+    return slash ? yb_strndup(path, (size_t)(slash - path)) : yb_strdup("");
 }
 
 static void slow_fired(uv_timer_t *t);
@@ -588,13 +588,13 @@ void yc_res_sub(int client, yc_rkey key, int prio, uint64_t have, bool fresh) {
     bool was = (e->clients & bit) != 0;
     e->clients |= bit;
     e->prio = prio;
-    e->last_used = yc_now();
-    if (e->busy) { char *k = task_key(key); yc_sched_raise(k, prio); free(k); }   /* its computation waiting: at the new priority */
+    e->last_used = yb_now();
+    if (e->busy) { char *k = task_key(key); yb_sched_raise(k, prio); free(k); }   /* its computation waiting: at the new priority */
     if (was && !fresh) return;   /* a new priority only */
     if (!e->ver && key.kind != RK_ITEMS) e->ver = have;   /* new here (or forgotten): versions go on above the client's copy */
     if (client <= YC_CLIENTS) e->has[client - 1] = have;
     e->owed |= bit;
-    if (!e->asked_at) e->asked_at = yc_now();
+    if (!e->asked_at) e->asked_at = yb_now();
     const provider *p = provider_of(key.kind);
     if (p->stream && !fresh && e->done && have && have == e->ver && !e->busy) { e->owed &= ~bit; answered(e, "same"); send_res(bit, key, RES_SAME, have, NULL, 0); return; }
     e->quiet = false;   /* the subscriber waits for an answer */
@@ -631,7 +631,7 @@ static bool linger_on;
 
 static void linger_fired(uv_timer_t *t) {
     (void)t;
-    double now = yc_now();
+    double now = yb_now();
     bool more = false;
     for (entry *e = entries; e; e = e->next) {
         if (!e->linger_until) continue;
@@ -645,7 +645,7 @@ static void linger_fired(uv_timer_t *t) {
 }
 
 static void linger(entry *e) {
-    e->linger_until = yc_now() + YC_RES_LINGER;
+    e->linger_until = yb_now() + YC_RES_LINGER;
     if (!linger_on) { uv_timer_init(&CORE.loop, &linger_timer); uv_unref((uv_handle_t *)&linger_timer); linger_on = true; }
     if (!uv_is_active((uv_handle_t *)&linger_timer)) uv_timer_start(&linger_timer, linger_fired, 5000, 5000);
 }
@@ -656,7 +656,7 @@ void yc_res_unsub(int client, yc_rkey key) {
     e->clients &= ~(1u << (client - 1));
     e->owed &= ~(1u << (client - 1));
     e->has[client - 1] = 0;
-    e->last_used = yc_now();
+    e->last_used = yb_now();
     if (key.kind == RK_ITEMS) yc_items_unsub(key.id, client);
     /* V6: nobody subscribes: watched a while yet (a change marks it dirty), its kept result standing till then; past it
      * unwatched and dirty, computed again when used again. A key that keeps nothing is let go of at once, as before */
@@ -668,7 +668,7 @@ void yc_res_unsub(int client, yc_rkey key) {
     }
     if (!e->clients && e->busy) {   /* nobody wants it: a computation still waiting goes */
         char *k = task_key(key);
-        yc_sched_cancel_key(k);
+        yb_sched_cancel_key(k);
         free(k);
     }
 }
@@ -724,7 +724,7 @@ void yc_res_invalidate_kind(int kind) {   /* every key of a kind (whatever its r
 }
 
 int yc_res_watched(int kind, void (*fn)(const char *path, void *u), void *u) {
-    double now = yc_now();
+    double now = yb_now();
     int n = 0;
     for (entry *e = entries; e; e = e->next)
         if (e->key.kind == kind && (e->clients || e->linger_until > now)) { fn(e->key.path ? e->key.path : "", u); n++; }
@@ -777,62 +777,62 @@ void yc_res_paths_changed(int64_t root, const char *const *paths, int n, bool al
 /* RK_STATS (V3): the lanes' and the subscriptions' measures as they are now */
 char *yc_res_stats_now(yc_rkey key, size_t *n, char **err) {
     (void)key; (void)err;
-    yc_sched_stats st;
-    yc_sched_get_stats(&st);
-    yc_buf b = { 0 };
+    yb_sched_stats st;
+    yb_sched_get_stats(&st);
+    yb_buf b = { 0 };
     char line[256];
     for (int l = 0; l < YC_LANES; l++) {
-        yc_snprintf(line, sizeof line, "lane\t%s\t%d\t%d\t%u\t%.0f\t%.0f\t%.0f\t%.0f\t%.0f\t%.0f\n", yc_sched_lane_name(l), st.running[l], st.queued[l], st.wait[l].count,
-                 yc_hist_ms(&st.wait[l], 0.5), yc_hist_ms(&st.wait[l], 0.95), st.wait[l].max * 1000, yc_hist_ms(&st.run[l], 0.5), yc_hist_ms(&st.run[l], 0.95), st.run[l].max * 1000);
-        yc_buf_puts(&b, line);
+        yb_snprintf(line, sizeof line, "lane\t%s\t%d\t%d\t%u\t%.0f\t%.0f\t%.0f\t%.0f\t%.0f\t%.0f\n", yb_sched_lane_name(l), st.running[l], st.queued[l], st.wait[l].count,
+                 yb_hist_ms(&st.wait[l], 0.5), yb_hist_ms(&st.wait[l], 0.95), st.wait[l].max * 1000, yb_hist_ms(&st.run[l], 0.5), yb_hist_ms(&st.run[l], 0.95), st.run[l].max * 1000);
+        yb_buf_puts(&b, line);
     }
-    yc_snprintf(line, sizeof line, "first\t%u\t%.0f\t%.0f\t%.0f\nkeys\t%d\nkept\t%zu\t%lu\t%lu\t%lu\n", first_answer.count, yc_hist_ms(&first_answer, 0.5),
-             yc_hist_ms(&first_answer, 0.95), first_answer.max * 1000, nentries, kept_bytes, kept_answers, kept_dropped, computed);
-    yc_buf_puts(&b, line);
+    yb_snprintf(line, sizeof line, "first\t%u\t%.0f\t%.0f\t%.0f\nkeys\t%d\nkept\t%zu\t%lu\t%lu\t%lu\n", first_answer.count, yb_hist_ms(&first_answer, 0.5),
+             yb_hist_ms(&first_answer, 0.95), first_answer.max * 1000, nentries, kept_bytes, kept_answers, kept_dropped, computed);
+    yb_buf_puts(&b, line);
     unsigned thr, asks, answered, capw;   /* J57, J58: the chain's counts */
     yc_chain_stats(&thr, &asks, &answered, &capw);
-    yc_snprintf(line, sizeof line, "chain\t%u\t%u\t%u\t%u\t%d\n", thr, asks, answered, capw, yc_agents_working());
-    yc_buf_puts(&b, line);
+    yb_snprintf(line, sizeof line, "chain\t%u\t%u\t%u\t%u\t%d\n", thr, asks, answered, capw, yc_agents_working());
+    yb_buf_puts(&b, line);
     yc_syntaxes_stats(&b);   /* Y5 */
     yc_usage_stats us;   /* batch 13: the usage statistics' index */
     yc_usage_get_stats(&us);
-    yc_snprintf(line, sizeof line, "usage\t%d\t%lu\t%lu\t%lu\t%lu\t%lu\t%lu\t%lu\t%lu\t%lu\t%lu\t%.0f\n", us.state, us.files, us.rounds, us.batches,
+    yb_snprintf(line, sizeof line, "usage\t%d\t%lu\t%lu\t%lu\t%lu\t%lu\t%lu\t%lu\t%lu\t%lu\t%lu\t%.0f\n", us.state, us.files, us.rounds, us.batches,
                 us.records, us.duplicates, us.replays, us.skipped_lines, us.rewritten, us.refused, us.failures, us.last_round * 1000);
-    yc_buf_puts(&b, line);
+    yb_buf_puts(&b, line);
     unsigned long qa, qf;
     int qp;
     yc_quota_get_stats(&qa, &qf, &qp);
-    yc_snprintf(line, sizeof line, "quota\t%lu\t%lu\t%d\n", qa, qf, qp);
-    yc_buf_puts(&b, line);
+    yb_snprintf(line, sizeof line, "quota\t%lu\t%lu\t%d\n", qa, qf, qp);
+    yb_buf_puts(&b, line);
     yc_textjob_stats ts;   /* the text jobs (translations, commit messages): their lanes, CLI and direct */
     yc_textjob_get_stats(&ts);
-    yc_snprintf(line, sizeof line, "textjob\t%lu\t%lu\t%lu\t%lu\t%lu\t%d\t%d\t%d\t%d\n", ts.started, ts.done, ts.failed, ts.cancelled,
+    yb_snprintf(line, sizeof line, "textjob\t%lu\t%lu\t%lu\t%lu\t%lu\t%d\t%d\t%d\t%d\n", ts.started, ts.done, ts.failed, ts.cancelled,
                 ts.refused, ts.running, ts.running_http, ts.waiting, ts.waiting_peak);
-    yc_buf_puts(&b, line);
+    yb_buf_puts(&b, line);
     yc_seltr_stats ss;   /* translation-select.md SL3: the selections' cache */
     yc_seltr_get_stats(&ss);
-    yc_snprintf(line, sizeof line, "seltr\t%lu\t%lu\t%lu\t%lu\t%lu\t%lu\t%lu\t%d\t%zu\n", ss.started, ss.done, ss.failed, ss.cancelled,
+    yb_snprintf(line, sizeof line, "seltr\t%lu\t%lu\t%lu\t%lu\t%lu\t%lu\t%lu\t%d\t%zu\n", ss.started, ss.done, ss.failed, ss.cancelled,
                 ss.reused, ss.refused, ss.evicted, ss.entries, ss.bytes);
-    yc_buf_puts(&b, line);
+    yb_buf_puts(&b, line);
     yc_net_stats ns;   /* docs/design/os/network.md: the network host */
     yc_net_get_stats(&ns);
-    yc_snprintf(line, sizeof line, "net\t%lu\t%d\t%d\t%d\t%lu\t%lu\t%llu\t%lu\t%lu\t%lu\n", ns.started, ns.running, ns.waiting, ns.waiting_peak,
-                ns.redirects, ns.pauses, ns.bytes_in, ns.ends[YC_NET_OK], ns.ends[YC_NET_TIMEOUT], ns.ends[YC_NET_CANCELLED]);
-    yc_buf_puts(&b, line);
+    yb_snprintf(line, sizeof line, "net\t%lu\t%d\t%d\t%d\t%lu\t%lu\t%llu\t%lu\t%lu\t%lu\n", ns.started, ns.running, ns.waiting, ns.waiting_peak,
+                ns.redirects, ns.pauses, ns.bytes_in, ns.ends[YB_NET_OK], ns.ends[YB_NET_TIMEOUT], ns.ends[YB_NET_CANCELLED]);
+    yb_buf_puts(&b, line);
     yc_ws_stats ws;
     yc_ws_get_stats(&ws);
-    yc_snprintf(line, sizeof line, "ws\t%lu\t%d\t%lu\t%lu\t%lu\t%lu\t%llu\t%llu\t%lu\n", ws.opened, ws.open, ws.ended_ok, ws.ended_bad, ws.msgs_in,
+    yb_snprintf(line, sizeof line, "ws\t%lu\t%d\t%lu\t%lu\t%lu\t%lu\t%llu\t%llu\t%lu\n", ws.opened, ws.open, ws.ended_ok, ws.ended_bad, ws.msgs_in,
                 ws.msgs_out, ws.bytes_in, ws.bytes_out, ws.sends_refused);
-    yc_buf_puts(&b, line);
+    yb_buf_puts(&b, line);
     int kk, kn;
     long long kid;
     int at = 0;
     if (key.path && sscanf(key.path, "%d\t%lld\t%d\t%n", &kk, &kid, &kn, &at) == 3 && at > 0) {   /* one key's own count: "kind \t id \t n \t path" */
         const char *kp = key.path + at;
         const entry *ke = find((yc_rkey){ kk, (int64_t)kid, kn, *kp ? kp : NULL });
-        yc_snprintf(line, sizeof line, "key\t%lu\n", ke ? ke->computes : 0);
-        yc_buf_puts(&b, line);
+        yb_snprintf(line, sizeof line, "key\t%lu\n", ke ? ke->computes : 0);
+        yb_buf_puts(&b, line);
     }
     *n = b.len;
-    return yc_buf_take(&b);
+    return yb_buf_take(&b);
 }

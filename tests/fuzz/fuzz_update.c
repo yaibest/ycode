@@ -33,11 +33,11 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     yc_upd_pubkey(in, size, id, pk);
     char hex[65];
     if (yc_upd_sums_find(in, size, "ycoded-linux-x64", hex) && (strlen(hex) != 64 || strspn(hex, "0123456789abcdef") != 64)) abort();
-    yc_version a, b;
-    bool pa = yc_version_parse(in, half, &a), pb = yc_version_parse(in + half, size - half, &b);
+    yb_version a, b;
+    bool pa = yb_version_parse(in, half, &a), pb = yb_version_parse(in + half, size - half, &b);
     if (pa && pb) {
-        int x = yc_version_cmp(&a, &b), y = yc_version_cmp(&b, &a);
-        if ((x > 0) != (y < 0) || (x == 0) != (y == 0) || yc_version_cmp(&a, &a)) abort();
+        int x = yb_version_cmp(&a, &b), y = yb_version_cmp(&b, &a);
+        if ((x > 0) != (y < 0) || (x == 0) != (y == 0) || yb_version_cmp(&a, &a)) abort();
     }
     free(in);
     return 0;

@@ -23,7 +23,7 @@ bool yc_route_direct(const char *route, char *host, size_t cap, int *port, uint8
         key[i] = (uint8_t)(hi * 16 + lo);
     }
     *port = pt;
-    yc_snprintf(host, cap, "%.*s", (int)(p - s), s);
+    yb_snprintf(host, cap, "%.*s", (int)(p - s), s);
     memcpy(psk, key, 32);
     memset(key, 0, sizeof key);
     return true;

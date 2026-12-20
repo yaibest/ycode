@@ -7,7 +7,7 @@
  *   any code       a string starting ./ or ../ -> a path (PLAIN); in a string or a comment -> a word (only words)
  *   anywhere else  the word before the caret (starting with a digit: nothing) */
 #include "syntax/suggest.h"
-#include "base/util.h"   /* yc_snprintf */
+#include "base/util.h"   /* yb_snprintf */
 #include <stdio.h>
 #include <string.h>
 
@@ -15,19 +15,19 @@
 
 static bool wordc(unsigned char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || c == '$' || c >= 0x80; }
 static bool space(char c) { return c == ' ' || c == '\t'; }
-static bool lang_is(const yc_language *l, const char *id) { return l && l->id && !strcmp(l->id, id); }
-static bool c_like(const yc_language *l) { return lang_is(l, "c") || lang_is(l, "cpp") || lang_is(l, "objc"); }
-static bool js_like(const yc_language *l) { return lang_is(l, "javascript") || lang_is(l, "typescript"); }
+static bool lang_is(const yb_language *l, const char *id) { return l && l->id && !strcmp(l->id, id); }
+static bool c_like(const yb_language *l) { return lang_is(l, "c") || lang_is(l, "cpp") || lang_is(l, "objc"); }
+static bool js_like(const yb_language *l) { return lang_is(l, "javascript") || lang_is(l, "typescript"); }
 static bool rel_start(const char *s, size_t n) { return (n >= 2 && s[0] == '.' && s[1] == '/') || (n >= 3 && s[0] == '.' && s[1] == '.' && s[2] == '/'); }
 static bool has_at(const char *s, size_t n, size_t i, const char *w) { size_t k = strlen(w); return i + k <= n && !memcmp(s + i, w, k); }
 
 /* the word before the caret: its start; false when none can be offered (it starts with a digit) */
-static bool word_at(const char *line, size_t caret, yc_suggest_ctx *out) {
+static bool word_at(const char *line, size_t caret, yb_suggest_ctx *out) {
     size_t b = caret;
-    while (b > 0 && caret - b < YC_SUG_PREFIX_MAX - 1 && wordc((unsigned char)line[b - 1])) b--;
+    while (b > 0 && caret - b < YB_SUG_PREFIX_MAX - 1 && wordc((unsigned char)line[b - 1])) b--;
     if (b > 0 && wordc((unsigned char)line[b - 1])) return false;   /* longer than a prefix may be */
     if (b < caret && line[b] >= '0' && line[b] <= '9') return false;
-    out->kind = YC_SUG_WORD;
+    out->kind = YB_SUG_WORD;
     out->start = (uint32_t)b;
     memcpy(out->prefix, line + b, caret - b);
     out->prefix[caret - b] = 0;
@@ -35,13 +35,13 @@ static bool word_at(const char *line, size_t caret, yc_suggest_ctx *out) {
 }
 
 /* s[0, n) a path being typed from line byte `at`: dir and prefix split at its last / */
-static bool path_at(const char *s, size_t n, size_t at, int style, yc_suggest_ctx *out) {
-    if (n >= YC_SUG_PATH_MAX) return false;
+static bool path_at(const char *s, size_t n, size_t at, int style, yb_suggest_ctx *out) {
+    if (n >= YB_SUG_PATH_MAX) return false;
     for (size_t i = 0; i < n; i++) if ((unsigned char)s[i] < 0x20 || s[i] == '\\') return false;
     size_t slash = n;
     while (slash > 0 && s[slash - 1] != '/') slash--;
-    if (n - slash >= YC_SUG_PREFIX_MAX) return false;
-    out->kind = YC_SUG_PATH;
+    if (n - slash >= YB_SUG_PREFIX_MAX) return false;
+    out->kind = YB_SUG_PATH;
     out->style = style;
     out->bare = !rel_start(s, n) && !(n && s[0] == '/');
     out->rooted = n && s[0] == '/';
@@ -53,7 +53,7 @@ static bool path_at(const char *s, size_t n, size_t at, int style, yc_suggest_ct
     return true;
 }
 
-static bool md_context(const char *line, size_t caret, yc_suggest_ctx *out) {
+static bool md_context(const char *line, size_t caret, yb_suggest_ctx *out) {
     int ticks = 0;
     for (size_t i = 0; i < caret; i++) ticks += line[i] == '`';
     if (ticks % 2) { out->in_string = true; return word_at(line, caret, out); }   /* in `code` */
@@ -88,8 +88,8 @@ static bool md_context(const char *line, size_t caret, yc_suggest_ctx *out) {
     const char *hash = memchr(s, '#', n);
     if (hash) {
         size_t f = (size_t)(hash - s), an = n - f - 1;
-        if (f >= YC_SUG_PATH_MAX || an >= YC_SUG_PREFIX_MAX) return false;
-        out->kind = YC_SUG_ANCHOR;
+        if (f >= YB_SUG_PATH_MAX || an >= YB_SUG_PREFIX_MAX) return false;
+        out->kind = YB_SUG_ANCHOR;
         memcpy(out->dir, s, f);
         out->dir[f] = 0;
         memcpy(out->prefix, hash + 1, an);
@@ -97,7 +97,7 @@ static bool md_context(const char *line, size_t caret, yc_suggest_ctx *out) {
         out->start = (uint32_t)(t + f + 1);
         return true;
     }
-    return path_at(s, n, t, YC_PATH_LINK, out);
+    return path_at(s, n, t, YB_PATH_LINK, out);
 }
 
 /* the text before a string's quote, right-trimmed, ends with the word w (whole) */
@@ -136,7 +136,7 @@ static bool c_directive(const char *line, size_t n, size_t *after) {   /* ^\s*#\
     return true;
 }
 
-static bool py_from(const char *line, size_t caret, yc_suggest_ctx *out) {   /* ^\s*from\s+(\.+)([\w.]*)$ */
+static bool py_from(const char *line, size_t caret, yb_suggest_ctx *out) {   /* ^\s*from\s+(\.+)([\w.]*)$ */
     size_t i = 0;
     while (i < caret && space(line[i])) i++;
     if (!has_at(line, caret, i, "from")) return false;
@@ -150,15 +150,15 @@ static bool py_from(const char *line, size_t caret, yc_suggest_ctx *out) {   /* 
     for (size_t k = m; k < caret; k++) if (!wordc((unsigned char)line[k]) && line[k] != '.') return false;
     size_t last = caret;
     while (last > m && line[last - 1] != '.') last--;
-    if (caret - last >= YC_SUG_PREFIX_MAX) return false;
-    char dir[YC_SUG_PATH_MAX];
+    if (caret - last >= YB_SUG_PREFIX_MAX) return false;
+    char dir[YB_SUG_PATH_MAX];
     size_t dn = 0;
     for (size_t d = 1; d < dots && dn + 3 < sizeof dir; d++) { memcpy(dir + dn, "../", 3); dn += 3; }
     for (size_t k = m; k < last && dn + 1 < sizeof dir; k++) dir[dn++] = line[k] == '.' ? '/' : line[k];
     if (dn + 1 >= sizeof dir) return false;
     dir[dn] = 0;
-    out->kind = YC_SUG_PATH;
-    out->style = YC_PATH_PYMOD;
+    out->kind = YB_SUG_PATH;
+    out->style = YB_PATH_PYMOD;
     memcpy(out->dir, dir, dn + 1);
     memcpy(out->prefix, line + last, caret - last);
     out->prefix[caret - last] = 0;
@@ -166,7 +166,7 @@ static bool py_from(const char *line, size_t caret, yc_suggest_ctx *out) {   /* 
     return true;
 }
 
-bool yc_suggest_context(const char *line, size_t n, size_t caret, const yc_language *lang, yc_suggest_ctx *out) {
+bool yb_suggest_context(const char *line, size_t n, size_t caret, const yb_language *lang, yb_suggest_ctx *out) {
     memset(out, 0, sizeof *out);
     if (caret > n) caret = n;
     if (caret > LINE_MAX_SCAN) return false;
@@ -187,8 +187,8 @@ bool yc_suggest_context(const char *line, size_t n, size_t caret, const yc_langu
         bool lc = false;
         for (const char *const *p = lang->line_comments; p && *p && !lc; p++) lc = has_at(line, caret, i, *p);
         if (lc) { comment = true; break; }
-        const yc_comment_pair *bc = NULL;
-        for (const yc_comment_pair *p = lang->block_comments; p && p->open && !bc; p++) if (has_at(line, caret, i, p->open)) bc = p;
+        const yb_comment_pair *bc = NULL;
+        for (const yb_comment_pair *p = lang->block_comments; p && p->open && !bc; p++) if (has_at(line, caret, i, p->open)) bc = p;
         if (bc) {
             size_t k = i + strlen(bc->open);
             while (k < caret && !has_at(line, caret, k, bc->close)) k++;
@@ -202,15 +202,15 @@ bool yc_suggest_context(const char *line, size_t n, size_t caret, const yc_langu
     if (c_like(lang)) {
         size_t after;
         if (c_directive(line, caret, &after)) {
-            if (q == '"' && qs == after) return path_at(line + qs + 1, caret - qs - 1, qs + 1, YC_PATH_INCLUDE, out);
+            if (q == '"' && qs == after) return path_at(line + qs + 1, caret - qs - 1, qs + 1, YB_PATH_INCLUDE, out);
             if (after < caret && line[after] == '<') return false;   /* a system header */
         }
     }
     if (!q) return word_at(line, caret, out);
     const char *s = line + qs + 1;
     size_t sn = caret - qs - 1;
-    if (js_like(lang) && q != '`' && js_import(line, qs)) return rel_start(s, sn) && path_at(s, sn, qs + 1, YC_PATH_MODULE, out);
-    if (rel_start(s, sn)) return path_at(s, sn, qs + 1, YC_PATH_PLAIN, out);
+    if (js_like(lang) && q != '`' && js_import(line, qs)) return rel_start(s, sn) && path_at(s, sn, qs + 1, YB_PATH_MODULE, out);
+    if (rel_start(s, sn)) return path_at(s, sn, qs + 1, YB_PATH_PLAIN, out);
     out->in_string = true;
     return word_at(line, caret, out);
 }
@@ -227,19 +227,19 @@ static size_t quoted_at(const char *s, size_t n, size_t i, char *out, size_t cap
     return k;
 }
 
-void yc_suggest_habits_of(const char *text, size_t n, const yc_language *lang, yc_suggest_habits *h) {
+void yb_suggest_habits_of(const char *text, size_t n, const yb_language *lang, yb_suggest_habits *h) {
     memset(h, 0, sizeof *h);
     bool c = c_like(lang), js = js_like(lang);
     if (!c && !js) return;
     size_t at = 0;
-    for (int line = 0; line < YC_SUG_HABIT_LINES && at < n; line++) {
+    for (int line = 0; line < YB_SUG_HABIT_LINES && at < n; line++) {
         const char *nl = memchr(text + at, '\n', n - at);
         size_t e = nl ? (size_t)(nl - text) : n, len = e - at;
         const char *s = text + at;
         char str[256];
         if (c) {
             size_t after;
-            if (h->nincludes < YC_SUG_HABIT_INCLUDES && c_directive(s, len, &after) && quoted_at(s, len, after, str, sizeof str) &&
+            if (h->nincludes < YB_SUG_HABIT_INCLUDES && c_directive(s, len, &after) && quoted_at(s, len, after, str, sizeof str) &&
                 str[0] != '.' && !strstr(str, "..") && strlen(str) < sizeof h->includes[0])
                 strcpy(h->includes[h->nincludes++], str);
         } else {
@@ -269,7 +269,7 @@ static size_t wide_punct(const unsigned char *s) {
     return 0;
 }
 
-size_t yc_md_slug(const char *heading, char *out, size_t cap) {
+size_t yb_md_slug(const char *heading, char *out, size_t cap) {
     size_t k = 0;
     if (!cap) return 0;
     for (const unsigned char *p = (const unsigned char *)heading; *p && k + 1 < cap;) {
@@ -300,7 +300,7 @@ static bool url_char(char c) { return (unsigned char)c > 0x20 && !strchr("\"'<>`
 
 /* an URL around col: http:// or https:// to the first space or quote; a ) only when it closes one of its own (, and
  * . , ; : ! ? at its end left out */
-static bool url_at(const char *line, size_t n, size_t col, yc_link *out) {
+static bool url_at(const char *line, size_t n, size_t col, yb_link *out) {
     for (size_t i = 0; i + 7 < n; i++) {
         size_t k = has_at(line, n, i, "https://") ? 8 : has_at(line, n, i, "http://") ? 7 : 0;
         if (!k || (i && wordc((unsigned char)line[i - 1]))) continue;
@@ -312,8 +312,8 @@ static bool url_at(const char *line, size_t n, size_t col, yc_link *out) {
             e++;
         }
         while (e > i + k && strchr(".,;:!?", line[e - 1])) e--;
-        if (col >= i && col < e && e - i < YC_SUG_PATH_MAX) {
-            out->kind = YC_LINK_URL;
+        if (col >= i && col < e && e - i < YB_SUG_PATH_MAX) {
+            out->kind = YB_LINK_URL;
             out->start = (uint32_t)i;
             out->len = (uint32_t)(e - i);
             memcpy(out->target, line + i, e - i);
@@ -326,7 +326,7 @@ static bool url_at(const char *line, size_t n, size_t col, yc_link *out) {
 }
 
 /* a Markdown link's target (s, n): <...> or up to a title; an URL or a path */
-static bool put_target(const char *s, size_t n, yc_link *out) {
+static bool put_target(const char *s, size_t n, yb_link *out) {
     while (n && space(*s)) { s++; n--; }
     while (n && space(s[n - 1])) n--;
     if (n >= 2 && s[0] == '<' && s[n - 1] == '>') { s++; n -= 2; }   /* [x](<a b.md>) */
@@ -335,18 +335,18 @@ static bool put_target(const char *s, size_t n, yc_link *out) {
         while (sp < n && !space(s[sp])) sp++;
         n = sp;
     }
-    if (!n || n >= YC_SUG_PATH_MAX) return false;
+    if (!n || n >= YB_SUG_PATH_MAX) return false;
     for (size_t i = 0; i < n; i++) if ((unsigned char)s[i] < 0x20) return false;
     memcpy(out->target, s, n);
     out->target[n] = 0;
     bool url = false;
     for (size_t i = 0; i + 2 < n && !url; i++) url = s[i] == ':' && s[i + 1] == '/' && s[i + 2] == '/';
-    out->kind = url || has_at(s, n, 0, "mailto:") ? YC_LINK_URL : YC_LINK_PATH;
-    out->style = YC_PATH_LINK;
+    out->kind = url || has_at(s, n, 0, "mailto:") ? YB_LINK_URL : YB_LINK_PATH;
+    out->style = YB_PATH_LINK;
     return true;
 }
 
-static bool md_link_at(const char *line, size_t n, size_t col, yc_link *out) {
+static bool md_link_at(const char *line, size_t n, size_t col, yb_link *out) {
     for (size_t i = 0; i + 1 < n; i++) {   /* [text](target): the [ before each "](" */
         if (line[i] != ']' || line[i + 1] != '(') continue;
         size_t e = i + 2, depth = 0;
@@ -382,7 +382,7 @@ static bool md_link_at(const char *line, size_t n, size_t col, yc_link *out) {
 
 /* the string of a code line around col: its quote's byte and its end (the closing quote, or n); false: none, or col
  * in a comment */
-static bool code_string_at(const char *line, size_t n, size_t col, const yc_language *lang, size_t *qs, size_t *qe) {
+static bool code_string_at(const char *line, size_t n, size_t col, const yb_language *lang, size_t *qs, size_t *qe) {
     char q = 0;
     size_t s = 0;
     for (size_t i = 0; lang && i < n; i++) {
@@ -396,8 +396,8 @@ static bool code_string_at(const char *line, size_t n, size_t col, const yc_lang
         bool lc = false;
         for (const char *const *p = lang->line_comments; p && *p && !lc; p++) lc = has_at(line, n, i, *p);
         if (lc) return false;
-        const yc_comment_pair *bc = NULL;
-        for (const yc_comment_pair *p = lang->block_comments; p && p->open && !bc; p++) if (has_at(line, n, i, p->open)) bc = p;
+        const yb_comment_pair *bc = NULL;
+        for (const yb_comment_pair *p = lang->block_comments; p && p->open && !bc; p++) if (has_at(line, n, i, p->open)) bc = p;
         if (bc) {
             size_t k = i + strlen(bc->open);
             while (k < n && !has_at(line, n, k, bc->close)) k++;
@@ -412,7 +412,7 @@ static bool code_string_at(const char *line, size_t n, size_t col, const yc_lang
     return false;
 }
 
-bool yc_link_at(const char *line, size_t n, size_t col, const yc_language *lang, yc_link *out) {
+bool yb_link_at(const char *line, size_t n, size_t col, const yb_language *lang, yb_link *out) {
     memset(out, 0, sizeof *out);
     if (n > LINE_MAX_SCAN || col > n) return false;
     if (url_at(line, n, col, out)) return true;
@@ -425,9 +425,9 @@ bool yc_link_at(const char *line, size_t n, size_t col, const yc_language *lang,
         while (m < n && space(line[m])) m++;
         size_t e = m;
         while (e < n && (wordc((unsigned char)line[e]) || line[e] == '.')) e++;
-        if (m < n && line[m] == '.' && col >= m && col <= e && e - m < YC_SUG_PATH_MAX) {
-            out->kind = YC_LINK_PATH;
-            out->style = YC_PATH_PYMOD;
+        if (m < n && line[m] == '.' && col >= m && col <= e && e - m < YB_SUG_PATH_MAX) {
+            out->kind = YB_LINK_PATH;
+            out->style = YB_PATH_PYMOD;
             out->start = (uint32_t)m;
             out->len = (uint32_t)(e - m);
             memcpy(out->target, line + m, e - m);
@@ -439,15 +439,15 @@ bool yc_link_at(const char *line, size_t n, size_t col, const yc_language *lang,
     if (!code_string_at(line, n, col, lang, &qs, &qe)) return false;
     const char *s = line + qs + 1;
     size_t sn = qe - qs - 1;
-    if (!sn || sn >= YC_SUG_PATH_MAX) return false;
+    if (!sn || sn >= YB_SUG_PATH_MAX) return false;
     for (size_t k = 0; k < sn; k++) if ((unsigned char)s[k] < 0x20) return false;
     int style = -1;
     size_t after;
-    if (c_like(lang) && c_directive(line, n, &after) && after == qs) style = YC_PATH_INCLUDE;
-    else if (js_like(lang) && line[qs] != '`' && js_import(line, qs)) { if (!rel_start(s, sn)) return false; style = YC_PATH_MODULE; }
-    else if (rel_start(s, sn)) style = YC_PATH_PLAIN;
+    if (c_like(lang) && c_directive(line, n, &after) && after == qs) style = YB_PATH_INCLUDE;
+    else if (js_like(lang) && line[qs] != '`' && js_import(line, qs)) { if (!rel_start(s, sn)) return false; style = YB_PATH_MODULE; }
+    else if (rel_start(s, sn)) style = YB_PATH_PLAIN;
     if (style < 0) return false;
-    out->kind = YC_LINK_PATH;
+    out->kind = YB_LINK_PATH;
     out->style = style;
     out->bare = !rel_start(s, sn) && s[0] != '/';
     out->start = (uint32_t)qs;
@@ -459,10 +459,10 @@ bool yc_link_at(const char *line, size_t n, size_t col, const yc_language *lang,
 
 static int hexval(char c) { return c >= '0' && c <= '9' ? c - '0' : (c | 32) >= 'a' && (c | 32) <= 'f' ? (c | 32) - 'a' + 10 : -1; }
 
-void yc_link_split(const char *target, char *path, size_t pcap, char *anchor, size_t acap) {
+void yb_link_split(const char *target, char *path, size_t pcap, char *anchor, size_t acap) {
     const char *hash = strchr(target, '#');
     size_t pn = hash ? (size_t)(hash - target) : strlen(target), k = 0;
-    if (acap) yc_snprintf(anchor, acap, "%s", hash ? hash + 1 : "");
+    if (acap) yb_snprintf(anchor, acap, "%s", hash ? hash + 1 : "");
     for (size_t i = 0; i < pn && target[i] != '?' && k + 1 < pcap; i++) {
         int hi, lo;
         if (target[i] == '%' && i + 2 < pn && (hi = hexval(target[i + 1])) >= 0 && (lo = hexval(target[i + 2])) >= 0) { path[k++] = (char)(hi * 16 + lo); i += 2; }
@@ -471,11 +471,11 @@ void yc_link_split(const char *target, char *path, size_t pcap, char *anchor, si
     if (pcap) path[k] = 0;
 }
 
-bool yc_path_join(char *out, size_t cap, const char *dir, const char *rel) {
+bool yb_path_join(char *out, size_t cap, const char *dir, const char *rel) {
     char buf[1100];
     if (rel[0] == '/') dir = "";
     bool abs = rel[0] == '/' || dir[0] == '/';
-    int n = yc_snprintf(buf, sizeof buf, "%s/%s", dir, rel);
+    int n = yb_snprintf(buf, sizeof buf, "%s/%s", dir, rel);
     if (n < 0 || (size_t)n >= sizeof buf || cap < 2) return false;
     size_t k = 0;
     if (abs) out[k++] = '/';
@@ -501,33 +501,33 @@ bool yc_path_join(char *out, size_t cap, const char *dir, const char *rel) {
     return true;
 }
 
-static int cand_add(char (*out)[YC_SUG_PATH_MAX], int k, int cap, const char *base, const char *suffix) {
-    if (k >= cap || strlen(base) + strlen(suffix) >= YC_SUG_PATH_MAX) return k;
-    yc_snprintf(out[k], YC_SUG_PATH_MAX, "%s%s", base, suffix);
+static int cand_add(char (*out)[YB_SUG_PATH_MAX], int k, int cap, const char *base, const char *suffix) {
+    if (k >= cap || strlen(base) + strlen(suffix) >= YB_SUG_PATH_MAX) return k;
+    yb_snprintf(out[k], YB_SUG_PATH_MAX, "%s%s", base, suffix);
     return k + 1;
 }
 
-int yc_ref_candidates(int style, const char *dir, const char *target, char (*out)[YC_SUG_PATH_MAX], int cap) {
-    char base[YC_SUG_PATH_MAX];
+int yb_ref_candidates(int style, const char *dir, const char *target, char (*out)[YB_SUG_PATH_MAX], int cap) {
+    char base[YB_SUG_PATH_MAX];
     int k = 0;
-    if (style == YC_PATH_PYMOD) {   /* ".pkg.mod": a dot the file's folder, each more one up; the rest's dots folders */
+    if (style == YB_PATH_PYMOD) {   /* ".pkg.mod": a dot the file's folder, each more one up; the rest's dots folders */
         size_t dots = 0;
         while (target[dots] == '.') dots++;
-        char rel[YC_SUG_PATH_MAX * 2];
+        char rel[YB_SUG_PATH_MAX * 2];
         size_t rn = 0;
         for (size_t d = 1; d < dots && rn + 4 < sizeof rel; d++) { memcpy(rel + rn, "../", 3); rn += 3; }
         for (const char *p = target + dots; *p && rn + 1 < sizeof rel; p++) rel[rn++] = *p == '.' ? '/' : *p;
         rel[rn] = 0;
-        if (!yc_path_join(base, sizeof base, dir, rel)) return 0;
+        if (!yb_path_join(base, sizeof base, dir, rel)) return 0;
         static const char *const PY[] = { ".py", ".pyi", "/__init__.py", "", NULL };   /* ("": a namespace package's folder) */
         for (int i = 0; PY[i]; i++) k = cand_add(out, k, cap, base, PY[i]);
         return k;
     }
-    if (style == YC_PATH_MODULE) {
-        char spec[YC_SUG_PATH_MAX];
-        yc_snprintf(spec, sizeof spec, "%s", target);
+    if (style == YB_PATH_MODULE) {
+        char spec[YB_SUG_PATH_MAX];
+        yb_snprintf(spec, sizeof spec, "%s", target);
         spec[strcspn(spec, "?#")] = 0;   /* (vite's ?raw) */
-        if (!yc_path_join(base, sizeof base, dir, spec)) return 0;
+        if (!yb_path_join(base, sizeof base, dir, spec)) return 0;
         static const char *const EXTS[] = { "", ".ts", ".tsx", ".d.ts", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts", ".json", ".vue", ".svelte",
                                             "/index.ts", "/index.tsx", "/index.js", "/index.jsx", "/index.mjs", "/index.d.ts", NULL };
         for (int i = 0; EXTS[i]; i++) k = cand_add(out, k, cap, base, EXTS[i]);
@@ -543,6 +543,6 @@ int yc_ref_candidates(int style, const char *dir, const char *target, char (*out
         }
         return k;
     }
-    if (!yc_path_join(base, sizeof base, dir, target)) return 0;
+    if (!yb_path_join(base, sizeof base, dir, target)) return 0;
     return cand_add(out, k, cap, base, "");
 }

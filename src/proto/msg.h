@@ -495,7 +495,7 @@ enum {
     RK_DIFFFILE,       /* id and n as RK_CHANGES', path a file: "old \t new \t staged" lengths (-1: none), a newline, the three texts each ended by a NUL */
     RK_FILEINDEX,      /* id a root: every file git lists (tracked, and untracked not ignored), a path a line, as git sorts them;
                           empty: not a repository. Used by quick open and @ mentions while they are open */
-    RK_SEARCH,         /* id a root, n YC_SEARCH_* flags, path "include \x1f exclude \x1f navigation \x1f query" (yc_search_spec):
+    RK_SEARCH,         /* id a root, n YC_SEARCH_* flags, path "include \x1f exclude \x1f navigation \x1f query" (yb_search_spec):
                           the hits in batches as they are found, RES_SNAP then RES_DELTAs, each line "path \t line \t col \t len \t at \t text"
                           (core/fs/search.c); the last batch ends with the line "\tdone". A new query is a new key: letting go of
                           the old one stops its search */
@@ -545,7 +545,7 @@ enum {
                           "c \t oid \t time (Unix s) \t author \t summary" a commit each (an oid of zeros: not committed),
                           then "r \t first line (from 0) \t count \t commit (its c line's index)" a run each; "" none (not
                           tracked, not a repository, too large) */
-    RK_SHELLS,         /* the shells installed (os/pty.h yc_pty_shells): a full path a line, the default first */
+    RK_SHELLS,         /* the shells installed (os/pty.h yb_pty_shells): a full path a line, the default first */
     RK_STATS,          /* V3 (resource-layer.md): the core's measures, computed when subscribed (in memory), a line each:
                           "lane \t name \t running \t waiting \t tasks \t wait p50 \t p95 \t max \t run p50 \t p95 \t max" (ms),
                           "first \t answers \t p50 \t p95 \t max" (a subscription to its first answer), "keys \t n", "chain \t reports
@@ -558,7 +558,7 @@ enum {
                           entries \t bytes" (translation-select.md). Its path "kind \t id \t n \t path"
                           (a key; tests): "key \t computations" of that key alone (the "kept" line's count is every key's) */
     RK_SYNTAXES,       /* Y4: <data>/syntaxes' files, as RK_THEMES ("name \t length \n bytes" each, length -1: too large; "more \t N \n"
-                          past YC_SYN_FILES); the UI builds its language set from them (syntax/langfile.c) */
+                          past YB_SYN_FILES); the UI builds its language set from them (syntax/langfile.c) */
     RK_USAGE,          /* batch 13 (docs/design/product/usage.md Q6; core/usage/uquery.c has the path's parts and the answer):
                           path "range=week;back=0;group=model;f.src=claude", the agents' usage summed: totals, the range before,
                           a series by bucket and group, a ranking; JSON */

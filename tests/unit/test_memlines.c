@@ -95,17 +95,17 @@ void test_memlines(void) {
     CHECK(u && !has(u, "Lesson") && has(u, "- Fact: gone once\n"));
     free(u); free(a); free(line);
     /* M4: the numbered lines (the owner's marked), the answer's operations checked */
-    yc_buf shown = { 0 }, keys = { 0 };
+    yb_buf shown = { 0 }, keys = { 0 };
     int count = 0;
     yc_mem_tidy_list(rec, strlen(rec), &shown, &keys, &count);
     CHECK(count == 2 && has(shown.p, "* 1. Rule: no reports on weekends\n2. Fact: deploys go through CI\n") && has(keys.p, "fact: deploys go through ci\n"));
     int drop[8], ndrop = 0, nadd = 0;
-    yc_buf adds = { 0 };
+    yb_buf adds = { 0 };
     const char *ans = "Here: ```json\n{\"drop\": [2, 2, 9, \"x\"], \"add\": [\"Fact: one\", \"Rule: sneaky\", \"never do it\", \"Lesson(ci): two\"]}\n```";
     CHECK(yc_mem_tidy_ops(ans, strlen(ans), count, drop, &ndrop, &adds, &nadd, "2026-12-02") && ndrop == 1 && drop[0] == 2 && nadd == 2);
     CHECK(has(adds.p, "- 2026-12-02 Fact: one\n") && has(adds.p, "Lesson(ci): two") && !has(adds.p, "sneaky") && !has(adds.p, "never"));
     CHECK(!yc_mem_tidy_ops("no json here", 12, count, drop, &ndrop, &adds, &nadd, NULL));
-    yc_buf_free(&shown); yc_buf_free(&keys); yc_buf_free(&adds);
+    yb_buf_free(&shown); yb_buf_free(&keys); yb_buf_free(&adds);
     char *rp = yc_mem_replace(rec, strlen(rec), "fact: deploys go through ci", "- Fact: deploys go through CI and review");
     CHECK(rp && has(rp, "and review"));
     free(rp);

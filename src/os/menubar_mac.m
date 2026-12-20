@@ -3,7 +3,7 @@
  * attributed title: an NSMenuItem key equivalent would also act on the key before the window sees it. */
 #import <Cocoa/Cocoa.h>
 #include "os/menubar.h"
-#include "base/util.h"   /* yc_snprintf */
+#include "base/util.h"   /* yb_snprintf */
 #include <stdio.h>
 
 static void (*on_pick)(int id);
@@ -19,7 +19,7 @@ static YCMenuTarget *target;
 
 static NSString *ns(const char *s) { return s ? [NSString stringWithUTF8String:s] ?: @"" : @""; }
 
-static NSMenuItem *row(const yc_menubar_item *r) {
+static NSMenuItem *row(const yb_menubar_item *r) {
     NSMenuItem *mi = [[NSMenuItem alloc] initWithTitle:ns(r->label) action:r->id ? @selector(picked:) : nil keyEquivalent:@""];
     mi.target = target;
     mi.tag = r->id;
@@ -36,7 +36,7 @@ static NSMenuItem *row(const yc_menubar_item *r) {
     return mi;
 }
 
-void yc_menubar_set(const yc_menubar_item *items, int n, void (*picked)(int id)) {
+void yb_menubar_set(const yb_menubar_item *items, int n, void (*picked)(int id)) {
     @autoreleasepool {
         NSMenu *bar = [NSApp mainMenu];
         if (!bar) return;
@@ -48,7 +48,7 @@ void yc_menubar_set(const yc_menubar_item *items, int n, void (*picked)(int id))
         NSInteger at = bar.numberOfItems > 1 ? bar.numberOfItems - 1 : bar.numberOfItems;   /* before Window */
         NSMenu *cur = nil;
         for (int i = 0; i < n; i++) {
-            const yc_menubar_item *r = &items[i];
+            const yb_menubar_item *r = &items[i];
             if (r->menu) {
                 cur = [[NSMenu alloc] initWithTitle:ns(r->label)];
                 cur.autoenablesItems = NO;
@@ -65,18 +65,18 @@ void yc_menubar_set(const yc_menubar_item *items, int n, void (*picked)(int id))
     }
 }
 
-int yc_menubar_test(char *out, int cap) {
+int yb_menubar_test(char *out, int cap) {
     @autoreleasepool {
         if (cap > 0) out[0] = 0;
         if (![NSApp mainMenu]) return -1;
         NSMutableString *all = [NSMutableString new];
         for (NSMenuItem *m in ours) { if (all.length) [all appendString:@"|"]; [all appendString:m.title]; }
-        if (cap > 0) yc_snprintf(out, (size_t)cap, "%s", all.UTF8String);
+        if (cap > 0) yb_snprintf(out, (size_t)cap, "%s", all.UTF8String);
         return (int)ours.count;
     }
 }
 
-bool yc_menubar_test_pick(const char *menu, const char *label) {
+bool yb_menubar_test_pick(const char *menu, const char *label) {
     @autoreleasepool {
         for (NSMenuItem *m in ours) {
             if (![m.title isEqualToString:ns(menu)]) continue;

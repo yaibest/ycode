@@ -24,7 +24,7 @@ typedef struct { found *f; int n, cap; } found_list;
 static const char *home(void) {
     const char *h = getenv("YCODE_IMPORT_HOME");
     if (h && *h) return h;
-    return yc_home_dir();
+    return yb_home_dir();
 }
 
 static void add_found(found_list *l, const char *path, int64_t mtime, int agent) {
@@ -34,7 +34,7 @@ static void add_found(found_list *l, const char *path, int64_t mtime, int agent)
         l->f = realloc(l->f, sizeof l->f[0] * (size_t)l->cap);
         if (!l->f) abort();
     }
-    l->f[l->n++] = (found){ yc_strdup(path), mtime, agent };
+    l->f[l->n++] = (found){ yb_strdup(path), mtime, agent };
 }
 
 static bool ends_with(const char *s, const char *tail) {
@@ -48,7 +48,7 @@ static void walk(found_list *l, const char *dir, int depth, int agent) {
     if (uv_fs_scandir(NULL, &req, dir, 0, NULL) < 0) { uv_fs_req_cleanup(&req); return; }
     uv_dirent_t ent;
     while (uv_fs_scandir_next(&req, &ent) != UV_EOF && l->n < SCAN_FILES) {
-        char *p = yc_printf("%s/%s", dir, ent.name);
+        char *p = yb_printf("%s/%s", dir, ent.name);
         if (ent.type == UV_DIRENT_DIR && depth > 0) walk(l, p, depth - 1, agent);
         else if (depth == 0 && ent.type != UV_DIRENT_DIR && ends_with(ent.name, ".jsonl")) {
             uv_fs_t st;
@@ -83,25 +83,25 @@ static char *read_part(const char *path, size_t max, bool tail, size_t *n) {
     return buf;
 }
 
-static void field(yc_buf *b, const char *s, bool last) {
-    for (; s && *s; s++) yc_buf_append(b, *s == '\t' || *s == '\n' || *s == '\r' ? " " : s, 1);
-    yc_buf_append(b, last ? "\n" : "\t", 1);
+static void field(yb_buf *b, const char *s, bool last) {
+    for (; s && *s; s++) yb_buf_append(b, *s == '\t' || *s == '\n' || *s == '\r' ? " " : s, 1);
+    yb_buf_append(b, last ? "\n" : "\t", 1);
 }
 
 /* the loop's: the sessions ycode has, "agent \t session \t thread" a line each, for the list to mark */
 char *yc_import_known_sessions(void) {
-    yc_buf b = { 0 };
+    yb_buf b = { 0 };
     for (yc_thread *t = CORE.threads; t; t = t->next) {
         if (!t->session || !t->agent) continue;
-        char *line = yc_printf("%s\t%s\t%lld\n", t->agent, t->session, (long long)t->id);
-        yc_buf_puts(&b, line);
+        char *line = yb_printf("%s\t%s\t%lld\n", t->agent, t->session, (long long)t->id);
+        yb_buf_puts(&b, line);
         free(line);
     }
-    return b.len ? yc_buf_take(&b) : yc_strdup("");
+    return b.len ? yb_buf_take(&b) : yb_strdup("");
 }
 
 static int64_t known_thread(const char *known, const char *agent, const char *session) {
-    char *needle = yc_printf("%s\t%s\t", agent, session);
+    char *needle = yb_printf("%s\t%s\t", agent, session);
     const char *at = known ? strstr(known, needle) : NULL;
     int64_t id = 0;
     if (at && (at == known || at[-1] == '\n')) id = atoll(at + strlen(needle));
@@ -115,14 +115,14 @@ char *yc_res_imports(const char *root, yc_rkey key, const char *extra, size_t *n
     found_list l = { 0 };
     const char *h = home();
     if (h) {
-        char *claude = yc_printf("%s/.claude/projects", h), *codex = yc_printf("%s/.codex/sessions", h);
+        char *claude = yb_printf("%s/.claude/projects", h), *codex = yb_printf("%s/.codex/sessions", h);
         walk(&l, claude, 1, YC_IMPORT_CLAUDE);   /* projects/<folder>/<session>.jsonl */
         walk(&l, codex, 3, YC_IMPORT_CODEX);     /* sessions/YYYY/MM/DD/rollout-*.jsonl */
         free(claude);
         free(codex);
     }
-    yc_qsort(l.f, (size_t)l.n, sizeof l.f[0], newest_first);
-    yc_buf b = { 0 };
+    yb_qsort(l.f, (size_t)l.n, sizeof l.f[0], newest_first);
+    yb_buf b = { 0 };
     for (int i = 0, listed = 0; i < l.n && listed < IMPORT_LIST; i++) {
         size_t len = 0;
         char *head = read_part(l.f[i].path, IMPORT_HEAD, false, &len);
@@ -130,8 +130,8 @@ char *yc_res_imports(const char *root, yc_rkey key, const char *extra, size_t *n
         if (head && yc_import_parse(&im, l.f[i].agent, head, len, true)) {
             const char *agent = l.f[i].agent == YC_IMPORT_CLAUDE ? "claude-code" : "codex-cli";
             char when[32], thread[32];
-            yc_snprintf(when, sizeof when, "%lld", (long long)l.f[i].mtime);
-            yc_snprintf(thread, sizeof thread, "%lld", (long long)known_thread(extra, agent, im.session));
+            yb_snprintf(when, sizeof when, "%lld", (long long)l.f[i].mtime);
+            yb_snprintf(thread, sizeof thread, "%lld", (long long)known_thread(extra, agent, im.session));
             field(&b, agent, false); field(&b, im.session, false); field(&b, when, false); field(&b, im.cwd, false);
             field(&b, im.title ? im.title : "", false); field(&b, l.f[i].path, false); field(&b, thread, true);
             listed++;
@@ -142,7 +142,7 @@ char *yc_res_imports(const char *root, yc_rkey key, const char *extra, size_t *n
     for (int i = 0; i < l.n; i++) free(l.f[i].path);
     free(l.f);
     *n = b.len;
-    return b.len ? yc_buf_take(&b) : yc_strdup("");
+    return b.len ? yb_buf_take(&b) : yb_strdup("");
 }
 
 /* ---- one imported ---- */
@@ -174,15 +174,15 @@ static void import_done(void *u, bool ran) {
         int64_t id = yc_store_add_thread(p->id, title, j->agent);
         yc_thread *t = yc_thread_alloc(id, p->id);
         t->updated = (int64_t)time(NULL);
-        t->title = yc_strdup(title);
-        t->agent = yc_strdup(j->agent);
+        t->title = yb_strdup(title);
+        t->agent = yb_strdup(j->agent);
         t->driver = a->driver;
-        t->session = yc_strdup(j->im.session);   /* the next message goes on with it */
+        t->session = yb_strdup(j->im.session);   /* the next message goes on with it */
         if (j->im.dropped) yc_add_note(t, IT_INFO, YC_T("core-import-dropped"));   /* its start was left out */
         for (int i = 0; i < j->im.n; i++) {
             yc_import_item *s = &j->im.items[i];
             yc_item *it = yc_item_new(t, s->kind);
-            if (s->text) yc_buf_puts(&it->text, s->text);
+            if (s->text) yb_buf_puts(&it->text, s->text);
             it->status = s->kind == IT_TOOL ? s->status : 0;
             it->title = s->title; s->title = NULL;
             it->input = s->input; s->input = NULL;
@@ -216,7 +216,7 @@ static yc_project *project_for(const char *cwd) {
     char buf[4096];
     for (yc_project *p = CORE.projects; p; p = p->next) {
         size_t n = strlen(p->path);
-        bool in = yc_path_same(p->path, cwd) || yc_path_under(p->path, cwd, buf, sizeof buf);   /* (either separator: Windows) */
+        bool in = yb_path_same(p->path, cwd) || yb_path_under(p->path, cwd, buf, sizeof buf);   /* (either separator: Windows) */
         if (in && n > best_len) { best = p; best_len = n; }
     }
     return best;
@@ -231,9 +231,9 @@ void yc_import_thread(const char *path, const char *agent, const char *cwd, cons
     if (!p) { yc_toast(YC_T("core-import-no-project"), 2); return; }
     import_job *j = calloc(1, sizeof *j);
     if (!j) abort();
-    j->path = yc_strdup(path);
-    j->agent = yc_strdup(agent);
-    j->session = yc_strdup(session);
+    j->path = yb_strdup(path);
+    j->agent = yb_strdup(agent);
+    j->session = yb_strdup(session);
     j->project = p->id;
-    yc_sched(&(yc_task_opts){ .lane = YC_LANE_IO, .prio = YC_PRIO_VISIBLE, .flags = YC_TASK_KEEP, .key = NULL }, import_work, import_done, j);
+    yb_sched(&(yb_task_opts){ .lane = YC_LANE_IO, .prio = YC_PRIO_VISIBLE, .flags = YB_TASK_KEEP, .key = NULL }, import_work, import_done, j);
 }

@@ -150,21 +150,21 @@ static int add_tab(int kind, int64_t thread, int64_t root, const char *path, boo
         for (int i = 0; i < M.ntabs; i++)
             if (M.tabs[i].preview && M.tabs[i].pane == pane) {
                 free(M.tabs[i].path);
-                M.tabs[i] = (ui_tab){ kind, thread, root, path ? yc_strdup(path) : NULL, true };
+                M.tabs[i] = (ui_tab){ kind, thread, root, path ? yb_strdup(path) : NULL, true };
                 M.tabs[i].uid = ui_tab_uid();
                 M.tabs[i].pane = pane;
                 M.tabs[i].mode = first_mode(kind, path);
                 return i;
             }
-    if (M.ntabs == MAX_TABS) { yc_replace(&M.toast_text, TR(tabs_too_many)); M.toast_tone = 2; return M.active_tab; }   /* B5: said, not silent */
+    if (M.ntabs == MAX_TABS) { yb_replace(&M.toast_text, TR(tabs_too_many)); M.toast_tone = 2; return M.active_tab; }   /* B5: said, not silent */
     M.tabs = realloc(M.tabs, sizeof *M.tabs * (size_t)(M.ntabs + 1));
     int at = M.active_tab >= 0 && M.active_tab < M.ntabs ? M.active_tab + 1 : M.ntabs;
     memmove(&M.tabs[at + 1], &M.tabs[at], sizeof *M.tabs * (size_t)(M.ntabs - at));
-    M.tabs[at] = (ui_tab){ kind, thread, root, path ? yc_strdup(path) : NULL, preview };
+    M.tabs[at] = (ui_tab){ kind, thread, root, path ? yb_strdup(path) : NULL, preview };
     M.tabs[at].uid = ui_tab_uid();
     M.tabs[at].pane = pane;
     M.tabs[at].mode = first_mode(kind, path);
-    M.tabs[at].opened = yc_now();
+    M.tabs[at].opened = yb_now();
     M.ntabs++;
     return at;
 }
@@ -265,10 +265,10 @@ void ui_tabs_renamed(int64_t root, const char *from, const char *to) {
     for (int i = 0; i < M.ntabs; i++) {
         ui_tab *t = &M.tabs[i];
         if (t->kind != TAB_FILE || t->root != root || !under(t->path, from)) continue;
-        char *now = yc_printf("%s%s", to, t->path + strlen(from));
+        char *now = yb_printf("%s%s", to, t->path + strlen(from));
         free(t->path);
         t->path = now;
-        if (i == M.active_tab && M.files.path && under(M.files.path, from)) yc_replace(&M.files.path, now);
+        if (i == M.active_tab && M.files.path && under(M.files.path, from)) yb_replace(&M.files.path, now);
     }
 }
 
@@ -318,12 +318,12 @@ typedef struct {
 
 static void tab_title(const ui_tab *t, char *out, size_t cap) {
     ui_thread *th = model_thread(t->thread);
-    if (t->kind == TAB_THREAD) yc_snprintf(out, cap, "%s", th && th->title ? th->title : TR(common_thread));
-    else if (t->kind == TAB_DRAFT) yc_snprintf(out, cap, "%s", TR(draft_title));
-    else if (t->kind == TAB_DIFF) yc_snprintf(out, cap, "%s", TR(common_changes));
+    if (t->kind == TAB_THREAD) yb_snprintf(out, cap, "%s", th && th->title ? th->title : TR(common_thread));
+    else if (t->kind == TAB_DRAFT) yb_snprintf(out, cap, "%s", TR(draft_title));
+    else if (t->kind == TAB_DIFF) yb_snprintf(out, cap, "%s", TR(common_changes));
     else {
         const char *slash = t->path ? strrchr(t->path, '/') : NULL;
-        yc_snprintf(out, cap, "%s", slash ? slash + 1 : t->path ? t->path : "");
+        yb_snprintf(out, cap, "%s", slash ? slash + 1 : t->path ? t->path : "");
     }
 }
 
@@ -378,7 +378,7 @@ float ui_tabs_pseudo_width(cui_ctx *ui, const char *title) {
 int ui_tabs_pseudo(cui_ctx *ui, const char *id, const char *title, bool active) {
     tab_paint tp;
     memset(&tp, 0, sizeof tp);
-    yc_snprintf(tp.name, sizeof tp.name, "%s", title);
+    yb_snprintf(tp.name, sizeof tp.name, "%s", title);
     tp.kind = TAB_PSEUDO_TERM;
     tp.active = active;
     tp.hovered = kit_hovering(ui, id);
@@ -445,7 +445,7 @@ cui_rect ui_tabs_test_lift(void) { return T.lift; }
 static tab_paint ghost_paint;
 
 static void tab_ghost(cui_ctx *ui) {
-    double g = (yc_now() - GHOST.at) / TAB_GROW;
+    double g = (yb_now() - GHOST.at) / TAB_GROW;
     if (g >= 1) { GHOST.on = false; return; }
     float e = 1 - (float)((1 - g) * (1 - g) * (1 - g)), w = roundf(GHOST.w * (1 - e));
     ghost_paint.trail = 0;
@@ -476,7 +476,7 @@ void ui_tabs_strip(cui_ctx *ui, int leaf, float max_w) {
         tab_paint tp;
         memset(&tp, 0, sizeof tp);
         tab_title(t, tp.name, sizeof tp.name);
-        yc_snprintf(tp.file, sizeof tp.file, "%s", tp.name);
+        yb_snprintf(tp.file, sizeof tp.file, "%s", tp.name);
         tp.kind = t->kind;
         tp.active = i == shown;
         tp.preview = t->preview;
@@ -484,7 +484,7 @@ void ui_tabs_strip(cui_ctx *ui, int leaf, float max_w) {
         tp.busy = t->kind == TAB_THREAD && th && ui_thread_busy(th);
         tp.modified = t->kind == TAB_FILE && ui_editor_dirty(t->root, t->path);
         char id[32];
-        yc_snprintf(id, sizeof id, "tab-%u", (unsigned)t->uid);
+        yb_snprintf(id, sizeof id, "tab-%u", (unsigned)t->uid);
         tp.hovered = kit_hovering(ui, id);
         tp.close_hovered = tp.hovered && mouse.x >= closes[i].x && mouse.x < closes[i].x + closes[i].w && mouse.y >= closes[i].y &&
                            mouse.y < closes[i].y + closes[i].h;
@@ -512,7 +512,7 @@ void ui_tabs_strip(cui_ctx *ui, int leaf, float max_w) {
         if (w > KIT_TAB_MAX) w = KIT_TAB_MAX;
         float room = w - TAB_CHROME;
         char full[128];
-        yc_snprintf(full, sizeof full, "%s", tp.name);
+        yb_snprintf(full, sizeof full, "%s", tp.name);
         if (!folder[0]) kit_fit_text(ui, CUI_FONT_BODY, KIT_FONT, full, room, true, tp.name, sizeof tp.name);
         else {
             float fw = cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, folder, -1).width;
@@ -538,7 +538,7 @@ void ui_tabs_strip(cui_ctx *ui, int leaf, float max_w) {
     float view = max_w - MORE_BUTTON - KIT_TAB_GAP;
     if (view < KIT_TAB_MIN) view = KIT_TAB_MIN;
     char sid[24];
-    yc_snprintf(sid, sizeof sid, "tabs-scroll-%d", leaf);
+    yb_snprintf(sid, sizeof sid, "tabs-scroll-%d", leaf);
     int hidden = 0;
     if (overflow) {   /* the shown tab brought into sight when it changes (opened, picked from the menu); else the wheel's */
         cui_scroll_info si = cui_scroll_get(ui, sid);
@@ -568,12 +568,12 @@ void ui_tabs_strip(cui_ctx *ui, int leaf, float max_w) {
         tab_paint tp = tps[k];
         float w = ws[k];
         char id[32];
-        yc_snprintf(id, sizeof id, "tab-%u", (unsigned)t->uid);
+        yb_snprintf(id, sizeof id, "tab-%u", (unsigned)t->uid);
         if (GHOST.on && GHOST.leaf == leaf && GHOST.pos == k) tab_ghost(ui);
         drawn_last = k;
         if (overflow && w > view) w = view;
         if (t->opened > 0) {   /* a new tab grows to its width (Winc's TAB_SLIDE), the ones after it making room */
-            double g = (yc_now() - t->opened) / TAB_GROW;
+            double g = (yb_now() - t->opened) / TAB_GROW;
             if (g < 1) { float e = 1 - (float)((1 - g) * (1 - g) * (1 - g)); w = roundf(w * e); cui_request_wakeup(ui, 0); }
             else t->opened = 0;
         }
@@ -705,7 +705,7 @@ void ui_tabs_strip(cui_ctx *ui, int leaf, float max_w) {
         GHOST.on = true;
         GHOST.leaf = leaf;
         GHOST.pos = close_k;
-        GHOST.at = yc_now();
+        GHOST.at = yb_now();
         ghost_paint = ghost_tp;
         ghost_paint.hovered = ghost_paint.close_hovered = ghost_paint.active = false;
         ui_tab_close(close_tab);

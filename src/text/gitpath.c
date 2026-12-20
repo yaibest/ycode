@@ -4,7 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-int yc_git_unquote(const char *s, size_t n, char *out, size_t cap) {
+int yb_git_unquote(const char *s, size_t n, char *out, size_t cap) {
     if (!cap) return -1;
     size_t k = 0;
     if (!n || s[0] != '"') {   /* as it is */
@@ -44,14 +44,14 @@ int yc_git_unquote(const char *s, size_t n, char *out, size_t cap) {
     return (int)k;
 }
 
-int yc_git_ignored_parse(const char *out, size_t n, const char *const *paths, int count, bool *ignored) {
-    char path[YC_GITPATH_MAX + 1];
+int yb_git_ignored_parse(const char *out, size_t n, const char *const *paths, int count, bool *ignored) {
+    char path[YB_GITPATH_MAX + 1];
     int found = 0, next = 0;   /* git answers in the order asked: each line is looked for from after the last match */
     for (size_t i = 0; i < n && next < count;) {
         const char *nl = memchr(out + i, '\n', n - i);
         size_t end = nl ? (size_t)(nl - out) : n, len = end - i;
         if (!nl) break;   /* cut short: the last line may be part of a path */
-        int k = yc_git_unquote(out + i, len, path, sizeof path);
+        int k = yb_git_unquote(out + i, len, path, sizeof path);
         if (k >= 0)
             for (int j = next; j < count; j++)
                 if (paths[j] && !strcmp(paths[j], path)) {
@@ -69,17 +69,17 @@ typedef struct { const char *name; int at; } named;
 
 static int by_name(const void *a, const void *b) { return strcmp(((const named *)a)->name, ((const named *)b)->name); }
 
-int yc_git_ignored_list(const char *out, size_t n, const char *rel, const char *const *names, int count, bool *ignored, bool *whole) {
+int yb_git_ignored_list(const char *out, size_t n, const char *rel, const char *const *names, int count, bool *ignored, bool *whole) {
     *whole = false;
     if (count < 0) count = 0;
     named *sorted = malloc(sizeof *sorted * (size_t)(count ? count : 1));
     if (!sorted) abort();   /* (small: a folder's entries, at most 4096) */
     int m = 0;
     for (int i = 0; i < count; i++) if (names[i]) sorted[m++] = (named){ names[i], i };
-    yc_qsort(sorted, (size_t)m, sizeof *sorted, by_name);
+    yb_qsort(sorted, (size_t)m, sizeof *sorted, by_name);
     size_t rn = rel ? strlen(rel) : 0;
     int found = 0;
-    char name[YC_GITPATH_MAX + 1];
+    char name[YB_GITPATH_MAX + 1];
     for (size_t i = 0; i < n;) {
         const char *p = out + i, *nul = memchr(p, 0, n - i);
         if (!nul) break;   /* cut short */
@@ -94,7 +94,7 @@ int yc_git_ignored_list(const char *out, size_t n, const char *rel, const char *
             len -= rn + 1;
         }
         size_t k = len && p[len - 1] == '/' ? len - 1 : len;   /* a folder's '/' off */
-        if (!k || memchr(p, '/', k) || k > YC_GITPATH_MAX) continue;   /* deeper in an entry: not the entry */
+        if (!k || memchr(p, '/', k) || k > YB_GITPATH_MAX) continue;   /* deeper in an entry: not the entry */
         memcpy(name, p, k);
         name[k] = 0;
         named key = { name, 0 }, *hit = m ? bsearch(&key, sorted, (size_t)m, sizeof *sorted, by_name) : NULL;

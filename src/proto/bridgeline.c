@@ -10,7 +10,7 @@ static const char WORD[] = "ycode-bridge ";
 
 char *yc_bridge_line(const char *build, const char *machine, const char *token, size_t *n) {
     char text[YC_BRIDGE_LINE_MAX];
-    yc_snprintf(text, sizeof text, "%s1 %d %d %s %s %s\n", WORD, YC_PROTO_MIN, YC_PROTO_VERSION, build, machine, token);
+    yb_snprintf(text, sizeof text, "%s1 %d %d %s %s %s\n", WORD, YC_PROTO_MIN, YC_PROTO_VERSION, build, machine, token);
     size_t len = strlen(text);
     char *out = malloc(len + 1);
     if (!out) abort();
@@ -99,8 +99,8 @@ int yc_bridge_find_need(const char *buf, size_t n, char *os, size_t os_cap, char
         }
         const char *o = !strcmp(s, "Linux") ? "linux" : !strcmp(s, "Darwin") ? "macos" : s;
         const char *a = !strcmp(m, "x86_64") || !strcmp(m, "amd64") ? "x64" : !strcmp(m, "aarch64") || !strcmp(m, "arm64") ? "arm64" : m;
-        yc_snprintf(os, os_cap, "%s", o);
-        yc_snprintf(arch, arch_cap, "%s", a);
+        yb_snprintf(os, os_cap, "%s", o);
+        yb_snprintf(arch, arch_cap, "%s", a);
         *at = i;
         *used = (size_t)(nl + 1 - buf);
         return 1;

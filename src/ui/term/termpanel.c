@@ -97,29 +97,29 @@ static void shell_name(char *out, size_t cap) {
     for (const char *c = src; *c; c++) if (*c == '/' || *c == '\\') b = c + 1;
     size_t n = strlen(b);
     if (n > 4 && !strcmp(b + n - 4, ".exe")) n -= 4;
-    if (!n) { yc_snprintf(out, cap, "%s", "shell"); return; }
-    yc_snprintf(out, cap, "%.*s", (int)yc_utf8_cut(b, n, cap - 1), b);
+    if (!n) { yb_snprintf(out, cap, "%s", "shell"); return; }
+    yb_snprintf(out, cap, "%.*s", (int)yb_utf8_cut(b, n, cap - 1), b);
 }
 
 /* a terminal's name: its program's title (OSC 0 / 2) when it set one and titles are on, else the shell's and a number */
 static void slot_title(const panel_state *s, int slot, char *out, size_t cap) {
     const char *t = ui_pref(PREF_TERM_TITLES) ? term_title(s->root, slot) : "";
-    if (t[0]) { yc_snprintf(out, cap, "%s", t); return; }
+    if (t[0]) { yb_snprintf(out, cap, "%s", t); return; }
     char sh[64];
     shell_name(sh, sizeof sh);
-    if (s->names[slot] > 1) yc_snprintf(out, cap, "%s %d", sh, s->names[slot]);
-    else yc_snprintf(out, cap, "%s", sh);
+    if (s->names[slot] > 1) yb_snprintf(out, cap, "%s %d", sh, s->names[slot]);
+    else yb_snprintf(out, cap, "%s", sh);
 }
 
 static void tab_title(const panel_state *s, const term_tab *tab, char *out, size_t cap) {
-    if (tab->run[0]) { yc_snprintf(out, cap, "%s", tab->run); return; }
+    if (tab->run[0]) { yb_snprintf(out, cap, "%s", tab->run); return; }
     char one[TERM_NAME_MAX];
     slot_title(s, tab->panes[tab->focus], one, sizeof one);
     if (tab->npanes > 1) {   /* "+N" kept whole after a name cut to fit */
         size_t n = strlen(one), room = cap > 8 ? cap - 8 : 0;
-        if (n > room) n = yc_utf8_cut(one, n, room);
-        yc_snprintf(out, cap, "%.*s +%d", (int)n, one, tab->npanes - 1);
-    } else yc_snprintf(out, cap, "%s", one);
+        if (n > room) n = yb_utf8_cut(one, n, room);
+        yb_snprintf(out, cap, "%.*s +%d", (int)n, one, tab->npanes - 1);
+    } else yb_snprintf(out, cap, "%s", one);
 }
 
 /* a bell or a notification in one of the tab's terminals nobody looked at yet */
@@ -226,7 +226,7 @@ static void approval_key(int64_t root, const run_config *r, char out[17]) {
         for (const char *c = parts[i]; *c; c++) { h ^= (unsigned char)*c; h *= 1099511628211ull; }
         h ^= 0x1f; h *= 1099511628211ull;   /* a separator: text moving between parts is a change */
     }
-    yc_snprintf(out, 17, "%016llx", (unsigned long long)h);
+    yb_snprintf(out, 17, "%016llx", (unsigned long long)h);
 }
 
 #define MAX_APPROVED 256
@@ -241,7 +241,7 @@ static bool is_approved(const char *key) {
 static void approve(const char *key) {
     if (is_approved(key)) return;
     if (napproved == MAX_APPROVED) { memmove(approved[0], approved[1], sizeof approved[0] * (MAX_APPROVED - 1)); napproved--; }
-    yc_snprintf(approved[napproved++], sizeof approved[0], "%s", key);
+    yb_snprintf(approved[napproved++], sizeof approved[0], "%s", key);
 }
 
 /* for the session: the answers, one a line */
@@ -273,10 +273,10 @@ static void start_run(panel_state *s, const run_config *r) {
         term_close(s->root, slot);   /* the old program and its emulator go; the slot is reused */
         s->active = at;
     } else {
-        if (s->n >= YC_TERMS || slots_used(s) >= YC_TERMS) { yc_replace(&M.toast_text, TRS(term_too_many, TN("n", YC_TERMS))); M.toast_tone = 0; return; }
+        if (s->n >= YC_TERMS || slots_used(s) >= YC_TERMS) { yb_replace(&M.toast_text, TRS(term_too_many, TN("n", YC_TERMS))); M.toast_tone = 0; return; }
         slot = add_terminal(s);
         if (slot < 0) return;
-        yc_snprintf(s->tabs[s->active].run, sizeof s->tabs[0].run, "%s", r->name);
+        yb_snprintf(s->tabs[s->active].run, sizeof s->tabs[0].run, "%s", r->name);
     }
     term_set_command(s->root, slot, r->command, r->cwd, r->env);
     term_focus(s->root, slot);
@@ -304,37 +304,37 @@ static void parse_runs(panel_state *s, const ui_res *res) {
     s->detected = res->blob[0] == 'd';
     const char *nl = strchr(res->blob, '\n'), *rs = nl ? strchr(nl + 1, '\x1e') : NULL;
     if (!nl || !rs) return;
-    char *problems = rs > nl + 1 ? yc_strndup(nl + 1, (size_t)(rs - nl - 1)) : NULL;
+    char *problems = rs > nl + 1 ? yb_strndup(nl + 1, (size_t)(rs - nl - 1)) : NULL;
     for (const char *p = rs + 1; *p && s->nruns < MAX_RUNS;) {
         const char *e = strchr(p, '\n');
         size_t n = e ? (size_t)(e - p) : strlen(p);
         char row[1500];
-        yc_snprintf(row, sizeof row, "%.*s", (int)n, p);
+        yb_snprintf(row, sizeof row, "%.*s", (int)n, p);
         char *f[4] = { row, NULL, NULL, NULL };
         for (int k = 1; k < 4; k++) { char *tab = f[k - 1] ? strchr(f[k - 1], '\t') : NULL; if (tab) { *tab = 0; f[k] = tab + 1; } }
         if (f[1] && f[1][0] && f[0][0] != '\x01') {   /* (\x01setup: the worktree's, not a configuration) */
             run_config *r = &s->runs[s->nruns++];
-            yc_snprintf(r->name, sizeof r->name, "%s", f[0]);
-            yc_snprintf(r->command, sizeof r->command, "%s", f[1]);
-            yc_snprintf(r->cwd, sizeof r->cwd, "%s", f[2] ? f[2] : ".");
-            yc_snprintf(r->env, sizeof r->env, "%s", f[3] ? f[3] : "");
+            yb_snprintf(r->name, sizeof r->name, "%s", f[0]);
+            yb_snprintf(r->command, sizeof r->command, "%s", f[1]);
+            yb_snprintf(r->cwd, sizeof r->cwd, "%s", f[2] ? f[2] : ".");
+            yb_snprintf(r->env, sizeof r->env, "%s", f[3] ? f[3] : "");
         }
         p = e ? e + 1 : p + n;
     }
     if (problems && strcmp(problems, s->problems)) {   /* told once, until they change */
-        yc_snprintf(s->problems, sizeof s->problems, "%s", problems);
-        yc_buf shown = { 0 };   /* one a line, each from the core's ids */
+        yb_snprintf(s->problems, sizeof s->problems, "%s", problems);
+        yb_buf shown = { 0 };   /* one a line, each from the core's ids */
         for (const char *p = problems; *p;) {
             const char *e = strchr(p, '\n');
-            char *line = yc_strndup(p, e ? (size_t)(e - p) : strlen(p));
+            char *line = yb_strndup(p, e ? (size_t)(e - p) : strlen(p));
             const char *text = yc_tr_core_rot(line);
-            if (shown.len) yc_buf_append(&shown, "\n", 1);
-            yc_buf_append(&shown, text, strlen(text));
+            if (shown.len) yb_buf_append(&shown, "\n", 1);
+            yb_buf_append(&shown, text, strlen(text));
             free(line);
             p = e ? e + 1 : p + strlen(p);
         }
-        yc_replace(&M.toast_text, shown.p ? shown.p : "");
-        yc_buf_free(&shown);
+        yb_replace(&M.toast_text, shown.p ? shown.p : "");
+        yb_buf_free(&shown);
 
         M.toast_tone = 2;
     } else if (!problems) s->problems[0] = 0;
@@ -421,7 +421,7 @@ static void run_controls(cui_ctx *ui, panel_state *s) {
     const run_config *r = chosen_run(s);
     runmenu_paint mp;
     memset(&mp, 0, sizeof mp);
-    yc_snprintf(mp.label, sizeof mp.label, "%s", r ? r->name : TR(term_run));
+    yb_snprintf(mp.label, sizeof mp.label, "%s", r ? r->name : TR(term_run));
     mp.none = !r;
     mp.hovered = kit_hovering(ui, "run-menu-btn");
     mp.open = cui_popover_is_open(ui, "run-menu");
@@ -436,7 +436,7 @@ static void run_controls(cui_ctx *ui, panel_state *s) {
         for (int i = 0; i < s->nruns; i++) {
             cui_push_id_int(ui, i);
             if (kit_menu_item(ui, s->runs[i].name, .checked = &s->runs[i] == r)) {
-                yc_snprintf(s->selected, sizeof s->selected, "%s", s->runs[i].name);
+                yb_snprintf(s->selected, sizeof s->selected, "%s", s->runs[i].name);
                 cui_popover_close(ui, "run-menu");
             }
             cui_pop_id(ui);
@@ -473,7 +473,7 @@ static void header(cui_ctx *ui, panel_state *s) {
             tp.run = s->tabs[i].run[0] != 0;
             tp.bell = !tp.active && tab_bell(s, &s->tabs[i]);
             char id[16];
-            yc_snprintf(id, sizeof id, "ttab-%d", s->tabs[i].panes[0]);
+            yb_snprintf(id, sizeof id, "ttab-%d", s->tabs[i].panes[0]);
             tp.hovered = kit_hovering(ui, id);
             cui_rect last = cui_get_rect(ui, cui_make_id(ui, id));
             cui_rect x = { last.x + last.w - 22, last.y + (last.h - TAB_H) / 2 + 3, 20, 20 };
@@ -620,7 +620,7 @@ int ui_term_test_runs(int64_t root) { panel_state *s = panel_of(root, false); re
 bool ui_term_test_run(int64_t root, const char *name) {   /* as the Run button: true when it asks first */
     panel_state *s = panel_of(root, true);
     for (int i = 0; i < s->nruns; i++)
-        if (!strcmp(s->runs[i].name, name)) { yc_snprintf(s->selected, sizeof s->selected, "%s", name); ask_run(s, &s->runs[i]); return ASK.open; }
+        if (!strcmp(s->runs[i].name, name)) { yb_snprintf(s->selected, sizeof s->selected, "%s", name); ask_run(s, &s->runs[i]); return ASK.open; }
     return false;
 }
 void ui_term_test_approve(void) {
@@ -658,12 +658,12 @@ bool ui_term_setup(int64_t root, char *cmd, size_t cap, bool *wait, bool *agreed
     at += 7;
     const char *tab = strchr(at, '\t'), *nl = strchr(at, '\n');
     if (!tab || (nl && tab > nl)) return false;
-    yc_snprintf(cmd, cap, "%.*s", (int)(tab - at), at);
+    yb_snprintf(cmd, cap, "%.*s", (int)(tab - at), at);
     *wait = tab[1] != '0';
     run_config r;
     memset(&r, 0, sizeof r);
-    yc_snprintf(r.command, sizeof r.command, "%s", cmd);
-    yc_snprintf(r.cwd, sizeof r.cwd, "worktree-setup");
+    yb_snprintf(r.command, sizeof r.command, "%s", cmd);
+    yb_snprintf(r.cwd, sizeof r.cwd, "worktree-setup");
     char key[17];
     approval_key(root, &r, key);
     *agreed = is_approved(key);
@@ -673,8 +673,8 @@ bool ui_term_setup(int64_t root, char *cmd, size_t cap, bool *wait, bool *agreed
 void ui_term_setup_agree(int64_t root, const char *cmd) {
     run_config r;
     memset(&r, 0, sizeof r);
-    yc_snprintf(r.command, sizeof r.command, "%s", cmd);
-    yc_snprintf(r.cwd, sizeof r.cwd, "worktree-setup");
+    yb_snprintf(r.command, sizeof r.command, "%s", cmd);
+    yb_snprintf(r.cwd, sizeof r.cwd, "worktree-setup");
     char key[17];
     approval_key(root, &r, key);
     approve(key);

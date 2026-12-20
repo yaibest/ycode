@@ -110,7 +110,7 @@ void yc_llm_messages_event(yc_llm_dec *d, const char *ev, size_t nev, yyjson_val
         yyjson_val *e = yyjson_obj_get(root, "error");
         size_t n, ne;
         const char *m = yc_llm_jstr(e, "message", &n), *et = yc_llm_jstr(e, "type", &ne);
-        char *why = m ? yc_strndup(m, yc_utf8_cut(m, n, 500)) : NULL;
+        char *why = m ? yb_strndup(m, yb_utf8_cut(m, n, 500)) : NULL;
         yc_llm_fail(d, fn, u, err_of(et, ne), why ? why : "the server stopped with an error");
         free(why);
     }

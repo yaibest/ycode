@@ -6,38 +6,38 @@
 #include <stdlib.h>
 #include <string.h>
 
-static bool lines_are(const yc_bookmarks *b, int n, const size_t *want) {
+static bool lines_are(const yb_bookmarks *b, int n, const size_t *want) {
     if (b->n != n) return false;
     for (int i = 0; i < n; i++) if (b->lines[i] != want[i]) return false;
     return true;
 }
 
 void test_bookmarks(void) {
-    yc_bookmarks b = { 0 };
-    CHECK(yc_bookmarks_toggle(&b, 5) && yc_bookmarks_toggle(&b, 1) && yc_bookmarks_toggle(&b, 9));
+    yb_bookmarks b = { 0 };
+    CHECK(yb_bookmarks_toggle(&b, 5) && yb_bookmarks_toggle(&b, 1) && yb_bookmarks_toggle(&b, 9));
     CHECK(lines_are(&b, 3, (size_t[]){ 1, 5, 9 }));
-    CHECK(!yc_bookmarks_toggle(&b, 5) && lines_are(&b, 2, (size_t[]){ 1, 9 }));
+    CHECK(!yb_bookmarks_toggle(&b, 5) && lines_are(&b, 2, (size_t[]){ 1, 9 }));
     size_t l;
-    CHECK(yc_bookmarks_next(&b, 1, &l) && l == 9 && yc_bookmarks_next(&b, 9, &l) && l == 1);   /* wraps */
-    CHECK(yc_bookmarks_prev(&b, 9, &l) && l == 1 && yc_bookmarks_prev(&b, 0, &l) && l == 9);
-    yc_bookmarks_free(&b);
+    CHECK(yb_bookmarks_next(&b, 1, &l) && l == 9 && yb_bookmarks_next(&b, 9, &l) && l == 1);   /* wraps */
+    CHECK(yb_bookmarks_prev(&b, 9, &l) && l == 1 && yb_bookmarks_prev(&b, 0, &l) && l == 9);
+    yb_bookmarks_free(&b);
 
     /* through the text's listener: lines inserted above move them, removed lines take theirs */
     const char *src = "a\nb\nc\nd\ne\n";
-    yc_text *t = yc_text_new(src, strlen(src), false);
-    yc_text_listen(t, yc_bookmarks_follow, &b);
-    yc_bookmarks_set(&b, 1, true);
-    yc_bookmarks_set(&b, 3, true);
-    yc_text_replace(t, 0, 0, "x\ny\n", 4);                   /* two lines above */
+    yb_text *t = yb_text_new(src, strlen(src), false);
+    yb_text_listen(t, yb_bookmarks_follow, &b);
+    yb_bookmarks_set(&b, 1, true);
+    yb_bookmarks_set(&b, 3, true);
+    yb_text_replace(t, 0, 0, "x\ny\n", 4);                   /* two lines above */
     CHECK(lines_are(&b, 2, (size_t[]){ 3, 5 }));
-    yc_text_replace(t, yc_text_line_start(t, 3), 2, "", 0);   /* line 3 ("b\n") deleted whole */
+    yb_text_replace(t, yb_text_line_start(t, 3), 2, "", 0);   /* line 3 ("b\n") deleted whole */
     CHECK(lines_are(&b, 1, (size_t[]){ 4 }));
-    yc_text_replace(t, yc_text_line_start(t, 4) + 1, 0, "zz", 2);   /* typing on the line keeps it */
+    yb_text_replace(t, yb_text_line_start(t, 4) + 1, 0, "zz", 2);   /* typing on the line keeps it */
     CHECK(lines_are(&b, 1, (size_t[]){ 4 }));
-    yc_text_replace(t, yc_text_line_start(t, 2), yc_text_line_start(t, 4) + 1 - yc_text_line_start(t, 2), "q", 1);   /* joined into line 2 */
+    yb_text_replace(t, yb_text_line_start(t, 2), yb_text_line_start(t, 4) + 1 - yb_text_line_start(t, 2), "q", 1);   /* joined into line 2 */
     CHECK(b.n == 0 || (b.n == 1 && b.lines[0] == 2));
-    yc_text_free(t);
-    yc_bookmarks_free(&b);
+    yb_text_free(t);
+    yb_bookmarks_free(&b);
 
     /* the formatter table */
     CHECK(!strcmp(yc_format_nth("src/a.c", 0), "clang-format") && !yc_format_nth("src/a.c", 1));

@@ -10,32 +10,32 @@ static void backup_cmd(int64_t root, const char *path, const char *text, int has
 }
 
 /* the bookmarks of files closed, back when they open again (while ycode runs) */
-static struct { int64_t root; char *path; yc_bookmarks *bm; } kept_marks[KEPT_MARKS];
+static struct { int64_t root; char *path; yb_bookmarks *bm; } kept_marks[KEPT_MARKS];
 static int nkept_marks;
 
-static yc_bookmarks *marks_take(int64_t root, const char *path) {
+static yb_bookmarks *marks_take(int64_t root, const char *path) {
     for (int i = 0; i < nkept_marks; i++)
         if (kept_marks[i].root == root && !strcmp(kept_marks[i].path, path)) {
-            yc_bookmarks *b = kept_marks[i].bm;
+            yb_bookmarks *b = kept_marks[i].bm;
             free(kept_marks[i].path);
             kept_marks[i] = kept_marks[--nkept_marks];
             return b;
         }
-    return calloc(1, sizeof(yc_bookmarks));
+    return calloc(1, sizeof(yb_bookmarks));
 }
 
 static void marks_keep(void) {
     if (!D.bm) return;
-    if (!D.bm->n || !D.path) { yc_bookmarks_free(D.bm); free(D.bm); D.bm = NULL; return; }
+    if (!D.bm->n || !D.path) { yb_bookmarks_free(D.bm); free(D.bm); D.bm = NULL; return; }
     if (nkept_marks == KEPT_MARKS) {   /* the oldest goes */
         free(kept_marks[0].path);
-        yc_bookmarks_free(kept_marks[0].bm);
+        yb_bookmarks_free(kept_marks[0].bm);
         free(kept_marks[0].bm);
         memmove(&kept_marks[0], &kept_marks[1], sizeof kept_marks[0] * (KEPT_MARKS - 1));
         nkept_marks--;
     }
     kept_marks[nkept_marks].root = D.root;
-    kept_marks[nkept_marks].path = yc_strdup(D.path);
+    kept_marks[nkept_marks].path = yb_strdup(D.path);
     kept_marks[nkept_marks++].bm = D.bm;
     D.bm = NULL;
 }
@@ -45,12 +45,12 @@ void close_doc(void) {
     if (D.backed && D.path) backup_cmd(D.root, D.path, NULL, 0);   /* closed with no edits: its backup goes */
     free(D.blk);
     free(D.probs);
-    yc_symbols_free(D.syms, D.nsyms);
+    yb_symbols_free(D.syms, D.nsyms);
     ed_words_free(&D.words);
-    yc_text_free(D.text);
-    yc_history_free(D.hist);
-    yc_highlighter_free(D.hl);
-    if (D.map) yc_file_unmap(D.map, D.map_size);
+    yb_text_free(D.text);
+    yb_history_free(D.hist);
+    yb_highlighter_free(D.hl);
+    if (D.map) yb_file_unmap(D.map, D.map_size);
     free(D.owned);
     free(D.path);
     free(D.base);
@@ -71,14 +71,14 @@ static const char *root_dir(int64_t root) { return model_root_path(root); }
  * only when the lengths match. */
 bool dirty(void) {
     if (!D.hist) return false;
-    unsigned long v = yc_history_version(D.hist);
+    unsigned long v = yb_history_version(D.hist);
     if (v == D.saved) return false;
     if (v != D.same_for) {
         D.same_for = v;
         D.same = false;
-        size_t n = yc_text_len(D.text);
+        size_t n = yb_text_len(D.text);
         if (D.base && n == strlen(D.base)) {
-            char *now = yc_text_dup(D.text, 0, n);
+            char *now = yb_text_dup(D.text, 0, n);
             D.same = now && !memcmp(now, D.base, n);
             free(now);
         }
@@ -105,7 +105,7 @@ static size_t park_bytes_max = PARK_BYTES_MAX;
  * close_doc does for a clean one): the file opened again restores them (A3) */
 static void evict_doc(void) {
     if (D.text && D.path && dirty()) {
-        char *all = yc_text_dup(D.text, 0, yc_text_len(D.text));
+        char *all = yb_text_dup(D.text, 0, yb_text_len(D.text));
         if (all) backup_cmd(D.root, D.path, all, 0);
         free(all);
         D.backed = 0;
@@ -148,7 +148,7 @@ static int park_victim(void) {
 
 static size_t parked_bytes(void) {
     size_t n = 0;
-    for (int i = 0; i < nparked; i++) n += parked[i].text ? yc_text_len(parked[i].text) : 0;
+    for (int i = 0; i < nparked; i++) n += parked[i].text ? yb_text_len(parked[i].text) : 0;
     return n;
 }
 
@@ -156,9 +156,9 @@ static size_t parked_bytes(void) {
 void put_away(void) {
     if (!D.text) return;
     fold_motion_end();
-    bool keep = dirty() || (!D.map && yc_text_len(D.text) <= PARK_CLEAN_MAX);
+    bool keep = dirty() || (!D.map && yb_text_len(D.text) <= PARK_CLEAN_MAX);
     if (!keep) { close_doc(); return; }
-    size_t mine = yc_text_len(D.text);
+    size_t mine = yb_text_len(D.text);
     while (nparked && (nparked >= park_max || parked_bytes() + mine > park_bytes_max)) drop_parked(park_victim());
     if (nparked >= park_max) { evict_doc(); return; }   /* park_max 0 */
     cui_ctx *ui = D.ui;
@@ -195,26 +195,26 @@ static void reloaded(const char *content) {
     if (!dirty()) {
         size_t a, b;
         if (yc_sync_apply(D.text, D.hist, content, n, DISK_ORIGIN, cui_time(D.ui), &D.anchor, &D.caret, &a, &b)) {
-            yc_highlighter_invalidate_from(D.hl, a);
+            yb_highlighter_invalidate_from(D.hl, a);
             D.pulse_first = a;
             D.pulse_last = b;
             D.pulse = kit_clock_start(D.ui, PULSE);
         }
-        D.saved = yc_history_version(D.hist);   /* the text is what is on disk */
-        yc_replace(&D.base, content);
+        D.saved = yb_history_version(D.hist);   /* the text is what is on disk */
+        yb_replace(&D.base, content);
         free(D.theirs);
         D.theirs = NULL;
         return;
     }
     int r = D.base ? yc_sync_merge(D.text, D.hist, D.base, strlen(D.base), content, n, DISK_ORIGIN, cui_time(D.ui), &D.anchor, &D.caret) : -1;
     if (r >= 0) {
-        if (r == 1) yc_highlighter_invalidate_from(D.hl, 0);
-        yc_replace(&D.base, content);
+        if (r == 1) yb_highlighter_invalidate_from(D.hl, 0);
+        yb_replace(&D.base, content);
         free(D.theirs);
         D.theirs = NULL;
         D.backed = 0;   /* backed up again: over the new disk text */
     } else {
-        yc_replace(&D.theirs, content);   /* a conflict: mine stays, the bar offers the disk version */
+        yb_replace(&D.theirs, content);   /* a conflict: mine stays, the bar offers the disk version */
         D.theirs_restored = false;
     }
 }
@@ -231,7 +231,7 @@ static struct {
     int64_t root;
     int slot;                      /* the editor that asked: only it takes the result */
     char *rel, *full;              /* what is being opened */
-    yc_text *text;                 /* the result: text over owned or map; NULL when the file could not be read */
+    yb_text *text;                 /* the result: text over owned or map; NULL when the file could not be read */
     char *owned;
     const void *map;
     size_t map_size;
@@ -239,7 +239,7 @@ static struct {
 
 static void load_main(void *arg) {
     (void)arg;
-    yc_text *text = NULL;
+    yb_text *text = NULL;
     char *owned = NULL;
     const void *map = NULL;
     size_t map_size = 0;
@@ -251,9 +251,9 @@ static void load_main(void *arg) {
                 owned = malloc((size_t)st.st_size + 1);
                 size_t n = owned ? fread(owned, 1, (size_t)st.st_size, f) : 0;
                 fclose(f);
-                if (owned) text = yc_text_new(owned, n, true);
+                if (owned) text = yb_text_new(owned, n, true);
             }
-        } else if ((map = yc_file_map(LD.full, &map_size)) != NULL) text = yc_text_new(map, map_size, true);
+        } else if ((map = yb_file_map(LD.full, &map_size)) != NULL) text = yb_text_new(map, map_size, true);
     }
     uv_mutex_lock(&LD.lock);
     LD.text = text;
@@ -262,13 +262,13 @@ static void load_main(void *arg) {
     LD.map_size = map_size;
     LD.done = true;
     uv_mutex_unlock(&LD.lock);
-    yc_wake_ui();
+    yb_wake_ui();
 }
 
 static void load_drop(void) {   /* a result nobody wants */
-    yc_text_free(LD.text);
+    yb_text_free(LD.text);
     free(LD.owned);
-    if (LD.map) yc_file_unmap(LD.map, LD.map_size);
+    if (LD.map) yb_file_unmap(LD.map, LD.map_size);
     LD.text = NULL;
     LD.owned = NULL;
     LD.map = NULL;
@@ -284,7 +284,7 @@ static int load_large(int64_t root, const char *rel) {
         if (r->error) {
             static int64_t told_root;
             static char told[512];
-            if (told_root != root || strcmp(told, rel)) { told_root = root; yc_snprintf(told, sizeof told, "%s", rel); yc_replace(&M.toast_text, TR(env_too_large)); M.toast_tone = 2; }
+            if (told_root != root || strcmp(told, rel)) { told_root = root; yb_snprintf(told, sizeof told, "%s", rel); yb_replace(&M.toast_text, TR(env_too_large)); M.toast_tone = 2; }
             return -1;
         }
         if (r->taken) { ui_res_refetch(k); return 0; }   /* (opened before, closed: asked again) */
@@ -292,7 +292,7 @@ static int load_large(int64_t root, const char *rel) {
         size_t n = 0;
         char *body = ui_res_take(k, &n);
         if (!body) return 0;
-        D.text = yc_text_new(body, n, true);
+        D.text = yb_text_new(body, n, true);
         D.owned = body;
         D.map = NULL;
         D.map_size = 0;
@@ -330,8 +330,8 @@ static int load_large(int64_t root, const char *rel) {
     if (!dir) return -1;
     LD.root = root;
     LD.slot = (int)(ed - eds);
-    LD.rel = yc_strdup(rel);
-    LD.full = yc_printf("%s/%s", dir, rel);
+    LD.rel = yb_strdup(rel);
+    LD.full = yb_printf("%s/%s", dir, rel);
     LD.done = false;
     LD.running = uv_thread_create(&LD.th, load_main, NULL) == 0;
     if (!LD.running) { free(LD.rel); free(LD.full); LD.rel = LD.full = NULL; return -1; }
@@ -392,8 +392,8 @@ int doc_sync(int64_t root, const char *path, int prio) {
             return 0;
         }
         D.owned = text;   /* the text's pieces point into it */
-        D.text = yc_text_new(text, n, true);
-        D.base = yc_strndup(text, n);
+        D.text = yb_text_new(text, n, true);
+        D.base = yb_strndup(text, n);
         D.backup_pending = true;
     } else if (fs.kind == FILE_LARGE) {
         int got = load_large(root, path);
@@ -417,20 +417,20 @@ static bool generated(int64_t root, const char *path) {
 
 static void doc_opened(int64_t root, const char *path) {
     D.root = root;
-    D.path = yc_strdup(path);
+    D.path = yb_strdup(path);
     if (generated(root, path)) D.read_only = D.generated = true;
-    D.hist = yc_history_new();
+    D.hist = yb_history_new();
     D.bm = marks_take(root, path);   /* bookmarks follow every edit, undo included */
     if (D.bm) {
-        size_t lines = yc_text_lines(D.text);
+        size_t lines = yb_text_lines(D.text);
         while (D.bm->n && D.bm->lines[D.bm->n - 1] >= lines) D.bm->n--;
-        yc_text_listen(D.text, yc_bookmarks_follow, D.bm);
+        yb_text_listen(D.text, yb_bookmarks_follow, D.bm);
     }
     char first[256];
-    size_t n = yc_text_read(D.text, 0, sizeof first - 1, first);
+    size_t n = yb_text_read(D.text, 0, sizeof first - 1, first);
     first[n] = 0;
     D.lang = ui_syntax_for_path(path, first);
-    D.hl = yc_highlighter_new(D.lang);
+    D.hl = yb_highlighter_new(D.lang);
 }
 
 /* Y5: a new language set: each document's language found again in it (by its name and first line) and colored again,
@@ -441,11 +441,11 @@ void ui_editor_syntax_changed(void) {
         ed = i < YC_EDITORS ? &eds[i] : &parked[i - YC_EDITORS];
         if (!D.text || !D.path) continue;
         char first[256];
-        size_t n = yc_text_read(D.text, 0, sizeof first - 1, first);
+        size_t n = yb_text_read(D.text, 0, sizeof first - 1, first);
         first[n] = 0;
         D.lang = ui_syntax_for_path(D.path, first);
-        yc_highlighter_free(D.hl);
-        D.hl = yc_highlighter_new(D.lang);
+        yb_highlighter_free(D.hl);
+        D.hl = yb_highlighter_new(D.lang);
         D.blk_text = NULL;
         D.syms_text = NULL;
     }
@@ -457,7 +457,7 @@ static void restore_backup(const char *text) {
     size_t a, b;
     if (yc_sync_apply(D.text, D.hist, text, strlen(text), 0, D.ui ? cui_time(D.ui) : 0, &D.anchor, &D.caret, &a, &b)) {
         D.backed = 1;
-        yc_replace(&M.toast_text, TR(editor_restored));
+        yb_replace(&M.toast_text, TR(editor_restored));
         M.toast_tone = 0;
     }
 }
@@ -495,7 +495,7 @@ static void backup_check(void) {
         else if (!dirty()) {
             restore_backup(text);
             if (moved && D.base) {
-                yc_replace(&D.theirs, D.base);
+                yb_replace(&D.theirs, D.base);
                 D.theirs_restored = true;
             }
         }
@@ -537,9 +537,9 @@ void backup_tick(double now) {
     for (int i = 0; i < YC_EDITORS + nparked; i++) {
         ed = i < YC_EDITORS ? &eds[i] : &parked[i - YC_EDITORS];
         if (!D.text || !D.path || D.map) continue;
-        unsigned long v = yc_history_version(D.hist);
-        if (dirty() && v != D.backed && yc_text_len(D.text) <= (16u << 20)) {
-            char *all = yc_text_dup(D.text, 0, yc_text_len(D.text));
+        unsigned long v = yb_history_version(D.hist);
+        if (dirty() && v != D.backed && yb_text_len(D.text) <= (16u << 20)) {
+            char *all = yb_text_dup(D.text, 0, yb_text_len(D.text));
             bool as_disk = D.base && !strcmp(all, D.base);   /* undone back to the disk's: nothing to keep */
             if (as_disk && D.backed) backup_cmd(D.root, D.path, NULL, 0);
             else if (!as_disk) {

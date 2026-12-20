@@ -131,8 +131,8 @@ static void hello(void) {
     h->i1 = YC_PROTO_VERSION;
     h->i3 = YC_PROTO_MIN;
     h->ver = YC_CAPS;
-    h->s2 = yc_strdup(L.name);
-    h->s3 = yc_strdup(L.build);
+    h->s2 = yb_strdup(L.name);
+    h->s3 = yb_strdup(L.build);
     YC_LINK_NPF.send(h);
 }
 
@@ -153,7 +153,7 @@ static const char *connect_env(const char *id) {
     } else return "ycc-env-route-bad";
     memset(psk, 0, sizeof psk);
     memset(L.pending_secret, 0, sizeof L.pending_secret);
-    yc_snprintf(L.env, sizeof L.env, "%s", e->id);
+    yb_snprintf(L.env, sizeof L.env, "%s", e->id);
     L.identity_bad = false;
     ycc_store_set_current(e->id);
     if (!YC_LINK_NPF.start(link_wake)) return "ycc-link-start";
@@ -183,9 +183,9 @@ static const char *run_op(ycc_op *op) {
             if ((why = ycc_store_add_platform_as(op->c, pid, got))) return why;
         }
         char route[64];
-        yc_snprintf(route, sizeof route, "npf:%s:%llu", pid, number);
+        yb_snprintf(route, sizeof route, "npf:%s:%llu", pid, number);
         if ((why = ycc_store_add(op->b, route, pid, id))) return why;
-        yc_snprintf(L.pending_secret, sizeof L.pending_secret, "%s", code);
+        yb_snprintf(L.pending_secret, sizeof L.pending_secret, "%s", code);
         memset(code, 0, sizeof code);
         cmodel_dirty("envs");
         return connect_env(id);
@@ -243,7 +243,7 @@ static void check_identity(const yc_msg *m) {
     yyjson_doc *d = yyjson_read(m->s1, strlen(m->s1), 0);
     yyjson_val *root = yyjson_doc_get_root(d);
     const char *machine = yyjson_get_str(yyjson_obj_get(root, "machine")), *name = yyjson_get_str(yyjson_obj_get(root, "name"));
-    bool ok = ycc_store_seen(L.env, machine, name, (int64_t)yc_now());
+    bool ok = ycc_store_seen(L.env, machine, name, (int64_t)yb_now());
     yyjson_doc_free(d);
     if (ok) { cmodel_dirty("envs"); return; }
     L.identity_bad = true;
@@ -391,7 +391,7 @@ static void on_status(uv_timer_t *t) {
     char st[200] = "";
     bool failed = false;
     if (L.linked) yc_link_npf_status(st, sizeof st, &failed);
-    else if (L.identity_bad) { yc_snprintf(st, sizeof st, "identity"); failed = true; }
+    else if (L.identity_bad) { yb_snprintf(st, sizeof st, "identity"); failed = true; }
     if (L.linked) {   /* the link's quality: the "link" view, when it changed */
         int path = 0, net = -1, ping = -1;
         bool plat = false;
@@ -404,7 +404,7 @@ static void on_status(uv_timer_t *t) {
         }
     }
     if (strcmp(st, L.status) || failed != L.failed) {
-        yc_snprintf(L.status, sizeof L.status, "%s", st);
+        yb_snprintf(L.status, sizeof L.status, "%s", st);
         L.failed = failed;
         ycc_views_link(L.status, L.failed, L.env);
         cmodel_dirty("app");
@@ -515,7 +515,7 @@ static void loop_main(void *arg) {
     const char *cur = ycc_store_current();
     if (cur && *cur) {
         char id[YCC_ENV_ID];
-        yc_snprintf(id, sizeof id, "%s", cur);
+        yb_snprintf(id, sizeof id, "%s", cur);
         const char *why = connect_env(id);
         if (why) toast_id(why);
     }
@@ -563,9 +563,9 @@ ycc *ycc_open(const ycc_options *o) {
     if (!ycc_store_open(o->data_dir)) return NULL;
     L.wake = o->wake;
     L.user = o->user;
-    L.name = yc_strdup(o->name && *o->name ? o->name : "phone");
-    L.build = yc_strdup(o->build);
-    L.data_dir = yc_strdup(o->data_dir);
+    L.name = yb_strdup(o->name && *o->name ? o->name : "phone");
+    L.build = yb_strdup(o->build);
+    L.data_dir = yb_strdup(o->data_dir);
     uv_mutex_init(&L.lock);
     uv_loop_init(&L.loop);
     uv_async_init(&L.loop, &L.in_async, on_inbox);
@@ -610,7 +610,7 @@ void ycc_close(ycc *c) {
 bool ycc_cmd(ycc *c, const char *json, size_t len) {
     if (!c || !json || len > YCC_CMD_MAX) return false;
     inbox *in = entry(IN_JSON);
-    in->data = yc_strndup(json, len);
+    in->data = yb_strndup(json, len);
     in->n = len;
     return push(in);
 }
@@ -626,7 +626,7 @@ bool ycc_attach(ycc *c, int64_t thread, int64_t project, int seq, int kind, cons
     in->b = project;
     in->i1 = seq;
     in->i2 = kind;
-    in->name = yc_strdup(name);
+    in->name = yb_strdup(name);
     return push(in);
 }
 
@@ -637,7 +637,7 @@ static bool term_entry(ycc *c, int type, int64_t root, int idx, int cols, int ro
     in->i1 = idx;
     in->i2 = cols;
     in->i3 = rows;
-    if (bytes && len) { in->data = yc_strndup(bytes, len); in->n = len; }
+    if (bytes && len) { in->data = yb_strndup(bytes, len); in->n = len; }
     return push(in);
 }
 
@@ -673,7 +673,7 @@ bool ycc_use(ycc *c, const char *key) {
     else {
         u = &L.keys[L.nkeys++];
         memset(u, 0, sizeof *u);
-        yc_snprintf(u->key, sizeof u->key, "%s", key);
+        yb_snprintf(u->key, sizeof u->key, "%s", key);
         u->refs = 1;
         added = true;
     }
@@ -696,7 +696,7 @@ void ycc_drop(ycc *c, const char *key) {
             in->type = IN_VCACHE;
             in->data = u->json;
             in->n = u->n;
-            in->name = yc_strdup(u->key);
+            in->name = yb_strdup(u->key);
             u->json = NULL;
             free(u->bytes);
             L.keys[i] = L.keys[--L.nkeys];
@@ -733,7 +733,7 @@ bool ycc_next_change(ycc *c, char *out, size_t cap) {
     uv_mutex_lock(&L.lock);
     for (int i = 0; i < L.nkeys && !got; i++)
         if (L.keys[i].changed) {
-            yc_snprintf(out, cap, "%s", L.keys[i].key);
+            yb_snprintf(out, cap, "%s", L.keys[i].key);
             L.keys[i].changed = false;
             L.nchanged--;
             got = true;
@@ -748,7 +748,7 @@ char *ycc_view(ycc *c, const char *key, size_t *len, uint64_t *ver) {
     uv_mutex_lock(&L.lock);
     for (int i = 0; i < L.nkeys; i++)
         if (!strcmp(L.keys[i].key, key) && L.keys[i].json) {
-            out = yc_strndup(L.keys[i].json, L.keys[i].n);
+            out = yb_strndup(L.keys[i].json, L.keys[i].n);
             if (len) *len = L.keys[i].n;
             if (ver) *ver = L.keys[i].ver;
             break;
@@ -780,7 +780,7 @@ char *ycc_stats(ycc *c) {
     int keys = L.nkeys, inbox_n = L.nin;
     size_t bytes = 0;
     for (int i = 0; i < L.nkeys; i++) bytes += L.keys[i].n;
-    char *out = yc_printf("{\"frames\":%lu,\"published\":%lu,\"same\":%lu,\"cmds\":%lu,\"cmd_errors\":%lu,\"keys\":%d,\"inbox\":%d,"
+    char *out = yb_printf("{\"frames\":%lu,\"published\":%lu,\"same\":%lu,\"cmds\":%lu,\"cmd_errors\":%lu,\"keys\":%d,\"inbox\":%d,"
                           "\"view_bytes\":%zu,\"events\":%lu,\"items_loaded_peak\":%lu,\"dirty_overflows\":%lu,\"res_keys\":%d,"
                           "\"res_cached_bytes\":%zu}",
                           L.snap.frames, L.snap.published, L.snap.same, L.snap.cmds, L.snap.cmd_errors, keys, inbox_n, bytes, L.snap.events,

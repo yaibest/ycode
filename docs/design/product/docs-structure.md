@@ -44,7 +44,7 @@ S1（拆 `editor.c`）在 [`editor/analysis-thread.md`](../editor/analysis-threa
 
 | 编号 | 问题 | 做法 | 级 | 量 |
 |---|---|---|---|---|
-| S2 | 重复：top-k 插入排序 4 份（`picker.c` 3、`composer.c` 1）；`shimmer_text` / `faded_text` 两份（`threadlist.c`、`chat.c`）；“悬停留到下一帧”3 处 | top-k 进 `text/fuzzy.c`（`yc_topk`）；后两个进 kit | P3 | 已做 12-01：`yc_topk_add`（5 处）；`kit_paint_sweep`、`kit_paint_fade_edge`。“悬停留到下一帧”只找到 `threadlist.c` 一处成形的写法，没动 |
+| S2 | 重复：top-k 插入排序 4 份（`picker.c` 3、`composer.c` 1）；`shimmer_text` / `faded_text` 两份（`threadlist.c`、`chat.c`）；“悬停留到下一帧”3 处 | top-k 进 `text/fuzzy.c`（`yc_topk`）；后两个进 kit | P3 | 已做 12-01：`yb_topk_add`（5 处）；`kit_paint_sweep`、`kit_paint_fade_edge`。“悬停留到下一帧”只找到 `threadlist.c` 一处成形的写法，没动 |
 | S5 | `model_apply` 约 265 行、`ui_tabs_strip` 约 200 行、`ui_picker` 约 170 行 | 改到这些函数时顺手按事件种类 / 阶段拆出静态函数，**不单独立项** | P3 | 不单独做（规则，见左） |
 | S6 | `yc_theme_parse`（从 JSON 读主题）写好了但没有地方调用，也没有 fuzz target | **已定（2026-11-30）：接上**，做成自定义主题，见 [`custom-themes.md`](custom-themes.md)。`fuzz_theme` 先补 | P3 | 中 |
 

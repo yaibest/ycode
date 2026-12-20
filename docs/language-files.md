@@ -4,7 +4,7 @@
 
 - 设计和取舍：`docs/design/editor/custom-syntax.md`（Y1–Y6）
 - 实现说明：`docs/editor.md` 的“按 token 配色、用户的语言文件”
-- 解析器：`src/syntax/langfile.c`；字段的定义：`src/syntax/syntax.h` 的 `yc_language`
+- 解析器：`src/syntax/langfile.c`；字段的定义：`src/syntax/syntax.h` 的 `yb_language`
 
 ## 1. 快速开始
 
@@ -290,6 +290,6 @@ token 的名字：`text keyword builtin type string escape number comment functi
 
 ## 11. 给 ycode 开发者
 
-- 解析在 `src/syntax/langfile.c`，纯函数：字节进、语言集出（`yc_syn_set_build`），core 和 UI 各建一份。加字段时：`yc_language` 加成员 → `langfile.c` 的 `FIELDS` 表加一行（新的组合可能让词法器出问题的，先放进 `F_LOCKED`）→ `tests/fuzz/fuzz_synlang.c` 的拼装表加上它 → 跑 `tools/fuzz.sh 60 fuzz_synlang` → 更新本文第 4 节。
+- 解析在 `src/syntax/langfile.c`，纯函数：字节进、语言集出（`yb_syn_set_build`），core 和 UI 各建一份。加字段时：`yb_language` 加成员 → `langfile.c` 的 `FIELDS` 表加一行（新的组合可能让词法器出问题的，先放进 `F_LOCKED`）→ `tests/fuzz/fuzz_synlang.c` 的拼装表加上它 → 跑 `tools/fuzz.sh 60 fuzz_synlang` → 更新本文第 4 节。
 - 错误码是 `YC_SYNF_*`（`syntax.h`），文案在 `src/ui/lang/locales/*/settings.ftl` 的 `syntax-*`，由 UI 翻译；core 不发英文。
 - 内置语言来自 Winc（`lang_table.c` 由 `tools/winc-syntax-langs.py` 生成，不手改，要和 Winc 零差异），新语言不进内置表，一律走语言文件。以后插件系统的数据型插件也会提供同样格式的语言文件（`contributes.syntaxes`）。
