@@ -27,7 +27,7 @@
 - **约定就是 libnpf 固定版本的协议**：`docs/protocol/signaling.md`、`data-channel.md`，`docs/design/nat-traversal.md`、`security.md`（libnpf 仓库）。ycode 固定在 vendored 的 0.9.28 上。
 - 已经发出去的各版 ycode 带着各自的 libnpf，平台要同时支持（消息带 `v`）。升级 libnpf 的顺序：平台先支持新版本，再发带新 libnpf 的 ycode。
 - libnpf 的 `tests/unit/vectors_go.h` 是作者的 Go 测试生成的跨语言向量，反过来当 Go 这边的测试向量。
-- 库的问题以提交记在 fork `yaibest/libnpf` 的 `ycode` 分支上（`third_party/libnpf` 是指向它的 submodule；2026-12-19 前是 `patches/` 里的补丁），可以的话提给上游。
+- 库的问题以提交记在 fork `yaibest/libnpf` 的 `yaibest` 分支（2026-12-20 前叫 `ycode`）上（`third_party/libnpf` 是指向它的 submodule；2026-12-19 前是 `patches/` 里的补丁），可以的话提给上游。
 
 ## 范围
 

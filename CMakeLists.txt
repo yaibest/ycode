@@ -27,7 +27,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 # only the phone apps' library (plan 17, tools/build-client.sh): for iOS and Android, where nothing else is built
 option(YCODE_CLIENT_ONLY "Build only ycode_client, the phone apps' library" OFF)
 
-# CUI (a submodule: yaibest/CUI's ycode branch; see its README.ycode.md)
+# CUI (a submodule: yaibest/CUI's yaibest branch; see its README.ycode.md)
 set(CUI_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(CUI_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 # macOS draws with Metal (OpenGL is deprecated there and its driver holds ~60 MB more);
