@@ -7,6 +7,7 @@
  * Long text scrolls in the card (at most half the pane, ui_ask_body_most); the head and the buttons stay seen.
  * The answer goes as "answers:" and {question id: [labels, or the typed text]} (core/state.c yc_question_answers). */
 #include "ui/ui_internal.h"
+#include <ykit/askcard.h>
 #include <cui/cui_app.h>
 #include <yyjson.h>
 #include <stdio.h>
@@ -170,40 +171,11 @@ static void choose(q_form *f, int o, double now) {
     f->go_at = now + Q_AUTO_NEXT;
 }
 
-typedef struct { int n; bool chosen, multi, hovered; float k; } option_paint;
-
-static void paint_option(cui_ctx *ui, cui_rect r, void *user) {
-    const option_paint *o = user;
-    const kit_palette *p = kit_pal();
-    kit_item_band(ui, r, o->chosen, true, o->hovered);
-    /* its number, the key that chooses it */
-    char num[4];
-    yb_snprintf(num, sizeof num, "%d", o->n);
-    cui_rect b = { r.x + 8, r.y + 8, 18, 18 };
-    cui_draw_rect(ui, b, CUI_CORNERS(4), kit_c(o->chosen ? p->accent_fill : p->hover));
-    float w = cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, num, -1).width;
-    cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ b.x + (b.w - w) / 2, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT_SMALL, b.y, b.h) },
-                  kit_c(o->chosen ? p->text_on_accent : p->text_muted), num, -1);
-    /* chosen: a tick at the right (a box around it when any may be chosen) */
-    cui_rect m = { r.x + r.w - 26, r.y + 8, 18, 18 };
-    if (o->multi) cui_draw_rect_border(ui, m, CUI_CORNERS(4), o->chosen ? kit_c(p->accent_fill) : (cui_color){ 0, 0, 0, 0 }, kit_c(o->chosen ? p->accent_fill : p->border), 1);
-    if (o->chosen) cui_draw_icon(ui, CUI_ICON_CHECK, m, 13, kit_c(o->multi ? p->text_on_accent : p->accent));
-}
-
+/* an option as YKit's row (kit_choice_row): its number, its label (a driver's own: pi's Yes / No) and description */
 static void option_row(cui_ctx *ui, q_form *f, int o, double now) {
     const q_question *q = &f->q[f->at];
-    option_paint op = { o + 1, (f->sel[f->at] >> o) & 1u && (q->multi || !f->typed[f->at]), q->multi, false, 1 };
-    cui_push_id_int(ui, o);
-    op.hovered = kit_hovering(ui, "opt");
-    cui_box(ui, .dir = CUI_STACK, .width = CUI_FILL) {
-        if (kit_painted(ui, "opt", CUI_FILL, CUI_FILL, paint_option, &op, sizeof op).clicked) choose(f, o, now);
-        cui_column(ui, .width = CUI_FILL, .pad_left = 36, .pad_right = 34, .pad_y = 7, .gap = 2) {
-            kit_text(ui, yc_tr_core_rot(q->label[o]), .fill = true, .anywhere = true);   /* (a driver's own labels: pi's Yes / No) */
-            if (q->desc[o] && *q->desc[o]) kit_text(ui, q->desc[o], .small = true, .tone = KIT_TONE_MUTED, .fill = true, .anywhere = true);
-        }
-    }
-    if (op.hovered) cui_set_cursor(ui, CUI_CURSOR_HAND);
-    cui_pop_id(ui);
+    bool chosen = (f->sel[f->at] >> o) & 1u && (q->multi || !f->typed[f->at]);
+    if (kit_choice_row(ui, o + 1, chosen, q->multi, yc_tr_core_rot(q->label[o]), q->desc[o])) choose(f, o, now);
 }
 
 void ui_question_test_type(const ui_thread *t, const char *text) {   /* self test: one's own answer to the question shown */
@@ -221,9 +193,8 @@ void ui_question_card(cui_ctx *ui, ui_thread *t, bool focused) {
     shown_at = f ? f->at : -1;
     if (!f) return;
     double now = cui_time(ui), since = now - ui_chat_first_shown(t->id * 1000003 + t->ask_seq, now);
-    float in = since >= 0.18 ? 1 : (float)(since / 0.18);
     float turn_in = f->turned > 0 && now - f->turned < 0.16 ? (float)((now - f->turned) / 0.16) : 1;
-    if (in < 1 || turn_in < 1) cui_request_wakeup(ui, 1.0f / 60);
+    if (turn_in < 1) cui_request_wakeup(ui, 1.0f / 60);   /* (the card's own fade-in: kit_ask_card) */
     if (f->go_at > 0) {   /* a one-answer click a moment ago: on */
         if (now >= f->go_at) { f->go_at = 0; if (go_on(t, f, now)) return; }
         else cui_request_wakeup(ui, (float)(f->go_at - now));
@@ -231,9 +202,7 @@ void ui_question_card(cui_ctx *ui, ui_thread *t, bool focused) {
     q_question *q = &f->q[f->at];
     bool skip = false, back = false, next = false;
     cui_push_id_int(ui, t->ask_seq);
-    cui_column(ui, .id = "ask-card", .width = CUI_FILL, .pad = 14, .gap = 10, .bg = kit_c(p->popup_bg), .border = 1,
-               .border_color = kit_over(p->popup_bg, p->popup_border), .radius = 10, .elevation = CUI_ELEVATION_FLOATING,
-               .opacity = in < 0.02f ? 0.02f : in) {
+    kit_ask_card(ui, since) {
         /* the head: what it is about (the agent's short header), which of them, how many more wait */
         cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER) {
             cui_box(ui, .pad_x = 7, .pad_y = 2, .radius = 5, .bg = kit_over(p->popup_bg, p->hover)) {
@@ -253,9 +222,7 @@ void ui_question_card(cui_ctx *ui, ui_thread *t, bool focused) {
             }
         }
         /* the question, its options and the field for one's own, scrolling past the card's share of the pane */
-        float most = ui_ask_body_most(t);
-        float had = cui_scroll_get(ui, "ask-body").content_h;
-        cui_scroll(ui, .id = "ask-body", .width = CUI_FILL, .height = CUI_PX(had > 0 && had < most ? had : most)) {
+        kit_ask_body(ui, ui_ask_body_most(t), 0) {
             cui_push_id_int(ui, f->at);
             cui_column(ui, .width = CUI_FILL, .gap = 4, .opacity = turn_in < 0.02f ? 0.02f : turn_in) {
                 cui_box(ui, .width = CUI_FILL, .pad_bottom = 6) { kit_text(ui, q->text, .fill = true, .anywhere = true); }
@@ -280,11 +247,11 @@ void ui_question_card(cui_ctx *ui, ui_thread *t, bool focused) {
             cui_pop_id(ui);
         }
         cui_row(ui, .width = CUI_FILL, .gap = 8, .justify = CUI_JUSTIFY_END, .align = CUI_ALIGN_CENTER) {
-            if (ui_chat_button(ui, "q-skip", TR(chat_question_skip), "Esc", false)) skip = true;
+            if (kit_key_button(ui, "q-skip", TR(chat_question_skip), "Esc", false)) skip = true;
             cui_box(ui, .width = CUI_FILL) {}
-            if (f->at > 0 && ui_chat_button(ui, "q-back", TR(chat_question_back), NULL, false)) back = true;
+            if (f->at > 0 && kit_key_button(ui, "q-back", TR(chat_question_back), NULL, false)) back = true;
             bool last = f->at == f->nq - 1;
-            if (ui_chat_button(ui, "q-next", last ? TR(chat_question_submit) : TR(chat_question_next), "\xe2\x86\xb5", has_answer(f, f->at))) next = true;
+            if (kit_key_button(ui, "q-next", last ? TR(chat_question_submit) : TR(chat_question_next), "\xe2\x86\xb5", has_answer(f, f->at))) next = true;
         }
     }
     card_rect = cui_get_rect(ui, cui_make_id(ui, "ask-card"));

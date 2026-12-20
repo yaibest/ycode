@@ -5,6 +5,7 @@
 #include "ui/ui_internal.h"
 #include <ykit/split.h>
 #include <ykit/toolrow.h>
+#include <ykit/askcard.h>
 #include "proto/items.h"
 #include <cui/cui_app.h>
 #include <math.h>
@@ -612,38 +613,8 @@ static void thought_item(cui_ctx *ui, ui_thread *t, ui_item *it, bool thinking) 
 }
 
 /* Winc's buttons: the primary on accent_fill, the others on selected_inactive; 26 high, radius 6 */
-typedef struct { char label[64], keys[16]; bool primary, hovered; } wbutton_paint;
-
-static void paint_wbutton(cui_ctx *ui, cui_rect r, void *user) {
-    const wbutton_paint *b = user;
-    const kit_palette *p = kit_pal();
-    cui_draw_rect(ui, r, CUI_CORNERS(KIT_RADIUS_ROW), kit_c(b->primary ? p->accent_fill : p->selected_inactive));
-    if (b->hovered) cui_draw_rect(ui, r, CUI_CORNERS(KIT_RADIUS_ROW), kit_c(p->hover));
-    float w = cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT, b->label, -1).width, kw = 0;
-    if (b->keys[0]) kw = cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, b->keys, -1).width + 6;
-    float x = r.x + (r.w - w - kw) / 2;
-    cui_color c = kit_c(b->primary ? p->text_on_accent : p->text);
-    cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT, (cui_vec2){ x, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT, r.y, r.h) }, c, b->label, -1);
-    if (kw > 0)   /* the key that answers the same, lighter */
-        cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ x + w + 6, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT_SMALL, r.y, r.h) },
-                      kit_c(b->primary ? kit_alpha(p->text_on_accent, 0.7f) : p->text_dim), b->keys, -1);
-}
-
-bool ui_chat_button(cui_ctx *ui, const char *id, const char *label, const char *keys, bool primary) {
-    wbutton_paint b;
-    memset(&b, 0, sizeof b);
-    yb_snprintf(b.label, sizeof b.label, "%s", label);
-    if (keys) yb_snprintf(b.keys, sizeof b.keys, "%s", keys);
-    b.primary = primary;
-    b.hovered = kit_hovering(ui, id);
-    float w = cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT, b.label, -1).width + 24;
-    if (b.keys[0]) w += cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, b.keys, -1).width + 6;
-    bool clicked = kit_painted(ui, id, CUI_PX(w), CUI_PX(26), paint_wbutton, &b, sizeof b).clicked;
-    if (b.hovered) cui_set_cursor(ui, CUI_CURSOR_HAND);
-    return clicked;
-}
-
-#define wbutton_keys ui_chat_button
+/* buttons with the key answering the same: YKit's kit_key_button (ykit/askcard.h) */
+#define wbutton_keys kit_key_button
 static bool wbutton(cui_ctx *ui, const char *id, const char *label, bool primary) { return wbutton_keys(ui, id, label, NULL, primary); }
 
 static void permission_options(cui_ctx *ui, ui_thread *t, ui_item *it) {
@@ -735,6 +706,8 @@ float ui_ask_body_most(const ui_thread *t) {
     float most = (t->pane_h > 0 ? t->pane_h : 600) * ASK_CARD_SHARE - ASK_CARD_CHROME;
     return most < ASK_BODY_MIN ? ASK_BODY_MIN : most;
 }
+static void ask_card(cui_ctx *ui, ui_thread *t, bool focused);
+void ui_chat_test_ask_card(cui_ctx *ui, ui_thread *t) { ask_card(ui, t, false); }   /* self test (KITSHOTS): a request's card, not focused */
 void ui_chat_test_card_fit(cui_rect *card, cui_rect *area, cui_rect *body) { *card = card_rect; *area = card_area; *body = card_body; }
 
 /* the request as the card shows it, from the summary's title and detail (EV_SUMMARY) and its tool's row */
@@ -1184,14 +1157,10 @@ static void ask_card(cui_ctx *ui, ui_thread *t, bool focused) {
     int allow = n && o[0].role == UI_ASK_ALLOW ? 0 : -1, reject = -1;
     for (int k = 0; k < n && reject < 0; k++) if (o[k].role == UI_ASK_REJECT) reject = k;
     double now = cui_time(ui), since = now - first_shown(t->id * 1000003 + t->ask_seq, now);
-    float in = since >= 0.18 ? 1 : (float)(since / 0.18);
-    if (in < 1) cui_request_wakeup(ui, 1.0f / 60);
     const char *chosen = NULL;
     cui_push_id_int(ui, t->ask_seq);
     bool menu_open = cui_popover_is_open(ui, "ask-more-menu");   /* Esc closes it, it does not reject */
-    cui_column(ui, .id = "ask-card", .width = CUI_FILL, .pad = 14, .gap = 10, .bg = kit_c(p->popup_bg), .border = 1,
-               .border_color = kit_over(p->popup_bg, p->popup_border), .radius = 10, .elevation = CUI_ELEVATION_FLOATING,
-               .opacity = in < 0.02f ? 0.02f : in) {
+    kit_ask_card(ui, since) {
         /* what it is (research/ycode-对话页优化设计.html 7): the kind's icon and name; the agent's reason in
          * words; the command or the path it works on in a block of code */
         ask_view v;
@@ -1207,9 +1176,7 @@ static void ask_card(cui_ctx *ui, ui_thread *t, bool focused) {
         }
         /* the reason and the command (or the diffs) in a scroll area as tall as they are, at most what leaves the card
          * ASK_CARD_SHARE of the pane: a long command scrolls in it, the kind and the buttons stay seen */
-        float most = ui_ask_body_most(t);
-        float had = cui_scroll_get(ui, "ask-body").content_h;
-        cui_scroll(ui, .id = "ask-body", .width = CUI_FILL, .height = CUI_PX(had > 0 && had < most ? had : most), .gap = 10) {
+        kit_ask_body(ui, ui_ask_body_most(t), 10) {
             ui_tool_summary ts;   /* the reason: the agent's own; else its words for the command */
             bool summed = v.tool && ui_tool_sum(t, v.tool, &ts);
             if (v.reason[0]) kit_text(ui, v.reason, .fill = true);

@@ -300,6 +300,7 @@ static bool same_folder(const char *a, const char *b) { return yb_path_same(a, b
  * error, not seen) */
 #define GALLERY 9
 static bool kit_cards_on;   /* KITSHOTS: the message cards' window (kit_cards_frame, by selftest_after) */
+static bool kit_asks_on;    /* KITSHOTS: the request and question cards' window (kit_asks_frame) */
 static struct { bool on; int changed; } gallery;
 typedef struct { kit_tile t[GALLERY]; cui_color bg, border; } gallery_paint;
 static void paint_gallery(cui_ctx *ui, cui_rect r, void *user) {
@@ -11765,7 +11766,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
              * files, two of one name, a preview, the changes, a conversation */
             static const char *names[] = { "kit-tree", "kit-tree-selected", "kit-tabs", "kit-dock", "kit-term", "kit-editor",
                                            "kit-editor-find", "kit-editor-fold", "kit-editor-suggest", "kit-chat",
-                                           "kit-cards" };
+                                           "kit-cards", "kit-asks" };
             enum { NSHOTS = (int)(sizeof names / sizeof names[0]) };
             static int phase, shots;
             if (!t) break;
@@ -11820,11 +11821,14 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 kit_editor_test_caret(6, 0);
                 kit_editor_test_type(ui, "    to");
                 break;
-            case 9:   /* the agent's side (step 4.6): the turn's conversation, ended (tool rows, an approval answered, a reply) */
+            case 9:   /* the agent's side (step 4.6): the turn's conversation, ended (tool rows, an approval answered, a reply).
+                       * Its "worked" is the turn's seconds, 1 or 2 by the run: the window's copy says 1 for these pictures */
                 ui_tab_open_thread(t->id);
+                for (int i = 0; i < t->nitems; i++) if (t->items[i].kind == IT_USER) t->items[i].status = 1;
                 break;
             case 10: kit_cards_on = true; break;   /* message cards (step 4.6.2), fixed data, in a window over the rest */
-            default: kit_cards_on = false; M.term_open = false; ui_pref_set(PREF_LAYOUT, LAYOUT_IDE); ui_pref_set(PREF_DOCK_BENCH, 2); ui_pref_set(PREF_ANIMATIONS, 1); break;
+            case 11: kit_cards_on = false; kit_asks_on = true; break;   /* the request and question cards (step 4.6.3) */
+            default: kit_cards_on = kit_asks_on = false; M.term_open = false; ui_pref_set(PREF_LAYOUT, LAYOUT_IDE); ui_pref_set(PREF_DOCK_BENCH, 2); ui_pref_set(PREF_ANIMATIONS, 1); break;
             }
             if (phase / 2 < NSHOTS) { phase++; S.step_t = yb_now(); break; }
             fprintf(stderr, "selftest: kitshots shots=%d\n", shots);
@@ -16884,8 +16888,31 @@ static void kit_cards_frame(cui_ctx *ui) {
     }
 }
 
+/* KITSHOTS' request and question cards (step 4.6.3), from fixed data: a command to allow (its reason, its options,
+ * more under the menu) and a form of two questions (options with descriptions, one's own answer), in a window */
+static void kit_asks_frame(cui_ctx *ui) {
+    static ui_thread ask, q;
+    if (!ask.id) {
+        ask.id = 990011; ask.ask_seq = 7; ask.pending = 2; ask.pane_h = 700;
+        ask.ask_title = (char *)"Bash: make test";
+        ask.ask_detail = (char *)"Run the tests before committing, so a failure is seen first.\n\n{\"command\": \"make test && make check\"}";
+        ask.ask_options = (char *)"[{\"optionId\":\"allow\",\"kind\":\"allow_once\",\"name\":\"Allow once\"},{\"optionId\":\"always\",\"kind\":\"allow_always\",\"name\":\"Always allow\"},{\"optionId\":\"reject\",\"kind\":\"reject_once\",\"name\":\"Reject\"}]";
+        q.id = 990012; q.ask_seq = 3; q.pending = 1; q.pane_h = 700;
+        q.ask_title = (char *)"question";
+        q.ask_detail = (char *)"{\"ycode.questions\":[{\"id\":\"fmt\",\"header\":\"Format\",\"question\":\"Which format should the export write?\",\"options\":[{\"label\":\"Markdown\",\"description\":\"Headings and lists, read anywhere\"},{\"label\":\"HTML\",\"description\":\"One page with its styles\"},{\"label\":\"Plain text\"}],\"other\":true},{\"id\":\"parts\",\"header\":\"Parts\",\"question\":\"What goes in it?\",\"multi\":true,\"options\":[{\"label\":\"Messages\"},{\"label\":\"Tool calls\"}]}]}";
+    }
+    bool open = true;
+    kit_modal(ui, "kit-asks", &open, .width = 640, .height = 640) {
+        cui_column(ui, .width = CUI_FILL, .gap = 16, .pad = 16) {
+            ui_chat_test_ask_card(ui, &ask);
+            ui_question_card(ui, &q, false);
+        }
+    }
+}
+
 void selftest_after(cui_ctx *ui, cui_app *app) {
     if (kit_cards_on) kit_cards_frame(ui);
+    if (kit_asks_on) kit_asks_frame(ui);
     if (!S.shot_pending) return;
     S.shot_pending = false;
     if (getenv("YCODE_BENCH")) return;   /* the read back holds GPU memory the bench would count */

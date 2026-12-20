@@ -538,7 +538,6 @@ int ui_question_test_at(cui_rect *card);                 /* self test: the quest
 void ui_question_test_type(const ui_thread *t, const char *text);   /* self test: one's own answer to the question shown */
 /* chat.c's, shared with the question card: a button with the key that does the same; when a card first showed (its fade);
  * the most a request card's body may be before it scrolls */
-bool ui_chat_button(cui_ctx *ui, const char *id, const char *label, const char *keys, bool primary);
 double ui_chat_first_shown(int64_t key, double now);
 float ui_ask_body_most(const ui_thread *t);                   /* ⌘0: the threads panel */
 void ui_toggle_terminal(int64_t root);
@@ -777,6 +776,7 @@ int ui_git_test_tree_row(const char *path);
 void ui_palette_open(cui_ctx *ui);   /* picker.c: ⇧⌘P, the picker on its commands */
 void ui_menubar_frame(cui_ctx *ui);   /* picker.c: the commands as macOS menus (L7), a pick run; each frame */
 unsigned ui_chat_test_card_frames(void);                 /* chat.c, self test: frames the request card was built in */
+void ui_chat_test_ask_card(cui_ctx *ui, ui_thread *t);   /* chat.c, self test: a request's card drawn for that thread */
 void ui_chat_test_card_fit(cui_rect *card, cui_rect *area, cui_rect *body);   /* chat.c, self test: the request card, the conversation's area, the card's scrolled body (last laid out) */
 int ui_chat_test_asks_answered(void);                    /* requests answered from the card */
 const char *ui_chat_test_group(int *built);             /* the last tool run's row as built; runs built last frame */
