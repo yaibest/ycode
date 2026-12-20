@@ -80,7 +80,7 @@ static void claude_skill_dirs(skill_job *j, const char *home) {
     for (int i = 0; j->nclaude < 16; i++) {
         const yc_agent *a = yc_agent_nth(i);
         if (!a) break;
-        if (a->disabled || a->driver != &YC_DRIVER_CLAUDE || (!a->home && !home)) continue;
+        if (a->disabled || a->driver != &YA_DRIVER_CLAUDE || (!a->home && !home)) continue;
         char *dir = a->home ? yb_printf("%s/skills", a->home) : yb_printf("%s/.claude/skills", home);
         bool dup = false;
         for (int k = 0; k < j->nclaude && !dup; k++) dup = !strcmp(j->claude_dirs[k], dir);

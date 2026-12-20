@@ -21,11 +21,9 @@
  *     modellist.c     that list's shapes parsed, where a base URL's list is (pure)
  *     login.c         the CLIs' logins driven from the window (claude auth, codex app-server's account methods)
  *     (YAgent's rpc/acp.c: JSON-RPC over a child's stdio, rpc/jsonl.c the lines; third_party/yagent)
- *     drv_acp.c       driver: Agent Client Protocol v1
+ *     yahost.c        what the core gives YAgent's drivers (drv/driver.h ya_host): the threads' fields, its functions, the loop
+ *     (YAgent's drv/acp.c, claude.c, codex.c, pi.c: the drivers: ACP v1, Claude Code's stream JSON, codex app-server, pi's RPC)
  *     (YAgent's tool/acp_meta.c: what ACP agents put in _meta, by meaning)
- *     drv_claude.c    driver: Claude Code stream-json control protocol
- *     drv_codex.c     driver: codex app-server
- *     drv_pi.c        driver: pi's RPC mode (pi --mode rpc)
  *     handoff.c       a thread's conversation as text for the agent it is switched to
  *     roles.c         batch 8: roles (roles.json, RK_ROLES, CMD_ROLE), what a session gets of its role
  *     roles_json.c    roles.json parsed and written (pure: fuzz_roles)
@@ -133,13 +131,13 @@
 #include <uv.h>
 #include <yyjson.h>
 
-typedef struct yc_driver yc_driver;
+#include "drv/driver.h"   /* (YAgent: the drivers, ya_driver / ya_host; ycode's structs below have its types' tags) */
+
+typedef ya_driver yc_driver;
 
 /* files attached to a prompt */
-typedef struct { char **paths; int n; char **b64; char **labels; } yc_files;   /* b64: each picture's data, read and encoded on the pool (C3); NULL none.
-                                                                               * labels: what the message calls each ("[Image 1]": its placeholder in the
-                                                                               * text), sent just before the picture; NULL, or NULL ones, none */
-const char *yc_files_b64(const yc_files *f, int i);   /* the picture's base64 made before, NULL none (not a picture, too big) */
+typedef ya_files yc_files;   /* b64: each picture's data, read and encoded on the pool (C3); labels: what the message calls
+                              * each ("[Image 1]"), sent just before the picture (YAgent's ya_files_*) */
 #define YC_IMAGE_MAX (10u << 20)   /* larger images are sent as links */
 struct yb_pty;
 
@@ -147,7 +145,7 @@ struct yb_pty;
 
 #define YC_UNLOAD_SECONDS 30.0   /* a thread's items stay in memory this long after the UI let go of them (and no agent runs) */
 
-typedef struct {
+typedef struct ya_item {
     int seq, kind, status, resolved;
     yb_buf text;
     char *title, *input, *output;
@@ -172,11 +170,11 @@ typedef struct {
 } yc_item;
 
 /* J54: tokens and money an agent spent (a turn's, or a thread's in all); usd < 0 not said */
-typedef struct { int64_t in, out, cache_read, cache_write; double usd; } yc_spent;
-#define YC_SPENT_NONE ((yc_spent){ 0, 0, 0, 0, -1 })
-static inline int64_t yc_spent_tokens(const yc_spent *s) { return s->in + s->out + s->cache_read + s->cache_write; }
+typedef ya_spent yc_spent;
+#define YC_SPENT_NONE YA_SPENT_NONE
+#define yc_spent_tokens ya_spent_tokens
 
-typedef struct yc_thread {
+typedef struct ya_conv {
     int64_t id, project;
     int64_t updated;                       /* when it was last saved (a turn ended, a title came): Unix seconds */
     char *title, *agent, *session, *branch, *worktree;
@@ -309,7 +307,7 @@ typedef struct yc_thread {
     double idle_since;                     /* when it last went idle with its agent running (yb_now), 0 not: hibernation's clock */
     yb_buf append;                         /* K1: text streamed this loop turn, not sent yet (append_seq's item) */
     int append_seq;
-    struct yc_thread *next;
+    struct ya_conv *next;
 } yc_thread;
 
 typedef struct yc_project {
@@ -670,11 +668,10 @@ yc_item *yc_ev_question(yc_thread *t, yyjson_val *questions, bool other_default,
 yyjson_doc *yc_question_answers(const yc_item *it, const char *option);
 void yc_ev_config(yc_thread *t, const char *config_json);
 void yc_ev_usage(yc_thread *t, int used, int size, const char *cost);
-void yc_ev_commands(yc_thread *t, const char *commands_json);   /* yc_cmd_add's list; kept for the agent (drafts, old threads) */
+void yc_ev_commands(yc_thread *t, const char *commands_json);   /* ya_cmd_add's list; kept for the agent (drafts, old threads) */
 /* one command into a list for yc_ev_commands: its description one line of at most YC_CMD_DESC bytes */
 #define YC_CMD_DESC 240
 #define YC_CMDS 400            /* commands a list keeps; past them, not listed */
-void yc_cmd_add(yyjson_mut_doc *d, yyjson_mut_val *arr, const char *name, const char *description, const char *hint, const char *group);
 /* the agent compacting its context: state 0 it starts (the row, running), 1 it is done, 2 it failed;
  * trigger "manual" or "auto" (NULL kept), tokens before and after (0 not known, kept) */
 void yc_ev_compact(yc_thread *t, int state, const char *trigger, int before, int after);
@@ -693,35 +690,11 @@ const char *yc_turn_resume_point(yc_thread *t, int turn);   /* turn is 1 based; 
 
 /* ---- drivers ---- */
 
-struct yc_driver {
-    const char *id;
-    /* Sends a prompt, starting the agent and its session first when needed.
-     * The core has already added the user item and set TH_STARTING.
-     * files: attached files (absolute paths), may be NULL. */
-    void (*prompt)(yc_thread *t, const char *text, const yc_files *files);
-    void (*cancel)(yc_thread *t);
-    /* answers a permission item; option NULL means cancelled */
-    void (*answer)(yc_thread *t, yc_item *it, const char *option);
-    void (*set_config)(yc_thread *t, const char *config_id, const char *value);
-    /* Ends the agent. After this the driver must never call back into t. */
-    void (*shutdown)(yc_thread *t);
-    /* can the agent go back to an earlier turn of its conversation? (checkpoint revert) */
-    bool (*can_rollback)(yc_thread *t);
-    /* forgets the conversation after turn `keep` (0 = everything); false when it cannot */
-    int (*rollback)(yc_thread *t, int keep);   /* YC_ROLLBACK_*: done, refused, or asked (G8: yc_rollback_answered later) */
-    /* puts a message into the turn running now; false when it cannot (no such way, no turn): the core queues it.
-     * NULL: the agent has none. One that fails later says so with yc_ev_steer_failed */
-    bool (*steer)(yc_thread *t, const char *text, const yc_files *files);
-    /* F5: stops a background task of its (the id as yc_ev_background listed it); false when it cannot. NULL: no way */
-    bool (*bg_stop)(yc_thread *t, const char *task);
-    /* tells the agent the thread's new name (renamed in ycode), so its own list shows the same; false when it cannot now
-     * (not running, the session not ready): the core sets rename_pending and the driver sends it once ready
-     * (yc_rename_flush). NULL: the agent has no names */
-    bool (*rename)(yc_thread *t, const char *title);
-};
+/* (the driver interface is YAgent's ya_driver: drv/driver.h) */
 void yc_rename_flush(yc_thread *t);   /* a driver whose session became ready: a rename made meanwhile sent (state.c) */
 
-extern const yc_driver YC_DRIVER_ACP, YC_DRIVER_CLAUDE, YC_DRIVER_CODEX, YC_DRIVER_PI;
+/* the drivers (YAgent's YA_DRIVER_ACP, _CLAUDE, _CODEX, _PI); the host they run on: core/agent/yahost.c */
+void yc_yahost_install(void);
 
 /* ---- agents ---- */
 
@@ -730,7 +703,7 @@ extern const yc_driver YC_DRIVER_ACP, YC_DRIVER_CLAUDE, YC_DRIVER_CODEX, YC_DRIV
 /* An agent ycode can start: a built-in CLI, or a profile of agents.json (research/ycode-多账号与多供应商设计.html 2):
  * another of them (`base`) with a config folder of its own (an account), variables (a provider's endpoint, `${NAME}`
  * taken from the login shell's), its models */
-typedef struct {
+typedef struct ya_agent {
     char *id, *name, *cmd, *detail;
     char *args[8];
     const yc_driver *driver;
@@ -873,8 +846,6 @@ bool yc_thread_named(const yc_thread *t, const char *who);
 bool yc_permission_named(yc_thread *t, yc_item *it);
 void yc_thread_named_started(yc_thread *t, const char *who);   /* J12: start_thread with a named role */
 void yc_named_turn_ended(yc_thread *t);          /* J12: the named not sent: said, with "send it directly" */
-bool yc_acp_takes_mcp(const yc_thread *t);       /* drv_acp.c (J12) */
-bool yc_acp_can_steer(const yc_thread *t);      /* drv_acp.c (batch 15 AM5): its session said it takes a prompt while a turn runs */   /* J11: answered here (a named role's start); true when it was */   /* J10: the person named it in their last message */
 void yc_ev_spent(yc_thread *t, const yc_spent *s);   /* a driver: what a turn (or a part of it) spent, added to the thread's */
 
 /* J60: a message one thread sends another (a report, a task, more work), for its card: drawn from these, apart from the text
@@ -979,10 +950,6 @@ void yc_prefs_confirm(yc_thread *t, const char *config_json);   /* its agent rep
 /* drivers: the options a session with these choices reports, malloc'd JSON; the probes (false: not started) */
 /* literal: the model is named as init gave it, not turned back into an alias of the list (a provider profile points
  * every alias at its own first model, so "opus" would stand for it) */
-char *yc_claude_options(const char *models_json, const char *mode, const char *model, const char *effort, bool literal);
-char *yc_codex_options(const char *models_json, const char *mode, const char *model, const char *effort, const char *tier);
-bool yc_claude_probe(const yc_agent *a);
-bool yc_codex_probe(const yc_agent *a);
 void yc_agent_opts_load(void);                      /* agents.c, at start: each agent's options last reported (RK_AGENTOPTS) */
 void yc_agent_opts_put(const char *agent, const char *config_json);
 void yc_agent_opts_flush(void);   /* K6: the options changed since written, into the store (state.c's flush) */
@@ -1163,21 +1130,13 @@ int yc_term_hosts(void);                      /* roots with shells now */
 
 /* ---- attachments ---- */
 
-yc_files *yc_files_copy(const yc_files *f);    /* NULL stays NULL */
 /* a prompt's files JSON into f (its arrays allocated, f's old ones not freed): each element a path, or {"path", "label"} (a
  * picture's placeholder in the text); NULL or broken JSON: none */
 void yc_files_parse(const char *json, yc_files *f);
-void yc_files_clear(yc_files *f);              /* frees f's arrays (f itself not), as yc_files_parse made them */
-const char *yc_files_label(const yc_files *f, int i);   /* NULL none */
-void yc_files_free(yc_files *f);
 /* the image's bytes as base64, or NULL when it is not an image or too large */
 char *yc_image_base64(const char *path);
 
 /* ---- JSON helpers ---- */
 
-const char *yc_jstr(yyjson_val *o, const char *key);
-int yc_jcount(double v);   /* a count from an agent, kept in 0..INT_MAX */
-const char *yc_effort_name(const char *level);   /* "low" -> its YC_T name; NULL for a level ycode does not know */
-char *yc_jwrite(yyjson_val *v);                /* pretty, or NULL */
 
 #endif

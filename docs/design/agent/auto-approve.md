@@ -82,7 +82,7 @@
 
 - agy 的 `auto` 模式本身就是“安全的自动放行、不可逆的才问”。和 AA 合起来是“agy 放行安全的，ycode 答它升级上来的”。
 - agy 在 `auto` / `accept-edits` 下给 `tool_call` 和 `session/request_permission` 带 `_meta.antigravity.autoReview`（升级的原因，`initialize` 里 `agentCapabilities._meta.antigravity.autoReview: true` 声明），经 [ACP 的 `_meta` 层](acp-meta.md) 读出来：卡片上显示原因；AA2 的菜单里在代答下面加一个子选项“不可逆的操作仍然问我”（原因里标了不可逆的不代答）。**字段的具体形状要真跑一轮核对**，没核对前不做这个子选项。
-- **“完全访问”作为 agy 的一个模式**（可选，排在后面）：选它时，等这一轮结束，带 `--dangerously-skip-permissions` 重启这个线程的 `agy acp` 进程，再 `session/resume` 接上（agy 声明了 `sessionCapabilities.resume`，`drv_acp.c` 的 `open_session` 已有这条路）。每个线程一个进程，参数只影响这一个线程。这是 CLI 原生的开关，列成模式不违反“能力如实声明”。不能像 Claude 那样一律带着启动：agy 没有“只允许切换”的参数，带上就是全部放行。
+- **“完全访问”作为 agy 的一个模式**（可选，排在后面）：选它时，等这一轮结束，带 `--dangerously-skip-permissions` 重启这个线程的 `agy acp` 进程，再 `session/resume` 接上（agy 声明了 `sessionCapabilities.resume`，`drv/acp.c` 的 `open_session` 已有这条路）。每个线程一个进程，参数只影响这一个线程。这是 CLI 原生的开关，列成模式不违反“能力如实声明”。不能像 Claude 那样一律带着启动：agy 没有“只允许切换”的参数，带上就是全部放行。
 
 ## AA9 测试
 

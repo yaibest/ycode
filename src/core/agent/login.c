@@ -115,10 +115,10 @@ static void run_after(void *u, bool ran) {
             if (!a->rpc) clear_fields(a);   /* a login under way keeps its link */
             bool in = yyjson_get_bool(yyjson_obj_get(r, "loggedIn"));
             a->state = a->rpc ? YC_AUTH_WAITING : in ? YC_AUTH_IN : YC_AUTH_OUT;
-            yb_replace(&a->email, yc_jstr(r, "email"));
-            yb_replace(&a->plan, yc_jstr(r, "subscriptionType") ? yc_jstr(r, "subscriptionType") : yc_jstr(r, "planTier"));
-            yb_replace(&a->method, yc_jstr(r, "authMethod"));
-            yb_replace(&a->expires, yc_jstr(r, "loginExpiresAt"));
+            yb_replace(&a->email, ya_jstr(r, "email"));
+            yb_replace(&a->plan, ya_jstr(r, "subscriptionType") ? ya_jstr(r, "subscriptionType") : ya_jstr(r, "planTier"));
+            yb_replace(&a->method, ya_jstr(r, "authMethod"));
+            yb_replace(&a->expires, ya_jstr(r, "loginExpiresAt"));
             emit(a);
         }
         yyjson_doc_free(d);
@@ -251,11 +251,11 @@ static void cx_message(ya_rpc *r, yyjson_val *msg, void *u) {
     (void)r;
     auth *a = u;
     if (!a) return;
-    const char *method = yc_jstr(msg, "method");
+    const char *method = ya_jstr(msg, "method");
     if (method && !strcmp(method, "account/login/completed")) {   /* the browser's part done */
         yyjson_val *p = yyjson_obj_get(msg, "params");
         if (yyjson_get_bool(yyjson_obj_get(p, "success"))) cx_read(a);
-        else fail(a, yc_jstr(p, "error") ? yc_jstr(p, "error") : YC_T("core-auth-ended"));
+        else fail(a, ya_jstr(p, "error") ? ya_jstr(p, "error") : YC_T("core-auth-ended"));
         return;
     }
     yyjson_val *idv = yyjson_obj_get(msg, "id");
@@ -263,7 +263,7 @@ static void cx_message(ya_rpc *r, yyjson_val *msg, void *u) {
     int64_t id = yyjson_get_sint(idv);
     yyjson_val *res = yyjson_obj_get(msg, "result"), *err = yyjson_obj_get(msg, "error");
     if (err) {
-        fail(a, yc_jstr(err, "message") ? yc_jstr(err, "message") : "?");
+        fail(a, ya_jstr(err, "message") ? ya_jstr(err, "message") : "?");
         if (a->rpc) ya_rpc_kill(a->rpc);
         return;
     }
@@ -276,12 +276,12 @@ static void cx_message(ya_rpc *r, yyjson_val *msg, void *u) {
         else cx_read(a);
     } else if (id == a->login_id) {
         free(a->cx_key); a->cx_key = NULL;   /* handed over: not kept */
-        const char *type = yc_jstr(res, "type");
-        yb_replace(&a->login_ref, yc_jstr(res, "loginId"));
-        if (type && !strcmp(type, "chatgpt")) { yb_replace(&a->url, yc_jstr(res, "authUrl")); a->state = YC_AUTH_WAITING; emit(a); }
+        const char *type = ya_jstr(res, "type");
+        yb_replace(&a->login_ref, ya_jstr(res, "loginId"));
+        if (type && !strcmp(type, "chatgpt")) { yb_replace(&a->url, ya_jstr(res, "authUrl")); a->state = YC_AUTH_WAITING; emit(a); }
         else if (type && !strcmp(type, "chatgptDeviceCode")) {
-            yb_replace(&a->url, yc_jstr(res, "verificationUrl"));
-            yb_replace(&a->user_code, yc_jstr(res, "userCode"));
+            yb_replace(&a->url, ya_jstr(res, "verificationUrl"));
+            yb_replace(&a->user_code, ya_jstr(res, "userCode"));
             a->state = YC_AUTH_WAITING;
             emit(a);
         } else cx_read(a);   /* an API key: done at once */
@@ -291,9 +291,9 @@ static void cx_message(ya_rpc *r, yyjson_val *msg, void *u) {
         clear_fields(a);
         a->started = 0;
         a->state = yyjson_is_obj(acc) ? YC_AUTH_IN : YC_AUTH_OUT;
-        yb_replace(&a->method, yc_jstr(acc, "type"));
-        yb_replace(&a->email, yc_jstr(acc, "email"));
-        yb_replace(&a->plan, yc_jstr(acc, "planType"));
+        yb_replace(&a->method, ya_jstr(acc, "type"));
+        yb_replace(&a->email, ya_jstr(acc, "email"));
+        yb_replace(&a->plan, ya_jstr(acc, "planType"));
         emit(a);
         if (a->rpc) ya_rpc_kill(a->rpc);   /* done with it */
     }
@@ -393,10 +393,10 @@ static void on_deadline(uv_timer_t *t) {
 
 void yc_agent_auth(const char *agent, int op, const char *arg, const char *key) {
     const yc_agent *ag = agent ? yc_agent_find(agent) : NULL;
-    if (!ag || ag->url || (ag->driver != &YC_DRIVER_CLAUDE && ag->driver != &YC_DRIVER_CODEX)) return;   /* a subscription's CLI only */
+    if (!ag || ag->url || (ag->driver != &YA_DRIVER_CLAUDE && ag->driver != &YA_DRIVER_CODEX)) return;   /* a subscription's CLI only */
     auth *a = find(ag->id, true);
     if (!a) return;
-    a->codex = ag->driver == &YC_DRIVER_CODEX;
+    a->codex = ag->driver == &YA_DRIVER_CODEX;
     if (!timer_on) { uv_timer_init(&CORE.loop, &deadline_timer); uv_timer_start(&deadline_timer, on_deadline, 30000, 30000); uv_unref((uv_handle_t *)&deadline_timer); timer_on = true; }
     switch (op) {
     case OP_STATUS:

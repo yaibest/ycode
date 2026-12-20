@@ -84,7 +84,7 @@ macOS 上功能面已经很宽，已有基准的路径（启动、长对话、�
 - **依据**：实测（跑出来的）、已核（读过对应代码）、审计（来自只读审计，**动手前先看一眼代码**）。
 - 文件名后的行号是 `aa29e31` 时的，只用来定位，以符号名为准。
 
-2026-11-30 在 `71a616c` 上抽查过，仍然存在：A1（`ui/model.c` 三处 `M.diff_thread` 判断）、A2（`os/proc_posix.c` 的 `addchdir_np`）、G4（`drv_codex.c` 里放错位置的 `free(s->steer_text)`）、T2（`run.sh` 里没有 `YCODE_SELFTEST_REVERT`）。其余没有重新核对。
+2026-11-30 在 `71a616c` 上抽查过，仍然存在：A1（`ui/model.c` 三处 `M.diff_thread` 判断）、A2（`os/proc_posix.c` 的 `addchdir_np`）、G4（`drv/codex.c` 里放错位置的 `free(s->steer_text)`）、T2（`run.sh` 里没有 `YCODE_SELFTEST_REVERT`）。其余没有重新核对。
 
 ## 索引
 

@@ -14,7 +14,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
         if (!yyjson_is_arr(arr) || yyjson_arr_size(arr) > 2000) abort();
         size_t i, n;
         yyjson_arr_foreach(arr, i, n, x) {
-            const char *v = yc_jstr(x, "value"), *nm = yc_jstr(x, "name");
+            const char *v = ya_jstr(x, "value"), *nm = ya_jstr(x, "name");
             if (!v || !*v || strlen(v) > 256 || !nm || !*nm) abort();
         }
         yyjson_doc_free(d);

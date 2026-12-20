@@ -81,7 +81,7 @@
 - **UI 要显示的数据是资源**：视图每帧 `ui_res_use(键, 优先级)`，core 按键计算、带版本推送。新的显示数据都做成资源，不再加“请求 + 回复事件 + loading 标志”。修改类操作仍是 CMD。一直显示的指示不依赖某个视图打开时才订阅的资源。
 - **条目按需在内存里**：启动只读 projects 和 threads，条目分页取，空闲的线程从内存释放。数据库 schema 按 `PRAGMA user_version` 逐步迁移，每步全部或全不。
 - **线程规则**：`cui_ctx` 只在 UI 线程用，worker 从不调 CUI。core 的耗时工作一律经 `core/sched.c` 的车道进线程池（不直接调 `uv_queue_work`）；工作函数只产出数据，改核心状态在 loop 上的 after 回调里。
-- **agent 接入通过驱动接口**（`yc_driver`）：驱动只通过 `yc_ev_*` 报告事件，不直接操作 item；配置项统一成 ACP 的 `configOptions` 形状，只报告这次会话真的有的。四个驱动：`drv_claude.c`（协议没有公开规范，解析要宽松，未知类型忽略）、`drv_codex.c`（字段名以已安装 codex 生成的 schema 为准）、`drv_acp.c`、`drv_pi.c`（`pi --mode rpc`，2026-12-11）。
+- **agent 接入通过驱动接口**（YAgent 的 `ya_driver`，2026-12-21 第 18 批第 5 步起四个驱动都在 YAgent 的 `src/drv/`）：驱动只通过宿主（`ya_host`，ycode 的实现在 `core/agent/yahost.c`）报告事件、拿东西，不直接操作线程、item 和数据库；配置项统一成 ACP 的 `configOptions` 形状，只报告这次会话真的有的。四个驱动：`drv/claude.c`（协议没有公开规范，解析要宽松，未知类型忽略）、`drv/codex.c`（字段名以已安装 codex 生成的 schema 为准）、`drv/acp.c`、`drv/pi.c`（`pi --mode rpc`，2026-12-11）。
 - **core 不发英文**：给人看的文字用 `YC_T("core-…")` / `yc_t`，由 UI 换成当前语言；外部程序的原话照原样传。
 - **文件夹的东西按 root 定位，会话的东西按线程。** 新会话先是 UI 里的草稿，发出第一条消息时 core 才建线程。
 - **Checkpoint**：每个 turn 前后各拍一次快照，放在隐藏 ref，用临时 index 构建，不动用户的分支和暂存区。revert 只在驱动能回退对话时提供。

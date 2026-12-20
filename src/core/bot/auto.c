@@ -430,7 +430,7 @@ void yc_autos_tick(void) {
 void yc_auto_set(int64_t id, const char *json) {
     yyjson_doc *d = json ? yyjson_read(json, strlen(json), 0) : NULL;
     yyjson_val *o = yyjson_doc_get_root(d);
-    const char *name = yc_jstr(o, "name"), *prompt = yc_jstr(o, "prompt"), *schedule = yc_jstr(o, "schedule"), *precheck = yc_jstr(o, "precheck");
+    const char *name = ya_jstr(o, "name"), *prompt = ya_jstr(o, "prompt"), *schedule = ya_jstr(o, "schedule"), *precheck = ya_jstr(o, "precheck");
     int64_t bot = yyjson_get_sint(yyjson_obj_get(o, "bot"));
     yyjson_val *g = yyjson_obj_get(o, "grace"), *en = yyjson_obj_get(o, "enabled"), *tn = yyjson_obj_get(o, "test_next_in"), *ri = yyjson_obj_get(o, "runs_in");
     yc_auto *a = id ? auto_get(id) : NULL;

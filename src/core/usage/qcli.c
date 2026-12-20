@@ -61,8 +61,8 @@ int yc_qcli_kind(const yc_agent *a) {
     }
     const char *st = getenv("YCODE_SELFTEST");   /* the self tests never ask the person's own CLIs: only the mocks that say so */
     if (st && *st && !getenv("YCODE_QUOTA_REAL")) return YC_QCLI_NONE;   /* (YCODE_QUOTA_REAL: by hand, docs/testing.md) */
-    if (a->driver == &YC_DRIVER_CLAUDE) return YC_QCLI_CLAUDE;
-    if (a->driver == &YC_DRIVER_CODEX) return YC_QCLI_CODEX;
+    if (a->driver == &YA_DRIVER_CLAUDE) return YC_QCLI_CLAUDE;
+    if (a->driver == &YA_DRIVER_CODEX) return YC_QCLI_CODEX;
     const char *b = base_name(a->cmd);
     if (b && (!strcmp(b, "agy") || !strcmp(b, "agy.exe"))) return YC_QCLI_AGY;
     if (b && (!strcmp(b, "omp") || !strcmp(b, "omp.exe"))) return YC_QCLI_OMP;
@@ -122,9 +122,9 @@ static void on_message(ya_rpc *r, yyjson_val *msg, void *u) {
     qjob *j = u;
     if (!j || j->answered) return;
     if (j->cli == YC_QCLI_CLAUDE) {
-        const char *type = yc_jstr(msg, "type");
+        const char *type = ya_jstr(msg, "type");
         yyjson_val *resp = yyjson_obj_get(msg, "response");
-        const char *id = yc_jstr(resp, "request_id"), *sub = yc_jstr(resp, "subtype");
+        const char *id = ya_jstr(resp, "request_id"), *sub = ya_jstr(resp, "subtype");
         if (!type || strcmp(type, "control_response") || !id || strcmp(id, "yq_usage")) return;
         if (sub && !strcmp(sub, "success")) {
             size_t n = 0;
@@ -132,7 +132,7 @@ static void on_message(ya_rpc *r, yyjson_val *msg, void *u) {
             take(j, text, n);
             free(text);
         } else {
-            const char *e = yc_jstr(resp, "error");
+            const char *e = ya_jstr(resp, "error");
             finish(j, NULL, "unsupported", yb_strdup(e ? e : "get_usage was refused"));   /* (an older Claude Code) */
         }
         ya_rpc_kill(r);
@@ -143,14 +143,14 @@ static void on_message(ya_rpc *r, yyjson_val *msg, void *u) {
     int64_t n = yyjson_get_sint(id);
     yyjson_val *err = yyjson_obj_get(msg, "error");
     if (n == j->init_id) {
-        if (err) { finish(j, NULL, "transient", yb_strdup(yc_jstr(err, "message") ? yc_jstr(err, "message") : "initialize failed")); ya_rpc_kill(r); return; }
+        if (err) { finish(j, NULL, "transient", yb_strdup(ya_jstr(err, "message") ? ya_jstr(err, "message") : "initialize failed")); ya_rpc_kill(r); return; }
         yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
         ya_rpc_notify(r, "initialized", d, NULL);
         yyjson_mut_doc *d2 = yyjson_mut_doc_new(NULL);
         j->read_id = ya_rpc_request_by(r, "account/rateLimits/read", d2, NULL, QCLI_SECONDS);
     } else if (n == j->read_id) {
         if (err) {   /* an API key's login has no windows ("chatgpt authentication required") */
-            const char *m = yc_jstr(err, "message");
+            const char *m = ya_jstr(err, "message");
             bool api = m && strstr(m, "authentication required");
             finish(j, NULL, api ? "api" : "transient", yb_strdup(m ? m : "account/rateLimits/read failed"));
         } else {

@@ -54,7 +54,7 @@ enum {
     EV_CONFIG,         /* thread, s1 JSON array of ACP configOptions */
     EV_USAGE,          /* thread, i1 used tokens, i2 context size, s1 cost text */
     EV_TOAST,          /* s1 text, i1 tone (0 info, 1 success, 2 danger) */
-    EV_COMMANDS,       /* thread, s1 the agent's commands, JSON [{name, description, hint, group}] (yc_cmd_add): group "builtin",
+    EV_COMMANDS,       /* thread, s1 the agent's commands, JSON [{name, description, hint, group}] (ya_cmd_add): group "builtin",
                           "project", "user", "plugin", "skill" or "other"; the same kept for its agent (RK_AGENTOPTS "cmds:<agent>") */
     EV_CHECKPOINTS,    /* thread, i1 turns with checkpoints, i2 YC_REVERT_* (how it can go back), i3 the last handoff's turn (0 none) */
     EV_TRUNCATE,       /* thread, seq: items from seq on are gone (after a revert); ver the items' version */

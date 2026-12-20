@@ -48,7 +48,7 @@ static void account_work(void *u) {
     size_t i, n;
     yyjson_val *o, *replaced = NULL;
     yyjson_arr_foreach(yyjson_doc_get_root(d), i, n, o) {
-        const char *id = yc_jstr(o, "id");
+        const char *id = ya_jstr(o, "id");
         if (!j->add && !j->entry && id && !strcmp(id, j->id)) continue;   /* the one removed */
         if (j->entry && id && !strcmp(id, j->id)) { replaced = o; continue; }   /* changed: put back below, its key kept if not given */
         yyjson_mut_arr_append(arr, yyjson_val_mut_copy(md, o));
@@ -56,10 +56,10 @@ static void account_work(void *u) {
     if (j->entry) {
         yyjson_doc *ed = yyjson_read(j->entry, strlen(j->entry), 0);
         yyjson_mut_val *e = yyjson_val_mut_copy(md, yyjson_doc_get_root(ed));
-        const char *key = yc_jstr(yyjson_doc_get_root(ed), "key");
-        if ((!key || !*key) && replaced && yc_jstr(replaced, "key")) {
+        const char *key = ya_jstr(yyjson_doc_get_root(ed), "key");
+        if ((!key || !*key) && replaced && ya_jstr(replaced, "key")) {
             yyjson_mut_obj_remove_key(e, "key");
-            yyjson_mut_obj_add_strcpy(md, e, "key", yc_jstr(replaced, "key"));
+            yyjson_mut_obj_add_strcpy(md, e, "key", ya_jstr(replaced, "key"));
         }
         /* batch 13: how its quota is asked, and its other credential: kept when the window did not send them */
         static const char *const KEEP[] = { "quota", "quota_cred" };
@@ -72,7 +72,7 @@ static void account_work(void *u) {
         size_t ei, en;
         yyjson_mut_val *ek, *ev;
         if (yyjson_mut_is_obj(env) && yyjson_is_obj(old_env)) yyjson_mut_obj_foreach(env, ei, en, ek, ev) {
-            const char *name = yyjson_mut_get_str(ek), *was = yc_jstr(old_env, name);
+            const char *name = yyjson_mut_get_str(ek), *was = ya_jstr(old_env, name);
             char *hint = was ? yc_key_hint(was) : NULL;
             if (hint && yyjson_mut_get_str(ev) && !strcmp(hint, yyjson_mut_get_str(ev))) yyjson_mut_set_str(ev, was);   /* was lives in d, freed after the file is written */
             free(hint);
@@ -131,7 +131,7 @@ void yc_agent_account(bool add, const char *base, const char *name, const char *
     if (!b && !add) b = yc_direct_find(base);   /* (an endpoint asked directly only: removed the same way) */
     if (!b) return;
     if (!add && !b->user) return;   /* only what agents.json has */
-    bool claude = b->driver == &YC_DRIVER_CLAUDE, codex = b->driver == &YC_DRIVER_CODEX;
+    bool claude = b->driver == &YA_DRIVER_CLAUDE, codex = b->driver == &YA_DRIVER_CODEX;
     if (add && ((!claude && !codex) || !name || !*name || !home || !*home)) return;
     account_job *j = calloc(1, sizeof *j);
     if (!j) abort();
@@ -166,13 +166,13 @@ void yc_agent_account(bool add, const char *base, const char *name, const char *
 void yc_agent_provider_save(const char *entry_json) {
     yyjson_doc *d = entry_json ? yyjson_read(entry_json, strlen(entry_json), 0) : NULL;
     yyjson_val *e = yyjson_doc_get_root(d);
-    const char *id = yc_jstr(e, "id"), *name = yc_jstr(e, "name"), *base = yc_jstr(e, "base"), *url = yc_jstr(e, "url"), *api = yc_jstr(e, "api");
+    const char *id = ya_jstr(e, "id"), *name = ya_jstr(e, "name"), *base = ya_jstr(e, "base"), *url = ya_jstr(e, "url"), *api = ya_jstr(e, "api");
     const yc_agent *b = base ? yc_agent_find(base) : NULL;
     const yc_agent *old = id && *id ? yc_agent_find(id) : NULL;
     if (!old && id && *id) old = yc_direct_find(id);
     /* a profile of Claude Code's or Codex's, or (api-client.md AP3) an endpoint asked directly only: an "api", no base */
     bool direct = api && (!strcmp(api, "chat") || !strcmp(api, "messages")) && !base;
-    bool ok = yyjson_is_obj(e) && name && *name && url && *url && (direct || (b && (b->driver == &YC_DRIVER_CLAUDE || b->driver == &YC_DRIVER_CODEX)))
+    bool ok = yyjson_is_obj(e) && name && *name && url && *url && (direct || (b && (b->driver == &YA_DRIVER_CLAUDE || b->driver == &YA_DRIVER_CODEX)))
               && (!id || !*id || (old && old->user));
     if (!ok) { yyjson_doc_free(d); yc_toast(YC_T("core-provider-invalid"), 2); return; }
     account_job *j = calloc(1, sizeof *j);
@@ -215,7 +215,7 @@ void yc_agent_provider_save(const char *entry_json) {
 void yc_agent_entry_save(const char *entry_json) {
     yyjson_doc *d = entry_json ? yyjson_read(entry_json, strlen(entry_json), 0) : NULL;
     yyjson_val *e = yyjson_doc_get_root(d);
-    const char *id = yc_jstr(e, "id"), *name = yc_jstr(e, "name"), *cmd = yc_jstr(e, "command");
+    const char *id = ya_jstr(e, "id"), *name = ya_jstr(e, "name"), *cmd = ya_jstr(e, "command");
     const yc_agent *old = id && *id ? yc_agent_find(id) : NULL;
     bool builtin = old && old->builtin, enabled = !yyjson_is_bool(yyjson_obj_get(e, "enabled")) || yyjson_get_bool(yyjson_obj_get(e, "enabled"));
     if (!yyjson_is_obj(e) || (!builtin && (!name || !*name || !cmd || !*cmd)) || (old && !builtin && !old->user)) {
@@ -254,7 +254,7 @@ void yc_agent_entry_save(const char *entry_json) {
         yyjson_mut_obj_add_strcpy(md, out, "id", j->id);
         yyjson_mut_obj_add_strcpy(md, out, "name", name);
         yyjson_mut_obj_add_strcpy(md, out, "command", cmd);
-        const char *drv = yc_jstr(e, "driver");   /* its protocol: ACP, or Claude Code's or Codex's own */
+        const char *drv = ya_jstr(e, "driver");   /* its protocol: ACP, or Claude Code's or Codex's own */
         yyjson_mut_obj_add_str(md, out, "driver", drv && (!strcmp(drv, "claude") || !strcmp(drv, "codex")) ? drv : "acp");
         if (!enabled) yyjson_mut_obj_add_bool(md, out, "enabled", false);
     }

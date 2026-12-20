@@ -519,12 +519,12 @@ static void test_answer(int64_t seq, const char *kind, const char *text) {
 void yc_quota_test(int64_t seq, const char *entry_json) {
     yyjson_doc *d = entry_json ? yyjson_read(entry_json, strlen(entry_json), 0) : NULL;
     yyjson_val *o = yyjson_doc_get_root(d);
-    const yc_agent *stored = yc_jstr(o, "id") ? yc_agent_find(yc_jstr(o, "id")) : NULL;
+    const yc_agent *stored = ya_jstr(o, "id") ? yc_agent_find(ya_jstr(o, "id")) : NULL;
     yc_agent a;
     memset(&a, 0, sizeof a);
     a.id = (char *)"quota-test";
-    a.url = (char *)yc_jstr(o, "url");
-    const char *key = yc_jstr(o, "key"), *cred = yc_jstr(o, "quota_cred");
+    a.url = (char *)ya_jstr(o, "url");
+    const char *key = ya_jstr(o, "key"), *cred = ya_jstr(o, "quota_cred");
     a.key = (char *)(key && *key ? key : stored ? stored->key : NULL);   /* (empty: the stored one) */
     a.quota_cred = (char *)(cred && *cred ? cred : stored ? stored->quota_cred : NULL);
     char *quota = yyjson_is_obj(yyjson_obj_get(o, "quota")) ? yyjson_val_write(yyjson_obj_get(o, "quota"), 0, NULL) : NULL;
@@ -581,7 +581,7 @@ static char *quota_now(yc_rkey key, size_t *n) {
     yyjson_mut_val *o = NULL;
     if (!a->url) {   /* a CLI's own account: what the CLI says when asked (step 4), else what its sessions said */
         int cli = yc_qcli_kind(a);
-        bool sessions = a->driver == &YC_DRIVER_CLAUDE || a->driver == &YC_DRIVER_CODEX;
+        bool sessions = a->driver == &YA_DRIVER_CLAUDE || a->driver == &YA_DRIVER_CODEX;
         qent *e = cli != YC_QCLI_NONE ? find(a->id, true) : NULL;
         double now = yb_now();
         if (e && (!e->body || now - (double)e->at > QUOTA_TTL)) ask(a, false);

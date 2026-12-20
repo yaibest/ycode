@@ -104,8 +104,8 @@ static char *roots_now(void) {
     for (int i = 0; yc_agent_nth(i); i++) {   /* each account's own config folder */
         const yc_agent *a = yc_agent_nth(i);
         if (!a->home) continue;
-        if (a->driver == &YC_DRIVER_CLAUDE) { p = yb_printf("%s/projects", a->home); add_root(&r, YC_USRC_CLAUDE, p); free(p); }
-        else if (a->driver == &YC_DRIVER_CODEX) {
+        if (a->driver == &YA_DRIVER_CLAUDE) { p = yb_printf("%s/projects", a->home); add_root(&r, YC_USRC_CLAUDE, p); free(p); }
+        else if (a->driver == &YA_DRIVER_CODEX) {
             p = yb_printf("%s/sessions", a->home); add_root(&r, YC_USRC_CODEX, p); free(p);
             p = yb_printf("%s/archived_sessions", a->home); add_root(&r, YC_USRC_CODEX, p); free(p);
         }

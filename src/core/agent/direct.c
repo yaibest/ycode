@@ -58,7 +58,7 @@ static void load_after(void *u, bool ran) {
         dstate *s = id && yyjson_is_obj(v) ? find(id, true) : NULL;
         if (!s || s->state == YC_DIRECT_TESTING) continue;
         s->state = yyjson_get_bool(yyjson_obj_get(v, "ok")) ? YC_DIRECT_OK : YC_DIRECT_REFUSED;
-        const char *why = yc_jstr(v, "why");
+        const char *why = ya_jstr(v, "why");
         yb_snprintf(s->why, sizeof s->why, "%s", why ? why : "");
         yyjson_val *at = yyjson_obj_get(v, "at");
         s->at = yyjson_is_num(at) ? yyjson_get_num(at) : 0;
@@ -137,7 +137,7 @@ static void on_ev(void *u, const ya_llm_event *e) {
 static char *first_model(const yc_agent *a) {
     if (!a->models) return NULL;
     yyjson_doc *d = yyjson_read(a->models, strlen(a->models), 0);
-    const char *v = yc_jstr(yyjson_arr_get_first(yyjson_doc_get_root(d)), "value");
+    const char *v = ya_jstr(yyjson_arr_get_first(yyjson_doc_get_root(d)), "value");
     char *out = v && *v ? yb_strdup(v) : NULL;
     yyjson_doc_free(d);
     return out;

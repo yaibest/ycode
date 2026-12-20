@@ -1,5 +1,6 @@
 /* Reading an agent CLI's own session files into items (import.h). */
 #include "core/agent/import.h"
+#include "drv/driver.h"   /* (YAgent: ya_claude_tool_kind, ya_claude_tool_title) */
 #include "proto/msg.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -12,29 +13,7 @@ static const char *jstr(yyjson_val *o, const char *key) {
 
 /* ---- Claude Code's tools ---- */
 
-const char *yc_claude_tool_kind(const char *name) {
-    if (!name) return "other";
-    if (!strcmp(name, "Read") || !strcmp(name, "NotebookRead")) return "read";
-    if (!strcmp(name, "Edit") || !strcmp(name, "Write") || !strcmp(name, "MultiEdit") || !strcmp(name, "NotebookEdit")) return "edit";
-    if (!strcmp(name, "Bash") || !strcmp(name, "BashOutput") || !strcmp(name, "KillShell")) return "execute";
-    if (!strcmp(name, "Grep")) return "search";
-    if (!strcmp(name, "Glob") || !strcmp(name, "LS")) return "list";   /* ycode's own beside ACP's kinds: a folder's files listed */
-    if (!strcmp(name, "WebFetch") || !strcmp(name, "WebSearch")) return "fetch";
-    if (!strcmp(name, "Agent") || !strcmp(name, "Task")) return "agent";   /* a sub-agent (ycode's kind beside ACP's): its steps under it */
-    return "other";
-}
 
-char *yc_claude_tool_title(const char *cwd, const char *name, yyjson_val *input) {
-    const char *keys[] = { "command", "file_path", "path", "pattern", "url", "query", "description", NULL };
-    char buf[4096];
-    for (int k = 0; keys[k]; k++) {
-        const char *v = jstr(input, keys[k]);
-        if (!v || !*v) continue;
-        if (cwd && *cwd && yb_path_under(cwd, v, buf, sizeof buf)) v = buf;   /* (either separator: "C:\\a\\b.c" on Windows) */
-        return yb_printf("%s: %s", name ? name : "Tool", v);
-    }
-    return yb_strdup(name ? name : "Tool");
-}
 
 /* ---- the items ---- */
 
@@ -178,7 +157,7 @@ static void claude_line(yc_import *im, yyjson_val *o) {
             const char *name = jstr(b, "name");
             yyjson_val *input = yyjson_obj_get(b, "input");
             char *in = input ? yyjson_val_write(input, 0, NULL) : NULL;
-            add_tool(im, jstr(b, "id"), yc_claude_tool_kind(name), yc_claude_tool_title(im->cwd, name, input), in);
+            add_tool(im, jstr(b, "id"), ya_claude_tool_kind(name), ya_claude_tool_title(im->cwd, name, input), in);
             free(in);
         } else if (user && !strcmp(bt, "tool_result")) {
             char *out = joined_text(yyjson_obj_get(b, "content"), "text", NULL);

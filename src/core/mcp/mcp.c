@@ -106,7 +106,7 @@ static bool current_of(const char *json, char *out, size_t cap) {
     yyjson_val *o;
     bool got = false;
     yyjson_arr_foreach(yyjson_doc_get_root(d), i, n, o) {
-        const char *c = yc_jstr(o, "category"), *v = yc_jstr(o, "currentValue");
+        const char *c = ya_jstr(o, "category"), *v = ya_jstr(o, "currentValue");
         if (c && v && !strcmp(c, "mode")) { yb_snprintf(out, cap, "%s", v); got = true; break; }
     }
     yyjson_doc_free(d);
@@ -134,7 +134,7 @@ static char *child_choices(yc_thread *caller, const char *agent, const char *ask
     char cap[64] = "";
     if (!current_of(caller->config_json, cap, sizeof cap) && caller->want_config) {   /* not reported yet: as chosen */
         yyjson_doc *d = yyjson_read(caller->want_config, strlen(caller->want_config), 0);
-        const char *v = yc_jstr(yyjson_doc_get_root(d), "mode");
+        const char *v = ya_jstr(yyjson_doc_get_root(d), "mode");
         if (v) yb_snprintf(cap, sizeof cap, "%s", v);
         yyjson_doc_free(d);
     }
@@ -150,10 +150,10 @@ static char *child_choices(yc_thread *caller, const char *agent, const char *ask
     const char *best = NULL;
     int best_rank = -1;
     yyjson_arr_foreach(yyjson_doc_get_root(d), i, n, o) {
-        const char *cat = yc_jstr(o, "category");
+        const char *cat = ya_jstr(o, "category");
         if (!cat || strcmp(cat, "mode")) continue;
         yyjson_arr_foreach(yyjson_obj_get(o, "options"), j, k, c) {
-            const char *v = yc_jstr(c, "value");
+            const char *v = ya_jstr(c, "value");
             int r = yc_mode_rank(v);
             if (r >= 0 && r <= limit && r > best_rank) { best = v; best_rank = r; }
         }
@@ -891,7 +891,7 @@ static void call_tool(conn *c, token *me, const char *id, yyjson_val *params) {
         }
         bool steer = yyjson_is_true(yyjson_obj_get(args, "steer"));
         bool busy = t->status == TH_RUNNING || t->status == TH_STARTING;
-        bool can_steer = steer && busy && t->driver && t->driver->steer && (t->driver != &YC_DRIVER_ACP || yc_acp_can_steer(t));
+        bool can_steer = steer && busy && t->driver && t->driver->steer && (t->driver != &YA_DRIVER_ACP || ya_acp_can_steer(t));
         t->report_quiet = false;
         yc_driven_send(t, msg, steer);
         char *text = yb_printf("Sent to thread %lld%s. Its report comes to you when the turn ends.", (long long)t->id,

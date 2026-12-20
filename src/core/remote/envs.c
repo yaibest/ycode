@@ -50,16 +50,16 @@ static void load(void) {
     size_t i, max;
     yyjson_val *o;
     yyjson_arr_foreach(yyjson_doc_get_root(d), i, max, o) {
-        if (nenvs >= YC_ENVS || !yyjson_is_obj(o) || !yc_jstr(o, "id")) continue;
+        if (nenvs >= YC_ENVS || !yyjson_is_obj(o) || !ya_jstr(o, "id")) continue;
         env *e = &envs[nenvs++];
         memset(e, 0, sizeof *e);
-        field(e->id, sizeof e->id, yc_jstr(o, "id"));
-        field(e->name, sizeof e->name, yc_jstr(o, "name"));
-        field(e->route, sizeof e->route, yc_jstr(o, "route"));
-        field(e->platform, sizeof e->platform, yc_jstr(o, "platform"));
-        field(e->machine, sizeof e->machine, yc_jstr(o, "machine"));
-        field(e->last_route, sizeof e->last_route, yc_jstr(o, "last_route"));
-        field(e->direct, sizeof e->direct, yc_jstr(o, "direct"));
+        field(e->id, sizeof e->id, ya_jstr(o, "id"));
+        field(e->name, sizeof e->name, ya_jstr(o, "name"));
+        field(e->route, sizeof e->route, ya_jstr(o, "route"));
+        field(e->platform, sizeof e->platform, ya_jstr(o, "platform"));
+        field(e->machine, sizeof e->machine, ya_jstr(o, "machine"));
+        field(e->last_route, sizeof e->last_route, ya_jstr(o, "last_route"));
+        field(e->direct, sizeof e->direct, ya_jstr(o, "direct"));
         e->last_at = yyjson_get_sint(yyjson_obj_get(o, "last_at"));
     }
     yyjson_doc_free(d);
@@ -351,24 +351,24 @@ void yc_envs_command(int op, const char *s1, const char *s2, const char *s3) {
     if (op == YC_ENV_SET && s1) {
         yyjson_doc *d = yyjson_read(s1, strlen(s1), 0);
         yyjson_val *o = yyjson_doc_get_root(d);
-        const char *id = yyjson_is_obj(o) ? yc_jstr(o, "id") : NULL;
+        const char *id = yyjson_is_obj(o) ? ya_jstr(o, "id") : NULL;
         env *e = id && *id ? find(id) : NULL;
         if (!yyjson_is_obj(o) || (id && *id && !e)) { yyjson_doc_free(d); return; }
-        if (!e && yc_jstr(o, "route"))   /* a new one by a route already here (the same host paired again): that one, renamed */
-            for (int i = 0; i < nenvs && !e; i++) if (!strcmp(envs[i].route, yc_jstr(o, "route"))) e = &envs[i];
+        if (!e && ya_jstr(o, "route"))   /* a new one by a route already here (the same host paired again): that one, renamed */
+            for (int i = 0; i < nenvs && !e; i++) if (!strcmp(envs[i].route, ya_jstr(o, "route"))) e = &envs[i];
         if (!e) {
             if (nenvs >= YC_ENVS) { yc_toast(YC_T("core-envs-full"), 2); yyjson_doc_free(d); return; }
             e = &envs[nenvs++];
             memset(e, 0, sizeof *e);
             new_id(e->id, sizeof e->id);
         }
-        if (yc_jstr(o, "name")) field(e->name, sizeof e->name, yc_jstr(o, "name"));
-        if (yc_jstr(o, "route")) {   /* another route may be another machine: its identity learned again */
-            if (strcmp(e->route, yc_jstr(o, "route"))) e->machine[0] = 0;
-            field(e->route, sizeof e->route, yc_jstr(o, "route"));
+        if (ya_jstr(o, "name")) field(e->name, sizeof e->name, ya_jstr(o, "name"));
+        if (ya_jstr(o, "route")) {   /* another route may be another machine: its identity learned again */
+            if (strcmp(e->route, ya_jstr(o, "route"))) e->machine[0] = 0;
+            field(e->route, sizeof e->route, ya_jstr(o, "route"));
         }
-        if (yc_jstr(o, "platform")) field(e->platform, sizeof e->platform, yc_jstr(o, "platform"));
-        if (yc_jstr(o, "direct")) field(e->direct, sizeof e->direct, yc_jstr(o, "direct"));
+        if (ya_jstr(o, "platform")) field(e->platform, sizeof e->platform, ya_jstr(o, "platform"));
+        if (ya_jstr(o, "direct")) field(e->direct, sizeof e->direct, ya_jstr(o, "direct"));
         yyjson_doc_free(d);
         saved(NULL);
     } else if (op == YC_ENV_DELETE && s1) {

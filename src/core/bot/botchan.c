@@ -242,7 +242,7 @@ void yc_botchan_permission(yc_thread *t, yc_item *it) {
     size_t i, n;
     yyjson_val *o;
     yyjson_arr_foreach(yyjson_doc_get_root(d), i, n, o) {
-        const char *oid = yc_jstr(o, "optionId"), *nm = yc_jstr(o, "name");
+        const char *oid = ya_jstr(o, "optionId"), *nm = ya_jstr(o, "name");
         if (!oid || q->n == YC_CH_OPTIONS_MAX) continue;
         q->opt[q->n] = yb_strdup(oid);
         q->name[q->n++] = yb_strdup(nm ? nm : oid);

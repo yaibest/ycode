@@ -78,7 +78,7 @@ char *yc_meta_thought_option(const ya_meta *m, const ya_meta_provider *p, const 
     yyjson_mut_obj_add_str(d, o, "source", "models.dev");   /* the UI says where the levels come from */
     bool has = false;
     for (int i = 0; i < n; i++) {
-        const char *lv = levels[i], *nm = yc_effort_name(lv);
+        const char *lv = levels[i], *nm = ya_effort_name(lv);
         yyjson_mut_val *c = yyjson_mut_obj(d);
         yyjson_mut_obj_add_strcpy(d, c, "value", lv);
         yyjson_mut_obj_add_strcpy(d, c, "name", nm ? nm : lv);

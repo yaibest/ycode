@@ -2,7 +2,7 @@
 
 [设计总览](../README.md) · [会话的代为同意](auto-approve.md) · [ACP 的 `_meta`](acp-meta.md)
 
-2026-12-11 调研，**用户 12-11 定：要做**。**进度**：12-11 做了 PI12 的第 1–4 步（`src/core/agent/drv_pi.c`，实现说明在 `docs/agents.md` 的 `drv_pi.c` 一条）；第 5 步（项目信任）等用户定，第 6 步（导入）以后做。和下面不同的地方：`t->session` 存会话文件的路径而不是 id（`--session` 认路径，线程换了目录也找得到）；pi 拿不到 ycode 的 MCP 服务（只能写它自己的配置），所以不能调度；`notify` 的 info 只进日志。依据：本机 pi 1.9.0（`@earendil-works/pi-coding-agent`，Homebrew 的 Node 包）自带的 `docs/rpc.md`、`rpc-commands.md`、`json.md`、`rpc-extension-ui.md`、`security.md`、`extensions.md` 和 `pi --help`；12-11 用真实 pi 跑过 RPC（见“实测”）。
+2026-12-11 调研，**用户 12-11 定：要做**。**进度**：12-11 做了 PI12 的第 1–4 步（`src/core/agent/drv_pi.c`，实现说明在 `docs/agents.md` 的 `drv/pi.c` 一条）；第 5 步（项目信任）等用户定，第 6 步（导入）以后做。和下面不同的地方：`t->session` 存会话文件的路径而不是 id（`--session` 认路径，线程换了目录也找得到）；pi 拿不到 ycode 的 MCP 服务（只能写它自己的配置），所以不能调度；`notify` 的 info 只进日志。依据：本机 pi 1.9.0（`@earendil-works/pi-coding-agent`，Homebrew 的 Node 包）自带的 `docs/rpc.md`、`rpc-commands.md`、`json.md`、`rpc-extension-ui.md`、`security.md`、`extensions.md` 和 `pi --help`；12-11 用真实 pi 跑过 RPC（见“实测”）。
 
 ## 实测（12-11，pi 1.9.0，本地 Ollama `qwen3:4b`，不花额度）
 
@@ -31,7 +31,7 @@ pi 是一个 Node 写的 coding agent。omp（oh-my-pi）是它的分支，已�
 ## 结论
 
 - **好接**：协议有完整文档，比 Claude 的 stream-json 清楚；命令和事件和 `yc_driver` 基本一一对应。还有两样 ACP 做不到的：原生插话和工具输出的实时流。
-- **工作量中等偏低**：`drv_pi.c` 估计 700–1000 行，加一个 mock、`fuzz_driver` 的一个分支、自测。比 Codex 驱动简单（不用生成 schema）。
+- **工作量中等偏低**：`drv/pi.c` 估计 700–1000 行，加一个 mock、`fuzz_driver` 的一个分支、自测。比 Codex 驱动简单（不用生成 schema）。
 - **真正要定的是权限**：pi 没有审批（PI7），以及项目信任怎么传（PI8）。
 
 ## PI1 进程和传输
@@ -147,7 +147,7 @@ pi 的 `security.md` 写得很明确：它不会在每次调用工具前询问�
 ## PI12 步骤
 
 1. ~~用真实 pi 跑一次 RPC~~（12-11 做了，见“实测”）。
-2. `drv_pi.c` 的发送、事件、停止、续接、模型和强度、用量；`agents.c` 的条目和检测；厂商标志；mock 和 `fuzz_driver`。
+2. `drv/pi.c` 的发送、事件、停止、续接、模型和强度、用量；`agents.c` 的条目和检测；厂商标志；mock 和 `fuzz_driver`。
 3. 插话、“/”命令、压缩、改名、回退。
 4. `extension_ui_request`（PI7）。
 5. 项目信任（PI8，等用户定）。

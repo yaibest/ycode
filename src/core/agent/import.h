@@ -45,7 +45,5 @@ bool yc_import_known(const yc_import *im);   /* a session id and a folder found 
 
 /* Claude Code's tool names as ACP's kinds (and ycode's "list", "agent"), and a title for the call:
  * "Read: src/main.c" (inside cwd shown relative); shared with drv_claude.c */
-const char *yc_claude_tool_kind(const char *name);
-char *yc_claude_tool_title(const char *cwd, const char *name, yyjson_val *input);
 
 #endif

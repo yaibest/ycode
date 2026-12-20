@@ -70,7 +70,7 @@ ycode 自己记一份停用列表（`skills.json`），每次启动会话时交�
 | agent | 怎么挂 | 已核 |
 |---|---|---|
 | Claude | 启动时生成一个本地插件，`--plugin-dir` 指向它。插件里是 `.claude-plugin/plugin.json` 加 `skills/` 下指向这些技能的链接，命令名会变成 `插件名:技能名` | `--plugin-dir` 在 2.1.319 有，只对这次会话有效 |
-| Codex | `skills/extraRoots/set`。Codex 每个会话一个 app-server（`drv_codex.c`），所以只影响这个会话 | 方法在 0.172 的 schema 里，生效范围开工时验证 |
+| Codex | `skills/extraRoots/set`。Codex 每个会话一个 app-server（`drv/codex.c`），所以只影响这个会话 | 方法在 0.172 的 schema 里，生效范围开工时验证 |
 | ACP | 在第一条消息里列出名字、说明和 `SKILL.md` 的路径，agent 用它自己的工具去读 | — |
 
 ## J34 测试不碰用户的东西

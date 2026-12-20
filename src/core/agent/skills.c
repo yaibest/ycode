@@ -116,8 +116,8 @@ char *yc_skills_dirs(const char *root) {
     for (int i = 0; ; i++) {   /* each Claude or Codex profile's own folder */
         const yc_agent *a = yc_agent_nth(i);
         if (!a) break;
-        if (a->disabled || (a->driver != &YC_DRIVER_CLAUDE && a->driver != &YC_DRIVER_CODEX)) continue;
-        bool claude = a->driver == &YC_DRIVER_CLAUDE;
+        if (a->disabled || (a->driver != &YA_DRIVER_CLAUDE && a->driver != &YA_DRIVER_CODEX)) continue;
+        bool claude = a->driver == &YA_DRIVER_CLAUDE;
         char *dir = a->home ? yb_strdup(a->home) : home ? yb_printf("%s/%s", home, claude ? ".claude" : ".codex") : NULL;
         if (!dir) continue;
         line = yb_printf("%s/skills\t%s\tagent\n", dir, a->id);

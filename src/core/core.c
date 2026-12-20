@@ -671,7 +671,7 @@ void yc_queue_turn_ended(yc_thread *t, bool ok) {
 
 static void files_of(const char *json, yc_files *f) { yc_files_parse(json, f); }
 
-static void files_free(yc_files *f) { yc_files_clear(f); }
+static void files_free(yc_files *f) { ya_files_clear(f); }
 
 /* into the running turn: shown as the person's (no turn of its own); false when the agent cannot take it now */
 static bool steer(yc_thread *t, const char *text, const char *files_json) {
@@ -834,7 +834,7 @@ static void direct_dispatch(yc_thread *t, const char *who, const char *text) {
 /* J12: what the main agent cannot do (dispatch): ycode's tools off, it is itself sent out, an ACP agent without MCP, pi (no way to
  * give it a server but its own config) */
 static bool can_dispatch(const yc_thread *t) {
-    return yc_setting_bool("agents.ycodeTools", true) && !t->driven && !t->origin && yc_acp_takes_mcp(t) && t->driver != &YC_DRIVER_PI;
+    return yc_setting_bool("agents.ycodeTools", true) && !t->driven && !t->origin && ya_acp_takes_mcp(t) && t->driver != &YA_DRIVER_PI;
 }
 
 void yc_named_turn_ended(yc_thread *t) {
@@ -1028,7 +1028,7 @@ static void check_hibernation(void) {
     double now = yb_now();
     for (yc_thread *t = CORE.threads; t; t = t->next) {
         if (!t->drv || t->status != TH_IDLE || !t->idle_since || now - t->idle_since < after || !t->session) continue;
-        if (t->driver != &YC_DRIVER_CLAUDE && t->driver != &YC_DRIVER_CODEX && t->driver != &YC_DRIVER_PI) continue;   /* an ACP agent may not resume */
+        if (t->driver != &YA_DRIVER_CLAUDE && t->driver != &YA_DRIVER_CODEX && t->driver != &YA_DRIVER_PI) continue;   /* an ACP agent may not resume */
         bool busy = t->pending || t->bg || t->nqueue || t->limit_until;
         for (int k = 0; k < t->nsubs && !busy; k++) busy = !t->subs[k].ended_ms;
         if (busy) continue;
@@ -1246,7 +1246,7 @@ static void park(yc_thread *t, const char *key, const char *agent, const char *s
 static char *parked_session(yc_thread *t, const char *key, int *seq) {
     yyjson_doc *d = t->parked ? yyjson_read(t->parked, strlen(t->parked), 0) : NULL;
     yyjson_val *e = yyjson_obj_get(yyjson_doc_get_root(d), key);
-    char *s = yb_strdup(yc_jstr(e, "session"));
+    char *s = yb_strdup(ya_jstr(e, "session"));
     *seq = (int)yyjson_get_int(yyjson_obj_get(e, "seq"));
     yyjson_doc_free(d);
     return s;
@@ -1459,7 +1459,7 @@ void yc_bot_threads_follow(int64_t project, const char *role, const char *was) {
 typedef struct { char *text; yc_files files; unsigned gen; int64_t thread; } pending_prompt;   /* gen: t->turn_gen when sent */
 
 static void pending_free(pending_prompt *p) {
-    yc_files_clear(&p->files);
+    ya_files_clear(&p->files);
     free(p->text);
     free(p);
 }
@@ -1705,8 +1705,8 @@ static void cmd_permission(yc_thread *t, int seq, const char *option) {
     size_t i, n;
     yyjson_val *o;
     yyjson_arr_foreach(yyjson_doc_get_root(d), i, n, o) {
-        const char *oid = yc_jstr(o, "optionId");
-        if (option && oid && !strcmp(oid, option) && yc_jstr(o, "name")) name = yc_jstr(o, "name");
+        const char *oid = ya_jstr(o, "optionId");
+        if (option && oid && !strcmp(oid, option) && ya_jstr(o, "name")) name = ya_jstr(o, "name");
     }
     yyjson_doc *ad = option && !strncmp(option, "answers:", 8) ? yc_question_answers(it, option) : NULL;
     if (ad) {   /* questions answered: what was answered, "a · b"; a secret one's not kept (the agent alone has it) */
@@ -1719,7 +1719,7 @@ static void cmd_permission(yc_thread *t, int seq, const char *option) {
             size_t qi, qn;
             yyjson_val *q;
             yyjson_arr_foreach(yyjson_obj_get(yyjson_doc_get_root(fd), YC_QUESTIONS_KEY), qi, qn, q)
-                if (yc_jstr(q, "id") && !strcmp(yc_jstr(q, "id"), yyjson_get_str(k))) secret = yyjson_get_bool(yyjson_obj_get(q, "secret"));
+                if (ya_jstr(q, "id") && !strcmp(ya_jstr(q, "id"), yyjson_get_str(k))) secret = yyjson_get_bool(yyjson_obj_get(q, "secret"));
             if (secret) { if (b.len) yb_buf_puts(&b, " \xc2\xb7 "); yb_buf_puts(&b, "\xe2\x80\xa2\xe2\x80\xa2\xe2\x80\xa2\xe2\x80\xa2"); continue; }
             if (yyjson_is_str(v)) { if (b.len) yb_buf_puts(&b, " \xc2\xb7 "); yb_buf_puts(&b, yyjson_get_str(v)); }
             yyjson_arr_foreach(v, j, m, x) if (yyjson_is_str(x)) { if (b.len) yb_buf_puts(&b, " \xc2\xb7 "); yb_buf_puts(&b, yyjson_get_str(x)); }
@@ -2424,7 +2424,7 @@ bool yc_permission_auto(yc_thread *t, yc_item *it) {
     yyjson_doc *d = it->input ? yyjson_read(it->input, strlen(it->input), 0) : NULL;
     size_t i, n;
     yyjson_val *o;
-    yyjson_arr_foreach(yyjson_doc_get_root(d), i, n, o) if (yc_jstr(o, "kind") && !strcmp(yc_jstr(o, "kind"), "allow_once")) { opt = yc_jstr(o, "optionId"); break; }
+    yyjson_arr_foreach(yyjson_doc_get_root(d), i, n, o) if (ya_jstr(o, "kind") && !strcmp(ya_jstr(o, "kind"), "allow_once")) { opt = ya_jstr(o, "optionId"); break; }
     char *option = yb_strdup(opt);
     yyjson_doc_free(d);
     if (!option) return false;
@@ -2486,9 +2486,9 @@ static void refuse_unanswered(yc_thread *t, yc_item *it, double secs) {
     size_t i, n;
     yyjson_val *o;
     yyjson_arr_foreach(yyjson_doc_get_root(d), i, n, o) {
-        const char *k = yc_jstr(o, "kind");
-        if (k && !strcmp(k, "reject_once")) { opt = yc_jstr(o, "optionId"); break; }
-        if (k && !strcmp(k, "reject_always") && !opt) opt = yc_jstr(o, "optionId");
+        const char *k = ya_jstr(o, "kind");
+        if (k && !strcmp(k, "reject_once")) { opt = ya_jstr(o, "optionId"); break; }
+        if (k && !strcmp(k, "reject_always") && !opt) opt = ya_jstr(o, "optionId");
     }
     char *option = yb_strdup(opt);
     yyjson_doc_free(d);
@@ -2570,11 +2570,11 @@ static void load_thread(void *u, const yc_thread_row *r) {
     size_t qi, qn;
     yyjson_val *q;
     yyjson_arr_foreach(yyjson_doc_get_root(qd), qi, qn, q) {
-        if (t->nqueue == YC_QUEUE || !yc_jstr(q, "text")) continue;
+        if (t->nqueue == YC_QUEUE || !ya_jstr(q, "text")) continue;
         t->queue[t->nqueue].id = ++t->queue_ids;
-        t->queue[t->nqueue].text = yb_strdup(yc_jstr(q, "text"));
-        t->queue[t->nqueue].files = yb_strdup(yc_jstr(q, "files"));
-        t->queue[t->nqueue].cards = yb_strdup(yc_jstr(q, "cards"));   /* J60 */
+        t->queue[t->nqueue].text = yb_strdup(ya_jstr(q, "text"));
+        t->queue[t->nqueue].files = yb_strdup(ya_jstr(q, "files"));
+        t->queue[t->nqueue].cards = yb_strdup(ya_jstr(q, "cards"));   /* J60 */
         t->queue[t->nqueue].reports = (int)yyjson_get_int(yyjson_obj_get(q, "reports"));
         t->nqueue++;
     }
@@ -2620,7 +2620,7 @@ static void load_thread(void *u, const yc_thread_row *r) {
     if (r->config_now && *r->config_now == '{' && strlen(r->config_now) < 4096) t->config_now = yb_strdup(r->config_now);
     t->loaded = false;
     const yc_agent *a = yc_agent_find(t->agent);
-    t->driver = a ? a->driver : &YC_DRIVER_ACP;
+    t->driver = a ? a->driver : &YA_DRIVER_ACP;
     yc_thread **pp = &CORE.threads;
     while (*pp) pp = &(*pp)->next;
     *pp = t;
@@ -2750,6 +2750,7 @@ static void core_setup(void) {
     yc_core_sched_init(&CORE.loop);
     yb_net_setup(&CORE.loop, YC_LANE_IO);   /* docs/design/os/network.md: every outgoing request */
     ya_rpc_backlog = yc_clients_backlog;    /* B7: an agent's output not read while the clients have 32 MB waiting (YAgent's rpc/acp.h) */
+    yc_yahost_install();                    /* YAgent's drivers: what the core gives them (agent/yahost.c) */
     yb_ws_setup(&CORE.loop);    /* (N9: WebSocket connections) */
     yc_res_init();
     yc_wire_on();   /* read YCODE_WIRE once, before the threads that ask */   /* before anything reaches the pool: it sets the pool's size */
@@ -2877,7 +2878,7 @@ bool yc_permission_named(yc_thread *t, yc_item *it) {
     const char *allow = NULL;
     size_t i, n;
     yyjson_val *x;
-    yyjson_arr_foreach(yyjson_doc_get_root(od), i, n, x) if (!allow && yc_jstr(x, "kind") && !strcmp(yc_jstr(x, "kind"), "allow_once")) allow = yc_jstr(x, "optionId");
+    yyjson_arr_foreach(yyjson_doc_get_root(od), i, n, x) if (!allow && ya_jstr(x, "kind") && !strcmp(ya_jstr(x, "kind"), "allow_once")) allow = ya_jstr(x, "optionId");
     char *opt = allow ? yb_strdup(allow) : NULL;
     yyjson_doc_free(od);
     if (!opt) return false;

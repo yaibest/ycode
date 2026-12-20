@@ -45,10 +45,10 @@ static void on_timeout(uv_timer_t *t) { (void)t; if (OA.state == YC_MCP_LOGIN_WA
 static void on_message(ya_rpc *r, yyjson_val *msg, void *u) {
     (void)r;
     if (!u) return;
-    const char *method = yc_jstr(msg, "method");
+    const char *method = ya_jstr(msg, "method");
     if (method && !strcmp(method, "mcpServer/oauthLogin/completed")) {   /* the browser's part done */
         yyjson_val *p = yyjson_obj_get(msg, "params");
-        const char *nm = yc_jstr(p, "name");
+        const char *nm = ya_jstr(p, "name");
         if (nm && OA.name && strcmp(nm, OA.name)) return;   /* (another's) */
         if (yyjson_get_bool(yyjson_obj_get(p, "success"))) {
             OA.state = YC_MCP_LOGIN_DONE;
@@ -56,14 +56,14 @@ static void on_message(ya_rpc *r, yyjson_val *msg, void *u) {
             free(OA.error); OA.error = NULL;
             end_rpc();
             changed();
-        } else fail(yc_jstr(p, "error") ? yc_jstr(p, "error") : YC_T("core-mcp-login-failed"));
+        } else fail(ya_jstr(p, "error") ? ya_jstr(p, "error") : YC_T("core-mcp-login-failed"));
         return;
     }
     yyjson_val *idv = yyjson_obj_get(msg, "id");
     if (!idv || method) return;   /* a request or another notification: not ours */
     int64_t id = yyjson_get_sint(idv);
     yyjson_val *res = yyjson_obj_get(msg, "result"), *err = yyjson_obj_get(msg, "error");
-    if (err) { fail(yc_jstr(err, "message") ? yc_jstr(err, "message") : YC_T("core-mcp-login-failed")); return; }
+    if (err) { fail(ya_jstr(err, "message") ? ya_jstr(err, "message") : YC_T("core-mcp-login-failed")); return; }
     if (id == OA.init_id) {
         ya_rpc_notify(OA.rpc, "initialized", yyjson_mut_doc_new(NULL), NULL);
         yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
@@ -72,7 +72,7 @@ static void on_message(ya_rpc *r, yyjson_val *msg, void *u) {
         yyjson_mut_obj_add_int(d, p, "timeoutSecs", OAUTH_SECONDS);
         OA.login_id = ya_rpc_request_by(OA.rpc, "mcpServer/oauth/login", d, p, 60);
     } else if (id == OA.login_id) {
-        const char *url = yc_jstr(res, "authorizationUrl");
+        const char *url = ya_jstr(res, "authorizationUrl");
         if (!url || strncmp(url, "http", 4)) { fail(YC_T("core-mcp-login-failed")); return; }
         yb_replace(&OA.url, url);
         OA.state = YC_MCP_LOGIN_WAITING;
@@ -91,7 +91,7 @@ static const ya_rpc_handlers HANDLERS = { on_message, on_exit_cb, NULL };
 
 void yc_mcp_oauth_start(const char *agent, const char *name) {
     const yc_agent *a = agent ? yc_agent_find(agent) : NULL;
-    if (!a || a->driver != &YC_DRIVER_CODEX || !name || !*name) return;
+    if (!a || a->driver != &YA_DRIVER_CODEX || !name || !*name) return;
     end_rpc();
     yb_replace(&OA.agent, agent);
     yb_replace(&OA.name, name);

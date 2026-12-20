@@ -39,12 +39,12 @@ static void load(void) {
     size_t i, max;
     yyjson_val *o;
     yyjson_arr_foreach(yyjson_doc_get_root(d), i, max, o) {
-        if (ndevs >= YC_DEVICES || !yc_jstr(o, "key")) continue;
+        if (ndevs >= YC_DEVICES || !ya_jstr(o, "key")) continue;
         device *v = &devs[ndevs++];
         memset(v, 0, sizeof *v);
-        yb_snprintf(v->key, sizeof v->key, "%s", yc_jstr(o, "key"));
-        yb_snprintf(v->name, sizeof v->name, "%s", yc_jstr(o, "name") ? yc_jstr(o, "name") : "");
-        yb_snprintf(v->route, sizeof v->route, "%s", yc_jstr(o, "route") ? yc_jstr(o, "route") : "");
+        yb_snprintf(v->key, sizeof v->key, "%s", ya_jstr(o, "key"));
+        yb_snprintf(v->name, sizeof v->name, "%s", ya_jstr(o, "name") ? ya_jstr(o, "name") : "");
+        yb_snprintf(v->route, sizeof v->route, "%s", ya_jstr(o, "route") ? ya_jstr(o, "route") : "");
         v->scope = (int)yyjson_get_int(yyjson_obj_get(o, "scope"));
         v->last_seen = yyjson_get_sint(yyjson_obj_get(o, "last_seen"));
         v->revoked = yyjson_get_bool(yyjson_obj_get(o, "revoked"));

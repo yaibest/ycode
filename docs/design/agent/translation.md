@@ -56,7 +56,7 @@ agent 的回复每一段（一条 `IT_TEXT`）下面，复制按钮后面加一�
            --system-prompt <翻译员的系统提示>
            --output-format stream-json --verbose --include-partial-messages
   ```
-  提示词从 stdin 送进去。只解析 `stream_event` 里的 `text_delta`、最后的 `result` 和错误，别的类型一律忽略（和 `drv_claude.c` 一样宽松）。
+  提示词从 stdin 送进去。只解析 `stream_event` 里的 `text_delta`、最后的 `result` 和错误，别的类型一律忽略（和 `drv/claude.c` 一样宽松）。
   不用 `--bare`：它会跳过 keychain，订阅登录就读不到了。
 - Codex：`<codex> app-server`（档案再加 `yc_agent_codex_args` 的 `-c`），走 JSON-RPC（`ya_rpc`）：
   1. `initialize` → `initialized`

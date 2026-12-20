@@ -1,0 +1,23 @@
+# YAgent (batch 18 step 5): the drivers and their helpers moved into it (tools/rename-syms.py)
+yc_jstr ya_jstr
+yc_jwrite ya_jwrite
+yc_jcount ya_jcount
+yc_cmd_add ya_cmd_add
+yc_effort_name ya_effort_name
+yc_files_b64 ya_files_b64
+yc_files_label ya_files_label
+yc_files_copy ya_files_copy
+yc_files_clear ya_files_clear
+yc_files_free ya_files_free
+yc_claude_tool_kind ya_claude_tool_kind
+yc_claude_tool_title ya_claude_tool_title
+yc_acp_can_steer ya_acp_can_steer
+yc_acp_takes_mcp ya_acp_takes_mcp
+yc_claude_options ya_claude_options
+yc_codex_options ya_codex_options
+yc_claude_probe ya_claude_probe
+yc_codex_probe ya_codex_probe
+YC_DRIVER_ACP YA_DRIVER_ACP
+YC_DRIVER_CLAUDE YA_DRIVER_CLAUDE
+YC_DRIVER_CODEX YA_DRIVER_CODEX
+YC_DRIVER_PI YA_DRIVER_PI

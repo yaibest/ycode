@@ -287,7 +287,7 @@ void yc_mcp_own_refresh(void) {
     for (int i = 0; ; i++) {   /* each Claude profile's .claude.json, once */
         const yc_agent *a = yc_agent_nth(i);
         if (!a) break;
-        if (a->disabled || a->driver != &YC_DRIVER_CLAUDE) continue;
+        if (a->disabled || a->driver != &YA_DRIVER_CLAUDE) continue;
         char *file = a->home ? yb_printf("%s/.claude.json", a->home) : home ? yb_printf("%s/.claude.json", home) : NULL;
         bool dup = false;
         for (int k = 0; file && k < j->n && !dup; k++) dup = !strcmp(j->e[k].file, file);
@@ -357,7 +357,7 @@ char *yc_mcp_extra(const char *root) {
     for (int i = 0; ; i++) {   /* each Claude profile's .claude.json (default: ~/.claude.json) */
         const yc_agent *a = yc_agent_nth(i);
         if (!a) break;
-        if (a->disabled || a->driver != &YC_DRIVER_CLAUDE) continue;
+        if (a->disabled || a->driver != &YA_DRIVER_CLAUDE) continue;
         char *file = a->home ? yb_printf("%s/.claude.json", a->home) : home ? yb_printf("%s/.claude.json", home) : NULL;
         if (!file) continue;
         char *seen = yb_printf("claude\t%s\t", file);   /* (profiles sharing a home: the file once) */
@@ -373,7 +373,7 @@ char *yc_mcp_extra(const char *root) {
     for (int i = 0; ; i++) {   /* J43: each Codex profile's config.toml (default: ~/.codex) */
         const yc_agent *a = yc_agent_nth(i);
         if (!a) break;
-        if (a->disabled || a->driver != &YC_DRIVER_CODEX) continue;
+        if (a->disabled || a->driver != &YA_DRIVER_CODEX) continue;
         char *file = a->home ? yb_printf("%s/config.toml", a->home) : home ? yb_printf("%s/.codex/config.toml", home) : NULL;
         if (!file) continue;
         char *seen = yb_printf("codex\t%s\t", file);

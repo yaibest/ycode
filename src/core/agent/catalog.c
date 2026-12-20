@@ -11,7 +11,7 @@
  * reports, not the one asked for).
  *
  * From both, RK_AGENTOPTS works out the options a draft, an old thread with no session, or a switch not made yet
- * shows: the driver's own builder (yc_claude_options, yc_codex_options) with the choices in effect, so they look as a
+ * shows: the driver's own builder (ya_claude_options, ya_codex_options) with the choices in effect, so they look as a
  * session's would and a model's levels follow the model. ACP agents have no catalog: their last session's report. */
 #include "core/core_internal.h"
 #include "rpc/acp.h"
@@ -159,13 +159,13 @@ static void prefs_commit(const char *agent, const char *model, const char *id, c
 /* the person's pick for agent's option id (model's, for a level or a speed); NULL none. Borrowed from d */
 static const char *prefs_get(yyjson_doc *d, const char *agent, const char *model, const char *id, const char *category) {
     yyjson_val *a = yyjson_obj_get(yyjson_obj_get(yyjson_doc_get_root(d), "agents"), agent);
-    if (per_model(category)) return model ? yc_jstr(yyjson_obj_get(yyjson_obj_get(a, "by_model"), model), id) : NULL;
-    return yc_jstr(a, id);
+    if (per_model(category)) return model ? ya_jstr(yyjson_obj_get(yyjson_obj_get(a, "by_model"), model), id) : NULL;
+    return ya_jstr(a, id);
 }
 
 char *yc_prefs_agent(void) {
     yyjson_doc *d = PREFS ? yyjson_read(PREFS, strlen(PREFS), 0) : NULL;
-    const char *a = yc_jstr(yyjson_doc_get_root(d), "agent");
+    const char *a = ya_jstr(yyjson_doc_get_root(d), "agent");
     char *r = a && yc_agent_find(a) ? yb_strdup(a) : NULL;
     yyjson_doc_free(d);
     return r;
@@ -209,8 +209,8 @@ void yc_prefs_confirm(yc_thread *t, const char *config_json) {
     const char *model = NULL;
     size_t i, n;
     yyjson_arr_foreach(yyjson_doc_get_root(cd), i, n, opt) {
-        const char *cat = yc_jstr(opt, "category");
-        if (cat && !strcmp(cat, "model")) model = yc_jstr(opt, "currentValue");
+        const char *cat = ya_jstr(opt, "category");
+        if (cat && !strcmp(cat, "model")) model = ya_jstr(opt, "currentValue");
     }
     yyjson_mut_doc *left = yyjson_mut_doc_new(NULL);
     yyjson_mut_val *lo = yyjson_mut_obj(left);
@@ -221,10 +221,10 @@ void yc_prefs_confirm(yc_thread *t, const char *config_json) {
         const char *id = yyjson_get_str(k), *want = yyjson_get_str(v);
         bool taken = false, offered = false;
         yyjson_arr_foreach(yyjson_doc_get_root(cd), i, n, opt) {
-            if (!id || !yc_jstr(opt, "id") || strcmp(yc_jstr(opt, "id"), id)) continue;
+            if (!id || !ya_jstr(opt, "id") || strcmp(ya_jstr(opt, "id"), id)) continue;
             offered = true;
-            const char *now = yc_jstr(opt, "currentValue");
-            if (want && now && !strcmp(want, now)) { prefs_commit(t->agent, model, id, yc_jstr(opt, "category"), want); taken = true; }
+            const char *now = ya_jstr(opt, "currentValue");
+            if (want && now && !strcmp(want, now)) { prefs_commit(t->agent, model, id, ya_jstr(opt, "category"), want); taken = true; }
         }
         if (!taken && !offered && want) put_str(left, lo, id, want);   /* not reported yet (a later report may have it) */
     }
@@ -254,7 +254,7 @@ static yyjson_val *model_entry(yyjson_val *models, const char *model) {
     yyjson_val *x;
     yyjson_arr_foreach(models, i, n, x) {
         const char *keys[] = { "value", "resolvedModel", "id", "model" };
-        for (int k = 0; k < 4; k++) if (model && yc_jstr(x, keys[k]) && !strcmp(yc_jstr(x, keys[k]), model)) return x;
+        for (int k = 0; k < 4; k++) if (model && ya_jstr(x, keys[k]) && !strcmp(ya_jstr(x, keys[k]), model)) return x;
     }
     return NULL;
 }
@@ -265,7 +265,7 @@ static bool level_of(yyjson_val *entry, const char *level) {
     yyjson_val *x;
     if (!level) return false;
     yyjson_arr_foreach(yyjson_obj_get(entry, "supportedEffortLevels"), i, n, x) if (yyjson_is_str(x) && !strcmp(yyjson_get_str(x), level)) return true;
-    yyjson_arr_foreach(yyjson_obj_get(entry, "supportedReasoningEfforts"), i, n, x) if (yc_jstr(x, "reasoningEffort") && !strcmp(yc_jstr(x, "reasoningEffort"), level)) return true;
+    yyjson_arr_foreach(yyjson_obj_get(entry, "supportedReasoningEfforts"), i, n, x) if (ya_jstr(x, "reasoningEffort") && !strcmp(ya_jstr(x, "reasoningEffort"), level)) return true;
     return false;
 }
 
@@ -305,7 +305,7 @@ static char *apply_choices(const char *json, const char *agent, yyjson_val *want
             if (!id || (pass == 0) != is_model) continue;
             const char *v = NULL;
             if (!(is_model && model_fixed)) {
-                const char *w = yc_jstr(wants, id), *p = prefs_get(prefs, agent, model, id, cat);
+                const char *w = ya_jstr(wants, id), *p = prefs_get(prefs, agent, model, id, cat);
                 v = w && offered(opt, w) ? w : p && offered(opt, p) ? p : NULL;
             }
             if (v) {
@@ -328,12 +328,12 @@ char *yc_catalog_options(const char *agent, const char *model_asked, const yc_th
     yyjson_val *wants = yyjson_doc_get_root(wd);
     yyjson_doc *pd = PREFS ? yyjson_read(PREFS, strlen(PREFS), 0) : NULL;
     const cat_entry *c = cat_find(agent);
-    bool own = a->driver == &YC_DRIVER_CLAUDE || a->driver == &YC_DRIVER_CODEX;
+    bool own = a->driver == &YA_DRIVER_CLAUDE || a->driver == &YA_DRIVER_CODEX;
     char *json = NULL;
     if (own && c && c->models) {   /* the driver's builder, as a session would report them */
         yyjson_doc *md = yyjson_read(c->models, strlen(c->models), 0);
         yyjson_val *models = yyjson_doc_get_root(md);
-        const char *model = model_asked && *model_asked ? model_asked : yc_jstr(wants, "model");
+        const char *model = model_asked && *model_asked ? model_asked : ya_jstr(wants, "model");
         if (!model) {   /* the person's pick, while the agent still has it; else the agent's own default (Codex's config) */
             const char *p = prefs_get(pd, agent, NULL, "model", "model");
             if (p && model_entry(models, p)) model = p;
@@ -348,14 +348,14 @@ char *yc_catalog_options(const char *agent, const char *model_asked, const yc_th
         /* the level: the thread's, the person's for this model, else what the agent itself would use, one the model has:
          * Claude's get_settings (its CLI's "medium" when not told), Codex's model's own default (the builder's, NULL) */
         const char *effort = NULL;
-        const char *model_key = model ? model : entry ? (yc_jstr(entry, "value") ? yc_jstr(entry, "value") : yc_jstr(entry, "id")) : NULL;
-        bool claude = a->driver == &YC_DRIVER_CLAUDE;
+        const char *model_key = model ? model : entry ? (ya_jstr(entry, "value") ? ya_jstr(entry, "value") : ya_jstr(entry, "id")) : NULL;
+        bool claude = a->driver == &YA_DRIVER_CLAUDE;
         bool own_model = c->model && model_key && !strcmp(c->model, model_key);   /* Codex's configured level is its configured model's */
-        const char *cands[] = { yc_jstr(wants, "thought_level"), prefs_get(pd, agent, model_key, "thought_level", "thought_level"),
+        const char *cands[] = { ya_jstr(wants, "thought_level"), prefs_get(pd, agent, model_key, "thought_level", "thought_level"),
                                 claude || own_model ? c->effort : NULL, claude ? "medium" : NULL };
         for (int k = 0; k < 4 && !effort; k++) if (level_of(entry, cands[k])) effort = cands[k];
-        if (a->driver == &YC_DRIVER_CLAUDE) json = yc_claude_options(c->models, NULL, model, effort, a->url && *a->url);
-        else json = yc_codex_options(c->models, NULL, model, effort, NULL);
+        if (a->driver == &YA_DRIVER_CLAUDE) json = ya_claude_options(c->models, NULL, model, effort, a->url && *a->url);
+        else json = ya_codex_options(c->models, NULL, model, effort, NULL);
         yyjson_doc_free(md);
         char *mine = json ? yc_agent_config_models(a, json) : NULL;   /* a profile's models in the agent's place */
         if (mine) { free(json); json = mine; }
@@ -385,9 +385,9 @@ void yc_catalog_load(void) {
             cat_entry *c = cat_take(yyjson_get_str(k));
             c->models = models;
             models = NULL;
-            yb_replace(&c->effort, yc_jstr(v, "effort"));
-            yb_replace(&c->cli, yc_jstr(v, "cli"));
-            yb_replace(&c->model, yc_jstr(v, "model"));
+            yb_replace(&c->effort, ya_jstr(v, "effort"));
+            yb_replace(&c->cli, ya_jstr(v, "cli"));
+            yb_replace(&c->model, ya_jstr(v, "model"));
             c->at = yyjson_get_sint(yyjson_obj_get(v, "at"));
         }
         free(models);
@@ -469,7 +469,7 @@ static void kick(void) {
         free(id);
         if (!a || a->disabled) continue;
         yc_catalog_probes++;
-        bool ok = a->driver == &YC_DRIVER_CLAUDE ? yc_claude_probe(a) : a->driver == &YC_DRIVER_CODEX ? yc_codex_probe(a) : false;
+        bool ok = a->driver == &YA_DRIVER_CLAUDE ? ya_claude_probe(a) : a->driver == &YA_DRIVER_CODEX ? ya_codex_probe(a) : false;
         if (!ok) yc_catalog_probe_fails++;   /* not installed, or not started: the next */
     }
 }
@@ -488,7 +488,7 @@ void yc_catalog_probe_stale(bool force) {
     int64_t now = (int64_t)time(NULL);
     for (int i = 0; yc_agent_nth(i); i++) {
         const yc_agent *a = yc_agent_nth(i);
-        if (a->disabled || a->models || (a->driver != &YC_DRIVER_CLAUDE && a->driver != &YC_DRIVER_CODEX) || !may_probe(a)) continue;
+        if (a->disabled || a->models || (a->driver != &YA_DRIVER_CLAUDE && a->driver != &YA_DRIVER_CODEX) || !may_probe(a)) continue;
         const cat_entry *c = cat_find(a->id);
         if (!force && c && c->models && now - c->at < CAT_STALE) continue;
         bool queued = false;

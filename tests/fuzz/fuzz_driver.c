@@ -82,11 +82,11 @@ static void answer(yc_thread *t) {
         yc_item *it = &t->items[i];
         if (it->kind != IT_PERMISSION || it->resolved) continue;
         yyjson_doc *d = it->input ? yyjson_read(it->input, strlen(it->input), 0) : NULL;
-        const char *opt = yc_jstr(yyjson_arr_get_first(yyjson_doc_get_root(d)), "optionId");
+        const char *opt = ya_jstr(yyjson_arr_get_first(yyjson_doc_get_root(d)), "optionId");
         char *id = yb_strdup(opt ? opt : "allow");
         if (it->text.len > 3 && !strncmp(it->text.p, "{\"" YC_QUESTIONS_KEY, 4 + 4)) {   /* questions: the form's answer, its first question's */
             yyjson_doc *fd = yyjson_read(it->text.p, it->text.len, 0);
-            const char *qid = yc_jstr(yyjson_arr_get_first(yyjson_obj_get(yyjson_doc_get_root(fd), YC_QUESTIONS_KEY)), "id");
+            const char *qid = ya_jstr(yyjson_arr_get_first(yyjson_obj_get(yyjson_doc_get_root(fd), YC_QUESTIONS_KEY)), "id");
             free(id);
             id = yb_printf("answers:{\"%s\":[\"a\",\"b\"],\"x\":\"y\",\"n\":3}", qid ? qid : "q");
             yyjson_doc_free(fd);
@@ -106,7 +106,7 @@ static void set_config(yc_thread *t) {
     yyjson_val *opt;
     yyjson_arr_foreach(yyjson_doc_get_root(d), i, n, opt) {
         yyjson_val *choice = yyjson_arr_get_last(yyjson_obj_get(opt, "options"));
-        if (yc_jstr(opt, "id") && yc_jstr(choice, "value")) command(CMD_SET_CONFIG, t, 0, yc_jstr(opt, "id"), yc_jstr(choice, "value"));
+        if (ya_jstr(opt, "id") && ya_jstr(choice, "value")) command(CMD_SET_CONFIG, t, 0, ya_jstr(opt, "id"), ya_jstr(choice, "value"));
     }
     yyjson_doc_free(d);
 }

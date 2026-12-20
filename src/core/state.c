@@ -1245,11 +1245,11 @@ static char *questions_form(yyjson_val *questions, bool other_default, size_t nq
     size_t i, n, k = 0;
     yyjson_val *q;
     yyjson_arr_foreach(questions, i, n, q) {
-        const char *text = yc_jstr(q, "question"), *id = yc_jstr(q, "id");
+        const char *text = ya_jstr(q, "question"), *id = ya_jstr(q, "id");
         if (!text || k == nq) continue;
         yyjson_mut_val *x = yyjson_mut_obj(d);
         add_cut(d, x, "id", id ? id : text, id ? 200 : (size_t)-1);   /* Claude's answers are keyed by the question whole */
-        add_cut(d, x, "header", yc_jstr(q, "header"), 64);
+        add_cut(d, x, "header", ya_jstr(q, "header"), 64);
         add_cut(d, x, "question", text, 1000);
         yyjson_mut_obj_add_bool(d, x, "multi", yyjson_get_bool(yyjson_obj_get(q, "multiSelect")));
         yyjson_val *other = yyjson_obj_get(q, "isOther");
@@ -1259,11 +1259,11 @@ static char *questions_form(yyjson_val *questions, bool other_default, size_t nq
         size_t j, m, kept = 0;
         yyjson_val *o;
         yyjson_arr_foreach(yyjson_obj_get(q, "options"), j, m, o) {
-            const char *label = yc_jstr(o, "label");
+            const char *label = ya_jstr(o, "label");
             if (!label || kept == YC_QUESTION_OPTIONS) continue;
             yyjson_mut_val *ox = yyjson_mut_obj(d);
             add_cut(d, ox, "label", label, 160);
-            if (descriptions) add_cut(d, ox, "description", yc_jstr(o, "description"), 400);
+            if (descriptions) add_cut(d, ox, "description", ya_jstr(o, "description"), 400);
             yyjson_mut_arr_append(opts, ox);
             kept++;
         }
@@ -1297,9 +1297,9 @@ yc_item *yc_ev_question(yc_thread *t, yyjson_val *questions, bool other_default,
         yyjson_val *o;
         yyjson_arr_foreach(yyjson_obj_get(first, "options"), i, n, o) {
             yyjson_mut_val *x = yyjson_mut_obj(od);
-            char *oid = yb_printf("answer:%s", yc_jstr(o, "label"));
+            char *oid = yb_printf("answer:%s", ya_jstr(o, "label"));
             yyjson_mut_obj_add_strcpy(od, x, "optionId", oid);
-            yyjson_mut_obj_add_strcpy(od, x, "name", yc_jstr(o, "label"));
+            yyjson_mut_obj_add_strcpy(od, x, "name", ya_jstr(o, "label"));
             yyjson_mut_obj_add_str(od, x, "kind", "allow_once");
             yyjson_mut_arr_append(opts, x);
             free(oid);
@@ -1313,7 +1313,7 @@ yc_item *yc_ev_question(yc_thread *t, yyjson_val *questions, bool other_default,
     yyjson_mut_doc_set_root(od, opts);
     char *options = yyjson_mut_write(od, 0, NULL);
     yyjson_mut_doc_free(od);
-    const char *title = yc_jstr(first, "question");
+    const char *title = ya_jstr(first, "question");
     yc_item *it = yc_ev_permission(t, title ? title : YC_T("core-question"), form, options, token);
     yyjson_doc_free(fd);
     free(options); free(form);
@@ -1331,7 +1331,7 @@ yyjson_doc *yc_question_answers(const yc_item *it, const char *option) {
     if (strncmp(option, "answer:", 7)) return NULL;
     /* one label: the first question's answer */
     yyjson_doc *fd = it->text.len ? yyjson_read(it->text.p, it->text.len, 0) : NULL;
-    const char *id = yc_jstr(yyjson_arr_get_first(yyjson_obj_get(yyjson_doc_get_root(fd), YC_QUESTIONS_KEY)), "id");
+    const char *id = ya_jstr(yyjson_arr_get_first(yyjson_obj_get(yyjson_doc_get_root(fd), YC_QUESTIONS_KEY)), "id");
     yyjson_mut_doc *m = yyjson_mut_doc_new(NULL);
     yyjson_mut_val *root = yyjson_mut_obj(m), *a = yyjson_mut_arr(m);
     yyjson_mut_arr_add_strcpy(m, a, option + 7);
@@ -1407,12 +1407,12 @@ static void apply_wanted(yc_thread *t, const char *config_json) {
     bool set[16];
     int nids = 0;
     yyjson_arr_foreach(yyjson_doc_get_root(d), i, n, o) {
-        const char *id = yc_jstr(o, "id"), *cur = yc_jstr(o, "currentValue");
+        const char *id = ya_jstr(o, "id"), *cur = ya_jstr(o, "currentValue");
         yyjson_val *w = id ? yyjson_obj_get(yyjson_doc_get_root(wd), id) : NULL;
         if (!yyjson_is_str(w) || nids == 16) continue;
         if (cur && !strcmp(cur, yyjson_get_str(w))) { ids[nids] = yb_strdup(id); set[nids++] = false; continue; }   /* in effect */
         yyjson_arr_foreach(yyjson_obj_get(o, "options"), j, k, c)   /* a value it offers */
-            if (yc_jstr(c, "value") && !strcmp(yc_jstr(c, "value"), yyjson_get_str(w))) { ids[nids] = yb_strdup(id); set[nids++] = true; break; }
+            if (ya_jstr(c, "value") && !strcmp(ya_jstr(c, "value"), yyjson_get_str(w))) { ids[nids] = yb_strdup(id); set[nids++] = true; break; }
     }
     yyjson_doc_free(wd);
     yyjson_doc_free(d);
@@ -1435,7 +1435,7 @@ static void config_now_put(yc_thread *t, const char *config_json) {
     size_t i, n;
     yyjson_val *o;
     yyjson_arr_foreach(yyjson_doc_get_root(d), i, n, o) {
-        const char *id = yc_jstr(o, "id"), *cur = yc_jstr(o, "currentValue");
+        const char *id = ya_jstr(o, "id"), *cur = ya_jstr(o, "currentValue");
         if (id && cur && yyjson_mut_obj_size(root) < 16)   /* (the key copied too: d goes before the write) */
             yyjson_mut_obj_add(root, yyjson_mut_strcpy(m, id), yyjson_mut_strcpy(m, cur));
     }
@@ -1570,23 +1570,6 @@ void yc_ev_commands(yc_thread *t, const char *commands_json) {
     yc_emit(m);
 }
 
-void yc_cmd_add(yyjson_mut_doc *d, yyjson_mut_val *arr, const char *name, const char *description, const char *hint, const char *group) {
-    if (!name || !*name || yyjson_mut_arr_size(arr) >= YC_CMDS) return;
-    if (name[0] == '/') name++;
-    char desc[YC_CMD_DESC + 1] = "";
-    if (description) {   /* its first line, cut on a character */
-        size_t n = strcspn(description, "\r\n");
-        if (n > YC_CMD_DESC) { n = YC_CMD_DESC; while (n > 0 && ((unsigned char)description[n] & 0xC0) == 0x80) n--; }
-        memcpy(desc, description, n);
-        desc[n] = 0;
-    }
-    yyjson_mut_val *o = yyjson_mut_obj(d);
-    yyjson_mut_obj_add_strncpy(d, o, "name", name, strcspn(name, " \t\r\n"));
-    yyjson_mut_obj_add_strcpy(d, o, "description", desc);
-    yyjson_mut_obj_add_strncpy(d, o, "hint", hint ? hint : "", hint ? yb_utf8_cut(hint, strlen(hint), 120) : 0);
-    yyjson_mut_obj_add_str(d, o, "group", group ? group : "other");
-    yyjson_mut_arr_append(arr, o);
-}
 
 /* The compaction's row: the one running, else (its end said again, or its tokens after its end: Claude's
  * status then its boundary) the last item when it is one, else a new one. */
@@ -1777,25 +1760,7 @@ const char *yc_turn_resume_point(yc_thread *t, int turn) {
 
 /* ---- attachments ---- */
 
-yc_files *yc_files_copy(const yc_files *f) {
-    if (!f || !f->n) return NULL;
-    yc_files *c = calloc(1, sizeof *c);
-    c->paths = calloc((size_t)f->n + 1, sizeof(char *));
-    for (int i = 0; i < f->n; i++) c->paths[c->n++] = yb_strdup(f->paths[i]);
-    if (f->labels) {
-        c->labels = calloc((size_t)f->n + 1, sizeof(char *));
-        if (!c->labels) abort();
-        for (int i = 0; i < f->n; i++) c->labels[i] = f->labels[i] ? yb_strdup(f->labels[i]) : NULL;
-    }
-    if (f->b64) {
-        c->b64 = calloc((size_t)f->n + 1, sizeof(char *));
-        if (!c->b64) abort();
-        for (int i = 0; i < f->n; i++) c->b64[i] = yb_strdup(f->b64[i]);
-    }
-    return c;
-}
 
-const char *yc_files_b64(const yc_files *f, int i) { return f && f->b64 && i >= 0 && i < f->n ? f->b64[i] : NULL; }
 
 #define FILES_LABEL_MAX 64   /* a label's bytes: past it the label is left out (a placeholder is "[Image 12]") */
 
@@ -1807,9 +1772,9 @@ void yc_files_parse(const char *json, yc_files *f) {
     f->paths = calloc(cap + 1, sizeof(char *));
     if (!f->paths) abort();
     yyjson_arr_foreach(arr, i, n, x) {
-        const char *path = yyjson_is_str(x) ? yyjson_get_str(x) : yyjson_is_obj(x) ? yc_jstr(x, "path") : NULL;
+        const char *path = yyjson_is_str(x) ? yyjson_get_str(x) : yyjson_is_obj(x) ? ya_jstr(x, "path") : NULL;
         if (!path || !*path) continue;
-        const char *label = yyjson_is_obj(x) ? yc_jstr(x, "label") : NULL;
+        const char *label = yyjson_is_obj(x) ? ya_jstr(x, "label") : NULL;
         if (label && *label && strlen(label) <= FILES_LABEL_MAX) {
             if (!f->labels) { f->labels = calloc(cap + 1, sizeof(char *)); if (!f->labels) abort(); }
             f->labels[f->n] = yb_strdup(label);
@@ -1819,22 +1784,8 @@ void yc_files_parse(const char *json, yc_files *f) {
     yyjson_doc_free(d);
 }
 
-void yc_files_clear(yc_files *f) {
-    for (int i = 0; i < f->n; i++) { free(f->paths[i]); if (f->b64) free(f->b64[i]); if (f->labels) free(f->labels[i]); }
-    free(f->paths);
-    free(f->b64);
-    free(f->labels);
-    f->paths = f->b64 = f->labels = NULL;
-    f->n = 0;
-}
 
-const char *yc_files_label(const yc_files *f, int i) { return f && f->labels && i >= 0 && i < f->n ? f->labels[i] : NULL; }
 
-void yc_files_free(yc_files *f) {
-    if (!f) return;
-    yc_files_clear(f);
-    free(f);
-}
 
 char *yc_image_base64(const char *path) {
     if (!yb_image_mime(path)) return NULL;
@@ -1848,32 +1799,9 @@ char *yc_image_base64(const char *path) {
 
 /* ---- JSON helpers ---- */
 
-const char *yc_jstr(yyjson_val *o, const char *key) {
-    yyjson_val *v = yyjson_obj_get(o, key);
-    return yyjson_is_str(v) ? yyjson_get_str(v) : NULL;
-}
 
-/* A count an agent sent (tokens, a context's size): 0 when it is not a number or below 0 (NaN too),
- * INT_MAX when above it; a plain (int) cast of a huge one is undefined (fuzz_driver found it) */
-int yc_jcount(double v) {
-    if (!(v > 0)) return 0;
-    return v >= 2147483647.0 ? 2147483647 : (int)v;
-}
 
-/* the thinking levels the agents report (Claude Code's --effort, Codex's reasoningEffort), named in
- * the UI's language; another level is shown as the agent says it */
-const char *yc_effort_name(const char *level) {
-    static const char *names[][2] = { { "none", YC_T("core-effort-none") }, { "minimal", YC_T("core-effort-minimal") }, { "low", YC_T("core-effort-low") },
-                                      { "medium", YC_T("core-effort-medium") }, { "high", YC_T("core-effort-high") }, { "xhigh", YC_T("core-effort-xhigh") },
-                                      { "max", YC_T("core-effort-max") }, { "ultra", YC_T("core-effort-ultra") } };
-    for (size_t i = 0; level && i < sizeof names / sizeof names[0]; i++) if (!strcmp(level, names[i][0])) return names[i][1];
-    return NULL;
-}
 
-char *yc_jwrite(yyjson_val *v) {
-    if (!v) return NULL;
-    return yyjson_val_write(v, YYJSON_WRITE_PRETTY_TWO_SPACES, NULL);
-}
 
 /* ---- a thread's items, read when needed ----
  * A thread from the database starts with its counts only. Its items are read on the pool (a read-only

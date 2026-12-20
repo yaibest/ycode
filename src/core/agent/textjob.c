@@ -161,7 +161,7 @@ static void on_message(ya_rpc *r, yyjson_val *msg, void *u) {
     }
     /* Codex: answers to ours, the server's requests (all declined), notifications */
     yyjson_val *id = yyjson_obj_get(msg, "id");
-    const char *method = yc_jstr(msg, "method");
+    const char *method = ya_jstr(msg, "method");
     if (id && method) {   /* a request of the server's: an approval, a question; never wanted here */
         char *idj = yyjson_val_write(id, 0, NULL);
         ya_rpc_respond_error(r, idj ? idj : "0", -32601, "not supported");
@@ -172,7 +172,7 @@ static void on_message(ya_rpc *r, yyjson_val *msg, void *u) {
         int64_t rid = yyjson_get_sint(id);
         yyjson_val *err = yyjson_obj_get(msg, "error");
         if (err) {
-            const char *m = yc_jstr(err, "message");
+            const char *m = ya_jstr(err, "message");
             fail_with(j, m ? m : "request failed");
             ya_rpc_kill(r);
             return;
@@ -181,7 +181,7 @@ static void on_message(ya_rpc *r, yyjson_val *msg, void *u) {
             ya_rpc_notify(r, "initialized", yyjson_mut_doc_new(NULL), NULL);
             codex_thread(j);
         } else if (rid == j->thread_id_req) {
-            const char *tid = yc_jstr(yyjson_obj_get(yyjson_obj_get(msg, "result"), "thread"), "id");
+            const char *tid = ya_jstr(yyjson_obj_get(yyjson_obj_get(msg, "result"), "thread"), "id");
             if (!tid) { fail_with(j, "thread/start gave no thread"); ya_rpc_kill(r); return; }
             j->thread = yb_strdup(tid);
             codex_turn(j);
@@ -382,7 +382,7 @@ static void start_next(void) {
 /* ---- choosing the agent, its model and level ---- */
 
 static bool is_text_agent(const yc_agent *a) {
-    return a && !a->disabled && (a->driver == &YC_DRIVER_CLAUDE || a->driver == &YC_DRIVER_CODEX);
+    return a && !a->disabled && (a->driver == &YA_DRIVER_CLAUDE || a->driver == &YA_DRIVER_CODEX);
 }
 
 static bool installed(const yc_agent *a) {
@@ -404,7 +404,7 @@ const yc_agent *yc_textjob_agent(const char *want) {
     const yc_agent *a = mocks_only ? NULL : yc_agent_find("claude-code");
     if (is_text_agent(a) && installed(a)) return a;
     for (int i = 0; (a = yc_agent_nth(i)); i++)
-        if (is_text_agent(a) && (a->user || !mocks_only) && a->driver == &YC_DRIVER_CLAUDE && installed(a)) return a;
+        if (is_text_agent(a) && (a->user || !mocks_only) && a->driver == &YA_DRIVER_CLAUDE && installed(a)) return a;
     for (int i = 0; (a = yc_agent_nth(i)); i++)
         if (is_text_agent(a) && (a->user || !mocks_only) && installed(a)) return a;
     return NULL;
@@ -429,10 +429,10 @@ static char *first_choice(const char *json, const char *category, bool cheap) {
     size_t i, n, k, m;
     yyjson_val *opt, *x;
     yyjson_arr_foreach(yyjson_doc_get_root(d), i, n, opt) {
-        const char *cat = yc_jstr(opt, "category");
+        const char *cat = ya_jstr(opt, "category");
         if (!cat || strcmp(cat, category)) continue;
         yyjson_arr_foreach(yyjson_obj_get(opt, "options"), k, m, x) {
-            const char *v = yc_jstr(x, "value");
+            const char *v = ya_jstr(x, "value");
             if (!v) continue;
             if (!out && !cheap) out = yb_strdup(v);
             if (cheap && !out && cheap_name(v)) out = yb_strdup(v);
@@ -451,7 +451,7 @@ char *yc_textjob_direct_model(const yc_agent *a) {
     size_t i, n;
     yyjson_val *x;
     yyjson_arr_foreach(yyjson_doc_get_root(d), i, n, x) {
-        const char *v = yc_jstr(x, "value");
+        const char *v = ya_jstr(x, "value");
         if (!v || !*v) continue;
         if (!first) first = yb_strdup(v);
         if (!cheap && cheap_name(v)) cheap = yb_strdup(v);
@@ -471,13 +471,13 @@ char *yc_textjob_default_model(const yc_agent *a) {
         size_t i, n;
         yyjson_val *x;
         yyjson_arr_foreach(yyjson_doc_get_root(d), i, n, x) {
-            const char *v = yc_jstr(x, "value");
+            const char *v = ya_jstr(x, "value");
             if (v && !m && cheap_name(v)) m = yb_strdup(v);
         }
         yyjson_doc_free(d);
         if (m) return m;
     }
-    if (a->driver == &YC_DRIVER_CLAUDE) return yb_strdup("haiku");
+    if (a->driver == &YA_DRIVER_CLAUDE) return yb_strdup("haiku");
     return yc_agent_start_model(a, NULL);   /* a provider's own; NULL: the CLI's default */
 }
 
@@ -512,7 +512,7 @@ uint64_t yc_textjob_start(const yc_textjob_req *r, yc_textjob_fn fn, void *u) {
     j->fn = fn;
     j->u = u;
     j->urgent = r->urgent;
-    j->cli = direct ? TJ_HTTP : a->driver == &YC_DRIVER_CLAUDE ? TJ_CLAUDE : TJ_CODEX;
+    j->cli = direct ? TJ_HTTP : a->driver == &YA_DRIVER_CLAUDE ? TJ_CLAUDE : TJ_CODEX;
     ST.bytes_in += strlen(j->prompt);
     tjob **p = &waiting;   /* at the end; an urgent one before the first that is not */
     while (*p && (!r->urgent || (*p)->urgent)) p = &(*p)->next;
