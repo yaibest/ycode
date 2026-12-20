@@ -11,7 +11,7 @@
  * The file work runs on the IO lane, one at a time (serial "agents.json"); the catalog is loaded again after. */
 #include "core/core_internal.h"
 #include "core/res.h"
-#include "core/sched.h"
+#include "core/lanes.h"
 #include <uv.h>
 #include <stdio.h>
 #include <stdlib.h>

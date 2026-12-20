@@ -6,7 +6,7 @@
 #include "core/core_internal.h"
 #include "core/llm/llm.h"
 #include "core/res.h"
-#include "core/sched.h"
+#include "core/lanes.h"
 #include <stdlib.h>
 #include <string.h>
 #include <yyjson.h>

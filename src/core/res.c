@@ -6,7 +6,7 @@
 #include "proto/route.h"
 #include "core/core_internal.h"
 #include "core/fs/watch.h"
-#include "core/sched.h"
+#include "core/lanes.h"
 #include "core/git/gitops.h"   /* YC_ERR_TRANSIENT */
 #include "os/env.h"
 #include "os/proc.h"
@@ -782,7 +782,7 @@ char *yc_res_stats_now(yc_rkey key, size_t *n, char **err) {
     yc_buf b = { 0 };
     char line[256];
     for (int l = 0; l < YC_LANES; l++) {
-        yc_snprintf(line, sizeof line, "lane\t%s\t%d\t%d\t%u\t%.0f\t%.0f\t%.0f\t%.0f\t%.0f\t%.0f\n", YC_LANE_NAMES[l], st.running[l], st.queued[l], st.wait[l].count,
+        yc_snprintf(line, sizeof line, "lane\t%s\t%d\t%d\t%u\t%.0f\t%.0f\t%.0f\t%.0f\t%.0f\t%.0f\n", yc_sched_lane_name(l), st.running[l], st.queued[l], st.wait[l].count,
                  yc_hist_ms(&st.wait[l], 0.5), yc_hist_ms(&st.wait[l], 0.95), st.wait[l].max * 1000, yc_hist_ms(&st.run[l], 0.5), yc_hist_ms(&st.run[l], 0.95), st.run[l].max * 1000);
         yc_buf_puts(&b, line);
     }

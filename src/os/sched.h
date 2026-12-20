@@ -1,8 +1,9 @@
-/* The core's work on libuv's thread pool, admitted by lanes (CLAUDE.md: 不阻塞、能取消、有截止时间).
+/* Work on libuv's thread pool, admitted by lanes the app names (yc_sched_init): 不阻塞、能取消、有截止时间.
  *
- * Every task names a lane; a lane runs at most so many tasks at once, so a lane stuck (a git fetch
- * waiting on the network, a search over a huge folder) cannot hold up the others: the pool has
- * more threads than the lanes take together. Within a lane the task with the best priority runs
+ * Every task names a lane; a lane runs at most its cap at once, so a lane stuck (a git fetch
+ * waiting on the network, a search over a huge folder) cannot hold up the others: the pool gets
+ * more threads than the lanes take together. A task's priority is one of YC_TASK_VISIBLE ..
+ * YC_TASK_BACKGROUND (0 the best). Within a lane the task with the best priority runs
  * first, a waiting task gaining a level each second so none starves.
  *
  * A task with a key replaces a queued task with the same key (the newer request has the newer
@@ -19,16 +20,20 @@
 #ifndef YC_SCHED_H
 #define YC_SCHED_H
 
-#include "proto/msg.h"   /* YC_PRIO_* */
 #include "base/hist.h"
 #include <stdbool.h>
 #include <uv.h>
 
-/* DB (C8): the conversation's reads of the database (a thread's items, its index, a page, a tool's output), apart from
- * IO, so a folder on a stuck network disk does not hold the conversation up */
-/* GITW (V4): git that changes a repository or works over all of it (checkpoints, a turn's counts, commits, worktrees): every
- * KEEP task asked for on GIT runs here, so the reads a view waits for are not queued behind them */
-enum { YC_LANE_IO, YC_LANE_GIT, YC_LANE_BULK, YC_LANE_NET, YC_LANE_DB, YC_LANE_GITW, YC_LANES };
+/* A lane: its name (the trace, the stats), how many of its tasks run at once, and the lane its KEEP tasks go to instead
+ * (-1 none: their own), so what must not be dropped (writes) is not queued in front of the reads a view waits for. */
+typedef struct {
+    const char *name;
+    int cap;
+    int keep_lane;
+} yc_lane;
+#define YC_SCHED_LANES_MAX 12   /* lanes an app may name; yc_sched_init takes the first this many */
+
+enum { YC_TASK_VISIBLE = 0, YC_TASK_PREFETCH, YC_TASK_BACKGROUND };   /* priorities: what is on screen, what may be soon, the rest */
 enum { YC_TASK_KEEP = 1 };
 
 #define YC_SCHED_QUEUE_MAX 256   /* tasks waiting in one lane; past it, the oldest droppable background one goes */
@@ -42,15 +47,18 @@ typedef struct {
     double seconds;            /* each command's deadline (proc.h); 0: the default */
 } yc_task_opts;
 
-/* The client whose command is being handled (its id; 0 none: a timer, a child's exit, the core's own work), set by
- * the core around each command; a task queued then keeps it and its after runs with it set again, so a result
- * goes back to the client that asked (proto/route.h YC_AUD_REQUESTER) without every task carrying it. */
-extern uint32_t yc_requester;
-uint32_t yc_requester_now(void);   /* yc_requester on the loop; on a pool thread, the client of the task it runs */
+/* The context the loop is working for (an id the app gives meaning to: ycode's core sets it to the client whose command
+ * it handles, 0 none), set by the app around what it handles; a task queued then keeps it, its work sees it
+ * (yc_sched_ctx_now) and its after runs with it set again, so a result goes back to whoever asked without every task
+ * carrying it. */
+extern uint32_t yc_sched_ctx;
+uint32_t yc_sched_ctx_now(void);   /* yc_sched_ctx on the loop; on a pool thread, the context of the task it runs */
 bool yc_on_loop_thread(void);
 void yc_sched_set_loop_thread(void);   /* the loop runs on this thread (its init was made on another) */
 
-void yc_sched_init(uv_loop_t *loop);
+/* lanes: n of them (at most YC_SCHED_LANES_MAX), kept by pointer (static data); the pool gets their caps' sum + 2 threads
+ * unless UV_THREADPOOL_SIZE says otherwise. A task's lane out of range runs on lane 0. */
+void yc_sched_init(uv_loop_t *loop, const yc_lane *lanes, int n);
 /* Queues work(u), then after(u, ran) on the loop (ran false: dropped before it started). */
 void yc_sched(const yc_task_opts *o, void (*work)(void *u), void (*after)(void *u, bool ran), void *u);
 /* The queued tasks with this key go at prio, when it is better than theirs (someone looks now at what was a refresh). */
@@ -63,12 +71,13 @@ void yc_sched_shutdown(void);
 void yc_sched_stop_all(void);   /* quitting past its 2 s (C4): KEEP tasks stopped and dropped too */
 
 typedef struct {
-    int queued[YC_LANES], running[YC_LANES];
+    int lanes;                 /* how many of the arrays below are in use */
+    int queued[YC_SCHED_LANES_MAX], running[YC_SCHED_LANES_MAX];
     unsigned long done, dropped, replaced, refused;   /* refused: KEEP tasks past KEEP_PER_SERIAL (B12) */
     double longest_wait;       /* seconds a task waited to start, the most so far */
-    yc_hist wait[YC_LANES], run[YC_LANES];   /* V3: each lane's tasks, queued to started, started to done */
+    yc_hist wait[YC_SCHED_LANES_MAX], run[YC_SCHED_LANES_MAX];   /* V3: each lane's tasks, queued to started, started to done */
 } yc_sched_stats;
-extern const char *const YC_LANE_NAMES[YC_LANES];   /* "io", "git" ..., for the trace and RK_STATS */
+const char *yc_sched_lane_name(int lane);   /* its name ("?" out of range) */
 void yc_sched_get_stats(yc_sched_stats *out);
 
 #endif

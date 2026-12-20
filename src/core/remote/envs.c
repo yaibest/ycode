@@ -8,7 +8,7 @@
  *
  * Read once when the core starts (a small file), written on the IO lane (whole, beside and renamed). */
 #include "core/core_internal.h"
-#include "core/sched.h"
+#include "core/lanes.h"
 #include "core/store.h"
 #include "proto/platform.h"
 #include "proto/route.h"

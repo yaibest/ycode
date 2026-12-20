@@ -6,7 +6,7 @@
  * removed at start (yc_attach_sweep): an old thread's chips may then name a file that is gone. */
 #include "core/core_internal.h"
 #include "media/image.h"
-#include "core/sched.h"
+#include "core/lanes.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

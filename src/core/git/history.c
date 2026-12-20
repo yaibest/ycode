@@ -6,7 +6,7 @@
  *               it); once none is left, `git add` of it. On the GIT lane, one at a time for a folder. */
 #include "core/core_internal.h"
 #include "core/res.h"
-#include "core/sched.h"
+#include "core/lanes.h"
 #include "core/git/gitops.h"
 #include "base/util.h"
 #include "os/proc.h"

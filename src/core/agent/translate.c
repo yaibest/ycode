@@ -7,7 +7,7 @@
  * table with its reply's hash, so a reply that changed is not shown another's translation. Loop thread only. */
 #include "core/core_internal.h"
 #include "core/res.h"
-#include "core/sched.h"
+#include "core/lanes.h"
 #include "core/store.h"
 #include <stdio.h>
 #include <stdlib.h>

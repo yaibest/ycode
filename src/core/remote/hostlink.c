@@ -11,7 +11,7 @@
 #include "core/core_internal.h"
 #include "core/remote/hostcfg.h"
 #include "core/net/net.h"
-#include "core/sched.h"
+#include "core/lanes.h"
 #include "core/res.h"
 #include "proto/platform.h"
 #include "proto/route.h"

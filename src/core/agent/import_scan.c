@@ -5,7 +5,7 @@
 #include "base/util.h"
 #include "core/core_internal.h"
 #include "core/agent/import.h"
-#include "core/sched.h"
+#include "core/lanes.h"
 #include "core/store.h"
 #include "core/res.h"
 #include <stdio.h>

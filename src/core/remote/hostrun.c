@@ -6,7 +6,7 @@
 #include "core/core_internal.h"
 #include "core/remote/hostcfg.h"
 #include "os/daemon.h"
-#include "core/sched.h"
+#include "core/lanes.h"
 #include "core/res.h"
 #include "os/fs.h"
 #include "proto/route.h"

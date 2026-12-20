@@ -3,7 +3,7 @@
  * the loop. A request (nreq) runs one attempt (natt) at a time: a redirect ends one and starts the next. An attempt
  * lives until its way says done and is released, even when its request has gone (cancelled, timed out). */
 #include "core/net/net.h"
-#include "core/sched.h"
+#include "core/lanes.h"
 #include "base/url.h"
 #include "base/httphead.h"
 #include "base/util.h"

@@ -10,7 +10,7 @@
 #include "text/searchmatch.h"
 #include "core/core_internal.h"
 #include "core/res.h"
-#include "core/sched.h"
+#include "core/lanes.h"
 #include "core/git/gitops.h"
 #include "os/proc.h"
 #include "text/regex.h"

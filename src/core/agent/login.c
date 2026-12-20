@@ -12,7 +12,7 @@
  *
  * No credential passes through ycode but a Codex API key typed for apiKey login, handed to codex and not kept. */
 #include "core/core_internal.h"
-#include "core/sched.h"
+#include "core/lanes.h"
 #include "core/agent/acp.h"
 #include "os/env.h"
 #include "os/proc.h"

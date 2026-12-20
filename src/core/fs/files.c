@@ -10,7 +10,7 @@
 #include "core/res.h"
 #include "text/linediff.h"
 #include "text/gitpath.h"
-#include "core/sched.h"
+#include "core/lanes.h"
 #include "os/proc.h"
 #include "os/trash.h"
 #include "os/copy.h"

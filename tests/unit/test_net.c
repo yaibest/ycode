@@ -11,7 +11,7 @@
 #include "core/net/sse.h"
 #include "core/net/ws.h"
 #include "core/llm/llm.h"
-#include "core/sched.h"
+#include "core/lanes.h"
 #include <signal.h>
 #include <stdlib.h>
 #include <string.h>
@@ -642,7 +642,7 @@ void test_net(void) {
     char dir[512];
     if (!unit_tmpdir(dir, sizeof dir, "ycode-net")) { CHECK(0); return; }
     uv_loop_init(&loop);
-    yc_sched_init(&loop);
+    yc_core_sched_init(&loop);
     yc_net_setup(&loop);
     yc_ws_setup(&loop);
     yc_net_env_ready();

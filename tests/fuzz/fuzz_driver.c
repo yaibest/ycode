@@ -8,7 +8,7 @@
  * permission prompts, stop, change a config option, or send another message. */
 #include "core/core_internal.h"
 #include "core/res.h"
-#include "core/sched.h"
+#include "core/lanes.h"
 #include "core/agent/jsonl.h"
 #include "core/store.h"
 #include "fake_rpc.h"
@@ -37,7 +37,7 @@ static void init_once(void) {
     free(path);
     yc_core_out = yc_queue_new();
     uv_loop_init(&CORE.loop);
-    yc_sched_init(&CORE.loop);   /* the jobs a turn starts go through the lanes */
+    yc_core_sched_init(&CORE.loop);   /* the jobs a turn starts go through the lanes */
     yc_res_init();
     if (!yc_store_open(":memory:")) abort();
     yc_agents_load();

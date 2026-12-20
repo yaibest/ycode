@@ -9,7 +9,7 @@
  *   state.c           projects, threads, items, the event API below
  *   projsum.c         EV_PROJECT_SUMMARY: what each project's threads are at, counted again at a loop turn's end (batch 14)
  *   store.c           SQLite persistence (items upserted, WAL; the hot statements kept prepared)
- *   sched.c           the thread pool's lanes (sched.h): every job goes through it, never uv_queue_work
+ *   lanes.c           the core's lanes on the thread pool (os/sched.h): every job goes through them, never uv_queue_work
  *   res.c             resources (res.h): who subscribes to which key, computing them, versions, EV_RES
  *   settings.c        the settings window's values: kept, stored, sent to the clients (EV_SETTINGS); the core's own keys
  *   agent/            the agents

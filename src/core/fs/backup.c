@@ -22,7 +22,7 @@
  * last whole backup. */
 #include "core/core_internal.h"
 #include "core/res.h"
-#include "core/sched.h"
+#include "core/lanes.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

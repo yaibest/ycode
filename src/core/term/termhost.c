@@ -6,7 +6,7 @@
 #include "core/core_internal.h"
 #include "proto/route.h"
 #include "core/res.h"
-#include "core/sched.h"
+#include "core/lanes.h"
 #include "os/env.h"
 #include "os/pty.h"
 #include "core/term/runconfig.h"

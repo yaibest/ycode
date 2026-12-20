@@ -7,7 +7,7 @@
  * remote/platform-fetch.json (`ycode remote platform set`). Nothing is kept here: the window or the CLI takes it. */
 #include "core/core_internal.h"
 #include "core/net/net.h"
-#include "core/sched.h"
+#include "core/lanes.h"
 #include "proto/platform.h"
 #include "proto/route.h"
 #include "os/fs.h"

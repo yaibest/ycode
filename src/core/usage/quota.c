@@ -17,7 +17,7 @@
 #include "core/usage/qsign.h"
 #include "base/sha256.h"
 #include <time.h>
-#include "core/sched.h"
+#include "core/lanes.h"
 #include "core/res.h"
 #include <sqlite3.h>
 #include <stdio.h>

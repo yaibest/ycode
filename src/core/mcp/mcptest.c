@@ -6,7 +6,7 @@
 #include "core/core_internal.h"
 #include "core/agent/acp.h"
 #include "core/mcp/mcplib.h"
-#include "core/sched.h"
+#include "core/lanes.h"
 #include "core/net/net.h"
 #include "base/util.h"
 #include "os/env.h"

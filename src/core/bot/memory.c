@@ -18,7 +18,7 @@
 #include "core/core_internal.h"
 #include "core/bot/memlines.h"
 #include "core/res.h"
-#include "core/sched.h"
+#include "core/lanes.h"
 #include "core/store.h"
 #include "base/util.h"
 #include <stdio.h>

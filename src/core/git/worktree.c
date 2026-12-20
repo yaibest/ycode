@@ -9,7 +9,7 @@
 #include "core/res.h"
 #include "os/env.h"
 #include "core/git/gitops.h"
-#include "core/sched.h"
+#include "core/lanes.h"
 #include "core/store.h"
 #include "os/proc.h"
 #include "os/copy.h"

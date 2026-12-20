@@ -11,7 +11,7 @@
  * the core worked, one that does not answer (no frame for CLIENT_SILENT, or its window not taking what waits for it for
  * CLIENT_STUCK, as its pings say). */
 #include "core/core_internal.h"
-#include "core/sched.h"
+#include "core/lanes.h"
 #include "proto/route.h"
 #include "proto/wire.h"
 #include "proto/hold.h"

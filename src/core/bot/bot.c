@@ -12,7 +12,7 @@
 #include "core/core_internal.h"
 #include "core/agent/roles.h"
 #include "core/bot/memlines.h"
-#include "core/sched.h"
+#include "core/lanes.h"
 #include "core/store.h"
 #include "core/res.h"
 #include "base/util.h"

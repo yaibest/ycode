@@ -7,7 +7,7 @@
  * (Bearer for OpenAI's style, x-api-key for Anthropic's), so one request suits either; where the list is is guessed
  * from the base URL (Cindy's model discovery), unless the profile says (models_url). */
 #include "core/core_internal.h"
-#include "core/sched.h"
+#include "core/lanes.h"
 #include "core/net/net.h"
 #include "os/env.h"
 #include "os/proc.h"

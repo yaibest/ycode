@@ -11,7 +11,7 @@
  * loop's; RK_BOT shows them (the store's JSON on the DB lane). */
 #include "core/core_internal.h"
 #include "core/res.h"
-#include "core/sched.h"
+#include "core/lanes.h"
 #include "core/store.h"
 #include "base/util.h"
 #include "os/env.h"

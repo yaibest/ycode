@@ -9,7 +9,7 @@
  *   their branch merged into where they started and nothing uncommitted: deleted as above (restorable 30 days). */
 #include "core/core_internal.h"
 #include "core/res.h"
-#include "core/sched.h"
+#include "core/lanes.h"
 #include "core/store.h"
 #include "core/git/gitops.h"
 #include "base/util.h"

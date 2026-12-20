@@ -4,7 +4,7 @@
  * saved. CMD_THEME_NEW writes a sample file and shows the folder. Never a project's file. */
 #include "core/core_internal.h"
 #include "core/res.h"
-#include "core/sched.h"
+#include "core/lanes.h"
 #include "base/util.h"
 #include <stdio.h>
 #include <stdlib.h>

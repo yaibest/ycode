@@ -10,7 +10,7 @@
 #include "core/bot/channel.h"
 #include "core/net/net.h"
 #include "core/res.h"
-#include "core/sched.h"
+#include "core/lanes.h"
 #include "core/store.h"
 #include "base/util.h"
 #include <stdio.h>

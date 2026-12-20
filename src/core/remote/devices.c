@@ -7,7 +7,7 @@
  *
  * Read when the core starts (a small file), written on the IO lane. Loop thread only. */
 #include "core/core_internal.h"
-#include "core/sched.h"
+#include "core/lanes.h"
 #include "core/res.h"
 #include "proto/route.h"
 #include <stdio.h>

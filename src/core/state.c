@@ -8,7 +8,7 @@
 #include "core/mcp/mcp.h"
 #include "core/res.h"
 #include "proto/items.h"
-#include "core/sched.h"
+#include "core/lanes.h"
 #include "core/store.h"
 #include "proto/wire.h"
 #include <stdlib.h>

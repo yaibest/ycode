@@ -165,7 +165,7 @@ set(YC_DIAGRAM src/diagram/mindmap.c src/diagram/scene.c src/diagram/dparse.c sr
 set(YC_MEDIA src/media/image.c src/media/pngwrite.c src/media/unxz.c)
 # os: all that differs per platform. The core's: commands, PTYs, the login shell's environment,
 # the trash. The UI's: waking its thread, the system's fonts, mapped files.
-set(YC_OS_CORE src/os/fs.c src/os/machine.c src/os/env.c src/os/proc.c src/os/trash_test.c src/os/http.c src/os/http_curl.c)   # (daemon_*.c: both the core and the UI's link use it; perms_*.c: the core's probes, the UI's signature)
+set(YC_OS_CORE src/os/sched.c src/os/fs.c src/os/machine.c src/os/env.c src/os/proc.c src/os/trash_test.c src/os/http.c src/os/http_curl.c)   # (daemon_*.c: both the core and the UI's link use it; perms_*.c: the core's probes, the UI's signature)
 set(YC_OS_UI src/os/sysfont_lang.c)
 if(WIN32)
     list(APPEND YC_OS_CORE src/os/win32.c src/os/volumes_win.c src/os/http_win.c src/os/wss_win.c src/os/proc_win.c src/os/pty_win.c src/os/trash_win.c src/os/daemon_win.c src/os/selfupdate_win.c src/os/perms_other.c src/os/copy_win.c src/os/memzone.c src/os/memzone_win.c)
@@ -184,7 +184,7 @@ else()
 endif()
 # core: the server side, on the core thread and its pool (never CUI)
 set(YC_CORE
-    src/core/core.c src/core/clients.c src/core/state.c src/core/projsum.c src/core/store.c src/core/sched.c src/core/res.c src/core/settings.c
+    src/core/core.c src/core/clients.c src/core/state.c src/core/projsum.c src/core/store.c src/core/lanes.c src/core/res.c src/core/settings.c
     src/core/agent/agents.c src/core/agent/catalog.c src/core/agent/acp.c src/core/agent/jsonl.c src/core/agent/import.c src/core/agent/import_scan.c src/core/agent/handoff.c src/core/agent/roles.c src/core/agent/roles_json.c src/core/agent/skills.c src/core/agent/skillmd.c src/core/agent/skillinstall.c src/core/agent/skillsoff.c src/core/agent/accounts.c src/core/agent/providers.c src/core/agent/modellist.c src/core/agent/modelmeta.c src/core/agent/modelmeta_state.c src/core/agent/login.c src/core/agent/tooldetail.c src/core/agent/textjob.c src/core/agent/direct.c src/core/agent/textparse.c src/core/agent/translate.c src/core/agent/sendtr.c src/core/agent/seltr.c
     src/core/usage/uparse.c src/core/usage/udb.c src/core/usage/uindex.c src/core/usage/uquery.c src/core/usage/qparse.c src/core/usage/quota.c src/core/usage/qcli.c src/core/usage/qsign.c
     src/core/mcp/http.c src/core/mcp/mcp.c src/core/mcp/mcplib.c src/core/mcp/mcpstate.c src/core/mcp/mcptest.c src/core/mcp/mcpoauth.c
@@ -352,9 +352,9 @@ endif()
 file(GLOB YCODE_UNIT_TESTS CONFIGURE_DEPENDS tests/unit/*.c)
 # running commands (test_proc.c): the runner, without the rest of the core
 if(WIN32)
-    set(YC_UNIT_OS src/os/env.c src/os/proc.c src/os/proc_win.c src/os/win32.c src/core/sched.c src/os/memzone.c src/os/memzone_win.c)
+    set(YC_UNIT_OS src/os/env.c src/os/proc.c src/os/proc_win.c src/os/win32.c src/os/sched.c src/core/lanes.c src/os/memzone.c src/os/memzone_win.c)
 else()
-    set(YC_UNIT_OS src/os/env.c src/os/proc.c src/os/proc_posix.c src/os/pty_posix.c src/core/sched.c src/os/memzone.c src/os/memzone_posix.c)
+    set(YC_UNIT_OS src/os/env.c src/os/proc.c src/os/proc_posix.c src/os/pty_posix.c src/os/sched.c src/core/lanes.c src/os/memzone.c src/os/memzone_posix.c)
 endif()
 # the network layer (test_net.c): the ways, the host, SSE
 list(APPEND YC_UNIT_OS src/os/fs.c src/os/http.c src/os/http_curl.c src/core/net/net.c src/core/net/sse.c src/core/net/ws.c

@@ -13,7 +13,7 @@
 #include "core/store.h"
 #include "core/mcp/http.h"
 #include "core/mcp/mcp.h"
-#include "core/sched.h"
+#include "core/lanes.h"
 #include "os/proc.h"
 #include <stdio.h>
 #include <stdlib.h>

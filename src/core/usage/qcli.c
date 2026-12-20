@@ -14,7 +14,7 @@
 #include "core/usage/qparse.h"
 #include "core/usage/qcli.h"
 #include "core/agent/acp.h"
-#include "core/sched.h"
+#include "core/lanes.h"
 #include "os/proc.h"
 #include "os/env.h"
 #include <stdio.h>

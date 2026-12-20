@@ -2,7 +2,7 @@
  * NET lane, and the options ycode offers from it. Everything here is the core's: the table is touched on the loop
  * only, counted so that a caller holding it is never left with a freed one, and a failed fetch keeps the old table. */
 #include "core/core_internal.h"
-#include "core/sched.h"
+#include "core/lanes.h"
 #include <uv.h>
 #include <stdio.h>
 #include <stdlib.h>

@@ -5,7 +5,7 @@
  * formatter of the list found on PATH wins; a project's own node_modules/.bin/prettier comes before
  * one on PATH. The answer is EV_FORMATTED. */
 #include "core/core_internal.h"
-#include "core/sched.h"
+#include "core/lanes.h"
 #include "os/env.h"
 #include "os/proc.h"
 #include "core/fs/format.h"

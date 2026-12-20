@@ -11,7 +11,7 @@
 #include "syntax/syntax.h"
 #include "core/git/gitops.h"
 #include "os/proc.h"
-#include "core/sched.h"
+#include "core/lanes.h"
 #include "core/res.h"
 #include "text/linediff.h"
 #include "core/store.h"

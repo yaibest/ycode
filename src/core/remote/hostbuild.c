@@ -16,7 +16,7 @@
  * has none to fetch: told so at once. Everything here is on the loop; the files on the IO lane. */
 #include "core/core_internal.h"
 #include "core/net/net.h"
-#include "core/sched.h"
+#include "core/lanes.h"
 #include "core/update/manifest.h"
 #include "proto/route.h"
 #include "base/sha256.h"

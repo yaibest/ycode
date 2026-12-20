@@ -19,7 +19,7 @@
 #include "core/git/gitops.h"
 #include "core/res.h"
 #include "core/usage/usage.h"
-#include "core/sched.h"
+#include "core/lanes.h"
 #include "core/store.h"
 #include "proto/wire.h"
 #include "os/proc.h"
@@ -2746,7 +2746,7 @@ static void core_setup(void) {
     uv_mutex_init(&L.lock);
     yc_core_out = yc_queue_new();
     uv_loop_init(&CORE.loop);
-    yc_sched_init(&CORE.loop);
+    yc_core_sched_init(&CORE.loop);
     yc_net_setup(&CORE.loop);   /* docs/design/os/network.md: every outgoing request */
     yc_ws_setup(&CORE.loop);    /* (N9: WebSocket connections) */
     yc_res_init();

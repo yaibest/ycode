@@ -6,7 +6,7 @@
 #include "base/util.h"
 #include "core/core_internal.h"
 #include "core/usage/usage.h"
-#include "core/sched.h"
+#include "core/lanes.h"
 #include "core/res.h"
 #include "os/env.h"
 #include "os/proc.h"

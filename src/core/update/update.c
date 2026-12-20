@@ -10,7 +10,7 @@
  * User-Agent of the version and platform. Everything here is on the loop; the network and the files on the NET lane. */
 #include "core/core_internal.h"
 #include "core/net/net.h"
-#include "core/sched.h"
+#include "core/lanes.h"
 #include "core/update/manifest.h"
 #include "core/res.h"
 #include "os/proc.h"

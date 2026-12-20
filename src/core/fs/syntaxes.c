@@ -10,7 +10,7 @@
  * retired and goes with its last holder. Never a project's file. */
 #include "core/core_internal.h"
 #include "core/res.h"
-#include "core/sched.h"
+#include "core/lanes.h"
 #include "base/util.h"
 #include "syntax/syntax.h"
 #include <stdio.h>
