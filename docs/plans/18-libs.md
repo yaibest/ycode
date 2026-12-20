@@ -2,7 +2,7 @@
 
 [计划总览](README.md) · 设计：[共享库](../design/libs/libs.md)（LB0–LB8）
 
-**状态**：2026-12-20 立项并开工（分支 `ycode/libs`，worktree `../ycode-libs`）。第 0、1 步做完（12-20），见下面“进度”。会动三个新仓库（`yaibest/ybase`、`yaibest/ykit`、`yaibest/yagent`）、ycode 和 YRemote（`../yremote`）。
+**状态**：2026-12-20 立项并开工（分支 `ycode/libs`，worktree `../ycode-libs`）。第 0–2 步做完（12-20），见下面“进度”。会动三个新仓库（`yaibest/ybase`、`yaibest/ykit`、`yaibest/yagent`）、ycode 和 YRemote（`../yremote`）。
 
 ## 目标
 
@@ -82,3 +82,22 @@
     - LAYOUTSHOTS 在 900x700、1100x600 下的截图和改名前一样。
     - `tools/build-client.sh`：iOS、Android 都能编；静态库大了约 2%，因为现在带着整个 ytext / ysyntax，链接时用不到的会被丢掉。
     - 全量 `tests/run.sh`（12-20）：4 败，都在最慢的几组里（第 29、21、5 组：remote 的直连两项、每个项目自己的标签、README 的 HTML 预览），`ONLY=5,21,29` 单独重跑 4 项全过，是负载下的偶发。
+- **第 2 步（12-20）**：
+  - **ybase 0.2.0** 从 YRemote 收了它独有、但通用的两样：`yb_malloc` / `yb_calloc` / `yb_realloc`（失败时报出程序名后 abort）和 `yb_utf8_valid`。
+  - **YRemote 换成用 ybase 的**：
+    - 删掉了 `base/util` 里的字符串、UTF-8 截断、`snprintf`、分配函数，以及 `base/sha256`，改用 `yb_*`（584 处）。
+    - `os/files.c` 的建目录、改名、删除、是否存在，改为调 ybase 的 `os/fs.h`。
+    - 唤醒 UI 线程用 `yb_wake_ui`。
+    - `YB_APP` 在 `src/base/app.c`：`yremote`、`YREMOTE_`、`~/.yremote`、`best.yai.yremote`。
+  - **和 ybase 同名的头文件全部改了名**，免得同一个 include 路径找到两个文件：`base/util.h` → `yrutil.h`，`os/fs.h` → `files.h`，`proc.h` → `spawn.h`，`http.h` → `fetch.h`，`wake.h` → `desk.h`。
+  - **留在 YRemote 的**（记在它的 `docs/decisions.md`）：
+    - 带上限的字节缓冲。ybase 的 `yb_buf` 不限长，做的是文字。
+    - 按会话和桌面启动进程。
+    - 阻塞的单个 HTTPS 请求。ybase 的是异步的。
+    - 跨进程一致的微秒时钟。
+    - App Nap。
+    - 要求注意（Critical）。ybase 的是 Informational 加角标。
+    - 语言、CJK 字体。
+    - 剪贴板、管道、服务：只有 YRemote 用。按 LB2 的规则，等 ycode 也要用时再挪进 ybase。
+  - **闸门**：YRemote 的 `tests/run.sh` all ok，Windows 的文件用 Zig 做过语法检查；ycode_unit 5970 项全过。`tools/sub.sh status` 显示两个应用钉同一组：ybase `a17fd4b`、YKit `6ede830`（YRemote 也升到了 0.2.1）、CUI、libnpf。YRemote 没有 git 远端，它的提交只在本地。
+  - **出过的事故**：第 1 步的一个提交里，`git add -A tools` 把 worktree 里指向 Zig 的符号链接带进了 git。原因是 `.gitignore` 写的是 `tools/zig-*/`，只忽略文件夹。master 快进时，git 用这个链接替换了主 checkout 里被忽略的真实 Zig 文件夹，结果链接指向它自己。已修：移出 git，规则改成 `tools/zig-*`，从 ziglang.org 重新下载 0.17.1，校验和对得上。
