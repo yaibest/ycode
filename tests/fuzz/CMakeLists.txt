@@ -61,8 +61,6 @@ ycode_fuzz(fuzz_http fuzz_http.c)
 
 
 
-ycode_fuzz(fuzz_docsync fuzz_docsync.c ${PROJECT_SOURCE_DIR}/src/ui/editor/docsync.c)
-target_link_libraries(fuzz_docsync PRIVATE cui::cui)
 
 ycode_fuzz(fuzz_fontface fuzz_fontface.c ${PROJECT_SOURCE_DIR}/src/ui/look/fontface.c)
 

@@ -46,7 +46,6 @@ void unit_rmtree(const char *dir);
 void test_fonts(void);
 void test_theme(void);
 void test_icons(void);
-void test_docsync(void);
 void test_bookmarks(void);
 void test_runconfig(void);
 void test_store(void);

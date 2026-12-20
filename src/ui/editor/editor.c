@@ -1415,7 +1415,7 @@ static void take_disk(double now) {
     char *theirs = D.theirs;
     D.theirs = NULL;
     size_t a, b;
-    yc_sync_apply(D.text, D.hist, theirs, strlen(theirs), DISK_ORIGIN, now, &D.anchor, &D.caret, &a, &b);
+    yb_sync_apply(D.text, D.hist, theirs, strlen(theirs), DISK_ORIGIN, now, &D.anchor, &D.caret, &a, &b);
     yb_highlighter_invalidate_from(D.hl, 0);
     D.saved = yb_history_version(D.hist);
     free(D.base);
@@ -2333,7 +2333,7 @@ void ui_editor_formatted(int64_t root, int seq, const char *path, const char *te
         else if (yb_history_version(D.hist) != D.format_ver) { yb_replace(&M.toast_text, TR(editor_format_stale)); M.toast_tone = 0; }
         else {
             size_t a, b;
-            if (!yc_sync_apply(D.text, D.hist, text, strlen(text), 0, D.ui ? cui_time(D.ui) : 0, &D.anchor, &D.caret, &a, &b)) {
+            if (!yb_sync_apply(D.text, D.hist, text, strlen(text), 0, D.ui ? cui_time(D.ui) : 0, &D.anchor, &D.caret, &a, &b)) {
                 yb_replace(&M.toast_text, TR(editor_formatted_already));
 
                 M.toast_tone = 0;

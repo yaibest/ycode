@@ -194,7 +194,7 @@ static void reloaded(const char *content) {
     size_t n = strlen(content);
     if (!dirty()) {
         size_t a, b;
-        if (yc_sync_apply(D.text, D.hist, content, n, DISK_ORIGIN, cui_time(D.ui), &D.anchor, &D.caret, &a, &b)) {
+        if (yb_sync_apply(D.text, D.hist, content, n, DISK_ORIGIN, cui_time(D.ui), &D.anchor, &D.caret, &a, &b)) {
             yb_highlighter_invalidate_from(D.hl, a);
             D.pulse_first = a;
             D.pulse_last = b;
@@ -206,7 +206,7 @@ static void reloaded(const char *content) {
         D.theirs = NULL;
         return;
     }
-    int r = D.base ? yc_sync_merge(D.text, D.hist, D.base, strlen(D.base), content, n, DISK_ORIGIN, cui_time(D.ui), &D.anchor, &D.caret) : -1;
+    int r = D.base ? yb_sync_merge(D.text, D.hist, D.base, strlen(D.base), content, n, DISK_ORIGIN, cui_time(D.ui), &D.anchor, &D.caret) : -1;
     if (r >= 0) {
         if (r == 1) yb_highlighter_invalidate_from(D.hl, 0);
         yb_replace(&D.base, content);
@@ -455,7 +455,7 @@ void ui_editor_syntax_changed(void) {
 /* a backup's text becomes the document's, as one edit over the disk's: it shows unsaved, and undo goes back */
 static void restore_backup(const char *text) {
     size_t a, b;
-    if (yc_sync_apply(D.text, D.hist, text, strlen(text), 0, D.ui ? cui_time(D.ui) : 0, &D.anchor, &D.caret, &a, &b)) {
+    if (yb_sync_apply(D.text, D.hist, text, strlen(text), 0, D.ui ? cui_time(D.ui) : 0, &D.anchor, &D.caret, &a, &b)) {
         D.backed = 1;
         yb_replace(&M.toast_text, TR(editor_restored));
         M.toast_tone = 0;

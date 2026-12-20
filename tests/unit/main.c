@@ -31,7 +31,6 @@ int main(void) {
     RUN(test_fonts);
     RUN(test_theme);
     RUN(test_icons);
-    RUN(test_docsync);
     RUN(test_i18n);
     RUN(test_bookmarks);
     RUN(test_runconfig);
