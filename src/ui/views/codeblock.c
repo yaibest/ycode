@@ -53,7 +53,7 @@ typedef struct {
 
 static void paint_code(cui_ctx *ui, cui_rect r, void *user) {
     const code_paint *c = user;
-    const yc_palette *p = ui_pal();   /* (the background: the box around the scroll area, rounded where it is seen) */
+    const kit_palette *p = kit_pal();   /* (the background: the box around the scroll area, rounded where it is seen) */
     cui_rect bands[CODE_SEL_BANDS];
     cui_color band_c;
     int nb = cui_selectable_bands(ui, c->id, bands, CODE_SEL_BANDS, &band_c);   /* selected in the conversation: under the text */
@@ -71,7 +71,7 @@ static void paint_code(cui_ctx *ui, cui_rect r, void *user) {
             int stop = in ? c->spans[k].start + c->spans[k].len : k < c->nspans ? c->spans[k].start : end;
             if (stop > end) stop = end;
             if (stop <= i) stop = i + 1;
-            cui_color col = in ? ui_syntax_kind_color(p, c->spans[k].kind) : ui_c(p->syntax[YC_SC_TEXT]);
+            cui_color col = in ? ui_syntax_kind_color(p, c->spans[k].kind) : kit_c(p->syntax[KIT_SC_TEXT]);
             for (int j = i; j < stop;) {   /* tabs as four spaces */
                 if (c->code[j] == '\t') { x += 4 * space; j++; continue; }
                 int run = j;
@@ -89,8 +89,8 @@ static void paint_code(cui_ctx *ui, cui_rect r, void *user) {
     cui_pop_clip(ui);
     if (c->hovered) {   /* the copy button, top right of what is in view */
         cui_rect b = { r.x + c->view_r - 6 - COPY_BUTTON, r.y + 6, COPY_BUTTON, COPY_BUTTON };
-        cui_draw_rect(ui, b, CUI_CORNERS(UI_RADIUS_ROW), ui_c(c->copy_hovered ? p->hover : p->group_bg));
-        cui_draw_icon(ui, CUI_ICON_COPY, b, 14, ui_c(c->copy_hovered ? p->text : p->text_muted));
+        cui_draw_rect(ui, b, CUI_CORNERS(KIT_RADIUS_ROW), kit_c(c->copy_hovered ? p->hover : p->group_bg));
+        cui_draw_icon(ui, CUI_ICON_COPY, b, 14, kit_c(c->copy_hovered ? p->text : p->text_muted));
     }
 }
 
@@ -153,7 +153,7 @@ void ui_code_view(cui_ctx *ui, const char *id, const char *lang, const char *cod
     cp.len = len;
     cp.shown = folded ? fold : lines;
     cp.spans = ui_code_spans(lang, code, len, &cp.nspans);
-    cp.hovered = ui_hovering(ui, id);
+    cp.hovered = kit_hovering(ui, id);
     cui_rect last = cui_get_rect(ui, cid);
     cui_vec2 m = cui_mouse_pos(ui);
     float h = (float)cp.shown * CODE_LINE + 2 * CODE_PAD - 6;
@@ -172,9 +172,9 @@ void ui_code_view(cui_ctx *ui, const char *id, const char *lang, const char *cod
     if (wide) { test_wide++; test_view = (cui_rect){ last.x + si.x, last.y, si.view_w, h }; test_x = si.x; }
     cui_canvas_result r;
     memset(&r, 0, sizeof r);
-    cui_box(ui, .width = CUI_FILL, .radius = 8, .bg = ui_c(ui_pal()->group_bg)) {
+    cui_box(ui, .width = CUI_FILL, .radius = 8, .bg = kit_c(kit_pal()->group_bg)) {
         cui_scroll(ui, .id = sid, .width = CUI_FILL, .height = CUI_PX(h), .horizontal = true) {
-            r = ui_painted(ui, id, wide ? CUI_PX(full) : CUI_FILL, CUI_PX(h), paint_code, &cp, sizeof cp);
+            r = kit_painted(ui, id, wide ? CUI_PX(full) : CUI_FILL, CUI_PX(h), paint_code, &cp, sizeof cp);
             cui_selectable_lines(ui, sel, nsel, CUI_FONT_MONO, CODE_SIZE);
         }
     }

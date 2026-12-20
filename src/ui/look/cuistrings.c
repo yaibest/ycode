@@ -1,6 +1,6 @@
 /* CUI's own words in the interface language (its calendars' month and weekday names, the Markdown view's "Details",
  * a diff's folded rows, the folder browser's), and the months' short names: ycode's language files over CUI's
- * cui_strings. Out of the kit (third_party/cui-kit) since 2026-12-19: the kit takes no language of its own. */
+ * cui_strings. Out of the kit (third_party/ykit) since 2026-12-19: the kit takes no language of its own. */
 #include "ui/ui_internal.h"
 #include <string.h>
 

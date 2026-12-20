@@ -184,57 +184,57 @@ typedef struct {
 
 #define IGNORED_ICON_ALPHA 0.45f
 
-static yc_color git_color(const yc_palette *p, char letter) {
+static kit_color git_color(const kit_palette *p, char letter) {
     switch (letter) {
-    case 'M': case 'R': return p->git[YC_GIT_MODIFIED];
-    case 'A': case 'U': return p->git[YC_GIT_ADDED];
-    case 'D': return p->git[YC_GIT_DELETED];
-    default: return p->git[YC_GIT_CONFLICT];
+    case 'M': case 'R': return p->git[KIT_GIT_MODIFIED];
+    case 'A': case 'U': return p->git[KIT_GIT_ADDED];
+    case 'D': return p->git[KIT_GIT_DELETED];
+    default: return p->git[KIT_GIT_CONFLICT];
     }
 }
 
 static void paint_tree_row(cui_ctx *ui, cui_rect row, void *user) {
     const tree_row_paint *r = user;
-    const yc_palette *p = ui_pal();
+    const kit_palette *p = kit_pal();
     kit_row_band(ui, row, r->selected, r->focused, r->hovered);
     float indent = row.x + 14, cy = row.y + row.h / 2;
     for (int level = 0; level < r->depth; level++)
-        cui_draw_rect(ui, (cui_rect){ roundf(indent + (float)level * UI_TREE_INDENT + 4), row.y, 1, row.h }, CUI_CORNERS(0), ui_c(p->indent_guide));
-    float x = indent + (float)r->depth * UI_TREE_INDENT;
-    if (r->dir) ui_icon_chevron(ui, x + 4, cy, 6, r->turn * 1.57079633f, ui_c(p->text_dim));
+        cui_draw_rect(ui, (cui_rect){ roundf(indent + (float)level * KIT_TREE_INDENT + 4), row.y, 1, row.h }, CUI_CORNERS(0), kit_c(p->indent_guide));
+    float x = indent + (float)r->depth * KIT_TREE_INDENT;
+    if (r->dir) kit_icon_chevron(ui, x + 4, cy, 6, r->turn * 1.57079633f, kit_c(p->text_dim));
     x += 14;
     if (r->dir) {
-        cui_color fc = ui_c(p->folder);
+        cui_color fc = kit_c(p->folder);
         if (r->ignored) fc.a = (uint8_t)roundf(fc.a * IGNORED_ICON_ALPHA);
         ui_icon_folder(ui, x, roundf(cy - 6), r->open, fc);
     } else ui_icon_file_faded(ui, x + 1.5f, cy, r->name, p->dark, r->ignored ? IGNORED_ICON_ALPHA : 1);
     if (r->link) {   /* a link: an arrow out of the icon's lower left corner */
         float bx = roundf(x - 2), by = roundf(cy + 1);
-        yc_stroke a[3] = { { YC_STROKE_LINE, { bx + 0.5f, by + 6.5f, bx + 6, by + 1, 0 } }, { YC_STROKE_LINE, { bx + 2.5f, by + 1, bx + 6, by + 1, 0 } },
-                           { YC_STROKE_LINE, { bx + 6, by + 1, bx + 6, by + 4.5f, 0 } } };
-        ui_stroke(ui, a, 3, YC_STROKE_W, ui_c(r->link == UI_LINK_BROKEN ? p->git[YC_GIT_DELETED] : p->text));
+        kit_stroke a[3] = { { KIT_STROKE_LINE, { bx + 0.5f, by + 6.5f, bx + 6, by + 1, 0 } }, { KIT_STROKE_LINE, { bx + 2.5f, by + 1, bx + 6, by + 1, 0 } },
+                           { KIT_STROKE_LINE, { bx + 6, by + 1, bx + 6, by + 4.5f, 0 } } };
+        kit_stroke_draw(ui, a, 3, KIT_STROKE_W, kit_c(r->link == UI_LINK_BROKEN ? p->git[KIT_GIT_DELETED] : p->text));
     }
-    float lx = row.x + 48 + (float)r->depth * UI_TREE_INDENT, text_right = row.x + row.w - 12;
+    float lx = row.x + 48 + (float)r->depth * KIT_TREE_INDENT, text_right = row.x + row.w - 12;
     /* Winc's git mark at the right end: a file's letter, a dot on a folder with changes in it */
     if (r->git) {
         char letter[2] = { r->git, 0 };
-        float mw = r->dir ? 6 : cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, letter, -1).width, mx = row.x + row.w - 16 - mw;
-        cui_color gc = ui_c(git_color(p, r->git));
+        float mw = r->dir ? 6 : cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, letter, -1).width, mx = row.x + row.w - 16 - mw;
+        cui_color gc = kit_c(git_color(p, r->git));
         if (r->dir) cui_draw_rect(ui, (cui_rect){ mx, cy - 3, 6, 6 }, CUI_CORNERS(3), gc);
-        else cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ mx, ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, row.y, row.h) }, gc, letter, -1);
+        else cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ mx, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT_SMALL, row.y, row.h) }, gc, letter, -1);
         text_right = mx - 6;
     }
     cui_push_clip(ui, (cui_rect){ lx, row.y, text_right - lx > 0 ? text_right - lx : 0, row.h });
-    cui_color name_c = ui_c(r->git ? git_color(p, r->git) : r->ignored || r->link == UI_LINK_BROKEN ? p->text_dim : p->text);
-    cui_draw_text(ui, CUI_FONT_BODY, UI_FONT, (cui_vec2){ lx, ui_text_top(ui, CUI_FONT_BODY, UI_FONT, row.y, row.h) }, name_c, r->name, -1);
+    cui_color name_c = kit_c(r->git ? git_color(p, r->git) : r->ignored || r->link == UI_LINK_BROKEN ? p->text_dim : p->text);
+    cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT, (cui_vec2){ lx, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT, row.y, row.h) }, name_c, r->name, -1);
     if (r->agent) {   /* ycode's own mark: a four-pointed spark in the accent, after the name */
-        float sx = lx + cui_measure_text(ui, CUI_FONT_BODY, UI_FONT, r->name, -1).width + 8, a = 3.5f, b = 1.0f;
-        yc_stroke s[4] = { { YC_STROKE_LINE, { sx, cy - a, sx + b, cy - b, 0 } }, { YC_STROKE_LINE, { sx + b, cy - b, sx + a, cy, 0 } },
-                           { YC_STROKE_LINE, { sx + a, cy, sx + b, cy + b, 0 } }, { YC_STROKE_LINE, { sx + b, cy + b, sx, cy + a, 0 } } };
-        yc_stroke t[4] = { { YC_STROKE_LINE, { sx, cy - a, sx - b, cy - b, 0 } }, { YC_STROKE_LINE, { sx - b, cy - b, sx - a, cy, 0 } },
-                           { YC_STROKE_LINE, { sx - a, cy, sx - b, cy + b, 0 } }, { YC_STROKE_LINE, { sx - b, cy + b, sx, cy + a, 0 } } };
-        ui_stroke(ui, s, 4, YC_STROKE_W, ui_c(p->accent));
-        ui_stroke(ui, t, 4, YC_STROKE_W, ui_c(p->accent));
+        float sx = lx + cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT, r->name, -1).width + 8, a = 3.5f, b = 1.0f;
+        kit_stroke s[4] = { { KIT_STROKE_LINE, { sx, cy - a, sx + b, cy - b, 0 } }, { KIT_STROKE_LINE, { sx + b, cy - b, sx + a, cy, 0 } },
+                           { KIT_STROKE_LINE, { sx + a, cy, sx + b, cy + b, 0 } }, { KIT_STROKE_LINE, { sx + b, cy + b, sx, cy + a, 0 } } };
+        kit_stroke t[4] = { { KIT_STROKE_LINE, { sx, cy - a, sx - b, cy - b, 0 } }, { KIT_STROKE_LINE, { sx - b, cy - b, sx - a, cy, 0 } },
+                           { KIT_STROKE_LINE, { sx - a, cy, sx - b, cy + b, 0 } }, { KIT_STROKE_LINE, { sx - b, cy + b, sx, cy + a, 0 } } };
+        kit_stroke_draw(ui, s, 4, KIT_STROKE_W, kit_c(p->accent));
+        kit_stroke_draw(ui, t, 4, KIT_STROKE_W, kit_c(p->accent));
     }
     cui_pop_clip(ui);
 }
@@ -284,27 +284,27 @@ typedef struct { bool dir, open; int depth; char name[256]; } entry_paint;
 
 static void paint_entry(cui_ctx *ui, cui_rect row, void *user) {
     const entry_paint *e = user;
-    const yc_palette *p = ui_pal();
-    cui_draw_rect(ui, (cui_rect){ row.x + 8, row.y + 1, row.w - 16, row.h - 2 }, CUI_CORNERS(UI_RADIUS_ROW), ui_over(p->editor_bg, p->hover));
+    const kit_palette *p = kit_pal();
+    cui_draw_rect(ui, (cui_rect){ row.x + 8, row.y + 1, row.w - 16, row.h - 2 }, CUI_CORNERS(KIT_RADIUS_ROW), kit_over(p->editor_bg, p->hover));
     float indent = row.x + 14, cy = row.y + row.h / 2;
     for (int level = 0; level < e->depth; level++)
-        cui_draw_rect(ui, (cui_rect){ roundf(indent + (float)level * UI_TREE_INDENT + 4), row.y, 1, row.h }, CUI_CORNERS(0), ui_c(p->indent_guide));
-    float x = indent + (float)e->depth * UI_TREE_INDENT + 14;
-    if (e->dir) ui_icon_folder(ui, x, roundf(cy - 6), e->open, ui_c(p->folder));
+        cui_draw_rect(ui, (cui_rect){ roundf(indent + (float)level * KIT_TREE_INDENT + 4), row.y, 1, row.h }, CUI_CORNERS(0), kit_c(p->indent_guide));
+    float x = indent + (float)e->depth * KIT_TREE_INDENT + 14;
+    if (e->dir) ui_icon_folder(ui, x, roundf(cy - 6), e->open, kit_c(p->folder));
     else ui_icon_file(ui, x + 1.5f, cy, e->name, p->dark);
 }
 
 static int name_field(cui_ctx *ui, const char *id, int depth, bool dir, char *buf, size_t cap, const char *placeholder, bool autofocus) {
     int r = 0;
-    cui_box(ui, .dir = CUI_STACK, .width = CUI_FILL, .height = CUI_PX(UI_TREE_ROW)) {
+    cui_box(ui, .dir = CUI_STACK, .width = CUI_FILL, .height = CUI_PX(KIT_TREE_ROW)) {
         entry_paint e;
         memset(&e, 0, sizeof e);
         e.dir = dir;
         e.depth = depth;
         yc_snprintf(e.name, sizeof e.name, "%s", buf);
         cui_canvas(ui, "entry-pill", CUI_FILL, CUI_FILL, paint_entry, &e, sizeof e);
-        cui_row(ui, .width = CUI_FILL, .height = CUI_FILL, .align = CUI_ALIGN_CENTER, .pad_left = 48 + (float)depth * UI_TREE_INDENT, .pad_right = 12) {
-            r = kit_input(ui, id, buf, cap, .placeholder = placeholder, .autofocus = autofocus, .height = UI_TREE_ROW - 4);
+        cui_row(ui, .width = CUI_FILL, .height = CUI_FILL, .align = CUI_ALIGN_CENTER, .pad_left = 48 + (float)depth * KIT_TREE_INDENT, .pad_right = 12) {
+            r = kit_input(ui, id, buf, cap, .placeholder = placeholder, .autofocus = autofocus, .height = KIT_TREE_ROW - 4);
         }
     }
     return r;
@@ -526,7 +526,7 @@ static void drop_target(cui_vec2 m, const cui_scroll_info *si) {
     DR.target_ok = false;
     DR.over = -1;
     if (m.x < tree_area.x || m.x >= tree_area.x + tree_area.w || m.y < tree_area.y || m.y >= tree_area.y + tree_area.h) return;
-    int idx = (int)floorf((m.y - tree_area.y + si->y) / UI_TREE_ROW);
+    int idx = (int)floorf((m.y - tree_area.y + si->y) / KIT_TREE_ROW);
     const char *target = "";
     if (idx >= 0 && idx < nfl && FL[idx].path) {
         if (FL[idx].dir) { DR.over = idx; target = FL[idx].path; }
@@ -628,11 +628,11 @@ typedef struct { cui_rect band; } drop_paint;
 
 static void paint_drop(cui_ctx *ui, cui_rect r, void *user) {
     const drop_paint *d = user;
-    const yc_palette *p = ui_pal();
+    const kit_palette *p = kit_pal();
     cui_push_clip(ui, r);
     cui_rect b = d->band;
-    cui_draw_rect(ui, b, CUI_CORNERS(UI_RADIUS_ROW), ui_c(yc_alpha(p->accent, 0.10f)));
-    cui_color c = ui_c(p->accent);
+    cui_draw_rect(ui, b, CUI_CORNERS(KIT_RADIUS_ROW), kit_c(kit_alpha(p->accent, 0.10f)));
+    cui_color c = kit_c(p->accent);
     cui_draw_rect(ui, (cui_rect){ b.x, b.y, b.w, 1 }, CUI_CORNERS(0), c);
     cui_draw_rect(ui, (cui_rect){ b.x, b.y + b.h - 1, b.w, 1 }, CUI_CORNERS(0), c);
     cui_draw_rect(ui, (cui_rect){ b.x, b.y, 1, b.h }, CUI_CORNERS(0), c);
@@ -646,17 +646,17 @@ typedef struct { cui_vec2 at; char label[300]; bool dir, many; } ghost_paint;
 static void paint_ghost(cui_ctx *ui, cui_rect r, void *user) {
     (void)r;
     const ghost_paint *g = user;
-    const yc_palette *p = ui_pal();
-    float w = cui_measure_text(ui, CUI_FONT_BODY, UI_FONT, g->label, -1).width + 40, h = UI_TREE_ROW;
+    const kit_palette *p = kit_pal();
+    float w = cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT, g->label, -1).width + 40, h = KIT_TREE_ROW;
     if (w > 320) w = 320;
     cui_rect b = { g->at.x + 14, g->at.y + 10, w, h };
-    cui_draw_rect(ui, (cui_rect){ b.x, b.y + 2, b.w, b.h }, CUI_CORNERS(UI_RADIUS_ROW), ui_c(yc_alpha(p->shadow, p->shadow.a * 0.6f)));
-    cui_draw_rect(ui, b, CUI_CORNERS(UI_RADIUS_ROW), ui_c(p->popup_bg));
+    cui_draw_rect(ui, (cui_rect){ b.x, b.y + 2, b.w, b.h }, CUI_CORNERS(KIT_RADIUS_ROW), kit_c(kit_alpha(p->shadow, p->shadow.a * 0.6f)));
+    cui_draw_rect(ui, b, CUI_CORNERS(KIT_RADIUS_ROW), kit_c(p->popup_bg));
     float cy = b.y + h / 2;
-    if (g->dir || g->many) ui_icon_folder(ui, b.x + 8, roundf(cy - 6), false, ui_c(p->folder));
+    if (g->dir || g->many) ui_icon_folder(ui, b.x + 8, roundf(cy - 6), false, kit_c(p->folder));
     else ui_icon_file(ui, b.x + 9.5f, cy, g->label, p->dark);
     cui_push_clip(ui, (cui_rect){ b.x + 28, b.y, b.w - 34, b.h });
-    cui_draw_text(ui, CUI_FONT_BODY, UI_FONT, (cui_vec2){ b.x + 28, ui_text_top(ui, CUI_FONT_BODY, UI_FONT, b.y, b.h) }, ui_c(p->text), g->label, -1);
+    cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT, (cui_vec2){ b.x + 28, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT, b.y, b.h) }, kit_c(p->text), g->label, -1);
     cui_pop_clip(ui);
 }
 
@@ -665,7 +665,7 @@ static void drag_paint(cui_ctx *ui, const cui_scroll_info *si) {
         drop_paint d;
         cui_rect a = tree_area;
         if (DR.over >= 0 && DR.over < nfl) {
-            float top = a.y + (float)DR.over * UI_TREE_ROW - si->y, bottom = a.y + (float)FL[DR.over].end * UI_TREE_ROW - si->y;
+            float top = a.y + (float)DR.over * KIT_TREE_ROW - si->y, bottom = a.y + (float)FL[DR.over].end * KIT_TREE_ROW - si->y;
             d.band = (cui_rect){ a.x + 8, top + 1, a.w - 16, bottom - top - 2 };
         } else d.band = (cui_rect){ a.x + 2, a.y + 1, a.w - 4, a.h - 2 };
         cui_canvas_opts o = { .no_input = true };
@@ -916,15 +916,15 @@ static void vt_begin(const cui_scroll_info *si) {
     VT.row = 0;
     VT.pending = 0;
     VT.on = !VT.folding_last && si->view_h > 0;
-    VT.first = (int)(si->y / UI_TREE_ROW) - VT_MARGIN;
-    VT.last = (int)((si->y + si->view_h) / UI_TREE_ROW) + VT_MARGIN;
+    VT.first = (int)(si->y / KIT_TREE_ROW) - VT_MARGIN;
+    VT.last = (int)((si->y + si->view_h) / KIT_TREE_ROW) + VT_MARGIN;
 }
 
 /* this row (and, for an open folder, the n under it) out of view: skipped, its height kept */
 static bool vt_skip(int n) {
     if (!VT.on || (VT.row + n >= VT.first && VT.row <= VT.last)) return false;
     VT.row += 1 + n;
-    VT.pending += (float)(1 + n) * UI_TREE_ROW;
+    VT.pending += (float)(1 + n) * KIT_TREE_ROW;
     return true;
 }
 
@@ -938,12 +938,12 @@ static void tree(cui_ctx *ui, int64_t root, const char *path, int depth) {
         static double making_since;   /* when the wait for its folder began (the skeleton's fade from there) */
         if (!making) making_since = 0;
         else if (!making_since) making_since = cui_time(ui);
-        if (making && !*path) kit_skeleton(ui, "tree-wait", 8, UI_TREE_ROW, 48, KIT_AT_ONCE(making_since));
+        if (making && !*path) kit_skeleton(ui, "tree-wait", 8, KIT_TREE_ROW, 48, KIT_AT_ONCE(making_since));
         else if (r && (r->state == RS_LOADING || r->state == RS_IDLE)) {
             double since = r->state == RS_LOADING ? r->loading_since : cui_time(ui);
-            float indent = 48 + (float)depth * UI_TREE_INDENT;
-            if (!*path) kit_skeleton(ui, "tree-wait", 8, UI_TREE_ROW, indent, KIT_AT_ONCE(since));
-            else if (cui_time(ui) - since >= 0.15) kit_skeleton(ui, "tree-wait", 1, UI_TREE_ROW, indent, since);
+            float indent = 48 + (float)depth * KIT_TREE_INDENT;
+            if (!*path) kit_skeleton(ui, "tree-wait", 8, KIT_TREE_ROW, indent, KIT_AT_ONCE(since));
+            else if (cui_time(ui) - since >= 0.15) kit_skeleton(ui, "tree-wait", 1, KIT_TREE_ROW, indent, since);
             else cui_request_wakeup(ui, (float)(0.15 - (cui_time(ui) - since)));
         } else if (r && r->state == RS_ERROR && !*path) {   /* the root not listed: why, and asked again on a click (never a blank tree) */
             cui_column(ui, .width = CUI_FILL, .pad = 8, .gap = 6) {
@@ -975,20 +975,20 @@ static void tree(cui_ctx *ui, int64_t root, const char *path, int depth) {
         r.selected = SEL.multi ? sel_has(child) : !d->dirs[i] && M.files.path && !strcmp(M.files.path, child);
         r.git = model_git_letter(tree_git, child);
         r.agent = !d->dirs[i] && model_agent_changed(tree_agent, child);
-        r.hovered = ui_hovering(ui, "row");
+        r.hovered = kit_hovering(ui, "row");
         hovered_rows += r.hovered;
         r.focused = M.files.tree_focused && !ui_editor_focused();
         if (REN.on && !strcmp(REN.path, child)) {
             rename_entry(ui, root, depth, d->dirs[i]);
-            if (d->dirs[i] && kit_fold_begin(ui, fold, open, (open || fold > 0 ? (float)rows_under(child) : 0) * UI_TREE_ROW)) { tree(ui, root, child, depth + 1); kit_fold_end(ui); }
+            if (d->dirs[i] && kit_fold_begin(ui, fold, open, (open || fold > 0 ? (float)rows_under(child) : 0) * KIT_TREE_ROW)) { tree(ui, root, child, depth + 1); kit_fold_end(ui); }
             cui_pop_id(ui);
             free(child);
             continue;
         }
-        cui_canvas_result res = ui_painted(ui, "row", CUI_FILL, CUI_PX(UI_TREE_ROW), paint_tree_row, &r, sizeof r);
+        cui_canvas_result res = kit_painted(ui, "row", CUI_FILL, CUI_PX(KIT_TREE_ROW), paint_tree_row, &r, sizeof r);
         if (test_row_path && !strcmp(test_row_path, child)) test_row_rect = res.rect;
         if (r.hovered) {   /* a name that is cut shows whole */
-            float need = 48 + (float)depth * UI_TREE_INDENT + cui_measure_text(ui, CUI_FONT_BODY, UI_FONT, r.name, -1).width + (r.agent ? 16 : 0) +
+            float need = 48 + (float)depth * KIT_TREE_INDENT + cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT, r.name, -1).width + (r.agent ? 16 : 0) +
                          (r.git ? 30 : 12);
             ui_reveal(ui, "row", res.rect, 8, need, true, paint_tree_row, &r, sizeof r);
         }
@@ -1012,7 +1012,7 @@ static void tree(cui_ctx *ui, int64_t root, const char *path, int depth) {
             else if (d->dirs[i]) toggle_open(root, child);
             else ui_tab_open_file(root, child, ui_pref(PREF_PREVIEW_TABS) && !ui_double_click(ui, child));   /* one click a preview tab (Files > Preview Tabs), two a tab that stays */
         }
-        if (d->dirs[i] && kit_fold_begin(ui, fold, open, (open || fold > 0 ? (float)rows_under(child) : 0) * UI_TREE_ROW)) { tree(ui, root, child, depth + 1); kit_fold_end(ui); }
+        if (d->dirs[i] && kit_fold_begin(ui, fold, open, (open || fold > 0 ? (float)rows_under(child) : 0) * KIT_TREE_ROW)) { tree(ui, root, child, depth + 1); kit_fold_end(ui); }
         cui_pop_id(ui);
         free(child);
     }
@@ -1021,7 +1021,7 @@ static void tree(cui_ctx *ui, int64_t root, const char *path, int depth) {
         VT.row++;
         char line[96];
         TRF(line, sizeof line, files_more_not_listed, TN("n", d->more));
-        cui_row(ui, .width = CUI_FILL, .height = CUI_PX(UI_TREE_ROW), .align = CUI_ALIGN_CENTER, .pad_left = 48 + (float)depth * UI_TREE_INDENT) {
+        cui_row(ui, .width = CUI_FILL, .height = CUI_PX(KIT_TREE_ROW), .align = CUI_ALIGN_CENTER, .pad_left = 48 + (float)depth * KIT_TREE_INDENT) {
             kit_text(ui, line, .small = true, .tone = KIT_TONE_DIM, .nowrap = true);
         }
     }    vt_flush(ui);   /* this folder's rows skipped at its end: inside its own fold box */
@@ -1085,17 +1085,17 @@ typedef struct { int ncols; bool head, odd; float w[CSV_SHOWN_COLS]; char text[C
 
 static void paint_csv_row(cui_ctx *ui, cui_rect r, void *user) {
     const csv_paint *c = user;
-    const yc_palette *p = ui_pal();
-    if (c->head) cui_draw_rect(ui, r, CUI_CORNERS(0), ui_c(p->group_bg));
-    else if (c->odd) cui_draw_rect(ui, r, CUI_CORNERS(0), ui_c(yc_alpha(p->text, 0.035f)));   /* (a faint stripe) */
+    const kit_palette *p = kit_pal();
+    if (c->head) cui_draw_rect(ui, r, CUI_CORNERS(0), kit_c(p->group_bg));
+    else if (c->odd) cui_draw_rect(ui, r, CUI_CORNERS(0), kit_c(kit_alpha(p->text, 0.035f)));   /* (a faint stripe) */
     float x = r.x;
     for (int i = 0; i < c->ncols; i++) {
         cui_push_clip(ui, (cui_rect){ x + 8, r.y, c->w[i] - 12, r.h });
-        cui_draw_text(ui, c->head ? CUI_FONT_MEDIUM : CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ x + 8, ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, r.y, r.h) },
-                      ui_c(c->head ? p->text : p->text_muted), c->text[i], -1);
+        cui_draw_text(ui, c->head ? CUI_FONT_MEDIUM : CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ x + 8, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT_SMALL, r.y, r.h) },
+                      kit_c(c->head ? p->text : p->text_muted), c->text[i], -1);
         cui_pop_clip(ui);
         x += c->w[i];
-        cui_draw_rect(ui, (cui_rect){ x - 1, r.y + 4, 1, r.h - 8 }, CUI_CORNERS(0), ui_c(p->separator));
+        cui_draw_rect(ui, (cui_rect){ x - 1, r.y + 4, 1, r.h - 8 }, CUI_CORNERS(0), kit_c(p->separator));
     }
 }
 
@@ -1110,7 +1110,7 @@ static void csv_row(cui_ctx *ui, const char *text, int i, bool head) {
     for (int k = 0; k < CSV.ncols; k++) yc_csv_cell(text, CSV.rows[i], end, CSV.sep, k, c->text[k], CSV_CELL);
     float total = 0;
     for (int k = 0; k < CSV.ncols; k++) total += CSV.w[k];
-    ui_painted(ui, "csv-row", CUI_PX(total), CUI_PX(CSV_ROW), paint_csv_row, c, sizeof *c);
+    kit_painted(ui, "csv-row", CUI_PX(total), CUI_PX(CSV_ROW), paint_csv_row, c, sizeof *c);
 }
 
 static int csv_test_rows = -1, csv_test_cols = -1;   /* self test */
@@ -1142,7 +1142,7 @@ static void csv_preview(cui_ctx *ui, int64_t root, const char *path) {
                 char cell[CSV_CELL];
                 size_t end = i + 1 < CSV.nrows ? CSV.rows[i + 1] : CSV.n;
                 yc_csv_cell(text, CSV.rows[i], end, CSV.sep, k, cell, sizeof cell);
-                float cw = cui_measure_text(ui, i ? CUI_FONT_BODY : CUI_FONT_MEDIUM, UI_FONT_SMALL, cell, -1).width + 20;
+                float cw = cui_measure_text(ui, i ? CUI_FONT_BODY : CUI_FONT_MEDIUM, KIT_FONT_SMALL, cell, -1).width + 20;
                 if (cw > w) w = cw;
             }
             CSV.w[k] = w > CSV_COL_MAX ? CSV_COL_MAX : w;
@@ -1301,19 +1301,19 @@ typedef struct { int index; float y; } sticky_row;
  * is pinned next, or itself if it is an open folder whose top went under; a folder whose last
  * row passes its slot is pushed up, and nothing is pinned under it */
 static int sticky_rows(float scroll, float view_h, sticky_row *out) {
-    int n = 0, max = (int)(view_h * 0.4f / UI_TREE_ROW);
+    int n = 0, max = (int)(view_h * 0.4f / KIT_TREE_ROW);
     if (max > STICKY_MAX) max = STICKY_MAX;
     while (n < max) {
-        float top = (float)n * UI_TREE_ROW;
-        int first = (int)((scroll + top) / UI_TREE_ROW);
+        float top = (float)n * KIT_TREE_ROW;
+        int first = (int)((scroll + top) / KIT_TREE_ROW);
         if (first < 0 || first >= nfl) break;
         int index = first;
         if (FL[first].depth > n) {
             while (FL[index].depth > n && FL[index].parent >= 0) index = FL[index].parent;
             if (FL[index].depth != n) break;
-        } else if (!(FL[first].depth == n && FL[first].dir && FL[first].open && (float)first * UI_TREE_ROW - scroll < top - 0.5f)) break;
+        } else if (!(FL[first].depth == n && FL[first].dir && FL[first].open && (float)first * KIT_TREE_ROW - scroll < top - 0.5f)) break;
         if (FL[index].end - index - 1 <= 0) break;
-        float bottom = (float)FL[index].end * UI_TREE_ROW - scroll, y = top < bottom - UI_TREE_ROW ? top : bottom - UI_TREE_ROW;
+        float bottom = (float)FL[index].end * KIT_TREE_ROW - scroll, y = top < bottom - KIT_TREE_ROW ? top : bottom - KIT_TREE_ROW;
         out[n++] = (sticky_row){ index, y };
         if (y < top) break;
     }
@@ -1329,13 +1329,13 @@ typedef struct {
 
 static void paint_sticky(cui_ctx *ui, cui_rect r, void *user) {
     const sticky_paint *s = user;
-    const yc_palette *p = ui_pal();
+    const kit_palette *p = kit_pal();
     /* a soft shadow under the pinned rows, 6 deep */
     for (int k = 0; k < 6; k++)
-        cui_draw_rect(ui, (cui_rect){ r.x, r.y + s->bottom + (float)k, r.w, 1 }, CUI_CORNERS(0), ui_c(yc_alpha(p->shadow, p->shadow.a * (1 - (float)k / 6) * 0.5f)));
+        cui_draw_rect(ui, (cui_rect){ r.x, r.y + s->bottom + (float)k, r.w, 1 }, CUI_CORNERS(0), kit_c(kit_alpha(p->shadow, p->shadow.a * (1 - (float)k / 6) * 0.5f)));
     for (int i = s->n - 1; i >= 0; i--) {   /* the inner ones first: an outer one pushed up covers them */
-        cui_rect row = { r.x, r.y + s->y[i], r.w, UI_TREE_ROW };
-        cui_draw_rect(ui, row, CUI_CORNERS(0), ui_c(p->sidebar_bg));
+        cui_rect row = { r.x, r.y + s->y[i], r.w, KIT_TREE_ROW };
+        cui_draw_rect(ui, row, CUI_CORNERS(0), kit_c(p->sidebar_bg));
         paint_tree_row(ui, row, (void *)&s->rows[i]);
     }
 }
@@ -1347,21 +1347,21 @@ static void paint_sticky(cui_ctx *ui, cui_rect r, void *user) {
 
 #define OUTLINE_GAP 2.0f
 #define OUTLINE_TOP (1.0f + OUTLINE_GAP)
-#define OUTLINE_HEADER (OUTLINE_TOP + UI_TREE_ROW + OUTLINE_GAP)
+#define OUTLINE_HEADER (OUTLINE_TOP + KIT_TREE_ROW + OUTLINE_GAP)
 #define OUTLINE_ROWS 10
 
 typedef struct { bool open, hovered; float turn; } outline_head_paint;
 
 static void paint_outline_head(cui_ctx *ui, cui_rect r, void *user) {
     const outline_head_paint *h = user;
-    const yc_palette *p = ui_pal();
-    cui_draw_rect(ui, (cui_rect){ r.x, r.y, r.w, 1 }, CUI_CORNERS(0), ui_c(p->separator));
+    const kit_palette *p = kit_pal();
+    cui_draw_rect(ui, (cui_rect){ r.x, r.y, r.w, 1 }, CUI_CORNERS(0), kit_c(p->separator));
     cui_rect band = { r.x + 8, r.y + OUTLINE_TOP, r.w - 16, r.h - OUTLINE_TOP - OUTLINE_GAP };
-    if (h->hovered) cui_draw_rect(ui, (cui_rect){ band.x, band.y + 1, band.w, band.h - 2 }, CUI_CORNERS(UI_RADIUS_ROW), ui_c(p->hover));
+    if (h->hovered) cui_draw_rect(ui, (cui_rect){ band.x, band.y + 1, band.w, band.h - 2 }, CUI_CORNERS(KIT_RADIUS_ROW), kit_c(p->hover));
     float cy = band.y + band.h / 2;
-    ui_icon_chevron(ui, band.x + 10, cy, 6, h->turn * 1.57079633f, ui_c(p->text_dim));
-    cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ band.x + 20, ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, band.y, band.h) },
-                  ui_c(p->text_muted), TR(files_outline), -1);
+    kit_icon_chevron(ui, band.x + 10, cy, 6, h->turn * 1.57079633f, kit_c(p->text_dim));
+    cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ band.x + 20, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT_SMALL, band.y, band.h) },
+                  kit_c(p->text_muted), TR(files_outline), -1);
 }
 
 typedef struct {
@@ -1372,33 +1372,33 @@ typedef struct {
 
 static void paint_outline_row(cui_ctx *ui, cui_rect row, void *user) {
     const outline_row_paint *o = user;
-    const yc_palette *p = ui_pal();
+    const kit_palette *p = kit_pal();
     kit_row_band(ui, row, o->current, false, o->hovered);
     float indent = row.x + 14, cy = row.y + row.h / 2;
     for (int level = 0; level < o->depth; level++)
-        cui_draw_rect(ui, (cui_rect){ roundf(indent + (float)level * UI_TREE_INDENT + 4), row.y, 1, row.h }, CUI_CORNERS(0), ui_c(p->indent_guide));
-    float x = indent + (float)o->depth * UI_TREE_INDENT;
+        cui_draw_rect(ui, (cui_rect){ roundf(indent + (float)level * KIT_TREE_INDENT + 4), row.y, 1, row.h }, CUI_CORNERS(0), kit_c(p->indent_guide));
+    float x = indent + (float)o->depth * KIT_TREE_INDENT;
     /* Winc's symbol_look: the syntax color of names of that kind; headings and sections muted */
-    yc_color c = o->kind == YC_SYM_FUNCTION || o->kind == YC_SYM_METHOD ? p->syntax[YC_SC_FUNCTION]
-               : o->kind == YC_SYM_TYPE ? p->syntax[YC_SC_BUILTIN] : o->kind == YC_SYM_MODULE ? p->syntax[YC_SC_KEYWORD]
-               : o->kind == YC_SYM_VARIABLE ? p->syntax[YC_SC_PROPERTY] : p->text_muted;
-    ui_icon_symbol(ui, x + 14 + 1.5f, cy - 7.5f, o->kind, ui_c(c));
-    float lx = row.x + 48 + (float)o->depth * UI_TREE_INDENT;
+    kit_color c = o->kind == YC_SYM_FUNCTION || o->kind == YC_SYM_METHOD ? p->syntax[KIT_SC_FUNCTION]
+               : o->kind == YC_SYM_TYPE ? p->syntax[KIT_SC_BUILTIN] : o->kind == YC_SYM_MODULE ? p->syntax[KIT_SC_KEYWORD]
+               : o->kind == YC_SYM_VARIABLE ? p->syntax[KIT_SC_PROPERTY] : p->text_muted;
+    ui_icon_symbol(ui, x + 14 + 1.5f, cy - 7.5f, o->kind, kit_c(c));
+    float lx = row.x + 48 + (float)o->depth * KIT_TREE_INDENT;
     char shown[200];
-    ui_fit_text(ui, CUI_FONT_BODY, UI_FONT, o->label, row.x + row.w - 12 - lx, true, shown, sizeof shown);
-    cui_draw_text(ui, CUI_FONT_BODY, UI_FONT, (cui_vec2){ lx, ui_text_top(ui, CUI_FONT_BODY, UI_FONT, row.y, row.h) }, ui_c(p->text), shown, -1);
+    kit_fit_text(ui, CUI_FONT_BODY, KIT_FONT, o->label, row.x + row.w - 12 - lx, true, shown, sizeof shown);
+    cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT, (cui_vec2){ lx, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT, row.y, row.h) }, kit_c(p->text), shown, -1);
 }
 
 static void outline_rows(cui_ctx *ui);
 
 static void outline_section(cui_ctx *ui) {
     float fold = kit_fold_progress(ui, "outline-fold", M.outline_open);
-    outline_head_paint hp = { M.outline_open, ui_hovering(ui, "outline-head"), fold };
-    cui_canvas_result hr = ui_painted(ui, "outline-head", CUI_FILL, CUI_PX(OUTLINE_HEADER), paint_outline_head, &hp, sizeof hp);
+    outline_head_paint hp = { M.outline_open, kit_hovering(ui, "outline-head"), fold };
+    cui_canvas_result hr = kit_painted(ui, "outline-head", CUI_FILL, CUI_PX(OUTLINE_HEADER), paint_outline_head, &hp, sizeof hp);
     head_rect = hr.rect;
     head_hovered = hp.hovered;
     if (hr.clicked) M.outline_open = !M.outline_open;
-    if (kit_fold_begin(ui, fold, M.outline_open, OUTLINE_ROWS * UI_TREE_ROW)) { outline_rows(ui); kit_fold_end(ui); }
+    if (kit_fold_begin(ui, fold, M.outline_open, OUTLINE_ROWS * KIT_TREE_ROW)) { outline_rows(ui); kit_fold_end(ui); }
 }
 
 /* the symbols, ten rows of them */
@@ -1407,14 +1407,14 @@ static void outline_rows(cui_ctx *ui) {
     int n = 0;
     const yc_symbol *s = tab && tab->kind == TAB_FILE ? ui_editor_symbols(&n) : NULL;
     if (!n) {
-        cui_box(ui, .width = CUI_FILL, .height = CUI_PX(OUTLINE_ROWS * UI_TREE_ROW), .align = CUI_ALIGN_CENTER, .justify = CUI_JUSTIFY_CENTER) {
+        cui_box(ui, .width = CUI_FILL, .height = CUI_PX(OUTLINE_ROWS * KIT_TREE_ROW), .align = CUI_ALIGN_CENTER, .justify = CUI_JUSTIFY_CENTER) {
             kit_text(ui, tab && tab->kind == TAB_FILE ? TR(files_no_symbols) : TR(files_open_for_symbols), .small = true, .tone = KIT_TONE_DIM, .nowrap = true);
         }
         return;
     }
     int caret = ui_editor_caret_line(), current = -1;
     for (int i = 0; i < n; i++) if (s[i].line <= caret) current = i;   /* the last one starting at or above the caret */
-    cui_scroll(ui, .id = "outline", .width = CUI_FILL, .height = CUI_PX(OUTLINE_ROWS * UI_TREE_ROW)) {
+    cui_scroll(ui, .id = "outline", .width = CUI_FILL, .height = CUI_PX(OUTLINE_ROWS * KIT_TREE_ROW)) {
         for (int i = 0; i < n; i++) {
             outline_row_paint o;
             memset(&o, 0, sizeof o);
@@ -1428,8 +1428,8 @@ static void outline_rows(cui_ctx *ui) {
             o.current = i == current;
             char id[24];
             yc_snprintf(id, sizeof id, "sym-%d", i);
-            o.hovered = ui_hovering(ui, id);
-            if (ui_painted(ui, id, CUI_FILL, CUI_PX(UI_TREE_ROW), paint_outline_row, &o, sizeof o).clicked) {
+            o.hovered = kit_hovering(ui, id);
+            if (kit_painted(ui, id, CUI_FILL, CUI_PX(KIT_TREE_ROW), paint_outline_row, &o, sizeof o).clicked) {
                 M.files.goto_line = s[i].line + 1;
                 M.files.goto_at = s[i].col;
                 M.files.goto_len = (int)strlen(s[i].name);
@@ -1448,9 +1448,9 @@ void ui_files_test_scroll(cui_ctx *ui, float y) { cui_scroll_to(ui, "tree", y); 
  * and a point on the header over that row's hidden half */
 bool ui_files_test_cut_row(cui_ctx *ui, float *x, float *y) {
     if (tree_si.view_h <= 0 || head_rect.h <= 0) return false;
-    float rest = fmodf(tree_si.view_h, UI_TREE_ROW);   /* the bottom row shows this much at offset 0 */
-    float off = UI_TREE_ROW * 10 + (UI_TREE_ROW / 2 - rest);
-    if (off < 0) off += UI_TREE_ROW;
+    float rest = fmodf(tree_si.view_h, KIT_TREE_ROW);   /* the bottom row shows this much at offset 0 */
+    float off = KIT_TREE_ROW * 10 + (KIT_TREE_ROW / 2 - rest);
+    if (off < 0) off += KIT_TREE_ROW;
     cui_scroll_to(ui, "tree", off);
     *x = head_rect.x + head_rect.w / 2;
     *y = head_rect.y + 6;
@@ -1483,8 +1483,8 @@ void ui_files_tree(cui_ctx *ui) {
         int row = 0, at = row_of("", M.files.path, &row);
         if (at >= 0) {
             cui_scroll_info si = cui_scroll_get(ui, "tree");
-            float y = (float)at * UI_TREE_ROW, view = si.view_h > 0 ? si.view_h : 400;
-            if (y < si.y || y + UI_TREE_ROW > si.y + view) cui_scroll_to(ui, "tree", y - view / 3 > 0 ? y - view / 3 : 0);
+            float y = (float)at * KIT_TREE_ROW, view = si.view_h > 0 ? si.view_h : 400;
+            if (y < si.y || y + KIT_TREE_ROW > si.y + view) cui_scroll_to(ui, "tree", y - view / 3 > 0 ? y - view / 3 : 0);
             locating = false;
         }
     }
@@ -1529,15 +1529,15 @@ void ui_files_tree(cui_ctx *ui) {
                 r->turn = 1;
                 r->git = f->path ? model_git_letter(tree_git, f->path) : 0;
                 sp.y[i] = st[i].y;
-                if (st[i].y + UI_TREE_ROW > sp.bottom) sp.bottom = st[i].y + UI_TREE_ROW;
+                if (st[i].y + KIT_TREE_ROW > sp.bottom) sp.bottom = st[i].y + KIT_TREE_ROW;
             }
-            cui_canvas_result c = ui_painted(ui, "sticky", CUI_FILL, CUI_PX(sp.bottom + 6), paint_sticky, &sp, sizeof sp);
+            cui_canvas_result c = kit_painted(ui, "sticky", CUI_FILL, CUI_PX(sp.bottom + 6), paint_sticky, &sp, sizeof sp);
             if (c.clicked) {   /* the folder's own row to where it was pinned, then closed */
                 float my = c.mouse.y - c.rect.y;
                 for (int i = nst - 1; i >= 0; i--)
-                    if (my >= st[i].y && my < st[i].y + UI_TREE_ROW) {
+                    if (my >= st[i].y && my < st[i].y + KIT_TREE_ROW) {
                         const flat_row *f = &FL[st[i].index];
-                        cui_scroll_to(ui, "tree", fmaxf(0, (float)st[i].index * UI_TREE_ROW - st[i].y));
+                        cui_scroll_to(ui, "tree", fmaxf(0, (float)st[i].index * KIT_TREE_ROW - st[i].y));
                         if (f->path) toggle_open(root, f->path);
                         break;
                     }
@@ -1586,7 +1586,7 @@ void ui_file_view(cui_ctx *ui) {
     if (text && mode == FILE_MODE_SPLIT) {   /* the source and the preview side by side */
         cui_row(ui, .width = CUI_FILL, .height = CUI_FILL, .align = CUI_ALIGN_STRETCH, .opacity = shown) {
             cui_column(ui, .width = CUI_FILL, .height = CUI_FILL) { ui_editor_view(ui, root); }
-            cui_box(ui, .width = CUI_PX(1), .height = CUI_FILL, .bg = ui_c(ui_pal()->separator)) {}
+            cui_box(ui, .width = CUI_PX(1), .height = CUI_FILL, .bg = kit_c(kit_pal()->separator)) {}
             cui_column(ui, .width = CUI_FILL, .height = CUI_FILL) {
                 tab = ui_tab_active();   /* again: a link followed in the editor opens a tab, and M.tabs may move (realloc) */
                 if (tab && tab->root == root && tab->path) {

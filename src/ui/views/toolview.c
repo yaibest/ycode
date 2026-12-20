@@ -85,10 +85,10 @@ bool ui_tool_sum(const ui_thread *t, const ui_item *it, ui_tool_summary *s) {
 
 /* the command, whole: "$ " and the line, wrapping, on the code blocks' background */
 static void command_block(cui_ctx *ui, const char *line) {
-    const yc_palette *p = ui_pal();
+    const kit_palette *p = kit_pal();
     char *shown = cui_frame_alloc(ui, strlen(line) + 3);
     yc_snprintf(shown, strlen(line) + 3, "$ %s", line);
-    cui_box(ui, .id = "cmd", .width = CUI_FILL, .pad_x = 12, .pad_y = 9, .radius = 8, .bg = ui_c(p->group_bg)) {
+    cui_box(ui, .id = "cmd", .width = CUI_FILL, .pad_x = 12, .pad_y = 9, .radius = 8, .bg = kit_c(p->group_bg)) {
         kit_text(ui, shown, .small = true, .mono = true, .fill = true, .anywhere = true);
     }
     float w = cui_get_rect(ui, cui_make_id(ui, "cmd")).w;
@@ -242,8 +242,8 @@ static bool fetch_body(cui_ctx *ui, yyjson_val *fe) {
 bool ui_tool_input(cui_ctx *ui, const ui_thread *t, const ui_item *it) {
     yyjson_val *in = parsed_of(inputs, t, it, it->input);
     if (!in || !yyjson_obj_size(in)) return false;
-    const yc_palette *p = ui_pal();
-    cui_column(ui, .width = CUI_FILL, .pad_x = 12, .pad_y = 9, .radius = 8, .gap = 4, .bg = ui_c(p->group_bg)) {
+    const kit_palette *p = kit_pal();
+    cui_column(ui, .width = CUI_FILL, .pad_x = 12, .pad_y = 9, .radius = 8, .gap = 4, .bg = kit_c(p->group_bg)) {
         size_t i, n;
         yyjson_val *k, *v;
         yyjson_obj_foreach(in, i, n, k, v) {

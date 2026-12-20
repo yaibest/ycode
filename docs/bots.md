@@ -30,7 +30,7 @@
 ## 第 2 步的后半：常驻、托盘、登录时启动（2026-12-01）
 
 - **托盘在常驻进程里**（第 11 批起；之前是单独的小程序 `ycode-tray`，已删）：`src/ui/tray/tray.c` 由 `ycode --core` 在主线程上跑，core 在同一进程的另一条线程上（进程模型、消息、退出和崩溃见 `docs/core.md` 的“常驻进程”几条）。它仍是客户端层的代码：只 include base、proto、os、`ui/lang`（和自己的 `ui/tray/tray.h`），不碰 CUI 和 core 的头；`check-deps.sh` 检查。图标的像素在配置时从 `packaging/icons/tray/*.rgba` 生成 C 数组，链进 `ycode`。
-- **平台层** cui-kit 的 `cuikit/tray.h`（2026-12-19 从 `os/tray.h` 挪进 cui-kit，名字 `yc_tray_*` 改成 `kit_tray_*`；YRemote 在窗口旁边用同一套，`desc.alone` 区分）：图标、用普通结构体描述的菜单、点了哪一行、图标状态（原样 / 加点 / 加警告）、系统的确认框、主循环和唤醒。`tray_mac.m`（`NSStatusItem` + `NSMenu`，accessory 程序不出现在 Dock，用 ARC 编译：菜单每次重建，手动管理会泄漏）；`tray_win.c`（第 7 批线 C，12-02）：隐藏的顶层窗口（消息专用窗口收不到 Explorer 重启时广播的 `TaskbarCreated`，收到就把图标加回去）上的通知区图标（`NOTIFYICON_VERSION_4`），左键、右键、键盘选中都弹出菜单，菜单每次按行重建，行的说明放在 Tab 后面（Windows 把它右对齐，像快捷键），子项前加空格缩进，`&` 换成 `+`（不然下一个字母带下划线）；点和警告直接画进图标的像素（红点、琥珀色三角，深色描边，深浅任务栏都看得见），用彩色图标；确认框是 `MessageBoxW`，按钮是系统自己的“确定 / 取消”。`ycode.exe` 和 `ycode-tray.exe` 在 Windows 上按 GUI 子系统链接（`/SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup`，仍是 `main`），从资源管理器或登录时启动不再弹控制台；父进程重定向的输出照样拿得到（测试的 `$(...)`）。`tray_other.c` 是空的（Linux 不做）。
+- **平台层** YKit 的 `ykit/tray.h`（2026-12-19 从 `os/tray.h` 挪进 YKit，名字 `yc_tray_*` 改成 `kit_tray_*`；YRemote 在窗口旁边用同一套，`desc.alone` 区分）：图标、用普通结构体描述的菜单、点了哪一行、图标状态（原样 / 加点 / 加警告）、系统的确认框、主循环和唤醒。`tray_mac.m`（`NSStatusItem` + `NSMenu`，accessory 程序不出现在 Dock，用 ARC 编译：菜单每次重建，手动管理会泄漏）；`tray_win.c`（第 7 批线 C，12-02）：隐藏的顶层窗口（消息专用窗口收不到 Explorer 重启时广播的 `TaskbarCreated`，收到就把图标加回去）上的通知区图标（`NOTIFYICON_VERSION_4`），左键、右键、键盘选中都弹出菜单，菜单每次按行重建，行的说明放在 Tab 后面（Windows 把它右对齐，像快捷键），子项前加空格缩进，`&` 换成 `+`（不然下一个字母带下划线）；点和警告直接画进图标的像素（红点、琥珀色三角，深色描边，深浅任务栏都看得见），用彩色图标；确认框是 `MessageBoxW`，按钮是系统自己的“确定 / 取消”。`ycode.exe` 和 `ycode-tray.exe` 在 Windows 上按 GUI 子系统链接（`/SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup`，仍是 `main`），从资源管理器或登录时启动不再弹控制台；父进程重定向的输出照样拿得到（测试的 `$(...)`）。`tray_other.c` 是空的（Linux 不做）。
 - **它是 core 的进程内客户端**（id 1，hello 的名字 `tray`）：core 只发给它菜单要的几类事件（`proto/route.c` 的 `yc_audience_tray`），它记下菜单要的几个字段（会话最多 4096 个），有变化才重建菜单；每 15 秒唤醒一次刷新“下一次”的时间。菜单：打开 ycode；**后台**一行（不可点：“后台：N 个会话在跑 · M 个在等你”，或“后台：空闲”）；窗口异常退出时“窗口异常退出，后台仍在跑 N 个任务”+“重新打开 ycode”，窗口无响应时“窗口无响应”+“重启窗口”（这两种图标加警告标记）；等你的会话（每组最多 8 行，多的“还有 N 个”，标题中间省略到 40 字）；Bots（下一次的时间、运行中、已暂停）；暂停所有 bot 的定时（设置 `bots.paused`）；登录时启动；设置…；退出 ycode。有东西等你时图标加一个点。
 - **窗口**：打开窗口、打开某个会话、打开设置都是启动 `ycode` 本身（`--open-thread=<id>`、`--open-settings`）；已有窗口时新启动的那个只请 core 把已有的窗口提到前面（单实例，`docs/core.md`）。窗口异常退出时发一条系统通知（`os/notify.h`；macOS 要 app 包，开发构建没有通知，只有菜单行），并自动重开一次，第二次只提示不自动（防崩溃循环；`YCODE_TRAY_NO_REOPEN` 关掉自动重开）。“重启窗口”按 `EV_CLIENTS` 给的 pid 杀掉卡住的窗口（先核对是本程序，pid 可能已被复用），最多等 2 s 它真的没了（它的窗口锁跟着放掉）再启动新的。
 - **退出**：有开着自动化的 bot 或在运行的会话时先用系统的提示框确认（“会停掉 N 个 bot 的定时”），然后发 `CMD_QUIT`：core 给窗口发 `EV_BYE`（窗口跟着退出），core 结束后托盘退出，整个进程结束。
@@ -85,7 +85,7 @@
   - 动态：`RK_BOT_ACTIVITY` 版本变了才重新解析，虚拟列表：运行（状态的词，`ui_bot_run_status_text`）/ 记忆（加减行数）/ 派出 · 标题，右边时间；点运行或派出打开那个会话，点记忆切到“记忆”标签。没数据时骨架，空时一句说明。
   - 记忆、自动化、设置：三个对话框的内容拆成函数（`memory_body`、`autos_body`、`role_fields`），对话框和面板共用：面板版 `ui_bot_memory_panel`、`ui_bot_automations_panel`、`ui_role_panel`，放在面板的滚动区里；按钮在对话框里进底部（`kit_dialog_footer`），在面板里是右对齐的一行（kit 新加的 `kit_actions`）。同一份状态：对话框正为另一个 bot 开着时面板里只写一句“关掉对话框再在这里编辑”。设置在面板里时模型、强度、上限上下排，“用它的 agent 的标志”单独一行；家那一节在面板里不显示“打开”“自动化…”“记忆…”（就在这页上），加了“显示它的文件夹”（`CMD_REVEAL`；设计写的“进入现在的项目视图”换成了在文件管理器里显示：家的会话现在总是 bot 页）。“拆掉它的家”的确认挪到了对话框外面（`unhome_confirm`），面板里也能用。
   - 自动化的表单多了“跑在：每次新会话 / 主对话”（`kit_segmented`，存 `runs_in`）；对话框里打开开关时也把 `runs_in` 一起发回去。
-- **侧栏**（`threadlist.c`）：“Bots”一组每个有家的 bot 一行（`bot_row`，高 `UI_TREE_ROW + 4`）：头像（角色的，没取到时名字首字）、名字（暂停时变暗，放不下时淡出）、在跑时头像右下一个点、“等你”（`waiting + mem_pending`）是右边一个琥珀色的数字；正在看的会话在这个家里时行是选中的；点了 `ui_bot_page_open`（有主对话打开它，否则打开家的草稿）。家里的会话不再在侧栏展开。
+- **侧栏**（`threadlist.c`）：“Bots”一组每个有家的 bot 一行（`bot_row`，高 `KIT_TREE_ROW + 4`）：头像（角色的，没取到时名字首字）、名字（暂停时变暗，放不下时淡出）、在跑时头像右下一个点、“等你”（`waiting + mem_pending`）是右边一个琥珀色的数字；正在看的会话在这个家里时行是选中的；点了 `ui_bot_page_open`（有主对话打开它，否则打开家的草稿）。家里的会话不再在侧栏展开。
 - **草稿**：`model_draft_choices` 在草稿是某个家的、而这个 bot 还没有主对话时加 `"bot_home": true`（P1 的约定），所以 bot 页上发出的第一条消息就成了主对话；有主对话以后家里的草稿是旁支（“新话题”）。
 - 自测 BOTPAGE（两次运行，`YCODE_WINDOW` 1100×600 和 900×700）：侧栏画了 bot 的行；`ui_bot_page_open` 后画的是 bot 页（会话加面板），草稿的选择里有 `bot_home`；发出后成了主对话；12 个旁支后“对话”标签（截图 `bot-page`）；`runs_in` 为 1 的自动化跑完后“动态”里有它（`bot-page-activity`）；记忆、自动化、设置三个标签都画了（`bot-page-settings`）；“新的主对话？”（`bot-page-new`）；切到 A 后有焦点的窗格也是 bot 页（`bot-page-a`）；第二次在 900×700 打开时只画会话，点开面板后盖住会话（`bot-page-narrow`）。
 
@@ -119,7 +119,7 @@
 bot 还在完善，先做成默认关闭；同时每个 bot 可以关掉“作为 bot”，就只是一个角色。
 
 - **总开关**：设置 `bots.enabled`（`PREF_BOTS`，默认关；自测里默认开，自测原本都是照开着写的），放在设置“Agent › 角色”页最上面一组“Bot”。core（`yc_bots_on`，`core/bot/bot.c`）和窗口都读它。关掉时：
-  - 侧栏的 Bots 区（A、C、工作台）整个收起：`ui_section` 新加 `shown_id`、`hidden`、`gap_after`，`tree.c` 用 `ui_section_shown_begin/end` 把标题和内容一起按 `kit_fold_progress` 收起或展开（C 里 Bots 下面的空隙改成它自己的 `gap_after`，跟着一起收）；
+  - 侧栏的 Bots 区（A、C、工作台）整个收起：`kit_stack_section` 新加 `shown_id`、`hidden`、`gap_after`，`tree.c` 用 `kit_stack_section_shown_begin/end` 把标题和内容一起按 `kit_fold_progress` 收起或展开（C 里 Bots 下面的空隙改成它自己的 `gap_after`，跟着一起收）；
   - 命令面板和 macOS 菜单里没有“新建 bot”“自动化…”（`picker.c` 的 `command_off`），项目菜单里没有“新建 bot…”“自动化…”；
   - 家里的会话不画成 bot 页（`ui_bot_page_bot` 返回空），按普通会话显示；
   - 设置页叫“角色”，对话框标题、说明、“添加角色…”、“复制成角色”都换成角色的说法（`*-plain` 的文案），对话框里没有“家”和“没人在时”；

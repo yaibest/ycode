@@ -10,8 +10,8 @@
  * list does. The panel and the drawer open and close over 160 ms, as the sidebar does. Maximized the
  * panel takes the page's place; in a main card narrower than PAGE_NARROW it covers the page. */
 #include "ui/ui_internal.h"
-#include <cuikit/split.h>
-#include <cuikit/stack.h>
+#include <ykit/split.h>
+#include <ykit/stack.h>
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -83,27 +83,27 @@ static void follow(void) {
 
 static void bots_tools(cui_ctx *ui, void *user) {
     (void)user;
-    if (ui_icon_button(ui, "new-bot", ICON_PLUS, UI_BUTTON_SMALL, TR(bot_new_title))) ui_bots_new();
+    if (ui_icon_button(ui, "new-bot", ICON_PLUS, KIT_BUTTON_SMALL, TR(bot_new_title))) ui_bots_new();
 }
 
 static void threads_tools(cui_ctx *ui, void *user) {
     (void)user;
-    if (ui_icon_button(ui, "add-project", ICON_ADD_FOLDER, UI_BUTTON_SMALL, TR(sidebar_add_project))) ui_add_project();
+    if (ui_icon_button(ui, "add-project", ICON_ADD_FOLDER, KIT_BUTTON_SMALL, TR(sidebar_add_project))) ui_add_project();
     ui_thread *t = model_thread(M.selected);
     int64_t pr = t ? t->project : M.current_project ? M.current_project : M.nprojects ? M.projects[0].id : 0;
-    if (pr && ui_icon_button(ui, "new-thread", ICON_NEW_THREAD, UI_BUTTON_SMALL, ui_tip(TR(cmd_new_thread), UI_K_NEW_THREAD))) ui_new_thread(pr, false);
+    if (pr && ui_icon_button(ui, "new-thread", ICON_NEW_THREAD, KIT_BUTTON_SMALL, ui_tip(TR(cmd_new_thread), UI_K_NEW_THREAD))) ui_new_thread(pr, false);
 }
 
 /* C's sidebar's sections (ui/layout/presets.c): the bots first, a section of their own above the threads
  * (docs/design/bot/page.md: apart from the threads), as high as their list (h, or the card's) */
-void ui_csection_bots(cui_ctx *ui, ui_section *s) {   /* (12-10: bots off, no section; the gap under it goes with it) */
+void ui_csection_bots(cui_ctx *ui, kit_stack_section *s) {   /* (12-10: bots off, no section; the gap under it goes with it) */
     (void)ui;
-    *s = (ui_section){ .look = UI_SEC_TITLE, .title = TR(threads_bots), .tools = bots_tools, .shown_id = "c-bots-shown", .hidden = !ui_bots_on(), .gap_after = 6 };
+    *s = (kit_stack_section){ .look = KIT_SEC_TITLE, .title = TR(threads_bots), .tools = bots_tools, .shown_id = "c-bots-shown", .hidden = !ui_bots_on(), .gap_after = 6 };
 }
 void ui_cbots_list(cui_ctx *ui) { ui_bots_list(ui, ui_bots_height(BOTS_ROWS_C)); }
-void ui_csection_threads(cui_ctx *ui, ui_section *s) {
+void ui_csection_threads(cui_ctx *ui, kit_stack_section *s) {
     (void)ui;
-    *s = (ui_section){ .look = UI_SEC_TITLE, .title = TR(threads_title), .tools = threads_tools, .height = UI_SEC_FILL };
+    *s = (kit_stack_section){ .look = KIT_SEC_TITLE, .title = TR(threads_title), .tools = threads_tools, .height = KIT_SEC_FILL };
 }
 
 /* ---- the launcher: the panel with nothing in it (research 4.2, the start page's rows) ---- */
@@ -112,28 +112,28 @@ typedef struct { int icon; bool hovered; char label[64]; } tile_paint;
 
 static void paint_tile(cui_ctx *ui, cui_rect r, void *user) {
     const tile_paint *t = user;
-    const yc_palette *p = ui_pal();
-    cui_draw_rect(ui, r, CUI_CORNERS(UI_RADIUS_POPUP), ui_c(t->hovered ? p->hover : p->group_bg));
+    const kit_palette *p = kit_pal();
+    cui_draw_rect(ui, r, CUI_CORNERS(KIT_RADIUS_POPUP), kit_c(t->hovered ? p->hover : p->group_bg));
     float cx = r.x + r.w / 2, cy = r.y + r.h / 2 - 9;
-    cui_color c = ui_c(t->hovered ? p->text : p->text_muted);
+    cui_color c = kit_c(t->hovered ? p->text : p->text_muted);
     switch (t->icon) {
-    case ICON_FILES: ui_icon_files(ui, cx, cy, 1, c); break;
-    case ICON_SEARCH: ui_icon_search(ui, cx, cy, 1, c); break;
-    case ICON_GIT: ui_icon_git(ui, cx, cy, 1, c); break;
-    default: ui_icon_terminal(ui, cx, cy, c); break;
+    case ICON_FILES: kit_icon_files(ui, cx, cy, 1, c); break;
+    case ICON_SEARCH: kit_icon_search(ui, cx, cy, 1, c); break;
+    case ICON_GIT: kit_icon_git(ui, cx, cy, 1, c); break;
+    default: kit_icon_terminal(ui, cx, cy, c); break;
     }
-    float w = cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, t->label, -1).width;
-    cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ cx - w / 2, cy + 14 }, c, t->label, -1);
+    float w = cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, t->label, -1).width;
+    cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ cx - w / 2, cy + 14 }, c, t->label, -1);
 }
 
 typedef struct { bool hovered; char text[160]; } field_paint;
 
 static void paint_field(cui_ctx *ui, cui_rect r, void *user) {
     const field_paint *f = user;
-    const yc_palette *p = ui_pal();
-    cui_draw_rect(ui, r, CUI_CORNERS(UI_RADIUS_ROW), ui_c(f->hovered ? p->hover : p->group_bg));
-    ui_icon_search(ui, r.x + 16, r.y + r.h / 2, 0.86f, ui_c(p->text_dim));
-    cui_draw_text(ui, CUI_FONT_BODY, UI_FONT, (cui_vec2){ r.x + 32, ui_text_top(ui, CUI_FONT_BODY, UI_FONT, r.y, r.h) }, ui_c(p->text_dim), f->text, -1);
+    const kit_palette *p = kit_pal();
+    cui_draw_rect(ui, r, CUI_CORNERS(KIT_RADIUS_ROW), kit_c(f->hovered ? p->hover : p->group_bg));
+    kit_icon_search(ui, r.x + 16, r.y + r.h / 2, 0.86f, kit_c(p->text_dim));
+    cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT, (cui_vec2){ r.x + 32, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT, r.y, r.h) }, kit_c(p->text_dim), f->text, -1);
 }
 
 static bool launched;   /* self test: the launcher was built last frame */
@@ -143,9 +143,9 @@ static void launcher(cui_ctx *ui) {
     launched = true;
     cui_column(ui, .width = CUI_FILL, .height = CUI_FILL, .align = CUI_ALIGN_CENTER, .justify = CUI_JUSTIFY_CENTER, .gap = 18, .pad = 24) {
         cui_column(ui, .width = CUI_FILL, .max_width = 420, .gap = 18) {
-            field_paint fp = { ui_hovering(ui, "launch-find"), "" };
+            field_paint fp = { kit_hovering(ui, "launch-find"), "" };
             TRF(fp.text, sizeof fp.text, panel_find, TS("keys", ui_keys(UI_K_GO_TO_FILE)));
-            if (ui_painted(ui, "launch-find", CUI_FILL, CUI_PX(34), paint_field, &fp, sizeof fp).clicked) ui_picker_open(ui);
+            if (kit_painted(ui, "launch-find", CUI_FILL, CUI_PX(34), paint_field, &fp, sizeof fp).clicked) ui_picker_open(ui);
             kit_text(ui, TR(panel_open_label), .small = true, .tone = KIT_TONE_DIM);
             static const struct { int icon, label; } tiles[4] = {
                 { ICON_FILES, TR_view_files }, { ICON_SEARCH, TR_view_search }, { ICON_GIT, TR_common_changes }, { ICON_TERMINAL, TR_chat_terminal } };
@@ -153,9 +153,9 @@ static void launcher(cui_ctx *ui) {
                 for (int i = 0; i < 4; i++) {
                     char id[16];
                     yc_snprintf(id, sizeof id, "tile-%d", i);
-                    tile_paint tp = { tiles[i].icon, ui_hovering(ui, id), "" };
+                    tile_paint tp = { tiles[i].icon, kit_hovering(ui, id), "" };
                     yc_snprintf(tp.label, sizeof tp.label, "%s", yc_tr(tiles[i].label));
-                    if (!ui_painted(ui, id, CUI_FILL, CUI_PX(72), paint_tile, &tp, sizeof tp).clicked) continue;
+                    if (!kit_painted(ui, id, CUI_FILL, CUI_PX(72), paint_tile, &tp, sizeof tp).clicked) continue;
                     if (i == 0) ui_panel_show_view(VIEW_FILES);
                     else if (i == 1) { ui_panel_show_view(VIEW_SEARCH); ui_search_focus(); }
                     else if (i == 2) { if (t) ui_panel_show_changes(t, 0); else ui_panel_show_view(VIEW_GIT); }
@@ -183,12 +183,12 @@ static void panel_bar(cui_ctx *ui, float w) {
      * grows, the card narrower than estimated) and the right end's (the preview buttons fade in at their own size) */
     cui_rect bar_was = cui_get_rect(ui, cui_make_id(ui, "panel-bar")), right_was = cui_get_rect(ui, cui_make_id(ui, "panel-bar-end"));
     if (bar_was.w > 0 && bar_was.w < w) w = bar_was.w;
-    cui_row(ui, .id = "panel-bar", .width = CUI_FILL, .height = CUI_PX(UI_TOP_BAR), .align = CUI_ALIGN_CENTER, .pad_left = UI_TAB_INSET, .pad_right = PANEL_BAR_RIGHT, .gap = UI_TAB_GAP) {
-        if (ui_icon_toggle(ui, "pv-drawer", ICON_FILES, UI_BUTTON, ui_tip(TR(panel_drawer), UI_K_VIEW_FILES), M.panel_view)) {
+    cui_row(ui, .id = "panel-bar", .width = CUI_FILL, .height = CUI_PX(KIT_TOP_BAR), .align = CUI_ALIGN_CENTER, .pad_left = KIT_TAB_INSET, .pad_right = PANEL_BAR_RIGHT, .gap = KIT_TAB_GAP) {
+        if (ui_icon_toggle(ui, "pv-drawer", ICON_FILES, KIT_BUTTON, ui_tip(TR(panel_drawer), UI_K_VIEW_FILES), M.panel_view)) {
             if (M.panel_view) M.panel_view = false;
             else ui_panel_show_view(M.sidebar_view);
         }
-        cui_box(ui, .width = CUI_PX(1), .height = CUI_PX(16), .bg = ui_c(ui_pal()->separator)) {}
+        cui_box(ui, .width = CUI_PX(1), .height = CUI_PX(16), .bg = kit_c(kit_pal()->separator)) {}
         int leaves[YC_PANES];
         float shares[YC_PANES];
         int n = ui_panes_top_row(leaves, shares);
@@ -199,13 +199,13 @@ static void panel_bar(cui_ctx *ui, float w) {
          * (the drawer's switch and the line, ＋ after the tabs, the modes, maximize and close) */
         /* the tabs' box is exactly what the buttons leave (a FILL box grows to its content: a tab wider than the
          * room pushed maximize and close out of a narrow panel); inside it the tabs clip */
-        float end = (modes ? 3 * (UI_BUTTON + UI_TAB_GAP) : 0) + 2 * (UI_BUTTON + UI_TAB_GAP) - UI_TAB_GAP;   /* modes, maximize, close */
+        float end = (modes ? 3 * (KIT_BUTTON + KIT_TAB_GAP) : 0) + 2 * (KIT_BUTTON + KIT_TAB_GAP) - KIT_TAB_GAP;   /* modes, maximize, close */
         if (right_was.w > end) end = right_was.w;
-        float box = w - UI_TAB_INSET - PANEL_BAR_RIGHT - (UI_BUTTON + UI_TAB_GAP) - (1 + UI_TAB_GAP) - end - UI_TAB_GAP;
+        float box = w - KIT_TAB_INSET - PANEL_BAR_RIGHT - (KIT_BUTTON + KIT_TAB_GAP) - (1 + KIT_TAB_GAP) - end - KIT_TAB_GAP;
         if (box < 0) box = 0;
-        float room = box - (UI_BUTTON + UI_TAB_GAP) - (term ? ui_tabs_pseudo_width(ui, TR(chat_terminal)) + UI_TAB_GAP : 0) - 8;
+        float room = box - (KIT_BUTTON + KIT_TAB_GAP) - (term ? ui_tabs_pseudo_width(ui, TR(chat_terminal)) + KIT_TAB_GAP : 0) - 8;
         if (room < 1) room = 1;   /* 0 would mean "no limit" to the strip */
-        cui_box(ui, .dir = CUI_ROW, .width = CUI_PX(box), .height = CUI_FILL, .align = CUI_ALIGN_CENTER, .gap = UI_TAB_GAP, .clip = true) {
+        cui_box(ui, .dir = CUI_ROW, .width = CUI_PX(box), .height = CUI_FILL, .align = CUI_ALIGN_CENTER, .gap = KIT_TAB_GAP, .clip = true) {
             if (term) {   /* the root's terminals: shown, or switched to; closed: hidden, the shells go on */
                 int hit = ui_tabs_pseudo(ui, "pv-term", TR(chat_terminal), M.panel_term);
                 if (hit == 2) ui_term_show(false);
@@ -213,14 +213,14 @@ static void panel_bar(cui_ctx *ui, float w) {
             }
             for (int k = 0; k < n; k++) ui_tabs_strip(ui, leaves[k], room * shares[k]);
             /* right after the tabs, as A's top bar has it */
-            if (ui_icon_button(ui, "panel-new", ICON_PLUS, UI_BUTTON, TR(panel_new_tab))) { M.panel_term = false; M.active_tab = -1; }
+            if (ui_icon_button(ui, "panel-new", ICON_PLUS, KIT_BUTTON, TR(panel_new_tab))) { M.panel_term = false; M.active_tab = -1; }
             ui_drag_area(ui, "drag-panel", CUI_FILL);   /* the rest: moves the window */
         }
-        cui_row(ui, .id = "panel-bar-end", .gap = UI_TAB_GAP, .align = CUI_ALIGN_CENTER) {   /* measured: the tabs get the rest */
+        cui_row(ui, .id = "panel-bar-end", .gap = KIT_TAB_GAP, .align = CUI_ALIGN_CENTER) {   /* measured: the tabs get the rest */
             if (!M.panel_term) ui_preview_modes(ui);   /* a Markdown file's source / split / preview */
-            if (ui_icon_button(ui, "panel-max", M.panel_max ? ICON_RESTORE : ICON_MAXIMIZE, UI_BUTTON, M.panel_max ? TR(term_restore) : TR(term_maximize)))
+            if (ui_icon_button(ui, "panel-max", M.panel_max ? ICON_RESTORE : ICON_MAXIMIZE, KIT_BUTTON, M.panel_max ? TR(term_restore) : TR(term_maximize)))
                 M.panel_max = !M.panel_max;
-            if (ui_icon_button(ui, "panel-close", ICON_CLOSE, UI_BUTTON, TR(panel_close))) { M.panel_open = false; M.panel_max = false; }
+            if (ui_icon_button(ui, "panel-close", ICON_CLOSE, KIT_BUTTON, TR(panel_close))) { M.panel_open = false; M.panel_max = false; }
             test_close = cui_last_rect(ui);
         }
     }
@@ -250,13 +250,13 @@ bool ui_threadpage_test_drawer_open(void) { return drawer_settled; }
 
 static char drew[8];   /* self test: "p" the page, "P" the panel, "M" maximized or covering, "d" the drawer */
 const char *ui_threadpage_test_drew(bool *launcher_shown) { *launcher_shown = launched; return drew; }
-int ui_threadpage_test_squeezed(void) { return ui_split_test_squeezed("c-panel"); }
-float ui_threadpage_test_squeeze_span(void) { return ui_split_test_span("c-panel"); }
+int ui_threadpage_test_squeezed(void) { return kit_split_test_squeezed("c-panel"); }
+float ui_threadpage_test_squeeze_span(void) { return kit_split_test_span("c-panel"); }
 
 float ui_main_width(cui_ctx *ui) {   /* the main card's width: C's as laid out last frame, else from the window less the sidebar */
     float vw = cui_viewport_size(ui).x;
-    float side = M.sidebar_shown ? (M.sidebar_width > 0 ? M.sidebar_width : UI_PANEL_WIDTH) : 0;
-    float w = vw - side - UI_MARGIN - UI_GAP / 2;
+    float side = M.sidebar_shown ? (M.sidebar_width > 0 ? M.sidebar_width : KIT_PANEL_WIDTH) : 0;
+    float w = vw - side - KIT_MARGIN - KIT_GAP / 2;
     cui_rect laid = ui_lay()->thread_page ? cui_get_rect(ui, cui_make_id(ui, "c-card")) : (cui_rect){ 0 };
     return laid.w > 0 && laid.w < w + 1 ? laid.w : w;
 }
@@ -300,8 +300,8 @@ void ui_cpage_card(cui_ctx *ui, cui_box *b) {
     launched = false;
     drew[0] = 0;
     float vw = cui_viewport_size(ui).x;
-    float side = M.sidebar_shown ? (M.sidebar_width > 0 ? M.sidebar_width : UI_PANEL_WIDTH) : 0;
-    float card_w = vw - side - UI_MARGIN - UI_GAP / 2;
+    float side = M.sidebar_shown ? (M.sidebar_width > 0 ? M.sidebar_width : KIT_PANEL_WIDTH) : 0;
+    float card_w = vw - side - KIT_MARGIN - KIT_GAP / 2;
     /* the card's width as last laid out: the estimate from the window ran past it while the window or the
      * sidebar changed width, and the panel, that much too wide, had its right end (maximize, close) cut off */
     cui_rect laid = cui_get_rect(ui, cui_make_id(ui, "c-card"));
@@ -317,7 +317,7 @@ void ui_cpage_card(cui_ctx *ui, cui_box *b) {
  * ms); a card too narrow, or the panel maximized and settled, the panel covers the page at once; maximizing and
  * restoring take 220 ms on an ease (a spring jumped most of the way in two frames and read as a hitch): the
  * panel widens to the card, the page keeps its width, clipped and fading out */
-void ui_cpage_split(cui_ctx *ui, ui_split_opts *o) {
+void ui_cpage_split(cui_ctx *ui, kit_split_opts *o) {
     float card_w = page_card_w;
     bool open = M.panel_open && M.nprojects;   /* (P5a: on the bot page too, in the bot's panel's place: botpage.c) */
     float k = kit_fold_progress(ui, "c-panel-fold", open);
@@ -327,7 +327,7 @@ void ui_cpage_split(cui_ctx *ui, ui_split_opts *o) {
     if (page_w > card_w - PANEL_MIN) page_w = card_w - PANEL_MIN;
     if (page_w < PAGE_MIN) page_w = PAGE_MIN;
     page_cover = cover;
-    *o = (ui_split_opts){ .total = card_w, .size = card_w - page_w - 6, .k = k, .kmax = kx, .whole = cover, .div = UI_DIV_GRIP,
+    *o = (kit_split_opts){ .total = card_w, .size = card_w - page_w - 6, .k = k, .kmax = kx, .whole = cover, .div = KIT_DIV_GRIP,
                           .div_id = "page-split", .drag = &M.page_width, .drag_from = page_w, .drag_min = PAGE_MIN,
                           .drag_max = card_w - PANEL_MIN, .side = { .id = "c-panel" }, .other = { .id = "c-page" } };
 }
@@ -339,24 +339,24 @@ void ui_cpage_page(cui_ctx *ui) {
 
 /* the panel's bar and the line under it */
 void ui_cpanel_head(cui_ctx *ui) {
-    const ui_split_info *i = ui_split_now();
+    const kit_split_info *i = kit_split_now();
     strcat(drew, page_cover ? "M" : "P");
     panel_bar(ui, i ? i->len : 0);
-    cui_box(ui, .width = CUI_FILL, .height = CUI_PX(1), .bg = ui_c(ui_pal()->separator)) {}   /* 1 px: the body's height below counts on it */
+    cui_box(ui, .width = CUI_FILL, .height = CUI_PX(1), .bg = kit_c(kit_pal()->separator)) {}   /* 1 px: the body's height below counts on it */
 }
 
 /* the panel's body: its height as laid out last frame (the terminal is as high as it is given; the first frame's
  * from the window, less the card's bars) */
 void ui_cpanel_body(cui_ctx *ui, cui_box *b) {
     body_h = cui_get_rect(ui, cui_make_id(ui, "panel-body")).h;
-    if (body_h <= 0) body_h = cui_viewport_size(ui).y - UI_MARGIN - UI_STATUS - UI_TOP_BAR - 1 - (M.sidebar_shown ? 0 : UI_TOP_BAR);
+    if (body_h <= 0) body_h = cui_viewport_size(ui).y - KIT_MARGIN - KIT_STATUS - KIT_TOP_BAR - 1 - (M.sidebar_shown ? 0 : KIT_TOP_BAR);
     *b = (cui_box){ .id = "panel-body", .width = CUI_FILL, .height = CUI_FILL, .clip = true };
 }
 
 /* the drawer at the panel's left: one of the sidebar's views, its edge dragged for its width; its own width (the
  * panel's content, an editor's or a terminal's least width, does not squeeze it) */
-void ui_cpanel_drawer(cui_ctx *ui, ui_split_opts *o) {
-    const ui_split_info *i = ui_split_now();   /* (the page's split: the panel's width) */
+void ui_cpanel_drawer(cui_ctx *ui, kit_split_opts *o) {
+    const kit_split_info *i = kit_split_now();   /* (the page's split: the panel's width) */
     float pw = i ? i->len : 0;
     float dw = M.drawer_width > 0 ? M.drawer_width : DRAWER_DEFAULT;
     if (dw > pw - CONTENT_MIN) dw = pw - CONTENT_MIN;
@@ -365,14 +365,14 @@ void ui_cpanel_drawer(cui_ctx *ui, ui_split_opts *o) {
     drawer_drawn = k > 0.002f;
     drawer_settled = k >= 0.998f;
     if (drawer_drawn) strcat(drew, "d");
-    *o = (ui_split_opts){ .sized_first = true, .total = pw, .size = dw, .k = k, .div = UI_DIV_GRIP, .div_id = "drawer-split",
+    *o = (kit_split_opts){ .sized_first = true, .total = pw, .size = dw, .k = k, .div = KIT_DIV_GRIP, .div_id = "drawer-split",
                           .drag = &M.drawer_width, .drag_from = dw, .drag_min = DRAWER_MIN, .drag_max = pw - CONTENT_MIN,
                           .side = { .id = "drawer" }, .side_keep = true, .other = { .clip = true }, .other_fill = true };
 }
 
 /* the drawer's views, switched in it (not on the panel's bar) with A's sidebar's own switch, at the right */
 void ui_cpanel_views(cui_ctx *ui) {
-    cui_row(ui, .width = CUI_FILL, .height = CUI_PX(UI_TOP_BAR), .align = CUI_ALIGN_CENTER, .justify = CUI_JUSTIFY_END, .pad_right = 8) {
+    cui_row(ui, .width = CUI_FILL, .height = CUI_PX(KIT_TOP_BAR), .align = CUI_ALIGN_CENTER, .justify = CUI_JUSTIFY_END, .pad_right = 8) {
         ui_view_switch(ui);
     }
     switch (M.sidebar_view) {

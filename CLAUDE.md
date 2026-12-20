@@ -67,7 +67,7 @@
 - 新文件放进它所属的层和子目录，同时更新这一层的文件表（`core_internal.h` 或 `ui_internal.h`）和 `CMakeLists.txt` 里这一层的列表（`YC_*`）。两边都要用的代码往下沉到 base、text 或 proto。
 - 一个子目录只放一个领域的代码。一个文件超过 2000 行左右时按职责拆开。
 - 生成的文件不手改，改源头后重新生成：`syntax/lang_table.c`、`ui/look/filekinds_table.c`、`ui/look/brandicons_table.c`、`ui/lang/tr_table.c`、`ui/lang/tr_ids.h`、`THIRD-PARTY-LICENSES.txt`（生成脚本见 `docs/structure.md`）。
-- `third_party/cui`、`third_party/libnpf`、`third_party/cui-kit`：**git submodule**，指向 yaibest 的仓库（fork `yaibest/CUI`、`yaibest/libnpf` 的 `yaibest` 分支（2026-12-20 前叫 `ycode`，旧名已被规则禁止推送），`yaibest/cui-kit` 的 `main`；2026-12-19 起，YRemote 也用它们）。改它们：在 submodule 里改、提交、推到 fork 的 `yaibest` 分支，再在 ycode 里提交新的 submodule 指针（两边各一个提交，ycode 的提交说明写明 submodule 里改了什么）。CUI：**修改前先读并遵守 `third_party/cui/CLAUDE.md`**，每加一项改动同步更新 `third_party/cui/README.ycode.md`；libnpf：每项改动一个提交，记进它的 `README.ycode.md`，钉在平台支持的版本上。克隆后 `git submodule update --init`。
+- `third_party/cui`、`third_party/libnpf`、`third_party/ykit`：**git submodule**，指向 yaibest 的仓库（fork `yaibest/CUI`、`yaibest/libnpf` 的 `yaibest` 分支（2026-12-20 前叫 `ycode`，旧名已被规则禁止推送），`yaibest/ykit` 的 `main`；2026-12-19 起，YRemote 也用它们）。改它们：在 submodule 里改、提交、推到 fork 的 `yaibest` 分支，再在 ycode 里提交新的 submodule 指针（两边各一个提交，ycode 的提交说明写明 submodule 里改了什么）。CUI：**修改前先读并遵守 `third_party/cui/CLAUDE.md`**，每加一项改动同步更新 `third_party/cui/README.ycode.md`；libnpf：每项改动一个提交，记进它的 `README.ycode.md`，钉在平台支持的版本上。克隆后 `git submodule update --init`。
 - `research/`（不进版本管理，只在本地）：设计和调研报告，本地 HTML。整理后的设计在 `docs/design/`，分批的计划在 `docs/plans/`，两者和报告不一致时以 `docs/design/` 为准。动到对应领域前先读：总体设计 `ycode-ade-设计.html`；异步资源、调度、流控、远程就绪 `ycode-异步资源设计.html`；core 拆成独立进程 `ycode-core拆分设计.html`；界面形态（A、C 布局）`ycode-界面形态.html`；root 和会话草稿 `ycode-root与会话草稿设计.html`；对话页和 agent 能力 `ycode-对话页优化设计.html`；多账号多供应商 `ycode-多账号与多供应商设计.html`；竞品差距和补齐顺序 `ycode-竞品差距与借鉴.html`；问题清单 `ycode-问题清单与方案.html`；远程（SSH、libnpf、平台）`ycode-远程设计.html`。
 - 根目录只放构建入口和文档。构建输出在 `build*/`，本地草稿在 `tmp/`，两者都不进版本管理。
 
@@ -155,7 +155,7 @@
 
 ## 界面规则
 
-- **视图只用 kit**（cui-kit：`third_party/cui-kit`，submodule `yaibest/cui-kit`，2026-12-19 从 ycode 拆出；接口和例外清单在 `cuikit/kit.h`，配色、图标、动画时钟、尺寸在 `cuikit/look.h`、`metrics.h`；ycode 交给它的文字、标志、语法配色在 `look/kithost.c`。改它照 CUI 的流程：在 submodule 里提交、推送，再提交 ycode 的指针；纯重构要 `tools/shot-diff.sh` 截图逐字节一致）；直接用 CUI 的只有布局、canvas、markdown、输入区、代码编辑器、selectable。`tests/run.sh` 会检查。条目的颜色用 `kit_item_color`，行的底色用 `kit_row_band` / `kit_item_band`，不自己挑颜色。
+- **视图只用 kit**（YKit：`third_party/ykit`，submodule `yaibest/ykit`，2026-12-19 从 ycode 拆出；接口和例外清单在 `ykit/kit.h`，配色、图标、动画时钟、尺寸在 `ykit/look.h`、`metrics.h`；ycode 交给它的文字、标志、语法配色在 `look/kithost.c`。改它照 CUI 的流程：在 submodule 里提交、推送，再提交 ycode 的指针；纯重构要 `tools/shot-diff.sh` 截图逐字节一致）；直接用 CUI 的只有布局、canvas、markdown、输入区、代码编辑器、selectable。`tests/run.sh` 会检查。条目的颜色用 `kit_item_color`，行的底色用 `kit_row_band` / `kit_item_band`，不自己挑颜色。
 - **界面上不写英文字面量**：文案在 `src/ui/lang/locales/<语言>/*.ftl`（en-US 是源语言），代码里用 `TR` / `TRF` / `TRS`；改了 `.ftl` 就用 `tools/gen-i18n.py` 重新生成。
 - **数据没到时不出空白帧，也不用转圈或 “Loading…”**：有旧内容就先保留 150 ms，超过才出骨架（`kit_skeleton`）；原来就是空的从第一帧出骨架；内容到了淡入。新的“第一眼看得到、要等数据”的地方都这样做。
 - 对话框用 `kit_dialog`；浮层、列表、宽度的要求见上面的“可视区域与尺寸”。
@@ -165,7 +165,7 @@
 - 快捷键的显示一律从 `keys.c` 的表取（`ui_keys`、`ui_tip`）。
 - 新设置：`settings.h` 加 `PREF_*`、`settings.c` 的表和 `ROWS` 各加一行、`.ftl` 里加名字和说明，读值用 `ui_pref`。
 - 自绘标题栏那一条里，每个栏的空白处都要用 `ui_drag_area` 标出来。同一帧可能同时出现的可交互部件要用不同的 id（或 `cui_push_id`）。
-- 文字纵向位置用 `ui_text_top`，不用 `cy - height/2`。
+- 文字纵向位置用 `kit_text_top`，不用 `cy - height/2`。
 - **token 数优先用单位显示**（2026-12-04 用户要求）：K / M / B（`105K`、`1.5M`），不写成 `104,528`；统一用 kit 的 `kit_count_text`（2026-12-05 从 `chat.c` 挪过去），不另写一份；用时同样用 `kit_duration_text`。
 - 同一时刻每个入口只出现一次（标题栏、面板栏不放重复的按钮）。
 

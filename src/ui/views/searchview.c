@@ -168,9 +168,9 @@ static void open_hit(int64_t root, const ui_search_hit *h, bool keep) {
 static cui_rect end_slot(cui_rect row) { return (cui_rect){ row.x + row.w - 9 - TOGGLE, row.y + (row.h - TOGGLE) / 2, TOGGLE, TOGGLE }; }
 
 static void paint_dismiss(cui_ctx *ui, cui_rect slot, bool hovered) {
-    const yc_palette *p = ui_pal();
-    if (hovered) cui_draw_rect(ui, slot, CUI_CORNERS(UI_RADIUS_ROW), ui_c(p->hover));
-    ui_icon_close(ui, slot.x + slot.w / 2, slot.y + slot.h / 2, 8, ui_c(hovered ? p->text : p->text_muted));
+    const kit_palette *p = kit_pal();
+    if (hovered) cui_draw_rect(ui, slot, CUI_CORNERS(KIT_RADIUS_ROW), kit_c(p->hover));
+    kit_icon_close(ui, slot.x + slot.w / 2, slot.y + slot.h / 2, 8, kit_c(hovered ? p->text : p->text_muted));
 }
 
 typedef struct {
@@ -181,33 +181,33 @@ typedef struct {
 
 static void paint_head(cui_ctx *ui, cui_rect row, void *user) {
     const head_paint *h = user;
-    const yc_palette *p = ui_pal();
+    const kit_palette *p = kit_pal();
     kit_row_band(ui, row, false, false, h->hovered);
     float cy = row.y + row.h / 2;
-    ui_icon_chevron(ui, row.x + PANEL_CHEVRON, cy, 6, h->turn * 1.57079633f, ui_c(p->text_dim));
+    kit_icon_chevron(ui, row.x + PANEL_CHEVRON, cy, 6, h->turn * 1.57079633f, kit_c(p->text_dim));
     ui_icon_file(ui, row.x + PANEL_LEFT, cy, h->name, p->dark);
     float x = row.x + PANEL_TEXT, right = row.x + row.w - 12;
     if (!h->whole) {
         cui_rect slot = end_slot(row);
-        float digit = cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, "0", -1).width, pad = (slot.w - digit) / 2;
+        float digit = cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, "0", -1).width, pad = (slot.w - digit) / 2;
         if (h->hovered) { paint_dismiss(ui, slot, h->on_end); right = slot.x - 4; }
         else {   /* the count in a pill as high as the button, its right edge on the button's */
-            float cw = cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, h->count, -1).width, bw = cw + 2 * pad > slot.w ? cw + 2 * pad : slot.w;
+            float cw = cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, h->count, -1).width, bw = cw + 2 * pad > slot.w ? cw + 2 * pad : slot.w;
             cui_rect badge = { slot.x + slot.w - bw, slot.y, bw, slot.h };
-            cui_draw_rect(ui, badge, CUI_CORNERS(slot.h / 2), ui_c(p->hover));
-            cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ badge.x + badge.w - pad - cw, ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, badge.y, badge.h) },
-                          ui_c(p->text_muted), h->count, -1);
+            cui_draw_rect(ui, badge, CUI_CORNERS(slot.h / 2), kit_c(p->hover));
+            cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ badge.x + badge.w - pad - cw, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT_SMALL, badge.y, badge.h) },
+                          kit_c(p->text_muted), h->count, -1);
             right = badge.x - pad;
         }
     }
     char name[256], dir[512];
-    ui_fit_text(ui, CUI_FONT_BODY, UI_FONT, h->name, right - x, true, name, sizeof name);
-    float end = x + cui_measure_text(ui, CUI_FONT_BODY, UI_FONT, name, -1).width;
-    cui_draw_text(ui, CUI_FONT_BODY, UI_FONT, (cui_vec2){ x, ui_text_top(ui, CUI_FONT_BODY, UI_FONT, row.y, row.h) }, ui_c(p->text), name, -1);
+    kit_fit_text(ui, CUI_FONT_BODY, KIT_FONT, h->name, right - x, true, name, sizeof name);
+    float end = x + cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT, name, -1).width;
+    cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT, (cui_vec2){ x, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT, row.y, row.h) }, kit_c(p->text), name, -1);
     /* the folder after the name, in the dim color; cut when it does not fit, left out when not 24 */
     if (h->dir[0] && right - end - 8 > 24) {
-        ui_fit_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, h->dir, right - end - 8, true, dir, sizeof dir);
-        cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ end + 8, ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, row.y, row.h) }, ui_c(p->text_dim), dir, -1);
+        kit_fit_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, h->dir, right - end - 8, true, dir, sizeof dir);
+        cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ end + 8, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT_SMALL, row.y, row.h) }, kit_c(p->text_dim), dir, -1);
     }
 }
 
@@ -220,48 +220,48 @@ typedef struct {
 
 static void paint_hit(cui_ctx *ui, cui_rect row, void *user) {
     const hit_paint *h = user;
-    const yc_palette *p = ui_pal();
+    const kit_palette *p = kit_pal();
     kit_row_band(ui, row, false, false, h->hovered);
     cui_rect slot = end_slot(row);
-    float digit = cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, "0", -1).width, pad = (slot.w - digit) / 2;
+    float digit = cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, "0", -1).width, pad = (slot.w - digit) / 2;
     float numbers_right = slot.x + slot.w - pad;
     if (h->hovered) paint_dismiss(ui, slot, h->on_end);
     else {
-        float nw = cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, h->number, -1).width;
-        cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ numbers_right - nw, ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, row.y, row.h) },
-                      ui_c(p->text_muted), h->number, -1);
+        float nw = cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, h->number, -1).width;
+        cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ numbers_right - nw, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT_SMALL, row.y, row.h) },
+                      kit_c(p->text_muted), h->number, -1);
     }
     float right = (h->hovered ? slot.x - 4 : numbers_right - h->numbers - pad), x0 = row.x + PANEL_TEXT, x = x0;
-    float ty = ui_text_top(ui, CUI_FONT_BODY, UI_FONT, row.y, row.h);
+    float ty = kit_text_top(ui, CUI_FONT_BODY, KIT_FONT, row.y, row.h);
     const char *before = h->text;
     int nbefore = h->col;
-    float bw = cui_measure_text(ui, CUI_FONT_BODY, UI_FONT, before, nbefore).width;
-    float mw = cui_measure_text(ui, CUI_FONT_BODY, UI_FONT, h->text + h->col, h->len).width;
+    float bw = cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT, before, nbefore).width;
+    float mw = cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT, h->text + h->col, h->len).width;
     /* the match far into a long line: the text before it cut from the left behind an ellipsis, so
      * the match shows whole (Winc's draw_match_row) */
     float overflow = bw + mw + 8 - (right - x0);
     if (overflow > 0 && nbefore > 0) {
-        cui_draw_text(ui, CUI_FONT_BODY, UI_FONT, (cui_vec2){ x0, ty }, ui_c(p->text_dim), "\xe2\x80\xa6", -1);
-        x = x0 + cui_measure_text(ui, CUI_FONT_BODY, UI_FONT, "\xe2\x80\xa6", -1).width + 1;
+        cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT, (cui_vec2){ x0, ty }, kit_c(p->text_dim), "\xe2\x80\xa6", -1);
+        x = x0 + cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT, "\xe2\x80\xa6", -1).width + 1;
         float need = overflow + (x - x0), dropped = 0;
         int k = 0;
         while (k < nbefore && dropped < need) {
             int step = 1;
             while (k + step < nbefore && ((unsigned char)before[k + step] & 0xC0) == 0x80) step++;
-            dropped += cui_measure_text(ui, CUI_FONT_BODY, UI_FONT, before + k, step).width;
+            dropped += cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT, before + k, step).width;
             k += step;
         }
         before += k;
         nbefore -= k;
     }
     cui_push_clip(ui, (cui_rect){ row.x, row.y, right - row.x > 0 ? right - row.x : 0, row.h });
-    cui_draw_text(ui, CUI_FONT_BODY, UI_FONT, (cui_vec2){ x, ty }, ui_c(p->text_muted), before, nbefore);
-    x += cui_measure_text(ui, CUI_FONT_BODY, UI_FONT, before, nbefore).width;
-    if (h->len > 0) cui_draw_rect(ui, (cui_rect){ x - 1, row.y + 5, mw + 2, row.h - 10 }, CUI_CORNERS(3), ui_c(p->search_match));
-    cui_draw_text(ui, CUI_FONT_BODY, UI_FONT, (cui_vec2){ x, ty }, ui_c(p->text), h->text + h->col, h->len);
+    cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT, (cui_vec2){ x, ty }, kit_c(p->text_muted), before, nbefore);
+    x += cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT, before, nbefore).width;
+    if (h->len > 0) cui_draw_rect(ui, (cui_rect){ x - 1, row.y + 5, mw + 2, row.h - 10 }, CUI_CORNERS(3), kit_c(p->search_match));
+    cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT, (cui_vec2){ x, ty }, kit_c(p->text), h->text + h->col, h->len);
     x += mw;
     const char *after = h->text + h->col + h->len;
-    cui_draw_text(ui, CUI_FONT_BODY, UI_FONT, (cui_vec2){ x, ty }, ui_c(p->text_muted), after, -1);
+    cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT, (cui_vec2){ x, ty }, kit_c(p->text_muted), after, -1);
     cui_pop_clip(ui);
 }
 
@@ -302,7 +302,7 @@ static void fields(cui_ctx *ui, int64_t root) {
     }
     kit_field_end(ui);
     if (V.replace_open) {
-        cui_gap(ui, UI_SIDEBAR_GAP);
+        cui_gap(ui, KIT_SIDEBAR_GAP);
         field_begin(ui, "replace-box", V.focused[F_REPLACE]);
         {
             cui_gap(ui, 20);
@@ -319,7 +319,7 @@ static void fields(cui_ctx *ui, int64_t root) {
             { "search-include", "include-box", TR_search_include, TR_search_include_example, F_INCLUDE },
             { "search-exclude", "exclude-box", TR_search_exclude, TR_search_exclude_example, F_EXCLUDE } };
         for (int k = 0; k < 2; k++) {
-            cui_gap(ui, UI_SIDEBAR_GAP);
+            cui_gap(ui, KIT_SIDEBAR_GAP);
             field_begin(ui, rows[k].box, V.focused[rows[k].which]);
             {
                 cui_gap(ui, 20);
@@ -343,13 +343,13 @@ static void fields(cui_ctx *ui, int64_t root) {
 void ui_search_tools(cui_ctx *ui, int64_t root) {
     use_hits();
     bool has = V.key.root == root && S->nhits > 0;
-    if (ui_icon_button(ui, "search-refresh", ICON_REFRESH, UI_BUTTON_SMALL, TR(search_again)) && V.query[0]) V.changed_at = 1e-9;
-    if (ui_icon_button(ui, "search-clear", ICON_CLEAR_RESULTS, UI_BUTTON_SMALL, TR(search_clear)) && has) {
+    if (ui_icon_button(ui, "search-refresh", ICON_REFRESH, KIT_BUTTON_SMALL, TR(search_again)) && V.query[0]) V.changed_at = 1e-9;
+    if (ui_icon_button(ui, "search-clear", ICON_CLEAR_RESULTS, KIT_BUTTON_SMALL, TR(search_clear)) && has) {
         V.query[0] = 0;
         V.changed_at = 1e-9;
     }
     bool all = V.all_folded && !V.nfolded;
-    if (ui_icon_button(ui, "search-fold", all ? ICON_EXPAND_ALL : ICON_COLLAPSE_ALL, UI_BUTTON_SMALL, all ? TR(search_expand_all) : TR(search_collapse_all)) && has) {
+    if (ui_icon_button(ui, "search-fold", all ? ICON_EXPAND_ALL : ICON_COLLAPSE_ALL, KIT_BUTTON_SMALL, all ? TR(search_expand_all) : TR(search_collapse_all)) && has) {
         V.all_folded = !all;
         V.nfolded = 0;
         if (V.fold) memset(V.fold, 0, (size_t)V.fold_cap);
@@ -368,10 +368,10 @@ static void hit_row(cui_ctx *ui, int64_t root, int v, float numbers, float rh, c
         hp.col = h->col < (int)strlen(hp.text) ? h->col : (int)strlen(hp.text);
         hp.len = hp.col + h->len <= (int)strlen(hp.text) ? h->len : (int)strlen(hp.text) - hp.col;
         hp.numbers = numbers;
-        hp.hovered = ui_hovering(ui, id);
+        hp.hovered = kit_hovering(ui, id);
         cui_rect slot = end_slot(cui_get_rect(ui, cui_make_id(ui, id)));
         hp.on_end = hp.hovered && mouse.x >= slot.x && mouse.x < slot.x + slot.w && mouse.y >= slot.y && mouse.y < slot.y + slot.h;
-        cui_canvas_result res = ui_painted(ui, id, CUI_FILL, CUI_PX(rh), paint_hit, &hp, sizeof hp);
+        cui_canvas_result res = kit_painted(ui, id, CUI_FILL, CUI_PX(rh), paint_hit, &hp, sizeof hp);
         if (res.clicked) { if (hp.on_end) drop_hit(v); else open_hit(root, h, ui_double_click(ui, id)); }
         if (hp.hovered) cui_set_cursor(ui, CUI_CURSOR_HAND);
 }
@@ -386,7 +386,7 @@ void ui_search_view(cui_ctx *ui) {
         return;
     }
     use_hits();
-    cui_column(ui, .width = CUI_FILL, .pad_x = 8, .pad_top = UI_SIDEBAR_GAP / 2) {
+    cui_column(ui, .width = CUI_FILL, .pad_x = 8, .pad_top = KIT_SIDEBAR_GAP / 2) {
         fields(ui, root);
         /* the count, its text on the fields' left line (Winc's draw_summary) */
         char sum[96] = "";
@@ -402,10 +402,10 @@ void ui_search_view(cui_ctx *ui) {
 
         }
         if (sum[0])
-            cui_row(ui, .width = CUI_FILL, .height = CUI_PX(UI_TREE_ROW), .align = CUI_ALIGN_CENTER, .pad_left = PANEL_LEFT - 8, .pad_top = UI_SIDEBAR_GAP / 2) {
+            cui_row(ui, .width = CUI_FILL, .height = CUI_PX(KIT_TREE_ROW), .align = CUI_ALIGN_CENTER, .pad_left = PANEL_LEFT - 8, .pad_top = KIT_SIDEBAR_GAP / 2) {
                 kit_text(ui, sum, .small = true, .tone = KIT_TONE_MUTED, .nowrap = true);
             }
-        else cui_gap(ui, UI_SIDEBAR_GAP / 2);
+        else cui_gap(ui, KIT_SIDEBAR_GAP / 2);
     }
     /* a different thread, other filters, or the query changed and settled */
     bool due = V.changed_at > 0 && cui_time(ui) - V.changed_at >= SEARCH_DELAY;
@@ -422,12 +422,12 @@ void ui_search_view(cui_ctx *ui) {
     for (int i = 0; i < S->nhits; i++) if (S->hits[i].line > widest) widest = S->hits[i].line;
     char wn[16];
     yc_snprintf(wn, sizeof wn, "%d", widest);
-    float numbers = cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, wn, -1).width;
-    float rh = UI_TREE_ROW;
+    float numbers = cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, wn, -1).width;
+    float rh = KIT_TREE_ROW;
     static double wait_since;   /* searching, no hit yet: placeholder rows where the hits will be, at once */
     if (S_running && !S->nhits && V.asked[0]) {
         if (!wait_since) wait_since = cui_time(ui);
-        kit_skeleton(ui, "search-wait", 6, UI_TREE_ROW, PANEL_TEXT, KIT_AT_ONCE(wait_since));
+        kit_skeleton(ui, "search-wait", 6, KIT_TREE_ROW, PANEL_TEXT, KIT_AT_ONCE(wait_since));
         return;
     }
     wait_since = 0;
@@ -452,12 +452,12 @@ void ui_search_view(cui_ctx *ui) {
                 char fid[32];
                 yc_snprintf(fid, sizeof fid, "sh-fold-%d", i);
                 hp.turn = kit_fold_progress(ui, fid, hp.open);
-                hp.hovered = ui_hovering(ui, id);
+                hp.hovered = kit_hovering(ui, id);
                 cui_rect last_rect = cui_get_rect(ui, cui_make_id(ui, id));
                 if (heads_seen++ == 1) V.second_head_y = last_rect.y;
                 cui_rect slot = end_slot(last_rect);
                 hp.on_end = hp.hovered && mouse.x >= slot.x && mouse.x < slot.x + slot.w && mouse.y >= slot.y && mouse.y < slot.y + slot.h;
-                cui_canvas_result res = ui_painted(ui, id, CUI_FILL, CUI_PX(rh), paint_head, &hp, sizeof hp);
+                cui_canvas_result res = kit_painted(ui, id, CUI_FILL, CUI_PX(rh), paint_head, &hp, sizeof hp);
                 if (res.clicked) {
                     if (hp.on_end) { for (int g = i; g < S->nhits && !strcmp(S->hits[g].path, h->path); g++) drop_hit(g); }
                     else fold_toggle(i);
@@ -465,8 +465,8 @@ void ui_search_view(cui_ctx *ui) {
                 if (hp.hovered) {   /* a name and folder that do not fit show whole */
                     head_paint whole = hp;
                     whole.whole = true;
-                    float need = PANEL_TEXT + cui_measure_text(ui, CUI_FONT_BODY, UI_FONT, hp.name, -1).width + 8 +
-                                 cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, hp.dir, -1).width + 12;
+                    float need = PANEL_TEXT + cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT, hp.name, -1).width + 8 +
+                                 cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, hp.dir, -1).width + 12;
                     float shown = slot.x - 4 - last_rect.x;
                     if (need > last_rect.w || need - 12 > shown) ui_reveal(ui, id, last_rect, 8, need > last_rect.w ? need : last_rect.w + 1, true, paint_head, &whole, sizeof whole);
                 }

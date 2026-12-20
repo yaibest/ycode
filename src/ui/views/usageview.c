@@ -406,10 +406,10 @@ static void tiles(cui_ctx *ui, const stats *s) {
     V.test_tiles = 5;
 }
 
-typedef struct { yc_color c; } swatch;
+typedef struct { kit_color c; } swatch;
 static void paint_swatch(cui_ctx *ui, cui_rect r, void *user) {
     const swatch *s = user;
-    cui_draw_rect(ui, (cui_rect){ r.x, r.y + r.h / 2 - 4, 8, 8 }, CUI_CORNERS(2), ui_c(s->c));
+    cui_draw_rect(ui, (cui_rect){ r.x, r.y + r.h / 2 - 4, 8, 8 }, CUI_CORNERS(2), kit_c(s->c));
 }
 
 static void legend(cui_ctx *ui, const stats *s) {   /* the groups with some tokens in the range (a group's color stays its own) */
@@ -419,14 +419,14 @@ static void legend(cui_ctx *ui, const stats *s) {   /* the groups with some toke
             cui_push_id_int(ui, g);
             cui_row(ui, .gap = 4, .align = CUI_ALIGN_CENTER) {
                 swatch sw = { kit_series_color(s->other && g == s->ngroups - 1 ? -1 : g) };
-                ui_painted(ui, "sw", CUI_PX(8), CUI_PX(14), paint_swatch, &sw, sizeof sw);
+                kit_painted(ui, "sw", CUI_PX(8), CUI_PX(14), paint_swatch, &sw, sizeof sw);
                 cui_row(ui, .max_width = 220) { kit_text(ui, s->group[g], .small = true, .tone = KIT_TONE_MUTED, .nowrap = true); }   /* (a long name cut) */
             }
             cui_pop_id(ui);
         }
         cui_row(ui, .gap = 4, .align = CUI_ALIGN_CENTER) {
-            swatch sw = { ui_pal()->warning };
-            ui_painted(ui, "sw-hit", CUI_PX(8), CUI_PX(14), paint_swatch, &sw, sizeof sw);
+            swatch sw = { kit_pal()->warning };
+            kit_painted(ui, "sw-hit", CUI_PX(8), CUI_PX(14), paint_swatch, &sw, sizeof sw);
             kit_text(ui, TR(usage_hit), .small = true, .tone = KIT_TONE_MUTED, .nowrap = true);
         }
     }
@@ -498,11 +498,11 @@ static void calendar(cui_ctx *ui, const char *filter) {
     }
 }
 
-typedef struct { float share; yc_color c; } share_paint;
+typedef struct { float share; kit_color c; } share_paint;
 static void paint_share(cui_ctx *ui, cui_rect r, void *user) {
     const share_paint *s = user;
-    cui_draw_rect(ui, (cui_rect){ r.x, r.y + r.h / 2 - 3, r.w, 6 }, CUI_CORNERS(3), ui_c(ui_pal()->border));
-    if (s->share > 0) cui_draw_rect(ui, (cui_rect){ r.x, r.y + r.h / 2 - 3, fmaxf(2, r.w * s->share), 6 }, CUI_CORNERS(3), ui_c(s->c));
+    cui_draw_rect(ui, (cui_rect){ r.x, r.y + r.h / 2 - 3, r.w, 6 }, CUI_CORNERS(3), kit_c(kit_pal()->border));
+    if (s->share > 0) cui_draw_rect(ui, (cui_rect){ r.x, r.y + r.h / 2 - 3, fmaxf(2, r.w * s->share), 6 }, CUI_CORNERS(3), kit_c(s->c));
 }
 
 #define COL_W 64.0f
@@ -536,7 +536,7 @@ static void rank_line(cui_ctx *ui, const stats *s, int i, int64_t all, const boo
     cui_push_id_int(ui, i);
     cui_row(ui, .width = CUI_FILL, .height = CUI_PX(RANK_ROW), .align = CUI_ALIGN_CENTER, .gap = 6) {
         swatch sw = { kit_series_color(i < s->ngroups - (s->other ? 1 : 0) ? i : -1) };
-        ui_painted(ui, "sw", CUI_PX(8), CUI_PX(14), paint_swatch, &sw, sizeof sw);
+        kit_painted(ui, "sw", CUI_PX(8), CUI_PX(14), paint_swatch, &sw, sizeof sw);
         cui_row(ui, .width = CUI_FILL) { kit_text(ui, r->name, .small = true, .nowrap = true); }
         char a[32];
         if (show[C_REQ]) { kit_count_text(a, sizeof a, r->s.req); rank_cell(ui, a, false); }
@@ -552,7 +552,7 @@ static void rank_line(cui_ctx *ui, const stats *s, int i, int64_t all, const boo
         if (show[C_SHARE]) {
             int64_t mine = r->s.in + r->s.out + r->s.cr + r->s.cw;
             share_paint sp = { all > 0 ? (float)((double)mine / (double)all) : 0, sw.c };
-            ui_painted(ui, "share", CUI_PX(SHARE_W), CUI_PX(14), paint_share, &sp, sizeof sp);
+            kit_painted(ui, "share", CUI_PX(SHARE_W), CUI_PX(14), paint_share, &sp, sizeof sp);
         }
     }
     cui_pop_id(ui);

@@ -1,12 +1,12 @@
 /* The agents' and model makers' marks (brandicons.h, brandfill.c) and ycode's own mark, drawn as tinted textures; the
- * line icons are cui-kit's (third_party/cui-kit: icons.c). Split out of icons.c on 2026-12-19 with the kit. */
+ * line icons are ykit's (third_party/ykit: icons.c). Split out of icons.c on 2026-12-19 with the kit. */
 #include "ui/look/brandicons.h"
 #include "ui/ui_internal.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
-static uint64_t mask_clock;   /* (the marks' own: the line icons' masks are counted in cui-kit) */
+static uint64_t mask_clock;   /* (the marks' own: the line icons' masks are counted in ykit) */
 
 /* ---- the agents' and model makers' marks (look/brandicons.h): filled once a size, kept as textures ---- */
 

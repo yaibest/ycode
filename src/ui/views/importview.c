@@ -135,7 +135,7 @@ void ui_import_dialog(cui_ctx *ui) {
         cui_column(ui, .width = CUI_FILL, .height = CUI_FILL, .pad = 16, .gap = 10) {
             cui_row(ui, .width = CUI_FILL, .align = CUI_ALIGN_CENTER) {
                 kit_text(ui, TR(import_title), .medium = true, .fill = true);
-                if (kit_tool(ui, "import-close", KIT_TOOL_CLOSE, false, true, 0, TR(settings_close), UI_BUTTON, UI_BUTTON)) V.open = false;
+                if (kit_tool(ui, "import-close", KIT_TOOL_CLOSE, false, true, 0, TR(settings_close), KIT_BUTTON, KIT_BUTTON)) V.open = false;
             }
             kit_text(ui, TR(import_desc), .small = true, .tone = KIT_TONE_MUTED, .fill = true);
             kit_search_field(ui, "import-search", V.query, sizeof V.query, TR(import_search), true, NULL);

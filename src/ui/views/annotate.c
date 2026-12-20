@@ -240,9 +240,9 @@ void ui_notes_test_send(void) { test_send = true; }
 void ui_notes_bar(cui_ctx *ui, int64_t thread, int64_t root) {
     int count = ui_notes_count(thread, root);
     if (!count) { test_send = false; return; }
-    const yc_palette *p = ui_pal();
+    const kit_palette *p = kit_pal();
     ui_thread *to = receiver(thread, root);
-    cui_column(ui, .width = CUI_FILL, .pad_x = 14, .pad_y = 8, .gap = 4, .bg = ui_c(yc_alpha(p->accent_fill, 0.08f))) {
+    cui_column(ui, .width = CUI_FILL, .pad_x = 14, .pad_y = 8, .gap = 4, .bg = kit_c(kit_alpha(p->accent_fill, 0.08f))) {
         cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER) {
             char n[64];
             TRF(n, sizeof n, notes_count, TN("n", count));
@@ -278,7 +278,7 @@ void ui_notes_bar(cui_ctx *ui, int64_t thread, int64_t root) {
                     cui_pop_id(ui);
                     break;
                 }
-                if (kit_tool(ui, "note-drop", KIT_TOOL_CLOSE, false, true, 0, TR(notes_remove), UI_BUTTON_SMALL, UI_BUTTON_SMALL)) {
+                if (kit_tool(ui, "note-drop", KIT_TOOL_CLOSE, false, true, 0, TR(notes_remove), KIT_BUTTON_SMALL, KIT_BUTTON_SMALL)) {
                     memmove(&notes[i], &notes[i + 1], sizeof notes[0] * (size_t)(nnotes - i - 1));
                     nnotes--;
                     cui_pop_id(ui);

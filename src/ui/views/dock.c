@@ -5,7 +5,7 @@
  * for the person, else as its row in the thread list does; the hover card lists what waits and what failed. Bots'
  * folders are not in it (they are the Bots section's). */
 #include "ui/ui_internal.h"
-#include <cuikit/tilefx.h>
+#include <ykit/tilefx.h>
 #include "proto/link.h"
 #include <cui/cui_app.h>
 #include <ctype.h>
@@ -19,7 +19,7 @@
 #define RAIL_W 52.0f        /* the rail's column */
 #define RAIL_ROW 46.0f      /* a tile's row in it */
 #define RAIL_TILE 34.0f
-#define RAIL_TOP (UI_TOP_INSET + UI_TOP_BAR)   /* under the sidebar's top bar (the window's buttons are up there) */
+#define RAIL_TOP (KIT_TOP_INSET + KIT_TOP_BAR)   /* under the sidebar's top bar (the window's buttons are up there) */
 #define CARD_DELAY 0.3      /* the hover card after resting this long on a tile */
 #define DRAG_AFTER 4.0f     /* a press moved this far is a drag */
 #define UI_DOCK_PROJECTS TILE_KEYS   /* projects shown; past it they are not (the thread list has them all) */
@@ -30,7 +30,7 @@
  * sidebar_floats_below); rail: the rail's width taken first. One rule for the split, the Dock and the self tests */
 bool ui_sidebar_floats(cui_ctx *ui, float rail) {
     const ui_layout *L = ui_lay();
-    return L->sidebar_floats_below > 0 && cui_viewport_size(ui).x - rail - 2 * UI_MARGIN < L->sidebar_floats_below;
+    return L->sidebar_floats_below > 0 && cui_viewport_size(ui).x - rail - 2 * KIT_MARGIN < L->sidebar_floats_below;
 }
 
 bool ui_dock_rail_fits(cui_ctx *ui) { return !ui_sidebar_floats(ui, RAIL_W); }   /* auto's rule: the sidebar beside the rail */
@@ -147,7 +147,7 @@ static float slide(cui_ctx *ui, slide_book *b, int64_t key, float at, bool snap)
         else { e = &b->m[0]; for (int i = 1; i < b->n; i++) if (b->m[i].frame < e->frame) e = &b->m[i]; }
         e->key = key; e->at = at; e->off = 0; e->frame = f;
     }
-    if (e->frame + LIFT_DEAD < f || snap || !ui_motion_on()) { e->at = at; e->off = 0; e->frame = f; return 0; }
+    if (e->frame + LIFT_DEAD < f || snap || !kit_motion_on()) { e->at = at; e->off = 0; e->frame = f; return 0; }
     if (e->frame != f) { e->off = ease_away(ui, e->off); e->frame = f; }
     if (at != e->at) { e->off += e->at - at; e->at = at; }
     if (fabsf(e->off) < SLIDE_DONE) e->off = 0;
@@ -162,7 +162,7 @@ static void paint_lift(cui_ctx *ui, cui_rect r, void *user) {
     const lift_paint *l = user;
     float d = l->d * (1 + (LIFT_SCALE - 1) * l->k);
     cui_rect box = { l->c.x - d / 2, l->c.y - d / 2, d, d };
-    cui_draw_shadow(ui, box, CUI_CORNERS(d * 0.28f), 12, 1, (cui_vec2){ 0, 5 * l->k }, (cui_color){ 0, 0, 0, (uint8_t)((ui_pal()->dark ? 160 : 90) * l->k) });
+    cui_draw_shadow(ui, box, CUI_CORNERS(d * 0.28f), 12, 1, (cui_vec2){ 0, 5 * l->k }, (cui_color){ 0, 0, 0, (uint8_t)((kit_pal()->dark ? 160 : 90) * l->k) });
     kit_tile t = l->t;
     t.dx = t.dy = 0; t.gap = false; t.press = 0; t.hovered = false; t.bar = false; t.active = false;
     kit_tile_paint(ui, &t, box);
@@ -229,36 +229,36 @@ typedef struct { char title[YC_DOCK_TITLE + 8], right[32]; int group; bool hover
 
 static void paint_card_row(cui_ctx *ui, cui_rect row, void *user) {
     const card_row_paint *r = user;
-    const yc_palette *p = ui_pal();
+    const kit_palette *p = kit_pal();
     kit_item_band(ui, row, false, false, r->hovered);
-    yc_color under = r->hovered ? kit_item_color(false, false, true) : p->popup_bg;
+    kit_color under = r->hovered ? kit_item_color(false, false, true) : p->popup_bg;
     float x = row.x + 8, cy = row.y + row.h / 2, is = 14;
     cui_rect ir = { x, cy - is / 2, is, is };
     if (r->group == CARD_RUNNING) {   /* a turning arc, as the tile's corner */
         float rr = 5.5f, a0 = 2 * 3.14159265f * (float)fmod(r->now, 1.0);
-        cui_color ac = ui_c(p->accent), track = ac;
+        cui_color ac = kit_c(p->accent), track = ac;
         track.a = (uint8_t)(track.a * 0.25f);
         cui_vec2 c = { x + is / 2, cy };
         cui_draw_arc(ui, c, rr, 0, 2 * 3.14159265f, 1.8f, track);
         cui_draw_arc(ui, c, rr, a0, a0 + 1.4f * 3.14159265f, 1.8f, ac);
     } else {
         const char *icon = r->group == CARD_DONE ? CUI_ICON_CIRCLE_CHECK : r->group == CARD_ERROR ? CUI_ICON_CIRCLE_ALERT : CUI_ICON_MESSAGE_SQUARE;
-        yc_color c = r->group == CARD_DONE ? p->git[YC_GIT_ADDED] : r->group == CARD_ERROR ? p->error : p->warning;
-        cui_draw_icon(ui, icon, ir, is, ui_c(c));
+        kit_color c = r->group == CARD_DONE ? p->git[KIT_GIT_ADDED] : r->group == CARD_ERROR ? p->error : p->warning;
+        cui_draw_icon(ui, icon, ir, is, kit_c(c));
     }
     x += is + 10;
-    float rw = r->right[0] ? cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, r->right, -1).width : 0;
+    float rw = r->right[0] ? cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, r->right, -1).width : 0;
     float right = row.x + row.w - 8 - (rw > 0 ? rw + 12 : 0);
     if (right > x) {
-        float tw = cui_measure_text(ui, CUI_FONT_BODY, UI_FONT, r->title, -1).width;
+        float tw = cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT, r->title, -1).width;
         cui_push_clip(ui, (cui_rect){ x, row.y, right - x, row.h });
-        cui_draw_text(ui, CUI_FONT_BODY, UI_FONT, (cui_vec2){ x, ui_text_top(ui, CUI_FONT_BODY, UI_FONT, row.y, row.h) }, ui_c(p->text), r->title, -1);
+        cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT, (cui_vec2){ x, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT, row.y, row.h) }, kit_c(p->text), r->title, -1);
         cui_pop_clip(ui);
         if (tw > right - x) kit_paint_fade_edge(ui, row, right, 20, under);
     }
     if (rw > 0)
-        cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ row.x + row.w - 8 - rw, ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, row.y, row.h) },
-                      ui_c(p->text_dim), r->right, -1);
+        cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ row.x + row.w - 8 - rw, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT_SMALL, row.y, row.h) },
+                      kit_c(p->text_dim), r->right, -1);
 }
 
 /* the card's head: its tile, its name, its folder (the home folder as "~", the middle left out when long) */
@@ -266,16 +266,16 @@ typedef struct { kit_tile t; char name[160], path[256]; } card_head_paint;
 
 static void paint_card_head(cui_ctx *ui, cui_rect r, void *user) {
     const card_head_paint *h = user;
-    const yc_palette *p = ui_pal();
+    const kit_palette *p = kit_pal();
     float d = CARD_HEAD_TILE, cy = r.y + r.h / 2;
     kit_tile_paint(ui, &h->t, (cui_rect){ r.x + 2, cy - d / 2, d, d });
     float x = r.x + 2 + d + 10, w = r.x + r.w - x;
     char fit[256];
-    ui_fit_text(ui, CUI_FONT_MEDIUM, UI_FONT, h->name, w, false, fit, sizeof fit);
+    kit_fit_text(ui, CUI_FONT_MEDIUM, KIT_FONT, h->name, w, false, fit, sizeof fit);
     float lh = 18, top = cy - lh - 1;
-    cui_draw_text(ui, CUI_FONT_MEDIUM, UI_FONT, (cui_vec2){ x, ui_text_top(ui, CUI_FONT_MEDIUM, UI_FONT, top, lh) }, ui_c(p->text), fit, -1);
-    ui_fit_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, h->path, w, true, fit, sizeof fit);
-    cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ x, ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, cy + 1, lh) }, ui_c(p->text_dim), fit, -1);
+    cui_draw_text(ui, CUI_FONT_MEDIUM, KIT_FONT, (cui_vec2){ x, kit_text_top(ui, CUI_FONT_MEDIUM, KIT_FONT, top, lh) }, kit_c(p->text), fit, -1);
+    kit_fit_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, h->path, w, true, fit, sizeof fit);
+    cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ x, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT_SMALL, cy + 1, lh) }, kit_c(p->text_dim), fit, -1);
 }
 
 /* a group's head: its name, its count in a pill */
@@ -283,14 +283,14 @@ typedef struct { char name[64], count[16]; } card_group_paint;
 
 static void paint_card_group(cui_ctx *ui, cui_rect r, void *user) {
     const card_group_paint *g = user;
-    const yc_palette *p = ui_pal();
+    const kit_palette *p = kit_pal();
     float x = r.x + 8;
-    float nw = cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, g->name, -1).width;
-    cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ x, ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, r.y, r.h) }, ui_c(p->text_muted), g->name, -1);
+    float nw = cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, g->name, -1).width;
+    cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ x, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT_SMALL, r.y, r.h) }, kit_c(p->text_muted), g->name, -1);
     float cw = cui_measure_text(ui, CUI_FONT_MEDIUM, 10.5f, g->count, -1).width, pw = fmaxf(18, cw + 10), ph = 16;
     cui_rect pill = { x + nw + 8, r.y + (r.h - ph) / 2, pw, ph };
-    cui_draw_rect(ui, pill, CUI_CORNERS(ph / 2), ui_c(p->hover));
-    cui_draw_text(ui, CUI_FONT_MEDIUM, 10.5f, (cui_vec2){ roundf(pill.x + (pw - cw) / 2), ui_text_top(ui, CUI_FONT_MEDIUM, 10.5f, pill.y, ph) }, ui_c(p->text_muted), g->count, -1);
+    cui_draw_rect(ui, pill, CUI_CORNERS(ph / 2), kit_c(p->hover));
+    cui_draw_text(ui, CUI_FONT_MEDIUM, 10.5f, (cui_vec2){ roundf(pill.x + (pw - cw) / 2), kit_text_top(ui, CUI_FONT_MEDIUM, 10.5f, pill.y, ph) }, kit_c(p->text_muted), g->count, -1);
 }
 
 /* a line of the summary's list: "thread \t kind \t time \t title" (msg.h EV_PROJECT_SUMMARY) */
@@ -331,7 +331,7 @@ static bool card_body(cui_ctx *ui, const ui_project *p, float max_h) {
     {
         card_head_paint h;
         memset(&h, 0, sizeof h);
-        tile_of(ui, p, &h.t, false, ui_c(ui_pal()->popup_bg));
+        tile_of(ui, p, &h.t, false, kit_c(kit_pal()->popup_bg));
         h.t.active = false;
         h.t.parts = 0;   /* (its letters or picture alone: what it is at is in the groups under it) */
         h.t.fx = 0;
@@ -341,7 +341,7 @@ static bool card_body(cui_ctx *ui, const ui_project *p, float max_h) {
         size_t hl = home ? strlen(home) : 0;
         if (hl > 1 && !strncmp(path, home, hl) && (path[hl] == '/' || !path[hl])) yc_snprintf(h.path, sizeof h.path, "~%s", path + hl);
         else yc_snprintf(h.path, sizeof h.path, "%s", path);
-        ui_painted(ui, "card-head", CUI_FILL, CUI_PX(CARD_HEAD_TILE + 12), paint_card_head, &h, sizeof h);
+        kit_painted(ui, "card-head", CUI_FILL, CUI_PX(CARD_HEAD_TILE + 12), paint_card_head, &h, sizeof h);
     }
     bool any = false, picked = false, counting = false;
     /* the groups: as high as they were laid out last frame (before that, as high as their rows make them), at most the
@@ -367,7 +367,7 @@ static bool card_body(cui_ctx *ui, const ui_project *p, float max_h) {
         card_group_paint gp;
         yc_snprintf(gp.name, sizeof gp.name, "%s", yc_tr(group_name[g]));
         yc_snprintf(gp.count, sizeof gp.count, "%d", counts[g]);
-        ui_painted(ui, "card-group", CUI_FILL, CUI_PX(24), paint_card_group, &gp, sizeof gp);
+        kit_painted(ui, "card-group", CUI_FILL, CUI_PX(24), paint_card_group, &gp, sizeof gp);
         for (const char *s = p->sum_list; s && *s;) {
             const char *e = strchr(s, '\n');
             size_t len = e ? (size_t)(e - s) : strlen(s);
@@ -382,8 +382,8 @@ static bool card_body(cui_ctx *ui, const ui_project *p, float max_h) {
                 card_time(g, when, now, rp.right, sizeof rp.right);
                 counting |= g == CARD_RUNNING && when > 0;
                 cui_push_id_int(ui, (int)th);
-                rp.hovered = ui_hovering(ui, "card-row");
-                if (ui_painted(ui, "card-row", CUI_FILL, CUI_PX(CARD_ROW), paint_card_row, &rp, sizeof rp).clicked) {
+                rp.hovered = kit_hovering(ui, "card-row");
+                if (kit_painted(ui, "card-row", CUI_FILL, CUI_PX(CARD_ROW), paint_card_row, &rp, sizeof rp).clicked) {
                     ui_select_thread(th);
                     picked = true;
                 }
@@ -401,7 +401,7 @@ static bool card_body(cui_ctx *ui, const ui_project *p, float max_h) {
     }
     /* the spinners turn and the running times count: a frame a 30th of a second while running rows show (animations on),
      * else at the next whole second */
-    if (counting) cui_request_wakeup(ui, ui_motion_on() && cui_window_focused(ui) ? 1.0f / 30 : 1.0f - (float)fmod(cui_time(ui), 1.0));
+    if (counting) cui_request_wakeup(ui, kit_motion_on() && cui_window_focused(ui) ? 1.0f / 30 : 1.0f - (float)fmod(cui_time(ui), 1.0));
     return picked;
 }
 
@@ -454,23 +454,23 @@ void ui_dock_rail(cui_ctx *ui) {
     for (int i = 0; i < M.nprojects && n < UI_DOCK_PROJECTS; i++) if (docked(&M.projects[i])) list[n++] = &M.projects[i];
     cui_column(ui, .id = "dock-rail", .width = CUI_PX(w), .height = CUI_FILL, .clip = true) {
         cui_column(ui, .width = CUI_PX(RAIL_W), .height = CUI_FILL) {
-            cui_box(ui, .width = CUI_FILL, .height = CUI_PX(RAIL_TOP - UI_TOP_INSET)) { ui_drag_area(ui, "dock-rail-drag", CUI_FILL); }
+            cui_box(ui, .width = CUI_FILL, .height = CUI_PX(RAIL_TOP - KIT_TOP_INSET)) { ui_drag_area(ui, "dock-rail-drag", CUI_FILL); }
             /* the tiles, scrolling: as high as they are, at most what is left above the "+" */
             cui_scroll_info si = cui_scroll_get(ui, "dock-rail-scroll");
             float content = n * RAIL_ROW, view = si.view_h > 0 ? si.view_h : content;
             int lo = (int)floorf(si.y / RAIL_ROW) - 1, hi = (int)ceilf((si.y + view) / RAIL_ROW) + 1;
             if (lo < 0) lo = 0;
             if (hi > n) hi = n;
-            static rail_paint paint_buf;   /* (one rail: no allocation a frame; ui_painted copies it) */
+            static rail_paint paint_buf;   /* (one rail: no allocation a frame; kit_painted copies it) */
             rail_paint *rp = &paint_buf;
             memset(rp, 0, offsetof(rail_paint, t));
             rp->n = n; rp->lo = lo; rp->hi = hi;
             cui_vec2 m = cui_mouse_pos(ui);
             cui_rect area = cui_get_rect(ui, cui_make_id(ui, "dock-rail-tiles"));
-            bool over = area.w > 0 && m.x >= area.x && m.x < area.x + area.w && m.y >= area.y && m.y < area.y + area.h && ui_hovering(ui, "dock-rail-tiles");
+            bool over = area.w > 0 && m.x >= area.x && m.x < area.x + area.w && m.y >= area.y && m.y < area.y + area.h && kit_hovering(ui, "dock-rail-tiles");
             int hot = over ? (int)((m.y - area.y) / RAIL_ROW) : -1;
             if (hot >= n) hot = -1;
-            cui_color under = ui_c(ui_pal()->frame_bg);
+            cui_color under = kit_c(kit_pal()->frame_bg);
             for (int i = lo; i < hi; i++) { tile_of(ui, list[i], &rp->t[i], i == hot && !R.dragging, under); R.drawn++; }
             /* pressing, dragging (lifted, following the pointer; the others glide aside), dropping: the projects' order
              * (CMD_PROJECT_MOVE), the tile gliding into its slot */
@@ -492,7 +492,7 @@ void ui_dock_rail(cui_ctx *ui) {
                         yc_core_send(mv);
                         R.pend_id = id; R.pend_to = to; R.pend_at = cui_time(ui);
                     }
-                    if (ui_motion_on()) { R.land_id = id; R.land_dy = lift_cy - (area.y + to * RAIL_ROW + RAIL_ROW / 2); }
+                    if (kit_motion_on()) { R.land_id = id; R.land_dy = lift_cy - (area.y + to * RAIL_ROW + RAIL_ROW / 2); }
                 }
                 R.held = R.dragging = false;
             }
@@ -509,7 +509,7 @@ void ui_dock_rail(cui_ctx *ui) {
             }
             if (R.land_id) {
                 R.land_dy = ease_away(ui, R.land_dy);
-                if (fabsf(R.land_dy) < LAND_DONE || !ui_motion_on()) R.land_id = 0;
+                if (fabsf(R.land_dy) < LAND_DONE || !kit_motion_on()) R.land_id = 0;
                 else cui_request_wakeup(ui, 0);
             }
             for (int i = lo; i < hi; i++) {
@@ -531,9 +531,9 @@ void ui_dock_rail(cui_ctx *ui) {
                 cui_set_cursor(ui, CUI_CURSOR_MOVE);
             }
             float scroll_h = content;
-            cui_box(ui, .id = "dock-rail-scroll", .width = CUI_FILL, .height = CUI_PX(scroll_h), .max_height = fmaxf(RAIL_ROW, cui_viewport_size(ui).y - RAIL_TOP - UI_STATUS - 2 * RAIL_ROW),
+            cui_box(ui, .id = "dock-rail-scroll", .width = CUI_FILL, .height = CUI_PX(scroll_h), .max_height = fmaxf(RAIL_ROW, cui_viewport_size(ui).y - RAIL_TOP - KIT_STATUS - 2 * RAIL_ROW),
                     .scroll_y = true) {
-                cui_canvas_result r = ui_painted(ui, "dock-rail-tiles", CUI_PX(RAIL_W), CUI_PX(content), paint_rail, rp, sizeof *rp);
+                cui_canvas_result r = kit_painted(ui, "dock-rail-tiles", CUI_PX(RAIL_W), CUI_PX(content), paint_rail, rp, sizeof *rp);
                 if (r.pressed && hot >= 0 && !R.held) {
                     R.held = true; R.press_at = hot; R.press_y = m.y;
                     R.grab_dy = m.y - (area.y + hot * RAIL_ROW + RAIL_ROW / 2);
@@ -559,7 +559,7 @@ void ui_dock_rail(cui_ctx *ui) {
                 }
             }
             cui_row(ui, .width = CUI_FILL, .height = CUI_PX(RAIL_ROW), .justify = CUI_JUSTIFY_CENTER, .align = CUI_ALIGN_CENTER) {
-                if (ui_icon_button(ui, "dock-add", ICON_PLUS, UI_BUTTON, TR(sidebar_add_project))) ui_add_project();
+                if (ui_icon_button(ui, "dock-add", ICON_PLUS, KIT_BUTTON, TR(sidebar_add_project))) ui_add_project();
             }
             ui_drag_area(ui, "dock-rail-rest", CUI_FILL);
         }
@@ -676,26 +676,26 @@ typedef struct {
 
 static handle_paint notch_paint;   /* the handle the layer paints on the message box (ui_dock_bottom's, this frame) */
 
-static yc_color dot_color(const yc_palette *p, int st) {
-    return st == TILE_WAITING ? p->warning : st == TILE_ERROR ? p->error : st == TILE_REVIEW ? p->git[YC_GIT_ADDED]
+static kit_color dot_color(const kit_palette *p, int st) {
+    return st == TILE_WAITING ? p->warning : st == TILE_ERROR ? p->error : st == TILE_REVIEW ? p->git[KIT_GIT_ADDED]
          : st == TILE_RUNNING ? p->accent : p->text_dim;
 }
 
 static void paint_handle(cui_ctx *ui, cui_rect window, void *user) {
     (void)window;
     const handle_paint *h = user;
-    const yc_palette *p = ui_pal();
+    const kit_palette *p = kit_pal();
     if (h->notch) {   /* a pill of the message box's own colors, sitting on its top edge */
-        cui_color fill = ui_c(p->group_bg), edge = ui_over(p->group_bg, p->border);
+        cui_color fill = kit_c(p->group_bg), edge = kit_over(p->group_bg, p->border);
         fill.a = (uint8_t)(fill.a * h->fade);
         edge.a = (uint8_t)(edge.a * h->fade);
         cui_draw_rect_border(ui, h->r, CUI_CORNERS(h->r.h / 2), fill, edge, 1);
     }
-    cui_color bg = ui_c(p->hover);
+    cui_color bg = kit_c(p->hover);
     bg.a = (uint8_t)(bg.a * h->fade * (h->lit ? 1 : 0));
     if (h->lit) cui_draw_rect(ui, h->r, CUI_CORNERS(h->r.h / 2), bg);
     if (h->ping > 0 && h->ping < 1) {   /* the ring going out, in the warning color */
-        cui_color c = ui_c(p->warning);
+        cui_color c = kit_c(p->warning);
         c.a = (uint8_t)(c.a * 0.7f * (1 - h->ping) * h->fade);
         float e = 10 * h->ping;
         cui_draw_rect_border(ui, (cui_rect){ h->r.x - e, h->r.y - e, h->r.w + 2 * e, h->r.h + 2 * e }, CUI_CORNERS(h->r.h / 2 + e), (cui_color){ 0 }, c, 1.5f);
@@ -703,7 +703,7 @@ static void paint_handle(cui_ctx *ui, cui_rect window, void *user) {
     float x = h->r.x + 10, cy = h->r.y + h->r.h / 2;
     for (int i = 0; i < h->n; i++) {
         cui_vec2 at = { x + HANDLE_STEP / 2 - 1, cy };
-        cui_color c = ui_c(dot_color(p, h->state[i]));
+        cui_color c = kit_c(dot_color(p, h->state[i]));
         float k = h->run[i] ? 0.35f + 0.65f * h->breath : 1;   /* running: breathing, a little larger as it is brighter */
         c.a = (uint8_t)(c.a * h->fade * (h->state[i] == TILE_IDLE ? 0.55f : 1) * k);
         float rr = h->run[i] ? HANDLE_DOT_R * (0.86f + 0.22f * h->breath) : HANDLE_DOT_R;
@@ -718,9 +718,9 @@ static void paint_handle(cui_ctx *ui, cui_rect window, void *user) {
     if (h->more) {
         char n[16];
         yc_snprintf(n, sizeof n, "+%d", h->more);
-        cui_color c = ui_c(dot_color(p, h->more_state));   /* (colored as the most pressing of the ones it stands for) */
+        cui_color c = kit_c(dot_color(p, h->more_state));   /* (colored as the most pressing of the ones it stands for) */
         c.a = (uint8_t)(c.a * h->fade);
-        cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ x + 2, ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, h->r.y, h->r.h) }, c, n, -1);
+        cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ x + 2, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT_SMALL, h->r.y, h->r.h) }, c, n, -1);
     }
 }
 
@@ -787,7 +787,7 @@ void ui_dock_bottom(cui_ctx *ui, cui_rect bar) {
     /* running projects' dots breathe, while the window is in front and animations are on */
     bool breathing = false;
     for (int i = 0; i < h.n; i++) breathing |= h.run[i];
-    if (breathing && focused && ui_motion_on()) {
+    if (breathing && focused && kit_motion_on()) {
         h.breath = 0.5f - 0.5f * cosf((float)(2 * 3.14159265 * fmod(now, HANDLE_BREATH_S) / HANDLE_BREATH_S));
         cui_request_wakeup(ui, 1.0f / HANDLE_BREATH_FPS);
     } else h.breath = 1;
@@ -820,7 +820,7 @@ void ui_dock_bottom(cui_ctx *ui, cui_rect bar) {
         if (B.open && !held && !pointer_on && cui_mouse_clicked(ui, CUI_MOUSE_LEFT)) dock_shut();
     }
     /* a project starting to wait while it is shut: the handle pings once */
-    if (waiting > B.waiting_was && !B.open && ui_motion_on()) { B.ping_at = now; B.pings++; }
+    if (waiting > B.waiting_was && !B.open && kit_motion_on()) { B.ping_at = now; B.pings++; }
     B.waiting_was = waiting;
     if (B.ping_at > 0 && now - B.ping_at < HANDLE_PING) { h.ping = (float)((now - B.ping_at) / HANDLE_PING); cui_request_wakeup(ui, 0); }
     h.lit = over || B.open;
@@ -871,7 +871,7 @@ static void bottom_drag(cui_ctx *ui, const ui_project **list, int n, const ui_pr
     if (B.land_id) {
         B.land.x = ease_away(ui, B.land.x);
         B.land.y = ease_away(ui, B.land.y);
-        if ((fabsf(B.land.x) < LAND_DONE && fabsf(B.land.y) < LAND_DONE) || !ui_motion_on()) B.land_id = 0;
+        if ((fabsf(B.land.x) < LAND_DONE && fabsf(B.land.y) < LAND_DONE) || !kit_motion_on()) B.land_id = 0;
         else cui_request_wakeup(ui, 0);
     }
     int from = -1, to = -1;
@@ -894,7 +894,7 @@ static void bottom_drag(cui_ctx *ui, const ui_project **list, int n, const ui_pr
                 B.drags++;
                 B.pend_id = list[from]->id; B.pend_to = to; B.pend_at = cui_time(ui);   /* (the core's order comes back in a moment) */
             }
-            if (B.dragging && ui_motion_on() && to < B.slots) {
+            if (B.dragging && kit_motion_on() && to < B.slots) {
                 B.land_id = list[from]->id;
                 B.land = (cui_vec2){ c.x - B.slot_x[to], c.y - B.slot_y[to] };
                 B.land0 = fmaxf(LAND_DONE, hypotf(B.land.x, B.land.y));
@@ -939,7 +939,7 @@ void ui_dock_layer(cui_ctx *ui) {
     bottom_drag(ui, list, n, shown);
     double now = cui_time(ui);
     float vw = cui_viewport_size(ui).x;
-    cui_color under = ui_c(ui_pal()->popup_bg);
+    cui_color under = kit_c(kit_pal()->popup_bg);
     bool shut = false, add = false;   /* a tile clicked, a thread in the card picked, "+": the Dock goes */
     int64_t hid = 0;
     cui_rect hr = { 0 };
@@ -948,7 +948,7 @@ void ui_dock_layer(cui_ctx *ui) {
     cui_box(ui, .dir = CUI_STACK, .width = CUI_FILL, .height = CUI_FILL) {
         if (B.notch)   /* the handle on the message box's top edge: a canvas of its own there, so a click on it is not the box's */
             cui_box(ui, .width = CUI_FILL, .height = CUI_FILL, .pad_left = notch_paint.r.x, .pad_top = notch_paint.r.y)
-                ui_painted(ui, "dock-notch", CUI_PX(notch_paint.r.w), CUI_PX(notch_paint.r.h), paint_notch, &notch_paint, sizeof notch_paint);
+                kit_painted(ui, "dock-notch", CUI_PX(notch_paint.r.w), CUI_PX(notch_paint.r.h), paint_notch, &notch_paint, sizeof notch_paint);
         /* across: centered over the handle (12-15: it was the window's middle, off to one side of a handle on a message
          * box that is not in the middle), kept DOCK_EDGE inside the window. Its width as laid out last frame (coming up
          * again: as it was when it went); never laid out yet: the window's middle */
@@ -964,7 +964,7 @@ void ui_dock_layer(cui_ctx *ui) {
             cui_push_disabled(ui, !B.open);   /* (going down: nothing in it answers) */
             cui_box(ui, .dir = CUI_STACK) {
                 /* the floor: the Dock's rectangle and the room above it, so a click there is not the editor's under it */
-                ui_painted(ui, "dock-floor", CUI_PX(B.dock_r.w), CUI_PX(B.dock_r.h > 0 ? B.dock_r.h + DOCK_GROW : 0), paint_nothing, NULL, 0);
+                kit_painted(ui, "dock-floor", CUI_PX(B.dock_r.w), CUI_PX(B.dock_r.h > 0 ? B.dock_r.h + DOCK_GROW : 0), paint_nothing, NULL, 0);
                 cui_column(ui) {
                     cui_box(ui, .width = CUI_PX(1), .height = CUI_PX(DOCK_GROW)) {}
                     B.opened = B.open;

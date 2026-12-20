@@ -251,8 +251,8 @@ typedef struct { bool vertical, hot; } divider_paint;
 
 static void paint_divider(cui_ctx *ui, cui_rect r, void *user) {
     const divider_paint *d = user;
-    const yc_palette *p = ui_pal();
-    cui_draw_rect(ui, r, CUI_CORNERS(0), ui_c(d->hot ? p->accent : p->separator));
+    const kit_palette *p = kit_pal();
+    cui_draw_rect(ui, r, CUI_CORNERS(0), kit_c(d->hot ? p->accent : p->separator));
 }
 
 /* where the pointer would take the divider of a split, as the first child's share */
@@ -300,7 +300,7 @@ static void draw_node(cui_ctx *ui, int node, void (*leaf_fn)(cui_ctx *, int)) {
         if (P.drag_node == node) { if (down) drag_divider(ui, node, whole); else P.drag_node = -1; }
         if (close_by || P.drag_node == node) cui_set_cursor(ui, row ? CUI_CURSOR_RESIZE_EW : CUI_CURSOR_RESIZE_NS);
         divider_paint dp = { !row, P.drag_node == node };
-        ui_painted(ui, did, row ? CUI_PX(1) : CUI_FILL, row ? CUI_FILL : CUI_PX(1), paint_divider, &dp, sizeof dp);
+        kit_painted(ui, did, row ? CUI_PX(1) : CUI_FILL, row ? CUI_FILL : CUI_PX(1), paint_divider, &dp, sizeof dp);
         cui_box(ui, .width = CUI_FILL, .height = CUI_FILL, .clip = true) { draw_node(ui, n->b, leaf_fn); }
     }
 }
@@ -314,18 +314,18 @@ typedef struct { cui_rect r; float a; } hint_paint;
 static void paint_hint(cui_ctx *ui, cui_rect r, void *user) {
     (void)r;
     const hint_paint *h = user;
-    const yc_palette *p = ui_pal();
-    cui_draw_rect_border(ui, h->r, CUI_CORNERS(UI_RADIUS_ROW), ui_c(yc_alpha(p->accent, 0.12f * h->a)), ui_c(yc_alpha(p->accent, 0.6f * h->a)), 1);
+    const kit_palette *p = kit_pal();
+    cui_draw_rect_border(ui, h->r, CUI_CORNERS(KIT_RADIUS_ROW), kit_c(kit_alpha(p->accent, 0.12f * h->a)), kit_c(kit_alpha(p->accent, 0.6f * h->a)), 1);
 }
 
 static struct {
     bool on;            /* a target last frame */
     cui_rect from, to;  /* moving from, to */
-    ui_clock move, fade;
+    kit_clock move, fade;
 } H;
 
 static cui_rect hint_now(cui_ctx *ui) {
-    float k = ui_clock_progress(ui, H.move);
+    float k = kit_clock_progress(ui, H.move);
     return (cui_rect){ H.from.x + (H.to.x - H.from.x) * k, H.from.y + (H.to.y - H.from.y) * k, H.from.w + (H.to.w - H.from.w) * k,
                        H.from.h + (H.to.h - H.from.h) * k };
 }
@@ -334,19 +334,19 @@ static cui_rect hint_now(cui_ctx *ui) {
 static bool hint_step(cui_ctx *ui, hint_paint *out) {
     cui_rect target;
     bool dropping = ui_tabs_drop_hint(cui_mouse_pos(ui), &target);
-    float a0 = ui_clock_linear(ui, H.fade);   /* the fade so far, linear so a turn halfway mirrors it: up when on, down when off */
+    float a0 = kit_clock_linear(ui, H.fade);   /* the fade so far, linear so a turn halfway mirrors it: up when on, down when off */
     if (dropping != H.on) {
-        H.fade = ui_clock_start(ui, HINT_FADE);
+        H.fade = kit_clock_start(ui, HINT_FADE);
         H.fade.start -= (1 - a0) * HINT_FADE;   /* a turn halfway through goes back from where it is */
-        if (dropping && a0 >= 1) H.from = H.to = target, H.move = ui_clock_start(ui, 0);   /* appearing: where it is, not sliding in */
+        if (dropping && a0 >= 1) H.from = H.to = target, H.move = kit_clock_start(ui, 0);   /* appearing: where it is, not sliding in */
         H.on = dropping;
     }
     if (dropping && memcmp(&target, &H.to, sizeof target)) {
         H.from = hint_now(ui);
         H.to = target;
-        H.move = ui_clock_start(ui, HINT_MOVE);
+        H.move = kit_clock_start(ui, HINT_MOVE);
     }
-    float f = ui_clock_linear(ui, H.fade);
+    float f = kit_clock_linear(ui, H.fade);
     out->a = H.on ? f : 1 - f;
     out->r = hint_now(ui);
     return out->a > 0.01f;

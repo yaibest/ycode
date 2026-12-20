@@ -376,10 +376,10 @@ void term_focus(int64_t root, int slot) {
 
 /* the theme's colors (Winc's terminal follows its theme): the text and the panel's background,
  * the cursor in the text color, and the 16 ANSI colors; 16..255 the xterm cube and grays */
-static GhosttyColorRgb ghostty_rgb(yc_color c) { return (GhosttyColorRgb){ (uint8_t)(c.r * 255 + 0.5f), (uint8_t)(c.g * 255 + 0.5f), (uint8_t)(c.b * 255 + 0.5f) }; }
+static GhosttyColorRgb ghostty_rgb(kit_color c) { return (GhosttyColorRgb){ (uint8_t)(c.r * 255 + 0.5f), (uint8_t)(c.g * 255 + 0.5f), (uint8_t)(c.b * 255 + 0.5f) }; }
 
 static void apply_theme(ui_term *x) {
-    const yc_palette *p = ui_pal();
+    const kit_palette *p = kit_pal();
     uint32_t h = 2166136261u;
     const float *f = (const float *)p->ansi;
     for (size_t i = 0; i < (sizeof p->ansi) / (sizeof(float)); i++) { uint32_t b; memcpy(&b, &f[i], 4); h = (h ^ b) * 16777619u; }
@@ -914,7 +914,7 @@ static void paint_term(cui_ctx *ui, cui_rect r, void *user) {
     ghostty_render_state_get(x->rs, GHOSTTY_RENDER_STATE_DATA_COLORS, &colors);
     /* the default background and text are the theme's, always: only cells a program colored use
      * the emulator's colors, so a terminal is never black before its colors arrive */
-    const yc_palette *pal = ui_pal();
+    const kit_palette *pal = kit_pal();
     colors.background = ghostty_rgb(pal->editor_bg);
     colors.foreground = ghostty_rgb(pal->text);
     cui_draw_rect(ui, r, CUI_CORNERS(0), rgb(colors.background));
@@ -962,7 +962,7 @@ static void paint_term(cui_ctx *ui, cui_rect r, void *user) {
                 if (pass == 0 && (has_bg || selected)) {   /* the selection in the theme's color, laid on the cell's own (opaque: cells overlap by half a point) */
                     cui_color c = rgb(bg);
                     if (selected) {
-                        yc_color sc = p->focused ? pal->selection : pal->selection_inactive;
+                        kit_color sc = p->focused ? pal->selection : pal->selection_inactive;
                         float a = sc.a;
                         c = (cui_color){ (uint8_t)(bg.r * (1 - a) + sc.r * 255 * a + 0.5f), (uint8_t)(bg.g * (1 - a) + sc.g * 255 * a + 0.5f),
                                          (uint8_t)(bg.b * (1 - a) + sc.b * 255 * a + 0.5f), 255 };
@@ -1017,9 +1017,9 @@ static void paint_term(cui_ctx *ui, cui_rect r, void *user) {
         else { cc.a = 170; cui_draw_rect(ui, (cui_rect){ cx, cy, cw, p->ch }, CUI_CORNERS(0), cc); }
     }
     if (p->waiting > 0) {   /* started, nothing written yet */
-        const yc_palette *pal = ui_pal();
+        const kit_palette *pal = kit_pal();
         const char *what = x->command ? TR(term_starting_command) : TR(term_starting_shell);
-        cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ ox, oy + 2 }, ui_c(yc_alpha(pal->text_dim, pal->text_dim.a * p->waiting)), what, -1);
+        cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ ox, oy + 2 }, kit_c(kit_alpha(pal->text_dim, pal->text_dim.a * p->waiting)), what, -1);
     }
     cui_pop_clip(ui);
 }

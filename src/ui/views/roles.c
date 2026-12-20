@@ -44,7 +44,7 @@ static void decode(const ui_res *r) {
         yc_snprintf(x->agent, sizeof x->agent, "%s", yyjson_get_str(yyjson_obj_get(o, "agent")) ? yyjson_get_str(yyjson_obj_get(o, "agent")) : "");
         yc_snprintf(x->icon, sizeof x->icon, "%s", yyjson_get_str(yyjson_obj_get(o, "icon")) ? yyjson_get_str(yyjson_obj_get(o, "icon")) : "");
         x->color = (int)yyjson_get_int(yyjson_obj_get(o, "color"));
-        if (x->color < 0 || x->color > YC_BADGE_COLORS) x->color = 0;
+        if (x->color < 0 || x->color > KIT_BADGE_COLORS) x->color = 0;
         x->enabled = !yyjson_is_false(yyjson_obj_get(o, "enabled"));
         x->sessions = !yyjson_is_false(yyjson_obj_get(o, "sessions"));
         x->bot = !yyjson_is_false(yyjson_obj_get(o, "bot"));
@@ -79,11 +79,11 @@ const ui_role *ui_role_find(const char *id) {
     return NULL;
 }
 
-static int avatar_color(const char *id, int color) {   /* 0..YC_BADGE_COLORS-1 */
-    if (color > 0) return (color - 1) % YC_BADGE_COLORS;
+static int avatar_color(const char *id, int color) {   /* 0..KIT_BADGE_COLORS-1 */
+    if (color > 0) return (color - 1) % KIT_BADGE_COLORS;
     unsigned h = 2166136261u;
     for (const char *c = id; c && *c; c++) h = (h ^ (unsigned char)*c) * 16777619u;
-    return (int)(h % YC_BADGE_COLORS);
+    return (int)(h % KIT_BADGE_COLORS);
 }
 
 static int avatars_drawn;   /* self test */
@@ -171,7 +171,7 @@ static void dialog_open(const char *id) {
         DL.dispatch = yyjson_is_true(yyjson_obj_get(o, "dispatch"));
         DL.model_free = yyjson_is_true(yyjson_obj_get(o, "model_free"));
         DL.color = (int)yyjson_get_int(yyjson_obj_get(o, "color"));
-        if (DL.color < 0 || DL.color > YC_BADGE_COLORS) DL.color = 0;
+        if (DL.color < 0 || DL.color > KIT_BADGE_COLORS) DL.color = 0;
         DL.mark = yyjson_get_str(yyjson_obj_get(o, "icon")) != NULL;
     }
     yyjson_doc_free(d);
@@ -546,7 +546,7 @@ static int role_fields(cui_ctx *ui, const char *const *labels, const char *const
         cui_column(ui, .width = CUI_PX(200)) {
             kit_select_field(ui, "role-color", cur) {
                 if (kit_menu_item(ui, TR(role_color_auto), .checked = DL.color == 0)) DL.color = 0;
-                for (int c = 1; c <= YC_BADGE_COLORS; c++) {
+                for (int c = 1; c <= KIT_BADGE_COLORS; c++) {
                     cui_push_id_int(ui, c);
                     TRF(item, sizeof item, role_color_n, TN("n", c));
                     if (kit_menu_item(ui, item, .badge = c, .checked = DL.color == c)) DL.color = c;

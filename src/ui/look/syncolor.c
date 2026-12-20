@@ -79,7 +79,7 @@ int ui_syn_retired(void) {
 
 const yc_language *ui_syn_detect(const char *path) { return yc_syn_set_detect(ui_syn_set(), path, NULL); }
 
-typedef char ui_syn_token_colors_check[YC_TOKEN_COLORS == YC_TOK_COUNT ? 1 : -1];
+typedef char ui_syn_token_colors_check[KIT_TOKEN_COLORS == YC_TOK_COUNT ? 1 : -1];
 
 /* yc_tok_kind -> CUI's kind, one each (in yc_tok_kind's order) */
 static const cui_syntax_kind ui_tok_kind[YC_TOK_COUNT] = {
@@ -90,15 +90,15 @@ static const cui_syntax_kind ui_tok_kind[YC_TOK_COUNT] = {
 
 static cui_syntax_kind cui_kind(int k) { return k > 0 && k < YC_TOK_COUNT ? ui_tok_kind[k] : CUI_SYNTAX_TEXT; }
 
-void ui_syntax_colors(cui_theme *t, const yc_palette *p) {
-    for (int k = 0; k < YC_TOK_COUNT; k++) t->syntax[ui_tok_kind[k]] = ui_c(p->tok[k]);
-    t->syntax[CUI_SYNTAX_PUNCT] = ui_c(p->error);   /* (none of ours: CUI's own highlighter's punctuation never shows here) */
+void ui_syntax_colors(cui_theme *t, const kit_palette *p) {
+    for (int k = 0; k < YC_TOK_COUNT; k++) t->syntax[ui_tok_kind[k]] = kit_c(p->tok[k]);
+    t->syntax[CUI_SYNTAX_PUNCT] = kit_c(p->error);   /* (none of ours: CUI's own highlighter's punctuation never shows here) */
 }
 
-cui_color ui_syntax_kind_color(const yc_palette *p, cui_syntax_kind k) {
+cui_color ui_syntax_kind_color(const kit_palette *p, cui_syntax_kind k) {
     for (int i = 0; i < YC_TOK_COUNT; i++)
-        if (ui_tok_kind[i] == k) return ui_c(p->tok[i]);
-    return k == CUI_SYNTAX_PUNCT ? ui_c(p->error) : ui_c(p->tok[YC_TOK_TEXT]);
+        if (ui_tok_kind[i] == k) return kit_c(p->tok[i]);
+    return k == CUI_SYNTAX_PUNCT ? kit_c(p->error) : kit_c(p->tok[YC_TOK_TEXT]);
 }
 
 const yc_language *ui_syntax_for_path(const char *path, const char *text) {

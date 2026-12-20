@@ -198,7 +198,7 @@ static void reloaded(const char *content) {
             yc_highlighter_invalidate_from(D.hl, a);
             D.pulse_first = a;
             D.pulse_last = b;
-            D.pulse = ui_clock_start(D.ui, PULSE);
+            D.pulse = kit_clock_start(D.ui, PULSE);
         }
         D.saved = yc_history_version(D.hist);   /* the text is what is on disk */
         yc_replace(&D.base, content);

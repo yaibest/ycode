@@ -174,29 +174,29 @@ typedef struct { int n; bool chosen, multi, hovered; float k; } option_paint;
 
 static void paint_option(cui_ctx *ui, cui_rect r, void *user) {
     const option_paint *o = user;
-    const yc_palette *p = ui_pal();
+    const kit_palette *p = kit_pal();
     kit_item_band(ui, r, o->chosen, true, o->hovered);
     /* its number, the key that chooses it */
     char num[4];
     yc_snprintf(num, sizeof num, "%d", o->n);
     cui_rect b = { r.x + 8, r.y + 8, 18, 18 };
-    cui_draw_rect(ui, b, CUI_CORNERS(4), ui_c(o->chosen ? p->accent_fill : p->hover));
-    float w = cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, num, -1).width;
-    cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ b.x + (b.w - w) / 2, ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, b.y, b.h) },
-                  ui_c(o->chosen ? p->text_on_accent : p->text_muted), num, -1);
+    cui_draw_rect(ui, b, CUI_CORNERS(4), kit_c(o->chosen ? p->accent_fill : p->hover));
+    float w = cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, num, -1).width;
+    cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ b.x + (b.w - w) / 2, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT_SMALL, b.y, b.h) },
+                  kit_c(o->chosen ? p->text_on_accent : p->text_muted), num, -1);
     /* chosen: a tick at the right (a box around it when any may be chosen) */
     cui_rect m = { r.x + r.w - 26, r.y + 8, 18, 18 };
-    if (o->multi) cui_draw_rect_border(ui, m, CUI_CORNERS(4), o->chosen ? ui_c(p->accent_fill) : (cui_color){ 0, 0, 0, 0 }, ui_c(o->chosen ? p->accent_fill : p->border), 1);
-    if (o->chosen) cui_draw_icon(ui, CUI_ICON_CHECK, m, 13, ui_c(o->multi ? p->text_on_accent : p->accent));
+    if (o->multi) cui_draw_rect_border(ui, m, CUI_CORNERS(4), o->chosen ? kit_c(p->accent_fill) : (cui_color){ 0, 0, 0, 0 }, kit_c(o->chosen ? p->accent_fill : p->border), 1);
+    if (o->chosen) cui_draw_icon(ui, CUI_ICON_CHECK, m, 13, kit_c(o->multi ? p->text_on_accent : p->accent));
 }
 
 static void option_row(cui_ctx *ui, q_form *f, int o, double now) {
     const q_question *q = &f->q[f->at];
     option_paint op = { o + 1, (f->sel[f->at] >> o) & 1u && (q->multi || !f->typed[f->at]), q->multi, false, 1 };
     cui_push_id_int(ui, o);
-    op.hovered = ui_hovering(ui, "opt");
+    op.hovered = kit_hovering(ui, "opt");
     cui_box(ui, .dir = CUI_STACK, .width = CUI_FILL) {
-        if (ui_painted(ui, "opt", CUI_FILL, CUI_FILL, paint_option, &op, sizeof op).clicked) choose(f, o, now);
+        if (kit_painted(ui, "opt", CUI_FILL, CUI_FILL, paint_option, &op, sizeof op).clicked) choose(f, o, now);
         cui_column(ui, .width = CUI_FILL, .pad_left = 36, .pad_right = 34, .pad_y = 7, .gap = 2) {
             kit_text(ui, yc_tr_core_rot(q->label[o]), .fill = true, .anywhere = true);   /* (a driver's own labels: pi's Yes / No) */
             if (q->desc[o] && *q->desc[o]) kit_text(ui, q->desc[o], .small = true, .tone = KIT_TONE_MUTED, .fill = true, .anywhere = true);
@@ -216,7 +216,7 @@ void ui_question_test_type(const ui_thread *t, const char *text) {   /* self tes
 }
 
 void ui_question_card(cui_ctx *ui, ui_thread *t, bool focused) {
-    const yc_palette *p = ui_pal();
+    const kit_palette *p = kit_pal();
     q_form *f = form_of(t);
     shown_at = f ? f->at : -1;
     if (!f) return;
@@ -231,12 +231,12 @@ void ui_question_card(cui_ctx *ui, ui_thread *t, bool focused) {
     q_question *q = &f->q[f->at];
     bool skip = false, back = false, next = false;
     cui_push_id_int(ui, t->ask_seq);
-    cui_column(ui, .id = "ask-card", .width = CUI_FILL, .pad = 14, .gap = 10, .bg = ui_c(p->popup_bg), .border = 1,
-               .border_color = ui_over(p->popup_bg, p->popup_border), .radius = 10, .elevation = CUI_ELEVATION_FLOATING,
+    cui_column(ui, .id = "ask-card", .width = CUI_FILL, .pad = 14, .gap = 10, .bg = kit_c(p->popup_bg), .border = 1,
+               .border_color = kit_over(p->popup_bg, p->popup_border), .radius = 10, .elevation = CUI_ELEVATION_FLOATING,
                .opacity = in < 0.02f ? 0.02f : in) {
         /* the head: what it is about (the agent's short header), which of them, how many more wait */
         cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER) {
-            cui_box(ui, .pad_x = 7, .pad_y = 2, .radius = 5, .bg = ui_over(p->popup_bg, p->hover)) {
+            cui_box(ui, .pad_x = 7, .pad_y = 2, .radius = 5, .bg = kit_over(p->popup_bg, p->hover)) {
                 kit_text(ui, q->header && *q->header ? q->header : TR(chat_question), .small = true, .tone = KIT_TONE_MUTED, .nowrap = true);
             }
             if (q->multi) kit_text(ui, TR(chat_question_many), .small = true, .tone = KIT_TONE_DIM, .nowrap = true);

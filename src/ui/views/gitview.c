@@ -123,9 +123,9 @@ typedef struct {
     int on_action;             /* the hovered button: 1 open, 2 discard, 0 none */
 } change_paint;
 
-static yc_color status_color(const yc_palette *p, char status) {
-    return status == 'A' || status == '?' ? p->git[YC_GIT_ADDED] : status == 'D' ? p->git[YC_GIT_DELETED]
-         : status == 'U' ? p->git[YC_GIT_CONFLICT] : p->git[YC_GIT_MODIFIED];
+static kit_color status_color(const kit_palette *p, char status) {
+    return status == 'A' || status == '?' ? p->git[KIT_GIT_ADDED] : status == 'D' ? p->git[KIT_GIT_DELETED]
+         : status == 'U' ? p->git[KIT_GIT_CONFLICT] : p->git[KIT_GIT_MODIFIED];
 }
 
 static cui_rect action_rect(cui_rect row, int k) {   /* k 1: open, 2: discard (the rightmost) */
@@ -135,10 +135,10 @@ static cui_rect action_rect(cui_rect row, int k) {   /* k 1: open, 2: discard (t
 
 static void paint_change(cui_ctx *ui, cui_rect row, void *user) {
     const change_paint *r = user;
-    const yc_palette *p = ui_pal();
+    const kit_palette *p = kit_pal();
     kit_row_band(ui, row, r->selected, true, r->hovered);
     float cy = row.y + row.h / 2, x = row.x + BOX_X + 16;
-    if (r->state != 2) { ui_icon_checkbox(ui, x, cy, r->state, ui_c(p->accent_fill), ui_c(p->text_dim), ui_c(p->text_on_accent)); x += 14; }
+    if (r->state != 2) { kit_icon_checkbox(ui, x, cy, r->state, kit_c(p->accent_fill), kit_c(p->text_dim), kit_c(p->text_on_accent)); x += 14; }
     else x -= 8;
     ui_icon_file(ui, x + 1.5f, cy, r->name, p->dark);
     float lx = x + 20, right = row.x + row.w - 16;
@@ -146,29 +146,29 @@ static void paint_change(cui_ctx *ui, cui_rect row, void *user) {
         if (r->hovered) {   /* Open and Discard in place of the letter (Winc's change row on hover) */
             for (int k = 1; k <= (r->state == 2 ? 1 : 2); k++) {
                 cui_rect b = action_rect(row, k);
-                if (r->on_action == k) cui_draw_rect(ui, b, CUI_CORNERS(UI_RADIUS_ROW), ui_c(p->hover));
-                cui_color c = ui_c(r->on_action == k ? p->text : p->text_muted);
-                if (k == 1) ui_icon_open_file(ui, b.x + b.w / 2, b.y + b.h / 2, c);
-                else ui_icon_discard(ui, b.x + b.w / 2, b.y + b.h / 2, c);
+                if (r->on_action == k) cui_draw_rect(ui, b, CUI_CORNERS(KIT_RADIUS_ROW), kit_c(p->hover));
+                cui_color c = kit_c(r->on_action == k ? p->text : p->text_muted);
+                if (k == 1) kit_icon_open_file(ui, b.x + b.w / 2, b.y + b.h / 2, c);
+                else kit_icon_discard(ui, b.x + b.w / 2, b.y + b.h / 2, c);
             }
             right = action_rect(row, 1).x - 4;
         } else {
             char letter[2] = { r->status == '?' ? 'U' : r->status, 0 };
-            cui_text_metrics lm = cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, letter, -1);
-            cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ right - lm.width, ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, row.y, row.h) },
-                          ui_c(status_color(p, r->status)), letter, -1);
+            cui_text_metrics lm = cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, letter, -1);
+            cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ right - lm.width, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT_SMALL, row.y, row.h) },
+                          kit_c(status_color(p, r->status)), letter, -1);
             right -= lm.width + 8;
         }
     }
     char name[256], dir[512];
-    ui_fit_text(ui, CUI_FONT_BODY, UI_FONT, r->name, right - lx, true, name, sizeof name);
-    float end = lx + cui_measure_text(ui, CUI_FONT_BODY, UI_FONT, name, -1).width;
-    cui_draw_text(ui, CUI_FONT_BODY, UI_FONT, (cui_vec2){ lx, ui_text_top(ui, CUI_FONT_BODY, UI_FONT, row.y, row.h) },
-                  ui_c(r->status == 'D' ? p->text_dim : p->text), name, -1);
+    kit_fit_text(ui, CUI_FONT_BODY, KIT_FONT, r->name, right - lx, true, name, sizeof name);
+    float end = lx + cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT, name, -1).width;
+    cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT, (cui_vec2){ lx, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT, row.y, row.h) },
+                  kit_c(r->status == 'D' ? p->text_dim : p->text), name, -1);
     if (r->dir[0] && right - end - 6 > 24) {
-        ui_fit_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, r->dir, right - end - 6, true, dir, sizeof dir);
-        cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ end + 6, ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, row.y, row.h) },
-                      ui_c(p->text_dim), dir, -1);
+        kit_fit_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, r->dir, right - end - 6, true, dir, sizeof dir);
+        cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ end + 6, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT_SMALL, row.y, row.h) },
+                      kit_c(p->text_dim), dir, -1);
     }
 }
 
@@ -200,7 +200,7 @@ static void group_rows(cui_ctx *ui, int64_t root, int group, const char *title, 
     if (hit == KIT_HIT_BOX)   /* the box: tick all, or untick all when all are */
         for (int i = 0; i < M.ndiff; i++) { if (untracked(&M.diff_files[i]) == (group == 1) && !is_other_repo(M.diff_files[i].path)) set_skip(M.diff_files[i].path, ticked == total); }
     else if (hit == KIT_HIT_ROW) group_closed[slot] = !group_closed[slot];
-    if (!kit_fold_begin(ui, fold, !group_closed[slot], (float)total * UI_TREE_ROW)) return;
+    if (!kit_fold_begin(ui, fold, !group_closed[slot], (float)total * KIT_TREE_ROW)) return;
     for (int i = 0; i < M.ndiff; i++) {
         const ui_diff_file *f = &M.diff_files[i];
         if (group >= 0 && untracked(f) != (group == 1)) continue;
@@ -215,10 +215,10 @@ static void group_rows(cui_ctx *ui, int64_t root, int group, const char *title, 
         r.selected = i == M.diff_selected && diff_shown;
         char id[24];
         yc_snprintf(id, sizeof id, "chg-%d", i);
-        r.hovered = ui_hovering(ui, id);
+        r.hovered = kit_hovering(ui, id);
         cui_rect lr = cui_get_rect(ui, cui_make_id(ui, id));
         if (r.hovered) r.on_action = over(action_rect(lr, 1), mouse) ? 1 : group >= 0 && over(action_rect(lr, 2), mouse) ? 2 : 0;
-        cui_canvas_result res = ui_painted(ui, id, CUI_FILL, CUI_PX(UI_TREE_ROW), paint_change, &r, sizeof r);
+        cui_canvas_result res = kit_painted(ui, id, CUI_FILL, CUI_PX(KIT_TREE_ROW), paint_change, &r, sizeof r);
         if (res.clicked) {
             cui_rect box = { lr.x + BOX_X + 16 - 8, lr.y, 16, lr.h };
             if (r.on_action == 1) ui_tab_open_file(root, f->path, false);
@@ -230,8 +230,8 @@ static void group_rows(cui_ctx *ui, int64_t root, int group, const char *title, 
         if (r.hovered) {   /* a name and folder that do not fit show whole */
             change_paint whole = r;
             whole.whole = true;
-            float need = BOX_X + 16 + 14 + 20 + cui_measure_text(ui, CUI_FONT_BODY, UI_FONT, r.name, -1).width + 6 +
-                         cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, r.dir, -1).width + 16;
+            float need = BOX_X + 16 + 14 + 20 + cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT, r.name, -1).width + 6 +
+                         cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, r.dir, -1).width + 16;
             if (need > action_rect(lr, 1).x - 4 - lr.x + 16) ui_reveal(ui, id, lr, 8, need > lr.w ? need : lr.w + 1, true, paint_change, &whole, sizeof whole);
         }
     }
@@ -244,20 +244,20 @@ typedef struct { char folder[128], branch[128]; bool hovered; } context_paint;
 
 static void paint_context(cui_ctx *ui, cui_rect r, void *user) {
     const context_paint *c = user;
-    const yc_palette *p = ui_pal();
-    float cy = r.y + r.h / 2, x = r.x + 20, ty = ui_text_top(ui, CUI_FONT_BODY, UI_FONT, r.y, r.h);
-    ui_icon_folder_line(ui, x, cy, ui_c(p->text_muted));
+    const kit_palette *p = kit_pal();
+    float cy = r.y + r.h / 2, x = r.x + 20, ty = kit_text_top(ui, CUI_FONT_BODY, KIT_FONT, r.y, r.h);
+    kit_icon_folder_line(ui, x, cy, kit_c(p->text_muted));
     x += 12;
-    cui_draw_text(ui, CUI_FONT_BODY, UI_FONT, (cui_vec2){ x, ty }, ui_c(p->text_muted), c->folder, -1);
-    x += cui_measure_text(ui, CUI_FONT_BODY, UI_FONT, c->folder, -1).width + 8;
-    cui_draw_text(ui, CUI_FONT_BODY, UI_FONT, (cui_vec2){ x, ty }, ui_c(p->text_dim), "/", -1);
+    cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT, (cui_vec2){ x, ty }, kit_c(p->text_muted), c->folder, -1);
+    x += cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT, c->folder, -1).width + 8;
+    cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT, (cui_vec2){ x, ty }, kit_c(p->text_dim), "/", -1);
     x += 16;
     if (!c->branch[0]) return;
-    ui_icon_branch(ui, x, cy, ui_c(p->text_muted));
+    kit_icon_branch(ui, x, cy, kit_c(p->text_muted));
     x += 10;
-    cui_draw_text(ui, CUI_FONT_BODY, UI_FONT, (cui_vec2){ x, ty }, ui_c(p->text), c->branch, -1);
-    x += cui_measure_text(ui, CUI_FONT_BODY, UI_FONT, c->branch, -1).width + 8;
-    ui_icon_chevron(ui, x, cy, 5, 1.57079633f, ui_c(p->text_dim));
+    cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT, (cui_vec2){ x, ty }, kit_c(p->text), c->branch, -1);
+    x += cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT, c->branch, -1).width + 8;
+    kit_icon_chevron(ui, x, cy, 5, 1.57079633f, kit_c(p->text_dim));
 }
 
 /* ---- the commit card (Winc's commit view): Amend, the message, Commit N files and Commit and Push ---- */
@@ -315,12 +315,12 @@ static void commit(int64_t root, bool push) {
 static bool commit_focused;
 
 static void commit_card(cui_ctx *ui, int64_t root) {
-    const yc_palette *p = ui_pal();
+    const kit_palette *p = kit_pal();
     int total = 0, ticked = group_ticked(-1, &total);
     bool can = (ticked > 0 || M.commit_amend) && !M.git_busy;
     cui_box(ui, .width = CUI_FILL, .pad_x = 8, .pad_bottom = 8, .pad_top = 4) {
-        cui_column(ui, .width = CUI_FILL, .bg = ui_over(p->editor_bg, p->hover), .radius = UI_RADIUS_CARD - 4, .border = commit_focused ? 1.0f : 0.0f,
-                   .border_color = ui_c(p->accent), .pad = 8, .gap = 6) {
+        cui_column(ui, .width = CUI_FILL, .bg = kit_over(p->editor_bg, p->hover), .radius = KIT_RADIUS_CARD - 4, .border = commit_focused ? 1.0f : 0.0f,
+                   .border_color = kit_c(p->accent), .pad = 8, .gap = 6) {
             cui_row(ui, .width = CUI_FILL, .gap = 6, .align = CUI_ALIGN_CENTER) {
                 kit_checkbox(ui, "check-" "Amend the last commit", TR(git_amend), &M.commit_amend);
                 cui_box(ui, .width = CUI_FILL) {}
@@ -348,7 +348,7 @@ static void commit_card(cui_ctx *ui, int64_t root) {
                 }
             }
             if (M.git_fail && M.git_fail_root == root) {   /* the commit failed (a hook, a conflict): what git said, and the agent to fix it */
-                cui_column(ui, .width = CUI_FILL, .gap = 4, .pad = 6, .radius = 6, .bg = ui_c(yc_alpha(p->error, 0.08f))) {
+                cui_column(ui, .width = CUI_FILL, .gap = 4, .pad = 6, .radius = 6, .bg = kit_c(kit_alpha(p->error, 0.08f))) {
                     char head[400];
                     yc_snprintf(head, sizeof head, "%.390s", M.git_fail);
                     kit_text(ui, head, .small = true, .tone = KIT_TONE_ERROR, .fill = true);
@@ -373,7 +373,7 @@ static void commit_card(cui_ctx *ui, int64_t root) {
 void ui_git_tools(cui_ctx *ui, int64_t root) {
     ui_thread *t = model_thread(M.selected);   /* the turns: the selected thread's, when it is on the folder */
     if (t && t->root != root) t = NULL;
-    if (ui_icon_button(ui, "git-refresh", ICON_REFRESH, UI_BUTTON_SMALL, TR(common_refresh))) {
+    if (ui_icon_button(ui, "git-refresh", ICON_REFRESH, KIT_BUTTON_SMALL, TR(common_refresh))) {
         if (t && M.diff_turn) ui_load_changes(t, M.diff_turn);
         else ui_load_root_changes(root);
     }
@@ -497,24 +497,24 @@ typedef struct { char name[256], branch[96], count[16]; float turn; int box; boo
 
 static void paint_repo(cui_ctx *ui, cui_rect r, void *user) {
     const repo_paint *g = user;
-    const yc_palette *p = ui_pal();
+    const kit_palette *p = kit_pal();
     kit_row_band(ui, r, false, false, g->hovered);
-    float cy = r.y + r.h / 2, x = r.x + 22, ty = ui_text_top(ui, CUI_FONT_BODY, UI_FONT, r.y, r.h);
-    ui_icon_chevron(ui, x, cy, 6, g->turn * 1.57079633f, ui_c(p->text_dim));
+    float cy = r.y + r.h / 2, x = r.x + 22, ty = kit_text_top(ui, CUI_FONT_BODY, KIT_FONT, r.y, r.h);
+    kit_icon_chevron(ui, x, cy, 6, g->turn * 1.57079633f, kit_c(p->text_dim));
     x += 15;
-    if (g->box != KIT_NO_BOX) { ui_icon_checkbox(ui, x, cy, g->box, ui_c(p->accent_fill), ui_c(p->text_dim), ui_c(p->text_on_accent)); x += 14; }
-    ui_icon_folder_line(ui, x + 2, cy, ui_c(p->text_muted));
+    if (g->box != KIT_NO_BOX) { kit_icon_checkbox(ui, x, cy, g->box, kit_c(p->accent_fill), kit_c(p->text_dim), kit_c(p->text_on_accent)); x += 14; }
+    kit_icon_folder_line(ui, x + 2, cy, kit_c(p->text_muted));
     x += 15;
-    cui_draw_text(ui, CUI_FONT_BODY, UI_FONT, (cui_vec2){ x, ty }, ui_c(p->text), g->name, -1);
-    x += cui_measure_text(ui, CUI_FONT_BODY, UI_FONT, g->name, -1).width + 8;
-    if (g->current) cui_draw_text(ui, CUI_FONT_BODY, UI_FONT, (cui_vec2){ x, ty }, ui_c(p->accent), TR(git_current), -1);
+    cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT, (cui_vec2){ x, ty }, kit_c(p->text), g->name, -1);
+    x += cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT, g->name, -1).width + 8;
+    if (g->current) cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT, (cui_vec2){ x, ty }, kit_c(p->accent), TR(git_current), -1);
     else if (g->branch[0]) {
-        ui_icon_branch(ui, x + 4, cy, ui_c(p->text_dim));
-        cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ x + 12, ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, r.y, r.h) }, ui_c(p->text_dim), g->branch, -1);
+        kit_icon_branch(ui, x + 4, cy, kit_c(p->text_dim));
+        cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ x + 12, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT_SMALL, r.y, r.h) }, kit_c(p->text_dim), g->branch, -1);
     }
-    float cw = cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, g->count, -1).width;
-    cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ r.x + r.w - 16 - cw, ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, r.y, r.h) },
-                  ui_c(p->text_dim), g->count, -1);
+    float cw = cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, g->count, -1).width;
+    cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ r.x + r.w - 16 - cw, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT_SMALL, r.y, r.h) },
+                  kit_c(p->text_dim), g->count, -1);
 }
 
 static int repo_row(cui_ctx *ui, const char *id, const repo_paint *in, bool open, float *fold) {
@@ -523,9 +523,9 @@ static int repo_row(cui_ctx *ui, const char *id, const repo_paint *in, bool open
     yc_snprintf(fid, sizeof fid, "%s-fold", id);
     g.turn = kit_fold_progress(ui, fid, open);
     *fold = g.turn;
-    g.hovered = ui_hovering(ui, id);
+    g.hovered = kit_hovering(ui, id);
     cui_rect last = cui_get_rect(ui, cui_make_id(ui, id));
-    cui_canvas_result r = ui_painted(ui, id, CUI_FILL, CUI_PX(UI_TREE_ROW), paint_repo, &g, sizeof g);
+    cui_canvas_result r = kit_painted(ui, id, CUI_FILL, CUI_PX(KIT_TREE_ROW), paint_repo, &g, sizeof g);
     if (!r.clicked) return KIT_HIT_NONE;
     cui_vec2 m = cui_mouse_pos(ui);
     if (g.box != KIT_NO_BOX && m.x >= last.x + 37 - 8 && m.x < last.x + 37 + 8) return KIT_HIT_BOX;
@@ -537,34 +537,34 @@ typedef struct { char name[256], dir[256]; char letter; bool hovered; } other_fi
 
 static void paint_other_file(cui_ctx *ui, cui_rect r, void *user) {
     const other_file_paint *f = user;
-    const yc_palette *p = ui_pal();
+    const kit_palette *p = kit_pal();
     kit_row_band(ui, r, false, false, f->hovered);
     float cy = r.y + r.h / 2, x = r.x + BOX_X + 16;
     ui_icon_file(ui, x + 1.5f, cy, f->name, p->dark);
     x += 20;
-    cui_draw_text(ui, CUI_FONT_BODY, UI_FONT, (cui_vec2){ x, ui_text_top(ui, CUI_FONT_BODY, UI_FONT, r.y, r.h) }, ui_c(p->text), f->name, -1);
-    float end = x + cui_measure_text(ui, CUI_FONT_BODY, UI_FONT, f->name, -1).width + 6;
-    if (f->dir[0]) cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ end, ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, r.y, r.h) }, ui_c(p->text_dim), f->dir, -1);
+    cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT, (cui_vec2){ x, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT, r.y, r.h) }, kit_c(p->text), f->name, -1);
+    float end = x + cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT, f->name, -1).width + 6;
+    if (f->dir[0]) cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ end, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT_SMALL, r.y, r.h) }, kit_c(p->text_dim), f->dir, -1);
     char letter[2] = { f->letter, 0 };
-    float lw = cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, letter, -1).width;
+    float lw = cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, letter, -1).width;
     char st = f->letter == 'U' ? 'A' : f->letter;
-    cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ r.x + r.w - 16 - lw, ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, r.y, r.h) },
-                  ui_c(status_color(p, st)), letter, -1);
+    cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ r.x + r.w - 16 - lw, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT_SMALL, r.y, r.h) },
+                  kit_c(status_color(p, st)), letter, -1);
 }
 
 /* a repository without changes: its folder and its branch, one level in */
 static void paint_clean_repo(cui_ctx *ui, cui_rect r, void *user) {
     const repo_paint *g = user;
-    const yc_palette *p = ui_pal();
+    const kit_palette *p = kit_pal();
     kit_row_band(ui, r, false, false, g->hovered);
-    float cy = r.y + r.h / 2, x = r.x + 37, ty = ui_text_top(ui, CUI_FONT_BODY, UI_FONT, r.y, r.h);
-    ui_icon_folder_line(ui, x, cy, ui_c(p->text_muted));
+    float cy = r.y + r.h / 2, x = r.x + 37, ty = kit_text_top(ui, CUI_FONT_BODY, KIT_FONT, r.y, r.h);
+    kit_icon_folder_line(ui, x, cy, kit_c(p->text_muted));
     x += 12;
-    cui_draw_text(ui, CUI_FONT_BODY, UI_FONT, (cui_vec2){ x, ty }, ui_c(p->text_muted), g->name, -1);
-    x += cui_measure_text(ui, CUI_FONT_BODY, UI_FONT, g->name, -1).width + 10;
+    cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT, (cui_vec2){ x, ty }, kit_c(p->text_muted), g->name, -1);
+    x += cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT, g->name, -1).width + 10;
     if (!g->branch[0]) return;
-    ui_icon_branch(ui, x + 4, cy, ui_c(p->text_dim));
-    cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ x + 12, ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, r.y, r.h) }, ui_c(p->text_dim), g->branch, -1);
+    kit_icon_branch(ui, x + 4, cy, kit_c(p->text_dim));
+    cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ x + 12, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT_SMALL, r.y, r.h) }, kit_c(p->text_dim), g->branch, -1);
 }
 
 static void other_repos(cui_ctx *ui, int64_t root) {
@@ -582,7 +582,7 @@ static void other_repos(cui_ctx *ui, int64_t root) {
         yc_snprintf(id, sizeof id, "repo-%d", i);
         float fold;
         if (repo_row(ui, id, &g, !repo_closed[i + 1], &fold) == KIT_HIT_ROW) repo_closed[i + 1] = !repo_closed[i + 1];
-        if (!kit_fold_begin(ui, fold, !repo_closed[i + 1], (float)r->nfiles * UI_TREE_ROW)) continue;
+        if (!kit_fold_begin(ui, fold, !repo_closed[i + 1], (float)r->nfiles * KIT_TREE_ROW)) continue;
         for (int k = 0; k < r->nfiles; k++) {
             other_file_paint fp;
             memset(&fp, 0, sizeof fp);
@@ -592,8 +592,8 @@ static void other_repos(cui_ctx *ui, int64_t root) {
             fp.letter = r->files[k].letter;
             char fid[32];
             yc_snprintf(fid, sizeof fid, "repo-%d-%d", i, k);
-            fp.hovered = ui_hovering(ui, fid);
-            if (ui_painted(ui, fid, CUI_FILL, CUI_PX(UI_TREE_ROW), paint_other_file, &fp, sizeof fp).clicked && fp.letter != 'D') {
+            fp.hovered = kit_hovering(ui, fid);
+            if (kit_painted(ui, fid, CUI_FILL, CUI_PX(KIT_TREE_ROW), paint_other_file, &fp, sizeof fp).clicked && fp.letter != 'D') {
                 char rel[600];
                 yc_snprintf(rel, sizeof rel, "%s/%s", r->rel, r->files[k].path);
                 ui_tab_open_file(root, rel, false);
@@ -607,7 +607,7 @@ static void other_repos(cui_ctx *ui, int64_t root) {
     float fold;
     if (kit_group(ui, "repos-clean", !repo_closed[MAX_OTHER + 1], &fold, .title = TR(git_clean_repos), .count = count, .box = KIT_NO_BOX) == KIT_HIT_ROW)
         repo_closed[MAX_OTHER + 1] = !repo_closed[MAX_OTHER + 1];
-    if (!kit_fold_begin(ui, fold, !repo_closed[MAX_OTHER + 1], (float)unchanged * UI_TREE_ROW)) return;
+    if (!kit_fold_begin(ui, fold, !repo_closed[MAX_OTHER + 1], (float)unchanged * KIT_TREE_ROW)) return;
     for (int i = 0; i < nothers; i++) {
         if (others[i].changes) continue;
         repo_paint g;
@@ -617,8 +617,8 @@ static void other_repos(cui_ctx *ui, int64_t root) {
         g.box = KIT_NO_BOX;
         char id[24];
         yc_snprintf(id, sizeof id, "clean-%d", i);
-        g.hovered = ui_hovering(ui, id);
-        ui_painted(ui, id, CUI_FILL, CUI_PX(UI_TREE_ROW), paint_clean_repo, &g, sizeof g);
+        g.hovered = kit_hovering(ui, id);
+        kit_painted(ui, id, CUI_FILL, CUI_PX(KIT_TREE_ROW), paint_clean_repo, &g, sizeof g);
     }
     kit_fold_end(ui);
 }
@@ -629,24 +629,24 @@ typedef struct { char name[128], branch[96], right[48]; bool current, hovered, e
 
 static void paint_tree(cui_ctx *ui, cui_rect r, void *user) {
     const tree_paint *w = user;
-    const yc_palette *p = ui_pal();
+    const kit_palette *p = kit_pal();
     kit_row_band(ui, r, false, false, w->hovered);
-    float cy = r.y + r.h / 2, x = r.x + 30 + KIT_CHILD_INDENT, ty = ui_text_top(ui, CUI_FONT_BODY, UI_FONT, r.y, r.h);   /* a level in from "Worktrees" */
-    ui_icon_worktree(ui, x, cy, ui_c(w->current ? p->accent : p->text_muted));
+    float cy = r.y + r.h / 2, x = r.x + 30 + KIT_CHILD_INDENT, ty = kit_text_top(ui, CUI_FONT_BODY, KIT_FONT, r.y, r.h);   /* a level in from "Worktrees" */
+    kit_icon_worktree(ui, x, cy, kit_c(w->current ? p->accent : p->text_muted));
     x += 14;
-    cui_draw_text(ui, CUI_FONT_BODY, UI_FONT, (cui_vec2){ x, ty }, ui_c(p->text), w->name, -1);
-    x += cui_measure_text(ui, CUI_FONT_BODY, UI_FONT, w->name, -1).width + 8;
-    if (w->current) cui_draw_text(ui, CUI_FONT_BODY, UI_FONT, (cui_vec2){ x, ty }, ui_c(p->accent), TR(git_current), -1);
+    cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT, (cui_vec2){ x, ty }, kit_c(p->text), w->name, -1);
+    x += cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT, w->name, -1).width + 8;
+    if (w->current) cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT, (cui_vec2){ x, ty }, kit_c(p->accent), TR(git_current), -1);
     else if (w->branch[0]) {
-        ui_icon_branch(ui, x + 4, cy, ui_c(p->text_dim));
-        cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ x + 12, ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, r.y, r.h) }, ui_c(p->text_dim), w->branch, -1);
-        x += 12 + cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, w->branch, -1).width + 8;
+        kit_icon_branch(ui, x + 4, cy, kit_c(p->text_dim));
+        cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ x + 12, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT_SMALL, r.y, r.h) }, kit_c(p->text_dim), w->branch, -1);
+        x += 12 + cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, w->branch, -1).width + 8;
     }
     if (w->external)   /* not made by ycode: no delete */
-        cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ x, ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, r.y, r.h) }, ui_c(p->text_dim), TR(git_worktree_external), -1);
-    float rw = cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, w->right, -1).width;
-    cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ r.x + r.w - 16 - rw, ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, r.y, r.h) },
-                  ui_c(p->text_dim), w->right, -1);
+        cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ x, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT_SMALL, r.y, r.h) }, kit_c(p->text_dim), TR(git_worktree_external), -1);
+    float rw = cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, w->right, -1).width;
+    cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ r.x + r.w - 16 - rw, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT_SMALL, r.y, r.h) },
+                  kit_c(p->text_dim), w->right, -1);
 }
 
 /* a worktree row's menu: a thread in it, the folder shown or its path copied, and for one ycode made, delete (its
@@ -716,7 +716,7 @@ static void worktrees(cui_ctx *ui) {
     yc_snprintf(count, sizeof count, "%d", ntrees);
     float fold;
     if (kit_group(ui, "worktrees", !trees_closed, &fold, .title = TR(git_worktrees), .count = count, .box = KIT_NO_BOX) == KIT_HIT_ROW) trees_closed = !trees_closed;
-    if (!kit_fold_begin(ui, fold, !trees_closed, (float)(ntrees + (trees_more > 0)) * UI_TREE_ROW)) return;
+    if (!kit_fold_begin(ui, fold, !trees_closed, (float)(ntrees + (trees_more > 0)) * KIT_TREE_ROW)) return;
     for (int i = 0; i < ntrees; i++) {
         const worktree *w = &trees[i];
         tree_paint tp;
@@ -732,13 +732,13 @@ static void worktrees(cui_ctx *ui) {
         yc_snprintf(id, sizeof id, "tree-%d", i);
         cui_vec2 m = cui_mouse_pos(ui);   /* hovered: its canvas, or last frame's place (the "Open" button over it takes the hover) */
         bool on_btn = tree_hot.row == i && m.x >= tree_hot.r.x && m.x < tree_hot.r.x + tree_hot.r.w && m.y >= tree_hot.r.y && m.y < tree_hot.r.y + tree_hot.r.h;
-        tp.hovered = ui_hovering(ui, id) || on_btn || tree_test_open == i || tree_test_hover == i;
+        tp.hovered = kit_hovering(ui, id) || on_btn || tree_test_open == i || tree_test_hover == i;
         if (tp.hovered) tp.right[0] = 0;   /* (the button there) */
         ui_thread *owner = tree_owner(w);
         if (tree_test_back == i && owner) { ui_cmd(CMD_WORKTREE, 0, owner->id, NULL, NULL, tree_test_back_what, 0); tree_test_back = -1; }
         cui_push_id_int(ui, i);
-        cui_box(ui, .dir = CUI_STACK, .width = CUI_FILL, .height = CUI_PX(UI_TREE_ROW)) {
-            cui_canvas_result r = ui_painted(ui, id, CUI_FILL, CUI_PX(UI_TREE_ROW), paint_tree, &tp, sizeof tp);
+        cui_box(ui, .dir = CUI_STACK, .width = CUI_FILL, .height = CUI_PX(KIT_TREE_ROW)) {
+            cui_canvas_result r = kit_painted(ui, id, CUI_FILL, CUI_PX(KIT_TREE_ROW), paint_tree, &tp, sizeof tp);
             if (tp.hovered) { tree_hot_next.row = i; tree_hot_next.r = r.rect; }
             if (tp.hovered && !on_btn) kit_tooltip(ui, w->path, UI_K_NONE);
             tree_menu(ui, w);
@@ -756,7 +756,7 @@ static void worktrees(cui_ctx *ui) {
     if (trees_more > 0) {   /* past MAX_TREES: said, not drawn */
         char more[64];
         TRF(more, sizeof more, git_worktrees_more, TN("n", trees_more));
-        cui_row(ui, .width = CUI_FILL, .height = CUI_PX(UI_TREE_ROW), .align = CUI_ALIGN_CENTER, .pad_left = 44 + KIT_CHILD_INDENT) {
+        cui_row(ui, .width = CUI_FILL, .height = CUI_PX(KIT_TREE_ROW), .align = CUI_ALIGN_CENTER, .pad_left = 44 + KIT_CHILD_INDENT) {
             kit_text(ui, more, .small = true, .tone = KIT_TONE_DIM, .nowrap = true);
         }
     }
@@ -783,7 +783,7 @@ void ui_git_view(cui_ctx *ui) {
     const char *base = folder ? strrchr(folder, '/') : NULL;
     yc_snprintf(cp.folder, sizeof cp.folder, "%s", base ? base + 1 : folder ? folder : "");
     yc_snprintf(cp.branch, sizeof cp.branch, "%s", branch ? branch : "");
-    ui_painted(ui, "git-context", CUI_FILL, CUI_PX(UI_TREE_ROW + 4), paint_context, &cp, sizeof cp);
+    kit_painted(ui, "git-context", CUI_FILL, CUI_PX(KIT_TREE_ROW + 4), paint_context, &cp, sizeof cp);
     if (M.diff_error) {
         cui_box(ui, .pad = 12, .width = CUI_FILL) {
             kit_text(ui, M.diff_error, .small = true, .tone = KIT_TONE_WARNING, .fill = true);
@@ -799,7 +799,7 @@ void ui_git_view(cui_ctx *ui) {
         static double loading_since;
         if (M.diff_loading && !M.ndiff) {   /* the first answer not here yet: placeholder rows, from 150 ms on */
             if (!loading_since) loading_since = cui_time(ui);
-            kit_skeleton(ui, "git-loading", 4, UI_TREE_ROW, 37, KIT_AT_ONCE(loading_since));   /* the list is empty: at once */
+            kit_skeleton(ui, "git-loading", 4, KIT_TREE_ROW, 37, KIT_AT_ONCE(loading_since));   /* the list is empty: at once */
         } else loading_since = 0;
         if (!M.ndiff && !M.diff_loading)
             cui_box(ui, .width = CUI_FILL, .pad_x = 16, .pad_top = 12) {
@@ -817,14 +817,14 @@ void ui_git_view(cui_ctx *ui) {
             yc_snprintf(g.count, sizeof g.count, "%d", total);
             g.current = true;
             g.box = !total ? KIT_NO_BOX : ticked == total ? 1 : ticked ? 0 : -1;
-            const yc_palette *p = ui_pal();
+            const kit_palette *p = kit_pal();
             cui_column(ui, .width = CUI_FILL, .pad_x = 0) {
-                cui_column(ui, .width = CUI_FILL, .bg = ui_c(yc_alpha(p->selected_inactive, p->selected_inactive.a * 0.6f)), .radius = UI_RADIUS_POPUP) {
+                cui_column(ui, .width = CUI_FILL, .bg = kit_c(kit_alpha(p->selected_inactive, p->selected_inactive.a * 0.6f)), .radius = KIT_RADIUS_POPUP) {
                     float fold;
                     int hit = repo_row(ui, "repo-current", &g, !repo_closed[0], &fold);
                     if (hit == KIT_HIT_BOX) for (int i = 0; i < M.ndiff; i++) set_skip(M.diff_files[i].path, ticked == total || is_other_repo(M.diff_files[i].path));
                     else if (hit == KIT_HIT_ROW) repo_closed[0] = !repo_closed[0];
-                    if (kit_fold_begin(ui, fold, !repo_closed[0], (float)(M.ndiff + 2) * UI_TREE_ROW)) {
+                    if (kit_fold_begin(ui, fold, !repo_closed[0], (float)(M.ndiff + 2) * KIT_TREE_ROW)) {
                         group_rows(ui, root, 0, TR(common_changes), diff_shown, true);
                         group_rows(ui, root, 1, TR(git_untracked), diff_shown, true);
                         kit_fold_end(ui);
@@ -964,13 +964,13 @@ static void review_bar(cui_ctx *ui, ui_thread *t) {
     review_shown = review_revert_shown = false;
     review_wt_buttons = 0;
     if (!t->review.turn || M.diff_turn != t->review.turn || M.diff_thread != t->id) return;
-    const yc_palette *p = ui_pal();
+    const kit_palette *p = kit_pal();
     bool busy = ui_thread_busy(t), revert = !busy && ui_revert_kind(t, t->review.turn - 1);
     review_shown = true;
     review_revert_shown = revert;
     int click = review_test_click;
     review_test_click = -1;
-    cui_row(ui, .width = CUI_FILL, .pad_x = 14, .pad_y = 8, .gap = 8, .align = CUI_ALIGN_CENTER, .bg = ui_c(yc_alpha(p->git[YC_GIT_ADDED], 0.08f))) {
+    cui_row(ui, .width = CUI_FILL, .pad_x = 14, .pad_y = 8, .gap = 8, .align = CUI_ALIGN_CENTER, .bg = kit_c(kit_alpha(p->git[KIT_GIT_ADDED], 0.08f))) {
         char s[96];
         TRF(s, sizeof s, git_review_summary, TN("turn", t->review.turn), TN("files", t->review.files));
         kit_text(ui, s, .small = true, .nowrap = true);
@@ -1070,7 +1070,7 @@ void ui_diff_tab(cui_ctx *ui) {
     cui_row(ui, .width = CUI_FILL, .height = CUI_PX(32), .align = CUI_ALIGN_CENTER, .pad_left = 14, .pad_right = 8, .gap = 4) {
         cui_box(ui, .id = "diff-path", .width = CUI_FILL, .clip = true) { kit_text(ui, f->path, .small = true, .tone = KIT_TONE_MUTED, .nowrap = true); }
         cui_rect pr = cui_get_rect(ui, cui_make_id(ui, "diff-path"));   /* cut off in a narrow tab: the whole path on hover */
-        if (pr.w > 0 && cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, f->path, -1).width > pr.w) kit_tooltip_rect(ui, f->path, UI_K_NONE, pr);
+        if (pr.w > 0 && cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, f->path, -1).width > pr.w) kit_tooltip_rect(ui, f->path, UI_K_NONE, pr);
         if (mixed) {   /* partly staged: which part the diff shows */
             char l0[64], l1[64];
             TRF(l0, sizeof l0, git_not_staged_n, TN("n", SC.unstaged));
@@ -1093,14 +1093,14 @@ void ui_diff_tab(cui_ctx *ui) {
             cui_gap(ui, 6);
         }
         if (f->status != 'D' && kit_icon_button(ui, CUI_ICON_FILE, TR(git_open_file))) ui_tab_open_file(root, f->path, false);
-        if (kit_tool(ui, "diff-prev", KIT_TOOL_UP, false, last.changes > 0, 0, TR(git_prev_change), UI_BUTTON_SMALL, UI_BUTTON_SMALL))
+        if (kit_tool(ui, "diff-prev", KIT_TOOL_UP, false, last.changes > 0, 0, TR(git_prev_change), KIT_BUTTON_SMALL, KIT_BUTTON_SMALL))
             current = last.current > 0 ? last.current - 1 : last.changes - 1;
-        if (kit_tool(ui, "diff-next", KIT_TOOL_DOWN, false, last.changes > 0, 0, TR(git_next_change), UI_BUTTON_SMALL, UI_BUTTON_SMALL))
+        if (kit_tool(ui, "diff-next", KIT_TOOL_DOWN, false, last.changes > 0, 0, TR(git_next_change), KIT_BUTTON_SMALL, KIT_BUTTON_SMALL))
             current = last.current + 1 < last.changes ? last.current + 1 : 0;
         ui_notes_button(ui, note_thread, root, f, x, last.current, !mixed && last.current >= 0 && x->new_text && strcmp(x->new_text, "(binary file)"));
         if (kit_icon_button(ui, CUI_ICON_CHEVRON_LEFT, TR(git_prev_file)) && M.ndiff) { M.diff_selected = (M.diff_selected + M.ndiff - 1) % M.ndiff; }
         if (kit_icon_button(ui, CUI_ICON_CHEVRON_RIGHT, TR(git_next_file)) && M.ndiff) { M.diff_selected = (M.diff_selected + 1) % M.ndiff; }
-        if (ui_icon_toggle(ui, "diff-split", ICON_SPLIT, UI_BUTTON_SMALL, inline_mode ? TR(git_side_by_side) : TR(git_inline)
+        if (ui_icon_toggle(ui, "diff-split", ICON_SPLIT, KIT_BUTTON_SMALL, inline_mode ? TR(git_side_by_side) : TR(git_inline)
 , !inline_mode)) ui_pref_set(PREF_DIFF_INLINE, !inline_mode);
     }
     if (M.diff_selected < 0 || M.diff_selected >= M.ndiff) return;

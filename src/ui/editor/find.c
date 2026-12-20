@@ -187,7 +187,7 @@ void replace_all(void) {
 typedef struct { bool lit; } find_line_paint;
 static void paint_find_line(cui_ctx *ui, cui_rect r, void *user) {
     (void)user;
-    cui_draw_rect(ui, r, CUI_CORNERS(0), ui_over(ui_pal()->popup_bg, ui_pal()->popup_border));
+    cui_draw_rect(ui, r, CUI_CORNERS(0), kit_over(kit_pal()->popup_bg, kit_pal()->popup_border));
 }
 
 static int find_field(cui_ctx *ui, const char *id, char *buf, size_t cap, const char *placeholder, bool autofocus) {
@@ -195,14 +195,14 @@ static int find_field(cui_ctx *ui, const char *id, char *buf, size_t cap, const 
 }
 
 void find_bar(cui_ctx *ui, cui_id editor_id) {
-    const yc_palette *p = ui_pal();
+    const kit_palette *p = kit_pal();
     float w = D.area.w - 48 < SEARCH_W ? D.area.w - 48 : SEARCH_W;
     find_update_frame();   /* (a large text's: on the analysis thread, U12) */
     bool can_step = FD.n > 0, can_replace = !D.read_only;
-    cui_row(ui, .width = CUI_FILL, .justify = CUI_JUSTIFY_END, .pad_top = 8, .pad_right = UI_SCROLLBAR_HIT + 8) {
-        cui_column(ui, .width = CUI_PX(w), .bg = ui_c(p->popup_bg), .border = 1, .border_color = ui_over(p->popup_bg, p->popup_border),
-                   .radius = UI_RADIUS_BAR, .elevation = CUI_ELEVATION_FLOATING) {
-            cui_row(ui, .width = CUI_FILL, .height = CUI_PX(UI_BAR_HEIGHT), .align = CUI_ALIGN_CENTER, .pad_x = 6, .gap = 2) {
+    cui_row(ui, .width = CUI_FILL, .justify = CUI_JUSTIFY_END, .pad_top = 8, .pad_right = KIT_SCROLLBAR_HIT + 8) {
+        cui_column(ui, .width = CUI_PX(w), .bg = kit_c(p->popup_bg), .border = 1, .border_color = kit_over(p->popup_bg, p->popup_border),
+                   .radius = KIT_RADIUS_BAR, .elevation = CUI_ELEVATION_FLOATING) {
+            cui_row(ui, .width = CUI_FILL, .height = CUI_PX(KIT_BAR_HEIGHT), .align = CUI_ALIGN_CENTER, .pad_x = 6, .gap = 2) {
                 float turn = cui_animate(ui, cui_make_id(ui, "find-turn"), FD.replace ? 1.0f : 0.0f);
                 if (kit_tool(ui, "find-expand", KIT_TOOL_CHEVRON, false, can_replace, turn, FD.replace ? TR(search_hide_replace) : TR(search_replace), FIND_B, FIND_B)) {
                     FD.replace = !FD.replace;
@@ -230,7 +230,7 @@ void find_bar(cui_ctx *ui, cui_id editor_id) {
                     D.reveal = true;   /* the caret's line stays in view */
                 }
                 cui_gap(ui, 3);
-                cui_canvas(ui, "find-line", CUI_PX(1), CUI_PX(UI_BAR_HEIGHT - 20), paint_find_line, NULL, 0);
+                cui_canvas(ui, "find-line", CUI_PX(1), CUI_PX(KIT_BAR_HEIGHT - 20), paint_find_line, NULL, 0);
                 cui_gap(ui, 4);
                 if (kit_tool(ui, "find-prev", KIT_TOOL_UP, false, can_step, 0, TRS(editor_previous, TS("keys", "\xe2\x87\xa7\xe2\x86\xa9")), FIND_B, FIND_B)) find_step(-1);
                 if (kit_tool(ui, "find-next", KIT_TOOL_DOWN, false, can_step, 0, TRS(editor_next, TS("keys", "\xe2\x86\xa9")), FIND_B, FIND_B)) find_step(1);
@@ -243,7 +243,7 @@ void find_bar(cui_ctx *ui, cui_id editor_id) {
                 cui_row(ui, .width = CUI_FILL, .pad_left = 6 + FIND_B + 6, .pad_right = 6) {
                     cui_canvas(ui, "find-rule", CUI_FILL, CUI_PX(1), paint_find_line, NULL, 0);
                 }
-                cui_row(ui, .width = CUI_FILL, .height = CUI_PX(UI_BAR_HEIGHT - 1), .align = CUI_ALIGN_CENTER, .pad_left = 6 + FIND_B + 6, .pad_right = 6, .gap = 2) {
+                cui_row(ui, .width = CUI_FILL, .height = CUI_PX(KIT_BAR_HEIGHT - 1), .align = CUI_ALIGN_CENTER, .pad_left = 6 + FIND_B + 6, .pad_right = 6, .gap = 2) {
                     int r = find_field(ui, "find-repl", FD.repl, sizeof FD.repl, TR(search_replace), FD.focus_repl);
                     FD.focus_repl = false;
                     if (r & CUI_SUBMITTED) replace_one();

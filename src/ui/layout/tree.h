@@ -7,8 +7,8 @@
 #define YC_UI_TREE_H
 
 #include <cui/cui.h>
-#include <cuikit/split.h>
-#include <cuikit/stack.h>
+#include <ykit/split.h>
+#include <ykit/stack.h>
 
 typedef enum {
     LN_SEQ = 0,    /* its children one after the other, no box of its own */
@@ -25,8 +25,8 @@ typedef struct ui_lnode {
     const char *id;                                        /* what it is (self tests; a box's default id) */
     ui_lnode_kind kind;
     void (*box)(cui_ctx *ui, cui_box *b);                  /* LN_BOX */
-    void (*split)(cui_ctx *ui, ui_split_opts *o);          /* LN_SPLIT */
-    void (*section)(cui_ctx *ui, ui_section *s);           /* LN_SECTION */
+    void (*split)(cui_ctx *ui, kit_split_opts *o);          /* LN_SPLIT */
+    void (*section)(cui_ctx *ui, kit_stack_section *s);           /* LN_SECTION */
     void (*leaf)(cui_ctx *ui);                             /* LN_LEAF */
     float gap;                                             /* LN_GAP */
     const struct ui_lnode *kids[UI_LNODE_KIDS];            /* in order, NULL ends them */

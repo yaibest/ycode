@@ -136,7 +136,7 @@ static void interface_fonts(cui_ctx *ui) {
             if (F.nloaded < FONTS_MAX_LOADED) F.loaded[F.nloaded++] = (loaded_face){ d, size, face };
             int upm, xh, ch;
             if (yc_font_face_heights(d, size, face, &upm, &xh, &ch)) F.optical[mono] = (float)(xh + ch) / (float)upm / 4.0f;
-            kit_set_font_optical(F.optical[0], F.optical[1]);   /* (the kit places rows' text by them: ui_text_top) */
+            kit_set_font_optical(F.optical[0], F.optical[1]);   /* (the kit places rows' text by them: kit_text_top) */
             if (mono) {
                 cui_font_set_role(ui, CUI_FONT_MONO, f);
                 F.default_mono = f;

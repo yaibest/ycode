@@ -821,8 +821,8 @@ static cui_rect problem_span(cui_ctx *ui, const yc_problem *pr) {
     size_t b = pr->len ? ls + pr->col + pr->len : le;
     if (b > le) b = le;
     if (b < a) b = a;
-    float x0 = D.area.x + D.gutter + UI_TEXT_PAD - D.sx + x_in_line(ui, ln, a);
-    float x1 = D.area.x + D.gutter + UI_TEXT_PAD - D.sx + x_in_line(ui, ln, b);
+    float x0 = D.area.x + D.gutter + KIT_TEXT_PAD - D.sx + x_in_line(ui, ln, a);
+    float x1 = D.area.x + D.gutter + KIT_TEXT_PAD - D.sx + x_in_line(ui, ln, b);
     if (x1 < x0 + 4) x1 = x0 + 4;
     float y0 = D.area.y + (float)((double)row_of(ln) * UI_CODE_LINE - D.sy);
     return (cui_rect){ x0, y0, x1 - x0, UI_CODE_LINE };
@@ -841,11 +841,11 @@ bool ui_editor_test_card_open(cui_ctx *ui) { (void)ui; return card_open; }   /* 
 /* the card: its level and tool in a head, the words selectable, a copy button with the words and the tool's name */
 static void problem_card(cui_ctx *ui) {
     const yc_problem *pr = &hover_pr;
-    const yc_palette *p = ui_pal();
+    const kit_palette *p = kit_pal();
     const char *level = pr->level == YC_PROB_ERROR ? TR(editor_problem_level_error)
                       : pr->level == YC_PROB_WARNING ? TR(editor_problem_level_warning) : TR(editor_problem_level_hint);
     int tone = pr->level == YC_PROB_ERROR ? KIT_TONE_ERROR : pr->level == YC_PROB_WARNING ? KIT_TONE_WARNING : KIT_TONE_MUTED;
-    cui_color border = pr->level == YC_PROB_ERROR ? ui_c(p->error) : pr->level == YC_PROB_WARNING ? ui_c(p->warning) : (cui_color){ 0, 0, 0, 0 };
+    cui_color border = pr->level == YC_PROB_ERROR ? kit_c(p->error) : pr->level == YC_PROB_WARNING ? kit_c(p->warning) : (cui_color){ 0, 0, 0, 0 };
     const char *msg = ed_problem_text(pr);
     char copy[384];   /* the words with the tool's name, cut at the end when long (the card shows them whole) */
     if (pr->source[0]) yc_snprintf(copy, sizeof copy, "%s: %s", pr->source, msg);
@@ -1031,11 +1031,11 @@ typedef struct {
     ed_doc *doc;                   /* the pane's document, given its folded chips' rectangles (the paint runs after ed moved on) */
 } editor_paint;
 
-static cui_color token_color(const yc_palette *p, int kind) { return ui_c(p->tok[kind >= 0 && kind < YC_TOKEN_COLORS ? kind : 0]); }
+static cui_color token_color(const kit_palette *p, int kind) { return kit_c(p->tok[kind >= 0 && kind < KIT_TOKEN_COLORS ? kind : 0]); }
 
 /* expands tabs to the next stop of 4 columns and keeps the color runs over the expanded text */
 static void build_line(drawn_line *dl, const char *bytes, size_t n, const yc_token *toks, size_t ntok, const uint32_t *offsets,
-                       const yc_palette *p) {
+                       const kit_palette *p) {
     int map[MAX_DRAWN + 1];
     int out = 0, col = 0;
     size_t lim = n < MAX_DRAWN ? n : MAX_DRAWN;
@@ -1072,14 +1072,14 @@ static void build_line(drawn_line *dl, const char *bytes, size_t n, const yc_tok
 /* sideways: the text's width in view (right of the gutter, short of the vertical scrollbar), and the
  * horizontal scrollbar along the bottom (the same overlay bar on its side; its track stops short of
  * the vertical one's column) */
-#define RIGHT_ROOM (UI_SCROLLBAR_INSET + UI_SCROLLBAR_THUMB + UI_TEXT_PAD)
+#define RIGHT_ROOM (KIT_SCROLLBAR_INSET + KIT_SCROLLBAR_THUMB + KIT_TEXT_PAD)
 static float text_view_w(cui_rect area, float gutter) {
-    float w = area.w - gutter - UI_TEXT_PAD - RIGHT_ROOM;
+    float w = area.w - gutter - KIT_TEXT_PAD - RIGHT_ROOM;
     return w > 1 ? w : 1;
 }
 static void hbar_geom(cui_rect area, float gutter, float text_w, float max_sx, double sx, float *track, float *th, float *thx) {
     float x0 = area.x + gutter;
-    *track = fmaxf(1, area.w - gutter - 2 * UI_SCROLLBAR_INSET - UI_SCROLLBAR_THUMB);
+    *track = fmaxf(1, area.w - gutter - 2 * KIT_SCROLLBAR_INSET - KIT_SCROLLBAR_THUMB);
     *th = fmaxf(24, *track * text_w / (text_w + max_sx));
     if (*th > *track) *th = *track;
     *thx = x0 + (*track - *th) * (float)(max_sx > 0 ? sx / max_sx : 0);
@@ -1087,10 +1087,10 @@ static void hbar_geom(cui_rect area, float gutter, float text_w, float max_sx, d
 
 static void paint_editor(cui_ctx *ui, cui_rect r, void *user) {
     const editor_paint *e = user;
-    const yc_palette *p = ui_pal();
+    const kit_palette *p = kit_pal();
     cui_text_metrics m = cui_measure_text(ui, CUI_FONT_MONO, e->size, "M", 1);
     (void)m;
-    float tx = r.x + e->gutter + UI_TEXT_PAD - e->sx;
+    float tx = r.x + e->gutter + KIT_TEXT_PAD - e->sx;
     cui_rect text_clip = { r.x + e->gutter, r.y, r.w - e->gutter, r.h };   /* text scrolled sideways goes under the gutter */
     cui_push_clip(ui, r);
     e->doc->nchip_hit = 0;   /* (painted at the frame's end: ed may be another pane's by then) */
@@ -1111,55 +1111,55 @@ static void paint_editor(cui_ctx *ui, cui_rect r, void *user) {
         }
         bool caret_line = line == e->caret_line;
         /* Winc's current line: inset 6 at both ends, the row's radius; not under a selection */
-        if (caret_line && !e->has_selection) cui_draw_rect(ui, (cui_rect){ r.x + 6, y, r.w - 12, e->lh }, CUI_CORNERS(UI_RADIUS_ROW), ui_c(p->current_line));
+        if (caret_line && !e->has_selection) cui_draw_rect(ui, (cui_rect){ r.x + 6, y, r.w - 12, e->lh }, CUI_CORNERS(KIT_RADIUS_ROW), kit_c(p->current_line));
         if (line >= e->pulse_first && line <= e->pulse_last && e->pulse > 0)
-            cui_draw_rect(ui, (cui_rect){ r.x, y, r.w, e->lh }, CUI_CORNERS(0), ui_c(yc_alpha(p->diff_added.line, e->pulse)));
+            cui_draw_rect(ui, (cui_rect){ r.x, y, r.w, e->lh }, CUI_CORNERS(0), kit_c(kit_alpha(p->diff_added.line, e->pulse)));
         cui_push_clip(ui, text_clip);
         for (int k = 0; k < dl->nb; k++)   /* Winc's match_brace, radius 3 */
-            cui_draw_rect(ui, (cui_rect){ tx + dl->bx[k], y, dl->bw[k], e->lh }, CUI_CORNERS(3), ui_c(p->match_brace));
+            cui_draw_rect(ui, (cui_rect){ tx + dl->bx[k], y, dl->bw[k], e->lh }, CUI_CORNERS(3), kit_c(p->match_brace));
         for (int k = 0; k < dl->nm; k++)
-            cui_draw_rect(ui, (cui_rect){ tx + dl->mx0[k], y, dl->mx1[k] - dl->mx0[k], e->lh }, CUI_CORNERS(UI_RADIUS_SELECTION),
-                          ui_c(dl->mcur[k] ? p->search_current : p->search_match));
+            cui_draw_rect(ui, (cui_rect){ tx + dl->mx0[k], y, dl->mx1[k] - dl->mx0[k], e->lh }, CUI_CORNERS(KIT_RADIUS_SELECTION),
+                          kit_c(dl->mcur[k] ? p->search_current : p->search_match));
         for (int k = 0; k < dl->nxs; k++)
-            cui_draw_rect(ui, (cui_rect){ tx + dl->xs0[k], y, fmaxf(dl->xs1[k] - dl->xs0[k], 4), e->lh }, CUI_CORNERS(UI_RADIUS_SELECTION),
-                          ui_c(e->focused ? p->selection : p->selection_inactive));
+            cui_draw_rect(ui, (cui_rect){ tx + dl->xs0[k], y, fmaxf(dl->xs1[k] - dl->xs0[k], 4), e->lh }, CUI_CORNERS(KIT_RADIUS_SELECTION),
+                          kit_c(e->focused ? p->selection : p->selection_inactive));
         if (dl->sel_x1 >= 0) {   /* a block a line, joined to the next (Winc's draw_selection): only corners no neighbour covers are round */
             const drawn_line *up = i > 0 ? &e->lines[i - 1] : NULL, *down = i + 1 < e->count ? &e->lines[i + 1] : NULL;
-            float x0 = dl->sel_x0, x1 = dl->sel_x1 - dl->sel_x0 < 4 ? dl->sel_x0 + 4 : dl->sel_x1, R = UI_RADIUS_SELECTION;
+            float x0 = dl->sel_x0, x1 = dl->sel_x1 - dl->sel_x0 < 4 ? dl->sel_x0 + 4 : dl->sel_x1, R = KIT_RADIUS_SELECTION;
 #define SEL_COVERS(l, x) ((l) && (l)->sel_x1 >= 0 && (l)->sel_x0 <= (x) + 0.5f && fmaxf((l)->sel_x1, (l)->sel_x0 + 4) >= (x) - 0.5f)
             cui_corners c = { SEL_COVERS(up, x0 + 1) ? 0 : R, SEL_COVERS(up, x1 - 1) ? 0 : R, SEL_COVERS(down, x1 - 1) ? 0 : R, SEL_COVERS(down, x0 + 1) ? 0 : R };
 #undef SEL_COVERS
-            cui_draw_rect(ui, (cui_rect){ tx + x0, y, x1 - x0, e->lh }, c, ui_c(e->focused ? p->selection : p->selection_inactive));
+            cui_draw_rect(ui, (cui_rect){ tx + x0, y, x1 - x0, e->lh }, c, kit_c(e->focused ? p->selection : p->selection_inactive));
             /* the spaces inside it as dots, so what is selected shows even where there is no text */
             float cy = roundf(y + e->lh / 2) - 1;
             for (int k = 0; k < dl->len && ui_pref(PREF_SELECTION_SPACES); k++) {
                 if (dl->text[k] != ' ') continue;
                 float sx = cui_measure_text(ui, CUI_FONT_MONO, e->size, dl->text, k).width;
                 if (sx + 0.5f < x0 || sx + e->cw / 2 > x1) continue;
-                cui_draw_rect(ui, (cui_rect){ tx + roundf(sx + e->cw / 2) - 1, cy, 2, 2 }, CUI_CORNERS(1), ui_c(yc_alpha(p->text_dim, p->text_dim.a * 0.8f)));
+                cui_draw_rect(ui, (cui_rect){ tx + roundf(sx + e->cw / 2) - 1, cy, 2, 2 }, CUI_CORNERS(1), kit_c(kit_alpha(p->text_dim, p->text_dim.a * 0.8f)));
             }
         }
         cui_pop_clip(ui);
         char num[16];
         yc_snprintf(num, sizeof num, "%d", line + 1);
         float nw = cui_measure_text(ui, CUI_FONT_MONO, e->size, num, -1).width;
-        cui_draw_text(ui, CUI_FONT_MONO, e->size, (cui_vec2){ r.x + e->gutter - UI_GUTTER_PADDING - nw, ui_line_top(ui, CUI_FONT_MONO, e->size, y, e->lh) },
-                      ui_c(caret_line ? p->gutter_text_current : p->gutter_text), num, -1);
+        cui_draw_text(ui, CUI_FONT_MONO, e->size, (cui_vec2){ r.x + e->gutter - KIT_GUTTER_PADDING - nw, ui_line_top(ui, CUI_FONT_MONO, e->size, y, e->lh) },
+                      kit_c(caret_line ? p->gutter_text_current : p->gutter_text), num, -1);
         if (dl->pdot >= 0) {   /* lint: a dot by the numbers, the line's worst problem's color */
-            cui_color dc = ui_c(dl->pdot == YC_PROB_ERROR ? p->error : p->warning);
+            cui_color dc = kit_c(dl->pdot == YC_PROB_ERROR ? p->error : p->warning);
             cui_draw_circle(ui, (cui_vec2){ r.x + 9, y + e->lh / 2 }, 3, dc);
         }
         if (dl->bookmark) {   /* a ribbon at the gutter's left */
             float bx = r.x + 6, by = y + 3, bh = e->lh - 6;
-            cui_draw_rect(ui, (cui_rect){ bx, by, 7, bh }, CUI_CORNERS(1.5f), ui_c(p->accent));
+            cui_draw_rect(ui, (cui_rect){ bx, by, 7, bh }, CUI_CORNERS(1.5f), kit_c(p->accent));
         }
         if (dl->mark) {   /* by the numbers, left of the fold arrows' column (it touched the arrows when it was by the text) */
-            const yc_diff_shade *s = dl->mark == 1 ? &p->diff_modified : &p->diff_added;
-            cui_draw_rect(ui, (cui_rect){ r.x + e->gutter - UI_GUTTER_PADDING + 1, y, 3, e->lh }, CUI_CORNERS(1), ui_c(s->mark));
+            const kit_diff_shade *s = dl->mark == 1 ? &p->diff_modified : &p->diff_added;
+            cui_draw_rect(ui, (cui_rect){ r.x + e->gutter - KIT_GUTTER_PADDING + 1, y, 3, e->lh }, CUI_CORNERS(1), kit_c(s->mark));
         }
         if (dl->folded || (dl->foldable && e->gutter_hover)) {   /* Winc's fold arrow: down open, right folded, in the gutter's padding by the text */
-            float cx = r.x + e->gutter - UI_GUTTER_PADDING + UI_GUTTER_PADDING / 2 + 1;
-            ui_icon_chevron(ui, cx, y + e->lh / 2, 6, dl->folded ? 0 : 1.5707963f, ui_c(p->text_dim));
+            float cx = r.x + e->gutter - KIT_GUTTER_PADDING + KIT_GUTTER_PADDING / 2 + 1;
+            kit_icon_chevron(ui, cx, y + e->lh / 2, 6, dl->folded ? 0 : 1.5707963f, kit_c(p->text_dim));
         }
         cui_push_clip(ui, text_clip);
         float x = tx;
@@ -1172,21 +1172,21 @@ static void paint_editor(cui_ctx *ui, cui_rect r, void *user) {
             float cx = (float)round(x + e->cw);
             cui_rect chip = { cx, y + 3, 22, e->lh - 6 };
             cui_vec2 mp = cui_mouse_pos(ui);
-            cui_draw_rect(ui, chip, CUI_CORNERS(4), ui_c(p->selected_inactive));
-            if (mp.x >= chip.x && mp.x < chip.x + chip.w && mp.y >= chip.y && mp.y < chip.y + chip.h) cui_draw_rect(ui, chip, CUI_CORNERS(4), ui_c(p->hover));
+            cui_draw_rect(ui, chip, CUI_CORNERS(4), kit_c(p->selected_inactive));
+            if (mp.x >= chip.x && mp.x < chip.x + chip.w && mp.y >= chip.y && mp.y < chip.y + chip.h) cui_draw_rect(ui, chip, CUI_CORNERS(4), kit_c(p->hover));
             float dy = (float)round(chip.y + chip.h / 2 - 1);
-            for (int k = 0; k < 3; k++) cui_draw_rect(ui, (cui_rect){ chip.x + 6 + (float)k * 4, dy, 2, 2 }, CUI_CORNERS(1), ui_c(p->text_muted));
+            for (int k = 0; k < 3; k++) cui_draw_rect(ui, (cui_rect){ chip.x + 6 + (float)k * 4, dy, 2, 2 }, CUI_CORNERS(1), kit_c(p->text_muted));
             if (e->doc->nchip_hit < 64) e->doc->chip_hit[e->doc->nchip_hit++] = (struct chip_hit){ chip, line };
         }
         if (line == e->link_line)   /* ⌘ over a link: underlined, a click follows it */
-            cui_draw_rect(ui, (cui_rect){ tx + e->link_x0, y + e->lh - 3, fmaxf(e->link_x1 - e->link_x0, 2), 1 }, CUI_CORNERS(0), ui_c(p->accent));
+            cui_draw_rect(ui, (cui_rect){ tx + e->link_x0, y + e->lh - 3, fmaxf(e->link_x1 - e->link_x0, 2), 1 }, CUI_CORNERS(0), kit_c(p->accent));
         for (int k = 0; k < dl->np; k++) {   /* lint: a wavy line under the problem, its level's color; a hint dotted, dim */
             if (dl->plevel[k] == YC_PROB_HINT) {
                 float hy = y + e->lh - 2, x0 = tx + dl->px0[k], x1 = tx + fmaxf(dl->px1[k], dl->px0[k] + 4);
-                for (float hx = x0; hx < x1; hx += 4) cui_draw_rect(ui, (cui_rect){ hx, hy, 2, 1 }, CUI_CORNERS(0), ui_c(p->text_dim));
+                for (float hx = x0; hx < x1; hx += 4) cui_draw_rect(ui, (cui_rect){ hx, hy, 2, 1 }, CUI_CORNERS(0), kit_c(p->text_dim));
                 continue;
             }
-            cui_color wc = ui_c(dl->plevel[k] == YC_PROB_ERROR ? p->error : p->warning);
+            cui_color wc = kit_c(dl->plevel[k] == YC_PROB_ERROR ? p->error : p->warning);
             float wy = y + e->lh - 3, x0 = tx + dl->px0[k], x1 = tx + fmaxf(dl->px1[k], dl->px0[k] + 4);
             for (float wx = x0; wx < x1; wx += 2) {
                 bool up = ((int)((wx - x0) / 2)) & 1;
@@ -1194,22 +1194,22 @@ static void paint_editor(cui_ctx *ui, cui_rect r, void *user) {
             }
         }
         if (e->focused && e->show_caret)
-            for (int k = 0; k < dl->nxc; k++) cui_draw_rect(ui, (cui_rect){ tx + dl->xc[k], y + 1, 2, e->lh - 2 }, CUI_CORNERS(1), ui_c(p->caret));
+            for (int k = 0; k < dl->nxc; k++) cui_draw_rect(ui, (cui_rect){ tx + dl->xc[k], y + 1, 2, e->lh - 2 }, CUI_CORNERS(1), kit_c(p->caret));
         if (caret_line && e->focused) {
             float cx = tx + e->caret_x;
             if (e->preedit[0]) {   /* the input method's composition, underlined at the caret */
                 float pw = cui_measure_text(ui, CUI_FONT_MONO, e->size, e->preedit, -1).width;
-                cui_draw_rect(ui, (cui_rect){ cx, y, pw, e->lh }, CUI_CORNERS(0), ui_c(p->editor_bg));
-                cui_draw_text(ui, CUI_FONT_MONO, e->size, (cui_vec2){ cx, ui_line_top(ui, CUI_FONT_MONO, e->size, y, e->lh) }, ui_c(p->text), e->preedit, -1);
-                cui_draw_rect(ui, (cui_rect){ cx, y + e->lh - 2, pw, 1 }, CUI_CORNERS(0), ui_c(p->text_muted));
+                cui_draw_rect(ui, (cui_rect){ cx, y, pw, e->lh }, CUI_CORNERS(0), kit_c(p->editor_bg));
+                cui_draw_text(ui, CUI_FONT_MONO, e->size, (cui_vec2){ cx, ui_line_top(ui, CUI_FONT_MONO, e->size, y, e->lh) }, kit_c(p->text), e->preedit, -1);
+                cui_draw_rect(ui, (cui_rect){ cx, y + e->lh - 2, pw, 1 }, CUI_CORNERS(0), kit_c(p->text_muted));
                 cx += pw;
             }
             if (e->ghost[0])   /* word completion: the rest of the word, dim (Tab takes it) */
-                cui_draw_text(ui, CUI_FONT_MONO, e->size, (cui_vec2){ cx, ui_line_top(ui, CUI_FONT_MONO, e->size, y, e->lh) }, ui_c(p->text_dim), e->ghost, -1);
+                cui_draw_text(ui, CUI_FONT_MONO, e->size, (cui_vec2){ cx, ui_line_top(ui, CUI_FONT_MONO, e->size, y, e->lh) }, kit_c(p->text_dim), e->ghost, -1);
             else if (e->blame[0])   /* who changed the line last (blame.c), dim, after its text */
-                cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ tx + e->blame_x, ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, y, e->lh) },
-                              ui_c(p->text_dim), e->blame, -1);
-            if (e->show_caret && e->preedit[0]) cui_draw_rect(ui, (cui_rect){ cx, y + 1, 2, e->lh - 2 }, CUI_CORNERS(0), ui_c(p->caret));
+                cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ tx + e->blame_x, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT_SMALL, y, e->lh) },
+                              kit_c(p->text_dim), e->blame, -1);
+            if (e->show_caret && e->preedit[0]) cui_draw_rect(ui, (cui_rect){ cx, y + 1, 2, e->lh - 2 }, CUI_CORNERS(0), kit_c(p->caret));
         }
         cui_pop_clip(ui);
     }
@@ -1219,23 +1219,23 @@ static void paint_editor(cui_ctx *ui, cui_rect r, void *user) {
         float cdy = e->fm_line >= 0 && e->caret_line > e->fm_line ? e->fm_dy : 0;
         cui_push_clip(ui, text_clip);
         if (!(cdy != 0 && e->caret_py + cdy + e->lh < e->fm_clip_y))
-            cui_draw_rect(ui, (cui_rect){ r.x + e->caret_px, r.y + e->caret_py + cdy + 1, 2, e->lh - 2 }, CUI_CORNERS(0), ui_c(p->caret));
+            cui_draw_rect(ui, (cui_rect){ r.x + e->caret_px, r.y + e->caret_py + cdy + 1, 2, e->lh - 2 }, CUI_CORNERS(0), kit_c(p->caret));
         cui_pop_clip(ui);
     }
     if (e->nsticky) {   /* pinned rows: the inner ones first, so an outer one pushed up covers them; a shadow under them */
         float bottom = 0;
         for (int i = 0; i < e->nsticky; i++) if (e->sticky_y[i] + e->lh > bottom) bottom = e->sticky_y[i] + e->lh;
         for (int k = 0; k < 6; k++)
-            cui_draw_rect(ui, (cui_rect){ r.x, r.y + bottom + (float)k, r.w, 1 }, CUI_CORNERS(0), ui_c(yc_alpha(p->shadow, p->shadow.a * (1 - (float)k / 6) * 0.5f)));
+            cui_draw_rect(ui, (cui_rect){ r.x, r.y + bottom + (float)k, r.w, 1 }, CUI_CORNERS(0), kit_c(kit_alpha(p->shadow, p->shadow.a * (1 - (float)k / 6) * 0.5f)));
         for (int i = e->nsticky - 1; i >= 0; i--) {
             const drawn_line *dl = &e->sticky[i];
             float y = r.y + e->sticky_y[i];
-            cui_draw_rect(ui, (cui_rect){ r.x, y, r.w, e->lh }, CUI_CORNERS(0), ui_c(p->editor_bg));
+            cui_draw_rect(ui, (cui_rect){ r.x, y, r.w, e->lh }, CUI_CORNERS(0), kit_c(p->editor_bg));
             char num[16];
             yc_snprintf(num, sizeof num, "%d", e->sticky_line[i] + 1);
             float nw = cui_measure_text(ui, CUI_FONT_MONO, e->size, num, -1).width;
-            cui_draw_text(ui, CUI_FONT_MONO, e->size, (cui_vec2){ r.x + e->gutter - UI_GUTTER_PADDING - nw, ui_line_top(ui, CUI_FONT_MONO, e->size, y, e->lh) },
-                          ui_c(p->gutter_text), num, -1);
+            cui_draw_text(ui, CUI_FONT_MONO, e->size, (cui_vec2){ r.x + e->gutter - KIT_GUTTER_PADDING - nw, ui_line_top(ui, CUI_FONT_MONO, e->size, y, e->lh) },
+                          kit_c(p->gutter_text), num, -1);
             float x = tx;
             cui_push_clip(ui, text_clip);
             for (int k = 0; k < dl->nruns; k++) {
@@ -1255,16 +1255,16 @@ static void paint_editor(cui_ctx *ui, cui_rect r, void *user) {
         float frac = (float)(e->sy / eff_max);
         if (frac > 1) frac = 1;
         float ty = r.y + (r.h - th) * frac;
-        cui_draw_rect(ui, (cui_rect){ r.x + r.w - UI_SCROLLBAR_INSET - UI_SCROLLBAR_THUMB, ty, UI_SCROLLBAR_THUMB, th }, CUI_CORNERS(3),
-                      ui_c(yc_alpha(e->scroll_hover ? p->scrollbar_active : p->scrollbar,
+        cui_draw_rect(ui, (cui_rect){ r.x + r.w - KIT_SCROLLBAR_INSET - KIT_SCROLLBAR_THUMB, ty, KIT_SCROLLBAR_THUMB, th }, CUI_CORNERS(3),
+                      kit_c(kit_alpha(e->scroll_hover ? p->scrollbar_active : p->scrollbar,
                                     (e->scroll_hover ? p->scrollbar_active : p->scrollbar).a * e->bar_opacity)));
     }
     if (e->max_sx > 0 && e->bar_opacity > 0) {   /* sideways */
         float track, th, thx;
         hbar_geom(r, e->gutter, e->text_w, e->max_sx, e->sx, &track, &th, &thx);
-        yc_color c = e->hscroll_hover ? p->scrollbar_active : p->scrollbar;
-        cui_draw_rect(ui, (cui_rect){ thx, r.y + r.h - UI_SCROLLBAR_INSET - UI_SCROLLBAR_THUMB, th, UI_SCROLLBAR_THUMB }, CUI_CORNERS(3),
-                      ui_c(yc_alpha(c, c.a * e->bar_opacity)));
+        kit_color c = e->hscroll_hover ? p->scrollbar_active : p->scrollbar;
+        cui_draw_rect(ui, (cui_rect){ thx, r.y + r.h - KIT_SCROLLBAR_INSET - KIT_SCROLLBAR_THUMB, th, KIT_SCROLLBAR_THUMB }, CUI_CORNERS(3),
+                      kit_c(kit_alpha(c, c.a * e->bar_opacity)));
     }
     cui_pop_clip(ui);
 }
@@ -1278,7 +1278,7 @@ static size_t at_point(cui_ctx *ui, cui_vec2 m) {
     if (row < 0) return 0;
     if ((size_t)row >= rows_total()) return yc_text_len(D.text);
     (void)total;
-    return at_x(ui, line_of_row(row), (float)(m.x - (D.area.x + D.gutter + UI_TEXT_PAD) + D.sx));
+    return at_x(ui, line_of_row(row), (float)(m.x - (D.area.x + D.gutter + KIT_TEXT_PAD) + D.sx));
 }
 
 /* the pointer over a part that is clicked, not typed in: the gutter (numbers, fold arrows) and a
@@ -1308,7 +1308,7 @@ static void pointer(cui_ctx *ui, cui_canvas_result r, bool over_bar) {
             cui_rect c = D.chip_hit[i].r;
             if (m.x >= c.x && m.x < c.x + c.w && m.y >= c.y && m.y < c.y + c.h) { toggle_fold(D.chip_hit[i].line); return; }
         }
-        if (m.x >= D.area.x + D.gutter - UI_GUTTER_PADDING && m.x < D.area.x + D.gutter && m.y >= D.area.y) {   /* the fold arrows' column */
+        if (m.x >= D.area.x + D.gutter - KIT_GUTTER_PADDING && m.x < D.area.x + D.gutter && m.y >= D.area.y) {   /* the fold arrows' column */
             bool pinned = false;
             for (int i = 0; i < D.nsticky_hit; i++) pinned |= m.y >= D.area.y + D.sticky_hit[i].y && m.y < D.area.y + D.sticky_hit[i].y + UI_CODE_LINE;
             long row = (long)floor((m.y - D.area.y + D.sy) / UI_CODE_LINE);
@@ -1426,8 +1426,8 @@ static void take_disk(double now) {
  * restored ones made before the file changed on disk */
 void disk_bar(cui_ctx *ui) {
     if (!D.theirs) return;
-    const yc_palette *p = ui_pal();
-    cui_row(ui, .width = CUI_FILL, .height = CUI_PX(UI_BAR_HEIGHT), .pad_x = 12, .gap = 8, .align = CUI_ALIGN_CENTER, .bg = ui_c(p->group_bg)) {
+    const kit_palette *p = kit_pal();
+    cui_row(ui, .width = CUI_FILL, .height = CUI_PX(KIT_BAR_HEIGHT), .pad_x = 12, .gap = 8, .align = CUI_ALIGN_CENTER, .bg = kit_c(p->group_bg)) {
         kit_text(ui, D.theirs_restored ? TR(editor_conflict_restored) : TR(editor_conflict), .tone = KIT_TONE_WARNING, .fill = true, .nowrap = true);
         if (kit_button(ui, "Use the disk version", TR(editor_use_disk), KIT_BUTTON_NEUTRAL, true)) take_disk(cui_time(ui));
         if (kit_button(ui, "Keep mine", TR(editor_keep_mine), KIT_BUTTON_GHOST, true)) {
@@ -1496,13 +1496,13 @@ static void editor_frame(cui_ctx *ui) {
         ui_editor_first_line(drew[at].first, sizeof drew[at].first);
     }
     backup_tick(cui_time(ui));
-    const yc_palette *p = ui_pal();
+    const kit_palette *p = kit_pal();
     float size = UI_CODE_FONT, lh = UI_CODE_LINE;
     D.cw = cui_measure_text(ui, CUI_FONT_MONO, size, "M", 1).width;
     size_t total = yc_text_lines(D.text);
     int digits = 1;
     for (size_t v = total; v >= 10; v /= 10) digits++;
-    float gutter = (float)(digits < 2 ? 2 : digits) * D.cw + 2 * UI_GUTTER_PADDING;
+    float gutter = (float)(digits < 2 ? 2 : digits) * D.cw + 2 * KIT_GUTTER_PADDING;
     D.gutter = gutter;
 
     cui_id id = cui_make_id(ui, "editor");
@@ -1576,9 +1576,9 @@ static void editor_frame(cui_ctx *ui) {
     if (D.sx < 0) D.sx = 0;
 
     cui_vec2 mouse = cui_mouse_pos(ui);
-    bool over_bar = mouse.x >= D.area.x + D.area.w - UI_SCROLLBAR_HIT && mouse.x < D.area.x + D.area.w && mouse.y >= D.area.y &&
+    bool over_bar = mouse.x >= D.area.x + D.area.w - KIT_SCROLLBAR_HIT && mouse.x < D.area.x + D.area.w && mouse.y >= D.area.y &&
                     mouse.y < D.area.y + D.area.h;
-    bool over_hbar = max_sx > 0 && !over_bar && mouse.y >= D.area.y + D.area.h - UI_SCROLLBAR_HIT && mouse.y < D.area.y + D.area.h &&
+    bool over_hbar = max_sx > 0 && !over_bar && mouse.y >= D.area.y + D.area.h - KIT_SCROLLBAR_HIT && mouse.y < D.area.y + D.area.h &&
                      mouse.x >= D.area.x + gutter && mouse.x < D.area.x + D.area.w;
     if (cui_mouse_down(ui, CUI_MOUSE_LEFT)) {
         if (!D.hbar_drag && !D.bar_drag && !D.selecting && over_hbar) { D.hbar_drag = true; D.hbar_grab = mouse.x; }
@@ -1651,10 +1651,10 @@ static void editor_frame(cui_ctx *ui) {
     e.has_selection = D.caret != D.anchor;
     e.caret_line = (int)caret_line;
     e.pulse_first = e.pulse_last = -1;
-    if (D.pulse.duration > 0 && !ui_clock_done(ui, D.pulse)) {
+    if (D.pulse.duration > 0 && !kit_clock_done(ui, D.pulse)) {
         e.pulse_first = (int)D.pulse_first;
         e.pulse_last = (int)D.pulse_last;
-        e.pulse = 1 - ui_clock_linear(ui, D.pulse);
+        e.pulse = 1 - kit_clock_linear(ui, D.pulse);
     }
     e.caret_x = caret_x;
     e.link_line = -1;
@@ -1679,7 +1679,7 @@ static void editor_frame(cui_ctx *ui) {
         unsigned long hv = D.hist ? yc_history_version(D.hist) : 0;
         bool edited = hv != D.caret_hist;
         D.caret_hist = hv;
-        float tx = gutter + UI_TEXT_PAD + e.caret_x - (float)D.sx, ty = (float)((double)row_of(caret_line) * lh - D.sy);
+        float tx = gutter + KIT_TEXT_PAD + e.caret_x - (float)D.sx, ty = (float)((double)row_of(caret_line) * lh - D.sy);
         caret_target_y = ty;
         bool sliding = caret_advance(now, D.caret, tx, ty, scrolled, edited, &e.caret_px, &e.caret_py);
         caret_drawn_y = e.caret_py;
@@ -1697,7 +1697,7 @@ static void editor_frame(cui_ctx *ui) {
         yc_snprintf(e.preedit, sizeof e.preedit, "%s", cui_preedit_text(ui, &pc));
         yc_snprintf(e.ghost, sizeof e.ghost, "%s", e.preedit[0] ? "" : D.ghost);
         float cy = D.area.y + (float)((double)row_of(caret_line) * lh - D.sy);
-        caret_seen = (cui_rect){ D.area.x + gutter + UI_TEXT_PAD + e.caret_x - (float)D.sx, cy, 2, lh };
+        caret_seen = (cui_rect){ D.area.x + gutter + KIT_TEXT_PAD + e.caret_x - (float)D.sx, cy, 2, lh };
         cui_set_text_input_rect(ui, caret_seen);
     }
 
@@ -1925,7 +1925,7 @@ static void editor_frame(cui_ctx *ui) {
 /* where the text's byte `at` is drawn, in window coordinates: a caret-wide rectangle on its row (last frame's layout) */
 cui_rect ed_text_rect(cui_ctx *ui, size_t at) {
     size_t ln = yc_text_line_of(D.text, at);
-    float x = D.area.x + D.gutter + UI_TEXT_PAD - (float)D.sx + x_in_line(ui, ln, at);
+    float x = D.area.x + D.gutter + KIT_TEXT_PAD - (float)D.sx + x_in_line(ui, ln, at);
     float y = D.area.y + (float)((double)row_of(ln) * UI_CODE_LINE - D.sy);
     return (cui_rect){ x, y, 2, UI_CODE_LINE };
 }
@@ -2212,7 +2212,7 @@ void ui_editor_test_select(int l0, int c0, int l1, int c1) {
 /* self test: the middle of a line's fold arrow, in the window; false when the line is not on screen */
 bool ui_editor_test_fold_point(int line, float *x, float *y) {
     if (!D.text || line < 0 || (size_t)line >= yc_text_lines(D.text) || hiding((size_t)line) >= 0) return false;
-    *x = D.area.x + D.gutter - UI_GUTTER_PADDING / 2;
+    *x = D.area.x + D.gutter - KIT_GUTTER_PADDING / 2;
     *y = (float)(D.area.y + (double)row_of((size_t)line) * UI_CODE_LINE - D.sy + UI_CODE_LINE / 2);
     return *y > D.area.y && *y < D.area.y + D.area.h;
 }

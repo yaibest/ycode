@@ -46,7 +46,7 @@ static struct {
     long best[PICKER_ROWS];
     char needle[256];
     size_t nq;
-    ui_clock in, out;      /* growing in; fading out once closed (out.duration 0: not) */
+    kit_clock in, out;      /* growing in; fading out once closed (out.duration 0: not) */
     int recent;            /* hits from the recent files, at the top (no query) */
     bool has_keys;         /* the query field has the keyboard (self test) */
 } P;
@@ -72,7 +72,7 @@ void ui_picker_note_opened(const char *path) {
 static void picker_close(cui_ctx *ui) {
     if (!P.open) return;
     P.open = false;
-    P.out = ui_clock_start(ui, DIALOG_OUT);
+    P.out = kit_clock_start(ui, DIALOG_OUT);
 }
 
 /* ---- the command palette ---- */
@@ -254,15 +254,15 @@ typedef struct { char name[96], keys[32]; bool selected, hovered; } command_pain
 
 static void paint_command_row(cui_ctx *ui, cui_rect r, void *user) {
     const command_paint *c = user;
-    const yc_palette *p = ui_pal();
+    const kit_palette *p = kit_pal();
     kit_item_band(ui, r, c->selected, true, c->hovered);   /* selected: the row the keys are on (the picker has them) */
-    cui_draw_text(ui, CUI_FONT_BODY, UI_FONT, (cui_vec2){ r.x + 8, ui_text_top(ui, CUI_FONT_BODY, UI_FONT, r.y, r.h) }, ui_c(p->text), c->name, -1);
+    cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT, (cui_vec2){ r.x + 8, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT, r.y, r.h) }, kit_c(p->text), c->name, -1);
     if (c->keys[0]) {   /* Winc's keycap: 20 high, the keys small and muted */
-        float kw = cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, c->keys, -1).width;
+        float kw = cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, c->keys, -1).width;
         cui_rect chip = { r.x + r.w - 6 - kw - 14, (float)(int)(r.y + (r.h - 20) / 2 + 0.5f), kw + 14, 20 };
-        cui_draw_rect(ui, chip, CUI_CORNERS(UI_RADIUS_ROW), ui_c(p->selected_inactive));
-        cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ chip.x + 7, ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, chip.y, chip.h) },
-                      ui_c(p->text_muted), c->keys, -1);
+        cui_draw_rect(ui, chip, CUI_CORNERS(KIT_RADIUS_ROW), kit_c(p->selected_inactive));
+        cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ chip.x + 7, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT_SMALL, chip.y, chip.h) },
+                      kit_c(p->text_muted), c->keys, -1);
     }
 }
 
@@ -277,7 +277,7 @@ void ui_picker_open(cui_ctx *ui) {
     memset(&P, 0, sizeof P);   /* a fade-out still going stops: the card opens anew */
     P.open = P.focus = true;
     P.last_ver = (uint64_t)-1;
-    P.in = ui_clock_start(ui, DIALOG_IN);
+    P.in = kit_clock_start(ui, DIALOG_IN);
 }
 
 bool ui_picker_shown(void) { return P.open; }
@@ -348,18 +348,18 @@ typedef struct {
 
 static void paint_symbol_row(cui_ctx *ui, cui_rect r, void *user) {
     const symbol_paint *w = user;
-    const yc_palette *p = ui_pal();
+    const kit_palette *p = kit_pal();
     kit_item_band(ui, r, w->selected, true, w->hovered);
     float cy = r.y + r.h / 2;
-    yc_color c = w->sym == YC_SYM_FUNCTION || w->sym == YC_SYM_METHOD ? p->syntax[YC_SC_FUNCTION]
-               : w->sym == YC_SYM_TYPE ? p->syntax[YC_SC_BUILTIN] : w->sym == YC_SYM_MODULE ? p->syntax[YC_SC_KEYWORD]
-               : w->sym == YC_SYM_VARIABLE ? p->syntax[YC_SC_PROPERTY] : p->text_muted;
-    ui_icon_symbol(ui, r.x + 8, cy - 7.5f, w->sym, ui_c(c));
+    kit_color c = w->sym == YC_SYM_FUNCTION || w->sym == YC_SYM_METHOD ? p->syntax[KIT_SC_FUNCTION]
+               : w->sym == YC_SYM_TYPE ? p->syntax[KIT_SC_BUILTIN] : w->sym == YC_SYM_MODULE ? p->syntax[KIT_SC_KEYWORD]
+               : w->sym == YC_SYM_VARIABLE ? p->syntax[KIT_SC_PROPERTY] : p->text_muted;
+    ui_icon_symbol(ui, r.x + 8, cy - 7.5f, w->sym, kit_c(c));
     float x = r.x + 8 + 12 + 8;
-    cui_draw_text(ui, CUI_FONT_BODY, UI_FONT, (cui_vec2){ x, ui_text_top(ui, CUI_FONT_BODY, UI_FONT, r.y, r.h) }, ui_c(p->text), w->name, -1);
-    cui_text_metrics k = cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, w->kind, -1);
-    cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ r.x + r.w - 8 - k.width, ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, r.y, r.h) },
-                  ui_c(p->text_dim), w->kind, -1);
+    cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT, (cui_vec2){ x, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT, r.y, r.h) }, kit_c(p->text), w->name, -1);
+    cui_text_metrics k = cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, w->kind, -1);
+    cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ r.x + r.w - 8 - k.width, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT_SMALL, r.y, r.h) },
+                  kit_c(p->text_dim), w->kind, -1);
 }
 
 /* the folder's files (RK_FILEINDEX), used this frame while the picker lists files: NULL until in */
@@ -423,11 +423,11 @@ typedef struct {
 
 static void paint_row(cui_ctx *ui, cui_rect r, void *user) {
     const row_paint *w = user;
-    const yc_palette *p = ui_pal();
+    const kit_palette *p = kit_pal();
     if (w->soft) kit_item_band(ui, r, w->selected, false, w->hovered);
     else pick_band(ui, r, w->selected, w->hovered);
-    float cy = r.y + r.h / 2, x = r.x - 6 + PICKER_ICON_X, ty = ui_text_top(ui, CUI_FONT_BODY, UI_FONT, r.y, r.h);
-    if (w->folder) ui_icon_folder(ui, x, roundf(cy - 6), false, ui_c(p->folder));   /* a folder (the @ list's), as the file tree draws it */
+    float cy = r.y + r.h / 2, x = r.x - 6 + PICKER_ICON_X, ty = kit_text_top(ui, CUI_FONT_BODY, KIT_FONT, r.y, r.h);
+    if (w->folder) ui_icon_folder(ui, x, roundf(cy - 6), false, kit_c(p->folder));   /* a folder (the @ list's), as the file tree draws it */
     else ui_icon_file(ui, x, cy, w->name, p->dark);
     x = r.x - 6 + PICKER_TEXT_X;
     /* the name in runs: the letters the query matched in the accent, the rest in the text color */
@@ -438,23 +438,23 @@ static void paint_row(cui_ctx *ui, cui_rect r, void *user) {
             n++;
             while (w->name[i + n] && ((unsigned char)w->name[i + n] & 0xC0) == 0x80) n++;   /* a whole character */
         }
-        float at = cui_measure_text(ui, CUI_FONT_BODY, UI_FONT, w->name, i).width;
-        cui_draw_text(ui, CUI_FONT_BODY, UI_FONT, (cui_vec2){ x + at, ty }, ui_c(mark ? p->accent : p->text), w->name + i, n);
+        float at = cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT, w->name, i).width;
+        cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT, (cui_vec2){ x + at, ty }, kit_c(mark ? p->accent : p->text), w->name + i, n);
         i += n;
     }
-    x += cui_measure_text(ui, CUI_FONT_BODY, UI_FONT, w->name, -1).width + 8;
+    x += cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT, w->name, -1).width + 8;
     float right = r.x + r.w - 6;
     if (w->recent_tag) {   /* the "recently opened" group's first row, at its right */
         const char *tag = TR(picker_recent);
-        float tw = cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, tag, -1).width;
+        float tw = cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, tag, -1).width;
         right -= tw;
-        cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ right, ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, r.y, r.h) }, ui_c(p->text_dim), tag, -1);
+        cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ right, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT_SMALL, r.y, r.h) }, kit_c(p->text_dim), tag, -1);
         right -= 12;
     }
     if (w->dir[0] && right - x > 20) {
         char dir[512];
-        ui_fit_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, w->dir, right - x, true, dir, sizeof dir);
-        cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ x, ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, r.y, r.h) }, ui_c(p->text_dim), dir, -1);
+        kit_fit_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, w->dir, right - x, true, dir, sizeof dir);
+        cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ x, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT_SMALL, r.y, r.h) }, kit_c(p->text_dim), dir, -1);
     }
 }
 
@@ -462,14 +462,14 @@ static void paint_row(cui_ctx *ui, cui_rect r, void *user) {
 typedef struct { char count[64]; } bar_paint;
 static void paint_bar(cui_ctx *ui, cui_rect r, void *user) {
     const bar_paint *b = user;
-    const yc_palette *p = ui_pal();
+    const kit_palette *p = kit_pal();
     float cy = r.y + r.h / 2, x = r.x + PICKER_ICON_X + 6;
-    yc_stroke s[2] = { { YC_STROKE_CIRCLE, { x - 1.5f, cy - 1.5f, 4.75f, 0, 0 } },
-                       { YC_STROKE_LINE, { x - 1.5f + 4.1f, cy - 1.5f + 4.1f, x + 6, cy + 6, 0 } } };
-    ui_stroke(ui, s, 2, 1.5f, ui_c(p->text_dim));
-    float cw = cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, b->count, -1).width;
-    cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ r.x + r.w - 14 - cw, ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, r.y, r.h) }, ui_c(p->text_dim), b->count, -1);
-    cui_draw_rect(ui, (cui_rect){ r.x + 1, r.y + r.h - 1, r.w - 2, 1 }, CUI_CORNERS(0), ui_c(p->border));
+    kit_stroke s[2] = { { KIT_STROKE_CIRCLE, { x - 1.5f, cy - 1.5f, 4.75f, 0, 0 } },
+                       { KIT_STROKE_LINE, { x - 1.5f + 4.1f, cy - 1.5f + 4.1f, x + 6, cy + 6, 0 } } };
+    kit_stroke_draw(ui, s, 2, 1.5f, kit_c(p->text_dim));
+    float cw = cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, b->count, -1).width;
+    cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ r.x + r.w - 14 - cw, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT_SMALL, r.y, r.h) }, kit_c(p->text_dim), b->count, -1);
+    cui_draw_rect(ui, (cui_rect){ r.x + 1, r.y + r.h - 1, r.w - 2, 1 }, CUI_CORNERS(0), kit_c(p->border));
 }
 
 static cui_ctx *choose_ui;
@@ -517,17 +517,17 @@ typedef struct {
 
 static void paint_nav_row(cui_ctx *ui, cui_rect r, void *user) {
     const nav_paint *w = user;
-    const yc_palette *p = ui_pal();
+    const kit_palette *p = kit_pal();
     kit_item_band(ui, r, w->selected, true, w->hovered);
-    float cy = r.y + r.h / 2, ty = ui_text_top(ui, CUI_FONT_BODY, UI_FONT, r.y, r.h), tys = ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, r.y, r.h);
+    float cy = r.y + r.h / 2, ty = kit_text_top(ui, CUI_FONT_BODY, KIT_FONT, r.y, r.h), tys = kit_text_top(ui, CUI_FONT_BODY, KIT_FONT_SMALL, r.y, r.h);
     ui_icon_file(ui, r.x + 8, cy, w->name, p->dark);
     float x = r.x + 8 + 12 + 8;
-    cui_draw_text(ui, CUI_FONT_BODY, UI_FONT, (cui_vec2){ x, ty }, ui_c(p->text), w->name, -1);
-    x += cui_measure_text(ui, CUI_FONT_BODY, UI_FONT, w->name, -1).width + 6;
-    cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ x, tys }, ui_c(p->text_dim), w->where, -1);
-    x += cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, w->where, -1).width + 12;
+    cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT, (cui_vec2){ x, ty }, kit_c(p->text), w->name, -1);
+    x += cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT, w->name, -1).width + 6;
+    cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ x, tys }, kit_c(p->text_dim), w->where, -1);
+    x += cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, w->where, -1).width + 12;
     cui_push_clip(ui, (cui_rect){ x, r.y, r.x + r.w - 8 - x, r.h });
-    cui_draw_text(ui, CUI_FONT_MONO, UI_FONT_SMALL, (cui_vec2){ x, ui_text_top(ui, CUI_FONT_MONO, UI_FONT_SMALL, r.y, r.h) }, ui_c(p->text_muted), w->text, -1);
+    cui_draw_text(ui, CUI_FONT_MONO, KIT_FONT_SMALL, (cui_vec2){ x, kit_text_top(ui, CUI_FONT_MONO, KIT_FONT_SMALL, r.y, r.h) }, kit_c(p->text_muted), w->text, -1);
     cui_pop_clip(ui);
 }
 
@@ -560,11 +560,11 @@ static void nav_card(cui_ctx *ui, float width) {
     if (cui_key_pressed(ui, CUI_KEY_UP) && n) sel = (sel + n - 1) % n;
     if (cui_key_pressed(ui, CUI_KEY_ENTER) && n) { ui_nav_choose(sel < n ? sel : 0); was_open = false; return; }
     if (sel >= n) sel = n ? n - 1 : 0;
-    const yc_palette *p = ui_pal();
+    const kit_palette *p = kit_pal();
     float w = width - 48 < PICKER_W ? width - 48 : PICKER_W;
     cui_row(ui, .width = CUI_FILL, .justify = CUI_JUSTIFY_CENTER, .pad_top = 8) {
-        cui_column(ui, .id = "nav-card", .width = CUI_PX(w), .bg = ui_c(p->popup_bg), .border = 1, .border_color = ui_over(p->popup_bg, p->popup_border),
-                   .radius = UI_RADIUS_POPUP, .elevation = CUI_ELEVATION_FLOATING, .pad = PICKER_PAD) {
+        cui_column(ui, .id = "nav-card", .width = CUI_PX(w), .bg = kit_c(p->popup_bg), .border = 1, .border_color = kit_over(p->popup_bg, p->popup_border),
+                   .radius = KIT_RADIUS_POPUP, .elevation = CUI_ELEVATION_FLOATING, .pad = PICKER_PAD) {
             char head[260];
             yc_snprintf(head, sizeof head, "%s%s", ui_nav_title(), ui_nav_running() ? "  …" : "");
             cui_box(ui, .width = CUI_FILL, .height = CUI_PX(PICKER_ROW + 4), .pad_x = 8, .align = CUI_ALIGN_CENTER) {
@@ -584,8 +584,8 @@ static void nav_card(cui_ctx *ui, float width) {
                     np.selected = i == sel;
                     char id[24];
                     yc_snprintf(id, sizeof id, "nav-%d", i);
-                    np.hovered = ui_hovering(ui, id);
-                    cui_canvas_result r = ui_painted(ui, id, CUI_FILL, CUI_PX(PICKER_ROW), paint_nav_row, &np, sizeof np);
+                    np.hovered = kit_hovering(ui, id);
+                    cui_canvas_result r = kit_painted(ui, id, CUI_FILL, CUI_PX(PICKER_ROW), paint_nav_row, &np, sizeof np);
                     if (r.hovered && !h.here) kit_tooltip(ui, h.path, UI_K_NONE);
                     if (r.clicked) { ui_nav_choose(i); was_open = false; return; }
                 }
@@ -640,8 +640,8 @@ bool ui_file_row(cui_ctx *ui, const char *path, const char *query, bool selected
     mark_name_q(query ? query : "", bare, name, w.marked, sizeof w.marked);
     w.selected = selected;
     w.soft = true;
-    w.hovered = ui_hovering(ui, "file-row");
-    cui_canvas_result r = ui_painted(ui, "file-row", CUI_FILL, CUI_PX(PICKER_ROW), paint_row, &w, sizeof w);
+    w.hovered = kit_hovering(ui, "file-row");
+    cui_canvas_result r = kit_painted(ui, "file-row", CUI_FILL, CUI_PX(PICKER_ROW), paint_row, &w, sizeof w);
     if (w.hovered) cui_set_cursor(ui, CUI_CURSOR_HAND);
     return r.clicked;
 }
@@ -649,7 +649,7 @@ bool ui_file_row(cui_ctx *ui, const char *path, const char *query, bool selected
 void ui_picker(cui_ctx *ui, float width) {
     IX = NULL;   /* set below while it lists files */
     if (ui_nav_shown()) { P.open = false; nav_card(ui, width); return; }
-    bool closing = !P.open && P.out.duration > 0 && !ui_clock_done(ui, P.out);
+    bool closing = !P.open && P.out.duration > 0 && !kit_clock_done(ui, P.out);
     if (!P.open && !closing) return;
     choose_ui = ui;
     bool command_mode = P.query[0] == '>';
@@ -673,12 +673,12 @@ void ui_picker(cui_ctx *ui, float width) {
         if (cui_key_pressed(ui, CUI_KEY_DOWN) && P.nhits) P.sel = (P.sel + 1) % P.nhits;
         if (cui_key_pressed(ui, CUI_KEY_UP) && P.nhits) P.sel = (P.sel + P.nhits - 1) % P.nhits;
     }
-    const yc_palette *p = ui_pal();
+    const kit_palette *p = kit_pal();
     float w = width - 48 < PICKER_W ? width - 48 : PICKER_W;
     /* Winc's dialog_curve: in, from 95% and transparent; out, to 98% and transparent */
     float opacity, scale;
-    if (P.open) { float k = ui_clock_progress(ui, P.in); opacity = k; scale = 0.95f + 0.05f * k; }
-    else { float k = ui_clock_progress(ui, P.out); opacity = 1 - k; scale = 1 - 0.02f * k; }
+    if (P.open) { float k = kit_clock_progress(ui, P.in); opacity = k; scale = 0.95f + 0.05f * k; }
+    else { float k = kit_clock_progress(ui, P.out); opacity = 1 - k; scale = 1 - 0.02f * k; }
     last_opacity = opacity;
     last_scale = scale;
     drawn_frames++;
@@ -694,13 +694,13 @@ void ui_picker(cui_ctx *ui, float width) {
         TRF(bp.count, sizeof bp.count, picker_files_of, TS("shown", shown), TN("n", index_n()));
     }
     else if (!line_mode) TRF(bp.count, sizeof bp.count, picker_files, TN("n", index_n()));
-    float count_w = cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, bp.count, -1).width;
+    float count_w = cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, bp.count, -1).width;
     int chosen = -1;   /* Enter or a click: acted on once the card is built (not while it fades out) */
     cui_row(ui, .width = CUI_FILL, .justify = CUI_JUSTIFY_CENTER, .pad_top = 8) {
-        cui_column(ui, .id = "picker-card", .width = CUI_PX(w), .bg = ui_c(p->popup_bg), .border = 1, .border_color = ui_over(p->popup_bg, p->popup_border),
-                   .radius = UI_RADIUS_BAR, .elevation = CUI_ELEVATION_FLOATING, .opacity = opacity < 0.02f ? 0.02f : opacity, .scale = scale, .clip = true) {
+        cui_column(ui, .id = "picker-card", .width = CUI_PX(w), .bg = kit_c(p->popup_bg), .border = 1, .border_color = kit_over(p->popup_bg, p->popup_border),
+                   .radius = KIT_RADIUS_BAR, .elevation = CUI_ELEVATION_FLOATING, .opacity = opacity < 0.02f ? 0.02f : opacity, .scale = scale, .clip = true) {
             int r = 0;
-            cui_box(ui, .dir = CUI_STACK, .width = CUI_FILL, .height = CUI_PX(UI_BAR_HEIGHT)) {
+            cui_box(ui, .dir = CUI_STACK, .width = CUI_FILL, .height = CUI_PX(KIT_BAR_HEIGHT)) {
                 cui_canvas(ui, "picker-bar", CUI_FILL, CUI_FILL, paint_bar, &bp, sizeof bp);
                 cui_row(ui, .width = CUI_FILL, .height = CUI_FILL, .align = CUI_ALIGN_CENTER, .pad_left = PICKER_TEXT_X, .pad_right = 14 + count_w + 12) {
                     if (closing)   /* fading out: the query as text, so nothing dims at once and nothing keeps the keyboard */
@@ -736,8 +736,8 @@ void ui_picker(cui_ctx *ui, float width) {
                         sp.selected = i == P.sel;
                         char id[24];
                         yc_snprintf(id, sizeof id, "psym-%d", i);
-                        sp.hovered = ui_hovering(ui, id);
-                        if (ui_painted(ui, id, CUI_FILL, CUI_PX(PICKER_ROW), paint_symbol_row, &sp, sizeof sp).clicked && P.open) chosen = i;
+                        sp.hovered = kit_hovering(ui, id);
+                        if (kit_painted(ui, id, CUI_FILL, CUI_PX(PICKER_ROW), paint_symbol_row, &sp, sizeof sp).clicked && P.open) chosen = i;
                     }
                     if (!P.nhits)
                         cui_row(ui, .width = CUI_FILL, .height = CUI_PX(PICKER_ROW), .pad_left = PICKER_TEXT_X - 6, .align = CUI_ALIGN_CENTER) {
@@ -755,8 +755,8 @@ void ui_picker(cui_ctx *ui, float width) {
                         cp.selected = i == P.sel;
                         char id[24];
                         yc_snprintf(id, sizeof id, "pprob-%d", i);
-                        cp.hovered = ui_hovering(ui, id);
-                        if (ui_painted(ui, id, CUI_FILL, CUI_PX(PICKER_ROW), paint_command_row, &cp, sizeof cp).clicked && P.open) chosen = i;
+                        cp.hovered = kit_hovering(ui, id);
+                        if (kit_painted(ui, id, CUI_FILL, CUI_PX(PICKER_ROW), paint_command_row, &cp, sizeof cp).clicked && P.open) chosen = i;
                     }
                     if (!P.nhits)
                         cui_row(ui, .width = CUI_FILL, .height = CUI_PX(PICKER_ROW), .pad_left = 8, .align = CUI_ALIGN_CENTER) {
@@ -775,8 +775,8 @@ void ui_picker(cui_ctx *ui, float width) {
                         cp.selected = i == P.sel;
                         char id[24];
                         yc_snprintf(id, sizeof id, "pmark-%d", i);
-                        cp.hovered = ui_hovering(ui, id);
-                        if (ui_painted(ui, id, CUI_FILL, CUI_PX(PICKER_ROW), paint_command_row, &cp, sizeof cp).clicked && P.open) chosen = i;
+                        cp.hovered = kit_hovering(ui, id);
+                        if (kit_painted(ui, id, CUI_FILL, CUI_PX(PICKER_ROW), paint_command_row, &cp, sizeof cp).clicked && P.open) chosen = i;
                     }
                     if (!P.nhits)
                         cui_row(ui, .width = CUI_FILL, .height = CUI_PX(PICKER_ROW), .pad_left = 8, .align = CUI_ALIGN_CENTER) {
@@ -794,8 +794,8 @@ void ui_picker(cui_ctx *ui, float width) {
                     cp.selected = i == P.sel;
                     char id[24];
                     yc_snprintf(id, sizeof id, "pcmd-%d", i);
-                    cp.hovered = ui_hovering(ui, id);
-                    if (ui_painted(ui, id, CUI_FILL, CUI_PX(PICKER_ROW), paint_command_row, &cp, sizeof cp).clicked && P.open) chosen = i;
+                    cp.hovered = kit_hovering(ui, id);
+                    if (kit_painted(ui, id, CUI_FILL, CUI_PX(PICKER_ROW), paint_command_row, &cp, sizeof cp).clicked && P.open) chosen = i;
                 }
                 if (command_mode && !P.nhits)
                     cui_row(ui, .width = CUI_FILL, .height = CUI_PX(PICKER_ROW), .pad_left = 8, .align = CUI_ALIGN_CENTER) {
@@ -813,8 +813,8 @@ void ui_picker(cui_ctx *ui, float width) {
                     rp.recent_tag = i == 0 && P.recent > 0 && !P.query[0];
                     char id[24];
                     yc_snprintf(id, sizeof id, "pick-%d", i);
-                    rp.hovered = ui_hovering(ui, id);
-                    if (ui_painted(ui, id, CUI_FILL, CUI_PX(PICKER_ROW), paint_row, &rp, sizeof rp).clicked && P.open) chosen = i;
+                    rp.hovered = kit_hovering(ui, id);
+                    if (kit_painted(ui, id, CUI_FILL, CUI_PX(PICKER_ROW), paint_row, &rp, sizeof rp).clicked && P.open) chosen = i;
                 }
                 static double list_since;   /* the file index on its way: placeholder rows, at once */
                 if (file_mode && !IX) {

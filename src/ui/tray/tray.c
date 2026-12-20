@@ -28,7 +28,7 @@
 #include "os/notify.h"
 #include "ui/lang/tr.h"
 #include "ui/tray/tray.h"
-#include <cuikit/tray.h>   /* (the tray part of cui-kit: no CUI) */
+#include <ykit/tray.h>   /* (the tray part of ykit: no CUI) */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -263,7 +263,7 @@ static void build(void) {
     ROW(.label = TR(tray_quit), .id = ID_QUIT);
 #undef ROW
     int state = win.lost || win.stuck ? KIT_TRAY_WARN : nw ? KIT_TRAY_DOT : KIT_TRAY_PLAIN;
-    /* a window to answer or work going on: the system does not throttle the process (cuikit/tray.h kit_tray_busy) */
+    /* a window to answer or work going on: the system does not throttle the process (ykit/tray.h kit_tray_busy) */
     bool busy = win.n > 0 || nr > 0;
     for (int i = 0; i < nbots && !busy; i++) busy = (bots[i].bits & 1) != 0;
     static int was_busy = -1;

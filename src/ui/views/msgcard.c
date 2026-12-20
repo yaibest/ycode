@@ -5,7 +5,7 @@
  * MSG_BODY_SHUT, opened up to MSG_BODY_OPEN in a scroll of its own). The cards come from the item's input
  * (msgcard_data.c), read once per item and kept (MSG_CACHE); the numbers are the core's, as of when it was sent. */
 #include "ui/views/msgcard_data.h"
-#include <cuikit/kit.h>
+#include <ykit/kit.h>
 #include "ui/ui_internal.h"
 #include "ui/model.h"
 #include <cui/cui_app.h>
@@ -148,7 +148,7 @@ static bool card_body(cui_ctx *ui, const char *id, const char *text, size_t n, i
     float h = content < cap ? content : cap;
     cui_scroll(ui, .id = id, .width = CUI_FILL, .height = CUI_PX(h)) {
         cui_selectable(ui, "sel") {
-            cui_markdown_result r = cui_markdown(ui, "md", body, .size = UI_FONT, .color = ui_c(ui_pal()->text), .code_block = ui_markdown_code);
+            cui_markdown_result r = cui_markdown(ui, "md", body, .size = KIT_FONT, .color = kit_c(kit_pal()->text), .code_block = ui_markdown_code);
             if (r.link) ui_open_url(r.link);
         }
     }
@@ -160,7 +160,7 @@ static void fold_link(cui_ctx *ui, int64_t key) {
 }
 
 static void card(cui_ctx *ui, ui_thread *t, const ui_item *it, const yc_card_view *c, int k) {
-    const yc_palette *pal = ui_pal();
+    const kit_palette *pal = kit_pal();
     char name[160], who[200], meta[160] = "", ctx[96] = "";
     kit_avatar av;
     bool has_av;
@@ -180,7 +180,7 @@ static void card(cui_ctx *ui, ui_thread *t, const ui_item *it, const yc_card_vie
     int tone;
     end_label(c, &end, &tone);
     cui_push_id_int(ui, k);
-    cui_box(ui, .width = CUI_FILL, .bg = ui_c(pal->group_bg), .radius = 8, .pad = 12, .gap = 8) {
+    cui_box(ui, .width = CUI_FILL, .bg = kit_c(pal->group_bg), .radius = 8, .pad = 12, .gap = 8) {
         /* what is said first goes last when the row is narrow: the meta wraps under, nothing is pushed out */
         cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER, .wrap = true) {
             kit_chip(ui, "who", .label = who, .brand = c->agent[0] ? c->agent : NULL, .avatar = has_av ? &av : NULL, .inert = true,
@@ -255,7 +255,7 @@ bool ui_msgcard_item(cui_ctx *ui, ui_thread *t, const ui_item *it) {
                 n -= skip;
             }
             cards_legacy++;
-            cui_box(ui, .width = CUI_FILL, .bg = ui_c(ui_pal()->group_bg), .radius = 8, .pad = 12, .gap = 8) {
+            cui_box(ui, .width = CUI_FILL, .bg = kit_c(kit_pal()->group_bg), .radius = 8, .pad = 12, .gap = 8) {
                 kit_text(ui, TR(chat_report_from), .small = true, .tone = KIT_TONE_DIM);
                 if (card_body(ui, "body-old", body, n, open_key(t, it, 0, 0))) cui_row(ui, .width = CUI_FILL) { fold_link(ui, open_key(t, it, 0, 0)); }
             }

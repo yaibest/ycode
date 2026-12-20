@@ -1,4 +1,4 @@
-/* What ycode gives cui-kit (third_party/cui-kit: kit_host): its words in the interface language, its shortcuts, the
+/* What ycode gives ykit (third_party/ykit: kit_host): its words in the interface language, its shortcuts, the
  * agents' and makers' marks (a profile shows its base's), the code colors of the editor, and its built-in themes
  * after Night and Day. Installed once at the start (main.c), before the first frame. */
 #include "ui/ui_internal.h"
@@ -31,5 +31,5 @@ void ui_kit_host_install(void) {
     h.has_brand = has_brand;
     h.syntax = ui_syntax_colors;
     kit_set_host(&h);
-    yc_themes_more_set(yc_themes_more);
+    kit_themes_more_set(yc_themes_more);
 }

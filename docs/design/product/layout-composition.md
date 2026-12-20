@@ -110,7 +110,7 @@ typedef enum { LN_ROW, LN_SPLIT, LN_STACK, LN_TABS, LN_LEAF, LN_DOCK_SLOT } ui_l
 typedef struct ui_lnode {
     const char *id;                 /* 稳定的名字：状态和自测按它找；也是 cui_push_id */
     ui_lnode_kind kind;
-    ui_split_opts split;            /* LN_SPLIT */
+    kit_split_opts split;            /* LN_SPLIT */
     ui_section_opts section;        /* 作为 stack 的一块时 */
     ui_comp_fn comp;                /* LN_LEAF */
     ui_comp_opts opts;              /* LN_LEAF 的参数 */
@@ -182,7 +182,7 @@ const ui_layout *ui_lay(void);    /* PREF_LAYOUT 选的那个 */
 | 6 | 工作台：一份树 + 一份策略 + 窄窗口浮起 | `layout-bench.md` 的测试 |
 | 7 | Dock 接入 A（可选）和工作台（必需） | `project-dock.md` 的测试 |
 
-逐像素一致的比较：同一构建目录、同一字体，冻结时间（`ui_motion_freeze`）后截图，按文件逐字节比；有差别时出差分图放 `tmp/`。第 2、5 步改到共用的框架代码，按 CLAUDE.md 跑全量 `tests/run.sh`；性能上跑 `tests/bench.sh` 的帧耗时项，解释器的开销要在噪声以内。
+逐像素一致的比较：同一构建目录、同一字体，冻结时间（`kit_motion_freeze`）后截图，按文件逐字节比；有差别时出差分图放 `tmp/`。第 2、5 步改到共用的框架代码，按 CLAUDE.md 跑全量 `tests/run.sh`；性能上跑 `tests/bench.sh` 的帧耗时项，解释器的开销要在噪声以内。
 
 ## 和其他规则的关系
 

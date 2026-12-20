@@ -465,37 +465,37 @@ typedef struct {
 static void paint_row(cui_ctx *ui, cui_rect r, void *user) {
     const sug_paint *w = user;
     const sug_item *it = &w->it;
-    const yc_palette *p = ui_pal();
+    const kit_palette *p = kit_pal();
     kit_item_band(ui, r, w->selected, true, w->hovered);
     float cy = r.y + r.h / 2, x = r.x + 8;
-    if (it->kind == SK_DIR) ui_icon_folder(ui, x, roundf(cy - 6), false, ui_c(p->folder));
+    if (it->kind == SK_DIR) ui_icon_folder(ui, x, roundf(cy - 6), false, kit_c(p->folder));
     else if (it->kind == SK_FILE || it->kind == SK_INDEX) ui_icon_file(ui, x, cy, it->label, w->dark);
     else {
         int sym = it->kind == SK_SYMBOL ? it->sym : it->kind == SK_KEYWORD ? YC_SYM_MODULE : it->kind == SK_BUILTIN ? YC_SYM_TYPE
                 : it->kind == SK_ANCHOR ? YC_SYM_HEADING : YC_SYM_VARIABLE;
-        yc_color c = it->kind == SK_KEYWORD ? p->syntax[YC_SC_KEYWORD] : it->kind == SK_BUILTIN ? p->syntax[YC_SC_BUILTIN]
-                   : sym == YC_SYM_FUNCTION || sym == YC_SYM_METHOD ? p->syntax[YC_SC_FUNCTION] : sym == YC_SYM_TYPE ? p->syntax[YC_SC_BUILTIN]
-                   : it->kind == SK_SYMBOL ? p->syntax[YC_SC_PROPERTY] : p->text_dim;
-        ui_icon_symbol(ui, x, cy - 7.5f, sym, ui_c(c));
+        kit_color c = it->kind == SK_KEYWORD ? p->syntax[KIT_SC_KEYWORD] : it->kind == SK_BUILTIN ? p->syntax[KIT_SC_BUILTIN]
+                   : sym == YC_SYM_FUNCTION || sym == YC_SYM_METHOD ? p->syntax[KIT_SC_FUNCTION] : sym == YC_SYM_TYPE ? p->syntax[KIT_SC_BUILTIN]
+                   : it->kind == SK_SYMBOL ? p->syntax[KIT_SC_PROPERTY] : p->text_dim;
+        ui_icon_symbol(ui, x, cy - 7.5f, sym, kit_c(c));
     }
     x = r.x + 8 + 16 + 8;
     float right = r.x + r.w - 8, dw = 0;
     if (it->detail[0]) {
-        dw = cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, it->detail, -1).width;
+        dw = cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, it->detail, -1).width;
         float room = (right - x) * 0.45f;
         if (dw > room) dw = room;
         cui_push_clip(ui, (cui_rect){ right - dw, r.y, dw, r.h });
-        cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ right - dw, ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, r.y, r.h) }, ui_c(p->text_dim), it->detail, -1);
+        cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ right - dw, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT_SMALL, r.y, r.h) }, kit_c(p->text_dim), it->detail, -1);
         cui_pop_clip(ui);
     }
     cui_push_clip(ui, (cui_rect){ x, r.y, right - dw - 8 - x, r.h });
-    float ty = ui_text_top(ui, CUI_FONT_MONO, UI_CODE_FONT, r.y, r.h);
+    float ty = kit_text_top(ui, CUI_FONT_MONO, UI_CODE_FONT, r.y, r.h);
     for (int i = 0; it->label[i];) {   /* the label in runs: the letters typed in the accent */
         int n = 0;
         bool m = it->marked[i];
         while (it->label[i + n] && (bool)it->marked[i + n] == m) n++;
         float at = cui_measure_text(ui, CUI_FONT_MONO, UI_CODE_FONT, it->label, i).width;
-        cui_draw_text(ui, CUI_FONT_MONO, UI_CODE_FONT, (cui_vec2){ x + at, ty }, ui_c(m ? p->accent : p->text), it->label + i, n);
+        cui_draw_text(ui, CUI_FONT_MONO, UI_CODE_FONT, (cui_vec2){ x + at, ty }, kit_c(m ? p->accent : p->text), it->label + i, n);
         i += n;
     }
     cui_pop_clip(ui);
@@ -584,10 +584,10 @@ void ed_suggest_frame(cui_ctx *ui) {
                 memset(&w, 0, sizeof w);
                 w.it = S.it[k];
                 w.selected = k == S.hl;
-                w.dark = ui_pal()->dark;
+                w.dark = kit_pal()->dark;
                 cui_push_id_int(ui, k);
-                w.hovered = ui_hovering(ui, "sug");
-                cui_canvas_result r = ui_painted(ui, "sug", CUI_FILL, CUI_PX(SUG_ROW), paint_row, &w, sizeof w);
+                w.hovered = kit_hovering(ui, "sug");
+                cui_canvas_result r = kit_painted(ui, "sug", CUI_FILL, CUI_PX(SUG_ROW), paint_row, &w, sizeof w);
                 if (r.clicked) took = k;
                 if (r.rect.w > 0) {
                     if (!panel.w) panel = r.rect;

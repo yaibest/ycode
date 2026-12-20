@@ -454,7 +454,7 @@ static void login_row(cui_ctx *ui, const row_def *r) {
 
 /* S6: a look's theme, from the built-in one and the files' of that look (look/userthemes.c); one chosen that is gone
  * says so and stays chosen (its file back, it back) */
-static const char *theme_label(const yc_theme_tokens *t) {
+static const char *theme_label(const kit_theme_tokens *t) {
     if (!strcmp(t->id, "night")) return TR(settings_look_builtin_dark);
     if (!strcmp(t->id, "day")) return TR(settings_look_builtin_light);
     return t->name[0] ? t->name : t->id;
@@ -465,21 +465,21 @@ void ui_settings_test_theme_menu(bool dark) { theme_menu_test = dark; }
 
 static void theme_row(cui_ctx *ui, const row_def *r, bool dark) {
     const char *chosen = ui_pref_theme(dark);
-    const yc_theme_tokens *cur = chosen[0] ? yc_theme_find(chosen) : NULL;
+    const kit_theme_tokens *cur = chosen[0] ? kit_theme_find(chosen) : NULL;
     bool gone = chosen[0] && (!cur || cur->dark != dark);
     char desc[300];
     if (gone) TRF(desc, sizeof desc, settings_look_gone, TS("id", chosen));
     kit_setting_begin_ex(ui, dark ? "set-theme-dark" : "set-theme-light", yc_tr(r->label),
                          &(kit_setting_opts){ .description = gone ? desc : yc_tr(r->desc), .reset = chosen[0] != 0 });
-    const char *shown = cur && cur->dark == dark ? theme_label(cur) : theme_label(yc_theme_default(dark));
+    const char *shown = cur && cur->dark == dark ? theme_label(cur) : theme_label(kit_theme_default(dark));
     cui_box(ui, .width = CUI_PX(220)) {
         if (theme_menu_test == (int)dark) { cui_popover_open(ui, "theme-menu"); theme_menu_test = -1; }   /* self test */
         kit_select_field(ui, "theme", shown) {
-            for (int i = 0; i < yc_theme_count(); i++) {
-                const yc_theme_tokens *t = yc_theme_at(i);
+            for (int i = 0; i < kit_theme_count(); i++) {
+                const kit_theme_tokens *t = kit_theme_at(i);
                 if (t->dark != dark) continue;
                 cui_push_id_int(ui, i);
-                bool is_default = t == yc_theme_default(dark);
+                bool is_default = t == kit_theme_default(dark);
                 bool on = cur ? t == cur : is_default;
                 if (kit_menu_item(ui, theme_label(t), .checked = on)) ui_pref_set_theme(dark, is_default ? "" : t->id);
                 cui_pop_id(ui);
@@ -1298,7 +1298,7 @@ static void paint_logo(cui_ctx *ui, cui_rect r, void *user) { (void)user; ui_ico
 
 static void about_page(cui_ctx *ui) {
     cui_column(ui, .width = CUI_FILL, .align = CUI_ALIGN_CENTER, .gap = 6, .pad_top = 24, .pad_bottom = 24) {
-        ui_painted(ui, "about-logo", CUI_PX(72), CUI_PX(72), paint_logo, NULL, 0);
+        kit_painted(ui, "about-logo", CUI_PX(72), CUI_PX(72), paint_logo, NULL, 0);
         cui_box(ui, .height = CUI_PX(6)) {}
         kit_title(ui, "YCode");
         kit_text(ui, TR(settings_about_tagline), .tone = KIT_TONE_MUTED);
@@ -1451,7 +1451,7 @@ void ui_settings_window(cui_ctx *ui) {
                     char path[160];
                     page_path(V.page, path, sizeof path);
                     kit_breadcrumb(ui, TR(settings_title), searching ? TR(settings_search_results) : path);
-                    if (kit_tool(ui, "settings-close", KIT_TOOL_CLOSE, false, true, 0, TR(settings_close), UI_BUTTON, UI_BUTTON)) V.open = false;
+                    if (kit_tool(ui, "settings-close", KIT_TOOL_CLOSE, false, true, 0, TR(settings_close), KIT_BUTTON, KIT_BUTTON)) V.open = false;
                 }
                 int n = nav_of(V.page);
                 if (!searching && NAV[n].tabs) tabs(ui, n);

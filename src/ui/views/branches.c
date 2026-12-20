@@ -62,33 +62,33 @@ typedef struct { int act; char label[160]; bool hovered; } action_paint;
 
 static void paint_action(cui_ctx *ui, cui_rect r, void *user) {
     const action_paint *a = user;
-    const yc_palette *p = ui_pal();
-    if (a->hovered) cui_draw_rect(ui, (cui_rect){ r.x, r.y + 1, r.w, r.h - 2 }, CUI_CORNERS(UI_RADIUS_ROW), ui_c(p->hover));
+    const kit_palette *p = kit_pal();
+    if (a->hovered) cui_draw_rect(ui, (cui_rect){ r.x, r.y + 1, r.w, r.h - 2 }, CUI_CORNERS(KIT_RADIUS_ROW), kit_c(p->hover));
     float cx = r.x + 14, cy = r.y + r.h / 2;
-    cui_color c = ui_c(p->text_muted);
+    cui_color c = kit_c(p->text_muted);
     switch (a->act) {
     case ACT_PULL: {   /* an arrow to the bottom left */
-        yc_stroke s[3] = { { YC_STROKE_LINE, { cx + 4, cy - 4, cx - 4, cy + 4, 0 } }, { YC_STROKE_LINE, { cx - 4, cy + 4, cx - 4, cy - 1, 0 } },
-                           { YC_STROKE_LINE, { cx - 4, cy + 4, cx + 1, cy + 4, 0 } } };
-        ui_stroke(ui, s, 3, YC_STROKE_W, c);
+        kit_stroke s[3] = { { KIT_STROKE_LINE, { cx + 4, cy - 4, cx - 4, cy + 4, 0 } }, { KIT_STROKE_LINE, { cx - 4, cy + 4, cx - 4, cy - 1, 0 } },
+                           { KIT_STROKE_LINE, { cx - 4, cy + 4, cx + 1, cy + 4, 0 } } };
+        kit_stroke_draw(ui, s, 3, KIT_STROKE_W, c);
         break;
     }
     case ACT_PUSH: {   /* an arrow to the top right */
-        yc_stroke s[3] = { { YC_STROKE_LINE, { cx - 4, cy + 4, cx + 4, cy - 4, 0 } }, { YC_STROKE_LINE, { cx + 4, cy - 4, cx - 1, cy - 4, 0 } },
-                           { YC_STROKE_LINE, { cx + 4, cy - 4, cx + 4, cy + 1, 0 } } };
-        ui_stroke(ui, s, 3, YC_STROKE_W, c);
+        kit_stroke s[3] = { { KIT_STROKE_LINE, { cx - 4, cy + 4, cx + 4, cy - 4, 0 } }, { KIT_STROKE_LINE, { cx + 4, cy - 4, cx - 1, cy - 4, 0 } },
+                           { KIT_STROKE_LINE, { cx + 4, cy - 4, cx + 4, cy + 1, 0 } } };
+        kit_stroke_draw(ui, s, 3, KIT_STROKE_W, c);
         break;
     }
-    case ACT_FETCH: ui_icon_refresh(ui, cx, cy, 0, c); break;
-    case ACT_NEW_BRANCH: case ACT_CREATE: ui_icon_plus(ui, cx, cy, 9, c); break;
-    case ACT_NEW_WORKTREE: ui_icon_git(ui, cx, cy, 0.8f, c); break;
+    case ACT_FETCH: kit_icon_refresh(ui, cx, cy, 0, c); break;
+    case ACT_NEW_BRANCH: case ACT_CREATE: kit_icon_plus(ui, cx, cy, 9, c); break;
+    case ACT_NEW_WORKTREE: kit_icon_git(ui, cx, cy, 0.8f, c); break;
     case ACT_HISTORY: {   /* a clock */
-        yc_stroke s[3] = { { YC_STROKE_CIRCLE, { cx, cy, 5.5f, 0, 0 } }, { YC_STROKE_LINE, { cx, cy - 3, cx, cy, 0 } }, { YC_STROKE_LINE, { cx, cy, cx + 2.5f, cy + 1.5f, 0 } } };
-        ui_stroke(ui, s, 3, YC_STROKE_W, c);
+        kit_stroke s[3] = { { KIT_STROKE_CIRCLE, { cx, cy, 5.5f, 0, 0 } }, { KIT_STROKE_LINE, { cx, cy - 3, cx, cy, 0 } }, { KIT_STROKE_LINE, { cx, cy, cx + 2.5f, cy + 1.5f, 0 } } };
+        kit_stroke_draw(ui, s, 3, KIT_STROKE_W, c);
         break;
     }
     }
-    cui_draw_text(ui, CUI_FONT_BODY, UI_FONT, (cui_vec2){ r.x + 30, ui_text_top(ui, CUI_FONT_BODY, UI_FONT, r.y, r.h) }, ui_c(p->text), a->label, -1);
+    cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT, (cui_vec2){ r.x + 30, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT, r.y, r.h) }, kit_c(p->text), a->label, -1);
 }
 
 static bool action(cui_ctx *ui, const char *id, int act, const char *label) {
@@ -96,9 +96,9 @@ static bool action(cui_ctx *ui, const char *id, int act, const char *label) {
     memset(&a, 0, sizeof a);
     a.act = act;
     yc_snprintf(a.label, sizeof a.label, "%s", label);
-    a.hovered = ui_hovering(ui, id);
+    a.hovered = kit_hovering(ui, id);
     if (a.hovered) cui_set_cursor(ui, CUI_CURSOR_HAND);
-    return ui_painted(ui, id, CUI_FILL, CUI_PX(ROW), paint_action, &a, sizeof a).clicked;
+    return kit_painted(ui, id, CUI_FILL, CUI_PX(ROW), paint_action, &a, sizeof a).clicked;
 }
 
 /* a branch: a tick on the one checked out, its name */
@@ -106,15 +106,15 @@ typedef struct { char name[200]; bool current, hovered; } branch_paint;
 
 static void paint_branch(cui_ctx *ui, cui_rect r, void *user) {
     const branch_paint *b = user;
-    const yc_palette *p = ui_pal();
+    const kit_palette *p = kit_pal();
     /* a row of its group: its band where the group header's is, its tick and name a level in */
     kit_row_band(ui, r, b->current, false, b->hovered);
     float cy = r.y + r.h / 2, in = KIT_CHILD_INDENT;
-    if (b->current) ui_icon_check(ui, r.x + 24 + in, cy, 10, ui_c(p->text));
+    if (b->current) kit_icon_check(ui, r.x + 24 + in, cy, 10, kit_c(p->text));
     char shown[200];
     float nx = r.x + 38 + in;
-    ui_fit_text(ui, CUI_FONT_BODY, UI_FONT, b->name, r.x + r.w - 16 - nx, true, shown, sizeof shown);
-    cui_draw_text(ui, CUI_FONT_BODY, UI_FONT, (cui_vec2){ nx, ui_text_top(ui, CUI_FONT_BODY, UI_FONT, r.y, r.h) }, ui_c(p->text), shown, -1);
+    kit_fit_text(ui, CUI_FONT_BODY, KIT_FONT, b->name, r.x + r.w - 16 - nx, true, shown, sizeof shown);
+    cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT, (cui_vec2){ nx, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT, r.y, r.h) }, kit_c(p->text), shown, -1);
 }
 
 static void close_card(cui_ctx *ui) { cui_popover_close(ui, "branches"); }
@@ -130,11 +130,11 @@ static void switch_to(cui_ctx *ui, int64_t root, const struct ui_branch *b) {
 typedef struct { bool focused; } field_paint;
 static void paint_field(cui_ctx *ui, cui_rect r, void *user) {
     const field_paint *f = user;
-    const yc_palette *p = ui_pal();
-    cui_draw_rect_border(ui, r, CUI_CORNERS(UI_RADIUS_ROW), ui_c(p->editor_bg), f->focused ? ui_c(p->accent) : ui_over(p->editor_bg, p->border), 1);
+    const kit_palette *p = kit_pal();
+    cui_draw_rect_border(ui, r, CUI_CORNERS(KIT_RADIUS_ROW), kit_c(p->editor_bg), f->focused ? kit_c(p->accent) : kit_over(p->editor_bg, p->border), 1);
     float cx = r.x + 14, cy = r.y + r.h / 2;
-    yc_stroke s[2] = { { YC_STROKE_CIRCLE, { cx - 1.5f, cy - 1.5f, 4.75f, 0, 0 } }, { YC_STROKE_LINE, { cx + 2.6f, cy + 2.6f, cx + 6, cy + 6, 0 } } };
-    ui_stroke(ui, s, 2, 1.5f, ui_c(p->text_dim));
+    kit_stroke s[2] = { { KIT_STROKE_CIRCLE, { cx - 1.5f, cy - 1.5f, 4.75f, 0, 0 } }, { KIT_STROKE_LINE, { cx + 2.6f, cy + 2.6f, cx + 6, cy + 6, 0 } } };
+    kit_stroke_draw(ui, s, 2, 1.5f, kit_c(p->text_dim));
 }
 
 void ui_branch_card(cui_ctx *ui, int64_t root, cui_rect anchor, bool clicked) {
@@ -245,9 +245,9 @@ void ui_branch_card(cui_ctx *ui, int64_t root, cui_rect anchor, bool clicked) {
                 bp.current = b->current;
                 char id[24];
                 yc_snprintf(id, sizeof id, "br-%d", i);
-                bp.hovered = ui_hovering(ui, id);
+                bp.hovered = kit_hovering(ui, id);
                 if (bp.hovered) cui_set_cursor(ui, CUI_CURSOR_HAND);
-                if (ui_painted(ui, id, CUI_FILL, CUI_PX(ROW), paint_branch, &bp, sizeof bp).clicked) switch_to(ui, root, b);
+                if (kit_painted(ui, id, CUI_FILL, CUI_PX(ROW), paint_branch, &bp, sizeof bp).clicked) switch_to(ui, root, b);
             }
         }
     } else {
@@ -277,9 +277,9 @@ void ui_branch_card(cui_ctx *ui, int64_t root, cui_rect anchor, bool clicked) {
                 bp.current = b->current;
                 char id[24];
                 yc_snprintf(id, sizeof id, "br-%d", i);
-                bp.hovered = ui_hovering(ui, id);
+                bp.hovered = kit_hovering(ui, id);
                 if (bp.hovered) cui_set_cursor(ui, CUI_CURSOR_HAND);
-                if (ui_painted(ui, id, CUI_FILL, CUI_PX(ROW), paint_branch, &bp, sizeof bp).clicked) switch_to(ui, root, b);
+                if (kit_painted(ui, id, CUI_FILL, CUI_PX(ROW), paint_branch, &bp, sizeof bp).clicked) switch_to(ui, root, b);
             }
             kit_fold_end(ui);
         }

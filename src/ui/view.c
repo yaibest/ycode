@@ -201,8 +201,8 @@ static void pane_leaf(cui_ctx *ui, int leaf) {
         char rid[24];
         yc_snprintf(rid, sizeof rid, "pane-tabs-%d", leaf);
         cui_rect last = cui_get_rect(ui, cui_make_id(ui, rid));
-        cui_row(ui, .id = rid, .width = CUI_FILL, .height = CUI_PX(UI_TOP_BAR), .align = CUI_ALIGN_CENTER, .pad_left = UI_TAB_INSET, .gap = UI_TAB_GAP, .clip = true) {
-            ui_tabs_strip(ui, leaf, last.w > 0 ? last.w - 2 * UI_TAB_INSET : 0);
+        cui_row(ui, .id = rid, .width = CUI_FILL, .height = CUI_PX(KIT_TOP_BAR), .align = CUI_ALIGN_CENTER, .pad_left = KIT_TAB_INSET, .gap = KIT_TAB_GAP, .clip = true) {
+            ui_tabs_strip(ui, leaf, last.w > 0 ? last.w - 2 * KIT_TAB_INSET : 0);
         }
     }
     int ti = ui_pane_tab(leaf);
@@ -228,10 +228,10 @@ void ui_main_panes(cui_ctx *ui) { ui_panes_draw(ui, pane_leaf); }
 /* the main card under its top bar: the active tab, and quick open over it */
 void ui_ide_main(cui_ctx *ui) {
     float vw = cui_viewport_size(ui).x;
-    float side = M.sidebar_shown ? (M.sidebar_width > 0 ? M.sidebar_width : UI_PANEL_WIDTH) : 0;
+    float side = M.sidebar_shown ? (M.sidebar_width > 0 ? M.sidebar_width : KIT_PANEL_WIDTH) : 0;
     cui_box(ui, .dir = CUI_STACK, .width = CUI_FILL, .height = CUI_FILL) {
         cui_column(ui, .width = CUI_FILL, .height = CUI_FILL) { ui_panes_draw(ui, pane_leaf); }
-        ui_picker(ui, vw - side - UI_MARGIN - UI_GAP / 2);
+        ui_picker(ui, vw - side - KIT_MARGIN - KIT_GAP / 2);
     }
 }
 
@@ -247,25 +247,25 @@ typedef struct { int item; bool hovered; } start_paint;
 
 static void paint_start_row(cui_ctx *ui, cui_rect row, void *user) {
     const start_paint *s = user;
-    const yc_palette *p = ui_pal();
-    if (s->hovered) cui_draw_rect(ui, row, CUI_CORNERS(UI_RADIUS_ROW), ui_c(p->hover));
-    float cx = row.x + 10, cy = ui_icon_center_y(ui, UI_FONT, row.y, row.h);
-    cui_color c = ui_c(p->text_muted);
+    const kit_palette *p = kit_pal();
+    if (s->hovered) cui_draw_rect(ui, row, CUI_CORNERS(KIT_RADIUS_ROW), kit_c(p->hover));
+    float cx = row.x + 10, cy = kit_icon_center_y(ui, KIT_FONT, row.y, row.h);
+    cui_color c = kit_c(p->text_muted);
     switch (s->item) {
     case START_ADD_PROJECT: ui_icon_folder(ui, cx - 7.5f, cy - 6, true, c); break;
-    case START_NEW_THREAD: ui_icon_sessions(ui, cx, cy, 0.86f, c); break;
-    case START_GO_TO_FILE: ui_icon_files(ui, cx, cy, 1, c); break;
-    case START_FIND: ui_icon_search(ui, cx, cy, 1, c); break;
-    default: ui_icon_sidebar(ui, cx, cy, true, c); break;
+    case START_NEW_THREAD: kit_icon_sessions(ui, cx, cy, 0.86f, c); break;
+    case START_GO_TO_FILE: kit_icon_files(ui, cx, cy, 1, c); break;
+    case START_FIND: kit_icon_search(ui, cx, cy, 1, c); break;
+    default: kit_icon_sidebar(ui, cx, cy, true, c); break;
     }
-    cui_draw_text(ui, CUI_FONT_BODY, UI_FONT, (cui_vec2){ row.x + 32, ui_text_top(ui, CUI_FONT_BODY, UI_FONT, row.y, row.h) }, c, yc_tr(start_labels[s->item]), -1);
+    cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT, (cui_vec2){ row.x + 32, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT, row.y, row.h) }, c, yc_tr(start_labels[s->item]), -1);
 
     const char *key = start_keys[s->item];
     if (key) {
-        float kw = cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, key, -1).width;
+        float kw = cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, key, -1).width;
         cui_rect chip = { row.x + row.w - kw - 14, roundf(row.y + (row.h - 20) / 2), kw + 14, 20 };
-        cui_draw_rect(ui, chip, CUI_CORNERS(UI_RADIUS_ROW), ui_c(p->selected_inactive));
-        cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ chip.x + 7, ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, chip.y, chip.h) }, c, key, -1);
+        cui_draw_rect(ui, chip, CUI_CORNERS(KIT_RADIUS_ROW), kit_c(p->selected_inactive));
+        cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ chip.x + 7, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT_SMALL, chip.y, chip.h) }, c, key, -1);
     }
 }
 
@@ -281,8 +281,8 @@ static void start_page(cui_ctx *ui) {
                 if (i == START_NEW_THREAD && !project) continue;   /* nothing to start it in yet */
                 char id[16];
                 yc_snprintf(id, sizeof id, "start-%d", i);
-                start_paint sp = { i, ui_hovering(ui, id) };
-                if (!ui_painted(ui, id, CUI_FILL, CUI_PX(36), paint_start_row, &sp, sizeof sp).clicked) continue;
+                start_paint sp = { i, kit_hovering(ui, id) };
+                if (!kit_painted(ui, id, CUI_FILL, CUI_PX(36), paint_start_row, &sp, sizeof sp).clicked) continue;
                 switch (i) {
                 case START_ADD_PROJECT: ui_add_project(); break;
                 case START_NEW_THREAD: ui_new_thread(project, false); break;
@@ -303,7 +303,7 @@ static void main_content(cui_ctx *ui) {
     if (tab && tab->kind == TAB_DIFF) { ui_diff_tab(ui); return; }
     cui_row(ui, .width = CUI_FILL, .height = CUI_FILL, .align = CUI_ALIGN_STRETCH) {
         ui_conversation(ui);
-        float side = M.sidebar_shown ? (M.sidebar_width > 0 ? M.sidebar_width : UI_PANEL_WIDTH) : 0;
+        float side = M.sidebar_shown ? (M.sidebar_width > 0 ? M.sidebar_width : KIT_PANEL_WIDTH) : 0;
         if (M.diff_open && M.panel == PANEL_FILES && model_thread(M.selected) && vw - side >= 700) {
             kit_separator(ui);
             float pw = (vw - side) * 0.45f;
@@ -319,11 +319,11 @@ typedef struct { char text[200]; bool error; } banner_paint;
 
 static void paint_banner(cui_ctx *ui, cui_rect r, void *user) {
     const banner_paint *b = user;
-    const yc_palette *p = ui_pal();
-    float w = cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, b->text, -1).width + 28;
+    const kit_palette *p = kit_pal();
+    float w = cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, b->text, -1).width + 28;
     cui_rect band = { r.x + (r.w - w) / 2, r.y + 8, w, 26 };
-    cui_draw_rect(ui, band, CUI_CORNERS(13), ui_c(b->error ? p->error : p->text));
-    cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ band.x + 14, ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, band.y, band.h) }, ui_c(p->frame_bg),
+    cui_draw_rect(ui, band, CUI_CORNERS(13), kit_c(b->error ? p->error : p->text));
+    cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ band.x + 14, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT_SMALL, band.y, band.h) }, kit_c(p->frame_bg),
                   b->text, -1);
 }
 
@@ -344,56 +344,56 @@ static int fit_len(cui_ctx *ui, cui_font f, float size, const char *t, float wid
 static void paint_install_card(cui_ctx *ui, cui_rect r, void *user) {
     const card_paint *cp = user;
     const ui_env_card *c = &cp->c;
-    const yc_palette *p = ui_pal();
+    const kit_palette *p = kit_pal();
     float w = r.w - 32 < CARD_W ? r.w - 32 : CARD_W;
     cui_rect card = { r.x + (r.w - w) / 2, r.y + 8, w, CARD_H };
-    cui_draw_shadow(ui, card, CUI_CORNERS(10), 16, 0, (cui_vec2){ 0, 4 }, ui_c(p->shadow));
-    cui_draw_rect_border(ui, card, CUI_CORNERS(10), ui_c(p->popup_bg), ui_c(p->popup_border), 1);
+    cui_draw_shadow(ui, card, CUI_CORNERS(10), 16, 0, (cui_vec2){ 0, 4 }, kit_c(p->shadow));
+    cui_draw_rect_border(ui, card, CUI_CORNERS(10), kit_c(p->popup_bg), kit_c(p->popup_border), 1);
     float x0 = card.x + 18, x1 = card.x + card.w - 18;
     /* the title, cut to fit */
-    cui_draw_text(ui, CUI_FONT_MEDIUM, UI_FONT, (cui_vec2){ x0, ui_text_top(ui, CUI_FONT_MEDIUM, UI_FONT, card.y + 12, 20) }, ui_c(p->text),
-                  c->title, fit_len(ui, CUI_FONT_MEDIUM, UI_FONT, c->title, x1 - x0));
+    cui_draw_text(ui, CUI_FONT_MEDIUM, KIT_FONT, (cui_vec2){ x0, kit_text_top(ui, CUI_FONT_MEDIUM, KIT_FONT, card.y + 12, 20) }, kit_c(p->text),
+                  c->title, fit_len(ui, CUI_FONT_MEDIUM, KIT_FONT, c->title, x1 - x0));
     /* the steps: a circle each, numbered (done: filled, a check), a line between */
     float cy = card.y + 52, rad = 10;
     float xs[3] = { x0 + 40, (x0 + x1) / 2, x1 - 40 };
     for (int i = 0; i < 2; i++)
-        cui_draw_line(ui, (cui_vec2){ xs[i] + rad + 4, cy }, (cui_vec2){ xs[i + 1] - rad - 4, cy }, 2, ui_c(i < c->step ? p->accent_fill : p->border));
+        cui_draw_line(ui, (cui_vec2){ xs[i] + rad + 4, cy }, (cui_vec2){ xs[i + 1] - rad - 4, cy }, 2, kit_c(i < c->step ? p->accent_fill : p->border));
     for (int i = 0; i < 3; i++) {
         bool done = i < c->step, now = i == c->step;
         if (done) {
-            cui_draw_circle(ui, (cui_vec2){ xs[i], cy }, rad, ui_c(p->accent_fill));
+            cui_draw_circle(ui, (cui_vec2){ xs[i], cy }, rad, kit_c(p->accent_fill));
             cui_vec2 tick[3] = { { xs[i] - 4.5f, cy + 0.5f }, { xs[i] - 1.5f, cy + 3.5f }, { xs[i] + 4.5f, cy - 3.5f } };
-            cui_draw_polyline(ui, tick, 3, 1.8f, ui_c(p->text_on_accent), false);
+            cui_draw_polyline(ui, tick, 3, 1.8f, kit_c(p->text_on_accent), false);
         } else {
-            cui_draw_circle(ui, (cui_vec2){ xs[i], cy }, rad, ui_c(now ? p->accent_fill : p->border));
-            cui_draw_circle(ui, (cui_vec2){ xs[i], cy }, rad - 2, ui_c(p->popup_bg));
+            cui_draw_circle(ui, (cui_vec2){ xs[i], cy }, rad, kit_c(now ? p->accent_fill : p->border));
+            cui_draw_circle(ui, (cui_vec2){ xs[i], cy }, rad - 2, kit_c(p->popup_bg));
             char num[4];
             yc_snprintf(num, sizeof num, "%d", i + 1);
-            float nw = cui_measure_text(ui, CUI_FONT_MEDIUM, UI_FONT_SMALL, num, -1).width;
-            cui_draw_text(ui, CUI_FONT_MEDIUM, UI_FONT_SMALL, (cui_vec2){ xs[i] - nw / 2, ui_text_top(ui, CUI_FONT_MEDIUM, UI_FONT_SMALL, cy - rad, rad * 2) },
-                          ui_c(now ? p->accent : p->text_dim), num, -1);
+            float nw = cui_measure_text(ui, CUI_FONT_MEDIUM, KIT_FONT_SMALL, num, -1).width;
+            cui_draw_text(ui, CUI_FONT_MEDIUM, KIT_FONT_SMALL, (cui_vec2){ xs[i] - nw / 2, kit_text_top(ui, CUI_FONT_MEDIUM, KIT_FONT_SMALL, cy - rad, rad * 2) },
+                          kit_c(now ? p->accent : p->text_dim), num, -1);
         }
-        float lw = cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, c->labels[i], -1).width;
+        float lw = cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, c->labels[i], -1).width;
         float room = (x1 - x0) / 3;
-        int len = fit_len(ui, CUI_FONT_BODY, UI_FONT_SMALL, c->labels[i], room);
+        int len = fit_len(ui, CUI_FONT_BODY, KIT_FONT_SMALL, c->labels[i], room);
         if (lw > room) lw = room;
-        cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ xs[i] - lw / 2, ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, cy + rad + 6, 16) },
-                      ui_c(now ? p->text : p->text_muted), c->labels[i], len);
+        cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ xs[i] - lw / 2, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT_SMALL, cy + rad + 6, 16) },
+                      kit_c(now ? p->text : p->text_muted), c->labels[i], len);
     }
     /* the bar: the bytes so far, or (none to count) a piece moving along */
     cui_rect bar = { x0, card.y + 98, x1 - x0, 4 };
-    cui_draw_rect(ui, bar, CUI_CORNERS(2), ui_c(p->border));
+    cui_draw_rect(ui, bar, CUI_CORNERS(2), kit_c(p->border));
     if (c->frac >= 0) {
-        if (c->frac > 0) cui_draw_rect(ui, (cui_rect){ bar.x, bar.y, bar.w * c->frac, bar.h }, CUI_CORNERS(2), ui_c(p->accent_fill));
+        if (c->frac > 0) cui_draw_rect(ui, (cui_rect){ bar.x, bar.y, bar.w * c->frac, bar.h }, CUI_CORNERS(2), kit_c(p->accent_fill));
     } else {
         float seg = bar.w * 0.25f, ph = cp->t - (float)(int)cp->t;   /* once a second across */
         float sx = bar.x - seg + (bar.w + seg) * ph, ex = sx + seg;
         if (sx < bar.x) sx = bar.x;
         if (ex > bar.x + bar.w) ex = bar.x + bar.w;
-        if (ex > sx) cui_draw_rect(ui, (cui_rect){ sx, bar.y, ex - sx, bar.h }, CUI_CORNERS(2), ui_c(p->accent_fill));
+        if (ex > sx) cui_draw_rect(ui, (cui_rect){ sx, bar.y, ex - sx, bar.h }, CUI_CORNERS(2), kit_c(p->accent_fill));
     }
-    cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ x0, ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, card.y + 108, 18) }, ui_c(p->text_muted),
-                  c->detail, fit_len(ui, CUI_FONT_BODY, UI_FONT_SMALL, c->detail, x1 - x0));
+    cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ x0, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT_SMALL, card.y + 108, 18) }, kit_c(p->text_muted),
+                  c->detail, fit_len(ui, CUI_FONT_BODY, KIT_FONT_SMALL, c->detail, x1 - x0));
 }
 
 /* seconds the core stays silent after the link calls it stuck (15 s, ui/link_socket.c) before the banner suggests ending

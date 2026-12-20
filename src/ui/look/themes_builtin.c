@@ -1,13 +1,13 @@
 /* The built-in themes after Night and Day: the default colors of common IDEs and popular editor themes, each from its
  * own published palette (the sources and their licenses are in NOTICE). A theme names only its own tokens; the rest
- * is derived as for any theme (theme.c's yc_palette_build). Where a source has no color for one of our tokens (the
+ * is derived as for any theme (theme.c's kit_palette_build). Where a source has no color for one of our tokens (the
  * floating layers, the dim text, a filled accent white text sits on) it takes the nearest color of the same palette.
  * They are listed in the settings' theme menus under their own names. */
 #include "syntax/syntax.h"
-#include <cuikit/theme.h>
+#include <ykit/theme.h>
 #include <string.h>
 
-typedef char yc__tok_count_matches[YC_TOK_COUNT == YC_TOKEN_COLORS ? 1 : -1];
+typedef char yc__tok_count_matches[YC_TOK_COUNT == KIT_TOKEN_COLORS ? 1 : -1];
 
 /* One theme as written below: 0xRRGGBB; in tok[] 0 means "the syntax color it shares". syntax[] is text, keyword,
  * builtin, string, number, comment, function, decorator, property (YC_SC_*); git[] modified, added, deleted,
@@ -16,7 +16,7 @@ typedef struct {
     const char *id, *name;
     bool dark;
     uint32_t frame, card, popup, text, muted, dim, accent, accent_fill, selection, gutter, gutter_cur, error, warning;
-    uint32_t git[YC_GIT_COUNT], syntax[YC_SC_COUNT], tok[YC_TOKEN_COLORS], ansi[16];
+    uint32_t git[KIT_GIT_COUNT], syntax[KIT_SC_COUNT], tok[KIT_TOKEN_COLORS], ansi[16];
 } spec;
 
 #define TK(k, c) [YC_TOK_##k] = 0x##c
@@ -276,27 +276,27 @@ static const spec SPECS[] = {
 
 #define NSPECS ((int)(sizeof SPECS / sizeof SPECS[0]))
 
-static yc_theme_tokens built[NSPECS];
+static kit_theme_tokens built[NSPECS];
 
-static void fill(yc_theme_tokens *t, const spec *s) {
+static void fill(kit_theme_tokens *t, const spec *s) {
     memset(t, 0, sizeof *t);
     strcpy(t->id, s->id);
     strcpy(t->name, s->name);
     t->dark = s->dark;
     t->tinted_tab = true;
-    t->frame = yc_rgb_hex(s->frame); t->card = yc_rgb_hex(s->card); t->popup = yc_rgb_hex(s->popup);
-    t->text = yc_rgb_hex(s->text); t->text_muted = yc_rgb_hex(s->muted); t->text_dim = yc_rgb_hex(s->dim);
-    t->accent = yc_rgb_hex(s->accent); t->accent_fill = yc_rgb_hex(s->accent_fill); t->selection = yc_rgb_hex(s->selection);
-    t->gutter[0] = yc_rgb_hex(s->gutter); t->gutter[1] = yc_rgb_hex(s->gutter_cur);
-    t->error = yc_rgb_hex(s->error); t->warning = yc_rgb_hex(s->warning);
-    for (int i = 0; i < YC_GIT_COUNT; i++) t->git[i] = yc_rgb_hex(s->git[i]);
-    for (int i = 0; i < YC_SC_COUNT; i++) t->syntax[i] = yc_rgb_hex(s->syntax[i]);
-    for (int i = 0; i < YC_TOKEN_COLORS; i++)
-        if (s->tok[i]) t->tok[i] = yc_rgb_hex(s->tok[i]);   /* else alpha 0: the shared syntax color */
-    for (int i = 0; i < 16; i++) t->ansi[i] = yc_rgb_hex(s->ansi[i]);
+    t->frame = kit_rgb_hex(s->frame); t->card = kit_rgb_hex(s->card); t->popup = kit_rgb_hex(s->popup);
+    t->text = kit_rgb_hex(s->text); t->text_muted = kit_rgb_hex(s->muted); t->text_dim = kit_rgb_hex(s->dim);
+    t->accent = kit_rgb_hex(s->accent); t->accent_fill = kit_rgb_hex(s->accent_fill); t->selection = kit_rgb_hex(s->selection);
+    t->gutter[0] = kit_rgb_hex(s->gutter); t->gutter[1] = kit_rgb_hex(s->gutter_cur);
+    t->error = kit_rgb_hex(s->error); t->warning = kit_rgb_hex(s->warning);
+    for (int i = 0; i < KIT_GIT_COUNT; i++) t->git[i] = kit_rgb_hex(s->git[i]);
+    for (int i = 0; i < KIT_SC_COUNT; i++) t->syntax[i] = kit_rgb_hex(s->syntax[i]);
+    for (int i = 0; i < KIT_TOKEN_COLORS; i++)
+        if (s->tok[i]) t->tok[i] = kit_rgb_hex(s->tok[i]);   /* else alpha 0: the shared syntax color */
+    for (int i = 0; i < 16; i++) t->ansi[i] = kit_rgb_hex(s->ansi[i]);
 }
 
-int yc_themes_more(const yc_theme_tokens **out) {
+int yc_themes_more(const kit_theme_tokens **out) {
     static bool ready;
     if (!ready) {
         ready = true;

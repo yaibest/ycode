@@ -13,7 +13,7 @@
 #include "ui/view.h"
 #include <cui/cui.h>
 #include <cui/cui_app.h>
-#include <cuikit/tray.h>
+#include <ykit/tray.h>
 #include <uv.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -176,11 +176,11 @@ int main(int argc, char **argv) {
                                                    .follow_system_theme = !selftest_enabled(), .accent = CUI_ACCENT_NEUTRAL,
                                                    .custom_titlebar = true,
 #ifndef __APPLE__
-                                                   .titlebar_height = UI_WIN_TITLEBAR,
+                                                   .titlebar_height = KIT_WIN_TITLEBAR,
 #else
-                                                   .titlebar_height = 2 * UI_MARGIN + UI_TOP_BAR,
+                                                   .titlebar_height = 2 * KIT_MARGIN + KIT_TOP_BAR,
 #endif
-                                                   .titlebar_buttons_left = UI_TRAFFIC_LEFT,
+                                                   .titlebar_buttons_left = KIT_TRAFFIC_LEFT,
                                                    .theme = getenv("YCODE_DARK") ? CUI_THEME_DARK : CUI_THEME_LIGHT,
                                                    .app_id = "dev.ycode.app",
                                                    /* the platform's GPU renderer (Metal on macOS); CUI_RENDERER=opengl|software overrides */
@@ -193,8 +193,8 @@ int main(int argc, char **argv) {
     bool timing = getenv("YCODE_BENCH") && !strcmp(getenv("YCODE_BENCH"), "start");   /* where the start goes */
     bool restore = getenv("YCODE_BENCH") && !strcmp(getenv("YCODE_BENCH"), "restore");   /* a restart's things, as they come */
     double t_app = yc_now();
-    ui_kit_host_install();   /* (cui-kit's words, marks, shortcuts and ycode's themes before the look: ui_look_install) */
-    ui_look_install(cui_app_ui(app));
+    ui_kit_host_install();   /* (ykit's words, marks, shortcuts and ycode's themes before the look: kit_look_install) */
+    kit_look_install(cui_app_ui(app));
     double t_look = yc_now();
     ui_fonts_install(cui_app_ui(app));
     double t_fonts = yc_now();

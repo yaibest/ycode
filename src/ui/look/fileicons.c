@@ -90,14 +90,14 @@ yc_file_kind yc_file_kind_of(const char *name) {
     return known ? *known : (kind){ G_PLAIN, NULL, PLAIN_C };
 }
 
-#define LINE(a, b, c, d) ((yc_stroke){ YC_STROKE_LINE, { (a), (b), (c), (d), 0 } })
-#define CIRCLE(x, y, r) ((yc_stroke){ YC_STROKE_CIRCLE, { (x), (y), (r), 0, 0 } })
-#define ARC(x, y, r, f, t) ((yc_stroke){ YC_STROKE_ARC, { (x), (y), (r), (f), (t) } })
+#define LINE(a, b, c, d) ((kit_stroke){ KIT_STROKE_LINE, { (a), (b), (c), (d), 0 } })
+#define CIRCLE(x, y, r) ((kit_stroke){ KIT_STROKE_CIRCLE, { (x), (y), (r), 0, 0 } })
+#define ARC(x, y, r, f, t) ((kit_stroke){ KIT_STROKE_ARC, { (x), (y), (r), (f), (t) } })
 
 /* the folder, 15 x 12 with (x, y) its top left; open: the front tips forward */
 void ui_icon_folder(cui_ctx *ui, float x, float y, bool open, cui_color c) {
-    float h = YC_STROKE_W / 2, l = x + h, t = y + h, r = x + 15 - h, b = y + 12 - h, cr = 2, tab_end = l + 5, lid = t + 2;
-    yc_stroke s[12];
+    float h = KIT_STROKE_W / 2, l = x + h, t = y + h, r = x + 15 - h, b = y + 12 - h, cr = 2, tab_end = l + 5, lid = t + 2;
+    kit_stroke s[12];
     int n = 0;
     s[n++] = LINE(l, b - cr, l, t + cr);
     s[n++] = ARC(l + cr, t + cr, cr, -PI_F, -HALF_PI_F);
@@ -119,20 +119,20 @@ void ui_icon_folder(cui_ctx *ui, float x, float y, bool open, cui_color c) {
         s[n++] = LINE(r - cr, b, l + cr, b);
         s[n++] = ARC(l + cr, b - cr, cr, HALF_PI_F, PI_F);
     }
-    ui_stroke(ui, s, n, YC_STROKE_W, c);
+    kit_stroke_draw(ui, s, n, KIT_STROKE_W, c);
 }
 
 /* a sheet with a folded corner, w x h at (x, y) */
 static void document(cui_ctx *ui, float x, float y, float w, float h, cui_color c) {
     float r = 3, fold = w * 0.3f, right = x + w, bottom = y + h;
-    yc_stroke s[11] = {
+    kit_stroke s[11] = {
         ARC(x + r, y + r, r, -PI_F, -HALF_PI_F), LINE(x + r, y, right - fold, y), LINE(right - fold, y, right, y + fold),
         LINE(right, y + fold, right, bottom - r), ARC(right - r, bottom - r, r, 0, HALF_PI_F), LINE(right - r, bottom, x + r, bottom),
         ARC(x + r, bottom - r, r, HALF_PI_F, PI_F), LINE(x, bottom - r, x, y + r),
         LINE(right - fold, y, right - fold, y + fold - r), ARC(right - fold + r, y + fold - r, r, HALF_PI_F, PI_F),
         LINE(right - fold + r, y + fold, right, y + fold),
     };
-    ui_stroke(ui, s, 11, YC_STROKE_W, c);
+    kit_stroke_draw(ui, s, 11, KIT_STROKE_W, c);
 }
 
 /* letters drawn in lines on a 4 x 6 grid each, 1.5 apart, scaled to about 11 wide */
@@ -191,7 +191,7 @@ static void monogram(cui_ctx *ui, const char *text, float cx, float cy, cui_colo
     for (const char *p = text; *p; p++) { const letter *l = letter_of(*p); width += l ? l->w : 4; count++; }
     width += GAP * (float)(count > 0 ? count - 1 : 0);
     float scale = fminf(11.0f / width, 1.3f), left = cx - width * scale / 2, top = cy - 3.0f * scale, x = 0;
-    yc_stroke s[32];
+    kit_stroke s[32];
     int n = 0;
     for (const char *p = text; *p; p++) {
         const letter *l = letter_of(*p);
@@ -207,11 +207,11 @@ static void monogram(cui_ctx *ui, const char *text, float cx, float cy, cui_colo
         }
         x += (l ? l->w : 4) + GAP;
     }
-    ui_stroke(ui, s, n, YC_STROKE_W, c);
+    kit_stroke_draw(ui, s, n, KIT_STROKE_W, c);
 }
 
 /* the outline of a rounded rectangle: four sides and four corner arcs (Winc's rounded_outline) */
-static int rounded_outline(yc_stroke *s, float x, float y, float w, float h, float r) {
+static int rounded_outline(kit_stroke *s, float x, float y, float w, float h, float r) {
     float right = x + w, bottom = y + h;
     s[0] = LINE(x + r, y, right - r, y);
     s[1] = ARC(right - r, y + r, r, -HALF_PI_F, 0);
@@ -230,49 +230,49 @@ static void file_glyph(cui_ctx *ui, float x, float y, kind k, cui_color c) {
 #define L(x0, y0, x1, y1) LINE(cx + (x0) * s, cy + (y0) * s, cx + (x1) * s, cy + (y1) * s)
     switch (k.g) {
     case G_CODE: {
-        yc_stroke m[4] = { L(-1.25f, -2.5f, -3.5f, 0), L(-3.5f, 0, -1.25f, 2.5f), L(1.25f, -2.5f, 3.5f, 0), L(3.5f, 0, 1.25f, 2.5f) };
-        ui_stroke(ui, m, 4, YC_STROKE_W, c);
+        kit_stroke m[4] = { L(-1.25f, -2.5f, -3.5f, 0), L(-3.5f, 0, -1.25f, 2.5f), L(1.25f, -2.5f, 3.5f, 0), L(3.5f, 0, 1.25f, 2.5f) };
+        kit_stroke_draw(ui, m, 4, KIT_STROKE_W, c);
         break;
     }
     case G_TEXT: {
         document(ui, cx - 4.75f, cy - 6, 9.5f, 12, c);
-        yc_stroke m[3] = { LINE(cx - 2.5f, cy - 1.5f, cx + 2.5f, cy - 1.5f), LINE(cx - 2.5f, cy + 1, cx + 2.5f, cy + 1),
+        kit_stroke m[3] = { LINE(cx - 2.5f, cy - 1.5f, cx + 2.5f, cy - 1.5f), LINE(cx - 2.5f, cy + 1, cx + 2.5f, cy + 1),
                            LINE(cx - 2.5f, cy + 3.5f, cx + 0.75f, cy + 3.5f) };
-        ui_stroke(ui, m, 3, YC_STROKE_W, c);
+        kit_stroke_draw(ui, m, 3, KIT_STROKE_W, c);
         break;
     }
     case G_DATA: {
-        yc_stroke keys[2] = { L(-2.75f, -1.5f, -2.75f, -1.5f), L(-2.75f, 1.75f, -2.75f, 1.75f) };
-        yc_stroke vals[2] = { L(-0.5f, -1.5f, 3, -1.5f), L(-0.5f, 1.75f, 2, 1.75f) };
-        ui_stroke(ui, keys, 2, DOT, c);
-        ui_stroke(ui, vals, 2, YC_STROKE_W, c);
+        kit_stroke keys[2] = { L(-2.75f, -1.5f, -2.75f, -1.5f), L(-2.75f, 1.75f, -2.75f, 1.75f) };
+        kit_stroke vals[2] = { L(-0.5f, -1.5f, 3, -1.5f), L(-0.5f, 1.75f, 2, 1.75f) };
+        kit_stroke_draw(ui, keys, 2, DOT, c);
+        kit_stroke_draw(ui, vals, 2, KIT_STROKE_W, c);
         break;
     }
     case G_SHELL: {
-        yc_stroke m[3] = { L(-3.25f, -2.25f, -1, 0), L(-1, 0, -3.25f, 2.25f), L(0.5f, 2.25f, 3.25f, 2.25f) };
-        ui_stroke(ui, m, 3, YC_STROKE_W, c);
+        kit_stroke m[3] = { L(-3.25f, -2.25f, -1, 0), L(-1, 0, -3.25f, 2.25f), L(0.5f, 2.25f, 3.25f, 2.25f) };
+        kit_stroke_draw(ui, m, 3, KIT_STROKE_W, c);
         break;
     }
     case G_JSON: {
         for (int side = -1; side <= 1; side += 2) {
             float sd = (float)side;
-            yc_stroke m[6] = { L(sd * 1, -3.5f, sd * 2, -3), L(sd * 2, -3, sd * 2, -0.75f), L(sd * 2, -0.75f, sd * 3, 0),
+            kit_stroke m[6] = { L(sd * 1, -3.5f, sd * 2, -3), L(sd * 2, -3, sd * 2, -0.75f), L(sd * 2, -0.75f, sd * 3, 0),
                                L(sd * 3, 0, sd * 2, 0.75f), L(sd * 2, 0.75f, sd * 2, 3), L(sd * 2, 3, sd * 1, 3.5f) };
-            ui_stroke(ui, m, 6, YC_STROKE_W, c);
+            kit_stroke_draw(ui, m, 6, KIT_STROKE_W, c);
         }
         break;
     }
     case G_MARKDOWN: {
-        yc_stroke m[4] = { L(-0.75f, -3.25f, -1.5f, 3.25f), L(1.75f, -3.25f, 1, 3.25f), L(-3, -1.25f, 3.25f, -1.25f), L(-3.25f, 1.25f, 3, 1.25f) };
-        ui_stroke(ui, m, 4, YC_STROKE_W, c);
+        kit_stroke m[4] = { L(-0.75f, -3.25f, -1.5f, 3.25f), L(1.75f, -3.25f, 1, 3.25f), L(-3, -1.25f, 3.25f, -1.25f), L(-3.25f, 1.25f, 3, 1.25f) };
+        kit_stroke_draw(ui, m, 4, KIT_STROKE_W, c);
         break;
     }
     case G_GIT: {
         float node = 1.1f, tx = cx + 2.25f * s, ty = cy - 2.25f * s, bx = cx - 2.25f * s, by = cy + 2.25f * s;
         float ax = cx + (-2.25f + node) * s, ay = cy + (-2.25f + node) * s;
-        yc_stroke m[4] = { L(-2.25f, -3.75f, -2.25f, 2.25f - node), CIRCLE(tx, ty, node * s), CIRCLE(bx, by, node * s),
+        kit_stroke m[4] = { L(-2.25f, -3.75f, -2.25f, 2.25f - node), CIRCLE(tx, ty, node * s), CIRCLE(bx, by, node * s),
                            ARC(ax, ay, (2.25f + 2.25f - node) * s, 0, HALF_PI_F) };
-        ui_stroke(ui, m, 4, YC_STROKE_W, c);
+        kit_stroke_draw(ui, m, 4, KIT_STROKE_W, c);
         break;
     }
     case G_CONFIG: {
@@ -284,73 +284,73 @@ static void file_glyph(cui_ctx *ui, float x, float y, kind k, cui_color c) {
             pts[j][0] = cx + rr * cosf(ang);
             pts[j][1] = cy + rr * sinf(ang);
         }
-        yc_stroke m[33];
+        kit_stroke m[33];
         for (int i = 0; i < 32; i++) m[i] = LINE(pts[i][0], pts[i][1], pts[(i + 1) % 32][0], pts[(i + 1) % 32][1]);
         m[32] = CIRCLE(cx, cy, hub);
-        ui_stroke(ui, m, 33, YC_STROKE_W, c);
+        kit_stroke_draw(ui, m, 33, KIT_STROKE_W, c);
         break;
     }
     case G_INFO: {
-        yc_stroke dot[1] = { L(0, -3, 0, -3) }, m[3] = { L(-1, -0.75f, 0, -0.75f), L(0, -0.75f, 0, 3), L(-1.25f, 3, 1.25f, 3) };
-        ui_stroke(ui, dot, 1, DOT, c);
-        ui_stroke(ui, m, 3, YC_STROKE_W, c);
+        kit_stroke dot[1] = { L(0, -3, 0, -3) }, m[3] = { L(-1, -0.75f, 0, -0.75f), L(0, -0.75f, 0, 3), L(-1.25f, 3, 1.25f, 3) };
+        kit_stroke_draw(ui, dot, 1, DOT, c);
+        kit_stroke_draw(ui, m, 3, KIT_STROKE_W, c);
         break;
     }
     case G_IMAGE: {   /* a rounded frame with mountains and a sun; the mountains stand on its bottom edge */
-        yc_stroke m[12];
+        kit_stroke m[12];
         int n = rounded_outline(m, cx - 3.5f * s, cy - 3.25f * s, 7 * s, 6.5f * s, 1.5f);
         m[n++] = L(-3.5f, 2.5f, -1, -0.25f);
         m[n++] = L(-1, -0.25f, 1, 1.75f);
         m[n++] = L(1, 1.75f, 2, 0.75f);
         m[n++] = L(2, 0.75f, 3.5f, 2.25f);
-        ui_stroke(ui, m, n, YC_STROKE_W, c);
-        yc_stroke sun[1] = { L(1.5f, -1.5f, 1.5f, -1.5f) };
-        ui_stroke(ui, sun, 1, DOT - 0.4f, c);
+        kit_stroke_draw(ui, m, n, KIT_STROKE_W, c);
+        kit_stroke sun[1] = { L(1.5f, -1.5f, 1.5f, -1.5f) };
+        kit_stroke_draw(ui, sun, 1, DOT - 0.4f, c);
         break;
     }
     case G_ARCHIVE: {   /* a rounded box with a zip down the middle, its pull below */
-        yc_stroke m[11];
+        kit_stroke m[11];
         int n = rounded_outline(m, cx - 3.5f * s, cy - 3.5f * s, 7 * s, 7 * s, 1.5f);
         m[n++] = L(-0.6f, -3.5f, 0, -3.5f);
         m[n++] = L(-0.6f, -2.25f, 0.6f, -2.25f);
         m[n++] = L(-0.6f, -1, 0.6f, -1);
-        ui_stroke(ui, m, n, YC_STROKE_W, c);
+        kit_stroke_draw(ui, m, n, KIT_STROKE_W, c);
         cui_draw_rect(ui, (cui_rect){ cx - 1 * s, cy + 0.5f * s, 2 * s, 2.25f * s }, CUI_CORNERS(0.75f), c);
         break;
     }
     case G_AUDIO: {
-        yc_stroke m[2] = { L(0.75f, 2, 0.75f, -3.25f), L(0.75f, -3.25f, 3, -2.25f) }, head[1] = { L(-0.9f, 2.25f, -0.9f, 2.25f) };
-        ui_stroke(ui, m, 2, YC_STROKE_W, c);
-        ui_stroke(ui, head, 1, DOT + 1, c);
+        kit_stroke m[2] = { L(0.75f, 2, 0.75f, -3.25f), L(0.75f, -3.25f, 3, -2.25f) }, head[1] = { L(-0.9f, 2.25f, -0.9f, 2.25f) };
+        kit_stroke_draw(ui, m, 2, KIT_STROKE_W, c);
+        kit_stroke_draw(ui, head, 1, DOT + 1, c);
         break;
     }
     case G_VIDEO: {   /* a rounded screen with a play triangle */
-        yc_stroke m[11];
+        kit_stroke m[11];
         int n = rounded_outline(m, cx - 3.5f * s, cy - 3 * s, 7 * s, 6 * s, 1.5f);
         m[n++] = L(-1, -1.5f, -1, 1.5f);
         m[n++] = L(-1, -1.5f, 1.75f, 0);
         m[n++] = L(1.75f, 0, -1, 1.5f);
-        ui_stroke(ui, m, n, YC_STROKE_W, c);
+        kit_stroke_draw(ui, m, n, KIT_STROKE_W, c);
         break;
     }
     case G_FONT: {
-        yc_stroke m[3] = { L(-3.25f, 3, 0, -3.25f), L(0, -3.25f, 3.25f, 3), L(-1.75f, 0.75f, 1.75f, 0.75f) };
-        ui_stroke(ui, m, 3, YC_STROKE_W, c);
+        kit_stroke m[3] = { L(-3.25f, 3, 0, -3.25f), L(0, -3.25f, 3.25f, 3), L(-1.75f, 0.75f, 1.75f, 0.75f) };
+        kit_stroke_draw(ui, m, 3, KIT_STROKE_W, c);
         break;
     }
     case G_BINARY: {   /* the sheet with two rows of three dots */
         document(ui, cx - 4.75f, cy - 6, 9.5f, 12, c);
-        yc_stroke d[6];
+        kit_stroke d[6];
         const float at[6][2] = { { -2.25f, -0.25f }, { 0, -0.25f }, { 2.25f, -0.25f }, { -2.25f, 2.5f }, { 0, 2.5f }, { 2.25f, 2.5f } };
         for (int i = 0; i < 6; i++) d[i] = LINE(cx + at[i][0], cy + at[i][1], cx + at[i][0], cy + at[i][1]);
-        ui_stroke(ui, d, 6, 1.75f, c);
+        kit_stroke_draw(ui, d, 6, 1.75f, c);
         break;
     }
     case G_LOCK: {
-        yc_stroke m[11] = { ARC(cx, cy - 1.25f * s, 1.75f * s, -PI_F, 0), L(-1.75f, -1.25f, -1.75f, 0), L(1.75f, -1.25f, 1.75f, 0) };
-        ui_stroke(ui, m, 3, YC_STROKE_W, c);
+        kit_stroke m[11] = { ARC(cx, cy - 1.25f * s, 1.75f * s, -PI_F, 0), L(-1.75f, -1.25f, -1.75f, 0), L(1.75f, -1.25f, 1.75f, 0) };
+        kit_stroke_draw(ui, m, 3, KIT_STROKE_W, c);
         int n = rounded_outline(m, cx - 3 * s, cy, 6 * s, 3.75f * s, 1);
-        ui_stroke(ui, m, n, YC_STROKE_W, c);
+        kit_stroke_draw(ui, m, n, KIT_STROKE_W, c);
         break;
     }
     case G_DOCKER: {   /* three containers below, two above (small solid squares), a hull under them */
@@ -358,35 +358,35 @@ static void file_glyph(cui_ctx *ui, float x, float y, kind k, cui_color c) {
         float sz = 2 * s;
         for (int i = 0; i < 5; i++)
             cui_draw_rect(ui, (cui_rect){ cx + at[i][0] * s - sz / 2, cy + at[i][1] * s - sz / 2, sz, sz }, CUI_CORNERS(0.4f), c);
-        yc_stroke hull[1] = { L(-3.5f, 3, 3.5f, 3) };
-        ui_stroke(ui, hull, 1, YC_STROKE_W, c);
+        kit_stroke hull[1] = { L(-3.5f, 3, 3.5f, 3) };
+        kit_stroke_draw(ui, hull, 1, KIT_STROKE_W, c);
         break;
     }
     case G_LICENSE: {
-        yc_stroke m[3] = { CIRCLE(cx, cy - 1 * s, 2.25f * s), L(-1.1f, 1, -1.75f, 3.5f), L(1.1f, 1, 1.75f, 3.5f) };
-        ui_stroke(ui, m, 3, YC_STROKE_W, c);
+        kit_stroke m[3] = { CIRCLE(cx, cy - 1 * s, 2.25f * s), L(-1.1f, 1, -1.75f, 3.5f), L(1.1f, 1, 1.75f, 3.5f) };
+        kit_stroke_draw(ui, m, 3, KIT_STROKE_W, c);
         break;
     }
     case G_KEY: {
-        yc_stroke m[3] = { CIRCLE(cx - 1.5f * s, cy - 1.5f * s, 1.6f * s), L(-0.35f, -0.35f, 3, 3), L(1.75f, 1.75f, 2.75f, 0.75f) };
-        ui_stroke(ui, m, 3, YC_STROKE_W, c);
+        kit_stroke m[3] = { CIRCLE(cx - 1.5f * s, cy - 1.5f * s, 1.6f * s), L(-0.35f, -0.35f, 3, 3), L(1.75f, 1.75f, 2.75f, 0.75f) };
+        kit_stroke_draw(ui, m, 3, KIT_STROKE_W, c);
         break;
     }
     case G_PACKAGE: {
-        yc_stroke m[9] = { L(0, -3.5f, 3, -1.75f), L(3, -1.75f, 3, 1.75f), L(3, 1.75f, 0, 3.5f), L(0, 3.5f, -3, 1.75f), L(-3, 1.75f, -3, -1.75f),
+        kit_stroke m[9] = { L(0, -3.5f, 3, -1.75f), L(3, -1.75f, 3, 1.75f), L(3, 1.75f, 0, 3.5f), L(0, 3.5f, -3, 1.75f), L(-3, 1.75f, -3, -1.75f),
                            L(-3, -1.75f, 0, -3.5f), L(-3, -1.75f, 0, 0), L(0, 0, 3, -1.75f), L(0, 0, 0, 3.5f) };
-        ui_stroke(ui, m, 9, YC_STROKE_W, c);
+        kit_stroke_draw(ui, m, 9, KIT_STROKE_W, c);
         break;
     }
     case G_TABLE: {
-        yc_stroke m[7] = { L(-3.25f, -3, 3.25f, -3), L(3.25f, -3, 3.25f, 3), L(3.25f, 3, -3.25f, 3), L(-3.25f, 3, -3.25f, -3),
+        kit_stroke m[7] = { L(-3.25f, -3, 3.25f, -3), L(3.25f, -3, 3.25f, 3), L(3.25f, 3, -3.25f, 3), L(-3.25f, 3, -3.25f, -3),
                            L(-3.25f, -0.75f, 3.25f, -0.75f), L(-3.25f, 1.25f, 3.25f, 1.25f), L(-0.5f, -3, -0.5f, 3) };
-        ui_stroke(ui, m, 7, YC_STROKE_W, c);
+        kit_stroke_draw(ui, m, 7, KIT_STROKE_W, c);
         break;
     }
     case G_DATABASE: {   /* a cylinder: a whole ellipse on top, half of one below, two sides; ellipses as 10 segments each */
         const float rx = 3, ry = 1.2f;
-        yc_stroke m[22];
+        kit_stroke m[22];
         int n = 0;
         for (int e = 0; e < 2; e++) {
             float y = e ? 2.5f : -2.5f, from = 0, to = e ? PI_F : 2 * PI_F;
@@ -397,22 +397,22 @@ static void file_glyph(cui_ctx *ui, float x, float y, kind k, cui_color c) {
         }
         m[n++] = L(-rx, -2.5f, -rx, 2.5f);
         m[n++] = L(rx, -2.5f, rx, 2.5f);
-        ui_stroke(ui, m, n, YC_STROKE_W, c);
+        kit_stroke_draw(ui, m, n, KIT_STROKE_W, c);
         break;
     }
     case G_JAVA: {   /* a cup wider at the top, a handle on the right, two wisps of steam */
-        yc_stroke m[9] = { L(-3.25f, -0.5f, 1.75f, -0.5f), L(-3.25f, -0.5f, -2.5f, 3), L(-2.5f, 3, 1, 3), L(1, 3, 1.75f, -0.5f),
+        kit_stroke m[9] = { L(-3.25f, -0.5f, 1.75f, -0.5f), L(-3.25f, -0.5f, -2.5f, 3), L(-2.5f, 3, 1, 3), L(1, 3, 1.75f, -0.5f),
                            ARC(cx + 2 * s, cy + 0.9f * s, 1.1f * s, -HALF_PI_F, HALF_PI_F),
                            L(-1.6f, -2, -1, -3), L(-1, -3, -1.6f, -4), L(0.3f, -2, 0.9f, -3), L(0.9f, -3, 0.3f, -4) };
-        ui_stroke(ui, m, 9, YC_STROKE_W, c);
+        kit_stroke_draw(ui, m, 9, KIT_STROKE_W, c);
         break;
     }
     case G_PROJECT: {   /* a rounded block below, two shorter layers above it */
-        yc_stroke m[10];
+        kit_stroke m[10];
         int n = rounded_outline(m, cx - 3.5f * s, cy - 0.25f * s, 7 * s, 3.75f * s, 1.5f);
         m[n++] = L(-2.5f, -1.75f, 2.5f, -1.75f);
         m[n++] = L(-1.5f, -3.25f, 1.5f, -3.25f);
-        ui_stroke(ui, m, n, YC_STROKE_W, c);
+        kit_stroke_draw(ui, m, n, KIT_STROKE_W, c);
         break;
     }
     case G_LETTERS: monogram(ui, k.letters, cx, cy, c); break;
@@ -438,43 +438,43 @@ void ui_icon_symbol(cui_ctx *ui, float x, float y, int kind, cui_color c) {
     switch (kind) {
     case YC_SYM_FUNCTION: case YC_SYM_METHOD: {   /* a cube: the hexagon and three edges from the middle */
         const float w = 3, h = 1.75f;
-        yc_stroke m[9] = { L(0, -2 * h, w, -h), L(w, -h, w, h), L(w, h, 0, 2 * h), L(0, 2 * h, -w, h), L(-w, h, -w, -h), L(-w, -h, 0, -2 * h),
+        kit_stroke m[9] = { L(0, -2 * h, w, -h), L(w, -h, w, h), L(w, h, 0, 2 * h), L(0, 2 * h, -w, h), L(-w, h, -w, -h), L(-w, -h, 0, -2 * h),
                            L(-w, -h, 0, 0), L(0, 0, w, -h), L(0, 0, 0, 2 * h) };
-        ui_stroke(ui, m, 9, YC_STROKE_W, c);
+        kit_stroke_draw(ui, m, 9, KIT_STROKE_W, c);
         break;
     }
     case YC_SYM_TYPE: {   /* a card with a header line */
-        yc_stroke m[9];
+        kit_stroke m[9];
         float w = 6 * s, h = 6 * s;
         int n = rounded_outline(m, cx - w / 2, cy - h / 2, w, h, 1.5f);
         m[n++] = L(-3, -1, 3, -1);
-        ui_stroke(ui, m, n, YC_STROKE_W, c);
+        kit_stroke_draw(ui, m, n, KIT_STROKE_W, c);
         break;
     }
     case YC_SYM_MODULE:
         for (int side = -1; side <= 1; side += 2) {   /* braces */
             float sd = (float)side;
-            yc_stroke m[6] = { L(sd * 1, -3.5f, sd * 2, -3), L(sd * 2, -3, sd * 2, -0.75f), L(sd * 2, -0.75f, sd * 3, 0),
+            kit_stroke m[6] = { L(sd * 1, -3.5f, sd * 2, -3), L(sd * 2, -3, sd * 2, -0.75f), L(sd * 2, -0.75f, sd * 3, 0),
                                L(sd * 3, 0, sd * 2, 0.75f), L(sd * 2, 0.75f, sd * 2, 3), L(sd * 2, 3, sd * 1, 3.5f) };
-            ui_stroke(ui, m, 6, YC_STROKE_W, c);
+            kit_stroke_draw(ui, m, 6, KIT_STROKE_W, c);
         }
         break;
     case YC_SYM_VARIABLE: {   /* a circle with a dot */
-        yc_stroke ring[1] = { CIRCLE(cx, cy, 3 * s) }, dot[1] = { LINE(cx, cy, cx, cy) };
-        ui_stroke(ui, ring, 1, YC_STROKE_W, c);
-        ui_stroke(ui, dot, 1, DOT, c);
+        kit_stroke ring[1] = { CIRCLE(cx, cy, 3 * s) }, dot[1] = { LINE(cx, cy, cx, cy) };
+        kit_stroke_draw(ui, ring, 1, KIT_STROKE_W, c);
+        kit_stroke_draw(ui, dot, 1, DOT, c);
         break;
     }
     case YC_SYM_HEADING: {   /* lines of text, the last short */
-        yc_stroke m[3] = { L(-3.25f, -2.5f, 3.25f, -2.5f), L(-3.25f, 0, 3.25f, 0), L(-3.25f, 2.5f, 1, 2.5f) };
-        ui_stroke(ui, m, 3, YC_STROKE_W, c);
+        kit_stroke m[3] = { L(-3.25f, -2.5f, 3.25f, -2.5f), L(-3.25f, 0, 3.25f, 0), L(-3.25f, 2.5f, 1, 2.5f) };
+        kit_stroke_draw(ui, m, 3, KIT_STROKE_W, c);
         break;
     }
     default:
         for (int side = -1; side <= 1; side += 2) {   /* brackets */
             float sd = (float)side;
-            yc_stroke m[3] = { L(sd * 1.25f, -3.25f, sd * 3, -3.25f), L(sd * 3, -3.25f, sd * 3, 3.25f), L(sd * 3, 3.25f, sd * 1.25f, 3.25f) };
-            ui_stroke(ui, m, 3, YC_STROKE_W, c);
+            kit_stroke m[3] = { L(sd * 1.25f, -3.25f, sd * 3, -3.25f), L(sd * 3, -3.25f, sd * 3, 3.25f), L(sd * 3, 3.25f, sd * 1.25f, 3.25f) };
+            kit_stroke_draw(ui, m, 3, KIT_STROKE_W, c);
         }
     }
 #undef L

@@ -19,7 +19,7 @@ ycode 和 YRemote（`../yremote`）用的是同一套底层和界面部件，以
 - **两个应用钉的版本已经漂开**：CUI 是 ycode `e2fcd01`、YRemote `7d1767b`；libnpf 是 ycode `78de12c`、YRemote `bf7948f`，两边都从 fork 的 `ycode` 分支取。只有 cui-kit 一致（`77b8ce7`）。
 - **YRemote 重复实现了底层**：`base/util`、`sha256`（内容和 ycode 的不同）、`os/{proc,fs,http,wake,clipboard,ipc,svc,time,font}`。
 - **ycode 的下层已经干净**：`base/os/text/syntax/media/diagram` 由 `check-deps.sh` 约束，只往下依赖。规模：os 6.8k 行，base 1.5k 行，text 加 syntax 14.6k 行。
-- **cui-kit 的公开头文件带着 ycode 的名字**：`look.h` 里有 `yc_palette`、`ui_pal()`、`ui_c()`，`icons.h` 里有 `yc_stroke`；ycode 里约 825 处在用。
+- **cui-kit 的公开头文件带着 ycode 的名字**：`look.h` 里有 `kit_palette`、`kit_pal()`、`kit_c()`，`icons.h` 里有 `kit_stroke`；ycode 里约 825 处在用。
 - **模型直连已经能单独编译**：只用 `test_llm.c`、`sse.c`、`llm_*.c`，加上 base 的 util/url 和 `os/fs`，34 项检查全过。唯一的外部依赖是 `proto/msg.h`。
 - **驱动和 core 绑死**：`drv_*.c` 都 include `core_internal.h`，各引用线程状态和消息 27–49 处，`yc_driver` 也定义在那里。
 - **界面部件读 ycode 的数据**：`tabs.c` 引用 model / 资源 / 命令 97 处，`composer.c` 70 处，`threadlist.c` 58 处，`chat.c` 53 处。编辑器 14 个文件里只有 `editor.c`、`edmenu.c`、`park.c` 碰这些。

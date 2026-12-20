@@ -26,7 +26,7 @@
 **要的**：property 和 variable、heading 和 decorator、tag 和 keyword 这类现在只能同色的，能分别配色。
 
 - 主题文件加一个可选的 `"tokens"` 对象，键是 token 的名字（`keyword`、`builtin`、`type`、`string`、`escape`、`number`、`comment`、`function`、`decorator`、`property`、`variable`、`tag`、`attribute`、`heading`、`emphasis`、`strong`、`link`、`inserted`、`deleted`、`warning`），值是 `#RRGGBB`。没写的 token 用现在的映射回落到 9 个槽，所以现有的主题文件一个字都不用改，颜色也不会变。
-- `yc_theme_tokens` 加 `yc_color tok[YC_TOK_COUNT]` 和一个“设过”的位图；`yc_palette_build` 把没设的从 `syntax[]` 填进来。
+- `kit_theme_tokens` 加 `kit_color tok[YC_TOK_COUNT]` 和一个“设过”的位图；`kit_palette_build` 把没设的从 `syntax[]` 填进来。
 - CUI：`cui_syntax_kind` 在 `CUI_SYNTAX_CONSTANT` 后面**追加**槽位，现有的值不变；主题里的 `syntax[10]` 跟着加长。CUI 自带的高亮器（`cui_code.c` 的 `TK_*`）不产出新槽，它的静态断言要从“个数相等”改成“前 10 个对得上”。照规矩先读 `third_party/cui/CLAUDE.md`，并在 `README.ycode.md` 里记一笔。
 - `syncolor.c` 的映射改成一对一（token → 同名的槽），合并的逻辑挪到调色板里做。**span 里只放种类，不放颜色**，所以切换主题时不用重算 span，代码块缓存的键也不用变。
 - 设置页的主题说明和 `CMD_THEME_NEW` 写出的示例文件里，加上 `tokens` 的写法。

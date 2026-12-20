@@ -21,7 +21,7 @@ static struct {
 } U;
 
 static void parse_all(const ui_res *r) {
-    yc_theme_clear_added();
+    kit_theme_clear_added();
     U.nbad = U.more = 0;
     const char *p = r->blob, *end = r->blob + r->n;
     while (p && p < end) {
@@ -40,10 +40,10 @@ static void parse_all(const ui_res *r) {
             if (len > 0) break;
             continue;
         }
-        yc_theme_tokens t;
+        kit_theme_tokens t;
         char why[160] = "";
         memset(&t, 0, sizeof t);
-        if (!yc_theme_parse(p, (size_t)len, &t, why, sizeof why) || !yc_theme_add(&t)) {
+        if (!yc_theme_parse(p, (size_t)len, &t, why, sizeof why) || !kit_theme_add(&t)) {
             if (U.nbad < BAD_MAX) { yc_snprintf(U.bad[U.nbad].name, sizeof U.bad[0].name, "%s", head); yc_snprintf(U.bad[U.nbad].why, sizeof U.bad[0].why, "%s", why[0] ? why : TR(themes_full)); U.nbad++; }
         }
         p += len;
@@ -59,7 +59,7 @@ void ui_themes_frame(cui_ctx *ui) {
         U.applied_once = true;
         yc_snprintf(U.applied[1], sizeof U.applied[1], "%s", dark);
         yc_snprintf(U.applied[0], sizeof U.applied[0], "%s", light);
-        ui_look_choose(ui, dark[0] ? dark : NULL, light[0] ? light : NULL);
+        kit_look_choose(ui, dark[0] ? dark : NULL, light[0] ? light : NULL);
     }
 }
 

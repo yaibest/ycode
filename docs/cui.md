@@ -32,7 +32,7 @@
 - `cui_draw_text_slanted`：绕基线倾斜的文字（模拟斜体），预览标签的标题用它（Winc 的 0.25）。
 - 调试构建里同一帧两个可交互部件 id 相同时，CUI 在 stderr 报一次（`cui: two interactive parts share id ...`，带两个矩形）：它们共用悬停和点击，一次点击会被两个都收到（侧栏的收起、展开按钮曾经同名，点收起又被展开）。同一帧里可能同时出现的按钮要用不同的 id 或 `cui_push_id`。
 - 一帧之内，按键之后才到的修饰键变化留到下一帧生效（`late_mods`）：快速按 ⌘, 时 ⌘ 的抬起常和按键落在同一批事件里，原来这一帧看到的修饰键是 0，快捷键丢失（帧越慢越常见）。
-- `cui_hovered_id`：这一帧鼠标下的可交互部件（按上一帧布局、裁剪和浮层命中），构建之前就知道；`ui_hovering` 用它，所以被滚动区裁掉或被标题、菜单盖住的行不再算悬停。
+- `cui_hovered_id`：这一帧鼠标下的可交互部件（按上一帧布局、裁剪和浮层命中），构建之前就知道；`kit_hovering` 用它，所以被滚动区裁掉或被标题、菜单盖住的行不再算悬停。
 - `cui_theme.menu`（`cui_menu_look`）：菜单的行高、留白、宽度、分隔线、圆角、高亮色，以及 `instant`（开合和高亮不做动画）。ycode 用 Winc 的尺寸：行 24、上下 5、分隔线 9、无动画；高亮和列表行的悬停一样（2026-11-27 起不再是强调色底）。所有条目的颜色由 kit 的 `kit_item_color` 统一：悬停（以及菜单里指针和键盘共用的当前项）用 hover，选中或当前的一项用 selected（列表没有键盘时用 selected_unfocused），按下或打开着的按钮才用 selected_inactive；行画底色用 `kit_row_band`（卡片里，左右缩 8）或 `kit_item_band`（弹层里），不要自己挑颜色。菜单往下移时上一项多亮一帧的问题已修（`cui__menu_nav_lit`）。
 - `cui_theme.code`（`cui_code_look`，2026-12-13）：代码所在的底色。没设时 CUI 用自己的算法（深色是 `SURFACE` 往 `BACKGROUND` 混 40%，浅色是 `SURFACE_MUTED`），换了带色相的主题（One Dark 这类）diff 和代码块的底色就和编辑器对不上。ycode 在 `look.c` 的 builder 里给：`editor_bg` = 调色板的 `editor_bg`（代码编辑器、diff、十六进制视图），`block_bg` = `group_bg`（代码块、JSON 视图，和对话里 `codeblock.c` 的代码块一样），`inline_bg` = `selected_inactive`（Markdown 的行内代码；原来对话里是文字色 14%、预览里是 `ACTIVE`，两处不一样）。切换主题时跟着别的颜色一起过渡。diff 增删行的底色仍是 `SUCCESS` / `DANGER`（即主题的 git 新增色和错误色）的透明叠色。
 - `cui_strings.unchanged_line` / `unchanged_lines`：diff 折叠行的文字（“15 行未改动”），`kit_cui_strings` 从 `git.ftl` 取；`%d` 是 CUI 唯一替换的东西，不当 printf 格式。`kit_cui_strings` 改成在 `main.c` 的帧循环里每帧调用（语言没变时只比较一个整数），原来只在日期选择器和 Markdown 预览里调用，别处的 CUI 文字在没打开过它们之前是英文。

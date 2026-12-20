@@ -121,7 +121,7 @@ typedef struct ed_doc {
     char *theirs;                  /* the disk version that conflicts with unsaved edits, NULL none */
     bool theirs_restored;          /* theirs: the disk changed after the backup that was restored (not while open) */
     size_t pulse_first, pulse_last; /* lines that changed on disk, tinted for a moment */
-    ui_clock pulse;
+    kit_clock pulse;
     cui_rect area;                 /* the canvas last frame */
     float gutter, cw;
     cui_ctx *ui;

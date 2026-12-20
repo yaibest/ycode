@@ -6,7 +6,7 @@
 
 ## 现在
 
-- `src/ui/look/theme.c` 已经有全套：两个内置主题（`night`、`day`）、主题登记表（`yc_theme_count` / `yc_theme_at` / `yc_theme_find` / `yc_theme_add`）、从少量基础色推导出全部颜色的 `yc_palette_build`、以及解析 JSON 主题文件的 `yc_theme_parse`。
+- `src/ui/look/theme.c` 已经有全套：两个内置主题（`night`、`day`）、主题登记表（`kit_theme_count` / `kit_theme_at` / `kit_theme_find` / `kit_theme_add`）、从少量基础色推导出全部颜色的 `kit_palette_build`、以及解析 JSON 主题文件的 `yc_theme_parse`。
 - `yc_theme_parse` 有单元测试（`tests/unit/test_theme.c`），**没有 fuzz target**，应用里没有任何地方调用它。
 - 设置里的主题只有一项 `PREF_THEME`（`ui.theme`：浅色 / 深色 / 跟随系统），固定用两个内置主题。
 
@@ -35,10 +35,10 @@
 | 环节 | 做法 |
 |---|---|
 | 读 | 新资源 `RK_THEMES`：core 在 IO 车道列出 `themes/` 并读入每个文件，打成一个 blob（文件名、字节）。目录有监视，文件变了就出新版本 |
-| 解析 | UI 收到资源时对每个文件调 `yc_theme_parse`，成功的 `yc_theme_add`。解析留在 UI：`theme.c` 在 `ui/look/`，core 不依赖它 |
+| 解析 | UI 收到资源时对每个文件调 `yc_theme_parse`，成功的 `kit_theme_add`。解析留在 UI：`theme.c` 在 `ui/look/`，core 不依赖它 |
 | 出错 | 解析失败的文件不加入列表；设置页在那个文件名旁边显示 `yc_theme_parse` 给的原因（外部文件的原话，照原样显示） |
 | 第一帧 | 当前选中的主题要在第一帧就有，否则启动时会先闪一下内置主题。core 把“选中的那一两个主题文件的内容”随 `EV_SETTINGS` 一起发（它本来就在 `EV_HELLO` 之前发，为的是第一帧有语言和主题） |
-| 改文件即生效 | 资源出了新版本、且改的是正在用的主题时，重新解析并 `yc_palette_build`，下一帧换色。写主题的人保存一下就能看到 |
+| 改文件即生效 | 资源出了新版本、且改的是正在用的主题时，重新解析并 `kit_palette_build`，下一帧换色。写主题的人保存一下就能看到 |
 
 ### 上限
 
@@ -46,7 +46,7 @@
 |---|---|---|
 | 主题文件数 | 64 | 多的不读，设置页写明“还有 N 个没有加载” |
 | 单个文件 | 64 KB | 跳过并在设置页标出“文件太大” |
-| 登记表 | 现有的上限（`yc_theme_add` 满了返回 false） | 同第一行 |
+| 登记表 | 现有的上限（`kit_theme_add` 满了返回 false） | 同第一行 |
 
 ## 设置里怎么选
 
@@ -66,7 +66,7 @@
 
 ## 生效
 
-`ui_settings_frame` 里现在只按 `PREF_THEME` 调 `cui_set_theme`。接上之后：当前外观（浅或深，跟随系统时由系统定）→ 取对应的主题 `id` → `yc_theme_find` → `yc_palette_build` → 交给 `look.c` 现有的那条通路。终端的 16 个 ANSI 色和语法高亮色都在同一份调色板里，一起换。
+`ui_settings_frame` 里现在只按 `PREF_THEME` 调 `cui_set_theme`。接上之后：当前外观（浅或深，跟随系统时由系统定）→ 取对应的主题 `id` → `kit_theme_find` → `kit_palette_build` → 交给 `look.c` 现有的那条通路。终端的 16 个 ANSI 色和语法高亮色都在同一份调色板里，一起换。
 
 ## 测试
 
@@ -85,5 +85,5 @@
 ## 没验证的
 
 - `EV_SETTINGS` 现在能不能带二进制内容（主题文件的字节），还是要另加一个随它一起发的消息。
-- `look.c` 现在是把内置的两份调色板交给 CUI，还是已经能接任意一份 `yc_palette`；后者的话生效那一步几乎不用改。
-- `yc_theme_add` 的登记表上限是多少。
+- `look.c` 现在是把内置的两份调色板交给 CUI，还是已经能接任意一份 `kit_palette`；后者的话生效那一步几乎不用改。
+- `kit_theme_add` 的登记表上限是多少。

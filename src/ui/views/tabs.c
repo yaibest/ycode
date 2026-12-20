@@ -34,11 +34,11 @@ static struct {
     /* the lifted tab: drawn at the pointer over everything; its top eases between the strip and the pointer */
     bool lift_out;           /* T.out when its ease began */
     float lift_from_x, lift_from;   /* where it was then, as an offset from the pointer */
-    ui_clock lift_clock;
+    kit_clock lift_clock;
     cui_rect lift;           /* last frame, for the self test */
     /* a tab moved over by the dragged one slides to its new place (and the gap left by the dragged one) */
     float slide[MAX_TABS];
-    ui_clock slide_clock[MAX_TABS];
+    kit_clock slide_clock[MAX_TABS];
     int slide_ntabs;         /* M.ntabs when they were set: a tab opened or closed renumbers them, and they are dropped */
     cui_rect rects[MAX_TABS];
     int shown_was[YC_PANES]; /* each pane's shown tab when it was last scrolled into sight (uid + 1, 0 none) */
@@ -61,7 +61,7 @@ bool ui_tabs_test_ghost(void);
 static int strip_at(cui_vec2 m, int from) {   /* another pane's strip under the pointer, -1 none */
     for (int l = 0; l < YC_PANES; l++) {
         cui_rect s = T.strip[l];
-        if (l == from || s.w <= 0 || m.x < s.x || m.x >= s.x + s.w || m.y < s.y - UI_TAB_GAP || m.y >= s.y + s.h + UI_TAB_GAP) continue;
+        if (l == from || s.w <= 0 || m.x < s.x || m.x >= s.x + s.w || m.y < s.y - KIT_TAB_GAP || m.y >= s.y + s.h + KIT_TAB_GAP) continue;
         for (int i = 0; i < M.ntabs; i++) if (M.tabs[i].pane == l) return l;   /* a strip still drawn: its pane has tabs */
     }
     return -1;
@@ -100,15 +100,15 @@ bool ui_tabs_drop_hint(cui_vec2 m, cui_rect *out) {
 /* the part of a slide still to go: added to where the tab is laid out */
 static float slide_left(cui_ctx *ui, int i) {
     if (i < 0 || i >= MAX_TABS || T.slide[i] == 0) return 0;
-    if (T.slide_ntabs != M.ntabs || ui_clock_done(ui, T.slide_clock[i])) { T.slide[i] = 0; return 0; }
-    return T.slide[i] * (1 - ui_clock_progress(ui, T.slide_clock[i]));
+    if (T.slide_ntabs != M.ntabs || kit_clock_done(ui, T.slide_clock[i])) { T.slide[i] = 0; return 0; }
+    return T.slide[i] * (1 - kit_clock_progress(ui, T.slide_clock[i]));
 }
 
 static void slide_start(cui_ctx *ui, int i, float by) {
     if (i < 0 || i >= MAX_TABS) return;
     if (T.slide_ntabs != M.ntabs) { memset(T.slide, 0, sizeof T.slide); T.slide_ntabs = M.ntabs; }
     T.slide[i] = slide_left(ui, i) + by;
-    T.slide_clock[i] = ui_clock_start(ui, TAB_SLIDE);
+    T.slide_clock[i] = kit_clock_start(ui, TAB_SLIDE);
 }
 
 static void swap_tabs(int a, int b) {
@@ -329,50 +329,50 @@ static void tab_title(const ui_tab *t, char *out, size_t cap) {
 
 static void paint_tab(cui_ctx *ui, cui_rect r, void *user) {
     const tab_paint *t = user;
-    const yc_palette *p = ui_pal();
+    const kit_palette *p = kit_pal();
     r.w -= t->trail;
     r.x += t->dx;
-    if (t->lifted) { cui_draw_rect(ui, r, CUI_CORNERS(UI_RADIUS_TAB), ui_c(p->hover)); return; }
-    if (t->active) cui_draw_rect(ui, r, CUI_CORNERS(UI_RADIUS_TAB), ui_c(p->tab_fill));
-    else if (t->hovered) cui_draw_rect(ui, r, CUI_CORNERS(UI_RADIUS_TAB), ui_c(p->hover));
-    if (t->divider) cui_draw_rect(ui, (cui_rect){ r.x + r.w + UI_TAB_GAP / 2 - 0.5f, r.y + (r.h - TAB_DIVIDER) / 2, 1, TAB_DIVIDER },
-                                  CUI_CORNERS(0), ui_c(p->tab_divider));
+    if (t->lifted) { cui_draw_rect(ui, r, CUI_CORNERS(KIT_RADIUS_TAB), kit_c(p->hover)); return; }
+    if (t->active) cui_draw_rect(ui, r, CUI_CORNERS(KIT_RADIUS_TAB), kit_c(p->tab_fill));
+    else if (t->hovered) cui_draw_rect(ui, r, CUI_CORNERS(KIT_RADIUS_TAB), kit_c(p->hover));
+    if (t->divider) cui_draw_rect(ui, (cui_rect){ r.x + r.w + KIT_TAB_GAP / 2 - 0.5f, r.y + (r.h - TAB_DIVIDER) / 2, 1, TAB_DIVIDER },
+                                  CUI_CORNERS(0), kit_c(p->tab_divider));
     float cy = r.y + r.h / 2, ix = r.x + 10;
-    cui_color muted = ui_c(p->text_muted);
+    cui_color muted = kit_c(p->text_muted);
     if (t->kind == TAB_FILE) ui_icon_file(ui, ix, cy, t->file, p->dark);
-    else if (t->kind == TAB_DIFF) ui_icon_git(ui, ix + 6, cy, 1.0f, ui_c(p->accent));
-    else if (t->kind == TAB_PSEUDO_TERM) ui_icon_terminal(ui, ix + 6, cy, t->active ? ui_c(p->text) : muted);
-    else ui_icon_sessions(ui, ix + 6, cy, 0.86f, t->active ? ui_c(p->text) : muted);
+    else if (t->kind == TAB_DIFF) kit_icon_git(ui, ix + 6, cy, 1.0f, kit_c(p->accent));
+    else if (t->kind == TAB_PSEUDO_TERM) kit_icon_terminal(ui, ix + 6, cy, t->active ? kit_c(p->text) : muted);
+    else kit_icon_sessions(ui, ix + 6, cy, 0.86f, t->active ? kit_c(p->text) : muted);
     float tx = ix + 12 + 7, right = r.x + r.w - 6 - 16 - 6;
     cui_push_clip(ui, (cui_rect){ tx, r.y, right - tx, r.h });
-    cui_vec2 at = { tx, ui_text_top(ui, CUI_FONT_BODY, UI_FONT, r.y, r.h) };
+    cui_vec2 at = { tx, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT, r.y, r.h) };
     /* a preview tab (replaced by the next one): its name a step lighter, not slanted */
-    yc_color name_c = t->preview ? (t->active ? p->text_muted : p->text_dim) : t->active ? p->text : p->text_muted;
-    cui_draw_text(ui, CUI_FONT_BODY, UI_FONT, at, ui_c(name_c), t->name, -1);
+    kit_color name_c = t->preview ? (t->active ? p->text_muted : p->text_dim) : t->active ? p->text : p->text_muted;
+    cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT, at, kit_c(name_c), t->name, -1);
     if (t->folder[0]) {
-        float fx = tx + cui_measure_text(ui, CUI_FONT_BODY, UI_FONT, t->name, -1).width + 6;
-        cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ fx, ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, r.y, r.h) }, ui_c(p->text_dim),
+        float fx = tx + cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT, t->name, -1).width + 6;
+        cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ fx, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT_SMALL, r.y, r.h) }, kit_c(p->text_dim),
                       t->folder, -1);
     }
     cui_pop_clip(ui);
     cui_rect close = { r.x + r.w - 6 - 16, r.y + (r.h - 16) / 2, 16, 16 };
     if (t->modified && !t->hovered) {   /* unsaved edits: a dot where the close button goes */
-        cui_draw_circle(ui, (cui_vec2){ close.x + 8, close.y + 8 }, 3, ui_c(p->modified_dot));
+        cui_draw_circle(ui, (cui_vec2){ close.x + 8, close.y + 8 }, 3, kit_c(p->modified_dot));
     } else if (t->busy && !t->hovered) {
         /* a running agent: the arc of a spinner where the close button goes */
-        ui_icon_refresh(ui, close.x + 8, close.y + 8, (float)cui_time(ui) * 1.25f, ui_c(p->accent));
+        kit_icon_refresh(ui, close.x + 8, close.y + 8, (float)cui_time(ui) * 1.25f, kit_c(p->accent));
         cui_request_wakeup(ui, 1.0f / 30);
     } else if (t->hovered || t->active) {
-        if (t->close_hovered) cui_draw_rect(ui, close, CUI_CORNERS(8), ui_c(p->hover));
-        ui_icon_close(ui, close.x + 8, close.y + 8, 6.5f, ui_c(t->close_hovered ? p->text_muted : p->text_dim));
+        if (t->close_hovered) cui_draw_rect(ui, close, CUI_CORNERS(8), kit_c(p->hover));
+        kit_icon_close(ui, close.x + 8, close.y + 8, 6.5f, kit_c(t->close_hovered ? p->text_muted : p->text_dim));
     }
 }
 
 /* a tab not of M.tabs, in a strip's look (C's terminals in the panel): 1 clicked, 2 its close clicked */
 /* its width with the gap after it, as ui_tabs_pseudo lays it out (a bar counting its room) */
 float ui_tabs_pseudo_width(cui_ctx *ui, const char *title) {
-    float w = (float)(int)(cui_measure_text(ui, CUI_FONT_BODY, UI_FONT, title, -1).width + TAB_CHROME + 0.999f);
-    return (w < UI_TAB_MIN ? UI_TAB_MIN : w) + UI_TAB_GAP;
+    float w = (float)(int)(cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT, title, -1).width + TAB_CHROME + 0.999f);
+    return (w < KIT_TAB_MIN ? KIT_TAB_MIN : w) + KIT_TAB_GAP;
 }
 
 int ui_tabs_pseudo(cui_ctx *ui, const char *id, const char *title, bool active) {
@@ -381,14 +381,14 @@ int ui_tabs_pseudo(cui_ctx *ui, const char *id, const char *title, bool active) 
     yc_snprintf(tp.name, sizeof tp.name, "%s", title);
     tp.kind = TAB_PSEUDO_TERM;
     tp.active = active;
-    tp.hovered = ui_hovering(ui, id);
-    tp.trail = UI_TAB_GAP;
+    tp.hovered = kit_hovering(ui, id);
+    tp.trail = KIT_TAB_GAP;
     cui_rect last = cui_get_rect(ui, cui_make_id(ui, id));
     cui_vec2 m = cui_mouse_pos(ui);
     cui_rect x = { last.x + last.w - tp.trail - 6 - 16, last.y + (last.h - 16) / 2, 16, 16 };
     tp.close_hovered = tp.hovered && m.x >= x.x && m.x < x.x + x.w && m.y >= x.y && m.y < x.y + x.h;
-    float w = ui_tabs_pseudo_width(ui, tp.name) - UI_TAB_GAP;
-    cui_canvas_result r = ui_painted(ui, id, CUI_PX(w + tp.trail), CUI_PX(UI_TAB_HEIGHT), paint_tab, &tp, sizeof tp);
+    float w = ui_tabs_pseudo_width(ui, tp.name) - KIT_TAB_GAP;
+    cui_canvas_result r = kit_painted(ui, id, CUI_PX(w + tp.trail), CUI_PX(KIT_TAB_HEIGHT), paint_tab, &tp, sizeof tp);
     return r.clicked ? (tp.close_hovered ? 2 : 1) : 0;
 }
 
@@ -399,11 +399,11 @@ typedef struct { tab_paint tp; cui_rect r; bool nowhere; } lift_paint;
 static void paint_lift(cui_ctx *ui, cui_rect full, void *user) {
     (void)full;
     lift_paint *l = user;
-    const yc_palette *p = ui_pal();
-    cui_draw_shadow(ui, l->r, CUI_CORNERS(UI_RADIUS_TAB), 12, 0, (cui_vec2){ 0, 3 }, ui_c(p->shadow));
-    cui_draw_rect_border(ui, l->r, CUI_CORNERS(UI_RADIUS_TAB), ui_c(p->popup_bg), ui_c(p->popup_border), 1);
+    const kit_palette *p = kit_pal();
+    cui_draw_shadow(ui, l->r, CUI_CORNERS(KIT_RADIUS_TAB), 12, 0, (cui_vec2){ 0, 3 }, kit_c(p->shadow));
+    cui_draw_rect_border(ui, l->r, CUI_CORNERS(KIT_RADIUS_TAB), kit_c(p->popup_bg), kit_c(p->popup_border), 1);
     paint_tab(ui, l->r, &l->tp);
-    if (l->nowhere) cui_draw_rect(ui, l->r, CUI_CORNERS(UI_RADIUS_TAB), ui_c(yc_alpha(p->popup_bg, 0.45f)));
+    if (l->nowhere) cui_draw_rect(ui, l->r, CUI_CORNERS(KIT_RADIUS_TAB), kit_c(kit_alpha(p->popup_bg, 0.45f)));
 }
 
 /* the dragged tab at the pointer: along its strip it keeps to the strip (and within it); off it, it goes with the
@@ -422,17 +422,17 @@ static void lift_tab(cui_ctx *ui, int leaf, const tab_paint *src, float w, cui_r
     cui_vec2 on = { sx - m.x, sy - m.y }, off = { x - m.x, y - m.y }, to = T.out ? off : on;
     if (T.out != T.lift_out) {
         cui_vec2 was = T.lift_out ? off : on;
-        float p = ui_clock_progress(ui, T.lift_clock);   /* from where it is now, partway through an ease */
+        float p = kit_clock_progress(ui, T.lift_clock);   /* from where it is now, partway through an ease */
         T.lift_from_x = T.lift_from_x + (was.x - T.lift_from_x) * p;
         T.lift_from = T.lift_from + (was.y - T.lift_from) * p;
         T.lift_out = T.out;
-        T.lift_clock = ui_clock_start(ui, LIFT_EASE);
-    } else if (ui_clock_done(ui, T.lift_clock)) {
+        T.lift_clock = kit_clock_start(ui, LIFT_EASE);
+    } else if (kit_clock_done(ui, T.lift_clock)) {
         T.lift_from_x = to.x;
         T.lift_from = to.y;
     }
-    l.r = (cui_rect){ m.x + ui_clock_between(ui, T.lift_clock, T.lift_from_x, to.x), m.y + ui_clock_between(ui, T.lift_clock, T.lift_from, to.y), w,
-                      UI_TAB_HEIGHT };
+    l.r = (cui_rect){ m.x + kit_clock_between(ui, T.lift_clock, T.lift_from_x, to.x), m.y + kit_clock_between(ui, T.lift_clock, T.lift_from, to.y), w,
+                      KIT_TAB_HEIGHT };
     int side;
     l.nowhere = T.out && drop_target(m, leaf, &side) < 0;
     T.lift = l.r;
@@ -449,7 +449,7 @@ static void tab_ghost(cui_ctx *ui) {
     if (g >= 1) { GHOST.on = false; return; }
     float e = 1 - (float)((1 - g) * (1 - g) * (1 - g)), w = roundf(GHOST.w * (1 - e));
     ghost_paint.trail = 0;
-    if (w >= 1) cui_canvas(ui, "tab-ghost", CUI_PX(w), CUI_PX(UI_TAB_HEIGHT), paint_tab, &ghost_paint, sizeof ghost_paint);
+    if (w >= 1) cui_canvas(ui, "tab-ghost", CUI_PX(w), CUI_PX(KIT_TAB_HEIGHT), paint_tab, &ghost_paint, sizeof ghost_paint);
     cui_request_wakeup(ui, 0);
 }
 
@@ -485,7 +485,7 @@ void ui_tabs_strip(cui_ctx *ui, int leaf, float max_w) {
         tp.modified = t->kind == TAB_FILE && ui_editor_dirty(t->root, t->path);
         char id[32];
         yc_snprintf(id, sizeof id, "tab-%u", (unsigned)t->uid);
-        tp.hovered = ui_hovering(ui, id);
+        tp.hovered = kit_hovering(ui, id);
         tp.close_hovered = tp.hovered && mouse.x >= closes[i].x && mouse.x < closes[i].x + closes[i].w && mouse.y >= closes[i].y &&
                            mouse.y < closes[i].y + closes[i].h;
         /* the divider: between two tabs neither of which is current or hovered */
@@ -502,25 +502,25 @@ void ui_tabs_strip(cui_ctx *ui, int leaf, float max_w) {
                 tab_title(o, on, sizeof on);
                 if (!strcmp(on, tp.name)) others[no++] = o->path;
             }
-            if (no) ui_distinct_folder(t->path, others, no, folder, sizeof folder);
+            if (no) kit_distinct_folder(t->path, others, no, folder, sizeof folder);
         }
         /* Winc's tab_labels: as wide as the text, 80 to 180; a name cut in the middle, the folder at most 40 % of the room */
-        float text = cui_measure_text(ui, CUI_FONT_BODY, UI_FONT, tp.name, -1).width;
-        if (folder[0]) text += 6 + cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, folder, -1).width;
+        float text = cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT, tp.name, -1).width;
+        if (folder[0]) text += 6 + cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, folder, -1).width;
         float w = (float)(int)(text + TAB_CHROME + 0.999f);
-        if (w < UI_TAB_MIN) w = UI_TAB_MIN;
-        if (w > UI_TAB_MAX) w = UI_TAB_MAX;
+        if (w < KIT_TAB_MIN) w = KIT_TAB_MIN;
+        if (w > KIT_TAB_MAX) w = KIT_TAB_MAX;
         float room = w - TAB_CHROME;
         char full[128];
         yc_snprintf(full, sizeof full, "%s", tp.name);
-        if (!folder[0]) ui_fit_text(ui, CUI_FONT_BODY, UI_FONT, full, room, true, tp.name, sizeof tp.name);
+        if (!folder[0]) kit_fit_text(ui, CUI_FONT_BODY, KIT_FONT, full, room, true, tp.name, sizeof tp.name);
         else {
-            float fw = cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, folder, -1).width;
+            float fw = cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, folder, -1).width;
             if (fw > room * 0.4f) fw = room * 0.4f;
-            ui_fit_text(ui, CUI_FONT_BODY, UI_FONT, full, room - 6 - fw, true, tp.name, sizeof tp.name);
-            float left = room - 6 - cui_measure_text(ui, CUI_FONT_BODY, UI_FONT, tp.name, -1).width;
-            float whole = cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, folder, -1).width;
-            if (left >= (whole < 24 ? whole : 24)) ui_fit_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, folder, left, true, tp.folder, sizeof tp.folder);
+            kit_fit_text(ui, CUI_FONT_BODY, KIT_FONT, full, room - 6 - fw, true, tp.name, sizeof tp.name);
+            float left = room - 6 - cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT, tp.name, -1).width;
+            float whole = cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, folder, -1).width;
+            if (left >= (whole < 24 ? whole : 24)) kit_fit_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, folder, left, true, tp.folder, sizeof tp.folder);
         }
         tps[k] = tp;
         ws[k] = w;
@@ -532,11 +532,11 @@ void ui_tabs_strip(cui_ctx *ui, int leaf, float max_w) {
     float total = 0, at_shown = 0;
     for (int k = 0; k < nl; k++) {
         if (k == ks) at_shown = total;
-        total += ws[k] + (k + 1 < nl ? UI_TAB_GAP : 0);
+        total += ws[k] + (k + 1 < nl ? KIT_TAB_GAP : 0);
     }
     bool overflow = max_w > 0 && total > max_w && nl > 1;
-    float view = max_w - MORE_BUTTON - UI_TAB_GAP;
-    if (view < UI_TAB_MIN) view = UI_TAB_MIN;
+    float view = max_w - MORE_BUTTON - KIT_TAB_GAP;
+    if (view < KIT_TAB_MIN) view = KIT_TAB_MIN;
     char sid[24];
     yc_snprintf(sid, sizeof sid, "tabs-scroll-%d", leaf);
     int hidden = 0;
@@ -555,12 +555,12 @@ void ui_tabs_strip(cui_ctx *ui, int leaf, float max_w) {
         float pos = 0;
         for (int k = 0; k < nl; k++) {   /* not wholly in sight: counted in the menu's tooltip */
             if (pos < si.x - 0.5f || pos + ws[k] > si.x + si.view_w + 0.5f) hidden++;
-            pos += ws[k] + UI_TAB_GAP;
+            pos += ws[k] + KIT_TAB_GAP;
         }
     } else T.shown_was[leaf] = 0;
     cui_row(ui, .gap = 0, .align = CUI_ALIGN_CENTER) {
     if (overflow)
-        cui_scroll_begin(ui, &(cui_scroll_opts){ .id = sid, .horizontal = true, .strip = true, .width = CUI_PX(view), .height = CUI_PX(UI_TAB_HEIGHT) });
+        cui_scroll_begin(ui, &(cui_scroll_opts){ .id = sid, .horizontal = true, .strip = true, .width = CUI_PX(view), .height = CUI_PX(KIT_TAB_HEIGHT) });
     cui_row(ui, .gap = 0, .align = CUI_ALIGN_CENTER) {   /* each tab's canvas holds the gap after it */
     for (int k = lo; k <= hi && k < nl; k++) {
         int i = list[k];
@@ -577,12 +577,12 @@ void ui_tabs_strip(cui_ctx *ui, int leaf, float max_w) {
             if (g < 1) { float e = 1 - (float)((1 - g) * (1 - g) * (1 - g)); w = roundf(w * e); cui_request_wakeup(ui, 0); }
             else t->opened = 0;
         }
-        tp.trail = k < hi ? UI_TAB_GAP : 0;
+        tp.trail = k < hi ? KIT_TAB_GAP : 0;
         if (k == hi) tp.divider = false;
         tp.lifted = i == T.drag && T.dragging && !T.cancelled;
         tp.dx = slide_left(ui, i);
         if (tp.lifted || (k + 1 <= hi && list[k + 1] == T.drag && T.dragging && !T.cancelled)) tp.divider = false;   /* none against the slot */
-        cui_canvas_result r = cui_canvas_ex(ui, id, CUI_PX(w + tp.trail), CUI_PX(UI_TAB_HEIGHT), paint_tab, &tp, sizeof tp,
+        cui_canvas_result r = cui_canvas_ex(ui, id, CUI_PX(w + tp.trail), CUI_PX(KIT_TAB_HEIGHT), paint_tab, &tp, sizeof tp,
                                             &(cui_canvas_opts){ .unclipped = tp.dx != 0 });   /* sliding: drawn past its own box */
         r.rect.w -= tp.trail;
         T.rects[i] = r.rect;
@@ -613,7 +613,7 @@ void ui_tabs_strip(cui_ctx *ui, int leaf, float max_w) {
     if (overflow) {   /* every tab of the pane, those out of sight too */
         char more[24];
         TRF(more, sizeof more, tabs_more, TN("n", hidden));
-        cui_gap(ui, UI_TAB_GAP);
+        cui_gap(ui, KIT_TAB_GAP);
         kit_dropdown(ui, more, .icon = CUI_ICON_ELLIPSIS, .tip = more, .placement = CUI_PLACE_BOTTOM_END, .width = 260) {
             for (int k = 0; k < nl; k++) {
                 cui_push_id_int(ui, k);
@@ -625,8 +625,8 @@ void ui_tabs_strip(cui_ctx *ui, int leaf, float max_w) {
     }
     if (overflow) {   /* the strip in sight (its tabs scroll inside it) and the menu */
         cui_rect v = cui_get_rect(ui, cui_make_id(ui, sid));
-        T.strip[leaf] = (cui_rect){ v.x, v.y, v.w + UI_TAB_GAP + MORE_BUTTON, v.h };
-        T.more[leaf] = (cui_rect){ v.x + v.w + UI_TAB_GAP, v.y, MORE_BUTTON, v.h };
+        T.strip[leaf] = (cui_rect){ v.x, v.y, v.w + KIT_TAB_GAP + MORE_BUTTON, v.h };
+        T.more[leaf] = (cui_rect){ v.x + v.w + KIT_TAB_GAP, v.y, MORE_BUTTON, v.h };
     } else if (nl > 0) {   /* where the strip was, for a drag next frame (a pane may have no tab yet) */
         cui_rect a = T.rects[list[0]], b = T.rects[list[nl - 1]];
         T.strip[leaf] = (cui_rect){ a.x, a.y, b.x + b.w - a.x, a.h };
@@ -658,11 +658,11 @@ void ui_tabs_strip(cui_ctx *ui, int leaf, float max_w) {
                 T.dragging = true;
                 T.lift_out = false;
                 T.lift_from_x = T.lift_from = 0;
-                T.lift_clock = ui_clock_start(ui, 0);
+                T.lift_clock = kit_clock_start(ui, 0);
             }
             if (T.dragging) {   /* off its strip: past a tab's height above or below it, past its pane's room, or on another strip */
-                float right = strip.x + (max_w > 0 ? max_w : strip.w) + UI_TAB_HEIGHT;
-                bool near = mouse.y >= strip.y - UI_TAB_HEIGHT && mouse.y < strip.y + strip.h + UI_TAB_HEIGHT && mouse.x >= strip.x - UI_TAB_HEIGHT &&
+                float right = strip.x + (max_w > 0 ? max_w : strip.w) + KIT_TAB_HEIGHT;
+                bool near = mouse.y >= strip.y - KIT_TAB_HEIGHT && mouse.y < strip.y + strip.h + KIT_TAB_HEIGHT && mouse.x >= strip.x - KIT_TAB_HEIGHT &&
                             mouse.x < right;
                 T.out = !near || strip_at(mouse, leaf) >= 0;   /* back near its strip, it is put in order there again */
             }
@@ -674,15 +674,15 @@ void ui_tabs_strip(cui_ctx *ui, int leaf, float max_w) {
                     int n = list[at + 1];
                     float wn = T.rects[n].w;
                     swap_tabs(d, n);
-                    slide_start(ui, d, self.w + UI_TAB_GAP);
-                    slide_start(ui, n, -(wn + UI_TAB_GAP));
+                    slide_start(ui, d, self.w + KIT_TAB_GAP);
+                    slide_start(ui, n, -(wn + KIT_TAB_GAP));
                     T.drag = n;
                 } else if (at > 0 && at - 1 >= lo && mouse.x - T.grab_dx < T.rects[list[at - 1]].x + T.rects[list[at - 1]].w / 2) {
                     int n = list[at - 1];
                     float wn = T.rects[n].w;
                     swap_tabs(d, n);
-                    slide_start(ui, d, -(self.w + UI_TAB_GAP));
-                    slide_start(ui, n, wn + UI_TAB_GAP);
+                    slide_start(ui, d, -(self.w + KIT_TAB_GAP));
+                    slide_start(ui, n, wn + KIT_TAB_GAP);
                     T.drag = n;
                 }
             }

@@ -450,12 +450,12 @@ static void connection_fields(cui_ctx *ui) {
  * API may list thousands), a model added by its id at its foot. Its size does not follow its rows: searching or
  * switching to the picked ones changes the list, not the dialog. */
 static void models_panel(cui_ctx *ui, float height) {
-    const yc_palette *pal = ui_pal();
+    const kit_palette *pal = kit_pal();
     static int shown[LIST_MAX];
     int ns = 0, picked_n = picked();
     for (int i = 0; i < P.nrows; i++) if (matches(&P.rows[i], P.query) && (!P.filter || P.rows[i].on)) shown[ns++] = i;
-    cui_column(ui, .width = CUI_FILL, .height = height > 0 ? CUI_PX(height) : CUI_FILL, .gap = 10, .pad = 12, .radius = UI_RADIUS_CARD,
-               .bg = ui_c(pal->group_bg)) {
+    cui_column(ui, .width = CUI_FILL, .height = height > 0 ? CUI_PX(height) : CUI_FILL, .gap = 10, .pad = 12, .radius = KIT_RADIUS_CARD,
+               .bg = kit_c(pal->group_bg)) {
         cui_row(ui, .width = CUI_FILL, .gap = 6, .align = CUI_ALIGN_CENTER) {
             kit_text(ui, TR(provider_models), .medium = true, .nowrap = true);
             bool failed = P.status[0] && !P.seq && !M.provider_models.ok;

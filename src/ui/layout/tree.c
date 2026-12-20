@@ -38,27 +38,27 @@ void ui_layout_build(cui_ctx *ui, const ui_lnode *n) {
         break;
     }
     case LN_SPLIT: {
-        ui_split_opts o;
+        kit_split_opts o;
         memset(&o, 0, sizeof o);
         if (n->split) n->split(ui, &o);
-        ui_split_info info;
-        ui_split_begin(ui, &o, &info);
+        kit_split_info info;
+        kit_split_begin(ui, &o, &info);
         for (int k = 0; k < 2; k++) {
             int p = info.floating ? 1 - k : k;   /* floating: the part under it first */
-            if (ui_split_part(ui, p)) { ui_layout_build(ui, n->kids[p]); ui_split_part_end(ui); }
+            if (kit_split_part(ui, p)) { ui_layout_build(ui, n->kids[p]); kit_split_part_end(ui); }
         }
-        ui_split_end(ui);
+        kit_split_end(ui);
         break;
     }
     case LN_SECTION: {
-        ui_section s;
+        kit_stack_section s;
         memset(&s, 0, sizeof s);
         if (n->section) n->section(ui, &s);
         if (!s.shown_id && !s.hidden && !s.gap_after) {
-            if (ui_section_begin(ui, &s)) { ui_layout_build(ui, n->kids[0]); ui_section_end(ui); }
-        } else if (ui_section_shown_begin(ui, &s)) {   /* (one that may be absent: folded in and out whole) */
-            if (ui_section_begin(ui, &s)) { ui_layout_build(ui, n->kids[0]); ui_section_end(ui); }
-            ui_section_shown_end(ui, &s);
+            if (kit_stack_section_begin(ui, &s)) { ui_layout_build(ui, n->kids[0]); kit_stack_section_end(ui); }
+        } else if (kit_stack_section_shown_begin(ui, &s)) {   /* (one that may be absent: folded in and out whole) */
+            if (kit_stack_section_begin(ui, &s)) { ui_layout_build(ui, n->kids[0]); kit_stack_section_end(ui); }
+            kit_stack_section_shown_end(ui, &s);
         }
         break;
     }

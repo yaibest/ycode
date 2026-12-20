@@ -7,7 +7,7 @@
 #include "base/util.h"
 #include "proto/link.h"
 #include "proto/route.h"
-#include <cuikit/kit.h>
+#include <ykit/kit.h>
 #include "ui/lang/tr.h"
 #include "ui/model.h"
 #include "client/res.h"

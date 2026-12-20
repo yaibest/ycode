@@ -14,12 +14,12 @@
  *   settings.c    the settings (settings.h): values, defaults, the core's copy, what a change does
  *   lang/         the interface's text in the language chosen (tr.h); tr_table.c, tr_ids.h generated from locales/
  *   view.c        the frame: shortcuts, toasts, what goes in the cards
- *   (the kit)     cui-kit (third_party/cui-kit, a submodule: yaibest/cui-kit): the components the views share
- *                 (cuikit/kit.h), the palette, the line icons, the motion clock, text fitting, the sizes (cuikit/look.h,
+ *   (the kit)     ykit (third_party/ykit, a submodule: yaibest/ykit): the components the views share
+ *                 (ykit/kit.h), the palette, the line icons, the motion clock, text fitting, the sizes (ykit/look.h,
  *                 metrics.h), split.c and stack.c; ycode gives it its words, marks and code colors (look/kithost.c)
  *   look/         how things look
- *     kithost.c   what ycode gives cui-kit (kit_host): its words, shortcuts, marks, code colors, its themes
- *     themefile.c theme files: a theme's tokens from JSON (the palette's derivation is cui-kit's)
+ *     kithost.c   what ycode gives ykit (kit_host): its words, shortcuts, marks, code colors, its themes
+ *     themefile.c theme files: a theme's tokens from JSON (the palette's derivation is ykit's)
  *     themes_builtin.c  the built-in themes after Night and Day: common IDEs' and editors' colors (no CUI)
  *     cuistrings.c  CUI's own words in the interface language (kit_cui_strings), the months' short names
  *     brandmarks.c  the agents' and makers' marks and ycode's own drawn as tinted textures (ui_icon_brand, ui_icon_logo)
@@ -96,11 +96,11 @@
  *     term.c      the terminal emulators (libghostty-vt), drawn cell by cell; Kitty images' PNG by media/image.c
  *     termpanel.c the terminal panel across the window: a root's terminals (shared by its threads), a tab each, maximize, hide
  *   tray/tray.c   the resident process's tray (`ycode --core`: the core on a thread, this on the main one; base, proto,
- *                 os, lang, cui-kit's cuikit/tray.h; no CUI): the menu bar item
+ *                 os, lang, ykit's ykit/tray.h; no CUI): the menu bar item
  *   layout/       the layouts as what they do (layout.h, docs/design/product/layout-composition.md)
  *     presets.c   A's and C's rows: a thread as a tab or the page, which projects the list has, where the views open
  *     tree.c      a layout's geometry as data (tree.h), built each frame; presets.c has A's and C's trees
- *     (split.c, stack.c: cui-kit's: cuikit/split.h, cuikit/stack.h)
+ *     (split.c, stack.c: ykit's: ykit/split.h, ykit/stack.h)
  *   test/         selftest.c (YCODE_SELFTEST*), bench.c (YCODE_BENCH), record.c (YCODE_RECORD: frames for a video),
  *                 scenes.c (YCODE_SCENE: the website's scenes)
  *
@@ -111,10 +111,10 @@
 
 #include "proto/msg.h"
 #include "ui/model.h"
-#include <cuikit/metrics.h>
-#include <cuikit/theme.h>
-#include <cuikit/look.h>
-#include <cuikit/kit.h>
+#include <ykit/metrics.h>
+#include <ykit/theme.h>
+#include <ykit/look.h>
+#include <ykit/kit.h>
 #include "ui/lang/tr.h"
 #include "ui/settings.h"
 #include "ui/layout/layout.h"
@@ -131,17 +131,17 @@ void ui_icon_folder(cui_ctx *ui, float x, float y, bool open, cui_color c);   /*
 void ui_icon_file(cui_ctx *ui, float x, float cy, const char *name, bool dark); /* the mark for the file's kind, in its color */
 void ui_icon_file_faded(cui_ctx *ui, float x, float cy, const char *name, bool dark, float alpha);   /* the same, that much opaque */
 
-/* ---- icons of ycode's own (brandmarks.c, fileicons.c); the line icons are cui-kit's (cuikit/look.h) ---- */
+/* ---- icons of ycode's own (brandmarks.c, fileicons.c); the line icons are ykit's (ykit/look.h) ---- */
 
 
 
 /* ---- the built-in themes after Night and Day (themes_builtin.c: common IDEs' colors; given to the kit at the start) ---- */
-int yc_themes_more(const yc_theme_tokens **out);
+int yc_themes_more(const kit_theme_tokens **out);
 
 /* ---- theme files (themefile.c) ---- */
 #include "ui/look/themefile.h"
 
-/* ---- what ycode gives cui-kit (kithost.c): once at the start, before any theme or frame ---- */
+/* ---- what ycode gives ykit (kithost.c): once at the start, before any theme or frame ---- */
 void ui_kit_host_install(void);
 
 /* ---- CUI's own words in the interface language (cuistrings.c) ---- */
@@ -151,8 +151,8 @@ const char *kit_month_short(int m);     /* m 0..11: "Jan", "1月" */
 /* ---- syntax colors (syncolor.c): the lexer's tokens as CUI spans ---- */
 
 struct yc_language;
-void ui_syntax_colors(cui_theme *t, const yc_palette *p);          /* the palette's syntax colors into CUI's kinds */
-cui_color ui_syntax_kind_color(const yc_palette *p, cui_syntax_kind k);   /* the color of a span's kind */
+void ui_syntax_colors(cui_theme *t, const kit_palette *p);          /* the palette's syntax colors into CUI's kinds */
+cui_color ui_syntax_kind_color(const kit_palette *p, cui_syntax_kind k);   /* the color of a span's kind */
 const struct yc_language *ui_syntax_for_path(const char *path, const char *text);
 const struct yc_language *ui_syntax_for_fence(const char *lang);   /* NULL when unknown */
 cui_syntax_span *ui_syntax_spans(const struct yc_language *l, const char *text, size_t len, int *count);   /* malloc'd, NULL when none */
@@ -952,28 +952,28 @@ void ui_dock_next_waiting(void);                     /* UI_K_NEXT_WAITING */
 void ui_dock_project(int place);                     /* UI_K_PROJECT_1..9 */
 void ui_frame_row(cui_ctx *ui, cui_box *b);          /* chrome.c: the row of the rail and the sidebar's split */
 /* the window's parts the layouts' trees put together (ui/layout/presets.c, tree.h): chrome.c's frame */
-void ui_frame_sidebar_split(cui_ctx *ui, ui_split_opts *o);   /* the sidebar's card beside the main column */
+void ui_frame_sidebar_split(cui_ctx *ui, kit_split_opts *o);   /* the sidebar's card beside the main column */
 void ui_frame_sidebar_top(cui_ctx *ui);                       /* the sidebar's bar, or room under the title bar */
-void ui_frame_term_split(cui_ctx *ui, ui_split_opts *o);      /* the content's card over the terminal's */
+void ui_frame_term_split(cui_ctx *ui, kit_split_opts *o);      /* the content's card over the terminal's */
 void ui_frame_term(cui_ctx *ui);                              /* the terminal panel in its card */
 void ui_frame_main_top(cui_ctx *ui);                          /* the main card's bar (A), the sidebar's toggle (C) */
 /* sidebar.c: A's sidebar */
 void ui_aside_context(cui_ctx *ui);                           /* the project button, the view's tools */
 void ui_aside_view(cui_ctx *ui);                              /* the files, search or Git view */
-void ui_aside_bots(cui_ctx *ui, ui_section *s);               /* the Bots section, folding */
+void ui_aside_bots(cui_ctx *ui, kit_stack_section *s);               /* the Bots section, folding */
 void ui_aside_bots_list(cui_ctx *ui);
-void ui_aside_threads(cui_ctx *ui, ui_section *s);            /* the threads section, its height dragged */
-void ui_bench_threads(cui_ctx *ui, ui_section *s);            /* the workbench's: not folding, its foot (the files' top) dragged */
+void ui_aside_threads(cui_ctx *ui, kit_stack_section *s);            /* the threads section, its height dragged */
+void ui_bench_threads(cui_ctx *ui, kit_stack_section *s);            /* the workbench's: not folding, its foot (the files' top) dragged */
 /* threadpage.c: C's sidebar, page and panel */
-void ui_csection_bots(cui_ctx *ui, ui_section *s);
+void ui_csection_bots(cui_ctx *ui, kit_stack_section *s);
 void ui_cbots_list(cui_ctx *ui);
-void ui_csection_threads(cui_ctx *ui, ui_section *s);
+void ui_csection_threads(cui_ctx *ui, kit_stack_section *s);
 void ui_cpage_card(cui_ctx *ui, cui_box *b);                  /* the card; what the page needs this frame */
-void ui_cpage_split(cui_ctx *ui, ui_split_opts *o);           /* the page beside the panel */
+void ui_cpage_split(cui_ctx *ui, kit_split_opts *o);           /* the page beside the panel */
 void ui_cpage_page(cui_ctx *ui);                              /* the conversation */
 void ui_cpanel_head(cui_ctx *ui);                             /* the panel's bar */
 void ui_cpanel_body(cui_ctx *ui, cui_box *b);
-void ui_cpanel_drawer(cui_ctx *ui, ui_split_opts *o);         /* the drawer beside the panel's content */
+void ui_cpanel_drawer(cui_ctx *ui, kit_split_opts *o);         /* the drawer beside the panel's content */
 void ui_cpanel_views(cui_ctx *ui);
 void ui_cpanel_content(cui_ctx *ui);                          /* a tab, the terminals or the launcher */
 void ui_cpage_picker(cui_ctx *ui);                            /* quick open over the card */
@@ -992,7 +992,7 @@ void ui_themes_frame(cui_ctx *ui);                       /* look/userthemes.c (S
 int ui_themes_bad(int i, const char **name, const char **why);   /* the files not loaded: their count; i < count fills name, why */
 int ui_themes_more(void);                                /* the files left out past the limit */
 /* views/roles.c (batch 8): RK_ROLES decoded, the settings' Roles page, the role's dialog */
-typedef struct { char id[33], name[65], agent[129], icon[33]; int color; bool enabled, sessions, bot; } ui_role;   /* sessions (J7): used in other threads; bot (12-10): shown as a bot (off: a plain role) */   /* icon: an agent id whose mark it shows, "" its name's first character; color 1..YC_BADGE_COLORS, 0 by its id */
+typedef struct { char id[33], name[65], agent[129], icon[33]; int color; bool enabled, sessions, bot; } ui_role;   /* sessions (J7): used in other threads; bot (12-10): shown as a bot (off: a plain role) */   /* icon: an agent id whose mark it shows, "" its name's first character; color 1..KIT_BADGE_COLORS, 0 by its id */
 void ui_role_avatar(cui_ctx *ui, const ui_role *r, float cx, float cy, float d);   /* roles.c: its mark or first character on its color, d across */
 void ui_role_kit_avatar(const ui_role *r, kit_avatar *out);   /* roles.c: its avatar for kit's chips, menu items and rows */
 int ui_roles(const ui_role **out);

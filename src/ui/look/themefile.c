@@ -1,5 +1,5 @@
 /* Theme files: a theme's tokens from JSON (yc_theme_parse, declared in ui_internal.h). The derivation of the
- * palette and the built-in themes are cui-kit's (third_party/cui-kit: theme.c); the files' format is ycode's
+ * palette and the built-in themes are ykit's (third_party/ykit: theme.c); the files' format is ycode's
  * (docs: the user's themes). Split out of theme.c on 2026-12-19 with the kit. */
 #include "ui/look/themefile.h"
 #include <string.h>
@@ -29,7 +29,7 @@ static int yc__hexdig(char c) {
 }
 
 /* "#RRGGBB" or "#RRGGBBAA" */
-static bool yc__color(yyjson_val *v, yc_color *out) {
+static bool yc__color(yyjson_val *v, kit_color *out) {
     if (!yyjson_is_str(v)) return false;
     const char *s = yyjson_get_str(v);
     size_t n = yyjson_get_len(v);
@@ -41,18 +41,18 @@ static bool yc__color(yyjson_val *v, yc_color *out) {
         if (d < 0) return false;
         x = x << 4 | (uint32_t)d;
     }
-    if (n == 9) { *out = yc_rgb_hex(x >> 8); out->a = (float)(x & 0xff) / 255.0f; }
-    else *out = yc_rgb_hex(x);
+    if (n == 9) { *out = kit_rgb_hex(x >> 8); out->a = (float)(x & 0xff) / 255.0f; }
+    else *out = kit_rgb_hex(x);
     return true;
 }
 
-static void yc__one(yyjson_val *obj, const char *key, yc_color *dst, yc__perr *e) {
+static void yc__one(yyjson_val *obj, const char *key, kit_color *dst, yc__perr *e) {
     yyjson_val *v = yyjson_obj_get(obj, key);
     if (v && !yc__color(v, dst)) yc__fail(e, "not a color (#RRGGBB)", key);
 }
 
 /* An array of n colors, or an object with the given names. */
-static void yc__list(yyjson_val *obj, const char *key, yc_color *dst, int n, const char *const *names, yc__perr *e) {
+static void yc__list(yyjson_val *obj, const char *key, kit_color *dst, int n, const char *const *names, yc__perr *e) {
     yyjson_val *v = yyjson_obj_get(obj, key);
     if (!v) return;
     if (yyjson_is_arr(v)) {
@@ -77,10 +77,10 @@ static void yc__copy_str(char *dst, size_t cap, yyjson_val *v) {
     dst[n] = 0;
 }
 
-bool yc_theme_parse(const char *json, size_t len, yc_theme_tokens *out, char *err, size_t errlen) {
-    static const char *const syn[YC_SC_COUNT] = { "text", "keyword", "builtin", "string", "number", "comment", "function", "decorator", "property" };
-    static const char *const git[YC_GIT_COUNT] = { "modified", "added", "deleted", "conflict" };
-    static const char *const toks[YC_TOKEN_COLORS] = { "text", "keyword", "builtin", "type", "string", "escape", "number", "comment",
+bool yc_theme_parse(const char *json, size_t len, kit_theme_tokens *out, char *err, size_t errlen) {
+    static const char *const syn[KIT_SC_COUNT] = { "text", "keyword", "builtin", "string", "number", "comment", "function", "decorator", "property" };
+    static const char *const git[KIT_GIT_COUNT] = { "modified", "added", "deleted", "conflict" };
+    static const char *const toks[KIT_TOKEN_COLORS] = { "text", "keyword", "builtin", "type", "string", "escape", "number", "comment",
         "function", "decorator", "property", "variable", "tag", "attribute", "heading", "emphasis", "strong", "link", "inserted",
         "deleted", "warning" };
     yc__perr e = { err, errlen, false };
@@ -92,14 +92,14 @@ bool yc_theme_parse(const char *json, size_t len, yc_theme_tokens *out, char *er
     yyjson_val *id = yyjson_obj_get(root, "id"), *dark = yyjson_obj_get(root, "dark"), *base = yyjson_obj_get(root, "base");
     if (!yyjson_is_str(id) || !yyjson_get_len(id)) yc__fail(&e, "missing", "id");
     if (dark && !yyjson_is_bool(dark)) yc__fail(&e, "expected true or false", "dark");
-    const yc_theme_tokens *from = NULL;
+    const kit_theme_tokens *from = NULL;
     if (base) {
-        if (!yyjson_is_str(base) || !(from = yc_theme_find(yyjson_get_str(base)))) yc__fail(&e, "unknown base theme", yyjson_get_str(base));
+        if (!yyjson_is_str(base) || !(from = kit_theme_find(yyjson_get_str(base)))) yc__fail(&e, "unknown base theme", yyjson_get_str(base));
     }
     if (e.failed) { yyjson_doc_free(doc); return false; }
-    if (!from) from = yc_theme_default(dark ? yyjson_get_bool(dark) : true);
+    if (!from) from = kit_theme_default(dark ? yyjson_get_bool(dark) : true);
 
-    yc_theme_tokens t = *from;
+    kit_theme_tokens t = *from;
     yc__copy_str(t.id, sizeof t.id, id);
     yyjson_val *name = yyjson_obj_get(root, "name");
     if (yyjson_is_str(name)) yc__copy_str(t.name, sizeof t.name, name);
@@ -119,11 +119,11 @@ bool yc_theme_parse(const char *json, size_t len, yc_theme_tokens *out, char *er
     yc__one(root, "error", &t.error, &e);
     yc__one(root, "warning", &t.warning, &e);
     yc__list(root, "gutter", t.gutter, 2, NULL, &e);
-    yc__list(root, "git", t.git, YC_GIT_COUNT, git, &e);
-    yc__list(root, "syntax", t.syntax, YC_SC_COUNT, syn, &e);
+    yc__list(root, "git", t.git, KIT_GIT_COUNT, git, &e);
+    yc__list(root, "syntax", t.syntax, KIT_SC_COUNT, syn, &e);
     yyjson_val *tk = yyjson_obj_get(root, "tokens");
     if (tk && !yyjson_is_obj(tk)) yc__fail(&e, "expected an object of token colors", "tokens");
-    else yc__list(root, "tokens", t.tok, YC_TOKEN_COLORS, toks, &e);   /* names only: an array would have to list all 21 */
+    else yc__list(root, "tokens", t.tok, KIT_TOKEN_COLORS, toks, &e);   /* names only: an array would have to list all 21 */
     yc__list(root, "ansi", t.ansi, 16, NULL, &e);
     yyjson_doc_free(doc);
     if (e.failed) return false;

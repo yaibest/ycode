@@ -10,7 +10,7 @@
  *   view switch   3 segments of 28 x 22 in a 26 high track, 8 from the card's right edge */
 #include "ui/ui_internal.h"
 #include "ui/env.h"
-#include <cuikit/split.h>
+#include <ykit/split.h>
 #include "client/res.h"
 #include <yyjson.h>
 #include <cui/cui_app.h>
@@ -23,11 +23,11 @@
 #define VIEW_SLIDE 0.150f
 #define SIDEBAR_SLIDE 0.200f
 #define NSEG 3
-#define TRACK_W (NSEG * UI_SEGMENT_W + (NSEG - 1) * UI_SEGMENT_SPACING + 4.0f)
+#define TRACK_W (NSEG * KIT_SEGMENT_W + (NSEG - 1) * KIT_SEGMENT_SPACING + 4.0f)
 
 static struct {
     int view_from;          /* the view the raised segment slides from */
-    ui_clock view_clock;
+    kit_clock view_clock;
     bool drag_down;         /* the bar was pressed last frame */
     double last_press;      /* for double clicks on the bar */
 } C;
@@ -36,9 +36,9 @@ static struct {
 
 static void view_icon(cui_ctx *ui, int view, float cx, float cy, cui_color c) {
     switch (view) {
-    case VIEW_FILES: ui_icon_files(ui, cx, cy, VIEW_ICON, c); break;
-    case VIEW_SEARCH: ui_icon_search(ui, cx, cy, VIEW_ICON, c); break;
-    default: ui_icon_git(ui, cx, cy, VIEW_ICON, c); break;
+    case VIEW_FILES: kit_icon_files(ui, cx, cy, VIEW_ICON, c); break;
+    case VIEW_SEARCH: kit_icon_search(ui, cx, cy, VIEW_ICON, c); break;
+    default: kit_icon_git(ui, cx, cy, VIEW_ICON, c); break;
     }
 }
 static const int view_names[NSEG] = { TR_view_files, TR_view_search, TR_view_git };
@@ -47,7 +47,7 @@ static const int view_keys[NSEG] = { UI_K_VIEW_FILES, UI_K_VIEW_SEARCH, UI_K_VIE
 void ui_set_view(cui_ctx *ui, int view) {
     if (view < 0 || view >= NSEG || view == M.sidebar_view) return;
     C.view_from = M.sidebar_view;
-    C.view_clock = ui_clock_start(ui, VIEW_SLIDE);
+    C.view_clock = kit_clock_start(ui, VIEW_SLIDE);
     M.sidebar_view = view;
     if (!M.sidebar_shown && !ui_lay()->views_in_panel) M.sidebar_shown = true;   /* C: its drawer's, not the sidebar's */
 }
@@ -85,13 +85,13 @@ static void paint_win_logo(cui_ctx *ui, cui_rect r, void *user) {
 
 static void paint_win_cap(cui_ctx *ui, cui_rect r, void *user) {
     const win_cap_paint *b = user;
-    const yc_palette *p = ui_pal();
+    const kit_palette *p = kit_pal();
     if (b->hovered) {
-        cui_color bg = b->kind == 2 ? (cui_color){ 196, 43, 28, 255 } : ui_c(p->hover);
+        cui_color bg = b->kind == 2 ? (cui_color){ 196, 43, 28, 255 } : kit_c(p->hover);
         cui_draw_rect(ui, r, CUI_CORNERS(0), bg);
     }
     cui_color fg = b->kind == 2 && b->hovered ? (cui_color){ 255, 255, 255, 255 }
-                 : ui_c(b->hovered ? p->text : p->text_muted);
+                 : kit_c(b->hovered ? p->text : p->text_muted);
     float cx = floorf(r.x + r.w / 2.0f) + 0.5f;
     float cy = floorf(r.y + r.h / 2.0f) + 0.5f;
     if (b->kind == 0) {   /* minimize: crisp 10px horizontal line */
@@ -117,12 +117,12 @@ static void nav_buttons(cui_ctx *ui, const char *where);
 
 static void win_caption_bar(cui_ctx *ui) {
     bool maxed = cui_app_window_state(NULL) == CUI_WINDOW_MAXIMIZED;
-    cui_row(ui, .id = "win-titlebar", .width = CUI_FILL, .height = CUI_PX(UI_WIN_TITLEBAR), .align = CUI_ALIGN_CENTER) {
+    cui_row(ui, .id = "win-titlebar", .width = CUI_FILL, .height = CUI_PX(KIT_WIN_TITLEBAR), .align = CUI_ALIGN_CENTER) {
         cui_row(ui, .height = CUI_FILL, .align = CUI_ALIGN_CENTER, .pad_left = 10, .gap = 4) {
             cui_canvas(ui, "win-logo", CUI_PX(22), CUI_FILL, paint_win_logo, NULL, 0);
             cui_box(ui, .width = CUI_PX(2)) {}
             const char *sid = M.sidebar_shown ? "sidebar-hide" : "sidebar-show";
-            if (ui_icon_button(ui, sid, M.sidebar_shown ? ICON_SIDEBAR : ICON_SIDEBAR_CLOSED, UI_BUTTON, TR(cmd_sidebar)))
+            if (ui_icon_button(ui, sid, M.sidebar_shown ? ICON_SIDEBAR : ICON_SIDEBAR_CLOSED, KIT_BUTTON, TR(cmd_sidebar)))
                 M.sidebar_shown = !M.sidebar_shown;
             nav_buttons(ui, "win");
         }
@@ -131,8 +131,8 @@ static void win_caption_bar(cui_ctx *ui) {
             static const char *const ids[3] = { "win-min", "win-max", "win-close" };
             const char *tips[3] = { TR(win_minimize), maxed ? TR(win_restore) : TR(win_maximize), TR(win_close) };
             for (int i = 0; i < 3; i++) {
-                win_cap_paint cp = { i, ui_hovering(ui, ids[i]), maxed };
-                cui_canvas_result r = ui_painted(ui, ids[i], CUI_PX(WIN_CAP_W), CUI_FILL, paint_win_cap, &cp, sizeof cp);
+                win_cap_paint cp = { i, kit_hovering(ui, ids[i]), maxed };
+                cui_canvas_result r = kit_painted(ui, ids[i], CUI_PX(WIN_CAP_W), CUI_FILL, paint_win_cap, &cp, sizeof cp);
                 if (r.hovered) kit_tooltip(ui, tips[i], UI_K_NONE);
                 if (r.clicked) {
                     if (i == 0) cui_app_minimize(NULL);
@@ -157,49 +157,49 @@ typedef struct {
 
 static void paint_button(cui_ctx *ui, cui_rect r, void *user) {
     const button_paint *b = user;
-    const yc_palette *p = ui_pal();
+    const kit_palette *p = kit_pal();
     /* Winc's draw_button: pressed in selected_inactive, the hover laid over it */
-    if (b->on) cui_draw_rect(ui, r, CUI_CORNERS(UI_RADIUS_ROW), ui_c(p->selected_inactive));
-    if (b->hovered) cui_draw_rect(ui, r, CUI_CORNERS(UI_RADIUS_ROW), ui_c(p->hover));
-    cui_color c = ui_c(b->off ? p->text_dim : b->hovered || b->on ? p->text : p->text_muted);
+    if (b->on) cui_draw_rect(ui, r, CUI_CORNERS(KIT_RADIUS_ROW), kit_c(p->selected_inactive));
+    if (b->hovered) cui_draw_rect(ui, r, CUI_CORNERS(KIT_RADIUS_ROW), kit_c(p->hover));
+    cui_color c = kit_c(b->off ? p->text_dim : b->hovered || b->on ? p->text : p->text_muted);
     float cx = r.x + r.w / 2, cy = r.y + r.h / 2;
     switch (b->icon) {
-    case ICON_SIDEBAR: case ICON_SIDEBAR_CLOSED: ui_icon_sidebar(ui, cx, cy, b->icon == ICON_SIDEBAR, c); break;
-    case ICON_PLUS: ui_icon_plus(ui, cx, cy, 10, c); break;
-    case ICON_REFRESH: ui_icon_refresh(ui, cx, cy, 0, c); break;
-    case ICON_ADD_FILE: ui_icon_add_file(ui, cx, cy, c); break;
-    case ICON_ADD_FOLDER: ui_icon_add_folder(ui, cx, cy, c); break;
-    case ICON_COLLAPSE_ALL: ui_icon_collapse_all(ui, cx, cy, c); break;
-    case ICON_CLEAR_RESULTS: ui_icon_clear_results(ui, cx, cy, c); break;
-    case ICON_EXPAND_ALL: ui_icon_expand_all(ui, cx, cy, c); break;
-    case ICON_LOCATE: ui_icon_locate(ui, cx, cy, c); break;
-    case ICON_MORE: ui_icon_more(ui, cx, cy, c); break;
-    case ICON_GEAR: ui_icon_gear(ui, cx, cy, c); break;
+    case ICON_SIDEBAR: case ICON_SIDEBAR_CLOSED: kit_icon_sidebar(ui, cx, cy, b->icon == ICON_SIDEBAR, c); break;
+    case ICON_PLUS: kit_icon_plus(ui, cx, cy, 10, c); break;
+    case ICON_REFRESH: kit_icon_refresh(ui, cx, cy, 0, c); break;
+    case ICON_ADD_FILE: kit_icon_add_file(ui, cx, cy, c); break;
+    case ICON_ADD_FOLDER: kit_icon_add_folder(ui, cx, cy, c); break;
+    case ICON_COLLAPSE_ALL: kit_icon_collapse_all(ui, cx, cy, c); break;
+    case ICON_CLEAR_RESULTS: kit_icon_clear_results(ui, cx, cy, c); break;
+    case ICON_EXPAND_ALL: kit_icon_expand_all(ui, cx, cy, c); break;
+    case ICON_LOCATE: kit_icon_locate(ui, cx, cy, c); break;
+    case ICON_MORE: kit_icon_more(ui, cx, cy, c); break;
+    case ICON_GEAR: kit_icon_gear(ui, cx, cy, c); break;
     case ICON_FAST: {   /* a bolt: the agent's faster speed (the composer's) */
         static const float pts[][2] = { { 1.8f, -6.5f }, { -3.6f, 0.8f }, { 0.2f, 0.8f }, { -1.8f, 6.5f }, { 3.6f, -0.8f }, { -0.2f, -0.8f }, { 1.8f, -6.5f } };
         for (int k = 0; k + 1 < 7; k++)
             cui_draw_line(ui, (cui_vec2){ cx + pts[k][0], cy + pts[k][1] }, (cui_vec2){ cx + pts[k + 1][0], cy + pts[k + 1][1] }, 1.25f, c);
         break;
     }
-    case ICON_CLOSE: ui_icon_close(ui, cx, cy, 8, c); break;
-    case ICON_NEW_THREAD: ui_icon_sessions(ui, cx, cy, 0.86f, c); break;
-    case ICON_WORKTREE: ui_icon_git(ui, cx, cy, 0.86f, c); break;
-    case ICON_CODE: ui_icon_code(ui, cx, cy, c); break;
-    case ICON_SPLIT: ui_icon_split(ui, cx, cy, c); break;
-    case ICON_EYE: ui_icon_eye(ui, cx, cy, c); break;
-    case ICON_FILTER: ui_icon_filter(ui, cx, cy, c); break;
-    case ICON_TERMINAL: ui_icon_terminal(ui, cx, cy, c); break;
-    case ICON_FILES: ui_icon_files(ui, cx, cy, 0.86f, c); break;
-    case ICON_GIT: ui_icon_git(ui, cx, cy, 0.86f, c); break;
-    case ICON_BACK: ui_icon_chevron(ui, cx, cy, 8, 3.14159265f, c); break;
-    case ICON_FORWARD: ui_icon_chevron(ui, cx, cy, 8, 0, c); break;
-    case ICON_SEARCH: ui_icon_search(ui, cx, cy, 0.86f, c); break;
-    case ICON_MAXIMIZE: case ICON_RESTORE: ui_icon_maximize(ui, cx, cy, b->icon == ICON_RESTORE, c); break;
+    case ICON_CLOSE: kit_icon_close(ui, cx, cy, 8, c); break;
+    case ICON_NEW_THREAD: kit_icon_sessions(ui, cx, cy, 0.86f, c); break;
+    case ICON_WORKTREE: kit_icon_git(ui, cx, cy, 0.86f, c); break;
+    case ICON_CODE: kit_icon_code(ui, cx, cy, c); break;
+    case ICON_SPLIT: kit_icon_split(ui, cx, cy, c); break;
+    case ICON_EYE: kit_icon_eye(ui, cx, cy, c); break;
+    case ICON_FILTER: kit_icon_filter(ui, cx, cy, c); break;
+    case ICON_TERMINAL: kit_icon_terminal(ui, cx, cy, c); break;
+    case ICON_FILES: kit_icon_files(ui, cx, cy, 0.86f, c); break;
+    case ICON_GIT: kit_icon_git(ui, cx, cy, 0.86f, c); break;
+    case ICON_BACK: kit_icon_chevron(ui, cx, cy, 8, 3.14159265f, c); break;
+    case ICON_FORWARD: kit_icon_chevron(ui, cx, cy, 8, 0, c); break;
+    case ICON_SEARCH: kit_icon_search(ui, cx, cy, 0.86f, c); break;
+    case ICON_MAXIMIZE: case ICON_RESTORE: kit_icon_maximize(ui, cx, cy, b->icon == ICON_RESTORE, c); break;
     case ICON_PANEL: case ICON_PANEL_OPEN: {   /* a window with a panel at its right, filled while open */
-        yc_stroke s[5] = { { YC_STROKE_LINE, { cx - 7, cy - 6, cx + 7, cy - 6, 0 } }, { YC_STROKE_LINE, { cx + 7, cy - 6, cx + 7, cy + 6, 0 } },
-                           { YC_STROKE_LINE, { cx + 7, cy + 6, cx - 7, cy + 6, 0 } }, { YC_STROKE_LINE, { cx - 7, cy + 6, cx - 7, cy - 6, 0 } },
-                           { YC_STROKE_LINE, { cx + 2, cy - 6, cx + 2, cy + 6, 0 } } };
-        ui_stroke(ui, s, 5, YC_STROKE_W, c);
+        kit_stroke s[5] = { { KIT_STROKE_LINE, { cx - 7, cy - 6, cx + 7, cy - 6, 0 } }, { KIT_STROKE_LINE, { cx + 7, cy - 6, cx + 7, cy + 6, 0 } },
+                           { KIT_STROKE_LINE, { cx + 7, cy + 6, cx - 7, cy + 6, 0 } }, { KIT_STROKE_LINE, { cx - 7, cy + 6, cx - 7, cy - 6, 0 } },
+                           { KIT_STROKE_LINE, { cx + 2, cy - 6, cx + 2, cy + 6, 0 } } };
+        kit_stroke_draw(ui, s, 5, KIT_STROKE_W, c);
         if (b->icon == ICON_PANEL_OPEN) cui_draw_rect(ui, (cui_rect){ cx + 2, cy - 6, 5, 12 }, CUI_CORNERS(0), c);
         break;
     }
@@ -230,7 +230,7 @@ static struct {
     size_t size, cap;
     cui_rect row;
     float inset, to, from, w;
-    ui_clock clock;
+    kit_clock clock;
     bool touched, leaving;
     int shown;             /* frames shown (self test) */
 } RV;
@@ -238,7 +238,7 @@ static struct {
 static void paint_reveal(cui_ctx *ui, cui_rect full, void *user) {
     (void)full;
     const reveal_paint *rp = user;
-    cui_draw_rect(ui, rp->band, CUI_CORNERS(UI_RADIUS_ROW), ui_c(ui_pal()->sidebar_bg));
+    cui_draw_rect(ui, rp->band, CUI_CORNERS(KIT_RADIUS_ROW), kit_c(kit_pal()->sidebar_bg));
     cui_push_clip(ui, rp->band);
     rp->paint(ui, rp->row, rp->data);
     cui_pop_clip(ui);
@@ -254,7 +254,7 @@ void ui_reveal(cui_ctx *ui, const char *id, cui_rect row, float inset, float nee
     cui_id key = cui_make_id(ui, id);
     if (RV.id != key || RV.leaving) {   /* hovered anew: grows from where it is */
         RV.from = RV.id == key ? RV.w : row.w;
-        RV.clock = ui_clock_start(ui, REVEAL_GROW);
+        RV.clock = kit_clock_start(ui, REVEAL_GROW);
         RV.id = key;
         RV.leaving = false;
     }
@@ -276,10 +276,10 @@ void ui_reveal(cui_ctx *ui, const char *id, cui_rect row, float inset, float nee
 /* once a frame, after every row: the row shown whole, growing or going back */
 void ui_reveal_frame(cui_ctx *ui) {
     if (!RV.id) return;
-    if (!RV.touched && !RV.leaving) { RV.leaving = true; RV.from = RV.w; RV.clock = ui_clock_start(ui, REVEAL_GROW); }
+    if (!RV.touched && !RV.leaving) { RV.leaving = true; RV.from = RV.w; RV.clock = kit_clock_start(ui, REVEAL_GROW); }
     RV.touched = false;
     float target = RV.leaving ? RV.row.w : RV.to;
-    RV.w = ui_clock_between(ui, RV.clock, RV.from, target);
+    RV.w = kit_clock_between(ui, RV.clock, RV.from, target);
     if (RV.leaving && RV.w <= RV.row.w + 0.5f) { RV.id = 0; return; }
     reveal_paint rp;
     rp.paint = RV.paint;
@@ -305,15 +305,15 @@ bool ui_double_click(cui_ctx *ui, const char *what) {
 }
 
 bool ui_icon_toggle(cui_ctx *ui, const char *id, int icon, float size, const char *tip, bool on) {
-    button_paint b = { icon, ui_hovering(ui, id), on };
-    cui_canvas_result r = ui_painted(ui, id, CUI_PX(size), CUI_PX(size), paint_button, &b, sizeof b);
+    button_paint b = { icon, kit_hovering(ui, id), on };
+    cui_canvas_result r = kit_painted(ui, id, CUI_PX(size), CUI_PX(size), paint_button, &b, sizeof b);
     if (tip && r.hovered) kit_tooltip(ui, tip, UI_K_NONE);
     return r.clicked;
 }
 
 bool ui_icon_button(cui_ctx *ui, const char *id, int icon, float size, const char *tip) {
-    button_paint b = { icon, ui_hovering(ui, id), false };
-    cui_canvas_result r = ui_painted(ui, id, CUI_PX(size), CUI_PX(size), paint_button, &b, sizeof b);
+    button_paint b = { icon, kit_hovering(ui, id), false };
+    cui_canvas_result r = kit_painted(ui, id, CUI_PX(size), CUI_PX(size), paint_button, &b, sizeof b);
     if (tip && r.hovered) kit_tooltip(ui, tip, UI_K_NONE);
     return r.clicked;
 }
@@ -326,26 +326,26 @@ typedef struct {
 
 static void paint_switch(cui_ctx *ui, cui_rect r, void *user) {
     const switch_paint *s = user;
-    const yc_palette *p = ui_pal();
-    uint32_t card = yc_argb(p->sidebar_bg), track = yc_over(card, p->hover);
+    const kit_palette *p = kit_pal();
+    uint32_t card = kit_argb(p->sidebar_bg), track = kit_argb_over(card, p->hover);
     cui_color raised, edge;
     kit_segment_colors(track, &raised, &edge);
-    cui_draw_rect(ui, r, CUI_CORNERS(UI_RADIUS_TAB), ui_over(p->sidebar_bg, p->hover));
-    cui_rect slot = { r.x + s->slot_x, r.y + 2, UI_SEGMENT_W, UI_SEGMENT_H };
-    cui_draw_rect(ui, slot, CUI_CORNERS(UI_RADIUS_ROW), edge);
-    cui_draw_rect(ui, (cui_rect){ slot.x + 0.5f, slot.y + 0.5f, slot.w - 1, slot.h - 1 }, CUI_CORNERS(UI_RADIUS_ROW - 0.5f), raised);
-    yc_color track_c = yc_rgb_hex(track & 0xffffff);
+    cui_draw_rect(ui, r, CUI_CORNERS(KIT_RADIUS_TAB), kit_over(p->sidebar_bg, p->hover));
+    cui_rect slot = { r.x + s->slot_x, r.y + 2, KIT_SEGMENT_W, KIT_SEGMENT_H };
+    cui_draw_rect(ui, slot, CUI_CORNERS(KIT_RADIUS_ROW), edge);
+    cui_draw_rect(ui, (cui_rect){ slot.x + 0.5f, slot.y + 0.5f, slot.w - 1, slot.h - 1 }, CUI_CORNERS(KIT_RADIUS_ROW - 0.5f), raised);
+    kit_color track_c = kit_rgb_hex(track & 0xffffff);
     for (int i = 0; i < NSEG; i++) {
-        cui_rect seg = { r.x + 2 + (float)i * (UI_SEGMENT_W + UI_SEGMENT_SPACING), r.y + 2, UI_SEGMENT_W, UI_SEGMENT_H };
+        cui_rect seg = { r.x + 2 + (float)i * (KIT_SEGMENT_W + KIT_SEGMENT_SPACING), r.y + 2, KIT_SEGMENT_W, KIT_SEGMENT_H };
         bool hov = s->hovered == i;
-        if (hov && i != s->view) cui_draw_rect(ui, seg, CUI_CORNERS(UI_RADIUS_ROW), ui_over(track_c, p->hover));
-        view_icon(ui, i, seg.x + seg.w / 2, seg.y + seg.h / 2, ui_c(hov ? p->text : p->text_muted));
+        if (hov && i != s->view) cui_draw_rect(ui, seg, CUI_CORNERS(KIT_RADIUS_ROW), kit_over(track_c, p->hover));
+        view_icon(ui, i, seg.x + seg.w / 2, seg.y + seg.h / 2, kit_c(hov ? p->text : p->text_muted));
         if (s->attention[i]) {
             /* a small dot over the icon's top right, ringed in the segment's color (Winc's change dot) */
             float cx = seg.x + seg.w / 2 + 8.5f, cy = seg.y + seg.h / 2 - 6.5f, rr = 2.5f;
-            cui_color ring = i == s->view ? raised : ui_c(track_c);
+            cui_color ring = i == s->view ? raised : kit_c(track_c);
             cui_draw_circle(ui, (cui_vec2){ cx, cy }, rr + 1.5f, ring);
-            cui_draw_circle(ui, (cui_vec2){ cx, cy }, rr, ui_c(p->accent));
+            cui_draw_circle(ui, (cui_vec2){ cx, cy }, rr, kit_c(p->accent));
         }
     }
 }
@@ -359,22 +359,22 @@ void ui_view_switch(cui_ctx *ui) {
     switch_paint s;
     memset(&s, 0, sizeof s);
     s.view = M.sidebar_view;
-    float to = 2 + (float)M.sidebar_view * (UI_SEGMENT_W + UI_SEGMENT_SPACING);
-    float from = 2 + (float)C.view_from * (UI_SEGMENT_W + UI_SEGMENT_SPACING);
-    s.slot_x = C.view_clock.duration > 0 && !ui_clock_done(ui, C.view_clock) ? ui_clock_between(ui, C.view_clock, from, to) : to;
+    float to = 2 + (float)M.sidebar_view * (KIT_SEGMENT_W + KIT_SEGMENT_SPACING);
+    float from = 2 + (float)C.view_from * (KIT_SEGMENT_W + KIT_SEGMENT_SPACING);
+    s.slot_x = C.view_clock.duration > 0 && !kit_clock_done(ui, C.view_clock) ? kit_clock_between(ui, C.view_clock, from, to) : to;
     cui_vec2 m = cui_mouse_pos(ui);
     s.hovered = -1;
     if (m.x >= last.x + 2 && m.x < last.x + last.w - 2 && m.y >= last.y && m.y < last.y + last.h)
-        s.hovered = (int)((m.x - last.x - 2) / (UI_SEGMENT_W + UI_SEGMENT_SPACING));
+        s.hovered = (int)((m.x - last.x - 2) / (KIT_SEGMENT_W + KIT_SEGMENT_SPACING));
     if (s.hovered >= NSEG) s.hovered = NSEG - 1;
     /* the folder's git state (the tree's letters, RK_GITSTATUS), kept subscribed while the switch shows:
      * the dot is there before the Git view is ever opened (the change list is the view's own) */
     s.attention[VIEW_GIT] = model_git_status(model_current_root(), YC_PRIO_BACKGROUND)->n > 0;
     git_dot = s.attention[VIEW_GIT];
-    cui_canvas_result r = cui_canvas(ui, "view-switch", CUI_PX(TRACK_W), CUI_PX(UI_TAB_HEIGHT), paint_switch, &s, sizeof s);
+    cui_canvas_result r = cui_canvas(ui, "view-switch", CUI_PX(TRACK_W), CUI_PX(KIT_TAB_HEIGHT), paint_switch, &s, sizeof s);
     if (!r.hovered) s.hovered = -1;
     if (r.hovered && s.hovered >= 0)   /* over the segment, not the whole track */
-        kit_tooltip_rect(ui, ui_tip(yc_tr(view_names[s.hovered]), view_keys[s.hovered]), UI_K_NONE, (cui_rect){ last.x + 2 + (float)s.hovered * (UI_SEGMENT_W + UI_SEGMENT_SPACING), last.y, UI_SEGMENT_W, last.h });
+        kit_tooltip_rect(ui, ui_tip(yc_tr(view_names[s.hovered]), view_keys[s.hovered]), UI_K_NONE, (cui_rect){ last.x + 2 + (float)s.hovered * (KIT_SEGMENT_W + KIT_SEGMENT_SPACING), last.y, KIT_SEGMENT_W, last.h });
     if (r.clicked && s.hovered >= 0) ui_set_view(ui, s.hovered);
     last = r.rect;
 }
@@ -388,8 +388,8 @@ static void nav_buttons(cui_ctx *ui, const char *where) {
         { "nav-back", ICON_BACK, TR_cmd_back, UI_K_BACK }, { "nav-forward", ICON_FORWARD, TR_cmd_forward, UI_K_FORWARD } };
     for (int i = 0; i < 2; i++) {
         bool can = i == 0 ? ui_nav_can_back() : ui_nav_can_forward();
-        button_paint bp = { b[i].icon, can && ui_hovering(ui, b[i].id), false, !can };
-        cui_canvas_result r = ui_painted(ui, b[i].id, CUI_PX(UI_BUTTON), CUI_PX(UI_BUTTON), paint_button, &bp, sizeof bp);
+        button_paint bp = { b[i].icon, can && kit_hovering(ui, b[i].id), false, !can };
+        cui_canvas_result r = kit_painted(ui, b[i].id, CUI_PX(KIT_BUTTON), CUI_PX(KIT_BUTTON), paint_button, &bp, sizeof bp);
         if (r.hovered) kit_tooltip(ui, yc_tr(b[i].name), b[i].keys);
         if (r.clicked && can) { if (i == 0) ui_nav_back(); else ui_nav_forward(); }
     }
@@ -406,26 +406,26 @@ static float buttons_end(void) {
 /* x of the toggle, from the window's left edge: Winc's first_button_x for a 16 wide icon */
 static float toggle_x(void) {
     float end = buttons_end();
-    return end > 0 ? end + 16 - (UI_BUTTON - 16) / 2 : UI_MARGIN + 8;
+    return end > 0 ? end + 16 - (KIT_BUTTON - 16) / 2 : KIT_MARGIN + 8;
 }
 
 static void sidebar_top_bar(cui_ctx *ui) {
     if (win_titlebar()) {
         /* Windows: sidebar toggle and back/forward live in win_caption_bar; Layout A keeps only the view switch here */
-        cui_row(ui, .width = CUI_FILL, .height = CUI_PX(UI_TOP_BAR), .align = CUI_ALIGN_CENTER, .pad_left = 10, .pad_right = 8) {
+        cui_row(ui, .width = CUI_FILL, .height = CUI_PX(KIT_TOP_BAR), .align = CUI_ALIGN_CENTER, .pad_left = 10, .pad_right = 8) {
             cui_box(ui, .width = CUI_FILL) {}
             if (!ui_lay()->views_in_panel) ui_view_switch(ui);
         }
         return;
     }
-    cui_row(ui, .width = CUI_FILL, .height = CUI_PX(UI_TOP_BAR), .align = CUI_ALIGN_CENTER, .pad_right = 8) {
-        ui_drag_area(ui, "drag-l", CUI_PX(toggle_x() - UI_MARGIN));
+    cui_row(ui, .width = CUI_FILL, .height = CUI_PX(KIT_TOP_BAR), .align = CUI_ALIGN_CENTER, .pad_right = 8) {
+        ui_drag_area(ui, "drag-l", CUI_PX(toggle_x() - KIT_MARGIN));
         /* not the id of the main card's "show" button: built in the same frame once this one is
          * clicked, at the same place, it would take the same click and open the sidebar again */
-        if (ui_icon_button(ui, "sidebar-hide", ICON_SIDEBAR, UI_BUTTON, TR(cmd_sidebar))) M.sidebar_shown = false;
+        if (ui_icon_button(ui, "sidebar-hide", ICON_SIDEBAR, KIT_BUTTON, TR(cmd_sidebar))) M.sidebar_shown = false;
         /* a narrow sidebar has no room for them beside the view switch: the keys and the palette still go back */
-        float sw = M.sidebar_width > 0 ? M.sidebar_width : UI_PANEL_WIDTH;
-        if (sw >= toggle_x() - UI_MARGIN + 3 * UI_BUTTON + TRACK_W + 24) nav_buttons(ui, "side");
+        float sw = M.sidebar_width > 0 ? M.sidebar_width : KIT_PANEL_WIDTH;
+        if (sw >= toggle_x() - KIT_MARGIN + 3 * KIT_BUTTON + TRACK_W + 24) nav_buttons(ui, "side");
         ui_drag_area(ui, "drag-m", CUI_FILL);
         if (!ui_lay()->views_in_panel) ui_view_switch(ui);   /* C: the views are the panel's drawer's (threadpage.c) */
     }
@@ -437,18 +437,18 @@ void ui_preview_modes(cui_ctx *ui) {
     ui_tab *at = ui_tab_active();
     bool modes = at && at->kind == TAB_FILE && ui_file_previews(at->path);
     static bool modes_were;
-    static ui_clock modes_in;
-    if (modes && !modes_were) modes_in = ui_clock_start(ui, 0.15f);   /* another kind of tab: its buttons fade and grow in */
+    static kit_clock modes_in;
+    if (modes && !modes_were) modes_in = kit_clock_start(ui, 0.15f);   /* another kind of tab: its buttons fade and grow in */
     modes_were = modes;
     if (!modes) return;
     static const int icons[3] = { ICON_CODE, ICON_SPLIT, ICON_EYE };
     const char *tips[3] = { TR(md_source), TR(md_split), TR(md_preview) };
-    float k = modes_in.duration > 0 ? ui_clock_progress(ui, modes_in) : 1;
-    cui_row(ui, .gap = UI_TAB_GAP, .align = CUI_ALIGN_CENTER, .opacity = k < 0.02f ? 0.02f : k, .scale = 0.92f + 0.08f * k) {
+    float k = modes_in.duration > 0 ? kit_clock_progress(ui, modes_in) : 1;
+    cui_row(ui, .gap = KIT_TAB_GAP, .align = CUI_ALIGN_CENTER, .opacity = k < 0.02f ? 0.02f : k, .scale = 0.92f + 0.08f * k) {
         for (int m = 0; m < 3; m++) {
             char id[16];
             yc_snprintf(id, sizeof id, "mode-%d", m);
-            if (ui_icon_toggle(ui, id, icons[m], UI_BUTTON, tips[m], at->mode == m)) at->mode = m;
+            if (ui_icon_toggle(ui, id, icons[m], KIT_BUTTON, tips[m], at->mode == m)) at->mode = m;
         }
     }
 }
@@ -456,12 +456,12 @@ void ui_preview_modes(cui_ctx *ui) {
 /* ---- the main card's top bar ---- */
 
 static void main_top_bar(cui_ctx *ui) {
-    cui_row(ui, .width = CUI_FILL, .height = CUI_PX(UI_TOP_BAR), .align = CUI_ALIGN_CENTER, .pad_left = UI_TAB_INSET, .pad_right = 8, .gap = UI_TAB_GAP) {
+    cui_row(ui, .width = CUI_FILL, .height = CUI_PX(KIT_TOP_BAR), .align = CUI_ALIGN_CENTER, .pad_left = KIT_TAB_INSET, .pad_right = 8, .gap = KIT_TAB_GAP) {
         if (!M.sidebar_shown && !win_titlebar()) {
             /* the toggle stays beside the window buttons; the tabs start after it */
-            float x = toggle_x() - UI_MARGIN - UI_TAB_INSET;
+            float x = toggle_x() - KIT_MARGIN - KIT_TAB_INSET;
             if (x > 0) ui_drag_area(ui, "drag-t", CUI_PX(x));
-            if (ui_icon_button(ui, "sidebar-show", ICON_SIDEBAR_CLOSED, UI_BUTTON, TR(cmd_sidebar))) M.sidebar_shown = true;
+            if (ui_icon_button(ui, "sidebar-show", ICON_SIDEBAR_CLOSED, KIT_BUTTON, TR(cmd_sidebar))) M.sidebar_shown = true;
             nav_buttons(ui, "main");
         }
         /* the first row of panes keeps its tabs here, each over its pane (Winc's PaneRects) */
@@ -475,20 +475,20 @@ static void main_top_bar(cui_ctx *ui) {
             float w = 0;
             if (!last) {   /* to its pane's right edge, as laid out last frame */
                 cui_rect pane = ui_pane_rect(leaves[k]), box = cui_get_rect(ui, cui_make_id(ui, bid));
-                w = pane.x + pane.w - box.x - UI_TAB_GAP;
+                w = pane.x + pane.w - box.x - KIT_TAB_GAP;
                 if (w < 0) w = 0;
             }
             float room = w;
             if (last) {   /* the box's width last frame, less the new thread button and the preview modes */
                 cui_rect box = cui_get_rect(ui, cui_make_id(ui, bid));
-                room = box.w > 0 ? box.w - (UI_BUTTON + UI_TAB_GAP) - 3 * (UI_BUTTON + UI_TAB_GAP) - 24 : 0;
+                room = box.w > 0 ? box.w - (KIT_BUTTON + KIT_TAB_GAP) - 3 * (KIT_BUTTON + KIT_TAB_GAP) - 24 : 0;
             }
-            cui_box(ui, .id = bid, .dir = CUI_ROW, .width = last ? CUI_FILL : CUI_PX(w), .height = CUI_FILL, .align = CUI_ALIGN_CENTER, .gap = UI_TAB_GAP,
+            cui_box(ui, .id = bid, .dir = CUI_ROW, .width = last ? CUI_FILL : CUI_PX(w), .height = CUI_FILL, .align = CUI_ALIGN_CENTER, .gap = KIT_TAB_GAP,
                     .clip = !last) {
                 ui_tabs_strip(ui, leaves[k], room);
                 if (!last) continue;
                 ui_thread *t = model_thread(M.selected);
-                if (ui_icon_button(ui, "new", ICON_PLUS, UI_BUTTON, ui_tip(TR(cmd_new_thread), UI_K_NEW_THREAD))) {
+                if (ui_icon_button(ui, "new", ICON_PLUS, KIT_BUTTON, ui_tip(TR(cmd_new_thread), UI_K_NEW_THREAD))) {
                     int64_t pr = t ? t->project : (M.nprojects ? M.projects[0].id : 0);
                     if (pr) ui_new_thread(pr, false);
                     else ui_add_project();
@@ -706,14 +706,14 @@ static void env_card(cui_ctx *ui, cui_rect anchor) {
     }
 }
 
-#define terminal_mark ui_icon_terminal
+#define terminal_mark kit_icon_terminal
 
 static float stable_width(cui_ctx *ui, const char *text) {
     static float widest = -1;
     if (widest < 0) {
         widest = 0;
         for (char d = '0'; d <= '9'; d++) {
-            float w = cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, &d, 1).width;
+            float w = cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, &d, 1).width;
             if (w > widest) widest = w;
         }
     }
@@ -722,7 +722,7 @@ static float stable_width(cui_ctx *ui, const char *text) {
         if (*p >= '0' && *p <= '9') { w += widest; p++; continue; }
         const char *q = p + 1;
         while (*q && !(*q >= '0' && *q <= '9')) q++;
-        w += cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, p, (int)(q - p)).width;
+        w += cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, p, (int)(q - p)).width;
         p = q;
     }
     return w;
@@ -730,23 +730,23 @@ static float stable_width(cui_ctx *ui, const char *text) {
 
 static void paint_status(cui_ctx *ui, cui_rect bar, void *user) {
     const status_paint *s = user;
-    const yc_palette *p = ui_pal();
-    cui_draw_rect(ui, bar, CUI_CORNERS(0), ui_c(p->frame_bg));
-    float ty = ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, bar.y, bar.h), icy = ui_icon_center_y(ui, UI_FONT_SMALL, bar.y, bar.h);
+    const kit_palette *p = kit_pal();
+    cui_draw_rect(ui, bar, CUI_CORNERS(0), kit_c(p->frame_bg));
+    float ty = kit_text_top(ui, CUI_FONT_BODY, KIT_FONT_SMALL, bar.y, bar.h), icy = kit_icon_center_y(ui, KIT_FONT_SMALL, bar.y, bar.h);
     float right = bar.x + bar.w - 14;
     /* the gear, always at the right end */
     float slot = right - STATUS_SLOT;
     cui_rect pill = { slot - CRUMB_PAD, bar.y + 4, STATUS_SLOT + 2 * CRUMB_PAD, bar.h - 8 };
-    if (s->hover == SB_GEAR) cui_draw_rect(ui, pill, CUI_CORNERS(UI_RADIUS_ROW), ui_c(p->hover));
-    ui_icon_gear(ui, slot + STATUS_SLOT / 2, bar.y + bar.h / 2, ui_c(s->hover == SB_GEAR ? p->text : p->text_muted));
+    if (s->hover == SB_GEAR) cui_draw_rect(ui, pill, CUI_CORNERS(KIT_RADIUS_ROW), kit_c(p->hover));
+    kit_icon_gear(ui, slot + STATUS_SLOT / 2, bar.y + bar.h / 2, kit_c(s->hover == SB_GEAR ? p->text : p->text_muted));
     sb_hits[SB_GEAR] = pill;
     right -= STATUS_SLOT + STATUS_GAP;
     sb_hits[SB_TERMINAL] = (cui_rect){ 0, 0, 0, 0 };
     if (s->terminal) {   /* the terminal's switch, by the gear */
         slot = right - STATUS_SLOT;
         pill = (cui_rect){ slot - CRUMB_PAD, bar.y + 4, STATUS_SLOT + 2 * CRUMB_PAD, bar.h - 8 };
-        if (s->hover == SB_TERMINAL || s->terminal_on) cui_draw_rect(ui, pill, CUI_CORNERS(UI_RADIUS_ROW), ui_c(p->hover));
-        terminal_mark(ui, slot + STATUS_SLOT / 2, bar.y + bar.h / 2, ui_c(s->hover == SB_TERMINAL || s->terminal_on ? p->text : p->text_muted));
+        if (s->hover == SB_TERMINAL || s->terminal_on) cui_draw_rect(ui, pill, CUI_CORNERS(KIT_RADIUS_ROW), kit_c(p->hover));
+        terminal_mark(ui, slot + STATUS_SLOT / 2, bar.y + bar.h / 2, kit_c(s->hover == SB_TERMINAL || s->terminal_on ? p->text : p->text_muted));
         sb_hits[SB_TERMINAL] = pill;
         right -= STATUS_SLOT + STATUS_GAP;
     }
@@ -754,27 +754,27 @@ static void paint_status(cui_ctx *ui, cui_rect bar, void *user) {
     if (s->lock) {
         slot = right - STATUS_SLOT;
         pill = (cui_rect){ slot - CRUMB_PAD, bar.y + 4, STATUS_SLOT + 2 * CRUMB_PAD, bar.h - 8 };
-        if (s->hover == SB_LOCK || s->locked) cui_draw_rect(ui, pill, CUI_CORNERS(UI_RADIUS_ROW), ui_c(p->hover));
+        if (s->hover == SB_LOCK || s->locked) cui_draw_rect(ui, pill, CUI_CORNERS(KIT_RADIUS_ROW), kit_c(p->hover));
         ui_icon_status_lock(ui, slot + STATUS_SLOT / 2, bar.y + bar.h / 2, !s->locked,
-                            ui_c(s->locked || s->hover == SB_LOCK ? p->text : p->text_muted));
+                            kit_c(s->locked || s->hover == SB_LOCK ? p->text : p->text_muted));
         sb_hits[SB_LOCK] = pill;
         right -= STATUS_SLOT + STATUS_GAP;
     }
     sb_hits[SB_RUNNING] = sb_hits[SB_BRANCH] = sb_hits[SB_LIMITS] = (cui_rect){ 0, 0, 0, 0 };
     for (int i = s->nitems - 1; i >= 0; i--) {   /* right aligned in their stable width */
-        float w = stable_width(ui, s->items[i]), cw = cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, s->items[i], -1).width;
+        float w = stable_width(ui, s->items[i]), cw = cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, s->items[i], -1).width;
         if (i == s->branch_item) {   /* the branch: its icon, the name, a chevron; a pill on hover */
             float bw = 14 + cw + 4 + 10;
             right -= bw;
             cui_rect bp = { right - CRUMB_PAD, bar.y + 4, bw + 2 * CRUMB_PAD, bar.h - 8 };
             bool on = s->hover == SB_BRANCH || s->branch_open;
-            if (on) cui_draw_rect(ui, bp, CUI_CORNERS(UI_RADIUS_ROW), ui_c(p->hover));
-            yc_color bc = on ? p->text : p->text_muted;
-            cui_color c = ui_c(yc_alpha(bc, bc.a * s->fade[i]));
-            if (s->branch_wt) ui_icon_worktree(ui, right + 5, icy, c);
-            else ui_icon_branch(ui, right + 5, icy, c);
-            cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ right + 14, ty }, c, s->items[i], -1);
-            ui_icon_chevron(ui, right + 14 + cw + 8, icy, 5, 1.57079633f, ui_c(p->text_dim));
+            if (on) cui_draw_rect(ui, bp, CUI_CORNERS(KIT_RADIUS_ROW), kit_c(p->hover));
+            kit_color bc = on ? p->text : p->text_muted;
+            cui_color c = kit_c(kit_alpha(bc, bc.a * s->fade[i]));
+            if (s->branch_wt) kit_icon_worktree(ui, right + 5, icy, c);
+            else kit_icon_branch(ui, right + 5, icy, c);
+            cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ right + 14, ty }, c, s->items[i], -1);
+            kit_icon_chevron(ui, right + 14 + cw + 8, icy, 5, 1.57079633f, kit_c(p->text_dim));
             sb_hits[SB_BRANCH] = bp;
             right -= STATUS_GAP;
             continue;
@@ -783,32 +783,32 @@ static void paint_status(cui_ctx *ui, cui_rect bar, void *user) {
         int hit = i == s->running_item ? SB_RUNNING : i == s->limits_item ? SB_LIMITS : SB_NONE;
         if (hit) {   /* the running agents (a click lists them), the usage limits: a pill on hover */
             cui_rect rp = { right + w - cw - CRUMB_PAD, bar.y + 4, cw + 2 * CRUMB_PAD, bar.h - 8 };
-            if (s->hover == hit) cui_draw_rect(ui, rp, CUI_CORNERS(UI_RADIUS_ROW), ui_c(p->hover));
+            if (s->hover == hit) cui_draw_rect(ui, rp, CUI_CORNERS(KIT_RADIUS_ROW), kit_c(p->hover));
             sb_hits[hit] = rp;
         }
-        yc_color ic = i == s->warn_item ? p->warning : hit && s->hover == hit ? p->text : p->text_muted;
-        cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ right + w - cw, ty }, ui_c(yc_alpha(ic, ic.a * s->fade[i])), s->items[i], -1);
+        kit_color ic = i == s->warn_item ? p->warning : hit && s->hover == hit ? p->text : p->text_muted;
+        cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ right + w - cw, ty }, kit_c(kit_alpha(ic, ic.a * s->fade[i])), s->items[i], -1);
         right -= STATUS_GAP;
     }
     /* the environment, first: its name and a chevron; a pill on hover or while its menu is open */
     float x = bar.x + 14, limit = right - 16 + STATUS_GAP;
     {
-        float ew = cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, s->env, -1).width, max = (limit - x) * 0.4f;
-        float qw = s->envq[0] ? cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, s->envq, -1).width + 8 : 0;
+        float ew = cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, s->env, -1).width, max = (limit - x) * 0.4f;
+        float qw = s->envq[0] ? cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, s->envq, -1).width + 8 : 0;
         if (qw > max * 0.5f) qw = 0;   /* (a narrow window: the name first; the card still tells) */
         if (ew > max - 18 - qw) ew = max - 18 - qw > 0 ? max - 18 - qw : 0;
         cui_rect ep = { x - CRUMB_PAD, bar.y + 4, ew + qw + 16 + 2 * CRUMB_PAD, bar.h - 8 };
         bool on = s->hover == SB_ENV || s->env_open;
-        if (on) cui_draw_rect(ui, ep, CUI_CORNERS(UI_RADIUS_ROW), ui_c(p->hover));
-        yc_color ec = s->env_remote ? p->accent : on ? p->text : p->text_muted;
+        if (on) cui_draw_rect(ui, ep, CUI_CORNERS(KIT_RADIUS_ROW), kit_c(p->hover));
+        kit_color ec = s->env_remote ? p->accent : on ? p->text : p->text_muted;
         cui_push_clip(ui, (cui_rect){ x, bar.y, ew, bar.h });
-        cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ x, ty }, ui_c(ec), s->env, -1);
+        cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ x, ty }, kit_c(ec), s->env, -1);
         cui_pop_clip(ui);
         if (qw > 0) {   /* the path and its round trip, after the name */
-            yc_color qc = s->envq_warn ? p->warning : p->text_muted;
-            cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ x + ew + 8, ty }, ui_c(yc_alpha(qc, qc.a * s->envq_fade)), s->envq, -1);
+            kit_color qc = s->envq_warn ? p->warning : p->text_muted;
+            cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ x + ew + 8, ty }, kit_c(kit_alpha(qc, qc.a * s->envq_fade)), s->envq, -1);
         }
-        ui_icon_chevron(ui, x + ew + qw + 9, icy, 5, 1.57079633f * 3, ui_c(p->text_dim));
+        kit_icon_chevron(ui, x + ew + qw + 9, icy, 5, 1.57079633f * 3, kit_c(p->text_dim));
         sb_hits[SB_ENV] = ep;
         x += ew + qw + 16 + CRUMB_GAP;
     }
@@ -816,12 +816,12 @@ static void paint_status(cui_ctx *ui, cui_rect bar, void *user) {
     cui_push_clip(ui, (cui_rect){ bar.x, bar.y, limit - bar.x > 0 ? limit - bar.x : 0, bar.h });
     for (int i = 0; i < s->ncrumbs; i++) {
         if (i) {
-            ui_icon_chevron(ui, x + CRUMB_GAP / 2, icy, 6.5f, 0, ui_c(p->text_dim));
+            kit_icon_chevron(ui, x + CRUMB_GAP / 2, icy, 6.5f, 0, kit_c(p->text_dim));
             x += CRUMB_GAP;
         }
         bool last = i + 1 == s->ncrumbs;
-        cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ x, ty }, ui_c(last ? p->text : p->text_muted), s->crumbs[i], -1);
-        x += cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, s->crumbs[i], -1).width;
+        cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ x, ty }, kit_c(last ? p->text : p->text_muted), s->crumbs[i], -1);
+        x += cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, s->crumbs[i], -1).width;
     }
     cui_pop_clip(ui);
 }
@@ -944,7 +944,7 @@ static void status_bar(cui_ctx *ui) {
         cui_rect r = sb_hits[h];
         if (r.w > 0 && m.x >= r.x && m.x < r.x + r.w && m.y >= r.y && m.y < r.y + r.h) s.hover = h;
     }
-    cui_canvas_result r = ui_painted(ui, "status", CUI_FILL, CUI_PX(UI_STATUS), paint_status, &s, sizeof s);
+    cui_canvas_result r = kit_painted(ui, "status", CUI_FILL, CUI_PX(KIT_STATUS), paint_status, &s, sizeof s);
     ui_dock_bottom(ui, cui_get_rect(ui, cui_make_id(ui, "status")));   /* batch 14: the project Dock's handle, in the middle (the Dock: ui_dock_layer) */
     if (s.hover == SB_LOCK) kit_tooltip_rect(ui, s.generated ? TR(editor_bot_generated) : s.locked ? TR(status_read_only) : TR(status_make_read_only), UI_K_NONE, sb_hits[SB_LOCK]);
     if (s.hover == SB_GEAR) kit_tooltip_rect(ui, TR(settings_title), UI_K_SETTINGS, sb_hits[SB_GEAR]);
@@ -983,10 +983,10 @@ static void status_bar(cui_ctx *ui) {
 /* ---- the frame ---- */
 
 /* the sidebar's width within Winc's bounds (theme.rs MIN_PANEL_WIDTH, layout.rs): at least
- * UI_PANEL_MIN, and the main card keeps 320 */
+ * KIT_PANEL_MIN, and the main card keeps 320 */
 static float sidebar_clamp(float w, float vw) {
     if (w > vw - 320) w = vw - 320;
-    if (w < UI_PANEL_MIN) w = UI_PANEL_MIN;
+    if (w < KIT_PANEL_MIN) w = KIT_PANEL_MIN;
     return (float)(int)(w + 0.5f);
 }
 
@@ -995,13 +995,13 @@ static float sidebar_clamp(float w, float vw) {
 /* self test: the middle of the gap above the terminal panel, and the panel's height now */
 float ui_term_test_split_y(cui_ctx *ui, float *height) {
     float vh = cui_viewport_size(ui).y;
-    float th = ui_term_panel_height(vh - UI_TOP_INSET - UI_STATUS - UI_GAP);
+    float th = ui_term_panel_height(vh - KIT_TOP_INSET - KIT_STATUS - KIT_GAP);
     *height = th;
-    return vh - UI_STATUS - th - UI_GAP / 2;
+    return vh - KIT_STATUS - th - KIT_GAP / 2;
 }
 
-int ui_term_test_squeezed(void) { return ui_split_test_squeezed("term-card"); }
-float ui_term_test_squeeze_span(void) { return ui_split_test_span("term-card"); }
+int ui_term_test_squeezed(void) { return kit_split_test_squeezed("term-card"); }
+float ui_term_test_squeeze_span(void) { return kit_split_test_span("term-card"); }
 
 /* ---- the window's parts that the layouts' trees put together (ui/layout/presets.c) ---- */
 
@@ -1013,16 +1013,16 @@ void ui_frame_row(cui_ctx *ui, cui_box *b) {   /* the rail (when it shows) besid
     *b = (cui_box){ .dir = CUI_ROW, .width = CUI_FILL, .height = CUI_FILL, .align = CUI_ALIGN_STRETCH };
 }
 
-void ui_frame_sidebar_split(cui_ctx *ui, ui_split_opts *o) {
+void ui_frame_sidebar_split(cui_ctx *ui, kit_split_opts *o) {
     float vw = cui_viewport_size(ui).x - ui_dock_rail_width(ui);   /* (the rail's column, beside it) */
-    float sw = sidebar_clamp(M.sidebar_width > 0 ? M.sidebar_width : UI_PANEL_WIDTH, vw);
+    float sw = sidebar_clamp(M.sidebar_width > 0 ? M.sidebar_width : KIT_PANEL_WIDTH, vw);
     float ks = kit_fold_progress(ui, "sidebar-shown", M.sidebar_shown);
-    float card_w = sw - UI_MARGIN - UI_GAP / 2;
-    *o = (ui_split_opts){ .box = { .pad_top = win_titlebar() ? 0 : UI_MARGIN, .pad_x = UI_MARGIN }, .sized_first = true,
-                          .total = vw - 2 * UI_MARGIN, .size = card_w, .k = ks, .div = UI_DIV_GAP, .gap = UI_GAP,
-                          .div_id = "sidebar-split", .drag = &M.sidebar_width, .drag_from = sw, .drag_min = UI_PANEL_MIN,
+    float card_w = sw - KIT_MARGIN - KIT_GAP / 2;
+    *o = (kit_split_opts){ .box = { .pad_top = win_titlebar() ? 0 : KIT_MARGIN, .pad_x = KIT_MARGIN }, .sized_first = true,
+                          .total = vw - 2 * KIT_MARGIN, .size = card_w, .k = ks, .div = KIT_DIV_GAP, .gap = KIT_GAP,
+                          .div_id = "sidebar-split", .drag = &M.sidebar_width, .drag_from = sw, .drag_min = KIT_PANEL_MIN,
                           .drag_max = vw - 320, .drag_round = true,
-                          .side = { .id = "sidebar-card", .bg = CUI_COLOR_SURFACE, .radius = UI_RADIUS_CARD }, .other_px = true,
+                          .side = { .id = "sidebar-card", .bg = CUI_COLOR_SURFACE, .radius = KIT_RADIUS_CARD }, .other_px = true,
                           .float_below = ui_lay()->sidebar_floats_below, .float_open = &M.sidebar_shown };
 }
 
@@ -1037,24 +1037,24 @@ void ui_frame_sidebar_top(cui_ctx *ui) {
  * grows to the column's height (its rows follow, as when the gap is dragged), the content's card above shrinks to
  * nothing, laid out at its own height, clipped and fading out, so it does not reflow */
 static int64_t term_shown;   /* the root whose terminals the split shows this frame, 0 none */
-void ui_frame_term_split(cui_ctx *ui, ui_split_opts *o) {
+void ui_frame_term_split(cui_ctx *ui, kit_split_opts *o) {
     float kt = kit_fold_progress(ui, "terminal-shown", M.term_open);
     int64_t tt = (M.term_open || kt > 0.002f) && !ui_term_in_panel() ? ui_term_root() : 0;   /* C: the panel's tab, unless at the bottom */
-    float column_h = cui_viewport_size(ui).y - UI_TOP_INSET - UI_STATUS;
+    float column_h = cui_viewport_size(ui).y - KIT_TOP_INSET - KIT_STATUS;
     float km = tt ? kit_ease_progress(ui, "terminal-max", M.term_open && ui_term_panel_maximized()) : 0;
-    float th_user = tt ? ui_term_panel_height(column_h - UI_GAP) : 0;
+    float th_user = tt ? ui_term_panel_height(column_h - KIT_GAP) : 0;
     term_shown = tt;
-    *o = (ui_split_opts){ .vertical = true, .total = column_h, .size = th_user, .k = tt ? kt : 0, .kmax = km,
-                          .whole = tt && km >= 0.998f, .div = UI_DIV_GAP, .gap = UI_GAP, .div_id = "term-split",
+    *o = (kit_split_opts){ .vertical = true, .total = column_h, .size = th_user, .k = tt ? kt : 0, .kmax = km,
+                          .whole = tt && km >= 0.998f, .div = KIT_DIV_GAP, .gap = KIT_GAP, .div_id = "term-split",
                           .drag = &M.term_height, .drag_from = roundf(th_user), .drag_min = 96,
-                          .drag_max = column_h - UI_GAP - 120, .drag_back = true,
-                          .side = { .id = "term-card", .bg = CUI_COLOR_SURFACE, .radius = UI_RADIUS_CARD },
-                          .other = { .id = "main-card", .bg = CUI_COLOR_SURFACE, .radius = UI_RADIUS_CARD, .clip = true },
+                          .drag_max = column_h - KIT_GAP - 120, .drag_back = true,
+                          .side = { .id = "term-card", .bg = CUI_COLOR_SURFACE, .radius = KIT_RADIUS_CARD },
+                          .other = { .id = "main-card", .bg = CUI_COLOR_SURFACE, .radius = KIT_RADIUS_CARD, .clip = true },
                           .other_fill = true };
 }
 
 void ui_frame_term(cui_ctx *ui) {
-    const ui_split_info *i = ui_split_now();
+    const kit_split_info *i = kit_split_now();
     ui_term_panel(ui, term_shown, roundf(i ? i->len : 0));
 }
 
@@ -1063,10 +1063,10 @@ void ui_frame_term(cui_ctx *ui) {
 void ui_frame_main_top(cui_ctx *ui) {
     if (!ui_lay()->own_bars) main_top_bar(ui);
     else if (!M.sidebar_shown && !win_titlebar())
-        cui_row(ui, .width = CUI_FILL, .height = CUI_PX(UI_TOP_BAR), .align = CUI_ALIGN_CENTER, .pad_right = 8, .gap = UI_TAB_GAP) {
-            float x = toggle_x() - UI_MARGIN;
+        cui_row(ui, .width = CUI_FILL, .height = CUI_PX(KIT_TOP_BAR), .align = CUI_ALIGN_CENTER, .pad_right = 8, .gap = KIT_TAB_GAP) {
+            float x = toggle_x() - KIT_MARGIN;
             if (x > 0) ui_drag_area(ui, "drag-t", CUI_PX(x));
-            if (ui_icon_button(ui, "sidebar-show", ICON_SIDEBAR_CLOSED, UI_BUTTON, TR(cmd_sidebar))) M.sidebar_shown = true;
+            if (ui_icon_button(ui, "sidebar-show", ICON_SIDEBAR_CLOSED, KIT_BUTTON, TR(cmd_sidebar))) M.sidebar_shown = true;
             nav_buttons(ui, "main");
             ui_drag_area(ui, "drag-r", CUI_FILL);
         }
@@ -1082,7 +1082,7 @@ void ui_window(cui_ctx *ui) {
     /* a stack: the window, and over it the bottom Dock (a layer of it, not a popover: dock.c) */
     cui_box(ui, .dir = CUI_STACK, .width = CUI_FILL, .height = CUI_FILL) {
         cui_column(ui, .width = CUI_FILL, .height = CUI_FILL, .bg = CUI_COLOR_BACKGROUND,
-                   .border = frame_border, .border_color = ui_c(ui_pal()->separator)) {
+                   .border = frame_border, .border_color = kit_c(kit_pal()->separator)) {
             if (win_titlebar()) win_caption_bar(ui);
             ui_layout_build(ui, ui_lay()->tree);
             status_bar(ui);

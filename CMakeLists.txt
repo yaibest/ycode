@@ -37,8 +37,8 @@ if(APPLE)
 endif()
 if(NOT YCODE_CLIENT_ONLY)
     add_subdirectory(third_party/cui EXCLUDE_FROM_ALL)
-    # cui-kit (yaibest/cui-kit): the components, looks and layout parts over CUI that ycode and YRemote share
-    add_subdirectory(third_party/cui-kit EXCLUDE_FROM_ALL)
+    # ykit (yaibest/ykit): the components, looks and layout parts over CUI that ycode and YRemote share
+    add_subdirectory(third_party/ykit EXCLUDE_FROM_ALL)
 endif()
 
 # libuv: its own target, built as C11 by its own CMake
@@ -288,7 +288,7 @@ endif()
 set_target_properties(ycode PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON)
 target_include_directories(ycode PRIVATE src third_party/wuffs third_party/cui/third_party)   # (stb_image_write: media/pngwrite.c)
 target_compile_definitions(ycode PRIVATE YCODE_VERSION_TEXT="${YCODE_VERSION_FULL}" YCODE_COMMIT_TEXT="${YCODE_COMMIT}")
-target_link_libraries(ycode PRIVATE cuikit cui::cui uv_a yyjson ycode_sqlite ycode_zstd ycode_xz ycode_monocypher ycode_qrcodegen ghostty_vt)
+target_link_libraries(ycode PRIVATE ykit cui::cui uv_a yyjson ycode_sqlite ycode_zstd ycode_xz ycode_monocypher ycode_qrcodegen ghostty_vt)
 if(YCODE_NPF)   # batch 9 step 2: the remote host's helper (core/remote/host.c) and the client's link (client/link_npf.c)
     target_sources(ycode PRIVATE src/core/remote/host.c src/core/remote/hostprobe.c src/client/link_npf.c)
     target_link_libraries(ycode PRIVATE npf_common)
@@ -374,7 +374,7 @@ add_executable(ycode_unit ${YCODE_UNIT_TESTS}
 set_target_properties(ycode_unit PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON)
 target_include_directories(ycode_unit PRIVATE src third_party/cui/third_party third_party/wuffs)
 target_compile_definitions(ycode_unit PRIVATE YCODE_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
-target_link_libraries(ycode_unit PRIVATE cuikit cui::cui uv_a yyjson ycode_sqlite ycode_zstd ycode_xz ycode_monocypher ghostty_vt)   # ghostty_vt: Wuffs (media/image.c)
+target_link_libraries(ycode_unit PRIVATE ykit cui::cui uv_a yyjson ycode_sqlite ycode_zstd ycode_xz ycode_monocypher ghostty_vt)   # ghostty_vt: Wuffs (media/image.c)
 if(UNIX AND NOT APPLE)
     target_link_libraries(ycode_unit PRIVATE util)   # forkpty (test_pty)
 endif()

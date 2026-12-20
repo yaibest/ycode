@@ -6,7 +6,7 @@
  * The sidebar's bot rows (threadlist.c) open it with ui_bot_page_open. The records are the core's (EV_BOT, threads). */
 #include "ui/ui_internal.h"
 #include "client/res.h"
-#include <cuikit/split.h>
+#include <ykit/split.h>
 #include "proto/link.h"
 #include <math.h>
 #include <stdio.h>
@@ -141,30 +141,30 @@ typedef struct { char title[160], right[64]; bool selected, hovered, running, wa
 
 static void paint_row(cui_ctx *ui, cui_rect row, void *user) {
     const row_paint *r = user;
-    const yc_palette *p = ui_pal();
+    const kit_palette *p = kit_pal();
     kit_row_band(ui, row, r->selected, false, r->hovered);
-    yc_color under = r->selected || r->hovered ? kit_item_color(r->selected, false, r->hovered) : p->editor_bg;
+    kit_color under = r->selected || r->hovered ? kit_item_color(r->selected, false, r->hovered) : p->editor_bg;
     float x = row.x + 18 + (float)r->indent * KIT_CHILD_INDENT, cy = row.y + row.h / 2;
-    if (r->running || r->waiting) cui_draw_circle(ui, (cui_vec2){ x, cy }, 3.5f, ui_c(r->waiting ? p->warning : p->accent));
+    if (r->running || r->waiting) cui_draw_circle(ui, (cui_vec2){ x, cy }, 3.5f, kit_c(r->waiting ? p->warning : p->accent));
     x += 12;
-    float rw = r->right[0] ? cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, r->right, -1).width : 0;
+    float rw = r->right[0] ? cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, r->right, -1).width : 0;
     float right = row.x + row.w - 18 - (rw > 0 ? rw + 10 : 0);
     cui_font f = r->home ? CUI_FONT_MEDIUM : CUI_FONT_BODY;
-    float tw = cui_measure_text(ui, f, UI_FONT, r->title, -1).width;
+    float tw = cui_measure_text(ui, f, KIT_FONT, r->title, -1).width;
     if (right > x) {
         cui_push_clip(ui, (cui_rect){ x, row.y, right - x, row.h });
-        cui_draw_text(ui, f, UI_FONT, (cui_vec2){ x, ui_text_top(ui, f, UI_FONT, row.y, row.h) }, ui_c(p->text), r->title, -1);
+        cui_draw_text(ui, f, KIT_FONT, (cui_vec2){ x, kit_text_top(ui, f, KIT_FONT, row.y, row.h) }, kit_c(p->text), r->title, -1);
         cui_pop_clip(ui);
         if (tw > right - x) kit_paint_fade_edge(ui, row, right, 20, under);
     }
     if (rw > 0)
-        cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ row.x + row.w - 18 - rw, ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, row.y, row.h) },
-                      ui_c(p->text_dim), r->right, -1);
+        cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ row.x + row.w - 18 - rw, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT_SMALL, row.y, row.h) },
+                      kit_c(p->text_dim), r->right, -1);
 }
 
 static bool list_row(cui_ctx *ui, row_paint *rp) {   /* true when clicked */
-    rp->hovered = ui_hovering(ui, "row");
-    return ui_painted(ui, "row", CUI_FILL, CUI_PX(LIST_ROW), paint_row, rp, sizeof *rp).clicked;
+    rp->hovered = kit_hovering(ui, "row");
+    return kit_painted(ui, "row", CUI_FILL, CUI_PX(LIST_ROW), paint_row, rp, sizeof *rp).clicked;
 }
 
 /* ---- Chats ---- */
@@ -298,14 +298,14 @@ int ui_bot_page_test_tab(int set) { if (set >= 0) BP.tab = set; return drawn_tab
 
 static void panel(cui_ctx *ui, const ui_bot *b) {
     const char *tabs[BOT_TABS] = { TR(botpage_tab_chats), TR(botpage_tab_activity), TR(botpage_tab_memory), TR(botpage_tab_autos), TR(botpage_tab_settings) };
-    cui_row(ui, .width = CUI_FILL, .height = CUI_PX(UI_TOP_BAR), .pad_left = 10, .pad_right = 8, .gap = 8, .align = CUI_ALIGN_CENTER) {
-        cui_box(ui, .width = CUI_FILL) { kit_segmented_in(ui, "bp-tabs", tabs, BOT_TABS, &BP.tab, BOT_PANEL_W - 10 - 8 - 8 - UI_BUTTON); }
-        if (ui_icon_button(ui, "bp-close", ICON_CLOSE, UI_BUTTON, TR(panel_close))) BP.shut = true;
+    cui_row(ui, .width = CUI_FILL, .height = CUI_PX(KIT_TOP_BAR), .pad_left = 10, .pad_right = 8, .gap = 8, .align = CUI_ALIGN_CENTER) {
+        cui_box(ui, .width = CUI_FILL) { kit_segmented_in(ui, "bp-tabs", tabs, BOT_TABS, &BP.tab, BOT_PANEL_W - 10 - 8 - 8 - KIT_BUTTON); }
+        if (ui_icon_button(ui, "bp-close", ICON_CLOSE, KIT_BUTTON, TR(panel_close))) BP.shut = true;
     }
     kit_separator(ui);
     drawn_tab = BP.tab;
     float h = cui_get_rect(ui, cui_make_id(ui, "bp-body")).h;
-    if (h <= 0) h = cui_viewport_size(ui).y - UI_TOP_BAR * 2 - UI_STATUS;
+    if (h <= 0) h = cui_viewport_size(ui).y - KIT_TOP_BAR * 2 - KIT_STATUS;
     /* a tab switched to fades in (the segments above slide): each its own ease, the shown one's opacity */
     float seen = 1;
     for (int i = 0; i < BOT_TABS; i++) {
@@ -440,14 +440,14 @@ void ui_bot_page(cui_ctx *ui, ui_thread *t, const ui_bot *b) {
     if (k > 0.002f && k < 0.998f) moving_frames++;
     /* (ui/layout/split.c) wide: the conversation follows as the panel grows; narrow: the panel comes over it, the
      * conversation laid out at the window's width, squeezed and fading */
-    ui_split_begin(ui, &(ui_split_opts){ .box = { .id = "bot-page" }, .total = w, .size = BOT_PANEL_W, .k = k, .over = narrow,
-                                         .div = UI_DIV_LINE, .other = { .clip = true } }, NULL);
-    if (ui_split_part(ui, 0)) {
+    kit_split_begin(ui, &(kit_split_opts){ .box = { .id = "bot-page" }, .total = w, .size = BOT_PANEL_W, .k = k, .over = narrow,
+                                         .div = KIT_DIV_LINE, .other = { .clip = true } }, NULL);
+    if (kit_split_part(ui, 0)) {
         drawing = b;
         ui_conversation_of(ui, t, true);
         drawing = NULL;
-        ui_split_part_end(ui);
+        kit_split_part_end(ui);
     }
-    if (ui_split_part(ui, 1)) { panel(ui, b); ui_split_part_end(ui); }
-    ui_split_end(ui);
+    if (kit_split_part(ui, 1)) { panel(ui, b); kit_split_part_end(ui); }
+    kit_split_end(ui);
 }

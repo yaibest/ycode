@@ -143,7 +143,7 @@ static void decide(cui_ctx *ui) {
 void ui_whatsnew_open(void) { W.open = true; }
 
 static void entry(cui_ctx *ui, const yc_changelog_entry *e) {
-    const yc_palette *p = ui_pal();
+    const kit_palette *p = kit_pal();
     cui_column(ui, .width = CUI_FILL, .gap = 6) {
         cui_row(ui, .width = CUI_FILL, .align = CUI_ALIGN_CENTER, .gap = 8) {
             char v[WN_VERSION], date[32];
@@ -159,7 +159,7 @@ static void entry(cui_ctx *ui, const yc_changelog_entry *e) {
             if (!e->released) kit_badge(ui, TR(whatsnew_preview), NULL);
         }
         if (e->nbody) {
-            cui_markdown_result r = cui_markdown(ui, "md", e->body, .length = (int)e->nbody, .size = UI_FONT, .color = ui_c(p->text),
+            cui_markdown_result r = cui_markdown(ui, "md", e->body, .length = (int)e->nbody, .size = KIT_FONT, .color = kit_c(p->text),
                                                  .compact = true, .code_block = ui_markdown_code);   /* its headings under the version's */
             if (r.link) ui_open_link(ui, 0, NULL, 0, true, r.link);
         }
@@ -172,7 +172,7 @@ static void panel(cui_ctx *ui) {
         cui_column(ui, .width = CUI_FILL, .height = CUI_FILL, .pad = 16, .gap = 10) {
             cui_row(ui, .width = CUI_FILL, .align = CUI_ALIGN_CENTER) {
                 kit_text(ui, TR(whatsnew_title), .medium = true, .fill = true);
-                if (kit_tool(ui, "whatsnew-close", KIT_TOOL_CLOSE, false, true, 0, TR(settings_close), UI_BUTTON, UI_BUTTON)) W.open = false;
+                if (kit_tool(ui, "whatsnew-close", KIT_TOOL_CLOSE, false, true, 0, TR(settings_close), KIT_BUTTON, KIT_BUTTON)) W.open = false;
             }
             if (!W.n) kit_empty(ui, TR(whatsnew_none), NULL, NULL, NULL);
             else cui_scroll(ui, .id = "whatsnew-scroll", .width = CUI_FILL, .height = CUI_FILL, .gap = 22) {

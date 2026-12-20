@@ -8,7 +8,7 @@
 
 1. **只连 ycode 主机所在的设备**：远程桌面是“远程环境”的一部分，看和控制的是那台跑着 ycode 主机的电脑的屏幕。和 YRemote 这个产品完全无关：不连 YRemote 的设备、不用它的编号和账号、不出现它的名字。
 2. **不提示**：能进这个环境的设备，打开桌面时主机上不弹确认框。主机上留一个开关用来关掉远程桌面。
-3. **代码复用**：远程桌面的引擎（截屏、编码、注入、解码、码率控制）从 YRemote 的代码抽成一个共享库，作为 submodule 进 ycode（和 cui-kit 一样）；同意为它在 ycode 的规则里开两处例外（见“规则的例外”）。
+3. **代码复用**：远程桌面的引擎（截屏、编码、注入、解码、码率控制）从 YRemote 的代码抽成一个共享库，作为 submodule 进 ycode（和 YKit 一样）；同意为它在 ycode 的规则里开两处例外（见“规则的例外”）。
 
 ## 场景
 
@@ -53,7 +53,7 @@
 
 - 一个单独的仓库（暂名见“待定”），submodule 进 `third_party/`，C99、Apache-2.0，可以并进 ycode：base / proto（消息、帧、输入、能力协商、键位映射）/ session（libnpf 的包装，含管道转发）/ host / viewer / os（截屏、硬件编解码、注入、剪贴板、键盘抓取、声音）。依赖：libnpf、libuv、yyjson、monocypher（ycode 都有），Opus（BSD，新增，要更新 `THIRD-PARTY-LICENSES.txt`）。
 - 名字前缀和 ycode 的不同（不和 `yc_` 混），它自己的 base 不依赖 ycode 的 base；ycode 只通过它的公开头文件用它。
-- 改动照 cui-kit 的流程：在 submodule 里提交、推送，再在 ycode 提交指针；它的解析器各自有 fuzz target，ycode 的 `tools/fuzz.sh` 一并跑。
+- 改动照 YKit 的流程：在 submodule 里提交、推送，再在 ycode 提交指针；它的解析器各自有 fuzz target，ycode 的 `tools/fuzz.sh` 一并跑。
 - 要先做的改造：引擎现在各自打开一个 libnpf 节点；要能**挂在已有的节点和会话上**（客户端：远程 link 的实例和会话；主机：辅助进程的实例），由宿主把 `ycode-desktop` 的服务请求和流转给它。
 
 ## 规则的例外（已同意，2026-12-20）

@@ -419,7 +419,7 @@ void ui_settings_frame(cui_ctx *ui) {
     int anim = S.value[PREF_ANIMATIONS];
     if (S.applied[PREF_ANIMATIONS] != anim) {
         S.applied[PREF_ANIMATIONS] = anim;
-        ui_motion_enable(anim != 0);
+        kit_motion_enable(anim != 0);
         cui_set_reduced_motion(ui, anim == 0);
     }
 }

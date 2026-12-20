@@ -10,7 +10,7 @@
 #include "os/proc.h"
 #include "media/image.h"
 #include "ui/ui_internal.h"
-#include <cuikit/tilefx.h>
+#include <ykit/tilefx.h>
 #include "ui/views/msgcard_data.h"
 #include "os/notify.h"
 #include "os/perms.h"
@@ -335,8 +335,8 @@ static void gallery_frame(cui_ctx *ui) {
     static const char *names[GALLERY] = { "YC", "LN", "WE", "NO", "IN", "DO", "CU", "MX", "AB" };
     gallery_paint g;
     memset(&g, 0, sizeof g);
-    g.bg = ui_c(ui_pal()->popup_bg);
-    g.border = ui_c(ui_pal()->popup_border);
+    g.bg = kit_c(kit_pal()->popup_bg);
+    g.border = kit_c(kit_pal()->popup_border);
     for (int i = 0; i < GALLERY; i++) {
         kit_tile *t = &g.t[i];
         t->key = -100 - i;
@@ -4722,18 +4722,18 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
              * listed (shot themes-menu; run it at 900x700 to see the menu stay inside the window) */
             static int i, shown, phase;
             static double at;
-            const yc_theme_tokens *more;
+            const kit_theme_tokens *more;
             int n = yc_themes_more(&more);
             if (S.shot_pending) break;
             if (i < n) {
-                const yc_theme_tokens *t = &more[i];
+                const kit_theme_tokens *t = &more[i];
                 if (phase == 0) {
                     ui_pref_set_theme(t->dark, t->id);
                     ui_set_theme_mode(ui, t->dark ? 1 : 0);
                     at = yc_now(); phase = 1;
                 } else if (phase == 1) {
-                    bool on = (yc_argb(ui_pal()->accent) & 0xFFFFFF) == (yc_argb(t->accent) & 0xFFFFFF)
-                              && (yc_argb(ui_pal()->editor_bg) & 0xFFFFFF) == (yc_argb(t->card) & 0xFFFFFF);
+                    bool on = (kit_argb(kit_pal()->accent) & 0xFFFFFF) == (kit_argb(t->accent) & 0xFFFFFF)
+                              && (kit_argb(kit_pal()->editor_bg) & 0xFFFFFF) == (kit_argb(t->card) & 0xFFFFFF);
                     if (STILL_WAITING(!on, at, 10)) break;
                     shown += on;
                     at = yc_now(); phase = 2;
@@ -4768,7 +4768,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             static double at;
             char *dir = yc_printf("%s/themes", getenv("YCODE_DATA_DIR"));
             char *good = yc_printf("%s/ocean.json", dir);
-            uint32_t acc = yc_argb(ui_pal()->accent) & 0xFFFFFF;
+            uint32_t acc = kit_argb(kit_pal()->accent) & 0xFFFFFF;
             if (phase == 0) {
                 yc_fs_mkdirs(dir, YC_FS_SHARED, NULL);
                 FILE *f = fopen(good, "w");
@@ -4787,7 +4787,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 at = yc_now(); phase = 1;
             } else if (phase == 1) {   /* loaded: chosen */
                 const char *n, *w;
-                if (!STILL_WAITING(!yc_theme_find("ocean") || ui_themes_bad(-1, &n, &w) < 1, at, 15)) {
+                if (!STILL_WAITING(!kit_theme_find("ocean") || ui_themes_bad(-1, &n, &w) < 1, at, 15)) {
                     ui_themes_bad(0, &n, &w);
                     bad = !strcmp(n, "broken.json") && w[0];
                     ui_pref_set_theme(true, "ocean");
@@ -4816,7 +4816,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 }
             } else if (phase == 6) {
                 if (!STILL_WAITING(acc == 0x00FF00 || acc == 0xFF00AA, at, 10)) {
-                    back = yc_theme_find("ocean") == NULL;
+                    back = kit_theme_find("ocean") == NULL;
                     ui_pref_set_theme(true, "");
                     ui_set_theme_mode(ui, 0);
                     phase = 7;
@@ -7354,14 +7354,14 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             float vw = cui_viewport_size(ui).x;
             if (phase == 0) {
                 M.sidebar_shown = true;
-                M.sidebar_width = UI_PANEL_WIDTH;
-                x0 = UI_PANEL_WIDTH; y0 = 300;
+                M.sidebar_width = KIT_PANEL_WIDTH;
+                x0 = KIT_PANEL_WIDTH; y0 = 300;
                 targets[0] = x0 + 80; targets[1] = 40; targets[2] = vw - 10;
                 phase = 1; break;
             }
             int leg = (phase - 1) / 4, sub = (phase - 1) % 4;   /* each leg: over the gap, press, drag in steps, release */
             if (leg < 3) {
-                float from = leg == 0 ? x0 : (M.sidebar_width > 0 ? M.sidebar_width : UI_PANEL_WIDTH);
+                float from = leg == 0 ? x0 : (M.sidebar_width > 0 ? M.sidebar_width : KIT_PANEL_WIDTH);
                 static float start;
                 if (sub == 0) { start = from; cui_input_mouse_move(ui, start, y0); phase++; break; }
                 if (sub == 1) { cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true); step = 0; phase++; break; }
@@ -7371,7 +7371,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 phase++;
                 break;
             }
-            fprintf(stderr, "selftest: split widened=%.0f narrowest=%.0f widest=%.0f room=%.0f\n", widened - UI_PANEL_WIDTH, narrowest, widest, vw - widest);
+            fprintf(stderr, "selftest: split widened=%.0f narrowest=%.0f widest=%.0f room=%.0f\n", widened - KIT_PANEL_WIDTH, narrowest, widest, vw - widest);
             M.sidebar_width = 0;
             clear_env("YCODE_SELFTEST_SPLIT");
             S.step_t = yc_now() - 1.6;
@@ -7727,7 +7727,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase == 13) { shrink = ui_term_test_squeezed(); shrink_moved = ui_term_test_squeeze_span(); ui_term_test_close_active(tt); phase = 8; S.step_t = yc_now() - 1.0; break; }
             fprintf(stderr, "selftest: termtabs two=%d taller=%.0f left=%d running=%d\n", tabs2, h1 - h0, ui_term_test_tabs(tt),
                     term_is_running(tt, ui_term_active_slot(tt)));
-            fprintf(stderr, "selftest: termtabs maximized=%d\n", maxed > cui_viewport_size(ui).y - UI_STATUS - UI_TOP_INSET - 2);   /* the content's whole height */
+            fprintf(stderr, "selftest: termtabs maximized=%d\n", maxed > cui_viewport_size(ui).y - KIT_STATUS - KIT_TOP_INSET - 2);   /* the content's whole height */
             fprintf(stderr, "selftest: termtabs max_frames grow=%d shrink=%d\n", grow, shrink);   /* the frames on the way, both ways */
             /* and the terminal's top moved on them (a card that kept its height pushed it off the window instead) */
             fprintf(stderr, "selftest: termtabs max_moved grow=%d shrink=%d\n", grow_moved > 100, shrink_moved > 100);
@@ -8063,7 +8063,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
         if (getenv("YCODE_SELFTEST_TOOLTIP") && yc_now() - S.step_t > 1.5) {   /* the status bar's lock: its tooltip over it */
             static int phase;
             cui_vec2 v = cui_viewport_size(ui);
-            if (phase == 0) { cui_input_mouse_move(ui, v.x - 14 - 12 - 15 - 24, v.y - UI_STATUS / 2); phase = 1; S.step_t = yc_now() - 0.3; break; }
+            if (phase == 0) { cui_input_mouse_move(ui, v.x - 14 - 12 - 15 - 24, v.y - KIT_STATUS / 2); phase = 1; S.step_t = yc_now() - 0.3; break; }
             if (phase == 1) { shot("status-tooltip"); phase = 2; break; }
             fprintf(stderr, "selftest: tooltip shot\n");
             clear_env("YCODE_SELFTEST_TOOLTIP");
@@ -8081,13 +8081,13 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             static bool dark_ok, code_dark_ok;
             if (phase == 0) { ui_set_theme_mode(ui, 1); phase = 1; S.step_t = yc_now() - 0.8; break; }
             const cui_theme *th = cui_theme_get(ui);
-            const yc_palette *p = ui_pal();
+            const kit_palette *p = kit_pal();
             /* (8-bit channels, 4 apart at most: the switch's last frame of easing) */
 #define NEAR_C(w, h) (abs((w).r - (h).r) <= 4 && abs((w).g - (h).g) <= 4 && abs((w).b - (h).b) <= 4)
-            bool same = NEAR_C(ui_c(p->popup_bg), th->menu.bg);
+            bool same = NEAR_C(kit_c(p->popup_bg), th->menu.bg);
             /* the diff and the code editor on the editor's color, a code block on the groups', inline code as the conversation's */
-            bool code = NEAR_C(ui_c(p->editor_bg), th->code.editor_bg) && NEAR_C(ui_c(p->group_bg), th->code.block_bg) &&
-                        NEAR_C(ui_c(p->selected_inactive), th->code.inline_bg);
+            bool code = NEAR_C(kit_c(p->editor_bg), th->code.editor_bg) && NEAR_C(kit_c(p->group_bg), th->code.block_bg) &&
+                        NEAR_C(kit_c(p->selected_inactive), th->code.inline_bg);
 #undef NEAR_C
             if (phase == 1) { dark_ok = same && p->dark; code_dark_ok = code && p->dark; ui_set_theme_mode(ui, 0); phase = 2; S.step_t = yc_now() - 0.8; break; }
             fprintf(stderr, "selftest: thememenu dark=%d light=%d\n", dark_ok, same && !p->dark);
@@ -8190,7 +8190,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 mid = cui_get_rect(ui, cui_make_id(ui, "sidebar-card")).w; tmid = cui_get_rect(ui, cui_make_id(ui, "term-card")).h;
                 phase = 3; S.step_t = yc_now() - 1.0; break;
             }
-            float gone = cui_viewport_size(ui).x - 2 * UI_MARGIN - cui_get_rect(ui, cui_make_id(ui, "main-card")).w;
+            float gone = cui_viewport_size(ui).x - 2 * KIT_MARGIN - cui_get_rect(ui, cui_make_id(ui, "main-card")).w;
             fprintf(stderr, "selftest: panelanim full=%d mid=%d gone=%d tfull=%d tmid=%d\n", full > 100, mid > 1 && mid < full - 1, gone < 1,
                     tfull > 50, tmid > 1 && tmid < tfull - 1);
             M.sidebar_shown = true;
@@ -11178,7 +11178,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 cui_input_mouse_move(ui, tiles.x + tiles.w / 2, tiles.y + 46 * 1.5f);   /* (held there: a frame each step) */
                 if (STILL_WAITING(!ui_dock_test_card(), at, 5)) break;
                 card = ui_dock_test_card();
-                if (!card) fprintf(stderr, "selftest: dock card hovering=%d tiles=%.0f,%.0f %.0fx%.0f\n", ui_hovering(ui, "dock-rail-tiles"), tiles.x, tiles.y, tiles.w, tiles.h);
+                if (!card) fprintf(stderr, "selftest: dock card hovering=%d tiles=%.0f,%.0f %.0fx%.0f\n", kit_hovering(ui, "dock-rail-tiles"), tiles.x, tiles.y, tiles.w, tiles.h);
                 shot("dock-rail-card");
                 phase = 5; break;
             }

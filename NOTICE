@@ -21,7 +21,7 @@ nothing in ycode comes from that or any later version.
 Files translated from Winc, all modified (rewritten in C), each naming its
 source at the top:
 
-    third_party/cui-kit (its NOTICE): theme, metrics, look, motion, icons, stroke, textfit, the kit
+    third_party/ykit (its NOTICE): theme, metrics, look, motion, icons, stroke, textfit, the kit
                                                 crates/winc-app/src/theme.rs, theme/winc.rs, animation.rs, icons.rs, ...
     src/ui/views/chrome.c                       crates/winc-app/src/layout.rs, view/workspace/panel.rs
     src/ui/look/fileicons.c                     crates/winc-app/src/icons/files.rs, theme/kinds.rs

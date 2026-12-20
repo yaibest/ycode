@@ -250,20 +250,20 @@ static void initials_of(const char *name, char out[8]) {
 }
 
 static void small_badge(cui_ctx *ui, float x, float cy, int color, const char *initials) {
-    const yc_badge *c = &ui_pal()->badges[color % YC_BADGE_COLORS];
+    const kit_badge_colors *c = &kit_pal()->badges[color % KIT_BADGE_COLORS];
     cui_rect badge = { x, cy - 7, 14, 14 };
-    cui_draw_rect(ui, badge, CUI_CORNERS(4), ui_c(c->bg));
+    cui_draw_rect(ui, badge, CUI_CORNERS(4), kit_c(c->bg));
     cui_text_metrics m = cui_measure_text(ui, CUI_FONT_BODY, 8, initials, -1);
-    cui_draw_text(ui, CUI_FONT_BODY, 8, (cui_vec2){ badge.x + (badge.w - m.width) / 2, cy - m.height / 2 }, ui_c(c->fg), initials, -1);
+    cui_draw_text(ui, CUI_FONT_BODY, 8, (cui_vec2){ badge.x + (badge.w - m.width) / 2, cy - m.height / 2 }, kit_c(c->fg), initials, -1);
 }
 
 /* text from x to right, faded into `under` over its last 20 px when it does not fit */
-static void faded_text(cui_ctx *ui, float x, float right, cui_rect line, float size, yc_color color, yc_color under, const char *s) {
+static void faded_text(cui_ctx *ui, float x, float right, cui_rect line, float size, kit_color color, kit_color under, const char *s) {
     float room = right - x;
     if (room <= 0 || !s) return;
     float tw = cui_measure_text(ui, CUI_FONT_BODY, size, s, -1).width;
     cui_push_clip(ui, (cui_rect){ x, line.y, room, line.h });
-    cui_draw_text(ui, CUI_FONT_BODY, size, (cui_vec2){ x, ui_text_top(ui, CUI_FONT_BODY, size, line.y, line.h) }, ui_c(color), s, -1);
+    cui_draw_text(ui, CUI_FONT_BODY, size, (cui_vec2){ x, kit_text_top(ui, CUI_FONT_BODY, size, line.y, line.h) }, kit_c(color), s, -1);
     cui_pop_clip(ui);
     if (tw > room) kit_paint_fade_edge(ui, line, right, NAME_FADE, under);
 }
@@ -276,11 +276,11 @@ static void draw_title(cui_ctx *ui, cui_color c, void *u) {
     cui_draw_text(ui, CUI_FONT_BODY, t->size, (cui_vec2){ t->x, t->ty }, c, t->s, -1);
 }
 
-static void shimmer_text(cui_ctx *ui, float x, float right, cui_rect line, float size, double now, yc_color under, const char *s) {
+static void shimmer_text(cui_ctx *ui, float x, float right, cui_rect line, float size, double now, kit_color under, const char *s) {
     float room = right - x;
     if (room <= 0 || !s) return;
     float tw = cui_measure_text(ui, CUI_FONT_BODY, size, s, -1).width;
-    title_paint t = { x, ui_text_top(ui, CUI_FONT_BODY, size, line.y, line.h), size, s };
+    title_paint t = { x, kit_text_top(ui, CUI_FONT_BODY, size, line.y, line.h), size, s };
     cui_push_clip(ui, (cui_rect){ x, line.y, room, line.h });
     kit_paint_sweep(ui, line, x, tw < room ? tw : room, size, now, draw_title, &t);
     cui_pop_clip(ui);
@@ -308,29 +308,29 @@ static float head_icon_x, child_icon_x;   /* self test (T8): the last painted he
 void ui_threadlist_test_indent(float *head, float *child) { *head = head_icon_x; *child = child_icon_x; }
 
 static void paint_mark(cui_ctx *ui, int mark, const char *agent, const ui_role *role, float mx, cui_rect line, float turn) {
-    const yc_palette *p = ui_pal();
+    const kit_palette *p = kit_pal();
     float cy = line.y + line.h / 2;
     switch (mark) {
-    case 2: cui_draw_circle(ui, (cui_vec2){ mx, cy }, 3.5f, ui_c(p->warning)); break;
+    case 2: cui_draw_circle(ui, (cui_vec2){ mx, cy }, 3.5f, kit_c(p->warning)); break;
     case 3: {
-        cui_text_metrics m = cui_measure_text(ui, CUI_FONT_MEDIUM, UI_FONT, "!", 1);
-        cui_draw_text(ui, CUI_FONT_MEDIUM, UI_FONT, (cui_vec2){ mx - m.width / 2, ui_text_top(ui, CUI_FONT_MEDIUM, UI_FONT, line.y, line.h) }, ui_c(p->error), "!", 1);
+        cui_text_metrics m = cui_measure_text(ui, CUI_FONT_MEDIUM, KIT_FONT, "!", 1);
+        cui_draw_text(ui, CUI_FONT_MEDIUM, KIT_FONT, (cui_vec2){ mx - m.width / 2, kit_text_top(ui, CUI_FONT_MEDIUM, KIT_FONT, line.y, line.h) }, kit_c(p->error), "!", 1);
         break;
     }
-    case 4: ui_icon_git(ui, mx, cy, 0.86f, ui_c(p->text_muted)); break;
+    case 4: kit_icon_git(ui, mx, cy, 0.86f, kit_c(p->text_muted)); break;
     default:   /* its role's avatar, else the thread's agent's mark, else a thread's */
         if (role && role->id[0]) { ui_role_avatar(ui, role, mx, cy, 14); break; }
-        if (!ui_icon_brand(ui, model_agent_brand(agent), mx - 6.5f, cy - 6.5f, 13, ui_c(p->text_dim))) ui_icon_sessions(ui, mx, cy, 0.86f, ui_c(p->text_dim));
+        if (!ui_icon_brand(ui, model_agent_brand(agent), mx - 6.5f, cy - 6.5f, 13, kit_c(p->text_dim))) kit_icon_sessions(ui, mx, cy, 0.86f, kit_c(p->text_dim));
         break;
     }
 }
 
 static void paint_row(cui_ctx *ui, cui_rect row, void *user) {
     const row_paint *r = user;
-    const yc_palette *p = ui_pal();
+    const kit_palette *p = kit_pal();
     kit_row_band(ui, row, r->selected, false, r->hovered);   /* the list never has the keys */
-    yc_color under = r->selected || r->hovered ? kit_item_color(r->selected, false, r->hovered) : r->popup ? p->popup_bg : p->sidebar_bg;
-    cui_rect line = { row.x, row.y + (r->two_lines ? 2 : 0), row.w, UI_TREE_ROW - (r->two_lines ? 2 : 0) };
+    kit_color under = r->selected || r->hovered ? kit_item_color(r->selected, false, r->hovered) : r->popup ? p->popup_bg : p->sidebar_bg;
+    cui_rect line = { row.x, row.y + (r->two_lines ? 2 : 0), row.w, KIT_TREE_ROW - (r->two_lines ? 2 : 0) };
     float indent = r->popup ? 0 : KIT_CHILD_INDENT, mx = row.x + (r->popup ? 14 : 22) + indent;
     paint_mark(ui, r->mark, r->agent, &r->role, mx, line, r->turn);   /* a level in from its group's header */
     if (!r->two_lines && !r->popup) child_icon_x = mx;
@@ -340,40 +340,40 @@ static void paint_row(cui_ctx *ui, cui_rect row, void *user) {
         right -= 14 + 8;
     } else if (r->chip) {   /* "Approval", in the warning color on a tint of it */
         const char *s = TR(threads_chip_approval);
-        float w = cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, s, -1).width + 10;
+        float w = cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, s, -1).width + 10;
         cui_rect pill = { right - w, line.y + line.h / 2 - 8, w, 16 };
-        cui_draw_rect(ui, pill, CUI_CORNERS(4), ui_c(yc_alpha(p->warning, 0.16f)));
-        cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ pill.x + 5, ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, pill.y, pill.h) }, ui_c(p->warning), s, -1);
+        cui_draw_rect(ui, pill, CUI_CORNERS(4), kit_c(kit_alpha(p->warning, 0.16f)));
+        cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ pill.x + 5, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT_SMALL, pill.y, pill.h) }, kit_c(p->warning), s, -1);
         right -= w + 8;
     } else if (r->review) {   /* "Review" in the added color on a tint of it, the turn's +/- before it */
         const char *s = TR(threads_chip_review);
-        yc_color g = r->review_problems ? p->warning : p->git[YC_GIT_ADDED];
-        float w = cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, s, -1).width + 10;
+        kit_color g = r->review_problems ? p->warning : p->git[KIT_GIT_ADDED];
+        float w = cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, s, -1).width + 10;
         cui_rect pill = { right - w, line.y + line.h / 2 - 8, w, 16 };
-        cui_draw_rect(ui, pill, CUI_CORNERS(4), ui_c(yc_alpha(g, 0.16f)));
-        float ty = ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, pill.y, pill.h);
-        cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ pill.x + 5, ty }, ui_c(g), s, -1);
+        cui_draw_rect(ui, pill, CUI_CORNERS(4), kit_c(kit_alpha(g, 0.16f)));
+        float ty = kit_text_top(ui, CUI_FONT_BODY, KIT_FONT_SMALL, pill.y, pill.h);
+        cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ pill.x + 5, ty }, kit_c(g), s, -1);
         right -= w + 6;
-        float mw = cui_measure_text(ui, CUI_FONT_MONO, UI_FONT_SMALL, r->minus, -1).width;
-        float pw = cui_measure_text(ui, CUI_FONT_MONO, UI_FONT_SMALL, r->plus, -1).width;
+        float mw = cui_measure_text(ui, CUI_FONT_MONO, KIT_FONT_SMALL, r->minus, -1).width;
+        float pw = cui_measure_text(ui, CUI_FONT_MONO, KIT_FONT_SMALL, r->plus, -1).width;
         if (r->plus[0] && right - mw - pw - 6 > lx + 40) {   /* the counts while there is room for the title */
-            cui_draw_text(ui, CUI_FONT_MONO, UI_FONT_SMALL, (cui_vec2){ right - mw, ty }, ui_c(p->git[YC_GIT_DELETED]), r->minus, -1);
-            cui_draw_text(ui, CUI_FONT_MONO, UI_FONT_SMALL, (cui_vec2){ right - mw - 4 - pw, ty }, ui_c(g), r->plus, -1);
+            cui_draw_text(ui, CUI_FONT_MONO, KIT_FONT_SMALL, (cui_vec2){ right - mw, ty }, kit_c(p->git[KIT_GIT_DELETED]), r->minus, -1);
+            cui_draw_text(ui, CUI_FONT_MONO, KIT_FONT_SMALL, (cui_vec2){ right - mw - 4 - pw, ty }, kit_c(g), r->plus, -1);
             right -= mw + pw + 4 + 8;
         }
     } else if (r->hovered) right -= 24;   /* the "more" button's place */
     else if (r->when[0]) {
-        float ww = cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, r->when, -1).width;
-        cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ right - ww, ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, line.y, line.h) },
-                      ui_c(p->text_dim), r->when, -1);
+        float ww = cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, r->when, -1).width;
+        cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ right - ww, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT_SMALL, line.y, line.h) },
+                      kit_c(p->text_dim), r->when, -1);
         right -= ww + 8;
     }
-    if (r->running) shimmer_text(ui, lx, right, line, UI_FONT, r->now, under, r->title);
-    else faded_text(ui, lx, right, line, UI_FONT, r->dim ? p->text_muted : p->text, under, r->title);
+    if (r->running) shimmer_text(ui, lx, right, line, KIT_FONT, r->now, under, r->title);
+    else faded_text(ui, lx, right, line, KIT_FONT, r->dim ? p->text_muted : p->text, under, r->title);
     if (r->two_lines) {   /* the request; the answers take its right while hovered (laid over it) */
         cui_rect l2 = { row.x, line.y + line.h - 4, row.w, row.h - line.h - 2 };
         float r2 = r->hovered ? (r->ask_right > lx ? r->ask_right - 6 : row.x + row.w * 0.45f) : row.x + row.w - 16;
-        faded_text(ui, lx, r2, l2, UI_FONT_SMALL, p->text_muted, under, r->ask);
+        faded_text(ui, lx, r2, l2, KIT_FONT_SMALL, p->text_muted, under, r->ask);
     }
 }
 
@@ -382,12 +382,12 @@ typedef struct { char label[64]; bool primary, hovered; } ask_button_paint;
 
 static void paint_ask_button(cui_ctx *ui, cui_rect r, void *user) {
     const ask_button_paint *b = user;
-    const yc_palette *p = ui_pal();
-    cui_draw_rect(ui, r, CUI_CORNERS(UI_RADIUS_ROW), ui_c(b->primary ? p->accent_fill : p->selected_inactive));
-    if (b->hovered) cui_draw_rect(ui, r, CUI_CORNERS(UI_RADIUS_ROW), ui_c(p->hover));
-    float w = cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, b->label, -1).width;
-    cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ r.x + (r.w - w) / 2, ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, r.y, r.h) },
-                  ui_c(b->primary ? p->text_on_accent : p->text), b->label, -1);
+    const kit_palette *p = kit_pal();
+    cui_draw_rect(ui, r, CUI_CORNERS(KIT_RADIUS_ROW), kit_c(b->primary ? p->accent_fill : p->selected_inactive));
+    if (b->hovered) cui_draw_rect(ui, r, CUI_CORNERS(KIT_RADIUS_ROW), kit_c(p->hover));
+    float w = cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, b->label, -1).width;
+    cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ r.x + (r.w - w) / 2, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT_SMALL, r.y, r.h) },
+                  kit_c(b->primary ? p->text_on_accent : p->text), b->label, -1);
 }
 
 static bool ask_button(cui_ctx *ui, const char *id, const char *label, bool primary, float *left) {
@@ -395,9 +395,9 @@ static bool ask_button(cui_ctx *ui, const char *id, const char *label, bool prim
     memset(&b, 0, sizeof b);
     yc_snprintf(b.label, sizeof b.label, "%s", label);
     b.primary = primary;
-    b.hovered = ui_hovering(ui, id);
-    float w = cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, b.label, -1).width + 16;
-    cui_canvas_result r = ui_painted(ui, id, CUI_PX(w), CUI_PX(ASK_BUTTON_H), paint_ask_button, &b, sizeof b);
+    b.hovered = kit_hovering(ui, id);
+    float w = cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, b.label, -1).width + 16;
+    cui_canvas_result r = kit_painted(ui, id, CUI_PX(w), CUI_PX(ASK_BUTTON_H), paint_ask_button, &b, sizeof b);
     bool clicked = r.clicked;
     *left = r.rect.x;
     if (b.hovered) cui_set_cursor(ui, CUI_CURSOR_HAND);
@@ -416,7 +416,7 @@ static void answer(ui_thread *t, const char *option) {
 static void ask_buttons(cui_ctx *ui, ui_thread *t) {
     ui_ask_option o[UI_ASK_OPTIONS];
     int n = ui_ask_options(t, o, UI_ASK_OPTIONS), shown = n < 2 ? n : o[1].role == UI_ASK_REJECT ? 2 : 1;
-    cui_row(ui, .width = CUI_FILL, .height = CUI_PX(WAIT_ROW - UI_TREE_ROW + 2), .justify = CUI_JUSTIFY_END, .align = CUI_ALIGN_CENTER, .pad_right = 14, .gap = 4) {
+    cui_row(ui, .width = CUI_FILL, .height = CUI_PX(WAIT_ROW - KIT_TREE_ROW + 2), .justify = CUI_JUSTIFY_END, .align = CUI_ALIGN_CENTER, .pad_right = 14, .gap = 4) {
         for (int k = 0; k < shown; k++) {
             float left;
             if (ask_button(ui, k ? "ask-reject" : "ask-allow", o[k].name, o[k].role == UI_ASK_ALLOW, &left)) answer(t, o[k].id);
@@ -438,7 +438,7 @@ static struct { int64_t thread; int group; cui_rect r; } hot, hot_next;
 
 static bool row_hovered(cui_ctx *ui, int64_t thread, int group) {
     if (test_hover == thread) return true;
-    if (ui_hovering(ui, "row")) return true;
+    if (kit_hovering(ui, "row")) return true;
     cui_vec2 m = cui_mouse_pos(ui);
     return hot.thread == thread && hot.group == group && m.x >= hot.r.x && m.x < hot.r.x + hot.r.w && m.y >= hot.r.y && m.y < hot.r.y + hot.r.h;
 }
@@ -484,9 +484,9 @@ static bool thread_row(cui_ctx *ui, ui_thread *t, int group, time_t now) {
         for (char *c = rp.ask; *c; c++) if (*c == '\n') *c = ' ';
     }
     if (rp.running) cui_request_wakeup(ui, 1.0f / 30);
-    float h = two ? WAIT_ROW : UI_TREE_ROW;
+    float h = two ? WAIT_ROW : KIT_TREE_ROW;
     cui_box(ui, .dir = CUI_STACK, .width = CUI_FILL, .height = CUI_PX(h)) {
-        cui_canvas_result r = ui_painted(ui, "row", CUI_FILL, CUI_PX(h), paint_row, &rp, sizeof rp);
+        cui_canvas_result r = kit_painted(ui, "row", CUI_FILL, CUI_PX(h), paint_row, &rp, sizeof rp);
         if (rp.hovered && !menu_open) { hot_next.thread = t->id; hot_next.group = group; hot_next.r = r.rect; }
         if (r.clicked || test_open == t->id) {
             test_open = 0;
@@ -539,21 +539,21 @@ static int64_t draft_shown_project(void) {
 
 static void paint_project_head(cui_ctx *ui, cui_rect row, void *user) {
     const project_head_paint *g = user;
-    const yc_palette *p = ui_pal();
+    const kit_palette *p = kit_pal();
     kit_row_band(ui, row, g->selected, false, g->hovered);
     float cy = row.y + row.h / 2;
     head_icon_x = row.x + 18;
-    ui_icon_chevron(ui, row.x + 18, cy, 6, g->turn * 1.57079633f, ui_c(p->text_dim));
+    kit_icon_chevron(ui, row.x + 18, cy, 6, g->turn * 1.57079633f, kit_c(p->text_dim));
     small_badge(ui, row.x + 29, cy, g->color, g->initials);
-    float right = row.x + row.w - 16 - (g->hovered ? 3 * UI_BUTTON_SMALL : 0);
+    float right = row.x + row.w - 16 - (g->hovered ? 3 * KIT_BUTTON_SMALL : 0);
     if (!g->hovered && g->count[0]) {
-        float w = cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, g->count, -1).width;
-        cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ right - w, ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, row.y, row.h) }, ui_c(p->text_dim), g->count, -1);
+        float w = cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, g->count, -1).width;
+        cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ right - w, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT_SMALL, row.y, row.h) }, kit_c(p->text_dim), g->count, -1);
         right -= w + 8;
     }
-    yc_color under = g->selected || g->hovered ? kit_item_color(g->selected, false, g->hovered) : p->sidebar_bg;
-    if (g->running) shimmer_text(ui, row.x + 50, right, row, UI_FONT_SMALL, g->now, under, g->name);   /* folded over a running thread */
-    else faded_text(ui, row.x + 50, right, row, UI_FONT_SMALL, g->selected ? p->text : p->text_muted, under, g->name);
+    kit_color under = g->selected || g->hovered ? kit_item_color(g->selected, false, g->hovered) : p->sidebar_bg;
+    if (g->running) shimmer_text(ui, row.x + 50, right, row, KIT_FONT_SMALL, g->now, under, g->name);   /* folded over a running thread */
+    else faded_text(ui, row.x + 50, right, row, KIT_FONT_SMALL, g->selected ? p->text : p->text_muted, under, g->name);
 }
 
 static struct { int64_t project; cui_rect r; } hot_head, next_head;   /* a header hovered while on its buttons, as the rows */
@@ -575,10 +575,10 @@ static float project_head(cui_ctx *ui, ui_project *pr, int count, bool running) 
     if (gp.running) { heads_running++; cui_request_wakeup(ui, 1.0f / 30); }
     cui_vec2 m = cui_mouse_pos(ui);
     bool menu_open = cui_popover_is_open(ui, "More-menu");   /* its ... menu open: the buttons stay under it */
-    gp.hovered = menu_open || ui_hovering(ui, "head") || (hot_head.project == pr->id && m.x >= hot_head.r.x && m.x < hot_head.r.x + hot_head.r.w &&
+    gp.hovered = menu_open || kit_hovering(ui, "head") || (hot_head.project == pr->id && m.x >= hot_head.r.x && m.x < hot_head.r.x + hot_head.r.w &&
                                                          m.y >= hot_head.r.y && m.y < hot_head.r.y + hot_head.r.h);
-    cui_box(ui, .dir = CUI_STACK, .width = CUI_FILL, .height = CUI_PX(UI_TREE_ROW)) {
-        cui_canvas_result r = ui_painted(ui, "head", CUI_FILL, CUI_PX(UI_TREE_ROW), paint_project_head, &gp, sizeof gp);
+    cui_box(ui, .dir = CUI_STACK, .width = CUI_FILL, .height = CUI_PX(KIT_TREE_ROW)) {
+        cui_canvas_result r = kit_painted(ui, "head", CUI_FILL, CUI_PX(KIT_TREE_ROW), paint_project_head, &gp, sizeof gp);
         bool on_chevron = r.mouse.x < r.rect.x + 28;   /* the chevron (at 18) folds the group; the rest goes to the project */
         if (r.clicked && on_chevron) pr->collapsed = !pr->collapsed;
         else if (r.clicked || test_open_project == pr->id) { test_open_project = 0; ui_open_project(pr->id); }
@@ -587,8 +587,8 @@ static float project_head(cui_ctx *ui, ui_project *pr, int count, bool running) 
             next_head.project = pr->id;
             next_head.r = r.rect;
             cui_row(ui, .width = CUI_FILL, .height = CUI_FILL, .justify = CUI_JUSTIFY_END, .align = CUI_ALIGN_CENTER, .pad_right = 10) {
-                if (ui_icon_button(ui, "new-thread", ICON_NEW_THREAD, UI_BUTTON_SMALL, ui_tip(TR(cmd_new_thread), UI_K_NEW_THREAD))) ui_new_thread(pr->id, false);
-                if (ui_icon_button(ui, "new-worktree", ICON_WORKTREE, UI_BUTTON_SMALL, TR(sidebar_new_worktree))) ui_new_thread(pr->id, true);
+                if (ui_icon_button(ui, "new-thread", ICON_NEW_THREAD, KIT_BUTTON_SMALL, ui_tip(TR(cmd_new_thread), UI_K_NEW_THREAD))) ui_new_thread(pr->id, false);
+                if (ui_icon_button(ui, "new-worktree", ICON_WORKTREE, KIT_BUTTON_SMALL, TR(sidebar_new_worktree))) ui_new_thread(pr->id, true);
                 kit_dropdown(ui, "More", .icon = CUI_ICON_ELLIPSIS, .tip = TR(common_more), .placement = CUI_PLACE_BOTTOM_END, .width = 220) { project_menu(ui, pr); }
             }
         }
@@ -601,10 +601,10 @@ typedef struct { char label[200]; bool hovered, head; } more_paint;   /* head: J
 
 static void paint_more(cui_ctx *ui, cui_rect row, void *user) {
     const more_paint *mp = user;
-    const yc_palette *p = ui_pal();
+    const kit_palette *p = kit_pal();
     kit_row_band(ui, row, false, false, mp->hovered);
-    cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ row.x + (mp->head ? 22 : 38) + KIT_CHILD_INDENT, ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, row.y, row.h) },
-                  ui_c(mp->hovered ? p->text_muted : p->text_dim), mp->label, -1);
+    cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ row.x + (mp->head ? 22 : 38) + KIT_CHILD_INDENT, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT_SMALL, row.y, row.h) },
+                  kit_c(mp->hovered ? p->text_muted : p->text_dim), mp->label, -1);
 }
 
 /* a bot's row (docs/design/bot/page.md P2): its avatar, its name, what waits for the owner; it opens the bot page */
@@ -612,29 +612,29 @@ typedef struct { kit_avatar av; char name[80], badge[16], note[48]; bool selecte
 
 static void paint_bot(cui_ctx *ui, cui_rect row, void *user) {
     const bot_paint *r = user;
-    const yc_palette *p = ui_pal();
+    const kit_palette *p = kit_pal();
     kit_row_band(ui, row, r->selected, false, r->hovered);
-    yc_color under = r->selected || r->hovered ? kit_item_color(r->selected, false, r->hovered) : p->sidebar_bg;
+    kit_color under = r->selected || r->hovered ? kit_item_color(r->selected, false, r->hovered) : p->sidebar_bg;
     cui_rect line = { row.x, row.y, row.w, row.h };
     float cx = row.x + 30, cy = row.y + row.h / 2;
     kit_paint_avatar(ui, &r->av, cx, cy, 18);
-    if (r->running) cui_draw_circle(ui, (cui_vec2){ cx + 7, cy + 7 }, 3, ui_c(p->accent));
+    if (r->running) cui_draw_circle(ui, (cui_vec2){ cx + 7, cy + 7 }, 3, kit_c(p->accent));
     float right = row.x + row.w - 14;
     if (r->badge[0]) {   /* waiting for the owner: a pill at the right */
-        cui_text_metrics m = cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, r->badge, -1);
+        cui_text_metrics m = cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, r->badge, -1);
         cui_rect pill = { right - m.width - 10, cy - 8, m.width + 10, 16 };
-        cui_draw_rect(ui, pill, CUI_CORNERS(8), ui_c(p->warning));
-        cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ pill.x + 5, ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, pill.y, pill.h) }, ui_c(p->editor_bg), r->badge, -1);
+        cui_draw_rect(ui, pill, CUI_CORNERS(8), kit_c(p->warning));
+        cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ pill.x + 5, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT_SMALL, pill.y, pill.h) }, kit_c(p->editor_bg), r->badge, -1);
         right = pill.x - 6;
     } else if (r->note[0]) {   /* (no home yet: "Not started") */
-        float nw = cui_measure_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, r->note, -1).width;
-        cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ right - nw, ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, row.y, row.h) }, ui_c(p->text_dim), r->note, -1);
+        float nw = cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, r->note, -1).width;
+        cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ right - nw, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT_SMALL, row.y, row.h) }, kit_c(p->text_dim), r->note, -1);
         right -= nw + 8;
     }
-    faded_text(ui, row.x + 46, right, line, UI_FONT, r->paused ? p->text_dim : p->text, under, r->name);
+    faded_text(ui, row.x + 46, right, line, KIT_FONT, r->paused ? p->text_dim : p->text, under, r->name);
 }
 
-#define BOT_ROW_H (UI_TREE_ROW + 4)   /* a bot's row */
+#define BOT_ROW_H (KIT_TREE_ROW + 4)   /* a bot's row */
 #define BOTS_CARD_H 120.0f            /* the card with no bot yet */
 static int bot_rows_drawn, bot_card_drawn;   /* self test */
 int ui_thread_list_test_bot_card(void) { int n = bot_card_drawn; bot_card_drawn = 0; return n; }
@@ -656,8 +656,8 @@ static void bot_row(cui_ctx *ui, const ui_bot *b) {
     for (int i = 0; i < M.nthreads && !bp.running; i++) bp.running = M.threads[i]->project == b->project && ui_thread_busy(M.threads[i]);
     bp.paused = b->paused;
     if (!bp.note[0] && ui_bot_auto(b)) yc_snprintf(bp.note, sizeof bp.note, "%s", TR(bot_auto_badge));   /* J51: its auto mode on */
-    bp.hovered = ui_hovering(ui, "bot-row");
-    if (ui_painted(ui, "bot-row", CUI_FILL, CUI_PX(BOT_ROW_H), paint_bot, &bp, sizeof bp).clicked) ui_bot_page_open(b->id);
+    bp.hovered = kit_hovering(ui, "bot-row");
+    if (kit_painted(ui, "bot-row", CUI_FILL, CUI_PX(BOT_ROW_H), paint_bot, &bp, sizeof bp).clicked) ui_bot_page_open(b->id);
     cui_pop_id(ui);
 }
 
@@ -671,8 +671,8 @@ static void homeless_row(cui_ctx *ui, const ui_role *r) {
     yc_snprintf(bp.name, sizeof bp.name, "%s", r->name);
     yc_snprintf(bp.note, sizeof bp.note, "%s", TR(threads_bot_not_started));
     bp.paused = true;   /* (dim) */
-    bp.hovered = ui_hovering(ui, "bot-row");
-    if (ui_painted(ui, "bot-row", CUI_FILL, CUI_PX(BOT_ROW_H), paint_bot, &bp, sizeof bp).clicked) ui_bot_page_ask_home(r->id);
+    bp.hovered = kit_hovering(ui, "bot-row");
+    if (kit_painted(ui, "bot-row", CUI_FILL, CUI_PX(BOT_ROW_H), paint_bot, &bp, sizeof bp).clicked) ui_bot_page_ask_home(r->id);
     cui_pop_id(ui);
 }
 
@@ -713,7 +713,7 @@ void ui_bots_list(cui_ctx *ui, float h) {
         cui_rect cr = cui_get_rect(ui, cui_make_id(ui, "bots-card"));
         if (cr.h > 0 && cr.h != bots_card_h) { bots_card_h = cr.h; cui_request_wakeup(ui, 0); }   /* (its section takes the new height next frame) */
         cui_box(ui, .id = "bots-card", .width = CUI_FILL, .pad_x = 12, .pad_y = 4) {
-            cui_column(ui, .width = CUI_FILL, .pad = 12, .gap = 8, .radius = 10, .bg = ui_c(ui_pal()->group_bg), .border = 1, .border_color = ui_c(ui_pal()->separator)) {
+            cui_column(ui, .width = CUI_FILL, .pad = 12, .gap = 8, .radius = 10, .bg = kit_c(kit_pal()->group_bg), .border = 1, .border_color = kit_c(kit_pal()->separator)) {
                 kit_text(ui, TR(threads_bots_card_title), .medium = true, .fill = true);
                 kit_text(ui, TR(threads_bots_card_desc), .small = true, .tone = KIT_TONE_DIM, .fill = true);
                 if (kit_button(ui, "bot-card-new", TR(bot_new_title), KIT_BUTTON_PRIMARY, true)) ui_new_bot();
@@ -771,7 +771,7 @@ static void more_popover(cui_ctx *ui, ui_project *pr, cui_rect row, time_t now) 
     }
     more_listed = n;
     int nshown = n < MORE_ROWS ? n : MORE_ROWS;
-    float h = 2 * MORE_PAD + MORE_FIELD_H + (n ? (float)nshown * UI_TREE_ROW : 36), vh = cui_viewport_size(ui).y;
+    float h = 2 * MORE_PAD + MORE_FIELD_H + (n ? (float)nshown * KIT_TREE_ROW : 36), vh = cui_viewport_size(ui).y;
     cui_rect anchor = row;
     if (row.y + h > vh - 8) {
         anchor.y = row.y + row.h - h;
@@ -779,7 +779,7 @@ static void more_popover(cui_ctx *ui, ui_project *pr, cui_rect row, time_t now) 
         anchor.h = h;
     }
     kit_popover(ui, "more-threads", .placement = CUI_PLACE_RIGHT_START, .anchor = anchor, .width = MORE_WIDTH, .pad = MORE_PAD,
-                .max_height = MORE_ROWS * UI_TREE_ROW + MORE_FIELD_H + 2 * MORE_PAD) {
+                .max_height = MORE_ROWS * KIT_TREE_ROW + MORE_FIELD_H + 2 * MORE_PAD) {
         cui_box(ui, .width = CUI_FILL, .pad_bottom = 4) {
             static char ph[160];   /* (CUI draws the placeholder after this returns: not on the stack) */
             TRF(ph, sizeof ph, threads_more_search, TS("project", pr->name ? pr->name : ""));
@@ -790,7 +790,7 @@ static void more_popover(cui_ctx *ui, ui_project *pr, cui_rect row, time_t now) 
             cui_box(ui, .width = CUI_FILL, .pad = 10) { kit_text(ui, TR(threads_none_found), .small = true, .tone = KIT_TONE_DIM); }
         } else {
             int first = 0, last = 0;
-            cui_virtual_list(ui, "more-list", n, UI_TREE_ROW, CUI_PX((float)nshown * UI_TREE_ROW), &first, &last) {
+            cui_virtual_list(ui, "more-list", n, KIT_TREE_ROW, CUI_PX((float)nshown * KIT_TREE_ROW), &first, &last) {
                 for (int k = first; k < last; k++) {
                     more_built++;
                     if (thread_row(ui, M.threads[rows[k]], MORE_GROUP, now)) { cui_popover_close(ui, "more-threads"); MORE.project = 0; }
@@ -820,7 +820,7 @@ static void sent_head(cui_ctx *ui, const ui_thread *d, int n) {
     mp.head = true;
     TRF(mp.label, sizeof mp.label, threads_sent_by, TS("name", bot && bot->name ? bot->name : d->title ? d->title : TR(common_thread)), TN("n", n));
     cui_push_id_int(ui, (int)d->id);
-    ui_painted(ui, "sent-by", CUI_FILL, CUI_PX(UI_TREE_ROW), paint_more, &mp, sizeof mp);
+    kit_painted(ui, "sent-by", CUI_FILL, CUI_PX(KIT_TREE_ROW), paint_more, &mp, sizeof mp);
     cui_pop_id(ui);
 }
 
@@ -845,7 +845,7 @@ static void project_group(cui_ctx *ui, ui_project *pr, time_t now) {
     float fold = flat ? 1 : project_head(ui, pr, count, running);   /* flat: no header, always open */
     bool more = count > rows;
     bool empty = !count && !apart && !sent;   /* "No threads yet": not when its threads are pinned, snoozed or archived */
-    float full = (float)(rows + more + empty + sent + senders) * UI_TREE_ROW;
+    float full = (float)(rows + more + empty + sent + senders) * KIT_TREE_ROW;
     if (kit_fold_begin(ui, fold, flat || !pr->collapsed, full)) {
         int rank = 0;
         for (int i = 0; i < M.nthreads; i++) {   /* newest first */
@@ -871,8 +871,8 @@ static void project_group(cui_ctx *ui, ui_project *pr, time_t now) {
             if (!count) TRF(mp.label, sizeof mp.label, sidebar_no_threads, TS("keys", ui_keys(UI_K_NEW_THREAD)));
             else TRF(mp.label, sizeof mp.label, threads_show_more, TN("n", count - rows));
             bool open = MORE.project == pr->id;
-            mp.hovered = count && (ui_hovering(ui, "more") || open);
-            cui_canvas_result mr = ui_painted(ui, "more", CUI_FILL, CUI_PX(UI_TREE_ROW), paint_more, &mp, sizeof mp);
+            mp.hovered = count && (kit_hovering(ui, "more") || open);
+            cui_canvas_result mr = kit_painted(ui, "more", CUI_FILL, CUI_PX(KIT_TREE_ROW), paint_more, &mp, sizeof mp);
             bool clicked = mr.clicked;
             if (count && (clicked || test_more_open == pr->id)) {
                 bool by_test = test_more_open == pr->id;
@@ -902,7 +902,7 @@ static void side_group(cui_ctx *ui, const char *id, const char *title, bool *clo
     yc_snprintf(count, sizeof count, "%d", n);
     float fold;
     if (kit_group(ui, id, !*closed, &fold, .title = title, .count = count, .box = KIT_NO_BOX, .chevron_x = 18) == KIT_HIT_ROW) *closed = !*closed;
-    if (kit_fold_begin(ui, fold, !*closed, (float)n * UI_TREE_ROW)) {
+    if (kit_fold_begin(ui, fold, !*closed, (float)n * KIT_TREE_ROW)) {
         for (int i = 0; i < M.nthreads; i++) if (in(M.threads[i]) && listed(M.threads[i])) thread_row(ui, M.threads[i], 1, now);
         kit_fold_end(ui);
     }
@@ -929,11 +929,11 @@ typedef struct { char title[160], snip[400]; bool hovered; } hit_paint;
 
 static void paint_hit(cui_ctx *ui, cui_rect r, void *user) {   /* the thread's title, the words' surroundings under it */
     const hit_paint *h = user;
-    const yc_palette *p = ui_pal();
+    const kit_palette *p = kit_pal();
     kit_row_band(ui, r, false, false, h->hovered);
     cui_push_clip(ui, (cui_rect){ r.x + 16, r.y, r.w - 24, r.h });
-    cui_draw_text(ui, CUI_FONT_BODY, UI_FONT, (cui_vec2){ r.x + 16, ui_text_top(ui, CUI_FONT_BODY, UI_FONT, r.y + 2, 18) }, ui_c(p->text), h->title, -1);
-    cui_draw_text(ui, CUI_FONT_BODY, UI_FONT_SMALL, (cui_vec2){ r.x + 16, ui_text_top(ui, CUI_FONT_BODY, UI_FONT_SMALL, r.y + 20, 18) }, ui_c(p->text_dim), h->snip, -1);
+    cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT, (cui_vec2){ r.x + 16, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT, r.y + 2, 18) }, kit_c(p->text), h->title, -1);
+    cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ r.x + 16, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT_SMALL, r.y + 20, 18) }, kit_c(p->text_dim), h->snip, -1);
     cui_pop_clip(ui);
 }
 
@@ -963,8 +963,8 @@ static int content_hits(cui_ctx *ui, time_t now) {
         memset(&hp, 0, sizeof hp);
         yc_snprintf(hp.title, sizeof hp.title, "%s", t->title ? t->title : "");
         yc_snprintf(hp.snip, sizeof hp.snip, "%s", t2 + 1);
-        hp.hovered = ui_hovering(ui, "hit");
-        bool clicked = ui_painted(ui, "hit", CUI_FILL, CUI_PX(40), paint_hit, &hp, sizeof hp).clicked || test_open_hit == k;
+        hp.hovered = kit_hovering(ui, "hit");
+        bool clicked = kit_painted(ui, "hit", CUI_FILL, CUI_PX(40), paint_hit, &hp, sizeof hp).clicked || test_open_hit == k;
         if (hp.hovered) { cui_set_cursor(ui, CUI_CURSOR_HAND); kit_tooltip(ui, t2 + 1, UI_K_NONE); }
         if (clicked) { test_open_hit = -1; ui_select_thread(id); t->reveal_seq = seq; t->reveal_frames = 4; }
         cui_pop_id(ui);
@@ -980,7 +980,7 @@ void ui_thread_list(cui_ctx *ui) {
     group_rows = THREADS_SHOWN;
     if (flat) {   /* as many as the list's height (last frame's) fits, less one for "N more"; it grows as that is dragged */
         cui_scroll_info si = cui_scroll_get(ui, "threads");
-        int fit = si.view_h > 0 ? (int)(si.view_h / UI_TREE_ROW) - 1 : THREADS_SHOWN;
+        int fit = si.view_h > 0 ? (int)(si.view_h / KIT_TREE_ROW) - 1 : THREADS_SHOWN;
         group_rows = fit < 1 ? 1 : fit > FLAT_ROWS_MOST ? FLAT_ROWS_MOST : fit;
         query[0] = 0;   /* (no field to clear it from) */
     }
@@ -1010,7 +1010,7 @@ void ui_thread_list(cui_ctx *ui) {
         if (!ui_res_epoch()) {   /* the core's first list not here yet (EV_HELLO comes after it): placeholder rows */
             static double since;
             if (!since) since = cui_time(ui);
-            cui_box(ui, .width = CUI_FILL, .pad_top = 4) { kit_skeleton(ui, "threads-wait", 4, UI_TREE_ROW + 4, 16, KIT_AT_ONCE(since)); }
+            cui_box(ui, .width = CUI_FILL, .pad_top = 4) { kit_skeleton(ui, "threads-wait", 4, KIT_TREE_ROW + 4, 16, KIT_AT_ONCE(since)); }
             continue;
         }
         if (!M.nprojects) {

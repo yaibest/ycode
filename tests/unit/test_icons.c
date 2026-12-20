@@ -14,11 +14,11 @@
 #include <stdlib.h>
 #include <string.h>
 
-static yc_stroke shapes[64];
+static kit_stroke shapes[64];
 static int nshapes;
 static float shape_width;
 
-static void sink(const yc_stroke *s, int n, float width, cui_color color) {
+static void sink(const kit_stroke *s, int n, float width, cui_color color) {
     (void)color;
     memcpy(shapes, s, sizeof *s * (size_t)n);
     nshapes = n;
@@ -26,18 +26,18 @@ static void sink(const yc_stroke *s, int n, float width, cui_color color) {
 }
 
 /* pixels of the icon that differ from the screenshot; the icon is drawn over the flat color bg */
-static int mismatches(const unsigned char *ref, int rw, int rh, yc_color color, uint32_t bg) {
-    yc_irect a;
-    if (!yc_stroke_area(shapes, nshapes, shape_width, 2.0f, &a)) return -1;
+static int mismatches(const unsigned char *ref, int rw, int rh, kit_color color, uint32_t bg) {
+    kit_irect a;
+    if (!kit_stroke_area(shapes, nshapes, shape_width, 2.0f, &a)) return -1;
     int w = a.x1 - a.x0, h = a.y1 - a.y0, bad = 0, inked = 0;
     unsigned char *cov = malloc((size_t)w * (size_t)h);
-    yc_stroke_mask(shapes, nshapes, shape_width, 2.0f, a, cov);
+    kit_stroke_mask(shapes, nshapes, shape_width, 2.0f, a, cov);
     for (int y = a.y0; y < a.y1; y++)
         for (int x = a.x0; x < a.x1; x++) {
             int c = cov[(y - a.y0) * w + (x - a.x0)];
             if (!c || x < 0 || y < 0 || x >= rw || y >= rh) continue;
             inked++;
-            uint32_t want = yc_over(bg, yc_alpha(color, (float)c / 255.0f));
+            uint32_t want = kit_argb_over(bg, kit_alpha(color, (float)c / 255.0f));
             const unsigned char *p = ref + ((size_t)y * (size_t)rw + (size_t)x) * 3;
             if (p[0] != ((want >> 16) & 0xff) || p[1] != ((want >> 8) & 0xff) || p[2] != (want & 0xff)) bad++;
         }
@@ -54,18 +54,18 @@ static void icons_match(const char *theme, bool dark) {
     if (!ref) return;
     /* the icons are checked, not the palette: a gray text keeps the hover over the card the pure white or black
      * Winc's pictures were taken with (the palette's ink takes the text's hue, Night's and Day's a little blue) */
-    yc_theme_tokens t = *yc_theme_default(dark);
-    t.text = dark ? yc_rgb_hex(0xD8D8D8) : yc_rgb_hex(0x272727);
-    yc_palette p;
-    yc_palette_build(&t, &p);
-    uint32_t card = yc_argb(p.sidebar_bg), track = yc_over(card, p.hover);
-    uint32_t raised = dark ? yc_over(track, yc_alpha(yc_rgb_hex(0xFFFFFF), 0.09f)) : 0xFFFFFFFFu;
+    kit_theme_tokens t = *kit_theme_default(dark);
+    t.text = dark ? kit_rgb_hex(0xD8D8D8) : kit_rgb_hex(0x272727);
+    kit_palette p;
+    kit_palette_build(&t, &p);
+    uint32_t card = kit_argb(p.sidebar_bg), track = kit_argb_over(card, p.hover);
+    uint32_t raised = dark ? kit_argb_over(track, kit_alpha(kit_rgb_hex(0xFFFFFF), 0.09f)) : 0xFFFFFFFFu;
 
-    ui_icon_sidebar(NULL, 104, 26, true, ui_c(p.text_muted));
+    kit_icon_sidebar(NULL, 104, 26, true, kit_c(p.text_muted));
     int toggle = mismatches(ref, w, h, p.text_muted, card);
-    ui_icon_files(NULL, 243, 26, 0.93f, ui_c(p.text_muted));
+    kit_icon_files(NULL, 243, 26, 0.93f, kit_c(p.text_muted));
     int files = mismatches(ref, w, h, p.text_muted, raised);
-    ui_icon_search(NULL, 273, 26, 0.93f, ui_c(p.text_muted));
+    kit_icon_search(NULL, 273, 26, 0.93f, kit_c(p.text_muted));
     int search = mismatches(ref, w, h, p.text_muted, track);
     if (toggle || files || search) printf("  icons (%s): pixels off: toggle %d, files %d, search %d\n", theme, toggle, files, search);
     CHECK(toggle == 0);
@@ -75,8 +75,8 @@ static void icons_match(const char *theme, bool dark) {
 }
 
 void test_icons(void) {
-    ui_icon_sink = sink;
+    kit_icon_sink = sink;
     icons_match("dark", true);
     icons_match("light", false);
-    ui_icon_sink = NULL;
+    kit_icon_sink = NULL;
 }
