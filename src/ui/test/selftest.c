@@ -11759,7 +11759,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
              * No thread page in them (its turn's seconds change from run to run). The tree: folders open, git's
              * letters and dots, links (a folder's, a file's, a broken one), what git ignores, a row selected. The tabs:
              * files, two of one name, a preview, the changes, a conversation */
-            static const char *names[] = { "kit-tree", "kit-tree-selected", "kit-tabs", "kit-dock" };
+            static const char *names[] = { "kit-tree", "kit-tree-selected", "kit-tabs", "kit-dock", "kit-term" };
             enum { NSHOTS = (int)(sizeof names / sizeof names[0]) };
             static int phase, shots;
             if (!t) break;
@@ -11796,7 +11796,13 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 ui_pref_set(PREF_DOCK_BENCH, 1);
                 break;
             }
-            default: ui_pref_set(PREF_LAYOUT, LAYOUT_IDE); ui_pref_set(PREF_DOCK_BENCH, 2); ui_pref_set(PREF_ANIMATIONS, 1); break;
+            case 4:   /* the terminal: a command of fixed output (colors, bold, underline, a wide character), ended */
+                ui_pref_set(PREF_LAYOUT, LAYOUT_IDE);
+                ui_pref_set(PREF_DOCK_BENCH, 2);
+                term_set_command(t->root, 0, "printf '\\033[1mbold\\033[0m \\033[4munder\\033[0m \\033[31mred\\033[0m \\033[42mgreen\\033[0m \\346\\274\\242\\345\\255\\227 \\033[7minverse\\033[0m\\n'", NULL, NULL);
+                M.term_open = true;
+                break;
+            default: M.term_open = false; ui_pref_set(PREF_LAYOUT, LAYOUT_IDE); ui_pref_set(PREF_DOCK_BENCH, 2); ui_pref_set(PREF_ANIMATIONS, 1); break;
             }
             if (phase / 2 < NSHOTS) { phase++; S.step_t = yb_now(); break; }
             fprintf(stderr, "selftest: kitshots shots=%d\n", shots);
