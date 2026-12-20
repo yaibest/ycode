@@ -11766,10 +11766,11 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
              * files, two of one name, a preview, the changes, a conversation */
             static const char *names[] = { "kit-tree", "kit-tree-selected", "kit-tabs", "kit-dock", "kit-term", "kit-editor",
                                            "kit-editor-find", "kit-editor-fold", "kit-editor-suggest", "kit-chat",
-                                           "kit-cards", "kit-asks" };
+                                           "kit-cards", "kit-asks", "kit-slash", "kit-mention", "kit-agent-menu" };
             enum { NSHOTS = (int)(sizeof names / sizeof names[0]) };
             static int phase, shots;
             if (!t) break;
+            t->updated = (int64_t)time(NULL);   /* the thread list says "now" throughout (not "1m" past a minute, by the run) */
             if (phase % 2) { shot(names[phase / 2]); shots++; phase++; S.step_t = yb_now() - 1.4; break; }
             switch (phase / 2) {
             case 0:
@@ -11828,7 +11829,11 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 break;
             case 10: kit_cards_on = true; break;   /* message cards (step 4.6.2), fixed data, in a window over the rest */
             case 11: kit_cards_on = false; kit_asks_on = true; break;   /* the request and question cards (step 4.6.3) */
-            default: kit_cards_on = kit_asks_on = false; M.term_open = false; ui_pref_set(PREF_LAYOUT, LAYOUT_IDE); ui_pref_set(PREF_DOCK_BENCH, 2); ui_pref_set(PREF_ANIMATIONS, 1); break;
+            /* the composer (step 4.6.4): its "/" list, its "@" list (roles and agents, then files), its agent chip's menu */
+            case 12: kit_asks_on = false; yb_snprintf(ui_draft(t), UI_DRAFT_CAP, "%s", "/"); break;
+            case 13: yb_snprintf(ui_draft(t), UI_DRAFT_CAP, "%s", "@m"); break;
+            case 14: ui_draft(t)[0] = 0; ui_composer_test_agent_menu(); break;
+            default: kit_cards_on = kit_asks_on = false; ui_draft(t)[0] = 0; M.term_open = false; ui_pref_set(PREF_LAYOUT, LAYOUT_IDE); ui_pref_set(PREF_DOCK_BENCH, 2); ui_pref_set(PREF_ANIMATIONS, 1); break;
             }
             if (phase / 2 < NSHOTS) { phase++; S.step_t = yb_now(); break; }
             fprintf(stderr, "selftest: kitshots shots=%d\n", shots);

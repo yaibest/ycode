@@ -2,6 +2,7 @@
  * then the agent and its config options (mode, model, ...) as pickers.
  * The agent can change until the first message. */
 #include "ui/ui_internal.h"
+#include <ykit/composer.h>
 #include "base/util.h"   /* (strncasecmp under MSVC) */
 #include "text/fuzzy.h"
 #include "client/res.h"
@@ -320,12 +321,7 @@ static char *mention_query(const char *draft, size_t *at) {
  * composer's rect of the last frame); they follow the draft: open while it has a query, closed when not. */
 static cui_rect composer_rect;   /* the composer last frame */
 
-static bool float_list(cui_ctx *ui, const char *id, bool shown) {
-    if (!shown || composer_rect.w <= 0) { if (cui_popover_is_open(ui, id)) cui_popover_close(ui, id); return false; }
-    if (!cui_popover_is_open(ui, id)) cui_popover_open(ui, id);
-    return kit_popover_begin_ex(ui, id, &(kit_popover_opts){ .placement = CUI_PLACE_TOP_START, .width = composer_rect.w, .pad = 6,
-                                                            .anchor = composer_rect, .keep_open = true });   /* (no gap: rows flush, as in the tree) */
-}
+static bool float_list(cui_ctx *ui, const char *id, bool shown) { return kit_float_list_begin(ui, id, shown, composer_rect); }
 
 /* the @ list: the roles and agents first (J10), then the folder's files ranked as quick open ranks them (text/fuzzy.c);
  * rows of the tree's height, flush; ↑ ↓ to pick, Return to take it, Esc to put the list away until the query changes */
@@ -440,30 +436,8 @@ static void mention_take(ui_thread *t, size_t at, const char *path) {
 
 /* a role's or an agent's row, as a file's (picker.c's ui_file_row): its mark where the file's icon is, the name with the
  * query's letters in the accent, "Bot" or "Agent" dim at the right */
-typedef struct { char name[80], tag[32], brand[64]; size_t marked; kit_avatar av; bool hl, hovered; } who_paint;
+typedef kit_mention_row who_paint;   /* (YKit's row: its brand an agent's id, the host's brand mark maps it) */
 
-static void paint_who(cui_ctx *ui, cui_rect r, void *user) {
-    const who_paint *w = user;
-    const kit_palette *p = kit_pal();
-    kit_item_band(ui, r, w->hl, false, w->hovered);
-    float cy = r.y + r.h / 2, x = r.x + 34, right = r.x + r.w - 10;
-    if (w->av.on) kit_paint_avatar(ui, &w->av, r.x + 15, cy, 16);
-    else if (!w->brand[0] || !ui_icon_brand(ui, w->brand, r.x + 8, roundf(cy - 7), 14, kit_c(p->text_muted))) {
-        kit_avatar fb = { .on = true };   /* no mark of its own: its initial, as a role without an icon */
-        fb.glyph[0] = (char)toupper((unsigned char)w->name[0]);
-        if ((unsigned char)fb.glyph[0] >= 0x80) fb.glyph[0] = '?';
-        kit_paint_avatar(ui, &fb, r.x + 15, cy, 16);
-    }
-    float tw = cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, w->tag, -1).width;
-    cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ right - tw, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT_SMALL, r.y, r.h) }, kit_c(p->text_dim), w->tag, -1);
-    right -= tw + 12;
-    float ty = kit_text_top(ui, CUI_FONT_BODY, KIT_FONT, r.y, r.h);
-    cui_push_clip(ui, (cui_rect){ x, r.y, right > x ? right - x : 0, r.h });
-    float mw = cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT, w->name, (int)w->marked).width;
-    if (w->marked) cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT, (cui_vec2){ x, ty }, kit_c(p->accent), w->name, (int)w->marked);
-    cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT, (cui_vec2){ x + mw, ty }, kit_c(p->text), w->name + w->marked, -1);
-    cui_pop_clip(ui);
-}
 
 static const ui_paths *mention_index;   /* this frame's, for Return */
 static cui_rect who_rect1;              /* self test: the second role or agent row last frame */
@@ -507,11 +481,10 @@ static void mention_menu(cui_ctx *ui, ui_thread *t) {
                 w.marked = strlen(q) < strlen(w.name) ? strlen(q) : strlen(w.name);   /* (the query is the name's start) */
                 const ui_role *wr = MN.who_role[k] ? ui_role_find(MN.who_id[k]) : NULL;   /* a role: its avatar (J1) */
                 if (wr) ui_role_kit_avatar(wr, &w.av);
-                const char *brand = model_agent_brand(MN.who_agent[k]);
-                if (brand) yb_snprintf(w.brand, sizeof w.brand, "%s", brand);
+                yb_snprintf(w.brand, sizeof w.brand, "%s", MN.who_agent[k]);   /* (its mark: the host maps the id, model_agent_brand) */
                 w.hl = k == MN.hl;
                 w.hovered = kit_hovering(ui, "who-row");
-                cui_canvas_result wr_ = kit_painted(ui, "who-row", CUI_FILL, CUI_PX(MENTION_ROW), paint_who, &w, sizeof w);
+                cui_canvas_result wr_ = kit_painted(ui, "who-row", CUI_FILL, CUI_PX(MENTION_ROW), kit_mention_row_paint, &w, sizeof w);
                 if (k == 1) who_rect1 = wr_.rect;   /* (self test: where to click) */
                 if (wr_.clicked) mention_take(t, at, MN.who_name[k]);
                 if (w.hovered) cui_set_cursor(ui, CUI_CURSOR_HAND);
@@ -558,15 +531,7 @@ static void prompt_cmd(ui_thread *t, const char *text, const char *files, bool s
 /* ---- pickers: in the composer's bottom row, compact chips (kit_chip) opening their menus ---- */
 
 /* a chip and its menu above it; true while the menu is built (end it with kit_menu_end) */
-static bool chip_menu(cui_ctx *ui, const char *id, const kit_chip_opts *o, float width, bool *open) {
-    char menu[64];
-    yb_snprintf(menu, sizeof menu, "%s-menu", id);
-    kit_chip_opts c = *o;
-    c.open = cui_popover_is_open(ui, menu);
-    if (kit_chip_ex(ui, id, &c)) cui_popover_toggle(ui, menu);
-    if (open) *open = c.open;
-    return kit_menu_begin_ex(ui, menu, &(kit_menu_opts){ .placement = CUI_PLACE_TOP_START, .width = width, .motion = true });
-}
+#define chip_menu kit_chip_menu_begin
 
 static bool test_agent_menu;   /* self test: the agent menu (a started thread's "hand it to") opened */
 void ui_composer_test_agent_menu(void) { test_agent_menu = true; }
@@ -1308,26 +1273,8 @@ static void slash_collect(ui_thread *t, const char *q) {
     }
 }
 
-typedef struct { char name[96], hint[96], desc[256], group[32]; bool hl, hovered; } slash_paint;
+typedef kit_command_row slash_paint;
 
-static void paint_slash(cui_ctx *ui, cui_rect r, void *user) {
-    const slash_paint *w = user;
-    const kit_palette *p = kit_pal();
-    if (w->hl || w->hovered) cui_draw_rect(ui, r, CUI_CORNERS(KIT_RADIUS_ROW), kit_c(w->hl ? p->selected_inactive : p->hover));
-    float ty = kit_text_top(ui, CUI_FONT_BODY, KIT_FONT, r.y, r.h), x = r.x + 10, right = r.x + r.w - 10;
-    float gw = cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, w->group, -1).width;
-    cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ right - gw, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT_SMALL, r.y, r.h) }, kit_c(p->text_dim), w->group, -1);
-    right -= gw + 14;
-    cui_push_clip(ui, (cui_rect){ x, r.y, right - x, r.h });
-    cui_draw_text(ui, CUI_FONT_MEDIUM, KIT_FONT, (cui_vec2){ x, ty }, kit_c(p->text), w->name, -1);
-    x += cui_measure_text(ui, CUI_FONT_MEDIUM, KIT_FONT, w->name, -1).width + 8;
-    if (w->hint[0]) {
-        cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT, (cui_vec2){ x, ty }, kit_c(p->text_dim), w->hint, -1);
-        x += cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT, w->hint, -1).width + 12;
-    }
-    cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT, (cui_vec2){ x, ty }, kit_c(p->text_muted), w->desc, -1);
-    cui_pop_clip(ui);
-}
 
 static int slash_built;   /* self test: rows in the list last frame */
 int ui_composer_test_slash(void) { return slash_built; }
@@ -1375,7 +1322,7 @@ static void slash_menu(cui_ctx *ui, ui_thread *t) {
                 w.hl = k == SL.hl;
                 cui_push_id_int(ui, k);
                 w.hovered = kit_hovering(ui, "slash");
-                if (kit_painted(ui, "slash", CUI_FILL, CUI_PX(SLASH_ROW), paint_slash, &w, sizeof w).clicked) fill(t, SL.e[k].name);
+                if (kit_painted(ui, "slash", CUI_FILL, CUI_PX(SLASH_ROW), kit_command_row_paint, &w, sizeof w).clicked) fill(t, SL.e[k].name);
                 if (w.hovered) cui_set_cursor(ui, CUI_CURSOR_HAND);
                 cui_pop_id(ui);
                 slash_built++;
@@ -1725,28 +1672,17 @@ void ui_composer(cui_ctx *ui, ui_thread *t) {
     int nnamed = strchr(draft, '@') ? mention_atoms(draft, named, MENTION_ATOMS) : 0;
     for (int i = 0; i < nnamed; i++) atoms[natoms++] = named[i];
     const char *insert = t->insert;   /* (freed once it is in) */
-    /* Winc's input bar (design 6): group_bg, radius 10, no shadow; it grows to 40 % of the pane */
-    const kit_palette *p = kit_pal();
-    /* at most 40 % of the pane (the conversation and all under it), which its own height does not change: of the
-     * conversation's height it was a loop (taller composer, lower view, fewer lines, shorter composer...) that,
-     * whole lines rounding it, flipped between two heights each frame once something under it grew (the tray opened) */
-    float pane = t->pane_h > 0 ? t->pane_h : t->view_h;
-    int max_lines = pane > 0 ? (int)(pane * 0.4f / (KIT_FONT * 1.5f)) : 12;
-    if (max_lines < 3) max_lines = 3;
-    /* while its agent works, a light in shifting colors runs round its border (PREF_RUNNING_GLOW), fading in and out */
+    /* YKit's bar (kit_composer: Winc's input bar, at most 40 % of the pane); while its agent works, a light in shifting
+     * colors runs round its border (PREF_RUNNING_GLOW) */
     bool glowing = busy && t->id > 0 && ui_pref(PREF_RUNNING_GLOW) && kit_motion_on();
-    float glow = kit_ease_progress(ui, "composer-glow-k", glowing);
-    int ev = 0;
-    kit_glow(ui, "composer-glow", glow, 10) {
-        ev = cui_chat_composer(ui, "composer", ui_draft(t), UI_DRAFT_CAP,
-                                   .placeholder = busy ? (ui_pref(PREF_FOLLOWUP) == 1 ? TR(composer_working_steer) : TR(composer_working_queue)) : TR(composer_placeholder),
-                                   .busy = busy, .max_lines = max_lines, .attachments = names, .attachment_count = nn, .attachment_images = thumbs, .attachment_icons = icons, .attachment_tips = tips, .removed = &removed, .opened = &opened,
-                                   .atoms = atoms, .atom_count = natoms, .atom_color = kit_c(p->accent), .insert = insert,
-                                   .bg = kit_c(p->group_bg), .border_color = kit_over(p->group_bg, p->border), .radius = 10, .flat = true,
-                                   .tools = composer_tools, .tools_user = t, .focus = t->want_focus, .button_size = 26, .round_buttons = true, .send_while_busy = t->id > 0,
-                                   .caret_end = t->caret_end);
-        composer_rect = cui_last_rect(ui);   /* the lists float right above it (next frame's anchor) */
-    }
+    kit_composer_opts co = {
+        .cui = { ._ = 0, .placeholder = busy ? (ui_pref(PREF_FOLLOWUP) == 1 ? TR(composer_working_steer) : TR(composer_working_queue)) : TR(composer_placeholder),
+                 .busy = busy, .attachments = names, .attachment_count = nn, .attachment_images = thumbs, .attachment_icons = icons, .attachment_tips = tips,
+                 .removed = &removed, .opened = &opened, .atoms = atoms, .atom_count = natoms, .insert = insert,
+                 .tools = composer_tools, .tools_user = t, .focus = t->want_focus, .send_while_busy = t->id > 0, .caret_end = t->caret_end },
+        .pane_h = t->pane_h > 0 ? t->pane_h : t->view_h, .glow = glowing,
+    };
+    int ev = kit_composer(ui, "composer", ui_draft(t), UI_DRAFT_CAP, &co, &composer_rect);   /* (the lists float right above it, next frame) */
     ui_dock_composer_at(ui, composer_rect, t->id == M.selected);   /* (12-14: the bottom Dock's handle may sit on it, PREF_DOCK_AT) */
     if (insert) { free(t->insert); t->insert = NULL; }
     if (ev & CUI_COMPOSER_CHANGED) drop_untold(t);
