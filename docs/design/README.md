@@ -72,6 +72,7 @@ macOS 上功能面已经很宽，已有基准的路径（启动、长对话、�
 | 模型 API 客户端：文本任务（翻译、提交信息）可以直连档案的 OpenAI Chat Completions / Anthropic Messages 端点，不起 CLI；会话仍只由 CLI 驱动；不借用 CLI 的订阅登录；仅直连的端点不是 agent；用量记进统计（12-12 定并做完） | 12-11 | [`agent/api-client.md`](agent/api-client.md) |
 | os 文件系统层（12-13 做完，分支 `ycode/fs-layer`）：写类操作和“外面来的路径”只有一种写法；碰磁盘的进 `os/fs`，返回错误码并能说出原因；原子写建时即 0600、fsync；Windows 的目录联接、只读文件、被占用重试、长路径、保留名写在一处；`check-deps.sh` 禁止直接调写类函数 | 12-12 | [`os/fs.md`](os/fs.md) |
 | 手机端：只做客户端；iOS（Swift、SwiftUI）和 Android（Kotlin、Compose）两个原生应用，不用 CUI，放在本仓库的 `apps/`；连接和协议放进新的 C 层 `src/client/`，桌面也用它；最低 iOS 17、Android 8；手机默认 FULL 档；核心是会话和项目，文件、终端、编辑排后；优先用成熟的库（取消此前的“移动端不做”） | 12-17 | [`mobile/mobile.md`](mobile/mobile.md)；[第 17 批](../plans/17-mobile.md) |
+| 共享库：底层、界面部件、agent 核心拆成三个独立仓库 ybase（无界面，不链 CUI）、YKit（cui-kit 改名、扩大）、YAgent；YKit 和 YAgent 互不依赖；前缀 `yb_`、`kit_`、`ya_`（ycode 自己的继续 `yc_`）；第三方 C 库以目录 vendored；库里不嵌套依赖的 submodule；只有设计 | 12-20 | [`libs/libs.md`](libs/libs.md)；[第 18 批](../plans/18-libs.md) |
 | 明确不做或推后 | 此前 | WebView、事件日志 / projection、预测下一条消息、统一的权限分级 |
 
 ## 怎么读条目
@@ -124,6 +125,7 @@ macOS 上功能面已经很宽，已有基准的路径（启动、长对话、�
 | 远程 | [`remote/remote.md`](remote/remote.md) | 场景、结构、身份和认证、主机的辅助进程、SSH、客户端、远程时行为不同的、威胁模型（第 9 批） |
 | | [`remote/transport.md`](remote/transport.md) | libnpf 之上：通道、跨通道的顺序、远程终端、紧凑编码、压缩、慢客户端、会话层、上限、指标 |
 | | [`remote/platform.md`](remote/platform.md) | Go 平台：范围、和 ycode 的约定、计费策略、隐私、自部署、两个仓库一起测 |
+| 共享库（第 18 批） | [`libs/libs.md`](libs/libs.md) | LB0–LB8 ybase、YKit、YAgent 的划分、要先断开的耦合（D1–D6）、改前缀、submodule 的规矩、每个库要带的 |
 | 角色（第 8 批） | [`roles/roles.md`](roles/roles.md) | J1–J9 角色的数据、背景注入、续接身份、三个入口、设置页、和 bot 的关系 |
 | | [`roles/dispatch.md`](roles/dispatch.md) | J10–J21 点名、名册和两个开关、`start_thread` 的改动、派出去的会话（没有输入框、两个新工具、来回的上限、接管）、侧栏面板 |
 | | [`roles/skills.md`](roles/skills.md) | J30–J35 技能 × agent 的表、装和链接、按会话停用、按角色限定、测试用假的 home |
