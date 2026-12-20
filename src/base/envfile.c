@@ -1,16 +1,20 @@
 /* The login shell's environment on disk (envfile.h). */
 #include "base/envfile.h"
+#include "base/app.h"
 #include "base/util.h"   /* yc_snprintf */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-#define MAGIC "ycode-env 1"
+/* the first field: "<app id>-env 1" ("ycode-env 1") */
+static void env_magic(char *out, size_t cap) { yc_snprintf(out, cap, "%s-env 1", YC_APP.id); }
 
 void yc_envfile_write(yc_buf *b, const char *shell, long long now, char *const *list) {
     char t[32];
     yc_snprintf(t, sizeof t, "%lld", now);
-    yc_buf_append(b, MAGIC, sizeof MAGIC);   /* (with its NUL) */
+    char mg[64];
+    env_magic(mg, sizeof mg);
+    yc_buf_append(b, mg, strlen(mg) + 1);   /* (with its NUL) */
     yc_buf_append(b, shell ? shell : "", (shell ? strlen(shell) : 0) + (shell ? 1 : 0));
     if (!shell) yc_buf_append(b, "", 1);
     yc_buf_append(b, t, strlen(t) + 1);
@@ -35,7 +39,9 @@ int yc_envfile_read(const char *buf, size_t n, const char *shell, long long now,
     if (!buf || n > YC_ENVFILE_MAX) return -1;
     size_t at = 0;
     const char *magic = field(buf, n, &at), *sh = field(buf, n, &at), *when = field(buf, n, &at);
-    if (!magic || !sh || !when || strcmp(magic, MAGIC) || strcmp(sh, shell ? shell : "")) return -1;
+    char mg[64];
+    env_magic(mg, sizeof mg);
+    if (!magic || !sh || !when || strcmp(magic, mg) || strcmp(sh, shell ? shell : "")) return -1;
     char *end = NULL;
     long long t = strtoll(when, &end, 10);
     if (!*when || !end || *end || t > now || now - t > max_age) return -1;

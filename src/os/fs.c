@@ -1,6 +1,7 @@
 /* os/fs.h on libuv, the same code on every platform; the few places Windows needs more are marked _WIN32
  * (docs/design/os/fs.md F1–F8; what was measured on 102windev is in docs/platform.md). */
 #include "os/fs.h"
+#include "base/app.h"
 #include "base/util.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -15,7 +16,7 @@
 #define KIND_DIR 0040000
 #define KIND_REG 0100000
 
-#define TEMP_MARK ".ycode-"          /* yc_fs_write_atomic's temporary files: <name>.ycode-<8 hex> */
+/* yc_fs_write_atomic's temporary files: <name>.<app id>-<8 hex> (<name>.ycode-1a2b3c4d) */
 #define TEMP_STALE_S 60              /* a temporary file older than this nobody is writing any more */
 #define SWEEP_MAX 4096               /* entries looked at in one folder by yc_fs_sweep_temps: the rest next start */
 
@@ -157,7 +158,7 @@ bool yc_fs_write_atomic_parts(const char *path, const yc_fs_part *parts, int npa
     uv_fs_req_cleanup(&req);
     unsigned char rnd[4] = { 0 };
     uv_random(NULL, NULL, rnd, sizeof rnd, 0, NULL);
-    char *tmp = yc_printf("%s" TEMP_MARK "%02x%02x%02x%02x", target, rnd[0], rnd[1], rnd[2], rnd[3]);
+    char *tmp = yc_printf("%s.%s-%02x%02x%02x%02x", target, YC_APP.id, rnd[0], rnd[1], rnd[2], rnd[3]);
     int e = 0;
     int fd = uv_fs_open(NULL, &req, tmp, UV_FS_O_WRONLY | UV_FS_O_CREAT | UV_FS_O_EXCL, mode, NULL);   /* its mode from the start */
     uv_fs_req_cleanup(&req);
@@ -260,9 +261,11 @@ bool yc_fs_link_dir(const char *target, const char *at, int *err) {
 }
 
 static bool temp_name(const char *name) {   /* <something>.ycode-<8 hex> */
-    const char *m = strstr(name, TEMP_MARK);
+    char mark[48];
+    yc_snprintf(mark, sizeof mark, ".%s-", YC_APP.id);
+    const char *m = strstr(name, mark);
     if (!m || m == name) return false;
-    const char *h = m + strlen(TEMP_MARK);
+    const char *h = m + strlen(mark);
     for (int i = 0; i < 8; i++) {
         char c = h[i];
         if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) return false;

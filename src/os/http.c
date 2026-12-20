@@ -1,5 +1,6 @@
 /* What the ways of making HTTP requests share (os/http.h): the ends' names, which way. */
 #include "os/http.h"
+#include "base/app.h"
 #include "os/wss.h"
 #include <stdlib.h>
 #include <string.h>
@@ -28,7 +29,7 @@ const yc_http_impl *yc_http_native(void) {
 }
 
 const yc_http_impl *yc_http_default(void) {
-    const char *w = getenv("YCODE_HTTP");
+    const char *w = yc_app_env("HTTP");
     if (w && !strcmp(w, "curl")) return yc_http_curl();
     return yc_http_native();
 }

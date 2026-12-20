@@ -4,6 +4,7 @@
  * 50 ms; a command stopped takes its whole job with it. */
 #ifdef _WIN32
 #include "os/proc.h"
+#include "base/app.h"
 #include "os/env.h"
 #include "base/util.h"
 #include "os/win32.h"
@@ -21,7 +22,7 @@ static int run(const char *cwd, char **argv, char **extra_env, char **out, size_
     char *exe = yc_env_which(argv[0]);
     if (!exe) return YC_RUN_FAILED;
     char **sh_argv = NULL, **argv_in = argv, *sh_script = NULL;   /* a test's stand-in script (YCODE_TEST_BIN: tests/fake_git.sh as "git"): through Git for Windows' sh */
-    const char *tb = getenv("YCODE_TEST_BIN");
+    const char *tb = yc_app_env("TEST_BIN");
     if (tb && *tb && !strncmp(exe, tb, strlen(tb))) {
         FILE *f = fopen(exe, "rb");
         char head[2] = { 0 };

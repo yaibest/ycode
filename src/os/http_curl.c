@@ -10,6 +10,7 @@
  * Where curl is: macOS /usr/bin/curl; Windows System32's (Schannel: the system's certificate store), else the PATH's;
  * elsewhere the PATH's. YCODE_HTTP_CURL names another (tests). */
 #include "os/http.h"
+#include "base/app.h"
 #include "os/env.h"
 #include "base/httphead.h"
 #include "base/util.h"
@@ -53,7 +54,7 @@ struct yc_http {
 static const char *curl_path(void) {
     static char *path;
     static bool tried;
-    const char *own = getenv("YCODE_HTTP_CURL");
+    const char *own = yc_app_env("HTTP_CURL");
     if (own && *own) return own;
     if (tried && path) return path;
     tried = true;
@@ -66,7 +67,7 @@ static const char *curl_path(void) {
     else {
         free(sys);
         path = yc_env_ready() ? yc_env_which("curl") : NULL;
-        if (path) fprintf(stderr, "ycode net: no curl in System32, using %s\n", path);
+        if (path) fprintf(stderr, "%s net: no curl in System32, using %s\n", YC_APP.id, path);
     }
 #else
     path = yc_env_ready() ? yc_env_which("curl") : NULL;
@@ -130,7 +131,7 @@ static char *make_cfg(const yc_http_request *r, size_t *n, bool *proxied) {
     if (r->proxy && !*r->proxy) cfg_opt(&b, "noproxy", "*");
     else if (r->proxy) { cfg_opt(&b, "proxy", r->proxy); *proxied = true; }
     else *proxied = (yc_env_get("https_proxy") || yc_env_get("HTTPS_PROXY") || yc_env_get("http_proxy") || yc_env_get("ALL_PROXY"));
-    const char *ca = getenv("YCODE_HTTP_CACERT");   /* (tests only: a local https server's own certificate, tools/test-update.sh) */
+    const char *ca = yc_app_env("HTTP_CACERT");   /* (tests only: a local https server's own certificate, tools/test-update.sh) */
     if (ca && *ca) cfg_opt(&b, "cacert", ca);
     if (r->body) {
         yc_buf_puts(&b, "data-raw = ");

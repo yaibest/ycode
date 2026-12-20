@@ -4,6 +4,7 @@
 #define _GNU_SOURCE
 #endif
 #include "os/daemon.h"
+#include "base/app.h"
 #include "base/util.h"
 #include "os/fs.h"
 #include <uv.h>
@@ -64,7 +65,7 @@ bool yc_spawn_detached(const char *exe, const char *arg, const char *data_dir, c
      * the tests) answering for itself is asked again for every protected place, removable volumes among them, and
      * blocks in open() on its own file until someone answers a prompt (2026-11-28: build-s2/ycode on /Volumes/WorkSpace).
      * YCODE_CORE_DISCLAIM=0 / 1 decides otherwise. */
-    const char *dc = getenv("YCODE_CORE_DISCLAIM");
+    const char *dc = yc_app_env("CORE_DISCLAIM");
     bool disclaim = dc ? *dc == '1' : strstr(exe, ".app/Contents/MacOS/") != NULL;
     if (disclaim && responsibility_spawnattrs_setdisclaim) responsibility_spawnattrs_setdisclaim(&a, 1);
 #endif
@@ -77,8 +78,11 @@ bool yc_spawn_detached(const char *exe, const char *arg, const char *data_dir, c
     char **env = calloc((size_t)n + 2, sizeof(char *));
     if (!env) abort();
     int k = 0;
-    for (int i = 0; i < n; i++) if (strncmp(environ[i], "YCODE_DATA_DIR=", 15)) env[k++] = environ[i];
-    char *dd = yc_printf("YCODE_DATA_DIR=%s", data_dir);
+    char key[80];
+    yc_snprintf(key, sizeof key, "%sDATA_DIR=", YC_APP.env);
+    size_t kn = strlen(key);
+    for (int i = 0; i < n; i++) if (strncmp(environ[i], key, kn)) env[k++] = environ[i];
+    char *dd = yc_printf("%s%s", key, data_dir);
     env[k++] = dd;
     env[k] = NULL;
     char *argv[] = { (char *)exe, (char *)arg, NULL };
@@ -103,10 +107,10 @@ char *yc_core_endpoint(const char *data_dir) {
     if (strlen(p) < 100) return p;   /* sun_path holds 104 (macOS) or 108 (Linux) bytes */
     free(p);
     const char *tmp = getenv("TMPDIR");
-    char *dir = yc_printf("%s/ycode-%d", tmp && *tmp ? tmp : "/tmp", (int)getuid());
+    char *dir = yc_printf("%s/%s-%d", tmp && *tmp ? tmp : "/tmp", YC_APP.id, (int)getuid());
     yc_fs_mkdir(dir, YC_FS_PRIVATE, NULL);   /* (there already: fine) */
     p = yc_printf("%s/%016llx.sock", dir, (unsigned long long)fnv(data_dir));
-    if (strlen(p) >= 100) { free(p); p = yc_printf("/tmp/ycode-%d-%016llx.sock", (int)getuid(), (unsigned long long)fnv(data_dir)); }
+    if (strlen(p) >= 100) { free(p); p = yc_printf("/tmp/%s-%d-%016llx.sock", YC_APP.id, (int)getuid(), (unsigned long long)fnv(data_dir)); }
     free(dir);
     return p;
 }
@@ -170,7 +174,7 @@ bool yc_pid_kill(int64_t pid) {
 const char *yc_build_id(void) {
     static char id[64];
     if (id[0]) return id;
-    if (getenv("YCODE_BUILD_ID")) { yc_snprintf(id, sizeof id, "%s", getenv("YCODE_BUILD_ID")); return id; }   /* a test: another build */
+    if (yc_app_env("BUILD_ID")) { yc_snprintf(id, sizeof id, "%s", yc_app_env("BUILD_ID")); return id; }   /* a test: another build */
     char *exe = yc_self_exe();
     uv_fs_t st;
     if (exe && uv_fs_stat(NULL, &st, exe, NULL) == 0) yc_snprintf(id, sizeof id, "%llu-%lld", (unsigned long long)st.statbuf.st_size, (long long)st.statbuf.st_mtim.tv_sec);

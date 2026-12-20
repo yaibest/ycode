@@ -3,6 +3,8 @@
  * The second connection is shared by the core thread and the thread pool,
  * so sends are serialized. */
 #include "os/wake.h"
+#include "base/app.h"
+#include "base/util.h"
 #include <X11/Xlib.h>
 #include <uv.h>
 
@@ -16,13 +18,19 @@ void yc_wake_init(void *native_window) {
     uv_mutex_init(&g_lock);
 }
 
+static Atom wake_atom(void) {   /* "<APP ENV>WAKE": YCODE_WAKE */
+    char name[64];
+    yc_snprintf(name, sizeof name, "%sWAKE", YC_APP.env);
+    return XInternAtom(g_dpy, name, False);
+}
+
 void yc_wake_ui(void) {
     if (!g_dpy || !g_win) return;
     XEvent e = { 0 };
     e.xclient.type = ClientMessage;
     e.xclient.window = g_win;
     e.xclient.format = 32;
-    e.xclient.message_type = XInternAtom(g_dpy, "YCODE_WAKE", False);
+    e.xclient.message_type = wake_atom();
     uv_mutex_lock(&g_lock);
     XSendEvent(g_dpy, g_win, False, NoEventMask, &e);
     XFlush(g_dpy);

@@ -2,6 +2,7 @@
  * in quotes, then --core. (YCODE_DATA_DIR is not carried: a login starts the default data folder's.) */
 #ifdef _WIN32
 #include "os/autostart.h"
+#include "base/app.h"
 #include "os/win32.h"
 #include "base/util.h"
 #include <windows.h>
@@ -9,7 +10,13 @@
 #include <string.h>
 
 #define RUN_KEY L"Software\\Microsoft\\Windows\\CurrentVersion\\Run"
-#define RUN_NAME L"ycode-tray"
+/* the Run value's name: "<app id>-tray" (ycode-tray) */
+static const wchar_t *run_name(void) {
+    static wchar_t name[64];
+    if (!name[0]) { char n8[48]; yc_snprintf(n8, sizeof n8, "%s-tray", YC_APP.id); MultiByteToWideChar(CP_UTF8, 0, n8, -1, name, 64); }
+    return name;
+}
+#define RUN_NAME run_name()
 
 bool yc_autostart_get(char **exe) {
     if (exe) *exe = NULL;

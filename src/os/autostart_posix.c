@@ -2,6 +2,7 @@
  * file renamed over it); the program's path escaped for the file's syntax. */
 #ifndef _WIN32
 #include "os/autostart.h"
+#include "base/app.h"
 #include "base/util.h"
 #include "os/fs.h"
 #include <stdio.h>
@@ -13,10 +14,10 @@ static char *file_path(void) {
     const char *home = yc_home_dir();
     if (!home) return NULL;
 #ifdef __APPLE__
-    return yc_printf("%s/Library/LaunchAgents/dev.ycode.tray.plist", home);
+    return yc_printf("%s/Library/LaunchAgents/%s.tray.plist", home, YC_APP.bundle);
 #else
     const char *xdg = getenv("XDG_CONFIG_HOME");
-    return xdg && *xdg ? yc_printf("%s/autostart/ycode-tray.desktop", xdg) : yc_printf("%s/.config/autostart/ycode-tray.desktop", home);
+    return xdg && *xdg ? yc_printf("%s/autostart/%s-tray.desktop", xdg, YC_APP.id) : yc_printf("%s/.config/autostart/%s-tray.desktop", home, YC_APP.id);
 #endif
 }
 
@@ -44,21 +45,27 @@ static void desktop_quote(yc_buf *b, const char *s) {   /* Exec's quoting: in ""
 
 static char *content(const char *exe) {
     yc_buf b = { 0 };
-    const char *dd = getenv("YCODE_DATA_DIR");
+    const char *dd = yc_app_env("DATA_DIR");
 #ifdef __APPLE__
     yc_buf_puts(&b, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n"
-                    "<plist version=\"1.0\">\n<dict>\n\t<key>Label</key>\n\t<string>dev.ycode.tray</string>\n\t<key>ProgramArguments</key>\n\t<array>\n\t\t<string>");
+                    "<plist version=\"1.0\">\n<dict>\n\t<key>Label</key>\n\t<string>");
+    yc_buf_puts(&b, YC_APP.bundle);
+    yc_buf_puts(&b, ".tray</string>\n\t<key>ProgramArguments</key>\n\t<array>\n\t\t<string>");
     xml(&b, exe);
     yc_buf_puts(&b, "</string>\n\t\t<string>--core</string>\n\t</array>\n\t<key>RunAtLoad</key>\n\t<true/>\n\t<key>ProcessType</key>\n\t<string>Interactive</string>\n");
     if (dd && *dd) {
-        yc_buf_puts(&b, "\t<key>EnvironmentVariables</key>\n\t<dict>\n\t\t<key>YCODE_DATA_DIR</key>\n\t\t<string>");
+        yc_buf_puts(&b, "\t<key>EnvironmentVariables</key>\n\t<dict>\n\t\t<key>");
+        yc_buf_puts(&b, YC_APP.env);
+        yc_buf_puts(&b, "DATA_DIR</key>\n\t\t<string>");
         xml(&b, dd);
         yc_buf_puts(&b, "</string>\n\t</dict>\n");
     }
     yc_buf_puts(&b, "</dict>\n</plist>\n");
 #else
-    yc_buf_puts(&b, "[Desktop Entry]\nType=Application\nName=ycode\nNoDisplay=true\nX-GNOME-Autostart-enabled=true\nExec=");
-    if (dd && *dd) { yc_buf_puts(&b, "env YCODE_DATA_DIR="); desktop_quote(&b, dd); yc_buf_puts(&b, " "); }
+    yc_buf_puts(&b, "[Desktop Entry]\nType=Application\nName=");
+    yc_buf_puts(&b, YC_APP.id);
+    yc_buf_puts(&b, "\nNoDisplay=true\nX-GNOME-Autostart-enabled=true\nExec=");
+    if (dd && *dd) { yc_buf_puts(&b, "env "); yc_buf_puts(&b, YC_APP.env); yc_buf_puts(&b, "DATA_DIR="); desktop_quote(&b, dd); yc_buf_puts(&b, " "); }
     desktop_quote(&b, exe);
     yc_buf_puts(&b, " --core\n");
 #endif

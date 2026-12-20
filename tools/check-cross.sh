@@ -6,7 +6,7 @@
 cd "$(dirname "$0")/.."
 Z=$(ls -d tools/zig-*-0.17.*/zig | head -1)
 INC=(-Isrc -Iinclude -Ithird_party/libuv/include -Ithird_party/yyjson/src -Ithird_party/sqlite -Ithird_party/zstd -Ithird_party/xz-embedded/src -Ithird_party/monocypher -Ithird_party/qrcodegen -Ithird_party/cui/include -Ithird_party/ykit/include -Ithird_party/libghostty-vt/include
-     -Ithird_party/wuffs -Ithird_party/cui/third_party -Ithird_party/libnpf/include -DYCODE_NPF -DGHOSTTY_STATIC -Itests/unit -DYCODE_SOURCE_DIR='"."')
+     -Ithird_party/wuffs -Ithird_party/cui/third_party -Ithird_party/libnpf/include -DYCODE_NPF -DGHOSTTY_STATIC -Itests/unit -DYCODE_SOURCE_DIR='"."' -DYCODE_VERSION_TEXT='"0.0.0"' -DYCODE_COMMIT_TEXT='"0"')   # (the version: CMake's defines)
 COMMON=()
 while IFS= read -r f; do
     case $f in src/os/*_posix.c|src/os/*_win.c|src/os/*_mac.c|src/os/*_x11.c|src/os/*_fc.c|src/os/*_other.c|src/os/win32.c) ;; *) COMMON+=("$f") ;; esac

@@ -4,6 +4,7 @@
 #ifdef _WIN32
 #include <uv.h>   /* before windows.h (winsock2) */
 #include "os/daemon.h"
+#include "base/app.h"
 #include "os/win32.h"
 #include "base/util.h"
 #include <stdio.h>
@@ -21,6 +22,9 @@ char *yc_self_exe(void) {
  * be empty and the core would start with no Path, ComSpec or SystemRoot) */
 static wchar_t *own_env_with(const char *dd) {
     wchar_t *cur = GetEnvironmentStringsW(), *wdd = yc_wide(dd);
+    char k8[80];
+    yc_snprintf(k8, sizeof k8, "%sDATA_DIR=", YC_APP.env);
+    wchar_t *key = yc_wide(k8);
     size_t n = 0;
     for (const wchar_t *p = cur; p && *p; p += wcslen(p) + 1) n += wcslen(p) + 1;
     size_t ndd = wcslen(wdd) + 1;
@@ -29,7 +33,7 @@ static wchar_t *own_env_with(const char *dd) {
     size_t k = 0;
     for (const wchar_t *p = cur; p && *p; p += wcslen(p) + 1) {
         size_t l = wcslen(p) + 1;
-        if (!_wcsnicmp(p, L"YCODE_DATA_DIR=", 15)) continue;   /* (replaced below) */
+        if (key && !_wcsnicmp(p, key, wcslen(key))) continue;   /* (replaced below) */
         memcpy(out + k, p, sizeof(wchar_t) * l);
         k += l;
     }
@@ -38,13 +42,14 @@ static wchar_t *own_env_with(const char *dd) {
     out[k] = 0;
     if (cur) FreeEnvironmentStringsW(cur);
     free(wdd);
+    free(key);
     return out;
 }
 
 bool yc_spawn_detached(const char *exe, const char *arg, const char *data_dir, const char *log, char **err) {
     char *argv[] = { (char *)exe, (char *)arg, NULL };
     wchar_t *cmd = yc_command_line(argv), *wexe = yc_wide(exe);
-    char *dd = yc_printf("YCODE_DATA_DIR=%s", data_dir);
+    char *dd = yc_printf("%sDATA_DIR=%s", YC_APP.env, data_dir);
     wchar_t *envb = own_env_with(dd);
     SECURITY_ATTRIBUTES sa = { sizeof sa, NULL, TRUE };
     wchar_t *wlog = yc_wide(log ? log : "NUL");
@@ -93,7 +98,7 @@ bool yc_spawn_detached(const char *exe, const char *arg, const char *data_dir, c
 char *yc_core_endpoint(const char *data_dir) {
     uint64_t h = 1469598103934665603ull;
     for (const char *s = data_dir; *s; s++) h = (h ^ (unsigned char)*s) * 1099511628211ull;
-    return yc_printf("\\\\.\\pipe\\ycode-%016llx", (unsigned long long)h);
+    return yc_printf("\\\\.\\pipe\\%s-%016llx", YC_APP.id, (unsigned long long)h);
 }
 
 bool yc_lock_take(const char *path) {
@@ -162,7 +167,7 @@ bool yc_pid_kill(int64_t pid) {
 const char *yc_build_id(void) {
     static char id[64];
     if (id[0]) return id;
-    if (getenv("YCODE_BUILD_ID")) { yc_snprintf(id, sizeof id, "%s", getenv("YCODE_BUILD_ID")); return id; }   /* a test: another build */
+    if (yc_app_env("BUILD_ID")) { yc_snprintf(id, sizeof id, "%s", yc_app_env("BUILD_ID")); return id; }   /* a test: another build */
     char *exe = yc_self_exe();
     uv_fs_t st;
     if (exe && uv_fs_stat(NULL, &st, exe, NULL) == 0) yc_snprintf(id, sizeof id, "%llu-%lld", (unsigned long long)st.statbuf.st_size, (long long)st.statbuf.st_mtim.tv_sec);

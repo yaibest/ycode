@@ -5,6 +5,7 @@
  * touches nothing freed. Callbacks come on the delegate's serial queue. ARC (-fobjc-arc). */
 #import <Foundation/Foundation.h>
 #include "os/wss.h"
+#include "base/app.h"
 #include "os/http_mac.h"
 #include "base/util.h"
 #include <stdlib.h>
@@ -148,7 +149,7 @@ static yc_wss *ns_start(const yc_wss_request *r, const yc_wss_callbacks *cb, voi
             g_delegate = [YCWssDelegate new];
             g_queue = [NSOperationQueue new];
             g_queue.maxConcurrentOperationCount = 1;
-            g_queue.name = @"ycode.wss";
+            g_queue.name = [NSString stringWithFormat:@"%s.wss", YC_APP.id];
         }
         YCWss *b = [YCWss new];
         b->cb = *cb;

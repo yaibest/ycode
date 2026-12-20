@@ -1,5 +1,6 @@
 /* PTY, POSIX: forkpty, read with a uv_poll on the master side. */
 #include "os/pty.h"
+#include "base/app.h"
 #include "os/env.h"
 #include "base/util.h"
 #include <stdio.h>
@@ -235,7 +236,9 @@ yc_pty *yc_pty_open(uv_loop_t *loop, const char *cwd, char **env, char **extra_e
         if (strncmp(env[i], "TERM=", 5) && strncmp(env[i], "COLORTERM=", 10) && strncmp(env[i], "TERM_PROGRAM=", 13)) cenv[k++] = env[i];
     cenv[k++] = "TERM=xterm-256color";
     cenv[k++] = "COLORTERM=truecolor";
-    cenv[k++] = "TERM_PROGRAM=ycode";
+    char term_program[64];   /* (before the fork, as the rest) */
+    yc_snprintf(term_program, sizeof term_program, "TERM_PROGRAM=%s", YC_APP.id);
+    cenv[k++] = term_program;
     cenv[k] = NULL;
     char *cmdline = command ? yc_strdup(command) : NULL;
     bool login = takes_login(sh);   /* before the fork: only exec-safe calls after it */

@@ -1,4 +1,5 @@
 #include "base/util.h"
+#include "base/app.h"
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -212,7 +213,7 @@ void yc_worktrees_dir_set(const char *dir) {
 }
 
 char *yc_worktrees_dir(void) {
-    const char *over = getenv("YCODE_WORKTREES_DIR");
+    const char *over = yc_app_env("WORKTREES_DIR");
     if (over && *over) return yc_path_fwd_dup(over);   /* (tests: before the setting) */
     uv_once(&wt_once, wt_lock_init);
     uv_mutex_lock(&wt_lock);
@@ -307,10 +308,10 @@ bool yc_path_name_ok(const char *name, size_t n) {
 
 /* The data directory: ~/.ycode on every platform (2026-12-03, as other developer tools keep theirs) */
 char *yc_data_dir(void) {
-    const char *over = getenv("YCODE_DATA_DIR");   /* tests and the self test use their own directory */
+    const char *over = yc_app_env("DATA_DIR");   /* tests and the self test use their own directory */
     if (over && *over) return yc_path_fwd_dup(over);
     const char *home = yc_home_dir();
-    return yc_printf("%s/.ycode", home ? home : ".");
+    return yc_printf("%s/%s", home ? home : ".", YC_APP.home);
 }
 
 double yc_now(void) {

@@ -1,5 +1,6 @@
 /* Putting a downloaded update in place, macOS (selfupdate.h); Linux has nothing to do here (its packages are the system's). */
 #include "os/selfupdate.h"
+#include "base/app.h"
 #include "os/daemon.h"
 #include "os/proc.h"
 #include "base/util.h"
@@ -26,7 +27,7 @@ void yc_selfupdate_rmtree(const char *path) {
 
 /* before 0.4.0 the helper was the executable alone, <data>/update/ycode-apply: removed when met */
 static void remove_old_helper(const char *dir) {
-    char *p = yc_printf("%s/ycode-apply", dir);
+    char *p = yc_printf("%s/%s-apply", dir, YC_APP.id);
     yc_fs_remove(p, NULL);
     free(p);
 }
@@ -52,14 +53,14 @@ static char *team_of(const char *app) {
 }
 
 char *yc_selfupdate_unpack(const char *zip, const char *dir, char **why) {
-    char *app = yc_printf("%s/YCode.app", dir);
+    char *app = yc_printf("%s/%s.app", dir, YC_APP.name);
     yc_selfupdate_rmtree(app);
     char *unzip[] = { "/usr/bin/ditto", "-x", "-k", (char *)zip, (char *)dir, NULL };
     if (yc_run(NULL, unzip, NULL, NULL, 0) != 0) { *why = yc_strdup("the zip could not be unpacked"); goto fail; }
-    char *exe = yc_printf("%s/Contents/MacOS/ycode", app);
+    char *exe = yc_printf("%s/Contents/MacOS/%s", app, YC_APP.id);
     bool has = access(exe, X_OK) == 0;
     free(exe);
-    if (!has) { *why = yc_strdup("the zip has no YCode.app in it"); goto fail; }
+    if (!has) { *why = yc_printf("the zip has no %s.app in it", YC_APP.name); goto fail; }
     char *verify[] = { "/usr/bin/codesign", "--verify", "--deep", "--strict", app, NULL };
     if (yc_run(NULL, verify, NULL, NULL, 0) != 0) { *why = yc_strdup("the new app's signature does not hold"); goto fail; }
     char *self = yc_self_exe(), *cur = app_of_exe(self);
@@ -82,7 +83,7 @@ bool yc_selfupdate_launch(const char *data_dir, const char *package, bool relaun
     char *self = yc_self_exe(), *app = app_of_exe(self);
     if (!app) { free(self); *why = yc_strdup("not a packaged app"); return false; }
     char *dir = yc_printf("%s/update", data_dir), *plan = yc_printf("%s/apply.plan", dir);
-    char *helper_app = yc_printf("%s/ycode-apply.app", dir), *helper = yc_printf("%s/Contents/MacOS/ycode", helper_app);
+    char *helper_app = yc_printf("%s/%s-apply.app", dir, YC_APP.id), *helper = yc_printf("%s/Contents/MacOS/%s", helper_app, YC_APP.id);
     char *log = yc_printf("%s/apply.log", dir);
     bool ok = false;
     char *text = yc_printf("new=%s\napp=%s\npid=%lld\nrelaunch=%d\n", package, app, (long long)yc_self_pid(), relaunch ? 1 : 0);
@@ -126,15 +127,15 @@ int yc_selfupdate_apply(void) {
     char *nw = plan ? plan_value(plan, "new") : NULL, *app = plan ? plan_value(plan, "app") : NULL;
     char *pid_s = plan ? plan_value(plan, "pid") : NULL, *rl = plan ? plan_value(plan, "relaunch") : NULL;
     int rc = 1;
-    fprintf(stderr, "ycode apply-update: %s -> %s\n", nw ? nw : "?", app ? app : "?");
-    if (!nw || !app || !strstr(app, ".app") || access(nw, F_OK) != 0) { fprintf(stderr, "ycode apply-update: no plan\n"); goto out; }
+    fprintf(stderr, "%s apply-update: %s -> %s\n", YC_APP.id, nw ? nw : "?", app ? app : "?");
+    if (!nw || !app || !strstr(app, ".app") || access(nw, F_OK) != 0) { fprintf(stderr, "%s apply-update: no plan\n", YC_APP.id); goto out; }
     int64_t pid = pid_s ? atoll(pid_s) : 0;
     double until = yc_now() + WAIT_CORE_SECONDS;
     while (pid > 0 && yc_pid_alive(pid) && yc_now() < until) usleep(100 * 1000);
     usleep(500 * 1000);   /* the windows go with the core (EV_BYE): a moment for them */
-    char *old = yc_printf("%s.ycode-old", app);
+    char *old = yc_printf("%s.%s-old", app, YC_APP.id);
     yc_selfupdate_rmtree(old);
-    if (rename(app, old) != 0) { fprintf(stderr, "ycode apply-update: %s: %s\n", app, strerror(errno)); free(old); goto out; }
+    if (rename(app, old) != 0) { fprintf(stderr, "%s apply-update: %s: %s\n", YC_APP.id, app, strerror(errno)); free(old); goto out; }
     bool in = rename(nw, app) == 0;
     if (!in && errno == EXDEV) {   /* another volume: copied (ditto keeps the signature), then the download goes */
         char *cp[] = { "/usr/bin/ditto", nw, app, NULL };
@@ -142,7 +143,7 @@ int yc_selfupdate_apply(void) {
         if (!in) yc_selfupdate_rmtree(app);
     }
     if (!in) {
-        fprintf(stderr, "ycode apply-update: the new app could not be put in place: %s\n", strerror(errno));
+        fprintf(stderr, "%s apply-update: the new app could not be put in place: %s\n", YC_APP.id, strerror(errno));
         rename(old, app);   /* the old one back */
         free(old);
         goto out;
@@ -150,7 +151,7 @@ int yc_selfupdate_apply(void) {
     yc_selfupdate_rmtree(old);
     free(old);
     rc = 0;
-    fprintf(stderr, "ycode apply-update: done\n");
+    fprintf(stderr, "%s apply-update: done\n", YC_APP.id);
 out:
     if (app && rl && !strcmp(rl, "1")) {   /* started again, the new one or (it failed) the old */
         char *open[] = { "/usr/bin/open", app, NULL };
@@ -160,7 +161,7 @@ out:
     if (rc == 0) {   /* the download's folder goes; the helper (the app this runs from) can go while it runs */
         char *v = nw ? strrchr(nw, '/') : NULL;
         if (v) { char *vd = yc_strndup(nw, (size_t)(v - nw)); yc_selfupdate_rmtree(vd); free(vd); }
-        char *helper = yc_printf("%s/ycode-apply.app", upd);   /* (the app this runs from: it can go while it runs) */
+        char *helper = yc_printf("%s/%s-apply.app", upd, YC_APP.id);   /* (the app this runs from: it can go while it runs) */
         yc_selfupdate_rmtree(helper);
         free(helper);
         remove_old_helper(upd);

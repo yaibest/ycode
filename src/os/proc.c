@@ -1,6 +1,7 @@
 /* What the command runners share (proc.h): cancel flags, the per-thread limits, git's
  * environment. Any thread. */
 #include "os/proc.h"
+#include "base/app.h"
 #include "os/env.h"
 #include <stdio.h>
 #include <assert.h>
@@ -85,7 +86,7 @@ yc_run_limits yc_run_limits_now(void) {
     yc_run_limits l = *mine();
     if (l.forbidden) {   /* a command on the loop's thread: a bug (it belongs on the pool, core/sched.h) */
         static bool told;
-        if (!told) { told = true; fprintf(stderr, "ycode: a command was run on the core's loop thread\n"); }
+        if (!told) { told = true; fprintf(stderr, "%s: a command was run on the loop thread\n", YC_APP.id); }
         assert(!"yc_run on the loop thread");
     }
     if (l.seconds <= 0) l.seconds = YC_RUN_DEFAULT_SECONDS;

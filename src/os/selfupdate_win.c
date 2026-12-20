@@ -1,6 +1,7 @@
 /* Putting a downloaded update in place, Windows (selfupdate.h): the installer, silent, does it all. */
 #ifdef _WIN32
 #include "os/selfupdate.h"
+#include "base/app.h"
 #include "os/daemon.h"
 #include "base/util.h"
 #include "os/fs.h"
@@ -20,7 +21,11 @@ char *yc_selfupdate_unpack(const char *zip, const char *dir, char **why) {
 bool yc_selfupdate_launch(const char *data_dir, const char *package, bool relaunch, char **why) {
     /* /S: silent. It finds ycode running (this core's last moments, the windows going) and closes it, runs the old
      * uninstaller, puts the new files in, and starts YCode again when YCODE_UPDATE_RELAUNCH=1 (packaging/windows/ycode.nsi) */
-    SetEnvironmentVariableW(L"YCODE_UPDATE_RELAUNCH", relaunch ? L"1" : NULL);
+    char rk[80];
+    yc_snprintf(rk, sizeof rk, "%sUPDATE_RELAUNCH", YC_APP.env);
+    wchar_t *wrk = yc_wide(rk);
+    SetEnvironmentVariableW(wrk, relaunch ? L"1" : NULL);
+    free(wrk);
     char *log = yc_printf("%s/update/apply.log", data_dir);
     bool ok = yc_spawn_detached(package, "/S", data_dir, log, why);
     free(log);

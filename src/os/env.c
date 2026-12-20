@@ -1,4 +1,5 @@
 #include "os/env.h"
+#include "base/app.h"
 #include <uv.h>
 #include "base/util.h"
 #include "os/fs.h"
@@ -72,7 +73,7 @@ static bool capture_login_env(void) {
     const char *shell = getenv("SHELL");
     if (!shell || !*shell) shell = "/bin/zsh";
     int timeout = ENV_TIMEOUT_MS;
-    if (getenv("YCODE_ENV_TIMEOUT")) timeout = atoi(getenv("YCODE_ENV_TIMEOUT"));
+    if (yc_app_env("ENV_TIMEOUT")) timeout = atoi(yc_app_env("ENV_TIMEOUT"));
     int fds[2];
     if (pipe(fds) != 0) return false;
     posix_spawn_file_actions_t fa;
@@ -86,7 +87,7 @@ static bool capture_login_env(void) {
     posix_spawnattr_init(&at);
     posix_spawnattr_setflags(&at, POSIX_SPAWN_SETPGROUP);   /* its own group: a timeout kills what it started too */
     posix_spawnattr_setpgroup(&at, 0);
-    char script[] = "printf '__YCODE_ENV_BEGIN__'; env -0; printf '__YCODE_ENV_END__'";
+    char script[] = "printf '__YB_ENV_BEGIN__'; env -0; printf '__YB_ENV_END__'";
     char *argv[] = { (char *)shell, "-i", "-l", "-c", script, NULL };
     pid_t pid;
     int rc = posix_spawn(&pid, shell, &fa, &at, argv, environ);
@@ -123,12 +124,12 @@ static bool capture_login_env(void) {
         usleep(10000);
     }
     if (timed_out) {
-        fprintf(stderr, "ycode: the login shell (%s) did not answer in %d ms; using the environment ycode was started with\n", shell, timeout);
+        fprintf(stderr, "%s: the login shell (%s) did not answer in %d ms; using the environment %s was started with\n", YC_APP.id, shell, timeout, YC_APP.id);
         yc_buf_free(&b);
         return false;
     }
     if (!b.p) return false;
-    const char *begin_m = "__YCODE_ENV_BEGIN__", *end_m = "__YCODE_ENV_END__";
+    const char *begin_m = "__YB_ENV_BEGIN__", *end_m = "__YB_ENV_END__";
     char *s = NULL;
     for (size_t i = 0; i + strlen(begin_m) <= b.len; i++)
         if (!memcmp(b.p + i, begin_m, strlen(begin_m))) { s = b.p + i + strlen(begin_m); break; }
@@ -327,7 +328,7 @@ char *yc_env_which(const char *cmd) {
     if (batch_file(cmd)) return NULL;   /* (yc_env_command reads an npm one instead) */
 #endif
     if (strchr(cmd, '/') || strchr(cmd, '\\')) return yc_fs_exists(cmd) ? yc_strdup(cmd) : NULL;
-    const char *first = getenv("YCODE_TEST_BIN");   /* tests: their stand-ins (tests/fake_git.sh) before the PATH's */
+    const char *first = yc_app_env("TEST_BIN");   /* tests: their stand-ins (tests/fake_git.sh) before the PATH's */
     if (first && *first) {
         char *full = yc_printf("%s/%s", first, cmd);
         if (yc_fs_exists(full)) return full;

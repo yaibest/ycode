@@ -7,6 +7,7 @@
  * (HANDLE_CLOSING): two references. */
 #ifdef _WIN32
 #include "os/http.h"
+#include "base/app.h"
 #include "os/win32.h"
 #include "base/util.h"
 #include <winhttp.h>
@@ -57,7 +58,9 @@ static void CALLBACK on_status(HINTERNET hi, DWORD_PTR ctx, DWORD status, LPVOID
 static BOOL CALLBACK init_once(PINIT_ONCE o, PVOID p, PVOID *c) { (void)o; (void)p; (void)c; InitializeCriticalSection(&g_lock); return TRUE; }
 
 static HINTERNET open_session(DWORD access, const wchar_t *proxy) {
-    HINTERNET s = WinHttpOpen(L"ycode", access, proxy ? proxy : WINHTTP_NO_PROXY_NAME, proxy ? L"<local>" : WINHTTP_NO_PROXY_BYPASS, WINHTTP_FLAG_ASYNC);
+    wchar_t *agent = yc_wide(YC_APP.id);
+    HINTERNET s = WinHttpOpen(agent, access, proxy ? proxy : WINHTTP_NO_PROXY_NAME, proxy ? L"<local>" : WINHTTP_NO_PROXY_BYPASS, WINHTTP_FLAG_ASYNC);
+    free(agent);
     if (!s) return NULL;
     DWORD protos = WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2 | WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_3;
     if (!WinHttpSetOption(s, WINHTTP_OPTION_SECURE_PROTOCOLS, &protos, sizeof protos)) {   /* (1.3 unknown to an older system) */

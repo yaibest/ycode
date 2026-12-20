@@ -69,6 +69,7 @@ void test_proc(void);
 void test_pty(void);
 void test_store(void);
 void test_version(void);
+void test_app(void);
 void test_changelog(void);
 void test_update(void);
 void test_unxz(void);

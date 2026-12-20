@@ -4,6 +4,7 @@
  * Callbacks come on the delegate's serial queue; core/net brings them to its loop. ARC (-fobjc-arc). */
 #import <Foundation/Foundation.h>
 #include "os/http.h"
+#include "base/app.h"
 #include "os/http_mac.h"
 #include "base/util.h"
 #include <stdlib.h>
@@ -188,7 +189,7 @@ static yc_http *ns_start(const yc_http_request *r, const yc_http_callbacks *cb, 
             g_delegate = [YCHttpDelegate new];
             g_queue = [NSOperationQueue new];
             g_queue.maxConcurrentOperationCount = 1;
-            g_queue.name = @"ycode.http";
+            g_queue.name = [NSString stringWithFormat:@"%s.http", YC_APP.id];
         }
         yc_http *h = calloc(1, sizeof *h);
         if (!h) abort();
