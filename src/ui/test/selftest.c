@@ -11757,8 +11757,9 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             /* batch 18 step 4: the parts of the window moved into YKit, pictured at rest with animations off, for
              * tools/scene-shots.sh to compare byte for byte before and after each one moves (docs/plans/18-libs.md).
              * No thread page in them (its turn's seconds change from run to run). The tree: folders open, git's
-             * letters and dots, links (a folder's, a file's, a broken one), what git ignores, a row selected */
-            static const char *names[] = { "kit-tree", "kit-tree-selected" };
+             * letters and dots, links (a folder's, a file's, a broken one), what git ignores, a row selected. The tabs:
+             * files, two of one name, a preview, the changes, a conversation */
+            static const char *names[] = { "kit-tree", "kit-tree-selected", "kit-tabs" };
             enum { NSHOTS = (int)(sizeof names / sizeof names[0]) };
             static int phase, shots;
             if (!t) break;
@@ -11774,6 +11775,15 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 ui_files_expand(t->root, "src");
                 break;
             case 1: ui_files_test_click(ui, "src/main.c", 0); break;
+            case 2:   /* the tabs: files, two of one name (their folders after them), a preview, the changes, a conversation */
+                ui_tab_open_thread(t->id);
+                ui_tab_open_file(t->root, "real/inside.txt", false);
+                ui_tab_open_file(t->root, "a/main.c", false);
+                ui_tab_open_file(t->root, "b/main.c", false);
+                ui_tab_open_diff(t->id, t->root);
+                ui_tab_open_file(t->root, "new.txt", true);
+                ui_tab_open_file(t->root, "README.md", false);
+                break;
             default: ui_pref_set(PREF_ANIMATIONS, 1); break;
             }
             if (phase / 2 < NSHOTS) { phase++; S.step_t = yb_now(); break; }

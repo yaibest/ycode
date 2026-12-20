@@ -9,6 +9,7 @@
  * it, the close button 16 wide 6 from the right), 80 to 180; the current one
  * filled, the others plain with a 14 high divider between two of them. */
 #include "ui/ui_internal.h"
+#include <ykit/tabs.h>
 
 #define TAB_GROW 0.15   /* a new tab growing in: Winc's TAB_SLIDE */
 #include <stdio.h>
@@ -16,8 +17,7 @@
 #include <math.h>
 #include <string.h>
 
-#define TAB_CHROME (10.0f + 12.0f + 7.0f + 6.0f + 16.0f + 6.0f)
-#define TAB_DIVIDER 14.0f
+#define TAB_CHROME KIT_TAB_CHROME   /* (ykit/tabs.h) */
 #define MAX_TABS UI_MAX_TABS
 #define MORE_BUTTON 24.0f   /* the menu of every tab, when they do not all fit */
 
@@ -327,53 +327,32 @@ static void tab_title(const ui_tab *t, char *out, size_t cap) {
     }
 }
 
-static void paint_tab(cui_ctx *ui, cui_rect r, void *user) {
-    const tab_paint *t = user;
+/* a tab's icon by its kind: a file's by its name, the changes' git mark, a terminal, a conversation */
+static void tab_icon(cui_ctx *ui, float ix, float cy, bool active, const void *u) {
+    const tab_paint *t = u;
     const kit_palette *p = kit_pal();
-    r.w -= t->trail;
-    r.x += t->dx;
-    if (t->lifted) { cui_draw_rect(ui, r, CUI_CORNERS(KIT_RADIUS_TAB), kit_c(p->hover)); return; }
-    if (t->active) cui_draw_rect(ui, r, CUI_CORNERS(KIT_RADIUS_TAB), kit_c(p->tab_fill));
-    else if (t->hovered) cui_draw_rect(ui, r, CUI_CORNERS(KIT_RADIUS_TAB), kit_c(p->hover));
-    if (t->divider) cui_draw_rect(ui, (cui_rect){ r.x + r.w + KIT_TAB_GAP / 2 - 0.5f, r.y + (r.h - TAB_DIVIDER) / 2, 1, TAB_DIVIDER },
-                                  CUI_CORNERS(0), kit_c(p->tab_divider));
-    float cy = r.y + r.h / 2, ix = r.x + 10;
     cui_color muted = kit_c(p->text_muted);
     if (t->kind == TAB_FILE) ui_icon_file(ui, ix, cy, t->file, p->dark);
     else if (t->kind == TAB_DIFF) kit_icon_git(ui, ix + 6, cy, 1.0f, kit_c(p->accent));
-    else if (t->kind == TAB_PSEUDO_TERM) kit_icon_terminal(ui, ix + 6, cy, t->active ? kit_c(p->text) : muted);
-    else kit_icon_sessions(ui, ix + 6, cy, 0.86f, t->active ? kit_c(p->text) : muted);
-    float tx = ix + 12 + 7, right = r.x + r.w - 6 - 16 - 6;
-    cui_push_clip(ui, (cui_rect){ tx, r.y, right - tx, r.h });
-    cui_vec2 at = { tx, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT, r.y, r.h) };
-    /* a preview tab (replaced by the next one): its name a step lighter, not slanted */
-    kit_color name_c = t->preview ? (t->active ? p->text_muted : p->text_dim) : t->active ? p->text : p->text_muted;
-    cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT, at, kit_c(name_c), t->name, -1);
-    if (t->folder[0]) {
-        float fx = tx + cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT, t->name, -1).width + 6;
-        cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ fx, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT_SMALL, r.y, r.h) }, kit_c(p->text_dim),
-                      t->folder, -1);
-    }
-    cui_pop_clip(ui);
-    cui_rect close = { r.x + r.w - 6 - 16, r.y + (r.h - 16) / 2, 16, 16 };
-    if (t->modified && !t->hovered) {   /* unsaved edits: a dot where the close button goes */
-        cui_draw_circle(ui, (cui_vec2){ close.x + 8, close.y + 8 }, 3, kit_c(p->modified_dot));
-    } else if (t->busy && !t->hovered) {
-        /* a running agent: the arc of a spinner where the close button goes */
-        kit_icon_refresh(ui, close.x + 8, close.y + 8, (float)cui_time(ui) * 1.25f, kit_c(p->accent));
-        cui_request_wakeup(ui, 1.0f / 30);
-    } else if (t->hovered || t->active) {
-        if (t->close_hovered) cui_draw_rect(ui, close, CUI_CORNERS(8), kit_c(p->hover));
-        kit_icon_close(ui, close.x + 8, close.y + 8, 6.5f, kit_c(t->close_hovered ? p->text_muted : p->text_dim));
-    }
+    else if (t->kind == TAB_PSEUDO_TERM) kit_icon_terminal(ui, ix + 6, cy, active ? kit_c(p->text) : muted);
+    else kit_icon_sessions(ui, ix + 6, cy, 0.86f, active ? kit_c(p->text) : muted);
+}
+
+/* a tab as YKit's (ykit/tabs.h) */
+static kit_tab as_kit(const tab_paint *t) {
+    return (kit_tab){ .name = t->name, .folder = t->folder, .active = t->active, .hovered = t->hovered, .close_hovered = t->close_hovered,
+                      .preview = t->preview, .busy = t->busy, .divider = t->divider, .modified = t->modified, .lifted = t->lifted,
+                      .trail = t->trail, .dx = t->dx, .icon = tab_icon, .u = t };
+}
+
+static void paint_tab(cui_ctx *ui, cui_rect r, void *user) {
+    kit_tab k = as_kit(user);
+    kit_tab_paint(ui, r, &k);
 }
 
 /* a tab not of M.tabs, in a strip's look (C's terminals in the panel): 1 clicked, 2 its close clicked */
 /* its width with the gap after it, as ui_tabs_pseudo lays it out (a bar counting its room) */
-float ui_tabs_pseudo_width(cui_ctx *ui, const char *title) {
-    float w = (float)(int)(cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT, title, -1).width + TAB_CHROME + 0.999f);
-    return (w < KIT_TAB_MIN ? KIT_TAB_MIN : w) + KIT_TAB_GAP;
-}
+float ui_tabs_pseudo_width(cui_ctx *ui, const char *title) { return kit_tab_width(ui, title); }
 
 int ui_tabs_pseudo(cui_ctx *ui, const char *id, const char *title, bool active) {
     tab_paint tp;
@@ -399,11 +378,8 @@ typedef struct { tab_paint tp; cui_rect r; bool nowhere; } lift_paint;
 static void paint_lift(cui_ctx *ui, cui_rect full, void *user) {
     (void)full;
     lift_paint *l = user;
-    const kit_palette *p = kit_pal();
-    cui_draw_shadow(ui, l->r, CUI_CORNERS(KIT_RADIUS_TAB), 12, 0, (cui_vec2){ 0, 3 }, kit_c(p->shadow));
-    cui_draw_rect_border(ui, l->r, CUI_CORNERS(KIT_RADIUS_TAB), kit_c(p->popup_bg), kit_c(p->popup_border), 1);
-    paint_tab(ui, l->r, &l->tp);
-    if (l->nowhere) cui_draw_rect(ui, l->r, CUI_CORNERS(KIT_RADIUS_TAB), kit_c(kit_alpha(p->popup_bg, 0.45f)));
+    kit_tab k = as_kit(&l->tp);
+    kit_tab_lift_paint(ui, l->r, &k, l->nowhere);
 }
 
 /* the dragged tab at the pointer: along its strip it keeps to the strip (and within it); off it, it goes with the
