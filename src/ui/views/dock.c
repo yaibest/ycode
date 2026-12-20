@@ -5,6 +5,7 @@
  * for the person, else as its row in the thread list does; the hover card lists what waits and what failed. Bots'
  * folders are not in it (they are the Bots section's). */
 #include "ui/ui_internal.h"
+#include <ykit/dockbar.h>
 #include <ykit/tilefx.h>
 #include "proto/link.h"
 #include <cui/cui_app.h>
@@ -580,10 +581,10 @@ bool ui_dock_test_card(void) { return R.card_seen; }
 
 #define HANDLE_DWELL 0.12      /* resting on the handle this long opens it (crossing the bar does not) */
 #define HANDLE_FAST 0.6f       /* points a millisecond: faster than this over the handle, crossing it */
-#define HANDLE_DOTS 16         /* a dot a project, in the Dock's order (the Nth dot is the Nth tile); past it "+N" */
+#define HANDLE_DOTS KIT_HANDLE_DOTS   /* a dot a project, in the Dock's order (the Nth dot is the Nth tile); past it "+N" */
 #define HANDLE_DOTS_NARROW 6   /* a status bar narrower than 600 */
-#define HANDLE_DOT_R 3.5f      /* a dot (12-11: 7 across, was 5: hard to see) */
-#define HANDLE_STEP 12.0f      /* from one dot to the next */
+#define HANDLE_DOT_R KIT_HANDLE_DOT_R   /* a dot (12-11: 7 across, was 5: hard to see; ykit/dockbar.h) */
+#define HANDLE_STEP KIT_HANDLE_STEP     /* from one dot to the next */
 #define HANDLE_H 20.0f
 #define DOCK_EDGE 12.0f       /* the Dock kept this far inside the window's sides, centered over the handle */
 #define DOCK_GROW 28.0f       /* room above the Dock for a tile growing (40 x 1.6 = 64, 24 more, and its ring) */
@@ -681,47 +682,19 @@ static kit_color dot_color(const kit_palette *p, int st) {
          : st == TILE_RUNNING ? p->accent : p->text_dim;
 }
 
+/* the handle as YKit's (ykit/dockbar.h): each dot its project's state's color, an idle one dimmer */
 static void paint_handle(cui_ctx *ui, cui_rect window, void *user) {
     (void)window;
     const handle_paint *h = user;
     const kit_palette *p = kit_pal();
-    if (h->notch) {   /* a pill of the message box's own colors, sitting on its top edge */
-        cui_color fill = kit_c(p->group_bg), edge = kit_over(p->group_bg, p->border);
-        fill.a = (uint8_t)(fill.a * h->fade);
-        edge.a = (uint8_t)(edge.a * h->fade);
-        cui_draw_rect_border(ui, h->r, CUI_CORNERS(h->r.h / 2), fill, edge, 1);
+    kit_dock_handle k = { .r = h->r, .n = h->n, .more = h->more, .more_color = dot_color(p, h->more_state), .lit = h->lit, .notch = h->notch,
+                          .fade = h->fade, .ping = h->ping, .breath = h->breath };
+    for (int i = 0; i < h->n && i < KIT_HANDLE_DOTS; i++) {
+        k.dot[i] = dot_color(p, h->state[i]);
+        k.dot_alpha[i] = h->state[i] == TILE_IDLE ? 0.55f : 1;
+        k.run[i] = h->run[i];
     }
-    cui_color bg = kit_c(p->hover);
-    bg.a = (uint8_t)(bg.a * h->fade * (h->lit ? 1 : 0));
-    if (h->lit) cui_draw_rect(ui, h->r, CUI_CORNERS(h->r.h / 2), bg);
-    if (h->ping > 0 && h->ping < 1) {   /* the ring going out, in the warning color */
-        cui_color c = kit_c(p->warning);
-        c.a = (uint8_t)(c.a * 0.7f * (1 - h->ping) * h->fade);
-        float e = 10 * h->ping;
-        cui_draw_rect_border(ui, (cui_rect){ h->r.x - e, h->r.y - e, h->r.w + 2 * e, h->r.h + 2 * e }, CUI_CORNERS(h->r.h / 2 + e), (cui_color){ 0 }, c, 1.5f);
-    }
-    float x = h->r.x + 10, cy = h->r.y + h->r.h / 2;
-    for (int i = 0; i < h->n; i++) {
-        cui_vec2 at = { x + HANDLE_STEP / 2 - 1, cy };
-        cui_color c = kit_c(dot_color(p, h->state[i]));
-        float k = h->run[i] ? 0.35f + 0.65f * h->breath : 1;   /* running: breathing, a little larger as it is brighter */
-        c.a = (uint8_t)(c.a * h->fade * (h->state[i] == TILE_IDLE ? 0.55f : 1) * k);
-        float rr = h->run[i] ? HANDLE_DOT_R * (0.86f + 0.22f * h->breath) : HANDLE_DOT_R;
-        if (h->run[i] && h->breath > 0.5f) {   /* the glow round it at the top of a breath */
-            cui_color g = c;
-            g.a = (uint8_t)(g.a * 0.35f * (h->breath - 0.5f) * 2);
-            cui_draw_circle(ui, at, rr + 2.5f, g);
-        }
-        cui_draw_circle(ui, at, rr, c);
-        x += HANDLE_STEP;
-    }
-    if (h->more) {
-        char n[16];
-        yb_snprintf(n, sizeof n, "+%d", h->more);
-        cui_color c = kit_c(dot_color(p, h->more_state));   /* (colored as the most pressing of the ones it stands for) */
-        c.a = (uint8_t)(c.a * h->fade);
-        cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ x + 2, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT_SMALL, h->r.y, h->r.h) }, c, n, -1);
-    }
+    kit_dock_handle_paint(ui, &k);
 }
 
 static bool in_rect(cui_vec2 m, cui_rect r) { return r.w > 0 && m.x >= r.x && m.x < r.x + r.w && m.y >= r.y && m.y < r.y + r.h; }
@@ -842,25 +815,10 @@ static void paint_notch(cui_ctx *ui, cui_rect r, void *user) {
 
 
 /* the tile slot nearest x (the middles laid out last frame: they do not depend on which project is in which) */
-static int nearest_slot(float x, int n) {
-    int k = n < B.slots ? n : B.slots, best = -1;
-    float bd = 0;
-    for (int i = 0; i < k; i++) {
-        float d = fabsf(x - B.slot_x[i]);
-        if (best < 0 || d < bd) { best = i; bd = d; }
-    }
-    return best;
-}
+static int nearest_slot(float x, int n) { return kit_slot_nearest(B.slot_x, n < B.slots ? n : B.slots, x); }
 
 /* x at a fractional slot (between the middles laid out last frame; past the ends, at the pitch of the nearest two) */
-static float slot_x_at(const float *xs, int k, float at) {
-    if (k <= 0) return 0;
-    if (k == 1) return xs[0];
-    int i = (int)floorf(at);
-    if (i < 0) i = 0;
-    if (i > k - 2) i = k - 2;
-    return xs[i] + (at - (float)i) * (xs[i + 1] - xs[i]);
-}
+static float slot_x_at(const float *xs, int k, float at) { return kit_slot_x_at(xs, k, at); }
 
 /* pressing a tile, dragging it (lifted, following the pointer; the others glide aside as it passes them), letting go:
  * CMD_PROJECT_MOVE (12-14, as the rail's), the tile gliding from the pointer into its slot (12-15). shown: the order to

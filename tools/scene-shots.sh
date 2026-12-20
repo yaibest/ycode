@@ -4,8 +4,9 @@
 #
 #   tools/scene-shots.sh <scenes> <out> <ycode A> <ycode B>
 #
-# <scenes>: one scene a line, "name | VAR=value VAR=value | setup" (setup: a shell line run in the scene's project
-# folder before it starts, may be empty; # comments). Each scene runs from a fresh project and data folder with the mock
+# <scenes>: one scene a line, "name | VAR=value VAR=value | setup | ignore" (setup: a shell line run in the scene's
+# project folder before it starts, may be empty; ignore: "picture:x0,y0,x1,y1 ..." boxes of a picture that change from
+# run to run, a turn's seconds, compared outside them (needs Python's PIL); # comments). Each scene runs from a fresh project and data folder with the mock
 # agent (as tests/run.sh's fresh), once per build, at YCODE_WINDOW (default 1400x900). The pictures go in
 # <out>/A/<scene>/ and <out>/B/<scene>/; the exit status is 0 when every picture of A is in B with the same bytes.
 set -u
@@ -21,7 +22,8 @@ run_scene() {   # run_scene <bin> <shots> <env> <setup>
     (cd "$work/proj" && printf '# demo\n' > README.md && printf 'int main(void) { return 0; }\n' > src/main.c &&
         git init -q && git add . && git -c user.email=t@t -c user.name=t commit -qm init && git config user.email t@t && git config user.name t)
     printf '[{"id":"mock","name":"Mock agent","command":"%s","args":["-I","%s/tests/mock_acp.py"]}]' "$PY" "$ROOT" > "$work/data/agents.json"
-    [ -n "$setup" ] && (cd "$work/proj" && WORK=$work bash -c "$setup")
+    export WORK=$work   # (a scene's variables and setup may name it: YCODE_SELFTEST_DOCK=$WORK/dockdirs)
+    [ -n "$setup" ] && (cd "$work/proj" && bash -c "$setup")
     # shellcheck disable=SC2086
     env YCODE_AGENT=mock YCODE_SELFTEST="$work/proj" YCODE_DATA_DIR="$work/data" YCODE_SHOT_DIR="$shots" YCODE_TRASH_DIR="$work/trash" \
         YCODE_WORKTREES_DIR="$work/worktrees" YCODE_NO_TRAY=1 YCODE_SELFTEST_TIMEOUT=180 YCODE_WINDOW="${YCODE_WINDOW:-1400x900}" \
@@ -30,9 +32,22 @@ run_scene() {   # run_scene <bin> <shots> <env> <setup>
     rm -rf "$work"
 }
 status=0
-while IFS='|' read -r name envs setup; do
+same_outside() {   # same_outside <a.png> <b.png> <boxes>: the pixels outside the boxes the same
+    "$PY" -I - "$1" "$2" "$3" <<'PYEOF'
+import sys
+from PIL import Image, ImageChops, ImageDraw
+a, b = Image.open(sys.argv[1]).convert('RGB'), Image.open(sys.argv[2]).convert('RGB')
+if a.size != b.size: sys.exit(1)
+d = ImageChops.difference(a, b)
+draw = ImageDraw.Draw(d)
+for box in sys.argv[3].split():
+    draw.rectangle([int(v) for v in box.split(',')], fill=(0, 0, 0))
+sys.exit(1 if d.getbbox() else 0)
+PYEOF
+}
+while IFS='|' read -r name envs setup ignore; do
     name=$(echo "$name" | xargs); [ -z "$name" ] || [[ "$name" == \#* ]] && continue
-    envs=$(echo "$envs" | xargs); setup=$(echo "$setup" | sed 's/^ *//')
+    envs=$(echo "$envs" | xargs); setup=$(echo "$setup" | sed 's/^ *//'); ignore=$(echo "${ignore:-}" | xargs)
     run_scene "$A" "$OUT/A/$name" "$envs" "$setup"
     run_scene "$B" "$OUT/B/$name" "$envs" "$setup"
     n=0; bad=0
@@ -40,7 +55,12 @@ while IFS='|' read -r name envs setup; do
         [ -e "$f" ] || continue
         n=$((n + 1)); g="$OUT/B/$name/$(basename "$f")"
         if [ ! -e "$g" ]; then echo "MISSING $name/$(basename "$f")"; bad=1
-        elif ! cmp -s "$f" "$g"; then echo "DIFFERS $name/$(basename "$f")"; bad=1; fi
+        elif ! cmp -s "$f" "$g"; then
+            pic=$(basename "$f" .png) boxes=""
+            for i in $ignore; do [ "${i%%:*}" = "$pic" ] && boxes="$boxes ${i#*:}"; done
+            if [ -n "$boxes" ] && same_outside "$f" "$g" "$boxes"; then echo "same    $name/$pic outside$boxes"
+            else echo "DIFFERS $name/$(basename "$f")"; bad=1; fi
+        fi
     done
     [ "$bad" = 0 ] && echo "same    $name ($n pictures)" || status=1
 done < "$SCENES"

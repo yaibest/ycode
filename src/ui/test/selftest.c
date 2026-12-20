@@ -11759,7 +11759,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
              * No thread page in them (its turn's seconds change from run to run). The tree: folders open, git's
              * letters and dots, links (a folder's, a file's, a broken one), what git ignores, a row selected. The tabs:
              * files, two of one name, a preview, the changes, a conversation */
-            static const char *names[] = { "kit-tree", "kit-tree-selected", "kit-tabs" };
+            static const char *names[] = { "kit-tree", "kit-tree-selected", "kit-tabs", "kit-dock" };
             enum { NSHOTS = (int)(sizeof names / sizeof names[0]) };
             static int phase, shots;
             if (!t) break;
@@ -11784,7 +11784,19 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 ui_tab_open_file(t->root, "new.txt", true);
                 ui_tab_open_file(t->root, "README.md", false);
                 break;
-            default: ui_pref_set(PREF_ANIMATIONS, 1); break;
+            case 3: {   /* the bottom Dock's handle: four more projects (at rest), the workbench with the Dock at the bottom */
+                const char *dir = getenv("YCODE_SELFTEST_KITSHOTS");
+                for (int i = 0; dir && strcmp(dir, "1") && i < 4; i++) {
+                    char d[1100];
+                    yb_snprintf(d, sizeof d, "%s/kit-%d", dir, i);
+                    yb_fs_mkdirs(d, YB_FS_SHARED, NULL);
+                    ui_cmd(CMD_ADD_PROJECT, 0, 0, d, NULL, 0, 0);   /* trusted by the test: no dialog */
+                }
+                ui_pref_set(PREF_LAYOUT, LAYOUT_BENCH);
+                ui_pref_set(PREF_DOCK_BENCH, 1);
+                break;
+            }
+            default: ui_pref_set(PREF_LAYOUT, LAYOUT_IDE); ui_pref_set(PREF_DOCK_BENCH, 2); ui_pref_set(PREF_ANIMATIONS, 1); break;
             }
             if (phase / 2 < NSHOTS) { phase++; S.step_t = yb_now(); break; }
             fprintf(stderr, "selftest: kitshots shots=%d\n", shots);
