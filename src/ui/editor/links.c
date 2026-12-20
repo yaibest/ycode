@@ -178,7 +178,7 @@ int ui_link_line_anchor(const char *anchor) {
 
 /* ---- in the editor ---- */
 /* the link at the text's byte at (its line read whole, up to the suggest limit); false none */
-bool ed_link_at(size_t at, yb_link *out, size_t *line_start) {
+bool yc_ed_link_at(size_t at, yb_link *out, size_t *line_start) {
     if (!D.text) return false;
     size_t line = yb_text_line_of(D.text, at), ls = yb_text_line_start(D.text, line), le = yb_text_line_end(D.text, line);
     if (le - ls > 4096) return false;
@@ -190,7 +190,7 @@ bool ed_link_at(size_t at, yb_link *out, size_t *line_start) {
     return true;
 }
 
-bool ed_follow_link(cui_ctx *ui, size_t at) {   /* Cmd+click, F12: true when there was a link to follow */
+bool yc_ed_follow_link(cui_ctx *ui, size_t at) {   /* Cmd+click, F12: true when there was a link to follow */
     yb_link k;
     if (!ed_link_at(at, &k, NULL)) return false;
     ui_open_link(ui, D.root, D.path, k.style, k.bare, k.target);
@@ -198,13 +198,13 @@ bool ed_follow_link(cui_ctx *ui, size_t at) {   /* Cmd+click, F12: true when the
 }
 
 /* each frame of an editor: an anchor waiting for its file, the caret to its heading or line (a third down the view) */
-void ed_links_frame(void) {
+void yc_ed_links_frame(void) {
     char anchor[256];
     if (!D.text || !D.path || !ui_link_anchor(D.root, D.path, false, anchor, sizeof anchor)) return;
     int line = ui_link_line_anchor(anchor);
     if (line < 0) {
         size_t n = 0;
-        char *text = ui_editor_text(&n);
+        char *text = kit_editor_text(&n);
         line = text ? yb_md_anchor_line(text, n, anchor) : -1;
         free(text);
     }
@@ -218,7 +218,7 @@ void ed_links_frame(void) {
 }
 
 void ui_links_test_counts(int *f, int *m) { *f = followed; *m = missed; }
-bool ui_editor_test_follow(cui_ctx *ui, int line, int col) {   /* self test: Cmd+click at that line and byte */
+bool kit_editor_test_follow(cui_ctx *ui, int line, int col) {   /* self test: Cmd+click at that line and byte */
     if (!D.text) return false;
     size_t at = yb_text_line_start(D.text, (size_t)line) + (size_t)col;
     return ed_follow_link(ui, at);

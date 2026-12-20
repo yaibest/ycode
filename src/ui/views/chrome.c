@@ -861,7 +861,7 @@ static void status_bar(cui_ctx *ui) {
     }
     s.env_open = cui_popover_is_open(ui, "env-menu");
     if (pr) yb_snprintf(s.crumbs[s.ncrumbs++], sizeof s.crumbs[0], "%s", pr->name);
-    ui_doc_status d;
+    kit_doc_status d;
     int busy = 0;   /* the design's first item on the right, whatever the tab: the agents running anywhere */
     for (int i = 0; i < M.nthreads; i++) {
         busy += ui_thread_busy(M.threads[i]);
@@ -880,7 +880,7 @@ static void status_bar(cui_ctx *ui) {
         yb_snprintf(path, sizeof path, "%s", tab->path);
         for (char *part = strtok(path, "/"); part && s.ncrumbs < STATUS_CRUMBS; part = strtok(NULL, "/"))
             yb_snprintf(s.crumbs[s.ncrumbs++], sizeof s.crumbs[0], "%s", part);
-        if (ui_editor_status(&d)) {
+        if (kit_editor_status(&d)) {
             status_file = true;
             if (d.selected) TRF(s.items[s.nitems++], sizeof s.items[0], status_position_selected, TN("line", d.line), TN("col", d.col), TN("n", d.selected));
             else yb_snprintf(s.items[s.nitems++], sizeof s.items[0], "%d:%d", d.line, d.col);
@@ -949,7 +949,7 @@ static void status_bar(cui_ctx *ui) {
     if (s.hover == SB_LOCK) kit_tooltip_rect(ui, s.generated ? TR(editor_bot_generated) : s.locked ? TR(status_read_only) : TR(status_make_read_only), UI_K_NONE, sb_hits[SB_LOCK]);
     if (s.hover == SB_GEAR) kit_tooltip_rect(ui, TR(settings_title), UI_K_SETTINGS, sb_hits[SB_GEAR]);
     if (r.clicked && s.hover == SB_GEAR) ui_settings_open(-1);
-    if (r.clicked && s.hover == SB_LOCK) ui_editor_toggle_lock();
+    if (r.clicked && s.hover == SB_LOCK) kit_editor_toggle_lock();
     if (s.hover == SB_TERMINAL) kit_tooltip_rect(ui, TR(cmd_terminal), UI_K_TERMINAL, sb_hits[SB_TERMINAL]);
     if (r.clicked && s.hover == SB_TERMINAL) ui_toggle_terminal(ui_term_root());
     if (r.clicked && s.hover == SB_RUNNING) cui_popover_toggle(ui, "running");

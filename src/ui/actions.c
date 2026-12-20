@@ -849,8 +849,8 @@ static void review_problem_lines(const char *list, yb_buf *b, bool code) {
             pr.rule = (uint8_t)atoi(f[2]);
             pr.level = (uint8_t)atoi(f[3]);
             yb_snprintf(pr.arg, sizeof pr.arg, "%s", f[4]);
-            char *line = code && f[5][0] ? yb_printf("- %s:%u: %s  `%s`\n", f[0], pr.line + 1, ui_editor_problem_text(&pr), f[5])
-                                         : yb_printf("%s:%u: %s\n", f[0], pr.line + 1, ui_editor_problem_text(&pr));
+            char *line = code && f[5][0] ? yb_printf("- %s:%u: %s  `%s`\n", f[0], pr.line + 1, kit_editor_problem_text(&pr), f[5])
+                                         : yb_printf("%s:%u: %s\n", f[0], pr.line + 1, kit_editor_problem_text(&pr));
             yb_buf_puts(b, line);
             free(line);
         }

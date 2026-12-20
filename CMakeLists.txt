@@ -38,6 +38,7 @@ endif()
 if(NOT YCODE_CLIENT_ONLY)
     add_subdirectory(third_party/cui EXCLUDE_FROM_ALL)
     # ykit (yaibest/ykit): the components, looks and layout parts over CUI that ycode and YRemote share
+    set(YKIT_EDITOR ON)            # (ykit_editor: ybase is added below)
     set(YKIT_GHOSTTY ghostty_vt)   # (ykit_term: the terminal; ghostty_vt is defined below, an IMPORTED GLOBAL target)
     add_subdirectory(third_party/ykit EXCLUDE_FROM_ALL)
 endif()
@@ -237,7 +238,7 @@ set(YC_UI
     src/ui/views/chrome.c src/ui/views/dock.c src/ui/views/sidebar.c src/ui/views/threadlist.c src/ui/views/bots.c src/ui/views/botmemory.c src/ui/views/botchannels.c src/ui/views/botpage.c src/ui/views/history.c src/ui/views/storageview.c src/ui/views/usageview.c src/ui/views/roles.c src/ui/views/skillsview.c src/ui/views/mcpview.c src/ui/look/userthemes.c src/ui/look/usersyntax.c src/ui/views/threadpage.c src/ui/layout/presets.c src/ui/layout/tree.c src/ui/views/tabs.c src/ui/views/panes.c src/ui/views/chat.c src/ui/views/translate.c src/ui/views/seltr.c src/ui/views/update.c src/ui/views/whatsnew.c ${CMAKE_CURRENT_BINARY_DIR}/whatsnew_data.c src/ui/views/msgcard.c src/ui/views/msgcard_data.c
     src/ui/views/codeblock.c src/ui/views/toolview.c src/ui/views/question.c src/ui/views/composer.c src/ui/views/files.c src/ui/views/gitview.c src/ui/views/annotate.c src/ui/views/importview.c src/ui/views/envview.c src/ui/views/filepick.c src/ui/views/remoteview.c src/ui/views/platfield.c
     src/ui/views/branches.c src/ui/views/searchview.c src/ui/views/picker.c src/ui/views/settingsview.c src/ui/views/providerview.c src/ui/views/permsview.c src/ui/views/diagram.c
-    src/ui/editor/editor.c src/ui/editor/find.c src/ui/editor/fold.c src/ui/editor/park.c src/ui/editor/edmenu.c src/ui/editor/analysis.c src/ui/editor/complete.c src/ui/editor/suggest.c src/ui/editor/links.c src/ui/editor/typing.c src/ui/editor/blame.c src/ui/editor/nav.c src/ui/editor/mdpreview.c
+    src/ui/editor/edhost.c src/ui/editor/park.c src/ui/editor/edmenu.c src/ui/editor/links.c src/ui/editor/blame.c src/ui/editor/nav.c src/ui/editor/mdpreview.c
     src/ui/term/term.c src/ui/term/termpanel.c
     src/ui/tray/tray.c ${CMAKE_BINARY_DIR}/tray_template.c ${CMAKE_BINARY_DIR}/tray_color.c   # the resident process's tray (`ycode --core`)
     src/ui/test/selftest.c src/ui/test/bench.c src/ui/test/record.c src/ui/test/scenes.c)
@@ -287,7 +288,7 @@ endif()
 set_target_properties(ycode PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON)
 target_include_directories(ycode PRIVATE src)
 target_compile_definitions(ycode PRIVATE YCODE_VERSION_TEXT="${YCODE_VERSION_FULL}" YCODE_COMMIT_TEXT="${YCODE_COMMIT}")
-target_link_libraries(ycode PRIVATE ykit_term ykit cui::cui ${YC_YBASE_UI} ${YC_YBASE_CORE} uv_a yyjson ycode_sqlite ycode_zstd ycode_xz ycode_monocypher ycode_qrcodegen ghostty_vt)
+target_link_libraries(ycode PRIVATE ykit_editor ykit_term ykit cui::cui ${YC_YBASE_UI} ${YC_YBASE_CORE} uv_a yyjson ycode_sqlite ycode_zstd ycode_xz ycode_monocypher ycode_qrcodegen ghostty_vt)
 if(YCODE_NPF)   # batch 9 step 2: the remote host's helper (core/remote/host.c) and the client's link (client/link_npf.c)
     target_sources(ycode PRIVATE src/core/remote/host.c src/core/remote/hostprobe.c src/client/link_npf.c)
     target_link_libraries(ycode PRIVATE npf_common)

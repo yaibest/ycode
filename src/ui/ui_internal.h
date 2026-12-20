@@ -77,21 +77,15 @@
  *     skillsview.c  the settings' Skills page: every skill on disk, who sees it, a link or not (RK_SKILLS)
  *     storageview.c the settings' Storage page: the worktrees ycode made, their size, kept, deleted, restored
  *     usageview.c the settings' Usage page: the statistics (RK_USAGE: figures, bars, calendar, ranking) and each agent's usage limits
- *   editor/       the editor
- *     editor.c    text, caret, selection, undo, saving, the frame (S1: split, editor_internal.h shares the document type)
- *     find.c      the find bar and its matches, replace
- *     fold.c      the file's blocks, folds and their motion, rows
+ *   editor/       the editor: YKit's (third_party/ykit, ykit/editor.h: the text, caret, selection, undo, find, folds,
+ *                 typing, completion, the analysis thread) with ycode's pieces of it, given in kit_editor_host
+ *     edhost.c    what ycode gives YKit's editor (words, keys, settings, the core's data, the pieces below); the panes' views
  *     park.c      documents opened (a large one on a thread of its own), parked, closed, backed up; disk changes
- *     edmenu.c    the context menu's actions
- *     complete.c  word completion (Tab), F2 rename in the block (lint step 5)
- *     suggest.c   the completion list under the caret: names, keywords, words, paths, anchors (Ctrl+Space)
+ *     edmenu.c    the context menu's actions that are ycode's: format (the core), the selection or its problems to the agent
  *     links.c     following a link or a path: Cmd+click, F12, the Markdown preview's links
- *     typing.c    typing: bracket and quote pairs, Return's indent and continued comments and lists, Tab, block comments
  *     blame.c     the caret line's blame (git.inlineBlame): who changed it last, its card
- *     docsync.c   a file changing on disk: one undoable step, merged with unsaved edits
  *     nav.c       go to definition, find usages
  *     mdpreview.c the Markdown preview: the text 880 at most, centered; its outline (dashes, a list on hover, pinned)
- *     analysis.c  the editor's own thread: a large document's blocks, symbols and find matches from a snapshot (no CUI)
  *   term/         terminals
  *     term.c      the terminal emulators (libghostty-vt), drawn cell by cell; Kitty images' PNG by media/image.c
  *     termpanel.c the terminal panel across the window: a root's terminals (shared by its threads), a tab each, maximize, hide
@@ -115,6 +109,7 @@
 #include <ykit/theme.h>
 #include <ykit/look.h>
 #include <ykit/kit.h>
+#include <ykit/editor.h>
 #include "ui/lang/tr.h"
 #include "ui/settings.h"
 #include "ui/layout/layout.h"
@@ -175,7 +170,6 @@ void ui_syntaxes_frame(void);                    /* each frame: RK_SYNTAXES buil
 int ui_syntax_files(const struct yb_syn_file_result **out);   /* the current set's files and what became of each */
 int ui_syntax_more(void);                        /* files left out past YB_SYN_FILES */
 long ui_syntax_swaps(void);                      /* sets swapped in (self test) */
-void ui_editor_syntax_changed(void);             /* park.c: the documents' languages found again in the new set */
 void ui_nav_syntax_changed(void);                /* nav.c: the same for the definitions card's */
 
 /* ---- a document and its file changing on disk (docsync.c) ---- */
@@ -471,7 +465,7 @@ size_t ui_project_pictures_bytes(int *count);   /* their textures' pixels, how m
 void ui_pictures_frame(void);                 /* each frame, before the views */
 size_t ui_pictures_bytes(int *count);         /* self test: the textures' pixels held, and how many */
 
-/* text: len bytes (no NUL needed), valid this frame; key: its version (the editor's ui_editor_live_text,
+/* text: len bytes (no NUL needed), valid this frame; key: its version (the editor's kit_editor_live_text,
  * or the file's copy), 0 when none is known (it is hashed then) */
 /* follow: scrolled with the pane's editor (split view); root and path: the file's, its pictures' folder */
 void ui_markdown_preview(cui_ctx *ui, const char *text, size_t len, uint64_t key, bool follow, int64_t root, const char *path);
@@ -482,7 +476,6 @@ void ui_links_frame(cui_ctx *ui);
 bool ui_link_anchor(int64_t root, const char *path, bool preview, char *anchor, size_t cap);   /* one waiting for this file */
 int ui_link_line_anchor(const char *anchor);   /* "L12": 11; -1 not one */
 void ui_links_test_counts(int *followed, int *missed);
-bool ui_editor_test_follow(cui_ctx *ui, int line, int col);   /* Cmd+click there: a link followed */
 void ui_markdown_test_link(const char *href);                 /* the preview's next frame as if this link was clicked */
 int ui_markdown_test_flashed(void);                           /* the section scrolled to and flashing, -1 none */
 int ui_markdown_test_pictures(void);   /* self test: pictures held as textures */
@@ -619,66 +612,9 @@ bool ui_files_test_row_point(const char *path, float *x, float *y);   /* self te
 void ui_files_test_scroll(cui_ctx *ui, float y);              /* the file shown: its folders opened, scrolled to */   /* opens a folder of the tree (self test) */
 void ui_files_open(int64_t root, const char *path); /* reads the file into the preview */
 void ui_file_view(cui_ctx *ui);                   /* the previewed file, filling its tab */
-void ui_editor_view(cui_ctx *ui, int64_t root);   /* the previewed text in the editor (editor.c) */
-bool ui_editor_shows(void);
-int ui_editor_lines(void);
-void ui_editor_first_line(char *out, size_t cap);
-bool ui_editor_input(cui_ctx *ui, const cui_input_event *e);   /* keys and text while the editor has the keyboard */
-void ui_editor_saved(int64_t root, const char *path, bool ok);   /* EV_FILE_SAVED */
-bool ui_editor_dirty(int64_t root, const char *path);          /* the open file has unsaved edits */
-void ui_editor_test_edit(int line, const char *text);
-void ui_editor_test_insert(int line, const char *text);   /* self test: typed, not saved */
-int ui_editor_test_park_max(int n);   /* self test: the park area this small (A3); returns how many were pushed out since the last call */
-void ui_editor_test_find(const char *q, const char *repl, int *found, int *left);   /* self test */
-void ui_editor_test_find_open(const char *q);   /* bench: the find bar open on q */
-void ui_editor_test_find_frame(const char *q);   /* self test: the bar open on q, searched the frame's way */
-int ui_editor_test_find_count(bool *out);        /* self test: its matches (-1: not for this query), *out a search out */
-void ui_editor_test_undo(void);
-const char *ui_editor_test_lang(const char *name, const char *word, bool *keyword);   /* Y5: its language's id; word a keyword of it */
-bool ui_editor_contains(const char *s);
-bool ui_editor_focused(void);
-void ui_editor_focus_next(void);
+void ui_editor_host_install(void);   /* editor/edhost.c: what ycode gives YKit's editor (main.c, at start) */
+void ui_editor_view(cui_ctx *ui, int64_t root);   /* the previewed text in the editor (edhost.c, over kit_editor_view) */
 /* the status bar's document items; false when no text is shown */
-typedef struct { int line, col; size_t selected; bool crlf, tabs, read_only, can_lock, generated; int indent; const char *language; int errors, warnings; } ui_doc_status;   /* errors, warnings: lint's */
-bool ui_editor_status(ui_doc_status *s);
-void ui_editor_toggle_lock(void);
-const yb_symbol *ui_editor_symbols(int *n);      /* the open document's symbols (syntax/symbols.c), cached */
-int ui_editor_caret_line(void);
-bool ui_editor_name_at_caret(char *out, size_t cap, const yb_language **lang, const char **path);
-char *ui_editor_text(size_t *n);
-void ui_editor_test_caret(int line, int col);
-int ui_editor_caret_paints(void);
-void ui_editor_test_select(int l0, int c0, int l1, int c1);   /* self test */
-bool ui_editor_test_fold_point(int line, float *x, float *y);   /* self test: where a line's fold arrow is */   /* self test: frames that painted the caret */
-void ui_editor_test_comment(void);
-void ui_editor_test_scroll(int line);
-void ui_editor_test_reveal(void);          /* self test: the caret brought into view next frame */
-bool ui_editor_test_view(double *sy, double *sx, float *text_w, float *view_h, float *caret_x);   /* self test: the scroll both ways */
-double ui_editor_top_line(void);           /* this pane's editor: the line at the top of its view (fraction scrolled past), -1 none */
-void ui_editor_scroll_line(double line);   /* and the view moved to show that line at the top */
-void ui_editor_test_fold(bool fold);
-void ui_editor_test_fold_moving(bool fold);
-bool ui_editor_test_fold_motion(void);
-int ui_editor_rows(void);
-bool ui_editor_opening(void);
-enum { ED_SAVE, ED_FIND, ED_REPLACE, ED_COMMENT, ED_FOLD, ED_UNFOLD, ED_DEFINITION, ED_USAGES, ED_SELECT_NEXT, ED_BOOKMARK, ED_FORMAT, ED_COPY_REFERENCE };
-bool ui_editor_run(int what);
-void ui_editor_formatted(int64_t root, int seq, const char *path, const char *text, const char *err);   /* EV_FORMATTED */
-int ui_editor_bookmarks(const size_t **lines);           /* the open document's bookmarked lines, from 0, in order */
-void ui_editor_line_text(size_t line, char *out, size_t cap);   /* a line's text without its indent */
-bool ui_editor_test_bookmark(size_t line);               /* self test: toggle one; whether the line has one now */
-void ui_editor_test_format(void);
-bool ui_editor_test_drew(cui_ctx *ui, const char *path, char *first, size_t cap);   /* self test: that file drawn this frame or the last, its first line then */
-#define YC_EDITOR_SLOTS 4   /* the editor's panes (editor_internal.h YC_EDITORS) */
-long ui_editor_find_runs(void);
-int ui_editor_problems(const yb_problem **out);   /* the open file's problems as shown (lint), by line */
-const char *ui_editor_problem_text(const yb_problem *pr);
-void ui_editor_test_next_problem(void);   /* self test: F8 (lint) */
-bool ui_editor_test_problem_point(cui_ctx *ui, float *x, float *y);   /* self test: the middle of the first problem's span on screen */
-bool ui_editor_test_card_open(cui_ctx *ui);                           /* self test: the problem's hover card is open */
-bool ui_editor_test_fix(void);            /* self test: "Fix the problems" */   /* self test: the find bar's searches run so far (U12) */
-void ui_editor_test_filter(const char *q, bool only);
-bool ui_editor_test_menu_open(cui_ctx *ui);
 
 /* the shortcut table (keys.c): what menus, the command palette and tooltips show */
 enum { UI_K_NONE = 0, UI_K_NEW_THREAD, UI_K_GO_TO_FILE, UI_K_COMMANDS, UI_K_FIND_IN_FILES, UI_K_TERMINAL, UI_K_SPLIT, UI_K_CLOSE_TAB,
@@ -718,25 +654,11 @@ int ui_chat_test_find_hits(int *cur);
 void ui_chat_test_find_next(void);
 int ui_thread_list_test_content(void);    /* self test (F3): the search's rows found in conversations */
 void ui_thread_list_test_open_hit(void);   /* the first opened as if clicked */
-void ui_editor_test_ask(void);   /* self test: Ask the agent about the selection */   /* a command palette entry on the focused document */
 void ui_sidebar_test_project_menu(void);   /* self test */
 void ui_set_theme_mode(cui_ctx *ui, int mode);   /* sidebar.c: 0 light, 1 dark, 2 the system's */
 extern int ui_theme_mode;
-bool ui_editor_has(int64_t root, const char *path);
-const char *ui_editor_base(int64_t root, const char *path);   /* its text as on disk, while a document has it */
 /* the document's text as it is now (unsaved edits too), open in a pane or parked: flattened once per
  * change and kept; key changes with it. NULL: no document for the file (or one too large, mapped) */
-const char *ui_editor_live_text(int64_t root, const char *path, size_t *len, uint64_t *key);
-void ui_editor_follow_disk(int64_t root, const char *path);   /* a preview only: the editor's document of it takes in a new version on disk */
-void ui_editor_disk_bar(cui_ctx *ui, int64_t root, const char *path);   /* a preview only: its document's conflict with the disk, if any */
-void ui_editor_use(int slot);
-void ui_editor_frame_begin(void);
-void ui_editor_forget_all(void);       /* batch 9: another environment current: every document closed (edits to backups) */
-void ui_editor_flush_backups(void);   /* main.c, on quit */   /* main.c, each frame: the keyboard only for editors drawn again */       /* the editor the calls below are for: each pane that shows a file has one */
-int ui_editor_slot(void);
-void ui_editor_release(int slot);   /* its pane closed */
-void ui_editor_move(int from, int to, int64_t root, const char *path);   /* a file's tab moved to another pane: its edits go along */
-bool ui_editor_view_held(cui_ctx *ui);     /* the pane's document as it was, no input: false none */
 void ui_editor_view_idle(cui_ctx *ui, const ui_tab *tab);   /* a pane without the focus: the file it last showed, as it was */
 
 /* panes.c: the main card's split tree; one editor slot per leaf */
@@ -1052,18 +974,6 @@ void ui_quota_window_name(const char *name, char *out, size_t cap);   /* "5h" â†
 const char *ui_quota_summary(const char *agent);
 void ui_quota_summary_of(const char *json, size_t n, char *out, size_t cap);   /* the same from a quota JSON (the dialog's test) */   /* a profile's quota in a few words (RK_QUOTA), "" none: the provider cards */
 int ui_storage_test(int *loose);
-int ui_editor_test_rename(void);                         /* editor/complete.c: F2, the uses selected */
-void ui_editor_test_one_caret(void);
-bool ui_editor_test_editable(void);                      /* the front editor is src/ren.py's, with its history */
-const char *ui_editor_test_ghost(void);                  /* word completion's ghost this frame */
-bool ui_editor_test_tab(cui_ctx *ui);                    /* Tab taking it */
-int ui_editor_test_suggest(char *first, size_t cap);     /* editor/suggest.c: the completion list's rows shown (0 none), its first */
-bool ui_editor_test_suggest_has(const char *label, const char *insert);   /* a row with that label (and insertion, NULL any) */
-bool ui_editor_test_suggest_picked(char *label, size_t cap);   /* the row the arrows are on */
-bool ui_editor_test_suggest_key(cui_ctx *ui, int key);   /* a key to it (up, down, Tab, Return, Esc): used */
-bool ui_editor_test_key(cui_ctx *ui, int key, int mods);   /* editor.c: a key through the editor's handling */
-bool ui_editor_test_char(cui_ctx *ui, const char *s);       /* typed text, a character at a time (pairs, as a person types) */
-bool ui_editor_test_use(const char *name);               /* the editor whose path ends with name made the current one */
 int64_t ui_storage_test_id(const char *path);
 int64_t ui_storage_test_id_state(const char *path, int *state);                         /* self test: the worktree rows built, the loose folders listed */
 void ui_files_test_csv(int *rows, int *cols);           /* files.c (F14), self test: the table's rows and columns as last built */
@@ -1147,7 +1057,6 @@ void ui_conflicts_open(int64_t root, const char *path);   /* history.c (F7): a f
 void ui_conflicts_dialog(cui_ctx *ui);
 int ui_conflicts_test_built(void);
 void ui_history_open(int64_t root);                     /* the recent commits, one's patch */
-const char *ui_editor_test_blame(void);                 /* editor/blame.c: the caret line's blame summary last frame, "" none */
 void ui_history_dialog(cui_ctx *ui);
 int ui_history_test(int *patch_lines);
 void ui_history_test_show(int i);
@@ -1161,18 +1070,6 @@ void ui_thread_list_test_answer(int64_t thread);        /* self test: the thread
 void ui_thread_list_test_hover(int64_t thread);         /* self test: the thread's row drawn hovered (0 none) */
 int ui_thread_list_test_answered(void);
 float ui_sidebar_test_threads_height(void);             /* the threads panel's list height last frame, 0 closed */   /* view.c: âŒ˜\\ */
-void ui_editor_caret_drawn(float *drawn, float *target);
-extern int ui_smooth_caret;   /* the caret slides when it moves: 0 off, 1 snappy, 2 gliding (Winc's smooth caret) */   /* a large file is being read */
-void ui_editor_test_down(cui_ctx *ui);
-const char *ui_editor_sticky(void);
-void ui_editor_test_carets_below(cui_ctx *ui, int n);
-void ui_editor_test_select_next(int times);
-void ui_editor_test_type(cui_ctx *ui, const char *s);
-void ui_editor_test_undo_one(void);
-bool ui_editor_test_disk_bar(void);   /* the pane's document offers the disk's version (a conflict) */
-void ui_editor_test_use_disk(void);   /* as the bar's "use the disk version" */
-int ui_editor_carets(void);
-bool ui_editor_test_bracket(long *a, long *b);
 /* ---- go to definition, usages (nav.c), shown in the quick open card ---- */
 void ui_nav_find(cui_ctx *ui, bool usages);      /* F12, shift F12: the name under the caret */
 bool ui_nav_shown(void);
@@ -1186,8 +1083,6 @@ bool ui_nav_running(void);                /* the project's hits may still come (
 void ui_nav_frame(void);                  /* the caret's line, -1 no document */
 void ui_icon_symbol(cui_ctx *ui, float x, float y, int kind, cui_color c);   /* fileicons.c: the outline's marks */   /* the editor takes the keyboard when it next draws */
 float ui_line_top(cui_ctx *ui, cui_font font, float size, float y, float lh);   /* fonts.c: Winc's code line placement */
-bool ui_editor_selection_is(const char *s);
-bool ui_editor_has_text(const char *s);                          /* self test: a disk change came in as one undoable step */            /* self test: type at a line's end, then save */
 void ui_show_files(int64_t root);                 /* opens the panel on the files tab */
 
 const char *ui_lang_for(const char *path);       /* code highlighting by file extension */

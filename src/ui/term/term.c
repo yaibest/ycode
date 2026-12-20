@@ -300,7 +300,7 @@ unsigned long term_test_wheel_sent(int64_t root, int slot) {
     return x ? kit_term_wheel_sent(x->k) : 0;
 }
 
-void term_install(cui_ctx *ui) { kit_term_install(ui, ui_editor_input); }   /* the editor first, when it has the keyboard */
+void term_install(cui_ctx *ui) { kit_term_install(ui, kit_editor_input); }   /* the editor first, when it has the keyboard */
 
 /* once its program ended: what it said (the core's reason, or its status) and a button to start it again */
 static void ended_row(cui_ctx *ui, void *u) {

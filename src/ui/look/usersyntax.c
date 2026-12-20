@@ -97,7 +97,7 @@ static bool swap_in(yb_syn_set *s) {
     yb_syn_set *old;
     if (!ui_syn_put(s, &old)) { B.waited++; return false; }
     /* everything that keeps a language finds it again in the new set, while the old one is still there (held) */
-    ui_editor_syntax_changed();
+    kit_editor_syntax_changed();
     ui_nav_syntax_changed();
     ui_syn_drop(old);
     B.swaps++;

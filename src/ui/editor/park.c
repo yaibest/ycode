@@ -69,23 +69,6 @@ static const char *root_dir(int64_t root) { return model_root_path(root); }
 /* Unsaved edits: the history moved on since the save, and the text is not what was loaded or saved
  * (undoing back to it, or typing it back, is clean again). The comparison runs once a version, and
  * only when the lengths match. */
-bool dirty(void) {
-    if (!D.hist) return false;
-    unsigned long v = yb_history_version(D.hist);
-    if (v == D.saved) return false;
-    if (v != D.same_for) {
-        D.same_for = v;
-        D.same = false;
-        size_t n = yb_text_len(D.text);
-        if (D.base && n == strlen(D.base)) {
-            char *now = yb_text_dup(D.text, 0, n);
-            D.same = now && !memcmp(now, D.base, n);
-            free(now);
-        }
-    }
-    return !D.same;
-}
-
 /* ---- documents put away, parked ----
  * A pane that shows another file, or closes, does not drop its document: it waits here, whole
  * (text, undo, caret, scroll), and comes back at once when its file is opened again, so switching
@@ -95,9 +78,7 @@ bool dirty(void) {
  * than PARK_BYTES_MAX, the oldest clean one goes; when all have unsaved edits, the oldest of those goes
  * with its edits written to its backup first (A3), so opening the file again brings them back
  * (backup_check). In the order they were put away. */
-ed_doc parked[MAX_PARKED];
-int nparked;
-int park_max = MAX_PARKED;   /* self test: fewer (ui_editor_test_park_max), to fill it with a few files */
+/* (the list: ykit/editor_internal.h's parked, nparked, park_max) */
 static size_t park_bytes_max = PARK_BYTES_MAX;
 
 
@@ -113,7 +94,6 @@ static void evict_doc(void) {
     close_doc();
 }
 
-int parked_dropped;   /* self test: how many went (ui_editor_test_park_max) */
 
 static void drop_parked(int i) {   /* a parked document, closed (its edits to its backup) */
     parked_dropped++;
@@ -127,7 +107,7 @@ static void drop_parked(int i) {   /* a parked document, closed (its edits to it
 
 /* batch 9: another environment current: every document closed, unsaved edits to its backup on the old one's core (the
  * link is still the old one's when this runs: ui/env.c) -- a root's id on another core is another folder */
-void ui_editor_forget_all(void) {
+void kit_editor_forget_all(void) {
     ed_doc *was = ed;
     for (int i = 0; i < YC_EDITORS; i++) { ed = &eds[i]; if (D.text) evict_doc(); }
     ed = was;
@@ -153,7 +133,7 @@ static size_t parked_bytes(void) {
 }
 
 /* D goes: parked (unsaved edits always; a clean one when small enough), else closed */
-void put_away(void) {
+void yc_ed_put_away(void) {
     if (!D.text) return;
     fold_motion_end();
     bool keep = dirty() || (!D.map && yb_text_len(D.text) <= PARK_CLEAN_MAX);
@@ -338,7 +318,7 @@ static int load_large(int64_t root, const char *rel) {
     return 0;
 }
 
-bool ui_editor_opening(void) { return LD.running; }
+bool kit_editor_opening(void) { return LD.running; }
 
 static void doc_opened(int64_t root, const char *path);
 
@@ -435,7 +415,7 @@ static void doc_opened(int64_t root, const char *path) {
 
 /* Y5: a new language set: each document's language found again in it (by its name and first line) and colored again,
  * its blocks and outline worked out again; the old set is still there while this runs */
-void ui_editor_syntax_changed(void) {
+void kit_editor_syntax_changed(void) {
     ed_doc *was = ed;
     for (int i = 0; i < YC_EDITORS + nparked; i++) {
         ed = i < YC_EDITORS ? &eds[i] : &parked[i - YC_EDITORS];
@@ -505,7 +485,7 @@ static void backup_check(void) {
 
 /* a document the editor holds for (root, path), shown by a preview only (the editor not built, so doc_sync
  * not run): a new version on disk taken in all the same, so the preview is not left on the old text */
-void ui_editor_follow_disk(int64_t root, const char *path) {
+void kit_editor_follow_disk(int64_t root, const char *path) {
     if (!path) return;
     ed_doc *was = ed;
     for (int i = 0; i < YC_EDITORS + nparked; i++) {
@@ -518,7 +498,7 @@ void ui_editor_follow_disk(int64_t root, const char *path) {
 }
 
 /* the bar of the conflict with the disk, over a preview of a document the editor holds (in the editor it is the editor's) */
-void ui_editor_disk_bar(cui_ctx *ui, int64_t root, const char *path) {
+void kit_editor_disk_bar(cui_ctx *ui, int64_t root, const char *path) {
     if (!path) return;
     ed_doc *was = ed;
     for (int i = 0; i < YC_EDITORS + nparked; i++) {
@@ -529,7 +509,7 @@ void ui_editor_disk_bar(cui_ctx *ui, int64_t root, const char *path) {
 }
 
 /* every 2 s: each document with unsaved edits backed up when they changed; one saved or undone loses its backup */
-void backup_tick(double now) {
+void yc_ed_backup_tick(double now) {
     static double last;
     if (now >= 0 && now - last < 2.0) return;   /* now < 0: at once (on quit) */
     last = now;

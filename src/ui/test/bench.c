@@ -89,7 +89,7 @@ static void report_p95(const char *name) {
     fprintf(stderr, "bench: %s %.2f ms (p50 %.2f, max %.2f, %d frames)\n", name, p95 * 1000, B.times[B.n / 2] * 1000, B.times[B.n - 1] * 1000, B.n);
 }
 
-extern double ui_editor_blocks_max;
+extern double kit_editor_blocks_max;
 
 static double resident_mb(void) {
 #ifdef __APPLE__
@@ -277,22 +277,22 @@ bool ui_bench_step(cui_ctx *ui) {
     double now = yb_now();
     if (!strcmp(what, "scroll")) {
         if (B.phase == 0) { B.recording = true; B.phase = 1; }
-        ui_editor_test_scroll(B.step++ * 40 % (ui_editor_lines() > 50 ? ui_editor_lines() - 50 : 1));
+        kit_editor_test_scroll(B.step++ * 40 % (kit_editor_lines() > 50 ? kit_editor_lines() - 50 : 1));
         if (B.n < BENCH_FRAMES) return false;
         report_p95("scroll");
     } else if (!strcmp(what, "type") || !strcmp(what, "typefind")) {   /* typefind: with the find bar open on a common word (U12) */
         if (B.phase == 0) {
-            ui_editor_test_caret(ui_editor_lines() / 2, 0);
-            if (!strcmp(what, "typefind")) ui_editor_test_find_open("sqlite3");
+            kit_editor_test_caret(kit_editor_lines() / 2, 0);
+            if (!strcmp(what, "typefind")) kit_editor_test_find_open("sqlite3");
             B.phase = 1; return false;
         }
         if (B.phase == 1) { B.recording = true; B.phase = 2; }
-        ui_editor_test_type(ui, "x");
+        kit_editor_test_type(ui, "x");
         if (B.n < BENCH_FRAMES) return false;
         report_p95(what);
         { extern long ed_find_runs; fprintf(stderr, "bench: %s-searches %ld\n", what, ed_find_runs); }
-        fprintf(stderr, "bench: type-blocks %.2f ms (the longest scan for folding blocks)\n", ui_editor_blocks_max * 1000);
-        for (int i = 0; i < BENCH_FRAMES + 2; i++) ui_editor_test_undo_one();   /* the file as it was: nothing is saved */
+        fprintf(stderr, "bench: type-blocks %.2f ms (the longest scan for folding blocks)\n", kit_editor_blocks_max * 1000);
+        for (int i = 0; i < BENCH_FRAMES + 2; i++) kit_editor_test_undo_one();   /* the file as it was: nothing is saved */
     } else if (!strcmp(what, "thread")) {
         static ui_thread *t;
         if (B.phase == 0) {   /* the longest thread, opened */
@@ -482,7 +482,7 @@ bool ui_bench_step(cui_ctx *ui) {
         fprintf(stderr, "bench: memory %.1f MB\n", resident_mb());
         if (getenv("YCODE_BENCH_HOLD")) { fprintf(stderr, "bench: holding pid %d\n", (int)getpid()); uv_sleep((unsigned)atoi(getenv("YCODE_BENCH_HOLD")) * 1000); }   /* K10: looked at from outside (footprint) */
     } else if (!strcmp(what, "open")) {   /* from the tab opening (selftest.c) to the editor having its lines */
-        if (!ui_editor_shows()) return false;
+        if (!kit_editor_shows()) return false;
         fprintf(stderr, "bench: open %.0f ms\n", (now - opening_started) * 1000);
     }
     B.recording = false;

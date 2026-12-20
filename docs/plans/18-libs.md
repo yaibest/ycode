@@ -138,4 +138,13 @@
     - 留在 ycode 的：根目录和 slot 的对应、core 的 shell（打开 / 改尺寸 / 抢回尺寸 / 关闭）、重连后的偏移、运行配置、“已结束”那一行；文字、按键、通知开关经 `kit_term_host` / `kit_term_look` 给出。
     - 为了让“抢回尺寸”的时机和原来一样，宿主的 `size` 回调在原来发消息的同一位置同步调用。
     - 闸门：`kit-term`（一条命令的固定输出：粗体、下划线、颜色、宽字符、反显、已结束）两种尺寸下一致；含终端场景的 11 组全部通过（灌入 30 MB，最慢一帧 4 ms）。
+  - **4.5 编辑器**：YKit 0.7.0 `ykit/editor.h`，target 是 `ykit_editor`（ybase 的 `ytext`、`ysyntax`、`yos`）。名字从 `ui_editor_*` 改成 `kit_editor_*`（101 个，`tools/renames/ykit-0.7-editor.map`）。
+    - 挪进 YKit 的：`editor.c`、`find.c`、`fold.c`、`typing.c`、`complete.c`、`suggest.c`、`analysis.c`；新的 `ops.c`（粘贴、复制引用、书签、`dirty`、停放区的数组）和 `host.c`。第一步先把磁盘同步换成 ybase 0.4.0 的 `text/docsync`（`d2f6038f`）。
+    - 程序给的东西都经 `kit_editor_host`（`ykit/editor_host.h`）：文字按 Fluent 的名字带变量（`EW("editor-find")`，ycode 按地址缓存成 id）、命令的快捷键（`KIT_ED_*` 对 `UI_K_*`，匹配顺序和原来的表一样）、设置（`KIT_EDP_*`）、代码字号、语言集、文件索引、目录列表、检查器的问题、git 的标记（都只借用这一帧）、保存、翻译、跳转、提示、图标，以及 ycode 自己的几块。
+    - 留在 ycode 的：`edhost.c`（宿主，加上窗格的视图 `ui_editor_view` / `ui_editor_view_idle`，它们调 `kit_editor_view`）、`park.c`（读文件、跟随磁盘、备份、停放）、`edmenu.c`（格式化、问 agent、把问题交给 agent）、`links.c`、`blame.c`、`nav.c`、`mdpreview.c`。它们包含 YKit 的 `ykit/editor_internal.h`，直接操作文档；ycode 的实现改名成 `yc_ed_*`，YKit 里同名的是转到宿主的内联函数。
+    - 和原来的唯一区别：格式化失败时“没有格式化工具”要不要安静，由 `model.c` 判断后传进来（`kit_editor_formatted` 多一个参数），YKit 不认识 core 的消息 id。
+    - 闸门：
+      - `KITSHOTS` 加了编辑器的四张图：代码和行号、选区和查找条、折叠、补全列表（带 ycode 的图标）。搬前和搬后在 1400x900、900x700 下 14 张逐字节一致。第一次比时只差光标的闪烁相位，所以这两种截图里光标不闪（`kit_editor_host.steady_caret`，搬前的构建也打了同样的补丁）。会话页的三张图同一个构建跑两次也不同，不比。
+      - 全量 `tests/run.sh`：只有“导出会话”一项在负载下 10 s 超时，单独跑两次都通过。改名之后：ycode_unit 5786 项全过，`KITSHOTS` 和改名前逐字节一致，分层检查、`check-cross`（现在也查 YKit 的编辑器文件）、`fuzz.sh replay` 通过。
+      - `tests/bench.sh`：`open`（1 GB 的文件，刚写出来、不在系统缓存里）改前 2190 ms、改后 2377 ms，都超出 300 ms 的预算；`docs/testing.md` 记的这种情况是 450–1100 ms，这台机器上前后一样慢，不是这次带来的。`type` 的 p50 前后都是 0.2 ms；p95 在两档之间跳（约 1.3 ms 和 2.5 ms，预算 4 ms），交替各跑 10 次，改后落在高的那档 7 次、改前 2 次。差别不确定，没找到原因，留着观察。`scroll` 0.68 ms。
     - `tests/bench.sh maxterm` 是 22.0–22.1 ms，改前改后一样。它在这次改动之前就超出 20 ms 的预算（帧间隔超了，每帧本身只要 0.44 ms），不是这次带来的。

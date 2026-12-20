@@ -35,16 +35,18 @@ source at the top:
     src/ui/look/fonts.c (ui_line_top)
                                                 crates/winc-app/src/view.rs (ui_baseline, optical_center, baseline_in),
                                                 view/editor/area/line.rs (the code baseline)
-    src/ui/editor/editor.c (sticky lines)       crates/winc-app/src/app/editor/sticky.rs (sticky_limit, place_sticky_rows, click_sticky)
+    third_party/ykit/src/editor/editor.c (sticky lines)
+                                                crates/winc-app/src/app/editor/sticky.rs (sticky_limit, place_sticky_rows, click_sticky)
     src/ui/views/panes.c                        crates/winc-editor/src/panes.rs, crates/winc-app/src/app/workspace/panes.rs (rules, rewritten)
-    src/ui/editor/editor.c (folding)            crates/winc-app/src/app/editor/folding.rs (fold_column),
+    third_party/ykit/src/editor/fold.c (folding)
+                                                crates/winc-app/src/app/editor/folding.rs (fold_column),
                                                 view/editor/area/gutter.rs (draw_fold_arrow), area/line.rs (the folded chip)
     src/ui/look/fileicons.c (symbol marks), src/ui/views/files.c (outline)
                                                 crates/winc-app/src/icons/symbols.rs, view/workspace/outline.rs
     src/ui/views/chrome.c (status bar)          crates/winc-app/src/view/status.rs
-    src/ui/editor/editor.c (current line, caret, overlay scrollbar)
+    third_party/ykit/src/editor/editor.c (current line, caret, overlay scrollbar)
                                                 crates/winc-app/src/view/editor/area.rs, caret.rs, app/editor/scrollbar.rs
-    src/ui/views/picker.c, src/ui/editor/editor.c (find bar)
+    src/ui/views/picker.c, third_party/ykit/src/editor/find.c (find bar)
                                                 crates/winc-app/src/app/workspace/picker.rs, layout/overlays.rs (sizes)
     third_party/cui/src/platform/cui_app_cocoa.m (window buttons placement)
                                                 crates/winc-app/src/macos/window.rs
@@ -59,7 +61,8 @@ source at the top:
     src/ui/views/gitview.c (the Git view)       crates/winc-app/src/view/git/changes.rs, view/workspace/sidebar.rs (draw_context_bar)
     src/ui/look/icons.c (search, Git and branch marks)
                                                 crates/winc-app/src/icons/search.rs, icons.rs (open_file, rollback, history, expand_all, pin)
-    src/ui/editor/editor.c (find bar)           crates/winc-app/src/view/overlays.rs (draw_search_bar), layout/overlays.rs (SearchParts)
+    third_party/ykit/src/editor/find.c (find bar)
+                                                crates/winc-app/src/view/overlays.rs (draw_search_bar), layout/overlays.rs (SearchParts)
     src/ui/views/picker.c (the card's bar, motion)
                                                 crates/winc-app/src/view/overlays.rs (draw_picker, draw_pick_row), app/animation.rs (dialog_curve)
     src/ui/views/branches.c                     crates/winc-app/src/view/git/picker.rs, app/git/branch/picker.rs
@@ -69,7 +72,7 @@ source at the top:
     src/core/term/runconfig.c, tests/unit/test_runconfig.c
                                                 crates/winc-config/src/run.rs (the file, the template), run/detect.rs (recognized commands)
     tests/unit/test_bookmarks.c                 crates/winc-editor/src/navigation/bookmarks/tests.rs
-    src/ui/editor/editor.c (the context menu, selection blocks)
+    third_party/ykit/src/editor/editor.c (the context menu, selection blocks)
                                                 crates/winc-app/src/app/input/context_menu/menus.rs (editor_menu),
                                                 view/editor/caret.rs (draw_selection)
     src/ui/keys.c (shortcuts shown)             crates/winc-app/src/keymap/presets.rs (the VS Code preset's keys)

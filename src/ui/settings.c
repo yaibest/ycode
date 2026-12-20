@@ -180,7 +180,7 @@ static void apply_values(void) {
     ui_code_font = (float)S.value[PREF_CODE_SIZE];
     ui_code_line = roundf(ui_code_font * 20 / 13);   /* Winc's: 12 -> 18 */
     ui_term_font = (float)S.value[PREF_TERM_SIZE];
-    ui_smooth_caret = S.value[PREF_CARET];
+    kit_editor_smooth_caret = S.value[PREF_CARET];
     apply_language();
 }
 

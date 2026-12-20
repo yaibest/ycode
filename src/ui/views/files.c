@@ -101,7 +101,7 @@ void ui_files_open(int64_t root, const char *path) {
 static const char *shown_text(int64_t root, const char *path, const ui_file_state *fs) {
     if (fs->kind != FILE_TEXT) return NULL;
     if (fs->body) return fs->body;
-    const char *base = ui_editor_base(root, path);
+    const char *base = kit_editor_base(root, path);
     if (base) return base;
     if (fs->taken) model_file_refetch(root, path);
     return NULL;
@@ -121,7 +121,7 @@ void ui_files_test_reset(void) { fv_drew = 0; }
 static void file_wait(cui_ctx *ui, const ui_file_state *fs) {
     double now = cui_time(ui);
     if (!FV.since) FV.since = fs->since > 0 ? fs->since : now;
-    if (now - FV.since < FILE_HOLD && ui_editor_view_held(ui)) { FV.held = true; fv_drew = 'h'; cui_request_wakeup(ui, (float)(FILE_HOLD - (now - FV.since))); return; }
+    if (now - FV.since < FILE_HOLD && kit_editor_view_held(ui)) { FV.held = true; fv_drew = 'h'; cui_request_wakeup(ui, (float)(FILE_HOLD - (now - FV.since))); return; }
     /* nothing to hold (the first file of the pane, a restored session): placeholders at once; after a hold,
      * from its end. The text fades in over them */
     FV.waited = true;
@@ -976,7 +976,7 @@ static void tree(cui_ctx *ui, int64_t root, const char *path, int depth) {
         r.agent = !d->dirs[i] && model_agent_changed(tree_agent, child);
         r.hovered = kit_hovering(ui, "row");
         hovered_rows += r.hovered;
-        r.focused = M.files.tree_focused && !ui_editor_focused();
+        r.focused = M.files.tree_focused && !kit_editor_focused();
         if (REN.on && !strcmp(REN.path, child)) {
             rename_entry(ui, root, depth, d->dirs[i]);
             if (d->dirs[i] && kit_fold_begin(ui, fold, open, (open || fold > 0 ? (float)rows_under(child) : 0) * KIT_TREE_ROW)) { tree(ui, root, child, depth + 1); kit_fold_end(ui); }
@@ -1180,8 +1180,8 @@ static void markdown_preview(cui_ctx *ui, int64_t root, const char *path, bool f
     static double since;   /* the wait's start, 0 none */
     size_t n = 0;
     uint64_t key = 0;
-    ui_editor_follow_disk(root, path);   /* preview only: the editor is not built, its document follows the disk here */
-    const char *text = ui_editor_live_text(root, path, &n, &key);
+    kit_editor_follow_disk(root, path);   /* preview only: the editor is not built, its document follows the disk here */
+    const char *text = kit_editor_live_text(root, path, &n, &key);
     if (!text) {
         ui_file_state fs = model_file(root, path, YC_PRIO_VISIBLE);
         text = shown_text(root, path, &fs);
@@ -1404,14 +1404,14 @@ static void outline_section(cui_ctx *ui) {
 static void outline_rows(cui_ctx *ui) {
     ui_tab *tab = ui_tab_active();
     int n = 0;
-    const yb_symbol *s = tab && tab->kind == TAB_FILE ? ui_editor_symbols(&n) : NULL;
+    const yb_symbol *s = tab && tab->kind == TAB_FILE ? kit_editor_symbols(&n) : NULL;
     if (!n) {
         cui_box(ui, .width = CUI_FILL, .height = CUI_PX(OUTLINE_ROWS * KIT_TREE_ROW), .align = CUI_ALIGN_CENTER, .justify = CUI_JUSTIFY_CENTER) {
             kit_text(ui, tab && tab->kind == TAB_FILE ? TR(files_no_symbols) : TR(files_open_for_symbols), .small = true, .tone = KIT_TONE_DIM, .nowrap = true);
         }
         return;
     }
-    int caret = ui_editor_caret_line(), current = -1;
+    int caret = kit_editor_caret_line(), current = -1;
     for (int i = 0; i < n; i++) if (s[i].line <= caret) current = i;   /* the last one starting at or above the caret */
     cui_scroll(ui, .id = "outline", .width = CUI_FILL, .height = CUI_PX(OUTLINE_ROWS * KIT_TREE_ROW)) {
         for (int i = 0; i < n; i++) {
@@ -1432,7 +1432,7 @@ static void outline_rows(cui_ctx *ui) {
                 M.files.goto_line = s[i].line + 1;
                 M.files.goto_at = s[i].col;
                 M.files.goto_len = (int)strlen(s[i].name);
-                ui_editor_focus_next();
+                kit_editor_focus_next();
             }
             if (o.hovered) kit_tooltip(ui, yb_symbol_kind_name(s[i].kind), UI_K_NONE);
         }
@@ -1492,7 +1492,7 @@ void ui_files_tree(cui_ctx *ui) {
     tree_si = si;
     if (SEL.root != root) { sel_clear(); SEL.anchor[0] = 0; SEL.collect = 0; SEL.root = root; DR.held = DR.dragging = false; }
     drag_update(ui, root, &si);
-    if (SEL.multi && M.files.tree_focused && !REN.on && !NEW.on && !DR.dragging && !ui_editor_focused() && cui_key_pressed(ui, CUI_KEY_ESCAPE))
+    if (SEL.multi && M.files.tree_focused && !REN.on && !NEW.on && !DR.dragging && !kit_editor_focused() && cui_key_pressed(ui, CUI_KEY_ESCAPE))
         sel_clear();
     hovered_rows_last = hovered_rows;
     hovered_rows = 0;
@@ -1573,7 +1573,7 @@ void ui_file_view(cui_ctx *ui) {
     (void)md; (void)json;
     bool text = !fs.loading && !fs.error && fs.kind == FILE_TEXT;
     bool code = (text && mode != FILE_MODE_PREVIEW) || (!fs.loading && !fs.error && fs.kind == FILE_LARGE) ||
-                (fs.loading && mode != FILE_MODE_PREVIEW && ui_editor_has(root, tab->path));   /* parked: the editor shows it at once */
+                (fs.loading && mode != FILE_MODE_PREVIEW && kit_editor_has(root, tab->path));   /* parked: the editor shows it at once */
     if (fs.loading && !code) {   /* on its way: the editor's place keeps its layout, placeholders after 150 ms */
         cui_column(ui, .width = CUI_FILL, .height = CUI_FILL) { file_wait(ui, &fs); }
         return;
@@ -1600,7 +1600,7 @@ void ui_file_view(cui_ctx *ui) {
         if (code) ui_editor_view(ui, root);   /* Winc's editor: the text right under the tabs */
         else if (text && is_csv(tab->path)) csv_preview(ui, root, tab->path);   /* F14 */
         else if (text) {
-            ui_editor_disk_bar(ui, root, tab->path);   /* unsaved edits in conflict with the disk: shown over the preview too */
+            kit_editor_disk_bar(ui, root, tab->path);   /* unsaved edits in conflict with the disk: shown over the preview too */
             markdown_preview(ui, root, tab->path, false);
         }
         else preview(ui, root);

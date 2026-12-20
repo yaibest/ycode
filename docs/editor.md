@@ -8,7 +8,7 @@
 
 ## （续）
 
-- 停放的文档：窗格换文件或关闭时，文档"停放"在内存里（`editor.c` 的 `put_away` / `take_parked`，按放入顺序，最多 32 个）：有未保存改动的一定留下，干净的不超过 8 MB 也留下（满了先关最早的干净文档）。再打开那个文件时连同撤销记录、光标、滚动位置当帧就回来，停放期间磁盘上有了新版本（`RK_FILE` 的版本和停放时记下的不同）就合并进去；文件的副本还没到时编辑器照常显示停放的文档（`ui_editor_has`），所以切换标签不会空一帧。关闭标签也不会丢未保存的改动。备份（设计 14 节）：每 2 秒把有未保存改动的文档发给 core（`CMD_BACKUP_SAVE`），core 存到数据目录的 `backups/`（`core/fs/backup.c`，先写临时文件再改名）；编辑器从磁盘打开文档时取一次 `RK_BACKUP`，和磁盘不同就当成一次编辑放进去（显示未保存，撤销回到磁盘的版本），和磁盘相同就删掉它。备份的第一行还记着做备份时磁盘内容的哈希（`park.c` 的 `base_hash`，32 位 FNV-1a，经 `CMD_BACKUP_SAVE` 的 i1 传给 core，写成 “文件夹 \t 路径 \t 8 位十六进制”；2026-12-12 起）。恢复时磁盘内容的哈希对不上，说明文件在备份之后被改过（比如 agent 在 ycode 关着时改了它）：照样恢复，但不悄悄盖掉，编辑器上方出提示条“已恢复上次未保存的修改，但文件在那之后在磁盘上被改过”，可以选“使用磁盘上的版本”或“保留我的”。没有哈希的旧备份按时间判断：磁盘上的文件比备份新就同样出提示条。提示条没处理时再做的备份故意记一个对不上的哈希，再次崩溃后还会提示；“保留我的”之后按新的磁盘内容重新备份。自测 BACKUP=moved（`tests/run.sh` 里带哈希和不带哈希各一次，截图 `backup-moved`）。保存、撤销回磁盘的内容、或干净地关闭文档都会删掉备份；崩溃和带着未保存改动退出都会留下它。
+- 停放的文档：窗格换文件或关闭时，文档"停放"在内存里（`editor.c` 的 `put_away` / `take_parked`，按放入顺序，最多 32 个）：有未保存改动的一定留下，干净的不超过 8 MB 也留下（满了先关最早的干净文档）。再打开那个文件时连同撤销记录、光标、滚动位置当帧就回来，停放期间磁盘上有了新版本（`RK_FILE` 的版本和停放时记下的不同）就合并进去；文件的副本还没到时编辑器照常显示停放的文档（`kit_editor_has`），所以切换标签不会空一帧。关闭标签也不会丢未保存的改动。备份（设计 14 节）：每 2 秒把有未保存改动的文档发给 core（`CMD_BACKUP_SAVE`），core 存到数据目录的 `backups/`（`core/fs/backup.c`，先写临时文件再改名）；编辑器从磁盘打开文档时取一次 `RK_BACKUP`，和磁盘不同就当成一次编辑放进去（显示未保存，撤销回到磁盘的版本），和磁盘相同就删掉它。备份的第一行还记着做备份时磁盘内容的哈希（`park.c` 的 `base_hash`，32 位 FNV-1a，经 `CMD_BACKUP_SAVE` 的 i1 传给 core，写成 “文件夹 \t 路径 \t 8 位十六进制”；2026-12-12 起）。恢复时磁盘内容的哈希对不上，说明文件在备份之后被改过（比如 agent 在 ycode 关着时改了它）：照样恢复，但不悄悄盖掉，编辑器上方出提示条“已恢复上次未保存的修改，但文件在那之后在磁盘上被改过”，可以选“使用磁盘上的版本”或“保留我的”。没有哈希的旧备份按时间判断：磁盘上的文件比备份新就同样出提示条。提示条没处理时再做的备份故意记一个对不上的哈希，再次崩溃后还会提示；“保留我的”之后按新的磁盘内容重新备份。自测 BACKUP=moved（`tests/run.sh` 里带哈希和不带哈希各一次，截图 `backup-moved`）。保存、撤销回磁盘的内容、或干净地关闭文档都会删掉备份；崩溃和带着未保存改动退出都会留下它。
 
 ## 编辑器
 
@@ -23,7 +23,7 @@
 ## Markdown 预览和图
 
 - Markdown 文件的标签打开时是源码、分栏还是预览，按设置“Markdown 打开方式”（`PREF_MD_MODE`，`files.markdownOpens`，默认源码；编辑器页的“打开”一节）：新标签（`tabs.c` 的 `first_mode`）和启动时恢复的标签都用它，标签栏上的三个按钮照旧能切换。CSV 不受影响。
-- Markdown 预览（`mdpreview.c`）：正文最宽 880、居中；左侧大纲指示条，停留 200 ms 展开标题列表（160 ms），点击滚到标题并闪一下，图钉钉在正文左侧。文字取编辑器的当前文本（`ui_editor_live_text`：按 history 版本拼成一块，没保存的修改也在），没有文档时才用文件的副本；分区按版本算一次，不每帧哈希。只开着预览时编辑器不构建，`doc_sync` 不跑，所以预览取文字前先让编辑器手里的这份文档跟上磁盘（`ui_editor_follow_disk`，和编辑器里一样合并或标为冲突），冲突的提示条也画在预览上方（`ui_editor_disk_bar`）；以前这时磁盘上的改动进不来，预览一直停在旧文字（2026-12-12，自测 MDSPLIT 的 `preview_disk`）。分栏时和源码同步滚动：锚点是 CUI 报告的顶层块（`cui_markdown_blocks`：块的首字节和上一帧的位置），块之间按行插值；谁被人动了谁带头（预览被滚动后 0.3 s 内带头，连它的滑动一起跟），另一边无动画地跟上，跟上的结果下一帧当作新的基准，不回头带对方（自测 MDSYNC、MDSPLIT）。图片：单独成段的图片（CUI 的 `cui_markdown_opts.image`）按 Markdown 文件所在目录解析路径（`base/util.c` 的 `yb_path_resolve`：%xx、?#、`.`/`..`，出了文件夹、URL、data: 不显示，照旧是替代文字），资源 `RK_IMAGE`（core 在 IO 车道读文件（最多 20 MB）、用 `media/image.c` 解码 PNG/JPEG、按需要的像素缩到 512/1024/2048，发 RGBA），UI 的 `look/pictures.c` 做成纹理后把像素从注册表拿走（`ui_res_take`），最多 64 张、96 MB，按最近使用淘汰；按文件里的像素当点数显示，不超过正文宽；等的时候是骨架，失败显示替代文字和原因（自测 MDIMAGE，`fuzz_image`）。行内的图片见下面“文字中间的图片”。```mermaid 的常用种类都画成图：flowchart / graph、sequenceDiagram、classDiagram、stateDiagram(-v2)、erDiagram、gantt、pie、journey、timeline、gitGraph、mindmap（`diagram/` 解析排版成场景，`views/diagram.c` 画在一张画布上：颜色是角色，取主题的，半透明的底下先垫一层不透明的；按源码缓存 32 个紧凑的场景；比正文宽时缩小到 0.6，再宽就横向滚动），预览和对话的代码块都走它（CUI 的 `cui_code_block_fn` 返回 false 时用 CUI 自己的代码块）；别的种类（quadrantChart、xychart、sankey 等）和解析不出来的照旧显示代码（单元测试 `test_mermaid`，自测 MDMINDMAP 和 `tests/unit/data/mermaid/all.md` 的十一种，`fuzz_mermaid`、`fuzz_mindmap`）。
+- Markdown 预览（`mdpreview.c`）：正文最宽 880、居中；左侧大纲指示条，停留 200 ms 展开标题列表（160 ms），点击滚到标题并闪一下，图钉钉在正文左侧。文字取编辑器的当前文本（`kit_editor_live_text`：按 history 版本拼成一块，没保存的修改也在），没有文档时才用文件的副本；分区按版本算一次，不每帧哈希。只开着预览时编辑器不构建，`doc_sync` 不跑，所以预览取文字前先让编辑器手里的这份文档跟上磁盘（`kit_editor_follow_disk`，和编辑器里一样合并或标为冲突），冲突的提示条也画在预览上方（`kit_editor_disk_bar`）；以前这时磁盘上的改动进不来，预览一直停在旧文字（2026-12-12，自测 MDSPLIT 的 `preview_disk`）。分栏时和源码同步滚动：锚点是 CUI 报告的顶层块（`cui_markdown_blocks`：块的首字节和上一帧的位置），块之间按行插值；谁被人动了谁带头（预览被滚动后 0.3 s 内带头，连它的滑动一起跟），另一边无动画地跟上，跟上的结果下一帧当作新的基准，不回头带对方（自测 MDSYNC、MDSPLIT）。图片：单独成段的图片（CUI 的 `cui_markdown_opts.image`）按 Markdown 文件所在目录解析路径（`base/util.c` 的 `yb_path_resolve`：%xx、?#、`.`/`..`，出了文件夹、URL、data: 不显示，照旧是替代文字），资源 `RK_IMAGE`（core 在 IO 车道读文件（最多 20 MB）、用 `media/image.c` 解码 PNG/JPEG、按需要的像素缩到 512/1024/2048，发 RGBA），UI 的 `look/pictures.c` 做成纹理后把像素从注册表拿走（`ui_res_take`），最多 64 张、96 MB，按最近使用淘汰；按文件里的像素当点数显示，不超过正文宽；等的时候是骨架，失败显示替代文字和原因（自测 MDIMAGE，`fuzz_image`）。行内的图片见下面“文字中间的图片”。```mermaid 的常用种类都画成图：flowchart / graph、sequenceDiagram、classDiagram、stateDiagram(-v2)、erDiagram、gantt、pie、journey、timeline、gitGraph、mindmap（`diagram/` 解析排版成场景，`views/diagram.c` 画在一张画布上：颜色是角色，取主题的，半透明的底下先垫一层不透明的；按源码缓存 32 个紧凑的场景；比正文宽时缩小到 0.6，再宽就横向滚动），预览和对话的代码块都走它（CUI 的 `cui_code_block_fn` 返回 false 时用 CUI 自己的代码块）；别的种类（quadrantChart、xychart、sankey 等）和解析不出来的照旧显示代码（单元测试 `test_mermaid`，自测 MDMINDMAP 和 `tests/unit/data/mermaid/all.md` 的十一种，`fuzz_mermaid`、`fuzz_mindmap`）。
 
 ## 语法高亮
 
@@ -40,9 +40,17 @@
 - **借来的指针**（Y5）：用集合里语言的线程持有集合。core：`yc_core_syn_hold` / `yc_core_syn_drop`（`syntaxes.c`，互斥锁只护当前集合和退役集合的计数），问题检查、搜索、一轮的检查各自取放。UI：`ui_syn_hold` / `ui_syn_drop`（`syncolor.c`），分析线程的任务提交时持有、做完或被顶掉时放下，大 diff 的着色线程同样。换集合时旧的立刻进退役表并替 UI 线程多持有一次，文档都换完才放下，最后一个持有者放下时释放。退役表满（4 个）时新集合等下一帧（UI）或不接（core，记日志和计数）。`RK_STATS` 有一行 `syntaxes`：建了几次、用户语言数、失败的文件数、退役数、等待次数。
 - 测试：`test_synlang`（新语言、`merge`、`+` / `-`、忽略大小写、代码块、每种错误码）；`fuzz_synlang`（偶数首字节：任意文件；奇数首字节：从字节拼出各种开关、分隔符、枚举的组合，让词法器遇到内置语言没有的组合；再在同一集合的 Markdown 代码块里跑一遍）；自测 `SYNTAXES`（新语言着色、坏文件说原因、保存即生效、删掉回到纯文本、旧集合全部释放；截图 `syntaxes`）。
 
-- **停放区满时不丢改动**（A3，2026-11-30）：停放区最多 32 个文档、文本合计 256 MB（`PARK_BYTES_MAX`）；放不下时先挤掉最旧的干净文档，全是有改动的就挤掉最旧的一个，挤之前把全文写进它的备份（`evict_doc` 发带全文的 `CMD_BACKUP_SAVE`，并且不删备份），下次打开这个文件时照常从备份恢复。自测 PARKFULL 用 `ui_editor_test_park_max(2)` 把上限改小。
+- **停放区满时不丢改动**（A3，2026-11-30）：停放区最多 32 个文档、文本合计 256 MB（`PARK_BYTES_MAX`）；放不下时先挤掉最旧的干净文档，全是有改动的就挤掉最旧的一个，挤之前把全文写进它的备份（`evict_doc` 发带全文的 `CMD_BACKUP_SAVE`，并且不删备份），下次打开这个文件时照常从备份恢复。自测 PARKFULL 用 `kit_editor_test_park_max(2)` 把上限改小。
 
 - **原子写**（A6，2026-11-30）：保存和全局替换都走 `yb_fs_write_atomic`（`os/fs.c`）：`realpath` 找到真实文件，临时文件建在它旁边，`fsync` 后改名替换，权限位照旧；符号链接保存后还是链接，指向的文件内容变了。
+
+## 编辑器在 YKit 里（第 18 批第 4.5 步，2026-12-20）
+
+编辑器的引擎搬进了 YKit（`third_party/ykit/src/editor/`，目标 `ykit_editor`，接口 `ykit/editor.h`，名字 `kit_editor_*`）：`editor.c`（文本、光标、选区、撤销、保存、每帧）、`find.c`、`fold.c`、`typing.c`、`complete.c`、`suggest.c`、`analysis.c`，加上 `ops.c`（粘贴、复制引用、书签、`dirty`、停放区的数组）和 `host.c`。它要程序给的东西都在 `kit_editor_host`（`ykit/editor_host.h`）里：文字（按 Fluent 的名字，如 `"editor-find"`，带变量）、命令对应的快捷键和设置、代码字体、语言集、项目的数据（文件索引、目录列表、检查器的问题、git 的标记，都只借用这一帧）、保存、翻译、跳转、提示，以及程序自己的那几块（链接、blame、格式化、问 agent、备份、停放）。
+
+ycode 留下的是和 core 打交道、和会话打交道的部分：`edhost.c`（把上面这些接到 ycode 的资源、`TR`、`keys.c`、`settings` 上，并提供窗格的视图 `ui_editor_view` / `ui_editor_view_idle`，它们调 `kit_editor_view`）、`park.c`（文档的读取、跟随磁盘、备份、停放）、`edmenu.c`（格式化、问 agent、把问题交给 agent）、`links.c`、`blame.c`、`nav.c`、`mdpreview.c`。这几个文件包含 `ui/editor/editor_internal.h`，它带进 YKit 的 `ykit/editor_internal.h`（`ed_doc`、`D`），所以能直接操作文档。
+
+文字的名字按地址缓存成 id（`edhost.c` 的 `word_id`，256 格），每帧不重新查表。验证：`tools/scene-shots.sh tools/kit.scenes`，`KITSHOTS` 加了编辑器的四张图（代码和行号、选区和查找条、折叠、补全列表），搬之前和之后在 1400x900 和 900x700 下逐字节一致；为此光标在这两种截图里不闪（`kit_editor_host.steady_caret`）。
 
 ## `editor.c` 拆开（S1，2026-11-30）
 
@@ -50,7 +58,7 @@
 
 ## 文档分析线程（U12 第一部分，2026-11-30）
 
-`src/ui/editor/analysis.c`：编辑器自己的一个线程，按文档的快照算折叠块和符号（大纲），不碰 CUI。任务是一块 blob（交出去后 UI 线程不再碰），带文档的 id（`ed_doc.uid`，打开时分配）和历史版本；同一文档排队中的旧任务被新的替换（标志合并），队列 8 个、满了丢最旧的；结果 16 个、满了丢最旧的；共享的只有这两个列表和一个锁（`an_lock`），持锁期间不调别的、不分配。UI 每帧在 `refresh_blocks` / `ui_editor_symbols` 里取结果（`ed_an_collect`），版本对不上或文档没了就丢。64 KB 以下的文本照旧在 UI 线程上当场算；更大的在文本停止变化 300 ms 后提交（第一次打开时立即），期间显示上一版的块和符号。块只算 2 MB 以内、符号 4 MB 以内（和以前一样）。符号原来是函数里 static 的一份缓存，两个窗格互相覆盖，现在每个文档一份（`ed_doc.syms`）。`yb_symbols` 的正则在线程启动前在 UI 线程上编译一次（`compile_once` 不是线程安全的）。`type-src`（1.5 MB 的 C 文件）每帧 p95 2.71 → 0.45 ms，最慢一帧 9.73 → 1.38 ms；UI 线程上分析部分最长 2.55 → 0.40 ms（只剩复制快照）。查找和备份还没接进来。
+`src/ui/editor/analysis.c`：编辑器自己的一个线程，按文档的快照算折叠块和符号（大纲），不碰 CUI。任务是一块 blob（交出去后 UI 线程不再碰），带文档的 id（`ed_doc.uid`，打开时分配）和历史版本；同一文档排队中的旧任务被新的替换（标志合并），队列 8 个、满了丢最旧的；结果 16 个、满了丢最旧的；共享的只有这两个列表和一个锁（`an_lock`），持锁期间不调别的、不分配。UI 每帧在 `refresh_blocks` / `kit_editor_symbols` 里取结果（`ed_an_collect`），版本对不上或文档没了就丢。64 KB 以下的文本照旧在 UI 线程上当场算；更大的在文本停止变化 300 ms 后提交（第一次打开时立即），期间显示上一版的块和符号。块只算 2 MB 以内、符号 4 MB 以内（和以前一样）。符号原来是函数里 static 的一份缓存，两个窗格互相覆盖，现在每个文档一份（`ed_doc.syms`）。`yb_symbols` 的正则在线程启动前在 UI 线程上编译一次（`compile_once` 不是线程安全的）。`type-src`（1.5 MB 的 C 文件）每帧 p95 2.71 → 0.45 ms，最慢一帧 9.73 → 1.38 ms；UI 线程上分析部分最长 2.55 → 0.40 ms（只剩复制快照）。查找和备份还没接进来。
 
 ## 每个文档自己的查找状态（U12 第二部分，2026-11-30）
 
@@ -71,7 +79,7 @@
 ## 磁盘上的问题和本机的检查工具（lint 第 2 步，2026-11-30）
 
 - **`RK_PROBLEMS`**（root、路径；BULK 车道，`WATCH_PARENT` 文件变了就重算；`core/fs/checkers.c`）：读文件（2 MB 以内、不是二进制），先跑 ycode 自己的检查，再找这个扩展名第一个装了的检查工具（登录 shell 的 PATH 里）：Python 是 `ruff check --output-format=concise`，没有就 `python3 -I -c`（只 `ast.parse`，不运行文件）；JavaScript 是 `node --check`；Shell 是 `shellcheck -f gcc`，没有就 `bash -n`；Go 是 `gofmt -e -l`。都只解析、不执行项目的代码、不读项目的配置（ruff 的配置是纯数据），所以不需要信任确认；每个 10 秒截止，输出最多 256 KB。工具在某行报了错误时，ycode 自己在同一行的错误不再列出。输出的解析器是纯函数（`yc_checker_parse`：类似 gcc 的 `路径:行:列: 级别: 文字`，Windows 的 `C:` 不会被当成行号；`node --check` 的 “路径:行” 加 “SyntaxError: …”；`bash -n` 的 “: line N: …”；ruff 的语法错误不带 “error:”，按开头的 `SyntaxError` 或 0.15 的 `invalid-syntax:` 认成错误），`fuzz_checkers`。设置 `editor.problemTools` 在 loop 上读好，经资源的 extra 交给线程池（设置不是线程安全的）。
-- **编辑器显示哪一份**（`fold.c` 的 `ed_problems`）：文档和磁盘一致时显示 `RK_PROBLEMS`（含工具的），有未保存改动时只显示自己算的；悬停时工具的问题写成“工具名：原话”。设置 `editor.problems`（编辑器页“问题”组）关掉就都不显示。`ed_problems` 每次用时现取，不存进 `ed_doc`：两个来源都会在指针底下被释放，`D.probs` 在下一次收分析结果时（`ed_an_collect`，任何窗格的构建、查找栏、`ui_editor_symbols` 都会收），`RK_PROBLEMS` 的数据在下一个版本 drain 进来时。以前在编辑器构建时把它存成 `D.sp`，状态栏在同一帧稍后读到已释放的数组闪退（2026-12-03）；自测 LINT 的 `after_free` 复现这一步（改一下、取符号、再读状态栏）。同一处的另外两个缓存（状态栏的行尾和缩进、`matching_bracket`）以前只按 `yb_text *` 地址判断是不是同一份文本，关掉的文件的地址会被下一个文件复用，现在一起比文档的 `uid`。
+- **编辑器显示哪一份**（`fold.c` 的 `ed_problems`）：文档和磁盘一致时显示 `RK_PROBLEMS`（含工具的），有未保存改动时只显示自己算的；悬停时工具的问题写成“工具名：原话”。设置 `editor.problems`（编辑器页“问题”组）关掉就都不显示。`ed_problems` 每次用时现取，不存进 `ed_doc`：两个来源都会在指针底下被释放，`D.probs` 在下一次收分析结果时（`ed_an_collect`，任何窗格的构建、查找栏、`kit_editor_symbols` 都会收），`RK_PROBLEMS` 的数据在下一个版本 drain 进来时。以前在编辑器构建时把它存成 `D.sp`，状态栏在同一帧稍后读到已释放的数组闪退（2026-12-03）；自测 LINT 的 `after_free` 复现这一步（改一下、取符号、再读状态栏）。同一处的另外两个缓存（状态栏的行尾和缩进、`matching_bracket`）以前只按 `yb_text *` 地址判断是不是同一份文本，关掉的文件的地址会被下一个文件复用，现在一起比文档的 `uid`。
 - **问题列表**：快速打开以 `!` 开头列出当前文件的问题，错误和警告在前，可以按文字过滤，选中跳到那一行那一列。
 - **修复问题**：右键菜单的“修复问题”有问题时可用，把“修复 path 里的这些问题：”加每条“- path:行: 文字  `那一行代码`”（最多 20 条，再多写还有几个）追加到这个文件夹的会话的输入框（和“问 agent”找会话的方式一样，没有会话就用草稿），**不发送**。
 - 自测 LINTTOOLS（保存过的、语法错误的 Python 文件：ruff 或 python3 的错误、`!` 列表、修复进输入框）。FINDPANES 结束时关掉分出去的窗格，免得后面的场景状态栏读到别的窗格。
@@ -109,7 +117,7 @@
   - JS、TS：`from`、`import(`、`require(` 后面，以及只有 `import '` 的那种，引号里以 `./`、`../` 开头时是路径（`MODULE`），包名什么都不给。
   - Python：`from .pkg.mod` 是路径（`PYMOD`），点换成路径：`from ..a.b` 就是 `../a/` 里的 `b`。
   - 任何代码里以 `./`、`../` 开头的字符串是路径（`PLAIN`）。在字符串和注释里只给单词。其余情况取光标前的词，以数字开头的不给。
-- **单词**（`editor/suggest.c` 的 `words_list`）：本文件的符号（`ui_editor_symbols`，不含标题）、语言表的 `keywords` 和 `builtins`，再加词表（`complete.c` 的 `ed_words`，和词补全共用，两个设置有一个开着分析就会算）。词表按字节排序，用二分法只取首字母大小写两种开头的词，所以每次按键打分的词大约是全部的 1/26。打分用 `text/fuzzy.c`，**首字母必须对上**，前缀匹配加 1000，大小写也一致再加 100；名字加 40，关键字加 20，内置名加 15，单词按出现次数最多加 30。重复的只留一个，和已经打出的词相同的不列。没有手动打开（Ctrl+Space，`UI_K_SUGGEST`）时，打出 2 个字符才弹出（`SUG_WORD_MIN`）。
+- **单词**（`editor/suggest.c` 的 `words_list`）：本文件的符号（`kit_editor_symbols`，不含标题）、语言表的 `keywords` 和 `builtins`，再加词表（`complete.c` 的 `ed_words`，和词补全共用，两个设置有一个开着分析就会算）。词表按字节排序，用二分法只取首字母大小写两种开头的词，所以每次按键打分的词大约是全部的 1/26。打分用 `text/fuzzy.c`，**首字母必须对上**，前缀匹配加 1000，大小写也一致再加 100；名字加 40，关键字加 20，内置名加 15，单词按出现次数最多加 30。重复的只留一个，和已经打出的词相同的不列。没有手动打开（Ctrl+Space，`UI_K_SUGGEST`）时，打出 2 个字符才弹出（`SUG_WORD_MIN`）。
 - **路径**：文件夹向 core 要 `RK_DIR`（UI 不读项目里的文件，R1），根是：从 root 开始的链接（`/` 开头）用 root；裸 include 用学到的 include 根；其他用文件所在的文件夹。`..` 走出 root 时不给。列表规则：`.git` 不列；点开头的只在打了 `.` 后列；git 忽略的只在打出了它名字的开头后列；当前文件自己不列；Python 只列包和 `.py`/`.pyi`；没打字时按目录的顺序（文件夹在前）。选中文件夹插入 `名字/`，列表接着列下一级（Python 只插入名字，不带点）。插入规则：
   - JS、TS：去掉 `.ts .tsx .js .jsx .d.ts`；文件里的相对 import 写 `.js` 的比不写扩展名的多（ESM 的习惯，`yb_suggest_habits_of` 看前 400 行）时，插入 `x.js`。
   - Python：去掉扩展名。
@@ -150,7 +158,7 @@
   - 只看这一行：上面几行开始的块注释或代码块看不到。
 - **Tab**：插入文件自己的缩进单位，原来固定插 4 个空格。缩进单位先看文件已有的缩进（`yb_indent_detect`），没有就用语言表的 `indent_unit`。选区跨多行时，Tab 整体缩进这些行；Shift+Tab 整体反缩进，没有选区时反缩进当前行（原来 Shift+Tab 也是插空格）。
 - **块注释**（⇧⌥A，`UI_K_BLOCK_COMMENT`，右键菜单里也有）：有选区时用语言的块注释包住选区，没有选区时包住这一行去掉首尾空白的文字；已经包着的就去掉，连同里面贴着的那个空格。语言没有块注释时什么也不做（Python）。原来的 ⌘/ 不变：有行注释的语言加或去掉行注释，CSS、HTML 这类包住整行。
-- 测试：自测 EDITING（键按窗口送来的方式走编辑器的处理，`ui_editor_test_key` / `ui_editor_test_char`）：配对和跳过、退格删一对、`{|}` 回车、注释续行和结束、Shift+Tab、⇧⌥A、Markdown 列表续行和结束，截图 `editing`。
+- 测试：自测 EDITING（键按窗口送来的方式走编辑器的处理，`kit_editor_test_key` / `kit_editor_test_char`）：配对和跳过、退格删一对、`{|}` 回车、注释续行和结束、Shift+Tab、⇧⌥A、Markdown 列表续行和结束，截图 `editing`。
 
 ## 这一行是谁改的（2026-12-03）
 

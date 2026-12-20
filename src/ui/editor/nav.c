@@ -77,7 +77,7 @@ void ui_nav_find(cui_ctx *ui, bool usages) {
     const yb_language *lang;
     const char *path;
     char name[128];
-    if (!root || !ui_editor_name_at_caret(name, sizeof name, &lang, &path)) {
+    if (!root || !kit_editor_name_at_caret(name, sizeof name, &lang, &path)) {
         yb_replace(&M.toast_text, TR(nav_no_name));
         M.toast_tone = 1;
         return;
@@ -94,7 +94,7 @@ void ui_nav_find(cui_ctx *ui, bool usages) {
 
     yb_replace(&N.path, path);
     size_t n = 0;
-    char *text = ui_editor_text(&n);
+    char *text = kit_editor_text(&n);
     bool ignore_case = yb_usage_ignores_case(name, lang);
     if (!usages) {
         yb_def_finder *f = yb_def_finder_new(name, true, ignore_case);   /* the open file: local ones too */
@@ -170,7 +170,7 @@ void ui_nav_choose(int i) {
         F->goto_line = h.line;
         F->goto_at = h.col;
         F->goto_len = h.len;
-        ui_editor_focus_next();
+        kit_editor_focus_next();
     } else {
         free(F->reveal_path);
         F->reveal_path = yb_strdup(h.path);

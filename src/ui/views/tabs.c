@@ -186,7 +186,7 @@ void ui_tab_activate(int i) {
     else if (t->kind == TAB_DIFF && own && !(sel && sel->root == own->root)) M.selected = t->thread;
     T.last_selected = M.selected;
     if (t->kind == TAB_FILE && (!M.files.path || strcmp(M.files.path, t->path))) ui_files_open(t->root, t->path);
-    if (t->kind == TAB_FILE) { ui_editor_focus_next(); M.files.tree_focused = false; }
+    if (t->kind == TAB_FILE) { kit_editor_focus_next(); M.files.tree_focused = false; }
     if (t->kind == TAB_FILE || t->kind == TAB_DIFF) M.panel_front = true;   /* C: a file or a diff opened or picked is where the person went */
     if (t->kind == TAB_DIFF && own && M.diff_thread != own->id) ui_load_changes(own, 0);
     if (t->kind == TAB_DIFF && !t->thread && (M.diff_thread || M.diff_root != t->root)) ui_load_root_changes(t->root);
@@ -458,7 +458,7 @@ void ui_tabs_strip(cui_ctx *ui, int leaf, float max_w) {
         tp.preview = t->preview;
         ui_thread *th = model_thread(t->thread);
         tp.busy = t->kind == TAB_THREAD && th && ui_thread_busy(th);
-        tp.modified = t->kind == TAB_FILE && ui_editor_dirty(t->root, t->path);
+        tp.modified = t->kind == TAB_FILE && kit_editor_dirty(t->root, t->path);
         char id[32];
         yb_snprintf(id, sizeof id, "tab-%u", (unsigned)t->uid);
         tp.hovered = kit_hovering(ui, id);

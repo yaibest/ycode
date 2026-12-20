@@ -897,7 +897,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             phase = 3; at = yb_now();
         } else if (phase == 3 && yb_now() - at > 1.5) {
             char first[256] = "";
-            bool drew = ui_editor_test_drew(ui, "REMOTE.md", first, sizeof first);   /* the remote file's text, not this computer's */
+            bool drew = kit_editor_test_drew(ui, "REMOTE.md", first, sizeof first);   /* the remote file's text, not this computer's */
             if (!drew && yb_now() - at < 15) return;   /* (over a real relay a round trip or two more: tools/orb-e2e.sh, a host abroad) */
             fprintf(stderr, "selftest: envswitch remote_file drew=%d first=%s seconds=%.1f\n", drew, first, yb_now() - at);
             shot("envswitch-remote");
@@ -993,7 +993,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             phase = 37; at = yb_now();
         } else if (phase == 37) {
             char first[256] = "";
-            bool drew = ui_editor_test_drew(ui, "BIG.txt", first, sizeof first);
+            bool drew = kit_editor_test_drew(ui, "BIG.txt", first, sizeof first);
             if ((drew && !strncmp(first, "big-remote", 10)) || yb_now() - at > 10) {
                 extern long large_remote_opened;
                 fprintf(stderr, "selftest: envswitch large drew=%d first=%s opened=%ld\n", drew, first, large_remote_opened);
@@ -1464,10 +1464,10 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 S.step_t = yb_now();
                 break;
             }
-            if (STILL_WAITING(!ui_editor_selection_is(getenv("YCODE_SELFTEST_SEARCH")), S.step_t, 6.0)) break;
+            if (STILL_WAITING(!kit_editor_selection_is(getenv("YCODE_SELFTEST_SEARCH")), S.step_t, 6.0)) break;
             ui_tab *tab = ui_tab_active();
             fprintf(stderr, "selftest: search opened=%s selected=%d\n", tab && tab->kind == TAB_FILE ? tab->path : "-",
-                    ui_editor_selection_is(getenv("YCODE_SELFTEST_SEARCH")));
+                    kit_editor_selection_is(getenv("YCODE_SELFTEST_SEARCH")));
             S.frames = 0;
             clear_env("YCODE_SELFTEST_SEARCH");
             break;
@@ -2008,11 +2008,11 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
         }
         if (getenv("YCODE_SELFTEST_ASK") && yb_now() - S.step_t > 1.5) {   /* the editor's "Ask the agent about this": the selection into the composer */
             ui_thread *t = model_thread(M.selected);
-            if (!t || !ui_editor_shows()) break;
+            if (!t || !kit_editor_shows()) break;
             ui_draft(t)[0] = 0;
-            ui_editor_test_caret(0, 0);
-            ui_editor_test_select_next(1);   /* the word at the caret */
-            ui_editor_test_ask();
+            kit_editor_test_caret(0, 0);
+            kit_editor_test_select_next(1);   /* the word at the caret */
+            kit_editor_test_ask();
             ui_tab *tab = ui_tab_active();
             fprintf(stderr, "selftest: ask thread=%d draft=%d\n", tab && tab->kind == TAB_THREAD, strstr(ui_draft(t), "```src/main.c:1\nint\n```") != NULL);
             ui_draft(t)[0] = 0;
@@ -2062,42 +2062,42 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             static double at;
             bool crash = !strcmp(getenv("YCODE_SELFTEST_BACKUP"), "crash");
             ui_tab *tab = ui_tab_active();
-            if (!tab || tab->kind != TAB_FILE || !ui_editor_shows()) break;
+            if (!tab || tab->kind != TAB_FILE || !kit_editor_shows()) break;
             if (crash) {
-                if (phase == 0) { ui_editor_test_caret(0, 0); ui_editor_test_type(ui, "/*kept*/"); at = yb_now(); phase = 1; break; }
+                if (phase == 0) { kit_editor_test_caret(0, 0); kit_editor_test_type(ui, "/*kept*/"); at = yb_now(); phase = 1; break; }
                 if (yb_now() - at < 3) break;   /* a backup every 2 s */
                 fprintf(stderr, "selftest: backup crashing\n");
                 _exit(3);   /* as a crash: no session saved, the edits nowhere but in the backup */
             }
             if (phase == 0) {
                 size_t n = 0;
-                char *text = ui_editor_text(&n);
-                fprintf(stderr, "selftest: backup restored=%d dirty=%d disk_bar=%d\n", text && strstr(text, "/*kept*/") != NULL, ui_editor_dirty(tab->root, tab->path),
-                        ui_editor_test_disk_bar());
+                char *text = kit_editor_text(&n);
+                fprintf(stderr, "selftest: backup restored=%d dirty=%d disk_bar=%d\n", text && strstr(text, "/*kept*/") != NULL, kit_editor_dirty(tab->root, tab->path),
+                        kit_editor_test_disk_bar());
                 free(text);
                 if (!strcmp(getenv("YCODE_SELFTEST_BACKUP"), "moved")) {   /* the file changed on disk after the backup: both offered */
                     shot("backup-moved");
                     phase = 2;
                     break;
                 }
-                ui_editor_test_undo_one();   /* back to the disk's: its backup goes at the next tick */
+                kit_editor_test_undo_one();   /* back to the disk's: its backup goes at the next tick */
                 at = yb_now();
                 phase = 1;
                 break;
             }
             if (phase == 2) {   /* moved, a frame later (the shot has the bar): the disk's taken */
                 size_t n = 0;
-                ui_editor_test_use_disk();
-                char *after = ui_editor_text(&n);
+                kit_editor_test_use_disk();
+                char *after = kit_editor_text(&n);
                 fprintf(stderr, "selftest: backup took_disk=%d dirty=%d\n", after && strstr(after, "/*disk*/") && !strstr(after, "/*kept*/"),
-                        ui_editor_dirty(tab->root, tab->path));
+                        kit_editor_dirty(tab->root, tab->path));
                 free(after);
                 at = yb_now();
                 phase = 1;
                 break;
             }
             if (yb_now() - at < 3) break;
-            fprintf(stderr, "selftest: backup undone dirty=%d\n", ui_editor_dirty(tab->root, tab->path));
+            fprintf(stderr, "selftest: backup undone dirty=%d\n", kit_editor_dirty(tab->root, tab->path));
             clear_env("YCODE_SELFTEST_BACKUP");
             S.step_t = yb_now() - 1.6;
             break;
@@ -2770,10 +2770,10 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 ui_tab_open_file(root, "AGENTS.md", false);
                 at = yb_now(); phase = 6;
             } else if (phase == 6) {   /* AGENTS.md: read only, typing into it says why */
-                ui_doc_status ds;
-                if (!STILL_WAITING(!ui_editor_status(&ds), at, 10)) {
+                kit_doc_status ds;
+                if (!STILL_WAITING(!kit_editor_status(&ds), at, 10)) {
                     if (yb_now() - at < 0.8) break;
-                    ui_editor_test_insert(0, "x");
+                    kit_editor_test_insert(0, "x");
                     readonly = ds.read_only && !ds.can_lock && ds.generated && M.toast_text && !strcmp(M.toast_text, TR(editor_bot_generated));
                     shot("bot-agents-md");
                     phase = 7;
@@ -4841,7 +4841,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             char *mine = yb_printf("%s/mydsl.json", dir);
             bool kw = false;
             const char *id = "";
-            if (phase > 0 && phase < 7) id = ui_editor_test_lang("app.mdsl", phase < 5 ? "rule" : "only", &kw);
+            if (phase > 0 && phase < 7) id = kit_editor_test_lang("app.mdsl", phase < 5 ? "rule" : "only", &kw);
             if (phase == 0) {
                 if (!t) { free(dir); free(mine); break; }
                 yb_fs_mkdirs(dir, YB_FS_SHARED, NULL);
@@ -6522,14 +6522,14 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             static int phase, errors, listed, fixed;
             static char source[32];
             static double at;
-            ui_doc_status d;
-            bool shown = ui_editor_status(&d);
+            kit_doc_status d;
+            bool shown = kit_editor_status(&d);
             if (phase == 0) { at = yb_now(); phase = 1; break; }
             if (phase == 1) {
                 if (STILL_WAITING((!shown || d.errors < 1), at, 20)) break;
                 errors = d.errors;
                 const yb_problem *pr;
-                int n = ui_editor_problems(&pr);
+                int n = kit_editor_problems(&pr);
                 for (int i = 0; i < n; i++) if (pr[i].source[0]) yb_snprintf(source, sizeof source, "%s", pr[i].source);
                 ui_picker_open(ui);
                 ui_picker_test_query("!");
@@ -6544,7 +6544,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase == 3) {
                 if (S.shot_pending) break;
                 ui_picker_test_close(ui);
-                fixed = ui_editor_test_fix();
+                fixed = kit_editor_test_fix();
                 phase = 4; break;
             }
             ui_thread *w = model_thread(M.selected);
@@ -6564,7 +6564,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             static double at;
             if (phase == 0) {
                 float x, y;
-                if (!ui_editor_test_problem_point(ui, &x, &y)) break;
+                if (!kit_editor_test_problem_point(ui, &x, &y)) break;
                 cui_input_mouse_move(ui, x, y);
                 at = yb_now(); phase = 1; break;
             }
@@ -6575,11 +6575,11 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             }
             if (phase == 2) {
                 if (S.shot_pending) break;
-                fprintf(stderr, "selftest: lintcard open=%d\n", ui_editor_test_card_open(ui));                cui_input_mouse_move(ui, 2, 2);   /* away from the span and the card */
+                fprintf(stderr, "selftest: lintcard open=%d\n", kit_editor_test_card_open(ui));                cui_input_mouse_move(ui, 2, 2);   /* away from the span and the card */
                 at = yb_now(); phase = 3; break;
             }
             if (yb_now() - at < 0.8) break;
-            fprintf(stderr, "selftest: lintcard closed=%d\n", !ui_editor_test_card_open(ui));
+            fprintf(stderr, "selftest: lintcard closed=%d\n", !kit_editor_test_card_open(ui));
             phase = 0;
             clear_env("YCODE_SELFTEST_LINTCARD");
             S.step_t = yb_now() - 1.0;
@@ -6593,28 +6593,28 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
              * ones (the editor once kept a pointer to the old ones, a use after free, 2026-12-03) */
             static int phase, errors, line, after_free = -1;
             static double at;
-            ui_doc_status d;
-            bool shown = ui_editor_status(&d);
+            kit_doc_status d;
+            bool shown = kit_editor_status(&d);
             if (phase == 0) { at = yb_now(); phase = 1; break; }
-            if (phase == 4) { if (S.shot_pending) break; ui_editor_test_insert(0, " "); phase = 5; break; }   /* unsaved: the document's own problems */
+            if (phase == 4) { if (S.shot_pending) break; kit_editor_test_insert(0, " "); phase = 5; break; }   /* unsaved: the document's own problems */
             if (phase == 5) {
-                ui_editor_test_insert(0, " ");
+                kit_editor_test_insert(0, " ");
                 int ns;
-                ui_editor_symbols(&ns);
-                after_free = ui_editor_status(&d) ? d.errors : -1;
-                ui_editor_test_undo();
-                ui_editor_test_undo();
+                kit_editor_symbols(&ns);
+                after_free = kit_editor_status(&d) ? d.errors : -1;
+                kit_editor_test_undo();
+                kit_editor_test_undo();
                 phase = 6; break;
             }
             if (phase == 1) {
                 if (STILL_WAITING((!shown || d.errors < 1), at, 10)) break;
                 errors = d.errors;
-                ui_editor_test_caret(0, 0);
-                ui_editor_test_next_problem();
+                kit_editor_test_caret(0, 0);
+                kit_editor_test_next_problem();
                 phase = 2; break;
             }
             if (phase == 2) {
-                line = ui_editor_caret_line() + 1;
+                line = kit_editor_caret_line() + 1;
                 at = yb_now(); phase = 3; break;
             }
             if (phase == 3) { if (yb_now() - at < 0.6) break; shot("lint"); phase = 4; break; }
@@ -6639,97 +6639,97 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 at = yb_now(); phase = 1; break;
             }
             if (phase == 1) {
-                if (STILL_WAITING(!ui_editor_test_use("sug/a.py"), at, 10)) break;
-                if (!ui_editor_test_use("sug/a.py")) { phase = 20; break; }
-                ui_editor_test_caret(2, 16);   /* "    return total"'s end */
-                ui_editor_test_type(ui, "\n    comp");
+                if (STILL_WAITING(!kit_editor_test_use("sug/a.py"), at, 10)) break;
+                if (!kit_editor_test_use("sug/a.py")) { phase = 20; break; }
+                kit_editor_test_caret(2, 16);   /* "    return total"'s end */
+                kit_editor_test_type(ui, "\n    comp");
                 at = yb_now(); phase = 2; break;
             }
             if (phase == 2) {
-                ui_editor_test_use("sug/a.py");
-                if (STILL_WAITING(!ui_editor_test_suggest_has("compute_total", NULL), at, 5)) break;
-                words = ui_editor_test_suggest_has("compute_total", NULL);
+                kit_editor_test_use("sug/a.py");
+                if (STILL_WAITING(!kit_editor_test_suggest_has("compute_total", NULL), at, 5)) break;
+                words = kit_editor_test_suggest_has("compute_total", NULL);
                 if (yb_now() - at < 0.5) break;
                 shot("suggest-words");
                 phase = 3; break;
             }
             if (phase == 3) {
                 if (S.shot_pending) break;
-                ui_editor_test_use("sug/a.py");
-                ui_editor_test_suggest(first, sizeof first);
-                took = !strcmp(first, "compute_total") && ui_editor_test_suggest_key(ui, CUI_KEY_TAB);
+                kit_editor_test_use("sug/a.py");
+                kit_editor_test_suggest(first, sizeof first);
+                took = !strcmp(first, "compute_total") && kit_editor_test_suggest_key(ui, CUI_KEY_TAB);
                 size_t n = 0;
-                char *text = ui_editor_text(&n);
+                char *text = kit_editor_text(&n);
                 took = took && strstr(text, "\n    compute_total") != NULL;
                 free(text);
-                ui_editor_test_type(ui, "\nfrom .ut");
+                kit_editor_test_type(ui, "\nfrom .ut");
                 at = yb_now(); phase = 4; break;
             }
             if (phase == 4) {
-                ui_editor_test_use("sug/a.py");
-                if (STILL_WAITING(!ui_editor_test_suggest_has("util_a.py", "util_a"), at, 5)) break;
-                pymod = ui_editor_test_suggest_has("util_a.py", "util_a");
-                ui_editor_test_suggest(first, sizeof first);
-                pytook = !strcmp(first, "util_a.py") && ui_editor_test_suggest_key(ui, CUI_KEY_ENTER);
+                kit_editor_test_use("sug/a.py");
+                if (STILL_WAITING(!kit_editor_test_suggest_has("util_a.py", "util_a"), at, 5)) break;
+                pymod = kit_editor_test_suggest_has("util_a.py", "util_a");
+                kit_editor_test_suggest(first, sizeof first);
+                pytook = !strcmp(first, "util_a.py") && kit_editor_test_suggest_key(ui, CUI_KEY_ENTER);
                 size_t n = 0;
-                char *text = ui_editor_text(&n);
+                char *text = kit_editor_text(&n);
                 pytook = pytook && strstr(text, "\nfrom .util_a") != NULL;
                 free(text);
-                ui_editor_run(ED_SAVE);
+                kit_editor_run(KIT_EDR_SAVE);
                 ui_project *pr = model_project(t->project);
                 ui_tab_open_file(pr ? pr->root : t->root, "src/sug/notes.md", false);
                 at = yb_now(); phase = 5; break;
             }
             if (phase == 5) {
-                if (STILL_WAITING(!ui_editor_test_use("sug/notes.md"), at, 10)) break;
-                if (!ui_editor_test_use("sug/notes.md")) { phase = 20; break; }
-                ui_editor_test_caret(3, 8);   /* "See [a](" */
-                ui_editor_test_type(ui, "./");
+                if (STILL_WAITING(!kit_editor_test_use("sug/notes.md"), at, 10)) break;
+                if (!kit_editor_test_use("sug/notes.md")) { phase = 20; break; }
+                kit_editor_test_caret(3, 8);   /* "See [a](" */
+                kit_editor_test_type(ui, "./");
                 at = yb_now(); phase = 6; break;
             }
             if (phase == 6) {
-                ui_editor_test_use("sug/notes.md");
-                if (STILL_WAITING(!ui_editor_test_suggest_has("pkg/", "pkg/"), at, 5)) break;
-                path = ui_editor_test_suggest_has("pkg/", "pkg/") && ui_editor_test_suggest_has("util_a.py", NULL);
+                kit_editor_test_use("sug/notes.md");
+                if (STILL_WAITING(!kit_editor_test_suggest_has("pkg/", "pkg/"), at, 5)) break;
+                path = kit_editor_test_suggest_has("pkg/", "pkg/") && kit_editor_test_suggest_has("util_a.py", NULL);
                 if (yb_now() - at < 0.5) break;
                 shot("suggest-path");
                 phase = 7; break;
             }
             if (phase == 7) {
                 if (S.shot_pending) break;
-                ui_editor_test_use("sug/notes.md");
-                int n = ui_editor_test_suggest(first, sizeof first);
+                kit_editor_test_use("sug/notes.md");
+                int n = kit_editor_test_suggest(first, sizeof first);
                 for (int k = 0; k < n && strcmp(first, "pkg/"); k++) {   /* down to pkg/ (the rows' order is the list's) */
-                    ui_editor_test_suggest_key(ui, CUI_KEY_DOWN);
-                    if (ui_editor_test_suggest_picked(first, sizeof first) && !strcmp(first, "pkg/")) break;
+                    kit_editor_test_suggest_key(ui, CUI_KEY_DOWN);
+                    if (kit_editor_test_suggest_picked(first, sizeof first) && !strcmp(first, "pkg/")) break;
                 }
-                ui_editor_test_suggest_key(ui, CUI_KEY_TAB);
+                kit_editor_test_suggest_key(ui, CUI_KEY_TAB);
                 at = yb_now(); phase = 8; break;
             }
             if (phase == 8) {
-                ui_editor_test_use("sug/notes.md");
-                if (STILL_WAITING(!ui_editor_test_suggest_has("mod.py", "mod.py"), at, 5)) break;
-                deeper = ui_editor_test_suggest_has("mod.py", "mod.py");
-                ui_editor_test_suggest_key(ui, CUI_KEY_ENTER);
+                kit_editor_test_use("sug/notes.md");
+                if (STILL_WAITING(!kit_editor_test_suggest_has("mod.py", "mod.py"), at, 5)) break;
+                deeper = kit_editor_test_suggest_has("mod.py", "mod.py");
+                kit_editor_test_suggest_key(ui, CUI_KEY_ENTER);
                 size_t n = 0;
-                char *text = ui_editor_text(&n);
+                char *text = kit_editor_text(&n);
                 deeper = deeper && strstr(text, "See [a](./pkg/mod.py") != NULL;
                 free(text);
-                ui_editor_test_type(ui, ")\n[b](#get");
+                kit_editor_test_type(ui, ")\n[b](#get");
                 at = yb_now(); phase = 9; break;
             }
             if (phase == 9) {
-                ui_editor_test_use("sug/notes.md");
-                if (STILL_WAITING(!ui_editor_test_suggest_has("Getting started", "getting-started"), at, 5)) break;
-                anchor = ui_editor_test_suggest_has("Getting started", "getting-started");
-                esc = ui_editor_test_suggest_key(ui, CUI_KEY_ESCAPE);
+                kit_editor_test_use("sug/notes.md");
+                if (STILL_WAITING(!kit_editor_test_suggest_has("Getting started", "getting-started"), at, 5)) break;
+                anchor = kit_editor_test_suggest_has("Getting started", "getting-started");
+                esc = kit_editor_test_suggest_key(ui, CUI_KEY_ESCAPE);
                 at = yb_now(); phase = 10; break;
             }
             if (phase == 10) {
                 if (yb_now() - at < 0.3) break;
-                ui_editor_test_use("sug/notes.md");
-                esc = esc && ui_editor_test_suggest(NULL, 0) == 0 && !ui_editor_test_suggest_has("notes.md", NULL);
-                ui_editor_run(ED_SAVE);
+                kit_editor_test_use("sug/notes.md");
+                esc = esc && kit_editor_test_suggest(NULL, 0) == 0 && !kit_editor_test_suggest_has("notes.md", NULL);
+                kit_editor_run(KIT_EDR_SAVE);
                 ui_project *pr = model_project(t->project);
                 ui_tab_open_file(pr ? pr->root : t->root, "src/sug/c/main.c", false);
                 at = yb_now(); phase = 11; break;
@@ -6738,39 +6738,39 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
              * widget.h from the folder's files, put in from that root as "ui/widget.h". A TypeScript file whose imports
              * end in .js: "./li" lists lib.ts, put in as "lib.js" */
             if (phase == 11) {
-                if (STILL_WAITING(!ui_editor_test_use("c/main.c"), at, 10)) break;
-                if (!ui_editor_test_use("c/main.c")) { phase = 20; break; }
-                ui_editor_test_caret(1, 0);
-                ui_editor_test_type(ui, "#include \"wid");
+                if (STILL_WAITING(!kit_editor_test_use("c/main.c"), at, 10)) break;
+                if (!kit_editor_test_use("c/main.c")) { phase = 20; break; }
+                kit_editor_test_caret(1, 0);
+                kit_editor_test_type(ui, "#include \"wid");
                 at = yb_now(); phase = 12; break;
             }
             if (phase == 12) {
-                ui_editor_test_use("c/main.c");
-                if (STILL_WAITING(!ui_editor_test_suggest_has("widget.h", "ui/widget.h"), at, 8)) break;
-                include = ui_editor_test_suggest_has("widget.h", "ui/widget.h");
-                ui_editor_test_suggest_key(ui, CUI_KEY_ESCAPE);
-                ui_editor_run(ED_SAVE);
+                kit_editor_test_use("c/main.c");
+                if (STILL_WAITING(!kit_editor_test_suggest_has("widget.h", "ui/widget.h"), at, 8)) break;
+                include = kit_editor_test_suggest_has("widget.h", "ui/widget.h");
+                kit_editor_test_suggest_key(ui, CUI_KEY_ESCAPE);
+                kit_editor_run(KIT_EDR_SAVE);
                 ui_project *pr = model_project(t->project);
                 ui_tab_open_file(pr ? pr->root : t->root, "src/sug/web/app.ts", false);
                 at = yb_now(); phase = 13; break;
             }
             if (phase == 13) {
-                if (STILL_WAITING(!ui_editor_test_use("web/app.ts"), at, 10)) break;
-                if (!ui_editor_test_use("web/app.ts")) { phase = 20; break; }
-                ui_editor_test_caret(1, 0);
-                ui_editor_test_type(ui, "import { x } from './li");
+                if (STILL_WAITING(!kit_editor_test_use("web/app.ts"), at, 10)) break;
+                if (!kit_editor_test_use("web/app.ts")) { phase = 20; break; }
+                kit_editor_test_caret(1, 0);
+                kit_editor_test_type(ui, "import { x } from './li");
                 at = yb_now(); phase = 14; break;
             }
             if (phase == 14) {
-                ui_editor_test_use("web/app.ts");
-                if (STILL_WAITING(!ui_editor_test_suggest_has("lib.ts", "lib.js"), at, 5)) break;
-                module = ui_editor_test_suggest_has("lib.ts", "lib.js");
+                kit_editor_test_use("web/app.ts");
+                if (STILL_WAITING(!kit_editor_test_suggest_has("lib.ts", "lib.js"), at, 5)) break;
+                module = kit_editor_test_suggest_has("lib.ts", "lib.js");
                 if (!module) {
-                    int n = ui_editor_test_suggest(first, sizeof first);
+                    int n = kit_editor_test_suggest(first, sizeof first);
                     fprintf(stderr, "selftest: suggest module rows=%d first=%s\n", n, first);
                 }
-                ui_editor_test_suggest_key(ui, CUI_KEY_ESCAPE);
-                ui_editor_run(ED_SAVE);
+                kit_editor_test_suggest_key(ui, CUI_KEY_ESCAPE);
+                kit_editor_run(KIT_EDR_SAVE);
                 phase = 20; break;
             }
             fprintf(stderr, "selftest: suggest words=%d took=%d pymod=%d pytook=%d path=%d deeper=%d anchor=%d esc=%d include=%d module=%d\n",
@@ -6798,13 +6798,13 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 at = yb_now(); phase = 1; break;
             }
             if (phase == 1) {   /* a.md: to b.md's "Second part" (line 4) */
-                if (STILL_WAITING(!ui_editor_test_use("lk/docs/a.md"), at, 10)) break;
-                ui_editor_test_use("lk/docs/a.md");
-                ui_editor_test_follow(ui, 2, 3);
+                if (STILL_WAITING(!kit_editor_test_use("lk/docs/a.md"), at, 10)) break;
+                kit_editor_test_use("lk/docs/a.md");
+                kit_editor_test_follow(ui, 2, 3);
                 at = yb_now(); phase = 2; break;
             }
             if (phase == 2) {
-                bool there = ui_editor_test_use("lk/docs/b.md") && ui_editor_caret_line() == 4;
+                bool there = kit_editor_test_use("lk/docs/b.md") && kit_editor_caret_line() == 4;
                 if (STILL_WAITING(!there, at, 8)) break;
                 heading = there;
                 if (yb_now() - at < 0.4) break;
@@ -6817,56 +6817,56 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 at = yb_now(); phase = 4; break;
             }
             if (phase == 4) {   /* [code](../web/app.ts) */
-                if (STILL_WAITING(!ui_editor_test_use("lk/docs/a.md"), at, 8)) break;
-                ui_editor_test_use("lk/docs/a.md");
-                ui_editor_test_follow(ui, 4, 3);
+                if (STILL_WAITING(!kit_editor_test_use("lk/docs/a.md"), at, 8)) break;
+                kit_editor_test_use("lk/docs/a.md");
+                kit_editor_test_follow(ui, 4, 3);
                 at = yb_now(); phase = 5; break;
             }
             if (phase == 5) {   /* then './lib.js' in it: lib.ts */
-                if (STILL_WAITING(!ui_editor_test_use("lk/web/app.ts"), at, 8)) break;
-                code = ui_editor_test_use("lk/web/app.ts");
-                if (code) ui_editor_test_follow(ui, 0, 22);
+                if (STILL_WAITING(!kit_editor_test_use("lk/web/app.ts"), at, 8)) break;
+                code = kit_editor_test_use("lk/web/app.ts");
+                if (code) kit_editor_test_follow(ui, 0, 22);
                 at = yb_now(); phase = 6; break;
             }
             if (phase == 6) {
-                if (STILL_WAITING(!ui_editor_test_use("lk/web/lib.ts"), at, 8)) break;
-                ts = ui_editor_test_use("lk/web/lib.ts");
+                if (STILL_WAITING(!kit_editor_test_use("lk/web/lib.ts"), at, 8)) break;
+                ts = kit_editor_test_use("lk/web/lib.ts");
                 ui_tab_open_file(root, "src/lk/py/a.py", false);
                 at = yb_now(); phase = 7; break;
             }
             if (phase == 7) {   /* from .util */
-                if (STILL_WAITING(!ui_editor_test_use("lk/py/a.py"), at, 8)) break;
-                ui_editor_test_use("lk/py/a.py");
-                ui_editor_test_follow(ui, 0, 7);
+                if (STILL_WAITING(!kit_editor_test_use("lk/py/a.py"), at, 8)) break;
+                kit_editor_test_use("lk/py/a.py");
+                kit_editor_test_follow(ui, 0, 7);
                 at = yb_now(); phase = 8; break;
             }
             if (phase == 8) {
-                if (STILL_WAITING(!ui_editor_test_use("lk/py/util.py"), at, 8)) break;
-                py = ui_editor_test_use("lk/py/util.py");
+                if (STILL_WAITING(!kit_editor_test_use("lk/py/util.py"), at, 8)) break;
+                py = kit_editor_test_use("lk/py/util.py");
                 ui_tab_open_file(root, "src/lk/c/main.c", false);
                 at = yb_now(); phase = 9; break;
             }
             if (phase == 9) {   /* #include "w.h": found at c/ui/w.h */
-                if (STILL_WAITING(!ui_editor_test_use("lk/c/main.c"), at, 8)) break;
-                ui_editor_test_use("lk/c/main.c");
-                ui_editor_test_follow(ui, 0, 11);
+                if (STILL_WAITING(!kit_editor_test_use("lk/c/main.c"), at, 8)) break;
+                kit_editor_test_use("lk/c/main.c");
+                kit_editor_test_follow(ui, 0, 11);
                 at = yb_now(); phase = 10; break;
             }
             if (phase == 10) {
-                if (STILL_WAITING(!ui_editor_test_use("lk/c/ui/w.h"), at, 8)) break;
-                inc = ui_editor_test_use("lk/c/ui/w.h");
+                if (STILL_WAITING(!kit_editor_test_use("lk/c/ui/w.h"), at, 8)) break;
+                inc = kit_editor_test_use("lk/c/ui/w.h");
                 ui_tab_open_file(root, "src/lk/docs/a.md", false);
                 at = yb_now(); phase = 11; break;
             }
             if (phase == 11) {   /* [gone](nope.md): said missing, nothing opened */
-                if (STILL_WAITING(!ui_editor_test_use("lk/docs/a.md"), at, 8)) break;
-                ui_editor_test_use("lk/docs/a.md");
-                ui_editor_test_follow(ui, 5, 3);
+                if (STILL_WAITING(!kit_editor_test_use("lk/docs/a.md"), at, 8)) break;
+                kit_editor_test_use("lk/docs/a.md");
+                kit_editor_test_follow(ui, 5, 3);
                 at = yb_now(); phase = 12; break;
             }
             if (phase == 12) {
                 if (STILL_WAITING(m == m0, at, 5)) break;
-                miss = m == m0 + 1 && ui_editor_test_use("lk/docs/a.md");
+                miss = m == m0 + 1 && kit_editor_test_use("lk/docs/a.md");
                 ui_tab *tab = ui_tab_active();
                 if (tab && tab->kind == TAB_FILE) tab->mode = FILE_MODE_PREVIEW;
                 at = yb_now(); phase = 13; break;
@@ -6897,7 +6897,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 at = yb_now(); phase = 17; break;
             }
             if (phase == 17) {   /* in a folder git ignores (not in the file index): its preview's [c](c.md) opens ign/c.md */
-                if (STILL_WAITING(!ui_editor_test_use("lk/ign/n.md"), at, 8)) break;
+                if (STILL_WAITING(!kit_editor_test_use("lk/ign/n.md"), at, 8)) break;
                 ui_tab *tab = ui_tab_active();
                 if (tab && tab->kind == TAB_FILE) tab->mode = FILE_MODE_PREVIEW;
                 if (yb_now() - at < 0.6) break;
@@ -6930,29 +6930,29 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             size_t n = 0;
             if (phase == 0) { if (!t) break; ui_tab_open_file(root, "src/ed/t.c", false); at = yb_now(); phase = 1; break; }
             if (phase == 1) {
-                if (STILL_WAITING(!ui_editor_test_use("ed/t.c"), at, 10)) break;
-                if (!ui_editor_test_use("ed/t.c")) { phase = 20; break; }
+                if (STILL_WAITING(!kit_editor_test_use("ed/t.c"), at, 10)) break;
+                if (!kit_editor_test_use("ed/t.c")) { phase = 20; break; }
                 char *s;
-                ui_editor_test_caret(0, 1);
-                ui_editor_test_char(ui, "()a");
-                s = ui_editor_text(&n); pairs = !strcmp(s, "x()a\n"); free(s);
-                ui_editor_test_caret(0, 2);
-                ui_editor_test_key(ui, CUI_KEY_BACKSPACE, 0);
-                s = ui_editor_text(&n); delpair = !strcmp(s, "xa\n"); free(s);
-                ui_editor_test_caret(0, 2);
-                ui_editor_test_char(ui, " {");
-                ui_editor_test_key(ui, CUI_KEY_ENTER, 0);
-                s = ui_editor_text(&n); split = !strcmp(s, "xa {\n    \n}\n"); free(s);
-                ui_editor_test_char(ui, "// note");
-                ui_editor_test_key(ui, CUI_KEY_ENTER, 0);
-                s = ui_editor_text(&n); cont = !strcmp(s, "xa {\n    // note\n    // \n}\n"); free(s);
-                ui_editor_test_key(ui, CUI_KEY_ENTER, 0);
-                s = ui_editor_text(&n); ended = !strcmp(s, "xa {\n    // note\n    \n}\n"); free(s);
-                ui_editor_test_key(ui, CUI_KEY_TAB, CUI_MOD_SHIFT);
-                s = ui_editor_text(&n); outdent = !strcmp(s, "xa {\n    // note\n\n}\n"); free(s);
-                ui_editor_test_caret(0, 0);
-                ui_editor_test_key(ui, CUI_KEY_A, CUI_MOD_SHIFT | CUI_MOD_ALT);
-                s = ui_editor_text(&n); block = !strncmp(s, "/* xa { */\n", 11); free(s);
+                kit_editor_test_caret(0, 1);
+                kit_editor_test_char(ui, "()a");
+                s = kit_editor_text(&n); pairs = !strcmp(s, "x()a\n"); free(s);
+                kit_editor_test_caret(0, 2);
+                kit_editor_test_key(ui, CUI_KEY_BACKSPACE, 0);
+                s = kit_editor_text(&n); delpair = !strcmp(s, "xa\n"); free(s);
+                kit_editor_test_caret(0, 2);
+                kit_editor_test_char(ui, " {");
+                kit_editor_test_key(ui, CUI_KEY_ENTER, 0);
+                s = kit_editor_text(&n); split = !strcmp(s, "xa {\n    \n}\n"); free(s);
+                kit_editor_test_char(ui, "// note");
+                kit_editor_test_key(ui, CUI_KEY_ENTER, 0);
+                s = kit_editor_text(&n); cont = !strcmp(s, "xa {\n    // note\n    // \n}\n"); free(s);
+                kit_editor_test_key(ui, CUI_KEY_ENTER, 0);
+                s = kit_editor_text(&n); ended = !strcmp(s, "xa {\n    // note\n    \n}\n"); free(s);
+                kit_editor_test_key(ui, CUI_KEY_TAB, CUI_MOD_SHIFT);
+                s = kit_editor_text(&n); outdent = !strcmp(s, "xa {\n    // note\n\n}\n"); free(s);
+                kit_editor_test_caret(0, 0);
+                kit_editor_test_key(ui, CUI_KEY_A, CUI_MOD_SHIFT | CUI_MOD_ALT);
+                s = kit_editor_text(&n); block = !strncmp(s, "/* xa { */\n", 11); free(s);
                 at = yb_now(); phase = 2; break;
             }
             if (phase == 2) {
@@ -6962,21 +6962,21 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             }
             if (phase == 3) {
                 if (S.shot_pending) break;
-                ui_editor_test_use("ed/t.c");
-                ui_editor_run(ED_SAVE);
+                kit_editor_test_use("ed/t.c");
+                kit_editor_run(KIT_EDR_SAVE);
                 ui_tab_open_file(root, "src/ed/n.md", false);
                 at = yb_now(); phase = 4; break;
             }
             if (phase == 4) {
-                if (STILL_WAITING(!ui_editor_test_use("ed/n.md"), at, 10)) break;
-                ui_editor_test_use("ed/n.md");
+                if (STILL_WAITING(!kit_editor_test_use("ed/n.md"), at, 10)) break;
+                kit_editor_test_use("ed/n.md");
                 char *s;
-                ui_editor_test_caret(0, 5);
-                ui_editor_test_key(ui, CUI_KEY_ENTER, 0);
-                s = ui_editor_text(&n); list = !strcmp(s, "- one\n- \n"); free(s);
-                ui_editor_test_key(ui, CUI_KEY_ENTER, 0);
-                s = ui_editor_text(&n); listend = !strcmp(s, "- one\n\n"); free(s);
-                ui_editor_run(ED_SAVE);
+                kit_editor_test_caret(0, 5);
+                kit_editor_test_key(ui, CUI_KEY_ENTER, 0);
+                s = kit_editor_text(&n); list = !strcmp(s, "- one\n- \n"); free(s);
+                kit_editor_test_key(ui, CUI_KEY_ENTER, 0);
+                s = kit_editor_text(&n); listend = !strcmp(s, "- one\n\n"); free(s);
+                kit_editor_run(KIT_EDR_SAVE);
                 phase = 20; break;
             }
             fprintf(stderr, "selftest: editing pairs=%d delpair=%d split=%d cont=%d ended=%d outdent=%d block=%d list=%d listend=%d\n", pairs,
@@ -6994,38 +6994,38 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             int64_t root = pr ? pr->root : t ? t->root : 0;
             if (phase == 0) { if (!t) break; ui_tab_open_file(root, "src/bl/a.c", false); at = yb_now(); phase = 1; break; }
             if (phase == 1) {
-                if (STILL_WAITING(!ui_editor_test_use("bl/a.c"), at, 10)) break;
-                ui_editor_test_use("bl/a.c");
-                ui_editor_test_caret(1, 0);
+                if (STILL_WAITING(!kit_editor_test_use("bl/a.c"), at, 10)) break;
+                kit_editor_test_use("bl/a.c");
+                kit_editor_test_caret(1, 0);
                 at = yb_now(); phase = 2; break;
             }
             if (phase == 2) {
-                ui_editor_test_use("bl/a.c");
-                if (STILL_WAITING(strcmp(ui_editor_test_blame(), "add lines"), at, 10)) break;
-                shown = !strcmp(ui_editor_test_blame(), "add lines");
+                kit_editor_test_use("bl/a.c");
+                if (STILL_WAITING(strcmp(kit_editor_test_blame(), "add lines"), at, 10)) break;
+                shown = !strcmp(kit_editor_test_blame(), "add lines");
                 if (yb_now() - at < 0.4) break;
                 shot("blame");
                 phase = 3; break;
             }
             if (phase == 3) {
                 if (S.shot_pending) break;
-                ui_editor_test_use("bl/a.c");
-                ui_editor_test_caret(0, 0);
-                ui_editor_test_type(ui, "\n");   /* a new line 0; the caret on the old line 0, now 1 */
+                kit_editor_test_use("bl/a.c");
+                kit_editor_test_caret(0, 0);
+                kit_editor_test_type(ui, "\n");   /* a new line 0; the caret on the old line 0, now 1 */
                 at = yb_now(); phase = 4; break;
             }
             if (phase == 4) {
-                ui_editor_test_use("bl/a.c");
-                if (STILL_WAITING(strcmp(ui_editor_test_blame(), "add lines"), at, 5)) break;
-                mapped = !strcmp(ui_editor_test_blame(), "add lines") && ui_editor_caret_line() == 1;
-                ui_editor_test_caret(0, 0);
+                kit_editor_test_use("bl/a.c");
+                if (STILL_WAITING(strcmp(kit_editor_test_blame(), "add lines"), at, 5)) break;
+                mapped = !strcmp(kit_editor_test_blame(), "add lines") && kit_editor_caret_line() == 1;
+                kit_editor_test_caret(0, 0);
                 at = yb_now(); phase = 5; break;
             }
             if (phase == 5) {
                 if (yb_now() - at < 0.3) break;
-                ui_editor_test_use("bl/a.c");
-                fresh_line = !ui_editor_test_blame()[0];
-                ui_editor_test_undo_one();
+                kit_editor_test_use("bl/a.c");
+                fresh_line = !kit_editor_test_blame()[0];
+                kit_editor_test_undo_one();
                 phase = 20; break;
             }
             fprintf(stderr, "selftest: blame shown=%d mapped=%d new_line=%d\n", shown, mapped, fresh_line);
@@ -7049,26 +7049,26 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 if (yb_now() - at < 1.0) break;
                 for (int i = 0; i < M.ntabs; i++)
                     if (M.tabs[i].kind == TAB_FILE && M.tabs[i].path && !strcmp(M.tabs[i].path, "src/ren.py") && M.active_tab != i) ui_tab_activate(i);
-                if (STILL_WAITING(!ui_editor_test_editable(), at, 10)) break;
-                if (!ui_editor_test_editable()) { phase = 4; break; }   /* (gave up: nothing typed anywhere) */
-                ui_editor_test_caret(1, 5);
-                picked = ui_editor_test_rename();
-                ui_editor_test_type(ui, "sz");
+                if (STILL_WAITING(!kit_editor_test_editable(), at, 10)) break;
+                if (!kit_editor_test_editable()) { phase = 4; break; }   /* (gave up: nothing typed anywhere) */
+                kit_editor_test_caret(1, 5);
+                picked = kit_editor_test_rename();
+                kit_editor_test_type(ui, "sz");
                 size_t n = 0;
-                char *text = ui_editor_text(&n);
+                char *text = kit_editor_text(&n);
                 int sz = 0;
                 for (char *q = text; (q = strstr(q, "sz")); q += 2) sz++;
                 renamed = sz == 3 && !strstr(text, "size");
                 free(text);
                 ui_pref_set(PREF_WORD_COMPLETE, 1);
                 ui_pref_set(PREF_SUGGEST, 0);   /* (the list, up, would put the ghost away) */
-                ui_editor_test_one_caret();
-                ui_editor_test_caret(3, 21);   /* the last line's end */
-                ui_editor_test_type(ui, "\n    to");
+                kit_editor_test_one_caret();
+                kit_editor_test_caret(3, 21);   /* the last line's end */
+                kit_editor_test_type(ui, "\n    to");
                 at = yb_now(); phase = 2; break;
             }
             if (phase == 2) {
-                if (STILL_WAITING(strcmp(ui_editor_test_ghost(), "tal"), at, 5)) break;
+                if (STILL_WAITING(strcmp(kit_editor_test_ghost(), "tal"), at, 5)) break;
                 ghost_ok = 1;
                 if (yb_now() - at < 0.5) break;
                 shot("rename");
@@ -7076,14 +7076,14 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             }
             if (phase == 3) {
                 if (S.shot_pending) break;
-                took = ui_editor_test_tab(ui);
+                took = kit_editor_test_tab(ui);
                 size_t n = 0;
-                char *text = ui_editor_text(&n);
+                char *text = kit_editor_text(&n);
                 took = took && strstr(text, "\n    total\n") != NULL;
                 free(text);
                 ui_pref_set(PREF_WORD_COMPLETE, 0);
                 ui_pref_set(PREF_SUGGEST, 1);
-                ui_editor_run(ED_SAVE);   /* (no backup left for the next run) */
+                kit_editor_run(KIT_EDR_SAVE);   /* (no backup left for the next run) */
                 phase = 4; break;
             }
             fprintf(stderr, "selftest: rename picked=%d renamed=%d ghost=%d took=%d\n", picked, renamed, ghost_ok, took);
@@ -7098,28 +7098,28 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             static double at;
             static long runs0;
             bool out = false;
-            int n = ui_editor_test_find_count(&out);
+            int n = kit_editor_test_find_count(&out);
             wasout |= out;
             if (phase == 0) {
-                if (!ui_editor_shows()) break;
-                runs0 = ui_editor_find_runs();
-                ui_editor_test_find_frame("needle");
+                if (!kit_editor_shows()) break;
+                runs0 = kit_editor_find_runs();
+                kit_editor_test_find_frame("needle");
                 at = yb_now(); phase = 1; break;
             }
             if (phase == 1) {
                 if (STILL_WAITING(out || n < 0, at, 5)) break;
                 first = n;
-                ui_editor_test_caret(0, 0);
-                ui_editor_test_type(ui, "needle ");
+                kit_editor_test_caret(0, 0);
+                kit_editor_test_type(ui, "needle ");
                 at = yb_now(); phase = 2; break;
             }
             if (phase == 2) {
                 if (STILL_WAITING(out || n != first + 1, at, 5)) break;
                 after = n;
-                ui_editor_test_undo_one();   /* (nothing saved) */
+                kit_editor_test_undo_one();   /* (nothing saved) */
                 phase = 3; break;
             }
-            fprintf(stderr, "selftest: findbig first=%d after=%d out=%d runs=%ld\n", first, after, wasout, ui_editor_find_runs() - runs0);
+            fprintf(stderr, "selftest: findbig first=%d after=%d out=%d runs=%ld\n", first, after, wasout, kit_editor_find_runs() - runs0);
             clear_env("YCODE_SELFTEST_FINDBIG");
             S.step_t = yb_now() - 1.0;
             break;
@@ -7152,15 +7152,15 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase == 10) {
                 if (yb_now() - at < 1.5) break;
                 docs = 0;
-                for (int slot = 0; slot < YC_EDITOR_SLOTS; slot++) { ui_editor_use(slot); if (ui_editor_shows()) { docs++; ui_editor_test_filter("i", false); } }
-                ui_editor_use(0);
+                for (int slot = 0; slot < KIT_EDITOR_SLOTS; slot++) { kit_editor_use(slot); if (kit_editor_shows()) { docs++; kit_editor_test_filter("i", false); } }
+                kit_editor_use(0);
                 at = yb_now(); phase = 3; break;
             }
-            if (phase == 3) { if (yb_now() - at < 1.0) break; runs0 = ui_editor_find_runs(); at = yb_now(); phase = 4; break; }
+            if (phase == 3) { if (yb_now() - at < 1.0) break; runs0 = kit_editor_find_runs(); at = yb_now(); phase = 4; break; }
             if (phase == 4) {
                 if (yb_now() - at < 1.5) break;
                 shot("find-panes");
-                fprintf(stderr, "selftest: findpanes docs=%d again=%ld\n", docs, ui_editor_find_runs() - runs0);
+                fprintf(stderr, "selftest: findpanes docs=%d again=%ld\n", docs, kit_editor_find_runs() - runs0);
                 phase = 5; break;
             }
             if (S.shot_pending) break;
@@ -7175,8 +7175,8 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             ui_thread *t = model_thread(M.selected);
             if (phase == 0) {
                 main_tab = M.active_tab;
-                ui_editor_test_caret(0, 0);
-                ui_editor_test_type(ui, "/*kept*/");
+                kit_editor_test_caret(0, 0);
+                kit_editor_test_type(ui, "/*kept*/");
                 if (t) ui_tab_open_file(t->root, "src/park.txt", false);
                 phase = 1;
                 S.step_t = yb_now() - 1.0;
@@ -7191,11 +7191,11 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 break;
             }
             size_t n = 0;
-            char *text = ui_editor_text(&n);
-            bool kept = text && strstr(text, "/*kept*/") != NULL, marked = ui_editor_dirty(M.tabs[M.active_tab].root, "src/main.c");
+            char *text = kit_editor_text(&n);
+            bool kept = text && strstr(text, "/*kept*/") != NULL, marked = kit_editor_dirty(M.tabs[M.active_tab].root, "src/main.c");
             free(text);
             fprintf(stderr, "selftest: park kept=%d dirty=%d\n", kept, marked);
-            ui_editor_test_undo_one();   /* leave the file as it was */
+            kit_editor_test_undo_one();   /* leave the file as it was */
             for (int i = M.ntabs - 1; i >= 0; i--)
                 if (M.tabs[i].kind == TAB_FILE && M.tabs[i].path && !strcmp(M.tabs[i].path, "src/park.txt")) ui_tab_close(i);
             clear_env("YCODE_SELFTEST_PARK");
@@ -7224,7 +7224,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase == 2) { shot("browse"); phase = 3; break; }
             ui_project *bp = model_root_project(b);
             fprintf(stderr, "selftest: browse thread=%d listed=%d editor=%d selected=%lld\n", b && bp && bp->root == b && !M.selected, M.files.root == b && ui_files_test_listed(),
-                    ui_editor_shows(), (long long)M.selected);
+                    kit_editor_shows(), (long long)M.selected);
             while (M.ntabs) ui_tab_close(M.ntabs - 1);
             if (thread) ui_tab_open_thread(thread);   /* as the next scenarios expect */
             clear_env("YCODE_SELFTEST_BROWSE");
@@ -7460,7 +7460,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             }
             if (yb_now() - since < 1.0) break;
             shot("open-done");
-            fprintf(stderr, "selftest: openframes shown=%d %s\n", ui_editor_shows(), seq);
+            fprintf(stderr, "selftest: openframes shown=%d %s\n", kit_editor_shows(), seq);
             clear_env("YCODE_SELFTEST_OPENFRAMES");
             S.step_t = yb_now();
             break;
@@ -7474,7 +7474,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             yc_rkey k = { RK_FILE, ft ? ft->root : 0, 0, M.files.path };
             const ui_res *r = ui_res_peek(k);
             if (phase == 0) {
-                if (!ui_editor_shows() || !r) break;
+                if (!kit_editor_shows() || !r) break;
                 taken = r->taken;
                 held = (int)r->n;
                 char *path = yb_printf("%s/%s", getenv("YCODE_SELFTEST"), M.files.path);
@@ -7486,7 +7486,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 break;
             }
             if (phase == 1) {
-                merged = ui_editor_has_text("changed on disk");
+                merged = kit_editor_has_text("changed on disk");
                 if (STILL_WAITING(!merged, since, 8)) break;
                 held_after = r ? (int)r->n : -1;
                 ui_res_stats st;
@@ -7938,7 +7938,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             double el, there;
             float py;
             if (phase == 0) { tab->mode = FILE_MODE_SPLIT; phase = 1; S.step_t = yb_now() - 0.5; break; }
-            if (phase == 1) { ui_editor_test_scroll(200); phase = 2; S.step_t = yb_now() - 1.0; break; }   /* the editor scrolled: the preview follows */
+            if (phase == 1) { kit_editor_test_scroll(200); phase = 2; S.step_t = yb_now() - 1.0; break; }   /* the editor scrolled: the preview follows */
             if (phase == 2) {
                 ui_markdown_test_sync(&el, &py, &there);
                 editor_led = py > 100 && fabs(there - el) < 4;
@@ -7964,12 +7964,12 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             bool o, pn;
             int hd = 0;
             if (phase == 0) { tab->mode = FILE_MODE_SPLIT; phase = 1; S.step_t = yb_now() - 0.8; break; }
-            if (phase == 1) { ui_editor_test_caret(0, 5); ui_editor_test_type(ui, "\n\n## Typed"); phase = 2; S.step_t = yb_now() - 1.2; break; }   /* not saved */
+            if (phase == 1) { kit_editor_test_caret(0, 5); kit_editor_test_type(ui, "\n\n## Typed"); phase = 2; S.step_t = yb_now() - 1.2; break; }   /* not saved */
             if (phase == 2) {
                 ui_markdown_test_toc(&o, &pn, &hd);
                 live = hd == 4;
                 shot("md-split-live");
-                ui_editor_test_undo();
+                kit_editor_test_undo();
                 phase = 3; S.step_t = yb_now() - 1.0; break;
             }
             if (phase == 3) {   /* the file changed on disk while split: merged into the clean document, the preview after it */
@@ -8053,9 +8053,9 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             static bool typed;
             ui_tab *tab = ui_tab_active();
             if (!tab || tab->kind != TAB_FILE) break;
-            if (phase == 0) { ui_editor_test_caret(0, 0); ui_editor_test_type(ui, "xyz"); phase = 1; break; }
-            if (phase == 1) { typed = ui_editor_dirty(tab->root, tab->path); ui_editor_test_undo_one(); phase = 2; break; }
-            fprintf(stderr, "selftest: dirtyundo typed=%d undone=%d\n", typed, ui_editor_dirty(tab->root, tab->path));
+            if (phase == 0) { kit_editor_test_caret(0, 0); kit_editor_test_type(ui, "xyz"); phase = 1; break; }
+            if (phase == 1) { typed = kit_editor_dirty(tab->root, tab->path); kit_editor_test_undo_one(); phase = 2; break; }
+            fprintf(stderr, "selftest: dirtyundo typed=%d undone=%d\n", typed, kit_editor_dirty(tab->root, tab->path));
             clear_env("YCODE_SELFTEST_DIRTYUNDO");
             S.step_t = yb_now() - 1.6;
             break;
@@ -8151,7 +8151,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
         }
         if (getenv("YCODE_SELFTEST_SELSTYLE") && yb_now() - S.step_t > 1.5) {   /* a selection over lines of different lengths: one joined block */
             static int phase;
-            if (phase == 0) { ui_editor_test_select(1, 2, 6, 3); phase = 1; S.step_t = yb_now() - 1.0; break; }
+            if (phase == 0) { kit_editor_test_select(1, 2, 6, 3); phase = 1; S.step_t = yb_now() - 1.0; break; }
             shot("selection");
             fprintf(stderr, "selftest: selstyle shot\n");
             clear_env("YCODE_SELFTEST_SELSTYLE");
@@ -8204,9 +8204,9 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             static float mx, my;
             static double at;
             const size_t *lines;
-            if (phase == 0) { on1 = ui_editor_test_bookmark(1); on3 = ui_editor_test_bookmark(3); marks_before = ui_editor_bookmarks(&lines); phase = 1; break; }
+            if (phase == 0) { on1 = kit_editor_test_bookmark(1); on3 = kit_editor_test_bookmark(3); marks_before = kit_editor_bookmarks(&lines); phase = 1; break; }
             if (phase == 1) {   /* a right click in the text */
-                if (!ui_editor_test_fold_point(0, &mx, &my)) break;
+                if (!kit_editor_test_fold_point(0, &mx, &my)) break;
                 mx += 240;
                 cui_input_mouse_move(ui, mx, my);
                 phase = 2;
@@ -8215,19 +8215,19 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase == 2) { cui_input_mouse_button(ui, CUI_MOUSE_RIGHT, true); phase = 3; break; }
             if (phase == 3) { cui_input_mouse_button(ui, CUI_MOUSE_RIGHT, false); phase = 4; break; }
             if (phase == 4) { phase = 5; break; }
-            if (phase == 5) { menu = ui_editor_test_menu_open(ui); shot("editor-menu"); phase = 51; break; }
+            if (phase == 5) { menu = kit_editor_test_menu_open(ui); shot("editor-menu"); phase = 51; break; }
             if (phase == 51) { cui_input_key(ui, CUI_KEY_ESCAPE, true, 0); phase = 6; break; }   /* after the shot is taken */
-            if (phase == 6) { ui_editor_test_format(); at = yb_now(); phase = 7; break; }   /* the fake formatter adds a line at the top */
+            if (phase == 6) { kit_editor_test_format(); at = yb_now(); phase = 7; break; }   /* the fake formatter adds a line at the top */
             if (phase == 7) {
-                int n = ui_editor_bookmarks(&lines);
+                int n = kit_editor_bookmarks(&lines);
                 if (STILL_WAITING(!(n == 2 && lines[0] == 2), at, 20)) break;   /* (the formatter: a process, slow under load) */
                 phase = 8;
                 break;
             }
             if (phase == 8) { ui_picker_open_query(ui, "*"); phase = 9; S.step_t = yb_now() - 1.0; break; }
             if (phase == 9) { shot("bookmarks"); ui_picker_test_close(ui); phase = 10; S.step_t = yb_now() - 1.0; break; }
-            int n = ui_editor_bookmarks(&lines);
-            fprintf(stderr, "selftest: editmenu menu=%d marked=%d,%d,%d formatted=%d moved=%d\n", menu, on1, on3, marks_before == 2, ui_editor_dirty(M.selected, "src/a.ts"),
+            int n = kit_editor_bookmarks(&lines);
+            fprintf(stderr, "selftest: editmenu menu=%d marked=%d,%d,%d formatted=%d moved=%d\n", menu, on1, on3, marks_before == 2, kit_editor_dirty(M.selected, "src/a.ts"),
                     n == 2 && lines[0] == 2 && lines[1] == 4);
             clear_env("YCODE_SELFTEST_EDITMENU");
             S.step_t = yb_now() - 1.6;
@@ -8235,9 +8235,9 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
         }
         if (getenv("YCODE_SELFTEST_FINDFILTER") && yb_now() - S.step_t > 1.5) {   /* the find bar's filter: only the lines with a match */
             static int phase, all, only, back;
-            if (phase == 0) { all = ui_editor_rows(); ui_editor_test_filter("int", true); phase = 1; S.step_t = yb_now() - 1.0; break; }
-            if (phase == 1) { only = ui_editor_rows(); shot("find-filter"); phase = 2; break; }
-            if (phase == 2) { ui_editor_test_filter("int", false); back = ui_editor_rows(); phase = 3; break; }
+            if (phase == 0) { all = kit_editor_rows(); kit_editor_test_filter("int", true); phase = 1; S.step_t = yb_now() - 1.0; break; }
+            if (phase == 1) { only = kit_editor_rows(); shot("find-filter"); phase = 2; break; }
+            if (phase == 2) { kit_editor_test_filter("int", false); back = kit_editor_rows(); phase = 3; break; }
             fprintf(stderr, "selftest: findfilter all=%d only=%d back=%d\n", all, only, back);
             clear_env("YCODE_SELFTEST_FINDFILTER");
             S.step_t = yb_now() - 1.6;
@@ -8303,15 +8303,15 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             static int phase;
             static bool opened;
             static float mx, my;
-            if (phase == 0) { if (!ui_editor_test_fold_point(0, &mx, &my)) break; mx += 240; cui_input_mouse_move(ui, mx, my); phase = 1; break; }
+            if (phase == 0) { if (!kit_editor_test_fold_point(0, &mx, &my)) break; mx += 240; cui_input_mouse_move(ui, mx, my); phase = 1; break; }
             if (phase == 1) { cui_input_mouse_button(ui, CUI_MOUSE_RIGHT, true); phase = 2; break; }
             if (phase == 2) { cui_input_mouse_button(ui, CUI_MOUSE_RIGHT, false); phase = 3; break; }
             if (phase == 3) { phase = 4; break; }
-            if (phase == 4) { opened = ui_editor_test_menu_open(ui); cui_input_mouse_move(ui, mx - 120, my); phase = 5; break; }   /* left of the menu, in the text */
+            if (phase == 4) { opened = kit_editor_test_menu_open(ui); cui_input_mouse_move(ui, mx - 120, my); phase = 5; break; }   /* left of the menu, in the text */
             if (phase == 5) { cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true); phase = 6; break; }
             if (phase == 6) { cui_input_mouse_button(ui, CUI_MOUSE_LEFT, false); phase = 7; break; }
             if (phase < 10) { phase++; break; }
-            fprintf(stderr, "selftest: ctxclose opened=%d closed=%d\n", opened, !ui_editor_test_menu_open(ui));
+            fprintf(stderr, "selftest: ctxclose opened=%d closed=%d\n", opened, !kit_editor_test_menu_open(ui));
             clear_env("YCODE_SELFTEST_CTXCLOSE");
             S.step_t = yb_now() - 1.6;
             break;
@@ -9360,7 +9360,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                     if (f) { fprintf(f, "park %d\n", k); fclose(f); }
                     free(path);
                 }
-                ui_editor_test_park_max(2);
+                kit_editor_test_park_max(2);
                 i = 0; phase = 1; break;
             }
             if (phase == 1 || phase == 3) {
@@ -9370,25 +9370,25 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             }
             if (phase == 2) {   /* opened: typed into, not saved */
                 yb_snprintf(want, sizeof want, "park %d\n", i);
-                if (yb_now() - at > 19 && !ui_editor_contains(want)) {
+                if (yb_now() - at > 19 && !kit_editor_contains(want)) {
                     char first[64];
-                    ui_editor_first_line(first, sizeof first);
+                    kit_editor_first_line(first, sizeof first);
                     ui_tab *at_tab = ui_tab_active();
                     fprintf(stderr, "selftest: parkfull open i=%d first=[%s] tab=%s\n", i, first, at_tab && at_tab->path ? at_tab->path : "-");
                 }
-                if (STILL_WAITING(!ui_editor_contains(want), at, 20)) break;   /* (under the suite's load a file comes back slowly) */
-                ui_editor_test_insert(0, " edited");
+                if (STILL_WAITING(!kit_editor_contains(want), at, 20)) break;   /* (under the suite's load a file comes back slowly) */
+                kit_editor_test_insert(0, " edited");
                 if (++i < 4) { phase = 1; break; }
                 i = 0; phase = 3; break;
             }
             if (phase == 4) {   /* each one opened again: its edit there (parked, or restored from its backup) */
                 yb_snprintf(want, sizeof want, "park %d edited", i);
-                if (yb_now() - at > 19) { char first[64]; ui_editor_first_line(first, sizeof first); fprintf(stderr, "selftest: parkfull missing i=%d first=[%s] dirty=%d\n", i, first, ui_editor_dirty(t->root, name)); }
-                if (STILL_WAITING(!ui_editor_contains(want), at, 20)) break;
-                kept += ui_editor_contains(want);
+                if (yb_now() - at > 19) { char first[64]; kit_editor_first_line(first, sizeof first); fprintf(stderr, "selftest: parkfull missing i=%d first=[%s] dirty=%d\n", i, first, kit_editor_dirty(t->root, name)); }
+                if (STILL_WAITING(!kit_editor_contains(want), at, 20)) break;
+                kept += kit_editor_contains(want);
                 if (++i < 4) { phase = 3; break; }
             }
-            fprintf(stderr, "selftest: parkfull kept=%d of 4 pushed_out=%d\n", kept, ui_editor_test_park_max(32) > 0);
+            fprintf(stderr, "selftest: parkfull kept=%d of 4 pushed_out=%d\n", kept, kit_editor_test_park_max(32) > 0);
             clear_env("YCODE_SELFTEST_PARKFULL");
             S.step_t = yb_now() - 1.6;
             break;
@@ -9397,10 +9397,10 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             static int phase, rows0, rows_mid, rows1;
             static bool moving;
             static double at;
-            if (phase == 0) { ui_editor_test_caret(1, 0); phase = 1; break; }
-            if (phase == 1) { rows0 = ui_editor_rows(); ui_editor_test_fold_moving(true); at = yb_now(); phase = 2; break; }
-            if (phase == 2) { if (yb_now() - at < 0.06) break; moving = ui_editor_test_fold_motion(); rows_mid = ui_editor_rows(); shot("fold-moving"); phase = 3; break; }
-            if (phase == 3) { if (STILL_WAITING(ui_editor_test_fold_motion(), at, 3)) break; rows1 = ui_editor_rows(); phase = 4; break; }
+            if (phase == 0) { kit_editor_test_caret(1, 0); phase = 1; break; }
+            if (phase == 1) { rows0 = kit_editor_rows(); kit_editor_test_fold_moving(true); at = yb_now(); phase = 2; break; }
+            if (phase == 2) { if (yb_now() - at < 0.06) break; moving = kit_editor_test_fold_motion(); rows_mid = kit_editor_rows(); shot("fold-moving"); phase = 3; break; }
+            if (phase == 3) { if (STILL_WAITING(kit_editor_test_fold_motion(), at, 3)) break; rows1 = kit_editor_rows(); phase = 4; break; }
             fprintf(stderr, "selftest: foldmotion moving=%d mid_unfolded=%d folded=%d\n", moving, rows_mid == rows0, rows1 < rows0);
             clear_env("YCODE_SELFTEST_FOLDMOTION");
             S.step_t = yb_now() - 1.6;
@@ -9411,8 +9411,8 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             static char first_line[256];
             static bool drew;
             ui_tab *a = ui_tab_active();
-            if (phase == 0) { ui_editor_test_scroll(100); phase = 1; S.step_t = yb_now() - 1.0; break; }
-            if (phase == 1) { ui_editor_test_drew(ui, "src/long.c", first_line, sizeof first_line); ui_tab_open_file(a ? a->root : model_current_root(), "README.md", false); phase = 2; S.step_t = yb_now() - 0.7; break; }
+            if (phase == 0) { kit_editor_test_scroll(100); phase = 1; S.step_t = yb_now() - 1.0; break; }
+            if (phase == 1) { kit_editor_test_drew(ui, "src/long.c", first_line, sizeof first_line); ui_tab_open_file(a ? a->root : model_current_root(), "README.md", false); phase = 2; S.step_t = yb_now() - 0.7; break; }
             if (phase == 2) {
                 for (int i = 0; i < M.ntabs; i++) if (M.tabs[i].kind == TAB_FILE && M.tabs[i].path && !strcmp(M.tabs[i].path, "src/long.c")) ui_tab_activate(i);
                 phase = 3;
@@ -9420,7 +9420,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             }
             if (phase == 3) { phase = 4; break; }   /* the frame that shows it */
             char now[256];
-            drew = ui_editor_test_drew(ui, "src/long.c", now, sizeof now);
+            drew = kit_editor_test_drew(ui, "src/long.c", now, sizeof now);
             fprintf(stderr, "selftest: tabswitch drew=%d kept=%d\n", drew, first_line[0] && !strcmp(first_line, now));
             clear_env("YCODE_SELFTEST_TABSWITCH");
             S.step_t = yb_now() - 1.6;
@@ -10849,10 +10849,10 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             }
             if (phase == 1) {
                 size_t n = 0;
-                char *text = ui_editor_text(&n);
-                old_found = text && strstr(text, "/*old*/") != NULL && ui_editor_dirty(root0, "src/oldbak.txt");
+                char *text = kit_editor_text(&n);
+                old_found = text && strstr(text, "/*old*/") != NULL && kit_editor_dirty(root0, "src/oldbak.txt");
                 free(text);
-                ui_editor_test_undo_one();   /* back to the disk's: the backup goes, its old name too */
+                kit_editor_test_undo_one();   /* back to the disk's: the backup goes, its old name too */
                 at = yb_now(); phase = 2; break;
             }
             if (phase == 2) {
@@ -11759,7 +11759,8 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
              * No thread page in them (its turn's seconds change from run to run). The tree: folders open, git's
              * letters and dots, links (a folder's, a file's, a broken one), what git ignores, a row selected. The tabs:
              * files, two of one name, a preview, the changes, a conversation */
-            static const char *names[] = { "kit-tree", "kit-tree-selected", "kit-tabs", "kit-dock", "kit-term" };
+            static const char *names[] = { "kit-tree", "kit-tree-selected", "kit-tabs", "kit-dock", "kit-term", "kit-editor",
+                                           "kit-editor-find", "kit-editor-fold", "kit-editor-suggest" };
             enum { NSHOTS = (int)(sizeof names / sizeof names[0]) };
             static int phase, shots;
             if (!t) break;
@@ -11801,6 +11802,18 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 ui_pref_set(PREF_DOCK_BENCH, 2);
                 term_set_command(t->root, 0, "printf '\\033[1mbold\\033[0m \\033[4munder\\033[0m \\033[31mred\\033[0m \\033[42mgreen\\033[0m \\346\\274\\242\\345\\255\\227 \\033[7minverse\\033[0m\\n'", NULL, NULL);
                 M.term_open = true;
+                break;
+            case 5:   /* the editor (step 4.5): a C file, its caret on a line (the gutter, highlighting, a long line, a problem) */
+                M.term_open = false;
+                ui_tab_open_file(t->root, "src/calc.c", false);
+                break;
+            case 6: kit_editor_test_select(5, 4, 5, 9); kit_editor_test_find_open("total"); break;   /* a selection, the find bar's matches */
+            case 7: kit_editor_test_caret(3, 0); kit_editor_test_fold(true); break;                 /* a block folded */
+            case 8:   /* the completion list (YCODE_SELFTEST_FOCUS: the editor has the keyboard), the find bar closed */
+                kit_editor_test_key(ui, CUI_KEY_ESCAPE, 0);
+                kit_editor_test_fold(false);
+                kit_editor_test_caret(6, 0);
+                kit_editor_test_type(ui, "    to");
                 break;
             default: M.term_open = false; ui_pref_set(PREF_LAYOUT, LAYOUT_IDE); ui_pref_set(PREF_DOCK_BENCH, 2); ui_pref_set(PREF_ANIMATIONS, 1); break;
             }
@@ -16247,7 +16260,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 break;
             }
             char first1[256], first2[256];
-            bool d1 = ui_editor_test_drew(ui, "src/tab1.txt", first1, sizeof first1), d2 = ui_editor_test_drew(ui, "src/tab2.txt", first2, sizeof first2);
+            bool d1 = kit_editor_test_drew(ui, "src/tab1.txt", first1, sizeof first1), d2 = kit_editor_test_drew(ui, "src/tab2.txt", first2, sizeof first2);
             bool one = d1 && !strcmp(first1, "tab 1 changed"), two = d2 && !strcmp(first2, "tab 2 changed"), tree = ui_files_test_has("src/fresh.txt");
             /* the git letters follow without being polled (RK_GITSTATUS, the root's watch) */
             const ui_gitstatus *gs = model_git_status(t->root, YC_PRIO_VISIBLE);
@@ -16463,15 +16476,15 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             static int phase;
             static double moved;
             static float mid = -1;
-            if (phase == 0) { ui_smooth_caret = 2; ui_editor_test_caret(0, 0); phase = 1; S.step_t = yb_now() - 1.3; break; }
-            if (phase == 1) { ui_editor_test_caret(8, 0); moved = yb_now(); phase = 2; break; }
+            if (phase == 0) { kit_editor_smooth_caret = 2; kit_editor_test_caret(0, 0); phase = 1; S.step_t = yb_now() - 1.3; break; }
+            if (phase == 1) { kit_editor_test_caret(8, 0); moved = yb_now(); phase = 2; break; }
             float drawn, target;
-            ui_editor_caret_drawn(&drawn, &target);
+            kit_editor_caret_drawn(&drawn, &target);
             double since = yb_now() - moved;
             if (phase == 2 && since > 0.02 && since < 0.1 && mid < 0) mid = drawn > 0.5f && drawn < target - 0.5f ? 1 : 0;
             static int paints0 = -1;
             if (since < 0.4) break;
-            if (paints0 < 0) { paints0 = ui_editor_caret_paints(); break; }
+            if (paints0 < 0) { paints0 = kit_editor_caret_paints(); break; }
             if (since < 1.6) break;   /* over a whole blink: the caret was painted in some of these frames */
             static int rests = -1, typed = -1;
             if (rests < 0) { rests = fabsf(drawn - target) < 0.01f && target > 0; cui_input_text(ui, "x"); break; }   /* an edit moves it a letter on */
@@ -16480,30 +16493,30 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 cui_input_key(ui, CUI_KEY_Z, true, CUI_MOD_PRIMARY); cui_input_key(ui, CUI_KEY_Z, false, CUI_MOD_PRIMARY);
                 break;
             }
-            fprintf(stderr, "selftest: slide between=%d rests=%d painted=%d typed=%d\n", mid > 0, rests, ui_editor_caret_paints() > paints0, typed);
-            ui_smooth_caret = 0;
+            fprintf(stderr, "selftest: slide between=%d rests=%d painted=%d typed=%d\n", mid > 0, rests, kit_editor_caret_paints() > paints0, typed);
+            kit_editor_smooth_caret = 0;
             clear_env("YCODE_SELFTEST_SLIDE");
             S.step_t = yb_now() - 1.6;
             break;
         }
         if (getenv("YCODE_SELFTEST_FOLD") && yb_now() - S.step_t > 1.5) {   /* ⌥⌘[ folds the block around the caret; down steps over it; a caret inside opens it */
             static int phase, hidden, down;
-            if (phase == 0) { ui_editor_test_caret(3, 0); ui_editor_test_fold(true); phase = 1; S.step_t = yb_now() - 1.3; break; }
+            if (phase == 0) { kit_editor_test_caret(3, 0); kit_editor_test_fold(true); phase = 1; S.step_t = yb_now() - 1.3; break; }
             if (phase == 1) {
-                hidden = ui_editor_lines() - ui_editor_rows();
-                ui_editor_test_caret(1, 0);
-                ui_editor_test_down(ui);
-                down = ui_editor_caret_line();
+                hidden = kit_editor_lines() - kit_editor_rows();
+                kit_editor_test_caret(1, 0);
+                kit_editor_test_down(ui);
+                down = kit_editor_caret_line();
                 shot("fold");
                 phase = 2;
                 S.step_t = yb_now() - 1.3;
                 break;
             }
-            if (phase == 2) { ui_editor_test_caret(5, 0); phase = 3; S.step_t = yb_now() - 1.3; break; }
+            if (phase == 2) { kit_editor_test_caret(5, 0); phase = 3; S.step_t = yb_now() - 1.3; break; }
             /* the mouse: a click on line 1's arrow, held for some frames, folds it once; a second opens it */
             static int opened, held, clicked_fold = -1, clicked_open = -1;
             static float fx, fy;
-            if (phase == 3) { opened = ui_editor_lines() == ui_editor_rows(); if (!ui_editor_test_fold_point(1, &fx, &fy)) break; phase = 4; held = 0; }
+            if (phase == 3) { opened = kit_editor_lines() == kit_editor_rows(); if (!kit_editor_test_fold_point(1, &fx, &fy)) break; phase = 4; held = 0; }
             if (phase == 4 || phase == 6) {
                 if (held == 0) cui_input_mouse_move(ui, fx, fy);   /* over it first, as a hand would be */
                 if (held == 1) cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true);
@@ -16513,9 +16526,9 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 S.step_t = yb_now() - 1.3;
                 break;
             }
-            if (phase == 5) { clicked_fold = ui_editor_lines() - ui_editor_rows(); phase = 6; held = 0; break; }
+            if (phase == 5) { clicked_fold = kit_editor_lines() - kit_editor_rows(); phase = 6; held = 0; break; }
             if (phase == 7) {
-                clicked_open = ui_editor_lines() - ui_editor_rows();
+                clicked_open = kit_editor_lines() - kit_editor_rows();
                 /* scrolled to the bottom, folding a visible block keeps sy anchored (no drop); scrolling up ratchets slack down */
                 cui_input_mouse_move(ui, fx + 200, fy + 100);
                 phase = 8;
@@ -16525,19 +16538,19 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             static double sy0, sy_up;
             double sy, sx;
             float tw, vh, cx;
-            if (!ui_editor_test_view(&sy, &sx, &tw, &vh, &cx)) break;
+            if (!kit_editor_test_view(&sy, &sx, &tw, &vh, &cx)) break;
             if (phase == 8) { cui_input_scroll(ui, 0, -10000); phase = 9; S.step_t = yb_now() - 1.3; break; }
             if (phase == 9) {
                 sy0 = sy;
-                ui_editor_test_caret(65, 0);   /* inside def h(self) (lines 63..83), visible while scrolled to the bottom */
-                ui_editor_test_fold_moving(true);
+                kit_editor_test_caret(65, 0);   /* inside def h(self) (lines 63..83), visible while scrolled to the bottom */
+                kit_editor_test_fold_moving(true);
                 phase = 10;
                 S.step_t = yb_now() - 1.1;   /* wait past 160 ms fold motion + extra frames */
                 break;
             }
             if (phase == 10) {
-                if (ui_editor_test_fold_motion()) break;
-                bottom_hold = sy0 > 0 && ui_editor_lines() - ui_editor_rows() == 20 && fabs(sy - sy0) < 0.5;
+                if (kit_editor_test_fold_motion()) break;
+                bottom_hold = sy0 > 0 && kit_editor_lines() - kit_editor_rows() == 20 && fabs(sy - sy0) < 0.5;
                 shot("fold-bottom");
                 cui_input_scroll(ui, 0, 5);   /* scroll up: slack ratchets down */
                 phase = 11;
@@ -16560,8 +16573,8 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
         }
         if (getenv("YCODE_SELFTEST_STICKYLINES") && yb_now() - S.step_t > 1.5) {   /* scrolled into a nested block: its headers pinned */
             static int phase;
-            if (phase == 0) { ui_editor_test_scroll(5); phase = 1; S.step_t = yb_now() - 1.2; break; }
-            fprintf(stderr, "selftest: sticky lines=%s\n", ui_editor_sticky());
+            if (phase == 0) { kit_editor_test_scroll(5); phase = 1; S.step_t = yb_now() - 1.2; break; }
+            fprintf(stderr, "selftest: sticky lines=%s\n", kit_editor_sticky());
             shot("sticky-lines");
             clear_env("YCODE_SELFTEST_STICKYLINES");
             S.step_t = yb_now() - 1.6;
@@ -16572,10 +16585,10 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             static int bottom, wheel, reveal, back;
             double sy, sx;
             float tw, vh, cx, fx, fy;
-            int wide_line = ui_editor_lines() - 4;   /* the long line (the file ends with two short ones and a newline) */
-            if (!ui_editor_test_view(&sy, &sx, &tw, &vh, &cx)) break;
+            int wide_line = kit_editor_lines() - 4;   /* the long line (the file ends with two short ones and a newline) */
+            if (!kit_editor_test_view(&sy, &sx, &tw, &vh, &cx)) break;
             if (phase == 0) {   /* the pointer over the text first: the wheel goes where it was last frame */
-                if (!ui_editor_test_fold_point(0, &fx, &fy)) break;
+                if (!kit_editor_test_fold_point(0, &fx, &fy)) break;
                 cui_input_mouse_move(ui, fx + 200, fy + 100);
                 phase = 1;
                 break;
@@ -16587,7 +16600,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 break;
             }
             if (phase == 2) {   /* the last line at the bottom: scrolled no further */
-                double want = (double)ui_editor_lines() * UI_CODE_LINE - vh;
+                double want = (double)kit_editor_lines() * UI_CODE_LINE - vh;
                 bottom = want > 0 && fabs(sy - want) < 0.5;
                 cui_input_scroll(ui, -4, 0);   /* sideways, as a trackpad does */
                 phase = 3;
@@ -16597,16 +16610,16 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase == 3) {
                 wheel = sx > 0;
                 shot("editor-hscroll");
-                ui_editor_test_caret(wide_line, 600);   /* the end of the long line */
-                ui_editor_test_reveal();
+                kit_editor_test_caret(wide_line, 600);   /* the end of the long line */
+                kit_editor_test_reveal();
                 phase = 4;
                 S.step_t = yb_now() - 1.2;
                 break;
             }
             if (phase == 4) {
                 reveal = sx > 0 && cx >= sx && cx <= sx + tw;
-                ui_editor_test_caret(wide_line, 0);
-                ui_editor_test_reveal();
+                kit_editor_test_caret(wide_line, 0);
+                kit_editor_test_reveal();
                 phase = 5;
                 S.step_t = yb_now() - 1.2;
                 break;
@@ -16619,21 +16632,21 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
         }
         if (getenv("YCODE_SELFTEST_CARETS") && yb_now() - S.step_t > 1.5) {   /* many carets: typing at all, one undo, ⌘D */
             size_t n0 = 0;
-            char *before = ui_editor_text(&n0);
-            ui_editor_test_caret(0, 0);
-            ui_editor_test_carets_below(ui, 2);
-            int carets = ui_editor_carets();
-            ui_editor_test_type(ui, "x");
+            char *before = kit_editor_text(&n0);
+            kit_editor_test_caret(0, 0);
+            kit_editor_test_carets_below(ui, 2);
+            int carets = kit_editor_carets();
+            kit_editor_test_type(ui, "x");
             size_t n1 = 0;
-            char *typed = ui_editor_text(&n1);
-            ui_editor_test_undo_one();
+            char *typed = kit_editor_text(&n1);
+            kit_editor_test_undo_one();
             size_t n2 = 0;
-            char *back = ui_editor_text(&n2);
-            ui_editor_test_caret(3, 0);   /* "foo bar foo": ⌘D twice, then z */
-            ui_editor_test_select_next(2);
-            ui_editor_test_type(ui, "z");
+            char *back = kit_editor_text(&n2);
+            kit_editor_test_caret(3, 0);   /* "foo bar foo": ⌘D twice, then z */
+            kit_editor_test_select_next(2);
+            kit_editor_test_type(ui, "z");
             size_t n3 = 0;
-            char *both = ui_editor_text(&n3);
+            char *both = kit_editor_text(&n3);
             const char *l4 = both ? strstr(both, "z bar z") : NULL;
             fprintf(stderr, "selftest: carets n=%d typed=%d undone=%d selectnext=%d\n", carets, typed && !strncmp(typed, "xa\nxb\nxc\n", 9),
                     before && back && n0 == n2 && !memcmp(before, back, n0), l4 != NULL);
@@ -16644,17 +16657,17 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
         }
         if (getenv("YCODE_SELFTEST_EDITOPS") && yb_now() - S.step_t > 1.5) {   /* ⌘/ twice; the bracket at the caret */
             size_t n0 = 0;
-            char *before = ui_editor_text(&n0);
-            ui_editor_test_caret(0, 0);
-            ui_editor_test_comment();
+            char *before = kit_editor_text(&n0);
+            kit_editor_test_caret(0, 0);
+            kit_editor_test_comment();
             size_t n1 = 0;
-            char *commented = ui_editor_text(&n1);
-            ui_editor_test_comment();
+            char *commented = kit_editor_text(&n1);
+            kit_editor_test_comment();
             size_t n2 = 0;
-            char *back = ui_editor_text(&n2);
-            ui_editor_test_caret(0, 9);   /* after "int main(" */
+            char *back = kit_editor_text(&n2);
+            kit_editor_test_caret(0, 9);   /* after "int main(" */
             long a = -1, b = -1;
-            bool br = ui_editor_test_bracket(&a, &b);
+            bool br = kit_editor_test_bracket(&a, &b);
             fprintf(stderr, "selftest: editops commented=%d restored=%d bracket=%ld,%ld\n", commented && !strncmp(commented, "// ", 3),
                     before && back && n0 == n2 && !memcmp(before, back, n0), br ? a : -1, br ? b : -1);
             free(before); free(commented); free(back);
@@ -16663,12 +16676,12 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             break;
         }
         if (getenv("YCODE_SELFTEST_GOTODEF") && yb_now() - S.step_t > 1.5) {   /* F12 on a call: the definition in another file */
-            if (S.frames == 0) { ui_editor_test_caret(2, 12); ui_nav_find(ui, false); S.frames = 7; S.step_t = yb_now(); break; }
+            if (S.frames == 0) { kit_editor_test_caret(2, 12); ui_nav_find(ui, false); S.frames = 7; S.step_t = yb_now(); break; }
             ui_tab *tab = ui_tab_active();
-            bool there = tab && tab->kind == TAB_FILE && tab->path && !strcmp(tab->path, "src/defs.c") && ui_editor_selection_is("count");
+            bool there = tab && tab->kind == TAB_FILE && tab->path && !strcmp(tab->path, "src/defs.c") && kit_editor_selection_is("count");
             if (S.frames == 7) {
                 if (STILL_WAITING(!there, S.step_t, 8)) break;
-                fprintf(stderr, "selftest: gotodef opened=%s selected=%d\n", tab && tab->path ? tab->path : "-", ui_editor_selection_is("count"));
+                fprintf(stderr, "selftest: gotodef opened=%s selected=%d\n", tab && tab->path ? tab->path : "-", kit_editor_selection_is("count"));
                 ui_nav_find(ui, true);   /* from the definition: its usages, the call in use.c */
                 S.frames = 8;
                 S.step_t = yb_now();
@@ -16688,7 +16701,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
         if (getenv("YCODE_SELFTEST_GOTOSYM") && yb_now() - S.step_t > 1.5) {   /* ⌘P "@name", Enter: the caret at the symbol */
             if (S.frames == 0) {
                 int n = 0;
-                ui_editor_symbols(&n);
+                kit_editor_symbols(&n);
                 if (STILL_WAITING(!n, S.step_t, 5)) break;
                 ui_picker_open(ui);
                 ui_picker_test_query(getenv("YCODE_SELFTEST_GOTOSYM"));
@@ -16698,7 +16711,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             }
             if (S.frames == 5) { if (yb_now() - S.step_t < 0.5) break; ui_picker_test_enter(); S.frames = 6; S.step_t = yb_now(); break; }
             if (yb_now() - S.step_t < 1.0) break;
-            fprintf(stderr, "selftest: gotosym line=%d selected=%d\n", ui_editor_caret_line(), ui_editor_selection_is("count"));
+            fprintf(stderr, "selftest: gotosym line=%d selected=%d\n", kit_editor_caret_line(), kit_editor_selection_is("count"));
             S.frames = 0;
             clear_env("YCODE_SELFTEST_GOTOSYM");
             S.step_t = yb_now() - 1.6;
@@ -16707,7 +16720,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
         if (getenv("YCODE_SELFTEST_OUTLINE") && yb_now() - S.step_t > 1.5) {   /* the outline of the file: its symbols listed */
             M.outline_open = true;
             int n = 0;
-            const yb_symbol *s = ui_editor_symbols(&n);
+            const yb_symbol *s = kit_editor_symbols(&n);
             if (STILL_WAITING(!n, S.step_t, 5)) break;
             if (S.frames == 0) { shot("09-outline"); S.frames = 4; break; }
             if (S.shot_pending) break;
@@ -16729,7 +16742,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
         }
         if (getenv("YCODE_SELFTEST_DISK") && S.frames == 2) {
             if (yb_now() - S.step_t < 2.5) break;
-            fprintf(stderr, "selftest: disk_merged=%d\n", ui_editor_has_text(getenv("YCODE_SELFTEST_DISK")));
+            fprintf(stderr, "selftest: disk_merged=%d\n", kit_editor_has_text(getenv("YCODE_SELFTEST_DISK")));
             S.frames = 0;
             clear_env("YCODE_SELFTEST_DISK");
             S.step_t = yb_now() - 1.6;
@@ -16740,10 +16753,10 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             char *eq = strchr(q, '=');
             if (eq) *eq++ = 0;
             int found = 0, left = 0;
-            ui_editor_test_find(q, eq ? eq : "", &found, &left);
+            kit_editor_test_find(q, eq ? eq : "", &found, &left);
             /* a regular expression's: the text it makes and the text it took, given (FIND_MADE, FIND_TOOK) */
             const char *made = getenv("YCODE_SELFTEST_FIND_MADE") ? getenv("YCODE_SELFTEST_FIND_MADE") : eq;
-            fprintf(stderr, "selftest: find found=%d left=%d replaced=%d\n", found, left, made && ui_editor_contains(made));
+            fprintf(stderr, "selftest: find found=%d left=%d replaced=%d\n", found, left, made && kit_editor_contains(made));
             S.frames = 3;
             S.step_t = yb_now();
             break;
@@ -16756,16 +16769,16 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             yb_snprintf(q, sizeof q, "%s", getenv("YCODE_SELFTEST_FIND"));
             char *eq = strchr(q, '=');
             if (eq) *eq = 0;
-            ui_editor_test_undo();   /* one step takes every replacement back */
+            kit_editor_test_undo();   /* one step takes every replacement back */
             const char *took = getenv("YCODE_SELFTEST_FIND_TOOK") ? getenv("YCODE_SELFTEST_FIND_TOOK") : q;
             const char *made = getenv("YCODE_SELFTEST_FIND_MADE") ? getenv("YCODE_SELFTEST_FIND_MADE") : eq ? eq + 1 : "";
-            fprintf(stderr, "selftest: find undone=%d\n", ui_editor_contains(took) && !ui_editor_contains(made));
+            fprintf(stderr, "selftest: find undone=%d\n", kit_editor_contains(took) && !kit_editor_contains(made));
             S.frames = 0;
             clear_env("YCODE_SELFTEST_FIND");
             S.step_t = yb_now() - 1.6;
         }
         if (getenv("YCODE_SELFTEST_EDIT") && yb_now() - S.step_t > 1.5 && S.frames == 0) {   /* type at the end of line 1 and save */
-            ui_editor_test_edit(0, getenv("YCODE_SELFTEST_EDIT"));
+            kit_editor_test_edit(0, getenv("YCODE_SELFTEST_EDIT"));
             S.frames = 1;
             S.step_t = yb_now();
             break;
@@ -16780,17 +16793,17 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (f) fclose(f);
             buf[n] = 0;
             fprintf(stderr, "selftest: saved=%d dirty=%d\n", strstr(buf, getenv("YCODE_SELFTEST_EDIT")) != NULL,
-                    tab && ui_editor_dirty(tab->root, tab->path));
+                    tab && kit_editor_dirty(tab->root, tab->path));
             free(full);
             S.frames = 0;
             clear_env("YCODE_SELFTEST_EDIT");
             S.step_t = yb_now() - 1.6;
         }
-        if (getenv("YCODE_SELFTEST_REWRITE") && ui_editor_shows() && yb_now() - S.step_t > 1.5) {   /* the open large file written over in place */
+        if (getenv("YCODE_SELFTEST_REWRITE") && kit_editor_shows() && yb_now() - S.step_t > 1.5) {   /* the open large file written over in place */
             static int phase;
             if (phase == 0) {
                 char first[64];
-                ui_editor_first_line(first, sizeof first);
+                kit_editor_first_line(first, sizeof first);
                 fprintf(stderr, "selftest: rewrite before=%.40s\n", first);
                 char *full = yb_printf("%s/%s", getenv("YCODE_SELFTEST"), getenv("YCODE_SELFTEST_FILE"));
                 FILE *f = fopen(full, "w");   /* truncated, then shorter text: past the new end a mapping would fault */
@@ -16803,8 +16816,8 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             }
             if (yb_now() - S.step_t < 3) break;
             char first[64];
-            ui_editor_first_line(first, sizeof first);
-            fprintf(stderr, "selftest: rewrite after=%.40s lines=%d\n", first, ui_editor_lines() - 1);
+            kit_editor_first_line(first, sizeof first);
+            fprintf(stderr, "selftest: rewrite after=%.40s lines=%d\n", first, kit_editor_lines() - 1);
             clear_env("YCODE_SELFTEST_REWRITE");
             S.step_t = yb_now() - 1.6;
             break;
@@ -16812,13 +16825,13 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
         if (yb_now() - S.step_t > 1.5) {
             shot("07-files");
             char first[64];
-            ui_editor_first_line(first, sizeof first);   /* the editor shows text files of any size */
+            kit_editor_first_line(first, sizeof first);   /* the editor shows text files of any size */
             /* the colors of its text as on disk (the editor's base): its language known, its tokens colored */
-            const char *base = ui_editor_base(M.files.root, M.files.path);
+            const char *base = kit_editor_base(M.files.root, M.files.path);
             int nspans = 0;
             if (base) free(ui_syntax_spans(ui_syntax_for_path(M.files.path, base), base, strlen(base), &nspans));
             fprintf(stderr, "selftest: preview kind=%d lines=%d shown=%d spans=%d first=%.40s\n", model_file(M.files.root, M.files.path, YC_PRIO_VISIBLE).kind,
-                    ui_editor_shows() ? ui_editor_lines() - 1 : 0, ui_editor_shows(), nspans, first[0] ? first : "-");
+                    kit_editor_shows() ? kit_editor_lines() - 1 : 0, kit_editor_shows(), nspans, first[0] ? first : "-");
             clear_env("YCODE_SELFTEST_FILE");
             next(6);
         }

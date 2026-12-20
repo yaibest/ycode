@@ -149,7 +149,7 @@ int ui_pane_split(int leaf, int side, int tab) {
     bool first = side >= 2;
     P.n[node] = (pane_node){ side == 0 || side == 2 ? NODE_ROW : NODE_COLUMN, 0.5f, first ? moved : kept, first ? kept : moved, -1 };
     M.tabs[tab].pane = fresh;
-    ui_editor_move(from, fresh, M.tabs[tab].root, M.tabs[tab].path);
+    kit_editor_move(from, fresh, M.tabs[tab].root, M.tabs[tab].path);
     ui_pane_show(tab);
     ui_panes_prune();
     return fresh;
@@ -160,7 +160,7 @@ void ui_pane_move(int tab, int leaf) {
     if (tab < 0 || tab >= M.ntabs || M.tabs[tab].pane == leaf || leaf_node(leaf) < 0) return;
     int from = M.tabs[tab].pane;
     M.tabs[tab].pane = leaf;
-    ui_editor_move(from, leaf, M.tabs[tab].root, M.tabs[tab].path);
+    kit_editor_move(from, leaf, M.tabs[tab].root, M.tabs[tab].path);
     ui_pane_show(tab);
     int left = ui_pane_tab(from);   /* the leaf it left shows another of its tabs */
     if (left >= 0) ui_pane_show(left);
@@ -181,7 +181,7 @@ void ui_panes_prune(void) {
             P.n[parent] = P.n[sibling];   /* the sibling takes the parent's place */
             P.used_node[sibling] = false;
             P.used_node[node] = false;
-            ui_editor_release(l);
+            kit_editor_release(l);
             again = true;
             break;
         }

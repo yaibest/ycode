@@ -29,7 +29,7 @@ static int disk_line(size_t ln) {
         MAP.ver = v;
         MAP.ok = false;
         size_t n = 0;
-        char *now = ui_editor_text(&n);
+        char *now = kit_editor_text(&n);
         yb_hunk *h = malloc(sizeof *h * BLAME_HUNKS);
         int32_t *map = realloc(MAP.map, sizeof *map * (lines + 1));
         if (!h || !map || !now) abort();   /* (a document's lines: small next to its text) */
@@ -80,7 +80,7 @@ static char shown_summary[256];
 static bool shown_now;   /* the last line asked had a blame (self test) */
 
 /* the line's text: "author, when · summary"; false none */
-bool ed_blame_text(size_t ln, char *out, size_t cap) {
+bool yc_ed_blame_text(size_t ln, char *out, size_t cap) {
     out[0] = 0;
     shown_now = false;
     if (!ui_pref(PREF_INLINE_BLAME)) return false;
@@ -94,4 +94,4 @@ bool ed_blame_text(size_t ln, char *out, size_t cap) {
     return true;
 }
 
-const char *ui_editor_test_blame(void) { return shown_now ? shown_summary : ""; }   /* self test: the summary drawn last frame, "" none */
+const char *kit_editor_test_blame(void) { return shown_now ? shown_summary : ""; }   /* self test: the summary drawn last frame, "" none */

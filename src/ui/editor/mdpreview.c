@@ -203,7 +203,7 @@ static float test_jump = -1;   /* self test: the preview moved as a person would
 /* before the preview's scroll is built: the leader this frame, and the other side set */
 static void sync_scroll(cui_ctx *ui, cui_scroll_info si, float pad) {
     if (MD.nanc < 2) return;
-    double now = cui_time(ui), e = ui_editor_top_line();
+    double now = cui_time(ui), e = kit_editor_top_line();
     if (e < 0) return;
     if (SY.set_editor) { SY.line = e; SY.set_editor = false; }   /* what the editor made of the line it was given (clamped) */
     /* the preview moved by itself: the wheel and its glide, the bar, keys, a jump from the outline */
@@ -214,7 +214,7 @@ static void sync_scroll(cui_ctx *ui, cui_scroll_info si, float pad) {
     if (si.user_dy != 0 || moved) { SY.lead = 2; SY.since = now; }
     if (SY.lead == 2 && now - SY.since < 0.3) {   /* the editor follows the preview */
         double line = line_of_y(si.y + pad);
-        if (fabs(line - SY.line) > 0.01) { ui_editor_scroll_line(line); SY.line = line; SY.set_editor = true; sync_events++; }
+        if (fabs(line - SY.line) > 0.01) { kit_editor_scroll_line(line); SY.line = line; SY.set_editor = true; sync_events++; }
         cui_request_wakeup(ui, 1.0f / 60);
         return;
     }
@@ -231,7 +231,7 @@ static void sync_scroll(cui_ctx *ui, cui_scroll_info si, float pad) {
 void ui_markdown_test_jump(float y) { test_jump = y; }
 static float synced_y;   /* self test: the preview's scroll last frame */
 int ui_markdown_test_sync(double *editor_line, float *preview_y, double *line_there) {
-    *editor_line = ui_editor_top_line();
+    *editor_line = kit_editor_top_line();
     *preview_y = synced_y;
     *line_there = MD.nanc >= 2 ? line_of_y(synced_y + PAD) : -1;
     return sync_events;

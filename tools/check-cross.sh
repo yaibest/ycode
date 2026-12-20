@@ -9,7 +9,7 @@ INC=(-Isrc -Ithird_party/ybase/src -Ithird_party/yagent/src -Iinclude -Ithird_pa
 COMMON=()
 while IFS= read -r f; do
     case $f in src/os/*_posix.c|src/os/*_win.c|src/os/*_mac.c|src/os/*_x11.c|src/os/*_fc.c|src/os/*_other.c|src/os/win32.c) ;; *) COMMON+=("$f") ;; esac
-done < <(find src -name '*.c' | sort)
+done < <(find src third_party/ykit/src/editor -name '*.c' | sort)   # (and YKit's editor, ycode's own until batch 18 step 4.5)
 status=0
 UNIT=($(find tests/unit -maxdepth 1 -name '*.c' | sort))   # (not tests/unit/data's samples)
 check() {   # 8 files at a time (T4: the quick check in about a minute); zig's own notes left out. ONLY_ERRORS=1: no warnings

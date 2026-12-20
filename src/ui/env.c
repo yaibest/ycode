@@ -251,7 +251,7 @@ bool ui_env_switch(const char *id) {
     if (M.env[0] && !E.identity_changed) cache_save(M.env);   /* the old remote one's list, for the next time */
     else yc_hold_free(&cache);
     M.env_cached = false;
-    ui_editor_forget_all();               /* its documents closed, unsaved edits to its backups (on its link, still current) */
+    kit_editor_forget_all();               /* its documents closed, unsaved edits to its backups (on its link, still current) */
     ui_res_switch();                      /* (on the old link, still current) */
     model_forget_all();
     ui_session_reset();

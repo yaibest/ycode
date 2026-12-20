@@ -193,6 +193,7 @@ int main(int argc, char **argv) {
     bool timing = getenv("YCODE_BENCH") && !strcmp(getenv("YCODE_BENCH"), "start");   /* where the start goes */
     bool restore = getenv("YCODE_BENCH") && !strcmp(getenv("YCODE_BENCH"), "restore");   /* a restart's things, as they come */
     double t_app = yb_now();
+    ui_editor_host_install();   /* (YKit's editor: ycode's words, keys, data and pieces) */
     ui_kit_host_install();   /* (ykit's words, marks, shortcuts and ycode's themes before the look: kit_look_install) */
     kit_look_install(cui_app_ui(app));
     double t_look = yb_now();
@@ -218,7 +219,7 @@ int main(int argc, char **argv) {
         double frame_t0 = yb_now();
         if (first && timing) fprintf(stderr, "bench: start-wait %.0f ms\n", (frame_t0 - t_ready) * 1000);   /* the first frame's events */
         cui_ctx *ui = cui_app_ui(app);
-        ui_editor_frame_begin();   /* the keys of this frame went to last frame's editors already */
+        kit_editor_frame_begin();   /* the keys of this frame went to last frame's editors already */
         term_frame_begin();        /* last frame painted: the terminals closed while building it go */
         model_frame();
         ui_settings_frame(ui);
@@ -267,7 +268,7 @@ int main(int argc, char **argv) {
     for (yc_msg *m = pending, *n; m; m = n) { n = m->next; yc_msg_free(m); }   /* left over at quit */
     pending = pending_tail = NULL;
     ui_session_flush();
-    ui_editor_flush_backups();   /* sent before the core stops */
+    kit_editor_flush_backups();   /* sent before the core stops */
     /* its agents and shells end with it; else a goodbye: closed, not crashed. No tray (Linux): nothing would show the
      * core working on, so it ends with the window as an in-process one did */
     if (yc_link_state() != YC_LINK_LOCAL && !M.core_bye)

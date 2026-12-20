@@ -207,7 +207,7 @@ static void pane_leaf(cui_ctx *ui, int leaf) {
     }
     int ti = ui_pane_tab(leaf);
     ui_tab *tab = ti >= 0 ? &M.tabs[ti] : NULL;
-    ui_editor_use(leaf);
+    kit_editor_use(leaf);
     if (focused) main_content(ui);
     else if (tab && tab->kind == TAB_FILE) ui_editor_view_idle(ui, tab);
     else if (tab && tab->kind == TAB_THREAD) ui_conversation_of(ui, model_thread(tab->thread), false);
@@ -219,7 +219,7 @@ static void pane_leaf(cui_ctx *ui, int leaf) {
         cui_box(ui, .width = CUI_FILL, .height = CUI_FILL, .align = CUI_ALIGN_CENTER, .justify = CUI_JUSTIFY_CENTER) {
             kit_text(ui, TR(common_changes), .tone = KIT_TONE_DIM);
         }
-    ui_editor_use(ui_pane_focused());
+    kit_editor_use(ui_pane_focused());
 }
 
 /* the panes and their tabs' content: A's main card, C's panel (threadpage.c) */

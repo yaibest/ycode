@@ -107,20 +107,20 @@ static void c_layout_bench(cui_ctx *ui) { (void)ui; ui_pref_set(PREF_LAYOUT, LAY
 static void c_view_files(cui_ctx *ui) { ui_set_view(ui, VIEW_FILES); }
 static void c_view_search(cui_ctx *ui) { ui_set_view(ui, VIEW_SEARCH); }
 static void c_view_git(cui_ctx *ui) { ui_set_view(ui, VIEW_GIT); }
-static void c_save(cui_ctx *ui) { (void)ui; ui_editor_run(ED_SAVE); }
-static void c_find(cui_ctx *ui) { (void)ui; ui_editor_run(ED_FIND); }
-static void c_replace(cui_ctx *ui) { (void)ui; ui_editor_run(ED_REPLACE); }
-static void c_comment(cui_ctx *ui) { (void)ui; ui_editor_run(ED_COMMENT); }
-static void c_fold(cui_ctx *ui) { (void)ui; ui_editor_run(ED_FOLD); }
-static void c_unfold(cui_ctx *ui) { (void)ui; ui_editor_run(ED_UNFOLD); }
-static void c_definition(cui_ctx *ui) { (void)ui; ui_editor_run(ED_DEFINITION); }
-static void c_usages(cui_ctx *ui) { (void)ui; ui_editor_run(ED_USAGES); }
-static void c_select_next(cui_ctx *ui) { (void)ui; ui_editor_run(ED_SELECT_NEXT); }
-static void c_bookmark(cui_ctx *ui) { (void)ui; ui_editor_run(ED_BOOKMARK); }
+static void c_save(cui_ctx *ui) { (void)ui; kit_editor_run(KIT_EDR_SAVE); }
+static void c_find(cui_ctx *ui) { (void)ui; kit_editor_run(KIT_EDR_FIND); }
+static void c_replace(cui_ctx *ui) { (void)ui; kit_editor_run(KIT_EDR_REPLACE); }
+static void c_comment(cui_ctx *ui) { (void)ui; kit_editor_run(KIT_EDR_COMMENT); }
+static void c_fold(cui_ctx *ui) { (void)ui; kit_editor_run(KIT_EDR_FOLD); }
+static void c_unfold(cui_ctx *ui) { (void)ui; kit_editor_run(KIT_EDR_UNFOLD); }
+static void c_definition(cui_ctx *ui) { (void)ui; kit_editor_run(KIT_EDR_DEFINITION); }
+static void c_usages(cui_ctx *ui) { (void)ui; kit_editor_run(KIT_EDR_USAGES); }
+static void c_select_next(cui_ctx *ui) { (void)ui; kit_editor_run(KIT_EDR_SELECT_NEXT); }
+static void c_bookmark(cui_ctx *ui) { (void)ui; kit_editor_run(KIT_EDR_BOOKMARK); }
 static void c_bookmarks(cui_ctx *ui) { ui_picker_open_query(ui, "*"); }
-static void c_format(cui_ctx *ui) { (void)ui; ui_editor_run(ED_FORMAT); }
+static void c_format(cui_ctx *ui) { (void)ui; kit_editor_run(KIT_EDR_FORMAT); }
 static void c_compact(cui_ctx *ui) { (void)ui; ui_compact(ui_shown_thread()); }
-static void c_copy_reference(cui_ctx *ui) { (void)ui; ui_editor_run(ED_COPY_REFERENCE); }
+static void c_copy_reference(cui_ctx *ui) { (void)ui; kit_editor_run(KIT_EDR_COPY_REFERENCE); }
 static void c_light(cui_ctx *ui) { (void)ui; ui_pref_set(PREF_THEME, 0); }
 static void c_dark(cui_ctx *ui) { (void)ui; ui_pref_set(PREF_THEME, 1); }
 static void c_system(cui_ctx *ui) { (void)ui; ui_pref_set(PREF_THEME, 2); }
@@ -291,7 +291,7 @@ void ui_picker_open_query(cui_ctx *ui, const char *q) {
 /* "*...": the open file's bookmarks, by a fuzzy match of their lines' text; in line order with none */
 static void rank_bookmarks(void) {
     const size_t *lines;
-    int n = ui_editor_bookmarks(&lines);
+    int n = kit_editor_bookmarks(&lines);
     char needle[256];
     size_t nq = yb_fuzzy_normalize(P.query + 1, needle, sizeof needle);
     long best[PICKER_ROWS];
@@ -299,7 +299,7 @@ static void rank_bookmarks(void) {
     for (int i = 0; i < n; i++) {
         if (!nq) { if (P.nhits == PICKER_ROWS) break; P.hits[P.nhits++] = i; continue; }
         char text[200];
-        ui_editor_line_text(lines[i], text, sizeof text);
+        kit_editor_line_text(lines[i], text, sizeof text);
         long sc = yb_fuzzy_score(needle, nq, text, NULL);
         if (sc < 0 || (P.nhits == PICKER_ROWS && sc <= best[PICKER_ROWS - 1])) continue;
         yb_topk_add(best, P.hits, &P.nhits, PICKER_ROWS, sc, i);
@@ -310,14 +310,14 @@ static void rank_bookmarks(void) {
 /* "!...": the open file's problems (lint step 2), errors and warnings first, by a fuzzy match of what they say */
 static void rank_problems(void) {
     const yb_problem *pr;
-    int n = ui_editor_problems(&pr);
+    int n = kit_editor_problems(&pr);
     char needle[256];
     size_t nq = yb_fuzzy_normalize(P.query + 1, needle, sizeof needle);
     P.nhits = 0;
     for (int pass = 0; pass < 2; pass++)
         for (int i = 0; i < n && P.nhits < PICKER_ROWS; i++) {
             if ((pass == 0) != (pr[i].level <= YB_PROB_WARNING)) continue;
-            if (nq && yb_fuzzy_score(needle, nq, ui_editor_problem_text(&pr[i]), NULL) < 0) continue;
+            if (nq && yb_fuzzy_score(needle, nq, kit_editor_problem_text(&pr[i]), NULL) < 0) continue;
             P.hits[P.nhits++] = i;
         }
     if (P.sel >= P.nhits) P.sel = P.nhits ? P.nhits - 1 : 0;
@@ -326,7 +326,7 @@ static void rank_problems(void) {
 /* "@...": the open file's symbols, by a fuzzy match of their names; in file order with no name */
 static void rank_symbols(void) {
     int n = 0;
-    const yb_symbol *s = ui_editor_symbols(&n);
+    const yb_symbol *s = kit_editor_symbols(&n);
     char needle[256];
     size_t nq = yb_fuzzy_normalize(P.query + 1, needle, sizeof needle);
     long best[PICKER_ROWS];
@@ -485,27 +485,27 @@ static void choose(int64_t root, int i) {
         if (line > 0) M.files.goto_line = line;
     } else if (P.query[0] == '@') {   /* to a symbol: its name selected */
         int n = 0;
-        const yb_symbol *s = ui_editor_symbols(&n);
+        const yb_symbol *s = kit_editor_symbols(&n);
         if (i >= 0 && i < P.nhits && P.hits[i] < n) {
             const yb_symbol *y = &s[P.hits[i]];
             M.files.goto_line = y->line + 1;
             M.files.goto_at = y->col;
             M.files.goto_len = (int)strlen(y->name);
-            ui_editor_focus_next();
+            kit_editor_focus_next();
         }
     } else if (P.query[0] == '!') {   /* to a problem */
         const yb_problem *pr;
-        int n = ui_editor_problems(&pr);
+        int n = kit_editor_problems(&pr);
         if (i >= 0 && i < P.nhits && P.hits[i] < n) {
             M.files.goto_line = (int)pr[P.hits[i]].line + 1;
             M.files.goto_at = (int)pr[P.hits[i]].col;
             M.files.goto_len = (int)pr[P.hits[i]].len;
-            ui_editor_focus_next();
+            kit_editor_focus_next();
         }
     } else if (P.query[0] == '*') {   /* to a bookmark's line */
         const size_t *lines;
-        int n = ui_editor_bookmarks(&lines);
-        if (i >= 0 && i < P.nhits && P.hits[i] < n) { M.files.goto_line = (int)lines[P.hits[i]] + 1; ui_editor_focus_next(); }
+        int n = kit_editor_bookmarks(&lines);
+        if (i >= 0 && i < P.nhits && P.hits[i] < n) { M.files.goto_line = (int)lines[P.hits[i]] + 1; kit_editor_focus_next(); }
     } else if (i >= 0 && i < P.nhits && P.hits[i] < index_n()) ui_tab_open_file(root, IX->p[P.hits[i]], false);
     picker_close(choose_ui);
 }
@@ -725,7 +725,7 @@ void ui_picker(cui_ctx *ui, float width) {
                 }
                 if (symbol_mode) {
                     int ns = 0;
-                    const yb_symbol *syms = ui_editor_symbols(&ns);
+                    const yb_symbol *syms = kit_editor_symbols(&ns);
                     for (int i = 0; i < P.nhits && P.hits[i] < ns; i++) {
                         const yb_symbol *y = &syms[P.hits[i]];
                         symbol_paint sp;
@@ -746,11 +746,11 @@ void ui_picker(cui_ctx *ui, float width) {
                 }
                 if (problem_mode) {   /* a problem: what it says, its line at the right */
                     const yb_problem *pr;
-                    int np = ui_editor_problems(&pr);
+                    int np = kit_editor_problems(&pr);
                     for (int i = 0; i < P.nhits && P.hits[i] < np; i++) {
                         command_paint cp;
                         memset(&cp, 0, sizeof cp);
-                        yb_snprintf(cp.name, sizeof cp.name, "%s", ui_editor_problem_text(&pr[P.hits[i]]));
+                        yb_snprintf(cp.name, sizeof cp.name, "%s", kit_editor_problem_text(&pr[P.hits[i]]));
                         TRF(cp.keys, sizeof cp.keys, picker_line, TN("line", pr[P.hits[i]].line + 1));
                         cp.selected = i == P.sel;
                         char id[24];
@@ -765,11 +765,11 @@ void ui_picker(cui_ctx *ui, float width) {
                 }
                 if (mark_mode) {   /* a bookmark: its line's text, the line number at the right */
                     const size_t *lines;
-                    int nm = ui_editor_bookmarks(&lines);
+                    int nm = kit_editor_bookmarks(&lines);
                     for (int i = 0; i < P.nhits && P.hits[i] < nm; i++) {
                         command_paint cp;
                         memset(&cp, 0, sizeof cp);
-                        ui_editor_line_text(lines[P.hits[i]], cp.name, sizeof cp.name);
+                        kit_editor_line_text(lines[P.hits[i]], cp.name, sizeof cp.name);
                         if (!cp.name[0]) yb_snprintf(cp.name, sizeof cp.name, "%s", TR(picker_empty_line));
                         TRF(cp.keys, sizeof cp.keys, picker_line, TN("line", lines[P.hits[i]] + 1));
                         cp.selected = i == P.sel;

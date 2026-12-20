@@ -1965,9 +1965,11 @@ void model_apply(yc_msg *m) {
         if (!m->i1 && m->i2 == CMD_GIT_COMMIT) { yb_replace(&M.git_fail, m->s1); M.git_fail_root = m->thread; }   /* for the agent to fix */
         break;
     case EV_RUN_CONFIGS: ui_term_run_configs_edited(m->thread); break;
-    case EV_FORMATTED: ui_editor_formatted(m->thread, m->seq, m->s1, m->s2, m->s3); break;
+    case EV_FORMATTED:   /* (no formatter for the language: said quietly) */
+        kit_editor_formatted(m->thread, m->seq, m->s1, m->s2, m->s3, m->s3 && !strncmp(m->s3, YC_T("core-no-formatter"), strlen(YC_T("core-no-formatter"))));
+        break;
     case EV_FILE_SAVED:
-        if (m->s1) ui_editor_saved(m->thread, m->s1, m->i1);
+        if (m->s1) kit_editor_saved(m->thread, m->s1, m->i1);
         if (!m->i1 && m->s2) { yb_replace(&M.toast_text, m->s2); M.toast_tone = 2; }
         break;
     case EV_FILE_OP: ui_files_op_done(m->thread, m->i1, m->i2 != 0, m->s1, m->s2, m->s3); break;

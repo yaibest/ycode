@@ -1,30 +1,10 @@
-/* The editor's context menu actions (editor_internal.h): paste, copy a reference, bookmarks, format, ask the
- * agent about the selection. Split from editor.c (S1). */
+/* The editor's context menu actions that are ycode's (editor_internal.h): format, ask the agent about the
+ * selection or its problems (paste, copy a reference, bookmarks: YKit's ops.c). Split from editor.c (S1). */
 #include "ui/editor/editor_internal.h"
-
-void paste(cui_ctx *ui) {
-    if (D.read_only) return;
-    const char *clip = cui_get_clipboard_text(ui);
-    if (clip && *clip) { ed_action act = { 0, false, false, false, clip, strlen(clip) }; apply_all(ui, &act, YB_EDIT_OTHER); }
-}
-
-/* "path:line", or "path:first-last" over a selection's lines (Winc's copy reference) */
-void copy_reference(void) {
-    if (!D.text || !D.path) return;
-    size_t a = sel_from(), b = sel_to();
-    size_t l0 = yb_text_line_of(D.text, a) + 1, l1 = yb_text_line_of(D.text, b > a ? b - 1 : b) + 1;
-    char ref[1100];
-    if (l0 == l1) yb_snprintf(ref, sizeof ref, "%s:%zu", D.path, l0);
-    else yb_snprintf(ref, sizeof ref, "%s:%zu-%zu", D.path, l0, l1);
-    cui_set_clipboard_text(D.ui, ref);
-}
-
-bool line_bookmarked(void) { return D.text && D.bm && yb_bookmarks_has(D.bm, yb_text_line_of(D.text, D.caret)); }
-void toggle_bookmark(void) { if (D.text && D.bm) yb_bookmarks_toggle(D.bm, yb_text_line_of(D.text, D.caret)); }
 
 /* the document through its language's formatter (core/fs/format.c): one edit when the answer comes,
  * dropped when the text was edited meanwhile */
-void format_doc(void) {
+void yc_ed_format_doc(void) {
     static int counter;
     if (!D.text || !D.path || D.format_seq) return;
     if (D.read_only) { yb_replace(&M.toast_text, TR(editor_read_only)); M.toast_tone = 0; return; }
@@ -36,7 +16,7 @@ void format_doc(void) {
     free(s);
 }
 
-void ask_agent(void) {
+void yc_ed_ask_agent(void) {
     ui_thread *t = M.selected > 0 ? model_thread(M.selected) : NULL;
     if (t && t->root != D.root) t = NULL;
     for (int i = 0; i < M.nthreads && !t; i++) if (M.threads[i]->root == D.root) t = M.threads[i];   /* newest first */
@@ -68,7 +48,7 @@ void ask_agent(void) {
 /* lint step 2, "Fix the problems": the file's errors and warnings as a message in the composer of the thread on its
  * folder (as ask_agent finds it), each "path:line: what  `the line`"; not sent: the person reads it first */
 #define FIX_MAX 20   /* problems in the message; past them "and N more" */
-bool ed_fix_problems(void) {
+bool yc_ed_fix_problems(void) {
     int n = 0, nsp;
     const yb_problem *sp = ed_problems(&nsp);
     for (int k = 0; k < nsp; k++) n += sp[k].level <= YB_PROB_WARNING;
