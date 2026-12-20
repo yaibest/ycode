@@ -11,6 +11,8 @@
 # Before it, npf_path_tests: the path manager's unit tests (third_party/libnpf/tests/path_tests.c).
 # The target "ybase" is ybase's own fuzz targets (third_party/ybase/tools/fuzz.sh: base, text, syntax, media, diagram and
 # os's parsers), built in third_party/ybase/build-fuzz with this checkout's third_party/. Also in the default list.
+# The target "yagent" is YAgent's (third_party/yagent/tools/fuzz.sh: the model APIs' streams, JSON lines, tool details,
+# ACP's _meta, the MCP files, the models' metadata), with this checkout's ybase. Also in the default list.
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 SECONDS_EACH=60
@@ -18,12 +20,14 @@ if [ "${1:-}" = replay ]; then SECONDS_EACH=0; shift; elif [[ "${1:-}" =~ ^[0-9]
 TARGETS=("$@")
 NPF=0
 YBASE=0
-[ ${#TARGETS[@]} -eq 0 ] && NPF=1 && YBASE=1
+YAGENT=0
+[ ${#TARGETS[@]} -eq 0 ] && NPF=1 && YBASE=1 && YAGENT=1
 for i in "${!TARGETS[@]}"; do [ "${TARGETS[$i]}" = npf ] && { NPF=1; unset 'TARGETS[i]'; }; done
 for i in "${!TARGETS[@]}"; do [ "${TARGETS[$i]}" = ybase ] && { YBASE=1; unset 'TARGETS[i]'; }; done
+for i in "${!TARGETS[@]}"; do [ "${TARGETS[$i]}" = yagent ] && { YAGENT=1; unset 'TARGETS[i]'; }; done
 TARGETS=("${TARGETS[@]+"${TARGETS[@]}"}")
-[ ${#TARGETS[@]} -eq 0 ] && { [ "$NPF" = 1 ] || [ "$YBASE" = 1 ]; } && [ $# -gt 0 ] && TARGETS=()   # only npf / ybase asked
-[ ${#TARGETS[@]} -eq 0 ] && [ $# -eq 0 ] && TARGETS=(fuzz_jsonl fuzz_wire fuzz_bridge_banner fuzz_zc fuzz_platform fuzz_envroute fuzz_browse fuzz_client fuzz_git fuzz_driver fuzz_docsync fuzz_runconfig fuzz_import fuzz_tooldetail fuzz_acpmeta fuzz_http fuzz_fontface fuzz_term fuzz_markdown fuzz_models fuzz_modelmeta fuzz_checkers fuzz_theme fuzz_mcpimport fuzz_memlines fuzz_msgcard fuzz_roles fuzz_skillmd fuzz_usage fuzz_quota fuzz_textjob fuzz_update fuzz_llm fuzz_telegram)
+[ ${#TARGETS[@]} -eq 0 ] && { [ "$NPF" = 1 ] || [ "$YBASE" = 1 ] || [ "$YAGENT" = 1 ]; } && [ $# -gt 0 ] && TARGETS=()   # only npf / ybase asked
+[ ${#TARGETS[@]} -eq 0 ] && [ $# -eq 0 ] && TARGETS=(fuzz_wire fuzz_bridge_banner fuzz_zc fuzz_platform fuzz_envroute fuzz_browse fuzz_client fuzz_git fuzz_driver fuzz_docsync fuzz_runconfig fuzz_import fuzz_http fuzz_fontface fuzz_term fuzz_markdown fuzz_models fuzz_checkers fuzz_theme fuzz_memlines fuzz_msgcard fuzz_roles fuzz_skillmd fuzz_usage fuzz_quota fuzz_textjob fuzz_update fuzz_telegram)
 
 CC=${CC:-}
 if [ -z "$CC" ]; then
@@ -84,4 +88,10 @@ if [ "$YBASE" = 1 ]; then   # ybase's targets, with its own script (its seeds in
     YB=$ROOT/third_party/ybase
     YBASE_DEPS_FROM=$ROOT "$YB/tools/fetch-deps.sh" >/dev/null
     if [ "$SECONDS_EACH" = 0 ]; then CC=${CC:-} "$YB/tools/fuzz.sh" replay | tail -1; else CC=${CC:-} "$YB/tools/fuzz.sh" "$SECONDS_EACH" | tail -1; fi
+fi
+
+if [ "$YAGENT" = 1 ]; then   # YAgent's targets, with its own script (its seeds in third_party/yagent/tests/fuzz/corpus)
+    YA=$ROOT/third_party/yagent
+    YAGENT_YBASE_FROM=$ROOT/third_party/ybase YBASE_DEPS_FROM=$ROOT "$YA/tools/fetch-deps.sh" >/dev/null
+    if [ "$SECONDS_EACH" = 0 ]; then CC=${CC:-} "$YA/tools/fuzz.sh" replay | tail -1; else CC=${CC:-} "$YA/tools/fuzz.sh" "$SECONDS_EACH" | tail -1; fi
 fi

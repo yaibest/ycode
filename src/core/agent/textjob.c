@@ -14,8 +14,8 @@
  * a direct one never waits behind a CLI one), YC_TEXTJOB_QUEUE waiting; a cancel ends its process group and its
  * callback is not called again. Loop thread only. */
 #include "core/core_internal.h"
-#include "core/agent/acp.h"
-#include "core/llm/llm.h"
+#include "rpc/acp.h"
+#include "llm/llm.h"
 #include "core/usage/usage.h"
 #include "os/env.h"
 #include <stdio.h>
@@ -32,7 +32,7 @@ typedef struct tjob {
     int cli;                     /* TJ_CLAUDE, TJ_CODEX, TJ_HTTP */
     bool urgent;                 /* yc_textjob_req's: waits ahead of the ones that are not */
     uint64_t llm;                /* TJ_HTTP: its request (core/llm) */
-    yc_rpc *rpc;
+    ya_rpc *rpc;
     int64_t init_id, thread_id_req, turn_id_req;
     char *thread;                /* Codex: its thread's id */
     yb_buf text;                 /* what came so far (deltas) */
@@ -95,7 +95,7 @@ static void take_delta(tjob *j, const char *s, size_t n) {
     }
     if (j->cut) {
         finish(j, YC_TEXTJOB_DONE, j->text.p ? j->text.p : "", j->text.len);
-        if (j->rpc) yc_rpc_kill(j->rpc);
+        if (j->rpc) ya_rpc_kill(j->rpc);
     }
 }
 
@@ -119,7 +119,7 @@ static void codex_turn(tjob *j) {
     yyjson_mut_obj_add_str(d, part, "text", j->prompt);
     yyjson_mut_arr_append(input, part);
     yyjson_mut_obj_add_val(d, p, "input", input);
-    j->turn_id_req = yc_rpc_request_by(j->rpc, "turn/start", d, p, YC_TEXTJOB_SECONDS);
+    j->turn_id_req = ya_rpc_request_by(j->rpc, "turn/start", d, p, YC_TEXTJOB_SECONDS);
 }
 
 static void codex_thread(tjob *j) {
@@ -137,10 +137,10 @@ static void codex_thread(tjob *j) {
     yyjson_mut_obj_add_int(d, cfg, "project_doc_max_bytes", 0);
     yyjson_mut_obj_add_str(d, cfg, "web_search", "disabled");
     yyjson_mut_obj_add_val(d, p, "config", cfg);
-    j->thread_id_req = yc_rpc_request_by(j->rpc, "thread/start", d, p, YC_TEXTJOB_SECONDS);
+    j->thread_id_req = ya_rpc_request_by(j->rpc, "thread/start", d, p, YC_TEXTJOB_SECONDS);
 }
 
-static void on_message(yc_rpc *r, yyjson_val *msg, void *u) {
+static void on_message(ya_rpc *r, yyjson_val *msg, void *u) {
     tjob *j = u;
     if (!j || j->ended) return;
     const char *text = NULL;
@@ -155,7 +155,7 @@ static void on_message(yc_rpc *r, yyjson_val *msg, void *u) {
             ST.tokens_out += (uint64_t)yyjson_get_uint(yyjson_obj_get(us, "output_tokens"));
             if (k == YC_TJ_RESULT) take_end(j, text, n);
             else { char *why = yb_strndup(text, yb_utf8_cut(text, n, 400)); fail_with(j, why); free(why); }
-            yc_rpc_kill(r);
+            ya_rpc_kill(r);
         }
         return;
     }
@@ -164,7 +164,7 @@ static void on_message(yc_rpc *r, yyjson_val *msg, void *u) {
     const char *method = yc_jstr(msg, "method");
     if (id && method) {   /* a request of the server's: an approval, a question; never wanted here */
         char *idj = yyjson_val_write(id, 0, NULL);
-        yc_rpc_respond_error(r, idj ? idj : "0", -32601, "not supported");
+        ya_rpc_respond_error(r, idj ? idj : "0", -32601, "not supported");
         free(idj);
         return;
     }
@@ -174,15 +174,15 @@ static void on_message(yc_rpc *r, yyjson_val *msg, void *u) {
         if (err) {
             const char *m = yc_jstr(err, "message");
             fail_with(j, m ? m : "request failed");
-            yc_rpc_kill(r);
+            ya_rpc_kill(r);
             return;
         }
         if (rid == j->init_id) {
-            yc_rpc_notify(r, "initialized", yyjson_mut_doc_new(NULL), NULL);
+            ya_rpc_notify(r, "initialized", yyjson_mut_doc_new(NULL), NULL);
             codex_thread(j);
         } else if (rid == j->thread_id_req) {
             const char *tid = yc_jstr(yyjson_obj_get(yyjson_obj_get(msg, "result"), "thread"), "id");
-            if (!tid) { fail_with(j, "thread/start gave no thread"); yc_rpc_kill(r); return; }
+            if (!tid) { fail_with(j, "thread/start gave no thread"); ya_rpc_kill(r); return; }
             j->thread = yb_strdup(tid);
             codex_turn(j);
         }
@@ -204,11 +204,11 @@ static void on_message(yc_rpc *r, yyjson_val *msg, void *u) {
         ST.tokens_in += j->usage_in; ST.tokens_out += j->usage_out;
         if (k == YC_TJ_END) take_end(j, NULL, 0);
         else { char *why = yb_strndup(text, yb_utf8_cut(text, n, 400)); fail_with(j, why); free(why); }
-        yc_rpc_kill(r);
+        ya_rpc_kill(r);
     }
 }
 
-static void on_exit_cb(yc_rpc *r, int64_t status, const char *tail, void *u) {
+static void on_exit_cb(ya_rpc *r, int64_t status, const char *tail, void *u) {
     (void)r;
     tjob *j = u;
     if (!j) return;
@@ -225,7 +225,7 @@ static void on_exit_cb(yc_rpc *r, int64_t status, const char *tail, void *u) {
     job_release(j);
 }
 
-static const yc_rpc_handlers HANDLERS = { on_message, on_exit_cb, NULL };
+static const ya_rpc_handlers HANDLERS = { on_message, on_exit_cb, NULL };
 
 static void on_deadline(uv_timer_t *t) {
     tjob *j = t->data;
@@ -233,7 +233,7 @@ static void on_deadline(uv_timer_t *t) {
     char *why = yc_t("core-text-timeout", NULL, NULL);
     fail_with(j, why);
     free(why);
-    if (j->rpc) yc_rpc_kill(j->rpc);
+    if (j->rpc) ya_rpc_kill(j->rpc);
 }
 
 /* ---- TJ_HTTP: asked directly (core/llm) ---- */
@@ -244,15 +244,15 @@ void yc_textjob_usage_direct(const char *agent, const char *model, uint64_t in, 
     yc_usage_add_direct(id, a ? a->provider : NULL, model, (int64_t)in, (int64_t)out);
 }
 
-static void on_llm(void *u, const yc_llm_event *e) {
+static void on_llm(void *u, const ya_llm_event *e) {
     tjob *j = u;
-    if (e->kind == YC_LLM_TEXT) take_delta(j, e->text, e->n);
-    else if (e->kind == YC_LLM_USAGE) {
+    if (e->kind == YA_LLM_TEXT) take_delta(j, e->text, e->n);
+    else if (e->kind == YA_LLM_USAGE) {
         if (e->in) j->usage_in = (uint64_t)e->in;
         if (e->out) j->usage_out = (uint64_t)e->out;
-    } else if (e->kind == YC_LLM_DONE || e->kind == YC_LLM_ERROR) {
+    } else if (e->kind == YA_LLM_DONE || e->kind == YA_LLM_ERROR) {
         j->llm = 0;
-        if (e->kind == YC_LLM_DONE) take_end(j, NULL, 0);
+        if (e->kind == YA_LLM_DONE) take_end(j, NULL, 0);
         else {
             char *why = e->n ? yb_strndup(e->text, e->n) : NULL;
             fail_with(j, why ? why : YC_T("core-direct-failed"));
@@ -275,12 +275,12 @@ static void ask_direct(tjob *j) {
         job_release(j);
         return;
     }
-    yc_llm_msg m[] = { { "user", j->prompt } };
+    ya_llm_msg m[] = { { "user", j->prompt } };
     size_t tokens = j->max_out / 2 + 256;   /* (room for the answer: a token is at least about two bytes) */
-    yc_llm_req r = { .api = yc_direct_api(a), .base_url = url, .key = key, .model = j->model, .system = j->system, .msgs = m, .nmsgs = 1,
-                     .max_tokens = tokens > 32000 ? 32000 : (int)tokens, .think = YC_LLM_THINK_OFF, .temperature = -1,
+    ya_llm_req r = { .api = yc_direct_api(a), .base_url = url, .key = key, .model = j->model, .system = j->system, .msgs = m, .nmsgs = 1,
+                     .max_tokens = tokens > 32000 ? 32000 : (int)tokens, .think = YA_LLM_THINK_OFF, .temperature = -1,
                      .total_ms = (int)(YC_TEXTJOB_SECONDS * 1000), .idle_ms = 60000, .max_text = j->max_out + 1, .allow_lan = a->allow_lan };
-    j->llm = yc_llm_start(&r, on_llm, j);
+    j->llm = ya_llm_start(&r, on_llm, j);
     if (key) memset(key, 0, strlen(key));
     free(url); free(key); free(missing);
 }
@@ -322,7 +322,7 @@ static void spawn(tjob *j) {
     argv[n] = NULL;
     char *extra[] = { "CLAUDE_CODE_ENTRYPOINT=ycode", "YCODE_TEXT_RUN=1", NULL };   /* (the tests' mocks tell it from a session) */
     char **env = yc_agent_env(a, extra, &err);
-    j->rpc = env ? yc_rpc_spawn(&CORE.loop, argv, j->folder, env, &HANDLERS, j, &err) : NULL;
+    j->rpc = env ? ya_rpc_spawn(&CORE.loop, argv, j->folder, env, &HANDLERS, j, &err) : NULL;
     yb_env_free_list(env);
     yc_argv_free(base);
     for (int i = 0; i < nown; i++) free(own[i]);
@@ -347,16 +347,16 @@ static void spawn(tjob *j) {
         yyjson_mut_obj_add_str(d, m, "content", j->prompt);
         yyjson_mut_obj_add_val(d, root, "message", m);
         yyjson_mut_doc_set_root(d, root);
-        yc_rpc_send(j->rpc, d);
+        ya_rpc_send(j->rpc, d);
     } else {
-        yc_rpc_set_bare(j->rpc, true);
+        ya_rpc_set_bare(j->rpc, true);
         yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
         yyjson_mut_val *p = yyjson_mut_obj(d), *info = yyjson_mut_obj(d);
         yyjson_mut_obj_add_str(d, info, "name", "ycode");
         yyjson_mut_obj_add_str(d, info, "title", "YCode");   /* (the name stays ycode: an identifier) */
         yyjson_mut_obj_add_str(d, info, "version", "0.2.0");
         yyjson_mut_obj_add_val(d, p, "clientInfo", info);
-        j->init_id = yc_rpc_request_by(j->rpc, "initialize", d, p, YC_TEXTJOB_SECONDS);
+        j->init_id = ya_rpc_request_by(j->rpc, "initialize", d, p, YC_TEXTJOB_SECONDS);
     }
 }
 
@@ -538,8 +538,8 @@ void yc_textjob_cancel(uint64_t id) {
         if (j->id == id) {
             if (!j->ended) ST.cancelled++;
             j->ended = true;   /* fn is not called again */
-            if (j->rpc) yc_rpc_kill(j->rpc);   /* its exit releases it */
-            if (j->llm) { yc_llm_cancel(j->llm); j->llm = 0; job_release(j); }   /* (a direct one: no exit to wait for) */
+            if (j->rpc) ya_rpc_kill(j->rpc);   /* its exit releases it */
+            if (j->llm) { ya_llm_cancel(j->llm); j->llm = 0; job_release(j); }   /* (a direct one: no exit to wait for) */
             return;
         }
 }
@@ -551,7 +551,7 @@ void yc_textjob_shutdown(void) {
     for (tjob *j = running, *nx; j; j = nx) {
         nx = j->next;
         j->ended = true;
-        if (j->rpc) yc_rpc_kill(j->rpc);
-        if (j->llm) { yc_llm_cancel(j->llm); j->llm = 0; job_release(j); }
+        if (j->rpc) ya_rpc_kill(j->rpc);
+        if (j->llm) { ya_llm_cancel(j->llm); j->llm = 0; job_release(j); }
     }
 }

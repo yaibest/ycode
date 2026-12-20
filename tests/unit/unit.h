@@ -43,8 +43,6 @@ char *unit_tmpdir(char *buf, size_t cap, const char *prefix);
 void unit_rmtree(const char *dir);
 #define CHECK(cond) do { unit_checks++; if (!(cond)) { unit_failures++; printf("  FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); } } while (0)
 
-void test_tooldetail(void);
-void test_acp_meta(void);
 void test_fonts(void);
 void test_theme(void);
 void test_icons(void);
@@ -58,7 +56,6 @@ void test_update(void);
 void test_bridgeline(void);
 void test_roles(void);
 void test_skills(void);
-void test_mcplib(void);
 void test_bot(void);
 void test_memlines(void);
 void test_telegram(void);
@@ -79,7 +76,6 @@ void test_path_under(void);
 void test_wtname(void);
 void test_lint(void);
 void test_models(void);
-void test_modelmeta(void);
 void test_route(void);
 void test_hold(void);
 void test_chan(void);
@@ -94,6 +90,5 @@ void test_items(void);
 void test_res(void);
 void test_res_home(void);
 void test_net(void);
-void test_llm(void);
 
 #endif

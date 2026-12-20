@@ -15,9 +15,9 @@
  *   control_response           answers to our initialize / interrupt / set_* requests
  *   control_cancel_request     a permission prompt is no longer wanted
  * stdin lines: user messages, control_request, control_response. */
-#include "core/agent/acp.h"
+#include "rpc/acp.h"
 #include "core/core_internal.h"
-#include "core/agent/tooldetail.h"
+#include "tool/tooldetail.h"
 #include "core/agent/import.h"
 #include "core/mcp/mcp.h"
 #include "os/env.h"
@@ -26,7 +26,7 @@
 #include <string.h>
 
 typedef struct {
-    yc_rpc *rpc;
+    ya_rpc *rpc;
     int next_req;
     char *model, *mode;           /* current choices, for the config options */
     char *effort;                 /* the thinking level in effect (get_settings' applied.effort), NULL not known yet */
@@ -171,7 +171,7 @@ static int send_control(cl_sess *s, const char *subtype, const char *key, const 
     if (key) yyjson_mut_obj_add_strcpy(d, req, key, value);
     yyjson_mut_obj_add_val(d, root, "request", req);
     yyjson_mut_doc_set_root(d, root);
-    yc_rpc_send(s->rpc, d);
+    ya_rpc_send(s->rpc, d);
     return reqn;
 }
 
@@ -185,7 +185,7 @@ static void send_control_response(cl_sess *s, const char *request_id, yyjson_mut
     else yyjson_mut_obj_add_val(d, r, "response", response ? response : yyjson_mut_obj(d));
     yyjson_mut_obj_add_val(d, root, "response", r);
     yyjson_mut_doc_set_root(d, root);
-    yc_rpc_send(s->rpc, d);
+    ya_rpc_send(s->rpc, d);
 }
 
 /* Images go as base64 blocks; other files as @path mentions, which Claude Code reads itself. */
@@ -228,7 +228,7 @@ static void send_user(cl_sess *s, const char *text, const yc_files *files) {
     yyjson_mut_obj_add_null(d, root, "parent_tool_use_id");
     yyjson_mut_obj_add_str(d, root, "session_id", "");
     yyjson_mut_doc_set_root(d, root);
-    yc_rpc_send(s->rpc, d);
+    ya_rpc_send(s->rpc, d);
 }
 
 /* ---- config options, in the ACP shape the UI understands ---- */
@@ -361,7 +361,7 @@ static void send_flag(cl_sess *s, const char *key, const char *value) {
     yyjson_mut_obj_add_val(d, req, "settings", set);
     yyjson_mut_obj_add_val(d, root, "request", req);
     yyjson_mut_doc_set_root(d, root);
-    yc_rpc_send(s->rpc, d);
+    ya_rpc_send(s->rpc, d);
 }
 
 /* ---- reading ---- */
@@ -430,7 +430,7 @@ static void on_assistant(yc_thread *t, yyjson_val *msg) {
             if (x) {
                 char *in = yc_jwrite(yyjson_obj_get(b, "input"));
                 yc_ev_tool(x, yc_jstr(b, "id"), step, tool_kind(name), TS_RUNNING, in, NULL);
-                char *det = yc_detail_claude_use(name, yyjson_obj_get(b, "input"), yc_thread_cwd(t));
+                char *det = ya_detail_claude_use(name, yyjson_obj_get(b, "input"), yc_thread_cwd(t));
                 yc_ev_tool_detail(x, yc_jstr(b, "id"), det);
                 free(det);
                 free(in);
@@ -480,7 +480,7 @@ static void on_assistant(yc_thread *t, yyjson_val *msg) {
         char *title = tool_title(t, name, input);
         char *in = yc_jwrite(input);
         yc_ev_tool(t, yc_jstr(b, "id"), title, tool_kind(name), TS_RUNNING, in, NULL);
-        char *det = yc_detail_claude_use(name, input, yc_thread_cwd(t));
+        char *det = ya_detail_claude_use(name, input, yc_thread_cwd(t));
         yc_ev_tool_detail(t, yc_jstr(b, "id"), det);
         free(det);
         if (!strcmp(tool_kind(name), "agent"))   /* its sub-agent's own conversation, its prompt the first message */
@@ -502,7 +502,7 @@ static void result_detail(yc_thread *t, yc_thread *into, yyjson_val *msg, yyjson
     yyjson_val *b;
     yyjson_arr_foreach(content, i, n, b) if (yc_jstr(b, "type") && !strcmp(yc_jstr(b, "type"), "tool_result")) { results++; tid = yc_jstr(b, "tool_use_id"); }
     if (results != 1) return;
-    char *det = yc_detail_claude_result(r, yc_thread_cwd(t));
+    char *det = ya_detail_claude_result(r, yc_thread_cwd(t));
     yc_ev_tool_detail(into, tid, det);
     free(det);
 }
@@ -934,7 +934,7 @@ static void on_rate_limit(yc_thread *t, yyjson_val *msg) {
     else sess(t)->limited_until = 0;
 }
 
-static void on_message(yc_rpc *r, yyjson_val *msg, void *u) {
+static void on_message(ya_rpc *r, yyjson_val *msg, void *u) {
     yc_thread *t = u;
     if (!t || !t->drv) return;
     const char *type = yc_jstr(msg, "type");
@@ -961,7 +961,7 @@ static void free_sess(cl_sess *s) {
     free(s);
 }
 
-static void on_agent_exit(yc_rpc *r, int64_t status, const char *tail, void *u) {
+static void on_agent_exit(ya_rpc *r, int64_t status, const char *tail, void *u) {
     yc_thread *t = u;
     if (!t) return;
     cl_sess *s = sess(t);
@@ -990,7 +990,7 @@ static void on_agent_exit(yc_rpc *r, int64_t status, const char *tail, void *u) 
     free(e);
 }
 
-static const yc_rpc_handlers RPC = { on_message, on_agent_exit };
+static const ya_rpc_handlers RPC = { on_message, on_agent_exit };
 
 /* ---- the catalog's probe (catalog.c): the CLI started only to answer initialize (its models, each model's thinking
  * levels) and get_settings (the level it uses when none is chosen); no message written, so no model is called. None
@@ -998,7 +998,7 @@ static const yc_rpc_handlers RPC = { on_message, on_agent_exit };
  * is made (checked with 2.1.319, 2026-12-04; the models are the same with or without them) ---- */
 typedef struct { char *agent; } cl_probe;
 
-static void probe_control(yc_rpc *r, const char *id, const char *subtype) {
+static void probe_control(ya_rpc *r, const char *id, const char *subtype) {
     yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
     yyjson_mut_val *root = yyjson_mut_obj(d), *req = yyjson_mut_obj(d);
     yyjson_mut_obj_add_str(d, root, "type", "control_request");
@@ -1006,10 +1006,10 @@ static void probe_control(yc_rpc *r, const char *id, const char *subtype) {
     yyjson_mut_obj_add_str(d, req, "subtype", subtype);
     yyjson_mut_obj_add_val(d, root, "request", req);
     yyjson_mut_doc_set_root(d, root);
-    yc_rpc_send(r, d);
+    ya_rpc_send(r, d);
 }
 
-static void probe_message(yc_rpc *r, yyjson_val *msg, void *u) {
+static void probe_message(ya_rpc *r, yyjson_val *msg, void *u) {
     cl_probe *p = u;
     const char *type = yc_jstr(msg, "type");
     if (!p || !type || strcmp(type, "control_response")) return;
@@ -1021,22 +1021,22 @@ static void probe_message(yc_rpc *r, yyjson_val *msg, void *u) {
         char *json = yyjson_is_arr(models) ? yyjson_val_write(models, 0, NULL) : NULL;
         if (json) yc_catalog_put(p->agent, json, NULL, yc_jstr(payload, "claude_code_version"));
         free(json);
-        if (!json) yc_rpc_kill(r);   /* an error, or no models: nothing more to learn */
+        if (!json) ya_rpc_kill(r);   /* an error, or no models: nothing more to learn */
     } else if (!strcmp(rid, "yc_probe_set")) {
         const char *effort = yc_jstr(yyjson_obj_get(payload, "applied"), "effort");
         if (effort) yc_catalog_put(p->agent, NULL, effort, NULL);
-        yc_rpc_kill(r);   /* done */
+        ya_rpc_kill(r);   /* done */
     }
 }
 
-static void probe_exit(yc_rpc *r, int64_t status, const char *tail, void *u) {
+static void probe_exit(ya_rpc *r, int64_t status, const char *tail, void *u) {
     (void)r; (void)status; (void)tail;
     cl_probe *p = u;
     if (p) { free(p->agent); free(p); }
     yc_catalog_probe_done();
 }
 
-static const yc_rpc_handlers PROBE_RPC = { probe_message, probe_exit, NULL };
+static const ya_rpc_handlers PROBE_RPC = { probe_message, probe_exit, NULL };
 
 bool yc_claude_probe(const yc_agent *a) {
     char *err = NULL;
@@ -1056,7 +1056,7 @@ bool yc_claude_probe(const yc_agent *a) {
     cl_probe *p = calloc(1, sizeof *p);
     if (!p) abort();
     p->agent = yb_strdup(a->id);
-    yc_rpc *r = env ? yc_rpc_spawn(&CORE.loop, argv, yb_home_dir(), env, &PROBE_RPC, p, &err) : NULL;
+    ya_rpc *r = env ? ya_rpc_spawn(&CORE.loop, argv, yb_home_dir(), env, &PROBE_RPC, p, &err) : NULL;
     yb_env_free_list(env);
     yc_argv_free(base);
     free(err);
@@ -1119,7 +1119,7 @@ static bool start(yc_thread *t, const char *resume_at, bool fork) {
     char **env = yc_agent_env(a, extra, &err);   /* a profile's home and variables; NULL: one it uses is not set (err) */
     cl_sess *s = calloc(1, sizeof *s);
     t->drv = s;
-    s->rpc = env ? yc_rpc_spawn(&CORE.loop, argv, yc_thread_cwd(t), env, &RPC, t, &err) : NULL;
+    s->rpc = env ? ya_rpc_spawn(&CORE.loop, argv, yc_thread_cwd(t), env, &RPC, t, &err) : NULL;
     yb_env_free_list(env);
     yc_argv_free(base);
     free(resume);
@@ -1143,7 +1143,7 @@ static bool start(yc_thread *t, const char *resume_at, bool fork) {
         return false;
     }
     send_control(s, "initialize", NULL, NULL);
-    yc_rpc_expect(s->rpc, "initialize", 30);   /* G5: a CLI that never answers ends, with the reason */
+    ya_rpc_expect(s->rpc, "initialize", 30);   /* G5: a CLI that never answers ends, with the reason */
     return true;
 }
 
@@ -1163,7 +1163,7 @@ static void drv_prompt(yc_thread *t, const char *text, const yc_files *files) {
     cl_sess *s = sess(t);
     s->in_turn = true;
     send_user(s, text, files);
-    yc_rpc_expect(s->rpc, "the message", 60);   /* its first output (system/init), not the turn: a turn may think for long */
+    ya_rpc_expect(s->rpc, "the message", 60);   /* its first output (system/init), not the turn: a turn may think for long */
     yc_ev_turn_started(t);
 }
 
@@ -1231,8 +1231,8 @@ static void drv_shutdown(yc_thread *t) {
     cl_sess *s = sess(t);
     if (!s) return;
     t->drv = NULL;   /* (its background tasks: the core's caller says they ended, yc_bg_gone) */
-    yc_rpc_set_user(s->rpc, NULL);
-    yc_rpc_kill(s->rpc);
+    ya_rpc_set_user(s->rpc, NULL);
+    ya_rpc_kill(s->rpc);
     free_sess(s);
 }
 

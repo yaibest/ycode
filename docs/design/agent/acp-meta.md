@@ -27,7 +27,7 @@
 
 ## AM2 表的形状
 
-新文件 `core/agent/acp_meta.c`（纯函数，不碰 loop，`tests/unit` 能直接测），登进 `core_internal.h` 的文件表和 `YC_CORE` 列表。
+新文件 `third_party/yagent/src/tool/acp_meta.c`（纯函数，不碰 loop，`tests/unit` 能直接测），登进 `core_internal.h` 的文件表和 `YC_CORE` 列表。
 
 ```c
 typedef enum {

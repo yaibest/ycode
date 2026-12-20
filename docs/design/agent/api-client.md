@@ -40,8 +40,8 @@
 
 ```
 文本任务（agent/textjob.c）……以后：自研 agent
-        │  只认 core/llm/llm.h
-core/llm/
+        │  只认 third_party/yagent/src/llm/llm.h
+third_party/yagent/src/llm/
   llm.h            归一的请求、事件、错误（AP4）
   llm.c            执行：选协议、拼请求、经 core/net 发出、喂 SSE、出事件、重试（AP7）
   llm_chat.c       Chat Completions 的编码和解码（纯函数）
@@ -52,7 +52,7 @@ third_party/ybase/src/os/（SSE 解析、宿主） → os/http_*（[os 网络层
 ```
 
 - 编解码是纯函数：喂一个 SSE 事件，吐零到多个归一事件。可以脱离网络做单元测试和 fuzz（`fuzz_llm`，一个 target 覆盖两种协议，第一个字节选协议）。
-- 新目录 `core/llm/` 要登记进 `core_internal.h` 的文件表和 `CMakeLists.txt` 的 `YC_CORE`。
+- 新目录 `third_party/yagent/src/llm/` 要登记进 `core_internal.h` 的文件表和 `CMakeLists.txt` 的 `YC_CORE`。
 
 ## AP2 协议，以及从档案怎么选
 
@@ -84,29 +84,29 @@ third_party/ybase/src/os/（SSE 解析、宿主） → os/http_*（[os 网络层
 ## AP4 归一的请求和事件
 
 ```c
-/* core/llm/llm.h（草案） */
+/* third_party/yagent/src/llm/llm.h（草案） */
 typedef struct {
     const char *profile;              /* 档案 id：url、key、协议、怪癖都从它来 */
     const char *model;
     const char *system;               /* 可空 */
-    const yc_llm_msg *msgs; int nmsgs;   /* 这一版文本任务只用一条 user；形状允许多轮、assistant、tool（AP11） */
+    const ya_llm_msg *msgs; int nmsgs;   /* 这一版文本任务只用一条 user；形状允许多轮、assistant、tool（AP11） */
     int max_tokens;                   /* 必填；按 models.dev 的 limit.output 截 */
     int reasoning;                    /* YC_LLM_REASON_OFF / LOWEST / 等级名；文本任务用 OFF，关不掉用 LOWEST */
     float temperature;                /* < 0：不发 */
     int total_ms, idle_ms;            /* 必填，交给网络层 */
     size_t max_text;                  /* 输出文字的字节上限，到了就停并标“截断” */
-} yc_llm_req;
+} ya_llm_req;
 
 enum {                                /* 事件，都在 loop 上回调 */
-    YC_LLM_TEXT,                      /* 正文的一段 */
-    YC_LLM_REASONING,                 /* 思考的一段（文本任务丢掉，只计数） */
-    YC_LLM_TOOL_START, YC_LLM_TOOL_ARGS, YC_LLM_TOOL_END,   /* 工具调用：序号、id、名字、参数的一段（这一版只解析不执行） */
-    YC_LLM_USAGE,                     /* 输入、输出、缓存读、缓存写、思考 token */
-    YC_LLM_DONE,                      /* 结束原因：stop / length / tool / filter / other */
-    YC_LLM_ERROR,                     /* 类别（AP7）+ 服务端的原话 */
+    YA_LLM_TEXT,                      /* 正文的一段 */
+    YA_LLM_REASONING,                 /* 思考的一段（文本任务丢掉，只计数） */
+    YA_LLM_TOOL_START, YA_LLM_TOOL_ARGS, YA_LLM_TOOL_END,   /* 工具调用：序号、id、名字、参数的一段（这一版只解析不执行） */
+    YA_LLM_USAGE,                     /* 输入、输出、缓存读、缓存写、思考 token */
+    YA_LLM_DONE,                      /* 结束原因：stop / length / tool / filter / other */
+    YA_LLM_ERROR,                     /* 类别（AP7）+ 服务端的原话 */
 };
-uint64_t yc_llm_start(const yc_llm_req *r, yc_llm_fn fn, void *u);   /* 0：排不上 */
-void     yc_llm_cancel(uint64_t id);                                   /* 之后不再回调 */
+uint64_t ya_llm_start(const ya_llm_req *r, ya_llm_fn fn, void *u);   /* 0：排不上 */
+void     ya_llm_cancel(uint64_t id);                                   /* 之后不再回调 */
 ```
 
 - 结束只有一种：`DONE` 或 `ERROR`，二选一，恰好一次。
@@ -219,7 +219,7 @@ void     yc_llm_cancel(uint64_t id);                                   /* 之后
 
 | 步 | 内容 | 依赖 | 做到什么算完 |
 |---|---|---|---|
-| 1 | `core/llm/` 的请求、事件、Chat Completions 编解码，样本和单元测试，`fuzz_llm` | 网络层第 1 步 | 样本全部比对通过，fuzz 跑 60 s 不崩 |
+| 1 | `third_party/yagent/src/llm/` 的请求、事件、Chat Completions 编解码，样本和单元测试，`fuzz_llm` | 网络层第 1 步 | 样本全部比对通过，fuzz 跑 60 s 不崩 |
 | 2 | 文本任务的 `TJ_HTTP` 后端，档案的 `direct` 和“测试直连”，设置里能选直连档案 | 第 1 步 | 自测翻译走假服务；macOS 上用真实的便宜模型翻译一次 |
 | 3 | Anthropic Messages 编解码 | 第 1 步 | 同第 1 步；用一个基于 claude-code 的档案真实翻译一次 |
 | 4 | 只用于直连的档案（如果“要定的”第 1 条同意）：供应商对话框里的入口、协议选择 | 第 2 步 | 能加一个本机 Ollama 档案并用它翻译 |
@@ -234,5 +234,5 @@ void     yc_llm_cancel(uint64_t id);                                   /* 之后
 2. **没选过时，文本任务默认用什么？** 建议：仍然用现在的规则（Claude CLI，再到其他已安装的 CLI），不自动换成直连，因为直连会把文字发给第三方，应该由用户自己选；第一次有能直连的档案时，在翻译设置旁提示一次“可以改用某某（更快）”。
 3. **直连的用量记进统计吗？** 建议记，来源写“YCode 直连”。
 4. **协议这一版只做 Chat Completions 和 Anthropic Messages，Responses 推后。** 基于 codex-cli、`wire` 是 responses 的档案暂时不能直连。
-5. **新目录 `core/llm/`。**
+5. **新目录 `third_party/yagent/src/llm/`。**
 6. **写提交信息改走文本任务**（AP8）。

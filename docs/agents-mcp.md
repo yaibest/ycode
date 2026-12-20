@@ -31,7 +31,7 @@
 
 设计在 `docs/design/roles/mcp.md`（J40–J47）。这里是已经做了的部分。
 
-- **库**：`<数据目录>/mcp.json`（0600，先写临时文件再改名，在 IO 车道、`serial = "mcp.json"` 上写）。解析在 `core/mcp/mcplib.c`（纯函数，`fuzz_mcpimport`，`test_mcplib`），状态和命令在 `core/mcp/mcpstate.c`。上限：64 个服务器（`YC_MCP_LIB_MAX`，再加拒绝）、每个会话 32 个（`YC_MCP_INJECT_MAX`，多的不给）、每个服务器的参数 / 变量 / 请求头各 16 项、一个值 8 KB（超过拒绝保存）。名字只能是字母、数字、`-`、`_`。手改坏了的 `mcp.json`：启动时保留空库并提示，不覆盖（下次保存才写）；单个坏的服务器跳过并在提示里写明。
+- **库**：`<数据目录>/mcp.json`（0600，先写临时文件再改名，在 IO 车道、`serial = "mcp.json"` 上写）。解析在 `third_party/yagent/src/mcp/mcplib.c`（纯函数，`fuzz_mcpimport`，`test_mcplib`），状态和命令在 `core/mcp/mcpstate.c`。上限：64 个服务器（`YA_MCP_LIB_MAX`，再加拒绝）、每个会话 32 个（`YA_MCP_INJECT_MAX`，多的不给）、每个服务器的参数 / 变量 / 请求头各 16 项、一个值 8 KB（超过拒绝保存）。名字只能是字母、数字、`-`、`_`。手改坏了的 `mcp.json`：启动时保留空库并提示，不覆盖（下次保存才写）；单个坏的服务器跳过并在提示里写明。
 - **`CMD_MCP`**：`YC_MCP_SET`（blob 是一个服务器的 JSON；值是 `•••` 的保留原来的）、`DELETE`、`ENABLE`、`IMPORT`（Claude 自己配的某一个：在 IO 车道读它的 `.claude.json`，最多 16 MB）。
 - **`RK_MCP:<root>`**：库（变量和请求头**只有名字，没有值**）、每个 Claude 档案的 `.claude.json` 里的 `mcpServers` 和当前项目的 `projects[路径].mcpServers`（几个档案共用一个文件时只读一次）、仓库的 `.mcp.json`（只显示）。在 IO 车道读文件；库由 loop 经 `extra` 交给它。改动后 `yc_res_invalidate_kind(RK_MCP)`。
 - **重复检测（J40）**：Claude 自己配的某一项和库里的同名、同命令同参数或同地址时，页面上不再给“导入”，写“ycode 里也有”。从 Claude 导入的那一项记 `from_claude`，**不再交给 Claude 的会话**（它自己会加载），其他 agent 照常给。
@@ -40,16 +40,16 @@
 - **设置 → MCP**（`ui/views/mcpview.c`）：库的每一项可开关、编辑、删除，“添加服务器…”对话框（stdio 或 http）；Claude 自己配的可以导入；仓库的只列出来。
 - **自测 MCPLIB**（假 HOME，带一份 `.claude.json`）：页面列出 Claude 的那一个；加一个带 `${HOME}` 的，`mcp.json` 是 0600、窗口拿到的资源里没有值；导入 Claude 的；mock Claude 会话拿到 echo 且变量已展开，没有重复拿到导入的 fs（截图 `mcp-page`）。
 
-**测试连接**（12-02，`core/mcp/mcptest.c`）：MCP 页上库里每个服务器一个“测试连接”（`CMD_MCP` 的 `YC_MCP_TEST`）。ycode 自己当一次 MCP 客户端：stdio 的照会话拿到的样子起它（`${VAR}` 展开、Windows 上 npm 的 `.cmd` 照样读），`initialize` → `notifications/initialized` → `tools/list`，每个回答 20 s 内，然后结束它；HTTP 的在 NET 车道经 core/net 发同样三条（`docs/network.md`；服务器的头只在内存里，令牌不进命令行和文件；http 只认本机和局域网；`Mcp-Session-Id` 带上），回答是 JSON 或 SSE，由 `mcplib.c` 的 `yc_mcp_http_reply` / `yc_mcp_session_header` 读（纯函数，`fuzz_mcpimport` 里，单元测试 `test_mcplib`）。结果当作线程 0 的“seen”状态进 `RK_MCP`（消息 id，窗口翻译）：行上写“连上了，N 个工具”或连不上和原因。自测 MCPLIB 对着 `tests/mock_mcp.py`（两个工具）断言 `tested`（截图 `mcp-test`）。
+**测试连接**（12-02，`core/mcp/mcptest.c`）：MCP 页上库里每个服务器一个“测试连接”（`CMD_MCP` 的 `YC_MCP_TEST`）。ycode 自己当一次 MCP 客户端：stdio 的照会话拿到的样子起它（`${VAR}` 展开、Windows 上 npm 的 `.cmd` 照样读），`initialize` → `notifications/initialized` → `tools/list`，每个回答 20 s 内，然后结束它；HTTP 的在 NET 车道经 core/net 发同样三条（`docs/network.md`；服务器的头只在内存里，令牌不进命令行和文件；http 只认本机和局域网；`Mcp-Session-Id` 带上），回答是 JSON 或 SSE，由 `mcplib.c` 的 `ya_mcp_http_reply` / `ya_mcp_session_header` 读（纯函数，`fuzz_mcpimport` 里，单元测试 `test_mcplib`）。结果当作线程 0 的“seen”状态进 `RK_MCP`（消息 id，窗口翻译）：行上写“连上了，N 个工具”或连不上和原因。自测 MCPLIB 对着 `tests/mock_mcp.py`（两个工具）断言 `tested`（截图 `mcp-test`）。
 
-**停用 CLI 自己的服务器**（J43，12-02）：MCP 页上 Claude 自己配的每一行、新的一节“Codex 自己配的”（`config.toml` 里的 `[mcp_servers.<名字>]`，`mcplib.c` 的 `yc_mcp_codex_names`，在 `fuzz_mcpimport` 里）每行一个“在 ycode 的会话里”开关（`CMD_MCP` 的 `YC_MCP_OWN`）。关掉的名字按 CLI 存在 `mcp.json` 的 `own_off`（每个 CLI 最多 64 个），对之后 ycode 里的每个会话生效，**不写 CLI 自己的文件**（Claude 的 `mcp_toggle` 会写盘，不用）。
+**停用 CLI 自己的服务器**（J43，12-02）：MCP 页上 Claude 自己配的每一行、新的一节“Codex 自己配的”（`config.toml` 里的 `[mcp_servers.<名字>]`，`mcplib.c` 的 `ya_mcp_codex_names`，在 `fuzz_mcpimport` 里）每行一个“在 ycode 的会话里”开关（`CMD_MCP` 的 `YC_MCP_OWN`）。关掉的名字按 CLI 存在 `mcp.json` 的 `own_off`（每个 CLI 最多 64 个），对之后 ycode 里的每个会话生效，**不写 CLI 自己的文件**（Claude 的 `mcp_toggle` 会写盘，不用）。
 - Codex：和 J44 同一条路：线程打开前问 `mcpServerStatus/list`，关掉的在 `thread/start` 的 `config.mcp_servers.<名字>.enabled = false`。
 - Claude：IO 车道把每个 Claude 档案的 `.claude.json` 里它自己的服务器读进缓存（`OWNC`：每个文件的用户级和前 32 个项目的，启动时、开关变了、每次起 Claude 会话前各刷新一次；loop 上不读文件）；有关掉的就加 `--strict-mcp-config`，把还开着的照它文件里的原样（`${VAR}` 交给 Claude 自己展开）写进这个会话的库配置文件（0600）。所以这些会话里没有 claude.ai 的连接器、插件的服务器和仓库的 `.mcp.json`（后者要是照抄进去就绕过了 Claude 对项目服务器的批准），页上写明。缓存还没读好时这一次照旧不停用（不会把 Claude 自己的全丢掉）。J44 的“只用角色的”也改走这里：角色名单里有的 Claude 自己的服务器现在也写进去（原来全丢）。
 - ACP：做不到，页上一句说明。
 - 自测 MCPOFF（假 HOME：Claude 的 fs、keep，Codex 的 node_repl、pencil；关掉 fs 和 pencil 后 mock Claude 拿到 keep、没有 fs、strict，mock Codex 的线程里 pencil(off)、node_repl 没关；run.sh 比对两个 CLI 的文件前后不变；截图 `mcp-off`，900×700 看过）。单元测试 `test_mcplib`。
 
 **OAuth**（J45，12-02，`core/mcp/mcpoauth.c`）：ycode 不碰也不存凭据，登录由保管凭据的 CLI 自己做。
-- Codex：它自己配的 http 服务器（`config.toml` 那张表里有 `url`，`yc_mcp_codex_names` 的 `http`）一行多一个“登录…”（`CMD_MCP` 的 `YC_MCP_LOGIN`，s1 那个 Codex 档案）：core 在它的环境里临时起一个 `codex app-server`（照 `login.c`），`initialize` 之后 `mcpServer/oauth/login {name, timeoutSecs: 600}`，拿到的 `authorizationUrl` 经 `RK_MCP` 的 `login` 给页面：“在浏览器里打开这个页面登录：地址”，后面“打开 / 复制链接 / 取消”，**窗口不自己打开**；`mcpServer/oauthLogin/completed` 来了就结束那个进程，写“已登录”或原因；10 分钟没完成就结束。同时只有一个登录（新的结束旧的）。
+- Codex：它自己配的 http 服务器（`config.toml` 那张表里有 `url`，`ya_mcp_codex_names` 的 `http`）一行多一个“登录…”（`CMD_MCP` 的 `YC_MCP_LOGIN`，s1 那个 Codex 档案）：core 在它的环境里临时起一个 `codex app-server`（照 `login.c`），`initialize` 之后 `mcpServer/oauth/login {name, timeoutSecs: 600}`，拿到的 `authorizationUrl` 经 `RK_MCP` 的 `login` 给页面：“在浏览器里打开这个页面登录：地址”，后面“打开 / 复制链接 / 取消”，**窗口不自己打开**；`mcpServer/oauthLogin/completed` 来了就结束那个进程，写“已登录”或原因；10 分钟没完成就结束。同时只有一个登录（新的结束旧的）。
 - Claude：stream-json 里没有可驱动的登录流程；它报这个 http 服务器的状态带 “auth”（如 `needs-auth`）时，那一行下面写“在终端里运行 claude，在那里用 /mcp 登录”。
 - 自测 MCPLOGIN（假 HOME 的 `config.toml`：local 和带 url 的 remote；mock Codex 回一个地址、1.5 秒后报完成；截图 `mcp-login`，1100×600 看过）。没有对着真的要 OAuth 的服务器跑过（这台机器上没有这样的服务器，Codex 也是 API key 登录）。
 

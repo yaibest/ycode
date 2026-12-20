@@ -13,7 +13,7 @@
 #include "core/usage/usage.h"
 #include "core/usage/qparse.h"
 #include "core/usage/qcli.h"
-#include "core/agent/acp.h"
+#include "rpc/acp.h"
 #include "core/lanes.h"
 #include "os/proc.h"
 #include "os/env.h"
@@ -30,7 +30,7 @@ typedef struct qjob {
     char *agent;
     int cli;
     yc_qcli_done done;
-    yc_rpc *rpc;
+    ya_rpc *rpc;
     int64_t init_id, read_id;
     bool answered;
     bool timing;          /* its deadline's timer is open (a child's): freed when that has closed */
@@ -92,7 +92,7 @@ static void job_free(qjob *j) {   /* off the running list; freed now, or when it
 static void on_deadline(uv_timer_t *t) {   /* no answer in QCLI_SECONDS: ended (its exit frees the job) */
     qjob *j = t->data;
     finish(j, NULL, "transient", yb_printf("no answer in %.0f s", QCLI_SECONDS));
-    if (j->rpc) yc_rpc_kill(j->rpc);
+    if (j->rpc) ya_rpc_kill(j->rpc);
 }
 
 /* an answer's text: its shape, or why not ("api:", "spent:": lasting) */
@@ -106,7 +106,7 @@ static void take(qjob *j, const char *text, size_t n) {
 
 /* ---- Claude Code, Codex: a child on the loop ---- */
 
-static void control(yc_rpc *r, const char *id, const char *subtype, bool skip) {
+static void control(ya_rpc *r, const char *id, const char *subtype, bool skip) {
     yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
     yyjson_mut_val *root = yyjson_mut_obj(d), *req = yyjson_mut_obj(d);
     yyjson_mut_obj_add_str(d, root, "type", "control_request");
@@ -115,10 +115,10 @@ static void control(yc_rpc *r, const char *id, const char *subtype, bool skip) {
     if (skip) yyjson_mut_obj_add_bool(d, req, "skip_behaviors", true);   /* not the scan of seven days of transcripts */
     yyjson_mut_obj_add_val(d, root, "request", req);
     yyjson_mut_doc_set_root(d, root);
-    yc_rpc_send(r, d);
+    ya_rpc_send(r, d);
 }
 
-static void on_message(yc_rpc *r, yyjson_val *msg, void *u) {
+static void on_message(ya_rpc *r, yyjson_val *msg, void *u) {
     qjob *j = u;
     if (!j || j->answered) return;
     if (j->cli == YC_QCLI_CLAUDE) {
@@ -135,7 +135,7 @@ static void on_message(yc_rpc *r, yyjson_val *msg, void *u) {
             const char *e = yc_jstr(resp, "error");
             finish(j, NULL, "unsupported", yb_strdup(e ? e : "get_usage was refused"));   /* (an older Claude Code) */
         }
-        yc_rpc_kill(r);
+        ya_rpc_kill(r);
         return;
     }
     yyjson_val *id = yyjson_obj_get(msg, "id");   /* Codex */
@@ -143,11 +143,11 @@ static void on_message(yc_rpc *r, yyjson_val *msg, void *u) {
     int64_t n = yyjson_get_sint(id);
     yyjson_val *err = yyjson_obj_get(msg, "error");
     if (n == j->init_id) {
-        if (err) { finish(j, NULL, "transient", yb_strdup(yc_jstr(err, "message") ? yc_jstr(err, "message") : "initialize failed")); yc_rpc_kill(r); return; }
+        if (err) { finish(j, NULL, "transient", yb_strdup(yc_jstr(err, "message") ? yc_jstr(err, "message") : "initialize failed")); ya_rpc_kill(r); return; }
         yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
-        yc_rpc_notify(r, "initialized", d, NULL);
+        ya_rpc_notify(r, "initialized", d, NULL);
         yyjson_mut_doc *d2 = yyjson_mut_doc_new(NULL);
-        j->read_id = yc_rpc_request_by(r, "account/rateLimits/read", d2, NULL, QCLI_SECONDS);
+        j->read_id = ya_rpc_request_by(r, "account/rateLimits/read", d2, NULL, QCLI_SECONDS);
     } else if (n == j->read_id) {
         if (err) {   /* an API key's login has no windows ("chatgpt authentication required") */
             const char *m = yc_jstr(err, "message");
@@ -159,11 +159,11 @@ static void on_message(yc_rpc *r, yyjson_val *msg, void *u) {
             take(j, text, len);
             free(text);
         }
-        yc_rpc_kill(r);
+        ya_rpc_kill(r);
     }
 }
 
-static void on_exit_cb(yc_rpc *r, int64_t status, const char *tail, void *u) {
+static void on_exit_cb(ya_rpc *r, int64_t status, const char *tail, void *u) {
     (void)r;
     qjob *j = u;
     if (!j) return;
@@ -174,7 +174,7 @@ static void on_exit_cb(yc_rpc *r, int64_t status, const char *tail, void *u) {
     job_free(j);
 }
 
-static const yc_rpc_handlers HANDLERS = { on_message, on_exit_cb, NULL };
+static const ya_rpc_handlers HANDLERS = { on_message, on_exit_cb, NULL };
 
 static bool spawn_rpc(qjob *j, const yc_agent *a) {
     char *err = NULL;
@@ -192,7 +192,7 @@ static bool spawn_rpc(qjob *j, const yc_agent *a) {
     argv[n] = NULL;
     char *extra[] = { "CLAUDE_CODE_ENTRYPOINT=ycode", "YCODE_QUOTA_RUN=1", NULL };   /* (the tests' mocks tell it from a session) */
     char **env = yc_agent_env(a, extra, &err);
-    j->rpc = env ? yc_rpc_spawn(&CORE.loop, argv, yb_home_dir(), env, &HANDLERS, j, &err) : NULL;
+    j->rpc = env ? ya_rpc_spawn(&CORE.loop, argv, yb_home_dir(), env, &HANDLERS, j, &err) : NULL;
     yb_env_free_list(env);
     yc_argv_free(base);
     if (!j->rpc) { finish(j, NULL, "transient", err ? err : yb_strdup("could not start")); return false; }
@@ -205,14 +205,14 @@ static bool spawn_rpc(qjob *j, const yc_agent *a) {
         control(j->rpc, "yq_init", "initialize", false);
         control(j->rpc, "yq_usage", "get_usage", true);
     } else {
-        yc_rpc_set_bare(j->rpc, true);
+        ya_rpc_set_bare(j->rpc, true);
         yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
         yyjson_mut_val *p = yyjson_mut_obj(d), *info = yyjson_mut_obj(d);
         yyjson_mut_obj_add_str(d, info, "name", "ycode");
         yyjson_mut_obj_add_str(d, info, "title", "YCode");   /* (the name stays ycode: an identifier) */
         yyjson_mut_obj_add_str(d, info, "version", "0.2.0");
         yyjson_mut_obj_add_val(d, p, "clientInfo", info);
-        j->init_id = yc_rpc_request_by(j->rpc, "initialize", d, p, QCLI_SECONDS);
+        j->init_id = ya_rpc_request_by(j->rpc, "initialize", d, p, QCLI_SECONDS);
     }
     return true;
 }
@@ -285,5 +285,5 @@ bool yc_qcli_ask(const yc_agent *a, yc_qcli_done done) {
 
 void yc_qcli_stop(void) {
     stopping = true;
-    for (qjob *j = running; j; j = j->next) if (j->rpc) yc_rpc_kill(j->rpc);
+    for (qjob *j = running; j; j = j->next) if (j->rpc) ya_rpc_kill(j->rpc);
 }

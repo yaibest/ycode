@@ -9,7 +9,7 @@
 #include "core/core_internal.h"
 #include "core/res.h"
 #include "core/lanes.h"
-#include "core/agent/jsonl.h"
+#include "rpc/jsonl.h"
 #include "core/store.h"
 #include "fake_rpc.h"
 #include <stdio.h>
@@ -125,13 +125,13 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     prompt(t, "hello");
 
     unsigned actions = data[1];
-    yc_jsonl j = { .on_object = deliver };
+    ya_jsonl j = { .on_object = deliver };
     const char *s = (const char *)data + 2, *end = (const char *)data + size;
     for (int part = 0; part < 4 && s <= end; part++) {
         const char *sep = NULL;
         for (const char *p = s; p + 4 <= end && !sep; p++) if (!memcmp(p, "\n--\n", 4)) sep = p;
         const char *stop = sep ? sep + 1 : end;
-        yc_jsonl_feed(&j, s, (size_t)(stop - s));
+        ya_jsonl_feed(&j, s, (size_t)(stop - s));
         switch ((actions >> (part * 2)) & 3) {
         case 0: answer(t); break;
         case 1: command(CMD_CANCEL, t, 0, NULL, NULL); break;
@@ -141,7 +141,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
         if (!sep) break;
         s = sep + 4;
     }
-    yc_jsonl_free(&j);
+    ya_jsonl_free(&j);
     uv_run(&CORE.loop, UV_RUN_DEFAULT);   /* checkpoint jobs the turn started */
     yc_flush_all();
     /* the catalog the agent's output made (catalog.c): the options worked out from it for a draft, for this thread, and

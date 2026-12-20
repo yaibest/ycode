@@ -7,10 +7,10 @@
  *   turn/start ... item/..., turn/plan/updated, thread/tokenUsage/updated ... turn/completed
  *   server requests: item/commandExecution/requestApproval, item/fileChange/requestApproval
  *   revert: thread/revert { beforeTurnId } */
-#include "core/agent/acp.h"
+#include "rpc/acp.h"
 #include "core/core_internal.h"
-#include "core/agent/tooldetail.h"
-#include "core/mcp/mcplib.h"   /* YC_MCP_CLI_* (J43) */
+#include "tool/tooldetail.h"
+#include "mcp/mcplib.h"   /* YA_MCP_CLI_* (J43) */
 #include "core/mcp/mcp.h"
 #include "os/env.h"
 #include <stdio.h>
@@ -22,7 +22,7 @@ enum { PH_INIT = 1, PH_THREAD, PH_READY };
 #define CX_SUBS 16
 
 typedef struct {
-    yc_rpc *rpc;
+    ya_rpc *rpc;
     int phase;
     int64_t init_id, thread_req, turn_req, models_req, revert_req;
     int64_t own_req;          /* J44: mcpServerStatus/list asked before the thread opens (a role with only its own servers) */
@@ -269,7 +269,7 @@ static void send_turn(yc_thread *t, const char *text, const yc_files *files) {
         yyjson_mut_val *cp = yyjson_mut_obj(cd);
         yyjson_mut_obj_add_strcpy(cd, cp, "threadId", t->session);
         s->compact_manual = true;
-        s->turn_req = yc_rpc_request(s->rpc, "thread/compact/start", cd, cp);
+        s->turn_req = ya_rpc_request(s->rpc, "thread/compact/start", cd, cp);
         yc_ev_turn_started(t);
         return;
     }
@@ -325,7 +325,7 @@ static void send_turn(yc_thread *t, const char *text, const yc_files *files) {
     if (s->model) yyjson_mut_obj_add_strcpy(d, p, "model", s->model);
     if (s->effort) yyjson_mut_obj_add_strcpy(d, p, "effort", s->effort);   /* this turn and the next ones */
     if (s->tier) yyjson_mut_obj_add_strcpy(d, p, "serviceTier", s->tier);
-    s->turn_req = yc_rpc_request_by(s->rpc, "turn/start", d, p, 30);   /* G5: its answer, not the turn */
+    s->turn_req = ya_rpc_request_by(s->rpc, "turn/start", d, p, 30);   /* G5: its answer, not the turn */
     yc_ev_turn_started(t);
 }
 
@@ -335,7 +335,7 @@ static void send_revert(yc_thread *t, const char *before_turn) {
     yyjson_mut_val *p = yyjson_mut_obj(d);
     yyjson_mut_obj_add_strcpy(d, p, "threadId", t->session);
     yyjson_mut_obj_add_strcpy(d, p, "beforeTurnId", before_turn);
-    s->revert_req = yc_rpc_request(s->rpc, "thread/revert", d, p);
+    s->revert_req = ya_rpc_request(s->rpc, "thread/revert", d, p);
 }
 
 static void open_thread(yc_thread *t) {
@@ -379,11 +379,11 @@ static void open_thread(yc_thread *t) {
         yyjson_mut_val *rp = yyjson_mut_obj(rd), *roots = yyjson_mut_arr(rd);
         yyjson_mut_arr_add_strcpy(rd, roots, extra_root);
         yyjson_mut_obj_add_val(rd, rp, "extraRoots", roots);
-        yc_rpc_request(s->rpc, "skills/extraRoots/set", rd, rp);   /* (before thread/start: the app-server takes them in order) */
+        ya_rpc_request(s->rpc, "skills/extraRoots/set", rd, rp);   /* (before thread/start: the app-server takes them in order) */
         free(extra_root);
     }
     s->phase = PH_THREAD;
-    s->thread_req = yc_rpc_request_by(s->rpc, t->session ? "thread/resume" : "thread/start", d, p, 60);   /* G5 */
+    s->thread_req = ya_rpc_request_by(s->rpc, t->session ? "thread/resume" : "thread/start", d, p, 60);   /* G5 */
 }
 
 /* ---- items ---- */
@@ -612,7 +612,7 @@ static void on_item(yc_thread *t, yyjson_val *item, bool done) {
         const char *out = yc_jstr(item, "aggregatedOutput");
         char *input = yc_jwrite(item);
         yc_ev_tool(t, id, title, kind, st, done ? NULL : input, out);
-        char *det = yc_detail_codex(item, yc_thread_cwd(t));
+        char *det = ya_detail_codex(item, yc_thread_cwd(t));
         yc_ev_tool_detail(t, id, det);
         free(det);
         if (t->drv && st == TS_RUNNING && yc_jstr(item, "command")) {   /* its command whole (no shell around it), for the background's row (RK_BGCMD) */
@@ -636,7 +636,7 @@ static void on_item(yc_thread *t, yyjson_val *item, bool done) {
         }
         char *title = yb_printf("Edit: %s", names.p ? names.p : "files");
         yc_ev_tool(t, id, title, "edit", st, NULL, diffs.p);
-        char *det = yc_detail_codex(item, yc_thread_cwd(t));
+        char *det = ya_detail_codex(item, yc_thread_cwd(t));
         yc_ev_tool_detail(t, id, det);
         free(det);
         free(title);
@@ -704,7 +704,7 @@ static void on_item(yc_thread *t, yyjson_val *item, bool done) {
         char *title = yb_printf("Search: %s", yc_jstr(item, "query") ? yc_jstr(item, "query") : "");
         yc_ev_tool(t, id, title, "fetch", done ? TS_DONE : TS_RUNNING, NULL, NULL);
         free(title);
-        char *det = yc_detail_codex(item, yc_thread_cwd(t));
+        char *det = ya_detail_codex(item, yc_thread_cwd(t));
         yc_ev_tool_detail(t, id, det);
         free(det);
     } else if (!strcmp(type, "agentMessage") && done) {
@@ -875,7 +875,7 @@ static void on_permissions(yc_thread *t, const char *id_json, yyjson_val *p) {
         yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
         yyjson_mut_val *res = yyjson_mut_obj(d);
         yyjson_mut_obj_add_val(d, res, "permissions", yyjson_mut_obj(d));
-        yc_rpc_respond(sess(t)->rpc, id_json, d, res);
+        ya_rpc_respond(sess(t)->rpc, id_json, d, res);
         free(perm_json);
         return;
     }
@@ -904,7 +904,7 @@ static void on_permissions(yc_thread *t, const char *id_json, yyjson_val *p) {
  * so the answer is an elicitation's, {action, content}, the form filled from its defaults */
 static void on_elicitation(yc_thread *t, const char *id_json, yyjson_val *p) {
     const char *msg = yc_jstr(p, "message"), *server = yc_jstr(p, "serverName"), *mode = yc_jstr(p, "mode");
-    if (mode && !strcmp(mode, "url")) { yc_rpc_respond_error(sess(t)->rpc, id_json, -32601, "Not supported by this client"); return; }
+    if (mode && !strcmp(mode, "url")) { ya_rpc_respond_error(sess(t)->rpc, id_json, -32601, "Not supported by this client"); return; }
     char *title = yb_printf("%s: %s", server ? server : "MCP", msg ? msg : "");
     static const char *opts =
         "[{\"optionId\":\"accept\",\"name\":\"\\u0001core-allow-once\",\"kind\":\"allow_once\"},"
@@ -952,7 +952,7 @@ static void on_response(yc_thread *t, int64_t id, yyjson_val *msg) {
             yyjson_mut_val *p = yyjson_mut_obj(d);
             yyjson_mut_obj_add_strcpy(d, p, "threadId", t->session);
             yyjson_mut_obj_add_strcpy(d, p, "processId", proc);
-            yc_rpc_request_by(s->rpc, "thread/backgroundTerminals/terminate", d, p, 30);
+            ya_rpc_request_by(s->rpc, "thread/backgroundTerminals/terminate", d, p, 30);
         }
         free(s->bg_stop_item);
         s->bg_stop_item = NULL;
@@ -960,11 +960,11 @@ static void on_response(yc_thread *t, int64_t id, yyjson_val *msg) {
     }
     if (id == s->init_id) {
         s->init_id = 0;
-        if (error) { yc_ev_turn_ended(t, NULL, emsg ? emsg : "codex app-server refused to initialize."); yc_rpc_kill(s->rpc); return; }
-        yc_rpc_notify(s->rpc, "initialized", yyjson_mut_doc_new(NULL), NULL);
-        if (yc_role_mcp_only(t) || yc_mcp_own_off_any(YC_MCP_CLI_CODEX)) {   /* J44, J43: its own servers' names first (the global ones: mcpServerStatus/list) */
+        if (error) { yc_ev_turn_ended(t, NULL, emsg ? emsg : "codex app-server refused to initialize."); ya_rpc_kill(s->rpc); return; }
+        ya_rpc_notify(s->rpc, "initialized", yyjson_mut_doc_new(NULL), NULL);
+        if (yc_role_mcp_only(t) || yc_mcp_own_off_any(YA_MCP_CLI_CODEX)) {   /* J44, J43: its own servers' names first (the global ones: mcpServerStatus/list) */
             yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
-            s->own_req = yc_rpc_request_by(s->rpc, "mcpServerStatus/list", d, yyjson_mut_obj(d), 15);
+            s->own_req = ya_rpc_request_by(s->rpc, "mcpServerStatus/list", d, yyjson_mut_obj(d), 15);
             return;
         }
         open_thread(t);
@@ -976,7 +976,7 @@ static void on_response(yc_thread *t, int64_t id, yyjson_val *msg) {
         yyjson_arr_foreach(yyjson_obj_get(result, "data"), i, n, x) {
             const char *name = yc_jstr(x, "name");
             if (!name || !*name || strchr(name, '\x1f') || !strcmp(name, "ycode") || i >= 64) continue;
-            bool off = (yc_role_mcp_only(t) && !yc_role_mcp_listed(t, name)) || yc_mcp_own_off(YC_MCP_CLI_CODEX, name);   /* J44: not the role's; J43: turned off */
+            bool off = (yc_role_mcp_only(t) && !yc_role_mcp_listed(t, name)) || yc_mcp_own_off(YA_MCP_CLI_CODEX, name);   /* J44: not the role's; J43: turned off */
             if (!off) continue;
             if (b.len) yb_buf_puts(&b, "\x1f");
             yb_buf_puts(&b, name);
@@ -995,7 +995,7 @@ static void on_response(yc_thread *t, int64_t id, yyjson_val *msg) {
                 return;
             }
             yc_ev_turn_ended(t, NULL, emsg ? emsg : YC_T("core-codex-thread-failed"));
-            yc_rpc_kill(s->rpc);   /* G6: the next message starts it again, not waiting for a thread that never comes */
+            ya_rpc_kill(s->rpc);   /* G6: the next message starts it again, not waiting for a thread that never comes */
             return;
         }
         yyjson_val *thread = yyjson_obj_get(result, "thread");
@@ -1007,14 +1007,14 @@ static void on_response(yc_thread *t, int64_t id, yyjson_val *msg) {
         if (!t->rename_pending && yc_jstr(thread, "name")) yc_ev_title(t, yc_jstr(thread, "name"));   /* renamed in codex meanwhile (null: none) */
         yc_rename_flush(t);
         yyjson_mut_doc *md = yyjson_mut_doc_new(NULL);   /* params {}: codex refuses a request without them ("missing field `params`") */
-        s->models_req = yc_rpc_request(s->rpc, "model/list", md, yyjson_mut_obj(md));
+        s->models_req = ya_rpc_request(s->rpc, "model/list", md, yyjson_mut_obj(md));
         yyjson_mut_doc *ld = yyjson_mut_doc_new(NULL);   /* F11: the account's limits now (the update comes only when they change) */
-        s->limits_req = yc_rpc_request(s->rpc, "account/rateLimits/read", ld, yyjson_mut_obj(ld));
+        s->limits_req = ya_rpc_request(s->rpc, "account/rateLimits/read", ld, yyjson_mut_obj(ld));
         yyjson_mut_doc *sd = yyjson_mut_doc_new(NULL);   /* its skills, the "/" list */
         yyjson_mut_val *sp = yyjson_mut_obj(sd), *cwds = yyjson_mut_arr(sd);
         yyjson_mut_arr_add_strcpy(sd, cwds, yc_thread_cwd(t));
         yyjson_mut_obj_add_val(sd, sp, "cwds", cwds);
-        s->skills_req = yc_rpc_request(s->rpc, "skills/list", sd, sp);
+        s->skills_req = ya_rpc_request(s->rpc, "skills/list", sd, sp);
         emit_config(t);
         if (t->resume_at) {   /* a rollback waited for the thread */
             char *before = t->resume_at;
@@ -1100,7 +1100,7 @@ static void on_response(yc_thread *t, int64_t id, yyjson_val *msg) {
     }
 }
 
-static void on_message(yc_rpc *r, yyjson_val *msg, void *u) {
+static void on_message(ya_rpc *r, yyjson_val *msg, void *u) {
     yc_thread *t = u;
     if (!t || !t->drv) return;
     yyjson_val *idv = yyjson_obj_get(msg, "id");
@@ -1116,7 +1116,7 @@ static void on_message(yc_rpc *r, yyjson_val *msg, void *u) {
             yc_ev_question(t, yyjson_obj_get(yyjson_obj_get(msg, "params"), "questions"), false, token);
             free(token);
         }
-        else yc_rpc_respond_error(r, id_json, -32601, "Not supported by this client");
+        else ya_rpc_respond_error(r, id_json, -32601, "Not supported by this client");
         free(id_json);
     } else if (method) {
         on_notification(t, method, yyjson_obj_get(msg, "params"));
@@ -1136,7 +1136,7 @@ static void free_sess(cx_sess *s) {
     free(s);
 }
 
-static void on_agent_exit(yc_rpc *r, int64_t status, const char *tail, void *u) {
+static void on_agent_exit(ya_rpc *r, int64_t status, const char *tail, void *u) {
     yc_thread *t = u;
     if (!t) return;
     cx_sess *s = sess(t);
@@ -1158,47 +1158,47 @@ static void on_agent_exit(yc_rpc *r, int64_t status, const char *tail, void *u) 
     free(e);
 }
 
-static const yc_rpc_handlers RPC = { on_message, on_agent_exit };
+static const ya_rpc_handlers RPC = { on_message, on_agent_exit };
 
 /* ---- the catalog's probe (catalog.c): an app-server started only for initialize and model/list (no thread, no turn:
  * no model is called), as the thread's would start (a provider's -c options), without ycode's MCP tools ---- */
 typedef struct { char *agent, *cli; int64_t init, list, conf; } cx_probe;
 
-static void probe_message(yc_rpc *r, yyjson_val *msg, void *u) {
+static void probe_message(ya_rpc *r, yyjson_val *msg, void *u) {
     cx_probe *p = u;
     yyjson_val *idv = yyjson_obj_get(msg, "id");
     if (!p || !idv || yc_jstr(msg, "method")) return;   /* only the answers */
     int64_t id = yyjson_get_sint(idv);
     yyjson_val *result = yyjson_obj_get(msg, "result");
     if (id == p->init) {
-        if (!result) { yc_rpc_kill(r); return; }
+        if (!result) { ya_rpc_kill(r); return; }
         const char *ua = yc_jstr(result, "userAgent"), *slash = ua ? strchr(ua, '/') : NULL;   /* "ycode/0.172.0 (Mac OS …)" */
         if (slash) p->cli = yb_strndup(slash + 1, strcspn(slash + 1, " "));
-        yc_rpc_notify(r, "initialized", yyjson_mut_doc_new(NULL), NULL);
+        ya_rpc_notify(r, "initialized", yyjson_mut_doc_new(NULL), NULL);
         yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
-        p->list = yc_rpc_request_by(r, "model/list", d, yyjson_mut_obj(d), 30);
+        p->list = ya_rpc_request_by(r, "model/list", d, yyjson_mut_obj(d), 30);
     } else if (id == p->list) {
         yyjson_val *data = yyjson_obj_get(result, "data");
         char *json = yyjson_is_arr(data) ? yyjson_val_write(data, 0, NULL) : NULL;
         if (json) yc_catalog_put(p->agent, json, NULL, p->cli);
         free(json);
         yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);   /* the person's own default (config.toml's model, model_reasoning_effort) */
-        p->conf = yc_rpc_request_by(r, "config/read", d, yyjson_mut_obj(d), 15);
+        p->conf = ya_rpc_request_by(r, "config/read", d, yyjson_mut_obj(d), 15);
     } else if (id == p->conf) {   /* what a thread with no model chosen starts on, not model/list's isDefault */
         yyjson_val *c = yyjson_obj_get(result, "config");
         yc_catalog_defaults(p->agent, yc_jstr(c, "model"), yc_jstr(c, "model_reasoning_effort"));
-        yc_rpc_kill(r);   /* done */
+        ya_rpc_kill(r);   /* done */
     }
 }
 
-static void probe_exit(yc_rpc *r, int64_t status, const char *tail, void *u) {
+static void probe_exit(ya_rpc *r, int64_t status, const char *tail, void *u) {
     (void)r; (void)status; (void)tail;
     cx_probe *p = u;
     if (p) { free(p->agent); free(p->cli); free(p); }
     yc_catalog_probe_done();
 }
 
-static const yc_rpc_handlers PROBE_RPC = { probe_message, probe_exit, NULL };
+static const ya_rpc_handlers PROBE_RPC = { probe_message, probe_exit, NULL };
 
 bool yc_codex_probe(const yc_agent *a) {
     char *err = NULL;
@@ -1219,12 +1219,12 @@ bool yc_codex_probe(const yc_agent *a) {
     cx_probe *p = calloc(1, sizeof *p);
     if (!p) abort();
     p->agent = yb_strdup(a->id);
-    yc_rpc *r = env ? yc_rpc_spawn(&CORE.loop, argv, yb_home_dir(), env, &PROBE_RPC, p, &err) : NULL;
+    ya_rpc *r = env ? ya_rpc_spawn(&CORE.loop, argv, yb_home_dir(), env, &PROBE_RPC, p, &err) : NULL;
     yb_env_free_list(env);
     yc_argv_free(argv);
     free(err);
     if (!r) { free(p->agent); free(p); return false; }
-    yc_rpc_set_bare(r, true);
+    ya_rpc_set_bare(r, true);
     yc_catalog_probe_started(r);
     yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
     yyjson_mut_val *prm = yyjson_mut_obj(d), *info = yyjson_mut_obj(d), *caps = yyjson_mut_obj(d);
@@ -1234,7 +1234,7 @@ bool yc_codex_probe(const yc_agent *a) {
     yyjson_mut_obj_add_val(d, prm, "clientInfo", info);
     yyjson_mut_obj_add_bool(d, caps, "experimentalApi", true);
     yyjson_mut_obj_add_val(d, prm, "capabilities", caps);
-    p->init = yc_rpc_request_by(r, "initialize", d, prm, 30);
+    p->init = ya_rpc_request_by(r, "initialize", d, prm, 30);
     return true;
 }
 
@@ -1276,7 +1276,7 @@ static bool start(yc_thread *t) {
     }
     char *extra[] = { tok_env, NULL };
     char **env = yc_agent_env(a, extra, &err);   /* a profile's home and variables; NULL: one it uses is not set (err) */
-    s->rpc = env ? yc_rpc_spawn(&CORE.loop, argv, yc_thread_cwd(t), env, &RPC, t, &err) : NULL;
+    s->rpc = env ? ya_rpc_spawn(&CORE.loop, argv, yc_thread_cwd(t), env, &RPC, t, &err) : NULL;
     yb_env_free_list(env);
     free(url);
     free(tok_env);
@@ -1289,7 +1289,7 @@ static bool start(yc_thread *t) {
         free(err);
         return false;
     }
-    yc_rpc_set_bare(s->rpc, true);
+    ya_rpc_set_bare(s->rpc, true);
     s->phase = PH_INIT;
     yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
     yyjson_mut_val *p = yyjson_mut_obj(d);
@@ -1301,7 +1301,7 @@ static bool start(yc_thread *t) {
     yyjson_mut_val *caps = yyjson_mut_obj(d);   /* F5: the backgroundTerminals methods (checked with codex 0.172 on 2026-12-01) */
     yyjson_mut_obj_add_bool(d, caps, "experimentalApi", true);
     yyjson_mut_obj_add_val(d, p, "capabilities", caps);
-    s->init_id = yc_rpc_request_by(s->rpc, "initialize", d, p, 30);   /* G5 */
+    s->init_id = ya_rpc_request_by(s->rpc, "initialize", d, p, 30);   /* G5 */
     return true;
 }
 
@@ -1335,7 +1335,7 @@ static void drv_cancel(yc_thread *t) {
     yyjson_mut_val *p = yyjson_mut_obj(d);
     yyjson_mut_obj_add_strcpy(d, p, "threadId", t->session);
     yyjson_mut_obj_add_strcpy(d, p, "turnId", s->turn_id);
-    yc_rpc_request(s->rpc, "turn/interrupt", d, p);
+    ya_rpc_request(s->rpc, "turn/interrupt", d, p);
 }
 
 static void drv_answer(yc_thread *t, yc_item *it, const char *option) {
@@ -1349,7 +1349,7 @@ static void drv_answer(yc_thread *t, yc_item *it, const char *option) {
         bool accept = option && !strcmp(option, "accept");
         yyjson_mut_obj_add_str(d, res, "action", accept ? "accept" : "decline");
         if (accept) yyjson_mut_obj_add_val(d, res, "content", form_content(d, sep ? sep + 1 : NULL));
-        yc_rpc_respond(s->rpc, id_json, d, res);
+        ya_rpc_respond(s->rpc, id_json, d, res);
         free(id_json);
         return;
     }
@@ -1363,7 +1363,7 @@ static void drv_answer(yc_thread *t, yc_item *it, const char *option) {
         yyjson_mut_obj_add_val(d, res, "permissions", granted);
         if (session) yyjson_mut_obj_add_str(d, res, "scope", "session");
         else if (turn) yyjson_mut_obj_add_str(d, res, "scope", "turn");
-        yc_rpc_respond(s->rpc, id_json, d, res);
+        ya_rpc_respond(s->rpc, id_json, d, res);
         free(id_json);
         return;
     }
@@ -1381,11 +1381,11 @@ static void drv_answer(yc_thread *t, yc_item *it, const char *option) {
         }
         yyjson_doc_free(ad);
         yyjson_mut_obj_add_val(d, res, "answers", all);
-        yc_rpc_respond(s->rpc, it->token + 1, d, res);
+        ya_rpc_respond(s->rpc, it->token + 1, d, res);
         return;
     }
     yyjson_mut_obj_add_strcpy(d, res, "decision", option ? option : "cancel");
-    yc_rpc_respond(s->rpc, it->token, d, res);
+    ya_rpc_respond(s->rpc, it->token, d, res);
 }
 
 static void drv_set_config(yc_thread *t, const char *cid, const char *value) {
@@ -1407,8 +1407,8 @@ static void drv_shutdown(yc_thread *t) {
     cx_sess *s = sess(t);
     if (!s) return;
     t->drv = NULL;   /* (its background tasks: the core's caller says they ended, yc_bg_gone) */
-    yc_rpc_set_user(s->rpc, NULL);
-    yc_rpc_kill(s->rpc);
+    ya_rpc_set_user(s->rpc, NULL);
+    ya_rpc_kill(s->rpc);
     free_sess(s);
 }
 
@@ -1456,7 +1456,7 @@ static bool drv_steer(yc_thread *t, const char *text, const yc_files *files) {
     yb_buf_free(&body);
     yyjson_mut_obj_add_val(d, p, "input", input);
     yb_replace(&s->steer_text, text);
-    s->steer_req = yc_rpc_request(s->rpc, "turn/steer", d, p);
+    s->steer_req = ya_rpc_request(s->rpc, "turn/steer", d, p);
     return true;
 }
 
@@ -1469,7 +1469,7 @@ static bool drv_bg_stop(yc_thread *t, const char *task) {
     yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
     yyjson_mut_val *p = yyjson_mut_obj(d);
     yyjson_mut_obj_add_strcpy(d, p, "threadId", t->session);
-    s->bg_list_req = yc_rpc_request_by(s->rpc, "thread/backgroundTerminals/list", d, p, 30);
+    s->bg_list_req = ya_rpc_request_by(s->rpc, "thread/backgroundTerminals/list", d, p, 30);
     return true;
 }
 
@@ -1481,7 +1481,7 @@ static bool drv_rename(yc_thread *t, const char *title) {
     yyjson_mut_val *p = yyjson_mut_obj(d);
     yyjson_mut_obj_add_strcpy(d, p, "threadId", t->session);
     yyjson_mut_obj_add_strcpy(d, p, "name", title);
-    yc_rpc_request_by(s->rpc, "thread/name/set", d, p, 30);
+    ya_rpc_request_by(s->rpc, "thread/name/set", d, p, 30);
     return true;
 }
 

@@ -12,29 +12,29 @@
 #define YC_META_TTL (7 * 24 * 3600)   /* how long a fetched file is used before another is asked for */
 #define YC_META_SECONDS 35            /* the fetch job's deadline (the request's own deadline is shorter) */
 
-static yc_meta *g_meta;          /* what is loaded, counted by yc_meta_ref */
+static ya_meta *g_meta;          /* what is loaded, counted by ya_meta_ref */
 static int g_loads, g_fetches, g_failures;
 static int64_t g_fetched_at;     /* of the table in use, 0 not known */
 
-yc_meta *yc_meta_ref(void) {
+ya_meta *ya_meta_ref(void) {
     if (g_meta) g_meta->refs++;
     return g_meta;
 }
 
-void yc_meta_unref(yc_meta *m) {
+void yc_meta_unref(ya_meta *m) {
     if (!m) return;
-    if (--m->refs <= 0 && m != g_meta) yc_meta_free(m);   /* an old table: the last one using it lets it go */
+    if (--m->refs <= 0 && m != g_meta) ya_meta_free(m);   /* an old table: the last one using it lets it go */
 }
 
-static void publish(yc_meta *m) {
+static void publish(ya_meta *m) {
     if (!m) return;
-    yc_meta *old = g_meta;
+    ya_meta *old = g_meta;
     g_meta = m;
     g_fetched_at = m->fetched_at;
-    if (old && old->refs <= 0) yc_meta_free(old);
+    if (old && old->refs <= 0) ya_meta_free(old);
 }
 
-void yc_meta_stats_get(yc_meta_stats *out) {
+void yc_meta_stats_get(ya_meta_stats *out) {
     memset(out, 0, sizeof *out);
     out->loads = g_loads;
     out->fetches = g_fetches;
@@ -51,12 +51,12 @@ void yc_meta_stats_get(yc_meta_stats *out) {
 
 /* The table and the provider of an agent profile, counted (yc_meta_unref when done with it). NULL: not a provider
  * profile, or one ycode cannot place in models.dev: nothing to say, and nothing to let go. */
-yc_meta *yc_meta_agent(const yc_agent *a, const yc_meta_provider **provider) {
+ya_meta *yc_meta_agent(const yc_agent *a, const ya_meta_provider **provider) {
     *provider = NULL;
     if (!a || !a->url) return NULL;
-    yc_meta *m = yc_meta_ref();
+    ya_meta *m = ya_meta_ref();
     if (!m) return NULL;
-    const yc_meta_provider *p = yc_meta_provider_of(m, a->url, a->provider);
+    const ya_meta_provider *p = ya_meta_provider_of(m, a->url, a->provider);
     if (!p) { yc_meta_unref(m); return NULL; }
     *provider = p;
     return m;
@@ -65,9 +65,9 @@ yc_meta *yc_meta_agent(const yc_agent *a, const yc_meta_provider **provider) {
 /* A model's thinking levels as a configOption (JSON, malloc'd), the levels models.dev lists for it; NULL when it has
  * none to offer (a toggle, a token budget, nothing said, or a model ycode does not know). `current` is kept when it
  * is one of them, else the option has no value in effect. */
-char *yc_meta_thought_option(const yc_meta *m, const yc_meta_provider *p, const char *model_id, const char *current) {
-    const char *levels[YC_META_EFFORTS_MAX];
-    int n = yc_meta_levels(m, p, model_id, levels, YC_META_EFFORTS_MAX);
+char *yc_meta_thought_option(const ya_meta *m, const ya_meta_provider *p, const char *model_id, const char *current) {
+    const char *levels[YA_META_EFFORTS_MAX];
+    int n = ya_meta_levels(m, p, model_id, levels, YA_META_EFFORTS_MAX);
     if (n <= 0) return NULL;
     yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
     yyjson_mut_val *o = yyjson_mut_obj(d), *opts = yyjson_mut_arr(d);
@@ -95,30 +95,30 @@ char *yc_meta_thought_option(const yc_meta *m, const yc_meta_provider *p, const 
 
 /* Why a model has no thinking levels to offer (a localized line, NULL when it has some or nothing is known about
  * it): ycode does not put a toggle or a token budget behind a levels menu. */
-const char *yc_meta_levels_why(const yc_meta *m, const yc_meta_provider *p, const char *model_id) {
+const char *yc_meta_levels_why(const ya_meta *m, const ya_meta_provider *p, const char *model_id) {
     if (!m || !p) return NULL;
-    if (!yc_meta_model_of(m, p, model_id, NULL)) return YC_T("core-meta-unknown-model");
-    int kind = yc_meta_kind(m, p, model_id, NULL, NULL);
-    if (kind == YC_META_EFFORT_TOGGLE) return YC_T("core-meta-toggle");
-    if (kind == YC_META_EFFORT_BUDGET) return YC_T("core-meta-budget");
-    if (kind == YC_META_EFFORT_NONE) return YC_T("core-meta-no-reasoning");
+    if (!ya_meta_model_of(m, p, model_id, NULL)) return YC_T("core-meta-unknown-model");
+    int kind = ya_meta_kind(m, p, model_id, NULL, NULL);
+    if (kind == YA_META_EFFORT_TOGGLE) return YC_T("core-meta-toggle");
+    if (kind == YA_META_EFFORT_BUDGET) return YC_T("core-meta-budget");
+    if (kind == YA_META_EFFORT_NONE) return YC_T("core-meta-no-reasoning");
     return NULL;
 }
 
 /* The context window of an agent profile's model as models.dev has it, 0 when it does not say (not a provider
  * profile, one ycode cannot place, or a model it does not know): what a driver falls back to before its own guess */
 int yc_meta_window(const yc_agent *a, const char *model) {
-    const yc_meta_provider *p = NULL;
-    yc_meta *m = yc_meta_agent(a, &p);
+    const ya_meta_provider *p = NULL;
+    ya_meta *m = yc_meta_agent(a, &p);
     if (!m) return 0;
-    int w = model && *model ? yc_meta_context(m, p, model) : 0;
+    int w = model && *model ? ya_meta_context(m, p, model) : 0;
     yc_meta_unref(m);
     return w;
 }
 
-typedef struct { char *dir, *err; yc_meta *m; bool stale; } meta_job;
+typedef struct { char *dir, *err; ya_meta *m; bool stale; } meta_job;
 
-static void job_free(meta_job *j) { free(j->dir); free(j->err); yc_meta_free(j->m); free(j); }
+static void job_free(meta_job *j) { free(j->dir); free(j->err); ya_meta_free(j->m); free(j); }
 
 static void fetch_work(void *u) {   /* on the pool: the public file, no key */
     meta_job *j = u;
@@ -127,10 +127,10 @@ static void fetch_work(void *u) {   /* on the pool: the public file, no key */
     int64_t now = (int64_t)yb_now();
     int code = yc_api_get(YC_META_URL, NULL, &out, &body, &why);
     if (code == 200 && out && body) {
-        j->m = yc_meta_parse(out, body);
+        j->m = ya_meta_parse(out, body);
         if (j->m) {
             j->m->fetched_at = now;
-            if (!yc_meta_store(j->dir, out, body, now)) yb_replace(&j->err, "could not write the cache");
+            if (!ya_meta_store(j->dir, out, body, now)) yb_replace(&j->err, "could not write the cache");
         } else yb_replace(&j->err, "the answer is not a models.dev list");
     } else yb_replace(&j->err, why ? why : "no answer");
     free(out);
@@ -148,7 +148,7 @@ static void fetch_after(void *u, bool ran) {   /* on the loop: the new table, or
 static void load_work(void *u) {   /* on the pool: the cached file */
     meta_job *j = u;
     int64_t when = 0;
-    j->m = yc_meta_load(j->dir, &when);
+    j->m = ya_meta_load(j->dir, &when);
     j->stale = !when || (int64_t)yb_now() - when > YC_META_TTL;
 }
 

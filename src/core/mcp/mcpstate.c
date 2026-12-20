@@ -4,9 +4,9 @@
  * secrets), DELETE, ENABLE, IMPORT (one of Claude's own, from its file, on the IO lane). RK_MCP: the library with its
  * values masked (made on the loop: small), Claude's own servers of each profile and the repository's .mcp.json (read on
  * the IO lane, a file at most MCP_CLAUDE_READ). Given to sessions: Claude a --mcp-config file of its own (0600), ACP
- * session/new's mcpServers; a role's whitelist (J44), at most YC_MCP_INJECT_MAX, ${VAR} from the login shell. */
+ * session/new's mcpServers; a role's whitelist (J44), at most YA_MCP_INJECT_MAX, ${VAR} from the login shell. */
 #include "core/core_internal.h"
-#include "core/mcp/mcplib.h"
+#include "mcp/mcplib.h"
 #include "core/res.h"
 #include "core/lanes.h"
 #include "base/util.h"
@@ -22,8 +22,8 @@
 #define MCP_CLAUDE_READ (16u << 20)   /* .claude.json read for its servers: past it said so, not read */
 #define MASK "\xe2\x80\xa2\xe2\x80\xa2\xe2\x80\xa2"   /* "•••": a value the window does not get */
 
-static yc_mcp_lib *L;
-void yc_mcp_test(const yc_mcp_server *srv);   /* mcptest.c */
+static ya_mcp_lib *L;
+void yc_mcp_test(const ya_mcp_server *srv);   /* mcptest.c */
 
 /* J42: the last status each server was seen with, from the sessions (Claude's system/init, Codex's
  * mcpServer/startupStatus/updated): at most SEEN_MAX, the oldest replaced; RK_MCP again at most every SEEN_WAIT ms */
@@ -65,7 +65,7 @@ void yc_mcp_seen_set(const char *name, const char *status, const char *error, in
 
 static int cli_of(const char *s);   /* J43, below */
 
-static yc_mcp_lib *lib(void) {
+static ya_mcp_lib *lib(void) {
     if (!L && !(L = calloc(1, sizeof *L))) abort();
     return L;
 }
@@ -76,10 +76,10 @@ void yc_mcp_lib_load(void) {
     char *json = yb_fs_read(path, 4u << 20, &n);   /* (at start, before the loop runs) */
     free(path);
     if (!json) return;
-    yc_mcp_lib *fresh = calloc(1, sizeof *fresh);
+    ya_mcp_lib *fresh = calloc(1, sizeof *fresh);
     if (!fresh) abort();
     char *problems = NULL;
-    if (yc_mcp_lib_parse(json, n, fresh, &problems)) { yc_mcp_lib_clear(lib()); *L = *fresh; }
+    if (ya_mcp_lib_parse(json, n, fresh, &problems)) { ya_mcp_lib_clear(lib()); *L = *fresh; }
     else yc_toast(YC_T("core-mcp-unreadable"), 2);
     if (problems) { yc_toast(problems, 2); free(problems); }
     free(fresh);
@@ -105,13 +105,13 @@ static void save(void) {
     save_job *j = calloc(1, sizeof *j);
     if (!j) abort();
     j->path = yb_printf("%s/mcp.json", CORE.data_dir);
-    j->text = yc_mcp_lib_write(lib(), &j->n);
+    j->text = ya_mcp_lib_write(lib(), &j->n);
     if (!j->text) { free(j->path); free(j); return; }
     yb_sched(&(yb_task_opts){ .lane = YC_LANE_IO, .prio = YC_PRIO_VISIBLE, .flags = YB_TASK_KEEP, .serial = "mcp.json" }, save_work, save_after, j);
     yc_res_invalidate_kind(RK_MCP);
 }
 
-static yc_mcp_server *find(const char *name) {
+static ya_mcp_server *find(const char *name) {
     for (int i = 0; name && i < lib()->n; i++) if (!strcmp(L->s[i].name, name)) return &L->s[i];
     return NULL;
 }
@@ -123,7 +123,7 @@ static const char *value_of(char *const *items, int n, const char *key, const ch
     return NULL;
 }
 
-static void keep_masked(yc_mcp_server *s, const yc_mcp_server *was, bool env) {   /* "•••": the stored value */
+static void keep_masked(ya_mcp_server *s, const ya_mcp_server *was, bool env) {   /* "•••": the stored value */
     char **items = env ? s->env : s->headers;
     int n = env ? s->nenv : s->nheaders;
     const char *sep = env ? "=" : ": ";
@@ -140,19 +140,19 @@ static void keep_masked(yc_mcp_server *s, const yc_mcp_server *was, bool env) { 
 }
 
 /* ---- importing one of Claude's own (its file read off the loop) ---- */
-typedef struct { char *file, *project, *name; yc_mcp_server got; bool found; } import_job;
+typedef struct { char *file, *project, *name; ya_mcp_server got; bool found; } import_job;
 
 static void import_work(void *u) {
     import_job *j = u;
     size_t n = 0;
     char *json = yb_fs_read(j->file, MCP_CLAUDE_READ, &n);
     if (!json) return;
-    yc_mcp_server *all = calloc(64, sizeof *all);
+    ya_mcp_server *all = calloc(64, sizeof *all);
     if (!all) abort();
-    int k = yc_mcp_import_claude(json, n, j->project, all, 64);
+    int k = ya_mcp_import_claude(json, n, j->project, all, 64);
     for (int i = 0; i < k; i++) {
         if (!j->found && !strcmp(all[i].name, j->name)) { j->got = all[i]; j->found = true; memset(&all[i], 0, sizeof all[i]); }
-        else yc_mcp_server_free(&all[i]);
+        else ya_mcp_server_free(&all[i]);
     }
     free(all);
     free(json);
@@ -161,8 +161,8 @@ static void import_work(void *u) {
 static void import_after(void *u, bool ran) {
     import_job *j = u;
     if (ran && j->found) {
-        if (find(j->got.name)) { yc_toast(YC_T("core-mcp-name-taken"), 2); yc_mcp_server_free(&j->got); }
-        else if (lib()->n == YC_MCP_LIB_MAX) { yc_toast(YC_T("core-mcp-too-many"), 2); yc_mcp_server_free(&j->got); }
+        if (find(j->got.name)) { yc_toast(YC_T("core-mcp-name-taken"), 2); ya_mcp_server_free(&j->got); }
+        else if (lib()->n == YA_MCP_LIB_MAX) { yc_toast(YC_T("core-mcp-too-many"), 2); ya_mcp_server_free(&j->got); }
         else { j->got.enabled = true; j->got.from_claude = true; L->s[L->n++] = j->got; save(); }
     } else yc_toast(YC_T("core-mcp-import-failed"), 2);
     free(j->file); free(j->project); free(j->name);
@@ -173,20 +173,20 @@ static void import_after(void *u, bool ran) {
  * s2 its file, s3 the project it is under, NULL the top) */
 void yc_mcp_command(int op, const char *s1, const char *s2, const char *s3, int i2, const char *blob, size_t nblob) {
     if (op == YC_MCP_SET && blob) {
-        yc_mcp_server s;
+        ya_mcp_server s;
         const char *why = NULL;
-        if (!yc_mcp_server_parse(blob, nblob, &s, &why)) { yc_toast(why ? why : YC_T("core-mcp-bad-value"), 2); return; }
-        yc_mcp_server *was = find(s.name);
+        if (!ya_mcp_server_parse(blob, nblob, &s, &why)) { yc_toast(why ? why : YC_T("core-mcp-bad-value"), 2); return; }
+        ya_mcp_server *was = find(s.name);
         keep_masked(&s, was, true);
         keep_masked(&s, was, false);
-        if (was) { s.from_claude = was->from_claude; yc_mcp_server_free(was); *was = s; }
-        else if (lib()->n == YC_MCP_LIB_MAX) { yc_toast(YC_T("core-mcp-too-many"), 2); yc_mcp_server_free(&s); return; }
+        if (was) { s.from_claude = was->from_claude; ya_mcp_server_free(was); *was = s; }
+        else if (lib()->n == YA_MCP_LIB_MAX) { yc_toast(YC_T("core-mcp-too-many"), 2); ya_mcp_server_free(&s); return; }
         else L->s[L->n++] = s;
         save();
     } else if (op == YC_MCP_DELETE && s1) {
         for (int i = 0; i < lib()->n; i++)
             if (!strcmp(L->s[i].name, s1)) {
-                yc_mcp_server_free(&L->s[i]);
+                ya_mcp_server_free(&L->s[i]);
                 memmove(&L->s[i], &L->s[i + 1], sizeof L->s[0] * (size_t)(L->n - i - 1));
                 L->n--;
                 memset(&L->s[L->n], 0, sizeof L->s[0]);
@@ -194,21 +194,21 @@ void yc_mcp_command(int op, const char *s1, const char *s2, const char *s3, int 
                 break;
             }
     } else if (op == YC_MCP_ENABLE && s1) {
-        yc_mcp_server *s = find(s1);
+        ya_mcp_server *s = find(s1);
         if (s) { s->enabled = i2 != 0; save(); }
     } else if (op == YC_MCP_OWN && s1 && s2) {   /* J43 */
         int c = cli_of(s1);
-        if (c < 0 || !yc_mcp_own_name_ok(s2)) return;
+        if (c < 0 || !ya_mcp_own_name_ok(s2)) return;
         bool off = yc_mcp_own_off(c, s2);
         if (i2 && off) {   /* on again */
             for (int k = 0; k < L->noff[c]; k++)
                 if (!strcmp(L->own_off[c][k], s2)) { memmove(L->own_off[c][k], L->own_off[c][k + 1], sizeof L->own_off[c][0] * (size_t)(L->noff[c] - k - 1)); L->noff[c]--; break; }
         } else if (!i2 && !off) {
-            if (L->noff[c] == YC_MCP_OWN_OFF_MAX) { yc_toast(YC_T("core-mcp-too-many"), 2); return; }
-            yb_snprintf(L->own_off[c][L->noff[c]++], YC_MCP_NAME_MAX + 1, "%s", s2);
+            if (L->noff[c] == YA_MCP_OWN_OFF_MAX) { yc_toast(YC_T("core-mcp-too-many"), 2); return; }
+            yb_snprintf(L->own_off[c][L->noff[c]++], YA_MCP_NAME_MAX + 1, "%s", s2);
         } else return;
         save();
-        if (c == YC_MCP_CLI_CLAUDE) yc_mcp_own_refresh();
+        if (c == YA_MCP_CLI_CLAUDE) yc_mcp_own_refresh();
     } else if (op == YC_MCP_LOGIN && s1 && s2) {   /* J45 */
         yc_mcp_oauth_start(s1, s2);
     } else if (op == YC_MCP_LOGIN_CANCEL) {
@@ -231,18 +231,18 @@ void yc_mcp_command(int op, const char *s1, const char *s2, const char *s3, int 
  * before Claude sessions); a session with any of them off gets --strict-mcp-config and the rest written into its
  * library file (the repository's .mcp.json, claude.ai's connectors and plugins' servers are not: said on the page).
  * Not read yet: that session starts as before. Codex: enabled = false in the thread's config (drv_codex.c) ---- */
-static int cli_of(const char *s) { return s && !strcmp(s, "claude") ? YC_MCP_CLI_CLAUDE : s && !strcmp(s, "codex") ? YC_MCP_CLI_CODEX : -1; }
+static int cli_of(const char *s) { return s && !strcmp(s, "claude") ? YA_MCP_CLI_CLAUDE : s && !strcmp(s, "codex") ? YA_MCP_CLI_CODEX : -1; }
 
 bool yc_mcp_own_off(int cli, const char *name) {
-    if (cli < 0 || cli >= YC_MCP_CLIS || !name) return false;
+    if (cli < 0 || cli >= YA_MCP_CLIS || !name) return false;
     for (int k = 0; k < lib()->noff[cli]; k++) if (!strcmp(L->own_off[cli][k], name)) return true;
     return false;
 }
 
-bool yc_mcp_own_off_any(int cli) { return cli >= 0 && cli < YC_MCP_CLIS && lib()->noff[cli] > 0; }
+bool yc_mcp_own_off_any(int cli) { return cli >= 0 && cli < YA_MCP_CLIS && lib()->noff[cli] > 0; }
 
 #define OWNC_MAX 33   /* (file, project) pairs read: each Claude file's user scope and the first 32 projects' */
-typedef struct { char *file, *project; yc_mcp_server *s; int n; } own_entry;
+typedef struct { char *file, *project; ya_mcp_server *s; int n; } own_entry;
 static own_entry OWNC[OWNC_MAX];
 static int nownc;
 static bool own_busy, own_again;
@@ -250,7 +250,7 @@ typedef struct { own_entry e[OWNC_MAX]; int n; } own_job;
 
 static void own_clear(own_entry *e, int n) {
     for (int i = 0; i < n; i++) {
-        for (int k = 0; k < e[i].n; k++) yc_mcp_server_free(&e[i].s[k]);
+        for (int k = 0; k < e[i].n; k++) ya_mcp_server_free(&e[i].s[k]);
         free(e[i].s); free(e[i].file); free(e[i].project);
         memset(&e[i], 0, sizeof e[i]);
     }
@@ -265,7 +265,7 @@ static void own_work(void *u) {
         if (!text_of || strcmp(text_of, e->file)) { free(text); text = yb_fs_read(e->file, MCP_CLAUDE_READ, &tn); text_of = e->file; }
         e->s = calloc(64, sizeof *e->s);
         if (!e->s) abort();
-        e->n = text ? yc_mcp_import_claude(text, tn, e->project, e->s, 64) : 0;
+        e->n = text ? ya_mcp_import_claude(text, tn, e->project, e->s, 64) : 0;
     }
     free(text);
 }
@@ -325,10 +325,10 @@ static void put_masked(yyjson_mut_doc *d, yyjson_mut_val *o, const char *key, ch
     yyjson_mut_obj_add_val(d, o, key, arr);
 }
 
-static void put_server(yyjson_mut_doc *d, yyjson_mut_val *arr, const yc_mcp_server *s, const char *where) {
+static void put_server(yyjson_mut_doc *d, yyjson_mut_val *arr, const ya_mcp_server *s, const char *where) {
     yyjson_mut_val *o = yyjson_mut_arr_add_obj(d, arr);
     yyjson_mut_obj_add_strcpy(d, o, "name", s->name);
-    yyjson_mut_obj_add_str(d, o, "transport", s->transport == YC_MCP_HTTP ? "http" : "stdio");
+    yyjson_mut_obj_add_str(d, o, "transport", s->transport == YA_MCP_HTTP ? "http" : "stdio");
     if (s->command) yyjson_mut_obj_add_strcpy(d, o, "command", s->command);
     if (s->url) yyjson_mut_obj_add_strcpy(d, o, "url", s->url);
     yyjson_mut_val *a = yyjson_mut_arr(d);
@@ -383,8 +383,8 @@ char *yc_mcp_extra(const char *root) {
         if (!dup) { char *line = yb_printf("codex\t%s\t%s\n", file, a->id); yb_buf_puts(&b, line); free(line); }
         free(file);
     }
-    static const char *const clis[YC_MCP_CLIS] = { "claude", "codex" };
-    for (int c = 0; c < YC_MCP_CLIS; c++) {   /* J43: the names off (the loop's), for the worker */
+    static const char *const clis[YA_MCP_CLIS] = { "claude", "codex" };
+    for (int c = 0; c < YA_MCP_CLIS; c++) {   /* J43: the names off (the loop's), for the worker */
         if (!L->noff[c]) continue;
         yb_buf_puts(&b, "#off\t");
         yb_buf_puts(&b, clis[c]);
@@ -406,7 +406,7 @@ char *yc_mcp_extra(const char *root) {
 }
 
 /* J40: the library has it already: the same name, the same command and arguments, or the same address */
-static bool in_library(yyjson_mut_val *lib, const yc_mcp_server *s) {
+static bool in_library(yyjson_mut_val *lib, const ya_mcp_server *s) {
     yyjson_mut_val *o;
     size_t i, max;
     yyjson_mut_arr_foreach(lib, i, max, o) {
@@ -429,7 +429,7 @@ char *yc_res_mcp(const char *root, yc_rkey key, const char *extra, size_t *n, ch
     const char *nl = extra ? strchr(extra, '\n') : NULL;
     yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
     yyjson_mut_val *o = yyjson_mut_obj(d), *claude = yyjson_mut_arr(d), *repo = yyjson_mut_arr(d), *codex = yyjson_mut_arr(d);
-    char offs[YC_MCP_CLIS][6000];   /* J43: "\x1fa\x1fb\x1f" */
+    char offs[YA_MCP_CLIS][6000];   /* J43: "\x1fa\x1fb\x1f" */
     offs[0][0] = offs[1][0] = 0;
     for (const char *p = nl ? nl + 1 : NULL; p && *p;) {
         size_t len = strcspn(p, "\n");
@@ -453,7 +453,7 @@ char *yc_res_mcp(const char *root, yc_rkey key, const char *extra, size_t *n, ch
         p += len;
         if (*p) p++;
     }
-    yc_mcp_server *all = calloc(64, sizeof *all);
+    ya_mcp_server *all = calloc(64, sizeof *all);
     if (!all) abort();
     for (const char *p = nl ? nl + 1 : NULL; p && *p;) {
         size_t len = strcspn(p, "\n");
@@ -468,16 +468,16 @@ char *yc_res_mcp(const char *root, yc_rkey key, const char *extra, size_t *n, ch
         if (!strcmp(line, "codex")) {   /* J43: its config.toml's servers, by name */
             size_t tn = 0;
             char *toml = yb_fs_read(t1 + 1, MCP_CLAUDE_READ, &tn);
-            char (*nm)[YC_MCP_NAME_MAX + 1] = toml ? calloc(64, sizeof *nm) : NULL;
+            char (*nm)[YA_MCP_NAME_MAX + 1] = toml ? calloc(64, sizeof *nm) : NULL;
             unsigned char http[64] = { 0 };
-            int cn = nm ? yc_mcp_codex_names(toml, tn, nm, http, 64) : 0;
+            int cn = nm ? ya_mcp_codex_names(toml, tn, nm, http, 64) : 0;
             for (int i = 0; i < cn; i++) {
                 yyjson_mut_val *x = yyjson_mut_arr_add_obj(d, codex);
                 yyjson_mut_obj_add_strcpy(d, x, "name", nm[i]);
                 if (http[i]) yyjson_mut_obj_add_bool(d, x, "http", true);   /* J45: one that may need a login */
                 yyjson_mut_obj_add_strcpy(d, x, "agent", t2 + 1);
                 yyjson_mut_obj_add_strcpy(d, x, "file", t1 + 1);
-                char key[YC_MCP_NAME_MAX + 3];
+                char key[YA_MCP_NAME_MAX + 3];
                 yb_snprintf(key, sizeof key, "\x1f%s\x1f", nm[i]);
                 if (strstr(offs[1], key)) yyjson_mut_obj_add_bool(d, x, "off", true);
             }
@@ -489,18 +489,18 @@ char *yc_res_mcp(const char *root, yc_rkey key, const char *extra, size_t *n, ch
         size_t fn = 0;
         char *json = yb_fs_read(t1 + 1, MCP_CLAUDE_READ, &fn);
         if (!json) continue;
-        int k = is_claude ? yc_mcp_import_claude(json, fn, project, all, 64) : yc_mcp_import_claude(json, fn, NULL, all, 64);   /* (.mcp.json: the same "mcpServers") */
+        int k = is_claude ? ya_mcp_import_claude(json, fn, project, all, 64) : ya_mcp_import_claude(json, fn, NULL, all, 64);   /* (.mcp.json: the same "mcpServers") */
         for (int i = 0; i < k; i++) {
             put_server(d, is_claude ? claude : repo, &all[i], t2 + 1);
             yyjson_mut_val *last = yyjson_mut_arr_get_last(is_claude ? claude : repo);
             yyjson_mut_obj_add_strcpy(d, last, "file", t1 + 1);
             if (in_library(yyjson_mut_obj_get(o, "library"), &all[i])) yyjson_mut_obj_add_bool(d, last, "in_ycode", true);   /* J40 */
             if (is_claude) {   /* J43 */
-                char key[YC_MCP_NAME_MAX + 3];
+                char key[YA_MCP_NAME_MAX + 3];
                 yb_snprintf(key, sizeof key, "\x1f%s\x1f", all[i].name);
                 if (strstr(offs[0], key)) yyjson_mut_obj_add_bool(d, last, "off", true);
             }
-            yc_mcp_server_free(&all[i]);
+            ya_mcp_server_free(&all[i]);
         }
         free(json);
     }
@@ -557,9 +557,9 @@ char *yc_res_mcp(const char *root, yc_rkey key, const char *extra, size_t *n, ch
 /* ---- J41: to a session ---- */
 static char *expand(const char *v) { char *missing = NULL; char *s = yc_agent_expand(v, &missing); free(missing); return s ? s : yb_strdup(v); }
 
-static int given(const yc_thread *t, const yc_mcp_server **out, bool claude) {   /* the library's servers this session gets */
+static int given(const yc_thread *t, const ya_mcp_server **out, bool claude) {   /* the library's servers this session gets */
     int k = 0;
-    for (int i = 0; i < lib()->n && k < YC_MCP_INJECT_MAX; i++)
+    for (int i = 0; i < lib()->n && k < YA_MCP_INJECT_MAX; i++)
         if (L->s[i].enabled && !(claude && L->s[i].from_claude) && yc_role_mcp_allowed(t, L->s[i].name)) out[k++] = &L->s[i];
     return k;
 }
@@ -580,11 +580,11 @@ static void put_map_expanded(yyjson_mut_doc *d, yyjson_mut_val *o, const char *k
  * --strict-mcp-config wanted (a role with only its own servers, J44; one of Claude's own turned off, J43): Claude's
  * own that stay (not off, the role's list has them) written in too, as its .claude.json has them */
 char *yc_mcp_lib_claude_config(const yc_thread *t, bool *strict) {
-    const yc_mcp_server *g[YC_MCP_INJECT_MAX];
+    const ya_mcp_server *g[YA_MCP_INJECT_MAX];
     int k = given(t, g, true);
     *strict = yc_role_mcp_only(t);
     const own_entry *own = NULL;
-    if (yc_mcp_own_off_any(YC_MCP_CLI_CLAUDE) || *strict) {
+    if (yc_mcp_own_off_any(YA_MCP_CLI_CLAUDE) || *strict) {
         const yc_agent *a = t->agent ? yc_agent_find(t->agent) : NULL;
         const char *home = yb_home_dir();
         char *file = a && a->home ? yb_printf("%s/.claude.json", a->home) : home ? yb_printf("%s/.claude.json", home) : NULL;
@@ -599,13 +599,13 @@ char *yc_mcp_lib_claude_config(const yc_thread *t, bool *strict) {
     yyjson_mut_doc_set_root(d, root);
     yyjson_mut_obj_add_val(d, root, "mcpServers", servers);
     for (int i = 0; own && *strict && i < own->n; i++) {   /* Claude's own that stay: as its file has them (it expands ${VAR} itself) */
-        const yc_mcp_server *s = &own->s[i];
-        if (yc_mcp_own_off(YC_MCP_CLI_CLAUDE, s->name) || (yc_role_mcp_only(t) && !yc_role_mcp_listed(t, s->name))) continue;
+        const ya_mcp_server *s = &own->s[i];
+        if (yc_mcp_own_off(YA_MCP_CLI_CLAUDE, s->name) || (yc_role_mcp_only(t) && !yc_role_mcp_listed(t, s->name))) continue;
         bool dup = false;
         for (int x = 0; x < k && !dup; x++) dup = !strcmp(g[x]->name, s->name);
         if (dup) continue;
         yyjson_mut_val *o = yyjson_mut_obj(d);
-        if (s->transport == YC_MCP_HTTP) {
+        if (s->transport == YA_MCP_HTTP) {
             yyjson_mut_obj_add_str(d, o, "type", "http");
             yyjson_mut_obj_add_strcpy(d, o, "url", s->url ? s->url : "");
             yyjson_mut_val *h = yyjson_mut_obj(d);
@@ -625,7 +625,7 @@ char *yc_mcp_lib_claude_config(const yc_thread *t, bool *strict) {
     }
     for (int i = 0; i < k; i++) {
         yyjson_mut_val *o = yyjson_mut_obj(d);
-        if (g[i]->transport == YC_MCP_HTTP) {
+        if (g[i]->transport == YA_MCP_HTTP) {
             yyjson_mut_obj_add_str(d, o, "type", "http");
             char *u = expand(g[i]->url);
             yyjson_mut_obj_add_strcpy(d, o, "url", u);
@@ -658,15 +658,15 @@ char *yc_mcp_lib_claude_config(const yc_thread *t, bool *strict) {
 void yc_mcp_lib_acp(const yc_thread *t, void *doc, void *servers, bool http) {
     yyjson_mut_doc *d = doc;
     yyjson_mut_val *arr = servers;
-    const yc_mcp_server *g[YC_MCP_INJECT_MAX];
+    const ya_mcp_server *g[YA_MCP_INJECT_MAX];
     int k = given(t, g, false);
     for (int i = 0; i < k; i++) {
-        if (g[i]->transport == YC_MCP_HTTP && !http) continue;
+        if (g[i]->transport == YA_MCP_HTTP && !http) continue;
         yyjson_mut_val *o = yyjson_mut_obj(d), *list = yyjson_mut_arr(d);
         yyjson_mut_obj_add_strcpy(d, o, "name", g[i]->name);
-        char *const *items = g[i]->transport == YC_MCP_HTTP ? g[i]->headers : g[i]->env;
-        int n = g[i]->transport == YC_MCP_HTTP ? g[i]->nheaders : g[i]->nenv;
-        const char *sep = g[i]->transport == YC_MCP_HTTP ? ": " : "=";
+        char *const *items = g[i]->transport == YA_MCP_HTTP ? g[i]->headers : g[i]->env;
+        int n = g[i]->transport == YA_MCP_HTTP ? g[i]->nheaders : g[i]->nenv;
+        const char *sep = g[i]->transport == YA_MCP_HTTP ? ": " : "=";
         for (int x = 0; x < n; x++) {   /* ACP: [{name, value}] */
             const char *at = strstr(items[x], sep);
             if (!at) continue;
@@ -677,7 +677,7 @@ void yc_mcp_lib_acp(const yc_thread *t, void *doc, void *servers, bool http) {
             free(v);
             yyjson_mut_arr_append(list, kv);
         }
-        if (g[i]->transport == YC_MCP_HTTP) {
+        if (g[i]->transport == YA_MCP_HTTP) {
             yyjson_mut_obj_add_str(d, o, "type", "http");
             char *u = expand(g[i]->url);
             yyjson_mut_obj_add_strcpy(d, o, "url", u);
@@ -698,13 +698,13 @@ void yc_mcp_lib_acp(const yc_thread *t, void *doc, void *servers, bool http) {
  * 2026-12-01: started for that thread only, config.toml untouched); over stdin, so the values are written as they are */
 bool yc_mcp_lib_codex(const yc_thread *t, void *doc, void *cfg_v) {
     yyjson_mut_doc *d = doc;
-    const yc_mcp_server *g[YC_MCP_INJECT_MAX];
+    const ya_mcp_server *g[YA_MCP_INJECT_MAX];
     int k = given(t, g, false);
     if (!k) return false;
     yyjson_mut_val *cfg = cfg_v, *servers = yyjson_mut_obj(d);
     for (int i = 0; i < k; i++) {
         yyjson_mut_val *o = yyjson_mut_obj(d);
-        if (g[i]->transport == YC_MCP_HTTP) {
+        if (g[i]->transport == YA_MCP_HTTP) {
             char *u = expand(g[i]->url);
             yyjson_mut_obj_add_strcpy(d, o, "url", u);
             free(u);

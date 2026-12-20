@@ -10,7 +10,7 @@
 - **根目录**：`~/.claude/projects`、`~/.config/claude/projects`、`$CLAUDE_CONFIG_DIR/projects`（逗号分隔的每一个）、`~/.codex/{sessions,archived_sessions}`、`$CODEX_HOME/…`、`~/.omp/agent/sessions`、`~/.pi/agent/sessions`，再加每个 Claude / Codex 档案的 `home`；按真实路径去重（账号目录链接到 CLI 自己的目录时只扫一次）。测试用 `YCODE_IMPORT_HOME` 代替家目录（这时不看环境变量）。
 - **一批**：最多 64 MB（`YC_USAGE_BATCH`），文件按“主会话先、子 agent 的 `subagents/` 后，新的先”排；一个事务写完这一批的和、账本和游标，中途取消就整批回滚，游标不动。读文件 1 MB 一块，只把含 `"usage"` / `token_count` 之类的行交给 yyjson；一行超过 4 MB 跳过（`skipped_lines`）。
 - **改写检测**：游标记 inode、大小、偏移和偏移前 64 字节；inode 变了、文件变短、那 64 字节对不上，都当作被改写：游标钉到文件末尾，不回放（`rewritten`）。`.jsonl.zst` 按 (大小, mtime) 只解一次；窗口超过 2^27 的不解（`refused`）。
-- **价格**：models.dev 的 `cost`（`modelmeta.c` 的 `yc_meta_priced`、`yc_meta_rates_at`：按日志里的供应商、再按模型名的厂商前缀、再按任何有这个 id 的供应商找；上下文分档按单次请求）；缺缓存价时 Anthropic 写 1.25×、1 小时写 2×、读 0.1×，其他读 0.1×、写 1×；omp 自带的钱直接用。找不到价格的请求 `cost_n` 不加，界面据此标“部分请求没有价格”。
+- **价格**：models.dev 的 `cost`（`modelmeta.c` 的 `ya_meta_priced`、`ya_meta_rates_at`：按日志里的供应商、再按模型名的厂商前缀、再按任何有这个 id 的供应商找；上下文分档按单次请求）；缺缓存价时 Anthropic 写 1.25×、1 小时写 2×、读 0.1×，其他读 0.1×、写 1×；omp 自带的钱直接用。找不到价格的请求 `cost_n` 不加，界面据此标“部分请求没有价格”。
 
 - **内存**：一批的读缓冲、行缓冲、yyjson 的解析、zstd 的窗口都从 `os/memzone.h` 的 zone 拿，128 KB 以上直接映射、释放即还（macOS 26 的 malloc 会把释放的大块一直缓存着，算进 footprint；为什么和怎么查见 `docs/testing.md` 的“用量统计的索引”）。
 - **数字**：本机 12.6 GB 日志第一次全量 20–22 s，之后每轮 74–87 ms；和 ccusage 对过 Claude、Codex，逐日一致。详见 `docs/testing.md`。

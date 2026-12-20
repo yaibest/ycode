@@ -87,7 +87,12 @@ if(UNIX AND NOT APPLE AND NOT (CUI_PLATFORM STREQUAL "x11" OR NOT CUI_PLATFORM O
     set(YBASE_X11 OFF CACHE BOOL "" FORCE)   # (wake_other.c: CUI is not on X11)
 endif()
 add_subdirectory(third_party/ybase EXCLUDE_FROM_ALL)
-set(YC_YBASE_CORE yos ymedia ysyntax ytext ybase)   # what the core links of it
+# YAgent (yaibest/yagent, a submodule): the model APIs, JSON-RPC to the agents, the MCP library, tool details, the
+# models' metadata (yagent), what a client shows of a tool call (yagent_present); ya_ names. With ybase's options
+set(YAGENT_COMPILE_OPTIONS ${YBASE_COMPILE_OPTIONS})
+set(YAGENT_LINK_OPTIONS ${YBASE_LINK_OPTIONS})
+add_subdirectory(third_party/yagent EXCLUDE_FROM_ALL)
+set(YC_YBASE_CORE yagent yagent_present yos ymedia ysyntax ytext ybase)   # what the core links of ybase and YAgent
 set(YC_YBASE_UI yos_desktop ydiagram)              # and what the window adds
 # zstd, decompression only (third_party/zstd/README.ycode.md): Codex's compressed session files for the usage statistics
 add_library(ycode_zstd STATIC third_party/zstd/zstd.c)   # (compression too: the remote connections, batch 9)
@@ -180,30 +185,30 @@ configure_file(src/ui/views/whatsnew_data.c.in ${CMAKE_CURRENT_BINARY_DIR}/whats
 # core: the server side, on the core thread and its pool (never CUI)
 set(YC_CORE
     src/core/core.c src/core/clients.c src/core/state.c src/core/projsum.c src/core/store.c src/core/lanes.c src/core/res.c src/core/settings.c
-    src/core/agent/agents.c src/core/agent/catalog.c src/core/agent/acp.c src/core/agent/jsonl.c src/core/agent/import.c src/core/agent/import_scan.c src/core/agent/handoff.c src/core/agent/roles.c src/core/agent/roles_json.c src/core/agent/skills.c src/core/agent/skillmd.c src/core/agent/skillinstall.c src/core/agent/skillsoff.c src/core/agent/accounts.c src/core/agent/providers.c src/core/agent/modellist.c src/core/agent/modelmeta.c src/core/agent/modelmeta_state.c src/core/agent/login.c src/core/agent/tooldetail.c src/core/agent/textjob.c src/core/agent/direct.c src/core/agent/textparse.c src/core/agent/translate.c src/core/agent/sendtr.c src/core/agent/seltr.c
+    src/core/agent/agents.c src/core/agent/catalog.c src/core/agent/import.c src/core/agent/import_scan.c src/core/agent/handoff.c src/core/agent/roles.c src/core/agent/roles_json.c src/core/agent/skills.c src/core/agent/skillmd.c src/core/agent/skillinstall.c src/core/agent/skillsoff.c src/core/agent/accounts.c src/core/agent/providers.c src/core/agent/modellist.c src/core/agent/modelmeta_state.c src/core/agent/login.c src/core/agent/textjob.c src/core/agent/direct.c src/core/agent/textparse.c src/core/agent/translate.c src/core/agent/sendtr.c src/core/agent/seltr.c
     src/core/usage/uparse.c src/core/usage/udb.c src/core/usage/uindex.c src/core/usage/uquery.c src/core/usage/qparse.c src/core/usage/quota.c src/core/usage/qcli.c src/core/usage/qsign.c
-    src/core/mcp/http.c src/core/mcp/mcp.c src/core/mcp/mcplib.c src/core/mcp/mcpstate.c src/core/mcp/mcptest.c src/core/mcp/mcpoauth.c
-    src/core/agent/acp_meta.c src/core/agent/drv_acp.c src/core/agent/drv_claude.c src/core/agent/drv_codex.c src/core/agent/drv_pi.c
+    src/core/mcp/http.c src/core/mcp/mcp.c src/core/mcp/mcpstate.c src/core/mcp/mcptest.c src/core/mcp/mcpoauth.c
+    src/core/agent/drv_acp.c src/core/agent/drv_claude.c src/core/agent/drv_codex.c src/core/agent/drv_pi.c
     src/core/git/gitops.c src/core/git/gitrepos.c src/core/git/jobs.c src/core/git/worktree.c src/core/git/wtname.c src/core/git/history.c src/core/git/storage.c
     src/core/bot/bot.c src/core/bot/botfiles.c src/core/bot/auto.c src/core/bot/memlines.c src/core/bot/memory.c src/core/bot/ch_telegram.c src/core/bot/chanhost.c src/core/bot/botchan.c
     src/core/fs/files.c src/core/fs/watch.c src/core/fs/backup.c src/core/fs/themes.c src/core/fs/syntaxes.c src/core/fs/attach.c src/core/fs/search.c src/core/fs/format.c src/core/fs/formatters.c src/core/fs/checkers.c src/core/fs/refs.c src/core/fs/perms.c
     src/core/term/termhost.c src/core/term/runconfig.c
     src/core/remote/bridge.c src/core/remote/envs.c src/core/remote/browse.c src/core/remote/hostcfg.c src/core/remote/hostrun.c src/core/remote/hostlink.c src/core/remote/cli.c src/core/remote/devices.c src/core/remote/platfetch.c src/core/remote/hostbuild.c
     src/core/update/manifest.c src/core/update/update.c
-    src/core/llm/llm.c src/core/llm/llm_codec.c src/core/llm/llm_chat.c src/core/llm/llm_messages.c src/core/llm/llm_quirks.c)
+    )
 # client: what a client of a core keeps and how it reaches a remote one -- the window's, and the phone apps' (plan 17,
 # docs/design/mobile/mobile.md): the copies of resources; the libnpf link is added below with YCODE_NPF
 set(YC_CLIENT src/client/res.c)
 # ycode_client (plan 17, docs/mobile.md): the phone apps' library, include/ycode_client.h -- base, proto, os/fs and
 # src/client/ with libnpf, libuv, yyjson and zstd; no core, no CUI. Built here for its tests (ycode_client_unit,
 # ycode_clientcheck); tools/build-client.sh builds it alone (YCODE_CLIENT_ONLY) for iOS and Android
-set(YC_CLIENT_LIB src/client/store.c src/client/model.c src/client/views.c src/client/toolrow.c src/client/viewcache.c src/client/cmds.c src/client/term.c src/client/api.c)
+set(YC_CLIENT_LIB src/client/store.c src/client/model.c src/client/views.c src/client/viewcache.c src/client/cmds.c src/client/term.c src/client/api.c)
 if(YCODE_NPF AND NOT WIN32)
     add_library(ycode_client STATIC ${YC_PROTO} ${YC_CLIENT} src/client/link_npf.c ${YC_CLIENT_LIB})   # (ybase's text and syntax: the previews' colors, diffs, file search)
     set_target_properties(ycode_client PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON)
     target_include_directories(ycode_client PUBLIC include PRIVATE src)
     target_compile_definitions(ycode_client PRIVATE YCODE_NPF)
-    target_link_libraries(ycode_client PUBLIC ysyntax ytext yos_files ybase npf_common uv_a yyjson ycode_zstd ycode_monocypher)
+    target_link_libraries(ycode_client PUBLIC yagent_present ysyntax ytext yos_files ybase npf_common uv_a yyjson ycode_zstd ycode_monocypher)
     if(ANDROID)   # posix_spawn* are API 28; libuv never calls them on Android (posix_spawn_works stays 0), only names them
         target_compile_definitions(uv_a PRIVATE __ANDROID_UNAVAILABLE_SYMBOLS_ARE_WEAK__)
     endif()
@@ -338,10 +343,10 @@ endif()
 file(GLOB YCODE_UNIT_TESTS CONFIGURE_DEPENDS tests/unit/*.c)
 # the scheduler's lanes, the network layer (test_net.c): the ways, the host, SSE
 set(YC_UNIT_OS src/core/lanes.c
-     src/core/llm/llm.c src/core/llm/llm_codec.c src/core/llm/llm_chat.c src/core/llm/llm_messages.c src/core/llm/llm_quirks.c)
+     )
 add_executable(ycode_unit ${YCODE_UNIT_TESTS}
                ${YC_PROTO}
-               src/core/store.c src/core/git/gitops.c src/core/fs/formatters.c src/core/fs/refs.c src/core/term/runconfig.c src/core/agent/import.c src/core/agent/acp_meta.c src/core/agent/tooldetail.c src/core/agent/handoff.c src/core/agent/textparse.c src/core/agent/roles_json.c src/core/agent/skillmd.c src/core/mcp/mcplib.c src/core/git/wtname.c src/core/bot/botfiles.c src/core/bot/memlines.c src/core/bot/ch_telegram.c src/core/agent/modellist.c src/core/agent/modelmeta.c src/core/usage/uparse.c src/core/usage/udb.c src/core/usage/uquery.c src/core/usage/qparse.c src/core/usage/qsign.c src/core/update/manifest.c src/core/remote/hostcfg.c src/ui/editor/docsync.c src/client/res.c
+               src/core/store.c src/core/git/gitops.c src/core/fs/formatters.c src/core/fs/refs.c src/core/term/runconfig.c src/core/agent/import.c src/core/agent/handoff.c src/core/agent/textparse.c src/core/agent/roles_json.c src/core/agent/skillmd.c src/core/git/wtname.c src/core/bot/botfiles.c src/core/bot/memlines.c src/core/bot/ch_telegram.c src/core/agent/modellist.c src/core/usage/uparse.c src/core/usage/udb.c src/core/usage/uquery.c src/core/usage/qparse.c src/core/usage/qsign.c src/core/update/manifest.c src/core/remote/hostcfg.c src/ui/editor/docsync.c src/client/res.c
                src/ui/lang/tr.c src/ui/lang/tr_table.c
                ${YC_UNIT_OS}
                src/ui/look/fontface.c src/ui/look/themes_builtin.c src/ui/look/themefile.c src/ui/look/fileicons.c src/ui/look/brandmarks.c src/ui/look/brandfill.c src/ui/look/brandicons_table.c

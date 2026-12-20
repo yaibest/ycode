@@ -318,15 +318,15 @@ static void zbuf_add(zbuf *b, const char *s, size_t n) {
     b->len += n;
 }
 
-static void *ya_malloc(void *ctx, size_t n) { return yb_mzone_alloc(ctx, n); }
-static void *ya_realloc(void *ctx, void *p, size_t old, size_t n) { (void)old; return yb_mzone_realloc(ctx, p, n); }
-static void ya_free(void *ctx, void *p) { yb_mzone_free(ctx, p); }
+static void *zone_malloc(void *ctx, size_t n) { return yb_mzone_alloc(ctx, n); }
+static void *zone_realloc(void *ctx, void *p, size_t old, size_t n) { (void)old; return yb_mzone_realloc(ctx, p, n); }
+static void zone_free(void *ctx, void *p) { yb_mzone_free(ctx, p); }
 static void *za_alloc(void *ctx, size_t n) { return yb_mzone_alloc(ctx, n); }
 static void za_free(void *ctx, void *p) { yb_mzone_free(ctx, p); }
 
 typedef struct {
     char *db, *sessions;
-    yc_meta *prices;
+    ya_meta *prices;
     /* the batch's memory, from a zone of its own destroyed at its end (memzone.h): the read buffer, the line, the
      * parses, the decompression. Taken from the default allocator, the freed large blocks would stay in its cache */
     yb_mzone *zone;
@@ -626,7 +626,7 @@ static void batch_work(void *u) {
     if (!db) return;
     yc_ubatch *b = yc_ubatch_begin(db, j->prices, j->sessions);
     j->zone = yb_mzone_new();
-    j->alc = (yyjson_alc){ ya_malloc, ya_realloc, ya_free, j->zone };
+    j->alc = (yyjson_alc){ zone_malloc, zone_realloc, zone_free, j->zone };
     j->line.z = j->zone;
     char *buf = yb_mzone_alloc(j->zone, READ_CHUNK);
     if (!buf) abort();
@@ -719,7 +719,7 @@ static void schedule_batch(void) {
     /* the prices first: a request is priced as it goes in, so a batch waits for models.dev's table (the cache loads in a few
      * ms at start; a first run fetches it) up to PRICES_WAIT, then goes without */
     if (U.stopping) { U.busy = false; return; }
-    yc_meta *prices = yc_meta_ref();
+    ya_meta *prices = ya_meta_ref();
     if (!prices && yb_now() - U.wait_since < PRICES_WAIT) {
         if (!U.wait_since) U.wait_since = yb_now();
         U.busy = true;
@@ -749,7 +749,7 @@ static void schedule_batch(void) {
 
 /* ---- ycode's own direct requests (AP9) ---- */
 
-typedef struct { char *db, *sessions, *model, *provider, *session; int64_t in, out, ts; yc_meta *prices; bool ok; } direct_job;
+typedef struct { char *db, *sessions, *model, *provider, *session; int64_t in, out, ts; ya_meta *prices; bool ok; } direct_job;
 
 static void direct_work(void *u) {
     direct_job *j = u;
@@ -791,7 +791,7 @@ void yc_usage_add_direct(const char *profile, const char *provider, const char *
     j->in = in;
     j->out = out;
     j->ts = (int64_t)yb_now();
-    j->prices = yc_meta_ref();
+    j->prices = ya_meta_ref();
     yb_sched(&(yb_task_opts){ .lane = YC_LANE_BULK, .prio = YC_PRIO_BACKGROUND, .serial = "usage-db" }, direct_work, direct_after, j);
 }
 

@@ -14,3 +14,7 @@
 	path = third_party/ybase
 	url = https://github.com/yaibest/ybase.git
 	branch = main
+[submodule "third_party/yagent"]
+	path = third_party/yagent
+	url = https://github.com/yaibest/yagent.git
+	branch = main

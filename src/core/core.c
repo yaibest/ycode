@@ -4,6 +4,7 @@
 #include "base/util.h"
 #include "proto/link.h"
 #include "core/core_internal.h"
+#include "rpc/acp.h"   /* (YAgent: ya_rpc_backlog) */
 #include "os/net.h"
 #include "os/ws.h"
 #ifndef _WIN32
@@ -2748,6 +2749,7 @@ static void core_setup(void) {
     uv_loop_init(&CORE.loop);
     yc_core_sched_init(&CORE.loop);
     yb_net_setup(&CORE.loop, YC_LANE_IO);   /* docs/design/os/network.md: every outgoing request */
+    ya_rpc_backlog = yc_clients_backlog;    /* B7: an agent's output not read while the clients have 32 MB waiting (YAgent's rpc/acp.h) */
     yb_ws_setup(&CORE.loop);    /* (N9: WebSocket connections) */
     yc_res_init();
     yc_wire_on();   /* read YCODE_WIRE once, before the threads that ask */   /* before anything reaches the pool: it sets the pool's size */

@@ -4,7 +4,7 @@
  * carries it: a profile refused is greyed out where text tasks are chosen, its server's words beside it.
  * Only whether it worked and the server's first 200 bytes are kept, never a request or an answer. */
 #include "core/core_internal.h"
-#include "core/llm/llm.h"
+#include "llm/llm.h"
 #include "core/res.h"
 #include "core/lanes.h"
 #include <stdlib.h>
@@ -122,10 +122,10 @@ static void ended(tjob *t, int state, const char *why) {
     }
 }
 
-static void on_ev(void *u, const yc_llm_event *e) {
+static void on_ev(void *u, const ya_llm_event *e) {
     tjob *t = u;
-    if (e->kind == YC_LLM_DONE) { ended(t, YC_DIRECT_OK, NULL); free(t); }
-    else if (e->kind == YC_LLM_ERROR) {
+    if (e->kind == YA_LLM_DONE) { ended(t, YC_DIRECT_OK, NULL); free(t); }
+    else if (e->kind == YA_LLM_ERROR) {
         char *why = e->n ? yb_strndup(e->text, e->n) : NULL;
         ended(t, YC_DIRECT_REFUSED, why ? why : YC_T("core-direct-failed"));
         free(why);
@@ -165,12 +165,12 @@ void yc_direct_test(const char *id) {
     tjob *t = calloc(1, sizeof *t);
     if (!t) abort();
     yb_snprintf(t->id, sizeof t->id, "%s", s->id);
-    yc_llm_msg m[] = { { "user", "ping" } };
-    yc_llm_req r = { .api = yc_direct_api(a), .base_url = url, .key = key, .model = model, .msgs = m, .nmsgs = 1, .max_tokens = 1,
-                     .think = YC_LLM_THINK_OFF, .temperature = -1, .total_ms = 30000, .idle_ms = 30000, .max_text = 4096, .allow_lan = a->allow_lan };
+    ya_llm_msg m[] = { { "user", "ping" } };
+    ya_llm_req r = { .api = yc_direct_api(a), .base_url = url, .key = key, .model = model, .msgs = m, .nmsgs = 1, .max_tokens = 1,
+                     .think = YA_LLM_THINK_OFF, .temperature = -1, .total_ms = 30000, .idle_ms = 30000, .max_text = 4096, .allow_lan = a->allow_lan };
     s->state = YC_DIRECT_TESTING;
     s->why[0] = 0;
-    s->job = t->job = yc_llm_start(&r, on_ev, t);
+    s->job = t->job = ya_llm_start(&r, on_ev, t);
     if (key) memset(key, 0, strlen(key));
     free(model); free(url); free(key); free(missing);
     yc_res_invalidate((yc_rkey){ RK_AGENTS, 0, 0, NULL });

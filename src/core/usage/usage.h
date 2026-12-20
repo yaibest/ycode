@@ -13,7 +13,7 @@
 #define YC_USAGE_H
 
 #include "core/usage/uparse.h"
-#include "core/agent/modelmeta.h"
+#include "model/modelmeta.h"
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -49,7 +49,7 @@ void yc_ufile_clear(yc_ufile *f);
 
 /* a batch: requests added, deduplicated against the ledger, summed by the hour; written with the cursors at commit */
 typedef struct yc_ubatch yc_ubatch;
-yc_ubatch *yc_ubatch_begin(yc_udb *db, const yc_meta *prices, const char *sessions);   /* sessions: "session \t profile" lines */
+yc_ubatch *yc_ubatch_begin(yc_udb *db, const ya_meta *prices, const char *sessions);   /* sessions: "session \t profile" lines */
 void yc_ubatch_add(yc_ubatch *b, int src, const yc_urec *r);
 void yc_ubatch_cursor(yc_ubatch *b, const yc_ufile *f);
 bool yc_ubatch_commit(yc_ubatch *b, char **err);   /* ends it either way */
@@ -57,7 +57,7 @@ typedef struct { unsigned long records, duplicates, replays, priced, unpriced, r
 void yc_ubatch_stats_get(const yc_ubatch *b, yc_ubatch_stats *out);
 
 /* a request's price (Q5): the log's own, else at models.dev's rates; < 0 none known */
-double yc_usage_price(const yc_meta *m, const char *provider, const char *model, const yc_urec *r, const char **provider_id);
+double yc_usage_price(const ya_meta *m, const char *provider, const char *model, const yc_urec *r, const char **provider_id);
 
 /* the file to look in, and the clearing ("rebuild": everything deleted) */
 char *yc_usage_db_path(const char *data_dir);

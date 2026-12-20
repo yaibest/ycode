@@ -15,9 +15,9 @@ status=0
 allowed() {   # allowed <layer>: the include prefixes it may use
     case $1 in
     proto)  echo "base proto" ;;
-    core)   echo "base proto text syntax media os core" ;;
-    client) echo "base proto text syntax os client" ;;
-    ui)     echo "base proto text syntax media diagram os client ui" ;;
+    core)   echo "base proto text syntax media os core llm rpc mcp tool model present" ;;
+    client) echo "base proto text syntax os client present" ;;
+    ui)     echo "base proto text syntax media diagram os client ui present" ;;
     esac
 }
 

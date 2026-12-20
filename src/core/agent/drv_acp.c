@@ -3,11 +3,11 @@
  * The client advertises no fs or terminal capability, so agents use their own
  * tools. Permission requests become permission items whose token is the
  * JSON-RPC request id; config options arrive in the ACP shape the core uses. */
-#include "core/agent/acp.h"
-#include "core/agent/acp_meta.h"
+#include "rpc/acp.h"
+#include "tool/acp_meta.h"
 #include "core/mcp/mcp.h"
 #include "core/core_internal.h"
-#include "core/agent/tooldetail.h"
+#include "tool/tooldetail.h"
 #include "os/env.h"
 #include <stdlib.h>
 #include <string.h>
@@ -21,7 +21,7 @@ enum { PH_NONE = 0, PH_INIT, PH_SESSION, PH_READY };
 
 typedef struct {
     yc_thread *t;
-    yc_rpc *rpc;
+    ya_rpc *rpc;
     int phase;
     int64_t init_id, session_req, prompt_id;
     int64_t cfg_req[ACP_CFG_INFLIGHT];   /* J59: session/set_config_option requests in flight, one id each (0 a free place) */
@@ -89,7 +89,7 @@ static void on_update(yc_thread *t, yyjson_val *params) {
         int st = tool_status(yc_jstr(u, "status"));
         if ((st == TS_RUNNING || st == TS_PENDING) && t->status != TH_RUNNING && t->status != TH_STARTING)
             yc_ev_tool_runs_on(t, yc_jstr(u, "toolCallId"));
-        char *det = yc_detail_acp(u, yc_thread_cwd(t));
+        char *det = ya_detail_acp(u, yc_thread_cwd(t));
         yc_ev_tool_detail(t, yc_jstr(u, "toolCallId"), det);
         free(det);
         free(input);
@@ -135,7 +135,7 @@ static void on_permission(yc_thread *t, const char *id_json, yyjson_val *params)
     char *options = yyjson_val_write(yyjson_obj_get(params, "options"), 0, NULL);
     char *input = yc_jwrite(yyjson_obj_get(tc, "rawInput"));
     /* batch 15 AM4: why it came to the person (agy's own review escalated it): the card's reason, the input after it */
-    char *why = yc_acp_review_text(yc_acp_meta(AM_REVIEW, AMW_PERMISSION, params));
+    char *why = ya_acp_review_text(ya_acp_meta(AM_REVIEW, AMW_PERMISSION, params));
     char *detail = why ? yb_printf("%s\n\n%s", why, input ? input : "") : input;
     yc_ev_permission(t, title, detail, options, id_json);
     free(options);
@@ -196,7 +196,7 @@ static int64_t prompt_request(yc_thread *t, const char *text, const yc_files *fi
     if (files && files->labels) { add_files(s, d, arr, files); yyjson_mut_arr_append(arr, blk); }   /* named pictures first, then the text */
     else { yyjson_mut_arr_append(arr, blk); add_files(s, d, arr, files); }
     yyjson_mut_obj_add_val(d, p, "prompt", arr);
-    return yc_rpc_request(s->rpc, "session/prompt", d, p);
+    return ya_rpc_request(s->rpc, "session/prompt", d, p);
 }
 
 static void open_session(yc_thread *t) {
@@ -229,7 +229,7 @@ static void open_session(yc_thread *t) {
     if (strcmp(method, "session/new")) yyjson_mut_obj_add_strcpy(d, p, "sessionId", t->session);
     s->fresh = !strcmp(method, "session/new");
     s->phase = PH_SESSION;
-    s->session_req = yc_rpc_request_by(s->rpc, method, d, p, 60);   /* G5: a session that never opens ends the agent */
+    s->session_req = ya_rpc_request_by(s->rpc, method, d, p, 60);   /* G5: a session that never opens ends the agent */
 }
 
 static void take_config(yc_thread *t, yyjson_val *result) {
@@ -267,13 +267,13 @@ static void on_response(yc_thread *t, int64_t id, yyjson_val *msg) {
     const char *emsg = error ? yc_jstr(error, "message") : NULL;
     if (id == s->init_id) {
         s->init_id = 0;
-        if (error) { yc_ev_turn_ended(t, NULL, emsg ? emsg : YC_T("core-agent-init-refused")); yc_rpc_kill(s->rpc); return; }
+        if (error) { yc_ev_turn_ended(t, NULL, emsg ? emsg : YC_T("core-agent-init-refused")); ya_rpc_kill(s->rpc); return; }
         yyjson_val *caps = yyjson_obj_get(result, "agentCapabilities");
         s->can_load = yyjson_get_bool(yyjson_obj_get(caps, "loadSession"));
         s->can_resume = yyjson_obj_get(yyjson_obj_get(caps, "sessionCapabilities"), "resume") != NULL;
         s->images = yyjson_get_bool(yyjson_obj_get(yyjson_obj_get(caps, "promptCapabilities"), "image"));
         s->mcp_http = yyjson_get_bool(yyjson_obj_get(yyjson_obj_get(caps, "mcpCapabilities"), "http"));   /* F6 */
-        s->can_steer = yyjson_is_true(yc_acp_meta(AM_STEER, AMW_INIT, result));   /* batch 15 AM5 */
+        s->can_steer = yyjson_is_true(ya_acp_meta(AM_STEER, AMW_INIT, result));   /* batch 15 AM5 */
         yb_buf ab = { 0 };   /* G6: what it says to log in with, for when it refuses the session */
         size_t ai, an;
         yyjson_val *am;
@@ -304,7 +304,7 @@ static void on_response(yc_thread *t, int64_t id, yyjson_val *msg) {
             char *why = code == -32000 && s->auth ? yc_t("core-acp-login-first", s->auth, NULL) : NULL;
             yc_ev_turn_ended(t, NULL, why ? why : emsg ? emsg : YC_T("core-session-failed"));
             free(why);
-            yc_rpc_kill(s->rpc);
+            ya_rpc_kill(s->rpc);
             return;
         }
         yc_ev_session(t, yc_jstr(result, "sessionId"));
@@ -364,7 +364,7 @@ static void on_response(yc_thread *t, int64_t id, yyjson_val *msg) {
     }
 }
 
-static void on_message(yc_rpc *r, yyjson_val *msg, void *u) {
+static void on_message(ya_rpc *r, yyjson_val *msg, void *u) {
     yc_thread *t = u;
     if (!t) return;
     yyjson_val *idv = yyjson_obj_get(msg, "id");
@@ -372,7 +372,7 @@ static void on_message(yc_rpc *r, yyjson_val *msg, void *u) {
     if (method && idv) {   /* a request from the agent */
         char *id_json = yyjson_val_write(idv, 0, NULL);
         if (!strcmp(method, "session/request_permission")) on_permission(t, id_json, yyjson_obj_get(msg, "params"));
-        else yc_rpc_respond_error(r, id_json, -32601, "Method not supported by this client");
+        else ya_rpc_respond_error(r, id_json, -32601, "Method not supported by this client");
         free(id_json);
     } else if (method) {
         if (!strcmp(method, "session/update")) on_update(t, yyjson_obj_get(msg, "params"));
@@ -389,7 +389,7 @@ static void free_sess(acp_sess *s) {
     free(s);
 }
 
-static void on_agent_exit(yc_rpc *r, int64_t status, const char *tail, void *u) {
+static void on_agent_exit(ya_rpc *r, int64_t status, const char *tail, void *u) {
     yc_thread *t = u;
     if (!t) return;   /* shut down on purpose */
     acp_sess *s = sess(t);
@@ -407,7 +407,7 @@ static void on_agent_exit(yc_rpc *r, int64_t status, const char *tail, void *u) 
     free(e);
 }
 
-static const yc_rpc_handlers RPC = { on_message, on_agent_exit };
+static const ya_rpc_handlers RPC = { on_message, on_agent_exit };
 
 static bool start(yc_thread *t) {
     const yc_agent *a = yc_agent_find(t->agent);
@@ -418,7 +418,7 @@ static bool start(yc_thread *t) {
     s->t = t;
     t->drv = s;
     char **env = yc_agent_env(a, NULL, &err);   /* a profile's variables; NULL: one it uses is not set (err) */
-    s->rpc = env ? yc_rpc_spawn(&CORE.loop, argv, yc_thread_cwd(t), env, &RPC, t, &err) : NULL;
+    s->rpc = env ? ya_rpc_spawn(&CORE.loop, argv, yc_thread_cwd(t), env, &RPC, t, &err) : NULL;
     yb_env_free_list(env);
     yc_argv_free(argv);
     if (!s->rpc) {
@@ -443,7 +443,7 @@ static bool start(yc_thread *t) {
     yyjson_mut_obj_add_str(d, info, "name", "ycode");
     yyjson_mut_obj_add_str(d, info, "version", "0.2.0");
     yyjson_mut_obj_add_val(d, p, "clientInfo", info);
-    s->init_id = yc_rpc_request_by(s->rpc, "initialize", d, p, 30);   /* G5 */
+    s->init_id = ya_rpc_request_by(s->rpc, "initialize", d, p, 30);   /* G5 */
     return true;
 }
 
@@ -470,7 +470,7 @@ static void drv_answer(yc_thread *t, yc_item *it, const char *option) {
         yyjson_mut_obj_add_str(d, out, "outcome", "cancelled");
     }
     yyjson_mut_obj_add_val(d, res, "outcome", out);
-    yc_rpc_respond(s->rpc, it->token, d, res);
+    ya_rpc_respond(s->rpc, it->token, d, res);
 }
 
 static void drv_cancel(yc_thread *t) {
@@ -479,7 +479,7 @@ static void drv_cancel(yc_thread *t) {
     yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
     yyjson_mut_val *p = yyjson_mut_obj(d);
     yyjson_mut_obj_add_strcpy(d, p, "sessionId", t->session);
-    yc_rpc_notify(s->rpc, "session/cancel", d, p);
+    ya_rpc_notify(s->rpc, "session/cancel", d, p);
 }
 
 static void drv_set_config(yc_thread *t, const char *cid, const char *value) {
@@ -493,7 +493,7 @@ static void drv_set_config(yc_thread *t, const char *cid, const char *value) {
     int k = 0;
     while (k < ACP_CFG_INFLIGHT && s->cfg_req[k]) k++;
     if (k == ACP_CFG_INFLIGHT) { yyjson_mut_doc_free(d); yc_want_put(t, cid, value); return; }   /* full: set at the next report */
-    s->cfg_req[k] = yc_rpc_request_by(s->rpc, "session/set_config_option", d, p, ACP_CFG_SECS);
+    s->cfg_req[k] = ya_rpc_request_by(s->rpc, "session/set_config_option", d, p, ACP_CFG_SECS);
     if (s->cfg_req[k]) s->ncfg++;
 }
 
@@ -501,8 +501,8 @@ static void drv_shutdown(yc_thread *t) {
     acp_sess *s = sess(t);
     if (!s) return;
     t->drv = NULL;
-    yc_rpc_set_user(s->rpc, NULL);
-    yc_rpc_kill(s->rpc);
+    ya_rpc_set_user(s->rpc, NULL);
+    ya_rpc_kill(s->rpc);
     free_sess(s);
 }
 

@@ -37,9 +37,9 @@ pi 是一个 Node 写的 coding agent。omp（oh-my-pi）是它的分支，已�
 ## PI1 进程和传输
 
 - 启动：`pi --mode rpc`，加上 `--session <id>`（续接）或什么都不加（新会话），`--model`、`--thinking`（草稿的选择），`--approve` / `--no-approve`（PI8）。每个线程一个进程，`cwd` 是线程的目录。
-- 分帧：**只按 LF 分**，去掉前面的 CR；不能把 U+2028 / U+2029 当成换行（JSON 字符串里合法）。`core/agent/jsonl.c` 按字节找 `\n`，符合要求；每行长度上限沿用驱动现有的。
+- 分帧：**只按 LF 分**，去掉前面的 CR；不能把 U+2028 / U+2029 当成换行（JSON 字符串里合法）。`third_party/yagent/src/rpc/jsonl.c` 按字节找 `\n`，符合要求；每行长度上限沿用驱动现有的。
 - stdout 只有协议记录，诊断在 stderr（照现有驱动收进日志尾巴）。pi 会对 stdout 做背压：我们一直读就行。
-- 关闭：关 stdin 请求有序退出（pi 会等手上的事做完），截止时间到了再 SIGTERM，再到再杀进程组，和其他驱动一样走 `yc_rpc` 的关闭。
+- 关闭：关 stdin 请求有序退出（pi 会等手上的事做完），截止时间到了再 SIGTERM，再到再杀进程组，和其他驱动一样走 `ya_rpc` 的关闭。
 - 依赖 Node：按 CLAUDE.md，只在检测到本机有 Node 和 `pi` 时启用（`agents.c` 的内置条目，像 omp 一样）。
 
 ## PI2 请求和回复

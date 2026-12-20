@@ -277,7 +277,7 @@ enum {
     CMD_EXPORT_THREAD,     /* thread, s1 an absolute path: its conversation written there as Markdown (F9); a toast says how it went */
     CMD_THEME_NEW,         /* S6: a sample theme file written in <data>/themes, the folder shown */
     CMD_THEMES_REVEAL,     /* S6: <data>/themes shown in the file manager */
-    CMD_MCP,               /* batch 8 step 5: i1 YC_MCP_*: SET blob a server's JSON (a value "•••": kept); DELETE / ENABLE s1 its
+    CMD_MCP,               /* batch 8 step 5: i1 YA_MCP_*: SET blob a server's JSON (a value "•••": kept); DELETE / ENABLE s1 its
                               name, i2 on; IMPORT s1 a server of Claude's own, s2 its file, s3 its project (NULL the top) */
     CMD_SKILL,             /* batch 8 step 4 (J31): i1 YC_SKILL_*: STAGE s1 a git URL or a folder, i2 1 the project's (ver its root);
                               INSTALL / DISCARD s1 the staged folder; REMOVE s1 a name ycode installed */

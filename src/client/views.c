@@ -3,7 +3,7 @@
 #include "client/res.h"
 #include "client/store.h"
 #include "client/term.h"
-#include "client/toolrow.h"
+#include "present/toolrow.h"
 #include "client/viewcache.h"
 #include "syntax/syntax.h"
 #include "text/fuzzy.h"
@@ -665,10 +665,10 @@ static void view_thread(doc *d, val *o, long long id) {
 
 /* a tool item's row (client/toolrow.h): what the app draws on its line */
 static void add_row(doc *d, val *o, const cm_item *it) {
-    ycc_tool_row r;
-    ycc_tool_row_of(it->text.p, it->text.len, it->title, it->status, it->detail, &r);
+    ya_tool_row r;
+    ya_tool_row_of(it->text.p, it->text.len, it->title, it->status, it->detail, &r);
     val *x = yyjson_mut_obj_add_obj(d, o, "row");
-    yyjson_mut_obj_add_str(d, x, "tk", ycc_tool_kind_name(r.kind));
+    yyjson_mut_obj_add_str(d, x, "tk", ya_tool_kind_name(r.kind));
     if (r.verb) yyjson_mut_obj_add_str(d, x, "verb", r.verb); else yyjson_mut_obj_add_null(d, x, "verb");
     add_str(d, x, "arg", r.arg);
     if (r.about[0]) add_str(d, x, "about", r.about);
@@ -684,7 +684,7 @@ static void add_row(doc *d, val *o, const cm_item *it) {
     if (r.code) yyjson_mut_obj_add_int(d, x, "code", r.code);
 }
 
-static bool runs_now(const cm_item *it) { return it->status == YCC_TASK_RUNNING || it->status == YCC_TASK_PENDING; }
+static bool runs_now(const cm_item *it) { return it->status == YA_TASK_RUNNING || it->status == YA_TASK_PENDING; }
 
 /* Entries of the index, from..to (a page's 64, or the app's rows of YCC_ROWS). Two or more tool calls in a row are a
  * run (the window's rule), found over the whole index, so a run across two pieces is one: its first entry carries
@@ -716,18 +716,18 @@ static void view_span(doc *d, val *arr, const cm_thread *t, long long from, long
             yyjson_mut_obj_add_int(d, e, "secs", secs);
         }
         if (it->kind != IT_TOOL) continue;
-        if (it->loaded) yyjson_mut_obj_add_str(d, x, "tk", ycc_tool_kind_name(ycc_tool_kind(it->text.p, it->text.len)));
+        if (it->loaded) yyjson_mut_obj_add_str(d, x, "tk", ya_tool_kind_name(ya_tool_kind(it->text.p, it->text.len)));
         long long s0 = i, e0 = i + 1;
         while (s0 > 0 && t->items[s0 - 1].kind == IT_TOOL) s0--;
         while (e0 < t->nitems && t->items[e0].kind == IT_TOOL) e0++;
         if (e0 - s0 < 2) continue;   /* one alone: its own row */
         if (s0 != i) { yyjson_mut_obj_add_int(d, x, "in_run", t->items[s0].seq); continue; }
-        int counts[YCC_TK_COUNT] = { 0 }, failed = 0, running = 0;
+        int counts[YA_TK_COUNT] = { 0 }, failed = 0, running = 0;
         for (long long k = s0; k < e0; k++) {
             const cm_item *m = &t->items[k];
-            counts[m->loaded ? ycc_tool_kind(m->text.p, m->text.len) : YCC_TK_OTHER]++;
+            counts[m->loaded ? ya_tool_kind(m->text.p, m->text.len) : YA_TK_OTHER]++;
             if (runs_now(m)) running = m->seq;
-            failed += m->status == YCC_TASK_FAILED;
+            failed += m->status == YA_TASK_FAILED;
         }
         val *r = yyjson_mut_obj_add_obj(d, x, "run");
         yyjson_mut_obj_add_int(d, r, "n", (int)(e0 - s0));
@@ -735,15 +735,15 @@ static void view_span(doc *d, val *arr, const cm_thread *t, long long from, long
         yyjson_mut_obj_add_int(d, r, "failed", failed);
         val *c = yyjson_mut_obj_add_arr(d, r, "counts");   /* [kind, n] in the sentence's order */
         int most = -1;
-        for (int q = 0; q < YCC_TK_COUNT; q++) {
-            int k = ycc_tools_order[q];
+        for (int q = 0; q < YA_TK_COUNT; q++) {
+            int k = ya_tools_order[q];
             if (!counts[k]) continue;
             if (most < 0 || counts[k] > counts[most]) most = k;
             val *pair = yyjson_mut_arr_add_arr(d, c);
-            yyjson_mut_arr_add_str(d, pair, ycc_tools_phrase(k));
+            yyjson_mut_arr_add_str(d, pair, ya_tools_phrase(k));
             yyjson_mut_arr_add_int(d, pair, counts[k]);
         }
-        yyjson_mut_obj_add_str(d, r, "tk", ycc_tool_kind_name(most < 0 ? YCC_TK_OTHER : most));
+        yyjson_mut_obj_add_str(d, r, "tk", ya_tool_kind_name(most < 0 ? YA_TK_OTHER : most));
     }
 }
 

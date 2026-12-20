@@ -5,7 +5,7 @@
 #include "core/usage/usage.h"
 #include <yyjson.h>
 #include <stdio.h>
-#include "core/agent/modelmeta.h"
+#include "model/modelmeta.h"
 #include "base/util.h"
 #include <stdlib.h>
 #include <string.h>
@@ -251,25 +251,25 @@ static void test_prices(void) {
                        "\"gpt-old\":{\"id\":\"gpt-old\",\"cost\":{\"input\":1,\"output\":2,\"context_over_200k\":{\"input\":3}}}}},"
                        "\"relay\":{\"id\":\"relay\",\"models\":{\"glm-4.6\":{\"id\":\"glm-4.6\",\"cost\":{\"input\":0.6,\"output\":2.2}},"
                        "\"free\":{\"id\":\"free\"}}}}";
-    yc_meta *m = yc_meta_parse(json, strlen(json));
+    ya_meta *m = ya_meta_parse(json, strlen(json));
     CHECK(m != NULL);
     if (!m) return;
-    const yc_meta_model *x = yc_meta_priced(m, NULL, "claude-opus-5-5");   /* by its maker */
+    const ya_meta_model *x = ya_meta_priced(m, NULL, "claude-opus-5-5");   /* by its maker */
     CHECK(x && x->cost.in == 5 && x->cost.cache_write == 6.25f);
-    x = yc_meta_priced(m, "openai", "gpt-6-sol");
+    x = ya_meta_priced(m, "openai", "gpt-6-sol");
     CHECK(x && x->ntiers == 1 && x->tiers[0].above == 272000);
     if (x) {
-        yc_meta_rates r = yc_meta_rates_at(x, 1000);
+        ya_meta_rates r = ya_meta_rates_at(x, 1000);
         CHECK(r.in == 2 && r.out == 10 && r.cache_read == 0.2f && r.cache_write < 0);
-        r = yc_meta_rates_at(x, 300000);
+        r = ya_meta_rates_at(x, 300000);
         CHECK(r.in == 4 && r.out == 15 && r.cache_read == 0.2f);   /* a price the tier leaves out stays */
     }
-    x = yc_meta_priced(m, NULL, "gpt-old");
-    CHECK(x && x->ntiers == 1 && x->tiers[0].above == 200000 && yc_meta_rates_at(x, 250000).in == 3);
-    CHECK(yc_meta_priced(m, "nobody", "glm-4.6") != NULL);   /* anyone's with that id */
-    CHECK(yc_meta_priced(m, NULL, "free") == NULL);          /* no price told */
-    CHECK(yc_meta_priced(m, NULL, "unknown-model") == NULL && yc_meta_priced(m, NULL, NULL) == NULL);
-    yc_meta_free(m);
+    x = ya_meta_priced(m, NULL, "gpt-old");
+    CHECK(x && x->ntiers == 1 && x->tiers[0].above == 200000 && ya_meta_rates_at(x, 250000).in == 3);
+    CHECK(ya_meta_priced(m, "nobody", "glm-4.6") != NULL);   /* anyone's with that id */
+    CHECK(ya_meta_priced(m, NULL, "free") == NULL);          /* no price told */
+    CHECK(ya_meta_priced(m, NULL, "unknown-model") == NULL && ya_meta_priced(m, NULL, NULL) == NULL);
+    ya_meta_free(m);
 }
 
 static yc_urec rec(int64_t ts, int64_t in, int64_t out, int64_t cr, const char *model, uint64_t key, const char *session, const char *project) {
@@ -312,10 +312,10 @@ static void test_index(void) {
     unit_setenv("TZ", "CST-8");   /* local days at +8, no summer time (POSIX form: the Windows CRT reads no IANA names) */
     unit_tzset();
     const char *json = "{\"anthropic\":{\"id\":\"anthropic\",\"models\":{\"claude-opus-5-5\":{\"id\":\"claude-opus-5-5\",\"cost\":{\"input\":5,\"output\":25,\"cache_read\":0.5}}}}}";
-    yc_meta *m = yc_meta_parse(json, strlen(json));
+    ya_meta *m = ya_meta_parse(json, strlen(json));
     yc_udb *u = yc_udb_open(db, true, NULL);
     CHECK(u != NULL);
-    if (!u || !m) { free(db); yc_meta_free(m); return; }
+    if (!u || !m) { free(db); ya_meta_free(m); return; }
     /* 2026-12-07 15:30 +08 (07:30 UTC) and 2026-12-08 01:00 +08 (12-07 17:00 UTC): two local days, one UTC day */
     int64_t t1 = 1796628600, t2 = 1796662800;
     yc_ubatch *b = yc_ubatch_begin(u, m, "s-work\tclaude-2\tAnthropic\n");
@@ -398,7 +398,7 @@ static void test_index(void) {
     free(none);
     if (keep) { unit_setenv("TZ", keep); free(keep); } else unit_unsetenv("TZ");
     unit_tzset();
-    yc_meta_free(m);
+    ya_meta_free(m);
     free(db);
     unit_rmtree(dir);
 }

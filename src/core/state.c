@@ -3,7 +3,7 @@
  * agent does through the yc_ev_* functions; they never touch items directly. */
 #include "core/core_internal.h"
 #include "core/usage/usage.h"
-#include "core/agent/tooldetail.h"
+#include "tool/tooldetail.h"
 #include "proto/route.h"
 #include "core/mcp/mcp.h"
 #include "core/res.h"
@@ -1103,7 +1103,7 @@ void yc_ev_tool_detail(yc_thread *t, const char *tool_id, const char *detail) {
     for (int i = t->nitems - 1; i >= 0; i--)
         if (t->items[i].kind == IT_TOOL && t->items[i].tool_id && !strcmp(t->items[i].tool_id, tool_id)) { it = &t->items[i]; break; }
     if (!it) return;   /* its tool not reported (yet) */
-    char *merged = yc_detail_merge(it->detail, detail);
+    char *merged = ya_detail_merge(it->detail, detail);
     if (!merged) return;
     if (it->detail && !strcmp(it->detail, merged)) { free(merged); return; }
     free(it->detail);

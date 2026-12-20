@@ -287,7 +287,7 @@
   
   所以上面第 4 条“强度传错时 Claude 会在 init 之前退出”不成立。
 - **不是“Claude 收到 init 后才删”**，而是一条通用的规则：驱动启动时只读（`yc_want_get`），`apply_wanted` 看到 agent 报出的当前值已经等于想要的值时才删。Claude 和 Codex 一样，ACP 本来就是这样。`config_now` 在 `apply_wanted` 之前写，所以一个想要的值总在 `want_config` 和 `config_now` 两者之一里。
-- **ACP 没有“最多等 10 秒，到时照发”**：选项请求用 `yc_rpc_request_by` 带 30 秒截止，和握手一样。不答就照 G5 结束 agent，这一轮带原因结束。被拒绝的项不放回 `want_config`，否则每次报告都会再试一遍；照旧弹提示。
+- **ACP 没有“最多等 10 秒，到时照发”**：选项请求用 `ya_rpc_request_by` 带 30 秒截止，和握手一样。不答就照 G5 结束 agent，这一轮带原因结束。被拒绝的项不放回 `want_config`，否则每次报告都会再试一遍；照旧弹提示。
 - **没做**：
   - “没报告过的强度不放进启动参数”：实测不认识的值只是被忽略，不会出事；agent 报出的值不等时，`apply_wanted` 会再设（值在选项里的时候）。
   - “被调度的会话启动时模式不比上限宽”的 assert：由 KEEPOPTS 和手动的 REALKEEP 断言覆盖，以后再加。

@@ -137,13 +137,13 @@ static bool anthropic_like(const char *provider_id, const char *model) {
     return (provider_id && !strcmp(provider_id, "anthropic")) || (model && !strncmp(model, "claude", 6));
 }
 
-double yc_usage_price(const yc_meta *m, const char *provider, const char *model, const yc_urec *r, const char **provider_id) {
+double yc_usage_price(const ya_meta *m, const char *provider, const char *model, const yc_urec *r, const char **provider_id) {
     if (provider_id) *provider_id = NULL;
-    const yc_meta_model *x = m ? yc_meta_priced(m, provider, model) : NULL;
+    const ya_meta_model *x = m ? ya_meta_priced(m, provider, model) : NULL;
     if (x && provider_id) *provider_id = m->providers[x->provider].id;
     if (r->usd >= 0) return r->usd;
     if (!x) return -1;
-    yc_meta_rates t = yc_meta_rates_at(x, r->in + r->cache_read + r->cache_write5 + r->cache_write1h);
+    ya_meta_rates t = ya_meta_rates_at(x, r->in + r->cache_read + r->cache_write5 + r->cache_write1h);
     if (t.in < 0 || t.out < 0) return -1;
     bool an = anthropic_like(m->providers[x->provider].id, model);
     double cr = t.cache_read >= 0 ? t.cache_read : t.in * 0.1;
@@ -162,7 +162,7 @@ typedef struct { char *session, *profile, *provider; } session_row;
 
 struct yc_ubatch {
     yc_udb *u;
-    const yc_meta *prices;
+    const ya_meta *prices;
     sqlite3_stmt *seen_get, *seen_put, *dim_get, *dim_put, *dim_count, *row, *file;
     dim_slot cache[5][DIM_CACHE];
     int cache_next[5];
@@ -209,7 +209,7 @@ static bool prep(yc_ubatch *b, sqlite3_stmt **st, const char *sql) {
     return false;
 }
 
-yc_ubatch *yc_ubatch_begin(yc_udb *u, const yc_meta *prices, const char *sessions) {
+yc_ubatch *yc_ubatch_begin(yc_udb *u, const ya_meta *prices, const char *sessions) {
     yc_ubatch *b = calloc(1, sizeof *b);
     if (!b) abort();
     b->u = u;

@@ -14,7 +14,7 @@
  * shows: the driver's own builder (yc_claude_options, yc_codex_options) with the choices in effect, so they look as a
  * session's would and a model's levels follow the model. ACP agents have no catalog: their last session's report. */
 #include "core/core_internal.h"
-#include "core/agent/acp.h"
+#include "rpc/acp.h"
 #include "core/store.h"
 #include "core/res.h"
 #include <time.h>
@@ -432,7 +432,7 @@ void yc_catalog_flush(void) {
 
 static char *queue[CAT_AGENTS];
 static int nqueue;
-static yc_rpc *probing;
+static ya_rpc *probing;
 static uv_timer_t probe_timer;
 static bool timer_made, timer_kills;
 
@@ -451,7 +451,7 @@ static void kick(void);
 
 static void on_probe_timer(uv_timer_t *h) {
     (void)h;
-    if (timer_kills) { if (probing) yc_rpc_kill(probing); return; }   /* past its deadline: its exit goes on with the next */
+    if (timer_kills) { if (probing) ya_rpc_kill(probing); return; }   /* past its deadline: its exit goes on with the next */
     kick();
 }
 
@@ -474,7 +474,7 @@ static void kick(void) {
     }
 }
 
-void yc_catalog_probe_started(struct yc_rpc *r) {
+void yc_catalog_probe_started(struct ya_rpc *r) {
     probing = r;
     timer_start(true, PROBE_SECONDS * 1000);
 }
@@ -501,6 +501,6 @@ void yc_catalog_probe_stale(bool force) {
 void yc_catalog_shutdown(void) {
     for (int q = 0; q < nqueue; q++) free(queue[q]);
     nqueue = 0;
-    if (probing) yc_rpc_kill(probing);
+    if (probing) ya_rpc_kill(probing);
     if (timer_made) uv_timer_stop(&probe_timer);
 }

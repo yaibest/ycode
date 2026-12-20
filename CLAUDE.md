@@ -52,7 +52,7 @@
 
 ## 目录与分层
 
-`src/` 按层分目录，**每层只能 include 它下面的层**；`tools/check-deps.sh` 检查，`tests/run.sh` 也会跑它。基础、纯库、平台三层是 **ybase**（`third_party/ybase`，submodule `yaibest/ybase` 的 `main`，2026-12-20 第 18 批拆出；名字 `yb_` / `YB_`，include 照旧写 `"base/…"`、`"os/…"`；它有自己的 `CLAUDE.md`、测试、fuzz 和 `tools/check.sh`），ycode 自己的是契约、服务端、客户端核心、客户端四层。ybase 里不写任何程序的名字，ycode 的名字在 `proto/app.c` 的 `YB_APP`。每层的内容见 `docs/structure.md`，各文件的分工见 `src/core/core_internal.h` 和 `src/ui/ui_internal.h` 开头的表。
+`src/` 按层分目录，**每层只能 include 它下面的层**；`tools/check-deps.sh` 检查，`tests/run.sh` 也会跑它。基础、纯库、平台三层是 **ybase**（`third_party/ybase`，submodule `yaibest/ybase` 的 `main`，2026-12-20 第 18 批拆出；名字 `yb_` / `YB_`，include 照旧写 `"base/…"`、`"os/…"`；它有自己的 `CLAUDE.md`、测试、fuzz 和 `tools/check.sh`），ycode 自己的是契约、服务端、客户端核心、客户端四层。agent 核心的一部分是 **YAgent**（`third_party/yagent`，submodule `yaibest/yagent` 的 `main`，2026-12-20 第 18 批第 3 步；名字 `ya_`，include 写 `"llm/…"`、`"rpc/…"`、`"mcp/…"`、`"tool/…"`、`"model/…"`、`"present/…"`）：模型 API、JSON-RPC 传输、MCP 库、工具调用的细节、模型元数据和工具行，服务端可以 include，客户端核心和客户端只能 include `present/`；它只依赖 ybase。ybase 里不写任何程序的名字，ycode 的名字在 `proto/app.c` 的 `YB_APP`。每层的内容见 `docs/structure.md`，各文件的分工见 `src/core/core_internal.h` 和 `src/ui/ui_internal.h` 开头的表。
 
 | 层 | 目录 | 可以依赖 |
 |---|---|---|
@@ -67,7 +67,7 @@
 - 新文件放进它所属的层和子目录，同时更新这一层的文件表（`core_internal.h` 或 `ui_internal.h`）和 `CMakeLists.txt` 里这一层的列表（`YC_*`）。两边都要用的代码往下沉到 base、text 或 proto。
 - 一个子目录只放一个领域的代码。一个文件超过 2000 行左右时按职责拆开。
 - 生成的文件不手改，改源头后重新生成：ybase 的 `syntax/lang_table.c`（它的 `tools/winc-syntax-langs.py`）、`ui/look/filekinds_table.c`、`ui/look/brandicons_table.c`、`ui/lang/tr_table.c`、`ui/lang/tr_ids.h`、`THIRD-PARTY-LICENSES.txt`（生成脚本见 `docs/structure.md`）。
-- `third_party/cui`、`third_party/libnpf`、`third_party/ykit`、`third_party/ybase`：**git submodule**，指向 yaibest 的仓库（fork `yaibest/CUI`、`yaibest/libnpf` 的 `yaibest` 分支（2026-12-20 前叫 `ycode`，旧名已被规则禁止推送），`yaibest/ykit`、`yaibest/ybase` 的 `main`；2026-12-19 起，YRemote 也用它们）。改它们：在 submodule 里改、提交、推到 fork 的 `yaibest` 分支，再在 ycode 里提交新的 submodule 指针（两边各一个提交，ycode 的提交说明写明 submodule 里改了什么）。`tools/sub.sh` 看每个 submodule 的状态、检查指针都已推送（pre-push 会跑）、按依赖顺序推送、和 YRemote 对齐版本（第 18 批，`docs/design/libs/libs.md` LB7）。CUI：**修改前先读并遵守 `third_party/cui/CLAUDE.md`**，每加一项改动同步更新 `third_party/cui/README.ycode.md`；libnpf：每项改动一个提交，记进它的 `README.ycode.md`，钉在平台支持的版本上。克隆后 `git submodule update --init`。
+- `third_party/cui`、`third_party/libnpf`、`third_party/ykit`、`third_party/ybase`、`third_party/yagent`：**git submodule**，指向 yaibest 的仓库（fork `yaibest/CUI`、`yaibest/libnpf` 的 `yaibest` 分支（2026-12-20 前叫 `ycode`，旧名已被规则禁止推送），`yaibest/ykit`、`yaibest/ybase`、`yaibest/yagent` 的 `main`；2026-12-19 起，YRemote 也用它们）。改它们：在 submodule 里改、提交、推到 fork 的 `yaibest` 分支，再在 ycode 里提交新的 submodule 指针（两边各一个提交，ycode 的提交说明写明 submodule 里改了什么）。`tools/sub.sh` 看每个 submodule 的状态、检查指针都已推送（pre-push 会跑）、按依赖顺序推送、和 YRemote 对齐版本（第 18 批，`docs/design/libs/libs.md` LB7）。CUI：**修改前先读并遵守 `third_party/cui/CLAUDE.md`**，每加一项改动同步更新 `third_party/cui/README.ycode.md`；libnpf：每项改动一个提交，记进它的 `README.ycode.md`，钉在平台支持的版本上。克隆后 `git submodule update --init`。
 - `research/`（不进版本管理，只在本地）：设计和调研报告，本地 HTML。整理后的设计在 `docs/design/`，分批的计划在 `docs/plans/`，两者和报告不一致时以 `docs/design/` 为准。动到对应领域前先读：总体设计 `ycode-ade-设计.html`；异步资源、调度、流控、远程就绪 `ycode-异步资源设计.html`；core 拆成独立进程 `ycode-core拆分设计.html`；界面形态（A、C 布局）`ycode-界面形态.html`；root 和会话草稿 `ycode-root与会话草稿设计.html`；对话页和 agent 能力 `ycode-对话页优化设计.html`；多账号多供应商 `ycode-多账号与多供应商设计.html`；竞品差距和补齐顺序 `ycode-竞品差距与借鉴.html`；问题清单 `ycode-问题清单与方案.html`；远程（SSH、libnpf、平台）`ycode-远程设计.html`。
 - 根目录只放构建入口和文档。构建输出在 `build*/`，本地草稿在 `tmp/`，两者都不进版本管理。
 

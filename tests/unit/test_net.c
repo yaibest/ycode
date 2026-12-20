@@ -10,7 +10,7 @@
 #include "os/net.h"
 #include "text/sse.h"
 #include "os/ws.h"
-#include "core/llm/llm.h"
+#include "llm/llm.h"
 #include "core/lanes.h"
 #include <signal.h>
 #include <stdlib.h>
@@ -529,22 +529,22 @@ static void ws_cases(const yb_wss_impl *impl) {
 
 typedef struct { bool done; int err, finish, status; bool cut; yb_buf text; int64_t in, out; char why[300]; int events; } llr;
 
-static void llm_ev(void *u, const yc_llm_event *e) {
+static void llm_ev(void *u, const ya_llm_event *e) {
     llr *x = u;
     x->events++;
-    if (e->kind == YC_LLM_TEXT) yb_buf_append(&x->text, e->text, e->n);
-    if (e->kind == YC_LLM_USAGE) { if (e->in) x->in = e->in; if (e->out) x->out = e->out; }
-    if (e->kind == YC_LLM_DONE) { x->done = true; x->finish = e->finish; x->cut = e->cut; }
-    if (e->kind == YC_LLM_ERROR) { x->done = true; x->err = e->err; x->status = e->status; yb_snprintf(x->why, sizeof x->why, "%.*s", (int)e->n, e->text ? e->text : ""); }
+    if (e->kind == YA_LLM_TEXT) yb_buf_append(&x->text, e->text, e->n);
+    if (e->kind == YA_LLM_USAGE) { if (e->in) x->in = e->in; if (e->out) x->out = e->out; }
+    if (e->kind == YA_LLM_DONE) { x->done = true; x->finish = e->finish; x->cut = e->cut; }
+    if (e->kind == YA_LLM_ERROR) { x->done = true; x->err = e->err; x->status = e->status; yb_snprintf(x->why, sizeof x->why, "%.*s", (int)e->n, e->text ? e->text : ""); }
 }
 
 static void llm_run(int api, const char *model, const char *key, size_t max_text, llr *x) {
     memset(x, 0, sizeof *x);
-    char *base = yb_printf("http://%s:%d/%s", HOST, P_HTTP, api == YC_LLM_CHAT ? "v1" : "anthropic");
-    yc_llm_msg m[] = { { "user", "ping" } };
-    yc_llm_req r = { .api = api, .base_url = base, .key = key, .model = model, .system = "sys", .msgs = m, .nmsgs = 1, .max_tokens = 50,
-                     .think = YC_LLM_THINK_OFF, .temperature = -1, .total_ms = 10000, .idle_ms = 5000, .max_text = max_text };
-    yc_llm_start(&r, llm_ev, x);
+    char *base = yb_printf("http://%s:%d/%s", HOST, P_HTTP, api == YA_LLM_CHAT ? "v1" : "anthropic");
+    ya_llm_msg m[] = { { "user", "ping" } };
+    ya_llm_req r = { .api = api, .base_url = base, .key = key, .model = model, .system = "sys", .msgs = m, .nmsgs = 1, .max_tokens = 50,
+                     .think = YA_LLM_THINK_OFF, .temperature = -1, .total_ms = 10000, .idle_ms = 5000, .max_text = max_text };
+    ya_llm_start(&r, llm_ev, x);
     uint64_t until = uv_now(&loop) + 12000;
     while (!x->done && uv_now(&loop) < until) { uv_run(&loop, UV_RUN_NOWAIT); uv_sleep(2); uv_update_time(&loop); }
     free(base);
@@ -555,42 +555,42 @@ static bool text_is(const llr *x, const char *want) { return x->text.p && !strcm
 static void llm_cases(void) {
     printf("  llm: the runner\n");
     llr x;
-    llm_run(YC_LLM_CHAT, "echo", "sk-test", 0, &x);
-    CHECK(x.done && !x.err && text_is(&x, "Hello, ping") && x.in == 7 && x.out == 3 && x.finish == YC_LLM_STOP);
+    llm_run(YA_LLM_CHAT, "echo", "sk-test", 0, &x);
+    CHECK(x.done && !x.err && text_is(&x, "Hello, ping") && x.in == 7 && x.out == 3 && x.finish == YA_LLM_STOP);
     yb_buf_free(&x.text);
-    llm_run(YC_LLM_CHAT, "echo-req", "sk-test", 0, &x);
+    llm_run(YA_LLM_CHAT, "echo-req", "sk-test", 0, &x);
     CHECK(x.done && !x.err && x.text.p && strstr(x.text.p, "Bearer sk-test") && strstr(x.text.p, "text/event-stream")
           && strstr(x.text.p, "\"stream\": true") && strstr(x.text.p, "\"content\": \"sys\""));
     yb_buf_free(&x.text);
-    llm_run(YC_LLM_CHAT, "auth", "bad", 0, &x);
-    CHECK(x.done && x.err == YC_LLM_E_AUTH && x.status == 401 && !strcmp(x.why, "Invalid API key"));
+    llm_run(YA_LLM_CHAT, "auth", "bad", 0, &x);
+    CHECK(x.done && x.err == YA_LLM_E_AUTH && x.status == 401 && !strcmp(x.why, "Invalid API key"));
     yb_buf_free(&x.text);
-    llm_run(YC_LLM_CHAT, "server", "k", 0, &x);   /* tried three times (two waits), then said */
-    CHECK(x.done && x.err == YC_LLM_E_SERVER && x.status == 500);
+    llm_run(YA_LLM_CHAT, "server", "k", 0, &x);   /* tried three times (two waits), then said */
+    CHECK(x.done && x.err == YA_LLM_E_SERVER && x.status == 500);
     yb_buf_free(&x.text);
-    llm_run(YC_LLM_CHAT, "rate-once", "k", 0, &x);   /* 429, Retry-After 1, then the answer */
+    llm_run(YA_LLM_CHAT, "rate-once", "k", 0, &x);   /* 429, Retry-After 1, then the answer */
     CHECK(x.done && !x.err && text_is(&x, "Hello, ping"));
     yb_buf_free(&x.text);
-    llm_run(YC_LLM_CHAT, "streamopts", "k", 0, &x);   /* refused stream_options: sent again without */
+    llm_run(YA_LLM_CHAT, "streamopts", "k", 0, &x);   /* refused stream_options: sent again without */
     CHECK(x.done && !x.err && text_is(&x, "Hello, ping") && x.out == 0);
     yb_buf_free(&x.text);
-    llm_run(YC_LLM_CHAT, "nostream", "k", 0, &x);
+    llm_run(YA_LLM_CHAT, "nostream", "k", 0, &x);
     CHECK(x.done && !x.err && text_is(&x, "whole") && x.out == 1);
     yb_buf_free(&x.text);
-    llm_run(YC_LLM_CHAT, "long", "k", 2500, &x);   /* past max_text: cut, ended */
-    CHECK(x.done && !x.err && x.cut && x.text.len == 2500 && x.finish == YC_LLM_LENGTH);
+    llm_run(YA_LLM_CHAT, "long", "k", 2500, &x);   /* past max_text: cut, ended */
+    CHECK(x.done && !x.err && x.cut && x.text.len == 2500 && x.finish == YA_LLM_LENGTH);
     yb_buf_free(&x.text);
-    llm_run(YC_LLM_CHAT, "drop", "k", 0, &x);   /* cut off after the first words: an error, not tried again */
+    llm_run(YA_LLM_CHAT, "drop", "k", 0, &x);   /* cut off after the first words: an error, not tried again */
     CHECK(x.done && x.err && x.text.p && !strcmp(x.text.p, "Hello, "));
     yb_buf_free(&x.text);
-    llm_run(YC_LLM_MESSAGES, "echo", "sk-ant", 0, &x);
+    llm_run(YA_LLM_MESSAGES, "echo", "sk-ant", 0, &x);
     CHECK(x.done && !x.err && text_is(&x, "bearer:sys:ping") && x.in == 9 && x.out == 4);
     yb_buf_free(&x.text);
-    llm_run(YC_LLM_MESSAGES, "auth", "bad", 0, &x);
-    CHECK(x.done && x.err == YC_LLM_E_AUTH && !strcmp(x.why, "invalid x-api-key"));
+    llm_run(YA_LLM_MESSAGES, "auth", "bad", 0, &x);
+    CHECK(x.done && x.err == YA_LLM_E_AUTH && !strcmp(x.why, "invalid x-api-key"));
     yb_buf_free(&x.text);
-    yc_llm_stats st;
-    yc_llm_get_stats(&st);
+    ya_llm_stats st;
+    ya_llm_get_stats(&st);
     CHECK(st.running == 0 && st.retries >= 3);
 }
 

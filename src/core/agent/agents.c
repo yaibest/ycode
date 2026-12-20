@@ -274,7 +274,7 @@ const yc_agent *yc_direct_nth(int i) { return i >= 0 && i < g_ndirect ? &g_direc
 
 int yc_direct_api(const yc_agent *a) {
     if (!a || a->disabled || !a->url || !*a->url) return 0;
-    if (a->api) return !strcmp(a->api, "messages") ? 2 : 1;   /* (llm.h: YC_LLM_MESSAGES 2, YC_LLM_CHAT 1) */
+    if (a->api) return !strcmp(a->api, "messages") ? 2 : 1;   /* (llm.h: YA_LLM_MESSAGES 2, YA_LLM_CHAT 1) */
     if (a->driver == &YC_DRIVER_CLAUDE) return 2;
     if (a->driver == &YC_DRIVER_CODEX) return 1;   /* AP2: Chat Completions whatever its wire (test direct says whether it works) */
     return 0;
@@ -715,8 +715,8 @@ char *yc_res_agentopts_now(yc_rkey key, size_t *n, char **err) {
  * profile is not one ycode can place there, or models.dev has no levels for the model. The agent's own report is
  * what ycode shows when it has one: this is for a model the agent does not know (docs/agents-accounts.md). */
 static char *meta_thought(const yc_agent *a, const char *model) {
-    const yc_meta_provider *p = NULL;
-    yc_meta *m = yc_meta_agent(a, &p);
+    const ya_meta_provider *p = NULL;
+    ya_meta *m = yc_meta_agent(a, &p);
     if (!m) return NULL;
     char *json = model && *model ? yc_meta_thought_option(m, p, model, NULL) : NULL;
     yc_meta_unref(m);

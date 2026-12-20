@@ -42,7 +42,6 @@ int main(void) {
     RUN(test_bridgeline);
     RUN(test_roles);
     RUN(test_skills);
-    RUN(test_mcplib);
     RUN(test_bot);
     RUN(test_memlines);
     RUN(test_telegram);
@@ -52,8 +51,6 @@ int main(void) {
     RUN(test_wire_compact);
     RUN(test_wire_zstd);
     RUN(test_linediff);
-    RUN(test_tooldetail);
-    RUN(test_acp_meta);
     RUN(test_import);
     RUN(test_handoff);
     RUN(test_textjob);
@@ -66,7 +63,6 @@ int main(void) {
     RUN(test_wtname);
     RUN(test_lint);
     RUN(test_models);
-    RUN(test_modelmeta);
     RUN(test_route);
     RUN(test_hold);
     RUN(test_chan);
@@ -78,7 +74,6 @@ int main(void) {
     RUN(test_items);
     RUN(test_res);
     RUN(test_res_home);
-    RUN(test_llm);
     RUN(test_net);
     printf("unit: %d checks, %d failed\n", unit_checks, unit_failures);
     return unit_failures != 0;

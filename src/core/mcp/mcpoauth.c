@@ -6,7 +6,7 @@
  * stream-json drives: the page says to log in with /mcp in claude in a terminal (mcpview.c).
  * State for the page: yc_mcp_oauth_line, a "#login" line of RK_MCP's extra. */
 #include "core/core_internal.h"
-#include "core/agent/acp.h"
+#include "rpc/acp.h"
 #include "core/res.h"
 #include "os/env.h"
 #include <stdio.h>
@@ -17,9 +17,9 @@
 #define OAUTH_SECONDS 600   /* a login not finished by then: ended, said */
 
 static struct {
-    yc_rpc *rpc;
+    ya_rpc *rpc;
     char *agent, *name, *url, *error;
-    int state;               /* YC_MCP_LOGIN_* (msg.h) */
+    int state;               /* YA_MCP_LOGIN_* (msg.h) */
     int64_t init_id, login_id;
     uv_timer_t timer;
     bool timer_made;
@@ -29,7 +29,7 @@ static void changed(void) { yc_res_invalidate_kind(RK_MCP); }
 
 static void end_rpc(void) {
     if (OA.timer_made) uv_timer_stop(&OA.timer);
-    if (OA.rpc) { yc_rpc_set_user(OA.rpc, NULL); yc_rpc_kill(OA.rpc); OA.rpc = NULL; }
+    if (OA.rpc) { ya_rpc_set_user(OA.rpc, NULL); ya_rpc_kill(OA.rpc); OA.rpc = NULL; }
 }
 
 static void fail(const char *why) {
@@ -42,7 +42,7 @@ static void fail(const char *why) {
 
 static void on_timeout(uv_timer_t *t) { (void)t; if (OA.state == YC_MCP_LOGIN_WAITING || OA.state == YC_MCP_LOGIN_STARTING) fail(YC_T("core-mcp-login-timeout")); }
 
-static void on_message(yc_rpc *r, yyjson_val *msg, void *u) {
+static void on_message(ya_rpc *r, yyjson_val *msg, void *u) {
     (void)r;
     if (!u) return;
     const char *method = yc_jstr(msg, "method");
@@ -65,12 +65,12 @@ static void on_message(yc_rpc *r, yyjson_val *msg, void *u) {
     yyjson_val *res = yyjson_obj_get(msg, "result"), *err = yyjson_obj_get(msg, "error");
     if (err) { fail(yc_jstr(err, "message") ? yc_jstr(err, "message") : YC_T("core-mcp-login-failed")); return; }
     if (id == OA.init_id) {
-        yc_rpc_notify(OA.rpc, "initialized", yyjson_mut_doc_new(NULL), NULL);
+        ya_rpc_notify(OA.rpc, "initialized", yyjson_mut_doc_new(NULL), NULL);
         yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
         yyjson_mut_val *p = yyjson_mut_obj(d);
         yyjson_mut_obj_add_strcpy(d, p, "name", OA.name);
         yyjson_mut_obj_add_int(d, p, "timeoutSecs", OAUTH_SECONDS);
-        OA.login_id = yc_rpc_request_by(OA.rpc, "mcpServer/oauth/login", d, p, 60);
+        OA.login_id = ya_rpc_request_by(OA.rpc, "mcpServer/oauth/login", d, p, 60);
     } else if (id == OA.login_id) {
         const char *url = yc_jstr(res, "authorizationUrl");
         if (!url || strncmp(url, "http", 4)) { fail(YC_T("core-mcp-login-failed")); return; }
@@ -80,14 +80,14 @@ static void on_message(yc_rpc *r, yyjson_val *msg, void *u) {
     }
 }
 
-static void on_exit_cb(yc_rpc *r, int64_t status, const char *tail, void *u) {
+static void on_exit_cb(ya_rpc *r, int64_t status, const char *tail, void *u) {
     (void)r; (void)status;
     if (!u) return;
     OA.rpc = NULL;
     if (OA.state == YC_MCP_LOGIN_STARTING || OA.state == YC_MCP_LOGIN_WAITING) fail(tail && *tail ? tail : YC_T("core-mcp-login-failed"));
 }
 
-static const yc_rpc_handlers HANDLERS = { on_message, on_exit_cb, NULL };
+static const ya_rpc_handlers HANDLERS = { on_message, on_exit_cb, NULL };
 
 void yc_mcp_oauth_start(const char *agent, const char *name) {
     const yc_agent *a = agent ? yc_agent_find(agent) : NULL;
@@ -101,11 +101,11 @@ void yc_mcp_oauth_start(const char *agent, const char *name) {
     char **argv = yc_agent_argv(a, &err);
     char **env = argv ? yc_agent_env(a, NULL, &err) : NULL;
     if (!argv || !env) { yc_argv_free(argv); yb_env_free_list(env); fail(err ? err : YC_T("core-mcp-login-failed")); free(err); return; }
-    OA.rpc = yc_rpc_spawn(&CORE.loop, argv, NULL, env, &HANDLERS, &OA, &err);   /* (the user pointer: any non-NULL) */
+    OA.rpc = ya_rpc_spawn(&CORE.loop, argv, NULL, env, &HANDLERS, &OA, &err);   /* (the user pointer: any non-NULL) */
     yb_env_free_list(env);
     yc_argv_free(argv);
     if (!OA.rpc) { fail(err ? err : YC_T("core-mcp-login-failed")); free(err); return; }
-    yc_rpc_set_bare(OA.rpc, true);
+    ya_rpc_set_bare(OA.rpc, true);
     OA.state = YC_MCP_LOGIN_STARTING;
     if (!OA.timer_made) { uv_timer_init(&CORE.loop, &OA.timer); uv_unref((uv_handle_t *)&OA.timer); OA.timer_made = true; }
     uv_timer_start(&OA.timer, on_timeout, (uint64_t)OAUTH_SECONDS * 1000 + 30000, 0);
@@ -115,7 +115,7 @@ void yc_mcp_oauth_start(const char *agent, const char *name) {
     yyjson_mut_obj_add_str(d, info, "title", "YCode");   /* (the name stays ycode: an identifier) */
     yyjson_mut_obj_add_str(d, info, "version", "0.2.0");
     yyjson_mut_obj_add_val(d, p, "clientInfo", info);
-    OA.init_id = yc_rpc_request_by(OA.rpc, "initialize", d, p, 30);
+    OA.init_id = ya_rpc_request_by(OA.rpc, "initialize", d, p, 30);
     changed();
 }
 

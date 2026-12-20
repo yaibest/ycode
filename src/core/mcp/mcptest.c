@@ -2,10 +2,10 @@
  * the server started (its command as a session would get it: ${VAR} expanded, an npm .cmd read on Windows), initialize,
  * notifications/initialized, tools/list, each answer owed within MCP_TEST_SECONDS, then ended. HTTP: the same three
  * posts through core/net on the NET lane (its headers in memory only: a token never in a command line or a file), the
- * answers read by mcplib.c's yc_mcp_http_reply. The outcome is a "seen" status of thread 0 (RK_MCP), as message ids. */
+ * answers read by mcplib.c's ya_mcp_http_reply. The outcome is a "seen" status of thread 0 (RK_MCP), as message ids. */
 #include "core/core_internal.h"
-#include "core/agent/acp.h"
-#include "core/mcp/mcplib.h"
+#include "rpc/acp.h"
+#include "mcp/mcplib.h"
 #include "core/lanes.h"
 #include "os/net.h"
 #include "base/util.h"
@@ -19,7 +19,7 @@
 
 #define MCP_TEST_SECONDS 20.0   /* each answer at most; past it the server is ended and the test failed */
 
-void yc_mcp_test(const yc_mcp_server *srv);
+void yc_mcp_test(const ya_mcp_server *srv);
 
 static char *expanded(const char *v) { char *missing = NULL; char *s = yc_agent_expand(v, &missing); free(missing); return s ? s : yb_strdup(v); }
 
@@ -32,7 +32,7 @@ static void report(const char *name, bool ok, int tools, const char *why) {
 }
 
 /* ---- stdio ---- */
-typedef struct { char name[YC_MCP_NAME_MAX + 1]; int64_t init_id, list_id; bool done; } stdio_test;
+typedef struct { char name[YA_MCP_NAME_MAX + 1]; int64_t init_id, list_id; bool done; } stdio_test;
 
 static yyjson_mut_doc *init_params(yyjson_mut_val **params) {
     yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
@@ -46,7 +46,7 @@ static yyjson_mut_doc *init_params(yyjson_mut_val **params) {
     return d;
 }
 
-static void on_message(yc_rpc *r, yyjson_val *msg, void *u) {
+static void on_message(ya_rpc *r, yyjson_val *msg, void *u) {
     stdio_test *s = u;
     yyjson_val *id = yyjson_obj_get(msg, "id");
     if (s->done || !yyjson_is_int(id)) return;
@@ -57,21 +57,21 @@ static void on_message(yc_rpc *r, yyjson_val *msg, void *u) {
         const char *m = yyjson_get_str(yyjson_obj_get(err, "message"));
         s->done = true;
         report(s->name, false, 0, m);
-        yc_rpc_kill(r);
+        ya_rpc_kill(r);
         return;
     }
     if (got == s->init_id) {
-        yc_rpc_notify(r, "notifications/initialized", yyjson_mut_doc_new(NULL), NULL);
-        s->list_id = yc_rpc_request_by(r, "tools/list", yyjson_mut_doc_new(NULL), NULL, MCP_TEST_SECONDS);
+        ya_rpc_notify(r, "notifications/initialized", yyjson_mut_doc_new(NULL), NULL);
+        s->list_id = ya_rpc_request_by(r, "tools/list", yyjson_mut_doc_new(NULL), NULL, MCP_TEST_SECONDS);
         return;
     }
     yyjson_val *t = yyjson_obj_get(res, "tools");
     s->done = true;
     report(s->name, true, yyjson_is_arr(t) ? (int)yyjson_arr_size(t) : 0, NULL);
-    yc_rpc_kill(r);
+    ya_rpc_kill(r);
 }
 
-static void on_exit_cb(yc_rpc *r, int64_t status, const char *tail, void *u) {
+static void on_exit_cb(ya_rpc *r, int64_t status, const char *tail, void *u) {
     (void)r; (void)status;
     stdio_test *s = u;
     if (!s->done) {   /* ended (or ended by a deadline) before it answered: what it said last */
@@ -85,30 +85,30 @@ static void on_exit_cb(yc_rpc *r, int64_t status, const char *tail, void *u) {
     free(s);
 }
 
-static void test_stdio(const yc_mcp_server *srv) {
+static void test_stdio(const ya_mcp_server *srv) {
     char **head = yb_env_command(srv->command);
     if (!head) { char *w = yc_t("core-start-failed", srv->command, "not found"); report(srv->name, false, 0, w); free(w); return; }
-    char *argv[YC_MCP_ITEMS + 4];
+    char *argv[YA_MCP_ITEMS + 4];
     int n = 0;
     for (int k = 0; head[k] && n < 2; k++) argv[n++] = head[k];
-    for (int k = 0; k < srv->nargs && n < YC_MCP_ITEMS + 2; k++) argv[n++] = expanded(srv->args[k]);
+    for (int k = 0; k < srv->nargs && n < YA_MCP_ITEMS + 2; k++) argv[n++] = expanded(srv->args[k]);
     argv[n] = NULL;
-    char *extra[YC_MCP_ITEMS + 1];
+    char *extra[YA_MCP_ITEMS + 1];
     int ne = 0;
     for (int k = 0; k < srv->nenv; k++) extra[ne++] = expanded(srv->env[k]);
     extra[ne] = NULL;
     char **env = yb_env_with(extra);
-    static const yc_rpc_handlers H = { .on_message = on_message, .on_exit = on_exit_cb };
+    static const ya_rpc_handlers H = { .on_message = on_message, .on_exit = on_exit_cb };
     stdio_test *s = calloc(1, sizeof *s);
     if (!s) abort();
     yb_snprintf(s->name, sizeof s->name, "%s", srv->name);
     char *err = NULL;
-    yc_rpc *r = yc_rpc_spawn(&CORE.loop, argv, NULL, env, &H, s, &err);
+    ya_rpc *r = ya_rpc_spawn(&CORE.loop, argv, NULL, env, &H, s, &err);
     if (!r) { report(srv->name, false, 0, err); free(s); }
     else {
         yyjson_mut_val *p;
         yyjson_mut_doc *d = init_params(&p);
-        s->init_id = yc_rpc_request_by(r, "initialize", d, p, MCP_TEST_SECONDS);
+        s->init_id = ya_rpc_request_by(r, "initialize", d, p, MCP_TEST_SECONDS);
     }
     free(err);
     yb_env_free_list(env);
@@ -120,7 +120,7 @@ static void test_stdio(const yc_mcp_server *srv) {
 /* ---- HTTP ---- */
 #define MCP_TEST_HEADERS 16
 typedef struct {
-    char name[YC_MCP_NAME_MAX + 1];
+    char name[YA_MCP_NAME_MAX + 1];
     char *url;
     char *hnames[MCP_TEST_HEADERS], *hvalues[MCP_TEST_HEADERS];   /* the server's own (expanded: tokens maybe) */
     int nh, tools;
@@ -137,7 +137,7 @@ static void post(http_test *h, const char *json, const char *session, yb_net_rep
     for (int k = 0; k < h->nh; k++) hs[n++] = (yb_http_header){ h->hnames[k], h->hvalues[k], true };
     if (session && *session) hs[n++] = (yb_http_header){ "Mcp-Session-Id", session, false };
     yb_net_fetch(&(yb_net_req){ .method = "POST", .url = h->url, .headers = hs, .nheaders = n, .body = json, .nbody = strlen(json),
-                                .total_ms = 20000, .idle_ms = 20000, .max_body = YC_MCP_REPLY_MAX, .allow_lan_http = true }, r);
+                                .total_ms = 20000, .idle_ms = 20000, .max_body = YA_MCP_REPLY_MAX, .allow_lan_http = true }, r);
 }
 
 /* why it failed, said plainly: the class of a network failure, or the HTTP status. true: it failed */
@@ -162,8 +162,8 @@ static void http_work(void *u) {
     char session[256] = "";
     int tools = -1, got = -1;
     if (!failed_why(&r, h->why, sizeof h->why)) {
-        if (r.head) yc_mcp_session_header(r.head, r.nhead, session, sizeof session);
-        got = yc_mcp_http_reply(r.body ? r.body : "", r.nbody, 1, &tools, h->why, sizeof h->why);
+        if (r.head) ya_mcp_session_header(r.head, r.nhead, session, sizeof session);
+        got = ya_mcp_http_reply(r.body ? r.body : "", r.nbody, 1, &tools, h->why, sizeof h->why);
     }
     yb_net_reply_free(&r);
     if (got != 1) return;
@@ -171,7 +171,7 @@ static void http_work(void *u) {
     yb_net_reply_free(&r);
     post(h, "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}", session, &r);
     if (!failed_why(&r, h->why, sizeof h->why)) {
-        got = yc_mcp_http_reply(r.body ? r.body : "", r.nbody, 2, &tools, h->why, sizeof h->why);
+        got = ya_mcp_http_reply(r.body ? r.body : "", r.nbody, 2, &tools, h->why, sizeof h->why);
         h->ok = got == 1;
         h->tools = tools;
     }
@@ -193,7 +193,7 @@ static void http_after(void *u, bool ran) {
     free(h);
 }
 
-static void test_http(const yc_mcp_server *srv) {
+static void test_http(const ya_mcp_server *srv) {
     http_test *h = calloc(1, sizeof *h);
     if (!h) abort();
     yb_snprintf(h->name, sizeof h->name, "%s", srv->name);
@@ -213,9 +213,9 @@ static void test_http(const yc_mcp_server *srv) {
     yb_sched(&(yb_task_opts){ .lane = YC_LANE_NET, .prio = YC_PRIO_VISIBLE, .seconds = 70 }, http_work, http_after, h);
 }
 
-void yc_mcp_test(const yc_mcp_server *srv) {
+void yc_mcp_test(const ya_mcp_server *srv) {
     if (!srv) return;
     yc_mcp_seen_set(srv->name, YC_T("core-mcp-testing"), NULL, 0);
-    if (srv->transport == YC_MCP_HTTP) test_http(srv);
+    if (srv->transport == YA_MCP_HTTP) test_http(srv);
     else test_stdio(srv);
 }

@@ -13,7 +13,7 @@
  * No credential passes through ycode but a Codex API key typed for apiKey login, handed to codex and not kept. */
 #include "core/core_internal.h"
 #include "core/lanes.h"
-#include "core/agent/acp.h"
+#include "rpc/acp.h"
 #include "os/env.h"
 #include "os/proc.h"
 #include <stdio.h>
@@ -33,7 +33,7 @@ typedef struct {
     int state;                    /* YC_AUTH_* */
     char *email, *plan, *method, *expires, *url, *user_code, *error;
     bool needs_code;              /* Claude asked for a code to be pasted */
-    yc_rpc *rpc;                  /* a login under way (Claude) or the app-server (Codex) */
+    ya_rpc *rpc;                  /* a login under way (Claude) or the app-server (Codex) */
     bool codex;
     int cx_op;                    /* CX_*: what the app-server is for */
     char *cx_method, *cx_key;     /* its login's kind ("chatgpt", "chatgptDeviceCode", "apiKey") and key */
@@ -157,7 +157,7 @@ static void claude_status(const yc_agent *ag) {
 }
 
 /* its output: the link it prints for when the browser did not open ("visit: <url>"), and whether it asks for a code */
-static void claude_raw(yc_rpc *r, const char *data, size_t n, void *u) {
+static void claude_raw(ya_rpc *r, const char *data, size_t n, void *u) {
     (void)r;
     auth *a = u;
     if (!a) return;   /* let go of (cancelled) */
@@ -185,7 +185,7 @@ static bool has(const char *s, size_t n, const char *what) {   /* what in s[0..n
     return false;
 }
 
-static void claude_exit(yc_rpc *r, int64_t status, const char *tail, void *u) {
+static void claude_exit(ya_rpc *r, int64_t status, const char *tail, void *u) {
     (void)r;
     auth *a = u;
     if (!a) return;   /* let go of: a new login or a cancel took its place */
@@ -207,7 +207,7 @@ static void claude_exit(yc_rpc *r, int64_t status, const char *tail, void *u) {
     yb_buf_free(&a->out);
 }
 
-static const yc_rpc_handlers CLAUDE_LOGIN = { NULL, claude_exit, claude_raw };
+static const ya_rpc_handlers CLAUDE_LOGIN = { NULL, claude_exit, claude_raw };
 
 static void claude_login(auth *a, const yc_agent *ag, const char *method) {
     char *err = NULL;
@@ -227,7 +227,7 @@ static void claude_login(auth *a, const yc_agent *ag, const char *method) {
     argv[k] = NULL;
     clear_fields(a);
     yb_buf_free(&a->out);
-    a->rpc = yc_rpc_spawn(&CORE.loop, argv, NULL, env, &CLAUDE_LOGIN, a, &err);
+    a->rpc = ya_rpc_spawn(&CORE.loop, argv, NULL, env, &CLAUDE_LOGIN, a, &err);
     yb_env_free_list(env);
     yc_argv_free(base);
     if (!a->rpc) { fail(a, err ? err : "?"); free(err); return; }
@@ -242,12 +242,12 @@ static void cx_request(auth *a, int64_t *id, const char *method, const char *con
     yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
     yyjson_mut_val *p = yyjson_mut_obj(d);
     for (int k = 0; kv && kv[k]; k += 2) yyjson_mut_obj_add_strcpy(d, p, kv[k], kv[k + 1]);
-    *id = yc_rpc_request(a->rpc, method, d, p);
+    *id = ya_rpc_request(a->rpc, method, d, p);
 }
 
 static void cx_read(auth *a) { cx_request(a, &a->read_id, "account/read", NULL); }
 
-static void cx_message(yc_rpc *r, yyjson_val *msg, void *u) {
+static void cx_message(ya_rpc *r, yyjson_val *msg, void *u) {
     (void)r;
     auth *a = u;
     if (!a) return;
@@ -264,11 +264,11 @@ static void cx_message(yc_rpc *r, yyjson_val *msg, void *u) {
     yyjson_val *res = yyjson_obj_get(msg, "result"), *err = yyjson_obj_get(msg, "error");
     if (err) {
         fail(a, yc_jstr(err, "message") ? yc_jstr(err, "message") : "?");
-        if (a->rpc) yc_rpc_kill(a->rpc);
+        if (a->rpc) ya_rpc_kill(a->rpc);
         return;
     }
     if (id == a->init_id) {
-        yc_rpc_notify(a->rpc, "initialized", yyjson_mut_doc_new(NULL), NULL);
+        ya_rpc_notify(a->rpc, "initialized", yyjson_mut_doc_new(NULL), NULL);
         if (a->cx_op == CX_LOGIN) {
             const char *kv[] = { "type", a->cx_method, a->cx_key ? "apiKey" : NULL, a->cx_key, NULL };
             cx_request(a, &a->login_id, "account/login/start", kv);
@@ -295,11 +295,11 @@ static void cx_message(yc_rpc *r, yyjson_val *msg, void *u) {
         yb_replace(&a->email, yc_jstr(acc, "email"));
         yb_replace(&a->plan, yc_jstr(acc, "planType"));
         emit(a);
-        if (a->rpc) yc_rpc_kill(a->rpc);   /* done with it */
+        if (a->rpc) ya_rpc_kill(a->rpc);   /* done with it */
     }
 }
 
-static void cx_exit(yc_rpc *r, int64_t status, const char *tail, void *u) {
+static void cx_exit(ya_rpc *r, int64_t status, const char *tail, void *u) {
     (void)r; (void)status;
     auth *a = u;
     if (!a) return;
@@ -308,10 +308,10 @@ static void cx_exit(yc_rpc *r, int64_t status, const char *tail, void *u) {
     if (a->state == YC_AUTH_WAITING || a->state == YC_AUTH_CHECKING) fail(a, tail && *tail ? tail : YC_T("core-auth-ended"));
 }
 
-static const yc_rpc_handlers CODEX_AUTH = { cx_message, cx_exit, NULL };
+static const ya_rpc_handlers CODEX_AUTH = { cx_message, cx_exit, NULL };
 
 static void codex_start(auth *a, const yc_agent *ag, int op, const char *method, const char *key) {
-    if (a->rpc) { yc_rpc_set_user(a->rpc, NULL); yc_rpc_kill(a->rpc); a->rpc = NULL; }   /* one at a time: the last asked */
+    if (a->rpc) { ya_rpc_set_user(a->rpc, NULL); ya_rpc_kill(a->rpc); a->rpc = NULL; }   /* one at a time: the last asked */
     char *err = NULL;
     char **argv = yc_agent_argv(ag, &err);
     char **env = argv ? yc_agent_env(ag, NULL, &err) : NULL;
@@ -320,11 +320,11 @@ static void codex_start(auth *a, const yc_agent *ag, int op, const char *method,
     yb_replace(&a->cx_method, method ? method : "chatgpt");
     free(a->cx_key);
     a->cx_key = yb_strdup(key);
-    a->rpc = yc_rpc_spawn(&CORE.loop, argv, NULL, env, &CODEX_AUTH, a, &err);
+    a->rpc = ya_rpc_spawn(&CORE.loop, argv, NULL, env, &CODEX_AUTH, a, &err);
     yb_env_free_list(env);
     yc_argv_free(argv);
     if (!a->rpc) { fail(a, err ? err : "?"); free(err); return; }
-    yc_rpc_set_bare(a->rpc, true);
+    ya_rpc_set_bare(a->rpc, true);
     if (op == CX_LOGIN) a->started = yb_now();
     yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
     yyjson_mut_val *p = yyjson_mut_obj(d), *info = yyjson_mut_obj(d);
@@ -332,7 +332,7 @@ static void codex_start(auth *a, const yc_agent *ag, int op, const char *method,
     yyjson_mut_obj_add_str(d, info, "title", "YCode");   /* (the name stays ycode: an identifier) */
     yyjson_mut_obj_add_str(d, info, "version", "0.2.0");
     yyjson_mut_obj_add_val(d, p, "clientInfo", info);
-    a->init_id = yc_rpc_request(a->rpc, "initialize", d, p);
+    a->init_id = ya_rpc_request(a->rpc, "initialize", d, p);
     a->state = op == CX_LOGIN ? YC_AUTH_WAITING : YC_AUTH_CHECKING;
     if (op == CX_LOGIN) clear_fields(a);
     emit(a);
@@ -388,7 +388,7 @@ static void on_deadline(uv_timer_t *t) {
     (void)t;
     double now = yb_now();
     for (int i = 0; i < AUTHS; i++)
-        if (A[i].rpc && A[i].started && now - A[i].started > LOGIN_SECONDS) { yc_rpc_kill(A[i].rpc); }   /* its exit says it ended */
+        if (A[i].rpc && A[i].started && now - A[i].started > LOGIN_SECONDS) { ya_rpc_kill(A[i].rpc); }   /* its exit says it ended */
 }
 
 void yc_agent_auth(const char *agent, int op, const char *arg, const char *key) {
@@ -407,18 +407,18 @@ void yc_agent_auth(const char *agent, int op, const char *arg, const char *key) 
     case OP_LOGIN:
         if (a->codex) codex_start(a, ag, CX_LOGIN, arg && *arg ? arg : "chatgpt", key);
         else {
-            if (a->rpc) { yc_rpc_set_user(a->rpc, NULL); yc_rpc_kill(a->rpc); a->rpc = NULL; }   /* the new one in its place */
+            if (a->rpc) { ya_rpc_set_user(a->rpc, NULL); ya_rpc_kill(a->rpc); a->rpc = NULL; }   /* the new one in its place */
             claude_login(a, ag, arg);
         }
         break;
     case OP_CODE:   /* what the sign-in page gave: Claude's code (for its prompt), the address a Codex sign-in ended on */
         if (!a->rpc || !arg || !*arg) break;
         if (a->codex) codex_callback(a, arg);
-        else { char *line = yb_printf("%s\n", arg); yc_rpc_write_raw(a->rpc, line); free(line); }
+        else { char *line = yb_printf("%s\n", arg); ya_rpc_write_raw(a->rpc, line); free(line); }
         break;
     case OP_CANCEL:
         if (a->rpc && a->codex && a->login_ref) { const char *kv[] = { "loginId", a->login_ref, NULL }; int64_t id; cx_request(a, &id, "account/login/cancel", kv); }
-        if (a->rpc) { yc_rpc_set_user(a->rpc, NULL); yc_rpc_kill(a->rpc); a->rpc = NULL; }
+        if (a->rpc) { ya_rpc_set_user(a->rpc, NULL); ya_rpc_kill(a->rpc); a->rpc = NULL; }
         a->started = 0;
         clear_fields(a);
         a->state = YC_AUTH_UNKNOWN;

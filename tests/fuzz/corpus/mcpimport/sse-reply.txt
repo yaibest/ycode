@@ -1,7 +1,0 @@
-HTTP/1.1 200 OK
-Mcp-Session-Id: abc123
-Content-Type: text/event-stream
-
-event: message
-data: {"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"a"},{"name":"b"}]}}
-

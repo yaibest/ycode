@@ -23,6 +23,7 @@ PARTS = [
     ("stb_truetype, stb_image, stb_image_write, stb_rect_pack", "used by CUI", ["@stb"]),
     ("ybase", "the headless base (third_party/ybase, ycode's own, Apache-2.0); its NOTICE lists what it translated from Winc",
      ["third_party/ybase/NOTICE"]),
+    ("YAgent", "the agent core (third_party/yagent, ycode's own, Apache-2.0)", ["third_party/yagent/NOTICE"]),
     ("libuv", "event loop, processes, pipes", ["third_party/libuv/LICENSE", "third_party/libuv/LICENSE-extra"]),
     ("yyjson", "JSON", ["third_party/yyjson/LICENSE"]),
     ("Monocypher", "Ed25519 and BLAKE2b, to check update signatures; used under the BSD-2-Clause license of its dual license",
@@ -95,7 +96,7 @@ def build():
 # The iOS app (plan 17, apps/ios): the C library's parts (ycode_client) and the Swift packages Package.resolved names,
 # their license texts kept in apps/ios/licenses (copied from the packages at the pinned versions)
 IOS_OUT = ROOT / "apps/ios/YCode/Resources/THIRD-PARTY-LICENSES.txt"
-IOS_C = ("ybase", "libuv", "yyjson", "Monocypher", "Zstandard (zstd)", "libnpf", "AnLiu", "Mbed TLS", "Winc")
+IOS_C = ("ybase", "YAgent", "libuv", "yyjson", "Monocypher", "Zstandard (zstd)", "libnpf", "AnLiu", "Mbed TLS", "Winc")
 IOS_SWIFT = [
     ("MarkdownView", "Markdown in the conversation (LiYanan2004/MarkdownView 3.0.0)", ["apps/ios/licenses/MarkdownView.txt"]),
     ("swift-markdown", "Markdown parsing, used by MarkdownView", ["apps/ios/licenses/swift-markdown.txt"]),

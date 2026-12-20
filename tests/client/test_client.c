@@ -6,7 +6,7 @@
 #include "client/res.h"
 #include "client/store.h"
 #include "client/term.h"
-#include "client/toolrow.h"
+#include "present/toolrow.h"
 #include "client/viewcache.h"
 #include "client/views.h"
 #include "base/util.h"
@@ -625,20 +625,20 @@ static void test_highlight(void) {
 /* a tool's row, the window's rule: the verb in its state's tense and its object; a finished command only itself; the
  * agent's own title as it is; what the detail adds */
 static void test_toolrow(void) {
-    ycc_tool_row r;
-    ycc_tool_row_of("read", 4, "Read: src/a.c", YCC_TASK_RUNNING, NULL, &r);
-    CHECK(r.kind == YCC_TK_READ && r.verb && !strcmp(r.verb, "chat-tool-read-now") && !strcmp(r.arg, "src/a.c") && r.shimmer && r.mark == 1);
-    ycc_tool_row_of("read", 4, "Read: src/a.c", YCC_TASK_DONE, "{\"read\":{\"path\":\"a.c\",\"from\":10,\"lines\":5,\"total\":90}}", &r);
+    ya_tool_row r;
+    ya_tool_row_of("read", 4, "Read: src/a.c", YA_TASK_RUNNING, NULL, &r);
+    CHECK(r.kind == YA_TK_READ && r.verb && !strcmp(r.verb, "chat-tool-read-now") && !strcmp(r.arg, "src/a.c") && r.shimmer && r.mark == 1);
+    ya_tool_row_of("read", 4, "Read: src/a.c", YA_TASK_DONE, "{\"read\":{\"path\":\"a.c\",\"from\":10,\"lines\":5,\"total\":90}}", &r);
     CHECK(!strcmp(r.verb, "chat-tool-read-done") && !r.shimmer && r.mark == 2 && r.read_from == 10 && r.read_to == 14);
-    ycc_tool_row_of("execute", 7, "$ make -j8", YCC_TASK_DONE, "{\"about\":\"Build it\",\"cmd\":{\"line\":\"make -j8\",\"exit\":2,\"ms\":1500}}", &r);
+    ya_tool_row_of("execute", 7, "$ make -j8", YA_TASK_DONE, "{\"about\":\"Build it\",\"cmd\":{\"line\":\"make -j8\",\"exit\":2,\"ms\":1500}}", &r);
     CHECK(!r.verb && !strcmp(r.arg, "make -j8") && !strcmp(r.about, "Build it") && r.exit == 2 && r.ms == 1500);
-    ycc_tool_row_of("execute", 7, "$ make", YCC_TASK_FAILED, NULL, &r);
+    ya_tool_row_of("execute", 7, "$ make", YA_TASK_FAILED, NULL, &r);
     CHECK(r.verb && !strcmp(r.verb, "chat-tool-execute-failed") && r.mark == 3);
-    ycc_tool_row_of("edit", 4, "Updating the notes", YCC_TASK_DONE, "{\"files\":[{\"path\":\"a\",\"add\":3,\"del\":1},{\"path\":\"b\",\"add\":2,\"del\":0}]}", &r);
+    ya_tool_row_of("edit", 4, "Updating the notes", YA_TASK_DONE, "{\"files\":[{\"path\":\"a\",\"add\":3,\"del\":1},{\"path\":\"b\",\"add\":2,\"del\":0}]}", &r);
     CHECK(!r.verb && !strcmp(r.arg, "Updating the notes") && r.files == 2 && r.added == 5 && r.removed == 1);
-    ycc_tool_row_of("agent\t12s\nRead a\nRead b", 20, "Task: look around", YCC_TASK_RUNNING, "not json", &r);
-    CHECK(r.kind == YCC_TK_AGENT && r.steps == 2 && !strcmp(r.verb, "chat-tool-agent-now"));
-    CHECK(ycc_tool_kind("delete", 6) == YCC_TK_EDIT && ycc_tool_kind("whatever", 8) == YCC_TK_OTHER && ycc_tool_kind(NULL, 0) == YCC_TK_OTHER);
+    ya_tool_row_of("agent\t12s\nRead a\nRead b", 20, "Task: look around", YA_TASK_RUNNING, "not json", &r);
+    CHECK(r.kind == YA_TK_AGENT && r.steps == 2 && !strcmp(r.verb, "chat-tool-agent-now"));
+    CHECK(ya_tool_kind("delete", 6) == YA_TK_EDIT && ya_tool_kind("whatever", 8) == YA_TK_OTHER && ya_tool_kind(NULL, 0) == YA_TK_OTHER);
 }
 
 /* a page's runs: two tools in a row are one, its first carries the counts; a user's message its turn's seconds */

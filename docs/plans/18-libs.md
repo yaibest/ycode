@@ -2,7 +2,7 @@
 
 [计划总览](README.md) · 设计：[共享库](../design/libs/libs.md)（LB0–LB8）
 
-**状态**：2026-12-20 立项并开工（分支 `ycode/libs`，worktree `../ycode-libs`）。第 0–2 步做完（12-20），见下面“进度”。会动三个新仓库（`yaibest/ybase`、`yaibest/ykit`、`yaibest/yagent`）、ycode 和 YRemote（`../yremote`）。
+**状态**：2026-12-20 立项并开工（分支 `ycode/libs`，worktree `../ycode-libs`）。第 0–3 步做完（12-20），见下面“进度”。会动三个新仓库（`yaibest/ybase`、`yaibest/ykit`、`yaibest/yagent`）、ycode 和 YRemote（`../yremote`）。
 
 ## 目标
 
@@ -101,3 +101,20 @@
     - 剪贴板、管道、服务：只有 YRemote 用。按 LB2 的规则，等 ycode 也要用时再挪进 ybase。
   - **闸门**：YRemote 的 `tests/run.sh` all ok，Windows 的文件用 Zig 做过语法检查；ycode_unit 5970 项全过。`tools/sub.sh status` 显示两个应用钉同一组：ybase `a17fd4b`、YKit `6ede830`（YRemote 也升到了 0.2.1）、CUI、libnpf。YRemote 没有 git 远端，它的提交只在本地。
   - **出过的事故**：第 1 步的一个提交里，`git add -A tools` 把 worktree 里指向 Zig 的符号链接带进了 git。原因是 `.gitignore` 写的是 `tools/zig-*/`，只忽略文件夹。master 快进时，git 用这个链接替换了主 checkout 里被忽略的真实 Zig 文件夹，结果链接指向它自己。已修：移出 git，规则改成 `tools/zig-*`，从 ziglang.org 重新下载 0.17.1，校验和对得上。
+- **第 3 步（12-20）**：
+  - **和设计不同的地方**：网络宿主 `core/net`（还有 WebSocket、SSE）没有塞进 YAgent，而是放进了 **ybase 0.3.0**，成为 `os/net`、`os/ws`、`text/sse`。原因是它只依赖 ybase 的东西：`os/http`、调度器、`os/env`，再加一个 lane 参数（`yb_net_setup(loop, lane)`）。它是通用的出站 HTTP，ycode 以外的程序也用得上；放在这里，YAgent 也就用不着宿主去注入 HTTP 接口。
+    - 同一步：`YB_T` / `yb_t`（给人看的文字的 id）进了 ybase，ycode 的 `YC_T` / `yc_t` 就是它们，字节不变；`YB_APP` 多了 `version` 字段，User-Agent 照旧带上 ycode 的版本。
+    - ycode 的 `test_net` 留在 ycode：它经 core 的车道和 ycode 的 mock 服务器来测 ybase 的 net。
+  - **`yaibest/yagent`**（0.1.0，公开）：
+    - 内容：`llm/`、`rpc/`（`acp.c`、`jsonl.c`）、`mcp/mcplib`、`tool/`（tooldetail、acp_meta）、`model/modelmeta`、`present/toolrow`，名字改成 `ya_`（173 个，外加 toolrow 原来的 `ycc_` 21 个）。
+    - target：`yagent`，以及纯的 `yagent_present`（手机只编它）。
+    - **D1**：没有一个文件还 include `proto/` 或 `core/`。文字改用 ybase 的 `YB_T`，用到的 id 列在它的 `docs/ids.md`。
+    - B7 的背压改成钩子 `ya_rpc_backlog`：放在单独的 `rpc/hooks.c`，这样 ycode 的 fuzz 用 `fake_rpc.c` 替换 acp.c 时，不会把真的那份也拉进来。core 启动时把它设成 `yc_clients_backlog`。
+    - 单独构建：`deps.lock` 钉 ybase，再由 ybase 自己的脚本取 ycode 的 `third_party/`。
+    - 5 组单元测试（172 项）、6 个 fuzz target、`check-deps.sh`（不许碰应用和界面库，`present/` 不许碰 `os/`，代码里不许有程序名）、`check-cross.sh`、CI。
+    - **和计划不同**：译文没有拆成 `.ftl` 片段，仍以 ycode 的 `core.ftl` 为准。原因是 `gen-i18n.py` 还不会合并子模块的片段，先只列出 id。
+  - **闸门**：
+    - ycode_unit 5798 项，加 YAgent 的 172 项，正好是原来的 5970 项。
+    - `check.sh` 全部通过（fuzz 种子包括 ybase 的 23 个、YAgent 的 6 个）。
+    - `ONLY=33`（直连：添加、测试、拒绝端点，翻译，写提交信息；回复、划词、发送前三种翻译）和 `ONLY=7`（agent 写提交信息）全部通过。
+    - `tools/build-client.sh` 通过，手机库里有 `yagent_present`；ycode_client_unit 220 项。

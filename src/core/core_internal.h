@@ -20,9 +20,9 @@
  *     providers.c     a provider's models as its API lists them; yc_api_req (core/net's bridge)
  *     modellist.c     that list's shapes parsed, where a base URL's list is (pure)
  *     login.c         the CLIs' logins driven from the window (claude auth, codex app-server's account methods)
- *     acp.c           JSON-RPC over a child's stdio (jsonl.c frames the lines)
+ *     (YAgent's rpc/acp.c: JSON-RPC over a child's stdio, rpc/jsonl.c the lines; third_party/yagent)
  *     drv_acp.c       driver: Agent Client Protocol v1
- *     acp_meta.c      what ACP agents put in _meta, by meaning: a table of each agent's paths (pure)
+ *     (YAgent's tool/acp_meta.c: what ACP agents put in _meta, by meaning)
  *     drv_claude.c    driver: Claude Code stream-json control protocol
  *     drv_codex.c     driver: codex app-server
  *     drv_pi.c        driver: pi's RPC mode (pi --mode rpc)
@@ -31,13 +31,13 @@
  *     roles_json.c    roles.json parsed and written (pure: fuzz_roles)
  *     skills.c        batch 8 step 4: RK_SKILLS, the skills on disk and who sees them
  *     skillmd.c       a SKILL.md's frontmatter (pure: fuzz_skillmd)
- *     (mcp/) mcplib.c ycode's MCP library and Claude's own servers parsed (pure: fuzz_mcpimport); mcpstate.c the library's state,
+ *     (mcp/) (YAgent's mcp/mcplib.c: the MCP library and Claude's own servers parsed); mcpstate.c the library's state,
  *                     RK_MCP, CMD_MCP, what a session gets; mcptest.c "test connection" (ycode as an MCP client once);
  *                     mcpoauth.c a Codex server's OAuth login through its app-server (J45)
  *     skillsoff.c     J32, J33: skills turned off (skills-off.json), the catalog, a role's own; what a session gets
  *     skillinstall.c  J31: skills staged (cloned, copied), confirmed, installed with links, removed; skills.json
  *     import.c        Claude Code's and Codex's own session files read into items (no I/O; fuzz_import)
- *     tooldetail.c    a tool call's detail from each agent's own fields: a command, an edit's diffs (no I/O; fuzz_tooldetail)
+ *     (YAgent's tool/tooldetail.c: a tool call's detail from each agent's own fields)
  *     import_scan.c   finding those files (RK_IMPORTS) and making a thread of one (CMD_IMPORT_THREAD)
  *     textjob.c       a CLI asked once, its answer streamed, no session kept (Claude -p, Codex app-server ephemeral; TR2)
  *     direct.c        "test direct" (CMD_DIRECT_TEST): an endpoint asked once through core/llm, what it found in direct.json
@@ -66,12 +66,7 @@
  *     net.c           the host: URLs allowed, the queue, deadlines, redirects, limits, the proxy, the pool's bridge
  *     sse.c           server-sent events, bytes in, events out (pure: fuzz_sse)
  *     ws.c            WebSocket connections over os/wss_* (N9): the same rules, deadlines, limits, logs
- *   llm/              a model API asked directly (docs/design/agent/api-client.md): Chat Completions, Messages
- *     llm.c           the runner: URL, headers, body, the stream through core/net, retries before a first word, limits
- *     llm_codec.c     what the codecs share: events said once, tool calls, the dispatch, an error body (pure: fuzz_llm)
- *     llm_chat.c      OpenAI's Chat Completions: the body, the chunks (pure)
- *     llm_messages.c  Anthropic's Messages: the body, the events (pure)
- *     llm_quirks.c    each provider's own ways, by host (pure)
+ *   (YAgent's llm/: a model API asked directly, docs/design/agent/api-client.md: Chat Completions, Messages)
  *   git/              git, on the thread pool
  *     jobs.c          work on the pool: diffs, commit, push, checkpoints
  *     gitops.c        the git and gh commands those jobs run
@@ -132,7 +127,7 @@
 #include "proto/items.h"   /* yc_review */
 #include "base/util.h"
 #include "os/fs.h"   /* files written, folders made, removed (docs/design/os/fs.md) */
-#include "core/agent/modelmeta.h"   /* models.dev's table (modelmeta.c, modelmeta_state.c) */
+#include "model/modelmeta.h"   /* models.dev's table (modelmeta.c, modelmeta_state.c) */
 #include <stdbool.h>
 #include <stdint.h>
 #include <uv.h>
@@ -524,7 +519,7 @@ void yc_mcp_lib_stop(void);
 void yc_mcp_command(int op, const char *s1, const char *s2, const char *s3, int i2, const char *blob, size_t nblob);
 char *yc_mcp_extra(const char *root);
 char *yc_mcp_lib_claude_config(const yc_thread *t, bool *strict);   /* Claude: its library servers' --mcp-config file, NULL none; *strict: --strict-mcp-config (J43, J44) */
-bool yc_mcp_own_off(int cli, const char *name);   /* J43: that CLI's own server turned off in ycode's sessions (YC_MCP_CLI_*) */
+bool yc_mcp_own_off(int cli, const char *name);   /* J43: that CLI's own server turned off in ycode's sessions (YA_MCP_CLI_*) */
 bool yc_mcp_own_off_any(int cli);
 void yc_mcp_own_refresh(void);   /* J43: Claude's own servers read again (IO lane) */
 void yc_mcp_oauth_start(const char *agent, const char *name);   /* J45 (mcpoauth.c): a Codex server's login, its URL to the page */
@@ -769,7 +764,7 @@ const yc_agent *yc_agent_find(const char *id);
  * (url, on Claude Code's or Codex's driver) can be asked directly too */
 const yc_agent *yc_direct_find(const char *id);   /* the direct list's */
 const yc_agent *yc_direct_nth(int i);
-int yc_direct_api(const yc_agent *a);              /* YC_LLM_CHAT / YC_LLM_MESSAGES, 0: it cannot be asked directly */
+int yc_direct_api(const yc_agent *a);              /* YA_LLM_CHAT / YA_LLM_MESSAGES, 0: it cannot be asked directly */
 const yc_agent *yc_direct_resolve(const char *spec);   /* "api:<id>" (or a bare id): the direct list's, else a profile that can be; NULL */
 /* agent/direct.c: "test direct" (CMD_DIRECT_TEST) and what it found, kept in <data dir>/direct.json */
 int yc_direct_state(const char *id, const char **why);
@@ -971,8 +966,8 @@ char *yc_catalog_options(const char *agent, const char *model, const yc_thread *
 void yc_catalog_load(void);
 void yc_catalog_flush(void);
 void yc_catalog_probe_stale(bool force);   /* the agents with no catalog, or an old one (all: force) probed, one at a time */
-struct yc_rpc;
-void yc_catalog_probe_started(struct yc_rpc *r);  /* a driver's probe: its process, ended past the deadline */
+struct ya_rpc;
+void yc_catalog_probe_started(struct ya_rpc *r);  /* a driver's probe: its process, ended past the deadline */
 void yc_catalog_probe_done(void);          /* a driver's probe ended, however it ended */
 void yc_catalog_shutdown(void);
 extern long yc_catalog_probes, yc_catalog_probe_fails;
@@ -1021,18 +1016,18 @@ char *yc_agent_models_option(const yc_agent *a, const char *current);   /* its m
 /* modelmeta.c / modelmeta_state.c: what a provider's models can do, from models.dev (https://models.dev/api.json),
  * cached under <data dir>/cache. The lookups are pure (modelmeta.h); the table in use is counted and touched on the
  * loop only. */
-char *yc_meta_thought_option(const yc_meta *m, const yc_meta_provider *p, const char *model_id, const char *current);   /* its levels as a configOption, NULL none */
-const char *yc_meta_levels_why(const yc_meta *m, const yc_meta_provider *p, const char *model_id);   /* why it has no levels, NULL none to say */
-yc_meta *yc_meta_agent(const yc_agent *a, const yc_meta_provider **provider);   /* a profile's table and provider, counted; NULL nothing */
+char *yc_meta_thought_option(const ya_meta *m, const ya_meta_provider *p, const char *model_id, const char *current);   /* its levels as a configOption, NULL none */
+const char *yc_meta_levels_why(const ya_meta *m, const ya_meta_provider *p, const char *model_id);   /* why it has no levels, NULL none to say */
+ya_meta *yc_meta_agent(const yc_agent *a, const ya_meta_provider **provider);   /* a profile's table and provider, counted; NULL nothing */
 int yc_meta_window(const yc_agent *a, const char *model);   /* a profile's model's context window, 0 not told */
-yc_meta *yc_meta_ref(void);          /* the table in use, counted */
-void yc_meta_unref(yc_meta *m);
-void yc_meta_stats_get(yc_meta_stats *out);
+ya_meta *ya_meta_ref(void);          /* the table in use, counted */
+void yc_meta_unref(ya_meta *m);
+void yc_meta_stats_get(ya_meta_stats *out);
 void yc_meta_start(void);            /* at start: the cache, and a fetch when there is none or it is a week old */
 void yc_meta_refresh(void);          /* fetch it now */
-yc_meta *yc_meta_ref(void);          /* the table in use, counted */
-void yc_meta_unref(yc_meta *m);
-void yc_meta_stats_get(yc_meta_stats *out);
+ya_meta *ya_meta_ref(void);          /* the table in use, counted */
+void yc_meta_unref(ya_meta *m);
+void yc_meta_stats_get(ya_meta_stats *out);
 void yc_meta_start(void);            /* at start: the cache, and a fetch when there is none or it is a week old */
 void yc_meta_refresh(void);          /* fetch it now */
 

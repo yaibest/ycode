@@ -10,10 +10,10 @@
  * pi asks no permissions. Its extensions may ask the person (extension_ui_request select, confirm,
  * input, editor): those become question forms; their notifications a note when they warn. The
  * session is kept by pi in its own folder: t->session is its file (--session takes a path). */
-#include "core/agent/acp.h"
+#include "rpc/acp.h"
 #include "core/core_internal.h"
 #include "core/agent/import.h"
-#include "core/agent/tooldetail.h"
+#include "tool/tooldetail.h"
 #include "os/env.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -29,7 +29,7 @@ enum { PH_START = 1, PH_FORK, PH_READY };
 #define PI_START_SECS 60     /* its first line owed within this (G5) */
 
 typedef struct {
-    yc_rpc *rpc;
+    ya_rpc *rpc;
     int phase;
     int64_t next;             /* our commands' ids: "y<n>" */
     int64_t state_req, models_req, levels_req, cmds_req, stats_req, prompt_req, fork_req, points_req, steer_req, abort_req;
@@ -63,7 +63,7 @@ static int64_t send_cmd(pi_sess *s, yyjson_mut_doc *d, yyjson_mut_val *o, const 
     yyjson_mut_obj_add_strcpy(d, o, "id", ids);
     yyjson_mut_obj_add_str(d, o, "type", type);
     yyjson_mut_doc_set_root(d, o);
-    yc_rpc_send(s->rpc, d);
+    ya_rpc_send(s->rpc, d);
     return id;
 }
 
@@ -279,7 +279,7 @@ static void on_tool_start(yc_thread *t, yyjson_val *ev) {
     char *title = yc_claude_tool_title(yc_thread_cwd(t), shown, in);
     char *input = yc_jwrite(args);
     yc_ev_tool(t, id, title, yc_claude_tool_kind(cname ? cname : !strcmp(shown, "Agent") ? "Agent" : NULL), TS_RUNNING, input, NULL);
-    char *det = cname ? yc_detail_claude_use(cname, in, yc_thread_cwd(t)) : NULL;
+    char *det = cname ? ya_detail_claude_use(cname, in, yc_thread_cwd(t)) : NULL;
     if (det) yc_ev_tool_detail(t, id, det);
     free(det);
     free(title);
@@ -351,7 +351,7 @@ static void ui_respond(pi_sess *s, const char *id, const char *key, const char *
     else if (confirmed >= 0) yyjson_mut_obj_add_bool(d, o, "confirmed", confirmed != 0);
     else yyjson_mut_obj_add_bool(d, o, "cancelled", true);
     yyjson_mut_doc_set_root(d, o);
-    yc_rpc_send(s->rpc, d);
+    ya_rpc_send(s->rpc, d);
 }
 
 static void on_dialog(yc_thread *t, yyjson_val *ev, const char *id, const char *method) {
@@ -574,7 +574,7 @@ static void on_response(yc_thread *t, int64_t id, yyjson_val *msg) {
     const char *err = yc_jstr(msg, "error");
     if (id == s->state_req) {
         s->state_req = 0;
-        if (!ok) { yc_ev_turn_ended(t, NULL, err ? err : YC_T("core-session-failed")); yc_rpc_kill(s->rpc); return; }
+        if (!ok) { yc_ev_turn_ended(t, NULL, err ? err : YC_T("core-session-failed")); ya_rpc_kill(s->rpc); return; }
         on_state(t, data);
     } else if (id == s->fork_req) {
         s->fork_req = 0;
@@ -669,7 +669,7 @@ static void on_response(yc_thread *t, int64_t id, yyjson_val *msg) {
     }
 }
 
-static void on_message(yc_rpc *r, yyjson_val *msg, void *u) {
+static void on_message(ya_rpc *r, yyjson_val *msg, void *u) {
     (void)r;
     yc_thread *t = u;
     if (!t || !t->drv) return;
@@ -698,7 +698,7 @@ static void free_sess(pi_sess *s) {
 
 static bool start(yc_thread *t);
 
-static void on_agent_exit(yc_rpc *r, int64_t status, const char *tail, void *u) {
+static void on_agent_exit(ya_rpc *r, int64_t status, const char *tail, void *u) {
     (void)r;
     yc_thread *t = u;
     if (!t) return;   /* shut down on purpose */
@@ -735,7 +735,7 @@ static void on_agent_exit(yc_rpc *r, int64_t status, const char *tail, void *u) 
     free(e);
 }
 
-static const yc_rpc_handlers RPC = { on_message, on_agent_exit, NULL };
+static const ya_rpc_handlers RPC = { on_message, on_agent_exit, NULL };
 
 static void argv_add(char ***argv, int *n, const char *a, const char *b) {
     *argv = realloc(*argv, sizeof(char *) * (size_t)(*n + 3));
@@ -767,7 +767,7 @@ static bool start(yc_thread *t) {
     free(bg);
     if (t->resume_at) s->fork_at = yb_strdup(t->resume_at);   /* G8: a rollback made while it was not running */
     char **env = yc_agent_env(a, NULL, &err);
-    s->rpc = env ? yc_rpc_spawn(&CORE.loop, argv, yc_thread_cwd(t), env, &RPC, t, &err) : NULL;
+    s->rpc = env ? ya_rpc_spawn(&CORE.loop, argv, yc_thread_cwd(t), env, &RPC, t, &err) : NULL;
     yb_env_free_list(env);
     yc_argv_free(argv);
     if (!s->rpc) {
@@ -778,7 +778,7 @@ static bool start(yc_thread *t) {
         return false;
     }
     s->phase = PH_START;
-    yc_rpc_expect(s->rpc, "get_state", PI_START_SECS);   /* G5 */
+    ya_rpc_expect(s->rpc, "get_state", PI_START_SECS);   /* G5 */
     s->state_req = simple(s, "get_state");
     s->models_req = simple(s, "get_available_models");
     s->cmds_req = simple(s, "get_commands");
@@ -856,8 +856,8 @@ static void drv_shutdown(yc_thread *t) {
     pi_sess *s = sess(t);
     if (!s) return;
     t->drv = NULL;
-    yc_rpc_set_user(s->rpc, NULL);
-    yc_rpc_kill(s->rpc);
+    ya_rpc_set_user(s->rpc, NULL);
+    ya_rpc_kill(s->rpc);
     free_sess(s);
 }
 

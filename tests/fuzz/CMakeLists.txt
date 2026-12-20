@@ -7,7 +7,7 @@
 # the core, with the agent transport replaced (fake_rpc.c) and the large-file
 # limits made tiny so short inputs reach every boundary
 set(fuzz_core ${YCODE_CORE_SOURCES})
-list(REMOVE_ITEM fuzz_core src/core/agent/acp.c)
+# (YAgent's acp.c, the JSON-RPC transport, is replaced by fake_rpc.c: linked first, the archive's is not pulled in)
 list(TRANSFORM fuzz_core PREPEND ${PROJECT_SOURCE_DIR}/ REGEX "^src/")   # (the generated ones are absolute already)
 add_library(ycode_fuzz_core STATIC ${fuzz_core} fake_rpc.c)
 set_target_properties(ycode_fuzz_core PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON)
@@ -33,7 +33,6 @@ function(ycode_fuzz name)
     target_link_libraries(${name} PRIVATE ycode_fuzz_core)
 endfunction()
 
-ycode_fuzz(fuzz_jsonl fuzz_jsonl.c)
 ycode_fuzz(fuzz_wire fuzz_wire.c)
 ycode_fuzz(fuzz_bridge_banner fuzz_bridge_banner.c)   # remote.md: the SSH bridge's line after a shell's start-up output
 ycode_fuzz(fuzz_zc fuzz_zc.c)
@@ -42,7 +41,7 @@ ycode_fuzz(fuzz_envroute fuzz_envroute.c)   # plan 17: an environment's route, a
 ycode_fuzz(fuzz_browse fuzz_browse.c)   # remote.md: another machine's folders and places (RK_BROWSE)
 # plan 17: the phone apps' library (commands, the read model and its views); its client/ sources on top of the core's
 ycode_fuzz(fuzz_client fuzz_client.c ${PROJECT_SOURCE_DIR}/src/client/cmds.c ${PROJECT_SOURCE_DIR}/src/client/model.c
-           ${PROJECT_SOURCE_DIR}/src/client/views.c ${PROJECT_SOURCE_DIR}/src/client/toolrow.c ${PROJECT_SOURCE_DIR}/src/client/viewcache.c ${PROJECT_SOURCE_DIR}/src/client/store.c ${PROJECT_SOURCE_DIR}/src/client/res.c
+           ${PROJECT_SOURCE_DIR}/src/client/views.c ${PROJECT_SOURCE_DIR}/src/client/viewcache.c ${PROJECT_SOURCE_DIR}/src/client/store.c ${PROJECT_SOURCE_DIR}/src/client/res.c
            ${PROJECT_SOURCE_DIR}/src/client/term.c)
 ycode_fuzz(fuzz_git fuzz_git.c)
 ycode_fuzz(fuzz_runconfig fuzz_runconfig.c)
@@ -50,18 +49,13 @@ ycode_fuzz(fuzz_driver fuzz_driver.c)
 ycode_fuzz(fuzz_import fuzz_import.c)
 ycode_fuzz(fuzz_usage fuzz_usage.c)
 ycode_fuzz(fuzz_quota fuzz_quota.c)
-ycode_fuzz(fuzz_tooldetail fuzz_tooldetail.c)
-ycode_fuzz(fuzz_acpmeta fuzz_acpmeta.c)   # batch 15: ACP's _meta by meaning
 ycode_fuzz(fuzz_models fuzz_models.c)
-ycode_fuzz(fuzz_modelmeta fuzz_modelmeta.c)
 ycode_fuzz(fuzz_roles fuzz_roles.c)
 ycode_fuzz(fuzz_update fuzz_update.c)
 ycode_fuzz(fuzz_msgcard fuzz_msgcard.c ${PROJECT_SOURCE_DIR}/src/ui/views/msgcard_data.c)   # J60
 ycode_fuzz(fuzz_skillmd fuzz_skillmd.c)
 ycode_fuzz(fuzz_textjob fuzz_textjob.c)   # translation.md TR2
-ycode_fuzz(fuzz_mcpimport fuzz_mcpimport.c)
 ycode_fuzz(fuzz_checkers fuzz_checkers.c)
-ycode_fuzz(fuzz_llm fuzz_llm.c)             # api-client.md: the model APIs' streams
 ycode_fuzz(fuzz_http fuzz_http.c)
 
 
