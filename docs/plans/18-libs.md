@@ -2,7 +2,7 @@
 
 [计划总览](README.md) · 设计：[共享库](../design/libs/libs.md)（LB0–LB8）
 
-**状态**：2026-12-20 立项，只有设计，还没开工；排期等用户定。会动三个新仓库（`yaibest/ybase`、`yaibest/ykit`、`yaibest/yagent`）、ycode 和 YRemote（`../yremote`）。
+**状态**：2026-12-20 立项并开工（分支 `ycode/libs`，worktree `../ycode-libs`）。第 0 步做完（12-20），见下面“进度”。会动三个新仓库（`yaibest/ybase`、`yaibest/ykit`、`yaibest/yagent`）、ycode 和 YRemote（`../yremote`）。
 
 ## 目标
 
@@ -43,3 +43,15 @@
 - 不拆资源层、`state.c`、`store.c`、core 进程和重连，也不拆 `mcp.c`、用量统计、bot（LB8 之后的“不拆的”）。
 - 不把 ybase、YKit、YAgent 合成一个仓库（LB0）。
 - 第 1 步不留过渡头文件，不做新旧前缀并存。
+
+## 进度
+
+- **第 0 步（12-20 做完）**：
+  - ycode 的 CUI、libnpf 升到 YRemote 钉的提交（各领先一个），两个应用现在钉同一组（`tools/sub.sh status`）。
+  - `tools/sub.sh`（status / check / push / bump / sync）；pre-push 先跑 `sub.sh check`。CI 的 `submodules: recursive` 本来就会在指针没推送时失败，没另加一项。
+  - GitHub：fork 的 `ycode` 分支改名 `yaibest`，另加规则禁止再建或推 `ycode`（还在按旧规矩推的会话会直接失败，不会悄悄长出第二份历史）；`yaibest/cui-kit` 改名 `yaibest/ykit`（旧地址自动跳转）。
+  - YRemote：libuv、yyjson、Monocypher 从上游 submodule 改成和 ycode 逐字节相同的目录。libuv 因此带上了 ycode 的两处 Windows 改动，ybase 的进程代码要用到。
+  - YKit 0.2.0：仓库、submodule 路径（`third_party/ykit`）、target、头文件目录都改名，加了 `version.h` 和 `CHANGELOG.md`。公开名字 180 个改成 `kit_` / `KIT_`（ycode 3824 处，YRemote 91 处）；为了不撞名，有四个改成了别的名字（见 YKit 的 CHANGELOG）。没有留过渡头文件，和 LB6 一致（设计 D5 原来写的是留 compat 头）。
+  - `tools/rename-syms.py`：按对照表整词替换，第 1 步还要用。
+  - 顺带修好了 fuzz 的构建：`fuzz_docsync`、`fuzz_theme` 从 cui-kit 拆出（`5e9e8732`）以后就编不过，一个缺 kit 的头文件路径，一个缺 `themefile.h`。
+  - 闸门：`tools/shot-diff.sh` 在三种尺寸下拍 33 张，只差 mock 那一轮的用时（“Worked 1s / 2s”，基线自己拍两次是一样的）；`tools/check.sh` 全部通过（unit 7097 项、分层、生成表、fuzz 种子、交叉检查）；YRemote 的 `tests/run.sh` all ok。
