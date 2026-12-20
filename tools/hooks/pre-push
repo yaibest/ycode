@@ -1,4 +1,7 @@
 #!/bin/sh
-# git pre-push (make hooks puts it in .git/hooks): the quick check first; YCODE_NO_CHECK=1 git push skips it
+# git pre-push (make hooks puts it in .git/hooks): every submodule pin on its remote (a fresh clone checks them
+# out: tools/sub.sh check), then the quick check; YCODE_NO_CHECK=1 git push skips both
 [ -n "$YCODE_NO_CHECK" ] && exit 0
-exec "$(git rev-parse --show-toplevel)/tools/check.sh"
+root=$(git rev-parse --show-toplevel)
+"$root/tools/sub.sh" check || exit 1
+exec "$root/tools/check.sh"
