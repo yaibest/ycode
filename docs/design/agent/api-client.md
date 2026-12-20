@@ -205,7 +205,7 @@ void     ya_llm_cancel(uint64_t id);                                   /* 之后
 - Responses 协议：有状态、思考条目要回传。
 - 结构化输出（JSON schema），给起名这类需要固定格式的任务用。
 
-做 agent 时，这些各是一份设计；`core/llm` 只负责“一次请求、一串事件”，循环在它上面。
+做 agent 时，这些各是一份设计；`core/llm` 只负责“一次请求、一串事件”，循环在它上面。第一份（工具调用循环和审批）已经做了：[agent-loop.md](agent-loop.md)，YAgent 的 `run/`（2026-12-21）。
 
 ## AP12 测试
 

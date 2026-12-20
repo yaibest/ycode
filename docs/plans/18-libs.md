@@ -2,7 +2,7 @@
 
 [计划总览](README.md) · 设计：[共享库](../design/libs/libs.md)（LB0–LB8）
 
-**状态**：2026-12-20 立项并开工（分支 `ycode/libs`，worktree `../ycode-libs`）。第 0–3 步做完（12-20），见下面“进度”。会动三个新仓库（`yaibest/ybase`、`yaibest/ykit`、`yaibest/yagent`）、ycode 和 YRemote（`../yremote`）。
+**状态**：2026-12-20 立项并开工（分支 `ycode/libs`，worktree `../ycode-libs`）。第 0–6 步全部做完（12-20 至 12-21），见下面“进度”；剩下的小尾巴写在各步里（YAgent 里驱动自己的 fuzz target）。会动三个新仓库（`yaibest/ybase`、`yaibest/ykit`、`yaibest/yagent`）、ycode 和 YRemote（`../yremote`）。
 
 ## 目标
 
@@ -161,4 +161,9 @@
     - 全量 `tests/run.sh` 422 项，只有“a turn's changes wait for review”（第 26 组）一项在负载下失败，`ONLY=26` 单独重跑 27 项全过。unit 5786、fuzz replay（24 + 6 个 target）、分层（两边）、`check-cross`、YAgent 自己的 `tools/check.sh` 都通过。
     - 真实 agent 的 REALKEEP（模式、模型在杀掉 core 后保持）：Claude Code（haiku、low）`kept=1`，花了 0.10 USD；Codex（gpt-6-luna、low）`kept=1`；omp（`openai-codex/gpt-5.6-luna`、thinking off）第一轮正常、`kept=1`，但第二轮 180 s 内没结束，用搬家前的构建跑结果完全一样，是 omp 计划模式原有的行为（`docs/testing.md` 记过），不是这次带来的。
   - 还欠：YAgent 里驱动自己的 fuzz target（用假的宿主）；现在仍由 ycode 的 `fuzz_driver` 带着整个 core 测它们。
+- **第 6 步（12-21）**：YAgent 0.3.0 `run/run.h`，自研 agent 运行时的最小版，设计在 `docs/design/agent/agent-loop.md`（用户定：按我的判断做最小版，设计和实现一起写）。
+  - 只做 AP11 里的**工具调用循环和审批**：程序给工具（名字、说明、参数 schema、策略 自动 / 问 / 不许、怎么执行），模型要的调用按它给的顺序一个一个处理（不认识的工具、参数不是对象：回一句错误给模型；不许的：拒绝；要问的：等 `ya_run_answer`），结果送回去再问模型，直到它不再要调用或到了上限（轮数、单个结果的字节截断并写明、历史的总字节）。取消、在自己的回调里释放都安全。
+  - `llm/` 的请求加了工具、模型的调用、调用的结果，Chat Completions 和 Anthropic Messages 各按自己的格式编（Messages 把连着的结果并成一条 user 消息）；不带这些的请求和原来逐字节一样（单元测试比对了整个请求体），ycode 的第 33 组（直连、翻译、写提交信息，26 项）全部通过。
+  - **闸门**（按设计的 R5）：单元测试用按脚本回放的假模型，纯文字、自动执行、审批允许和拒绝、不许、不认识的工具、坏参数、轮数用完、结果截断、历史超限、取消后迟到的结果被忽略、模型出错、在 DONE 的回调里释放（ASan），YAgent 的 unit 202 项全过；新 fuzz target `fuzz_run`（任意字节当作模型的回答，经真的解码器喂给循环）跑 60 s 没有崩溃；`tools/check.sh` 全部通过。
+  - 没做（设计里写明）：多轮历史的压缩、图片、提示缓存、Responses 协议、结构化输出；也不接进 ycode 的界面（会话仍只由 CLI 驱动），所以这一步没有真实模型的请求，等接进程序时再用最便宜的模型跑。
     - `tests/bench.sh maxterm` 是 22.0–22.1 ms，改前改后一样。它在这次改动之前就超出 20 ms 的预算（帧间隔超了，每帧本身只要 0.44 ms），不是这次带来的。
