@@ -1,5 +1,0 @@
-event: message_start
-data: {"type":"message_start"}
-
-event: content_block_delta
-data: {"delta":{"text":"hi"}}

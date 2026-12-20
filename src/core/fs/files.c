@@ -4,7 +4,7 @@
  * no content: the editor reads them itself, on a thread of its own. */
 #include "base/util.h"
 #include "core/core_internal.h"
-#include "core/net/net.h"
+#include "os/net.h"
 #include "media/image.h"
 #include "core/fs/watch.h"
 #include "core/res.h"
@@ -1021,13 +1021,13 @@ char *yc_res_netimage(const char *root, yc_rkey key, const char *extra, size_t *
     (void)root; (void)extra;
     const char *url = key.path ? key.path : "";
     if (strncmp(url, "https://", 8) || strlen(url) > 2048 || strpbrk(url, " \n\r\t\"")) { *err = yb_strdup(YC_T("core-image-unsupported")); return NULL; }
-    yc_net_reply r;
-    yc_net_fetch(&(yc_net_req){ .url = url, .total_ms = 30000, .idle_ms = 30000, .max_body = NETIMAGE_MAX }, &r);
-    if (r.err != YB_NET_OK || r.status < 200 || r.status >= 300 || !r.nbody) { yc_net_reply_free(&r); *err = yb_strdup(YC_T("core-image-fetch-failed")); return NULL; }
+    yb_net_reply r;
+    yb_net_fetch(&(yb_net_req){ .url = url, .total_ms = 30000, .idle_ms = 30000, .max_body = NETIMAGE_MAX }, &r);
+    if (r.err != YB_NET_OK || r.status < 200 || r.status >= 300 || !r.nbody) { yb_net_reply_free(&r); *err = yb_strdup(YC_T("core-image-fetch-failed")); return NULL; }
     char *out = r.body;
     size_t len = r.nbody;
     r.body = NULL;
-    yc_net_reply_free(&r);
+    yb_net_reply_free(&r);
     return image_blob((uint8_t *)out, len, key.n, n, err);
 }
 

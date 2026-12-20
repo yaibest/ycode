@@ -44,7 +44,7 @@
 | 解压 .xz | XZ Embedded 的解码器（0BSD；SSH 主机的构建以 xz -9e 发布，2026-12-17） |
 | 更新的签名校验 | Monocypher（BSD-2-Clause / CC0，Ed25519 和 BLAKE2b；验 minisign 签的更新清单） |
 | 二维码 | qrcodegen（Nayuki，MIT；分享码的二维码） |
-| HTTP（出站） | 只有 core 发（`core/net/`，2026-12-11）：macOS NSURLSession、Windows WinHTTP、Linux 的 `curl` 子进程；系统的代理和证书，不自带 TLS。WebSocket 同前两者，Linux 推后（`docs/design/os/network.md`） |
+| HTTP（出站） | 只有 core 发（ybase 的 `os/net`，2026-12-11）：macOS NSURLSession、Windows WinHTTP、Linux 的 `curl` 子进程；系统的代理和证书，不自带 TLS。WebSocket 同前两者，Linux 推后（`docs/design/os/network.md`） |
 | Git | 以子进程调用 `git` 和 `gh` |
 | 界面文字 | 自己写的 Fluent 子集（`src/ui/lang/`，文案在 `src/ui/lang/locales/`） |
 

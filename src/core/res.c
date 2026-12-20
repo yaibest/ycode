@@ -1,7 +1,7 @@
 /* The core's resources (res.h). The keys a client uses are few (tens): a list, scanned. */
 #include "core/res.h"
-#include "core/net/net.h"
-#include "core/net/ws.h"
+#include "os/net.h"
+#include "os/ws.h"
 #include "core/usage/usage.h"
 #include "proto/route.h"
 #include "core/core_internal.h"
@@ -814,13 +814,13 @@ char *yc_res_stats_now(yc_rkey key, size_t *n, char **err) {
     yb_snprintf(line, sizeof line, "seltr\t%lu\t%lu\t%lu\t%lu\t%lu\t%lu\t%lu\t%d\t%zu\n", ss.started, ss.done, ss.failed, ss.cancelled,
                 ss.reused, ss.refused, ss.evicted, ss.entries, ss.bytes);
     yb_buf_puts(&b, line);
-    yc_net_stats ns;   /* docs/design/os/network.md: the network host */
-    yc_net_get_stats(&ns);
+    yb_net_stats ns;   /* docs/design/os/network.md: the network host */
+    yb_net_get_stats(&ns);
     yb_snprintf(line, sizeof line, "net\t%lu\t%d\t%d\t%d\t%lu\t%lu\t%llu\t%lu\t%lu\t%lu\n", ns.started, ns.running, ns.waiting, ns.waiting_peak,
                 ns.redirects, ns.pauses, ns.bytes_in, ns.ends[YB_NET_OK], ns.ends[YB_NET_TIMEOUT], ns.ends[YB_NET_CANCELLED]);
     yb_buf_puts(&b, line);
-    yc_ws_stats ws;
-    yc_ws_get_stats(&ws);
+    yb_ws_stats ws;
+    yb_ws_get_stats(&ws);
     yb_snprintf(line, sizeof line, "ws\t%lu\t%d\t%lu\t%lu\t%lu\t%lu\t%llu\t%llu\t%lu\n", ws.opened, ws.open, ws.ended_ok, ws.ended_bad, ws.msgs_in,
                 ws.msgs_out, ws.bytes_in, ws.bytes_out, ws.sends_refused);
     yb_buf_puts(&b, line);

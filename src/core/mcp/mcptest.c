@@ -7,7 +7,7 @@
 #include "core/agent/acp.h"
 #include "core/mcp/mcplib.h"
 #include "core/lanes.h"
-#include "core/net/net.h"
+#include "os/net.h"
 #include "base/util.h"
 #include "os/env.h"
 #include "os/proc.h"
@@ -128,24 +128,24 @@ typedef struct {
     char why[200];
 } http_test;
 
-/* one POST of json through core/net (on the pool: its bridge); the reply (yc_net_reply_free) */
-static void post(http_test *h, const char *json, const char *session, yc_net_reply *r) {
+/* one POST of json through core/net (on the pool: its bridge); the reply (yb_net_reply_free) */
+static void post(http_test *h, const char *json, const char *session, yb_net_reply *r) {
     yb_http_header hs[MCP_TEST_HEADERS + 3];
     int n = 0;
     hs[n++] = (yb_http_header){ "Content-Type", "application/json", false };
     hs[n++] = (yb_http_header){ "Accept", "application/json, text/event-stream", false };
     for (int k = 0; k < h->nh; k++) hs[n++] = (yb_http_header){ h->hnames[k], h->hvalues[k], true };
     if (session && *session) hs[n++] = (yb_http_header){ "Mcp-Session-Id", session, false };
-    yc_net_fetch(&(yc_net_req){ .method = "POST", .url = h->url, .headers = hs, .nheaders = n, .body = json, .nbody = strlen(json),
+    yb_net_fetch(&(yb_net_req){ .method = "POST", .url = h->url, .headers = hs, .nheaders = n, .body = json, .nbody = strlen(json),
                                 .total_ms = 20000, .idle_ms = 20000, .max_body = YC_MCP_REPLY_MAX, .allow_lan_http = true }, r);
 }
 
 /* why it failed, said plainly: the class of a network failure, or the HTTP status. true: it failed */
-static bool failed_why(const yc_net_reply *r, char *why, size_t cap) {
+static bool failed_why(const yb_net_reply *r, char *why, size_t cap) {
     if (r->err != YB_NET_OK) {
         const char *id = r->err == YB_NET_DNS ? YC_T("core-mcp-test-no-host") : r->err == YB_NET_CONNECT ? YC_T("core-mcp-test-refused")
                        : r->err == YB_NET_TIMEOUT ? YC_T("core-mcp-test-timeout") : r->err == YB_NET_TLS ? YC_T("core-mcp-test-tls") : NULL;
-        yb_snprintf(why, cap, "%s", id ? id : yc_net_reply_why(r));
+        yb_snprintf(why, cap, "%s", id ? id : yb_net_reply_why(r));
         return true;
     }
     if (r->status < 400) return false;
@@ -156,7 +156,7 @@ static bool failed_why(const yc_net_reply *r, char *why, size_t cap) {
 
 static void http_work(void *u) {
     http_test *h = u;
-    yc_net_reply r;
+    yb_net_reply r;
     post(h, "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},"
             "\"clientInfo\":{\"name\":\"ycode\",\"version\":\"0\"}}}", NULL, &r);
     char session[256] = "";
@@ -165,17 +165,17 @@ static void http_work(void *u) {
         if (r.head) yc_mcp_session_header(r.head, r.nhead, session, sizeof session);
         got = yc_mcp_http_reply(r.body ? r.body : "", r.nbody, 1, &tools, h->why, sizeof h->why);
     }
-    yc_net_reply_free(&r);
+    yb_net_reply_free(&r);
     if (got != 1) return;
     post(h, "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}", session, &r);
-    yc_net_reply_free(&r);
+    yb_net_reply_free(&r);
     post(h, "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}", session, &r);
     if (!failed_why(&r, h->why, sizeof h->why)) {
         got = yc_mcp_http_reply(r.body ? r.body : "", r.nbody, 2, &tools, h->why, sizeof h->why);
         h->ok = got == 1;
         h->tools = tools;
     }
-    yc_net_reply_free(&r);
+    yb_net_reply_free(&r);
 }
 
 static void http_after(void *u, bool ran) {

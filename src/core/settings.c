@@ -7,7 +7,7 @@
  * the keys mean and checks the values it reads. The core reads only its own keys
  * (yc_setting_bool and friends) and never the client's. */
 #include "core/core_internal.h"
-#include "core/net/net.h"
+#include "os/net.h"
 #include "core/store.h"
 #include <uv.h>
 #include <stdio.h>
@@ -117,7 +117,7 @@ void yc_computer_name(char *out, size_t cap, bool system) {
 static void apply_core_settings(void) {
     char px[512];   /* docs/design/os/network.md N6: a proxy of the person's own over the environment's and the system's */
     yc_setting_str("network.proxy", px, sizeof px);
-    yc_net_set_proxy(px);
+    yb_net_set_proxy(px);
     char loc[1024];
     if (!yc_setting_str("worktree.location", loc, sizeof loc)) { yb_worktrees_dir_set(NULL); return; }
     char *full = yb_path_from_user(loc, NULL);

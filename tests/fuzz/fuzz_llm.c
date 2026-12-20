@@ -2,7 +2,7 @@
  * (the first byte chooses it, the second the piece size), and the same bytes as a whole answer. The events stay
  * within their bounds: nothing after DONE or ERROR, tool calls' places in range, pointers inside what was read. */
 #include "core/llm/llm.h"
-#include "core/net/sse.h"
+#include "text/sse.h"
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -31,13 +31,13 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     yc_llm_dec d = { 0 };
     d.api = api;
     st s = { &d, 0 };
-    yc_sse sse = { 0 };
+    yb_sse sse = { 0 };
     sse.max = 4096;
     for (size_t at = 2; at < size; at += step) {
         size_t n = size - at < step ? size - at : step;
-        if (yc_sse_feed(&sse, (const char *)data + at, n, on_sse, &s) < 0) break;
+        if (yb_sse_feed(&sse, (const char *)data + at, n, on_sse, &s) < 0) break;
     }
-    yc_sse_free(&sse);
+    yb_sse_free(&sse);
     yc_llm_dec_end(&d, on_ev, &s);
     yc_llm_dec_free(&d);
     yc_llm_dec w = { 0 };

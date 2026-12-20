@@ -15,7 +15,7 @@
  * it any more (i2 1) or past its deadlines (core/net's). A build that is not a release (a version with "-dev", or 0.0.0)
  * has none to fetch: told so at once. Everything here is on the loop; the files on the IO lane. */
 #include "core/core_internal.h"
-#include "core/net/net.h"
+#include "os/net.h"
 #include "core/lanes.h"
 #include "core/update/manifest.h"
 #include "proto/route.h"
@@ -84,7 +84,7 @@ static void hb_tell(hb_job *j, const char *why, const char *detail) {
 }
 
 static void job_free(hb_job *j) {
-    if (j->req) yc_net_cancel(j->req);
+    if (j->req) yb_net_cancel(j->req);
     free(j->sums); free(j->dir); free(j->final); free(j->part); free(j->base); free(j->name); free(j->info);
     memset(j, 0, sizeof *j);
 }
@@ -207,7 +207,7 @@ static void file_progress(void *u, uint64_t id, size_t bytes) {
     if (now_ms() - j->told_ms >= HB_TELL_MS) hb_tell(j, NULL, NULL);
 }
 
-static void file_done(void *u, uint64_t id, const yc_net_result *r) {
+static void file_done(void *u, uint64_t id, const yb_net_result *r) {
     (void)id;
     hb_job *j = by_gen((uint64_t)(uintptr_t)u);
     if (!j) return;
@@ -242,7 +242,7 @@ static const char *pubkey(void) {
 
 /* ---- 1. the release's list and its signature ---- */
 
-static void sig_done(void *u, uint64_t id, const yc_net_result *r) {
+static void sig_done(void *u, uint64_t id, const yb_net_result *r) {
     (void)id;
     hb_job *j = by_gen((uint64_t)(uintptr_t)u);
     if (!j) return;
@@ -263,13 +263,13 @@ static void sig_done(void *u, uint64_t id, const yc_net_result *r) {
     j->state = YC_HOSTBUILD_DOWNLOADING;
     hb_tell(j, NULL, NULL);
     char *url = yb_printf("%s%s", j->base, j->name);
-    yc_net_cb cb = { .on_head = file_head, .on_done = file_done, .on_progress = file_progress };
-    j->req = yc_net_start(&(yc_net_req){ .url = url, .to_file = j->part, .max_body = HB_FILE_MAX, .total_ms = HB_FILE_MS,
+    yb_net_cb cb = { .on_head = file_head, .on_done = file_done, .on_progress = file_progress };
+    j->req = yb_net_start(&(yb_net_req){ .url = url, .to_file = j->part, .max_body = HB_FILE_MAX, .total_ms = HB_FILE_MS,
                                          .idle_ms = HB_IDLE_MS }, &cb, (void *)(uintptr_t)j->gen);
     free(url);
 }
 
-static void sums_done(void *u, uint64_t id, const yc_net_result *r) {
+static void sums_done(void *u, uint64_t id, const yb_net_result *r) {
     (void)id;
     hb_job *j = by_gen((uint64_t)(uintptr_t)u);
     if (!j) return;
@@ -286,8 +286,8 @@ static void sums_done(void *u, uint64_t id, const yc_net_result *r) {
     j->sums[r->nbody] = 0;
     j->nsums = r->nbody;
     char *url = yb_printf("%sSHA256SUMS.minisig", j->base);
-    yc_net_cb cb = { .on_done = sig_done };
-    j->req = yc_net_start(&(yc_net_req){ .url = url, .collect = true, .max_body = YC_UPD_SIG_MAX, .total_ms = HB_SMALL_MS,
+    yb_net_cb cb = { .on_done = sig_done };
+    j->req = yb_net_start(&(yb_net_req){ .url = url, .collect = true, .max_body = YC_UPD_SIG_MAX, .total_ms = HB_SMALL_MS,
                                          .idle_ms = HB_SMALL_MS }, &cb, (void *)(uintptr_t)j->gen);
     free(url);
 }
@@ -353,8 +353,8 @@ static void look_after(void *u, bool ran) {
         else if (!ran || !l->made) fail(j, YC_T("core-hostbuild-disk"), j->dir);
         else {
             char *url = yb_printf("%sSHA256SUMS", j->base);
-            yc_net_cb cb = { .on_done = sums_done };
-            j->req = yc_net_start(&(yc_net_req){ .url = url, .collect = true, .max_body = HB_SUMS_MAX, .total_ms = HB_SMALL_MS,
+            yb_net_cb cb = { .on_done = sums_done };
+            j->req = yb_net_start(&(yb_net_req){ .url = url, .collect = true, .max_body = HB_SUMS_MAX, .total_ms = HB_SMALL_MS,
                                                  .idle_ms = HB_SMALL_MS }, &cb, (void *)(uintptr_t)j->gen);
             free(url);
         }

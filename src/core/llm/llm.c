@@ -3,8 +3,8 @@
  * Retry-After up to YC_LLM_RETRY_WAIT_MS, a 5xx; twice), and once more when a server refuses stream_options. Past
  * max_text: ended (DONE, cut) and the request cancelled. On the loop only. A job is freed once its timer has closed. */
 #include "core/llm/llm.h"
-#include "core/net/net.h"
-#include "core/net/sse.h"
+#include "os/net.h"
+#include "text/sse.h"
 #include "base/httphead.h"
 #include "proto/msg.h"
 #include <stdio.h>
@@ -32,7 +32,7 @@ typedef struct ljob {
     size_t max_text, text;
     bool allow_lan, ended, said, streaming, freeing;   /* said: an event other than usage handed on */
     int status, tries, retry_ms;
-    yc_sse sse;
+    yb_sse sse;
     yc_llm_dec dec;
     yb_buf body_in;
     uv_timer_t timer;
@@ -67,7 +67,7 @@ static void job_closed(uv_handle_t *h) {
         free((char *)j->hdrs[i].value);
     }
     free(j->hdrs);
-    yc_sse_free(&j->sse);
+    yb_sse_free(&j->sse);
     yc_llm_dec_free(&j->dec);
     yb_buf_free(&j->body_in);
     free(j);
@@ -77,7 +77,7 @@ static void job_end(ljob *j) {
     if (j->freeing) return;
     j->ended = true;
     j->freeing = true;
-    if (j->net) { yc_net_cancel(j->net); j->net = 0; }
+    if (j->net) { yb_net_cancel(j->net); j->net = 0; }
     uv_timer_stop(&j->timer);
     uv_close((uv_handle_t *)&j->timer, job_closed);
 }
@@ -187,13 +187,13 @@ static void on_data(void *u, uint64_t id, const char *p, size_t n) {
     ljob *j = u;
     if (j->ended) return;
     if (j->streaming) {
-        if (yc_sse_feed(&j->sse, p, n, on_sse, j) < 0) fail(j, YC_LLM_E_PROTOCOL, j->status, 0, YC_T("core-net-too-large"));
+        if (yb_sse_feed(&j->sse, p, n, on_sse, j) < 0) fail(j, YC_LLM_E_PROTOCOL, j->status, 0, YC_T("core-net-too-large"));
         return;
     }
     if (j->body_in.len < YC_LLM_BODY_MAX) yb_buf_append(&j->body_in, p, n < YC_LLM_BODY_MAX - j->body_in.len ? n : YC_LLM_BODY_MAX - j->body_in.len);
 }
 
-static void on_done(void *u, uint64_t id, const yc_net_result *r) {
+static void on_done(void *u, uint64_t id, const yb_net_result *r) {
     (void)id;
     ljob *j = u;
     j->net = 0;
@@ -227,18 +227,18 @@ static void on_done(void *u, uint64_t id, const yc_net_result *r) {
     free(said);
 }
 
-static const yc_net_cb NET_CB = { on_head, on_data, on_done };
+static const yb_net_cb NET_CB = { on_head, on_data, on_done };
 
 static void send_it(ljob *j) {
-    yc_sse_free(&j->sse);
+    yb_sse_free(&j->sse);
     yc_llm_dec_free(&j->dec);
     j->dec.api = j->api;
     yb_buf_free(&j->body_in);
     j->status = 0;
     j->streaming = false;
-    yc_net_req q = { .method = "POST", .url = j->url, .headers = j->hdrs, .nheaders = j->nhdrs, .body = j->body, .nbody = j->nbody,
+    yb_net_req q = { .method = "POST", .url = j->url, .headers = j->hdrs, .nheaders = j->nhdrs, .body = j->body, .nbody = j->nbody,
                      .owner = j->owner, .total_ms = j->total_ms, .idle_ms = j->idle_ms, .max_body = 64u << 20, .allow_lan_http = j->allow_lan };
-    j->net = yc_net_start(&q, &NET_CB, j);
+    j->net = yb_net_start(&q, &NET_CB, j);
 }
 
 /* ---- the interface ---- */
@@ -250,7 +250,7 @@ static void add_header(ljob *j, const char *name, const char *value, bool secret
 uint64_t yc_llm_start(const yc_llm_req *r, yc_llm_fn fn, void *u) {
     ljob *j = calloc(1, sizeof *j);
     if (!j) abort();
-    if (!L.loop) L.loop = yc_net_loop();
+    if (!L.loop) L.loop = yb_net_loop();
     j->id = ++L.next_id;
     j->owner = r->owner;
     j->fn = fn;

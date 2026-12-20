@@ -7,9 +7,9 @@
 #include "base/url.h"
 #include "base/util.h"
 #include "os/fs.h"
-#include "core/net/net.h"
-#include "core/net/sse.h"
-#include "core/net/ws.h"
+#include "os/net.h"
+#include "text/sse.h"
+#include "os/ws.h"
 #include "core/llm/llm.h"
 #include "core/lanes.h"
 #include <signal.h>
@@ -77,27 +77,27 @@ static void test_sse(void) {
     /* one stream fed whole, then a byte at a time: the same events */
     const char *in = "\xef\xbb\xbf: hello\r\nevent: delta\r\ndata: a\r\ndata:b\r\n\r\ndata: [DONE]\n\nevent: x\n\ndata: tail";
     for (int pass = 0; pass < 2; pass++) {
-        yc_sse s = { 0 };
+        yb_sse s = { 0 };
         sse_seen seen = { 0 };
         size_t n = strlen(in);
-        if (!pass) yc_sse_feed(&s, in, n, sse_take, &seen);
-        else for (size_t i = 0; i < n; i++) yc_sse_feed(&s, in + i, 1, sse_take, &seen);
+        if (!pass) yb_sse_feed(&s, in, n, sse_take, &seen);
+        else for (size_t i = 0; i < n; i++) yb_sse_feed(&s, in + i, 1, sse_take, &seen);
         CHECK(seen.n == 2 && !strcmp(seen.got, "a\nb|[DONE]|"));
-        yc_sse_free(&s);
+        yb_sse_free(&s);
     }
-    yc_sse s = { 0 };
+    yb_sse s = { 0 };
     s.max = 8;
     sse_seen seen = { 0 };
-    CHECK(yc_sse_feed(&s, "data: 0123456789\n", 17, sse_take, &seen) == -1 && yc_sse_feed(&s, "\n", 1, sse_take, &seen) == -1);
-    yc_sse_free(&s);
+    CHECK(yb_sse_feed(&s, "data: 0123456789\n", 17, sse_take, &seen) == -1 && yb_sse_feed(&s, "\n", 1, sse_take, &seen) == -1);
+    yb_sse_free(&s);
     /* CR alone ends a line; CR LF split across two pieces is one end */
-    yc_sse t = { 0 };
+    yb_sse t = { 0 };
     sse_seen ts = { 0 };
-    yc_sse_feed(&t, "data: 1\r", 8, sse_take, &ts);
-    yc_sse_feed(&t, "\n\r", 2, sse_take, &ts);
-    yc_sse_feed(&t, "data: 2\r\r", 9, sse_take, &ts);
+    yb_sse_feed(&t, "data: 1\r", 8, sse_take, &ts);
+    yb_sse_feed(&t, "\n\r", 2, sse_take, &ts);
+    yb_sse_feed(&t, "data: 2\r\r", 9, sse_take, &ts);
     CHECK(ts.n == 2 && !strcmp(ts.got, "1|2|"));
-    yc_sse_free(&t);
+    yb_sse_free(&t);
 }
 
 /* ---- through the ways, against tests/mock_net.py ---- */
@@ -108,7 +108,7 @@ static char HOST[64] = "127.0.0.1";   /* the mock's address as a URL has it: "[:
 
 typedef struct {
     bool done, headed;
-    yc_net_result r;
+    yb_net_result r;
     char *body, *why, *url;
     size_t nbody;
     yb_buf stream;
@@ -123,9 +123,9 @@ static void on_data(void *u, uint64_t id, const char *p, size_t n) {
     res *x = u;
     if (!x->datas++) x->first_data = uv_now(&loop);
     yb_buf_append(&x->stream, p, n);
-    if (x->cancel_after_first) { yc_net_cancel(id); x->done = true; }
+    if (x->cancel_after_first) { yb_net_cancel(id); x->done = true; }
 }
-static void on_done(void *u, uint64_t id, const yc_net_result *r) {
+static void on_done(void *u, uint64_t id, const yb_net_result *r) {
     (void)id;
     res *x = u;
     if (x->done) { x->r.err = -99; return; }   /* (after a cancel: never) */
@@ -137,7 +137,7 @@ static void on_done(void *u, uint64_t id, const yc_net_result *r) {
     x->why = yb_strdup(r->why);
     x->url = yb_strdup(r->url);
 }
-static const yc_net_cb CB = { on_head, on_data, on_done };
+static const yb_net_cb CB = { on_head, on_data, on_done };
 
 static void res_free(res *x) { free(x->body); free(x->why); free(x->url); yb_buf_free(&x->stream); memset(x, 0, sizeof *x); }
 
@@ -149,13 +149,13 @@ static void wait_done(res *x, int max_ms) {
 static char *url(const char *path) { return yb_printf("http://%s:%d%s", HOST, P_HTTP, path); }
 
 /* runs one request through impl; *x its result */
-static void get(const yb_http_impl *impl, yc_net_req q, res *x) {
+static void get(const yb_http_impl *impl, yb_net_req q, res *x) {
     memset(x, 0, sizeof *x);
     q.impl = impl;
     if (!q.total_ms) q.total_ms = 10000;
     if (!q.idle_ms) q.idle_ms = 10000;
     if (!q.max_body) q.max_body = 4u << 20;
-    x->id = yc_net_start(&q, &CB, x);
+    x->id = yb_net_start(&q, &CB, x);
     wait_done(x, q.total_ms + 3000);
 }
 
@@ -175,70 +175,70 @@ static void cases(const yb_http_impl *impl, const char *dir) {
 
     /* a GET: its status, our User-Agent */
     u = url("/echo");
-    get(impl, (yc_net_req){ .url = u, .collect = true }, &x);
+    get(impl, (yb_net_req){ .url = u, .collect = true }, &x);
     CHECK(x.done && x.r.err == YB_NET_OK && x.r.status == 200 && has(&x, "\"method\": \"GET\"") && has(&x, "ycode/"));
     res_free(&x);
 
     /* a POST with a body and a secret header */
     yb_http_header hs[] = { { "X-Key", "sk-secret", true }, { "Content-Type", "application/json", false } };
-    get(impl, (yc_net_req){ .method = "POST", .url = u, .headers = hs, .nheaders = 2, .body = "{\"a\":\"é\"}", .nbody = strlen("{\"a\":\"é\"}"), .collect = true }, &x);
+    get(impl, (yb_net_req){ .method = "POST", .url = u, .headers = hs, .nheaders = 2, .body = "{\"a\":\"é\"}", .nbody = strlen("{\"a\":\"é\"}"), .collect = true }, &x);
     CHECK(x.r.err == YB_NET_OK && has(&x, "sk-secret") && has(&x, "\\u00e9") && has(&x, "\"POST\""));
     res_free(&x);
     free(u);
 
     /* events as they come, not at the end */
     u = url("/sse?n=5&ms=60");
-    get(impl, (yc_net_req){ .url = u }, &x);
+    get(impl, (yb_net_req){ .url = u }, &x);
     CHECK(x.r.err == YB_NET_OK && x.datas >= 2 && x.at_done >= x.first_data + 150);
-    yc_sse s = { 0 };
+    yb_sse s = { 0 };
     sse_seen seen = { 0 };
-    yc_sse_feed(&s, x.stream.p, x.stream.len, sse_take, &seen);
+    yb_sse_feed(&s, x.stream.p, x.stream.len, sse_take, &seen);
     CHECK(seen.n == 5 && !strcmp(seen.got, "0|1|2|3|4|") && !strcmp(seen.ev, "tick"));
-    yc_sse_free(&s);
+    yb_sse_free(&s);
     res_free(&x);
     free(u);
 
     /* a status is not an error; its body comes */
     u = url("/status/429");
-    get(impl, (yc_net_req){ .url = u, .collect = true }, &x);
+    get(impl, (yb_net_req){ .url = u, .collect = true }, &x);
     CHECK(x.r.err == YB_NET_OK && x.r.status == 429 && has(&x, "status 429"));
     res_free(&x);
     free(u);
 
     /* redirects: followed; to another host the secret header stays behind; a loop ends */
     u = url("/redirect?to=/echo");
-    get(impl, (yc_net_req){ .url = u, .collect = true }, &x);
+    get(impl, (yb_net_req){ .url = u, .collect = true }, &x);
     CHECK(x.r.err == YB_NET_OK && x.r.status == 200 && x.url && strstr(x.url, "/echo"));
     res_free(&x);
     free(u);
     char *to = yb_printf("/redirect?to=http://localhost:%d/echo", P_HTTP);
     u = url(to);
     yb_http_header hs2[] = { { "X-Key", "sk-secret", true }, { "X-Plain", "kept", false } };
-    get(impl, (yc_net_req){ .url = u, .headers = hs2, .nheaders = 2, .collect = true }, &x);
+    get(impl, (yb_net_req){ .url = u, .headers = hs2, .nheaders = 2, .collect = true }, &x);
     CHECK(x.r.err == YB_NET_OK && has(&x, "\"x-plain\": \"kept\"") && !has(&x, "sk-secret"));
     res_free(&x);
     free(u);
     free(to);
     u = url("/loop");
-    get(impl, (yc_net_req){ .url = u, .collect = true }, &x);
+    get(impl, (yb_net_req){ .url = u, .collect = true }, &x);
     CHECK(x.r.err == YB_NET_PROTOCOL);
     res_free(&x);
     free(u);
     u = url("/redirect?to=/echo");
-    get(impl, (yc_net_req){ .url = u, .collect = true, .no_redirect = true }, &x);
+    get(impl, (yb_net_req){ .url = u, .collect = true, .no_redirect = true }, &x);
     CHECK(x.r.err == YB_NET_OK && x.r.status == 302);
     res_free(&x);
     free(u);
 
     /* limits: in memory; to a file (past the credit: the way paused and resumed) */
     u = url("/big?n=200000");
-    get(impl, (yc_net_req){ .url = u, .collect = true, .max_body = 100000 }, &x);
+    get(impl, (yb_net_req){ .url = u, .collect = true, .max_body = 100000 }, &x);
     CHECK(x.r.err == YB_NET_TOO_LARGE);
     res_free(&x);
     free(u);
     u = url("/big?n=3000000");
     char *file = yb_printf("%s/big.bin", dir);
-    get(impl, (yc_net_req){ .url = u, .to_file = file, .max_body = 8u << 20 }, &x);
+    get(impl, (yb_net_req){ .url = u, .to_file = file, .max_body = 8u << 20 }, &x);
     size_t flen = 0;
     char *fdata = yb_fs_read(file, 16u << 20, &flen);
     CHECK(x.r.err == YB_NET_OK && x.r.bytes == 3000000 && fdata && flen == 3000000);
@@ -247,7 +247,7 @@ static void cases(const yb_http_impl *impl, const char *dir) {
     res_free(&x);
     free(u);
     u = url("/big?n=300000");
-    get(impl, (yc_net_req){ .url = u, .to_file = file, .max_body = 100000 }, &x);
+    get(impl, (yb_net_req){ .url = u, .to_file = file, .max_body = 100000 }, &x);
     CHECK(x.r.err == YB_NET_TOO_LARGE && !yb_fs_exists(file));
     res_free(&x);
     free(u);
@@ -255,74 +255,74 @@ static void cases(const yb_http_impl *impl, const char *dir) {
 
     /* deadlines: silence, the whole */
     u = url("/idle?ms=3000");
-    get(impl, (yc_net_req){ .url = u, .idle_ms = 500 }, &x);
+    get(impl, (yb_net_req){ .url = u, .idle_ms = 500 }, &x);
     CHECK(x.r.err == YB_NET_TIMEOUT && x.r.ms < 2500);
     res_free(&x);
     free(u);
     u = url("/slowhead?ms=3000");
-    get(impl, (yc_net_req){ .url = u, .total_ms = 500 }, &x);
+    get(impl, (yb_net_req){ .url = u, .total_ms = 500 }, &x);
     CHECK(x.r.err == YB_NET_TIMEOUT && x.r.ms < 2500);
     res_free(&x);
     free(u);
 
     /* a connection cut short, a compressed body, a head too large */
     u = url("/drop");
-    get(impl, (yc_net_req){ .url = u, .collect = true }, &x);
+    get(impl, (yb_net_req){ .url = u, .collect = true }, &x);
     CHECK(x.done && x.r.err != YB_NET_OK);
     res_free(&x);
     free(u);
     u = url("/gzip");
-    get(impl, (yc_net_req){ .url = u, .collect = true }, &x);
+    get(impl, (yb_net_req){ .url = u, .collect = true }, &x);
     CHECK(x.r.err == YB_NET_OK && x.nbody == 1200 && has(&x, "hello hello"));
     res_free(&x);
     free(u);
     u = url("/hugehead");
-    get(impl, (yc_net_req){ .url = u, .collect = true }, &x);
+    get(impl, (yb_net_req){ .url = u, .collect = true }, &x);
     CHECK(x.done && x.r.err != YB_NET_OK);
     res_free(&x);
     free(u);
 
     /* refused before anything goes: http off this computer, a header with a line break, a bad URL */
-    get(impl, (yc_net_req){ .url = "http://8.8.8.8/", .collect = true }, &x);
+    get(impl, (yb_net_req){ .url = "http://8.8.8.8/", .collect = true }, &x);
     CHECK(x.r.err == YB_NET_PROTOCOL && x.why && strstr(x.why, "core-net-http-refused"));
     res_free(&x);
-    get(impl, (yc_net_req){ .url = "http://8.8.8.8/", .allow_lan_http = true, .collect = true }, &x);
+    get(impl, (yb_net_req){ .url = "http://8.8.8.8/", .allow_lan_http = true, .collect = true }, &x);
     CHECK(x.r.err == YB_NET_PROTOCOL);
     res_free(&x);
     yb_http_header bad[] = { { "X-A", "a\r\nX-Injected: 1", false } };
     u = url("/echo");
-    get(impl, (yc_net_req){ .url = u, .headers = bad, .nheaders = 1, .collect = true }, &x);
+    get(impl, (yb_net_req){ .url = u, .headers = bad, .nheaders = 1, .collect = true }, &x);
     CHECK(x.r.err == YB_NET_PROTOCOL);
     res_free(&x);
-    get(impl, (yc_net_req){ .url = "https://user@x.com/", .collect = true }, &x);
+    get(impl, (yb_net_req){ .url = "https://user@x.com/", .collect = true }, &x);
     CHECK(x.r.err == YB_NET_PROTOCOL);
     res_free(&x);
 
     /* the network refusing: nothing listening, no such name, a certificate nobody signed, a proxy saying no */
     char *refused = yb_printf("http://%s:9/", HOST);
-    get(impl, (yc_net_req){ .url = refused, .collect = true }, &x);
+    get(impl, (yb_net_req){ .url = refused, .collect = true }, &x);
     free(refused);
     CHECK(x.r.err == YB_NET_CONNECT);
     res_free(&x);
     if (name_resolves("no-such-host.invalid")) printf("  net: this computer's DNS answers for any name (a fake-IP proxy?): the DNS case left out\n");
     else {
-        get(impl, (yc_net_req){ .url = "https://no-such-host.invalid/", .proxy = "", .collect = true }, &x);
+        get(impl, (yb_net_req){ .url = "https://no-such-host.invalid/", .proxy = "", .collect = true }, &x);
         CHECK(x.r.err == YB_NET_DNS);
         res_free(&x);
     }
     if (P_TLS) {
         char *t = yb_printf("https://%s:%d/echo", HOST, P_TLS);
-        get(impl, (yc_net_req){ .url = t, .collect = true }, &x);
+        get(impl, (yb_net_req){ .url = t, .collect = true }, &x);
         CHECK(x.r.err == YB_NET_TLS);
         res_free(&x);
         free(t);
     }
     char *px = yb_printf("http://%s:%d", HOST, P_PROXY);
-    get(impl, (yc_net_req){ .url = "https://example.invalid/x", .proxy = px, .collect = true }, &x);
+    get(impl, (yb_net_req){ .url = "https://example.invalid/x", .proxy = px, .collect = true }, &x);
     CHECK(x.r.err == YB_NET_PROXY);
     res_free(&x);
     char *seen_url = yb_printf("http://%s:%d/seen", HOST, P_PROXY);
-    get(impl, (yc_net_req){ .url = seen_url, .collect = true }, &x);
+    get(impl, (yb_net_req){ .url = seen_url, .collect = true }, &x);
     CHECK(has(&x, "example.invalid:443"));
     res_free(&x);
     free(seen_url);
@@ -333,24 +333,24 @@ static void cases(const yb_http_impl *impl, const char *dir) {
     u = url("/sse?n=50&ms=50");
     memset(&x, 0, sizeof x);
     x.cancel_after_first = true;
-    yc_net_start(&(yc_net_req){ .url = u, .impl = impl, .total_ms = 10000, .idle_ms = 10000, .max_body = 1 << 20 }, &CB, &x);
+    yb_net_start(&(yb_net_req){ .url = u, .impl = impl, .total_ms = 10000, .idle_ms = 10000, .max_body = 1 << 20 }, &CB, &x);
     wait_done(&x, 5000);
     for (int i = 0; i < 50; i++) { uv_run(&loop, UV_RUN_NOWAIT); uv_sleep(4); }
     CHECK(x.done && x.r.err != -99 && x.datas >= 1);
     res_free(&x);
     free(u);
     u = url("/echo");
-    get(impl, (yc_net_req){ .url = u, .collect = true }, &x);
+    get(impl, (yb_net_req){ .url = u, .collect = true }, &x);
     CHECK(x.r.err == YB_NET_OK);
     res_free(&x);
     free(u);
 }
 
-/* the pool's bridge (yc_net_fetch): a thread waits while this one runs the loop */
-typedef struct { char *url; int total_ms; yc_net_reply rep; volatile bool done; } fetch_arg;
+/* the pool's bridge (yb_net_fetch): a thread waits while this one runs the loop */
+typedef struct { char *url; int total_ms; yb_net_reply rep; volatile bool done; } fetch_arg;
 static void fetch_thread(void *p) {
     fetch_arg *f = p;
-    yc_net_fetch(&(yc_net_req){ .url = f->url, .total_ms = f->total_ms, .idle_ms = f->total_ms, .max_body = 1 << 20 }, &f->rep);
+    yb_net_fetch(&(yb_net_req){ .url = f->url, .total_ms = f->total_ms, .idle_ms = f->total_ms, .max_body = 1 << 20 }, &f->rep);
     f->done = true;
 }
 static void test_bridge(void) {
@@ -362,7 +362,7 @@ static void test_bridge(void) {
     for (int i = 0; i < 2000 && !f.done; i++) { uv_run(&loop, UV_RUN_NOWAIT); uv_sleep(2); }
     uv_thread_join(&t);
     CHECK(f.rep.err == YB_NET_OK && f.rep.status == 200 && f.rep.body && strstr(f.rep.body, "\"GET\""));
-    yc_net_reply_free(&f.rep);
+    yb_net_reply_free(&f.rep);
     free(f.url);
     /* a deadline the request misses: the waiter comes back, the loop cancels it */
     memset(&f, 0, sizeof f);
@@ -372,7 +372,7 @@ static void test_bridge(void) {
     for (int i = 0; i < 3000 && !f.done; i++) { uv_run(&loop, UV_RUN_NOWAIT); uv_sleep(2); }
     uv_thread_join(&t);
     CHECK(f.rep.err == YB_NET_TIMEOUT);
-    yc_net_reply_free(&f.rep);
+    yb_net_reply_free(&f.rep);
     free(f.url);
 }
 
@@ -390,7 +390,7 @@ typedef struct {
     char last[64];
     size_t last_n;
     bool last_binary;
-    yc_ws_end end;
+    yb_ws_end end;
     char reason[64];
 } wsr;
 
@@ -406,7 +406,7 @@ static void ws_on_msg(void *u, uint64_t id, const char *p, size_t n, bool binary
     memcpy(x->last, p, k);
     x->last[k] = 0;
 }
-static void ws_on_closed(void *u, uint64_t id, const yc_ws_end *e) {
+static void ws_on_closed(void *u, uint64_t id, const yb_ws_end *e) {
     (void)id;
     wsr *x = u;
     if (x->closed) x->after_close = true;
@@ -416,7 +416,7 @@ static void ws_on_closed(void *u, uint64_t id, const yc_ws_end *e) {
     x->end.reason = NULL;
     x->end.why = NULL;
 }
-static const yc_ws_cb WSCB = { ws_on_open, ws_on_msg, ws_on_closed };
+static const yb_ws_cb WSCB = { ws_on_open, ws_on_msg, ws_on_closed };
 
 static void ws_wait(wsr *x, bool *flag, int max_ms) {
     uint64_t until = uv_now(&loop) + (uint64_t)max_ms;
@@ -427,7 +427,7 @@ static void ws_pump(int ms) { for (int i = 0; i < ms / 4; i++) { uv_run(&loop, U
 /* sends text, waits for the next message */
 static bool ws_ask(wsr *x, uint64_t id, const char *text) {
     int before = x->nmsg;
-    if (!yc_ws_send(id, text, strlen(text), false)) return false;
+    if (!yb_ws_send(id, text, strlen(text), false)) return false;
     uint64_t until = uv_now(&loop) + 5000;
     while (x->nmsg == before && !x->closed && uv_now(&loop) < until) { uv_run(&loop, UV_RUN_NOWAIT); uv_sleep(2); uv_update_time(&loop); }
     return x->nmsg > before;
@@ -438,12 +438,12 @@ static void ws_cases(const yb_wss_impl *impl) {
     char *u = yb_printf("ws://%s:%d/ws", HOST, P_HTTP);
     yb_http_header hs[] = { { "X-Key", "sk-ws", true } };
     wsr x = { 0 };
-    uint64_t id = yc_ws_open(&(yc_ws_req){ .url = u, .headers = hs, .nheaders = 1, .impl = impl }, &WSCB, &x);
+    uint64_t id = yb_ws_open(&(yb_ws_req){ .url = u, .headers = hs, .nheaders = 1, .impl = impl }, &WSCB, &x);
     ws_wait(&x, &x.opened, 5000);
     CHECK(x.opened && !x.closed);
     CHECK(ws_ask(&x, id, "hello") && !strcmp(x.last, "hello") && !x.last_binary);
     int before = x.nmsg;
-    CHECK(yc_ws_send(id, "\x01\x02\x00", 3, true));
+    CHECK(yb_ws_send(id, "\x01\x02\x00", 3, true));
     bool got = false;
     for (int i = 0; i < 2500 && !got; i++) { uv_run(&loop, UV_RUN_NOWAIT); uv_sleep(2); got = x.nmsg > before; }
     CHECK(got && x.last_binary && x.last_n == 3 && x.last[2] == 0);
@@ -453,10 +453,10 @@ static void ws_cases(const yb_wss_impl *impl) {
     CHECK(ws_ask(&x, id, "big:200000") && x.last_n == 200000);
     char *huge = malloc(YB_WSS_QUEUE + 1000);
     memset(huge, 'y', YB_WSS_QUEUE + 1000);
-    CHECK(!yc_ws_send(id, huge, YB_WSS_QUEUE + 1000, true));   /* past the send queue */
+    CHECK(!yb_ws_send(id, huge, YB_WSS_QUEUE + 1000, true));   /* past the send queue */
     free(huge);
-    CHECK(!yc_ws_send(id, "\xff\xfe", 2, false));   /* text that is not UTF-8 */
-    yc_ws_send(id, "close", 5, false);
+    CHECK(!yb_ws_send(id, "\xff\xfe", 2, false));   /* text that is not UTF-8 */
+    yb_ws_send(id, "close", 5, false);
     ws_wait(&x, &x.closed, 5000);
     CHECK(x.closed && x.end.err == YB_NET_OK && x.end.code == 4000 && !strcmp(x.reason, "bye"));
     ws_pump(100);
@@ -464,60 +464,60 @@ static void ws_cases(const yb_wss_impl *impl) {
 
     /* our own close, answered */
     memset(&x, 0, sizeof x);
-    id = yc_ws_open(&(yc_ws_req){ .url = u, .impl = impl }, &WSCB, &x);
+    id = yb_ws_open(&(yb_ws_req){ .url = u, .impl = impl }, &WSCB, &x);
     ws_wait(&x, &x.opened, 5000);
-    yc_ws_close(id, 1000, "done");
+    yb_ws_close(id, 1000, "done");
     ws_wait(&x, &x.closed, 7000);
     CHECK(x.closed && x.end.err == YB_NET_OK && x.end.code == 1000);
 
     /* a message past the limit; the connection cut; silence */
     memset(&x, 0, sizeof x);
-    id = yc_ws_open(&(yc_ws_req){ .url = u, .impl = impl, .max_message = 1000 }, &WSCB, &x);
+    id = yb_ws_open(&(yb_ws_req){ .url = u, .impl = impl, .max_message = 1000 }, &WSCB, &x);
     ws_wait(&x, &x.opened, 5000);
-    yc_ws_send(id, "big:5000", 8, false);
+    yb_ws_send(id, "big:5000", 8, false);
     ws_wait(&x, &x.closed, 5000);
     CHECK(x.closed && x.end.err == YB_NET_TOO_LARGE);
     memset(&x, 0, sizeof x);
-    id = yc_ws_open(&(yc_ws_req){ .url = u, .impl = impl }, &WSCB, &x);
+    id = yb_ws_open(&(yb_ws_req){ .url = u, .impl = impl }, &WSCB, &x);
     ws_wait(&x, &x.opened, 5000);
-    yc_ws_send(id, "drop", 4, false);
+    yb_ws_send(id, "drop", 4, false);
     ws_wait(&x, &x.closed, 5000);
     CHECK(x.closed && x.end.err != YB_NET_OK);
     memset(&x, 0, sizeof x);
-    id = yc_ws_open(&(yc_ws_req){ .url = u, .impl = impl, .idle_ms = 300 }, &WSCB, &x);
+    id = yb_ws_open(&(yb_ws_req){ .url = u, .impl = impl, .idle_ms = 300 }, &WSCB, &x);
     ws_wait(&x, &x.closed, 3000);
     CHECK(x.closed && x.end.err == YB_NET_TIMEOUT && x.end.ms < 2000);
 
     /* cancelled: never a word after */
     memset(&x, 0, sizeof x);
-    id = yc_ws_open(&(yc_ws_req){ .url = u, .impl = impl }, &WSCB, &x);
+    id = yb_ws_open(&(yb_ws_req){ .url = u, .impl = impl }, &WSCB, &x);
     ws_wait(&x, &x.opened, 5000);
-    yc_ws_cancel(id);
+    yb_ws_cancel(id);
     ws_pump(200);
     CHECK(x.opened && !x.closed);
 
     /* refused, failing: ws off this computer, nothing listening, a certificate nobody signed, a proxy saying no */
     memset(&x, 0, sizeof x);
-    yc_ws_open(&(yc_ws_req){ .url = "ws://8.8.8.8/ws", .impl = impl }, &WSCB, &x);
+    yb_ws_open(&(yb_ws_req){ .url = "ws://8.8.8.8/ws", .impl = impl }, &WSCB, &x);
     ws_wait(&x, &x.closed, 1000);
     CHECK(x.closed && x.end.err == YB_NET_PROTOCOL);
     memset(&x, 0, sizeof x);
     char *nothing = yb_printf("ws://%s:9/ws", HOST);
-    yc_ws_open(&(yc_ws_req){ .url = nothing, .impl = impl }, &WSCB, &x);
+    yb_ws_open(&(yb_ws_req){ .url = nothing, .impl = impl }, &WSCB, &x);
     ws_wait(&x, &x.closed, 8000);
     CHECK(x.closed && !x.opened && (x.end.err == YB_NET_CONNECT || x.end.err == YB_NET_PROTOCOL));
     free(nothing);
     if (P_TLS) {
         memset(&x, 0, sizeof x);
         char *t = yb_printf("wss://%s:%d/ws", HOST, P_TLS);
-        yc_ws_open(&(yc_ws_req){ .url = t, .impl = impl }, &WSCB, &x);
+        yb_ws_open(&(yb_ws_req){ .url = t, .impl = impl }, &WSCB, &x);
         ws_wait(&x, &x.closed, 5000);
         CHECK(x.closed && !x.opened && x.end.err == YB_NET_TLS);
         free(t);
     }
     memset(&x, 0, sizeof x);
     char *px = yb_printf("http://%s:%d", HOST, P_PROXY);
-    yc_ws_open(&(yc_ws_req){ .url = "wss://example.invalid/ws", .proxy = px, .impl = impl }, &WSCB, &x);
+    yb_ws_open(&(yb_ws_req){ .url = "wss://example.invalid/ws", .proxy = px, .impl = impl }, &WSCB, &x);
     ws_wait(&x, &x.closed, 5000);
     CHECK(x.closed && !x.opened && x.end.err == YB_NET_PROXY);
     free(px);
@@ -643,9 +643,9 @@ void test_net(void) {
     if (!unit_tmpdir(dir, sizeof dir, "ycode-net")) { CHECK(0); return; }
     uv_loop_init(&loop);
     yc_core_sched_init(&loop);
-    yc_net_setup(&loop);
-    yc_ws_setup(&loop);
-    yc_net_env_ready();
+    yb_net_setup(&loop, YC_LANE_IO);
+    yb_ws_setup(&loop);
+    yb_net_env_ready();
     char *portfile = yb_printf("%s/ports.json", dir);
     uv_process_t proc;
     uv_pipe_t in;
@@ -656,10 +656,10 @@ void test_net(void) {
         test_bridge();
         llm_cases();
         if (yb_http_native() != yb_http_curl()) cases(yb_http_native(), dir);
-        if (yc_ws_available()) ws_cases(yb_wss_native());
+        if (yb_ws_available()) ws_cases(yb_wss_native());
         else {
             wsr x = { 0 };
-            yc_ws_open(&(yc_ws_req){ .url = "wss://example.test/" }, &WSCB, &x);
+            yb_ws_open(&(yb_ws_req){ .url = "wss://example.test/" }, &WSCB, &x);
             ws_wait(&x, &x.closed, 1000);
             CHECK(x.closed && x.end.err == YB_NET_UNAVAILABLE);
             printf("  ws: none on this platform\n");
@@ -668,8 +668,8 @@ void test_net(void) {
         uv_close((uv_handle_t *)&in, NULL);
         uv_close((uv_handle_t *)&proc, NULL);
     }
-    yc_net_stats st;
-    yc_net_get_stats(&st);
+    yb_net_stats st;
+    yb_net_get_stats(&st);
     CHECK(st.running == 0 && st.waiting == 0);
     for (int i = 0; i < 20; i++) { uv_run(&loop, UV_RUN_NOWAIT); uv_sleep(5); }
     free(portfile);

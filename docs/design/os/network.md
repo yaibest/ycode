@@ -62,7 +62,7 @@
 ```
 core 的功能（textjob、bot 宿主、update、quota、providers…）
         │  只认 core/net.h
-core/net/            网络宿主：在 loop 上；登记、并发、排队、信用、截止时间、重定向、指标、日志脱敏
+third_party/ybase/src/os/            网络宿主：在 loop 上；登记、并发、排队、信用、截止时间、重定向、指标、日志脱敏
   net.c              宿主
   sse.c              SSE 解析（纯函数，fuzz_sse）
   head.c             HTTP 响应头解析（curl 实现用；纯函数，fuzz_httphead）
@@ -76,8 +76,8 @@ third_party/ybase/src/os/              每个平台一份实现，回调可能�
 third_party/ybase/src/base/url.c       URL 拆解、loopback 判断（os 和 core 都要，所以沉到 base）
 ```
 
-- `os/` 只做“把一个请求在这个平台上发出去、把字节交回来”。重定向、并发、日志、重试一律在 `core/net/` 做一次，不在三份实现里各写一遍。
-- 新目录 `core/net/` 要登记进 `core_internal.h` 的文件表和 `CMakeLists.txt` 的 `YC_CORE`。`mcp/http.c` 不挪。
+- `os/` 只做“把一个请求在这个平台上发出去、把字节交回来”。重定向、并发、日志、重试一律在 ybase 的 `os/net` 做一次，不在三份实现里各写一遍。
+- 新目录 ybase 的 `os/net` 要登记进 `core_internal.h` 的文件表和 `CMakeLists.txt` 的 `YC_CORE`。`mcp/http.c` 不挪。
 
 ## N3 os 层接口（草案）
 
@@ -106,8 +106,8 @@ void     yc_http_cancel(yb_http *h);               /* 之后只剩一次 on_done
 const char *yb_http_impl(void);                    /* "nsurlsession"、"winhttp"、"curl"：进指标和日志 */
 ```
 
-- **回调可能在任何线程上。** 三个实现都按这个对待，`core/net/` 统一用 `uv_async` 转回 loop，数据块转交所有权，不复制第二次。这和 bot 文档里 `os/wss` 的约定一样。
-- **重定向不交给系统。** 三个实现都关掉自动跟随，3xx 原样交给 `on_head`，由 `core/net/` 决定跟不跟（N5）。这样三个平台在“重定向时带不带 key”这件事上不可能不一致。
+- **回调可能在任何线程上。** 三个实现都按这个对待，ybase 的 `os/net` 统一用 `uv_async` 转回 loop，数据块转交所有权，不复制第二次。这和 bot 文档里 `os/wss` 的约定一样。
+- **重定向不交给系统。** 三个实现都关掉自动跟随，3xx 原样交给 `on_head`，由 ybase 的 `os/net` 决定跟不跟（N5）。这样三个平台在“重定向时带不带 key”这件事上不可能不一致。
 - **自动解压打开**（NSURLSession 默认，WinHTTP 用 `WINHTTP_OPTION_DECOMPRESSION`，curl 用 `--compressed`），交上来的是解压后的字节，上限按解压后算，防压缩炸弹。
 - `secret` 的头只交给系统发出去，日志和错误文字里一律写成 `***`。
 
@@ -129,8 +129,8 @@ const char *yb_http_impl(void);                    /* "nsurlsession"、"winhttp"
 - **找 curl**：macOS 用 `/usr/bin/curl`；Windows 用 `%SystemRoot%\System32\curl.exe`，没有才按 PATH 找，并在日志里写明；Linux 按 PATH 找。
 - **核对版本**：第一次用时跑一次 `curl --version`，记下版本和功能，参数按版本取舍，太旧（低于 7.68）就报“curl 太旧”，不再给一个说不清的失败。
 - **交 key**：URL、头、key 写进数据目录里 0600 的临时配置文件，`-K` 读，用完即删，启动时清残留（沿用 `providers.c` 的做法）。请求体经 stdin（`--data-binary @-`），不再写进配置，省掉配置语法的转义，也不受长度限制。
-- **读响应头**：用 `-i` 把头和体一起写到 stdout，`core/net/head.c` 解析。加 `--suppress-connect-headers`，代理的 CONNECT 回应不混进来。`100 Continue` 和多段头（重定向已经关掉）由解析器处理，有 fuzz。
-- **其他参数**：`-N`（不缓冲）、`--no-progress-meter`、`--proto =https,http`（http 再由 N5 限制）、`--max-redirs 0`、`--connect-timeout`。截止时间由 `core/net/` 管，curl 自己的 `--max-time` 只作兜底。
+- **读响应头**：用 `-i` 把头和体一起写到 stdout，`third_party/ybase/src/os/head.c` 解析。加 `--suppress-connect-headers`，代理的 CONNECT 回应不混进来。`100 Continue` 和多段头（重定向已经关掉）由解析器处理，有 fuzz。
+- **其他参数**：`-N`（不缓冲）、`--no-progress-meter`、`--proto =https,http`（http 再由 N5 限制）、`--max-redirs 0`、`--connect-timeout`。截止时间由 ybase 的 `os/net` 管，curl 自己的 `--max-time` 只作兜底。
 - **错误**：退出码映射到 N7 的类别（6 DNS、7 连接、28 超时、35/60 TLS、5/56 代理……）。
 
 **为什么不三个平台都用库**（libcurl 或自带 TLS）：理由和 bot 文档里 WebSocket 的那一段相同，证书信任和代理是自带 TLS 最难、最容易出安全问题的部分，系统接口直接认。另外 macOS 和 Windows 不新增依赖，体积几乎不变，TLS 的安全更新跟着系统走。
@@ -140,11 +140,11 @@ const char *yb_http_impl(void);                    /* "nsurlsession"、"winhttp"
 | 规则 | 内容 |
 |---|---|
 | 协议 | 只有 `https`；`http` 默认只允许 loopback（`127.0.0.1`、`::1`、`localhost`），给本机的 Ollama、LM Studio 和测试用的假服务。局域网 http：请求带 `allow_lan_http`（来自供应商档案的开关，默认关）时，私有地址段（`10/8`、`172.16/12`、`192.168/16`、`fc00::/7`、`fe80::/10`、`*.local`）也放行；macOS 的 Info.plist 加 `NSAllowsLocalNetworking`。主机名先解析，按解析出的地址判断，不按名字猜 |
-| 重定向 | `core/net/` 自己跟，最多 3 次；不从 https 跳到 http；**换了主机就去掉所有 `secret` 头**；POST 遇到 301/302/303 改成 GET，遇到 307/308 照原样 |
+| 重定向 | ybase 的 `os/net` 自己跟，最多 3 次；不从 https 跳到 http；**换了主机就去掉所有 `secret` 头**；POST 遇到 301/302/303 改成 GET，遇到 307/308 照原样 |
 | TLS | 只用系统信任，没有任何跳过校验的路径。最低 TLS 1.2 |
 | 截止时间 | 连接 15 s；整个请求的总时长由调用方给（必须给，没有“永远”）；流式和长轮询另有“空闲”截止：多久没收到一个字节（默认 60 s） |
 | 上限 | 响应头 64 KB；响应体由调用方给，内存里最多 64 MB，更大的必须写文件（N8 的下载）；每个请求的在途数据 256 KB 信用，消费方没取走就暂停（`yc_http_pause`），不在内存里堆 |
-| 并发 | 全局同时 32 个，同一个主机 6 个，排队最多 256 个，再多直接报“忙”。都是 `core/net/` 的常量，带计数 |
+| 并发 | 全局同时 32 个，同一个主机 6 个，排队最多 256 个，再多直接报“忙”。都是 ybase 的 `os/net` 的常量，带计数 |
 | 取消 | `on_done` 恰好一次；取消之后不再有 `on_data`；删除线程、停用渠道、关掉功能时按归属（owner）一起取消 |
 | 退出 | 先取消所有请求，等最多 2 s，curl 实现的进程组直接杀 |
 | 无状态 | 没有 cookie、缓存、凭据存储；不做服务器的 HTTP 认证（`401` 原样交给调用方）。代理认证只允许系统用当前登录身份自动做（Windows 的 NTLM / Kerberos：WinHTTP 的自动登录策略；macOS 由系统处理）；要用户名密码的代理不支持，报 `PROXY` 并说明 |
@@ -176,7 +176,7 @@ loopback 永远直连。环境变量在系统代理之前（12-11 定），让 y
 | `CANCELLED` | 主动取消 | |
 | `UNAVAILABLE` | 这个平台没有实现（Linux 的 wss），或 curl 找不到、太旧 | 否 |
 
-HTTP 状态不是传输错误：4xx / 5xx 照常走 `on_head` 和 `on_data`，由调用方解读（API 的错误体有用）。暂时性错误的退避重试是调用方的事，`core/net/` 提供一个公用的退避函数（0.5、1、2、5、10、30 s，带抖动），不自动重试，因为 POST 不一定能重放。
+HTTP 状态不是传输错误：4xx / 5xx 照常走 `on_head` 和 `on_data`，由调用方解读（API 的错误体有用）。暂时性错误的退避重试是调用方的事，ybase 的 `os/net` 提供一个公用的退避函数（0.5、1、2、5、10、30 s，带抖动），不自动重试，因为 POST 不一定能重放。
 
 ## N8 core/net：调用方用的接口
 
@@ -188,16 +188,16 @@ typedef struct {
     int total_ms, idle_ms;        /* 必填 */
     size_t max_body;              /* 必填 */
     const char *to_file;          /* 非 NULL：响应体写进这个临时文件（下载），写完改名由调用方做 */
-} yc_net_req;
+} yb_net_req;
 
-uint64_t yc_net_start(const yc_net_req *r, const yc_net_cb *cb, void *u);   /* 0：排不上（忙） */
-void     yc_net_cancel(uint64_t id);
-void     yc_net_cancel_owner(uint64_t owner);
+uint64_t yb_net_start(const yb_net_req *r, const yb_net_cb *cb, void *u);   /* 0：排不上（忙） */
+void     yb_net_cancel(uint64_t id);
+void     yb_net_cancel_owner(uint64_t owner);
 void     yc_net_consumed(uint64_t id, size_t n);   /* 还信用 */
 ```
 
 - **写文件的下载**（更新包）：数据块在 loop 上交给 IO 车道写盘，写完再还信用。下载的速度因此受磁盘约束，不会堆在内存里。
-- **SSE**：`core/net/sse.c` 是纯函数：喂字节，吐事件（`event`、`data`、`id`），行尾支持 LF、CRLF、CR，多行 `data:` 用 `\n` 连起来，`:` 开头是注释，`retry` 忽略。一个事件最多 1 MB，超过就以 `TOO_LARGE` 结束这个流。文本任务的 http 后端在它上面解析 OpenAI 和 Anthropic 的事件。
+- **SSE**：`third_party/ybase/src/text/sse.c` 是纯函数：喂字节，吐事件（`event`、`data`、`id`），行尾支持 LF、CRLF、CR，多行 `data:` 用 `\n` 连起来，`:` 开头是注释，`retry` 忽略。一个事件最多 1 MB，超过就以 `TOO_LARGE` 结束这个流。文本任务的 http 后端在它上面解析 OpenAI 和 Anthropic 的事件。
 - **NDJSON**（Ollama 的原生接口等）复用已有的 jsonl 切行。
 - **长轮询**就是一个总时长较长、带空闲截止的普通请求，不占线程，所以不再需要 bot 文档里的 POLL 车道。
 - **指标**（进 `RK_STATS`）：进行中、排队、按类别的错误数、收发字节、实现名、curl 版本。
@@ -207,7 +207,7 @@ void     yc_net_consumed(uint64_t id, size_t n);   /* 还信用 */
 接口沿用 [bot 渠道文档](../bot/channel-interface.md)的“WebSocket 客户端”一节里的 `os/wss.h` 和“三个实现必须一致的”几条（1 MB 消息、1 MB 发送队列、30 s 连接、自动回 pong、分片在这一层拼好、`close` 之后不再回调、证书校验失败就是失败）。本文改两处：
 
 - **macOS 改用 `NSURLSessionWebSocketTask`**（macOS 10.15 起），不用 Network.framework。理由：和 HTTP 共用 NSURLSession 这一套，代理（含 PAC）和证书信任的行为与 HTTP 完全一致；Network.framework 对系统代理的支持要到很新的系统才明确。单条消息上限用它的 `maximumMessageSize`，ping 用 `sendPing`（12-11 定）。
-- **代理、截止时间、日志、指标、按归属取消都走 `core/net/`**，和 HTTP 是同一个宿主，不在渠道宿主里另写一份。
+- **代理、截止时间、日志、指标、按归属取消都走 ybase 的 `os/net`**，和 HTTP 是同一个宿主，不在渠道宿主里另写一份。
 
 Windows 用 WinHTTP 的 WebSocket（`WinHttpWebSocketCompleteUpgrade`，Windows 8 起），和 HTTP 是同一个会话句柄、同一套代理。Linux 仍按原决定推后：libwebsockets（只开客户端）加 Mbed TLS 3.6，到做 Linux 实机时再引入；在那之前 `yc_wss_available()` 为假。
 
@@ -215,7 +215,7 @@ Windows 用 WinHTTP 的 WebSocket（`WinHttpWebSocketCompleteUpgrade`，Windows 
 
 | 哪里 | 换成 | 顺带改掉的 |
 |---|---|---|
-| `providers.c` 拉模型列表 | `yc_net_start`，收完整个体再解析 | 临时配置文件只剩 curl 实现内部用 |
+| `providers.c` 拉模型列表 | `yb_net_start`，收完整个体再解析 | 临时配置文件只剩 curl 实现内部用 |
 | `quota.c` | 同上 | 不再占 NET 车道 |
 | `modelmeta_state.c` | 同上 | |
 | `login.c` 本机回调 | 同上（http loopback） | |
@@ -239,7 +239,7 @@ Windows 用 WinHTTP 的 WebSocket（`WinHttpWebSocketCompleteUpgrade`，Windows 
 | 步 | 内容 | 做到什么算完 |
 |---|---|---|
 | 0 | 验证没把握的平台行为（见下面“没验证的”），每个平台写一个最小程序 | 每条有结论，写回本文 |
-| 1 | `base/url.c`、`os/http.h`、`http_curl.c`、`core/net/`（宿主、SSE、头解析）、`mock_net.py`、一致性测试 | 三个平台都能用 curl 实现跑通一致性测试；fuzz 两个新 target |
+| 1 | `base/url.c`、`os/http.h`、`http_curl.c`、ybase 的 `os/net`（宿主、SSE、头解析）、`mock_net.py`、一致性测试 | 三个平台都能用 curl 实现跑通一致性测试；fuzz 两个新 target |
 | 2 | 模型 API 客户端和文本任务的 http 后端，见 [`agent/api-client.md`](../agent/api-client.md) | 那份文档的步骤 |
 | 3 | `http_mac.m` | macOS 上两个实现的一致性测试相同；手动清单过一遍 |
 | 4 | `http_win.c` | 102windev 上两个实现相同；手动清单过一遍 |
@@ -265,4 +265,4 @@ Windows 用 WinHTTP 的 WebSocket（`WinHttpWebSocketCompleteUpgrade`，Windows 
 | 环境变量的代理和系统代理 | 环境变量优先 | N6 |
 | 代理认证 | 只允许系统用当前登录身份自动认证；用户名密码的代理不支持 | N5 |
 | macOS 的 WebSocket | `NSURLSessionWebSocketTask`，替换 11-30 的 Network.framework | N9 |
-| 目录 | 新目录 `core/net/`，URL 解析下沉到 `base/url.c`；CLAUDE.md 选型表加 HTTP 一行（实现第 1 步时一起改） | N2 |
+| 目录 | 新目录 ybase 的 `os/net`，URL 解析下沉到 `base/url.c`；CLAUDE.md 选型表加 HTTP 一行（实现第 1 步时一起改） | N2 |

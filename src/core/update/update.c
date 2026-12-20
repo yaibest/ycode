@@ -9,7 +9,7 @@
  * What the person sees is RK_UPDATE (JSON, below); they act with CMD_UPDATE. Nothing is sent but the GETs, with a
  * User-Agent of the version and platform. Everything here is on the loop; the network and the files on the NET lane. */
 #include "core/core_internal.h"
-#include "core/net/net.h"
+#include "os/net.h"
 #include "core/lanes.h"
 #include "core/update/manifest.h"
 #include "core/res.h"
@@ -196,14 +196,14 @@ static char *get(const char *url, const char *ua, size_t max, size_t *n, char **
     yb_replace(why, NULL);
     if (strncmp(url, "https://", 8)) { *why = yb_printf("%s: not https", url); return NULL; }
     yb_http_header h[] = { { "User-Agent", ua, false } };
-    yc_net_reply r;
-    yc_net_fetch(&(yc_net_req){ .url = url, .headers = h, .nheaders = 1, .total_ms = UPD_GET_SECONDS * 1000, .idle_ms = UPD_GET_SECONDS * 1000,
+    yb_net_reply r;
+    yb_net_fetch(&(yb_net_req){ .url = url, .headers = h, .nheaders = 1, .total_ms = UPD_GET_SECONDS * 1000, .idle_ms = UPD_GET_SECONDS * 1000,
                                 .max_body = max }, &r);
     char *out = NULL;
     if (r.err != YB_NET_OK) *why = yb_printf("%s: %s %s", url, yb_net_err_name(r.err), r.why && r.why[0] != '\x01' ? r.why : "");
     else if (r.status < 200 || r.status >= 300) *why = yb_printf("%s: HTTP %d", url, r.status);
     else { out = r.body; *n = r.nbody; r.body = NULL; }
-    yc_net_reply_free(&r);
+    yb_net_reply_free(&r);
     return out;
 }
 
@@ -354,10 +354,10 @@ static void dl_work(void *u) {
     bool zip = !strcmp(j->kind, "app-zip");
     char *final = yb_printf("%s/%s", vdir, zip ? "ycode.zip" : "ycode-setup.exe"), *part = yb_printf("%s.part", final);
     yb_http_header h[] = { { "User-Agent", j->ua, false } };
-    yc_net_reply r = { 0 };
+    yb_net_reply r = { 0 };
     for (int attempt = 0; attempt < 3; attempt++) {   /* a passing network fault tried again, as curl's --retry did */
-        yc_net_reply_free(&r);
-        yc_net_fetch(&(yc_net_req){ .url = j->url, .headers = h, .nheaders = 1, .to_file = part, .max_body = UPD_FILE_MAX,
+        yb_net_reply_free(&r);
+        yb_net_fetch(&(yb_net_req){ .url = j->url, .headers = h, .nheaders = 1, .to_file = part, .max_body = UPD_FILE_MAX,
                                     .total_ms = (UPD_DOWNLOAD_SECONDS - 60) * 1000, .idle_ms = 60000 }, &r);
         if (r.err == YB_NET_OK || !yb_net_err_transient(r.err)) break;
     }
@@ -365,10 +365,10 @@ static void dl_work(void *u) {
     if (!fetched) {
         j->why = r.err != YB_NET_OK ? yb_printf("%s: %s", j->url, yb_net_err_name(r.err)) : yb_printf("%s: HTTP %d", j->url, r.status);
         j->why_id = YC_T("core-update-unreachable");
-        yc_net_reply_free(&r);
+        yb_net_reply_free(&r);
         goto out;
     }
-    yc_net_reply_free(&r);
+    yb_net_reply_free(&r);
     if (!file_sha256(part, j->size, j->sha)) { j->why = yb_printf("%s: not the file the manifest names", j->url); j->why_id = YC_T("core-update-bad-download"); goto out; }
     if (!yb_fs_rename(part, final, NULL)) { j->why = yb_printf("%s: cannot be kept", final); j->why_id = YC_T("core-update-disk"); goto out; }
     if (zip) {

@@ -190,7 +190,6 @@ set(YC_CORE
     src/core/term/termhost.c src/core/term/runconfig.c
     src/core/remote/bridge.c src/core/remote/envs.c src/core/remote/browse.c src/core/remote/hostcfg.c src/core/remote/hostrun.c src/core/remote/hostlink.c src/core/remote/cli.c src/core/remote/devices.c src/core/remote/platfetch.c src/core/remote/hostbuild.c
     src/core/update/manifest.c src/core/update/update.c
-    src/core/net/net.c src/core/net/sse.c src/core/net/ws.c
     src/core/llm/llm.c src/core/llm/llm_codec.c src/core/llm/llm_chat.c src/core/llm/llm_messages.c src/core/llm/llm_quirks.c)
 # client: what a client of a core keeps and how it reaches a remote one -- the window's, and the phone apps' (plan 17,
 # docs/design/mobile/mobile.md): the copies of resources; the libnpf link is added below with YCODE_NPF
@@ -338,7 +337,7 @@ endif()
 # unit tests of core parts (tests/run.sh runs them)
 file(GLOB YCODE_UNIT_TESTS CONFIGURE_DEPENDS tests/unit/*.c)
 # the scheduler's lanes, the network layer (test_net.c): the ways, the host, SSE
-set(YC_UNIT_OS src/core/lanes.c src/core/net/net.c src/core/net/sse.c src/core/net/ws.c
+set(YC_UNIT_OS src/core/lanes.c
      src/core/llm/llm.c src/core/llm/llm_codec.c src/core/llm/llm_chat.c src/core/llm/llm_messages.c src/core/llm/llm_quirks.c)
 add_executable(ycode_unit ${YCODE_UNIT_TESTS}
                ${YC_PROTO}

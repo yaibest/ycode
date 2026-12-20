@@ -778,7 +778,7 @@ void yc_direct_test(const char *id);
 
 /* ---- text jobs (agent/textjob.c; docs/design/agent/translation.md TR2): an agent CLI asked once, nothing kept by it ---- */
 #define YC_TEXTJOB_RUNNING 3          /* CLI ones at once (a process each, Node's for Claude); more wait */
-#define YC_TEXTJOB_RUNNING_HTTP 6     /* asked directly at once (a request each; core/net's YC_NET_PER_HOST); more wait */
+#define YC_TEXTJOB_RUNNING_HTTP 6     /* asked directly at once (a request each; core/net's YB_NET_PER_HOST); more wait */
 #define YC_TEXTJOB_QUEUE 32           /* waiting; past it yc_textjob_start refuses (0) */
 #define YC_TEXTJOB_SECONDS 120.0      /* each one's deadline: past it ended, its process group with it */
 #define YC_TEXTJOB_OUT (128u << 10)   /* its answer's bytes when the caller gives none; past it cut (at a character) and ended */

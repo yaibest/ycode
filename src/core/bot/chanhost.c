@@ -8,7 +8,7 @@
  * database, a command line, a log or a message to a window (CMD_BOT_CHANNEL brings one in; nothing sends one out). */
 #include "core/core_internal.h"
 #include "core/bot/channel.h"
-#include "core/net/net.h"
+#include "os/net.h"
 #include "core/res.h"
 #include "core/lanes.h"
 #include "core/store.h"
@@ -133,7 +133,7 @@ static void drop_waiting(chan *c) {
     c->nwait = 0;
 }
 
-static void http_done(void *u, uint64_t id, const yc_net_result *r) {
+static void http_done(void *u, uint64_t id, const yb_net_result *r) {
     req_ref *rr = u;
     chan *c = chan_get(rr->chan);
     if (c) for (int i = 0; i < CH_HTTP_MAX; i++) if (c->http[i].net == id) c->http[i].net = 0;
@@ -152,7 +152,7 @@ static void start_http(chan *c, int slot, int64_t aid, const char *method, const
     int nh = 0;
     if (ctype) h[nh++] = (yb_http_header){ .name = "Content-Type", .value = ctype };
     int total = total_ms > 0 && total_ms < CH_TOTAL_MAX ? total_ms : CH_TOTAL_MAX;
-    yc_net_req q = { .method = method, .url = url, .headers = h, .nheaders = nh, .body = body, .nbody = body ? strlen(body) : 0,
+    yb_net_req q = { .method = method, .url = url, .headers = h, .nheaders = nh, .body = body, .nbody = body ? strlen(body) : 0,
                      .owner = (uint64_t)c->id, .total_ms = total, .idle_ms = idle_ms > 0 && idle_ms <= total ? idle_ms : total,
                      .max_body = CH_BODY_MAX, .collect = true, .secret_path = true };
     req_ref *rr = malloc(sizeof *rr);
@@ -160,7 +160,7 @@ static void start_http(chan *c, int slot, int64_t aid, const char *method, const
     rr->chan = c->id;
     rr->aid = aid;
     c->http[slot].aid = aid;
-    c->http[slot].net = yc_net_start(&q, &(yc_net_cb){ .on_done = http_done }, rr);
+    c->http[slot].net = yb_net_start(&q, &(yb_net_cb){ .on_done = http_done }, rr);
     free(url);
     free(body);
 }
@@ -233,7 +233,7 @@ static void stop_instance(chan *c) {
     yc_ch_out out = { 0 };
     c->k->input(c->st, &in, &out);
     yc_ch_out_free(&out);
-    yc_net_cancel_owner((uint64_t)c->id);
+    yb_net_cancel_owner((uint64_t)c->id);
     memset(c->http, 0, sizeof c->http);
     drop_waiting(c);
     if (c->backoff) uv_timer_stop(c->backoff);

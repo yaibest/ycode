@@ -12,24 +12,24 @@
 | `third_party/ybase/src/os/http_curl.c` | curl 子进程，libuv 读 stdout（Linux 用；三个平台都编进来，`YCODE_HTTP=curl` 切过去） |
 | `third_party/ybase/src/os/http_mac.m` | NSURLSession（ARC） |
 | `third_party/ybase/src/os/http_win.c` | WinHTTP，异步模式 |
-| `src/core/net/net.c` | 宿主：放行规则、队列、截止时间、重定向、上限、代理、日志、指标，以及给线程池用的阻塞桥 `yc_net_fetch` |
-| `src/core/net/sse.c` | SSE 解析，纯函数，`fuzz_sse` |
-| `third_party/ybase/src/os/wss*.h`、`wss_mac.m`、`wss_win.c`、`src/core/net/ws.c` | WebSocket，见下面“WebSocket” |
+| `third_party/ybase/src/os/net.c` | 宿主：放行规则、队列、截止时间、重定向、上限、代理、日志、指标，以及给线程池用的阻塞桥 `yb_net_fetch` |
+| `third_party/ybase/src/text/sse.c` | SSE 解析，纯函数，`fuzz_sse` |
+| `third_party/ybase/src/os/wss*.h`、`wss_mac.m`、`wss_win.c`、`third_party/ybase/src/os/ws.c` | WebSocket，见下面“WebSocket” |
 
 `tools/check-deps.sh` 禁止 `src/ui/` include `os/http.h` 和 `os/wss.h`（N1：只有 core 上网）。
 
 ## 接口怎么用
 
-- **新代码**用 `yc_net_start`：在 loop 上调，回调也都在 loop 上；`collect` 收整个体，`to_file` 写文件（IO 车道，0600，失败时删掉），否则 `on_data` 流式给。`on_done` 恰好一次；`yc_net_cancel` 之后一句话都不再说（连 `on_done` 也没有）。拒绝（URL 不合规、队列满）也走 `on_done`，在下一轮 loop，不在调用里面。
-- **线程池上的老代码**用 `yc_net_fetch`：同样的请求，阻塞到结束。它占着这个池线程，和原来的 curl 一样；任务的取消标志（`proc.h` 的运行限制）置上或者过了截止时间就放弃，loop 那边把请求取消掉。新代码不用它。
-- 错误类别（N7）加了两个：`YB_NET_BUSY`（队列满）、`YC_NET_FILE`（写不进文件）。`yc_net_why_id` 给每类一个 `core-net-*` 的消息 id；`yc_net_reply_why` 优先给外面的原话（curl 的 stderr、系统的错误文字），没有才给 id。
+- **新代码**用 `yb_net_start`：在 loop 上调，回调也都在 loop 上；`collect` 收整个体，`to_file` 写文件（IO 车道，0600，失败时删掉），否则 `on_data` 流式给。`on_done` 恰好一次；`yb_net_cancel` 之后一句话都不再说（连 `on_done` 也没有）。拒绝（URL 不合规、队列满）也走 `on_done`，在下一轮 loop，不在调用里面。
+- **线程池上的老代码**用 `yb_net_fetch`：同样的请求，阻塞到结束。它占着这个池线程，和原来的 curl 一样；任务的取消标志（`proc.h` 的运行限制）置上或者过了截止时间就放弃，loop 那边把请求取消掉。新代码不用它。
+- 错误类别（N7）加了两个：`YB_NET_BUSY`（队列满）、`YB_NET_FILE`（写不进文件）。`yb_net_why_id` 给每类一个 `core-net-*` 的消息 id；`yb_net_reply_why` 优先给外面的原话（curl 的 stderr、系统的错误文字），没有才给 id。
 
 ## 和设计不同的地方
 
 - **curl 不写任何文件**：设计里 URL、头、key 放临时配置文件，请求体走 stdin。实际是整份配置（包括请求体，`data-raw`，不会把 `@` 当文件名）都从 stdin 交给 `curl -K -`，key 既不进命令行，也不落盘。启动时仍清理旧版本留下的 `curl-*.cfg`（`providers.c`）。
 - **curl 不加 `--compressed`**：Windows 自带的 curl 没有 zlib，这个选项会让它直接失败。curl 不发 `Accept-Encoding`，服务器就回原样。NSURLSession 和 WinHTTP 照常解压。
 - **curl 只用 7.54 就有的选项**（Windows 10 1803 带的是 7.55），所以不检测版本；遇到不认识的选项（退出码 2、4）报 `UNAVAILABLE`。
-- **响应头解析放在 base**（设计写的是 `core/net/head.c`）：os 层只能 include base。
+- **响应头解析放在 base**（设计写的是 `third_party/ybase/src/os/head.c`）：os 层只能 include base。
 - **NSURLSession 不限制头的大小**，所以 64 KB 的头上限在 `core/net` 再查一次。
 - **WinHTTP 的三处**（102windev 实测出来的）：
   1. 一次读满 64 KB 的 `WinHttpReadData` 会等缓冲区满才返回，流式事件全挤到最后。改成先 `WinHttpQueryDataAvailable`，有多少读多少。
@@ -45,16 +45,16 @@
 
 | 哪里 | 现在 |
 |---|---|
-| `providers.c` 拉模型列表 | `yc_api_get`（`yc_net_fetch` 上的薄层：默认带 `Authorization: Bearer`、`x-api-key`、`anthropic-version`，或者调用方自己的头，都标成 secret） |
+| `providers.c` 拉模型列表 | `yc_api_get`（`yb_net_fetch` 上的薄层：默认带 `Authorization: Bearer`、`x-api-key`、`anthropic-version`，或者调用方自己的头，都标成 secret） |
 | `quota.c` | `yc_api_req` |
 | `modelmeta_state.c` | `yc_api_get` |
 | `login.c` 本机回调 | `yc_api_get` |
-| `update.c` 检查 | `yc_net_fetch`，只认 https 开头的地址 |
-| `update.c` 下载 | `yc_net_fetch` 的 `to_file`，64 MB，暂时性错误重试 3 次 |
-| `files.c` `RK_NETIMAGE` | `yc_net_fetch`，10 MB、30 s |
-| `mcptest.c` | `yc_net_fetch`，服务器的头只在内存里；允许局域网 http（用户自己配的服务器） |
+| `update.c` 检查 | `yb_net_fetch`，只认 https 开头的地址 |
+| `update.c` 下载 | `yb_net_fetch` 的 `to_file`，64 MB，暂时性错误重试 3 次 |
+| `files.c` `RK_NETIMAGE` | `yb_net_fetch`，10 MB、30 s |
+| `mcptest.c` | `yb_net_fetch`，服务器的头只在内存里；允许局域网 http（用户自己配的服务器） |
 
-`yc_curl_get` / `yc_curl_req` 删了。**这七处仍是线程池上的阻塞任务**（NET 车道，经 `yc_net_fetch`），等网络时占着线程，和以前一样；改成 `yc_net_start` 的异步写法留到以后逐个做。新的流式用法（文本任务直连 API、bot 的长轮询）一开始就用 `yc_net_start`。
+`yc_curl_get` / `yc_curl_req` 删了。**这七处仍是线程池上的阻塞任务**（NET 车道，经 `yb_net_fetch`），等网络时占着线程，和以前一样；改成 `yb_net_start` 的异步写法留到以后逐个做。新的流式用法（文本任务直连 API、bot 的长轮询）一开始就用 `yb_net_start`。
 
 ## 上限和计数
 
@@ -79,8 +79,8 @@
 | `third_party/ybase/src/os/wss.h` | 接口和“必须一致的行为”：自动回 pong、分片拼成整条、单条超限关闭（1009）、发送队列 `YB_WSS_QUEUE` 1 MB、握手不跟重定向、证书不过就失败 |
 | `third_party/ybase/src/os/wss_mac.m` | `NSURLSessionWebSocketTask`；会话配置和 `http_mac.m` 共用（`os/http_mac.h` 的 `yb_mac_session_config`、`yb_mac_net_class`）。连接的状态是一个 ObjC 对象，挂起的收发 block 持有它，主人放手后也不会碰到已释放的内存 |
 | `third_party/ybase/src/os/wss_win.c` | WinHTTP：握手照 `http_win.c`（代理、证书、407 用当前身份），然后 `WinHttpWebSocketCompleteUpgrade`；一次只能有一个发送在途（WinHTTP 的规矩），其余在我们的队列里；关闭用 `WinHttpWebSocketShutdown`，对方的关闭帧在一直挂着的接收里到 |
-| Linux | 还没有（`yb_wss_native()` 为 NULL，`yc_ws_available()` 为假，打开直接报 `UNAVAILABLE`）；做 Linux 实机时用 libwebsockets 加 Mbed TLS |
-| `src/core/net/ws.c` | 宿主：`yc_ws_open` / `send` / `close` / `cancel` / `cancel_owner`。放行规则（wss；ws 只到本机，或允许时到私有地址的 IP，名字不行）、N6 的代理、同时 16 条、连接 30 s、可选的静默截止、单条 1 MB（最多可设 16 MB）、每条连接排给 loop 的消息最多 8 MB（再多关闭，TOO_LARGE）、我们的关闭 5 s 没有回应就断开、失败的一行日志、`RK_STATS` 的 `ws` 行 |
+| Linux | 还没有（`yb_wss_native()` 为 NULL，`yb_ws_available()` 为假，打开直接报 `UNAVAILABLE`）；做 Linux 实机时用 libwebsockets 加 Mbed TLS |
+| `third_party/ybase/src/os/ws.c` | 宿主：`yb_ws_open` / `send` / `close` / `cancel` / `cancel_owner`。放行规则（wss；ws 只到本机，或允许时到私有地址的 IP，名字不行）、N6 的代理、同时 16 条、连接 30 s、可选的静默截止、单条 1 MB（最多可设 16 MB）、每条连接排给 loop 的消息最多 8 MB（再多关闭，TOO_LARGE）、我们的关闭 5 s 没有回应就断开、失败的一行日志、`RK_STATS` 的 `ws` 行 |
 
 和设计不同、实测出来的：
 

@@ -15,6 +15,7 @@
 
 #define YC_TILE_LABEL 10  /* a project tile's own name: characters at most (CMD_PROJECT_ICON "=text"); longer is refused */
 
+#include "base/util.h"   /* (YB_T, yb_t: what YC_T and yc_t are) */
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -678,8 +679,8 @@ typedef struct yc_msg {
  * yc_t("core-save-failed", path, NULL) with up to two variables ($a, $b). The client turns it into
  * its language (ui/lang/tr.c yc_tr_core); text from outside (git's stderr, an agent's error) goes
  * as it came, with no mark. The mark is a leading \x01, then the id, each variable after a \x1f. */
-#define YC_T(id) "\x01" id
-char *yc_t(const char *id, const char *a, const char *b);   /* malloc'd */
+#define YC_T(id) YB_T(id)   /* (ybase's base/util.h: the same bytes) */
+#define yc_t yb_t           /* malloc'd */
 
 yc_msg *yc_msg_new(int kind);
 void yc_msg_free(yc_msg *m);

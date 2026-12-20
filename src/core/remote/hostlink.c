@@ -10,7 +10,7 @@
  * timer and requests live on the loop, the file reads and writes on the IO lane. */
 #include "core/core_internal.h"
 #include "core/remote/hostcfg.h"
-#include "core/net/net.h"
+#include "os/net.h"
 #include "core/lanes.h"
 #include "core/res.h"
 #include "proto/platform.h"
@@ -79,7 +79,7 @@ static void to_window(int what, const char *s1, const char *s2) {
 }
 
 static void stop(void) {
-    if (L.req) { yc_net_cancel(L.req); L.req = 0; }
+    if (L.req) { yb_net_cancel(L.req); L.req = 0; }
     if (L.timer_init) uv_timer_stop(&L.timer);
 }
 
@@ -109,9 +109,9 @@ static void claim_after(void *u, bool ran) {
 }
 
 /* ---- requests ---- */
-static void post(const char *path, const char *body, void (*done)(void *, uint64_t, const yc_net_result *));
+static void post(const char *path, const char *body, void (*done)(void *, uint64_t, const yb_net_result *));
 
-static void on_poll(void *u, uint64_t id, const yc_net_result *r);
+static void on_poll(void *u, uint64_t id, const yb_net_result *r);
 static void poll_now(uv_timer_t *t) {
     (void)t;
     if (yb_now() > L.until) { over("expired", NULL, "core-link-expired", 2); return; }
@@ -121,7 +121,7 @@ static void poll_now(uv_timer_t *t) {
 }
 static void again(void) { uv_timer_start(&L.timer, poll_now, (uint64_t)L.interval_s * 1000, 0); }
 
-static void on_poll(void *u, uint64_t id, const yc_net_result *r) {
+static void on_poll(void *u, uint64_t id, const yb_net_result *r) {
     if ((uint64_t)(uintptr_t)u != L.gen || id != L.req) return;
     L.req = 0;
     yyjson_doc *d = r->err == YB_NET_OK && r->status == 200 && r->body ? yyjson_read(r->body, r->nbody, 0) : NULL;
@@ -152,7 +152,7 @@ static void on_poll(void *u, uint64_t id, const yc_net_result *r) {
     yyjson_doc_free(d);
 }
 
-static void on_start(void *u, uint64_t id, const yc_net_result *r) {
+static void on_start(void *u, uint64_t id, const yb_net_result *r) {
     if ((uint64_t)(uintptr_t)u != L.gen || id != L.req) return;
     L.req = 0;
     yyjson_doc *d = r->err == YB_NET_OK && r->status == 200 && r->body ? yyjson_read(r->body, r->nbody, 0) : NULL;
@@ -179,13 +179,13 @@ static void on_start(void *u, uint64_t id, const yc_net_result *r) {
     yyjson_doc_free(d);
 }
 
-static void post(const char *path, const char *body, void (*done)(void *, uint64_t, const yc_net_result *)) {
+static void post(const char *path, const char *body, void (*done)(void *, uint64_t, const yb_net_result *)) {
     char *url = yb_printf("%s%s", L.base, path);
     yb_http_header h[] = { { "Content-Type", "application/json", false } };
-    yc_net_req q = { .method = "POST", .url = url, .headers = h, .nheaders = 1, .body = body, .nbody = strlen(body),
+    yb_net_req q = { .method = "POST", .url = url, .headers = h, .nheaders = 1, .body = body, .nbody = strlen(body),
                      .total_ms = 30000, .idle_ms = 20000, .max_body = LINK_BODY_MAX, .collect = true, .no_redirect = true };
-    yc_net_cb cb = { .on_done = done };
-    L.req = yc_net_start(&q, &cb, (void *)(uintptr_t)L.gen);
+    yb_net_cb cb = { .on_done = done };
+    L.req = yb_net_start(&q, &cb, (void *)(uintptr_t)L.gen);
     free(url);
 }
 
@@ -228,7 +228,7 @@ void yc_remote_host_link(void) {
     L.code[0] = L.dev[0] = 0;
     L.client = yc_requester_now();
     if (!L.timer_init) {
-        uv_timer_init(yc_net_loop(), &L.timer);
+        uv_timer_init(yb_net_loop(), &L.timer);
         uv_unref((uv_handle_t *)&L.timer);   /* (never what keeps the loop from ending) */
         L.timer_init = true;
     }

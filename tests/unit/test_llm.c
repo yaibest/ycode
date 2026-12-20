@@ -5,7 +5,7 @@
 #include "base/util.h"
 #include "os/fs.h"
 #include "core/llm/llm.h"
-#include "core/net/sse.h"
+#include "text/sse.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -46,10 +46,10 @@ static char *run_sample(int api, const char *name, int step) {
     seen s = { { 0 }, &d };
     if (strstr(name, ".json")) yc_llm_dec_whole(&d, data, n, on_ev, &s);
     else {
-        yc_sse sse = { 0 };
-        if (!step) yc_sse_feed(&sse, data, n, on_sse, &s);
-        else for (size_t i = 0; i < n; i++) yc_sse_feed(&sse, data + i, 1, on_sse, &s);
-        yc_sse_free(&sse);
+        yb_sse sse = { 0 };
+        if (!step) yb_sse_feed(&sse, data, n, on_sse, &s);
+        else for (size_t i = 0; i < n; i++) yb_sse_feed(&sse, data + i, 1, on_sse, &s);
+        yb_sse_free(&sse);
         yc_llm_dec_end(&d, on_ev, &s);
     }
     yc_llm_dec_free(&d);

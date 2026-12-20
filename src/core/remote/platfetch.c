@@ -6,7 +6,7 @@
  * window that asked (EV_REMOTE_KEY i1 4: s1 the config, s3 {name, id, url, changed, old}; s2 why not) and to
  * remote/platform-fetch.json (`ycode remote platform set`). Nothing is kept here: the window or the CLI takes it. */
 #include "core/core_internal.h"
-#include "core/net/net.h"
+#include "os/net.h"
 #include "core/lanes.h"
 #include "proto/platform.h"
 #include "proto/route.h"
@@ -113,7 +113,7 @@ static void finish(fetch_job *j) {
     yb_sched(&o, compare_work, compare_after, j);
 }
 
-static void on_done(void *u, uint64_t id, const yc_net_result *r) {
+static void on_done(void *u, uint64_t id, const yb_net_result *r) {
     fetch_job *j = u;
     (void)id;
     F.req = 0;
@@ -139,7 +139,7 @@ static void on_done(void *u, uint64_t id, const yc_net_result *r) {
 }
 
 void yc_remote_platform_fetch(const char *addr) {
-    if (F.req) { yc_net_cancel(F.req); F.req = 0; }
+    if (F.req) { yb_net_cancel(F.req); F.req = 0; }
     fetch_job *j = calloc(1, sizeof *j);
     if (!j) abort();
     j->gen = ++F.gen;
@@ -150,7 +150,7 @@ void yc_remote_platform_fetch(const char *addr) {
         finish(j);
         return;
     }
-    yc_net_req q = { .url = url, .total_ms = 20000, .idle_ms = 15000, .max_body = YC_PLATFORM_MAX, .collect = true };
-    yc_net_cb cb = { .on_done = on_done };
-    F.req = yc_net_start(&q, &cb, j);
+    yb_net_req q = { .url = url, .total_ms = 20000, .idle_ms = 15000, .max_body = YC_PLATFORM_MAX, .collect = true };
+    yb_net_cb cb = { .on_done = on_done };
+    F.req = yb_net_start(&q, &cb, j);
 }

@@ -61,7 +61,6 @@ ycode_fuzz(fuzz_skillmd fuzz_skillmd.c)
 ycode_fuzz(fuzz_textjob fuzz_textjob.c)   # translation.md TR2
 ycode_fuzz(fuzz_mcpimport fuzz_mcpimport.c)
 ycode_fuzz(fuzz_checkers fuzz_checkers.c)
-ycode_fuzz(fuzz_sse fuzz_sse.c)             # network.md N8: server-sent events
 ycode_fuzz(fuzz_llm fuzz_llm.c)             # api-client.md: the model APIs' streams
 ycode_fuzz(fuzz_http fuzz_http.c)
 

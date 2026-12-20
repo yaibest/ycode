@@ -8,7 +8,7 @@
  * from the base URL (Cindy's model discovery), unless the profile says (models_url). */
 #include "core/core_internal.h"
 #include "core/lanes.h"
-#include "core/net/net.h"
+#include "os/net.h"
 #include "os/env.h"
 #include "os/proc.h"
 #include <uv.h>
@@ -57,10 +57,10 @@ int yc_api_req(const char *url, const char *key, const char *method, const char 
     }
     hs[n++] = (yb_http_header){ "anthropic-version", "2023-06-01", false };
     if (data) hs[n++] = (yb_http_header){ "Content-Type", "application/json", false };
-    yc_net_req q = { .method = method, .url = url, .headers = hs, .nheaders = n, .body = data, .nbody = data ? strlen(data) : 0,
+    yb_net_req q = { .method = method, .url = url, .headers = hs, .nheaders = n, .body = data, .nbody = data ? strlen(data) : 0,
                      .total_ms = MODELS_SECONDS * 1000, .idle_ms = MODELS_SECONDS * 1000, .max_body = MODELS_BODY_MAX };
-    yc_net_reply r;
-    yc_net_fetch(&q, &r);
+    yb_net_reply r;
+    yb_net_fetch(&q, &r);
     for (int i = 0; i < nm; i++) { memset(made[i], 0, strlen(made[i])); free(made[i]); }
     int code = 0;
     if (r.err == YB_NET_OK) {
@@ -68,8 +68,8 @@ int yc_api_req(const char *url, const char *key, const char *method, const char 
         *out = r.body ? r.body : yb_strdup("");
         *body = r.nbody;
         r.body = NULL;
-    } else yb_replace(err, yc_net_reply_why(&r));
-    yc_net_reply_free(&r);
+    } else yb_replace(err, yb_net_reply_why(&r));
+    yb_net_reply_free(&r);
     return code;
 }
 

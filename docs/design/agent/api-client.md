@@ -48,7 +48,7 @@ core/llm/
   llm_messages.c   Anthropic Messages 的编码和解码（纯函数）
   llm_quirks.c     各家的差别表（AP5 的“思考关不关”“max_tokens 叫什么”）：数据，不是分支
         │
-core/net/（SSE 解析、宿主） → os/http_*（[os 网络层](../os/network.md)）
+third_party/ybase/src/os/（SSE 解析、宿主） → os/http_*（[os 网络层](../os/network.md)）
 ```
 
 - 编解码是纯函数：喂一个 SSE 事件，吐零到多个归一事件。可以脱离网络做单元测试和 fuzz（`fuzz_llm`，一个 target 覆盖两种协议，第一个字节选协议）。
