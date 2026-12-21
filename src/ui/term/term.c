@@ -21,6 +21,7 @@ typedef struct ui_term {
     char exit_why[512];        /* why it ended without running (EV_TERM_EXIT s1, the core's text: its folder not made, the OS's
                                   words), "" none: shown instead of the status, translated as drawn (yc_tr_core) */
     char *command, *cwd, *env;   /* a run configuration's (CMD_TERM_OPEN's s1..s3); NULL: the shell */
+    char *run;                 /* its name (s4: RK_TERMS, so other windows' tabs say it too) */
     kit_term *k;
     struct ui_term *next;
 } ui_term;
@@ -51,7 +52,7 @@ static bool on_size(void *u, int what, int cols, int rows) {
         yc_msg *o = yc_msg_new(CMD_TERM_OPEN);
         o->thread = x->root; o->i3 = x->slot; o->i1 = cols; o->i2 = rows; o->seq = x->gen;
         o->ver = x->received;   /* 0 for a new one; after a reconnect, what it has: the core attaches it to the running shell */
-        if (x->command) { o->s1 = yb_strdup(x->command); o->s2 = x->cwd ? yb_strdup(x->cwd) : NULL; o->s3 = x->env ? yb_strdup(x->env) : NULL; }
+        if (x->command) { o->s1 = yb_strdup(x->command); o->s2 = x->cwd ? yb_strdup(x->cwd) : NULL; o->s3 = x->env ? yb_strdup(x->env) : NULL; o->s4 = x->run ? yb_strdup(x->run) : NULL; }
         yc_core_send(o);
         return !x->received;   /* attached again: what it shows stays */
     }
@@ -102,6 +103,7 @@ static void term_free(ui_term *x) {
     free(x->command);
     free(x->cwd);
     free(x->env);
+    free(x->run);
     free(x);
 }
 
@@ -162,9 +164,10 @@ uint64_t term_fed(int64_t root, int slot) {
 }
 
 /* only its own shell's: a closed tab's old shell may report after a new terminal took its place */
-void term_exited(int64_t root, int slot, int gen, int status, const char *why) {
+void term_exited(int64_t root, int slot, int gen, int status, const char *why, bool closed) {
     ui_term *x = term_get(root, slot, false);
     if (!x || x->gen != gen) return;
+    if (closed) { ui_term_closed(root, slot); return; }   /* another window closed it: its tab here goes too (the emulator with it) */
     kit_term_exited(x->k);
     x->exit_status = status;
     yb_snprintf(x->exit_why, sizeof x->exit_why, "%s", why ? why : "");
@@ -218,10 +221,11 @@ bool term_has_exited(int64_t root, int slot) {
 }
 
 /* a run configuration's command for a terminal not started yet (a fresh one: its tab was just made) */
-void term_set_command(int64_t root, int slot, const char *command, const char *cwd, const char *env) {
+void term_set_command(int64_t root, int slot, const char *name, const char *command, const char *cwd, const char *env) {
     ui_term *x = term_get(root, slot, true);
     if (!x) return;
-    free(x->command); free(x->cwd); free(x->env);
+    free(x->command); free(x->cwd); free(x->env); free(x->run);
+    x->run = name && *name ? yb_strdup(name) : NULL;
     x->command = command ? yb_strdup(command) : NULL;
     x->cwd = cwd ? yb_strdup(cwd) : NULL;
     x->env = env ? yb_strdup(env) : NULL;

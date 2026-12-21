@@ -28,6 +28,7 @@ typedef struct {
     uint32_t clients;             /* a bit each */
     int gen[YC_CLIENTS];
     char *command, *cwd, *env;    /* a run configuration's (CMD_TERM_OPEN's s1..s3), the last asked; NULL: the shell */
+    char *run;                    /* its name (s4), NULL none */
 } term_wait;
 
 typedef struct {
@@ -74,6 +75,10 @@ struct term_ref {
     double active_at[YC_CLIENTS];   /* yb_now of its last claim */
     int owner;                      /* -1: nobody's yet */
     int pty_cols, pty_rows;         /* the PTY's size now */
+    /* RK_TERMS: what every window calls it, so their tabs agree -- the number after the shell's name (1 the first: none
+     * shown), one more than the highest of the root's shells running when it started; a run configuration's name */
+    int num;
+    char run[64];
     char *ring;                  /* the bytes from offset start to sent, at offset % cap */
     size_t cap;
     uint64_t start;
@@ -188,21 +193,27 @@ static void wait_clear(term_wait *w) {
     free(w->command);
     free(w->cwd);
     free(w->env);
+    free(w->run);
     memset(w, 0, sizeof *w);
 }
 
 /* a client's terminal that will not get a shell: EV_TERM_EXIT with the reason (a YC_T id, or yc_t's), shown where its
  * output would be; the emulator otherwise stayed at "Starting the shell..." */
-static void tell_exit(int64_t root, int slot, int c, int gen, int status, const char *why) {
+static void exit_msg(int64_t root, int slot, int c, int gen, int status, const char *why, bool closed) {
     yc_msg *m = yc_msg_new(EV_TERM_EXIT);
     m->to = 1u << c;
     m->thread = root;
     m->i3 = slot;
     m->seq = gen;
     m->i1 = status;
+    m->i2 = closed;   /* a client closed it (CMD_TERM_CLOSE), or its folder went: every window's tab goes, not only the closer's */
     m->s1 = why ? yb_strdup(why) : NULL;
     yc_emit(m);
 }
+static void tell_exit(int64_t root, int slot, int c, int gen, int status, const char *why) { exit_msg(root, slot, c, gen, status, why, false); }
+
+/* the root's shells changed (one started, ended or was closed): RK_TERMS again, for every window's tabs */
+static void terms_changed(int64_t root) { if (root) yc_res_invalidate_root(RK_TERMS, root); }
 
 /* the folder of a root, as the terminals see it: being made (a worktree's `git worktree add` runs), not there (its
  * worktree failed or went), or there as far as the core knows (a folder deleted by hand: the PTY says so when it starts) */
@@ -341,7 +352,9 @@ static void on_shell_exit(yb_pty *p, int status, void *u) {
     }
     ring_free(r);
     free(r);
+    int64_t root = h->root;
     host_release(h);
+    terms_changed(root);
 }
 
 static const yb_pty_handlers HANDLERS = { on_data, on_shell_exit };
@@ -385,7 +398,8 @@ static char *chosen_shell(void) {
 
 /* the shell (or a run configuration's command) of slot `slot`, started now for client c; false: it could not start (c
  * told why). The entry is not released here: the caller does, once done with it. */
-static bool start_shell(term_host *h, int slot, int c, int gen, int cols, int rows, const char *command, const char *cwd, const char *env) {
+static bool start_shell(term_host *h, int slot, int c, int gen, int cols, int rows, const char *command, const char *cwd, const char *env,
+                        const char *run_name) {
     const char *folder = yc_root_path(h->root);
     char *err = NULL;
     term_ref *r = calloc(1, sizeof *r);
@@ -400,6 +414,9 @@ static bool start_shell(term_host *h, int slot, int c, int gen, int cols, int ro
     r->active_at[c] = yb_now();
     r->pty_cols = cols;
     r->pty_rows = rows;
+    for (int k = 0; k < YC_TERMS; k++) if (h->ref[k] && h->ref[k]->num >= r->num) r->num = h->ref[k]->num;
+    r->num++;
+    yb_clean_line(r->run, sizeof r->run, run_name, run_name ? strlen(run_name) : 0, sizeof r->run - 1);   /* (no tab or newline: RK_TERMS' fields) */
     char *dir = command && cwd && *cwd && strcmp(cwd, ".") && inside(cwd) ? yb_printf("%s/%s", folder, cwd) : yb_strdup(folder);
     char *extra[33] = { NULL };   /* a run configuration's environment: NAME=value, \x1f between */
     char *envs = command && env ? yb_strdup(env) : NULL;
@@ -425,10 +442,12 @@ static bool start_shell(term_host *h, int slot, int c, int gen, int cols, int ro
         return false;
     }
     h->ref[slot] = r;
+    terms_changed(h->root);
     return true;
 }
 
-void yc_term_open(int64_t root, int slot, int cols, int rows, int gen, uint64_t from, const char *command, const char *cwd, const char *env) {
+void yc_term_open(int64_t root, int slot, int cols, int rows, int gen, uint64_t from, const char *command, const char *cwd, const char *env,
+                  const char *run) {
     if (!slot_ok(slot)) return;
     int c = client_index();
     if (!yc_root_in_use(root)) { tell_exit(root, slot, c, gen, 127, YC_T("core-shell-failed")); return; }   /* only a project's folder or a thread's worktree */
@@ -453,6 +472,7 @@ void yc_term_open(int64_t root, int slot, int cols, int rows, int gen, uint64_t 
             w->command = command ? yb_strdup(command) : NULL;
             w->cwd = cwd ? yb_strdup(cwd) : NULL;
             w->env = env ? yb_strdup(env) : NULL;
+            w->run = run ? yb_strdup(run) : NULL;
         }
         w->clients |= 1u << c;
         w->gen[c] = gen;
@@ -460,7 +480,7 @@ void yc_term_open(int64_t root, int slot, int cols, int rows, int gen, uint64_t 
         w->rows = rows;
         return;
     }
-    start_shell(h, slot, c, gen, cols, rows, command, cwd, env);
+    start_shell(h, slot, c, gen, cols, rows, command, cwd, env, run);
     host_release(h);   /* (it could not start: the entry is free again) */
 }
 
@@ -478,7 +498,7 @@ void yc_term_folder_made(int64_t root, bool ok) {
         const char *why = NULL;   /* the clients not attached are told this */
         if (!ok) why = YC_T("core-term-no-worktree");
         else if (first < 0 || !yc_root_in_use(root)) why = YC_T("core-shell-failed");
-        else if (h->ref[k] || start_shell(h, k, first, w.gen[first], w.cols, w.rows, w.command, w.cwd, w.env)) {
+        else if (h->ref[k] || start_shell(h, k, first, w.gen[first], w.cols, w.rows, w.command, w.cwd, w.env, w.run)) {
             for (int c = 0; c < YC_CLIENTS; c++)
                 if ((w.clients & (1u << c)) && !(h->ref[k]->attached & (1u << c))) {
                     h->ref[k]->cols[c] = w.cols;   /* (the last size asked: each tells its own on its next resize) */
@@ -577,7 +597,7 @@ void yc_term_resize(int64_t root, int slot, int cols, int rows, bool take) {
 static void close_slots(term_host *h, int slot) {   /* -1: every one */
     for (int k = slot < 0 ? 0 : slot; k < (slot < 0 ? YC_TERMS : slot + 1) && k < YC_TERMS; k++) {
         if (h->wait[k].on) {   /* not started yet: the clients waiting are told it ended */
-            for (int c = 0; c < YC_CLIENTS; c++) if (h->wait[k].clients & (1u << c)) tell_exit(h->root, k, c, h->wait[k].gen[c], 0, NULL);
+            for (int c = 0; c < YC_CLIENTS; c++) if (h->wait[k].clients & (1u << c)) exit_msg(h->root, k, c, h->wait[k].gen[c], 0, NULL, true);
             wait_clear(&h->wait[k]);
         }
         if (!h->pty[k]) continue;
@@ -587,19 +607,30 @@ static void close_slots(term_host *h, int slot) {   /* -1: every one */
         h->ref[k] = NULL;
         yb_pty_close(p);   /* no callback follows, so the exit is reported here */
         for (int c = 0; ref && c < YC_CLIENTS; c++) {
-            if (!(ref->attached & (1u << c))) continue;
-            yc_msg *m = yc_msg_new(EV_TERM_EXIT);
-            m->to = 1u << c;
-            m->thread = h->root;
-            m->i3 = k;
-            m->seq = ref->gen[c];
-            m->i1 = 0;
-            yc_emit(m);
+            if (ref->attached & (1u << c)) exit_msg(h->root, k, c, ref->gen[c], 0, NULL, true);
         }
         if (ref) ring_free(ref);
         free(ref);
     }
+    int64_t root = h->root;
     host_release(h);
+    terms_changed(root);
+}
+
+/* RK_TERMS (id a root): its shells running, a line each: slot \t number \t a run configuration's name ("" a shell) */
+char *yc_res_terms_now(yc_rkey key, size_t *n, char **err) {
+    (void)err;
+    term_host *h = host_of(key.id, false);
+    yb_buf b = { 0 };
+    for (int k = 0; h && k < YC_TERMS; k++) {
+        term_ref *r = h->pty[k] ? h->ref[k] : NULL;
+        if (!r) continue;
+        char line[96];
+        yb_snprintf(line, sizeof line, "%d\t%d\t%s\n", k, r->num, r->run);
+        yb_buf_append(&b, line, strlen(line));
+    }
+    *n = b.len;
+    return b.p ? b.p : yb_strdup("");   /* (none running: an empty list, not "not there yet") */
 }
 
 void yc_term_close(int64_t root, int slot) {

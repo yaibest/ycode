@@ -62,7 +62,8 @@ enum {
     EV_TERM_DATA,      /* thread: the root (EV_PROJECT i1, EV_THREAD i3) whose shell it is, not a thread; i3 the terminal (0..YC_TERMS-1), seq its shell's generation (CMD_TERM_OPEN's), s1 bytes (i1 of them),
                           ver the offset of the first of them in the shell's output (CMD_TERM_ACK answers with offsets) */
     EV_TERM_EXIT,      /* thread the root, i3 the terminal, seq its generation, i1 exit status; s1 why it never ran (a YC_T text: its
-                        * worktree not made, the OS's words), NULL: it ran and ended */
+                        * worktree not made, the OS's words), NULL: it ran and ended; i2 1: closed (a client's CMD_TERM_CLOSE, or its
+                        * folder gone), not ended by itself: every window's tab of it goes */
     EV_FILE_SAVED,     /* thread the root, s1 path, i1 1 saved, s2 error text when not */
     EV_UI_STATE,       /* s1 the JSON the UI saved last time (CMD_UI_STATE_SAVE), after the projects and threads; not sent when there is none.
                           s2 an environment's id: CMD_UI_STATE_GET's answer (s1 NULL: none kept) */
@@ -197,7 +198,8 @@ enum {
                               thread; i3 the terminal (0..YC_TERMS-1), i1 cols, i2 rows, seq the UI's generation for it: echoed in its
                               events, so an old shell's exit is not taken for the one that replaced it; s1 a command line to run
                               instead of the shell (a run configuration), s2 its folder (relative), s3 its environment (as EV_RUN_CONFIGS);
-                              ver the offset of its output the client holds. A shell running there already is not opened again: the
+                              ver the offset of its output the client holds; s4 the run configuration's name (RK_TERMS). A shell
+                              running there already is not opened again: the
                               client is attached to it and sent what it lacks of the last YC_TERM_RING bytes (core/term/termhost.c) */
     CMD_RUN_CONFIGS,       /* thread the root: to edit them, .ycode/run.json written first when there is none; EV_RUN_CONFIGS */
     CMD_TERM_INPUT,        /* thread the root, i3, s1 bytes (i1 of them); seq 1: the emulator's reply to the shell's query (cursor
@@ -606,6 +608,10 @@ enum {
     RK_FILEHEAD,       /* plan 17 D5 (docs/mobile.md): id a root, n the bytes wanted (at most YC_FILEHEAD_MAX), path a text file
                           over 1 MB: "size \t cut (1: more after)" and a newline, then its start, ended at a line's end (a phone's
                           preview, without the whole file over the link). RES_ERROR: not there, not readable */
+    RK_TERMS,          /* id a root: its shells running (core/term/termhost.c), a line each: slot \t number \t a run configuration's
+                          name ("" a shell). Every window's terminal panel takes its tabs from it: one opened by another window
+                          shows here too, "+" takes a slot none runs, and the number after a shell's name is the core's, the same
+                          everywhere. Ended ones are not in it (a window's tab of one stays, with its output) */
     RK_KINDS
 };
 #define YC_FILEHEAD_MAX (1u << 20)

@@ -16,7 +16,8 @@ void term_feed(int64_t root, int slot, int gen, uint64_t at, const char *data, s
 void term_reattach_all(void);                          /* the link back: running emulators open again from what they hold */
 void term_test_size(int64_t root, int slot, int *cols, int *rows, unsigned long *claims);   /* the grid, focus claims (the self test) */
 const char *term_test_tail(int64_t root, int slot);   /* the last bytes fed (the self test) */
-void term_exited(int64_t root, int slot, int gen, int status, const char *why);   /* why: EV_TERM_EXIT s1 (it never ran), NULL none */
+/* why: EV_TERM_EXIT s1 (it never ran), NULL none; closed: its i2 (a window closed it, or its folder went: the tab goes) */
+void term_exited(int64_t root, int slot, int gen, int status, const char *why, bool closed);
 const char *term_test_exit_why(int64_t root, int slot);   /* the self test: that reason as the core sent it, "" none */
 void term_forget(int64_t root, int slot);                 /* -1: every one (the folder is gone) */
 void term_close(int64_t root, int slot);                /* a tab closed: its shell ends */
@@ -32,7 +33,7 @@ void term_test_effects(int64_t root, int slot, unsigned long *titles, unsigned l
 bool term_has_exited(int64_t root, int slot);
 int term_image_count(int64_t root, int slot);   /* Kitty images shown last frame (for the self test) */
 uint64_t term_fed(int64_t root, int slot);       /* output bytes the emulator took (for the self test) */
-void term_set_command(int64_t root, int slot, const char *command, const char *cwd, const char *env);   /* runs that, not the shell */
+void term_set_command(int64_t root, int slot, const char *name, const char *command, const char *cwd, const char *env);   /* runs that, not the shell; name: the configuration's */
 void term_stop(int64_t root, int slot);                 /* ends its program; the output stays */
 void term_focus(int64_t root, int slot);
 bool term_has_focus(int64_t root, int slot);

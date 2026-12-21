@@ -492,6 +492,7 @@ bool ui_term_panel_maximized(void);
 int ui_term_active_slot(int64_t root);
 void ui_term_panel_focus(int64_t root);
 void ui_term_reclaim(void);                       /* after a thread or project went: the panels of folders no one is on */
+void ui_term_closed(int64_t root, int slot);      /* another window closed that terminal (EV_TERM_EXIT i2): its tab goes */
 void ui_term_run_configs_edited(int64_t root);   /* EV_RUN_CONFIGS: .ycode/run.json is there, opened in a tab */
 char *ui_term_approvals(void);                    /* the run configurations agreed to, for the session */
 void ui_term_approvals_load(const char *text);
@@ -503,6 +504,9 @@ int ui_term_test_run_tab(int64_t root, const char *name);
 int ui_term_test_add(int64_t root);             /* self test */
 int ui_term_test_tabs(int64_t root);
 void ui_term_test_close_active(int64_t root);
+bool ui_term_test_has_slot(int64_t root, int slot);   /* a tab (or pane) of the panel shows that slot */
+void ui_term_test_activate(int64_t root, int slot);   /* its tab in front */
+void ui_term_test_close_slot(int64_t root, int slot); /* as its tab's close button */
 void ui_term_test_click_close(void);
 void ui_term_test_close_pane(void);   /* self test: the last pane closed by its bar's ×, its canvas already built that frame */
 int ui_term_test_panes(int64_t root);   /* panes in the tab in front */

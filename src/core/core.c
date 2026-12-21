@@ -2201,7 +2201,7 @@ static void handle(yc_msg *m) {
     case CMD_GIT_MESSAGE: if (folder) yc_job_git(m->kind, yc_root_project(m->thread), m->thread, folder, NULL, m->s2, 0); break;
     case CMD_GIT_STAGE: if (folder && m->s1) yc_job_stage(yc_root_project(m->thread), folder, m->s1, m->s2); break;
     /* the terminals' commands carry a root in `thread` (termhost.c), not a thread */
-    case CMD_TERM_OPEN: yc_term_open(m->thread, m->i3, m->i1, m->i2, m->seq, m->ver, m->s1, m->s2, m->s3); break;
+    case CMD_TERM_OPEN: yc_term_open(m->thread, m->i3, m->i1, m->i2, m->seq, m->ver, m->s1, m->s2, m->s3, m->s4); break;
     case CMD_TERM_DETACH: yc_term_detach(m->thread, m->i3); break;
     case CMD_RUN_CONFIGS: if (folder) yc_term_run_configs(m->thread); break;
     case CMD_TERM_INPUT: yc_term_input(m->thread, m->i3, m->s1, (size_t)m->i1, m->seq == 1); break;

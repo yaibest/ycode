@@ -10492,6 +10492,77 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yb_now() - 1.6;
             break;
         }
+        if (getenv("YCODE_SELFTEST_TERMLIST") && yb_now() - S.step_t > 1.5) {   /* a root's shells, two clients: the tabs follow the core's list */
+            /* a second client stood in for (in process: from 2, as TERMSIZE): a shell it opens gets a tab here; one it closes
+             * loses it, whether this window opened it (EV_TERM_EXIT i2) or never did (gone from RK_TERMS); one that ends by
+             * itself keeps its tab, with its output; "+" here takes a slot none runs */
+            static int phase, added, dropped, closed, kept, fresh;
+            static int64_t root;
+            static double at;
+            ui_thread *cur = model_thread(M.selected);
+            #define TL_SEND(kind_, slot_, ...) do { yc_msg *m_ = yc_msg_new(kind_); m_->thread = root; m_->i3 = slot_; m_->from = 2; __VA_ARGS__; yc_core_send(m_); } while (0)
+            #define TL_OPEN(slot_) TL_SEND(CMD_TERM_OPEN, slot_, m_->i1 = 80; m_->i2 = 20; m_->seq = 9000 + slot_; m_->ver = 0)
+            if (phase == 0) {
+                if (!cur) break;
+                root = cur->root;
+                M.term_open = true;
+                phase = 1; at = yb_now(); break;
+            }
+            if (phase == 1) {   /* this window's first shell up, slot 0 */
+                if (STILL_WAITING(!term_is_running(root, 0), at, 10)) break;
+                TL_OPEN(5);
+                at = yb_now(); phase = 2; break;
+            }
+            if (phase == 2) {   /* its tab here, behind */
+                added = ui_term_test_has_slot(root, 5) && ui_term_test_tabs(root) == 2;
+                if (STILL_WAITING(!added, at, 8)) break;
+                ui_term_test_add(root);   /* "+" here: a slot neither runs */
+                fresh = ui_term_test_tabs(root) == 3 && ui_term_active_slot(root) != 0 && ui_term_active_slot(root) != 5;
+                TL_SEND(CMD_TERM_CLOSE, 5, (void)0);   /* closed there, never opened here */
+                at = yb_now(); phase = 3; break;
+            }
+            if (phase == 3) {
+                dropped = !ui_term_test_has_slot(root, 5);
+                if (STILL_WAITING(!dropped, at, 8)) break;
+                TL_OPEN(6);
+                at = yb_now(); phase = 4; break;
+            }
+            if (phase == 4) {   /* opened here too, then closed there */
+                if (STILL_WAITING(!ui_term_test_has_slot(root, 6), at, 8)) break;
+                ui_term_test_activate(root, 6);
+                if (STILL_WAITING(!term_is_running(root, 6), at, 8)) break;
+                TL_SEND(CMD_TERM_CLOSE, 6, (void)0);
+                at = yb_now(); phase = 5; break;
+            }
+            if (phase == 5) {
+                closed = !ui_term_test_has_slot(root, 6);
+                if (STILL_WAITING(!closed, at, 8)) break;
+                TL_OPEN(7);
+                at = yb_now(); phase = 6; break;
+            }
+            if (phase == 6) {   /* opened here, then it ends by itself */
+                if (STILL_WAITING(!ui_term_test_has_slot(root, 7), at, 8)) break;
+                ui_term_test_activate(root, 7);
+                if (STILL_WAITING(!term_is_running(root, 7), at, 8)) break;
+                TL_SEND(CMD_TERM_INPUT, 7, m_->s1 = yb_strdup("exit\r"); m_->i1 = 5);
+                at = yb_now(); phase = 7; break;
+            }
+            if (phase == 7) {
+                if (STILL_WAITING(!term_has_exited(root, 7), at, 8)) break;
+                if (yb_now() - at < 1.0) break;   /* (RK_TERMS without it by now) */
+                kept = ui_term_test_has_slot(root, 7);
+                phase = 8; break;
+            }
+            #undef TL_SEND
+            #undef TL_OPEN
+            fprintf(stderr, "selftest: termlist added=%d fresh=%d dropped=%d closed=%d kept=%d\n", added, fresh, dropped, closed, kept);
+            ui_term_test_close_slot(root, 7);
+            while (ui_term_test_tabs(root) > 1) ui_term_test_close_active(root);
+            M.term_open = false;
+            clear_env("YCODE_SELFTEST_TERMLIST");
+            S.step_t = yb_now() - 1.6;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_TERMSIZE") && yb_now() - S.step_t > 1.5) {   /* one shell, two clients: its size is the one that acted last */
             /* a second client stood in for (in process: from 2, its events go nowhere; not with YCODE_WIRE, from is not on the wire): it attaches smaller, as a remote
              * window would; whose size the PTY has is read back with `stty size` after a tag (echo T$((n)): the tag only
@@ -11825,7 +11896,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             case 4:   /* the terminal: a command of fixed output (colors, bold, underline, a wide character), ended */
                 ui_pref_set(PREF_LAYOUT, LAYOUT_IDE);
                 ui_pref_set(PREF_DOCK_BENCH, 2);
-                term_set_command(t->root, 0, "printf '\\033[1mbold\\033[0m \\033[4munder\\033[0m \\033[31mred\\033[0m \\033[42mgreen\\033[0m \\346\\274\\242\\345\\255\\227 \\033[7minverse\\033[0m\\n'", NULL, NULL);
+                term_set_command(t->root, 0, NULL, "printf '\\033[1mbold\\033[0m \\033[4munder\\033[0m \\033[31mred\\033[0m \\033[42mgreen\\033[0m \\346\\274\\242\\345\\255\\227 \\033[7minverse\\033[0m\\n'", NULL, NULL);
                 M.term_open = true;
                 break;
             case 5:   /* the editor (step 4.5): a C file, its caret on a line (the gutter, highlighting, a long line, a problem) */

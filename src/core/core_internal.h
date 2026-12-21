@@ -1115,7 +1115,8 @@ void yc_files_save(int64_t root, const char *rel, const char *data, size_t n);  
 
 /* the shells belong to a root (a project's folder or a worktree), not a thread: CMD_TERM_* carry the root in `thread` */
 /* a shell in that slot, or (one runs there already) the asking client attached to it from offset `from` (what it holds) */
-void yc_term_open(int64_t root, int slot, int cols, int rows, int gen, uint64_t from, const char *command, const char *cwd, const char *env);
+void yc_term_open(int64_t root, int slot, int cols, int rows, int gen, uint64_t from, const char *command, const char *cwd, const char *env,
+                  const char *run);   /* run: a run configuration's name (RK_TERMS), NULL a shell */
 void yc_term_detach(int64_t root, int slot);   /* CMD_TERM_DETACH: the asking client stops getting its output */
 void yc_term_client_gone(int client);          /* a client's connection closed: its terminals read on without it */
 void yc_term_run_configs(int64_t root);   /* CMD_RUN_CONFIGS: to edit them */

@@ -37,6 +37,7 @@
 #define MAX_SPLIT 4
 #define MAX_RUNS 32
 #define TERM_NAME_MAX 128         /* a terminal's name as shown (its program's title is at most 120 bytes) */
+#define TERMS_WAIT 1.0            /* a new panel's first terminal waits this long for RK_TERMS (an older core never answers it) */
 
 typedef struct {
     int panes[MAX_SPLIT];         /* the slots side by side */
@@ -58,6 +59,15 @@ typedef struct {
     bool detected;
     char selected[64];            /* the one chosen; "" the first */
     char problems[512];           /* the file's problems told last, not told again */
+    /* The root's shells run in the core, shared by every window on it (another computer's, the phone's); which are
+     * running is RK_TERMS, and the tabs follow it: one started elsewhere gets a tab here, one closed elsewhere loses
+     * its tab (EV_TERM_EXIT i2: ui_term_closed), "+" takes a slot none runs. Before, each window kept its own list:
+     * another window's "+" picked a slot this one ran and attached to its shell, and this one never saw the third. */
+    bool listed[YC_TERMS];        /* running in the core, as RK_TERMS said last */
+    uint64_t terms_ver;           /* the RK_TERMS taken */
+    bool terms_seen;              /* one came (an empty list too) */
+    bool placeholder;             /* tabs[0] is the one a new panel starts with, not opened yet: it goes if others run */
+    double wait_since;            /* cui_time when it first waited for RK_TERMS (TERMS_WAIT), 0 not yet */
 } panel_state;
 
 static panel_state panels[MAX_PANELS];
@@ -78,6 +88,7 @@ static panel_state *panel_of(int64_t root, bool create) {
     s->root = root;
     s->n = 1;   /* the first terminal: slot 0 */
     s->tabs[0].npanes = 1;
+    s->placeholder = true;
     return s;
 }
 
@@ -138,6 +149,7 @@ static int slots_used(const panel_state *s) {
 static int new_slot(panel_state *s) {
     bool used[YC_TERMS] = { false };
     for (int i = 0; i < s->n; i++) for (int k = 0; k < s->tabs[i].npanes; k++) used[s->tabs[i].panes[k]] = true;
+    for (int k = 0; k < YC_TERMS; k++) used[k] |= s->listed[k];   /* another window's shell: not attached to by mistake */
     int slot = 0;
     while (slot < YC_TERMS && used[slot]) slot++;
     if (slot == YC_TERMS) return -1;
@@ -150,6 +162,7 @@ static int new_slot(panel_state *s) {
 
 static int add_terminal(panel_state *s) {
     if (s->n >= YC_TERMS || slots_used(s) >= YC_TERMS) return -1;
+    s->placeholder = false;
     int slot = new_slot(s);
     if (slot < 0) return -1;
     term_tab *tab = &s->tabs[s->n];
@@ -181,27 +194,112 @@ static void fresh_first(panel_state *s, int slot) {   /* the last one closed: th
     s->tabs[0].npanes = 1;
     s->active = 0;
     s->names[slot] = 0;
+    s->placeholder = true;
 }
 
-static void close_tab(panel_state *s, int index) {
+/* a terminal's tab or pane goes: end, its shell ends (the person closed it here); else the shell went already (closed in
+ * another window, or never opened here and gone from RK_TERMS): only the emulator goes */
+static void let_go(panel_state *s, int slot, bool end) {
+    if (end) term_close(s->root, slot);
+    else term_forget(s->root, slot);
+    s->names[slot] = 0;
+    s->listed[slot] = false;   /* (ended: a slot used again at once is not taken for one gone from the list) */
+}
+
+static void close_tab_as(panel_state *s, int index, bool end) {
     term_tab *tab = &s->tabs[index];
     int first = tab->panes[0];
-    for (int k = 0; k < tab->npanes; k++) { term_close(s->root, tab->panes[k]); s->names[tab->panes[k]] = 0; }
+    for (int k = 0; k < tab->npanes; k++) let_go(s, tab->panes[k], end);
     memmove(&s->tabs[index], &s->tabs[index + 1], sizeof s->tabs[0] * (size_t)(s->n - index - 1));
     s->n--;
-    if (s->active >= s->n) s->active = s->n - 1;
+    if (s->active > index || s->active >= s->n) s->active = s->active > 0 ? s->active - 1 : 0;
     if (!s->n) fresh_first(s, first);
 }
+static void close_tab(panel_state *s, int index) { close_tab_as(s, index, true); }
 
-static void close_pane(panel_state *s, int index, int pane) {
+static void close_pane_as(panel_state *s, int index, int pane, bool end) {
     term_tab *tab = &s->tabs[index];
-    if (tab->npanes <= 1) { close_tab(s, index); return; }
-    term_close(s->root, tab->panes[pane]);
-    s->names[tab->panes[pane]] = 0;
+    if (tab->npanes <= 1) { close_tab_as(s, index, end); return; }
+    let_go(s, tab->panes[pane], end);
     memmove(&tab->panes[pane], &tab->panes[pane + 1], sizeof tab->panes[0] * (size_t)(tab->npanes - pane - 1));
     tab->npanes--;
     if (tab->focus >= tab->npanes) tab->focus = tab->npanes - 1;
-    term_focus(s->root, tab->panes[tab->focus]);
+    if (end) term_focus(s->root, tab->panes[tab->focus]);
+}
+static void close_pane(panel_state *s, int index, int pane) { close_pane_as(s, index, pane, true); }
+
+static bool find_slot(const panel_state *s, int slot, int *index, int *pane) {
+    for (int i = 0; i < s->n; i++)
+        for (int k = 0; k < s->tabs[i].npanes; k++)
+            if (s->tabs[i].panes[k] == slot) { if (index) *index = i; if (pane) *pane = k; return true; }
+    return false;
+}
+
+/* opened here: its emulator started (running, or ended with its output) */
+static bool opened_here(const panel_state *s, int slot) { return term_is_running(s->root, slot) || term_has_exited(s->root, slot); }
+
+/* RK_TERMS: "slot \t number \t run configuration" a line, the root's shells running (core/term/termhost.c). Taken once a
+ * version: another window's shell gets a tab here (behind the others, not in front); one never opened here and gone
+ * goes; a new panel's first tab, not opened yet, goes when others run (it would have started one more); the numbers
+ * after the shells' names are the core's. */
+static void sync_terms(panel_state *s, const ui_res *res) {
+    if (!res || res->state != RS_READY || (s->terms_seen && res->ver == s->terms_ver)) return;
+    s->terms_ver = res->ver;
+    s->terms_seen = true;
+    bool live[YC_TERMS] = { false };
+    int num[YC_TERMS] = { 0 };
+    char run[YC_TERMS][64];
+    memset(run, 0, sizeof run);
+    for (const char *p = res->blob ? res->blob : ""; *p;) {
+        const char *e = strchr(p, '\n');
+        size_t n = e ? (size_t)(e - p) : strlen(p);
+        char row[128];
+        yb_snprintf(row, sizeof row, "%.*s", (int)(n < sizeof row ? n : sizeof row - 1), p);
+        char *t1 = strchr(row, '\t'), *t2 = t1 ? strchr(t1 + 1, '\t') : NULL;
+        int slot = atoi(row);
+        if (t1 && t2 && slot >= 0 && slot < YC_TERMS) {
+            live[slot] = true;
+            num[slot] = atoi(t1 + 1);
+            yb_snprintf(run[slot], sizeof run[slot], "%s", t2 + 1);
+        }
+        p = e ? e + 1 : p + n;
+    }
+    for (int i = s->n - 1; i >= 0; i--)   /* gone, never opened here */
+        for (int k = s->tabs[i].npanes - 1; k >= 0 && i < s->n; k--) {
+            int slot = s->tabs[i].panes[k];
+            if (s->listed[slot] && !live[slot] && !opened_here(s, slot)) close_pane_as(s, i, k, false);
+        }
+    bool others = false;
+    for (int k = 0; k < YC_TERMS; k++) {
+        if (!live[k] || find_slot(s, k, NULL, NULL)) continue;
+        if (s->n >= YC_TERMS || slots_used(s) >= YC_TERMS) break;
+        term_tab *tab = &s->tabs[s->n++];
+        memset(tab, 0, sizeof *tab);
+        tab->panes[0] = k;
+        tab->npanes = 1;
+        yb_snprintf(tab->run, sizeof tab->run, "%s", run[k]);
+        others = true;
+    }
+    int first = s->tabs[0].panes[0];
+    if (s->placeholder && s->n > 1 && s->tabs[0].npanes == 1 && !live[first] && !opened_here(s, first)) {
+        memmove(&s->tabs[0], &s->tabs[1], sizeof s->tabs[0] * (size_t)(s->n - 1));
+        s->n--;
+        s->active = 0;
+        term_forget(s->root, first);
+    }
+    if (others || opened_here(s, s->tabs[0].panes[0])) s->placeholder = false;
+    for (int k = 0; k < YC_TERMS; k++) {
+        if (live[k] && num[k] > 0) s->names[k] = num[k];
+        s->listed[k] = live[k];
+    }
+}
+
+/* EV_TERM_EXIT i2 (term.c): a terminal closed in another window (or its folder went): its tab here goes too */
+void ui_term_closed(int64_t root, int slot) {
+    panel_state *s = panel_of(root, false);
+    int index, pane;
+    if (s && find_slot(s, slot, &index, &pane)) close_pane_as(s, index, pane, false);
+    else term_forget(root, slot);
 }
 
 /* ---- run configurations ---- */
@@ -278,7 +376,7 @@ static void start_run(panel_state *s, const run_config *r) {
         if (slot < 0) return;
         yb_snprintf(s->tabs[s->active].run, sizeof s->tabs[0].run, "%s", r->name);
     }
-    term_set_command(s->root, slot, r->command, r->cwd, r->env);
+    term_set_command(s->root, slot, r->name, r->command, r->cwd, r->env);
     term_focus(s->root, slot);
     ui_term_show(true);
 }
@@ -597,9 +695,19 @@ void ui_term_panel(cui_ctx *ui, int64_t root, float height) {
     if (!root) return;
     panel_state *s = panel_of(root, true);
     parse_runs(s, ui_res_use(ui_rkey(RK_RUNCONFIGS, root), YC_PRIO_PREFETCH));
+    const ui_res *terms = ui_res_use(ui_rkey(RK_TERMS, root), YC_PRIO_VISIBLE);
+    sync_terms(s, terms);
+    /* a new panel's first terminal waits for the list (one running elsewhere is shown instead of starting another) */
+    bool wait = s->placeholder && !s->terms_seen && terms->state != RS_ERROR;
+    if (wait) {
+        if (!s->wait_since) s->wait_since = cui_time(ui);
+        wait = cui_time(ui) - s->wait_since < TERMS_WAIT;
+        if (wait) cui_request_wakeup(ui, 0.1f);
+    }
     cui_push_id_int(ui, (int)root);
     header(ui, s);
-    if (s->n > 0) panes(ui, s, height - HEADER);
+    if (wait) kit_skeleton(ui, "term-wait", 3, 18, 0, s->wait_since);
+    else if (s->n > 0) panes(ui, s, height - HEADER);
     cui_pop_id(ui);
     approval_dialog(ui);
 }
@@ -639,6 +747,17 @@ void ui_term_test_close_pane(void) { test_close_pane = true; }
 int ui_term_test_panes(int64_t root) { panel_state *s = panel_of(root, false); return s && s->n ? s->tabs[s->active].npanes : 0; }
 void ui_term_test_maximize(bool on) { maximized = on; }
 void ui_term_test_close_active(int64_t root) { panel_state *s = panel_of(root, false); if (s && s->n) close_tab(s, s->active); }
+bool ui_term_test_has_slot(int64_t root, int slot) { panel_state *s = panel_of(root, false); return s && find_slot(s, slot, NULL, NULL); }
+void ui_term_test_activate(int64_t root, int slot) {
+    panel_state *s = panel_of(root, false);
+    int i;
+    if (s && find_slot(s, slot, &i, NULL)) { s->active = i; term_focus(root, slot); }
+}
+void ui_term_test_close_slot(int64_t root, int slot) {
+    panel_state *s = panel_of(root, false);
+    int i, k;
+    if (s && find_slot(s, slot, &i, &k)) close_pane(s, i, k);
+}
 /* the folders no project or thread is on any more: their panels and emulators go (the core ends their
  * shells: termhost.c yc_term_reclaim). After EV_THREAD_GONE and EV_PROJECT_GONE. */
 void ui_term_reclaim(void) {

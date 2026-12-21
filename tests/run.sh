@@ -1652,6 +1652,13 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/dat
 if grep -q "selftest: termattach before=1 quiet=1 replayed=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    terminal: detached, read on, attached again from its offset"
 else echo "FAIL  terminal: detached, read on, attached again from its offset"; grep "selftest: termattach\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
+# a root's shells, two clients (a remote window stood in for): the panel's tabs follow the core's list (RK_TERMS): the
+# other's shell gets a tab, one it closes loses it (opened here or not), one that ends by itself keeps it
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_TERMLIST=1 "$BIN" 2>&1)
+if grep -q "selftest: termlist added=1 fresh=1 dropped=1 closed=1 kept=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    terminal: two clients, one list of the root's shells"
+else echo "FAIL  terminal: two clients, one list of the root's shells"; grep "selftest: termlist\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 # one shell, two clients (a remote window stood in for): the PTY has the size of the one that typed, opened it or took focus
 # last; the other's layout only noted; the one holding it gone, the other's size again; the other attaching again or
 # answering the shell's queries in the background takes nothing, and its answers are dropped
