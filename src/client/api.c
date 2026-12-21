@@ -45,7 +45,7 @@ typedef struct inbox {
     char *data;               /* JSON, a picture's bytes, input bytes (owned) */
     size_t n;
     int64_t a, b;             /* thread and project (ATTACH); root (T*) */
-    int i1, i2, i3, i4;       /* ATTACH: seq, kind; T*: idx, cols, rows; TACK: gen */
+    int i1, i2, i3, i4;       /* ATTACH: seq, kind; T*: idx, cols, rows; TACK: gen; TINPUT i4: 1 the emulator's replies */
     uint64_t off;             /* TACK: the offset */
     char *name;               /* ATTACH: a file's name */
     struct inbox *next;
@@ -265,7 +265,7 @@ static void on_link(uv_async_t *a) {
         if (m->kind == EV_TERM_DATA && m->i1 > 0 && m->s1) {   /* the bytes kept for the app; acked as it reads them */
             if (ycc_term_data(m->thread, m->i3, m->seq, m->ver, m->s1, (size_t)m->i1)) cmodel_dirty_term(m->thread, m->i3);
         }
-        if (m->kind == EV_TERM_EXIT) { ycc_term_exit(m->thread, m->i3, m->seq, m->i1, m->s1); cmodel_dirty_term(m->thread, m->i3); }
+        if (m->kind == EV_TERM_EXIT) { ycc_term_exit(m->thread, m->i3, m->seq, m->i1, m->s1, m->i2 == 1); cmodel_dirty_term(m->thread, m->i3); }
         if (m->kind == EV_LINK && m->i2) terms_again();
         if (L.linked && m->kind != EV_RES) cmodel_apply(m);
         yc_msg_free(m);
@@ -324,6 +324,7 @@ static const char *run_in(inbox *in) {
         m->i3 = in->i1;
         m->i1 = (int)in->n;
         m->s1 = in->data; in->data = NULL;
+        m->seq = in->i4;   /* 1: replies, not typed (they take no size) */
         break;
     case IN_TRESIZE:
         m = yc_msg_new(CMD_TERM_RESIZE);
@@ -530,7 +531,7 @@ static void loop_main(void *arg) {
 static bool push(inbox *in) {
     uv_mutex_lock(&L.lock);
     inbox *t = L.in_tail;
-    if (in->type == IN_TINPUT && t && t->type == IN_TINPUT && t->a == in->a && t->i1 == in->i1 && t->n + in->n <= TINPUT_MERGE) {
+    if (in->type == IN_TINPUT && t && t->type == IN_TINPUT && t->a == in->a && t->i1 == in->i1 && t->i4 == in->i4 && t->n + in->n <= TINPUT_MERGE) {   /* (replies not with keys) */
         char *grown = realloc(t->data, t->n + in->n);   /* (small: bounded by TINPUT_MERGE) */
         if (!grown) abort();
         memcpy(grown + t->n, in->data, in->n);
@@ -630,19 +631,29 @@ bool ycc_attach(ycc *c, int64_t thread, int64_t project, int seq, int kind, cons
     return push(in);
 }
 
-static bool term_entry(ycc *c, int type, int64_t root, int idx, int cols, int rows, const char *bytes, size_t len) {
+static bool term_entry_as(ycc *c, int type, int64_t root, int idx, int cols, int rows, const char *bytes, size_t len, bool reply) {
     if (!c || idx < 0 || idx >= YC_TERMS || root <= 0) return false;
     inbox *in = entry(type);
     in->a = root;
     in->i1 = idx;
     in->i2 = cols;
     in->i3 = rows;
+    in->i4 = reply;
     if (bytes && len) { in->data = yb_strndup(bytes, len); in->n = len; }
     return push(in);
 }
 
+static bool term_entry(ycc *c, int type, int64_t root, int idx, int cols, int rows, const char *bytes, size_t len) {
+    return term_entry_as(c, type, root, idx, cols, rows, bytes, len, false);
+}
+
 bool ycc_term_open(ycc *c, int64_t root, int idx, int cols, int rows) { return cols > 0 && rows > 0 && term_entry(c, IN_TOPEN, root, idx, cols, rows, NULL, 0); }
-bool ycc_term_input(ycc *c, int64_t root, int idx, const char *bytes, size_t len) { return bytes && len && len <= TINPUT_MERGE && term_entry(c, IN_TINPUT, root, idx, 0, 0, bytes, len); }
+bool ycc_term_input(ycc *c, int64_t root, int idx, const char *bytes, size_t len) {   /* (replies told apart by their shape) */
+    return bytes && len && len <= TINPUT_MERGE && term_entry_as(c, IN_TINPUT, root, idx, 0, 0, bytes, len, ycc_term_looks_reply(bytes, len));
+}
+bool ycc_term_reply(ycc *c, int64_t root, int idx, const char *bytes, size_t len) {
+    return bytes && len && len <= TINPUT_MERGE && term_entry_as(c, IN_TINPUT, root, idx, 0, 0, bytes, len, true);
+}
 bool ycc_term_resize(ycc *c, int64_t root, int idx, int cols, int rows) { return cols > 0 && rows > 0 && term_entry(c, IN_TRESIZE, root, idx, cols, rows, NULL, 0); }
 bool ycc_term_close(ycc *c, int64_t root, int idx) { return term_entry(c, IN_TCLOSE, root, idx, 0, 0, NULL, 0); }
 

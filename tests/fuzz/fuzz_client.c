@@ -104,7 +104,8 @@ int LLVMFuzzerTestOneInput(const uint8_t *d, size_t n) {
             int gen = ycc_term_open_slot(m->thread, m->i3 & 7, &holds);
             m->ver = (uint64_t)byte() << (byte() % 24);
             if (m->kind == EV_TERM_DATA && m->s1) ycc_term_data(m->thread, m->i3 & 7, gen + (byte() % 4 == 0), m->ver, m->s1, strlen(m->s1));
-            else ycc_term_exit(m->thread, m->i3 & 7, gen, m->i1, m->s1);
+            else ycc_term_exit(m->thread, m->i3 & 7, gen, m->i1, m->s1, m->i2 == 1);
+            if (m->s1) (void)ycc_term_looks_reply(m->s1, strlen(m->s1));   /* (the app's bytes in another life: any) */
             char buf[512];
             uint64_t from, ack;
             bool ex;
@@ -142,7 +143,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *d, size_t n) {
         snprintf(key, sizeof key, "bgcmd:%d:b1", i); check(key);
         snprintf(key, sizeof key, "tr:%d:1:zh-CN", i); check(key);
         for (int s = 0; s < 8; s++) { snprintf(key, sizeof key, "item:%d:%d", i, s); check(key); }
-        const char *more[] = { "topts:%d:mock", "dir:%d:", "file:%d:a.c", "changes:%d:1", "wchanges:%d", "diff:%d:1:a.c", "wdiff:%d:a.c", "files:%d:a", "files:%d:", "term:%d:0" };
+        const char *more[] = { "topts:%d:mock", "dir:%d:", "file:%d:a.c", "changes:%d:1", "wchanges:%d", "diff:%d:1:a.c", "wdiff:%d:a.c", "files:%d:a", "files:%d:", "term:%d:0", "terms:%d" };
         for (size_t q = 0; q < sizeof more / sizeof more[0]; q++) { snprintf(key, sizeof key, more[q], i); check(key); }
     }
     cmodel_dirty_clear();

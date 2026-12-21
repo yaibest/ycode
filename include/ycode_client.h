@@ -79,12 +79,19 @@ char *ycc_stats(ycc *c);
  * too many waiting */
 bool ycc_attach(ycc *c, int64_t thread, int64_t project, int seq, int kind, const char *name, const void *data, size_t len);
 
-/* Terminals: a folder's shells on the host (root: a thread's "root" or a project's), idx 0..7. The bytes are a
- * stream for the app's terminal view to parse; the "term:<root>:<idx>" view says whether it is open, has ended, and
- * how much is waiting -- use it to be woken, then take the bytes. Opening one that runs already attaches to it (from
- * what this library holds). false: no room (16 at once) or too many waiting */
+/* Terminals: a folder's shells on the host (root: a thread's "root" or a project's), idx 0..7, shared with every window
+ * on that folder. The bytes are a stream for the app's terminal view to parse; the "term:<root>:<idx>" view says whether
+ * it is open, has ended ("closed": a window closed it, so its tab goes; else it ended by itself), and how much is waiting
+ * -- use it to be woken, then take the bytes. "terms:<root>" lists the shells running there, the windows' too
+ * ({"terms": [{"idx", "num" (the number after the shell's name, 1 the first: none shown), "run" (a run configuration's
+ * name, "" a shell)}]}): open one of those to see it, a free idx for a new one. Opening one that runs already attaches to
+ * it (from what this library holds). false: no room (16 at once) or too many waiting */
 bool ycc_term_open(ycc *c, int64_t root, int idx, int cols, int rows);
-bool ycc_term_input(ycc *c, int64_t root, int idx, const char *bytes, size_t len);
+bool ycc_term_input(ycc *c, int64_t root, int idx, const char *bytes, size_t len);   /* keys; replies told by their shape */
+/* the terminal view's replies to its program (cursor position, device attributes, colors), for a view that tells them
+ * from keys: they do not take the shell's size from the window the person uses (ycc_term_input guesses for one that
+ * does not) */
+bool ycc_term_reply(ycc *c, int64_t root, int idx, const char *bytes, size_t len);
 bool ycc_term_resize(ycc *c, int64_t root, int idx, int cols, int rows);
 bool ycc_term_close(ycc *c, int64_t root, int idx);   /* the shell ends */
 /* the bytes not taken yet, at most cap; *exited the shell has ended (*status its exit status). Returns how many */

@@ -8,7 +8,7 @@
 /* one terminal: a ring of the bytes received and not taken yet. received is the offset just past the last byte
  * received, taken the offset just past the last byte the app read; the ring holds [taken, received) */
 typedef struct {
-    bool on, exited;
+    bool on, exited, closed;   /* closed: by a window (EV_TERM_EXIT i2), not ended by itself: the app's tab of it goes */
     int64_t root;
     int idx, gen, status;
     uint64_t received, taken, acked;
@@ -102,12 +102,13 @@ bool ycc_term_data(int64_t root, int idx, int gen, uint64_t at, const char *data
     return true;
 }
 
-void ycc_term_exit(int64_t root, int idx, int gen, int status, const char *why) {
+void ycc_term_exit(int64_t root, int idx, int gen, int status, const char *why, bool closed) {
     ensure();
     uv_mutex_lock(&T.lock);
     term *x = find(root, idx);
     if (x && x->gen == gen) {
         x->exited = true;
+        x->closed = closed;
         x->status = status;
         yb_snprintf(x->why, sizeof x->why, "%s", why ? why : "");
     }
@@ -166,6 +167,7 @@ bool ycc_term_info_of(int64_t root, int idx, ycc_term_info *out) {
     if (x) {
         out->open = true;
         out->exited = x->exited;
+        out->closed = x->closed;
         out->status = x->status;
         out->gen = x->gen;
         out->received = x->received;
@@ -176,4 +178,56 @@ bool ycc_term_info_of(int64_t root, int idx, ycc_term_info *out) {
     }
     uv_mutex_unlock(&T.lock);
     return x != NULL;
+}
+
+/* One reply a terminal emulator sends its program on its own, at s (n bytes): its length, 0 when it is not one. Replies
+ * are what no key makes: device attributes (CSI ? / > ... c), a mode's report (CSI ... $ y), the keyboard flags (CSI ? ...
+ * u), the status (CSI ... n), the cursor's position (CSI row ; col R, but not CSI 1 ; 2..16 R: F3 with a modifier),
+ * window reports (CSI ... t), focus in and out (CSI I, CSI O), and every OSC (ended by BEL or ST) and DCS (ST). */
+static size_t reply_len(const unsigned char *s, size_t n) {
+    if (n < 3 || s[0] != 0x1b) return 0;
+    if (s[1] == ']' || s[1] == 'P') {
+        for (size_t i = 2; i < n; i++) {
+            if (s[1] == ']' && s[i] == 0x07) return i + 1;
+            if (s[i] == 0x1b) return i + 1 < n && s[i + 1] == '\\' ? i + 2 : 0;
+        }
+        return 0;   /* (not ended: not one whole) */
+    }
+    if (s[1] != '[') return 0;
+    size_t i = 2;
+    unsigned char lead = 0;
+    if (s[i] == '?' || s[i] == '>' || s[i] == '=') lead = s[i++];
+    size_t from = i;
+    int semis = 0;
+    while (i < n && ((s[i] >= '0' && s[i] <= '9') || s[i] == ';')) semis += s[i++] == ';';
+    size_t params = i - from;
+    bool dollar = i < n && s[i] == '$';
+    if (dollar) i++;
+    if (i >= n) return 0;
+    switch (s[i]) {
+    case 'c': return (lead == '?' || lead == '>') && !dollar ? i + 1 : 0;
+    case 'y': return dollar ? i + 1 : 0;
+    case 'u': return lead == '?' && !dollar ? i + 1 : 0;
+    case 'n': case 't': return !lead && !dollar && params ? i + 1 : 0;
+    case 'I': case 'O': return !lead && !dollar && !params ? i + 1 : 0;
+    case 'R': {
+        if (dollar || (lead && lead != '?') || semis < 1) return 0;
+        if (!lead && semis == 1 && params >= 3 && s[from] == '1' && s[from + 1] == ';') {   /* row 1: F3 with a modifier, or a column past 16 */
+            int col = atoi((const char *)s + from + 2);
+            if (col >= 2 && col <= 16) return 0;
+        }
+        return i + 1;
+    }
+    default: return 0;
+    }
+}
+
+bool ycc_term_looks_reply(const char *s, size_t n) {
+    if (!s || !n) return false;
+    for (size_t at = 0; at < n;) {
+        size_t k = reply_len((const unsigned char *)s + at, n - at);
+        if (!k) return false;
+        at += k;
+    }
+    return true;
 }

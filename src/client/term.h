@@ -24,7 +24,7 @@ void ycc_term_reset(void);   /* every terminal gone (another environment, closin
 int ycc_term_open_slot(int64_t root, int idx, uint64_t *holds);
 /* EV_TERM_DATA: bytes at offset at; false when it is not one of ours (another generation, closed) */
 bool ycc_term_data(int64_t root, int idx, int gen, uint64_t at, const char *data, size_t n);
-void ycc_term_exit(int64_t root, int idx, int gen, int status, const char *why);
+void ycc_term_exit(int64_t root, int idx, int gen, int status, const char *why, bool closed);   /* closed: EV_TERM_EXIT i2 */
 void ycc_term_close_slot(int64_t root, int idx);
 /* the terminals open, for opening again after the link came back: each one's root, idx, generation and offset held */
 int ycc_term_list(int64_t *roots, int *idxs, int *gens, uint64_t *holds, int cap);
@@ -35,7 +35,12 @@ int ycc_term_list(int64_t *roots, int *idxs, int *gens, uint64_t *holds, int cap
 size_t ycc_term_take(int64_t root, int idx, char *out, size_t cap, uint64_t *from, bool *exited, int *status, uint64_t *ack, int *gen);
 
 /* ---- either ---- */
-typedef struct { bool open, exited; int status, gen; uint64_t received, taken; size_t buffered; char why[200]; unsigned long dropped; } ycc_term_info;
+typedef struct { bool open, exited, closed; int status, gen; uint64_t received, taken; size_t buffered; char why[200]; unsigned long dropped; } ycc_term_info;
 bool ycc_term_info_of(int64_t root, int idx, ycc_term_info *out);
+
+/* bytes the app's terminal view sent that are, whole, replies its emulator made on its own (device attributes, the
+ * cursor's position, colors, a mode's report, focus): no one typed them, so they do not take the shell's size
+ * (CMD_TERM_INPUT seq 1; core/term/termhost.c). For a view that sends both the same way (SwiftTerm's send) */
+bool ycc_term_looks_reply(const char *s, size_t n);
 
 #endif

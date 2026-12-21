@@ -450,16 +450,27 @@ static void test_term(void) {
     while ((n = ycc_term_take(5, 0, chunk, sizeof chunk, &from, &exited, &status, &ack, &gen))) if (ack) last_ack = ack;
     CHECK(last_ack == 23 + YCC_TERM_KEEP + 100 && from == last_ack);   /* read to the end: acked to the end */
     free(big);
-    ycc_term_exit(5, 0, g, 3, NULL);
-    CHECK(ycc_term_info_of(5, 0, &ti) && ti.exited && ti.status == 3);
+    ycc_term_exit(5, 0, g, 3, NULL, false);
+    CHECK(ycc_term_info_of(5, 0, &ti) && ti.exited && ti.status == 3 && !ti.closed);
     uint64_t h2 = 0;
     int g2 = ycc_term_open_slot(5, 0, &h2);   /* ended: opened again is a new one */
     CHECK(g2 > g && h2 == 0);
     for (int i = 1; i < YCC_TERMS_MAX; i++) ycc_term_open_slot(100 + i, 0, &h2);
     CHECK(ycc_term_open_slot(999, 0, &h2) == -1 && ycc_term_open_slot(5, 9, &h2) == -1);   /* full; idx past YC_TERMS */
+    ycc_term_exit(5, 0, g2, 0, NULL, true);   /* closed by a window: its tab goes */
+    CHECK(ycc_term_info_of(5, 0, &ti) && ti.exited && ti.closed);
     ycc_term_close_slot(5, 0);
     CHECK(!ycc_term_info_of(5, 0, &ti));
     ycc_term_reset();
+    /* the emulator's replies told from keys by their shape (SwiftTerm sends both the same way) */
+    static const char *replies[] = { "\033[?62;22c", "\033[>1;10;0c", "\033[24;80R", "\033[1;1R", "\033[1;40R", "\033[?1;2;1R",
+                                     "\033]11;rgb:1e1e/1e1e/1e1e\033\\", "\033]10;rgb:ffff/ffff/ffff\007", "\033P1+r696e646e=78\033\\",
+                                     "\033[?2004;1$y", "\033[?0u", "\033[0n", "\033[8;24;80t", "\033[I", "\033[O",
+                                     "\033]11;rgb:0/0/0\007\033[5;1R\033[?62c" };
+    for (size_t i = 0; i < sizeof replies / sizeof replies[0]; i++) CHECK(ycc_term_looks_reply(replies[i], strlen(replies[i])));
+    static const char *keys[] = { "a", "ls\r", "\033", "\033[A", "\033[1;5A", "\033[3~", "\033[Z", "\033OP", "\033[1;2R", "\033[1;5R",
+                                  "\033[97;5u", "\033[<0;10;5M", "\033[?62;22", "\033]11;rgb:0/0/0", "\033[?62cx", "\033[200~hi\033[201~" };
+    for (size_t i = 0; i < sizeof keys / sizeof keys[0]; i++) CHECK(!ycc_term_looks_reply(keys[i], strlen(keys[i])));
 }
 
 /* a resource as the core would send it, to a key the views use */
@@ -536,6 +547,16 @@ static void test_res_views(void) {
         yyjson_doc_free(d);
         const char ws[] = "deletable\t1\nchanged\t2\nahead\t3\nignored\t4\t8192\nbuild/out.o\n";   /* deleting a worktree */
         feed(RK_WTSUMMARY, 9, 0, NULL, ws, sizeof ws - 1);
+        const char tl[] = "0\t1\t\n3\t2\tbuild (go)\n";   /* a folder's shells running (RK_TERMS), a window's too */
+        feed(RK_TERMS, 9, 0, NULL, tl, sizeof tl - 1);
+        d = view("terms:9");
+        o = yyjson_doc_get_root(d);
+        {
+            yyjson_val *ts = yyjson_obj_get(o, "terms"), *t1 = yyjson_arr_get(ts, 1);
+            CHECK(yyjson_arr_size(ts) == 2 && yyjson_get_int(yyjson_obj_get(t1, "idx")) == 3 && yyjson_get_int(yyjson_obj_get(t1, "num")) == 2
+                  && !strcmp(yyjson_get_str(yyjson_obj_get(t1, "run")), "build (go)") && !strcmp(yyjson_get_str(yyjson_obj_get(yyjson_arr_get(ts, 0), "run")), ""));
+        }
+        yyjson_doc_free(d);
         d = view("wtsum:9");
         o = yyjson_doc_get_root(d);
         CHECK(yyjson_get_bool(yyjson_obj_get(o, "deletable")) && yyjson_get_int(yyjson_obj_get(o, "ahead")) == 3

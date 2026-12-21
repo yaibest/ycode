@@ -180,7 +180,8 @@ CI 还没加这两个目标（要 macOS 上的 Xcode 和 NDK），记在“还�
 | `agentopts:<agent>` | `RK_AGENTOPTS` | 草稿的选项（ACP configOptions 原样） |
 | `pick` | `RK_AGENTOPTS`（`pick:`） | 上次选的 agent |
 | `browse:<path>` | `RK_BROWSE` | 添加项目时主机的文件夹：`dir`、`folders`、`hidden`、`more` |
-| `term:<root>:<idx>` | （终端） | `open`、`exited`、`status`、`why`、`received`、`waiting`（没读的字节）、`dropped` |
+| `term:<root>:<idx>` | （终端） | `open`、`exited`、`closed`（被某个窗口关掉的，标签该去掉；`false` 是自己退出的）、`status`、`why`、`received`、`waiting`（没读的字节）、`dropped` |
+| `terms:<root>` | `RK_TERMS` | `terms`：这个文件夹正在跑的 shell，电脑窗口开的也在内，每个 `idx`、`num`（名字后面的数字，1 不显示）、`run`（运行配置名，`""` 是 shell）；要看别处开的终端就打开它的 `idx`，新开一个就挑不在里面的 `idx` |
 
 `thread:<id>` 补上了 `root`（文件、终端用它）和 `worktree_name`。
 
@@ -196,6 +197,8 @@ CI 还没加这两个目标（要 macOS 上的 Xcode 和 NDK），记在“还�
 - **背压**：应用读了才回 `CMD_TERM_ACK`（每过 `YC_TERM_ACK_STEP_REMOTE` 8 KB 一次，读完时也回一次），所以应用不读（切到后台）时 core 停在信用那里，不会无限堆积。环满时丢最旧的并计数（有信用在不该发生）。
 - **重发和缺口**：链接回来后带着 `received` 重新 `CMD_TERM_OPEN`，core 只补缺的；重复的部分跳过。core 那边的环已经越过时出现缺口：跳过，之前没读的也丢掉（环保持一段连续的字节），计数。
 - **输入**：经收件箱按顺序发；同一个终端连续的输入合成一条（最多 64 KB），打字快于 loop 处理时不会占满收件箱。
+- **应答**（2026-12-21）：终端模拟器对 shell 查询的自动应答（光标位置、设备属性、颜色、模式报告、焦点）发 `CMD_TERM_INPUT` 带 `seq` 1，不算打字，不会把 shell 的尺寸从正在用的窗口那里抢走，不持有尺寸时由 core 丢掉（见 search-git-terminal.md 的“自己发生的事不算在用”）。分得清的应用用 `ycc_term_reply`；SwiftTerm 的 `send` 把按键和应答一起给，所以 `ycc_term_input` 按字节的形状认：整段都是应答（`client/term.c` 的 `ycc_term_looks_reply`：`CSI ? / > … c`、`CSI … $ y`、`CSI ? … u`、`CSI … n`、`CSI … t`、`CSI I` / `CSI O`、`CSI 行;列 R`（`CSI 1;2..16 R` 除外，那是带修饰键的 F3）、任何 OSC、DCS）才算；应答和按键不合成一条。
+- **被关掉**：电脑上的窗口关掉一个终端时，`EV_TERM_EXIT` 带 i2 1，`term:` 视图的 `closed` 为真，应用把它的页或标签去掉；自己退出的照旧显示结束和输出。
 - 最多 `YCC_TERMS_MAX` 16 个终端（所有文件夹合计）。
 
 ### 附图片

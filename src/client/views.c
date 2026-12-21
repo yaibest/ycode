@@ -849,6 +849,7 @@ static bool res_key(const char *key, yc_rkey *k) {
     if (!strncmp(key, "quota:", 6) && key[6]) { k->kind = RK_QUOTA; k->path = key + 6; return true; }   /* (a profile's id) */
     if (!strncmp(key, "usage:", 6) && key[6]) { k->kind = RK_USAGE; k->path = key + 6; return true; }   /* (its path as RK_USAGE's) */
     if (key_nums(key, "wtsum", 1, &a, &b)) { k->kind = RK_WTSUMMARY; k->id = a; return true; }
+    if (key_nums(key, "terms", 1, &a, &b)) { k->kind = RK_TERMS; k->id = a; return true; }
     if (key_two_rest(key, "head", &a, &b, &rest) && *rest && b > 0 && b <= YC_FILEHEAD_MAX) { k->kind = RK_FILEHEAD; k->id = a; k->n = (int)b; k->path = rest; return true; }
     if (key_two_rest(key, "image", &a, &b, &rest) && *rest && b > 0 && b <= YCC_IMAGE_SIDE) { k->kind = RK_IMAGE; k->id = a; k->n = (int)b; k->path = rest; return true; }
     if (key_id_rest(key, "edit", &a, &rest) && *rest) { k->kind = RK_FILE; k->id = a; k->path = rest; return true; }   /* (the same file, its text whole) */
@@ -1271,6 +1272,28 @@ static void view_browse(doc *d, val *o, const yc_rkey *k) {
     yyjson_mut_obj_add_int(d, o, "more", c.more);
 }
 
+/* terms:<root> (RK_TERMS): the shells running in the folder, the windows' too: "idx \t num \t run" a line */
+static bool terms_line(const char *l, size_t len, void *u) {
+    lines_ctx *c = u;
+    const char *t1 = memchr(l, '\t', len), *t2 = t1 ? memchr(t1 + 1, '\t', len - (size_t)(t1 + 1 - l)) : NULL;
+    if (!t2 || c->n >= YC_TERMS) return true;
+    long long idx = strtoll(l, NULL, 10), num = strtoll(t1 + 1, NULL, 10);
+    if (idx < 0 || idx >= YC_TERMS) return true;
+    val *e = yyjson_mut_arr_add_obj(c->d, c->arr);
+    yyjson_mut_obj_add_int(c->d, e, "idx", idx);
+    yyjson_mut_obj_add_int(c->d, e, "num", num);
+    yyjson_mut_obj_add_val(c->d, e, "run", str_val(c->d, t2 + 1, len - (size_t)(t2 + 1 - l)));
+    c->n++;
+    return true;
+}
+
+static void view_terms(doc *d, val *o, const yc_rkey *k) {
+    yyjson_mut_obj_add_int(d, o, "root", k->id);
+    const ui_res *r = res_state(d, o, k);
+    lines_ctx c = { d, yyjson_mut_obj_add_arr(d, o, "terms"), 0, 0 };
+    if (r) each_line(r->blob, r->n, terms_line, &c);
+}
+
 static void view_term(doc *d, val *o, long long root, long long idx) {
     ycc_term_info ti;
     ycc_term_info_of(root, (int)idx, &ti);
@@ -1278,6 +1301,7 @@ static void view_term(doc *d, val *o, long long root, long long idx) {
     yyjson_mut_obj_add_int(d, o, "idx", idx);
     yyjson_mut_obj_add_bool(d, o, "open", ti.open);
     yyjson_mut_obj_add_bool(d, o, "exited", ti.exited);
+    yyjson_mut_obj_add_bool(d, o, "closed", ti.closed);   /* by a window (its tab goes), not ended by itself */
     yyjson_mut_obj_add_int(d, o, "status", ti.status);
     add_str(d, o, "why", ti.why[0] ? ti.why : NULL);
     yyjson_mut_obj_add_uint(d, o, "received", ti.received);
@@ -1331,6 +1355,7 @@ char *ycc_view_build(const char *key, size_t *n) {
         case RK_IMAGE: view_image(d, o, &k); break;
         case RK_FILEHEAD: view_head(d, o, &k); break;
         case RK_WTSUMMARY: view_wtsum(d, o, &k); break;
+        case RK_TERMS: view_terms(d, o, &k); break;
         case RK_QUOTA: {   /* a profile's plan: its windows, its balance (core/usage/quota.c's JSON as it is) */
             const ui_res *r = res_state(d, o, &k);
             add_str(d, o, "agent", k.path);

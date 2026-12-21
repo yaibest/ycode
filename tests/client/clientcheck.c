@@ -314,6 +314,12 @@ int main(int argc, char **argv) {
     ycc_term_input(C, root, 0, line, strlen(line));
     if (!term_sees(root, "ycc-term-42", 15, &exited)) fail("a command in the terminal");
     printf("clientcheck: terminal ok (%.0f ms)\n", (now_s() - tt) * 1000);
+    char tk[64];   /* the folder's shells running (RK_TERMS): this one, as every window sees it */
+    snprintf(tk, sizeof tk, "terms:%lld", root);
+    ycc_use(C, tk);
+    if (!wait_text(tk, "\"idx\":0", 10)) fail("the folder's shells");
+    ycc_drop(C, tk);
+    printf("clientcheck: the folder's shells ok\n");
     ycc_term_input(C, root, 0, "exit\n", 5);
     for (double end = now_s() + 10; now_s() < end && !exited;) { char b[4096]; int st; if (!ycc_term_read(C, root, 0, b, sizeof b, &exited, &st)) nap(); }
     if (!exited || !wait_text(rk, "\"exited\":true", 5)) fail("the terminal's end");
