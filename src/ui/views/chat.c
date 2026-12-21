@@ -2110,7 +2110,8 @@ static void follow(cui_ctx *ui, ui_thread *t) {
      * where it glides now) or the content fits; "To the latest" and a message sent follow it again too. A band near the
      * end (it was 48, a wheel step is 44) pulled them back the next frame */
     if (si.user_dy < 0) t->at_bottom = false;   /* (an anchor or a jump moving the view is not them) */
-    else if (si.content_h <= si.view_h + 4) t->at_bottom = true;
+    else if (si.content_h <= si.view_h + 4) t->at_bottom = true;   /* also a scroll state not laid out yet (0, 0): a thread
+                                                                      * not shown for a while (CUI let its state go) opens at its end */
     else if (si.user_dy > 0 && si.target_y >= si.content_h - si.view_h - 1) t->at_bottom = true;
     /* at the end it stays there (items(): cui_scroll_stick_end), as items stream in and get their heights */
     if (test_scroll.want) {   /* where it lands: within the content (cui_scroll_jump clamps the same way) */
@@ -2621,6 +2622,7 @@ static void sub_panel(cui_ctx *ui, ui_thread *parent, ui_thread *x) {   /* (in t
         if (x->nitems && !x->shown_once && !x->items[x->nitems - 1].loaded)
             model_items_window(x, x->nitems > YC_PAGE_ITEMS ? x->nitems - YC_PAGE_ITEMS : 0, x->nitems - 1, YC_PRIO_VISIBLE);
         if (loading && !x->wait_since) x->wait_since = KIT_AT_ONCE(cui_time(ui));
+        cui_push_id_int(ui, (int)x->id);   /* its own scroll state and item ids (see the main conversation's) */
         follow(ui, x);
         cui_scroll(ui, .id = "chat", .width = CUI_FILL, .height = CUI_FILL) {
             cui_row(ui, .width = CUI_FILL, .justify = CUI_JUSTIFY_CENTER, .pad_x = 24, .pad_y = 24) {
@@ -2632,6 +2634,7 @@ static void sub_panel(cui_ctx *ui, ui_thread *parent, ui_thread *x) {   /* (in t
                 }
             }
         }
+        cui_pop_id(ui);
         if (x->driven)   /* J19: no composer: who drives it, take over (its requests answered in the conversation above) */
             cui_row(ui, .width = CUI_FILL, .pad_x = 16, .pad_bottom = 12) { driven_bar(ui, x, true); }
     }
@@ -2707,6 +2710,10 @@ void ui_conversation_of(cui_ctx *ui, ui_thread *t, bool focused) {
                                              .div = KIT_DIV_LINE, .other = { .clip = true } }, NULL);
         {
             if (kit_split_part(ui, 0)) { cui_column(ui, .width = CUI_FILL, .height = CUI_FILL) {
+                /* the scroll state and the items' ids are the thread's own: one "chat" for all of them carried the last
+                 * thread's offset into the next, and its items' rects (an item's id is its seq, numbered per thread) gave
+                 * the next one's items their heights and its anchor, so a switch landed anywhere, often at the top */
+                cui_push_id_int(ui, (int)t->id);
                 follow(ui, t);
                 cui_box(ui, .dir = CUI_STACK, .width = CUI_FILL, .height = CUI_FILL) {   /* the conversation, and over it the way to its end */
                     cui_scroll(ui, .id = "chat", .width = CUI_FILL, .height = CUI_FILL) {
@@ -2720,11 +2727,16 @@ void ui_conversation_of(cui_ctx *ui, ui_thread *t, bool focused) {
                             }
                         }
                     }
+                    cui_pop_id(ui);
                     to_end_button(ui, t);
                 }
                 cui_row(ui, .width = CUI_FILL, .justify = CUI_JUSTIFY_CENTER, .pad_x = 24, .pad_bottom = 16, .pad_top = 4) {
                     cui_column(ui, .width = CUI_FILL, .max_width = UI_CONTENT_WIDTH, .gap = 8) {
-                        if (body == self && !self->ask_seq) quote_bar(ui, self, cui_get_rect(ui, cui_make_id(ui, "chat")));
+                        if (body == self && !self->ask_seq) {   /* (in the thread's scope: its "chat" and "chat-text") */
+                            cui_push_id_int(ui, (int)t->id);
+                            quote_bar(ui, self, cui_get_rect(ui, cui_make_id(ui, "chat")));
+                            cui_pop_id(ui);
+                        }
                         if (self->wt_state == YC_WT_PREPARING || self->wt_state == YC_WT_FAILED || self->wt_state == YC_WT_MISSING || self->wt_state == YC_WT_SETUP_FAILED) worktree_bar(ui, self);
                         if (self->unresponsive && ui_thread_busy(self)) unresponsive_bar(ui, self);
                         ui_thread *any_kid;

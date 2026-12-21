@@ -16232,6 +16232,79 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yb_now() - 1.6;
             break;
         }
+        /* switching threads: each has its own scroll (it was one "chat" for all, and its items' rects by seq, so the next
+         * thread opened at the last one's offset, often the top). A long thread scrolled to its middle, another thread
+         * (at its end), back soon: where it was; away long (CUI lets its scroll state go): back at its end */
+        if (getenv("YCODE_SELFTEST_SWITCHSCROLL") && yb_now() - S.step_t > 1.5) {
+            static int phase, seq0, frames, kept, other_end;
+            static double t0;
+            static float y0, off0;
+            static ui_thread *lt, *st;
+            int seq, built, loaded, estimated;
+            float ay;
+            cui_request_wakeup(ui, 0);   /* (frames go on while it waits: CUI's state ages by frames) */
+            if (phase == 0) {
+                for (int i = 0; i < M.nthreads; i++) if (!lt || M.threads[i]->item_count > lt->item_count) lt = M.threads[i];
+                for (int i = 0; i < M.nthreads; i++) if (M.threads[i] != lt && M.threads[i]->item_count > 0) st = M.threads[i];
+                if (!lt || !st) { fprintf(stderr, "selftest: switchscroll threads=0\n"); clear_env("YCODE_SELFTEST_SWITCHSCROLL"); break; }
+                ui_tab_open_thread(lt->id);
+                t0 = yb_now();
+                phase = 1;
+                break;
+            }
+            if (phase == 1) {
+                const ui_res *r = ui_res_peek(ui_rkey(RK_ITEMS, lt->id));
+                if (STILL_WAITING((!r || r->state != RS_READY || lt->nitems < lt->item_count || yb_now() - t0 < 1.0), t0, 10)) break;
+                ui_chat_test_scroll(ui_chat_test_scroll_info().content_h / 2);
+                t0 = yb_now();
+                phase = 2;
+                break;
+            }
+            if (phase == 2) {   /* in the middle, settled: where it is; then the other thread */
+                if (yb_now() - t0 < 1.0) break;
+                ui_chat_test_view(&seq0, &y0, &built, &loaded, &estimated);
+                off0 = ui_chat_test_scroll_info().y;
+                ui_tab_open_thread(st->id);
+                t0 = yb_now();
+                phase = 3;
+                break;
+            }
+            if (phase == 3) {
+                if (yb_now() - t0 < 1.0) break;
+                cui_scroll_info si = ui_chat_test_scroll_info();
+                other_end = M.selected == st->id && st->at_bottom && si.y + si.view_h >= si.content_h - 1;
+                shot("switchscroll-other");   /* (taken as this frame ends: the switch the next step) */
+                phase = 31;
+                break;
+            }
+            if (phase == 31) { ui_tab_open_thread(lt->id); t0 = yb_now(); phase = 4; break; }
+            if (phase == 4) {   /* back soon: the same item first in view, where it was */
+                if (yb_now() - t0 < 1.0) break;
+                ui_chat_test_view(&seq, &ay, &built, &loaded, &estimated);
+                float d = ui_chat_test_scroll_info().y - off0, dy = ay - y0;
+                kept = !lt->at_bottom && seq == seq0 && (d < 0 ? -d : d) < 2 && (dy < 0 ? -dy : dy) < 2 && built == loaded;
+                if (!kept) fprintf(stderr, "selftest: switchscroll back seq=%d/%d y=%.1f/%.1f off=%.1f/%.1f at_bottom=%d\n", seq, seq0, ay, y0,
+                                   ui_chat_test_scroll_info().y, off0, lt->at_bottom);
+                shot("switchscroll-back");
+                phase = 41;
+                break;
+            }
+            if (phase == 41) { ui_tab_open_thread(st->id); frames = 0; phase = 5; break; }
+            if (phase == 5) {   /* away for more frames than CUI keeps an untouched state (300) */
+                if (++frames < 420) break;
+                ui_tab_open_thread(lt->id);
+                t0 = yb_now();
+                phase = 6;
+                break;
+            }
+            if (yb_now() - t0 < 1.0) break;
+            cui_scroll_info si = ui_chat_test_scroll_info();
+            int forgot_end = lt->at_bottom && si.y + si.view_h >= si.content_h - 1;
+            fprintf(stderr, "selftest: switchscroll kept=%d other_end=%d forgot_end=%d\n", kept, other_end, forgot_end);
+            clear_env("YCODE_SELFTEST_SWITCHSCROLL");
+            S.step_t = yb_now() - 1.6;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_WATCH") && yb_now() - S.step_t > 1.5) {   /* two panes' files and a folder, changed by someone else */
             static int phase;
             static double t0;

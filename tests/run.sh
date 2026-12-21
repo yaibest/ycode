@@ -1626,6 +1626,11 @@ if grep -Eq "selftest: long open items=3000 built=([0-9]+) loaded=\1 at_end=1" <
    grep -Eq "selftest: long resync top=1 built=([0-9]+) loaded=\1 resyncs=[1-9]" <<<"$out" && grep -Eq "selftest: long stats db_tasks=[1-9][0-9]* answers=[1-9][0-9]* ui_first=[1-9]" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    a long thread: pages, scroll anchoring, a tool's whole output, the button to its end, an index out of step, the core's measures"
 else echo "FAIL  a long thread"; grep "selftest: long\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out" | head -6; keep_out $LINENO; fail=1; fi
+# switching threads, each with its own scroll: the long one left in its middle, another thread (at its end), back soon at
+# the same item; away for longer than CUI keeps the scroll state, back at its end. Shots switchscroll-other, switchscroll-back
+run "switching threads keeps each one's place" YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_SWITCHSCROLL=1
+grep -q "selftest: switchscroll kept=1 other_end=1 forgot_end=1" <<<"$LAST" && echo "ok    switching threads: each one's own scroll" \
+  || { echo "FAIL  switching threads: each one's own scroll"; grep "switchscroll\|gave up" <<<"$LAST"; fail=1; }
 # V6: the core's kept result: a key come back to answered from it, not computed again; changed while let go of (still
 # watched), the kept one at once as old, then the new one
 run "kept results" YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_KEPT=1
