@@ -10496,7 +10496,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             /* a second client stood in for (in process: from 2, its events go nowhere; not with YCODE_WIRE, from is not on the wire): it attaches smaller, as a remote
              * window would; whose size the PTY has is read back with `stty size` after a tag (echo T$((n)): the tag only
              * in the output, not in the command echoed), printed in this window */
-            static int phase, cols, rows, fake, theirs, mine, noted, taken, fallback;
+            static int phase, cols, rows, fake, theirs, mine, noted, taken, fallback, kept, answered;
             static unsigned long claims;
             static int64_t root;
             static int slot;
@@ -10548,12 +10548,30 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase == 6) {
                 fallback = term_size_says(term_test_tail(root, slot), "T5", rows, cols);
                 if (STILL_WAITING(!fallback, at, 8)) break;
-                phase = 7; break;
+                TS_TYPE(1, "sleep 2; echo T$((5+1)); stty size\r");   /* this window's; while it sleeps, the other acts on its own: */
+                at = yb_now(); phase = 7; break;
+            }
+            if (phase == 7) {
+                if (yb_now() - at < 0.5) break;
+                /* attached again (its link back: it holds output) and answering a query in the background: neither takes the
+                 * size, and its answer is not the shell's (dropped); this window's answer is (echoed by the tty while sleep runs) */
+                TS_SEND(CMD_TERM_INPUT, 1, m_->s1 = yb_strdup("R1Y"); m_->i1 = 3; m_->seq = 1);
+                TS_SEND(CMD_TERM_OPEN, 2, m_->i1 = fake; m_->i2 = 9; m_->seq = 9998; m_->ver = 1);
+                TS_SEND(CMD_TERM_INPUT, 2, m_->s1 = yb_strdup("R2Y"); m_->i1 = 3; m_->seq = 1);
+                at = yb_now(); phase = 8; break;
+            }
+            if (phase == 8) {
+                const char *tail = term_test_tail(root, slot);
+                kept = term_size_says(tail, "T6", rows, cols);
+                if (STILL_WAITING(!kept, at, 8)) break;
+                answered = strstr(tail, "R1Y") && !strstr(tail, "R2Y");
+                TS_SEND(CMD_TERM_DETACH, 2, (void)0);
+                phase = 9; break;
             }
             #undef TS_SEND
             #undef TS_TYPE
-            if (!theirs || !mine || !noted || !taken || !fallback) fprintf(stderr, "selftest: termsize grid %dx%d, tail [%s]\n", cols, rows, term_test_tail(root, slot));
-            fprintf(stderr, "selftest: termsize theirs=%d mine=%d noted=%d taken=%d fallback=%d claimed=%d\n", theirs, mine, noted, taken, fallback, claims > 0);
+            if (!theirs || !mine || !noted || !taken || !fallback || !kept || !answered) fprintf(stderr, "selftest: termsize grid %dx%d, tail [%s]\n", cols, rows, term_test_tail(root, slot));
+            fprintf(stderr, "selftest: termsize theirs=%d mine=%d noted=%d taken=%d fallback=%d kept=%d answered=%d claimed=%d\n", theirs, mine, noted, taken, fallback, kept, answered, claims > 0);
             ui_term_test_close_active(root);
             M.term_open = false;
             clear_env("YCODE_SELFTEST_TERMSIZE");

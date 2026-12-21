@@ -200,13 +200,16 @@ enum {
                               ver the offset of its output the client holds. A shell running there already is not opened again: the
                               client is attached to it and sent what it lacks of the last YC_TERM_RING bytes (core/term/termhost.c) */
     CMD_RUN_CONFIGS,       /* thread the root: to edit them, .ycode/run.json written first when there is none; EV_RUN_CONFIGS */
-    CMD_TERM_INPUT,        /* thread the root, i3, s1 bytes (i1 of them) */
+    CMD_TERM_INPUT,        /* thread the root, i3, s1 bytes (i1 of them); seq 1: the emulator's reply to the shell's query (cursor
+                              position, device attributes, colors), not typed: it takes no size, and from a client not holding
+                              the size it is dropped (the shell gets one answer, the one whose grid it has) */
     CMD_TERM_ACK,          /* thread the root, i3, seq the generation, ver: the UI has taken the output up to this offset. The core stops
                               reading a shell that is YC_TERM_CREDIT ahead and goes on once it is half that; the UI answers
                               each time the output crosses a multiple of YC_TERM_ACK_STEP */
     CMD_TERM_RESIZE,       /* thread the root, i3, i1 cols, i2 rows; seq 1: the client takes the shell's size (its terminal got focus).
-                              Several clients on one shell: the PTY has the size of the one that last typed, opened it or took it;
-                              another's grid is noted for when it does (core/term/termhost.c claim) */
+                              Several clients on one shell: the PTY has the size of the one that last typed, opened a fresh
+                              emulator on it or took it on focus; another's grid is noted for when it does, and a client attaching
+                              again (CMD_TERM_OPEN ver > 0, after a reconnect) does not take it (core/term/termhost.c claim) */
     CMD_TERM_CLOSE,        /* thread the root, i3 */
     CMD_SAVE_FILE,         /* thread the root, s1 path relative to its folder, s2 the whole text (i1 bytes): written to a
                               temporary file beside it, then renamed over it */

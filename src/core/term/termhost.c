@@ -63,9 +63,13 @@ struct term_ref {
     double ack_at[YC_CLIENTS];   /* batch 9: when the last ack came (yb_now), and the delivery rate it showed (bytes/s, smoothed) */
     double rate[YC_CLIENTS];
     /* The size (CLAUDE.md 架构: one PTY, many clients): each client's grid (0: not told), and whose the PTY has -- the
-     * client that last typed in it, opened it or took focus on it (CMD_TERM_RESIZE seq 1). Another client's layout
-     * change is only noted: a window back from another computer gets its width again on its first key or focus,
-     * without being resized by hand. The owner gone, the one attached most lately active has it. */
+     * client that last typed in it, opened a fresh emulator on it or took focus on it (CMD_TERM_RESIZE seq 1). Another
+     * client's layout change is only noted: a window back from another computer gets its width again on its first key
+     * or focus, without being resized by hand. The owner gone, the one attached most lately active has it. What a
+     * client does on its own does not take it: attaching again after a reconnect, and its emulator's replies to the
+     * shell's queries (CMD_TERM_INPUT seq 1) -- a window in the background on another computer answered each prompt's
+     * queries (fish asks for the cursor and the colors at each one) and took the width back each time; the replies of a
+     * client not holding the size are dropped, the shell asked one terminal. */
     int cols[YC_CLIENTS], rows[YC_CLIENTS];
     double active_at[YC_CLIENTS];   /* yb_now of its last claim */
     int owner;                      /* -1: nobody's yet */
@@ -260,6 +264,7 @@ void yc_term_ack(int64_t root, int slot, int gen, uint64_t upto) {
 /* the client that asked attaches to a live shell (its window came back, or another window opened its tab): from the
  * offset it holds (0: a new emulator), what the ring still has is sent, then the output as it comes */
 static void attach(term_ref *r, int c, int gen, uint64_t from) {
+    bool fresh = from == 0;   /* a new emulator: someone opening it here (else its link back, holding what it had) */
     r->attached |= 1u << c;
     r->gen[c] = gen;
     if (from > r->sent) from = r->sent;
@@ -267,7 +272,7 @@ static void attach(term_ref *r, int c, int gen, uint64_t from) {
     r->acked[c] = at;
     r->ack_at[c] = 0;
     r->rate[c] = 0;
-    claim(r, c);   /* (its size noted by the caller) */
+    if (fresh || r->owner < 0 || r->owner == c) claim(r, c);   /* (its size noted by the caller) */
     char chunk[TERM_REPLAY_CHUNK];
     while (at < r->sent) {
         size_t n = r->sent - at > TERM_REPLAY_CHUNK ? TERM_REPLAY_CHUNK : (size_t)(r->sent - at);
@@ -544,12 +549,14 @@ void yc_term_run_configs(int64_t root) {
     yb_sched(&(yb_task_opts){ .lane = YC_LANE_IO, .prio = YC_PRIO_VISIBLE, .flags = YB_TASK_KEEP, .serial = j->root }, edit_work, edit_done, j);
 }
 
-void yc_term_input(int64_t root, int slot, const char *data, size_t len) {
+void yc_term_input(int64_t root, int slot, const char *data, size_t len, bool reply) {
     term_host *h = host_of(root, false);   /* (a shell still waiting for its folder: dropped, nothing reads it yet) */
     if (!h || !slot_ok(slot) || !h->pty[slot]) return;
     term_ref *r = h->ref[slot];
     int c = client_index();
-    if (r && (r->attached & (1u << c)) && r->owner != c) claim(r, c);   /* typing here: the PTY takes this client's size */
+    if (reply) {   /* answering the shell: the one holding the size answers (another's answer is of another grid) */
+        if (r && r->owner >= 0 && r->owner != c && (r->attached & (1u << r->owner))) return;
+    } else if (r && (r->attached & (1u << c)) && r->owner != c) claim(r, c);   /* typing here: the PTY takes this client's size */
     if (!yb_pty_write(h->pty[slot], data, len))
         yc_toast(YC_T("core-term-input-dropped"), 2);   /* the program is not reading: more than YB_PTY_INPUT_MAX waits */
 }

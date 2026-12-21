@@ -30,16 +30,18 @@ static ui_term *g_terms;
  * earlier this frame still paints with it at the frame's end. At most YC_TERMS a root a frame; emptied every frame. */
 static ui_term *g_dead;
 
-static void send_input(void *u, const char *data, size_t len) {
-    const ui_term *x = u;
+static void input_msg(const ui_term *x, const char *data, size_t len, bool reply) {
     if (!len) return;
     yc_msg *m = yc_msg_new(CMD_TERM_INPUT);
     m->thread = x->root;
     m->i3 = x->slot;
     m->s1 = yb_strndup(data, len);
     m->i1 = (int)len;
+    m->seq = reply;   /* 1: the emulator answering the shell, not the person typing (it does not take the shell's size) */
     yc_core_send(m);
 }
+static void send_input(void *u, const char *data, size_t len) { input_msg(u, data, len, false); }
+static void send_reply(void *u, const char *data, size_t len) { input_msg(u, data, len, true); }
 
 /* the grid's size to the core: its shell started (or attached again after a reconnect), resized, or claimed on focus
  * (another client, a remote window or the phone, may have changed it meanwhile) */
@@ -86,7 +88,7 @@ static ui_term *term_get(int64_t root, int slot, bool create) {
     x->root = root;
     x->slot = slot;
     x->gen = ++gens;
-    kit_term_host h = { .u = x, .write = send_input, .size = on_size, .wants_marks = wants_marks, .away = away, .notify = on_notify,
+    kit_term_host h = { .u = x, .write = send_input, .reply = send_reply, .size = on_size, .wants_marks = wants_marks, .away = away, .notify = on_notify,
                         .translate_key = translate_key, .translate = translate };
     x->k = kit_term_new(&h);
     if (!x->k) { free(x); return NULL; }

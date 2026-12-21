@@ -1119,7 +1119,7 @@ void yc_term_open(int64_t root, int slot, int cols, int rows, int gen, uint64_t 
 void yc_term_detach(int64_t root, int slot);   /* CMD_TERM_DETACH: the asking client stops getting its output */
 void yc_term_client_gone(int client);          /* a client's connection closed: its terminals read on without it */
 void yc_term_run_configs(int64_t root);   /* CMD_RUN_CONFIGS: to edit them */
-void yc_term_input(int64_t root, int slot, const char *data, size_t len);
+void yc_term_input(int64_t root, int slot, const char *data, size_t len, bool reply);
 void yc_term_ack(int64_t root, int slot, int gen, uint64_t upto);   /* CMD_TERM_ACK: the UI took the output up to upto */
 void yc_term_resize(int64_t root, int slot, int cols, int rows, bool take);   /* take: the client claims the PTY's size */
 void yc_term_close(int64_t root, int slot);   /* -1: every one */

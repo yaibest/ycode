@@ -1653,10 +1653,11 @@ if grep -q "selftest: termattach before=1 quiet=1 replayed=1" <<<"$out" && grep 
 then echo "ok    terminal: detached, read on, attached again from its offset"
 else echo "FAIL  terminal: detached, read on, attached again from its offset"; grep "selftest: termattach\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 # one shell, two clients (a remote window stood in for): the PTY has the size of the one that typed, opened it or took focus
-# last; the other's layout only noted; the one holding it gone, the other's size again
+# last; the other's layout only noted; the one holding it gone, the other's size again; the other attaching again or
+# answering the shell's queries in the background takes nothing, and its answers are dropped
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FOCUS=1 YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_TERMSIZE=1 "$BIN" 2>&1)
-if grep -q "selftest: termsize theirs=1 mine=1 noted=1 taken=1 fallback=1 claimed=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+if grep -q "selftest: termsize theirs=1 mine=1 noted=1 taken=1 fallback=1 kept=1 answered=1 claimed=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    terminal: two clients, the size of the one that acted last"
 else echo "FAIL  terminal: two clients, the size of the one that acted last"; grep "selftest: termsize\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 # batch 12 J60a: mock Claude starts three children on mock ACP ("report cards"); their reports, merged into one message, drawn
