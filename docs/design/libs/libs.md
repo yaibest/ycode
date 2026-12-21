@@ -77,7 +77,7 @@ ycode 和 YRemote（`../yremote`）用的是同一套底层和界面部件，以
 - 终端的数据源是字节流：写入、改尺寸、信用。字节从哪儿来（core 的 PTY、SSH、libnpf）归应用。
 - `ykit_agentui` 的输入是它自己的显示结构（文字切片、状态枚举、计数），**不 include YAgent 的头文件**。把 agent 事件转成这些结构的适配层放在应用里。
 - 公开名字一律用 `kit_`：清掉现在的 `yc_*` 和 `ui_*`（见 LB6）。
-- 文字照旧通过 `kit_host` 向应用要，库里不放界面文字。
+- 文字：YKit 带 Fluent 子集的运行时和生成器（`ykit/i18n.h`），以及它自己部件的多语言文字；应用的文字归应用，应用可以经 `kit_host` 覆盖 YKit 的词（2026-12-21 改，见 [ykit-gallery.md](ykit-gallery.md) KG8）。
 - 不进 YKit 的：会话列表、chrome、设置页、提供商页、bot 页。这些是 ycode 的产品页面，不是部件。
 
 ## YAgent（LB4）
@@ -141,7 +141,7 @@ ycode 和 YRemote（`../yremote`）用的是同一套底层和界面部件，以
 
 - **CLAUDE.md**：语言、许可证、可以依赖什么、前缀，以及从 ycode 继承的约束：一切有上限、不阻塞、热路径不 malloc、截断不切在字符中间（`yb_snprintf`、`yb_utf8_cut`）、借来的指针不跨过会释放它的地方、外部输入有长度上限。
 - **check-deps.sh**：检查分层和 include 越界，禁止直接用 `snprintf`。
-- **测试**：对应的单元测试跟着代码搬过去（test_llm、test_acp_meta、test_tooldetail、test_mcplib 跟 YAgent 走，text 和 syntax 的测试跟 ybase 走）；fuzz target 和语料（`tests/fuzz/corpus/<target>/`）一起搬。
+- **测试**：对应的单元测试跟着代码搬过去（test_llm、test_acp_meta、test_tooldetail、test_mcplib 跟 YAgent 走，text 和 syntax 的测试跟 ybase 走）；fuzz target 和语料（`tests/fuzz/corpus/<target>/`）一起搬。YKit 没有可以搬的测试，改用 gallery（页面同时给截图比对和交互 fuzz 用，见 [ykit-gallery.md](ykit-gallery.md)）。
 - **CI**：macOS、Windows、Linux 都跑，开 ASan/UBSan；ybase 和 YAgent 还要跑 iOS、Android 的交叉编译（手机端的 `src/client/` 依赖它们）。
 - **许可证**：每个库有自己的 `LICENSE` 和 `NOTICE`；ycode 的 `gen-third-party-licenses.py` 改成遍历 submodule 汇总。
 - **基准**：编辑器、终端、对话页的基准留在应用里（要测真实的数据通路），库里只放微基准。
