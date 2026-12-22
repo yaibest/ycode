@@ -1,6 +1,6 @@
 # 第 22 批：服务器（SSH）
 
-[计划总览](README.md) · 设计：[服务器](../design/remote/servers.md)（SV1–SV14） · 管理页原型：`research/ycode-服务器管理页.html`
+[计划总览](README.md) · 设计：[服务器](../design/remote/servers.md)（SV1–SV15） · 管理页原型：`research/ycode-服务器管理页.html`
 
 **状态**：2026-12-23 立项并开工（用户：照计划一直做到全部完成，在新的 worktree 里，分支 `ycode/plan-22`；做完后，添加 SSH 环境时能从服务器列表里选）。
 
@@ -48,6 +48,7 @@
 ## 以后（不在这一批）
 
 - 密码存系统钥匙串（ybase 加 `os/secret`：macOS Keychain、Windows DPAPI、Linux 的 libsecret）。
+- 常驻通道：给动态验证码的服务器用（设计 SV4，已验证可行）。
 - 端口转发；生成密钥并装到服务器；手机上答密码；从 PuTTY 导入。
 
 ## 要用户定的
@@ -60,4 +61,4 @@
 
 ## 进度
 
-（开工后往下记）
+- **第 0 步（12-23，做完）**：结果写在设计的“第 0 步核对的结果”。改了设计三处：命令改用八进制编码；Windows 上 stderr 要用 overlapped 管道；ACP 的会话等 25 s 就先回。常驻通道可行但这一批不做，挪到“以后”。测试用的服务器做成 `tests/ssh/lab.sh`（Debian 12，九个账号，只听 `127.0.0.1`）。

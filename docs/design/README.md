@@ -126,7 +126,7 @@ macOS 上功能面已经很宽，已有基准的路径（启动、长对话、�
 | 远程 | [`remote/remote.md`](remote/remote.md) | 场景、结构、身份和认证、主机的辅助进程、SSH、客户端、远程时行为不同的、威胁模型（第 9 批） |
 | | [`remote/transport.md`](remote/transport.md) | libnpf 之上：通道、跨通道的顺序、远程终端、紧凑编码、压缩、慢客户端、会话层、上限、指标 |
 | | [`remote/platform.md`](remote/platform.md) | Go 平台：范围、和 ycode 的约定、计费策略、隐私、自部署、两个仓库一起测 |
-| | [`remote/servers.md`](remote/servers.md) | SV1–SV14 经 SSH 操作服务器：登记和导入、连接、认证问答、sudo、权限和只读命令、给 agent 的工具、操作记录、管理页、终端和 SFTP（第 22 批） |
+| | [`remote/servers.md`](remote/servers.md) | SV1–SV15 经 SSH 操作服务器：登记和导入、连接、认证问答、sudo、权限和只读命令、给 agent 的工具、操作记录、管理页、终端和 SFTP（第 22 批） |
 | 共享库（第 18 批） | [`libs/libs.md`](libs/libs.md) | LB0–LB8 ybase、YKit、YAgent 的划分、要先断开的耦合（D1–D6）、改前缀、submodule 的规矩、每个库要带的 |
 | 角色（第 8 批） | [`roles/roles.md`](roles/roles.md) | J1–J9 角色的数据、背景注入、续接身份、三个入口、设置页、和 bot 的关系 |
 | | [`roles/dispatch.md`](roles/dispatch.md) | J10–J21 点名、名册和两个开关、`start_thread` 的改动、派出去的会话（没有输入框、两个新工具、来回的上限、接管）、侧栏面板 |
