@@ -2361,6 +2361,7 @@ static void items(cui_ctx *ui, ui_thread *t) {
                                                                   (clicked_at < 0 || cui_time(ui) - clicked_at > 0.5));
     double now = cui_time(ui);
     bool waiting = false;
+    const ui_res *page_failed = NULL;   /* the page whose error is drawn */
     int worked = 0;   /* the current turn's working time (its message's status: the index has it) */
     for (int i = 0; i < t->nitems; i++) {
         ui_item *it = &t->items[i];
@@ -2394,7 +2395,10 @@ static void items(cui_ctx *ui, ui_thread *t) {
         } else {   /* its page is on its way: a placeholder of its shape and height */
             if (!t->wait_since) t->wait_since = KIT_AT_ONCE(now);   /* an empty place anyway: placeholders at once */
             waiting = it->waited = true;
-            cui_box(ui, .id = "wait", .width = CUI_FILL, .height = CUI_PX(h)) {
+            const ui_res *page = ui_res_peek((yc_rkey){ RK_PAGE, t->id, i / YC_PAGE_ITEMS, NULL });
+            if (page && page->state == RS_ERROR && !page->data) {   /* it cannot be read: why, at the first of its items built */
+                if (page_failed != page) { cui_box(ui, .id = "wait", .width = CUI_FILL) { ui_res_failed(ui, page, "page-failed"); } page_failed = page; }
+            } else cui_box(ui, .id = "wait", .width = CUI_FILL, .height = CUI_PX(h)) {
                 kit_skeleton_box(ui, "skeleton", CUI_FILL, CUI_FILL, it->kind == IT_USER ? KIT_SKELETON_BUBBLE : KIT_SKELETON_TEXT, 21, t->wait_since);
             }
         }
@@ -2719,7 +2723,8 @@ void ui_conversation_of(cui_ctx *ui, ui_thread *t, bool focused) {
                     cui_scroll(ui, .id = "chat", .width = CUI_FILL, .height = CUI_FILL) {
                         cui_row(ui, .width = CUI_FILL, .justify = CUI_JUSTIFY_CENTER, .pad_x = 24, .pad_y = 24) {
                             cui_column(ui, .width = CUI_FILL, .max_width = UI_CONTENT_WIDTH) {
-                                if (items_loading) kit_skeleton(ui, "chat-loading", 6, 22, 0, t->wait_since);   /* from 150 ms on; the items' go on from it */
+                                if (items_res && !t->nitems && t->item_count > 0 && body == self && ui_res_failed(ui, items_res, "chat-failed")) {}
+                                else if (items_loading) kit_skeleton(ui, "chat-loading", 6, 22, 0, t->wait_since);   /* from 150 ms on; the items' go on from it */
                                 else if (!t->nitems && !ui_thread_busy(t))
                                     idle_line(ui, t, t->view_h > 260 ? t->view_h - 48 - 60 : 200);   /* the middle of the page, a little above */
                                 cui_selectable(ui, "chat-text", .gap = ITEM_GAP) { items(ui, t); }   /* drag to select, Cmd C to copy */

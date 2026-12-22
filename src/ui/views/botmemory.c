@@ -182,7 +182,7 @@ static void lines_shown(cui_ctx *ui, const char *lines, const char *sign, int to
 
 /* its body: in its dialog or in the bot page's panel (docs/design/bot/page.md P3) */
 static void memory_body(cui_ctx *ui, const ui_res *r) {
-    if (!r->blob) { kit_skeleton(ui, "botmem-wait", 5, FACT_ROW, 0, KIT_AT_ONCE(cui_time(ui))); }
+    if (ui_res_wait(ui, r, "botmem-wait", 5, FACT_ROW, 0)) {}
     else {
         if (BM.np) {
             char head[80];

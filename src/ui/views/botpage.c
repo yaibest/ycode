@@ -259,7 +259,7 @@ static void activity_decode(int64_t bot, const ui_res *r) {
 static void activity_tab(cui_ctx *ui, const ui_bot *b, float h) {
     const ui_res *r = ui_res_use((yc_rkey){ RK_BOT_ACTIVITY, b->id, 0, NULL }, YC_PRIO_VISIBLE);
     activity_decode(b->id, r);
-    if (!r->blob && !AC.n) { cui_box(ui, .width = CUI_FILL, .pad = 12) { kit_skeleton(ui, "bp-act-wait", 5, LIST_ROW, 0, KIT_AT_ONCE(cui_time(ui))); } return; }
+    if (!r->blob && !AC.n) { cui_box(ui, .width = CUI_FILL, .pad = 12) { ui_res_wait(ui, r, "bp-act-wait", 5, LIST_ROW, 0); } return; }
     if (!AC.n) { cui_box(ui, .width = CUI_FILL, .pad = 18) { kit_text(ui, TR(botpage_no_activity), .small = true, .tone = KIT_TONE_DIM, .fill = true); } return; }
     float lh = (float)AC.n * LIST_ROW;
     if (lh > h - 8) lh = h - 8 > LIST_ROW ? h - 8 : LIST_ROW;

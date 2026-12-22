@@ -476,6 +476,38 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
         else if (phase < 4 && !strcmp(st, "failed")) { fprintf(stderr, "selftest: update failed\n"); shot("update-failed"); phase = 4; next(99); }
         if (phase < 4) return;
     }
+    if (getenv("YCODE_SELFTEST_ENVLOOP") && S.step >= 1) {
+        /* SC10: to a direct environment and back 50 times, half of them left again before it is up (its transport thread
+         * busy with libnpf while the window lets go of it) */
+        static int ph, n, ups;
+        static double at, wait;
+        static char id[24];
+        if (!at) at = yb_now();
+        if (ph == 0 && M.nprojects && yb_now() - at > 1.0) { ui_env_add("loop", getenv("YCODE_SELFTEST_ENVLOOP"), true); ph = 1; at = yb_now(); }
+        else if (ph == 1 && M.env[0] && (yc_link_state() == YC_LINK_UP || yb_now() - at > 20)) {
+            yb_snprintf(id, sizeof id, "%s", M.env);
+            ups += yc_link_state() == YC_LINK_UP;
+            ui_env_switch(NULL);
+            ph = 2; at = yb_now();
+        } else if (ph == 2 && yb_now() - at > 0.05) {
+            if (++n == 50) {
+                fprintf(stderr, "selftest: envloop n=%d ups=%d\n", n, ups);
+                ph = 999;
+                next(ups >= 20 ? 51 : 99);
+                return;
+            }
+            ui_env_switch(id);
+            wait = n % 2 ? 0.02 * (n % 10) : 5;   /* (odd: gone again after 20 to 180 ms) */
+            ph = 3; at = yb_now();
+        } else if (ph == 3 && (yb_now() - at > wait || (!(n % 2) && yc_link_state() == YC_LINK_UP))) {
+            ups += yc_link_state() == YC_LINK_UP;
+            if (yc_link_state() == YC_LINK_UP) ui_cmd(CMD_USAGE, 0, 0, NULL, NULL, 0, 0);   /* (something queued as it ends) */
+            ui_env_switch(NULL);
+            ph = 2; at = yb_now();
+        }
+        cui_request_wakeup(ui, 0.02f);
+        if (ph < 999) return;
+    }
     if (getenv("YCODE_SELFTEST_REMOTEBENCH") && S.step >= 1) {
         /* batch 9 (transport.md "指标"): a remote environment through tools/remote-shaper.py (YCODE_SSH: its fake ssh): the time
          * from switching to its first data, and from a Ctrl-C during a big terminal output to the prompt answering again */
@@ -13601,6 +13633,66 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (th > 0) ui_cmd(CMD_DELETE_THREAD, 0, th, NULL, NULL, 0, 0);
             clear_env("YCODE_SELFTEST_STOPKIDS");
             S.step_t = yb_now() - 1.0;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_DBFULL") && yb_now() - S.step_t > 1.5) {
+            /* SC7: the disk full (YCODE_TEST_DB_FULL's file there) while a turn runs with a big tool output: said once; the
+             * room back: said, and all of it in the database (tests/run.sh counts) */
+            static int phase, told, works;
+            static double at;
+            static int64_t th;
+            const char *file = getenv("YCODE_TEST_DB_FULL");
+            ui_thread *w = th > 0 ? model_thread(th) : NULL;
+            allow_all(w);
+            if (phase == 0) {
+                if (!t || !file) break;
+                FILE *f = fopen(file, "w");
+                if (f) fclose(f);
+                M.select_next_new = t->project;
+                ui_cmd(CMD_NEW_THREAD, t->project, 0, "mock", "db full: big output", 0, 0);
+                th = -t->id;
+                at = yb_now(); phase = 1; break;
+            }
+            if (phase == 1) { if (STILL_WAITING((!t || t->id == -th), at, 10)) break; th = t ? t->id : 0; at = yb_now(); phase = 2; break; }
+            if (!w) break;
+            if (phase == 2) {
+                told |= M.toast_text && strstr(M.toast_text, "disk is full") != NULL;
+                if (told == 1 && !S.shot_pending) { shot("db-full"); told = 3; }
+                if (STILL_WAITING((ui_thread_busy(w) || w->turns < 1 || !told), at, 20)) break;
+                if (yb_now() - at < 3) break;
+                remove(file);
+                at = yb_now(); phase = 3; break;
+            }
+            works |= M.toast_text && strstr(M.toast_text, "core-store-works") != NULL;
+            if (STILL_WAITING(!works, at, 10)) break;
+            fprintf(stderr, "selftest: dbfull told=%d works=%d\n", told != 0, works);
+            clear_env("YCODE_SELFTEST_DBFULL");
+            S.step_t = yb_now() - 1.6;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_DBBAD") && yb_now() - S.step_t > 1.5) {
+            /* SC8: a thread whose items cannot be read (tests/run.sh damaged their table): a message to it does not start a
+             * turn on an empty conversation; it waits in the queue, held, and the toast says why */
+            static int phase, told, busy, failed;
+            static double at;
+            static int n0;
+            if (!t) break;
+            if (phase == 0) { n0 = t->item_count; ui_cmd(CMD_PROMPT, 0, t->id, "do not lose this", NULL, 0, 0); at = yb_now(); phase = 1; break; }
+            told |= M.toast_text && strstr(M.toast_text, "core-load-failed") != NULL;
+            busy |= ui_thread_busy(t);
+            if (phase == 1) {
+                if (STILL_WAITING((!t->nqueue || !told), at, 10)) break;
+                ui_tab_open_thread(t->id);
+                if (yb_now() - at < 3) break;
+                failed = ui_res_test_failed(ui);
+                shot("db-bad");
+                phase = 2; break;
+            }
+            if (S.shot_pending) break;
+            fprintf(stderr, "selftest: dbbad told=%d page=%d queued=%d held=%d kept=%d busy=%d count=%d\n", told, failed, t->nqueue, t->queue_held,
+                    t->nqueue && !strcmp(t->queue[0].text, "do not lose this"), busy, t->item_count == n0);
+            clear_env("YCODE_SELFTEST_DBBAD");
+            S.step_t = yb_now() - 1.6;
             break;
         }
         if (getenv("YCODE_SELFTEST_REVERTLOST") && yb_now() - S.step_t > 1.5) {

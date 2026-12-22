@@ -164,6 +164,7 @@ typedef struct ya_item {
     size_t sizes_len;
     uint32_t lines, out_len;
     bool dirty;
+    uint32_t flush_no;    /* SC7: the flush that wrote it last: undone when that one fails */
     size_t saved_len;     /* K5: its text's length when last written */
     double grew_at;       /* when text last came in (yc_ev_text) */
     double asked_at;      /* J52: a permission asked, the core's clock (yb_now); 0 none (or read back: expired anyway) */
@@ -203,6 +204,9 @@ typedef struct ya_conv {
     /* its items in memory or not (state.c): a thread from the database is read when the UI subscribes to its items
      * or a command needs them, and let go a while after neither does; its counts are right either way */
     bool loaded, loading;
+    bool load_failed;                      /* SC8: its items could not be read the last time asked (not loaded: asked again, read again) */
+    uint32_t counts_flush;                 /* SC7: the flush that wrote its counts last (as an item's flush_no) */
+    bool uncut;                            /* SC7: a tool's output kept whole here, its write having failed: cut once it is written */
     yc_msg *deferred, *deferred_tail;      /* commands that wait for its items (a prompt, a revert), in order */
     uint32_t items_watched;                /* the clients subscribed to RK_ITEMS (a bit each): changes to its items go to them */
     uint64_t items_ver;                    /* goes up with every change to its items */
@@ -605,7 +609,7 @@ void yc_permission_settled(yc_thread *t);                   /* one waiting permi
 void yc_emit_truncate(yc_thread *t, int seq);               /* EV_TRUNCATE, to a subscribed UI */
 yc_item *yc_item_new(yc_thread *t, int kind);
 void yc_item_emit(yc_thread *t, yc_item *it);  /* sends the whole item to the UI and marks it dirty */
-void yc_item_save(yc_thread *t, yc_item *it);
+bool yc_item_save(yc_thread *t, yc_item *it);   /* false: not written (still dirty: again with the next flush) */
 void yc_item_dirty(yc_thread *t, yc_item *it);  /* to be written at the next flush */
 void yc_add_note(yc_thread *t, int kind, const char *text);   /* IT_INFO / IT_ERROR / IT_USER, saved at once */
 
@@ -618,6 +622,8 @@ void yc_appends_init(uv_loop_t *loop);   /* state.c: K1, the streamed text's app
 void yc_appends_flush(yc_thread *t);     /* t's waiting append sent now (before another event of its items) */
 void yc_save_resume(yc_thread *t);
 enum { YC_ROLLBACK_FAILED = 0, YC_ROLLBACK_DONE = 1, YC_ROLLBACK_ASKED = 2 };
+void yc_load_failed(yc_thread *t);     /* core.c SC8: its items cannot be read: what waited for them (a message goes to its queue, held) */
+void yc_queue_kick(yc_thread *t);      /* core.c: its items are here: a queue that waited for them goes on */
 void yc_rollback_lost(yc_thread *t, bool stopped);   /* core.c: the agent went (stopped: ended by ycode) before it answered one */
 void yc_rollback_answered(yc_thread *t, bool ok);   /* core.c: the agent's answer to a rollback asked (Codex's thread/revert) */   /* G8: resume_at, limit_until, limit_item into its row */   /* G9: its agent's process ended (each driver's exit): what it left open is settled */
 /* G3: the agent could not open the thread's stored session. Clears it, says so (note: a YC_T id), and returns

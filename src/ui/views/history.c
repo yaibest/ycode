@@ -55,7 +55,7 @@ void ui_conflicts_dialog(cui_ctx *ui) {
     kit_dialog(ui, title, &C.open, .width = 620, .description = TR(conflict_desc)) {
         size_t i, n;
         yyjson_val *b;
-        if (!r->blob) kit_skeleton(ui, "conflicts-wait", 2, 60, 0, KIT_AT_ONCE(cui_time(ui)));
+        if (ui_res_wait(ui, r, "conflicts-wait", 2, 60, 0)) {}
         else if (!yyjson_arr_size(arr)) kit_text(ui, TR(conflict_none_left), .tone = KIT_TONE_ADDED, .fill = true);
         yyjson_arr_foreach(arr, i, n, b) {
             cui_push_id_int(ui, (int)i);
@@ -236,7 +236,7 @@ void ui_history_dialog(cui_ctx *ui) {
         if (H.shown[0]) {
             const ui_res *p = ui_res_use((yc_rkey){ RK_COMMIT, H.root, 0, H.shown }, YC_PRIO_VISIBLE);
             index_patch(p);
-            if (!p->blob) kit_skeleton(ui, "patch-wait", 6, PATCH_ROW, 0, KIT_AT_ONCE(cui_time(ui)));
+            ui_res_wait(ui, p, "patch-wait", 6, PATCH_ROW, 0);
             int first = 0, last = 0;
             if (!p->blob) H.nlines = 0;
             float h = (float)H.nlines * PATCH_ROW < 460 ? (float)H.nlines * PATCH_ROW : 460;
@@ -244,7 +244,7 @@ void ui_history_dialog(cui_ctx *ui) {
                 for (int k = first; k < last; k++) patch_line(ui, k);
             }
         } else {
-            if (!log->blob) kit_skeleton(ui, "log-wait", 6, 34, 0, KIT_AT_ONCE(cui_time(ui)));
+            if (ui_res_wait(ui, log, "log-wait", 6, 34, 0)) {}
             else if (!H.n) kit_text(ui, TR(history_none), .tone = KIT_TONE_DIM, .fill = true);
             for (int i = 0; i < H.n; i++) {
                 commit_row *c = &H.rows[i];

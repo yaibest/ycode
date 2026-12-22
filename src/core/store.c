@@ -21,12 +21,37 @@ static int newer;       /* yc_store_newer: the schema of a database a newer buil
 #define STORE_BACKUPS 2              /* copies kept from before a migration (backup/state-v<N>.sqlite); the oldest goes */
 #define STORE_BACKUP_MAX (1LL << 30) /* a database bigger than this is migrated without a copy (the time, the disk) */
 
-static void exec(const char *sql) {
+/* SC7: a write that did not go in. The kinds a person can do something about (the disk full, the file damaged or read
+ * only) are kept till the items are written again: yc_store_failing */
+static int fail_code;       /* the primary result code, 0 none */
+static bool tx_failed;      /* since yc_store_begin */
+static void write_failed(void) {
+    tx_failed = true;
+    int rc = db ? sqlite3_errcode(db) & 0xff : SQLITE_CANTOPEN;
+    if (rc == SQLITE_FULL || rc == SQLITE_IOERR || rc == SQLITE_CORRUPT || rc == SQLITE_NOTADB || rc == SQLITE_READONLY || rc == SQLITE_CANTOPEN) fail_code = rc;
+}
+const char *yc_store_failing(void) { return fail_code ? sqlite3_errstr(fail_code) : NULL; }
+void yc_store_works(void) { fail_code = 0; }
+
+/* the tests' full disk: while the file YCODE_TEST_DB_FULL names is there, the database cannot grow */
+static const char *full_file;
+static int full_was = -1;
+static void test_full(void) {
+    if (!full_file || !db) return;
+    int now = yb_fs_exists(full_file);
+    if (now == full_was) return;
+    full_was = now;
+    sqlite3_exec(db, now ? "PRAGMA max_page_count = 1" : "PRAGMA max_page_count = 4294967294", NULL, NULL, NULL);   /* (1: as large as it is) */
+}
+
+static bool exec(const char *sql) {
     char *err = NULL;
     if (sqlite3_exec(db, sql, NULL, NULL, &err) != SQLITE_OK) {
         fprintf(stderr, "ycode: sqlite: %s\n  in: %.120s\n", err ? err : "?", sql);
         sqlite3_free(err);
+        return false;
     }
+    return true;
 }
 
 static sqlite3_stmt *prep(const char *sql) {
@@ -49,8 +74,8 @@ static void bind_text_kept(sqlite3_stmt *st, int i, const char *s) {
 static const char *col(sqlite3_stmt *st, int i) { return (const char *)sqlite3_column_text(st, i); }
 
 static void step_done(sqlite3_stmt *st) {
-    if (!st) return;
-    if (sqlite3_step(st) != SQLITE_DONE) fprintf(stderr, "ycode: sqlite step: %s\n", sqlite3_errmsg(db));
+    if (!st) { write_failed(); return; }
+    if (sqlite3_step(st) != SQLITE_DONE) { fprintf(stderr, "ycode: sqlite step: %s\n", sqlite3_errmsg(db)); write_failed(); }
     sqlite3_finalize(st);
 }
 
@@ -72,12 +97,14 @@ static sqlite3_stmt *prep_kept(const char *sql) {
 }
 
 /* steps a kept statement, then makes it ready for the next use (a statement not kept: finalized) */
-static void step_kept(sqlite3_stmt *st) {
-    if (!st) return;
-    if (sqlite3_step(st) != SQLITE_DONE) fprintf(stderr, "ycode: sqlite step: %s\n", sqlite3_errmsg(db));
+static bool step_kept(sqlite3_stmt *st) {
+    if (!st) { write_failed(); return false; }
+    bool ok = sqlite3_step(st) == SQLITE_DONE;
+    if (!ok) { fprintf(stderr, "ycode: sqlite step: %s\n", sqlite3_errmsg(db)); write_failed(); }
     for (int i = 0; i < CACHED_MAX; i++)
-        if (cached[i].st == st) { sqlite3_reset(st); sqlite3_clear_bindings(st); return; }
+        if (cached[i].st == st) { sqlite3_reset(st); sqlite3_clear_bindings(st); return ok; }
     sqlite3_finalize(st);
+    return ok;
 }
 
 static int user_version(void) {
@@ -1043,6 +1070,9 @@ int yc_store_newer(void) { return newer; }
 
 bool yc_store_open(const char *path) {
     newer = 0;
+    fail_code = 0;
+    full_file = getenv("YCODE_TEST_DB_FULL");
+    full_was = -1;
     if (sqlite3_open(path, &db) != SQLITE_OK) return false;
     int found = user_version();
     if (found > STORE_VERSION) {   /* a newer build's: not touched (no WAL setting, no table made, no write) */
@@ -1075,8 +1105,15 @@ void yc_store_close(void) {
     free(db_path);
     db_path = NULL;
 }
-void yc_store_begin(void) { exec("BEGIN"); }
-void yc_store_commit(void) { exec("COMMIT"); }
+void yc_store_begin(void) { test_full(); tx_failed = false; exec("BEGIN"); }
+/* false: nothing since yc_store_begin is written (one step failed, or the commit): a full disk may have undone all of it
+ * by itself, so all of it is undone */
+bool yc_store_commit(void) {
+    if (!tx_failed && exec("COMMIT")) return true;
+    if (!tx_failed) write_failed();
+    if (!sqlite3_get_autocommit(db)) exec("ROLLBACK");
+    return false;
+}
 
 void yc_store_load(const yc_store_load_cb *cb, void *u) { yc_store_load_project(0, cb, u); }
 
@@ -1125,15 +1162,17 @@ bool yc_store_read_items_at(int64_t thread, int offset, int limit, void (*item)(
     sqlite3_bind_int64(st, 1, thread);
     sqlite3_bind_int(st, 2, limit);
     sqlite3_bind_int(st, 3, offset);
-    while (sqlite3_step(st) == SQLITE_ROW) {
+    int rc;
+    while ((rc = sqlite3_step(st)) == SQLITE_ROW) {
         yc_item_row r = { sqlite3_column_int64(st, 0), sqlite3_column_int(st, 1), sqlite3_column_int(st, 2), sqlite3_column_int(st, 3),
                           sqlite3_column_int(st, 4), col(st, 5), col(st, 6), col(st, 7), col(st, 8) };
         r.detail = col(st, 9);
         item(u, &r);
     }
+    if (rc != SQLITE_DONE) fprintf(stderr, "ycode: thread %lld's items: %s\n", (long long)thread, sqlite3_errmsg(rd));
     sqlite3_finalize(st);
     sqlite3_close(rd);
-    return true;
+    return rc == SQLITE_DONE;   /* SC8: a row that cannot be read is not the end of them */
 }
 
 /* a thread's items without their content, for the index (RK_ITEMS of a thread not in memory): their
@@ -1147,14 +1186,16 @@ bool yc_store_read_index(int64_t thread, void (*item)(void *u, const yc_index_ro
     if (sqlite3_prepare_v2(rd, "SELECT seq, kind, status, resolved, text_len, lines, out_len FROM items WHERE thread_id = ? ORDER BY seq",
                            -1, &st, NULL) != SQLITE_OK) { sqlite3_close(rd); return false; }
     sqlite3_bind_int64(st, 1, thread);
-    while (sqlite3_step(st) == SQLITE_ROW) {
+    int rc;
+    while ((rc = sqlite3_step(st)) == SQLITE_ROW) {
         yc_index_row r = { sqlite3_column_int(st, 0), sqlite3_column_int(st, 1), sqlite3_column_int(st, 2), sqlite3_column_int(st, 3),
                            sqlite3_column_int64(st, 4), sqlite3_column_int64(st, 5), sqlite3_column_int64(st, 6) };
         item(u, &r);
     }
+    if (rc != SQLITE_DONE) fprintf(stderr, "ycode: thread %lld's index: %s\n", (long long)thread, sqlite3_errmsg(rd));
     sqlite3_finalize(st);
     sqlite3_close(rd);
-    return true;
+    return rc == SQLITE_DONE;
 }
 
 /* one item's output whole, on the read-only connection (RK_TOOLOUT, on the pool): malloc'd, NULL none */
@@ -1544,7 +1585,8 @@ void yc_store_set_parent(int64_t thread, int64_t parent, int parent_seq) {
     step_done(st);
 }
 
-void yc_store_put_item(const yc_item_row *r) {
+bool yc_store_put_item(const yc_item_row *r) {
+    test_full();
     if (r->keep_output) {   /* read cut: the row is there, and its output is left as it is */
         sqlite3_stmt *st = prep_kept("UPDATE items SET kind = ?, status = ?, resolved = ?, text = ?, title = ?, input = ?, text_len = ?, lines = ?,"
                                      " detail = ? WHERE thread_id = ? AND seq = ?");
@@ -1555,8 +1597,7 @@ void yc_store_put_item(const yc_item_row *r) {
         sqlite3_bind_int64(st, 8, (sqlite3_int64)yc_count_lines(r->text, tn));
         bind_text_kept(st, 9, r->detail);
         sqlite3_bind_int64(st, 10, r->thread); sqlite3_bind_int(st, 11, r->seq);
-        step_kept(st);
-        return;
+        return step_kept(st);
     }
     sqlite3_stmt *st = prep_kept("INSERT OR REPLACE INTO items(thread_id, seq, kind, status, resolved, text, title, input, output, text_len, lines, out_len,"
                                  " detail) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)");
@@ -1568,7 +1609,7 @@ void yc_store_put_item(const yc_item_row *r) {
     sqlite3_bind_int64(st, 11, (sqlite3_int64)yc_count_lines(r->text, tn));
     sqlite3_bind_int64(st, 12, r->output ? (sqlite3_int64)strlen(r->output) : 0);
     bind_text_kept(st, 13, r->detail);
-    step_kept(st);
+    return step_kept(st);
 }
 
 void yc_store_delete_items_from(int64_t thread, int seq) {

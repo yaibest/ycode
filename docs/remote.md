@@ -80,6 +80,7 @@
 
 - `proto/link.c`：家 link（本机 core）一直在；`yc_link_remote_start` 起远程 link 后 `yc_core_send` 去远程，`yc_home_send` 总去家里。`yc_core_take_events` 先给远程的事件，再给家里那几种“这台电脑的”事件（设置、窗口状态、环境目录、`EV_RAISE`、`EV_BYE`、toast、`EV_CLIENTS`、`EV_ASKPASS`），标 `from = YC_FROM_HOME`；家里的其余事件丢掉。
 - `ui_env_switch` 的顺序：存旧环境的窗口状态 → 编辑器的文档全部关掉（未保存的写进旧环境的备份）→ 资源副本全部丢掉并在旧 link 上退订（`ui_res_switch`：同一个键在另一个 core 上是另一个东西）→ 读模型作废（`model_forget_all` 按 GONE 事件走一遍）→ 标签关掉、session 的每根目录状态清空（`ui_session_reset`）→ 停旧的远程 link → 起新的，发 hello。切回本机不重连，只让本机 core 再问候一次窗口。
+- **停止直连的顺序**（SC10，2026-12-23）：libnpf 的实例由用它的 transport 线程自己收：收到 quit 先把排着的命令交出去，再 `npf_stop`、`npf_destroy`，最后关 loop 的句柄；UI 线程只等它结束。以前是 UI 线程先销毁，那边可能还在调用里。自测 ENVLOOP：来回切 50 次，一半在连上之前就切走，ASan 无报告。
 - **窗口状态**：本机环境的照旧存在本机 core 的 `window`；远程环境的也存在本机 core，键 `env:<id>`（`CMD_UI_STATE_SAVE` 的 s2）。远程 core 的 `EV_HELLO` 到了才向本机 core 要（`CMD_UI_STATE_GET`），这时那边的项目已经都到了。切换后、恢复之前 session 不保存（否则空窗口会被当成那个环境的状态存下）。
 - **身份**：远程 core 的机器 id 第一次见到时记进环境目录（`CMD_ENV SEEN`）；以后不同就停住 link（`yc_link_ssh_fail("identity")`，链接仍算当前的，命令不会掉到本机 core 去），弹“身份已变更”。SSH 路线上这只是防误连（真正的主机认证是 ssh 的 known_hosts）。
 - **入口**：命令面板的“切换到环境…”“连接到远程…”。连接对话框只要 SSH 目标和名字；加进目录后自动切过去。状态栏最左显示远程环境的名字。连接中顶部横条显示“正在连接 X：那一步”。

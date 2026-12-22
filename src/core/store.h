@@ -211,7 +211,7 @@ void yc_store_set_driven(int64_t thread, int64_t driven);   /* schema 22 (J15): 
 void yc_store_set_origin(int64_t thread, int64_t origin);
 void yc_store_set_resume(int64_t thread, const char *resume_at, int64_t limit_until, int limit_item);   /* NULL: none */
 void yc_store_set_marks(int64_t thread, bool pinned, bool archived, int64_t snooze_until);
-void yc_store_put_item(const yc_item_row *row);
+bool yc_store_put_item(const yc_item_row *row);   /* false: not written (kept by the caller, written again later) */
 void yc_store_delete_items_from(int64_t thread, int seq);   /* removes items with seq >= seq */
 /* translations (docs/design/agent/translation.md TR5): put and delete on the loop; the reads any thread (their own connection) */
 void yc_store_put_translation(int64_t thread, int seq, const char *lang, uint64_t hash, const char *text, bool cut, const char *agent,
@@ -227,6 +227,8 @@ void yc_store_delete_checkpoints_after(int64_t thread, int turn);
 char *yc_store_get_ui(const char *key);
 void yc_store_put_ui(const char *key, const char *value);
 void yc_store_begin(void);
-void yc_store_commit(void);
+bool yc_store_commit(void);                      /* false: nothing since begin is written */
+const char *yc_store_failing(void);              /* SC7: why writes fail (the disk full, the file damaged); NULL they work */
+void yc_store_works(void);                       /* what waited is written: no longer failing */
 
 #endif

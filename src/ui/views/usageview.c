@@ -467,7 +467,7 @@ static void calendar(cui_ctx *ui, const char *filter) {
     yb_snprintf(spec, sizeof spec, "metric=tokens;days=371%s%s", filter[0] ? ";f.src=" : "", filter);
     const ui_res *r = ui_res_use((yc_rkey){ RK_USAGE_HEAT, 0, 0, spec }, YC_PRIO_VISIBLE);
     const heat *h = r->data;
-    if (!h) { kit_skeleton(ui, "usage-heat-skel", 3, 24, 0, KIT_AT_ONCE(r->loading_since)); return; }
+    if (ui_res_wait(ui, r, "usage-heat-skel", 3, 24, 0) || !h) return;
     kit_heat k = { h->v, h->n, 0, { h->q[0], h->q[1], h->q[2], h->q[3] }, 0, { 0 }, { { 0 } } };
     struct tm tm;
     yb_localtime(h->from, &tm);
@@ -628,6 +628,7 @@ static void statistics(cui_ctx *ui) {
     controls(ui, show);
     cui_gap(ui, 10);
     progress(ui, show);
+    if (!show && ui_res_failed(ui, r, "usage-failed")) return;
     if (!show) {   /* nothing yet: placeholders in the shape of what comes */
         kit_skeleton_box(ui, "usage-skel-tiles", CUI_FILL, CUI_PX(84), KIT_SKELETON_TEXT, 20, KIT_AT_ONCE(r->loading_since));
         cui_gap(ui, 12);

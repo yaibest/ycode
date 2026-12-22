@@ -418,6 +418,7 @@ static bool prompt_is_report;   /* G41: the message cmd_prompt sends now is repo
 
 static void queue_start(yc_thread *t) {
     if (!t->nqueue || turn_runs(t)) return;
+    if (!t->loaded) { t->queue_due = true; yc_thread_load(t); return; }   /* (yc_queue_kick goes on, or yc_load_failed holds it) */
     if (yc_sendtr_blocked(t)) { if (!t->queue_held) { t->queue_held = true; queue_emit(t); } return; }   /* TS4: one not sent yet goes first */
     if (t->queue[0].reports > 0 && !yc_autos_wake_ok(t)) return;   /* J51: its run at a cap: not woken (held, the note says) */
     char *text = t->queue[0].text, *files = t->queue[0].files, *cards = t->queue[0].cards;
@@ -640,6 +641,22 @@ static void on_queue(uv_timer_t *h) {
         if (t->queue_due) { t->queue_due = false; if (!t->queue_held) queue_start(t); }
         else if (t->cap_wait && !turn_runs(t)) { t->cap_wait = false; yc_chain_save(t); queue_start(t); }   /* G46: room now, or waits again */
     }
+}
+
+void yc_queue_kick(yc_thread *t) { if (t->queue_due) uv_timer_start(&queue_timer, on_queue, 0, 0); }
+
+/* SC8: its items could not be read. A message sent meanwhile waits in the queue, held (shown, "go on" reads them again):
+ * its words are not lost. The other commands have nothing to work on: dropped, the toast said why */
+void yc_load_failed(yc_thread *t) {
+    yc_msg *list = t->deferred;
+    t->deferred = t->deferred_tail = NULL;
+    for (yc_msg *m = list, *n; m; m = n) {
+        n = m->next;
+        if (m->kind == CMD_PROMPT && m->s1 && *m->s1 && !CORE.quitting) queue_add(t, m->s1, m->s2, false);
+        yc_msg_free(m);
+    }
+    t->queue_due = false;
+    if (t->nqueue && !t->queue_held) { t->queue_held = true; queue_emit(t); }
 }
 
 /* G46: agents working at once; a thread an agent started waits (its message first in its queue) while

@@ -372,10 +372,7 @@ static void autos_body(cui_ctx *ui, const ui_bot *bot, const ui_res *r, bool dia
         }
         return;
     }
-    static double wait_since;
-    if (r->blob) wait_since = 0;
-    else if (!wait_since) wait_since = KIT_AT_ONCE(cui_time(ui));
-    if (!A.na && !r->blob) kit_skeleton(ui, "autos-wait", 2, 40, 0, wait_since);   /* (empty before: placeholders at once) */
+    if (!A.na && ui_res_wait(ui, r, "autos-wait", 2, 40, 0)) {}
     else if (!A.na) kit_text(ui, TR(bot_no_autos), .small = true, .tone = KIT_TONE_DIM, .fill = true);
     for (int i = 0; i < A.na; i++) {
         auto_row *a = &A.a[i];

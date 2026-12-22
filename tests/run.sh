@@ -1597,6 +1597,29 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/dat
 if grep -q "selftest: stopstart stopped=1 sent=0 status=0" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    stopped while its agent starts: nothing sent"
 else echo "FAIL  stopped while its agent starts: nothing sent"; grep "selftest: stopstart\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
+# SC7: the disk full while a turn with 200 KB of tool output runs: said once, then said again once there is room, the output whole
+# in the database. In a data folder of its own (as SC8's, whose database is damaged after)
+SD="$WORK/dbfull" && rm -rf "$SD" && mkdir -p "$SD" && cp "$WORK/data/agents.json" "$SD/"
+env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$SD" YCODE_SHOT_DIR="$WORK/shots" "$BIN" >/dev/null 2>&1
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$SD" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_TEST_DB_FULL="$SD/full" YCODE_SELFTEST_DBFULL=1 "$BIN" 2>&1)
+whole=$(python3 -I -c 'import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute("SELECT max(length(output)) FROM items WHERE output LIKE ?", ("%big line 012999%",)).fetchone()[0])' "$SD/state.sqlite")
+if grep -q "selftest: dbfull told=1 works=1" <<<"$out" && [ "$whole" = 207999 ] && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    the disk full: said, kept, written once there is room"
+else echo "FAIL  the disk full (output kept: $whole)"; grep "selftest: dbfull\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
+# SC8: the items' table damaged (its first page overwritten): a message to a thread that cannot be read waits in its queue, no turn
+# on an empty conversation
+python3 -I - "$SD/state.sqlite" <<'PY'
+import sqlite3, sys
+d = sqlite3.connect(sys.argv[1]); d.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+root = d.execute("SELECT rootpage FROM sqlite_master WHERE name = 'items'").fetchone()[0]; size = d.execute("PRAGMA page_size").fetchone()[0]; d.close()
+with open(sys.argv[1], "r+b") as f: f.seek((root - 1) * size); f.write(b"\x5a" * size)
+PY
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$SD" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_DBBAD=1 "$BIN" 2>&1)
+if grep -q "selftest: dbbad told=1 page=1 queued=1 held=1 kept=1 busy=0 count=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    a thread that cannot be read: its message kept in the queue"
+else echo "FAIL  a thread that cannot be read"; grep "selftest: dbbad\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 # a thread's agent switched (mock to mock-claude): a note, no rewinding before it, the next message carries the
 # conversation so far (mock_claude writes down what it got), fenced (G27), the note keeping what went (G26, shot
 # switch-sent), the one after it only itself. Shot switch-agent
@@ -2999,6 +3022,8 @@ else
     if grep -q "selftest: envswitch local_tab=1 remote_tab=1 home_kept=1 settings_kept=1" <<<"$LAST" && grep -q "selftest: envswitch npf_upload=1" <<<"$LAST" && grep -q "connected remote by npf" "$NP/data/core.log" && grep -q "upload [0-9]* waited for" "$NP/data/core.log" && grep -q "upload 2: nothing of it for 20 s" "$NP/data/core.log" && grep -q "selftest: envswitch upload_timeout toast=[^-]" <<<"$LAST"
     then echo "ok    remote: a direct environment through libnpf (the host's helper, the main channel, a large command uploaded on the bulk one, one that never came given up on)"
     else echo "FAIL  remote: direct environment"; grep "envswitch" <<<"$LAST" | head -3; tail -3 "$NP/data/remote-host.log"; fail=1; fi
+    # SC10: to it and back 50 times, half of them left before it is up
+    run "remote: 50 switches to a direct environment and back" YCODE_SELFTEST_ENVLOOP="direct:127.0.0.1:$PORT:$KEY"
     # plan 17 step 2: the phone apps' library through include/ycode_client.h only, to the same host: connect, projects, a
     # new thread, its permission answered, the streamed answer read item by item, a slow turn stopped, closed and opened again;
     # then the host's core closes its connection (YCODE_TEST_REMOTE_DROP) while the libnpf session stays up: up again on

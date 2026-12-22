@@ -63,6 +63,7 @@
  *     update.c    the in-app update: a new version's dialog, "restart to update", the About page's section (RK_UPDATE)
  *     whatsnew.c  "What's new": the changelog compiled in (whatsnew_data.c from changelog/), told once after an update
  *     msgcard.c   J60: a message from another thread (a report, a task) as cards; msgcard_data.c reads them (pure, fuzzed)
+ *     reswait.c   a resource not here yet: placeholders while it is on its way, why and "try again" when it cannot be had
  *     codeblock.c the conversation's code blocks: the editor's colors on group_bg, copy on hover, long ones folded
  *     toolview.c  a tool call's detail (core/agent/tooldetail.h) drawn: a command whole, an edit's diffs; the approval card's too
  *     question.c  the agent's questions (AskUserQuestion, request_user_input) as a form in the composer's place
@@ -549,6 +550,16 @@ void ui_confirm_revert(ui_thread *t, int turn);   /* back to just after `turn` *
 void ui_start_rename(ui_thread *t);
 void ui_start_tile_label(int64_t project);   /* actions.c: a Dock tile named (12-10) */
 void ui_dialogs(cui_ctx *ui);                    /* the dialogs, once per frame */
+
+/* ---- a resource not here yet (reswait.c) ---- */
+
+/* True: nothing of it to draw, and what stands for it is drawn (placeholders of rows x row_h as kit_skeleton, or the error
+ * and "try again"); false: its data is here (r->blob or r->data), an old one while it is asked again or after an error.
+ * Every view of a resource uses it: no kit_skeleton of its own for one (tests/run.sh) */
+struct ui_res;
+bool ui_res_wait(cui_ctx *ui, const struct ui_res *r, const char *id, int rows, float row_h, float indent);
+bool ui_res_failed(cui_ctx *ui, const struct ui_res *r, const char *id);   /* the error's part alone: true when it drew one (a view with placeholders of its own shape) */
+int ui_res_test_failed(cui_ctx *ui);   /* self test: the errors on screen */
 
 /* ---- parts ---- */
 

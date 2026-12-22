@@ -133,6 +133,11 @@ def run_prompt(rid, sid, text):
             update(sid, {"sessionUpdate": "tool_call_update", "toolCallId": rc, "status": "completed",
                          "content": [{"type": "content", "content": {"type": "text", "text": "ok"}}]})
             if paced: time.sleep(0.2)
+    if "big output" in text:   # SC7: 200 KB of output at once
+        rc = "call_" + uuid.uuid4().hex[:8]
+        update(sid, {"sessionUpdate": "tool_call", "toolCallId": rc, "title": "run: cat big.log", "kind": "execute", "status": "in_progress"})
+        update(sid, {"sessionUpdate": "tool_call_update", "toolCallId": rc, "status": "completed",
+                     "content": [{"type": "content", "content": {"type": "text", "text": "\n".join("big line %06d" % i for i in range(13000))}}]})
     if "wide output" in text:   # a command whose output's lines are far wider than the conversation (selftest WIDECODE)
         rc = "call_" + uuid.uuid4().hex[:8]
         update(sid, {"sessionUpdate": "tool_call", "toolCallId": rc, "title": "run: cat wide.log", "kind": "execute", "status": "in_progress"})

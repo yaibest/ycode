@@ -563,7 +563,7 @@ void yc_thread_free(yc_thread *t) {
     free(t->agent_next_config);
     free(t->pref_pending);
     free(t->usage);
-    for (int i = 0; i < t->nqueue; i++) { free(t->queue[i].text); free(t->queue[i].files); }
+    for (int i = 0; i < t->nqueue; i++) { free(t->queue[i].text); free(t->queue[i].files); free(t->queue[i].cards); }
     free(t->bg);
     free(t->resume_at);
     free(t->wt_error);
@@ -646,13 +646,31 @@ void yc_item_dirty(yc_thread *t, yc_item *it) {
     if (t->dirty_from < 0 || i < t->dirty_from) t->dirty_from = i;
 }
 
-void yc_item_save(yc_thread *t, yc_item *it) {
+static uint32_t flush_no;   /* the flush under way (its transaction), 0 none */
+static uint32_t flushes;
+
+bool yc_item_save(yc_thread *t, yc_item *it) {
     yc_item_row r = { t->id, it->seq, it->kind, it->status, it->resolved, it->text.p ? it->text.p : "", it->title, it->input, it->output,
                       it->out_full != 0, it->detail };
-    yc_store_put_item(&r);
+    if (!yc_store_put_item(&r)) { yc_item_dirty(t, it); return false; }   /* SC7: written with a later flush */
     it->dirty = false;
+    it->flush_no = flush_no;
     it->saved_len = it->text.len;
     if ((it->kind == IT_USER || it->kind == IT_STEER) && !t->parent) yc_res_invalidate((yc_rkey){ RK_PROMPTS, t->project, 0, NULL });   /* Up's list */
+    return true;
+}
+
+/* B10: a tool that ended: its whole output is in the database, only its head and tail stay in memory (RK_TOOLOUT reads
+ * the rest), so a long session's outputs do not stay whole while the agent runs. SC7: once it really is there */
+static void cut_output(yc_thread *t, yc_item *it) {
+    if (it->kind != IT_TOOL || (it->status != TS_DONE && it->status != TS_FAILED) || !it->output || it->out_full || t->id <= 0) return;
+    size_t n = strlen(it->output);
+    char *cut = yc_out_cut(it->output, n);
+    if (!cut) return;
+    if (it->dirty && !yc_item_save(t, it)) { free(cut); t->uncut = true; return; }
+    free(it->output);
+    it->output = cut;
+    it->out_full = (uint32_t)(n > 0xffffffffu ? 0xffffffffu : n);
 }
 
 /* K5: a text still streaming in (its thread running, its text or thought the open one) waits to be written till it
@@ -706,30 +724,58 @@ static void flush_some(int cap) {
     for (yc_thread *t = CORE.threads; t && !any; t = t->next) any = t->dirty_from >= 0 || t->counts_dirty;
     if (!any) return;
     int saved = 0;
+    bool ok = true;
     double now = yb_now();
     yc_store_begin();
-    for (yc_thread *t = CORE.threads; t; t = t->next) {
+    if (!(flush_no = ++flushes)) flush_no = ++flushes;
+    for (yc_thread *t = CORE.threads; t && ok; t = t->next) {
         if (t->dirty_from >= 0) {
             int i = t->dirty_from, left = -1;   /* left: the first one still dirty (a streaming text waiting, K5) */
             for (; i < t->nitems && (!cap || saved < cap); i++) {
                 if (!t->items[i].dirty) continue;
                 if (cap && stream_waits(t, &t->items[i], now)) { if (left < 0) left = i; continue; }   /* (at shutdown: all) */
-                yc_item_save(t, &t->items[i]);
+                if (!yc_item_save(t, &t->items[i])) { ok = false; break; }   /* (no use trying the others: all again in a second) */
                 saved++;
             }
             while (i < t->nitems && !t->items[i].dirty) i++;
             if (left < 0 && i < t->nitems) left = i;   /* (past the cap: from here next time) */
             t->dirty_from = left;
         }
-        if (t->counts_dirty) { yc_store_update_counts(t->id, t->turn, t->total_items, t->last_seq); t->counts_dirty = false; }
+        if (t->counts_dirty) { yc_store_update_counts(t->id, t->turn, t->total_items, t->last_seq); t->counts_dirty = false; t->counts_flush = flush_no; }
     }
-    yc_store_commit();
+    ok = yc_store_commit() && ok;
+    for (yc_thread *t = CORE.threads; !ok && t; t = t->next) {   /* SC7: undone as a whole: what it wrote is to be written again */
+        if (t->counts_flush == flush_no) t->counts_dirty = true;
+        for (int i = 0; i < t->nitems; i++) if (t->items[i].flush_no == flush_no) yc_item_dirty(t, &t->items[i]);
+    }
+    flush_no = 0;
+    if (!ok) return;
+    yc_store_works();
+    for (yc_thread *t = CORE.threads; t; t = t->next) {
+        if (!t->uncut || t->dirty_from >= 0) continue;   /* (some of it still to be written) */
+        t->uncut = false;
+        for (int i = 0; i < t->nitems; i++) cut_output(t, &t->items[i]);
+    }
+}
+
+/* SC7: writes fail (the disk full, the file damaged): said once, and once more when they work again. What is on the
+ * screen stays in memory and is tried again every second */
+static void tell_store(void) {
+    static bool told;
+    const char *why = yc_store_failing();
+    if (!why == !told) return;
+    told = why != NULL;
+    if (!why) { yc_toast(YC_T("core-store-works"), 1); return; }
+    char *say = yc_t("core-store-failed", why, NULL);
+    yc_toast(say, 2);
+    free(say);
 }
 
 void yc_flush_everything(void) { flush_some(0); yc_agent_opts_flush(); yc_catalog_flush(); }   /* at shutdown */
 
 void yc_flush_all(void) {
     flush_some(FLUSH_STEP);
+    tell_store();
     yc_agent_opts_flush();
     yc_catalog_flush();
     /* the items of threads nobody looks at go from memory a while after (all written now) */
@@ -1074,18 +1120,7 @@ void yc_ev_tool(yc_thread *t, const char *tool_id, const char *title, const char
     bool listed = kind_is(&it->text, "agent") && sub_track(t, it);
     yc_item_emit(t, it);
     if (listed) yc_emit_summary(t);
-    /* B10: a tool that ended: its whole output in the database now, only its head and tail in memory (RK_TOOLOUT reads
-     * the rest), so a long session's outputs do not stay whole while the agent runs */
-    if ((it->status == TS_DONE || it->status == TS_FAILED) && it->output && !it->out_full && t->id > 0) {
-        size_t n = strlen(it->output);
-        char *cut = yc_out_cut(it->output, n);
-        if (cut) {
-            yc_item_save(t, it);   /* whole */
-            free(it->output);
-            it->output = cut;
-            it->out_full = (uint32_t)(n > 0xffffffffu ? 0xffffffffu : n);
-        }
-    }
+    cut_output(t, it);
 }
 
 void yc_ev_tool_runs_on(yc_thread *t, const char *tool_id) {
@@ -1898,6 +1933,7 @@ static void loaded(yc_thread *t) {
     }
     yc_res_invalidate_root(RK_PAGE, t->id);      /* pages asked for before the items were here */
     yc_res_invalidate_root(RK_TOOLOUT, t->id);
+    yc_queue_kick(t);
     yc_msg *list = t->deferred;   /* in order; one may defer again only if the thread went meanwhile */
     t->deferred = t->deferred_tail = NULL;
     for (yc_msg *m = list, *n; m; m = n) {
@@ -1916,10 +1952,15 @@ static void load_done(void *u, bool ran) {
         install(t, j->items, j->n);
         j->items = NULL;
         j->n = 0;
-    } else if (ran && !j->ok) yc_toast(YC_T("core-load-failed"), 2);
+    }
     load_free(j);
     if (!t->loaded && !ran) return;   /* dropped (quitting) */
-    if (!t->loaded) { t->loaded = true; t->nitems = 0; }   /* unreadable: from nothing, so it can go on */
+    if (!t->loaded) {   /* SC8: unreadable: not a thread with nothing in it, which the next message would then go on from */
+        t->load_failed = true;
+        yc_toast(YC_T("core-load-failed"), 2);
+        yc_load_failed(t);
+        return;
+    }
     loaded(t);
 }
 
@@ -1927,6 +1968,7 @@ void yc_thread_load(yc_thread *t) {
     if (t->loaded) { loaded(t); return; }
     if (t->loading) return;
     t->loading = true;
+    t->load_failed = false;
     load_job *j = calloc(1, sizeof *j);
     if (!j) abort();
     j->thread = t->id;

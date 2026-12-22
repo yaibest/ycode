@@ -5,6 +5,7 @@
 #include "proto/msg.h"
 #include "base/util.h"
 #include <sqlite3.h>
+#include <uv.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -64,6 +65,8 @@ static void raw(const char *path, const char *sql) {
 static int fts_n, fts_seq;
 static int64_t fts_thread;
 static void fts_hit(void *u, int64_t thread, int seq, const char *text) { (void)u; (void)text; fts_n++; fts_seq = seq; fts_thread = thread; }
+
+static void count_item(void *u, const yc_item_row *r) { (void)r; ++*(int *)u; }
 
 void test_store(void) {
     char path[1100], dir[1024];
@@ -259,6 +262,67 @@ void test_store(void) {
         snprintf(sql, sizeof sql, "PRAGMA user_version = %d;", latest);
         raw(path, sql);
         CHECK(yc_store_open(path) && yc_store_newer() == 0);
+        yc_store_close();
+    }
+    {   /* SC7: a full disk (the database not let grow): the write says so, the transaction is undone whole; room again: written */
+        char full[1200];
+        snprintf(full, sizeof full, "%s/full", dir);
+        unit_setenv("YCODE_TEST_DB_FULL", full);
+        CHECK(yc_store_open(path));
+        char *big = malloc((8u << 20) + 1);
+        memset(big, 'x', 8u << 20);
+        big[8u << 20] = 0;
+        yc_item_row small = { 4, 900, 2, 0, 0, "small", NULL, NULL, NULL, false }, out = { 4, 901, 4, 0, 0, "t", NULL, NULL, big, false };
+        CHECK(yc_store_failing() == NULL);
+        FILE *f = fopen(full, "w");
+        if (f) fclose(f);
+        yc_store_begin();
+        yc_store_put_item(&small);
+        CHECK(!yc_store_put_item(&out));
+        CHECK(!yc_store_commit());
+        CHECK(yc_store_failing() != NULL);
+        CHECK(!yc_store_put_item(&out));   /* by itself too */
+        size_t n = 0;
+        char *got = yc_store_read_output(4, 901, &n);
+        CHECK(!got);
+        free(got);
+        remove(full);
+        yc_store_begin();
+        CHECK(yc_store_put_item(&small) && yc_store_put_item(&out));
+        CHECK(yc_store_commit());
+        yc_store_works();
+        CHECK(yc_store_failing() == NULL);
+        got = yc_store_read_output(4, 901, &n);
+        CHECK(got && n == 8u << 20);
+        free(got);
+        free(big);
+        yc_store_close();
+        uv_os_unsetenv("YCODE_TEST_DB_FULL");
+    }
+    {   /* SC8: the items' pages damaged: reading them fails, not "no items"; the index is another table's: read */
+        sqlite3 *d = NULL;
+        sqlite3_stmt *st = NULL;
+        int root = 0, size = 0;
+        CHECK(sqlite3_open(path, &d) == SQLITE_OK);
+        sqlite3_exec(d, "PRAGMA wal_checkpoint(TRUNCATE)", NULL, NULL, NULL);
+        if (sqlite3_prepare_v2(d, "SELECT rootpage, (SELECT page_size FROM pragma_page_size) FROM sqlite_master WHERE name = 'items'", -1, &st, NULL) == SQLITE_OK && sqlite3_step(st) == SQLITE_ROW) {
+            root = sqlite3_column_int(st, 0);
+            size = sqlite3_column_int(st, 1);
+        }
+        sqlite3_finalize(st);
+        sqlite3_close(d);
+        CHECK(root > 1 && size > 0);
+        FILE *f = fopen(path, "r+b");
+        CHECK(f != NULL);
+        if (f) {
+            fseek(f, (long)(root - 1) * size, SEEK_SET);
+            for (int i = 0; i < size; i++) fputc(0x5a, f);
+            fclose(f);
+        }
+        if (yc_store_open(path)) {
+            int rows = 0;
+            CHECK(!yc_store_read_items(4, count_item, &rows));
+        }
         yc_store_close();
     }
     remove(path);

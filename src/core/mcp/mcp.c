@@ -990,7 +990,8 @@ static void on_tick(uv_timer_t *h) {
         } else {
             bool working = t->status == TH_RUNNING || t->status == TH_STARTING || t->nqueue;
             if (c->held == 2 && t->loaded) answer_read(c, t);
-            else if (c->held == 1 && !working && t->loaded) answer_wait(c, t, false);
+            else if (c->held == 2 && t->load_failed) { send_tool(c, c->held_id, "The thread's messages could not be read from the database.", true); c->held = 0; }
+            else if (c->held == 1 && !working && (t->loaded || t->load_failed)) answer_wait(c, t, false);
             else if (now > c->held_until) {
                 if (c->held == 1) answer_wait(c, t, true);
                 else { send_tool(c, c->held_id, "The thread could not be read in time.", true); c->held = 0; }
