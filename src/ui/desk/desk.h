@@ -17,6 +17,7 @@ void ui_desk_frame_end(cui_ctx *ui);       /* ... after it: sessions closed, the
 void ui_desk_event(const yc_msg *m);       /* model.c: EV_DESK */
 bool ui_desk_shown(void);                  /* the page covers the main content */
 void ui_desk_toggle(void);                 /* the shortcut, the command palette */
+bool ui_desk_can_toggle(void);             /* it would do something: a session, or an environment to open one of */
 int ui_desk_count(void);
 int ui_desk_viewers(void);                 /* this computer's desktop viewed now (the current environment this one): by how many */
 void ui_desk_viewers_menu(cui_ctx *ui, const char *id, cui_rect anchor);   /* the status bar item's menu: who, disconnect all */
