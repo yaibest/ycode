@@ -1,5 +1,8 @@
 /* What ssh's words say, and the address a person types (sshtext.h). */
 #include "proto/sshtext.h"
+#include "proto/msg.h"
+#include <stdlib.h>
+#include <yyjson.h>
 #include "base/util.h"
 #include <stdlib.h>
 #include <string.h>
@@ -235,4 +238,41 @@ int yc_ssh_why(const char *err, size_t n, char *line, size_t cap, char *print, s
     if (why == YC_SSH_HOSTKEY_CHANGED) { b = at; e = at + strlen(SAID[0].text); }   /* (in a frame of @) */
     if (cap) yb_clean_line(line, cap, b, (size_t)(e - b), cap - 1);
     return why;
+}
+
+bool yc_srvask_is(const char *json) { return json && !strncmp(json, "{\"" YC_SRV_ASK_KEY "\"", sizeof YC_SRV_ASK_KEY + 2); }
+
+char *yc_srvask_text(const char *json) {
+    if (!yc_srvask_is(json)) return NULL;
+    yyjson_doc *d = yyjson_read(json, strlen(json), 0);
+    yyjson_val *o = yyjson_obj_get(yyjson_doc_get_root(d), YC_SRV_ASK_KEY);
+    const char *server = yyjson_get_str(yyjson_obj_get(o, "server")), *login = yyjson_get_str(yyjson_obj_get(o, "login")), *cmd = yyjson_get_str(yyjson_obj_get(o, "command")),
+               *cwd = yyjson_get_str(yyjson_obj_get(o, "cwd")), *why = yyjson_get_str(yyjson_obj_get(o, "why")), *into = yyjson_get_str(yyjson_obj_get(o, "into"));
+    char *t = NULL;
+    if (server && cmd)
+        t = yb_printf("%s%s%s%s%s%s%s\n%s%s%s%s%s%s", server, login ? " (" : "", login ? login : "", login ? ")" : "", cwd ? "\n" : "", cwd ? cwd : "",
+                      into ? "\n$ " : "", into ? into : "", into ? "\n< " : yyjson_get_bool(yyjson_obj_get(o, "sudo")) ? "[sudo] $ " : "$ ", cmd, why ? "\n\n" : "", why ? why : "", "");
+    yyjson_doc_free(d);
+    return t;
+}
+
+void yc_ssh_plain(char *t) {
+    char *o = t;
+    for (const char *p = t; *p;) {
+        unsigned char c = (unsigned char)*p;
+        if (c == 27) {
+            p++;
+            if (*p == '[') { p++; while (*p >= 0x20 && *p < 0x40) p++; if (*p >= 0x40 && *p < 0x7f) p++; }   /* CSI ... final */
+            else if (*p == ']' || *p == 'P' || *p == '^' || *p == '_' || *p == 'X') {   /* OSC, DCS ...: to BEL or ESC \, at most a line */
+                while (*p && *p != 7 && *p != 27 && *p != '\n') p++;
+                if (*p == 7) p++; else if (p[0] == 27 && p[1] == '\\') p += 2;
+            } else { while (*p >= 0x20 && *p < 0x30) p++; if (*p >= 0x30 && *p < 0x7f) p++; }
+            continue;
+        }
+        if (c == '\r') { p++; if (*p != '\n' && *p) *o++ = '\n'; continue; }
+        if ((c < 32 && c != '\n' && c != '\t') || c == 127) { p++; continue; }
+        if (c == 0xC2 && (unsigned char)p[1] >= 0x80 && (unsigned char)p[1] < 0xA0) { p += 2; continue; }   /* (C1) */
+        *o++ = *p++;
+    }
+    *o = 0;
 }

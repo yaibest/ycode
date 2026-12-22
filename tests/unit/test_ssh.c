@@ -4,6 +4,8 @@
 #include "base/util.h"
 #include "core/ssh/sshconf.h"
 #include "core/ssh/sshwrap.h"
+#include "core/ssh/readonly.h"
+#include "core/ssh/ownssh.h"
 #include "proto/sshtext.h"
 #include <string.h>
 
@@ -99,4 +101,59 @@ static void wrap(void) {
     free(q);
 }
 
-void test_ssh(void) { address(); asks(); whys(); config(); wrap(); }
+static bool own_put(void *u, const char *h) { yb_buf *b = u; yb_buf_puts(b, h); yb_buf_puts(b, "|"); return false; }
+static void own(void) {
+    static const char *const T[][2] = {
+        { "ssh web-1", "web-1|" }, { "ssh -p 22 -i ~/k deploy@web-1 'ssh x; ls'", "web-1|" }, { "cd x && sudo ssh -tt root@10.0.0.1 uptime | grep ssh", "10.0.0.1|" },
+        { "scp -r ./a b.txt dev@web:/srv/ other:x", "web|other|" }, { "rsync -avz -e 'ssh -p 2' . db:/x", "db|" }, { "sftp -b f ops@h", "h|" }, { "ssh ssh://u@h:22/", "h|" },
+        { "ssh -p2222 [fe80::1]", "fe80::1|" }, { "ssh fe80::1", "fe80::1|" }, { "A=1 /usr/bin/ssh h; ssh k", "h|k|" }, { "echo ssh web-1", "" }, { "git push; ls ssh", "" }, { "ssh", "" }, { "ssh -", "-|" },
+        { "scp a b", "" }, { "ssh 'we", "we|" } };
+    for (size_t i = 0; i < sizeof T / sizeof *T; i++) {
+        yb_buf b = { 0 };
+        yc_ownssh_hosts(T[i][0], strlen(T[i][0]), own_put, &b);
+        char *g = yb_buf_take(&b);
+        if (strcmp(g ? g : "", T[i][1])) { fprintf(stderr, "own ssh: %s: %s\n", T[i][0], g ? g : ""); CHECK(0); }
+        free(g);
+    }
+}
+
+static void plain(void) {
+    char t[] = "\x1b[1;32mok\x1b[0m\r\n10%\r20%\r\n\x1b]0;title\x07" "a\x08" "b\x1b(B\x1b" "7\tc\x7f\x1b]8;;x\x1b\\d\x1b[";
+    yc_ssh_plain(t);
+    CHECK(!strcmp(t, "ok\n10%\n20%\nab\tcd"));
+}
+
+static void sudo_wrap(void) {
+    char *w = yc_ssh_sudo("echo a", 6, "ASK1", "BEGUN1", "/srv/it's");
+    CHECK(w && strstr(w, "sudo") && strstr(w, "ASK1") && strstr(w, "BEGUN1"));
+    free(w);
+}
+
+static bool ro(const char *c) { return yc_ssh_readonly(c, strlen(c), NULL); }
+static void readonly(void) {
+    static const char *const YES[] = { "df -h", "uptime", "ls -la /var/log", "tail -n 200 /var/log/nginx/error.log", "tail -f x", "systemctl status nginx", "systemctl --failed", "systemctl",
+        "systemctl --no-pager status nginx -l", "journalctl -u nginx -n50 --no-pager --since '1 hour ago'", "journalctl -u nginx _PID=1", "docker ps -a", "docker logs --tail=100 web",
+        "docker logs --tail 100 web", "git status", "git -C /srv/app log --oneline -n 5", "grep -rn 'a|b$' /etc/nginx", "ps aux", "free -m", "date", "date +%F", "date -u '+%F %T'",
+        "ip a", "ip -br addr show", "ip route get 8.8.8.8", "ip link show dev eth0", "service nginx status", "crontab -l", "rpm -qa", "rpm -q -l bash", "hostname -f", "hostname", "cat ''",
+        "ss -tlnp", "kubectl get pods -n web", "dpkg -l", "cat /dev/null", "  df\t-h  ", "top -b -n1", "echo \"it's\"", "head -5 a", "ls -- -x", "lsof -i:80 -P -n" };
+    static const char *const NO[] = { "", " ", "rm -rf /", "df; rm x", "df && rm x", "df | sh", "df > x", "df\nrm x", "cat <x", "cat $(rm x)", "cat `rm x`", "cat $x", "ls *", "ls ~", "ls a?", "ls {a,b}",
+        "cat \"$(rm x)\"", "cat \"`rm x`\"", "cat \"a\\\"b\"", "cat 'a", "cat \"a", "X=1 df", "PATH=. df", "/bin/df", "./df", "'df'", "d'f'", "\\df", "df # x", "! df", "df\r", "df \x7f", "df \xc2\xa0x",
+        "systemctl restart nginx", "systemctl -p show restart x", "systemctl --type show stop x", "systemctl -H root@b status", "systemctl --host=b status x", "systemctl status -H b",
+        "journalctl --vacuum-size=1", "journalctl --vac=1", "journalctl --rotate", "journalctl \"--vacuum-time=1s\"", "journalctl --cursor-file=x", "journalctl -fD/x", "docker exec web sh", "docker -H tcp://x ps",
+        "docker rm web", "docker", "git push", "git -c core.pager=x log", "git diff --output=x", "git log --ext-diff", "git --exec-path=. status", "git -C --exec-path=x status", "git branch x", "git",
+        "date -s 1", "date 010100002030", "date --set=1", "hostname evil", "hostname -F x", "ss -K", "ss -tK", "ss --ki", "ss -D x", "dmesg -c", "dmesg -Tc", "dmesg --clear", "tree -o x", "file -C -m x",
+        "service ../../tmp/x status", "service nginx restart", "service --status-all", "crontab -r", "crontab x", "crontab -l -r", "rpm -i x", "rpm -q --pipe x", "rpm -U x", "rpm --eval x", "ip link set eth0 down",
+        "ip -b x", "ip -batch x", "ip a add 1 dev e", "ip route flush cache", "ip netns exec x sh", "find / -delete", "env sh", "xargs rm", "sudo df", "command rm", "exec df", "sort -o x y", "less x", "awk x", "sed x",
+        "cat /dev/watchdog", "cat //dev/sda", "cat /x/../dev/sda", "cat /dev/./sda", "head -c1 dev/sda", "grep --file=/dev/sda x", "kubectl delete pod x", "kubectl --kubeconfig x get", "kubectl get --raw /x", "dpkg -i x", "dpkg -lP x", "apt install x",
+        "apt -o x=y list", "timedatectl set-time 1", "hostnamectl set-hostname x", "hostnamectl status x", "zcat -S x", "top -b -W", "ls ^a", "test x -a ( )", "lsof -D x" };
+    for (size_t i = 0; i < sizeof YES / sizeof *YES; i++) if (!ro(YES[i])) { fprintf(stderr, "readonly: asked: %s\n", YES[i]); CHECK(0); }
+    for (size_t i = 0; i < sizeof NO / sizeof *NO; i++) if (ro(NO[i])) { fprintf(stderr, "readonly: let by: %s\n", NO[i]); CHECK(0); }
+    CHECK(!yc_ssh_readonly("df\0x", 4, NULL));
+    CHECK(yc_ssh_readonly("cat a", 5, "/srv/devel") && !yc_ssh_readonly("cat a", 5, "/dev") && !yc_ssh_readonly("cat a", 5, "/dev/") && !yc_ssh_readonly("cat a", 5, "/x/dev/input"));
+    char big[YC_READONLY_MAX + 8];
+    memset(big, 'a', sizeof big);
+    memcpy(big, "cat ", 4);
+    CHECK(yc_ssh_readonly(big, YC_READONLY_MAX, NULL) && !yc_ssh_readonly(big, YC_READONLY_MAX + 1, NULL));
+}
+
+void test_ssh(void) { address(); asks(); whys(); config(); wrap(); readonly(); own(); sudo_wrap(); plain(); }

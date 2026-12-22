@@ -1,0 +1,1 @@
+ssh -p 22 deploy@web-1 'ls'; scp a b:/c

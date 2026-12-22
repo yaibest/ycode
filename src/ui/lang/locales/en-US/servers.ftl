@@ -211,3 +211,20 @@ cmd-server-connect = Connect to Server…
 srv-connect-title = Connect to Server
 srv-open-terminal = Open Terminal
 srv-term-no-project = Open a project first: a server's terminal shows in its terminal panel.
+srvask-kind = Command on a server
+srvask-root = as root
+srvask-why = The agent says: { $why }
+srvask-cwd = In { $path }
+srvask-input = Types into the command running there:
+srvask-input-eof = Types into the command running there, then closes its input:
+srvask-input-text = What it types:
+srv-ask-sudo-title = sudo on { $name }
+srv-ask-sudo-agent = The agent in “{ $title }” runs this as root, which you allowed:
+srv-ask-sudo-keep = Do not ask for 15 minutes (this conversation, this server)
+srv-ask-sudo-note = The password goes to sudo on that server. The agent does not see it, and it is not saved.
+srv-off = Not in some conversations
+srv-off-desc = { $n ->
+    [one] You turned it off in 1 conversation.
+   *[other] You turned it off in { $n } conversations.
+  }
+srv-off-clear = Turn Back On

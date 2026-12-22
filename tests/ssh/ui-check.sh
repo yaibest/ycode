@@ -1,8 +1,8 @@
 #!/bin/bash
 # The servers in the window (plan 22; docs/servers.md): the self test YCODE_SELFTEST_SERVERS, "many" (140 servers in a
 # small window), "lab" (from an empty list against a real sshd), "term" (a terminal there), "env" (an SSH
-# environment on it). Everything in a temporary folder.
-# Usage: tests/ssh/ui-check.sh [build dir] [a lab dir that is up, or -] [a folder for the shots] [many|lab|term|env: only that]
+# environment on it), "exec" (an agent's commands there, their requests). Everything in a temporary folder.
+# Usage: tests/ssh/ui-check.sh [build dir] [a lab dir that is up, or -] [a folder for the shots] [many|lab|term|env|exec: only that]
 # WINDOW=1100x600 the window's size; YCODE_LANG=zh-CN, YCODE_DARK=1 as everywhere. No docker: only "many".
 set -u
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
@@ -18,7 +18,7 @@ status=0
 fresh() {   # fresh <dir>
     mkdir -p "$1/proj" "$1/data" "$1/trash" "$1/ssh"
     (cd "$1/proj" && echo '# demo' > README.md && git init -q && git add . && git -c user.email=t@t -c user.name=t commit -qm init)
-    printf '[{"id":"mock","name":"Mock agent","command":"%s","args":["-I","%s/tests/mock_acp.py"]}]' "$PY" "$ROOT" > "$1/data/agents.json"
+    printf '[{"id":"mock","name":"Mock agent","command":"%s","args":["-I","%s/tests/mock_acp.py"]},{"id":"mock-claude","name":"Mock Claude","command":"%s","args":["-I","%s/tests/mock_claude.py"],"driver":"claude"}]' "$PY" "$ROOT" "$PY" "$ROOT" > "$1/data/agents.json"
 }
 ui() {   # ui <dir> <mode> [VAR=value ...]
     local d=$1 m=$2; shift 2
@@ -65,9 +65,17 @@ real() {   # real <mode>: against it
     : > "$d/ssh/known_hosts"
     sed "s|UserKnownHostsFile .*|UserKnownHostsFile \"$d/ssh/known_hosts\"|" "$LAB/config" > "$d/ssh/config"
     [ "$1" = env ] && far "$d"
+    if [ "$1" = exec ]; then   # (an account with the key whose sudo asks; the host's key known)
+        mate
+        printf '{"version":1,"servers":[{"id":"webone01","name":"web-1","user":"mate","host":"127.0.0.1","port":%s,"auth":2,"key":"%s","level":2,"sudo_ask":true,"projects":[1]},{"id":"dbone001","name":"db-1","user":"mate","host":"127.0.0.1","port":%s,"auth":2,"key":"%s","level":1,"tag":2,"sudo_ask":true,"projects":[1]}]}' \
+            "$(cat "$LAB/port")" "$LAB/id_ed25519" "$(cat "$LAB/port")" "$LAB/id_ed25519" > "$d/data/servers.json"
+        ssh-keyscan -p "$(cat "$LAB/port")" 127.0.0.1 2>/dev/null > "$d/ssh/known_hosts"
+        export YCODE_SSH_FOREGROUND=2
+    fi
     ui "$d" "$1" YCODE_SELFTEST_SRV_PORT="$(cat "$LAB/port")" ${SSHPROG:+YCODE_SSH="$SSHPROG"}
     grep -rqs "lab-pw-1" "$d/data" "$d/out.txt" && { echo "FAIL  servers in the window: a password in the data folder"; status=1; }
 }
+mate() { "$ROOT/tests/ssh/lab.sh" mate "$LAB"; }
 far() {   # far <dir>: the machine there. The lab has no ycoded of its own kind: the real ssh logs in to it (the questions and
     # their answers the real ones), then the bridge runs here, on a data folder and a project of its own
     local r=$1/far
@@ -86,7 +94,7 @@ S
     SSHPROG=$r/ssh
 }
 # the modes at once, each in its own folder (their output whole, in turn)
-modes=${ONLY:-many lab term env}
+modes=${ONLY:-many lab term env exec}
 [ "$modes" = many ] || lab_up
 for m in $modes; do ( if [ "$m" = many ]; then many; else real "$m"; fi; exit $status ) > "$W/$m.txt" 2>&1 & pids="${pids:-} $!"; done
 for p in $pids; do wait "$p" || status=1; done

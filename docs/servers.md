@@ -16,6 +16,12 @@
 | `core/ssh/sshask.c`、`askpass.c` | ssh 的问题：`run/` 下的端点、排队、自动填密码；`ycode` 和 `ycoded` 都能当 askpass |
 | `core/term/termhost.c`、`ui/term/termpanel.c` | 服务器的终端：`server_open`、`server_exit`；标签和“+”旁边的下拉 |
 | `core/ssh/srvlink.c`、`ui/link_ssh.c`、`ui/env.c` | 环境在列表里的服务器上（`srv:<id>`） |
+| `core/ssh/readonly.c` | 一条命令是不是只读（纯函数，有 fuzz）。加命令、参数都在它开头的表里 |
+| `core/ssh/ownssh.c` | 一行命令自己用 `ssh` / `scp` / `sftp` / `rsync` 连到哪几台（纯函数） |
+| `core/ssh/srvperm.c` | 权限：看不看得见、只读会话、四档、规则；审批条目的发起、撤回、应答；对话里的标题和提示 |
+| `core/ssh/sshjob.c` | agent 的命令：排队、执行、输出（内存留头尾，长的写文件）、sudo 的密码、停止 |
+| `core/ssh/srvtools.c` | 六个 MCP 工具；`core/mcp/mcp.c` 按会话决定给不给，挂起的调用每轮再来问一次（`yc_srvwait`） |
+| `ui/views/srvask.c` | 审批卡片里服务器那一种 |
 | `core/ssh/srvlog.c` | 操作记录：自己的数据库 `<数据目录>/ssh/log.db`，`RK_SRVLOG` 分页 |
 | `proto/sshtext.c` | core 和窗口都要用的纯函数：读地址（也认粘贴的 `ssh -p …`）、判断出错原因 |
 | `ui/views/serversview.c`、`serverdlg.c` | 设置里的“服务器”和“操作记录”；添加、导入、密码、指纹、项目、说明、删除的对话框 |
@@ -41,6 +47,24 @@
 - 只改服务器的地址不会重新认身份：连上的如果是另一台机器，照旧按“身份已变更”拒绝。
 - 自测 `ui-check.sh env`：真的 ssh 登录测试容器，然后在本机另一个数据目录上跑 bridge（容器里没有 `ycoded`），所以装主机构建那一段不在这里测（它在 `tests/run.sh` 第 29 组）。
 
+## agent 在服务器上（第 2 步）
+
+**一次调用怎么走**：`ssh_exec` → `srvtools.c` 找服务器（id、名字，名字不分大小写）→ `yc_sshjob_new` 建任务 → `srvperm.c` 按 SV7 的顺序判断 → 放行就排队执行，要问就在会话里加一条 `IT_PERMISSION`（令牌 `srv:<任务号>`）→ 批准后跑的就是那个任务，不重新取参数。
+
+- **审批是 core 自己的**：`cmd_permission` 看到 `srv:` 开头的令牌交给 `yc_srvperm_answer`，不转给驱动。`yc_permission_auto`（代为同意、bot 的自动模式）碰到它直接返回。条目的内容是 JSON（`YC_SRV_ASK_KEY`），窗口画成卡片；手机和 bot 的渠道拿到的是 `yc_srvask_text` 变出的纯文字。渠道里放不下全文时只给“拒绝”和“不在这个会话里用”，不给同意，免得同意了没看全的命令。
+- **命令里看不见的东西都写出来**：控制字符写成 `\x1b`，零宽和改变方向的字符写成 `<U+202E>`。命令最长 16 KB，超过就拒绝，因为没法整条给人看。
+- **“总是允许”**按整条命令加文件夹比。sudo、“生产”没有这一项。
+- **“不在这个会话里用”**把会话 id 记进服务器的 `off`（最多 1000 个），管理页能看到有几个、一起清掉。由它开出来的会话也看不到：`yc_srvperm_sees` 沿着 `parent` / `origin` 往上每一层都要看得见。
+- **不问两次**：YAgent 的 `ya_host.own_tool`（0.6.0）。Claude 的 `can_use_tool`、Codex 的 elicitation 问的如果是我们这六个工具，驱动直接答“可以”，由这里把关。按准确的名字比。ACP 的 agent 可能还会自己问一次。
+- **挂多久**：Claude、Codex 3600 s；别的 25 s，先回任务号，之后用 `ssh_wait`。前台等 120 s（等人批准、等密码的时间不算）就变成“还在跑”。
+- **sudo 的密码**：在“开始标记”之前看到随机标记才问人（`EV_SRV_ASK` 第 5 种）。没人给就关掉标准输入让 sudo 自己退，2 s 后还在就停掉。勾了“15 分钟不再问”的密码只在内存里，按（会话，服务器）存，最多 16 个。
+- **输出**：给 agent 的去掉了终端控制序列（`yc_ssh_plain`）；头 8 KB、尾 24 KB 在内存，更长的全文在 `<数据目录>/ssh/out/<记录号>.txt`（单个 8 MB，一共 256 MB，超了删最旧的），用 `ssh_output` 一次取 32 KB。写盘跟不上时停读 ssh。
+- **停止**：停会话、删会话、`ssh_stop` 都走 `sshrun` 的取消（另起连接杀进程组，再用 `ps` 看还在不在）。没批准的审批作废。
+- **它自己跑 `ssh`**：`own_ssh` 是“提醒”时，审批卡片上多一行字，事后在对话里加一条提示（一轮里每台一次）；是“拒绝”时替人答“不行”，理由写明该用 `ssh_exec`。agent 开了全部放行就不会来问，只能事后提示。
+- 环境变量（测试用）：`YCODE_SSH_FOREGROUND`（前台等几秒）、`YCODE_SSH_HOLD`（挂起几秒）。
+
+**做不到的**：core 被杀掉或机器断电时，远端正在跑的命令不会停（下次启动记录标成“中断，不知道结果”）；要终端的 sudo（`requiretty`）；pi 没有接 MCP，用不了。
+
 ## 要记住的
 
 - **密码只在 core 的内存里**：`servers.json`、`log.db`、资源、日志里都没有；测试会在数据目录里搜一遍。
@@ -53,11 +77,13 @@
 
 ## 测试
 
-- `tests/ssh/lab.sh up|down <目录>`：一次性的 Debian 12 `sshd`（docker，只听 `127.0.0.1`）。账号 `dev`（密码 `lab-pw-1`，sudo 要密码）、`ops`（免密 sudo）、`keyonly`，和六种登录 shell 的 `s_*`。没有 docker 退出 77。
+- `tests/ssh/lab.sh up|down <目录>`：一次性的 Debian 12 `sshd`（docker，只听 `127.0.0.1`）。账号 `dev`（密码 `lab-pw-1`，sudo 要密码）、`ops`（免密 sudo）、`keyonly`，和六种登录 shell 的 `s_*`；`lab.sh mate <目录>` 再加一个 `mate`（密钥登录，sudo 要密码）。没有 docker 退出 77。
 - `tests/ssh/core-check.sh [构建目录] [lab 目录]`：`ycoded` 加 `ycode_wireclient`，约 12 s。
-- `tests/ssh/ui-check.sh [构建目录] [lab 目录|-] [截图目录] [many|lab|term|env]`：窗口，四种同时跑。`many` 是 140 台，`WINDOW=1100x600`、`YCODE_LANG=zh-CN`、`YCODE_DARK=1` 换着看。
+- `tests/ssh/exec-check.sh [构建目录] [lab 目录]`：agent 用工具，core 这一层：`tests/mock_claude.py` 的 “ycode ops: …” 照 Claude Code 的样子调工具，`wireclient` 当人来答（`perm` 等一条审批，`noperm` 断言没有）。四部分同时跑，约 30 s；`PART=n` 只跑一部分，`KEEP=1` 留下数据目录。
+- `tests/ssh/ui-check.sh [构建目录] [lab 目录|-] [截图目录] [many|lab|term|env|exec]`：窗口，五种同时跑。`many` 是 140 台，`WINDOW=1100x600`、`YCODE_LANG=zh-CN`、`YCODE_DARK=1` 换着看。
 - `tests/ssh/shells.sh`：引号在六种登录 shell 上的情况。
-- 单元：`YCODE_UNIT_ONLY=ssh build/ycode_unit`；fuzz：`sshconf`。
+- 单元：`YCODE_UNIT_ONLY=ssh build/ycode_unit`；fuzz：`sshconf`、`readonly`。
+- 真实的 Claude（haiku）和 Codex（gpt-5.6-luna）各跑过一次（12-23，最低的思考层级）：每条命令只问一次，结果对。
 
 ## 踩过的坑
 

@@ -25,7 +25,7 @@ static void over(int c, int status, const char *words) {
 }
 
 /* seq's answer: the arguments and the environment's own entries, \x1f between; or why not (a YC_SSH_*, ssh's line or a message id) */
-static void tell(int c, int seq, char **argv, char **env, int why, const char *line) {
+static void say_to(int c, int seq, char **argv, char **env, int why, const char *line) {
     yc_msg *m = yc_msg_new(EV_SRV_LINK);
     m->to = yc_client_bit((uint32_t)c);
     m->seq = seq;
@@ -46,9 +46,9 @@ static void tell(int c, int seq, char **argv, char **env, int why, const char *l
 static void ready(void *u, char **argv, char **env, const yc_sshend *no) {
     int c = (int)(intptr_t)u;
     struct srv_link *l = &links[c];   /* (one replaced is ended, and an ended guest is not called: it is this one's) */
-    if (argv) tell(c, l->seq, argv, env, 0, NULL);
+    if (argv) say_to(c, l->seq, argv, env, 0, NULL);
     else {
-        tell(c, l->seq, NULL, NULL, no->why, no->line);
+        say_to(c, l->seq, NULL, NULL, no->why, no->line);
         memset(l, 0, sizeof *l);   /* (the guest is gone) */
     }
     yc_ssh_list_free(argv);
@@ -62,7 +62,7 @@ void yc_srvlink_command(int client, int op, int seq, const char *s, int status) 
         over(client, 0, NULL);
         const char *why = NULL;
         yc_sshrun *r = yc_sshguest_start(s ? s : "", NULL, ready, (void *)(intptr_t)client, &why);   /* (ready: later, never from inside) */
-        if (!r) { tell(client, seq, NULL, NULL, YC_SSH_FAILED, why); return; }
+        if (!r) { say_to(client, seq, NULL, NULL, YC_SSH_FAILED, why); return; }
         l->run = r;
         l->seq = seq;
         yb_snprintf(l->server, sizeof l->server, "%s", s);

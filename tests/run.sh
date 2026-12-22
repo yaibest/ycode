@@ -2796,6 +2796,7 @@ else
     LABD="$WORK/lab"; labup=$("$ROOT/tests/ssh/lab.sh" up "$LABD" 2>&1); r=$?
     if [ $r = 0 ]; then
         "$ROOT/tests/ssh/core-check.sh" "$(dirname "$BIN")" "$LABD" || fail=1
+        "$ROOT/tests/ssh/exec-check.sh" "$(dirname "$BIN")" "$LABD" || fail=1   # step 2: an agent on them
         YCODE_SELFTEST_SERVERS= "$ROOT/tests/ssh/ui-check.sh" "$(dirname "$BIN")" "$LABD" "$WORK/shots/servers" || fail=1
         "$ROOT/tests/ssh/lab.sh" down "$LABD"
     elif [ $r = 77 ]; then

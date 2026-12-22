@@ -1,6 +1,7 @@
 /* User actions: each one becomes a CMD_* message to the core, sometimes after
  * a confirmation dialog. The dialogs live here with the actions that open them. */
 #include "proto/link.h"
+#include "proto/sshtext.h"
 #include "ui/env.h"
 #include "ui/term/term.h"
 #include "client/res.h"
@@ -550,6 +551,20 @@ void ui_ask_answer(ui_thread *t, const char *option) {
 bool ui_ask_is_form(const ui_thread *t) {
     static const char head[] = "{\"" YC_QUESTIONS_KEY "\"";
     return t->ask_detail && !strncmp(t->ask_detail, head, sizeof head - 1);
+}
+
+bool ui_ask_is_srv(const ui_thread *t) { return yc_srvask_is(t->ask_detail); }
+
+char *ui_ask_words(const ui_thread *t) {
+    if (ui_ask_is_form(t)) return NULL;   /* questions: the first one's text (the title) */
+    char *srv = yc_srvask_text(t->ask_detail);
+    return srv ? srv : yb_strdup(t->ask_detail);
+}
+
+/* the title says all of it: allowed from a row or a notification. A server's with more lines, or cut, is read in the card */
+bool ui_ask_whole(const ui_thread *t) {
+    size_t n = t->ask_title ? strlen(t->ask_title) : 0;
+    return !ui_ask_is_srv(t) || (n > 3 && strcmp(t->ask_title + n - 3, "\xe2\x80\xa6"));
 }
 
 /* the threads panel at the sidebar's foot: shown (with the sidebar), or put away */

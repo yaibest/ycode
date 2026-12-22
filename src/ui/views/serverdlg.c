@@ -572,12 +572,13 @@ static void ask_dialog(cui_ctx *ui) {
     if (!nasks) return;
     const ask *a = &asks[0];
     yyjson_val *o = yyjson_doc_get_root(a->doc);
-    if (A.seq != a->seq || A.home != a->home) { memset(A.answer, 0, sizeof A.answer); A.seq = a->seq; A.home = a->home; A.keep = true; }
+    if (A.seq != a->seq || A.home != a->home) { memset(A.answer, 0, sizeof A.answer); A.seq = a->seq; A.home = a->home; A.keep = a->kind != YC_SSH_ASK_SUDO; }
     const char *name = str(o, "server"), *conv = str(o, "title"), *cmd = str(o, "command");
-    bool hostkey = a->kind == YC_SSH_ASK_HOSTKEY, phrase = a->kind == YC_SSH_ASK_PASSPHRASE, password = a->kind == YC_SSH_ASK_PASSWORD;
+    bool hostkey = a->kind == YC_SSH_ASK_HOSTKEY, phrase = a->kind == YC_SSH_ASK_PASSPHRASE, password = a->kind == YC_SSH_ASK_PASSWORD, sudo = a->kind == YC_SSH_ASK_SUDO;
     char title[320], who[800];
     if (hostkey) TRF(title, sizeof title, srv_ask_hostkey_title, TS("name", name));
     else if (password) TRF(title, sizeof title, srv_ask_password_title, TS("name", name));
+    else if (sudo) TRF(title, sizeof title, srv_ask_sudo_title, TS("name", name));
     else if (phrase) yb_snprintf(title, sizeof title, "%s", TR(srv_ask_phrase_title));
     else TRF(title, sizeof title, srv_ask_other_title, TS("name", name));
     if (password && str(o, "user")[0]) yb_snprintf(who, sizeof who, "%s@%s", str(o, "user"), str(o, "host"));   /* (whose it is: a jump server's too) */
@@ -585,7 +586,7 @@ static void ask_dialog(cui_ctx *ui) {
     bool open = true, yes = false, no = false;
     kit_dialog(ui, title, &open, .width = 480) {
         cui_column(ui, .width = CUI_FILL, .gap = 10) {
-            if (conv[0] && cmd[0]) { kit_text(ui, TRS(srv_ask_for_agent, TS("title", conv)), .small = true, .tone = KIT_TONE_MUTED, .fill = true); quoted(ui, cmd); }
+            if (conv[0] && cmd[0]) { kit_text(ui, sudo ? TRS(srv_ask_sudo_agent, TS("title", conv)) : TRS(srv_ask_for_agent, TS("title", conv)), .small = true, .tone = KIT_TONE_MUTED, .fill = true); quoted(ui, cmd); }
             if (hostkey) {
                 kit_text(ui, TR(srv_ask_hostkey_desc), .tone = KIT_TONE_MUTED, .fill = true);
                 char box[700];
@@ -594,14 +595,15 @@ static void ask_dialog(cui_ctx *ui) {
                     cui_selectable(ui, "print") { kit_text(ui, box, .mono = true, .small = true, .fill = true, .anywhere = true); }
                 }
             } else {
-                if (password || phrase) ask_row(ui, phrase ? TR(srv_ask_key) : TR(srv_ask_account), phrase ? str(o, "path") : who);
-                else quoted(ui, a->text);
+                if (password || phrase || sudo) ask_row(ui, phrase ? TR(srv_ask_key) : TR(srv_ask_account), phrase ? str(o, "path") : who);
+                if (!password && !phrase && a->text[0] && (!sudo || strcmp(a->text, "[sudo]"))) quoted(ui, a->text);
                 if (yyjson_get_bool(yyjson_obj_get(o, "again"))) kit_text(ui, TR(srv_ask_again), .small = true, .tone = KIT_TONE_WARNING);
-                label(ui, phrase ? TR(srv_ask_phrase) : password ? TR(srv_ask_password) : TR(srv_ask_answer));
+                label(ui, phrase ? TR(srv_ask_phrase) : password || sudo ? TR(srv_ask_password) : TR(srv_ask_answer));
                 cui_push_id_int(ui, a->seq);   /* (the next question's field takes the keyboard anew) */
                 if (kit_input(ui, "srv-answer", A.answer, sizeof A.answer, .framed = true, .autofocus = true, .password = true) & CUI_SUBMITTED) yes = true;
                 cui_pop_id(ui);
-                if (password || phrase) kit_checkbox(ui, "keep", TR(srv_ask_keep), &A.keep);
+                if (password || phrase || sudo) kit_checkbox(ui, "keep", sudo ? TR(srv_ask_sudo_keep) : TR(srv_ask_keep), &A.keep);
+                if (sudo) kit_text(ui, TR(srv_ask_sudo_note), .small = true, .tone = KIT_TONE_DIM, .fill = true);
             }
         }
         kit_dialog_footer(ui) {
@@ -609,7 +611,7 @@ static void ask_dialog(cui_ctx *ui) {
             if (kit_button(ui, "yes", hostkey ? TR(srv_ask_hostkey_ok) : password ? TR(srv_ask_login) : TR(srv_ask_go), KIT_BUTTON_PRIMARY, hostkey || A.answer[0])) yes = true;
         }
     }
-    if (yes && (hostkey || A.answer[0])) ask_answer(hostkey ? "yes" : A.answer, (password || phrase) && A.keep);
+    if (yes && (hostkey || A.answer[0])) ask_answer(hostkey ? "yes" : A.answer, (password || phrase || sudo) && A.keep);
     else if (no || !open) ask_answer(NULL, false);
 }
 

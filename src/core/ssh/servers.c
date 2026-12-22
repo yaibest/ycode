@@ -68,6 +68,7 @@ static void srv_free(yc_srv *s) {
     for (int i = 0; i < s->nrules; i++) free(s->rules[i]);
     free(s->rules);
     free(s->projects);
+    free(s->off);
     yc_secret_set(&s->password, NULL);
     free(s);
 }
@@ -92,6 +93,14 @@ static void put(char **dst, const char *v, size_t max) {
     *dst = yb_strndup(v, n > max ? yb_utf8_cut(v, n, max) : n);
 }
 static int among(yyjson_val *v, int n, int dflt) { int64_t x = yyjson_is_int(v) ? yyjson_get_sint(v) : -1; return x >= 0 && x < n ? (int)x : dflt; }
+
+static bool yc_srv_off_put(yc_srv *s, int64_t thread) {
+    for (int i = 0; i < s->noff; i++) if (s->off[i] == thread) return true;
+    if (thread <= 0 || s->noff >= YC_SRV_OFF) return false;
+    if (s->noff % 16 == 0) s->off = yb_realloc(s->off, (size_t)(s->noff + 16) * sizeof *s->off);
+    s->off[s->noff++] = thread;
+    return true;
+}
 
 /* the fields that are in o; NULL, or why it is not taken (a message id): s is then as it was, or half of it (a new one: dropped) */
 static const char *srv_read(yc_srv *s, yyjson_val *o) {
@@ -125,6 +134,12 @@ static const char *srv_read(yc_srv *s, yyjson_val *o) {
         s->projects = yb_calloc(YC_SRV_PROJECTS, sizeof *s->projects);
         s->nprojects = 0;
         yyjson_arr_foreach(x, i, max, p) if (yyjson_is_int(p) && yyjson_get_sint(p) > 0 && s->nprojects < YC_SRV_PROJECTS) s->projects[s->nprojects++] = yyjson_get_sint(p);
+    }
+    if (yyjson_is_arr(x = yyjson_obj_get(o, "off"))) {
+        size_t i, max;
+        yyjson_val *p;
+        s->noff = 0;
+        yyjson_arr_foreach(x, i, max, p) if (yyjson_is_int(p)) yc_srv_off_put(s, yyjson_get_sint(p));
     }
     if (yyjson_is_arr(x = yyjson_obj_get(o, "rules"))) {
         size_t i, max;
@@ -162,7 +177,8 @@ static void srv_write(yyjson_mut_doc *d, yyjson_mut_val *o, const yc_srv *s) {
     yyjson_mut_obj_add_bool(d, o, "write_ask", s->write_ask);
     yyjson_mut_obj_add_int(d, o, "own_ssh", s->own_ssh);
     yyjson_mut_obj_add_str(d, o, "note", s->note);
-    yyjson_mut_val *r = yyjson_mut_obj_add_arr(d, o, "rules"), *p = yyjson_mut_obj_add_arr(d, o, "projects");
+    yyjson_mut_val *r = yyjson_mut_obj_add_arr(d, o, "rules"), *p = yyjson_mut_obj_add_arr(d, o, "projects"), *f = yyjson_mut_obj_add_arr(d, o, "off");
+    for (int i = 0; i < s->noff; i++) yyjson_mut_arr_add_int(d, f, s->off[i]);
     for (int i = 0; i < s->nrules; i++) yyjson_mut_arr_add_str(d, r, s->rules[i]);
     for (int i = 0; i < s->nprojects; i++) yyjson_mut_arr_add_int(d, p, s->projects[i]);
     yyjson_mut_obj_add_int(d, o, "last_at", s->last_at);
@@ -259,6 +275,34 @@ void yc_srv_reached(yc_srv *s, const yc_ssh_g *g) {
     s->last_at = now;
     if (again) yc_srv_save();
     yc_srv_changed(s);
+}
+
+bool yc_srv_rule_add(yc_srv *s, const char *rule) {
+    if (s->tag == YC_SRV_TAG_PRODUCTION) return false;
+    for (int i = 0; i < s->nrules; i++) if (!strcmp(s->rules[i], rule)) return true;
+    if (!s->rules) s->rules = yb_calloc(YC_SRV_RULES, sizeof *s->rules);
+    if (s->nrules == YC_SRV_RULES) { free(s->rules[0]); memmove(s->rules, s->rules + 1, sizeof *s->rules * (YC_SRV_RULES - 1)); s->nrules--; }
+    s->rules[s->nrules++] = yb_strdup(rule);
+    yc_srv_save();
+    yc_srv_changed(s);
+    return true;
+}
+
+bool yc_srv_off_add(yc_srv *s, int64_t thread) {
+    if (!yc_srv_off_put(s, thread)) return false;
+    yc_srv_save();
+    yc_srv_changed(s);
+    return true;
+}
+
+void yc_srv_thread_gone(int64_t thread) {
+    bool any = false;
+    for (int k = 0; k < nsrvs; k++) {
+        yc_srv *s = srvs[k];
+        for (int i = 0; i < s->noff; i++) if (s->off[i] == thread) { s->off[i] = s->off[--s->noff]; any = true; yc_srv_changed(s); break; }
+    }
+    if (any) yc_srv_save();
+    yc_sshjob_thread_gone(thread);
 }
 
 static int by_name(const void *a, const void *b) {
@@ -531,6 +575,7 @@ static void set(const char *json) {
         yc_secret_set(&s->password, old->password);
     } else {
         yc_sshrun_stop_server(old->id);
+        yc_sshjob_server_changed(old->id);
         s->test.state = YC_SRV_TEST_NONE;
         s->last_at = 0;
     }
@@ -545,6 +590,7 @@ static void del(const char *id) {
     if (!s || broken) return;
     for (int i = 0; i < nsrvs; i++) if (!strcmp(srvs[i]->jump, s->id)) { yc_toast(YB_T("core-srv-jump-used"), 2); return; }
     yc_sshrun_stop_server(id);
+    yc_sshjob_server_changed(id);
     for (int i = 0; i < nsrvs; i++) if (srvs[i] == s) { memmove(srvs + i, srvs + i + 1, sizeof *srvs * (size_t)(nsrvs - i - 1)); nsrvs--; break; }
     yc_srv_changed(s);
     srv_free(s);
@@ -590,7 +636,7 @@ void yc_srv_command(int op, const char *s1, const char *s2) {
     else if (!s) return;
     else if (op == YC_SRV_TEST) test_start(s);
     else if (op == YC_SRV_STOP) { if (s->test.run) yc_sshrun_stop(s->test.run); }
-    else if (op == YC_SRV_FORGET) { yc_secret_set(&s->password, NULL); yc_srv_changed(s); }
+    else if (op == YC_SRV_FORGET) { yc_secret_set(&s->password, NULL); yc_sshjob_sudo_forget(s->id); yc_srv_changed(s); }
 }
 
 /* a project removed: no server is for its agents any more */
@@ -608,6 +654,7 @@ void yc_srv_project_gone(int64_t project) {
 }
 
 void yc_srv_shutdown(void) {
+    yc_sshjob_shutdown();
     yc_sshrun_shutdown();
     yc_sshask_shutdown();
 }

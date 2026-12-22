@@ -21,6 +21,16 @@ bool yc_ssh_addr_read(const char *in, yc_ssh_addr *out);   /* false: no host in 
 bool yc_ssh_host_ok(const char *s);   /* letters, digits and . _ - : % (not a leading -), at most YC_SSH_HOST - 1 */
 bool yc_ssh_user_ok(const char *s);   /* no space, quote, control or shell character, no leading - */
 
+/* a request to do something on a server (proto/msg.h YC_SRV_ASK_KEY) in plain words, for where no card is drawn (a tip, a
+ * notification, a phone, a channel): "web-1 (deploy@10.0.3.12)", the folder, the command whole, the agent's reason. malloc'd;
+ * NULL: not one */
+char *yc_srvask_text(const char *json);
+bool yc_srvask_is(const char *json);
+
+/* a command's output for the model, in place: terminal sequences (colors, cursor, titles) taken out, "\r\n" one line's end, a
+ * lone "\r" too (a progress line written over), the other control characters gone */
+void yc_ssh_plain(char *t);
+
 /* a question ssh asks through SSH_ASKPASS */
 enum { YC_SSH_ASK_NONE = 0, YC_SSH_ASK_PASSWORD, YC_SSH_ASK_PASSPHRASE, YC_SSH_ASK_HOSTKEY, YC_SSH_ASK_OTHER, YC_SSH_ASK_SUDO };   /* OTHER: a one-time code, whatever the server words */
 typedef struct {

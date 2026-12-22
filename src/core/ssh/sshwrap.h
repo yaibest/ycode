@@ -21,6 +21,9 @@
 char *yc_ssh_wrap(const char *cmd, size_t n, const char *mark, const char *cwd, const char **why);
 /* any script the same way, with nothing before it */
 char *yc_ssh_wrap_raw(const char *script, size_t n);
+/* the same as root (SV6): the script to wrap. sudo asks with `ask` on standard error and takes the password from standard
+ * input; once root it says `begun` on a line there, and only then is `cmd` run (in cwd: root's right to enter it) */
+char *yc_ssh_sudo(const char *cmd, size_t n, const char *ask, const char *begun, const char *cwd);
 /* the mark's line in what came to standard error so far: its process group (0: none said) and the bytes to drop from the
  * start of it to its end; false: not there (yet) */
 bool yc_ssh_mark_read(const char *err, size_t n, const char *mark, long *pgid, size_t *from, size_t *to);

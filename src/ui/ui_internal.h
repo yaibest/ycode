@@ -67,6 +67,7 @@
  *     msgcard.c   J60: a message from another thread (a report, a task) as cards; msgcard_data.c reads them (pure, fuzzed)
  *     codeblock.c the conversation's code blocks: the editor's colors on group_bg, copy on hover, long ones folded
  *     toolview.c  a tool call's detail (core/agent/tooldetail.h) drawn: a command whole, an edit's diffs; the approval card's too
+ *     srvask.c    a request to do something on a server, in the request card (plan 22)
  *     question.c  the agent's questions (AskUserQuestion, request_user_input) as a form in the composer's place
  *     diagram.c   ```mermaid diagrams drawn from diagram/'s scenes, in the preview and the conversation
  *     composer.c  the message box and the agent / mode / model pickers
@@ -536,6 +537,11 @@ int ui_ask_options(const ui_thread *t, ui_ask_option *out, int cap);
 void ui_seen_test(int looking);   /* view.c, self test: 1 the window as in front for CMD_THREAD_SEEN and the review accepted by looking, 0 as not, -1 as it is */
 void ui_ask_answer(ui_thread *t, const char *option);
 bool ui_ask_is_form(const ui_thread *t);   /* the request asks questions (proto/msg.h YC_QUESTIONS_KEY): a form, not options */
+bool ui_ask_is_srv(const ui_thread *t);    /* plan 22: to do something on a server (YC_SRV_ASK_KEY): views/srvask.c in the card */
+char *ui_ask_words(const ui_thread *t);    /* its detail in plain words (a tip, a notification); malloc'd, NULL none */
+bool ui_ask_whole(const ui_thread *t);     /* its title says all of it: may be answered away from the card */
+void ui_srvask_head(cui_ctx *ui, const ui_thread *t);   /* views/srvask.c: which server, whose login, as root */
+void ui_srvask_body(cui_ctx *ui, const ui_thread *t);   /* the agent's reason, the folder, the command whole */
 /* views/question.c: the request's questions as a form in the composer's place (chosen, typed, answered from the keys) */
 void ui_question_card(cui_ctx *ui, ui_thread *t, bool focused);
 int ui_question_test_answered(void);                     /* self test: forms answered */

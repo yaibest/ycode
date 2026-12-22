@@ -28,6 +28,10 @@ typedef struct ask {
     char *text, *json;        /* ssh's words; what the dialog shows with them */
     uv_write_t w;
     char out[1 + 4 + ASK_FRAME];
+    /* a question of our own (yc_sshask_own): no askpass process waits for it */
+    bool own, again;
+    void (*answered)(void *u, const char *answer, bool remember);
+    void *u;
 } ask;
 
 static struct {
@@ -55,7 +59,7 @@ static yc_msg *ask_msg(const ask *a, bool open) {
     return m;
 }
 
-static void tell(const ask *a, bool open, uint32_t to) {
+static void say_to(const ask *a, bool open, uint32_t to) {
     if (!to) return;
     yc_msg *m = ask_msg(a, open);
     m->to = to;
@@ -75,9 +79,16 @@ static void handle_gone(uv_handle_t *h) {
 static void ask_close(ask *a) {
     if (a->closing) return;
     a->closing = true;
-    if (a->seq) tell(a, false, yc_clients_full());   /* the dialogs elsewhere go */
-    uv_close((uv_handle_t *)&a->pipe, handle_gone);
+    if (a->seq) say_to(a, false, yc_clients_full());   /* the dialogs elsewhere go */
+    if (!a->own) uv_close((uv_handle_t *)&a->pipe, handle_gone);
     uv_close((uv_handle_t *)&a->timer, handle_gone);
+}
+
+static void own_answer(ask *a, const char *answer, bool remember) {
+    void (*f)(void *, const char *, bool) = a->answered;
+    a->answered = NULL;
+    if (f) f(a->u, answer, remember);
+    ask_close(a);
 }
 
 static void on_written(uv_write_t *w, int status) {
@@ -103,6 +114,7 @@ static void reply(ask *a, const char *answer) {
 
 static void on_late(uv_timer_t *t) {
     ask *a = t->data;
+    if (a->own) { own_answer(a, NULL, false); return; }
     if (a->run && a->seq) yc_sshrun_answered(a->run, &a->q, NULL, false);
     reply(a, NULL);
 }
@@ -126,12 +138,36 @@ static char *about_json(const ask *a) {
     if (a->q.path[0]) yyjson_mut_obj_add_strcpy(d, o, "path", a->q.path);
     if (a->q.type[0]) yyjson_mut_obj_add_strcpy(d, o, "type", a->q.type);
     if (a->q.print[0]) yyjson_mut_obj_add_strcpy(d, o, "print", a->q.print);
-    if (yc_sshrun_again(a->run, &a->q)) yyjson_mut_obj_add_bool(d, o, "again", true);
+    if (a->again || yc_sshrun_again(a->run, &a->q)) yyjson_mut_obj_add_bool(d, o, "again", true);
     char *j = yyjson_mut_write(d, 0, NULL);
     yyjson_mut_doc_free(d);
     char *out = yb_strdup(j ? j : "{}");
     free(j);
     return out;
+}
+
+bool yc_sshask_own(yc_sshrun *r, int kind, const char *text, bool again, void (*answered)(void *, const char *, bool), void *u) {
+    if (yc_sshask_open() >= YC_SRV_ASKS) return false;
+    ask *a = yb_calloc(1, sizeof *a);
+    a->own = true;
+    a->again = again;
+    a->answered = answered;
+    a->u = u;
+    a->run = r;
+    a->q.kind = kind;
+    const yc_srv *s = yc_srv_get(yc_sshrun_server(r));
+    if (s && s->g_known) { yb_snprintf(a->q.user, sizeof a->q.user, "%s", s->g.user); yb_snprintf(a->q.host, sizeof a->q.host, "%s", s->g.host); }
+    a->timer.data = a;
+    uv_timer_init(&CORE.loop, &a->timer);
+    a->handles = 1;
+    a->next = K.list;
+    K.list = a;
+    a->text = yb_strdup(text ? text : "");
+    a->json = about_json(a);
+    a->seq = ++K.seq;
+    uv_timer_start(&a->timer, on_late, (uint64_t)(YC_SRV_ASK_SECONDS * 1000), 0);
+    say_to(a, true, yc_clients_full());
+    return true;
 }
 
 /* a whole question: "\x01<run>\n<words>" */
@@ -153,7 +189,7 @@ static void question(ask *a, const char *b, size_t n) {
     a->json = about_json(a);
     a->seq = ++K.seq;
     uv_timer_start(&a->timer, on_late, (uint64_t)(YC_SRV_ASK_SECONDS * 1000), 0);
-    tell(a, true, to);   /* (no window now: one that comes within the time is told, yc_sshask_greet) */
+    say_to(a, true, to);   /* (no window now: one that comes within the time is told, yc_sshask_greet) */
 }
 
 static void on_alloc(uv_handle_t *h, size_t want, uv_buf_t *b) { (void)want; ask *a = h->data; *b = uv_buf_init(a->in + a->n, (unsigned)(sizeof a->in - a->n)); }
@@ -229,6 +265,7 @@ void yc_sshask_run_gone(yc_sshrun *r) {
 void yc_sshask_answer(int seq, bool ok, const char *answer, bool remember) {
     for (ask *a = K.list; a; a = a->next) {
         if (!seq || a->seq != seq || a->closing) continue;
+        if (a->own) { own_answer(a, ok ? answer : NULL, remember); return; }
         if (a->run) yc_sshrun_answered(a->run, &a->q, ok ? answer : NULL, remember);
         reply(a, ok ? answer : NULL);
         return;
@@ -237,7 +274,7 @@ void yc_sshask_answer(int seq, bool ok, const char *answer, bool remember) {
 
 void yc_sshask_greet(uint32_t client) {
     uint32_t bit = yc_client_bit(client) & yc_clients_full();
-    for (ask *a = K.list; a; a = a->next) if (a->seq && !a->closing) tell(a, true, bit);
+    for (ask *a = K.list; a; a = a->next) if (a->seq && !a->closing) say_to(a, true, bit);
 }
 
 void yc_sshask_shutdown(void) {

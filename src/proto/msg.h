@@ -445,6 +445,11 @@ enum { YC_BG_END_LEFT, YC_BG_END_DONE, YC_BG_END_FAILED, YC_BG_END_TIMEOUT, YC_B
  * the option "answers:" and a JSON object, each question's id to its answers (strings: the labels chosen, or what was typed),
  * or "answer:" and one label (the first question's, from the thread list's row), or YC_QUESTION_SKIP */
 #define YC_QUESTIONS_KEY "ycode.questions"
+/* plan 22 (servers.md SV7): a request of the core's own, before an agent does something on a server: its text is {this: {server,
+ * login, tag (YC_SRV_TAG_*), kind (YC_SRVLOG_EXEC, _INPUT), command (whole; what cannot be seen written out), cwd, why (the
+ * agent's words), sudo; an input's: into (the command it goes to), eof}}; in EV_SUMMARY's s3 whole (YC_ASK_QUESTIONS at most).
+ * Never answered by YCode for the person */
+#define YC_SRV_ASK_KEY "ycode.server"
 #define YC_QUESTIONS 8            /* questions in one request; the rest dropped */
 #define YC_QUESTION_OPTIONS 16    /* a question's options; the rest dropped */
 #define YC_ASK_QUESTIONS 32768    /* EV_SUMMARY s3 of a request with questions: the form whole (descriptions dropped, then the last

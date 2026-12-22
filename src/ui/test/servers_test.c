@@ -1,7 +1,7 @@
 /* The self test's servers (YCODE_SELFTEST_SERVERS; plan 22, docs/servers.md): "many": a list of 140 given by its data
  * folder, looked at in a small window (only the rows in view built), its details, the dialogs; "lab": from an empty list
  * against a real sshd (tests/ssh/lab.sh; YCODE_SELFTEST_SRV_PORT): imported, one added by hand, its fingerprint, a wrong
- * password, the right one, the activity, deleted; "term": a server's terminal there; "env": an SSH environment on one of them. Each step waits for what it needs, 20 s at most. */
+ * password, the right one, the activity, deleted; "term": a server's terminal there; "env": an SSH environment on one of them; "exec": an agent's commands there. Each step waits for what it needs, 20 s at most. */
 #include "ui/ui_internal.h"
 #include "ui/env.h"
 #include "ui/model.h"
@@ -258,7 +258,80 @@ static int env(bool busy) {
     return 0;
 }
 
+/* an agent on the servers (step 2): the mock Claude (tests/mock_claude.py "ycode ops:") asks for a script on a production
+ * server, for something as root (its password asked, a wrong one, the right one), types into a running command; each
+ * request in the card, refused by Esc's option, the rows and the activity after */
+static void exec_allow(void) { ui_thread *t = ui_shown_thread(); if (t) ui_ask_answer(t, "allow"); }
+static void exec_deny(void) {
+    ui_thread *t = ui_shown_thread();
+    ui_ask_option o[UI_ASK_OPTIONS];
+    int n = t ? ui_ask_options(t, o, UI_ASK_OPTIONS) : 0;
+    for (int i = 0; i < n; i++) if (o[i].role == UI_ASK_REJECT) { ui_ask_answer(t, o[i].id); return; }
+}
+static void exec_wrong(void) { ui_srv_test_answer("not-this-one", false); }
+static void exec_right(void) { ui_srv_test_answer("lab-pw-1", true); }
+
+static int exec(bool busy) {
+    static void (*shot)(void);
+    static int seen, sudos;
+    static const char *const OPS =
+        "ycode ops: ops-ui.json ["
+        "{\"tool\":\"ssh_hosts\"},"
+        "{\"tool\":\"ssh_exec\",\"args\":{\"host\":\"web-1\",\"command\":\"df -h /\",\"why\":\"See how full the disk is.\"}},"
+        "{\"tool\":\"ssh_exec\",\"args\":{\"host\":\"db-1\",\"cwd\":\"/tmp\",\"command\":\"set -e\\nfor f in app-2026-01.log app-2026-02.log app-2026-03.log; do\\n  test -f \\\"$f\\\" || continue\\n  gzip -9 \\\"$f\\\"\\n"
+        "  mv \\\"$f.gz\\\" /srv/archive/\\ndone\\nfind /srv/archive -name '*.gz' -mtime +90 -print\\nfind /srv/archive -name '*.gz' -mtime +90 -delete\\ndf -h /srv\\ndu -sh /srv/archive\\necho a-long-word-that-does-not-break-"
+        "0123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789\\necho \\u001b[8mhidden\\necho the last line\",\"why\":\"Compress the old logs and delete the archives older than 90 days. This removes files.\"}},"
+        "{\"tool\":\"ssh_exec\",\"args\":{\"host\":\"web-1\",\"command\":\"systemctl restart nginx; id -un\",\"sudo\":true,\"why\":\"nginx has to read its new configuration.\"}},"
+        "{\"tool\":\"ssh_exec\",\"args\":{\"host\":\"web-1\",\"command\":\"printf 'Go on? [y/N] '; read x; echo said $x\",\"why\":\"Try it.\"}},"
+        "{\"tool\":\"ssh_input\",\"args\":{\"job\":\"$job\",\"text\":\"y\\n\"}},"
+        "{\"tool\":\"ssh_wait\",\"args\":{\"job\":\"$job\",\"timeout_seconds\":5}}]";
+    const ui_srv *s;
+    int n = ui_srv_list(&s, NULL), kind;
+    ui_thread *t = ui_shown_thread();
+    char q[600];
+    if (busy) return 0;
+    if (yb_now() - at > 25 && ph) { fprintf(stderr, "selftest: servers exec ask=%d %s\n", t ? t->ask_seq : -1, t && t->ask_title ? t->ask_title : ""); return fail("too long"); }
+    kind = ui_srv_test_ask(q, sizeof q);
+    if (shot) {   /* (as env does: the picture is of the frame after) */
+        if (!after(0.3)) return 0;
+        void (*then)(void) = shot;
+        shot = NULL;
+        then();
+        at = yb_now();
+        return 0;
+    }
+    static int noted, nkind;
+    bool asks = t && t->ask_seq && t->ask_seq != seen && ui_ask_is_srv(t);
+    if ((asks && noted != t->ask_seq) || kind != nkind) { at = yb_now(); nkind = kind; }   /* (a card, a question just came: drawn a while first) */
+    if (asks) noted = t->ask_seq;
+    switch (ph) {
+    case 0: {
+        if (!n || !M.nprojects) return 0;
+        yc_msg *m = yc_msg_new(CMD_NEW_THREAD);
+        m->project = M.projects[0].id;
+        m->s1 = yb_strdup("mock-claude");
+        m->s2 = yb_strdup(OPS);
+        yc_core_send(m);
+        go(1);
+        return 0;
+    }
+    case 1: if (!M.nthreads) return 0; ui_select_thread(M.threads[0]->id); go(2); return 0;
+    case 2: if (!asks || !after(1.0)) return 0; seen = t->ask_seq;
+        if (!strstr(t->ask_title, "db-1 $ set -e") || ui_ask_whole(t)) return fail("the first request");
+        selftest_shot("servers-exec-ask"); shot = exec_deny; go(3); return 0;
+    case 3: if (!asks || !after(0.8)) return 0; seen = t->ask_seq; selftest_shot("servers-exec-sudo"); shot = exec_allow; go(4); return 0;
+    case 4: if (kind != YC_SSH_ASK_SUDO || !after(0.8)) return 0; sudos++; selftest_shot("servers-exec-password"); shot = exec_wrong; go(5); return 0;
+    case 5: if (kind != YC_SSH_ASK_SUDO || !after(1.2)) return 0; sudos++; selftest_shot("servers-exec-again"); shot = exec_right; go(6); return 0;
+    case 6: if (!asks || !after(0.8)) return 0; seen = t->ask_seq; exec_allow(); go(7); return 0;
+    case 7: if (!asks || !after(0.8)) return 0; seen = t->ask_seq; selftest_shot("servers-exec-input"); shot = exec_allow; go(8); return 0;
+    case 8: if (!t || ui_thread_busy(t) || !after(1.5)) return 0; selftest_shot("servers-exec-done"); shot = env_log; go(9); return 0;
+    case 9: if (!after(0.8) || ui_srvlog_test_rows() < 4) return 0; selftest_shot("servers-exec-log"); shot = ui_settings_close; go(10); return 0;
+    case 10: fprintf(stderr, "selftest: servers exec sudo=%d logged=%d\n", sudos, ui_srvlog_test_rows()); return 1;
+    }
+    return 0;
+}
+
 int ui_servers_selftest(bool busy) {
     const char *mode = getenv("YCODE_SELFTEST_SERVERS");
-    return !strcmp(mode, "lab") ? lab(busy) : !strcmp(mode, "term") ? term(busy) : !strcmp(mode, "env") ? env(busy) : many(busy);
+    return !strcmp(mode, "lab") ? lab(busy) : !strcmp(mode, "term") ? term(busy) : !strcmp(mode, "exec") ? exec(busy) : !strcmp(mode, "env") ? env(busy) : many(busy);
 }

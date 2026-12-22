@@ -1,4 +1,5 @@
 #include "client/views.h"
+#include "proto/sshtext.h"
 #include "client/model.h"
 #include "client/res.h"
 #include "client/store.h"
@@ -322,7 +323,9 @@ static void thread_fields(doc *d, val *x, const cm_thread *t) {
         yyjson_mut_obj_add_int(d, a, "seq", t->ask_seq);
         add_str(d, a, "title", t->ask_title);
         add_json(d, a, "options", t->ask_options);
-        add_str(d, a, "detail", t->ask_detail);
+        char *srv = yc_srvask_text(t->ask_detail);   /* plan 22: a server's command, in words */
+        add_str(d, a, "detail", srv ? srv : t->ask_detail);
+        free(srv);
         /* a request that asks questions (proto/msg.h YC_QUESTIONS_KEY): the form, parsed, for the app's question card */
         yyjson_doc *qd = t->ask_detail && !strncmp(t->ask_detail, "{\"" YC_QUESTIONS_KEY "\"", strlen(YC_QUESTIONS_KEY) + 3)
                        ? yyjson_read(t->ask_detail, strlen(t->ask_detail), 0) : NULL;

@@ -457,6 +457,7 @@ void yc_autos_approved(const yc_thread *t);       /* J51: a request answered by 
 void yc_queue_hold(yc_thread *t);                 /* J51: its queue waits (it is not woken by what comes) */
 int64_t yc_spent_with_kids(const yc_thread *t);   /* J51: tokens it and the threads it started spent in all */
 bool yc_permission_auto(yc_thread *t, yc_item *it);   /* J51: answered by its bot's auto mode (allowed once); false asked as before */
+int yc_thread_mode_rank(const yc_thread *t);   /* mcp/mcp.c: 0 it only reads (plan, read-only) .. 3 anything; -1 not known */
 extern const char *yc_answer_reason;   /* J52: set around a driver's answer: why ycode refused it (the agent is told, where it can be) */
 void yc_auto_set(int64_t id, const char *json); /* CMD_AUTOMATION_SET */
 void yc_auto_delete(int64_t id);                /* CMD_AUTOMATION_DELETE */
@@ -1048,10 +1049,21 @@ void yc_srv_load(void);                    /* ssh/servers.c (plan 22): the serve
 void yc_srv_free(void);
 void yc_srv_shutdown(void);                /* quitting: their connections and questions ended */
 void yc_srv_command(int op, const char *s1, const char *s2);   /* CMD_SRV */
+void yc_srv_thread_gone(int64_t thread);   /* its jobs stopped; the records stay */
 void yc_srv_project_gone(int64_t project); /* no server is for its agents any more */
 void yc_sshask_answer(int seq, bool ok, const char *answer, bool remember);   /* CMD_SRV_ANSWER (ssh/sshask.c) */
 void yc_srvlink_command(int client, int op, int seq, const char *s, int status);   /* CMD_SRV_LINK (ssh/srvlink.c) */
 void yc_srvlink_client_gone(int client);
+void yc_srvperm_answer(yc_thread *t, const char *token, const char *option);   /* a request of the core's own (ssh/srvperm.c) answered */
+bool yc_srvperm_token(const char *token);
+bool yc_srv_own_asked(yc_thread *t, yc_item *it);   /* SV11: an agent asks to run ssh to a known server by itself: refused (true) or a note */
+void yc_srv_own_ran(yc_thread *t, const char *title, const char *input);   /* ... or runs it without asking: a note */
+void yc_permission_refuse(yc_thread *t, int seq, const char *why);   /* core.c: its own "reject", the agent told why */
+char *yc_srvtool_title(const char *title, const char *input);
+char *yc_srvtool_output(const char *output);   /* its answer as Codex reports it ({"content": [{"text"}]}): the text; NULL as it is */
+void yc_sshjob_turn_ended(yc_thread *t, bool stopped);
+int yc_sshjob_running(void);
+bool yc_srvtool_is(const char *name);
 void yc_sshask_greet(uint32_t client);     /* the questions open, to a window that just came */
 uint32_t yc_clients_full(void);            /* the bits of those that may change things (local, or remote and "full"), not the tray */
 uint32_t yc_clients_local(void);           /* the bits of the clients connected that are on this machine */

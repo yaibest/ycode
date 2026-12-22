@@ -14,6 +14,7 @@
 #include "core/mcp/http.h"
 #include "core/mcp/mcp.h"
 #include "core/lanes.h"
+#include "core/ssh/ssh.h"
 #include "os/proc.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -39,7 +40,8 @@ typedef struct conn {
     bool closing;
     /* a request held (wait_thread, or read_thread while the items are read) */
     int held;                 /* 0 none, 1 wait, 2 read, 3 start (its worktree being made), 4 memory, 5 ask (J57: tell_driver
-                               * waiting for its driver's answer; held_thread the one asking) */
+                               * waiting for its driver's answer; held_thread the one asking), 6 a server's tool (srv) */
+    yc_srvwait srv;
     int64_t held_thread;
     int64_t held_by;          /* the thread whose call it is (G47: who waits for whom) */
     int ask;                  /* 5: the question's number (send_to_thread's reply_to) */
@@ -129,15 +131,21 @@ static char *yc_json_with(const char *json, const char *key, const char *value) 
     return s;
 }
 
+/* its permission mode now (reported, else as chosen), into cap */
+static void mode_of(const yc_thread *t, char *cap, size_t n) {
+    cap[0] = 0;
+    if (current_of(t->config_json, cap, n) || !t->want_config) return;
+    yyjson_doc *d = yyjson_read(t->want_config, strlen(t->want_config), 0);
+    const char *v = ya_jstr(yyjson_doc_get_root(d), "mode");
+    if (v) yb_snprintf(cap, n, "%s", v);
+    yyjson_doc_free(d);
+}
+int yc_thread_mode_rank(const yc_thread *t) { char m[64]; mode_of(t, m, sizeof m); return m[0] ? yc_mode_rank(m) : -1; }
+
 static char *child_choices(yc_thread *caller, const char *agent, const char *asked, const char **err) {
     *err = NULL;
     char cap[64] = "";
-    if (!current_of(caller->config_json, cap, sizeof cap) && caller->want_config) {   /* not reported yet: as chosen */
-        yyjson_doc *d = yyjson_read(caller->want_config, strlen(caller->want_config), 0);
-        const char *v = ya_jstr(yyjson_doc_get_root(d), "mode");
-        if (v) yb_snprintf(cap, sizeof cap, "%s", v);
-        yyjson_doc_free(d);
-    }
+    mode_of(caller, cap, sizeof cap);
     int top = cap[0] && yc_mode_rank(cap) >= 0 ? yc_mode_rank(cap) : 1;   /* not known: asking for every change */
     if (asked && yc_mode_rank(asked) > top) { *err = "That permission mode is wider than this thread's own: a started thread may not have more."; return NULL; }
     if (asked && yc_mode_rank(asked) < 0) { *err = "No such permission mode."; return NULL; }
@@ -342,9 +350,10 @@ static const char PROJ_TOOL[] =
 
 static void send_tools(conn *c, const char *id, const yc_thread *me) {
     bool mem = me && !me->worktree && yc_bot_of_project(me->project), tell = me && me->driven > 0;
-    if (!mem && !tell) { send_result(c, id, TOOLS); return; }
-    char *all = yb_printf("%.*s%s%s%s%s]}", (int)(sizeof TOOLS - 1 - 2), TOOLS, tell ? TELL_TOOL : "", mem ? MEM_TOOLS : "", mem ? PROJ_TOOL : "",
-                          mem ? REPLY_TOOL : "");   /* (TOOLS ends "]}") */
+    bool srv = yc_srvtools_offered(me);   /* plan 22: a server open to it */
+    if (!mem && !tell && !srv) { send_result(c, id, TOOLS); return; }
+    char *all = yb_printf("%.*s%s%s%s%s%s]}", (int)(sizeof TOOLS - 1 - 2), TOOLS, tell ? TELL_TOOL : "", mem ? MEM_TOOLS : "", mem ? PROJ_TOOL : "",
+                          mem ? REPLY_TOOL : "", srv ? yc_srvtools_list() : "");   /* (TOOLS ends "]}") */
     send_result(c, id, all);
     free(all);
 }
@@ -542,6 +551,11 @@ void yc_mcp_worktree_settled(yc_thread *t, bool ready) {
         if (c->held == 3 && c->held_thread == t->id) { answer_start(c, t); drain(c); return; }   /* t may be gone now */
 }
 
+/* a held server's tool may have its answer now: looked at on the next turn of the loop */
+void yc_mcp_poke(void) {
+    for (conn *c = conns; c; c = c->next) if (c->held == 6 && !uv_is_closing((uv_handle_t *)&tick)) { uv_timer_start(&tick, on_tick, 0, 100); return; }
+}
+
 static void hold(conn *c, int what, int64_t thread, double seconds, const char *id) {
     c->held = what;
     c->held_thread = thread;
@@ -644,6 +658,14 @@ static void call_tool(conn *c, token *me, const char *id, yyjson_val *params) {
     yyjson_val *args = yyjson_obj_get(params, "arguments");
     yc_thread *caller = me;
     if (!name || !caller) { send_error(c, id, -32602, "unknown tool or thread"); return; }
+    if (yc_srvtool_is(name)) {   /* plan 22 (ssh/srvtools.c) */
+        char *text = NULL;
+        bool error = false;
+        yc_srvwait w;
+        if (yc_srvtool_call(caller, name, args, &w, &text, &error)) { send_tool(c, id, text, error); free(text); }
+        else { hold(c, 6, caller->id, 3600, id); c->srv = w; }
+        return;
+    }
     if (!strcmp(name, "list_projects")) {   /* J55: a bot's home */
         if (!home_bot(caller)) { send_tool(c, id, "list_projects is a bot's home's (this thread works in its own project only).", true); return; }
         char *text = reached_text(caller);
@@ -987,6 +1009,10 @@ static void on_tick(uv_timer_t *h) {
             else if (t->status != TH_RUNNING && t->status != TH_STARTING) answer_ask(c, t, "Your turn ended before an answer came.", true);
             else if (now > c->held_until)
                 answer_ask(c, t, "No one answered in time: go on with your own judgment, and say in your reply what you assumed.", false);
+        } else if (c->held == 6) {
+            char *text = NULL;
+            bool error = false;
+            if (yc_srvtool_poll(t, &c->srv, &text, &error)) { send_tool(c, c->held_id, text, error); free(text); c->held = 0; }
         } else {
             bool working = t->status == TH_RUNNING || t->status == TH_STARTING || t->nqueue;
             if (c->held == 2 && t->loaded) answer_read(c, t);

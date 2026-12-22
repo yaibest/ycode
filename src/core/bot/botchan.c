@@ -9,6 +9,7 @@
  *
  * The words sent to a person on a channel are in English and Chinese both: the core has no language of its own. */
 #include "core/core_internal.h"
+#include "proto/sshtext.h"
 #include "core/bot/channel.h"
 #include "core/store.h"
 #include "base/util.h"
@@ -253,8 +254,25 @@ void yc_botchan_permission(yc_thread *t, yc_item *it) {
     q->chan = chan;
     q->thread = t->id;
     q->seq = it->seq;
-    size_t dn = it->text.p ? yb_utf8_cut(it->text.p, it->text.len, 1500) : 0;
-    char *text = yb_printf("%s \xc2\xb7 %s\n%s%.*s", t->title ? t->title : "?", it->title ? it->title : "", dn ? "\n" : "", (int)dn, it->text.p ? it->text.p : "");
+    char *srv = NULL;
+    if (yc_srvperm_token(it->token)) {   /* plan 22: what it does on which server; too long to show whole: only refused from here */
+        char *json = yb_strndup(it->text.p ? it->text.p : "", it->text.len);
+        srv = yc_srvask_text(json);
+        free(json);
+        if (!srv || strlen(srv) > 1500)
+            for (int k = 0; k < q->n;) {
+                if (!strcmp(q->opt[k], "deny") || !strcmp(q->opt[k], "off")) { k++; continue; }
+                free(q->opt[k]); free(q->name[k]);
+                q->n--;
+                memmove(&q->opt[k], &q->opt[k + 1], (size_t)(q->n - k) * sizeof q->opt[0]);
+                memmove(&q->name[k], &q->name[k + 1], (size_t)(q->n - k) * sizeof q->name[0]);
+                q->opt[q->n] = q->name[q->n] = NULL;
+            }
+    }
+    const char *dp = srv ? srv : it->text.p;
+    size_t dn = dp ? yb_utf8_cut(dp, srv ? strlen(srv) : it->text.len, 1500) : 0;
+    char *text = yb_printf("%s \xc2\xb7 %s\n%s%.*s%s", t->title ? t->title : "?", it->title ? it->title : "", dn ? "\n" : "", (int)dn, dp ? dp : "", srv && dn < strlen(srv) ? "\n\xe2\x80\xa6" : "");
+    free(srv);
     char *clean = cleaned(text);
     if (!yc_chan_send(chan, q->id, owner, clean, (const char *const *)q->name, q->n)) q_free(q);   /* (not connected: the card alone) */
     free(clean);

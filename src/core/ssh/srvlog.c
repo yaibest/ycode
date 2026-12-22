@@ -143,17 +143,9 @@ static bool part(const char *path, const char *name, char *out, size_t cap) {   
     return false;
 }
 
-/* an output's bytes as text: what is not UTF-8 as "?" */
 static void add_text(yyjson_mut_doc *d, yyjson_mut_val *o, const char *key, const void *b, int n) {
-    char *t = yb_malloc((size_t)n + 1);
-    memcpy(t, b, (size_t)n);
-    for (int i = 0; i < n;) {
-        int k = n - i < 4 ? n - i : 4, take = 0;
-        for (int c = 1; c <= k && !take; c++) if (yb_utf8_valid(t + i, (size_t)c)) take = c;
-        if (take) i += take; else t[i++] = '?';
-    }
-    t[n] = 0;
-    yyjson_mut_obj_add_strncpy(d, o, key, t, (size_t)n);
+    char *t = yc_ssh_text(b, (size_t)n);
+    yyjson_mut_obj_add_strcpy(d, o, key, t);
     free(t);
 }
 

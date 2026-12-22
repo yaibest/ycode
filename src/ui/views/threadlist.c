@@ -500,7 +500,7 @@ static bool thread_row(cui_ctx *ui, ui_thread *t, int group, time_t now) {
         }
         if (r.hovered && two && (t->ask_title || t->ask_detail)) {   /* the whole request */
             char tip[YC_ASK_DETAIL + 300];
-            const char *detail = ui_ask_is_form(t) ? NULL : t->ask_detail;   /* questions: the first one's text (the title) */
+            char *detail = ui_ask_words(t);
             char said[512];   /* its first paragraph the core's words (agy's review, batch 15): in the interface's language */
             if (detail && detail[0] == '\x01') {
                 const char *gap = strstr(detail, "\n\n");
@@ -509,10 +509,11 @@ static bool thread_row(cui_ctx *ui, ui_thread *t, int group, time_t now) {
                 yb_snprintf(tip, sizeof tip, "%s\n%s%s", t->ask_title ? yc_tr_core_rot(t->ask_title) : "", said, gap ? gap : "");
             } else
                 yb_snprintf(tip, sizeof tip, "%s%s%s", t->ask_title ? yc_tr_core_rot(t->ask_title) : "", detail ? "\n" : "", detail ? detail : "");
+            free(detail);
             kit_tooltip(ui, tip, UI_K_NONE);
         }
         kit_context_menu(ui, "thread-menu") { thread_menu(ui, t); }
-        if (two && t->ask_seq && (rp.hovered || test_answer == t->id))
+        if (two && t->ask_seq && ui_ask_whole(t) && (rp.hovered || test_answer == t->id))
             cui_column(ui, .width = CUI_FILL, .height = CUI_FILL, .justify = CUI_JUSTIFY_END) { ask_buttons(ui, t); }
         else if (rp.hovered && !rp.chip && !rp.review && !two)
             cui_row(ui, .width = CUI_FILL, .height = CUI_FILL, .justify = CUI_JUSTIFY_END, .align = CUI_ALIGN_CENTER, .pad_right = 12) {

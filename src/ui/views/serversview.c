@@ -718,13 +718,22 @@ static void agent_part(cui_ctx *ui, yyjson_val *o, const char *id) {
             yyjson_arr_foreach(yyjson_obj_get(o, "rules"), i, n, x) {   /* (64 at most; what does not fit is counted by its end) */
                 char one[200];
                 const char *c = yyjson_get_str(x);
-                yb_clean_line(one, sizeof one, c, strlen(c), sizeof one - 1);
+                const char *in = strchr(c, '\x1f');   /* (its folder after it) */
+                size_t cn = in ? (size_t)(in - c) : strlen(c);
+                yb_clean_line(one, sizeof one, c, cn, in ? 120 : sizeof one - 1);
+                if (in) { size_t at = strlen(one); yb_snprintf(one + at, sizeof one - at, "  (%s)", in + 1); }
                 if (k + 220 < sizeof rules) k += (size_t)yb_snprintf(rules + k, sizeof rules - k, "%s%s", k ? "\n" : "", one);
                 else { yb_snprintf(rules + k, sizeof rules - k, "\n+%d", (int)(n - i)); break; }
             }
             kit_setting_begin_ex(ui, "rules", TR(srv_rules), &(kit_setting_opts){ .description = production ? TR(srv_rules_production) : rules[0] ? rules : TR(srv_rules_none) });
             if (rules[0] && kit_link(ui, "clear", TR(srv_rules_clear))) ui_server_rules_open(id);
             kit_setting_end(ui);
+            int off = (int)yyjson_arr_size(yyjson_obj_get(o, "off"));   /* "not in this conversation", said in a request's card */
+            if (off) {
+                kit_setting_begin_ex(ui, "off", TR(srv_off), &(kit_setting_opts){ .description = TRS(srv_off_desc, TN("n", off)) });
+                if (kit_link(ui, "on-again", TR(srv_off_clear))) { char j[80]; yb_snprintf(j, sizeof j, "{\"id\":\"%s\",\"off\":[]}", id); ui_srv_send(YC_SRV_SET, j, NULL); }
+                kit_setting_end(ui);
+            }
             const char *note = str(o, "note");
             kit_setting_begin_ex(ui, "note", TR(srv_note), &(kit_setting_opts){ .description = note[0] ? note : TR(srv_note_none) });
             if (kit_link(ui, "edit", note[0] ? TR(srv_edit) : TR(srv_note_add))) ui_server_note_open(id);

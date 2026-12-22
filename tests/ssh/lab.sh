@@ -25,6 +25,9 @@ case $cmd in
       printf '  IdentityFile "%s/id_ed25519"\n  IdentitiesOnly yes\n  IdentityAgent none\n' "$dir"; } > "$dir/config"
     for _ in $(seq 50); do ssh-keyscan -p "$port" -T 2 127.0.0.1 2>/dev/null | grep -q . && exit 0; sleep 0.2; done
     echo "ssh lab: sshd did not answer" >&2; exit 1 ;;
+  mate)   # one more account: the key logs in, sudo wants the password lab-pw-1
+    docker exec "$(cat "$dir/container")" sh -c 'id mate >/dev/null 2>&1 || { useradd -m -s /bin/bash mate && echo "mate:lab-pw-1" | chpasswd && echo "mate ALL=(ALL) ALL" > /etc/sudoers.d/mate; }
+      install -d -m 700 -o mate -g mate /home/mate/.ssh && install -m 600 -o mate -g mate /home/ops/.ssh/authorized_keys /home/mate/.ssh/authorized_keys' ;;
   down)
     [ -f "$dir/container" ] && docker rm -f "$(cat "$dir/container")" >/dev/null 2>&1 || true
     rm -f "$dir/container" ;;

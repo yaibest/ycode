@@ -3,6 +3,7 @@
 #include "ui/term/term.h"
 #include "client/res.h"
 #include "ui/ui_internal.h"
+#include "proto/sshtext.h"
 #include <ykit/split.h>
 #include <ykit/toolrow.h>
 #include <ykit/askcard.h>
@@ -134,11 +135,18 @@ static int tool_kind_of(const ui_item *it) {   /* the ACP kind in its text */
  * src/main.c", "Read src/main.c", "Running make", a finished command just itself). The object comes
  * from the title the driver gave: "$ make" a command, "Read: a.c" (one word, a colon) a tool and its
  * argument; any other title (an ACP agent's own words) is shown as it is, the kind's icon beside it. */
+/* "web-1 $ df -h", "web-1 < yes": a command on a server (plan 22), its name kept with it */
+static bool on_server(const char *src) {
+    size_t w = strcspn(src, " \n");
+    return w && src[w] == ' ' && (src[w + 1] == '$' || src[w + 1] == '<') && src[w + 2] == ' ';
+}
+
 /* what a tool's title says it works on: "$ make" -> "make", "Read: a.c" -> "a.c" (one word, a colon);
  * NULL for any other title (an agent's own words) */
 static const char *title_object(const char *src) {
     if (src[0] == '$' && src[1] == ' ') return src + 2;
     size_t n = strcspn(src, "\n"), w = strcspn(src, ": ");
+    if (on_server(src)) return src;
     if (w > 0 && w < 32 && w < n && src[w] == ':' && src[w + 1] == ' ') return src + w + 2;
     return NULL;
 }
@@ -149,7 +157,7 @@ static int title_kind(const char *src) {
         { "Bash", KIT_TK_EXECUTE }, { "run", KIT_TK_EXECUTE }, { "Read", KIT_TK_READ }, { "read", KIT_TK_READ }, { "Edit", KIT_TK_EDIT }, { "Write", KIT_TK_EDIT },
         { "MultiEdit", KIT_TK_EDIT }, { "write", KIT_TK_EDIT }, { "edit", KIT_TK_EDIT }, { "Grep", KIT_TK_SEARCH }, { "Search", KIT_TK_SEARCH }, { "Glob", KIT_TK_LIST },
         { "LS", KIT_TK_LIST }, { "List", KIT_TK_LIST }, { "WebFetch", KIT_TK_FETCH }, { "WebSearch", KIT_TK_FETCH }, { "Agent", KIT_TK_AGENT }, { "Task", KIT_TK_AGENT } };
-    if (src[0] == '$' && src[1] == ' ') return KIT_TK_EXECUTE;
+    if ((src[0] == '$' && src[1] == ' ') || on_server(src)) return KIT_TK_EXECUTE;
     size_t w = strcspn(src, ": \n");
     for (size_t i = 0; i < sizeof names / sizeof names[0]; i++)
         if (strlen(names[i].name) == w && !strncmp(src, names[i].name, w)) return names[i].kind;
@@ -685,7 +693,12 @@ static void permission_item(cui_ctx *ui, ui_thread *t, ui_item *it) {
             kit_text(ui, TR(chat_allow_to), .nowrap = true);
             kit_text(ui, it->title ? yc_tr_core_rot(it->title) : "", .small = true, .tone = KIT_TONE_MUTED, .mono = true, .fill = true, .nowrap = true);
         }
-        if (it->text.len) kit_text(ui, it->text.p, .small = true, .tone = KIT_TONE_MUTED, .fill = true);
+        if (it->text.len) {
+            char *json = yb_strndup(it->text.p, it->text.len), *srv = yc_srvask_text(json);   /* plan 22: in words */
+            kit_text(ui, srv ? srv : json, .small = true, .tone = KIT_TONE_MUTED, .fill = true, .anywhere = true);
+            free(srv);
+            free(json);
+        }
         permission_options(ui, t, it);
     }
 }
@@ -1165,23 +1178,28 @@ static void ask_card(cui_ctx *ui, ui_thread *t, bool focused) {
          * words; the command or the path it works on in a block of code */
         ask_view v;
         ask_view_of(t, &v);
+        bool srv = ui_ask_is_srv(t);   /* plan 22: on a server (views/srvask.c) */
+        if (srv) { v.kind = KIT_TK_EXECUTE; v.tool = NULL; }
         cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER) {
             kit_painted(ui, "ask-kind", CUI_PX(16), CUI_PX(18), paint_ask_kind, &v.kind, sizeof v.kind);
-            kit_text(ui, yc_tr(ask_kind_ids[v.kind]), .tone = KIT_TONE_MUTED, .fill = true, .nowrap = true);
+            kit_text(ui, srv ? TR(srvask_kind) : yc_tr(ask_kind_ids[v.kind]), .tone = KIT_TONE_MUTED, .fill = true, .nowrap = true);
             if (t->pending > 1) {
                 char more[48];
                 TRF(more, sizeof more, chat_asks_more, TN("n", t->pending - 1));
                 kit_text(ui, more, .small = true, .tone = KIT_TONE_DIM, .nowrap = true);
             }
         }
+        if (srv) ui_srvask_head(ui, t);
         /* the reason and the command (or the diffs) in a scroll area as tall as they are, at most what leaves the card
          * ASK_CARD_SHARE of the pane: a long command scrolls in it, the kind and the buttons stay seen */
         kit_ask_body(ui, ui_ask_body_most(t), 10) {
             ui_tool_summary ts;   /* the reason: the agent's own; else its words for the command */
             bool summed = v.tool && ui_tool_sum(t, v.tool, &ts);
-            if (v.reason[0]) kit_text(ui, v.reason, .fill = true);
+            if (srv) ui_srvask_body(ui, t);
+            else if (v.reason[0]) kit_text(ui, v.reason, .fill = true);
             else if (summed && ts.about && *ts.about) kit_text(ui, ts.about, .fill = true);
-            if (summed && ui_tool_ask_body(ui, t, v.tool)) {}   /* the command whole, or the diffs to allow */
+            if (srv) {}
+            else if (summed && ui_tool_ask_body(ui, t, v.tool)) {}   /* the command whole, or the diffs to allow */
             else if (v.object[0])
                 cui_box(ui, .width = CUI_FILL, .pad_x = 10, .pad_y = 7, .radius = 6, .bg = kit_over(p->popup_bg, p->hover)) {
                     kit_text(ui, v.object, .small = true, .mono = true, .tone = KIT_TONE_MUTED, .fill = true, .anywhere = true);
@@ -1191,7 +1209,7 @@ static void ask_card(cui_ctx *ui, ui_thread *t, bool focused) {
         cui_row(ui, .width = CUI_FILL, .gap = 8, .justify = CUI_JUSTIFY_END, .align = CUI_ALIGN_CENTER) {
             if (reject >= 0 && wbutton_keys(ui, "ask-reject", o[reject].name, "Esc", false)) chosen = o[reject].id;
             if (allow >= 0 && wbutton_keys(ui, "ask-allow", o[allow].name, "\xe2\x86\xb5", true)) chosen = o[allow].id;
-            bool offer_auto = !t->auto_approve && ui_auto_offered(t);   /* batch 15 AA: the composer (its mode menu) is not here now */
+            bool offer_auto = !srv && !t->auto_approve && ui_auto_offered(t);   /* batch 15 AA: the composer (its mode menu) is not here now */
             if (n > (allow >= 0) + (reject >= 0) || offer_auto)
                 kit_dropdown(ui, "ask-more", .icon = CUI_ICON_CHEVRON_DOWN, .tip = TR(threads_more_options), .placement = CUI_PLACE_TOP_END, .width = 240) {
                     for (int k = 0; k < n; k++) if (k != allow && k != reject && kit_menu_item(ui, o[k].name)) chosen = o[k].id;

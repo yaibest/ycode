@@ -188,6 +188,7 @@ static void delete_thread(yc_thread *t) {
     }
     yc_wt_forget(t);   /* one being made: cancelled, rolled back */
     yc_translate_thread_gone(t->id);   /* its translations running: stopped */
+    yc_srv_thread_gone(t->id);
     unlink_thread(t);
     yc_msg *g = yc_msg_new(EV_THREAD_GONE);
     g->thread = t->id;
@@ -1696,7 +1697,9 @@ static void cmd_permission(yc_thread *t, int seq, const char *option) {
     if (!it || it->kind != IT_PERMISSION || it->resolved || !it->token) return;
     t->answered_seq = seq;
     yb_snprintf(t->answered_by, sizeof t->answered_by, "%s", from ? yc_client_name(from) : "YCode");
-    if (t->drv) t->driver->answer(t, it, option);
+    bool ours = yc_srvperm_token(it->token);   /* plan 22: asked by the core itself */
+    char *token = ours ? yb_strdup(it->token) : NULL;
+    if (!ours && t->drv) t->driver->answer(t, it, option);
     free(it->token);
     it->token = NULL;
     it->resolved = 1;
@@ -1708,7 +1711,9 @@ static void cmd_permission(yc_thread *t, int seq, const char *option) {
     yyjson_val *o;
     yyjson_arr_foreach(yyjson_doc_get_root(d), i, n, o) {
         const char *oid = ya_jstr(o, "optionId");
-        if (option && oid && !strcmp(oid, option) && ya_jstr(o, "name")) name = ya_jstr(o, "name");
+        if (!option || !oid || strcmp(oid, option)) continue;
+        if (ya_jstr(o, "name")) name = ya_jstr(o, "name");
+        if (ya_jstr(o, "kind") && !strncmp(ya_jstr(o, "kind"), "reject", 6)) it->resolved = 2;   /* (its row says "not allowed") */
     }
     yyjson_doc *ad = option && !strncmp(option, "answers:", 8) ? yc_question_answers(it, option) : NULL;
     if (ad) {   /* questions answered: what was answered, "a · b"; a secret one's not kept (the agent alone has it) */
@@ -1735,6 +1740,7 @@ static void cmd_permission(yc_thread *t, int seq, const char *option) {
     yyjson_doc_free(d);
     yc_item_emit(t, it);
     yc_item_save(t, it);
+    if (ours) { yc_srvperm_answer(t, token, option); free(token); }   /* (last: it may add items) */
 }
 
 /* Stop: nothing when no turn runs (a late one must not stop the next, G2). A turn whose prompt still
@@ -1744,6 +1750,7 @@ static void cmd_cancel(yc_thread *t) {
     for (int i = 0; i < t->nitems; i++)
         if (t->items[i].kind == IT_PERMISSION && !t->items[i].resolved) cmd_permission(t, t->items[i].seq, NULL);
     yc_sendtr_cancel(t);   /* TS4: what is being translated stops (failed: retried, or sent as written); its turn had not started */
+    yc_sshjob_turn_ended(t, true);   /* plan 22: its commands on servers, there too */
     if (!turn_runs(t)) return;
     if (t->prompt_waiting) {
         t->prompt_waiting = false;
@@ -1989,7 +1996,7 @@ static void interrupted_found(yc_thread *t) {
     for (int i = users + 1; i < t->nitems; i++) {
         const yc_item *it = &t->items[i];
         if (it->kind == IT_TOOL && it->status == TS_SKIPPED && it->title) tool = it->title;
-        if (it->kind == IT_PERMISSION && it->resolved == 2 && it->title) ask = it->title;
+        if (it->kind == IT_PERMISSION && it->resolved == 2 && it->title && it->output && !strcmp(it->output, "Expired")) ask = it->title;
     }
     char *note = ask ? yc_t("core-turn-interrupted-ask", ask, NULL) : tool ? yc_t("core-turn-interrupted-tool", tool, NULL) : yc_t("core-turn-interrupted", NULL, NULL);
     yc_item *n = yc_item_new(t, IT_INFO);
@@ -2380,7 +2387,7 @@ int yc_core_work(void) {
 static bool busy(void) {
     /* a bot's schedule that can fire keeps a core with no tray too (headless; docs/design/product/tray-resident.md);
      * remote on: remote clients come through its helper (batch 9) */
-    return yc_core_work() > 0 || yc_autos_resident() || yc_remote_host_running();
+    return yc_core_work() > 0 || yc_sshjob_running() > 0 || yc_autos_resident() || yc_remote_host_running();
 }
 
 static void check_linger(void) {
@@ -2447,7 +2454,7 @@ bool yc_permission_auto(yc_thread *t, yc_item *it) {
     bool on = false;
     int64_t bot = yc_autos_chain_bot(t, &on);
     bool chain = bot && on;
-    if ((!chain && !t->auto_approve) || !it->token) return false;
+    if ((!chain && !t->auto_approve) || !it->token || yc_srvperm_token(it->token)) return false;   /* (plan 22: a server's are the person's own to answer) */
     if (it->text.len > 3 && !strncmp(it->text.p, "{\"" YC_QUESTIONS_KEY "\"", strlen(YC_QUESTIONS_KEY) + 3)) return false;
     const char *opt = NULL;
     yyjson_doc *d = it->input ? yyjson_read(it->input, strlen(it->input), 0) : NULL;
@@ -2509,7 +2516,9 @@ static double unattended_secs(void) {
     return (m < 1 ? 1 : m > 1440 ? 1440 : m) * 60.0;
 }
 
-static void refuse_unanswered(yc_thread *t, yc_item *it, double secs) {
+void yc_permission_refuse(yc_thread *t, int seq, const char *why) {
+    yc_item *it = yc_item_get(t, seq);
+    if (!it || it->kind != IT_PERMISSION || it->resolved || !it->token) return;
     const char *opt = NULL;   /* its "reject once" (or "reject always"); none: cancelled */
     yyjson_doc *d = it->input ? yyjson_read(it->input, strlen(it->input), 0) : NULL;
     size_t i, n;
@@ -2521,13 +2530,19 @@ static void refuse_unanswered(yc_thread *t, yc_item *it, double secs) {
     }
     char *option = yb_strdup(opt);
     yyjson_doc_free(d);
+    bool ours = yc_srvperm_token(it->token);   /* (its tool's answer says it) */
+    yc_answer_reason = why;
+    cmd_permission(t, seq, option);
+    yc_answer_reason = NULL;
+    if (!ours && strcmp(t->driver->id, "claude") && turn_runs(t)) cmd_message(t, why, NULL, true);   /* (Claude has it in its "deny": the others told after) */
+    free(option);
+}
+
+static void refuse_unanswered(yc_thread *t, yc_item *it, double secs) {
     int mins = (int)(secs / 60 + 0.5);
     char *why = yb_printf("Nobody answered within %d minute%s (nobody is at this thread: it is driven by another, or an automation's). "
                           "Do it another way that needs no approval, or end your turn and say what you need.", mins < 1 ? 1 : mins, mins == 1 ? "" : "s");
-    yc_answer_reason = why;
-    cmd_permission(t, it->seq, option);
-    yc_answer_reason = NULL;
-    if (strcmp(t->driver->id, "claude") && turn_runs(t)) cmd_message(t, why, NULL, true);   /* (Claude has it in its "deny": the others told after) */
+    yc_permission_refuse(t, it->seq, why);
     char m[16];
     yb_snprintf(m, sizeof m, "%d", mins < 1 ? 1 : mins);
     char *note = yc_t("core-unattended-refused", m, NULL);
@@ -2535,7 +2550,6 @@ static void refuse_unanswered(yc_thread *t, yc_item *it, double secs) {
     yc_autos_note(t, note);
     free(note);
     free(why);
-    free(option);
 }
 
 static void check_unattended(void) {

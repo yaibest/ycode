@@ -13,13 +13,17 @@ static void inc(void *u, const char *p) { *(size_t *)u += strlen(p); }
 
 int LLVMFuzzerTestOneInput(const uint8_t *d, size_t n) {
     if (!n) return 0;
-    int op = d[0] % 6;
+    int op = d[0] % 7;
     char *t = malloc(n);   /* (n - 1 bytes and a NUL: exact, so a read past them is seen) */
     if (!t) abort();
     memcpy(t, d + 1, n - 1);
     t[n - 1] = 0;
     size_t m = n - 1;
-    if (op == 0) {
+    if (op == 6) {   /* a server's output for the model: no longer, nothing left that a terminal acts on */
+        yc_ssh_plain(t);
+        if (strlen(t) > m) abort();
+        for (const unsigned char *p = (const unsigned char *)t; *p; p++) if ((*p < 32 && *p != '\n' && *p != '\t') || *p == 127) abort();
+    } else if (op == 0) {
         yc_sshconf c = { 0 };
         size_t k = 0;
         yc_sshconf_scan(&c, t, m, inc, &k);

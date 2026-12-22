@@ -297,6 +297,47 @@ def ycode_tools():
     with urllib.request.urlopen(urllib.request.Request(cfg["url"], data=body, headers=headers, method="POST"), timeout=60) as r:
         return [t.get("name") for t in json.loads(r.read() or b"{}").get("result", {}).get("tools", [])]
 
+def server_ops(text):   # plan 22 (tests/ssh/exec-check.sh): "ycode ops: <file> [{tool, args, ask, bg, sleep}, ...]": ycode's tools called in
+    # turn as Claude Code calls them (a tool use, with "ask" its question first, the result), "bg" beside what follows;
+    # "$job" in an argument the last job named; what each answered to <data>/<file>
+    import re
+    name, spec = text.split("ycode ops:", 1)[1].strip().split(None, 1)
+    ops, out, last = json.JSONDecoder().raw_decode(spec)[0], [], [0]   # (a child's task has words of ycode after it)
+    out.append({"tools": sorted(t for t in ycode_tools() if t.startswith("ssh_"))})
+    def one(op, slot):
+        args = {k: (last[0] if v == "$job" else v) for k, v in op.get("args", {}).items()}
+        tu, t0 = "toolu_y_" + uuid.uuid4().hex[:8], time.time()
+        full = op["tool"] if op.get("own") else "mcp__ycode__" + op["tool"]
+        assistant([{"type": "tool_use", "id": tu, "name": full, "input": args}])
+        if op.get("ask"):
+            rid = "y-" + uuid.uuid4().hex[:6]
+            ev = ANSWERS[rid] = [threading.Event(), None]
+            send({"type": "control_request", "request_id": rid, "request": {"subtype": "can_use_tool", "tool_name": full, "input": args, "tool_use_id": tu}})
+            ev[0].wait(120)
+            slot["asked"] = (ev[1] or {}).get("behavior")
+            slot["asked_secs"] = round(time.time() - t0, 2)
+            slot["said"] = str((ev[1] or {}).get("message", ""))
+        try: got = "" if op.get("own") else ycode_call(op["tool"], args, timeout=op.get("timeout", 120))
+        except Exception as e: got = "error: %s" % e
+        slot["text"], slot["secs"] = got, round(time.time() - t0, 2)
+        m = re.search(r"[Jj]ob (\d+)", got)
+        if m: last[0] = int(m.group(1))
+        tool_result(tu, got)
+    threads = []
+    for op in ops:
+        if "sleep" in op: time.sleep(op["sleep"]); continue
+        slot = {"tool": op["tool"]}
+        out.append(slot)
+        if op.get("bg"):
+            threads.append(threading.Thread(target=one, args=(op, slot), daemon=True))
+            threads[-1].start()
+            time.sleep(0.3)
+        else: one(op, slot)
+    for t in threads: t.join()
+    path = os.path.join(os.environ["YCODE_DATA_DIR"], name)
+    with open(path + ".tmp", "w", encoding="utf-8") as f: json.dump(out, f, ensure_ascii=False, indent=1)
+    os.replace(path + ".tmp", path)
+
 def tell_child():   # batch 12 J57, J58: a child tells its driver along the way, asks it and waits, leaves a commit and a change
     import subprocess
     listed = "tell_driver" in ycode_tools()
@@ -417,6 +458,20 @@ def turn(text):
               "utilization": 1.0, "unifiedWindows": {"five_hour": {"utilization": 1.0, "resetsAt": int(time.time()) + 2, "status": "rejected"}}}})
         send({"type": "result", "subtype": "success", "is_error": True, "result": "You've hit your limit", "session_id": SESSION})
         return True
+    if "ycode ops:" in text:   # plan 22: ycode's server tools; a stop ends the turn at once, as Claude Code does
+        def run():
+            work = threading.Thread(target=server_ops, args=(text,), daemon=True)
+            INTERRUPT.clear()
+            work.start()
+            while work.is_alive() and not INTERRUPT.is_set(): work.join(0.05)
+            stopped = INTERRUPT.is_set() and work.is_alive()
+            if not stopped: say("Ran them.")
+            send({"type": "result", "subtype": "error_during_execution" if stopped else "success", "is_error": stopped, "session_id": SESSION,
+                  "errors": ["[ede_diagnostic] stop_reason=tool_use"] if stopped else [], "total_cost_usd": 0.0, "usage": {"input_tokens": 1, "output_tokens": 1}})
+            ACTIVE.clear()
+        ACTIVE.set()
+        threading.Thread(target=run, daemon=True).start()
+        return False
     if "steady" in text:   # a turn that takes a while; what is written meanwhile is read by it (as 2.1.319 does)
         def run():
             bash = "toolu_s_" + uuid.uuid4().hex[:6]

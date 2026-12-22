@@ -15,6 +15,7 @@ typedef char yc_yahost_values_match[(YA_TS_PENDING == TS_PENDING && YA_TS_RUNNIN
 static bool quitting(void) { return CORE.quitting; }
 static const char *answer_reason(void) { return yc_answer_reason; }
 static bool own_tools(void) { return yc_setting_bool("agents.ycodeTools", true); }   /* (PREF_AGENT_TOOLS) */
+static bool own_tool(const ya_conv *t, const char *name) { (void)t; return yc_srvtool_is(name); }   /* plan 22: the core asks the person itself (ssh/srvperm.c) */
 
 /* a thread's fields (the driver reads them as they are; writes only drv, session, resume_at) */
 #define TH(t) ((yc_thread *)(t))
@@ -49,7 +50,7 @@ static char *const *a_url(const ya_agent *a) { return &a->url; }
 
 void yc_yahost_install(void) {
     ya_host h = {
-        .loop = &CORE.loop, .quitting = quitting, .answer_reason = answer_reason, .own_tools = own_tools,
+        .loop = &CORE.loop, .quitting = quitting, .answer_reason = answer_reason, .own_tools = own_tools, .own_tool = own_tool,
         .c_drv = c_drv, .c_session = c_session, .c_resume_at = c_resume_at, .c_status = c_status, .c_agent = c_agent, .c_title = c_title,
         .c_config_json = c_config_json, .c_bg = c_bg, .c_turn = c_turn, .c_handoff_turn = c_handoff_turn, .c_rename_pending = c_rename_pending,
         .c_id = c_id, .c_parent = c_parent, .c_cancel_at = c_cancel_at, .c_driver = c_driver, .c_nitems = c_nitems, .c_item = c_item,

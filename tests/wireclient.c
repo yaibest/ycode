@@ -43,11 +43,13 @@ static const struct { const char *name; int kind; } KINDS[] = {
     { "EV_ITEM", EV_ITEM }, { "EV_NOTIFIER", EV_NOTIFIER }, { "CMD_THREAD_SEEN", CMD_THREAD_SEEN }, { "CMD_PERMISSION", CMD_PERMISSION }, { "CMD_ENV", CMD_ENV }, { "CMD_DEVICE", CMD_DEVICE }, { "CMD_REMOTE", CMD_REMOTE }, { "EV_REMOTE_KEY", EV_REMOTE_KEY }, { "EV_ENVS", EV_ENVS }, { "CMD_UI_STATE_GET", CMD_UI_STATE_GET }, { "CMD_UI_STATE_SAVE", CMD_UI_STATE_SAVE }, { "EV_UI_STATE", EV_UI_STATE }, { "EV_APPEND", EV_APPEND }, { "EV_STATUS", EV_STATUS }, { "EV_SUMMARY", EV_SUMMARY },
     { "CMD_PING", CMD_PING }, { "CMD_QUIT", CMD_QUIT }, { "CMD_PROMPT", CMD_PROMPT }, { "CMD_ADD_PROJECT", CMD_ADD_PROJECT },
     { "CMD_RAISE", CMD_RAISE }, { "CMD_BYE", CMD_BYE }, { "CMD_UPDATE", CMD_UPDATE }, { "CMD_NEW_THREAD", CMD_NEW_THREAD },
+    { "CMD_CANCEL", CMD_CANCEL }, { "CMD_DELETE_THREAD", CMD_DELETE_THREAD }, { "CMD_SET_CONFIG", CMD_SET_CONFIG }, { "EV_THREAD_GONE", EV_THREAD_GONE },
     { "CMD_DESK_OPEN", CMD_DESK_OPEN }, { "CMD_DESK", CMD_DESK }, { "CMD_SRV", CMD_SRV }, { "CMD_SRV_ANSWER", CMD_SRV_ANSWER }, { "EV_SRV_ASK", EV_SRV_ASK }, { "EV_DESK", EV_DESK },
 };
 
 static int kind_of(const char *name) {
     for (size_t i = 0; i < sizeof KINDS / sizeof *KINDS; i++) if (!strcmp(KINDS[i].name, name)) return KINDS[i].kind;
+    if (name[0] < '0' || name[0] > '9') { fprintf(stderr, "wireclient: no kind %s\n", name); exit(1); }
     return atoi(name);
 }
 static const char *name_of(int kind) {
@@ -97,6 +99,8 @@ static const struct { const char *name; int kind; } RKS[] = {   /* `sub`'s */
     { "servers", RK_SERVERS }, { "server", RK_SERVER }, { "sshconf", RK_SSHCONF }, { "sshaddr", RK_SSHADDR }, { "srvlog", RK_SRVLOG },
 };
 static int last_ask;                          /* the item of the last request an EV_SUMMARY said waits (seq=@) */
+
+static int perm_answered = -1;                  /* the request `perm` took: not taken again */
 
 static char *unescape(const char *v) {   /* "%20" a space, "%1f" a key's separator */
     char *o = malloc(strlen(v) + 1);
@@ -199,7 +203,7 @@ int main(int argc, char **argv) {
     } else if (i < argc) spawn(argv + i);
     else die("nothing to talk to");
 
-    char line[1024];
+    static char line[70000];
     int step = 0;
     while (fgets(line, sizeof line, stdin)) {
         step++;
@@ -295,6 +299,25 @@ int main(int argc, char **argv) {
                 }
             fprintf(stderr, "wireclient: step %d: no question of kind %s\n", step, w[2]);
             return 1;
+        } else if (!strcmp(w[0], "perm") && nw > 1) {   /* perm <ms> [text]: a request that waits (EV_SUMMARY), its title or detail with the text */
+            double until = now_ms() + atof(w[1]);
+            char *text = nw > 2 ? unescape(w[2]) : NULL;
+            for (yc_msg *m; (m = next_event(until)); yc_msg_free(m))
+                if (m->kind == EV_SUMMARY && m->i1 > 0 && m->seq != perm_answered && (!text || (m->s1 && strstr(m->s1, text)) || (m->s3 && strstr(m->s3, text)))) {
+                    last_thread = m->thread;
+                    perm_answered = last_ask = m->seq;
+                    printf("perm thread=%lld seq=%d s1=%s s2=%s s3=%s\n", (long long)m->thread, m->seq, m->s1 ? m->s1 : "", m->s2 ? m->s2 : "", m->s3 ? m->s3 : "");
+                    fflush(stdout);
+                    yc_msg_free(m);
+                    free(text);
+                    goto next;
+                }
+            fprintf(stderr, "wireclient: step %d: no request %s\n", step, text ? text : "");
+            return 1;
+        } else if (!strcmp(w[0], "noperm") && nw > 1) {   /* noperm <ms>: none new waits, or comes, in that time */
+            double until = now_ms() + atof(w[1]);
+            for (yc_msg *m; (m = next_event(until)); yc_msg_free(m))
+                if (m->kind == EV_SUMMARY && m->i1 > 0 && m->seq != perm_answered) { fprintf(stderr, "wireclient: step %d: asked: %s\n", step, m->s1 ? m->s1 : ""); return 1; }
         } else if (!strcmp(w[0], "none") && nw > 2) {
             int kind = kind_of(w[1]);
             double until = now_ms() + atof(w[2]);
