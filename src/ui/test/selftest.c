@@ -676,6 +676,12 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
         }
         if (ph != 999) return;
     }
+    if (getenv("YCODE_SELFTEST_SERVERS") && S.step >= 1) {   /* plan 22 (servers_test.c) */
+        static bool over;
+        int r = over ? 0 : ui_servers_selftest(S.shot_pending);
+        if (r) { over = true; next(r > 0 ? 51 : 99); }
+        if (!over) return;
+    }
     if (getenv("YCODE_SELFTEST_ENVMANAGE") && S.step >= 1) {
         /* "Devices & remote" › "Connections" (views/envview.c): 40 environments (SSH, a direct one with its key, one on a
          * platform not kept), the page in a small window (shot envs-page; the direct key never in its text), one

@@ -35,7 +35,7 @@
 - **`<数据目录>/servers.json`**（0600，临时文件加改名，IO 车道，`serial = "servers.json"`）：`id`（随机）、`name`、`source`（`manual` 或 `config:<别名>`）、`user`、`host`、`port`、`auth`（`auto` / `password` / `key`）、`key_path`、`jump`（另一台的 id）、`group`、`tag`（无 / 测试 / 生产）、`level`、`sudo_ask`、`write_ask`、`own_ssh`、`note`、`rules[]`、`projects[]`。**里面没有密码、口令，也没有密钥内容。**
 - `source` 是别名时不存地址和密钥，每次用 `ssh -G <别名>` 解析，改了配置自动生效。
 - 坏了的文件：保留空列表并提示，不覆盖（同 `mcp.json`）。
-- **表 `ssh_log`**：`id`、`at`、`server_id`、`server_name`（当时的名字）、`login`（用户@主机）、`thread_id`、`thread_title`、`turn`、`kind`、`text`、`cwd`、`sudo`、`decision`、`status`、`exit`、`ms`、`out_bytes`、`out_head`、`out_tail`。不设外键：删了会话、删了服务器，记录都在。schema 号在合并时取下一个（38 归第 21 批）。
+- **表 `log`**，在自己的数据库 `<数据目录>/ssh/log.db`（不占主库的 schema 号，不受主库的新旧保护影响）：`id`、`at`、`server_id`、`server_name`（当时的名字）、`login`（用户@主机）、`thread_id`、`thread_title`、`turn`、`kind`、`text`、`cwd`、`sudo`、`decision`、`status`、`exit`、`ms`、`out_bytes`、`out_head`、`out_tail`。不设外键：删了会话、删了服务器，记录都在。
 - **服务器属于 core 所在的机器**。窗口切到远程环境时，这一页列的是那台机器登记的服务器，连接也从那台机器发出；页面顶上写明是哪台。
 - 上限：512 台（再加就拒绝）；每台 64 条“总是允许”、128 个项目；说明 2000 字。
 
@@ -58,6 +58,7 @@ MCP 工具 / 管理页 / 终端 / 文件
 ```
 
 - **固定参数**：`ConnectTimeout=15`、`ServerAliveInterval=15`、`ServerAliveCountMax=3`、`ForwardAgent=no`、`ForwardX11=no`、`ClearAllForwardings=yes`、`PermitLocalCommand=no`、`RemoteCommand=none`、`ControlPath=none`、`StrictHostKeyChecking=ask`。理由：agent 的命令不该顺便把你的 ssh-agent 转给服务器，配置里写的 `RemoteCommand` 也会让带命令的连接直接失败。
+- **跳板机**（`jump`）用 `ProxyCommand` 起一个我们自己的 `ssh -W`，参数和 askpass 随机号都带上；只支持一层，配置文件里自己写的多层跳板由 ssh 处理。
 - **每次操作一个新连接**。本机容器实测约 225 ms，复用是 13 ms。先不复用：
   - 复用的 socket 是一条免密通道。实测一个没有任何凭据的进程指着它就连上了，等于给 agent 留了后门。
   - Windows 的 ssh 不支持。
@@ -73,10 +74,10 @@ MCP 工具 / 管理页 / 终端 / 文件
 
 - askpass 从窗口搬到 core：`core/ssh/sshask.c` 在 `run/` 下听一个 0600 的端点（Windows 是命名管道），`SSH_ASKPASS` 指向 core 自己的程序。`ui/askpass.c` 挪到两边都能链接的地方，`ycoded` 也要能当 askpass。`link_ssh.c` 自己的那一份不动。
 - 每次起 ssh 给一个随机号，经环境变量传给 askpass，问题因此知道属于哪台服务器、哪个操作。能同时有多个问题（最多 16 个），窗口一次显示一个，其余排队。
-- **自动填密码**，三条都满足才填：这台的密码在内存里；问题正是 `<用户>@<主机>'s password:` 而且和 `ssh -G` 解析出来的一致；这次连接还没填过。否则一律问人。防的是跳板机或恶意服务器用假问题骗密码。
+- **自动填密码**，三条都满足才填：这台的密码在内存里；问题正是 `<用户>@<主机>'s password:` 或 `(<用户>@<主机>) Password:`（keyboard-interactive），而且和 `ssh -G` 解析出来的一致；这次连接还没填过。否则一律问人。防的是跳板机或恶意服务器用假问题骗密码。
 - **主机指纹**：第一次见由人核对。变了就失败，页面上写旧的、新的和怎么处理，不提供“忽略并继续”。agent 发起的连接遇到这两种情况也只问人。
 - **消息**：`EV_SRV_ASK`（种类、服务器、问题原文、哪个会话的哪条命令）发给 FULL 档的客户端；`CMD_SRV_ANSWER` 带答案。先答的算，其余的对话框关掉。答案不进日志、数据库、资源，用完清零。bot 的渠道永远收不到密码问题。
-- 没人答：60 s 后这次连接失败；agent 收到的是“没有人输入密码”。
+- 没人答：100 s 后这次连接失败；agent 收到的是“没有人输入密码”。
 
 ## SV6 sudo
 
@@ -177,7 +178,7 @@ agent 和你是同一个系统用户，能在它自己的终端里跑 `ssh`、`s
 
 **详情**（面包屑“设置 › 服务器 › web-1”，不是对话框）
 - 顶上固定：连接状态，“测试连接”、“文件”、“打开终端”。
-- 连接：地址、登录、主机指纹；来自配置文件的不能在这里改，给“打开配置文件”。
+- 连接：地址、登录、主机指纹；来自配置文件的不能在这里改，给“在访达里显示配置文件”（不替人选编辑器）。
 - agent：四档、哪些项目、sudo 和写文件总是问、总是允许的命令、给 agent 的说明、它自己跑 `ssh` 时怎么办。选了“不给 agent 用”时中间几行收起。
 - 最近三条操作和“全部记录”；删除。
 
@@ -204,11 +205,11 @@ agent 和你是同一个系统用户，能在它自己的终端里跑 `ssh`、`s
 | `src/core/ssh/servers.c` | `servers.json`、`RK_SERVERS`、`RK_SERVER`、`CMD_SRV_*` |
 | `sshconf.c`、`sshwrap.c`、`readonly.c`、`sftp.c` | 纯函数：别名、包装、只读判断、SFTP 编解码；都有单元测试，读外部输入的有 fuzz |
 | `sshrun.c`、`sshask.c`、`sshjob.c` | 连接和取消；认证问答；任务、输出、并发 |
-| `srvperm.c`、`srvlog.c`、`srvtools.c` | 权限和审批；`ssh_log`、`RK_SRVLOG`；MCP 工具 |
+| `srvperm.c`、`srvlog.c`、`srvtools.c` | 权限和审批；操作记录、`RK_SRVLOG`；MCP 工具 |
 | `src/ui/views/serversview.c`、`serverdlg.c` | 管理页；对话框 |
 | 改动 | `mcp.c`（工具表按会话拼）、`core.c` 的 `cmd_permission`（core 自己发起的审批，答案不交给驱动）、YAgent 的 `ya_host`（一个“这是你自己的工具吗”的回调）、`route.c` |
 
-- 资源：`RK_SERVERS`（列表，汇总好）、`RK_SERVER`（一台的详情）、`RK_SSHCONF`（可导入的）、`RK_SRVLOG`（分页）。都不含密码。
+- 资源：`RK_SERVERS`（列表，汇总好）、`RK_SERVER`（一台的详情）、`RK_SSHCONF`（可导入的）、`RK_SSHADDR`（一个别名解析出的地址，只对看得见的行取）、`RK_SRVLOG`（分页）。都不含密码。
 - 权限档：读是 VIEW，修改、测试、答密码是 FULL。
 - `sshrun` 起的是要一直读写的长进程，用 libuv 在 loop 上驱动（同 `link_ssh.c`），不占线程池；读写文件走 IO 车道。
 - 新的 `CMD_*` 要启动程序，登记进 `needs_env`。

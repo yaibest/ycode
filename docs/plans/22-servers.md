@@ -62,3 +62,4 @@
 ## 进度
 
 - **第 0 步（12-23，做完）**：结果写在设计的“第 0 步核对的结果”。改了设计三处：命令改用八进制编码；Windows 上 stderr 要用 overlapped 管道；ACP 的会话等 25 s 就先回。常驻通道可行但这一批不做，挪到“以后”。测试用的服务器做成 `tests/ssh/lab.sh`（Debian 12，九个账号，只听 `127.0.0.1`）。
+- **第 1 步（12-23，做完）**：core、管理页、对话框、操作记录。`tests/ssh/core-check.sh`（真实 sshd，29 项）和自测 SERVERS（`tests/ssh/ui-check.sh`，两种模式）都过，已登记进 `tests/run.sh` 第 35 组；`fuzz_sshconf` 60 秒无崩溃；`900x700` 英文浅色、`1100x600` 中文深色用 140 台看过。和设计不同的地方已写回设计（记录用自己的数据库、等人 100 s、跳板机用 `ProxyCommand`、多一个 `RK_SSHADDR`）。实现写在 `docs/servers.md`。**还差**：真实连一台 102windev 之外的 Linux，要用户自己的服务器，留给用户试。

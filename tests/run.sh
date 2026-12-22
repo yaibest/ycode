@@ -2770,6 +2770,23 @@ if grep -q "selftest: agentpick probed=1 codex=1 small_none=1 back=1 kept_agent=
 then echo "ok    the agents' catalog (probed) and the person's picks kept"
 else echo "FAIL  the agents' catalog and the person's picks"; grep "selftest: agentpick\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out$out2" | head -5; keep_out $LINENO; fail=1; fi
 
+#@ group 35
+# servers over SSH (plan 22, docs/servers.md): the core against a throwaway sshd (tests/ssh/lab.sh; no docker: skipped),
+# the window: 140 servers in a small one, and from an empty list to a server added, logged into, looked up in the
+# activity and deleted (YCODE_SELFTEST_SERVERS)
+if [ -n "$WINDOWS" ]; then echo "skip  servers: POSIX only"
+else
+    LABD="$WORK/lab"; labup=$("$ROOT/tests/ssh/lab.sh" up "$LABD" 2>&1); r=$?
+    if [ $r = 0 ]; then
+        "$ROOT/tests/ssh/core-check.sh" "$(dirname "$BIN")" "$LABD" || fail=1
+        YCODE_SELFTEST_SERVERS= "$ROOT/tests/ssh/ui-check.sh" "$(dirname "$BIN")" "$LABD" "$WORK/shots/servers" || fail=1
+        "$ROOT/tests/ssh/lab.sh" down "$LABD"
+    elif [ $r = 77 ]; then
+        echo "skip  servers: with a real sshd (no docker)"
+        "$ROOT/tests/ssh/ui-check.sh" "$(dirname "$BIN")" - "$WORK/shots/servers" many || fail=1
+    else echo "FAIL  servers: the lab did not start: $labup"; fail=1; fi
+fi
+
 #@ group 29
 # the remote desktop's host side (plan 19 D3): the desk agent, a grant, YRemote's lab viewer decoding with it, reused and
 # missing grants refused, a view grade's grant seeing only, no token in the logs, "allow" off (tests/desk-check.sh)

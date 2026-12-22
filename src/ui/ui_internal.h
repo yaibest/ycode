@@ -41,6 +41,8 @@
  *     importview.c  "Import sessions": Claude Code's and Codex's own sessions (RK_IMPORTS), made threads
  *     remoteview.c  batch 9: the settings page "Devices & remote": this computer as a host, the devices that came to it
  *     envview.c     batch 9: the environments: switching, connecting by SSH, one that cannot be reached
+ *     serversview.c plan 22: the settings page "Servers": the list, one server, what was done on them (ui/servers.h)
+ *     serverdlg.c   plan 22: its dialogs, and the questions of ssh (EV_SRV_ASK)
  *     filepick.c    choosing a file or a folder: the system's dialog, or YCode's over RK_BROWSE (a remote environment's always)
  *     platfield.c   batch 9: the platform's field (an address looked up, a link, a config; the official one offered)
  *     history.c     a file's merge conflicts resolved; the recent commits and one's patch (F7)
@@ -925,6 +927,7 @@ void ui_role_delete_dialog(cui_ctx *ui);        /* roles.c, J7: a bot with a hom
 void ui_skills_page(cui_ctx *ui);                /* views/skillsview.c (batch 8 step 4) */
 void ui_skill_staged(const yc_msg *m);           /* EV_SKILL_STAGED: its confirmation */
 void ui_skill_dialogs(cui_ctx *ui);              /* "add a skill", its confirmation */
+void ui_home_short(const char *path, char *out, size_t cap);   /* views/storageview.c: "~/..." for the home folder, the middle cut past 70 */
 void ui_ago(int64_t then, int64_t now, char *out, size_t cap);   /* views/threadlist.c: "now", "5m", "2h", "3d", "1w" */
 void ui_mcp_page(cui_ctx *ui);                   /* views/mcpview.c (batch 8 step 5) */
 void ui_mcp_dialog(cui_ctx *ui);                 /* "add a server" / editing one */

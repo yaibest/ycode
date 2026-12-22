@@ -6,6 +6,7 @@
 #include "os/notify.h"
 #include "ui/term/term.h"
 #include "ui/ui_internal.h"
+#include "ui/servers.h"
 #include "ui/desk/desk.h"
 #include <string.h>
 #include "proto/link.h"
@@ -462,6 +463,7 @@ void view_frame(cui_ctx *ui) {
     ui_pick_frame(ui);    /* YCode's file picker */
     ui_delete_dialog(ui);
     ui_settings_window(ui);
+    ui_server_dialogs(ui);   /* plan 22: over the settings; a server's questions come at any time */
     ui_update_frame(ui);   /* a new version found, or downloaded: asked once */
     ui_whatsnew_frame(ui);   /* the first start after an update: told once; the panel */
     toasts(ui);

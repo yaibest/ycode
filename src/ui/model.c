@@ -9,6 +9,7 @@
 #include "client/res.h"
 #include "text/searchmatch.h"
 #include "ui/ui_internal.h"
+#include "ui/servers.h"
 #include "os/wake.h"
 #include <uv.h>
 #include <stdio.h>
@@ -1603,6 +1604,7 @@ static void envs_read(const char *json) {
 
 /* batch 9: the old environment's read model gone, as if its core had said each was gone (the views let go of theirs) */
 void model_forget_all(void) {
+    ui_srv_asks_forget();   /* (the old environment's core asked) */
     while (M.nsubs) { yc_msg g = { .kind = EV_THREAD_GONE, .thread = M.subs[M.nsubs - 1]->id }; model_apply(&g); }
     while (M.nthreads) {
         int before = M.nthreads;
@@ -1994,6 +1996,7 @@ void model_apply(yc_msg *m) {
     case EV_ENV_CACHE: ui_env_cache_arrived(m->s1, m->blob, m->nblob); break;
     case EV_DIRECT_KEY: ui_env_direct_key(m->s2, m->i1, m->s1); break;
     case EV_DESK: ui_desk_event(m); break;   /* plan 19: a remote desktop's grant (ui/desk/deskui.c) */   /* batch 9: offline direct, kept with the environment */
+    case EV_SRV_ASK: ui_srv_ask_arrived(m); break;   /* plan 22: views/serverdlg.c asks */
     case EV_ASKPASS: M.askpass_seq = m->seq; yb_replace(&M.askpass_text, m->s1); break;   /* batch 9: envview.c asks */
     case EV_SETTINGS: ui_settings_received(m->s1, m->seq, m->from == YC_FROM_HOME); break;
     case EV_ATTACHED: ui_composer_attached(m->thread, m->project, m->seq, m->s1, m->s2); break;

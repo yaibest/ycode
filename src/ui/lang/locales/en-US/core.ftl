@@ -403,3 +403,19 @@ core-desk-refused = That computer refused the remote desktop.
 core-desk-service-on = The remote desktop's service is installed.
 core-desk-service-off = The remote desktop's service is uninstalled.
 core-desk-service-failed = The remote desktop's service could not be changed (an administrator is needed).
+
+# servers over SSH (core/ssh)
+core-srv-bad-host = That is not a host ssh would take.
+core-srv-bad-user = That is not a user name ssh would take.
+core-srv-bad-port = A port is a number from 1 to 65535.
+core-srv-bad-key = That key path cannot be used.
+core-srv-broken = servers.json could not be read, so it was not changed.
+core-srv-full = There is no room for another server (512 at most).
+core-srv-gone = That server is no longer in YCode.
+core-srv-busy = Too many connections to servers are open: try again in a moment.
+core-srv-jump-gone = Its jump server is no longer in YCode.
+core-srv-jump-twice = A jump server cannot itself have one here. Set such a chain up in the ssh configuration (ProxyJump) and import that name.
+core-srv-jump-used = Another server uses it as its jump server: change that one first.
+core-srv-jump-words = The jump server's settings have characters that cannot be passed on. Set it up in the ssh configuration (ProxyJump).
+core-srv-command-long = The command is too long to be sent to a server.
+core-srv-command-nul = The command has a NUL byte in it.

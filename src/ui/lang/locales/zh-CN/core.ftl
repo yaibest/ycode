@@ -399,3 +399,19 @@ core-desk-refused = 那台电脑拒绝了远程桌面。
 core-desk-service-on = 远程桌面的系统服务装好了。
 core-desk-service-off = 远程桌面的系统服务卸载了。
 core-desk-service-failed = 远程桌面的系统服务没能改动（需要管理员）。
+
+# SSH 服务器（core/ssh）
+core-srv-bad-host = 这不是 ssh 能用的主机名。
+core-srv-bad-user = 这不是 ssh 能用的用户名。
+core-srv-bad-port = 端口是 1 到 65535 的数字。
+core-srv-bad-key = 这个密钥路径不能用。
+core-srv-broken = servers.json 读不出来，所以没有改它。
+core-srv-full = 服务器最多 512 台，放不下了。
+core-srv-gone = 这台服务器已经不在 YCode 里了。
+core-srv-busy = 到服务器的连接太多，稍后再试。
+core-srv-jump-gone = 它的跳板机已经不在 YCode 里了。
+core-srv-jump-twice = 在这里，跳板机自己不能再有跳板机。多级的写在 ssh 配置里（ProxyJump），再导入那个别名。
+core-srv-jump-used = 别的服务器拿它当跳板机，先改掉那一台。
+core-srv-jump-words = 跳板机的设置里有传不过去的字符。请写在 ssh 配置里（ProxyJump）。
+core-srv-command-long = 命令太长，发不到服务器上。
+core-srv-command-nul = 命令里有 NUL 字节。

@@ -11,6 +11,8 @@ void selftest_after(cui_ctx *ui, cui_app *app);   /* after the frame is presente
 void selftest_raised(const char *args);            /* main.c: EV_RAISE came (a second launch), with its arguments */
 char *selftest_pick_allow(const char *options_json);   /* a permission request's option that allows once (malloc'd) */
 void selftest_shot(const char *name);              /* a screenshot after this frame, to YCODE_SHOT_DIR/<name>.png */
+/* servers_test.c: YCODE_SELFTEST_SERVERS, called each frame (busy: a screenshot is waited for): 1 done, -1 failed, 0 going */
+int ui_servers_selftest(bool busy);
 /* scenes.c: YCODE_SCENE, the website's scenes, run instead of the self test's steps */
 bool ui_scene_enabled(void);
 void ui_scene_frame(cui_ctx *ui, cui_app *app);
