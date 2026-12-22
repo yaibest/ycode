@@ -160,6 +160,21 @@ static void fail_asks(const char *why) {
     D.nasks = 0;
 }
 
+int yc_desk_viewers(void);
+
+/* the tray's mark (EV_DESK_VIEWED to the in-process client: the tray; none, nothing) */
+static void tell_tray(void) {
+    if (!yc_clients_inproc()) return;
+    static int told = -1;
+    int n = yc_desk_viewers();
+    if (n == told) return;
+    told = n;
+    yc_msg *m = yc_msg_new(EV_DESK_VIEWED);
+    m->i1 = n;
+    m->to = yc_client_bit(1);   /* (clients.c's INPROC_ID) */
+    yc_emit(m);
+}
+
 static void on_line(const char *s, size_t n) {
     yr_ggive g;
     yr_gviewers v;
@@ -169,6 +184,7 @@ static void on_line(const char *s, size_t n) {
             memcpy(D.viewers, s, n);
             D.viewers[n] = 0;
             yc_res_invalidate((yc_rkey){ RK_DESK, 0, 0, NULL });
+            tell_tray();
         }
         return;
     }
@@ -223,6 +239,7 @@ static void exited(uv_process_t *p, int64_t status, int sig) {
     fail_asks("core-desk-refused");
     D.viewers[0] = 0;
     yc_res_invalidate((yc_rkey){ RK_DESK, 0, 0, NULL });
+    tell_tray();
     fprintf(stderr, "ycode core: the desk agent ended (status %lld, signal %d)\n", (long long)status, sig);
     uv_close((uv_handle_t *)&D.proc, on_closed);
     if (!D.wanted || D.stopping || CORE.quitting) return;

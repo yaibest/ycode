@@ -45,7 +45,8 @@ extern const unsigned char yc_tray_template[], yc_tray_color[];   /* packaging/i
 #define TITLE_CHARS 40      /* a title longer: its middle left out */
 #define DEAD_WAIT 2.0       /* seconds a window killed by "Restart the window" has to end before another starts */
 
-enum { ID_OPEN = 1, ID_MORE, ID_PAUSE, ID_LOGIN, ID_SETTINGS, ID_QUIT, ID_REOPEN, ID_RESTART, ID_THREAD = 100 };
+enum { ID_OPEN = 1, ID_MORE, ID_PAUSE, ID_LOGIN, ID_SETTINGS, ID_QUIT, ID_REOPEN, ID_RESTART, ID_DESK_DROP, ID_THREAD = 100 };
+static int desk_viewed;   /* plan 19: this machine's desktop viewed now by so many (EV_DESK_VIEWED) */
 
 static struct { int64_t id; char title[160]; int waiting, status; bool archived, sub; } th[TRAY_THREADS];
 static int nth;
@@ -156,6 +157,7 @@ static void apply(const yc_msg *m) {
         if (win.lost && !was_lost) window_lost(win.lost_work);
         break;
     }
+    case EV_DESK_VIEWED: desk_viewed = (int)m->i1; break;
     case EV_BYE: quitting = true; break;   /* a window quit everything: the core ends now, the tray after it */
     case EV_LINK: if (m->i1 == YC_LINK_DOWN) core_gone = true; break;   /* the core ended (resident_main) */
     default: return;
@@ -207,6 +209,11 @@ static void build(void) {
     else yb_snprintf(text[n].label, sizeof text[n].label, "%s", TR(tray_status_idle));
     if (nw) yb_snprintf(text[n].label + strlen(text[n].label), sizeof text[n].label - strlen(text[n].label), " · %s", TRS(tray_status_waiting, TN("n", nw)));
     ROW(.label = text[n].label, .disabled = true);
+    if (desk_viewed > 0) {   /* plan 19: someone views this desktop: said first, and a way to end it */
+        yb_snprintf(text[n].label, sizeof text[n].label, "● %s", TRS(desk_viewed, TN("n", desk_viewed)));
+        ROW(.label = text[n].label, .disabled = true);
+        ROW(.label = TR(desk_drop_all), .id = ID_DESK_DROP, .child = true);
+    }
     if (win.lost) {
         yb_snprintf(text[n].label, sizeof text[n].label, "⚠ %s", TRS(tray_lost, TN("n", win.lost_work)));
         ROW(.label = text[n].label, .disabled = true);
@@ -350,6 +357,7 @@ static void clicked(int id) {
         lk->send(m);
     } else if (id == ID_REOPEN) open_window(NULL);
     else if (id == ID_RESTART) restart_window();
+    else if (id == ID_DESK_DROP) { yc_msg *m = yc_msg_new(CMD_DESK); m->i1 = YC_DESK_DROP; lk->send(m); }
     else if (id == ID_LOGIN) {
         char *self = yb_self_exe();
         yb_autostart_set(!yb_autostart_get(NULL), self);

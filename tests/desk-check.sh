@@ -20,7 +20,7 @@ DPORT=$PORT
 mkdir -p "$D/remote"
 printf '{"enabled":true,"direct_port":%d,"direct_host":"127.0.0.1","psk":"%s"}\n' "$((DPORT - 1))" "$(openssl rand -hex 32)" > "$D/remote/host.json"
 chmod 600 "$D/remote/host.json"   # (remote on: the desk agent runs only then)
-env YCODE_DATA_DIR="$D" YCODE_DESK_TEST_SOURCE=1 YCODE_NO_TRAY=1 YCODE_CORE_LINGER=30 "$B/ycode" --core > "$W/core.out" 2>&1 &
+env YCODE_DATA_DIR="$D" YCODE_DESK_TEST_SOURCE=1 YCODE_TRAY_TEST="$W/tray.txt" YCODE_CORE_LINGER=30 "$B/ycode" --core > "$W/core.out" 2>&1 &
 CORE=$!
 cleanup() { kill $CORE 2>/dev/null; }   # (its agent ends with it: its input closes)
 trap cleanup EXIT
@@ -45,6 +45,16 @@ view --grant "$tok"; decoded; check "the viewer with it decodes pictures" $?
 view --grant "$tok"; ! decoded; check "the same grant again is refused" $?
 view; ! decoded; check "no grant is refused" $?
 g=$(ask view); [ "$(field perms "$g")" = 1 ]; check "a view client's grant sees only" $?
+# the tray (in the core's process; its menu as text, YCODE_TRAY_TEST): the mark while viewed, "disconnect them all" from it
+g=$(ask full); tok=$(field token "$g")
+"$LAB" view --connect 127.0.0.1:$PORT --psk "$PSK" --grant "$tok" --seconds 10 --dir "$W/v3" > "$W/v3.log" 2>&1 &
+VP=$!
+for i in $(seq 60); do grep -q "being viewed\|正被" "$W/tray.txt" 2>/dev/null && break; sleep 0.1; done
+grep -q "being viewed\|正被" "$W/tray.txt"; check "the tray's mark while viewed" $?
+echo "9" > "$W/tray.txt.click"   # (ID_DESK_DROP: the label is the system language's)
+for i in $(seq 60); do ! grep -q "being viewed\|正被" "$W/tray.txt" && break; sleep 0.1; done
+! grep -q "being viewed\|正被" "$W/tray.txt" && grep -q "gone" "$D/desk/desk-agent.log"; check "the tray's disconnect ended it" $?
+wait $VP 2>/dev/null
 ! grep -q "$tok" "$W/core.out" "$D/desk/desk-agent.log" 2>/dev/null; check "no token in the logs" $?
 printf 'hello local\nsendf CMD_DESK i1=0 i2=0\nsend CMD_PING\nexpect EV_PONG 3000\n' | "$WC" --endpoint "$EP" --token "$TOK" > /dev/null 2>&1
 sleep 1.5

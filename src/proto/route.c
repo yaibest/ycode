@@ -20,7 +20,7 @@ int yc_audience(int kind) {
         return YC_AUD_ALL;
     case EV_BYE: case EV_CLIENTS:
         return YC_AUD_ALL;
-    case EV_HELLO: case EV_CAPS: case EV_UI_STATE: case EV_LINK: case EV_PONG: case EV_RAISE: case EV_NOTIFIER: case EV_ASKPASS: case EV_REMOTE_KEY: case EV_DIRECT_KEY: case EV_ENV_CACHE: case EV_ENV_BACKUP: case EV_HOSTBUILD: case EV_DESK:
+    case EV_HELLO: case EV_CAPS: case EV_UI_STATE: case EV_LINK: case EV_PONG: case EV_RAISE: case EV_NOTIFIER: case EV_ASKPASS: case EV_REMOTE_KEY: case EV_DIRECT_KEY: case EV_ENV_CACHE: case EV_ENV_BACKUP: case EV_HOSTBUILD: case EV_DESK: case EV_DESK_VIEWED:
         return YC_AUD_ONE;
     default:
         return YC_AUD_NONE;
@@ -30,7 +30,7 @@ int yc_audience(int kind) {
 bool yc_audience_tray(int kind) {
     switch (kind) {
     case EV_THREAD: case EV_THREAD_GONE: case EV_STATUS: case EV_SUMMARY: case EV_MARKS: case EV_BOT: case EV_BOT_GONE:
-    case EV_SETTINGS: case EV_HELLO: case EV_BYE: case EV_CLIENTS:
+    case EV_SETTINGS: case EV_HELLO: case EV_BYE: case EV_CLIENTS: case EV_DESK_VIEWED:
         return true;
     default:
         return false;

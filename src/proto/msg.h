@@ -161,6 +161,8 @@ enum {
                           asked; i1 1 a grant, s1 its JSON (libyremote's proto/grant.h "give": token, perms, ttl, number and a
                           share code, or port and psk); i1 0 none, s2 why (a YC_T id: core-desk-off, -busy, -platform...). The
                           token is a secret: never logged, kept by no one but the asking client */
+    EV_DESK_VIEWED,    /* plan 19: this machine's desktop viewed now by i1 devices (0: nobody), to the tray (its menu's mark); the
+                          windows read RK_DESK instead */
     EV_KINDS           /* not a kind: the count, for proto/route.c's table */
 };
 
