@@ -22,10 +22,8 @@ sidebar-ago-weeks = { $n }w
 
 threads-title = Threads
 threads-waiting = Waiting for you
-threads-waiting-count = { $n } waiting
 threads-chip-approval = Approval
 threads-chip-review = Review
-threads-review-count = { $n } to review
 threads-show-more = { $n } more…
 threads-more-search = Search { $project }
 threads-sent-by = Sent by “{ $name }” ({ $n })

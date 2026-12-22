@@ -5,7 +5,6 @@ settings-open = 设置…
 settings-search-placeholder = 搜索设置
 settings-search-results = 搜索结果
 settings-search-empty = 没有匹配的设置
-settings-reset = 恢复默认
 settings-close = 关闭
 
 ## 页

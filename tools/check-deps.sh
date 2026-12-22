@@ -38,8 +38,9 @@ while IFS= read -r hit; do
     case $hit in src/ui/*) ;; *) echo "check-deps: $hit: CUI is for src/ui only"; status=1 ;; esac
 done < <(grep -rn '#include <cui/' src)
 
-# the tray (ui/tray/, run in the resident process `ycode --core` beside the core: batch 11): base, proto, os, ui/lang and
-# ykit's tray (ykit/tray.h: no CUI in it); never CUI or the window's code (docs/design/product/tray-resident.md)
+# the tray (ui/tray/, run in the resident process `ycode --core` beside the core: batch 11): base, proto, os, ui/lang (over
+# ykit/i18n.h: no CUI in it) and ykit's tray (ykit/tray.h: no CUI in it); never CUI or the window's code
+# (docs/design/product/tray-resident.md)
 while IFS= read -r hit; do
     case $hit in
         *'"base/'*|*'"proto/'*|*'"os/'*|*'"ui/lang/'*|*'"ui/tray/'*|*'<ykit/tray.h>'*) ;;

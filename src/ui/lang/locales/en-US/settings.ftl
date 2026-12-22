@@ -5,7 +5,6 @@ settings-open = Settings…
 settings-search-placeholder = Search Settings
 settings-search-results = Search Results
 settings-search-empty = No matching settings
-settings-reset = Reset
 settings-close = Close
 
 ## Pages

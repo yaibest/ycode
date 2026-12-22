@@ -59,8 +59,6 @@ git-deleted = (deleted)
 git-before-turn = Before the turn
 git-after-turn = After the turn
 # a diff's folded row (CUI's cui_strings): one hidden line; more, "%d" the count (kept as written: CUI puts the number there)
-git-unchanged-line = 1 unchanged line
-git-unchanged-lines = %d unchanged lines
 git-write-message = Write it with AI
 git-open-pr = Open a pull request…
 git-fix-with-agent = Ask the agent to fix it

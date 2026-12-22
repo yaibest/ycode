@@ -277,6 +277,15 @@ gen-i18n.py ... --check                                                         
 - CLAUDE.md 选型表里“界面文字”那一行改成：YKit 的 Fluent 子集（`ykit/i18n.h`），ycode 的文案在 `src/ui/lang/locales/`。
 - 换完要做到：ycode 的 shot-diff 在 en-US 和 zh-CN 下都零差异（设置页的语言列表除外，如果顺序变了要写明）。
 
+### 第 2 步做成的样子（2026-12-22，YKit 0.14.1）
+
+- **实现换成 YKit 的，语言和文案留在 ycode。** `src/ui/lang/tr.c` 只剩 ycode 的语言表（`YC_TR_EN_US`、`YC_TR_ZH_CN` 对应的标签和自称）、`yc_tr_core`（core 发来的带标记的文字），其余转给 `kit_tr*(&kit_tr_yc, …)`；`TR` / `TRF` / `TRS` 和 `yc_tr_*` 的接口不变，调用处一处没改。`yc_tr_set_locale` 同时设 YKit 的语言（`kit_tr_set_locale`），所以 YKit 的词跟着走。
+- `tools/gen-i18n.py` 变成一层包装：带着 ycode 的参数（`--skip mobile.ftl`、`--also` YKit 的目录）调 YKit 的生成器，并把解析器（`parse_file`、`Pattern`、`FtlError`、`SOURCE`、`LANG`、`LOCALES`）照旧给 `gen-mobile-strings.py`。手机的 `strings.json` 重新生成后不变。
+- **挪给 YKit 的 52 条**（每种语言）：`cal-*`（日历）、`md-details`、`git-unchanged-line(s)`、`files-back` 到 `files-empty`（文件浏览器）、`settings-reset`、`threads-waiting-count`、`threads-review-count`。挪之前查过：除了 `cuistrings.c` 和 `kithost.c`，源码、测试、手机、脚本里都没有别处用。`src/ui/look/cuistrings.c` 删掉，`main.c` 每帧改调 `kit_tr_cui_strings`，用量页的月份改用 `kit_tr_month_short`。
+- **留在 ycode 的**：`status-elapsed`、`sidebar-running`（ycode 自己的状态栏和侧栏也用，`kit_host` 照旧覆盖）、`settings-look-builtin-*`（设置页自己的写法）。为此 YKit 的 `kit_host.count` 改成可以只管几种：ycode 只给“运行中”，“等你”和“待验收”是 YKit 的（什么都没写就用 YKit 的）。
+- **托盘**：`src/ui/tray/` 在常驻进程里，不能碰 CUI，而它用 `ui/lang/`。所以 `ykit/i18n.h` 不再 include CUI（`kit_tr_cui_strings` 收 `struct cui_ctx *`），生成的表改成 `#include <ykit/i18n.h>`（分层检查只认尖括号形式的库头文件）。
+- 验证：`ycode_unit` 5739 项全过（少了的正好是挪走的 52 条，每条一项）；`check-deps.sh`、`gen-i18n.py --check`、`gen-mobile-strings.py --check` 通过；YKit 两种构建的 `ctest` 通过（`test_i18n.c` 184 项）；shot-diff 在 en-US 和 zh-CN 下各 33 张和改动前比；结果 en-US、zh-CN 各 33 张逐字节一致。另外几个用到挪走的词的自测（设置、文件选择、用量统计、diff 并排、Markdown 的 HTML）在两种语言下用新旧两个程序各跑一次：文件浏览器的词（筛选、名称、修改日期）新旧一样，截图的差别只在路径里的目录名和文件的修改时间，以及共用开头几张里动画、计时带来的小块（这些自测不像 shot-diff 那样关动画、等画面静止）。
+
 ## 步骤
 
 | 步 | 内容 | 完成标准 |

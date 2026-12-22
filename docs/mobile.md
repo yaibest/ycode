@@ -259,7 +259,7 @@ C 库为此加了：`inbox` 视图（所有项目的会话分好组，`count_wai
 
 ### 文字
 
-`tools/gen-mobile-strings.py` 从 `src/ui/lang/locales/<语言>/mobile.ftl`（手机自己的）和 `core.ftl`（core 发的 id）生成 `apps/ios/YCode/Resources/strings.json`（以后 Android 也用同一份），用的是 `tools/gen-i18n.py` 的解析器，规则和检查一样；`gen-i18n.py` 跳过 `mobile.ftl`。系统的权限提示从同一处生成 `en.lproj` / `zh-Hans.lproj` 的 `InfoPlist.strings`；Info.plist 声明了 en 和 zh-Hans，系统自己的文字（返回）也跟着语言。`tests/run.sh` 查两者是不是最新的。
+`tools/gen-mobile-strings.py` 从 `src/ui/lang/locales/<语言>/mobile.ftl`（手机自己的）和 `core.ftl`（core 发的 id）生成 `apps/ios/YCode/Resources/strings.json`（以后 Android 也用同一份），用的是 `tools/gen-i18n.py` 的解析器（它转用 YKit 的 `third_party/ykit/tools/gen-i18n.py`），规则和检查一样；`gen-i18n.py` 跳过 `mobile.ftl`。系统的权限提示从同一处生成 `en.lproj` / `zh-Hans.lproj` 的 `InfoPlist.strings`；Info.plist 声明了 en 和 zh-Hans，系统自己的文字（返回）也跟着语言。`tests/run.sh` 查两者是不是最新的。
 
 ### 调试和测试
 

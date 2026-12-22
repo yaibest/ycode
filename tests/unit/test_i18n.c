@@ -39,6 +39,14 @@ void test_i18n(void) {
     CHECK(yc_tr_match("en-GB") == YC_TR_EN_US);
     CHECK(yc_tr_match("en_US@rg=cnzzzz") == YC_TR_EN_US);
     CHECK(yc_tr_match("fr-FR") == -1 && yc_tr_match("") == -1 && yc_tr_match(NULL) == -1);
-    /* every message has English text, and none still holds a control byte when formatted with no variables */
-    for (int i = 0; i < TR_COUNT; i++) CHECK(yc_tr_tables[YC_TR_EN_US][i] != NULL);
+    /* every message has English text */
+    CHECK(!strcmp(kit_tr_yc.langs[0].tag, "en-US"));
+    for (int i = 0; i < TR_COUNT; i++) CHECK(kit_tr_yc.langs[0].table[i] != NULL);
+    /* ycode's languages are YKit's language in use too: its words and CUI's follow */
+    yc_tr_set_locale(YC_TR_ZH_CN);
+    CHECK(!strcmp(kit_tr_locale(), "zh-CN") && !strcmp(kit_tr_lang_of(&kit_tr_kit), "zh-CN"));
+    CHECK(!strcmp(kit_tr_month_short(0), "1\xe6\x9c\x88"));   /* 1月 */
+    yc_tr_set_locale(YC_TR_EN_US);
+    CHECK(!strcmp(kit_tr_locale(), "en-US") && !strcmp(kit_tr_month_short(0), "Jan"));
+    CHECK(yc_tr_find("kit-reset") == -1);   /* YKit's words are not ycode's (tools/gen-i18n.py --also) */
 }

@@ -112,8 +112,9 @@ source at the top:
     src/ui/views/settingsview.c, src/ui/kit/controls.c (the settings card, its controls)
                                                 crates/winc-app/src/view/settings.rs, view/controls.rs (switch,
                                                 segment_track, popup_value), layout/settings.rs, theme.rs (SETTINGS_*)
-    src/ui/lang/tr.c, tools/gen-i18n.py, src/ui/lang/locales/ (the message format, settings' names and their
-    Chinese wording)                            crates/winc-i18n (lib.rs, locale.rs, locales/*/settings.ftl)
+    src/ui/lang/locales/ (settings' names and   crates/winc-i18n (locales/*/settings.ftl); the message format
+    their Chinese wording)                      (lib.rs, locale.rs) is YKit's since 2026-12-22: third_party/ykit
+                                                (its NOTICE: src/i18n.c, tools/gen-i18n.py)
 
 Reference images taken from Winc's own screenshot tests:
 

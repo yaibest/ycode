@@ -4,7 +4,7 @@
 
 ## 已加入 CUI
 
-- 文件浏览器接异步的列目录（2026-12-18）：`cui_file_list_fn` 可以返回 `CUI_FILE_LIST_PENDING`（-2），浏览器每帧再问一次，直到答复；这期间原来显示的文件夹保留 150 ms，之后换成占位行，从保留的行里不能打开或选中（`res.selected`、`picked` 都没有，`res.pending` 为真）。`cui_file_browser_opts.waiting` / `.waiting_user` 由应用画占位（kit 用 `kit_skeleton`），`.names_only` 只留名称一列，`.no_size` 只去掉大小列，`hidden` 改了就重读一次；`.place_list`（`cui_file_place`：路径、名称、图标、开始的分组标题）给侧栏一组应用自己的位置（另一台机器的），文件夹所在最具体的那个标出来，CUI 测试 `test_files_place_list`。浏览器的文字进了 `cui_strings`（`files_back` … `files_empty`，`kit_cui_strings` 设成界面语言）。CUI 测试 `test_files_pending`。kit 里是 `kit_file_browser`（可只列文件夹；侧栏的位置由调用方给），文件选择器用它（`views/filepick.c`，远程时添加项目也是）。
+- 文件浏览器接异步的列目录（2026-12-18）：`cui_file_list_fn` 可以返回 `CUI_FILE_LIST_PENDING`（-2），浏览器每帧再问一次，直到答复；这期间原来显示的文件夹保留 150 ms，之后换成占位行，从保留的行里不能打开或选中（`res.selected`、`picked` 都没有，`res.pending` 为真）。`cui_file_browser_opts.waiting` / `.waiting_user` 由应用画占位（kit 用 `kit_skeleton`），`.names_only` 只留名称一列，`.no_size` 只去掉大小列，`hidden` 改了就重读一次；`.place_list`（`cui_file_place`：路径、名称、图标、开始的分组标题）给侧栏一组应用自己的位置（另一台机器的），文件夹所在最具体的那个标出来，CUI 测试 `test_files_place_list`。浏览器的文字进了 `cui_strings`（`files_back` … `files_empty`，YKit 的 `kit_tr_cui_strings` 设成界面语言，2026-12-22 前是 ycode 的 `kit_cui_strings`）。CUI 测试 `test_files_pending`。kit 里是 `kit_file_browser`（可只列文件夹；侧栏的位置由调用方给），文件选择器用它（`views/filepick.c`，远程时添加项目也是）。
 - 修复（2026-12-09）：帧中间给的滚轮（自测在构建时注入的；真的滚轮在帧开始前就到了，选目标时已知方向）选目标时还不知道方向，以前落到指针下最内层的滚动区，哪怕它的内容放得下、动不了；代码块变成横向滚动区以后，对话里一个短代码块就把自测的滚轮吃掉了（自测 SCROLLFOLLOW 失败）。现在不知道方向时取最内层能动的那个（`cui_core.c` 的 `cui__compute_hot`）。知道方向时的选法不变。
 - 修复（2026-12-09）：输入法的预编辑和正文一起排版（`cui_textedit.c` 的 `cui__edit_shown`：组字时把预编辑插到光标处的临时文本）。多行输入区里它会折到下一行、输入区随之长高（输入框 `cui_chat_composer` 量行数也用它），单行输入框滚到能看见，告诉输入法的位置是预编辑里的光标。以前预编辑在绘制时硬插进光标那一行，不参与折行，写到行尾就超出右边被裁掉，中文输入法的预编辑看不到。CUI 测试 `test_ime_composition_end`，ycode 自测 COMPOSER_IME。
 - 修复（2026-12-18）：预编辑里一行可以在任意字符前断（`cui__text_wrap_ex` 的 `free_from`/`free_to`，`cui__edit_lines_composing`；量输入框行数、跟随光标、绘制三处都传预编辑的范围）。拼音没选字前是一长串字母，以前按一个英文单词处理，写到行尾时整串掉到下一行、第一行后面空着；选了一部分字以后汉字又能断，就跳回来，看起来来回跳，只在行尾附近出现。CUI 测试 `test_composition_wrap`。
@@ -35,7 +35,7 @@
 - `cui_hovered_id`：这一帧鼠标下的可交互部件（按上一帧布局、裁剪和浮层命中），构建之前就知道；`kit_hovering` 用它，所以被滚动区裁掉或被标题、菜单盖住的行不再算悬停。
 - `cui_theme.menu`（`cui_menu_look`）：菜单的行高、留白、宽度、分隔线、圆角、高亮色，以及 `instant`（开合和高亮不做动画）。ycode 用 Winc 的尺寸：行 24、上下 5、分隔线 9、无动画；高亮和列表行的悬停一样（2026-11-27 起不再是强调色底）。所有条目的颜色由 kit 的 `kit_item_color` 统一：悬停（以及菜单里指针和键盘共用的当前项）用 hover，选中或当前的一项用 selected（列表没有键盘时用 selected_unfocused），按下或打开着的按钮才用 selected_inactive；行画底色用 `kit_row_band`（卡片里，左右缩 8）或 `kit_item_band`（弹层里），不要自己挑颜色。菜单往下移时上一项多亮一帧的问题已修（`cui__menu_nav_lit`）。
 - `cui_theme.code`（`cui_code_look`，2026-12-13）：代码所在的底色。没设时 CUI 用自己的算法（深色是 `SURFACE` 往 `BACKGROUND` 混 40%，浅色是 `SURFACE_MUTED`），换了带色相的主题（One Dark 这类）diff 和代码块的底色就和编辑器对不上。ycode 在 `look.c` 的 builder 里给：`editor_bg` = 调色板的 `editor_bg`（代码编辑器、diff、十六进制视图），`block_bg` = `group_bg`（代码块、JSON 视图，和对话里 `codeblock.c` 的代码块一样），`inline_bg` = `selected_inactive`（Markdown 的行内代码；原来对话里是文字色 14%、预览里是 `ACTIVE`，两处不一样）。切换主题时跟着别的颜色一起过渡。diff 增删行的底色仍是 `SUCCESS` / `DANGER`（即主题的 git 新增色和错误色）的透明叠色。
-- `cui_strings.unchanged_line` / `unchanged_lines`：diff 折叠行的文字（“15 行未改动”），`kit_cui_strings` 从 `git.ftl` 取；`%d` 是 CUI 唯一替换的东西，不当 printf 格式。`kit_cui_strings` 改成在 `main.c` 的帧循环里每帧调用（语言没变时只比较一个整数），原来只在日期选择器和 Markdown 预览里调用，别处的 CUI 文字在没打开过它们之前是英文。
+- `cui_strings.unchanged_line` / `unchanged_lines`：diff 折叠行的文字（“15 行未改动”），YKit 的 `kit_tr_cui_strings` 从它的 `kit.ftl` 取（2026-12-22 前是 ycode 的 `kit_cui_strings`，从 `git.ftl` 取）；`%d` 是 CUI 唯一替换的东西，不当 printf 格式。`kit_cui_strings` 改成在 `main.c` 的帧循环里每帧调用（语言没变时只比较一个整数），原来只在日期选择器和 Markdown 预览里调用，别处的 CUI 文字在没打开过它们之前是英文。
 - `cui_composer_opts.focus`：这一帧把键盘交给对话输入框（待验收栏的“继续”）。
 - 换行在中日韩文字之间也可以断（修复：原来只在空格处断，中文段落只在偶尔的空格处换行，留下很短的一行）；句末标点（，。、！？）…）不放到行首。可换行文字的最小宽度（`cui__text_min_width`）按同样的断点算（12-02 修复：原来只按空格分词，空格少的中文说明要一整句的宽度，把设置的卡片撑出右边距）。
 - 菜单放不下时滚动（修复：原来超出 `max_height` 或锚点一侧空间的菜单项被裁掉、滚不到）：`cui__popup_begin` 对菜单在面板里开一个填满它的滚动区；放得下时排版不变（组件截图逐字节一致）。别的弹层不加，它们自己排版：里面的长列表用 `.height = CUI_FILL` 的滚动区占剩下的空间（分支卡片那样，搜索框留在外面）。
@@ -66,7 +66,7 @@
 - 滚动：`cui_scroll_stick_end` 在用户往上滚（滚轮、拖滚动条，`user_dy < 0`）的那一帧让路；`cui_scroll_info.target_y`（偏移要去的位置）（2026-12-03）。
 - `cui_text_opts.break_anywhere`（kit 的 `kit_text(.anywhere = true)`）：换行的文字里比一行还长的词在行尾断开，最小宽度不再是最长的词（CSS 的 `overflow-wrap: anywhere`），命令、路径、URL 用（2026-12-03）。
 - `cui_scroll_hold(ui, key, on)`：在时内容高度只增不减（缩掉的留成末尾的空白），但只保留一会儿：短了超过 3 s（`CUI_HOLD_SECONDS`）即使还开着也收掉；关掉后约 0.1 s 收掉，换 key 立刻清掉；markdown 新视图第一次排版用外面最近一个排过版的盒子的内宽（2026-12-03）。
-- `cui_strings.month_year` / `.prev_month` / `.next_month`（2026-12-09）：日历标题的格式（`%M` 月名、`%Y` 年，中文“%Y年%M”）和翻月按钮的提示。ycode 经 `kit_cui_strings` 按界面语言设整张表（`common.ftl` 的 `cal-*`），用 CUI 日历的地方都先调它。
+- `cui_strings.month_year` / `.prev_month` / `.next_month`（2026-12-09）：日历标题的格式（`%M` 月名、`%Y` 年，中文“%Y年%M”）和翻月按钮的提示。ycode 经 YKit 的 `kit_tr_cui_strings` 按界面语言设整张表（YKit `kit.ftl` 的 `kit-month-*` 等；2026-12-22 前是 ycode 的 `kit_cui_strings` 和 `common.ftl` 的 `cal-*`），用 CUI 日历的地方都先调它。
 - `cui_canvas_opts.no_input`：只画不接输入的画布，鼠标落到下面的部件；放在 `CUI_STACK` 里另一个部件后面，就能画在它上面而不挡点击（输入框的流光边框，2026-12-09）。
 - `cui_draw_polyline_colors`：每个点一个颜色、沿线段混合的折线，一笔画成，渐变线没有接缝（2026-12-09）。
 - `cui_app_desc.fixed_dt`（2026-12-09）：录视频用，每帧 `cui_time` 固定前进这么多、帧按这个节拍出（`src/ui/test/record.c`，`docs/site-media.md`）。

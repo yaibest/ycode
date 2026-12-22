@@ -21,7 +21,6 @@
  *     kithost.c   what ycode gives ykit (kit_host): its words, shortcuts, marks, code colors, its themes
  *     themefile.c theme files: a theme's tokens from JSON (the palette's derivation is ykit's)
  *     themes_builtin.c  the built-in themes after Night and Day: common IDEs' and editors' colors (no CUI)
- *     cuistrings.c  CUI's own words in the interface language (kit_cui_strings), the months' short names
  *     brandmarks.c  the agents' and makers' marks and ycode's own drawn as tinted textures (ui_icon_brand, ui_icon_logo)
  *     fileicons.c file and symbol icons (filekinds_table.c: generated, do not edit)
  *     brandfill.c the agents' and model makers' marks filled (brandicons_table.c: generated from third_party/lobe-icons by
@@ -138,10 +137,6 @@ int yc_themes_more(const kit_theme_tokens **out);
 
 /* ---- what ycode gives ykit (kithost.c): once at the start, before any theme or frame ---- */
 void ui_kit_host_install(void);
-
-/* ---- CUI's own words in the interface language (cuistrings.c) ---- */
-void kit_cui_strings(cui_ctx *ui);      /* every frame (main.c): rebuilt when the language changed */
-const char *kit_month_short(int m);     /* m 0..11: "Jan", "1月" */
 
 /* ---- syntax colors (syncolor.c): the lexer's tokens as CUI spans ---- */
 

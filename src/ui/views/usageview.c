@@ -480,7 +480,7 @@ static void calendar(cui_ctx *ui, const char *filter) {
         if (i > 0 && tm.tm_mday > 7) continue;
         k.month_col[k.nmonths] = (i + k.first_wday) / 7;
         if (tm.tm_mon == 0) yb_snprintf(k.month[k.nmonths], sizeof k.month[0], "%d", tm.tm_year + 1900);
-        else yb_snprintf(k.month[k.nmonths], sizeof k.month[0], "%s", kit_month_short(tm.tm_mon));
+        else yb_snprintf(k.month[k.nmonths], sizeof k.month[0], "%s", kit_tr_month_short(tm.tm_mon));
         k.nmonths++;
     }
     kit_chart_hit hit = kit_heatmap(ui, "usage-heat", &k);

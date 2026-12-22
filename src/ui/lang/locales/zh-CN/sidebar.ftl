@@ -22,10 +22,8 @@ sidebar-ago-weeks = { $n } 周
 
 threads-title = 会话
 threads-waiting = 等你
-threads-waiting-count = { $n } 等你
 threads-chip-approval = 待审批
 threads-chip-review = 待验收
-threads-review-count = { $n } 待验收
 threads-show-more = 另外 { $n } 条…
 threads-more-search = 搜索 { $project } 的会话
 threads-sent-by = 由“{ $name }”派来（{ $n }）
