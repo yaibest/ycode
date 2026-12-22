@@ -109,7 +109,7 @@ void ui_bot_test_create(const char *name, const char *agent, const char *soul) {
 #define AUTOS_SHOWN 64
 #define RUNS_SHOWN 50
 
-typedef struct { int64_t id, next, last_at; char name[96], schedule[64], precheck[256], agent[129], model[200], effort[64]; char *prompt; int grace, last_status, runs_in, auto_mode; bool enabled; } auto_row;
+typedef struct { int64_t id, next, last_at, at, until; bool once, low; int check_when; char name[96], schedule[64], precheck[256], agent[129], model[200], effort[64]; char *prompt; int grace, last_status, runs_in, auto_mode; bool enabled; } auto_row;
 typedef struct { int64_t id, automation, thread, due, started, ended; int status; char name[96], note[160]; } run_row;
 
 static struct {
@@ -124,6 +124,10 @@ static struct {
     bool editing;
     int64_t edit_id;
     char name[96], prompt[4096], cron[64], time[8], check[256];
+    char at[24], until[24];   /* batch 21: one time instead of a schedule, its end ("2026-12-24 18:00") */
+    int check_when, perm;     /* 0 success, 1 changed; 0 as its bot, 1 a tier lower */
+    bool once;
+    int64_t want_edit;        /* opened on this one: edited once it is here */
     int preset, weekday, grace_h;
     int runs_in;   /* 0 a new thread each time, 1 the main conversation (docs/design/bot/page.md) */
     int auto_seg;  /* J51: 0 its bot's auto mode, 1 on, 2 off */
@@ -131,13 +135,20 @@ static struct {
     bool focus;
 } A;
 
-enum { PRESET_HOURLY, PRESET_DAILY, PRESET_WEEKDAYS, PRESET_WEEKLY, PRESET_CUSTOM, PRESETS };
+enum { PRESET_ONCE, PRESET_HOURLY, PRESET_DAILY, PRESET_WEEKDAYS, PRESET_WEEKLY, PRESET_CUSTOM, PRESETS };
 
 void ui_bot_automations(int64_t bot) {
     for (int i = 0; i < A.na; i++) free(A.a[i].prompt);
     memset(&A, 0, sizeof A);
     A.open = true;
     A.bot = bot;
+}
+
+static void edit(const auto_row *a);
+
+void ui_bot_automation_edit(int64_t bot, int64_t id) {
+    ui_bot_automations(bot);
+    A.want_edit = id;
 }
 
 static void decode(const ui_res *r) {
@@ -167,6 +178,11 @@ static void decode(const ui_res *r) {
         a->auto_mode = yyjson_is_int(am) ? (int)yyjson_get_sint(am) : -1;
         a->enabled = yyjson_get_bool(yyjson_obj_get(x, "enabled"));
         a->next = yyjson_get_sint(yyjson_obj_get(x, "next"));
+        a->at = yyjson_get_sint(yyjson_obj_get(x, "at"));
+        a->until = yyjson_get_sint(yyjson_obj_get(x, "until"));
+        a->once = yyjson_get_bool(yyjson_obj_get(x, "once"));
+        a->check_when = (int)yyjson_get_sint(yyjson_obj_get(x, "check_when"));
+        a->low = yyjson_equals_str(yyjson_obj_get(x, "permission"), "low");
         a->last_status = (int)yyjson_get_sint(yyjson_obj_get(x, "last_status"));
         a->last_at = yyjson_get_sint(yyjson_obj_get(x, "last_at"));
     }
@@ -185,10 +201,34 @@ static void decode(const ui_res *r) {
         yb_snprintf(r2->note, sizeof r2->note, "%s", yyjson_get_str(yyjson_obj_get(x, "note")) ? yyjson_get_str(yyjson_obj_get(x, "note")) : "");
     }
     yyjson_doc_free(d);
+    for (int i = 0; A.want_edit && i < A.na; i++) if (A.a[i].id == A.want_edit) edit(&A.a[i]);
+    A.want_edit = 0;
+}
+
+/* "2026-12-24 18:00" as a time here, 0 not one */
+static int64_t local_time_of(const char *s) {
+    int y, mo, d, h, m;
+    char past;
+    if (sscanf(s, "%d-%d-%d %d:%d %c", &y, &mo, &d, &h, &m, &past) != 5 || y < 2000 || y > 9998 || mo < 1 || mo > 12 || d < 1 || d > 31 || h < 0 || h > 23 || m < 0 || m > 59) return 0;
+    struct tm tm;
+    memset(&tm, 0, sizeof tm);
+    tm.tm_year = y - 1900; tm.tm_mon = mo - 1; tm.tm_mday = d; tm.tm_hour = h; tm.tm_min = m; tm.tm_isdst = -1;
+    int64_t t = (int64_t)mktime(&tm);
+    return t > 0 && tm.tm_mday == d ? t : 0;
+}
+
+static void time_field(int64_t t, char *out, size_t cap) {
+    out[0] = 0;
+    if (t <= 0) return;
+    struct tm tm;
+    yb_localtime(t, &tm);
+    strftime(out, cap, "%Y-%m-%d %H:%M", &tm);
 }
 
 /* the form's schedule as cron, from its preset; false when the time is not HH:MM */
 static bool form_cron(char *out, size_t cap) {
+    if (A.until[0] && !local_time_of(A.until)) return false;
+    if (A.preset == PRESET_ONCE) { out[0] = 0; return local_time_of(A.at) > 0; }
     if (A.preset == PRESET_CUSTOM) { yb_snprintf(out, cap, "%s", A.cron); return A.cron[0] != 0; }
     if (A.preset == PRESET_HOURLY) { yb_snprintf(out, cap, "0 * * * *"); return true; }
     int h = -1, m = -1;
@@ -228,7 +268,13 @@ static void edit(const auto_row *a) {
     yb_snprintf(A.model, sizeof A.model, "%s", a ? a->model : "");
     yb_snprintf(A.effort, sizeof A.effort, "%s", a ? a->effort : "");
     A.weekday = 1;
-    form_from(a ? a->schedule : "0 9 * * 1-5");
+    form_from(a && a->schedule[0] ? a->schedule : "0 9 * * 1-5");
+    time_field(a && a->at ? a->at : (int64_t)time(NULL) + 3600, A.at, sizeof A.at);
+    time_field(a ? a->until : 0, A.until, sizeof A.until);
+    if (a && a->at) A.preset = PRESET_ONCE;
+    A.once = a && a->once;
+    A.check_when = a ? a->check_when : 0;
+    A.perm = a && a->low;
 }
 
 static void save_form(void) {
@@ -240,7 +286,12 @@ static void save_form(void) {
     yyjson_mut_obj_add_int(d, o, "bot", A.bot);
     yyjson_mut_obj_add_strcpy(d, o, "name", A.name);
     yyjson_mut_obj_add_strcpy(d, o, "prompt", A.prompt);
-    yyjson_mut_obj_add_strcpy(d, o, "schedule", cron);
+    if (A.preset == PRESET_ONCE) yyjson_mut_obj_add_int(d, o, "at", local_time_of(A.at));
+    else yyjson_mut_obj_add_strcpy(d, o, "schedule", cron);
+    yyjson_mut_obj_add_int(d, o, "until", A.preset == PRESET_ONCE || !A.until[0] ? 0 : local_time_of(A.until));
+    yyjson_mut_obj_add_bool(d, o, "once", A.preset != PRESET_ONCE && A.once);
+    yyjson_mut_obj_add_int(d, o, "check_when", A.check[0] ? A.check_when : 0);
+    yyjson_mut_obj_add_strcpy(d, o, "permission", A.perm ? "low" : "");
     yyjson_mut_obj_add_int(d, o, "grace", A.grace_h * 60);
     yyjson_mut_obj_add_strcpy(d, o, "precheck", A.check);
     yyjson_mut_obj_add_int(d, o, "runs_in", A.runs_in);
@@ -262,6 +313,28 @@ static void when_text(int64_t t, char *out, size_t cap) {   /* "Mon 18:00" this 
     struct tm tm;
     yb_localtime(t, &tm);
     strftime(out, cap, t - (int64_t)time(NULL) < 6 * 86400 && t > (int64_t)time(NULL) - 6 * 86400 ? "%a %H:%M" : "%Y-%m-%d %H:%M", &tm);
+}
+
+void ui_bot_when_text(int64_t t, char *out, size_t cap) { when_text(t, out, cap); }
+
+void ui_bot_when_words(const char *cron, int64_t at, char *out, size_t cap) {
+    if (at > 0) {
+        char w[40];
+        when_text(at, w, sizeof w);
+        TRF(out, cap, bot_when_once, TS("when", w));
+        return;
+    }
+    int m, h, n;
+    char rest[32], more;
+    if (!strcmp(cron, "* * * * *") || !strcmp(cron, "*/1 * * * *")) { yb_snprintf(out, cap, "%s", TR(bot_when_minute)); return; }
+    if (sscanf(cron, "*/%d * * * *%c", &n, &more) == 1 && n > 1 && n < 60) { TRF(out, cap, bot_when_minutes, TN("n", n)); return; }
+    if (!strcmp(cron, "0 * * * *")) { yb_snprintf(out, cap, "%s", TR(bot_every_hour)); return; }
+    if (sscanf(cron, "%d %d * * %31s", &m, &h, rest) == 3 && m >= 0 && m < 60 && h >= 0 && h < 24) {
+        const char *days[7] = { TR(bot_sun), TR(bot_mon), TR(bot_tue), TR(bot_wed), TR(bot_thu), TR(bot_fri), TR(bot_sat) };
+        const char *day = !strcmp(rest, "*") ? TR(bot_every_day) : !strcmp(rest, "1-5") ? TR(bot_weekdays) : rest[0] >= '0' && rest[0] <= '6' && !rest[1] ? days[rest[0] - '0'] : NULL;
+        if (day) { yb_snprintf(out, cap, "%s %02d:%02d", day, h, m); return; }
+    }
+    yb_snprintf(out, cap, "%s", cron);
 }
 
 static const char *status_text(int s) {
@@ -288,7 +361,7 @@ static int status_tone(int s) {
 }
 
 static void form(cui_ctx *ui) {
-    const char *presets[PRESETS] = { TR(bot_every_hour), TR(bot_every_day), TR(bot_weekdays), TR(bot_every_week), TR(bot_custom) };
+    const char *presets[PRESETS] = { TR(bot_one_time), TR(bot_every_hour), TR(bot_every_day), TR(bot_weekdays), TR(bot_every_week), TR(bot_custom) };
     const char *days[7] = { TR(bot_sun), TR(bot_mon), TR(bot_tue), TR(bot_wed), TR(bot_thu), TR(bot_fri), TR(bot_sat) };
     kit_text(ui, TR(bot_auto_name), .small = true, .tone = KIT_TONE_MUTED);
     kit_input(ui, "auto-name", A.name, sizeof A.name, .framed = true, .autofocus = A.focus, .placeholder = TR(bot_auto_name_hint));
@@ -310,6 +383,8 @@ static void form(cui_ctx *ui) {
             }
         if (A.preset == PRESET_DAILY || A.preset == PRESET_WEEKDAYS || A.preset == PRESET_WEEKLY)
             cui_box(ui, .width = CUI_PX(80)) { kit_input(ui, "auto-time", A.time, sizeof A.time, .framed = true, .placeholder = "09:00"); }
+        if (A.preset == PRESET_ONCE)
+            cui_box(ui, .width = CUI_FILL) { kit_input(ui, "auto-at", A.at, sizeof A.at, .framed = true, .placeholder = "2026-12-24 18:00"); }
         if (A.preset == PRESET_CUSTOM)
             cui_box(ui, .width = CUI_FILL) { kit_input(ui, "auto-cron", A.cron, sizeof A.cron, .framed = true, .placeholder = "0 9 * * 1-5"); }
     }
@@ -350,6 +425,20 @@ static void form(cui_ctx *ui) {
     kit_segmented(ui, "auto-mode", modes, 3, &A.auto_seg);
     kit_text(ui, TR(bot_auto_check), .small = true, .tone = KIT_TONE_MUTED);
     kit_input(ui, "auto-check", A.check, sizeof A.check, .framed = true, .placeholder = TR(bot_auto_check_hint));
+    if (A.check[0]) {   /* BT6 */
+        const char *wakes[2] = { TR(bot_check_success), TR(bot_check_changed) };
+        kit_segmented(ui, "auto-check-when", wakes, 2, &A.check_when);
+    }
+    if (A.preset != PRESET_ONCE) {   /* BT5: waiting for something */
+        kit_checkbox(ui, "auto-once", TR(bot_auto_once), &A.once);
+        cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER) {
+            kit_text(ui, TR(bot_auto_until), .small = true, .tone = KIT_TONE_MUTED, .fill = true);
+            cui_box(ui, .width = CUI_PX(180)) { kit_input(ui, "auto-until", A.until, sizeof A.until, .framed = true, .placeholder = "2026-12-31 18:00"); }
+        }
+    }
+    const char *perms[2] = { TR(bot_perm_same), TR(bot_perm_low) };   /* BT3 */
+    kit_text(ui, TR(bot_auto_perm), .small = true, .tone = KIT_TONE_MUTED);
+    kit_segmented(ui, "auto-perm", perms, 2, &A.perm);
 }
 
 /* its body: in its dialog (dialog: the buttons in the footer) or in the bot page's panel (docs/design/bot/page.md P3) */
@@ -404,9 +493,10 @@ static void autos_body(cui_ctx *ui, const ui_bot *bot, const ui_res *r, bool dia
             }
             cui_column(ui, .width = CUI_FILL, .gap = 2) {
                 kit_text(ui, a->name, .medium = true, .nowrap = true, .fill = true);
-                char line[200], when[40];
+                char line[240], when[40], words[96];
                 when_text(a->next, when, sizeof when);
-                TRF(line, sizeof line, bot_auto_line, TS("schedule", a->schedule), TS("next", a->enabled && !bot->paused ? when : TR(bot_off)));
+                ui_bot_when_words(a->schedule, a->at, words, sizeof words);
+                TRF(line, sizeof line, bot_auto_line, TS("schedule", words), TS("next", a->enabled && !bot->paused ? when : TR(bot_off)));
                 kit_text(ui, line, .small = true, .tone = KIT_TONE_DIM, .nowrap = true, .fill = true);
             }
             if (a->last_status >= 0) kit_text(ui, status_text(a->last_status), .small = true, .tone = status_tone(a->last_status), .nowrap = true);

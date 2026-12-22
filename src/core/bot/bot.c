@@ -64,6 +64,7 @@ static yc_bot *bot_of_project(int64_t project) {
 }
 
 int64_t yc_bot_of_project(int64_t project) { yc_bot *b = bot_of_project(project); return b ? b->id : 0; }
+const char *yc_bot_name(int64_t id) { yc_bot *b = bot_get(id); return b ? b->name : NULL; }
 int64_t yc_bot_project(int64_t id) { yc_bot *b = bot_get(id); return b ? b->project : 0; }
 bool yc_bot_paused(int64_t id) { yc_bot *b = bot_get(id); return !b || b->paused; }
 /* (12-10) bots are off until the person turns them on (the self tests: on, as they were written) */
@@ -94,7 +95,7 @@ static void yc_emit_bot(const yc_bot *b) {
     m->i1 = b->paused;
     int64_t next = yc_autos_next(b->id);
     m->i2 = next > 0 ? (int)(next / 60) : 0;       /* its soonest automation, in minutes (the tray's "next 18:00") */
-    int pend = yc_memory_pending(b->id), wait = 0;   /* waiting for the owner: memory lines; its home's threads that ask */
+    int pend = yc_memory_pending(b->id), wait = yc_asks_open(b->id);   /* waiting for the owner: memory lines; its questions; its home's threads that ask */
     for (yc_thread *t = CORE.threads; t && b->project > 0; t = t->next) if (t->project == b->project && t->pending) wait++;
     m->i3 = (yc_autos_running(b->id) ? 1 : 0) | (yc_autos_has(b->id) ? 2 : 0) | (yc_bot_shown(b->id) ? 4 : 0) | ((pend > 255 ? 255 : pend) << 8) | ((wait > 255 ? 255 : wait) << 16);
     yc_thread *home = b->home_thread ? yc_thread_get(b->home_thread) : NULL;
@@ -106,7 +107,7 @@ static void yc_emit_bot(const yc_bot *b) {
     yc_emit(m);
 }
 
-void yc_bot_note(int64_t bot, int64_t thread, const char *title, const char *body, int tone) {
+void yc_bot_note(int64_t bot, int64_t thread, const char *title, const char *body, int tone, bool asks) {
     yc_msg *m = yc_msg_new(EV_BOT_NOTE);
     m->ver = (uint64_t)bot;
     m->project = yc_bot_project(bot);
@@ -114,6 +115,7 @@ void yc_bot_note(int64_t bot, int64_t thread, const char *title, const char *bod
     m->s1 = yb_strdup(title);
     m->s2 = yb_strdup(body);
     m->i1 = tone;
+    m->i2 = asks;
     yc_emit(m);
 }
 
@@ -581,6 +583,7 @@ void yc_bot_delete(int64_t id) {
         if (*pp == b) { *pp = b->next; break; }
     yc_store_delete_bot(b->id);
     yc_autos_forget_bot(b->id);
+    yc_asks_forget_bot(b->id);
     yc_chans_bot_gone(b->id);   /* bot step 3: its channels, their events and outbox */
     yc_memory_forget_bot(b->id);
     if (b->project > 0) yc_remove_project(b->project, false);

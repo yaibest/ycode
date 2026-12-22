@@ -2317,6 +2317,16 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK_BL/proj" YCODE_DATA_DIR="$WORK_
 if grep -q "selftest: botcap own=1 child=1 said=1 off=1 told=1 others=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    bot's caps: a run past its time stopped with its worker; three failures in a row turn an automation off"
 else echo "FAIL  bot's caps"; grep "selftest: botcap\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -6; keep_out $LINENO; fail=1; fi
+# batch 21 BT5-BT7: a bot makes its own automations (in its owner's turn at once, else kept for them to agree to), is woken only when a
+# check says something new, asks its owner; a question outlives a restart, and expires (three starts; shots bot-card-*, a small window)
+WORK_BK="$WORK/botask"; rm -rf "$WORK_BK"; mkdir -p "$WORK_BK/data" "$WORK_BK/trash"; cp -R "$WORK/proj" "$WORK_BK/proj"; cp "$WORK/data/agents.json" "$WORK_BK/data/"
+botask() { env YCODE_AGENT=mock YCODE_SELFTEST="$WORK_BK/proj" YCODE_DATA_DIR="$WORK_BK/data" YCODE_TRASH_DIR="$WORK_BK/trash" YCODE_SHOT_DIR="$WORK/shots" \
+      YCODE_BOT_TICK=1 YCODE_WINDOW=900x700 YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md "$@" "$BIN" 2>&1; }
+out=$(botask YCODE_SELFTEST_BOTASK=1; botask YCODE_SELFTEST_BOTASK=2; botask YCODE_SELFTEST_BOTASK=3 YCODE_NOW_OFFSET=1300000)
+if grep -q "selftest: botask made=1 card=1 quiet=1 woke=1 selfoff=1 proposed=1 agreed=1 asked=1 picked=1" <<<"$out" && grep -q "selftest: botask kept=1 worded=1" <<<"$out" &&
+   grep -q "selftest: botask expired=1" <<<"$out" && [ "$(grep -c "selftest: passed" <<<"$out")" = 3 ] && ! grep -q Sanitizer <<<"$out"
+then echo "ok    bot's own automations and questions: made, proposed, woken by what is new, answered, after a restart, expired"
+else echo "FAIL  bot's own automations and questions"; grep "selftest: botask\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -6; keep_out $LINENO; fail=1; fi
 # the tray (bot step 2, plan 11): in the resident process the window starts (`ycode --core`: the core and the tray in
 # one); its menu: the background idle, the bot and its next time, a thread waiting with the icon's dot, the bot paused;
 # "quit" asks first while a bot has an automation (answered no)

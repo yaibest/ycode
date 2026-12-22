@@ -232,6 +232,180 @@ static bool cap_test(void) {
     return true;
 }
 
+static void say_to(int64_t thread, const char *text) {
+    yc_msg *m = yc_msg_new(CMD_PROMPT);
+    m->thread = thread;
+    m->s1 = yb_strdup(text);
+    yc_core_send(m);
+}
+
+static void bot_answer(int64_t ask, int how, int option, const char *text) {
+    yc_msg *m = yc_msg_new(CMD_BOT_ANSWER);
+    m->ver = (uint64_t)ask;
+    m->i1 = how;
+    m->i2 = option;
+    m->s1 = yb_strdup(text);
+    yc_core_send(m);
+}
+
+static void probe_says(const char *text) {   /* what the automation's check prints: a file beside the bots' folders */
+    char *path = yb_printf("%s/probe.txt", getenv("YCODE_DATA_DIR"));
+    FILE *f = fopen(path, "w");
+    if (f) { fputs(text, f); fclose(f); }
+    free(path);
+}
+
+static int items_of(const ui_thread *t, int kind) { int n = 0; for (int i = 0; t && i < t->nitems; i++) n += t->items[i].kind == kind; return n; }
+
+/* BOTASK (BT5, BT6, BT7; YCODE_BOT_TICK=1), in three starts. 1: in its owner's turn a bot makes an automation (its check's first
+ * look in the answer, a card), woken only when the check says something new; in an automation's turn it only proposes one, agreed
+ * to here; a run turns itself off; a question answered with one of its options. 2 (after a restart): the question left open is
+ * still there, answered in words. 3 (15 days on): one never answered expires, the bot told */
+static bool ask_test(void) {
+    static int phase, made, card, quiet, woke, proposed, agreed, selfoff, asked, picked, kept, worded, expired, turns;
+    static int64_t bid, bp, home;
+    static double at;
+    const char *stage = getenv("YCODE_SELFTEST_BOTASK");
+    static int na, nr, last, ca, cq, co;
+    const ui_bot *bot = bot_named("Asker");
+    ui_thread *t = model_thread(home);
+    if (*stage != '1' && phase == 0) phase = 100;
+    switch (phase) {
+    case 0:
+        probe_says("one");
+        ui_bot_test_create("Asker", "mock-claude", "You watch things.");
+        phase = 1; break;
+    case 1:
+        if (STILL_WAITING(!bot || bot->project <= 0 || !model_project(bot->project), at, 20)) return true;
+        bid = bot ? bot->id : 0; bp = bot ? bot->project : 0;
+        ask_home(bp, "mock-claude", "bot tools: [[\"create_automation\",{\"name\":\"watch\",\"prompt\":\"quick watched\",\"schedule\":\"every minute\"}],"
+                                    "[\"create_automation\",{\"name\":\"Merge request 120 of ycode/platform\",\"prompt\":\"quick watched\",\"schedule\":\"0 0 29 2 *\",\"check\":\"cat ../../probe.txt\",\"check_when\":\"changed\"}],"
+                                    "[\"list_automations\",{}]]", true);
+        phase = 2; break;
+    case 2:
+        if (bot && bot->home_thread) home = bot->home_thread;
+        look_at(t);
+        if (STILL_WAITING(!says(t, IT_TEXT, "list_automations: ") || ui_thread_busy(t), at, 30)) return true;
+        made = says(t, IT_TEXT, "is not 5 fields of cron") && says(t, IT_TEXT, "Its check was run now: exit 0") && says(t, IT_TEXT, "one") && says(t, IT_TEXT, "runs in your main conversation");
+        phase = 3; break;
+    case 3:
+        ui_bot_cards_test(&ca, &cq, &co);
+        if (STILL_WAITING(ca != 1, at, 10)) return true;
+        card = ca == 1;
+        if (yb_now() - at < 0.5) return true;
+        selftest_shot("bot-card-auto");
+        phase = 4; break;
+    case 4:
+        if (selftest_shooting()) return true;
+        turns = t ? t->turn_count : 0;
+        ui_bot_test_automations(bid, &na, &nr, &last);
+        if (STILL_WAITING(!ui_bot_test_auto_id(0), at, 10)) return true;
+        bot_cmd(CMD_AUTOMATION_RUN, ui_bot_test_auto_id(0), NULL);
+        phase = 5; break;
+    case 5:
+        ui_bot_test_automations(bid, &na, &nr, &last);
+        if (STILL_WAITING(last != YC_BOTRUN_UNCHANGED, at, 10)) return true;
+        quiet = last == YC_BOTRUN_UNCHANGED && t && t->turn_count == turns;
+        probe_says("one\ntwo: merged");
+        bot_cmd(CMD_AUTOMATION_RUN, ui_bot_test_auto_id(0), NULL);
+        phase = 6; break;
+    case 6:
+        ui_bot_test_automations(bid, &na, &nr, &last);
+        if (STILL_WAITING(!says(t, IT_USER, "<new-lines>\ntwo: merged\n</new-lines>") || ui_thread_busy(t), at, 20)) return true;
+        woke = t && t->turn_count == turns + 1;
+        ui_bot_test_close_autos();
+        /* a run of its own: it may only propose; and it turns itself off */
+        new_auto(bid, "\"name\":\"proposer\",\"schedule\":\"0 0 29 2 *\",\"test_next_in\":1,\"prompt\":\"bot tools: [[\\\"create_automation\\\",{\\\"name\\\":\\\"Every morning, the builds\\\",\\\"prompt\\\":\\\"Look at last night's builds of every project and say which failed, and why.\\\",\\\"schedule\\\":\\\"0 9 * * 1-5\\\"}]]\"");
+        new_auto(bid, "\"name\":\"selfoff\",\"schedule\":\"0 0 29 2 *\",\"test_next_in\":1,\"prompt\":\"bot tools: [[\\\"update_automation\\\",{\\\"id\\\":\\\"$selfoff\\\",\\\"enabled\\\":false}]]\"");
+        phase = 7; break;
+    case 7: {
+        ui_bot_test_automations(bid, &na, &nr, &last);
+        ui_thread *p = titled(bp, "proposer"), *s = titled(bp, "selfoff");
+        if (STILL_WAITING(!p || ui_thread_busy(p) || !s || ui_thread_busy(s) || na < 3, at, 30)) return true;
+        selfoff = !ui_bot_test_auto_on(2);
+        ui_bot_test_close_autos();
+        look_at(p);
+        phase = 8; break;
+    }
+    case 8: {
+        ui_thread *p = titled(bp, "proposer");
+        ui_bot_cards_test(&ca, &cq, &co);
+        if (STILL_WAITING(!says(p, IT_TEXT, "Put to your owner") || co != 1, at, 15)) return true;
+        proposed = na == 3 && co == 1 && bot && bot->waiting == 1;
+        if (yb_now() - at < 0.5) return true;
+        selftest_shot("bot-card-proposal");
+        phase = 9; break;
+    }
+    case 9:
+        if (selftest_shooting()) return true;
+        bot_answer(ui_bot_cards_test_open(bid, YC_ASK_AUTO, 0), YC_ANSWER_ACCEPT, 0, NULL);
+        phase = 10; break;
+    case 10: {
+        ui_thread *p = titled(bp, "proposer");
+        ui_bot_test_automations(bid, &na, &nr, &last);
+        if (STILL_WAITING(na < 4 || items_of(p, IT_INFO) < 2, at, 10)) return true;
+        agreed = na == 4 && ui_bot_test_auto_on(3) && bot && bot->waiting == 0;
+        ui_bot_test_close_autos();
+        look_at(t);
+        say_to(home, "bot tools: [[\"ask_owner\",{\"question\":\"MR 120 is approved and CI is green: shall I merge it into main?\",\"options\":[\"Merge it\",\"Wait for the release\",\"I will do it\"],"
+                     "\"detail\":\"12 files changed, the migration of the relay table among them. Merging deploys to the test platform.\"}]]");
+        phase = 11; break;
+    }
+    case 11:
+        ui_bot_cards_test(&ca, &cq, &co);
+        if (STILL_WAITING(!says(t, IT_TEXT, "This turn ends here") || ui_thread_busy(t) || co != 1, at, 20)) return true;
+        asked = co == 1 && bot && bot->waiting == 1;
+        if (yb_now() - at < 0.5) return true;
+        selftest_shot("bot-card-ask");
+        phase = 12; break;
+    case 12:
+        if (selftest_shooting()) return true;
+        bot_answer(ui_bot_cards_test_open(bid, YC_ASK_QUESTION, 0), YC_ANSWER_REPLY, 0, NULL);
+        phase = 13; break;
+    case 13:
+        ui_bot_cards_test(&ca, &cq, &co);
+        if (STILL_WAITING(!says(t, IT_USER, "your owner answers what you asked them") || !says(t, IT_USER, "\n\nMerge it") || ui_thread_busy(t) || co, at, 20)) return true;
+        picked = says(t, IT_USER, "\n\nMerge it") && !co;
+        say_to(home, "bot tools: [[\"ask_owner\",{\"question\":\"Which branch is the release cut from?\"}]]");
+        phase = 14; break;
+    case 14:
+        ui_bot_cards_test(&ca, &cq, &co);
+        if (STILL_WAITING(co != 1 || ui_thread_busy(t), at, 20)) return true;
+        phase = 90; break;
+    case 100:   /* 2, 3: started again */
+        bid = bot ? bot->id : 0; bp = bot ? bot->project : 0; home = bot ? bot->home_thread : 0;
+        look_at(model_thread(home));
+        if (*stage == '3') { phase = 110; break; }
+        ui_bot_cards_test(&ca, &cq, &co);
+        if (STILL_WAITING(co != 1, at ? at : (at = yb_now()), 20)) return true;
+        kept = co == 1;
+        bot_answer(ui_bot_cards_test_open(bid, YC_ASK_QUESTION, 0), YC_ANSWER_REPLY, -1, "release/1.4, as always");
+        phase = 101; break;
+    case 101:
+        if (STILL_WAITING(!says(t, IT_USER, "release/1.4, as always") || ui_thread_busy(t), at, 20)) return true;
+        worded = says(t, IT_USER, "Which branch is the release cut from?\")]");
+        say_to(home, "bot tools: [[\"ask_owner\",{\"question\":\"Never answered?\"}]]");
+        phase = 102; break;
+    case 102:
+        ui_bot_cards_test(&ca, &cq, &co);
+        if (STILL_WAITING(co != 1 || ui_thread_busy(t), at, 20)) return true;
+        phase = 90; break;
+    case 110:
+        ui_bot_cards_test(&ca, &cq, &co);
+        if (STILL_WAITING(!says(t, IT_USER, "did not answer in 14 days") || ui_thread_busy(t) || co, at, 20)) return true;
+        expired = !co && bot && bot->waiting == 0;
+        phase = 90; break;
+    default:
+        if (*stage == '1') fprintf(stderr, "selftest: botask made=%d card=%d quiet=%d woke=%d selfoff=%d proposed=%d agreed=%d asked=%d picked=%d\n", made, card, quiet, woke, selfoff, proposed, agreed, asked, picked);
+        else if (*stage == '2') fprintf(stderr, "selftest: botask kept=%d worded=%d\n", kept, worded);
+        else { fprintf(stderr, "selftest: botask expired=%d\n", expired); if (bid) bot_cmd(CMD_BOT_DELETE, bid, NULL); }
+        selftest_done("YCODE_SELFTEST_BOTASK");
+        return true;
+    }
+    at = yb_now();
+    return true;
+}
+
 /* BOTREAL (by hand, it uses the person's quota: docs/testing.md; YCODE_BOTREAL_AGENT, YCODE_TEST_MODEL, YCODE_TEST_EFFORT): a
  * bot on a real agent writes a file and removes it with a command, and is asked nothing */
 static bool real_test(void) {
@@ -276,9 +450,70 @@ static bool real_test(void) {
     return true;
 }
 
+/* BOTWATCH (by hand, as BOTREAL): asked in a sentence to watch a file, a bot on a real agent makes an automation with a check and
+ * check_when "changed" (not its CLI's own timer); three minutes with nothing new wake nobody; a change is told within a minute */
+static bool watch_test(void) {
+    static int phase, turns, made, quiet, na, nr, last, waits;
+    static int64_t bid;
+    static double at, changed_at;
+    const char *agent = getenv("YCODE_BOTREAL_AGENT"), *model = getenv("YCODE_TEST_MODEL"), *effort = getenv("YCODE_TEST_EFFORT");
+    const ui_bot *bot = bot_named("Watchbot");
+    ui_thread *t = bot ? model_thread(bot->home_thread) : NULL;
+    switch (phase) {
+    case 0:
+        probe_says("status: waiting for review");
+        ui_bot_test_create("Watchbot", agent ? agent : "claude-code", "You are brief.");
+        phase = 1; break;
+    case 1: {
+        if (STILL_WAITING(!bot || bot->project <= 0 || !model_project(bot->project), at, 30)) return true;
+        bid = bot ? bot->id : 0;
+        yc_msg *m = yc_msg_new(CMD_NEW_THREAD);
+        m->project = bot ? bot->project : 0;
+        m->s1 = yb_strdup(agent ? agent : "claude-code");
+        m->s2 = yb_printf("每分钟看一眼 %s/probe.txt，里面的状态变了就马上告诉我变成了什么。", getenv("YCODE_DATA_DIR"));
+        m->s4 = yb_printf("{\"bot_home\":true%s%s%s,\"thought_level\":\"%s\"}", model ? ",\"model\":\"" : "", model ? model : "", model ? "\"" : "", effort ? effort : "low");
+        yc_core_send(m);
+        phase = 2; break;
+    }
+    case 2:
+        look_at(t);
+        if (STILL_WAITING(!t || !t->turn_count || ui_thread_busy(t), at, 200)) return true;
+        phase = 3; break;
+    case 3:
+        ui_bot_test_automations(bid, &na, &nr, &last);
+        if (STILL_WAITING(!na, at, 5)) return true;
+        ui_bot_cards_test(&made, &nr, &last);
+        turns = t ? t->turn_count : 0;
+        phase = 4; break;
+    case 4:   /* nothing new for three minutes */
+        if (na && yb_now() - at < 185) return true;
+        ui_bot_test_automations(bid, &na, &nr, &last);
+        quiet = t && t->turn_count == turns && last == YC_BOTRUN_UNCHANGED;
+        probe_says("status: merged");
+        changed_at = yb_now();
+        phase = 5; break;
+    case 5:
+        if (na && STILL_WAITING(!t || t->turn_count == turns || ui_thread_busy(t), at, 120)) return true;
+        waits = (int)(yb_now() - changed_at);
+        ui_bot_test_close_autos();
+        fprintf(stderr, "selftest: botwatch agent=%s automations=%d quiet=%d told=%d after=%ds\n", agent ? agent : "claude-code", na, quiet, says(t, IT_TEXT, "erged") || says(t, IT_TEXT, "合并"), waits);
+        for (int i = 0; t && i < t->nitems; i++)
+            if (t->items[i].text.p && (t->items[i].kind == IT_TEXT || t->items[i].kind == IT_INFO || t->items[i].kind == IT_USER)) fprintf(stderr, "selftest: botwatch says %d: %.700s\n", t->items[i].kind, t->items[i].text.p);
+        phase = 6; break;
+    default:
+        if (bid) bot_cmd(CMD_BOT_DELETE, bid, NULL);
+        selftest_done("YCODE_SELFTEST_BOTWATCH");
+        return true;
+    }
+    at = yb_now();
+    return true;
+}
+
 bool selftest_bots(void) {
+    if (getenv("YCODE_SELFTEST_BOTWATCH")) return watch_test();
     if (getenv("YCODE_SELFTEST_BOTREAL")) return real_test();
     if (getenv("YCODE_SELFTEST_BOTFULL")) return full_test();
     if (getenv("YCODE_SELFTEST_BOTCAP")) return cap_test();
+    if (getenv("YCODE_SELFTEST_BOTASK")) return ask_test();
     return false;
 }

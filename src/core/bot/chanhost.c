@@ -464,6 +464,10 @@ bool yc_chan_send(int64_t chan_id, int64_t id, const char *ref, const char *text
     return true;
 }
 
+void yc_chans_each(int64_t bot, void (*row)(void *u, int64_t chan), void *u) {
+    for (chan *c = chans, *next; c; c = next) { next = c->next; if (c->bot == bot && c->st) row(u, c->id); }
+}
+
 const char *yc_chan_kind(int64_t chan_id) { chan *c = chan_get(chan_id); return c ? c->k->id : NULL; }
 bool yc_chan_owner_low(int64_t chan_id) { chan *c = chan_get(chan_id); return !c || c->owner_low; }
 const char *yc_chan_owner(int64_t chan_id) { chan *c = chan_get(chan_id); return c ? c->owner : NULL; }

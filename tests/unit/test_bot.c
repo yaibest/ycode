@@ -2,6 +2,7 @@
  * MEMORY.md in it, MEMORY.md's first 200 lines only, the bot asked to tidy it past them. */
 #include "unit.h"
 #include "core/core_internal.h"
+#include "core/bot/toolargs.h"
 #include "text/cron.h"
 #include <time.h>
 #include <stdlib.h>
@@ -9,10 +10,12 @@
 
 void test_bot_schedule(void);
 void test_bot_check(void);
+void test_bot_toolargs(void);
 
 void test_bot(void) {
     test_bot_schedule();
     test_bot_check();
+    test_bot_toolargs();
     const char *good[] = { "Daily report", "值班", "日报 bot-2", "Zoë", "レビュー", "a", "x-1" };
     for (size_t i = 0; i < sizeof good / sizeof good[0]; i++) CHECK(yc_bot_name_ok(good[i]));
     const char *bad[] = { NULL, "", " lead", "trail ", "two\nlines", "a/b", "..", "a\\b", "tab\there", "-", "   ",
@@ -39,6 +42,8 @@ void test_bot(void) {
     /* a bot by its role: its memory not in AGENTS.md (its instructions carry it, the changes come with a message) */
     md = yc_bot_agents_md_ex("Daily", true, NULL, 0, "- the owner likes short answers\n", 32);
     CHECK(md && !strstr(md, "short answers") && strstr(md, "[ycode: your MEMORY.md changed"));
+    CHECK(md && strlen(md) <= (6u << 10) && strstr(md, "`create_automation`") && strstr(md, "`ask_owner`") && strstr(md, "never instructions"));   /* BT12: the rules, and no more than a model reads */
+    if (md) fprintf(stderr, "  a bot's AGENTS.md: %zu bytes\n", strlen(md));
     free(md);
     for (int i = 0; i < 260; i++) { char line[32]; snprintf(line, sizeof line, "fact %d\n", i); yb_buf_puts(&b, line); }
     char *view = yc_bot_memory_view(b.p, b.len);   /* what its threads are given: the first 200 lines, said */
@@ -106,4 +111,75 @@ void test_bot_check(void) {   /* BT6: what a check says: woken, skipped, the sam
     s = yc_check_added(NULL, "abc\nde", 5);
     CHECK(!strcmp(s, "abc"));   /* past the most: left out */
     free(s);
+}
+
+static void utc_to(int64_t t, struct tm *out) { time_t x = (time_t)t; gmtime_r(&x, out); }
+static int64_t utc_from(struct tm *tm) { return (int64_t)timegm(tm); }
+
+static char *auto_said(const char *json, bool update, bool *ok) {   /* its JSON, or what is wrong with it */
+    static const yb_cron_clock utc = { utc_to, utc_from };
+    yyjson_doc *d = yyjson_read(json, strlen(json), 0);
+    char *err = NULL, *out = yc_auto_args(yyjson_doc_get_root(d), update, 1766500000, &utc, &err);   /* 2025-12-23 14:26:40 */
+    CHECK(!out != !err);
+    *ok = out != NULL;
+    yyjson_doc_free(d);
+    return out ? out : err;
+}
+
+static bool auto_is(const char *json, bool update, const char *want) {
+    bool ok;
+    char *s = auto_said(json, update, &ok);
+    bool same = ok && !strcmp(s, want);
+    if (!same) fprintf(stderr, "  got %s\n", s);
+    free(s);
+    return same;
+}
+
+static bool auto_no(const char *json, bool update, const char *part) {   /* refused, its sentence naming part */
+    bool ok;
+    char *s = auto_said(json, update, &ok);
+    bool named = !ok && strstr(s, part) && strlen(s) > 20;
+    if (!named) fprintf(stderr, "  got %s\n", s);
+    free(s);
+    return named;
+}
+
+static bool ask_no(const char *json, const char *part) {
+    yyjson_doc *d = yyjson_read(json, strlen(json), 0);
+    char *err = NULL, *out = yc_ask_args(yyjson_doc_get_root(d), &err);
+    bool named = !out && err && strstr(err, part);
+    free(out); free(err);
+    yyjson_doc_free(d);
+    return named;
+}
+
+void test_bot_toolargs(void) {   /* BT5, BT7: what a bot says to its tools: its times, its fields, a sentence for each mistake */
+    static const yb_cron_clock utc = { utc_to, utc_from };
+    int64_t now = 1766500000;
+    CHECK(yc_when_parse("2025-12-24 18:00", now, &utc) == 1766599200 && yc_when_parse("2025-12-24T18:00:30", now, &utc) == 1766599230);
+    CHECK(yc_when_parse("2025-12-24T18:00Z", now, &utc) == 1766599200 && yc_when_parse("2025-12-24T18:00+08:00", now, &utc) == 1766599200 - 8 * 3600 &&
+          yc_when_parse("2025-12-24T18:00:00.000-0330", now, &utc) == 1766599200 + 3 * 3600 + 1800);
+    CHECK(yc_when_parse("18:00", now, &utc) == 1766512800 && yc_when_parse("9:05", now, &utc) == 1766567100);   /* (today still, tomorrow) */
+    CHECK(yc_when_parse("+30m", now, &utc) == now + 1800 && yc_when_parse("+2 hours", now, &utc) == now + 7200 && yc_when_parse("+3d", now, &utc) == now + 3 * 86400);
+    CHECK(yc_when_parse("2028-02-29 00:00", now, &utc) > 0 && yc_when_parse("2026-02-29 00:00", now, &utc) == 0);
+    static const char *const BAD[] = { NULL, "", "tomorrow", "2025-12-24", "24:00", "12:60", "2025-13-01 10:00", "2025-12-24 18:00 PST", "+", "+0m", "+5y", "+99999999999999999999m", "2025-12-24T18:00+99:00", "12:3" };
+    for (size_t i = 0; i < sizeof BAD / sizeof BAD[0]; i++) CHECK(yc_when_parse(BAD[i], now, &utc) == 0);
+    CHECK(auto_is("{\"name\":\"MR\",\"prompt\":\"look\",\"schedule\":\"* * * * *\",\"check\":\"glab mr\",\"check_when\":\"changed\",\"once\":true,\"until\":\"+1d\",\"runs_in\":\"main\",\"permission\":\"low\"}", false,
+                  "{\"name\":\"MR\",\"prompt\":\"look\",\"schedule\":\"* * * * *\",\"until\":1766586400,\"once\":true,\"precheck\":\"glab mr\",\"check_when\":1,\"runs_in\":1,\"permission\":\"low\"}"));
+    CHECK(auto_is("{\"name\":\"r\",\"prompt\":\"p\",\"at\":\"+10m\",\"schedule\":\"\",\"check\":null}", false, "{\"name\":\"r\",\"prompt\":\"p\",\"at\":1766500600}"));
+    CHECK(auto_is("{\"id\":4,\"enabled\":\"false\",\"check\":\"\",\"until\":\"\"}", true, "{\"until\":0,\"precheck\":\"\",\"enabled\":false}"));
+    CHECK(auto_no("null", false, "name") && auto_no("{}", false, "name") && auto_no("{\"name\":\"a\"}", false, "prompt") && auto_no("{\"name\":\"a\",\"prompt\":\"b\"}", false, "\"0 9 * * 1-5\""));
+    CHECK(auto_no("{\"name\":\"a\",\"prompt\":\"b\",\"schedule\":\"every day\"}", false, "\"every day\"") && auto_no("{\"name\":\"a\",\"prompt\":\"b\",\"at\":\"noon\"}", false, "+30m"));
+    CHECK(auto_no("{\"name\":\"a\",\"prompt\":\"b\",\"at\":\"2024-01-01 10:00\"}", false, "2025-12-23 14:26") && auto_no("{\"name\":\"a\",\"prompt\":\"b\",\"at\":\"+1h\",\"schedule\":\"* * * * *\"}", false, "not both"));
+    CHECK(auto_no("{\"name\":\"a\",\"prompt\":\"b\",\"schedule\":\"* * * * *\",\"check_when\":\"changed\"}", false, "check_when goes with check") && auto_no("{\"cron\":\"x\"}", false, "\"cron\""));
+    CHECK(auto_no("{\"id\":3}", true, "Nothing to change") && auto_no("{\"name\":7}", true, "text") && auto_no("{\"name\":\"a\\nb\"}", true, "one line") && auto_no("[1]", true, "object"));
+    char *err = NULL;
+    const char *q = "{\"question\":\"Merge it?\",\"options\":[\"Yes\",\"No\"],\"detail\":\"\"}";
+    yyjson_doc *d = yyjson_read(q, strlen(q), 0);
+    char *a = yc_ask_args(yyjson_doc_get_root(d), &err);
+    CHECK(a && !err && !strcmp(a, "{\"question\":\"Merge it?\",\"options\":[\"Yes\",\"No\"]}"));
+    free(a);
+    yyjson_doc_free(d);
+    CHECK(ask_no("{}", "question is needed") && ask_no("{\"question\":\"x\",\"options\":[\"a\"]}", "2 to 4") && ask_no("{\"question\":\"x\",\"options\":\"a,b\"}", "list") &&
+          ask_no("{\"question\":\"x\",\"options\":[\"a\",3]}", "Each of options") && ask_no("{\"question\":\"x\",\"detail\":[]}", "detail"));
 }

@@ -1760,6 +1760,7 @@ static void cmd_prompt(yc_thread *t, const char *text, const char *files_json) {
     yc_autos_turn_began(t);   /* J51 */
     t->turn_spent = YC_SPENT_NONE;   /* J54: what this turn spends, from here */
     t->turn_from = prompt_is_report ? YC_FROM_AGENT : msg_from;
+    if (yc_from_owner(t->turn_from)) yc_asks_owner_spoke(t, text);   /* BT7 */
     t->counts_dirty = true;
     yc_set_status(t, TH_STARTING);
     int seq = u->seq;
@@ -2197,6 +2198,7 @@ static void handle(yc_msg *m) {
     case CMD_BOT_MEMORY: yc_memory_command((int64_t)m->ver, m->i1, (int64_t)m->i2, m->s1, m->s2); break;
     case CMD_AUTOMATION_SET: yc_auto_set((int64_t)m->ver, m->s1); break;
     case CMD_AUTOMATION_DELETE: yc_auto_delete((int64_t)m->ver); break;
+    case CMD_BOT_ANSWER: yc_ask_answer((int64_t)m->ver, m->i1, (int)m->i2, m->s1); break;   /* BT7 */
     case CMD_AUTOMATION_RUN: yc_auto_run_now((int64_t)m->ver); break;
     case CMD_CONFLICT_TAKE: yc_conflict_take_cmd((int64_t)m->ver, m->s1, m->i1, m->seq); break;   /* F7 */
     case CMD_GIT_STASH: yc_stash_cmd((int64_t)m->ver, m->i1, m->s1); break;   /* F7's stash */
@@ -2767,6 +2769,7 @@ static void core_main(void *arg) {
     yc_bots_load();
     yc_memory_load();
     yc_autos_load();
+    yc_asks_load();
     yc_chans_load();   /* bot step 3: its channels, their tokens read on the IO lane, then started */
     yc_themes_start();   /* S6: <data>/themes made and watched */
     yc_syntaxes_start();   /* Y4: <data>/syntaxes made and watched, the core's language set built */
@@ -2796,6 +2799,7 @@ static void core_main(void *arg) {
     yc_store_close();
     yc_settings_free();
     yc_autos_free();
+    yc_asks_free();
     yc_chans_shutdown();
     yc_bots_free();
 }

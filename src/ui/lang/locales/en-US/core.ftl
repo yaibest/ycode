@@ -410,3 +410,16 @@ core-desk-refused = That computer refused the remote desktop.
 core-desk-service-on = The remote desktop's service is installed.
 core-desk-service-off = The remote desktop's service is uninstalled.
 core-desk-service-failed = The remote desktop's service could not be changed (an administrator is needed).
+
+# Batch 21 BT5, BT7: a bot's own automations, what it asks (core/bot/autotool.c, asks.c). $a a name
+core-auto-made = Made the automation “{ $a }”.
+core-auto-changed = Changed the automation “{ $a }”.
+core-auto-on = Turned on the automation “{ $a }”.
+core-auto-off = Turned off the automation “{ $a }”.
+core-auto-deleted = Deleted the automation “{ $a }”.
+core-ask-auto-new = It wants to add the automation “{ $a }”: do you agree?
+core-ask-auto-change = It wants to change the automation “{ $a }”: do you agree?
+core-ask-auto-delete = It wants to delete the automation “{ $a }”: do you agree?
+core-ask-said = It asks you: { $a }
+core-ask-answered = That is not open any more.
+core-bot-asks = { $a } asks you

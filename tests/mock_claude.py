@@ -323,6 +323,15 @@ def tell_driver_answer(text):   # J57: the driver: a wait on the asking child re
     answered = "Answered" in ycode_call("send_to_thread", {"thread_id": child, "message": "Blue.", "reply_to": q})
     return "ask: ring=%d other=%d queued=%d bad=%d answered=%d" % (ring, other, queued, bad, answered)
 
+def bot_tools(text):   # batch 21 (BOTASK): ycode's tools called in order: a JSON list of [name, arguments]; "$self" the id of the automation of that name
+    out = []
+    for name, args in json.loads(text.split("bot tools:", 1)[1].strip().splitlines()[0]):
+        if str(args.get("id", "")).startswith("$"):
+            rows = [l.split(" | ") for l in ycode_call("list_automations", {}).splitlines() if " | " in l]
+            args["id"] = next((int(r[0]) for r in rows if r[1] == args["id"][1:]), 0)
+        out.append("%s: %s" % (name, ycode_call(name, args)))
+    return "\n\n".join(out)
+
 def low_limits(text):   # batch 21 BT3: only its own folder, only what it started itself
     import re
     m = re.search(r"lower tier (\d+) (\S+)", text)
@@ -667,6 +676,8 @@ def turn(text):
         say("remembered: " + ("yes" if "SEED-FACT" in sp else "no"))
     elif "use ycode tools" in text:   # ycode's MCP service, for real over HTTP
         say(use_ycode_tools())
+    elif "bot tools:" in text:   # batch 21 (BOTASK)
+        say(bot_tools(text))
     elif "lower tier" in text:   # batch 21 (BOTFULL): what a conversation a tier under its bot may reach ("lower tier <thread> <project>")
         say(low_limits(text))
     elif "start hang child" in text:   # batch 21 (BOTCAP): a child whose turn takes no stop

@@ -305,7 +305,7 @@ static void counted(yc_auto *a, int outcome, const char *why) {
         a->enabled = false;
         char *title = yc_t("core-auto-stopped", a->name, NULL);
         char *body = !strncmp(why, "core-", 5) ? yc_t(why, NULL, NULL) : yb_strdup(why);   /* (its check's own words as they are) */
-        yc_bot_note(a->bot, 0, title, body, 2);
+        yc_bot_note(a->bot, 0, title, body, 2, false);
         free(body);
         free(title);
     }
@@ -542,6 +542,7 @@ void yc_autos_tick(void) {
     last = now;
     if (now < wait_until) return;
     yc_memory_tick();
+    yc_asks_tick();
     yc_botchan_tick();   /* bot step 3: the answers waiting to go */
     for (int i = 0; i < nactive;) {   /* a run whose thread was deleted meanwhile */
         if (!yc_thread_get(active[i].thread)) { yc_store_run_set(active[i].run, active[i].thread, YC_BOTRUN_FAILED, "deleted"); int64_t b = active[i].bot; active[i] = active[--nactive]; changed(b); }
@@ -571,20 +572,19 @@ void yc_autos_tick(void) {
 
 /* ---- the window's commands ---- */
 /* An automation made (id 0, for bot) or changed: o's fields as CMD_AUTOMATION_SET's JSON; one not there stays as it is. NULL
- * done (*made its id), else why not (a message id; nothing changed). by_bot: its bot asks (mcp.c's tools): without a check it
+ * done (*made its id; made NULL: only looked at, nothing changed), else why not (a message id; nothing changed). by_bot: its bot asks (mcp.c's tools): without a check it
  * may not come more often than YC_AUTO_APART */
 const char *yc_auto_put(int64_t id, int64_t bot, yyjson_val *o, bool by_bot, int64_t *made) {
     yc_auto *a = id ? auto_get(id) : NULL;
     if (id && !a) return "core-auto-gone";
     if (!id && yc_bot_project(bot) <= 0) return "core-auto-gone";
+    yc_auto *over = NULL;   /* one that is over: goes, to make room */
     if (!id) {
         int all = 0, its = 0;
-        yc_auto *over = NULL;
         for (yc_auto *x = autos; x; x = x->next) { all++; if (x->bot == bot) { its++; if (ended(x) && (!over || x->id < over->id)) over = x; } }
         if (all >= YC_AUTO_MAX || its >= YC_AUTO_PER_BOT) {
             if (!over) return its >= YC_AUTO_PER_BOT ? "core-auto-too-many-bot" : "core-auto-too-many";
-            yc_auto_delete(over->id);
-        }
+        } else over = NULL;
     }
     const char *name = ya_jstr(o, "name"), *prompt = ya_jstr(o, "prompt"), *schedule = ya_jstr(o, "schedule"), *precheck = ya_jstr(o, "precheck");
     yyjson_val *g = yyjson_obj_get(o, "grace"), *en = yyjson_obj_get(o, "enabled"), *tn = yyjson_obj_get(o, "test_next_in"), *ri = yyjson_obj_get(o, "runs_in"),
@@ -617,6 +617,8 @@ const char *yc_auto_put(int64_t id, int64_t bot, yyjson_val *o, bool by_bot, int
             if (!(t = n)) break;
         }
     }
+    if (!made) return NULL;   /* (only asked whether it would do) */
+    if (over) yc_auto_delete(over->id);
     bool fresh = !a;
     if (!a) {
         a = yb_calloc(1, sizeof *a);
@@ -660,7 +662,7 @@ const char *yc_auto_put(int64_t id, int64_t bot, yyjson_val *o, bool by_bot, int
     save(a);
     if (check_changed && !fresh) yc_store_auto_seen_set(a->id, NULL);   /* another command: its own first look */
     changed(a->bot);
-    if (made) *made = a->id;
+    *made = a->id;
     return NULL;
 }
 
@@ -697,7 +699,60 @@ void yc_auto_run_now(int64_t id) {   /* CMD_AUTOMATION_RUN: now, whatever its sc
     if (a) fire(a, yc_bot_now());
 }
 
-void yc_auto_looked(int64_t id, bool ran, int rc, const char *out) { (void)id; (void)ran; (void)rc; (void)out; }
+/* ---- said to its bot (autotool.c) ---- */
+int64_t yc_auto_bot(int64_t id) { yc_auto *a = auto_get(id); return a ? a->bot : 0; }
+const char *yc_auto_name(int64_t id) { yc_auto *a = auto_get(id); return a ? a->name : NULL; }
+bool yc_auto_checks(int64_t id, bool *changed_only) { yc_auto *a = auto_get(id); *changed_only = a && a->check_when == YC_CHECK_CHANGED; return a && a->precheck; }
+
+int64_t yc_auto_of_run(const yc_thread *t) {   /* the automation whose run t's turn is, 0 none */
+    for (int i = 0; i < nchains; i++) if (chains[i].thread == t->id && t->turn_from != YC_FROM_OWNER && t->turn_from != YC_FROM_OWNER_CHAT) return chains[i].automation;
+    return 0;
+}
+
+char *yc_auto_when_text(int64_t at, char *out, size_t cap) {   /* "Thu 2026-12-24 18:00", local */
+    struct tm tm;
+    local(at, &tm);
+    strftime(out, cap, "%a %Y-%m-%d %H:%M", &tm);
+    return out;
+}
+
+/* one line: what it is, when, where, how it stands */
+char *yc_auto_describe(int64_t id) {
+    yc_auto *a = auto_get(id);
+    if (!a) return yb_strdup("(gone)");
+    static const char *const RUNS[] = { "running", "done", "failed", "missed", "skipped", "unknown", "limited", "interrupted", "capped", "unchanged" };
+    char next[40] = "", until[60] = "", last[80] = "", w[40];
+    int status = -1;
+    int64_t at = yc_store_auto_last(id, &status);
+    if (a->enabled && a->next_at) yc_auto_when_text(a->next_at, next, sizeof next);
+    if (a->until) yb_snprintf(until, sizeof until, " | until %s", yc_auto_when_text(a->until, w, sizeof w));
+    if (at && status >= 0 && status < (int)(sizeof RUNS / sizeof RUNS[0])) yb_snprintf(last, sizeof last, " | last: %s, %s", RUNS[status], yc_auto_when_text(at, w, sizeof w));
+    char *when = a->at ? yb_printf("once, at %s", yc_auto_when_text(a->at, w, sizeof w)) : yb_printf("schedule \"%s\"", a->schedule ? a->schedule : "");
+    char *check = a->precheck ? yb_printf(" | check (%s): %s", a->check_when == YC_CHECK_CHANGED ? "wakes you when it says something else" : "wakes you when it exits 0", a->precheck) : yb_strdup("");
+    char *out = yb_printf("%lld | %s | %s | %s%s%s%s%s | runs in %s%s", (long long)a->id, a->name, a->enabled ? "on" : ended(a) ? "over" : a->fails >= YC_AUTO_FAILS ? "stopped after 3 failures" : "off",
+                          when, a->once && !a->at ? ", over after its first run" : "", *next && !a->at ? ", next " : "", *next && !a->at ? next : "", until,
+                          a->runs_in == 1 && !a->low ? "your main conversation" : "a new conversation each time", a->low ? " | permission: low" : "");
+    char *all = yb_printf("%s%s%s", out, check, last);
+    free(when); free(check); free(out);
+    return all;
+}
+
+char *yc_autos_text(int64_t bot) {   /* a line each, "" none */
+    yb_buf b = { 0 };
+    for (int64_t last = 0;;) {   /* (by id: the list is the newest first) */
+        yc_auto *best = NULL;
+        for (yc_auto *a = autos; a; a = a->next) if (a->bot == bot && a->id > last && (!best || a->id < best->id)) best = a;
+        if (!best) break;
+        last = best->id;
+        char *line = yc_auto_describe(best->id);
+        yb_buf_puts(&b, line);
+        yb_buf_puts(&b, "\n");
+        free(line);
+    }
+    char *out = b.len ? yb_buf_take(&b) : yb_strdup("");
+    yb_buf_free(&b);
+    return out;
+}
 
 /* RK_BOT's provider (the DB lane) */
 char *yc_res_bot(const char *root, yc_rkey key, const char *extra, size_t *n, char **err) {

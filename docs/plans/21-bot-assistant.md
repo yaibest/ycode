@@ -74,4 +74,5 @@
 |---|---|
 | 0 | 做完（12-23）：三项都核过，结果在设计的“开工前核对过的” |
 | 1 | 做完（12-23）：BOTFULL、BOTCAP 通过；Claude（haiku）、Codex（gpt-5.6-luna）、Antigravity 真实各一次，没有权限请求；YAgent 0.5.0。渠道卡片上的“用完全访问”开关放到第 4 步和设置一起做 |
-| 2–7 | 未开始 |
+| 2 | 做完（12-23）：BOTASK 三次启动通过；`fuzz_toolargs` 60 秒 278 万次无崩溃；BOTWATCH 真实 Claude、Codex、Antigravity 各一次，改了以后 22–29 秒说出来，没变化时不花 token |
+| 3–7 | 未开始 |

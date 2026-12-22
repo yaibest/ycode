@@ -83,6 +83,9 @@
  *     memlines.c      MEMORY.md as lines: kinds, the owner's, a turn's end reconciled, the edits (pure: fuzz_memlines)
  *     memory.c        a bot's memory kept: the record, its history and pending lines, the tools, RK_BOT_MEMORY
  *     auto.c          its automations: schedules looked at, caught up or missed, runs recorded (RK_BOT)
+ *     toolargs.c      what a bot says to its own tools: times, fields, a sentence for each mistake (pure: fuzz_toolargs)
+ *     autotool.c      its tools over its automations: done in its owner's turn, else kept for them to agree to (BT5)
+ *     asks.c          what it asks its owner: kept, shown, answered from anywhere, the answer back to the conversation (BT7)
  *     channel.h       a channel's adapter: inputs in, actions out, no I/O (docs/design/bot/channel-interface.md)
  *     ch_telegram.c   the Telegram channel: getUpdates long polling, replies, buttons (pure: fuzz_telegram, test_telegram)
  *     chanhost.c      the channels' host: an instance a channel, its HTTP (core/net), backing off, what it keeps, the token file
@@ -390,7 +393,8 @@ bool yc_bots_on(void);                          /* (12-10) the setting bots.enab
 bool yc_bot_shown(int64_t id);                  /* on, and its role a bot (an older one with no role: yes) */
 bool yc_bot_of_role(const char *role);          /* it has a home */
 char *yc_bot_folder(int64_t id);                /* malloc'd, NULL none */
-void yc_bot_note(int64_t bot, int64_t thread, const char *title, const char *body, int tone);   /* EV_BOT_NOTE: the owner told, wherever they are */
+void yc_bot_note(int64_t bot, int64_t thread, const char *title, const char *body, int tone, bool asks);   /* EV_BOT_NOTE: the owner told, wherever they are; asks: it wants an answer */
+const char *yc_bot_name(int64_t id);             /* NULL: none */
 void yc_bot_changed(int64_t id);                /* its EV_BOT again (auto.c: its next time, a run) */
 void yc_bot_pause(int64_t id, bool paused);     /* CMD_BOT_PAUSE */
 void yc_bot_limits_set(int64_t id, const char *json);   /* J51: CMD_BOT_LIMITS */
@@ -477,6 +481,32 @@ const char *yc_auto_put(int64_t id, int64_t bot, struct yyjson_val *o, bool by_b
 #define YC_AUTO_APART 300                       /* seconds between two times of one its bot makes without a check */
 bool yc_auto_baseline(int64_t id);              /* BT6: its check run now, only to compare with later; false: it has none */
 void yc_auto_looked(int64_t id, bool ran, int rc, const char *out);   /* autotool.c: what that one said */
+int64_t yc_auto_bot(int64_t id);                 /* 0: no such automation */
+const char *yc_auto_name(int64_t id);            /* NULL: none */
+bool yc_auto_checks(int64_t id, bool *changed_only);   /* it has a check */
+int64_t yc_auto_of_run(const yc_thread *t);      /* the automation whose run t's turn is, 0 none */
+char *yc_auto_when_text(int64_t at, char *out, size_t cap);   /* local, for a bot to read; out */
+char *yc_auto_describe(int64_t id);              /* a line of it for its bot, malloc'd */
+char *yc_autos_text(int64_t bot);                /* a line each, malloc'd */
+void yc_auto_card(yc_thread *t, int64_t id, const char *name, const char *what);   /* autotool.c: a note in t with the automation's card; what: a message id ($a its name) */
+/* a bot's tools over its automations (bot/autotool.c, BT5), the loop's: true: answered later (yc_mcp_auto_done(auto)), *id it */
+bool yc_auto_tool(yc_thread *t, const char *name, struct yyjson_val *args, char **now, bool *error, int64_t *id);
+char *yc_auto_tool_late(int64_t id);             /* its check is not over in time: what is said then */
+void yc_mcp_auto_done(int64_t id, const char *text);   /* mcp.c */
+/* what a bot asks its owner (bot/asks.c, BT7), the loop's */
+void yc_asks_load(void);
+void yc_asks_free(void);
+void yc_asks_tick(void);                         /* auto.c's: those too old */
+void yc_asks_forget_bot(int64_t bot);
+int yc_asks_open(int64_t bot);
+char *yc_ask_tool(yc_thread *t, struct yyjson_val *args, bool *error);   /* ask_owner; what the bot is told */
+char *yc_ask_auto(yc_thread *t, int64_t bot, const char *op, int64_t id, const char *fields, bool check, bool *error);   /* an automation it may not make ("create"), change ("update") or delete ("delete") by itself: kept for its owner */
+char *yc_asks_text(int64_t bot);                 /* the automations waiting for the owner, a line each, malloc'd */
+void yc_ask_answer(int64_t id, int how, int option, const char *text);   /* CMD_BOT_ANSWER; a channel's button */
+const char *yc_ask_choose(int64_t id, int option);   /* a channel's button; its words, NULL: not open any more */
+void yc_chans_each(int64_t bot, void (*row)(void *u, int64_t chan), void *u);   /* chanhost.c: a bot's channels that are on */
+void yc_asks_owner_spoke(yc_thread *t, const char *text);   /* core.c: the owner began a turn there: its questions are answered by that */
+void yc_botchan_ask(yc_thread *t, int64_t bot, int64_t ask, const char *text, const char *const *options, int n);   /* botchan.c: to the owner's private chats */
 #define YC_RUN_TOKENS_K 20000                   /* BT4: a run's tokens (K), its workers' too, when its bot and the setting say nothing else */
 void yc_auto_delete(int64_t id);                /* CMD_AUTOMATION_DELETE */
 void yc_auto_run_now(int64_t id);               /* CMD_AUTOMATION_RUN */
@@ -646,6 +676,7 @@ void yc_item_emit(yc_thread *t, yc_item *it);  /* sends the whole item to the UI
 void yc_item_save(yc_thread *t, yc_item *it);
 void yc_item_dirty(yc_thread *t, yc_item *it);  /* to be written at the next flush */
 void yc_add_note(yc_thread *t, int kind, const char *text);   /* IT_INFO / IT_ERROR / IT_USER, saved at once */
+void yc_add_note_titled(yc_thread *t, int kind, const char *title, const char *text);   /* title: what the note is of ("auto:<id>", "ask:<id>") */
 
 /* ---- normalized events, reported by drivers ---- */
 

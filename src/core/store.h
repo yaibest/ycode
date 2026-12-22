@@ -143,6 +143,16 @@ typedef struct {
     int fails;                                         /* failures in a row; YC_AUTO_FAILS: it stopped itself */
     const char *permission;                            /* NULL the bot's, "low" a tier lower (BT3) */
 } yc_auto_row;
+/* what a bot asks its owner (schema 38, core/bot/asks.c) */
+typedef struct {
+    int64_t id, bot, thread, created, answered;
+    int kind, state;                                   /* YC_ASK_*, YC_ASKED_* */
+    const char *question, *detail, *options, *payload, *answer;   /* options: a JSON array, payload: JSON; NULL none */
+} yc_ask_row;
+#define YC_ASKS_KEPT 200                               /* answered ones a bot keeps; past it the oldest go */
+int64_t yc_store_ask_save(const yc_ask_row *a);        /* id 0: added; else its state, answer and answered; its id */
+void yc_store_load_asks(void (*row)(void *u, const yc_ask_row *a), void *u);   /* the open ones */
+int64_t yc_store_auto_last(int64_t id, int *status);     /* its latest run: when, YC_BOTRUN_*; 0 none */
 char *yc_store_auto_seen(int64_t id);                  /* its check's output as its bot last got it, malloc'd, NULL none yet */
 void yc_store_auto_seen_set(int64_t id, const char *text);
 void yc_store_run_unchanged(int64_t automation, int64_t bot, int64_t due);   /* a YC_BOTRUN_UNCHANGED run: its latest one moved on when it is that */
@@ -169,7 +179,7 @@ void yc_store_load_autos(void (*row)(void *u, const yc_auto_row *a), void *u);
 int64_t yc_store_run_add(int64_t automation, int64_t bot, int64_t thread, int64_t due, int status, const char *note);
 void yc_store_run_set(int64_t id, int64_t thread, int status, const char *note);   /* note NULL: kept */
 int yc_store_runs_unknown(void);                       /* at start: running ones made YC_BOTRUN_UNKNOWN; how many */
-char *yc_store_bot_json(int64_t bot, size_t *n);       /* RK_BOT, any thread: {automations: [...], runs: [...]}; NULL on error */
+char *yc_store_bot_json(int64_t bot, size_t *n);       /* RK_BOT, any thread: {automations: [...], runs: [...], asks: [...]}; NULL on error */
 
 int64_t yc_store_add_project(const char *name, const char *path);
 void yc_store_delete_project(int64_t id);

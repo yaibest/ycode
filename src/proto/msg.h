@@ -362,6 +362,9 @@ enum {
                               capped by the client's grade: VIEW sees only), s2 the viewer's device name */
     CMD_DESK,              /* plan 19, this machine's windows only: i1 YC_DESK_*: ALLOW i2 1/0 (the remote desktop allowed here),
                               DROP (every viewer's session ended) */
+    CMD_BOT_ANSWER,        /* batch 21 BT7: ver what a bot asked (RK_BOT's asks), i1 YC_ANSWER_*: REPLY i2 one of its options (-1 none), s1 the
+                              owner's own words then; DISMISS a question not answered; ACCEPT, REFUSE an automation it wants made,
+                              changed or deleted */
     CMD_KINDS              /* not a kind: the count, for proto/route.c's scope table */
 };
 
@@ -376,6 +379,11 @@ enum { YC_STORE_KEEP = 1, YC_STORE_DELETE, YC_STORE_RESTORE, YC_STORE_TRASH };  
 /* a bot's memory (core/bot/memory.c): who changed it (a history row's "by"); the window's edits (CMD_BOT_MEMORY) */
 enum { YC_MEMBY_OWNER, YC_MEMBY_BOT, YC_MEMBY_AUTO, YC_MEMBY_AGENT, YC_MEMBY_UNDO, YC_MEMBY_TIDY, YC_MEMBY_CHANNEL, YC_MEMBY_INTERRUPTED };
 enum { YC_MEMCMD_ACCEPT, YC_MEMCMD_DROP, YC_MEMCMD_EDIT, YC_MEMCMD_FORGET, YC_MEMCMD_UNDO, YC_MEMCMD_TIDY, YC_MEMCMD_TIDY_AUTO };   /* TIDY: now; TIDY_AUTO i2 1 each night */
+/* what a bot asks its owner (core/bot/asks.c; RK_BOT's asks): a question of its own, or an automation it may not make, change or
+ * delete by itself; how it stands; how it is answered (CMD_BOT_ANSWER) */
+enum { YC_ASK_QUESTION, YC_ASK_AUTO };
+enum { YC_ASKED_OPEN, YC_ASKED_ANSWERED, YC_ASKED_REFUSED, YC_ASKED_EXPIRED, YC_ASKED_GONE };   /* ANSWERED: an automation's: done as asked; REFUSED: a question's: dismissed */
+enum { YC_ANSWER_REPLY, YC_ANSWER_DISMISS, YC_ANSWER_ACCEPT, YC_ANSWER_REFUSE };
 enum { YC_BOTRUN_RUNNING, YC_BOTRUN_DONE, YC_BOTRUN_FAILED, YC_BOTRUN_MISSED, YC_BOTRUN_SKIPPED, YC_BOTRUN_UNKNOWN, YC_BOTRUN_LIMITED,
        YC_BOTRUN_INTERRUPTED,     /* J50: cut off when the app went, not gone on with (its bot's "go on after a restart" off) */
        YC_BOTRUN_CAPPED,          /* BT4: reached its turns, minutes or tokens: stopped, its workers with it */

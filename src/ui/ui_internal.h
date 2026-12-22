@@ -47,6 +47,7 @@
  *     bots.c        bots: the dialog that makes one, its draft opened once its folder is there; its automations; the tray started
  *     botchannels.c a bot's channels in its settings: Telegram's token, state, owner to confirm, members, access asked for
  *     botmemory.c   a bot's memory: the lines waiting for the owner, the facts (edited, forgotten), the changes (undone)
+ *     botcards.c    a bot's cards in its conversation: an automation it made, what it asks its owner
  *     botpage.c     the bot page: its conversation beside its panel (chats, activity, memory, automations, settings)
  *     roles.c     bots (a role in the code): RK_ROLES, the settings' Bots page, a bot's dialog
  *     threadlist.c  the thread list: waiting ones pinned (answered in place), then each project's newest
@@ -996,6 +997,12 @@ void ui_bot_test_create(const char *name, const char *agent, const char *soul); 
 void ui_bot_test_close(void);
 void ui_bot_test_close_autos(void);
 void ui_bot_automations(int64_t bot);                   /* bots.c: its automations' dialog */
+void ui_bot_automation_edit(int64_t bot, int64_t id);   /* ... open on one, being edited */
+void ui_bot_when_words(const char *schedule, int64_t at, char *out, size_t cap);   /* "Every day 09:00", "Once, Wed 18:00"; a cron of its own as it is */
+void ui_bot_when_text(int64_t t, char *out, size_t cap);   /* "Wed 18:00" near, else the date */
+bool ui_bot_card(cui_ctx *ui, const ui_thread *t, const ui_item *it, const char *text);   /* botcards.c: a note with a card, drawn */
+void ui_bot_cards_test(int *autos, int *asks, int *open);
+int64_t ui_bot_cards_test_open(int64_t bot, int kind, int n);
 void ui_bot_channels_section(cui_ctx *ui, int64_t bot);   /* botchannels.c: roles.c's home section */
 void ui_bot_channels_test(int64_t bot, int *chans, int *pending, int *requests, int *members);
 void ui_bot_channels_test_confirm(void);

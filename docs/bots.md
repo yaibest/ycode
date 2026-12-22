@@ -238,3 +238,20 @@ bot 还在完善，先做成默认关闭；同时每个 bot 可以关掉“作�
 - **连着 3 次失败**：在一次运行的链结束时数（`counted`）：失败、到上限、`changed` 检查出错算一次，成功清零，限额等待和主人停的不算。到 3 次关掉，发 `EV_BOT_NOTE`：窗口不在前面时是系统通知，在前面时是一条提示。重新打开就从 0 数起。
 - **在 bot 的文件夹里 `start_thread` 不写角色**：跑起来的是这个 bot 自己、用它的 agent，所以上限按它的 agent 算，不按参数里写的那个（写了 mock ACP、实际跑在 mock Claude 上时，曾经拿到别家 agent 的模式名）。
 - **自测**：BOTFULL、BOTCAP（`src/ui/test/bottests.c`，这一批的自测都放这里）；`test_bot` 的 `test_bot_check` 和 `at` / `until`。真实 agent 的 BOTREAL 是手动的：`YCODE_BOTREAL_AGENT=claude-code YCODE_TEST_MODEL=haiku`，写一个文件再用命令删掉。12-23 跑过 claude-code（haiku）、codex-cli（gpt-5.6-luna）、antigravity 1.6.2：三个都没有一次权限请求。
+
+## 第 21 批第 2 步：bot 自己建自动化，问主人（2026-12-23，BT5、BT6、BT7、BT12）
+
+- **工具**在 `mcp.c` 的 `AUTO_TOOLS`（只列给 bot 自己的会话；它派出去的 worker 没有，调用时回“去问派你的会话”）。参数由 `bot/toolargs.c` 读（纯函数，`fuzz_toolargs`、`test_bot_toolargs`）：时间可以写本地的 `2026-12-24 18:00`、`18:00`（下一次）、`+30m` / `+2h` / `+3d`，或带时区；每种错都有一句说明哪个字段、应该什么样的话。`auto.c` 的消息 id 是给窗口看的，`autotool.c` 的 `why_of` 换成给 bot 的句子。
+- **谁能直接建**（`autotool.c`）：`turn_from` 是主人的、而且会话不低一档，直接生效；其余进 `asks.c`，等主人同意。一次运行可以关掉或删掉它自己那一个（`yc_auto_of_run`）。bot 不是完全访问时，带检查命令的一律先等同意。先用 `yc_auto_put(…, NULL)` 试一遍，不合格的不去麻烦主人。
+- **建好就跑一次检查**（`yc_auto_baseline`），输出放在工具的回复里：连接先挂着（`held` 6，最多 45 秒，因为有的客户端一个工具只给 60 秒），`yc_auto_looked` 来了再答。
+- **问主人**（`bot/asks.c`，表 `bot_asks`）：问题不占着一轮；答复是一条主人的消息，进原来的会话（会话没了就进主对话），开头写明答的是哪个问题。能答的地方：对话里的卡片、渠道私聊的按钮（id 从 2^41 起，直接带着问题的 id，所以重启后按钮照样有效）、或者主人直接在那个会话里说话（那句话就算答复，`yc_asks_owner_spoke`）。先答的算，后来的提示“已经不等答复了”。14 天过期，告诉它。没有选项的问题在渠道上只是一句话：在它被问的那个聊天里回话就行；别的会话里问的，等第 6 步的“回复哪条消息”。
+- **上限**：每个会话 3 个问题、每个 bot 20 个；等同意的自动化 16 个；已答的每个 bot 留 200 行，`RK_BOT` 带最近 100 个（没答的在前）。
+- **卡片**（`ui/views/botcards.c`）：core 在会话里加一条 `IT_INFO`，标题是 `auto:<id>` 或 `ask:<id>`，正文是一句完整的话（手机、旧版本照读）。桌面从 `RK_BOT` 画，所以总是现在的样子；只有看得见的卡片才用这个资源。编辑打开自动化对话框的那一项。表单加了“只一次”、结束时间、检查怎么算、运行一次就结束、低一档。
+- **AGENTS.md** 四段规则，全文约 3.4 KB（单元测试断言不超过 6 KB）。
+- **自测** BOTASK（三次启动，900×700）；BOTWATCH 是手动的真实 agent 测试（`YCODE_BOTREAL_AGENT=<agent>`、`YCODE_TEST_MODEL=<model>`）：一句“每分钟看一眼这个文件，状态变了就告诉我”，等 3 分钟没变化，再改文件。12-23 跑过三个，都只用这一句话就建成一个带检查命令、`changed` 才叫它的每分钟自动化，没变化的那几分钟不起会话（运行记成“没有变化”，token 为 0）：
+
+| agent | 改了文件之后多久说出来 |
+|---|---|
+| antigravity | 22 秒 |
+| claude-code（haiku） | 29 秒 |
+| codex-cli（gpt-5.6-luna） | 29 秒 |

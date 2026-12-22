@@ -580,6 +580,15 @@ int64_t yc_store_auto_save(const yc_auto_row *a) {
     return a->id ? a->id : sqlite3_last_insert_rowid(db);
 }
 
+int64_t yc_store_auto_last(int64_t id, int *status) {
+    sqlite3_stmt *st = prep("SELECT started, status FROM bot_runs WHERE automation_id = ? ORDER BY id DESC LIMIT 1");
+    sqlite3_bind_int64(st, 1, id);
+    int64_t at = 0;
+    if (st && sqlite3_step(st) == SQLITE_ROW) { at = sqlite3_column_int64(st, 0); *status = sqlite3_column_int(st, 1); }
+    sqlite3_finalize(st);
+    return at;
+}
+
 char *yc_store_auto_seen(int64_t id) {
     sqlite3_stmt *st = prep("SELECT check_seen FROM automations WHERE id = ?");
     sqlite3_bind_int64(st, 1, id);
@@ -603,8 +612,43 @@ void yc_store_auto_delete(int64_t id) {
     step_done(st);
 }
 
-void yc_store_bot_forget(int64_t bot) {   /* a deleted bot's automations and runs */
+/* ---- what a bot asks its owner (schema 38, core/bot/asks.c) ---- */
+int64_t yc_store_ask_save(const yc_ask_row *a) {
+    sqlite3_stmt *st;
+    if (!a->id) {
+        st = prep("INSERT INTO bot_asks(bot_id, thread_id, kind, question, detail, options, payload, state, created) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)");
+        sqlite3_bind_int64(st, 1, a->bot); sqlite3_bind_int64(st, 2, a->thread); sqlite3_bind_int(st, 3, a->kind); bind_text(st, 4, a->question);
+        bind_text(st, 5, a->detail); bind_text(st, 6, a->options); bind_text(st, 7, a->payload); sqlite3_bind_int(st, 8, a->state);
+        sqlite3_bind_int64(st, 9, a->created);
+        step_done(st);
+        return sqlite3_last_insert_rowid(db);
+    }
+    st = prep("UPDATE bot_asks SET state = ?, answer = ?, answered = ? WHERE id = ?");
+    sqlite3_bind_int(st, 1, a->state); bind_text(st, 2, a->answer); sqlite3_bind_int64(st, 3, a->answered); sqlite3_bind_int64(st, 4, a->id);
+    step_done(st);
+    if (a->state) {
+        st = prep("DELETE FROM bot_asks WHERE bot_id = ?1 AND state != 0 AND id NOT IN (SELECT id FROM bot_asks WHERE bot_id = ?1 AND state != 0 ORDER BY id DESC LIMIT ?2)");
+        sqlite3_bind_int64(st, 1, a->bot); sqlite3_bind_int(st, 2, YC_ASKS_KEPT);
+        step_done(st);
+    }
+    return a->id;
+}
+
+void yc_store_load_asks(void (*row)(void *u, const yc_ask_row *a), void *u) {
+    sqlite3_stmt *st = prep("SELECT id, bot_id, thread_id, created, kind, question, detail, options, payload FROM bot_asks WHERE state = 0 ORDER BY id");
+    while (st && sqlite3_step(st) == SQLITE_ROW) {
+        yc_ask_row a = { .id = sqlite3_column_int64(st, 0), .bot = sqlite3_column_int64(st, 1), .thread = sqlite3_column_int64(st, 2), .created = sqlite3_column_int64(st, 3),
+                         .kind = sqlite3_column_int(st, 4), .question = col(st, 5), .detail = col(st, 6), .options = col(st, 7), .payload = col(st, 8) };
+        row(u, &a);
+    }
+    sqlite3_finalize(st);
+}
+
+void yc_store_bot_forget(int64_t bot) {   /* a deleted bot's automations, runs and questions */
     sqlite3_stmt *st = prep("DELETE FROM bot_runs WHERE bot_id = ?");
+    sqlite3_bind_int64(st, 1, bot);
+    step_done(st);
+    st = prep("DELETE FROM bot_asks WHERE bot_id = ?");
     sqlite3_bind_int64(st, 1, bot);
     step_done(st);
     st = prep("DELETE FROM automations WHERE bot_id = ?");
@@ -681,6 +725,7 @@ int yc_store_runs_unknown(void) {   /* at start: the ones left running (quit or 
 
 /* RK_BOT (the pool): a bot's automations and latest runs as JSON, through a read-only connection */
 #define YC_BOT_RUNS_SHOWN 50
+#define YC_BOT_ASKS_SHOWN 100   /* what it asks: the open ones (36 at most) first */
 char *yc_store_bot_json(int64_t bot, size_t *n) {
     if (!db_path) return NULL;
     sqlite3 *rd = NULL;
@@ -740,6 +785,28 @@ char *yc_store_bot_json(int64_t bot, size_t *n) {
             yyjson_mut_obj_add_int(d, o, "ended", sqlite3_column_int64(st, 6));
             yyjson_mut_obj_add_int(d, o, "status", sqlite3_column_int(st, 7));
             yyjson_mut_obj_add_strcpy(d, o, "note", col(st, 8) ? col(st, 8) : "");
+        }
+        sqlite3_finalize(st);
+    }
+    /* BT7: what it asks: the open ones, then the latest answered (their cards in the conversations still say how) */
+    yyjson_mut_val *asks = yyjson_mut_obj_add_arr(d, root, "asks");
+    ok = ok && sqlite3_prepare_v2(rd, "SELECT id, kind, thread_id, question, detail, options, payload, state, answer, created, answered FROM bot_asks"
+                                      " WHERE bot_id = ? ORDER BY state != 0, id DESC LIMIT ?", -1, &st, NULL) == SQLITE_OK;
+    if (ok) {
+        sqlite3_bind_int64(st, 1, bot);
+        sqlite3_bind_int(st, 2, YC_BOT_ASKS_SHOWN);
+        while (sqlite3_step(st) == SQLITE_ROW) {
+            yyjson_mut_val *o = yyjson_mut_arr_add_obj(d, asks);
+            yyjson_mut_obj_add_int(d, o, "id", sqlite3_column_int64(st, 0));
+            yyjson_mut_obj_add_int(d, o, "kind", sqlite3_column_int(st, 1));
+            yyjson_mut_obj_add_int(d, o, "thread", sqlite3_column_int64(st, 2));
+            static const char *const texts[2][2] = { { "question", "detail" }, { "options", "payload" } };   /* the latter two: JSON as they are */
+            for (int k = 0; k < 2; k++) yyjson_mut_obj_add_strcpy(d, o, texts[0][k], col(st, 3 + k) ? col(st, 3 + k) : "");
+            for (int k = 0; k < 2; k++) if (col(st, 5 + k)) yyjson_mut_obj_add_val(d, o, texts[1][k], yyjson_mut_rawcpy(d, col(st, 5 + k)));
+            yyjson_mut_obj_add_int(d, o, "state", sqlite3_column_int(st, 7));
+            yyjson_mut_obj_add_strcpy(d, o, "answer", col(st, 8) ? col(st, 8) : "");
+            yyjson_mut_obj_add_int(d, o, "created", sqlite3_column_int64(st, 9));
+            yyjson_mut_obj_add_int(d, o, "answered", sqlite3_column_int64(st, 10));
         }
         sqlite3_finalize(st);
     }

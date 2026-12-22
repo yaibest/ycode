@@ -5,6 +5,11 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include <ykit/i18n.h>
+
+/* YKit's words (the built-in themes' names) need its catalog and CUI: not this target's, so none here */
+const kit_tr_catalog kit_tr_kit = { 0 };
+const char *kit_tr(const kit_tr_catalog *c, int id) { (void)c; (void)id; return ""; }
 
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     kit_theme_tokens t;

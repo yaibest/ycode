@@ -690,8 +690,11 @@ void yc_item_emit(yc_thread *t, yc_item *it) {
     yc_emit(m);
 }
 
-void yc_add_note(yc_thread *t, int kind, const char *text) {
+void yc_add_note(yc_thread *t, int kind, const char *text) { yc_add_note_titled(t, kind, NULL, text); }
+
+void yc_add_note_titled(yc_thread *t, int kind, const char *title, const char *text) {
     yc_item *it = yc_item_new(t, kind);
+    it->title = yb_strdup(title);
     yb_buf_puts(&it->text, text);
     yc_item_emit(t, it);
     yc_item_save(t, it);

@@ -406,3 +406,16 @@ core-desk-refused = 那台电脑拒绝了远程桌面。
 core-desk-service-on = 远程桌面的系统服务装好了。
 core-desk-service-off = 远程桌面的系统服务卸载了。
 core-desk-service-failed = 远程桌面的系统服务没能改动（需要管理员）。
+
+# 第 21 批 BT5、BT7：bot 自己建的自动化、它问主人的事（core/bot/autotool.c、asks.c）。$a 是名字
+core-auto-made = 建了自动化“{ $a }”。
+core-auto-changed = 改了自动化“{ $a }”。
+core-auto-on = 打开了自动化“{ $a }”。
+core-auto-off = 关掉了自动化“{ $a }”。
+core-auto-deleted = 删掉了自动化“{ $a }”。
+core-ask-auto-new = 它想建自动化“{ $a }”，同意吗？
+core-ask-auto-change = 它想改自动化“{ $a }”，同意吗？
+core-ask-auto-delete = 它想删掉自动化“{ $a }”，同意吗？
+core-ask-said = 它问你：{ $a }
+core-ask-answered = 这个已经不等答复了。
+core-bot-asks = { $a } 问你

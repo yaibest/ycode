@@ -27,6 +27,7 @@
 #define MCP_STARTS 8          /* threads one thread may start (G40: counted from threads.origin, a restart gives no more) */
 #define MCP_WAIT_DEFAULT 30   /* wait_thread's timeout, seconds, unless asked (at most MCP_WAIT_MAX). G42: short; a thread's end */
 #define MCP_WAIT_MAX 45       /* wakes the one that started it (G41), so it does not wait its turn away */
+#define MCP_LOOK_SECONDS 45     /* an automation's first look (its check has 60 s): answered without it after this (a client may give a tool a minute) */
 #define MCP_MEMORY_SECONDS 30   /* a memory tool's answer (its file written on the IO lane) waits at most this long */
 #define REPORT_REPLY (8u << 10)   /* G43: a report's reply, cut there (read_thread has it whole) */
 #define MCP_READ_MAX (64u << 10)   /* read_thread's text, its newest part kept */
@@ -39,8 +40,9 @@ typedef struct conn {
     bool closing;
     /* a request held (wait_thread, or read_thread while the items are read) */
     int held;                 /* 0 none, 1 wait, 2 read, 3 start (its worktree being made), 4 memory, 5 ask (J57: tell_driver
-                               * waiting for its driver's answer; held_thread the one asking) */
+                               * waiting for its driver's answer; held_thread the one asking), 6 an automation's first look (held_auto) */
     int64_t held_thread;
+    int64_t held_auto;        /* 6: the automation */
     int64_t held_by;          /* the thread whose call it is (G47: who waits for whom) */
     int ask;                  /* 5: the question's number (send_to_thread's reply_to) */
     char *answer;             /* 5: the answer come, waiting for a place among the agents at work (G46) */
@@ -280,6 +282,36 @@ static const char REPLY_TOOL[] =
     "last message is still sent as the answer at the end (end it with NO_REPLY to send nothing more).\",\"inputSchema\":{\"type\":"
     "\"object\",\"properties\":{\"text\":{\"type\":\"string\"}},\"required\":[\"text\"]}}";
 
+/* batch 21 BT5, BT7: a bot's own conversations only (not the workers it sends out) */
+#define WHEN_ARGS "\"schedule\":{\"type\":\"string\",\"description\":\"When it repeats: 5 fields of cron in local time, e.g. 0 9 * * 1-5 (9:00 on weekdays), " \
+    "* * * * * with a check (looked at every minute). Without a check, every 5 minutes at most.\"}," \
+    "\"at\":{\"type\":\"string\",\"description\":\"One time instead of a schedule, local: 2026-12-24 18:00, 18:00 (the next one), or from now +30m, +2h, +3d.\"}," \
+    "\"check\":{\"type\":\"string\",\"description\":\"A shell command run in your folder first, with your login environment, 60 s at most. It costs no tokens. What it prints is given to you.\"}," \
+    "\"check_when\":{\"type\":\"string\",\"enum\":[\"success\",\"changed\"],\"description\":\"success (default): you are woken when it exits 0. changed: when it exits 0 and prints something else than " \
+    "last time (print only what matters: no times, no counters).\"}," \
+    "\"once\":{\"type\":\"boolean\",\"description\":\"Over after the first time it wakes you: to wait for something.\"}," \
+    "\"until\":{\"type\":\"string\",\"description\":\"When it ends, written as at. With once and a check you are told then that it did not come.\"}," \
+    "\"runs_in\":{\"type\":\"string\",\"enum\":[\"main\",\"new\"],\"description\":\"Your main conversation, or a new one each time. Default: main when made there, else new.\"}," \
+    "\"permission\":{\"type\":\"string\",\"enum\":[\"same\",\"low\"],\"description\":\"low: its runs may do less than you may. For what strangers can write to (public issues, mail).\"}"
+static const char AUTO_TOOLS[] =
+    ",{\"name\":\"list_automations\",\"description\":\"Your automations: id, name, state, when and the next time, check, the last run; what waits for your owner to "
+    "agree; and the local time now.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}},"
+    "{\"name\":\"create_automation\",\"description\":\"Have yourself woken later: a reminder (at), something repeated (schedule), or something waited for or watched (schedule "
+    "and check: woken only when the check says so, no tokens until then). ycode keeps it when this session ends, which your CLI's own timers do not: use this, never those, and never sleep "
+    "or poll in a turn. Answers with the next time and what the check says now. In a turn your owner did not begin it waits for them to agree.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{"
+    "\"name\":{\"type\":\"string\",\"description\":\"A few words your owner knows it by.\"},"
+    "\"prompt\":{\"type\":\"string\",\"description\":\"What to do when woken, complete on its own: ids, links, whom to tell.\"}," WHEN_ARGS "},\"required\":[\"name\",\"prompt\"]}},"
+    "{\"name\":\"update_automation\",\"description\":\"Change one of your automations: only the fields given. enabled false turns it off (a run may do so to its own automation: "
+    "what it waited for has come).\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"integer\"},\"name\":{\"type\":\"string\"},\"prompt\":{\"type\":\"string\"},"
+    "\"enabled\":{\"type\":\"boolean\"}," WHEN_ARGS "},\"required\":[\"id\"]}},"
+    "{\"name\":\"delete_automation\",\"description\":\"Delete one of your automations (a run may delete its own).\",\"inputSchema\":{\"type\":\"object\",\"properties\":{"
+    "\"id\":{\"type\":\"integer\"}},\"required\":[\"id\"]}},"
+    "{\"name\":\"ask_owner\",\"description\":\"Ask your owner something you may not decide (AGENTS.md says what). They get it wherever they are. It does not wait: end your turn after it; "
+    "the answer comes to you here as a message, maybe much later. Decide everything else yourself.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{"
+    "\"question\":{\"type\":\"string\",\"description\":\"One sentence they can answer without reading this conversation.\"},"
+    "\"options\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"description\":\"2 to 4 short answers to pick from (they may write another); leave it out for an open question.\"},"
+    "\"detail\":{\"type\":\"string\",\"description\":\"What they need to decide: what changed, the risk, a link.\"}},\"required\":[\"question\"]}}";
+
 /* J57: a thread another drives only */
 static const char TELL_TOOL[] =
     ",{\"name\":\"tell_driver\",\"description\":\"Tell the thread that drives you (it started you with start_thread) something "
@@ -298,8 +330,8 @@ static const char PROJ_TOOL[] =
 static void send_tools(conn *c, const char *id, const yc_thread *me) {
     bool mem = me && !me->worktree && yc_bot_of_project(me->project), tell = me && me->driven > 0;
     if (!mem && !tell) { send_result(c, id, TOOLS); return; }
-    char *all = yb_printf("%.*s%s%s%s%s]}", (int)(sizeof TOOLS - 1 - 2), TOOLS, tell ? TELL_TOOL : "", mem ? MEM_TOOLS : "", mem ? PROJ_TOOL : "",
-                          mem ? REPLY_TOOL : "");   /* (TOOLS ends "]}") */
+    char *all = yb_printf("%.*s%s%s%s%s%s]}", (int)(sizeof TOOLS - 1 - 2), TOOLS, tell ? TELL_TOOL : "", mem ? MEM_TOOLS : "", mem ? PROJ_TOOL : "",
+                          mem ? REPLY_TOOL : "", mem && !tell ? AUTO_TOOLS : "");   /* (TOOLS ends "]}") */
     send_result(c, id, all);
     free(all);
 }
@@ -495,6 +527,17 @@ void yc_mcp_memory_done(int64_t thread, const char *text, bool error) {
         }
 }
 
+static void answer_auto(conn *c, const char *text) {
+    send_tool(c, c->held_id, text, false);
+    c->held = 0;
+    free(c->held_id);
+    c->held_id = NULL;
+}
+
+void yc_mcp_auto_done(int64_t id, const char *text) {   /* BT5: an automation's check looked at the first time */
+    for (conn *c = conns; c; c = c->next) if (c->held == 6 && c->held_auto == id) { answer_auto(c, text); drain(c); return; }
+}
+
 void yc_mcp_worktree_settled(yc_thread *t, bool ready) {
     (void)ready;
     for (conn *c = conns; c; c = c->next)
@@ -675,6 +718,25 @@ static void call_tool(conn *c, token *me, const char *id, yyjson_val *params) {
         else send_tool(c, id, now ? now : "?", true);
         free(now);
         return;
+    }
+    if (strstr(name, "_automation") || !strcmp(name, "ask_owner")) {   /* BT5, BT7: a bot's own conversations */
+        static const char *const NAMES[] = { "list_automations", "create_automation", "update_automation", "delete_automation", "ask_owner" };
+        size_t k = 0;
+        while (k < sizeof NAMES / sizeof NAMES[0] && strcmp(NAMES[k], name)) k++;
+        if (k < sizeof NAMES / sizeof NAMES[0]) {
+            if (!home_bot(caller) || caller->driven > 0) {
+                send_tool(c, id, caller->driven > 0 ? "That is for the thread that drives you: ask it with tell_driver." : "That is for a bot's own conversations.", true);
+                return;
+            }
+            char *now = NULL;
+            bool error = false;
+            int64_t aid = 0;
+            if (!strcmp(name, "ask_owner")) now = yc_ask_tool(caller, args, &error);
+            else if (yc_auto_tool(caller, name, args, &now, &error, &aid)) { hold(c, 6, caller->id, MCP_LOOK_SECONDS, id); c->held_auto = aid; return; }
+            send_tool(c, id, now, error);
+            free(now);
+            return;
+        }
     }
     if (!strcmp(name, "reply")) {   /* bot step 3: a line to the channel's chat now */
         int r = home_bot(caller) ? yc_botchan_reply_tool(caller, yyjson_get_str(yyjson_obj_get(args, "text"))) : 1;
@@ -942,6 +1004,8 @@ static void on_tick(uv_timer_t *h) {
         if (c->held == 3) {   /* a start: its worktree's end answers it (yc_mcp_worktree_settled); this for one too slow */
             if (t->wt_state != YC_WT_PREPARING) answer_start(c, t);
             else if (now > c->held_until) { yc_wt_cancel(t); c->held_until = now + 60; }   /* the rollback's end answers */
+        } else if (c->held == 6) {   /* BT5: a first look too slow for a client's own limit */
+            if (now > c->held_until) { char *late = yc_auto_tool_late(c->held_auto); answer_auto(c, late); free(late); }
         } else if (c->held == 5) {   /* J57: an ask: its answer when there is a place (G46), its turn gone, or its time up */
             if (c->answer) { if (yc_agents_room()) answer_ask(c, t, c->answer, false); }
             else if (t->status != TH_RUNNING && t->status != TH_STARTING) answer_ask(c, t, "Your turn ended before an answer came.", true);

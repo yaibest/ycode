@@ -29,6 +29,7 @@
 #define REPLY_MAX (32u << 10)       /* an answer's bytes kept for sending (the channel cuts to its own size) */
 #define QUESTIONS_MAX 32            /* requests asked on channels and not answered yet; past it the oldest is forgotten (the card stays) */
 #define QUESTION_FIRST (1LL << 40)  /* questions' ids, apart from the outbox's (a send's outcome names one or the other) */
+#define ASK_FIRST (1LL << 41)       /* what a bot asks (asks.c): this and its id, so a button still answers it after a restart */
 
 enum { EV_RECEIVED, EV_RUNNING, EV_DONE, EV_REFUSED, EV_EXPIRED, EV_IGNORED };
 
@@ -270,7 +271,31 @@ void yc_botchan_permission(yc_thread *t, yc_item *it) {
     free(text);
 }
 
+/* ---- BT7: what a bot asks (asks.c), to the owner's private chat on each of its channels, a button an option; a question
+ * with none, or one that cannot go now, waits in the outbox as words (answered on the computer, or by writing in the chat it
+ * was asked in) ---- */
+static void ask_row(void *u, int64_t chan) {
+    struct { int64_t ask; const char *text; const char *const *options; int n; } *k = u;
+    const char *owner = yc_chan_owner(chan);
+    if (!owner) return;
+    if (k->n && yc_chan_send(chan, ASK_FIRST + k->ask, owner, k->text, k->options, k->n)) return;
+    yb_buf b = { 0 };
+    yb_buf_puts(&b, k->text);
+    for (int i = 0; i < k->n; i++) { yb_buf_puts(&b, i ? "\n- " : "\n\n- "); yb_buf_puts(&b, k->options[i]); }
+    reply(chan, owner, b.p);
+    yb_buf_free(&b);
+}
+
+void yc_botchan_ask(yc_thread *t, int64_t bot, int64_t ask, const char *text, const char *const *options, int n) {
+    char *full = yb_printf("%s \xc2\xb7 %s\n\n%s", yc_bot_name(bot) ? yc_bot_name(bot) : "?", t->title ? t->title : "?", text), *c = cleaned(full);
+    struct { int64_t ask; const char *text; const char *const *options; int n; } k = { ask, c, options, n };
+    yc_chans_each(bot, ask_row, &k);
+    free(full);
+    free(c);
+}
+
 void yc_botchan_sent(int64_t id, int result, const char *why) {
+    if (id >= ASK_FIRST) return;   /* (not sent: its card is on the computer) */
     if (id >= QUESTION_FIRST) {   /* a question: it went or not (not sent: the card on the desktop is still there) */
         if (result != YC_CH_SENT_OK) for (int i = 0; i < QUESTIONS_MAX; i++) if (qs[i].id == id) q_free(&qs[i]);
         return;
@@ -286,6 +311,13 @@ void yc_botchan_answer(int64_t chan, int64_t id, int choice, const char *from_id
     question *q = NULL;
     for (int i = 0; i < QUESTIONS_MAX; i++) if (qs[i].id == id && qs[i].chan == chan) q = &qs[i];
     if (!owner || !from_id || strcmp(owner, from_id)) { if (from_id) reply(chan, from_id, ONLY_OWNER); return; }
+    if (id >= ASK_FIRST) {   /* BT7: what its bot asked */
+        const char *said = yc_ask_choose(id - ASK_FIRST, choice);
+        char *line = said ? yb_printf("\xe2\x86\x92 %s", said) : NULL;
+        reply(chan, owner, said ? line : ANSWERED_ALREADY);
+        free(line);
+        return;
+    }
     yc_thread *t = q ? yc_thread_get(q->thread) : NULL;
     if (!q || !t || choice < 0 || choice >= q->n) { reply(chan, owner, ANSWERED_ALREADY); if (q) q_free(q); return; }
     char *said = yb_printf("%s \xc2\xb7 %s", q->name[choice], kind_name(yc_chan_kind(chan)));
