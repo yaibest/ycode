@@ -11,6 +11,7 @@
 #include "client/views.h"
 #include "base/util.h"
 #include "os/fs.h"
+#include "proto/cronsay.h"
 #include "proto/envroute.h"
 #include "proto/items.h"
 #include "proto/msg.h"
@@ -829,6 +830,73 @@ static void test_activity(void) {
     CHECK(parse("{\"op\":\"bg_stop\",\"thread\":40}", &op));
 }
 
+/* the bots' part of what waits (EV_BOT's counts, RK_BOT_HOME), and answering it */
+static void test_bots(void) {
+    ui_res_test_reset();
+    ui_res_hooks(sent);
+    cmodel_reset();
+    cmodel_dirty_clear();
+    yc_msg *m = ev(EV_BOT);   /* one with nothing waiting: no resource asked for */
+    m->ver = 1; m->project = 5; m->s1 = yb_strdup("Quiet"); m->i3 = 4; m->seq = 3;   /* (3 requests: its threads' own) */
+    apply(m);
+    CHECK(cmodel_bot_count() == 1 && cmodel_is_dirty("bots"));
+    cmodel_dirty_clear();
+    m = ev(EV_BOT); m->ver = 1; m->project = 5; m->s1 = yb_strdup("Quiet"); m->i3 = 5; m->seq = 2;
+    apply(m);
+    CHECK(!cmodel_is_dirty("bots"));   /* (nothing of it that shows) */
+    uint64_t none = ycc_view_use("bots");
+    yyjson_doc *d = view("bots");
+    CHECK(ycc_view_ready() && yyjson_get_int(yyjson_obj_get(yyjson_doc_get_root(d), "count")) == 0 && yyjson_arr_size(yyjson_obj_get(yyjson_doc_get_root(d), "waiting")) == 0);
+    yyjson_doc_free(d);
+    m = ev(EV_BOT); m->ver = 2; m->project = 6; m->s1 = yb_strdup("GitLab"); m->i3 = 4 | 1 << 8; m->seq = 3 << 8 | 1 << 16;
+    apply(m);
+    d = view("bots");
+    CHECK(!ycc_view_ready() && yyjson_get_int(yyjson_obj_get(yyjson_doc_get_root(d), "count")) == 5);
+    yyjson_doc_free(d);
+    const char *home =
+           "{\"automations\":[{\"id\":7,\"name\":\"Nightly\",\"enabled\":false,\"fails\":3,\"last_note\":\"boom\"},{\"id\":8,\"name\":\"Off\",\"enabled\":false,\"fails\":0}],"
+           "\"asks\":[{\"id\":21,\"kind\":0,\"thread\":40,\"question\":\"Merge?\",\"detail\":\"MR 5\",\"options\":[\"Yes\",\"No\"],\"state\":0,\"created\":9},"
+           "{\"id\":22,\"kind\":1,\"question\":\"Watch\",\"payload\":{\"op\":\"create\",\"fields\":{\"prompt\":\"look\",\"schedule\":\"*/7 9-18 * * 1-5\",\"precheck\":\"glab\",\"check_when\":1}},\"state\":0},"
+           "{\"id\":23,\"kind\":1,\"question\":\"Old\",\"payload\":{\"op\":\"delete\",\"id\":7},\"state\":0},"
+           "{\"id\":20,\"kind\":0,\"question\":\"Before\",\"state\":1}],"
+           "\"memory\":[{\"id\":3,\"label\":\"Ann\",\"line\":\"- (user) short\",\"text\":\"short\"}]}";
+    feed(RK_BOT_HOME, 2, 0, NULL, home, strlen(home));
+    CHECK(ycc_view_use("bots") != none);
+    d = view("bots");
+    yyjson_val *l = yyjson_obj_get(yyjson_doc_get_root(d), "waiting"), *x = yyjson_arr_get(l, 0), *w;
+    CHECK(ycc_view_ready() && yyjson_arr_size(l) == 5);
+    CHECK(yyjson_equals_str(yyjson_obj_get(x, "kind"), "question") && yyjson_get_int(yyjson_obj_get(x, "id")) == 21 && yyjson_get_int(yyjson_obj_get(x, "bot")) == 2
+          && yyjson_equals_str(yyjson_obj_get(x, "name"), "GitLab") && yyjson_arr_size(yyjson_obj_get(x, "options")) == 2 && yyjson_get_int(yyjson_obj_get(x, "thread")) == 40);
+    x = yyjson_arr_get(l, 1);
+    w = yyjson_obj_get(x, "when");
+    CHECK(yyjson_equals_str(yyjson_obj_get(x, "kind"), "new") && yyjson_get_int(yyjson_obj_get(w, "day")) == YC_SAY_WORKDAYS && yyjson_get_int(yyjson_obj_get(w, "every")) == 7
+          && yyjson_get_int(yyjson_obj_get(w, "h")) == 9 && yyjson_get_int(yyjson_obj_get(w, "h2")) == 18 && yyjson_get_bool(yyjson_obj_get(x, "changed")));
+    CHECK(yyjson_equals_str(yyjson_obj_get(yyjson_arr_get(l, 2), "kind"), "delete") && !yyjson_obj_get(yyjson_arr_get(l, 2), "when"));
+    x = yyjson_arr_get(l, 3);
+    CHECK(yyjson_equals_str(yyjson_obj_get(x, "kind"), "stopped") && yyjson_get_int(yyjson_obj_get(x, "id")) == 7 && yyjson_equals_str(yyjson_obj_get(x, "detail"), "boom"));
+    x = yyjson_arr_get(l, 4);
+    CHECK(yyjson_equals_str(yyjson_obj_get(x, "kind"), "memory") && yyjson_equals_str(yyjson_obj_get(x, "title"), "short") && yyjson_equals_str(yyjson_obj_get(x, "from"), "Ann"));
+    yyjson_doc_free(d);
+    m = ev(EV_BOT_GONE); m->ver = 2;
+    apply(m);
+    d = view("bots");
+    CHECK(cmodel_bot_count() == 1 && yyjson_arr_size(yyjson_obj_get(yyjson_doc_get_root(d), "waiting")) == 0);
+    yyjson_doc_free(d);
+    ycc_op op;
+    CHECK(!parse("{\"op\":\"bot_answer\",\"id\":21,\"how\":\"reply\",\"option\":1}", &op) && op.msg->kind == CMD_BOT_ANSWER && op.msg->ver == 21 && op.msg->i1 == YC_ANSWER_REPLY && op.msg->i2 == 1);
+    ycc_op_free(&op);
+    CHECK(!parse("{\"op\":\"bot_answer\",\"id\":21,\"how\":\"reply\",\"text\":\"later\"}", &op) && op.msg->i2 == -1 && !strcmp(op.msg->s1, "later"));
+    ycc_op_free(&op);
+    CHECK(!parse("{\"op\":\"bot_answer\",\"id\":22,\"how\":\"accept\"}", &op) && op.msg->i1 == YC_ANSWER_ACCEPT);
+    ycc_op_free(&op);
+    CHECK(parse("{\"op\":\"bot_answer\",\"id\":21,\"how\":\"reply\"}", &op) && parse("{\"op\":\"bot_answer\",\"id\":21,\"how\":\"x\"}", &op) && parse("{\"op\":\"bot_answer\",\"how\":\"accept\"}", &op));
+    CHECK(!parse("{\"op\":\"bot_memory\",\"bot\":2,\"id\":3,\"take\":true}", &op) && op.msg->kind == CMD_BOT_MEMORY && op.msg->ver == 2 && op.msg->i1 == YC_MEMCMD_ACCEPT && op.msg->i2 == 3);
+    ycc_op_free(&op);
+    CHECK(parse("{\"op\":\"bot_memory\",\"bot\":2,\"id\":3}", &op));
+    CHECK(!parse("{\"op\":\"automation_on\",\"id\":7}", &op) && op.msg->kind == CMD_AUTOMATION_SET && op.msg->ver == 7 && !strcmp(op.msg->s1, "{\"enabled\":true}"));
+    ycc_op_free(&op);
+}
+
 /* translation: a reply's started and stopped, a failed send's retried or sent as written, a setting set; the settings the
  * core sent come out as they came */
 static void test_translate(void) {
@@ -909,6 +977,7 @@ int main(int argc, char **argv) {
     test_runs();
     test_activity();
     test_translate();
+    test_bots();
     test_questions();
     test_vcache(dir);
     char rm[600];

@@ -3,6 +3,7 @@
  * projects are listed apart in the thread list (threadlist.c). The records are the core's (EV_BOT); this is a copy. */
 #include "ui/ui_internal.h"
 #include "proto/link.h"
+#include "proto/cronsay.h"
 #include "ui/views/roleform.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -253,26 +254,17 @@ void ui_bot_when_words(const char *cron, int64_t at, char *out, size_t cap) {
         TRF(out, cap, bot_when_once, TS("when", w));
         return;
     }
-    char mi[24], ho[24], dom[24], mon[24], dow[24], each[48] = "", past;
-    if (sscanf(cron, "%23s %23s %23s %23s %23s %c", mi, ho, dom, mon, dow, &past) == 5 && !strcmp(dom, "*") && !strcmp(mon, "*")) {
-        int m = -1, h = -1, h2 = -1, n = 0, used = 0;
-        const char *names[7] = { TR(bot_sun), TR(bot_mon), TR(bot_tue), TR(bot_wed), TR(bot_thu), TR(bot_fri), TR(bot_sat) };
-        const char *day = !strcmp(dow, "*") ? TR(bot_day_every) : !strcmp(dow, "1-5") ? TR(bot_day_work) : dow[0] >= '0' && dow[0] <= '6' && !dow[1] ? names[dow[0] - '0'] : NULL;
-        bool at_minute = sscanf(mi, "%d%n", &m, &used) == 1 && !mi[used] && m >= 0 && m < 60, any_hour = !strcmp(ho, "*");
-        if (!strcmp(mi, "*") || !strcmp(mi, "*/1")) yb_snprintf(each, sizeof each, "%s", TR(bot_when_minute));
-        else if (sscanf(mi, "*/%d%n", &n, &used) == 1 && !mi[used] && n > 1 && n < 60) TRF(each, sizeof each, bot_when_minutes, TN("n", n));
-        else if (at_minute && !(any_hour && m)) yb_snprintf(each, sizeof each, "%s", TR(bot_every_hour));   /* (past the hour each hour: as it is written) */
-        if (*each && any_hour && !strcmp(dow, "*")) { yb_snprintf(out, cap, "%s", each); return; }
-        if (at_minute && day && sscanf(ho, "%d%n", &h, &used) == 1 && !ho[used] && h >= 0 && h < 24) { yb_snprintf(out, cap, "%s %02d:%02d", day, h, m); return; }
-        if (*each && day && sscanf(ho, "%d-%d%n", &h, &h2, &used) == 2 && !ho[used] && h >= 0 && h2 > h && h2 < 24) {
-            char hours[24];
-            yb_snprintf(hours, sizeof hours, "%d\xe2\x80\x93%d", h, h2);
-            TRF(out, cap, bot_when_window, TS("days", day), TS("hours", hours), TS("each", each));
-            return;
-        }
-        if (*each && day && any_hour) { yb_snprintf(out, cap, "%s \xc2\xb7 %s", day, each); return; }
-    }
-    yb_snprintf(out, cap, "%s", cron);
+    yc_cron_say w = yc_cron_words(cron);
+    if (w.how == YC_SAY_RAW) { yb_snprintf(out, cap, "%s", cron); return; }
+    const char *names[7] = { TR(bot_sun), TR(bot_mon), TR(bot_tue), TR(bot_wed), TR(bot_thu), TR(bot_fri), TR(bot_sat) };
+    const char *day = w.day == YC_SAY_DAILY ? TR(bot_day_every) : w.day == YC_SAY_WORKDAYS ? TR(bot_day_work) : names[w.day];
+    if (w.how == YC_SAY_AT) { yb_snprintf(out, cap, "%s %02d:%02d", day, w.h, w.m); return; }
+    char each[48], hours[24];
+    if (w.every == 1 || w.every == 60) yb_snprintf(each, sizeof each, "%s", w.every == 1 ? TR(bot_when_minute) : TR(bot_every_hour));
+    else TRF(each, sizeof each, bot_when_minutes, TN("n", w.every));
+    if (w.h < 0) { yb_snprintf(out, cap, "%s%s%s", w.day == YC_SAY_DAILY ? "" : day, w.day == YC_SAY_DAILY ? "" : " \xc2\xb7 ", each); return; }
+    yb_snprintf(hours, sizeof hours, "%d\xe2\x80\x93%d", w.h, w.h2);
+    TRF(out, cap, bot_when_window, TS("days", day), TS("hours", hours), TS("each", each));
 }
 
 static const char *status_text(int s) {

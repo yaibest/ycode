@@ -154,7 +154,7 @@ target_compile_definitions(ycode_sqlite PRIVATE SQLITE_THREADSAFE=1 SQLITE_DEFAU
 # A layer includes only the layers below it: tools/check-deps.sh checks that (tests/run.sh runs it).
 
 # proto: the messages between the core and the UI, their queues, the client's link to a core
-set(YC_PROTO src/proto/app.c src/proto/msg.c src/proto/browse.c src/proto/wire.c src/proto/items.c src/proto/route.c src/proto/hold.c src/proto/bridgeline.c src/proto/zc.c src/proto/chan.c src/proto/platform.c src/proto/envroute.c src/proto/evhead.c ${CMAKE_CURRENT_BINARY_DIR}/official_platform.c)
+set(YC_PROTO src/proto/app.c src/proto/msg.c src/proto/browse.c src/proto/wire.c src/proto/items.c src/proto/route.c src/proto/hold.c src/proto/bridgeline.c src/proto/zc.c src/proto/chan.c src/proto/platform.c src/proto/envroute.c src/proto/evhead.c src/proto/cronsay.c ${CMAKE_CURRENT_BINARY_DIR}/official_platform.c)
 # the official platform (docs/remote.md "平台地址"): the config the build ships, the default a window offers; none unless
 # a build names the file (its JSON or its "ycode://platform/..." link): -DYCODE_OFFICIAL_PLATFORM=<path>
 set(YCODE_OFFICIAL_PLATFORM "" CACHE FILEPATH "the official platform's config shipped as the default (none: empty)")

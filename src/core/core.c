@@ -2,6 +2,7 @@
  * every project, thread and agent, and answers with EV_* messages.
  * See core_internal.h for how the core's files divide the work. */
 #include "base/util.h"
+#include "proto/evhead.h"
 #include "proto/link.h"
 #include "core/core_internal.h"
 #include "rpc/acp.h"   /* (YAgent: ya_rpc_backlog) */
@@ -1760,9 +1761,13 @@ static void cmd_prompt(yc_thread *t, const char *text, const char *files_json) {
     yc_item_emit(t, u);
     yc_item_save(t, u);
     if (!strcmp(t->title, YC_T("core-new-thread")) || !strcmp(t->title, "New thread")) {   /* (the English one: threads made before the ids) */
-        size_t n = strcspn(text, "\n");
-        if (n > 60) { n = 60; while (n && ((unsigned char)text[n] & 0xC0) == 0x80) n--; }   /* at a character, not inside one */
-        char *title = yb_strndup(text, n);
+        const char *of = text;   /* (what ycode brings to a bot: what it is about, not the line over it) */
+        yc_evhead head;
+        int kind = yc_evhead_read(text, strlen(text), &head);
+        size_t n = strcspn(of, "\n");
+        if (kind == YC_HEAD_CHANNEL && text[head.body]) { of = text + head.body; n = strcspn(of, "\n"); }
+        else if (kind) { of = head.what; n = head.nwhat; }
+        char *title = yb_strndup(of, yb_utf8_cut(of, n, 60));
         yc_ev_title(t, title);
         free(title);
     }

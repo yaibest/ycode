@@ -117,7 +117,7 @@ struct RootView: View {
             if width == .regular { SplitRoot() } else { tabs }
         }
         .background(Theme.bg)
-        .uses("inbox", "app")
+        .uses("inbox", "bots", "app")
         .onChange(of: width, initial: true) { _, w in nav.setSplit(w == .regular) }
         .onChange(of: Client.shared.doc("inbox").ver) { _, _ in debugOpen() }
         .overlay(alignment: .top) { ToastView() }
@@ -128,7 +128,7 @@ struct RootView: View {
         TabView(selection: $nav.tab) {
             NavigationStack(path: $nav.threads) { InboxView().destinations() }
                 .tabItem { Label(L("mobile-tab-home"), systemImage: "square.grid.2x2") }
-                .badge(Client.shared.doc("inbox").root["count_waiting"].int)
+                .badge(Client.shared.doc("inbox").root["count_waiting"].int + Client.shared.doc("bots").root["count"].int)
                 .tag(0)
             NavigationStack(path: $nav.projects) { ProjectsView().destinations() }
                 .tabItem { Label(L("mobile-tab-projects"), systemImage: "folder") }

@@ -3,6 +3,7 @@
 #include "unit.h"
 #include "core/core_internal.h"
 #include "core/bot/toolargs.h"
+#include "proto/cronsay.h"
 #include "proto/evhead.h"
 #include "text/cron.h"
 #include <time.h>
@@ -13,12 +14,14 @@ void test_bot_schedule(void);
 void test_bot_check(void);
 void test_bot_toolargs(void);
 void test_bot_evhead(void);
+static void test_bot_cronsay(void);
 
 void test_bot(void) {
     test_bot_schedule();
     test_bot_check();
     test_bot_toolargs();
     test_bot_evhead();
+    test_bot_cronsay();
     const char *good[] = { "Daily report", "值班", "日报 bot-2", "Zoë", "レビュー", "a", "x-1" };
     for (size_t i = 0; i < sizeof good / sizeof good[0]; i++) CHECK(yc_bot_name_ok(good[i]));
     const char *bad[] = { NULL, "", " lead", "trail ", "two\nlines", "a/b", "..", "a\\b", "tab\there", "-", "   ",
@@ -172,6 +175,18 @@ void test_bot_toolargs(void) {   /* BT5, BT7: what a bot says to its tools: its 
     yyjson_doc_free(d);
     CHECK(ask_no("{}", "question is needed") && ask_no("{\"question\":\"x\",\"options\":[\"a\"]}", "2 to 4") && ask_no("{\"question\":\"x\",\"options\":\"a,b\"}", "list") &&
           ask_no("{\"question\":\"x\",\"options\":[\"a\",3]}", "Each of options") && ask_no("{\"question\":\"x\",\"detail\":[]}", "detail"));
+}
+
+static bool says(const char *cron, int how, int day, int h, int h2, int m, int every) {
+    yc_cron_say w = yc_cron_words(cron);
+    return w.how == how && (!how || (w.day == day && w.h == h && w.h2 == h2 && w.m == m && w.every == every));
+}
+static void test_bot_cronsay(void) {   /* a schedule's shape, for its words */
+    CHECK(says("* * * * *", YC_SAY_EACH, YC_SAY_DAILY, -1, -1, 0, 1) && says("*/7 9-18 * * 1-5", YC_SAY_EACH, YC_SAY_WORKDAYS, 9, 18, 0, 7));
+    CHECK(says("0 * * * *", YC_SAY_EACH, YC_SAY_DAILY, -1, -1, 0, 60) && says("30 8 * * 1", YC_SAY_AT, 1, 8, -1, 30, 0) && says("0 0 * * *", YC_SAY_AT, YC_SAY_DAILY, 0, -1, 0, 0));
+    static const char *const raw[] = { "5 * * * *", "0 9,18 * * *", "0 9 1 * *", "0 9 * 1 *", "0 9 * * 1,3", "0 9 * * *  x", "60 9 * * *", "*/0 * * * *", "0 18-9 * * *", "-1 9 * * *", "", "@daily" };
+    for (size_t i = 0; i < sizeof raw / sizeof raw[0]; i++) CHECK(says(raw[i], YC_SAY_RAW, 0, 0, 0, 0, 0));
+    CHECK(yc_cron_words(NULL).how == YC_SAY_RAW);
 }
 
 static bool head_is(const char *text, int kind, const char *what, const char *who, const char *body) {

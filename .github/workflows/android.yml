@@ -105,7 +105,7 @@ jobs:
           profile: pixel_6
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
-          script: tools/android-test.sh
+          script: tools/android-test.sh && YCODE_TEST_PORT=47562 tools/android-test.sh --bots
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -93,6 +93,36 @@ final class YCodeUITests: XCTestCase {
         if run.waitForExistence(timeout: 5) { run.tap(); sleep(1); shot(app, "tools-open") }
     }
 
+    /// What a bot waits for its owner with (a host of tools/android-test.sh --bots --host-only; TEST_RUNNER_YCODE_BOTS=1):
+    /// each answered on the home page, all gone.
+    func testBotsWaiting() throws {
+        guard ProcessInfo.processInfo.environment["YCODE_BOTS"] != nil else { throw XCTSkip("TEST_RUNNER_YCODE_BOTS not set") }
+        let app = launch(open: "")
+        func tap(_ id: String) {
+            let b = app.buttons[id].firstMatch
+            XCTAssertTrue(b.waitForExistence(timeout: 20), id)
+            for _ in 0..<4 where !b.isHittable { app.swipeUp(velocity: .slow) }
+            b.tap()
+            sleep(1)
+        }
+        XCTAssertTrue(app.buttons["bot-option-0"].waitForExistence(timeout: 20), "the question's options")
+        shot(app, "bots")
+        tap("bot-option-0")
+        tap("bot-ask-agree")
+        tap("bot-card-resume")
+        shot(app, "bots-2")
+        tap("botmem-take")
+        let field = app.descendants(matching: .any)["bot-answer"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 10), "the open question's line")
+        field.tap()
+        field.typeText("the team one")
+        shot(app, "bots-writing")
+        tap("bot-ask-send")
+        let head = app.descendants(matching: .any)["bots-waiting"].firstMatch
+        XCTAssertTrue(head.waitForNonExistence(timeout: 15), "all answered")
+        shot(app, "bots-done")
+    }
+
     /// The thread's menu opens with one tap; the model sheet's two tabs.
     func testMenuAndSheets() throws {
         guard ProcessInfo.processInfo.environment["YCODE_SHOTS"] == nil else { throw XCTSkip("device shots run") }
