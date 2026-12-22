@@ -2786,6 +2786,11 @@ else
         if grep -q "desk-ui-check ok" <<<"$dout"; then echo "ok    desk: the window (layout $lay: section, grant, page, home terminal, back, environment switched)"
         else echo "FAIL  desk: the window (layout $lay)"; grep "selftest: desk\|FAIL" <<<"$dout" | head -4; fail=1; fi
     done
+    # the host's window (D5): the settings' group, a viewer from outside in the status bar, its menu, disconnect all
+    dout=$("$ROOT/tests/desk-host-check.sh" "$(dirname "$BIN")" "$WORK/shots/desk-host" 2>&1)
+    if grep -q "desk-host-check ok" <<<"$dout"; then echo "ok    desk: the host's window (settings, viewed in the status bar, disconnect all)"
+    elif grep -q "^skip" <<<"$dout"; then echo "$dout"
+    else echo "FAIL  desk: the host's window"; grep "selftest: deskhost" <<<"$dout" | head -4; fail=1; fi
 fi
 # remote, step 0 and the SSH bridge (docs/design/remote/, plan 09): tests/wireclient.c speaks frames with no window. A
 # fake ssh prints a shell's start-up text, then runs `ycode --bridge`: the bridge starts a core (none there), its line is
