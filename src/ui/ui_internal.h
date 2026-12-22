@@ -43,6 +43,7 @@
  *     envview.c     batch 9: the environments: switching, connecting by SSH, one that cannot be reached
  *     serversview.c plan 22: the settings page "Servers": the list, one server, what was done on them (ui/servers.h)
  *     serverdlg.c   plan 22: its dialogs, and the questions of ssh (EV_SRV_ASK)
+ *     serverfiles.c plan 22: a server's files, and those on their way (RK_SRVDIR, RK_SRVXFERS)
  *     filepick.c    choosing a file or a folder: the system's dialog, or YCode's over RK_BROWSE (a remote environment's always)
  *     platfield.c   batch 9: the platform's field (an address looked up, a link, a config; the official one offered)
  *     history.c     a file's merge conflicts resolved; the recent commits and one's patch (F7)
@@ -541,6 +542,7 @@ bool ui_ask_is_srv(const ui_thread *t);    /* plan 22: to do something on a serv
 char *ui_ask_words(const ui_thread *t);    /* its detail in plain words (a tip, a notification); malloc'd, NULL none */
 bool ui_ask_whole(const ui_thread *t);     /* its title says all of it: may be answered away from the card */
 const char *ui_srvask_kind(const ui_thread *t);   /* what kind of thing: a command, a file sent, fetched, a folder listed */
+void ui_srvfile_size(char *out, size_t cap, double n);   /* 1.5 MB (views/srvask.c) */
 void ui_srvask_head(cui_ctx *ui, const ui_thread *t);   /* views/srvask.c: which server, whose login, as root */
 void ui_srvask_body(cui_ctx *ui, const ui_thread *t);   /* the agent's reason, the folder, the command whole */
 /* views/question.c: the request's questions as a form in the composer's place (chosen, typed, answered from the keys) */

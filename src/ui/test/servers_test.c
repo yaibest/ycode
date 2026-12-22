@@ -1,7 +1,7 @@
 /* The self test's servers (YCODE_SELFTEST_SERVERS; plan 22, docs/servers.md): "many": a list of 140 given by its data
  * folder, looked at in a small window (only the rows in view built), its details, the dialogs; "lab": from an empty list
  * against a real sshd (tests/ssh/lab.sh; YCODE_SELFTEST_SRV_PORT): imported, one added by hand, its fingerprint, a wrong
- * password, the right one, the activity, deleted; "term": a server's terminal there; "env": an SSH environment on one of them; "exec": an agent's commands there. Each step waits for what it needs, 20 s at most. */
+ * password, the right one, the activity, deleted; "term": a server's terminal there; "env": an SSH environment on one of them; "exec": an agent's commands there; "files": its files. Each step waits for what it needs, 20 s at most. */
 #include "ui/ui_internal.h"
 #include "ui/env.h"
 #include "ui/model.h"
@@ -331,7 +331,92 @@ static int exec(bool busy) {
     return 0;
 }
 
+/* a server's files (step 4): a folder of many, one selected, a folder made, a file deleted, some sent (one there already:
+ * asked), the bar while it is closed, one refused; then an agent's file in the request card. The folder there and the
+ * files here: tests/ssh/ui-check.sh */
+#define FILES_THERE "/tmp/ycode-ui-files"
+static void files_home(void) { ui_srvfiles_test_go(FILES_THERE); }
+static void files_many(void) { ui_frame_slowest(true); ui_srvfiles_test_go("/tmp/ycode-ui-many"); }
+static void files_etc(void) { ui_srvfiles_test_go("/etc"); }
+static void files_new(void) { ui_srvfiles_test_dialog(1, "releases-2026"); }
+static void files_delete(void) { ui_srvfiles_test_dialog(3, NULL); }
+static void files_over_yes(void) { ui_srvfiles_test_confirm(); }
+static void files_send(const char *name) { char p[1200]; yb_snprintf(p, sizeof p, "%s/%s", M.projects[0].path, name); ui_srvfiles_test_send(p); }
+static void files_send_there(void) { files_send("app.env"); }
+static void files_send_big(void) { files_send("release-2026-12-23.tar.gz"); files_send("notes with a rather long name, to be cut in the middle in a small window.txt"); }
+static void files_reopen(void) { ui_srvfiles_open("webone01"); }
+
+static int files(bool busy) {
+    static void (*shot)(void);
+    static int before;
+    static double asked;
+    const ui_srv *s;
+    int n = ui_srv_list(&s, NULL), nf = 0, going = 0, done = 0, there = ui_srvfiles_test(&nf, &going, &done);
+    ui_thread *t = ui_shown_thread();
+    if (busy) return 0;
+    if (yb_now() - at > 40 && ph) { fprintf(stderr, "selftest: servers files there=%d files=%d going=%d over=%d\n", there, nf, going, done); return fail("too long"); }
+    if (shot) {
+        if (!after(0.3)) return 0;
+        void (*then)(void) = shot;
+        shot = NULL;
+        then();
+        at = yb_now();
+        return 0;
+    }
+    switch (ph) {
+    case 0: if (!n || !M.nprojects) return 0; ui_srvfiles_open("webone01"); go(1); return 0;
+    case 1: if (there < 0 || !after(0.5)) return 0; shot = files_home; go(2); return 0;
+    case 2: if (there < 100 || !after(0.8)) return 0; before = there; selftest_shot("servers-files"); ui_srvfiles_test_select("deploy.sh"); go(3); return 0;
+    case 3: if (!after(0.6)) return 0; shot = files_new; go(4); return 0;
+    case 4: if (!after(0.8)) return 0; selftest_shot("servers-files-new"); shot = files_over_yes; go(5); return 0;
+    case 5: if (there != before + 1 || ui_srvfiles_test_dialog_open() || !after(0.6)) return 0; shot = files_delete; go(6); return 0;
+    case 6: if (!after(0.8)) return 0; selftest_shot("servers-files-delete"); shot = files_over_yes; go(7); return 0;
+    case 7: if (there != before || ui_srvfiles_test_dialog_open() || !after(0.4)) return 0; shot = files_send_there; go(8); return 0;
+    case 8: if (!after(0.8)) return 0; if (!ui_srvfiles_test_dialog_open() || going + done) return fail("a file there already is not asked about"); selftest_shot("servers-files-over"); shot = files_over_yes; go(9); return 0;
+    case 9: if (done != 1 || going) return 0; shot = files_send_big; go(10); return 0;
+    case 10: if (going < 1 || !after(1.2)) return 0; selftest_shot("servers-files-going"); shot = ui_srvfiles_test_close; go(11); return 0;
+    case 11: if (!after(0.8)) return 0; if (!going) return fail("the transfer was over before the bar was seen"); selftest_shot("servers-files-bar"); shot = files_reopen; go(12); return 0;
+    case 12: if (going || there < 0) return 0; shot = files_etc; go(13); return 0;
+    case 13: if (there < 20 || !after(0.5)) return 0; files_send("app.env"); go(14); return 0;
+    case 14: if (done != 4 || !after(0.8)) return 0; selftest_shot("servers-files-done"); shot = ui_srvfiles_test_close; go(15); return 0;
+    case 15: {
+        yc_msg *m = yc_msg_new(CMD_NEW_THREAD);
+        m->project = M.projects[0].id;
+        m->s1 = yb_strdup("mock-claude");
+        m->s2 = yb_strdup("ycode ops: files-ui.json [{\"tool\":\"ssh_list\",\"args\":{\"host\":\"web-1\",\"path\":\"" FILES_THERE "\"}},"
+                          "{\"tool\":\"ssh_upload\",\"args\":{\"host\":\"web-1\",\"from\":\"app.env\",\"path\":\"" FILES_THERE "/app.env\",\"overwrite\":true,\"why\":\"The new settings of the app.\"}}]");
+        yc_core_send(m);
+        go(16);
+        return 0;
+    }
+    case 16: if (!M.nthreads) return 0; ui_select_thread(M.threads[0]->id); go(17); return 0;
+    case 17: if (!t || !t->ask_seq || !ui_ask_is_srv(t)) { asked = 0; return 0; } if (!asked) asked = yb_now(); if (yb_now() - asked < 1.2) return 0; selftest_shot("servers-files-ask");   /* (the card is in) */
+         shot = exec_allow; go(18); return 0;
+    case 18: if (!t || ui_thread_busy(t) || !after(1.5)) return 0; selftest_shot("servers-files-agent"); go(19); return 0;
+    case 19:
+        if (!after(0.4)) return 0;
+        fprintf(stderr, "selftest: servers files there=%d over=%d\n", before, done);
+        if (done != 5) return fail("the agent's is not among them");
+        ui_srvfiles_open("webone01");
+        shot = files_many;
+        go(20);
+        return 0;
+    case 20: {   /* a folder of ten thousand: the frame that takes them in, and those that show them */
+        static double took;
+        if (there < 10000) return 0;
+        if (!took) { took = ui_frame_slowest(true) * 1000; return 0; }
+        if (!after(1.0)) return 0;
+        fprintf(stderr, "selftest: servers files many=%d listed_ms=%.1f shown_ms=%.1f\n", there, took, ui_frame_slowest(true) * 1000);
+        selftest_shot("servers-files-many");
+        go(21);
+        return 0;
+    }
+    case 21: return after(0.4);
+    }
+    return 0;
+}
+
 int ui_servers_selftest(bool busy) {
     const char *mode = getenv("YCODE_SELFTEST_SERVERS");
-    return !strcmp(mode, "lab") ? lab(busy) : !strcmp(mode, "term") ? term(busy) : !strcmp(mode, "exec") ? exec(busy) : !strcmp(mode, "env") ? env(busy) : many(busy);
+    return !strcmp(mode, "lab") ? lab(busy) : !strcmp(mode, "term") ? term(busy) : !strcmp(mode, "exec") ? exec(busy) : !strcmp(mode, "env") ? env(busy) : !strcmp(mode, "files") ? files(busy) : many(busy);
 }

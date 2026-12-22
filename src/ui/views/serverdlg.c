@@ -74,9 +74,10 @@ static bool pick_field(cui_ctx *ui, const char *fid, char *id, size_t cap, const
 
 #define CONNECT_ROW 44.0f
 
-static struct { bool open, focus; char query[128]; int at; } C;
+static struct { bool open, focus, files; char query[128]; int at; } C;
 
 void ui_server_connect_open(void) { memset(&C, 0, sizeof C); C.open = C.focus = true; }
+void ui_server_files_choose(void) { ui_server_connect_open(); C.files = true; }
 
 typedef struct { char name[256], login[400]; bool on, hovered; } connect_paint;
 
@@ -97,7 +98,7 @@ static void connect_server_dialog(cui_ctx *ui) {
     const ui_srv *s;
     int state, n = ui_srv_list(&s, &state), nr = 0, first, last;
     char go[24] = "";
-    kit_dialog(ui, TR(srv_connect_title), &C.open, .width = 460) {
+    kit_dialog(ui, C.files ? TR(srv_files_title) : TR(srv_connect_title), &C.open, .width = 460) {
         int *rows = cui_frame_alloc(ui, sizeof *rows * (size_t)(n + 1));
         for (int i = 0; i < n; i++) if (in(s[i].name, C.query) || in(s[i].login, C.query) || in(s[i].group, C.query)) rows[nr++] = i;
         cui_column(ui, .width = CUI_FILL, .gap = 8) {
@@ -126,10 +127,10 @@ static void connect_server_dialog(cui_ctx *ui) {
         }
         kit_dialog_footer(ui) {
             if (kit_button(ui, "no", TR(common_cancel), KIT_BUTTON_NEUTRAL, true)) C.open = false;
-            if (kit_button(ui, "yes", TR(srv_open_terminal), KIT_BUTTON_PRIMARY, nr > 0)) yb_snprintf(go, sizeof go, "%s", s[rows[C.at]].id);
+            if (kit_button(ui, "yes", C.files ? TR(srv_files_choose) : TR(srv_open_terminal), KIT_BUTTON_PRIMARY, nr > 0)) yb_snprintf(go, sizeof go, "%s", s[rows[C.at]].id);
         }
     }
-    if (go[0]) { C.open = false; ui_server_terminal(go); }
+    if (go[0]) { C.open = false; if (C.files) ui_srvfiles_open(go); else ui_server_terminal(go); }
 }
 
 /* ---- added, changed ---- */

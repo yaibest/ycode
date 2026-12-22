@@ -2,6 +2,7 @@
  * then the agent and its config options (mode, model, ...) as pickers.
  * The agent can change until the first message. */
 #include "ui/ui_internal.h"
+#include "ui/servers.h"
 #include <ykit/composer.h>
 #include "base/util.h"   /* (strncasecmp under MSVC) */
 #include "text/fuzzy.h"
@@ -297,6 +298,7 @@ void ui_upload_failed(int seq, bool too_large) {
 }
 
 static void take_dropped_files(cui_ctx *ui, ui_thread *t) {
+    if (ui_srvfiles_shown()) return;   /* sent to the server whose files are shown (views/serverfiles.c) */
     if (ui_files_drop_here(ui)) return;   /* dropped on the file tree: copied into the folder there */
     int n = cui_dropped_file_count(ui);
     for (int i = 0; i < n; i++) attach_local(t, cui_dropped_file(ui, i));

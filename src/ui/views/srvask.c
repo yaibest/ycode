@@ -64,6 +64,15 @@ static void block(cui_ctx *ui, const char *id, const char *text, int tone) {
     }
 }
 
+/* a label and a path, whole; `size` at its right */
+static void path(cui_ctx *ui, const char *id, const char *label, const char *text, const char *size) {
+    cui_row(ui, .width = CUI_FILL, .gap = 10) {
+        cui_box(ui, .width = CUI_PX(36)) { kit_text(ui, label, .small = true, .tone = KIT_TONE_MUTED, .nowrap = true); }
+        cui_box(ui, .width = CUI_FILL) { cui_selectable(ui, id) { kit_text(ui, text, .small = true, .mono = true, .tone = KIT_TONE_TEXT, .fill = true, .anywhere = true); } }
+        if (size) kit_text(ui, size, .small = true, .tone = KIT_TONE_MUTED, .nowrap = true);
+    }
+}
+
 void ui_srvask_body(cui_ctx *ui, const ui_thread *t) {
     yyjson_val *o = request(t);
     const char *why = str(o, "why"), *cwd = str(o, "cwd"), *into = str(o, "into");
@@ -75,15 +84,14 @@ void ui_srvask_body(cui_ctx *ui, const ui_thread *t) {
     } else if (*str(o, "local")) {   /* a file: from where, to where */
         bool up = yyjson_get_int(yyjson_obj_get(o, "kind")) == YC_SRVLOG_UPLOAD;
         if (yyjson_get_bool(yyjson_obj_get(o, "over"))) kit_text(ui, up ? TR(srvask_over) : TR(srvask_over_here), .small = true, .tone = KIT_TONE_WARNING, .fill = true);
-        cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER) {
-            char size[24];
-            ui_srvfile_size(size, sizeof size, yyjson_get_num(yyjson_obj_get(o, "size")));
-            kit_text(ui, TR(srvask_from), .small = true, .tone = KIT_TONE_MUTED, .fill = true, .nowrap = true);
-            if (up) kit_text(ui, size, .small = true, .tone = KIT_TONE_MUTED, .nowrap = true);
+        char size[24];
+        const kit_palette *p = kit_pal();
+        ui_srvfile_size(size, sizeof size, yyjson_get_num(yyjson_obj_get(o, "size")));
+        /* both in one block, so that where it goes is seen without scrolling the card */
+        cui_column(ui, .width = CUI_FILL, .pad_x = 10, .pad_y = 7, .gap = 6, .radius = 6, .bg = kit_over(p->popup_bg, p->hover)) {
+            path(ui, "srvask-from", TR(srvask_from), str(o, up ? "local" : "remote"), up ? size : NULL);
+            path(ui, "srvask-command", TR(srvask_to), str(o, up ? "remote" : "local"), NULL);
         }
-        block(ui, "srvask-from", str(o, up ? "local" : "remote"), KIT_TONE_TEXT);
-        kit_text(ui, TR(srvask_to), .small = true, .tone = KIT_TONE_MUTED);
-        block(ui, "srvask-command", str(o, up ? "remote" : "local"), KIT_TONE_TEXT);
         return;
     } else if (*cwd) kit_text(ui, TRS(srvask_cwd, TS("path", cwd)), .small = true, .tone = KIT_TONE_MUTED, .fill = true, .anywhere = true);
     block(ui, "srvask-command", str(o, "command"), KIT_TONE_TEXT);

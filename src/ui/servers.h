@@ -45,6 +45,7 @@ void ui_server_projects_open(const char *id);
 void ui_server_note_open(const char *id);
 void ui_server_rules_open(const char *id);
 void ui_server_connect_open(void);        /* "Connect to Server...": one chosen, its terminal */
+void ui_server_files_choose(void);       /* "Files on a Server...": one chosen, its files */
 void ui_server_dialogs(cui_ctx *ui);      /* each frame, over everything: also ssh's questions */
 void ui_srv_ask_arrived(const yc_msg *m);   /* EV_SRV_ASK */
 void ui_srv_asks_forget(void);              /* another environment is current */
@@ -52,6 +53,21 @@ int ui_srv_asks(void);                      /* open; self test too */
 /* a server chosen from a searchable list, in a form's field: true when *id changed ("" none, when none is given) */
 bool ui_server_field_home(cui_ctx *ui, const char *fid, char *id, size_t cap, const char *none);   /* ... among this computer's */
 bool ui_server_field(cui_ctx *ui, const char *fid, char *id, size_t cap, const char *none, const char *not_id, bool no_jumps);
+
+/* views/serverfiles.c: its files, a window over the window */
+void ui_srvfiles_open(const char *id);     /* the settings close */
+bool ui_srvfiles_shown(void);
+void ui_srvfiles_frame(cui_ctx *ui);       /* each frame, under the file picker */
+void ui_srvfiles_status(char *out, size_t cap, const char **id);   /* the files on their way, for the status bar: "" none; *id the first one's server */
+int ui_srvfiles_test(int *files, int *going, int *over);   /* entries listed, -1 not yet; its files; transfers going, over */
+void ui_srvfiles_test_go(const char *path);
+void ui_srvfiles_test_select(const char *name);
+void ui_srvfiles_test_dialog(int which, const char *field);   /* 1 new folder, 2 rename, 3 delete */
+void ui_srvfiles_test_confirm(void);
+bool ui_srvfiles_test_dialog_open(void);
+void ui_srvfiles_test_send(const char *path);
+void ui_srvfiles_test_fetch(const char *name, const char *to);
+void ui_srvfiles_test_close(void);
 
 /* self test */
 int ui_servers_test_rows(void);           /* rows built last frame (the list's) */

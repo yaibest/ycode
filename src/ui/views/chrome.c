@@ -9,6 +9,7 @@
  *   toggle        28 x 28, 10 right of the window buttons (macOS), y 12
  *   view switch   3 segments of 28 x 22 in a 26 high track, 8 from the card's right edge */
 #include "ui/ui_internal.h"
+#include "ui/servers.h"
 #include "ui/desk/desk.h"
 #include "ui/env.h"
 #include <ykit/split.h>
@@ -598,10 +599,10 @@ static void limits_text(const char *agent, char *out, size_t cap) {
     yb_snprintf(made, sizeof made, "%s", out);
 }
 
-#define STATUS_ITEMS 8
+#define STATUS_ITEMS 10
 #define STATUS_CRUMBS 8
 
-enum { SB_NONE = 0, SB_GEAR, SB_LOCK, SB_TERMINAL, SB_RUNNING, SB_BRANCH, SB_LIMITS, SB_ENV, SB_DESK, SB_COUNT };
+enum { SB_NONE = 0, SB_GEAR, SB_LOCK, SB_TERMINAL, SB_RUNNING, SB_BRANCH, SB_LIMITS, SB_ENV, SB_DESK, SB_SRVF, SB_COUNT };
 
 typedef struct {
     char items[STATUS_ITEMS][96];
@@ -617,6 +618,7 @@ typedef struct {
     int warn_item;                /* F11: the usage limits at LIMIT_WARN or more, -1 none: in the warning's color */
     int limits_item;              /* the usage limits, -1 none: their windows in a tooltip, a click opens Settings > Usage */
     int desk_item;                /* plan 19: this computer's desktop viewed now, -1 none: in the warning's color, a click lists who */
+    int srvf_item;                /* plan 22: files on their way to or from servers, -1 none: a click opens them */
     bool branch_open;
     char env[64];         /* batch 9: the environment chooser, first at the left ("Local" on this computer) */
     bool env_remote, env_open;
@@ -762,7 +764,7 @@ static void paint_status(cui_ctx *ui, cui_rect bar, void *user) {
         sb_hits[SB_LOCK] = pill;
         right -= STATUS_SLOT + STATUS_GAP;
     }
-    sb_hits[SB_RUNNING] = sb_hits[SB_BRANCH] = sb_hits[SB_LIMITS] = sb_hits[SB_DESK] = (cui_rect){ 0, 0, 0, 0 };
+    sb_hits[SB_RUNNING] = sb_hits[SB_BRANCH] = sb_hits[SB_LIMITS] = sb_hits[SB_DESK] = sb_hits[SB_SRVF] = (cui_rect){ 0, 0, 0, 0 };
     for (int i = s->nitems - 1; i >= 0; i--) {   /* right aligned in their stable width */
         float w = stable_width(ui, s->items[i]), cw = cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, s->items[i], -1).width;
         if (i == s->branch_item) {   /* the branch: its icon, the name, a chevron; a pill on hover */
@@ -782,7 +784,7 @@ static void paint_status(cui_ctx *ui, cui_rect bar, void *user) {
             continue;
         }
         right -= w;
-        int hit = i == s->running_item ? SB_RUNNING : i == s->limits_item ? SB_LIMITS : i == s->desk_item ? SB_DESK : SB_NONE;
+        int hit = i == s->running_item ? SB_RUNNING : i == s->limits_item ? SB_LIMITS : i == s->desk_item ? SB_DESK : i == s->srvf_item ? SB_SRVF : SB_NONE;
         if (hit) {   /* the running agents (a click lists them), the usage limits: a pill on hover */
             cui_rect rp = { right + w - cw - CRUMB_PAD, bar.y + 4, cw + 2 * CRUMB_PAD, bar.h - 8 };
             if (s->hover == hit) cui_draw_rect(ui, rp, CUI_CORNERS(KIT_RADIUS_ROW), kit_c(p->hover));
@@ -839,9 +841,13 @@ static void status_bar(cui_ctx *ui) {
     status_file = false;
     status_paint s;
     memset(&s, 0, sizeof s);
-    s.running_item = s.branch_item = s.warn_item = s.limits_item = s.desk_item = -1;
+    s.running_item = s.branch_item = s.warn_item = s.limits_item = s.desk_item = s.srvf_item = -1;
     int viewed = ui_desk_viewers();   /* plan 19: first at the right, while someone views this computer's desktop */
     if (viewed > 0) { s.desk_item = s.nitems; TRF(s.items[s.nitems++], sizeof s.items[0], desk_viewed, TN("n", viewed)); }
+    const char *srvf = NULL;
+    char srvf_words[96];
+    ui_srvfiles_status(srvf_words, sizeof srvf_words, &srvf);   /* plan 22: whatever is shown */
+    if (srvf_words[0]) { s.srvf_item = s.nitems; yb_snprintf(s.items[s.nitems++], sizeof s.items[0], "%s", srvf_words); }
     s.branch_open = ui_branch_card_open(ui);
     ui_tab *tab = ui_tab_active();
     /* what the status bar tells of is what shows: C's page is its thread, and a file or a diff only
@@ -936,7 +942,7 @@ static void status_bar(cui_ctx *ui) {
         bool caret = it[0] >= '0' && it[0] <= '9' && strchr(it, ':') && !strstr(it, "context");
         if (strcmp(was[i], it)) {
             bool both_carets = caret && was[i][0] >= '0' && was[i][0] <= '9' && strchr(was[i], ':');
-            if (!both_carets && it[0]) changed[i] = now;
+            if (!both_carets && it[0] && i != s.srvf_item) changed[i] = now;   /* (a transfer's numbers go on changing) */
             yb_snprintf(was[i], sizeof was[i], "%s", it);
         }
         float k = (float)((now - changed[i]) / 0.15);
@@ -960,6 +966,9 @@ static void status_bar(cui_ctx *ui) {
     if (r.hovered && s.hover == SB_DESK) cui_set_cursor(ui, CUI_CURSOR_HAND);
     if (r.clicked && s.hover == SB_DESK) cui_popover_toggle(ui, "desk-viewers");
     ui_desk_viewers_menu(ui, "desk-viewers", sb_hits[SB_DESK]);
+    if (s.hover == SB_SRVF) kit_tooltip_rect(ui, TR(srvf_status_tip), UI_K_NONE, sb_hits[SB_SRVF]);
+    if (r.hovered && s.hover == SB_SRVF) cui_set_cursor(ui, CUI_CURSOR_HAND);
+    if (r.clicked && s.hover == SB_SRVF && srvf) ui_srvfiles_open(srvf);
     if (s.hover == SB_LIMITS && limits_detail[0]) kit_tooltip_rect(ui, limits_detail, UI_K_NONE, sb_hits[SB_LIMITS]);
     if (r.hovered && s.hover == SB_LIMITS) cui_set_cursor(ui, CUI_CURSOR_HAND);
     if (r.clicked && s.hover == SB_LIMITS) ui_settings_open(SET_PAGE_USAGE);

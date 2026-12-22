@@ -1,9 +1,9 @@
 #!/bin/bash
 # The servers in the window (plan 22; docs/servers.md): the self test YCODE_SELFTEST_SERVERS, "many" (140 servers in a
 # small window), "lab" (from an empty list against a real sshd), "term" (a terminal there), "env" (an SSH
-# environment on it), "exec" (an agent's commands there, their requests). Everything in a temporary folder.
-# Usage: tests/ssh/ui-check.sh [build dir] [a lab dir that is up, or -] [a folder for the shots] [many|lab|term|env|exec: only that]
-# WINDOW=1100x600 the window's size; YCODE_LANG=zh-CN, YCODE_DARK=1 as everywhere. No docker: only "many".
+# environment on it), "exec" (an agent's commands there, their requests), "files" (its files). Everything in a temporary folder.
+# Usage: tests/ssh/ui-check.sh [build dir] [a lab dir that is up, or -] [a folder for the shots] [many|lab|term|env|exec|files: only that]
+# WINDOW=1100x600 the window's size; BIG=300 the MB of the file "files" sends (a debug build's speed); YCODE_LANG=zh-CN, YCODE_DARK=1 as everywhere. No docker: only "many".
 set -u
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 B=${1:-$ROOT/build}; LAB=${2:--}; SHOTS=${3:-}; ONLY=${4:-}
@@ -12,6 +12,7 @@ W=$(mktemp -d "${TMPDIR:-/tmp}/ycsrvui.XXXXXX")
 OWN=
 cleanup() { [ -n "$OWN" ] && "$ROOT/tests/ssh/lab.sh" down "$LAB"; [ -n "${KEEP:-}" ] && echo "kept: $W" || rm -rf "$W"; }
 trap cleanup EXIT
+export PATH="$PATH:/usr/local/bin:/opt/homebrew/bin"
 [ -n "$SHOTS" ] || SHOTS=$W/shots
 mkdir -p "$SHOTS"
 status=0
@@ -23,9 +24,9 @@ fresh() {   # fresh <dir>
 ui() {   # ui <dir> <mode> [VAR=value ...]
     local d=$1 m=$2; shift 2
     env YCODE_WINDOW="${WINDOW:-900x700}" YCODE_AGENT=mock YCODE_SELFTEST="$d/proj" YCODE_DATA_DIR="$d/data" YCODE_TRASH_DIR="$d/trash" \
-        YCODE_WORKTREES_DIR="$d/worktrees" YCODE_SHOT_DIR="$SHOTS" YCODE_SSH_CONFIG="$d/ssh/config" YCODE_SELFTEST_REUSE=1 \
+        YCODE_WORKTREES_DIR="$d/worktrees" YCODE_SHOT_DIR="$SHOTS" YCODE_SSH_CONFIG="$d/ssh/config" YCODE_SELFTEST_REUSE=1 YCODE_UPDATE=off \
         YCODE_SELFTEST_SERVERS="$m" "$@" "$B/ycode" > "$d/out.txt" 2>&1
-    if grep -q "selftest: passed" "$d/out.txt" && ! grep -q Sanitizer "$d/out.txt"; then echo "ok    servers in the window: $m"
+    if grep -q "selftest: passed" "$d/out.txt" && ! grep -q Sanitizer "$d/out.txt"; then echo "ok    servers in the window: $m"; grep "files many=" "$d/out.txt"
     else echo "FAIL  servers in the window: $m"; grep "selftest: \|Sanitizer\|ERROR\|    #[0-7] " "$d/out.txt" | tail -${LINES_OUT:-14}; status=1; fi
 }
 many() {
@@ -65,7 +66,16 @@ real() {   # real <mode>: against it
     : > "$d/ssh/known_hosts"
     sed "s|UserKnownHostsFile .*|UserKnownHostsFile \"$d/ssh/known_hosts\"|" "$LAB/config" > "$d/ssh/config"
     [ "$1" = env ] && far "$d"
-    if [ "$1" = exec ]; then   # (an account with the key whose sudo asks; the host's key known)
+    [ "$1" = files ] && mate
+    if [ "$1" = files ]; then   # (a folder of many there; here one of the same name, a large one)
+        docker exec -u mate "$(cat "$LAB/container")" sh -c 'd=/tmp/ycode-ui-files; rm -rf $d; mkdir -p $d && cd $d && mkdir .config backup current logs shared uploads &&
+            for i in $(seq 1 120); do head -c $((i * 977)) /dev/zero > access-$(printf %03d $i).log; done; printf "PORT=80\n" > app.env; printf "#!/bin/sh\n" > deploy.sh; ln -s logs latest; ln -s app.env settings;
+            touch "a very long name of an export from the nightly job 2026-12-22T03-00-00Z full with attachments and more.sql.zst";
+            [ -d /tmp/ycode-ui-many ] || { mkdir /tmp/ycode-ui-many && cd /tmp/ycode-ui-many && seq -f "row-%05g.csv" 1 10000 | xargs touch; }'
+        dd if=/dev/zero of="$d/proj/release-2026-12-23.tar.gz" bs=1048576 count=0 seek="${BIG:-300}" 2>/dev/null
+        printf 'PORT=8080\n' > "$d/proj/app.env"; echo hello > "$d/proj/notes with a rather long name, to be cut in the middle in a small window.txt"
+    fi
+    if [ "$1" = exec ] || [ "$1" = files ]; then   # (an account with the key whose sudo asks; the host's key known)
         mate
         printf '{"version":1,"servers":[{"id":"webone01","name":"web-1","user":"mate","host":"127.0.0.1","port":%s,"auth":2,"key":"%s","level":2,"sudo_ask":true,"projects":[1]},{"id":"dbone001","name":"db-1","user":"mate","host":"127.0.0.1","port":%s,"auth":2,"key":"%s","level":1,"tag":2,"sudo_ask":true,"projects":[1]}]}' \
             "$(cat "$LAB/port")" "$LAB/id_ed25519" "$(cat "$LAB/port")" "$LAB/id_ed25519" > "$d/data/servers.json"
@@ -94,7 +104,7 @@ S
     SSHPROG=$r/ssh
 }
 # the modes at once, each in its own folder (their output whole, in turn)
-modes=${ONLY:-many lab term env exec}
+modes=${ONLY:-many lab term env exec files}
 [ "$modes" = many ] || lab_up
 for m in $modes; do ( if [ "$m" = many ]; then many; else real "$m"; fi; exit $status ) > "$W/$m.txt" 2>&1 & pids="${pids:-} $!"; done
 for p in $pids; do wait "$p" || status=1; done

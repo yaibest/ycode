@@ -198,7 +198,7 @@ agent 和你是同一个系统用户，能在它自己的终端里跑 `ssh`、`s
 - **SFTP**：自己写 SFTP v3 的客户端，走 `ssh -s <目标> sftp`（实测能协商，服务器支持 `posix-rename@openssh.com`）。编解码是纯函数 `sftp.c`，有 fuzz target：包长上限 256 KB，一次在途 32 个请求，一个文件夹最多列 1 万项并标明。
 - 传输：写到同目录的临时名再改名；有进度，能取消；中断后不续传，重来。大小不符就报错。覆盖已有文件要问。单个 4 GB。
 - 需要 sudo 才能写的路径：第一版不支持，报错里说明；agent 可以先传到 `/tmp` 再用带 sudo 的命令挪。
-- 文件界面在第 4 步开工前另外画，不在这份里定。
+- 文件界面：按窗口定大小的一层（原型 `research/ycode-服务器文件.html`），不是工作区的标签：看文件是办一件事就走，传输归 core，关了照传，状态栏看进度。
 
 ## SV14 代码放哪
 
@@ -208,7 +208,8 @@ agent 和你是同一个系统用户，能在它自己的终端里跑 `ssh`、`s
 | `sshconf.c`、`sshwrap.c`、`readonly.c`、`sftp.c` | 纯函数：别名、包装、只读判断、SFTP 编解码；都有单元测试，读外部输入的有 fuzz |
 | `sshrun.c`、`sshask.c`、`sshjob.c` | 连接和取消；认证问答；任务、输出、并发 |
 | `srvperm.c`、`srvlog.c`、`srvtools.c` | 权限和审批；操作记录、`RK_SRVLOG`；MCP 工具 |
-| `src/ui/views/serversview.c`、`serverdlg.c` | 管理页；对话框 |
+| `sshsftp.c`、`sshfile.c` | SFTP 连接；列目录、传输、`RK_SRVDIR`、`RK_SRVXFERS`、`CMD_SRV_FILE` |
+| `src/ui/views/serversview.c`、`serverdlg.c`、`serverfiles.c`、`srvask.c` | 管理页；对话框；文件；审批卡片里的那一块 |
 | 改动 | `mcp.c`（工具表按会话拼）、`core.c` 的 `cmd_permission`（core 自己发起的审批，答案不交给驱动）、YAgent 的 `ya_host`（一个“这是你自己的工具吗”的回调）、`route.c` |
 
 - 资源：`RK_SERVERS`（列表，汇总好）、`RK_SERVER`（一台的详情）、`RK_SSHCONF`（可导入的）、`RK_SSHADDR`（一个别名解析出的地址，只对看得见的行取）、`RK_SRVLOG`（分页）。都不含密码。

@@ -211,6 +211,65 @@ cmd-server-connect = Connect to Server…
 srv-connect-title = Connect to Server
 srv-open-terminal = Open Terminal
 srv-term-no-project = Open a project first: a server's terminal shows in its terminal panel.
+srv-open-files = Files
+srv-files-choose = Open
+cmd-server-files = Files on a Server…
+srv-files-title = Files on a Server
+srvf-upload = Upload…
+srvf-upload-title = Upload a file
+srvf-upload-do = Upload
+srvf-mkdir = New Folder
+srvf-create = Create
+srvf-download = Download
+srvf-download-do = Download…
+srvf-download-title = Save the file as
+srvf-rename = Rename
+srvf-rename-do = Rename…
+srvf-rename-title = Rename { $name }
+srvf-delete = Delete
+srvf-delete-do = Delete…
+srvf-delete-title = Delete { $name }?
+srvf-delete-desc = It is removed from the server at once. There is no trash to get it back from.
+srvf-delete-folder = Only an empty folder can be deleted here.
+srvf-over-title = { $n ->
+    [one] Replace { $name }?
+   *[other] Replace { $n } files?
+}
+srvf-over-desc = { $path } on the server has that name already.
+srvf-replace = Replace
+srvf-skip = Skip Those
+srvf-production = This is a production server.
+srvf-in = In { $path }
+srvf-name = Name
+srvf-taken = That name is there already.
+srvf-failed = The folder could not be listed
+srvf-again = Try Again
+srvf-drop = Drop to upload to
+srvf-drop-remote = Files dropped here are this computer’s, and the environment is on another one. Use Upload there.
+srvf-drop-many = { $n } files at a time: the others were not taken.
+srvf-entries = { $dirs ->
+    [one] { $dirs } folder
+   *[other] { $dirs } folders
+}, { $files ->
+    [one] { $files } file
+   *[other] { $files } files
+}
+srvf-count = { $going } going, { $over } over
+srvf-clear = Clear Finished
+srvf-clear-one = Take off the list
+srvf-stop = Stop
+srvf-to = to { $path }
+srvf-by-agent = an agent, in “{ $title }”
+srvf-waiting = Waiting
+srvf-starting = Connecting
+srvf-stopped = Stopped
+srvf-left = An unfinished part is left on the server: { $path }
+srvf-status-servers = { $n } servers
+srvf-status-rest = { $n ->
+    [one] { $n } file · { $percent }%
+   *[other] { $n } files · { $percent }%
+}
+srvf-status-tip = Files on their way to or from servers
 srvask-kind = Command on a server
 srvask-kind-upload = Send a file to a server
 srvask-kind-download = Fetch a file from a server

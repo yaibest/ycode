@@ -226,6 +226,7 @@ static void srv_row(cui_ctx *ui, const ui_srv *s, bool first, bool last) {
             if (kit_icon_button(ui, CUI_ICON_SQUARE_TERMINAL, TR(srv_open_terminal))) ui_server_terminal(id);
             kit_dropdown(ui, "more", .icon = CUI_ICON_ELLIPSIS, .tip = TR(srv_menu), .placement = CUI_PLACE_BOTTOM_END, .width = 190) {
                 if (kit_menu_item(ui, TR(srv_open_detail))) ui_servers_show(id);
+                if (kit_menu_item(ui, TR(srv_open_files))) ui_srvfiles_open(id);
                 if (kit_menu_item(ui, TR(srv_test))) { ui_servers_show(id); ui_srv_send(YC_SRV_TEST, id, NULL); }
                 kit_menu_separator(ui);
                 if (kit_menu_item(ui, TR(srv_delete_item), .danger = true, .disabled = here.broken)) ui_server_delete_open(id);
@@ -773,6 +774,7 @@ static void detail_page(cui_ctx *ui) {
         if (kit_icon_button(ui, CUI_ICON_CHEVRON_LEFT, TR(srv_back))) V.shown[0] = 0;
         if (o) state_line(ui, o); else cui_box(ui, .width = CUI_FILL) {}
         if (kit_button(ui, "test", going ? TR(srv_test_stop) : TR(srv_test), KIT_BUTTON_NEUTRAL, o != NULL)) ui_srv_send(going ? YC_SRV_STOP : YC_SRV_TEST, id, NULL);
+        if (kit_button(ui, "files", TR(srv_open_files), KIT_BUTTON_NEUTRAL, o != NULL)) ui_srvfiles_open(id);
         if (kit_button(ui, "terminal", TR(srv_open_terminal), KIT_BUTTON_PRIMARY, o != NULL)) ui_server_terminal(id);
     }
     cui_push_id(ui, id);
