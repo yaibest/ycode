@@ -12,6 +12,9 @@
 #include "os/daemon.h"
 #include "os/fs.h"
 #include "proto/route.h"
+#include "proto/platform.h"
+#include "os/net.h"
+#include "core/remote/hostcfg.h"
 #include "yremote/proto/grant.h"
 #include <yyjson.h>
 #include <stdio.h>
@@ -265,11 +268,107 @@ static void agent_stop(void) {   /* its standard input closed: it ends its sessi
     else uv_process_kill(&D.proc, SIGTERM);
 }
 
+/* ---- the platform's config for the desk node (desktop.md "进程": a "yremote" model device on the platform this
+ * machine is on) ----
+ * remote/platform.json (the remote host's: the "ycode" model) names the platform; its "yremote" model's config is
+ * https://<its web address>/.well-known/ycode-platform.json?model=yremote (the platform's CONTRACT.md 4b), kept as
+ * desk/platform.json for the agent. Fetched when the agent is wanted and there is none, or the platform is another;
+ * the agent started again when it changed. Without a platform the agent is direct only. */
+static struct { uint64_t req; bool busy; char want_id[17]; } PF;
+
+typedef struct { char url[400]; char id[17]; bool have; bool same; char *config; size_t n; } pf_job;
+
+static void pf_look(void *u) {   /* IO: which platform this machine is on, and whether the desk's copy is of it */
+    pf_job *j = u;
+    char *rp = yb_printf("%s/remote/platform.json", CORE.data_dir), *dp = yb_printf("%s/desk/platform.json", CORE.data_dir);
+    size_t n = 0;
+    char *t = yb_fs_read(rp, YC_PLATFORM_MAX, &n);
+    yc_platform p;
+    const char *why = NULL;
+    if (t && yc_platform_parse(t, n, &p, &why)) {
+        char web[300];
+        yc_link_web_base(p.server_url, web, sizeof web);
+        if (web[0]) {
+            j->have = true;
+            yb_snprintf(j->id, sizeof j->id, "%s", p.id);
+            yb_snprintf(j->url, sizeof j->url, "%s/.well-known/ycode-platform.json?model=yremote", web);
+        }
+        yc_platform_free(&p);
+    }
+    free(t);
+    n = 0;
+    t = yb_fs_read(dp, YC_PLATFORM_MAX, &n);
+    if (t && j->have && yc_platform_parse(t, n, &p, &why)) { j->same = !strcmp(p.id, j->id) && !strcmp(p.model, "yremote") && p.model_cred[0]; yc_platform_free(&p); }
+    free(t);
+    free(rp); free(dp);
+}
+
+static void pf_write(void *u) {
+    pf_job *j = u;
+    char *dir = yb_printf("%s/desk", CORE.data_dir), *dp = yb_printf("%s/platform.json", dir);
+    yb_fs_mkdirs(dir, YB_FS_PRIVATE, NULL);
+    yb_fs_write_atomic(dp, j->config, j->n, YB_FS_FILE_PRIVATE, NULL);
+    free(dir); free(dp);
+}
+static void restart_agent(void);
+static void pf_written(void *u, bool ran) {
+    pf_job *j = u;
+    (void)ran;
+    fprintf(stderr, "ycode core: the desk node's platform config (%s) kept: the agent started again\n", j->id);
+    free(j->config);
+    free(j);
+    PF.busy = false;
+    restart_agent();
+}
+
+static void pf_done(void *u, uint64_t id, const yb_net_result *r) {
+    pf_job *j = u;
+    (void)id;
+    PF.req = 0;
+    yc_platform p;
+    const char *why = NULL;
+    if (r->err == YB_NET_OK && r->status == 200 && r->body && yc_platform_parse(r->body, r->nbody, &p, &why)) {
+        bool ok = !strcmp(p.model, "yremote") && p.model_cred[0] && !strcmp(p.id, j->id);
+        yc_platform_free(&p);
+        if (ok) {
+            j->config = yb_strndup(r->body, r->nbody);
+            j->n = r->nbody;
+            yb_task_opts o = { .lane = YC_LANE_IO, .prio = YC_PRIO_BACKGROUND, .flags = YB_TASK_KEEP, .serial = "deskcfg" };
+            yb_sched(&o, pf_write, pf_written, j);
+            return;
+        }
+        fprintf(stderr, "ycode core: the platform has no \"yremote\" model config: the desk is direct only\n");
+    } else fprintf(stderr, "ycode core: the desk node's platform config not fetched (status %d err %d): direct only for now\n", r->status, r->err);
+    free(j);
+    PF.busy = false;
+}
+
+static void pf_looked(void *u, bool ran) {
+    pf_job *j = u;
+    if (!ran || !j->have || j->same || !D.wanted) { free(j); PF.busy = false; return; }
+    yb_net_req q = { .url = j->url, .total_ms = 20000, .idle_ms = 15000, .max_body = YC_PLATFORM_MAX, .collect = true };
+    yb_net_cb cb = { .on_done = pf_done };
+    PF.req = yb_net_start(&q, &cb, j);
+    if (!PF.req) { free(j); PF.busy = false; }
+}
+
+static void pf_check(void) {
+    if (PF.busy) return;
+    PF.busy = true;
+    yb_task_opts o = { .lane = YC_LANE_IO, .prio = YC_PRIO_BACKGROUND, .key = "desk-platform" };
+    yb_sched(&o, pf_look, pf_looked, yb_calloc(1, sizeof(pf_job)));
+}
+
+static void restart_agent(void) {   /* (its config changed: ended, started again by exited()) */
+    if (D.running && D.wanted) { D.nstarts = 0; agent_stop(); }
+}
+
 static void desk_apply(void) {
     cfg_load();
     bool want = D.allowed_here && D.allow && D.have_cfg && desk_can();
     D.wanted = want;
     if (want && !D.running) { D.why[0] = 0; D.nstarts = 0; start(); }
+    if (want) pf_check();
     else if (!want && D.running) { D.stopping = true; agent_stop(); D.stopping = false; }
     yc_res_invalidate((yc_rkey){ RK_DESK, 0, 0, NULL });
 }
@@ -300,6 +399,7 @@ void yc_desk_stop(void) {
     if (D.tick_on) { uv_timer_stop(&D.tick); uv_close((uv_handle_t *)&D.tick, NULL); D.tick_on = false; }
     if (D.timer) { uv_timer_stop(&D.again); uv_close((uv_handle_t *)&D.again, NULL); D.timer = false; }
     agent_stop();
+    if (PF.req) { yb_net_cancel(PF.req); PF.req = 0; }
 }
 
 bool yc_desk_running(void) { return D.running; }

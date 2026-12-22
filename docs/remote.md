@@ -303,5 +303,9 @@ Linux 上的无界面 core（计划第 0 步要先验证的）：2026-12-13 在 
 - **core 和 agent 之间**是 agent 的标准输入和输出，一行一条 JSON，每行最多 `YR_GRANT_MSG_MAX`（4096）字节，超长的整行丢掉。core 同时最多 8 个没答的请求（再来回 `core-desk-busy`），20 s 没答回 `core-desk-timeout`。读过的缓冲清零（凭据经过它）。
 - **权限上限**：`CMD_DESK_OPEN` 是 VIEW 档；VIEW 的连接只拿到“看”（1），FULL 和本机窗口拿到想要的（最多 63）。
 - **凭据不进日志**：core 和 agent 都只记“谁要了、成没成”，测试断言日志里没有 token。
-- **现在只做了直连**：give 里是端口和 psk，客户端用连这个环境时的地址。平台上的桌面节点（`yremote` 型号、认领进同一账号、一次性分享码）留到 D3 的第二部分。
+- **直连**：give 里是端口和 psk，客户端用连这个环境时的地址。
+- **平台**（2026-12-22）：`remote/platform.json`（本机远程主机所在的平台）有，core 就取它的 `yremote` 型号配置（`<网页地址>/.well-known/ycode-platform.json?model=yremote`，平台 CONTRACT 4b），存成 `desk/platform.json`，再重起 agent；agent 以 `yremote` 型号登记、拿到编号。give 里多了 `number` 和 `code`。
+  - `code` 是**桌面节点的配对密码**，不是分享码：平台默认 `--share-needs-owner`，不属于任何账号的节点开不了分享码，而把桌面节点认领进主人的账号要平台新加接口（见计划的“要用户定的”）。密码每次要凭据时换一个（60 s 内的几次共用），只经 ycode 的连接交给客户端；没人在看、最后一张凭据也过期后，换成谁都不知道的密码，并把 libnpf 的配对全部删掉（`npf_pairing_remove(0)`），所以不留长期配对。进来仍然要凭据（`grant_only`）。
+  - 这样的桌面节点不属于任何账号：不出现在任何人的设备列表里（原计划的 D7 就不需要了），中转也不记到主人的账号和套餐上（平台不开 `--relay-needs-owner` 时照样给中转）。
+  - 实测（2026-12-22，Mac 本机，测试平台 ycc.yai.best）：桌面节点登记为 171694613，lab 的查看端凭号码 + 密码 + 凭据进来，P2P、往返约 10 ms、解出画面；60 s 后同样的密码和凭据被拒（`pairing failed (wrong password)`）。脚本 `tests/desk-platform-check.sh`（要网络，约 90 s，不在 `tests/run.sh` 里；每跑一次在测试平台上多一台测试设备）。
 - 测试：`tests/desk-check.sh`（`tests/run.sh` 跑）：core 带测试画面源（`YCODE_DESK_TEST_SOURCE=1`）拉起 agent，`ycode_wireclient` 要凭据，YRemote 的 `yremote-lab view --psk --grant` 用它解出画面；同一张再用、不带、VIEW 档、关掉开关各一项。

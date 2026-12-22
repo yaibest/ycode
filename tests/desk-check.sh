@@ -16,7 +16,7 @@ PORT=${DESK_PORT:-47493}
 PSK=$(openssl rand -hex 32)
 printf '{"allow":true,"port":%d,"psk":"%s"}\n' "$PORT" "$PSK" > "$D/desk/desk.json"
 chmod 600 "$D/desk/desk.json"
-env YCODE_DATA_DIR="$D" YCODE_DESK_TEST_SOURCE=1 YCODE_CORE_LINGER=30 "$B/ycode" --core > "$W/core.out" 2>&1 &
+env YCODE_DATA_DIR="$D" YCODE_DESK_TEST_SOURCE=1 YCODE_NO_TRAY=1 YCODE_CORE_LINGER=30 "$B/ycode" --core > "$W/core.out" 2>&1 &
 CORE=$!
 cleanup() { kill $CORE 2>/dev/null; sleep 0.5; pkill -f "$D" 2>/dev/null; }
 trap cleanup EXIT

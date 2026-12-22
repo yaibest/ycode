@@ -1,6 +1,7 @@
 /* `ycode --desk-agent` (docs/design/remote/desktop.md, plan 19 D3): the remote desktop's host, started and watched by
  * the core (core/remote/desk.c) while "allow the remote desktop" is on. libyremote's granted host (service/granted.h):
- * the screen, its own libnpf node (direct: <data>/desk/desk.json's port and key), and only the one-time grants the core
+ * the screen, its own libnpf node (direct: <data>/desk/desk.json's port and key; the platform: desk/platform.json, the
+ * "yremote" model's config the core fetched), and only the one-time grants the core
  * asks it for over this process's standard input and output let a viewer in. It ends when its input does (the core
  * closed it or went away). Its log is <data>/desk/desk-agent.log (the core's redirection of standard error). */
 #include "desk/desk.h"
@@ -64,9 +65,16 @@ int yc_desk_agent_main(void) {
     go.app_name = "ycode";
     /* the self tests' and the lab's: a moving picture, no screen (no Screen Recording permission asked) */
     if (getenv("YCODE_DESK_TEST_SOURCE")) go.source = yr_source_test();
-    fprintf(stderr, "ycode desk agent: direct port %d%s\n", port, go.source ? " (the test source)" : "");
+    /* the platform's "yremote" model config, when the core fetched it (core/remote/desk.c): a number there too */
+    char *pp = yb_printf("%s/desk/platform.json", data);
+    size_t pn = 0;
+    char *plat = getenv("YCODE_DESK_NO_PLATFORM") ? NULL : yb_fs_read(pp, 64u << 10, &pn);
+    free(pp);
+    if (plat) { go.platform_json = plat; go.platform_len = pn; }
+    fprintf(stderr, "ycode desk agent: direct port %d%s%s\n", port, plat ? ", on the platform" : "", go.source ? " (the test source)" : "");
     int rc = yr_granted_run(&go);
     if (go.source) yr_source_free(go.source);
+    free(plat);
     memset(psk, 0, sizeof psk);
     free(cfgp); free(dir); free(data);
     return rc;
