@@ -7,7 +7,7 @@
  * sshrun.c    one ssh: its arguments, its process, its ends, its cancelling. The only way to a server: another ssh (a
  *             library) would take this file's place
  * sshask.c    ssh's questions (SSH_ASKPASS) and sudo's: answered from memory, or by the person (EV_SRV_ASK, CMD_SRV_ANSWER)
- * askpass.c   this program as the SSH_ASKPASS (the app's and ycoded's)
+ * askpass.c   this program as the SSH_ASKPASS (the app's and ycoded's), and as what a terminal starts to become its ssh
  * srvlog.c    what was done on them (<data>/ssh/log.db), RK_SRVLOG */
 #ifndef YC_SSH_H
 #define YC_SSH_H
@@ -114,7 +114,18 @@ const char *yc_ssh_program(void);
  * configuration's forwarding stands */
 char **yc_ssh_args(const yc_srv *s, bool plain, const char **why);
 char **yc_ssh_env(const char *token);   /* the environment for ssh: the login shell's, and SSH_ASKPASS to this core */
+char **yc_ssh_env_own(const char *token);   /* only what is ours of it (yc_ssh_list_free) */
 void yc_ssh_list_free(char **a);
+
+/* ---- a login whose ssh runs elsewhere (a terminal's PTY, a window's link), its questions answered here all the same ----
+ * Resolved first, as any; then `ready` gets the arguments (yc_ssh_args', plain: options, the target last) and the
+ * environment's own entries (yc_ssh_env_own's), both its own to free (yc_ssh_list_free). Not reached: argv NULL, `no` says why, and the
+ * guest is gone. Its output given on (_out) is how a login is known to have been taken: then the password is kept. */
+typedef void (*yc_guest_ready)(void *u, char **argv, char **env, const yc_sshend *no);
+yc_sshrun *yc_sshguest_start(const char *server, const char *about, yc_guest_ready ready, void *u, const char **why);
+void yc_sshguest_out(yc_sshrun *r, const char *b, size_t n);
+void yc_sshguest_in(yc_sshrun *r);                               /* logged in (said by whoever sees it) */
+void yc_sshguest_end(yc_sshrun *r, int status, yc_sshend *e);    /* its ssh ended (e: how, may be NULL); ready is not called any more */
 
 /* sshask.c asks: the answer from memory for this run (NULL: a person's), and what a person answered */
 yc_sshrun *yc_sshrun_of_token(const char *token);

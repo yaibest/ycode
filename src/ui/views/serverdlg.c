@@ -65,6 +65,68 @@ bool ui_server_field(cui_ctx *ui, const char *fid, char *id, size_t cap, const c
     return changed;
 }
 
+/* ---- "Connect to Server...": one chosen, its terminal opened ---- */
+
+#define CONNECT_ROW 44.0f
+
+static struct { bool open, focus; char query[128]; int at; } C;
+
+void ui_server_connect_open(void) { memset(&C, 0, sizeof C); C.open = C.focus = true; }
+
+typedef struct { char name[256], login[400]; bool on, hovered; } connect_paint;
+
+static void paint_connect(cui_ctx *ui, cui_rect r, void *user) {
+    const connect_paint *c = user;
+    const kit_palette *p = kit_pal();
+    kit_row_band(ui, r, c->on, c->on, c->hovered);
+    char fit[400];
+    float max = r.w - 36;
+    kit_fit_text(ui, CUI_FONT_BODY, KIT_FONT, c->name, max, false, fit, sizeof fit);
+    cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT, (cui_vec2){ r.x + 18, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT, r.y + 4, 19) }, kit_c(p->text), fit, -1);
+    kit_fit_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, c->login, max, false, fit, sizeof fit);
+    cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ r.x + 18, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT_SMALL, r.y + 23, 17) }, kit_c(p->text_muted), fit, -1);
+}
+
+static void connect_server_dialog(cui_ctx *ui) {
+    if (!C.open) return;
+    const ui_srv *s;
+    int state, n = ui_srv_list(&s, &state), nr = 0, first, last;
+    char go[24] = "";
+    kit_dialog(ui, TR(srv_connect_title), &C.open, .width = 460) {
+        int *rows = cui_frame_alloc(ui, sizeof *rows * (size_t)(n + 1));
+        for (int i = 0; i < n; i++) if (in(s[i].name, C.query) || in(s[i].login, C.query) || in(s[i].group, C.query)) rows[nr++] = i;
+        cui_column(ui, .width = CUI_FILL, .gap = 8) {
+            int ev = kit_search_field(ui, "connect-search", C.query, sizeof C.query, TR(srv_search), C.focus, NULL);
+            C.focus = false;
+            if (ev & CUI_CHANGED) C.at = 0;
+            if (cui_key_pressed(ui, CUI_KEY_DOWN)) C.at++;
+            if (cui_key_pressed(ui, CUI_KEY_UP)) C.at--;
+            if (C.at >= nr) C.at = nr - 1;
+            if (C.at < 0) C.at = 0;
+            if ((ev & CUI_SUBMITTED) && nr) yb_snprintf(go, sizeof go, "%s", s[rows[C.at]].id);
+            if (state == UI_SRV_READY && !n) kit_text(ui, TR(srv_none), .tone = KIT_TONE_MUTED);
+            else if (!nr && state != UI_SRV_LOADING) kit_text(ui, TRS(srv_no_match, TS("q", C.query)), .tone = KIT_TONE_MUTED);
+            else cui_virtual_list(ui, "connect-list", nr, CONNECT_ROW, CUI_PX((float)(nr < 8 ? nr : 8) * CONNECT_ROW), &first, &last) {
+                for (int k = first; k < last; k++) {
+                    const ui_srv *x = &s[rows[k]];
+                    connect_paint c = { .on = k == C.at };
+                    yb_snprintf(c.name, sizeof c.name, "%s", x->name);
+                    yb_snprintf(c.login, sizeof c.login, "%s", x->login);
+                    cui_push_id(ui, x->id);
+                    c.hovered = kit_hovering(ui, "row");
+                    if (kit_painted(ui, "row", CUI_FILL, CUI_PX(CONNECT_ROW), paint_connect, &c, sizeof c).clicked) yb_snprintf(go, sizeof go, "%s", x->id);
+                    cui_pop_id(ui);
+                }
+            }
+        }
+        kit_dialog_footer(ui) {
+            if (kit_button(ui, "no", TR(common_cancel), KIT_BUTTON_NEUTRAL, true)) C.open = false;
+            if (kit_button(ui, "yes", TR(srv_open_terminal), KIT_BUTTON_PRIMARY, nr > 0)) yb_snprintf(go, sizeof go, "%s", s[rows[C.at]].id);
+        }
+    }
+    if (go[0]) { C.open = false; ui_server_terminal(go); }
+}
+
 /* ---- added, changed ---- */
 
 static struct {
@@ -334,7 +396,7 @@ static void import_dialog(cui_ctx *ui) {
     }
 }
 
-void ui_server_test_close(void) { F.open = I.open = false; D_close(); }
+void ui_server_test_close(void) { F.open = I.open = C.open = false; D_close(); }
 int ui_server_test_import(bool go) {
     if (go && I.open) { import_chosen(yyjson_obj_get(ui_srv_conf(), "names"), true); I.open = false; }
     return I.listed;
@@ -550,6 +612,7 @@ int ui_srv_test_ask(char *out, size_t cap) {
 void ui_srv_test_answer(const char *s, bool keep) { if (nasks) ask_answer(s, keep); }
 
 void ui_server_dialogs(cui_ctx *ui) {
+    connect_server_dialog(ui);
     form_dialog(ui);
     import_dialog(ui);
     projects_dialog(ui);

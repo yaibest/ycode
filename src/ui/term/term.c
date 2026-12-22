@@ -5,6 +5,7 @@
 #include "proto/link.h"
 #include "base/util.h"
 #include "ui/ui_internal.h"
+#include "ui/servers.h"
 #include <ykit/term.h>
 #include <stdlib.h>
 #include <string.h>
@@ -20,6 +21,8 @@ typedef struct ui_term {
     int exit_status;
     char exit_why[512];        /* why it ended without running (EV_TERM_EXIT s1, the core's text: its folder not made, the OS's
                                   words), "" none: shown instead of the status, translated as drawn (yc_tr_core) */
+    char server[24];           /* a server's terminal: its id (CMD_TERM_OPEN s2), and why it ended last (YC_SSH_*) */
+    int ssh_why;
     char *command, *cwd, *env;   /* a run configuration's (CMD_TERM_OPEN's s1..s3); NULL: the shell */
     char *run;                 /* its name (s4: RK_TERMS, so other windows' tabs say it too) */
     kit_term *k;
@@ -52,7 +55,8 @@ static bool on_size(void *u, int what, int cols, int rows) {
         yc_msg *o = yc_msg_new(CMD_TERM_OPEN);
         o->thread = x->root; o->i3 = x->slot; o->i1 = cols; o->i2 = rows; o->seq = x->gen;
         o->ver = x->received;   /* 0 for a new one; after a reconnect, what it has: the core attaches it to the running shell */
-        if (x->command) { o->s1 = yb_strdup(x->command); o->s2 = x->cwd ? yb_strdup(x->cwd) : NULL; o->s3 = x->env ? yb_strdup(x->env) : NULL; o->s4 = x->run ? yb_strdup(x->run) : NULL; }
+        if (x->server[0]) o->s2 = yb_strdup(x->server);
+        else if (x->command) { o->s1 = yb_strdup(x->command); o->s2 = x->cwd ? yb_strdup(x->cwd) : NULL; o->s3 = x->env ? yb_strdup(x->env) : NULL; o->s4 = x->run ? yb_strdup(x->run) : NULL; }
         yc_core_send(o);
         return !x->received;   /* attached again: what it shows stays */
     }
@@ -127,7 +131,7 @@ void term_feed(int64_t root, int slot, int gen, uint64_t at, const char *data, s
 
 const char *term_title(int64_t root, int slot) {
     ui_term *x = term_get(root, slot, false);
-    return x && !x->command ? kit_term_title(x->k) : "";   /* a run configuration's tab keeps its configuration's name */
+    return x && !x->command && !x->server[0] ? kit_term_title(x->k) : "";   /* a run configuration's tab keeps its configuration's name */
 }
 
 bool term_bell(int64_t root, int slot) {
@@ -164,12 +168,13 @@ uint64_t term_fed(int64_t root, int slot) {
 }
 
 /* only its own shell's: a closed tab's old shell may report after a new terminal took its place */
-void term_exited(int64_t root, int slot, int gen, int status, const char *why, bool closed) {
+void term_exited(int64_t root, int slot, int gen, int status, const char *why, bool closed, int ssh) {
     ui_term *x = term_get(root, slot, false);
     if (!x || x->gen != gen) return;
     if (closed) { ui_term_closed(root, slot); return; }   /* another window closed it: its tab here goes too (the emulator with it) */
     kit_term_exited(x->k);
     x->exit_status = status;
+    x->ssh_why = ssh;
     yb_snprintf(x->exit_why, sizeof x->exit_why, "%s", why ? why : "");
 }
 
@@ -229,6 +234,11 @@ void term_set_command(int64_t root, int slot, const char *name, const char *comm
     x->command = command ? yb_strdup(command) : NULL;
     x->cwd = cwd ? yb_strdup(cwd) : NULL;
     x->env = env ? yb_strdup(env) : NULL;
+}
+
+void term_set_server(int64_t root, int slot, const char *id) {
+    ui_term *x = term_get(root, slot, true);
+    if (x) yb_snprintf(x->server, sizeof x->server, "%s", id);
 }
 
 /* the program ends; its output stays (the exit arrives as for any end) */
@@ -308,21 +318,33 @@ unsigned long term_test_wheel_sent(int64_t root, int slot) {
 
 void term_install(cui_ctx *ui) { kit_term_install(ui, kit_editor_input); }   /* the editor first, when it has the keyboard */
 
+/* a new program in it, its output counted from 0 again: with the old one's count kept, what the new one said was taken
+ * for output sent again after a reconnect and dropped, up to as many bytes as the old one had printed */
+static void start_again(ui_term *x) {
+    x->exit_why[0] = 0;
+    x->received = 0;
+    kit_term_restart(x->k);
+}
+
 /* once its program ended: what it said (the core's reason, or its status) and a button to start it again */
 static void ended_row(cui_ctx *ui, void *u) {
     ui_term *x = u;
     cui_row(ui, .width = CUI_FILL, .pad_x = 10, .pad_y = 6, .gap = 8, .align = CUI_ALIGN_CENTER) {
         char buf[640];
-        if (x->exit_why[0]) yc_tr_core(x->exit_why, buf, sizeof buf);
+        const char *w = x->server[0] ? ui_srv_why(x->ssh_why) : NULL;
+        if (x->server[0] && !x->exit_why[0]) yb_snprintf(buf, sizeof buf, "%s", w ? TRS(term_server_lost, TS("why", w)) : TR(term_server_ended));
+        else if (x->exit_why[0]) yc_tr_core(x->exit_why, buf, sizeof buf);
         else if (x->command) TRF(buf, sizeof buf, term_command_exited, TN("status", x->exit_status));
         else TRF(buf, sizeof buf, term_shell_exited, TN("status", x->exit_status));
         kit_text(ui, buf, .small = true, .tone = KIT_TONE_MUTED, .fill = true, .anywhere = true);
-        if (kit_button(ui, x->command ? "Run again" : "Restart", x->command ? TR(term_run_again) : TR(term_restart), KIT_BUTTON_NEUTRAL, true)) {
-            x->exit_why[0] = 0;
-            kit_term_restart(x->k);
+        if (kit_button(ui, x->command ? "Run again" : "Restart", x->server[0] ? TR(term_server_again) : x->command ? TR(term_run_again) : TR(term_restart), KIT_BUTTON_NEUTRAL, true)) {
+            start_again(x);
         }
     }
 }
+
+void term_test_restart(int64_t root, int slot) { ui_term *x = term_get(root, slot, false); if (x) start_again(x); }
+int term_test_ssh_why(int64_t root, int slot) { ui_term *x = term_get(root, slot, false); return x ? x->ssh_why : -1; }
 
 void term_view(cui_ctx *ui, int64_t root, int slot, float height) {
     ui_term *x = term_get(root, slot, true);
@@ -331,7 +353,7 @@ void term_view(cui_ctx *ui, int64_t root, int slot, float height) {
     cui_push_id_int(ui, slot);
     kit_term_look look = {
         .face = ui_term_face, .size = TERM_FONT_SIZE,
-        .starting = x->command ? TR(term_starting_command) : TR(term_starting_shell),
+        .starting = x->server[0] ? TR(srv_state_connecting) : x->command ? TR(term_starting_command) : TR(term_starting_shell),
         .focus_unfocused_window = getenv("YCODE_SELFTEST_FOCUS") != NULL,   /* hidden test windows have no focus */
         .copy = TR(cmd_copy), .paste = TR(cmd_paste), .translate = TR(cmd_translate_selection), .select_all = TR(cmd_select_all),
         .copy_keys = UI_K_COPY, .paste_keys = UI_K_PASTE, .translate_keys = UI_K_TRANSLATE_SEL, .select_all_keys = UI_K_SELECT_ALL,

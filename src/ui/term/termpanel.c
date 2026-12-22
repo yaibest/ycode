@@ -20,11 +20,15 @@
  * In C (the thread page) the same panel is a tab of the page's panel (threadpage.c), not a card of
  * its own; ui_term_show says which.
  *
+ * A server's terminal (plan 22, docs/servers.md) is a tab with its name: from the menu beside "+", the command palette,
+ * the servers' page. It asks nothing here: the core asks its password and fingerprint (views/serverdlg.c).
+ *
  * The terminals themselves are term.c's, by slot (core/term/termhost.c runs their programs). */
 #include "client/res.h"
 #include "ui/ui_internal.h"
 #include "proto/link.h"
 #include "ui/term/term.h"
+#include "ui/servers.h"
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -43,6 +47,7 @@ typedef struct {
     int panes[MAX_SPLIT];         /* the slots side by side */
     int npanes, focus;            /* focus: an index into panes */
     char run[64];                 /* a run configuration's tab: its name; "" shells */
+    char server[24];              /* a server's (run: its name), its id; "" not one */
 } term_tab;
 
 typedef struct { char name[64], command[512], cwd[256], env[512]; } run_config;
@@ -248,8 +253,9 @@ static void sync_terms(panel_state *s, const ui_res *res) {
     s->terms_seen = true;
     bool live[YC_TERMS] = { false };
     int num[YC_TERMS] = { 0 };
-    char run[YC_TERMS][64];
+    char run[YC_TERMS][64], server[YC_TERMS][24];
     memset(run, 0, sizeof run);
+    memset(server, 0, sizeof server);
     for (const char *p = res->blob ? res->blob : ""; *p;) {
         const char *e = strchr(p, '\n');
         size_t n = e ? (size_t)(e - p) : strlen(p);
@@ -261,6 +267,8 @@ static void sync_terms(panel_state *s, const ui_res *res) {
             live[slot] = true;
             num[slot] = atoi(t1 + 1);
             yb_snprintf(run[slot], sizeof run[slot], "%s", t2 + 1);
+            const char *sp = strchr(t1 + 1, ' ');   /* (a server's: its id after the number) */
+            if (sp && sp < t2) yb_snprintf(server[slot], sizeof server[slot], "%.*s", (int)(t2 - sp - 1), sp + 1);
         }
         p = e ? e + 1 : p + n;
     }
@@ -278,6 +286,7 @@ static void sync_terms(panel_state *s, const ui_res *res) {
         tab->panes[0] = k;
         tab->npanes = 1;
         yb_snprintf(tab->run, sizeof tab->run, "%s", run[k]);
+        if (server[k][0]) { yb_snprintf(tab->server, sizeof tab->server, "%s", server[k]); term_set_server(s->root, k, server[k]); }
         others = true;
     }
     int first = s->tabs[0].panes[0];
@@ -310,7 +319,7 @@ static const run_config *chosen_run(const panel_state *s) {
 }
 
 static int run_tab(const panel_state *s, const char *name) {
-    for (int i = 0; i < s->n; i++) if (!strcmp(s->tabs[i].run, name)) return i;
+    for (int i = 0; i < s->n; i++) if (!s->tabs[i].server[0] && !strcmp(s->tabs[i].run, name)) return i;
     return -1;
 }
 
@@ -443,7 +452,7 @@ void ui_term_run_configs_edited(int64_t root) { ui_tab_open_file(root, ".ycode/r
 
 /* ---- the header ---- */
 
-typedef struct { char title[TERM_NAME_MAX + 8]; bool active, hovered, close_hovered, run, bell; } ttab_paint;
+typedef struct { char title[TERM_NAME_MAX + 8]; bool active, hovered, close_hovered, run, server, bell; } ttab_paint;
 
 static void paint_ttab(cui_ctx *ui, cui_rect r, void *user) {
     const ttab_paint *t = user;
@@ -451,7 +460,14 @@ static void paint_ttab(cui_ctx *ui, cui_rect r, void *user) {
     cui_rect pill = { r.x, r.y + (r.h - TAB_H) / 2, r.w, TAB_H };
     if (t->active || t->hovered) cui_draw_rect(ui, pill, CUI_CORNERS(KIT_RADIUS_ROW), kit_c(t->active ? p->selected_inactive : p->hover));
     float tx = pill.x + 10;
-    if (t->run) {   /* a run configuration's tab: a small play mark before its name */
+    if (t->server) {   /* a server's: two boxes, one on the other */
+        float cy = pill.y + pill.h / 2;
+        for (int k = 0; k < 2; k++) {
+            cui_rect b = { tx, cy - 5 + (float)k * 5.5f, 9, 4.5f };
+            cui_draw_rect_border(ui, b, CUI_CORNERS(1.2f), (cui_color){ 0 }, kit_c(p->accent), 1.1f);
+        }
+        tx += 14;
+    } else if (t->run) {   /* a run configuration's tab: a small play mark before its name */
         float cy = pill.y + pill.h / 2;
         kit_stroke s[3] = { { KIT_STROKE_LINE, { tx, cy - 4, tx, cy + 4, 0 } }, { KIT_STROKE_LINE, { tx, cy - 4, tx + 6.5f, cy, 0 } }, { KIT_STROKE_LINE, { tx, cy + 4, tx + 6.5f, cy, 0 } } };
         kit_stroke_draw(ui, s, 3, KIT_STROKE_W, kit_c(p->accent));
@@ -556,6 +572,48 @@ static void run_controls(cui_ctx *ui, panel_state *s) {
     if (running && pbutton(ui, "run-stop", PB_STOP, false, true, TR(term_stop))) term_stop(s->root, s->tabs[at].panes[0]);
 }
 
+/* a server's terminal, in a tab of its own (more than one to a server may be open) */
+static bool open_server(panel_state *s, const char *id, const char *name) {
+    if (s->n >= YC_TERMS || slots_used(s) >= YC_TERMS) { yb_replace(&M.toast_text, TRS(term_too_many, TN("n", YC_TERMS))); M.toast_tone = 0; return false; }
+    if (s->placeholder && s->n == 1 && !opened_here(s, s->tabs[0].panes[0])) { term_forget(s->root, s->tabs[0].panes[0]); s->n = 0; }   /* (the first shell nobody opened) */
+    int slot = add_terminal(s);
+    if (slot < 0) return false;
+    term_tab *tab = &s->tabs[s->active];
+    yb_snprintf(tab->run, sizeof tab->run, "%s", name);
+    yb_snprintf(tab->server, sizeof tab->server, "%s", id);
+    term_set_server(s->root, slot, id);
+    term_focus(s->root, slot);
+    ui_term_show(true);
+    return true;
+}
+bool ui_term_open_server(int64_t root, const char *id, const char *name) { return root && open_server(panel_of(root, true), id, name); }
+
+#define MENU_SERVERS 8   /* in the menu beside "+": the last used; the others through "Connect to Server..." */
+/* the servers beside "+": only when there are any */
+static void server_menu(cui_ctx *ui, panel_state *s, bool room) {
+    const ui_srv *v;
+    int n = ui_srv_list(&v, NULL), top[MENU_SERVERS], nt = 0;
+    if (!n) return;
+    kit_dropdown(ui, "term-servers", .icon = CUI_ICON_CHEVRON_DOWN, .tip = TR(term_servers), .placement = CUI_PLACE_TOP_START, .width = 240) {
+        for (int i = 0; i < n; i++) {   /* the latest first */
+            int at = nt;
+            while (at > 0 && v[top[at - 1]].last_at < v[i].last_at) at--;
+            if (at >= MENU_SERVERS) continue;
+            if (nt < MENU_SERVERS) nt++;
+            for (int k = nt - 1; k > at; k--) top[k] = top[k - 1];
+            top[at] = i;
+        }
+        for (int k = 0; k < nt; k++) {
+            cui_push_id_int(ui, k);
+            if (kit_menu_item(ui, v[top[k]].name, .disabled = !room)) open_server(s, v[top[k]].id, v[top[k]].name);
+            cui_pop_id(ui);
+        }
+        kit_menu_separator(ui);
+        if (kit_menu_item(ui, TR(cmd_server_connect), .disabled = !room)) ui_server_connect_open();
+        if (kit_menu_item(ui, TR(cmd_servers))) { ui_servers_show(NULL); ui_settings_open(SET_PAGE_SERVERS); }
+    }
+}
+
 static void header(cui_ctx *ui, panel_state *s) {
     cui_vec2 m = cui_mouse_pos(ui);
     cui_row(ui, .width = CUI_FILL, .height = CUI_PX(HEADER), .align = CUI_ALIGN_CENTER, .pad_x = 6, .gap = 4) {
@@ -568,7 +626,8 @@ static void header(cui_ctx *ui, panel_state *s) {
             tab_title(s, &s->tabs[i], full, sizeof full);
             kit_fit_text(ui, CUI_FONT_BODY, KIT_FONT, full, TAB_TITLE_W, false, tp.title, sizeof tp.title);
             tp.active = i == s->active;
-            tp.run = s->tabs[i].run[0] != 0;
+            tp.server = s->tabs[i].server[0] != 0;
+            tp.run = s->tabs[i].run[0] != 0 && !tp.server;
             tp.bell = !tp.active && tab_bell(s, &s->tabs[i]);
             char id[16];
             yb_snprintf(id, sizeof id, "ttab-%d", s->tabs[i].panes[0]);
@@ -576,7 +635,7 @@ static void header(cui_ctx *ui, panel_state *s) {
             cui_rect last = cui_get_rect(ui, cui_make_id(ui, id));
             cui_rect x = { last.x + last.w - 22, last.y + (last.h - TAB_H) / 2 + 3, 20, 20 };
             tp.close_hovered = tp.hovered && m.x >= x.x && m.x < x.x + x.w && m.y >= x.y && m.y < x.y + x.h;
-            float w = cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT, tp.title, -1).width + 10 + 28 + (tp.run ? 12 : 0);
+            float w = cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT, tp.title, -1).width + 10 + 28 + (tp.run ? 12 : tp.server ? 14 : 0);
             if (w < 96) w = 96;
             cui_canvas_result r = kit_painted(ui, id, CUI_PX(w), CUI_PX(HEADER), paint_ttab, &tp, sizeof tp);
             if (tp.hovered && strcmp(full, tp.title)) kit_tooltip(ui, full, 0);   /* cut: the whole name on hover */
@@ -587,6 +646,7 @@ static void header(cui_ctx *ui, panel_state *s) {
         }
         bool room = s->n < YC_TERMS && slots_used(s) < YC_TERMS;
         if (room && kit_tool(ui, "term-new", KIT_TOOL_PLUS, false, true, 0, TR(term_new), KIT_BUTTON_SMALL, KIT_BUTTON_SMALL)) add_terminal(s);
+        server_menu(ui, s, room);
         const term_tab *front = &s->tabs[s->active];
         if (pbutton(ui, "term-split", PB_SPLIT, false, room && !front->run[0] && front->npanes < MAX_SPLIT, TR(term_split))) split_terminal(s);
         cui_box(ui, .width = CUI_FILL) {}

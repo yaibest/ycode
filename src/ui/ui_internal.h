@@ -491,6 +491,7 @@ float ui_term_panel_height(float available);   /* the user's height within the w
 bool ui_term_panel_maximized(void);
 int ui_term_active_slot(int64_t root);
 void ui_term_panel_focus(int64_t root);
+bool ui_term_open_server(int64_t root, const char *id, const char *name);   /* a server's terminal in a new tab, shown (plan 22) */
 void ui_term_reclaim(void);                       /* after a thread or project went: the panels of folders no one is on */
 void ui_term_closed(int64_t root, int slot);      /* another window closed that terminal (EV_TERM_EXIT i2): its tab goes */
 void ui_term_run_configs_edited(int64_t root);   /* EV_RUN_CONFIGS: .ycode/run.json is there, opened in a tab */

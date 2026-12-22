@@ -17,7 +17,7 @@ void term_reattach_all(void);                          /* the link back: running
 void term_test_size(int64_t root, int slot, int *cols, int *rows, unsigned long *claims);   /* the grid, focus claims (the self test) */
 const char *term_test_tail(int64_t root, int slot);   /* the last bytes fed (the self test) */
 /* why: EV_TERM_EXIT s1 (it never ran), NULL none; closed: its i2 (a window closed it, or its folder went: the tab goes) */
-void term_exited(int64_t root, int slot, int gen, int status, const char *why, bool closed);
+void term_exited(int64_t root, int slot, int gen, int status, const char *why, bool closed, int ssh);   /* ssh: a server's, its ver (YC_SSH_*) */
 const char *term_test_exit_why(int64_t root, int slot);   /* the self test: that reason as the core sent it, "" none */
 void term_forget(int64_t root, int slot);                 /* -1: every one (the folder is gone) */
 void term_close(int64_t root, int slot);                /* a tab closed: its shell ends */
@@ -34,6 +34,7 @@ bool term_has_exited(int64_t root, int slot);
 int term_image_count(int64_t root, int slot);   /* Kitty images shown last frame (for the self test) */
 uint64_t term_fed(int64_t root, int slot);       /* output bytes the emulator took (for the self test) */
 void term_set_command(int64_t root, int slot, const char *name, const char *command, const char *cwd, const char *env);   /* runs that, not the shell; name: the configuration's */
+void term_set_server(int64_t root, int slot, const char *id);   /* ssh to that server, not the shell (plan 22) */
 void term_stop(int64_t root, int slot);                 /* ends its program; the output stays */
 void term_focus(int64_t root, int slot);
 bool term_has_focus(int64_t root, int slot);
@@ -47,6 +48,8 @@ unsigned long term_test_mouse_sent(int64_t root, int slot);   /* pointer presses
 unsigned long term_test_wheel_sent(int64_t root, int slot);   /* wheel steps sent to its program (mouse tracking or alternate scroll) */
 void term_test_drawn(int64_t root, int slot, int *cursor_cells, int *preedit_cols);   /* the cursor's cells (2 on a wide character) and an input method's composition, last painted */
 void term_test_dump(int64_t root, int slot, const char *tag);   /* its rows in view, to stderr */
+void term_test_restart(int64_t root, int slot);   /* its ended row's button */
+int term_test_ssh_why(int64_t root, int slot);
 int term_exit_status(int64_t root, int slot);           /* the exit status once it ended, else -1 */              /* had the keyboard last frame */                /* focus the terminal on its next frame */
 
 #endif

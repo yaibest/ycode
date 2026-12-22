@@ -7,12 +7,19 @@
  *   question: its length (u32, little endian) and its bytes ("\x01<run>\n" before them for a core's);
  *   answer: a byte (1 answered, 0 cancelled), its length, its bytes
  *
- * Nothing of it is kept or logged. */
+ * Nothing of it is kept or logged.
+ *
+ * And as the program a server's terminal starts (termhost.c): the PTY takes a shell and no arguments of its own, so it
+ * starts this one with ssh and its arguments in YCODE_SSH_PTY (\x1f between), which it becomes. (Windows: this program
+ * has no console to give on; PowerShell reads them there, termhost.c.) */
 #include "base/util.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <uv.h>
+#ifndef _WIN32
+#include <unistd.h>
+#endif
 
 #define ASK_MAX 4096   /* a question's or an answer's most bytes; longer is cut (a question) or refused (an answer) */
 
@@ -76,4 +83,19 @@ int yc_askpass_main(const char *endpoint, const char *question) {
     uv_pipe_connect(&A.conn, &A.pipe, endpoint, on_connect);
     uv_run(loop, UV_RUN_DEFAULT);
     return A.rc;
+}
+
+bool yc_sshpty_wanted(void) { const char *a = getenv("YCODE_SSH_PTY"); return a && *a; }
+
+int yc_sshpty_main(void) {
+#ifndef _WIN32
+    char *line = yb_strdup(getenv("YCODE_SSH_PTY")), *argv[128];
+    int n = 0;
+    unsetenv("YCODE_SSH_PTY");   /* (ssh runs this program for its questions) */
+    for (char *p = line; p && n < 127;) { char *e = strchr(p, '\x1f'); if (e) *e = 0; argv[n++] = p; p = e ? e + 1 : NULL; }
+    argv[n] = NULL;
+    execvp(argv[0], argv);
+    perror(argv[0]);
+#endif
+    return 127;
 }

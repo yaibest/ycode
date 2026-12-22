@@ -27,3 +27,7 @@ term-shell-exited = The shell exited (status { $status }).
 term-run-again = Run again
 term-restart = Restart
 term-note-title = Terminal
+term-servers = Terminal on a server
+term-server-ended = The connection ended.
+term-server-lost = Disconnected: { $why }
+term-server-again = Connect Again

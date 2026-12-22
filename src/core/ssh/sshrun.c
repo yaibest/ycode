@@ -54,6 +54,9 @@ struct yc_sshrun {
     yc_sshrun *stopper;          /* the second connection that ends the command */
     yc_sshrun *stops;            /* it is that one, of this run */
     bool stop_ok;
+    yc_guest_ready ready; void *ready_u;   /* a guest: its ssh is run elsewhere (yc_sshguest_start) */
+    bool guest;
+    int asked;                   /* a guest's: passwords and passphrases answered since its output last said it is in */
 };
 
 static yc_sshrun *runs;
@@ -64,7 +67,7 @@ static void random_word(char *out33) {
     for (int i = 0; i < 16; i++) yb_snprintf(out33 + i * 2, 3, "%02x", r[i]);
 }
 
-int yc_sshrun_count(void) { int n = 0; for (yc_sshrun *r = runs; r; r = r->next) n++; return n; }
+int yc_sshrun_count(void) { int n = 0; for (yc_sshrun *r = runs; r; r = r->next) n += !r->guest; return n; }   /* (a terminal's ssh: counted with the terminals) */
 
 const char *yc_ssh_program(void) {
     static char p[1024];
@@ -163,10 +166,10 @@ char **yc_ssh_args(const yc_srv *s, bool plain, const char **why) {
     return l.a;
 }
 
-char **yc_ssh_env(const char *token) {
+char **yc_ssh_env_own(const char *token) {
     const char *at = yc_sshask_endpoint();
     char *exe = yb_self_exe();
-    char *e[6] = { 0 };
+    char **e = yb_calloc(6, sizeof *e);
     int n = 0;
     if (at && exe) {
         e[n++] = yb_printf("SSH_ASKPASS=%s", exe);
@@ -175,9 +178,13 @@ char **yc_ssh_env(const char *token) {
         e[n++] = yb_printf("YCODE_ASKPASS_RUN=%s", token);
         if (!yb_env_get("DISPLAY")) e[n++] = yb_strdup("DISPLAY=ycode");   /* (an ssh before 8.4 asks askpass only with a display, and no terminal) */
     }
-    char **env = yb_env_with(e);
-    for (int i = 0; i < n; i++) free(e[i]);
     free(exe);
+    return e;
+}
+
+char **yc_ssh_env(const char *token) {
+    char **own = yc_ssh_env_own(token), **env = yb_env_with(own);
+    yc_ssh_list_free(own);
     return env;
 }
 
@@ -205,6 +212,7 @@ static void finish(yc_sshrun *r) {
     if (r->stops && r->stops->stopper == r) r->stops->stopper = NULL;
     if (r->stopper) { r->stopper->stops = NULL; r->stopper->o.done = NULL; }
     if (r->o.done) r->o.done(r->o.u, &e);
+    if (r->ready) r->ready(r->ready_u, NULL, NULL, &e);
     for (int i = 0; i < 2; i++) yc_secret_set(&r->given[i], NULL);
     yc_secret_set(&r->phrase, NULL);
     free(r->phrase_path);
@@ -371,6 +379,7 @@ static void on_timer(uv_timer_t *t) {
         uv_process_kill(&r->proc, SIGKILL);
         return;
     }
+    if (r->guest) return;
     if (yc_sshask_waiting(r)) { uv_timer_start(t, on_timer, 5000, 0); return; }   /* (a person's time is not its) */
     stop_now(r, YC_SSH_DEADLINE);
 }
@@ -378,7 +387,7 @@ static void on_timer(uv_timer_t *t) {
 static void stop_now(yc_sshrun *r, int why) {
     if (r->why || r->dead) return;
     r->why = why;
-    if (r->resolving) return;   /* (its after ends it) */
+    if (r->resolving || r->guest) return;   /* (its after ends it; a guest's ssh gets no answer any more and ends by itself) */
     if (!r->on) { close_all(r); return; }
     uv_timer_stop(&r->timer);
     uv_timer_start(&r->timer, on_timer, (uint64_t)(STOP_SECONDS * 1000), 0);
@@ -496,6 +505,63 @@ static void spawn(yc_sshrun *r) {
     yc_sshrun_read(r, true);
 }
 
+/* ---- guests ---- */
+
+static void guest_ready(yc_sshrun *r) {
+    uv_timer_stop(&r->timer);
+    const yc_srv *s = yc_srv_get(r->server);
+    char **args = s ? yc_ssh_args(s, true, &r->not_started) : NULL;
+    if (!args) { if (!r->not_started) r->not_started = YB_T("core-srv-gone"); close_all(r); return; }
+    yc_guest_ready f = r->ready;
+    r->ready = NULL;   /* (told: its end is the caller's to say from now on) */
+    f(r->ready_u, args, yc_ssh_env_own(r->token), NULL);
+}
+
+void yc_sshguest_in(yc_sshrun *r) {
+    if (r->dead || r->why) return;
+    r->asked = 0;
+    logged_in(r);
+}
+
+/* what its terminal shows: after an answer, ssh says "Permission denied" or the server's own words come */
+void yc_sshguest_out(yc_sshrun *r, const char *b, size_t n) {
+    if (r->dead) return;
+    keep_tail(r, b, n);
+    if (!r->asked || yc_sshask_waiting(r)) return;
+    size_t i = 0;
+    while (i < n && (b[i] == '\r' || b[i] == '\n' || b[i] == ' ')) i++;
+    if (i == n) return;   /* (the line's end after the answer) */
+    static const char NO[] = "Permission denied";
+    for (size_t k = i; k + sizeof NO - 1 <= n; k++) if (!memcmp(b + k, NO, sizeof NO - 1)) { r->asked = 0; for (int w = 0; w < 2; w++) yc_secret_set(&r->given[w], NULL); return; }
+    yc_sshguest_in(r);
+}
+
+void yc_sshguest_end(yc_sshrun *r, int status, yc_sshend *e) {
+    if (e) memset(e, 0, sizeof *e);
+    if (r->dead) return;
+    r->ready = NULL;
+    yc_sshask_run_gone(r);
+    if (status != 255 && !r->why && !r->marked && !r->resolving) logged_in(r);   /* (a key's login: nothing was asked) */
+    if (e) {
+        e->ms = (yb_now() - r->started) * 1000.0;
+        if (r->why) e->why = r->why;
+        else if (status != 255) e->exit = status;
+        else e->why = yc_ssh_why(r->tail, r->ntail, e->line, sizeof e->line, e->print, sizeof e->print);
+    }
+    if (r->resolving) { r->why = YC_SSH_CANCELLED; return; }   /* (its after ends it, nobody told) */
+    close_all(r);
+}
+
+yc_sshrun *yc_sshguest_start(const char *server, const char *about, yc_guest_ready ready, void *u, const char **why) {
+    yc_sshrun_opts o = { .server = server, .about = about };
+    yc_sshrun *r = yc_sshrun_start(&o, why);
+    if (!r) return NULL;
+    r->guest = true;
+    r->ready = ready;
+    r->ready_u = u;
+    return r;
+}
+
 static void look_after(void *u, bool ran) {
     look *k = u;
     yc_sshrun *r = k->r;
@@ -512,7 +578,8 @@ static void look_after(void *u, bool ran) {
         r->status = 255;
         keep_tail(r, k->why, strlen(k->why));
         close_all(r);
-    } else spawn(r);
+    } else if (r->guest) guest_ready(r);
+    else spawn(r);
     for (int i = 0; i < 2; i++) yc_ssh_list_free(k->args[i]);
     free(k->why);
     free(k);
@@ -570,7 +637,7 @@ yc_sshrun *yc_sshrun_start(const yc_sshrun_opts *o, const char **why) {
 /* ---- for sshask.c ---- */
 
 yc_sshrun *yc_sshrun_of_token(const char *token) {
-    for (yc_sshrun *r = runs; r; r = r->next) if (!r->dead && strlen(token) == 32 && !strcmp(r->token, token)) return r;
+    for (yc_sshrun *r = runs; r; r = r->next) if (!r->dead && !(r->guest && r->why) && strlen(token) == 32 && !strcmp(r->token, token)) return r;
     return NULL;
 }
 bool yc_sshrun_quiet(const yc_sshrun *r) { return r->o.quiet; }
@@ -594,12 +661,13 @@ const char *yc_sshrun_auto(yc_sshrun *r, const yc_ssh_ask *a) {
         if (!s || !s->password) return NULL;
         r->auto_used |= 1u << w;
         r->npass++;
+        r->asked++;
         return s->password;
     }
     if (a->kind == YC_SSH_ASK_PASSPHRASE) {
         if (r->auto_used & 4) { yc_srv_phrase_set(a->path, NULL); return NULL; }
         const char *p = yc_srv_phrase(a->path);
-        if (p) { r->auto_used |= 4; r->nphrase++; }
+        if (p) { r->auto_used |= 4; r->nphrase++; r->asked++; }
         return p;
     }
     return NULL;
@@ -622,6 +690,7 @@ void yc_sshrun_answered(yc_sshrun *r, const yc_ssh_ask *a, const char *answer, b
         return;
     }
     int w = whose(r, a);
+    r->asked++;
     if (a->kind == YC_SSH_ASK_PASSWORD) r->npass++;
     if (a->kind == YC_SSH_ASK_PASSPHRASE) r->nphrase++;
     if (w >= 0) { yc_secret_set(&r->given[w], answer); r->keep[w] = remember; }

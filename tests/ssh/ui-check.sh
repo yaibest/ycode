@@ -1,8 +1,8 @@
 #!/bin/bash
 # The servers in the window (plan 22; docs/servers.md): the self test YCODE_SELFTEST_SERVERS, "many" (140 servers in a
-# small window) and "lab" (from an empty list against a real sshd). Everything in a temporary folder.
-# Usage: tests/ssh/ui-check.sh [build dir] [a lab dir that is up, or -] [a folder for the shots] [many|lab: only that]
-# WINDOW=1100x600 the window's size; YCODE_LANG=zh-CN, YCODE_DARK=1 as everywhere. No docker: "lab" is skipped.
+# small window), "lab" (from an empty list against a real sshd), "term" (a terminal there). Everything in a temporary folder.
+# Usage: tests/ssh/ui-check.sh [build dir] [a lab dir that is up, or -] [a folder for the shots] [many|lab|term: only that]
+# WINDOW=1100x600 the window's size; YCODE_LANG=zh-CN, YCODE_DARK=1 as everywhere. No docker: only "many".
 set -u
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 B=${1:-$ROOT/build}; LAB=${2:--}; SHOTS=${3:-}; ONLY=${4:-}
@@ -49,20 +49,27 @@ with open(d + "/ssh/config", "w") as f:
 P
     ui "$d" many
 }
-lab() {
-    local d=$W/labrun
+lab_up() {   # the sshd, once
     if [ "$LAB" = - ]; then
         LAB=$W/lab; OWN=1
         "$ROOT/tests/ssh/lab.sh" up "$LAB"; r=$?
-        [ $r = 77 ] && { OWN=; echo "skip  servers in the window: lab (no docker)"; return; }
-        [ $r = 0 ] || { status=1; return; }
+        [ $r = 77 ] && { OWN=; echo "skip  servers in the window: with a real sshd (no docker)"; exit $status; }
+        [ $r = 0 ] || exit 1
     fi
+}
+real() {   # real <mode>: against it
+    local d=$W/run-$1
     fresh "$d"
+    [ "$1" = lab ] || printf '{"version":1,"servers":[{"id":"labdev01","name":"lab dev","alias":"","user":"dev","host":"127.0.0.1","port":%s,"auth":1,"group":"lab","tag":1,"level":0}]}' "$(cat "$LAB/port")" > "$d/data/servers.json"
     : > "$d/ssh/known_hosts"
     sed "s|UserKnownHostsFile .*|UserKnownHostsFile \"$d/ssh/known_hosts\"|" "$LAB/config" > "$d/ssh/config"
-    ui "$d" lab YCODE_SELFTEST_SRV_PORT="$(cat "$LAB/port")"
+    ui "$d" "$1" YCODE_SELFTEST_SRV_PORT="$(cat "$LAB/port")"
     grep -rqs "lab-pw-1" "$d/data" "$d/out.txt" && { echo "FAIL  servers in the window: a password in the data folder"; status=1; }
 }
-[ "$ONLY" = lab ] || many
-[ "$ONLY" = many ] || lab
+# the modes at once, each in its own folder (their output whole, in turn)
+modes=${ONLY:-many lab term}
+[ "$modes" = many ] || lab_up
+for m in $modes; do ( if [ "$m" = many ]; then many; else real "$m"; fi; exit $status ) > "$W/$m.txt" 2>&1 & pids="${pids:-} $!"; done
+for p in $pids; do wait "$p" || status=1; done
+for m in $modes; do cat "$W/$m.txt"; done
 exit $status

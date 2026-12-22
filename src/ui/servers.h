@@ -31,6 +31,8 @@ void ui_srvlog_page(cui_ctx *ui);
 const char *ui_servers_shown(void);       /* the server whose details are shown: its name (the breadcrumb's), NULL the list */
 void ui_servers_show(const char *id);     /* its details; NULL the list */
 void ui_srvlog_show(const char *id);      /* the activity of that server (NULL: all) */
+void ui_server_terminal(const char *id);  /* its terminal, in the panel of the folder the window is on; the settings close */
+const char *ui_srv_why(int why);          /* YC_SSH_* in words, NULL none for it */
 void ui_srv_time(int64_t at, char *out, size_t cap);   /* "09:12", "12-19 09:12", "2025-12-19" */
 
 /* views/serverdlg.c */
@@ -41,6 +43,7 @@ void ui_server_delete_open(const char *id);
 void ui_server_projects_open(const char *id);
 void ui_server_note_open(const char *id);
 void ui_server_rules_open(const char *id);
+void ui_server_connect_open(void);        /* "Connect to Server...": one chosen, its terminal */
 void ui_server_dialogs(cui_ctx *ui);      /* each frame, over everything: also ssh's questions */
 void ui_srv_ask_arrived(const yc_msg *m);   /* EV_SRV_ASK */
 void ui_srv_asks_forget(void);              /* another environment is current */

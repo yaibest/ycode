@@ -14,9 +14,21 @@
 | `core/ssh/sshwrap.c` | 把命令编成对方任何登录 shell 都认的一个参数（八进制转义） |
 | `core/ssh/sshrun.c` | 起一个 `ssh`：参数、环境、跳板机、输出、截止、取消（另起连接杀远端进程组） |
 | `core/ssh/sshask.c`、`askpass.c` | ssh 的问题：`run/` 下的端点、排队、自动填密码；`ycode` 和 `ycoded` 都能当 askpass |
+| `core/term/termhost.c`、`ui/term/termpanel.c` | 服务器的终端：`server_open`、`server_exit`；标签和“+”旁边的下拉 |
 | `core/ssh/srvlog.c` | 操作记录：自己的数据库 `<数据目录>/ssh/log.db`，`RK_SRVLOG` 分页 |
 | `proto/sshtext.c` | core 和窗口都要用的纯函数：读地址（也认粘贴的 `ssh -p …`）、判断出错原因 |
 | `ui/views/serversview.c`、`serverdlg.c` | 设置里的“服务器”和“操作记录”；添加、导入、密码、指纹、项目、说明、删除的对话框 |
+
+## 终端标签（第 3 步）
+
+- 就是普通的终端，只是 PTY 里跑的是 `ssh -tt`：`CMD_TERM_OPEN` 的 s1 空、s2 是服务器 id。属于打开它的那个 root 的面板，本机的工作目录是家目录；槽位、多窗口共用、尺寸的规则和本机 shell 一样（`docs/search-git-terminal.md`）。
+- **登录是“客人”**（`sshrun.c` 的 `yc_sshguest_*`）：ssh 由别处启动（这里是 PTY），`sshrun` 只给参数、askpass 的环境和令牌，并照旧答问题、判断出错原因。不占 `sshrun` 的并发名额，也没有截止时间；取消以后不再答。`RK_SSHADDR` 解析完才起（`yc_guest_ready`）。
+- **参数怎么进 PTY**：`yb_pty_open` 只会起 shell，所以起的是 `ycode` 自己，环境变量 `YCODE_SSH_PTY` 里是用 `\x1f` 连起来的参数，`yc_sshpty_main` 清掉这个变量后 `exec` ssh（`askpass.c`；`ycoded` 也认）。Windows 上由 PowerShell 读这个变量再起 `ssh.exe`，**没有在 Windows 上跑过**。
+- 断开时 `EV_TERM_EXIT` 的 `ver` 带原因（`YC_SSH_*`），内容留着，行上写“已断开：原因”和“重新连接”；正常退出写“连接已结束”。
+- 不让 core 在窗口关了以后继续留着（本机 shell 里有程序在跑时会留）：连接断了就断了，远端的东西该用 tmux。
+- 入口：终端面板“+”旁边的下拉（最近 8 台、“连接到服务器…”、“服务器…”）、命令面板、管理页每行的终端按钮和详情里的“打开终端”。
+- 记录里只有一行开始和结束，没有打了什么。
+- 顺带修掉的老问题：任何终端退出后点“重新启动”，新 shell 的输出会被当成重连后重发的旧数据丢掉（`term_view` 记的已收字节数没清零）。现在由 `start_again` 一起清；自测 `term` 断开后重连会查到。
 
 ## 要记住的
 
@@ -32,7 +44,7 @@
 
 - `tests/ssh/lab.sh up|down <目录>`：一次性的 Debian 12 `sshd`（docker，只听 `127.0.0.1`）。账号 `dev`（密码 `lab-pw-1`，sudo 要密码）、`ops`（免密 sudo）、`keyonly`，和六种登录 shell 的 `s_*`。没有 docker 退出 77。
 - `tests/ssh/core-check.sh [构建目录] [lab 目录]`：`ycoded` 加 `ycode_wireclient`，约 12 s。
-- `tests/ssh/ui-check.sh [构建目录] [lab 目录|-] [截图目录] [many|lab]`：窗口。`many` 是 140 台，`WINDOW=1100x600`、`YCODE_LANG=zh-CN`、`YCODE_DARK=1` 换着看。
+- `tests/ssh/ui-check.sh [构建目录] [lab 目录|-] [截图目录] [many|lab|term]`：窗口，三种同时跑。`many` 是 140 台，`WINDOW=1100x600`、`YCODE_LANG=zh-CN`、`YCODE_DARK=1` 换着看。
 - `tests/ssh/shells.sh`：引号在六种登录 shell 上的情况。
 - 单元：`YCODE_UNIT_ONLY=ssh build/ycode_unit`；fuzz：`sshconf`。
 

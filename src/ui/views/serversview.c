@@ -198,8 +198,16 @@ static void paint_srv(cui_ctx *ui, cui_rect r, void *user) {
     line_at(ui, s->words, KIT_FONT_SMALL, p->text_muted, x, top + 20, 18, right - x);
 }
 
+void ui_server_terminal(const char *id) {
+    const ui_srv *s = ui_srv_find(id);
+    int64_t root = ui_term_root();
+    if (!s) return;
+    if (!root) { yb_replace(&M.toast_text, TR(srv_term_no_project)); M.toast_tone = 0; return; }
+    if (ui_term_open_server(root, s->id, s->name)) ui_settings_close();
+}
+
 static void srv_row(cui_ctx *ui, const ui_srv *s, bool first, bool last) {
-    srv_paint g = { .first = first, .last = last, .production = s->tag == YC_SRV_TAG_PRODUCTION, .keep = 46 };
+    srv_paint g = { .first = first, .last = last, .production = s->tag == YC_SRV_TAG_PRODUCTION, .keep = 78 };
     yb_snprintf(g.name, sizeof g.name, "%s", s->name);
     yb_snprintf(g.tag, sizeof g.tag, "%s", tag_name(s->tag));
     row_words(s, g.words, sizeof g.words);
@@ -214,7 +222,8 @@ static void srv_row(cui_ctx *ui, const ui_srv *s, bool first, bool last) {
     cui_box(ui, .dir = CUI_STACK, .width = CUI_FILL, .height = CUI_PX(ROW_H)) {
         g.hovered = kit_hovering(ui, "row");
         if (kit_painted(ui, "row", CUI_FILL, CUI_PX(ROW_H), paint_srv, &g, sizeof g).clicked) ui_servers_show(id);
-        cui_row(ui, .width = CUI_FILL, .height = CUI_FILL, .align = CUI_ALIGN_CENTER, .justify = CUI_JUSTIFY_END, .pad_right = 10) {
+        cui_row(ui, .width = CUI_FILL, .height = CUI_FILL, .align = CUI_ALIGN_CENTER, .justify = CUI_JUSTIFY_END, .pad_right = 10, .gap = 2) {
+            if (kit_icon_button(ui, CUI_ICON_SQUARE_TERMINAL, TR(srv_open_terminal))) ui_server_terminal(id);
             kit_dropdown(ui, "more", .icon = CUI_ICON_ELLIPSIS, .tip = TR(srv_menu), .placement = CUI_PLACE_BOTTOM_END, .width = 190) {
                 if (kit_menu_item(ui, TR(srv_open_detail))) ui_servers_show(id);
                 if (kit_menu_item(ui, TR(srv_test))) { ui_servers_show(id); ui_srv_send(YC_SRV_TEST, id, NULL); }
@@ -583,7 +592,7 @@ void ui_servers_show(const char *id) {
     L.open = 0;
 }
 
-static const char *why_word(int why) {
+const char *ui_srv_why(int why) {
     switch (why) {
     case YC_SSH_DENIED: return TR(srv_why_denied);
     case YC_SSH_HOSTKEY: return TR(srv_why_hostkey);
@@ -617,7 +626,7 @@ static void state_line(cui_ctx *ui, yyjson_val *o) {
         return;
     }
     if (state == YC_SRV_TEST_FAILED) {
-        const char *w = why_word(num(t, "why"));
+        const char *w = ui_srv_why(num(t, "why"));
         TRF(line, sizeof line, srv_state_failed, TS("why", w ? w : yc_tr_core_rot(str(t, "line"))));
         kit_text(ui, line, .tone = KIT_TONE_ERROR, .nowrap = true, .fill = true);
         return;
@@ -754,6 +763,7 @@ static void detail_page(cui_ctx *ui) {
         if (kit_icon_button(ui, CUI_ICON_CHEVRON_LEFT, TR(srv_back))) V.shown[0] = 0;
         if (o) state_line(ui, o); else cui_box(ui, .width = CUI_FILL) {}
         if (kit_button(ui, "test", going ? TR(srv_test_stop) : TR(srv_test), KIT_BUTTON_NEUTRAL, o != NULL)) ui_srv_send(going ? YC_SRV_STOP : YC_SRV_TEST, id, NULL);
+        if (kit_button(ui, "terminal", TR(srv_open_terminal), KIT_BUTTON_PRIMARY, o != NULL)) ui_server_terminal(id);
     }
     cui_push_id(ui, id);
     if (V.jump > 0) { cui_scroll_jump(ui, "server-detail", V.jump); V.jump = 0; }
@@ -770,7 +780,7 @@ static void detail_page(cui_ctx *ui) {
                     if (port && port != 22) yb_snprintf(host, sizeof host, "\"[%s]:%d\"", h, port); else yb_snprintf(host, sizeof host, "%s", h);
                     TRF(desc, sizeof desc, srv_changed_desc, TS("print", str(t, "print")), TS("host", host));
                     kit_alert(ui, TR(srv_changed_title), desc, KIT_TONE_ERROR);
-                } else if (num(t, "state") == YC_SRV_TEST_FAILED && str(t, "line")[0] && why_word(num(t, "why"))) {   /* ssh's own words */
+                } else if (num(t, "state") == YC_SRV_TEST_FAILED && str(t, "line")[0] && ui_srv_why(num(t, "why"))) {   /* ssh's own words */
                     kit_text(ui, str(t, "line"), .small = true, .mono = true, .tone = KIT_TONE_MUTED, .fill = true, .anywhere = true);
                 }
                 connection_part(ui, o, id);
