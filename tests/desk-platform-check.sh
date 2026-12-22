@@ -4,7 +4,7 @@
 # on that platform fetches the "yremote" model config for its desk node, the agent enrols, a client's grant carries the
 # number and a pairing code, YRemote's lab viewer gets in by them and decodes; once nobody watches (60 s after the
 # grant) the code is retired and the pairing forgotten: the same code and token are refused. Not in tests/run.sh (the
-# network, about 90 s). Usage: tests/desk-platform-check.sh [platform address] [ycode build dir] [yremote-lab]
+# network, about 90 s; RELAYS=1: the viewer through the relay only). Usage: tests/desk-platform-check.sh [platform address] [ycode build dir] [yremote-lab]
 set -u
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 P=${1:-ycc.yai.best}
@@ -30,7 +30,7 @@ f() { sed -n "s/.*\"$1\":\"\{0,1\}\([^\",}]*\).*/\1/p" <<<"$g"; }
 num=$(f number); code=$(f code); tok=$(f token)
 status=0
 [ -n "$num" ] && [ -n "$code" ] && [ ${#tok} = 64 ] && echo "ok    desk-platform: a grant with a number ($num) and a code" || { echo "FAIL  desk-platform: no number or code in the grant"; status=1; }
-"$LAB" view --platform "$W/yremote.json" --number "$num" --code "$code" --grant "$tok" --seconds 8 --dir "$W/v" > "$W/v.log" 2>&1
+"$LAB" view --platform "$W/yremote.json" --number "$num" --code "$code" --grant "$tok" --seconds 8 --dir "$W/v" ${RELAYS:+--relays-only} > "$W/v.log" 2>&1
 path=$(awk '/^view/ && $3 != "-" { p=$3 } END { print p }' "$W/v.log")
 awk '/^view/ { d=$0; sub(/.*decoded /,"",d); last=d+0 } END { exit !(last>0) }' "$W/v.log" && echo "ok    desk-platform: the viewer decodes (path $path)" || { echo "FAIL  desk-platform: nothing decoded"; status=1; }
 sleep 63
