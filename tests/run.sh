@@ -1169,6 +1169,7 @@ if [ -n "$WINDOWS" ]; then echo "skip  start: a hung login shell (Windows captur
 fi
 # V11: the login shell's environment kept on disk: a shell that takes 3 s, started twice in a data folder of its own;
 # the first start waits for it, the second has its agents at once (the kept environment), the shell asked meanwhile
+# (the ms count from the window's first frame, the shell from before it: on a busy machine the first's are well under 3000)
 if [ -n "$WINDOWS" ]; then echo "skip  start: the environment kept (Windows captures no login shell)"; else
     printf '#!/bin/sh\nsleep 3\nexec /bin/sh "$@"\n' > "$WORK/slow-shell"; chmod +x "$WORK/slow-shell"
     rm -rf "$WORK/data-env" && mkdir -p "$WORK/data-env" && cp "$WORK/data/agents.json" "$WORK/data-env/"
@@ -1179,7 +1180,7 @@ if [ -n "$WINDOWS" ]; then echo "skip  start: the environment kept (Windows capt
         envms="$envms $(LC_ALL=C sed -n 's/^selftest: envtimeout agents_ms=\([0-9]*\)$/\1/p' <<<"$out" | head -1)"
     done
     read -r first second <<<"$envms"
-    if [ -n "$second" ] && [ "${first:-0}" -ge 2500 ] && [ "$second" -lt 1500 ] && [ "$(stat -f %Lp "$WORK/data-env/env.cache" 2>/dev/null || stat -c %a "$WORK/data-env/env.cache")" = 600 ] && ! grep -q Sanitizer <<<"$out"
+    if [ -n "$second" ] && [ "${first:-0}" -ge 1000 ] && [ "$second" -lt 500 ] && [ "$(stat -f %Lp "$WORK/data-env/env.cache" 2>/dev/null || stat -c %a "$WORK/data-env/env.cache")" = 600 ] && ! grep -q Sanitizer <<<"$out"
     then echo "ok    start: the environment kept on disk (agents after $first ms, then $second ms)"
     else echo "FAIL  start: the environment kept (agents after ${first:-?} ms, then ${second:-?} ms)"; grep "selftest: envtimeout\|Sanitizer\|ERROR" <<<"$out" | head -3; ls -l "$WORK/data-env/env.cache" 2>&1; keep_out $LINENO; fail=1; fi
 fi
@@ -3102,6 +3103,7 @@ else
     [ -x "$PBIN" ] || PBIN=$ROOT/../../../ycode-platform/bin/ycode-platform
     if [ -x "$PBIN" ]; then
         PL="$WORK/plat" && rm -rf "$PL" && mkdir -p "$PL/pd" "$PL/data" "$PL/proj"
+        export YCP_PROBE_UDP=127.0.0.1:0   # (each platform's own: the default, 3479, is one port for all, another run's too)
         PP=$((18000 + $$ % 900)); PU=$((PP + 1000))
         "$PBIN" init --data "$PL/pd" --public 127.0.0.1 --port $PP --udp-port $PU --name "Test platform" >/dev/null 2>&1
         "$PBIN" account add --data "$PL/pd" --login me@example.com --password secret123 --name Me >/dev/null 2>&1

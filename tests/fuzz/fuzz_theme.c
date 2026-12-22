@@ -5,9 +5,9 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
-#include <ykit/i18n.h>
+#include "ykit/i18n.h"
 
-/* YKit's words (the built-in themes' names) need its catalog and CUI: not this target's, so none here */
+/* theme.c names the built-in themes in the interface's language; YKit's i18n.c needs CUI, and no name is parsed here */
 const kit_tr_catalog kit_tr_kit = { 0 };
 const char *kit_tr(const kit_tr_catalog *c, int id) { (void)c; (void)id; return ""; }
 
