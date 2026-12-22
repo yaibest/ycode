@@ -18,7 +18,7 @@ printf '{"allow":true,"port":%d,"psk":"%s"}\n' "$PORT" "$PSK" > "$D/desk/desk.js
 chmod 600 "$D/desk/desk.json"
 env YCODE_DATA_DIR="$D" YCODE_DESK_TEST_SOURCE=1 YCODE_NO_TRAY=1 YCODE_CORE_LINGER=30 "$B/ycode" --core > "$W/core.out" 2>&1 &
 CORE=$!
-cleanup() { kill $CORE 2>/dev/null; sleep 0.5; pkill -f "$D" 2>/dev/null; }
+cleanup() { kill $CORE 2>/dev/null; }   # (its agent ends with it: its input closes)
 trap cleanup EXIT
 EP="$D/run/core.sock"
 for i in $(seq 50); do [ -S "$EP" ] && [ -s "$D/run/core.token" ] && break; sleep 0.1; done

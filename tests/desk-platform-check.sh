@@ -17,7 +17,8 @@ curl -fsS -m 15 "https://$P/.well-known/ycode-platform.json?model=yremote" > "$W
 printf '{"allow":true,"port":47495,"psk":"%s"}\n' "$(openssl rand -hex 32)" > "$D/desk/desk.json"
 chmod 600 "$D/desk/desk.json" "$D/remote/platform.json"
 env YCODE_DATA_DIR="$D" YCODE_DESK_TEST_SOURCE=1 YCODE_NO_TRAY=1 YCODE_CORE_LINGER=300 "$B/ycode" --core > "$W/core.out" 2>&1 &
-trap 'pkill -f "$D" 2>/dev/null' EXIT
+CORE=$!
+trap 'kill $CORE 2>/dev/null' EXIT   # (its agent ends with it: its input closes)
 for i in $(seq 300); do grep -q "on the platform" "$D/desk/desk-agent.log" 2>/dev/null && break; sleep 0.1; done
 sleep 6   # (enrolled, online)
 g=$(printf 'hello t\nsendf CMD_DESK_OPEN seq=3 i2=63 s2=tester\nexpect EV_DESK 15000\n' | "$B/ycode_wireclient" --endpoint "$D/run/core.sock" --token "$(cat "$D/run/core.token")" --bridge full 2>&1 | grep "got EV_DESK")
