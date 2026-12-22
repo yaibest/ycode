@@ -4,7 +4,8 @@
 # on that platform fetches the "yremote" model config for its desk node, the agent enrols, a client's grant carries the
 # number and a pairing code, YRemote's lab viewer gets in by them and decodes; once nobody watches (60 s after the
 # grant) the code is retired and the pairing forgotten: the same code and token are refused. Not in tests/run.sh (the
-# network, about 90 s; RELAYS=1: the viewer through the relay only). Usage: tests/desk-platform-check.sh [platform address] [ycode build dir] [yremote-lab]
+# network, about 90 s; RELAYS=1: the viewer through the relay only). Each run leaves a device of no account on the
+# platform (it has no way to delete one: removed by hand from its state.json). Usage: tests/desk-platform-check.sh [platform address] [ycode build dir] [yremote-lab]
 set -u
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 P=${1:-ycc.yai.best}
