@@ -601,6 +601,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             shot("desk-page");
             ph = 41;
         } else if (ph == 41 && !S.shot_pending) {   /* the terminal below the page: that machine's home folder, not a project's */
+            if (getenv("YCODE_SELFTEST_DESK_NO_TERM")) { ph = 5; return; }   /* (another machine: its home is not this one's) */
             M.term_open = true;
             ph = 42; at = yb_now();
         } else if (ph == 42) {

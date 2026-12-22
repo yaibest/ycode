@@ -15,6 +15,13 @@ PY=$(command -v python3)
 for p in "$W/proj" "$W/hproj"; do (cd "$p" && echo "# demo" > README.md && git init -q && git add . && git -c user.email=t@t -c user.name=t commit -qm init); done
 printf '[{"id":"mock","name":"Mock agent","command":"%s","args":["-I","%s/tests/mock_acp.py"]}]' "$PY" "$ROOT" > "$W/win/agents.json"
 cp "$W/win/agents.json" "$W/host/"
+if [ -n "${DESK_TARGET:-}" ]; then   # (another machine's host, set up there: "direct:<address>:<port>:<key>")
+    out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$W/proj" YCODE_DATA_DIR="$W/win" YCODE_SHOT_DIR="$SHOTS" YCODE_NO_TRAY=1 YCODE_SELFTEST_DESK_NO_TERM=1 \
+          YCODE_SELFTEST_DESK="$DESK_TARGET" ${DESK_LAYOUT:+YCODE_SELFTEST_DESK_LAYOUT=$DESK_LAYOUT} "$BIN" 2>&1)
+    grep "selftest: desk\|selftest: passed\|FAIL\|Sanitizer" <<<"$out" | head -12
+    grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out" && { echo "desk-ui-check ok ($SHOTS)"; exit 0; }
+    echo "$out" > "$W/win.log"; echo "desk-ui-check FAILED ($W/win.log)"; exit 1
+fi
 PORT=$((47600 + $$ % 300)); DPORT=$((PORT + 300))
 printf '{"allow":true,"port":%d,"psk":"%s"}\n' "$DPORT" "$(openssl rand -hex 32)" > "$W/host/desk/desk.json"
 chmod 600 "$W/host/desk/desk.json"
