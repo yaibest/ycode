@@ -60,7 +60,7 @@ bad=$(grep -rnE '(^|[^_a-zA-Z>.])rename\(' "$ROOT/src" | grep -v '_posix\.c:\|yc
 if [ -z "$bad" ]; then echo "ok    no rename() that would not replace a file on Windows"
 else echo "FAIL  rename() used (yb_fs_rename replaces on Windows too)"; head -5 <<<"$bad"; keep_out $LINENO; fail=1; fi
 # SC15: placeholders' start is the moment the wait began, not each frame's (they would neither fade in nor breathe)
-bad=$(cd "$ROOT" && grep -rnE 'KIT_AT_ONCE\(cui_time' src/ui --include=*.c | grep -vE 'since = KIT_AT_ONCE\(cui_time')
+bad=$(cd "$ROOT" && grep -rnE 'KIT_AT_ONCE\(cui_time' src/ui --include='*.c' | grep -vE 'since = KIT_AT_ONCE\(cui_time')
 if [ -z "$bad" ]; then echo "ok    placeholders fade in from when the wait began"
 else echo "FAIL  KIT_AT_ONCE(cui_time(ui)) each frame"; head -5 <<<"$bad"; keep_out $LINENO; fail=1; fi
 # T2: every self-test option (YCODE_SELFTEST_<NAME> in selftest.c) is run here, by its whole name or as sock's <scenario>;
@@ -2470,6 +2470,13 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/dat
 if grep -q "selftest: imgshrink shrunk=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    a picture too large is shrunk before it is sent"
 else echo "FAIL  picture shrinking"; grep "selftest: imgshrink\|Sanitizer\|gave up" <<<"$out" | head -3; keep_out $LINENO; fail=1; fi
+# SC18: a window behind another while 4 agents stream: at most 2 frames a second (tests/bench.sh unfocused has the numbers)
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_BENCH=unfocused YCODE_BENCH_AGENTS=4 "$BIN" 2>&1)
+fps=$(sed -n 's/^bench: unfocused \([0-9.]*\) frames.*4 agents streaming.*/\1/p' <<<"$out")
+if [ -n "$fps" ] && awk "BEGIN { exit !($fps <= 2) }" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    a window behind another draws $fps frames/s while 4 agents stream"
+else echo "FAIL  a window behind another: ${fps:-no measure} frames/s"; grep "bench: \|Sanitizer\|gave up" <<<"$out" | head -3; keep_out $LINENO; fail=1; fi
 # F14: a CSV file as a table, from its source, then beside it (SC13; shots csv, csv-split)
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_CSVTABLE=1 "$BIN" 2>&1)

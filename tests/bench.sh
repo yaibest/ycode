@@ -5,7 +5,7 @@
 #   tests/bench.sh            all of them
 #   tests/bench.sh scroll     some of them: start restore memory scroll type chat open size maxterm maxpanel
 #   T6 (recorded, no budget yet; not in the default set): tree mention quickopen difftab gitlist threads mdpreview
-#   type-src checkpoint wtcreate contention busy. The 50,000 file repository they use is made once (about 20 s)
+#   type-src checkpoint wtcreate contention busy unfocused. The 50,000 file repository they use is made once (about 20 s)
 # The 1 GB file is made once in the bench's work folder (about 5 s) and removed after.
 set -u
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -125,6 +125,16 @@ with open(sys.argv[1], 'w') as f:
             out=$(run YCODE_DATA_DIR="$WORK/data-busy" YCODE_SELFTEST_TIMEOUT=120 YCODE_BENCH=busy YCODE_BENCH_AGENTS=$n YCODE_SELFTEST_FILE=src/tab1.c)
             record "busy-$n" "$(sed "s/^bench: busy/bench: busy$n/" <<<"$out")"
         done ;;
+    unfocused)   # SC18: a window left alone while 4 agents stream: frames a second, CPU; then as if it had the focus, and at rest
+        for v in "4 0" "4 1" "0 0"; do
+            rm -rf "$WORK/data-unf" && cp -R "$WORK/data" "$WORK/data-unf"
+            out=$(run YCODE_DATA_DIR="$WORK/data-unf" YCODE_SELFTEST_TIMEOUT=60 YCODE_BENCH=unfocused YCODE_BENCH_AGENTS=${v% *} YCODE_BENCH_FOCUS=${v#* } YCODE_SELFTEST_FILE=src/tab1.c)
+            [ "$v" = "4 0" ] && check unfocused "$(value_of unfocused "$out")" 2 "frames/s"
+            record "unfocused-${v/ /-}" "$(sed "s/^bench: unfocused/bench: unfocused agents ${v% *} focus ${v#* }:/" <<<"$out")"
+        done
+        rm -rf "$WORK/data-unf" && cp -R "$WORK/data" "$WORK/data-unf"   # one of them in view: its text goes on showing as it comes
+        out=$(run YCODE_DATA_DIR="$WORK/data-unf" YCODE_SELFTEST_TIMEOUT=60 YCODE_BENCH=unfocused YCODE_BENCH_AGENTS=4 YCODE_BENCH_SHOW=1 YCODE_SELFTEST_FILE=src/tab1.c)
+        record unfocused-show "$(sed "s/^bench: unfocused/bench: unfocused agents 4, one in view:/" <<<"$out")" ;;
     contention)   # V3: data asked for afresh, quiet then while an agent works turn after turn in the 50,000 file repository, with
         # a thread of 3,000 items for its pages (recorded; docs/design/performance/resource-layer.md). YCODE_TRACE_RES=1 for the slow ones
         bigrepo

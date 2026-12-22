@@ -866,6 +866,7 @@ static void status_bar(cui_ctx *ui) {
     s.env_open = cui_popover_is_open(ui, "env-menu");
     if (pr) yb_snprintf(s.crumbs[s.ncrumbs++], sizeof s.crumbs[0], "%s", pr->name);
     kit_doc_status d;
+    int ticking = -1;   /* the item that counts seconds */
     int busy = 0;   /* the design's first item on the right, whatever the tab: the agents running anywhere */
     for (int i = 0; i < M.nthreads; i++) {
         busy += ui_thread_busy(M.threads[i]);
@@ -921,6 +922,7 @@ static void status_bar(cui_ctx *ui) {
         if (ui_thread_busy(t) && t->started > 0 && s.nitems < STATUS_ITEMS) {
             int secs = (int)(yb_now() - t->started);   /* started is on yb_now's clock (model.c) */
             if (secs < 0) secs = 0;
+            ticking = s.nitems;
             if (secs >= 60) TRF(s.items[s.nitems++], sizeof s.items[0], status_elapsed, TN("m", secs / 60), TN("s", secs % 60));
             else yb_snprintf(s.items[s.nitems++], sizeof s.items[0], "%ds", secs);
             cui_request_wakeup(ui, 1);
@@ -936,7 +938,7 @@ static void status_bar(cui_ctx *ui) {
         bool caret = it[0] >= '0' && it[0] <= '9' && strchr(it, ':') && !strstr(it, "context");
         if (strcmp(was[i], it)) {
             bool both_carets = caret && was[i][0] >= '0' && was[i][0] <= '9' && strchr(was[i], ':');
-            if (!both_carets && it[0]) changed[i] = now;
+            if (!both_carets && it[0] && i != ticking) changed[i] = now;   /* (nor the seconds: nine frames of fading for each) */
             yb_snprintf(was[i], sizeof was[i], "%s", it);
         }
         float k = (float)((now - changed[i]) / 0.15);

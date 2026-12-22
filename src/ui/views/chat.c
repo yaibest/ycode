@@ -67,8 +67,8 @@ static void plan_item(cui_ctx *ui, ui_item *it) {
             memset(&pp, 0, sizeof pp);
             yb_snprintf(pp.text, sizeof pp.text, "%s", c ? c : "");
             pp.status = !st ? CUI_TASK_PENDING : !strcmp(st, "completed") ? CUI_TASK_DONE : !strcmp(st, "in_progress") ? CUI_TASK_RUNNING : CUI_TASK_PENDING;
-            pp.turn = (float)cui_time(ui) * 1.25f;
-            if (pp.status == CUI_TASK_RUNNING) cui_request_wakeup(ui, 1.0f / 30);
+            pp.turn = (float)kit_anim_time(ui) * 1.25f;
+            if (pp.status == CUI_TASK_RUNNING) kit_wake_anim(ui, 0);
             char id[24];
             yb_snprintf(id, sizeof id, "step-%d", k++);
             kit_painted(ui, id, CUI_FILL, CUI_PX(KIT_TREE_ROW), paint_plan_row, &pp, sizeof pp);
@@ -242,11 +242,11 @@ static void sent_card(cui_ctx *ui, ui_thread *t, ui_item *it, int64_t id) {
     const ui_role *xr = x && x->role ? ui_role_find(x->role) : NULL;   /* its role's avatar (J1) */
     if (xr) ui_role_kit_avatar(xr, &rp.av);
     rp.shimmer = running;
-    rp.now = cui_time(ui);
+    rp.now = kit_anim_time(ui);
     rp.chevron = x != NULL;
     rp.angle = t->sub_view == id ? 1.5707963f : 0;
     rp.hovered = kit_hovering(ui, "row");
-    if (running) cui_request_wakeup(ui, 1.0f / 30);
+    if (running) { kit_wake_anim(ui, 0); cui_request_wakeup(ui, 1); }   /* (its sweep; its time counts) */
     if (kit_painted(ui, "row", CUI_FILL, CUI_PX(KIT_TREE_ROW), kit_tool_row_paint, &rp, sizeof rp).clicked && x) t->sub_view = t->sub_view == id ? 0 : id;
     sent_cards++;
     (void)it;
@@ -302,13 +302,14 @@ static void tool_item(cui_ctx *ui, ui_thread *t, ui_item *it) {
     memset(&rp, 0, sizeof rp);
     tool_phrase(it, &rp);
     detail_row(t, it, &rp);
-    rp.now = now;
+    rp.now = kit_anim_time(ui);
     const char *steps = NULL;
     tool_steps(it, &steps);
     rp.chevron = (it->input && *it->input) || (it->output && *it->output) || steps || it->detail;
     rp.angle = chevron_angle(key, open, now);
     rp.hovered = kit_hovering(ui, "row");
-    if (rp.mark == 1 || (now - (open_slot(key) >= 0 ? opened[open_slot(key)].since : 0)) < 0.16) cui_request_wakeup(ui, 1.0f / 60);
+    if (rp.mark == 1) kit_wake_anim(ui, 0);
+    if ((now - (open_slot(key) >= 0 ? opened[open_slot(key)].since : 0)) < 0.16) cui_request_wakeup(ui, 1.0f / 60);
     if (kit_painted(ui, "row", CUI_FILL, CUI_PX(KIT_TREE_ROW), kit_tool_row_paint, &rp, sizeof rp).clicked && rp.chevron) item_toggle(key, open, now);
     if (open && rp.chevron)   /* what went in and what came out, as code; long output folds at 12 lines */
         cui_column(ui, .width = CUI_FILL, .pad_left = 26, .gap = 6) {
@@ -413,7 +414,7 @@ static void agent_card(cui_ctx *ui, ui_thread *t, ui_item *it) {
     kit_tool_row rp;
     memset(&rp, 0, sizeof rp);
     tool_phrase(it, &rp);
-    rp.now = now;
+    rp.now = kit_anim_time(ui);
     int secs, tokens;
     agent_stats(t, it, &secs, &tokens);
     agent_meta(rp.meta, sizeof rp.meta, secs, tokens);
@@ -424,7 +425,7 @@ static void agent_card(cui_ctx *ui, ui_thread *t, ui_item *it) {
     rp.angle = x ? (t->sub_view == x->id ? 1.5707963f : 0) : chevron_angle(key, open, now);
     rp.hovered = kit_hovering(ui, "row");
     if (key == flash_key && now - flash_at < FLASH_SECONDS) { rp.flash = 1 - (float)((now - flash_at) / FLASH_SECONDS); cui_request_wakeup(ui, 1.0f / 60); }
-    if (running) cui_request_wakeup(ui, 1.0f / 60);
+    if (running) { kit_wake_anim(ui, 0); cui_request_wakeup(ui, 1); }
     else if (rp.flash <= 0 && (now - (open_slot(key) >= 0 ? opened[open_slot(key)].since : 0)) < 0.16) cui_request_wakeup(ui, 1.0f / 60);
     if (kit_painted(ui, "row", CUI_FILL, CUI_PX(KIT_TREE_ROW), kit_tool_row_paint, &rp, sizeof rp).clicked && rp.chevron) {
         if (x) t->sub_view = t->sub_view == x->id ? 0 : x->id;
@@ -458,7 +459,7 @@ static void agent_card(cui_ctx *ui, ui_thread *t, ui_item *it) {
                 kit_tool_row sp;
                 memset(&sp, 0, sizeof sp);
                 step_phrase(line, n, running && k == nsteps - 1, &sp);
-                sp.now = now;
+                sp.now = kit_anim_time(ui);
                 cui_push_id_int(ui, k);
                 kit_painted(ui, "step", CUI_FILL, CUI_PX(KIT_TREE_ROW), kit_tool_row_paint, &sp, sizeof sp);
                 cui_pop_id(ui);
@@ -565,13 +566,14 @@ static void tool_group(cui_ctx *ui, ui_thread *t, int head) {
         rp.icon = most;
         rp.mark = failed ? 3 : 2;
     }
-    rp.now = now;
+    rp.now = kit_anim_time(ui);
     int64_t key = run_key(t, &t->items[head]);
     bool open = item_open(key, false);
     rp.chevron = true;
     rp.angle = chevron_angle(key, open, now);
     rp.hovered = kit_hovering(ui, "group");
-    if (rp.mark == 1 || (now - (open_slot(key) >= 0 ? opened[open_slot(key)].since : 0)) < 0.16) cui_request_wakeup(ui, 1.0f / 60);
+    if (rp.mark == 1) kit_wake_anim(ui, 0);
+    if ((now - (open_slot(key) >= 0 ? opened[open_slot(key)].since : 0)) < 0.16) cui_request_wakeup(ui, 1.0f / 60);
     bool clicked = kit_painted(ui, "group", CUI_FILL, CUI_PX(KIT_TREE_ROW), kit_tool_row_paint, &rp, sizeof rp).clicked;
     if (clicked) item_toggle(key, open, now);
     groups_built++;
@@ -926,7 +928,6 @@ static int driven_kids(const ui_thread *t, ui_thread **out, int cap) {
 
 static void activity_bar(cui_ctx *ui, ui_thread *t) {
     const kit_palette *p = kit_pal();
-    double now = cui_time(ui);
     char label[160] = "", part[64];
     size_t at = 0;
     ui_thread *kids[SUB_LIST_ROWS];
@@ -996,14 +997,14 @@ static void activity_bar(cui_ctx *ui, ui_thread *t) {
             rp.icon = KIT_TK_AGENT;
             rp.mark = running ? 1 : a->status == CUI_TASK_FAILED ? 3 : 2;
             rp.shimmer = running;
-            rp.now = now;
+            rp.now = kit_anim_time(ui);
             cui_push_id_int(ui, a->seq);
             rp.hovered = kit_hovering(ui, "agent");
             if (kit_painted(ui, "agent", CUI_FILL, CUI_PX(KIT_TREE_ROW), kit_tool_row_paint, &rp, sizeof rp).clicked) ui_chat_open_agent(t, a->seq);
             if (rp.hovered) { cui_set_cursor(ui, CUI_CURSOR_HAND); kit_tooltip(ui, model_sub_thread(t->id, a->seq) ? TR(chat_agent_open) : TR(chat_agent_jump), 0); }
             cui_pop_id(ui);
             agent_rows_built++;
-            if (running) cui_request_wakeup(ui, 1.0f / 60);
+            if (running) { kit_wake_anim(ui, 0); cui_request_wakeup(ui, 1); }
         }
         for (int k = 0; k < nkids; k++) {   /* J19: each thread it drives, a click shows it in the panel */
             ui_thread *c = kids[k];
@@ -1019,14 +1020,14 @@ static void activity_bar(cui_ctx *ui, ui_thread *t) {
             if (crole) ui_role_kit_avatar(crole, &rp.av);
             rp.mark = c->pending ? 1 : running ? 1 : c->status == TH_ERROR ? 3 : 2;
             rp.shimmer = running;
-            rp.now = now;
+            rp.now = kit_anim_time(ui);
             cui_push_id_int(ui, 100000 + (int)c->id);
             rp.hovered = kit_hovering(ui, "driven");
             if (kit_painted(ui, "driven", CUI_FILL, CUI_PX(KIT_TREE_ROW), kit_tool_row_paint, &rp, sizeof rp).clicked) t->sub_view = c->id;
             if (rp.hovered) cui_set_cursor(ui, CUI_CURSOR_HAND);
             cui_pop_id(ui);
             driven_rows_built++;
-            if (running) cui_request_wakeup(ui, 1.0f / 60);
+            if (running) { kit_wake_anim(ui, 0); cui_request_wakeup(ui, 1); }
         }
         for (const char *line = t->bg; line && *line;) {   /* the background tasks: "id \t kind \t what \t flags \t output file \t limit \t since" */
             const char *end = strchr(line, '\n');
@@ -1044,7 +1045,7 @@ static void activity_bar(cui_ctx *ui, ui_thread *t) {
             rp.icon = agent ? KIT_TK_AGENT : KIT_TK_EXECUTE;
             rp.mark = 1;
             rp.shimmer = true;
-            rp.now = now;
+            rp.now = kit_anim_time(ui);
             rp.chevron = true;   /* opens: its command whole, its output when it has one */
             double since = bg_num(f[6], len[6]) / 1000.0, limit = bg_num(f[5], len[5]);   /* the core's (R7): how long it has run */
             if (since > 0) {   /* "12m 3s", and its limit when the agent gave one: "12m 3s / 1h", warned near it */
@@ -1093,7 +1094,7 @@ static void activity_bar(cui_ctx *ui, ui_thread *t) {
             }
             bg_detail(ui, t, id, f[2], f[2] ? len[2] : 0, has_out, fold, open);
             cui_pop_id(ui);
-            cui_request_wakeup(ui, 1.0f / 60);
+            kit_wake_anim(ui, 0);   /* (their times: a frame a second, below) */
             line = end ? end + 1 : NULL;
         }
         double wall = yb_now();
@@ -1918,7 +1919,7 @@ static void paint_status(cui_ctx *ui, cui_rect r, void *user) {
     float tx = r.x + 13;
     if (s->pulse) {   /* working: a loader where the dot is */
         float lw = kit_loader_width(s->loader, STATUS_LOADER);
-        kit_paint_loader(ui, (cui_rect){ r.x, r.y + (r.h - STATUS_LOADER) / 2, lw, STATUS_LOADER }, s->loader, kit_c(dot), cui_time(ui));
+        kit_paint_loader(ui, (cui_rect){ r.x, r.y + (r.h - STATUS_LOADER) / 2, lw, STATUS_LOADER }, s->loader, kit_c(dot), kit_anim_time(ui));
         tx = r.x + lw + 5;
     } else cui_draw_circle(ui, (cui_vec2){ r.x + 4, r.y + r.h / 2 }, 3.5f, kit_c(dot));
     cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ tx, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT_SMALL, r.y, r.h) },

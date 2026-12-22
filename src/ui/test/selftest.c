@@ -377,7 +377,7 @@ static void selftest_pick_take(const char *path, int64_t a, int64_t b) { (void)a
 void selftest_frame(cui_ctx *ui, cui_app *app) {
     if (!selftest_enabled()) return;
     if (ui_scene_enabled()) { ui_scene_frame(ui, app); return; }   /* the website's scenes instead of the steps */
-    cui_request_wakeup(ui, 0.1f);
+    if (!ui_bench_quiet()) cui_request_wakeup(ui, 0.1f);
     if (gallery.on) gallery_frame(ui);
     /* STILL: animations off for the whole run, so a scene's pictures are at rest (tools/scene-shots.sh: a scene of its
      * own, as KITSHOTS' phases are; kept off each frame, the settings the core sends at the start come after it) */

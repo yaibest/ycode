@@ -30,6 +30,9 @@
  *   busy       YCODE_BENCH_AGENTS (0..8) new threads whose mock agents stream (a chunk every 30 ms each), and meanwhile
  *              the files view's src folder opened and closed every 12 frames: each frame's build, the time between
  *              frames (what is seen), the events a frame applied
+ *   unfocused  (SC18) YCODE_BENCH_AGENTS agents streaming, nothing done to the window: its frames a second and this
+ *              process's CPU over UNF_SECONDS. YCODE_BENCH_FOCUS=1: as if it had the focus;
+ *              YCODE_BENCH_SHOW=1: one of them in view
  *   contention (V3) data asked for afresh (its copy dropped, and RES_FRESH: the core computes it, not its kept one): git status, the working tree's
  *              changes, two folders, the file index, the branches, pages of the longest thread; first with nothing else
  *              going on, then while the selected thread's agent runs turn after turn (its checkpoints, its counts) and a
@@ -270,6 +273,53 @@ static bool busy_step(cui_ctx *ui, double now) {
     return true;
 }
 
+/* ---- unfocused (SC18): what a window left alone costs while agents work ---- */
+
+#define UNF_SECONDS 8.0
+static bool quiet;
+bool ui_bench_quiet(void) { return quiet; }   /* the self test asks for no frames of its own */
+
+static double cpu_seconds(void) {
+    uv_rusage_t u;
+    if (uv_getrusage(&u)) return 0;
+    return (double)(u.ru_utime.tv_sec + u.ru_stime.tv_sec) + (double)(u.ru_utime.tv_usec + u.ru_stime.tv_usec) / 1e6;
+}
+
+static bool unfocused_step(cui_ctx *ui, double now) {
+    static int phase, want, frames;
+    static double t0, cpu0;
+    ui_thread *t = model_thread(M.selected);
+    if (!t) return false;
+    if (cui_window_focused(ui) != (getenv("YCODE_BENCH_FOCUS") && atoi(getenv("YCODE_BENCH_FOCUS")))) cui_input_focus(ui, !cui_window_focused(ui));   /* (a hidden window starts as if it had it) */
+    if (phase == 0) {
+        want = getenv("YCODE_BENCH_AGENTS") ? atoi(getenv("YCODE_BENCH_AGENTS")) : 4;
+        for (int i = 0; i < want; i++) ui_cmd(CMD_NEW_THREAD, t->project, 0, "mock", "bench unfocused: stream long", 0, 0);
+        t0 = now; phase = 1; return false;
+    }
+    for (int i = 0; i < M.nthreads; i++) {   /* their requests allowed */
+        ui_thread *w = M.threads[i];
+        static int answered[64];
+        if (w->ask_seq && w->ask_options && answered[i % 64] != w->ask_seq) {
+            answered[i % 64] = w->ask_seq;
+            yc_msg *m = yc_msg_new(CMD_PERMISSION); m->thread = w->id; m->seq = w->ask_seq; m->s1 = selftest_pick_allow(w->ask_options); yc_core_send(m);
+        }
+    }
+    int running = 0, asking = 0;
+    for (int i = 0; i < M.nthreads; i++) { running += M.threads[i]->status == TH_RUNNING; asking += M.threads[i]->ask_seq != 0; }
+    if (phase == 1) {
+        if ((running < want || asking) && now - t0 < 20) return false;
+        if (getenv("YCODE_BENCH_SHOW")) for (int i = 0; i < M.nthreads; i++) if (M.threads[i]->status == TH_RUNNING) { ui_select_thread(M.threads[i]->id); break; }   /* its text on screen as it streams */
+        t0 = now; phase = 2; return false;
+    }
+    if (phase == 2) { if (now - t0 < 3.0) return false; quiet = true; t0 = now; cpu0 = cpu_seconds(); frames = 0; phase = 3; return false; }
+    frames++;
+    if (now - t0 < UNF_SECONDS) { cui_request_wakeup(ui, (float)(UNF_SECONDS - (now - t0)) + 0.01f); return false; }
+    quiet = false;
+    fprintf(stderr, "bench: unfocused %.1f frames/s (%d frames in %.1f s; CPU %.1f%% of a core; %d agents streaming at its end)\n", frames / (now - t0), frames,
+            now - t0, (cpu_seconds() - cpu0) * 100 / (now - t0), running);
+    return true;
+}
+
 /* one step of the bench in YCODE_BENCH; true once it has reported */
 bool ui_bench_step(cui_ctx *ui) {
     const char *what = getenv("YCODE_BENCH");
@@ -456,6 +506,8 @@ bool ui_bench_step(cui_ctx *ui) {
         fprintf(stderr, "bench: %s %.0f ms\n", what, (now - B.t0) * 1000);
     } else if (!strcmp(what, "busy")) {
         if (!busy_step(ui, now)) return false;
+    } else if (!strcmp(what, "unfocused")) {
+        if (!unfocused_step(ui, now)) return false;
     } else if (!strcmp(what, "contention")) {
         if (B.phase == 0) {
             if (!ct_step(ui, now)) return false;

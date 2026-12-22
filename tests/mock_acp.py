@@ -202,7 +202,7 @@ def run_prompt(rid, sid, text):
                   "> quoted line\n\n1. first item\n2. second item\n\n- [x] done task\n\n"
                   "```c\nint rich(void) { return 7; }\n```\n\n---\n\nLast paragraph.\n")
     if "stream" in text:   # as a real agent streams a long answer: a chunk every 30 ms for about 15 s (bench busy)
-        answer = answer * 16
+        answer = answer * (48 if "long" in text else 16)
     chunks = [answer[i:i + 7] for i in range(0, len(answer), 7)]
     delay = 0.03 if "stream" in text else 20.0 / len(chunks) if "slow" in text else 3.0 / len(chunks) if "steady" in text else 0.02
     mid = uuid.uuid4().hex

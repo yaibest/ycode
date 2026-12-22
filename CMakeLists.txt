@@ -240,7 +240,7 @@ foreach(icon template color)
 endforeach()
 set(YC_UI
     src/proto/link.c src/ui/link_socket.c src/ui/link_ssh.c src/ui/askpass.c   # the link's dispatch: it names both kinds (the core's in process, the UI's socket), so only the app has it
-    src/ui/main.c src/ui/env.c src/ui/model.c src/ui/actions.c src/ui/session.c src/ui/keys.c src/ui/view.c src/ui/settings.c
+    src/ui/main.c src/ui/waker.c src/ui/env.c src/ui/model.c src/ui/actions.c src/ui/session.c src/ui/keys.c src/ui/view.c src/ui/settings.c
     src/ui/lang/tr.c src/ui/lang/tr_table.c
     src/ui/look/themes_builtin.c src/ui/look/themefile.c src/ui/look/brandmarks.c src/ui/look/kithost.c src/ui/look/brandfill.c src/ui/look/brandicons_table.c
     src/ui/look/fileicons.c src/ui/look/filekinds_table.c src/ui/look/fonts.c src/ui/look/fontface.c src/ui/look/fontlist.c

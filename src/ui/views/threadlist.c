@@ -461,7 +461,7 @@ static bool thread_row(cui_ctx *ui, ui_thread *t, int group, time_t now) {
     if (role) rp.role = *role;
     rp.running = row_running(t);
     rp.mark = waiting(t) ? 2 : rp.running ? 0 : t->status == TH_ERROR ? 3 : t->worktree ? 4 : 0;
-    rp.now = cui_time(ui);
+    rp.now = kit_anim_time(ui);
     rp.selected = M.selected == t->id;
     rp.chip = waiting(t) && !two;
     rp.review = !two && to_review(t);
@@ -474,7 +474,7 @@ static bool thread_row(cui_ctx *ui, ui_thread *t, int group, time_t now) {
     rp.popup = group == MORE_GROUP;
     bool menu_open = cui_popover_is_open(ui, "ask-more-menu") || cui_popover_is_open(ui, "More-menu");
     rp.hovered = row_hovered(ui, t->id, group) || menu_open;
-    rp.turn = (float)cui_time(ui) * SPIN_SPEED;
+    rp.turn = (float)kit_anim_time(ui) * SPIN_SPEED;
     if (two) {
         ui_project *pr = model_project(t->project);
         rp.color = pr ? ui_badge_color(pr) : 0;
@@ -483,7 +483,7 @@ static bool thread_row(cui_ctx *ui, ui_thread *t, int group, time_t now) {
         if (ask_at.thread == t->id) rp.ask_right = ask_at.left;
         for (char *c = rp.ask; *c; c++) if (*c == '\n') *c = ' ';
     }
-    if (rp.running) cui_request_wakeup(ui, 1.0f / 30);
+    if (rp.running) kit_wake_anim(ui, 0);
     float h = two ? WAIT_ROW : KIT_TREE_ROW;
     cui_box(ui, .dir = CUI_STACK, .width = CUI_FILL, .height = CUI_PX(h)) {
         cui_canvas_result r = kit_painted(ui, "row", CUI_FILL, CUI_PX(h), paint_row, &rp, sizeof rp);
@@ -571,8 +571,8 @@ static float project_head(cui_ctx *ui, ui_project *pr, int count, bool running) 
     float fold = kit_fold_progress(ui, "fold", !pr->collapsed);
     gp.turn = fold;
     gp.running = running && pr->collapsed;
-    gp.now = cui_time(ui);
-    if (gp.running) { heads_running++; cui_request_wakeup(ui, 1.0f / 30); }
+    gp.now = kit_anim_time(ui);
+    if (gp.running) { heads_running++; kit_wake_anim(ui, 0); }
     cui_vec2 m = cui_mouse_pos(ui);
     bool menu_open = cui_popover_is_open(ui, "More-menu");   /* its ... menu open: the buttons stay under it */
     gp.hovered = menu_open || kit_hovering(ui, "head") || (hot_head.project == pr->id && m.x >= hot_head.r.x && m.x < hot_head.r.x + hot_head.r.w &&
