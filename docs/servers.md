@@ -20,7 +20,10 @@
 | `core/ssh/ownssh.c` | 一行命令自己用 `ssh` / `scp` / `sftp` / `rsync` 连到哪几台（纯函数） |
 | `core/ssh/srvperm.c` | 权限：看不看得见、只读会话、四档、规则；审批条目的发起、撤回、应答；对话里的标题和提示 |
 | `core/ssh/sshjob.c` | agent 的命令：排队、执行、输出（内存留头尾，长的写文件）、sudo 的密码、停止 |
-| `core/ssh/srvtools.c` | 六个 MCP 工具；`core/mcp/mcp.c` 按会话决定给不给，挂起的调用每轮再来问一次（`yc_srvwait`） |
+| `core/ssh/srvtools.c` | 九个 MCP 工具；`core/mcp/mcp.c` 按会话决定给不给，挂起的调用每轮再来问一次（`yc_srvwait`） |
+| `core/ssh/sftp.c` | SFTP v3 的编解码（纯函数，有 fuzz） |
+| `core/ssh/sshsftp.c` | 一条 SFTP 连接：`ssh -s … sftp`、请求号、出错的说法（给人的、给 agent 的） |
+| `core/ssh/sshfile.c` | 列、建、改名、删；传输；`RK_SRVDIR`、`RK_SRVXFERS`、`CMD_SRV_FILE` |
 | `ui/views/srvask.c` | 审批卡片里服务器那一种 |
 | `core/ssh/srvlog.c` | 操作记录：自己的数据库 `<数据目录>/ssh/log.db`，`RK_SRVLOG` 分页 |
 | `proto/sshtext.c` | core 和窗口都要用的纯函数：读地址（也认粘贴的 `ssh -p …`）、判断出错原因 |
@@ -55,7 +58,7 @@
 - **命令里看不见的东西都写出来**：控制字符写成 `\x1b`，零宽和改变方向的字符写成 `<U+202E>`。命令最长 16 KB，超过就拒绝，因为没法整条给人看。
 - **“总是允许”**按整条命令加文件夹比。sudo、“生产”没有这一项。
 - **“不在这个会话里用”**把会话 id 记进服务器的 `off`（最多 1000 个），管理页能看到有几个、一起清掉。由它开出来的会话也看不到：`yc_srvperm_sees` 沿着 `parent` / `origin` 往上每一层都要看得见。
-- **不问两次**：YAgent 的 `ya_host.own_tool`（0.6.0）。Claude 的 `can_use_tool`、Codex 的 elicitation 问的如果是我们这六个工具，驱动直接答“可以”，由这里把关。按准确的名字比。ACP 的 agent 可能还会自己问一次。
+- **不问两次**：YAgent 的 `ya_host.own_tool`（0.6.0）。Claude 的 `can_use_tool`、Codex 的 elicitation 问的如果是我们这九个工具，驱动直接答“可以”，由这里把关。按准确的名字比。ACP 的 agent 可能还会自己问一次。
 - **挂多久**：Claude、Codex 3600 s；别的 25 s，先回任务号，之后用 `ssh_wait`。前台等 120 s（等人批准、等密码的时间不算）就变成“还在跑”。
 - **sudo 的密码**：在“开始标记”之前看到随机标记才问人（`EV_SRV_ASK` 第 5 种）。没人给就关掉标准输入让 sudo 自己退，2 s 后还在就停掉。勾了“15 分钟不再问”的密码只在内存里，按（会话，服务器）存，最多 16 个。
 - **输出**：给 agent 的去掉了终端控制序列（`yc_ssh_plain`）；头 8 KB、尾 24 KB 在内存，更长的全文在 `<数据目录>/ssh/out/<记录号>.txt`（单个 8 MB，一共 256 MB，超了删最旧的），用 `ssh_output` 一次取 32 KB。写盘跟不上时停读 ssh。
@@ -64,6 +67,17 @@
 - 环境变量（测试用）：`YCODE_SSH_FOREGROUND`（前台等几秒）、`YCODE_SSH_HOLD`（挂起几秒）。
 
 **做不到的**：core 被杀掉或机器断电时，远端正在跑的命令不会停（下次启动记录标成“中断，不知道结果”）；要终端的 sudo（`requiretty`）；pi 没有接 MCP，用不了。
+
+## 文件（第 4 步）
+
+- **连接**：小操作（列、建、改名、删）按（服务器，会话）共用一条，闲 60 s 关，最多 8 条。每个传输自己一条，取消就是断掉它。一台同时 2 个传输，一共 6 个，再多就排队（256 个）。
+- **上传**：先看目标；写到同目录的 `.ycode-<16 位随机>.part`，核对大小，再用 `posix-rename@openssh.com` 换上去。已有文件要明说“替换”，权限位照旧；目标是链接时换的是它指的文件，链接还在。对方没有 `posix-rename` 时先删再改名，中间有一小段没有那个文件。
+- **取消、断线**：临时文件都删掉；断线时另起一条连接去删（不弹窗问密码），删不掉就在记录里说还剩哪个文件（`left`）。
+- **下载**：同样先写临时文件。临时文件的路径记在 `<数据目录>/ssh/tmp/`，core 被杀掉的话下次启动时按它收拾，只删名字是我们那种样子的。
+- **内存**：在途 32 块 × 32 KB，读写盘 256 KB 一次；release 构建传 1 GB，core 从 35 MB 到 41 MB。
+- **agent 的三个工具**：先在线程池里看本机那一侧（在不在会话的文件夹里，跟完链接再比；多大；会不会盖掉东西），再走权限。列文件夹算只读。**上传**由 `write_ask` 管，默认“全部放行”也问。**下载**会写本机：只读会话拒绝；会话的模式允许不问就写（`yc_thread_mode_rank` ≥ 2）、又不盖掉东西时，才按档放行，其余都问。没有“总是允许”。上传批准以后文件变了（大小、时间）就不传。
+- **做不到的**：不传整个文件夹（agent 的说明里让它先打包），不续传，不能用 sudo 的身份读写，单个 4 GB。一个文件夹列 1 万项，其余只报数；不是 UTF-8 的名字、带换行的名字也只报数。
+- 对方登录 shell 一进来就打印东西时 SFTP 开不了头，报错里带上它打印的第一行。
 
 ## 要记住的
 
@@ -79,14 +93,16 @@
 
 - `tests/ssh/lab.sh up|down <目录>`：一次性的 Debian 12 `sshd`（docker，只听 `127.0.0.1`）。账号 `dev`（密码 `lab-pw-1`，sudo 要密码）、`ops`（免密 sudo）、`keyonly`，和六种登录 shell 的 `s_*`；`lab.sh mate <目录>` 再加一个 `mate`（密钥登录，sudo 要密码）。没有 docker 退出 77。
 - `tests/ssh/core-check.sh [构建目录] [lab 目录]`：`ycoded` 加 `ycode_wireclient`，约 12 s。
-- `tests/ssh/exec-check.sh [构建目录] [lab 目录]`：agent 用工具，core 这一层：`tests/mock_claude.py` 的 “ycode ops: …” 照 Claude Code 的样子调工具，`wireclient` 当人来答（`perm` 等一条审批，`noperm` 断言没有）。四部分同时跑，约 30 s；`PART=n` 只跑一部分，`KEEP=1` 留下数据目录。
+- `tests/ssh/exec-check.sh [构建目录] [lab 目录]`：agent 用工具，core 这一层：`tests/mock_claude.py` 的 “ycode ops: …” 照 Claude Code 的样子调工具，`wireclient` 当人来答（`perm` 等一条审批，`noperm` 断言没有）。分六部分，文件是第 5（agent）、第 6（人）部分，第 6 部分最后单独跑；约 70 s，`MB=1024` 换传输的大小；`PART=n` 只跑一部分，`KEEP=1` 留下数据目录。
 - `tests/ssh/ui-check.sh [构建目录] [lab 目录|-] [截图目录] [many|lab|term|env|exec]`：窗口，五种同时跑。`many` 是 140 台，`WINDOW=1100x600`、`YCODE_LANG=zh-CN`、`YCODE_DARK=1` 换着看。
 - `tests/ssh/shells.sh`：引号在六种登录 shell 上的情况。
-- 单元：`YCODE_UNIT_ONLY=ssh build/ycode_unit`；fuzz：`sshconf`、`readonly`。
+- 单元：`YCODE_UNIT_ONLY=ssh build/ycode_unit`；fuzz：`sshconf`、`readonly`、`sftp`。
 - 真实的 Claude（haiku）和 Codex（gpt-5.6-luna）各跑过一次（12-23，最低的思考层级）：每条命令只问一次，结果对。
 
 ## 踩过的坑
 
+- ASan 构建里传大文件，内存涨的是它的隔离区（默认 256 MB），不是我们的缓冲：测试里设 `ASAN_OPTIONS=quarantine_size_mb=8`；速度也只有 release 的十几分之一。
+- OpenSSH 对着一个文件 `OPENDIR` 回的是“没有这个文件”，要再 `STAT` 一次才知道是“不是文件夹”。
 - Windows 的 `ssh.exe`：stderr 必须是 overlapped 管道，否则第二次写就卡死。
 - `'\''` 在 fish 和 tcsh 上不成立。
 - 机器很忙时，连 `127.0.0.1` 也会报 `Can't assign requested address`（本机的临时端口用光），是暂时的；自测里会再试。

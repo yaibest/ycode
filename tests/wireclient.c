@@ -44,7 +44,7 @@ static const struct { const char *name; int kind; } KINDS[] = {
     { "CMD_PING", CMD_PING }, { "CMD_QUIT", CMD_QUIT }, { "CMD_PROMPT", CMD_PROMPT }, { "CMD_ADD_PROJECT", CMD_ADD_PROJECT },
     { "CMD_RAISE", CMD_RAISE }, { "CMD_BYE", CMD_BYE }, { "CMD_UPDATE", CMD_UPDATE }, { "CMD_NEW_THREAD", CMD_NEW_THREAD },
     { "CMD_CANCEL", CMD_CANCEL }, { "CMD_DELETE_THREAD", CMD_DELETE_THREAD }, { "CMD_SET_CONFIG", CMD_SET_CONFIG }, { "EV_THREAD_GONE", EV_THREAD_GONE },
-    { "CMD_DESK_OPEN", CMD_DESK_OPEN }, { "CMD_DESK", CMD_DESK }, { "CMD_SRV", CMD_SRV }, { "CMD_SRV_ANSWER", CMD_SRV_ANSWER }, { "EV_SRV_ASK", EV_SRV_ASK }, { "EV_DESK", EV_DESK },
+    { "CMD_DESK_OPEN", CMD_DESK_OPEN }, { "CMD_DESK", CMD_DESK }, { "CMD_SRV", CMD_SRV }, { "CMD_SRV_ANSWER", CMD_SRV_ANSWER }, { "CMD_SRV_FILE", CMD_SRV_FILE }, { "EV_SRV_ASK", EV_SRV_ASK }, { "EV_DESK", EV_DESK },
 };
 
 static int kind_of(const char *name) {
@@ -96,7 +96,7 @@ static bool fill(int ms) {
 static int64_t last_project, last_thread;   /* the ids the last EV_PROJECT and EV_THREAD named (sendf's "@") */
 static int last_srv_ask;                      /* EV_SRV_ASK's number (seq=ask) */
 static const struct { const char *name; int kind; } RKS[] = {   /* `sub`'s */
-    { "servers", RK_SERVERS }, { "server", RK_SERVER }, { "sshconf", RK_SSHCONF }, { "sshaddr", RK_SSHADDR }, { "srvlog", RK_SRVLOG },
+    { "servers", RK_SERVERS }, { "server", RK_SERVER }, { "sshconf", RK_SSHCONF }, { "sshaddr", RK_SSHADDR }, { "srvlog", RK_SRVLOG }, { "srvdir", RK_SRVDIR }, { "srvxfers", RK_SRVXFERS },
 };
 static int last_ask;                          /* the item of the last request an EV_SUMMARY said waits (seq=@) */
 
@@ -207,9 +207,9 @@ int main(int argc, char **argv) {
     int step = 0;
     while (fgets(line, sizeof line, stdin)) {
         step++;
-        char *w[6] = { 0 };
+        char *w[12] = { 0 };
         int nw = 0;
-        for (char *t = strtok(line, " \t\r\n"); t && nw < 6; t = strtok(NULL, " \t\r\n")) w[nw++] = t;
+        for (char *t = strtok(line, " \t\r\n"); t && nw < 12; t = strtok(NULL, " \t\r\n")) w[nw++] = t;
         if (!nw || w[0][0] == '#') continue;
         if (!strcmp(w[0], "hello")) {
             yc_msg *h = yc_msg_new(CMD_HELLO);

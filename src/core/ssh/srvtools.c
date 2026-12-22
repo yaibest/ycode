@@ -18,7 +18,7 @@
 
 enum { OP_EXEC = 1, OP_WAIT, OP_INPUT, OP_STOP, OP_OUTPUT };
 
-static const char *const NAMES[] = { "ssh_hosts", "ssh_exec", "ssh_wait", "ssh_input", "ssh_stop", "ssh_output" };
+static const char *const NAMES[] = { "ssh_hosts", "ssh_exec", "ssh_wait", "ssh_input", "ssh_stop", "ssh_output", "ssh_list", "ssh_download", "ssh_upload" };
 bool yc_srvtool_is(const char *name) {
     for (size_t i = 0; name && i < sizeof NAMES / sizeof *NAMES; i++) if (!strcmp(NAMES[i], name)) return true;
     return false;
@@ -43,7 +43,17 @@ static const char LIST[] =
     "{\"name\":\"ssh_stop\",\"description\":\"Stop a job, on the server too. Says whether anything of it is left running.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{"
     "\"job\":{\"type\":\"integer\"}},\"required\":[\"job\"]}},"
     "{\"name\":\"ssh_output\",\"description\":\"A part of a job's output that was left out: 32 KB from an offset.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{"
-    "\"job\":{\"type\":\"integer\"},\"offset\":{\"type\":\"integer\"}},\"required\":[\"job\",\"offset\"]},\"annotations\":{\"readOnlyHint\":true}}";
+    "\"job\":{\"type\":\"integer\"},\"offset\":{\"type\":\"integer\"}},\"required\":[\"job\",\"offset\"]},\"annotations\":{\"readOnlyHint\":true}},"
+    "{\"name\":\"ssh_list\",\"description\":\"A folder on a server: each entry's kind, mode, size, time (UTC) and name.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{"
+    "\"host\":{\"type\":\"string\"},\"path\":{\"type\":\"string\",\"description\":\"Default: the login's home.\"}},\"required\":[\"host\"]},\"annotations\":{\"readOnlyHint\":true}},"
+    "{\"name\":\"ssh_download\",\"description\":\"Fetch one file from a server into this conversation's folder (4 GB at most), as the login (no sudo).\",\"inputSchema\":{\"type\":\"object\",\"properties\":{"
+    "\"host\":{\"type\":\"string\"},\"path\":{\"type\":\"string\",\"description\":\"The file there.\"},"
+    "\"to\":{\"type\":\"string\",\"description\":\"The file here, in this conversation's folder (relative to it, or absolute); its folder has to be there. Default: its name, in that folder.\"},"
+    "\"overwrite\":{\"type\":\"boolean\",\"description\":\"Replace the file here.\"},\"why\":{\"type\":\"string\",\"description\":\"One sentence for the person.\"}},\"required\":[\"host\",\"path\",\"why\"]}},"
+    "{\"name\":\"ssh_upload\",\"description\":\"Send one file of this conversation's folder to a server (4 GB at most), as the login: for a place only root may write to, send it to /tmp and move it with ssh_exec and sudo. "
+    "It is put in place whole or not at all. For a folder, pack it first.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{"
+    "\"host\":{\"type\":\"string\"},\"from\":{\"type\":\"string\",\"description\":\"The file here.\"},\"path\":{\"type\":\"string\",\"description\":\"The whole path there, with the file's name.\"},"
+    "\"overwrite\":{\"type\":\"boolean\",\"description\":\"Replace the file there.\"},\"why\":{\"type\":\"string\",\"description\":\"One sentence for the person.\"}},\"required\":[\"host\",\"from\",\"path\",\"why\"]}}";
 const char *yc_srvtools_list(void) { return LIST; }
 
 bool yc_srvtools_offered(const yc_thread *t) {
@@ -93,14 +103,20 @@ static char *job_text(yc_sshjob *j, int64_t from, bool *error) {
     yb_buf b = { 0 };
     size_t line = strcspn(j->text, "\r\n"), n = yb_utf8_cut(j->text, j->ntext, 300);
     char *cmd = yc_ssh_text(j->text, n < line ? n : line);
-    put_line(&b, yb_printf("%s $ %s%s%s\n", j->name, j->sudo ? "sudo " : "", cmd, (n < line ? n : line) < j->ntext ? " \xe2\x80\xa6" : ""));
+    const char *sign = j->kind == YC_SRVLOG_UPLOAD ? "upload to" : j->kind == YC_SRVLOG_DOWNLOAD ? "download" : j->kind == YC_SRVLOG_LIST ? "ls" : "$";
+    put_line(&b, yb_printf("%s %s %s%s%s\n", j->name, sign, j->sudo ? "sudo " : "", cmd, (n < line ? n : line) < j->ntext ? " \xe2\x80\xa6" : ""));
     free(cmd);
     *error = false;
     double secs = j->began > 0 ? (j->state == YC_JOB_DONE ? j->ended : yb_now()) - j->began : 0;
     if (j->state == YC_JOB_ASKED) put_line(&b, yb_printf("Job %d is waiting for the person to allow it. Call ssh_wait with job %d (or do other work first); do not run it another way.", j->id, j->id));
     else if (j->state == YC_JOB_QUEUED) put_line(&b, yb_printf("Job %d waits for its turn: %d commands run on that server at a time. ssh_wait has it when it ran.", j->id, YC_JOB_SERVER_MAX));
     else if (j->state == YC_JOB_RUNNING && j->asking) put_line(&b, yb_printf("Job %d waits for the person to type the sudo password: ssh_wait with job %d.", j->id, j->id));
-    else if (j->state == YC_JOB_RUNNING) put_line(&b, yb_printf("Still running after %.0f s, as job %d: ssh_wait for more, ssh_stop to end it.", secs, j->id));
+    else if (j->state == YC_JOB_NEW) put_line(&b, yb_printf("Job %d is being looked at: ssh_wait.", j->id));
+    else if (j->state == YC_JOB_RUNNING && j->xfer && yc_xfer_get(j->xfer)) {
+        yc_xfer_info x = yc_xfer_tell(yc_xfer_get(j->xfer));
+        put_line(&b, yb_printf("Still going after %.0f s, as job %d: %llu of %llu bytes. ssh_wait for more, ssh_stop to end it.", secs, j->id, (unsigned long long)x.bytes, (unsigned long long)x.size));
+    } else if (j->state == YC_JOB_RUNNING) put_line(&b, yb_printf("Still running after %.0f s, as job %d: ssh_wait for more, ssh_stop to end it.", secs, j->id));
+    else if (j->status == YC_SRVLOG_DONE && j->kind != YC_SRVLOG_EXEC) put_line(&b, yb_printf("done, %.1f s", secs));
     else if (j->status == YC_SRVLOG_DONE) put_line(&b, yb_printf("exit %d, %.1f s", j->exit, secs));
     else { *error = true; yb_buf_puts(&b, j->note[0] ? j->note : "It did not run."); }
     if (j->began > 0 && !j->asking) {
@@ -181,6 +197,34 @@ bool yc_srvtool_call(yc_thread *t, const char *name, yyjson_val *args, yc_srvwai
         w->op = OP_EXEC;
         w->job = j->id;
         yc_srvperm_begin(t, j);
+        return yc_srvtool_poll(t, w, text, error);
+    }
+    if (!strcmp(name, "ssh_list") || !strcmp(name, "ssh_download") || !strcmp(name, "ssh_upload")) {
+        bool up = !strcmp(name, "ssh_upload"), list = !strcmp(name, "ssh_list");
+        yyjson_val *pv = yyjson_obj_get(args, "path");
+        const char *host = ya_jstr(args, "host"), *path = yyjson_get_str(pv), *here = ya_jstr(args, up ? "from" : "to"), *why = ya_jstr(args, "why"), *cwd = yc_thread_cwd(t);
+        if (list && (!path || !*path)) path = "~";
+        if (!host || !path || !*path || (up && (!here || !*here))) return answered(text, error, yb_strdup(up ? "A host, a file here (from) and a path there are needed." : "A host and a path are needed."), true);
+        if ((yyjson_is_str(pv) && strlen(path) != yyjson_get_len(pv)) || strlen(path) >= YC_SF_PATH || (here && strlen(here) >= YC_SF_PATH) || strpbrk(path, "\r\n")) return answered(text, error, yb_strdup("That path cannot be used."), true);
+        const char *base = strrchr(path, '/');
+        base = base ? base + 1 : path;
+        if (!list && (!*base || !strcmp(base, ".") || !strcmp(base, "..") || !strcmp(base, "~"))) return answered(text, error, yb_strdup("The path there has to be a file's, with its name."), true);
+        if (!list && !cwd) return answered(text, error, yb_strdup("This conversation has no folder."), true);
+        yc_srv *s = server_named(t, host, &no);
+        if (!s) return answered(text, error, no, true);
+        yc_sshjob *f = yc_sshjob_new(t, s, list ? YC_SRVLOG_LIST : up ? YC_SRVLOG_UPLOAD : YC_SRVLOG_DOWNLOAD, path, strlen(path));
+        if (!f) return answered(text, error, yb_strdup("Too many commands are open already (64): wait for some of them."), true);
+        f->why = why && *why ? yb_strndup(why, yb_utf8_cut(why, strlen(why), WHY_MAX)) : NULL;
+        if (!list) {
+            if (!here || !*here) here = base;
+            bool whole = here[0] == '/' || here[0] == '\\' || (here[0] && here[1] == ':');
+            f->local = whole ? yb_strdup(here) : yb_printf("%s/%s", cwd, here);
+            f->under = yb_strdup(cwd);
+            f->over = yyjson_get_bool(yyjson_obj_get(args, "overwrite"));
+        }
+        w->op = OP_EXEC;
+        w->job = f->id;
+        yc_srvperm_begin(t, f);
         return yc_srvtool_poll(t, w, text, error);
     }
     yc_sshjob *j = own_job(t, args, &no);

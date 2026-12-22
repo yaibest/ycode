@@ -307,6 +307,7 @@ static void job_free(yc_sshjob *j) {
     io_free(j);
     yb_buf_free(&j->io->pend);
     free(j->io);
+    free(j->local); free(j->under);
     free(j->name); free(j->text); free(j->cwd); free(j->why); free(j->head); free(j->tail);
     free(j);
 }
@@ -354,8 +355,10 @@ static bool record(yc_sshjob *j, int status) {
     const yc_srv *s = yc_srv_get(j->server);
     yc_thread *t = yc_thread_get(j->thread);
     if (!s) return false;
-    yc_srvlog_row r = { .srv = s, .thread = j->thread, .thread_title = t ? t->title : NULL, .turn = j->turn, .kind = j->kind, .by = j->by, .sudo = j->sudo, .text = j->text, .cwd = j->cwd };
+    char *two = j->local ? yb_printf("%s \xe2\x86\x92 %s", j->kind == YC_SRVLOG_UPLOAD ? j->local : j->text, j->kind == YC_SRVLOG_UPLOAD ? j->text : j->local) : NULL;
+    yc_srvlog_row r = { .srv = s, .thread = j->thread, .thread_title = t ? t->title : NULL, .turn = j->turn, .kind = j->kind, .by = j->by, .sudo = j->sudo, .text = two ? two : j->text, .cwd = j->cwd };
     j->log = yc_srvlog_begin(&r, status);
+    free(two);
     return j->log != 0;
 }
 
@@ -553,6 +556,75 @@ static void ticking(void) {
     if (!uv_is_active((uv_handle_t *)&tick)) uv_timer_start(&tick, on_tick, 500, 500);
 }
 
+/* ---- a file's (sshfile.c does it) ---- */
+
+static void file_over(yc_sshjob *j, const yc_sferr *e) {
+    char *t = e->code ? yc_sferr_text(e) : NULL, *a = e->code ? yc_sferr_agent(e) : NULL;
+    bool stopped = j->stopping || e->code == YC_SF_STOPPED;
+    if (a) yb_snprintf(j->note, sizeof j->note, "%s", stopped ? "Stopped." : a);
+    over(j, !e->code ? YC_SRVLOG_DONE : stopped ? YC_SRVLOG_STOPPED : YC_SRVLOG_FAILED, stopped ? NULL : t);
+    free(t);
+    free(a);
+    if (!j->thread) job_free(j);
+    pump();
+}
+
+/* "2026-12-23 04:09" (UTC; the calendar by Howard Hinnant's civil_from_days: the C libraries' names for it differ) */
+static void utc_text(char *out, size_t cap, int64_t t) {
+    int64_t days = t >= 0 ? t / 86400 : 0, z = days + 719468, era = z / 146097;
+    int doe = (int)(z - era * 146097), yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365, doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    int mp = (5 * doy + 2) / 153, d = doy - (153 * mp + 2) / 5 + 1, m = mp < 10 ? mp + 3 : mp - 9, s = t >= 0 ? (int)(t % 86400) : 0;
+    yb_snprintf(out, cap, "%04lld-%02d-%02d %02d:%02d", (long long)(yoe + era * 400 + (m <= 2)), m, d, s / 3600, s / 60 % 60);
+}
+
+static void listed(void *u, const yc_sfanswer *a) {
+    yc_sshjob *j = yc_sshjob_get((int)(intptr_t)u);
+    if (!j || j->state != YC_JOB_RUNNING) return;
+    j->fop = NULL;
+    if (!a->err.code) {
+        yb_buf b = { 0 };
+        yb_buf_puts(&b, a->path);
+        yb_buf_puts(&b, "\n");
+        for (int i = 0; i < a->n; i++) {
+            const yc_sfentry *e = &a->e[i];
+            char when[32] = "-", size[32] = "-";
+            if (e->mtime) utc_text(when, sizeof when, e->mtime);
+            if (e->kind == YB_FS_FILE) yb_snprintf(size, sizeof size, "%llu", (unsigned long long)e->size);
+            char *l = yb_printf("%c%c %04o %12s  %16s  %s%s\n", e->kind == YB_FS_DIR ? 'd' : e->kind == YB_FS_FILE ? '-' : '?', e->link ? 'l' : ' ', e->mode & 07777, size, when, e->name, e->kind == YB_FS_DIR ? "/" : "");
+            yb_buf_puts(&b, l);
+            free(l);
+        }
+        if (a->more) { char m[80]; yb_snprintf(m, sizeof m, "[and %d more, not listed]\n", a->more); yb_buf_puts(&b, m); }
+        output(j, b.p, b.len);
+        yb_buf_free(&b);
+    }
+    file_over(j, &a->err);
+}
+
+static void moved(void *u, const yc_xfer *x) {
+    yc_sshjob *j = yc_sshjob_get((int)(intptr_t)u);
+    if (!j || j->state != YC_JOB_RUNNING) return;
+    yc_xfer_info i = yc_xfer_tell(x);
+    yc_sferr e = *i.err;
+    char *s = i.state == YC_XFER_DONE ? yb_printf("%s %llu bytes %s %s\nSHA-256 %s\n", j->kind == YC_SRVLOG_UPLOAD ? "Sent" : "Fetched", (unsigned long long)i.bytes, j->kind == YC_SRVLOG_UPLOAD ? "to" : "into", j->kind == YC_SRVLOG_UPLOAD ? i.remote : i.local, i.sum)
+            : i.left ? yb_printf("An unfinished part of it is left there, to be removed: %s\n", i.left) : NULL;
+    if (s) output(j, s, strlen(s));
+    free(s);
+    j->xfer = 0;
+    file_over(j, &e);
+}
+
+static void file_start(yc_sshjob *j) {
+    const char *why = NULL;
+    if (j->kind == YC_SRVLOG_LIST) { j->fop = yc_sfop_start(YC_SF_LIST, j->server, j->thread, j->text, NULL, false, listed, (void *)(intptr_t)j->id); return; }
+    yc_xfer_opts o = { .server = j->server, .thread = j->thread, .up = j->kind == YC_SRVLOG_UPLOAD, .over = j->over, .remote = j->text, .local = j->local, .under = j->under,
+                       .want_size = j->fsize, .want_mtime = j->fmtime, .done = moved, .u = (void *)(intptr_t)j->id };
+    j->xfer = yc_xfer_new(&o, &why);
+    if (j->xfer) return;
+    yb_snprintf(j->note, sizeof j->note, "It could not be started: %s.", why && strstr(why, "full") ? "too many files are waiting already" : "the server is not there any more");
+    over(j, YC_SRVLOG_FAILED, why);
+}
+
 static void start(yc_sshjob *j) {
     jobio *io = j->io;
     if (!record(j, YC_SRVLOG_RUNNING)) {
@@ -562,6 +634,7 @@ static void start(yc_sshjob *j) {
     }
     j->state = YC_JOB_RUNNING;
     j->began = j->awake = yb_now();
+    if (j->kind >= YC_SRVLOG_UPLOAD && j->kind <= YC_SRVLOG_LIST) { file_start(j); return; }
     char *script = NULL;
     if (j->sudo) {
         random_mark(io->ask, sizeof io->ask, "a");
@@ -616,7 +689,9 @@ void yc_sshjob_go(yc_sshjob *j, int by) {
 void yc_sshjob_stop(yc_sshjob *j) {
     if (j->state == YC_JOB_DONE) return;
     j->stopping = true;
-    if (j->state == YC_JOB_RUNNING) { if (j->io->run) yc_sshrun_stop(j->io->run); }
+    if (j->state == YC_JOB_RUNNING && j->xfer) yc_xfer_stop(j->xfer);
+    else if (j->state == YC_JOB_RUNNING && j->kind == YC_SRVLOG_LIST) { yc_sfop_drop(j->fop); j->fop = NULL; yb_snprintf(j->note, sizeof j->note, "Stopped."); over(j, YC_SRVLOG_STOPPED, NULL); pump(); }
+    else if (j->state == YC_JOB_RUNNING) { if (j->io->run) yc_sshrun_stop(j->io->run); }
     else yc_sshjob_refuse(j, YC_SRVLOG_STOPPED, j->by, "Stopped before it ran.", NULL);
 }
 

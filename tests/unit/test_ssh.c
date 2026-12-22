@@ -6,6 +6,7 @@
 #include "core/ssh/sshwrap.h"
 #include "core/ssh/readonly.h"
 #include "core/ssh/ownssh.h"
+#include "core/ssh/sftp.h"
 #include "proto/sshtext.h"
 #include <string.h>
 
@@ -156,4 +157,45 @@ static void readonly(void) {
     CHECK(yc_ssh_readonly(big, YC_READONLY_MAX, NULL) && !yc_ssh_readonly(big, YC_READONLY_MAX + 1, NULL));
 }
 
-void test_ssh(void) { address(); asks(); whys(); config(); wrap(); readonly(); own(); sudo_wrap(); plain(); }
+typedef struct { int n, type[8]; uint32_t id[8]; char what[8][64]; } packets;
+static bool packet(void *u, const char *p, size_t n) {   /* (a request read back: its type and id are where an answer's are) */
+    packets *k = u;
+    if (k->n == 8) return false;
+    k->type[k->n] = (unsigned char)p[0];
+    k->id[k->n] = (uint32_t)(unsigned char)p[1] << 24 | (uint32_t)(unsigned char)p[2] << 16 | (uint32_t)(unsigned char)p[3] << 8 | (unsigned char)p[4];
+    size_t w = n - 5 < 63 ? n - 5 : 63;
+    memcpy(k->what[k->n], p + 5, w);
+    k->n++;
+    return true;
+}
+static void sftp(void) {
+    yb_buf b = { 0 };
+    packets k = { 0 };
+    yc_sftp_in in = { 0 };
+    yc_sftp_put_init(&b);
+    yc_sftp_put_path(&b, YC_SFTP_STAT, 7, "/a b");
+    yc_sftp_put_write(&b, 0x01020304, (yc_sftp_str){ "h", 1 }, (uint64_t)5 << 32 | 6, "data", 4);
+    yc_sftp_put_rename(&b, 9, "x", "y", true);
+    CHECK(yc_sftp_feed(&in, b.p, b.len, packet, &k) && k.n == 4 && !in.n);
+    CHECK(k.type[0] == YC_SFTP_INIT && k.id[0] == 3 && k.type[1] == YC_SFTP_STAT && k.id[1] == 7 && !memcmp(k.what[1], "\0\0\0\4/a b", 8));
+    CHECK(k.type[2] == YC_SFTP_WRITE && k.id[2] == 0x01020304 && !memcmp(k.what[2], "\0\0\0\1h\0\0\0\5\0\0\0\6\0\0\0\4data", 21));
+    CHECK(k.type[3] == YC_SFTP_EXTENDED && !memcmp(k.what[3] + 4, "posix-rename@openssh.com", 24));
+    yb_buf_free(&b);
+    /* a folder's part: a file, a link; the time and the size past 4 GB */
+    static const char NAMES[] = "\x68\0\0\0\7\0\0\0\2" "\0\0\0\1" "a" "\0\0\0\0" "\0\0\0\xd\0\0\0\1\0\0\0\2\0\0\x81\xa4\0\0\0\1\0\0\0\5" "\0\0\0\1" "b" "\0\0\0\0" "\0\0\0\4\0\0\xa1\xff";
+    yc_sftp_msg m;
+    yc_sftp_attrs a;
+    yc_sftp_str name;
+    CHECK(yc_sftp_read_msg(NAMES, sizeof NAMES - 1, &m) && m.type == YC_SFTP_NAME && m.id == 7 && m.code == 2);
+    yc_sftp_str it = m.text;
+    CHECK(yc_sftp_next_name(&it, &name, &a) && name.n == 1 && name.p[0] == 'a' && a.has_size && a.size == ((uint64_t)1 << 32 | 2) && yc_sftp_is_file(&a) && a.mtime == 5);
+    CHECK(yc_sftp_next_name(&it, &name, &a) && name.p[0] == 'b' && yc_sftp_is_link(&a) && !yc_sftp_is_file(&a) && !a.has_size && !yc_sftp_next_name(&it, &name, &a));
+    CHECK(yc_sftp_read_msg("\x65\0\0\0\1\0\0\0\2", 9, &m) && m.code == YC_SFTP_NO_FILE && !m.text.n);
+    CHECK(!yc_sftp_read_msg("\x66\0\0\0\1\0\0\0\5" "abc", 12, &m) && !yc_sftp_read_msg("\x67\0\0", 3, &m));
+    /* a login shell that prints before it */
+    yc_sftp_in_free(&in);
+    CHECK(!yc_sftp_feed(&in, "Hello\nthere", 11, packet, &k) && !strcmp(in.junk, "Hello there"));
+    yc_sftp_in_free(&in);
+}
+
+void test_ssh(void) { sftp(); address(); asks(); whys(); config(); wrap(); readonly(); own(); sudo_wrap(); plain(); }

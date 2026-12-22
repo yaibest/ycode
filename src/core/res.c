@@ -104,6 +104,8 @@ static const provider PROVIDERS[] = {
     { RK_SERVERS, YC_LANE_IO, false, NULL, yc_res_servers_now, WATCH_NONE, ID_NONE, 0 },   /* plan 22 (ssh/servers.c): in memory */
     { RK_HOME_SERVERS, YC_LANE_IO, false, NULL, yc_res_servers_now, WATCH_NONE, ID_NONE, 0 },   /* ... the same, asked of the window's own core */
     { RK_SERVER, YC_LANE_IO, false, NULL, yc_res_server_now, WATCH_NONE, ID_NONE, 0 },
+    { RK_SRVDIR, YC_LANE_NET, true, NULL, yc_res_srvdir_now, WATCH_NONE, ID_NONE, 0 },   /* ssh/sshfile.c: over SSH */
+    { RK_SRVXFERS, YC_LANE_IO, false, NULL, yc_res_srvxfers_now, WATCH_NONE, ID_NONE, 0 },
     { RK_SSHCONF, YC_LANE_IO, false, yc_res_sshconf, NULL, WATCH_NONE, ID_NONE, 0 },   /* ~/.ssh/config's names: extra the ones there */
     { RK_SSHADDR, YC_LANE_NET, true, yc_res_sshaddr, NULL, WATCH_NONE, ID_NONE, 0 },   /* `ssh -G` */
     { RK_SRVLOG, YC_LANE_DB, false, yc_res_srvlog, NULL, WATCH_NONE, ID_NONE, 0 },   /* ssh/srvlog.c */

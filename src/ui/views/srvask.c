@@ -29,6 +29,23 @@ static yyjson_val *request(const ui_thread *t) {
 
 static const char *str(yyjson_val *o, const char *k) { const char *s = yyjson_get_str(yyjson_obj_get(o, k)); return s ? s : ""; }
 
+const char *ui_srvask_kind(const ui_thread *t) {
+    switch (yyjson_get_int(yyjson_obj_get(request(t), "kind"))) {
+    case YC_SRVLOG_UPLOAD: return TR(srvask_kind_upload);
+    case YC_SRVLOG_DOWNLOAD: return TR(srvask_kind_download);
+    case YC_SRVLOG_LIST: return TR(srvask_kind_list);
+    default: return TR(srvask_kind);
+    }
+}
+
+/* 1.5 MB (1024s, as storageview.c) */
+void ui_srvfile_size(char *out, size_t cap, double n) {
+    if (n < 1024) yb_snprintf(out, cap, "%.0f B", n);
+    else if (n < 1024 * 1024) yb_snprintf(out, cap, "%.1f KB", n / 1024);
+    else if (n < 1024.0 * 1024 * 1024) yb_snprintf(out, cap, "%.1f MB", n / (1024 * 1024));
+    else yb_snprintf(out, cap, "%.2f GB", n / (1024.0 * 1024 * 1024));
+}
+
 void ui_srvask_head(cui_ctx *ui, const ui_thread *t) {
     yyjson_val *o = request(t);
     bool production = yyjson_get_int(yyjson_obj_get(o, "tag")) == YC_SRV_TAG_PRODUCTION;
@@ -55,6 +72,19 @@ void ui_srvask_body(cui_ctx *ui, const ui_thread *t) {
         kit_text(ui, yyjson_get_bool(yyjson_obj_get(o, "eof")) ? TR(srvask_input_eof) : TR(srvask_input), .small = true, .tone = KIT_TONE_MUTED, .fill = true);
         block(ui, "srvask-into", into, KIT_TONE_DIM);
         kit_text(ui, TR(srvask_input_text), .small = true, .tone = KIT_TONE_MUTED, .fill = true);
+    } else if (*str(o, "local")) {   /* a file: from where, to where */
+        bool up = yyjson_get_int(yyjson_obj_get(o, "kind")) == YC_SRVLOG_UPLOAD;
+        if (yyjson_get_bool(yyjson_obj_get(o, "over"))) kit_text(ui, up ? TR(srvask_over) : TR(srvask_over_here), .small = true, .tone = KIT_TONE_WARNING, .fill = true);
+        cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER) {
+            char size[24];
+            ui_srvfile_size(size, sizeof size, yyjson_get_num(yyjson_obj_get(o, "size")));
+            kit_text(ui, TR(srvask_from), .small = true, .tone = KIT_TONE_MUTED, .fill = true, .nowrap = true);
+            if (up) kit_text(ui, size, .small = true, .tone = KIT_TONE_MUTED, .nowrap = true);
+        }
+        block(ui, "srvask-from", str(o, up ? "local" : "remote"), KIT_TONE_TEXT);
+        kit_text(ui, TR(srvask_to), .small = true, .tone = KIT_TONE_MUTED);
+        block(ui, "srvask-command", str(o, up ? "remote" : "local"), KIT_TONE_TEXT);
+        return;
     } else if (*cwd) kit_text(ui, TRS(srvask_cwd, TS("path", cwd)), .small = true, .tone = KIT_TONE_MUTED, .fill = true, .anywhere = true);
     block(ui, "srvask-command", str(o, "command"), KIT_TONE_TEXT);
 }

@@ -248,10 +248,11 @@ char *yc_srvask_text(const char *json) {
     yyjson_val *o = yyjson_obj_get(yyjson_doc_get_root(d), YC_SRV_ASK_KEY);
     const char *server = yyjson_get_str(yyjson_obj_get(o, "server")), *login = yyjson_get_str(yyjson_obj_get(o, "login")), *cmd = yyjson_get_str(yyjson_obj_get(o, "command")),
                *cwd = yyjson_get_str(yyjson_obj_get(o, "cwd")), *why = yyjson_get_str(yyjson_obj_get(o, "why")), *into = yyjson_get_str(yyjson_obj_get(o, "into"));
+    int kind = (int)yyjson_get_sint(yyjson_obj_get(o, "kind"));
     char *t = NULL;
     if (server && cmd)
         t = yb_printf("%s%s%s%s%s%s%s\n%s%s%s%s%s%s", server, login ? " (" : "", login ? login : "", login ? ")" : "", cwd ? "\n" : "", cwd ? cwd : "",
-                      into ? "\n$ " : "", into ? into : "", into ? "\n< " : yyjson_get_bool(yyjson_obj_get(o, "sudo")) ? "[sudo] $ " : "$ ", cmd, why ? "\n\n" : "", why ? why : "", "");
+                      into ? "\n$ " : "", into ? into : "", into ? "\n< " : kind == YC_SRVLOG_UPLOAD ? "\xe2\x86\x91 " : kind == YC_SRVLOG_DOWNLOAD ? "\xe2\x86\x93 " : kind == YC_SRVLOG_LIST ? "ls " : yyjson_get_bool(yyjson_obj_get(o, "sudo")) ? "[sudo] $ " : "$ ", cmd, why ? "\n\n" : "", why ? why : "", "");
     yyjson_doc_free(d);
     return t;
 }

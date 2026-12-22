@@ -1182,7 +1182,7 @@ static void ask_card(cui_ctx *ui, ui_thread *t, bool focused) {
         if (srv) { v.kind = KIT_TK_EXECUTE; v.tool = NULL; }
         cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER) {
             kit_painted(ui, "ask-kind", CUI_PX(16), CUI_PX(18), paint_ask_kind, &v.kind, sizeof v.kind);
-            kit_text(ui, srv ? TR(srvask_kind) : yc_tr(ask_kind_ids[v.kind]), .tone = KIT_TONE_MUTED, .fill = true, .nowrap = true);
+            kit_text(ui, srv ? ui_srvask_kind(t) : yc_tr(ask_kind_ids[v.kind]), .tone = KIT_TONE_MUTED, .fill = true, .nowrap = true);
             if (t->pending > 1) {
                 char more[48];
                 TRF(more, sizeof more, chat_asks_more, TN("n", t->pending - 1));

@@ -2,7 +2,7 @@
 # An agent on the servers (plan 22 step 2; docs/servers.md) at the core's level: ycoded with a temporary data folder, the mock
 # Claude (tests/mock_claude.py "ycode ops:") calling ycode's tools over its MCP service, a real sshd (tests/ssh/lab.sh).
 # The four levels, one question a command, sudo's password, jobs, input, stopping, what is left running, the limits of
-# who sees what, the record. In parts at once, a core each (PART=1..4: only that). Usage: tests/ssh/exec-check.sh [build dir] [a lab dir that is up]. No docker: skipped.
+# who sees what, the record; files sent, fetched and listed, by an agent (5) and by the person (6). In parts at once, a core each (PART=1..6: only that). Usage: tests/ssh/exec-check.sh [build dir] [a lab dir that is up]. No docker: skipped.
 set -u
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 B=${1:-$ROOT/build}
@@ -20,9 +20,10 @@ BOX=$(cat "$LAB/container")
 if [ -z "${PART:-}" ]; then   # an account with the key whose sudo wants a password (once)
     "$ROOT/tests/ssh/lab.sh" mate "$LAB" || exit 1
     pids=
-    for p in 1 2 3 4; do PART=$p "$0" "$B" "$LAB" > "$W/part$p" 2>&1 & pids="$pids $!"; done
+    for p in 1 2 3 4 5; do PART=$p "$0" "$B" "$LAB" > "$W/part$p" 2>&1 & pids="$pids $!"; done
     status=0
     for p in $pids; do wait "$p" || status=1; done
+    PART=6 "$0" "$B" "$LAB" > "$W/part6" 2>&1 || status=1   # after them: it takes all a disk and a core give
     cat "$W"/part?
     [ -n "$OWN" ] && "$ROOT/tests/ssh/lab.sh" down "$LAB"
     rm -rf "$W"
@@ -44,15 +45,19 @@ def s(i, name, user, level, **k):
     d.update(k); return d
 json.dump(dict(version=1, servers=[
     s("lvask001", "ask", "mate", 1, note="The app is in /srv/app."), s("lvread01", "read", "mate", 2), s("lvall001", "all", "ops", 3),
-    s("lvprod01", "prod", "ops", 2, tag=2), s("lvoff001", "off", "ops", 0), s("lvother1", "other", "ops", 3, projects=[99]),
+    s("lvwrite1", "write", "ops", 3, write_ask=False), s("lvnoisy1", "noisy", "s_bash", 3, write_ask=False), s("lvprod01", "prod", "ops", 2, tag=2), s("lvoff001", "off", "ops", 0), s("lvother1", "other", "ops", 3, projects=[99]),
     s("lvown001", "own", "ops", 1, own_ssh=1, host="own.example.com")]), open(sys.argv[1], "w"))
 P
+start_core() {
+rm -f "$D/run/core.sock" "$D/run/core.token"
 env YCODE_DATA_DIR="$D" YCODE_TRASH_DIR="$W/trash" YCODE_WORKTREES_DIR="$W/wt" YCODE_SSH_CONFIG="$W/ssh/config" YCODE_CORE_LINGER=60 \
-    YCODE_SSH_FOREGROUND="${FG:-3}" "$B/ycoded" --core > "$W/core.out" 2>&1 &
+    ASAN_OPTIONS="${ASAN_OPTIONS:-quarantine_size_mb=8}" YCODE_SSH_FOREGROUND="${FG:-3}" "$B/ycoded" --core >> "$W/core.out" 2>&1 &
 CORE=$!
+for i in $(seq 100); do [ -S "$D/run/core.sock" ] && [ -s "$D/run/core.token" ] && break; sleep 0.1; done
+}
 cleanup() { kill "$CORE" 2>/dev/null; wait "$CORE" 2>/dev/null; [ -n "$OWN" ] && "$ROOT/tests/ssh/lab.sh" down "$LAB"; [ -n "${KEEP:-}" ] && echo "kept: $W" || rm -rf "$W"; }
 trap cleanup EXIT
-for i in $(seq 100); do [ -S "$D/run/core.sock" ] && [ -s "$D/run/core.token" ] && break; sleep 0.1; done
+start_core
 status=0
 check() { if [ "$2" = 0 ]; then echo "ok    servers, an agent: $1"; else echo "FAIL  servers, an agent: $1"; status=1; [ -n "${3:-}" ] && cut -c1-900 <<<"$3" | tail -12; fi; }
 wire() { "$B/ycode_wireclient" --endpoint "$D/run/core.sock" --token "$(cat "$D/run/core.token")" 2>&1; }
@@ -78,7 +83,7 @@ left() { docker exec "$BOX" sh -c "ps -eo args 2>/dev/null || ps" | grep -v "gre
 
 if [ $PART = 1 ]; then
 run "hosts" - '[{"tool":"ssh_hosts"}]' <<<''
-has "its tools are offered, the servers it may use listed with their notes, no address in it" 'len(r[0]["tools"]) == 6 and "- ask" in t and "/srv/app" in t and "- off" not in t and "- other" not in t and "127.0.0.1" not in t and "ops" not in t'
+has "its tools are offered, the servers it may use listed with their notes, no address in it" 'len(r[0]["tools"]) == 9 and "- ask" in t and "/srv/app" in t and "- off" not in t and "- other" not in t and "127.0.0.1" not in t and "ops" not in t'
 
 run "each time asked" - '[{"tool":"ssh_exec","ask":true,"args":{"host":"ask","command":"echo one; id -un","why":"To see who I am."}}]' <<E1
 perm 10000 ask%20\$%20echo%20one
@@ -211,6 +216,151 @@ run "its own ssh" - '[{"tool":"Bash","own":true,"ask":true,"args":{"command":"ss
 pause 2500
 E1
 has "its own ssh to a server set to refuse it: refused, with the reason" 'r[1]["asked"] == "deny" and "ssh_exec" in r[1]["said"]'
+fi
+Z=/tmp/$TAG-files   # part 5's and 6's folder there
+if [ $PART = 5 ]; then
+mkdir -p "$P/sub" "$W/out"; echo secret > "$W/out/secret"; ln -s "$W/out" "$P/way"; ln -s "$W/out/secret" "$P/direct"
+printf 'hello\nthere\n' > "$P/up.txt"; dd if=/dev/urandom of="$P/some.bin" bs=1000 count=3300 2>/dev/null; : > "$P/empty"
+docker exec -u ops "$BOX" sh -c "mkdir -p $Z/sub; printf old > $Z/kept.sh; chmod 751 $Z/kept.sh; printf aim > $Z/aim; ln -s aim $Z/link; ln -s sub $Z/dirlink; printf 'line\n' > $Z/'a b.txt'; mkfifo $Z/pipe; touch \"$Z/\$(printf 'two\nlines')\""
+run "upload" - '[{"tool":"ssh_upload","args":{"host":"all","from":"up.txt","path":"'$Z'/up.txt","why":"The page."}},{"tool":"ssh_upload","args":{"host":"all","from":"up.txt","path":"'$Z'/no.txt","why":"x"}}]' <<E1
+perm 10000 up.txt
+sendf CMD_PERMISSION thread=@ seq=@ s1=allow
+perm 10000 no.txt
+sendf CMD_PERMISSION thread=@ seq=@ s1=deny
+E1
+has "a file sent: asked even at level all (writes always ask), then there with its sum; refused: not" '"Sent 12 bytes" in r[1]["text"] and "'"$(shasum -a 256 "$P/up.txt" | cut -d' ' -f1)"'" in r[1]["text"] and "refused" in r[2]["text"]'
+[ "$(docker exec "$BOX" sh -c "cat $Z/up.txt; ls -A $Z | grep -c 'no.txt\|part'")" = "$(printf 'hello\nthere\n0')" ]; check "... whole there, no part left" $? "$(docker exec "$BOX" ls -la $Z)"
+grep -q '"local":"[^"]*/up.txt"' <<<"$OUT" && grep -q '"size":12' <<<"$OUT" && ! grep -q core-srv-allow-always <<<"$OUT"; check "... the request says both paths and the size, no \"always\"" $? "$OUT"
+run "over" - '[{"tool":"ssh_upload","args":{"host":"write","from":"up.txt","path":"'$Z'/kept.sh","why":"x"}},{"tool":"ssh_upload","args":{"host":"write","from":"up.txt","path":"'$Z'/kept.sh","overwrite":true,"why":"x"}},{"tool":"ssh_upload","args":{"host":"write","from":"some.bin","path":"'$Z'/link","overwrite":true,"why":"x"}},{"tool":"ssh_upload","args":{"host":"write","from":"empty","path":"'$Z'/empty","why":"x"}},{"tool":"ssh_upload","args":{"host":"write","from":"up.txt","path":"'$Z'/sub","overwrite":true,"why":"x"}},{"tool":"ssh_upload","args":{"host":"write","from":"up.txt","path":"/etc/'$TAG'","why":"x"}}]' <<E1
+noperm 5000
+E1
+has "one that is there: only with overwrite; an empty one; a folder; no permission" '"already" in r[1]["text"] and "Sent" in r[2]["text"] and "Sent 3300000" in r[3]["text"] and "Sent 0" in r[4]["text"] and "folder" in r[5]["text"] and "No permission" in r[6]["text"]'
+[ "$(docker exec "$BOX" sh -c "stat -c %a $Z/kept.sh; readlink $Z/link; sha256sum < $Z/aim | cut -c1-64")" = "$(printf '751\naim\n%s' "$(shasum -a 256 "$P/some.bin" | cut -c1-64)")" ]; check "... its mode kept, the link still one, what it points at written" $? "$(docker exec "$BOX" ls -la $Z)"
+run "outside" - '[{"tool":"ssh_upload","args":{"host":"write","from":"../out/secret","path":"'$Z'/s","why":"x"}},{"tool":"ssh_upload","args":{"host":"write","from":"way/secret","path":"'$Z'/s","why":"x"}},{"tool":"ssh_upload","args":{"host":"write","from":"direct","path":"'$Z'/s","why":"x"}},{"tool":"ssh_upload","args":{"host":"write","from":"/etc/hosts","path":"'$Z'/s","why":"x"}},{"tool":"ssh_download","args":{"host":"write","path":"'$Z'/up.txt","to":"way/x","why":"x"}},{"tool":"ssh_download","args":{"host":"write","path":"'$Z'/up.txt","to":"direct","overwrite":true,"why":"x"}},{"tool":"ssh_download","args":{"host":"write","path":"'$Z'/up.txt","to":"../x","why":"x"}},{"tool":"ssh_upload","args":{"host":"write","from":"nothing","path":"'$Z'/s","why":"x"}},{"tool":"ssh_upload","args":{"host":"off","from":"up.txt","path":"'$Z'/s","why":"x"}}]' <<E1
+noperm 3000
+E1
+has "only this conversation's folder, links followed, either way" 'all("inside this conversation" in x["text"] for x in r[1:8]) and "no such file" in r[8]["text"] and "no such server" in r[9]["text"]'
+[ "$(cat "$W/out/secret")" = secret ] && [ "$(ls "$W/out" | wc -l)" -eq 1 ] && [ ! -e "$W/x" ]; check "... nothing written outside" $? "$(ls -la "$W/out")"
+run "download" - '[{"tool":"ssh_download","args":{"host":"all","path":"'$Z'/aim","why":"x"}},{"tool":"ssh_download","args":{"host":"all","path":"'$Z'/aim","why":"x"}},{"tool":"ssh_download","args":{"host":"all","path":"'$Z'/missing","why":"x"}},{"tool":"ssh_download","args":{"host":"all","path":"'$Z'/pipe","why":"x"}}]' <<E1
+perm 10000 aim
+sendf CMD_PERMISSION thread=@ seq=@ s1=allow
+perm 10000 missing
+sendf CMD_PERMISSION thread=@ seq=@ s1=allow
+perm 10000 pipe
+sendf CMD_PERMISSION thread=@ seq=@ s1=allow
+E1
+has "fetched into the folder: asked where the agent asks before it writes; one that is here is not replaced" '"Fetched 3300000" in r[1]["text"] and "already" in r[2]["text"] and r[2]["secs"] < 2 and "no such file" in r[3]["text"] and "not a plain file" in r[4]["text"]'
+cmp -s "$P/aim" "$P/some.bin" && [ -z "$(ls -A "$P" | grep part)" ] && [ ! -e "$P/missing" ]; check "... whole here, no part left" $? "$(ls -la "$P")"
+run "accept edits" '{"mode":"acceptEdits"}' '[{"tool":"ssh_download","args":{"host":"read","path":"'$Z'/a b.txt","to":"sub/a b.txt","why":"x"}},{"tool":"ssh_download","args":{"host":"read","path":"'$Z'/a b.txt","to":"sub/a b.txt","overwrite":true,"why":"x"}}]' <<E1
+perm 10000
+sendf CMD_PERMISSION thread=@ seq=@ s1=allow
+E1
+has "... where it may write without asking: at once; to replace one: asked" 't.count("Fetched 5") == 2'
+[ "$(grep -c '^perm ' <<<"$OUT")" = 1 ]; check "... once" $? "$OUT"
+run "plan mode" '{"mode":"plan"}' '[{"tool":"ssh_download","args":{"host":"write","path":"'$Z'/aim","to":"planned","why":"x"}},{"tool":"ssh_upload","args":{"host":"write","from":"up.txt","path":"'$Z'/planned","why":"x"}},{"tool":"ssh_list","args":{"host":"write","path":"'$Z'"}}]' <<E1
+noperm 3000
+E1
+has "a conversation that only reads: neither, but a folder's list" '"no files" in r[1]["text"] and "no files" in r[2]["text"] and "kept.sh" in r[3]["text"]'
+[ ! -e "$P/planned" ]; check "... nothing written" $?
+run "list" - '[{"tool":"ssh_list","args":{"host":"read","path":"'$Z'"}},{"tool":"ssh_list","args":{"host":"read"}},{"tool":"ssh_list","args":{"host":"read","path":"/no/such"}},{"tool":"ssh_list","args":{"host":"read","path":"'$Z'/up.txt"}},{"tool":"ssh_list","args":{"host":"ask","path":"/"}}]' <<E1
+perm 10000 ls
+sendf CMD_PERMISSION thread=@ seq=@ s1=allow
+E1
+has "a folder listed: level read at once, level ask asks" '"-  0751" in r[1]["text"] and "sub/" in r[1]["text"] and "dl" in r[1]["text"] and "1 more" in r[1]["text"] and "/home/mate\n" in r[2]["text"] and "no such" in r[3]["text"] and "not a folder" in r[4]["text"] and "etc/" in r[5]["text"]'
+docker exec -u s_bash "$BOX" sh -c 'echo "echo Welcome to this server" > ~/.bashrc'
+run "noisy" - '[{"tool":"ssh_list","args":{"host":"noisy"}},{"tool":"ssh_exec","args":{"host":"noisy","command":"echo fine","why":"x"}}]' <<E1
+noperm 3000
+E1
+docker exec -u s_bash "$BOX" rm -f /home/s_bash/.bashrc
+has "a login shell that prints: said what it is, with what it printed" '"Welcome to this server" in r[1]["text"] and "silent" in r[1]["text"]'
+run "stop" - '[{"tool":"ssh_exec","args":{"host":"write","command":"head -c 900000000 /dev/zero > '$Z'/big","why":"x"}},{"tool":"ssh_download","args":{"host":"read","path":"'$Z'/big","to":"big","why":"x"}},{"tool":"ssh_stop","args":{"job":"$job"}}]' <<E1
+perm 20000 big
+sendf CMD_PERMISSION thread=@ seq=@ s1=allow
+E1
+sleep 1
+[ ! -e "$P/big" ] && [ -z "$(ls -A "$P" | grep part)" ] && grep -q "Still going" <<<"$R"; check "ssh_stop ends one on its way: nothing of it here" $? "$R$(ls -la "$P")"
+printf 'hello t\nsub srvlog server=lvwrite1\nexpectres srvlog 5000 up.txt%%20\xe2\x86\x92%%20'$Z'/kept.sh\n' | wire > "$W/log.txt"; check "the record has the files' two paths" $? "$(cat "$W/log.txt")"
+docker exec "$BOX" rm -rf "$Z"
+fi
+if [ $PART = 6 ]; then
+docker exec -u ops "$BOX" sh -c "mkdir -p $Z/many $Z/full; cd $Z/many && seq -f 'entry-%05g.txt' 1 10050 | xargs touch; echo x > $Z/full/x; echo two > $Z/two"
+mkdir -p "$W/mine"; L=$W/mine; F1=lvall001; US=$(printf '%%1f')
+MB=${MB:-200}; dd if=/dev/zero of="$L/big" bs=1048576 count=0 seek=$MB 2>/dev/null   # (ASan: 15 MB a second; a release build takes MB=1024 in 5)
+printf end | dd of="$L/big" bs=1 seek=$((MB * 1048576 - 3)) conv=notrunc 2>/dev/null
+rss() { ps -o rss= -p "$CORE"; }
+steps() { { echo "hello t"; cat; } | wire; }
+OUT=$(steps <<E1
+sub srvdir $F1$US
+expectres srvdir 10000 /home/ops
+sub srvdir $F1$US$Z
+expectres srvdir 10000 many
+sendf CMD_SRV_FILE i1=3 s1=$F1 s2=$Z/new%20one
+expectres srvdir 10000 new%20one
+sendf CMD_SRV_FILE i1=4 s1=$F1 s2=$Z/new%20one s3=$Z/renamed
+expectres srvdir 10000 renamed
+sendf CMD_SRV_FILE i1=5 s1=$F1 s2=$Z/renamed
+sendf CMD_SRV_FILE i1=5 s1=$F1 s2=$Z/full
+expect EV_TOAST 10000
+sendf CMD_SRV_FILE i1=4 s1=$F1 s2=$Z/two s3=$Z/many
+expect EV_TOAST 10000
+sub srvdir $F1$US$Z/many
+expectres srvdir 20000 entry-0
+E1
+); check "the person's: a folder listed, made, renamed, removed; one that is not empty, a name that is there: refused, said" $? "$OUT"
+[ "$(docker exec "$BOX" sh -c "ls $Z | tr '\n' ' '; cat $Z/full/x $Z/two")" = "$(printf 'full many two x\ntwo')" ]; check "... as it is there" $? "$(docker exec "$BOX" ls -la $Z)"
+[ "$(grep -c '^f' <<<"$(grep -A20000 'entry-0' <<<"$OUT")")" -ge 9990 ] && grep -q "^m	50" <<<"$OUT"; check "a folder of 10,050: 10,000 of them, and how many more" $? "$(tail -3 <<<"$OUT")"
+docker exec "$BOX" sh -c "rm -rf $Z/many"
+M0=$(rss)
+OUT=$(steps <<E1
+sub srvxfers
+sendf CMD_SRV_FILE i1=1 s1=$F1 s2=$Z/big s3=$L/big
+expectres srvxfers 10000 "bytes":1
+pause 300
+sendf CMD_SRV_FILE i1=6 i2=1
+expectres srvxfers 20000 "state":4
+E1
+); check "$MB MB on its way, stopped" $? "$(tail -3 <<<"$OUT")"
+sleep 1; [ -z "$(docker exec "$BOX" ls -A $Z | grep 'big\|part')" ]; check "... nothing of it there" $? "$(docker exec "$BOX" ls -la $Z)"
+steps > "$W/x.txt" <<E1 &
+sub srvxfers
+sendf CMD_SRV_FILE i1=1 s1=$F1 s2=$Z/big s3=$L/big
+expectres srvxfers 10000 "id":2,
+expectres srvxfers 40000 "going":0
+E1
+X=$!; sleep 1.4
+docker exec "$BOX" pkill -f sftp-server; wait $X
+grep -q core-srvf-lost "$W/x.txt" && ! grep -q '"left"' "$W/x.txt"; check "the connection cut on the way: said" $? "$(tail -1 "$W/x.txt")"
+[ -z "$(docker exec "$BOX" ls -A $Z | grep 'big\|part')" ]; check "... its part removed over another one" $? "$(docker exec "$BOX" ls -la $Z)"
+B0=$(date +%s)
+OUT=$(steps <<E1
+sub srvxfers
+sendf CMD_SRV_FILE i1=1 s1=$F1 s2=$Z/big s3=$L/big
+sendf CMD_SRV_FILE i1=2 s1=$F1 s2=$Z/two s3=$L/two
+expectres srvxfers 10000 "going":2
+expectres srvxfers 90000 "going":0
+sendf CMD_SRV_FILE i1=2 s1=$F1 s2=$Z/big s3=$L/two
+expectres srvxfers 20000 "exists":true
+sendf CMD_SRV_FILE i1=2 i2=1 s1=$F1 s2=$Z/big s3=$L/two
+expectres srvxfers 10000 "id":6,
+expectres srvxfers 90000 "going":0
+E1
+); check "$MB MB sent, then fetched over another file (which first is not replaced)" $? "$(tail -2 <<<"$OUT")"
+M1=$(rss); echo "      ($MB MB each way in $(($(date +%s) - B0)) s, the core's memory $((M0 / 1024)) then $((M1 / 1024)) MB, ASan)"
+cmp -s "$L/big" "$L/two" && [ "$(docker exec "$BOX" stat -c %s $Z/big)" = $((MB * 1048576)) ]; check "... the same bytes" $? "$(ls -la "$L")"
+[ $((M1 - M0)) -lt 120000 ]; check "... the core's memory does not grow with it" $? "$M0 $M1"
+[ -z "$(ls -A "$L" | grep part)" ] && [ -z "$(ls -A "$D/ssh/tmp" 2>/dev/null)" ]; check "... no part, no note left here" $? "$(ls -A "$L" "$D/ssh/tmp")"
+steps <<E1 > /dev/null
+sub srvxfers
+sendf CMD_SRV_FILE i1=2 s1=$F1 s2=$Z/big s3=$L/three
+expectres srvxfers 10000 "going":1
+pause 1500
+E1
+kill -9 "$CORE"; wait "$CORE" 2>/dev/null
+[ -n "$(ls -A "$L" | grep part)" ] && [ -n "$(ls -A "$D/ssh/tmp")" ]; r=$?
+start_core
+for i in $(seq 50); do [ -z "$(ls -A "$L" | grep part)" ] && break; sleep 0.1; done
+[ $r = 0 ] && [ -z "$(ls -A "$L" | grep part)" ] && [ -z "$(ls -A "$D/ssh/tmp")" ] && [ -s "$L/big" ]; check "a core that died while it fetched: the part removed when it starts again" $? "$r $(ls -la "$L" "$D/ssh/tmp")"
+docker exec "$BOX" rm -rf "$Z"
 fi
 # the record: every one of them, who let it, after the conversations are gone
 if [ $PART = 1 ]; then

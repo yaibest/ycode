@@ -540,6 +540,7 @@ bool ui_ask_is_form(const ui_thread *t);   /* the request asks questions (proto/
 bool ui_ask_is_srv(const ui_thread *t);    /* plan 22: to do something on a server (YC_SRV_ASK_KEY): views/srvask.c in the card */
 char *ui_ask_words(const ui_thread *t);    /* its detail in plain words (a tip, a notification); malloc'd, NULL none */
 bool ui_ask_whole(const ui_thread *t);     /* its title says all of it: may be answered away from the card */
+const char *ui_srvask_kind(const ui_thread *t);   /* what kind of thing: a command, a file sent, fetched, a folder listed */
 void ui_srvask_head(cui_ctx *ui, const ui_thread *t);   /* views/srvask.c: which server, whose login, as root */
 void ui_srvask_body(cui_ctx *ui, const ui_thread *t);   /* the agent's reason, the folder, the command whole */
 /* views/question.c: the request's questions as a form in the composer's place (chosen, typed, answered from the keys) */

@@ -14,11 +14,15 @@
  * ownssh.c    the machines a command line reaches with ssh by itself (pure)
  * srvperm.c   may an agent do this on that server: seen, only reading, the server's level, asked of the person (SV7)
  * sshjob.c    an agent's commands: queued, run, their outputs kept, sudo's password, stopped (SV4, SV6)
+ * sftp.c      SFTP's packets (pure)
+ * sshsftp.c   a connection that speaks it (sshrun's subsystem): requests out, their answers to who asked
+ * sshfile.c   files on a server: a folder listed (RK_SRVDIR), made, renamed, removed; one sent or fetched (RK_SRVXFERS)
  * srvtools.c  the tools an agent does it with (SV9; core/mcp/mcp.c offers them) */
 #ifndef YC_SSH_H
 #define YC_SSH_H
 
 #include "core/core_internal.h"
+#include "core/ssh/sftp.h"
 #include "core/ssh/sshconf.h"
 #include "core/ssh/sshwrap.h"
 #include "proto/sshtext.h"
@@ -94,6 +98,7 @@ typedef struct {
     size_t ncommand;
     const char *cwd;
     const char *subsystem;          /* "sftp" */
+    const char *hello; size_t nhello;   /* written to it as soon as it runs (a subsystem that waits to be spoken to); static data */
     double seconds;                 /* its deadline; 0: YC_SSH_SECONDS */
     bool quiet;                     /* never asks a person: a question memory cannot answer is refused */
     int64_t thread;                 /* for whom it asks, 0 the person */
@@ -162,6 +167,76 @@ bool yc_sshask_waiting(const yc_sshrun *r);   /* a question of it is open: its d
 /* a question of our own about this run (sudo's password): answered (NULL: no) once, unless the run goes first */
 bool yc_sshask_own(yc_sshrun *r, int kind, const char *text, bool again, void (*answered)(void *u, const char *answer, bool remember), void *u);
 
+/* ---- sshsftp.c: one connection speaking SFTP ---- */
+
+/* what went wrong with a file: a code, and words from outside for some (LOGIN: why is YC_SSH_*) */
+enum { YC_SF_OK = 0, YC_SF_STOPPED, YC_SF_LOGIN, YC_SF_LOST, YC_SF_NO_SFTP, YC_SF_MISSING, YC_SF_DENIED, YC_SF_EXISTS, YC_SF_IS_DIR, YC_SF_NOT_DIR, YC_SF_NOT_FILE,
+       YC_SF_LARGE, YC_SF_CHANGED, YC_SF_SIZE, YC_SF_SERVER, YC_SF_LOCAL, YC_SF_STALLED, YC_SF_BUSY, YC_SF_NOT_EMPTY };
+typedef struct { int code, why; char line[300]; } yc_sferr;
+char *yc_sferr_text(const yc_sferr *e);         /* for people: a core message (yc_t), malloc'd */
+char *yc_sferr_agent(const yc_sferr *e);        /* for an agent: English, malloc'd */
+void yc_sferr_of(yc_sferr *e, const yc_sftp_msg *status);   /* a STATUS that is not OK */
+
+typedef struct yc_sftp yc_sftp;
+#define YC_SFTP_ASKED 80      /* requests without an answer yet; a caller keeps to fewer (one more: the session is over, a bug) */
+/* gone: it ended by itself (never after yc_sftp_end); what waited for an answer gets none. NULL: not started (*why) */
+yc_sftp *yc_sftp_start(const char *server, int64_t thread, const char *about, bool quiet, void (*gone)(void *u, const yc_sferr *e), void *u, const char **why);
+void yc_sftp_end(yc_sftp *s);                   /* nobody is told anything after it */
+uint32_t yc_sftp_next_id(yc_sftp *s);
+/* the packets in b (emptied), the last of them with this id: its answer to `got`. Before the login they wait */
+void yc_sftp_ask(yc_sftp *s, yb_buf *b, uint32_t id, void (*got)(void *u, const yc_sftp_msg *m), void *u);
+bool yc_sftp_up(const yc_sftp *s);
+bool yc_sftp_renames_over(const yc_sftp *s);    /* it has posix-rename */
+bool yc_sftp_waits_person(const yc_sftp *s);
+size_t yc_sftp_unsent(const yc_sftp *s);
+
+/* ---- sshfile.c ---- */
+
+#define YC_SF_ENTRIES 10000               /* of a folder; how many more it has is said */
+#define YC_SF_LINKS 256                   /* of its links, looked at whether they are folders; the rest shown as files */
+#define YC_SF_BYTES ((uint64_t)4 << 30)   /* one file; a larger one is refused */
+#define YC_SF_PATH 4096
+#define YC_SF_SERVER_MAX 2                /* transfers running on one server, on all; the others wait */
+#define YC_SF_ALL_MAX 6
+#define YC_SF_QUEUE 256                   /* waiting; one more is refused */
+#define YC_SF_KEPT 100                    /* ended ones in the list; the oldest goes */
+
+typedef struct { char *name; int kind; uint64_t size; uint32_t mtime, mode; bool link; } yc_sfentry;   /* kind: YB_FS_* */
+typedef struct {
+    yc_sferr err;
+    char *path;            /* as the server resolves it */
+    yc_sfentry *e;         /* LIST: folders first, by name */
+    int n, more;           /* more: past YC_SF_ENTRIES, or with a name that is not text */
+} yc_sfanswer;             /* (the callback's only while it runs) */
+typedef void (*yc_sfdone)(void *u, const yc_sfanswer *a);
+
+/* one small thing on a server, over a connection kept a while for the next one (a person's: thread 0). `done` comes later,
+ * once, unless _drop comes first */
+enum { YC_SF_LIST = 1, YC_SF_MKDIR, YC_SF_RENAME, YC_SF_REMOVE };   /* REMOVE: a file, a link, an empty folder */
+typedef struct yc_sfop yc_sfop;
+yc_sfop *yc_sfop_start(int op, const char *server, int64_t thread, const char *path, const char *to, bool quiet, yc_sfdone done, void *u);
+void yc_sfop_drop(yc_sfop *o);
+
+typedef struct yc_xfer yc_xfer;
+typedef struct {
+    const char *server; int64_t thread;
+    bool up, over;         /* over: replaces what is there */
+    const char *remote, *local;
+    const char *under;     /* an agent's: local stays inside this folder, links followed (checked again when it is opened); NULL any */
+    uint64_t want_size; int64_t want_mtime;   /* an upload the person allowed: the file as it was then (want_mtime 0: any) */
+    void (*done)(void *u, const yc_xfer *x);   /* once; NULL none */
+    void *u;
+} yc_xfer_opts;
+int yc_xfer_new(const yc_xfer_opts *o, const char **why);   /* its number; 0: refused (*why a message id) */
+void yc_xfer_stop(int id);
+const yc_xfer *yc_xfer_get(int id);
+bool yc_sf_inside(const char *path, const char *under, bool exists);   /* a pool task's: path (or, not there yet, its folder) in `under`, links followed */
+typedef struct { int id, state; bool up; uint64_t size, bytes; double secs; const yc_sferr *err; const char *sum, *remote, *local, *left; } yc_xfer_info;
+enum { YC_XFER_WAITING = 0, YC_XFER_RUNNING, YC_XFER_DONE, YC_XFER_FAILED, YC_XFER_STOPPED };
+yc_xfer_info yc_xfer_tell(const yc_xfer *x);   /* sum: SHA-256 of what was sent or fetched, hex; left: a part of it still on the server, NULL none */
+void yc_sshfile_open(void);                    /* at start: what a fetch cut off left on this disk goes */
+void yc_sshfile_shutdown(void);
+
 /* ---- sshjob.c ---- */
 
 #define YC_JOB_SERVER_MAX 4                 /* running on one server; the next waits its turn (sshd's MaxStartups is 10) */
@@ -183,13 +258,18 @@ bool yc_sshask_own(yc_sshrun *r, int kind, const char *text, bool again, void (*
 enum { YC_JOB_NEW = 0, YC_JOB_ASKED, YC_JOB_QUEUED, YC_JOB_RUNNING, YC_JOB_DONE };
 typedef struct yc_sshjob {
     struct yc_sshjob *next;
-    int id, kind;                       /* YC_SRVLOG_EXEC, YC_SRVLOG_INPUT */
+    int id, kind;                       /* YC_SRVLOG_EXEC, _INPUT; _LIST, _UPLOAD, _DOWNLOAD: text is the path there */
     int64_t thread; int turn;
     char server[24], *name;             /* its server, and what it was called then */
     char *text; size_t ntext;           /* the command, the input: what is shown to the person is what runs */
     char *cwd, *why;
     bool sudo, eof;
     int target;                         /* INPUT: the job it is for */
+    char *local;                        /* UPLOAD, DOWNLOAD: the file here, inside the conversation's folder (under) */
+    char *under;
+    bool over, there;                   /* over: may replace; there: something would be (known for a DOWNLOAD only) */
+    uint64_t fsize; int64_t fmtime;     /* UPLOAD: the file as it was when it was asked about */
+    int xfer; yc_sfop *fop;             /* running: sshfile.c's */
     double seconds;
     int state, by, status, exit;        /* YC_JOB_*, YC_SRVLOG_BY_*, YC_SRVLOG_* once done */
     int item;                           /* its request in the conversation */
@@ -226,6 +306,7 @@ char *yc_ssh_text(const char *b, size_t n);           /* any bytes as UTF-8 text
 bool yc_srvperm_sees(const yc_thread *t, const yc_srv *s);
 void yc_srvperm_withdraw(yc_thread *t, yc_sshjob *j);   /* its request goes (the agent stopped the job itself) */
 bool yc_srvperm_token(const char *token);        /* an IT_PERMISSION's: one of these */
+/* a file's (UPLOAD, DOWNLOAD): the one here looked at first, then as any (NEW until then) */
 void yc_srvperm_begin(yc_thread *t, yc_sshjob *j);   /* the job runs, is refused, or its request is in the conversation */
 void yc_srvperm_answer(yc_thread *t, const char *token, const char *option);   /* its answer (NULL: cancelled) */
 char *yc_srv_rule_text(const char *command, const char *cwd);   /* as kept in the rules: "command" or "command \x1f folder"; NULL: it cannot be one */

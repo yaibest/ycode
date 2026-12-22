@@ -376,6 +376,9 @@ enum {
     CMD_SRV_LINK,          /* plan 22 SV15, to the window's own core: its ssh link to a server (an environment "srv:<id>"), seq the link's
                               attempt, i1 YC_SRV_LINK_*: BEGIN s1 the server (EV_SRV_LINK answers), IN logged in, END s1 ssh's last words,
                               i2 its exit status (0: ended by the person) */
+    CMD_SRV_FILE,          /* plan 22 step 4 (core/ssh/sshfile.c): files on a server, i1 YC_SRVF_*: UPLOAD s1 the server's id, s2 the path there, s3
+                              the one on this core's machine, i2 1 replaces what is there; DOWNLOAD the same the other way; MKDIR s2; RENAME s2 to
+                              s3; REMOVE s2 (a file, a link, an empty folder); STOP i2 a transfer's id; CLEAR i2 an ended one's, 0 all */
     CMD_KINDS              /* not a kind: the count, for proto/route.c's scope table */
 };
 
@@ -447,7 +450,8 @@ enum { YC_BG_END_LEFT, YC_BG_END_DONE, YC_BG_END_FAILED, YC_BG_END_TIMEOUT, YC_B
 #define YC_QUESTIONS_KEY "ycode.questions"
 /* plan 22 (servers.md SV7): a request of the core's own, before an agent does something on a server: its text is {this: {server,
  * login, tag (YC_SRV_TAG_*), kind (YC_SRVLOG_EXEC, _INPUT), command (whole; what cannot be seen written out), cwd, why (the
- * agent's words), sudo; an input's: into (the command it goes to), eof}}; in EV_SUMMARY's s3 whole (YC_ASK_QUESTIONS at most).
+ * agent's words), sudo; an input's: into (the command it goes to), eof; a file's (_UPLOAD, _DOWNLOAD): local, remote, size,
+ * over (it replaces one; command: the two paths)}}; in EV_SUMMARY's s3 whole (YC_ASK_QUESTIONS at most).
  * Never answered by YCode for the person */
 #define YC_SRV_ASK_KEY "ycode.server"
 #define YC_QUESTIONS 8            /* questions in one request; the rest dropped */
@@ -505,6 +509,8 @@ enum { YC_DESK_ALLOW = 0, YC_DESK_DROP, YC_DESK_INSTALL, YC_DESK_UNINSTALL };   
 /* plan 22 (docs/design/remote/servers.md): CMD_SRV's i1, and a server's fields */
 enum { YC_SRV_SET = 1, YC_SRV_DELETE, YC_SRV_IMPORT, YC_SRV_TEST, YC_SRV_STOP, YC_SRV_FORGET };
 enum { YC_SRV_LINK_BEGIN = 1, YC_SRV_LINK_IN, YC_SRV_LINK_END };   /* CMD_SRV_LINK's i1 */
+enum { YC_SRVF_UPLOAD = 1, YC_SRVF_DOWNLOAD, YC_SRVF_MKDIR, YC_SRVF_RENAME, YC_SRVF_REMOVE, YC_SRVF_STOP, YC_SRVF_CLEAR };   /* CMD_SRV_FILE's i1 */
+enum { YC_SRVX_WAITING = 0, YC_SRVX_RUNNING, YC_SRVX_DONE, YC_SRVX_FAILED, YC_SRVX_STOPPED };   /* RK_SRVXFERS' state */
 enum { YC_SRV_AUTH_AUTO = 0, YC_SRV_AUTH_PASSWORD, YC_SRV_AUTH_KEY, YC_SRV_AUTHS };
 enum { YC_SRV_TAG_NONE = 0, YC_SRV_TAG_TEST, YC_SRV_TAG_PRODUCTION, YC_SRV_TAGS };
 enum { YC_SRV_LEVEL_OFF = 0, YC_SRV_LEVEL_ASK, YC_SRV_LEVEL_READ, YC_SRV_LEVEL_ALL, YC_SRV_LEVELS };   /* what agents may do on it (SV7) */
@@ -679,6 +685,12 @@ enum {
                           ms, bytes, note, head, tail}], more} (core/ssh/ssh.h YC_SRVLOG_*) */
     RK_HOME_SERVERS,   /* plan 22 SV15: RK_SERVERS of this computer's core, whichever environment is current (proto/route.h
                           yc_res_home_kind): the servers an SSH environment may be on */
+    RK_SRVDIR,         /* plan 22 step 4 (core/ssh/sshfile.c): path "<server's id> \x1f <folder>" ("": the login's home): that folder on the
+                          server, proto/browse.h's lines (the path as the server resolves it first; a link to a folder is a folder).
+                          Listed over SSH each time it is asked for. A client with the FULL grade's only */
+    RK_SRVXFERS,       /* ... the files being sent and fetched, and the last ones done: JSON {list: [{id, server, name, thread (an agent's:
+                          its conversation), up, remote, local, size, bytes, state (YC_SRVX_*), secs, error, exists (it failed because of
+                          a file with that name), left (a part of it still on the server)}], going (how many are not over)} */
     RK_KINDS
 };
 #define YC_FILEHEAD_MAX (1u << 20)

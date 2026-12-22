@@ -503,6 +503,7 @@ static void spawn(yc_sshrun *r) {
         return;
     }
     yc_sshrun_read(r, true);
+    if (r->o.nhello) yc_sshrun_write(r, r->o.hello, r->o.nhello);
 }
 
 /* ---- guests ---- */

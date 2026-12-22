@@ -221,6 +221,7 @@ void yc_srv_load(void) {
     yyjson_doc_free(d);
     free(text);
     free(path);
+    if (nsrvs) yc_sshfile_open();
     if (nsrvs) yc_srvlog_open();   /* (what was going when the last core went is marked so) */
 }
 
@@ -654,6 +655,7 @@ void yc_srv_project_gone(int64_t project) {
 }
 
 void yc_srv_shutdown(void) {
+    yc_sshfile_shutdown();
     yc_sshjob_shutdown();
     yc_sshrun_shutdown();
     yc_sshask_shutdown();

@@ -1049,6 +1049,7 @@ void yc_srv_load(void);                    /* ssh/servers.c (plan 22): the serve
 void yc_srv_free(void);
 void yc_srv_shutdown(void);                /* quitting: their connections and questions ended */
 void yc_srv_command(int op, const char *s1, const char *s2);   /* CMD_SRV */
+void yc_srvfile_command(int op, const char *server, const char *path, const char *other, int id, bool over);   /* CMD_SRV_FILE (ssh/sshfile.c) */
 void yc_srv_thread_gone(int64_t thread);   /* its jobs stopped; the records stay */
 void yc_srv_project_gone(int64_t project); /* no server is for its agents any more */
 void yc_sshask_answer(int seq, bool ok, const char *answer, bool remember);   /* CMD_SRV_ANSWER (ssh/sshask.c) */

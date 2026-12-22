@@ -103,6 +103,8 @@ YC_RES_COMPUTE(yc_res_wtsummary);
 YC_RES_COMPUTE(yc_res_browse);
 char *yc_res_servers_now(yc_rkey key, size_t *n, char **err);   /* core/ssh/servers.c (plan 22): in memory */
 char *yc_res_server_now(yc_rkey key, size_t *n, char **err);
+char *yc_res_srvdir_now(yc_rkey key, size_t *n, char **err);    /* core/ssh/sshfile.c: listed over SSH, invalidated when it is there */
+char *yc_res_srvxfers_now(yc_rkey key, size_t *n, char **err);
 YC_RES_COMPUTE(yc_res_sshconf);
 YC_RES_COMPUTE(yc_res_sshaddr);
 YC_RES_COMPUTE(yc_res_srvlog);       /* core/ssh/srvlog.c: from its own database */

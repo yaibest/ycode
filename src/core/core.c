@@ -2206,7 +2206,9 @@ static void handle(yc_msg *m) {
         break;
     case CMD_AGENT_AUTH: yc_agent_auth(m->s1, m->i1, m->s2, m->s3); break;
     case CMD_PROVIDER_MODELS: yc_provider_models(m->seq, m->s1, m->s2, m->s3, m->s4); break;
-    case CMD_SUB: yc_res_sub(m->from ? (int)m->from : 1, yc_msg_key(m), m->i3 & RES_PRIO_MASK, m->ver, (m->i3 & RES_FRESH) != 0); break;
+    case CMD_SUB:
+        if (m->i1 == RK_SRVDIR && !(yc_clients_full() & yc_client_bit(m->from ? m->from : 1))) break;   /* (listing logs in to a server) */
+        yc_res_sub(m->from ? (int)m->from : 1, yc_msg_key(m), m->i3 & RES_PRIO_MASK, m->ver, (m->i3 & RES_FRESH) != 0); break;
     case CMD_UNSUB: yc_res_unsub(m->from ? (int)m->from : 1, yc_msg_key(m)); break;
     case CMD_HELLO: {   /* a client's first command: everything it shows, then EV_HELLO (s2 its name, for its window's state) */
         if (m->s2 && !strcmp(m->s2, "raise")) break;   /* a second launch that only raises the window: nothing to show it */
@@ -2256,6 +2258,7 @@ static void handle(yc_msg *m) {
         break;
     case CMD_DEVICE: yc_devices_command(m->i1, m->s1, m->i2); break;
     case CMD_SRV: yc_srv_command(m->i1, m->s1, m->s2); break;   /* plan 22 (ssh/servers.c) */
+    case CMD_SRV_FILE: yc_srvfile_command((int)m->i1, m->s1, m->s2, m->s3, (int)m->i2, m->i2 == 1); break;   /* (ssh/sshfile.c) */
     case CMD_SRV_LINK: yc_srvlink_command(m->from, (int)m->i1, m->seq, m->s1, (int)m->i2); break;   /* (ssh/srvlink.c) */
     case CMD_SRV_ANSWER:
         yc_sshask_answer(m->seq, m->i1 == 1, m->s1, m->i2 == 1);

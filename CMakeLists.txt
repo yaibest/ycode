@@ -211,7 +211,7 @@ set(YC_CORE
     src/core/fs/files.c src/core/fs/watch.c src/core/fs/backup.c src/core/fs/themes.c src/core/fs/syntaxes.c src/core/fs/attach.c src/core/fs/search.c src/core/fs/format.c src/core/fs/formatters.c src/core/fs/checkers.c src/core/fs/refs.c src/core/fs/perms.c
     src/core/term/termhost.c src/core/term/runconfig.c
     src/core/remote/bridge.c src/core/remote/envs.c src/core/remote/browse.c src/core/remote/hostcfg.c src/core/remote/hostrun.c src/core/remote/hostlink.c src/core/remote/cli.c src/core/remote/devices.c src/core/remote/platfetch.c src/core/remote/hostbuild.c
-    src/core/ssh/servers.c src/core/ssh/sshconf.c src/core/ssh/sshwrap.c src/core/ssh/sshrun.c src/core/ssh/sshask.c src/core/ssh/askpass.c src/core/ssh/srvlink.c src/core/ssh/srvlog.c src/core/ssh/readonly.c src/core/ssh/ownssh.c src/core/ssh/srvperm.c src/core/ssh/sshjob.c src/core/ssh/srvtools.c
+    src/core/ssh/servers.c src/core/ssh/sshconf.c src/core/ssh/sshwrap.c src/core/ssh/sshrun.c src/core/ssh/sshask.c src/core/ssh/askpass.c src/core/ssh/srvlink.c src/core/ssh/srvlog.c src/core/ssh/readonly.c src/core/ssh/ownssh.c src/core/ssh/srvperm.c src/core/ssh/sshjob.c src/core/ssh/srvtools.c src/core/ssh/sftp.c src/core/ssh/sshsftp.c src/core/ssh/sshfile.c
     src/core/update/manifest.c src/core/update/update.c
     )
 # client: what a client of a core keeps and how it reaches a remote one -- the window's, and the phone apps' (plan 17,
@@ -373,7 +373,7 @@ set(YC_UNIT_OS src/core/lanes.c
      )
 add_executable(ycode_unit ${YCODE_UNIT_TESTS}
                ${YC_PROTO}
-               src/core/store.c src/core/git/gitops.c src/core/fs/formatters.c src/core/fs/refs.c src/core/term/runconfig.c src/core/agent/import.c src/core/agent/handoff.c src/core/agent/textparse.c src/core/agent/roles_json.c src/core/agent/skillmd.c src/core/git/wtname.c src/core/bot/botfiles.c src/core/bot/memlines.c src/core/bot/ch_telegram.c src/core/agent/modellist.c src/core/usage/uparse.c src/core/ssh/sshconf.c src/core/ssh/sshwrap.c src/core/ssh/readonly.c src/core/ssh/ownssh.c src/core/usage/udb.c src/core/usage/uquery.c src/core/usage/qparse.c src/core/usage/qsign.c src/core/update/manifest.c src/core/remote/hostcfg.c src/client/res.c
+               src/core/store.c src/core/git/gitops.c src/core/fs/formatters.c src/core/fs/refs.c src/core/term/runconfig.c src/core/agent/import.c src/core/agent/handoff.c src/core/agent/textparse.c src/core/agent/roles_json.c src/core/agent/skillmd.c src/core/git/wtname.c src/core/bot/botfiles.c src/core/bot/memlines.c src/core/bot/ch_telegram.c src/core/agent/modellist.c src/core/usage/uparse.c src/core/ssh/sshconf.c src/core/ssh/sshwrap.c src/core/ssh/readonly.c src/core/ssh/ownssh.c src/core/ssh/sftp.c src/core/usage/udb.c src/core/usage/uquery.c src/core/usage/qparse.c src/core/usage/qsign.c src/core/update/manifest.c src/core/remote/hostcfg.c src/client/res.c
                src/ui/lang/tr.c src/ui/lang/tr_table.c
                ${YC_UNIT_OS}
                src/ui/look/fontface.c src/ui/look/themes_builtin.c src/ui/look/themefile.c src/ui/look/fileicons.c src/ui/look/brandmarks.c src/ui/look/brandfill.c src/ui/look/brandicons_table.c
