@@ -82,7 +82,8 @@
  *     autocheck.c     what an automation's check says (changed or not, the new lines), one time and an end (pure)
  *     memlines.c      MEMORY.md as lines: kinds, the owner's, a turn's end reconciled, the edits (pure: fuzz_memlines)
  *     memory.c        a bot's memory kept: the record, its history and pending lines, the tools, RK_BOT_MEMORY
- *     auto.c          its automations: schedules looked at, caught up or missed, runs recorded (RK_BOT)
+ *     auto.c          its automations: schedules looked at, caught up or missed, runs recorded
+ *     bothome.c       its page: RK_BOT_HOME, which of its threads wait and work, what waits for its owner counted
  *     toolargs.c      what a bot says to its own tools: times, fields, a sentence for each mistake (pure: fuzz_toolargs)
  *     autotool.c      its tools over its automations: done in its owner's turn, else kept for them to agree to (BT5)
  *     asks.c          what it asks its owner: kept, shown, answered from anywhere, the answer back to the conversation (BT7)
@@ -442,8 +443,10 @@ yc_thread *yc_bot_home_thread(int64_t bot);     /* bot.c, the bot page: its main
 void yc_bot_home_claim(yc_thread *t);           /* a thread its draft made with "bot_home": its main conversation, when there is none */
 void yc_bot_home_new(int64_t bot);              /* CMD_BOT_HOME_NEW */
 void yc_bot_summary_changed(const yc_thread *t);   /* state.c: a thread's summary sent; a home's: its bot's EV_BOT again */
-void yc_bot_activity_changed(int64_t bot);      /* RK_BOT_ACTIVITY computed again */
-char *yc_bot_activity_extra(int64_t bot);       /* RK_BOT_ACTIVITY's: its home's project id */
+void yc_bot_home_changed(int64_t bot);          /* bothome.c: RK_BOT_HOME computed again */
+int64_t yc_bot_of_thread(const yc_thread *t);   /* the bot whose conversation it is, or whose conversation sent it out (as a run's worker); 0 none */
+int yc_bot_perms_open(int64_t bot);             /* its threads with a request waiting */
+char *yc_bot_home_extra(int64_t bot);           /* RK_BOT_HOME's: the loop's part, for the pool */
 void yc_bot_send(yc_thread *t, const char *text, int from);   /* core.c: a message into a thread from (YC_FROM_*): queued when it works */
 void yc_thread_take_queue(yc_thread *to, yc_thread *from);    /* core.c: from's queued messages moved after to's */                      /* bot.c: the i-th bot's id, 0 past the last */
 void yc_memory_load(void);                       /* at start, after the bots: a turn cut off reconciled */

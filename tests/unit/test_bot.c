@@ -3,6 +3,7 @@
 #include "unit.h"
 #include "core/core_internal.h"
 #include "core/bot/toolargs.h"
+#include "proto/evhead.h"
 #include "text/cron.h"
 #include <time.h>
 #include <stdlib.h>
@@ -11,11 +12,13 @@
 void test_bot_schedule(void);
 void test_bot_check(void);
 void test_bot_toolargs(void);
+void test_bot_evhead(void);
 
 void test_bot(void) {
     test_bot_schedule();
     test_bot_check();
     test_bot_toolargs();
+    test_bot_evhead();
     const char *good[] = { "Daily report", "值班", "日报 bot-2", "Zoë", "レビュー", "a", "x-1" };
     for (size_t i = 0; i < sizeof good / sizeof good[0]; i++) CHECK(yc_bot_name_ok(good[i]));
     const char *bad[] = { NULL, "", " lead", "trail ", "two\nlines", "a/b", "..", "a\\b", "tab\there", "-", "   ",
@@ -169,4 +172,18 @@ void test_bot_toolargs(void) {   /* BT5, BT7: what a bot says to its tools: its 
     yyjson_doc_free(d);
     CHECK(ask_no("{}", "question is needed") && ask_no("{\"question\":\"x\",\"options\":[\"a\"]}", "2 to 4") && ask_no("{\"question\":\"x\",\"options\":\"a,b\"}", "list") &&
           ask_no("{\"question\":\"x\",\"options\":[\"a\",3]}", "Each of options") && ask_no("{\"question\":\"x\",\"detail\":[]}", "detail"));
+}
+
+static bool head_is(const char *text, int kind, const char *what, const char *who, const char *body) {
+    yc_evhead h;
+    if (yc_evhead_read(text, strlen(text), &h) != kind) return false;
+    if (!kind) return true;
+    return h.nwhat == strlen(what) && !memcmp(h.what, what, h.nwhat) && h.nwho == strlen(who) && !memcmp(h.who ? h.who : "", who, h.nwho) && !strcmp(text + h.body, body);
+}
+void test_bot_evhead(void) {   /* the line over what ycode brings to a bot, as a window shows it */
+    CHECK(head_is("[ycode event: schedule \xc2\xb7 A \xc2\xb7 B \xc2\xb7 2026-12-24T09:00+0800 \xc2\xb7 caught up, 5 min late]\n\nlook\n\nat it", YC_HEAD_SCHEDULE, "A \xc2\xb7 B", "", "look\n\nat it"));
+    CHECK(head_is("[ycode event: Telegram \xc2\xb7 private chat \xc2\xb7 2026-12-24T09:00+0800 \xc2\xb7 from Ann (B) (your owner)]\n\nhi", YC_HEAD_CHANNEL, "Telegram", "Ann (B)", "hi"));
+    CHECK(head_is("[ycode: your owner answers what you asked them (question 3: \"Merge \"it\"?\")]\n\nYes", YC_HEAD_ANSWER, "Merge \"it\"?", "", "Yes"));
+    CHECK(head_is("[ycode: your owner did not answer in 14 days.]", YC_HEAD_NOTE, "your owner did not answer in 14 days.", "", ""));
+    CHECK(head_is("[ycode event: schedule]", 0, "", "", "") && head_is("hello [ycode: x]", 0, "", "", "") && head_is("[ycode event: a \xc2\xb7 b]\n\nx", 0, "", "", "") && head_is("", 0, "", "", ""));
 }

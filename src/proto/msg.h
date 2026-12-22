@@ -105,7 +105,8 @@ enum {
     EV_BOT,            /* a bot (core/bot/bot.c, docs/design/bot/bot.md), to every client: ver its id, project its folder's project
                           (0 while the folder is made), s1 its name, s2 its agent, s3 its folder, i1 1 paused, i2 its soonest
                           automation's time (Unix minutes; 0 none, or paused), i3 bits: 1 a run of it going, 2 an automation of it on, 4 shown as a bot
-                          (bots.enabled on and its role a bot: 12-10), 8-15 memory lines waiting for the owner, 16-23 its home's threads waiting for the owner; thread its main
+                          (bots.enabled on: 12-10), 8-15 memory lines waiting for the owner, 16-23 the rest waiting for them, seq the same apart (bits: 0-7
+                          requests of its conversations and what they sent out, 8-15 questions and proposals, 16-23 automations stopped by failures); thread its main
                           conversation (0 none; docs/design/bot/page.md), s4 the bot (role) whose home it is */
     EV_BOT_GONE,       /* ver the bot's id: deleted (its project goes by EV_PROJECT_GONE) */
     EV_SKILL_STAGED,   /* batch 8 J31: s1 the staged folder, s2 its name, s3 its SKILL.md (8 KB), s4 where it goes, i1 1 the
@@ -388,6 +389,7 @@ enum { YC_BOTRUN_RUNNING, YC_BOTRUN_DONE, YC_BOTRUN_FAILED, YC_BOTRUN_MISSED, YC
        YC_BOTRUN_INTERRUPTED,     /* J50: cut off when the app went, not gone on with (its bot's "go on after a restart" off) */
        YC_BOTRUN_CAPPED,          /* BT4: reached its turns, minutes or tokens: stopped, its workers with it */
        YC_BOTRUN_UNCHANGED };     /* BT6: its check said the same as last time: nobody woken (one row, its time moved on) */
+#define YC_AUTO_FAILS 3           /* BT4: an automation's failures in a row: it stops itself, and is among what waits for its owner */
 
 /* CMD_QUEUE's ops. CMD_PROMPT while a turn runs queues the message, or (i1 1) steers it into the turn when
  * the agent can (Claude Code, Codex; not a "/" command), queued when it cannot */
@@ -553,7 +555,7 @@ enum {
                           a line each: "line \t col \t len \t level \t rule \t source \t text" (syntax/lint.h's; 0-based), by line */
     RK_THREADSEARCH,   /* path a query (3 characters at least), id a thread (its matches, in order: the conversation's find bar) or 0
                           (every thread's, best first, 3 each: the thread list's search); a line each: "thread \t seq \t snippet" (F3) */
-    RK_BOT,            /* id a bot: JSON {automations: [{id, name, prompt, schedule, grace, enabled, next, precheck, last_status,
+    RK_BOT,            /* (before batch 21: RK_BOT_HOME has it all; not computed) id a bot: JSON {automations: [{id, name, prompt, schedule, grace, enabled, next, precheck, last_status,
                           last_at}], runs: [{id, automation, name, thread, due, started, ended, status (YC_RUN_*), note}]} (newest 50) */
     RK_BGOUT,          /* id a thread, path a background task's id: the end of its output file (YC_BGOUT_TAIL bytes), as its agent
                           named it (F5; Claude Code's background shells) */
@@ -568,7 +570,7 @@ enum {
                           a bare repository, no commit yet, git older than 2.17) */
     RK_STASHES,        /* F7's stash: id a root: "stash@{N} \t time \t message" a line (YC_STASH_MAX at most); RK_COMMIT shows one */
     RK_THEMES,         /* S6: <data>/themes' files, "name \t length \n bytes" each (length -1: too large, no bytes); "more \t N \n" past 30 */
-    RK_BOT_ACTIVITY,   /* id a bot (its home): JSON [{at, kind (0 an automation's run, 1 a memory change, 2 work sent out), title, status
+    RK_BOT_ACTIVITY,   /* (before batch 21: RK_BOT_HOME; not computed) id a bot (its home): JSON [{at, kind (0 an automation's run, 1 a memory change, 2 work sent out), title, status
                           (YC_BOTRUN_*, YC_MEMBY_*), thread, added, removed}], newest first, at most 100 (docs/design/bot/page.md) */
     RK_BOT_CHANNELS,   /* id a bot: JSON [{id, kind, state (YC_CH_*), enabled, token (bool: set), owner, members [ids], pending {id, name}
                           (the first to write privately with no owner yet: to confirm), requests [{id, name, at}], events, sent}] (bot/chanhost.c) */
@@ -643,6 +645,12 @@ enum {
                           everywhere. Ended ones are not in it (a window's tab of one stays, with its output) */
     RK_DESK,           /* plan 19 (core/remote/desk.c): this machine's remote desktop, JSON {allow, can (this machine can be
                           viewed: macOS, Windows), running (its agent), why (given up on, "" none), viewers: [{name, grant}]} */
+    RK_BOT_HOME,       /* batch 21 BT8 (core/bot/bothome.c): id a bot: JSON {automations: [{id, name, prompt, schedule, grace, enabled, next, precheck,
+                          runs_in, auto, agent, model, effort, last_status (YC_BOTRUN_*, -1 none), last_at, last_note, at, until, once, check_when,
+                          fails, permission}], asks: [{id, kind (YC_ASK_*), thread, question, detail, options, payload, state (YC_ASKED_*), answer,
+                          created, answered}] (the open ones first), memory: [{id, at, label, line, text, kind}] (lines waiting), waits: [threads
+                          with a request: EV_SUMMARY's ask], doing: [threads working], recent: [{at, kind (0 a run, 1 a memory change, 2 work
+                          sent out), title, status, thread, note, times, added, removed}] (newest first, 100)} */
     RK_KINDS
 };
 #define YC_FILEHEAD_MAX (1u << 20)

@@ -191,7 +191,8 @@ typedef struct {                  /* a bot (EV_BOT), the core's record's copy */
     char *role;                   /* batch 8 step 6: its role (persona = its background), NULL an older bot */
     bool paused;
     int mem_pending;              /* memory lines waiting for the owner (EV_BOT's i3 bits 8-15) */
-    int waiting;                  /* its home's threads waiting for the owner (bits 16-23) */
+    int waiting;                  /* the rest: requests, questions, automations stopped (bits 16-23) */
+    int wait_asks;                /* ... of them its questions and proposals (EV_BOT's seq) */
     int64_t home_thread;          /* its main conversation (EV_BOT's thread), 0 none (docs/design/bot/page.md) */
     int64_t next_min;             /* its soonest automation (EV_BOT's i2, Unix minutes), 0 none */
     char *limits;                 /* J51: its home's unattended settings (EV_BOT's blob, JSON), NULL none */

@@ -1,6 +1,6 @@
 /* What a bot asks its owner (docs/design/bot/assistant.md BT7, BT5's "waiting to be agreed to"): a question of its own
  * (ask_owner), and an automation it may not make, change or delete by itself. A row of bot_asks each; the open ones are the
- * loop's list, the rest only the table's (RK_BOT shows both).
+ * loop's list, the rest only the table's (RK_BOT_HOME shows both).
  *
  * A question does not hold its turn: the tool answers at once, the turn ends, and the answer comes later as a message of
  * the owner's into the same conversation (its bot's main one when that is gone), so a restart or a session put to sleep
@@ -43,7 +43,7 @@ static int count_of(int64_t bot, int64_t thread, int kind) {   /* thread 0: any 
 int yc_asks_open(int64_t bot) { return count_of(bot, 0, -1); }
 
 static void changed(int64_t bot) {
-    yc_res_invalidate((yc_rkey){ RK_BOT, bot, 0, NULL });
+    yc_bot_home_changed(bot);
     yc_bot_changed(bot);
 }
 

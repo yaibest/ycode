@@ -171,7 +171,6 @@ static bool cap_test(void) {
         new_auto(bid, "\"name\":\"itself\",\"schedule\":\"0 0 29 2 *\",\"test_next_in\":1,\"agent\":\"mock\",\"prompt\":\"hang\"");
         new_auto(bid, "\"name\":\"sends\",\"schedule\":\"0 0 29 2 *\",\"test_next_in\":1,\"prompt\":\"start hang child\"");
         new_auto(bid, "\"name\":\"broken\",\"schedule\":\"0 0 29 2 *\",\"check_when\":1,\"precheck\":\"echo no such thing; exit 3\",\"prompt\":\"quick\"");
-        ui_bot_automations(bid);
         phase = 2; break;
     case 2: {   /* both going */
         ui_thread *a = titled(bp, "itself"), *b = titled(bp, "sends"), *kid = b ? driven_by(b->id) : NULL;
@@ -182,7 +181,7 @@ static bool cap_test(void) {
         ui_thread *a = titled(bp, "itself"), *b = titled(bp, "sends"), *kid = b ? driven_by(b->id) : NULL;
         int na, nr, last;
         ui_bot_test_automations(bid, &na, &nr, &last);
-        bool done = a && !ui_thread_busy(a) && kid && !ui_thread_busy(kid) && ui_bot_test_runs("itself", YC_BOTRUN_CAPPED) == 1 && ui_bot_test_runs("sends", YC_BOTRUN_CAPPED) == 1;
+        bool done = a && !ui_thread_busy(a) && kid && !ui_thread_busy(kid) && ui_bot_test_runs(bid, "itself", YC_BOTRUN_CAPPED) == 1 && ui_bot_test_runs(bid, "sends", YC_BOTRUN_CAPPED) == 1;
         if (STILL_WAITING(!done, at, 30)) return true;
         own = a && !ui_thread_busy(a);
         child = kid && !ui_thread_busy(kid);
@@ -200,13 +199,13 @@ static bool cap_test(void) {
         if (selftest_shooting()) return true;
         int na, nr, last, want = phase - 5;
         ui_bot_test_automations(bid, &na, &nr, &last);
-        if (STILL_WAITING(ui_bot_test_runs("broken", YC_BOTRUN_FAILED) < want, at, 10)) return true;
-        bot_cmd(CMD_AUTOMATION_RUN, ui_bot_test_auto_id(2), NULL);
+        if (STILL_WAITING(ui_bot_test_runs(bid, "broken", YC_BOTRUN_FAILED) < want, at, 10)) return true;
+        bot_cmd(CMD_AUTOMATION_RUN, ui_bot_test_auto_id(bid, 2), NULL);
         phase++; break;
     }
     case 8: {
-        if (STILL_WAITING(ui_bot_test_auto_on(2) || !noted[0], at, 15)) return true;
-        off = !ui_bot_test_auto_on(2);
+        if (STILL_WAITING(ui_bot_test_auto_on(bid, 2) || !noted[0], at, 15)) return true;
+        off = !ui_bot_test_auto_on(bid, 2);
         told = strstr(noted, "broken") != NULL;
         new_auto(bid, "\"name\":\"other\",\"schedule\":\"0 0 29 2 *\",\"test_next_in\":1,\"prompt\":\"quick\"");   /* (the others go on) */
         phase = 9; break;
@@ -214,14 +213,13 @@ static bool cap_test(void) {
     case 9: {
         int na, nr, last;
         ui_bot_test_automations(bid, &na, &nr, &last);
-        if (STILL_WAITING(!ui_bot_test_runs("other", YC_BOTRUN_DONE), at, 15)) return true;
+        if (STILL_WAITING(!ui_bot_test_runs(bid, "other", YC_BOTRUN_DONE), at, 15)) return true;
         again = 1;
         selftest_shot("bot-stopped-itself");
         phase = 10; break;
     }
     default:
         if (selftest_shooting()) return true;
-        ui_bot_test_close_autos();
         ui_notify_test(NULL);
         fprintf(stderr, "selftest: botcap own=%d child=%d said=%d off=%d told=%d others=%d\n", own, child, said, off, told, again);
         if (bid) bot_cmd(CMD_BOT_DELETE, bid, NULL);
@@ -299,21 +297,20 @@ static bool ask_test(void) {
         if (selftest_shooting()) return true;
         turns = t ? t->turn_count : 0;
         ui_bot_test_automations(bid, &na, &nr, &last);
-        if (STILL_WAITING(!ui_bot_test_auto_id(0), at, 10)) return true;
-        bot_cmd(CMD_AUTOMATION_RUN, ui_bot_test_auto_id(0), NULL);
+        if (STILL_WAITING(!ui_bot_test_auto_id(bid, 0), at, 10)) return true;
+        bot_cmd(CMD_AUTOMATION_RUN, ui_bot_test_auto_id(bid, 0), NULL);
         phase = 5; break;
     case 5:
         ui_bot_test_automations(bid, &na, &nr, &last);
         if (STILL_WAITING(last != YC_BOTRUN_UNCHANGED, at, 10)) return true;
         quiet = last == YC_BOTRUN_UNCHANGED && t && t->turn_count == turns;
         probe_says("one\ntwo: merged");
-        bot_cmd(CMD_AUTOMATION_RUN, ui_bot_test_auto_id(0), NULL);
+        bot_cmd(CMD_AUTOMATION_RUN, ui_bot_test_auto_id(bid, 0), NULL);
         phase = 6; break;
     case 6:
         ui_bot_test_automations(bid, &na, &nr, &last);
         if (STILL_WAITING(!says(t, IT_USER, "<new-lines>\ntwo: merged\n</new-lines>") || ui_thread_busy(t), at, 20)) return true;
         woke = t && t->turn_count == turns + 1;
-        ui_bot_test_close_autos();
         /* a run of its own: it may only propose; and it turns itself off */
         new_auto(bid, "\"name\":\"proposer\",\"schedule\":\"0 0 29 2 *\",\"test_next_in\":1,\"prompt\":\"bot tools: [[\\\"create_automation\\\",{\\\"name\\\":\\\"Every morning, the builds\\\",\\\"prompt\\\":\\\"Look at last night's builds of every project and say which failed, and why.\\\",\\\"schedule\\\":\\\"0 9 * * 1-5\\\"}]]\"");
         new_auto(bid, "\"name\":\"selfoff\",\"schedule\":\"0 0 29 2 *\",\"test_next_in\":1,\"prompt\":\"bot tools: [[\\\"update_automation\\\",{\\\"id\\\":\\\"$selfoff\\\",\\\"enabled\\\":false}]]\"");
@@ -322,8 +319,7 @@ static bool ask_test(void) {
         ui_bot_test_automations(bid, &na, &nr, &last);
         ui_thread *p = titled(bp, "proposer"), *s = titled(bp, "selfoff");
         if (STILL_WAITING(!p || ui_thread_busy(p) || !s || ui_thread_busy(s) || na < 3, at, 30)) return true;
-        selfoff = !ui_bot_test_auto_on(2);
-        ui_bot_test_close_autos();
+        selfoff = !ui_bot_test_auto_on(bid, 2);
         look_at(p);
         phase = 8; break;
     }
@@ -344,8 +340,7 @@ static bool ask_test(void) {
         ui_thread *p = titled(bp, "proposer");
         ui_bot_test_automations(bid, &na, &nr, &last);
         if (STILL_WAITING(na < 4 || items_of(p, IT_INFO) < 2, at, 10)) return true;
-        agreed = na == 4 && ui_bot_test_auto_on(3) && bot && bot->waiting == 0;
-        ui_bot_test_close_autos();
+        agreed = na == 4 && ui_bot_test_auto_on(bid, 3) && bot && bot->waiting == 0;
         look_at(t);
         say_to(home, "bot tools: [[\"ask_owner\",{\"question\":\"MR 120 is approved and CI is green: shall I merge it into main?\",\"options\":[\"Merge it\",\"Wait for the release\",\"I will do it\"],"
                      "\"detail\":\"12 files changed, the migration of the relay table among them. Merging deploys to the test platform.\"}]]");
@@ -495,7 +490,6 @@ static bool watch_test(void) {
     case 5:
         if (na && STILL_WAITING(!t || t->turn_count == turns || ui_thread_busy(t), at, 120)) return true;
         waits = (int)(yb_now() - changed_at);
-        ui_bot_test_close_autos();
         fprintf(stderr, "selftest: botwatch agent=%s automations=%d quiet=%d told=%d after=%ds\n", agent ? agent : "claude-code", na, quiet, says(t, IT_TEXT, "erged") || says(t, IT_TEXT, "合并"), waits);
         for (int i = 0; t && i < t->nitems; i++)
             if (t->items[i].text.p && (t->items[i].kind == IT_TEXT || t->items[i].kind == IT_INFO || t->items[i].kind == IT_USER)) fprintf(stderr, "selftest: botwatch says %d: %.700s\n", t->items[i].kind, t->items[i].text.p);

@@ -101,8 +101,8 @@ static void yc_emit_bot(const yc_bot *b) {
     m->i1 = b->paused;
     int64_t next = yc_autos_next(b->id);
     m->i2 = next > 0 ? (int)(next / 60) : 0;       /* its soonest automation, in minutes (the tray's "next 18:00") */
-    int pend = yc_memory_pending(b->id), wait = yc_asks_open(b->id);   /* waiting for the owner: memory lines; its questions; its home's threads that ask */
-    for (yc_thread *t = CORE.threads; t && b->project > 0; t = t->next) if (t->project == b->project && t->pending) wait++;
+    int pend = yc_memory_pending(b->id), asks = yc_asks_open(b->id), perms = yc_bot_perms_open(b->id), stopped = yc_autos_stopped(b->id), wait = asks + perms + stopped;   /* waiting for the owner */
+    m->seq = (perms > 255 ? 255 : perms) | (asks > 255 ? 255 : asks) << 8 | (stopped > 255 ? 255 : stopped) << 16;
     m->i3 = (yc_autos_running(b->id) ? 1 : 0) | (yc_autos_has(b->id) ? 2 : 0) | (yc_bot_shown(b->id) ? 4 : 0) | ((pend > 255 ? 255 : pend) << 8) | ((wait > 255 ? 255 : wait) << 16);
     yc_thread *home = b->home_thread ? yc_thread_get(b->home_thread) : NULL;
     m->thread = home && home->project == b->project ? home->id : 0;
@@ -303,23 +303,6 @@ void yc_bot_home_new(int64_t id) {
     b->home_thread = 0;
     save(b);
     yc_emit_bot(b);
-}
-
-void yc_bot_summary_changed(const yc_thread *t) {   /* (its "waiting for you" counts the home's threads that ask) */
-    yc_bot *b = t ? bot_of_project(t->project) : NULL;
-    if (b) yc_emit_bot(b);
-}
-
-void yc_bot_activity_changed(int64_t bot) { yc_res_invalidate((yc_rkey){ RK_BOT_ACTIVITY, bot, 0, NULL }); }
-
-char *yc_bot_activity_extra(int64_t id) { return yb_printf("%lld", (long long)yc_bot_project(id)); }
-
-#define BOT_ACTIVITY_SHOWN 100
-YC_RES_COMPUTE(yc_res_bot_activity) {   /* the DB lane */
-    (void)root;
-    char *json = yc_store_bot_activity_json(key.id, extra ? atoll(extra) : 0, BOT_ACTIVITY_SHOWN, n);
-    if (!json) { *err = yb_strdup(YC_T("core-load-failed")); return NULL; }
-    return json;
 }
 
 int64_t yc_bot_nth(int i) {   /* the i-th bot's id, 0 past the last */

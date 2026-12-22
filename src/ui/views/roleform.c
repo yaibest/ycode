@@ -270,6 +270,7 @@ void rf_runs_on(cui_ctx *ui, rf_form *f, bool same, bool narrow) {
     }
 }
 
+const char *rf_mode_name(const char *agent, const char *mode) { return opt_name(opts_of(agent), OPT_MODE, mode); }
 bool rf_mode_any(const char *agent) { return *agent && opts_of(agent)->n[OPT_MODE] > 0; }
 
 /* a role with no agent of its own: three widths by names every agent's are measured by (the core's MODES): on the agent it

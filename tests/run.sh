@@ -2235,9 +2235,10 @@ if grep -q "selftest: bothome homed=1 side=1 renewed=1 kept_old=1 into_home=1 ru
    && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    bot home: its main conversation made, renewed; an automation run in it; activity; waiting counted"
 else echo "FAIL  bot home"; grep "selftest: bothome\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -6; keep_out $LINENO; fail=1; fi
-# the bot page (docs/design/bot/page.md P2-P4): the sidebar's row opens it (C); its draft makes the main conversation; a
-# dozen side ones in Chats (shot bot-page); a run in Activity (bot-page-activity); every tab (bot-page-settings); "new main
-# conversation?" (bot-page-new); A too (bot-page-a); 900x700: opened on the conversation, its panel covering (bot-page-narrow)
+# the bot page (docs/design/bot/assistant.md BT8): the sidebar's row opens it (C); its draft makes the main conversation; its
+# overview with 32 automations and 63 runs (shots bot-page-home, -lately), only the rows in view built; the title's menu of its
+# conversations (-chats), its automations, memory and settings (-auto, -memory, -settings), "new main conversation?" (-new);
+# A too (-a); 900x700: opened on the conversation, its panel covering (-narrow)
 WORK_BP="$WORK/botpage"; rm -rf "$WORK_BP"; mkdir -p "$WORK_BP/data" "$WORK_BP/trash"; cp -R "$WORK/proj" "$WORK_BP/proj"; cp "$WORK/data/agents.json" "$WORK_BP/data/"
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK_BP/proj" YCODE_DATA_DIR="$WORK_BP/data" YCODE_TRASH_DIR="$WORK_BP/trash" YCODE_SHOT_DIR="$WORK/shots" \
       YCODE_WINDOW=1100x600 YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_BOTPAGE=1 "$BIN" 2>&1)

@@ -1278,9 +1278,9 @@ yc_thread *yc_new_thread(int64_t project, const char *agent, bool worktree, cons
     if (!t) return NULL;
     t->origin = origin;
     yc_store_set_origin(t->id, origin);
-    yc_thread *o = origin > 0 ? yc_thread_get(origin) : NULL;   /* sent out from a bot's home: in its page's activity */
+    yc_thread *o = origin > 0 ? yc_thread_get(origin) : NULL;   /* sent out from a bot's home: on its page */
     if (o && o->auto_approve && !t->auto_approve) set_auto(t, true);   /* AA6: what it starts is answered for as it is */
-    if (o && yc_bot_of_project(o->project)) yc_bot_activity_changed(yc_bot_of_project(o->project));
+    if (o && yc_bot_of_project(o->project)) yc_bot_home_changed(yc_bot_of_project(o->project));
     msg_from = YC_FROM_AGENT;   /* (an agent's start_thread: not the person's words) */
     char *arr = NULL;
     if (o && prompt) {   /* J60: the task's card, from the thread that started it */

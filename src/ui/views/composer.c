@@ -592,6 +592,11 @@ static int bot_items(cui_ctx *ui, ui_thread *t) {
 
 /* P5b, a thread of a bot's home: the bot on an agent. Following the bot's (its default, changed with it) or one picked
  * for this thread only (kept when the bot's changes); started: from its next message (G20), still the bot */
+/* a narrow conversation (beside a panel in a small window: chat.c's last width): its chips say less, so that all of them and the
+ * send button stay in it: the bot's agent only its mark (its name in the tip and the menu), "answered by YCode" in the tip */
+#define TIGHT_BELOW 480.0f
+static bool tight(const ui_thread *t) { return t->view_w > 0 && t->view_w < TIGHT_BELOW; }
+
 static void bot_agent_picker(cui_ctx *ui, ui_thread *t, const ui_bot *b, bool started) {
     const char *dflt = b && b->agent ? b->agent : t->agent;
     if (t->is_draft && !t->draft_agent_own && dflt && (!t->agent || strcmp(t->agent, dflt))) yb_replace(&t->agent, dflt);   /* (the bot's changed) */
@@ -600,11 +605,13 @@ static void bot_agent_picker(cui_ctx *ui, ui_thread *t, const ui_bot *b, bool st
     const ui_agent *a = on ? model_agent(on) : NULL, *d = dflt ? model_agent(dflt) : NULL;
     bool own = on && dflt && strcmp(on, dflt);
     const char *label = a ? a->name : TR(common_no_agent);
-    if (started && (ui_thread_busy(t) || t->parent) && !t->agent_next) { kit_chip(ui, "agent-shown", .label = label, .brand = on, .inert = true); return; }
+    const char *shown_label = tight(t) && on && ui_brand_known(on) ? NULL : label;
+    if (started && (ui_thread_busy(t) || t->parent) && !t->agent_next) { kit_chip(ui, "agent-shown", .label = shown_label, .brand = on, .inert = true, .tip = shown_label ? NULL : label); return; }
     char tip[200] = "";
+    if (!shown_label) yb_snprintf(tip, sizeof tip, "%s", label);
     if (own) TRF(tip, sizeof tip, composer_bot_agent_own, TS("agent", label));
     if (test_agent_menu) { cui_popover_open(ui, "agent-bot-menu"); test_agent_menu = false; }
-    if (chip_menu(ui, "agent-bot", &(kit_chip_opts){ .label = label, .brand = on, .chevron = true, .tip = tip[0] ? tip : NULL }, 260, NULL)) {
+    if (chip_menu(ui, "agent-bot", &(kit_chip_opts){ .label = shown_label, .brand = on, .chevron = true, .tip = tip[0] ? tip : NULL }, 260, NULL)) {
         kit_menu_label(ui, TR(composer_bot_agent_title));
         char follow[160];
         TRF(follow, sizeof follow, composer_bot_agent_follow, TS("agent", d ? d->name : "?"));
@@ -994,8 +1001,9 @@ static void config_pickers(cui_ctx *ui, ui_thread *t) {
         bool mode = offered && !placed && cf->category && !strcmp(cf->category, "mode");   /* the agent's modes, then YCode's part */
         char label[160];
         const char *name = choice_name(cf, cf->selected < 0 ? 0 : cf->selected);
-        if (mode && t->auto_approve) TRF(label, sizeof label, composer_auto_mark, TS("mode", name));
+        if (mode && t->auto_approve && !tight(t)) TRF(label, sizeof label, composer_auto_mark, TS("mode", name));
         else yb_snprintf(label, sizeof label, "%s", name);
+        if (mode && t->auto_approve && tight(t) && !tip[0]) TRF(tip, sizeof tip, composer_auto_mark, TS("mode", name));
         cui_push_id(ui, cf->id);
         if (mode && test_auto_menu) { cui_popover_open(ui, "config-picker-menu"); test_auto_menu = false; }
         if (chip_menu(ui, "config-picker", &(kit_chip_opts){ .label = label, .chevron = true, .tip = mode && tip[0] ? tip : NULL }, 300, NULL)) {

@@ -298,7 +298,7 @@
 
 ## BT13 给界面和手机的消息
 
-- `EV_BOT` 加：权限的显示文字、等你的分类计数。新的命令：答问题、确认或拒绝待确认的自动化；都带请求号（R4）。
+- `EV_BOT` 加等你的分类计数（`seq` 里，每类 8 位：等批准、问题、关掉的自动化）；权限的显示文字由窗口从 `limits.mode` 算。新的命令：答问题、确认或拒绝待确认的自动化；都带请求号（R4）。
 - `EV_BOT` 只加字段，旧的手机应用照常；手机端这一批只要求“等你”能看、能答，其余以后。
 - schema 一步（38）：`bots.def`；`automations` 加 `once`、`until`、`at`、`check_when`、`check_seen`、`pending`、`fails`、`permission`；`bot_asks` 表。
 

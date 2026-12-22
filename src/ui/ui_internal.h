@@ -44,11 +44,12 @@
  *     filepick.c    choosing a file or a folder: the system's dialog, or YCode's over RK_BROWSE (a remote environment's always)
  *     platfield.c   batch 9: the platform's field (an address looked up, a link, a config; the official one offered)
  *     history.c     a file's merge conflicts resolved; the recent commits and one's patch (F7)
- *     bots.c        bots: the dialog that makes one, its draft opened once its folder is there; its automations; the tray started
+ *     bots.c        bots: the dialog that makes one, its draft opened once its folder is there; an automation's form; the tray started
  *     botchannels.c a bot's channels in its settings: Telegram's token, state, owner to confirm, members, access asked for
+ *     bothome.c     the bot page's overview: what waits for the owner, what works, its automations, what went on lately (RK_BOT_HOME)
  *     botmemory.c   a bot's memory: the lines waiting for the owner, the facts (edited, forgotten), the changes (undone)
  *     botcards.c    a bot's cards in its conversation: an automation it made, what it asks its owner
- *     botpage.c     the bot page: its conversation beside its panel (chats, activity, memory, automations, settings)
+ *     botpage.c     the bot page: its conversation (its header, the others in its menu) beside its panel (overview, one automation, memory, settings)
  *     roles.c     roles: RK_ROLES (the bots' records too), avatars, the settings' Roles page, a role's card
  *     roleform.c  the fields a role's card and a bot's settings share (roleform.h)
  *     botsettings.c a bot's settings, in its page's panel
@@ -124,6 +125,7 @@
 
 /* icons.c: the mark of an agent (its id) or of a model's maker (its name), size x size from (x, y), tinted; false: none known */
 bool ui_icon_brand(cui_ctx *ui, const char *agent_or_model, float x, float y, float size, cui_color c);
+bool ui_brand_known(const char *agent_or_model);   /* kithost.c: it has a mark */
 void ui_icon_logo(cui_ctx *ui, float x, float y, float size);   /* ycode's own icon (packaging/icons) */
 void ui_icon_status_lock(cui_ctx *ui, float cx, float cy, bool open, cui_color c);
 void ui_icon_folder(cui_ctx *ui, float x, float y, bool open, cui_color c);   /* 15 x 12, (x, y) its top left (fileicons.c) */
@@ -993,9 +995,6 @@ bool ui_bot_auto(const ui_bot *b);               /* bots.c, J51: its auto mode i
 void ui_bot_arrived(const ui_bot *b);                   /* model.c's EV_BOT: one made from here, its draft opened */
 void ui_bot_test_create(const char *name, const char *agent, const char *soul);   /* self test */
 void ui_bot_test_close(void);
-void ui_bot_test_close_autos(void);
-void ui_bot_automations(int64_t bot);                   /* bots.c: its automations' dialog */
-void ui_bot_automation_edit(int64_t bot, int64_t id);   /* ... open on one, being edited */
 void ui_bot_when_words(const char *schedule, int64_t at, char *out, size_t cap);   /* "Every day 09:00", "Once, Wed 18:00"; a cron of its own as it is */
 void ui_bot_when_text(int64_t t, char *out, size_t cap);   /* "Wed 18:00" near, else the date */
 bool ui_bot_card(cui_ctx *ui, const ui_thread *t, const ui_item *it, const char *text);   /* botcards.c: a note with a card, drawn */
@@ -1004,9 +1003,7 @@ int64_t ui_bot_cards_test_open(int64_t bot, int kind, int n);
 void ui_bot_channels_section(cui_ctx *ui, int64_t bot);   /* botchannels.c: who can reach it */
 void ui_bot_channels_test(int64_t bot, int *chans, int *pending, int *requests, int *members);
 void ui_bot_channels_test_confirm(void);
-void ui_bot_page_test_scroll(float y);   /* botpage.c, self test: its tab's scroll there */
 void ui_bot_channels_test_let_in(void);
-void ui_bot_memory(int64_t bot);                        /* botmemory.c: its memory's dialog */
 /* botpage.c (docs/design/bot/page.md) */
 float ui_main_width(cui_ctx *ui);                       /* threadpage.c: the main card's width (not what grew past it) */
 bool ui_cpage_panel_front(void);                        /* threadpage.c: C's panel is where the person is (M.panel_front, or it covers the page) */
@@ -1014,6 +1011,31 @@ void ui_threadpage_test_press(bool panel);              /* self test: a press in
 bool ui_agent_start_pick(cui_ctx *ui, const char *agent, char *model, size_t mcap, char *effort, size_t ecap);   /* roleform.c: an agent's model and effort, one field (P5b: an automation's) */
 const ui_bot *ui_bot_page_bot(const ui_thread *t);       /* the bot whose home t (or its draft) is in, NULL none */
 const ui_bot *ui_bot_page_drawing(void);                 /* the bot whose page draws its conversation now (chat.c's header) */
+/* its panel's views */
+enum { BOT_VIEW_HOME, BOT_VIEW_AUTO, BOT_VIEW_MEMORY, BOT_VIEW_SETTINGS, BOT_VIEWS };
+void ui_bot_page_show(int64_t bot, int view);            /* its page with its panel at that view */
+void ui_bot_automations(int64_t bot);                    /* ... its overview */
+void ui_bot_memory(int64_t bot);                         /* ... its memory */
+void ui_bot_page_picked(void);                           /* a conversation picked in the panel: put away when it covers it */
+void ui_bot_page_test_scroll(float y);                   /* self test: the view's scroll there */
+void ui_bot_page_test_scrolled(cui_ctx *ui, const char *id);   /* ... in the view's scroll */
+int ui_bot_page_test_view(int set);                      /* self test: the panel's view drawn last (set >= 0: that one next) */
+void ui_bot_page_test_menu(bool open);                   /* self test: the header's conversations menu */
+/* bothome.c: the overview */
+void ui_bot_overview(cui_ctx *ui, const ui_bot *b);
+struct yyjson_val *ui_bot_home(int64_t bot);             /* RK_BOT_HOME's, read once a version; for this frame only; NULL not here yet */
+void ui_bot_overview_test(int *waits, int *works, int *rows, double *ms);
+bool ui_bot_test_automations(int64_t bot, int *n, int *runs, int *last_status);
+int64_t ui_bot_test_auto_id(int64_t bot, int i);
+bool ui_bot_test_auto_on(int64_t bot, int i);
+int ui_bot_test_runs(int64_t bot, const char *name, int status);
+int ui_bot_test_recent(int64_t bot, int kind);
+/* bots.c, botcards.c: parts of it */
+void ui_bot_automation_edit(int64_t bot, int64_t id);    /* its page at one automation's form (id 0 a new one) */
+void ui_bot_automation_view(cui_ctx *ui, const ui_bot *b);
+void ui_bot_auto_when(struct yyjson_val *a, bool next, char *out, size_t cap);   /* "Each minute, woken when it says something new · next Wed 18:00" */
+void ui_bot_ask_body(cui_ctx *ui, struct yyjson_val *root, struct yyjson_val *q);   /* a question or a proposal, answered in it */
+int ui_bot_run_tone(int status);
 void ui_bot_page_open(int64_t bot);                      /* its main conversation (or its draft) shown, the panel open */
 void ui_bot_page(cui_ctx *ui, ui_thread *t, const ui_bot *b);
 void ui_bot_page_header(cui_ctx *ui, ui_thread *t, const ui_bot *b);
@@ -1028,7 +1050,6 @@ void ui_bot_settings_open(int64_t bot);                  /* botpage.c: its page,
 void ui_bot_settings_test(bool more_open, bool auto_ask, bool del_ask);
 void ui_bot_settings_test_bottom(void);
 bool ui_bot_settings_test_save(int64_t bot, const char *name, const char *persona);
-int ui_bot_page_test_tab(int set);                       /* self test: the panel's tab drawn last (set >= 0: that one next) */
 void ui_bot_page_test_new_main(int64_t bot);
 char ui_bot_page_test_drew(void);
 int ui_bot_page_test_moving(void);                       /* frames its panel was on its way since asked */
@@ -1040,19 +1061,10 @@ int ui_bots_waiting(void);                               /* what waits for the o
 float ui_bots_height(int most_rows);                     /* the list's height: its rows (at most most_rows) or the card */
 void ui_bots_list(cui_ctx *ui, float h);                 /* the rows (or the card), scrolled past h; the header is the caller's */
 void ui_bots_new(void);                  /* threadlist.c, self test: the Bots section's card drawn since asked */                  /* threadlist.c, self test: bot rows drawn since asked */          /* bots.c: an automation run's status in words */
-void ui_bot_memory_dialog(cui_ctx *ui);
 void ui_bot_memory_panel(cui_ctx *ui, int64_t bot);     /* the bot page's "Memory" */
 bool ui_bot_memory_test(int64_t bot, int *facts, int *pending, int *history);   /* self test */
 int64_t ui_bot_memory_test_row(int which, int i);       /* 0 a pending line's id, 1 a change's */
 void ui_bot_memory_test_send(int op, int64_t row, const char *s1, const char *s2);
-void ui_bot_memory_test_close(void);
-void ui_bot_automations_dialog(cui_ctx *ui);
-void ui_bot_automations_panel(cui_ctx *ui, int64_t bot);   /* the bot page's "Automations" */
-bool ui_bot_test_automations(int64_t bot, int *n, int *runs, int *last_status);
-int ui_bot_test_runs(const char *name, int status);
-void ui_bot_test_edit(void);
-int64_t ui_bot_test_auto_id(int i);
-bool ui_bot_test_auto_on(int i);
 bool ui_term_setup(int64_t root, char *cmd, size_t cap, bool *wait, bool *agreed);   /* termpanel.c: run.json's worktree.setup */
 void ui_term_setup_agree(int64_t root, const char *cmd);
 void ui_setup_dialog(cui_ctx *ui);                       /* actions.c: asked before a new worktree runs it */

@@ -35,6 +35,7 @@ void rf_runs_on(cui_ctx *ui, rf_form *f, bool same, bool narrow);
 /* its permission mode: none, the first item (none_label); a mode that asks for nothing is left out when none means it (full_is_none);
  * agent "": three widths any agent's modes are measured by */
 void rf_mode(cui_ctx *ui, const char *id, const char *agent, char *mode, size_t cap, const char *none_label, bool full_is_none);
+const char *rf_mode_name(const char *agent, const char *mode);   /* as the agent names it, else its id */
 bool rf_mode_any(const char *agent);                /* its agent has reported modes */
 void rf_lists(cui_ctx *ui, rf_form *f, int64_t root);   /* skills, MCP servers */
 /* "Advanced", folding: true while its content is to be built (then rf_more_end) */

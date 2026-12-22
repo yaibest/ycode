@@ -2485,14 +2485,13 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                     yc_msg *m = yc_msg_new(CMD_AUTOMATION_SET);
                     m->s1 = j;
                     yc_core_send(m);
-                    ui_bot_automations(bid);
                     at = yb_now(); phase = 3;
                 }
             } else if (phase == 3) {   /* the automation there: run now */
                 int na = 0, nr = 0, last = 0;
                 ui_bot_test_automations(bid, &na, &nr, &last);
-                if (!STILL_WAITING(na < 1 || !ui_bot_test_auto_id(0), at, 15)) {
-                    auto_id = ui_bot_test_auto_id(0);
+                if (!STILL_WAITING(na < 1 || !ui_bot_test_auto_id(bid, 0), at, 15)) {
+                    auto_id = ui_bot_test_auto_id(bid, 0);
                     yc_msg *m = yc_msg_new(CMD_AUTOMATION_RUN);
                     m->ver = (uint64_t)auto_id;
                     yc_core_send(m);
@@ -2508,7 +2507,6 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                     marked = MEM_HAS("auto fact \xc2\xb7 from: Nightly");
                     forgot = !MEM_HAS("the build takes 3 min");
                     pending = bot->mem_pending;
-                    ui_bot_test_close_autos();
                     at = yb_now(); phase = 45;
                 }
             } else if (phase == 45) {   /* the automation's answer: the rule not forgotten, said why */
@@ -2559,7 +2557,6 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 if (!STILL_WAITING(!done, at, 25)) { guarded = !MEM_HAS("auto fact") && MEM_HAS("merged fact"); phase = 11; }
                 free(arch); free(ap);
             } else {
-                ui_bot_memory_test_close();
                 fprintf(stderr, "selftest: botmem homed=%d tools=%d restored=%d owner=%d kept_out=%d marked=%d pending=%d forgot=%d refused=%d dialog=%d taken=%d undone=%d "
                         "tidied=%d guarded=%d\n", homed, tools, restored, owner_added, kept_out, marked, pending, forgot, refused, dialog, taken, undone, tidied, guarded);
                 clear_env("YCODE_SELFTEST_BOTMEM");
@@ -2615,15 +2612,14 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                     yc_msg *m = yc_msg_new(CMD_AUTOMATION_SET);
                     m->s1 = j;
                     yc_core_send(m);
-                    ui_bot_automations(bid);
                     at = yb_now(); phase = 6;
                 }
             } else if (phase == 6) {
                 int na = 0, nr = 0, last = 0;
                 ui_bot_test_automations(bid, &na, &nr, &last);
                 ui_thread *w = model_thread(h2);
-                if (!STILL_WAITING(na < 1 || !ui_bot_test_auto_id(0) || !w || ui_thread_busy(w), at, 15)) {
-                    auto_id = ui_bot_test_auto_id(0);
+                if (!STILL_WAITING(na < 1 || !ui_bot_test_auto_id(bid, 0) || !w || ui_thread_busy(w), at, 15)) {
+                    auto_id = ui_bot_test_auto_id(bid, 0);
                     yc_msg *m = yc_msg_new(CMD_AUTOMATION_RUN);
                     m->ver = (uint64_t)auto_id;
                     yc_core_send(m);
@@ -2633,17 +2629,14 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 int na = 0, nr = 0, last = 0;
                 ui_bot_test_automations(bid, &na, &nr, &last);
                 ui_thread *w = model_thread(h2);
-                bool done = w && w->turns >= 2 && !ui_thread_busy(w) && ui_bot_test_runs("Into home", YC_BOTRUN_DONE) >= 1;
+                bool done = w && w->turns >= 2 && !ui_thread_busy(w) && ui_bot_test_runs(bid, "Into home", YC_BOTRUN_DONE) >= 1;
                 if (!STILL_WAITING(!done, at, 20)) {
                     into_home = in_home == 3;   /* (no thread of its own: in the main conversation) */
                     run_done = 1;
-                    ui_bot_test_close_autos();
                     at = yb_now(); phase = 8;
                 }
             } else if (phase == 8) {
-                const ui_res *r = ui_res_use((yc_rkey){ RK_BOT_ACTIVITY, bid, 0, NULL }, YC_PRIO_VISIBLE);
-                bool got = r->blob && strstr(r->blob, "\"kind\":0") && strstr(r->blob, "Into home");
-                if (!STILL_WAITING(!got, at, 10)) {
+                if (!STILL_WAITING(!ui_bot_test_runs(bid, "Into home", -1), at, 10)) {
                     activity = 1;
                     yc_msg *m = yc_msg_new(CMD_BOT_LIMITS);   /* (batch 21: full access unless its owner says less) */
                     m->ver = (uint64_t)bid;
@@ -2681,11 +2674,12 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
         }
         if (getenv("YCODE_SELFTEST_BOTPAGE") && yb_now() - S.step_t > 1.5) {
             /* the bot page (docs/design/bot/page.md P2-P4), C: the sidebar's row opens it; its draft (bot_home in its
-             * choices) makes the main conversation; a dozen side conversations listed in Chats (shot bot-page); an
-             * automation's run in Activity (shot bot-page-activity); every tab drawn (shot bot-page-settings); "a new
+             * choices) makes the main conversation; a dozen side conversations in the header's menu (shot
+             * bot-page-chats); the overview with a request waiting, 32 automations and 60 runs, the rows in view only (shots
+             * bot-page-home, bot-page-lately); every view of the panel drawn (shots bot-page-auto, -memory, -settings); "a new
              * main conversation?" (shot bot-page-new); A shows it too (shot bot-page-a). The second run (=2, 900x700):
              * the panel covers the conversation (shot bot-page-narrow) */
-            static int phase, row, drafted, main_made, listed, activity, tabs, asked, in_a, covered, card, cleared;
+            static int phase, row, drafted, main_made, listed, activity, asked_runs, tabs, asked, in_a, covered, card, cleared;
             static double at;
             static int64_t bid, bp;
             bool second = !strcmp(getenv("YCODE_SELFTEST_BOTPAGE"), "2");
@@ -2750,45 +2744,93 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 for (int i = 0; i < M.nthreads; i++) if (M.threads[i]->project == bp && ui_thread_busy(M.threads[i])) idle = false;
                 if (!STILL_WAITING(in_home < 13 || !idle, at, 40)) {
                     ui_select_thread(bot->home_thread);
-                    ui_bot_page_test_tab(0);
+                    ui_bot_page_test_view(BOT_VIEW_HOME);
                     at = yb_now(); phase = 5;
                 }
-            } else if (phase == 5) {
+            } else if (phase == 5) {   /* many: automations whose check says no (a row in "Lately" each), one that runs; one conversation that asks */
                 if (yb_now() - at < 0.8) break;
-                listed = ui_bot_page_test_tab(-1) == 0 && ui_bot_page_test_drew() == 'p';
-                shot("bot-page");
-                char *j = yb_printf("{\"bot\":%lld,\"name\":\"Morning\",\"schedule\":\"0 3 * * *\",\"prompt\":\"quick morning note\",\"runs_in\":1}", (long long)bid);
-                yc_msg *m = yc_msg_new(CMD_AUTOMATION_SET);
-                m->s1 = j;
-                yc_core_send(m);
+                listed = ui_bot_page_test_view(-1) == BOT_VIEW_HOME && ui_bot_page_test_drew() == 'p';
+                yc_msg *lim = yc_msg_new(CMD_BOT_LIMITS);
+                lim->ver = (uint64_t)bid;
+                lim->s1 = yb_strdup("{\"mode\":\"ask\"}");
+                yc_core_send(lim);
+                for (int k = 0; k < 32; k++) {   /* (as many as one bot may have) */
+                    yc_msg *m = yc_msg_new(CMD_AUTOMATION_SET);
+                    m->s1 = k ? yb_printf("{\"bot\":%lld,\"name\":\"Look at the merge requests of project %d\",\"schedule\":\"*/7 9-18 * * 1-5\",\"prompt\":\"look\",\"precheck\":\"exit 1\",\"permission\":\"low\"}", (long long)bid, k)
+                              : yb_printf("{\"bot\":%lld,\"name\":\"Morning\",\"schedule\":\"0 3 * * *\",\"prompt\":\"quick morning note\",\"runs_in\":1}", (long long)bid);
+                    yc_core_send(m);
+                }
                 phase = 6; at = yb_now();
             } else if (phase == 6) {
-                if (S.shot_pending) break;
-                ui_bot_page_test_tab(3);   /* Automations: its row there (the panel's own state) */
-                at = yb_now(); phase = 7;
-            } else if (phase == 7) {
                 int na = 0, nr = 0, last = 0;
-                if (yb_now() - at < 0.8) break;
                 ui_bot_test_automations(bid, &na, &nr, &last);
-                if (!STILL_WAITING(na < 1 || !ui_bot_test_auto_id(0), at, 10)) {
-                    ui_bot_test_close_autos();
-                    yc_msg *m = yc_msg_new(CMD_AUTOMATION_RUN);
-                    m->ver = (uint64_t)ui_bot_test_auto_id(0);
-                    yc_core_send(m);
-                    ui_bot_page_test_tab(1);
-                    at = yb_now(); phase = 8;
+                if (STILL_WAITING(na < 32 || nr < asked_runs * 32, at, 20)) break;
+                for (int k = asked_runs ? 1 : 0; asked_runs < 2 && k < na; k++) {   /* twice: past the hour's limit they are said to be */
+                    yc_msg *r = yc_msg_new(CMD_AUTOMATION_RUN);
+                    r->ver = (uint64_t)ui_bot_test_auto_id(bid, k);
+                    yc_core_send(r);
                 }
-            } else if (phase == 8) {   /* its run in Activity */
-                const ui_res *r = ui_res_use((yc_rkey){ RK_BOT_ACTIVITY, bid, 0, NULL }, YC_PRIO_VISIBLE);
-                bool got = r->blob && strstr(r->blob, "Morning") && strstr(r->blob, "\"status\":1");
-                if (!STILL_WAITING(!got, at, 20)) { if (yb_now() - at < 0.6) break; activity = ui_bot_page_test_tab(-1) == 1; shot("bot-page-activity"); phase = 9; at = yb_now(); }
-            } else if (phase >= 9 && phase <= 11) {   /* Memory, Automations, Settings drawn */
-                if (S.shot_pending || yb_now() - at < 0.5) break;
-                int want = phase - 7;
-                if (ui_bot_page_test_tab(-1) == want) { tabs++; if (want == 4) shot("bot-page-settings"); phase++; at = yb_now(); if (phase <= 11) ui_bot_page_test_tab(phase - 7); }
-                else if (STILL_WAITING(true, at, 10)) ui_bot_page_test_tab(want);
+                if (++asked_runs < 2) break;
+                yc_msg *m = yc_msg_new(CMD_NEW_THREAD);
+                m->project = bp;
+                m->s1 = yb_strdup("mock");
+                m->s2 = yb_strdup("write it");
+                yc_core_send(m);
+                at = yb_now(); phase = 7;
+            } else if (phase == 7) {   /* what asks under "Waiting for you", the runs under "Lately", the rows in view only built */
+                int na = 0, nr = 0, last = 0, waits = 0, works = 0, rows = 0;
+                double ms = 0;
+                ui_bot_test_automations(bid, &na, &nr, &last);
+                ui_bot_overview_test(&waits, &works, &rows, &ms);
+                if (STILL_WAITING(nr < 60 || !ui_bot_test_runs(bid, "Morning", YC_BOTRUN_DONE) || waits < 1, at, 40)) break;
+                if (yb_now() - at < 0.8) break;
+                activity = nr >= 60 && waits == 1 && rows > 0 && rows < 50;
+                fprintf(stderr, "selftest: botpage overview: %d automations, %d runs, %d rows built, %.2f ms\n", na, nr, rows, ms);
+                shot("bot-page-home");
+                phase = 8;
+            } else if (phase == 8) {   /* its end */
+                if (S.shot_pending) break;
+                ui_bot_page_test_scroll(1e6f);
+                at = yb_now(); phase = 81;
+            } else if (phase == 81) {
+                int waits = 0, works = 0, rows = 0;
+                double ms = 0;
+                if (yb_now() - at < 0.8) break;
+                ui_bot_overview_test(&waits, &works, &rows, &ms);
+                activity = activity && rows > 5 && rows < 50;
+                shot("bot-page-lately");
+                phase = 82;
+            } else if (phase == 82) {   /* its conversations, in the header's menu */
+                if (S.shot_pending) break;
+                ui_bot_page_test_scroll(0);
+                ui_bot_page_test_menu(true);
+                at = yb_now(); phase = 83;
+            } else if (phase == 83) {
+                if (yb_now() - at < 0.8) break;
+                shot("bot-page-chats");
+                phase = 84;
+            } else if (phase == 84) {
+                if (S.shot_pending) break;
+                ui_bot_page_test_menu(false);
+                ui_bot_automation_edit(bid, ui_bot_test_auto_id(bid, 1));
+                at = yb_now(); phase = 9;
+            } else if (phase >= 9 && phase <= 11) {   /* one automation's form, the memory, the settings drawn */
+                if (S.shot_pending || (ui_bot_page_test_view(-1) == phase - 8 && yb_now() - at < 1.0)) break;
+                int want = phase - 8;
+                if (ui_bot_page_test_view(-1) != want && yb_now() - at < 1.0) { ui_bot_page_test_view(want); break; }
+                if (ui_bot_page_test_view(-1) == want) { tabs++; shot(want == BOT_VIEW_AUTO ? "bot-page-auto" : want == BOT_VIEW_MEMORY ? "bot-page-memory" : "bot-page-settings"); phase++; at = yb_now(); }
+                else if (STILL_WAITING(true, at, 10)) ui_bot_page_test_view(want);
                 else { phase = 12; at = yb_now(); }   /* (never drawn: given up on, tabs short, the rest still run and the layout put back) */
-            } else if (phase == 12) {
+            } else if (phase == 12) {   /* the form's end: its long choices in the panel's width */
+                if (S.shot_pending) break;
+                ui_bot_automation_edit(bid, ui_bot_test_auto_id(bid, 1));
+                ui_bot_page_test_scroll(1e6f);
+                at = yb_now(); phase = 121;
+            } else if (phase == 121) {
+                if (yb_now() - at < 1.0) break;
+                shot("bot-page-auto-end");
+                phase = 122;
+            } else if (phase == 122) {
                 if (S.shot_pending) break;
                 ui_bot_page_test_new_main(bid);
                 at = yb_now(); phase = 13;
@@ -2800,7 +2842,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             } else if (phase == 14) {
                 if (S.shot_pending) break;
                 ui_bot_page_test_new_main(0);
-                ui_bot_page_test_tab(0);
+                ui_bot_page_test_view(BOT_VIEW_HOME);
                 ui_pref_set(PREF_LAYOUT, LAYOUT_IDE);   /* A: the focused pane shows it too */
                 ui_bot_page_open(bid);
                 at = yb_now(); phase = 15;
@@ -2929,10 +2971,9 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             } else if (phase == 9) {
                 int na = 0, nr = 0, last = 0;
                 ui_bot_test_automations(bid, &na, &nr, &last);
-                if (!STILL_WAITING(na < 1 || !ui_bot_test_auto_id(0), at, 10)) {
-                    ui_bot_test_close_autos();
+                if (!STILL_WAITING(na < 1 || !ui_bot_test_auto_id(bid, 0), at, 10)) {
                     yc_msg *m = yc_msg_new(CMD_AUTOMATION_RUN);
-                    m->ver = (uint64_t)ui_bot_test_auto_id(0);
+                    m->ver = (uint64_t)ui_bot_test_auto_id(bid, 0);
                     yc_core_send(m);
                     at = yb_now(); phase = 10;
                 }
@@ -3016,10 +3057,9 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             } else if (phase == 16) {
                 int na = 0, nr = 0, last = 0;
                 ui_bot_test_automations(bid, &na, &nr, &last);
-                if (!STILL_WAITING(na < 2 || !ui_bot_test_auto_id(1), at, 10)) {
-                    ui_bot_test_close_autos();
+                if (!STILL_WAITING(na < 2 || !ui_bot_test_auto_id(bid, 1), at, 10)) {
                     yc_msg *m = yc_msg_new(CMD_AUTOMATION_RUN);
-                    m->ver = (uint64_t)ui_bot_test_auto_id(1);
+                    m->ver = (uint64_t)ui_bot_test_auto_id(bid, 1);
                     yc_core_send(m);
                     at = yb_now(); phase = 17;
                 }
@@ -3043,10 +3083,9 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             } else if (phase == 18) {
                 int na = 0, nr = 0, last = 0;
                 ui_bot_test_automations(bid, &na, &nr, &last);
-                if (!STILL_WAITING(na < 3 || !ui_bot_test_auto_id(2), at, 10)) {
-                    ui_bot_test_close_autos();
+                if (!STILL_WAITING(na < 3 || !ui_bot_test_auto_id(bid, 2), at, 10)) {
                     yc_msg *m = yc_msg_new(CMD_AUTOMATION_RUN);
-                    m->ver = (uint64_t)ui_bot_test_auto_id(2);
+                    m->ver = (uint64_t)ui_bot_test_auto_id(bid, 2);
                     yc_core_send(m);
                     at = yb_now(); phase = 19;
                 }
@@ -3219,7 +3258,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                     ignored = TG_SENT_TO(-100, 3) == 0;
                     not_bot = TG_SENT_TO(5, 0) == 0;
                     ui_bot_page_open(bid);   /* its card on the bot page's Settings: a request waiting (shot bot-channels) */
-                    ui_bot_page_test_tab(4);
+                    ui_bot_page_test_view(BOT_VIEW_SETTINGS);
                     ui_bot_page_test_scroll(1100);
                     at = yb_now(); phase = 40;
                 }
@@ -3317,32 +3356,31 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                     m->s1 = j;
                     yc_core_send(m);
                 }
-                ui_bot_automations(bid);
                 at = yb_now(); phase = 2; break;
             }
             if (phase == 2) {
                 ui_bot_test_automations(bid, &na, &nr, &last);
-                bool all = ui_bot_test_runs("ontime", YC_BOTRUN_DONE) && ui_bot_test_runs("caught", YC_BOTRUN_DONE) && ui_bot_test_runs("missed", YC_BOTRUN_MISSED) &&
-                           ui_bot_test_runs("skipped", YC_BOTRUN_SKIPPED) && ui_bot_test_runs("left", YC_BOTRUN_RUNNING);
+                bool all = ui_bot_test_runs(bid, "ontime", YC_BOTRUN_DONE) && ui_bot_test_runs(bid, "caught", YC_BOTRUN_DONE) && ui_bot_test_runs(bid, "missed", YC_BOTRUN_MISSED) &&
+                           ui_bot_test_runs(bid, "skipped", YC_BOTRUN_SKIPPED) && ui_bot_test_runs(bid, "left", YC_BOTRUN_RUNNING);
                 if (STILL_WAITING(!all, at, 25)) break;
-                ontime = ui_bot_test_runs("ontime", YC_BOTRUN_DONE) == 1;
-                caught = ui_bot_test_runs("caught", YC_BOTRUN_DONE) == 1;
-                missed = ui_bot_test_runs("missed", YC_BOTRUN_MISSED) == 1;
-                skipped = ui_bot_test_runs("skipped", YC_BOTRUN_SKIPPED) == 1;
-                running = ui_bot_test_runs("left", YC_BOTRUN_RUNNING) == 1;
+                ontime = ui_bot_test_runs(bid, "ontime", YC_BOTRUN_DONE) == 1;
+                caught = ui_bot_test_runs(bid, "caught", YC_BOTRUN_DONE) == 1;
+                missed = ui_bot_test_runs(bid, "missed", YC_BOTRUN_MISSED) == 1;
+                skipped = ui_bot_test_runs(bid, "skipped", YC_BOTRUN_SKIPPED) == 1;
+                running = ui_bot_test_runs(bid, "left", YC_BOTRUN_RUNNING) == 1;
                 at = yb_now(); phase = 3; break;
             }
             if (phase == 3) {   /* a few looks more: nothing again */
                 if (yb_now() - at < 3) break;
                 ui_bot_test_automations(bid, &na, &nr, &last);
-                once = ui_bot_test_runs("caught", -1) == 1 && ui_bot_test_runs("ontime", -1) == 1 && ui_bot_test_runs("missed", -1) == 1;
+                once = ui_bot_test_runs(bid, "caught", -1) == 1 && ui_bot_test_runs(bid, "ontime", -1) == 1 && ui_bot_test_runs(bid, "missed", -1) == 1;
                 shot("bot-automations");
                 phase = 4; break;
             }
             if (phase == 4) {   /* the form, as a new one opens */
                 if (S.shot_pending) break;
                 static bool asked;
-                if (!asked) { asked = true; ui_bot_test_edit(); at = yb_now(); break; }
+                if (!asked) { asked = true; ui_bot_automation_edit(bid, 0); at = yb_now(); break; }
                 if (yb_now() - at < 0.6) break;
                 shot("bot-automation-form");
                 phase = 5; break;
@@ -3350,16 +3388,15 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase == 10) {   /* the next start */
                 if (STILL_WAITING(!bot, at, 15)) break;
                 bid = bot->id;
-                ui_bot_automations(bid);
                 at = yb_now(); phase = 11; break;
             }
             if (phase == 11) {
                 bool have = ui_bot_test_automations(bid, &na, &nr, &last);
-                if (STILL_WAITING(!have || !ui_bot_test_runs("left", -1), at, 15)) break;
+                if (STILL_WAITING(!have || !ui_bot_test_runs(bid, "left", -1), at, 15)) break;
                 if (yb_now() - at < 3) break;   /* (looks after the start: nothing run again) */
                 /* (J50, 12-05: a run whose turn was cut off at quit is said cut off, not "unknown"; its bot does not go on with it) */
-                unknown = ui_bot_test_runs("left", YC_BOTRUN_INTERRUPTED) == 1 && ui_bot_test_runs("left", -1) == 1;
-                again = ui_bot_test_runs("caught", -1) != 1;
+                unknown = ui_bot_test_runs(bid, "left", YC_BOTRUN_INTERRUPTED) == 1 && ui_bot_test_runs(bid, "left", -1) == 1;
+                again = ui_bot_test_runs(bid, "caught", -1) != 1;
                 phase = 5; break;
             }
             if (S.shot_pending) break;
@@ -10372,14 +10409,14 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase == 4) {   /* "Stops": its run said cut off */
                 int n, nr, last;
                 ui_bot_test_automations(sid, &n, &nr, &last);
-                if (STILL_WAITING(ui_bot_test_runs("s1", YC_BOTRUN_INTERRUPTED) < 1, at, 20)) break;
-                stopped = ui_bot_test_runs("s1", YC_BOTRUN_INTERRUPTED) == 1;
+                if (STILL_WAITING(ui_bot_test_runs(sid, "s1", YC_BOTRUN_INTERRUPTED) < 1, at, 20)) break;
+                stopped = ui_bot_test_runs(sid, "s1", YC_BOTRUN_INTERRUPTED) == 1;
                 at = yb_now(); phase = 5; break;
             }
             if (phase == 5) {   /* "Goes": gone on with (its session resumed, told), its run done */
                 int n, nr, last;
                 ui_bot_test_automations(gid, &n, &nr, &last);
-                if (STILL_WAITING(ui_bot_test_runs("g1", YC_BOTRUN_DONE) < 1, at, 30)) break;
+                if (STILL_WAITING(ui_bot_test_runs(gid, "g1", YC_BOTRUN_DONE) < 1, at, 30)) break;
                 goes_done = 1;
                 char path[1100];
                 yb_snprintf(path, sizeof path, "%s/mock-acp-prompt.txt", getenv("YCODE_DATA_DIR"));

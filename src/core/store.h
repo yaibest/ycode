@@ -127,7 +127,7 @@ void yc_store_bot_tidy(int64_t bot, bool *on, char *day, size_t cap, int *fails)
 void yc_store_bot_tidy_set(int64_t bot, bool on, const char *day, int fails);
 char *yc_store_mem_tidied(int64_t bot, int64_t since);   /* the lines tidy-ups took out since (NULL none) */
 char *yc_store_mem_json(int64_t bot, size_t *n);
-char *yc_store_bot_activity_json(int64_t bot, int64_t project, int most, size_t *n);   /* RK_BOT_ACTIVITY, the pool */   /* the pool: {"pending": [...], "history": [...]} */
+   /* the pool: {"pending": [...], "history": [...]} */
 
 /* automations and their runs (schema 19, core/bot/auto.c) */
 typedef struct {
@@ -182,7 +182,7 @@ void yc_store_load_autos(void (*row)(void *u, const yc_auto_row *a), void *u);
 int64_t yc_store_run_add(int64_t automation, int64_t bot, int64_t thread, int64_t due, int status, const char *note);
 void yc_store_run_set(int64_t id, int64_t thread, int status, const char *note);   /* note NULL: kept */
 int yc_store_runs_unknown(void);                       /* at start: running ones made YC_BOTRUN_UNKNOWN; how many */
-char *yc_store_bot_json(int64_t bot, size_t *n);       /* RK_BOT, any thread: {automations: [...], runs: [...], asks: [...]}; NULL on error */
+char *yc_store_bot_home_json(int64_t bot, int64_t project, size_t *n);   /* RK_BOT_HOME, the pool: {automations, asks, memory, recent}; NULL on error */
 
 int64_t yc_store_add_project(const char *name, const char *path);
 void yc_store_delete_project(int64_t id);

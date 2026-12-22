@@ -1704,6 +1704,7 @@ void model_apply(yc_msg *m) {
         b->limits = m->blob && m->nblob ? yb_strndup(m->blob, m->nblob) : NULL;
         b->mem_pending = (m->i3 >> 8) & 0xff;
         b->waiting = (m->i3 >> 16) & 0xff;
+        b->wait_asks = (m->seq >> 8) & 0xff;
         b->home_thread = m->thread;
         b->next_min = m->i2;
         ui_project *bp = model_project(b->project);

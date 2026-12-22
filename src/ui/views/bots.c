@@ -3,7 +3,7 @@
  * projects are listed apart in the thread list (threadlist.c). The records are the core's (EV_BOT); this is a copy. */
 #include "ui/ui_internal.h"
 #include "proto/link.h"
-#include "client/res.h"
+#include "ui/views/roleform.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -104,31 +104,14 @@ void ui_bot_test_create(const char *name, const char *agent, const char *soul) {
     yb_snprintf(B.waiting, sizeof B.waiting, "%s", name);
 }
 
-/* ---- a bot's automations (step 2): its schedules, what each does, its runs; paused or not ----
- * RK_BOT's JSON, decoded again only when its version changes. The automations and runs are bounded by the core
- * (its 256 automations in all, its newest 50 runs); the dialog's content is in its scroll area. */
-#define AUTOS_SHOWN 64
-#define RUNS_SHOWN 50
-
-typedef struct { int64_t id, next, last_at, at, until; bool once, low; int check_when; char name[96], schedule[64], precheck[256], agent[129], model[200], effort[64]; char *prompt; int grace, last_status, runs_in, auto_mode; bool enabled; } auto_row;
-typedef struct { int64_t id, automation, thread, due, started, ended; int status; char name[96], note[160]; } run_row;
-
+/* ---- an automation's form (the bot page's view of one; the list is the overview's: bothome.c) ---- */
 static struct {
-    bool open;
-    int64_t bot;
-    uint64_t ver;
-    auto_row a[AUTOS_SHOWN];
-    int na;
-    run_row r[RUNS_SHOWN];
-    int nr;
-    /* the form: editing (id 0 a new one) */
-    bool editing;
-    int64_t edit_id;
+    int64_t bot, edit_id;     /* whose; the one edited, 0 a new one */
     char name[96], prompt[4096], cron[64], time[8], check[256];
     char at[24], until[24];   /* batch 21: one time instead of a schedule, its end ("2026-12-24 18:00") */
-    int check_when, perm;     /* 0 success, 1 changed; 0 as its bot, 1 a tier lower */
-    bool once;
-    int64_t want_edit;        /* opened on this one: edited once it is here */
+    bool changed_only, low, once, more;   /* its check says something new, not only exits 0; a tier under its bot's permission; "Advanced" open */
+    bool wanted;              /* asked for: filled in once it is here (a new one: at once) */
+    bool edited_here;         /* filled in */
     int preset, weekday, grace_h;
     int runs_in;   /* 0 a new thread each time, 1 the main conversation (docs/design/bot/page.md) */
     int auto_seg;  /* J51: 0 its bot's auto mode, 1 on, 2 off */
@@ -138,72 +121,12 @@ static struct {
 
 enum { PRESET_ONCE, PRESET_HOURLY, PRESET_DAILY, PRESET_WEEKDAYS, PRESET_WEEKLY, PRESET_CUSTOM, PRESETS };
 
-void ui_bot_automations(int64_t bot) {
-    for (int i = 0; i < A.na; i++) free(A.a[i].prompt);
+void ui_bot_automation_edit(int64_t bot, int64_t id) {   /* id 0: a new one */
     memset(&A, 0, sizeof A);
-    A.open = true;
     A.bot = bot;
-}
-
-static void edit(const auto_row *a);
-
-void ui_bot_automation_edit(int64_t bot, int64_t id) {
-    ui_bot_automations(bot);
-    A.want_edit = id;
-}
-
-static void decode(const ui_res *r) {
-    if (!r->blob || r->ver == A.ver) return;
-    A.ver = r->ver;
-    for (int i = 0; i < A.na; i++) free(A.a[i].prompt);
-    A.na = A.nr = 0;
-    yyjson_doc *d = yyjson_read(r->blob, r->n, 0);
-    yyjson_val *root = yyjson_doc_get_root(d), *x;
-    size_t i, n;
-    yyjson_arr_foreach(yyjson_obj_get(root, "automations"), i, n, x) {
-        if (A.na >= AUTOS_SHOWN) break;
-        auto_row *a = &A.a[A.na++];
-        memset(a, 0, sizeof *a);
-        a->id = yyjson_get_sint(yyjson_obj_get(x, "id"));
-        yb_snprintf(a->name, sizeof a->name, "%s", yyjson_get_str(yyjson_obj_get(x, "name")) ? yyjson_get_str(yyjson_obj_get(x, "name")) : "");
-        yb_snprintf(a->schedule, sizeof a->schedule, "%s", yyjson_get_str(yyjson_obj_get(x, "schedule")) ? yyjson_get_str(yyjson_obj_get(x, "schedule")) : "");
-        yb_snprintf(a->precheck, sizeof a->precheck, "%s", yyjson_get_str(yyjson_obj_get(x, "precheck")) ? yyjson_get_str(yyjson_obj_get(x, "precheck")) : "");
-        a->prompt = yb_strdup(yyjson_get_str(yyjson_obj_get(x, "prompt")));
-        const char *own[3] = { yyjson_get_str(yyjson_obj_get(x, "agent")), yyjson_get_str(yyjson_obj_get(x, "model")), yyjson_get_str(yyjson_obj_get(x, "effort")) };
-        yb_snprintf(a->agent, sizeof a->agent, "%s", own[0] ? own[0] : "");
-        yb_snprintf(a->model, sizeof a->model, "%s", own[1] ? own[1] : "");
-        yb_snprintf(a->effort, sizeof a->effort, "%s", own[2] ? own[2] : "");
-        a->grace = (int)yyjson_get_sint(yyjson_obj_get(x, "grace"));
-        a->runs_in = (int)yyjson_get_sint(yyjson_obj_get(x, "runs_in"));
-        yyjson_val *am = yyjson_obj_get(x, "auto");   /* J51: -1 its bot's, 0 off, 1 on */
-        a->auto_mode = yyjson_is_int(am) ? (int)yyjson_get_sint(am) : -1;
-        a->enabled = yyjson_get_bool(yyjson_obj_get(x, "enabled"));
-        a->next = yyjson_get_sint(yyjson_obj_get(x, "next"));
-        a->at = yyjson_get_sint(yyjson_obj_get(x, "at"));
-        a->until = yyjson_get_sint(yyjson_obj_get(x, "until"));
-        a->once = yyjson_get_bool(yyjson_obj_get(x, "once"));
-        a->check_when = (int)yyjson_get_sint(yyjson_obj_get(x, "check_when"));
-        a->low = yyjson_equals_str(yyjson_obj_get(x, "permission"), "low");
-        a->last_status = (int)yyjson_get_sint(yyjson_obj_get(x, "last_status"));
-        a->last_at = yyjson_get_sint(yyjson_obj_get(x, "last_at"));
-    }
-    yyjson_arr_foreach(yyjson_obj_get(root, "runs"), i, n, x) {
-        if (A.nr >= RUNS_SHOWN) break;
-        run_row *r2 = &A.r[A.nr++];
-        memset(r2, 0, sizeof *r2);
-        r2->id = yyjson_get_sint(yyjson_obj_get(x, "id"));
-        r2->automation = yyjson_get_sint(yyjson_obj_get(x, "automation"));
-        r2->thread = yyjson_get_sint(yyjson_obj_get(x, "thread"));
-        r2->due = yyjson_get_sint(yyjson_obj_get(x, "due"));
-        r2->started = yyjson_get_sint(yyjson_obj_get(x, "started"));
-        r2->ended = yyjson_get_sint(yyjson_obj_get(x, "ended"));
-        r2->status = (int)yyjson_get_sint(yyjson_obj_get(x, "status"));
-        yb_snprintf(r2->name, sizeof r2->name, "%s", yyjson_get_str(yyjson_obj_get(x, "name")) ? yyjson_get_str(yyjson_obj_get(x, "name")) : "");
-        yb_snprintf(r2->note, sizeof r2->note, "%s", yyjson_get_str(yyjson_obj_get(x, "note")) ? yyjson_get_str(yyjson_obj_get(x, "note")) : "");
-    }
-    yyjson_doc_free(d);
-    for (int i = 0; A.want_edit && i < A.na; i++) if (A.a[i].id == A.want_edit) edit(&A.a[i]);
-    A.want_edit = 0;
+    A.edit_id = id;
+    A.wanted = true;
+    ui_bot_page_show(bot, BOT_VIEW_AUTO);
 }
 
 /* "2026-12-24 18:00" as a time here, 0 not one */
@@ -256,26 +179,31 @@ static void form_from(const char *cron) {
     }
 }
 
-static void edit(const auto_row *a) {
-    A.editing = A.focus = true;
-    A.edit_id = a ? a->id : 0;
-    yb_snprintf(A.name, sizeof A.name, "%s", a ? a->name : "");
-    yb_snprintf(A.prompt, sizeof A.prompt, "%s", a && a->prompt ? a->prompt : "");
-    yb_snprintf(A.check, sizeof A.check, "%s", a ? a->precheck : "");
-    A.grace_h = a ? (a->grace + 59) / 60 : 12;
-    A.runs_in = a ? a->runs_in : 0;
-    A.auto_seg = !a || a->auto_mode < 0 ? 0 : a->auto_mode ? 1 : 2;
-    yb_snprintf(A.agent, sizeof A.agent, "%s", a ? a->agent : "");
-    yb_snprintf(A.model, sizeof A.model, "%s", a ? a->model : "");
-    yb_snprintf(A.effort, sizeof A.effort, "%s", a ? a->effort : "");
+static const char *text_of(yyjson_val *a, const char *key) { const char *s = yyjson_get_str(yyjson_obj_get(a, key)); return s ? s : ""; }
+static int64_t num_of(yyjson_val *a, const char *key) { return yyjson_get_sint(yyjson_obj_get(a, key)); }
+
+static void fill(yyjson_val *a) {   /* a (RK_BOT_HOME's), NULL a new one */
+    A.wanted = false;
+    A.edited_here = A.focus = true;
+    yb_snprintf(A.name, sizeof A.name, "%s", text_of(a, "name"));
+    yb_snprintf(A.prompt, sizeof A.prompt, "%s", text_of(a, "prompt"));
+    yb_snprintf(A.check, sizeof A.check, "%s", text_of(a, "precheck"));
+    A.grace_h = a ? ((int)num_of(a, "grace") + 59) / 60 : 12;
+    A.runs_in = (int)num_of(a, "runs_in");
+    A.auto_seg = !a || num_of(a, "auto") < 0 ? 0 : num_of(a, "auto") ? 1 : 2;   /* J51: -1 its bot's, 0 off, 1 on */
+    yb_snprintf(A.agent, sizeof A.agent, "%s", text_of(a, "agent"));
+    yb_snprintf(A.model, sizeof A.model, "%s", text_of(a, "model"));
+    yb_snprintf(A.effort, sizeof A.effort, "%s", text_of(a, "effort"));
     A.weekday = 1;
-    form_from(a && a->schedule[0] ? a->schedule : "0 9 * * 1-5");
-    time_field(a && a->at ? a->at : (int64_t)time(NULL) + 3600, A.at, sizeof A.at);
-    time_field(a ? a->until : 0, A.until, sizeof A.until);
-    if (a && a->at) A.preset = PRESET_ONCE;
-    A.once = a && a->once;
-    A.check_when = a ? a->check_when : 0;
-    A.perm = a && a->low;
+    form_from(*text_of(a, "schedule") ? text_of(a, "schedule") : "0 9 * * 1-5");
+    int64_t at = num_of(a, "at");
+    time_field(at ? at : (int64_t)time(NULL) + 3600, A.at, sizeof A.at);
+    time_field(num_of(a, "until"), A.until, sizeof A.until);
+    if (at) A.preset = PRESET_ONCE;
+    A.once = yyjson_get_bool(yyjson_obj_get(a, "once"));
+    A.changed_only = num_of(a, "check_when") == 1;
+    A.low = yyjson_equals_str(yyjson_obj_get(a, "permission"), "low");
+    A.more = a && (A.runs_in || A.auto_seg || *A.agent || A.once || *A.until || A.low || A.grace_h != 12);   /* (something of it said) */
 }
 
 static void save_form(void) {
@@ -291,8 +219,8 @@ static void save_form(void) {
     else yyjson_mut_obj_add_strcpy(d, o, "schedule", cron);
     yyjson_mut_obj_add_int(d, o, "until", A.preset == PRESET_ONCE || !A.until[0] ? 0 : local_time_of(A.until));
     yyjson_mut_obj_add_bool(d, o, "once", A.preset != PRESET_ONCE && A.once);
-    yyjson_mut_obj_add_int(d, o, "check_when", A.check[0] ? A.check_when : 0);
-    yyjson_mut_obj_add_strcpy(d, o, "permission", A.perm ? "low" : "");
+    yyjson_mut_obj_add_int(d, o, "check_when", A.check[0] && A.changed_only);
+    yyjson_mut_obj_add_strcpy(d, o, "permission", A.low ? "low" : "");
     yyjson_mut_obj_add_int(d, o, "grace", A.grace_h * 60);
     yyjson_mut_obj_add_strcpy(d, o, "precheck", A.check);
     yyjson_mut_obj_add_int(d, o, "runs_in", A.runs_in);
@@ -306,7 +234,7 @@ static void save_form(void) {
     m->ver = (uint64_t)A.edit_id;
     m->s1 = json;
     yc_core_send(m);
-    A.editing = false;
+    ui_bot_page_show(A.bot, BOT_VIEW_HOME);
 }
 
 static void when_text(int64_t t, char *out, size_t cap) {   /* "Mon 18:00" this week, else the date */
@@ -325,15 +253,24 @@ void ui_bot_when_words(const char *cron, int64_t at, char *out, size_t cap) {
         TRF(out, cap, bot_when_once, TS("when", w));
         return;
     }
-    int m, h, n;
-    char rest[32], more;
-    if (!strcmp(cron, "* * * * *") || !strcmp(cron, "*/1 * * * *")) { yb_snprintf(out, cap, "%s", TR(bot_when_minute)); return; }
-    if (sscanf(cron, "*/%d * * * *%c", &n, &more) == 1 && n > 1 && n < 60) { TRF(out, cap, bot_when_minutes, TN("n", n)); return; }
-    if (!strcmp(cron, "0 * * * *")) { yb_snprintf(out, cap, "%s", TR(bot_every_hour)); return; }
-    if (sscanf(cron, "%d %d * * %31s", &m, &h, rest) == 3 && m >= 0 && m < 60 && h >= 0 && h < 24) {
-        const char *days[7] = { TR(bot_sun), TR(bot_mon), TR(bot_tue), TR(bot_wed), TR(bot_thu), TR(bot_fri), TR(bot_sat) };
-        const char *day = !strcmp(rest, "*") ? TR(bot_every_day) : !strcmp(rest, "1-5") ? TR(bot_weekdays) : rest[0] >= '0' && rest[0] <= '6' && !rest[1] ? days[rest[0] - '0'] : NULL;
-        if (day) { yb_snprintf(out, cap, "%s %02d:%02d", day, h, m); return; }
+    char mi[24], ho[24], dom[24], mon[24], dow[24], each[48] = "", past;
+    if (sscanf(cron, "%23s %23s %23s %23s %23s %c", mi, ho, dom, mon, dow, &past) == 5 && !strcmp(dom, "*") && !strcmp(mon, "*")) {
+        int m = -1, h = -1, h2 = -1, n = 0, used = 0;
+        const char *names[7] = { TR(bot_sun), TR(bot_mon), TR(bot_tue), TR(bot_wed), TR(bot_thu), TR(bot_fri), TR(bot_sat) };
+        const char *day = !strcmp(dow, "*") ? TR(bot_day_every) : !strcmp(dow, "1-5") ? TR(bot_day_work) : dow[0] >= '0' && dow[0] <= '6' && !dow[1] ? names[dow[0] - '0'] : NULL;
+        bool at_minute = sscanf(mi, "%d%n", &m, &used) == 1 && !mi[used] && m >= 0 && m < 60, any_hour = !strcmp(ho, "*");
+        if (!strcmp(mi, "*") || !strcmp(mi, "*/1")) yb_snprintf(each, sizeof each, "%s", TR(bot_when_minute));
+        else if (sscanf(mi, "*/%d%n", &n, &used) == 1 && !mi[used] && n > 1 && n < 60) TRF(each, sizeof each, bot_when_minutes, TN("n", n));
+        else if (at_minute && !(any_hour && m)) yb_snprintf(each, sizeof each, "%s", TR(bot_every_hour));   /* (past the hour each hour: as it is written) */
+        if (*each && any_hour && !strcmp(dow, "*")) { yb_snprintf(out, cap, "%s", each); return; }
+        if (at_minute && day && sscanf(ho, "%d%n", &h, &used) == 1 && !ho[used] && h >= 0 && h < 24) { yb_snprintf(out, cap, "%s %02d:%02d", day, h, m); return; }
+        if (*each && day && sscanf(ho, "%d-%d%n", &h, &h2, &used) == 2 && !ho[used] && h >= 0 && h2 > h && h2 < 24) {
+            char hours[24];
+            yb_snprintf(hours, sizeof hours, "%d\xe2\x80\x93%d", h, h2);
+            TRF(out, cap, bot_when_window, TS("days", day), TS("hours", hours), TS("each", each));
+            return;
+        }
+        if (*each && day && any_hour) { yb_snprintf(out, cap, "%s \xc2\xb7 %s", day, each); return; }
     }
     yb_snprintf(out, cap, "%s", cron);
 }
@@ -356,12 +293,12 @@ static const char *status_text(int s) {
 const char *ui_bot_run_status_text(int s) { return status_text(s); }
 /* J51: its auto mode is on (the core writes its settings compact: "auto":true as such) */
 bool ui_bot_auto(const ui_bot *b) { return b && b->limits && strstr(b->limits, "\"auto\":true"); }
-static int status_tone(int s) {
+int ui_bot_run_tone(int s) {
     return s == YC_BOTRUN_DONE ? KIT_TONE_ADDED : s == YC_BOTRUN_FAILED || s == YC_BOTRUN_UNKNOWN ? KIT_TONE_ERROR
          : s == YC_BOTRUN_MISSED || s == YC_BOTRUN_LIMITED || s == YC_BOTRUN_INTERRUPTED || s == YC_BOTRUN_CAPPED ? KIT_TONE_WARNING : KIT_TONE_MUTED;
 }
 
-static void form(cui_ctx *ui) {
+static void form(cui_ctx *ui) {   /* what, when, its check; the rest under "Advanced", open when some of it is said */
     const char *presets[PRESETS] = { TR(bot_one_time), TR(bot_every_hour), TR(bot_every_day), TR(bot_weekdays), TR(bot_every_week), TR(bot_custom) };
     const char *days[7] = { TR(bot_sun), TR(bot_mon), TR(bot_tue), TR(bot_wed), TR(bot_thu), TR(bot_fri), TR(bot_sat) };
     kit_text(ui, TR(bot_auto_name), .small = true, .tone = KIT_TONE_MUTED);
@@ -371,7 +308,7 @@ static void form(cui_ctx *ui) {
     kit_textarea(ui, "auto-prompt", A.prompt, sizeof A.prompt, .framed = true, .height = 96, .placeholder = TR(bot_auto_prompt_hint));
     kit_text(ui, TR(bot_auto_when), .small = true, .tone = KIT_TONE_MUTED);
     cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER) {
-        cui_box(ui, .width = CUI_PX(200)) {
+        cui_box(ui, .width = CUI_PX(150)) {
             kit_select_field(ui, "auto-preset", presets[A.preset]) {
                 for (int i = 0; i < PRESETS; i++) { cui_push_id_int(ui, i); if (kit_menu_item(ui, presets[i], .checked = i == A.preset)) A.preset = i; cui_pop_id(ui); }
             }
@@ -390,10 +327,10 @@ static void form(cui_ctx *ui) {
             cui_box(ui, .width = CUI_FILL) { kit_input(ui, "auto-cron", A.cron, sizeof A.cron, .framed = true, .placeholder = "0 9 * * 1-5"); }
     }
     if (A.preset == PRESET_CUSTOM) kit_text(ui, TR(bot_cron_help), .small = true, .tone = KIT_TONE_DIM, .fill = true);
-    cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER) {
-        kit_text(ui, TR(bot_auto_grace), .small = true, .tone = KIT_TONE_MUTED, .fill = true);
-        kit_stepper(ui, "auto-grace", &A.grace_h, 0, 168, 1);
-    }
+    kit_text(ui, TR(bot_auto_check), .small = true, .tone = KIT_TONE_MUTED);
+    kit_input(ui, "auto-check", A.check, sizeof A.check, .framed = true, .placeholder = TR(bot_auto_check_hint));
+    if (A.check[0]) kit_checkbox(ui, "auto-check-when", TR(bot_check_changed), &A.changed_only);   /* BT6 */
+    if (!rf_more(ui, "auto-more", &A.more)) return;
     const char *where[2] = { TR(bot_runs_new), TR(bot_runs_home) };   /* where it runs (the bot page's main conversation) */
     kit_text(ui, TR(bot_runs_in), .small = true, .tone = KIT_TONE_MUTED);
     kit_segmented(ui, "auto-runs-in", where, 2, &A.runs_in);
@@ -421,15 +358,6 @@ static void form(cui_ctx *ui) {
             if (A.agent[0]) cui_box(ui, .width = CUI_FILL) { ui_agent_start_pick(ui, A.agent, A.model, sizeof A.model, A.effort, sizeof A.effort); }
         }
     }
-    const char *modes[3] = { TR(bot_auto_mode_bot), TR(bot_auto_mode_on), TR(bot_auto_mode_off) };   /* J51: its auto mode */
-    kit_text(ui, TR(bot_auto_mode), .small = true, .tone = KIT_TONE_MUTED);
-    kit_segmented(ui, "auto-mode", modes, 3, &A.auto_seg);
-    kit_text(ui, TR(bot_auto_check), .small = true, .tone = KIT_TONE_MUTED);
-    kit_input(ui, "auto-check", A.check, sizeof A.check, .framed = true, .placeholder = TR(bot_auto_check_hint));
-    if (A.check[0]) {   /* BT6 */
-        const char *wakes[2] = { TR(bot_check_success), TR(bot_check_changed) };
-        kit_segmented(ui, "auto-check-when", wakes, 2, &A.check_when);
-    }
     if (A.preset != PRESET_ONCE) {   /* BT5: waiting for something */
         kit_checkbox(ui, "auto-once", TR(bot_auto_once), &A.once);
         cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER) {
@@ -437,146 +365,53 @@ static void form(cui_ctx *ui) {
             cui_box(ui, .width = CUI_PX(180)) { kit_input(ui, "auto-until", A.until, sizeof A.until, .framed = true, .placeholder = "2026-12-31 18:00"); }
         }
     }
-    const char *perms[2] = { TR(bot_perm_same), TR(bot_perm_low) };   /* BT3 */
-    kit_text(ui, TR(bot_auto_perm), .small = true, .tone = KIT_TONE_MUTED);
-    kit_segmented(ui, "auto-perm", perms, 2, &A.perm);
+    cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER) {
+        kit_text(ui, TR(bot_auto_grace), .small = true, .tone = KIT_TONE_MUTED, .fill = true);
+        kit_stepper(ui, "auto-grace", &A.grace_h, 0, 168, 1);
+    }
+    const ui_bot *of = model_bot(A.bot);
+    if (of && of->limits && strstr(of->limits, "\"mode\":\"")) {   /* (full access: nothing is asked) */
+        const char *modes[3] = { TR(bot_auto_mode_bot), TR(bot_auto_mode_on), TR(bot_auto_mode_off) };   /* J51: its auto mode */
+        kit_text(ui, TR(bot_auto_mode), .small = true, .tone = KIT_TONE_MUTED);
+        kit_segmented(ui, "auto-mode", modes, 3, &A.auto_seg);
+    }
+    kit_checkbox(ui, "auto-perm", TR(bot_perm_low), &A.low);   /* BT3 */
+    rf_more_end(ui);
 }
 
-/* its body: in its dialog (dialog: the buttons in the footer) or in the bot page's panel (docs/design/bot/page.md P3) */
-static void autos_body(cui_ctx *ui, const ui_bot *bot, const ui_res *r, bool dialog) {
-    cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER) {
-        kit_text(ui, TR(bot_paused), .fill = true);
-        if (kit_switch(ui, "bot-paused", bot->paused)) {
-            yc_msg *m = yc_msg_new(CMD_BOT_PAUSE);
-            m->ver = (uint64_t)A.bot;
-            m->i1 = !bot->paused;
-            yc_core_send(m);
+static void command(int cmd) {
+    yc_msg *m = yc_msg_new(cmd);
+    m->ver = (uint64_t)A.edit_id;
+    yc_core_send(m);
+}
+
+/* the bot page's view of one automation: its form in the view's scroll, its buttons under it, always in view */
+void ui_bot_automation_view(cui_ctx *ui, const ui_bot *b) {
+    if (A.bot != b->id) { ui_bot_page_show(b->id, BOT_VIEW_HOME); return; }   /* (another bot's page come to: its overview) */
+    yyjson_val *root = ui_bot_home(b->id), *autos = yyjson_obj_get(root, "automations"), *a = NULL, *x;
+    size_t i, n;
+    if (A.edit_id && yyjson_is_arr(autos)) yyjson_arr_foreach(autos, i, n, x) if (num_of(x, "id") == A.edit_id) a = x;
+    if (A.wanted && (!A.edit_id || a)) fill(a);
+    if (root && A.edit_id && !a) { ui_bot_page_show(b->id, BOT_VIEW_HOME); return; }   /* (deleted) */
+    if (!A.edited_here) {
+        cui_box(ui, .width = CUI_FILL, .pad = 14) { kit_skeleton(ui, "auto-wait", 6, 40, 0, KIT_AT_ONCE(cui_time(ui))); }
+        return;
+    }
+    cui_scroll(ui, .id = "auto-scroll", .width = CUI_FILL, .height = CUI_FILL) {
+        ui_bot_page_test_scrolled(ui, "auto-scroll");
+        cui_column(ui, .width = CUI_FILL, .pad = 14, .gap = 10) {
+            form(ui);
+            if (A.edit_id) cui_row(ui, .width = CUI_FILL, .gap = 12) {
+                if (kit_link(ui, "auto-run", TR(bot_run_now))) command(CMD_AUTOMATION_RUN);
+                if (kit_link(ui, "auto-delete", TR(bot_auto_delete))) { command(CMD_AUTOMATION_DELETE); ui_bot_page_show(b->id, BOT_VIEW_HOME); }
+            }
         }
     }
     kit_separator(ui);
-    if (A.editing) {   /* its buttons in the footer, outside the scroll area: always in view */
-        form(ui);
+    cui_row(ui, .width = CUI_FILL, .pad_x = 14, .pad_y = 8, .gap = 8, .align = CUI_ALIGN_CENTER, .justify = CUI_JUSTIFY_END) {
         char cron[64];
         bool ok = A.name[0] && A.prompt[0] && form_cron(cron, sizeof cron);
-        kit_actions(ui, dialog) {
-            if (kit_button(ui, "auto-cancel", TR(common_cancel), KIT_BUTTON_GHOST, true)) A.editing = false;
-            if (kit_button(ui, "auto-save", TR(bot_auto_save), KIT_BUTTON_PRIMARY, ok)) save_form();
-        }
-        return;
-    }
-    static double wait_since;
-    if (r->blob) wait_since = 0;
-    else if (!wait_since) wait_since = KIT_AT_ONCE(cui_time(ui));
-    if (!A.na && !r->blob) kit_skeleton(ui, "autos-wait", 2, 40, 0, wait_since);   /* (empty before: placeholders at once) */
-    else if (!A.na) kit_text(ui, TR(bot_no_autos), .small = true, .tone = KIT_TONE_DIM, .fill = true);
-    for (int i = 0; i < A.na; i++) {
-        auto_row *a = &A.a[i];
-        cui_push_id_int(ui, (int)a->id);
-        cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER, .pad_y = 4) {
-            if (kit_switch(ui, "on", a->enabled)) {
-                /* (the core wants the whole record: sent with its fields) */
-                yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
-                yyjson_mut_val *o = yyjson_mut_obj(d);
-                yyjson_mut_doc_set_root(d, o);
-                yyjson_mut_obj_add_int(d, o, "bot", A.bot);
-                yyjson_mut_obj_add_strcpy(d, o, "name", a->name);
-                yyjson_mut_obj_add_strcpy(d, o, "prompt", a->prompt ? a->prompt : "");
-                yyjson_mut_obj_add_strcpy(d, o, "schedule", a->schedule);
-                yyjson_mut_obj_add_int(d, o, "grace", a->grace);
-                yyjson_mut_obj_add_strcpy(d, o, "precheck", a->precheck);
-                yyjson_mut_obj_add_int(d, o, "runs_in", a->runs_in);
-                yyjson_mut_obj_add_bool(d, o, "enabled", !a->enabled);
-                yc_msg *m = yc_msg_new(CMD_AUTOMATION_SET);
-                m->ver = (uint64_t)a->id;
-                m->s1 = yyjson_mut_write(d, 0, NULL);
-                yyjson_mut_doc_free(d);
-                yc_core_send(m);
-            }
-            cui_column(ui, .width = CUI_FILL, .gap = 2) {
-                kit_text(ui, a->name, .medium = true, .nowrap = true, .fill = true);
-                char line[240], when[40], words[96];
-                when_text(a->next, when, sizeof when);
-                ui_bot_when_words(a->schedule, a->at, words, sizeof words);
-                TRF(line, sizeof line, bot_auto_line, TS("schedule", words), TS("next", a->enabled && !bot->paused ? when : TR(bot_off)));
-                kit_text(ui, line, .small = true, .tone = KIT_TONE_DIM, .nowrap = true, .fill = true);
-            }
-            if (a->last_status >= 0) kit_text(ui, status_text(a->last_status), .small = true, .tone = status_tone(a->last_status), .nowrap = true);
-            if (kit_icon_button(ui, CUI_ICON_PLAY, TR(bot_run_now))) { yc_msg *m = yc_msg_new(CMD_AUTOMATION_RUN); m->ver = (uint64_t)a->id; yc_core_send(m); }
-            if (kit_icon_button(ui, CUI_ICON_PENCIL, TR(bot_auto_edit))) edit(a);
-            if (kit_icon_button(ui, CUI_ICON_TRASH_2, TR(common_remove))) { yc_msg *m = yc_msg_new(CMD_AUTOMATION_DELETE); m->ver = (uint64_t)a->id; yc_core_send(m); }
-        }
-        cui_pop_id(ui);
-    }
-
-    if (A.nr) {
-        kit_separator(ui);
-        kit_text(ui, TR(bot_runs), .small = true, .tone = KIT_TONE_MUTED);
-        for (int i = 0; i < A.nr; i++) {
-            run_row *rr = &A.r[i];
-            cui_push_id_int(ui, (int)rr->id);
-            cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER) {
-                char when[40];
-                when_text(rr->started, when, sizeof when);
-                kit_text(ui, when, .small = true, .tone = KIT_TONE_DIM, .nowrap = true);
-                kit_text(ui, rr->name, .small = true, .nowrap = true, .fill = true);
-                kit_text(ui, status_text(rr->status), .small = true, .tone = status_tone(rr->status), .nowrap = true);
-                cui_box(ui, .width = CUI_PX(56)) {   /* (the same column with no thread to open) */
-                    if (rr->thread > 0 && model_thread(rr->thread) && kit_link(ui, "open", TR(bot_run_open))) { ui_select_thread(rr->thread); A.open = false; }
-                }
-            }
-            cui_pop_id(ui);
-        }
-    }
-    kit_actions(ui, dialog) {
-        const ui_bot *ob = dialog ? model_bot(A.bot) : NULL;   /* who it is, what it runs on; the panel has its own tabs */
-        if (ob && kit_button(ui, "bot-role", TR(bot_settings), KIT_BUTTON_GHOST, true)) { int64_t id = ob->id; A.open = false; ui_bot_settings_open(id); }
-        if (ob && kit_button(ui, "bot-memory", TR(bot_memory), KIT_BUTTON_GHOST, true)) { int64_t id = ob->id; A.open = false; ui_bot_memory(id); }
-        if (kit_button(ui, "auto-add", TR(bot_auto_add), KIT_BUTTON_PRIMARY, true)) edit(NULL);
+        if (kit_button(ui, "auto-cancel", TR(common_cancel), KIT_BUTTON_GHOST, true)) ui_bot_page_show(b->id, BOT_VIEW_HOME);
+        if (kit_button(ui, "auto-save", TR(bot_auto_save), KIT_BUTTON_PRIMARY, ok)) save_form();
     }
 }
-
-void ui_bot_automations_dialog(cui_ctx *ui) {
-    if (!A.open) return;
-    const ui_bot *bot = model_bot(A.bot);
-    if (!bot) { A.open = false; return; }
-    const ui_res *r = ui_res_use((yc_rkey){ RK_BOT, A.bot, 0, NULL }, YC_PRIO_VISIBLE);
-    decode(r);
-    char title[160];
-    TRF(title, sizeof title, bot_autos_title, TS("name", bot->name));
-    kit_dialog(ui, title, &A.open, .width = 640, .description = TR(bot_autos_desc)) { autos_body(ui, bot, r, true); }
-}
-
-void ui_bot_automations_panel(cui_ctx *ui, int64_t id) {   /* the bot page's "Automations" */
-    if (A.open && A.bot != id) { kit_text(ui, TR(bot_autos_elsewhere), .small = true, .tone = KIT_TONE_DIM, .fill = true); return; }   /* (its dialog open for another bot: one state) */
-    if (A.bot != id) {
-        for (int i = 0; i < A.na; i++) free(A.a[i].prompt);
-        memset(&A, 0, sizeof A);
-        A.bot = id;
-    }
-    const ui_bot *bot = model_bot(id);
-    if (!bot) return;
-    const ui_res *r = ui_res_use((yc_rkey){ RK_BOT, id, 0, NULL }, YC_PRIO_VISIBLE);
-    decode(r);
-    autos_body(ui, bot, r, false);
-}
-
-void ui_bot_test_edit(void) { edit(NULL); }
-void ui_bot_test_close_autos(void) { A.open = false; }
-int64_t ui_bot_test_auto_id(int i) { return i >= 0 && i < A.na ? A.a[i].id : 0; }   /* self test */
-
-bool ui_bot_test_auto_on(int i) { return i >= 0 && i < A.na && A.a[i].enabled; }   /* self test */
-
-/* self test: the runs of the automation named so, of a status (-1 any) */
-int ui_bot_test_runs(const char *name, int status) {
-    int n = 0;
-    for (int i = 0; i < A.nr; i++) if (!strcmp(A.r[i].name, name) && (status < 0 || A.r[i].status == status)) n++;
-    return n;
-}
-
-/* self test */
-bool ui_bot_test_automations(int64_t bot, int *n, int *runs, int *last_status) {
-    if (!A.open || A.bot != bot) ui_bot_automations(bot);
-    *n = A.na; *runs = A.nr; *last_status = A.nr ? A.r[0].status : -1;
-    return A.ver != 0;
-}
-

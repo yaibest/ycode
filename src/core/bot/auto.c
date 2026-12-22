@@ -8,7 +8,7 @@
  * then a new thread in the bot's folder named after it, the prompt under a line saying what woke it. Each run is a row
  * of bot_runs (the latest 100 of an automation kept); one left running when the core went is "unknown" at the next
  * start and is not run again. At most YC_AUTO_PER_HOUR runs a bot an hour; past it "limited". The records are the
- * loop's; RK_BOT shows them (the store's JSON on the DB lane).
+ * loop's; RK_BOT_HOME shows them (the store's JSON on the DB lane).
  *
  * Batch 21 (docs/design/bot/assistant.md): full access makes the caps the brake, so they stop what runs (BT4): past its
  * time or its tokens the run's own turn and its workers' are stopped, by force when they do not take it. YC_AUTO_FAILS
@@ -35,7 +35,6 @@
 #define YC_AUTO_MAX 256           /* automations in all: past it refused */
 #define YC_AUTO_PROMPT_MAX (16u << 10)
 #define YC_AUTO_PER_BOT 32        /* a bot's: past it refused (one that is over makes room first) */
-#define YC_AUTO_FAILS 3           /* failures in a row: it stops itself */
 #define YC_AUTO_LATER 600         /* a one-time run refused by the hour's limit: tried again after this long */
 #define YC_CHECK_READ (1u << 20)  /* a check's output read at most; past it none of it (said so) */
 #define YC_AUTO_CHECK_SECONDS 60  /* the check's deadline */
@@ -217,8 +216,7 @@ int64_t yc_bot_now(void) {   /* YCODE_NOW_OFFSET (seconds): the self tests' cloc
 }
 
 static void changed(int64_t bot) {
-    yc_res_invalidate((yc_rkey){ RK_BOT, bot, 0, NULL });
-    yc_bot_activity_changed(bot);   /* (its runs are in the bot page's activity) */
+    yc_bot_home_changed(bot);
     yc_bot_changed(bot);   /* its EV_BOT: the next time, whether one runs */
 }
 
@@ -752,12 +750,4 @@ char *yc_autos_text(int64_t bot) {   /* a line each, "" none */
     char *out = b.len ? yb_buf_take(&b) : yb_strdup("");
     yb_buf_free(&b);
     return out;
-}
-
-/* RK_BOT's provider (the DB lane) */
-char *yc_res_bot(const char *root, yc_rkey key, const char *extra, size_t *n, char **err) {
-    (void)root; (void)extra;
-    char *json = yc_store_bot_json(key.id, n);
-    if (!json) { *err = yb_strdup(YC_T("core-load-failed")); return NULL; }
-    return json;
 }

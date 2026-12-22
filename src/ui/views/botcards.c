@@ -1,7 +1,8 @@
 /* A bot's cards in its conversation (docs/design/bot/assistant.md BT5, BT7): an automation it made, changed or deleted
  * (a note titled "auto:<id>"), and what it asks its owner ("ask:<id>": a question, or an automation it may not make by
- * itself). What they show is RK_BOT's, so a card always says how the thing stands now; the note's own text is what is
- * read where there are no cards (the phone, an older build). RK_BOT is only used by a card in view. */
+ * itself). What they show is RK_BOT_HOME's (bothome.c reads it), so a card always says how the thing stands now; the note's own text is what is
+ * read where there are no cards (the phone, an older build). It is only used by a card in view. The overview draws
+ * what it asks with the same body (ui_bot_ask_body). */
 #include "ui/ui_internal.h"
 #include "proto/link.h"
 #include "client/res.h"
@@ -11,41 +12,19 @@
 #include <time.h>
 #include <yyjson.h>
 
-#define DOCS_KEPT 3          /* bots whose RK_BOT is kept read (panes side by side); past it the least used is read again */
 #define DRAFTS_KEPT 8        /* answers being written; past it the oldest is forgotten */
 #define ACTED_SECONDS 2.0    /* after a click its buttons wait so long for the core's word */
 
-static struct { int64_t bot; uint64_t ver; yyjson_doc *doc; unsigned used; } docs[DOCS_KEPT];
 static struct { int64_t id; char text[2048]; } drafts[DRAFTS_KEPT];
 static int next_draft;
 static struct { int64_t id; double at; } acted;
 static int autos_drawn, asks_drawn, open_drawn;   /* self test: this frame's (a mark a frame: ui_bot_cards_test) */
 static double drawn_at;
 
-/* its RK_BOT, read once a version; NULL not here yet */
-static yyjson_val *data_of(int64_t bot) {
-    const ui_res *r = ui_res_use((yc_rkey){ RK_BOT, bot, 0, NULL }, YC_PRIO_VISIBLE);
-    if (!r || !r->blob) return NULL;
-    static unsigned clock;
-    int at = 0;
-    for (int i = 0; i < DOCS_KEPT; i++) {
-        if (docs[i].bot == bot) { at = i; break; }
-        if (docs[i].used < docs[at].used) at = i;
-    }
-    if (docs[at].bot != bot || docs[at].ver != r->ver || !docs[at].doc) {
-        yyjson_doc_free(docs[at].doc);
-        docs[at].doc = yyjson_read(r->blob, r->n, 0);
-        docs[at].bot = bot;
-        docs[at].ver = r->ver;
-    }
-    docs[at].used = ++clock;
-    return yyjson_doc_get_root(docs[at].doc);
-}
-
 static yyjson_val *by_id(yyjson_val *arr, int64_t id) {
     size_t i, n;
     yyjson_val *x;
-    yyjson_arr_foreach(arr, i, n, x) if (yyjson_get_sint(yyjson_obj_get(x, "id")) == id) return x;
+    if (yyjson_is_arr(arr)) yyjson_arr_foreach(arr, i, n, x) if (yyjson_get_sint(yyjson_obj_get(x, "id")) == id) return x;
     return NULL;
 }
 
@@ -53,7 +32,7 @@ static const char *str(yyjson_val *o, const char *key) { const char *s = yyjson_
 static int64_t num(yyjson_val *o, const char *key) { return yyjson_get_sint(yyjson_obj_get(o, key)); }
 
 /* what and when, for a person: "Each minute, woken when it says something new · next Wed 18:00" */
-static void when_line(yyjson_val *a, bool next, char *out, size_t cap) {
+void ui_bot_auto_when(yyjson_val *a, bool next, char *out, size_t cap) {
     char when[96], line[160] = "";
     ui_bot_when_words(str(a, "schedule"), num(a, "at"), when, sizeof when);
     const char *how = *str(a, "precheck") ? num(a, "check_when") == 1 ? TR(bot_card_changed) : TR(bot_card_success) : NULL;
@@ -91,7 +70,7 @@ static void answer(int64_t id, int how, int option, const char *text) {
 /* what an automation does: its check as a command, else its prompt's first lines */
 static void auto_facts(cui_ctx *ui, yyjson_val *a, bool next, bool prompt) {
     char line[320];
-    when_line(a, next, line, sizeof line);
+    ui_bot_auto_when(a, next, line, sizeof line);
     kit_text(ui, line, .small = true, .tone = KIT_TONE_MUTED, .fill = true);
     if (*str(a, "precheck")) cui_selectable(ui, "check") { kit_text(ui, str(a, "precheck"), .small = true, .mono = true, .fill = true); }
     if (prompt && *str(a, "prompt")) cui_selectable(ui, "prompt") { kit_text(ui, str(a, "prompt"), .small = true, .tone = KIT_TONE_MUTED, .fill = true); }
@@ -99,11 +78,11 @@ static void auto_facts(cui_ctx *ui, yyjson_val *a, bool next, bool prompt) {
 
 static void auto_body(cui_ctx *ui, const ui_bot *b, yyjson_val *a) {
     int64_t id = num(a, "id");
-    bool on = yyjson_get_bool(yyjson_obj_get(a, "enabled")), over = !on && !num(a, "next") && (num(a, "at") || num(a, "until") || yyjson_get_bool(yyjson_obj_get(a, "once"))) && num(a, "fails") < 3;
+    bool on = yyjson_get_bool(yyjson_obj_get(a, "enabled")), over = !on && !num(a, "next") && (num(a, "at") || num(a, "until") || yyjson_get_bool(yyjson_obj_get(a, "once"))) && num(a, "fails") < YC_AUTO_FAILS;
     cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER) {
         kit_text(ui, str(a, "name"), .medium = true, .fill = true, .nowrap = true);
-        const char *is = on ? b->paused ? TR(bot_card_bot_paused) : NULL : over ? TR(bot_card_over) : num(a, "fails") >= 3 ? TR(bot_card_stopped) : TR(bot_off);
-        if (is) kit_text(ui, is, .small = true, .tone = num(a, "fails") >= 3 && !on ? KIT_TONE_WARNING : KIT_TONE_DIM, .nowrap = true);
+        const char *is = on ? b->paused ? TR(bot_card_bot_paused) : NULL : over ? TR(bot_card_over) : num(a, "fails") >= YC_AUTO_FAILS ? TR(bot_card_stopped) : TR(bot_off);
+        if (is) kit_text(ui, is, .small = true, .tone = num(a, "fails") >= YC_AUTO_FAILS && !on ? KIT_TONE_WARNING : KIT_TONE_DIM, .nowrap = true);
     }
     auto_facts(ui, a, true, false);
     bool can = can_act(ui, id);
@@ -142,7 +121,6 @@ static void question_body(cui_ctx *ui, yyjson_val *q) {
     cui_selectable(ui, "question") { kit_text(ui, str(q, "question"), .medium = true, .fill = true); }
     if (*str(q, "detail")) cui_selectable(ui, "detail") { kit_text(ui, str(q, "detail"), .small = true, .tone = KIT_TONE_MUTED, .fill = true); }
     if (num(q, "state") != YC_ASKED_OPEN) { how_it_ended(ui, q); return; }
-    open_drawn++;
     bool can = can_act(ui, -id);
     yyjson_val *op = yyjson_obj_get(q, "options"), *x;
     size_t i, n;
@@ -183,12 +161,17 @@ static void proposal_body(cui_ctx *ui, yyjson_val *root, yyjson_val *q) {   /* a
         }
     }
     if (num(q, "state") != YC_ASKED_OPEN) { how_it_ended(ui, q); return; }
-    open_drawn++;
     bool can = can_act(ui, -id);
     cui_row(ui, .width = CUI_FILL, .gap = 8, .wrap = true) {
         if (kit_button(ui, "agree", TR(bot_ask_agree), KIT_BUTTON_PRIMARY, can)) { answer(id, YC_ANSWER_ACCEPT, 0, NULL); act(-id, cui_time(ui)); }
         if (kit_button(ui, "refuse", TR(bot_ask_refuse), KIT_BUTTON_GHOST, can)) { answer(id, YC_ANSWER_REFUSE, 0, NULL); act(-id, cui_time(ui)); }
     }
+}
+
+/* what it asks, in a box of the caller's (its card in the conversation, the overview's) */
+void ui_bot_ask_body(cui_ctx *ui, yyjson_val *root, yyjson_val *q) {
+    if (num(q, "kind") == YC_ASK_AUTO) proposal_body(ui, root, q);
+    else question_body(ui, q);
 }
 
 /* chat.c: a note with a card, drawn; false: an ordinary one (or one whose thing is not there any more: its words) */
@@ -198,7 +181,7 @@ bool ui_bot_card(cui_ctx *ui, const ui_thread *t, const ui_item *it, const char 
     const ui_bot *b = ui_bot_page_bot(t);
     if (!b) return false;
     int64_t id = strtoll(strchr(it->title, ':') + 1, NULL, 10), key = ((int64_t)1 << 61) | ((t->id & 0xffffffff) << 24) | (it->seq & 0xffffff);
-    yyjson_val *root = data_of(b->id), *a = root && of_auto ? by_id(yyjson_obj_get(root, "automations"), id) : NULL, *q = root && of_ask ? by_id(yyjson_obj_get(root, "asks"), id) : NULL;
+    yyjson_val *root = ui_bot_home(b->id), *a = root && of_auto ? by_id(yyjson_obj_get(root, "automations"), id) : NULL, *q = root && of_ask ? by_id(yyjson_obj_get(root, "asks"), id) : NULL;
     if (root && !a && !q) {   /* deleted since, or an old question: the note, and that it is gone */
         char line[600];
         yb_snprintf(line, sizeof line, "%s%s%s", yc_tr_core_rot(text), of_auto && !strstr(text, "core-auto-deleted") ? " \xc2\xb7 " : "", of_auto && !strstr(text, "core-auto-deleted") ? TR(bot_card_deleted) : "");
@@ -215,19 +198,18 @@ bool ui_bot_card(cui_ctx *ui, const ui_thread *t, const ui_item *it, const char 
             kit_text(ui, yc_tr_core_rot(text), .small = true, .tone = KIT_TONE_DIM, .fill = true);
             kit_skeleton(ui, "card-wait", 2, 22, 0, now - since);
         } else if (a) { autos_drawn++; auto_body(ui, b, a); }
-        else if (num(q, "kind") == YC_ASK_AUTO) { asks_drawn++; proposal_body(ui, root, q); }
-        else { asks_drawn++; question_body(ui, q); }
+        else { asks_drawn++; open_drawn += num(q, "state") == YC_ASKED_OPEN; ui_bot_ask_body(ui, root, q); }
     }
     return true;
 }
 
 void ui_bot_cards_test(int *autos, int *asks, int *open) { *autos = autos_drawn; *asks = asks_drawn; *open = open_drawn; }
 
-/* self test: the id of the n-th open ask of a kind (RK_BOT read already by a card), 0 none */
+/* self test: the id of the n-th open ask of a kind (RK_BOT_HOME here already), 0 none */
 int64_t ui_bot_cards_test_open(int64_t bot, int kind, int n) {
-    yyjson_val *root = data_of(bot), *x;
+    yyjson_val *root = ui_bot_home(bot), *x;
     size_t i, m;
-    yyjson_arr_foreach(yyjson_obj_get(root, "asks"), i, m, x)
+    if (yyjson_is_arr(yyjson_obj_get(root, "asks"))) yyjson_arr_foreach(yyjson_obj_get(root, "asks"), i, m, x)
         if (num(x, "kind") == kind && num(x, "state") == YC_ASKED_OPEN && !n--) return num(x, "id");
     return 0;
 }
