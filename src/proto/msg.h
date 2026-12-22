@@ -307,7 +307,7 @@ enum {
     CMD_RAISE,             /* batch 11: s1 as EV_RAISE's: the windows connected are asked to come to the front */
     CMD_CONTINUE,          /* batch 12 J50: thread, cut off when ycode quit: its session resumed and told to go on */
     CMD_INTERRUPTED,       /* batch 12 J50, the core's own (deferred until its items are in): a thread found cut off at start */
-    CMD_BOT_CHANNEL,       /* bot step 3: ver the bot, i1 1 deletes, s1 JSON {id (0 new), kind, token (set only), owner, members [ids], enabled} (chanhost.c) */
+    CMD_BOT_CHANNEL,       /* bot step 3: ver the bot, i1 1 deletes, s1 JSON {id (0 new), kind, fields {key: text or bool} (a secret: set only), owner, members [ids], enabled} (chanhost.c) */
     CMD_BOT_LIMITS,        /* batch 12 J51: ver the bot, s1 its home's unattended settings, JSON {auto, still_ask [..], resume, turns, minutes,
                               tokens_k} (0: the setting's); EV_BOT's blob has them back */
     CMD_HANDBACK,          /* batch 12 J53: thread, one the person took over: driven again by the thread that started it, which is
@@ -574,8 +574,9 @@ enum {
     RK_THEMES,         /* S6: <data>/themes' files, "name \t length \n bytes" each (length -1: too large, no bytes); "more \t N \n" past 30 */
     RK_BOT_ACTIVITY,   /* (before batch 21: RK_BOT_HOME; not computed) id a bot (its home): JSON [{at, kind (0 an automation's run, 1 a memory change, 2 work sent out), title, status
                           (YC_BOTRUN_*, YC_MEMBY_*), thread, added, removed}], newest first, at most 100 (docs/design/bot/page.md) */
-    RK_BOT_CHANNELS,   /* id a bot: JSON [{id, kind, state (YC_CH_*), enabled, token (bool: set), owner, members [ids], pending {id, name}
-                          (the first to write privately with no owner yet: to confirm), requests [{id, name, at}], events, sent}] (bot/chanhost.c) */
+    RK_BOT_CHANNELS,   /* id a bot: JSON {kinds: [{id, name, note, person, fields [{key, label, hint, kind (text, secret, switch), required}]}] (the
+                          channels there are), channels: [{id, kind, state (YC_CH_*), enabled, complete, fields {key: its text, or a bool (a secret: set)}, owner, members [ids], pending {id, name}
+                          (the first to write privately with no owner yet: to confirm), requests [{id, name, at}], events, sent}]} (bot/chanhost.c) */
     RK_BOT_MEMORY,     /* id a bot (its home): JSON {facts: [{line, text, kind, owner, marked, from}], more, tidy, tidying, pending: [{id, at, label, line, text, kind}],
                           history: [{id, at, by (YC_MEMBY_*), label, thread, added, removed (lines), undone}]} (the newest 50) */
     RK_ATTACHIMAGE,    /* path a picture attached to a message (absolute: pasted into the data folder, or chosen anywhere), n the longest

@@ -1,6 +1,6 @@
 # bot 渠道：通用接口、适配器、传输
 
-> **12-23 改**：新渠道（飞书、GitHub）暂停；现在的代码离这份接口还差三处（登记表、`fields`、主人的地址），见 [bot 重做](assistant.md) BT11。
+> **12-23 改**：新渠道（飞书、GitHub）暂停；登记表、`fields`、主人的地址 12-23 补上了（[bot 重做](assistant.md) BT11，实现在 `docs/bots.md`“第 6 步”）。和下面不同的：名字和说明也在 `yc_channel_kind` 里；请求头只有 `auth` 一个；请求体里的密钥要 `body_secret` 才填；事件多了 `reply_to`、`quotes`，`SENT` 多了 `msg`。能力位、`limits`、WebSocket、附件、`ACK`、定时还没有。
 
 [设计总览](../README.md) · 计划：[第 6 批](../../plans/06-bot.md)第 3 步 · 同组：[bot](bot.md)、[飞书](feishu.md)、[渠道一览和安全](channels-security.md)
 

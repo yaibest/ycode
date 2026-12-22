@@ -271,6 +271,15 @@ const char *yc_ask_choose(int64_t id, int option) {
     return said;
 }
 
+/* its owner replied to the message a question went as (botchan.c): their words are its answer; false: not open, or it wants
+ * a yes or a no (the buttons'; the words are then a message as any) */
+bool yc_ask_reply(int64_t id, int64_t bot, const char *text) {
+    yc_ask *a = ask_get(id);
+    if (!a || a->bot != bot || a->kind != YC_ASK_QUESTION || !text || !*text) return false;
+    answer_question(a, YC_ANSWER_REPLY, -1, text);
+    return true;
+}
+
 /* the owner wrote in a conversation with questions open: that is their answer (the bot reads it as it is) */
 void yc_asks_owner_spoke(yc_thread *t, const char *text) {
     if (!text || !strncmp(text, ANSWER_HEAD, sizeof ANSWER_HEAD - 1)) return;   /* (one of ours: its question is closed already, the others still wait) */

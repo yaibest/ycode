@@ -3225,7 +3225,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                     bid = bot->id; bp = bot->project;
                     yc_msg *m = yc_msg_new(CMD_BOT_CHANNEL);
                     m->ver = (uint64_t)bid;
-                    m->s1 = yb_strdup("{\"kind\":\"telegram\",\"token\":\"123:TEST\",\"members\":[\"8\"]}");
+                    m->s1 = yb_strdup("{\"kind\":\"telegram\",\"fields\":{\"token\":\"123:TEST\"},\"members\":[\"8\"]}");
                     yc_core_send(m);
                     m = yc_msg_new(CMD_BOT_LIMITS);   /* (batch 21: full access unless its owner says less; here it asks) */
                     m->ver = (uint64_t)bid;
@@ -3259,10 +3259,10 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                     not_bot = TG_SENT_TO(5, 0) == 0;
                     ui_bot_page_open(bid);   /* its card on the bot page's Settings: a request waiting (shot bot-channels) */
                     ui_bot_page_test_view(BOT_VIEW_SETTINGS);
-                    ui_bot_page_test_scroll(1100);
                     at = yb_now(); phase = 40;
                 }
             } else if (phase == 40) {
+                ui_bot_settings_test_bottom();
                 if (yb_now() - at < 1.0) break;
                 shot("bot-channels");
                 phase = 41;

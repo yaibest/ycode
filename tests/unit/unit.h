@@ -58,6 +58,7 @@ void test_skills(void);
 void test_bot(void);
 void test_memlines(void);
 void test_telegram(void);
+void test_channels(void);
 void test_checkpoint(void);
 void test_tilefx(void);
 void test_wire(void);

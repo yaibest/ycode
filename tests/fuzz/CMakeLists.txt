@@ -72,6 +72,7 @@ target_include_directories(fuzz_term PRIVATE ${PROJECT_SOURCE_DIR}/third_party/w
 target_link_libraries(fuzz_term PRIVATE ghostty_vt)
 ycode_fuzz(fuzz_memlines fuzz_memlines.c)
 ycode_fuzz(fuzz_telegram fuzz_telegram.c)
+ycode_fuzz(fuzz_channel fuzz_channel.c)
 ycode_fuzz(fuzz_toolargs fuzz_toolargs.c)
 ycode_fuzz(fuzz_evhead fuzz_evhead.c)
 ycode_fuzz(fuzz_theme fuzz_theme.c ${PROJECT_SOURCE_DIR}/third_party/ykit/src/theme.c ${PROJECT_SOURCE_DIR}/src/ui/look/themefile.c ${PROJECT_SOURCE_DIR}/src/ui/look/themes_builtin.c)

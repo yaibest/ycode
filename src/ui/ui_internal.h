@@ -1006,6 +1006,7 @@ void ui_bot_channels_section(cui_ctx *ui, int64_t bot);   /* botchannels.c: who 
 void ui_bot_channels_test(int64_t bot, int *chans, int *pending, int *requests, int *members);
 void ui_bot_channels_test_confirm(void);
 void ui_bot_channels_test_let_in(void);
+bool ui_bot_channels_test_new(const char *kind, const char *const *values, bool save);
 /* botpage.c (docs/design/bot/page.md) */
 float ui_main_width(cui_ctx *ui);                       /* threadpage.c: the main card's width (not what grew past it) */
 bool ui_cpage_panel_front(void);                        /* threadpage.c: C's panel is where the person is (M.panel_front, or it covers the page) */

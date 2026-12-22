@@ -65,6 +65,39 @@ static int fts_n, fts_seq;
 static int64_t fts_thread;
 static void fts_hit(void *u, int64_t thread, int seq, const char *text) { (void)u; (void)text; fts_n++; fts_seq = seq; fts_thread = thread; }
 
+static int nrows;
+static void on_chan(void *u, const yc_chan_row *c) {
+    (void)u;
+    nrows++;
+    CHECK(c->bot == 3 && !strcmp(c->kind, "x") && !strcmp(c->owner, "u7") && !strcmp(c->owner_addr, "line-70") && !strcmp(c->config, "{\"sign\":\"s\"}") && c->enabled && c->owner_low && !c->saved);
+}
+
+/* batch 21 BT11: a channel's row, which message a question went as */
+static void channels(void) {
+    yc_chan_row c = { .bot = 3, .kind = "x", .enabled = true, .owner = "u7", .owner_addr = "u7", .members = "[]", .owner_low = true };
+    int64_t id = yc_store_chan_save(&c);
+    c.id = id; c.owner_addr = "line-70"; c.config = "{\"sign\":\"s\"}";
+    CHECK(id > 0 && yc_store_chan_save(&c) == id);
+    nrows = 0;
+    yc_store_load_chans(on_chan, NULL);
+    CHECK(nrows == 1);
+    yc_ask_row a = { .bot = 3, .thread = 1, .question = "q", .created = 1 };
+    int64_t ask = yc_store_ask_save(&a), out = yc_store_outbox_add(id, "line-70", "q", ask), plain = yc_store_outbox_add(id, "line-70", "x", 0);
+    CHECK(yc_store_outbox_ask(out) == ask && yc_store_outbox_ask(plain) == 0 && yc_store_outbox_ask(99999) == 0);
+    yc_store_ask_sent(ask, id, "m1");
+    yc_store_ask_sent(ask + 50, id, "m2");   /* (no such question) */
+    CHECK(yc_store_ask_of(id, "m1") == ask && !yc_store_ask_of(id, "m2") && !yc_store_ask_of(id + 1, "m1"));
+    a.id = ask; a.state = 1; a.answered = 2;
+    yc_store_ask_save(&a);
+    CHECK(!yc_store_ask_of(id, "m1"));   /* (answered: a reply to it is a message as any) */
+    yc_store_ask_sent(ask, id, "m1");
+    CHECK(!yc_store_ask_of(id, "m1"));
+    yc_store_chan_delete(id);
+    nrows = 0;
+    yc_store_load_chans(on_chan, NULL);
+    CHECK(nrows == 0);
+}
+
 void test_store(void) {
     char path[1100], dir[1024];
     if (!unit_tmpdir(dir, sizeof dir, "ycode-unit-store")) { CHECK(false); return; }
@@ -79,7 +112,7 @@ void test_store(void) {
     raw(path, "DROP TRIGGER items_fts_ai; DROP TRIGGER items_fts_ad; DROP TRIGGER items_fts_au; DROP TABLE items_fts; DROP TABLE worktrees; ALTER TABLE threads DROP COLUMN deleted; ALTER TABLE projects DROP COLUMN deleted; ALTER TABLE threads DROP COLUMN worktree_id; ALTER TABLE threads DROP COLUMN refs_ns; ALTER TABLE threads DROP COLUMN agent_next; ALTER TABLE threads DROP COLUMN origin;"
               "ALTER TABLE threads DROP COLUMN resume_at; ALTER TABLE threads DROP COLUMN limit_until; ALTER TABLE threads DROP COLUMN limit_item;"
               "DROP TABLE bots; DROP TABLE automations; DROP TABLE bot_runs; DROP TABLE bot_memory_history; DROP TABLE bot_memory_pending; DROP TABLE bot_asks;"   /* 18, 19, 24, 38 */
-              "DROP TABLE bot_channels; DROP TABLE bot_events; DROP TABLE bot_places; DROP TABLE bot_outbox; ALTER TABLE threads DROP COLUMN bot_low;"   /* 37, 38 */
+              "DROP TABLE bot_channels; DROP TABLE bot_events; DROP TABLE bot_places; DROP TABLE bot_outbox; DROP TABLE bot_ask_sent; ALTER TABLE threads DROP COLUMN bot_low;"   /* 37, 38 */
               "ALTER TABLE threads DROP COLUMN role; ALTER TABLE threads DROP COLUMN driven; ALTER TABLE items DROP COLUMN detail; ALTER TABLE threads DROP COLUMN config_now;"   /* 21, 22, 26, 27 */
               "ALTER TABLE threads DROP COLUMN turn_open; ALTER TABLE threads DROP COLUMN queue_held; ALTER TABLE threads DROP COLUMN report_quiet;"
               "ALTER TABLE threads DROP COLUMN driven_turns; ALTER TABLE threads DROP COLUMN cap_wait; ALTER TABLE threads DROP COLUMN spent; ALTER TABLE threads DROP COLUMN taken;"   /* 28, 29, 31 */
@@ -249,6 +282,7 @@ void test_store(void) {
     CHECK(yc_store_open(path));
     CHECK(yc_store_wt_get(three, &r) && !strcmp(r.path, "/w/three"));
     yc_wt_row_free(&r);
+    channels();
     yc_store_close();
     /* a newer build's database: not opened, not written, its schema told */
     {

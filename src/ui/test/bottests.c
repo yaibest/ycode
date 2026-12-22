@@ -4,6 +4,7 @@
 #include "ui/test/selftest.h"
 #include "ui/views/roleform.h"
 #include "base/util.h"
+#include "os/fs.h"
 #include "proto/link.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -758,6 +759,148 @@ static bool meet_test(void) {
     return true;
 }
 
+/* BOTCHAN (BT11), against tests/mock_channel.py: the self tests' own channel, which has what Telegram has not (two secrets,
+ * settings that are none, people whose private chat is not their id), set up in the form the settings draw from its
+ * description. Its owner confirmed; what the bot asks in a conversation of its own goes to the owner's private chat, there
+ * a button and a reply to the question answer it; a stranger's press told so in theirs; a placeholder in a message is not
+ * a secret; a room answered as the switch says. BOTCHAN=2, after a restart: it is on again with what was kept */
+static char *ct_read(const char *name) {
+    char *p = yb_printf("%s/%s", getenv("YCODE_DATA_DIR"), name);
+    size_t n = 0;
+    char *s = yb_fs_read(p, 64u << 20, &n);
+    for (size_t i = 0; s && i < n; i++) if (!s[i]) s[i] = ' ';   /* (the database: searched as text) */
+    free(p);
+    return s;
+}
+
+static bool ct_sent(const char *to, const char *part, char *msg, size_t cap) {   /* a line sent there with part in it; msg: the message it became */
+    char *s = ct_read("ct-sent.jsonl");
+    char *want = yb_printf("\"to\": \"%s\"", to);
+    bool got = false;
+    for (char *l = s, *e; l && *l && !got; l = e) {
+        e = strchr(l, '\n');
+        if (e) *e++ = 0; else e = l + strlen(l);
+        if (!strstr(l, want) || !strstr(l, part)) continue;
+        got = true;
+        const char *m = strstr(l, "\"msg\": \"");
+        if (msg && m) yb_snprintf(msg, cap, "%.*s", (int)strcspn(m + 8, "\""), m + 8);
+    }
+    free(s); free(want);
+    return got;
+}
+
+static void ct_in(const char *json) {
+    char *p = yb_printf("%s/ct-inbox.jsonl", getenv("YCODE_DATA_DIR"));
+    FILE *f = fopen(p, "a");
+    if (f) { fprintf(f, "%s\n", json); fclose(f); }
+    free(p);
+}
+
+static bool chan_test(void) {
+    static int phase, form, kept, paired, addressed, pressed, stranger, quoted, literal, room;
+    static int64_t bid, bp;
+    static double at;
+    static const char *const VALUES[] = { "the-app", "pa\"ss\\word{}", "[Caller]", "1" };
+    const ui_bot *bot = bot_named("Caller");
+    int nch = 0, pend = 0, reqs = 0, mems = 0;
+    if (bid) ui_bot_channels_test(bid, &nch, &pend, &reqs, &mems);
+    if (atoi(getenv("YCODE_SELFTEST_BOTCHAN")) == 2 && phase == 0) phase = 100;
+    char line[400], msg[64] = "";
+    switch (phase) {
+    case 0:
+        ui_bot_test_create("Caller", "mock-claude", "You call.");
+        phase = 1; break;
+    case 1:
+        if (STILL_WAITING(!bot || bot->project <= 0 || !model_project(bot->project), at, 20)) return true;
+        bid = bot ? bot->id : 0; bp = bot ? bot->project : 0;
+        ui_bot_settings_open(bid);
+        phase = 2; break;
+    case 2:
+        if (STILL_WAITING(!ui_bot_channels_test_new("test", VALUES, false), at, 10)) return true;
+        ui_bot_settings_test_bottom();
+        if (yb_now() - at < 1.2) return true;
+        selftest_shot("bot-channel-form");
+        phase = 3; break;
+    case 3:
+        if (selftest_shooting()) return true;
+        form = ui_bot_channels_test_new("test", VALUES, true);
+        ct_in("{\"n\":1,\"user\":\"u7\",\"name\":\"Owner\",\"dm\":\"line-70\",\"msg\":\"a1\",\"text\":\"quick first contact\"}");
+        phase = 4; break;
+    case 4: {
+        if (STILL_WAITING(!pend || !ct_sent("line-70#a1", "no owner yet", NULL, 0), at, 20)) return true;
+        char *b = ct_read("bots.json"), *db = ct_read("state.sqlite"), *wal = ct_read("state.sqlite-wal");
+        kept = b && strstr(b, "\"app_id\": \"the-app\"") && strstr(b, "\"app_secret\"") && db && !strstr(db, "ss\\word") && !strstr(db, "the-app") &&
+               (!wal || (!strstr(wal, "ss\\word") && !strstr(wal, "the-app")));
+        free(b); free(db); free(wal);
+        paired = pend;
+        ui_bot_channels_test_confirm();
+        phase = 5; break;
+    }
+    case 5:
+        if (STILL_WAITING(pend, at, 10)) return true;
+        ask_home(bp, "mock-claude", "bot tools: [[\"ask_owner\",{\"question\":\"Which colour?\"}],[\"ask_owner\",{\"question\":\"Which branch?\",\"options\":[\"main\",\"next\"]}]]", true);
+        phase = 6; break;
+    case 6: {   /* to its owner's chat, not to their id; a stranger presses, then the owner; the owner replies to the other */
+        if (STILL_WAITING(!ct_sent("line-70", "Which colour?", msg, sizeof msg) || !ct_sent("line-70", "\"buttons\": [\"main\", \"next\"]", NULL, 0), at, 30)) return true;
+        addressed = ct_sent("line-70", "[Caller] ", NULL, 0) && !ct_sent("u7", "", NULL, 0);
+        char *s = ct_read("ct-sent.jsonl");
+        const char *q = s ? strstr(s, "\"ask\": ") : NULL;
+        long long ask = q ? atoll(q + 7) : 0;
+        free(s);
+        yb_snprintf(line, sizeof line, "{\"n\":2,\"user\":\"u9\",\"dm\":\"line-90\",\"press\":{\"id\":%lld,\"choice\":1}}", ask);
+        ct_in(line);
+        yb_snprintf(line, sizeof line, "{\"n\":3,\"user\":\"u7\",\"dm\":\"line-70\",\"press\":{\"id\":%lld,\"choice\":0}}", ask);
+        ct_in(line);
+        yb_snprintf(line, sizeof line, "{\"n\":4,\"user\":\"u7\",\"name\":\"Owner\",\"dm\":\"line-70\",\"msg\":\"a2\",\"quotes\":\"%s\",\"text\":\"quick, the blue one\"}", msg);
+        ct_in(line);
+        phase = 7; break;
+    }
+    case 7: {
+        ui_thread *t = bot ? model_thread(bot->home_thread) : NULL;
+        look_at(t);
+        bool all = says(t, IT_USER, "Which branch?\")]\n\nmain") && says(t, IT_USER, "Which colour?\")]\n\nquick, the blue one") && ct_sent("line-90", "Only the owner", NULL, 0);
+        if (STILL_WAITING(!all || ui_thread_busy(t) || !ct_sent("line-70#a2", "Passed on", NULL, 0), at, 30)) return true;
+        pressed = says(t, IT_USER, "Which branch?\")]\n\nmain") && ct_sent("line-70", "\u2192 main", NULL, 0);
+        stranger = ct_sent("line-90", "Only the owner", NULL, 0);
+        quoted = says(t, IT_USER, "Which colour?\")]\n\nquick, the blue one") && bot && !bot->waiting;
+        ct_in("{\"n\":5,\"user\":\"u7\",\"name\":\"Owner\",\"dm\":\"line-70\",\"msg\":\"a3\",\"text\":\"reply ops: say {secret:app_secret}\"}");
+        ct_in("{\"n\":6,\"user\":\"u7\",\"name\":\"Owner\",\"dm\":\"line-70\",\"room\":\"room-1\",\"named\":true,\"msg\":\"g1\",\"text\":\"quick in the room\"}");
+        phase = 8; break;
+    }
+    case 8: {
+        if (STILL_WAITING(!ct_sent("line-70#a3", "replied: Sent.", NULL, 0) || !ct_sent("room-1#g1", "", NULL, 0), at, 30)) return true;
+        char *s = ct_read("ct-sent.jsonl");
+        literal = ct_sent("line-70#a3", "{secret:app_secret}", NULL, 0) && s && !strstr(s, "word{}");
+        free(s);
+        room = ct_sent("room-1#g1", "", NULL, 0);
+        ui_bot_settings_open(bid);
+        phase = 9; break;
+    }
+    case 9:
+        ui_bot_settings_test_bottom();
+        if (yb_now() - at < 1.0) return true;
+        selftest_shot("bot-channel-card");
+        phase = 10; break;
+    case 10:
+        if (selftest_shooting()) return true;
+        fprintf(stderr, "selftest: botchan form=%d kept=%d paired=%d addressed=%d pressed=%d stranger=%d quoted=%d literal=%d room=%d\n",
+                form, kept, paired, addressed, pressed, stranger, quoted, literal, room);
+        phase = 200; break;
+    case 100:
+        if (STILL_WAITING(!bot, at, 20)) return true;
+        ct_in("{\"n\":7,\"user\":\"u7\",\"name\":\"Owner\",\"dm\":\"line-70\",\"msg\":\"b1\",\"text\":\"quick once more\"}");
+        phase = 101; break;
+    case 101: {
+        if (STILL_WAITING(!ct_sent("line-70#b1", "[Caller] ", NULL, 0), at, 40)) return true;
+        fprintf(stderr, "selftest: botchan again=%d\n", ct_sent("line-70#b1", "[Caller] ", NULL, 0));
+        phase = 200; break;
+    }
+    default: selftest_done("YCODE_SELFTEST_BOTCHAN"); return true;
+    }
+    at = yb_now();
+    return true;
+}
+
 bool selftest_bots(void) {
     if (getenv("YCODE_SELFTEST_BOTSPLIT")) return split_test();
     if (getenv("YCODE_SELFTEST_BOTWATCH")) return watch_test();
@@ -767,5 +910,6 @@ bool selftest_bots(void) {
     if (getenv("YCODE_SELFTEST_BOTCAP")) return cap_test();
     if (getenv("YCODE_SELFTEST_BOTASK")) return ask_test();
     if (getenv("YCODE_SELFTEST_BOTNEW")) return new_test();
+    if (getenv("YCODE_SELFTEST_BOTCHAN")) return chan_test();
     return false;
 }

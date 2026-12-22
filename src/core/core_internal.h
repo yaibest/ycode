@@ -88,6 +88,8 @@
  *     autotool.c      its tools over its automations: done in its owner's turn, else kept for them to agree to (BT5)
  *     asks.c          what it asks its owner: kept, shown, answered from anywhere, the answer back to the conversation (BT7)
  *     channel.h       a channel's adapter: inputs in, actions out, no I/O (docs/design/bot/channel-interface.md)
+ *     channels.c      every channel there is (the table), its settings, its secrets put into a request (pure: test_channels, fuzz_channel)
+ *     ch_test.c       a channel only the self tests have (YCODE_CHAN_TEST): what Telegram does not need, the interface carries (pure)
  *     ch_telegram.c   the Telegram channel: getUpdates long polling, replies, buttons (pure: fuzz_telegram, test_telegram)
  *     chanhost.c      the channels' host: an instance a channel, its HTTP (core/net), backing off, what it keeps, the token file
  *     botchan.c       what a channel brings: repeats, who may ask, the thread a place talks in, the answer and its outbox
@@ -416,14 +418,15 @@ void yc_chans_bot_gone(int64_t bot);             /* its channels deleted */
 void yc_chan_command(int64_t bot, int op, const char *json);   /* CMD_BOT_CHANNEL */
 bool yc_chan_send(int64_t chan, int64_t id, const char *ref, const char *text, const char *const *options, int noptions);   /* false: not now */
 const char *yc_chan_kind(int64_t chan);
-const char *yc_chan_owner(int64_t chan);       /* its owner's id, NULL none yet */
+const char *yc_chan_owner_addr(int64_t chan);  /* where to write to its owner, NULL none yet, or not known */
+void yc_chan_owner_at(int64_t chan, const char *addr);   /* they wrote from there: kept (NULL: nothing) */
 bool yc_chan_owner_low(int64_t chan);          /* BT3: what its owner says there runs a tier lower too */
-void yc_chan_pairing(int64_t chan, const char *id, const char *name);   /* no owner yet: the first to write, to confirm */
+void yc_chan_pairing(int64_t chan, const char *id, const char *name, const char *addr);   /* no owner yet: the first to write, to confirm */
 void yc_chan_request(int64_t chan, const char *id, const char *name);   /* someone not let in asked */
 char *yc_chan_test_line(int64_t bot);            /* self tests: "state events sent restarts refused" of its channel */
 void yc_botchan_event(int64_t chan, int64_t bot, const char *kind, const char *owner, const char *members, const struct yc_ch_event *e);
-void yc_botchan_answer(int64_t chan, int64_t id, int choice, const char *from_id, const char *owner);
-void yc_botchan_sent(int64_t id, int result, const char *why);
+void yc_botchan_answer(int64_t chan, int64_t id, int choice, const char *from_id, const char *reply_to, const char *owner);
+void yc_botchan_sent(int64_t chan, int64_t id, int result, const char *why, const char *msg);
 void yc_botchan_turn_ended(yc_thread *t, const char *error);   /* a turn a channel's message began: its answer sent */
 void yc_botchan_tick(void);                      /* auto.c's tick: the outbox's answers due */
 int yc_botchan_reply_tool(yc_thread *t, const char *text);   /* mcp.c's reply: 0 sent, 1 not a channel's turn, 2 too many, 3 no text */
@@ -514,6 +517,7 @@ char *yc_ask_auto(yc_thread *t, int64_t bot, const char *op, int64_t id, const c
 char *yc_asks_text(int64_t bot);                 /* the automations waiting for the owner, a line each, malloc'd */
 void yc_ask_answer(int64_t id, int how, int option, const char *text);   /* CMD_BOT_ANSWER; a channel's button */
 const char *yc_ask_choose(int64_t id, int option);   /* a channel's button; its words, NULL: not open any more */
+bool yc_ask_reply(int64_t id, int64_t bot, const char *text);   /* asks.c: their words, in reply to that question on a channel */
 void yc_chans_each(int64_t bot, void (*row)(void *u, int64_t chan), void *u);   /* chanhost.c: a bot's channels that are on */
 void yc_asks_owner_spoke(yc_thread *t, const char *text);   /* core.c: the owner began a turn there: its questions are answered by that */
 void yc_botchan_ask(yc_thread *t, int64_t bot, int64_t ask, const char *text, const char *const *options, int n);   /* botchan.c: to the owner's private chats */

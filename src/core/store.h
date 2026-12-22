@@ -164,18 +164,24 @@ int64_t yc_store_auto_save(const yc_auto_row *a);      /* id 0: added; its id */
 void yc_store_auto_delete(int64_t id);                 /* its runs too */
 void yc_store_bot_forget(int64_t bot);                 /* a bot's automations and runs */
 /* a bot's channels (schema 37, docs/bots.md step 3) */
-int64_t yc_store_chan_save(int64_t id, int64_t bot, const char *kind, bool enabled, const char *owner, const char *members, bool owner_low,
-                           const char *owner_addr);   /* id 0: added */
+typedef struct {
+    int64_t id, bot;
+    const char *kind, *owner, *owner_addr, *members, *saved, *config;   /* owner_addr: where to write to them; config: its settings, JSON */
+    bool enabled, owner_low;
+} yc_chan_row;
+int64_t yc_store_chan_save(const yc_chan_row *c);          /* id 0: added; all but saved */
 void yc_store_chan_saved(int64_t id, const char *saved);   /* what its adapter keeps ("key=value" lines) */
 void yc_store_chan_delete(int64_t id);                     /* its events, places and outbox with it */
-void yc_store_load_chans(void (*row)(void *u, int64_t id, int64_t bot, const char *kind, bool enabled, const char *owner, const char *members,
-                                     const char *saved, bool owner_low, const char *owner_addr), void *u);
+void yc_store_load_chans(void (*row)(void *u, const yc_chan_row *c), void *u);
 bool yc_store_event_add(int64_t chan, const char *key, int64_t at, const char *from_id, const char *from_name, const char *place, int state, int64_t *id);   /* false: a repeat */
 void yc_store_event_set(int64_t id, int state, int64_t thread);
 int64_t yc_store_place_thread(int64_t chan, const char *place);   /* the thread a place talks in, 0 none */
 void yc_store_place_set(int64_t chan, const char *place, int64_t thread, const char *ref);
 bool yc_store_thread_place(int64_t thread, int64_t *chan, char **ref);   /* the channel a thread answers on, the message it replies to */
-int64_t yc_store_outbox_add(int64_t chan, const char *ref, const char *text);
+int64_t yc_store_outbox_add(int64_t chan, const char *ref, const char *text, int64_t ask);   /* ask: what it asks (bot_asks), 0 nothing */
+int64_t yc_store_outbox_ask(int64_t id);
+void yc_store_ask_sent(int64_t ask, int64_t chan, const char *msg);   /* a question went as that message; forgotten once it is closed */
+int64_t yc_store_ask_of(int64_t chan, const char *msg);               /* the open question that message asks, 0 none */
 int yc_store_outbox_count(int64_t chan);
 void yc_store_outbox_set(int64_t id, int state, int64_t next_try, const char *why);   /* 1 sent (gone), 0 again at next_try, 2 given up */
 void yc_store_outbox_due(int64_t now, int most, void (*row)(void *u, int64_t id, int64_t chan, const char *ref, const char *text, int64_t created), void *u);

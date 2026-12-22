@@ -2285,6 +2285,23 @@ if grep -q "selftest: bottg paired=1 owner=1 refused=1 let_in=1 group=1 ignored=
    && ! grep -q "123:TEST" <<<"$out"
 then echo "ok    bot on Telegram: its owner and members answered, others told no, groups only when named, its token in no log"
 else echo "FAIL  bot on Telegram"; grep "selftest: bottg\|Sanitizer\|ERROR\|timeout at step\|gave up\|123:TEST" <<<"$out" | head -6; keep_out $LINENO; fail=1; fi
+# batch 21 (docs/design/bot/assistant.md BT11), the self tests' own channel (tests/mock_channel.py): the form drawn from its
+# description, two secrets by name in bots.json and nowhere else, its owner's private chat not their id, a question asked
+# elsewhere answered by a button or by replying to it, a placeholder in a message no secret; on again after a restart
+WORK_CT="$WORK/botchan"; rm -rf "$WORK_CT"; mkdir -p "$WORK_CT/data" "$WORK_CT/trash"; cp -R "$WORK/proj" "$WORK_CT/proj"; cp "$WORK/data/agents.json" "$WORK_CT/data/"
+"$PY" -I "$ROOT/tests/mock_channel.py" "$WORK_CT/data" & CT_PID=$!
+for _ in $(seq 50); do [ -s "$WORK_CT/data/ct-port" ] && break; sleep 0.1; done
+out=""
+for n in 1 2; do
+  out+=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK_CT/proj" YCODE_DATA_DIR="$WORK_CT/data" YCODE_TRASH_DIR="$WORK_CT/trash" YCODE_SHOT_DIR="$WORK/shots" \
+      YCODE_NET_TEST_MAP="https://channel.test=http://127.0.0.1:$(cat "$WORK_CT/data/ct-port" 2>/dev/null)" YCODE_CHAN_TEST=1 YCODE_BOT_TICK=1 \
+      YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md YCODE_WINDOW=900x700 YCODE_SELFTEST_BOTCHAN=$n "$BIN" 2>&1)
+done
+kill $CT_PID 2>/dev/null; wait $CT_PID 2>/dev/null
+if grep -q "selftest: botchan form=1 kept=1 paired=1 addressed=1 pressed=1 stranger=1 quoted=1 literal=1 room=1" <<<"$out" && grep -q "selftest: botchan again=1" <<<"$out" \
+   && [ "$(grep -c "selftest: passed" <<<"$out")" = 2 ] && ! grep -q "Sanitizer\|word{}" <<<"$out"
+then echo "ok    a channel from its description: its form, two secrets, an address of its own, questions answered from it, kept"
+else echo "FAIL  a channel from its description"; grep "selftest: botchan\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -6; keep_out $LINENO; fail=1; fi
 # bot step 2: automations on time, caught up once within the grace, missed past it, skipped by their check; one left
 # running at quit is "unknown" at the next start and nothing runs again (shot bot-automations)
 WORK_BC="$WORK/botcron"; rm -rf "$WORK_BC"; mkdir -p "$WORK_BC/data" "$WORK_BC/trash"; cp -R "$WORK/proj" "$WORK_BC/proj"; cp "$WORK/data/agents.json" "$WORK_BC/data/"
