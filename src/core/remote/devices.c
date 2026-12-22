@@ -139,6 +139,9 @@ void yc_devices_command(int op, const char *key, int scope) {
     } else if (op == YC_DEVICE_REVOKE) {
         v->revoked = true;
         yc_clients_device_drop(key);
+#ifdef YC_HAVE_DESK
+        yc_desk_rekey();   /* (any grade may have had it: a "view" one sees the desktop too) */
+#endif
         if (!strncmp(v->key, "key:", 4)) {   /* paired through libnpf: the helper removes its pairing too (its request file) */
             if (v->scope != YC_SCOPE_VIEW) yc_remote_rotate_key();   /* it may have had the direct key: changed */
             char *d = yb_data_dir();

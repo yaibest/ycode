@@ -309,8 +309,9 @@ Linux 上的无界面 core（计划第 0 步要先验证的）：2026-12-13 在 
   - 归了账号的节点：中转记在账号的 yremote 型号下、按套餐限速；一台电脑一个，不占 `max_hosts`，不出现在设备列表和用户页面里（管理台能看到 `kind` 和 `of`）。设置页“状态”那一行写明现在算谁的（`remoteview.c` 的 `desk_way`）。
   - `code`：归了账号时是**一次性分享码**（只用一次、60 s、不留配对）。没归账号时（主机没登录、平台太旧），或者 Windows 服务模式（服务的管道开不了分享码），是**桌面节点的配对密码**：每次要凭据时换一个（60 s 内的几次共用），没人在看、最后一张凭据也过期后换成谁都不知道的密码，并删掉 libnpf 的配对（`npf_pairing_remove(0)`）。两种情况进来都仍然要凭据（`grant_only`）。
   - **掉线后自己回来**（`deskui.c` 的 `again_check`）：凭据只能用一次，引擎自己重连进不去。连上过的会话断了 8 s 没恢复，或者因为凭据用过被拒，窗口就再要一张凭据重新打开，画面留着最后一帧；间隔 10、20、40、60 s，最多 6 次，之后显示原因。对方主动断开的不重连。
+  - **撤销设备时换桌面的直连密钥**（2026-12-23，用户定）：每张凭据都带着桌面的端口和密钥，所以撤销任何一台设备（`devices.c`，不分档）都调 `yc_desk_rekey`：`desk.json` 里换新密钥（允许与否、端口不变），agent 重启。重启会断开所有正在进行的远控，被撤销的那台也就立刻看不到了，之后要不到凭据；其他设备收到“稍后回来”（`YR_BYE_UPDATE`），按上一条自己恢复。Windows 服务模式的密钥是服务自己的：core 经凭据管道发 `{"msg":"rekey"}`（没连上就等连上再发），会话进程在服务的目录里放一个 `rekey` 标记，服务看到后删掉旧密钥、原地重新起来（`yr_conf_rekey_ask` / `_take`）。测试：`tests/desk-check.sh`；服务的那半在 YRemote 的 `tools/lab/service-check.sh`，102windev 上也跑过（旧密钥连不上，新密钥能连；没有装成系统服务跑，用的是 lab 的服务）。
   - 测试：`tests/desk-account-check.sh`（本机回环上自己起一个平台，约 60 s，不在 `tests/run.sh` 里；没有平台的二进制就跳过）：认领、`kind` 和 `of`、日志里没有码、窗口只走中转用分享码出画面、杀掉 agent 后自己恢复（实测 8.5 s）、中转字节记在账号的 yremote 下、设置页截图。旧版平台上得到 `unsupported_type`，照旧用配对密码。
-  - 实测（2026-12-22，Mac 本机，测试平台 ycc.yai.best）：桌面节点登记为 171694613，lab 的查看端凭号码 + 密码 + 凭据进来，P2P、往返约 10 ms、解出画面；60 s 后同样的密码和凭据被拒（`pairing failed (wrong password)`）。脚本 `tests/desk-platform-check.sh`（要网络，约 90 s，不在 `tests/run.sh` 里；每跑一次在测试平台上多一台测试设备）。`RELAYS=1`：查看端只走中转，实测经 UDP 中转（`udp-relay`）解出画面（2026-12-22）。限速的中转（不属于任何账号的节点按哪一档）没量。
+  - 实测（2026-12-22，Mac 本机，测试平台 ycc.yai.best）：桌面节点登记为 171694613，lab 的查看端凭号码 + 密码 + 凭据进来，P2P、往返约 10 ms、解出画面；60 s 后同样的密码和凭据被拒（`pairing failed (wrong password)`）。脚本 `tests/desk-platform-check.sh`（要网络，约 90 s，不在 `tests/run.sh` 里；每跑一次在测试平台上多两台测试设备，末尾打印号码；用编出来的序列号，不和本机真正的 YCode 抢号）。`RELAYS=1`：查看端只走中转，实测经 UDP 中转（`udp-relay`）解出画面（2026-12-22）。限速的中转（不属于任何账号的节点按哪一档）没量。
 - 测试：`tests/desk-check.sh`（`tests/run.sh` 跑）：core 带测试画面源（`YCODE_DESK_TEST_SOURCE=1`）拉起 agent，`ycode_wireclient` 要凭据，YRemote 的 `yremote-lab view --psk --grant` 用它解出画面；同一张再用、不带、VIEW 档、关掉开关各一项。
 
 ### 窗口这边（D4b）

@@ -55,7 +55,25 @@ echo "9" > "$W/tray.txt.click"   # (ID_DESK_DROP: the label is the system langua
 for i in $(seq 60); do ! grep -q "being viewed\|正被" "$W/tray.txt" && break; sleep 0.1; done
 ! grep -q "being viewed\|正被" "$W/tray.txt" && grep -q "gone" "$D/desk/desk-agent.log"; check "the tray's disconnect ended it" $?
 wait $VP 2>/dev/null
-! grep -q "$tok" "$W/core.out" "$D/desk/desk-agent.log" 2>/dev/null; check "no token in the logs" $?
+# a device revoked: the desk's key made anew, the sessions going on end, the old key gets nobody in; "allow" as it was
+g=$(ask full); tok=$(field token "$g")
+"$LAB" view --connect 127.0.0.1:$PORT --psk "$PSK" --grant "$tok" --seconds 7 --dir "$W/v4" > "$W/v4.log" 2>&1 &
+VP=$!
+sleep 2.5
+dev=SHA256:test-device   # (every --bridge client of the wire client is this one)
+printf 'hello local\nsendf CMD_DEVICE i1=2 s1=%s\nsend CMD_PING\nexpect EV_PONG 3000\n' "$dev" | "$WC" --endpoint "$EP" --token "$TOK" > /dev/null 2>&1
+wait $VP 2>/dev/null
+new=$(sed -n 's/.*"psk":"\([0-9a-f]*\)".*/\1/p' "$D/desk/desk.json")
+[ -n "$dev" ] && [ ${#new} = 64 ] && [ "$new" != "$PSK" ] && grep -q "\"allow\":true,\"port\":$PORT," "$D/desk/desk.json"; check "a device revoked: a new key in desk.json, the rest as it was" $?
+n=$(grep '^view .*decoded' "$W/v4.log" | sed 's/.*decoded //' | cut -d' ' -f1 | tail -2 | uniq | wc -l); decoded_max=$(grep '^view .*decoded' "$W/v4.log" | tail -1 | sed 's/.*decoded //' | cut -d' ' -f1)
+[ "$n" -eq 1 ] && [ "${decoded_max:-0}" -gt 0 ]; check "... the session going on ended ($decoded_max pictures before)" $?
+! ask full | grep -q token; check "... it gets no grant any more" $?
+printf 'hello local\nsendf CMD_DEVICE i1=3 s1=%s\nsend CMD_PING\nexpect EV_PONG 3000\n' "$dev" | "$WC" --endpoint "$EP" --token "$TOK" > /dev/null 2>&1   # (forgotten: another device now)
+for i in $(seq 16); do g=$(ask full); grep -q token <<<"$g" && break; sleep 0.5; done   # (the agent starting again)
+[ "$(field psk "$g")" = "$new" ]; check "... the next grant carries the new key" $?
+view --grant "$(field token "$g")"; ! decoded; check "... the old key gets nobody in" $?
+PSK=$new; g=$(ask full); view --grant "$(field token "$g")"; decoded; check "... the new one does" $?
+! grep -q "$tok" "$W/core.out"  "$D/desk/desk-agent.log" 2>/dev/null; check "no token in the logs" $?
 printf 'hello local\nsendf CMD_DESK i1=0 i2=0\nsend CMD_PING\nexpect EV_PONG 3000\n' | "$WC" --endpoint "$EP" --token "$TOK" > /dev/null 2>&1
 sleep 1.5
 r=$(printf 'hello x\nsendf CMD_DESK_OPEN seq=1\nexpecti EV_DESK 0 4000\n' | "$WC" --endpoint "$EP" --token "$TOK" --bridge full 2>&1)

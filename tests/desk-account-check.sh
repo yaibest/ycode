@@ -6,24 +6,32 @@
 # relay only with a share code, the relayed bytes are the account's under "yremote"; the agent killed, the session is
 # back by itself with a new grant. Temporary folders only, about 60 s; not in tests/run.sh (as the other desk scripts).
 # Usage: tests/desk-account-check.sh [ycode build dir] [shots dir]
+# On a real platform instead (after it was updated; the user agrees first; an account of its own, removed by hand after):
+#   DESK_PLATFORM=ycc.yai.best DESK_LOGIN=... DESK_PASSWORD=... DESK_STATE="a command that prints its state.json"
 set -u
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 B=${1:-$ROOT/build}; BIN="$B/ycode"
 PBIN=${YCODE_PLATFORM_BIN:-$ROOT/../ycode-platform/bin/ycode-platform}
-[ -x "$PBIN" ] || { echo "skip  desk-account: no platform binary ($PBIN)"; exit 0; }
+REAL=${DESK_PLATFORM:-}
+[ -n "$REAL" ] || [ -x "$PBIN" ] || { echo "skip  desk-account: no platform binary ($PBIN)"; exit 0; }
 W=$(mktemp -d "${TMPDIR:-/tmp}/ycdacc.XXXXXX")
 SHOTS=${2:-$W/shots}
 mkdir -p "$W/pd" "$W/host/desk" "$W/win" "$W/proj" "$W/hproj" "$SHOTS"
 PY=$(command -v python3)
+if [ -n "$REAL" ]; then   # (a made-up computer: this one's own serial is the real YCode's, online there: refused as a clone)
+    R=$(openssl rand -hex 4); export YCODE_NPF_SERIAL="ycode-test-$R" YCODE_NPF_HW_INFO="test-b-$R|test-d-$R|test-m-$R"
+fi
 status=0
 ok() { echo "ok    desk-account: $1"; }
 bad() { echo "FAIL  desk-account: $1"; status=1; }
 wait_for() { local n=$1; shift; for i in $(seq $((n * 5))); do "$@" && return 0; sleep 0.2; done; return 1; }
 PP=$((19000 + $$ % 900)); PU=$((PP + 1000)); PORT=$((PP + 2000)); DPORT=$((PP + 3000))
+if [ -z "$REAL" ]; then
 "$PBIN" init --data "$W/pd" --public 127.0.0.1 --port $PP --udp-port $PU --name "Test platform" > /dev/null 2>&1
 "$PBIN" account add --data "$W/pd" --login me@example.com --password secret123 --name Me > /dev/null 2>&1
 "$PBIN" serve --data "$W/pd" --listen 127.0.0.1:$PP --public 127.0.0.1 --port $PP --udp-port $PU --dev-tls > "$W/serve.log" 2>&1 &
 PSV=$!
+fi
 cleanup() {   # the host's core, then its helper and its desk agent (they end when its pipes close; killed after 3 s)
     local pid kids
     pid=$(cat "$W/host/run/core.pid" 2>/dev/null)
@@ -33,17 +41,21 @@ cleanup() {   # the host's core, then its helper and its desk agent (they end wh
         [ -n "$kids" ] && kill -9 $kids 2>/dev/null
     fi
     [ -n "${WATCH:-}" ] && kill "$WATCH" 2>/dev/null
-    kill $PSV 2>/dev/null
+    [ -n "${PSV:-}" ] && kill $PSV 2>/dev/null
+    return 0
 }
 trap cleanup EXIT
-sleep 1
-"$PBIN" config --data "$W/pd" > "$W/config.json" 2>/dev/null
-"$PBIN" config --data "$W/pd" --model yremote > "$W/yremote.json" 2>/dev/null
+if [ -n "$REAL" ]; then curl -fsS -m 15 "https://$REAL/.well-known/ycode-platform.json" > "$W/config.json" || { bad "no config from $REAL"; exit 1; }
+else
+    sleep 1
+    "$PBIN" config --data "$W/pd" > "$W/config.json" 2>/dev/null
+    # (the core would fetch it from the platform's https address: a dev certificate this system does not trust)
+    "$PBIN" config --data "$W/pd" --model yremote > "$W/host/desk/platform.json" 2>/dev/null
+fi
+state() { if [ -n "$REAL" ]; then sleep 1; eval "$DESK_STATE" > "$W/pd/state.json"; fi; }   # (the platform's state.json here)
 for p in "$W/proj" "$W/hproj"; do (cd "$p" && echo "# demo" > README.md && git init -q && git add . && git -c user.email=t@t -c user.name=t commit -qm init); done
 printf '[{"id":"mock","name":"Mock agent","command":"%s","args":["-I","%s/tests/mock_acp.py"]}]' "$PY" "$ROOT" > "$W/win/agents.json"
 cp "$W/win/agents.json" "$W/host/"
-# (the core would fetch it from the platform's https address: a dev certificate this system does not trust)
-cp "$W/yremote.json" "$W/host/desk/platform.json"
 printf '{"allow":true,"port":%d,"psk":"%s"}\n' "$DPORT" "$(openssl rand -hex 32)" > "$W/host/desk/desk.json"
 chmod 600 "$W/host/desk/"*.json
 hostcmd() { env YCODE_DATA_DIR="$W/host" YCODE_DESK_TEST_SOURCE=1 YCODE_NO_TRAY=1 YCODE_CORE_LINGER=180 YCODE_AGENT=mock "$BIN" "$@"; }
@@ -52,15 +64,16 @@ hostcmd remote enable --port $PORT --host 127.0.0.1 >> "$W/host.out" 2>&1
 printf '#!/bin/sh\nexec env YCODE_DATA_DIR="%s" YCODE_DESK_TEST_SOURCE=1 YCODE_NO_TRAY=1 YCODE_CORE_LINGER=180 "%s" --bridge\n' "$W/host" "$BIN" > "$W/ssh"
 chmod +x "$W/ssh"
 printf 'hello t\nsendf CMD_ADD_PROJECT s1=%s\nexpect EV_PROJECT 10000\n' "$W/hproj" | "$B/ycode_wireclient" --spawn "$W/ssh" > /dev/null 2>&1
-hostcmd remote login me@example.com secret123 >> "$W/host.out" 2>&1
-# what the platform keeps of the desk node: "<number> <owner> <of>", "- - -" none
+hostcmd remote login "${DESK_LOGIN:-me@example.com}" "${DESK_PASSWORD:-secret123}" >> "$W/host.out" 2>&1
+# what the platform keeps of this host's desk node: "<number> <owner> <of>", "- - -" none
 desk_rec() {
+    state
     "$PY" -I -c '
 import json, sys
 try: st = json.load(open(sys.argv[1]))
 except Exception: st = {}
-r = next((r for r in (st.get("nodes") or {}).values() if r.get("kind") == "desk"), None)
-print(r["number"], r.get("owner") or "-", r.get("of")) if r else print("- - -")' "$W/pd/state.json"
+r = next((r for r in (st.get("nodes") or {}).values() if r.get("kind") == "desk" and str(r.get("of")) == sys.argv[2]), None)
+print(r["number"], r.get("owner") or "-", r.get("of")) if r else print("- - -")' "$W/pd/state.json" "$(hnum)"
 }
 claimed() { [ "$(desk_rec | cut -d' ' -f2)" != - ]; }
 hnum() { sed -n 's/.*"number":"\([0-9]*\)".*/\1/p' "$W/host/remote/host-status.json" 2>/dev/null; }
@@ -85,8 +98,9 @@ grep -q "trace: desk grant slot=-1 number=$num code=1" <<<"$out" && ok "the gran
 grep -q "selftest: desk live=[1-9]" <<<"$out" && ok "the desktop live, through the relay only" || bad "never live"
 grep -q "selftest: desk again live=[1-9]" <<<"$out" && ok "the agent killed: live again by itself" || bad "not back by itself"
 grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out" && ok "the window's self test" || bad "the window's self test ($W/win.log)"
-grep -q -- "-> $num (pake, share code)" "$W/serve.log" && ok "got in by a share code" || bad "not by a share code"
+[ -n "$REAL" ] || grep -q -- "-> $num (pake, share code)" "$W/serve.log" && ok "got in by a share code" || bad "not by a share code"
 billed() {   # the account's relayed bytes of the yremote model
+    state
     "$PY" -I -c '
 import json, sys
 def look(v):
@@ -96,7 +110,8 @@ def look(v):
         for x in v.values(): look(x)
     elif isinstance(v, list):
         for x in v: look(x)
-look(json.load(open(sys.argv[1]))); sys.exit(1)' "$W/pd/state.json" 2>/dev/null
+st = json.load(open(sys.argv[1]))
+look({k: (v.get(sys.argv[2], {}) if isinstance(v, dict) and sys.argv[2] in v else {}) for k, v in st.items()}); sys.exit(1)' "$W/pd/state.json" "$owner" 2>/dev/null
 }
 wait_for 15 billed > "$W/billed" && ok "its relayed bytes are the account's, under yremote ($(tail -1 "$W/billed"))" || bad "nothing billed to the account under yremote"
 # the settings page on the host itself: the state row's words (a shot to look at)

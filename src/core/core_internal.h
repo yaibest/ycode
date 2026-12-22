@@ -1068,6 +1068,7 @@ void yc_desk_init(void);                   /* remote/desk.c (plan 19): desk.json
 void yc_desk_stop(void);                   /* ... the core ending: asks refused, the agent's input closed */
 void yc_desk_host_changed(void);           /* hostrun.c: remote on or off (the agent runs only while remote is on) */
 void yc_desk_host_owned(bool owned);        /* hostrun.c: this computer in an account and online, or not: the desk node joins it */
+void yc_desk_rekey(void);                  /* devices.c: a device revoked: a new desk key, every desktop session ended */
 void yc_desk_open(uint32_t client, uint32_t seq, const char *key_hex, unsigned want, const char *who);   /* CMD_DESK_OPEN */
 void yc_desk_command(int op, int64_t arg);  /* CMD_DESK: ALLOW (desk.json written, the agent started or ended), DROP */
 bool yc_desk_running(void);

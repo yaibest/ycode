@@ -130,6 +130,7 @@ int yc_desk_service_main(int argc, char **argv) {
         go.grants_pipe = YC_DESK_GRANTS_PIPE;
         go.direct_port = (uint16_t)svc_port(d);
         go.psk = psk;
+        go.rekey_dir = d;
         go.in_fd = go.out_fd = -1;
         go.app_name = "ycode";
         fprintf(stderr, "ycode desk session: the service's pipe %s, grants on %s\n", p, YC_DESK_GRANTS_PIPE);

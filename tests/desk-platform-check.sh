@@ -4,8 +4,8 @@
 # on that platform fetches the "yremote" model config for its desk node, the agent enrols, a client's grant carries the
 # number and a pairing code, YRemote's lab viewer gets in by them and decodes; once nobody watches (60 s after the
 # grant) the code is retired and the pairing forgotten: the same code and token are refused. Not in tests/run.sh (the
-# network, about 90 s; RELAYS=1: the viewer through the relay only). Each run leaves a device of no account on the
-# platform (it has no way to delete one: removed by hand from its state.json). Usage: tests/desk-platform-check.sh [platform address] [ycode build dir] [yremote-lab]
+# network, about 90 s; RELAYS=1: the viewer through the relay only). Each run leaves two devices of no account on the
+# platform (the host, its desk node; their numbers said at the end) (it has no way to delete one: removed by hand from its state.json). Usage: tests/desk-platform-check.sh [platform address] [ycode build dir] [yremote-lab]
 set -u
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 P=${1:-ycc.yai.best}
@@ -13,6 +13,8 @@ B=${2:-$ROOT/build}
 LAB=${3:-$ROOT/../yremote/build-rel/yremote-lab}
 W=$(mktemp -d "${TMPDIR:-/tmp}/ycdeskp.XXXXXX"); D=$W/data
 mkdir -p "$D/desk" "$D/remote"
+# (a made-up computer: this one's own serial is the real YCode's, online there: refused as a clone, again and again)
+R=$(openssl rand -hex 4); export YCODE_NPF_SERIAL="ycode-test-$R" YCODE_NPF_HW_INFO="test-b-$R|test-d-$R|test-m-$R"
 curl -fsS -m 15 "https://$P/.well-known/ycode-platform.json" > "$D/remote/platform.json" || { echo "FAIL  desk-platform: no config from $P"; exit 1; }
 curl -fsS -m 15 "https://$P/.well-known/ycode-platform.json?model=yremote" > "$W/yremote.json" || { echo "FAIL  desk-platform: no yremote model at $P"; exit 1; }
 printf '{"allow":true,"port":47495,"psk":"%s"}\n' "$(openssl rand -hex 32)" > "$D/desk/desk.json"
@@ -34,8 +36,13 @@ status=0
 "$LAB" view --platform "$W/yremote.json" --number "$num" --code "$code" --grant "$tok" --seconds 8 --dir "$W/v" ${RELAYS:+--relays-only} > "$W/v.log" 2>&1
 path=$(awk '/^view/ && $3 != "-" { p=$3 } END { print p }' "$W/v.log")
 awk '/^view/ { d=$0; sub(/.*decoded /,"",d); last=d+0 } END { exit !(last>0) }' "$W/v.log" && echo "ok    desk-platform: the viewer decodes (path $path)" || { echo "FAIL  desk-platform: nothing decoded"; status=1; }
+# the platform knows claim_new (CONTRACT.md 4b): this host is in no account, so it says so ("unsupported_type": an older one)
+printf '{"op":"claim_desk","number":"%s"}' "$num" > "$D/remote/requests/check.tmp" && mv "$D/remote/requests/check.tmp" "$D/remote/requests/check.req"
+for i in $(seq 100); do [ -s "$D/remote/requests/check.out" ] && break; sleep 0.1; done
+grep -q unauthenticated "$D/remote/requests/check.out" && echo "ok    desk-platform: claim_new is there (a host without an account: unauthenticated)" || { echo "FAIL  desk-platform: claim_new: $(cat "$D/remote/requests/check.out" 2>/dev/null)"; status=1; }
 sleep 63
 "$LAB" view --platform "$W/yremote.json" --number "$num" --code "$code" --grant "$tok" --seconds 6 --dir "$W/v2" > "$W/v2.log" 2>&1
 awk '/^view/ { d=$0; sub(/.*decoded /,"",d); last=d+0 } END { exit !(last==0) }' "$W/v2.log" && echo "ok    desk-platform: the code and token again are refused" || { echo "FAIL  desk-platform: let in again"; status=1; }
+echo "devices left on $P: $num $(sed -n 's/.*"number":"\([0-9]*\)".*/\1/p' "$D/remote/host-status.json")"
 [ $status = 0 ] && echo "desk-platform-check ok"
 exit $status

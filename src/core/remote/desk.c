@@ -75,6 +75,7 @@ static struct {
     bool sp_open, sp_up, sp_connecting;
     uv_timer_t sp_timer;
     bool sp_timer_on;
+    bool rekey_due;              /* a device revoked while the service was not reached: its key changed when it is */
     bool admin_busy;             /* an install or uninstall running (elevated) */
 } D;
 
@@ -101,10 +102,10 @@ static bool desk_can(void) {
 
 static char *cfg_path(void) { return yb_printf("%s/desk/desk.json", CORE.data_dir); }
 
-static void cfg_load(void) {
-    D.have_cfg = false;
-    D.allow = false;
-    D.port = DESK_PORT;
+typedef struct { bool allow, have; int port; uint8_t psk[32]; } desk_cfg;
+
+static desk_cfg cfg_read(void) {   /* desk.json (any thread) */
+    desk_cfg c = { .port = DESK_PORT };
     char *p = cfg_path();
     size_t n = 0;
     char *t = yb_fs_read(p, DESK_CFG_MAX, &n);   /* (a small file, at start and when it changed: as host.json) */
@@ -112,44 +113,68 @@ static void cfg_load(void) {
     yyjson_doc *d = t ? yyjson_read(t, n, 0) : NULL;
     yyjson_val *o = yyjson_doc_get_root(d);
     if (yyjson_is_obj(o)) {
-        D.allow = yyjson_get_bool(yyjson_obj_get(o, "allow"));
+        c.allow = yyjson_get_bool(yyjson_obj_get(o, "allow"));
         int port = (int)yyjson_get_int(yyjson_obj_get(o, "port"));
-        if (port > 0 && port < 65536) D.port = port;
+        if (port > 0 && port < 65536) c.port = port;
         const char *k = yyjson_get_str(yyjson_obj_get(o, "psk"));
         if (k && strlen(k) == 64) {
-            D.have_cfg = true;
+            c.have = true;
             for (int i = 0; i < 32; i++) {
                 unsigned v;
-                if (sscanf(k + 2 * i, "%2x", &v) != 1) { D.have_cfg = false; break; }
-                D.psk[i] = (uint8_t)v;
+                if (sscanf(k + 2 * i, "%2x", &v) != 1) { c.have = false; break; }
+                c.psk[i] = (uint8_t)v;
             }
         }
     }
     yyjson_doc_free(d);
     if (t) { memset(t, 0, n); free(t); }
+    return c;
+}
+
+static void cfg_load(void) {
+    desk_cfg c = cfg_read();
+    D.allow = c.allow;
+    D.have_cfg = c.have;
+    D.port = c.port;
+    memcpy(D.psk, c.psk, 32);
+    memset(&c, 0, sizeof c);
     if (getenv("YCODE_DESK_PORT")) { int p2 = atoi(getenv("YCODE_DESK_PORT")); if (p2 > 0 && p2 < 65536) D.port = p2; }   /* (tests) */
 }
 
-typedef struct { bool allow; int port; uint8_t psk[32]; bool have; } save_job;
+/* desk.json changed: read, one thing of it changed, written (one at a time: the serial "deskcfg") */
+typedef struct { int allow; /* -1 as it is */ bool rekey; } save_job;
 static void save_work(void *u) {
     save_job *j = u;
-    if (!j->have && uv_random(NULL, NULL, j->psk, sizeof j->psk, 0, NULL) != 0) abort();
+    desk_cfg c = cfg_read();
+    if (j->rekey && !c.have) return;   /* (never allowed: no key to change) */
+    if (j->allow >= 0) c.allow = j->allow != 0;
+    if ((j->rekey || !c.have) && uv_random(NULL, NULL, c.psk, sizeof c.psk, 0, NULL) != 0) abort();
     char hex[65];
-    for (int i = 0; i < 32; i++) yb_snprintf(hex + 2 * i, 3, "%02x", j->psk[i]);
+    for (int i = 0; i < 32; i++) yb_snprintf(hex + 2 * i, 3, "%02x", c.psk[i]);
     char *dir = yb_printf("%s/desk", CORE.data_dir), *p = cfg_path();
     yb_fs_mkdirs(dir, YB_FS_PRIVATE, NULL);
-    char *json = yb_printf("{\"allow\":%s,\"port\":%d,\"psk\":\"%s\"}\n", j->allow ? "true" : "false", j->port, hex);
+    char *json = yb_printf("{\"allow\":%s,\"port\":%d,\"psk\":\"%s\"}\n", c.allow ? "true" : "false", c.port, hex);
     yb_fs_write_atomic(p, json, strlen(json), YB_FS_FILE_PRIVATE, NULL);
     memset(json, 0, strlen(json));
     memset(hex, 0, sizeof hex);
+    memset(&c, 0, sizeof c);
     free(json); free(dir); free(p);
 }
 static void desk_apply(void);
+static void restart_agent(void);
 static void save_after(void *u, bool ran) {
     (void)ran;
-    memset(u, 0, sizeof(save_job));
+    bool rekey = ((save_job *)u)->rekey;
     free(u);
     desk_apply();
+    if (rekey && !D.service) restart_agent();   /* (it reads its key at its start) */
+}
+static void cfg_save(int allow, bool rekey) {
+    save_job *j = yb_calloc(1, sizeof *j);
+    j->allow = allow;
+    j->rekey = rekey;
+    yb_task_opts o = { .lane = YC_LANE_IO, .prio = YC_PRIO_VISIBLE, .flags = YB_TASK_KEEP, .serial = "deskcfg" };
+    yb_sched(&o, save_work, save_after, j);
 }
 
 /* ---- the agent ---- */
@@ -426,7 +451,6 @@ static void pf_write(void *u) {
     yb_fs_write_atomic(dp, j->config, j->n, YB_FS_FILE_PRIVATE, NULL);
     free(dir); free(dp);
 }
-static void restart_agent(void);
 static void pf_written(void *u, bool ran) {
     pf_job *j = u;
     (void)ran;
@@ -495,6 +519,8 @@ static void sp_connected(uv_connect_t *c, int status) {
     uv_read_start((uv_stream_t *)&D.sp, on_alloc, sp_read);
     static const char hello[] = "{\"msg\":\"hello\"}";   /* (it knows who this is only once something is read: Windows' pipes) */
     tell_agent(hello, sizeof hello - 1);
+    static const char rekey[] = "{\"msg\":\"rekey\"}";
+    if (D.rekey_due && tell_agent(rekey, sizeof rekey - 1)) D.rekey_due = false;
     fprintf(stderr, "ycode core: the desk service's session process reached\n");
     yc_res_invalidate((yc_rkey){ RK_DESK, 0, 0, NULL });
 }
@@ -513,7 +539,11 @@ static void sp_try(uv_timer_t *t) {
 }
 
 static void restart_agent(void) {   /* (its config changed: ended, started again by exited()) */
-    if (D.running && D.wanted) { D.nstarts = 0; agent_stop(); }
+    if (!D.running || !D.wanted) return;
+    static const char rekey[] = "{\"msg\":\"rekey\"}";   /* (its viewers told it comes back, not that it is over: they ask for a new grant) */
+    tell_agent(rekey, sizeof rekey - 1);
+    D.nstarts = 0;
+    agent_stop();
 }
 
 static bool host_on(void) {   /* remote on (remote/host.json): nobody could ask for a grant otherwise (a small file, as hostrun.c reads it) */
@@ -680,14 +710,18 @@ void yc_desk_command(int op, int64_t arg) {
     }
     if (op == YC_DESK_DROP) { static const char drop[] = "{\"msg\":\"drop\"}"; tell_agent(drop, sizeof drop - 1); return; }
     if (op != YC_DESK_ALLOW) return;
-    save_job *j = yb_calloc(1, sizeof *j);
-    cfg_load();
-    j->allow = arg != 0;
-    j->port = D.port;
-    j->have = D.have_cfg;
-    memcpy(j->psk, D.psk, 32);
-    yb_task_opts o = { .lane = YC_LANE_IO, .prio = YC_PRIO_VISIBLE, .flags = YB_TASK_KEEP, .serial = "deskcfg" };
-    yb_sched(&o, save_work, save_after, j);
+    cfg_save(arg != 0, false);
+}
+
+/* A device revoked (remote/devices.c): every grant carried the desk's direct key, so it is made anew; the agent started
+ * again with it ends every session, the revoked device's too (the others' windows ask for a new grant by themselves,
+ * deskui.c again_check). The service's key is its own: asked of its session process, now or when it is next reached */
+void yc_desk_rekey(void) {
+    if (!D.allowed_here) return;
+    fprintf(stderr, "ycode core: the desk's direct key changed (a device revoked)\n");
+    cfg_save(-1, true);
+    static const char rekey[] = "{\"msg\":\"rekey\"}";
+    D.rekey_due = D.service && !(D.sp_up && tell_agent(rekey, sizeof rekey - 1));
 }
 
 /* ---- RK_DESK ---- */
