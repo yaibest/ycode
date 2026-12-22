@@ -94,7 +94,7 @@ void ui_notify_terminal(int64_t root, int slot, const char *title, const char *b
 }
 
 static void notify_answer(const char *id, int action) {
-    long long th = 0;
+    long long th = 0, bot = 0;
     int seq = 0;
     if (sscanf(id, "ask-%lld-%d", &th, &seq) == 2) {
         ui_thread *t = model_thread(th);
@@ -105,6 +105,7 @@ static void notify_answer(const char *id, int action) {
         for (int k = 0; k < n; k++)
             if (o[k].role == (action == YB_NOTIFY_ALLOW ? UI_ASK_ALLOW : UI_ASK_REJECT)) { ui_ask_answer(t, o[k].id); return; }
     } else if (sscanf(id, "end-%lld", &th) == 1 && model_thread(th)) ui_go_to_thread(th);   /* 12-10: its project switched to */
+    else if (sscanf(id, "bot-%lld-%lld", &bot, &th) == 2) { if (th && model_thread(th)) ui_go_to_thread(th); else if (model_bot(bot)) ui_bot_page_open(bot); }
     else if (sscanf(id, "term-%lld-%d", &th, &seq) == 2) { ui_go_to_root(th); ui_term_show(true); term_focus(th, seq); }   /* its folder's project first */
 }
 
@@ -119,6 +120,17 @@ static void notifications(cui_ctx *ui) {
     bool on_done = ui_pref(PREF_NOTIFY), on_failed = ui_pref(PREF_NOTIFY_FAILED), on_wait = ui_pref(PREF_NOTIFY_WAITING);
     bool away = !cui_window_focused(ui) || notify_sink;   /* self test: as if looking elsewhere */
     ui_thread *shown = ui_shown_thread();
+    /* batch 21: a bot's word for its owner: a system notification when they look elsewhere, else a toast (not on the thread
+     * that shows it) */
+    for (int i = 0; i < M.nbot_notes; i++) {
+        char id[64], title[300], body[600];
+        yb_snprintf(id, sizeof id, "bot-%lld-%lld", (long long)M.bot_notes[i].bot, (long long)M.bot_notes[i].thread);
+        yb_snprintf(title, sizeof title, "%s", yc_tr_core_rot(M.bot_notes[i].title));
+        yb_snprintf(body, sizeof body, "%s", yc_tr_core_rot(M.bot_notes[i].body));
+        if (away) { if (M.bot_notes[i].asks ? on_wait : on_failed) post(id, title, body, false); }
+        else if (!shown || shown->id != M.bot_notes[i].thread) { yb_replace(&M.toast_text, title); M.toast_tone = M.bot_notes[i].tone; }
+    }
+    M.nbot_notes = 0;
     /* batch 14 D1: a turn's end looked at (the window in front, on its thread): no longer "done, not seen" in its project's
      * summary (the core keeps it: another window, and the next start, know it too) */
     if (shown && !shown->is_draft && (looking_test >= 0 ? looking_test == 1 : !away) && !ui_thread_busy(shown) && shown->turn_count > shown->seen_sent) {

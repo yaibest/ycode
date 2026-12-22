@@ -8,9 +8,11 @@
 #include <string.h>
 
 void test_bot_schedule(void);
+void test_bot_check(void);
 
 void test_bot(void) {
     test_bot_schedule();
+    test_bot_check();
     const char *good[] = { "Daily report", "值班", "日报 bot-2", "Zoë", "レビュー", "a", "x-1" };
     for (size_t i = 0; i < sizeof good / sizeof good[0]; i++) CHECK(yc_bot_name_ok(good[i]));
     const char *bad[] = { NULL, "", " lead", "trail ", "two\nlines", "a/b", "..", "a\\b", "tab\there", "-", "   ",
@@ -65,4 +67,43 @@ void test_bot_schedule(void) {   /* when a schedule runs: on time, caught up onc
     /* woken at 23:00 with a grace of an hour: missed */
     CHECK(yc_auto_decide(&c, &clock, nine, nine + 14 * 3600, 60, &due, &next) == YC_AUTO_MISSED && due == nine);
     CHECK(yc_auto_decide(&c, &clock, 0, nine - 60, 720, &due, &next) == YC_AUTO_WAIT && next == nine);   /* new: its first time */
+    /* batch 21 BT5: one time; an end: a wait given up is told once, anything else is just over */
+    CHECK(yc_auto_due(&c, &clock, nine, 0, false, nine, nine - 5, 720, &due, &next) == YC_AUTO_WAIT && next == nine);
+    CHECK(yc_auto_due(&c, &clock, nine, 0, false, nine, nine + 5, 720, &due, &next) == YC_AUTO_RUN && due == nine && next == 0);
+    CHECK(yc_auto_due(&c, &clock, nine, 0, false, nine, nine + 13 * 3600, 720, &due, &next) == YC_AUTO_MISSED && next == 0);
+    CHECK(yc_auto_due(&c, &clock, 0, nine - 1, true, nine, nine + 5, 720, &due, &next) == YC_AUTO_GIVEN_UP && next == 0);
+    CHECK(yc_auto_due(&c, &clock, 0, nine - 1, false, nine, nine + 5, 720, &due, &next) == YC_AUTO_OVER && next == 0);
+    CHECK(yc_auto_due(&c, &clock, 0, nine + 86400, true, nine, nine + 5, 720, &due, &next) == YC_AUTO_RUN && due == nine && next == nine + 86400);
+}
+
+void test_bot_check(void) {   /* BT6: what a check says: woken, skipped, the same, its first look, an error of its own; the new lines */
+    CHECK(yc_check_decide(YC_CHECK_SUCCESS, true, 0, NULL, "x") == YC_CHECKED_RUN && yc_check_decide(YC_CHECK_SUCCESS, true, 1, NULL, "x") == YC_CHECKED_SKIP);
+    CHECK(yc_check_decide(YC_CHECK_SUCCESS, false, 0, NULL, "") == YC_CHECKED_SKIP);
+    CHECK(yc_check_decide(YC_CHECK_CHANGED, true, 0, NULL, "a") == YC_CHECKED_FIRST && yc_check_decide(YC_CHECK_CHANGED, true, 0, "a", "a") == YC_CHECKED_SAME);
+    CHECK(yc_check_decide(YC_CHECK_CHANGED, true, 0, "a", "b") == YC_CHECKED_RUN && yc_check_decide(YC_CHECK_CHANGED, true, 0, "", "b") == YC_CHECKED_RUN);
+    CHECK(yc_check_decide(YC_CHECK_CHANGED, true, 2, "a", "a") == YC_CHECKED_ERROR && yc_check_decide(YC_CHECK_CHANGED, false, 0, "a", "a") == YC_CHECKED_ERROR);
+    char *s = yc_check_clip("one\ntwo\n\n");
+    CHECK(!strcmp(s, "one\ntwo"));
+    free(s);
+    s = yc_check_clip("a\xff" "b\xe4\xb8");   /* no text: "?" for each such byte */
+    CHECK(!strcmp(s, "a?b??"));
+    free(s);
+    s = yc_check_clip(NULL);
+    CHECK(!*s);
+    free(s);
+    char *big = malloc(3u * 20000 + 1);
+    for (int i = 0; i < 20000; i++) memcpy(big + 3 * i, "\xe4\xb8\xad", 3);
+    big[60000] = 0;
+    s = yc_check_clip(big);
+    CHECK(strlen(s) <= YC_CHECK_MAX && yb_utf8_valid(s, strlen(s)) && strstr(s, "the rest is cut"));
+    free(s); free(big);
+    s = yc_check_added("a\nb\nb\n", "b\nc\na\nb\nb\r\nd", 1000);   /* b once more than before */
+    CHECK(!strcmp(s, "c\nb\nd"));
+    free(s);
+    s = yc_check_added("a\nb", "b\n", 1000);
+    CHECK(!*s);
+    free(s);
+    s = yc_check_added(NULL, "abc\nde", 5);
+    CHECK(!strcmp(s, "abc"));   /* past the most: left out */
+    free(s);
 }

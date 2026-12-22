@@ -231,6 +231,8 @@ role-projects-all = All projects
 role-projects-search = Search projects
 role-projects-none = No projects match.
 bot-run-interrupted = Cut off
+bot-run-capped = Over its limit
+bot-run-unchanged = Nothing new
 # J51: an automation's auto mode
 bot-auto-mode = Auto mode
 bot-auto-mode-bot = As the bot

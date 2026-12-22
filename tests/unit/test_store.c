@@ -78,7 +78,8 @@ void test_store(void) {
     const int latest = version_of(path);
     raw(path, "DROP TRIGGER items_fts_ai; DROP TRIGGER items_fts_ad; DROP TRIGGER items_fts_au; DROP TABLE items_fts; DROP TABLE worktrees; ALTER TABLE threads DROP COLUMN deleted; ALTER TABLE projects DROP COLUMN deleted; ALTER TABLE threads DROP COLUMN worktree_id; ALTER TABLE threads DROP COLUMN refs_ns; ALTER TABLE threads DROP COLUMN agent_next; ALTER TABLE threads DROP COLUMN origin;"
               "ALTER TABLE threads DROP COLUMN resume_at; ALTER TABLE threads DROP COLUMN limit_until; ALTER TABLE threads DROP COLUMN limit_item;"
-              "DROP TABLE bots; DROP TABLE automations; DROP TABLE bot_runs; DROP TABLE bot_memory_history; DROP TABLE bot_memory_pending;"   /* 18, 19, 24 */
+              "DROP TABLE bots; DROP TABLE automations; DROP TABLE bot_runs; DROP TABLE bot_memory_history; DROP TABLE bot_memory_pending; DROP TABLE bot_asks;"   /* 18, 19, 24, 38 */
+              "DROP TABLE bot_channels; DROP TABLE bot_events; DROP TABLE bot_places; DROP TABLE bot_outbox; ALTER TABLE threads DROP COLUMN bot_low;"   /* 37, 38 */
               "ALTER TABLE threads DROP COLUMN role; ALTER TABLE threads DROP COLUMN driven; ALTER TABLE items DROP COLUMN detail; ALTER TABLE threads DROP COLUMN config_now;"   /* 21, 22, 26, 27 */
               "ALTER TABLE threads DROP COLUMN turn_open; ALTER TABLE threads DROP COLUMN queue_held; ALTER TABLE threads DROP COLUMN report_quiet;"
               "ALTER TABLE threads DROP COLUMN driven_turns; ALTER TABLE threads DROP COLUMN cap_wait; ALTER TABLE threads DROP COLUMN spent; ALTER TABLE threads DROP COLUMN taken;"   /* 28, 29, 31 */

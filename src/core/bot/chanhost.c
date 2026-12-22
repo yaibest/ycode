@@ -36,7 +36,9 @@ typedef struct chan {
     const yc_channel_kind *k;
     void *st;                       /* the adapter's; NULL not running */
     char *owner, *members;          /* who may ask: an id, a JSON array of ids */
+    char *owner_addr;               /* where to write to its owner (their private chat), NULL not known: their id */
     bool enabled;
+    bool owner_low;                 /* BT3: what the owner says there runs a tier lower too (off: as at the window) */
     char *secret;                   /* NULL not read (or none) */
     char *saved;                    /* "key=value" lines */
     int state;                      /* YC_CH_* */
@@ -321,14 +323,14 @@ static void secrets_save(void) {   /* the whole file again (each channel's secre
 }
 
 /* ---- the core's ---- */
-static void on_row(void *u, int64_t id, int64_t bot, const char *kind, bool enabled, const char *owner, const char *members, const char *saved) {
+static void on_row(void *u, int64_t id, int64_t bot, const char *kind, bool enabled, const char *owner, const char *members, const char *saved, bool owner_low, const char *owner_addr) {
     (void)u;
     const yc_channel_kind *k = kind_of(kind);
     if (!k) return;
     chan *c = calloc(1, sizeof *c);
     if (!c) abort();
     c->id = id; c->bot = bot; c->k = k; c->enabled = enabled;
-    c->owner = yb_strdup(owner); c->members = yb_strdup(members); c->saved = yb_strdup(saved);
+    c->owner = yb_strdup(owner); c->members = yb_strdup(members); c->saved = yb_strdup(saved); c->owner_low = owner_low; c->owner_addr = yb_strdup(owner_addr);
     c->next = chans;
     chans = c;
 }
@@ -346,7 +348,7 @@ static void backoff_closed(uv_handle_t *h) { free(h); }
 static void chan_free(chan *c) {
     stop_instance(c);
     if (c->backoff) uv_close((uv_handle_t *)c->backoff, backoff_closed);
-    free(c->owner); free(c->members); free(c->secret); free(c->saved); free(c->pend_id); free(c->pend_name);
+    free(c->owner); free(c->owner_addr); free(c->members); free(c->secret); free(c->saved); free(c->pend_id); free(c->pend_name);
     for (int i = 0; i < c->nreq; i++) { free(c->req[i].id); free(c->req[i].name); }
     free(c);
 }
@@ -387,7 +389,7 @@ static bool is_listed(const char *members, const char *id) {
 }
 
 /* CMD_BOT_CHANNEL: ver the bot; s1 JSON {id (0 new), kind, token (only to set it: never sent back), owner, members [ids],
- * enabled, drop_request (an id), drop_pending}; i1 1 deletes the one of id */
+ * enabled, owner_low, drop_request (an id), drop_pending}; i1 1 deletes the one of id */
 void yc_chan_command(int64_t bot, int op, const char *json) {
     yyjson_doc *d = json ? yyjson_read(json, strlen(json), 0) : NULL;
     yyjson_val *o = yyjson_doc_get_root(d);
@@ -442,7 +444,9 @@ void yc_chan_command(int64_t bot, int op, const char *json) {
     free(c->members);
     c->members = members;
     if (token && *token && (!c->secret || strcmp(c->secret, token))) { yb_replace(&c->secret, token); restart = true; }
-    c->id = yc_store_chan_save(c->id, c->bot, c->k->id, c->enabled, c->owner, c->members);
+    yyjson_val *ol = yyjson_obj_get(o, "owner_low");
+    if (yyjson_is_bool(ol)) c->owner_low = yyjson_get_bool(ol);
+    c->id = yc_store_chan_save(c->id, c->bot, c->k->id, c->enabled, c->owner, c->members, c->owner_low, c->owner_addr);
     if (token && *token) secrets_save();
     if (restart) stop_instance(c);
     yc_chans_bot_changed(c->bot);
@@ -461,6 +465,7 @@ bool yc_chan_send(int64_t chan_id, int64_t id, const char *ref, const char *text
 }
 
 const char *yc_chan_kind(int64_t chan_id) { chan *c = chan_get(chan_id); return c ? c->k->id : NULL; }
+bool yc_chan_owner_low(int64_t chan_id) { chan *c = chan_get(chan_id); return !c || c->owner_low; }
 const char *yc_chan_owner(int64_t chan_id) { chan *c = chan_get(chan_id); return c ? c->owner : NULL; }
 
 /* self tests: a bot's channel's counts and state ("state events sent restarts refused"), NULL none */
@@ -485,6 +490,7 @@ char *yc_res_bot_channels_now(yc_rkey key, size_t *n, char **err) {
         yyjson_mut_obj_add_bool(d, o, "enabled", c->enabled);
         yyjson_mut_obj_add_bool(d, o, "token", c->secret != NULL);
         if (c->owner) yyjson_mut_obj_add_strcpy(d, o, "owner", c->owner);
+        yyjson_mut_obj_add_bool(d, o, "owner_low", c->owner_low);
         yyjson_doc *md = c->members ? yyjson_read(c->members, strlen(c->members), 0) : NULL;
         yyjson_mut_obj_add_val(d, o, "members", md ? yyjson_val_mut_copy(d, yyjson_doc_get_root(md)) : yyjson_mut_arr(d));
         yyjson_doc_free(md);

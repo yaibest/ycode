@@ -171,7 +171,7 @@ static bool pi_said(const ui_thread *w, const char *s) {
 /* T1: a wait that gives up fails the run. STILL_WAITING(not_yet, since, seconds) is true while the thing
  * waited for has not happened and the time is not up; when it is up it says what it gave up on, once for
  * each place, and finish() reports the run as failed. A step then carries on, so the rest still prints. */
-#define STILL_WAITING(not_yet, since, secs) ((not_yet) && still_waiting_((since), (secs), __LINE__, #not_yet))
+/* (STILL_WAITING: selftest.h) */
 /* TERMSIZE: after the last line `tag` in a terminal's output, `stty size` printed "rows cols" */
 static bool term_size_says(const char *tail, const char *tag, int rows, int cols) {
     const char *last = NULL;
@@ -185,7 +185,7 @@ static bool term_size_says(const char *tail, const char *tag, int rows, int cols
 
 static int gave_up;   /* how many waits timed out: any one fails the run */
 /* a thread's option of a category, with choices; NULL none (the composer's config_of) */
-static const ui_config *ui_test_config(const ui_thread *t, const char *category) {
+const ui_config *ui_test_config(const ui_thread *t, const char *category) {
     for (int c = 0; t && c < t->nconfigs; c++)
         if (t->configs[c].category && !strcmp(t->configs[c].category, category) && t->configs[c].nchoices) return &t->configs[c];
     return NULL;
@@ -208,7 +208,7 @@ static int64_t plain_project(const ui_thread *t) {
     return t ? t->project : 0;
 }
 
-static bool still_waiting_(double since, double secs, int line, const char *what) {
+bool still_waiting_(double since, double secs, int line, const char *what) {
     if (yb_now() - since < secs) return true;
     static int told[32];   /* the lines already reported: a wait in a step that runs again says it once */
     static int ntold;
@@ -274,6 +274,8 @@ static bool has_info_note(const ui_thread *w, const char *id) {
 
 static void shot(const char *name) { S.shot_pending = true; yb_snprintf(S.shot_name, sizeof S.shot_name, "%s", name); }
 void selftest_shot(const char *name) { shot(name); }
+bool selftest_shooting(void) { return S.shot_pending; }
+void selftest_done(const char *name) { clear_env(name); S.step_t = yb_now() - 1.0; }
 
 static void finish(int code) {
     ui_font_stats fs;
@@ -2642,7 +2644,13 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             } else if (phase == 8) {
                 const ui_res *r = ui_res_use((yc_rkey){ RK_BOT_ACTIVITY, bid, 0, NULL }, YC_PRIO_VISIBLE);
                 bool got = r->blob && strstr(r->blob, "\"kind\":0") && strstr(r->blob, "Into home");
-                if (!STILL_WAITING(!got, at, 10)) { activity = 1; NEW_IN_HOME("write it", false); at = yb_now(); phase = 9; }
+                if (!STILL_WAITING(!got, at, 10)) {
+                    activity = 1;
+                    yc_msg *m = yc_msg_new(CMD_BOT_LIMITS);   /* (batch 21: full access unless its owner says less) */
+                    m->ver = (uint64_t)bid;
+                    m->s1 = yb_strdup("{\"mode\":\"ask\"}");
+                    yc_core_send(m);
+                    NEW_IN_HOME("write it", false); at = yb_now(); phase = 9; }
             } else if (phase == 9) {   /* a thread of its home asks: counted as waiting for the owner */
                 if (!STILL_WAITING(bot->waiting < 1, at, 20)) { waiting = 1; phase = 10; }
             } else if (phase == 10) {   /* "/clear" typed in the main conversation: a new one (no "are you sure?") */
@@ -3170,6 +3178,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             free(prompt);
             break;
         }
+        if (yb_now() - S.step_t > 1.5 && selftest_bots()) break;   /* batch 21: bottests.c */
         if (getenv("YCODE_SELFTEST_BOTTG") && yb_now() - S.step_t > 1.5) {
             /* bot step 3 (docs/bots.md), against tests/mock_telegram.py (YCODE_NET_TEST_MAP): a Telegram channel set with
              * no owner (a member 8): the first private message (from 7) is told to wait and shows on the desktop; made the
@@ -3202,6 +3211,10 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                     yc_msg *m = yc_msg_new(CMD_BOT_CHANNEL);
                     m->ver = (uint64_t)bid;
                     m->s1 = yb_strdup("{\"kind\":\"telegram\",\"token\":\"123:TEST\",\"members\":[\"8\"]}");
+                    yc_core_send(m);
+                    m = yc_msg_new(CMD_BOT_LIMITS);   /* (batch 21: full access unless its owner says less; here it asks) */
+                    m->ver = (uint64_t)bid;
+                    m->s1 = yb_strdup("{\"mode\":\"ask\"}");
                     yc_core_send(m);
                     TG_IN("{\"update_id\":1,\"message\":{\"message_id\":1,\"date\":0,\"from\":{\"id\":7,\"first_name\":\"Owner\"},\"chat\":{\"id\":7,\"type\":\"private\"},\"text\":\"quick first contact\"}}");
                     at = yb_now(); phase = 2;
@@ -9770,7 +9783,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 bid = bot->id;
                 yc_msg *l = yc_msg_new(CMD_BOT_LIMITS);
                 l->ver = (uint64_t)bid;
-                l->s1 = yb_strdup(cap ? "{\"auto\":true,\"turns\":3,\"tokens_k\":1000}" : "{\"auto\":true,\"tokens_k\":1000}");
+                l->s1 = yb_strdup(cap ? "{\"auto\":true,\"turns\":3,\"tokens_k\":1000}" : "{\"auto\":true,\"mode\":\"default\",\"tokens_k\":1000}");   /* (batch 21: full access unless its owner says less) */
                 yc_core_send(l);
                 yc_msg *m = yc_msg_new(CMD_AUTOMATION_SET);
                 m->s1 = yb_printf("{\"bot\":%lld,\"name\":\"a1\",\"schedule\":\"0 0 29 2 *\",\"test_next_in\":2,\"grace\":60,\"prompt\":\"%s\"}",
@@ -9839,7 +9852,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                     shot("auto-approved");
                     yc_msg *l = yc_msg_new(CMD_BOT_LIMITS);
                     l->ver = (uint64_t)bid;
-                    l->s1 = yb_strdup("{\"auto\":true,\"still_ask\":[\"mock-output\"],\"tokens_k\":1000}");
+                    l->s1 = yb_strdup("{\"auto\":true,\"mode\":\"default\",\"still_ask\":[\"mock-output\"],\"tokens_k\":1000}");
                     yc_core_send(l);
                     yc_msg *m = yc_msg_new(CMD_AUTOMATION_SET);
                     m->s1 = yb_printf("{\"bot\":%lld,\"name\":\"a2\",\"schedule\":\"0 0 29 2 *\",\"test_next_in\":2,\"grace\":60,\"prompt\":\"start slow child\"}", (long long)bid);

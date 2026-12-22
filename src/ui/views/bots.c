@@ -274,6 +274,8 @@ static const char *status_text(int s) {
     case YC_BOTRUN_UNKNOWN: return TR(bot_run_unknown);
     case YC_BOTRUN_LIMITED: return TR(bot_run_limited);
     case YC_BOTRUN_INTERRUPTED: return TR(bot_run_interrupted);
+    case YC_BOTRUN_CAPPED: return TR(bot_run_capped);
+    case YC_BOTRUN_UNCHANGED: return TR(bot_run_unchanged);
     default: return "";
     }
 }
@@ -282,7 +284,7 @@ const char *ui_bot_run_status_text(int s) { return status_text(s); }
 bool ui_bot_auto(const ui_bot *b) { return b && b->limits && strstr(b->limits, "\"auto\":true"); }
 static int status_tone(int s) {
     return s == YC_BOTRUN_DONE ? KIT_TONE_ADDED : s == YC_BOTRUN_FAILED || s == YC_BOTRUN_UNKNOWN ? KIT_TONE_ERROR
-         : s == YC_BOTRUN_MISSED || s == YC_BOTRUN_LIMITED || s == YC_BOTRUN_INTERRUPTED ? KIT_TONE_WARNING : KIT_TONE_MUTED;
+         : s == YC_BOTRUN_MISSED || s == YC_BOTRUN_LIMITED || s == YC_BOTRUN_INTERRUPTED || s == YC_BOTRUN_CAPPED ? KIT_TONE_WARNING : KIT_TONE_MUTED;
 }
 
 static void form(cui_ctx *ui) {
@@ -470,6 +472,8 @@ void ui_bot_automations_panel(cui_ctx *ui, int64_t id) {   /* the bot page's "Au
 void ui_bot_test_edit(void) { edit(NULL); }
 void ui_bot_test_close_autos(void) { A.open = false; }
 int64_t ui_bot_test_auto_id(int i) { return i >= 0 && i < A.na ? A.a[i].id : 0; }   /* self test */
+
+bool ui_bot_test_auto_on(int i) { return i >= 0 && i < A.na && A.a[i].enabled; }   /* self test */
 
 /* self test: the runs of the automation named so, of a status (-1 any) */
 int ui_bot_test_runs(const char *name, int status) {

@@ -24,6 +24,7 @@
  *     yahost.c        what the core gives YAgent's drivers (drv/driver.h ya_host): the threads' fields, its functions, the loop
  *     (YAgent's drv/acp.c, claude.c, codex.c, pi.c: the drivers: ACP v1, Claude Code's stream JSON, codex app-server, pi's RPC)
  *     (YAgent's tool/acp_meta.c: what ACP agents put in _meta, by meaning)
+ *     modes.c         the agents' permission modes compared: rank, which ask for nothing, the widest an agent has (G45, BT3)
  *     handoff.c       a thread's conversation as text for the agent it is switched to
  *     roles.c         batch 8: roles (roles.json, RK_ROLES, CMD_ROLE), what a session gets of its role
  *     roles_json.c    roles.json parsed and written (pure: fuzz_roles)
@@ -78,6 +79,7 @@
  *   bot/              bots (docs/design/bot/bot.md)
  *     bot.c           a bot's record and folder (a project of its own): made, deleted, its AGENTS.md before each turn
  *     botfiles.c      a bot's name checked, its AGENTS.md's text, when a schedule runs (pure)
+ *     autocheck.c     what an automation's check says (changed or not, the new lines), one time and an end (pure)
  *     memlines.c      MEMORY.md as lines: kinds, the owner's, a turn's end reconciled, the edits (pure: fuzz_memlines)
  *     memory.c        a bot's memory kept: the record, its history and pending lines, the tools, RK_BOT_MEMORY
  *     auto.c          its automations: schedules looked at, caught up or missed, runs recorded (RK_BOT)
@@ -183,6 +185,8 @@ typedef struct ya_conv {
     int status;
     int seen_turn;                         /* batch 14 D1: the last turn the person saw the end of (CMD_THREAD_SEEN) */
     bool auto_approve;                     /* batch 15 AA3: YCode answers its requests "allow once" (threads.auto_approve) */
+    bool bot_low;                          /* batch 21 BT3: a bot's thread others speak in (a group, a member's private chat):
+                                            * at most YC_MODE_LOW, nothing answered for it, its own folder only (threads.bot_low) */
     int auto_approved;                     /* AA7: how many it answered so (since loaded; EV_SUMMARY's YC_SUMMARY_AUTO_SHIFT) */
     yc_item *items;
     int nitems, cap, next_seq;
@@ -363,7 +367,10 @@ void yc_remove_project(int64_t id, bool keep);   /* keep: its threads set aside 
 void yc_purge_kick(void);                        /* core.c (C7): deleted rows removed a step at a time from now */
 
 /* who started a turn (docs/design/bot/memory.md: a bot's memory takes the owner's words from the owner's turns only) */
-enum { YC_FROM_OWNER, YC_FROM_AUTO, YC_FROM_AGENT, YC_FROM_CHANNEL, YC_FROM_TIDY };
+enum { YC_FROM_OWNER, YC_FROM_AUTO, YC_FROM_AGENT, YC_FROM_CHANNEL, YC_FROM_TIDY,
+       YC_FROM_OWNER_CHAT };   /* BT3: the owner's own words, in their private chat on a channel (a group's are YC_FROM_CHANNEL) */
+static inline bool yc_from_owner(int from) { return from == YC_FROM_OWNER || from == YC_FROM_OWNER_CHAT; }
+static inline bool yc_from_channel(int from) { return from == YC_FROM_CHANNEL || from == YC_FROM_OWNER_CHAT; }
 /* bots (bot/bot.c), the loop's */
 void yc_bots_load(void);                        /* at start, after the projects */
 void yc_bots_emit(void);                        /* EV_BOT each (a client's first view) */
@@ -383,6 +390,7 @@ bool yc_bots_on(void);                          /* (12-10) the setting bots.enab
 bool yc_bot_shown(int64_t id);                  /* on, and its role a bot (an older one with no role: yes) */
 bool yc_bot_of_role(const char *role);          /* it has a home */
 char *yc_bot_folder(int64_t id);                /* malloc'd, NULL none */
+void yc_bot_note(int64_t bot, int64_t thread, const char *title, const char *body, int tone);   /* EV_BOT_NOTE: the owner told, wherever they are */
 void yc_bot_changed(int64_t id);                /* its EV_BOT again (auto.c: its next time, a run) */
 void yc_bot_pause(int64_t id, bool paused);     /* CMD_BOT_PAUSE */
 void yc_bot_limits_set(int64_t id, const char *json);   /* J51: CMD_BOT_LIMITS */
@@ -399,6 +407,7 @@ void yc_chan_command(int64_t bot, int op, const char *json);   /* CMD_BOT_CHANNE
 bool yc_chan_send(int64_t chan, int64_t id, const char *ref, const char *text, const char *const *options, int noptions);   /* false: not now */
 const char *yc_chan_kind(int64_t chan);
 const char *yc_chan_owner(int64_t chan);       /* its owner's id, NULL none yet */
+bool yc_chan_owner_low(int64_t chan);          /* BT3: what its owner says there runs a tier lower too */
 void yc_chan_pairing(int64_t chan, const char *id, const char *name);   /* no owner yet: the first to write, to confirm */
 void yc_chan_request(int64_t chan, const char *id, const char *name);   /* someone not let in asked */
 char *yc_chan_test_line(int64_t bot);            /* self tests: "state events sent restarts refused" of its channel */
@@ -410,12 +419,15 @@ void yc_botchan_tick(void);                      /* auto.c's tick: the outbox's 
 int yc_botchan_reply_tool(yc_thread *t, const char *text);   /* mcp.c's reply: 0 sent, 1 not a channel's turn, 2 too many, 3 no text */
 void yc_botchan_permission(yc_thread *t, yc_item *it);   /* a channel's turn asks: the request to the bot's owner, with buttons */
 bool yc_permission_answer(yc_thread *t, int seq, const char *option, const char *said);   /* core.c: answered from elsewhere; false already */
-char *yc_bot_unattended_mode(int64_t id);       /* 12-13: its agent's own mode its unattended runs start in, malloc'd, NULL none */
+#define YC_BOT_MODE_FULL "full"                  /* BT3: a bot's permission as its settings say it: full access, whatever its agent calls it (none said: this) */
+char *yc_bot_start_mode(int64_t id, const char *agent, bool *answer);   /* BT3: the mode its conversations start in there; *answer: YCode answers for it */
+void yc_bot_mode_changed(int64_t project);      /* core.c: ... changed: its main conversation follows, the drafts' options too */
+void yc_thread_low(yc_thread *t, bool low);     /* core.c, BT3: others speak in it (a tier lower), or not any more */
 bool yc_bot_resume(int64_t id);                 /* J50: its runs cut off by a restart go on */
 void yc_bot_caps(int64_t id, int *turns, int *minutes, int *tokens_k);   /* J51: its own caps, 0 the settings' */
 bool yc_bot_still_ask(int64_t id, const char *words);   /* J51: words on its "still ask" list */
-yc_thread *yc_bot_new_thread(int64_t project, const char *title, const char *prompt, const char *choices);   /* core.c: a thread titled so, sent prompt; choices its draft's (P5b: "bot_agent", "model", "thought_level"), NULL none */
-yc_thread *yc_bot_new_thread_as(int64_t project, const char *title, const char *prompt, int from);   /* the same, from (YC_FROM_*) */
+yc_thread *yc_bot_new_thread(int64_t project, const char *title, const char *prompt, const char *choices, bool low);   /* core.c: a thread titled so, sent prompt; low: a tier under the bot (BT3); choices its draft's (P5b: "bot_agent", "model", "thought_level"), NULL none */
+yc_thread *yc_bot_new_thread_as(int64_t project, const char *title, const char *prompt, int from, bool low);   /* the same, from (YC_FROM_*); low: others speak in it */
 void yc_memory_tick(void);                      /* bot/memory.c: auto.c's tick (a tidy-up due at night) */
 /* a bot's memory (bot/memory.c, docs/design/bot/memory.md), the loop's */
 int64_t yc_bot_nth(int i);
@@ -444,6 +456,7 @@ void yc_autos_tick(void);                       /* each second */
 bool yc_autos_resident(void);                   /* one can fire: the core stays */
 int64_t yc_autos_next(int64_t bot);             /* its soonest time, 0 none */
 bool yc_autos_running(int64_t bot);
+int yc_autos_stopped(int64_t bot);              /* BT4: its automations that stopped themselves (YC_AUTO_FAILS failures in a row) */
 bool yc_autos_has(int64_t bot);                 /* one of it is on */
 void yc_autos_forget_bot(int64_t bot);          /* a deleted bot's */
 void yc_autos_turn_ended(yc_thread *t, const char *stop, const char *error);
@@ -453,11 +466,18 @@ bool yc_autos_chain_capped(const yc_thread *t);   /* J51: its run reached a cap:
 bool yc_autos_wake_ok(yc_thread *t);              /* J51: a report may wake it for another turn (its run's caps) */
 void yc_autos_turn_began(const yc_thread *t);     /* J51: it began a turn (counted for its run's chain) */
 void yc_autos_approved(const yc_thread *t);       /* J51: a request answered by auto mode, counted for its run */
+void yc_thread_force_stop(yc_thread *t);          /* core.c: its turn ended by ending its agent (a stop it did not take) */
 void yc_queue_hold(yc_thread *t);                 /* J51: its queue waits (it is not woken by what comes) */
 int64_t yc_spent_with_kids(const yc_thread *t);   /* J51: tokens it and the threads it started spent in all */
 bool yc_permission_auto(yc_thread *t, yc_item *it);   /* J51: answered by its bot's auto mode (allowed once); false asked as before */
 extern const char *yc_answer_reason;   /* J52: set around a driver's answer: why ycode refused it (the agent is told, where it can be) */
 void yc_auto_set(int64_t id, const char *json); /* CMD_AUTOMATION_SET */
+struct yyjson_val;
+const char *yc_auto_put(int64_t id, int64_t bot, struct yyjson_val *o, bool by_bot, int64_t *made);   /* the same from its fields; NULL done, else why not (a message id) */
+#define YC_AUTO_APART 300                       /* seconds between two times of one its bot makes without a check */
+bool yc_auto_baseline(int64_t id);              /* BT6: its check run now, only to compare with later; false: it has none */
+void yc_auto_looked(int64_t id, bool ran, int rc, const char *out);   /* autotool.c: what that one said */
+#define YC_RUN_TOKENS_K 20000                   /* BT4: a run's tokens (K), its workers' too, when its bot and the setting say nothing else */
 void yc_auto_delete(int64_t id);                /* CMD_AUTOMATION_DELETE */
 void yc_auto_run_now(int64_t id);               /* CMD_AUTOMATION_RUN */
 int64_t yc_bot_now(void);                       /* the bots' clock (YCODE_NOW_OFFSET moves it on, for the self tests) */
@@ -536,7 +556,16 @@ bool yc_role_mcp_listed(const yc_thread *t, const char *server);   /* J44: named
 bool yc_role_worktree(const char *role_id);                  /* the roster, a line each (for the agents, English); malloc'd */
 char *yc_role_named_note(const char *const *ids, int n);   /* J10: what the main agent is told of the roles named */
 bool yc_role_mode_allowed(const yc_thread *t, const char *option, const char *value);   /* its role's ceiling (J1) */
-int yc_mode_rank(const char *v);                 /* mcp.c: a permission mode's rank, 0 plans .. 3 anything; -1 not known */
+/* agent/modes.c: the agents' own permission modes compared (G45, BT3) */
+#define YC_MODE_LOW 2                            /* the widest a thread others speak in may run in: edits its folder, asks for the rest */
+#define YC_MODE_FULL 3
+#define YC_FULL_ARG_MODE "full-access"           /* YAgent's drv/acp.c: the mode that is an argument the agent starts with */
+int yc_mode_rank(const char *v);                 /* 0 plans .. 3 anything; -1 not known */
+bool yc_mode_full(const char *v);                /* asks for nothing at all (rank 3 has ones that still may) */
+char *yc_mode_within(const char *agent, int rank, bool full);   /* the widest mode it has of at most that rank (full: asking for nothing), malloc'd; NULL not known */
+char *yc_config_current(const char *config_json, const char *category);   /* a configOptions JSON's option of that category or id, its value now, malloc'd */
+char *yc_thread_mode(const yc_thread *t);        /* its permission mode: as reported, else as chosen; malloc'd, NULL not known */
+const char *yc_agent_full_arg(const struct ya_agent *a);   /* agents.c: the argument it starts with to ask for nothing, NULL none (AA8) */
 void yc_storage_tick(void);                      /* each second: the auto clean, hourly */
 bool yc_wt_delete_row(int64_t id);               /* worktree.c: a worktree by its row (the storage page) */
 bool yc_wt_restore_row(int64_t id);   /* git/history.c (F7): CMD_CONFLICT_TAKE */
@@ -563,11 +592,20 @@ const char *yc_bot_memory_of(const yc_thread *t);   /* bot.c: the memory view a 
 char *yc_bot_memory_delta(yc_thread *t);         /* bot.c: what changed in it since t's session saw it, as a message's opening; NULL nothing */
 void yc_bot_memory_seen(yc_thread *t, char *view);   /* bot.c: t's session has this view now (taken: freed here) */
 char *yc_session_instructions(yc_thread *t);     /* roles.c: its role's background and (a bot's home) its memory, for a system prompt; NULL none */
-enum { YC_AUTO_WAIT, YC_AUTO_RUN, YC_AUTO_MISSED };
+enum { YC_AUTO_WAIT, YC_AUTO_RUN, YC_AUTO_MISSED, YC_AUTO_GIVEN_UP, YC_AUTO_OVER };
 struct yb_cron; struct yb_cron_clock;
 /* botfiles.c: what a schedule due at next_at does now: YC_AUTO_RUN (*due the latest time due: within grace), _MISSED
  * (past it), _WAIT (not due); *next its next time after now */
 int yc_auto_decide(const struct yb_cron *c, const struct yb_cron_clock *clock, int64_t next_at, int64_t now, int grace_min, int64_t *due, int64_t *next);
+/* autocheck.c (pure): the same with one time (at) and an end (until); what a check said, how it is kept, its new lines */
+int yc_auto_due(const struct yb_cron *c, const struct yb_cron_clock *clock, int64_t at, int64_t until, bool waits, int64_t next_at, int64_t now, int grace_min,
+                int64_t *due, int64_t *next);
+#define YC_CHECK_MAX (32u << 10)   /* a check's output kept and compared; past it cut, said so in it */
+enum { YC_CHECK_SUCCESS = 0, YC_CHECK_CHANGED = 1 };   /* automations.check_when */
+enum { YC_CHECKED_RUN, YC_CHECKED_SKIP, YC_CHECKED_SAME, YC_CHECKED_FIRST, YC_CHECKED_ERROR };
+int yc_check_decide(int when, bool ran, int rc, const char *seen, const char *now);
+char *yc_check_clip(const char *s);
+char *yc_check_added(const char *seen, const char *now, size_t most);
 yc_thread *yc_thread_get(int64_t id);
 const char *yc_thread_cwd(yc_thread *t);       /* the worktree, else the project folder */
 int64_t yc_root_of(const char *path);          /* the folder's root id (made the first time), the key of its resources */
@@ -724,6 +762,7 @@ typedef struct ya_agent {
     char *quota_cred;             /* another credential its quota needs (Volcengine's AK/SK; new-api's access token), as written */
     char *api;                    /* api-client.md AP3: an endpoint asked directly only ("chat" / "messages"), no CLI: one of the
                                    * direct list (yc_direct_*), never an agent of a thread; NULL for every agent */
+    char *full_arg;               /* the argument its CLI starts with to ask for nothing (yc_agent_full_arg), NULL none */
     bool allow_lan;               /* agents.json's allow_lan_http: http to a private network allowed (network.md N5) */
     bool user;                    /* from agents.json */
     bool disabled;                /* switched off (agents.json's {"id", "enabled": false}): not offered, not available */
@@ -935,7 +974,7 @@ char *yc_want_take(yc_thread *t, const char *id);   /* a choice made before the 
 void yc_catalog_put(const char *agent, const char *models_json, const char *effort, const char *cli);   /* NULL: kept */
 bool yc_catalog_has(const char *agent);
 void yc_catalog_defaults(const char *agent, const char *model, const char *effort);   /* what it uses when none is chosen (Codex's config) */
-char *yc_catalog_options(const char *agent, const char *model, const yc_thread *t);   /* RK_AGENTOPTS' options, NULL none */
+char *yc_catalog_options(const char *agent, const char *model, const yc_thread *t, int64_t bot);   /* RK_AGENTOPTS' options, NULL none; bot: a draft in its home */
 void yc_catalog_load(void);
 void yc_catalog_flush(void);
 void yc_catalog_probe_stale(bool force);   /* the agents with no catalog, or an old one (all: force) probed, one at a time */

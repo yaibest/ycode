@@ -163,6 +163,10 @@ enum {
                           token is a secret: never logged, kept by no one but the asking client */
     EV_DESK_VIEWED,    /* plan 19: this machine's desktop viewed now by i1 devices (0: nobody), to the tray (its menu's mark); the
                           windows read RK_DESK instead */
+    EV_BOT_NOTE,       /* batch 21 (docs/design/bot/assistant.md BT4, BT7): a bot has something its owner should know now, to every
+                          client: ver the bot, project its folder's, thread where (0 none), s1 a line, s2 more (both may be a
+                          YC_T id with its words), i1 a toast's tone, i2 1 it asks something (ask_owner). A window looking elsewhere posts
+                          it as a system notification */
     EV_KINDS           /* not a kind: the count, for proto/route.c's table */
 };
 
@@ -373,7 +377,9 @@ enum { YC_STORE_KEEP = 1, YC_STORE_DELETE, YC_STORE_RESTORE, YC_STORE_TRASH };  
 enum { YC_MEMBY_OWNER, YC_MEMBY_BOT, YC_MEMBY_AUTO, YC_MEMBY_AGENT, YC_MEMBY_UNDO, YC_MEMBY_TIDY, YC_MEMBY_CHANNEL, YC_MEMBY_INTERRUPTED };
 enum { YC_MEMCMD_ACCEPT, YC_MEMCMD_DROP, YC_MEMCMD_EDIT, YC_MEMCMD_FORGET, YC_MEMCMD_UNDO, YC_MEMCMD_TIDY, YC_MEMCMD_TIDY_AUTO };   /* TIDY: now; TIDY_AUTO i2 1 each night */
 enum { YC_BOTRUN_RUNNING, YC_BOTRUN_DONE, YC_BOTRUN_FAILED, YC_BOTRUN_MISSED, YC_BOTRUN_SKIPPED, YC_BOTRUN_UNKNOWN, YC_BOTRUN_LIMITED,
-       YC_BOTRUN_INTERRUPTED };   /* J50: cut off when the app went, not gone on with (its bot's "go on after a restart" off) */
+       YC_BOTRUN_INTERRUPTED,     /* J50: cut off when the app went, not gone on with (its bot's "go on after a restart" off) */
+       YC_BOTRUN_CAPPED,          /* BT4: reached its turns, minutes or tokens: stopped, its workers with it */
+       YC_BOTRUN_UNCHANGED };     /* BT6: its check said the same as last time: nobody woken (one row, its time moved on) */
 
 /* CMD_QUEUE's ops. CMD_PROMPT while a turn runs queues the message, or (i1 1) steers it into the turn when
  * the agent can (Claude Code, Codex; not a "/" command), queued when it cannot */
@@ -520,7 +526,7 @@ enum {
                           the hits in batches as they are found, RES_SNAP then RES_DELTAs, each line "path \t line \t col \t len \t at \t text"
                           (core/fs/search.c); the last batch ends with the line "\tdone". A new query is a new key: letting go of
                           the old one stops its search */
-    RK_AGENTOPTS,      /* path "agent" or "agent \t model", id a thread or 0 (a draft): the options worked out for it (JSON, as
+    RK_AGENTOPTS,      /* path "agent" or "agent \t model", id a thread or 0 (a draft; n the bot whose home it is in): the options worked out for it (JSON, as
                           EV_CONFIG's) from the agent's catalog (probed or reported), the thread's choices and the person's last
                           picks (catalog.c): what a draft, an old thread or a switch not made yet shows. "pick:" the person's last
                           agent; "cmds:<agent>", "limits:<agent>" what its sessions reported (agents.c) */

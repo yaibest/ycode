@@ -59,6 +59,7 @@ void yc_yahost_install(void) {
         .agent_argv = yc_agent_argv,
         .agent_codex_args = yc_agent_codex_args,
         .agent_env = yc_agent_env,
+        .agent_full_arg = yc_agent_full_arg,
         .agent_find = yc_agent_find,
         .agent_gone = yc_agent_gone,
         .agent_start_model = yc_agent_start_model,

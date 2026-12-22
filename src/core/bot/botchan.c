@@ -4,7 +4,8 @@
  *   an event -> a bot's own message, or one seen before (its key: bot_events), dropped -> in a group, only when it is
  *   named -> only its owner and the members the owner added (12-13); others told so -> not too many an hour a person
  *   -> the thread that place talks in (bot_places; made the first time, in the bot's home) gets it, fenced, said who
- *   sent it (YC_FROM_CHANNEL: its memory takes nothing it says as the owner's) -> that turn's end: its last reply, unless
+ *   sent it (YC_FROM_CHANNEL: its memory takes nothing it says as the owner's, its thread runs a tier lower; the owner's
+ *   private chat is YC_FROM_OWNER_CHAT, as at the window: BT3) -> that turn's end: its last reply, unless
  *   it ends with NO_REPLY, into the outbox -> sent, again every 30 s while it cannot go, given up after a day.
  *
  * The words sent to a person on a channel are in English and Chinese both: the core has no language of its own. */
@@ -83,13 +84,17 @@ static void reply(int64_t chan, const char *ref, const char *text) {   /* into t
     send_now(id, chan, ref, text);
 }
 
-/* the message as the bot's thread gets it: who and where, outside the fence (ycode's words), theirs inside it */
-static char *prompt_of(const char *kind, const yc_ch_event *e, bool owner) {
+/* the message as the bot's thread gets it: who and where, outside the fence (ycode's words), theirs inside it. mine: the
+ * owner's own private chat: their words as they are, as at the window */
+static char *prompt_of(const char *kind, const yc_ch_event *e, bool owner, bool mine) {
     char when[40];
     time_t at = (time_t)(e->at ? e->at : yc_bot_now());
     struct tm tm;
     yb_localtime((int64_t)at, &tm);
     strftime(when, sizeof when, "%Y-%m-%dT%H:%M%z", &tm);
+    if (mine)
+        return yb_printf("[ycode event: %s \xc2\xb7 private chat \xc2\xb7 %s \xc2\xb7 from %s (your owner)]%s\n\n%s", kind_name(kind), when, e->from_name,
+                         e->cut ? " (It was longer; this is its start.)" : "", e->text);
     size_t n = strlen(e->text);
     int f = yc_fence_len(e->text, n, '<', 4), g = yc_fence_len(e->text, n, '>', 4);
     if (g > f) f = g;
@@ -124,13 +129,17 @@ void yc_botchan_event(int64_t chan, int64_t bot, const char *kind, const char *o
     if (too_many(chan, e->from_id, now, &first_over)) { yc_store_event_set(ev, EV_REFUSED, 0); if (first_over) reply(chan, e->ref, TOO_MANY); return; }
     int64_t project = yc_bot_project(bot);
     if (project <= 0) { yc_store_event_set(ev, EV_REFUSED, 0); return; }
-    char *text = prompt_of(kind, e, is_owner);
+    /* BT3: the owner's private chat is the owner speaking (its channel's switch may put it a tier lower); a group, or a
+     * member's private chat: a tier lower, whoever speaks */
+    bool mine = is_owner && e->place_kind == YC_CH_PRIVATE, low = !mine || yc_chan_owner_low(chan);
+    int from = mine ? YC_FROM_OWNER_CHAT : YC_FROM_CHANNEL;
+    char *text = prompt_of(kind, e, is_owner, mine);
     yc_thread *t = yc_thread_get(yc_store_place_thread(chan, e->place));
     if (t && (t->project != project || t->parent)) t = NULL;
-    if (t) yc_bot_send(t, text, YC_FROM_CHANNEL);   /* (working: queued, it goes when the turn ends) */
+    if (t) { yc_thread_low(t, low); yc_bot_send(t, text, from); }   /* (working: queued, it goes when the turn ends) */
     else {
         char *title = e->place_kind == YC_CH_PRIVATE ? yb_printf("%s \xc2\xb7 %s", kind_name(kind), e->from_name) : yb_printf("%s \xc2\xb7 group", kind_name(kind));
-        t = yc_bot_new_thread_as(project, title, text, YC_FROM_CHANNEL);
+        t = yc_bot_new_thread_as(project, title, text, from, low);
         free(title);
     }
     free(text);
@@ -188,7 +197,7 @@ int yc_botchan_reply_tool(yc_thread *t, const char *text) {
     if (!text || !*text) return 3;
     int64_t chan = 0;
     char *ref = NULL;
-    if (t->turn_from != YC_FROM_CHANNEL || t->parent || !yc_store_thread_place(t->id, &chan, &ref)) return 1;
+    if (!yc_from_channel(t->turn_from) || t->parent || !yc_store_thread_place(t->id, &chan, &ref)) return 1;
     int at = -1, free_at = 0;
     for (int i = 0; i < 16; i++) { if (replies[i].thread == t->id) at = i; if (!replies[i].thread) free_at = i; }
     if (at < 0) { at = free_at; replies[at].thread = t->id; replies[at].turn = t->turn; replies[at].n = 0; }
@@ -203,7 +212,7 @@ int yc_botchan_reply_tool(yc_thread *t, const char *text) {
 }
 
 void yc_botchan_turn_ended(yc_thread *t, const char *error) {
-    if (t->turn_from != YC_FROM_CHANNEL || t->parent) return;
+    if (!yc_from_channel(t->turn_from) || t->parent) return;
     int64_t chan = 0;
     char *ref = NULL;
     if (!yc_store_thread_place(t->id, &chan, &ref)) return;
@@ -226,7 +235,7 @@ static void q_free(question *q) {
 }
 
 void yc_botchan_permission(yc_thread *t, yc_item *it) {
-    if (t->turn_from != YC_FROM_CHANNEL || t->parent || !it->token) return;
+    if (!yc_from_channel(t->turn_from) || t->parent || !it->token) return;
     if (it->text.len > 3 && !strncmp(it->text.p, "{\"" YC_QUESTIONS_KEY "\"", strlen(YC_QUESTIONS_KEY) + 3)) return;   /* (a form: on the desktop) */
     int64_t chan = 0;
     char *ref = NULL;

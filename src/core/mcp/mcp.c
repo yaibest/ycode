@@ -86,33 +86,6 @@ static token *token_of(const char *auth) {
 
 /* ---- G45: a started thread's permission mode is the asker's, never wider ---- */
 
-/* the permission modes the agents name, strictest first (0 plans only, 1 asks for every change, 2 edits without
- * asking, 3 runs anything); -1 a name not known (never chosen for a thread started by another) */
-int yc_mode_rank(const char *v) {
-    static const struct { const char *name; int rank; } R[] = {
-        { "plan", 0 }, { "read-only", 0 },
-        { "default", 1 }, { "untrusted", 1 }, { "ask", 1 },
-        { "acceptEdits", 2 }, { "on-request", 2 }, { "workspace-write", 2 }, { "auto-edit", 2 }, { "agent", 2 },
-        { "never", 3 }, { "danger-full-access", 3 }, { "bypassPermissions", 3 }, { "full-auto", 3 }, { "auto", 3 }, { "yolo", 3 }, { "dontAsk", 3 },
-    };
-    for (size_t i = 0; v && i < sizeof R / sizeof R[0]; i++) if (!strcmp(R[i].name, v)) return R[i].rank;
-    return -1;
-}
-
-/* the value of a configOptions JSON's option of this category ("mode"), into out; false none */
-static bool current_of(const char *json, char *out, size_t cap) {
-    yyjson_doc *d = json ? yyjson_read(json, strlen(json), 0) : NULL;
-    size_t i, n;
-    yyjson_val *o;
-    bool got = false;
-    yyjson_arr_foreach(yyjson_doc_get_root(d), i, n, o) {
-        const char *c = ya_jstr(o, "category"), *v = ya_jstr(o, "currentValue");
-        if (c && v && !strcmp(c, "mode")) { yb_snprintf(out, cap, "%s", v); got = true; break; }
-    }
-    yyjson_doc_free(d);
-    return got;
-}
-
 /* the mode for a thread of `agent` started by `caller`, asked (NULL: none) or not: *err a refusal; the result malloc'd
  * ({"mode": value}, the new thread's choices) or NULL to leave it as its agent starts (nothing known of it) */
 /* a JSON object's text with key set to a string (json NULL: a new object) */
@@ -131,38 +104,20 @@ static char *yc_json_with(const char *json, const char *key, const char *value) 
 
 static char *child_choices(yc_thread *caller, const char *agent, const char *asked, const char **err) {
     *err = NULL;
-    char cap[64] = "";
-    if (!current_of(caller->config_json, cap, sizeof cap) && caller->want_config) {   /* not reported yet: as chosen */
-        yyjson_doc *d = yyjson_read(caller->want_config, strlen(caller->want_config), 0);
-        const char *v = ya_jstr(yyjson_doc_get_root(d), "mode");
-        if (v) yb_snprintf(cap, sizeof cap, "%s", v);
-        yyjson_doc_free(d);
-    }
-    int top = cap[0] && yc_mode_rank(cap) >= 0 ? yc_mode_rank(cap) : 1;   /* not known: asking for every change */
-    if (asked && yc_mode_rank(asked) > top) { *err = "That permission mode is wider than this thread's own: a started thread may not have more."; return NULL; }
-    if (asked && yc_mode_rank(asked) < 0) { *err = "No such permission mode."; return NULL; }
-    int limit = asked ? yc_mode_rank(asked) : top;
-    /* the agent's own modes (as it last reported them): the widest one within the limit */
-    const char *opts = yc_agent_opts_of(agent);
-    yyjson_doc *d = opts ? yyjson_read(opts, strlen(opts), 0) : NULL;
-    size_t i, n, j, k;
-    yyjson_val *o, *c;
-    const char *best = NULL;
-    int best_rank = -1;
-    yyjson_arr_foreach(yyjson_doc_get_root(d), i, n, o) {
-        const char *cat = ya_jstr(o, "category");
-        if (!cat || strcmp(cat, "mode")) continue;
-        yyjson_arr_foreach(yyjson_obj_get(o, "options"), j, k, c) {
-            const char *v = ya_jstr(c, "value");
-            int r = yc_mode_rank(v);
-            if (r >= 0 && r <= limit && r > best_rank) { best = v; best_rank = r; }
-        }
-    }
+    char *cap = yc_thread_mode(caller);
+    int rank = yc_mode_rank(cap), top = rank >= 0 ? rank : 1;   /* not known: asking for every change */
+    bool full = yc_mode_full(cap);
+    if (caller->bot_low && top > YC_MODE_LOW) { top = YC_MODE_LOW; full = false; }
     char *out = NULL;
-    if (best) out = yb_printf("{\"mode\":\"%s\"}", best);
-    else if (!d && caller->agent && !strcmp(caller->agent, agent) && (asked || cap[0])) out = yb_printf("{\"mode\":\"%s\"}", asked ? asked : cap);
-    yyjson_doc_free(d);
-    if (!out && !d) *err = NULL;   /* nothing known of that agent's modes: it starts as it does (its own default) */
+    if (asked && yc_mode_rank(asked) > top) *err = "That permission mode is wider than this thread's own: a started thread may not have more.";
+    else if (asked && yc_mode_rank(asked) < 0) *err = "No such permission mode.";
+    else {
+        char *best = yc_mode_within(agent, asked ? yc_mode_rank(asked) : top, asked ? yc_mode_full(asked) && full : full);
+        if (best) out = yb_printf("{\"mode\":\"%s\"}", best);
+        else if (caller->agent && !strcmp(caller->agent, agent) && (asked || cap)) out = yb_printf("{\"mode\":\"%s\"}", asked ? asked : cap);
+        free(best);   /* (none, another agent: nothing known of its modes: it starts as it does, its own default) */
+    }
+    free(cap);
     return out;
 }
 
@@ -361,15 +316,19 @@ static const char *status_name(const yc_thread *t) {
 static int64_t home_bot(const yc_thread *caller) { return caller && !caller->worktree ? yc_bot_of_project(caller->project) : 0; }
 static bool reaches(const yc_thread *caller, int64_t project) {
     if (project == caller->project) return true;
+    if (caller->bot_low) return false;   /* BT3: others speak in it: its own folder only */
     int64_t bot = home_bot(caller);
     return bot && yc_bot_may_go(bot, project);
 }
+
+/* BT3: a thread others speak in sees itself and what it started, not its owner's nor the bot's other conversations */
+static bool sees(const yc_thread *caller, const yc_thread *t) { return !caller->bot_low || t->id == caller->id || t->origin == caller->id; }
 
 /* the thread asked about, if the caller may see it: a project it reaches, not a sub-agent's conversation */
 static yc_thread *visible(const token *me, int64_t id) {
     yc_thread *caller = (yc_thread *)me, *t = yc_thread_get(id);
     if (!caller || !t || t->parent || !reaches(caller, t->project)) return NULL;
-    return t;
+    return sees(caller, t) ? t : NULL;
 }
 
 static char *last_reply(const yc_thread *t, bool *failed) {
@@ -657,7 +616,7 @@ static void call_tool(conn *c, token *me, const char *id, yyjson_val *params) {
         if (!where) { send_tool(c, id, perr, true); free(perr); return; }
         yb_buf b = { 0 };
         for (yc_thread *t = CORE.threads; t; t = t->next) {
-            if (t->parent || t->project != where) continue;
+            if (t->parent || t->project != where || !sees(caller, t)) continue;
             char *facts = t->origin == caller->id ? yc_thread_facts(t) : NULL;   /* J54: of the ones it started: model, spending */
             char *line = yb_printf("%lld\t%s\t%s\t%s%s%s%s\n", (long long)t->id, t->title ? t->title : "", t->agent ? t->agent : "?", status_name(t),
                                    t->id == caller->id ? "\t(this thread)" : t->driven == caller->id ? "\t(you drive it)" : "",
@@ -800,6 +759,7 @@ static void call_tool(conn *c, token *me, const char *id, yyjson_val *params) {
         if (me->origin) { send_tool(c, id, "A thread started by another one cannot start threads.", true); return; }
         if (started_by(me->id) >= MCP_STARTS) { send_tool(c, id, "This thread has started as many threads as it may.", true); return; }
         if (agent && !yc_agent_find(agent)) { send_tool(c, id, "No such agent.", true); return; }
+        if (!role && yc_bot_of_project(where) && yc_bot_agent(where)) agent = yc_bot_agent(where);   /* (in a bot's home with no role: it is the bot, on its agent) */
         const char *refusal = NULL;
         char *choices = child_choices(caller, agent ? agent : caller->agent, yyjson_get_str(yyjson_obj_get(args, "mode")), &refusal);
         if (refusal) { send_tool(c, id, refusal, true); free(choices); return; }

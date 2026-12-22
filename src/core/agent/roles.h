@@ -54,6 +54,7 @@ bool yc_role_id_ok(const char *id);
 bool yc_role_name_ok(const char *name);
 void yc_role_free(yc_role *r);
 void yc_roles_clear(yc_roles *rs);
+const yc_role *yc_role_find(const char *id);      /* roles.c: NULL none; good until the roles change */
 const yc_role *yc_role_named(const char *name);   /* roles.c: the one of that name (case aside), NULL none */
 
 #endif

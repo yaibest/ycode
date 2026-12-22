@@ -323,6 +323,17 @@ def tell_driver_answer(text):   # J57: the driver: a wait on the asking child re
     answered = "Answered" in ycode_call("send_to_thread", {"thread_id": child, "message": "Blue.", "reply_to": q})
     return "ask: ring=%d other=%d queued=%d bad=%d answered=%d" % (ring, other, queued, bad, answered)
 
+def low_limits(text):   # batch 21 BT3: only its own folder, only what it started itself
+    import re
+    m = re.search(r"lower tier (\d+) (\S+)", text)
+    if not m: return "low: bad"
+    other, project = int(m.group(1)), m.group(2)
+    listed = ("\n%d\t" % other) in "\n" + ycode_call("list_threads", {})
+    read = "No such thread" in ycode_call("read_thread", {"thread_id": other})
+    away = "No such project" in ycode_call("start_thread", {"task": "child: nothing", "agent": "mock-claude", "project": project, "worktree": False})
+    home = "Started thread" in ycode_call("start_thread", {"task": "child: nothing", "agent": "mock-claude", "worktree": False})
+    return "low: unseen=%d unread=%d stays=%d own=%d" % (not listed, read, away, home)
+
 def cross_project(text):   # batch 12 J55: a bot's home works in another project (its name the message's last word)
     name = text.split()[-1]
     if text.startswith("cross try"):
@@ -443,11 +454,13 @@ def turn(text):
             tu, rid = "toolu_w_" + uuid.uuid4().hex[:6], "w-" + uuid.uuid4().hex[:6]
             inp = {"file_path": "mock-output.txt", "content": "hi"}
             assistant([{"type": "tool_use", "id": tu, "name": "Write", "input": inp}])
-            ev = ANSWERS[rid] = [threading.Event(), None]
-            send({"type": "control_request", "request_id": rid, "request": {"subtype": "can_use_tool", "tool_name": "Write",
-                  "input": inp, "tool_use_id": tu}})
-            ev[0].wait(120)
-            res = ev[1] or {}
+            res = {"behavior": "allow"}
+            if "--permission-mode=bypassPermissions" not in sys.argv:   # (full access asks nothing, as Claude Code)
+                ev = ANSWERS[rid] = [threading.Event(), None]
+                send({"type": "control_request", "request_id": rid, "request": {"subtype": "can_use_tool", "tool_name": "Write",
+                      "input": inp, "tool_use_id": tu}})
+                ev[0].wait(120)
+                res = ev[1] or {}
             ok = res.get("behavior") == "allow"
             tool_result(tu, "Wrote mock-output.txt" if ok else "Denied: " + str(res.get("message", "")))
             say("wrote it" if ok else "did not write: " + str(res.get("message", ""))[:80])
@@ -654,6 +667,10 @@ def turn(text):
         say("remembered: " + ("yes" if "SEED-FACT" in sp else "no"))
     elif "use ycode tools" in text:   # ycode's MCP service, for real over HTTP
         say(use_ycode_tools())
+    elif "lower tier" in text:   # batch 21 (BOTFULL): what a conversation a tier under its bot may reach ("lower tier <thread> <project>")
+        say(low_limits(text))
+    elif "start hang child" in text:   # batch 21 (BOTCAP): a child whose turn takes no stop
+        say(slow_child(task="child: hang"))
     elif "start slow child" in text:   # J50
         say(slow_child())
     elif "report cards" in text:   # J60 ("report cards 8": that many children)

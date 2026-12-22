@@ -59,11 +59,11 @@ else echo "FAIL  third-party licenses (run tools/gen-third-party-licenses.py)"; 
 bad=$(grep -rnE '(^|[^_a-zA-Z>.])rename\(' "$ROOT/src" | grep -v '_posix\.c:\|yc_rename\|uv_fs_rename' || true)
 if [ -z "$bad" ]; then echo "ok    no rename() that would not replace a file on Windows"
 else echo "FAIL  rename() used (yb_fs_rename replaces on Windows too)"; head -5 <<<"$bad"; keep_out $LINENO; fail=1; fi
-# T2: every self-test option (YCODE_SELFTEST_<NAME> in selftest.c) is run here, by its whole name or as sock's <scenario>;
+# T2: every self-test option (YCODE_SELFTEST_<NAME> in selftest.c, bottests.c) is run here, by its whole name or as sock's <scenario>;
 # the ones only for looking by hand are listed with why
-manual="NPFBENCH CLAIM ENVGO_DROP DIRECTREAL REMOTEBENCH UPDATE SYNTAXES_MANY SNAPONLY STARTFRAMES LAYOUTSHOTS KITSHOTS STILL MCP_REAL STICKY_Y REALDISPATCH REALBG REALBGAGENT REALPROBE REALG7 REALKEEP REALUSAGE REALMCPHTTP TERMDUMP REALPI REALREVIEW REALSTEER DESK DESKHOST DESK_LAYOUT DESK_HOLD DESK_NO_TERM DESK_DROP"   # DESK_DROP: tests/desk-account-check.sh; DESK, DESKHOST, DESK_LAYOUT: tests/desk-ui-check.sh and desk-host-check.sh run them (below: "desk"); DESK_HOLD, DESK_NO_TERM: another machine as the host, by hand (docs/remote.md);    # CLAIM: a claim code from a platform's page, by hand (docs/remote.md); ENVGO_DROP: tools/orb-e2e.sh breaks the connection under it; DIRECTREAL: a real endpoint asked directly (docs/testing.md); REALPI: the real pi, REALREVIEW the real agy, REALSTEER the real omp (docs/testing.md); UPDATE: tools/test-update.sh runs it (a packaged app, by hand when releasing: docs/release-runbook.md); SYNTAXES_MANY: SYNTAXES with 70 files, for a small window's shot of the list; TERMDUMP: TERMATTACH prints the terminal when it gives up (debugging); REALDISPATCH: real agents dispatch a named role, costs turns (docs/testing.md); STICKY_Y: the tree scrolled that far for STICKY's shot (a long list looked at by hand); MCP_REAL: a real agent, costs a turn; SNAPONLY: a copied data folder's restore, looked at; STARTFRAMES: the first frames' shots; LAYOUTSHOTS: tools/shot-diff.sh's pictures (batch 14: the layout refactor compared byte for byte); KITSHOTS: tools/scene-shots.sh's (batch 18 step 4: the parts moved into YKit); STILL: animations off for a scene of tools/kit.scenes
+manual="NPFBENCH CLAIM ENVGO_DROP DIRECTREAL REMOTEBENCH UPDATE SYNTAXES_MANY SNAPONLY STARTFRAMES LAYOUTSHOTS KITSHOTS STILL MCP_REAL STICKY_Y REALDISPATCH REALBG REALBGAGENT REALPROBE REALG7 REALKEEP REALUSAGE REALMCPHTTP TERMDUMP REALPI REALREVIEW REALSTEER DESK DESKHOST DESK_LAYOUT DESK_HOLD DESK_NO_TERM DESK_DROP BOTREAL"   # DESK_DROP: tests/desk-account-check.sh; DESK, DESKHOST, DESK_LAYOUT: tests/desk-ui-check.sh and desk-host-check.sh run them (below: "desk"); DESK_HOLD, DESK_NO_TERM: another machine as the host, by hand (docs/remote.md);    # CLAIM: a claim code from a platform's page, by hand (docs/remote.md); ENVGO_DROP: tools/orb-e2e.sh breaks the connection under it; DIRECTREAL: a real endpoint asked directly (docs/testing.md); REALPI: the real pi, REALREVIEW the real agy, REALSTEER the real omp (docs/testing.md); UPDATE: tools/test-update.sh runs it (a packaged app, by hand when releasing: docs/release-runbook.md); SYNTAXES_MANY: SYNTAXES with 70 files, for a small window's shot of the list; TERMDUMP: TERMATTACH prints the terminal when it gives up (debugging); REALDISPATCH: real agents dispatch a named role, costs turns (docs/testing.md); STICKY_Y: the tree scrolled that far for STICKY's shot (a long list looked at by hand); MCP_REAL: a real agent, costs a turn; SNAPONLY: a copied data folder's restore, looked at; STARTFRAMES: the first frames' shots; LAYOUTSHOTS: tools/shot-diff.sh's pictures (batch 14: the layout refactor compared byte for byte); KITSHOTS: tools/scene-shots.sh's (batch 18 step 4: the parts moved into YKit); STILL: animations off for a scene of tools/kit.scenes
 unrun=""
-for n in $(grep -oE 'YCODE_SELFTEST_[A-Z0-9_]+' "$ROOT/src/ui/test/selftest.c" | sort -u | sed 's/^YCODE_SELFTEST_//'); do
+for n in $(grep -ohE 'YCODE_SELFTEST_[A-Z0-9_]+' "$ROOT/src/ui/test/selftest.c" "$ROOT/src/ui/test/bottests.c" | sort -u | sed 's/^YCODE_SELFTEST_//'); do
     grep -qE "^[^#]*YCODE_SELFTEST_$n\b|^sock \"[^\"]*\" $n " "$0" || [[ " $manual " == *" $n "* ]] || unrun="$unrun $n"
 done
 if [ -z "$unrun" ]; then echo "ok    every self-test option is run here"
@@ -2277,6 +2277,29 @@ if grep -q "selftest: botcron ontime=1 caught=1 missed=1 skipped=1 running=1 onc
    && grep -q "selftest: passed" <<<"$out" && grep -q "selftest: passed" <<<"$out2" && ! grep -q Sanitizer <<<"$out$out2"
 then echo "ok    bot automations: on time, caught up once, missed, skipped; left running is unknown after a restart"
 else echo "FAIL  bot automations"; grep "selftest: botcron\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out$out2" | head -6; keep_out $LINENO; fail=1; fi
+# batch 21 (docs/design/bot/assistant.md BT3): a bot's conversations with full access, each agent's own (the ACP one started with its
+# argument; the one with none its widest mode, answered for), nothing asked, what it sends out as wide; an automation a tier lower:
+# only its own folder, none of the bot's other conversations
+WORK_BF="$WORK/botfull"; rm -rf "$WORK_BF"; mkdir -p "$WORK_BF/data" "$WORK_BF/trash"; cp -R "$WORK/proj" "$WORK_BF/proj"
+"$PY" -I - "$WORK/data/agents.json" "$WORK_BF/data/agents.json" <<'PYEOF'
+import json, sys
+a = json.load(open(sys.argv[1]))
+a.append(dict(a[0], id="mock-full", name="Mock full", full_arg="--dangerously-skip-permissions"))
+json.dump(a, open(sys.argv[2], "w"))
+PYEOF
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK_BF/proj" YCODE_DATA_DIR="$WORK_BF/data" YCODE_TRASH_DIR="$WORK_BF/trash" YCODE_SHOT_DIR="$WORK/shots" \
+      YCODE_BOT_TICK=1 YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_BOTFULL=1 "$BIN" 2>&1)
+if grep -q "selftest: botfull claude=1 child=1 codex=1 widest=1 arg=1 low=1 limits=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    bot with full access: each agent's own, nothing asked; a tier lower: its own folder only"
+else echo "FAIL  bot with full access"; grep "selftest: botfull\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -6; keep_out $LINENO; fail=1; fi
+# batch 21 BT4: a run past its time stops, its own turn and its worker's, though neither takes the stop; three failures in a row
+# turn an automation off, its owner told (shots bot-capped, bot-stopped-itself)
+WORK_BL="$WORK/botcap"; rm -rf "$WORK_BL"; mkdir -p "$WORK_BL/data" "$WORK_BL/trash"; cp -R "$WORK/proj" "$WORK_BL/proj"; cp "$WORK/data/agents.json" "$WORK_BL/data/"
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK_BL/proj" YCODE_DATA_DIR="$WORK_BL/data" YCODE_TRASH_DIR="$WORK_BL/trash" YCODE_SHOT_DIR="$WORK/shots" \
+      YCODE_BOT_TICK=1 YCODE_RUN_SECS=5 YCODE_STOP_GRACE=1 YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_BOTCAP=1 "$BIN" 2>&1)
+if grep -q "selftest: botcap own=1 child=1 said=1 off=1 told=1 others=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    bot's caps: a run past its time stopped with its worker; three failures in a row turn an automation off"
+else echo "FAIL  bot's caps"; grep "selftest: botcap\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -6; keep_out $LINENO; fail=1; fi
 # the tray (bot step 2, plan 11): in the resident process the window starts (`ycode --core`: the core and the tray in
 # one); its menu: the background idle, the bot and its next time, a thread waiting with the icon's dot, the bot paused;
 # "quit" asks first while a bot has an automation (answered no)

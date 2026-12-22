@@ -1052,6 +1052,8 @@ static void cmd_force_stop(yc_thread *t) {
     yc_ev_turn_ended(t, "cancelled", NULL);
 }
 
+void yc_thread_force_stop(yc_thread *t) { cmd_force_stop(t); }
+
 /* a stop that did not take: past YC_STOP_GRACE the thread is unresponsive (EV_STATUS i2), it can be stopped by force */
 static void check_stops(void) {
     static double grace;
@@ -1072,6 +1074,78 @@ static void check_stops(void) {
 
 static void set_auto(yc_thread *t, bool on);   /* batch 15 AA: below, with yc_permission_auto */
 static void take_auto(yc_thread *t);
+static bool auto_allowed(const yc_thread *t);
+
+/* ---- batch 21 BT3: what a bot's conversations may do. Its owner's (at the window, their private chat, its automations'):
+ * the bot's own mode, full access unless its settings say another. One others speak in (a group, a member's private chat):
+ * a tier lower, looked at again at each message that comes ---- */
+enum { MADE_OWNER = 0, MADE_LOW, MADE_BY_AGENT };   /* how the thread cmd_new_thread makes now is made: BY_AGENT its mode is its starter's (G45) */
+static int made_how;
+
+static void mode_put(yc_thread *t, const char *mode) {   /* in effect now, or from its session's start */
+    char *was = yc_thread_mode(t);
+    if (mode && (!was || strcmp(was, mode))) {
+        if (t->drv) t->driver->set_config(t, "mode", mode);
+        else yc_want_put(t, "mode", mode);
+    }
+    free(was);
+}
+
+/* its bot's mode, unless the person chose another for it (chosen, NULL: they did not; a draft sends the one it shows) */
+static void bot_mode_start(yc_thread *t, const char *chosen) {
+    int64_t bot = yc_bot_of_project(t->project);
+    const char *bot_role = bot ? yc_bot_role(t->project) : NULL;
+    if (!bot || (t->role && bot_role && strcmp(t->role, bot_role))) return;   /* (another role working there: its own) */
+    bool answer = false;
+    char *mode = yc_bot_start_mode(bot, t->agent, &answer);
+    if (chosen && (!mode || strcmp(mode, chosen))) { free(mode); return; }
+    const yc_role *r = t->role ? yc_role_find(t->role) : NULL;
+    if (mode && r && !yc_role_mode_allowed(t, "mode", mode)) {   /* under its role's ceiling */
+        free(mode);
+        mode = yc_mode_within(t->agent, yc_mode_rank(r->mode), yc_mode_full(r->mode));
+        answer = false;
+    }
+    mode_put(t, mode);
+    if (answer && !t->auto_approve && auto_allowed(t)) set_auto(t, true);
+    free(mode);
+}
+
+void yc_thread_low(yc_thread *t, bool low) {
+    bool turned = t->bot_low != low;
+    if (turned) { t->bot_low = low; if (t->id > 0) yc_store_set_bot_low(t->id, low); }
+    if (!low) { if (turned) bot_mode_start(t, NULL); return; }
+    if (t->auto_approve) set_auto(t, false);
+    char *now = yc_thread_mode(t), *most = NULL;
+    int rank = yc_mode_rank(now);
+    if (turned || rank < 0 || rank > YC_MODE_LOW) {
+        most = yc_mode_within(t->agent, YC_MODE_LOW, false);
+        if (most && !yc_role_mode_allowed(t, "mode", most)) {
+            free(most);
+            most = yc_mode_within(t->agent, yc_mode_rank(yc_role_find(t->role)->mode), false);
+        }
+        mode_put(t, most);
+    }
+    free(most);
+    free(now);
+}
+
+/* its agent is another now: its bot's mode there */
+static void bot_mode_again(yc_thread *t) {
+    if (t->bot_low) { t->bot_low = false; yc_thread_low(t, true); }
+    else if (!t->origin) bot_mode_start(t, NULL);
+}
+
+void yc_bot_mode_changed(int64_t project) {
+    yc_thread *t = yc_bot_home_thread(yc_bot_of_project(project));
+    if (t && !t->bot_low) {
+        bool answer = false;
+        char *mode = yc_bot_start_mode(yc_bot_of_project(project), t->agent, &answer);
+        if (!answer && t->auto_approve) set_auto(t, false);
+        free(mode);
+        bot_mode_start(t, NULL);
+    }
+    yc_res_invalidate_kind(RK_AGENTOPTS);
+}
 
 /* A thread, made when its first message is sent (a draft until then is the UI's): it is made, then the
  * message goes as a prompt would. With no message (the self tests), only made. */
@@ -1079,7 +1153,7 @@ static void take_auto(yc_thread *t);
 static yc_thread *cmd_new_thread(int64_t project_id, const char *agent, bool worktree, const char *prompt, const char *files_json, const char *choices,
                                  const char *wt_opts, const char *name_from) {
     yc_project *p = yc_project_get(project_id);
-    if (!p) return NULL;
+    if (!p) { made_how = MADE_OWNER; return NULL; }
     const char *bot_agent = yc_bot_agent(p->id);   /* a bot's folder: its threads run its agent, in its folder */
     if (bot_agent && yc_agent_find(bot_agent)) { agent = bot_agent; worktree = false; wt_opts = NULL; }
     const char *bot_role = yc_bot_role(p->id);   /* step 6: as its role (its persona the system prompt) */
@@ -1109,6 +1183,12 @@ static yc_thread *cmd_new_thread(int64_t project_id, const char *agent, bool wor
     if (!role && bot_role && yc_role_name(bot_role)) role = yb_strdup(bot_role);
     if (role) { t->role = role; yc_store_set_role(t->id, role); }
     take_auto(t);   /* batch 15 AA3: the draft's switch (after the role: its ceiling) */
+    int how = made_how;
+    made_how = MADE_OWNER;
+    char *chosen = yc_want_get(t, "mode");
+    if (how == MADE_LOW) yc_thread_low(t, true);   /* BT3 */
+    else if (how == MADE_OWNER) bot_mode_start(t, chosen);
+    free(chosen);
     bool bot_home = false;   /* the bot page's draft: its main conversation when it has none */
     if (choices && *choices == '{') {
         yyjson_doc *cd = yyjson_read(choices, strlen(choices), 0);
@@ -1161,7 +1241,8 @@ void yc_thread_take_queue(yc_thread *to, yc_thread *from) {
 }
 
 /* an automation's run (bot/auto.c): a thread in the bot's folder, titled after it, its prompt sent */
-static yc_thread *bot_thread(int64_t project, const char *title, const char *prompt, int from, const char *choices) {
+static yc_thread *bot_thread(int64_t project, const char *title, const char *prompt, int from, const char *choices, bool low) {
+    made_how = low ? MADE_LOW : MADE_OWNER;
     yc_thread *t = cmd_new_thread(project, NULL, false, NULL, NULL, choices, NULL, NULL);
     if (!t) return NULL;
     if (title && *title) yc_ev_title(t, title);
@@ -1171,8 +1252,8 @@ static yc_thread *bot_thread(int64_t project, const char *title, const char *pro
     return t;
 }
 
-yc_thread *yc_bot_new_thread(int64_t project, const char *title, const char *prompt, const char *choices) { return bot_thread(project, title, prompt, YC_FROM_AUTO, choices); }
-yc_thread *yc_bot_new_thread_as(int64_t project, const char *title, const char *prompt, int from) { return bot_thread(project, title, prompt, from, NULL); }
+yc_thread *yc_bot_new_thread(int64_t project, const char *title, const char *prompt, const char *choices, bool low) { return bot_thread(project, title, prompt, YC_FROM_AUTO, choices, low); }
+yc_thread *yc_bot_new_thread_as(int64_t project, const char *title, const char *prompt, int from, bool low) { return bot_thread(project, title, prompt, from, NULL, low); }
 
 /* a thread made by the core itself (an agent's start_thread, mcp.c): origin the thread that asked (G40), choices its
  * options from the first turn (G45: its permission mode, capped by the asker's) */
@@ -1183,6 +1264,8 @@ yc_thread *yc_new_thread(int64_t project, const char *agent, bool worktree, cons
     yc_project *p = yc_project_get(project);
     if (!p) return NULL;
     /* made first without the message, so its origin is set before anything can ask for it (the branch's name from it) */
+    yc_thread *by = origin > 0 ? yc_thread_get(origin) : NULL;
+    made_how = by && by->bot_low ? MADE_LOW : MADE_BY_AGENT;   /* BT3: what it starts is as low as it is */
     yc_thread *t = cmd_new_thread(project, agent, worktree, NULL, NULL, choices, wt_opts, prompt);
     if (!t) return NULL;
     t->origin = origin;
@@ -1313,6 +1396,7 @@ static void switch_agent(yc_thread *t, const yc_agent *a, const char *role) {
     free(t->config_json); t->config_json = NULL;   /* the old agent's options: the new one reports its own */
     yb_replace(&t->agent, a->id);
     t->driver = a->driver;
+    bot_mode_again(t);   /* BT3 */
     yc_store_set_parked(t->id, t->handoff_from, t->parked);
     const char *was_name = was_role_name ? was_role_name : was ? was->name : "?", *to_name = yc_role_name(t->role);
     char *note = yc_t(note_id, was_name, to_name ? to_name : a->name);   /* (a role's name when it is one) */
@@ -1420,12 +1504,14 @@ static void cmd_set_agent(yc_thread *t, const char *agent, const char *model) {
         return;
     }
     if (!t->agent || strcmp(t->agent, a->id) || !same_role) {
-        if (!t->agent || strcmp(t->agent, a->id)) yc_config_now_clear(t);   /* J59: another agent's options */
+        bool other = !t->agent || strcmp(t->agent, a->id);
+        if (other) yc_config_now_clear(t);   /* J59: another agent's options */
         yb_replace(&t->agent, a->id);
         t->driver = a->driver;
         yb_replace(&t->role, role);
         if (t->id > 0) yc_store_set_role(t->id, t->role);
         if (role) { char *w = yc_role_want_on(role, a->id, t->want_config); free(t->want_config); t->want_config = w; }
+        if (other && yc_bot_of_project(t->project)) { free(yc_want_take(t, "mode")); bot_mode_again(t); }   /* BT3: the mode was the other agent's */
         yc_save_thread(t);
         yc_emit_thread(t);
     }
@@ -2384,7 +2470,7 @@ static void client_gone(void) { SERVE.idle_since = 0; check_linger(); }
  * the run saying so. The person's own threads wait for them as before ---- */
 #define UNATTENDED_SCAN 64   /* the last items looked at for requests (they are the turn's, at its end) */
 static bool unattended(const yc_thread *t) {
-    return t->driven > 0 || t->turn_from == YC_FROM_AUTO || t->turn_from == YC_FROM_CHANNEL || yc_autos_chain_bot(t, NULL);   /* (J51: a run's turns its reports woke) */
+    return t->driven > 0 || t->turn_from == YC_FROM_AUTO || yc_from_channel(t->turn_from) || yc_autos_chain_bot(t, NULL);   /* (J51: a run's turns its reports woke) */
 }
 
 void yc_queue_hold(yc_thread *t) { if (!t->queue_held) { t->queue_held = true; queue_emit(t); } }
@@ -2561,6 +2647,7 @@ static void load_thread(void *u, const yc_thread_row *r) {
     t->updated = r->updated;
     t->seen_turn = r->seen_turn;
     t->auto_approve = r->auto_approve;
+    t->bot_low = r->bot_low;
     t->title = yb_strdup(r->title ? r->title : "Thread");
     t->title[yb_utf8_trim(t->title, strlen(t->title))] = 0;   /* one cut inside a character before 2026-12-07 (saved again with the thread) */
     t->agent = yb_strdup(r->agent ? r->agent : "omp");

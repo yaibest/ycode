@@ -282,7 +282,8 @@ const char *yc_role_may_call(const yc_thread *caller, const char *who, bool name
         if (!named && !agent_callable(who)) return "Unless the person names it, do not hand work to that agent: do it yourself, or ask the person.";
     }
     const yc_role *me = yc_role_of_thread(caller);   /* a role that may not dispatch: only what the person named */
-    if (me && !me->dispatch && !named) return "This thread's role does not hand work to others unless the person names whom: do it yourself.";
+    const char *home = caller ? yc_bot_role(caller->project) : NULL;   /* (BT3: a bot, in its own home, hands work out) */
+    if (me && !me->dispatch && !named && !(home && !strcmp(home, me->id))) return "This thread's role does not hand work to others unless the person names whom: do it yourself.";
     return NULL;
 }
 

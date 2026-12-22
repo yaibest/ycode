@@ -705,7 +705,8 @@ static void cached_options(ui_thread *t) {
     const ui_config *mc = other ? NULL : config_of(t, "model");
     char path[256];
     yb_snprintf(path, sizeof path, "%s%s%s", agent, mc && mc->current ? "\t" : "", mc && mc->current ? mc->current : "");
-    const ui_res *r = ui_res_use((yc_rkey){ RK_AGENTOPTS, t->is_draft ? 0 : t->id, 0, path }, YC_PRIO_VISIBLE);
+    const ui_project *home = t->is_draft ? model_project(t->project) : NULL;
+    const ui_res *r = ui_res_use((yc_rkey){ RK_AGENTOPTS, t->is_draft ? 0 : t->id, home && home->bot ? (int)home->bot : 0, path }, YC_PRIO_VISIBLE);   /* (a bot's draft: its own mode) */
     bool other_key = !t->opts_path || strcmp(t->opts_path, path);   /* (another key's version is not this one's) */
     if (r && r->state == RS_READY && r->blob && (r->ver != t->opts_ver || other_key)) {
         model_draft_configs(t, r->blob);

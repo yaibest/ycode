@@ -356,6 +356,7 @@ typedef struct {
                                    * hand to the next tab the frame after one before it closes */
 } ui_tab;
 
+#define UI_BOT_NOTES 8
 typedef struct {
     ui_project *projects;
     int nprojects;
@@ -458,6 +459,9 @@ typedef struct {
     /* toasts to show this frame */
     char *toast_text;
     int toast_tone;
+    /* what bots have their owner know (EV_BOT_NOTE), taken by view.c each frame; past UI_BOT_NOTES the oldest goes */
+    struct { int64_t bot, thread; char title[256], body[512]; int tone; bool asks; } bot_notes[UI_BOT_NOTES];
+    int nbot_notes;
 } ui_model;
 
 extern ui_model M;

@@ -320,10 +320,25 @@ static char *apply_choices(const char *json, const char *agent, yyjson_val *want
     return out;
 }
 
-char *yc_catalog_options(const char *agent, const char *model_asked, const yc_thread *t) {
+/* a bot's draft (BT3): the mode its conversations start in, as a thread's choice would be */
+static char *bot_wants(int64_t bot, const char *agent) {
+    bool answer = false;
+    char *mode = bot ? yc_bot_start_mode(bot, agent, &answer) : NULL;
+    if (!mode) return NULL;
+    yyjson_mut_doc *m = yyjson_mut_doc_new(NULL);
+    yyjson_mut_val *o = yyjson_mut_obj(m);
+    yyjson_mut_doc_set_root(m, o);
+    yyjson_mut_obj_add_str(m, o, "mode", mode);
+    char *json = yyjson_mut_write(m, 0, NULL);
+    yyjson_mut_doc_free(m);
+    free(mode);
+    return json;
+}
+
+char *yc_catalog_options(const char *agent, const char *model_asked, const yc_thread *t, int64_t bot) {
     const yc_agent *a = yc_agent_find(agent);
     if (!a) return NULL;
-    char *wj = thread_wants(t, agent);
+    char *wj = t ? thread_wants(t, agent) : bot_wants(bot, agent);
     yyjson_doc *wd = wj ? yyjson_read(wj, strlen(wj), 0) : NULL;
     yyjson_val *wants = yyjson_doc_get_root(wd);
     yyjson_doc *pd = PREFS ? yyjson_read(PREFS, strlen(PREFS), 0) : NULL;

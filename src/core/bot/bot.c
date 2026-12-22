@@ -99,12 +99,21 @@ static void yc_emit_bot(const yc_bot *b) {
     m->i3 = (yc_autos_running(b->id) ? 1 : 0) | (yc_autos_has(b->id) ? 2 : 0) | (yc_bot_shown(b->id) ? 4 : 0) | ((pend > 255 ? 255 : pend) << 8) | ((wait > 255 ? 255 : wait) << 16);
     yc_thread *home = b->home_thread ? yc_thread_get(b->home_thread) : NULL;
     m->thread = home && home->project == b->project ? home->id : 0;
-    /* J51: its unattended settings (the dialog's), and J55's projects in them ("projects": {all, ids}) */
-    if (b->limits || b->projects) {
-        const char *l = b->limits && strlen(b->limits) >= 2 ? b->limits : "{}";
-        m->blob = b->projects ? yb_printf("%.*s%s\"projects\":%s}", (int)(strlen(l) - 1), l, strlen(l) > 2 ? "," : "", b->projects) : yb_strdup(l);
-        m->nblob = strlen(m->blob);
-    }
+    /* J51: its unattended settings (the dialog's), and J55's projects in them ("projects": {all, ids}; never chosen: all) */
+    const char *l = b->limits && strlen(b->limits) >= 2 ? b->limits : "{}";
+    m->blob = yb_printf("%.*s%s\"projects\":%s}", (int)(strlen(l) - 1), l, strlen(l) > 2 ? "," : "", b->projects ? b->projects : "{\"all\":true,\"ids\":[]}");
+    m->nblob = strlen(m->blob);
+    yc_emit(m);
+}
+
+void yc_bot_note(int64_t bot, int64_t thread, const char *title, const char *body, int tone) {
+    yc_msg *m = yc_msg_new(EV_BOT_NOTE);
+    m->ver = (uint64_t)bot;
+    m->project = yc_bot_project(bot);
+    m->thread = thread;
+    m->s1 = yb_strdup(title);
+    m->s2 = yb_strdup(body);
+    m->i1 = tone;
     yc_emit(m);
 }
 
@@ -127,12 +136,19 @@ static yyjson_val *lim(const yc_bot *b, yyjson_doc **d, const char *key) {
 static bool lim_bool(int64_t id, const char *key) { yyjson_doc *d; bool v = yyjson_get_bool(lim(bot_get(id), &d, key)); yyjson_doc_free(d); return v; }
 static int lim_int(int64_t id, const char *key) { yyjson_doc *d; int64_t v = yyjson_get_sint(lim(bot_get(id), &d, key)); yyjson_doc_free(d); return (int)v; }
 bool yc_bot_auto(int64_t id) { return lim_bool(id, "auto"); }
-/* its unattended mode (12-13): the agent's own permission mode its unattended runs start in, malloc'd, NULL none */
-char *yc_bot_unattended_mode(int64_t id) {
+/* BT3: the permission mode its conversations start in on that agent, malloc'd: the one its owner chose (on another agent the
+ * widest as wide), full access when they chose none; *answer: that agent has no mode asking for nothing, so YCode answers for
+ * it. NULL: nothing known of the agent's modes (it starts as it does) */
+char *yc_bot_start_mode(int64_t id, const char *agent, bool *answer) {
+    yc_bot *b = bot_get(id);
     yyjson_doc *d;
-    const char *v = yyjson_get_str(lim(bot_get(id), &d, "mode"));
-    char *out = v && *v ? yb_strdup(v) : NULL;
+    const char *v = yyjson_get_str(lim(b, &d, "mode"));
+    bool full = !v || !*v || !strcmp(v, YC_BOT_MODE_FULL);
+    char *out = full ? yc_mode_within(agent, YC_MODE_FULL, true)
+              : b && !strcmp(agent_of(b), agent) ? yb_strdup(v) : yc_mode_within(agent, yc_mode_rank(v) >= 0 ? yc_mode_rank(v) : 1, yc_mode_full(v));
     yyjson_doc_free(d);
+    const yc_agent *a = yc_agent_find(agent);
+    *answer = full && !yc_mode_full(out) && a && a->driver == &YA_DRIVER_ACP;   /* (pi has no modes and never asks) */
     return out;
 }
 bool yc_bot_resume(int64_t id) { return lim_bool(id, "resume"); }
@@ -155,6 +171,14 @@ bool yc_bot_still_ask(int64_t id, const char *words) {
     }
     yyjson_doc_free(d);
     return hit;
+}
+
+static char *bot_mode(const yc_bot *b) {   /* as its settings say it, malloc'd */
+    yyjson_doc *d;
+    const char *v = yyjson_get_str(lim(b, &d, "mode"));
+    char *out = yb_strdup(v && *v ? v : YC_BOT_MODE_FULL);
+    yyjson_doc_free(d);
+    return out;
 }
 
 /* CMD_BOT_LIMITS: kept as said, within their bounds (a line too long, too many lines: left out) */
@@ -185,7 +209,16 @@ void yc_bot_limits_set(int64_t id, const char *json) {
     char *s = yyjson_mut_write(m, 0, NULL);
     yyjson_mut_doc_free(m);
     yyjson_doc_free(d);
-    if (s && strlen(s) < BOT_LIMITS_MAX) { free(b->limits); b->limits = s; s = NULL; save(b); yc_emit_bot(b); }
+    if (s && strlen(s) < BOT_LIMITS_MAX) {
+        char *was = bot_mode(b);
+        free(b->limits); b->limits = s; s = NULL;
+        save(b);
+        yc_emit_bot(b);
+        char *now = bot_mode(b);
+        if (strcmp(was, now)) yc_bot_mode_changed(b->project);   /* (its main conversation follows; a draft shows it) */
+        free(was);
+        free(now);
+    }
     free(s);
 }
 
@@ -216,12 +249,13 @@ void yc_bot_projects_set(int64_t id, const char *json) {
 }
 
 /* may a thread of this bot's home work in that project? Asked at each call (the person's change counts at once). Its home
- * always; any project when "all"; else those listed. A bot's home is never another's to go to */
+ * always; any project when "all" (or never chosen); else those listed. A bot's home is never another's to go to */
 bool yc_bot_may_go(int64_t bot, int64_t project) {
     yc_bot *b = bot_get(bot);
     if (!b || project <= 0) return false;
     if (project == b->project) return true;
-    if (!b->projects || !yc_project_get(project) || bot_of_project(project)) return false;
+    if (!yc_project_get(project) || bot_of_project(project)) return false;
+    if (!b->projects) return true;   /* (BT3: its owner never chose: all of them) */
     yyjson_doc *d = yyjson_read(b->projects, strlen(b->projects), 0);
     yyjson_val *o = yyjson_doc_get_root(d);
     bool ok = yyjson_get_bool(yyjson_obj_get(o, "all"));

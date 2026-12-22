@@ -227,3 +227,14 @@ bot 还在完善，先做成默认关闭；同时每个 bot 可以关掉“作�
 - 家里的会话多一个 MCP 工具 `reply(text)`（`mcp.c`）：只在渠道开始的一轮里能用，把一句话马上发到这轮的消息来的那个聊天（回复那条消息），比如“在做了”、反问一句；每轮最多 5 次；照样遮掉主目录和密钥、走发件箱。最后一条回复照旧在这一轮结束时作为答复发出（以 `NO_REPLY` 结尾就不再发）。不是渠道的一轮里调用，回答它“没有地方可发”。
 - 自测 BOTTG 加了：把主人在 Telegram 的那个会话单独换到 mock Claude（P5b 的单个会话换 agent），主人发 `reply ops: on it now`，它调 `reply`，“on it now”先到，之后才是答复。
 
+
+## 第 21 批第 1 步：默认完全访问、低一档的会话、停得住的上限（2026-12-23，设计 [`design/bot/assistant.md`](design/bot/assistant.md) BT3、BT4）
+
+- **模式的表**在 `core/agent/modes.c`：每个 agent 的权限模式的宽窄（`yc_mode_rank` 0–3）、哪些什么都不问（`yc_mode_full`）、一个 agent 在某个宽度以内最宽的模式（`yc_mode_within`：先看它的会话报告过的，没有会话时 Claude、Codex 用写死的表）。派活的上限（G45）、bot 的起始模式、角色的上限都用它，不另写。
+- **bot 的起始模式**（`yc_bot_start_mode`）：`limits.mode` 没设或是 `full` 就是完全访问。主人新开的会话（`cmd_new_thread` 的 `MADE_OWNER`）从它开始；草稿把显示着的模式也带上来，所以只有“带来的和 bot 的不一样”才算主人自己选了别的。换 agent、改 bot 的模式时再来一次。没有“什么都不问”的 agent：最宽的模式加上会话的代为同意（AA）。
+- **启动参数**：`agents.json` 的 `full_arg`（内置的 `agy` 是 `--dangerously-skip-permissions`）。YAgent 0.5.0 的 ACP 驱动把它当成模式列表里多出来的一项 `full-access`：选了或离开时，等这一轮结束就重启进程、`session/resume`。它不记成这个 agent 的默认。
+- **低一档的会话**（`threads.bot_low`，schema 38）：群、成员的私聊、`permission: "low"` 的自动化，和它们派出去的。模式最多到 `YC_MODE_LOW`，不代为同意；只能去 bot 自己的文件夹（`reaches`），`list_threads` / `read_thread` 只看得到自己和自己派出去的（`sees`）。主人的私聊是 `YC_FROM_OWNER_CHAT`，和窗口里说的一样（`yc_from_owner`）；渠道的 `owner_low` 打开时也低一档。
+- **上限**（`bot/auto.c`）：到了时间或 token，`chain_stop` 停掉主会话和它驱动的所有会话的这一轮（主人自己开的那一轮不停），之后每秒再看一次，不理会停止的（`unresponsive`）强制结束。运行记成 `YC_BOTRUN_CAPPED`。轮数的上限照旧只拦下一轮。`agents.runTokensK` 默认 20000。
+- **连着 3 次失败**：在一次运行的链结束时数（`counted`）：失败、到上限、`changed` 检查出错算一次，成功清零，限额等待和主人停的不算。到 3 次关掉，发 `EV_BOT_NOTE`：窗口不在前面时是系统通知，在前面时是一条提示。重新打开就从 0 数起。
+- **在 bot 的文件夹里 `start_thread` 不写角色**：跑起来的是这个 bot 自己、用它的 agent，所以上限按它的 agent 算，不按参数里写的那个（写了 mock ACP、实际跑在 mock Claude 上时，曾经拿到别家 agent 的模式名）。
+- **自测**：BOTFULL、BOTCAP（`src/ui/test/bottests.c`，这一批的自测都放这里）；`test_bot` 的 `test_bot_check` 和 `at` / `until`。真实 agent 的 BOTREAL 是手动的：`YCODE_BOTREAL_AGENT=claude-code YCODE_TEST_MODEL=haiku`，写一个文件再用命令删掉。12-23 跑过 claude-code（haiku）、codex-cli（gpt-5.6-luna）、antigravity 1.6.2：三个都没有一次权限请求。

@@ -97,7 +97,7 @@
  *     tree.c      a layout's geometry as data (tree.h), built each frame; presets.c has A's and C's trees
  *     (split.c, stack.c: ykit's: ykit/split.h, ykit/stack.h)
  *   test/         selftest.c (YCODE_SELFTEST*), bench.c (YCODE_BENCH), record.c (YCODE_RECORD: frames for a video),
- *                 scenes.c (YCODE_SCENE: the website's scenes)
+ *                 scenes.c (YCODE_SCENE: the website's scenes), bottests.c (the bots' self tests of batch 21)
  *
  * Every part reads the read model (M) and acts only through actions.c. ui/ never includes
  * core/: it reaches the core through proto/ (msg.h, link.h) only (tools/check-deps.sh). */
@@ -1044,6 +1044,7 @@ bool ui_bot_test_automations(int64_t bot, int *n, int *runs, int *last_status);
 int ui_bot_test_runs(const char *name, int status);
 void ui_bot_test_edit(void);
 int64_t ui_bot_test_auto_id(int i);
+bool ui_bot_test_auto_on(int i);
 bool ui_term_setup(int64_t root, char *cmd, size_t cap, bool *wait, bool *agreed);   /* termpanel.c: run.json's worktree.setup */
 void ui_term_setup_agree(int64_t root, const char *cmd);
 void ui_setup_dialog(cui_ctx *ui);                       /* actions.c: asked before a new worktree runs it */

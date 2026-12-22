@@ -11,6 +11,13 @@ void selftest_after(cui_ctx *ui, cui_app *app);   /* after the frame is presente
 void selftest_raised(const char *args);            /* main.c: EV_RAISE came (a second launch), with its arguments */
 char *selftest_pick_allow(const char *options_json);   /* a permission request's option that allows once (malloc'd) */
 void selftest_shot(const char *name);              /* a screenshot after this frame, to YCODE_SHOT_DIR/<name>.png */
+/* for the self tests in files of their own (bottests.c) */
+#define STILL_WAITING(not_yet, since, secs) ((not_yet) && still_waiting_((since), (secs), __LINE__, #not_yet))
+bool still_waiting_(double since, double secs, int line, const char *what);   /* selftest.c, beside STILL_WAITING's words there */
+void selftest_done(const char *name);              /* a scenario's variable cleared: the next one, or the self test's own steps */
+bool selftest_shooting(void);                      /* a shot asked for, not taken yet */
+/* bottests.c: batch 21's scenarios (BOTFULL, BOTCAP, ...): one asked for goes a step (true), false none */
+bool selftest_bots(void);
 /* scenes.c: YCODE_SCENE, the website's scenes, run instead of the self test's steps */
 bool ui_scene_enabled(void);
 void ui_scene_frame(cui_ctx *ui, cui_app *app);
