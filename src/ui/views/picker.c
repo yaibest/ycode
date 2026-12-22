@@ -204,7 +204,8 @@ static const struct { int name; int keys; void (*run)(cui_ctx *); int group; } c
 };
 #define NCOMMANDS ((int)(sizeof commands / sizeof commands[0]))
 
-static bool command_off(int i) {   /* 12-10: the bots' commands, with bots off */
+static bool command_off(int i) {   /* 12-10: the bots' commands, with bots off; the remote desktop with none to show */
+    if (commands[i].name == TR_cmd_desk) return !ui_desk_can_toggle();
     return !ui_bots_on() && (commands[i].name == TR_cmd_new_bot || commands[i].name == TR_cmd_bot_automations);
 }
 

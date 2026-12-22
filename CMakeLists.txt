@@ -132,8 +132,13 @@ if(YCODE_NPF)
 endif()
 # libyremote (yaibest/libyremote, a submodule; docs/design/remote/desktop.md, plan 19): the remote desktop's engine and
 # control page. It takes the targets above (uv_a, yyjson, ybase, yos_*, monocypher, npf_common, cui, ykit) and ycode's
-# zstd (one copy of its symbols); its Opus is its own. Not in ycoded, not in the mobile client
-option(YCODE_DESK "Build the remote desktop (libyremote)" ON)
+# zstd (one copy of its symbols); its Opus is its own. Not in ycoded, not in the mobile client. macOS and Windows only:
+# libyremote has no screen, codec or input for Linux yet, where the window then has no remote desktop section at all
+if(APPLE OR WIN32)
+    option(YCODE_DESK "Build the remote desktop (libyremote)" ON)
+else()
+    option(YCODE_DESK "Build the remote desktop (libyremote)" OFF)
+endif()
 if(YCODE_NPF AND YCODE_DESK AND NOT YCODE_CLIENT_ONLY)
     set(YREMOTE_ZSTD_TARGET ycode_zstd CACHE STRING "" FORCE)
     set(YREMOTE_LIB_TESTS OFF CACHE BOOL "" FORCE)
@@ -429,14 +434,15 @@ if(NOT WIN32)
     target_link_libraries(ycode_sshwrap PRIVATE ybase uv_a)
 endif()
 
-# the phone apps' library's tests (ycode_client is defined with the client layer, above)
+# the phone apps' library's tests (ycode_client is defined with the client layer, above). proto/app.c is theirs too: GNU ld
+# reads the archives once, in order, and ybase, after ycode_client, is what needs YB_APP
 if(TARGET ycode_client)
-    add_executable(ycode_client_unit tests/client/test_client.c)
+    add_executable(ycode_client_unit tests/client/test_client.c src/proto/app.c)
     set_target_properties(ycode_client_unit PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON)
     target_include_directories(ycode_client_unit PRIVATE src)
     target_link_libraries(ycode_client_unit PRIVATE ycode_client)
     target_compile_definitions(ycode_client_unit PRIVATE YCODE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
-    add_executable(ycode_clientcheck tests/client/clientcheck.c)
+    add_executable(ycode_clientcheck tests/client/clientcheck.c src/proto/app.c)
     set_target_properties(ycode_clientcheck PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON)
     target_link_libraries(ycode_clientcheck PRIVATE ycode_client)
     if(YCODE_ASAN)
