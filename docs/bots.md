@@ -255,3 +255,13 @@ bot 还在完善，先做成默认关闭；同时每个 bot 可以关掉“作�
 | antigravity | 22 秒 |
 | claude-code（haiku） | 29 秒 |
 | codex-cli（gpt-5.6-luna） | 29 秒 |
+
+## 第 21 批第 3 步：角色和 bot 拆开（2026-12-23，BT1、BT2、BT10）
+
+- **bot 自己存定义**：`bots.def`（JSON，和 `roles.json` 里一条的字段一样，由 `roles_json.c` 读写），内存里是同一个 `yc_role`，id 是 `bot:<id>`。会话的 `role` 写这个 id；`yc_role_find("bot:<id>")` 转给 `yc_bot_def`，所以人设、技能和 MCP 的名单、续接身份都没有第二条路。`RK_ROLES` 除了角色还带一个 `"bots"` 数组；`CMD_ROLE` 的 `YC_ROLE_SET` 遇到 `bot:` 的 id 就改 bot 的记录。名字在 bot 和角色之间也不重。
+- **开始的模式在 `bots.limits.mode`**，不在定义里：没写就是完全访问。定义里的 `mode` 迁移时清掉。
+- **迁移**（`bot.c` 的 `split_all`，启动时、`roles.json` 还是版本 1 时做一次）：先把文件原样存成 `roles.before-bots.json`；有家的条目拷进 `bots.def`，它的会话改成 `bot:<id>`，自己的技能文件夹改名，条目从文件里拿掉；别的会话能派给它（`callable`）或者在别的项目里用过的，留下当角色，名字后加“（角色）”。原来的“最多允许”只有只读和要问的（宽度 0、1）带进 `limits.mode`；“自动”这一类变成完全访问，因为 12-23 定的默认就是它。`roles.json` 读不了时什么都不拿掉，用一份临时的定义，下次启动再试。更早的、条目已经没了的 bot 从文件夹里的 `SOUL.md` 取人设。
+- **角色可以不绑 agent**：`agent` 为空表示“和派活的一样”。模式的名字是各 agent 自己的，所以卡片上给三个不分 agent 的宽度（只读、要问、可以改文件），开始时由 `yc_role_mode_on` 换成那个 agent 里同样宽、没有就往严的方向最近的一个。换了 agent 的角色同样这样换。
+- **界面**：`views/roleform.c` 是角色和 bot 共用的字段（名字和头像、运行在、权限、技能和 MCP 名单、“高级”折叠）；`views/roles.c` 是角色页和角色卡片，没有角色时给三个模板；`views/botsettings.c` 是 bot 面板的设置（名字、人设、运行在、权限、负责的项目、技能，“高级”里是上限和“仍要问”）。输入框的 `@` 列表和新会话的执行者选择按 bot、角色、agent 三组排；在草稿里选 bot，是带着已经写的话去它那边开一个新对话。
+- **去掉的**：“给它建家”“拆掉它的家”“启用”“作为 bot”“在别的会话里使用”。
+- **自测**：BOTSPLIT（两次启动，中间用 `tests/botsplit.py` 把数据改回旧的样子）；`fuzz_roles` 多了 bot 定义和两个版本的种子。12-23 用真实数据的一份拷贝试过：两个 bot、9 个会话、人设都在，角色页是空的。

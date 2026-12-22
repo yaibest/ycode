@@ -825,12 +825,13 @@ int64_t yc_store_add_bot(const char *name, const char *agent) {
 }
 
 void yc_store_update_bot(const yc_bot_row *b) {
-    sqlite3_stmt *st = prep("UPDATE bots SET name = ?, folder = ?, project_id = ?, agent = ?, model = ?, mode = ?, paused = ?, role_id = ?, home_thread = ?, limits = ?, projects = ? WHERE id = ?");
+    sqlite3_stmt *st = prep("UPDATE bots SET name = ?, folder = ?, project_id = ?, agent = ?, model = ?, mode = ?, paused = ?, role_id = ?, home_thread = ?, limits = ?, projects = ?, def = ? WHERE id = ?");
     bind_text(st, 1, b->name); bind_text(st, 2, b->folder); sqlite3_bind_int64(st, 3, b->project); bind_text(st, 4, b->agent);
     bind_text(st, 5, b->model); bind_text(st, 6, b->mode); sqlite3_bind_int(st, 7, b->paused); bind_text(st, 8, b->role); sqlite3_bind_int64(st, 9, b->home_thread);
     bind_text(st, 10, b->limits);
     bind_text(st, 11, b->projects);
-    sqlite3_bind_int64(st, 12, b->id);
+    bind_text(st, 12, b->def);
+    sqlite3_bind_int64(st, 13, b->id);
     step_done(st);
 }
 
@@ -840,11 +841,34 @@ void yc_store_delete_bot(int64_t id) {
     step_done(st);
 }
 
+/* each its own statement and safe to do again (bots.def, saved after, says it was done) */
+void yc_store_bot_threads_over(int64_t project, const char *was, const char *now) {
+    static const char *const sql[] = {   /* ?1 the project, ?2 was, ?3 now */
+        "UPDATE items SET title = 'role:' || ?3 WHERE title = 'role:' || ?2 AND thread_id IN (SELECT id FROM threads WHERE project_id = ?1)",
+        "UPDATE threads SET parked = replace(parked, '#' || ?2 || '\"', '#' || ?3 || '\"') WHERE project_id = ?1 AND parked IS NOT NULL",
+        "UPDATE threads SET agent_next = replace(agent_next, 'role:' || ?2 || char(9), 'role:' || ?3 || char(9)) WHERE project_id = ?1 AND agent_next IS NOT NULL",
+        "UPDATE threads SET role = ?3 WHERE project_id = ?1 AND (role IS NULL OR role = ?2)",
+    };
+    for (size_t i = 0; i < sizeof sql / sizeof sql[0]; i++) {
+        sqlite3_stmt *st = prep(sql[i]);
+        sqlite3_bind_int64(st, 1, project); bind_text(st, 2, was); bind_text(st, 3, now);
+        step_done(st);
+    }
+}
+
+bool yc_store_role_used(const char *role, int64_t but) {
+    sqlite3_stmt *st = prep("SELECT 1 FROM threads WHERE role = ? AND project_id != ? AND deleted = 0 LIMIT 1");
+    bind_text(st, 1, role); sqlite3_bind_int64(st, 2, but);
+    bool yes = st && sqlite3_step(st) == SQLITE_ROW;
+    sqlite3_finalize(st);
+    return yes;
+}
+
 void yc_store_load_bots(void (*bot)(void *u, const yc_bot_row *b), void *u) {
-    sqlite3_stmt *st = prep("SELECT id, name, folder, project_id, agent, model, mode, paused, role_id, home_thread, limits, projects FROM bots ORDER BY id");
+    sqlite3_stmt *st = prep("SELECT id, name, folder, project_id, agent, model, mode, paused, role_id, home_thread, limits, projects, def FROM bots ORDER BY id");
     while (st && sqlite3_step(st) == SQLITE_ROW) {
         yc_bot_row b = { sqlite3_column_int64(st, 0), sqlite3_column_int64(st, 3), col(st, 1), col(st, 2), col(st, 4), col(st, 5), col(st, 6),
-                         sqlite3_column_int(st, 7) != 0, col(st, 8), sqlite3_column_int64(st, 9), col(st, 10), col(st, 11) };
+                         sqlite3_column_int(st, 7) != 0, col(st, 8), sqlite3_column_int64(st, 9), col(st, 10), col(st, 11), col(st, 12) };
         bot(u, &b);
     }
     sqlite3_finalize(st);

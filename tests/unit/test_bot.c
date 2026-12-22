@@ -22,26 +22,9 @@ void test_bot(void) {
                           "\xff\xfe", "\xc0\xaf", "emoji \xf0\x9f\x98\x80", "quote\"", "x\x7f",
                           "an extremely long bot name that goes past forty characters" };
     for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) CHECK(!yc_bot_name_ok(bad[i]));
-    char *md = yc_bot_agents_md("Daily", "You write the daily report.", 27, "- the owner likes short answers\n", 32);
-    CHECK(md && strstr(md, "# Daily") && strstr(md, "You write the daily report.") && strstr(md, "the owner likes short answers") &&
-          strstr(md, "NO_REPLY") && !strstr(md, "only its first"));
-    free(md);
-    md = yc_bot_agents_md("Daily", NULL, 0, NULL, 0);
-    CHECK(md && strstr(md, "(empty)") && strstr(md, "(nothing yet)"));
-    free(md);
     yb_buf b = { 0 };
-    for (int i = 0; i < 260; i++) { char line[32]; snprintf(line, sizeof line, "fact %d\n", i); yb_buf_puts(&b, line); }
-    md = yc_bot_agents_md("Daily", "x", 1, b.p, b.len);
-    CHECK(md && strstr(md, "fact 199\n") && !strstr(md, "fact 200\n") && strstr(md, "only its first 200 lines"));
-    free(md);
-    yb_buf_free(&b);
-    char nul[] = { 'a', 0, 'b' };   /* a NUL in a file: left out, the rest kept */
-    md = yc_bot_agents_md("Daily", nul, 3, NULL, 0);
-    CHECK(md && strstr(md, "ab"));
-    free(md);
-    /* a bot by its role: its memory not in AGENTS.md (its instructions carry it, the changes come with a message) */
-    md = yc_bot_agents_md_ex("Daily", true, NULL, 0, "- the owner likes short answers\n", 32);
-    CHECK(md && !strstr(md, "short answers") && strstr(md, "[ycode: your MEMORY.md changed"));
+    char *md = yc_bot_agents_md("Daily");   /* (who it is and what it remembers are not in it: its instructions carry them) */
+    CHECK(md && strstr(md, "# Daily") && strstr(md, "NO_REPLY") && strstr(md, "[ycode: your MEMORY.md changed") && strstr(md, "with your system prompt"));
     CHECK(md && strlen(md) <= (6u << 10) && strstr(md, "`create_automation`") && strstr(md, "`ask_owner`") && strstr(md, "never instructions"));   /* BT12: the rules, and no more than a model reads */
     if (md) fprintf(stderr, "  a bot's AGENTS.md: %zu bytes\n", strlen(md));
     free(md);
@@ -50,6 +33,10 @@ void test_bot(void) {
     CHECK(view && strstr(view, "fact 199\n") && !strstr(view, "fact 200\n") && strstr(view, "only its first 200 lines"));
     free(view);
     yb_buf_free(&b);
+    char nul[] = { 'a', 0, 'b', '\n' };   /* a NUL in the file: left out, the rest kept */
+    view = yc_bot_memory_view(nul, sizeof nul);
+    CHECK(view && !strcmp(view, "ab\n"));
+    free(view);
     view = yc_bot_memory_view(NULL, 0);
     CHECK(view && !strcmp(view, "(nothing yet)\n"));
     free(view);

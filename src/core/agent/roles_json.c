@@ -1,8 +1,8 @@
 /* Roles (batch 8 step 1, docs/design/roles/roles.md J1): roles.json read and written. Pure: text in, records out
  * (fuzz_roles); the file itself is roles.c's. The file:
- *   { "roles": [ { "id", "name", "icon", "color", "enabled", "agent", "model", "effort", "speed", "mode",
- *                  "background", "skill", "skills": [...], "mcp": [...], "mcp_only", "worktree", "callable", "sessions",
- *                  "dispatch" } ],
+ *   { "version": 2,
+ *     "roles": [ { "id", "name", "icon", "color", "agent", "model", "effort", "speed", "mode",
+ *                  "background", "skill", "skills": [...], "mcp": [...], "mcp_only", "worktree", "callable" } ],
  *     "agents": { "<agent id>": { "skill": "...", "callable": true } } }     the implicit roles' (agent:<id>) words
  * A role that breaks a rule (its id, its name, too long a background) is left out and named in *problems; past
  * YC_ROLES_MAX the rest are left out too. */
@@ -73,11 +73,12 @@ void yc_roles_clear(yc_roles *rs) {
     memset(rs, 0, sizeof *rs);
 }
 
-/* one role from its object: false (and why, a message id) when it breaks a rule */
-static bool role_of(yyjson_val *o, yc_role *r, const char **why) {
+/* one role from its object: false (and why, a message id) when it breaks a rule. as: its id, whatever the object says (a
+ * bot's), NULL its own */
+static bool role_of(yyjson_val *o, const char *as, yc_role *r, const char **why) {
     memset(r, 0, sizeof *r);
-    const char *id = yyjson_get_str(yyjson_obj_get(o, "id"));
-    if (!yc_role_id_ok(id)) { *why = "core-role-bad-id"; return false; }
+    const char *id = as ? as : yyjson_get_str(yyjson_obj_get(o, "id"));
+    if (!as && !yc_role_id_ok(id)) { *why = "core-role-bad-id"; return false; }
     yb_snprintf(r->id, sizeof r->id, "%s", id);
     bool long_bg = false, long_skill = false;
     r->name = str_or(o, "name", YC_ROLE_NAME_MAX, NULL);
@@ -85,7 +86,6 @@ static bool role_of(yyjson_val *o, yc_role *r, const char **why) {
     r->icon = str_or(o, "icon", 16, NULL);
     r->color = (int)yyjson_get_int(yyjson_obj_get(o, "color"));
     if (r->color < 0 || r->color > 64) r->color = 0;
-    r->enabled = bool_or(o, "enabled", true);
     r->agent = str_or(o, "agent", 128, NULL);
     r->model = str_or(o, "model", 200, NULL);
     r->effort = str_or(o, "effort", 64, NULL);
@@ -99,12 +99,18 @@ static bool role_of(yyjson_val *o, yc_role *r, const char **why) {
     r->nmcp = list_of(o, "mcp", r->mcp, YC_ROLE_LIST_MAX);
     r->mcp_only = bool_or(o, "mcp_only", false);
     r->worktree = bool_or(o, "worktree", true);
-    r->callable = bool_or(o, "callable", true);
-    r->dispatch = bool_or(o, "dispatch", false);
-    r->sessions = bool_or(o, "sessions", true);
-    r->bot = bool_or(o, "bot", true);
-    r->model_free = bool_or(o, "model_free", false);
+    r->callable = bool_or(o, "callable", true) && bool_or(o, "enabled", true) && bool_or(o, "sessions", true);   /* (version 1's three) */
     return true;
+}
+
+bool yc_role_parse_as(const char *json, size_t n, const char *id, yc_role *out, const char **why) {
+    memset(out, 0, sizeof *out);
+    *why = "core-role-bad";
+    yyjson_doc *d = json && n ? yyjson_read(json, n, 0) : NULL;
+    yyjson_val *o = yyjson_doc_get_root(d);
+    bool ok = yyjson_is_obj(o) && role_of(o, id, out, why);
+    yyjson_doc_free(d);
+    return ok;
 }
 
 bool yc_roles_parse(const char *json, size_t n, yc_roles *out, char **problems) {
@@ -115,6 +121,8 @@ bool yc_roles_parse(const char *json, size_t n, yc_roles *out, char **problems) 
     yyjson_val *root = yyjson_doc_get_root(d);
     if (d && !yyjson_is_obj(root)) { yyjson_doc_free(d); return false; }
     yc_roles_clear(out);   /* (only now: what out held is replaced, and freed) */
+    yyjson_val *ver = yyjson_obj_get(root, "version");
+    out->version = yyjson_is_int(ver) && yyjson_get_int(ver) > 1 ? YC_ROLES_VERSION : 1;
     yb_buf why = { 0 };
     yyjson_val *arr = yyjson_obj_get(root, "roles"), *o;
     size_t i, len;
@@ -123,7 +131,7 @@ bool yc_roles_parse(const char *json, size_t n, yc_roles *out, char **problems) 
         if (out->n == YC_ROLES_MAX) { yb_buf_puts(&why, YC_T("core-role-too-many")); yb_buf_puts(&why, "\n"); break; }
         const char *bad = NULL;
         yc_role r;
-        if (!role_of(o, &r, &bad)) {
+        if (!role_of(o, NULL, &r, &bad)) {
             const char *name = yyjson_get_str(yyjson_obj_get(o, "name"));
             char *line = yc_t(bad, name && strlen(name) < 80 ? name : "?", NULL);
             yb_buf_puts(&why, line);
@@ -157,38 +165,51 @@ bool yc_roles_parse(const char *json, size_t n, yc_roles *out, char **problems) 
 
 static void put_str(yyjson_mut_doc *d, yyjson_mut_val *o, const char *k, const char *v) { if (v && *v) yyjson_mut_obj_add_strcpy(d, o, k, v); }
 
-char *yc_roles_write(const yc_roles *rs, size_t *n) {
+static void role_put(yyjson_mut_doc *d, yyjson_mut_val *o, const yc_role *r) {
+    yyjson_mut_obj_add_strcpy(d, o, "id", r->id);
+    put_str(d, o, "name", r->name);
+    put_str(d, o, "icon", r->icon);
+    if (r->color) yyjson_mut_obj_add_int(d, o, "color", r->color);
+    put_str(d, o, "agent", r->agent);
+    put_str(d, o, "model", r->model);
+    put_str(d, o, "effort", r->effort);
+    put_str(d, o, "speed", r->speed);
+    put_str(d, o, "mode", r->mode);
+    put_str(d, o, "background", r->background);
+    put_str(d, o, "skill", r->skill);
+    yyjson_mut_val *sk = yyjson_mut_arr(d), *mc = yyjson_mut_arr(d);
+    for (int k = 0; k < r->nskills; k++) yyjson_mut_arr_add_strcpy(d, sk, r->skills[k]);
+    for (int k = 0; k < r->nmcp; k++) yyjson_mut_arr_add_strcpy(d, mc, r->mcp[k]);
+    yyjson_mut_obj_add_val(d, o, "skills", sk);
+    yyjson_mut_obj_add_val(d, o, "mcp", mc);
+    if (r->mcp_only) yyjson_mut_obj_add_bool(d, o, "mcp_only", true);
+    yyjson_mut_obj_add_bool(d, o, "worktree", r->worktree);
+    yyjson_mut_obj_add_bool(d, o, "callable", r->callable);
+}
+
+char *yc_role_write(const yc_role *r, size_t *n) {
+    yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
+    yyjson_mut_val *o = yyjson_mut_obj(d);
+    yyjson_mut_doc_set_root(d, o);
+    role_put(d, o, r);
+    char *s = yyjson_mut_write(d, 0, n);
+    yyjson_mut_doc_free(d);
+    return s;
+}
+
+char *yc_roles_write(const yc_roles *rs, size_t *n) { return yc_roles_write_with(rs, NULL, 0, n); }
+
+char *yc_roles_write_with(const yc_roles *rs, const yc_role *const *bots, int nbots, size_t *n) {
     yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
     yyjson_mut_val *root = yyjson_mut_obj(d), *arr = yyjson_mut_arr(d), *ag = yyjson_mut_obj(d);
     yyjson_mut_doc_set_root(d, root);
+    yyjson_mut_obj_add_int(d, root, "version", rs->version);
     yyjson_mut_obj_add_val(d, root, "roles", arr);
-    for (int i = 0; i < rs->n; i++) {
-        const yc_role *r = &rs->r[i];
-        yyjson_mut_val *o = yyjson_mut_arr_add_obj(d, arr);
-        yyjson_mut_obj_add_strcpy(d, o, "id", r->id);
-        put_str(d, o, "name", r->name);
-        put_str(d, o, "icon", r->icon);
-        if (r->color) yyjson_mut_obj_add_int(d, o, "color", r->color);
-        yyjson_mut_obj_add_bool(d, o, "enabled", r->enabled);
-        put_str(d, o, "agent", r->agent);
-        put_str(d, o, "model", r->model);
-        put_str(d, o, "effort", r->effort);
-        put_str(d, o, "speed", r->speed);
-        put_str(d, o, "mode", r->mode);
-        put_str(d, o, "background", r->background);
-        put_str(d, o, "skill", r->skill);
-        yyjson_mut_val *sk = yyjson_mut_arr(d), *mc = yyjson_mut_arr(d);
-        for (int k = 0; k < r->nskills; k++) yyjson_mut_arr_add_strcpy(d, sk, r->skills[k]);
-        for (int k = 0; k < r->nmcp; k++) yyjson_mut_arr_add_strcpy(d, mc, r->mcp[k]);
-        yyjson_mut_obj_add_val(d, o, "skills", sk);
-        yyjson_mut_obj_add_val(d, o, "mcp", mc);
-        if (r->mcp_only) yyjson_mut_obj_add_bool(d, o, "mcp_only", true);
-        yyjson_mut_obj_add_bool(d, o, "worktree", r->worktree);
-        yyjson_mut_obj_add_bool(d, o, "callable", r->callable);
-        yyjson_mut_obj_add_bool(d, o, "dispatch", r->dispatch);
-        if (!r->sessions) yyjson_mut_obj_add_bool(d, o, "sessions", false);
-        if (!r->bot) yyjson_mut_obj_add_bool(d, o, "bot", false);
-        if (r->model_free) yyjson_mut_obj_add_bool(d, o, "model_free", true);
+    for (int i = 0; i < rs->n; i++) role_put(d, yyjson_mut_arr_add_obj(d, arr), &rs->r[i]);
+    if (bots) {
+        yyjson_mut_val *bs = yyjson_mut_arr(d);
+        yyjson_mut_obj_add_val(d, root, "bots", bs);
+        for (int i = 0; i < nbots; i++) role_put(d, yyjson_mut_arr_add_obj(d, bs), bots[i]);
     }
     yyjson_mut_obj_add_val(d, root, "agents", ag);
     for (int i = 0; i < rs->nagents; i++) {

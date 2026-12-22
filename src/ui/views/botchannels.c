@@ -19,7 +19,7 @@ typedef struct {
     int64_t id;
     char kind[32], owner[129];
     int state;                 /* YC_CH_*, -1 not running */
-    bool enabled, token;
+    bool enabled, token, owner_low;   /* owner_low: what its owner says there runs a tier lower too (BT3) */
     person members[MEMBERS_SHOWN];
     int nmembers;
     person pending;            /* id "" none */
@@ -58,6 +58,7 @@ static void decode(int64_t bot, const ui_res *r) {
         c->state = (int)yyjson_get_int(yyjson_obj_get(o, "state"));
         c->enabled = yyjson_get_bool(yyjson_obj_get(o, "enabled"));
         c->token = yyjson_get_bool(yyjson_obj_get(o, "token"));
+        c->owner_low = yyjson_get_bool(yyjson_obj_get(o, "owner_low"));
         yyjson_arr_foreach(yyjson_obj_get(o, "members"), j, m, x)
             if (c->nmembers < MEMBERS_SHOWN && yyjson_is_str(x)) yb_snprintf(c->members[c->nmembers++].id, sizeof c->members[0].id, "%s", yyjson_get_str(x));
         yyjson_val *p = yyjson_obj_get(o, "pending");
@@ -76,7 +77,7 @@ static void decode(int64_t bot, const ui_res *r) {
 }
 
 /* the channel as it is, with the changes asked for: CMD_BOT_CHANNEL (the core wants the whole record) */
-typedef struct { const char *owner, *add, *drop, *token, *drop_request; int enabled; bool drop_pending; } change;
+typedef struct { const char *owner, *add, *drop, *token, *drop_request; int enabled; bool drop_pending, flip_low; } change;
 
 static void send(const chan_row *c, const change *ch) {
     yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
@@ -92,6 +93,7 @@ static void send(const chan_row *c, const change *ch) {
     yyjson_mut_obj_add_bool(d, o, "enabled", ch->enabled >= 0 ? ch->enabled != 0 : c ? c->enabled : true);
     if (ch->token && *ch->token) yyjson_mut_obj_add_strcpy(d, o, "token", ch->token);
     if (ch->drop_request) yyjson_mut_obj_add_strcpy(d, o, "drop_request", ch->drop_request);
+    if (ch->flip_low) yyjson_mut_obj_add_bool(d, o, "owner_low", !(c && c->owner_low));
     if (ch->drop_pending) yyjson_mut_obj_add_bool(d, o, "drop_pending", true);
     yc_msg *m = yc_msg_new(CMD_BOT_CHANNEL);
     m->ver = (uint64_t)BC.bot;
@@ -143,6 +145,11 @@ static void card(cui_ctx *ui, const chan_row *c) {
         char s[200];
         TRF(s, sizeof s, botch_owner_is, TS("id", c->owner));
         kit_text(ui, s, .small = true, .fill = true);
+        cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER) {   /* BT3: what this gives whoever holds that account */
+            if (kit_switch(ui, "bc-owner-full", !c->owner_low)) send(c, &(change){ .flip_low = true, .enabled = -1 });
+            kit_text(ui, TR(botch_owner_full), .fill = true);
+        }
+        kit_text(ui, TR(botch_owner_full_note), .small = true, .tone = KIT_TONE_DIM, .fill = true);
     } else if (c->pending.id[0]) {
         char s[320];
         TRF(s, sizeof s, botch_owner_wants, TS("name", c->pending.name), TS("id", c->pending.id));
@@ -184,7 +191,7 @@ static void card(cui_ctx *ui, const chan_row *c) {
     cui_pop_id(ui);
 }
 
-/* roles.c's home section: its channels */
+/* botsettings.c's: who can reach it */
 void ui_bot_channels_section(cui_ctx *ui, int64_t bot) {
     const ui_res *r = ui_res_use((yc_rkey){ RK_BOT_CHANNELS, bot, 0, NULL }, YC_PRIO_VISIBLE);
     decode(bot, r);

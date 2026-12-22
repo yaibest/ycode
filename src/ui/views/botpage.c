@@ -1,8 +1,8 @@
 /* The bot page (docs/design/bot/page.md P2, P3): what a thread of a bot's home shows (C's page, A's focused pane): its
  * conversation, the header naming the bot (chat.c asks ui_bot_page_drawing), and beside it the bot's panel: Chats (its
- * main conversation first, side ones, what they sent out under them; a new topic; a new main conversation, asked
+ * main conversation first, the others, what they sent out under them; a new topic; a new main conversation, asked
  * first), Activity (RK_BOT_ACTIVITY: runs, memory changes, work sent out), Memory, Automations and Settings (the
- * dialogs' bodies: botmemory.c, bots.c, roles.c). Narrower than BOT_NARROW the open panel covers the conversation.
+ * dialogs' bodies: botmemory.c, bots.c; botsettings.c). Narrower than BOT_NARROW the open panel covers the conversation.
  * The sidebar's bot rows (threadlist.c) open it with ui_bot_page_open. The records are the core's (EV_BOT, threads). */
 #include "ui/ui_internal.h"
 #include "client/res.h"
@@ -30,8 +30,7 @@ static struct {
     int64_t last_bot;        /* the bot whose page was drawn last: another one (or the same come back to) is fresh */
     int tab;
     int64_t ask_new;         /* "start a new main conversation?" asked for this bot, 0 none */
-    char ask_home[33];       /* "give it a home?" asked for this bot (its role's id) from the sidebar, "" none */
-    char wait_home[33];      /* its home asked for: its page opened when it is there */
+    bool want_panel;         /* its settings asked for: the panel shown whatever the width */
     bool bench_was;          /* P5a: the workbench was open the last frame drawn (closed since: the place is left empty) */
 } BP;
 
@@ -41,7 +40,7 @@ const ui_bot *ui_bot_page_drawing(void) { return drawing; }
 const ui_bot *ui_bot_page_bot(const ui_thread *t) {   /* the bot whose home t (or its draft) is in, NULL none */
     const ui_project *p = t ? model_project(t->project) : NULL;
     const ui_bot *b = p && p->bot ? model_bot(p->bot) : NULL;
-    return b && b->project > 0 && ui_bot_shown(b) ? b : NULL;   /* (12-10: bots off, or a plain role's home: a thread as any) */
+    return b && b->project > 0 && ui_bot_shown(b) ? b : NULL;   /* (bots off: a thread as any) */
 }
 
 void ui_bot_page_open(int64_t id) {
@@ -53,6 +52,13 @@ void ui_bot_page_open(int64_t id) {
     ui_thread *h = b->home_thread ? model_thread(b->home_thread) : NULL;
     if (h) ui_select_thread(h->id);
     else ui_new_thread(b->project, false);   /* its draft: the first message makes its main conversation */
+}
+
+void ui_bot_settings_open(int64_t id) {
+    ui_bot_page_open(id);
+    BP.tab = TAB_SETTINGS;
+    BP.want_panel = true;
+    M.panel_open = false;   /* (the workbench in its place) */
 }
 
 /* P5a: C's panel (the workbench: files, tabs, changes, the terminal) and the bot's panel take the same place: the
@@ -317,12 +323,12 @@ static void panel(cui_ctx *ui, const ui_bot *b) {
     cui_column(ui, .id = "bp-body", .width = CUI_FILL, .height = CUI_FILL, .clip = true, .opacity = 0.35f + 0.65f * seen) {
         if (BP.tab == TAB_CHATS) chats_tab(ui, b, h);
         else if (BP.tab == TAB_ACTIVITY) activity_tab(ui, b, h);
+        else if (BP.tab == TAB_SETTINGS) ui_bot_settings(ui, b);
         else cui_scroll(ui, .id = "bp-scroll", .width = CUI_FILL, .height = CUI_FILL) {
             if (test_scroll >= 0 && test_scroll_frames-- > 0) cui_scroll_jump(ui, "bp-scroll", test_scroll);
             cui_column(ui, .width = CUI_FILL, .pad = 14, .gap = 10) {
                 if (BP.tab == TAB_MEMORY) ui_bot_memory_panel(ui, b->id);
-                else if (BP.tab == TAB_AUTOS) ui_bot_automations_panel(ui, b->id);
-                else if (b->role) ui_role_panel(ui, b->role);
+                else ui_bot_automations_panel(ui, b->id);
             }
         }
     }
@@ -368,47 +374,8 @@ static void ask_new(cui_ctx *ui) {   /* "start a new main conversation?" */
     if (!open) BP.ask_new = 0;
 }
 
-/* a bot with no home yet, picked in the sidebar: "give it a home?" (its own conversations, memory, automations) */
-void ui_bot_page_ask_home(const char *role_id) { yb_snprintf(BP.ask_home, sizeof BP.ask_home, "%s", role_id ? role_id : ""); }
-
-void ui_bot_page_arrived(const ui_bot *b) {
-    if (!BP.wait_home[0] || !b->role || strcmp(b->role, BP.wait_home) || b->project <= 0 || !model_project(b->project)) return;
-    BP.wait_home[0] = 0;
-    ui_bot_page_open(b->id);
-}
-
-static void ask_home(cui_ctx *ui) {
-    const ui_role *r = ui_role_find(BP.ask_home);
-    if (!r || ui_bot_of_role(r->id)) { BP.ask_home[0] = 0; return; }
-    bool open = true;
-    char title[160];
-    TRF(title, sizeof title, botpage_home_title, TS("name", r->name));
-    kit_dialog(ui, title, &open, .width = 460, .description = TR(botpage_home_desc)) {
-        kit_dialog_footer(ui) {
-            if (kit_button(ui, "Cancel", TR(common_cancel), KIT_BUTTON_GHOST, true)) open = false;
-            if (kit_button(ui, "Make", TR(botpage_start), KIT_BUTTON_PRIMARY, true)) {
-                yc_msg *m = yc_msg_new(CMD_BOT_CREATE);
-                m->s4 = yb_strdup(r->id);
-                yc_core_send(m);
-                yb_snprintf(BP.wait_home, sizeof BP.wait_home, "%s", r->id);
-                open = false;
-            }
-        }
-    }
-    if (!open) BP.ask_home[0] = 0;
-}
-
 void ui_bot_page_dialogs(cui_ctx *ui) {
     if (BP.ask_new) ask_new(ui);
-    if (BP.ask_home[0]) ask_home(ui);
-}
-bool ui_bot_page_test_home_asked(void) { return BP.ask_home[0] != 0; }
-void ui_bot_page_test_make_home(void) {   /* self test: as if "Make its home" were clicked */
-    yc_msg *m = yc_msg_new(CMD_BOT_CREATE);
-    m->s4 = yb_strdup(BP.ask_home);
-    yc_core_send(m);
-    yb_snprintf(BP.wait_home, sizeof BP.wait_home, "%s", BP.ask_home);
-    BP.ask_home[0] = 0;
 }
 void ui_bot_page_test_new_main(int64_t bot) { BP.ask_new = bot; }
 
@@ -428,7 +395,7 @@ void ui_bot_page(cui_ctx *ui, ui_thread *t, const ui_bot *b) {
     if (BP.last_bot != b->id || frame > drawn_frame + 1) { BP.fresh = true; BP.last_bot = b->id; }
     drawn_frame = frame;
     bool on_bench = bench();   /* P5a: the workbench closed here: the place is empty (closing is closing), not the bot's panel */
-    if (BP.fresh) { BP.fresh = false; BP.shut = w < BOT_NARROW; BP.bench_was = on_bench; }   /* narrow: the conversation first, the panel on asking */
+    if (BP.fresh) { BP.fresh = false; BP.shut = w < BOT_NARROW && !BP.want_panel; BP.want_panel = false; BP.bench_was = on_bench; }   /* narrow: the conversation first, the panel on asking */
     if (BP.bench_was && !on_bench) BP.shut = true;
     BP.bench_was = on_bench;
     bool open = !BP.shut && !on_bench, narrow = w < BOT_NARROW, cover = open && narrow;

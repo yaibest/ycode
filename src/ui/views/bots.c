@@ -29,20 +29,21 @@ const ui_bot *model_bot(int64_t id) {
     return NULL;
 }
 
-const ui_bot *ui_bot_of_role(const char *role) {
-    for (int i = 0; role && *role && i < M.nbots; i++) if (M.bots[i].role && !strcmp(M.bots[i].role, role)) return &M.bots[i];
-    return NULL;
-}
-
-/* 12-10: bots off (the default) or a plain role: no Bots section, no bot page, no home made, no automation run. Its
- * home, if it has one, stays as it is */
+/* 12-10: bots off (the default): no Bots section, no bot page, no automation run; what there is stays as it is */
 bool ui_bots_on(void) { return ui_pref(PREF_BOTS) != 0; }
-bool ui_role_is_bot(const ui_role *r) { return ui_bots_on() && (!r || r->bot); }
-bool ui_bot_shown(const ui_bot *b) { return b && ui_role_is_bot(b->role ? ui_role_find(b->role) : NULL); }
+bool ui_bot_shown(const ui_bot *b) { return b && ui_bots_on(); }
+
+/* a new conversation with it, at its own place, `text` in its composer (the draft it was written in is the caller's to empty) */
+void ui_bot_ask(int64_t bot, const char *text) {
+    const ui_bot *b = model_bot(bot);
+    if (!b || b->project <= 0 || !model_project(b->project)) return;
+    ui_new_thread(b->project, false);
+    ui_thread *d = model_draft(b->project, false);
+    if (d && text && *text) { yb_snprintf(ui_draft(d), UI_DRAFT_CAP, "%s", text); d->caret_end = true; }
+}
 
 /* model.c: a bot as the core says; one made from here and now there opens its draft */
 void ui_bot_arrived(const ui_bot *b) {
-    ui_bot_page_arrived(b);   /* (its home asked for from the sidebar: its page) */
     if (!B.waiting[0] || strcmp(B.waiting, b->name) || b->project <= 0 || !model_project(b->project)) return;
     B.waiting[0] = 0;
     ui_bot_page_open(b->id);   /* made from here: its page, on its draft */
@@ -527,9 +528,9 @@ static void autos_body(cui_ctx *ui, const ui_bot *bot, const ui_res *r, bool dia
         }
     }
     kit_actions(ui, dialog) {
-        const ui_bot *ob = dialog ? model_bot(A.bot) : NULL;   /* step 6: who it is: its role (persona, agent, model); the panel has its own tabs */
-        if (ob && ob->role && ui_role_find(ob->role) && kit_button(ui, "bot-role", TR(bot_edit_role), KIT_BUTTON_GHOST, true)) { A.open = false; ui_role_open(ob->role); }
-        if (ob && kit_button(ui, "bot-memory", TR(role_home_memory), KIT_BUTTON_GHOST, true)) { int64_t id = ob->id; A.open = false; ui_bot_memory(id); }
+        const ui_bot *ob = dialog ? model_bot(A.bot) : NULL;   /* who it is, what it runs on; the panel has its own tabs */
+        if (ob && kit_button(ui, "bot-role", TR(bot_settings), KIT_BUTTON_GHOST, true)) { int64_t id = ob->id; A.open = false; ui_bot_settings_open(id); }
+        if (ob && kit_button(ui, "bot-memory", TR(bot_memory), KIT_BUTTON_GHOST, true)) { int64_t id = ob->id; A.open = false; ui_bot_memory(id); }
         if (kit_button(ui, "auto-add", TR(bot_auto_add), KIT_BUTTON_PRIMARY, true)) edit(NULL);
     }
 }

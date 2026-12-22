@@ -29,6 +29,20 @@ bool yc_mode_full(const char *v) {
     return false;
 }
 
+/* a JSON object's text with key set to a string (json NULL: a new object) */
+char *yc_json_with(const char *json, const char *key, const char *value) {
+    yyjson_doc *d = json ? yyjson_read(json, strlen(json), 0) : NULL;
+    yyjson_mut_doc *md = yyjson_mut_doc_new(NULL);
+    yyjson_mut_val *o = yyjson_is_obj(yyjson_doc_get_root(d)) ? yyjson_val_mut_copy(md, yyjson_doc_get_root(d)) : yyjson_mut_obj(md);
+    yyjson_mut_doc_set_root(md, o);
+    yyjson_mut_obj_remove_key(o, key);
+    yyjson_mut_obj_add_strcpy(md, o, key, value);
+    char *s = yyjson_mut_write(md, 0, NULL);
+    yyjson_mut_doc_free(md);
+    yyjson_doc_free(d);
+    return s;
+}
+
 char *yc_config_current(const char *json, const char *category) {
     yyjson_doc *d = json ? yyjson_read(json, strlen(json), 0) : NULL;
     size_t i, n;

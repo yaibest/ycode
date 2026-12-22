@@ -2198,16 +2198,17 @@ WORK_BOT="$WORK/bot"; rm -rf "$WORK_BOT"; mkdir -p "$WORK_BOT/data" "$WORK_BOT/t
 cp "$WORK/data/agents.json" "$WORK_BOT/data/"   # (its own data: a bot project does not show in the others' lists)
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK_BOT/proj" YCODE_DATA_DIR="$WORK_BOT/data" YCODE_TRASH_DIR="$WORK_BOT/trash" YCODE_SHOT_DIR="$WORK/shots" \
       YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_BOT=1 "$BIN" 2>&1)
-# (J7: as a bot from before: its role gone from roles.json, a SOUL.md in its folder; the second run moves it over)
+# (as a bot from before: no definition of its own, its role gone, a SOUL.md in its folder; the second run takes it from there)
 "$PY" -I - "$WORK_BOT/data" <<'PYEOF'
-import json, os, sys
+import os, sqlite3, sys
 d = sys.argv[1]
-p = os.path.join(d, "roles.json")
-r = json.load(open(p))
-r["roles"] = [x for x in r.get("roles", []) if x.get("name") != "Daily"]
-json.dump(r, open(p, "w"))
+db = sqlite3.connect(os.path.join(d, "state.sqlite"))
+db.execute("UPDATE bots SET def=NULL, role_id='gone-1'")
+db.commit()
+db.close()
 for f in os.listdir(os.path.join(d, "bots")):
-    open(os.path.join(d, "bots", f, "SOUL.md"), "w").write("LEGACY-SOUL-7: you write the daily report.\n")
+    if os.path.isdir(os.path.join(d, "bots", f)):
+        open(os.path.join(d, "bots", f, "SOUL.md"), "w").write("LEGACY-SOUL-7: you write the daily report.\n")
 PYEOF
 out2=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK_BOT/proj" YCODE_DATA_DIR="$WORK_BOT/data" YCODE_TRASH_DIR="$WORK_BOT/trash" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_BOT=2 "$BIN" 2>&1)
@@ -2245,7 +2246,7 @@ if grep -q "selftest: window clamped" <<<"$out"; then   # a screen smaller than 
 else
 out2=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK_BP/proj" YCODE_DATA_DIR="$WORK_BP/data" YCODE_TRASH_DIR="$WORK_BP/trash" YCODE_SHOT_DIR="$WORK/shots" \
       YCODE_WINDOW=900x700 YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_BOTPAGE=2 "$BIN" 2>&1)
-if grep -q "selftest: botpage row=1 drafted=1 main=1 listed=1 activity=1 tabs=3 asked=1 in_a=1 card=1 homeless=1 reopened=1" <<<"$out" && grep -q "selftest: botpage covered=1" <<<"$out2" \
+if grep -q "selftest: botpage row=1 drafted=1 main=1 listed=1 activity=1 tabs=3 asked=1 in_a=1 card=1 cleared=1" <<<"$out" && grep -q "selftest: botpage covered=1" <<<"$out2" \
    && grep -q "selftest: passed" <<<"$out" && grep -q "selftest: passed" <<<"$out2" && ! grep -q Sanitizer <<<"$out$out2"
 then echo "ok    bot page: opened from its row, its main conversation, chats, activity, tabs, A, narrow"
 else echo "FAIL  bot page"; grep "selftest: botpage\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out$out2" | head -6; keep_out $LINENO; fail=1; fi
@@ -2327,6 +2328,16 @@ if grep -q "selftest: botask made=1 card=1 quiet=1 woke=1 selfoff=1 proposed=1 a
    grep -q "selftest: botask expired=1" <<<"$out" && [ "$(grep -c "selftest: passed" <<<"$out")" = 3 ] && ! grep -q Sanitizer <<<"$out"
 then echo "ok    bot's own automations and questions: made, proposed, woken by what is new, answered, after a restart, expired"
 else echo "FAIL  bot's own automations and questions"; grep "selftest: botask\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -6; keep_out $LINENO; fail=1; fi
+# batch 21 BT2: the bots of a data folder from before (entries of roles.json) split off at start: their own definitions, their threads
+# running as them; one agents could call stays as a role of its own name (two starts, tests/botsplit.py between; shot roles-split)
+WORK_BS="$WORK/botsplit"; rm -rf "$WORK_BS"; mkdir -p "$WORK_BS/data" "$WORK_BS/trash"; cp -R "$WORK/proj" "$WORK_BS/proj"; cp "$WORK/data/agents.json" "$WORK_BS/data/"
+botsplit() { env YCODE_AGENT=mock YCODE_SELFTEST="$WORK_BS/proj" YCODE_DATA_DIR="$WORK_BS/data" YCODE_TRASH_DIR="$WORK_BS/trash" YCODE_SHOT_DIR="$WORK/shots" \
+      YCODE_WINDOW=900x700 YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md "$@" "$BIN" 2>&1; }
+out=$(botsplit YCODE_SELFTEST_BOTSPLIT=1; "$PY" -I "$ROOT/tests/botsplit.py" "$WORK_BS/data"; botsplit YCODE_SELFTEST_BOTSPLIT=2; "$PY" -I "$ROOT/tests/botsplit.py" "$WORK_BS/data" check)
+if grep -q "selftest: botsplit made=1" <<<"$out" && grep -q "selftest: botsplit split=1 threads=1 listed=1" <<<"$out" && grep -q "botsplit own=1 mode=1 left=1 backup=1 stale=0" <<<"$out" &&
+   [ "$(grep -c "selftest: passed" <<<"$out")" = 2 ] && ! grep -q Sanitizer <<<"$out"
+then echo "ok    bots from before split from the roles: definitions, permission, threads, what stays a role"
+else echo "FAIL  bots from before split from the roles"; grep "botsplit\|Sanitizer\|ERROR\|timeout at step\|gave up\|Error" <<<"$out" | head -6; keep_out $LINENO; fail=1; fi
 # the tray (bot step 2, plan 11): in the resident process the window starts (`ycode --core`: the core and the tray in
 # one); its menu: the background idle, the bot and its next time, a thread waiting with the icon's dot, the bot paused;
 # "quit" asks first while a bot has an automation (answered no)
@@ -2738,20 +2749,20 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/dat
 if grep -q "selftest: driven tools=1 unlisted=1 bubbled=1 heard=1 taken=1 told=1 carded=1 paneled=1 barred=1 tokens=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    driven threads: no row, the person refused, waiting bubbles up, taken over"
 else echo "FAIL  driven threads"; grep "selftest: driven\|Sanitizer\|gave up" <<<"$out" | head -4; keep_out $LINENO; fail=1; fi
-# batch 8 step 1: a role saved, a thread started as it runs as it, the mock agent got its background (shot roles); J7: a
-# hand-set field kept over the dialog, only in its home (not @'d), a home made for it (shot role-home), renamed (the home
-# follows), the home taken down (the bot stays), made again and the bot deleted (the home goes)
+# batch 8 step 1, batch 21 step 3: a role saved, a thread started as it runs as it, the mock agent got its background (shot
+# roles); a field set by hand kept when it is renamed in its card; a starter (shot role-starter) saved with no agent of its
+# own: on mock Claude its "read only" is plan mode
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_ROLES=1 "$BIN" 2>&1)
-if grep -q "selftest: roles saved=1 runs_as=1 got_bg=1 capped=1 labelled=1 colored=1 avatar=1 picked=1 kept=1 hidden=1 homed=1 renamed=1 down=1 deleted=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
-then echo "ok    roles: saved, a thread runs as one, its background sent"
+if grep -q "selftest: roles saved=1 runs_as=1 got_bg=1 capped=1 labelled=1 colored=1 avatar=1 picked=1 kept=1 renamed=1 deleted=1 starter=1 neutral=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    roles: saved, a thread runs as one, its background sent; a starter with no agent of its own"
 else echo "FAIL  roles"; grep "selftest: roles\|Sanitizer\|gave up" <<<"$out" | head -4; keep_out $LINENO; fail=1; fi
-# 12-10: bots off: no Bots section or commands, the Roles page a roles' one (shot roles-plain); a role saved then has no
-# home; made a bot: its home made; a plain role again: the home stays, unshown; a bot again: that home, no second
+# 12-10: bots off: no Bots section or commands (shot roles-plain), a role saved makes no bot; on: one made; off: it stays,
+# unshown and not called by its name; on: back
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_BOTSOFF=1 "$BIN" 2>&1)
-if grep -q "selftest: botsoff gone=1 nocmd=1 plain=1 made=1 kept=1 unshown=1 again=1 back=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
-then echo "ok    bots off: roles alone; a role made a bot gets its home once, keeps it when it stops being one"
+if grep -q "selftest: botsoff gone=1 nocmd=1 plain=1 made=1 kept=1 unshown=1 back=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    bots off: roles alone; a bot there stays, unshown, and comes back"
 else echo "FAIL  bots off"; grep "selftest: botsoff\|Sanitizer\|gave up" <<<"$out" | head -4; keep_out $LINENO; fail=1; fi
 # worktree step 6: the Storage page: a worktree and a stray folder listed (shot storage); deleted, then restored
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \

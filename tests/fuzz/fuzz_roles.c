@@ -1,6 +1,6 @@
 /* roles.json (core/agent/roles_json.c, batch 8): any bytes parse or are refused; what parses keeps the rules (ids and
  * names valid, at most YC_ROLES_MAX, backgrounds within YC_ROLE_BG_MAX), and writing it out then reading that back
- * gives the same roles. */
+ * gives the same roles. The same bytes as a bot's own record (bots.def, batch 21): read under the id given. */
 #include "core/agent/roles.h"
 #include <stdint.h>
 #include <stdlib.h>
@@ -21,8 +21,8 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
         if (!out || !yc_roles_parse(out, n, b, NULL) || b->n != a->n) abort();
         for (int i = 0; i < a->n; i++)
             if (strcmp(a->r[i].id, b->r[i].id) || strcmp(a->r[i].name, b->r[i].name) ||
-                (a->r[i].background ? !b->r[i].background || strcmp(a->r[i].background, b->r[i].background) : b->r[i].background != NULL) ||
-                a->r[i].model_free != b->r[i].model_free)
+                a->r[i].callable != b->r[i].callable || a->r[i].worktree != b->r[i].worktree ||
+                (a->r[i].background ? !b->r[i].background || strcmp(a->r[i].background, b->r[i].background) : b->r[i].background != NULL))
                 abort();
         if (b->nagents != a->nagents) abort();
         for (int i = 0; i < a->nagents; i++)   /* (an agent's starting model and effort kept) */
@@ -32,6 +32,17 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
         free(out);
     }
     free(problems);
+    yc_role def, back;
+    const char *why = NULL;
+    if (yc_role_parse_as((const char *)data, size, "bot:12", &def, &why)) {
+        size_t n = 0;
+        char *out = yc_role_write(&def, &n);
+        if (strcmp(def.id, "bot:12") || !yc_role_name_ok(def.name) || !out || !yc_role_parse_as(out, n, "bot:12", &back, &why)) abort();
+        if (strcmp(def.name, back.name) || def.nskills != back.nskills || def.nmcp != back.nmcp || def.color != back.color) abort();
+        yc_role_free(&back);
+        free(out);
+    } else if (!why || def.name) abort();
+    yc_role_free(&def);
     yc_roles_clear(a);
     yc_roles_clear(b);
     free(a);

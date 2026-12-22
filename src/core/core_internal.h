@@ -378,7 +378,7 @@ static inline bool yc_from_channel(int from) { return from == YC_FROM_CHANNEL ||
 void yc_bots_load(void);                        /* at start, after the projects */
 void yc_bots_emit(void);                        /* EV_BOT each (a client's first view) */
 void yc_bots_free(void);
-void yc_bot_create(const char *name, const char *agent, const char *persona, const char *role);   /* CMD_BOT_CREATE (role: a home for that one) */
+void yc_bot_create(const char *name, const char *agent, const char *persona);   /* CMD_BOT_CREATE */
 void yc_project_rename(int64_t id, const char *name);   /* core.c: its name, saved and sent */
 void yc_project_move(int64_t id, const char *path);     /* core.c: its folder (a bot's home after the data folder moved), saved and sent */
 void yc_bot_delete(int64_t id);                 /* CMD_BOT_DELETE (and removing its project) */
@@ -390,8 +390,11 @@ bool yc_bot_before_turn(yc_thread *t, void (*go)(int64_t thread, void *u), void 
 int64_t yc_bot_project(int64_t id);             /* its project, 0 none (or being made) */
 bool yc_bot_paused(int64_t id);                 /* true when paused or gone */
 bool yc_bots_on(void);                          /* (12-10) the setting bots.enabled: off (the default), no bot shown, made or run */
-bool yc_bot_shown(int64_t id);                  /* on, and its role a bot (an older one with no role: yes) */
-bool yc_bot_of_role(const char *role);          /* it has a home */
+bool yc_bot_shown(int64_t id);                  /* bots on, and it is there */
+#define YC_BOTS_MAX 64                          /* bots kept; past it a new one is refused, said so */
+int64_t yc_bot_id_of(const char *ref);          /* "bot:<id>": its id, 0 not one's */
+void yc_bot_def_set(const char *ref, const char *json, size_t n);   /* CMD_ROLE with a bot's id: its settings saved */
+void yc_bot_set_agent(const char *ref, const char *agent);   /* YC_ROLE_BOT_AGENT */
 char *yc_bot_folder(int64_t id);                /* malloc'd, NULL none */
 void yc_bot_note(int64_t bot, int64_t thread, const char *title, const char *body, int tone, bool asks);   /* EV_BOT_NOTE: the owner told, wherever they are; asks: it wants an answer */
 const char *yc_bot_name(int64_t id);             /* NULL: none */
@@ -520,6 +523,7 @@ void yc_role_command(int op, const char *s1, const char *s2, const char *s3, con
 char *yc_role_background_file(yc_thread *t);   /* Claude: its role's background as a file, NULL none */
 char *yc_role_preamble(yc_thread *t, const char *prompt);   /* ACP: the first message with the background before it */
 const char *yc_role_background(const yc_thread *t);  /* Codex: developerInstructions, NULL none */
+char *yc_role_mode_on(const char *role_id, const char *agent);   /* its mode in that agent's words (another agent's, or none of its own: as wide), malloc'd; NULL it has none */
 char *yc_role_want(const char *role_id, const char *draft_json);   /* a role's starting choices under the draft's */
 char *yc_role_want_on(const char *role_id, const char *agent, const char *draft_json);   /* P5b: on that agent (another: no model, effort) */
 const char *yc_role_agent(const char *role_id);  /* the agent a role runs on, NULL none */
@@ -538,14 +542,8 @@ char *yc_skills_dirs(const char *root);
 void yc_skill_report_add(yb_buf *b, const char *name, const char *desc, const char *path, const char *source, bool own_row);
 void yc_skills_reported(const char *agent, char *lines);
 void yc_skills_watch(bool on);   /* res.c: RK_SKILLS subscribed (counted): its folders watched while so */
-char *yc_role_for_bot(const char *name, const char *agent, const char *persona, bool suffix_if_taken);   /* J7: "New bot…"'s definition, its id */
-void yc_role_rename(const char *id, const char *name);   /* J7: an older bot moved over */
-bool yc_role_sessions(const char *id);           /* J7: used in other threads (true: none such) */
-bool yc_role_bot(const char *id);                /* (12-10) shown as a bot (true: none such) */
-const char *yc_bot_role(int64_t project);        /* bot.c: the role of the bot whose folder that is, NULL none */
+const char *yc_bot_role(int64_t project);        /* bot.c: the bot whose folder that is, as its threads' role says it ("bot:<id>"), NULL none */
 void yc_bot_threads_follow(int64_t project, const char *role, const char *was);   /* core.c: its home's threads on `was` take the bot's agent */
-void yc_bot_role_changed(const char *role, const char *was_agent);   /* bot.c, J7: its home's name follows the bot's; P5b: was_agent its agent before (NULL same) */
-void yc_bot_role_gone(const char *role);         /* bot.c, J7: the bot deleted: its home goes */
 void yc_skill_command(int op, const char *s1, const char *role, int i2, int64_t root);   /* role: STAGE into its own folder */
 /* agent/skillsoff.c (J32, J33) */
 void yc_skills_off_load(void);
@@ -560,8 +558,8 @@ int yc_skills_catalog_size(void);
 const char *yc_skills_role_list(const yc_thread *t);   /* ACP: its role's own skills, lines; NULL none */
 bool yc_role_skills_listed(const yc_thread *t);   /* roles.c */
 bool yc_role_skill_allowed(const yc_thread *t, const char *name);
-const char *yc_role_id_of(const yc_thread *t);
 bool yc_role_exists(const char *id);
+bool yc_role_dir_name(const char *id, char *out, size_t cap);   /* its folder's name under <data>/roles (its own skills); false: none such */
 void yc_skills_sweep(void);                      /* at start: .ycode-tmp-* left */
 /* mcp/mcpstate.c (batch 8 step 5) */
 void yc_mcp_lib_load(void);
@@ -593,6 +591,7 @@ bool yc_role_mode_allowed(const yc_thread *t, const char *option, const char *va
 int yc_mode_rank(const char *v);                 /* 0 plans .. 3 anything; -1 not known */
 bool yc_mode_full(const char *v);                /* asks for nothing at all (rank 3 has ones that still may) */
 char *yc_mode_within(const char *agent, int rank, bool full);   /* the widest mode it has of at most that rank (full: asking for nothing), malloc'd; NULL not known */
+char *yc_json_with(const char *json, const char *key, const char *value);   /* a JSON object's text with key set to a string (json NULL: a new object), malloc'd */
 char *yc_config_current(const char *config_json, const char *category);   /* a configOptions JSON's option of that category or id, its value now, malloc'd */
 char *yc_thread_mode(const yc_thread *t);        /* its permission mode: as reported, else as chosen; malloc'd, NULL not known */
 const char *yc_agent_full_arg(const struct ya_agent *a);   /* agents.c: the argument it starts with to ask for nothing, NULL none (AA8) */
@@ -615,8 +614,7 @@ char *yc_attach_shrink(const char *path);   /* fs/attach.c (F12, the pool): a pi
 char *yc_bg_output_path(int64_t thread, const char *task);   /* state.c, F5: a background task's output file, NULL none */
 bool yc_bg_stoppable(yc_thread *t, const char *task);
 bool yc_bot_name_ok(const char *name);          /* botfiles.c: letters, digits, spaces, hyphens, CJK; 1-40 characters */
-char *yc_bot_agents_md(const char *name, const char *soul, size_t soul_n, const char *memory, size_t memory_n);
-char *yc_bot_agents_md_ex(const char *name, bool by_role, const char *soul, size_t soul_n, const char *memory, size_t memory_n);
+char *yc_bot_agents_md(const char *name);       /* its AGENTS.md: the rules of its folder */
 char *yc_bot_memory_view(const char *memory, size_t memory_n);   /* botfiles.c: what a bot is given of its MEMORY.md (its first lines, cut, noted) */
 const char *yc_bot_memory_of(const yc_thread *t);   /* bot.c: the memory view a thread of a home that is the bot gets, NULL none (or not yet read) */
 char *yc_bot_memory_delta(yc_thread *t);         /* bot.c: what changed in it since t's session saw it, as a message's opening; NULL nothing */

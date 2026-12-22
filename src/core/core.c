@@ -815,9 +815,8 @@ static const char *named_name(const char *id) {   /* a role's or an agent's name
 /* J12: a named role's thread started by ycode itself with the person's words (nobody drives it: the person's own,
  * shown as from t; not reported) */
 static void direct_dispatch(yc_thread *t, const char *who, const char *text) {
-    const char *agent = yc_role_agent(who);
-    bool role = agent != NULL;
-    if (!agent) agent = who;
+    bool role = yc_role_exists(who);
+    const char *agent = role ? yc_role_agent(who) ? yc_role_agent(who) : t->agent : who;   /* (one with no agent of its own: the asker's) */
     if (!yc_agent_find(agent) || !text || !*text) return;
     char *choices = role ? yb_printf("{\"role\":\"%s\"}", who) : NULL;
     yc_thread *c = yc_new_thread(t->project, agent, role ? yc_role_worktree(who) : true, text, t->id, choices, NULL);
@@ -1092,6 +1091,15 @@ static void mode_put(yc_thread *t, const char *mode) {   /* in effect now, or fr
     free(was);
 }
 
+/* BT10: a role's mode is the one it starts in too, when a person starts it or gives it a thread (an agent that sends it work
+ * gives it its own, under the role's: child_choices) */
+static void role_mode_start(yc_thread *t) {
+    const yc_role *r = t->role ? yc_role_find(t->role) : NULL;
+    char *mode = r && t->agent ? yc_role_mode_on(t->role, t->agent) : NULL;
+    if (mode) mode_put(t, mode);
+    free(mode);
+}
+
 /* its bot's mode, unless the person chose another for it (chosen, NULL: they did not; a draft sends the one it shows) */
 static void bot_mode_start(yc_thread *t, const char *chosen) {
     int64_t bot = yc_bot_of_project(t->project);
@@ -1157,16 +1165,14 @@ static yc_thread *cmd_new_thread(int64_t project_id, const char *agent, bool wor
     if (!p) { made_how = MADE_OWNER; return NULL; }
     const char *bot_agent = yc_bot_agent(p->id);   /* a bot's folder: its threads run its agent, in its folder */
     if (bot_agent && yc_agent_find(bot_agent)) { agent = bot_agent; worktree = false; wt_opts = NULL; }
-    const char *bot_role = yc_bot_role(p->id);   /* step 6: as its role (its persona the system prompt) */
-    if (bot_role && yc_role_agent(bot_role) && yc_agent_find(yc_role_agent(bot_role))) agent = yc_role_agent(bot_role);
+    const char *bot_role = yc_bot_role(p->id);   /* as the bot (its persona the system prompt) */
     /* batch 8: the draft's executor a role ("role": its id in the choices): its agent, its starting choices under the
      * draft's own */
     char *role = NULL, *named_first = NULL, *own_agent = NULL;
     if (choices && *choices == '{') {
         yyjson_doc *cd = yyjson_read(choices, strlen(choices), 0);
         const char *r = yyjson_get_str(yyjson_obj_get(yyjson_doc_get_root(cd), "role"));
-        bool here = r && (yc_role_sessions(r) || (bot_role && !strcmp(bot_role, r)));   /* J7: one only for its home, only there */
-        if (here && yc_role_agent(r) && yc_agent_find(yc_role_agent(r))) { role = yb_strdup(r); agent = yc_role_agent(r); }
+        if (yc_role_exists(r) && (!yc_role_agent(r) || yc_agent_find(yc_role_agent(r)))) { role = yb_strdup(r); if (yc_role_agent(r)) agent = yc_role_agent(r); }
         named_first = yb_strdup(yyjson_get_str(yyjson_obj_get(yyjson_doc_get_root(cd), "named")));   /* J10: its first message's */
         const char *own = bot_role && (!role || !strcmp(role, bot_role)) ? yyjson_get_str(yyjson_obj_get(yyjson_doc_get_root(cd), "bot_agent")) : NULL;
         if (own && yc_agent_find(own)) { own_agent = yb_strdup(own); agent = own_agent; }   /* P5b: the bot on another agent */
@@ -1181,12 +1187,13 @@ static yc_thread *cmd_new_thread(int64_t project_id, const char *agent, bool wor
     t->driver = yc_agent_find(aid)->driver;
     if (choices && *choices == '{' && strlen(choices) < 4096) t->want_config = role || own_agent || (bot_role && strstr(choices, "\"mode\""))   /* (a bot's mode asked for: under its ceiling) */
                                                                       ? yc_role_want_on(role ? role : bot_role, aid, choices) : yb_strdup(choices);   /* the draft's choices */
-    if (!role && bot_role && yc_role_name(bot_role)) role = yb_strdup(bot_role);
+    if (!role && bot_role) role = yb_strdup(bot_role);
     if (role) { t->role = role; yc_store_set_role(t->id, role); }
     take_auto(t);   /* batch 15 AA3: the draft's switch (after the role: its ceiling) */
     int how = made_how;
     made_how = MADE_OWNER;
     char *chosen = yc_want_get(t, "mode");
+    if (how == MADE_OWNER && !chosen && role) role_mode_start(t);   /* BT10 */
     if (how == MADE_LOW) yc_thread_low(t, true);   /* BT3 */
     else if (how == MADE_OWNER) bot_mode_start(t, chosen);
     free(chosen);
@@ -1344,16 +1351,20 @@ static char *role_key(const yc_agent *a, const char *role) {
 }
 
 /* "role:<id>" as an agent: the role's agent, *role its id; else the agent, *role NULL */
-static const yc_agent *agent_or_role(const char *who, const char **role) {
+static const yc_agent *agent_or_role(const yc_thread *t, const char *who, const char **role) {
     *role = NULL;
-    if (who && !strncmp(who, "role:", 5)) { *role = who + 5; return yc_agent_find(yc_role_agent(who + 5)); }
+    if (who && !strncmp(who, "role:", 5)) {   /* (one with no agent of its own: the thread's) */
+        *role = who + 5;
+        const char *own = yc_role_agent(who + 5);
+        return yc_role_exists(who + 5) ? yc_agent_find(own ? own : t->agent) : NULL;
+    }
     return yc_agent_find(who);
 }
 
 /* P5b: a thread of a bot's home that is the bot: an agent named alone is the bot on that agent (its role kept, copied
  * into kept: t->role is replaced from it), "role:<the bot>" back to the bot's own agent */
 static const yc_agent *who_in(const yc_thread *t, const char *who, const char **role, char *kept) {
-    const yc_agent *a = agent_or_role(who, role);
+    const yc_agent *a = agent_or_role(t, who, role);
     const char *bot_role = yc_bot_role(t->project);
     if (a && !*role && bot_role && t->role && !strcmp(t->role, bot_role)) {
         yb_snprintf(kept, YC_ROLE_ID_MAX + 1, "%s", bot_role);
@@ -1397,6 +1408,7 @@ static void switch_agent(yc_thread *t, const yc_agent *a, const char *role) {
     free(t->config_json); t->config_json = NULL;   /* the old agent's options: the new one reports its own */
     yb_replace(&t->agent, a->id);
     t->driver = a->driver;
+    if (!yc_role_is_bot(t->role)) role_mode_start(t);   /* BT10 */
     bot_mode_again(t);   /* BT3 */
     yc_store_set_parked(t->id, t->handoff_from, t->parked);
     const char *was_name = was_role_name ? was_role_name : was ? was->name : "?", *to_name = yc_role_name(t->role);
@@ -1511,7 +1523,7 @@ static void cmd_set_agent(yc_thread *t, const char *agent, const char *model) {
         t->driver = a->driver;
         yb_replace(&t->role, role);
         if (t->id > 0) yc_store_set_role(t->id, t->role);
-        if (role) { char *w = yc_role_want_on(role, a->id, t->want_config); free(t->want_config); t->want_config = w; }
+        if (role) { char *w = yc_role_want_on(role, a->id, t->want_config); free(t->want_config); t->want_config = w; role_mode_start(t); }
         if (other && yc_bot_of_project(t->project)) { free(yc_want_take(t, "mode")); bot_mode_again(t); }   /* BT3: the mode was the other agent's */
         yc_save_thread(t);
         yc_emit_thread(t);
@@ -2188,7 +2200,7 @@ static void handle(yc_msg *m) {
         if (yc_bot_of_project(m->project)) yc_bot_delete(yc_bot_of_project(m->project));   /* a bot's: the bot goes with it */
         else yc_remove_project(m->project, true);   /* (its threads kept: back when its folder is added again) */
         break;
-    case CMD_BOT_CREATE: yc_bot_create(m->s1, m->s2, m->s3, m->s4); break;
+    case CMD_BOT_CREATE: yc_bot_create(m->s1, m->s2, m->s3); break;
     case CMD_BOT_DELETE: yc_bot_delete((int64_t)m->ver); break;
     case CMD_BOT_PAUSE: yc_bot_pause((int64_t)m->ver, m->i1 != 0); break;
     case CMD_BOT_LIMITS: yc_bot_limits_set((int64_t)m->ver, m->s1); break;   /* J51 */

@@ -100,10 +100,11 @@ typedef struct {
     int64_t id, project;
     const char *name, *folder, *agent, *model, *mode;   /* folder: its name under <data>/bots; model, mode: NULL the agent's */
     bool paused;
-    const char *role;             /* schema 23 (batch 8 step 6): the role it runs as, NULL an older bot (its SOUL.md) */
+    const char *role;             /* schema 23: its entry in roles.json before batch 21, kept as it was (not used after); NULL none */
     int64_t home_thread;          /* schema 25 (the bot page): its main conversation, 0 none */
     const char *limits;           /* J51: its home's unattended settings, JSON (the column made for them at schema 18), NULL none */
     const char *projects;         /* J55: the projects its home's threads may work in, JSON {all, ids} (schema 18's column), NULL none */
+    const char *def;              /* schema 38 (BT2): who it is and what it runs on, its yc_role as JSON; NULL not split off yet */
 } yc_bot_row;
 int64_t yc_store_add_bot(const char *name, const char *agent);   /* its id; the rest set by yc_store_update_bot */
 void yc_store_update_bot(const yc_bot_row *b);
@@ -111,6 +112,8 @@ void yc_store_run_note(int64_t run, const char *note);   /* J51: a word on a run
 typedef struct { int64_t run, thread, bot, automation; } yc_run_ref;
 int yc_store_runs_going(yc_run_ref *out, int cap);       /* J50: the runs left going (before yc_store_runs_unknown) */
 void yc_store_delete_bot(int64_t id);
+void yc_store_bot_threads_over(int64_t project, const char *was, const char *now);   /* batch 21: its threads' role, and what names it, from one to the other */
+bool yc_store_role_used(const char *role, int64_t but);   /* a thread outside that project runs as it */
 void yc_store_load_bots(void (*bot)(void *u, const yc_bot_row *b), void *u);
 
 /* a bot's memory (schema 24, core/bot/memory.c) */

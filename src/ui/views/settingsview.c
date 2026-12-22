@@ -170,9 +170,7 @@ static int nav_of(int page) {
     return 0;
 }
 
-static int page_title(int page) {   /* (12-10: with bots off the Roles page is the roles') */
-    return page == SET_PAGE_ROLES && !ui_bots_on() ? TR_settings_page_roles_plain : PAGES[page].title;
-}
+static int page_title(int page) { return PAGES[page].title; }
 static int tab_title(int page) { return page == SET_PAGE_AGENTS ? TR_settings_tab_clis : page == SET_PAGE_REMOTE ? TR_settings_tab_remote_host : page_title(page); }
 
 static struct {

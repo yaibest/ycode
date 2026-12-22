@@ -2340,7 +2340,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 char *c = yb_fs_read(path, 4096, &n);
                 free(path);
                 path = yb_printf("%s/.git", dir);
-                /* step 6: who it is is its role's background (the system prompt), not SOUL.md */
+                /* who it is is its own record's background (the system prompt), not SOUL.md */
                 const ui_bot *bb = M.nbots ? &M.bots[M.nbots - 1] : NULL;
                 char *soul = yb_printf("%s/SOUL.md", dir);
                 const ui_role *br = bb && bb->role ? ui_role_find(bb->role) : NULL;
@@ -2381,7 +2381,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 const ui_bot *b3 = M.nbots ? &M.bots[M.nbots - 1] : NULL;
                 if (b3 && b3->role) {
                     char *json = yb_printf("{\"id\":\"%s\",\"name\":\"Daily\",\"agent\":\"mock-claude\",\"background\":\"You write the daily report.\","
-                                           "\"worktree\":false,\"callable\":false,\"sessions\":false}", b3->role);
+                                           "\"worktree\":false,\"callable\":false}", b3->role);
                     yc_msg *m = yc_msg_new(CMD_ROLE);
                     m->i1 = YC_ROLE_SET;
                     m->nblob = strlen(json);
@@ -2400,13 +2400,12 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 follows = done;
                 phase = 4; break;
             }
-            if (phase == 9) {   /* J7: its role was gone from roles.json, a SOUL.md left (run.sh): moved over, SOUL.md its background */
-                char *rjson = yb_printf("%s/roles.json", getenv("YCODE_DATA_DIR"));
-                size_t rn = 0;
-                char *rtext = yb_fs_read(rjson, 1 << 20, &rn);
+            if (phase == 9) {   /* as one from before J7 (run.sh): no definition, a SOUL.md in its folder: who it is */
                 const ui_role *br = bot && bot->role ? ui_role_find(bot->role) : NULL;
-                bool done = br && !strcmp(br->name, "Daily") && rtext && strstr(rtext, "LEGACY-SOUL-7");
-                free(rjson); free(rtext);
+                const ui_res *rr = ui_res_peek(ui_rkey(RK_ROLES, 0));
+                char *all = rr && rr->blob ? yb_strndup(rr->blob, rr->n) : NULL;
+                bool done = br && br->bot && !strcmp(br->name, "Daily") && all && strstr(all, "LEGACY-SOUL-7");
+                free(all);
                 if (STILL_WAITING(!done, at, 15)) break;
                 moved = 1;
                 phase = 10; break;
@@ -2686,7 +2685,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
              * automation's run in Activity (shot bot-page-activity); every tab drawn (shot bot-page-settings); "a new
              * main conversation?" (shot bot-page-new); A shows it too (shot bot-page-a). The second run (=2, 900x700):
              * the panel covers the conversation (shot bot-page-narrow) */
-            static int phase, row, drafted, main_made, listed, activity, tabs, asked, in_a, covered, card, homeless, reopened;
+            static int phase, row, drafted, main_made, listed, activity, tabs, asked, in_a, covered, card, cleared;
             static double at;
             static int64_t bid, bp;
             bool second = !strcmp(getenv("YCODE_SELFTEST_BOTPAGE"), "2");
@@ -2702,7 +2701,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                     break;
                 }
                 ui_pref_set(PREF_LAYOUT, LAYOUT_THREAD);
-                if (second) { at = yb_now(); phase = 50; break; }
+                if (second) { at = yb_now(); phase = 49; break; }
                 ui_thread_list_test_bot_card();
                 at = yb_now(); phase = 100;
             } else if (phase == 100) {   /* no bot yet: the Bots section's card */
@@ -2818,34 +2817,11 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 yc_core_send(m);
                 at = yb_now(); phase = 17;
             } else if (phase == 17) {
-                if (!STILL_WAITING(M.nbots > 0, at, 15)) { ui_thread_list_test_bot_rows(); at = yb_now(); phase = 18; }
-            } else if (phase == 18) {
-                if (yb_now() - at < 0.6) break;
-                const ui_role *rs;
-                int n = ui_roles(&rs);
-                const char *rid = NULL;
-                for (int i = 0; i < n; i++) if (!strcmp(rs[i].name, "Pager")) rid = rs[i].id;
-                homeless = rid && ui_thread_list_test_bot_rows() > 0;
-                if (rid) ui_bot_page_ask_home(rid);
-                at = yb_now(); phase = 190;
-            } else if (phase == 190) {   /* the sidebar's dim row and "start it?" */
-                if (yb_now() - at < 0.6) break;
-                shot("bot-start");
-                phase = 191;
-            } else if (phase == 191) {
-                if (S.shot_pending) break;
-                at = yb_now() - 1; phase = 19;
-            } else if (phase == 19) {
-                if (yb_now() - at < 0.4) break;
-                if (!ui_bot_page_test_home_asked()) { phase = 21; break; }
-                ui_bot_page_test_make_home();
-                at = yb_now(); phase = 20;
-            } else if (phase == 20) {
-                const ui_bot *nb = M.nbots ? &M.bots[M.nbots - 1] : NULL;
-                ui_thread *sh = ui_shown_thread();
-                bool done = nb && nb->project > 0 && sh && sh->project == nb->project;
-                if (!STILL_WAITING(!done, at, 20)) { reopened = 1; phase = 21; }
-            } else if (phase == 50) {   /* the second run, narrow: the panel covers the conversation */
+                if (!STILL_WAITING(M.nbots > 0, at, 15)) { cleared = !M.nbots && !ui_bots_count(); phase = 21; }
+            } else if (phase == 49) {   /* the second run (the first took its bot away): one more */
+                ui_bot_test_create("Narrow", "mock-claude", "You keep an eye on it.");
+                at = yb_now(); phase = 50;
+            } else if (phase == 50) {   /* narrow: the panel covers the conversation */
                 if (!STILL_WAITING(!bot || bot->project <= 0, at, 15)) {
                     if (!bot) { phase = 53; break; }   /* (none: the first run did not make it) */
                     bid = bot->id; bp = bot->project; ui_bot_page_open(bid); at = yb_now(); phase = 51;
@@ -2865,8 +2841,8 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 if (S.shot_pending) break;
                 ui_pref_set(PREF_LAYOUT, LAYOUT_IDE);
                 if (second) fprintf(stderr, "selftest: botpage covered=%d\n", covered);
-                else fprintf(stderr, "selftest: botpage row=%d drafted=%d main=%d listed=%d activity=%d tabs=%d asked=%d in_a=%d card=%d homeless=%d reopened=%d\n",
-                             row, drafted, main_made, listed, activity, tabs, asked, in_a, card, homeless, reopened);
+                else fprintf(stderr, "selftest: botpage row=%d drafted=%d main=%d listed=%d activity=%d tabs=%d asked=%d in_a=%d card=%d cleared=%d\n",
+                             row, drafted, main_made, listed, activity, tabs, asked, in_a, card, cleared);
                 clear_env("YCODE_SELFTEST_BOTPAGE");
                 S.step_t = yb_now() - 1.0;
             }
@@ -6307,11 +6283,9 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             break;
         }
         if (getenv("YCODE_SELFTEST_ROLES") && yb_now() - S.step_t > 1.5) {
-            /* batch 8 step 1: a role saved (on the mock agent, a marked background); a thread started as it runs as it, and
+            /* batch 8 step 1, batch 21 step 3 (BT10): a role saved (on the mock agent, a marked background); a thread started as it runs as it, and
              * the mock got the background before its first message (ACP: no system prompt); the Roles page (shot roles) */
-            static int phase, saved, runs_as, got_bg, capped, labelled, colored, avatar, picked, kept, hidden, homed, renamed, down, deleted;
-            static int64_t hp;
-            static char hdir[1024];
+            static int phase, saved, runs_as, got_bg, capped, labelled, colored, avatar, picked, kept, renamed, deleted, starter, neutral;
             static double at;
             static char role_id[40];
             static int64_t first;   /* (t is the selected thread: the new one once it is chosen) */
@@ -6398,94 +6372,84 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             bool has_mcp = rtext && strstr(rtext, "kept-mcp");
             free(rjson); free(rtext);
             const ui_role *me = ui_role_find(role_id);
-            const ui_bot *hb = ui_bot_of_role(role_id);
-            if (phase == 50) {   /* edited in its dialog (only in its home now): the hand-set field kept */
+            if (phase == 50) {   /* renamed in its card: the field set by hand kept */
                 if (STILL_WAITING(!has_mcp, at, 10)) break;
-                ui_role_test_resave(role_id, "Reviewer", false);
+                ui_role_test_resave(role_id, "Reviewer Two");
                 at = yb_now(); phase = 51; break;
             }
             if (phase == 51) {
-                if (STILL_WAITING(!me || me->sessions, at, 10)) break;
+                if (STILL_WAITING(!me || strcmp(me->name, "Reviewer Two"), at, 10)) break;
                 if (yb_now() - at < 0.5) break;   /* (the file written after) */
                 kept = has_mcp;
-                char *named = ui_named_in("@Reviewer have a look");
-                hidden = named == NULL;
+                char *named = ui_named_in("@Reviewer Two have a look");
+                renamed = named && !strcmp(named, role_id);
                 free(named);
-                yc_msg *m = yc_msg_new(CMD_BOT_CREATE);   /* its home, made when wanted */
-                m->s4 = yb_strdup(role_id);
-                yc_core_send(m);
-                at = yb_now(); phase = 52; break;
-            }
-            if (phase == 52) {
-                if (STILL_WAITING(!hb || hb->project <= 0 || !model_project(hb->project), at, 20)) break;
-                hp = hb->project;
-                yb_snprintf(hdir, sizeof hdir, "%s", hb->folder ? hb->folder : "");
-                char *agents = yb_printf("%s/AGENTS.md", hdir), *soul = yb_printf("%s/SOUL.md", hdir);
-                const ui_project *pp = model_project(hp);
-                homed = pp->bot == hb->id && pp->name && !strcmp(pp->name, "Reviewer") && yb_fs_exists(agents) && !yb_fs_exists(soul);
-                free(agents); free(soul);
-                ui_role_test_open(role_id);
-                at = yb_now(); phase = 53; break;
-            }
-            if (phase == 53) { if (yb_now() - at < 0.5) break; ui_role_test_bottom(); at = yb_now(); phase = 531; break; }
-            if (phase == 531) { if (yb_now() - at < 0.5) break; shot("role-home"); phase = 54; break; }
-            if (phase == 54) {   /* renamed: its home's name follows */
-                if (S.shot_pending) break;
-                ui_role_test_close();
-                ui_role_test_resave(role_id, "Reviewer Two", false);
-                at = yb_now(); phase = 55; break;
-            }
-            if (phase == 55) {
-                const ui_project *pp = model_project(hp);
-                bool done = hb && hb->name && !strcmp(hb->name, "Reviewer Two") && pp && pp->name && !strcmp(pp->name, "Reviewer Two");
-                if (STILL_WAITING(!done, at, 10)) break;
-                renamed = 1;
-                yc_msg *m = yc_msg_new(CMD_BOT_DELETE);   /* its home taken down: the bot stays */
-                m->ver = (uint64_t)hb->id;
-                yc_core_send(m);
-                at = yb_now(); phase = 56; break;
-            }
-            if (phase == 56) {
-                if (STILL_WAITING(hb || model_project(hp) || yb_fs_exists(hdir), at, 15)) break;
-                down = me != NULL;
-                yc_msg *m = yc_msg_new(CMD_BOT_CREATE);   /* again, then the bot deleted: its home goes with it */
-                m->s4 = yb_strdup(role_id);
-                yc_core_send(m);
-                at = yb_now(); phase = 57; break;
-            }
-            if (phase == 57) {
-                if (STILL_WAITING(!hb || hb->project <= 0, at, 20)) break;
-                hp = hb->project;
-                yb_snprintf(hdir, sizeof hdir, "%s", hb->folder ? hb->folder : "");
                 yc_msg *m = yc_msg_new(CMD_ROLE);
                 m->i1 = YC_ROLE_DELETE;
                 m->s1 = yb_strdup(role_id);
                 yc_core_send(m);
-                at = yb_now(); phase = 58; break;
+                at = yb_now(); phase = 52; break;
             }
-            if (phase == 58) {
-                if (STILL_WAITING(me || hb || model_project(hp) || yb_fs_exists(hdir), at, 15)) break;
-                deleted = 1;
+            if (phase == 52) {   /* a starter: its card filled in, then saved: a role with no agent of its own */
+                if (STILL_WAITING(me, at, 10)) break;
+                deleted = !me;
+                ui_role_test_starter(0, false);
+                ui_role_test_more();
+                at = yb_now(); phase = 53; break;
+            }
+            if (phase == 53) { if (yb_now() - at < 0.8) break; shot("role-starter"); phase = 54; break; }
+            if (phase == 54) {
+                if (S.shot_pending) break;
+                ui_role_test_starter(0, true);
+                role_id[0] = 0;
+                at = yb_now(); phase = 55; break;
+            }
+            if (phase == 55) {
+                const ui_role *rs;
+                int n = ui_roles(&rs);
+                for (int i = 0; i < n; i++) if (!strcmp(rs[i].name, TR(role_t_review))) { yb_snprintf(role_id, sizeof role_id, "%s", rs[i].id); starter = !rs[i].agent[0]; }
+                if (STILL_WAITING(!role_id[0], at, 10)) break;
+                const ui_thread *ft = model_thread(first);
+                M.select_next_new = ft ? ft->project : 0;
+                yc_msg *m = yc_msg_new(CMD_NEW_THREAD);   /* on mock Claude: read only in its words is "plan" */
+                m->project = M.select_next_new;
+                m->s1 = yb_strdup("mock-claude");
+                m->s2 = yb_strdup("quick look at it");
+                m->s4 = yb_printf("{\"role\":\"%s\"}", role_id);
+                yc_core_send(m);
+                at = yb_now(); phase = 56; break;
+            }
+            if (phase == 56) {
+                bool there = w && w->role && !strcmp(w->role, role_id) && w->turn_count > 0 && !ui_thread_busy(w);
+                const char *mode = NULL;
+                for (int c = 0; there && c < w->nconfigs; c++) if (w->configs[c].id && !strcmp(w->configs[c].id, "mode")) mode = w->configs[c].current;
+                if (STILL_WAITING(!there || !mode, at, 20)) break;
+                neutral = there && mode && !strcmp(mode, "plan") && w->agent && !strcmp(w->agent, "mock-claude");
+                yc_msg *m = yc_msg_new(CMD_ROLE);
+                m->i1 = YC_ROLE_DELETE;
+                m->s1 = yb_strdup(role_id);
+                yc_core_send(m);
                 phase = 59; break;
             }
-            fprintf(stderr, "selftest: roles saved=%d runs_as=%d got_bg=%d capped=%d labelled=%d colored=%d avatar=%d picked=%d kept=%d hidden=%d homed=%d "
-                    "renamed=%d down=%d deleted=%d\n", saved, runs_as, got_bg, capped, labelled, colored, avatar, picked, kept, hidden, homed, renamed, down, deleted);
+            fprintf(stderr, "selftest: roles saved=%d runs_as=%d got_bg=%d capped=%d labelled=%d colored=%d avatar=%d picked=%d kept=%d renamed=%d deleted=%d "
+                    "starter=%d neutral=%d\n", saved, runs_as, got_bg, capped, labelled, colored, avatar, picked, kept, renamed, deleted, starter, neutral);
             clear_env("YCODE_SELFTEST_ROLES");
             if (first) ui_select_thread(first);
             S.step_t = yb_now() - 1.0;
             break;
         }
         if (getenv("YCODE_SELFTEST_BOTSOFF") && yb_now() - S.step_t > 1.5) {
-            /* 12-10: bots off: no Bots section, no bot commands, the Roles page a roles' one (shot roles-plain); a role saved then
-             * is a plain one with no home; made a bot (bots on): its home made; a plain role again: the home stays, unshown; a
-             * bot again: that home, no second one */
-            static int phase, gone, nocmd, plain, made, kept, unshown, again, back, listed;   /* listed: the section's rows with it a bot */
+            /* 12-10: bots off: no Bots section, no bot commands (shot roles-plain); a role saved then makes no bot. On, one made;
+             * off again: it stays, unshown, not called by its name; on again: back as it was */
+            static int phase, gone, nocmd, plain, made, kept, unshown, back, listed, had;   /* listed: the section's rows with it */
             static double at;
             static char rid[40];
             static int64_t hid;
             const ui_role *me = rid[0] ? ui_role_find(rid) : NULL;
-            const ui_bot *hb = rid[0] ? ui_bot_of_role(rid) : NULL;
+            const ui_bot *hb = NULL;
+            for (int i = 0; i < M.nbots; i++) if (M.bots[i].name && !strcmp(M.bots[i].name, "Switched")) hb = &M.bots[i];
             if (phase == 0) {
+                had = M.nbots;
                 ui_pref_set(PREF_BOTS, 0);
                 at = yb_now(); phase = 1; break;
             }
@@ -6513,44 +6477,46 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 int n = ui_roles(&rs);
                 for (int i = 0; i < n; i++) if (!strcmp(rs[i].name, "Plainly")) yb_snprintf(rid, sizeof rid, "%s", rs[i].id);
                 if (STILL_WAITING(!rid[0], at, 10)) break;
-                if (yb_now() - at < 2.0) break;   /* (a home would have been asked for by now) */
+                if (yb_now() - at < 1.0) break;
                 me = ui_role_find(rid);
-                plain = me && !me->bot && !ui_bot_of_role(rid);
+                plain = me && !me->bot && M.nbots == had;
                 ui_pref_set(PREF_BOTS, 1);
-                ui_role_test_set_bot(rid, true);
+                ui_bot_test_create("Switched", "mock", "Comes and goes.");
                 at = yb_now(); phase = 6; break;
             }
             if (phase == 6) {
-                if (STILL_WAITING(!hb || hb->project <= 0 || !model_project(hb->project), at, 20)) break;
+                if (STILL_WAITING(!hb || hb->project <= 0 || !model_project(hb->project) || !hb->role || !ui_role_find(hb->role), at, 20)) break;
                 hid = hb->id;
                 made = ui_bot_shown(hb);
                 listed = ui_bots_count();   /* (other scenes' bots in the data dir too) */
-                ui_role_test_set_bot(rid, false);
+                ui_pref_set(PREF_BOTS, 0);
                 at = yb_now(); phase = 7; break;
             }
             if (phase == 7) {
-                if (STILL_WAITING(!me || me->bot, at, 10)) break;
-                if (yb_now() - at < 0.5) break;
+                if (yb_now() - at < 0.8) break;
+                char *named = ui_named_in("@Switched hello");
                 kept = hb && hb->id == hid;
-                unshown = hb && !ui_bot_shown(hb) && ui_bots_count() == listed - 1;
-                ui_role_test_set_bot(rid, true);
+                unshown = hb && !ui_bot_shown(hb) && !ui_bots_count() && !named;
+                free(named);
+                ui_pref_set(PREF_BOTS, 1);
                 at = yb_now(); phase = 8; break;
             }
             if (phase == 8) {
-                if (STILL_WAITING(!me || !me->bot, at, 10)) break;
-                if (yb_now() - at < 2.0) break;   /* (a second home would have come by now) */
-                int homes = 0;
-                for (int i = 0; i < M.nbots; i++) homes += M.bots[i].role && !strcmp(M.bots[i].role, rid);
-                again = homes == 1 && hb && hb->id == hid && ui_bot_shown(hb);
-                back = ui_bots_count() == listed && ui_picker_test_offers(TR_cmd_new_bot);
-                yc_msg *m = yc_msg_new(CMD_ROLE);   /* (cleared away: the home goes with it) */
+                if (yb_now() - at < 0.5) break;
+                char *named = ui_named_in("@Switched hello");
+                back = ui_bots_count() == listed && ui_picker_test_offers(TR_cmd_new_bot) && named && hb && hb->role && !strcmp(named, hb->role);
+                free(named);
+                yc_msg *m = yc_msg_new(CMD_ROLE);   /* (cleared away) */
                 m->i1 = YC_ROLE_DELETE;
                 m->s1 = yb_strdup(rid);
+                yc_core_send(m);
+                m = yc_msg_new(CMD_BOT_DELETE);
+                m->ver = (uint64_t)hid;
                 yc_core_send(m);
                 at = yb_now(); phase = 9; break;
             }
             if (phase == 9) { if (STILL_WAITING(me || hb, at, 15)) break; phase = 10; break; }
-            fprintf(stderr, "selftest: botsoff gone=%d nocmd=%d plain=%d made=%d kept=%d unshown=%d again=%d back=%d\n", gone, nocmd, plain, made, kept, unshown, again, back);
+            fprintf(stderr, "selftest: botsoff gone=%d nocmd=%d plain=%d made=%d kept=%d unshown=%d back=%d\n", gone, nocmd, plain, made, kept, unshown, back);
             clear_env("YCODE_SELFTEST_BOTSOFF");
             S.step_t = yb_now() - 1.0;
             break;
@@ -9773,9 +9739,8 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 ui_bot_test_create(bname, "mock-claude", "You run unattended.");
                 at = yb_now(); phase = 1; break;
             }
-            if (phase == 1) {   /* it may send work out on its own (its role's switch) */
+            if (phase == 1) {   /* made */
                 if (STILL_WAITING(!bot || bot->project <= 0 || !bot->role, at, 20)) break;
-                if (bot && bot->role && !ui_role_test_dispatch(bot->role) && yb_now() - at < 10) break;
                 at = yb_now(); phase = 15; break;
             }
             if (phase == 15) {
@@ -9862,15 +9827,15 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 if (STILL_WAITING(!(kid && kid->id != first_kid && resolved && refused_note), at, 40)) break;
                 asked = kid && kid->id != first_kid && !auto_ok;
                 refused = refused_note;
-                if (bot && bot->role) { ui_role_open(bot->role); ui_role_test_bottom(); }   /* its dialog: the section for when nobody is there */
+                if (bot) { ui_bot_settings_open(bot->id); ui_bot_settings_test(true, false, false); }   /* its settings, "Advanced" open: auto mode and what is still asked */
                 at = yb_now(); phase = 5; break;
             }
             if (phase == 3) { if (S.shot_pending) break; at = yb_now(); phase = 4; break; }
-            if (phase == 5) { if (yb_now() - at < 0.6) break; ui_role_test_bottom(); at = yb_now(); phase = 51; break; }   /* (laid out: then to its end) */
+            if (phase == 5) { if (yb_now() - at < 0.6) break; ui_bot_settings_test_bottom(); at = yb_now(); phase = 51; break; }   /* (laid out: then to its end) */
             if (phase == 51) { if (yb_now() - at < 0.6) break; shot("bot-unattended"); phase = 6; break; }
-            if (phase == 6) { if (S.shot_pending) break; ui_role_test_auto_ask(true); at = yb_now(); phase = 7; break; }
+            if (phase == 6) { if (S.shot_pending) break; ui_bot_settings_test(true, true, false); at = yb_now(); phase = 7; break; }
             if (phase == 7) { if (yb_now() - at < 0.5) break; shot("auto-confirm"); phase = 8; break; }
-            if (phase == 8) { if (S.shot_pending) break; ui_role_test_close(); phase = 99; break; }
+            if (phase == 8) { if (S.shot_pending) break; ui_bot_settings_test(true, false, false); phase = 99; break; }
             fprintf(stderr, "selftest: automode approved=%d asked=%d refused=%d\n", approved, asked, refused);
             clear_env("YCODE_SELFTEST_AUTOMODE");
             if (home) ui_select_thread(home);
@@ -10079,8 +10044,11 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 for (int i = 0; i < M.nprojects && !far_id; i++)
                     if (M.projects[i].path && !strcmp(M.projects[i].path, dir)) { far_id = M.projects[i].id; yb_snprintf(farname, sizeof farname, "%s", M.projects[i].name ? M.projects[i].name : ""); }
                 if (STILL_WAITING(!(far_id && bot && bot->project > 0 && bot->role), at, 20)) break;
-                if (bot && bot->role && !ui_role_test_dispatch(bot->role) && yb_now() - at < 10) break;   /* it may send work out */
                 if (yb_now() - at < 1.0) break;
+                yc_msg *none = yc_msg_new(CMD_BOT_PROJECTS);   /* (a new bot may work in all of them: BT4) */
+                none->ver = (uint64_t)bot->id;
+                none->s1 = yb_strdup("{\"all\":false,\"ids\":[]}");
+                yc_core_send(none);
                 M.select_next_new = bot->project;
                 yc_msg *m = yc_msg_new(CMD_NEW_THREAD);
                 m->project = bot->project;
@@ -10144,12 +10112,12 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase == 9) {
                 if (STILL_WAITING(!(said && strstr(said, "cross3:")), at, 30)) break;
                 if (said && strstr(said, "cross3:")) sscanf(strstr(said, "cross3:"), "cross3: again=%d", &again);
-                if (bot && bot->role) ui_role_test_open(bot->role);   /* its dialog: "it may work in" (shot cross-dialog) */
+                if (bot) ui_bot_settings_open(bot->id);   /* its settings: the projects it works in (shot cross-dialog) */
                 at = yb_now(); phase = 10; break;
             }
-            if (phase == 10) { if (yb_now() - at < 0.5) break; ui_role_test_bottom(); at = yb_now(); phase = 11; break; }
+            if (phase == 10) { if (yb_now() - at < 0.5) break; at = yb_now(); phase = 11; break; }
             if (phase == 11) { if (yb_now() - at < 0.5) break; shot("cross-dialog"); phase = 12; break; }
-            if (phase == 12) { if (S.shot_pending) break; ui_role_test_close(); phase = 99; break; }
+            if (phase == 12) { if (S.shot_pending) break; phase = 99; break; }
             fprintf(stderr, "selftest: crossproject tool=%d refused=%d listed=%d started=%d threads=%d sent=%d named=%d again=%d\n",
                     tool, refused, listed, started, threads, sent, named, again);
             if (bot) { yc_msg *dm = yc_msg_new(CMD_BOT_DELETE); dm->ver = (uint64_t)bot->id; yc_core_send(dm); }

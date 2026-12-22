@@ -182,13 +182,13 @@ void ui_skill_dialogs(cui_ctx *ui) {
             int f = kit_input(ui, "skill-source", AD.source, sizeof AD.source, .framed = true, .autofocus = AD.focus, .placeholder = TR(skills_add_hint));
             AD.focus = false;
             const ui_role *roles;
-            int nr = ui_roles(&roles);
+            int nr = ui_who(&roles);   /* (a bot has skills of its own as a role has) */
             if (AD.role > nr) AD.role = 0;
             if (!AD.role) cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER) {
                 if (kit_switch(ui, "skill-project", AD.project)) AD.project = !AD.project;
                 kit_text(ui, TR(skills_add_project), .fill = true);
             }
-            if (nr) cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER) {   /* J33: only a role's */
+            if (nr) cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER) {   /* J33: only a role's, a bot's */
                 kit_text(ui, TR(skills_add_for), .fill = true);
                 const char *labels[33];
                 int k = 0;

@@ -315,6 +315,14 @@ static char *apply_choices(const char *json, const char *agent, yyjson_val *want
             if (is_model) model = yyjson_mut_get_str(yyjson_mut_obj_get(opt, "currentValue"));
         }
     }
+    yyjson_mut_arr_foreach(arr, i, n, opt) {   /* a mode that asks for nothing is said to be so (BT3: the window does not know the agents' names for it) */
+        const char *cat = yyjson_mut_get_str(yyjson_mut_obj_get(opt, "category"));
+        if (!cat || strcmp(cat, "mode")) continue;
+        size_t j, k;
+        yyjson_mut_val *c, *list = yyjson_mut_obj_get(opt, "options");
+        if (yyjson_mut_is_arr(list)) yyjson_mut_arr_foreach(list, j, k, c)
+            if (yyjson_mut_is_obj(c) && yc_mode_full(yyjson_mut_get_str(yyjson_mut_obj_get(c, "value")))) { yyjson_mut_obj_remove_key(c, "full"); yyjson_mut_obj_add_bool(m, c, "full", true); }
+    }
     char *out = yyjson_mut_write(m, 0, NULL);
     yyjson_mut_doc_free(m);
     return out;

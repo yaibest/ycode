@@ -90,20 +90,6 @@ static token *token_of(const char *auth) {
 
 /* the mode for a thread of `agent` started by `caller`, asked (NULL: none) or not: *err a refusal; the result malloc'd
  * ({"mode": value}, the new thread's choices) or NULL to leave it as its agent starts (nothing known of it) */
-/* a JSON object's text with key set to a string (json NULL: a new object) */
-static char *yc_json_with(const char *json, const char *key, const char *value) {
-    yyjson_doc *d = json ? yyjson_read(json, strlen(json), 0) : NULL;
-    yyjson_mut_doc *md = yyjson_mut_doc_new(NULL);
-    yyjson_mut_val *o = yyjson_is_obj(yyjson_doc_get_root(d)) ? yyjson_val_mut_copy(md, yyjson_doc_get_root(d)) : yyjson_mut_obj(md);
-    yyjson_mut_doc_set_root(md, o);
-    yyjson_mut_obj_remove_key(o, key);
-    yyjson_mut_obj_add_strcpy(md, o, key, value);
-    char *s = yyjson_mut_write(md, 0, NULL);
-    yyjson_mut_doc_free(md);
-    yyjson_doc_free(d);
-    return s;
-}
-
 static char *child_choices(yc_thread *caller, const char *agent, const char *asked, const char **err) {
     *err = NULL;
     char *cap = yc_thread_mode(caller);
@@ -812,9 +798,8 @@ static void call_tool(conn *c, token *me, const char *id, yyjson_val *params) {
             const char *no = yc_role_may_call(caller, who, yc_thread_named(caller, who));
             if (no) { send_tool(c, id, no, true); return; }
         }
-        const char *role_agent = role ? yc_role_agent(role) : NULL;
-        if (role && !role_agent && yc_agent_find(role)) { agent = role; role = NULL; }   /* an agent's id: its implicit role */
-        else if (role_agent) agent = role_agent;
+        if (role && !yc_role_exists(role) && yc_agent_find(role)) { agent = role; role = NULL; }   /* an agent's id: its implicit role */
+        else if (role && yc_role_agent(role)) agent = yc_role_agent(role);   /* (none of its own: the one asked for, or the caller's) */
         yyjson_val *wt = yyjson_obj_get(args, "worktree");
         bool worktree = yyjson_is_bool(wt) ? yyjson_get_bool(wt) : role ? yc_role_worktree(role) : true;
         if (!task || !*task) { send_tool(c, id, "A task is needed.", true); return; }

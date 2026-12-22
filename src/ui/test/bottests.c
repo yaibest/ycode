@@ -509,7 +509,61 @@ static bool watch_test(void) {
     return true;
 }
 
+/* BOTSPLIT (BT2): bots from before batch 21 were roles with a "home". 1: two bots, one asked. Between: tests/botsplit.py puts the
+ * data back as it was then. 2: each its own definition and permission, its conversation running as it; what stays in roles.json: the one with
+ * no home, and the one agents could call, under a name of its own (shot roles-split) */
+static bool split_test(void) {
+    static int phase, made, split, threads, listed;
+    static double at;
+    bool second = atoi(getenv("YCODE_SELFTEST_BOTSPLIT")) == 2;
+    const ui_bot *homed = bot_named("Homed"), *kept = bot_named("Kept");
+    switch (phase) {
+    case 0:
+        if (!second) { ui_bot_test_create("Homed", "mock", "You are brief."); ui_bot_test_create("Kept", "mock", "You are brief."); }
+        phase = second ? 10 : 1; break;
+    case 1:
+        if (STILL_WAITING(!homed || !kept || homed->project <= 0 || kept->project <= 0, at, 30)) return true;
+        if (homed) ask_home(homed->project, "mock", "quick split hello", true);
+        phase = 2; break;
+    case 2: {
+        ui_thread *t = homed ? titled(homed->project, "split hello") : NULL;
+        look_at(t);
+        if (STILL_WAITING(!says(t, IT_TEXT, "Done quickly"), at, 30)) return true;
+        made = says(t, IT_TEXT, "Done quickly");
+        fprintf(stderr, "selftest: botsplit made=%d\n", made);
+        phase = 90; break;
+    }
+    case 10: {
+        const ui_role *rs = NULL;
+        if (STILL_WAITING(!homed || !kept || ui_roles(&rs) != 2, at, 20)) return true;
+        ui_thread *t = homed ? titled(homed->project, "split hello") : NULL;
+        split = homed && kept && homed->role && kept->role && !strncmp(homed->role, "bot:", 4) && !strncmp(kept->role, "bot:", 4) && ui_role_find(homed->role);
+        threads = t && t->role && homed && homed->role && !strcmp(t->role, homed->role);
+        bool lone = false, renamed = false;
+        int n = ui_roles(&rs);
+        for (int i = 0; i < n; i++) { lone |= !strcmp(rs[i].name, "Lone"); renamed |= !strcmp(rs[i].name, "Kept (role)"); }
+        listed = n == 2 && lone && renamed;
+        ui_settings_open(SET_PAGE_ROLES);
+        phase = 11; break;
+    }
+    case 11:
+        if (yb_now() - at < 0.8) return true;
+        selftest_shot("roles-split");
+        phase = 12; break;
+    case 12:
+        if (selftest_shooting()) return true;
+        fprintf(stderr, "selftest: botsplit split=%d threads=%d listed=%d\n", split, threads, listed);
+        phase = 90; break;
+    default:
+        selftest_done("YCODE_SELFTEST_BOTSPLIT");
+        return true;
+    }
+    at = yb_now();
+    return true;
+}
+
 bool selftest_bots(void) {
+    if (getenv("YCODE_SELFTEST_BOTSPLIT")) return split_test();
     if (getenv("YCODE_SELFTEST_BOTWATCH")) return watch_test();
     if (getenv("YCODE_SELFTEST_BOTREAL")) return real_test();
     if (getenv("YCODE_SELFTEST_BOTFULL")) return full_test();

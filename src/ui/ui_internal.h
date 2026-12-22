@@ -49,7 +49,9 @@
  *     botmemory.c   a bot's memory: the lines waiting for the owner, the facts (edited, forgotten), the changes (undone)
  *     botcards.c    a bot's cards in its conversation: an automation it made, what it asks its owner
  *     botpage.c     the bot page: its conversation beside its panel (chats, activity, memory, automations, settings)
- *     roles.c     bots (a role in the code): RK_ROLES, the settings' Bots page, a bot's dialog
+ *     roles.c     roles: RK_ROLES (the bots' records too), avatars, the settings' Roles page, a role's card
+ *     roleform.c  the fields a role's card and a bot's settings share (roleform.h)
+ *     botsettings.c a bot's settings, in its page's panel
  *     threadlist.c  the thread list: waiting ones pinned (answered in place), then each project's newest
  *     files.c     the files panel: the folder tree and a preview
  *     searchview.c  the sidebar's search across the folder (core/fs/search.c)
@@ -909,10 +911,11 @@ void ui_themes_frame(cui_ctx *ui);                       /* look/userthemes.c (S
 int ui_themes_bad(int i, const char **name, const char **why);   /* the files not loaded: their count; i < count fills name, why */
 int ui_themes_more(void);                                /* the files left out past the limit */
 /* views/roles.c (batch 8): RK_ROLES decoded, the settings' Roles page, the role's dialog */
-typedef struct { char id[33], name[65], agent[129], icon[33]; int color; bool enabled, sessions, bot; } ui_role;   /* sessions (J7): used in other threads; bot (12-10): shown as a bot (off: a plain role) */   /* icon: an agent id whose mark it shows, "" its name's first character; color 1..KIT_BADGE_COLORS, 0 by its id */
+typedef struct { char id[33], name[65], agent[129], icon[33]; int color; bool bot; } ui_role;   /* a role, or a bot ("bot:<n>": batch 21); agent "": a role with none of its own */   /* icon: an agent id whose mark it shows, "" its name's first character; color 1..KIT_BADGE_COLORS, 0 by its id */
 void ui_role_avatar(cui_ctx *ui, const ui_role *r, float cx, float cy, float d);   /* roles.c: its mark or first character on its color, d across */
 void ui_role_kit_avatar(const ui_role *r, kit_avatar *out);   /* roles.c: its avatar for kit's chips, menu items and rows */
-int ui_roles(const ui_role **out);
+int ui_roles(const ui_role **out);             /* the roles */
+int ui_who(const ui_role **out);               /* the roles, then the bots (when they are on): everyone but the agents an "@" may name */
 char *ui_named_in(const char *text);           /* composer.c, J10: the roles and agents "@Name" in it, ids a line each; NULL none */
 const ui_role *ui_role_find(const char *id);   /* "role:<id>" or its id; NULL none (or deleted) */
 /* msgcard.c (J60): a message from another thread drawn as cards in place of the bubble; false: it has none (an item of the
@@ -922,7 +925,6 @@ bool ui_msgcard_is(const ui_item *it);
 float ui_msgcard_estimate(const ui_item *it, float width);   /* its cards' height before measured; 0 none */
 int ui_msgcard_test_drawn(bool legacy);
 void ui_roles_page(cui_ctx *ui);
-void ui_role_delete_dialog(cui_ctx *ui);        /* roles.c, J7: a bot with a home, asked before it is deleted */
 void ui_skills_page(cui_ctx *ui);                /* views/skillsview.c (batch 8 step 4) */
 void ui_skill_staged(const yc_msg *m);           /* EV_SKILL_STAGED: its confirmation */
 void ui_skill_dialogs(cui_ctx *ui);              /* "add a skill", its confirmation */
@@ -952,12 +954,11 @@ void ui_skill_test_replace_links(bool on);  /* self test: its checkbox */
 int ui_skills_test(void);
 void ui_role_dialog(cui_ctx *ui);
 void ui_role_test_save(const char *name, const char *agent, const char *background);
-void ui_role_open(const char *id);              /* roles.c: the bot's dialog */
-void ui_role_panel(cui_ctx *ui, const char *role_id);   /* roles.c: the bot page's "Settings" */
+void ui_role_test_more(void);                    /* self test: its "Advanced" open */
+bool ui_role_test_starter(int i, bool save);     /* self test: a starter picked (its card filled in), then saved */
 void ui_role_test_open(const char *id);
 void ui_role_test_bottom(void);
-void ui_role_test_resave(const char *id, const char *name, bool sessions);
-void ui_role_test_set_bot(const char *id, bool bot);
+void ui_role_test_resave(const char *id, const char *name);
 bool ui_picker_test_offers(int name);   /* picker.c, self test: the command (TR_*) is in the palette and the menus */
 void ui_role_test_close(void);
 int ui_role_test_avatars(bool reset);
@@ -985,13 +986,10 @@ void ui_export_thread(ui_thread *t);                    /* actions.c (F9): its c
 void ui_new_bot(void);                                  /* bots.c: the dialog that makes one */
 void ui_bot_dialog(cui_ctx *ui);
 const ui_bot *model_bot(int64_t id);
-const ui_bot *ui_bot_of_role(const char *role);   /* bots.c, J7: the home of that bot (role id), NULL none */
 bool ui_bots_on(void);                           /* bots.c (12-10): the setting bots.enabled (off: only roles) */
-bool ui_role_is_bot(const ui_role *r);           /* ...on, and r a bot, not a plain role (NULL: on) */
-bool ui_bot_shown(const ui_bot *b);              /* ...on, and the home's role a bot (a home stays when it stops being one) */
+bool ui_bot_shown(const ui_bot *b);              /* ...on, and there */
+void ui_bot_ask(int64_t bot, const char *text);  /* bots.c: a new conversation with it at its own place, text in its composer */
 bool ui_bot_auto(const ui_bot *b);               /* bots.c, J51: its auto mode is on */
-bool ui_role_test_dispatch(const char *id);      /* roles.c, self test: a bot may send work out on its own */
-void ui_role_test_auto_ask(bool on);             /* roles.c, self test: "turn auto mode on?" shown */
 void ui_bot_arrived(const ui_bot *b);                   /* model.c's EV_BOT: one made from here, its draft opened */
 void ui_bot_test_create(const char *name, const char *agent, const char *soul);   /* self test */
 void ui_bot_test_close(void);
@@ -1003,7 +1001,7 @@ void ui_bot_when_text(int64_t t, char *out, size_t cap);   /* "Wed 18:00" near, 
 bool ui_bot_card(cui_ctx *ui, const ui_thread *t, const ui_item *it, const char *text);   /* botcards.c: a note with a card, drawn */
 void ui_bot_cards_test(int *autos, int *asks, int *open);
 int64_t ui_bot_cards_test_open(int64_t bot, int kind, int n);
-void ui_bot_channels_section(cui_ctx *ui, int64_t bot);   /* botchannels.c: roles.c's home section */
+void ui_bot_channels_section(cui_ctx *ui, int64_t bot);   /* botchannels.c: who can reach it */
 void ui_bot_channels_test(int64_t bot, int *chans, int *pending, int *requests, int *members);
 void ui_bot_channels_test_confirm(void);
 void ui_bot_page_test_scroll(float y);   /* botpage.c, self test: its tab's scroll there */
@@ -1013,7 +1011,7 @@ void ui_bot_memory(int64_t bot);                        /* botmemory.c: its memo
 float ui_main_width(cui_ctx *ui);                       /* threadpage.c: the main card's width (not what grew past it) */
 bool ui_cpage_panel_front(void);                        /* threadpage.c: C's panel is where the person is (M.panel_front, or it covers the page) */
 void ui_threadpage_test_press(bool panel);              /* self test: a press in the page or the panel, next frame */
-bool ui_agent_start_pick(cui_ctx *ui, const char *agent, char *model, size_t mcap, char *effort, size_t ecap);   /* roles.c: an agent's model and effort, one field (P5b: an automation's) */
+bool ui_agent_start_pick(cui_ctx *ui, const char *agent, char *model, size_t mcap, char *effort, size_t ecap);   /* roleform.c: an agent's model and effort, one field (P5b: an automation's) */
 const ui_bot *ui_bot_page_bot(const ui_thread *t);       /* the bot whose home t (or its draft) is in, NULL none */
 const ui_bot *ui_bot_page_drawing(void);                 /* the bot whose page draws its conversation now (chat.c's header) */
 void ui_bot_page_open(int64_t bot);                      /* its main conversation (or its draft) shown, the panel open */
@@ -1022,11 +1020,14 @@ void ui_bot_page_header(cui_ctx *ui, ui_thread *t, const ui_bot *b);
 bool ui_bot_page_panel_open(void);
 void ui_bot_page_toggle(void);
 bool ui_bot_page_clear(ui_thread *t);                    /* "/clear" in a bot's main conversation: a new one; false not one */
-void ui_bot_page_dialogs(cui_ctx *ui);                   /* "start a new main conversation?", "give it a home?" */
-void ui_bot_page_ask_home(const char *role_id);          /* a bot with no home picked in the sidebar */
-void ui_bot_page_arrived(const ui_bot *b);               /* bots.c's EV_BOT: a home asked for, its page opened */
-bool ui_bot_page_test_home_asked(void);
-void ui_bot_page_test_make_home(void);
+void ui_bot_page_dialogs(cui_ctx *ui);                   /* "start a new main conversation?" */
+/* botsettings.c: the page's "Settings" */
+void ui_bot_settings(cui_ctx *ui, const ui_bot *b);
+void ui_bot_settings_dialogs(cui_ctx *ui);               /* "turn auto mode on?", "delete it?" */
+void ui_bot_settings_open(int64_t bot);                  /* botpage.c: its page, on its settings */
+void ui_bot_settings_test(bool more_open, bool auto_ask, bool del_ask);
+void ui_bot_settings_test_bottom(void);
+bool ui_bot_settings_test_save(int64_t bot, const char *name, const char *persona);
 int ui_bot_page_test_tab(int set);                       /* self test: the panel's tab drawn last (set >= 0: that one next) */
 void ui_bot_page_test_new_main(int64_t bot);
 char ui_bot_page_test_drew(void);
@@ -1034,7 +1035,7 @@ int ui_bot_page_test_moving(void);                       /* frames its panel was
 const char *ui_bot_run_status_text(int status);
 int ui_thread_list_test_bot_rows(void);
 int ui_thread_list_test_bot_card(void);
-int ui_bots_count(void);                                 /* threadlist.c: the sidebar's bots (with a home or not yet) */
+int ui_bots_count(void);                                 /* threadlist.c: the sidebar's bots */
 int ui_bots_waiting(void);                               /* what waits for the owner across them */
 float ui_bots_height(int most_rows);                     /* the list's height: its rows (at most most_rows) or the card */
 void ui_bots_list(cui_ctx *ui, float h);                 /* the rows (or the card), scrolled past h; the header is the caller's */

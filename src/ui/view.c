@@ -457,7 +457,7 @@ void view_frame(cui_ctx *ui) {
     ui_seltr_frame(ui);   /* a selection's translation (translation-select.md) */
     ui_bot_dialog(ui);
     ui_role_dialog(ui);   /* batch 8 */
-    ui_role_delete_dialog(ui);
+    ui_bot_settings_dialogs(ui);
     ui_skill_dialogs(ui);   /* J31 */
     ui_mcp_dialog(ui);      /* step 5 */
     ui_paste_drain(ui);     /* U19: pastes made PNG on their thread (whether or not a composer is on screen) */
