@@ -101,7 +101,7 @@
 - `tests/ssh/ui-check.sh [构建目录] [lab 目录|-] [截图目录] [many|lab|term|env|exec|files]`：窗口，六种同时跑。`many` 是 140 台；`files` 传一个 `BIG` MB（默认 300）的文件，release 构建太快，看不到进度，用调试构建跑；`WINDOW=1100x600`、`YCODE_LANG=zh-CN`、`YCODE_DARK=1` 换着看。
 - `tests/ssh/shells.sh`：引号在六种登录 shell 上的情况。
 - 单元：`YCODE_UNIT_ONLY=ssh build/ycode_unit`；fuzz：`sshconf`、`readonly`、`sftp`。
-- 真实的 Claude（haiku）和 Codex（gpt-5.6-luna）各跑过一次（12-23，最低的思考层级）：每条命令只问一次，结果对。
+- 真实的 Claude（haiku）和 Codex（gpt-5.6-luna）各跑过一次（12-23，最低的思考层级）：每条命令只问一次，结果对。传文件的工具用 haiku 再跑过一次：上传、列、下载各问一次，来回的文件一样。
 
 ## 踩过的坑
 

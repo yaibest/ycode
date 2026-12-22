@@ -9916,8 +9916,10 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             }
             if (phase == 4) {   /* its permission allowed: its turn ends, its report goes with what the person said */
                 if (S.shot_pending) break;
+                bool allowed = false;   /* (its items may not be in yet) */
                 for (int i = 0; c && i < c->nitems; i++)
-                    if (c->items[i].kind == IT_PERMISSION && c->items[i].loaded && !c->items[i].resolved) ui_cmd(CMD_PERMISSION, 0, kid, "allow", NULL, 0, c->items[i].seq);
+                    if (c->items[i].kind == IT_PERMISSION && c->items[i].loaded && !c->items[i].resolved) { ui_cmd(CMD_PERMISSION, 0, kid, "allow", NULL, 0, c->items[i].seq); allowed = true; }
+                if (STILL_WAITING(!allowed, at, 20)) break;
                 ui_select_thread(p);
                 at = yb_now(); phase = 5; break;
             }
@@ -9944,14 +9946,14 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 shot("taken-over");
                 at = yb_now(); phase = 7; break;
             }
-            if (phase == 7) { if (S.shot_pending) break; ui_cmd(CMD_HANDBACK, 0, kid, NULL, NULL, 0, 0); at = yb_now(); phase = 8; break; }
+            if (phase == 7) { if (S.shot_pending) break; ui_cmd(CMD_HANDBACK, 0, kid, NULL, NULL, 0, 0); ui_select_thread(p); /* (a thread not shown may have no items) */ at = yb_now(); phase = 8; break; }
             if (phase == 8) {   /* driven again; its driver told */
                 bool card = false;
                 for (int i = 0; d && i < d->nitems; i++) {
                     const ui_item *it = &d->items[i];
-                    yc_card_view cv;
-                    if (it->kind == IT_USER && it->loaded && it->input && yc_cards_read(it->input, strlen(it->input), it->text.len, &cv, 1) == 1 &&
-                        !strcmp(cv.kind, "back") && cv.thread == kid) card = true;
+                    yc_card_view cv[YC_CARDS_MAX];   /* ("taken over" and "given back" may come in one message) */
+                    int n = it->kind == IT_USER && it->loaded && it->input ? yc_cards_read(it->input, strlen(it->input), it->text.len, cv, YC_CARDS_MAX) : 0;
+                    for (int k = 0; k < n; k++) if (!strcmp(cv[k].kind, "back") && cv[k].thread == kid) card = true;
                 }
                 if (STILL_WAITING(!(card && c && c->driven == p && !c->taken_from), at, 20)) break;
                 back = card;

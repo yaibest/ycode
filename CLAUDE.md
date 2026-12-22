@@ -46,6 +46,7 @@
 | 二维码 | qrcodegen（Nayuki，MIT；分享码的二维码） |
 | HTTP（出站） | 只有 core 发（ybase 的 `os/net`，2026-12-11）：macOS NSURLSession、Windows WinHTTP、Linux 的 `curl` 子进程；系统的代理和证书，不自带 TLS。WebSocket 同前两者，Linux 推后（`docs/design/os/network.md`） |
 | Git | 以子进程调用 `git` 和 `gh` |
+| SSH | 以子进程调用系统的 `ssh`（2026-12-23，`docs/servers.md`）；SFTP 的编解码自己写，不引入 SSH 库。密码只在 core 的内存里 |
 | 界面文字 | YKit 的 Fluent 子集（`ykit/i18n.h`，2026-12-22 起；语言归程序：ycode 的语言和文案在 `src/ui/lang/`，YKit 只带它自己部件和 CUI 的词） |
 
 - 纯 C 的内存安全靠这几样兜住：按生命周期分配的 arena；“指针 + 长度”的切片；开 ASan/UBSan 的调试构建；**所有解析外部输入的代码都有 fuzz target**（`tests/fuzz/`，ybase 的在它自己的 `tests/fuzz/`）。

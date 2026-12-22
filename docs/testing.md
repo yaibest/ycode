@@ -280,6 +280,14 @@ libnpf 的 `NPF_TEST_STATS_MS=<毫秒>`（`testhooks.h`）每隔这么久在日�
 - 平台随后改了 Free 档的限速（ycode-platform `c910ad0`）：头 15 s 结束时不再一下子降到套餐速率，而是从这一侧最后一秒的速率 10 s 内按比例降下去。跨过这个边界的传输不再被一刀切（16 MB 在不限速和降速期间以 24 Mbit/s 传完；降速尾段里的上传最差 5 s 重传 41 %，原来 55 %）。降速期间的字节照常计费。排队上限试过 500 ms：负载下的往返从约 220 ms 涨到约 400 ms，开头的丢包没变少，所以保留 250 ms。限速开始以后才开始的传输，AnLiu 起步时冲过速率，头 5 s 仍会重传约 55 %，之后稳在套餐速率；这对用户不可见。
 - 这组测量找到两个问题，已改：慢的连接 STUCK 时（应答晚于 15 s）三种链接都把发出的命令丢掉，平台环境还因此当成"没连上"切到了离线直连（`env.c` 只在断开或连接中满 15 s 时才切）；core 等上传的 60 s 从读到命令时算，受限速时 1 MB 也传不完（改成从最后收到的字节算）。
 
+## 服务器（SSH，第 22 批，2026-12-23）
+
+`tests/run.sh` 第 35 组：用 docker 起一次性的 `sshd`（没有 docker 就跳过并说明），跑 `tests/ssh/` 下的 `core-check.sh`、`exec-check.sh`、`ui-check.sh`。单独跑、参数和量出来的数字见 `docs/servers.md` 的“测试”。
+
+这一批的全量（12-23，macOS，合进 0.10.0 之后，`JOBS=4`）：532 过、2 败。两个都不是这一批带来的：
+- “talking to a driven thread”：测试只看一条消息的第一张卡片，而“接管”和“交还”会合成一条；单独跑时 master 上 10 次也全败。改了测试，25 次全过。
+- “the settings page's share code”：OpenCV 有时解不出完好的二维码（用随机分享码试，300 个里 4 个，另一次 400 个里 11 个），链接是对的，再跑就过。
+
 ## 真机测试：OrbStack 虚拟机（第 9 批，2026-12-14）
 
 `tools/orb-e2e.sh [ssh] [direct] [platform] [docker]`（默认全部）：建 `ycode-e2e-host`、`ycode-e2e-plat`、`ycode-e2e-relay` 三台 Ubuntu 24.04 虚拟机，跑完无论成败都删掉，只碰 `ycode-e2e-*`。要 macOS、OrbStack、旁边的 `ycode-platform` 检出（`YCODE_PLATFORM_SRC`）；没有就跳过。`YCODE_ORB_KEEP=1` 留着虚拟机，`YCODE_ORB_REUSE=1` 在留着的上面再跑（调试）。全新跑一次约 3–4 分钟（Linux 构建在 `tmp/orb-e2e/cache/<构建号>-<未提交改动的哈希>/` 里有缓存时；没有时在虚拟机里编，再加几分钟）。
