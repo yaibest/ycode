@@ -642,6 +642,7 @@ yc_item *yc_item_new(yc_thread *t, int kind) {
 
 void yc_item_dirty(yc_thread *t, yc_item *it) {
     it->dirty = true;
+    it->live_only = false;
     int i = (int)(it - t->items);
     if (t->dirty_from < 0 || i < t->dirty_from) t->dirty_from = i;
 }
@@ -649,16 +650,22 @@ void yc_item_dirty(yc_thread *t, yc_item *it) {
 static uint32_t flush_no;   /* the flush under way (its transaction), 0 none */
 static uint32_t flushes;
 
+long yc_items_saved;   /* the unit tests read it: rows written */
+
 bool yc_item_save(yc_thread *t, yc_item *it) {
     yc_item_row r = { t->id, it->seq, it->kind, it->status, it->resolved, it->text.p ? it->text.p : "", it->title, it->input, it->output,
                       it->out_full != 0, it->detail };
     if (!yc_store_put_item(&r)) { yc_item_dirty(t, it); return false; }   /* SC7: written with a later flush */
-    it->dirty = false;
+    yc_items_saved++;
+    it->dirty = it->live_only = false;
     it->flush_no = flush_no;
     it->saved_len = it->text.len;
     if ((it->kind == IT_USER || it->kind == IT_STEER) && !t->parent) yc_res_invalidate((yc_rkey){ RK_PROMPTS, t->project, 0, NULL });   /* Up's list */
     return true;
 }
+
+/* it->output is another string now, not the one yc_ev_tool_output grows */
+static void output_given(yc_item *it) { it->live_len = it->live_cap = 0; }
 
 /* B10: a tool that ended: its whole output is in the database, only its head and tail stay in memory (RK_TOOLOUT reads
  * the rest), so a long session's outputs do not stay whole while the agent runs. SC7: once it really is there */
@@ -670,6 +677,7 @@ static void cut_output(yc_thread *t, yc_item *it) {
     if (it->dirty && !yc_item_save(t, it)) { free(cut); t->uncut = true; return; }
     free(it->output);
     it->output = cut;
+    output_given(it);
     it->out_full = (uint32_t)(n > 0xffffffffu ? 0xffffffffu : n);
 }
 
@@ -678,6 +686,9 @@ static void cut_output(yc_thread *t, yc_item *it) {
  * session file has it). Written each second before, its whole text each time */
 #define STREAM_SETTLE 2.0
 static bool stream_waits(const yc_thread *t, const yc_item *it, double now) {
+    /* SC19: a running tool's row is there; what it prints is written once, when it ends (its row whole each second before,
+     * up to LIVE_OUT_MAX). An abnormal exit loses it; the agent's own session file has it */
+    if (it->live_only && t->drv && it->kind == IT_TOOL && (it->status == TS_RUNNING || it->status == TS_PENDING)) return true;
     if (t->status != TH_RUNNING || (it->seq != t->text_seq && it->seq != t->thought_seq)) return false;
     return now - it->grew_at < STREAM_SETTLE && it->text.len < 2 * it->saved_len;
 }
@@ -874,13 +885,20 @@ static uv_timer_t live_timer;
 static bool live_timer_on, live_ready;   /* ready: the timer was made (yc_appends_init); before it each is told at once */
 long yc_live_sent;   /* the unit test and the self test read it: EV_ITEMs sent for live output */
 
+/* told to the window; for the database the row is as it was but for its output (stream_waits) */
+static void live_emit(yc_thread *t, yc_item *it) {
+    bool row = it->dirty && !it->live_only;   /* more of it to write already */
+    yc_item_emit(t, it);
+    it->live_only = !row;
+}
+
 static void live_flush(uv_timer_t *h) {
     (void)h;
     live_timer_on = false;
     for (int i = 0; i < nlive; i++) {
         yc_thread *t = yc_thread_get(live_waiting[i].thread);
         yc_item *it = t ? yc_item_get(t, live_waiting[i].seq) : NULL;
-        if (it) { yc_item_emit(t, it); yc_live_sent++; }
+        if (it) { live_emit(t, it); yc_live_sent++; }
     }
     nlive = 0;
 }
@@ -892,31 +910,38 @@ void yc_ev_tool_output(yc_thread *t, const char *tool_id, const char *chunk, siz
         if (t->items[i].kind == IT_TOOL && t->items[i].tool_id && !strcmp(t->items[i].tool_id, tool_id)) { it = &t->items[i]; break; }
     if (!it || it->out_full || (it->status != TS_RUNNING && it->status != TS_PENDING)) return;   /* not here, or over: its whole output came */
     if (it->live_seen > (uint64_t)1 << 40) return;   /* (a counter that cannot wrap) */
-    size_t have = it->output ? strlen(it->output) : 0;
-    yb_buf b = { 0 };
-    if (have) yb_buf_append(&b, it->output, have);
-    for (size_t i = 0; i < n; i++) { char c = chunk[i] ? chunk[i] : '?'; yb_buf_append(&b, &c, 1); }   /* a C string: no NUL in it */
-    it->live_seen += n;
-    if (b.len > LIVE_OUT_MAX) {   /* the start kept, a line for what is left out, the end */
-        size_t head = LIVE_HEAD, tail = LIVE_OUT_MAX / 2;
-        while (head > 0 && ((unsigned char)b.p[head] & 0xc0) == 0x80) head--;
-        size_t from = b.len - tail;
-        while (from < b.len && ((unsigned char)b.p[from] & 0xc0) == 0x80) from++;
-        char note[96];
-        int nn = yb_snprintf(note, sizeof note, "\n[ycode: %llu bytes of output left out here]\n", (unsigned long long)(it->live_seen - head - (b.len - from)));
-        yb_buf c = { 0 };
-        yb_buf_append(&c, b.p, head);
-        yb_buf_append(&c, note, (size_t)nn);
-        yb_buf_append(&c, b.p + from, b.len - from);
-        yb_buf_free(&b);
-        b = c;
+    if (!it->live_cap) it->live_len = it->output ? strlen(it->output) : 0;   /* (given whole before) */
+    if (it->live_len + n + 1 > it->live_cap) {   /* doubled: a command's many small pieces copy it a few times, not each time */
+        size_t cap = it->live_cap ? it->live_cap : 4096;
+        while (cap < it->live_len + n + 1) cap *= 2;
+        char *p = realloc(it->output, cap);
+        if (!p) abort();
+        it->output = p;
+        it->live_cap = cap;
     }
-    free(it->output);
-    it->output = yb_buf_take(&b);
-    yb_buf_free(&b);
+    char *o = it->output;
+    memcpy(o + it->live_len, chunk, n);
+    for (char *z = o + it->live_len, *e = z + n; (z = memchr(z, 0, (size_t)(e - z))); ) *z = '?';   /* a C string: no NUL in it */
+    it->live_len += n;
+    it->live_seen += n;
+    if (it->live_len > LIVE_OUT_MAX) {   /* the start kept, a line for what is left out, the end */
+        size_t head = LIVE_HEAD, from = it->live_len - LIVE_OUT_MAX / 2;
+        while (head > 0 && ((unsigned char)o[head] & 0xc0) == 0x80) head--;
+        while (from < it->live_len && ((unsigned char)o[from] & 0xc0) == 0x80) from++;
+        char note[96];
+        int nn = yb_snprintf(note, sizeof note, "\n[ycode: %llu bytes of output left out here]\n", (unsigned long long)(it->live_seen - head - (it->live_len - from)));
+        memmove(o + head + nn, o + from, it->live_len - from);   /* (from is past head + the note: LIVE_OUT_MAX / 2 > LIVE_HEAD + 96) */
+        memcpy(o + head, note, (size_t)nn);
+        it->live_len = head + (size_t)nn + (it->live_len - from);
+        if (it->live_cap > 4 * LIVE_OUT_MAX) {   /* (one piece of many MB: its room given back) */
+            char *p = realloc(o, 2 * LIVE_OUT_MAX);
+            if (p) { it->output = o = p; it->live_cap = 2 * LIVE_OUT_MAX; }
+        }
+    }
+    o[it->live_len] = 0;
     t->items_ver++;   /* (not written to the database: the whole output at its end is) */
     it->ver = t->items_ver;
-    if (!live_ready) { yc_item_emit(t, it); yc_live_sent++; return; }
+    if (!live_ready) { live_emit(t, it); yc_live_sent++; return; }
     for (int i = 0; i < nlive; i++) if (live_waiting[i].thread == t->id && live_waiting[i].seq == it->seq) return;   /* told soon */
     if (nlive == LIVE_ITEMS) live_flush(NULL);
     live_waiting[nlive].thread = t->id;
@@ -1106,6 +1131,8 @@ void yc_ev_tool(yc_thread *t, const char *tool_id, const char *title, const char
     yc_item *it = NULL;
     for (int i = t->nitems - 1; i >= 0 && tool_id; i--)
         if (t->items[i].kind == IT_TOOL && t->items[i].tool_id && !strcmp(t->items[i].tool_id, tool_id)) { it = &t->items[i]; break; }
+    /* an agent that sends its running command's output whole each time (ACP): as yc_ev_tool_output's, not a change of the row */
+    bool grows = it && output && !input && (status < 0 || status == it->status) && (!title || (it->title && !strcmp(title, it->title)));
     if (!it) {
         it = yc_item_new(t, IT_TOOL);
         it->tool_id = yb_strdup(tool_id);
@@ -1116,9 +1143,9 @@ void yc_ev_tool(yc_thread *t, const char *tool_id, const char *title, const char
     if (status >= 0) it->status = status;
     if (it->status != TS_RUNNING && it->status != TS_PENDING) it->runs_on = false;   /* ended: nothing goes on */
     if (input) yb_replace(&it->input, input);
-    if (output) { yb_replace(&it->output, output); it->out_full = 0; }   /* whole again */
+    if (output) { yb_replace(&it->output, output); output_given(it); it->out_full = 0; }   /* whole again */
     bool listed = kind_is(&it->text, "agent") && sub_track(t, it);
-    yc_item_emit(t, it);
+    if (grows) live_emit(t, it); else yc_item_emit(t, it);
     if (listed) yc_emit_summary(t);
     cut_output(t, it);
 }

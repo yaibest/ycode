@@ -644,11 +644,8 @@ char *yc_mcp_lib_claude_config(const yc_thread *t, bool *strict) {
     size_t n = 0;
     char *text = yyjson_mut_write(d, 0, &n);
     yyjson_mut_doc_free(d);
-    char *dir = yb_printf("%s/mcp", CORE.data_dir);
-    yb_fs_mkdirs(dir, YB_FS_PRIVATE, NULL);
-    char *path = yb_printf("%s/lib-%lld.json", dir, (long long)t->id);
-    free(dir);
-    bool ok = text && yb_fs_write_atomic(path, text, n, YB_FS_FILE_PRIVATE, NULL);   /* (small, beside ycode's own config) */
+    char *path = yb_printf("%s/mcp/lib-%lld.json", CORE.data_dir, (long long)t->id);
+    bool ok = text && yc_sess_file(t->id, YC_SF_LIB, path, text, n);
     free(text);
     if (!ok) { free(path); return NULL; }
     return path;

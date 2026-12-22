@@ -26,6 +26,7 @@
  *     (YAgent's tool/acp_meta.c: what ACP agents put in _meta, by meaning)
  *     handoff.c       a thread's conversation as text for the agent it is switched to
  *     roles.c         batch 8: roles (roles.json, RK_ROLES, CMD_ROLE), what a session gets of its role
+ *     sessfiles.c     the files a Claude session starts with (MCP configs, its role), written on the pool before it (SC21)
  *     roles_json.c    roles.json parsed and written (pure: fuzz_roles)
  *     skills.c        batch 8 step 4: RK_SKILLS, the skills on disk and who sees them
  *     skillmd.c       a SKILL.md's frontmatter (pure: fuzz_skillmd)
@@ -158,6 +159,9 @@ typedef struct ya_item {
     uint64_t ver;         /* the items' version when it last changed (0: as read) */
     uint32_t out_full;    /* a tool's output read cut (proto/items.h): its length in the database, which has it whole; 0 whole here */
     uint64_t live_seen;   /* a running tool's output bytes come in (yc_ev_tool_output), kept or not */
+    size_t live_len, live_cap;   /* SC19: output's length and room while it grows in place; cap 0: a plain string (whoever gives
+                           * the output anew says so: output_given) */
+    bool live_only;       /* dirty, but only by that output: written once the tool ends */
     /* K3: the index entry's counts, for the item as it was at ver (sizes_key = ver + 1; 0 not worked out) and text.len
      * sizes_len: the snapshot counts only items that changed; an append adds its own newlines */
     uint64_t sizes_key;
@@ -268,6 +272,7 @@ typedef struct ya_conv {
     bool facts_waiting;                    /* J58: its report waits for them (at most YC_FACTS_WAIT) */
     void *held_report;                     /* J58: that report, made as its turn ended (mcp.c), NULL none */
     double facts_until;
+    uint64_t sess_files[3];                /* SC21: the files its session starts with, as written (agent/sessfiles.c YC_SF_*), 0 none */
     char mcp_tok[33];                      /* its token for ycode's MCP service (mcp.c), "" none yet */
     char *agent_next, *agent_next_model;   /* G20: the agent (and model) chosen for the next message, switched to when it is sent */
     char *agent_next_config;               /* the choices for that agent (JSON {id: value}), its session's start takes them; NULL none */
@@ -468,6 +473,12 @@ int64_t yc_bot_now(void);                       /* the bots' clock (YCODE_NOW_OF
 void yc_conflict_take_cmd(int64_t root, const char *rel, int which, int how);
 void yc_stash_cmd(int64_t root, int op, const char *s1);   /* git/history.c: CMD_GIT_STASH */
 void yc_storage_command(int op, int64_t id, const char *path, int value);   /* git/storage.c: CMD_STORAGE */
+/* agent/sessfiles.c (SC21): the files a Claude session starts with, written on the pool before it starts */
+enum { YC_SF_MCP, YC_SF_LIB, YC_SF_ROLE, YC_SF_N };
+bool yc_sess_files(yc_thread *t, void (*then)(int64_t thread, void *u), void *u);   /* then() once they are there; false: none to write (then() not called) */
+bool yc_sess_file(int64_t thread, int which, const char *path, const char *text, size_t n);   /* one of them: there, with this text */
+extern unsigned long yc_sess_files_late;   /* written on the loop after all: changed since */
+extern bool yc_loop_may_write;             /* (the debug builds' check, core.c loop_write: that one let through) */
 /* agent/roles.c (batch 8, docs/design/roles/roles.md) */
 void yc_roles_load(void);                        /* at start: roles.json */
 void yc_role_command(int op, const char *s1, const char *s2, const char *s3, const char *s4, int i2, const char *blob, size_t nblob);   /* CMD_ROLE */
@@ -1085,6 +1096,7 @@ bool yc_remote_host_ask(const char *id, const char *json, const char *field, cha
 void yc_remote_host_init(void);            /* remote/hostrun.c: a core of its own process: remote/host.json read, its helper started */
 void yc_remote_host_apply(void);           /* ... read again (CMD_REMOTE): the helper started or ended to match */
 void yc_remote_host_stop(void);            /* at quitting */
+bool yc_remote_host_enabled(void);   /* remote on, as host.json says (in memory) */
 bool yc_remote_host_running(void);         /* remote on: the core stays (not idle) */
 const char *yc_remote_host_why(void);      /* given up on: the last exit, "" none */
 int yc_client_scope(uint32_t id);          /* YC_SCOPE_* (proto/route.h): LOCAL for a local one */

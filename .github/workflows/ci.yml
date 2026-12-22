@@ -22,6 +22,7 @@ jobs:
       - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DYCODE_ASAN=ON
       - run: cmake --build build -j4
       - run: build/ycode_unit
+      - run: build/ycode_core_unit
       - run: tools/check-deps.sh
 
   windows:   # cross-built with MinGW-w64 and packaged with NSIS, as the release does

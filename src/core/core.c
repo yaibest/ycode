@@ -24,6 +24,8 @@
 #include "core/store.h"
 #include "proto/wire.h"
 #include "os/proc.h"
+#include "os/fs.h"
+#include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1547,8 +1549,17 @@ void yc_wt_settled(yc_thread *t, bool ready) {
     turn_go(t, p);
 }
 
-/* the "before" checkpoint is in place: now the agent may start editing */
+/* the "before" checkpoint is in place: now the agent may start editing, once its session's files are written */
+static void prompt_to_agent(int64_t thread, void *u);
 static void prompt_after_checkpoint(int64_t thread, void *u) {
+    pending_prompt *p = u;
+    yc_thread *t = yc_thread_get(thread);
+    if (t && p->gen == t->turn_gen && !CORE.quitting && t->wt_state != YC_WT_MISSING && yc_sess_files(t, prompt_to_agent, p)) return;
+    prompt_to_agent(thread, p);
+}
+
+/* ... and the files its session starts with (sessfiles.c) */
+static void prompt_to_agent(int64_t thread, void *u) {
     pending_prompt *p = u;
     yc_thread *t = yc_thread_get(thread);
     if (t && p->gen == t->turn_gen) {   /* else stopped meanwhile (G1): the turn has ended, the agent is not started */
@@ -2664,6 +2675,15 @@ static void load_thread(void *u, const yc_thread_row *r) {
     *pp = t;
 }
 
+#ifndef NDEBUG
+/* a debug build's check: the loop, once it runs and until the core quits, writes no file (they go on the pool) */
+static void loop_write(const char *path) {
+    if (!yb_on_loop_thread() || CORE.quitting || yc_loop_may_write) return;
+    fprintf(stderr, "ycode core: written on the loop: %s\n", path);
+    assert(!"a file written on the core's loop");
+}
+#endif
+
 static void core_main(void *arg) {
     yb_sched_set_loop_thread();   /* the loop runs here (in process its handles were made on the UI's thread) */
     yb_run_forbid_here();   /* the loop never waits on a command: they go on the pool (a debug build asserts) */
@@ -2678,6 +2698,7 @@ static void core_main(void *arg) {
     if (!ENV.apart) { yb_env_init(); yb_env_save_cache(ENV.cache); ENV.joined = true; uv_close((uv_handle_t *)&ENV.ready, NULL); }
     if (yb_env_ready()) yb_net_env_ready();   /* the last run's environment, or the shell's already */
     yc_install_id();   /* read (or made) now, before the loop runs: the refs of new threads are under it */
+    yb_machine_id();   /* the same (each client is told it: clients.c) */
     yc_agents_load();
     yc_roles_load();   /* batch 8 */
     yc_skills_sweep();   /* J31: what an install left half done */
@@ -2718,6 +2739,9 @@ static void core_main(void *arg) {
     if (SERVE.serving) yc_desk_init();          /* plan 19: the remote desktop allowed, its agent started */
 #endif
     if (!ENV.apart || ENV.cached) env_arrived();   /* a client's first view is sent when it says hello (yc_greet) */
+#ifndef NDEBUG
+    yb_fs_write_watch = loop_write;
+#endif
     uv_run(&CORE.loop, UV_RUN_DEFAULT);   /* commands that need the environment wait for it there (on_env_ready) */
     uv_run(&CORE.loop, UV_RUN_DEFAULT);   /* agents and shells finish exiting */
     free(ENV.cache);   /* (its thread joined: at quitting, or when it answered) */

@@ -28,9 +28,9 @@ static struct {
     char why[160];               /* given up: the last exit */
     char status[1024];
     char nodes[YC_NODES_JSON_MAX];   /* the helper's remote/nodes.json (hostprobe.c), "" none */
-    uint8_t psk[32];             /* the direct key as host.json said at the last apply (offline direct: given to "full" devices) */
-    int port;
-    bool have_psk;           /* the helper's remote/host-status.json, read on the IO lane each 2 s while it runs */
+    yc_host_cfg cfg;             /* host.json as read at the last apply, or as since changed here (SC21): what is asked is
+                                  * answered from it. Zeros with !have_cfg: none, or not usable */
+    bool have_cfg, cfg_read;     /* cfg_read: looked for once (an in-process core is never applied) */
     uv_timer_t status_timer;
     bool status_timer_on;
     uv_timer_t again;
@@ -128,16 +128,20 @@ static void start(void) {
     fprintf(stderr, "ycode core: the remote host's helper started (pid %d)\n", R.proc.pid);
 }
 
+static void cfg_read(void) {
+    char why[200];
+    R.have_cfg = yc_host_cfg_load(CORE.data_dir, &R.cfg, why, sizeof why);
+    if (!R.have_cfg) memset(&R.cfg, 0, sizeof R.cfg);
+    R.cfg_read = true;
+}
+/* the configuration, in memory */
+static const yc_host_cfg *cfg(void) { if (!R.cfg_read) cfg_read(); return R.have_cfg ? &R.cfg : NULL; }
+
 /* host.json read again (at start, and CMD_REMOTE): the helper started or ended to match. A small file, once */
 void yc_remote_host_apply(void) {
+    cfg_read();
     if (!R.allowed) return;
-    yc_host_cfg c;
-    char why[200];
-    bool ok = yc_host_cfg_load(CORE.data_dir, &c, why, sizeof why);
-    bool want = ok && c.enabled;
-    R.have_psk = ok;
-    if (ok) { memcpy(R.psk, c.psk, 32); R.port = c.direct_port; }
-    memset(&c, 0, sizeof c);
+    bool want = R.have_cfg && R.cfg.enabled;
     R.wanted = want;
     if (want && R.running) { R.why[0] = 0; R.nstarts = 0; R.restart = true; helper_stop(); }   /* its config read again */
     else if (want) { R.why[0] = 0; R.nstarts = 0; start(); }
@@ -167,6 +171,7 @@ void yc_remote_host_stop(void) {
     if (R.kill_t_on) { uv_timer_stop(&R.kill_t); uv_close((uv_handle_t *)&R.kill_t, NULL); R.kill_t_on = false; }
 }
 
+bool yc_remote_host_enabled(void) { const yc_host_cfg *c = cfg(); return c && c->enabled; }
 bool yc_remote_host_running(void) { return R.running || R.wanted; }
 const char *yc_remote_host_why(void) { return R.why; }
 
@@ -215,9 +220,7 @@ static void on_status_timer(uv_timer_t *t) {
 
 char *yc_res_remote_now(yc_rkey key, size_t *n, char **err) {
     (void)key; (void)err;
-    yc_host_cfg c;
-    char why[200];
-    bool have = yc_host_cfg_load(CORE.data_dir, &c, why, sizeof why);
+    const yc_host_cfg *c = cfg();
     char *st = R.status;
     while (*st == ' ' || *st == '\n') st++;
     size_t sl = strlen(st);
@@ -229,12 +232,11 @@ char *yc_res_remote_now(yc_rkey key, size_t *n, char **err) {
     yyjson_doc_free(nd);
     char sys[256];
     yc_computer_name(sys, sizeof sys, true);
-    for (char *c = sys; *c; c++) if (*c == '"' || *c == '\\' || (unsigned char)*c < 0x20) *c = '_';
+    for (char *p = sys; *p; p++) if (*p == '"' || *p == '\\' || (unsigned char)*p < 0x20) *p = '_';
     char *json = yb_printf("{\"system_name\":\"%s\",\"enabled\":%s,\"port\":%d,\"host\":\"%s\",\"running\":%s,\"why\":\"%s\",\"remote\":%d,\"process\":%s,\"nodes\":%s,\"platform\":%.*s}",
-                           sys, have && c.enabled ? "true" : "false", have ? c.direct_port : YC_HOST_PORT, have ? c.direct_host : "",
+                           sys, c && c->enabled ? "true" : "false", c ? c->direct_port : YC_HOST_PORT, c ? c->direct_host : "",
                            R.running ? "true" : "false", R.why, yc_clients_remote_count(), R.allowed ? "true" : "false",
                            nodes ? R.nodes : "null", obj ? (int)sl : 4, obj ? st : "null");
-    memset(&c, 0, sizeof c);
     *n = strlen(json);
     return json;
 }
@@ -385,9 +387,8 @@ void yc_remote_host_command(int op, int port) {
         return;
     }
     if (op == YC_REMOTE_APPLY) { yc_remote_host_apply(); yc_res_invalidate((yc_rkey){ RK_REMOTE, 0, 0, NULL }); return; }
-    yc_host_cfg c;
-    char why[200];
-    bool have = yc_host_cfg_load(CORE.data_dir, &c, why, sizeof why);
+    bool have = cfg() != NULL;
+    yc_host_cfg c = R.cfg;
     if (op == YC_REMOTE_KEY) {   /* to the window that asked: CMD_REMOTE is this machine's windows' only (proto/route.c) */
         if (!have) return;
         yc_msg *m = yc_msg_new(EV_REMOTE_KEY);
@@ -403,7 +404,8 @@ void yc_remote_host_command(int op, int port) {
     if (port > 0 && port < 65536) c.direct_port = port;
     save_job *j = malloc(sizeof *j);
     if (!j) abort();
-    j->c = c;
+    j->c = R.cfg = c;   /* (what is asked before it is written starts from this) */
+    R.have_cfg = true;
     memset(&c, 0, sizeof c);
     yb_task_opts o = { .lane = YC_LANE_IO, .prio = YC_PRIO_VISIBLE, .flags = YB_TASK_KEEP, .serial = "hostcfg" };
     yb_sched(&o, save_work, save_after, j);
@@ -412,7 +414,7 @@ void yc_remote_host_command(int op, int port) {
 /* offline direct (remote.md): a "full" device that came through the platform gets the direct key, the port and this
  * machine's LAN addresses, to keep with its environment for when the platform cannot be reached */
 void yc_remote_direct_key_to(uint32_t client) {
-    if (!R.have_psk || !R.running) return;
+    if (!R.have_cfg || !R.running) return;
     uv_interface_address_t *ifs = NULL;
     int nif = 0;
     yb_buf addrs = { 0 };
@@ -429,8 +431,8 @@ void yc_remote_direct_key_to(uint32_t client) {
     yc_msg *m = yc_msg_new(EV_DIRECT_KEY);
     m->s1 = malloc(65);
     if (!m->s1) abort();
-    yc_psk_hex(R.psk, m->s1);
-    m->i1 = R.port;
+    yc_psk_hex(R.cfg.psk, m->s1);
+    m->i1 = R.cfg.direct_port;
     m->s2 = addrs.p ? addrs.p : yb_strdup("");
     m->to = yc_client_bit(client);
     yc_emit(m);
@@ -438,13 +440,13 @@ void yc_remote_direct_key_to(uint32_t client) {
 
 /* a device of the direct key revoked: the key changed (the others get the new one when they next come) */
 void yc_remote_rotate_key(void) {
-    yc_host_cfg c;
-    char why[200];
-    if (!yc_host_cfg_load(CORE.data_dir, &c, why, sizeof why)) return;
+    if (!cfg()) return;
+    yc_host_cfg c = R.cfg;
     yc_host_cfg_new_key(&c);
     save_job *j = malloc(sizeof *j);
     if (!j) abort();
-    j->c = c;
+    j->c = R.cfg = c;   /* (what is asked before it is written starts from this) */
+    R.have_cfg = true;
     memset(&c, 0, sizeof c);
     yb_task_opts o = { .lane = YC_LANE_IO, .prio = YC_PRIO_VISIBLE, .flags = YB_TASK_KEEP, .serial = "hostcfg" };
     yb_sched(&o, save_work, save_after, j);   /* (then applied: the helper started again with the new key) */

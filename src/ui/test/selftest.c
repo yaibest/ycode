@@ -190,13 +190,16 @@ static const ui_config *ui_test_config(const ui_thread *t, const char *category)
         if (t->configs[c].category && !strcmp(t->configs[c].category, category) && t->configs[c].nchoices) return &t->configs[c];
     return NULL;
 }
-/* a real agent's thread options (by hand, the person's quota): YCODE_TEST_MODEL, else none (the agent's own); the thinking
+/* a real agent's thread options (by hand, the person's quota): YCODE_TEST_MODEL, else the cheapest known; the thinking
  * YCODE_TEST_EFFORT, else "low" (CLAUDE.md: the cheapest model, the lowest thinking) */
 static char *real_options(void) {
     const char *model = getenv("YCODE_TEST_MODEL"), *effort = getenv("YCODE_TEST_EFFORT"), *agent = getenv("YCODE_AGENT");
     bool omp = agent && strstr(agent, "omp");   /* ACP: the agent's own option id; omp's lowest is "off" (omp --help) */
     const char *id = omp ? "thinking" : "thought_level";
     if (!effort) effort = omp ? "off" : "low";
+    /* no model named: the cheapest known of that agent, never its default one (a run on opus cost 0.34 $, 12-23). Another
+     * agent (a profile, another CLI) has to be told: YCODE_TEST_MODEL */
+    if (!model && agent) model = omp ? "openai-codex/gpt-5.6-luna" : strstr(agent, "claude") ? "haiku" : strstr(agent, "codex") ? "gpt-6-luna" : NULL;
     if (model) return yb_printf("{\"model\":\"%s\",\"%s\":\"%s\"}", model, id, effort);
     return yb_printf("{\"%s\":\"%s\"}", id, effort);
 }

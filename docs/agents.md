@@ -51,7 +51,7 @@
 - 合并（`yc_ev_tool_detail` → `ya_detail_merge`）：对象逐键合并，数组和其余值整个替换；没变就不发。存在 `items.detail`（schema 26），随 `EV_ITEM` 的 blob、`RK_PAGE` 的第五个字符串发出。
 - 上限：每个文件的 diff 最多 `YA_DETAIL_DIFF_MAX`（24 KB），超出在行尾截断并记下全长（`cut`，界面提示去这一轮的改动里看）；最多 `YA_DETAIL_FILES`（32）个文件；参与比较的文字超过 1 MB 不算 diff；命令最多 4 KB。`fuzz_tooldetail`；`test_tooldetail`。
 - 形状里还有 `read`（path、from、lines、total）、`search`（pattern、in、glob、files，`hits` 最多 `YA_DETAIL_HITS` 50 个）、`fetch`（url、query、code，`results` 最多 50 个）。
-- **命令输出边跑边显示**（`state.c` 的 `yc_ev_tool_output`，通用，驱动给片段）：片段马上加到条目的 output 上（NUL 换成 `?`），超过 256 KB 时去掉中间（留开头 16 KB 和后一半，中间一行写去掉了多少字节）；窗口最多每 100 ms 收到一次（一个 `uv_timer`，到时把等着的条目各发一个 `EV_ITEM`，带的是 `yc_out_cut` 的头尾）；不写数据库，结束时驱动给的完整输出替换它（`yc_ev_tool`），工具结束后再来的片段丢掉。Codex 接 `item/commandExecution/outputDelta` 的 `delta`（按字符串收；用真实 codex 还没核实过它是不是 base64）。Claude 的 stream-json 没有工具输出的流；ACP 要实现 `terminal/*` 才有，还没做。自测 `LIVEOUT`（mock-codex 的 “stream output”：30 行，每 0.1 s 一行）。
+- **命令输出边跑边显示**（`state.c` 的 `yc_ev_tool_output`，通用，驱动给片段）：片段马上加到条目的 output 上（NUL 换成 `?`），超过 256 KB 时去掉中间（留开头 16 KB 和后一半，中间一行写去掉了多少字节）；窗口最多每 100 ms 收到一次（一个 `uv_timer`，到时把等着的条目各发一个 `EV_ITEM`，带的是 `yc_out_cut` 的头尾）；**跑着的时候不写数据库**（SC19，12-23：条目的 `live_only`，只有输出变了就不算脏；标题、状态变了照写，那时带上现有的输出），结束时写一次，异常退出丢掉的是这次命令还没结束的输出；片段就地接在带长度的缓冲后面（`live_len` / `live_cap`，翻倍增长），不再每段复制整份。结束时驱动给的完整输出替换它（`yc_ev_tool`），工具结束后再来的片段丢掉。Codex 接 `item/commandExecution/outputDelta` 的 `delta`（按字符串收；用真实 codex 还没核实过它是不是 base64）。Claude 的 stream-json 没有工具输出的流；ACP 要实现 `terminal/*` 才有，还没做。`tests/core/test_core.c` 断言 10 MB 的输出跑着时写库 0 次、结束后全文在库里。自测 `LIVEOUT`（mock-codex 的 “stream output”：30 行，每 0.1 s 一行）。
 - 还没做：ACP 的 terminal；Grep 的 content 模式里的行号。
 
 ## “/”命令和压缩
