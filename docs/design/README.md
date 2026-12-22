@@ -43,7 +43,7 @@ macOS 上功能面已经很宽，已有基准的路径（启动、长对话、�
 | `research/`、`docs/design/`、`docs/plans/` 进版本管理 | 11-30 | [`product/docs-structure.md`](product/docs-structure.md) |
 | 实机先只跑 Windows（`ssh 102windev`）；Linux 实机推后 | 11-30 | [`product/platform.md`](product/platform.md) |
 | `yc_theme_parse` 接上，做成自定义主题 | 11-30 | [`product/custom-themes.md`](product/custom-themes.md) |
-| 外部触发的运行不放宽权限 | 11-30 | 同上 |
+| ~~外部触发的运行不放宽权限~~（12-23 改：主人的完全访问，别人的低一档） | 11-30 | [`bot/assistant.md`](bot/assistant.md) BT3 |
 | 已有基准的路径不再继续压 | 11-29 | [`performance/benchmarks-budgets.md`](performance/benchmarks-budgets.md) |
 | 远程的设计：SSH、直连、经平台中转；直连和中转用 libnpf；主机上 libnpf 放辅助进程；压缩用 zstd | 11-30 | [`remote/remote.md`](remote/remote.md)、[`remote/transport.md`](remote/transport.md) |
 | 远程的平台服务端用 Go，单独的仓库，开源、可以自己部署；不指望 libnpf 作者的平台 | 11-30 | [`remote/platform.md`](remote/platform.md) |
@@ -52,6 +52,7 @@ macOS 上功能面已经很宽，已有基准的路径（启动、长对话、�
 | 消息里 `@角色` 由主 agent 调度；派出去的会话没有输入框，人只能批准、停止、接管；每个角色两个开关 | 11-30 | [`roles/dispatch.md`](roles/dispatch.md) |
 | 技能的总目录是 `~/.agents/skills`；bot = 角色 + 文件夹、记忆、触发、渠道，人设走系统提示 | 11-30 | [`roles/skills.md`](roles/skills.md)、[`roles/roles.md`](roles/roles.md) J7 |
 | 只有 bot 一种东西（角色并进来）：被调用时是纯角色，不带记忆；在自己的家里才有记忆和触发；家按需建 | 12-02 | [`roles/roles.md`](roles/roles.md) J7 |
+| 角色和 bot 重新拆开（取代上一行）；bot 默认完全访问，按“话是谁说的”分档；bot 自己建自动化；飞书、GitHub 暂停 | 12-23 | [`bot/assistant.md`](bot/assistant.md) |
 | bot 的记忆做成受保护的记录；“主人的话”按这一轮是谁发起的判断；外人写的规则进“等你确认” | 12-02 | [`bot/memory.md`](bot/memory.md) |
 | bot 有自己的页面：一个主对话（可换新，旧的保留）加旁支对话；侧栏头像行，旁边面板分标签；@ bot 仍不带家 | 12-03 | [`bot/page.md`](bot/page.md) |
 | 派活链：中断记下来，人自己的会话给“继续”、子会话交主会话决定、自动化按 bot 开关；bot 可开“自动模式”由 ycode 代为同意（默认关），没开又没人答的到时拒绝；人可以对被调度的会话说话；bot 可去登记的项目派活（以后的管家）；子会话的模型、强度、token 给人和主 agent 看（先不实现） | 12-04 | [`roles/chain.md`](roles/chain.md) |
@@ -111,6 +112,7 @@ macOS 上功能面已经很宽，已有基准的路径（启动、长对话、�
 | | [`editor/lint.md`](editor/lint.md) | F1 轻量静态分析 |
 | | [`editor/custom-syntax.md`](editor/custom-syntax.md) | Y1–Y6 自定义高亮：按 token 配色、用户的语言文件、两边的语言集和换集合 |
 | bot | [`bot/bot.md`](bot/bot.md) | 身份、事件、一次运行 |
+| | [`bot/assistant.md`](bot/assistant.md) | **bot 重做**（12-23，BT1–BT14）：角色和 bot 的分工、权限、自动化工具、问主人、概况；和同组旧文档不一致时以它为准 |
 | | [`bot/channel-interface.md`](bot/channel-interface.md) | 渠道的通用接口、适配器、宿主、传输（含 WebSocket 客户端的选型）、插件化 |
 | | [`bot/memory.md`](bot/memory.md) | 记忆：受保护的记录、历史和撤销、等你确认、整理 |
 | | [`bot/page.md`](bot/page.md) | bot 页：主对话、旁支对话、动态、记忆、自动化、设置；侧栏的 bot 行 |

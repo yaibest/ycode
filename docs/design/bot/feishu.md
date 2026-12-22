@@ -1,5 +1,7 @@
 # 飞书渠道：长连接
 
+> **12-23 改**：暂停，不取消（[第 21 批](../../plans/21-bot-assistant.md)）。
+
 [设计总览](../README.md) · 计划：[第 6 批](../../plans/06-bot.md)第 4 步 · 同组：[渠道接口](channel-interface.md)、[渠道一览和安全](channels-security.md)
 
 **决定（2026-11-30）**：飞书用开放平台的 WebSocket 长连接接，不用“收件箱加中转”。用户零部署、不需要公网地址。

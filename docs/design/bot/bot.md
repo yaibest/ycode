@@ -1,5 +1,7 @@
 # bot：身份、事件、一次运行
 
+> **12-23 改**：bot 要重做，见 [bot 重做](assistant.md)（还没实现）。那里改掉的：默认完全访问、bot 自己建自动化、检查命令、创建方式；不一致时以那份为准。
+
 [设计总览](../README.md) · 计划：[第 6 批](../../plans/06-bot.md) · 同组：[渠道接口和适配器](channel-interface.md)、[飞书](feishu.md)、[渠道一览、安全、界面](channels-security.md)
 
 ## 是什么
