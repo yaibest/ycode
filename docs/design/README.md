@@ -94,6 +94,7 @@ macOS 上功能面已经很宽，已有基准的路径（启动、长对话、�
 | | [`stability/reclaim-limits.md`](stability/reclaim-limits.md) | B1–B12 回收和上限 |
 | | [`stability/loop-deadlines.md`](stability/loop-deadlines.md) | C1–C8 loop、截止时间、退出 |
 | | [`stability/testing.md`](stability/testing.md) | T1–T8 测试 |
+| | [`stability/scan-1223.md`](stability/scan-1223.md) | SC1–SC26 12-23 全面扫描：会话和 agent、数据、界面、耗电和性能、工程（第 20 批） |
 | 性能 | [`performance/benchmarks-budgets.md`](performance/benchmarks-budgets.md) | 今天的数字、要补的基准（T6）、预算（K10、K11） |
 | | [`performance/ui-frame.md`](performance/ui-frame.md) | U1–U19 UI 每帧的工作量，S3、S4 |
 | | [`performance/core-datapath.md`](performance/core-datapath.md) | K1–K9 core 的数据通路 |
