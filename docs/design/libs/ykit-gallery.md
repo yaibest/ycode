@@ -13,6 +13,7 @@ YKit 有了 gallery，就能在它自己的仓库里看到、截图、fuzz 每�
 | 截图不提交基线 | 和 ycode 的 `tools/shot-diff.sh` 一样，拿改动前的提交做基线，逐字节比。仓库里不放 PNG |
 | 只用软件渲染 | 截图和 fuzz 都用 CUI 的 `cui_sw_renderer`，结果和 GPU、窗口系统、显示器缩放无关 |
 | i18n 是框架的一部分（2026-12-21 用户定） | 桌面界面框架必须带国际化。Fluent 子集的运行时和生成器从 ycode 挪进 YKit，YKit 自己部件的文字也由它带着多种语言；gallery 的文字照应用的方式接入，界面上能切换语言，截图也拍多种语言（见 KG8） |
+| 语言归程序（2026-12-22 用户定） | 有哪些语言、用哪种由程序定，YKit 只带自己部件的语言包，缺的退回英文，程序可以补（见 KG8 的“语言归程序”） |
 | CI 的基线现拍（2026-12-21 用户定） | 每次在 PR 的 merge-base 上拍一次再比，不存截图 |
 | 语言 | 纯 C99、Apache-2.0，和 YKit 一样 |
 
@@ -164,6 +165,22 @@ CLAUDE.md 里“纯重构要 `tools/shot-diff.sh` 截图逐字节一致”这句
 
 这会改动 LB3 的“库里不放界面文字”。改成：**YKit 带它自己部件的文字（多种语言），应用的文字归应用；应用可以经 `kit_host` 覆盖 YKit 的词。**`libs.md` 同步改。
 
+### 语言归程序（2026-12-22 用户定）
+
+**有哪些语言、现在用哪种，都由程序决定，YKit 不规定。** 做法照前端：程序有自己的 i18n 和语言列表，组件库只给它自己部件的语言包，程序选了组件库没有的语言时，组件库的词退回英文；程序也可以给组件库补一份语言包。第 1 步做成的“全程序一张语言表（YKit 的 `src/i18n/locales.txt`、`KIT_LOCALE_*`）”是错的，改成下面这样（YKit 0.14.0）：
+
+- **按标签找，不按下标。** 每份目录自己带它有的语言：`{ 标签, 复数规则组, 方向, 表 }` 的数组，由生成器按它自己的 `locales/<标签>/` 目录列出，彼此不必一致。没有全局的语言枚举，也没有 `KIT_TR_LOCALES`。
+- **程序设语言用标签**：`kit_tr_set_locale("zh-CN")`。每份目录在换语言后（`kit_tr_epoch` 变了）各自解析一次，用哪张表：标签完全相同 → 同一种语言（第一段相同：zh-TW 用 zh-CN）→ en-US。解析的结果按 epoch 缓存，查一条仍然是数组下标。
+- **退回英文时，复数也按英文算。** 复数规则组跟着表走（每张表记着自己的组），不跟着程序当前的语言走。
+- **程序可以给 YKit 补语言包**：程序在自己的 `.ftl` 里写 YKit 的词（id 照 YKit 的 en-US），生成器的 `--for <别的目录的 en-US>` 生成一张给那份目录用的表，程序启动时 `kit_tr_add_pack(&kit_tr_kit, &pack)` 登记。程序的包优先于 YKit 自带的同一种语言。每份目录最多登记 `KIT_TR_PACKS_MAX` 份，满了返回 false。程序也可以只覆盖某几条：包里缺的条目照旧回退。
+- **复数规则组和方向是语言本身的属性**，放在生成器的一张数据表里（按第一段：en、de……→ one-other；zh、ja、ko → other；ar、he、fa、ur → rtl），生成时写进每张表。表里没有的语言，生成器报错并说明加到哪里。运行时只认规则组（`kit_plural`），加一组要同时加测试。
+- **语言列表、语言的名字、设置里的“语言”项都是程序的。** YKit 不再提供 `kit_tr_native_name`、`kit_tr_locales`；程序要列出能选的语言，就列它自己目录里的（`kit_tr_catalog.langs`），名字写在它自己的 `.ftl` 里（每种语言一条 `language-name`）。`kit_tr_match` 留作工具函数：给一个系统的标签和一组候选，挑最接近的。
+- **方向**：`kit_tr_rtl(&catalog)` 说程序的目录当前解析到的那张表是不是从右往左，程序据此设根容器的方向。
+- **伪语言也按目录生成**：生成器的 `--pseudo`，为这份目录加上 en-XA、ar-XB 两张表。YKit 自己的目录在 `YKIT_PSEUDO_LOCALES` 时带，程序的目录由它自己决定，不再需要 PUBLIC 的 `KIT_TR_PSEUDO`，两边也不必一致。
+- **YKit 自己的目录是它内部的**，程序看到的只是“YKit 现在说的是哪种语言”（`kit_tr_lang_of(&kit_tr_kit)`：gallery 的 Language 页显示它，程序选了 YKit 没有的语言时能看出来）。
+
+对 ycode 的影响：ycode 的语言列表（en-US、zh-CN）、设置里的语言项、语言的名字都留在 ycode。以后 ycode 加日语，只加 ycode 自己的 `ja-JP/`；YKit 没有日语时它的词显示英文，要日语就在 ycode 里补一份 YKit 的包，或者给 YKit 提交一份 `ja-JP/kit.ftl`。
+
 ### 运行时：`ykit/i18n.h`
 
 从 ycode 的 `src/ui/lang/tr.c` 挪过来，改成能同时装多份目录（下面是草案，做成的样子见“第 1 步做成的样子”）：
@@ -224,7 +241,7 @@ gen-i18n.py ... --check                                                         
 
 ### 第 1 步做成的样子（2026-12-21，YKit 0.13.0）
 
-和上面的草案相比，有这几处是实现时定下的：
+其中关于语言表的几条（`locales.txt` 是全程序的语言表、`KIT_LOCALE_*`、PUBLIC 的 `KIT_TR_PSEUDO`）已被上面的“语言归程序”取代，0.14.0 改掉。和上面的草案相比，有这几处是实现时定下的：
 - **目录自己带缓存，不登记。** 不做 `kit_tr_add`：生成的 `kit_tr_catalog` 里带一个 `cache`（`KIT_TR_LOCALES × count` 个指针，只带 `$platform` 的消息第一次用时格式化后放进去），调用时直接传目录的地址，不需要全局登记表。id 重名由生成器的 `--also` 查。
 - **换语言不带 `cui_ctx`。** `kit_tr_set_locale(int)` 只换语言、`kit_tr_epoch` 加一；CUI 的词由 `kit_tr_cui_strings(ui)` 每帧给每个上下文设一次（照 ycode 现在的 `kit_cui_strings`，语言没变时只是一次赋值），一个程序有几个窗口也不用另外管。
 - **方向由程序设。** CUI 的方向只在 `cui_create` 时给（`cui_ctx_desc.direction`），没有运行中切换的接口，所以 `kit_tr_set_locale` 不去改它：程序看 `kit_tr_rtl()`，在根容器上设 `CUI_DIRECTION_RTL`。gallery 的 ar-XB 照这样做。
@@ -234,6 +251,15 @@ gen-i18n.py ... --check                                                         
 - **伪语言保留 CUI 的格式符。** `%d`、`%M`、`%Y`（`cui_strings` 里由 CUI 替换的那几个）不加重音、不翻转。
 - **YKit 的 id 以 `kit-` 开头**，枚举去掉这个前缀（`kit-reset` → `KIT_TR_reset`，生成器的 `--drop`），和程序的 id 不会撞。这份目录是 YKit 内部的（`src/i18n/kit_tr_ids.h` 不在 `include/`），程序只用 `kit_tr_cui_strings`、`kit_tr_month_short`、`kit_theme_label` 这类函数。
 - **YKit 能单独构建和测试**：顶层时找相邻的 CUI（`YKIT_CUI_DIR`，默认 `../cui`），`YKIT_BUILD_TESTS` 打开 `tests/`：`test_i18n.c`（144 项，没有伪语言时 132 项）和 `test_gen_i18n.py`（生成器该拒绝的输入，以及两份目录是不是最新的），都在 `ctest` 里。
+
+### 1b 做成的样子（2026-12-22，YKit 0.14.0）
+
+照“语言归程序”做了，接口在 `ykit/i18n.h`，变化列在 YKit 的 `CHANGELOG.md`。几处细节：
+- 一份目录的可变部分是生成器给它的一个 `kit_tr_state`（解析出的表链、登记的包、留着的 `$platform` 文字），所以目录本身仍是 `const`，也不需要登记表。
+- 解析出的是一条最多三张表的链：包 → 目录自己的 → en-US，同一级里包在前；“同一个标签”整级优先于“同一种语言”。登记包会让 epoch 加一，也会清掉留着的文字。
+- 包按名字对上目录的 id，所以 YKit 加了或去掉了词，程序旧的包照样能用（多出来的名字忽略，一个都对不上时 `kit_tr_add_pack` 返回 false）。
+- `LANGS` 里现在有 en、de、nl、sv、da、nb、fi、it（one-other）和 zh、ja、ko（other）。fr、ru、pl、ar 这类规则不同的语言要先加规则组。
+- 测试：`test_i18n.c` 181 项（YKit 没有伪语言时 180 项），包括程序有而 YKit 没有的 ja-JP、zh-TW 用 zh-CN、包的优先和部分覆盖、包满；`test_gen_i18n.py` 21 项。ycode 的整份文案用新生成器生成并编译通过。
 
 ### 布局要扛住的
 
@@ -256,6 +282,7 @@ gen-i18n.py ... --check                                                         
 | 步 | 内容 | 完成标准 |
 |---|---|---|
 | 1 | i18n 进 YKit：`ykit/i18n.h`、`src/i18n.c`、带参数的 `tools/gen-i18n.py`（含伪语言和 id 重名检查）、`kit.ftl`（en-US、zh-CN）、`kit_host` 的词改成覆盖、`kit_tr_set_locale` 接上 `cui_set_strings`；单元测试（复数、回退、截断、轮换缓冲、伪语言） | YKit 单独构建通过；单元测试通过；ycode 这时还没换过去，构建不受影响 |
+| 1b | 语言归程序（YKit 0.14.0）：按标签解析、每张表带自己的复数规则组和方向、`kit_tr_add_pack` 和生成器的 `--for`、`--pseudo` 按目录；去掉全局的语言表和 `KIT_LOCALE_*` | `test_i18n.c` 加上：程序有、YKit 没有的语言（YKit 的词退回英文、复数按英文）；程序补的包优先、只补几条时其余回退；zh-TW 用 zh-CN；两份目录各自带不同的伪语言 |
 | 2 | ycode 换到 YKit 的 i18n（KG8 的“ycode 怎么换过去”）、`gen-mobile-strings.py` 改 import 路径、两边的 `NOTICE` 和 CLAUDE.md 选型表 | ycode 的 shot-diff 在 en-US、zh-CN 下零差异；`ycode_unit` 和 `gen-i18n.py --check` 通过；手机的 `strings.json` 重新生成后不变 |
 | 3 | gallery 骨架：CMake 选项、`gallery_ui.c`、`gallery.ftl`、两套 host、`ykit_shots`、`tools/shot-diff.sh`；Language、Look、Rows、Fields、Buttons、Controls、Settings、Menus、Overlays、Feedback、Charts 十一页 | shots 拍完全部组合，两次 capture 零差异；空 host 那套里没有画坏的页；en-XA 和 ar-XB 的截图里没有被截掉、撑破或没被替换的文字（发现的问题记下来，在这一步或下一步修） |
 | 4 | Data、Layout、Workbench、Agent、Stress 五页，加上 `ykit_fuzz` | 小视口和多数据的截图看过，都符合“可视区域与尺寸”；fuzz 20000 帧在 ASan/UBSan 下干净 |
