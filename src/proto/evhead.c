@@ -61,7 +61,7 @@ int yc_evhead_read(const char *text, size_t n, yc_evhead *o) {
             }
         }
         if (n && end[-1] == ']') {   /* all of it ycode's */
-            o->kind = YC_HEAD_NOTE;
+            o->kind = begins(text, end, YC_HEAD_FIRST_TEXT) ? YC_HEAD_FIRST : YC_HEAD_NOTE;
             o->what = p; o->nwhat = n - 9 < n ? (size_t)(end - 1 - p) : 0;
             o->body = n;
             return o->kind;

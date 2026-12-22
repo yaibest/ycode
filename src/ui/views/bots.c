@@ -1,5 +1,5 @@
-/* Bots in the window (docs/design/bot/bot.md, step 1): the dialog that makes one (a person only: its name, its agent,
- * who it is), and, once the core has made its folder, its project picked and a draft opened there: asking it. The bot
+/* Bots in the window (docs/design/bot/bot.md, step 1): the dialog that makes one (a person only: its name, what it
+ * does, both optional; its agent), and, once the core has made its folder, its page, where it speaks first (BT9). The bot
  * projects are listed apart in the thread list (threadlist.c). The records are the core's (EV_BOT); this is a copy. */
 #include "ui/ui_internal.h"
 #include "proto/link.h"
@@ -11,13 +11,14 @@
 #include <time.h>
 #include <yyjson.h>
 
-#define AGENT_CHOICES 32   /* the dialog's agents: past them not offered */
+#define AGENT_CHOICES 256   /* the dialog's agents: past them not offered */
 
 static struct {
-    bool open, focus;
-    char name[128], soul[4096];
-    int agent;
-    char waiting[128];   /* made from here: its project picked when it is there */
+    bool open, focus, test_go;
+    char name[128], soul[4096], agent[129];
+    char waiting[128];   /* made from here: its page opened when it is there */
+    bool numbered;       /* ... its name nobody's choice: the core may have put a number after it */
+    int64_t after;       /* ... newer than this one */
 } B;
 
 void ui_new_bot(void) {
@@ -43,66 +44,84 @@ void ui_bot_ask(int64_t bot, const char *text) {
     if (d && text && *text) { yb_snprintf(ui_draft(d), UI_DRAFT_CAP, "%s", text); d->caret_end = true; }
 }
 
-/* model.c: a bot as the core says; one made from here and now there opens its draft */
+/* model.c: a bot as the core says; one made from here and now there: its page (its first conversation, or its draft) */
 void ui_bot_arrived(const ui_bot *b) {
-    if (!B.waiting[0] || strcmp(B.waiting, b->name) || b->project <= 0 || !model_project(b->project)) return;
+    size_t n = strlen(B.waiting);
+    if (!n || (B.numbered ? b->id <= B.after || strncmp(B.waiting, b->name, n) : strcmp(B.waiting, b->name) != 0) || b->project <= 0 || !model_project(b->project)) return;
     B.waiting[0] = 0;
-    ui_bot_page_open(b->id);   /* made from here: its page, on its draft */
+    ui_bot_page_open(b->id);
+}
+
+/* BT9: only what it is for, and a name; neither has to be given. Its agent, a small line at the foot */
+static void create(const char *name, const char *agent, const char *soul, bool meet, bool number) {
+    yc_msg *m = yc_msg_new(CMD_BOT_CREATE);
+    m->s1 = yb_strdup(name);
+    m->s2 = yb_strdup(agent);
+    m->s3 = yb_strdup(soul);
+    m->s4 = yb_strdup(yc_tr_tag(yc_tr_locale()));   /* (the language it speaks first in) */
+    m->i1 = (meet ? YC_BOTNEW_MEET : 0) | (number ? YC_BOTNEW_NUMBER : 0);
+    yc_core_send(m);
+    yb_snprintf(B.waiting, sizeof B.waiting, "%s", name);
+    B.numbered = number;
+    B.after = 0;
+    for (int i = 0; i < M.nbots; i++) if (M.bots[i].id > B.after) B.after = M.bots[i].id;
 }
 
 void ui_bot_dialog(cui_ctx *ui) {
     if (!B.open) return;
-    const char *labels[AGENT_CHOICES];
-    const char *ids[AGENT_CHOICES];
-    int n = 0;
-    for (int i = 0; i < M.nagents && n < AGENT_CHOICES; i++) {
-        const ui_agent *a = &M.agents[i];
-        if (a->disabled || !a->available) continue;
-        labels[n] = a->name ? a->name : a->id;
-        ids[n++] = a->id;
+    const ui_agent *a = B.agent[0] ? model_agent(B.agent) : NULL;
+    if (!a || !a->available || a->disabled) {
+        const char *dflt = ui_default_agent();
+        a = dflt ? model_agent(dflt) : NULL;
+        for (int i = 0; i < M.nagents && (!a || !a->available || a->disabled); i++) a = &M.agents[i];
+        if (a && (!a->available || a->disabled)) a = NULL;
+        yb_snprintf(B.agent, sizeof B.agent, "%s", a ? a->id : "");
     }
-    if (B.agent >= n) B.agent = 0;
-    kit_dialog(ui, TR(bot_new_title), &B.open, .width = 520, .description = TR(bot_new_desc)) {
+    kit_dialog(ui, TR(bot_new_title), &B.open, .width = 480, .description = TR(bot_new_desc)) {
         kit_text(ui, TR(bot_name), .small = true, .tone = KIT_TONE_MUTED);
         int f = kit_input(ui, "bot-name", B.name, sizeof B.name, .framed = true, .autofocus = B.focus, .placeholder = TR(bot_name_hint));
         B.focus = false;
-        kit_text(ui, TR(bot_agent), .small = true, .tone = KIT_TONE_MUTED);
-        if (n) kit_select_field(ui, "bot-agent", labels[B.agent]) {
-            for (int i = 0; i < n; i++) {
-                cui_push_id_int(ui, i);
-                if (kit_menu_item(ui, labels[i], .checked = i == B.agent)) B.agent = i;
-                cui_pop_id(ui);
+        kit_text(ui, TR(bot_does), .small = true, .tone = KIT_TONE_MUTED);
+        kit_textarea(ui, "bot-soul", B.soul, sizeof B.soul, .framed = true, .height = 72, .placeholder = TR(bot_does_hint));
+        if (a) cui_row(ui, .width = CUI_FILL, .gap = 2, .align = CUI_ALIGN_CENTER) {
+            kit_text(ui, TR(bot_runs_on), .small = true, .tone = KIT_TONE_DIM, .nowrap = true);
+            kit_dropdown(ui, "bot-agent", .label = a->name ? a->name : a->id, .width = 240) {
+                for (int i = 0; i < M.nagents && i < AGENT_CHOICES; i++) {
+                    const ui_agent *o = &M.agents[i];
+                    if (o->disabled || !o->available) continue;
+                    cui_push_id_int(ui, i);
+                    if (kit_menu_item(ui, o->name ? o->name : o->id, .brand = o->id, .checked = o == a)) yb_snprintf(B.agent, sizeof B.agent, "%s", o->id);
+                    cui_pop_id(ui);
+                }
             }
         }
         else kit_text(ui, TR(bot_no_agents), .small = true, .tone = KIT_TONE_DIM, .fill = true);
-        kit_text(ui, TR(bot_soul), .small = true, .tone = KIT_TONE_MUTED);
-        kit_textarea(ui, "bot-soul", B.soul, sizeof B.soul, .framed = true, .height = 120, .placeholder = TR(bot_soul_hint));
         kit_dialog_footer(ui) {
             if (kit_button(ui, "Cancel", TR(common_cancel), KIT_BUTTON_GHOST, true)) B.open = false;
-            bool can = B.name[0] && n;
-            if ((kit_button(ui, "Create", TR(bot_create), KIT_BUTTON_PRIMARY, can) || (f & CUI_SUBMITTED)) && can) {
-                yc_msg *m = yc_msg_new(CMD_BOT_CREATE);
-                m->s1 = yb_strdup(B.name);
-                m->s2 = yb_strdup(ids[B.agent]);
-                m->s3 = yb_strdup(B.soul);
-                yc_core_send(m);
-                yb_snprintf(B.waiting, sizeof B.waiting, "%s", B.name);
+            bool go = kit_button(ui, "Create", TR(bot_create), KIT_BUTTON_PRIMARY, a != NULL) || (f & CUI_SUBMITTED) || B.test_go;
+            B.test_go = false;
+            if (go && a) {
+                bool named = B.name[strspn(B.name, " ")] != 0;
+                create(named ? B.name : TR(bot_name_hint), B.agent, B.soul, true, !named);
                 B.open = false;
             }
         }
     }
 }
 
+void ui_bot_test_go(void) { B.test_go = true; }   /* self test: as its Create pressed */
 void ui_bot_test_close(void) { B.open = false; }
 
-/* self test: one made as if from the dialog */
+/* self test: the dialog's fields filled */
+void ui_bot_test_fill(const char *name, const char *agent, const char *soul) {
+    yb_snprintf(B.name, sizeof B.name, "%s", name);
+    yb_snprintf(B.agent, sizeof B.agent, "%s", agent);
+    yb_snprintf(B.soul, sizeof B.soul, "%s", soul);
+}
+
+/* self test: one made at once, without the dialog and without its speaking first */
 void ui_bot_test_create(const char *name, const char *agent, const char *soul) {
-    yc_msg *m = yc_msg_new(CMD_BOT_CREATE);
-    m->s1 = yb_strdup(name);
-    m->s2 = yb_strdup(agent);
-    m->s3 = yb_strdup(soul);
-    yc_core_send(m);
-    yb_snprintf(B.waiting, sizeof B.waiting, "%s", name);
+    create(name, agent, soul, false, false);
 }
 
 /* ---- an automation's form (the bot page's view of one; the list is the overview's: bothome.c) ---- */

@@ -1,6 +1,7 @@
 /* A bot's name (core/bot/botfiles.c): what may go into its files and its project's name; its AGENTS.md: SOUL.md and
  * MEMORY.md in it, MEMORY.md's first 200 lines only, the bot asked to tidy it past them. */
 #include "unit.h"
+#include "base/util.h"
 #include "core/core_internal.h"
 #include "core/bot/toolargs.h"
 #include "proto/cronsay.h"
@@ -13,6 +14,7 @@
 void test_bot_schedule(void);
 void test_bot_check(void);
 void test_bot_toolargs(void);
+void test_bot_purpose(void);
 void test_bot_evhead(void);
 static void test_bot_cronsay(void);
 
@@ -20,6 +22,7 @@ void test_bot(void) {
     test_bot_schedule();
     test_bot_check();
     test_bot_toolargs();
+    test_bot_purpose();
     test_bot_evhead();
     test_bot_cronsay();
     const char *good[] = { "Daily report", "值班", "日报 bot-2", "Zoë", "レビュー", "a", "x-1" };
@@ -175,6 +178,34 @@ void test_bot_toolargs(void) {   /* BT5, BT7: what a bot says to its tools: its 
     yyjson_doc_free(d);
     CHECK(ask_no("{}", "question is needed") && ask_no("{\"question\":\"x\",\"options\":[\"a\"]}", "2 to 4") && ask_no("{\"question\":\"x\",\"options\":\"a,b\"}", "list") &&
           ask_no("{\"question\":\"x\",\"options\":[\"a\",3]}", "Each of options") && ask_no("{\"question\":\"x\",\"detail\":[]}", "detail"));
+}
+
+static bool purpose_is(const char *json, const char *want, const char *no) {
+    yyjson_doc *d = yyjson_read(json, strlen(json), 0);
+    char *err = NULL, *out = yc_purpose_arg(yyjson_doc_get_root(d), &err);
+    bool ok = want ? out && !err && !strcmp(out, want) : !out && err && strstr(err, no);
+    free(out); free(err);
+    yyjson_doc_free(d);
+    return ok;
+}
+
+void test_bot_purpose(void) {   /* BT9: who it is, in its own words */
+    CHECK(purpose_is("{\"purpose\":\"  You watch it.\\n\\n \"}", "You watch it.", NULL));
+    CHECK(purpose_is("null", NULL, "needed") && purpose_is("{\"purpose\":\" \\n\"}", NULL, "needed") && purpose_is("{\"purpose\":3}", NULL, "needed") && purpose_is("{\"purpose\":\"a\\u0000b\"}", NULL, "NUL"));
+    char *s = malloc(3 * YC_PURPOSE_MAX + 32), *p = s + yb_snprintf(s, 32, "{\"purpose\":\"");
+    for (int i = 0; i < YC_PURPOSE_MAX; i++) { memcpy(p, "\xe4\xbd\xa0", 3); p += 3; }
+    strcpy(p, "\"}");
+    yyjson_doc *d = yyjson_read(s, strlen(s), 0);
+    char *err = NULL, *out = yc_purpose_arg(yyjson_doc_get_root(d), &err);
+    CHECK(out && strlen(out) == 3 * YC_PURPOSE_MAX);   /* (characters, not bytes) */
+    free(out); free(err);
+    yyjson_doc_free(d);
+    strcpy(p, "x\"}");
+    CHECK(purpose_is(s, NULL, "1500"));
+    free(s);
+    yc_evhead h;
+    const char *first = YC_HEAD_FIRST_TEXT ", and this is the first time you meet.]";
+    CHECK(yc_evhead_read(first, strlen(first), &h) == YC_HEAD_FIRST && !first[h.body]);
 }
 
 static bool says(const char *cron, int how, int day, int h, int h2, int m, int every) {

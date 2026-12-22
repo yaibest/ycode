@@ -26,6 +26,9 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
         yyjson_doc_free(o);
     } else if (strlen(err) < 10 || !yb_utf8_valid(err, strlen(err))) abort();
     yc_arg_id(yyjson_doc_get_root(d), "id");
+    char *no = NULL, *who = yc_purpose_arg(yyjson_doc_get_root(d), &no);
+    if (!who == !no || (who && !*who)) abort();
+    free(who); free(no);
     free(out); free(err); free(text);
     yyjson_doc_free(d);
     return 0;

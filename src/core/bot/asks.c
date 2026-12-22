@@ -173,6 +173,23 @@ char *yc_ask_auto(yc_thread *t, int64_t bot, const char *op, int64_t id, const c
                            : "Put to your owner, as this turn is not one they began: it takes effect when they agree. Go on, or end your turn.");
 }
 
+/* BT9: who it is, in its own words, where its owner's stand (or in a turn not theirs): one open at a time, the newest */
+void yc_ask_purpose(yc_thread *t, int64_t bot, const char *text) {
+    for (yc_ask *a = asks, *next; a; a = next) {
+        next = a->next;
+        if (a->bot != bot || a->kind != YC_ASK_PURPOSE) continue;
+        if (!strcmp(a->detail ? a->detail : "", text)) return;
+        close_ask(a, YC_ASKED_GONE, NULL);
+        ask_free(a);
+    }
+    char *said = yc_t("core-ask-purpose", yc_bot_name(bot), NULL);
+    yc_ask *a = asked(t, bot, YC_ASK_PURPOSE, said, yc_bot_name(bot), text, NULL, NULL);
+    free(said);
+    char *all = yb_printf("Wants to change who it is \xc2\xb7 \xe6\x83\xb3\xe6\x94\xb9\xe2\x80\x9c\xe5\xae\x83\xe6\x98\xaf\xe8\xb0\x81\xe2\x80\x9d\n%s\n\n%s", yc_bot_name(bot), text);
+    yc_botchan_ask(t, bot, a->id, all, AGREE_OR_NOT, 2);
+    free(all);
+}
+
 /* ---- answered ---- */
 static void tell(const yc_ask *a, const char *text) {   /* into its conversation, else its bot's main one, else a new one */
     yc_thread *t = yc_thread_get(a->thread);
@@ -204,8 +221,9 @@ static void answer_question(yc_ask *a, int how, int option, const char *text) {
     free(msg); free(own);
 }
 
-static void answer_auto(yc_ask *a, bool yes) {
+static void answer_wanted(yc_ask *a, bool yes) {   /* an automation, who it is: agreed to or not */
     if (!yes) { close_ask(a, YC_ASKED_REFUSED, NULL); ask_free(a); return; }
+    if (a->kind == YC_ASK_PURPOSE) { yc_bot_purpose_put(a->bot, a->detail); close_ask(a, YC_ASKED_ANSWERED, NULL); ask_free(a); return; }
     yyjson_doc *d = yyjson_read(a->payload ? a->payload : "", a->payload ? strlen(a->payload) : 0, 0);
     yyjson_val *o = yyjson_doc_get_root(d), *fields = yyjson_obj_get(o, "fields");
     const char *op = yyjson_get_str(yyjson_obj_get(o, "op"));
@@ -231,7 +249,7 @@ void yc_ask_answer(int64_t id, int how, int option, const char *text) {
     yc_ask *a = ask_get(id);
     if (!a) { yc_toast(YC_T("core-ask-answered"), 1); return; }   /* (from elsewhere, or expired) */
     if (a->kind == YC_ASK_QUESTION) { if (how == YC_ANSWER_REPLY || how == YC_ANSWER_DISMISS) answer_question(a, how, option, text); }
-    else if (how == YC_ANSWER_ACCEPT || how == YC_ANSWER_REFUSE) answer_auto(a, how == YC_ANSWER_ACCEPT);
+    else if (how == YC_ANSWER_ACCEPT || how == YC_ANSWER_REFUSE) answer_wanted(a, how == YC_ANSWER_ACCEPT);
 }
 
 /* a channel's button: one of its options (an automation's: agreed to, or not); its words, NULL: not open any more */
@@ -239,9 +257,9 @@ const char *yc_ask_choose(int64_t id, int option) {
     static char said[4 * YC_ASK_OPTION_MAX + 1];
     yc_ask *a = ask_get(id);
     if (!a || option < 0) return NULL;
-    if (a->kind == YC_ASK_AUTO) {
+    if (a->kind != YC_ASK_QUESTION) {
         if (option > 1) return NULL;
-        answer_auto(a, option == 0);
+        answer_wanted(a, option == 0);
         return AGREE_OR_NOT[option];
     }
     yyjson_doc *d = a->options ? yyjson_read(a->options, strlen(a->options), 0) : NULL;

@@ -79,6 +79,7 @@ private struct BotCard: View {
         case "new": L("bot-ask-new", ["name": c["title"].s])
         case "change": L("bot-ask-change", ["name": c["title"].s])
         case "delete": L("bot-ask-delete", ["name": c["title"].s])
+        case "purpose": L("bot-ask-purpose")
         default: c["title"].s
         }
     }

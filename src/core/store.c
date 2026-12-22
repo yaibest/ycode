@@ -408,12 +408,13 @@ static void migrate(void) {
         "PRAGMA user_version = 37",
     };
     if (user_version() < 37 && !migrate_to(37, to37, sizeof to37 / sizeof to37[0])) return;
-    /* 38 (batch 21, docs/design/bot/assistant.md BT13): a bot's own definition; a thread others speak in, a tier lower;
+    /* 38 (batch 21, docs/design/bot/assistant.md BT13): a bot's own definition, and who it is as it was made or wrote itself (BT9); a thread others speak in, a tier lower;
      * an automation once, at one time, until then, its check's last output ("when it changes"), how often in a row it failed,
      * a permission of its own; what waits for the owner (questions, automations proposed); a channel where the owner's words
      * are a tier lower too, and where to write to them. A bot whose projects were never chosen (none listed): NULL, all */
     static const char *const to38[] = {
         "ALTER TABLE bots ADD COLUMN def TEXT",
+        "ALTER TABLE bots ADD COLUMN purpose TEXT",
         "UPDATE bots SET projects = NULL WHERE projects = '{\"all\":false,\"ids\":[]}'",
         "ALTER TABLE threads ADD COLUMN bot_low INTEGER NOT NULL DEFAULT 0",
         "ALTER TABLE automations ADD COLUMN once INTEGER NOT NULL DEFAULT 0",
@@ -872,13 +873,14 @@ int64_t yc_store_add_bot(const char *name, const char *agent) {
 }
 
 void yc_store_update_bot(const yc_bot_row *b) {
-    sqlite3_stmt *st = prep("UPDATE bots SET name = ?, folder = ?, project_id = ?, agent = ?, model = ?, mode = ?, paused = ?, role_id = ?, home_thread = ?, limits = ?, projects = ?, def = ? WHERE id = ?");
+    sqlite3_stmt *st = prep("UPDATE bots SET name = ?, folder = ?, project_id = ?, agent = ?, model = ?, mode = ?, paused = ?, role_id = ?, home_thread = ?, limits = ?, projects = ?, def = ?, purpose = ? WHERE id = ?");
     bind_text(st, 1, b->name); bind_text(st, 2, b->folder); sqlite3_bind_int64(st, 3, b->project); bind_text(st, 4, b->agent);
     bind_text(st, 5, b->model); bind_text(st, 6, b->mode); sqlite3_bind_int(st, 7, b->paused); bind_text(st, 8, b->role); sqlite3_bind_int64(st, 9, b->home_thread);
     bind_text(st, 10, b->limits);
     bind_text(st, 11, b->projects);
     bind_text(st, 12, b->def);
-    sqlite3_bind_int64(st, 13, b->id);
+    bind_text(st, 13, b->purpose);
+    sqlite3_bind_int64(st, 14, b->id);
     step_done(st);
 }
 
@@ -912,10 +914,10 @@ bool yc_store_role_used(const char *role, int64_t but) {
 }
 
 void yc_store_load_bots(void (*bot)(void *u, const yc_bot_row *b), void *u) {
-    sqlite3_stmt *st = prep("SELECT id, name, folder, project_id, agent, model, mode, paused, role_id, home_thread, limits, projects, def FROM bots ORDER BY id");
+    sqlite3_stmt *st = prep("SELECT id, name, folder, project_id, agent, model, mode, paused, role_id, home_thread, limits, projects, def, purpose FROM bots ORDER BY id");
     while (st && sqlite3_step(st) == SQLITE_ROW) {
         yc_bot_row b = { sqlite3_column_int64(st, 0), sqlite3_column_int64(st, 3), col(st, 1), col(st, 2), col(st, 4), col(st, 5), col(st, 6),
-                         sqlite3_column_int(st, 7) != 0, col(st, 8), sqlite3_column_int64(st, 9), col(st, 10), col(st, 11), col(st, 12) };
+                         sqlite3_column_int(st, 7) != 0, col(st, 8), sqlite3_column_int64(st, 9), col(st, 10), col(st, 11), col(st, 12), col(st, 13) };
         bot(u, &b);
     }
     sqlite3_finalize(st);

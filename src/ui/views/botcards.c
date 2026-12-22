@@ -108,7 +108,7 @@ static char *draft_of(int64_t id) {
 
 static void how_it_ended(cui_ctx *ui, yyjson_val *q) {
     int state = (int)num(q, "state");
-    bool own = num(q, "kind") == YC_ASK_AUTO;
+    bool own = num(q, "kind") != YC_ASK_QUESTION;
     char line[600];
     if (state == YC_ASKED_ANSWERED && !own) TRF(line, sizeof line, bot_ask_you_said, TS("answer", str(q, "answer")));
     else yb_snprintf(line, sizeof line, "%s", state == YC_ASKED_ANSWERED ? TR(bot_ask_agreed) : state == YC_ASKED_REFUSED ? own ? TR(bot_ask_refused) : TR(bot_ask_dismissed)
@@ -143,15 +143,17 @@ static void question_body(cui_ctx *ui, yyjson_val *q) {
     }
 }
 
-static void proposal_body(cui_ctx *ui, yyjson_val *root, yyjson_val *q) {   /* an automation it wants made, changed, deleted */
+static void proposal_body(cui_ctx *ui, yyjson_val *root, yyjson_val *q) {   /* an automation it wants made, changed, deleted; who it is, in its own words */
     int64_t id = num(q, "id");
     yyjson_val *p = yyjson_obj_get(q, "payload"), *f = yyjson_obj_get(p, "fields"), *was = by_id(yyjson_obj_get(root, "automations"), num(p, "id"));
     const char *op = str(p, "op");
     char title[320];
-    if (!strcmp(op, "delete")) TRF(title, sizeof title, bot_ask_delete, TS("name", str(q, "question")));
+    if (num(q, "kind") == YC_ASK_PURPOSE) yb_snprintf(title, sizeof title, "%s", TR(bot_ask_purpose));
+    else if (!strcmp(op, "delete")) TRF(title, sizeof title, bot_ask_delete, TS("name", str(q, "question")));
     else if (!strcmp(op, "update")) TRF(title, sizeof title, bot_ask_change, TS("name", str(q, "question")));
     else TRF(title, sizeof title, bot_ask_new, TS("name", str(q, "question")));
     kit_text(ui, title, .medium = true, .fill = true);
+    if (*str(q, "detail")) cui_selectable(ui, "detail") { kit_text(ui, str(q, "detail"), .small = true, .tone = KIT_TONE_MUTED, .fill = true); }   /* (who it is, in its words) */
     if (f) {
         if (*str(f, "schedule") || num(f, "at") || !was) auto_facts(ui, f, false, true);
         else {   /* (a change of something else: its new words) */
@@ -170,7 +172,7 @@ static void proposal_body(cui_ctx *ui, yyjson_val *root, yyjson_val *q) {   /* a
 
 /* what it asks, in a box of the caller's (its card in the conversation, the overview's) */
 void ui_bot_ask_body(cui_ctx *ui, yyjson_val *root, yyjson_val *q) {
-    if (num(q, "kind") == YC_ASK_AUTO) proposal_body(ui, root, q);
+    if (num(q, "kind") != YC_ASK_QUESTION) proposal_body(ui, root, q);
     else question_body(ui, q);
 }
 

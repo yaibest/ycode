@@ -1476,7 +1476,8 @@ static const char *event_head(cui_ctx *ui, const char *text) {
     yb_snprintf(what, sizeof what, "%.*s", (int)yb_utf8_cut(h.what, h.nwhat, 160), h.what);
     if (h.nwhen >= 16) yb_snprintf(when, sizeof when, "%.5s %.5s", h.when + 5, h.when + 11);   /* "12-24 09:00" of "2026-12-24T09:00+0800" */
     const char *icon = kind == YC_HEAD_SCHEDULE ? CUI_ICON_CLOCK : kind == YC_HEAD_CHANNEL ? CUI_ICON_MESSAGE_SQUARE : kind == YC_HEAD_ANSWER ? CUI_ICON_CIRCLE_CHECK : CUI_ICON_INFO;
-    if (kind == YC_HEAD_ANSWER) TRF(line, sizeof line, bothead_answer, TS("question", what));
+    if (kind == YC_HEAD_FIRST) yb_snprintf(line, sizeof line, "%s", TR(bothead_first));
+    else if (kind == YC_HEAD_ANSWER) TRF(line, sizeof line, bothead_answer, TS("question", what));
     else if (kind == YC_HEAD_CHANNEL && h.nwho) yb_snprintf(line, sizeof line, "%s \xc2\xb7 %.*s", what, (int)yb_utf8_cut(h.who, h.nwho, 80), h.who);
     else yb_snprintf(line, sizeof line, "%s", what);
     cui_row(ui, .width = CUI_FILL, .justify = CUI_JUSTIFY_END, .gap = 6, .align = CUI_ALIGN_CENTER, .pad_bottom = 4) {

@@ -2,6 +2,7 @@
  * YCODE_SELFTEST_<NAME>, as selftest.c's own, which calls selftest_bots each frame. Mock agents only. */
 #include "ui/ui_internal.h"
 #include "ui/test/selftest.h"
+#include "ui/views/roleform.h"
 #include "base/util.h"
 #include "proto/link.h"
 #include <stdio.h>
@@ -401,6 +402,157 @@ static bool ask_test(void) {
     return true;
 }
 
+/* BOTNEW (BT9, BT10). Made with nothing filled in: a name of its own, its page, where it speaks first, in its owner's language;
+ * another numbered. set_purpose writes who it is, until its owner did: then it is put to them. Named with @ in another project's
+ * thread: at work in its own folder, as wide as that thread and no wider (narrower where it is itself held to asking), its owner's
+ * kinds of memory and an automation only proposed, the asking thread its background, its answer back there */
+static bool who_is(const char *ref, const char *want) {
+    rf_form *f = yb_calloc(1, sizeof *f);
+    bool ok = rf_load(f, ref) && !strcmp(f->bg, want);
+    rf_clear(f);
+    free(f);
+    return ok;
+}
+
+static bool new_test(void) {
+    static int phase, first, purpose, held, agreed, second, asked, mode, back, narrow, carried;
+    static int64_t bid, bp, home, main_project, by, by2;
+    static double at;
+    static char ref[40], name[80], two[96];
+    const ui_bot *bot = bot_named(name);
+    ui_thread *t = model_thread(home);
+    int ca, cq, co;
+    switch (phase) {
+    case 0:
+        for (int i = 0; i < M.nprojects; i++) if (!M.projects[i].bot) main_project = M.projects[i].id;
+        yb_snprintf(name, sizeof name, "%s", TR(bot_name_hint));
+        yb_snprintf(two, sizeof two, "%s 2", name);
+        ui_new_bot();
+        ui_bot_test_fill("", "mock-claude", "");
+        phase = 1; break;
+    case 1:
+        if (yb_now() - at < 0.6) return true;
+        selftest_shot("bot-new");
+        phase = 2; break;
+    case 2:
+        if (selftest_shooting()) return true;
+        ui_bot_test_go();
+        phase = 3; break;
+    case 3:
+        home = bot ? bot->home_thread : 0;
+        if (STILL_WAITING(!home || M.selected != home || !says(t, IT_TEXT, "Where shall we start") || ui_thread_busy(t), at, 30)) return true;
+        bid = bot ? bot->id : 0; bp = bot ? bot->project : 0;
+        yb_snprintf(ref, sizeof ref, "bot:%lld", (long long)bid);
+        first = M.current_project == bp && says(t, IT_TEXT, "rule=1 locale=") && says(t, IT_TEXT, yc_tr_tag(yc_tr_locale())) && !asked_anything(t);
+        phase = 4; break;
+    case 4:
+        if (yb_now() - at < 0.5) return true;
+        selftest_shot("bot-first");
+        phase = 5; break;
+    case 5:
+        if (selftest_shooting()) return true;
+        say_to(home, "bot tools: [[\"set_purpose\",{\"purpose\":\"You watch the open merge requests.\"}]]");
+        phase = 6; break;
+    case 6:
+        if (STILL_WAITING(!says(t, IT_TEXT, "set_purpose: Written") || ui_thread_busy(t) || !who_is(ref, "You watch the open merge requests."), at, 20)) return true;
+        purpose = says(t, IT_INFO, "You watch the open merge requests.") && who_is(ref, "You watch the open merge requests.");
+        {   /* its owner's own words from here */
+            rf_form *f = yb_calloc(1, sizeof *f);
+            if (rf_load(f, ref)) { yb_snprintf(f->bg, sizeof f->bg, "You are mine."); rf_send(f); }
+            rf_clear(f);
+            free(f);
+        }
+        phase = 7; break;
+    case 7:
+        if (STILL_WAITING(!who_is(ref, "You are mine."), at, 10)) return true;
+        say_to(home, "bot tools: [[\"set_purpose\",{\"purpose\":\"You watch the open merge requests of every project, and say in one line which of them need their owner.\"}]]");
+        phase = 8; break;
+    case 8:
+        ui_bot_cards_test(&ca, &cq, &co);
+        if (STILL_WAITING(co != 1 || !says(t, IT_TEXT, "Put to your owner: they wrote") || ui_thread_busy(t), at, 20)) return true;
+        held = co == 1 && who_is(ref, "You are mine.") && bot && bot->waiting == 1;
+        if (yb_now() - at < 0.5) return true;
+        selftest_shot("bot-card-purpose");
+        phase = 9; break;
+    case 9:
+        if (selftest_shooting()) return true;
+        bot_answer(ui_bot_cards_test_open(bid, YC_ASK_PURPOSE, 0), YC_ANSWER_ACCEPT, 0, NULL);
+        phase = 10; break;
+    case 10:
+        if (STILL_WAITING(who_is(ref, "You are mine.") || (bot && bot->waiting), at, 10)) return true;
+        agreed = who_is(ref, "You watch the open merge requests of every project, and say in one line which of them need their owner.");
+        ui_new_bot();
+        ui_bot_test_fill("", "mock-claude", "Counts things.");
+        ui_bot_test_go();
+        phase = 11; break;
+    case 11: {
+        const ui_bot *b = bot_named(two);
+        if (STILL_WAITING(!b || !b->home_thread || M.current_project != b->project, at, 30)) return true;
+        second = b && b->id != bid;
+        if (b) { char r2[40]; yb_snprintf(r2, sizeof r2, "bot:%lld", (long long)b->id); second = second && who_is(r2, "Counts things."); }
+        /* named in the project's thread, which only takes edits */
+        char *s4 = yb_printf("{\"mode\":\"acceptEdits\",\"named\":\"%s\"}", ref);
+        yc_msg *m = yc_msg_new(CMD_NEW_THREAD);
+        m->project = main_project;
+        m->s1 = yb_strdup("mock-claude");
+        m->s2 = yb_strdup("ask it named tools: [[\"remember\",{\"text\":\"Never on Fridays\",\"kind\":\"Rule\"}],[\"remember\",{\"text\":\"Asked about the demo\"}],"
+                          "[\"create_automation\",{\"name\":\"From elsewhere\",\"prompt\":\"look\",\"schedule\":\"0 9 * * *\"}],[\"read_thread\",{\"thread_id\":\"$from\"}]]");
+        m->s4 = s4;
+        yc_core_send(m);
+        phase = 12; break;
+    }
+    case 12: {
+        ui_thread *a = titled(main_project, "ask it named tools"), *k = a ? driven_by(a->id) : NULL;
+        look_at(k ? k : a);
+        if (STILL_WAITING(!k || !says(k, IT_TEXT, "read_thread: ") || ui_thread_busy(k), at, 40)) return true;
+        by = a ? a->id : 0;
+        asked = k && k->project == bp && !k->worktree && says(k, IT_TEXT, "create_automation: Put to your owner") && says(k, IT_TEXT, "ask it named tools") && who_is(ref, "You watch the open merge requests of every project, and say in one line which of them need their owner.");
+        mode = mode_is(k, "acceptEdits") && !k->auto_approve;
+        phase = 13; break;
+    }
+    case 13: {
+        ui_thread *a = model_thread(by);
+        look_at(a);
+        if (STILL_WAITING(!says(a, IT_USER, "create_automation: Put to your owner") || ui_thread_busy(a), at, 30)) return true;
+        back = says(a, IT_USER, "create_automation: Put to your owner") && bot && bot->waiting == 1 && bot->mem_pending == 1;
+        phase = 14; break;
+    }
+    case 14: {   /* itself held to asking, named by a thread with full access */
+        bot_cmd(CMD_BOT_LIMITS, bid, yb_strdup("{\"mode\":\"default\"}"));
+        char *s4 = yb_printf("{\"mode\":\"bypassPermissions\",\"named\":\"%s\"}", ref);
+        yc_msg *m = yc_msg_new(CMD_NEW_THREAD);
+        m->project = main_project;
+        m->s1 = yb_strdup("mock-claude");
+        m->s2 = yb_strdup("wide one named tools: [[\"list_automations\",{}]]");
+        m->s4 = s4;
+        yc_core_send(m);
+        phase = 15; break;
+    }
+    case 15: {
+        ui_thread *a = titled(main_project, "wide one named tools"), *k = a ? driven_by(a->id) : NULL;
+        by2 = a ? a->id : 0;
+        look_at(k ? k : a);
+        if (STILL_WAITING(!k || !says(k, IT_TEXT, "list_automations: ") || ui_thread_busy(k), at, 40)) return true;
+        narrow = mode_is(k, "default") && mode_is(model_thread(by2), "bypassPermissions");
+        ui_bot_ask(bid, "carried over");   /* (a draft's agent picker, a bot in it) */
+        ui_thread *d = model_draft(bp, false);
+        carried = d && M.current_project == bp && !strcmp(ui_draft(d), "carried over");
+        phase = 16; break;
+    }
+    default:
+        fprintf(stderr, "selftest: botnew first=%d purpose=%d held=%d agreed=%d second=%d asked=%d mode=%d back=%d narrow=%d carried=%d\n",
+                first, purpose, held, agreed, second, asked, mode, back, narrow, carried);
+        if (bid && first && purpose && held && agreed && second && asked && mode && back && narrow && carried) {
+            bot_cmd(CMD_BOT_DELETE, bid, NULL);
+            if (bot_named(two)) bot_cmd(CMD_BOT_DELETE, bot_named(two)->id, NULL);
+        }
+        selftest_done("YCODE_SELFTEST_BOTNEW");
+        return true;
+    }
+    at = yb_now();
+    return true;
+}
+
 /* BOTREAL (by hand, it uses the person's quota: docs/testing.md; YCODE_BOTREAL_AGENT, YCODE_TEST_MODEL, YCODE_TEST_EFFORT): a
  * bot on a real agent writes a file and removes it with a command, and is asked nothing */
 static bool real_test(void) {
@@ -556,12 +708,64 @@ static bool split_test(void) {
     return true;
 }
 
+/* BOTMEET (by hand, as BOTREAL): the first meeting with a real agent (the event sent here, to choose its model): it speaks first, one
+ * question; told where to start it does a piece of it, makes the automation and writes who it is */
+static bool meet_test(void) {
+    static int phase, na, nr, last, first;
+    static int64_t bid;
+    static double at;
+    const char *agent = getenv("YCODE_BOTREAL_AGENT"), *model = getenv("YCODE_TEST_MODEL"), *effort = getenv("YCODE_TEST_EFFORT");
+    const ui_bot *bot = bot_named("Meeter");
+    ui_thread *t = bot ? model_thread(bot->home_thread) : NULL;
+    char ref[40];
+    yb_snprintf(ref, sizeof ref, "bot:%lld", (long long)bid);
+    if (phase >= 4) who_is(ref, "");   /* (RK_ROLES kept here) */
+    switch (phase) {
+    case 0:
+        ui_bot_test_create("Meeter", agent ? agent : "claude-code", "");
+        phase = 1; break;
+    case 1: {
+        if (STILL_WAITING(!bot || bot->project <= 0 || !model_project(bot->project), at, 30)) return true;
+        bid = bot ? bot->id : 0;
+        yc_msg *m = yc_msg_new(CMD_NEW_THREAD);
+        m->project = bot ? bot->project : 0;
+        m->s1 = yb_strdup(agent ? agent : "claude-code");
+        m->s2 = yb_strdup("[ycode: your owner has just made you, and this is the first time you meet. Do as \"The first time\" in AGENTS.md says. Speak to them in the language of the locale zh-CN.]");
+        m->s4 = yb_printf("{\"bot_home\":true%s%s%s,\"thought_level\":\"%s\"}", model ? ",\"model\":\"" : "", model ? model : "", model ? "\"" : "", effort ? effort : "low");
+        yc_core_send(m);
+        phase = 2; break;
+    }
+    case 2:
+        look_at(t);
+        if (STILL_WAITING(!t || !t->turn_count || ui_thread_busy(t), at, 200)) return true;
+        first = t && items_of(t, IT_TEXT);
+        say_to(bot ? bot->home_thread : 0, "每天早上九点告诉我 proj 这个项目前一天有哪些提交。");
+        phase = 3; break;
+    case 3:
+        if (STILL_WAITING(!t || t->turn_count < 2 || ui_thread_busy(t), at, 240)) return true;
+        phase = 4; break;
+    default:
+        ui_bot_test_automations(bid, &na, &nr, &last);
+        if (yb_now() - at < 2) return true;
+        fprintf(stderr, "selftest: botmeet agent=%s first=%d automations=%d wrote=%d\n", agent ? agent : "claude-code", first, na, !who_is(ref, ""));
+        for (int i = 0; t && i < t->nitems; i++)
+            if (t->items[i].text.p && (t->items[i].kind == IT_TEXT || t->items[i].kind == IT_INFO || t->items[i].kind == IT_USER)) fprintf(stderr, "selftest: botmeet says %d: %.900s\n", t->items[i].kind, t->items[i].text.p);
+        if (bid) bot_cmd(CMD_BOT_DELETE, bid, NULL);
+        selftest_done("YCODE_SELFTEST_BOTMEET");
+        return true;
+    }
+    at = yb_now();
+    return true;
+}
+
 bool selftest_bots(void) {
     if (getenv("YCODE_SELFTEST_BOTSPLIT")) return split_test();
     if (getenv("YCODE_SELFTEST_BOTWATCH")) return watch_test();
     if (getenv("YCODE_SELFTEST_BOTREAL")) return real_test();
+    if (getenv("YCODE_SELFTEST_BOTMEET")) return meet_test();
     if (getenv("YCODE_SELFTEST_BOTFULL")) return full_test();
     if (getenv("YCODE_SELFTEST_BOTCAP")) return cap_test();
     if (getenv("YCODE_SELFTEST_BOTASK")) return ask_test();
+    if (getenv("YCODE_SELFTEST_BOTNEW")) return new_test();
     return false;
 }

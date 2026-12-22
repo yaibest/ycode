@@ -102,6 +102,7 @@ private fun BotCard(c: J) {
             "new" -> L("bot-ask-new", "name" to c["title"].s)
             "change" -> L("bot-ask-change", "name" to c["title"].s)
             "delete" -> L("bot-ask-delete", "name" to c["title"].s)
+            "purpose" -> L("bot-ask-purpose")
             else -> c["title"].s
         }, style = MaterialTheme.typography.titleSmall, color = y.ink)
         if (kind == "stopped") Text(L("bot-card-stopped"), style = small, color = y.wait)

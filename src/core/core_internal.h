@@ -379,7 +379,9 @@ static inline bool yc_from_channel(int from) { return from == YC_FROM_CHANNEL ||
 void yc_bots_load(void);                        /* at start, after the projects */
 void yc_bots_emit(void);                        /* EV_BOT each (a client's first view) */
 void yc_bots_free(void);
-void yc_bot_create(const char *name, const char *agent, const char *persona);   /* CMD_BOT_CREATE */
+void yc_bot_create(const char *name, const char *agent, const char *persona, int how, const char *lang);   /* CMD_BOT_CREATE; how YC_BOTNEW_* */
+bool yc_bot_purpose_put(int64_t id, const char *text);   /* BT9: who it is, in its own words (agreed to: asks.c) */
+bool yc_bot_full_access(int64_t id);            /* BT3: it asks for nothing */
 void yc_project_rename(int64_t id, const char *name);   /* core.c: its name, saved and sent */
 void yc_project_move(int64_t id, const char *path);     /* core.c: its folder (a bot's home after the data folder moved), saved and sent */
 void yc_bot_delete(int64_t id);                 /* CMD_BOT_DELETE (and removing its project) */
@@ -506,6 +508,8 @@ void yc_asks_tick(void);                         /* auto.c's: those too old */
 void yc_asks_forget_bot(int64_t bot);
 int yc_asks_open(int64_t bot);
 char *yc_ask_tool(yc_thread *t, struct yyjson_val *args, bool *error);   /* ask_owner; what the bot is told */
+char *yc_purpose_tool(yc_thread *t, struct yyjson_val *args, bool *error);   /* bot.c: set_purpose (BT9); what the bot is told */
+void yc_ask_purpose(yc_thread *t, int64_t bot, const char *text);   /* who it is, kept for its owner to agree to */
 char *yc_ask_auto(yc_thread *t, int64_t bot, const char *op, int64_t id, const char *fields, bool check, bool *error);   /* an automation it may not make ("create"), change ("update") or delete ("delete") by itself: kept for its owner */
 char *yc_asks_text(int64_t bot);                 /* the automations waiting for the owner, a line each, malloc'd */
 void yc_ask_answer(int64_t id, int how, int option, const char *text);   /* CMD_BOT_ANSWER; a channel's button */

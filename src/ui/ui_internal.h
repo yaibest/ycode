@@ -993,6 +993,8 @@ bool ui_bot_shown(const ui_bot *b);              /* ...on, and there */
 void ui_bot_ask(int64_t bot, const char *text);  /* bots.c: a new conversation with it at its own place, text in its composer */
 bool ui_bot_auto(const ui_bot *b);               /* bots.c, J51: its auto mode is on */
 void ui_bot_arrived(const ui_bot *b);                   /* model.c's EV_BOT: one made from here, its draft opened */
+void ui_bot_test_go(void);   /* self test: the dialog's Create */
+void ui_bot_test_fill(const char *name, const char *agent, const char *soul);   /* self test: the dialog's fields */
 void ui_bot_test_create(const char *name, const char *agent, const char *soul);   /* self test */
 void ui_bot_test_close(void);
 void ui_bot_when_words(const char *schedule, int64_t at, char *out, size_t cap);   /* "Every day 09:00", "Once, Wed 18:00"; a cron of its own as it is */

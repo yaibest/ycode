@@ -6,7 +6,10 @@
 #include <stdbool.h>
 #include <stddef.h>
 
-enum { YC_HEAD_NONE = 0, YC_HEAD_SCHEDULE, YC_HEAD_CHANNEL, YC_HEAD_ANSWER, YC_HEAD_NOTE };   /* NOTE: another of ycode's own, no words after it */
+enum { YC_HEAD_NONE = 0, YC_HEAD_SCHEDULE, YC_HEAD_CHANNEL, YC_HEAD_ANSWER, YC_HEAD_NOTE,
+       YC_HEAD_FIRST };   /* a bot just made is told to speak first (BT9): no words after it */   /* NOTE: another of ycode's own, no words after it */
+
+#define YC_HEAD_FIRST_TEXT "[ycode: your owner has just made you"
 
 typedef struct {
     int kind;

@@ -2329,6 +2329,14 @@ if grep -q "selftest: botask made=1 card=1 quiet=1 woke=1 selfoff=1 proposed=1 a
    grep -q "selftest: botask expired=1" <<<"$out" && [ "$(grep -c "selftest: passed" <<<"$out")" = 3 ] && ! grep -q Sanitizer <<<"$out"
 then echo "ok    bot's own automations and questions: made, proposed, woken by what is new, answered, after a restart, expired"
 else echo "FAIL  bot's own automations and questions"; grep "selftest: botask\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -6; keep_out $LINENO; fail=1; fi
+# batch 21 BT9, BT10: a bot made with nothing filled in speaks first, writes who it is until its owner did (then it asks); named with @
+# it works in its own folder, no wider than the thread that named it, its answer back there (shots bot-new, bot-first, bot-card-purpose)
+WORK_BN="$WORK/botnew"; rm -rf "$WORK_BN"; mkdir -p "$WORK_BN/data" "$WORK_BN/trash"; cp -R "$WORK/proj" "$WORK_BN/proj"; cp "$WORK/data/agents.json" "$WORK_BN/data/"
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK_BN/proj" YCODE_DATA_DIR="$WORK_BN/data" YCODE_TRASH_DIR="$WORK_BN/trash" YCODE_SHOT_DIR="$WORK/shots" \
+      YCODE_WINDOW=900x700 YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_BOTNEW=1 "$BIN" 2>&1)
+if grep -q "selftest: botnew first=1 purpose=1 held=1 agreed=1 second=1 asked=1 mode=1 back=1 narrow=1 carried=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    a new bot speaks first and writes who it is; named with @ it works in its own place, no wider, its answer back"
+else echo "FAIL  a new bot, a bot named with @"; grep "selftest: botnew\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -6; keep_out $LINENO; fail=1; fi
 # batch 21 BT2: the bots of a data folder from before (entries of roles.json) split off at start: their own definitions, their threads
 # running as them; one agents could call stays as a role of its own name (two starts, tests/botsplit.py between; shot roles-split)
 WORK_BS="$WORK/botsplit"; rm -rf "$WORK_BS"; mkdir -p "$WORK_BS/data" "$WORK_BS/trash"; cp -R "$WORK/proj" "$WORK_BS/proj"; cp "$WORK/data/agents.json" "$WORK_BS/data/"

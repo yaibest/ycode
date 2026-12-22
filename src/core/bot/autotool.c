@@ -48,15 +48,6 @@ void yc_auto_card(yc_thread *t, int64_t id, const char *name, const char *what) 
     free(text);
 }
 
-static bool full_access(int64_t bot) {   /* it may run any command anyway */
-    const char *agent = yc_bot_agent(yc_bot_project(bot));
-    bool answer = false;
-    char *mode = agent ? yc_bot_start_mode(bot, agent, &answer) : NULL;
-    bool full = answer || yc_mode_full(mode);
-    free(mode);
-    return full;
-}
-
 static bool wait_for(int64_t id, const char *head) {
     for (int i = 0; i < LOOKS_WAITED; i++)
         if (!waits[i].id) { waits[i].id = id; waits[i].head = yb_strdup(head); return true; }
@@ -140,7 +131,7 @@ bool yc_auto_tool(yc_thread *t, const char *name, yyjson_val *args, char **now, 
         o = yyjson_doc_get_root(d);
     }
     const char *check = yyjson_get_str(yyjson_obj_get(o, "precheck")), *no = yc_auto_put(aid, bot, o, true, NULL);
-    bool to_confirm = check && *check && !full_access(bot);
+    bool to_confirm = check && *check && !yc_bot_full_access(bot);
     if (no) *now = yb_strdup(why_of(no));
     else if ((!direct && !(own && only_turns_off(o))) || to_confirm) *now = yc_ask_auto(t, bot, create ? "create" : "update", aid, json, direct, error);
     else {

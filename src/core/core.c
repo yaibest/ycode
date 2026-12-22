@@ -1280,7 +1280,9 @@ yc_thread *yc_new_thread(int64_t project, const char *agent, bool worktree, cons
     t->origin = origin;
     yc_store_set_origin(t->id, origin);
     yc_thread *o = origin > 0 ? yc_thread_get(origin) : NULL;   /* sent out from a bot's home: on its page */
-    if (o && o->auto_approve && !t->auto_approve) set_auto(t, true);   /* AA6: what it starts is answered for as it is */
+    int64_t tb = yc_bot_of_project(t->project);   /* (BT10: another's bot named with @, itself held to asking: it still asks) */
+    bool held = tb && o && yc_bot_of_project(o->project) != tb && !yc_bot_full_access(tb);
+    if (o && o->auto_approve && !t->auto_approve && !held) set_auto(t, true);   /* AA6: what it starts is answered for as it is */
     if (o && yc_bot_of_project(o->project)) yc_bot_home_changed(yc_bot_of_project(o->project));
     msg_from = YC_FROM_AGENT;   /* (an agent's start_thread: not the person's words) */
     char *arr = NULL;
@@ -1765,10 +1767,11 @@ static void cmd_prompt(yc_thread *t, const char *text, const char *files_json) {
         yc_evhead head;
         int kind = yc_evhead_read(text, strlen(text), &head);
         size_t n = strcspn(of, "\n");
-        if (kind == YC_HEAD_CHANNEL && text[head.body]) { of = text + head.body; n = strcspn(of, "\n"); }
+        if (kind == YC_HEAD_FIRST) of = NULL;   /* (their first meeting: named by what its owner says) */
+        else if (kind == YC_HEAD_CHANNEL && text[head.body]) { of = text + head.body; n = strcspn(of, "\n"); }
         else if (kind) { of = head.what; n = head.nwhat; }
-        char *title = yb_strndup(of, yb_utf8_cut(of, n, 60));
-        yc_ev_title(t, title);
+        char *title = of ? yb_strndup(of, yb_utf8_cut(of, n, 60)) : NULL;
+        if (title) yc_ev_title(t, title);
         free(title);
     }
     t->text_seq = t->thought_seq = t->plan_seq = -1;
@@ -2205,7 +2208,7 @@ static void handle(yc_msg *m) {
         if (yc_bot_of_project(m->project)) yc_bot_delete(yc_bot_of_project(m->project));   /* a bot's: the bot goes with it */
         else yc_remove_project(m->project, true);   /* (its threads kept: back when its folder is added again) */
         break;
-    case CMD_BOT_CREATE: yc_bot_create(m->s1, m->s2, m->s3); break;
+    case CMD_BOT_CREATE: yc_bot_create(m->s1, m->s2, m->s3, m->i1, m->s4); break;
     case CMD_BOT_DELETE: yc_bot_delete((int64_t)m->ver); break;
     case CMD_BOT_PAUSE: yc_bot_pause((int64_t)m->ver, m->i1 != 0); break;
     case CMD_BOT_LIMITS: yc_bot_limits_set((int64_t)m->ver, m->s1); break;   /* J51 */

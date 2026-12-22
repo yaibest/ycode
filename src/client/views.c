@@ -631,7 +631,7 @@ static void view_bots(doc *d, val *o) {
                 bool question = yyjson_get_int(yyjson_obj_get(q, "kind")) == YC_ASK_QUESTION;
                 yyjson_val *p = yyjson_obj_get(q, "payload"), *f = yyjson_obj_get(p, "fields");
                 const char *op = yyjson_get_str(yyjson_obj_get(p, "op"));
-                val *x = bot_card(d, arr, b, question ? "question" : op && !strcmp(op, "delete") ? "delete" : op && !strcmp(op, "update") ? "change" : "new", q);
+                val *x = bot_card(d, arr, b, question ? "question" : yyjson_get_int(yyjson_obj_get(q, "kind")) == YC_ASK_PURPOSE ? "purpose" : op && !strcmp(op, "delete") ? "delete" : op && !strcmp(op, "update") ? "change" : "new", q);
                 copy_str(d, x, "title", q, "question");
                 yyjson_mut_obj_add_sint(d, x, "thread", yyjson_get_sint(yyjson_obj_get(q, "thread")));
                 yyjson_mut_obj_add_sint(d, x, "at", yyjson_get_sint(yyjson_obj_get(q, "created")));
@@ -643,7 +643,7 @@ static void view_bots(doc *d, val *o) {
                     if (yyjson_is_arr(ol)) yyjson_arr_foreach(ol, oi, on, one)
                         yyjson_mut_arr_add_val(opts, str_val(d, yyjson_is_str(one) ? yyjson_get_str(one) : "", yyjson_is_str(one) ? yyjson_get_len(one) : 0));
                 } else {
-                    copy_str(d, x, "detail", f, "prompt");
+                    copy_str(d, x, "detail", f ? f : q, f ? "prompt" : "detail");
                     copy_str(d, x, "check", f, "precheck");
                     if (yyjson_get_int(yyjson_obj_get(f, "check_when")) == 1) yyjson_mut_obj_add_bool(d, x, "changed", true);
                     if (yyjson_is_bool(yyjson_obj_get(f, "enabled"))) yyjson_mut_obj_add_bool(d, x, "on", yyjson_get_bool(yyjson_obj_get(f, "enabled")));

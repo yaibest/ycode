@@ -274,7 +274,7 @@ enum {
                               (its waiting message goes then); a stop (CMD_CANCEL) while it is made cancels it */
     CMD_REVEAL,            /* s1 a folder (a worktree no thread uses: it has no root), shown in the file manager */
     CMD_BOT_CREATE,        /* s1 its name (yc_bot_name_ok), s2 its agent, s3 who it is (its background): a bot made with its home (folder,
-                              project); or s4 a bot's (role's) id: a home made for that one (J7) */
+                              project); i1 YC_BOTNEW_*, s4 its owner's language ("zh-CN"), for MEET */
     CMD_BOT_DELETE,        /* ver the bot: its record and project go, its folder to the trash */
     CMD_BOT_PAUSE,         /* ver the bot, i1 1 paused: its triggers off (what falls due meanwhile is caught up or missed after) */
     CMD_BOT_HOME_NEW,      /* ver the bot: its main conversation set aside (kept, in its list); the next one its draft makes is the new one,
@@ -382,7 +382,9 @@ enum { YC_MEMBY_OWNER, YC_MEMBY_BOT, YC_MEMBY_AUTO, YC_MEMBY_AGENT, YC_MEMBY_UND
 enum { YC_MEMCMD_ACCEPT, YC_MEMCMD_DROP, YC_MEMCMD_EDIT, YC_MEMCMD_FORGET, YC_MEMCMD_UNDO, YC_MEMCMD_TIDY, YC_MEMCMD_TIDY_AUTO };   /* TIDY: now; TIDY_AUTO i2 1 each night */
 /* what a bot asks its owner (core/bot/asks.c; RK_BOT's asks): a question of its own, or an automation it may not make, change or
  * delete by itself; how it stands; how it is answered (CMD_BOT_ANSWER) */
-enum { YC_ASK_QUESTION, YC_ASK_AUTO };
+enum { YC_ASK_QUESTION, YC_ASK_AUTO,
+       YC_ASK_PURPOSE };   /* BT9: who it is, in words of its own (detail) */
+enum { YC_BOTNEW_MEET = 1, YC_BOTNEW_NUMBER = 2 };   /* CMD_BOT_CREATE's i1: it speaks first; its name is nobody's choice: a number after it when taken */
 enum { YC_ASKED_OPEN, YC_ASKED_ANSWERED, YC_ASKED_REFUSED, YC_ASKED_EXPIRED, YC_ASKED_GONE };   /* ANSWERED: an automation's: done as asked; REFUSED: a question's: dismissed */
 enum { YC_ANSWER_REPLY, YC_ANSWER_DISMISS, YC_ANSWER_ACCEPT, YC_ANSWER_REFUSE };
 enum { YC_BOTRUN_RUNNING, YC_BOTRUN_DONE, YC_BOTRUN_FAILED, YC_BOTRUN_MISSED, YC_BOTRUN_SKIPPED, YC_BOTRUN_UNKNOWN, YC_BOTRUN_LIMITED,

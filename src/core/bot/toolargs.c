@@ -226,3 +226,17 @@ char *yc_ask_args(yyjson_val *args, char **err) {
     if (!out) *err = yb_strdup("Its text is not UTF-8.");
     return out;
 }
+
+char *yc_purpose_arg(yyjson_val *args, char **err) {
+    *err = NULL;
+    yyjson_val *v = yyjson_obj_get(args, "purpose");
+    const char *s = yyjson_get_str(v);
+    if (!s || blank(s)) *err = yb_strdup("purpose is needed: a few sentences saying what you are for and how you work, written to yourself.");
+    else if (strlen(s) != yyjson_get_len(v)) *err = yb_strdup("purpose has a NUL character in it.");
+    else if (chars(s) > YC_PURPOSE_MAX) *err = yb_printf("purpose is longer than %d characters: keep what always holds; facts go to your memory, how-tos to skills/.", YC_PURPOSE_MAX);
+    if (*err) return NULL;
+    while (*s == ' ' || *s == '\n' || *s == '\t' || *s == '\r') s++;
+    size_t n = strlen(s);
+    while (n && strchr(" \n\t\r", s[n - 1])) n--;
+    return yb_strndup(s, n);
+}

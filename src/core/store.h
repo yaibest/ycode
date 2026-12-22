@@ -105,6 +105,7 @@ typedef struct {
     const char *limits;           /* J51: its home's unattended settings, JSON (the column made for them at schema 18), NULL none */
     const char *projects;         /* J55: the projects its home's threads may work in, JSON {all, ids} (schema 18's column), NULL none */
     const char *def;              /* schema 38 (BT2): who it is and what it runs on, its yc_role as JSON; NULL not split off yet */
+    const char *purpose;          /* schema 38 (BT9): its background as it was made with, or as set_purpose last wrote it: another one is its owner's */
 } yc_bot_row;
 int64_t yc_store_add_bot(const char *name, const char *agent);   /* its id; the rest set by yc_store_update_bot */
 void yc_store_update_bot(const yc_bot_row *b);
