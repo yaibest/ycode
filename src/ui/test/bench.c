@@ -369,11 +369,21 @@ bool ui_bench_step(cui_ctx *ui) {
             B.t0 = now;
             return false;
         }
-        if (B.phase == 3) { if (now - B.t0 < 1.0) return false; B.recording = true; B.phase = 4; }
+        if (B.phase == 3) {
+            static bool opened;
+            if (getenv("YCODE_BENCH_TOOLS") && !opened) { ui_chat_test_open_tools(true); ui_chat_test_toggle_group(t->id); opened = true; }   /* SC22: every tool call's detail opened */
+            if (now - B.t0 < 1.0) return false;
+            B.recording = true; B.phase = 4;
+        }
         if (B.phase == 4) {
-            ui_chat_test_scroll((float)(B.step++ % 200) * 400);
+            ui_chat_test_scroll((float)(B.step++ % 200) * (getenv("YCODE_BENCH_STEP") ? (float)atof(getenv("YCODE_BENCH_STEP")) : 400));
             if (B.n < BENCH_FRAMES) return false;
             report_p95("thread-scroll");
+            if (getenv("YCODE_BENCH_TOOLS")) {
+                int cmds, diffs, asks;
+                ui_tool_test_counts(&cmds, &diffs, &asks);
+                fprintf(stderr, "bench: tools-drawn %d commands, %d diffs, %ld details parsed\n", cmds, diffs, ui_tool_test_parses());
+            }
             B.recording = false;
             B.phase = 5;
             B.t0 = now;

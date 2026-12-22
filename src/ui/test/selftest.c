@@ -3847,7 +3847,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             /* batch 13: the Usage page's statistics over tests/usage_logs.py's home (YCODE_IMPORT_HOME): the core indexed them
              * (YCODE_USAGE_DELAY_MS soon); a week's figures, bars, calendar and ranking (shot usage-stats), then a year by
              * project: 53 weeks, forty projects and more in a list that scrolls (shot usage-stats-year) */
-            static int phase, tiles, bars, rank, days, ybars, yrank, cbars;
+            static int phase, tiles, bars, rank, days, ybars, yrank, cbars, asked = -1;
             static float overflow;
             static double at;
             if (phase == 0) { ui_usage_page_part(0); ui_usage_test_set(1, 0); ui_settings_open(SET_PAGE_USAGE); at = yb_now(); phase = 1; break; }
@@ -3858,7 +3858,13 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 shot("usage-stats");
                 phase = 2; break;
             }
-            if (phase == 2) { if (S.shot_pending) break; ui_settings_test_scroll(5000); at = yb_now(); phase = 20; break; }   /* the calendar and the ranking */
+            if (phase == 2 && asked < 0) {   /* SC22: no frame for longer than 2 s (a window at rest), then one: not opened again */
+                if (S.shot_pending) break;
+                asked = ui_usage_test_asks();
+                uv_sleep(2500);
+                break;
+            }
+            if (phase == 2) { if (S.shot_pending) break; asked = asked == 1 && ui_usage_test_asks() == 1; ui_settings_test_scroll(5000); at = yb_now(); phase = 20; break; }   /* the calendar and the ranking */
             if (phase == 20) {
                 if (yb_now() - at < 0.8) break;
                 overflow = ui_settings_test_overflow();   /* nothing wider than the page (a narrow window) */
@@ -3885,7 +3891,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             }
             if (S.shot_pending) break;
             ui_settings_test_close();
-            fprintf(stderr, "selftest: usagestats tiles=%d bars=%d rank=%d days=%d year_bars=%d projects=%d custom_bars=%d overflow=%.0f\n", tiles, bars, rank, days, ybars, yrank, cbars, overflow);
+            fprintf(stderr, "selftest: usagestats tiles=%d bars=%d rank=%d days=%d year_bars=%d projects=%d custom_bars=%d overflow=%.0f asked_once=%d\n", tiles, bars, rank, days, ybars, yrank, cbars, overflow, asked);
             clear_env("YCODE_SELFTEST_USAGESTATS");
             S.step_t = yb_now() - 1.6;
             break;
@@ -15522,6 +15528,38 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             }
             fprintf(stderr, "selftest: direct added=%d tested=%d refused=%d translated=%d written=%d\n", added, tested, refused, translated, written);
             clear_env("YCODE_SELFTEST_DIRECT");
+            S.step_t = yb_now() - 1.0;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_SENTMANY") && yb_now() - S.step_t > 1.5) {   /* SC17: 40 threads sent here by one of another project (tests/run.sh made them): 5 rows, the rest in the popover */
+            static int phase, rows, listed;
+            static double at;
+            int64_t driver = 0, here = 0;
+            for (int i = 0; i < M.nthreads && !driver; i++) if (M.threads[i]->driven) { driver = M.threads[i]->driven; here = M.threads[i]->project; }
+            if (!at) at = yb_now();
+            if (phase == 0 && (!t || t->project != here)) {   /* the list shows the project of the thread selected */
+                for (int i = 0; i < M.nthreads; i++) if (M.threads[i]->project == here && !M.threads[i]->driven) { ui_select_thread(M.threads[i]->id); break; }
+                if (!STILL_WAITING(true, at, 10)) phase = 2;
+                break;
+            }
+            if (phase == 0) {
+                if (STILL_WAITING(!driver || !ui_thread_list_test_sent(), at, 10)) break;
+                rows = ui_thread_list_test_sent_rows();
+                ui_thread_list_test_more_driver(driver);
+                ui_thread_list_test_more(here, NULL);
+                at = yb_now(); phase = 1; break;
+            }
+            if (phase == 1) {
+                if (STILL_WAITING(ui_thread_list_test_more_listed() < 0, at, 5) || yb_now() - at < 0.4) break;
+                listed = ui_thread_list_test_more_listed();
+                shot("sent-many");
+                phase = 2; break;
+            }
+            if (S.shot_pending) break;
+            ui_thread_list_test_more(-1, NULL);
+            ui_thread_list_test_more_driver(0);
+            fprintf(stderr, "selftest: sentmany rows=%d listed=%d\n", rows, listed);
+            clear_env("YCODE_SELFTEST_SENTMANY");
             S.step_t = yb_now() - 1.0;
             break;
         }

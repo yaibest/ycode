@@ -16,6 +16,8 @@
 typedef struct { int64_t thread; int seq; uint64_t ver; yyjson_doc *doc; unsigned used; } parse_slot;
 static parse_slot details[PARSED], inputs[PARSED];   /* an item's detail; an opened one's input (its arguments as rows) */
 static unsigned parse_clock;
+static long parses;   /* the bench */
+long ui_tool_test_parses(void) { return parses; }
 
 /* text (an item's detail or input) parsed, kept for the item's version: its root object, NULL when it is not one */
 static yyjson_val *parsed_of(parse_slot *slots, const ui_thread *t, const ui_item *it, const char *text) {
@@ -29,6 +31,7 @@ static yyjson_val *parsed_of(parse_slot *slots, const ui_thread *t, const ui_ite
         }
         if (slots[i].used < slots[free_slot].used) free_slot = i;
     }
+    parses++;
     yyjson_doc_free(slots[free_slot].doc);
     slots[free_slot].doc = yyjson_read(text, strlen(text), 0);
     slots[free_slot].thread = t->id;

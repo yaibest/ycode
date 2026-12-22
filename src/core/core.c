@@ -2146,7 +2146,7 @@ static void handle(yc_msg *m) {
     case CMD_THEME_NEW: yc_theme_new(); break;   /* S6 */
     case CMD_THEMES_REVEAL: yc_themes_reveal(); break;
     case CMD_SYNTAX: yc_syntax_cmd(m->i1); break;   /* Y4 */
-    case CMD_USAGE: yc_usage_refresh(m->i1 == 1); break;   /* batch 13 */
+    case CMD_USAGE: yc_usage_asked(m->i1 == 1); break;   /* batch 13 */
     case CMD_QUOTA: yc_quota_refresh(m->s1); break;
     case CMD_QUOTA_TEST: yc_quota_test(m->seq, m->s1); break;
     case CMD_ROLE: yc_role_command(m->i1, m->s1, m->s2, m->s3, m->s4, m->i2, m->blob, m->nblob); break;   /* batch 8 */

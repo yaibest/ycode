@@ -812,6 +812,13 @@ void yc_usage_refresh(bool rebuild) {
     yb_sched(&(yb_task_opts){ .lane = YC_LANE_BULK, .prio = YC_PRIO_BACKGROUND, .key = "usage-scan", .serial = "usage-db" }, scan_work, scan_after, j);
 }
 
+/* the page opened: a look, unless there was one a moment ago (every file of the logs is looked at: thousands of stats) */
+#define ASKED_AGAIN 10.0   /* seconds */
+void yc_usage_asked(bool rebuild) {
+    if (!rebuild && U.last_scan > 0 && yb_now() - U.last_scan < ASKED_AGAIN) return;
+    yc_usage_refresh(rebuild);
+}
+
 static void on_timer(uv_timer_t *h) {
     (void)h;
     yc_usage_refresh(false);

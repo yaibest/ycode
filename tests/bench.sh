@@ -5,7 +5,7 @@
 #   tests/bench.sh            all of them
 #   tests/bench.sh scroll     some of them: start restore memory scroll type chat open size maxterm maxpanel
 #   T6 (recorded, no budget yet; not in the default set): tree mention quickopen difftab gitlist threads mdpreview
-#   type-src checkpoint wtcreate contention busy unfocused. The 50,000 file repository they use is made once (about 20 s)
+#   type-src checkpoint wtcreate contention busy unfocused codeblock tools. The 50,000 file repository they use is made once (about 20 s)
 # The 1 GB file is made once in the bench's work folder (about 5 s) and removed after.
 set -u
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -94,6 +94,13 @@ for w in "${WANT[@]}"; do
         out=$(run YCODE_DATA_DIR="$WORK/data-chat" YCODE_SELFTEST_TIMEOUT=300 YCODE_BENCH=thread YCODE_SELFTEST_FILE=src/tab1.c)
         check chat "$(value_of thread-scroll "$out")" 4 "ms p95"
         check chat-open "$(value_of thread-open "$out")" 50 ms
+        sed 's/^bench: /      /' <<<"$out" ;;
+    codeblock|tools)   # SC22: a block of 3,000 lines; 200 tool calls, each with its detail opened: scrolled
+        rm -rf "$WORK/data-$w" && cp -R "$WORK/data" "$WORK/data-$w"
+        if [ "$w" = tools ]; then python3 -I "$ROOT/tests/inflate_history.py" "$WORK/data-$w/state.sqlite" 1 200 tools; v="YCODE_BENCH_TOOLS=1 YCODE_BENCH_STEP=60"
+        else python3 -I "$ROOT/tests/inflate_history.py" "$WORK/data-$w/state.sqlite" 1 8 code; v="YCODE_BENCH_STEP=300"; fi
+        out=$(run YCODE_DATA_DIR="$WORK/data-$w" YCODE_SELFTEST_TIMEOUT=100 YCODE_BENCH=thread $v YCODE_SELFTEST_FILE=src/tab1.c)
+        check "$w" "$(value_of thread-scroll "$out")" 1 "ms p95"
         sed 's/^bench: /      /' <<<"$out" ;;
     open)
         python3 -I -c "

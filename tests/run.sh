@@ -1458,7 +1458,7 @@ rm -f "$WORK/data"/usage.db*   # (only the test's home in it)
 for win in "" 900x700; do
     out=$(env ${win:+YCODE_WINDOW=$win} YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots${win:+-$win}" YCODE_SELFTEST_REUSE=1 \
           YCODE_IMPORT_HOME="$WORK/usagehome" YCODE_USAGE_DELAY_MS=100 YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_USAGESTATS=1 "$BIN" 2>&1)
-    if grep -q "selftest: usagestats tiles=5 bars=7 rank=[1-9][0-9]* days=371 year_bars=5[23] projects=4[0-9] custom_bars=30 overflow=0" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+    if grep -q "selftest: usagestats tiles=5 bars=7 rank=[1-9][0-9]* days=371 year_bars=5[23] projects=4[0-9] custom_bars=30 overflow=0 asked_once=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
     then echo "ok    usage statistics: figures, bars, calendar, ranking ${win:-(default window)}"
     else echo "FAIL  usage statistics ${win}"; grep "selftest: usagestats\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 done
@@ -1773,6 +1773,11 @@ sock "a core ended under the window: its tabs not doubled" RELINK "selftest: rel
 sock "a pasted picture" PASTE "selftest: paste kept=1 attached=1 sent=1 thumb=1 preview=1 token=1 label=1"
 sock "thread marks" MARKS "selftest: marks pinned=1 archived=1 undone=1 snoozed=1 back=1 found=1 none=1"
 sock "a project's other threads in a popover" MORE "selftest: more listed=1 built=1 none=1 found=1 closed=1 on_top=1"
+# SC17: 40 threads of this project sent by a thread of another one: 5 under its head, the rest in the popover
+rm -rf "$WORK/data-sent" "$WORK/far" && cp -R "$WORK/data" "$WORK/data-sent" && mkdir -p "$WORK/far"
+"$PY" -I "$ROOT/tests/inflate_history.py" "$WORK/data-sent/state.sqlite" 40 10 && "$PY" -I "$ROOT/tests/sent_threads.py" "$WORK/data-sent/state.sqlite" 40 "$WORK/far"
+sock "threads sent from another project: five, the rest in the popover" SENTMANY "selftest: sentmany rows=5 listed=35" YCODE_DATA_DIR="$WORK/data-sent"
+rm -rf "$WORK/data-sent" "$WORK/far"
 sock "review notes" NOTES "selftest: notes noted=1 sent=1 cleared=1" YCODE_SELFTEST_TURN=1   # (as before 12-16: without the turn first its own one is left waiting and the core with it)
 [ "$(grep -c ' pid ' "$WORK/data/core.log" 2>/dev/null)" -ge 6 ] && echo "ok    socket: a core process per window" || { echo "FAIL  socket: no core processes started"; fail=1; }
 # two windows on one core: the second only watches; it gets the marks the first one changes (state, everyone's), not

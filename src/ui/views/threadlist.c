@@ -741,12 +741,20 @@ static bool shown_in_group(int rank, const ui_thread *t) { return rank < group_r
 
 static bool in_group(const ui_project *pr, const ui_thread *t) { return t->project == pr->id && !t->driven && !set_apart(t); }
 
+/* J55: a thread another project's thread drives (a bot sent it here): listed in this project under "sent by" its driver, so
+ * the person working here sees it (in its driver's project its driver's row counts it, as J19's) */
+static const ui_thread *sent_here_by(const ui_thread *t, int64_t project) {
+    const ui_thread *d = t->project == project && t->driven ? model_thread(t->driven) : NULL;
+    return d && d->project != project ? d : NULL;
+}
+
 /* "N more…": a popover over the rest of a project's threads, a search over them on top (the list's
  * own search is every project's); the rows as the list's, only those in view built (cui_virtual_list:
  * a project may have hundreds), MORE_ROWS high at most, less when there are fewer or no room */
-static struct { int64_t project; char query[128]; bool focus; } MORE;
+static struct { int64_t project, driver; char query[128]; bool focus; } MORE;   /* driver: the ones it sent there (SC17), 0 the project's own */
 static int more_built;               /* self test: the popover's rows built last frame */
-static int64_t test_more_open;       /* self test: this project's "N more…" as clicked */
+static int64_t test_more_open, test_more_driver;   /* self test: this project's "N more…" as clicked (its own, or what a driver sent there) */
+void ui_thread_list_test_more_driver(int64_t driver) { test_more_driver = driver; }
 static int more_listed;              /* self test: the rows the popover lists (after the search) */
 void ui_thread_list_test_more(int64_t project, const char *q) { test_more_open = project; if (q) yb_snprintf(MORE.query, sizeof MORE.query, "%s", q); }
 int ui_thread_list_test_more_listed(void) { return MORE.project ? more_listed : -1; }
@@ -764,7 +772,7 @@ static void more_popover(cui_ctx *ui, ui_project *pr, cui_rect row, time_t now) 
     int n = 0, rank = 0;
     for (int i = 0; i < M.nthreads && n < MORE_LISTED; i++) {
         ui_thread *t = M.threads[i];
-        if (!in_group(pr, t)) continue;
+        if (MORE.driver ? !sent_here_by(t, pr->id) || t->driven != MORE.driver : !in_group(pr, t)) continue;
         bool shown = shown_in_group(rank++, t);
         if (MORE.query[0] ? !icontains(t->title ? t->title : TR(common_thread), MORE.query) : shown) continue;
         rows[n++] = i;
@@ -801,14 +809,8 @@ static void more_popover(cui_ctx *ui, ui_project *pr, cui_rect row, time_t now) 
     if (MORE.project == pr->id && !cui_popover_is_open(ui, "more-threads")) MORE.project = 0;
 }
 
-/* J55: a thread another project's thread drives (a bot sent it here): listed in this project under "sent by" its driver, so
- * the person working here sees it (in its driver's project its driver's row counts it, as J19's) */
-static const ui_thread *sent_here_by(const ui_thread *t, int64_t project) {
-    const ui_thread *d = t->project == project && t->driven ? model_thread(t->driven) : NULL;
-    return d && d->project != project ? d : NULL;
-}
-
-static int sent_drawn;   /* self test: "sent by" heads drawn, so far */
+static int sent_drawn, sent_shown;   /* self test: "sent by" heads drawn, so far; the rows under them in the last one */
+int ui_thread_list_test_sent_rows(void) { return sent_shown; }
 int ui_thread_list_test_sent(void) { return sent_drawn; }
 
 /* its "sent by" head: the bot whose home the driver is in, else the driver's title */
@@ -824,28 +826,61 @@ static void sent_head(cui_ctx *ui, const ui_thread *d, int n) {
     cui_pop_id(ui);
 }
 
+/* "N more…" (or "no threads yet": hidden 0, no click): the rest of the project's own, or of those `driver` sent here */
+static void more_row(cui_ctx *ui, ui_project *pr, int64_t driver, int hidden, time_t now) {
+    more_paint mp;
+    memset(&mp, 0, sizeof mp);
+    if (!hidden) TRF(mp.label, sizeof mp.label, sidebar_no_threads, TS("keys", ui_keys(UI_K_NEW_THREAD)));
+    else TRF(mp.label, sizeof mp.label, threads_show_more, TN("n", hidden));
+    bool open = MORE.project == pr->id && MORE.driver == driver, by_test = driver == test_more_driver && test_more_open == pr->id;
+    mp.hovered = hidden && (kit_hovering(ui, "more") || open);
+    cui_canvas_result mr = kit_painted(ui, "more", CUI_FILL, CUI_PX(KIT_TREE_ROW), paint_more, &mp, sizeof mp);
+    if (hidden && (mr.clicked || by_test)) {
+        if (by_test) test_more_open = 0;
+        if (open && !by_test) { cui_popover_close(ui, "more-threads"); MORE.project = 0; }
+        else {
+            if (!by_test) MORE.query[0] = 0;
+            MORE.project = pr->id;
+            MORE.driver = driver;
+            MORE.focus = true;
+            cui_popover_open(ui, "more-threads");
+        }
+    }
+    bool mine = MORE.project == pr->id && MORE.driver == driver;
+    if (test_more_open < 0 && mine) { test_more_open = 0; cui_popover_close(ui, "more-threads"); MORE.project = 0; mine = false; }
+    if (hidden && mine) more_popover(ui, pr, mr.rect, now);
+}
+
+#define SENDERS 32   /* drivers with a head in one project; the threads of any past them are found by the search only */
+typedef struct { const ui_thread *d; int n, shown; } sender;
+
 static void project_group(cui_ctx *ui, ui_project *pr, time_t now) {
-    int count = 0, rows = 0, apart = 0, sent = 0, senders = 0;
+    int count = 0, rows = 0, apart = 0, sent_rows = 0, senders = 0;
+    sender by[SENDERS];
+    signed char *who = cui_frame_alloc(ui, (size_t)M.nthreads + 1);   /* each thread's sender (its place in by), -1 none */
     bool running = false;   /* any of the rows under its header (those set apart are listed elsewhere) */
     for (int i = 0; i < M.nthreads; i++) {
-        const ui_thread *d = sent_here_by(M.threads[i], pr->id);
-        if (d) {   /* a head for each driver: the first of its threads here */
-            sent++;
-            bool first = true;
-            for (int k = 0; k < i && first; k++) if (sent_here_by(M.threads[k], pr->id) == d) first = false;
-            senders += first;
-            running |= row_running(M.threads[i]);
+        const ui_thread *t = M.threads[i], *d = sent_here_by(t, pr->id);
+        who[i] = -1;
+        if (d) {   /* a head for each driver, in the order of its newest thread here; as many rows under it as in the project's group */
+            int k = 0;
+            while (k < senders && by[k].d != d) k++;
+            if (k == SENDERS) continue;
+            if (k == senders) { by[k] = (sender){ d, 0, 0 }; senders++; }
+            if (shown_in_group(by[k].n++, t)) { who[i] = (signed char)k; by[k].shown++; sent_rows++; }
+            running |= row_running(t);
         }
-        if (M.threads[i]->project != pr->id || M.threads[i]->driven) continue;
-        if (set_apart(M.threads[i])) apart++;
-        else { rows += shown_in_group(count++, M.threads[i]); running |= row_running(M.threads[i]); }
+        if (t->project != pr->id || t->driven) continue;
+        if (set_apart(t)) apart++;
+        else { rows += shown_in_group(count++, t); running |= row_running(t); }
     }
+    for (int k = 0; k < senders; k++) sent_rows += by[k].n > by[k].shown;   /* its "N more…" */
     cui_push_id_int(ui, (int)pr->id);
     bool flat = ui_lay()->threads_flat;
     float fold = flat ? 1 : project_head(ui, pr, count, running);   /* flat: no header, always open */
     bool more = count > rows;
-    bool empty = !count && !apart && !sent;   /* "No threads yet": not when its threads are pinned, snoozed or archived */
-    float full = (float)(rows + more + empty + sent + senders) * KIT_TREE_ROW;
+    bool empty = !count && !apart && !senders;   /* "No threads yet": not when its threads are pinned, snoozed or archived */
+    float full = (float)(rows + more + empty + sent_rows + senders) * KIT_TREE_ROW;
     if (kit_fold_begin(ui, fold, flat || !pr->collapsed, full)) {
         int rank = 0;
         for (int i = 0; i < M.nthreads; i++) {   /* newest first */
@@ -853,41 +888,19 @@ static void project_group(cui_ctx *ui, ui_project *pr, time_t now) {
             if (!in_group(pr, t)) continue;
             if (shown_in_group(rank++, t)) thread_row(ui, t, 1, now);
         }
-        for (int i = 0; i < M.nthreads && sent; i++) {   /* J55: those sent here from another project, under their driver */
-            const ui_thread *d = sent_here_by(M.threads[i], pr->id);
-            bool first = d != NULL;
-            for (int k = 0; k < i && first; k++) if (sent_here_by(M.threads[k], pr->id) == d) first = false;
-            if (!first) continue;
-            int n = 0;
-            for (int k = i; k < M.nthreads; k++) n += sent_here_by(M.threads[k], pr->id) == d;
-            sent_head(ui, d, n);
+        for (int k = 0; k < senders; k++) {   /* J55: those sent here from another project, under their driver */
+            sent_head(ui, by[k].d, by[k].n);
+            sent_shown = by[k].shown;
             cui_column(ui, .width = CUI_FILL, .pad_left = KIT_CHILD_INDENT) {
-                for (int k = i; k < M.nthreads; k++) if (sent_here_by(M.threads[k], pr->id) == d) thread_row(ui, M.threads[k], 2, now);
-            }
-        }
-        if (more || empty) {
-            more_paint mp;
-            memset(&mp, 0, sizeof mp);
-            if (!count) TRF(mp.label, sizeof mp.label, sidebar_no_threads, TS("keys", ui_keys(UI_K_NEW_THREAD)));
-            else TRF(mp.label, sizeof mp.label, threads_show_more, TN("n", count - rows));
-            bool open = MORE.project == pr->id;
-            mp.hovered = count && (kit_hovering(ui, "more") || open);
-            cui_canvas_result mr = kit_painted(ui, "more", CUI_FILL, CUI_PX(KIT_TREE_ROW), paint_more, &mp, sizeof mp);
-            bool clicked = mr.clicked;
-            if (count && (clicked || test_more_open == pr->id)) {
-                bool by_test = test_more_open == pr->id;
-                test_more_open = 0;
-                if (open && !by_test) { cui_popover_close(ui, "more-threads"); MORE.project = 0; }
-                else {
-                    if (!by_test) MORE.query[0] = 0;
-                    MORE.project = pr->id;
-                    MORE.focus = true;
-                    cui_popover_open(ui, "more-threads");
+                for (int i = 0; i < M.nthreads; i++) if (who[i] == k) thread_row(ui, M.threads[i], 2, now);
+                if (by[k].n > by[k].shown) {
+                    cui_push_id_int(ui, (int)by[k].d->id);
+                    more_row(ui, pr, by[k].d->id, by[k].n - by[k].shown, now);
+                    cui_pop_id(ui);
                 }
             }
-            if (test_more_open < 0 && MORE.project == pr->id) { test_more_open = 0; cui_popover_close(ui, "more-threads"); MORE.project = 0; }
-            if (more && MORE.project == pr->id) more_popover(ui, pr, mr.rect, now);
         }
+        if (more || empty) more_row(ui, pr, 0, count - rows, now);
         kit_fold_end(ui);
     }
     cui_pop_id(ui);

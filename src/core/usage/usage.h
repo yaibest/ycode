@@ -66,6 +66,7 @@ bool yc_udb_reset(const char *path);
 /* ---- the loop's side (uindex.c) ---- */
 void yc_usage_start(void);                 /* at start: a first look a little later */
 void yc_usage_stop(void);                  /* quitting: what runs stops at its next batch */
+void yc_usage_asked(bool rebuild);   /* CMD_USAGE: as below, not within 10 s of the last look */
 void yc_usage_refresh(bool rebuild);       /* CMD_USAGE: look for changed files now (rebuild: from nothing) */
 /* api-client.md AP9: one of ycode's own direct requests (no session file has it): source "ycode", profile its id, priced by
  * models.dev; written by a small task of its own (BULK lane, the database's serial key) */

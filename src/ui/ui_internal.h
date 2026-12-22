@@ -765,6 +765,7 @@ bool ui_tool_body(cui_ctx *ui, const ui_thread *t, const ui_item *it, bool *outp
 bool ui_tool_ask_body(cui_ctx *ui, const ui_thread *t, const ui_item *it);   /* the approval card's: the command or the diffs */
 /* a tool's input as rows of name and value (an MCP tool's arguments), when it is a JSON object; false otherwise */
 bool ui_tool_input(cui_ctx *ui, const ui_thread *t, const ui_item *it);
+long ui_tool_test_parses(void);
 void ui_tool_test_counts(int *cmds, int *diffs, int *asks);                  /* self test: bodies drawn from a detail, so far */
 void ui_tool_test_more(int *reads, int *searches, int *fetches, int *inputs); /* self test: and these */
 float ui_tool_test_cmd_width(void);                                          /* self test: the widest command block laid out */
@@ -822,6 +823,8 @@ void ui_thread_list_test_mark(int64_t thread, int what, int64_t value);   /* sel
 void ui_thread_list_test_undo(void);
 void ui_thread_list_test_search(const char *q);
 int ui_thread_list_test_found(void);
+int ui_thread_list_test_sent_rows(void);
+void ui_thread_list_test_more_driver(int64_t driver);
 int ui_thread_list_test_sent(void);                   /* J55: "sent by" heads drawn so far (self test) */
 void ui_thread_list_test_more(int64_t project, const char *q);   /* self test: that project's "N more…" as clicked (-1: its popover closed), q its search (NULL none) */
 int ui_thread_list_test_more_listed(void);   /* the rows its popover lists, -1 not open */
@@ -985,6 +988,7 @@ void ui_storage_page(cui_ctx *ui);                       /* storageview.c: the s
 void ui_usage_page(cui_ctx *ui);                         /* usageview.c: the settings' Usage page (F11): each agent's usage limits */
 void ui_usage_test(int *agents, int *windows);           /* self test: agents and windows shown last frame */
 void ui_usage_kinds(void);                               /* usageview.c: RK_USAGE's and RK_USAGE_HEAT's decoding (model_res_kinds) */
+int ui_usage_test_asks(void);
 void ui_usage_page_part(int part);                       /* the Usage page's part: 0 statistics, 1 quota */
 void ui_usage_test_stats(int *tiles, int *bars, int *rank, int *days);   /* self test: what the statistics drew last frame */
 void ui_usage_test_set(int range, int group);            /* self test: the range (0 day .. 4 all) and the grouping (-1 as it is) */
