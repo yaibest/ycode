@@ -35,6 +35,7 @@
 | 17 | 手机端 | 只做客户端：先在两个模拟器上验证 libnpf 连得通 → C 客户端库 `src/client/` → 交叉构建 → iOS、Android 原生的最小版（会话和项目）→ 查看文件 → 真机和后台 → 终端和编辑 → 推送 → 上架（12-17 立项） | [17](17-mobile.md) |
 | 18 | 共享库 | 底层、界面部件、agent 核心拆成三个库（ybase、YKit、YAgent），ycode 和 YRemote 以 submodule 引入：准备和改名 → ybase（前缀 `yb_`）→ YRemote 接入 → YAgent 第一期 → YKit 部件 → 驱动 → 自研 agent 的运行时（12-20 立项，只有设计） | [18](18-libs.md) |
 | 19 | 远程桌面 | 连上直连或平台的环境就能远控那台 macOS / Windows：引擎和整个控制页来自 libyremote，侧栏进、整页占主内容区；一次性凭据、被控端默认关；D0 对齐 → D1 凭据 → D2 submodule → D3 被控端 → D4a 控制页进库 → D4b 控制端 → D5 真实网络 → D6 Windows 服务 → D7 平台标记（12-22 立项并开工） | [19](19-desktop.md) |
+| 22 | 服务器（SSH） | 登记服务器（导入 `~/.ssh/config`、密码、密钥），给人开终端和文件，给 agent 经 MCP 执行命令；权限、审批、sudo 弹窗和操作记录都在 core：核对 → 管理页 → agent 的工具 → **用几天** → 终端 → 文件 → 收尾（12-23 立项，只有设计和原型） | [22](22-servers.md) |
 
 ```
 1 ──► 2 ──► 3 ──► 4 ──► 5
@@ -50,6 +51,7 @@
 15 与其他批没有依赖（12-11 立项，用户定先做，再做第 10 批剩下的步骤，远程仍在最后）
 9 ──► 17（12-17 立项：手机端只依赖第 9 批已做完的远程；16 做完后自动受益，两者不互相等）
 18 与其他批没有硬依赖（12-20 立项，只有设计，排期等用户定）；它的第 1 步改动 500 多个文件，要挑没有别的批在改的时候做
+22 的第 1 步（管理页）没有依赖；第 2 步等第 20 批第 1 步合进来（都改 core.c、state.c）
 ```
 
 - 1 → 2 → 3 是硬顺序。
@@ -109,6 +111,7 @@
 | 12-09 | 布局拆成组件 / 容器 / 预设，先重构（A、C 截图逐像素不变）再加布局；第三种布局“工作台”，C 保留且仍是默认；项目 Dock 在 A 里可选、工作台里必需、C 里没有；底部 Dock 基于 CUI 的 `cui_dock` 扩展 | 第 14 批；设计：[组成](../design/product/layout-composition.md)、[工作台](../design/product/layout-bench.md)、[Dock](../design/product/project-dock.md) |
 | 12-20 | 远程桌面：只连 ycode 主机所在的那台电脑（和 YRemote 无关），作为远程会话上的第二个服务；不提示，主机上有开关关掉；引擎从 YRemote 的代码抽成共享库，画面不经 core、线程不走车道（两处规则例外）；先只记设计，不实现 | 未排批；[远程桌面](../design/remote/desktop.md) |
 | 12-22 | 远程桌面改接法：两端各开 `yremote` 型号的节点，ycode 只交接一次性凭据；整个控制页从 libyremote 来，侧栏进、整页显示；文件、声音、端口映射都有；被控端默认关、本机才能开；SSH、Linux 环境没有；控制页的终端在环境主目录 | 第 19 批；[远程桌面](../design/remote/desktop.md) |
+| 12-23 | 服务器：用系统的 `ssh`，不引入 SSH 库；先做管理页再做 agent 的工具；密码只在内存里；按项目授权，新加的默认不给 agent 用；代为同意和 bot 的完全访问都不包括服务器 | 第 22 批；[服务器](../design/remote/servers.md) |
 | 12-20 | 共享库：三个独立仓库 ybase（无界面）、YKit（cui-kit 改名）、YAgent；前缀 `yb_`、`kit_`、`ya_`，ycode 自己的继续 `yc_`；第三方 C 库一律以目录 vendored；库里不嵌套依赖的 submodule，由应用平铺钉住，发版钉 tag | 第 18 批；[共享库](../design/libs/libs.md) |
 
 ## 待定（用户的决定）
@@ -140,3 +143,4 @@
 | 15 | 完成（12-11）：会话的“YCode 代为同意”、`_meta` 映射表（agy 的审查原因、工具真名）、ACP 插话（omp）；全量 373 项全过；没做的记在 [15-approve-acp-meta.md](15-approve-acp-meta.md) |
 | 18 | 进行中（12-20）：第 0 步做完，进度在 [18-libs.md](18-libs.md) |
 | 19 | D0–D6 做完（12-22），D7 不需要；待用户定的 6 条在 [19-desktop.md](19-desktop.md) |
+| 22 | 进行中（12-23 开工，分支 `ycode/plan-22`），进度在 [22-servers.md](22-servers.md) |

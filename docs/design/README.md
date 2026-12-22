@@ -47,6 +47,7 @@ macOS 上功能面已经很宽，已有基准的路径（启动、长对话、�
 | 已有基准的路径不再继续压 | 11-29 | [`performance/benchmarks-budgets.md`](performance/benchmarks-budgets.md) |
 | 远程的设计：SSH、直连、经平台中转；直连和中转用 libnpf；主机上 libnpf 放辅助进程；压缩用 zstd | 11-30 | [`remote/remote.md`](remote/remote.md)、[`remote/transport.md`](remote/transport.md) |
 | 远程的平台服务端用 Go，单独的仓库，开源、可以自己部署；不指望 libnpf 作者的平台 | 11-30 | [`remote/platform.md`](remote/platform.md) |
+| 服务器（SSH）：系统的 `ssh`，agent 经 ycode 的 MCP 工具操作，权限、审批和记录在 core；和“SSH 远程环境”是两回事 | 12-23 | [`remote/servers.md`](remote/servers.md) |
 | 远程要做，放在最后（第 9 批；取消 11-30 的“先不实现”） | 12-01 | [`../plans/09-remote.md`](../plans/09-remote.md) |
 | 角色、调度、技能和 MCP 管理单独一批（第 8 批，在第 7 批之后；12-01 取消“先不实现”） | 11-30、12-01 | [`roles/`](roles/)、[`../plans/08-roles.md`](../plans/08-roles.md) |
 | 消息里 `@角色` 由主 agent 调度；派出去的会话没有输入框，人只能批准、停止、接管；每个角色两个开关 | 11-30 | [`roles/dispatch.md`](roles/dispatch.md) |
@@ -125,6 +126,7 @@ macOS 上功能面已经很宽，已有基准的路径（启动、长对话、�
 | 远程 | [`remote/remote.md`](remote/remote.md) | 场景、结构、身份和认证、主机的辅助进程、SSH、客户端、远程时行为不同的、威胁模型（第 9 批） |
 | | [`remote/transport.md`](remote/transport.md) | libnpf 之上：通道、跨通道的顺序、远程终端、紧凑编码、压缩、慢客户端、会话层、上限、指标 |
 | | [`remote/platform.md`](remote/platform.md) | Go 平台：范围、和 ycode 的约定、计费策略、隐私、自部署、两个仓库一起测 |
+| | [`remote/servers.md`](remote/servers.md) | SV1–SV14 经 SSH 操作服务器：登记和导入、连接、认证问答、sudo、权限和只读命令、给 agent 的工具、操作记录、管理页、终端和 SFTP（第 22 批） |
 | 共享库（第 18 批） | [`libs/libs.md`](libs/libs.md) | LB0–LB8 ybase、YKit、YAgent 的划分、要先断开的耦合（D1–D6）、改前缀、submodule 的规矩、每个库要带的 |
 | 角色（第 8 批） | [`roles/roles.md`](roles/roles.md) | J1–J9 角色的数据、背景注入、续接身份、三个入口、设置页、和 bot 的关系 |
 | | [`roles/dispatch.md`](roles/dispatch.md) | J10–J21 点名、名册和两个开关、`start_thread` 的改动、派出去的会话（没有输入框、两个新工具、来回的上限、接管）、侧栏面板 |
