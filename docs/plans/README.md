@@ -34,6 +34,7 @@
 | 16 | NAT 探测和打洞 | 平台的探测（E1、E2，再加中转节点当 E3）→ S1 和调度 → 难侧策略 → 记录、控制台、部署；**排在所有批次之前**（12-16 定） | [16](16-punch.md) |
 | 17 | 手机端 | 只做客户端：先在两个模拟器上验证 libnpf 连得通 → C 客户端库 `src/client/` → 交叉构建 → iOS、Android 原生的最小版（会话和项目）→ 查看文件 → 真机和后台 → 终端和编辑 → 推送 → 上架（12-17 立项） | [17](17-mobile.md) |
 | 18 | 共享库 | 底层、界面部件、agent 核心拆成三个库（ybase、YKit、YAgent），ycode 和 YRemote 以 submodule 引入：准备和改名 → ybase（前缀 `yb_`）→ YRemote 接入 → YAgent 第一期 → YKit 部件 → 驱动 → 自研 agent 的运行时（12-20 立项，只有设计） | [18](18-libs.md) |
+| 19 | 远程桌面 | 连上直连或平台的环境就能远控那台 macOS / Windows：引擎和整个控制页来自 libyremote，侧栏进、整页占主内容区；一次性凭据、被控端默认关；D0 对齐 → D1 凭据 → D2 submodule → D3 被控端 → D4a 控制页进库 → D4b 控制端 → D5 真实网络 → D6 Windows 服务 → D7 平台标记（12-22 立项并开工） | [19](19-desktop.md) |
 
 ```
 1 ──► 2 ──► 3 ──► 4 ──► 5
@@ -107,6 +108,7 @@
 | 12-13 | 远程：主机编号用型号凭证（不改库），要用分享码和中转就在主机上登录账号；单窗口，在窗口里切换环境（不开“一个环境一个窗口”）；ycode 运营官方平台实例，但以用户自建为主，“不运营云服务”改为只运营这一个；bot 的外部事件仍不经平台 | 第 9 批；[远程](../design/remote/remote.md)、[平台](../design/remote/platform.md) |
 | 12-09 | 布局拆成组件 / 容器 / 预设，先重构（A、C 截图逐像素不变）再加布局；第三种布局“工作台”，C 保留且仍是默认；项目 Dock 在 A 里可选、工作台里必需、C 里没有；底部 Dock 基于 CUI 的 `cui_dock` 扩展 | 第 14 批；设计：[组成](../design/product/layout-composition.md)、[工作台](../design/product/layout-bench.md)、[Dock](../design/product/project-dock.md) |
 | 12-20 | 远程桌面：只连 ycode 主机所在的那台电脑（和 YRemote 无关），作为远程会话上的第二个服务；不提示，主机上有开关关掉；引擎从 YRemote 的代码抽成共享库，画面不经 core、线程不走车道（两处规则例外）；先只记设计，不实现 | 未排批；[远程桌面](../design/remote/desktop.md) |
+| 12-22 | 远程桌面改接法：两端各开 `yremote` 型号的节点，ycode 只交接一次性凭据；整个控制页从 libyremote 来，侧栏进、整页显示；文件、声音、端口映射都有；被控端默认关、本机才能开；SSH、Linux 环境没有；控制页的终端在环境主目录 | 第 19 批；[远程桌面](../design/remote/desktop.md) |
 | 12-20 | 共享库：三个独立仓库 ybase（无界面）、YKit（cui-kit 改名）、YAgent；前缀 `yb_`、`kit_`、`ya_`，ycode 自己的继续 `yc_`；第三方 C 库一律以目录 vendored；库里不嵌套依赖的 submodule，由应用平铺钉住，发版钉 tag | 第 18 批；[共享库](../design/libs/libs.md) |
 
 ## 待定（用户的决定）
@@ -137,3 +139,4 @@
 | 14 | 12-09 做完：L0–L5 布局拆层（A、C 截图逐字节不变）、B1 工作台、D1–D6 项目 Dock；和设计不同处记在 [14-layout-dock.md](14-layout-dock.md) |
 | 15 | 完成（12-11）：会话的“YCode 代为同意”、`_meta` 映射表（agy 的审查原因、工具真名）、ACP 插话（omp）；全量 373 项全过；没做的记在 [15-approve-acp-meta.md](15-approve-acp-meta.md) |
 | 18 | 进行中（12-20）：第 0 步做完，进度在 [18-libs.md](18-libs.md) |
+| 19 | 进行中（12-22）：D0 做完，进度在 [19-desktop.md](19-desktop.md) |
