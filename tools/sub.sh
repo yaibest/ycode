@@ -14,7 +14,7 @@ set -u
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 PEER=${YC_PEER_APP:-$ROOT/../yremote}
 cd "$ROOT"
-ORDER="ybase cui ykit yagent libnpf"   # dependencies first (LB1); names as in third_party/
+ORDER="ybase cui ykit yagent libnpf libyremote"   # dependencies first (LB1); names as in third_party/
 
 subs() {   # the submodules of this app, in ORDER, then any others
     local all; all=$(git config -f .gitmodules --get-regexp '^submodule\..*\.path$' | awk '{print $2}')

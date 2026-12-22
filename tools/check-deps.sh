@@ -3,7 +3,8 @@
 # ybase's (third_party/ybase, its own tools/check-deps.sh); ycode's layers include them as "base/..." and so on:
 #   base < proto;
 #   core: base proto text syntax media os;   client: base proto text syntax os;
-#   ui: base proto text syntax media diagram os client (and CUI).
+#   ui: base proto text syntax media diagram os client (and CUI);   desk (the desk agent, plan 19): base proto os.
+# libyremote's headers (yremote/...) by layer: see the rule further down.
 # core and ui never include each other: they meet only in proto/ (messages, the link). client (plan 17) is shared by the
 # window and the phone apps: never core, ui or CUI.
 # Also: CUI only in ui/; the UI does not open the project's files itself (CLAUDE.md R1), except the
@@ -15,13 +16,15 @@ status=0
 allowed() {   # allowed <layer>: the include prefixes it may use
     case $1 in
     proto)  echo "base proto" ;;
-    core)   echo "base proto text syntax media os core llm rpc mcp tool model present drv" ;;
-    client) echo "base proto text syntax os client present" ;;
-    ui)     echo "base proto text syntax media diagram os client ui present" ;;
+    core)   echo "base proto text syntax media os core llm rpc mcp tool model present drv yremote" ;;
+    client) echo "base proto text syntax os client present yremote" ;;
+    ui)     echo "base proto text syntax media diagram os client ui present yremote" ;;
+    desk)   echo "base proto os desk yremote" ;;
     esac
 }
 
-for layer in proto core client ui; do
+for layer in proto core client ui desk; do
+    [ -d "src/$layer" ] || continue
     ok=" $(allowed $layer) "
     while IFS= read -r hit; do
         file=${hit%%:*}
@@ -37,6 +40,22 @@ done
 while IFS= read -r hit; do
     case $hit in src/ui/*) ;; *) echo "check-deps: $hit: CUI is for src/ui only"; status=1 ;; esac
 done < <(grep -rn '#include <cui/' src)
+
+# libyremote (docs/design/remote/desktop.md "分层"): the core only the grants' messages (it runs no engine, no libnpf
+# of the desk); the client the viewer engine and the protocol; the desk agent (src/desk/) the host, the service, the
+# session and the protocol; the window everything, its views (yremote/ui/) included
+while IFS= read -r hit; do
+    file=${hit%%:*}
+    inc=$(sed -n 's/.*#include "yremote\/\([^"]*\)".*/\1/p' <<<"${hit#*:}")
+    case $file in
+        src/core/*)   [[ $inc == proto/grant.h ]] && continue ;;
+        src/client/*) [[ $inc == viewer/* || $inc == proto/* || $inc == session/node.h ]] && continue ;;
+        src/desk/*)   [[ $inc == host/* || $inc == service/* || $inc == session/* || $inc == proto/* || $inc == os/* || $inc == base/* ]] && continue ;;
+        src/ui/*)     continue ;;
+    esac
+    echo "check-deps: $hit: this layer may not include yremote/$inc (desktop.md 分层)"
+    status=1
+done < <(grep -rn '#include "yremote/' src --include='*.c' --include='*.h' --include='*.m')
 
 # the tray (ui/tray/, run in the resident process `ycode --core` beside the core: batch 11): base, proto, os, ui/lang (over
 # ykit/i18n.h: no CUI in it) and ykit's tray (ykit/tray.h: no CUI in it); never CUI or the window's code

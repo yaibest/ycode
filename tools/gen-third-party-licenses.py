@@ -24,6 +24,10 @@ PARTS = [
     ("ybase", "the headless base (third_party/ybase, ycode's own, Apache-2.0); its NOTICE lists what it translated from Winc",
      ["third_party/ybase/NOTICE"]),
     ("YAgent", "the agent core (third_party/yagent, ycode's own, Apache-2.0)", ["third_party/yagent/NOTICE"]),
+    ("libyremote", "the remote desktop's engine and control page (third_party/libyremote, YRemote's, Apache-2.0: the same "
+     "text as ycode's LICENSE)", ["LICENSE"]),
+    ("Opus", "the remote desktop's sound (third_party/libyremote/third_party/opus)",
+     ["third_party/libyremote/third_party/opus/COPYING"]),
     ("libuv", "event loop, processes, pipes", ["third_party/libuv/LICENSE", "third_party/libuv/LICENSE-extra"]),
     ("yyjson", "JSON", ["third_party/yyjson/LICENSE"]),
     ("Monocypher", "Ed25519 and BLAKE2b, to check update signatures; used under the BSD-2-Clause license of its dual license",

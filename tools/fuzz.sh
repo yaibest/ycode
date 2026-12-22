@@ -13,6 +13,8 @@
 # os's parsers), built in third_party/ybase/build-fuzz with this checkout's third_party/. Also in the default list.
 # The target "yagent" is YAgent's (third_party/yagent/tools/fuzz.sh: the model APIs' streams, JSON lines, tool details,
 # ACP's _meta, the MCP files, the models' metadata), with this checkout's ybase. Also in the default list.
+# The target "yremote" is libyremote's (third_party/libyremote/tools/fuzz.sh: the remote desktop's messages, frames,
+# input, grants, files), with this checkout's third_party/ as its shared libraries. Also in the default list.
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 SECONDS_EACH=60
@@ -21,12 +23,14 @@ TARGETS=("$@")
 NPF=0
 YBASE=0
 YAGENT=0
-[ ${#TARGETS[@]} -eq 0 ] && NPF=1 && YBASE=1 && YAGENT=1
+YREMOTE=0
+[ ${#TARGETS[@]} -eq 0 ] && NPF=1 && YBASE=1 && YAGENT=1 && YREMOTE=1
 for i in "${!TARGETS[@]}"; do [ "${TARGETS[$i]}" = npf ] && { NPF=1; unset 'TARGETS[i]'; }; done
 for i in "${!TARGETS[@]}"; do [ "${TARGETS[$i]}" = ybase ] && { YBASE=1; unset 'TARGETS[i]'; }; done
 for i in "${!TARGETS[@]}"; do [ "${TARGETS[$i]}" = yagent ] && { YAGENT=1; unset 'TARGETS[i]'; }; done
+for i in "${!TARGETS[@]}"; do [ "${TARGETS[$i]}" = yremote ] && { YREMOTE=1; unset 'TARGETS[i]'; }; done
 TARGETS=("${TARGETS[@]+"${TARGETS[@]}"}")
-[ ${#TARGETS[@]} -eq 0 ] && { [ "$NPF" = 1 ] || [ "$YBASE" = 1 ] || [ "$YAGENT" = 1 ]; } && [ $# -gt 0 ] && TARGETS=()   # only npf / ybase asked
+[ ${#TARGETS[@]} -eq 0 ] && { [ "$NPF" = 1 ] || [ "$YBASE" = 1 ] || [ "$YAGENT" = 1 ] || [ "$YREMOTE" = 1 ]; } && [ $# -gt 0 ] && TARGETS=()   # only npf / ybase asked
 [ ${#TARGETS[@]} -eq 0 ] && [ $# -eq 0 ] && TARGETS=(fuzz_wire fuzz_bridge_banner fuzz_zc fuzz_platform fuzz_envroute fuzz_browse fuzz_client fuzz_git fuzz_driver fuzz_runconfig fuzz_import fuzz_http fuzz_fontface fuzz_term fuzz_markdown fuzz_models fuzz_checkers fuzz_theme fuzz_memlines fuzz_msgcard fuzz_roles fuzz_skillmd fuzz_usage fuzz_quota fuzz_textjob fuzz_update fuzz_telegram)
 
 CC=${CC:-}
@@ -94,4 +98,10 @@ if [ "$YAGENT" = 1 ]; then   # YAgent's targets, with its own script (its seeds 
     YA=$ROOT/third_party/yagent
     YAGENT_YBASE_FROM=$ROOT/third_party/ybase YBASE_DEPS_FROM=$ROOT "$YA/tools/fetch-deps.sh" >/dev/null
     if [ "$SECONDS_EACH" = 0 ]; then CC=${CC:-} "$YA/tools/fuzz.sh" replay | tail -1; else CC=${CC:-} "$YA/tools/fuzz.sh" "$SECONDS_EACH" | tail -1; fi
+fi
+
+if [ "$YREMOTE" = 1 ] && [ -f "$ROOT/third_party/libyremote/tools/fuzz.sh" ]; then   # libyremote's (its seeds in its tests/fuzz/corpus)
+    YR=$ROOT/third_party/libyremote
+    if [ "$SECONDS_EACH" = 0 ]; then YREMOTE_DEPS_DIR=$ROOT/third_party CC=${CC:-} "$YR/tools/fuzz.sh" replay | tail -1
+    else YREMOTE_DEPS_DIR=$ROOT/third_party CC=${CC:-} "$YR/tools/fuzz.sh" "$SECONDS_EACH" | tail -1; fi
 fi

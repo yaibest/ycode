@@ -130,6 +130,17 @@ if(YCODE_NPF)
     set(NPF_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
     add_subdirectory(third_party/libnpf EXCLUDE_FROM_ALL)
 endif()
+# libyremote (yaibest/libyremote, a submodule; docs/design/remote/desktop.md, plan 19): the remote desktop's engine and
+# control page. It takes the targets above (uv_a, yyjson, ybase, yos_*, monocypher, npf_common, cui, ykit) and ycode's
+# zstd (one copy of its symbols); its Opus is its own. Not in ycoded, not in the mobile client
+option(YCODE_DESK "Build the remote desktop (libyremote)" ON)
+if(YCODE_NPF AND YCODE_DESK AND NOT YCODE_CLIENT_ONLY)
+    set(YREMOTE_ZSTD_TARGET ycode_zstd CACHE STRING "" FORCE)
+    set(YREMOTE_LIB_TESTS OFF CACHE BOOL "" FORCE)
+    set(YREMOTE_LIB_UI ON CACHE BOOL "" FORCE)
+    add_subdirectory(third_party/libyremote EXCLUDE_FROM_ALL)
+    set(YC_DESK ON)
+endif()
 add_library(ycode_sqlite STATIC third_party/sqlite/sqlite3.c)
 target_include_directories(ycode_sqlite PUBLIC third_party/sqlite)
 target_compile_definitions(ycode_sqlite PRIVATE SQLITE_THREADSAFE=1 SQLITE_DEFAULT_WAL_SYNCHRONOUS=1 SQLITE_OMIT_LOAD_EXTENSION SQLITE_ENABLE_FTS5)   # FTS5: the conversations' search (F3)
