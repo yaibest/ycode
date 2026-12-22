@@ -3015,6 +3015,7 @@ else
     [ -x "$PBIN" ] || PBIN=$ROOT/../../../ycode-platform/bin/ycode-platform
     if [ -x "$PBIN" ]; then
         PL="$WORK/plat" && rm -rf "$PL" && mkdir -p "$PL/pd" "$PL/data" "$PL/proj"
+        export YCP_PROBE_UDP=127.0.0.1:0   # (each platform's own: the default, 3479, is one port for all, another run's too)
         PP=$((18000 + $$ % 900)); PU=$((PP + 1000))
         "$PBIN" init --data "$PL/pd" --public 127.0.0.1 --port $PP --udp-port $PU --name "Test platform" >/dev/null 2>&1
         "$PBIN" account add --data "$PL/pd" --login me@example.com --password secret123 --name Me >/dev/null 2>&1
