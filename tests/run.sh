@@ -2771,6 +2771,15 @@ then echo "ok    the agents' catalog (probed) and the person's picks kept"
 else echo "FAIL  the agents' catalog and the person's picks"; grep "selftest: agentpick\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out$out2" | head -5; keep_out $LINENO; fail=1; fi
 
 #@ group 29
+# the remote desktop's host side (plan 19 D3): the desk agent, a grant, YRemote's lab viewer decoding with it, reused and
+# missing grants refused, a view grade's grant seeing only, no token in the logs, "allow" off (tests/desk-check.sh)
+if [ -n "$WINDOWS" ]; then echo "skip  desk: POSIX only"
+else
+    dout=$("$ROOT/tests/desk-check.sh" "$(dirname "$BIN")" 2>&1 | grep -v Terminated)
+    if grep -q "desk-check ok" <<<"$dout"; then echo "ok    desk: the host side (agent, grants, a viewer)"
+    elif grep -q "^skip" <<<"$dout"; then echo "$dout"
+    else echo "FAIL  desk: the host side"; grep FAIL <<<"$dout"; fail=1; fi
+fi
 # remote, step 0 and the SSH bridge (docs/design/remote/, plan 09): tests/wireclient.c speaks frames with no window. A
 # fake ssh prints a shell's start-up text, then runs `ycode --bridge`: the bridge starts a core (none there), its line is
 # found after the text, the hello says remote by ssh with the full grade and this data folder's machine id; a remote

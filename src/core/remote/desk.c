@@ -1,0 +1,407 @@
+/* The remote desktop's host side (docs/design/remote/desktop.md, plan 19 D3): <data>/desk/desk.json (0600: allowed,
+ * the direct port, its key), the desk agent (`<this program> --desk-agent`, src/desk/agent.c) started and watched while
+ * it is allowed, and the grants it makes for the clients that ask (CMD_DESK_OPEN -> EV_DESK).
+ *
+ * The core runs no engine and no libnpf of the desk: the agent has its own node and the screen. Between them the
+ * agent's standard input and output, one libyremote proto/grant.h message a line (ask in; give, viewers out), each at
+ * most YR_GRANT_MSG_MAX bytes. An agent that ends is started again in a second, unless it ended DESK_RESTARTS times
+ * within DESK_WINDOW seconds: then not, and why is in RK_DESK. Loop thread only. */
+#include "core/core_internal.h"
+#include "core/lanes.h"
+#include "core/res.h"
+#include "os/daemon.h"
+#include "os/fs.h"
+#include "proto/route.h"
+#include "yremote/proto/grant.h"
+#include <yyjson.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#ifndef _WIN32
+#include <signal.h>
+#endif
+
+#define DESK_PORT 47392           /* the agent's direct port when none is set (the remote host's + 1) */
+#define DESK_RESTARTS 3
+#define DESK_WINDOW 60.0
+#define DESK_ASKS 8               /* grants asked and not answered yet; one more: refused at once (core-desk-busy) */
+#define DESK_ASK_S 20.0           /* an ask the agent did not answer in this time: refused (core-desk-timeout) */
+#define DESK_LINE_MAX (YR_GRANT_MSG_MAX + 1)
+#define DESK_CFG_MAX 4096
+#define DESK_PERMS_VIEW 1u        /* libyremote's YR_PERM_VIEW (proto/caps.h; not included: the core needs only this) */
+#define DESK_PERMS_ALL 63u
+
+static struct {
+    bool allowed_here;           /* a core of its own process (yc_desk_init); an in-process one runs no agent */
+    bool allow;                  /* desk.json */
+    int port;
+    uint8_t psk[32];
+    bool have_cfg;
+    uv_process_t proc;
+    uv_pipe_t in, out;           /* the agent's standard input (we write) and output (we read) */
+    bool running, wanted, stopping, in_open, out_open;
+    double starts[DESK_RESTARTS];
+    int nstarts;
+    char why[160];
+    uv_timer_t again, tick;
+    bool timer, tick_on;
+    char line[DESK_LINE_MAX];
+    size_t nline;
+    bool skipping;
+    struct { uint32_t id, client, seq; double at; } asks[DESK_ASKS];
+    int nasks;
+    uint32_t next_id;
+    char viewers[YR_GRANT_MSG_MAX + 1];   /* the agent's last "viewers" line ("" none) */
+    uint64_t gives, refusals;    /* counts (the self test's) */
+} D;
+
+static bool desk_can(void) {
+#if defined(__APPLE__) || defined(_WIN32)
+    return true;
+#else
+    return false;   /* (no screen capture here: docs/design/remote/desktop.md "不做") */
+#endif
+}
+
+/* ---- desk.json ---- */
+
+static char *cfg_path(void) { return yb_printf("%s/desk/desk.json", CORE.data_dir); }
+
+static void cfg_load(void) {
+    D.have_cfg = false;
+    D.allow = false;
+    D.port = DESK_PORT;
+    char *p = cfg_path();
+    size_t n = 0;
+    char *t = yb_fs_read(p, DESK_CFG_MAX, &n);   /* (a small file, at start and when it changed: as host.json) */
+    free(p);
+    yyjson_doc *d = t ? yyjson_read(t, n, 0) : NULL;
+    yyjson_val *o = yyjson_doc_get_root(d);
+    if (yyjson_is_obj(o)) {
+        D.allow = yyjson_get_bool(yyjson_obj_get(o, "allow"));
+        int port = (int)yyjson_get_int(yyjson_obj_get(o, "port"));
+        if (port > 0 && port < 65536) D.port = port;
+        const char *k = yyjson_get_str(yyjson_obj_get(o, "psk"));
+        if (k && strlen(k) == 64) {
+            D.have_cfg = true;
+            for (int i = 0; i < 32; i++) {
+                unsigned v;
+                if (sscanf(k + 2 * i, "%2x", &v) != 1) { D.have_cfg = false; break; }
+                D.psk[i] = (uint8_t)v;
+            }
+        }
+    }
+    yyjson_doc_free(d);
+    if (t) { memset(t, 0, n); free(t); }
+    if (getenv("YCODE_DESK_PORT")) { int p2 = atoi(getenv("YCODE_DESK_PORT")); if (p2 > 0 && p2 < 65536) D.port = p2; }   /* (tests) */
+}
+
+typedef struct { bool allow; int port; uint8_t psk[32]; bool have; } save_job;
+static void save_work(void *u) {
+    save_job *j = u;
+    if (!j->have && uv_random(NULL, NULL, j->psk, sizeof j->psk, 0, NULL) != 0) abort();
+    char hex[65];
+    for (int i = 0; i < 32; i++) yb_snprintf(hex + 2 * i, 3, "%02x", j->psk[i]);
+    char *dir = yb_printf("%s/desk", CORE.data_dir), *p = cfg_path();
+    yb_fs_mkdirs(dir, YB_FS_PRIVATE, NULL);
+    char *json = yb_printf("{\"allow\":%s,\"port\":%d,\"psk\":\"%s\"}\n", j->allow ? "true" : "false", j->port, hex);
+    yb_fs_write_atomic(p, json, strlen(json), YB_FS_FILE_PRIVATE, NULL);
+    memset(json, 0, strlen(json));
+    memset(hex, 0, sizeof hex);
+    free(json); free(dir); free(p);
+}
+static void desk_apply(void);
+static void save_after(void *u, bool ran) {
+    (void)ran;
+    memset(u, 0, sizeof(save_job));
+    free(u);
+    desk_apply();
+}
+
+/* ---- the agent ---- */
+
+static void start(void);
+static void on_closed(uv_handle_t *h) { (void)h; D.running = false; }
+static void pipe_closed(uv_handle_t *h) { (void)h; }
+
+static void pipes_close(void) {
+    if (D.in_open) { D.in_open = false; uv_close((uv_handle_t *)&D.in, pipe_closed); }
+    if (D.out_open) { D.out_open = false; uv_close((uv_handle_t *)&D.out, pipe_closed); }
+}
+
+static void answer(uint32_t client, uint32_t seq, const char *give, const char *why) {
+    yc_msg *m = yc_msg_new(EV_DESK);
+    m->i1 = give ? 1 : 0;
+    m->seq = seq;
+    if (give) m->s1 = yb_strdup(give);
+    else m->s2 = yb_strdup(why);
+    m->to = yc_client_bit(client);
+    yc_emit(m);
+    if (give) D.gives++; else D.refusals++;
+}
+
+static void fail_asks(const char *why) {
+    for (int i = 0; i < D.nasks; i++) answer(D.asks[i].client, D.asks[i].seq, NULL, why);
+    D.nasks = 0;
+}
+
+static void on_line(const char *s, size_t n) {
+    yr_ggive g;
+    yr_gviewers v;
+    int k = yr_gmsg_parse(s, n, NULL, &g, &v);
+    if (k == YR_GMSG_VIEWERS) {
+        if (n < sizeof D.viewers && (strlen(D.viewers) != n || memcmp(D.viewers, s, n))) {
+            memcpy(D.viewers, s, n);
+            D.viewers[n] = 0;
+            yc_res_invalidate((yc_rkey){ RK_DESK, 0, 0, NULL });
+        }
+        return;
+    }
+    if (k != YR_GMSG_GIVE) return;
+    for (int i = 0; i < D.nasks; i++) {
+        if (D.asks[i].id != g.id) continue;
+        uint32_t client = D.asks[i].client, seq = D.asks[i].seq;
+        memmove(&D.asks[i], &D.asks[i + 1], sizeof D.asks[0] * (size_t)(D.nasks - i - 1));
+        D.nasks--;
+        if (g.ok) {
+            char *t = yb_strndup(s, n);
+            answer(client, seq, t, NULL);
+            memset(t, 0, n);
+            free(t);
+        } else {
+            const char *why = !strcmp(g.why, "screen") ? "core-desk-screen" : !strcmp(g.why, "platform") || !strcmp(g.why, "account")
+                            ? "core-desk-platform" : !strcmp(g.why, "busy") ? "core-desk-busy" : "core-desk-refused";
+            answer(client, seq, NULL, why);
+        }
+        break;
+    }
+    memset(&g, 0, sizeof g);
+}
+
+static void on_alloc(uv_handle_t *h, size_t want, uv_buf_t *b) {
+    (void)h; (void)want;
+    static char buf[4096];
+    b->base = buf;
+    b->len = sizeof buf;
+}
+
+static void on_read(uv_stream_t *st, ssize_t n, const uv_buf_t *b) {
+    (void)st;
+    if (n < 0) { if (D.out_open) { D.out_open = false; uv_close((uv_handle_t *)&D.out, pipe_closed); } return; }
+    for (ssize_t i = 0; i < n; i++) {
+        char c = b->base[i];
+        if (c == '\n') {
+            if (!D.skipping && D.nline) on_line(D.line, D.nline);
+            D.nline = 0;
+            D.skipping = false;
+        } else if (!D.skipping) {
+            if (D.nline == sizeof D.line - 1) { D.skipping = true; D.nline = 0; continue; }   /* (too long: dropped whole) */
+            D.line[D.nline++] = c;
+        }
+    }
+    memset(b->base, 0, (size_t)n);   /* (a grant's token went through it) */
+}
+
+static void exited(uv_process_t *p, int64_t status, int sig) {
+    (void)p;
+    pipes_close();
+    fail_asks("core-desk-refused");
+    D.viewers[0] = 0;
+    yc_res_invalidate((yc_rkey){ RK_DESK, 0, 0, NULL });
+    fprintf(stderr, "ycode core: the desk agent ended (status %lld, signal %d)\n", (long long)status, sig);
+    uv_close((uv_handle_t *)&D.proc, on_closed);
+    if (!D.wanted || D.stopping || CORE.quitting) return;
+    double now = yb_now();
+    int recent = 0;
+    for (int i = 0; i < D.nstarts; i++) recent += now - D.starts[i] < DESK_WINDOW;
+    if (recent >= DESK_RESTARTS) {
+        yb_snprintf(D.why, sizeof D.why, "ended %d times within %.0f s (last: status %lld, signal %d)", recent, DESK_WINDOW, (long long)status, sig);
+        fprintf(stderr, "ycode core: the desk agent is not started again: %s\n", D.why);
+        D.wanted = false;
+        return;
+    }
+    if (!D.timer) { uv_timer_init(&CORE.loop, &D.again); D.timer = true; }
+    uv_timer_start(&D.again, (uv_timer_cb)start, 1000, 0);
+}
+
+static void start(void) {
+    if (D.running || !D.wanted || CORE.quitting) return;
+    char *exe = yb_self_exe(), *log = yb_printf("%s/desk/desk-agent.log", CORE.data_dir);
+    if (!exe) { free(log); return; }
+    uv_fs_t req;
+    uv_file fd = uv_fs_open(NULL, &req, log, UV_FS_O_WRONLY | UV_FS_O_CREAT | UV_FS_O_APPEND, 0600, NULL);   /* (once a start) */
+    uv_fs_req_cleanup(&req);
+    char *args[] = { exe, "--desk-agent", NULL };
+    uv_pipe_init(&CORE.loop, &D.in, 0);
+    uv_pipe_init(&CORE.loop, &D.out, 0);
+    uv_stdio_container_t io[3] = { { .flags = UV_CREATE_PIPE | UV_READABLE_PIPE, .data.stream = (uv_stream_t *)&D.in },
+                                   { .flags = UV_CREATE_PIPE | UV_WRITABLE_PIPE, .data.stream = (uv_stream_t *)&D.out },
+                                   { .flags = fd >= 0 ? UV_INHERIT_FD : UV_IGNORE, .data.fd = fd } };
+    uv_process_options_t o = { .exit_cb = exited, .file = exe, .args = args, .stdio = io, .stdio_count = 3, .flags = UV_PROCESS_WINDOWS_HIDE };
+    int rc = uv_spawn(&CORE.loop, &D.proc, &o);
+    if (fd >= 0) { uv_fs_close(NULL, &req, fd, NULL); uv_fs_req_cleanup(&req); }
+    free(exe);
+    free(log);
+    if (rc != 0) {
+        uv_close((uv_handle_t *)&D.in, NULL);
+        uv_close((uv_handle_t *)&D.out, NULL);
+        yb_snprintf(D.why, sizeof D.why, "not started: %s", uv_strerror(rc));
+        D.wanted = false;
+        return;
+    }
+    D.in_open = D.out_open = true;
+    D.nline = 0;
+    D.skipping = false;
+    uv_read_start((uv_stream_t *)&D.out, on_alloc, on_read);
+    D.running = true;
+    if (D.nstarts == DESK_RESTARTS) { memmove(D.starts, D.starts + 1, sizeof D.starts[0] * (DESK_RESTARTS - 1)); D.nstarts--; }
+    D.starts[D.nstarts++] = yb_now();
+    fprintf(stderr, "ycode core: the desk agent started (pid %d)\n", D.proc.pid);
+}
+
+static void agent_stop(void) {   /* its standard input closed: it ends its sessions, then itself (it reads EOF) */
+    if (!D.running || uv_is_closing((uv_handle_t *)&D.proc)) return;
+    if (D.in_open) { D.in_open = false; uv_close((uv_handle_t *)&D.in, pipe_closed); }
+    else uv_process_kill(&D.proc, SIGTERM);
+}
+
+static void desk_apply(void) {
+    cfg_load();
+    bool want = D.allowed_here && D.allow && D.have_cfg && desk_can();
+    D.wanted = want;
+    if (want && !D.running) { D.why[0] = 0; D.nstarts = 0; start(); }
+    else if (!want && D.running) { D.stopping = true; agent_stop(); D.stopping = false; }
+    yc_res_invalidate((yc_rkey){ RK_DESK, 0, 0, NULL });
+}
+
+static void on_tick(uv_timer_t *t) {   /* asks the agent left unanswered */
+    (void)t;
+    double now = yb_now();
+    for (int i = D.nasks - 1; i >= 0; i--)
+        if (now - D.asks[i].at > DESK_ASK_S) {
+            answer(D.asks[i].client, D.asks[i].seq, NULL, "core-desk-timeout");
+            memmove(&D.asks[i], &D.asks[i + 1], sizeof D.asks[0] * (size_t)(D.nasks - i - 1));
+            D.nasks--;
+        }
+}
+
+void yc_desk_init(void) {
+    D.allowed_here = true;
+    uv_timer_init(&CORE.loop, &D.tick);
+    uv_timer_start(&D.tick, on_tick, 1000, 1000);
+    uv_unref((uv_handle_t *)&D.tick);
+    D.tick_on = true;
+    desk_apply();
+}
+
+void yc_desk_stop(void) {
+    D.wanted = false;
+    fail_asks("core-desk-off");
+    if (D.tick_on) { uv_timer_stop(&D.tick); uv_close((uv_handle_t *)&D.tick, NULL); D.tick_on = false; }
+    if (D.timer) { uv_timer_stop(&D.again); uv_close((uv_handle_t *)&D.again, NULL); D.timer = false; }
+    agent_stop();
+}
+
+bool yc_desk_running(void) { return D.running; }
+void yc_desk_counts(uint64_t *gives, uint64_t *refusals) { *gives = D.gives; *refusals = D.refusals; }
+
+/* ---- the commands ---- */
+
+typedef struct { uv_write_t w; char *text; size_t n; } wjob;
+static void on_written(uv_write_t *w, int st) {
+    (void)st;
+    wjob *j = (wjob *)w;
+    memset(j->text, 0, j->n);
+    free(j->text);
+    free(j);
+}
+
+static bool tell_agent(const char *line, size_t n) {
+    if (!D.running || !D.in_open) return false;
+    wjob *j = yb_calloc(1, sizeof *j);
+    j->text = yb_malloc(n + 1);
+    memcpy(j->text, line, n);
+    j->text[n] = '\n';
+    j->n = n + 1;
+    uv_buf_t b = uv_buf_init(j->text, (unsigned)j->n);
+    if (uv_write(&j->w, (uv_stream_t *)&D.in, &b, 1, on_written) != 0) { free(j->text); free(j); return false; }
+    return true;
+}
+
+void yc_desk_open(uint32_t client, uint32_t seq, const char *key_hex, unsigned want, const char *who) {
+    if (!desk_can()) { answer(client, seq, NULL, "core-desk-os"); return; }
+    if (!D.allow) { answer(client, seq, NULL, "core-desk-off"); return; }
+    if (!D.running) { answer(client, seq, NULL, D.why[0] ? "core-desk-failed" : "core-desk-starting"); return; }
+    if (D.nasks == DESK_ASKS) { answer(client, seq, NULL, "core-desk-busy"); return; }
+    yr_gask a;
+    memset(&a, 0, sizeof a);
+    a.id = ++D.next_id;
+    if (key_hex && *key_hex) {
+        if (strlen(key_hex) != 64) { answer(client, seq, NULL, "core-desk-refused"); return; }
+        for (int i = 0; i < 32; i++) {
+            unsigned v;
+            if (sscanf(key_hex + 2 * i, "%2x", &v) != 1) { answer(client, seq, NULL, "core-desk-refused"); return; }
+            a.key[i] = (uint8_t)v;
+        }
+    }
+    /* the grade caps it (desktop.md "凭据"): VIEW sees only; FULL and this machine's own windows everything */
+    unsigned cap = yc_client_scope(client) == YC_SCOPE_VIEW ? DESK_PERMS_VIEW : DESK_PERMS_ALL;
+    a.perms = (want ? want : DESK_PERMS_ALL) & cap;
+    yb_snprintf(a.who, sizeof a.who, "%s", who && *who ? who : yc_client_name(client));
+    char line[YR_GRANT_MSG_MAX + 1];
+    size_t n = yr_gask_json(&a, line, sizeof line);
+    if (!n || !tell_agent(line, n)) { answer(client, seq, NULL, "core-desk-refused"); return; }
+    D.asks[D.nasks].id = a.id;
+    D.asks[D.nasks].client = client;
+    D.asks[D.nasks].seq = seq;
+    D.asks[D.nasks].at = yb_now();
+    D.nasks++;
+}
+
+void yc_desk_command(int op, int64_t arg) {
+    if (op == YC_DESK_DROP) { static const char drop[] = "{\"msg\":\"drop\"}"; tell_agent(drop, sizeof drop - 1); return; }
+    if (op != YC_DESK_ALLOW) return;
+    save_job *j = yb_calloc(1, sizeof *j);
+    cfg_load();
+    j->allow = arg != 0;
+    j->port = D.port;
+    j->have = D.have_cfg;
+    memcpy(j->psk, D.psk, 32);
+    yb_task_opts o = { .lane = YC_LANE_IO, .prio = YC_PRIO_VISIBLE, .flags = YB_TASK_KEEP, .serial = "deskcfg" };
+    yb_sched(&o, save_work, save_after, j);
+}
+
+/* ---- RK_DESK ---- */
+
+char *yc_res_desk_now(yc_rkey key, size_t *n, char **err) {
+    (void)key; (void)err;
+    yr_gviewers v;
+    memset(&v, 0, sizeof v);
+    if (D.viewers[0]) yr_gmsg_parse(D.viewers, strlen(D.viewers), NULL, NULL, &v);
+    yb_buf b = { 0 };
+    char why[200];
+    yb_snprintf(why, sizeof why, "%s", D.why);
+    for (char *c = why; *c; c++) if (*c == '"' || *c == '\\' || (unsigned char)*c < 0x20) *c = '_';
+    char *head = yb_printf("{\"allow\":%s,\"can\":%s,\"running\":%s,\"why\":\"%s\",\"viewers\":[", D.allow ? "true" : "false",
+                           desk_can() ? "true" : "false", D.running ? "true" : "false", why);
+    yb_buf_puts(&b, head);
+    free(head);
+    for (int i = 0; i < v.n; i++) {
+        char name[128];
+        yb_snprintf(name, sizeof name, "%s", v.v[i].name);
+        for (char *c = name; *c; c++) if (*c == '"' || *c == '\\' || (unsigned char)*c < 0x20) *c = '_';
+        char *e = yb_printf("%s{\"name\":\"%s\",\"grant\":%u}", i ? "," : "", name, v.v[i].grant);
+        yb_buf_puts(&b, e);
+        free(e);
+    }
+    yb_buf_puts(&b, "]}");
+    *n = b.len;
+    return b.p;
+}
+
+int yc_desk_viewers(void) {   /* (the summary's: how many view this machine's screen now) */
+    yr_gviewers v;
+    memset(&v, 0, sizeof v);
+    if (D.viewers[0]) yr_gmsg_parse(D.viewers, strlen(D.viewers), NULL, NULL, &v);
+    return v.n;
+}

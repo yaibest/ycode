@@ -1922,6 +1922,9 @@ static void cmd_quit(void) {
     }
     yc_term_close_all();
     yc_remote_host_stop();   /* batch 9: the remote host's helper ends with the core */
+#ifdef YC_HAVE_DESK
+    yc_desk_stop();          /* plan 19: and the desk agent */
+#endif
     yc_mcp_stop();
     yc_mcp_lib_stop();
     yc_mcp_oauth_stop();
@@ -2231,7 +2234,14 @@ static void handle(yc_msg *m) {
         else if (m->i1 == YC_REMOTE_SHARE || m->i1 == YC_REMOTE_PLATFORM || m->i1 == YC_REMOTE_CLAIM) yc_remote_host_text(m->i1, m->s1);
         else yc_remote_host_command(m->i1, m->i2);
         break;
-    case CMD_DEVICE: yc_devices_command(m->i1, m->s1, m->i2); break;   /* `ycode remote enable / disable`: host.json changed */
+    case CMD_DEVICE: yc_devices_command(m->i1, m->s1, m->i2); break;
+#ifdef YC_HAVE_DESK
+    case CMD_DESK_OPEN: yc_desk_open(m->from, (uint32_t)m->seq, m->s1, (unsigned)m->i2, m->s2); break;   /* plan 19 (remote/desk.c) */
+    case CMD_DESK: yc_desk_command((int)m->i1, m->i2); break;
+#else
+    case CMD_DESK_OPEN: { yc_msg *e = yc_msg_new(EV_DESK); e->seq = m->seq; e->s2 = yb_strdup("core-desk-os"); e->to = yc_client_bit(m->from); yc_emit(e); break; }
+    case CMD_DESK: break;
+#endif   /* `ycode remote enable / disable`: host.json changed */
     case CMD_QUIT: if (m->from && !CORE.quitting) yc_clients_bye(); cmd_quit(); break;   /* a client's: every client goes */
     case CMD_RAISE: yc_clients_raise(m->from, m->s1); break;
     case CMD_PING: { yc_msg *p = yc_msg_new(EV_PONG); p->base = (uint64_t)(yb_now() * 1000.0); yc_emit(p); break; }   /* to the client that asked */
@@ -2242,7 +2252,7 @@ static void handle(yc_msg *m) {
 
 static bool needs_env(int kind) {
     switch (kind) {
-    case CMD_SAVE_FILE: case CMD_BACKUP_SAVE: case CMD_UI_STATE_SAVE: case CMD_PING: case CMD_ENV: case CMD_UI_STATE_GET: case CMD_REMOTE: case CMD_DEVICE:
+    case CMD_SAVE_FILE: case CMD_BACKUP_SAVE: case CMD_UI_STATE_SAVE: case CMD_PING: case CMD_ENV: case CMD_UI_STATE_GET: case CMD_REMOTE: case CMD_DEVICE: case CMD_DESK_OPEN: case CMD_DESK:
     case CMD_RENAME_THREAD: case CMD_RUN_CONFIGS: case CMD_TERM_ACK: case CMD_QUIT: case CMD_SETTINGS_SET:
     case CMD_REVIEWED: case CMD_SUB: case CMD_UNSUB: case CMD_HELLO: case CMD_ATTACH_IMAGE: case CMD_RAISE:   /* recorded at once; kinds that need it wait inside res.c */
         return false;
@@ -2676,6 +2686,9 @@ static void core_main(void *arg) {
     fts_backfill_start();   /* F3: the conversations of before the search, indexed a few at a time */
     yc_purge_kick();        /* C7: what the last run left deleted */
     if (SERVE.serving) yc_remote_host_init();   /* batch 9: remote on, a core of its own process runs its helper */
+#ifdef YC_HAVE_DESK
+    if (SERVE.serving) yc_desk_init();          /* plan 19: the remote desktop allowed, its agent started */
+#endif
     if (!ENV.apart || ENV.cached) env_arrived();   /* a client's first view is sent when it says hello (yc_greet) */
     uv_run(&CORE.loop, UV_RUN_DEFAULT);   /* commands that need the environment wait for it there (on_env_ready) */
     uv_run(&CORE.loop, UV_RUN_DEFAULT);   /* agents and shells finish exiting */

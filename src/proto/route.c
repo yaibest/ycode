@@ -20,7 +20,7 @@ int yc_audience(int kind) {
         return YC_AUD_ALL;
     case EV_BYE: case EV_CLIENTS:
         return YC_AUD_ALL;
-    case EV_HELLO: case EV_CAPS: case EV_UI_STATE: case EV_LINK: case EV_PONG: case EV_RAISE: case EV_NOTIFIER: case EV_ASKPASS: case EV_REMOTE_KEY: case EV_DIRECT_KEY: case EV_ENV_CACHE: case EV_ENV_BACKUP: case EV_HOSTBUILD:
+    case EV_HELLO: case EV_CAPS: case EV_UI_STATE: case EV_LINK: case EV_PONG: case EV_RAISE: case EV_NOTIFIER: case EV_ASKPASS: case EV_REMOTE_KEY: case EV_DIRECT_KEY: case EV_ENV_CACHE: case EV_ENV_BACKUP: case EV_HOSTBUILD: case EV_DESK:
         return YC_AUD_ONE;
     default:
         return YC_AUD_NONE;
@@ -43,6 +43,7 @@ int yc_cmd_scope(int kind) {
     case CMD_HELLO: case CMD_SUB: case CMD_UNSUB: case CMD_PING: case CMD_BYE: case CMD_UI_STATE_SAVE:
     case CMD_TERM_ACK: case CMD_TERM_DETACH: case CMD_THREAD_SEEN: case CMD_USAGE: case CMD_QUOTA: case CMD_FETCH_FILE:
     case CMD_UPLOAD: case CMD_UPLOADED:   /* (only carriers: the command inside is weighed when it runs) */
+    case CMD_DESK_OPEN:   /* (a VIEW grade's grant sees only: core/remote/desk.c caps it) */
         return YC_SCOPE_VIEW;
     /* the core's machine only: a complete quit ends every agent; the window raised, the update, the file manager are
      * that machine's (remote.md "衔接"); CMD_INTERRUPTED is the core's own; CMD_BRIDGE only the first frame */
@@ -62,7 +63,7 @@ int yc_cmd_scope(int kind) {
     case CMD_BOT_LIMITS: case CMD_HANDBACK: case CMD_BOT_PROJECTS: case CMD_SYNTAX: case CMD_QUOTA_TEST: case CMD_PROJECT_MOVE:
     case CMD_PROJECT_ICON: case CMD_TRANSLATE: case CMD_DIRECT_TEST: case CMD_TRANSLATE_TEXT:
         return YC_SCOPE_FULL;
-    case CMD_ENV: case CMD_UI_STATE_GET: case CMD_REMOTE: case CMD_DEVICE:   /* this computer's environments: its own windows' (a remote one has no business there) */
+    case CMD_ENV: case CMD_UI_STATE_GET: case CMD_REMOTE: case CMD_DEVICE: case CMD_DESK:   /* this computer's environments: its own windows' (a remote one has no business there) */
         return YC_SCOPE_LOCAL;
     default:
         return YC_SCOPE_NONE;

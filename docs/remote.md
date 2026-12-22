@@ -288,3 +288,20 @@ Linux 上的无界面 core（计划第 0 步要先验证的）：2026-12-13 在 
 - **第 4 步，在平台仓库里**：做了套餐和额度（Free 档 128 kbit/s，头 15 s 不限、之后 10 s 内降下来）、中转服务器（按套餐和地区、主机测量、账号选择）、真实部署（ycc.yai.best）、公开仓库和发版。还没做：NAT 探测和打洞（`probe`、`punch_start` / `punch_result` / `punch_update` / `punch_info`、`nat_check`、`pub_proof`）、UDP 信令、多个信令服务器。完成标准是真实 NAT 下直连比例和打洞耗时的实测，本机环回测不出来。现在平台上的会话都走中转（UDP 或 WS）。
 - **第 5 步按实测决定**：预取通道、前缀增量、预置字典。要先有“流式文字为主”的会话字节数作开和关的对比，没有收益的不做。
 - **计划里放在“之后”的**：64 MB 以上的文件按 1 MB 一块的只读 range 资源（要给文本库加按需取块的模式；现在提示“暂时还不能打开”）；设置页的设备名单还没显示 libnpf 的配对行本身。
+
+## 远程桌面（第 19 批）
+
+设计在 [`design/remote/desktop.md`](design/remote/desktop.md)，计划在 [`plans/19-desktop.md`](plans/19-desktop.md)。引擎和控制页是 `third_party/libyremote`（YRemote 拆出来的库）。
+
+| 文件 | 做什么 |
+|---|---|
+| `src/core/remote/desk.c` | `<数据目录>/desk/desk.json`（0600：`allow`、`port`（默认 47392）、`psk`）；开着时拉起、看着 `ycode --desk-agent`（1 s 后重起，60 s 内第 3 次停，原因进 `RK_DESK.why`）；`CMD_DESK_OPEN` → 向 agent 要一张凭据 → `EV_DESK` 只回给发起的客户端；`CMD_DESK`（LOCAL：ALLOW 写 desk.json，DROP 断开所有）；`RK_DESK` |
+| `src/desk/agent.c` | `ycode --desk-agent`：libyremote 的 `service/granted.h`（`yr_granted_run`），节点身份在 `desk/node/`，日志 `desk/desk-agent.log`；`yr_ident` 是 `ycode-desk` |
+| libyremote `proto/grant.h` | 凭据表（8 张，一次性，60 s，绑定 libnpf 的公钥或直连时任意）、core ↔ agent 的三种消息（ask、give、viewers），fuzz `fuzz_grant` |
+| libyremote `host/host.h` | `grant_only`（只认凭据：不看 owner、信任、访问密码、decide）、`yr_host_grant`；hello 的 `auth.kind = "grant"` |
+
+- **core 和 agent 之间**是 agent 的标准输入和输出，一行一条 JSON，每行最多 `YR_GRANT_MSG_MAX`（4096）字节，超长的整行丢掉。core 同时最多 8 个没答的请求（再来回 `core-desk-busy`），20 s 没答回 `core-desk-timeout`。读过的缓冲清零（凭据经过它）。
+- **权限上限**：`CMD_DESK_OPEN` 是 VIEW 档；VIEW 的连接只拿到“看”（1），FULL 和本机窗口拿到想要的（最多 63）。
+- **凭据不进日志**：core 和 agent 都只记“谁要了、成没成”，测试断言日志里没有 token。
+- **现在只做了直连**：give 里是端口和 psk，客户端用连这个环境时的地址。平台上的桌面节点（`yremote` 型号、认领进同一账号、一次性分享码）留到 D3 的第二部分。
+- 测试：`tests/desk-check.sh`（`tests/run.sh` 跑）：core 带测试画面源（`YCODE_DESK_TEST_SOURCE=1`）拉起 agent，`ycode_wireclient` 要凭据，YRemote 的 `yremote-lab view --psk --grant` 用它解出画面；同一张再用、不带、VIEW 档、关掉开关各一项。

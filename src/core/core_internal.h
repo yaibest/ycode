@@ -56,6 +56,8 @@
  *     hostlink.c      this host to an account by the browser: a link asked of the platform, polled, its claim code written
  *     devices.c       the devices that came remotely (remote/devices.json): RK_DEVICES, CMD_DEVICE (grade, revoke)
  *     envs.c          the environments this computer knows (remote/environments.json), EV_ENVS, CMD_ENV, their window states
+ *     desk.c          plan 19: the remote desktop's host side: desk/desk.json, `ycode --desk-agent` started and watched,
+ *                     CMD_DESK_OPEN's one-time grants (EV_DESK), CMD_DESK, RK_DESK
  *     hostbuild.c     a host build fetched from this version's release when an SSH host lacks it (signed SHA256SUMS), EV_HOSTBUILD
  *   mcp/              ycode's MCP service for the agents it runs
  *     http.c          just enough HTTP/1.1: requests from a connection's bytes (fuzz_http)
@@ -1062,6 +1064,13 @@ void yc_hostbuild_cmd(const char *machine, bool give_up);   /* CMD_ENV HOSTBUILD
 void yc_hostbuild_stats(unsigned long *downloads, unsigned long *cached, unsigned long *failures, int *running);
 void yc_remote_direct_key_to(uint32_t client);      /* EV_DIRECT_KEY to a "full" device of the platform */
 void yc_remote_rotate_key(void);                    /* a device revoked: a new direct key */
+void yc_desk_init(void);                   /* remote/desk.c (plan 19): desk.json read, its agent started when allowed */
+void yc_desk_stop(void);                   /* ... the core ending: asks refused, the agent's input closed */
+void yc_desk_open(uint32_t client, uint32_t seq, const char *key_hex, unsigned want, const char *who);   /* CMD_DESK_OPEN */
+void yc_desk_command(int op, int64_t arg);  /* CMD_DESK: ALLOW (desk.json written, the agent started or ended), DROP */
+bool yc_desk_running(void);
+void yc_desk_counts(uint64_t *gives, uint64_t *refusals);
+int yc_desk_viewers(void);
 void yc_remote_host_init(void);            /* remote/hostrun.c: a core of its own process: remote/host.json read, its helper started */
 void yc_remote_host_apply(void);           /* ... read again (CMD_REMOTE): the helper started or ended to match */
 void yc_remote_host_stop(void);            /* at quitting */

@@ -140,6 +140,9 @@ int main(int argc, char **argv) {
 #ifdef YCODE_NPF
     if (argc > 1 && !strcmp(argv[1], "--remote-host")) return yc_remote_host_main();   /* its helper (the core starts it) */
 #endif
+#ifdef YC_HAVE_DESK
+    if (argc > 1 && !strcmp(argv[1], "--desk-agent")) return yc_desk_agent_main();   /* plan 19: the remote desktop's host (the core starts it) */
+#endif
     double started = yb_now();   /* YCODE_BENCH=start: to the first frame built */
     /* from the tray (ui/tray/tray.c), or a second launch's (EV_RAISE): a thread to show, or the settings */
     const char *arg = argc > 1 ? argv[1] : NULL;

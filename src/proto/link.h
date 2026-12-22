@@ -57,5 +57,6 @@ int yc_core_serve(void);                 /* core/core.c: `ycode --core`, a core 
 int yc_bridge_main(void);                /* core/remote/bridge.c: `ycode --bridge`, what an SSH client runs on the host; its exit status */
 int yc_remote_cli(int argc, char **argv);   /* core/remote/cli.c: `ycode remote …` */
 int yc_remote_host_main(void);           /* core/remote/host.c: `ycode --remote-host`, the remote host's helper (YCODE_NPF builds) */
+int yc_desk_agent_main(void);            /* desk/agent.c: `ycode --desk-agent`, the remote desktop's host (YC_HAVE_DESK builds, plan 19) */
 
 #endif

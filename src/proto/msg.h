@@ -157,6 +157,10 @@ enum {
     EV_CAPS,           /* to a remote client that said YC_CAP_EARLY, before anything else of its greeting: seq the capability bits
                           chosen (as EV_HELLO's); its frames after it are compact and compressed as chosen, the greeting too
                           (docs/mobile.md: the 87 KB of a phone's first view went plain before EV_HELLO, 0.4 s over a relay) */
+    EV_DESK,           /* plan 19 (docs/design/remote/desktop.md): CMD_DESK_OPEN's answer, to the client that asked: seq as it
+                          asked; i1 1 a grant, s1 its JSON (libyremote's proto/grant.h "give": token, perms, ttl, number and a
+                          share code, or port and psk); i1 0 none, s2 why (a YC_T id: core-desk-off, -busy, -platform...). The
+                          token is a secret: never logged, kept by no one but the asking client */
     EV_KINDS           /* not a kind: the count, for proto/route.c's table */
 };
 
@@ -347,6 +351,11 @@ enum {
                               (plain): kept until CMD_UPLOADED claims it */
     CMD_UPLOADED,          /* on the main channel, in the command's place: seq the upload's number. The core runs that command now,
                               or waits for its upload (YC_UPLOAD_WAIT s; the commands after it wait too, in order) */
+    CMD_DESK_OPEN,         /* plan 19: a one-time grant to view this core's machine's screen (EV_DESK): seq the client's count, s1 the
+                              viewer's libnpf key (64 hex; "" any: a direct session), i2 the permissions wanted (libyremote's YR_PERM_*,
+                              capped by the client's grade: VIEW sees only), s2 the viewer's device name */
+    CMD_DESK,              /* plan 19, this machine's windows only: i1 YC_DESK_*: ALLOW i2 1/0 (the remote desktop allowed here),
+                              DROP (every viewer's session ended) */
     CMD_KINDS              /* not a kind: the count, for proto/route.c's scope table */
 };
 
@@ -464,6 +473,7 @@ enum { YC_HOSTBUILD_CHECKING = 1, YC_HOSTBUILD_DOWNLOADING, YC_HOSTBUILD_READY, 
 #define YC_ENV_CACHE_MAX (64u << 20)   /* an environment's display cache, bytes: a larger one is not kept */   /* CMD_ENV's ops (PLATFORM: s1 a platform's config or link, kept) */
 #define YC_PLATFORMS 8   /* platforms a device keeps (remote/platforms/<id>.json); one more replaces the one used longest ago */
 enum { YC_DEVICE_SCOPE = 1, YC_DEVICE_REVOKE, YC_DEVICE_FORGET };   /* CMD_DEVICE's ops */
+enum { YC_DESK_ALLOW = 0, YC_DESK_DROP };   /* CMD_DESK's i1 */
 enum { YC_REMOTE_APPLY = 0, YC_REMOTE_ENABLE, YC_REMOTE_DISABLE, YC_REMOTE_KEY, YC_REMOTE_SHARE, YC_REMOTE_PLATFORM, YC_REMOTE_CLAIM, YC_REMOTE_LINK, YC_REMOTE_PROBE, YC_REMOTE_RELAY, YC_REMOTE_FETCH };   /* FETCH: s1 a platform's address, its config fetched and compared (EV_REMOTE_KEY i1 4; core/remote/platfetch.c) */   /* RELAY: s1 the account's relay node choice ("" automatic; the helper, the platform) */   /* PROBE: the relay nodes measured again (the helper; RK_REMOTE "nodes") */   /* CLAIM: s1 a claim code (this host to the account that made it); LINK: the same by the browser (EV_REMOTE_KEY i1 2 the page and its code, i1 3 over) */   /* SHARE: a share code (s1 its label); PLATFORM: s1 a platform's config, this host on it (NULL: none) */   /* CMD_REMOTE's i1 (ENABLE i2 a port, 0 the one set) */
 #define YC_DEVICES 256   /* devices remembered; past it the one seen longest ago goes */
 #define YC_BROWSE_MAX 2000    /* RK_BROWSE's folders listed; past them counted */
@@ -612,6 +622,8 @@ enum {
                           name ("" a shell). Every window's terminal panel takes its tabs from it: one opened by another window
                           shows here too, "+" takes a slot none runs, and the number after a shell's name is the core's, the same
                           everywhere. Ended ones are not in it (a window's tab of one stays, with its output) */
+    RK_DESK,           /* plan 19 (core/remote/desk.c): this machine's remote desktop, JSON {allow, can (this machine can be
+                          viewed: macOS, Windows), running (its agent), why (given up on, "" none), viewers: [{name, grant}]} */
     RK_KINDS
 };
 #define YC_FILEHEAD_MAX (1u << 20)

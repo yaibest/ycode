@@ -43,6 +43,7 @@ static const struct { const char *name; int kind; } KINDS[] = {
     { "EV_ITEM", EV_ITEM }, { "EV_NOTIFIER", EV_NOTIFIER }, { "CMD_THREAD_SEEN", CMD_THREAD_SEEN }, { "CMD_PERMISSION", CMD_PERMISSION }, { "CMD_ENV", CMD_ENV }, { "CMD_DEVICE", CMD_DEVICE }, { "CMD_REMOTE", CMD_REMOTE }, { "EV_REMOTE_KEY", EV_REMOTE_KEY }, { "EV_ENVS", EV_ENVS }, { "CMD_UI_STATE_GET", CMD_UI_STATE_GET }, { "CMD_UI_STATE_SAVE", CMD_UI_STATE_SAVE }, { "EV_UI_STATE", EV_UI_STATE }, { "EV_APPEND", EV_APPEND }, { "EV_STATUS", EV_STATUS }, { "EV_SUMMARY", EV_SUMMARY },
     { "CMD_PING", CMD_PING }, { "CMD_QUIT", CMD_QUIT }, { "CMD_PROMPT", CMD_PROMPT }, { "CMD_ADD_PROJECT", CMD_ADD_PROJECT },
     { "CMD_RAISE", CMD_RAISE }, { "CMD_BYE", CMD_BYE }, { "CMD_UPDATE", CMD_UPDATE }, { "CMD_NEW_THREAD", CMD_NEW_THREAD },
+    { "CMD_DESK_OPEN", CMD_DESK_OPEN }, { "CMD_DESK", CMD_DESK }, { "EV_DESK", EV_DESK },
 };
 
 static int kind_of(const char *name) {
@@ -242,7 +243,7 @@ int main(int argc, char **argv) {
             const char *text = nw > 3 ? w[3] : NULL;
             for (yc_msg *m; (m = next_event(until)); yc_msg_free(m))
                 if (m->kind == kind && (!text || (m->s1 && strstr(m->s1, text)))) {
-                    printf("got %s s1=%.200s\n", name_of(kind), m->s1 ? m->s1 : "");
+                    printf("got %s s1=%.2000s\n", name_of(kind), m->s1 ? m->s1 : "");
                     fflush(stdout);
                     yc_msg_free(m);
                     goto next;
