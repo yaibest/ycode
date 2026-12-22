@@ -1037,6 +1037,7 @@ void ui_frame_sidebar_top(cui_ctx *ui) {
  * grows to the column's height (its rows follow, as when the gap is dragged), the content's card above shrinks to
  * nothing, laid out at its own height, clipped and fading out, so it does not reflow */
 static int64_t term_shown;   /* the root whose terminals the split shows this frame, 0 none */
+float ui_main_card_h;        /* (this frame's: the main card above the terminal) */
 void ui_frame_term_split(cui_ctx *ui, kit_split_opts *o) {
     float kt = kit_fold_progress(ui, "terminal-shown", M.term_open);
     int64_t tt = (M.term_open || kt > 0.002f) && !ui_term_in_panel() ? ui_term_root() : 0;   /* C: the panel's tab, unless at the bottom */
@@ -1044,6 +1045,9 @@ void ui_frame_term_split(cui_ctx *ui, kit_split_opts *o) {
     float km = tt ? kit_ease_progress(ui, "terminal-max", M.term_open && ui_term_panel_maximized()) : 0;
     float th_user = tt ? ui_term_panel_height(column_h - KIT_GAP) : 0;
     term_shown = tt;
+    /* the main card's height above the terminal (the remote desktop's page is built to it: a picture's box of its own
+     * size grows its parent, ui/desk/deskui.c) */
+    ui_main_card_h = column_h - (tt ? (km >= 0.998f ? column_h : (th_user + KIT_GAP) * kt) : 0);
     *o = (kit_split_opts){ .vertical = true, .total = column_h, .size = th_user, .k = tt ? kt : 0, .kmax = km,
                           .whole = tt && km >= 0.998f, .div = KIT_DIV_GAP, .gap = KIT_GAP, .div_id = "term-split",
                           .drag = &M.term_height, .drag_from = roundf(th_user), .drag_min = 96,

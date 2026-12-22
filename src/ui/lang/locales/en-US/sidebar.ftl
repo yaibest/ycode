@@ -56,3 +56,16 @@ dock-label-set = Name the tile…
 dock-label-title = Name the tile
 dock-label-desc = Shown on the project's tile in place of its letters, up to 10 characters; a longer name wraps onto more lines.
 dock-label-clear = Use its letters
+
+# the remote desktop (plan 19, docs/design/remote/desktop.md): the sidebar's section, its rows
+desk-title = Remote desktop
+desk-open = Open the remote desktop
+desk-opening = Asking that computer…
+desk-off = That computer does not allow its remote desktop (its own settings: Devices & remote)
+desk-os = That computer's system cannot be viewed (macOS and Windows only)
+desk-starting = That computer's remote desktop is starting
+desk-failed = That computer's remote desktop could not start
+desk-ssh = Connect to this computer directly or through a platform to view its desktop (not over SSH)
+desk-view-only = This device may only look: the remote desktop is shown, not controlled
+desk-no-way = No way to reach that computer's desktop from here
+desk-back = Back to the conversation

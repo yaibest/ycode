@@ -309,3 +309,18 @@ Linux 上的无界面 core（计划第 0 步要先验证的）：2026-12-13 在 
   - 这样的桌面节点不属于任何账号：不出现在任何人的设备列表里（原计划的 D7 就不需要了），中转也不记到主人的账号和套餐上（平台不开 `--relay-needs-owner` 时照样给中转）。
   - 实测（2026-12-22，Mac 本机，测试平台 ycc.yai.best）：桌面节点登记为 171694613，lab 的查看端凭号码 + 密码 + 凭据进来，P2P、往返约 10 ms、解出画面；60 s 后同样的密码和凭据被拒（`pairing failed (wrong password)`）。脚本 `tests/desk-platform-check.sh`（要网络，约 90 s，不在 `tests/run.sh` 里；每跑一次在测试平台上多一台测试设备）。
 - 测试：`tests/desk-check.sh`（`tests/run.sh` 跑）：core 带测试画面源（`YCODE_DESK_TEST_SOURCE=1`）拉起 agent，`ycode_wireclient` 要凭据，YRemote 的 `yremote-lab view --psk --grant` 用它解出画面；同一张再用、不带、VIEW 档、关掉开关各一项。
+
+### 窗口这边（D4b）
+
+| 文件 | 做什么 |
+|---|---|
+| `src/ui/desk/deskui.c` | libyremote 的 `yr_desk`（控制页）在 ycode 里：`RK_DESK` 决定侧栏的“远程桌面”区出不出现、能不能打开；打开时向当前环境的 core 发 `CMD_DESK_OPEN`，`EV_DESK` 来了按环境的路线拼出查看端的配置（平台：环境所在平台的配置 + 号码 + 配对码；直连：环境的地址 + give 的端口和 psk；平台环境退回它的离线直连地址），交给 `yr_desk_open`；`yr_desk_host` 的钩子：标题用环境名、`renew`（重开、另一块屏、走中转）再要一张凭据 |
+| `src/ui/layout/presets.c` | 三种布局都多一个区（`desk_section`，在 Bots 上面）和一个 split（`ui_desk_split`：控制页 `over` 盖在主内容上，主内容淡出；终端在它下面照旧） |
+| `src/ui/desk/deskui_none.c` | 没有 libyremote 的构建：什么都不做，区不出现 |
+| `src/core/term/termhost.c` | `YC_ROOT_HOME`（-1）：主目录的终端，控制页在前面时 `ui_term_root()` 给它；没有运行配置，不随项目回收 |
+
+- **画面的高度**：控制页按 `ui_main_card_h`（`chrome.c` 的终端 split 算出的主卡片高度）建，不用自己盒子上一帧的高度：画面的盒子会把父级撑大，一帧比一帧高（第一次做时状态栏被挤出窗口）。
+- **键盘**：`main.c` 装了 CUI 的 key hook（`ui_desk_key`），画面拿着键盘时先给库；⌃⌥⌘ 交回本机（库里）。⌘⇧D（`UI_K_DESK`，可在设置里改）在控制页和会话之间来回，命令面板有同一项。
+- **凭据不绑公钥**：查看端的 libnpf 节点在 `yr_viewer_open` 里才建，要凭据时还不知道它的公钥，`CMD_DESK_OPEN` 的 s1 现在是空（任何公钥）。凭据只经这个环境自己的加密连接交给这个窗口，一次性、60 s。
+- **收到的文件**落在这台电脑的“下载”（库的默认）。
+- 测试：`tests/desk-ui-check.sh`（`tests/run.sh` 跑 A、C 两种布局）：主机的数据目录开远程、允许远程桌面（测试画面源），窗口的自测 `YCODE_SELFTEST_DESK=direct:…` 切过去、打开、画面 live、终端 `pwd` 是主目录、回会话、再打开、切回本机会话结束；截图 `desk-section`、`desk-page`、`desk-terminal`、`desk-back`。`DESK_LAYOUT=2` 是工作台，`YCODE_WINDOW=1100x600` 小窗口（都看过）。

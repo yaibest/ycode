@@ -1,5 +1,6 @@
 #include "base/util.h"
 #include "ui/model.h"
+#include "ui/desk/desk.h"
 #include "proto/link.h"
 #include "proto/route.h"
 #include "ui/env.h"
@@ -1991,7 +1992,8 @@ void model_apply(yc_msg *m) {
         else yb_replace(&M.remote_key, m->s1);
         break;
     case EV_ENV_CACHE: ui_env_cache_arrived(m->s1, m->blob, m->nblob); break;
-    case EV_DIRECT_KEY: ui_env_direct_key(m->s2, m->i1, m->s1); break;   /* batch 9: offline direct, kept with the environment */
+    case EV_DIRECT_KEY: ui_env_direct_key(m->s2, m->i1, m->s1); break;
+    case EV_DESK: ui_desk_event(m); break;   /* plan 19: a remote desktop's grant (ui/desk/deskui.c) */   /* batch 9: offline direct, kept with the environment */
     case EV_ASKPASS: M.askpass_seq = m->seq; yb_replace(&M.askpass_text, m->s1); break;   /* batch 9: envview.c asks */
     case EV_SETTINGS: ui_settings_received(m->s1, m->seq, m->from == YC_FROM_HOME); break;
     case EV_ATTACHED: ui_composer_attached(m->thread, m->project, m->seq, m->s1, m->s2); break;

@@ -10,6 +10,7 @@
  * list does. The panel and the drawer open and close over 160 ms, as the sidebar does. Maximized the
  * panel takes the page's place; in a main card narrower than PAGE_NARROW it covers the page. */
 #include "ui/ui_internal.h"
+#include "ui/desk/desk.h"
 #include <ykit/split.h>
 #include <ykit/stack.h>
 #include <math.h>
@@ -24,7 +25,8 @@
 #define DRAWER_MIN 200.0f
 #define CONTENT_MIN 240.0f    /* what the drawer leaves of the panel */
 
-bool ui_term_in_panel(void) { return ui_lay()->term_in_panel && ui_pref(PREF_TERM_PLACE) == 0; }
+/* (the remote desktop's page covers the panel: its terminal, the home folder's, at the bottom meanwhile: plan 19) */
+bool ui_term_in_panel(void) { return ui_lay()->term_in_panel && ui_pref(PREF_TERM_PLACE) == 0 && !ui_desk_shown(); }
 
 /* ---- the panel's state ---- */
 

@@ -389,3 +389,14 @@ core-hostbuild-busy = Too many host builds are downloading at once; try again sh
 core-platform-no-config = Nothing at that address says it is a ycode platform.
 core-platform-bad-config = That address gave a config that is not a platform's.
 core-platform-bad-address = That is not an address (plat.example.com, or https://…).
+
+# the remote desktop's host side (core/remote/desk.c): why a grant was not given
+core-desk-off = That computer does not allow its remote desktop.
+core-desk-os = That computer's system cannot be viewed (macOS and Windows only).
+core-desk-starting = That computer's remote desktop is still starting: try again in a moment.
+core-desk-failed = That computer's remote desktop could not start (its log: desk/desk-agent.log there).
+core-desk-busy = That computer has too many remote desktop requests waiting: try again in a moment.
+core-desk-timeout = That computer's remote desktop did not answer.
+core-desk-screen = That computer has not given YCode screen recording.
+core-desk-platform = That computer's remote desktop is not on its platform yet.
+core-desk-refused = That computer refused the remote desktop.

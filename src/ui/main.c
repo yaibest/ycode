@@ -1,5 +1,6 @@
 #include "os/fs.h"
 #include "proto/link.h"
+#include "ui/desk/desk.h"
 #include "os/daemon.h"
 #include "os/selfupdate.h"
 #include "os/wake.h"
@@ -124,6 +125,8 @@ static bool another_window(const char *arg) {
     return true;
 }
 
+static bool desk_key_hook(void *u, int code, bool down, int mods) { (void)u; return ui_desk_key(code, down, mods); }
+
 int main(int argc, char **argv) {
     /* the resident process (plan 11): the core and, where there is a tray, the tray with it on this thread */
     if (argc > 1 && !strcmp(argv[1], "--core")) return ui_tray_wanted() ? ui_tray_resident() : yc_core_serve();
@@ -204,6 +207,8 @@ int main(int argc, char **argv) {
     double t_fonts = yb_now();
     term_install(cui_app_ui(app));
     yb_wake_init(cui_app_native_window(app));
+    ui_desk_init(app);   /* plan 19: the remote desktop's page (libyremote's yr_desk) */
+    cui_app_set_key_hook(app, desk_key_hook, NULL);   /* (the remote picture with the keys takes them first) */
     double t_ready = yb_now();
     if (timing) fprintf(stderr, "bench: start-core %.0f ms\nbench: start-window %.0f ms\nbench: start-look %.0f ms\nbench: start-fonts %.0f ms\nbench: start-terminal %.0f ms\n",
                         (t_core - started) * 1000, (t_app - t_core) * 1000, (t_look - t_app) * 1000, (t_fonts - t_look) * 1000, (t_ready - t_fonts) * 1000);
@@ -253,7 +258,9 @@ int main(int argc, char **argv) {
         else if (open_thread && yb_now() - started > 10) open_thread = 0;   /* (not there: deleted meanwhile) */
         ui_env_frame_begin();   /* an environment switch asked last frame: here, the frame before it painted (env.h) */
         ui_env_focus(cui_window_focused(ui));
+        ui_desk_frame_begin();   /* (the environment changed: its desk sessions end; RK_DESK read) */
         view_frame(ui);
+        ui_desk_frame_end(ui);   /* (desk sessions closed after the frame that drew them, the clipboard, the keys' grab) */
         if (ui_env_switch_due()) cui_request_wakeup(ui, 0);   /* (one asked while building: the next frame does it) */
         if (restore && ui_bench_restore(ui, started)) cui_app_quit(app);
         double res_due = ui_res_frame_end(cui_time(ui));   /* subscribe, let go; the clock kit_skeleton reads */
@@ -276,6 +283,7 @@ int main(int argc, char **argv) {
      * core working on, so it ends with the window as an in-process one did */
     if (yc_link_state() != YC_LINK_LOCAL && !M.core_bye)
         yc_core_send(yc_msg_new(M.quit_all || !kit_tray_available() ? CMD_QUIT : CMD_BYE));
+    ui_desk_quit();
     cui_app_destroy(app);
     ui_fonts_release();
     yc_core_stop();

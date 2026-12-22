@@ -16,6 +16,7 @@
 #include "os/menubar.h"
 #include "os/wake.h"
 #include "ui/ui_internal.h"
+#include "ui/desk/desk.h"
 #include "proto/link.h"
 #include "text/fuzzy.h"
 #include <stdio.h>
@@ -96,6 +97,7 @@ static void c_go_to_file(cui_ctx *ui) { ui_picker_open(ui); }
 static void c_find_in_files(cui_ctx *ui) { (void)ui; M.sidebar_view = VIEW_SEARCH; M.sidebar_shown = true; ui_search_focus(); }
 static void c_sidebar(cui_ctx *ui) { (void)ui; M.sidebar_shown = !M.sidebar_shown; }
 static void c_terminal(cui_ctx *ui) { (void)ui; int64_t r = ui_term_root(); if (r) ui_toggle_terminal(r); }
+static void c_desk(cui_ctx *ui) { (void)ui; ui_desk_toggle(); }
 static void c_split(cui_ctx *ui) { (void)ui; ui_split_active(); }
 static void c_close_tab(cui_ctx *ui) { (void)ui; if (M.active_tab >= 0) ui_tab_close(M.active_tab); }
 static void c_back(cui_ctx *ui) { (void)ui; ui_nav_back(); }
@@ -154,6 +156,7 @@ static const struct { int name; int keys; void (*run)(cui_ctx *); int group; } c
     { TR_cmd_find_in_files, UI_K_FIND_IN_FILES, c_find_in_files, MG_GO },
     { TR_cmd_sidebar, UI_K_NONE, c_sidebar, MG_VIEW },
     { TR_cmd_terminal, UI_K_TERMINAL, c_terminal, MG_VIEW },
+    { TR_cmd_desk, UI_K_DESK, c_desk, MG_VIEW },
     { TR_cmd_split, UI_K_SPLIT, c_split, MG_VIEW },
     { TR_cmd_close_tab, UI_K_CLOSE_TAB, c_close_tab, MG_FILE },
     { TR_cmd_back, UI_K_BACK, c_back, MG_GO },

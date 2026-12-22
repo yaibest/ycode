@@ -694,7 +694,7 @@ static void approval_dialog(cui_ctx *ui) {
 void ui_term_panel(cui_ctx *ui, int64_t root, float height) {
     if (!root) return;
     panel_state *s = panel_of(root, true);
-    parse_runs(s, ui_res_use(ui_rkey(RK_RUNCONFIGS, root), YC_PRIO_PREFETCH));
+    if (root != YC_ROOT_HOME) parse_runs(s, ui_res_use(ui_rkey(RK_RUNCONFIGS, root), YC_PRIO_PREFETCH));   /* (the home folder's: none) */
     const ui_res *terms = ui_res_use(ui_rkey(RK_TERMS, root), YC_PRIO_VISIBLE);
     sync_terms(s, terms);
     /* a new panel's first terminal waits for the list (one running elsewhere is shown instead of starting another) */

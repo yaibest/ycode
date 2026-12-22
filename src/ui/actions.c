@@ -5,6 +5,7 @@
 #include "ui/term/term.h"
 #include "client/res.h"
 #include "ui/ui_internal.h"
+#include "ui/desk/desk.h"
 #include <cui/cui_app.h>
 #include <ctype.h>
 #include <stdio.h>
@@ -583,6 +584,7 @@ void ui_toggle_terminal(int64_t root) {
 
 /* whose terminals show: the folder the window is on (C: the page's; A: the front tab's, which is the same) */
 int64_t ui_term_root(void) {
+    if (ui_desk_shown()) return YC_ROOT_HOME;   /* plan 19: the remote desktop's page: that machine's home folder, no project's */
     ui_tab *tab = ui_tab_active();
     if (!ui_lay()->thread_page && tab && tab->root) return tab->root;
     return model_current_root();

@@ -385,3 +385,14 @@ core-hostbuild-busy = 同时下载的主机构建太多，请稍后再试。
 core-platform-no-config = 这个地址上没有 ycode 平台。
 core-platform-bad-config = 这个地址给出的不是平台的配置。
 core-platform-bad-address = 这不是一个地址（plat.example.com 或 https://…）。
+
+# 远程桌面的被控端（core/remote/desk.c）：为什么没给凭据
+core-desk-off = 那台电脑没有允许远程桌面。
+core-desk-os = 那台电脑的系统不能远控（只支持 macOS 和 Windows）。
+core-desk-starting = 那台电脑的远程桌面还在启动，稍后再试。
+core-desk-failed = 那台电脑的远程桌面没能启动（日志在它的 desk/desk-agent.log）。
+core-desk-busy = 那台电脑等着处理的远程桌面请求太多，稍后再试。
+core-desk-timeout = 那台电脑的远程桌面没有回应。
+core-desk-screen = 那台电脑没有给 YCode 屏幕录制权限。
+core-desk-platform = 那台电脑的远程桌面还没上它的平台。
+core-desk-refused = 那台电脑拒绝了远程桌面。

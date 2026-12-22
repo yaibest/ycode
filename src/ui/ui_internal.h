@@ -90,6 +90,8 @@
  *     termpanel.c the terminal panel across the window: a root's terminals (shared by its threads), a tab each, maximize, hide
  *   tray/tray.c   the resident process's tray (`ycode --core`: the core on a thread, this on the main one; base, proto,
  *                 os, lang, ykit's ykit/tray.h; no CUI): the menu bar item
+ *   desk/         plan 19: the remote desktop (desk.h): libyremote's control page (yremote/ui/desk.h) over the main content,
+ *                 its sidebar section, the grants from the environment's core (deskui.c; deskui_none.c without it)
  *   layout/       the layouts as what they do (layout.h, docs/design/product/layout-composition.md)
  *     presets.c   A's and C's rows: a thread as a tab or the page, which projects the list has, where the views open
  *     tree.c      a layout's geometry as data (tree.h), built each frame; presets.c has A's and C's trees
@@ -181,6 +183,7 @@ void ui_window(cui_ctx *ui);   /* chrome.c: the title bar, the layout's tree (ui
 void ui_set_view(cui_ctx *ui, int view);
 void ui_view_switch(cui_ctx *ui);
 void ui_preview_modes(cui_ctx *ui);               /* chrome.c: Markdown's source / split / preview, when the active tab previews */
+extern float ui_main_card_h;   /* chrome.c, each frame: the main card's height above the terminal (the term split's) */
 void ui_drag_area(cui_ctx *ui, const char *id, cui_size w);   /* chrome.c: an empty part of a bar in the title bar's band: moves the window */                 /* chrome.c: the files / search / Git switch (A's top bar, C's drawer) */
 enum { ICON_SIDEBAR, ICON_SIDEBAR_CLOSED, ICON_PLUS, ICON_REFRESH, ICON_ADD_FILE, ICON_ADD_FOLDER, ICON_COLLAPSE_ALL,
        ICON_LOCATE, ICON_MORE, ICON_GEAR, ICON_CLOSE, ICON_NEW_THREAD, ICON_WORKTREE, ICON_CODE, ICON_SPLIT, ICON_EYE, ICON_FILTER, ICON_TERMINAL, ICON_FILES, ICON_GIT,
@@ -625,6 +628,7 @@ enum { UI_K_NONE = 0, UI_K_NEW_THREAD, UI_K_GO_TO_FILE, UI_K_COMMANDS, UI_K_FIND
        UI_K_PROJECT_6, UI_K_PROJECT_7, UI_K_PROJECT_8, UI_K_PROJECT_9,
        UI_K_ZOOM_IN, UI_K_ZOOM_OUT, UI_K_ZOOM_RESET,   /* the interface's size (PREF_UI_ZOOM) */
        UI_K_TRANSLATE_SEL,   /* the selection translated (translation-select.md SL1: the conversation, the editor, a terminal) */
+       UI_K_DESK,            /* plan 19: the remote desktop's page and back (ui/desk/deskui.c) */
        UI_K_COUNT };
 const char *ui_keys(int k);                      /* "⇧⌘P" (macOS) or "Ctrl+Shift+P"; NULL for none (UI_K_NONE) */
 const char *ui_tip(const char *label, int k);    /* "label  keys", for a tooltip */

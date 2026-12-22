@@ -2779,6 +2779,13 @@ else
     if grep -q "desk-check ok" <<<"$dout"; then echo "ok    desk: the host side (agent, grants, a viewer)"
     elif grep -q "^skip" <<<"$dout"; then echo "$dout"
     else echo "FAIL  desk: the host side"; grep FAIL <<<"$dout"; fail=1; fi
+    # the window (plan 19 D4b): a direct environment's section, the grant, the page live over the main content, its
+    # terminal in that machine's home folder, back and again, the sessions ended with the environment; A and C
+    for lay in 0 1; do
+        dout=$(DESK_LAYOUT=$lay "$ROOT/tests/desk-ui-check.sh" "$(dirname "$BIN")" "$WORK/shots/desk-$lay" 2>&1)
+        if grep -q "desk-ui-check ok" <<<"$dout"; then echo "ok    desk: the window (layout $lay: section, grant, page, home terminal, back, environment switched)"
+        else echo "FAIL  desk: the window (layout $lay)"; grep "selftest: desk\|FAIL" <<<"$dout" | head -4; fail=1; fi
+    done
 fi
 # remote, step 0 and the SSH bridge (docs/design/remote/, plan 09): tests/wireclient.c speaks frames with no window. A
 # fake ssh prints a shell's start-up text, then runs `ycode --bridge`: the bridge starts a core (none there), its line is

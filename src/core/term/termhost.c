@@ -217,8 +217,14 @@ static void terms_changed(int64_t root) { if (root) yc_res_invalidate_root(RK_TE
 
 /* the folder of a root, as the terminals see it: being made (a worktree's `git worktree add` runs), not there (its
  * worktree failed or went), or there as far as the core knows (a folder deleted by hand: the PTY says so when it starts) */
+/* plan 19: YC_ROOT_HOME (proto/msg.h) is the core's user's home folder: the remote desktop's page's terminal, of no
+ * project (no run configurations, no git) */
+static const char *term_folder(int64_t root) { return root == YC_ROOT_HOME ? yb_home_dir() : yc_root_path(root); }
+static bool term_root_ok(int64_t root) { return root == YC_ROOT_HOME ? yb_home_dir() != NULL : yc_root_in_use(root); }
+
 enum { FOLDER_THERE, FOLDER_MAKING, FOLDER_GONE };
 static int folder_state(int64_t root) {
+    if (root == YC_ROOT_HOME) return FOLDER_THERE;
     const char *folder = yc_root_path(root);
     bool gone = false;
     for (yc_thread *t = folder ? CORE.threads : NULL; t; t = t->next) {
@@ -400,7 +406,7 @@ static char *chosen_shell(void) {
  * told why). The entry is not released here: the caller does, once done with it. */
 static bool start_shell(term_host *h, int slot, int c, int gen, int cols, int rows, const char *command, const char *cwd, const char *env,
                         const char *run_name) {
-    const char *folder = yc_root_path(h->root);
+    const char *folder = term_folder(h->root);
     char *err = NULL;
     term_ref *r = calloc(1, sizeof *r);
     if (!r) abort();
@@ -450,7 +456,7 @@ void yc_term_open(int64_t root, int slot, int cols, int rows, int gen, uint64_t 
                   const char *run) {
     if (!slot_ok(slot)) return;
     int c = client_index();
-    if (!yc_root_in_use(root)) { tell_exit(root, slot, c, gen, 127, YC_T("core-shell-failed")); return; }   /* only a project's folder or a thread's worktree */
+    if (!term_root_ok(root)) { tell_exit(root, slot, c, gen, 127, YC_T("core-shell-failed")); return; }   /* only a project's folder, a thread's worktree, or the home folder */
     term_host *h = host_of(root, false);
     if (h && h->pty[slot]) {   /* it runs already (a window back, or another one): attached to it, the size as asked */
         term_ref *r = h->ref[slot];
@@ -497,7 +503,7 @@ void yc_term_folder_made(int64_t root, bool ok) {
         for (int c = 0; c < YC_CLIENTS && first < 0; c++) if (w.clients & (1u << c)) first = c;
         const char *why = NULL;   /* the clients not attached are told this */
         if (!ok) why = YC_T("core-term-no-worktree");
-        else if (first < 0 || !yc_root_in_use(root)) why = YC_T("core-shell-failed");
+        else if (first < 0 || !term_root_ok(root)) why = YC_T("core-shell-failed");
         else if (h->ref[k] || start_shell(h, k, first, w.gen[first], w.cols, w.rows, w.command, w.cwd, w.env, w.run)) {
             for (int c = 0; c < YC_CLIENTS; c++)
                 if ((w.clients & (1u << c)) && !(h->ref[k]->attached & (1u << c))) {
@@ -561,7 +567,7 @@ static void edit_done(void *u, bool ran) {
 }
 
 void yc_term_run_configs(int64_t root) {
-    const char *folder = yc_root_path(root);
+    const char *folder = root == YC_ROOT_HOME ? NULL : yc_root_path(root);   /* (the home folder has none) */
     edit_job *j = folder ? calloc(1, sizeof *j) : NULL;
     if (!j) return;
     j->thread = root;   /* EV_RUN_CONFIGS goes back to the root */
@@ -641,7 +647,7 @@ void yc_term_close(int64_t root, int slot) {
 /* after a thread or a project went: the shells of a folder no project or thread is on any more end */
 void yc_term_reclaim(void) {
     for (int i = 0; i < TERM_HOSTS; i++)
-        if (HOSTS[i].root && !yc_root_in_use(HOSTS[i].root)) close_slots(&HOSTS[i], -1);
+        if (HOSTS[i].root && HOSTS[i].root != YC_ROOT_HOME && !yc_root_in_use(HOSTS[i].root)) close_slots(&HOSTS[i], -1);
 }
 
 void yc_term_close_all(void) {

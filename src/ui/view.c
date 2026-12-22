@@ -6,6 +6,7 @@
 #include "os/notify.h"
 #include "ui/term/term.h"
 #include "ui/ui_internal.h"
+#include "ui/desk/desk.h"
 #include <string.h>
 #include "proto/link.h"
 #include <stdlib.h>
@@ -17,6 +18,7 @@ static void shortcuts(cui_ctx *ui) {
     ui_thread *t = model_thread(M.selected);
     /* the bindings in force (keys.c: the person's, else the defaults; F4) */
     if (troot && ui_key(ui, UI_K_TERMINAL)) ui_toggle_terminal(troot);   /* also from inside the terminal */
+    if (ui_key(ui, UI_K_DESK)) ui_desk_toggle();   /* plan 19: the remote desktop's page and back */
     if (ui_key(ui, UI_K_COMMANDS)) ui_palette_open(ui);   /* the command palette */
     else if (ui_key(ui, UI_K_GO_TO_FILE)) ui_picker_open(ui);   /* also from the editor */
     if (ui_key(ui, UI_K_SETTINGS)) ui_settings_open(-1);

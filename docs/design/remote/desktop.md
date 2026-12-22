@@ -57,8 +57,8 @@
 
 | 消息 | 方向 / 权限档 | 内容 |
 |---|---|---|
-| `EV_HELLO` s1 的 `desk` | 主机 → 客户端 | `{"on":bool,"os":"mac"/"win","service":bool,"why":"core-desk-…"}`；没有 `desk` 键表示这个主机不支持（SSH、Linux、旧版本） |
-| `CMD_DESK_OPEN` | 客户端 → 主机，VIEW | s1 控制端节点公钥（hex），i1 想看的显示屏 |
+| `RK_DESK` 的 `can` / `allow` / `running` | 主机 → 客户端 | 侧栏的区按它出现（不放在 `EV_HELLO`：开关随时会变）；旧版本的主机不答 `RK_DESK`，区就不出现 |
+| `CMD_DESK_OPEN` | 客户端 → 主机，VIEW | s1 控制端节点公钥（hex；现在空：任何公钥，见 `docs/remote.md`），i2 想要的权限，s2 设备名 |
 | `EV_DESK` | 主机 → 发起方 | 成功：s1 JSON（编号或直连的地址、端口、密钥，凭据，权限上限）；失败：s2 `core-desk-*` |
 | `RK_DESK` | 主机的资源 | 开关、权限状态、正在看本机的（设备、权限、开始时间）、服务模式的状态 |
 | `CMD_DESK_KICK` | LOCAL | 断开一个或全部 |
@@ -82,7 +82,7 @@
 |---|---|
 | `open(显示屏, 权限)` | 向当前环境的 core 发 `CMD_DESK_OPEN`，收到 `EV_DESK` 后把地址和凭据交给库 |
 | `drag_area`、`top_inset`、红绿灯的宽度 | `ui_drag_area`、`KIT_TOP_INSET`；C 布局的 `own_bars` |
-| `files_dir()` | 当前项目的根，没有项目时是“下载” |
+| 收到的文件 | 这台电脑的“下载”（项目在环境那台机器上，不在这台：放项目根没有意义；原来写的“项目的根”改了，2026-12-22） |
 | `keymap()`、`return_combo()` | 从 `keys.c` 的表取 |
 | `pick_file`、`notify`、`open_url`、`pref_get/set` | ycode 现有的那几样（偏好存进 ycode 的设置，键加 `desk.` 前缀） |
 | `features` | 第 4 项决定：宿主接口版本够、又不在“关掉”的名单里的功能都开 |

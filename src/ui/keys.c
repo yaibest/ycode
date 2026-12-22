@@ -27,6 +27,7 @@ static const struct { int mods; cui_key key; const char *id; int scope; } defaul
     [UI_K_VIEW_SEARCH] = { K_CMD, CUI_KEY_2, "viewSearch", SCOPE_VIEW },
     [UI_K_VIEW_GIT] = { K_CMD, CUI_KEY_3, "viewGit", SCOPE_VIEW },
     [UI_K_CHANGES] = { K_CMD, CUI_KEY_D, "changes", SCOPE_VIEW },
+    [UI_K_DESK] = { K_CMD | K_SHIFT, CUI_KEY_D, "remoteDesktop", SCOPE_VIEW },
     [UI_K_FILES_BESIDE] = { K_CMD, CUI_KEY_E, "filesBeside", SCOPE_VIEW },
     [UI_K_COMMIT] = { K_CMD, CUI_KEY_ENTER, "commit", SCOPE_VIEW },
     [UI_K_SAVE] = { K_CMD, CUI_KEY_S, "save", SCOPE_EDITOR },
@@ -242,7 +243,7 @@ void ui_key_set(int k, cui_key_combo c, bool reset) {
 /* what each does (the Shortcuts page of the settings) */
 static const int names[UI_K_COUNT] = {
     [UI_K_NEW_THREAD] = TR_cmd_new_thread, [UI_K_GO_TO_FILE] = TR_cmd_go_to_file, [UI_K_COMMANDS] = TR_cmd_commands,
-    [UI_K_FIND_IN_FILES] = TR_cmd_find_in_files, [UI_K_TERMINAL] = TR_cmd_terminal, [UI_K_SPLIT] = TR_cmd_split,
+    [UI_K_FIND_IN_FILES] = TR_cmd_find_in_files, [UI_K_TERMINAL] = TR_cmd_terminal, [UI_K_DESK] = TR_cmd_desk, [UI_K_SPLIT] = TR_cmd_split,
     [UI_K_CLOSE_TAB] = TR_cmd_close_tab, [UI_K_THREADS] = TR_cmd_threads, [UI_K_VIEW_FILES] = TR_cmd_view_files,
     [UI_K_VIEW_SEARCH] = TR_cmd_view_search, [UI_K_VIEW_GIT] = TR_cmd_view_git, [UI_K_CHANGES] = TR_cmd_changes,
     [UI_K_FILES_BESIDE] = TR_cmd_files_beside, [UI_K_COMMIT] = TR_cmd_commit, [UI_K_SAVE] = TR_cmd_save, [UI_K_FIND] = TR_cmd_find,
