@@ -31,10 +31,15 @@ static bool in(const char *s, const char *q) {
     return !n;
 }
 
-bool ui_server_field(cui_ctx *ui, const char *fid, char *id, size_t cap, const char *none, const char *not_id, bool no_jumps) {
+static bool pick_field(cui_ctx *ui, const char *fid, char *id, size_t cap, const char *none, const char *not_id, bool no_jumps, bool home);
+bool ui_server_field_home(cui_ctx *ui, const char *fid, char *id, size_t cap, const char *none) { return pick_field(ui, fid, id, cap, none, NULL, false, true); }
+bool ui_server_field(cui_ctx *ui, const char *fid, char *id, size_t cap, const char *none, const char *not_id, bool no_jumps) { return pick_field(ui, fid, id, cap, none, not_id, no_jumps, false); }
+
+static bool pick_field(cui_ctx *ui, const char *fid, char *id, size_t cap, const char *none, const char *not_id, bool no_jumps, bool home) {
     const ui_srv *s;
-    int n = ui_srv_list(&s, NULL);
-    const ui_srv *cur = ui_srv_find(id);
+    int n = home ? ui_srv_home_list(&s) : ui_srv_list(&s, NULL);
+    const ui_srv *cur = NULL;
+    for (int i = 0; i < n && !cur; i++) if (!strcmp(s[i].id, id)) cur = &s[i];
     bool changed = false, open = false;
     kit_select_field(ui, fid, cur ? cur->name : id[0] ? TR(srv_why_no_host) : none ? none : TR(srv_form_jump_search)) {
         open = true;
@@ -512,10 +517,10 @@ static void note_dialog(cui_ctx *ui) {
 
 /* ---- ssh's questions ---- */
 
-typedef struct { int seq, kind; char *text; yyjson_doc *doc; } ask;
+typedef struct { int seq, kind; bool home; char *text; yyjson_doc *doc; } ask;
 static ask asks[ASKS];
 static int nasks;
-static struct { int seq; char answer[1024]; bool keep; } A;   /* the one shown */
+static struct { int seq; bool home; char answer[1024]; bool keep; } A;   /* the one shown */
 
 static void ask_drop(int i) {
     free(asks[i].text);
@@ -524,12 +529,16 @@ static void ask_drop(int i) {
 }
 
 void ui_srv_ask_arrived(const yc_msg *m) {
-    for (int i = 0; i < nasks; i++) if (asks[i].seq == m->seq) { ask_drop(i); break; }
+    bool home = !yc_link_remote_on() || m->from == YC_FROM_HOME;   /* this computer's core, or the remote environment's: each numbers its own */
+    for (int i = 0; i < nasks; i++) if (asks[i].seq == m->seq && asks[i].home == home) { ask_drop(i); break; }
     if (!m->i2) return;
     if (nasks == ASKS) ask_drop(0);
-    asks[nasks++] = (ask){ .seq = m->seq, .kind = m->i1, .text = yb_strdup(m->s2 ? m->s2 : ""), .doc = m->s3 ? yyjson_read(m->s3, strlen(m->s3), 0) : NULL };
+    asks[nasks++] = (ask){ .seq = m->seq, .home = home, .kind = m->i1, .text = yb_strdup(m->s2 ? m->s2 : ""), .doc = m->s3 ? yyjson_read(m->s3, strlen(m->s3), 0) : NULL };
 }
-void ui_srv_asks_forget(void) { while (nasks) ask_drop(nasks - 1); memset(&A, 0, sizeof A); }
+void ui_srv_asks_forget(void) {   /* (this computer's stand whichever is current) */
+    for (int i = nasks - 1; i >= 0; i--) if (!asks[i].home) ask_drop(i);
+    if (!nasks) memset(&A, 0, sizeof A);
+}
 int ui_srv_asks(void) { return nasks; }
 
 static void ask_answer(const char *s, bool keep) {
@@ -538,7 +547,7 @@ static void ask_answer(const char *s, bool keep) {
     m->i1 = s != NULL;
     m->i2 = keep;
     m->s1 = s ? yb_strdup(s) : NULL;
-    yc_core_send(m);
+    (asks[0].home ? yc_home_send : yc_core_send)(m);
     memset(A.answer, 0, sizeof A.answer);
     ask_drop(0);
 }
@@ -563,7 +572,7 @@ static void ask_dialog(cui_ctx *ui) {
     if (!nasks) return;
     const ask *a = &asks[0];
     yyjson_val *o = yyjson_doc_get_root(a->doc);
-    if (A.seq != a->seq) { memset(A.answer, 0, sizeof A.answer); A.seq = a->seq; A.keep = true; }
+    if (A.seq != a->seq || A.home != a->home) { memset(A.answer, 0, sizeof A.answer); A.seq = a->seq; A.home = a->home; A.keep = true; }
     const char *name = str(o, "server"), *conv = str(o, "title"), *cmd = str(o, "command");
     bool hostkey = a->kind == YC_SSH_ASK_HOSTKEY, phrase = a->kind == YC_SSH_ASK_PASSPHRASE, password = a->kind == YC_SSH_ASK_PASSWORD;
     char title[320], who[800];

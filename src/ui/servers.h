@@ -16,6 +16,7 @@ typedef struct {
 
 enum { UI_SRV_LOADING = 0, UI_SRV_READY, UI_SRV_BROKEN };
 int ui_srv_list(const ui_srv **out, int *state);   /* uses RK_SERVERS this frame; by group, then name */
+int ui_srv_home_list(const ui_srv **out);          /* this computer's, whichever environment is current (RK_HOME_SERVERS; plan 22 SV15) */
 const ui_srv *ui_srv_find(const char *id);         /* among those last listed; NULL none */
 void ui_srv_send(int op, const char *s1, const char *s2);   /* CMD_SRV, YC_SRV_* */
 /* one field of a server changed: CMD_SRV SET {id, key: value} */
@@ -49,6 +50,7 @@ void ui_srv_ask_arrived(const yc_msg *m);   /* EV_SRV_ASK */
 void ui_srv_asks_forget(void);              /* another environment is current */
 int ui_srv_asks(void);                      /* open; self test too */
 /* a server chosen from a searchable list, in a form's field: true when *id changed ("" none, when none is given) */
+bool ui_server_field_home(cui_ctx *ui, const char *fid, char *id, size_t cap, const char *none);   /* ... among this computer's */
 bool ui_server_field(cui_ctx *ui, const char *fid, char *id, size_t cap, const char *none, const char *not_id, bool no_jumps);
 
 /* self test */

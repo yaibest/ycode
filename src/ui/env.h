@@ -16,6 +16,8 @@ int ui_env_pair_link(const char *link, const char *name);   /* 1 added, 0 its pl
 /* an environment on a platform by the host's number; secret: the share code or pairing password of its first connection */
 void ui_env_add_npf(const char *name, const char *platform_id, unsigned long long number, const char *secret);
 void ui_env_remove(const char *id);
+void ui_env_set_server(const char *id, const char *server);   /* ... only its route: another server of this computer's list (plan 22 SV15) */
+void ui_env_srv_link(const yc_msg *m);          /* model.c: EV_SRV_LINK */
 void ui_env_rename(const char *id, const char *name);   /* CMD_ENV SET with its id: only its name */
 void ui_env_platform_forget(const char *platform_id);    /* CMD_ENV PLATFORM_DELETE (the core refuses one in use) */
 int ui_env_platform_users(const char *platform_id);      /* the environments on that platform */

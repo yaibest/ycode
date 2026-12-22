@@ -188,6 +188,7 @@ srvlog-kind-upload = 上传：{ $what }
 srvlog-kind-download = 下载：{ $what }
 srvlog-kind-list = 列目录：{ $what }
 srvlog-kind-terminal = 终端
+srvlog-kind-link = 远程环境
 srvlog-kind-file = 文件：{ $what }
 srvlog-kind-input = 输入：{ $what }
 srvlog-by-person = 你同意的

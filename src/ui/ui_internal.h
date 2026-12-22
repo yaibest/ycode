@@ -226,6 +226,7 @@ void ui_add_project_path(const char *path);      /* actions.c: a folder chosen: 
 void ui_env_test_menu_home(void);   /* views/envview.c, self test: the menu's "This computer" as clicked, mid-frame */
 void ui_env_open_list(void);                     /* views/envview.c (batch 9): the environments to switch to */
 void ui_env_connect_test(int how, bool open);    /* self test */
+bool ui_env_connect_test_server(const char *id, bool go);   /* self test: a server of the list chosen in it */
 void ui_env_open_connect(void);                  /* ... a new one by SSH */
 void ui_env_dialogs(cui_ctx *ui);
 const char *ui_env_label(char *out, size_t cap);   /* batch 9: the status bar's environment chooser: its text ("Local" on this computer) */

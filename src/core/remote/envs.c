@@ -1,6 +1,6 @@
 /* The environments this computer knows (docs/design/remote/remote.md "环境目录"): <data>/remote/environments.json
  * (0600, at most YC_ENVS), kept by the window's own core -- the UI never touches the disk. Each: an id, its name, its
- * route ("ssh:<target>"; later "npf:<number>" and the offline direct one's key and address), the platform it is on,
+ * route ("ssh:<target>"; "srv:<id>" a server of core/ssh/servers.c; later "npf:<number>" and the offline direct one's key and address), the platform it is on,
  * the machine id its core said the first time (its identity: another one later is refused by the window as a changed
  * identity), when and by which route it was last reached. A remote environment's window state is kept here too
  * (ui_state "env:<id>", CMD_UI_STATE_SAVE s2), and its folder <data>/remote/<id>/ (its display cache, later its libnpf
@@ -9,6 +9,7 @@
  * Read once when the core starts (a small file), written on the IO lane (whole, beside and renamed). */
 #include "core/core_internal.h"
 #include "core/lanes.h"
+#include "core/ssh/ssh.h"
 #include "core/store.h"
 #include "proto/platform.h"
 #include "proto/route.h"
@@ -23,6 +24,7 @@ typedef struct {
     char id[24], name[128], route[ENV_FIELD], platform[ENV_FIELD], machine[40], last_route[16];
     char direct[ENV_FIELD];   /* offline direct (EV_DIRECT_KEY): "<addresses>|<port>|<key>", "" none */
     int64_t last_at;
+    char server[128];         /* its server's name as last told (server_name), "" none */
 } env;
 
 static env envs[YC_ENVS];
@@ -108,7 +110,14 @@ static char *plats_json(void) {
     return out;
 }
 
-static char *to_json(void) {
+/* an environment on a server of the list (plan 22 SV15): the server's name, "" when it is not there any more; NULL: not on one */
+static const char *server_name(const env *e) {
+    if (strncmp(e->route, "srv:", 4)) return NULL;
+    const yc_srv *s = yc_srv_get(e->route + 4);
+    return s ? s->name : "";
+}
+
+static char *to_json(bool shown) {   /* shown: to a window (its server's name with it), else the file's */
     yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
     yyjson_mut_val *a = yyjson_mut_arr(d);
     yyjson_mut_doc_set_root(d, a);
@@ -123,6 +132,8 @@ static char *to_json(void) {
         yyjson_mut_obj_add_int(d, o, "last_at", e->last_at);
         yyjson_mut_obj_add_str(d, o, "last_route", e->last_route);
         if (e->direct[0]) yyjson_mut_obj_add_str(d, o, "direct", e->direct);
+        const char *srv = shown ? server_name(e) : NULL;
+        if (srv) { yyjson_mut_obj_add_str(d, o, "server", srv); yb_snprintf(e->server, sizeof e->server, "%s", srv); }
     }
     char *json = yyjson_mut_write(d, YYJSON_WRITE_PRETTY, NULL);
     yyjson_mut_doc_free(d);
@@ -147,7 +158,7 @@ static void save_after(void *u, bool ran) { (void)ran; save_job *j = u; free(j->
 static void saved(const char *gone_id) {
     save_job *j = calloc(1, sizeof *j);
     if (!j) abort();
-    j->text = to_json();
+    j->text = to_json(false);
     if (gone_id) { char *d = yb_data_dir(); j->gone = yb_printf("%s/remote/%s", d, gone_id); free(d); }
     yb_task_opts o = { .lane = YC_LANE_IO, .prio = YC_PRIO_VISIBLE, .flags = YB_TASK_KEEP, .serial = "envs" };
     yb_sched(&o, save_work, save_after, j);
@@ -175,10 +186,20 @@ void yc_envs_emit(void) {
     uint32_t to = yc_clients_local();   /* this computer's windows only: a remote client is not told of its other environments */
     if (!to) return;
     yc_msg *m = yc_msg_new(EV_ENVS);
-    m->s1 = to_json();
+    m->s1 = to_json(true);
     m->s2 = plats_json();
     m->to = to;
     yc_emit(m);
+}
+
+void yc_envs_servers_changed(void) {
+    for (int i = 0; i < nenvs; i++) {
+        const char *now = server_name(&envs[i]);
+        char cut[sizeof envs[i].server];
+        if (!now) continue;
+        yb_snprintf(cut, sizeof cut, "%s", now);
+        if (strcmp(cut, envs[i].server)) { yc_envs_emit(); return; }
+    }
 }
 
 static env *find(const char *id) {

@@ -1050,10 +1050,13 @@ void yc_srv_shutdown(void);                /* quitting: their connections and qu
 void yc_srv_command(int op, const char *s1, const char *s2);   /* CMD_SRV */
 void yc_srv_project_gone(int64_t project); /* no server is for its agents any more */
 void yc_sshask_answer(int seq, bool ok, const char *answer, bool remember);   /* CMD_SRV_ANSWER (ssh/sshask.c) */
+void yc_srvlink_command(int client, int op, int seq, const char *s, int status);   /* CMD_SRV_LINK (ssh/srvlink.c) */
+void yc_srvlink_client_gone(int client);
 void yc_sshask_greet(uint32_t client);     /* the questions open, to a window that just came */
 uint32_t yc_clients_full(void);            /* the bits of those that may change things (local, or remote and "full"), not the tray */
 uint32_t yc_clients_local(void);           /* the bits of the clients connected that are on this machine */
 void yc_envs_emit(void);                   /* remote/envs.c: EV_ENVS to this machine's windows */
+void yc_envs_servers_changed(void);         /* plan 22 SV15: the servers' list changed: EV_ENVS again when an environment's server is named otherwise, or gone */
 void yc_envs_command(int op, const char *s1, const char *s2, const char *s3);   /* CMD_ENV */
 void yc_envs_ui_state(const char *id);     /* CMD_UI_STATE_GET */
 void yc_envs_backup(int op, const char *id, const char *folder, const char *file, char *text, size_t n, uint32_t hash, bool remove);   /* CMD_ENV BACKUP / BACKUPS_GET (text owned) */

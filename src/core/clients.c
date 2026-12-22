@@ -398,6 +398,7 @@ static void close_conn(conn *c) {
         by_id[c->id] = NULL;
         yc_res_client_gone((int)c->id);
         yc_term_client_gone((int)c->id);
+        yc_srvlink_client_gone((int)c->id);
         yc_client_named(c->id, NULL);
     }
     uv_close((uv_handle_t *)&c->pipe, on_closed);

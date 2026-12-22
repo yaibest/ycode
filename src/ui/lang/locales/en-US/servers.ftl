@@ -191,6 +191,7 @@ srvlog-kind-upload = Upload: { $what }
 srvlog-kind-download = Download: { $what }
 srvlog-kind-list = List: { $what }
 srvlog-kind-terminal = Terminal
+srvlog-kind-link = Environment
 srvlog-kind-file = File: { $what }
 srvlog-kind-input = Input: { $what }
 srvlog-by-person = you allowed it

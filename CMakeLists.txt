@@ -211,7 +211,7 @@ set(YC_CORE
     src/core/fs/files.c src/core/fs/watch.c src/core/fs/backup.c src/core/fs/themes.c src/core/fs/syntaxes.c src/core/fs/attach.c src/core/fs/search.c src/core/fs/format.c src/core/fs/formatters.c src/core/fs/checkers.c src/core/fs/refs.c src/core/fs/perms.c
     src/core/term/termhost.c src/core/term/runconfig.c
     src/core/remote/bridge.c src/core/remote/envs.c src/core/remote/browse.c src/core/remote/hostcfg.c src/core/remote/hostrun.c src/core/remote/hostlink.c src/core/remote/cli.c src/core/remote/devices.c src/core/remote/platfetch.c src/core/remote/hostbuild.c
-    src/core/ssh/servers.c src/core/ssh/sshconf.c src/core/ssh/sshwrap.c src/core/ssh/sshrun.c src/core/ssh/sshask.c src/core/ssh/askpass.c src/core/ssh/srvlog.c
+    src/core/ssh/servers.c src/core/ssh/sshconf.c src/core/ssh/sshwrap.c src/core/ssh/sshrun.c src/core/ssh/sshask.c src/core/ssh/askpass.c src/core/ssh/srvlink.c src/core/ssh/srvlog.c
     src/core/update/manifest.c src/core/update/update.c
     )
 # client: what a client of a core keeps and how it reaches a remote one -- the window's, and the phone apps' (plan 17,

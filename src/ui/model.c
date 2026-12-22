@@ -1595,6 +1595,7 @@ static void envs_read(const char *json) {
         if ((v = js(o, "route"))) yb_snprintf(e->route, sizeof e->route, "%s", v);
         if ((v = js(o, "machine"))) yb_snprintf(e->machine, sizeof e->machine, "%s", v);
         if ((v = js(o, "last_route"))) yb_snprintf(e->last_route, sizeof e->last_route, "%s", v);
+        if ((v = js(o, "server"))) yb_snprintf(e->server, sizeof e->server, "%s", v);
         if ((v = js(o, "direct"))) yb_snprintf(e->direct, sizeof e->direct, "%s", v);
         e->last_at = yyjson_get_sint(yyjson_obj_get(o, "last_at"));
     }
@@ -1996,6 +1997,7 @@ void model_apply(yc_msg *m) {
     case EV_ENV_CACHE: ui_env_cache_arrived(m->s1, m->blob, m->nblob); break;
     case EV_DIRECT_KEY: ui_env_direct_key(m->s2, m->i1, m->s1); break;
     case EV_DESK: ui_desk_event(m); break;   /* plan 19: a remote desktop's grant (ui/desk/deskui.c) */   /* batch 9: offline direct, kept with the environment */
+    case EV_SRV_LINK: ui_env_srv_link(m); break;   /* plan 22: ui/env.c */
     case EV_SRV_ASK: ui_srv_ask_arrived(m); break;   /* plan 22: views/serverdlg.c asks */
     case EV_ASKPASS: M.askpass_seq = m->seq; yb_replace(&M.askpass_text, m->s1); break;   /* batch 9: envview.c asks */
     case EV_SETTINGS: ui_settings_received(m->s1, m->seq, m->from == YC_FROM_HOME); break;

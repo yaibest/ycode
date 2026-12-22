@@ -14,7 +14,10 @@
  * The program is YCODE_SSH (a test's fake ssh) or `ssh`; the bridge on the host is the environment's own command when
  * it has one, else this build's under ~/.ycode/bin/<build number>/, else a ycoded or ycode on the host's PATH. A
  * password or a host key to confirm: ssh asks through SSH_ASKPASS, this program as `--askpass` (core/ssh/askpass.c), whose
- * question the window shows as a dialog. */
+ * question the window shows as a dialog.
+ *
+ * To a server of the list (yc_link_ssh_server; plan 22 SV15) the arguments and the askpass are this computer's core's,
+ * asked for again before each connection: the thread waits with no process (login.want) until the window brings them. */
 #include "base/util.h"
 #include "base/sha256.h"
 #include "proto/bridgeline.h"
@@ -36,6 +39,7 @@
 #define SSH_SEND_MAX (32u << 20)   /* bytes written to ssh and not yet taken: past it the connection is given up (started again) */
 #define SSH_ERR_MAX 2048        /* ssh's standard error kept (its last words), for the step that failed */
 #define SSH_HELD_MAX 4096       /* commands sent before the first connection, held for it; past it the oldest goes */
+#define SSH_ARGS_MAX 64          /* arguments taken from the core (it gives some 25); more: refused */
 static const double BACKOFF[] = { 0, 0.5, 1, 2, 5, 10, 30 };
 
 static struct {
@@ -86,6 +90,14 @@ static struct {
     char build_info[4096];         /* ... the core's info.json of it (hostbuild.c: version, codec, sizes, digests) */
     int host_xz;                   /* the host's xz (major * 100 + minor) its need line said, 0 none */
     uv_async_t build_wake;
+    /* a server of the list: login, login_args, login_env and login_no under lock; login_wake: the window brought them */
+    char server[24];
+    yc_ssh_login login;
+    int attempt;                   /* this connection's number (login.want while it waits); numbers are not used again */
+    bool waiting;                  /* no process yet: its arguments are asked for */
+    int64_t exited;                /* the process's exit status */
+    char *login_args, *login_env, login_no[320];
+    uv_async_t login_wake;
     char *up_data;                 /* the build's bytes being written (the transport thread's), in UP_CHUNK pieces */
     size_t up_n, up_off;
     char up_head[160];
@@ -478,6 +490,11 @@ static void on_out(uv_stream_t *s, ssize_t n, const uv_buf_t *b) {
         return;
     }
     /* before the line: kept (a shell's start-up text, then the line), looked through each time */
+    if (S.server[0] && S.nbanner == 0) {   /* (its own output: ssh let us in) */
+        uv_mutex_lock(&S.lock);
+        S.login.in = S.attempt;
+        uv_mutex_unlock(&S.lock);
+    }
     size_t room = sizeof S.banner - S.nbanner, take = (size_t)n < room ? (size_t)n : room;
     memcpy(S.banner + S.nbanner, b->base, take);
     S.nbanner += take;
@@ -523,6 +540,18 @@ static void on_err(uv_stream_t *s, ssize_t n, const uv_buf_t *b) {
 static void start_proc(void);
 static void on_retry(uv_timer_t *t) { (void)t; start_proc(); }
 
+/* a server's: this connection is over (the window tells the core how) */
+static void login_ended(int status) {
+    if (!S.server[0]) return;
+    uv_mutex_lock(&S.lock);
+    S.login.ended = S.attempt;
+    S.login.status = S.failed && !status ? 255 : status;
+    size_t n = S.nerr < sizeof S.login.words - 1 ? S.nerr : sizeof S.login.words - 1;
+    memcpy(S.login.words, S.err_tail + S.nerr - n, n);
+    S.login.words[n] = 0;
+    uv_mutex_unlock(&S.lock);
+}
+
 static void on_handle_closed(uv_handle_t *h) {
     (void)h;
     if (--S.open_handles > 0) return;
@@ -543,6 +572,7 @@ static void on_handle_closed(uv_handle_t *h) {
                 || strstr(S.err_tail, "Could not resolve hostname") || strstr(S.err_tail, "REMOTE HOST IDENTIFICATION HAS CHANGED");
     uv_mutex_unlock(&S.lock);
     if (refused) S.failed = true;   /* not tried again: the person has to do something */
+    login_ended((int)S.exited);
     if (last[0] && !S.failed) set_status(last);
     else if (last[0] && S.failed && (refused || !S.status[0])) set_status(last);
     if (S.failed) { link_event(YC_LINK_DOWN, false); return; }
@@ -561,7 +591,8 @@ static void close_all(void) {
 }
 
 static void on_exit_cb(uv_process_t *p, int64_t status, int sig) {
-    (void)p; (void)sig;
+    (void)p;
+    S.exited = sig ? 255 : status;
     if (status == 255 && !S.found) {   /* ssh's own failure, before the bridge: its words say which */
         uv_mutex_lock(&S.lock);
         bool any = S.nerr > 0;
@@ -600,8 +631,10 @@ static void default_command(char *out, size_t cap) {
         "exec \"$f\" --bridge'", b, b);
 }
 
+static void spawn_ssh(char **login, char **login_env);
+
 static void start_proc(void) {
-    if (S.quitting || S.proc_on || S.failed) return;
+    if (S.quitting || S.proc_on || S.failed || S.waiting) return;
     S.found = false;
     S.need_done = false;
     S.host_xz = 0;
@@ -615,25 +648,111 @@ static void start_proc(void) {
     S.err_tail[0] = 0;
     uv_mutex_unlock(&S.lock);
     set_status("starting");
+    S.exited = 0;
+    if (!S.server[0]) { spawn_ssh(NULL, NULL); return; }
+    S.waiting = true;   /* (on_login_wake goes on) */
+    uv_mutex_lock(&S.lock);
+    S.login.want = ++S.attempt;
+    uv_mutex_unlock(&S.lock);
+    if (S.wake) S.wake();   /* (a frame: ui/env.c asks the core) */
+}
+
+/* the parts of a \x1f list, in place; NULL at the end. More than max - 1: 0 */
+static int split_list(char *s, char **out, int max) {
+    int n = 0;
+    for (char *p = s; p && *p;) {
+        if (n == max - 1) return 0;
+        char *e = strchr(p, '\x1f');
+        if (e) *e = 0;
+        out[n++] = p;
+        p = e ? e + 1 : NULL;
+    }
+    out[n] = NULL;
+    return n;
+}
+
+static void on_login_wake(uv_async_t *a) {
+    (void)a;
+    uv_mutex_lock(&S.lock);
+    char *args = S.login_args, *env = S.login_env, no[sizeof S.login_no];
+    yb_snprintf(no, sizeof no, "%s", S.login_no);
+    S.login_args = S.login_env = NULL;
+    S.login_no[0] = 0;
+    uv_mutex_unlock(&S.lock);
+    char *list[SSH_ARGS_MAX], *own[16];
+    if (S.waiting && !S.quitting && !S.failed && (args || no[0])) {
+        S.waiting = false;
+        if (args && split_list(args, list, SSH_ARGS_MAX) && (!env || !*env || split_list(env, own, 16))) {
+            if (!env || !*env) own[0] = NULL;
+            spawn_ssh(list, own);
+        } else {   /* (the core said why: ended there, nothing to tell it) */
+            set_status(no[0] ? no : "ssh failed");
+            S.failed = true;
+            link_event(YC_LINK_DOWN, false);
+        }
+    }
+    free(args);
+    free(env);
+}
+
+void yc_link_ssh_login_now(yc_ssh_login *out) {
+    uv_mutex_lock(&S.lock);
+    *out = S.login;
+    uv_mutex_unlock(&S.lock);
+}
+
+static void login_answer(int attempt, const char *args, const char *env, const char *no) {
+    if (!S.thread_on) return;
+    uv_mutex_lock(&S.lock);
+    bool mine = attempt && S.login.want == attempt;
+    if (mine) {
+        S.login.want = 0;
+        free(S.login_args);
+        free(S.login_env);
+        S.login_args = args ? yb_strdup(args) : NULL;
+        S.login_env = env ? yb_strdup(env) : NULL;
+        yb_snprintf(S.login_no, sizeof S.login_no, "%s", no ? no : "");
+    }
+    uv_mutex_unlock(&S.lock);
+    if (mine) uv_async_send(&S.login_wake);
+}
+void yc_link_ssh_login_ready(int attempt, const char *args, const char *env) { login_answer(attempt, args, env, NULL); }
+void yc_link_ssh_login_failed(int attempt, const char *status) { login_answer(attempt, NULL, NULL, status); }
+
+/* login: a server's arguments and environment entries, NULL the target as given (the person's own configuration) */
+static void spawn_ssh(char **login, char **login_env) {
     const char *prog = getenv("YCODE_SSH") && *getenv("YCODE_SSH") ? getenv("YCODE_SSH") : "ssh";
     char cmd[2048];
     if (S.command[0]) yb_snprintf(cmd, sizeof cmd, "%s", S.command); else default_command(cmd, sizeof cmd);
     char *exe = yb_self_exe();
-    char *askpass = exe && S.ask_on ? yb_printf("SSH_ASKPASS=%s", exe) : NULL;
-    char *askwhere = S.ask_on ? yb_printf("YCODE_ASKPASS=%s", S.ask_path) : NULL;
-    char *args[] = { (char *)prog, "-T", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3", "--", S.target, cmd, NULL };
+    char *askpass = !login && exe && S.ask_on ? yb_printf("SSH_ASKPASS=%s", exe) : NULL;
+    char *askwhere = !login && S.ask_on ? yb_printf("YCODE_ASKPASS=%s", S.ask_path) : NULL;
+    char *plain[] = { (char *)prog, "-T", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3", "--", S.target, cmd, NULL };
+    char *listed[SSH_ARGS_MAX + 6], **args = plain;
+    if (login) {
+        int n = 0;
+        listed[n++] = (char *)prog;
+        listed[n++] = "-T";
+        for (; login[0] && login[1]; login++) listed[n++] = *login;
+        listed[n++] = "--";
+        listed[n++] = *login;
+        listed[n++] = cmd;
+        listed[n] = NULL;
+        args = listed;
+    }
     /* the environment as ours, and askpass: this program, which asks the window (core/ssh/askpass.c) */
     extern char **environ;
     int ne = 0;
     while (environ[ne]) ne++;
-    char **env = calloc((size_t)ne + 6, sizeof *env);
+    char **env = calloc((size_t)ne + 22, sizeof *env);
     if (!env) abort();
     int k = 0;
     for (int i = 0; i < ne; i++) if (strncmp(environ[i], "SSH_ASKPASS", 11) && strncmp(environ[i], "YCODE_ASKPASS", 13)) env[k++] = environ[i];
     if (askpass) env[k++] = askpass;
     if (askpass) env[k++] = "SSH_ASKPASS_REQUIRE=force";
     if (askwhere) env[k++] = askwhere;
-    if (!getenv("DISPLAY")) env[k++] = "DISPLAY=ycode";   /* (an older ssh asks askpass only with a display) */
+    for (int i = 0; login_env && login_env[i]; i++) env[k++] = login_env[i];   /* (at most 15) */
+    if (!login && !getenv("DISPLAY")) env[k++] = "DISPLAY=ycode";   /* (an older ssh asks askpass only with a display) */
     env[k] = NULL;
     uv_pipe_init(&S.loop, &S.in, 0);
     uv_pipe_init(&S.loop, &S.out, 0);
@@ -802,6 +921,7 @@ static void on_quit(uv_async_t *a) {
     uv_close((uv_handle_t *)fail_async, NULL);
     uv_close((uv_handle_t *)&S.ask_wake, NULL);
     uv_close((uv_handle_t *)&S.build_wake, NULL);
+    uv_close((uv_handle_t *)&S.login_wake, NULL);
     if (S.ask_busy && !uv_is_closing((uv_handle_t *)&S.ask_conn)) uv_close((uv_handle_t *)&S.ask_conn, ask_closed);
     if (S.ask_on) { uv_close((uv_handle_t *)&S.ask_server, NULL); S.ask_on = false;
 #ifndef _WIN32
@@ -818,7 +938,13 @@ static void transport_main(void *arg) {
     uv_loop_close(&S.loop);
 }
 
+void yc_link_ssh_server(const char *id, const char *command) {
+    yc_link_ssh_target(NULL, command);
+    yb_snprintf(S.server, sizeof S.server, "%s", id ? id : "");
+}
+
 void yc_link_ssh_target(const char *target, const char *command) {
+    S.server[0] = 0;
     yb_snprintf(S.target, sizeof S.target, "%s", target ? target : "");
     yb_snprintf(S.command, sizeof S.command, "%s", command ? command : "");
 }
@@ -857,6 +983,9 @@ static bool ssh_start(yc_wake_fn wake) {
     uv_async_init(&S.loop, fail_async, on_fail);
     uv_async_init(&S.loop, &S.ask_wake, on_ask_wake);
     uv_async_init(&S.loop, &S.build_wake, on_build_wake);
+    uv_async_init(&S.loop, &S.login_wake, on_login_wake);
+    memset(&S.login, 0, sizeof S.login);   /* (S.attempt goes on: an answer for an earlier link is not this one's) */
+    S.waiting = false;
     int attempt = S.inst.attempt;   /* (numbers never used again: an answer for an earlier link's ask is not this one's) */
     memset(&S.inst, 0, sizeof S.inst);
     S.inst.attempt = attempt;
@@ -878,6 +1007,10 @@ static void ssh_stop(void) {
     uv_async_send(&S.quit);
     uv_thread_join(&S.thread);
     S.thread_on = false;
+    free(S.login_args);
+    free(S.login_env);
+    S.login_args = S.login_env = NULL;
+    S.login_no[0] = 0;
     free_list(yc_queue_take_all(S.in_q));
     free_list(yc_queue_take_all(S.out_q));
     free_list(S.held);

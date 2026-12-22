@@ -248,6 +248,8 @@ void yc_srv_login(const yc_srv *s, char *out, size_t cap) {
 void yc_srv_changed(const yc_srv *s) {
     if (s) yc_res_invalidate((yc_rkey){ RK_SERVER, 0, 0, s->id });
     yc_res_invalidate((yc_rkey){ RK_SERVERS, 0, 0, NULL });
+    yc_res_invalidate((yc_rkey){ RK_HOME_SERVERS, 0, 0, NULL });
+    yc_envs_servers_changed();
 }
 
 void yc_srv_reached(yc_srv *s, const yc_ssh_g *g) {

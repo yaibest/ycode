@@ -167,6 +167,9 @@ enum {
                           (full): seq its number, i2 1 open, 0 over (answered elsewhere, its connection gone): the dialog goes;
                           open: i1 YC_SSH_ASK_* (proto/sshtext.h), s1 the server, s2 ssh's words, s3 JSON {server, login, title (the
                           conversation's), command, user, host, path, type, print, again (the answer before was not taken)} */
+    EV_SRV_LINK,       /* plan 22 (servers.md SV15): CMD_SRV_LINK BEGIN's answer, to that window: seq as asked; i1 1: s1 ssh's arguments
+                          (options, the target last), s2 the environment's entries for its askpass, \x1f between each; i1 0: i2 why
+                          (YC_SSH_*), s1 ssh's line or a YC_T id (may be NULL) */
     EV_KINDS           /* not a kind: the count, for proto/route.c's table */
 };
 
@@ -370,6 +373,9 @@ enum {
                               TEST s1 its id (RK_SERVER's "test" shows it); STOP s1 its id; FORGET s1 its id: its password */
     CMD_SRV_ANSWER,        /* plan 22: EV_SRV_ASK's: seq its number, i1 1 answered (s1, never logged or kept), 0 cancelled; i2 1 kept in the
                               core's memory until it ends */
+    CMD_SRV_LINK,          /* plan 22 SV15, to the window's own core: its ssh link to a server (an environment "srv:<id>"), seq the link's
+                              attempt, i1 YC_SRV_LINK_*: BEGIN s1 the server (EV_SRV_LINK answers), IN logged in, END s1 ssh's last words,
+                              i2 its exit status (0: ended by the person) */
     CMD_KINDS              /* not a kind: the count, for proto/route.c's scope table */
 };
 
@@ -493,13 +499,14 @@ enum { YC_DESK_ALLOW = 0, YC_DESK_DROP, YC_DESK_INSTALL, YC_DESK_UNINSTALL };   
 #define YC_ROOT_HOME (-1)   /* plan 19: a terminal's root that is the core's user's home folder (the remote desktop's page): no project's */
 /* plan 22 (docs/design/remote/servers.md): CMD_SRV's i1, and a server's fields */
 enum { YC_SRV_SET = 1, YC_SRV_DELETE, YC_SRV_IMPORT, YC_SRV_TEST, YC_SRV_STOP, YC_SRV_FORGET };
+enum { YC_SRV_LINK_BEGIN = 1, YC_SRV_LINK_IN, YC_SRV_LINK_END };   /* CMD_SRV_LINK's i1 */
 enum { YC_SRV_AUTH_AUTO = 0, YC_SRV_AUTH_PASSWORD, YC_SRV_AUTH_KEY, YC_SRV_AUTHS };
 enum { YC_SRV_TAG_NONE = 0, YC_SRV_TAG_TEST, YC_SRV_TAG_PRODUCTION, YC_SRV_TAGS };
 enum { YC_SRV_LEVEL_OFF = 0, YC_SRV_LEVEL_ASK, YC_SRV_LEVEL_READ, YC_SRV_LEVEL_ALL, YC_SRV_LEVELS };   /* what agents may do on it (SV7) */
 enum { YC_SRV_OWN_TELL = 0, YC_SRV_OWN_REFUSE, YC_SRV_OWNS };   /* an agent's own `ssh` to it (SV11) */
 enum { YC_SRV_TEST_NONE = 0, YC_SRV_TEST_CONNECTING, YC_SRV_TEST_OK, YC_SRV_TEST_FAILED };
 /* RK_SRVLOG's kind, status, by */
-enum { YC_SRVLOG_TEST = 1, YC_SRVLOG_EXEC, YC_SRVLOG_INPUT, YC_SRVLOG_UPLOAD, YC_SRVLOG_DOWNLOAD, YC_SRVLOG_LIST, YC_SRVLOG_TERMINAL, YC_SRVLOG_FILE };
+enum { YC_SRVLOG_TEST = 1, YC_SRVLOG_EXEC, YC_SRVLOG_INPUT, YC_SRVLOG_UPLOAD, YC_SRVLOG_DOWNLOAD, YC_SRVLOG_LIST, YC_SRVLOG_TERMINAL, YC_SRVLOG_FILE, YC_SRVLOG_LINK };   /* LINK: a remote environment's connection */
 enum { YC_SRVLOG_RUNNING = 0, YC_SRVLOG_DONE, YC_SRVLOG_FAILED, YC_SRVLOG_STOPPED, YC_SRVLOG_REFUSED, YC_SRVLOG_UNKNOWN, YC_SRVLOG_STATES };
 enum { YC_SRVLOG_BY_PERSON = 1, YC_SRVLOG_BY_READONLY, YC_SRVLOG_BY_RULE, YC_SRVLOG_BY_LEVEL, YC_SRVLOG_BY_NOBODY };
 #define YC_SRVLOG_PAGE 50
@@ -665,6 +672,8 @@ enum {
                           filters, "server=<id>", "q=<words>", "status=<n>" (\x1f between), or "id=<row>" that one with its output:
                           JSON {rows: [{id, at, server, name, login, thread, title, turn, kind, text, cwd, sudo, by, status, exit,
                           ms, bytes, note, head, tail}], more} (core/ssh/ssh.h YC_SRVLOG_*) */
+    RK_HOME_SERVERS,   /* plan 22 SV15: RK_SERVERS of this computer's core, whichever environment is current (proto/route.h
+                          yc_res_home_kind): the servers an SSH environment may be on */
     RK_KINDS
 };
 #define YC_FILEHEAD_MAX (1u << 20)

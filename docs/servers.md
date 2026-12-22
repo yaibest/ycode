@@ -15,6 +15,7 @@
 | `core/ssh/sshrun.c` | 起一个 `ssh`：参数、环境、跳板机、输出、截止、取消（另起连接杀远端进程组） |
 | `core/ssh/sshask.c`、`askpass.c` | ssh 的问题：`run/` 下的端点、排队、自动填密码；`ycode` 和 `ycoded` 都能当 askpass |
 | `core/term/termhost.c`、`ui/term/termpanel.c` | 服务器的终端：`server_open`、`server_exit`；标签和“+”旁边的下拉 |
+| `core/ssh/srvlink.c`、`ui/link_ssh.c`、`ui/env.c` | 环境在列表里的服务器上（`srv:<id>`） |
 | `core/ssh/srvlog.c` | 操作记录：自己的数据库 `<数据目录>/ssh/log.db`，`RK_SRVLOG` 分页 |
 | `proto/sshtext.c` | core 和窗口都要用的纯函数：读地址（也认粘贴的 `ssh -p …`）、判断出错原因 |
 | `ui/views/serversview.c`、`serverdlg.c` | 设置里的“服务器”和“操作记录”；添加、导入、密码、指纹、项目、说明、删除的对话框 |
@@ -30,6 +31,16 @@
 - 记录里只有一行开始和结束，没有打了什么。
 - 顺带修掉的老问题：任何终端退出后点“重新启动”，新 shell 的输出会被当成重连后重发的旧数据丢掉（`term_view` 记的已收字节数没清零）。现在由 `start_again` 一起清；自测 `term` 断开后重连会查到。
 
+## 环境用列表里的服务器（第 5 步）
+
+- “连接到远程…”的 SSH 里多一栏“服务器”（有服务器才显示）。选了以后目标那一栏变成只读，显示它的地址；名字先填成它的，自己改过就不再动。环境的路线是 `srv:<服务器 id>`，不抄地址。
+- **每次连接（重连也是）都重新要一次**：`link_ssh.c` 没有参数就先等着（`yc_ssh_login.want`），窗口每帧看到后发 `CMD_SRV_LINK BEGIN` 给**本机的** core；core 用“客人”登录解析好，`EV_SRV_LINK` 回参数和 askpass 的环境；进去了发 `IN`（这时才记住密码、写一行记录），断了发 `END` 带 ssh 最后的话。所以改了地址、密钥、跳板机，下一次连接就用新的；密码从不到窗口。
+- 没登录进去的不写记录：机器离线一夜会重试几百次。
+- **在远程环境里也要能看到本机的服务器**：`RK_HOME_SERVERS`（和 `RK_SERVERS` 同一份内容，`yc_res_home_kind`）；ssh 的问题（`EV_SRV_ASK`）从本机 core 和当前环境的 core 都可能来，窗口按来源分开记、答回给问的那个。
+- 服务器的名字由 core 放进 `EV_ENVS`（`server`；空的是已删除），改名或删除时重发。删掉以后连接直接失败并说明原因，设置的“连接的环境”里那一行有“选服务器…”，换了以后重新认机器身份。
+- 只改服务器的地址不会重新认身份：连上的如果是另一台机器，照旧按“身份已变更”拒绝。
+- 自测 `ui-check.sh env`：真的 ssh 登录测试容器，然后在本机另一个数据目录上跑 bridge（容器里没有 `ycoded`），所以装主机构建那一段不在这里测（它在 `tests/run.sh` 第 29 组）。
+
 ## 要记住的
 
 - **密码只在 core 的内存里**：`servers.json`、`log.db`、资源、日志里都没有；测试会在数据目录里搜一遍。
@@ -44,7 +55,7 @@
 
 - `tests/ssh/lab.sh up|down <目录>`：一次性的 Debian 12 `sshd`（docker，只听 `127.0.0.1`）。账号 `dev`（密码 `lab-pw-1`，sudo 要密码）、`ops`（免密 sudo）、`keyonly`，和六种登录 shell 的 `s_*`。没有 docker 退出 77。
 - `tests/ssh/core-check.sh [构建目录] [lab 目录]`：`ycoded` 加 `ycode_wireclient`，约 12 s。
-- `tests/ssh/ui-check.sh [构建目录] [lab 目录|-] [截图目录] [many|lab|term]`：窗口，三种同时跑。`many` 是 140 台，`WINDOW=1100x600`、`YCODE_LANG=zh-CN`、`YCODE_DARK=1` 换着看。
+- `tests/ssh/ui-check.sh [构建目录] [lab 目录|-] [截图目录] [many|lab|term|env]`：窗口，四种同时跑。`many` 是 140 台，`WINDOW=1100x600`、`YCODE_LANG=zh-CN`、`YCODE_DARK=1` 换着看。
 - `tests/ssh/shells.sh`：引号在六种登录 shell 上的情况。
 - 单元：`YCODE_UNIT_ONLY=ssh build/ycode_unit`；fuzz：`sshconf`。
 

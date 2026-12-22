@@ -44,41 +44,41 @@ static struct {
 
 /* ---- the read model ---- */
 
-static ui_srv list[SRV_MAX];
-static int nlist;
-static yyjson_doc *list_doc;
-static uint64_t list_ver;
-static bool list_broken;
+typedef struct { ui_srv v[SRV_MAX]; int n; yyjson_doc *doc; uint64_t ver; bool broken; } srv_list;
+static srv_list here, home;    /* the current environment's (RK_SERVERS), this computer's (RK_HOME_SERVERS) */
 
 static const char *str(yyjson_val *o, const char *k) { const char *s = yyjson_get_str(yyjson_obj_get(o, k)); return s ? s : ""; }
 static int num(yyjson_val *o, const char *k) { return (int)yyjson_get_int(yyjson_obj_get(o, k)); }
 
-int ui_srv_list(const ui_srv **out, int *state) {
-    const ui_res *r = ui_res_use(ui_rkey(RK_SERVERS, 0), YC_PRIO_VISIBLE);
-    if (r->blob && r->state == RS_READY && (r->ver != list_ver || !list_doc)) {
-        yyjson_doc_free(list_doc);
-        list_doc = yyjson_read(r->blob, r->n, 0);
-        list_ver = r->ver;
-        yyjson_val *root = yyjson_doc_get_root(list_doc), *o;
-        list_broken = yyjson_get_bool(yyjson_obj_get(root, "broken"));
-        nlist = 0;
+static int list_read(srv_list *l, int rk, const ui_srv **out, int *state) {
+    const ui_res *r = ui_res_use(ui_rkey(rk, 0), YC_PRIO_VISIBLE);
+    if (r->blob && r->state == RS_READY && (r->ver != l->ver || !l->doc)) {
+        yyjson_doc_free(l->doc);
+        l->doc = yyjson_read(r->blob, r->n, 0);
+        l->ver = r->ver;
+        yyjson_val *root = yyjson_doc_get_root(l->doc), *o;
+        l->broken = yyjson_get_bool(yyjson_obj_get(root, "broken"));
+        l->n = 0;
         size_t i, n;
         yyjson_arr_foreach(yyjson_obj_get(root, "servers"), i, n, o) {
-            if (nlist == SRV_MAX) break;
-            list[nlist++] = (ui_srv){ .id = str(o, "id"), .name = str(o, "name"), .alias = str(o, "alias"), .login = str(o, "login"), .key = str(o, "key"),
-                                      .jump = str(o, "jump"), .group = str(o, "group"), .auth = num(o, "auth"), .tag = num(o, "tag"), .level = num(o, "level"),
-                                      .projects = num(o, "projects"), .test = num(o, "test"), .password = yyjson_get_bool(yyjson_obj_get(o, "password")),
-                                      .last_at = yyjson_get_sint(yyjson_obj_get(o, "last_at")) };
+            if (l->n == SRV_MAX) break;
+            l->v[l->n++] = (ui_srv){ .id = str(o, "id"), .name = str(o, "name"), .alias = str(o, "alias"), .login = str(o, "login"), .key = str(o, "key"),
+                                     .jump = str(o, "jump"), .group = str(o, "group"), .auth = num(o, "auth"), .tag = num(o, "tag"), .level = num(o, "level"),
+                                     .projects = num(o, "projects"), .test = num(o, "test"), .password = yyjson_get_bool(yyjson_obj_get(o, "password")),
+                                     .last_at = yyjson_get_sint(yyjson_obj_get(o, "last_at")) };
         }
     }
-    if (!r->blob && r->state != RS_READY) { nlist = 0; list_ver = 0; }   /* (another environment's: not shown as this one's) */
-    if (state) *state = !r->blob ? UI_SRV_LOADING : list_broken ? UI_SRV_BROKEN : UI_SRV_READY;
-    *out = list;
-    return nlist;
+    if (!r->blob && r->state != RS_READY) { l->n = 0; l->ver = 0; }   /* (another environment's: not shown as this one's) */
+    if (state) *state = !r->blob ? UI_SRV_LOADING : l->broken ? UI_SRV_BROKEN : UI_SRV_READY;
+    *out = l->v;
+    return l->n;
 }
 
+int ui_srv_list(const ui_srv **out, int *state) { return list_read(&here, RK_SERVERS, out, state); }
+int ui_srv_home_list(const ui_srv **out) { return list_read(&home, RK_HOME_SERVERS, out, NULL); }
+
 const ui_srv *ui_srv_find(const char *id) {
-    for (int i = 0; id && i < nlist; i++) if (!strcmp(list[i].id, id)) return &list[i];
+    for (int i = 0; id && i < here.n; i++) if (!strcmp(here.v[i].id, id)) return &here.v[i];
     return NULL;
 }
 
@@ -228,7 +228,7 @@ static void srv_row(cui_ctx *ui, const ui_srv *s, bool first, bool last) {
                 if (kit_menu_item(ui, TR(srv_open_detail))) ui_servers_show(id);
                 if (kit_menu_item(ui, TR(srv_test))) { ui_servers_show(id); ui_srv_send(YC_SRV_TEST, id, NULL); }
                 kit_menu_separator(ui);
-                if (kit_menu_item(ui, TR(srv_delete_item), .danger = true, .disabled = list_broken)) ui_server_delete_open(id);
+                if (kit_menu_item(ui, TR(srv_delete_item), .danger = true, .disabled = here.broken)) ui_server_delete_open(id);
             }
         }
     }
@@ -361,6 +361,7 @@ static void what_word(yyjson_val *o, char *out, size_t cap) {
     case YC_SRVLOG_FILE: TRF(out, cap, srvlog_kind_file, TS("what", line)); break;
     case YC_SRVLOG_INPUT: TRF(out, cap, srvlog_kind_input, TS("what", line)); break;
     case YC_SRVLOG_TERMINAL: yb_snprintf(out, cap, "%s", TR(srvlog_kind_terminal)); break;
+    case YC_SRVLOG_LINK: yb_snprintf(out, cap, "%s", TR(srvlog_kind_link)); break;
     default: yb_snprintf(out, cap, "%s%s", yyjson_get_int(yyjson_obj_get(o, "sudo")) ? "sudo " : "", line);
     }
 }
@@ -788,7 +789,7 @@ static void detail_page(cui_ctx *ui) {
                 recent_part(ui, id);
                 kit_section(ui, TR(srv_group_delete)) {
                     kit_setting_begin_ex(ui, "delete", TR(srv_delete_row), &(kit_setting_opts){ .description = TR(srv_delete_row_desc) });
-                    if (kit_button(ui, "go", TR(srv_delete_item), KIT_BUTTON_DANGER, !list_broken)) ui_server_delete_open(id);
+                    if (kit_button(ui, "go", TR(srv_delete_item), KIT_BUTTON_DANGER, !here.broken)) ui_server_delete_open(id);
                     kit_setting_end(ui);
                 }
             }

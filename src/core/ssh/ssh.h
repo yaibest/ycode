@@ -8,6 +8,7 @@
  *             library) would take this file's place
  * sshask.c    ssh's questions (SSH_ASKPASS) and sudo's: answered from memory, or by the person (EV_SRV_ASK, CMD_SRV_ANSWER)
  * askpass.c   this program as the SSH_ASKPASS (the app's and ycoded's), and as what a terminal starts to become its ssh
+ * srvlink.c   a window's link to a server (an environment "srv:<id>"): the arguments for its ssh, its questions here
  * srvlog.c    what was done on them (<data>/ssh/log.db), RK_SRVLOG */
 #ifndef YC_SSH_H
 #define YC_SSH_H

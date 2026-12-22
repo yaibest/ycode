@@ -1,8 +1,10 @@
 /* The self test's servers (YCODE_SELFTEST_SERVERS; plan 22, docs/servers.md): "many": a list of 140 given by its data
  * folder, looked at in a small window (only the rows in view built), its details, the dialogs; "lab": from an empty list
  * against a real sshd (tests/ssh/lab.sh; YCODE_SELFTEST_SRV_PORT): imported, one added by hand, its fingerprint, a wrong
- * password, the right one, the activity, deleted; "term": a server's terminal there. Each step waits for what it needs, 20 s at most. */
+ * password, the right one, the activity, deleted; "term": a server's terminal there; "env": an SSH environment on one of them. Each step waits for what it needs, 20 s at most. */
 #include "ui/ui_internal.h"
+#include "ui/env.h"
+#include "ui/model.h"
 #include "ui/servers.h"
 #include "ui/test/selftest.h"
 #include "client/res.h"
@@ -183,7 +185,80 @@ static int term(bool busy) {
     return 0;
 }
 
+/* an SSH environment on a server of the list (SV15): chosen in the dialog, its questions this computer's core's, there;
+ * back and there again with nothing asked; its address changed in the list and followed; deleted: why it cannot */
+static bool there(void) { return M.env[0] && yc_link_state() == YC_LINK_UP && M.core.remote && M.nprojects > 0; }
+
+static void home_srv(int op, const char *s1) {   /* (this computer's list, while another environment is current) */
+    yc_msg *m = yc_msg_new(CMD_SRV);
+    m->i1 = op;
+    m->s1 = yb_strdup(s1);
+    yc_home_send(m);
+}
+
+static void env_go(void) { ui_env_connect_test_server(id, true); }
+static void env_yes(void) { ui_srv_test_answer("yes", false); }
+static void env_home(void) { ui_env_switch_soon(NULL); }
+static void env_log(void) { ui_srvlog_show(NULL); ui_settings_open(SET_PAGE_SRVLOG); }
+
+static int env(bool busy) {
+    static char eid[24];
+    static unsigned asked, again, moved;
+    static void (*shot)(void);
+    const ui_srv *s;
+    int n = ui_srv_home_list(&s), kind;
+    char q[600], st[400], j[120];
+    bool failed = false;
+    if (busy) return 0;
+    if (yb_now() - at > 30 && ph) { ui_env_status(st, sizeof st, &failed); fprintf(stderr, "selftest: servers env=%s link=%d status=%s failed=%d projects=%d\n", M.env, yc_link_state(), st, failed, M.nprojects); return fail("too long"); }
+    kind = ui_srv_test_ask(q, sizeof q);
+    if (shot) {   /* (the picture is of the frame after it is asked for: what follows waits) */
+        if (!after(0.3)) return 0;
+        void (*then)(void) = shot;
+        shot = NULL;
+        then();
+        at = yb_now();
+        return 0;
+    }
+    switch (ph) {
+    case 0: if (!n) return 0; yb_snprintf(id, sizeof id, "%s", s[0].id); ui_env_open_connect(); go(1); return 0;
+    case 1: if (!after(0.4)) return 0; if (!ui_env_connect_test_server(id, false)) return fail("not in the dialog"); go(2); return 0;
+    case 2: if (!after(0.6)) return 0; selftest_shot("servers-env-connect"); shot = env_go; go(3); return 0;
+    case 3: if (kind != YC_SSH_ASK_HOSTKEY) return 0; go(4); return 0;
+    case 4: if (!after(0.4)) return 0; selftest_shot("servers-env-ask"); shot = env_yes; asked++; go(5); return 0;
+    case 5: if (kind != YC_SSH_ASK_PASSWORD) return 0; ui_srv_test_answer("lab-pw-1", true); asked++; go(6); return 0;
+    case 6: if (!there() || !after(0.8)) return 0;
+        yb_snprintf(eid, sizeof eid, "%s", M.env);
+        if (strcmp(ui_env_now()->server, "lab dev") || strcmp(ui_env_now()->name, "lab dev")) return fail("its names");
+        selftest_shot("servers-env-there"); shot = env_home; go(7); return 0;
+    case 7: if (M.env[0] || !after(0.8)) return 0; ui_env_switch_soon(eid); go(8); return 0;
+    case 8: again += kind != 0; if (kind) return fail("asked again"); if (!there() || !after(0.5)) return 0;
+        yb_snprintf(j, sizeof j, "{\"id\":\"%s\",\"host\":\"localhost\",\"name\":\"lab moved\"}", id);
+        home_srv(YC_SRV_SET, j); go(9); return 0;
+    case 9: if (strcmp(ui_env_now()->server, "lab moved")) return 0; ui_env_switch_soon(NULL); go(10); return 0;
+    case 10: if (M.env[0] || !after(0.8)) return 0; ui_env_switch_soon(eid); go(11); return 0;
+    case 11:
+        if (kind == YC_SSH_ASK_HOSTKEY) { moved = strstr(q, "localhost") != NULL; ui_srv_test_answer("yes", false); return 0; }
+        if (kind == YC_SSH_ASK_PASSWORD) { ui_srv_test_answer("lab-pw-1", true); return 0; }
+        if (!there() || !after(0.5)) return 0;
+        if (!moved) return fail("the new address not used");
+        home_srv(YC_SRV_DELETE, id); go(12); return 0;
+    case 12: if (ui_env_now()->server[0]) return 0; ui_env_switch_soon(NULL); go(13); return 0;
+    case 13: if (M.env[0] || !after(0.8)) return 0; ui_env_switch_soon(eid); go(14); return 0;
+    case 14:
+        ui_env_status(st, sizeof st, &failed);
+        if (!failed || !after(0.6)) return 0;
+        if (!strstr(st, "core-srv-gone")) return fail(st);
+        selftest_shot("servers-env-gone"); shot = env_home; go(15); return 0;
+    case 15: if (M.env[0] || !after(0.5)) return 0; ui_settings_open(SET_PAGE_ENVS); go(16); return 0;
+    case 16: if (!after(0.6)) return 0; selftest_shot("servers-env-page"); shot = env_log; go(17); return 0;
+    case 17: if (!after(0.6) || ui_srvlog_test_rows() < 3) return 0; selftest_shot("servers-env-log"); shot = ui_settings_close; go(18); return 0;
+    case 18: fprintf(stderr, "selftest: servers env asked=%u again=%u moved=%u logged=%d\n", asked, again, moved, ui_srvlog_test_rows()); return 1;
+    }
+    return 0;
+}
+
 int ui_servers_selftest(bool busy) {
     const char *mode = getenv("YCODE_SELFTEST_SERVERS");
-    return !strcmp(mode, "lab") ? lab(busy) : !strcmp(mode, "term") ? term(busy) : many(busy);
+    return !strcmp(mode, "lab") ? lab(busy) : !strcmp(mode, "term") ? term(busy) : !strcmp(mode, "env") ? env(busy) : many(busy);
 }

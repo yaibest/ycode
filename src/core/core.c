@@ -2249,6 +2249,7 @@ static void handle(yc_msg *m) {
         break;
     case CMD_DEVICE: yc_devices_command(m->i1, m->s1, m->i2); break;
     case CMD_SRV: yc_srv_command(m->i1, m->s1, m->s2); break;   /* plan 22 (ssh/servers.c) */
+    case CMD_SRV_LINK: yc_srvlink_command(m->from, (int)m->i1, m->seq, m->s1, (int)m->i2); break;   /* (ssh/srvlink.c) */
     case CMD_SRV_ANSWER:
         yc_sshask_answer(m->seq, m->i1 == 1, m->s1, m->i2 == 1);
         if (m->s1) for (volatile char *p = m->s1; *p; p++) *p = 0;   /* (a password: not left in freed memory) */

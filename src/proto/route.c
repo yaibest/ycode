@@ -20,7 +20,7 @@ int yc_audience(int kind) {
         return YC_AUD_ALL;
     case EV_BYE: case EV_CLIENTS:
         return YC_AUD_ALL;
-    case EV_HELLO: case EV_CAPS: case EV_UI_STATE: case EV_LINK: case EV_PONG: case EV_RAISE: case EV_NOTIFIER: case EV_ASKPASS: case EV_REMOTE_KEY: case EV_DIRECT_KEY: case EV_ENV_CACHE: case EV_ENV_BACKUP: case EV_HOSTBUILD: case EV_DESK: case EV_DESK_VIEWED: case EV_SRV_ASK:
+    case EV_HELLO: case EV_CAPS: case EV_UI_STATE: case EV_LINK: case EV_PONG: case EV_RAISE: case EV_NOTIFIER: case EV_ASKPASS: case EV_REMOTE_KEY: case EV_DIRECT_KEY: case EV_ENV_CACHE: case EV_ENV_BACKUP: case EV_HOSTBUILD: case EV_SRV_LINK: case EV_DESK: case EV_DESK_VIEWED: case EV_SRV_ASK:
         return YC_AUD_ONE;
     default:
         return YC_AUD_NONE;
@@ -64,7 +64,7 @@ int yc_cmd_scope(int kind) {
     case CMD_PROJECT_ICON: case CMD_TRANSLATE: case CMD_DIRECT_TEST: case CMD_TRANSLATE_TEXT:
     case CMD_SRV: case CMD_SRV_ANSWER:   /* (a server's commands run as this machine's user: servers.md SV14) */
         return YC_SCOPE_FULL;
-    case CMD_ENV: case CMD_UI_STATE_GET: case CMD_REMOTE: case CMD_DEVICE: case CMD_DESK:   /* this computer's environments: its own windows' (a remote one has no business there) */
+    case CMD_ENV: case CMD_UI_STATE_GET: case CMD_REMOTE: case CMD_DEVICE: case CMD_DESK: case CMD_SRV_LINK:   /* this computer's environments: its own windows' (a remote one has no business there) */
         return YC_SCOPE_LOCAL;
     default:
         return YC_SCOPE_NONE;

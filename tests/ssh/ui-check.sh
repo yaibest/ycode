@@ -1,7 +1,8 @@
 #!/bin/bash
 # The servers in the window (plan 22; docs/servers.md): the self test YCODE_SELFTEST_SERVERS, "many" (140 servers in a
-# small window), "lab" (from an empty list against a real sshd), "term" (a terminal there). Everything in a temporary folder.
-# Usage: tests/ssh/ui-check.sh [build dir] [a lab dir that is up, or -] [a folder for the shots] [many|lab|term: only that]
+# small window), "lab" (from an empty list against a real sshd), "term" (a terminal there), "env" (an SSH
+# environment on it). Everything in a temporary folder.
+# Usage: tests/ssh/ui-check.sh [build dir] [a lab dir that is up, or -] [a folder for the shots] [many|lab|term|env: only that]
 # WINDOW=1100x600 the window's size; YCODE_LANG=zh-CN, YCODE_DARK=1 as everywhere. No docker: only "many".
 set -u
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
@@ -63,11 +64,29 @@ real() {   # real <mode>: against it
     [ "$1" = lab ] || printf '{"version":1,"servers":[{"id":"labdev01","name":"lab dev","alias":"","user":"dev","host":"127.0.0.1","port":%s,"auth":1,"group":"lab","tag":1,"level":0}]}' "$(cat "$LAB/port")" > "$d/data/servers.json"
     : > "$d/ssh/known_hosts"
     sed "s|UserKnownHostsFile .*|UserKnownHostsFile \"$d/ssh/known_hosts\"|" "$LAB/config" > "$d/ssh/config"
-    ui "$d" "$1" YCODE_SELFTEST_SRV_PORT="$(cat "$LAB/port")"
+    [ "$1" = env ] && far "$d"
+    ui "$d" "$1" YCODE_SELFTEST_SRV_PORT="$(cat "$LAB/port")" ${SSHPROG:+YCODE_SSH="$SSHPROG"}
     grep -rqs "lab-pw-1" "$d/data" "$d/out.txt" && { echo "FAIL  servers in the window: a password in the data folder"; status=1; }
 }
+far() {   # far <dir>: the machine there. The lab has no ycoded of its own kind: the real ssh logs in to it (the questions and
+    # their answers the real ones), then the bridge runs here, on a data folder and a project of its own
+    local r=$1/far
+    mkdir -p "$r/data" "$r/farproj"
+    (cd "$r/farproj" && echo far > FAR.md && git init -q && git add . && git -c user.email=t@t -c user.name=t commit -qm init)
+    cp "$1/data/agents.json" "$r/data/"
+    printf '#!/bin/sh\nexec env -u YCODE_ASKPASS_RUN YCODE_DATA_DIR="%s" YCODE_CORE_LINGER=3 "%s" --bridge\n' "$r/data" "$B/ycoded" > "$r/bridge"
+    cat > "$r/ssh" <<'S'
+#!/bin/bash
+for a; do [ "$a" = -G ] && exec ssh "$@"; done
+n=$#; ssh "${@:1:n-1}" true || exit
+exec "$(dirname "$0")/bridge"
+S
+    chmod +x "$r/bridge" "$r/ssh"
+    printf 'hello t\nsendf CMD_ADD_PROJECT s1=%s\nexpect EV_PROJECT 10000\n' "$r/farproj" | "$B/ycode_wireclient" --spawn "$r/bridge" > /dev/null 2>&1
+    SSHPROG=$r/ssh
+}
 # the modes at once, each in its own folder (their output whole, in turn)
-modes=${ONLY:-many lab term}
+modes=${ONLY:-many lab term env}
 [ "$modes" = many ] || lab_up
 for m in $modes; do ( if [ "$m" = many ]; then many; else real "$m"; fi; exit $status ) > "$W/$m.txt" 2>&1 & pids="${pids:-} $!"; done
 for p in $pids; do wait "$p" || status=1; done
