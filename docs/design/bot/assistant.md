@@ -73,7 +73,8 @@
 | Claude Code | `bypassPermissions` | 完全访问 |
 | Codex | `danger-full-access` | 完全访问 |
 | Antigravity | 12-23 用 1.6.2 核过：`session/new` 只报告四个模式，最宽的 `auto` 仍会问；`--dangerously-skip-permissions` 是启动参数，带上它报告的模式不变。照 [AA8](../agent/auto-approve.md)：bot 的会话带这个参数启动，换档时重启进程再 `session/resume` | 完全访问 |
-| 其余（omp、pi、别的 ACP） | 它最宽的模式，加上会话的“代为同意”（`auto_approve`） | “<它的模式> · YCode 代为同意” |
+| pi | 没有权限模式，从不问 | pi 不问权限 |
+| 其余（omp、别的 ACP） | 它最宽的模式，加上会话的“代为同意”（`auto_approve`） | “<它的模式> · YCode 代为同意” |
 
 - 从模式名认出哪个是完全访问，放在一张表里（`yc_mode_rank` 旁边），不散在各处。`yc_mode_rank` 补上 `accept-edits`（2）；现在它是“不认识”，从这种会话派出去的活会被压到“每步都问”。
 - bot 的“权限”是**起点**，和角色的上限是两回事（BT10）。
@@ -318,10 +319,11 @@
 - 不给完全访问的 bot 加我们自己的沙箱：做不到各平台一致，也会挡住它该做的事。要限制就换 agent 自己的模式。
 - 自动化直接属于项目（没有 bot 的自动化）：数据上不挡，等这一批用过再定。
 
-## 开工前要核对的
+## 开工前核对过的（第 0 步，2026-12-23，真实 agent，最便宜的模型、最低的思考层级）
 
-| 事 | 影响 |
+| 事 | 结果 |
 |---|---|
-| Antigravity 带 `--dangerously-skip-permissions` 时真的不发权限请求（要跑一轮，花一点额度）；重启后 `session/resume` 接得上 | BT3；不行就退回“最宽的模式加代答” |
-| 哪些会话报告的 token 含缓存读、口径是不是一致（Codex、ACP） | BT4 的默认值 |
-| omp、pi 的默认模式会不会问 | BT3 的文字 |
+| Antigravity 1.6.2 带 `--dangerously-skip-permissions` | 成立：写文件、`rm` 一次都没问；不带时两次都问。进程杀掉后重新启动，`session/resume` 接得上，它记得上一轮建的文件 |
+| omp 19.6.1 的默认模式 | 写文件不问，跑命令（`rm`）要问；所以“其余”那一行的代为同意对它有用 |
+| pi | 没有权限模式，也不发权限请求（`docs/agents.md`），界面上写“pi 不问权限”，不写“代为同意”。这次没能用一轮实测：本机 pi 的 OpenAI 登录过期了 |
+| token 的口径 | 四个驱动一致：总数 = 输入 + 输出 + 缓存读 + 缓存写，四项互不重叠（Codex 的缓存算在输入里，驱动已减掉；Antigravity、omp 报告的 `totalTokens` 正好是这几项之和）。BT4 的默认值对它们都适用 |
