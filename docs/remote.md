@@ -333,3 +333,15 @@ Linux 上的无界面 core（计划第 0 步要先验证的）：2026-12-13 在 
 - **测试**：`tests/desk-host-check.sh`（`tests/run.sh` 跑）：窗口用自己进程的 core（`YCODE_LINK=socket`：desk agent 只在独立的 core 旁边跑）、远程开着、允许远程桌面；自测 `YCODE_SELFTEST_DESKHOST` 截设置页，等外面的查看端（这里向那个 core 要凭据，YRemote 的 lab 连）出现在状态栏，截图、打开菜单、断开所有。
 - **真实的两台机器**（2026-12-22）：102windev（Windows，Debug 构建，一个测试数据目录：远程开、允许远程桌面，core 用计划任务 `/it` 在控制台会话里起，给这个 exe 临时加了一条入站 UDP 的防火墙规则，测完删了）当被控端，这台 Mac 的窗口当控制端：`DESK_TARGET=direct:192.168.1.33:<端口>:<密钥> tests/desk-ui-check.sh`（另一台机器时跳过主目录终端那一步）。局域网直连，3.4 s 出画面，DXGI 截屏、HEVC 1920×1080；截图里是那台 Windows 的真实桌面。Windows 上 Debug 构建空闲时：core 26 MB、`--remote-host` 17 MB、`--desk-agent` 46 MB（任务管理器的“内存”）。
 - **Windows 构建**：MSVC 编过（102windev）；`tools/check-cross.sh` 带上 libyremote 的头文件和 `YC_HAVE_DESK`。
+
+### Windows 的服务模式（D6）
+
+| 文件 | 做什么 |
+|---|---|
+| `src/desk/service.c` | `ycode --service`（服务 `ycode-desk`，SYSTEM，libyremote 的 `yr_service_run`：桌面节点、给会话进程的管道）；`ycode --agent --dir --pipe`（它在控制台会话里起的会话进程：`yr_granted_run` 经服务的管道，凭据走自己的管道 `ycode-desk-grants`）；`--desk-service-install` / `-uninstall`（管理员：`%ProgramData%\ycode\desk` 锁给 SYSTEM 和管理员，从用户的 `desk/` 拷端口和平台的 yremote 配置，装服务和防火墙规则；卸载时留着目录，下次同一个身份）。服务和会话进程的 stderr 在那个目录的 `service.log`、`session.log` |
+| `src/core/remote/desk.c` | 服务装着（`yr_svc_installed`）时不起自己的 agent，连会话进程的管道（`\\.\pipe\ycode-desk-grants`，2 s 重试），连上先写一行 hello；`CMD_DESK INSTALL / UNINSTALL` 在 BULK 车道上以管理员再跑本程序（UAC），结果是给发起窗口的提示；`RK_DESK` 多了 `service`、`service_can`、`admin_busy` |
+| 设置页 | Windows 上“系统服务”一行：安装… / 卸载… |
+| libyremote | `service/granted.h` 的 `pipe`、`grants_pipe`：凭据管道只认管理员或 SYSTEM，**在读到第一个字节之后才查**（Windows 的命名管道要先读过才能模拟客户端），查过了才开写线程；`ipc_win.c` 的管理员检查：没提权的管理员的 linked token（SYSTEM 读到的是主令牌）先 Duplicate 再查（原来永远不是管理员） |
+
+- **实测（2026-12-22，102windev）**：ssh 里以管理员装上服务（`sc query` RUNNING，会话进程在 Console 会话），用户会话的 core 连上凭据管道；这台 Mac 的窗口直连过去看、操作；中途在那台机器上锁屏（计划任务 `/it` 跑 `LockWorkStation`）：DXGI 换到 Winlogon 桌面，ycode 里看到的是那台的锁屏画面（截图），会话一直 live。然后卸载、删掉测试的数据目录、计划任务和防火墙规则。**102windev 测完停在锁屏**（远程解不开，要人到那台机器上解锁）。
+- 没做：会话进程在“以用户身份 / 安全桌面时换 SYSTEM”的两种之间换（YRemote 的 `agent_as_user`）；现在一直是 SYSTEM，锁屏、UAC 都能看。服务模式下配对密码换了，但 libnpf 的配对经服务的管道删不掉（`yr_node_pairings_clear` 经管道不支持）：进来仍然要凭据。

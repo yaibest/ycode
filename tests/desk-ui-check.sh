@@ -16,7 +16,7 @@ for p in "$W/proj" "$W/hproj"; do (cd "$p" && echo "# demo" > README.md && git i
 printf '[{"id":"mock","name":"Mock agent","command":"%s","args":["-I","%s/tests/mock_acp.py"]}]' "$PY" "$ROOT" > "$W/win/agents.json"
 cp "$W/win/agents.json" "$W/host/"
 if [ -n "${DESK_TARGET:-}" ]; then   # (another machine's host, set up there: "direct:<address>:<port>:<key>")
-    out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$W/proj" YCODE_DATA_DIR="$W/win" YCODE_SHOT_DIR="$SHOTS" YCODE_NO_TRAY=1 YCODE_SELFTEST_DESK_NO_TERM=1 \
+    out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$W/proj" YCODE_DATA_DIR="$W/win" YCODE_SHOT_DIR="$SHOTS" YCODE_NO_TRAY=1 YCODE_SELFTEST_DESK_NO_TERM=1 ${DESK_HOLD:+YCODE_SELFTEST_DESK_HOLD=$DESK_HOLD} \
           YCODE_SELFTEST_DESK="$DESK_TARGET" ${DESK_LAYOUT:+YCODE_SELFTEST_DESK_LAYOUT=$DESK_LAYOUT} "$BIN" 2>&1)
     grep "selftest: desk\|selftest: passed\|FAIL\|Sanitizer" <<<"$out" | head -12
     grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out" && { echo "desk-ui-check ok ($SHOTS)"; exit 0; }

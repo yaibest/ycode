@@ -400,3 +400,6 @@ core-desk-timeout = That computer's remote desktop did not answer.
 core-desk-screen = That computer has not given YCode screen recording.
 core-desk-platform = That computer's remote desktop is not on its platform yet.
 core-desk-refused = That computer refused the remote desktop.
+core-desk-service-on = The remote desktop's service is installed.
+core-desk-service-off = The remote desktop's service is uninstalled.
+core-desk-service-failed = The remote desktop's service could not be changed (an administrator is needed).

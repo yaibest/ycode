@@ -48,7 +48,7 @@ while IFS= read -r hit; do
     file=${hit%%:*}
     inc=$(sed -n 's/.*#include "yremote\/\([^"]*\)".*/\1/p' <<<"${hit#*:}")
     case $file in
-        src/core/*)   [[ $inc == proto/grant.h ]] && continue ;;
+        src/core/*)   [[ $inc == proto/grant.h || $inc == os/svc.h || $inc == os/admin.h || $inc == os/spawn.h ]] && continue ;;   # (D6: the service installed? its installer elevated)
         src/client/*) [[ $inc == viewer/* || $inc == proto/* || $inc == session/node.h ]] && continue ;;
         src/desk/*)   [[ $inc == host/* || $inc == service/* || $inc == session/* || $inc == proto/* || $inc == os/* || $inc == base/* ]] && continue ;;
         src/ui/*)     continue ;;

@@ -597,7 +597,8 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             fprintf(stderr, "selftest: desk live=%d shown=%d count=%d seconds=%.1f\n", ui_desk_test_live(), ui_desk_shown(), ui_desk_count(), yb_now() - at);
             if (!ui_desk_test_live()) { shot("desk-fail"); ph = 999; next(99); return; }
             ph = 4; at = yb_now();
-        } else if (ph == 4 && yb_now() - at > 0.6) {
+        } else if (ph == 4 && yb_now() - at > (getenv("YCODE_SELFTEST_DESK_HOLD") ? atof(getenv("YCODE_SELFTEST_DESK_HOLD")) : 0.6)) {
+            fprintf(stderr, "selftest: desk held live=%d\n", ui_desk_test_live());   /* (HOLD: the page kept a while, another machine's lock screen tried meanwhile) */
             shot("desk-page");
             ph = 41;
         } else if (ph == 41 && !S.shot_pending) {   /* the terminal below the page: that machine's home folder, not a project's */

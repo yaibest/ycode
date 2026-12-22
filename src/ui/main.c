@@ -145,6 +145,10 @@ int main(int argc, char **argv) {
 #endif
 #ifdef YC_HAVE_DESK
     if (argc > 1 && !strcmp(argv[1], "--desk-agent")) return yc_desk_agent_main();   /* plan 19: the remote desktop's host (the core starts it) */
+    if (argc > 1 && (!strcmp(argv[1], "--service") || !strcmp(argv[1], "--agent") || !strncmp(argv[1], "--desk-service-", 15))) {
+        int rc = yc_desk_service_main(argc, argv);   /* plan 19 D6: Windows' service mode */
+        if (rc >= 0) return rc;
+    }
 #endif
     double started = yb_now();   /* YCODE_BENCH=start: to the first frame built */
     /* from the tray (ui/tray/tray.c), or a second launch's (EV_RAISE): a thread to show, or the settings */

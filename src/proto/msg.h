@@ -473,7 +473,9 @@ enum { YC_HOSTBUILD_CHECKING = 1, YC_HOSTBUILD_DOWNLOADING, YC_HOSTBUILD_READY, 
 #define YC_ENV_CACHE_MAX (64u << 20)   /* an environment's display cache, bytes: a larger one is not kept */   /* CMD_ENV's ops (PLATFORM: s1 a platform's config or link, kept) */
 #define YC_PLATFORMS 8   /* platforms a device keeps (remote/platforms/<id>.json); one more replaces the one used longest ago */
 enum { YC_DEVICE_SCOPE = 1, YC_DEVICE_REVOKE, YC_DEVICE_FORGET };   /* CMD_DEVICE's ops */
-enum { YC_DESK_ALLOW = 0, YC_DESK_DROP };   /* CMD_DESK's i1 */
+enum { YC_DESK_ALLOW = 0, YC_DESK_DROP, YC_DESK_INSTALL, YC_DESK_UNINSTALL };   /* CMD_DESK's i1 (INSTALL, UNINSTALL: Windows' service, elevated) */
+#define YC_DESK_SERVICE "ycode-desk"              /* plan 19 D6: the remote desktop's Windows service */
+#define YC_DESK_GRANTS_PIPE "ycode-desk-grants"   /* its session process's pipe for the core's grants (Windows: the named pipe of it) */
 #define YC_ROOT_HOME (-1)   /* plan 19: a terminal's root that is the core's user's home folder (the remote desktop's page): no project's */
 enum { YC_REMOTE_APPLY = 0, YC_REMOTE_ENABLE, YC_REMOTE_DISABLE, YC_REMOTE_KEY, YC_REMOTE_SHARE, YC_REMOTE_PLATFORM, YC_REMOTE_CLAIM, YC_REMOTE_LINK, YC_REMOTE_PROBE, YC_REMOTE_RELAY, YC_REMOTE_FETCH };   /* FETCH: s1 a platform's address, its config fetched and compared (EV_REMOTE_KEY i1 4; core/remote/platfetch.c) */   /* RELAY: s1 the account's relay node choice ("" automatic; the helper, the platform) */   /* PROBE: the relay nodes measured again (the helper; RK_REMOTE "nodes") */   /* CLAIM: s1 a claim code (this host to the account that made it); LINK: the same by the browser (EV_REMOTE_KEY i1 2 the page and its code, i1 3 over) */   /* SHARE: a share code (s1 its label); PLATFORM: s1 a platform's config, this host on it (NULL: none) */   /* CMD_REMOTE's i1 (ENABLE i2 a port, 0 the one set) */
 #define YC_DEVICES 256   /* devices remembered; past it the one seen longest ago goes */

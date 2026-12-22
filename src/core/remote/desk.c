@@ -16,6 +16,9 @@
 #include "os/net.h"
 #include "core/remote/hostcfg.h"
 #include "yremote/proto/grant.h"
+#include "yremote/os/admin.h"
+#include "yremote/os/spawn.h"
+#include "yremote/os/svc.h"
 #include <yyjson.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -57,6 +60,14 @@ static struct {
     char viewers[YR_GRANT_MSG_MAX + 1];   /* the agent's last "viewers" line ("" none) */
     uint64_t gives, refusals;    /* counts (the self test's) */
     bool host_on;                /* remote on (the agent runs only then)*/
+    /* Windows' service mode (D6): the service's session process asked instead, on its pipe */
+    bool service;                /* installed (yr_svc_installed), as last looked */
+    uv_pipe_t sp;
+    uv_connect_t sc;
+    bool sp_open, sp_up, sp_connecting;
+    uv_timer_t sp_timer;
+    bool sp_timer_on;
+    bool admin_busy;             /* an install or uninstall running (elevated) */
 } D;
 
 static bool desk_can(void) {
@@ -360,6 +371,45 @@ static void pf_check(void) {
     yb_sched(&o, pf_look, pf_looked, yb_calloc(1, sizeof(pf_job)));
 }
 
+static bool tell_agent(const char *line, size_t n);
+
+/* ---- Windows' service mode: the session process's pipe (connected while the desk is wanted; again every 2 s) ---- */
+
+static void sp_closed(uv_handle_t *h) { (void)h; D.sp_open = false; }
+static void sp_down(void) {
+    if (D.sp_open && !uv_is_closing((uv_handle_t *)&D.sp)) uv_close((uv_handle_t *)&D.sp, sp_closed);
+    if (D.sp_up) { D.sp_up = false; D.running = false; fail_asks("core-desk-refused"); D.viewers[0] = 0; yc_res_invalidate((yc_rkey){ RK_DESK, 0, 0, NULL }); }
+    D.sp_connecting = false;
+}
+static void sp_read(uv_stream_t *st, ssize_t n, const uv_buf_t *b) { if (n < 0) { sp_down(); return; } on_read(st, n, b); }
+static void sp_connected(uv_connect_t *c, int status) {
+    (void)c;
+    D.sp_connecting = false;
+    if (status != 0) { sp_down(); return; }
+    D.sp_up = true;
+    D.running = true;
+    D.nline = 0;
+    D.skipping = false;
+    uv_read_start((uv_stream_t *)&D.sp, on_alloc, sp_read);
+    static const char hello[] = "{\"msg\":\"hello\"}";   /* (it knows who this is only once something is read: Windows' pipes) */
+    tell_agent(hello, sizeof hello - 1);
+    fprintf(stderr, "ycode core: the desk service's session process reached\n");
+    yc_res_invalidate((yc_rkey){ RK_DESK, 0, 0, NULL });
+}
+static void sp_try(uv_timer_t *t) {
+    (void)t;
+    if (!D.service || !D.wanted || D.sp_up || D.sp_connecting || D.sp_open || CORE.quitting) return;
+#ifdef _WIN32
+    const char *name = "\\\\.\\pipe\\" YC_DESK_GRANTS_PIPE;
+#else
+    const char *name = "/tmp/" YC_DESK_GRANTS_PIPE;   /* (no service there: never reached) */
+#endif
+    uv_pipe_init(&CORE.loop, &D.sp, 0);
+    D.sp_open = true;
+    D.sp_connecting = true;
+    uv_pipe_connect(&D.sc, &D.sp, name, sp_connected);
+}
+
 static void restart_agent(void) {   /* (its config changed: ended, started again by exited()) */
     if (D.running && D.wanted) { D.nstarts = 0; agent_stop(); }
 }
@@ -375,7 +425,21 @@ static bool host_on(void) {   /* remote on (remote/host.json): nobody could ask 
 static void desk_apply(void) {
     cfg_load();
     D.host_on = host_on();
+#ifdef _WIN32
+    D.service = yr_svc_installed(YC_DESK_SERVICE);   /* (the service mode: its session process, not an agent of ours) */
+#endif
     bool want = D.allowed_here && D.allow && D.have_cfg && desk_can() && D.host_on;
+    if (D.service) {
+        D.wanted = want;
+        if (D.running && !D.sp_up) { D.stopping = true; agent_stop(); D.stopping = false; }   /* (an agent of ours before: ended) */
+        if (want) {
+            if (!D.sp_timer_on) { uv_timer_init(&CORE.loop, &D.sp_timer); uv_unref((uv_handle_t *)&D.sp_timer); D.sp_timer_on = true; }
+            uv_timer_start(&D.sp_timer, sp_try, 0, 2000);
+        } else sp_down();
+        yc_res_invalidate((yc_rkey){ RK_DESK, 0, 0, NULL });
+        return;
+    }
+    if (D.sp_up || D.sp_open) sp_down();
     D.wanted = want;
     if (want && !D.running) { D.why[0] = 0; D.nstarts = 0; start(); }
     if (want) pf_check();
@@ -409,6 +473,8 @@ void yc_desk_stop(void) {
     D.wanted = false;
     fail_asks("core-desk-off");
     if (D.tick_on) { uv_timer_stop(&D.tick); uv_close((uv_handle_t *)&D.tick, NULL); D.tick_on = false; }
+    if (D.sp_timer_on) { uv_timer_stop(&D.sp_timer); uv_close((uv_handle_t *)&D.sp_timer, NULL); D.sp_timer_on = false; }
+    sp_down();
     if (D.timer) { uv_timer_stop(&D.again); uv_close((uv_handle_t *)&D.again, NULL); D.timer = false; }
     agent_stop();
     if (PF.req) { yb_net_cancel(PF.req); PF.req = 0; }
@@ -429,14 +495,15 @@ static void on_written(uv_write_t *w, int st) {
 }
 
 static bool tell_agent(const char *line, size_t n) {
-    if (!D.running || !D.in_open) return false;
+    uv_stream_t *to = D.sp_up ? (uv_stream_t *)&D.sp : D.in_open ? (uv_stream_t *)&D.in : NULL;
+    if (!D.running || !to) return false;
     wjob *j = yb_calloc(1, sizeof *j);
     j->text = yb_malloc(n + 1);
     memcpy(j->text, line, n);
     j->text[n] = '\n';
     j->n = n + 1;
     uv_buf_t b = uv_buf_init(j->text, (unsigned)j->n);
-    if (uv_write(&j->w, (uv_stream_t *)&D.in, &b, 1, on_written) != 0) { free(j->text); free(j); return false; }
+    if (uv_write(&j->w, to, &b, 1, on_written) != 0) { free(j->text); free(j); return false; }
     return true;
 }
 
@@ -470,7 +537,44 @@ void yc_desk_open(uint32_t client, uint32_t seq, const char *key_hex, unsigned w
     D.nasks++;
 }
 
+/* the service installed or uninstalled: this program again as an administrator (Windows asks the person: UAC), on the
+ * BULK lane (it waits for the person and the installer); the answer a toast to the window that asked */
+#ifdef _WIN32
+typedef struct { bool install; int rc; char err[200]; uint32_t client; } admin_job;
+static void admin_work(void *u) {
+    admin_job *j = u;
+    char self[1024] = "";
+    if (!yr_self_path(self, sizeof self)) { j->rc = -1; yb_snprintf(j->err, sizeof j->err, "no path"); return; }
+    const char *args[] = { j->install ? "--desk-service-install" : "--desk-service-uninstall" };
+    j->rc = yr_run_admin(self, args, 1, j->err, sizeof j->err);
+}
+static void admin_after(void *u, bool ran) {
+    admin_job *j = u;
+    D.admin_busy = false;
+    fprintf(stderr, "ycode core: the desk service %s: %d %s\n", j->install ? "install" : "uninstall", ran ? j->rc : -2, j->err);
+    yc_msg *m = yc_msg_new(EV_TOAST);
+    m->s1 = yb_strdup(ran && j->rc == 0 ? (j->install ? YC_T("core-desk-service-on") : YC_T("core-desk-service-off")) : YC_T("core-desk-service-failed"));
+    m->i1 = ran && j->rc == 0 ? 1 : 2;
+    m->to = yc_client_bit(j->client);
+    yc_emit(m);
+    free(j);
+    desk_apply();
+}
+#endif
+
 void yc_desk_command(int op, int64_t arg) {
+    if (op == YC_DESK_INSTALL || op == YC_DESK_UNINSTALL) {
+#ifdef _WIN32
+        if (D.admin_busy) return;
+        D.admin_busy = true;
+        admin_job *j = yb_calloc(1, sizeof *j);
+        j->install = op == YC_DESK_INSTALL;
+        j->client = yc_requester_now();
+        yb_task_opts o = { .lane = YC_LANE_BULK, .prio = YC_PRIO_VISIBLE, .flags = YB_TASK_KEEP, .serial = "desk-admin" };
+        yb_sched(&o, admin_work, admin_after, j);
+#endif
+        return;
+    }
     if (op == YC_DESK_DROP) { static const char drop[] = "{\"msg\":\"drop\"}"; tell_agent(drop, sizeof drop - 1); return; }
     if (op != YC_DESK_ALLOW) return;
     save_job *j = yb_calloc(1, sizeof *j);
@@ -494,8 +598,14 @@ char *yc_res_desk_now(yc_rkey key, size_t *n, char **err) {
     char why[200];
     yb_snprintf(why, sizeof why, "%s", D.why);
     for (char *c = why; *c; c++) if (*c == '"' || *c == '\\' || (unsigned char)*c < 0x20) *c = '_';
-    char *head = yb_printf("{\"allow\":%s,\"can\":%s,\"host\":%s,\"running\":%s,\"why\":\"%s\",\"viewers\":[", D.allow ? "true" : "false",
-                           desk_can() ? "true" : "false", D.host_on ? "true" : "false", D.running ? "true" : "false", why);
+#ifdef _WIN32
+    bool service_can = true;
+#else
+    bool service_can = false;
+#endif
+    char *head = yb_printf("{\"allow\":%s,\"can\":%s,\"host\":%s,\"running\":%s,\"service\":%s,\"service_can\":%s,\"admin_busy\":%s,\"why\":\"%s\",\"viewers\":[",
+                           D.allow ? "true" : "false", desk_can() ? "true" : "false", D.host_on ? "true" : "false", D.running ? "true" : "false",
+                           D.service ? "true" : "false", service_can ? "true" : "false", D.admin_busy ? "true" : "false", why);
     yb_buf_puts(&b, head);
     free(head);
     for (int i = 0; i < v.n; i++) {

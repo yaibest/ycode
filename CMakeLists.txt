@@ -304,7 +304,7 @@ if(YCODE_NPF)   # batch 9 step 2: the remote host's helper (core/remote/host.c) 
     target_link_libraries(ycode PRIVATE npf_common)
     target_compile_definitions(ycode PRIVATE YCODE_NPF)
     if(YC_DESK)   # plan 19: the remote desktop's host side (core/remote/desk.c, src/desk/) on libyremote
-        target_sources(ycode PRIVATE src/core/remote/desk.c src/desk/agent.c src/ui/desk/deskui.c)
+        target_sources(ycode PRIVATE src/core/remote/desk.c src/desk/agent.c src/desk/service.c src/ui/desk/deskui.c)
         target_link_libraries(ycode PRIVATE yremote_core yremote_ui)
         target_compile_definitions(ycode PRIVATE YC_HAVE_DESK)
     else()

@@ -396,3 +396,6 @@ core-desk-timeout = 那台电脑的远程桌面没有回应。
 core-desk-screen = 那台电脑没有给 YCode 屏幕录制权限。
 core-desk-platform = 那台电脑的远程桌面还没上它的平台。
 core-desk-refused = 那台电脑拒绝了远程桌面。
+core-desk-service-on = 远程桌面的系统服务装好了。
+core-desk-service-off = 远程桌面的系统服务卸载了。
+core-desk-service-failed = 远程桌面的系统服务没能改动（需要管理员）。
