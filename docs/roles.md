@@ -2,12 +2,24 @@
 
 设计：[`docs/design/roles/`](design/roles/)。计划：[第 8 批](plans/08-roles.md)。
 
-> **2026-12-23（第 21 批第 3 步）起角色和 bot 是两样东西**：角色是一次活由谁干、怎么干，没有文件夹和记忆；bot 的定义在它自己的记录里。下面写到“家”“作为 bot”“启用”的地方是拆开以前的样子，现在的见 [`bots.md`](bots.md) 的“第 21 批第 3 步”。`roles.json` 是版本 2：`enabled`、`sessions`、`bot`、`dispatch`、`model_free` 还读得进来，不再写；`agent` 可以为空。
+**角色**是“一次活由谁干、怎么干”：它怎么做事、什么时候该叫它、跑在哪个 agent 上、什么权限、哪些技能和 MCP。它没有文件夹、没有记忆、不会自己醒来；有这些的是 **bot**，见 [`bots.md`](bots.md)。两者 2026-12-23（第 21 批第 3 步）分开；12-01 是“bot 引用角色”，12-02 到分开之前“只有 bot 一种东西”，过程在 git 历史里。
+
+## 现在的样子（2026-12-23）
+
+- **字段**（`core/agent/roles.h` 的 `yc_role`）：名字、头像、背景（它怎么做事，进系统提示）、擅长（什么时候叫它，进名册）、agent、模型、强度、速度、权限模式、技能和 MCP 的名单、默认开工作树、可以被派活（`callable`）。
+- **`agent` 可以为空**：谁派的就用谁的 agent（草稿里是草稿选的那个）。权限写的是某个 agent 的模式名，跑在别的 agent 上时换成一样宽的那一档（`yc_role_mode_on`，宽窄见 `core/agent/modes.c`）。
+- **派得动它吗**（`yc_role_may_call`）：主人点了名就行；agent 自己要派，得角色开着 `callable`。bot 只有主人点名才派得动，名册里没有它。
+- **角色自己定了模型或强度，派活的 agent 就不能换**；没定的随它填。
+- **`roles.json` 版本 2**（`YC_ROLES_VERSION`）：旧的 `enabled`、`sessions` 和 `callable` 三个都开才读成 `callable`；`bot`、`dispatch`、`model_free` 读得进来，不起作用，也不再写。bot 从里面拆出去的迁移见 `bots.md` 的“从旧版本来的数据”。
+- **bot 走同一条路**：bot 的定义也是一个 `yc_role`，id 是 `bot:<n>`，`yc_role_find` 两种都认；`RK_ROLES` 里另放在 `"bots"`。所以会话的 `role`、续接身份、背景、名单没有第二套代码。
+- **界面**（`views/roles.c`）：设置的“角色”页，一行一个；一个都没有时给三个现成的可以直接用。卡片先是名字、什么时候叫它、它怎么做、跑在哪、权限、agent 能不能自己派给它，其余在“更多”里。下面一节是“agent 本身”，每行可以“复制成角色”。字段和 bot 的设置共用 `views/roleform.c`：保存时以读到的那份 JSON 为底，只改表单里有的字段，不会清掉手写进去的。
+
+下面按做的先后记，写到“启用”“四个开关”的地方是当时的样子，以上面为准。
 
 ## 第 1 步：角色本体（2026-12-01）
 
 - **数据**：`<数据目录>/roles.json`（0600，可以手改），`{"roles": [...], "agents": {"<agent>": {"skill", "callable"}}}`。`core/agent/roles_json.c` 解析和写出（纯函数，`fuzz_roles`：解析任何字节，读出来的守规则，写出再读回一样）：id 是字母、数字、连字符，最长 32；名字不能空、不能有换行和 `/ . \ : @ "`，最长 64；背景最长 16 KB、擅长最长 200 字，超出的整个角色不收并说明原因（消息 id 一行一个，弹成提示）；同一个 id 第二次出现的不要；空字符串等于没设；最多 64 个。`agents` 里是隐含角色（每个 agent 本身）的“擅长”和“可以被派活”。
-- **core**（`core/agent/roles.c`）：启动时读一次（读坏了保留原来的并提示）；`RK_ROLES` 从内存算（`_now`），形状和文件一样；`CMD_ROLE`：`YC_ROLE_SET`（blob 是一个角色的 JSON 对象，同 id 替换，名字不分大小写不能重）、`YC_ROLE_DELETE`、`YC_ROLE_AGENT`（某个 agent 的擅长和开关）、`YC_ROLE_BOT_AGENT`（12-12，bot 页标题栏的选择：s1 角色、s2 agent；换了 agent 就清掉它的模型、强度、速度，头像是旧 agent 的标志时换成新的，家里跟着它的会话跟到新的，见 `docs/bots.md` 的 P5）。写文件在 IO 车道上（同一个串行键，按顺序，先写临时文件再改名）。角色是引用：改了下次启动会话时生效。
+- **core**（`core/agent/roles.c`）：启动时读一次（读坏了保留原来的并提示）；`RK_ROLES` 从内存算（`_now`），形状和文件一样；`CMD_ROLE`：`YC_ROLE_SET`（blob 是一个角色的 JSON 对象，同 id 替换，名字不分大小写不能重）、`YC_ROLE_DELETE`、`YC_ROLE_AGENT`（某个 agent 的擅长和开关）、`YC_ROLE_BOT_AGENT`（bot 页标题栏的选择：s1 bot、s2 agent；换了 agent 就清掉它的模型、强度、速度）。写文件在 IO 车道上（同一个串行键，按顺序，先写临时文件再改名）。角色是引用：改了下次启动会话时生效。
 - **线程的角色**：schema 21 给 threads 加 `role`；`EV_THREAD` 的 blob 带它，UI 的 `ui_thread.role`。新会话：草稿的选择里有 `"role"` 时，core 用这个角色的 agent，起始选项（模型、强度、速度）垫在草稿自己的选择下面（`yc_role_want`）。换人：`CMD_SET_AGENT` 的 agent 可以是 `role:<id>`；没说过话的会话直接换，说过话的照 G20 在下一条消息时换；续接身份变成“续接身份 + `#` + 角色”（没有角色时和原来一样，以前停放的会话还认得），同一个档案换角色就是换一个会话（J3）。
 - **背景交给 agent**（J2）：Claude Code 用 `--append-system-prompt-file <数据目录>/run/role-<线程>.md`（0600，每次启动重写，续接时用的也是新的；和 MCP 的配置文件一样在 loop 上写，最多 16 KB）；Codex 是 `thread/start` 和 `thread/resume` 的 `developerInstructions`；ACP 没有系统提示，新会话（`session/new`）的第一条消息前面加 `[ycode role: 名字]\n背景\n[/ycode role]\n\n`。
 - **界面**：设置的“角色”页（`views/roles.c`）：每个角色一行（agent 的名字、编辑、删除）、“添加角色…”打开对话框（名字、agent、模型、强度、最多允许、背景、擅长、四个开关）；下面一节“作为角色的 agent”，每个 agent 一个擅长的输入框（离开或回车时存）和“别人可以把活派给它”。**和设计的不同**：agent 的擅长和开关放在角色页而不是 Agent 页，两样东西在一处。输入框的 agent 选择块（草稿和说过话的会话的切换菜单）在 agent 下面列出角色，选了角色时块上显示角色的名字。
@@ -82,35 +94,16 @@
 - **正在跑的 agent 自己报的技能合进表**（J30，12-02）：Codex 的 `skills/list`（启用的，路径去掉 `/SKILL.md` 当文件夹，来源是 pluginId 或 scope）、Claude 的 `initialize` / `commands_changed` 里不是内置的（2.1.319 的 `builtin` 字段；老版本按说明末尾没有括号算内置），驱动用 `yc_skill_report_add` 拼成行交给 `yc_skills_reported`，core 按 agent 记最近一份（内存里，最多 16 个 agent、每个 64 KB，满了换掉最旧的；同样的再来不重算）。`yc_skills_dirs` 把它们作为 `#rep` 行交给 IO 车道（最多 256 行），扫描时：表里已有这个名字的标“X 报告有这个技能”（它的标志也加上）；没有的，Codex 的一律成一行，Claude 的只在来源不是 “(user)” / “(project)” 时成一行（那两种这里本来就扫，扫不到的是自定义命令，不是技能），比如 “(claude.ai sync)”、插件的；说明里的来源括号去掉，放在“报告”那一句后面。实测（2.1.319）：`initialize` 的 97 个命令里 30 个 “(user)”、13 个 “(claude.ai sync)”。自测 SKILLREP（mock Claude 报 pdf (user)、synced-skill (claude.ai sync)、code-review (user)；mock Codex 报 mock-skill；截图 `skills-reported`）。
 - J32 按会话停用、J33 按角色限定：要先在真实的 Claude（`--settings` 里的 `skillOverrides`、`--plugin-dir`）和 Codex（`thread/start` 的 `config` 里的 `skills.config`、`skills/extraRoots/set`）上核对，会用额度。
 
-## 第 6 步：bot 引用角色（2026-12-01）
-
-- schema 23 给 `bots` 加 `role_id`。新建 bot 时同时建一个角色（`yc_role_for_bot`：名字是 bot 的名字，重名时加 “ (bot)”；agent 是选的那个；背景是填的人设；不开工作树、不能被别人自动派活），bot 记下它的 id，**不再写 `SOUL.md`**。bot 文件夹里的会话以这个角色跑（`cmd_new_thread`：agent 取角色的，`t->role` 是它），人设就作为系统提示交给 agent（J2），换了项目也跟着走。`AGENTS.md` 去掉 SOUL.md 那一节，写“你是谁由主人写好，随系统提示给你”（`yc_bot_agents_md_ex` 的 `by_role`）。
-- 以前的 bot（`role_id` 为空）照旧用 `SOUL.md`；角色被删了的也退回这样。`bots` 表里的 `agent`、`model`、`mode` 三列先留着（以前的 bot 要用），没有删列。
-- `EV_BOT` 的 `s4` 是它的角色；bot 的自动化对话框底部多一个“它是谁…”，打开角色的编辑框。
-- 自测 BOT 改成断言：`AGENTS.md` 里没有人设原文而是“随系统提示给你”、没有 `SOUL.md`、bot 有一个叫 Daily 的角色。
-
-## 第 7 步：bot 和角色合一（2026-12-02，设计 J7）
-
-- **一个东西**：界面上只有 bot，代码里还叫 role（`roles.json`、`RK_ROLES`、`CMD_ROLE`、`t->role` 都不改名）。`bots` 表的一行是这个 bot 的**家**（文件夹、项目、暂停、自动化挂在上面），用 `role_id` 指着它，一个 bot 最多一个家。
-- **`sessions`**（`roles.json` 里只在关掉时写 `"sessions": false`，读的时候没有就是开）：关掉的不进输入框的执行者菜单、切换菜单、`@` 列表（`composer.c`），不进名册，`yc_role_may_call` 拒绝（“只在自己的家里干活”）；`cmd_new_thread` 里草稿选了它、而这个项目不是它的家时不用它。单元测试 `test_roles` 断言写出再读回不变。
-- **`bot`**（12-10）：关掉就只是角色，不显示成 bot（侧栏、bot 页、家、自动化）；总开关 `bots.enabled` 默认关时所有角色都这样。见 `docs/bots.md` 的“默认关闭，和‘只是角色’”。
-- **家按需建**：`CMD_BOT_CREATE` 的 `s4` 是一个 bot 的 id 时给它建家（名字和 agent 取它自己的；已经有家、找不到、agent 不在都拒绝并提示）。“新建 bot…”（`s1`–`s3`）照旧建 bot 加家：名字和任何 bot 重名就拒绝（不再加 “ (bot)”），建出来的定义不能被自动派活、默认开工作树。建家失败时 bot 本身留着（就是一个没有家的 bot）。
-- **名字跟着走**：`YC_ROLE_SET` 之后 `yc_bot_role_changed`：家的名字（`bots.name`，也是 `AGENTS.md` 的标题）和它的项目名（新的 `yc_project_rename`，`yc_store_rename_project`）跟着 bot 改。`YC_ROLE_DELETE` 先 `yc_bot_role_gone`：有家就连家一起删（文件夹进废纸篓）。`CMD_BOT_DELETE` 现在是“拆掉家”：bot 留着。
-- **迁移**（`yc_bots_load`，启动时，在读完 `roles.json` 之后）：角色不在了的当成没有角色；没有角色的在 IO 车道读 `SOUL.md`，回到 loop 上 `yc_role_for_bot(..., suffix_if_taken)` 建一个，重名时加 “ (bot)”；有角色、名字是 “X (bot)” 而没有别的叫 X 的，改回 X；最后家的名字跟着 bot。`bots` 的 `agent`、`model`、`mode` 三列留着不删（老版本回退时要读），家的 agent 一律取它的 bot 的（`agent_of`）。
-- **改了 bot 的 agent，家里已有的会话跟着换**（12-04，用户发现 bot 换成反重力后主会话还显示 Claude Code）：`yc_bot_role_changed` 调 `yc_bot_threads_follow`（`core.c`）：家里角色是这个 bot 的（或没有角色的老会话）、不是子会话的，照 `CMD_SET_AGENT role:<id>` 的规则换：没说过话的立即换，说过话的记成下一条消息换（G20，`agent_next`）；没加载的会话只记下选择，不为它读条目。窗口不能给 bot 的会话发 `CMD_SET_AGENT`，所以输入框的 agent 块（不可点）有 `agent_next` 时显示下一条消息的 agent。别的角色在家里开的会话不动。自测 BOT 的 `follows`。
-- **界面**（`views/roles.c`）：设置里的“角色”页改名“Bot”，下面一节“agent 本身”每行多一个“复制成 bot”（打开新 bot 的对话框，agent 和擅长预先填好）；每行的说明标“有家”、“只在家里”。对话框多了“在别的会话里使用”开关和“家”一节：没有家时一个“给它建家”；建家期间“正在建它的家…”；有家时路径（`~` 缩写、中间省略）、“打开”（关掉设置，选中它的项目、开一个草稿）、“自动化…”、“拆掉它的家”（先确认）。删除一个有家的 bot 先确认。**对话框保存时以它读到的那份 JSON 为底**，只改对话框里有的字段：以前保存会把对话框里没有的 `skills`、`mcp`、`mcp_only` 清掉（12-02 发现的，一并修了）。自动化对话框底部的按钮改叫“编辑 bot…”（`ui_role_open`）。
-- 自测 ROLES 加了 `kept`（手写进去的 `mcp` 在对话框保存后还在）、`hidden`（关掉 `sessions` 后 `@Reviewer` 认不出来）、`homed`（给它建家：项目名是它的名字、有 `AGENTS.md`、没有 `SOUL.md`；截图 `role-home`，对话框滚到底）、`renamed`（改名后家的名字和项目名跟着变）、`down`（拆掉家，bot 还在）、`deleted`（再建家后删 bot，家一起没了）。自测 BOT 第二次运行前 `run.sh` 从 `roles.json` 删掉它的角色、在它文件夹里放一个 `SOUL.md`，第二次运行断言 `moved`：又有了一个叫 Daily 的 bot，背景是 `SOUL.md` 的内容。
-
 ## 派活时的模型和强度（12-04）
 
 - **`start_thread` 的 `model`、`effort`**（`mcp.c`，取值由 `roles.c` 的 `yc_role_start_choice` 决定）：可选；放进新会话的起始选项（`model`、`thought_level`），和草稿的选择走同一条路（Claude 是 `--model` / `--effort`）。
   - 模型必须是目标 agent 报告过的（`yc_agent_opts_of`，档案在报告前用它自己的模型表）；不对就拒绝，回复里列出可选的值；从没报告过也拒绝（“先别填”）。
   - 强度报告过就校验；没报告过就照原样交给 agent：强度是它上一个会话那个模型的档位，换了模型可能不同或没有（实测 mock 第一轮时 `get_settings` 还没答，强度未知）。
-  - 交给 bot：bot 自己设了模型或强度时，要换成别的，需要 bot 打开“派活的人可以换它的模型和强度”（`roles.json` 的 `model_free`，默认关）；没设的随便填。bot 自己的值仍由 `yc_role_want` 垫在下面（只补没给的）。
+  - 交给角色：它自己定了模型或强度时不能换成别的；没定的随便填。它自己的值仍由 `yc_role_want` 垫在下面（只补没给的）。
   - 交给 agent 本身：没填时用人在“agent 本身”那一行选的默认（`roles.json` 的 `agents.<id>.model` / `effort`；`YC_ROLE_AGENT` 的 `s3`、`s4`，发的时候四样一起发）。
-- **名册**：短名册（MCP 的 instructions）每行带 bot / agent 的默认模型和强度，bot 设了且不许换的标 “its model and effort fixed”；`list_roles`（`yc_roles_roster_ex(.., true)`）每行下面再列可选的 `models:`、`efforts:`（每类最多 24 个，多的计数）。
-- **界面**：设置“Bot”页“agent 本身”每行的第二行：模型和强度合在一个选择框里（菜单里先列模型、再列强度，第一项“agent 的默认”；没报告过时一行灰字说明），旁边是“擅长”。两样都放在名字下面单独一行（放在名字右边时 900×700 里会把名字挤掉、开关挤出窗口）。每行的选项各自缓存（`ROW_OPTS`，按 agent 和资源版本解码，第一次显示时分配）。bot 对话框多了“派活的人可以换它的模型和强度”开关。
-- 自测 PICKMODEL（mock Claude “pick models”，先说一轮让强度报告出来）：名册里列出模型、错的模型和强度被拒、按要求的模型和强度启动（`mock-claude-starts` 里 `model=default effort=high`）、没填时用“agent 本身”设的默认（`model=small`）、设置页那一行显示它（截图 `agent-models`，900×700 和默认大小都看过）。单元测试 `test_roles`、`fuzz_roles` 覆盖 `model_free` 和 agent 的模型、强度读写一致。
+- **名册**：短名册（MCP 的 instructions）每行带角色 / agent 的默认模型和强度，角色自己定了的标 “its model and effort fixed”；`list_roles`（`yc_roles_roster_ex(.., true)`）每行下面再列可选的 `models:`、`efforts:`（每类最多 24 个，多的计数）。
+- **界面**：设置“角色”页“agent 本身”每行的第二行：模型和强度合在一个选择框里（菜单里先列模型、再列强度，第一项“agent 的默认”；没报告过时一行灰字说明），旁边是“擅长”。两样都放在名字下面单独一行（放在名字右边时 900×700 里会把名字挤掉、开关挤出窗口）。每行的选项各自缓存（`ROW_OPTS`，按 agent 和资源版本解码，第一次显示时分配）。
+- 自测 PICKMODEL（mock Claude “pick models”，先说一轮让强度报告出来）：名册里列出模型、错的模型和强度被拒、按要求的模型和强度启动（`mock-claude-starts` 里 `model=default effort=high`）、没填时用“agent 本身”设的默认（`model=small`）、设置页那一行显示它（截图 `agent-models`，900×700 和默认大小都看过）。单元测试 `test_roles`、`fuzz_roles` 覆盖 agent 的模型、强度读写一致。
 - DISPATCH 自测原来就时好时坏（12-04 在改动前的 HEAD 上 3 次失败 2 次：`as_role=0 reported=0`，等报告超时），不是这次引入的，12-05 查过：复现不出来，等待放宽到 60 秒并在超时时打出诊断，见 `docs/testing.md` 的“偶发的失败”。
 
 ## agent 之间的消息按卡片显示（J60a，第 12 批第 2 步，2026-12-05）
@@ -154,10 +147,10 @@
 
 ## 跨项目派活（J55，第 12 批第 8 步，2026-12-08）
 
-- **人来定 bot 能去哪**：bot 对话框“家”一节的最后一段“可以去的项目”：“所有项目”开关，关着时是可搜索的勾选列表（`cui_virtual_list`，最多 240 高，路径中间省略）；只列添加过（确认过信任）的项目，不列 bot 的家；最多勾 256 个（`PJ_MAX`、core 的 `BOT_PROJECTS_MAX`）。随“保存”发 `CMD_BOT_PROJECTS`（`{all, ids}`），存在 `bots.projects`（schema 18 留的列，不加迁移）；`EV_BOT` 的 blob（J51 的设置）里多一个 `"projects"` 带回来。
-- **范围每次调用时判断**：`mcp.c` 的 `reaches(caller, project)`：自己的项目；调用者是 bot 家里的会话（`home_bot`：没有工作树）时，再加 `yc_bot_may_go`（“所有项目”是除别的 bot 的家以外的全部，否则列表里的；项目删了就不算）。`visible()` 用它，所以 `read_thread`、`wait_thread`、`send_to_thread`、`stop_thread` 一并按它（会话 id 全局唯一，`read_thread` 不另加 `project`）。人改了列表，下一次调用就按新的。
-- **`project` 参数**：`start_thread`、`list_threads` 加 `project`（id 或名字；名字先按原样、再不分大小写匹配，只在能去的里找）；去不了或没有就拒绝，bot 家里的会话会附上能去的列表。`start_thread` 的这一项先于角色检查，拒绝说的是项目。子会话建在目标项目里，从那个项目的 HEAD 开（不带发起者的 `from`），默认开工作树；任务里写“来自项目 X 的会话 N”，报告头写“在项目 X”。
-- **`list_projects`**：只给 bot 家里的会话（和记忆工具一起列）：id、名字、路径、在跑的会话数；家排第一，最多 300 行。没有分支：取分支要跑 git，不在 loop 上做。
+- **人来定 bot 能去哪**：bot 设置里“负责的项目”：“所有项目”（默认，第 21 批起），关着时是可搜索的勾选列表（`cui_virtual_list`，最多 240 高，路径中间省略）；只列添加过（确认过信任）的项目，不列 bot 的文件夹；最多勾 256 个（`PJ_MAX`、core 的 `BOT_PROJECTS_MAX`）。随“保存”发 `CMD_BOT_PROJECTS`（`{all, ids}`），存在 `bots.projects`（schema 18 留的列，不加迁移）；`EV_BOT` 的 blob（J51 的设置）里多一个 `"projects"` 带回来。
+- **范围每次调用时判断**：`mcp.c` 的 `reaches(caller, project)`：自己的项目；调用者是 bot 文件夹里的会话（`home_bot`：没有工作树）时，再加 `yc_bot_may_go`（“所有项目”是除别的 bot 的文件夹以外的全部，否则列表里的；项目删了就不算）。`visible()` 用它，所以 `read_thread`、`wait_thread`、`send_to_thread`、`stop_thread` 一并按它（会话 id 全局唯一，`read_thread` 不另加 `project`）。人改了列表，下一次调用就按新的。
+- **`project` 参数**：`start_thread`、`list_threads` 加 `project`（id 或名字；名字先按原样、再不分大小写匹配，只在能去的里找）；去不了或没有就拒绝，bot 的会话会附上能去的列表。`start_thread` 的这一项先于角色检查，拒绝说的是项目。子会话建在目标项目里，从那个项目的 HEAD 开（不带发起者的 `from`），默认开工作树；任务里写“来自项目 X 的会话 N”，报告头写“在项目 X”。
+- **`list_projects`**：只给 bot 自己的会话（和记忆工具一起列）：id、名字、路径、在跑的会话数；它自己的文件夹排第一，最多 300 行。没有分支：取分支要跑 git，不在 loop 上做。
 - **目标项目的会话列表**：被另一个项目的会话驱动的会话，在它所在项目的组里，项目自己的会话下面有一行“由 X 派来（n）”（X 是驱动它的会话所在的 bot，否则是那个会话的标题），子会话缩进一级（`KIT_CHILD_INDENT`）挂在下面，点开就是被调度会话的对话页（J53 的说话、接管、停止都在）。在驱动者那边照旧由驱动者那一行计数。
-- **自测** CROSSPROJECT（第 8 组，`run.sh` 先建第二个仓库）：bot “Roamer” 家里的 mock Claude 会话三次去另一个项目：没列时被拒（`list_projects` 在工具里）；列上后 `list_projects` 有它、子会话开在那里、`list_threads` 能看到；再去掉后同一个令牌又被拒。那个项目的列表画出“由 Roamer 派来”，报告写了项目名；截图 `cross-project`、`cross-dialog`（900×700 看过）。
-- 踩到的：测试里 bot 叫 “Far”，它的家（项目名也是 Far）和要去的 “far” 不分大小写相同，名字先撞上了家。所以名字先按原样匹配。
+- **自测** CROSSPROJECT（第 8 组，`run.sh` 先建第二个仓库）：bot “Roamer” 的 mock Claude 会话三次去另一个项目：没列时被拒（`list_projects` 在工具里）；列上后 `list_projects` 有它、子会话开在那里、`list_threads` 能看到；再去掉后同一个令牌又被拒。那个项目的列表画出“由 Roamer 派来”，报告写了项目名；截图 `cross-project`、`cross-dialog`（900×700 看过）。
+- 踩到的：测试里 bot 叫 “Far”，它的文件夹（项目名也是 Far）和要去的 “far” 不分大小写相同，名字先撞上了它自己。所以名字先按原样匹配。

@@ -394,7 +394,7 @@ static void migrate(void) {
     };
     if (user_version() < 36 && !migrate_to(36, to36, sizeof to36 / sizeof to36[0])) return;
     /* 37 (bot step 3): a bot's channels, the events they brought (a repeat known by its key), which thread a place
-     * talks in, and the answers waiting to go (docs/bots.md, step 3) */
+     * talks in, and the answers waiting to go (docs/bots.md) */
     static const char *const to37[] = {
         "CREATE TABLE IF NOT EXISTS bot_channels(id INTEGER PRIMARY KEY, bot_id INTEGER NOT NULL, kind TEXT NOT NULL,"
         " enabled INTEGER NOT NULL DEFAULT 1, owner TEXT, members TEXT, saved TEXT, created INTEGER NOT NULL)",

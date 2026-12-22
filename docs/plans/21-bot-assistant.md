@@ -2,7 +2,7 @@
 
 [计划总览](README.md) · 设计：[bot 重做](../design/bot/assistant.md)（BT1–BT14）
 
-**状态**：2026-12-23 立项，同一天用户让开工，在分支 `ycode/bot-21`（工作树 `.worktrees/bot21`）上做。
+**状态**：2026-12-23 立项，同一天用户让开工，在分支 `ycode/bot-21`（工作树 `.worktrees/bot21`）上做完第 0–7 步；还没合进 master。还没做的是“用一周”：真实的 GitLab 只用替身试过。
 
 ## 目标
 
@@ -28,8 +28,8 @@
 | 3 | 角色和 bot 拆开：`bots.def`、`bot:<id>`、迁移和备份；角色的新卡片、三组选择器、三个模板；`roles.json` 的旧字段；去掉旧的词和开关 | BT1、BT2、BT10 | 2 | 自测 BOTSPLIT；用用户 `~/.ycode` 的**拷贝**试迁移：两个 bot、9 个对话、人设都在，“角色”页是空的；`fuzz_roles` 60 秒 |
 | 4 | bot 页：`RK_BOT_HOME`、概况四节、标题菜单里的对话、设置六项和高级 | BT8、BT13 | 3 | 改过的 BOTPAGE 通过；900×700、1100×600 用 60 条以上的数据看过；概况打开时每帧构建不超过 1 ms；手机能看、能答“等你” |
 | 5 | 做完（12-23）：BOTNEW 通过（`@bot` 在它自己的项目里、答复回到原会话、权限取窄的，都有断言）；真实的 claude-code（haiku）第一次见面走通 |
-| 6 | 渠道接口的三处 | BT11 | 3 | 假渠道只动它自己的文件、登记表、`.ftl`；BOTTG 照旧通过；旧的 `bots.json` 读得进来（12-23 做完：`docs/bots.md`“第 6 步”） |
-| 7 | 收尾：文档（`docs/bots.md` 重写，`docs/roles.md` 跟着改，旧设计标“已被取代”的段落清理），CLAUDE.md 的“方向与边界”加上角色 / bot 的定义和“bot 默认完全访问”；**全量 `tests/run.sh`**，批结束 | BT14 | 1–6 | 全量通过；`tools/fuzz.sh replay` 通过；`tests/bench.sh` 默认项不 OVER |
+| 6 | 渠道接口的三处 | BT11 | 3 | 假渠道只动它自己的文件、登记表、`.ftl`；BOTTG 照旧通过；旧的 `bots.json` 读得进来（12-23 做完：`docs/bots.md` 的“渠道”） |
+| 7 | 收尾：文档（`docs/bots.md` 重写，`docs/roles.md` 跟着改，旧设计标“已被取代”的段落清理），CLAUDE.md 的“方向与边界”加上角色 / bot 的定义和“bot 默认完全访问”；**全量 `tests/run.sh`**，批结束 | BT14 | 1–6 | 全量通过；`tools/fuzz.sh replay` 通过；`tests/bench.sh` 默认项不 OVER（12-23 做完：结果在 `docs/testing.md`“偶发的失败”第 21 批那条） |
 
 ```
 0 ──► 1 ──► 2 ──► （用一周）──► 3 ──► 4 ──► 5 ──► 7
@@ -77,4 +77,6 @@
 | 2 | 做完（12-23）：BOTASK 三次启动通过；`fuzz_toolargs` 60 秒 278 万次无崩溃；BOTWATCH 真实 Claude、Codex、Antigravity 各一次，改了以后 22–29 秒说出来，没变化时不花 token |
 | 3 | 做完（12-23）：BOTSPLIT 通过；`~/.ycode` 的拷贝迁移对了（两个 bot、9 个会话、人设都在，角色页空）；`fuzz_roles` 60 秒无崩溃；渠道的“用完全访问”开关也在这一步做了 |
 | 4 | 做完（12-23）：BOTPAGE 在 1100×600、900×700 用 32 个自动化、63 次运行看过，概况每帧 0.12–0.32 ms（带 ASan）；手机两个应用都能看、能答，各有一个自动测试 |
-| 5–7 | 未开始 |
+| 5 | 做完（12-23）：BOTNEW 通过；真实 Claude（haiku）第一次见面走通 |
+| 6 | 做完（12-23）：BOTCHAN（假渠道，两次启动）、BOTTG 通过；`fuzz_channel`、`fuzz_telegram` 60 秒无崩溃；顺带修了 `{secret}` 把令牌发进聊天的漏洞（0.10.0 里还有） |
+| 7 | 做完（12-23）：文档；全量 434 过，三项失败改好或重跑过；`tools/fuzz.sh replay` 过；`tools/check-cross.sh` 查出 Windows 上 `tell` 和 `<io.h>` 重名，改了；基准超的几项 master 上同样超 |

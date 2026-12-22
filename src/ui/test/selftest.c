@@ -3195,7 +3195,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
         }
         if (yb_now() - S.step_t > 1.5 && selftest_bots()) break;   /* batch 21: bottests.c */
         if (getenv("YCODE_SELFTEST_BOTTG") && yb_now() - S.step_t > 1.5) {
-            /* bot step 3 (docs/bots.md), against tests/mock_telegram.py (YCODE_NET_TEST_MAP): a Telegram channel set with
+            /* a channel (docs/bots.md), against tests/mock_telegram.py (YCODE_NET_TEST_MAP): a Telegram channel set with
              * no owner (a member 8): the first private message (from 7) is told to wait and shows on the desktop; made the
              * owner there; then the owner's message answered in a thread of its home, a stranger (9) told no and its
              * request let in from the card, a group message not naming it left alone, one naming it answered, a bot's
@@ -10380,7 +10380,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 for (int k = 0; k < 2; k++) {
                     yc_msg *l = yc_msg_new(CMD_BOT_LIMITS);
                     l->ver = (uint64_t)bs[k]->id;
-                    l->s1 = yb_strdup(k == 0 ? "{\"resume\":true}" : "{\"resume\":false}");
+                    l->s1 = yb_strdup(k == 0 ? "{\"resume\":true,\"mode\":\"default\"}" : "{\"resume\":false,\"mode\":\"default\"}");   /* (batch 21: full access unless its owner says less, and nothing would wait) */
                     yc_core_send(l);
                     yc_msg *m = yc_msg_new(CMD_AUTOMATION_SET);
                     m->s1 = yb_printf("{\"bot\":%lld,\"name\":\"%s\",\"schedule\":\"0 0 29 2 *\",\"test_next_in\":2,\"grace\":60,\"prompt\":\"write it please\"}",

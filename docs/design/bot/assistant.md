@@ -2,7 +2,7 @@
 
 [设计总览](../README.md) · 计划：[第 21 批](../../plans/21-bot-assistant.md) · 同组：[bot](bot.md)、[记忆](memory.md)、[bot 页](page.md)、[渠道接口](channel-interface.md)、[渠道和安全](channels-security.md) · 相关：[角色](../roles/roles.md)、[派活链](../roles/chain.md)、[代为同意](../agent/auto-approve.md)
 
-2026-12-23 和用户讨论后定的方向，**只有设计，还没有实现**。和同组旧文档不一致时以这份为准：它取代 [角色](../roles/roles.md) 的 J7（12-02 的“只有 bot 一种东西”）、[bot 页](page.md) 的五个标签、[渠道和安全](channels-security.md) 的“权限不放宽”。
+2026-12-23 和用户讨论后定的方向，同一天实现（第 21 批，BT11 里说的除外）；现在的样子见 [`docs/bots.md`](../../bots.md) 和 [`docs/roles.md`](../../roles.md)。和同组旧文档不一致时以这份为准：它取代 [角色](../roles/roles.md) 的 J7（12-02 的“只有 bot 一种东西”）、[bot 页](page.md) 的五个标签、[渠道和安全](channels-security.md) 的“权限不放宽”。
 
 **一句话**：bot 是一个有名字、有记忆、会自己醒来的助手。主人只和它说话，它替主人盯事、派活、汇报，需要主人决定时才来问。
 

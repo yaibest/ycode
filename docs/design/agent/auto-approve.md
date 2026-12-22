@@ -80,7 +80,7 @@
 
 ## AA8 agy：先用它自己的，再补“完全访问”
 
-**2026-12-23 做了启动参数这一半**（第 21 批第 1 步）：`agents.json` 的 `full_arg`，在模式列表里多出“完全访问”，见 [`docs/bots.md`](../../bots.md) 的“第 21 批第 1 步”。
+**2026-12-23 做了启动参数这一半**（第 21 批第 1 步）：`agents.json` 的 `full_arg`，在模式列表里多出“完全访问”，见 [`docs/bots.md`](../../bots.md) 的“权限”。
 
 - agy 的 `auto` 模式本身就是“安全的自动放行、不可逆的才问”。和 AA 合起来是“agy 放行安全的，ycode 答它升级上来的”。
 - agy 在 `auto` / `accept-edits` 下给 `tool_call` 和 `session/request_permission` 带 `_meta.antigravity.autoReview`（升级的原因，`initialize` 里 `agentCapabilities._meta.antigravity.autoReview: true` 声明），经 [ACP 的 `_meta` 层](acp-meta.md) 读出来：卡片上显示原因；AA2 的菜单里在代答下面加一个子选项“不可逆的操作仍然问我”（原因里标了不可逆的不代答）。**字段的具体形状要真跑一轮核对**，没核对前不做这个子选项。

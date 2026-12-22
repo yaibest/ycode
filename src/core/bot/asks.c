@@ -191,7 +191,7 @@ void yc_ask_purpose(yc_thread *t, int64_t bot, const char *text) {
 }
 
 /* ---- answered ---- */
-static void tell(const yc_ask *a, const char *text) {   /* into its conversation, else its bot's main one, else a new one */
+static void tell_asker(const yc_ask *a, const char *text) {   /* into its conversation, else its bot's main one, else a new one */
     yc_thread *t = yc_thread_get(a->thread);
     int64_t project = yc_bot_project(a->bot);
     if (t && (t->project != project || t->parent)) t = NULL;
@@ -216,7 +216,7 @@ static void answer_question(yc_ask *a, int how, int option, const char *text) {
                     : yb_printf(ANSWER_HEAD " (question %lld: \"%s\"): they put it aside without an answer. Decide yourself if you can do so safely; else leave that part, and say so in one line.]",
                                 (long long)a->id, a->question);
     close_ask(a, own ? YC_ASKED_ANSWERED : YC_ASKED_REFUSED, own);
-    tell(a, msg);
+    tell_asker(a, msg);
     ask_free(a);
     free(msg); free(own);
 }

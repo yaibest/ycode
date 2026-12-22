@@ -51,10 +51,10 @@ macOS 上功能面已经很宽，已有基准的路径（启动、长对话、�
 | 角色、调度、技能和 MCP 管理单独一批（第 8 批，在第 7 批之后；12-01 取消“先不实现”） | 11-30、12-01 | [`roles/`](roles/)、[`../plans/08-roles.md`](../plans/08-roles.md) |
 | 消息里 `@角色` 由主 agent 调度；派出去的会话没有输入框，人只能批准、停止、接管；每个角色两个开关 | 11-30 | [`roles/dispatch.md`](roles/dispatch.md) |
 | 技能的总目录是 `~/.agents/skills`；bot = 角色 + 文件夹、记忆、触发、渠道，人设走系统提示 | 11-30 | [`roles/skills.md`](roles/skills.md)、[`roles/roles.md`](roles/roles.md) J7 |
-| 只有 bot 一种东西（角色并进来）：被调用时是纯角色，不带记忆；在自己的家里才有记忆和触发；家按需建 | 12-02 | [`roles/roles.md`](roles/roles.md) J7 |
+| ~~只有 bot 一种东西（角色并进来）~~（12-23 取代，见下一行） | 12-02 | [`roles/roles.md`](roles/roles.md) J7 |
 | 角色和 bot 重新拆开（取代上一行）；bot 默认完全访问，按“话是谁说的”分档；bot 自己建自动化；飞书、GitHub 暂停 | 12-23 | [`bot/assistant.md`](bot/assistant.md) |
 | bot 的记忆做成受保护的记录；“主人的话”按这一轮是谁发起的判断；外人写的规则进“等你确认” | 12-02 | [`bot/memory.md`](bot/memory.md) |
-| bot 有自己的页面：一个主对话（可换新，旧的保留）加旁支对话；侧栏头像行，旁边面板分标签；@ bot 仍不带家 | 12-03 | [`bot/page.md`](bot/page.md) |
+| bot 有自己的页面：一个主对话（可换新，旧的保留）加旁支对话；侧栏头像行，旁边面板分标签；~~@ bot 仍不带家~~（12-23 改：@ bot 在它自己的文件夹里开对话，带记忆） | 12-03 | [`bot/page.md`](bot/page.md) |
 | 派活链：中断记下来，人自己的会话给“继续”、子会话交主会话决定、自动化按 bot 开关；bot 可开“自动模式”由 ycode 代为同意（默认关），没开又没人答的到时拒绝；人可以对被调度的会话说话；bot 可去登记的项目派活（以后的管家）；子会话的模型、强度、token 给人和主 agent 看（先不实现） | 12-04 | [`roles/chain.md`](roles/chain.md) |
 | 派活链单独成第 12 批，每一步有闸门；加 J59（启动选项不丢）、J60（agent 之间的消息按卡片显示：Markdown、来源、模型、强度、用时、token）；无人值守的一次运行有总上限 | 12-05 | [`roles/chain.md`](roles/chain.md)、[`../plans/12-chain.md`](../plans/12-chain.md) |
 | 资源层保留骨架，改策略：版本随内容、core 留结果先给旧的、车道按隔离分、每个 root 一份 git 快照（改掉异步资源设计第 7 节“core 只存 hash”和“每个键独立计算”） | 12-04 | [`performance/resource-layer.md`](performance/resource-layer.md) |
@@ -151,7 +151,7 @@ lint 的冲突标记规则 ──► F7（冲突解决）、工作树“更新�
 第 2 批（clients.c 稳定）──► 远程第 0 步
 托盘和常驻（第 6 批第 2 步）──► 远程主机的常驻和登录时启动
 G40–G46（多 agent，已做）──► 第 8 批的派出去的会话和调度；F6 ──► ACP 当主 agent 时能调度
-第 6 批 bot 的数据 ──► 第 8 批第 6 步（bot 引用角色，改 bot 的表）──► 第 7 步（bot 和角色合一，J7）
+第 6 批 bot 的数据 ──► 第 8 批第 6 步（bot 引用角色，改 bot 的表）──► 第 7 步（bot 和角色合一）──► 第 21 批（又分开，bot 重做）
 第 8 批的调度 ──► 第 6 批第 5 步（bot 去项目里干活）
 ```
 

@@ -409,7 +409,7 @@ void yc_bot_limits_set(int64_t id, const char *json);   /* J51: CMD_BOT_LIMITS *
 void yc_bot_projects_set(int64_t id, const char *json);   /* J55: CMD_BOT_PROJECTS */
 bool yc_bot_may_go(int64_t bot, int64_t project);   /* J55: may its home's threads work there (asked at each call) */
 bool yc_bot_auto(int64_t id);                   /* J51: its auto mode */
-/* a bot's channels (bot/chanhost.c, bot/botchan.c, docs/bots.md step 3), the loop's */
+/* a bot's channels (bot/chanhost.c, bot/botchan.c, docs/bots.md), the loop's */
 struct yc_ch_event;
 void yc_chans_load(void);                        /* chanhost.c: at start (after the bots): the channels, their tokens read, started */
 void yc_chans_shutdown(void);

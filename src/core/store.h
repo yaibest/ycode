@@ -163,7 +163,7 @@ void yc_store_run_unchanged(int64_t automation, int64_t bot, int64_t due);   /* 
 int64_t yc_store_auto_save(const yc_auto_row *a);      /* id 0: added; its id */
 void yc_store_auto_delete(int64_t id);                 /* its runs too */
 void yc_store_bot_forget(int64_t bot);                 /* a bot's automations and runs */
-/* a bot's channels (schema 37, docs/bots.md step 3) */
+/* a bot's channels (schema 37, docs/bots.md) */
 typedef struct {
     int64_t id, bot;
     const char *kind, *owner, *owner_addr, *members, *saved, *config;   /* owner_addr: where to write to them; config: its settings, JSON */

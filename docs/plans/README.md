@@ -36,7 +36,7 @@
 | 18 | 共享库 | 底层、界面部件、agent 核心拆成三个库（ybase、YKit、YAgent），ycode 和 YRemote 以 submodule 引入：准备和改名 → ybase（前缀 `yb_`）→ YRemote 接入 → YAgent 第一期 → YKit 部件 → 驱动 → 自研 agent 的运行时（12-20 立项，只有设计） | [18](18-libs.md) |
 | 19 | 远程桌面 | 连上直连或平台的环境就能远控那台 macOS / Windows：引擎和整个控制页来自 libyremote，侧栏进、整页占主内容区；一次性凭据、被控端默认关；D0 对齐 → D1 凭据 → D2 submodule → D3 被控端 → D4a 控制页进库 → D4b 控制端 → D5 真实网络 → D6 Windows 服务 → D7 平台标记（12-22 立项并开工） | [19](19-desktop.md) |
 | 20 | 缺陷、后台耗电、工程流程 | 12-23 全面扫描的结果：CI 变绿 → 停止和回退 → 写库读库失败 → 出错的页面 → 后台不再 30–60 fps 重绘 → core 的写库和车道 → 收尾（12-23 立项） | [20](20-scan-fixes.md) |
-| 21 | bot 重做 | 角色和 bot 拆开；bot 默认完全访问、自己建自动化、有变化才醒、要决定时问主人：核对 → 权限和上限 → 自动化工具和问主人 → **用一周** → 拆开 → bot 页 → 新建和 @bot → 渠道接口 → 收尾（12-23 立项，只有设计） | [21](21-bot-assistant.md) |
+| 21 | bot 重做 | 角色和 bot 拆开；bot 默认完全访问、自己建自动化、有变化才醒、要决定时问主人：核对 → 权限和上限 → 自动化工具和问主人 → 拆开 → bot 页 → 新建和 @bot → 渠道接口 → 收尾；做完再用一周 | [21](21-bot-assistant.md) |
 
 ```
 1 ──► 2 ──► 3 ──► 4 ──► 5
@@ -98,7 +98,7 @@
 | 11-30 | 消息里 `@角色` 由主 agent 调度；接力就是现有的同会话换 agent；派出去的会话没有输入框，人只能批准、停止、接管；每个角色两个开关（可以被派活、可以派活给别人） | 第 8 批；[调度](../design/roles/dispatch.md) |
 | 11-30 | 技能的总目录是 `~/.agents/skills`；bot = 角色 + 文件夹、记忆、触发、渠道，人设走系统提示 | 第 8 批；[技能](../design/roles/skills.md)、[角色](../design/roles/roles.md) J7 |
 | 12-03 | bot 有自己的页面：主对话（可换新，旧的保留）加旁支对话；侧栏头像行，面板分标签；@ bot 仍不带家 | 第 6 批第 2c 步；[bot 页](../design/bot/page.md) |
-| 12-02 | 只有 bot 一种东西（角色并进来）：被调用时是纯角色，不带记忆；在自己的家里才有记忆和触发；家按需建 | 第 8 批第 7 步；[角色](../design/roles/roles.md) J7 |
+| 12-02 | ~~只有 bot 一种东西（角色并进来）~~（12-23 第 21 批又分开） | 第 8 批第 7 步；[角色](../design/roles/roles.md) J7 |
 | 12-04 | 资源层保留骨架，改四层策略；core 留结果、先给旧的后台再算；每个 root 一份 git 快照；在远程之前做 | 第 10 批；[设计](../design/performance/resource-layer.md) |
 | 12-01 | 角色和远程都要做，取消 11-30 的“先不实现”；角色改成第 8 批（第 7 批之后），远程改成第 9 批（最后） | `08-roles.md`、`09-remote.md`；CLAUDE.md 已改 |
 | 12-04 | 桌面应用是常态：点 app 即 core + 托盘 + 窗口；托盘常驻并管理 core 和窗口；托盘与 core 同进程、窗口独立进程 | 第 11 批；[设计](../design/product/tray-resident.md) |
@@ -146,4 +146,4 @@
 | 18 | 进行中（12-20）：第 0 步做完，进度在 [18-libs.md](18-libs.md) |
 | 19 | D0–D6 做完（12-22），D7 不需要；待用户定的 6 条在 [19-desktop.md](19-desktop.md) |
 | 20 | 进行中（12-23 开工，分支 `ycode/plan-20`），进度在 [20-scan-fixes.md](20-scan-fixes.md) |
-| 21 | 进行中（12-23 开工，分支 `ycode/bot-21`），进度在 [21-bot-assistant.md](21-bot-assistant.md) |
+| 21 | 第 0–7 步做完（12-23，分支 `ycode/bot-21`，还没合进 master）；待用户定的在 [21-bot-assistant.md](21-bot-assistant.md) |
