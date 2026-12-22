@@ -30,6 +30,9 @@
 #undef small
 #endif
 
+#define DESK_AGAIN_AFTER 8.0      /* a session that was live, not back by itself in this time: a new grant (its first is used up) */
+#define DESK_AGAIN_MAX 6          /* tried this often (10, 20, 40, 60, 60, 60 s apart), then left refused, with why */
+#define DESK_AGAIN_FRESH 30.0     /* live this long: the count from none again */
 #define DESK_ASK_S 25.0           /* a grant asked and not answered in this time: given up (the core answers in 20 s) */
 
 static struct {
@@ -39,7 +42,8 @@ static struct {
     bool page;                    /* the page shown (over the main content) */
     char env[24];                 /* the environment its sessions are of */
     /* the grant asked for, waiting: for a new session (slot -1) or a slot's renew */
-    struct { bool on; uint32_t seq; int slot, display; bool relay; double at; } ask;
+    struct { bool on; uint32_t seq; int slot, display; bool relay, again; double at; } ask;   /* again: a dropped session's, by itself (again_check): no toast */
+    struct { double down, next, live; int n; } back[YR_DESK_CONNS];   /* a dropped session's way back (again_check) */
     uint32_t seq;
     char why[160];                /* the last refusal, said once (a toast) */
     /* RK_DESK as last read: by its version */
@@ -126,7 +130,47 @@ static void ask_grant(int slot, int display, bool relay) {
     U.ask.slot = slot;
     U.ask.display = display;
     U.ask.relay = relay;
+    U.ask.again = false;
     U.ask.at = yb_now();
+}
+
+/* A session that was live and dropped (a network change, the machine asleep, its agent started again): the engine's own
+ * reconnecting cannot get in, its grant was taken once. While the environment's link is up a new one is asked for by
+ * itself; the last picture stays meanwhile. Ended by that machine (CLOSED) or refused for another reason: left so */
+static double again_check(void) {   /* -> the next look, seconds from now (0 none) */
+    double now = yb_now(), soon = 0;
+    for (int i = 0; i < YR_DESK_CONNS; i++) {
+        yr_desk_conn *c = &U.d.conns[i];
+        if (!c->used || !c->was_live || c->state == YR_VS_CLOSED) { memset(&U.back[i], 0, sizeof U.back[i]); continue; }
+        if (c->state == YR_VS_LIVE) {
+            U.back[i].down = 0;
+            if (!U.back[i].live) U.back[i].live = now;
+            if (now - U.back[i].live > DESK_AGAIN_FRESH) U.back[i].n = 0;
+            continue;
+        }
+        U.back[i].live = 0;
+        if (c->state == YR_VS_REFUSED) {
+            if (strcmp(c->why, "grant")) continue;
+            c->state = YR_VS_CONNECTING;   /* (its used-up grant: "reconnecting" on the page, the new one asked at once) */
+            U.back[i].down = now - DESK_AGAIN_AFTER;
+        }
+        if (!U.back[i].down) U.back[i].down = now;
+        double due = U.back[i].down + DESK_AGAIN_AFTER;
+        if (due < U.back[i].next) due = U.back[i].next;
+        if (U.back[i].n >= DESK_AGAIN_MAX) {
+            if (due <= now) { c->state = YR_VS_REFUSED; yb_snprintf(c->why, sizeof c->why, "%s", TR(desk_no_way)); }
+        } else if (due <= now && !U.ask.on && yc_link_state() == YC_LINK_UP) {
+            ask_grant(i, -1, c->relayed);
+            U.ask.again = true;
+            double wait = 10.0 * (double)(1 << (U.back[i].n < 3 ? U.back[i].n : 3));
+            U.back[i].next = now + (wait > 60 ? 60 : wait);
+            U.back[i].n++;
+            if (getenv("YCODE_TRACE_DESK")) fprintf(stderr, "trace: desk slot %d dropped: a new grant asked (%d)\n", i, U.back[i].n);
+        }
+        double left = due > now ? due - now : 1.0;
+        if (!soon || left < soon) soon = left;
+    }
+    return soon;
 }
 
 /* EV_DESK (model.c): the grant, or why not */
@@ -134,6 +178,7 @@ void ui_desk_event(const yc_msg *m) {
     if (!U.inited || !U.ask.on || (uint32_t)m->seq != U.ask.seq) return;
     U.ask.on = false;
     int slot = U.ask.slot;
+    if (U.ask.again && (m->i1 != 1 || !m->s1)) return;   /* (asked again later: again_check) */
     if (m->i1 != 1 || !m->s1) {
         yb_snprintf(U.why, sizeof U.why, "%s", m->s2 ? yc_tr_core_rot(m->s2) : TR(desk_no_way));
         if (slot >= 0 && U.d.conns[slot].used) { U.d.conns[slot].state = YR_VS_REFUSED; yb_snprintf(U.d.conns[slot].why, sizeof U.d.conns[slot].why, "%s", U.why); }
@@ -244,13 +289,15 @@ void ui_desk_frame_begin(void) {
     if (!U.inited) return;
     if (yr_desk_count(&U.d) && strcmp(U.env, M.env))
         for (int i = 0; i < YR_DESK_CONNS; i++) yr_desk_close(&U.d, i);
-    if (U.ask.on && yb_now() - U.ask.at > DESK_ASK_S) { U.ask.on = false; yb_snprintf(U.why, sizeof U.why, "%s", TR(core_desk_timeout)); }
+    if (U.ask.on && yb_now() - U.ask.at > DESK_ASK_S) { U.ask.on = false; if (!U.ask.again) yb_snprintf(U.why, sizeof U.why, "%s", TR(core_desk_timeout)); }
     read_res();
 }
 
 void ui_desk_frame_end(cui_ctx *ui) {
     if (!U.inited) return;
     yr_desk_frame(ui, &U.d);
+    double look = again_check();
+    if (look > 0) cui_request_wakeup(ui, look);
     if (U.why[0]) { kit_toast(ui, U.why, 2); U.why[0] = 0; }
 }
 

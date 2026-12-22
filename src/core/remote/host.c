@@ -435,6 +435,24 @@ static void on_share(void *user, int rc, const char *code, const npf_share_info 
     free(json); free(path); free(r);
 }
 
+/* a claim code for this computer's desk node (core/remote/desk.c asks; the platform's claim_new, its CONTRACT.md 4b):
+ * the code, or the platform's error key, in the request's answer file. The code is only that node's to use */
+static void on_desk_claim(void *user, int ok, const char *reply) {   /* (libnpf's thread) */
+    share_req *r = user;
+    yyjson_doc *d = reply ? yyjson_read(reply, strlen(reply), 0) : NULL;
+    yyjson_val *o = yyjson_doc_get_root(d);
+    const char *v = yyjson_get_str(ok ? yyjson_obj_get(yyjson_obj_get(o, "data"), "code") : yyjson_obj_get(o, "error"));
+    char word[64];
+    yb_snprintf(word, sizeof word, "%s", v ? v : ok ? "no code" : reply ? "refused" : "offline");
+    for (char *c = word; *c; c++) if (*c == '"' || *c == '\\' || (unsigned char)*c < 0x20) *c = '_';
+    char *path = yb_printf("%s/%s.out", PL.req_dir, r->id), *json = yb_printf("{\"ok\":%s,\"%s\":\"%s\"}\n", ok && v ? "true" : "false", ok && v ? "code" : "error", word);
+    yb_fs_write_atomic(path, json, strlen(json), YB_FS_FILE_PRIVATE, NULL);
+    if (ok) { memset(word, 0, sizeof word); memset(json, 0, strlen(json)); }
+    else fprintf(stderr, "ycode host: no claim code for the desk node: %s\n", word);
+    yyjson_doc_free(d);
+    free(json); free(path); free(r);
+}
+
 static void probe_ask(bool now);
 static void on_pref_set(void *user, int ok, const char *reply);
 /* each second: the requests waiting (remote/requests/<id>.req) */
@@ -475,6 +493,14 @@ static void on_requests(uv_timer_t *t) {
             char err[200] = "";
             int rc = npf_share_new(H.n, &so, on_share, r, err, sizeof err);
             if (rc != NPF_OK) on_share(r, rc, NULL, NULL);
+        } else if (op && !strcmp(op, "claim_desk")) {
+            const char *num = yyjson_get_str(yyjson_obj_get(o, "number"));
+            share_req *r = calloc(1, sizeof *r);
+            if (!r) abort();
+            yb_snprintf(r->id, sizeof r->id, "%s", id);
+            char body[96];
+            yb_snprintf(body, sizeof body, "{\"kind\":\"desk\",\"number\":\"%llu\"}", num ? strtoull(num, NULL, 10) : 0ull);
+            if (!PL.online || npf_request(H.n, "claim_new", body, 1, on_desk_claim, r) != NPF_OK) on_desk_claim(r, 0, NULL);
         } else if (op && !strcmp(op, "probe")) {   /* the settings page's "measure again" */
             probe_ask(true);
         } else if (op && !strcmp(op, "relay_pref")) {   /* the settings page's relay node choice ("" automatic) */

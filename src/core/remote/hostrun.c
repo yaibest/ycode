@@ -187,6 +187,16 @@ static void status_work(void *u) {
     free(t);
     free(path); free(np);
 }
+/* the desk (remote/desk.c) told whether this computer is in an account, online: its own node may join it then */
+static void status_told(void) {
+#ifdef YC_HAVE_DESK
+    yyjson_doc *d = R.running && R.status[0] ? yyjson_read(R.status, strlen(R.status), 0) : NULL;
+    yyjson_val *o = yyjson_doc_get_root(d);
+    const char *owner = yyjson_get_str(yyjson_obj_get(o, "owner"));
+    yc_desk_host_owned(yyjson_get_bool(yyjson_obj_get(o, "online")) && owner && strtoull(owner, NULL, 10) != 0);
+    yyjson_doc_free(d);
+#endif
+}
 static void status_after(void *u, bool ran) {
     status_job *j = u;
     bool changed = false;
@@ -194,6 +204,7 @@ static void status_after(void *u, bool ran) {
     if (ran && strcmp(j->nodes, R.nodes)) { memcpy(R.nodes, j->nodes, sizeof R.nodes); changed = true; }
     if (changed) yc_res_invalidate((yc_rkey){ RK_REMOTE, 0, 0, NULL });
     free(j);
+    status_told();
 }
 static void on_status_timer(uv_timer_t *t) {
     (void)t;
@@ -238,25 +249,27 @@ static void save_after(void *u, bool ran) {
     yc_res_invalidate((yc_rkey){ RK_REMOTE, 0, 0, NULL });
 }
 
-/* a share code asked of the helper (its request file, core/remote/host.c), waited for on the pool (20 s at most) */
-typedef struct { char label[96]; char out[512]; bool ok; uint32_t client; } share_job;
-static void share_work(void *u) {
-    share_job *j = u;
-    char *rd = yb_printf("%s/remote/requests", CORE.data_dir), *req = yb_printf("%s/core%u.req", rd, j->client), *ans = yb_printf("%s/core%u.out", rd, j->client);
+/* something asked of the helper (its request file, core/remote/host.c), waited for on the pool (20 s at most): the answer's
+ * field in out, or false and why. A share code (share_work), the desk node's claim code (remote/desk.c) */
+bool yc_remote_host_ask(const char *id, const char *json, const char *field, char *out, size_t cap) {
+    char *rd = yb_printf("%s/remote/requests", CORE.data_dir), *req = yb_printf("%s/%s.req", rd, id), *ans = yb_printf("%s/%s.out", rd, id);
     yb_fs_mkdirs(rd, YB_FS_PRIVATE, NULL);
     yb_fs_remove(ans, NULL);
-    char *json = yb_printf("{\"op\":\"share\",\"uses\":1,\"ttl\":86400,\"label\":\"%s\"}", j->label);
-    bool ok = yb_fs_write_atomic(req, json, strlen(json), YB_FS_FILE_PRIVATE, NULL);
-    free(json);
-    yb_snprintf(j->out, sizeof j->out, "%s", ok ? "no answer from the remote host's helper" : "not written");
+    bool ok = yb_fs_write_atomic(req, json, strlen(json), YB_FS_FILE_PRIVATE, NULL), yes = false;
+    yb_snprintf(out, cap, "%s", ok ? "no answer from the remote host's helper" : "not written");
     for (int i = 0; ok && i < 200; i++) {
         size_t n = 0;
         char *text = yb_fs_read(ans, 4096, &n);
         if (text) {
             yb_fs_remove(ans, NULL);
-            j->ok = strstr(text, "\"ok\":true") != NULL;
-            const char *v = strstr(text, j->ok ? "\"link\":\"" : "\"error\":\"");
-            if (v) { v = strchr(v + 3, ':') + 2; const char *e = strchr(v, '"'); if (e) yb_snprintf(j->out, sizeof j->out, "%.*s", (int)(e - v), v); }
+            yyjson_doc *d = yyjson_read(text, n, 0);
+            yyjson_val *o = yyjson_doc_get_root(d);
+            yes = yyjson_get_bool(yyjson_obj_get(o, "ok"));
+            const char *v = yyjson_get_str(yyjson_obj_get(o, yes ? field : "error"));
+            if (v) yb_snprintf(out, cap, "%s", v);
+            yes = yes && v;
+            yyjson_doc_free(d);
+            memset(text, 0, n);
             free(text);
             break;
         }
@@ -264,6 +277,16 @@ static void share_work(void *u) {
     }
     yb_fs_remove(req, NULL);
     free(rd); free(req); free(ans);
+    return yes;
+}
+
+typedef struct { char label[96]; char out[512]; bool ok; uint32_t client; } share_job;
+static void share_work(void *u) {
+    share_job *j = u;
+    char id[32], *json = yb_printf("{\"op\":\"share\",\"uses\":1,\"ttl\":86400,\"label\":\"%s\"}", j->label);
+    yb_snprintf(id, sizeof id, "core%u", j->client);
+    j->ok = yc_remote_host_ask(id, json, "link", j->out, sizeof j->out);
+    free(json);
 }
 static void share_after(void *u, bool ran) {
     share_job *j = u;

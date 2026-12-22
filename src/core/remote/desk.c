@@ -5,7 +5,11 @@
  * The core runs no engine and no libnpf of the desk: the agent has its own node and the screen. Between them the
  * agent's standard input and output, one libyremote proto/grant.h message a line (ask in; give, viewers out), each at
  * most YR_GRANT_MSG_MAX bytes. An agent that ends is started again in a second, unless it ended DESK_RESTARTS times
- * within DESK_WINDOW seconds: then not, and why is in RK_DESK. Loop thread only. */
+ * within DESK_WINDOW seconds: then not, and why is in RK_DESK. Loop thread only.
+ *
+ * The agent's node on the platform joins the account this computer is in (its relays are billed there and it makes share
+ * codes): the agent says its number and account ("node"), the core asks the host's helper for a claim code for that
+ * number (remote/host.c "claim_desk") and hands it to the agent ("claim"), which logs in with it. */
 #include "core/core_internal.h"
 #include "core/lanes.h"
 #include "core/res.h"
@@ -34,6 +38,10 @@
 #define DESK_ASK_S 20.0           /* an ask the agent did not answer in this time: refused (core-desk-timeout) */
 #define DESK_LINE_MAX (YR_GRANT_MSG_MAX + 1)
 #define DESK_CFG_MAX 4096
+#define DESK_CLAIM_SETTLE 3.0     /* s after the node said it is online without an account: it may be about to say one */
+#define DESK_CLAIM_S 60.0         /* a claim not taken: again after this, doubled each time to DESK_CLAIM_MAX_S */
+#define DESK_CLAIM_MAX_S 600.0
+#define DESK_CLAIM_OLD_S 3600.0   /* a platform that does not know claim_new (before 2026-12-23) */
 #define DESK_PERMS_VIEW 1u        /* libyremote's YR_PERM_VIEW (proto/caps.h; not included: the core needs only this) */
 #define DESK_PERMS_ALL 63u
 
@@ -69,6 +77,17 @@ static struct {
     bool sp_timer_on;
     bool admin_busy;             /* an install or uninstall running (elevated) */
 } D;
+
+/* the agent's node on the platform and its way into this computer's account */
+static struct {
+    yr_gnode node;               /* as the agent last said (zeros: none) */
+    bool owned;                  /* this computer is in an account, online (hostrun.c) */
+    bool busy;                   /* the helper asked for a code */
+    int tries;
+    double next;                 /* not before */
+    char why[64];                /* why the last claim was not taken: an error key ("" none) */
+    uint64_t claims;             /* codes handed to the agent (the self test's) */
+} N;
 
 static bool desk_can(void) {
 #if defined(__APPLE__) || defined(_WIN32)
@@ -161,6 +180,72 @@ static void fail_asks(const char *why) {
 }
 
 int yc_desk_viewers(void);
+static bool tell_agent(const char *line, size_t n);
+
+/* ---- the desk node's account ---- */
+
+static void node_gone(void) { memset(&N.node, 0, sizeof N.node); }   /* (the agent ended) */
+
+static void on_node(const yr_gnode *n) {
+    bool fresh = n->number != N.node.number || n->online != N.node.online || n->account != N.node.account;
+    N.node = *n;
+    if (n->account) { N.tries = 0; N.why[0] = 0; }
+    else if (n->error[0]) yb_snprintf(N.why, sizeof N.why, "%s", n->error);
+    if (fresh && !n->account && !N.tries) N.next = yb_now() + DESK_CLAIM_SETTLE;
+    yc_res_invalidate((yc_rkey){ RK_DESK, 0, 0, NULL });
+}
+
+typedef struct { char number[24]; char out[128]; bool ok; } claim_job;
+static void claim_work(void *u) {   /* NET: the helper's round trip to the platform */
+    claim_job *j = u;
+    char json[96];
+    yb_snprintf(json, sizeof json, "{\"op\":\"claim_desk\",\"number\":\"%s\"}", j->number);
+    j->ok = yc_remote_host_ask("desk", json, "code", j->out, sizeof j->out);
+}
+static void claim_after(void *u, bool ran) {
+    claim_job *j = u;
+    N.busy = false;
+    double wait = DESK_CLAIM_S * (double)(1 << (N.tries < 4 ? N.tries : 4));
+    if (wait > DESK_CLAIM_MAX_S) wait = DESK_CLAIM_MAX_S;
+    N.tries++;
+    if (ran && j->ok) {
+        yr_gclaim c;
+        memset(&c, 0, sizeof c);
+        yb_snprintf(c.code, sizeof c.code, "%s", j->out);
+        char line[128];
+        size_t n = yr_gclaim_json(&c, line, sizeof line);
+        N.why[0] = 0;
+        if (n && tell_agent(line, n)) N.claims++;
+        memset(&c, 0, sizeof c);
+        memset(line, 0, sizeof line);
+    } else {
+        yb_snprintf(N.why, sizeof N.why, "%s", ran ? j->out : "cancelled");
+        if (!strcmp(N.why, "unsupported_type")) wait = DESK_CLAIM_OLD_S;
+        fprintf(stderr, "ycode core: the desk node is not in this computer's account: %s (again in %.0f s)\n", N.why, wait);
+    }
+    N.next = yb_now() + wait;
+    memset(j, 0, sizeof *j);
+    free(j);
+    yc_res_invalidate((yc_rkey){ RK_DESK, 0, 0, NULL });
+}
+
+static void claim_check(void) {   /* each second */
+    if (N.busy || !N.owned || !N.node.number || !N.node.online || N.node.account || !D.running || CORE.quitting || yb_now() < N.next) return;
+    N.busy = true;
+    claim_job *j = yb_calloc(1, sizeof *j);
+    yb_snprintf(j->number, sizeof j->number, "%llu", (unsigned long long)N.node.number);
+    yb_task_opts o = { .lane = YC_LANE_NET, .prio = YC_PRIO_BACKGROUND, .key = "desk-claim" };
+    yb_sched(&o, claim_work, claim_after, j);
+}
+
+void yc_desk_host_owned(bool owned) {
+    if (owned == N.owned) return;
+    N.owned = owned;
+    N.tries = 0;
+    N.why[0] = 0;
+    N.next = yb_now() + DESK_CLAIM_SETTLE;
+    yc_res_invalidate((yc_rkey){ RK_DESK, 0, 0, NULL });
+}
 
 /* the tray's mark (EV_DESK_VIEWED to the in-process client: the tray; none, nothing) */
 static void tell_tray(void) {
@@ -188,6 +273,7 @@ static void on_line(const char *s, size_t n) {
         }
         return;
     }
+    if (k == YR_GMSG_NODE) { yr_gnode nd; if (yr_gnode_parse(s, n, &nd)) on_node(&nd); return; }
     if (k != YR_GMSG_GIVE) return;
     for (int i = 0; i < D.nasks; i++) {
         if (D.asks[i].id != g.id) continue;
@@ -236,6 +322,7 @@ static void on_read(uv_stream_t *st, ssize_t n, const uv_buf_t *b) {
 static void exited(uv_process_t *p, int64_t status, int sig) {
     (void)p;
     pipes_close();
+    node_gone();
     fail_asks("core-desk-refused");
     D.viewers[0] = 0;
     yc_res_invalidate((yc_rkey){ RK_DESK, 0, 0, NULL });
@@ -388,14 +475,12 @@ static void pf_check(void) {
     yb_sched(&o, pf_look, pf_looked, yb_calloc(1, sizeof(pf_job)));
 }
 
-static bool tell_agent(const char *line, size_t n);
-
 /* ---- Windows' service mode: the session process's pipe (connected while the desk is wanted; again every 2 s) ---- */
 
 static void sp_closed(uv_handle_t *h) { (void)h; D.sp_open = false; }
 static void sp_down(void) {
     if (D.sp_open && !uv_is_closing((uv_handle_t *)&D.sp)) uv_close((uv_handle_t *)&D.sp, sp_closed);
-    if (D.sp_up) { D.sp_up = false; D.running = false; fail_asks("core-desk-refused"); D.viewers[0] = 0; yc_res_invalidate((yc_rkey){ RK_DESK, 0, 0, NULL }); }
+    if (D.sp_up) { D.sp_up = false; D.running = false; node_gone(); fail_asks("core-desk-refused"); D.viewers[0] = 0; yc_res_invalidate((yc_rkey){ RK_DESK, 0, 0, NULL }); }
     D.sp_connecting = false;
 }
 static void sp_read(uv_stream_t *st, ssize_t n, const uv_buf_t *b) { if (n < 0) { sp_down(); return; } on_read(st, n, b); }
@@ -473,6 +558,7 @@ static void on_tick(uv_timer_t *t) {   /* asks the agent left unanswered */
             memmove(&D.asks[i], &D.asks[i + 1], sizeof D.asks[0] * (size_t)(D.nasks - i - 1));
             D.nasks--;
         }
+    claim_check();
 }
 
 void yc_desk_init(void) {
@@ -615,14 +701,18 @@ char *yc_res_desk_now(yc_rkey key, size_t *n, char **err) {
     char why[200];
     yb_snprintf(why, sizeof why, "%s", D.why);
     for (char *c = why; *c; c++) if (*c == '"' || *c == '\\' || (unsigned char)*c < 0x20) *c = '_';
+    char claim[64];
+    yb_snprintf(claim, sizeof claim, "%s", N.why);
+    for (char *c = claim; *c; c++) if (*c == '"' || *c == '\\' || (unsigned char)*c < 0x20) *c = '_';
 #ifdef _WIN32
     bool service_can = true;
 #else
     bool service_can = false;
 #endif
-    char *head = yb_printf("{\"allow\":%s,\"can\":%s,\"host\":%s,\"running\":%s,\"service\":%s,\"service_can\":%s,\"admin_busy\":%s,\"why\":\"%s\",\"viewers\":[",
+    char *head = yb_printf("{\"allow\":%s,\"can\":%s,\"host\":%s,\"running\":%s,\"service\":%s,\"service_can\":%s,\"admin_busy\":%s,\"why\":\"%s\",\"number\":\"%llu\",\"online\":%s,\"in_account\":%s,\"owned\":%s,\"claim_why\":\"%s\",\"viewers\":[",
                            D.allow ? "true" : "false", desk_can() ? "true" : "false", D.host_on ? "true" : "false", D.running ? "true" : "false",
-                           D.service ? "true" : "false", service_can ? "true" : "false", D.admin_busy ? "true" : "false", why);
+                           D.service ? "true" : "false", service_can ? "true" : "false", D.admin_busy ? "true" : "false", why,
+                           (unsigned long long)N.node.number, N.node.online ? "true" : "false", N.node.account ? "true" : "false", N.owned ? "true" : "false", claim);
     yb_buf_puts(&b, head);
     free(head);
     for (int i = 0; i < v.n; i++) {

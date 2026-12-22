@@ -1067,11 +1067,13 @@ void yc_remote_rotate_key(void);                    /* a device revoked: a new d
 void yc_desk_init(void);                   /* remote/desk.c (plan 19): desk.json read, its agent started when allowed */
 void yc_desk_stop(void);                   /* ... the core ending: asks refused, the agent's input closed */
 void yc_desk_host_changed(void);           /* hostrun.c: remote on or off (the agent runs only while remote is on) */
+void yc_desk_host_owned(bool owned);        /* hostrun.c: this computer in an account and online, or not: the desk node joins it */
 void yc_desk_open(uint32_t client, uint32_t seq, const char *key_hex, unsigned want, const char *who);   /* CMD_DESK_OPEN */
 void yc_desk_command(int op, int64_t arg);  /* CMD_DESK: ALLOW (desk.json written, the agent started or ended), DROP */
 bool yc_desk_running(void);
 void yc_desk_counts(uint64_t *gives, uint64_t *refusals);
 int yc_desk_viewers(void);
+bool yc_remote_host_ask(const char *id, const char *json, const char *field, char *out, size_t cap);   /* hostrun.c, a pool thread's: the helper asked, waited for (20 s at most) */
 void yc_remote_host_init(void);            /* remote/hostrun.c: a core of its own process: remote/host.json read, its helper started */
 void yc_remote_host_apply(void);           /* ... read again (CMD_REMOTE): the helper started or ended to match */
 void yc_remote_host_stop(void);            /* at quitting */

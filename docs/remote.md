@@ -305,8 +305,11 @@ Linux 上的无界面 core（计划第 0 步要先验证的）：2026-12-13 在 
 - **凭据不进日志**：core 和 agent 都只记“谁要了、成没成”，测试断言日志里没有 token。
 - **直连**：give 里是端口和 psk，客户端用连这个环境时的地址。
 - **平台**（2026-12-22）：`remote/platform.json`（本机远程主机所在的平台）有，core 就取它的 `yremote` 型号配置（`<网页地址>/.well-known/ycode-platform.json?model=yremote`，平台 CONTRACT 4b），存成 `desk/platform.json`，再重起 agent；agent 以 `yremote` 型号登记、拿到编号。give 里多了 `number` 和 `code`。
-  - `code` 是**桌面节点的配对密码**，不是分享码：平台默认 `--share-needs-owner`，不属于任何账号的节点开不了分享码，而把桌面节点认领进主人的账号要平台新加接口（见计划的“要用户定的”）。密码每次要凭据时换一个（60 s 内的几次共用），只经 ycode 的连接交给客户端；没人在看、最后一张凭据也过期后，换成谁都不知道的密码，并把 libnpf 的配对全部删掉（`npf_pairing_remove(0)`），所以不留长期配对。进来仍然要凭据（`grant_only`）。
-  - 这样的桌面节点不属于任何账号：不出现在任何人的设备列表里（原计划的 D7 就不需要了），中转也不记到主人的账号和套餐上（平台不开 `--relay-needs-owner` 时照样给中转）。
+  - **桌面节点归到这台电脑所在的账号**（2026-12-23，用户定：中转要算在自己的套餐里）。desk agent 每次号码、在线、账号有变就说一行 `{"msg":"node"}`；core 发现它在线、没有账号，而远程主机已经在账号里（`hostrun.c` 每 2 s 读的 `host-status.json`，`yc_desk_host_owned`），就经 helper（`host.c` 的 `claim_desk` 请求）向平台要一个领取码（`claim_new`，平台的 `CONTRACT.md` 4b），用 `{"msg":"claim"}` 交给 agent，agent 拿它登录（`account_login`，`#claim`）。领取码绑定桌面节点的号码：平台只认那个号码的节点用自己的密钥来登录，别人看到也没用；码不进日志。没成就 60 s 后再试，逐次加倍到 10 min；平台太旧（`unsupported_type`）1 小时后再试。主机换账号或退出，平台把它的桌面节点一起移出，之后重新认领。
+  - 归了账号的节点：中转记在账号的 yremote 型号下、按套餐限速；一台电脑一个，不占 `max_hosts`，不出现在设备列表和用户页面里（管理台能看到 `kind` 和 `of`）。设置页“状态”那一行写明现在算谁的（`remoteview.c` 的 `desk_way`）。
+  - `code`：归了账号时是**一次性分享码**（只用一次、60 s、不留配对）。没归账号时（主机没登录、平台太旧），或者 Windows 服务模式（服务的管道开不了分享码），是**桌面节点的配对密码**：每次要凭据时换一个（60 s 内的几次共用），没人在看、最后一张凭据也过期后换成谁都不知道的密码，并删掉 libnpf 的配对（`npf_pairing_remove(0)`）。两种情况进来都仍然要凭据（`grant_only`）。
+  - **掉线后自己回来**（`deskui.c` 的 `again_check`）：凭据只能用一次，引擎自己重连进不去。连上过的会话断了 8 s 没恢复，或者因为凭据用过被拒，窗口就再要一张凭据重新打开，画面留着最后一帧；间隔 10、20、40、60 s，最多 6 次，之后显示原因。对方主动断开的不重连。
+  - 测试：`tests/desk-account-check.sh`（本机回环上自己起一个平台，约 60 s，不在 `tests/run.sh` 里；没有平台的二进制就跳过）：认领、`kind` 和 `of`、日志里没有码、窗口只走中转用分享码出画面、杀掉 agent 后自己恢复（实测 8.5 s）、中转字节记在账号的 yremote 下、设置页截图。旧版平台上得到 `unsupported_type`，照旧用配对密码。
   - 实测（2026-12-22，Mac 本机，测试平台 ycc.yai.best）：桌面节点登记为 171694613，lab 的查看端凭号码 + 密码 + 凭据进来，P2P、往返约 10 ms、解出画面；60 s 后同样的密码和凭据被拒（`pairing failed (wrong password)`）。脚本 `tests/desk-platform-check.sh`（要网络，约 90 s，不在 `tests/run.sh` 里；每跑一次在测试平台上多一台测试设备）。`RELAYS=1`：查看端只走中转，实测经 UDP 中转（`udp-relay`）解出画面（2026-12-22）。限速的中转（不属于任何账号的节点按哪一档）没量。
 - 测试：`tests/desk-check.sh`（`tests/run.sh` 跑）：core 带测试画面源（`YCODE_DESK_TEST_SOURCE=1`）拉起 agent，`ycode_wireclient` 要凭据，YRemote 的 `yremote-lab view --psk --grant` 用它解出画面；同一张再用、不带、VIEW 档、关掉开关各一项。
 

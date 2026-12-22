@@ -69,6 +69,17 @@ static void home_cmd(int kind, int i1, int i2, const char *s1) {
 
 /* plan 19 (docs/design/remote/desktop.md "被控端的界面"): this computer's remote desktop -- allowed or not (here only:
  * CMD_DESK is this machine's windows'), its agent's state, the system's permissions it needs, who views it now */
+/* the State row's words: its node on the platform, and whose relays it uses (NULL: direct only) */
+static const char *desk_way(yyjson_val *o) {
+    const char *num = yyjson_get_str(yyjson_obj_get(o, "number")), *why = yyjson_get_str(yyjson_obj_get(o, "claim_why"));
+    if (!num || !strcmp(num, "0")) return NULL;
+    if (!yyjson_get_bool(yyjson_obj_get(o, "online"))) return TR(desk_way_offline);
+    if (yyjson_get_bool(yyjson_obj_get(o, "in_account"))) return TR(desk_way_account);
+    if (!yyjson_get_bool(yyjson_obj_get(o, "owned"))) return TR(desk_way_none);
+    if (why && !strcmp(why, "unsupported_type")) return TR(desk_way_old);
+    return why && *why ? TR(desk_way_failed) : TR(desk_way_joining);
+}
+
 static void desk_section(cui_ctx *ui) {
     const ui_res *r = ui_res_use((yc_rkey){ RK_DESK, 0, 0, NULL }, YC_PRIO_VISIBLE);
     if (r->state == RS_ERROR && !r->blob) return;   /* (a build without the remote desktop: its core does not know it) */
@@ -90,7 +101,7 @@ static void desk_section(cui_ctx *ui) {
             if (allow && !host) kit_section_note(ui, TR(desk_needs_host));
             else if (allow) {
                 const char *st = running ? TR(desk_state_running) : why && *why ? TR(desk_failed) : TR(desk_starting);
-                kit_setting_begin_ex(ui, "desk-state", TR(desk_state), &(kit_setting_opts){ .description = why && *why ? why : NULL });
+                kit_setting_begin_ex(ui, "desk-state", TR(desk_state), &(kit_setting_opts){ .description = why && *why ? why : running ? desk_way(o) : NULL });
                 kit_text(ui, st, .small = true, .tone = running ? KIT_TONE_MUTED : KIT_TONE_WARNING);
                 kit_setting_end(ui);
 #ifdef __APPLE__

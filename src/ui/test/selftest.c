@@ -582,8 +582,21 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
         if (!at) at = yb_now();
         if (ph == 0 && M.nprojects && yb_now() - at > 1.0) {
             if (getenv("YCODE_SELFTEST_DESK_LAYOUT")) ui_pref_set(PREF_LAYOUT, atoi(getenv("YCODE_SELFTEST_DESK_LAYOUT")));   /* (1 C, 2 the workbench) */
-            ui_env_add("desk host", getenv("YCODE_SELFTEST_DESK"), true);
+            const char *target = getenv("YCODE_SELFTEST_DESK");
+            if (!strncmp(target, "ycode://pair/", 13)) {   /* on a platform (tests/desk-account-check.sh): its config, then the link */
+                size_t n = 0;
+                char *config = getenv("YCODE_SELFTEST_PLATFORM") ? yb_fs_read(getenv("YCODE_SELFTEST_PLATFORM"), 1 << 16, &n) : NULL;
+                if (config) ui_env_add_platform(config);
+                free(config);
+                ph = 11; at = yb_now();
+                return;
+            }
+            ui_env_add("desk host", target, true);
             ph = 1; at = yb_now();
+        } else if (ph == 11) {
+            int r = ui_env_pair_link(getenv("YCODE_SELFTEST_DESK"), "desk host");
+            if (r == 1) { ph = 1; at = yb_now(); }
+            else if (r < 0 || yb_now() - at > 10) { fprintf(stderr, "selftest: desk pairing link not taken (%d)\n", r); ph = 999; next(99); return; }
         } else if (ph == 1 && M.env[0] && yc_link_state() == YC_LINK_UP && M.core.remote && ui_desk_test_ready() && yb_now() - at > 0.5) {
             shot("desk-section");
             ph = 2;
@@ -600,6 +613,19 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
         } else if (ph == 4 && yb_now() - at > (getenv("YCODE_SELFTEST_DESK_HOLD") ? atof(getenv("YCODE_SELFTEST_DESK_HOLD")) : 0.6)) {
             fprintf(stderr, "selftest: desk held live=%d\n", ui_desk_test_live());   /* (HOLD: the page kept a while, another machine's lock screen tried meanwhile) */
             shot("desk-page");
+            ph = getenv("YCODE_SELFTEST_DESK_DROP") ? 45 : 41;
+        } else if (ph == 45 && !S.shot_pending) {   /* DROP: the session dropped from outside (its agent killed at this file): back by itself, a new grant */
+            FILE *f = fopen(getenv("YCODE_SELFTEST_DESK_DROP"), "w");
+            if (f) fclose(f);
+            ph = 46; at = yb_now();
+        } else if (ph == 46 && (!ui_desk_test_live() || yb_now() - at > 40)) {
+            fprintf(stderr, "selftest: desk dropped=%d seconds=%.1f\n", !ui_desk_test_live(), yb_now() - at);
+            if (ui_desk_test_live()) { ph = 999; next(99); return; }
+            ph = 47; at = yb_now();
+        } else if (ph == 47 && (ui_desk_test_live() > 3 || yb_now() - at > 60)) {
+            fprintf(stderr, "selftest: desk again live=%d count=%d seconds=%.1f\n", ui_desk_test_live(), ui_desk_count(), yb_now() - at);
+            shot("desk-again");
+            if (!ui_desk_test_live() || ui_desk_count() != 1) { ph = 999; next(99); return; }
             ph = 41;
         } else if (ph == 41 && !S.shot_pending) {   /* the terminal below the page: that machine's home folder, not a project's */
             if (getenv("YCODE_SELFTEST_DESK_NO_TERM")) { ph = 5; return; }   /* (another machine: its home is not this one's) */
@@ -758,6 +784,9 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             shot("remote-page-platform");
             ph = 63;
         } else if (ph == 63 && !S.shot_pending) { ph = 999; next(M.platfetch_config ? 51 : 99); }
+        else if (ph == 2 && !S.shot_pending && !strcmp(getenv("YCODE_SELFTEST_REMOTEPAGE"), "desk")) { ui_settings_test_scroll(100000); ph = 51; at = yb_now(); }   /* the remote desktop's group (tests/desk-account-check.sh) */
+        else if (ph == 51 && yb_now() - at > 0.8) { shot("remote-page-desk"); ph = 52; }
+        else if (ph == 52 && !S.shot_pending) { ph = 999; next(51); }
         else if (ph == 2 && !S.shot_pending && !strcmp(getenv("YCODE_SELFTEST_REMOTEPAGE"), "share")) {   /* a share code asked from the page */
             yc_msg *m = yc_msg_new(CMD_REMOTE); m->i1 = YC_REMOTE_SHARE; yc_home_send(m);
             ph = 21; at = yb_now();
