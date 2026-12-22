@@ -1066,6 +1066,7 @@ void yc_remote_direct_key_to(uint32_t client);      /* EV_DIRECT_KEY to a "full"
 void yc_remote_rotate_key(void);                    /* a device revoked: a new direct key */
 void yc_desk_init(void);                   /* remote/desk.c (plan 19): desk.json read, its agent started when allowed */
 void yc_desk_stop(void);                   /* ... the core ending: asks refused, the agent's input closed */
+void yc_desk_host_changed(void);           /* hostrun.c: remote on or off (the agent runs only while remote is on) */
 void yc_desk_open(uint32_t client, uint32_t seq, const char *key_hex, unsigned want, const char *who);   /* CMD_DESK_OPEN */
 void yc_desk_command(int op, int64_t arg);  /* CMD_DESK: ALLOW (desk.json written, the agent started or ended), DROP */
 bool yc_desk_running(void);

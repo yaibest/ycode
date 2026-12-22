@@ -143,6 +143,9 @@ void yc_remote_host_apply(void) {
     else if (want) { R.why[0] = 0; R.nstarts = 0; start(); }
     else if (R.running) { R.stopping = true; helper_stop(); }
     R.stopping = false;
+#ifdef YC_HAVE_DESK
+    yc_desk_host_changed();   /* (plan 19: the desk agent runs only while remote is on) */
+#endif
 }
 
 void yc_remote_host_init(void) {

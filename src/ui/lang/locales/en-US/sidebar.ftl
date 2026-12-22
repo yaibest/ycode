@@ -69,3 +69,11 @@ desk-ssh = Connect to this computer directly or through a platform to view its d
 desk-view-only = This device may only look: the remote desktop is shown, not controlled
 desk-no-way = No way to reach that computer's desktop from here
 desk-back = Back to the conversation
+desk-viewed = { $n ->
+    [one] This desktop is being viewed
+   *[other] This desktop is being viewed by { $n }
+}
+desk-viewed-title = Viewing this computer now
+desk-viewer-see = looking
+desk-viewer-control = in control
+desk-drop-all = Disconnect them all

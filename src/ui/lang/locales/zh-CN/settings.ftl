@@ -805,3 +805,14 @@ platform-field-changed = 这个地址现在给出的是另一个平台
 platform-field-changed-desc = 它的指纹是 { $fp }，这台电脑之前从这个地址拿到的是 { $old }。可能是平台换了密钥，也可能这个服务器不是它：只有平台的运营者说过换了，才用它。
 platform-field-use-anyway = 仍然使用
 platform-field-official = 用官方平台（{ $name } · { $fp }）
+
+# plan 19: the remote desktop on the "Devices & remote" page
+desk-settings-title = 远程桌面
+desk-allow = 允许远程桌面
+desk-allow-desc = 连着本机的设备（直连或经平台）可以看本机的屏幕，完全访问的还能控制。只能在本机这里打开。有人在看时状态栏会一直显示。
+desk-state = 状态
+desk-state-running = 就绪
+desk-perms = 屏幕录制和辅助功能
+desk-perms-desc = macOS 第一次会询问；没有它们画面是黑的、操作不起作用。
+desk-perms-open = 权限…
+desk-needs-host = 打开上面的“让其他设备连到这台电脑”后才生效。

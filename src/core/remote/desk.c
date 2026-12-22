@@ -56,6 +56,7 @@ static struct {
     uint32_t next_id;
     char viewers[YR_GRANT_MSG_MAX + 1];   /* the agent's last "viewers" line ("" none) */
     uint64_t gives, refusals;    /* counts (the self test's) */
+    bool host_on;                /* remote on (the agent runs only then)*/
 } D;
 
 static bool desk_can(void) {
@@ -363,9 +364,18 @@ static void restart_agent(void) {   /* (its config changed: ended, started again
     if (D.running && D.wanted) { D.nstarts = 0; agent_stop(); }
 }
 
+static bool host_on(void) {   /* remote on (remote/host.json): nobody could ask for a grant otherwise (a small file, as hostrun.c reads it) */
+    yc_host_cfg c;
+    char why[200];
+    bool on = yc_host_cfg_load(CORE.data_dir, &c, why, sizeof why) && c.enabled;
+    memset(&c, 0, sizeof c);
+    return on;
+}
+
 static void desk_apply(void) {
     cfg_load();
-    bool want = D.allowed_here && D.allow && D.have_cfg && desk_can();
+    D.host_on = host_on();
+    bool want = D.allowed_here && D.allow && D.have_cfg && desk_can() && D.host_on;
     D.wanted = want;
     if (want && !D.running) { D.why[0] = 0; D.nstarts = 0; start(); }
     if (want) pf_check();
@@ -392,6 +402,8 @@ void yc_desk_init(void) {
     D.tick_on = true;
     desk_apply();
 }
+
+void yc_desk_host_changed(void) { if (D.allowed_here) desk_apply(); }   /* (hostrun.c: remote switched on or off) */
 
 void yc_desk_stop(void) {
     D.wanted = false;
@@ -430,7 +442,7 @@ static bool tell_agent(const char *line, size_t n) {
 
 void yc_desk_open(uint32_t client, uint32_t seq, const char *key_hex, unsigned want, const char *who) {
     if (!desk_can()) { answer(client, seq, NULL, "core-desk-os"); return; }
-    if (!D.allow) { answer(client, seq, NULL, "core-desk-off"); return; }
+    if (!D.allow || !D.host_on) { answer(client, seq, NULL, "core-desk-off"); return; }
     if (!D.running) { answer(client, seq, NULL, D.why[0] ? "core-desk-failed" : "core-desk-starting"); return; }
     if (D.nasks == DESK_ASKS) { answer(client, seq, NULL, "core-desk-busy"); return; }
     yr_gask a;
@@ -482,8 +494,8 @@ char *yc_res_desk_now(yc_rkey key, size_t *n, char **err) {
     char why[200];
     yb_snprintf(why, sizeof why, "%s", D.why);
     for (char *c = why; *c; c++) if (*c == '"' || *c == '\\' || (unsigned char)*c < 0x20) *c = '_';
-    char *head = yb_printf("{\"allow\":%s,\"can\":%s,\"running\":%s,\"why\":\"%s\",\"viewers\":[", D.allow ? "true" : "false",
-                           desk_can() ? "true" : "false", D.running ? "true" : "false", why);
+    char *head = yb_printf("{\"allow\":%s,\"can\":%s,\"host\":%s,\"running\":%s,\"why\":\"%s\",\"viewers\":[", D.allow ? "true" : "false",
+                           desk_can() ? "true" : "false", D.host_on ? "true" : "false", D.running ? "true" : "false", why);
     yb_buf_puts(&b, head);
     free(head);
     for (int i = 0; i < v.n; i++) {

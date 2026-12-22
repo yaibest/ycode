@@ -47,6 +47,7 @@ static struct {
     bool can, allow, running;
     char data_why[96];
     int nviewers;
+    struct { char name[64]; unsigned grant; } viewers[8];   /* who views this machine now (RK_DESK of this computer's core) */
 } U;
 
 /* ---- what the current environment's core says ---- */
@@ -65,7 +66,14 @@ static bool env_npf(void) {   /* the current environment reached directly or thr
 }
 
 static void read_res(void) {
-    if (!M.env[0]) { U.can = U.allow = U.running = false; return; }
+    static char res_env[24];   /* (versions are each core's own: another environment's first may have the same number) */
+    if (strcmp(res_env, M.env)) {
+        yb_snprintf(res_env, sizeof res_env, "%s", M.env);
+        U.ver = 0;
+        U.can = U.allow = U.running = false;
+        U.nviewers = 0;
+        U.data_why[0] = 0;
+    }
     const ui_res *r = ui_res_use((yc_rkey){ RK_DESK, 0, 0, NULL }, YC_PRIO_BACKGROUND);
     if (!r->blob || r->ver == U.ver) return;
     U.ver = r->ver;
@@ -76,8 +84,15 @@ static void read_res(void) {
     U.running = yyjson_get_bool(yyjson_obj_get(o, "running"));
     const char *w = yyjson_get_str(yyjson_obj_get(o, "why"));
     yb_snprintf(U.data_why, sizeof U.data_why, "%s", w ? w : "");
-    yyjson_val *vs = yyjson_obj_get(o, "viewers");
-    U.nviewers = yyjson_is_arr(vs) ? (int)yyjson_arr_size(vs) : 0;
+    yyjson_val *vs = yyjson_obj_get(o, "viewers"), *v;
+    size_t i, n;
+    U.nviewers = 0;
+    if (yyjson_is_arr(vs)) yyjson_arr_foreach(vs, i, n, v) {
+        if (U.nviewers == 8) break;
+        const char *nm = yyjson_get_str(yyjson_obj_get(v, "name"));
+        yb_snprintf(U.viewers[U.nviewers].name, sizeof U.viewers[0].name, "%s", nm ? nm : "");
+        U.viewers[U.nviewers++].grant = (unsigned)yyjson_get_uint(yyjson_obj_get(v, "grant"));
+    }
     yyjson_doc_free(d);
 }
 
@@ -298,6 +313,27 @@ void ui_desk_page(cui_ctx *ui) {
 }
 
 int ui_desk_count(void) { return U.inited ? yr_desk_count(&U.d) : 0; }
+
+/* ---- this computer viewed (the status bar's item, its menu) ---- */
+
+int ui_desk_viewers(void) { return U.inited && !M.env[0] ? U.nviewers : 0; }
+
+void ui_desk_viewers_menu(cui_ctx *ui, const char *id, cui_rect anchor) {
+    if (!kit_popover_begin_ex(ui, id, &(kit_popover_opts){ .placement = CUI_PLACE_TOP_END, .width = 300, .anchor = anchor })) return;
+    kit_text(ui, TR(desk_viewed_title), .medium = true);
+    for (int i = 0; i < U.nviewers; i++) {
+        char line[160];
+        yb_snprintf(line, sizeof line, "%s · %s", U.viewers[i].name[0] ? U.viewers[i].name : "?", U.viewers[i].grant & 2 ? TR(desk_viewer_control) : TR(desk_viewer_see));
+        kit_text(ui, line, .small = true, .tone = KIT_TONE_MUTED);
+    }
+    if (kit_button(ui, "desk-drop-all", TR(desk_drop_all), KIT_BUTTON_DANGER, true)) {
+        yc_msg *m = yc_msg_new(CMD_DESK);
+        m->i1 = YC_DESK_DROP;
+        yc_home_send(m);
+        cui_popover_close(ui, id);
+    }
+    kit_popover_end(ui);
+}
 /* self tests: the section shows and the desk can be opened; the session in front live with a picture shown */
 bool ui_desk_test_ready(void) { return section_on() && !blocked()[0]; }
 int ui_desk_test_live(void) {

@@ -544,6 +544,34 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
         }
         if (ph != 999) return;
     }
+    if (getenv("YCODE_SELFTEST_DESKHOST") && S.step >= 1) {
+        /* plan 19, the host side in its window: "Devices & remote" with the remote desktop's group (allowed, ready), a
+         * viewer from outside (tests/desk-host-check.sh: a grant from this core, YRemote's lab) shown in the status bar,
+         * its menu (who, disconnect all), and "disconnect all" ending it */
+        static int ph;
+        static double at;
+        if (!at) at = yb_now();
+        if (ph == 0 && yb_now() - at > 1.0) { ui_settings_open(SET_PAGE_REMOTE); ph = 1; at = yb_now(); }
+        else if (ph == 1 && yb_now() - at > 1.5) { shot("deskhost-settings"); ph = 2; }
+        else if (ph == 2 && !S.shot_pending) { ui_settings_close(); ph = 3; at = yb_now(); fprintf(stderr, "selftest: deskhost waiting\n"); }
+        else if (ph == 3 && (ui_desk_viewers() > 0 || yb_now() - at > 60)) {
+            fprintf(stderr, "selftest: deskhost viewed=%d\n", ui_desk_viewers());
+            if (!ui_desk_viewers()) { ph = 999; next(99); return; }
+            ph = 4; at = yb_now();
+        } else if (ph == 4 && yb_now() - at > 0.5) { shot("deskhost-viewed"); ph = 5; }
+        else if (ph == 5 && !S.shot_pending) { cui_popover_open(ui, "desk-viewers"); ph = 6; at = yb_now(); }
+        else if (ph == 6 && yb_now() - at > 0.6) { shot("deskhost-menu"); ph = 7; }
+        else if (ph == 7 && !S.shot_pending) {
+            yc_msg *m = yc_msg_new(CMD_DESK); m->i1 = YC_DESK_DROP; yc_home_send(m);   /* (the menu's "disconnect all") */
+            cui_popover_close(ui, "desk-viewers");
+            ph = 8; at = yb_now();
+        } else if (ph == 8 && (ui_desk_viewers() == 0 || yb_now() - at > 10)) {
+            fprintf(stderr, "selftest: deskhost dropped viewed=%d\n", ui_desk_viewers());
+            ph = 999;
+            next(ui_desk_viewers() == 0 ? 51 : 99);
+        }
+        if (ph != 999) return;
+    }
     if (getenv("YCODE_SELFTEST_DESK") && S.step >= 1) {
         /* plan 19 (docs/design/remote/desktop.md): a direct environment whose machine allows its remote desktop (a host
          * data folder: its remote host and its desk agent, the test picture): its sidebar section shows, opening it asks

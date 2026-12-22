@@ -67,6 +67,55 @@ static void home_cmd(int kind, int i1, int i2, const char *s1) {
     yc_home_send(m);
 }
 
+/* plan 19 (docs/design/remote/desktop.md "被控端的界面"): this computer's remote desktop -- allowed or not (here only:
+ * CMD_DESK is this machine's windows'), its agent's state, the system's permissions it needs, who views it now */
+static void desk_section(cui_ctx *ui) {
+    const ui_res *r = ui_res_use((yc_rkey){ RK_DESK, 0, 0, NULL }, YC_PRIO_VISIBLE);
+    if (r->state == RS_ERROR && !r->blob) return;   /* (a build without the remote desktop: its core does not know it) */
+    yyjson_doc *d = r->blob ? yyjson_read(r->blob, r->n, 0) : NULL;
+    yyjson_val *o = yyjson_doc_get_root(d);
+    bool allow = yyjson_get_bool(yyjson_obj_get(o, "allow")), can = yyjson_get_bool(yyjson_obj_get(o, "can"));
+    bool running = yyjson_get_bool(yyjson_obj_get(o, "running")), host = yyjson_get_bool(yyjson_obj_get(o, "host"));
+    const char *why = yyjson_get_str(yyjson_obj_get(o, "why"));
+    yyjson_val *vs = yyjson_obj_get(o, "viewers");
+    kit_section(ui, TR(desk_settings_title)) {
+        if (!r->blob) kit_skeleton(ui, "desk-wait", 2, 34, 0, KIT_AT_ONCE(cui_time(ui)));
+        else if (!can) kit_section_note(ui, TR(desk_os));
+        else {
+            kit_setting_begin_ex(ui, "desk-allow", TR(desk_allow), &(kit_setting_opts){ .description = TR(desk_allow_desc) });
+            if (kit_switch(ui, "desk-allow-switch", allow)) home_cmd(CMD_DESK, YC_DESK_ALLOW, allow ? 0 : 1, NULL);
+            kit_setting_end(ui);
+            if (allow && !host) kit_section_note(ui, TR(desk_needs_host));
+            else if (allow) {
+                const char *st = running ? TR(desk_state_running) : why && *why ? TR(desk_failed) : TR(desk_starting);
+                kit_setting_begin_ex(ui, "desk-state", TR(desk_state), &(kit_setting_opts){ .description = why && *why ? why : NULL });
+                kit_text(ui, st, .small = true, .tone = running ? KIT_TONE_MUTED : KIT_TONE_WARNING);
+                kit_setting_end(ui);
+#ifdef __APPLE__
+                kit_setting_begin_ex(ui, "desk-perms", TR(desk_perms), &(kit_setting_opts){ .description = TR(desk_perms_desc) });
+                if (kit_button(ui, "desk-perms-open", TR(desk_perms_open), KIT_BUTTON_NEUTRAL, true)) ui_settings_open(SET_PAGE_PERMISSIONS);
+                kit_setting_end(ui);
+#endif
+            }
+            size_t i, n;
+            yyjson_val *v;
+            if (yyjson_arr_size(vs)) {
+                kit_setting_begin_ex(ui, "desk-viewers", TR(desk_viewed_title), &(kit_setting_opts){ 0 });
+                if (kit_button(ui, "desk-drop", TR(desk_drop_all), KIT_BUTTON_DANGER, true)) home_cmd(CMD_DESK, YC_DESK_DROP, 0, NULL);
+                kit_setting_end(ui);
+                yyjson_arr_foreach(vs, i, n, v) {
+                    const char *nm = yyjson_get_str(yyjson_obj_get(v, "name"));
+                    unsigned g = (unsigned)yyjson_get_uint(yyjson_obj_get(v, "grant"));
+                    char line[160];
+                    yb_snprintf(line, sizeof line, "%s · %s", nm && *nm ? nm : "?", g & 2 ? TR(desk_viewer_control) : TR(desk_viewer_see));
+                    kit_text(ui, line, .small = true, .tone = KIT_TONE_MUTED);
+                }
+            }
+        }
+    }
+    yyjson_doc_free(d);
+}
+
 void ui_remote_page(cui_ctx *ui) {
     if (M.env[0]) {   /* (the resources would be the remote core's: its devices are its own to manage) */
         kit_section(ui, TR(remote_host_title)) { kit_section_note(ui, TR(remote_only_here)); }
@@ -256,6 +305,7 @@ void ui_remote_page(cui_ctx *ui) {
     }
     yyjson_doc_free(d);
 
+    desk_section(ui);
     const ui_res *dv = ui_res_use((yc_rkey){ RK_DEVICES, 0, 0, NULL }, YC_PRIO_VISIBLE);
     yyjson_doc *dd = dv->blob ? yyjson_read(dv->blob, dv->n, 0) : NULL;
     yyjson_val *arr = yyjson_doc_get_root(dd), *x;

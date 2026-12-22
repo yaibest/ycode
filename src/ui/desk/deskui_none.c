@@ -20,3 +20,5 @@ void ui_desk_split(cui_ctx *ui, kit_split_opts *o) {
 void ui_desk_page(cui_ctx *ui) { (void)ui; }
 bool ui_desk_test_ready(void) { return false; }
 int ui_desk_test_live(void) { return 0; }
+int ui_desk_viewers(void) { return 0; }
+void ui_desk_viewers_menu(cui_ctx *ui, const char *id, cui_rect anchor) { (void)ui; (void)id; (void)anchor; }

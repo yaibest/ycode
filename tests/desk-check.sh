@@ -16,6 +16,10 @@ PORT=${DESK_PORT:-47493}
 PSK=$(openssl rand -hex 32)
 printf '{"allow":true,"port":%d,"psk":"%s"}\n' "$PORT" "$PSK" > "$D/desk/desk.json"
 chmod 600 "$D/desk/desk.json"
+DPORT=$PORT
+mkdir -p "$D/remote"
+printf '{"enabled":true,"direct_port":%d,"direct_host":"127.0.0.1","psk":"%s"}\n' "$((DPORT - 1))" "$(openssl rand -hex 32)" > "$D/remote/host.json"
+chmod 600 "$D/remote/host.json"   # (remote on: the desk agent runs only then)
 env YCODE_DATA_DIR="$D" YCODE_DESK_TEST_SOURCE=1 YCODE_NO_TRAY=1 YCODE_CORE_LINGER=30 "$B/ycode" --core > "$W/core.out" 2>&1 &
 CORE=$!
 cleanup() { kill $CORE 2>/dev/null; }   # (its agent ends with it: its input closes)

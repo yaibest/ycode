@@ -324,3 +324,10 @@ Linux 上的无界面 core（计划第 0 步要先验证的）：2026-12-13 在 
 - **凭据不绑公钥**：查看端的 libnpf 节点在 `yr_viewer_open` 里才建，要凭据时还不知道它的公钥，`CMD_DESK_OPEN` 的 s1 现在是空（任何公钥）。凭据只经这个环境自己的加密连接交给这个窗口，一次性、60 s。
 - **收到的文件**落在这台电脑的“下载”（库的默认）。
 - 测试：`tests/desk-ui-check.sh`（`tests/run.sh` 跑 A、C 两种布局）：主机的数据目录开远程、允许远程桌面（测试画面源），窗口的自测 `YCODE_SELFTEST_DESK=direct:…` 切过去、打开、画面 live、终端 `pwd` 是主目录、回会话、再打开、切回本机会话结束；截图 `desk-section`、`desk-page`、`desk-terminal`、`desk-back`。`DESK_LAYOUT=2` 是工作台，`YCODE_WINDOW=1100x600` 小窗口（都看过）。
+
+### 被控端的窗口（D5）
+
+- **设置 › 设备与远程 › 本机作为主机**多一组“远程桌面”（`views/remoteview.c` 的 `desk_section`）：允许的开关（`CMD_DESK ALLOW`，本机的 core）、状态（就绪、启动中、没能启动和原因）、macOS 上屏幕录制和辅助功能（按钮打开“权限”页）、正在看本机的设备和“断开所有”（`CMD_DESK DROP`）。
+- **desk agent 只在远程开着时跑**：`RK_DESK` 多了 `host`；远程关着时开关下面写明要先打开“让其他设备连到这台电脑”，core 不发凭据（`core-desk-off`）。`hostrun.c` 每次改远程都叫 `yc_desk_host_changed`。
+- **“正被查看”在状态栏**：当前环境是本机、有人在看时，状态栏右边一项（警告色）“本机桌面正被 N 台查看”，点开是谁、只看还是控制、“断开所有”。设计里写的是窗口顶上的横幅：ycode 的横幅是盖在画面上的、不能点，而在顶上加一条会挤动整个布局的高度计算，所以先放状态栏（一直看得见，可以点）。当前环境是别的电脑时它不显示（那时的资源是那台的）。
+- **测试**：`tests/desk-host-check.sh`（`tests/run.sh` 跑）：窗口用自己进程的 core（`YCODE_LINK=socket`：desk agent 只在独立的 core 旁边跑）、远程开着、允许远程桌面；自测 `YCODE_SELFTEST_DESKHOST` 截设置页，等外面的查看端（这里向那个 core 要凭据，YRemote 的 lab 连）出现在状态栏，截图、打开菜单、断开所有。

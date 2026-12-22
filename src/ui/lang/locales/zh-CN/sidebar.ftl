@@ -69,3 +69,10 @@ desk-ssh = 用直连或平台连这台电脑才有远程桌面（SSH 连上的�
 desk-view-only = 这台设备只能查看：远程桌面只看不控
 desk-no-way = 从这里连不到那台电脑的桌面
 desk-back = 回到会话
+desk-viewed = { $n ->
+   *[other] 本机桌面正被 { $n } 台查看
+}
+desk-viewed-title = 正在看本机的设备
+desk-viewer-see = 只看
+desk-viewer-control = 控制中
+desk-drop-all = 断开所有

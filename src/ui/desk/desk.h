@@ -18,6 +18,8 @@ void ui_desk_event(const yc_msg *m);       /* model.c: EV_DESK */
 bool ui_desk_shown(void);                  /* the page covers the main content */
 void ui_desk_toggle(void);                 /* the shortcut, the command palette */
 int ui_desk_count(void);
+int ui_desk_viewers(void);                 /* this computer's desktop viewed now (the current environment this one): by how many */
+void ui_desk_viewers_menu(cui_ctx *ui, const char *id, cui_rect anchor);   /* the status bar item's menu: who, disconnect all */
 bool ui_desk_test_ready(void);             /* self tests: the section shows and the desk may be opened */
 int ui_desk_test_live(void);               /* ... the session in front live: its pictures shown, 0 none */
 /* the layout's parts (ui/layout/presets.c) */

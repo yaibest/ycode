@@ -813,3 +813,14 @@ platform-field-changed = This address now gives another platform
 platform-field-changed-desc = Its fingerprint is { $fp }; this computer had { $old } from it before. A new key on the platform, or a server that is not it: use it only if whoever runs the platform said it changed.
 platform-field-use-anyway = Use anyway
 platform-field-official = Use the official platform ({ $name } · { $fp })
+
+# plan 19: the remote desktop on the "Devices & remote" page
+desk-settings-title = Remote desktop
+desk-allow = Allow the remote desktop
+desk-allow-desc = Devices connected to this computer (directly or through the platform) may view it and, with full access, control it. Only set here, on this computer. Someone viewing it is shown in the status bar.
+desk-state = State
+desk-state-running = Ready
+desk-perms = Screen recording and accessibility
+desk-perms-desc = macOS asks for them the first time; without them the picture stays black and input does nothing.
+desk-perms-open = Permissions…
+desk-needs-host = It works while "Let other devices reach this computer" above is on.
