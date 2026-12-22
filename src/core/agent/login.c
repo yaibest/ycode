@@ -231,6 +231,7 @@ static void claude_login(auth *a, const yc_agent *ag, const char *method) {
     yb_env_free_list(env);
     yc_argv_free(base);
     if (!a->rpc) { fail(a, err ? err : "?"); free(err); return; }
+    ya_rpc_keep_rest(a->rpc);   /* (on Linux the browser it opens may be of its group) */
     a->state = YC_AUTH_WAITING;
     a->started = yb_now();
     emit(a);
@@ -324,6 +325,7 @@ static void codex_start(auth *a, const yc_agent *ag, int op, const char *method,
     yb_env_free_list(env);
     yc_argv_free(argv);
     if (!a->rpc) { fail(a, err ? err : "?"); free(err); return; }
+    ya_rpc_keep_rest(a->rpc);   /* (on Linux the browser it opens may be of its group) */
     ya_rpc_set_bare(a->rpc, true);
     if (op == CX_LOGIN) a->started = yb_now();
     yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);

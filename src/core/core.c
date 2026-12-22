@@ -1030,7 +1030,7 @@ static void check_hibernation(void) {
     for (yc_thread *t = CORE.threads; t; t = t->next) {
         if (!t->drv || t->status != TH_IDLE || !t->idle_since || now - t->idle_since < after || !t->session) continue;
         if (t->driver != &YA_DRIVER_CLAUDE && t->driver != &YA_DRIVER_CODEX && t->driver != &YA_DRIVER_PI) continue;   /* an ACP agent may not resume */
-        bool busy = t->pending || t->bg || t->nqueue || t->limit_until;
+        bool busy = t->pending || t->bg || t->nqueue || t->limit_until || t->revert_turn >= 0;
         for (int k = 0; k < t->nsubs && !busy; k++) busy = !t->subs[k].ended_ms;
         if (busy) continue;
         yc_config_keep(t);   /* G7: it starts again as it was (mode, model, thinking) */
@@ -1050,6 +1050,7 @@ static void cmd_force_stop(yc_thread *t) {
     if (!turn_runs(t)) return;
     if (t->drv) { yc_config_keep(t); t->driver->shutdown(t); }   /* the process group; the next message starts it again on the same session */
     yc_bg_gone(t);   /* its background tasks went with it: said */
+    yc_rollback_lost(t, true);
     yc_ev_turn_ended(t, "cancelled", NULL);
 }
 
@@ -1778,6 +1779,15 @@ static void cmd_revert(yc_thread *t, int turn, bool keep_files, bool fresh) {
     yc_bg_hold(t, false);
 }
 
+/* the agent went with a rollback asked and not answered: as refused, unless the thread went on meanwhile (then the turns
+ * stay). Without this no other could be asked again */
+void yc_rollback_lost(yc_thread *t, bool stopped) {
+    if (t->revert_turn < 0) return;
+    if (!CORE.quitting && !stopped && !turn_runs(t)) { yc_rollback_answered(t, false); return; }
+    t->revert_turn = -1;
+    if (!CORE.quitting) yc_toast(YC_T("core-rewind-failed"), 1);
+}
+
 void yc_rollback_answered(yc_thread *t, bool ok) {
     int turn = t->revert_turn;
     t->revert_turn = -1;
@@ -2054,6 +2064,7 @@ static void handle(yc_msg *m) {
     const char *folder = m->thread > 0 ? yc_root_path(m->thread) : NULL;
     if (t && !t->loaded && (m->kind == CMD_PROMPT || m->kind == CMD_REVERT || m->kind == CMD_SET_AGENT || m->kind == CMD_EXPORT_THREAD ||
                                m->kind == CMD_CONTINUE || m->kind == CMD_INTERRUPTED || m->kind == CMD_HANDBACK ||
+                               (m->kind == CMD_CANCEL && t->deferred) ||   /* a stop after a message that waits: it stops that one */
                                (m->kind == CMD_TRANSLATE && m->i1 >= YC_TRANSLATE_SEND_RETRY))) { yc_thread_defer(t, m); return; }   /* they need its items */
     switch (m->kind) {
     case CMD_ADD_PROJECT: cmd_add_project(m->s1); break;

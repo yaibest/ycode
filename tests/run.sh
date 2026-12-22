@@ -1110,9 +1110,9 @@ git -C "$WORK/proj" checkout -q -- src/main.c; rm -f "$WORK/proj/root-new.txt"
 if grep -q "selftest: gitroot files=$want loading=0" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    Git view of a folder, no thread chosen ($want files)"
 else echo "FAIL  Git view of a folder, no thread chosen (want $want)"; grep "selftest: gitroot\|gave up\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
-# G1: a message sent and stopped at once (its checkpoint still being made): the agent never starts on it
+# G1: a message sent and stopped at once (its checkpoint still being made, or its items not loaded yet: SC2): the agent never starts on it
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
-      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_TURN=1 YCODE_SELFTEST_STOPEARLY=1 "$BIN" 2>&1)
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_STOPEARLY=1 "$BIN" 2>&1)
 if grep -q "selftest: stopearly sent=1 answered=0 status=0" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    stopped while its checkpoint is made: the agent does not start"
 else echo "FAIL  stopped while its checkpoint is made"; grep "selftest: stopearly\|gave up\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
@@ -1580,6 +1580,23 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/dat
 if grep -q "selftest: revertfresh kind=2 cut=1 fresh=1 handed=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    back to here in a new session (an agent that cannot rewind)"
 else echo "FAIL  back to here in a new session"; grep "selftest: revertfresh\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
+# SC1: the agent ends, or never answers (30 s), when asked to go back: a new session instead, and going back works after
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_REVERTLOST=exit "$BIN" 2>&1)
+if grep -q "selftest: revertlost fell_back=1 again=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    back to here: the agent ended instead of answering"
+else echo "FAIL  back to here: the agent ended instead of answering"; grep "selftest: revertlost\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_REVERTLOST=never "$BIN" 2>&1)
+if grep -q "selftest: revertlost fell_back=1 again=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    back to here: the agent never answered"
+else echo "FAIL  back to here: the agent never answered"; grep "selftest: revertlost\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
+# SC2: stopped while its agent starts: the message is not sent when it is up
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_STOPSTART=1 "$BIN" 2>&1)
+if grep -q "selftest: stopstart stopped=1 sent=0 status=0" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    stopped while its agent starts: nothing sent"
+else echo "FAIL  stopped while its agent starts: nothing sent"; grep "selftest: stopstart\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 # a thread's agent switched (mock to mock-claude): a note, no rewinding before it, the next message carries the
 # conversation so far (mock_claude writes down what it got), fenced (G27), the note keeping what went (G26, shot
 # switch-sent), the one after it only itself. Shot switch-agent

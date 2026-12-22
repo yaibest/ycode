@@ -79,7 +79,8 @@
 - **同会话换 agent 和 MCP 服务**（`research/ycode-竞品差距与借鉴.html` 8、11 节，2026-11-27）：会话开始后输入框的 agent 块是“把这个会话换给”菜单（`CMD_SET_AGENT`：没说过话的照旧直接换；说过话的由 `core.c` 的 `switch_agent` 结束旧 agent、丢掉它的会话 id，记下当时的轮数 `handoff_turn`，对话里加一条说明）；换过之后的第一条消息由 `core/agent/handoff.c` 把之前的对话（人的话、回复各截到 4 KB，工具调用一行加输出的第一行，超过 48 KB 丢掉最早的）写在前面交给新 agent，条目里只显示这条消息本身；换过 agent 的会话不能回退（两个 agent 都没有那些轮次的会话）。
 
 - **续不上会话**（G3，2026-11-30）：三个驱动统一走 `yc_session_lost`（`state.c`）：清掉 `t->session` 并落盘、对话里加一条说明、`handoff_from = 0`，同一条消息改成“全量交接”（之前的对话加上这条消息，`handoff.c`）发给新会话。Claude 的判断是“带 `--resume` 启动、`system/init` 之前退出”，这时第一条消息的附件也一并重发；Codex 是 `thread/resume` 出错，ACP 是 `session/resume`、`session/load` 出错。交接文本仍按“换了 agent”的口吻写。
-- **停止的边界**（G1、G2）：见 `core.md` 的“轮次代号”。Codex 的 `cancel_wanted` 只在 `turn/start` 已发出、还没拿到轮次 id 时设，`turn/start` 出错时清掉；会话还在启动、消息没发出时停止，直接丢掉这条消息并结束这一轮。
+- **停止的边界**（G1、G2）：见 `core.md` 的“轮次代号”。Codex 的 `cancel_wanted` 只在 `turn/start` 已发出、还没拿到轮次 id 时设，`turn/start` 出错时清掉；会话还在启动、消息没发出时停止，直接丢掉这条消息并结束这一轮（ACP 12-23 起也这样）。会话的条目还没载入时，消息先排着（`yc_thread_defer`），停止跟着排在它后面，不会先执行掉（SC2，`handle()`；以前冷启动时“发出就停”6 次有 3 次停不住）。
+- **agent 退出后不留进程**（SC5，12-23）：组长退出时，它的进程组里还活着的（后台起的开发服务器、忽略 SIGTERM 的子进程）先 SIGTERM，1 秒后 SIGKILL，agent 自己崩溃时也一样（YAgent 的 `rpc/acp.c`；Windows 本来就用 job）。登录 CLI 和 MCP 的 OAuth 例外（`ya_rpc_keep_rest`）：Linux 上它打开的浏览器可能在同一组里。
 - **休眠、重启后设置不变**（G7）：见 `core.md` 的“生效设置落盘”。
 
 - **换 agent 是意向**（G20、G21，2026-11-30）：对说过话的会话选另一个 agent 只记下来（`threads.agent_next`，`EV_AGENT_NEXT`），输入框上方写“下一条消息起由 X 接手 · 撤销”，agent 块显示新的那个；发下一条消息时才 `switch_agent`。选回原来的 agent 就是撤销，什么都不发生（没有交接前言、进程不结束、回退照旧）。回退的限制改成“切换之前的轮次不能原生回退”：驱动的 `can_rollback` 在切换后新 agent 至少有两轮时为真，`cmd_revert` 拒绝 `turn <= handoff_turn`。交接文本里没有新内容时不加前言（`handoff.c`）。旧 agent 还有后台任务时先问，还没做。
@@ -95,3 +96,4 @@
   - agent 自己开的一轮：`yc_ev_turn_unasked` 把会话置为运行中，不加用户条目，`t->turn_unasked` 让结束时不改上一条消息的用时；其余照常（结束时拍 checkpoint 的“之后”，排队的消息接着发，通知照发）。Claude：空闲时收到主 agent 的 `assistant` 或 `stream_event`（不带 `parent_tool_use_id`）；Codex：主线程的 `turn/started` 在没有轮次时到达。没有轮次时到的 `result` / `turn/completed` 只更新用量，不结束任何轮。这一轮进行中再发的消息照常排队或插话，`drv_steer` 认它。ACP 的轮次只由 `session/prompt` 的答复结束，协议里没有 agent 自己开的一轮，所以不做。
   - mock：`mock_claude.py`、`mock_codex.py` 的 “bgagent”（后台子 agent，2.5 秒后结束，然后 agent 自己说一句）；自测 BGAGENT 两个驱动各跑一遍：主轮结束时行是运行中、列表算运行中，之后看到会话运行中、行完成、用时是它自己的。
 - **回退的状态落盘**（G8）：Claude 的 `resume_at`、限额的 `limit_until` 和 `limit_item` 进 threads 行。Codex 的回退等 `thread/revert` 的答复：驱动返回 `YC_ROLLBACK_ASKED`，成功后 `yc_rollback_answered` 才截断条目、恢复文件，失败什么都不动。
+- **回退问出去之后**（SC1，12-23）：`thread/revert`（Codex）和 `fork`（pi）30 秒没答就结束 agent；agent 在答之前退出（`yc_agent_gone`）按拒绝处理，换新会话回退（`yc_rollback_lost`）；ycode 自己结束它（停止、换 agent）时只清掉、提示回退失败。等答复时不休眠。
