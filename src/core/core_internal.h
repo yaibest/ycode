@@ -618,6 +618,7 @@ void yc_appends_init(uv_loop_t *loop);   /* state.c: K1, the streamed text's app
 void yc_appends_flush(yc_thread *t);     /* t's waiting append sent now (before another event of its items) */
 void yc_save_resume(yc_thread *t);
 enum { YC_ROLLBACK_FAILED = 0, YC_ROLLBACK_DONE = 1, YC_ROLLBACK_ASKED = 2 };
+void yc_rollback_lost(yc_thread *t, bool stopped);   /* core.c: the agent went (stopped: ended by ycode) before it answered one */
 void yc_rollback_answered(yc_thread *t, bool ok);   /* core.c: the agent's answer to a rollback asked (Codex's thread/revert) */   /* G8: resume_at, limit_until, limit_item into its row */   /* G9: its agent's process ended (each driver's exit): what it left open is settled */
 /* G3: the agent could not open the thread's stored session. Clears it, says so (note: a YC_T id), and returns
  * the text to send to the new session now: the conversation so far, ending with the message being sent */

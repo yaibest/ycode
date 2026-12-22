@@ -382,6 +382,11 @@ for line in sys.stdin:
             with open(os.path.join(os.environ["YCODE_DATA_DIR"], "mock-codex-renames"), "a", encoding="utf-8") as f: f.write((msg.get("params") or {}).get("name", "") + "\n")
         send({"id": rid, "result": {}})
         set_name((msg.get("params") or {}).get("name", ""))
+    elif method == "thread/revert":   # SC1: answered, or as the data folder's mock-codex-revert says: "exit" (it ends instead), "never" (no answer)
+        how = os.path.join(os.environ.get("YCODE_DATA_DIR") or "/nonexistent", "mock-codex-revert")
+        how = open(how).read().strip() if os.path.exists(how) else ""
+        if how == "exit": os._exit(3)
+        if how != "never": send({"id": rid, "result": {}})
     elif method == "turn/start":
         inp = msg.get("params", {}).get("input", [])
         text = " ".join(x.get("text", "") for x in inp if isinstance(x, dict) and x.get("type") == "text")

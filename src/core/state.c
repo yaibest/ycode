@@ -1620,6 +1620,7 @@ void yc_ev_turn_unasked(yc_thread *t) {
 
 void yc_agent_stop(yc_thread *t) {
     if (t->driver && t->drv) t->driver->shutdown(t);
+    yc_rollback_lost(t, true);
     yc_agent_gone(t);
 }
 
@@ -1632,6 +1633,7 @@ void yc_agent_gone(yc_thread *t) {
     yc_bg_gone(t);   /* each a note: ended with the process */
     for (yc_thread *x = CORE.threads; x; x = x->next) if (x->parent == t->id && x->status == TH_RUNNING) yc_sub_thread_end(x, true);
     bool running = t->status == TH_RUNNING || t->status == TH_STARTING;
+    yc_rollback_lost(t, false);
     if (running) return;   /* its turn's end settles the rows (yc_ev_turn_ended) */
     bool changed = false;
     for (int i = 0; i < t->nitems; i++) {

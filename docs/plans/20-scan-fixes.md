@@ -64,3 +64,7 @@ SC1（截止时间）、SC3–SC6 改 YAgent，SC18 改 YKit，SC21 的“不刷
 | 步 | 状态 |
 |---|---|
 | 0–7 | 未开始 |
+
+## 进度
+
+- **第 1 步**（12-23 做完）：SC1–SC6。YAgent 0.4.0。STOPEARLY 冷启动 10/10 停住（改之前 6 次里 3 次停不住）；新自测 REVERTLOST（退出、不答）和 STOPSTART；YAgent 的单元测试 `test_rpc`；真实 Codex、Claude Code 的 REALKEEP 和 omp 的 REALSTEER 通过（omp 的 REALKEEP 模式和模型都保持，但它在 plan 模式里反复提计划，一轮不结束，和 12-05 记的一样）。顺带发现 `fuzz_driver` 从第 18 批第 5 步起每个输入都崩（没装 `yc_yahost_install`），已修，60 秒无崩溃。它坏了两天没人看见，因为钩子没装、CI 也不跑种子：正是第 0 步要补的。

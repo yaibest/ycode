@@ -13603,6 +13603,109 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yb_now() - 1.0;
             break;
         }
+        if (getenv("YCODE_SELFTEST_REVERTLOST") && yb_now() - S.step_t > 1.5) {
+            /* SC1: the agent (mock-codex) ends, or never answers (30 s), when asked to go back: back in a new session
+             * instead, and the next one asked works */
+            static int phase, fell_back, again;
+            static int64_t th;
+            static double at;
+            ui_thread *w = th > 0 ? model_thread(th) : NULL;
+            char path[1100];
+            yb_snprintf(path, sizeof path, "%s/mock-codex-revert", getenv("YCODE_DATA_DIR"));
+            allow_all(w);
+            if (phase == 0) {
+                if (!t) break;
+                M.select_next_new = t->project;
+                ui_cmd(CMD_NEW_THREAD, t->project, 0, "mock-codex", "lost one", 0, 0);
+                th = -t->id;
+                at = yb_now(); phase = 1; break;
+            }
+            if (phase == 1) {
+                if (STILL_WAITING((!t || t->id == -th), at, 10)) break;
+                th = t ? t->id : 0;
+                at = yb_now(); phase = 2; break;
+            }
+            if (!w) break;
+            if (phase == 2 || phase == 3 || phase == 5) {   /* a second turn, a third; after the fall back another */
+                int want = phase == 5 ? 2 : phase - 1;
+                if (STILL_WAITING((ui_thread_busy(w) || w->turns < want), at, 20)) break;
+                if (phase == 5) { ui_cmd(CMD_PROMPT, 0, w->id, "lost four", NULL, 0, 0); at = yb_now(); phase = 6; break; }
+                if (phase == 2) { ui_cmd(CMD_PROMPT, 0, w->id, "lost two", NULL, 0, 0); at = yb_now(); phase = 3; break; }
+                FILE *f = fopen(path, "w");
+                if (f) { fputs(getenv("YCODE_SELFTEST_REVERTLOST"), f); fclose(f); }
+                ui_revert(w, 1, true);
+                at = yb_now(); phase = 4; break;
+            }
+            if (phase == 4) {
+                bool noted = false;
+                for (int i = 0; i < w->nitems; i++)
+                    noted |= w->items[i].kind == IT_INFO && w->items[i].loaded && w->items[i].text.p && strstr(w->items[i].text.p, "core-reverted-fresh");
+                if (STILL_WAITING((w->turns != 1 || !noted), at, 45)) break;
+                fell_back = 1;
+                remove(path);
+                ui_draft(w)[0] = 0;
+                ui_cmd(CMD_PROMPT, 0, w->id, "lost three", NULL, 0, 0);
+                at = yb_now(); phase = 5; break;
+            }
+            if (phase == 6) {   /* asked again, natively: the turns after the second go */
+                if (STILL_WAITING((ui_thread_busy(w) || w->turns < 3), at, 20)) break;
+                ui_revert(w, 2, true);
+                at = yb_now(); phase = 7; break;
+            }
+            if (STILL_WAITING((w->turns != 2), at, 10)) break;
+            again = 1;
+            fprintf(stderr, "selftest: revertlost fell_back=%d again=%d\n", fell_back, again);
+            ui_cmd(CMD_DELETE_THREAD, 0, th, NULL, NULL, 0, 0);
+            clear_env("YCODE_SELFTEST_REVERTLOST");
+            S.step_t = yb_now() - 1.6;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_STOPSTART") && yb_now() - S.step_t > 1.5) {
+            /* SC2: stopped while its agent starts (mock_acp takes 3 s): the message is never sent, the turn ends at once */
+            static int phase, stopped, sent;
+            static int64_t th;
+            static double at;
+            ui_thread *w = th > 0 ? model_thread(th) : NULL;
+            char path[1100], got[4096] = "";
+            if (phase == 0) {
+                if (!t) break;
+                yb_snprintf(path, sizeof path, "%s/mock-acp-slowstart", getenv("YCODE_DATA_DIR"));
+                FILE *f = fopen(path, "w");
+                if (f) fclose(f);
+                M.select_next_new = t->project;
+                ui_cmd(CMD_NEW_THREAD, t->project, 0, "mock", "stopped while it starts", 0, 0);
+                th = -t->id;
+                at = yb_now(); phase = 1; break;
+            }
+            if (phase == 1) {
+                if (STILL_WAITING((!t || t->id == -th || !ui_thread_busy(t)), at, 10)) break;
+                th = t ? t->id : 0;
+                at = yb_now(); phase = 2; break;
+            }
+            if (!w) break;
+            if (phase == 2) {   /* past its checkpoint: the agent's process is starting */
+                if (yb_now() - at < 1.2) break;
+                ui_cmd(CMD_CANCEL, 0, w->id, NULL, NULL, 0, 0);
+                at = yb_now(); phase = 3; break;
+            }
+            if (phase == 3) {
+                if (STILL_WAITING(ui_thread_busy(w), at, 5)) break;
+                stopped = yb_now() - at < 1.0;
+                at = yb_now(); phase = 4; break;
+            }
+            if (yb_now() - at < 4) break;   /* the mock is up by now: long enough for a message sent anyway */
+            yb_snprintf(path, sizeof path, "%s/mock-acp-prompt.txt", getenv("YCODE_DATA_DIR"));
+            FILE *pf = fopen(path, "r");
+            if (pf) { size_t n = fread(got, 1, sizeof got - 1, pf); got[n] = 0; fclose(pf); }
+            sent = strstr(got, "stopped while it starts") != NULL;
+            fprintf(stderr, "selftest: stopstart stopped=%d sent=%d status=%d\n", stopped, sent, w->status);
+            yb_snprintf(path, sizeof path, "%s/mock-acp-slowstart", getenv("YCODE_DATA_DIR"));
+            remove(path);
+            ui_cmd(CMD_DELETE_THREAD, 0, th, NULL, NULL, 0, 0);
+            clear_env("YCODE_SELFTEST_STOPSTART");
+            S.step_t = yb_now() - 1.6;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_REVERTFRESH") && yb_now() - S.step_t > 1.5) {
             /* G28: an agent that cannot rewind (the ACP mock) goes back in a new session: the turn after is cut, a note says
              * so, and the next message goes to a new session with the conversation up to there, worded as a restart */
