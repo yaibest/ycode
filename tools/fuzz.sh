@@ -15,7 +15,7 @@
 # ACP's _meta, the MCP files, the models' metadata), with this checkout's ybase. Also in the default list.
 # The target "yremote" is libyremote's (third_party/libyremote/tools/fuzz.sh: the remote desktop's messages, frames,
 # input, grants, files), with this checkout's third_party/ as its shared libraries. Also in the default list.
-set -eu
+set -euo pipefail   # (pipefail: a crash behind the greps below fails the run)
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 SECONDS_EACH=60
 if [ "${1:-}" = replay ]; then SECONDS_EACH=0; shift; elif [[ "${1:-}" =~ ^[0-9]+$ ]]; then SECONDS_EACH=$1; shift; fi
