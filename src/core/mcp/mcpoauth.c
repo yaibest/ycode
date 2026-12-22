@@ -105,6 +105,7 @@ void yc_mcp_oauth_start(const char *agent, const char *name) {
     yb_env_free_list(env);
     yc_argv_free(argv);
     if (!OA.rpc) { fail(err ? err : YC_T("core-mcp-login-failed")); free(err); return; }
+    ya_rpc_keep_rest(OA.rpc);   /* (on Linux the browser it opens may be of its group) */
     ya_rpc_set_bare(OA.rpc, true);
     OA.state = YC_MCP_LOGIN_STARTING;
     if (!OA.timer_made) { uv_timer_init(&CORE.loop, &OA.timer); uv_unref((uv_handle_t *)&OA.timer); OA.timer_made = true; }

@@ -34,6 +34,7 @@ int64_t ya_rpc_request_by(ya_rpc *r, const char *method, yyjson_mut_doc *doc, yy
     return ya_rpc_request(r, method, doc, params);
 }
 
+void ya_rpc_keep_rest(ya_rpc *r) { (void)r; }
 void ya_rpc_expect(ya_rpc *r, const char *what, double seconds) { (void)r; (void)what; (void)seconds; }
 
 void ya_rpc_notify(ya_rpc *r, const char *method, yyjson_mut_doc *doc, yyjson_mut_val *params) { (void)r; (void)method; (void)params; yyjson_mut_doc_free(doc); }

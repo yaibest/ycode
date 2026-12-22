@@ -30,6 +30,7 @@ static void init_once(void) {
     char dir[] = "/tmp/ycode-fuzz-XXXXXX";
     if (!mkdtemp(dir)) abort();
     CORE.data_dir = yb_strdup(dir);
+    yc_yahost_install();   /* the drivers are YAgent's: what the core gives them (missing 12-21..23: every input crashed) */
     char *path = yb_printf("%s/agents.json", dir);
     FILE *f = fopen(path, "w");
     fputs(AGENTS, f);

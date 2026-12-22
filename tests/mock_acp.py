@@ -51,6 +51,9 @@ USAGE = {"inputTokens": 100, "outputTokens": 20, "totalTokens": 150, "cachedRead
 def slow_cfg():   # J59: option requests answered late (the data folder has mock-acp-slowcfg)
     return bool(os.environ.get("YCODE_DATA_DIR")) and os.path.exists(os.path.join(os.environ["YCODE_DATA_DIR"], "mock-acp-slowcfg"))
 
+def slow_start():   # SC2: 3 s before it says it is there (the data folder has mock-acp-slowstart)
+    if os.environ.get("YCODE_DATA_DIR") and os.path.exists(os.path.join(os.environ["YCODE_DATA_DIR"], "mock-acp-slowstart")): time.sleep(3)
+
 def steer_on():   # batch 15 AM5: it says it takes a prompt while a turn runs (omp's _meta.steering), when the data folder has mock-acp-steer
     return bool(os.environ.get("YCODE_DATA_DIR")) and os.path.exists(os.path.join(os.environ["YCODE_DATA_DIR"], "mock-acp-steer"))
 
@@ -223,6 +226,7 @@ for line in sys.stdin:
         continue
     m, rid, p = msg["method"], msg.get("id"), msg.get("params", {})
     if m == "initialize":
+        slow_start()
         send({"jsonrpc": "2.0", "id": rid, "result": {"protocolVersion": 1, "agentInfo": {"name": "mock", "version": "1"},
               "authMethods": [], "agentCapabilities": {"loadSession": False, "sessionCapabilities": {"resume": {}},
                                                       "mcpCapabilities": {"http": True}},
