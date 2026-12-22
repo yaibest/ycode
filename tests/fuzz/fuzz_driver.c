@@ -40,6 +40,7 @@ static void init_once(void) {
     yc_core_sched_init(&CORE.loop);   /* the jobs a turn starts go through the lanes */
     yc_res_init();
     if (!yc_store_open(":memory:")) abort();
+    yc_yahost_install();   /* YAgent's drivers: what the core gives them (core.c does it at the start) */
     yc_agents_load();
     yc_project *p = calloc(1, sizeof *p);
     p->name = yb_strdup("fuzz");
