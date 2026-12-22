@@ -155,7 +155,7 @@
 
 ## 界面规则
 
-- **视图只用 kit**（YKit：`third_party/ykit`，submodule `yaibest/ykit`，2026-12-19 从 ycode 拆出；接口和例外清单在 `ykit/kit.h`，配色、图标、动画时钟、尺寸在 `ykit/look.h`、`metrics.h`；ycode 交给它的文字、标志、语法配色在 `look/kithost.c`。改它照 CUI 的流程：在 submodule 里提交、推送，再提交 ycode 的指针；纯重构要 `tools/shot-diff.sh` 截图逐字节一致）；直接用 CUI 的只有布局、canvas、markdown、输入区、代码编辑器、selectable。`tests/run.sh` 会检查。条目的颜色用 `kit_item_color`，行的底色用 `kit_row_band` / `kit_item_band`，不自己挑颜色。
+- **视图只用 kit**（YKit：`third_party/ykit`，submodule `yaibest/ykit`，2026-12-19 从 ycode 拆出；接口和例外清单在 `ykit/kit.h`，配色、图标、动画时钟、尺寸在 `ykit/look.h`、`metrics.h`；ycode 交给它的文字、标志、语法配色在 `look/kithost.c`。改它照 CUI 的流程：在 submodule 里提交、推送，再提交 ycode 的指针；YKit 有自己的 `CLAUDE.md`，推送前跑它的 `tools/check.sh`；YKit 内部的纯重构要它自己的 `tools/shot-diff.sh`（gallery 的截图）逐字节一致，改到 ycode 的绑定层再加 ycode 的 `tools/shot-diff.sh`）；直接用 CUI 的只有布局、canvas、markdown、输入区、代码编辑器、selectable。`tests/run.sh` 会检查。条目的颜色用 `kit_item_color`，行的底色用 `kit_row_band` / `kit_item_band`，不自己挑颜色。
 - **界面上不写英文字面量**：文案在 `src/ui/lang/locales/<语言>/*.ftl`（en-US 是源语言），代码里用 `TR` / `TRF` / `TRS`；改了 `.ftl` 就用 `tools/gen-i18n.py` 重新生成。
 - **数据没到时不出空白帧，也不用转圈或 “Loading…”**：有旧内容就先保留 150 ms，超过才出骨架（`kit_skeleton`）；原来就是空的从第一帧出骨架；内容到了淡入。新的“第一眼看得到、要等数据”的地方都这样做。
 - 对话框用 `kit_dialog`；浮层、列表、宽度的要求见上面的“可视区域与尺寸”。

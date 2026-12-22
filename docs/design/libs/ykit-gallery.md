@@ -307,6 +307,18 @@ gen-i18n.py ... --check                                                         
 - **还没镜像的（记下，单独做一轮 RTL）**：树的行（缩进线、箭头、图标、文字都在左；程序的图标回调拿到的是左边的 x）、标签里面（图标在左、关闭在右）、Dock 的把手、开关的圆钮（开时仍在右）、步进器（− 数字 +）、工具行。树要改它和程序之间的约定（图标的位置），所以不放进这一步。
 - **ycode 不受影响**：ycode 只有从左往右的语言，分段控件和面包屑在 LTR 下画法不变；`ycode_unit`、`check-deps.sh` 通过，shot-diff 结果见提交说明。
 
+### 第 5 步做成的样子（2026-12-22，YKit 0.17.0）
+
+- **终端和编辑器两页**：YKit 单独构建时也能带上它们。`cmake/deps.cmake` 找 CUI、ybase 和 ybase 要的 C 库：在 ycode 的检出里用旁边的（`../cui`、`../ybase`、`../libuv`、`../libghostty-vt`……），别处用 `tools/fetch-deps.sh` 照 `deps.lock` 取到 `build/deps/third_party` 的（布局和 ycode 的 `third_party/` 一样）。找不到 ybase 就不建这两页，页面上说明缺什么（`YKIT_WITH_BASE`）。gallery 带 ybase 时自己定义 `YB_APP`。终端页喂一段固定的字节（颜色、样式、中日文宽字符、256 色）；编辑器页经 gallery 自己的 `kit_editor_host` 打开两个做出来的文件（C 和 Markdown）。截图里编辑器页每帧之间给分析线程一点时间，两次截图逐字节一致。截图共 258 张，Release 下约 35 s。
+- **覆盖检查**（`tools/coverage.py`）：部件头文件（`kit.h`、`look.h`、split、stack、tree、tabs、dockbar、toolrow、msgcard、askcard、composer、tilefx）里的每个函数都要在 gallery 或测试里用到（调用、作为回调、或经它的宏），不是部件的列在脚本里并写原因（测试钩子、动画时钟和颜色计算、程序的设置、排版时算尺寸的小函数）。第一次跑缺了 20 个，都加进了 gallery。终端、编辑器、托盘、i18n、主题不在检查里（它们有自己的测试，大部分函数是程序的接线）。
+- **`tools/check.sh`**：依赖、ASan/UBSan 构建、`ctest`、文字表、覆盖、规则（不 include 程序的头文件、源码里不写程序的名字）、Release 下全部截图、长的 fuzz。**YKit 的 `CLAUDE.md`**：语言和许可证、依赖、不认识程序、语言归程序和 RTL 的规则、从 ycode 继承的约束（加了两条：每个可交互部件的 id 在一帧里不重复；纹理属于它的上下文）、gallery 和测试、改它的流程。
+- **CI**（`.github/workflows/ci.yml`）：macOS 和 Linux 用取来的依赖构建（ASan/UBSan）并跑 `ctest`、文字表、覆盖；macOS 上把 gallery 的截图和基线比（PR 的 merge-base，push 的上一个提交，都现拍）：PR 遇到不同就失败，push 只报告，两种情况都上传差分图。Windows 还没接。CI 头三次运行：第一次 Linux 链接失败（GNU ld 按顺序只读一遍静态库，gallery 的 `YB_APP` 放在库里取不到：改成编进每个程序，0.17.1），第二次 Linux 的 LeakSanitizer 报出 `test_contexts.c` 留着的那个上下文的渲染器没释放（测试的错，已改），第三次 macOS 和 Linux 的构建、`ctest` 都通过；截图那一项在第一次跑通并完成了和基线的比较，后两次 GitHub 没分到 macOS 的机器（“not acquired by Runner”），不是我们的问题。
+- **这一步又找出的问题**：
+  - `kit_card_body` 里的选区和 Markdown 用固定 id（`"sel"`、`"md"`），一帧里两个正文就重复了（ycode 里一次只显示一个，没碰到）：改成放在正文自己的 id 下面。
+  - CUI 的两个月的日期范围：按“上一月”的那一帧，第一个月的箭头当场改了显示的月份，第二个月按改过的值算，两个月显示成同一个月（每天出现两次、同一个 id，画面闪一下）。CUI 改成在构建前读一次。fuzz 的种子 99 找到的；靠给 fuzz 加的“每次换页说一声”（`YKIT_FUZZ_SAY`）和在那一帧拍一张图定位。
+  - `ykit/editor_host.h` 用了 `yb_link` 却没 include 定义它的头文件（ycode 一直先 include 了别的，没暴露）。
+- **记下的后续**：编辑器的词（约 80 条，`editor-find` 这类）还是按名字向程序要，YKit 没带；应该像第 2 步对 CUI 的词那样挪进 YKit 的 `kit.ftl`。gallery 不加载 emoji 字体（终端页的 emoji 是空的），emoji 回退是程序的事。
+
 ## 步骤
 
 | 步 | 内容 | 完成标准 |
