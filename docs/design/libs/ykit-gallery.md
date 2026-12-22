@@ -119,7 +119,7 @@ ycode 自己的 host（`ui/look/kithost.c`）不搬进 gallery。ycode 的文字
 
 `tools/shot-diff.sh`（YKit 自己的）：
 
-- `capture <目录> [ykit_shots]`：拍全部（约 18 页 × 8 + 18 × 3，二百来张），一次控制在 15 s 以内。
+- `capture <目录> [ykit_shots]`：拍全部（第 4 步做完是 234 张，Release 下约 28 s）。
 - `compare <a> <b>`：逐字节比较，不同的图在 `<b>/diff/` 里出差分图（Python 有 PIL 时）。
 - 用法：改动前在基线提交上 capture 一次，改动后再 capture 一次，然后 compare。**纯重构必须零差异**；改了外观的提交要在说明里写明哪些页变了。
 
@@ -296,6 +296,16 @@ gen-i18n.py ... --check                                                         
   - **伪语言本身**：en-XA 原来用了 Ƒ、Ɓ、Ḿ、Ṽ 这类少见字母，CUI 的字体里没有，画出来是空的；改成只用 Latin-1 和 Latin Extended-A。ar-XB 原来给每个词包 U+202E…U+202C，CUI 把它们当成各自的段排，一行字被拉散；改成每段文字前后加 U+200F，文字照常可读，测的是布局的镜像。
   - **gallery 自己**：没每帧调 `kit_tr_cui_strings`（日历在中文下还是英文）；页头一行放不下长语言（日文、en-XA 的标签被逐字折行），改成标题单独一行、控件一行可换行、标签不折行；`kit_fold_end` 只能在 `kit_fold_begin` 返回 true 之后调；`kit_group` 的 `box` 默认是 0（“部分选中”），不要勾选框时给 `KIT_NO_BOX`。
 - **记下、留到以后修的（YKit 在 RTL 下）**：ar-XB 的截图里，YKit 自己画的部分没有镜像：面包屑（`kit_breadcrumb`，顺序和 › 的方向都没变）、分段控件（`kit_segmented` 的段仍从左往右排）。其余用 CUI 布局的部分都镜像了（侧栏到了右边，行里的文字和控件对调）。这些放到第 4 步一起看（那时还有 split、tree、tabs 这些自己画的部件）。
+
+### 第 4 步做成的样子（2026-12-22，YKit 0.16.0）
+
+- **五页**（`examples/gallery_pages2.c`）：Data（列表卡片、JSON、一张做出来的图、文件浏览器（500 个假条目，经 `cui_file_list_fn`）、方块和 Dock、头像），Layout（能开合、能拖宽的 split；一列里的三种区块：带计数的折叠区、能拖高的标题区、占满剩下的），Workbench（300 行的树和 20 个标签，都只构建看得见的；Dock 的把手），Agent（各种工具行、消息卡片、请求卡片、输入框和它上面的 @ / 命令列表、工具栏的小按钮菜单），Stress（500 行长路径从中间省略、没处可断的 id、30 个按钮换行、贴着右边缘的 200 项选择）。
+- **截图 234 张**，Release 下约 28 s：比第 3 步多了这五页的各种组合，长页面另拍一张 1240 宽的整页（Data、Layout、Agent、Stress；页面比窗口高，平常的截图只拍得到上半），输入框的三种浮层，Stress 在 600x400 下的整页和打开的长选择。Stress 在 600x400 下：路径都在行内截断，200 项的菜单不超出窗口、在自己里面滚。
+- **`ykit_fuzz`**（`tests/fuzz_gallery.c`）：随机的指针、按键、文字（多字节、emoji、中文、阿拉伯文、RLM、组合符）、粘贴、滚动，每 400 帧换页，时不时换语言（含伪语言）、主题、host、开关动画，每 997 帧改窗口尺寸（320x240 到 1600x1100，有时 2x），每 50 帧用软件渲染画一次，也随机打开截图用的那些状态。ASan/UBSan 下 20000 帧 48 s，三个种子都干净；`ctest` 跑 2000 帧。
+- **fuzz 第一轮找出的**：Layout 页的两个区块用同一个工具回调画 “+”，同一帧里两个可交互部件 id 相同（CUI 只在 stderr 打一行 “two interactive parts share id”）。回调改成按区块推自己的 id；`ctest` 的 `ykit_fuzz` 和截图冒烟测试遇到这行或 sanitizer 的报告就算失败（`FAIL_REGULAR_EXPRESSION`）。
+- **RTL 修了两处，要 CUI 的新接口**：canvas 的绘制回调原来不知道自己是不是从右往左排的，YKit 自己画的部分没法镜像。CUI 加了 `cui_paint_rtl(ui)`（绘制回调里问：这个 canvas 是不是 RTL；`tests/paint_rtl.c`，CUI 的 `ctest` 除了已知的三项都过），YKit 用它改了面包屑（第一段在右边、› 朝左）和分段控件（第一段在右边；悬停和点中的是哪一段，按上一帧画时记下的方向从右边算）。
+- **还没镜像的（记下，单独做一轮 RTL）**：树的行（缩进线、箭头、图标、文字都在左；程序的图标回调拿到的是左边的 x）、标签里面（图标在左、关闭在右）、Dock 的把手、开关的圆钮（开时仍在右）、步进器（− 数字 +）、工具行。树要改它和程序之间的约定（图标的位置），所以不放进这一步。
+- **ycode 不受影响**：ycode 只有从左往右的语言，分段控件和面包屑在 LTR 下画法不变；`ycode_unit`、`check-deps.sh` 通过，shot-diff 结果见提交说明。
 
 ## 步骤
 
