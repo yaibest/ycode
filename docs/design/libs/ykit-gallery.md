@@ -286,6 +286,17 @@ gen-i18n.py ... --check                                                         
 - **托盘**：`src/ui/tray/` 在常驻进程里，不能碰 CUI，而它用 `ui/lang/`。所以 `ykit/i18n.h` 不再 include CUI（`kit_tr_cui_strings` 收 `struct cui_ctx *`），生成的表改成 `#include <ykit/i18n.h>`（分层检查只认尖括号形式的库头文件）。
 - 验证：`ycode_unit` 5739 项全过（少了的正好是挪走的 52 条，每条一项）；`check-deps.sh`、`gen-i18n.py --check`、`gen-mobile-strings.py --check` 通过；YKit 两种构建的 `ctest` 通过（`test_i18n.c` 184 项）；shot-diff 在 en-US 和 zh-CN 下各 33 张和改动前比；结果 en-US、zh-CN 各 33 张逐字节一致。另外几个用到挪走的词的自测（设置、文件选择、用量统计、diff 并排、Markdown 的 HTML）在两种语言下用新旧两个程序各跑一次：文件浏览器的词（筛选、名称、修改日期）新旧一样，截图的差别只在路径里的目录名和文件的修改时间，以及共用开头几张里动画、计时带来的小块（这些自测不像 shot-diff 那样关动画、等画面静止）。
 
+### 第 3 步做成的样子（2026-12-22，YKit 0.15.0）
+
+- **结构**：`examples/` 里 `gallery_ui.c`（框架、设置、gallery 的 `kit_host`）、`gallery_pages.c`（十一页）编成库 `ykit_gallery_ui`，交互式的 `ykit_gallery`（`gallery.c`）和 `tests/shots.c` 共用；`YKIT_BUILD_EXAMPLES` 在 YKit 单独构建时打开。gallery 的词是它自己的目录（`examples/locales`：en-US、zh-CN，ja-JP 故意只翻了一部分）和给 YKit 的包（`examples/kitpack/ja-JP`：YKit 的几个词），照程序的方式接入，`examples/gen.sh` 生成，`ctest` 查是不是最新的。界面上没有英文字面量；色板的名字（`frame_bg`）是标识符，按数据算。
+- **中文和日文要一个 CJK 字体**：CUI 内嵌的字体没有汉字。gallery 读系统的（macOS 的 Hiragino Sans GB，Windows 的雅黑，Linux 的 Noto CJK）做所有角色的回退；没有就是方块，截图里看得出来。
+- **截图**：154 张。每页 × Night/Day × 两套 host × 1240x820/900x700（88 张），每页 × zh-CN/ja-JP/en-XA/ar-XB（44 张），打开的状态（菜单、选择框、200 项的长菜单、两种对话框、模态面板、弹层、日期范围；长菜单、长对话框和模态面板也在 600x400 下拍）× en-US/zh-CN（22 张）。Release 下全部约 15 s，同一台机器上两次逐字节一致；ASan 的调试构建要 5 分钟多，所以 `ctest` 只拍 Language 页做冒烟，全部用 `tools/shot-diff.sh`（capture、compare、base：在另一个提交的 worktree 里拍）。日期范围的日历按系统日期标出“今天”，所以比较的两边要同一天拍。
+- **gallery 第一轮就找出来的问题**：
+  - **YKit 的 bug（已修）**：stroke 图标的遮罩缓存是所有 `cui_ctx` 共用的一张表，第二个上下文（另一个窗口、测试的下一张图）画的是第一个上下文的纹理（软件渲染下是实心方块），淘汰时还会用错误的上下文去销毁。改成每项记下它的上下文，`kit_look_install` 时忘掉落在同一地址上的旧项（释放后的地址会被下一个上下文用上）；`tests/test_contexts.c` 在旧代码上失败、修后通过。ycode 只有一个上下文，不受影响（shot-diff 对比见提交说明）。
+  - **伪语言本身**：en-XA 原来用了 Ƒ、Ɓ、Ḿ、Ṽ 这类少见字母，CUI 的字体里没有，画出来是空的；改成只用 Latin-1 和 Latin Extended-A。ar-XB 原来给每个词包 U+202E…U+202C，CUI 把它们当成各自的段排，一行字被拉散；改成每段文字前后加 U+200F，文字照常可读，测的是布局的镜像。
+  - **gallery 自己**：没每帧调 `kit_tr_cui_strings`（日历在中文下还是英文）；页头一行放不下长语言（日文、en-XA 的标签被逐字折行），改成标题单独一行、控件一行可换行、标签不折行；`kit_fold_end` 只能在 `kit_fold_begin` 返回 true 之后调；`kit_group` 的 `box` 默认是 0（“部分选中”），不要勾选框时给 `KIT_NO_BOX`。
+- **记下、留到以后修的（YKit 在 RTL 下）**：ar-XB 的截图里，YKit 自己画的部分没有镜像：面包屑（`kit_breadcrumb`，顺序和 › 的方向都没变）、分段控件（`kit_segmented` 的段仍从左往右排）。其余用 CUI 布局的部分都镜像了（侧栏到了右边，行里的文字和控件对调）。这些放到第 4 步一起看（那时还有 split、tree、tabs 这些自己画的部件）。
+
 ## 步骤
 
 | 步 | 内容 | 完成标准 |
