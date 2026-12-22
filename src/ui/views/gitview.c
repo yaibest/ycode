@@ -262,9 +262,9 @@ static void paint_context(cui_ctx *ui, cui_rect r, void *user) {
 
 /* ---- the commit card (Winc's commit view): Amend, the message, Commit N files and Commit and Push ---- */
 
-static const char *commit_hint(void) {
-    static char b[64];
-    if (!b[0]) TRF(b, sizeof b, git_message_placeholder, TS("keys", ui_keys(UI_K_COMMIT)));
+static const char *commit_hint(void) {   /* each time: the language and the binding change (SC16) */
+    static char b[96];
+    TRF(b, sizeof b, git_message_placeholder, TS("keys", ui_keys(UI_K_COMMIT)));
     return b;
 }
 

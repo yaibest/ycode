@@ -559,6 +559,7 @@ void ui_dialogs(cui_ctx *ui);                    /* the dialogs, once per frame 
 struct ui_res;
 bool ui_res_wait(cui_ctx *ui, const struct ui_res *r, const char *id, int rows, float row_h, float indent);
 bool ui_res_failed(cui_ctx *ui, const struct ui_res *r, const char *id);   /* the error's part alone: true when it drew one (a view with placeholders of its own shape) */
+void ui_res_test_again(void);   /* reswait.c, self test: "try again" pressed on the next error drawn */
 int ui_res_test_failed(cui_ctx *ui);   /* self test: the errors on screen */
 
 /* ---- parts ---- */

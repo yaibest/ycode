@@ -19,8 +19,8 @@
 /* ---- conflicts ---- */
 static struct { bool open; int64_t root; char path[1024]; int built; } C;
 
-void ui_conflicts_open(int64_t root, const char *path) {
-    C.open = true;
+void ui_conflicts_open(int64_t root, const char *path) {   /* (0: closed) */
+    C.open = root != 0;
     C.root = root;
     yb_snprintf(C.path, sizeof C.path, "%s", path ? path : "");
 }

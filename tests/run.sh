@@ -59,6 +59,10 @@ else echo "FAIL  third-party licenses (run tools/gen-third-party-licenses.py)"; 
 bad=$(grep -rnE '(^|[^_a-zA-Z>.])rename\(' "$ROOT/src" | grep -v '_posix\.c:\|yc_rename\|uv_fs_rename' || true)
 if [ -z "$bad" ]; then echo "ok    no rename() that would not replace a file on Windows"
 else echo "FAIL  rename() used (yb_fs_rename replaces on Windows too)"; head -5 <<<"$bad"; keep_out $LINENO; fail=1; fi
+# SC15: placeholders' start is the moment the wait began, not each frame's (they would neither fade in nor breathe)
+bad=$(cd "$ROOT" && grep -rnE 'KIT_AT_ONCE\(cui_time' src/ui --include=*.c | grep -vE 'since = KIT_AT_ONCE\(cui_time')
+if [ -z "$bad" ]; then echo "ok    placeholders fade in from when the wait began"
+else echo "FAIL  KIT_AT_ONCE(cui_time(ui)) each frame"; head -5 <<<"$bad"; keep_out $LINENO; fail=1; fi
 # T2: every self-test option (YCODE_SELFTEST_<NAME> in selftest.c) is run here, by its whole name or as sock's <scenario>;
 # the ones only for looking by hand are listed with why
 manual="NPFBENCH CLAIM ENVGO_DROP DIRECTREAL REMOTEBENCH UPDATE SYNTAXES_MANY SNAPONLY STARTFRAMES LAYOUTSHOTS KITSHOTS STILL MCP_REAL STICKY_Y REALDISPATCH REALBG REALBGAGENT REALPROBE REALG7 REALKEEP REALUSAGE REALMCPHTTP TERMDUMP REALPI REALREVIEW REALSTEER DESK DESKHOST DESK_LAYOUT DESK_HOLD DESK_NO_TERM DESK_DROP"   # DESK_DROP: tests/desk-account-check.sh; DESK, DESKHOST, DESK_LAYOUT: tests/desk-ui-check.sh and desk-host-check.sh run them (below: "desk"); DESK_HOLD, DESK_NO_TERM: another machine as the host, by hand (docs/remote.md);    # CLAIM: a claim code from a platform's page, by hand (docs/remote.md); ENVGO_DROP: tools/orb-e2e.sh breaks the connection under it; DIRECTREAL: a real endpoint asked directly (docs/testing.md); REALPI: the real pi, REALREVIEW the real agy, REALSTEER the real omp (docs/testing.md); UPDATE: tools/test-update.sh runs it (a packaged app, by hand when releasing: docs/release-runbook.md); SYNTAXES_MANY: SYNTAXES with 70 files, for a small window's shot of the list; TERMDUMP: TERMATTACH prints the terminal when it gives up (debugging); REALDISPATCH: real agents dispatch a named role, costs turns (docs/testing.md); STICKY_Y: the tree scrolled that far for STICKY's shot (a long list looked at by hand); MCP_REAL: a real agent, costs a turn; SNAPONLY: a copied data folder's restore, looked at; STARTFRAMES: the first frames' shots; LAYOUTSHOTS: tools/shot-diff.sh's pictures (batch 14: the layout refactor compared byte for byte); KITSHOTS: tools/scene-shots.sh's (batch 18 step 4: the parts moved into YKit); STILL: animations off for a scene of tools/kit.scenes
@@ -2466,12 +2470,20 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/dat
 if grep -q "selftest: imgshrink shrunk=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    a picture too large is shrunk before it is sent"
 else echo "FAIL  picture shrinking"; grep "selftest: imgshrink\|Sanitizer\|gave up" <<<"$out" | head -3; keep_out $LINENO; fail=1; fi
-# F14: a CSV file as a table (shot csv)
+# F14: a CSV file as a table, from its source, then beside it (SC13; shots csv, csv-split)
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_CSVTABLE=1 "$BIN" 2>&1)
 if grep -q "selftest: csv ok=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    a CSV file as a table"
 else echo "FAIL  CSV table"; grep "selftest: csv\|Sanitizer\|gave up" <<<"$out" | head -3; keep_out $LINENO; fail=1; fi
+# SC14: a page whose data cannot be had says why, "try again" brings it (13 pages, small window; shots res-<page>)
+mkdir -p "$WORK/nohome"
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 YCODE_WINDOW=900x700 \
+      YCODE_SELFTEST_TIMEOUT=110 YCODE_IMPORT_HOME="$WORK/nohome" YCODE_TEST_RES_FAIL="$WORK/res-fail" YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_RESFAIL=1 "$BIN" 2>&1)
+rm -f "$WORK/res-fail"
+if grep -q "selftest: resfail said=13 back=13 of 13" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    a page whose data cannot be had says why and tries again"
+else echo "FAIL  pages whose data cannot be had"; grep "selftest: resfail\|Sanitizer\|gave up\|timeout" <<<"$out" | head -6; keep_out $LINENO; fail=1; fi
 # S6: the user's themes: one chosen shows, a broken one says why, a saved change shows at once, a deleted one falls back
 # (shot themes)
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \

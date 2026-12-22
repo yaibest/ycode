@@ -4873,18 +4873,30 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 ui_tab_open_file(t->root, "data.csv", false);
                 at = yb_now(); phase = 1; break;
             }
-            if (phase == 1) {
+            if (phase == 1) {   /* the source first (SC13): the editor takes the text over, and the table is made from it */
+                if (STILL_WAITING(!kit_editor_has(t->root, "data.csv"), at, 15)) break;
+                if (yb_now() - at < 0.8) break;
                 ui_tab *tab = ui_tab_active();
                 if (tab && tab->kind == TAB_FILE && tab->path && !strcmp(tab->path, "data.csv")) tab->mode = FILE_MODE_PREVIEW;
+                at = yb_now(); phase = 2; break;
+            }
+            if (phase == 2 || phase == 3) {   /* the preview, then both side by side */
                 int rows, cols;
                 ui_files_test_csv(&rows, &cols);
                 if (STILL_WAITING(rows != 501, at, 15)) break;
-                ok = cols == 6;
-                shot("csv");
-                phase = 2; break;
+                if (yb_now() - at < 0.6) break;
+                ok += rows == 501 && cols == 6;
+                shot(phase == 2 ? "csv" : "csv-split");
+                phase += 10; break;
+            }
+            if (phase == 12) {
+                if (S.shot_pending) break;
+                ui_tab *tab = ui_tab_active();
+                if (tab && tab->kind == TAB_FILE) tab->mode = FILE_MODE_SPLIT;
+                at = yb_now(); phase = 3; break;
             }
             if (S.shot_pending) break;
-            fprintf(stderr, "selftest: csv ok=%d\n", ok);
+            fprintf(stderr, "selftest: csv ok=%d\n", ok == 2);
             clear_env("YCODE_SELFTEST_CSVTABLE");
             S.step_t = yb_now() - 1.0;
             break;
@@ -13668,6 +13680,72 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             fprintf(stderr, "selftest: dbfull told=%d works=%d\n", told != 0, works);
             clear_env("YCODE_SELFTEST_DBFULL");
             S.step_t = yb_now() - 1.6;
+            break;
+        }
+        if (getenv("YCODE_SELFTEST_RESFAIL") && yb_now() - S.step_t > 1.5) {
+            /* SC14: every page whose data cannot be had says why and offers "try again" (YCODE_TEST_RES_FAIL's file: the core
+             * fails those kinds while it is there), and shows its data once that works; shots res-<page>, looked at at 900x700 */
+            static const struct { const char *name; int least; } pages[] = {
+                { "log", 1 }, { "patch", 1 }, { "conflicts", 1 }, { "import", 1 }, { "skills", 1 }, { "mcp", 1 }, { "storage", 1 }, { "remote", 1 },
+                { "usage", 1 }, { "activity", 1 }, { "memory", 1 }, { "automations", 1 }, { "channels", 1 } };
+            enum { NPAGES = sizeof pages / sizeof pages[0] };
+            static int phase, i, said, back, narrow, shown;
+            static double at, pressed;
+            const char *file = getenv("YCODE_TEST_RES_FAIL");
+            const ui_bot *bot = M.nbots ? &M.bots[M.nbots - 1] : NULL;
+            if (!file || (phase == 0 && !t)) break;
+            if (phase == 0) { ui_bot_test_create("Pager", "mock", "You answer briefly."); at = yb_now(); phase = 1; break; }
+            if (phase == 1) { if (STILL_WAITING(!bot || bot->project <= 0, at, 20)) break; at = yb_now(); phase = 2; break; }
+            if (phase == 2) {   /* the next page, its kinds failing */
+                if (yb_now() - at < 0.5) break;
+                FILE *f = fopen(file, "w");
+                if (f) {
+                    fprintf(f, " %d  %d  %d  %d  %d  %d  %d  %d  %d  %d  %d  %d  %d  %d  %d ", RK_LOG, RK_COMMIT, RK_CONFLICTS, RK_IMPORTS, RK_SKILLS, RK_MCP,
+                            RK_STORAGE, RK_REMOTE, RK_DESK, RK_USAGE, RK_USAGE_HEAT, RK_BOT_ACTIVITY, RK_BOT_MEMORY, RK_BOT, RK_BOT_CHANNELS);
+                    fclose(f);
+                }
+                int64_t root = M.nprojects ? M.projects[0].id : 0;
+                switch (i) {
+                case 0: ui_history_open(root); break;
+                case 1: ui_history_open(root); break;   /* (the list is here already; its first commit: phase 3) */
+                case 2: ui_conflicts_open(root, "README.md"); break;
+                case 3: ui_import_open(); break;
+                case 4: ui_settings_open(SET_PAGE_SKILLS); break;
+                case 5: ui_settings_open(SET_PAGE_MCP); break;
+                case 6: ui_settings_open(SET_PAGE_STORAGE); break;
+                case 7: ui_settings_open(SET_PAGE_REMOTE); break;
+                case 8: ui_settings_open(SET_PAGE_USAGE); break;
+                default: ui_bot_page_open(bot->id); ui_bot_page_test_tab(i - 8); if (i == 12) ui_bot_page_test_scroll(1100); break;   /* (its panel: phase 3) */
+                }
+                at = yb_now(); phase = 3; break;
+            }
+            if (phase == 3) {
+                if (i == 1 && !shown && yb_now() - at > 0.3) { shown = 1; ui_history_test_show(0); }
+                if (i >= 9 && ui_bot_page_test_drew() == 'o' && yb_now() - at > 0.5 && narrow != i) { narrow = i; ui_bot_page_toggle(); }   /* narrow: over the conversation when asked for */
+                if (STILL_WAITING(ui_res_test_failed(ui) < pages[i].least, at, 8)) break;
+                if (yb_now() - at < 0.6) break;
+                bool ok = ui_res_test_failed(ui) >= pages[i].least;
+                if (!ok) fprintf(stderr, "selftest: resfail %s: no reason shown (%d)\n", pages[i].name, ui_res_test_failed(ui));
+                said += ok;
+                char name[40];
+                yb_snprintf(name, sizeof name, "res-%s", pages[i].name);
+                shot(name);
+                phase = 4; break;
+            }
+            if (phase == 4) { if (S.shot_pending) break; remove(file); at = yb_now(); phase = 5; break; }
+            if (phase == 5) {   /* "try again", one after another */
+                if (ui_res_test_failed(ui) && yb_now() - pressed > 0.2) { ui_res_test_again(); pressed = yb_now(); }
+                if (STILL_WAITING(ui_res_test_failed(ui) > 0, at, 10)) break;
+                bool ok = !ui_res_test_failed(ui);
+                if (!ok) fprintf(stderr, "selftest: resfail %s: still failing\n", pages[i].name);
+                back += ok;
+                if (i <= 1) ui_history_open(0); else if (i == 2) ui_conflicts_open(0, ""); else if (i == 3) ui_import_open_set(false); else if (i <= 8) ui_settings_test_close();
+                i++;
+                at = yb_now(); phase = i < NPAGES ? 2 : 6; break;
+            }
+            fprintf(stderr, "selftest: resfail said=%d back=%d of %d\n", said, back, NPAGES);
+            clear_env("YCODE_SELFTEST_RESFAIL");
+            S.step_t = yb_now() - 1.0;
             break;
         }
         if (getenv("YCODE_SELFTEST_DBBAD") && yb_now() - S.step_t > 1.5) {

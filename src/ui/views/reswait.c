@@ -5,6 +5,8 @@
 
 static int failed_shown;   /* self test: errors drawn this frame */
 static unsigned long failed_frame;
+static bool press;         /* self test: the next one drawn is asked for again, as if clicked */
+void ui_res_test_again(void) { press = true; }
 int ui_res_test_failed(cui_ctx *ui) { return cui_frame_count(ui) - failed_frame <= 1 ? failed_shown : 0; }
 
 bool ui_res_failed(cui_ctx *ui, const ui_res *r, const char *id) {
@@ -14,7 +16,7 @@ bool ui_res_failed(cui_ctx *ui, const ui_res *r, const char *id) {
     cui_column(ui, .width = CUI_FILL, .pad_x = 2, .pad_y = 6, .gap = 6) {
         kit_text(ui, r->error && *r->error ? r->error : TR(common_res_failed), .small = true, .tone = KIT_TONE_MUTED, .fill = true);
         cui_push_id(ui, id);
-        if (kit_link(ui, "again", TR(common_try_again))) ui_res_refresh(r->key);
+        if (kit_link(ui, "again", TR(common_try_again)) || press) { press = false; ui_res_refresh(r->key); }
         cui_pop_id(ui);
     }
     return true;

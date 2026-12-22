@@ -61,11 +61,6 @@ SC1（截止时间）、SC3–SC6 改 YAgent，SC18 改 YKit，SC21 的“不刷
 
 ## 进度
 
-| 步 | 状态 |
-|---|---|
-| 0–7 | 未开始 |
-
-## 进度
-
 - **第 1 步**（12-23 做完）：SC1–SC6。YAgent 0.4.0。STOPEARLY 冷启动 10/10 停住（改之前 6 次里 3 次停不住）；新自测 REVERTLOST（退出、不答）和 STOPSTART；YAgent 的单元测试 `test_rpc`；真实 Codex、Claude Code 的 REALKEEP 和 omp 的 REALSTEER 通过（omp 的 REALKEEP 模式和模型都保持，但它在 plan 模式里反复提计划，一轮不结束，和 12-05 记的一样）。顺带发现 `fuzz_driver` 从第 18 批第 5 步起每个输入都崩（没装 `yc_yahost_install`），已修，60 秒无崩溃。它坏了两天没人看见，因为钩子没装、CI 也不跑种子：正是第 0 步要补的。
 - **第 2 步**（12-23 做完）：SC7–SC10。单元测试（写不进去、整个事务撤销、腾出后写成；条目表损坏时读失败）；自测 DBFULL、DBBAD、ENVLOOP（50 次，43 次连上过，ASan 无报告）。`tools/fuzz.sh replay` 27 个 target 全过；`fuzz_theme` 也从 YKit 接管自己的文字起就链接不上，整个 replay 停在那里，已修。
+- **第 3 步**（12-23 做完）：SC13–SC16。自测 CSVTABLE（源码 → 预览 → 分栏）；新自测 RESFAIL，13 个页面在 900×700 里都显示原因、点“重试”后内容回来。它顺带查出：点了“重试”，结果到之前还停在报错文字上，看不出点了没有；改成回到骨架。`tests/run.sh` 的 grep 不许每帧现算骨架的起始时间。单元测试 5807 + 254 项，0 失败。
