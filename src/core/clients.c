@@ -204,6 +204,13 @@ uint32_t yc_clients_local(void) {
     return m;
 }
 
+/* the clients that may change things: this machine's windows, remote ones of "full" (not the tray, which shows no dialog) */
+uint32_t yc_clients_full(void) {
+    uint32_t m = listening && inproc ? connected & ~yc_client_bit(INPROC_ID) : connected;
+    for (conn *c = conns; c; c = c->next) if (c->id && c->scope < YC_SCOPE_FULL) m &= ~yc_client_bit(c->id);
+    return m;
+}
+
 const char *yc_client_name(uint32_t id) { return id >= 1 && id <= YC_CLIENTS && names[id] ? names[id] : ""; }
 
 /* ---- the device table's side (remote/devices.c) ---- */

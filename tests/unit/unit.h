@@ -76,6 +76,7 @@ void test_wtname(void);
 void test_lint(void);
 void test_models(void);
 void test_route(void);
+void test_ssh(void);
 void test_hold(void);
 void test_chan(void);
 void test_platform(void);

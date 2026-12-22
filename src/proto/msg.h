@@ -163,6 +163,10 @@ enum {
                           token is a secret: never logged, kept by no one but the asking client */
     EV_DESK_VIEWED,    /* plan 19: this machine's desktop viewed now by i1 devices (0: nobody), to the tray (its menu's mark); the
                           windows read RK_DESK instead */
+    EV_SRV_ASK,        /* plan 22 (docs/design/remote/servers.md SV5): a server's connection asks, to the clients that may answer
+                          (full): seq its number, i2 1 open, 0 over (answered elsewhere, its connection gone): the dialog goes;
+                          open: i1 YC_SSH_ASK_* (proto/sshtext.h), s1 the server, s2 ssh's words, s3 JSON {server, login, title (the
+                          conversation's), command, user, host, path, type, print, again (the answer before was not taken)} */
     EV_KINDS           /* not a kind: the count, for proto/route.c's table */
 };
 
@@ -358,6 +362,13 @@ enum {
                               capped by the client's grade: VIEW sees only), s2 the viewer's device name */
     CMD_DESK,              /* plan 19, this machine's windows only: i1 YC_DESK_*: ALLOW i2 1/0 (the remote desktop allowed here),
                               DROP (every viewer's session ended) */
+    CMD_SRV,               /* plan 22: the servers this core's machine knows (core/ssh/servers.c), i1 YC_SRV_*: SET s1 JSON {id (the
+                              client's own new one: letters and digits, or a server's), then the fields that change: name, alias,
+                              user, host, port, auth, key, jump, group, tag, level, sudo_ask, write_ask, own_ssh, note, rules,
+                              projects}; DELETE s1 its id; IMPORT s1 JSON [a Host name of the ssh configuration, ...], s2 a group;
+                              TEST s1 its id (RK_SERVER's "test" shows it); STOP s1 its id; FORGET s1 its id: its password */
+    CMD_SRV_ANSWER,        /* plan 22: EV_SRV_ASK's: seq its number, i1 1 answered (s1, never logged or kept), 0 cancelled; i2 1 kept in the
+                              core's memory until it ends */
     CMD_KINDS              /* not a kind: the count, for proto/route.c's scope table */
 };
 
@@ -479,6 +490,18 @@ enum { YC_DESK_ALLOW = 0, YC_DESK_DROP, YC_DESK_INSTALL, YC_DESK_UNINSTALL };   
 #define YC_DESK_SERVICE "ycode-desk"              /* plan 19 D6: the remote desktop's Windows service */
 #define YC_DESK_GRANTS_PIPE "ycode-desk-grants"   /* its session process's pipe for the core's grants (Windows: the named pipe of it) */
 #define YC_ROOT_HOME (-1)   /* plan 19: a terminal's root that is the core's user's home folder (the remote desktop's page): no project's */
+/* plan 22 (docs/design/remote/servers.md): CMD_SRV's i1, and a server's fields */
+enum { YC_SRV_SET = 1, YC_SRV_DELETE, YC_SRV_IMPORT, YC_SRV_TEST, YC_SRV_STOP, YC_SRV_FORGET };
+enum { YC_SRV_AUTH_AUTO = 0, YC_SRV_AUTH_PASSWORD, YC_SRV_AUTH_KEY, YC_SRV_AUTHS };
+enum { YC_SRV_TAG_NONE = 0, YC_SRV_TAG_TEST, YC_SRV_TAG_PRODUCTION, YC_SRV_TAGS };
+enum { YC_SRV_LEVEL_OFF = 0, YC_SRV_LEVEL_ASK, YC_SRV_LEVEL_READ, YC_SRV_LEVEL_ALL, YC_SRV_LEVELS };   /* what agents may do on it (SV7) */
+enum { YC_SRV_OWN_TELL = 0, YC_SRV_OWN_REFUSE, YC_SRV_OWNS };   /* an agent's own `ssh` to it (SV11) */
+enum { YC_SRV_TEST_NONE = 0, YC_SRV_TEST_CONNECTING, YC_SRV_TEST_OK, YC_SRV_TEST_FAILED };
+/* RK_SRVLOG's kind, status, by */
+enum { YC_SRVLOG_TEST = 1, YC_SRVLOG_EXEC, YC_SRVLOG_INPUT, YC_SRVLOG_UPLOAD, YC_SRVLOG_DOWNLOAD, YC_SRVLOG_LIST, YC_SRVLOG_TERMINAL, YC_SRVLOG_FILE };
+enum { YC_SRVLOG_RUNNING = 0, YC_SRVLOG_DONE, YC_SRVLOG_FAILED, YC_SRVLOG_STOPPED, YC_SRVLOG_REFUSED, YC_SRVLOG_UNKNOWN, YC_SRVLOG_STATES };
+enum { YC_SRVLOG_BY_PERSON = 1, YC_SRVLOG_BY_READONLY, YC_SRVLOG_BY_RULE, YC_SRVLOG_BY_LEVEL, YC_SRVLOG_BY_NOBODY };
+#define YC_SRVLOG_PAGE 50
 enum { YC_REMOTE_APPLY = 0, YC_REMOTE_ENABLE, YC_REMOTE_DISABLE, YC_REMOTE_KEY, YC_REMOTE_SHARE, YC_REMOTE_PLATFORM, YC_REMOTE_CLAIM, YC_REMOTE_LINK, YC_REMOTE_PROBE, YC_REMOTE_RELAY, YC_REMOTE_FETCH };   /* FETCH: s1 a platform's address, its config fetched and compared (EV_REMOTE_KEY i1 4; core/remote/platfetch.c) */   /* RELAY: s1 the account's relay node choice ("" automatic; the helper, the platform) */   /* PROBE: the relay nodes measured again (the helper; RK_REMOTE "nodes") */   /* CLAIM: s1 a claim code (this host to the account that made it); LINK: the same by the browser (EV_REMOTE_KEY i1 2 the page and its code, i1 3 over) */   /* SHARE: a share code (s1 its label); PLATFORM: s1 a platform's config, this host on it (NULL: none) */   /* CMD_REMOTE's i1 (ENABLE i2 a port, 0 the one set) */
 #define YC_DEVICES 256   /* devices remembered; past it the one seen longest ago goes */
 #define YC_BROWSE_MAX 2000    /* RK_BROWSE's folders listed; past them counted */
@@ -629,6 +652,18 @@ enum {
                           everywhere. Ended ones are not in it (a window's tab of one stays, with its output) */
     RK_DESK,           /* plan 19 (core/remote/desk.c): this machine's remote desktop, JSON {allow, can (this machine can be
                           viewed: macOS, Windows), running (its agent), why (given up on, "" none), viewers: [{name, grant}]} */
+    RK_SERVERS,        /* plan 22 (core/ssh/servers.c): JSON {servers: [{id, name, alias, login, auth, key, jump (its name), group, tag, level,
+                          projects (how many), last_at, password (one is in memory), test (YC_SRV_TEST_*)}], machine, broken (the file
+                          could not be read: left alone)}, by group and name */
+    RK_SERVER,         /* plan 22: path a server's id: its fields as CMD_SRV SET has them, and login, user_now, host_now, port_now, key_now
+                          (as ssh resolves them, once known), keyprint (its host key in known_hosts), last_at, password, test {state,
+                          why (YC_SSH_*), line, print, os, who, sudo (1 none, 2 asks, 3 free), at, ms, keyprint}. RES_ERROR: gone */
+    RK_SSHCONF,        /* plan 22: the names in ~/.ssh/config: JSON {path, found, names: [{name, have}], more, match_exec, cut} */
+    RK_SSHADDR,        /* plan 22: path one of those names: what `ssh -G` says it is: JSON {login, key, keys, jump, proxy, error} */
+    RK_SRVLOG,         /* plan 22 (core/ssh/srvlog.c): what was done on the servers, newest first, n the page (YC_SRVLOG_PAGE); path its
+                          filters, "server=<id>", "q=<words>", "status=<n>" (\x1f between), or "id=<row>" that one with its output:
+                          JSON {rows: [{id, at, server, name, login, thread, title, turn, kind, text, cwd, sudo, by, status, exit,
+                          ms, bytes, note, head, tail}], more} (core/ssh/ssh.h YC_SRVLOG_*) */
     RK_KINDS
 };
 #define YC_FILEHEAD_MAX (1u << 20)

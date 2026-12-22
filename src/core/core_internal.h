@@ -59,6 +59,7 @@
  *     desk.c          plan 19: the remote desktop's host side: desk/desk.json, `ycode --desk-agent` started and watched,
  *                     CMD_DESK_OPEN's one-time grants (EV_DESK), CMD_DESK, RK_DESK
  *     hostbuild.c     a host build fetched from this version's release when an SSH host lacks it (signed SHA256SUMS), EV_HOSTBUILD
+ *   ssh/ (plan 22, docs/design/remote/servers.md; its own table: ssh/ssh.h) the servers agents and the person reach over SSH
  *   mcp/              ycode's MCP service for the agents it runs
  *     http.c          just enough HTTP/1.1: requests from a connection's bytes (fuzz_http)
  *     mcp.c           the service on 127.0.0.1: a token per thread, list / read / start / wait threads
@@ -1042,6 +1043,14 @@ void yc_core_retire(void);                 /* core.c: a client of another build:
 /* batch 9 (docs/design/remote/remote.md): remote clients (by CMD_BRIDGE), their grade, the hello's facts */
 bool yc_client_remote(uint32_t id);        /* came by a bridge (SSH, the remote host's helper) */
 const char *yc_client_name(uint32_t id);   /* its hello's name, "" none */
+void yc_srv_load(void);                    /* ssh/servers.c (plan 22): the servers known, at start */
+void yc_srv_free(void);
+void yc_srv_shutdown(void);                /* quitting: their connections and questions ended */
+void yc_srv_command(int op, const char *s1, const char *s2);   /* CMD_SRV */
+void yc_srv_project_gone(int64_t project); /* no server is for its agents any more */
+void yc_sshask_answer(int seq, bool ok, const char *answer, bool remember);   /* CMD_SRV_ANSWER (ssh/sshask.c) */
+void yc_sshask_greet(uint32_t client);     /* the questions open, to a window that just came */
+uint32_t yc_clients_full(void);            /* the bits of those that may change things (local, or remote and "full"), not the tray */
 uint32_t yc_clients_local(void);           /* the bits of the clients connected that are on this machine */
 void yc_envs_emit(void);                   /* remote/envs.c: EV_ENVS to this machine's windows */
 void yc_envs_command(int op, const char *s1, const char *s2, const char *s3);   /* CMD_ENV */

@@ -270,6 +270,7 @@ void yc_remove_project(int64_t id, bool keep) {
     yc_msg *g = yc_msg_new(EV_PROJECT_GONE);
     g->project = id;
     yc_emit(g);
+    yc_srv_project_gone(id);   /* (kept aside: chosen again when it comes back) */
     yc_term_reclaim();   /* its folder's shells, its worktrees' */
 }
 
@@ -1925,6 +1926,7 @@ static void cmd_quit(void) {
 #ifdef YC_HAVE_DESK
     yc_desk_stop();          /* plan 19: and the desk agent */
 #endif
+    yc_srv_shutdown();       /* plan 22: the servers' connections, their questions */
     yc_mcp_stop();
     yc_mcp_lib_stop();
     yc_mcp_oauth_stop();
@@ -2235,6 +2237,11 @@ static void handle(yc_msg *m) {
         else yc_remote_host_command(m->i1, m->i2);
         break;
     case CMD_DEVICE: yc_devices_command(m->i1, m->s1, m->i2); break;
+    case CMD_SRV: yc_srv_command(m->i1, m->s1, m->s2); break;   /* plan 22 (ssh/servers.c) */
+    case CMD_SRV_ANSWER:
+        yc_sshask_answer(m->seq, m->i1 == 1, m->s1, m->i2 == 1);
+        if (m->s1) for (volatile char *p = m->s1; *p; p++) *p = 0;   /* (a password: not left in freed memory) */
+        break;
 #ifdef YC_HAVE_DESK
     case CMD_DESK_OPEN: yc_desk_open(m->from, (uint32_t)m->seq, m->s1, (unsigned)m->i2, m->s2); break;   /* plan 19 (remote/desk.c) */
     case CMD_DESK: yc_desk_command((int)m->i1, m->i2); break;
@@ -2657,6 +2664,7 @@ static void core_main(void *arg) {
     yc_skills_catalog_refresh();   /* J32, J33 (again when the login shell's environment came: its agents. HOME is
                                      * yb_home_dir's, never the captured one: that is still being written here) */
     yc_mcp_lib_load();   /* step 5: ycode's MCP library */
+    yc_srv_load();       /* plan 22: the servers */
     char *db = yb_printf("%s/state.sqlite", CORE.data_dir);
     if (!yc_store_open(db)) yc_toast(yc_store_newer() ? YC_T("core-db-newer") : YC_T("core-db-failed"), 2);
     yc_agent_opts_load();
@@ -2697,6 +2705,7 @@ static void core_main(void *arg) {
     yc_update_at_exit();   /* a downloaded update put in place (by a process of its own) now that the core is done */
     yc_store_close();
     yc_settings_free();
+    yc_srv_free();
     yc_autos_free();
     yc_chans_shutdown();
     yc_bots_free();
@@ -2730,6 +2739,7 @@ void yc_greet(uint32_t client, const char *name) {
     for (yc_project *p = CORE.projects; p; p = p->next) yc_emit_project(p);
     yc_projsum_all();   /* their summaries, to it */
     yc_bots_emit();
+    yc_sshask_greet(client);   /* plan 22: a server's question still open */
     if (!yc_client_remote(client)) yc_envs_emit();   /* batch 9: this computer's environments, to its own windows */
     for (yc_thread *t = CORE.threads; t; t = t->next)
         if (!t->parent) emit_thread_all(t);   /* B9: a sub-agent's conversation goes when its parent's items are looked at (yc_items_sub) */

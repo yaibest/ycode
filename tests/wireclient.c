@@ -43,7 +43,7 @@ static const struct { const char *name; int kind; } KINDS[] = {
     { "EV_ITEM", EV_ITEM }, { "EV_NOTIFIER", EV_NOTIFIER }, { "CMD_THREAD_SEEN", CMD_THREAD_SEEN }, { "CMD_PERMISSION", CMD_PERMISSION }, { "CMD_ENV", CMD_ENV }, { "CMD_DEVICE", CMD_DEVICE }, { "CMD_REMOTE", CMD_REMOTE }, { "EV_REMOTE_KEY", EV_REMOTE_KEY }, { "EV_ENVS", EV_ENVS }, { "CMD_UI_STATE_GET", CMD_UI_STATE_GET }, { "CMD_UI_STATE_SAVE", CMD_UI_STATE_SAVE }, { "EV_UI_STATE", EV_UI_STATE }, { "EV_APPEND", EV_APPEND }, { "EV_STATUS", EV_STATUS }, { "EV_SUMMARY", EV_SUMMARY },
     { "CMD_PING", CMD_PING }, { "CMD_QUIT", CMD_QUIT }, { "CMD_PROMPT", CMD_PROMPT }, { "CMD_ADD_PROJECT", CMD_ADD_PROJECT },
     { "CMD_RAISE", CMD_RAISE }, { "CMD_BYE", CMD_BYE }, { "CMD_UPDATE", CMD_UPDATE }, { "CMD_NEW_THREAD", CMD_NEW_THREAD },
-    { "CMD_DESK_OPEN", CMD_DESK_OPEN }, { "CMD_DESK", CMD_DESK }, { "EV_DESK", EV_DESK },
+    { "CMD_DESK_OPEN", CMD_DESK_OPEN }, { "CMD_DESK", CMD_DESK }, { "CMD_SRV", CMD_SRV }, { "CMD_SRV_ANSWER", CMD_SRV_ANSWER }, { "EV_SRV_ASK", EV_SRV_ASK }, { "EV_DESK", EV_DESK },
 };
 
 static int kind_of(const char *name) {
@@ -92,14 +92,19 @@ static bool fill(int ms) {
 }
 
 static int64_t last_project, last_thread;   /* the ids the last EV_PROJECT and EV_THREAD named (sendf's "@") */
+static int last_srv_ask;                      /* EV_SRV_ASK's number (seq=ask) */
+static const struct { const char *name; int kind; } RKS[] = {   /* `sub`'s */
+    { "servers", RK_SERVERS }, { "server", RK_SERVER }, { "sshconf", RK_SSHCONF }, { "sshaddr", RK_SSHADDR }, { "srvlog", RK_SRVLOG },
+};
 static int last_ask;                          /* the item of the last request an EV_SUMMARY said waits (seq=@) */
 
-static char *unescape(const char *v) {   /* "%20" a space */
+static char *unescape(const char *v) {   /* "%20" a space, "%1f" a key's separator */
     char *o = malloc(strlen(v) + 1);
     if (!o) abort();
     size_t k = 0;
     for (const char *p = v; *p; p++) {
         if (p[0] == '%' && p[1] == '2' && p[2] == '0') { o[k++] = ' '; p += 2; }
+        else if (p[0] == '%' && p[1] == '1' && p[2] == 'f') { o[k++] = '\x1f'; p += 2; }
         else o[k++] = *p;
     }
     o[k] = 0;
@@ -118,6 +123,7 @@ static yc_msg *next_event(double until) {
             if (m->kind == EV_PROJECT) last_project = m->project;
             if (m->kind == EV_THREAD) last_thread = m->thread;
             if (m->kind == EV_SUMMARY && m->i1 > 0) last_ask = m->seq;
+            if (m->kind == EV_SRV_ASK && m->i2) { last_srv_ask = m->seq; printf("asked %d\n", m->i1); }
             return m;
         }
         double left = until - now_ms();
@@ -229,7 +235,7 @@ int main(int argc, char **argv) {
                 const char *f = w[k];
                 if (!strcmp(f, "project")) m->project = !strcmp(v, "@") ? last_project : atoll(v);
                 else if (!strcmp(f, "thread")) m->thread = !strcmp(v, "@") ? last_thread : atoll(v);
-                else if (!strcmp(f, "seq")) m->seq = !strcmp(v, "@") ? last_ask : atoi(v);
+                else if (!strcmp(f, "seq")) m->seq = !strcmp(v, "@") ? last_ask : !strcmp(v, "ask") ? last_srv_ask : atoi(v);
                 else if (!strcmp(f, "i1")) m->i1 = atoi(v);
                 else if (!strcmp(f, "i2")) m->i2 = atoi(v);
                 else if (!strcmp(f, "i3")) m->i3 = atoi(v);
@@ -256,6 +262,38 @@ int main(int argc, char **argv) {
             for (yc_msg *m; (m = next_event(until)); yc_msg_free(m))
                 if (m->kind == kind && m->i1 == want) { printf("got %s i1=%d\n", name_of(kind), want); fflush(stdout); yc_msg_free(m); goto next; }
             fprintf(stderr, "wireclient: step %d: no %s with i1 %d\n", step, w[1], want);
+            return 1;
+        } else if (!strcmp(w[0], "sub") && nw > 1) {   /* a resource: sub <name> [path or -] [n] */
+            yc_msg *m = yc_msg_new(CMD_SUB);
+            for (size_t k = 0; k < sizeof RKS / sizeof *RKS; k++) if (!strcmp(RKS[k].name, w[1])) m->i1 = RKS[k].kind;
+            if (nw > 2 && strcmp(w[2], "-")) m->s1 = unescape(w[2]);
+            m->i2 = nw > 3 ? atoi(w[3]) : 0;
+            put(m);
+        } else if (!strcmp(w[0], "expectres") && nw > 3) {   /* expectres <name> <ms> <text in it>: a version of it that has the text */
+            int rk = 0;
+            for (size_t k = 0; k < sizeof RKS / sizeof *RKS; k++) if (!strcmp(RKS[k].name, w[1])) rk = RKS[k].kind;
+            double until = now_ms() + atof(w[2]);
+            char *text = unescape(w[3]);
+            for (yc_msg *m; (m = next_event(until)); yc_msg_free(m))
+                if (m->kind == EV_RES && m->i1 == rk && m->blob && strstr(m->blob, text)) {
+                    printf("res %s %s\n", w[1], m->blob);
+                    fflush(stdout);
+                    yc_msg_free(m);
+                    free(text);
+                    goto next;
+                }
+            fprintf(stderr, "wireclient: step %d: no %s with %s\n", step, w[1], text);
+            return 1;
+        } else if (!strcmp(w[0], "ask") && nw > 2) {   /* ask <ms> <YC_SSH_ASK_*>: a server's question of that kind */
+            double until = now_ms() + atof(w[1]);
+            for (yc_msg *m; (m = next_event(until)); yc_msg_free(m))
+                if (m->kind == EV_SRV_ASK && m->i2 && m->i1 == atoi(w[2])) {
+                    printf("ask %d s2=%s s3=%s\n", m->i1, m->s2 ? m->s2 : "", m->s3 ? m->s3 : "");
+                    fflush(stdout);
+                    yc_msg_free(m);
+                    goto next;
+                }
+            fprintf(stderr, "wireclient: step %d: no question of kind %s\n", step, w[2]);
             return 1;
         } else if (!strcmp(w[0], "none") && nw > 2) {
             int kind = kind_of(w[1]);

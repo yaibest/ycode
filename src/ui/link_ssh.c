@@ -13,7 +13,7 @@
  *
  * The program is YCODE_SSH (a test's fake ssh) or `ssh`; the bridge on the host is the environment's own command when
  * it has one, else this build's under ~/.ycode/bin/<build number>/, else a ycoded or ycode on the host's PATH. A
- * password or a host key to confirm: ssh asks through SSH_ASKPASS, this program as `--askpass` (ui/askpass.c), whose
+ * password or a host key to confirm: ssh asks through SSH_ASKPASS, this program as `--askpass` (core/ssh/askpass.c), whose
  * question the window shows as a dialog. */
 #include "base/util.h"
 #include "base/sha256.h"
@@ -63,7 +63,7 @@ static struct {
     size_t queued;
     unsigned long dropped;
     char target[512], command[1024];
-    uv_pipe_t ask_server, ask_conn;   /* SSH_ASKPASS's questions (ui/askpass.c): one at a time */
+    uv_pipe_t ask_server, ask_conn;   /* SSH_ASKPASS's questions (core/ssh/askpass.c): one at a time */
     bool ask_on, ask_busy;
     char ask_path[1024];
     char ask_in[4 + 4096];
@@ -622,7 +622,7 @@ static void start_proc(void) {
     char *askpass = exe && S.ask_on ? yb_printf("SSH_ASKPASS=%s", exe) : NULL;
     char *askwhere = S.ask_on ? yb_printf("YCODE_ASKPASS=%s", S.ask_path) : NULL;
     char *args[] = { (char *)prog, "-T", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3", "--", S.target, cmd, NULL };
-    /* the environment as ours, and askpass: this program, which asks the window (ui/askpass.c) */
+    /* the environment as ours, and askpass: this program, which asks the window (core/ssh/askpass.c) */
     extern char **environ;
     int ne = 0;
     while (environ[ne]) ne++;
@@ -638,10 +638,10 @@ static void start_proc(void) {
     uv_pipe_init(&S.loop, &S.in, 0);
     uv_pipe_init(&S.loop, &S.out, 0);
     uv_pipe_init(&S.loop, &S.err, 0);
-    uv_stdio_container_t io[3] = {
-        { .flags = UV_CREATE_PIPE | UV_READABLE_PIPE, .data.stream = (uv_stream_t *)&S.in },
-        { .flags = UV_CREATE_PIPE | UV_WRITABLE_PIPE, .data.stream = (uv_stream_t *)&S.out },
-        { .flags = UV_CREATE_PIPE | UV_WRITABLE_PIPE, .data.stream = (uv_stream_t *)&S.err },
+    uv_stdio_container_t io[3] = {   /* (overlapped: Windows' ssh stops at its second write to a pipe that is not, as sshrun.c found) */
+        { .flags = UV_CREATE_PIPE | UV_READABLE_PIPE | UV_OVERLAPPED_PIPE, .data.stream = (uv_stream_t *)&S.in },
+        { .flags = UV_CREATE_PIPE | UV_WRITABLE_PIPE | UV_OVERLAPPED_PIPE, .data.stream = (uv_stream_t *)&S.out },
+        { .flags = UV_CREATE_PIPE | UV_WRITABLE_PIPE | UV_OVERLAPPED_PIPE, .data.stream = (uv_stream_t *)&S.err },
     };
     uv_process_options_t o = { .exit_cb = on_exit_cb, .file = prog, .args = args, .env = env, .stdio = io, .stdio_count = 3,
                                .flags = UV_PROCESS_WINDOWS_HIDE };
@@ -671,7 +671,7 @@ static void start_proc(void) {
 static uv_async_t *fail_async;
 static void on_fail(uv_async_t *a) { (void)a; S.failed = true; stop_proc(); }
 
-/* ---- SSH_ASKPASS's questions: the endpoint the askpass process (ui/askpass.c) reaches ---- */
+/* ---- SSH_ASKPASS's questions: the endpoint the askpass process (core/ssh/askpass.c) reaches ---- */
 
 static void ask_closed(uv_handle_t *h) { (void)h; S.ask_busy = false; S.ask_n = 0; }
 

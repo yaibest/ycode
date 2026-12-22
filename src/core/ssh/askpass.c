@@ -1,11 +1,13 @@
-/* `ycode` as ssh's SSH_ASKPASS (ui/link_ssh.c; docs/design/remote/remote.md "SSH"): ssh runs this program with its
- * question as the only argument (a password, a key's passphrase, "continue connecting (yes/no/[fingerprint])?") and
- * reads the answer from its standard output; an exit status not 0 is "cancelled". The question goes to the window that
- * runs that ssh, over the local endpoint it named in YCODE_ASKPASS (a socket only its user can open), as
+/* This program (`ycode`, `ycoded`) as ssh's SSH_ASKPASS (docs/design/remote/remote.md "SSH", servers.md SV5): ssh runs it
+ * with its question as the only argument (a password, a key's passphrase, "continue connecting (yes/no/[fingerprint])?")
+ * and reads the answer from its standard output; an exit status not 0 is "cancelled". The question goes to whoever runs
+ * that ssh, over the local endpoint named in YCODE_ASKPASS (a socket only its user can open): a window's link
+ * (ui/link_ssh.c) or a core (core/ssh/sshask.c), which says in YCODE_ASKPASS_RUN which of its connections it is, as
  *
- *   question: its length (u32, little endian) and its bytes; answer: a byte (1 answered, 0 cancelled), its length, its bytes
+ *   question: its length (u32, little endian) and its bytes ("\x01<run>\n" before them for a core's);
+ *   answer: a byte (1 answered, 0 cancelled), its length, its bytes
  *
- * and the window asks the person in a dialog (views/envview.c). Nothing of it is kept or logged. */
+ * Nothing of it is kept or logged. */
 #include "base/util.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -62,10 +64,13 @@ static void on_connect(uv_connect_t *c, int status) {
 
 int yc_askpass_main(const char *endpoint, const char *question) {
     A.rc = 1;   /* cancelled unless answered */
-    size_t n = question ? strlen(question) : 0;
-    if (n > ASK_MAX) n = yb_utf8_cut(question, n, ASK_MAX);
+    const char *run = getenv("YCODE_ASKPASS_RUN");
+    size_t n = question ? strlen(question) : 0, k = 0;
+    if (run && *run && strlen(run) <= 64) { A.out[4] = 1; memcpy(A.out + 5, run, strlen(run)); k = strlen(run) + 2; A.out[4 + k - 1] = '\n'; }
+    if (n > ASK_MAX - k) n = yb_utf8_cut(question, n, ASK_MAX - k);
+    if (n) memcpy(A.out + 4 + k, question, n);
+    n += k;
     A.out[0] = (char)(n & 0xff); A.out[1] = (char)((n >> 8) & 0xff); A.out[2] = 0; A.out[3] = 0;
-    if (n) memcpy(A.out + 4, question, n);
     uv_loop_t *loop = uv_default_loop();
     uv_pipe_init(loop, &A.pipe, 0);
     uv_pipe_connect(&A.conn, &A.pipe, endpoint, on_connect);

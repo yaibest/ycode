@@ -1,0 +1,6 @@
+user a
+hostname h
+port 22
+identityfile ~/.ssh/a
+userknownhostsfile "/a b/k" /c
+proxycommand x

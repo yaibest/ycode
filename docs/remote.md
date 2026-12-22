@@ -33,7 +33,7 @@
 | `src/core/remote/host.c` | `ycode --remote-host`：主机的辅助进程（libnpf 只在这里跑） |
 | `src/core/remote/hostcfg.c`、`hostrun.c`、`cli.c` | `remote/host.json`；core 拉起、看着、重启辅助进程；`ycode remote …` |
 | `third_party/libnpf/` | libnpf 0.9.28 和它的 AnLiu、mbedTLS；补丁和说明在 `README.ycode.md` |
-| `src/ui/askpass.c` | 本程序当 `SSH_ASKPASS`：问题经 `YCODE_ASKPASS` 指的端点交给窗口，答案写到标准输出 |
+| `src/core/ssh/askpass.c` | 本程序当 `SSH_ASKPASS`：问题经 `YCODE_ASKPASS` 指的端点交给窗口，答案写到标准输出 |
 | `src/ui/env.c` | 当前环境、切换的顺序、身份检查 |
 | `src/ui/views/envview.c` | 环境列表、“连接到远程”、连不上时的对话框、ssh 的问题、远程的文件夹浏览 |
 | `tests/wireclient.c` | `ycode_wireclient`：用帧说话、不带窗口的测试客户端 |

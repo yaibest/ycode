@@ -101,6 +101,11 @@ YC_RES_COMPUTE(yc_res_translation);   /* core/agent/translate.c: from the table 
 YC_RES_COMPUTE(yc_res_translations);
 YC_RES_COMPUTE(yc_res_wtsummary);
 YC_RES_COMPUTE(yc_res_browse);
+char *yc_res_servers_now(yc_rkey key, size_t *n, char **err);   /* core/ssh/servers.c (plan 22): in memory */
+char *yc_res_server_now(yc_rkey key, size_t *n, char **err);
+YC_RES_COMPUTE(yc_res_sshconf);
+YC_RES_COMPUTE(yc_res_sshaddr);
+YC_RES_COMPUTE(yc_res_srvlog);       /* core/ssh/srvlog.c: from its own database */
 char *yc_res_devices_now(yc_rkey key, size_t *n, char **err);   /* core/remote/devices.c: in memory */
 char *yc_res_terms_now(yc_rkey key, size_t *n, char **err);     /* core/term/termhost.c: a root's shells running, in memory */
 char *yc_res_desk_now(yc_rkey key, size_t *n, char **err);      /* core/remote/desk.c (plan 19): in memory */

@@ -63,6 +63,7 @@ int main(void) {
     RUN(test_lint);
     RUN(test_models);
     RUN(test_route);
+    RUN(test_ssh);
     RUN(test_hold);
     RUN(test_chan);
     RUN(test_platform);

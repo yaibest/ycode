@@ -134,7 +134,6 @@ int main(int argc, char **argv) {
     if (argc > 1 && !strcmp(argv[1], "--apply-update")) return yb_selfupdate_apply();
     /* batch 9: ssh asking through SSH_ASKPASS (its question the only argument): the window that runs it asks the person */
     if (getenv("YCODE_ASKPASS") && *getenv("YCODE_ASKPASS") && (argc < 2 || strncmp(argv[1], "--", 2))) {
-        extern int yc_askpass_main(const char *endpoint, const char *question);
         return yc_askpass_main(getenv("YCODE_ASKPASS"), argc > 1 ? argv[1] : "");
     }
     /* batch 9: an SSH client's way to this machine's core (docs/design/remote/remote.md "SSH"): bytes both ways */
