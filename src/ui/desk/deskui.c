@@ -306,6 +306,8 @@ void ui_desk_toggle(void) {   /* the shortcut and the command palette: the page 
     else if (section_on() && !blocked()[0]) ask_grant(-1, -1, false);
 }
 
+bool ui_desk_can_toggle(void) { return yr_desk_count(&U.d) || (section_on() && !blocked()[0]); }
+
 /* ---- the sidebar's section and its rows ---- */
 
 void ui_desk_section(cui_ctx *ui, kit_stack_section *s) {

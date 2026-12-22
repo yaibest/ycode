@@ -338,6 +338,8 @@ Linux 上的无界面 core（计划第 0 步要先验证的）：2026-12-13 在 
 - **测试**：`tests/desk-host-check.sh`（`tests/run.sh` 跑）：窗口用自己进程的 core（`YCODE_LINK=socket`：desk agent 只在独立的 core 旁边跑）、远程开着、允许远程桌面；自测 `YCODE_SELFTEST_DESKHOST` 截设置页，等外面的查看端（这里向那个 core 要凭据，YRemote 的 lab 连）出现在状态栏，截图、打开菜单、断开所有。
 - **真实的两台机器**（2026-12-22）：102windev（Windows，Debug 构建，一个测试数据目录：远程开、允许远程桌面，core 用计划任务 `/it` 在控制台会话里起，给这个 exe 临时加了一条入站 UDP 的防火墙规则，测完删了）当被控端，这台 Mac 的窗口当控制端：`DESK_TARGET=direct:192.168.1.33:<端口>:<密钥> tests/desk-ui-check.sh`（另一台机器时跳过主目录终端那一步）。局域网直连，3.4 s 出画面，DXGI 截屏、HEVC 1920×1080；截图里是那台 Windows 的真实桌面。Windows 上 Debug 构建空闲时：core 26 MB、`--remote-host` 17 MB、`--desk-agent` 46 MB（任务管理器的“内存”）。
 - **Windows 构建**：MSVC 编过（102windev）；`tools/check-cross.sh` 带上 libyremote 的头文件和 `YC_HAVE_DESK`。
+  发布包用 MinGW 交叉编译，和 MSVC 是两套头文件：2026-12-23 发版前才发现 libyremote 在 MinGW 下编不过（`codecapi.h` 的 GUID 在 C 里要自己定义，`IDC_*` 要转型），已修；改到 libyremote 的 Windows 代码后跑 `tools/package-windows.sh`，CI 的 windows 任务也会查。
+- **Linux 构建不带 libyremote**（`YCODE_DESK` 在 Linux 上默认关）：它没有 Linux 的截屏、编解码、注入。那里的窗口用 `ui/desk/deskui_none.c`，侧栏没有远程桌面，命令面板和菜单里也没有这条命令（`ui_desk_can_toggle`）。
 
 ### Windows 的服务模式（D6）
 
