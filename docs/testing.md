@@ -291,6 +291,8 @@ libnpf 的 `NPF_TEST_STATS_MS=<毫秒>`（`testhooks.h`）每隔这么久在日�
 - “talking to a driven thread”：测试只看一条消息的第一张卡片，而“接管”和“交还”会合成一条；单独跑时 master 上 10 次也全败。改了测试，25 次全过。
 - “the settings page's share code”：OpenCV 有时解不出完好的二维码（用随机分享码试，300 个里 4 个，另一次 400 个里 11 个），链接是对的，再跑就过。
 
+和第 21 批合到一起之后再跑一次全量（12-23，`JOBS=6`）：542 过、1 败，“bot's own automations and questions”的 `woke=0`。这一项本来就不稳：第 21 批自己的构建单独跑 8 次败 6 次，合并后的 8 次败 2 次；还没查。
+
 ## 真机测试：OrbStack 虚拟机（第 9 批，2026-12-14）
 
 `tools/orb-e2e.sh [ssh] [direct] [platform] [docker]`（默认全部）：建 `ycode-e2e-host`、`ycode-e2e-plat`、`ycode-e2e-relay` 三台 Ubuntu 24.04 虚拟机，跑完无论成败都删掉，只碰 `ycode-e2e-*`。要 macOS、OrbStack、旁边的 `ycode-platform` 检出（`YCODE_PLATFORM_SRC`）；没有就跳过。`YCODE_ORB_KEEP=1` 留着虚拟机，`YCODE_ORB_REUSE=1` 在留着的上面再跑（调试）。全新跑一次约 3–4 分钟（Linux 构建在 `tmp/orb-e2e/cache/<构建号>-<未提交改动的哈希>/` 里有缓存时；没有时在虚拟机里编，再加几分钟）。
