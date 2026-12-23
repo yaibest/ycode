@@ -117,6 +117,7 @@ void yc_emit_project(yc_project *p) {
     m->i2 = (int)yc_bot_of_project(p->id);   /* a bot's folder: its id, 0 none */
     m->i3 = p->sort_order;
     m->ver = (uint64_t)p->space;
+    m->seq = p->group;
     if (p->icon && p->icon[0] == '=') m->s3 = yb_strdup(p->icon + 1);   /* its tile's name (12-10) */
     yc_emit(m);
     yc_project_dirty(p->id);   /* (a new one: its first summary) */
@@ -581,7 +582,7 @@ void yc_thread_free(yc_thread *t) {
     yc_bg_free(t);
     for (int i = 0; i < t->nitems; i++) item_free(&t->items[i]);
     free(t->items);
-    free(t->title); free(t->agent); free(t->session); free(t->branch); free(t->worktree); free(t->mem_seen);
+    free(t->title); free(t->agent); free(t->session); free(t->branch); free(t->worktree); free(t->mem_seen); free(t->group_seen);
     free(t->config_json);
     free(t->parked);
     free(t->want_config);

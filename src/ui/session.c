@@ -106,6 +106,12 @@ static int64_t tab_root(const ui_tab *t) {
     return th ? th->root : t->root;
 }
 
+/* plan 26: with a project group's folder in front, a tab of one of its members' files, or of its changes: the group's own */
+static bool members_tab(const ui_tab *t, int64_t root) {
+    const ui_project *g = model_root_project(root);
+    return (t->kind == TAB_FILE || (t->kind == TAB_DIFF && !t->thread)) && g && g->group && g->root == root && ui_group_root(g, t->root);
+}
+
 /* the live state's fields, into obj */
 static void write_state(yyjson_mut_doc *d, yyjson_mut_val *obj) {
     yyjson_mut_obj_add_int(d, obj, "view", M.sidebar_view);   /* "sidebar_view" until the session view left: 0 it, 1 files ... */
@@ -121,7 +127,8 @@ static void write_state(yyjson_mut_doc *d, yyjson_mut_val *obj) {
         yyjson_mut_obj_add_int(d, t, "kind", M.tabs[i].kind);
         if (M.tabs[i].kind != TAB_FILE) yyjson_mut_obj_add_int(d, t, "thread", M.tabs[i].thread);   /* a file is the root's (version 4) */
         const ui_tree *w = M.tabs[i].kind == TAB_FILE ? model_tree_root(M.tabs[i].root, NULL) : NULL;   /* plan 25: an attached worktree's file: whose */
-        if (w) yyjson_mut_obj_add_strcpy(d, t, "folder", w->path);
+        const char *at = w ? w->path : members_tab(&M.tabs[i], S.root) ? model_root_path(M.tabs[i].root) : NULL;   /* plan 26: a group's member's */
+        if (at) yyjson_mut_obj_add_strcpy(d, t, "folder", at);
         if (M.tabs[i].path) yyjson_mut_obj_add_str(d, t, "path", M.tabs[i].path);
         yyjson_mut_obj_add_bool(d, t, "preview", M.tabs[i].preview);
         yyjson_mut_obj_add_int(d, t, "pane", M.tabs[i].pane);
@@ -329,7 +336,7 @@ static void read_state(yyjson_val *root, int64_t of) {
         int kind = (int)yyjson_get_int(yyjson_obj_get(t, "kind"));
         int64_t thread = yyjson_get_sint(yyjson_obj_get(t, "thread"));
         const char *path = yyjson_get_str(yyjson_obj_get(t, "path"));
-        const char *folder = kind == TAB_FILE ? yyjson_get_str(yyjson_obj_get(t, "folder")) : NULL;
+        const char *folder = kind == TAB_FILE || (kind == TAB_DIFF && thread <= 0) ? yyjson_get_str(yyjson_obj_get(t, "folder")) : NULL;
         int64_t at = folder ? model_root_by_path(folder) : of;
         if (!at) continue;   /* (its worktree gone) */
         if (kind == TAB_FILE || (kind == TAB_DIFF && thread < 0)) thread = 0;   /* the root's (version 3: a project's browse thread's diff) */
@@ -407,7 +414,7 @@ static void switch_root(bool open_picked) {
     ui_project *proj = model_root_project(now);
     /* the live tabs of the root left; a stray tab of another folder (the thread just picked) is dropped */
     for (int i = M.ntabs - 1; i >= 0; i--)
-        if (tab_root(&M.tabs[i]) != S.root) {
+        if (tab_root(&M.tabs[i]) != S.root && !members_tab(&M.tabs[i], S.root)) {
             free(M.tabs[i].path);
             memmove(&M.tabs[i], &M.tabs[i + 1], sizeof *M.tabs * (size_t)(M.ntabs - i - 1));
             M.ntabs--;

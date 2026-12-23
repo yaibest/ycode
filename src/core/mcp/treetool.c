@@ -1,5 +1,6 @@
 /* treetool.h */
 #include "core/mcp/treetool.h"
+#include "core/group/group.h"
 #include "core/store.h"
 #include <stdlib.h>
 #include <string.h>
@@ -19,7 +20,7 @@ static const char TOOL[] =
 
 const char *yc_treetool_list(void) { return TOOL; }
 
-static bool bots_own(const yc_thread *t) { return !t->worktree && yc_bot_of_project(t->project); }
+static bool bots_own(const yc_thread *t) { return !t->worktree && (yc_bot_of_project(t->project) || yc_group_is(t->project)); }   /* (a project group's: its code is in its members) */
 
 bool yc_treetool_offered(const yc_thread *t) { return t && !t->bot_low && !bots_own(t); }
 
@@ -41,7 +42,7 @@ int64_t yc_treetool_start(yc_thread *t, yyjson_val *args, char **no) {
     const char *name = yyjson_get_str(yyjson_obj_get(args, "name")), *base = yyjson_get_str(yyjson_obj_get(args, "base"));
     *no = NULL;
     if (t->bot_low) { *no = yb_strdup("Others speak in this conversation, so it may not make worktrees."); return 0; }
-    if (bots_own(t)) { *no = yb_strdup("This is a bot's own folder, not a project's: send the work out with start_thread, it runs in a worktree there."); return 0; }
+    if (bots_own(t)) { *no = yb_strdup("This folder is a bot's or a project group's own, not a project's: send the work out with start_thread, it runs in a worktree there."); return 0; }
     if (yc_thread_mode_rank(t) == 0) {
         *no = yb_strdup("This conversation only reads now (its permission mode): a worktree can be made once the person lets you change files.");
         return 0;

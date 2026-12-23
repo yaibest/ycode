@@ -78,6 +78,13 @@ static bool better(const char *v, int rank, bool full, const char *best) {
     return r > b || (r == b && yc_mode_full(v) && !yc_mode_full(best));
 }
 
+char *yc_mode_widest(const char *agent, bool *answer) {
+    char *out = yc_mode_within(agent, YC_MODE_FULL, true);
+    const yc_agent *a = yc_agent_find(agent);
+    *answer = !yc_mode_full(out) && a && a->driver == &YA_DRIVER_ACP;   /* (pi has no modes and never asks) */
+    return out;
+}
+
 char *yc_mode_within(const char *agent, int rank, bool full) {
     const yc_agent *a = yc_agent_find(agent);
     if (!a) return NULL;

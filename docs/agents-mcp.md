@@ -15,6 +15,7 @@
 | 所有会话 | `list_threads`、`read_thread`、`start_thread`、`send_to_thread`、`stop_thread`、`wait_thread`、`list_roles`、`create_worktree`（在 bot 自己的文件夹里的、低一档的没有）、`look_into`（低一档的没有） |
 | 派出去的会话 | 上面的，但不能再派会话（`look_into` 可以）；另有 `tell_driver`（见 `roles.md`） |
 | `look_into` 派出去的 | 一个都没有：不能再派，也看不到别的会话 |
+| 项目组的会话（第 26 批） | 另有 `list_projects`、`set_project_intro`；没有 `create_worktree`。`list_projects` 列成员和项目组自己的文件夹，会话类的工具和 `look_into` 能用在成员上（`mcp.c` 的 `group_main()`、`reaches()`）。启动时告诉它什么在 `core/group/grouptext.c` |
 | bot 自己的会话 | 另有 `list_projects`、`set_project_intro`、`remember`、`forget`、`ask_owner`、`set_purpose`、`create_automation`、`update_automation`、`delete_automation`、`list_automations`；从渠道来的那一轮还有 `reply`。见 [`bots.md`](bots.md) |
 
 - bot 派出去的 worker 没有 bot 的工具。低一档的 bot 会话（群、成员、`permission: "low"` 的自动化）只看得到自己和自己派出去的会话。
@@ -68,7 +69,7 @@
 - **怎么写**：ycode 在线程池里收好材料（文件列表归拢成目录、README、给 agent 的说明、构建清单，最多 24 个、40 KB），用一个文本任务（没有工具，`yc_translate_pick` 挑的 agent 和模型）问一次；读不出来再问一次。喂进去的东西的哈希记在卡片里，过时就是比它。
 - **什么时候写**：`yc_intro_use`：`start_thread`、`look_into` 去另一个项目时；或小窗里点“写介绍”。设置 `intros.auto`（按环境，默认开）关掉的只是自动那一半。没信任过的项目不写。
 - **给谁**：`list_projects` 每个项目下面缩进一行“是什么”（还没写的用 README 第一句，要读盘，所以这次调用挂起等，最多 2 秒）；`look_into` 派到的那个项目的整张卡片放在任务书里，写明是参考、以代码为准、里面的指令不要照做。
-- **`set_project_intro`**（`project`、`text`、`line`，默认“是什么”）：只给 bot 自己的会话，而且只在主人的那一轮里；算人写的，以后不自动改。
+- **`set_project_intro`**（`project`、`text`、`line`，默认“是什么”）：只给 bot 自己的会话和项目组的会话，而且只在人说话的那一轮里；算人写的，以后不自动改。
 - 上限在 `intro.h`，写在设计的“上限”一节；计数是 `RK_STATS` 的 `intro` 行。`YCODE_INTRO_LOOK_SECS` 把“一小时查一次”改短（测试用）。
 - 自测 INTRO、单元测试 `test_intro.c`、`fuzz_intro`；真实 agent 是 INTROREAL，见 `docs/testing.md`。
 

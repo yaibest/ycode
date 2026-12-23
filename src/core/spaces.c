@@ -51,9 +51,7 @@ static bool same_name(const char *a, const char *b) {
     return !*a && !*b;
 }
 
-/* a name as it is kept (malloc'd), or NULL and why: not one, too long, another space's */
-static char *name_for(const char *raw, int64_t but, int *why) {
-    *why = YC_SPACE_BAD_NAME;
+char *yc_name_clean(const char *raw) {
     if (!raw) return NULL;
     while (*raw == ' ') raw++;
     size_t len = strlen(raw);
@@ -66,7 +64,14 @@ static char *name_for(const char *raw, int64_t but, int *why) {
         chars += (c & 0xc0) != 0x80;
     }
     if (chars > YC_SPACE_NAME) return NULL;
-    char *s = yb_strndup(raw, len);
+    return yb_strndup(raw, len);
+}
+
+/* a name as it is kept (malloc'd), or NULL and why: not one, too long, another space's */
+static char *name_for(const char *raw, int64_t but, int *why) {
+    *why = YC_SPACE_BAD_NAME;
+    char *s = yc_name_clean(raw);
+    if (!s) return NULL;
     for (int i = 0; i < n; i++)
         if (list[i].id != but && same_name(list[i].name, s)) { free(s); *why = YC_SPACE_TAKEN; return NULL; }
     *why = YC_SPACE_OK;

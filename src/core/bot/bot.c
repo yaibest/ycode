@@ -158,11 +158,10 @@ char *yc_bot_start_mode(int64_t id, const char *agent, bool *answer) {
     yyjson_doc *d;
     const char *v = yyjson_get_str(lim(b, &d, "mode"));
     bool full = !v || !*v || !strcmp(v, YC_BOT_MODE_FULL);
-    char *out = full ? yc_mode_within(agent, YC_MODE_FULL, true)
+    *answer = false;
+    char *out = full ? yc_mode_widest(agent, answer)
               : b && !strcmp(agent_of(b), agent) ? yb_strdup(v) : yc_mode_within(agent, yc_mode_rank(v) >= 0 ? yc_mode_rank(v) : 1, yc_mode_full(v));
     yyjson_doc_free(d);
-    const yc_agent *a = yc_agent_find(agent);
-    *answer = full && !yc_mode_full(out) && a && a->driver == &YA_DRIVER_ACP;   /* (pi has no modes and never asks) */
     return out;
 }
 /* it asks for nothing: no mode chosen, or one of its agent's that is full access (or YCode answers for it) */
@@ -738,21 +737,6 @@ void yc_bot_create(const char *name, const char *agent, const char *persona, int
 }
 
 /* ---- deleted: its record and project (its threads with it) at once, its folder to the trash on the pool ---- */
-typedef struct { char *path; } trash_job;
-
-static void trash_work(void *u) {
-    trash_job *j = u;
-    char err[256];
-    if (yb_fs_exists(j->path) && yb_trash(j->path, err, sizeof err) != 0) fprintf(stderr, "ycode: a bot's folder not trashed: %s\n", err);
-}
-
-static void trash_after(void *u, bool ran) {
-    (void)ran;
-    trash_job *j = u;
-    free(j->path);
-    free(j);
-}
-
 void yc_bot_delete(int64_t id) {
     yc_bot *b = bot_get(id);   /* one being made too: its folder's job and the trash's share a serial key, in order */
     if (!b) return;
@@ -768,11 +752,8 @@ void yc_bot_delete(int64_t id) {
     yc_msg *g = yc_msg_new(EV_BOT_GONE);
     g->ver = (uint64_t)b->id;
     yc_emit(g);
-    trash_job *j = calloc(1, sizeof *j);
-    if (!j) abort();
-    j->path = bot_path(b);
-    char *key = yb_printf("bot:%lld", (long long)b->id);
-    yb_sched(&(yb_task_opts){ .lane = YC_LANE_IO, .prio = YC_PRIO_BACKGROUND, .flags = YB_TASK_KEEP, .serial = key }, trash_work, trash_after, j);
+    char *key = yb_printf("bot:%lld", (long long)b->id), *path = bot_path(b);
+    yc_folder_to_trash(path, key);
     free(key);
     bot_free(b);
 }

@@ -1,0 +1,34 @@
+/* Project groups (plan 26 step 3, docs/design/group/group.md PG1-PG3): a project whose folder is the group's own and whose
+ * code is in its members, other projects on the list. A conversation in it reaches them, and is told what they are and how
+ * to work across them. Loop thread only; the folder is made on the pool. */
+#ifndef YC_GROUP_H
+#define YC_GROUP_H
+#include "proto/msg.h"
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+struct ya_conv;
+struct yc_project;
+
+void yc_groups_load(void);                              /* at start, after the projects */
+void yc_groups_free(void);
+void yc_groups_emit(void);                              /* EV_GROUP each (a client's first view) */
+void yc_group_cmd(const yc_msg *m);                     /* CMD_GROUP */
+bool yc_group_delete(int64_t project);                  /* CMD_REMOVE_PROJECT of one: its conversations go, its folder to the trash. False: not one */
+
+bool yc_group_is(int64_t project);
+bool yc_group_has(int64_t group, int64_t project);      /* a member, on the list now */
+/* what a session in the group's folder is told at its start (malloc'd, NULL: not in one); what it was told of the members is kept */
+char *yc_group_brief(struct ya_conv *t);
+char *yc_group_delta(struct ya_conv *t);                /* before a message to a running session: the members, when they changed since. malloc'd, NULL */
+
+typedef struct { unsigned long made, failed, refused, told; int groups, members; } yc_group_stats;   /* told: changes of the members told to a running session */
+void yc_group_get_stats(yc_group_stats *out);
+
+/* grouptext.c: pure */
+typedef struct { int64_t id; const char *name, *path, *what; } yc_group_member;   /* path NULL: not on the list now; what NULL: not known */
+#define YC_GROUP_WHAT 240                               /* of what each is, in the list */
+char *yc_group_list_text(const yc_group_member *m, int n, bool what);
+char *yc_group_brief_text(const char *name, const char *folder, const yc_group_member *m, int n, bool can_look);
+#endif

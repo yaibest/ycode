@@ -120,6 +120,7 @@ static void tile_fill(cui_ctx *ui, const ui_project *p, kit_tile *t, bool hovere
     }
     const ui_project *cur = model_current_project();
     t->active = cur && cur->id == p->id;
+    t->stack = p->group;   /* plan 26: several repositories behind it */
     t->hovered = hovered;
     t->under = under;
     ui_picture pic = ui_project_picture(ui, p->id, 64, YC_PRIO_VISIBLE);   /* (64: sharp at 2x for the rail's 34, the Dock's 40) */
@@ -261,11 +262,12 @@ int dock_project_menu(cui_ctx *ui, const ui_project *mp) {
     }
     if (kit_menu_item(ui, TR(dock_picture_initials), .icon = CUI_ICON_TYPE)) { ui_cmd(CMD_PROJECT_ICON, mp->id, 0, "-", NULL, 0, 0); picked = UI_PICKED_ITEM; }
     if (kit_menu_item(ui, TR(dock_picture_folder), .icon = CUI_ICON_FOLDER_OPEN)) { ui_cmd(CMD_PROJECT_ICON, mp->id, 0, NULL, NULL, 0, 0); picked = UI_PICKED_ITEM; }
-    if (!mp->bot && kit_menu_item(ui, TR(intro_menu), .icon = CUI_ICON_INFO)) { ui_intro_open(mp->id); picked = UI_PICKED_DIALOG; }   /* plan 26 */
+    int gp = ui_group_project_menu(ui, mp);   /* plan 26: what it is; a group's members */
+    if (gp != UI_PICKED_NONE) picked = gp;
     int sp = ui_space_project_menu(ui, mp);
     if (sp != UI_PICKED_NONE) picked = sp;
     kit_menu_separator(ui);
-    if (kit_menu_item(ui, TR(sidebar_remove_project), .icon = CUI_ICON_X, .danger = true)) { ui_confirm_remove_project(mp->id); picked = UI_PICKED_DIALOG; }
+    if (kit_menu_item(ui, ui_remove_text(mp), .icon = CUI_ICON_X, .danger = true)) { ui_confirm_remove_project(mp->id); picked = UI_PICKED_DIALOG; }
     return picked;
 }
 
@@ -274,6 +276,7 @@ int dock_project_menu(cui_ctx *ui, const ui_project *mp) {
 static int dock_menu(cui_ctx *ui, bool *add) {
     int picked = UI_PICKED_NONE;
     if (kit_menu_item(ui, TR(sidebar_add_project), .icon = CUI_ICON_PLUS)) { *add = true; picked = UI_PICKED_ITEM; }
+    if (kit_menu_item(ui, TR(group_new), .icon = CUI_ICON_PACKAGE)) { ui_group_new_open(0); picked = UI_PICKED_DIALOG; }
     if (!M.spaces_known) return picked;
     kit_menu_separator(ui);
     if (kit_menu_item(ui, TR(space_new), .icon = CUI_ICON_LAYERS)) { ui_space_new_open(0); picked = UI_PICKED_DIALOG; }

@@ -745,7 +745,7 @@ static void cached_options(ui_thread *t) {
     char path[256];
     yb_snprintf(path, sizeof path, "%s%s%s", agent, mc && mc->current ? "\t" : "", mc && mc->current ? mc->current : "");
     const ui_project *home = t->is_draft ? model_project(t->project) : NULL;
-    const ui_res *r = ui_res_use((yc_rkey){ RK_AGENTOPTS, t->is_draft ? 0 : t->id, home && home->bot ? (int)home->bot : 0, path }, YC_PRIO_VISIBLE);   /* (a bot's draft: its own mode) */
+    const ui_res *r = ui_res_use((yc_rkey){ RK_AGENTOPTS, t->is_draft ? 0 : t->id, home && home->bot ? (int)home->bot : home && home->group ? YC_DRAFT_GROUP : 0, path }, YC_PRIO_VISIBLE);   /* (a bot's draft: its own mode) */
     bool other_key = !t->opts_path || strcmp(t->opts_path, path);   /* (another key's version is not this one's) */
     if (r && r->state == RS_READY && r->blob && (r->ver != t->opts_ver || other_key)) {
         model_draft_configs(t, r->blob);
@@ -1252,7 +1252,7 @@ static void composer_tools(cui_ctx *ui, void *user) {
     agent_picker(ui, t);
     config_pickers(ui, t);
     const ui_project *wp = t->is_draft ? model_project(t->project) : NULL;
-    if (t->is_draft && !(wp && wp->bot)) where_picker(ui, t);   /* a bot's: in its folder, always */
+    if (t->is_draft && !(wp && (wp->bot || wp->group))) where_picker(ui, t);   /* a bot's, a project group's: in its folder, always */
     else if (t->worktree || model_trees_there(t)) worktree_chip(ui, t);   /* (A9: no English literal) */
     stash_chip(ui, t);
 }

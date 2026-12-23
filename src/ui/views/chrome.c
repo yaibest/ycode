@@ -371,7 +371,7 @@ void ui_view_switch(cui_ctx *ui) {
     if (s.hovered >= NSEG) s.hovered = NSEG - 1;
     /* the folder's git state (the tree's letters, RK_GITSTATUS), kept subscribed while the switch shows:
      * the dot is there before the Git view is ever opened (the change list is the view's own) */
-    s.attention[VIEW_GIT] = model_git_status(model_current_root(), YC_PRIO_BACKGROUND)->n > 0;
+    s.attention[VIEW_GIT] = model_git_status(model_view_root(), YC_PRIO_BACKGROUND)->n > 0;
     git_dot = s.attention[VIEW_GIT];
     cui_canvas_result r = cui_canvas(ui, "view-switch", CUI_PX(TRACK_W), CUI_PX(KIT_TAB_HEIGHT), paint_switch, &s, sizeof s);
     if (!r.hovered) s.hovered = -1;

@@ -24,7 +24,8 @@
 enum {
     EV_NONE = 0,
     EV_PROJECT,        /* project, s1 name, s2 path, i1 its folder's root (the key of its resources), i3 its place among the projects (CMD_PROJECT_MOVE),
-                        * s3 its tile's name (CMD_PROJECT_ICON "=text"), NULL its initials; ver its space (EV_SPACES, batch 23), 0 none */
+                        * s3 its tile's name (CMD_PROJECT_ICON "=text"), NULL its initials; ver its space (EV_SPACES, batch 23), 0 none;
+                        * seq 1 a project group (plan 26, EV_GROUP), 0 a project */
     EV_PROJECT_GONE,   /* project */
     EV_THREAD,         /* thread, project, s1 title, s2 agent id, i1 status, s3 branch, s4 worktree path, i2 last saved (Unix seconds as a uint32: to 2106),
                           i3 its folder's root: threads on one folder share its resources; ver its parent thread, seq the parent's
@@ -186,6 +187,10 @@ enum {
     EV_TREES,          /* plan 25 (docs/design/worktree/agent-made.md AW2): thread, the worktrees attached to it besides its own: blob
                           proto/trees.h's lines, empty when none is left; sent when one changes, and for each thread that has some
                           when a client is greeted */
+    EV_GROUP,          /* plan 26 step 3 (docs/design/group/group.md PG1): a project group's members: project the group, blob a line each "id \t name \n" in
+                          their order, empty with none; one not among the projects was taken off the list. After its EV_PROJECT */
+    EV_GROUP_DONE,     /* CMD_GROUP's answer, to the client that asked: seq its, project the group (NEW: the one made), i1 YC_GROUP_OK or why not,
+                          s1 what the system said (FAILED) */
     EV_KINDS           /* not a kind: the count, for proto/route.c's table */
 };
 
@@ -410,6 +415,10 @@ enum {
     CMD_INTRO,             /* plan 26 step 2 (docs/design/group/intro.md; core/agent/intro.c): what a project is, project it, i1 YC_INTRO_*: SAY i2 the
                               line, s1 the person's words for it (theirs from now on, "" says nothing); GIVE_BACK i2 a line back to what is
                               written by itself; WRITE all of them written (again), s1 the language ("" the interface's); STOP */
+    CMD_GROUP,             /* plan 26 step 3 (group.md PG1; core/group/group.c): a project group, seq the client's (EV_GROUP_DONE), i1 YC_GROUP_*: NEW s1 its
+                              name, s2 its members (a JSON array of project ids, in their order), ver the space it goes into, 0 none; SET s2
+                              the members of project from now on, s1 its name (NULL as it is). Deleted by CMD_REMOVE_PROJECT: its folder to the trash, its conversations
+                              gone, its members untouched */
     CMD_KINDS              /* not a kind: the count, for proto/route.c's scope table */
 };
 
@@ -527,6 +536,14 @@ enum { YC_INTRO_WHAT, YC_INTRO_PARTS, YC_INTRO_OFFERS, YC_INTRO_NEEDS, YC_INTRO_
 #define YC_INTRO_LINE_MAX 900      /* the others */
 enum { YC_INTRO_SAY, YC_INTRO_GIVE_BACK, YC_INTRO_WRITE, YC_INTRO_STOP };
 
+/* plan 26 step 3: CMD_GROUP's i1; EV_GROUP_DONE's i1: a name that is none (CMD_SPACE's rule, but two may have the same), more groups or
+ * members than may be, no member, its folder not made (s1), gone. Its name: YC_SPACE_NAME characters at most */
+enum { YC_GROUP_NEW = 0, YC_GROUP_SET };
+enum { YC_GROUP_OK = 0, YC_GROUP_BAD_NAME, YC_GROUP_FULL, YC_GROUP_MANY, YC_GROUP_NONE, YC_GROUP_FAILED, YC_GROUP_GONE };
+#define YC_DRAFT_GROUP (-1)        /* RK_AGENTOPTS' n: a draft in a project group */
+#define YC_GROUPS_MAX 64           /* past it a new one is refused */
+#define YC_GROUP_MEMBERS 32        /* past them the list is refused: a main conversation is told of each */
+
 /* batch 23: CMD_SPACE's i1; EV_SPACE_DONE's i1. The names: characters of UTF-8, trimmed, no control ones, none twice (ASCII
  * case aside); past YC_SPACES_MAX a new one is refused */
 enum { YC_SPACE_NEW = 0, YC_SPACE_RENAME, YC_SPACE_MOVE, YC_SPACE_SET, YC_SPACE_DISBAND };
@@ -623,7 +640,7 @@ enum {
                           the hits in batches as they are found, RES_SNAP then RES_DELTAs, each line "path \t line \t col \t len \t at \t text"
                           (core/fs/search.c); the last batch ends with the line "\tdone". A new query is a new key: letting go of
                           the old one stops its search */
-    RK_AGENTOPTS,      /* path "agent" or "agent \t model", id a thread or 0 (a draft; n the bot whose home it is in): the options worked out for it (JSON, as
+    RK_AGENTOPTS,      /* path "agent" or "agent \t model", id a thread or 0 (a draft; n the bot whose home it is in, YC_DRAFT_GROUP in a project group): the options worked out for it (JSON, as
                           EV_CONFIG's) from the agent's catalog (probed or reported), the thread's choices and the person's last
                           picks (catalog.c): what a draft, an old thread or a switch not made yet shows. "pick:" the person's last
                           agent; "cmds:<agent>", "limits:<agent>" what its sessions reported (agents.c) */
@@ -771,6 +788,7 @@ enum {
                           mine (the person's words), fresh (what was written for such a line since)}] in the order of YC_INTRO_WHAT.., readme
                           (its README's first sentence), sources (the files it was written from, one a line), written (seconds since 1970),
                           agent, model} */
+    RK_INTROS,         /* plan 26 step 3: what each project is, in a line, all of them (a list to choose members from): "id \t text \n" those known */
     RK_KINDS
 };
 #define YC_FILEHEAD_MAX (1u << 20)

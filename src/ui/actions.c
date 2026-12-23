@@ -21,7 +21,7 @@ static struct {
     char trust_path[4096];
     int64_t trust_space;       /* the space it goes in (batch 23), 0 none */
     struct { char *file, *agent, *session; } trust_import;   /* a session to import once its folder is added (importview.c) */
-    bool remove_open;
+    bool remove_open, remove_group;   /* a project group: another question */
     int64_t remove_project;
     bool rename_open;
     char rename_buf[256];
@@ -636,7 +636,9 @@ int64_t ui_term_root(void) {
     return model_current_root();
 }
 
-bool ui_project_dialog_open(void) { return D.remove_open || D.label_open || ui_space_dialog_open() || ui_intro_dialog_open(); }
+void ui_test_remove_ok(void) { if (D.remove_open) ui_cmd(CMD_REMOVE_PROJECT, D.remove_project, 0, NULL, NULL, 0, 0); D.remove_open = false; }   /* self test */
+
+bool ui_project_dialog_open(void) { return D.remove_open || D.label_open || ui_space_dialog_open() || ui_intro_dialog_open() || ui_group_dialog_open(); }
 
 void ui_confirm_remove_project(int64_t project) {
     D.remove_project = project;
@@ -764,6 +766,7 @@ void ui_test_trust_ok(void) { trust_add(); }
 void ui_dialogs(cui_ctx *ui) {
     ui_space_dialogs(ui);
     ui_intro_dialog(ui);
+    ui_group_dialog(ui);
     /* Agents run hooks, MCP servers and commands from the project's own config
      * (for example .claude/settings.json) without asking, so a folder is
      * trusted once, when it is added. */
@@ -777,10 +780,13 @@ void ui_dialogs(cui_ctx *ui) {
             }
         }
     }
-    kit_dialog(ui, TR(dialog_remove_project_title), &D.remove_open, .description = TR(dialog_remove_project_desc)) {
+    const ui_project *rp = D.remove_open ? model_project(D.remove_project) : NULL;
+    D.remove_group = D.remove_open ? rp && rp->group : D.remove_group;   /* (kept while it closes) */
+    kit_dialog(ui, D.remove_group ? TR(group_delete_title) : TR(dialog_remove_project_title), &D.remove_open,
+               .description = D.remove_group ? TR(group_delete_desc) : TR(dialog_remove_project_desc)) {
         kit_dialog_footer(ui) {
             if (kit_button(ui, "Cancel", TR(common_cancel), KIT_BUTTON_GHOST, true)) D.remove_open = false;
-            if (kit_button(ui, "Remove", TR(common_remove), KIT_BUTTON_DANGER, true)) {
+            if (kit_button(ui, "Remove", D.remove_group ? TR(group_delete) : TR(common_remove), KIT_BUTTON_DANGER, true)) {
                 ui_cmd(CMD_REMOVE_PROJECT, D.remove_project, 0, NULL, NULL, 0, 0);
                 D.remove_open = false;
             }
@@ -886,6 +892,8 @@ void ui_dialogs(cui_ctx *ui) {
             TRF(w, sizeof w, tree_not_reverted, TS("names", names));
             kit_text(ui, w, .small = true, .tone = KIT_TONE_MUTED, .fill = true);
         }
+        const ui_project *rg = rt && !rt->worktree ? model_project(rt->project) : NULL;
+        if (rg && rg->group) kit_text(ui, TR(group_not_reverted), .small = true, .tone = KIT_TONE_MUTED, .fill = true);   /* plan 26 */
         kit_dialog_footer(ui) {
             if (kit_button(ui, "Cancel", TR(common_cancel), KIT_BUTTON_GHOST, true)) D.revert_open = false;
             bool keep = kit_button(ui, "Keep", TR(dialog_revert_keep), since || other_runs ? KIT_BUTTON_PRIMARY : KIT_BUTTON_NEUTRAL, true);

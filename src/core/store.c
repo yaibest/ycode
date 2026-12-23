@@ -19,7 +19,7 @@ static int newer;       /* yc_store_newer: the schema of a database a newer buil
 
 /* the schema migrate() brings a database to. A database of a higher one comes from a newer build (an update undone,
  * or an older copy started): it is not opened at all, as a write by this build could break what the newer one keeps */
-#define STORE_VERSION 41
+#define STORE_VERSION 42
 #define STORE_BACKUPS 2              /* copies kept from before a migration (backup/state-v<N>.sqlite); the oldest goes */
 #define STORE_BACKUP_MAX (1LL << 30) /* a database bigger than this is migrated without a copy (the time, the disk) */
 
@@ -483,8 +483,18 @@ static void migrate(void) {
         "CREATE TABLE IF NOT EXISTS project_intros(project_id INTEGER PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE, card TEXT NOT NULL)",
         "PRAGMA user_version = 41",
     };
-    if (user_version() < 41) migrate_to(41, to41, sizeof to41 / sizeof to41[0]);
-    assert(STORE_VERSION == 41 && "store.c: STORE_VERSION is the last step's");
+    if (user_version() < 41 && !migrate_to(41, to41, sizeof to41 / sizeof to41[0])) return;
+    /* 42 (plan 26 step 3, docs/design/group/group.md PG1): a project's kind (1 a group) and a group's members, in their order.
+     * One set aside (taken off the list) keeps its row, so it is a member again when it comes back */
+    static const char *const to42[] = {
+        "ALTER TABLE projects ADD COLUMN kind INTEGER NOT NULL DEFAULT 0",
+        ("CREATE TABLE IF NOT EXISTS group_members(group_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,"
+         " project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE, sort_order INTEGER NOT NULL, PRIMARY KEY(group_id, project_id)) WITHOUT ROWID"),
+        "CREATE INDEX IF NOT EXISTS group_members_project ON group_members(project_id)",
+        "PRAGMA user_version = 42",
+    };
+    if (user_version() < 42) migrate_to(42, to42, sizeof to42 / sizeof to42[0]);
+    assert(STORE_VERSION == 42 && "store.c: STORE_VERSION is the last step's");
 }
 
 /* C7: a deleted thread's items, YC_PURGE_ROWS at a time (a small write on the loop), then the thread itself (its
@@ -1356,10 +1366,10 @@ void yc_store_load(const yc_store_load_cb *cb, void *u) { yc_store_load_project(
 
 /* project 0: every project shown and its threads (startup); else that one's alone (one taken back) */
 void yc_store_load_project(int64_t project, const yc_store_load_cb *cb, void *u) {
-    sqlite3_stmt *st = prep("SELECT id, name, path, sort_order, icon, space_id FROM projects WHERE deleted = 0 AND (?1 = 0 OR id = ?1) ORDER BY sort_order, id");
+    sqlite3_stmt *st = prep("SELECT id, name, path, sort_order, icon, space_id, kind FROM projects WHERE deleted = 0 AND (?1 = 0 OR id = ?1) ORDER BY sort_order, id");
     if (st) sqlite3_bind_int64(st, 1, project);
     while (st && sqlite3_step(st) == SQLITE_ROW) {
-        yc_project_row p = { sqlite3_column_int64(st, 0), col(st, 1), col(st, 2), sqlite3_column_int(st, 3), col(st, 4), sqlite3_column_int64(st, 5) };
+        yc_project_row p = { sqlite3_column_int64(st, 0), col(st, 1), col(st, 2), sqlite3_column_int(st, 3), col(st, 4), sqlite3_column_int64(st, 5), sqlite3_column_int(st, 6) == 1 };
         cb->project(u, &p);
     }
     sqlite3_finalize(st);
@@ -1540,6 +1550,32 @@ void yc_store_put_intro(int64_t project, const char *card) {
     sqlite3_stmt *st = prep("INSERT INTO project_intros(project_id, card) VALUES(?, ?) ON CONFLICT(project_id) DO UPDATE SET card = excluded.card");
     sqlite3_bind_int64(st, 1, project); bind_text(st, 2, card);
     step_done(st);
+}
+
+/* ---- project groups (plan 26 step 3) ---- */
+
+void yc_store_load_groups(void (*one)(void *u, int64_t id, int64_t project, const char *name), void *u) {
+    sqlite3_stmt *st = prep("SELECT m.group_id, m.project_id, p.name FROM group_members m JOIN projects g ON g.id = m.group_id JOIN projects p ON p.id = m.project_id"
+                            " WHERE g.deleted = 0 ORDER BY m.group_id, m.sort_order");
+    while (st && sqlite3_step(st) == SQLITE_ROW) one(u, sqlite3_column_int64(st, 0), sqlite3_column_int64(st, 1), col(st, 2));
+    sqlite3_finalize(st);
+}
+
+void yc_store_project_group(int64_t project) {
+    sqlite3_stmt *st = prep("UPDATE projects SET kind = 1 WHERE id = ?");
+    sqlite3_bind_int64(st, 1, project);
+    step_done(st);
+}
+
+void yc_store_group_members(int64_t id, const int64_t *projects, int n) {   /* (in a caller's transaction) */
+    sqlite3_stmt *st = prep("DELETE FROM group_members WHERE group_id = ?");
+    sqlite3_bind_int64(st, 1, id);
+    step_done(st);
+    for (int i = 0; i < n; i++) {
+        st = prep("INSERT OR IGNORE INTO group_members(group_id, project_id, sort_order) VALUES(?, ?, ?)");
+        sqlite3_bind_int64(st, 1, id); sqlite3_bind_int64(st, 2, projects[i]); sqlite3_bind_int(st, 3, i + 1);
+        step_done(st);
+    }
 }
 
 /* ---- spaces (batch 23) ---- */

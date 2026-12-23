@@ -378,7 +378,7 @@ static void hit_row(cui_ctx *ui, int64_t root, int v, float numbers, float rh, c
 
 
 void ui_search_view(cui_ctx *ui) {
-    int64_t root = model_current_root();
+    int64_t root = model_view_root();
     if (!root) {
         cui_box(ui, .width = CUI_FILL, .pad = 12) {
             kit_text(ui, TR(search_select_thread), .small = true, .tone = KIT_TONE_MUTED, .fill = true);
@@ -386,6 +386,7 @@ void ui_search_view(cui_ctx *ui) {
         return;
     }
     use_hits();
+    ui_group_where(ui);
     cui_column(ui, .width = CUI_FILL, .pad_x = 8, .pad_top = KIT_SIDEBAR_GAP / 2) {
         fields(ui, root);
         /* the count, its text on the fields' left line (Winc's draw_summary) */
@@ -520,7 +521,7 @@ void ui_search_test(cui_ctx *ui, const char *q) {
 
 /* self test: open the first hit */
 bool ui_search_test_open(void) {
-    int64_t root = model_current_root();
+    int64_t root = model_view_root();
     use_hits();
     if (!root || !S->nhits) return false;
     open_hit(root, &S->hits[0], false);

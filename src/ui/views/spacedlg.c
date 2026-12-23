@@ -14,7 +14,7 @@
 #define TIDY_LINE 24           /* projects named in a group's line; past them "+N" */
 
 /* a name as typed, its ends trimmed; what is wrong with it, NULL nothing */
-static const char *name_problem(const char *typed, int64_t not_space, char out[YCS_NAME_CAP]) {
+const char *ui_name_problem(const char *typed, char out[YCS_NAME_CAP]) {
     const char *a = typed, *e = typed + strlen(typed);
     while (*a == ' ' || *a == '\t') a++;
     while (e > a && (e[-1] == ' ' || e[-1] == '\t')) e--;
@@ -24,7 +24,12 @@ static const char *name_problem(const char *typed, int64_t not_space, char out[Y
     if (bad) { out[0] = 0; return TR(space_name_bad); }
     memcpy(out, a, n);
     out[n] = 0;
-    if (ycs_chars(out) > YC_SPACE_NAME) return TR(space_name_bad);
+    return ycs_chars(out) > YC_SPACE_NAME ? TR(space_name_bad) : NULL;
+}
+
+static const char *name_problem(const char *typed, int64_t not_space, char out[YCS_NAME_CAP]) {
+    const char *bad = ui_name_problem(typed, out);
+    if (bad) return bad;
     for (int i = 0; i < M.nspaces; i++) if (M.spaces[i].id != not_space && ycs_same_name(M.spaces[i].name, out)) return TR(space_name_taken);
     return NULL;
 }
@@ -201,7 +206,7 @@ static int folders(cui_ctx *ui, folder_chip *out, int cap) {
     return k;
 }
 
-static bool holds(const char *s, const char *q) {   /* (ASCII case aside) */
+bool ui_holds(const char *s, const char *q) {   /* (ASCII case aside) */
     size_t n = strlen(q);
     if (!n) return true;
     for (; s && *s; s++) if (!strncasecmp(s, q, n)) return true;
@@ -251,7 +256,7 @@ static void projects_dialog(cui_ctx *ui) {
         int n = 0, first = 0, last = 0;
         for (int i = 0; i < M.nprojects; i++) {
             const ui_project *p = &M.projects[i];
-            if (!p->bot && (holds(p->name, N.filter) || holds(p->path, N.filter))) rows[n++] = p;
+            if (!p->bot && (ui_holds(p->name, N.filter) || ui_holds(p->path, N.filter))) rows[n++] = p;
         }
         float room = fmaxf(3 * ROW_H, fminf(LIST_MOST, cui_viewport_size(ui).y - DLG_REST - (nc > 4 ? 28 : 0)));
         if (!n) cui_box(ui, .width = CUI_FILL, .pad_y = 12) { kit_text(ui, TR(space_no_match), .small = true, .tone = KIT_TONE_DIM); }

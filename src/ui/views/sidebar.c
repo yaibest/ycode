@@ -72,8 +72,10 @@ static void project_items(cui_ctx *ui, ui_project *cur) {
     if (kit_menu_item(ui, TR(sidebar_add_project), .icon = CUI_ICON_FOLDER_OPEN)) { cui_popover_close(ui, "project-menu"); ui_add_project(); }
     if (ui_bots_on() && kit_menu_item(ui, TR(sidebar_new_bot), .icon = CUI_ICON_SPARKLES)) { cui_popover_close(ui, "project-menu"); ui_new_bot(); }
     if (cur && cur->bot && ui_bot_shown(model_bot(cur->bot)) && kit_menu_item(ui, TR(sidebar_bot_automations), .icon = CUI_ICON_CLOCK)) { cui_popover_close(ui, "project-menu"); ui_bot_automations(cur->bot); }
-    if (cur && !cur->bot && kit_menu_item(ui, TR(intro_menu), .icon = CUI_ICON_INFO)) { cui_popover_close(ui, "project-menu"); ui_intro_open(cur->id); }
-    if (cur && kit_menu_item(ui, TR(sidebar_remove_project), .icon = CUI_ICON_TRASH_2, .danger = true)) { cui_popover_close(ui, "project-menu"); ui_confirm_remove_project(cur->id); }
+    if (kit_menu_item(ui, TR(group_new), .icon = CUI_ICON_PACKAGE)) { cui_popover_close(ui, "project-menu"); ui_group_new_open(0); }
+    if (cur && !cur->bot && !cur->group && kit_menu_item(ui, TR(intro_menu), .icon = CUI_ICON_INFO)) { cui_popover_close(ui, "project-menu"); ui_intro_open(cur->id); }
+    if (cur && cur->group && kit_menu_item(ui, TR(group_members_menu), .icon = CUI_ICON_LIST_CHECKS)) { cui_popover_close(ui, "project-menu"); ui_group_edit_open(cur->id); }
+    if (cur && kit_menu_item(ui, ui_remove_text(cur), .icon = CUI_ICON_TRASH_2, .danger = true)) { cui_popover_close(ui, "project-menu"); ui_confirm_remove_project(cur->id); }
 }
 
 /* ---- with spaces made (batch 23 SP7): the projects by space, a search over them; what else there is to do under them,
@@ -151,7 +153,7 @@ static void project_list(cui_ctx *ui, ui_project *cur) {
     if (!n) cui_box(ui, .width = CUI_FILL, .pad = 10) { kit_text(ui, TR(space_no_match), .small = true, .tone = KIT_TONE_DIM); }
     else {
         int first = 0, last = 0;
-        float room = cui_viewport_size(ui).y - 90 - 34 - 5 * PL_ROW - 24;   /* under the button, less the field and the actions */
+        float room = cui_viewport_size(ui).y - 90 - 34 - 6 * PL_ROW - 24;   /* under the button, less the field and the actions */
         float view = (float)(n < PL_ROWS ? n : PL_ROWS) * PL_ROW;
         if (view > room) view = room;
         if (view < 2 * PL_ROW) view = 2 * PL_ROW;
@@ -174,11 +176,13 @@ static void project_list(cui_ctx *ui, ui_project *cur) {
     }
     kit_menu_separator(ui);
     if (pl_action(ui, "pl-add", TR(sidebar_add_project), CUI_ICON_FOLDER_OPEN, false)) { done = true; ui_add_project(); }
+    if (pl_action(ui, "pl-group", TR(group_new), CUI_ICON_PACKAGE, false)) { done = true; ui_group_new_open(0); }
     if (pl_action(ui, "pl-space", TR(space_new), CUI_ICON_LAYERS, false)) { done = true; ui_space_new_open(0); }
     if (ui_bots_on() && pl_action(ui, "pl-bot", TR(sidebar_new_bot), CUI_ICON_SPARKLES, false)) { done = true; ui_new_bot(); }
     if (cur && cur->bot && ui_bot_shown(model_bot(cur->bot)) && pl_action(ui, "pl-auto", TR(sidebar_bot_automations), CUI_ICON_CLOCK, false)) { done = true; ui_bot_automations(cur->bot); }
-    if (cur && !cur->bot && pl_action(ui, "pl-intro", TR(intro_menu), CUI_ICON_INFO, false)) { done = true; ui_intro_open(cur->id); }
-    if (cur && pl_action(ui, "pl-remove", TR(sidebar_remove_project), CUI_ICON_TRASH_2, true)) { done = true; ui_confirm_remove_project(cur->id); }
+    if (cur && cur->group && pl_action(ui, "pl-members", TR(group_members_menu), CUI_ICON_LIST_CHECKS, false)) { done = true; ui_group_edit_open(cur->id); }
+    if (cur && !cur->bot && !cur->group && pl_action(ui, "pl-intro", TR(intro_menu), CUI_ICON_INFO, false)) { done = true; ui_intro_open(cur->id); }
+    if (cur && pl_action(ui, "pl-remove", ui_remove_text(cur), CUI_ICON_TRASH_2, true)) { done = true; ui_confirm_remove_project(cur->id); }
     if (done) cui_popover_close(ui, "project-menu");
 }
 
@@ -245,7 +249,7 @@ void ui_aside_context(cui_ctx *ui) {   /* A's sidebar's first row: the project b
     cui_row(ui, .width = CUI_FILL, .height = CUI_PX(KIT_SIDEBAR_HEADER), .align = CUI_ALIGN_CENTER, .pad_left = 8, .pad_right = 8, .gap = KIT_BUTTON_GAP) {
         project_button(ui, cur);
         cui_box(ui, .width = CUI_FILL) {}
-        int64_t t = model_current_root();   /* the views' folder: the selected thread's, else the project's */
+        int64_t t = model_view_root();   /* the views' folder: the selected thread's, else the project's */
         if (M.sidebar_view == VIEW_FILES) {
             /* Winc's tree tools, in its order */
             if (t && ui_icon_button(ui, "new-file", ICON_ADD_FILE, KIT_BUTTON_SMALL, TR(sidebar_new_file))) ui_files_new(t, false);
@@ -283,12 +287,22 @@ static void threads_tools(cui_ctx *ui, void *user) {
     }
 }
 
+/* what the view keeps over the threads, which give first: Git has its commit box and two rows over the list; in a
+ * project group, the field that chooses the member too (12-23: at 900x700 they pushed the status bar out of the window) */
+#define VIEW_MIN 120.0f
+#define VIEW_MIN_GIT 224.0f
+#define VIEW_MIN_WHERE 38.0f
+static float view_least(float least) {
+    if (M.sidebar_view == VIEW_GIT && least < VIEW_MIN_GIT) least = VIEW_MIN_GIT;
+    return least + (ui_group_in_front() ? VIEW_MIN_WHERE : 0);
+}
+
 /* A's sections (ui/layout/presets.c): the threads at the foot, their height dragged by their top edge */
 void ui_aside_threads(cui_ctx *ui, kit_stack_section *s) {
-    /* what the sidebar's column has under its bars: the panel leaves the view 120 */
+    /* what the sidebar's column has under its bars: the panel leaves the view its least */
     float avail = cui_viewport_size(ui).y - KIT_MARGIN - KIT_STATUS - KIT_TOP_BAR - KIT_SIDEBAR_HEADER - THREADS_HEADER
                 - THREADS_HEADER - (M.bots_panel_closed ? 0 : ui_bots_height(BOTS_ROWS_A));   /* (the bots' panel above it) */
-    float most = avail - 120, h = M.threads_height > 0 ? M.threads_height : 10 * KIT_TREE_ROW + 4;
+    float most = avail - view_least(VIEW_MIN), h = M.threads_height > 0 ? M.threads_height : 10 * KIT_TREE_ROW + 4;
     if (M.threads_height <= 0 && h > avail / 2) h = avail / 2;   /* first: half, with the view (and its outline) above */
     if (h > most) h = most;
     if (h < THREADS_MIN) h = THREADS_MIN;
@@ -307,7 +321,7 @@ void ui_aside_threads(cui_ctx *ui, kit_stack_section *s) {
 void ui_bench_threads(cui_ctx *ui, kit_stack_section *s) {
     float avail = cui_viewport_size(ui).y - KIT_MARGIN - KIT_STATUS - KIT_TOP_BAR - THREADS_HEADER - KIT_SIDEBAR_HEADER
                 - THREADS_HEADER - (M.bots_panel_closed ? 0 : ui_bots_height(BOTS_ROWS_A));
-    float most = avail - BENCH_FILES_MIN, h = M.bench_threads_height > 0 ? M.bench_threads_height : roundf(avail * 0.45f);
+    float most = avail - view_least(BENCH_FILES_MIN), h = M.bench_threads_height > 0 ? M.bench_threads_height : roundf(avail * 0.45f);
     if (h > most) h = most;
     if (h < THREADS_MIN) h = THREADS_MIN;
     int waiting, running, review;

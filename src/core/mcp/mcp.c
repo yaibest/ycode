@@ -20,6 +20,7 @@
 #include "core/mcp/mcp.h"
 #include "core/mcp/errandtool.h"
 #include "core/agent/intro.h"
+#include "core/group/group.h"
 #include "core/agent/introtext.h"
 #include "core/mcp/owncall.h"
 #include "core/mcp/treetool.h"
@@ -227,7 +228,7 @@ static void send_tool(conn *c, const char *id, const char *text, bool error) {
 static const char TOOLS[] =
     "{\"tools\":["
     "{\"name\":\"list_threads\",\"description\":\"List the threads (conversations with coding agents) of this project in ycode, newest first: "
-    "id, title, agent, status. project: another project's (a bot's home only: those list_projects names).\",\"inputSchema\":{\"type\":\"object\",\"properties\":{"
+    "id, title, agent, status. project: another project's (from a project group, or a bot's home: those list_projects names).\",\"inputSchema\":{\"type\":\"object\",\"properties\":{"
     "\"project\":{\"type\":[\"integer\",\"string\"],\"description\":\"A project's id or name; default: this thread's.\"}}}},"
     "{\"name\":\"read_thread\",\"description\":\"Read a thread's conversation in this project: the person's messages, the agent's replies, "
     "its tool calls, the newest that fit; where items were left out a line names them. before_item: the items before that one instead "
@@ -334,14 +335,14 @@ static const char TELL_TOOL[] =
     "\"inputSchema\":{\"type\":\"object\",\"properties\":{\"message\":{\"type\":\"string\"},\"wait\":{\"type\":\"boolean\","
     "\"description\":\"Wait for its answer (default false).\"}},\"required\":[\"message\"]}}";
 
-/* J55: a bot's home only, with its memory's tools */
+/* J55: a bot's home, with its memory's tools; a project group's conversation (plan 26 step 3) */
 static const char PROJ_TOOL[] =
     ",{\"name\":\"list_projects\",\"description\":\"The projects you may send work to (start_thread's project) and read (list_threads, "
-    "read_thread), as the person set them for you: id, name, folder, threads working there now, and under each what it is, where that is known "
+    "read_thread): in a project group its members, for a bot those the person set: id, name, folder, threads working there now, and under each what it is, where that is known "
     "(it may be out of date: it says where to look first, not what is there).\",\"inputSchema\":{\"type\":\"object\","
     "\"properties\":{}}},"
-    "{\"name\":\"set_project_intro\",\"description\":\"Keep what your owner told you about what a project is, in ycode, for everyone who works with it (you see it in list_projects). Only "
-    "when they said it, in a turn they started. About the project only: what they like and how they work goes to your memory (remember).\",\"inputSchema\":{\"type\":\"object\",\"properties\":{"
+    "{\"name\":\"set_project_intro\",\"description\":\"Keep what the person you work for told you about what a project is, in ycode, for everyone who works with it (you see it in list_projects). Only "
+    "when they said it, in a turn they started. About the project only: what they like and how they work is not (a bot's remember is for that).\",\"inputSchema\":{\"type\":\"object\",\"properties\":{"
     "\"project\":{\"type\":[\"integer\",\"string\"],\"description\":\"Its id or name.\"},"
     "\"text\":{\"type\":\"string\",\"description\":\"One or two sentences; it takes the place of what is there.\"},"
     "\"line\":{\"type\":\"string\",\"enum\":[\"what\",\"parts\",\"offers\",\"needs\",\"run\",\"not\"],\"description\":\"what it is (default); its parts and their folders; what others use of it; what it depends "
@@ -354,12 +355,14 @@ static bool asked_elsewhere(const yc_thread *t) {
     return d && !t->worktree && d->project != t->project && yc_bot_of_project(t->project);
 }
 
+static bool group_main(const yc_thread *t) { return t && !t->parent && !t->worktree && yc_group_is(t->project); }   /* plan 26 step 3: it works across its group's members */
+
 static void send_tools(conn *c, const char *id, const yc_thread *me) {
     bool mem = me && !me->worktree && yc_bot_of_project(me->project), tell = me && me->driven > 0;
     bool srv = yc_srvtools_offered(me);   /* plan 22: a server open to it */
     bool tree = yc_treetool_offered(me), look = yc_errandtool_offered(me);
-    if (!mem && !tell && !srv && !tree && !look) { send_result(c, id, TOOLS); return; }
-    char *all = yb_printf("%.*s%s%s%s%s%s%s%s%s]}", (int)(sizeof TOOLS - 1 - 2), TOOLS, look ? yc_errandtool_list() : "", tree ? yc_treetool_list() : "", tell ? TELL_TOOL : "", mem ? MEM_TOOLS : "", mem ? PROJ_TOOL : "",
+    if (!mem && !tell && !srv && !tree && !look && !group_main(me)) { send_result(c, id, TOOLS); return; }
+    char *all = yb_printf("%.*s%s%s%s%s%s%s%s%s]}", (int)(sizeof TOOLS - 1 - 2), TOOLS, look ? yc_errandtool_list() : "", tree ? yc_treetool_list() : "", tell ? TELL_TOOL : "", mem ? MEM_TOOLS : "", mem || group_main(me) ? PROJ_TOOL : "",
                           mem ? REPLY_TOOL : "", mem && (!tell || asked_elsewhere(me)) ? AUTO_TOOLS : "", srv ? yc_srvtools_list() : "");   /* (TOOLS ends "]}") */
     send_result(c, id, all);
     free(all);
@@ -378,6 +381,7 @@ static int64_t home_bot(const yc_thread *caller) { return caller && !caller->wor
 static bool reaches(const yc_thread *caller, int64_t project) {
     if (project == caller->project) return true;
     if (caller->bot_low) return false;   /* BT3: others speak in it: its own folder only */
+    if (group_main(caller) && yc_group_has(caller->project, project)) return true;   /* plan 26: a project group's, its members as they are now */
     int64_t bot = home_bot(caller);
     return bot && yc_bot_may_go(bot, project);
 }
@@ -673,7 +677,7 @@ static char *reached_text(const yc_thread *caller) {
             int working = 0;
             for (yc_thread *t = CORE.threads; t; t = t->next) working += t->project == p->id && !t->parent && (t->status == TH_RUNNING || t->status == TH_STARTING);
             char *line = yb_printf("%lld\t%s\t%s\t%d%s\n", (long long)p->id, p->name ? p->name : "", p->path ? p->path : "", working,
-                                   p->id == caller->project ? "\t(this thread's: your home)" : "");
+                                   p->id != caller->project ? "" : p->group ? "\t(this thread's: the project group's own folder)" : "\t(this thread's: your home)");
             yb_buf_puts(&b, line);
             free(line);
             const char *what = yc_intro_what(p->id);   /* (indented: no line of the list's own, client/owntool.c) */
@@ -700,9 +704,9 @@ static int64_t project_arg(const yc_thread *caller, yyjson_val *args, char **err
                 if (p->name && (exact ? !strcmp(p->name, name) : !strcasecmp(p->name, name)) && reaches(caller, p->id)) id = p->id;
     }
     if (id > 0 && yc_project_get(id) && reaches(caller, id)) return id;
-    char *list = home_bot(caller) ? reached_text(caller) : NULL;
-    *err = list ? yb_printf("No such project you may work in. Those you may (as the person set them for you):\n%s", list)
-                : yb_strdup("This thread works in its own project only (another project: a bot's home only, where the person allows it).");
+    char *list = home_bot(caller) || group_main(caller) ? reached_text(caller) : NULL;
+    *err = list ? yb_printf("No such project you may work in. Those you may (the group's members, or as the person set them for you):\n%s", list)
+                : yb_strdup("This thread works in its own project only (another project: from a project group, its members; from a bot's home, those the person allows).");
     free(list);
     return 0;
 }
@@ -713,8 +717,8 @@ static char *intro_tool(const yc_thread *t, yyjson_val *args, bool *error) {
     const char *text = yyjson_get_str(yyjson_obj_get(args, "text")), *line = yyjson_get_str(yyjson_obj_get(args, "line"));
     int k = YC_INTRO_WHAT;
     *error = true;
-    if (!home_bot(t)) return yb_strdup("set_project_intro is for a bot's own conversations.");
-    if (!yc_from_owner(t->turn_from) || t->bot_low) return yb_strdup("Only in a turn your owner started: what a project is, is theirs to say.");
+    if (!home_bot(t) && !group_main(t)) return yb_strdup("set_project_intro is for a project group's conversations and a bot's own.");
+    if (!yc_from_owner(t->turn_from) || t->bot_low) return yb_strdup("Only in a turn the person started: what a project is, is theirs to say.");
     if (line && *line) for (k = 0; k < YC_INTRO_LINES && strcasecmp(yc_intro_key(k), line); k++) {}
     if (k == YC_INTRO_LINES) return yb_strdup("line is one of what, parts, offers, needs, run, not.");
     if (!text || !text[strspn(text, " \t\r\n")]) return yb_strdup("A text is needed.");
@@ -724,7 +728,7 @@ static char *intro_tool(const yc_thread *t, yyjson_val *args, bool *error) {
     if (!yc_intro_say(project, k, text)) return yb_strdup("That is your own folder, not a project.");
     *error = false;
     const yc_project *p = yc_project_get(project);
-    return yb_printf("Kept: %s, %s. It is your owner's word: ycode does not write over it.", p && p->name ? p->name : "", yc_intro_key(k));
+    return yb_printf("Kept: %s, %s. It is the person's word: ycode does not write over it.", p && p->name ? p->name : "", yc_intro_key(k));
 }
 
 static void call_tool(conn *c, token *me, const char *id, yyjson_val *params) {
@@ -744,7 +748,7 @@ static void call_tool(conn *c, token *me, const char *id, yyjson_val *params) {
         return;
     }
     if (!strcmp(name, "list_projects")) {   /* J55: a bot's home */
-        if (!home_bot(caller)) { send_tool(c, id, "list_projects is a bot's home's (this thread works in its own project only).", true); return; }
+        if (!home_bot(caller) && !group_main(caller)) { send_tool(c, id, "list_projects is for a project group's conversations and a bot's own (this thread works in its own project only).", true); return; }
         if (!yc_intros_ready(reaches, caller)) { hold(c, 10, caller->id, YC_INTRO_WAIT, id); return; }   /* (READMEs are being read: a moment) */
         char *text = reached_text(caller);
         send_tool(c, id, text, false);

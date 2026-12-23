@@ -835,7 +835,7 @@ static void worktrees(cui_ctx *ui) {
 }
 
 void ui_git_view(cui_ctx *ui) {
-    int64_t root = model_current_root();   /* the selected thread's folder, else the project's */
+    int64_t root = model_view_root();   /* the selected thread's folder, else the project's */
     ui_thread *t = shown_thread(root);
     if (!root) {
         cui_box(ui, .width = CUI_FILL, .pad = 12) {
@@ -844,6 +844,7 @@ void ui_git_view(cui_ctx *ui) {
         return;
     }
     /* the folder's working tree, or a turn of the thread selected on it */
+    ui_group_where(ui);
     const ui_tree *w = shown_tree(t);
     bool shown = w || (M.diff_root == root && M.diff_turn >= 0 && (!M.diff_turn || (t && M.diff_thread == t->id)));
     if (!shown) ui_load_root_changes(root);
@@ -851,6 +852,7 @@ void ui_git_view(cui_ctx *ui) {
     context_paint cp;
     memset(&cp, 0, sizeof cp);
     const char *folder = model_root_path(root), *branch = model_root_branch(root);
+    if (!branch) ui_res_use(ui_rkey(RK_BRANCHES, root), YC_PRIO_VISIBLE);   /* (no thread on the folder to say it: a project group's member) */
     const char *base = folder ? strrchr(folder, '/') : NULL;
     yb_snprintf(cp.folder, sizeof cp.folder, "%s", base ? base + 1 : folder ? folder : "");
     yb_snprintf(cp.branch, sizeof cp.branch, "%s", branch ? branch : "");

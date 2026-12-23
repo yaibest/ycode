@@ -55,3 +55,24 @@ activity-title = Activity
 activity-none = All idle
 activity-more = { $project }: { $n } more
 activity-sent-waits = A thread it started is waiting for you
+
+# Project groups (docs/design/group/group.md PG2, PG5, PG6)
+group-new = New project group…
+group-new-title = New project group
+group-edit-title = Members of the project group
+group-desc = Several repositories that make one product: a thread here can work in each of them, with full access by default. Their folders are not changed by this.
+group-name-hint = The product's name
+group-members-menu = Members…
+group-member-gone = Removed from the project list
+group-delete = Delete project group
+group-delete-title = Delete the project group?
+group-delete-desc = Its threads are deleted and its own folder goes to the trash. Its member projects, their files and their threads stay as they are.
+group-own-folder = The group's own folder
+group-changed = Uncommitted changes
+group-changed-tip = { $name }: { $n } files. Click to see them
+group-not-reverted = Changes in the member projects are not taken back, only the conversation and the group's own folder.
+group-full = No more than { $n } project groups
+group-many = No more than { $n } members in a group
+group-none = Choose at least one project
+group-gone = That project group is gone
+group-failed = Not made: { $why }

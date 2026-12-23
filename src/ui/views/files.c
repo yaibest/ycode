@@ -1502,13 +1502,14 @@ float ui_files_test_fold(const char *path) { yb_snprintf(fold_probe, sizeof fold
 void ui_files_test_hovers(int *rows, bool *head) { *rows = hovered_rows_last; *head = head_hovered; }
 
 void ui_files_tree(cui_ctx *ui) {
-    int64_t root = model_current_root();   /* the selected thread's folder, else the current project's */
+    int64_t root = model_view_root();   /* the selected thread's folder, else the current project's */
     if (!root) {
         cui_box(ui, .width = CUI_FILL, .pad = 12) {
             kit_text(ui, TR(files_select_thread), .small = true, .tone = KIT_TONE_MUTED, .fill = true);
         }
         return;
     }
+    ui_group_where(ui);
     files_follow(root);
     /* the git letters, and what the agent changed this turn: the core sends them again when the folder changes */
     tree_git = model_git_status(root, YC_PRIO_VISIBLE);
@@ -1643,7 +1644,7 @@ void ui_file_view(cui_ctx *ui) {
 }
 
 void ui_files_panel(cui_ctx *ui, float width) {
-    int64_t root = model_current_root();
+    int64_t root = model_view_root();
     if (!root) return;
     if (M.files.root != root) ui_show_files(root);
     cui_column(ui, .width = CUI_PX(width), .height = CUI_FILL, .bg = CUI_COLOR_SURFACE) {

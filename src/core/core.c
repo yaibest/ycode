@@ -7,6 +7,7 @@
 #include "core/core_internal.h"
 #include "core/agent/errand.h"
 #include "core/agent/intro.h"
+#include "core/group/group.h"
 #include "rpc/acp.h"   /* (YAgent: ya_rpc_backlog) */
 #include "os/net.h"
 #include "os/ws.h"
@@ -1133,13 +1134,14 @@ static void role_mode_start(yc_thread *t) {
     free(mode);
 }
 
-/* its bot's mode, unless the person chose another for it (chosen, NULL: they did not; a draft sends the one it shows) */
+/* its bot's mode, or its project group's, unless the person chose another for it (chosen, NULL: they did not; a draft sends the one it shows) */
 static void bot_mode_start(yc_thread *t, const char *chosen) {
     int64_t bot = yc_bot_of_project(t->project);
     const char *bot_role = bot ? yc_bot_role(t->project) : NULL;
-    if (!bot || (t->role && bot_role && strcmp(t->role, bot_role))) return;   /* (another role working there: its own) */
+    bool group = !bot && yc_group_is(t->project) && !(t->role && yc_role_find(t->role) && yc_role_find(t->role)->mode);   /* plan 26: full access too (a role of its own mode: that) */
+    if ((!bot && !group) || (bot && t->role && bot_role && strcmp(t->role, bot_role))) return;   /* (another role working there: its own) */
     bool answer = false;
-    char *mode = yc_bot_start_mode(bot, t->agent, &answer);
+    char *mode = group ? yc_mode_widest(t->agent, &answer) : yc_bot_start_mode(bot, t->agent, &answer);
     if (chosen && (!mode || strcmp(mode, chosen))) { free(mode); return; }
     const yc_role *r = t->role ? yc_role_find(t->role) : NULL;
     if (mode && r && !yc_role_mode_allowed(t, "mode", mode)) {   /* under its role's ceiling */
@@ -1198,6 +1200,7 @@ static yc_thread *cmd_new_thread(int64_t project_id, const char *agent, bool wor
     if (!p) { made_how = MADE_OWNER; return NULL; }
     const char *bot_agent = yc_bot_agent(p->id);   /* a bot's folder: its threads run its agent, in its folder */
     if (bot_agent && yc_agent_find(bot_agent)) { agent = bot_agent; worktree = false; wt_opts = NULL; }
+    if (p->group) { worktree = false; wt_opts = NULL; }   /* plan 26: its code is in its members */
     const char *bot_role = yc_bot_role(p->id);   /* as the bot (its persona the system prompt) */
     /* batch 8: the draft's executor a role ("role": its id in the choices): its agent, its starting choices under the
      * draft's own */
@@ -1560,7 +1563,7 @@ static void cmd_set_agent(yc_thread *t, const char *agent, const char *model) {
         yb_replace(&t->role, role);
         if (t->id > 0) yc_store_set_role(t->id, t->role);
         if (role) { char *w = yc_role_want_on(role, a->id, t->want_config); free(t->want_config); t->want_config = w; role_mode_start(t); }
-        if (other && yc_bot_of_project(t->project)) { free(yc_want_take(t, "mode")); bot_mode_again(t); }   /* BT3: the mode was the other agent's */
+        if (other && (yc_bot_of_project(t->project) || yc_group_is(t->project))) { free(yc_want_take(t, "mode")); bot_mode_again(t); }   /* BT3: the mode was the other agent's */
         yc_save_thread(t);
         yc_emit_thread(t);
     }
@@ -1715,6 +1718,7 @@ static void prompt_to_agent(int64_t thread, void *u) {
         /* a bot's home: its MEMORY.md changed since its running session saw it: the change before the message (a session
          * to start gets it whole with its instructions) */
         char *delta = t->drv ? yc_bot_memory_delta(t) : NULL;
+        if (!delta && t->drv) delta = yc_group_delta(t);   /* plan 26: a project group's members, as they are now */
         if (delta) { char *with = yb_printf("%s%s", delta, p->text ? p->text : ""); free(p->text); p->text = with; free(delta); }
         if (!CORE.quitting) t->driver->prompt(t, p->text, p->files.n ? &p->files : NULL);
     }
@@ -2257,6 +2261,7 @@ static void handle(yc_msg *m) {
     case CMD_SPACE: yc_space_cmd(m); break;
     case CMD_PROJECT_SPACE: yc_project_space_cmd(m); break;
     case CMD_INTRO: yc_intro_cmd(m); break;
+    case CMD_GROUP: yc_group_cmd(m); break;
     case CMD_THREAD_SEEN: {   /* batch 14 D1: the person saw a turn's end: no longer "done, not seen" */
         yc_thread *t = yc_thread_get(m->thread);
         int turn = t && m->i1 > t->turn ? t->turn : m->i1;
@@ -2290,7 +2295,7 @@ static void handle(yc_msg *m) {
     }
     case CMD_REMOVE_PROJECT:
         if (yc_bot_of_project(m->project)) yc_bot_delete(yc_bot_of_project(m->project));   /* a bot's: the bot goes with it */
-        else yc_remove_project(m->project, true);   /* (its threads kept: back when its folder is added again) */
+        else if (!yc_group_delete(m->project)) yc_remove_project(m->project, true);   /* (its threads kept: back when its folder is added again) */
         break;
     case CMD_BOT_CREATE: yc_bot_create(m->s1, m->s2, m->s3, m->i1, m->s4); break;
     case CMD_BOT_DELETE: yc_bot_delete((int64_t)m->ver); break;
@@ -2799,6 +2804,7 @@ static void load_project(void *u, const yc_project_row *r) {
     p->sort_order = r->sort_order;
     p->icon = yb_strdup(r->icon);
     p->space = yc_space_known(r->space) ? r->space : 0;
+    p->group = r->group;
     p->path = folder_path(r->path);   /* added before paths were trimmed: "b/" shows as "b" */
     p->name = name && *name && name[strlen(name) - 1] != '/' ? yb_strdup(name) : yb_strdup(yb_basename(p->path));
     yc_project **pp = &CORE.projects;
@@ -2933,6 +2939,7 @@ static void core_main(void *arg) {
     yc_store_load(&(yc_store_load_cb){ load_project, load_thread }, NULL);
     yc_trees_load(0);
     yc_intros_load(0);   /* plan 26: what each project is */
+    yc_groups_load();
     yc_mcp_own_refresh();   /* J43: Claude's own servers, for sessions that turn some off */
     yc_bots_load();
     yc_memory_load();
@@ -2974,6 +2981,7 @@ static void core_main(void *arg) {
     yc_asks_free();
     yc_chans_shutdown();
     yc_bots_free();
+    yc_groups_free();
 }
 
 /* a thread as a client first sees it (its first view, or its project taken back) */
@@ -3006,6 +3014,7 @@ void yc_greet(uint32_t client, const char *name) {
     for (yc_project *p = CORE.projects; p; p = p->next) yc_emit_project(p);
     yc_projsum_all();   /* their summaries, to it */
     yc_bots_emit();
+    yc_groups_emit();
     yc_sshask_greet(client);   /* plan 22: a server's question still open */
     if (!yc_client_remote(client)) yc_envs_emit();   /* batch 9: this computer's environments, to its own windows */
     for (yc_thread *t = CORE.threads; t; t = t->next)

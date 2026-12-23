@@ -62,6 +62,7 @@ typedef struct {
     int sort_order;               /* batch 14 D1: its place among the projects (schema 33) */
     const char *icon;             /* D6: the person's icon (a file in icons/), "-" its initials, NULL found in the folder */
     int64_t space;                /* batch 23: the space it is in (schema 39), 0 none */
+    bool group;                   /* plan 26: a project group (schema 42) */
 } yc_project_row;
 
 /* a worktree ycode registered (schema 11; docs/design/worktree/model-create.md). state: YC_WT_* (proto/msg.h) */
@@ -87,6 +88,10 @@ void yc_store_set_bot_low(int64_t id, bool low);   /* schema 38 (BT3): others sp
 void yc_store_set_auto(int64_t id, bool on);               /* batch 15 AA3: its "allowed by YCode" switch */
 void yc_store_project_order(const int64_t *ids, int n);     /* the projects' order: these, first to last (one transaction) */
 void yc_store_load_intros(int64_t project, void (*one)(void *u, int64_t project, const char *card), void *u);   /* schema 41: 0 every shown project's */
+/* schema 42: every member of every group on the list, by group, in their order; `name` the project's, one set aside too */
+void yc_store_load_groups(void (*one)(void *u, int64_t id, int64_t project, const char *name), void *u);
+void yc_store_project_group(int64_t project);              /* it is a group from now on */
+void yc_store_group_members(int64_t id, const int64_t *projects, int n);   /* these, in this order, in place of those it had */
 void yc_store_put_intro(int64_t project, const char *card);   /* (deleted with the project's row) */
 void yc_store_load_spaces(void (*space)(void *u, int64_t id, const char *name), void *u);   /* batch 23: in their order */
 int64_t yc_store_add_space(const char *name);               /* its id, last; 0 not written */

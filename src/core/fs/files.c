@@ -1063,3 +1063,14 @@ void yc_files_fetch(int64_t root, int seq, const char *rel) {
     j->path = yb_printf("%s/%s", folder, rel);
     yb_sched(&(yb_task_opts){ .lane = YC_LANE_IO, .prio = YC_PRIO_VISIBLE, .flags = 0 }, fetch_work, fetch_done, j);
 }
+
+/* ---- a folder of ycode's own to the trash (a bot's, a project group's), on the pool ---- */
+static void trash_work(void *u) {
+    char err[256] = "";
+    if (yb_fs_exists(u) && yb_trash(u, err, sizeof err) != 0) fprintf(stderr, "ycode: a folder not trashed: %s\n", err);
+}
+static void trash_after(void *u, bool ran) { (void)ran; free(u); }
+
+void yc_folder_to_trash(char *path, const char *serial) {
+    yb_sched(&(yb_task_opts){ .lane = YC_LANE_IO, .prio = YC_PRIO_BACKGROUND, .flags = YB_TASK_KEEP, .serial = serial }, trash_work, trash_after, path);
+}

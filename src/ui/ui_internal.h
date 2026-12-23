@@ -12,6 +12,7 @@
  *   session.c     the window's state, saved and restored: each root's tabs and panes, back and forward
  *   trees.c       plan 25: the worktrees attached to a conversation besides its own (ui/trees.h): the copy, their commands
  *   spaces.c      batch 23: the spaces in the window (ui/spaces.h): the projects last used, which space shows, the commands
+ *   groups.c      plan 26: project groups: their members, the command, which member's folder the views are on
  *   keys.c        the shortcut table: the keys menus, the palette and tooltips show
  *   settings.c    the settings (settings.h): values, defaults, the core's copy, what a change does
  *   lang/         the interface's text in the language chosen (tr.h); tr_table.c, tr_ids.h generated from locales/
@@ -44,6 +45,7 @@
  *     dockdrop.c  where a dragged tile would go: a function of rectangles, a place and a time (no window; a unit test)
  *     spacepop.c  a space's projects as a grid of icons over its tile
  *     spacedlg.c  the spaces' menus and dialogs: made, projects chosen, renamed, grouped by folder
+ *     groupview.c  project groups (plan 26): made and changed, which member the views are on, the strip over the message box
  *     introview.c  a project's "Introduction..." (plan 26): the six lines of what it is, written or edited
  *     sidebar.c   the sidebar: the project button, then the view (files, search, git), the threads panel at its foot
  *     threadpage.c  C's thread page: the conversation in the middle, the root's panel beside it (tabs, views, launcher)
@@ -974,7 +976,36 @@ int ui_intro_test(int k, const char **text, bool *mine, const char **fresh, bool
 void ui_intro_test_type(int k, const char *text);    /* a line edited and saved */
 void ui_intro_test_do(int what, int k);              /* YC_INTRO_* */
 void ui_intro_test_close(void);
+/* groups.c, views/groupview.c (plan 26 step 3): project groups */
+void ui_group_take(const yc_msg *m);                 /* EV_GROUP */
+void ui_group_done(const yc_msg *m);                 /* EV_GROUP_DONE */
+void ui_group_free(ui_project *p);
+bool ui_group_has(const ui_project *g, int64_t project);
+bool ui_group_root(const ui_project *g, int64_t root);   /* the folder of one of its members */
+ui_project *ui_group_in_front(void);                 /* the window is on a group's own folder: it; NULL not */
+ui_project *ui_group_view_member(const ui_project *g);   /* the member its views are on, NULL its own folder */
+int ui_group_send(int what, int64_t id, const char *name, const int64_t *members, int n, int64_t space);   /* YC_GROUP_*; its answer's number */
+bool ui_group_answer(int asked, int *result, int64_t *id, const char **why);
+void ui_group_new_open(int64_t project);             /* the dialog, that project ticked (0 none) */
+void ui_group_edit_open(int64_t group);
+bool ui_group_dialog_open(void);
+void ui_group_dialog(cui_ctx *ui);
+int ui_group_project_menu(cui_ctx *ui, const ui_project *p);   /* a project's menu: "Introduction...", "New project group..."; a group's: "Members..." (UI_PICKED_*) */
+const char *ui_remove_text(const ui_project *p);     /* what removing it is called in a menu */
+void ui_group_where(cui_ctx *ui);                    /* over the file, search and Git views: which member they are on */
+void ui_group_strip(cui_ctx *ui, const ui_thread *t, float width);   /* over the message box: the members with uncommitted changes */
+int ui_group_test_strip(int *more);
+void ui_group_test_name(const char *s);
+void ui_group_test_filter(const char *s);
+void ui_group_test_tick(int64_t id, bool on);
+void ui_group_test_ok(void);
+void ui_group_test_close(void);
+void ui_test_remove_ok(void);                        /* actions.c: "Remove project?" answered yes */
+int ui_group_test_dialog(const char **why);          /* ticked, -1 not open */
+void ui_group_test_show(cui_ctx *ui, int64_t group, int64_t member);
 /* views/spacedlg.c (batch 23): the spaces' menus' items and dialogs */
+const char *ui_name_problem(const char *typed, char out[YCS_NAME_CAP]);   /* a space's or a group's name, trimmed into out; what is wrong with it, NULL nothing */
+bool ui_holds(const char *s, const char *q);         /* q somewhere in s, ASCII case aside */
 enum { UI_PICKED_NONE = 0, UI_PICKED_ITEM, UI_PICKED_DIALOG, UI_PICKED_NAME };   /* a menu's pick: one opened a dialog; the name to be typed in place */
 int ui_space_choice_menu(cui_ctx *ui, int64_t shown, bool all, int64_t *space);   /* which space (all: "every space" too), then the shown one's own items */
 int ui_space_manage_menu(cui_ctx *ui, int64_t space, bool inline_name);   /* renamed, its projects, disbanded */

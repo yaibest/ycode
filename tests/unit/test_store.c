@@ -122,6 +122,13 @@ static bool find_row(void *u, int64_t thread, int seq, const char *title, const 
     return true;
 }
 
+static char a_group_got[64];
+static void a_group(void *u, int64_t id, int64_t project, const char *name) {
+    (void)u; (void)id; (void)project;
+    size_t n = strlen(a_group_got);
+    snprintf(a_group_got + n, sizeof a_group_got - n, "%s ", name);
+}
+
 void test_store(void) {
     char path[1100], dir[1024];
     if (!unit_tmpdir(dir, sizeof dir, "ycode-unit-store")) { CHECK(false); return; }
@@ -143,6 +150,7 @@ void test_store(void) {
               "ALTER TABLE threads DROP COLUMN seen_turn; ALTER TABLE threads DROP COLUMN auto_approve; ALTER TABLE projects DROP COLUMN sort_order; ALTER TABLE projects DROP COLUMN icon;"   /* 32, 33 */
               "DROP TABLE spaces; ALTER TABLE projects DROP COLUMN space_id;"   /* 39 */
               "DROP TABLE thread_worktrees; ALTER TABLE threads DROP COLUMN at_worktree;"   /* 40 */
+              "DROP TABLE project_intros; DROP TABLE group_members; ALTER TABLE projects DROP COLUMN kind;"   /* 41, 42 */
               "PRAGMA user_version = 10;"
               "INSERT INTO projects(id, name, path) VALUES(1, 'p', '/p');"
               "INSERT INTO threads(id, project_id, title, branch, worktree, created) VALUES(1, 1, 'a', 'ycode/thread-1', '/w/one', 1),"
@@ -178,6 +186,30 @@ void test_store(void) {
         while (yc_store_purge_step()) {}
         yc_store_load_intros(0, an_intro, &seen);
         CHECK(seen == 3);
+    }
+    {   /* 42: a project group: its members in their order, one set aside among them still, one deleted not, none left without the group */
+        int64_t g = yc_store_add_project("g", "/group"), a = yc_store_add_project("a", "/member-a"), b = yc_store_add_project("b", "/member-b");
+        yc_store_project_group(g);
+        yc_store_group_members(g, (int64_t[]){ b, a }, 2);
+        a_group_got[0] = 0;
+        yc_store_load_groups(a_group, NULL);
+        CHECK(!strcmp(a_group_got, "b a "));
+        yc_store_group_members(g, (int64_t[]){ a, b, a }, 3);
+        yc_store_set_aside_project(b);
+        a_group_got[0] = 0;
+        yc_store_load_groups(a_group, NULL);
+        CHECK(!strcmp(a_group_got, "a b "));
+        yc_store_delete_project(b);
+        while (yc_store_purge_step()) {}
+        a_group_got[0] = 0;
+        yc_store_load_groups(a_group, NULL);
+        CHECK(!strcmp(a_group_got, "a "));
+        yc_store_delete_project(g);
+        a_group_got[0] = 0;
+        yc_store_load_groups(a_group, NULL);
+        CHECK(!a_group_got[0]);
+        yc_store_delete_project(a);
+        while (yc_store_purge_step()) {}
     }
     CHECK(yc_store_project_path_taken("/p") && !yc_store_project_path_taken("/nowhere"));
     seen s = { 0 };

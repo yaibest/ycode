@@ -88,6 +88,9 @@
  *     wtparse.c       git's list of worktrees read, what a command says about them (pure: fuzz_wtlist)
  *     storage.c       the storage page's worktrees and loose folders, sizes, keep/delete/restore, the auto clean
  *     history.c       the recent commits, a commit's patch, a file's conflicts and resolving one, the stashes (F7)
+ *   group/            project groups (plan 26 step 3, docs/design/group/group.md)
+ *     group.c         a group's members and its folder: made, changed, deleted; what its conversations are told of them (group.h)
+ *     grouptext.c     that text: the members a line each, how to work across them (pure)
  *   bot/              bots (docs/design/bot/bot.md)
  *     bot.c           a bot's record and folder (a project of its own): made, deleted, its AGENTS.md before each turn
  *     botfiles.c      a bot's name checked, its AGENTS.md's text, when a schedule runs (pure)
@@ -301,6 +304,7 @@ typedef struct ya_conv {
     char *agent_next_config;               /* the choices for that agent (JSON {id: value}), its session's start takes them; NULL none */
     char *pref_pending;                    /* the person's picks its agent has not taken yet (catalog.c), JSON {id: value}; not kept */
     char *role;                            /* batch 8: the role it runs as (roles.c), NULL the agent's own */
+    char *group_seen;                      /* plan 26 step 3: a project group's members as its session was told them last (group/group.c) */
     char *mem_seen;                        /* a bot's home: the memory view its session was given last (its instructions, a
                                               change told, its own turn's writes), NULL not known; at most a view's size */
     int turn_from;                         /* YC_FROM_*: who started its current (or last) turn (bot memory M1) */
@@ -354,6 +358,7 @@ typedef struct yc_project {
     char *icon;                            /* D6: the person's picture (a whole path), "-" its initials, NULL found in its folder;
                                             * "=text" a name of the person's in place of its initials (12-10, EV_PROJECT s3) */
     int64_t space;                         /* batch 23: the space it is in (spaces.c; EV_PROJECT ver), 0 none */
+    bool group;                            /* plan 26 step 3: a project group (group/group.c), its folder ycode's */
     /* EV_PROJECT_SUMMARY (projsum.c): what was last sent, and whether to count again at the end of this turn of the loop */
     int sum_running, sum_waiting, sum_review, sum_error, sum_more;
     char *sum_list;
@@ -634,6 +639,7 @@ bool yc_role_mode_allowed(const yc_thread *t, const char *option, const char *va
 #define YC_FULL_ARG_MODE "full-access"           /* YAgent's drv/acp.c: the mode that is an argument the agent starts with */
 int yc_mode_rank(const char *v);                 /* 0 plans .. 3 anything; -1 not known */
 bool yc_mode_full(const char *v);                /* asks for nothing at all (rank 3 has ones that still may) */
+char *yc_mode_widest(const char *agent, bool *answer);   /* a bot's, a project group's: full access; answer: it has no such mode and asks, so YCode answers for it */
 char *yc_mode_within(const char *agent, int rank, bool full);   /* the widest mode it has of at most that rank (full: asking for nothing), malloc'd; NULL not known */
 char *yc_json_with(const char *json, const char *key, const char *value);   /* a JSON object's text with key set to a string (json NULL: a new object), malloc'd */
 char *yc_config_current(const char *config_json, const char *category);   /* a configOptions JSON's option of that category or id, its value now, malloc'd */
@@ -687,6 +693,8 @@ int64_t yc_root_project(int64_t root);         /* the project it is of (its fold
 void yc_emit_project(yc_project *p);
 void yc_project_place(int64_t id, int64_t before);   /* core.c: CMD_PROJECT_MOVE; the ones whose place changed told */
 /* spaces.c (batch 23) */
+void yc_folder_to_trash(char *path, const char *serial);   /* files.c: a folder of ycode's own (taken), on the pool, after what has the same serial key */
+char *yc_name_clean(const char *raw);        /* a name the person gave a space or a group, as it is kept (malloc'd); NULL: none, too long, control characters */
 void yc_spaces_load(void);
 void yc_spaces_emit(void);
 bool yc_space_known(int64_t id);

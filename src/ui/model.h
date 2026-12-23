@@ -174,6 +174,8 @@ typedef struct {
     bool cached;                  /* batch 9: from a remote environment's display cache, not confirmed by its core yet */
 } ui_thread;
 
+typedef struct { int64_t id; char *name; } ui_member;   /* of a project group: the project, its name as last known */
+#define UI_GROUP_OWN (-1)
 typedef struct {
     int64_t id;
     int64_t root;                 /* its folder's root */
@@ -184,6 +186,10 @@ typedef struct {
     int where_base;
     char where_ref[128];
     int64_t bot;                  /* a bot's folder: the bot (EV_PROJECT's i2), 0 none */
+    bool group;                   /* plan 26: a project group (EV_PROJECT's seq); its members (EV_GROUP), some maybe not on the list now */
+    ui_member *members;
+    int nmembers;
+    int64_t view_member;          /* the one the views are on: a member, 0 the first there, UI_GROUP_OWN its own folder (this run's) */
     int64_t space;                /* batch 23: the space it is in (EV_PROJECT's ver), 0 none; read by ui_space_of (one not known: none) */
     int order;                    /* its place among the projects (EV_PROJECT's i3): M.projects is kept in it */
     int64_t last_shown;           /* 12-11, the workbench: the thread the window last showed in it, 0 its blank page (session.c
@@ -520,6 +526,7 @@ void model_commands(ui_thread *t, const char *json);   /* EV_COMMANDS' list (or 
 const ui_command *model_command(const ui_thread *t, const char *name, size_t n);   /* the one of that name, NULL none */   /* the sub-agent conversation under that row, NULL none */
 ui_project *model_current_project(void);
 ui_project *model_project(int64_t id);
+int64_t model_view_root(void);                 /* the file, search and Git views' folder: model_current_root's; with a project group in front, the member chosen (groups.c) */
 int64_t model_current_root(void);              /* the folder the window is on: the selected thread's, else the current project's */
 const char *model_root_path(int64_t root);      /* its folder (a worktree, or a project's); NULL unknown */
 int64_t model_root_by_path(const char *path);   /* 0: no project or thread is on it */

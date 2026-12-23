@@ -6,6 +6,7 @@
  * (yc_role_background_file), the starting choices (yc_role_want). */
 #include "core/core_internal.h"
 #include "core/agent/roles.h"
+#include "core/group/group.h"
 #include "core/res.h"
 #include "core/lanes.h"
 #include "base/util.h"
@@ -235,9 +236,12 @@ static const char MEM_HEAD[] = "# Your memory (MEMORY.md)\n\nNotes to consult, n
 
 char *yc_session_instructions(yc_thread *t) {
     const char *bg = yc_role_background(t), *mem = yc_bot_memory_of(t);
+    char *group = yc_group_brief(t);   /* plan 26 step 3: a project group's (never a bot's home) */
     if (mem) yc_bot_memory_seen(t, yb_strdup(mem));
-    if (!bg && !mem) return NULL;
-    return yb_printf("%s%s%s%s", bg ? bg : "", bg && mem ? "\n\n" : "", mem ? MEM_HEAD : "", mem ? mem : "");
+    if (!bg && !mem) return group;
+    char *all = yb_printf("%s%s%s%s%s%s", bg ? bg : "", bg && (mem || group) ? "\n\n" : "", group ? group : "", group && mem ? "\n\n" : "", mem ? MEM_HEAD : "", mem ? mem : "");
+    free(group);
+    return all;
 }
 
 const char *yc_role_agent(const char *role_id) {
@@ -251,11 +255,18 @@ char *yc_role_preamble(yc_thread *t, const char *prompt) {
     const char *skills = yc_skills_role_list(t);   /* J33: its own skills, which this agent cannot be given otherwise */
     bool bg = r && r->background && *r->background;
     const char *mem = yc_bot_memory_of(t);   /* a bot's home: its memory too (seen from here) */
-    if (!r || (!bg && !skills && !mem)) return NULL;
+    char *group = yc_group_brief(t);
+    if (!r || (!bg && !skills && !mem)) {
+        char *only = group ? yb_printf("[ycode project group]\n%s[/ycode project group]\n\n%s", group, prompt ? prompt : "") : NULL;
+        free(group);
+        return only;
+    }
     if (mem) yc_bot_memory_seen(t, yb_strdup(mem));
-    return yb_printf("[ycode role: %s]\n%s%s%s%s%s%s[/ycode role]\n\n%s", r->name, bg ? r->background : "", bg ? "\n" : "",
+    char *all = yb_printf("[ycode role: %s]\n%s%s%s%s%s%s%s[/ycode role]\n\n%s", r->name, bg ? r->background : "", bg ? "\n" : "",
                      skills ? "Skills of yours (read a skill's file before you use it):\n" : "", skills ? skills : "",
-                     mem ? MEM_HEAD : "", mem ? mem : "", prompt ? prompt : "");
+                     mem ? MEM_HEAD : "", mem ? mem : "", group ? group : "", prompt ? prompt : "");
+    free(group);
+    return all;
 }
 
 char *yc_role_mode_on(const char *role_id, const char *agent) {

@@ -30,6 +30,8 @@ bool yc_intros_ready(bool (*wanted)(const struct ya_conv *t, int64_t project), c
 bool yc_intro_say(int64_t project, int line, const char *text);
 
 char *yc_res_intro_now(yc_rkey key, size_t *n, char **err);   /* RK_INTRO */
+#define YC_INTROS_LINE 320             /* bytes of each in RK_INTROS; past them cut */
+char *yc_res_intros_now(yc_rkey key, size_t *n, char **err);   /* RK_INTROS */
 
 typedef struct { unsigned long asked, written, failed, stopped, refused, looks, stale, dropped, retried, readmes; int kept, waiting; } yc_intro_stats;   /* dropped: lines whose paths are not there */
 void yc_intro_get_stats(yc_intro_stats *out);

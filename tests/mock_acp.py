@@ -66,6 +66,11 @@ def order(what):   # J59: what came in which order, while mock-acp-slowcfg is th
 
 def run_prompt(rid, sid, text):
     cwd = sessions.get(sid, {}).get("cwd", ".")
+    grouped = re.match(r"(?s)^\[ycode project group\]\n(.*?)\[/ycode project group\]\n\n", text)   # plan 26 (GROUP)
+    if grouped: text = text[grouped.end():]
+    if "which group" in text:
+        update(sid, {"sessionUpdate": "agent_message_chunk", "messageId": uuid.uuid4().hex, "content": {"type": "text", "text": "group=%d members=%d" % (grouped is not None, len(re.findall(r"(?m)^- \[\d+\]", grouped.group(1))) if grouped else 0)}})
+        send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}}); return
     text = re.sub(r"(?s)^\[ycode role: [^\]]*\].*?\[/ycode role\]\n\n", "", text)   # a role's background (batch 8): what it is asked comes after
     if re.search(r"\bhang\b", text):   # (a word: "change" is not it) a stop it never takes: only killing it ends the turn (ycode's force stop)
         update(sid, {"sessionUpdate": "agent_message_chunk", "messageId": "h", "content": {"type": "text", "text": "Working on it"}})

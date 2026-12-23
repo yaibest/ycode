@@ -132,8 +132,8 @@ static void thread_menu(cui_ctx *ui, ui_thread *t) {
  * the current project, here where every project is (C has no project menu at all) */
 static void project_menu(cui_ctx *ui, ui_project *pr) {
     if (ui_lay()->list_spaces) { ui_space_project_menu(ui, pr); kit_menu_separator(ui); }
-    if (!pr->bot && kit_menu_item(ui, TR(intro_menu), .icon = CUI_ICON_INFO)) ui_intro_open(pr->id);
-    if (kit_menu_item(ui, TR(sidebar_remove_project), .icon = CUI_ICON_TRASH_2, .danger = true)) ui_confirm_remove_project(pr->id);
+    ui_group_project_menu(ui, pr);
+    if (kit_menu_item(ui, ui_remove_text(pr), .icon = CUI_ICON_TRASH_2, .danger = true)) ui_confirm_remove_project(pr->id);
 }
 
 /* ---- deleting a thread with a worktree of its own: what it takes, and whether the worktree goes too ---- */
@@ -294,9 +294,14 @@ static void initials_of(const char *name, char out[8]) {
     out[n] = 0;
 }
 
-static void small_badge(cui_ctx *ui, float x, float cy, int color, const char *initials) {
+static void small_badge(cui_ctx *ui, float x, float cy, int color, const char *initials, bool group) {   /* group: another one's edge behind it (a project group's) */
     const kit_badge_colors *c = &kit_pal()->badges[color % KIT_BADGE_COLORS];
     cui_rect badge = { x, cy - 7, 14, 14 };
+    if (group) {
+        cui_color back = kit_c(c->bg);
+        back.a *= 0.5f;
+        cui_draw_rect(ui, (cui_rect){ x + 3, cy - 10, 14, 14 }, CUI_CORNERS(4), back);
+    }
     cui_draw_rect(ui, badge, CUI_CORNERS(4), kit_c(c->bg));
     cui_text_metrics m = cui_measure_text(ui, CUI_FONT_BODY, 8, initials, -1);
     cui_draw_text(ui, CUI_FONT_BODY, 8, (cui_vec2){ badge.x + (badge.w - m.width) / 2, cy - m.height / 2 }, kit_c(c->fg), initials, -1);
@@ -349,6 +354,7 @@ typedef struct {
     bool review_problems;   /* lint step 3: the turn brought problems: the pill in the warning color */
     float turn;
     float ask_right;         /* hovered: where the answers start (last frame's), the request fading before it */
+    bool group;   /* its project a group */
 } row_paint;
 
 static float head_icon_x, child_icon_x;   /* self test (T8): the last painted heading's first icon and a thread row's, x */
@@ -384,7 +390,7 @@ static void paint_row(cui_ctx *ui, cui_rect row, void *user) {
     float lx = mx + 16, right = row.x + row.w - (r->popup ? 10 : 16);
     if (r->two_lines && r->flat) {}   /* (its project is said) */
     else if (r->two_lines) {   /* the project's badge at the right; the request under the title */
-        small_badge(ui, right - 14, line.y + line.h / 2, r->color, r->initials);
+        small_badge(ui, right - 14, line.y + line.h / 2, r->color, r->initials, r->group);
         right -= 14 + 8;
     } else if (r->chip) {   /* "Approval", in the warning color on a tint of it */
         const char *s = TR(threads_chip_approval);
@@ -548,6 +554,7 @@ bool ui_thread_row(cui_ctx *ui, ui_thread *t, int group, const char *place, time
         ui_project *pr = model_project(t->project);
         rp.color = pr ? ui_badge_color(pr) : 0;
         initials_of(pr ? pr->name : "", rp.initials);
+        rp.group = pr && pr->group;
         ui_ask_title(t, rp.ask, sizeof rp.ask);
         if (act && !t->ask_title && t->sent_waiting) yb_snprintf(rp.ask, sizeof rp.ask, "%s", TR(activity_sent_waits));   /* (one it drives: opened, its card has it) */
         if (ask_at.thread == t->id) rp.ask_right = ask_at.left;
@@ -653,7 +660,7 @@ static void located(cui_ctx *ui, cui_rect head) {
 
 /* ---- a project's header: its badge and name, the count, and on hover a new thread there ---- */
 
-typedef struct { char name[128], initials[8], count[16]; int color; bool hovered, selected, running; float turn; double now; float tools; } project_head_paint;   /* tools: what stands at its right while hovered */
+typedef struct { char name[128], initials[8], count[16]; int color; bool hovered, selected, running, group; float turn; double now; float tools; } project_head_paint;   /* tools: what stands at its right while hovered */
 static int heads_running;   /* self test: the headers drawn running by the last build of the list (counted as they build) */
 int ui_threadlist_test_heads_running(void) { return heads_running; }
 
@@ -671,7 +678,7 @@ static void paint_project_head(cui_ctx *ui, cui_rect row, void *user) {
     float cy = row.y + row.h / 2;
     head_icon_x = row.x + 18;
     kit_icon_chevron(ui, row.x + 18, cy, 6, g->turn * 1.57079633f, kit_c(p->text_dim));
-    small_badge(ui, row.x + 29, cy, g->color, g->initials);
+    small_badge(ui, row.x + 29, cy, g->color, g->initials, g->group);
     float right = row.x + row.w - 16 - (g->hovered ? g->tools : 0);
     if (!g->hovered && g->count[0]) {
         float w = cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, g->count, -1).width;
@@ -692,6 +699,7 @@ static float project_head(cui_ctx *ui, ui_project *pr, int count, bool running, 
     memset(&gp, 0, sizeof gp);
     yb_snprintf(gp.name, sizeof gp.name, "%s", pr->name ? pr->name : "");
     initials_of(pr->name, gp.initials);
+    gp.group = pr->group;
     gp.color = ui_badge_color(pr);
     gp.selected = draft_shown_project() == pr->id;
     if (count) yb_snprintf(gp.count, sizeof gp.count, "%d", count);
@@ -1300,6 +1308,7 @@ static void space_row(cui_ctx *ui) {
         if (picked == UI_PICKED_ITEM) show_space(ui, to);
         kit_dropdown(ui, "space-add", .icon = CUI_ICON_PLUS, .tip = TR(space_add_tip), .placement = CUI_PLACE_BOTTOM_END, .width = 220) {
             if (kit_menu_item(ui, TR(sidebar_add_project), .icon = CUI_ICON_FOLDER_OPEN)) ui_add_project();
+            if (kit_menu_item(ui, TR(group_new), .icon = CUI_ICON_PACKAGE)) ui_group_new_open(0);
             if (kit_menu_item(ui, TR(space_new), .icon = CUI_ICON_LAYERS)) ui_space_new_open(0);
             if (ui_space_tidy_can() && kit_menu_item(ui, TR(space_tidy), .icon = CUI_ICON_FOLDER)) ui_space_tidy_open();
         }

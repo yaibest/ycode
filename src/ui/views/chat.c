@@ -2906,6 +2906,7 @@ void ui_conversation_of(cui_ctx *ui, ui_thread *t, bool focused) {
                         if (self->unresponsive && ui_thread_busy(self)) unresponsive_bar(ui, self);
                         ui_thread *any_kid;
                         if (self->nbg || self->nagents || driven_kids(self, &any_kid, 1) || bg_ended_shown(self)) activity_bar(ui, self);
+                        ui_group_strip(ui, self, fminf(area_w - 48, UI_CONTENT_WIDTH));   /* plan 26: a project group's members with changes */
                         if (self->id > 0 && self->ask_seq && ui_ask_is_form(self)) ui_question_card(ui, self, focused);   /* questions: a form */
                         else if (self->id > 0 && self->ask_seq) ask_card(ui, self, focused);   /* the composer (its draft kept) comes back once it is answered */
                         else {   /* J53: driven, the person may talk to it too (its driver is told); taken over: it may be given back */

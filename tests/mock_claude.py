@@ -848,6 +848,11 @@ def turn(text):
             got = ycode_call("reply", {"text": line}, timeout=60, use=tu)
             tool_result(tu, got)
         say("replied: " + got)
+    elif "which group" in text:   # plan 26 (GROUP): a project group's words in its system prompt, a change of its members before the message
+        sp = next((open(sys.argv[i + 1], encoding="utf-8").read() for i, a in enumerate(sys.argv) if a == "--append-system-prompt-file" and i + 1 < len(sys.argv)), "")
+        folders = [l.split("  ", 1)[1] for l in sp.splitlines() if l.startswith("- [") and "  " in l]
+        say("group=%d members=%d paths=%d looks=%d mode=%s delta=%d" % ("# This project group" in sp, len(folders), all(os.path.isdir(f) for f in folders), "look_into" in sp,
+            next((a[len("--permission-mode="):] for a in sys.argv if a.startswith("--permission-mode=")), "-"), "[ycode: the members of this project group changed" in text))
     elif "what do you remember" in text:   # a bot's memory in its system prompt (--append-system-prompt-file), BOTDELTA
         sp = next((open(sys.argv[i + 1], encoding="utf-8").read() for i, a in enumerate(sys.argv) if a == "--append-system-prompt-file" and i + 1 < len(sys.argv)), "")
         say("remembered: " + ("yes" if "SEED-FACT" in sp else "no"))

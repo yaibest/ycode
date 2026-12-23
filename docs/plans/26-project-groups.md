@@ -2,7 +2,7 @@
 
 [计划总览](README.md) · 设计：[项目组](../design/group/group.md)（PG1–PG7）、[派活](../design/group/work.md)（PW1–PW10）、[跑腿](../design/group/errand.md)（ER1–ER8）、[项目介绍](../design/group/intro.md)（IN1–IN7）
 
-**状态**：2026-12-23 写成设计和计划，第 0 步（试验）做完，用户同意开工。第 1 步（跑腿）、第 2 步（项目介绍）写完，在分支 `ycode/plan-26`（接在 `ycode/plan-25` 的后面），没有合。真实仓库上的对比做完：派活不划算，**做到第 3 步先停，第 4a 步起等用户定**。
+**状态**：2026-12-23 写成设计和计划，第 0 步（试验）做完，用户同意开工。第 1 步（跑腿）、第 2 步（项目介绍）、第 3 步（项目组的数据和界面）写完，在分支 `ycode/plan-26`（接在 `ycode/plan-25` 的后面），没有合。真实仓库上的对比做完：派活不划算，**做到第 3 步先停，第 4a 步起等用户定**。
 
 ## 目标
 
@@ -19,7 +19,7 @@
 | 0 | 试验和核对（12-23 做完） | [group.md](../design/group/group.md) 的“试验” | 无 | 结果写回设计 |
 | 1 | 跑腿（12-23 写完，见“第 1 步的经过”）：驱动按限制启动；`look_into`；子线程；显示；设置；用量 | ER1–ER8 | **第 25 批合进 master**（用它的 `owncall`、`ownrow`） | 自测 LOOK；真实 Claude 和 Codex 各看一次代码、查一次资料；上限每一条都有断言；工具行在小窗口看过截图 |
 | 2 | 项目介绍（12-23 写完，见“第 2 步的经过”）：表和资源；写、核对、查过时；`list_projects`；项目菜单里的小窗；bot 的 `set_project_intro` | IN1–IN7 | 1 | 自测 INTRO；`fuzz_intro` 60 秒；用户的 10 个项目上写出来，请用户看对不对 |
-| 3 | 项目组的数据和界面：`projects.kind`、成员表、文件夹、新建对话框、三种布局、主会话的背景、成员条（先只有状态） | PG1–PG6 | 2 | 自测 GROUP；三种布局在 1200、1100×600、900×700 下、32 个成员，看过截图；旧客户端把它当普通项目，不出错 |
+| 3 | 项目组的数据和界面（12-23 写完，见“第 3 步的经过”）：`projects.kind`、成员表、文件夹、新建对话框、三种布局、会话的背景、改动条 | PG1–PG6 | 2 | 自测 GROUP；三种布局在 1200、1100×600、900×700 下、32 个成员，看过截图；旧客户端把它当普通项目，不出错 |
 | 4a | 计划、约定、派出去、任务书；给每个成员分端口；setup 的同意挪进 core；`RK_PLAN` 和计划面板 | PW2–PW4 | 3 | 自测 PLAN、PLANFIRST、SETUPASK；`fuzz_plan` 60 秒 |
 | 4b | 交活（查没提交的、留下的进程）、检查、挑错、退回、改约定、恢复 | PW5、PW6、PW9 | 4a | 自测 HANDIN、CONTRACT、REWORK、PLANCRASH；真实 agent 走通一件事，走到“通过”，自己去合并 |
 | 5 | 一起跑、结果卡片、一次合并、撤回 | PW7、PW8 | 4b | 自测 MERGE；真实 agent 走通两件事，其中一件中途改约定；合并到一半杀掉 core，不会合两次 |
@@ -37,7 +37,7 @@
 |---|---|
 | 1 | YAgent：`drv/driver.h` 的宿主钩子（这个会话的限制）、`drv/claude.c`、`drv/codex.c`；`core/agent/errand.c`（新：排队、上限、起、收、截止）；`core/agent/textjob.c`（挑 agent 和模型的三个函数，不改）；`core/mcp/errandtool.c`（新，做法同 `treetool.c`）；`core/mcp/mcp.c`（挂起的调用加一种）；用量；`client/owntool.c`、`ui/views/ownrow.c`；设置的 Agents 页 |
 | 2 | `core/agent/introtext.c`（新，纯函数：收什么、读卡片、README 第一句）、`core/agent/intro.c`（新）、`core/store.c`、`proto/msg.h` 的 `RK_INTRO`、`CMD_INTRO`；`core/mcp/mcp.c` 的 `list_projects`；bot 的工具；`ui/views/introview.c`（新）；`tests/fuzz/fuzz_intro.c` |
-| 3 | `core/group/`（新的子目录：`group.c`）、`core/store.c`、`proto/msg.h`、`proto/route.c`；`core/mcp/mcp.c` 的 `reaches()`；`ui/views/groupnew.c`、`groupstrip.c`（新）；`threadlist.c`、Dock、项目按钮、文件树的根 |
+| 3 | `core/group/`（新的子目录：`group.c`）、`core/store.c`、`proto/msg.h`、`proto/route.c`；`core/mcp/mcp.c` 的 `reaches()`；`ui/groups.c`、`ui/views/groupview.c`（新）；`threadlist.c`、Dock、项目按钮、三个视图的根 |
 | 4a | `core/group/plan.c`、`plantool.c`、`brief.c`（新）、`core/git/worktree.c`（同意从 core 读）、`core/store.c`（`command_consents`）；`ui/views/planview.c`（新） |
 | 4b | `core/group/handin.c`、`checks.c`（新，RUN 车道）；ybase 的 `os/`：按工作目录找进程（新，三个系统各一份）；`core/agent/errand.c` 的挑错 |
 | 5 | `core/group/runall.c`、`merge.c`（新，GITW 车道）；`core/term/termhost.c`；`ui/views/plandone.c`（新） |
@@ -84,9 +84,24 @@
 | 单元测试、分层、交叉语法检查 | 过 |
 | 全量 `tests/run.sh`、Windows、Linux、手机应用 | 没有跑，全量留到第 3 步做完 |
 
+## 第 3 步的经过
+
+实现写在 [`core.md`](../core.md) 的“项目组”、[`ui.md`](../ui.md)、[`agents-mcp.md`](../agents-mcp.md)；做成什么样、没做什么在 [group.md](../design/group/group.md)。和原来的设计最大的不同：会话自己在成员里改，不派活；成员条写的是没提交的改动，不是谁在做什么。
+
+| 闸门 | 结果 |
+|---|---|
+| 自测 GROUP | 过：900×700、1100×600、1200×800、1400×1000，三种布局 |
+| 截图 | 看过。发现并改掉：900×700 的 Git 视图把状态栏挤出窗口（以前就会，项目组多一格才露出来） |
+| 成员多 | 看过 15 个，没有到 32 个；上限的拒绝没有自测 |
+| 真实 agent | Claude（haiku）一次，18 秒，一件没点名的事改对两个仓库，没碰第三个。Codex、pi、ACP 的没有试 |
+| 旧客户端把它当普通项目 | 没有拿旧版本连过 |
+| 单元测试、分层、交叉语法检查 | 过 |
+| 全量 `tests/run.sh`、`tools/fuzz.sh replay` | 过。全量第一次 565 过、21 失败：2 项是项目介绍的场景停在 bot 的会话上，后面的场景接着用了它（给它单独的数据目录）；19 项是 SSH 服务器的（第 35 组），当时机器负载到过 25。改完单独重跑这两组，151 项全过 |
+| Windows、Linux、手机应用 | 没有跑 |
+
 ## 和别的批
 
-- **第 25 批**：做完，没有合进 master（分支 `ycode/plan-25`）。要用它的调用和行的对应、会话类工具的行、右侧面板、拆开的创建工作树的流程。它用了 schema 40，这一批从 41 起。
+- **第 25 批**：做完，12-23 合进了本地 master，比这个分支的起点（`4a2dac40`）多三个提交；这一批合之前先并进来。要用它的调用和行的对应、会话类工具的行、右侧面板、拆开的创建工作树的流程。它用了 schema 40，这一批从 41 起。
 - 第 20、22、23、24 批已经合进 master，没有依赖。
 - 第 9 批（远程）仍在最后：项目组的成员先要求在同一个 core 里。
 

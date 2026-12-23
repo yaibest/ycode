@@ -1690,6 +1690,7 @@ void model_apply(yc_msg *m) {
         p->cached = M.applying_cache;
         p->bot = m->i2;
         p->space = (int64_t)m->ver;
+        p->group = m->seq == 1;
         if (p->order != m->i3) {   /* its place (batch 14 D1): the list kept in the projects' order, then their ids' */
             p->order = m->i3;
             int i = (int)(p - M.projects);
@@ -1703,6 +1704,8 @@ void model_apply(yc_msg *m) {
     }
     case EV_SPACES: ui_spaces_apply(m); break;
     case EV_SPACE_DONE: ui_space_done(m); break;
+    case EV_GROUP: ui_group_take(m); break;
+    case EV_GROUP_DONE: ui_group_done(m); break;
     case EV_PROJECT_SUMMARY: {
         ui_project *p = model_project(m->project);
         if (!p) break;
@@ -1753,6 +1756,7 @@ void model_apply(yc_msg *m) {
     case EV_PROJECT_GONE:
         for (int i = 0; i < M.nprojects; i++)
             if (M.projects[i].id == m->project) {
+                ui_group_free(&M.projects[i]);
                 free(M.projects[i].name); free(M.projects[i].path); free(M.projects[i].sum_list); free(M.projects[i].label);
                 memmove(&M.projects[i], &M.projects[i + 1], sizeof(ui_project) * (size_t)(M.nprojects - i - 1));
                 M.nprojects--;

@@ -15,6 +15,7 @@
  * session's would and a model's levels follow the model. ACP agents have no catalog: their last session's report. */
 #include "core/core_internal.h"
 #include "rpc/acp.h"
+#include "core/group/group.h"
 #include "core/store.h"
 #include "core/res.h"
 #include <time.h>
@@ -171,9 +172,9 @@ char *yc_prefs_agent(void) {
     return r;
 }
 
-/* a thread the person's picks count for: not a sub-agent's, a role's, a bot's, a driven one's */
+/* a thread the person's picks count for: not a sub-agent's, a role's, a bot's, a project group's (its mode is ycode's), a driven one's */
 static bool person_thread(const yc_thread *t) {
-    return t && !t->parent && !t->role && !t->driven && !yc_bot_of_project(t->project);
+    return t && !t->parent && !t->role && !t->driven && !yc_bot_of_project(t->project) && !yc_group_is(t->project);
 }
 
 void yc_prefs_pending(yc_thread *t, const char *id, const char *value) {
@@ -328,10 +329,10 @@ static char *apply_choices(const char *json, const char *agent, yyjson_val *want
     return out;
 }
 
-/* a bot's draft (BT3): the mode its conversations start in, as a thread's choice would be */
+/* a bot's draft (BT3), or a project group's (bot YC_DRAFT_GROUP): the mode its conversations start in, as a thread's choice would be */
 static char *bot_wants(int64_t bot, const char *agent) {
     bool answer = false;
-    char *mode = bot ? yc_bot_start_mode(bot, agent, &answer) : NULL;
+    char *mode = bot == YC_DRAFT_GROUP ? yc_mode_widest(agent, &answer) : bot ? yc_bot_start_mode(bot, agent, &answer) : NULL;
     if (!mode) return NULL;
     yyjson_mut_doc *m = yyjson_mut_doc_new(NULL);
     yyjson_mut_val *o = yyjson_mut_obj(m);

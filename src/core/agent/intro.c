@@ -2,6 +2,7 @@
 #include "core/core_internal.h"
 #include "core/agent/intro.h"
 #include "core/agent/introtext.h"
+#include "core/group/group.h"
 #include "core/lanes.h"
 #include "core/mcp/mcp.h"
 #include "core/res.h"
@@ -53,7 +54,7 @@ static intro *find(int64_t project) {
 static intro *of(int64_t project) {   /* made when there is none; NULL: not a project that has one (gone, a bot's folder) */
     intro *i = find(project);
     if (i) return i;
-    if (!yc_project_get(project) || yc_bot_of_project(project)) return NULL;
+    if (!yc_project_get(project) || yc_bot_of_project(project) || yc_group_is(project)) return NULL;
     i = calloc(1, sizeof *i);
     if (!i) abort();
     i->project = project;
@@ -61,7 +62,10 @@ static intro *of(int64_t project) {   /* made when there is none; NULL: not a pr
     return all = i;
 }
 
-static void changed(const intro *i) { yc_res_invalidate((yc_rkey){ RK_INTRO, i->project, 0, NULL }); }
+static void changed(const intro *i) {
+    yc_res_invalidate((yc_rkey){ RK_INTRO, i->project, 0, NULL });
+    yc_res_invalidate((yc_rkey){ RK_INTROS, 0, 0, NULL });
+}
 
 static void keep(intro *i) {
     char *json = yc_intro_card_json(&i->c);
@@ -533,6 +537,7 @@ static void readmes_done(void *u, bool ran) {
     }
     free(r);
     yc_mcp_poke();
+    yc_res_invalidate((yc_rkey){ RK_INTROS, 0, 0, NULL });
 }
 
 bool yc_intros_ready(bool (*wanted)(const yc_thread *t, int64_t project), const yc_thread *t) {
@@ -583,6 +588,26 @@ char *yc_res_intro_now(yc_rkey key, size_t *n, char **err) {
     char *s = yyjson_mut_write(d, 0, n);
     yyjson_mut_doc_free(d);
     return s;
+}
+
+/* ---- RK_INTROS ---- */
+
+static bool any_project(const yc_thread *t, int64_t project) { (void)t; (void)project; return true; }
+
+char *yc_res_intros_now(yc_rkey key, size_t *n, char **err) {
+    (void)key; (void)err;
+    yc_intros_ready(any_project, NULL);   /* (READMEs not looked at yet: read now, sent again when they are) */
+    yb_buf b = { 0 };
+    for (const yc_project *p = CORE.projects; p; p = p->next) {
+        const char *what = yc_intro_what(p->id);
+        if (!what) continue;
+        char id[32];
+        yb_buf_append(&b, id, (size_t)yb_snprintf(id, sizeof id, "%lld\t", (long long)p->id));
+        for (size_t i = 0, k = yb_utf8_cut(what, strlen(what), YC_INTROS_LINE); i < k; i++) yb_buf_append(&b, (unsigned char)what[i] < 0x20 ? " " : &what[i], 1);
+        yb_buf_append(&b, "\n", 1);
+    }
+    *n = b.len;
+    return b.len ? yb_buf_take(&b) : yb_strdup("");
 }
 
 void yc_intro_get_stats(yc_intro_stats *out) {

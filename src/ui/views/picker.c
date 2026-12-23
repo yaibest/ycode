@@ -99,6 +99,7 @@ static void c_import(cui_ctx *ui) { (void)ui; ui_import_open(); }
 static void c_quit_all(cui_ctx *ui) { (void)ui; ui_quit_all(); }
 static void c_end_core(cui_ctx *ui) { (void)ui; yc_link_end_core(); }
 static void c_switch_project(cui_ctx *ui) { ui_picker_open_query(ui, "#"); }
+static void c_group_new(cui_ctx *ui) { (void)ui; ui_group_new_open(0); }
 static void c_space_new(cui_ctx *ui) { (void)ui; if (M.spaces_known) ui_space_new_open(0); }
 static void c_space_tidy(cui_ctx *ui) { (void)ui; ui_space_tidy_open(); }
 static void c_last_project(cui_ctx *ui) { (void)ui; ui_project_go_back(); }
@@ -158,6 +159,7 @@ static const struct { int name; int keys; void (*run)(cui_ctx *); int group; } c
     { TR_chat_compact_now, UI_K_NONE, c_compact, MG_THREAD },
     { TR_cmd_new_worktree, UI_K_NONE, c_new_worktree, MG_FILE },
     { TR_cmd_add_project, UI_K_NONE, c_add_project, MG_FILE },
+    { TR_cmd_group_new, UI_K_NONE, c_group_new, MG_FILE },
     { TR_cmd_space_new, UI_K_NONE, c_space_new, MG_FILE },
     { TR_cmd_space_tidy, UI_K_NONE, c_space_tidy, MG_FILE },
     { TR_cmd_new_bot, UI_K_NONE, c_new_bot, MG_FILE },
@@ -760,7 +762,7 @@ void ui_picker(cui_ctx *ui, float width) {
     if (!P.open && !closing) return;
     choose_ui = ui;
     bool command_mode = P.query[0] == '>', project_mode = P.query[0] == '#';
-    int64_t root = model_current_root();   /* the folder's files: the selected thread's, else the project's */
+    int64_t root = model_view_root();   /* the folder's files: the selected thread's, else the project's */
     if (!root && !command_mode && !project_mode) { P.open = false; return; }
     bool line_mode = P.query[0] == ':', symbol_mode = P.query[0] == '@', mark_mode = P.query[0] == '*', problem_mode = P.query[0] == '!';
     bool file_mode = !command_mode && !line_mode && !symbol_mode && !mark_mode && !problem_mode && !project_mode;
@@ -956,7 +958,7 @@ int ui_picker_test_projects(int64_t *first) { if (first) *first = P.nproj ? P.pr
 void ui_picker_test_sel(int at) { P.sel = at; }   /* self test: the rows it lists */
 void ui_picker_test_query(const char *q) { yb_snprintf(P.query, sizeof P.query, "%s", q); P.sel = 0; }
 void ui_picker_test_enter(void) {
-    int64_t root = model_current_root();
+    int64_t root = model_view_root();
     if (!P.open || (!root && P.query[0] != '>' && P.query[0] != '#')) return;
     if (P.query[0] == '>') rank_commands();
     else if (P.query[0] == '@') rank_symbols();   /* as the picker ranks what it shows */
@@ -972,7 +974,7 @@ int ui_picker_test_motion(float *opacity, float *scale) { *opacity = last_opacit
 void ui_picker_test_close(cui_ctx *ui) { picker_close(ui); }
 /* the files quick open lists from: asked now (IX is this frame's, a new version may have come since) */
 int ui_picker_test_index(void) {
-    const ui_paths *ix = P.open ? model_file_index(model_current_root(), YC_PRIO_VISIBLE, NULL) : NULL;
+    const ui_paths *ix = P.open ? model_file_index(model_view_root(), YC_PRIO_VISIBLE, NULL) : NULL;
     return ix ? ix->nfiles : 0;
 }
 bool ui_picker_test_has_keys(void) { return P.has_keys; }

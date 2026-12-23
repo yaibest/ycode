@@ -2,6 +2,8 @@
  * repository's list, the paths looked for in it, how it is kept. */
 #include "unit.h"
 #include "core/agent/introtext.h"
+#include "core/group/group.h"
+#include "base/util.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -82,4 +84,30 @@ static void kept(void) {
     free(p);
 }
 
-void test_intro(void) { readmes(); answers(); lists(); kept(); }
+/* what a project group's conversation is told (plan 26 step 3, core/group/grouptext.c) */
+static void group_text(void) {
+    yc_group_member m[3] = { { 7, "api\nserver", "/w/api", "Answers every page.\nIn Go." }, { 9, "web", NULL, "gone" }, { 12, "\xe5\x89\x8d\xe7\xab\xaf", "/w/web", NULL } };
+    char *s = yc_group_list_text(m, 3, true);
+    CHECK(s && !strcmp(s, "- [7] api server  /w/api\n  Answers every page. In Go.\n- [9] web (taken off the project list: not to be worked in)\n- [12] \xe5\x89\x8d\xe7\xab\xaf  /w/web\n"));
+    free(s);
+    s = yc_group_list_text(m, 3, false);
+    CHECK(s && !strstr(s, "Answers"));
+    free(s);
+    s = yc_group_list_text(NULL, 0, true);
+    CHECK(s && !strcmp(s, "(none yet)\n"));
+    free(s);
+    char lng[YC_GROUP_WHAT * 3 + 1];   /* a line cut at a character */
+    for (int i = 0; i < YC_GROUP_WHAT; i++) memcpy(lng + i * 3, "\xe5\x89\x8d", 3);
+    lng[sizeof lng - 1] = 0;
+    m[0].what = lng;
+    s = yc_group_list_text(m, 1, true);
+    CHECK(s && strlen(s) < YC_GROUP_WHAT + 40 && yb_utf8_trim(s, strlen(s)) == strlen(s));
+    free(s);
+    m[0].what = NULL;
+    char *with = yc_group_brief_text("Shop", "/d/groups/group-1", m, 3, true), *without = yc_group_brief_text("Shop", "/d/groups/group-1", m, 3, false);
+    CHECK(with && strstr(with, "\"Shop\"") && strstr(with, "- [7] api server") && strstr(with, "look_into") && strlen(with) < 4096);
+    CHECK(without && !strstr(without, "look_into"));
+    free(with); free(without);
+}
+
+void test_intro(void) { readmes(); answers(); lists(); kept(); group_text(); }

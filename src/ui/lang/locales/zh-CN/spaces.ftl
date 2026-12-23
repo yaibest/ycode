@@ -55,3 +55,24 @@ activity-title = 动态
 activity-none = 都空闲
 activity-more = { $project }：还有 { $n } 条
 activity-sent-waits = 它派出去的会话在等你
+
+# 项目组（docs/design/group/group.md PG2、PG5、PG6）
+group-new = 新建项目组…
+group-new-title = 新建项目组
+group-edit-title = 项目组的成员
+group-desc = 几个仓库合起来是一个产品：在这里开的会话能到每个成员里干活，默认完全访问。不改动成员的文件夹。
+group-name-hint = 产品的名字
+group-members-menu = 成员…
+group-member-gone = 已从项目列表移除
+group-delete = 删除项目组
+group-delete-title = 删除项目组？
+group-delete-desc = 它的会话会删除，它自己的文件夹移到废纸篓。成员项目、成员里的文件和会话都不受影响。
+group-own-folder = 项目组自己的文件夹
+group-changed = 有未提交的改动
+group-changed-tip = { $name }：{ $n } 个文件，点开看改动
+group-not-reverted = 成员项目里的改动不会退回，只退回对话和项目组自己的文件夹。
+group-full = 最多 { $n } 个项目组
+group-many = 一个项目组最多 { $n } 个成员
+group-none = 至少选一个项目
+group-gone = 这个项目组已经不在了
+group-failed = 没有建成：{ $why }
