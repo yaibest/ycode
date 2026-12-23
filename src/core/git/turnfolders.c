@@ -669,11 +669,14 @@ bool yc_turns_back(yc_thread *t, int turn, bool keep_files) {
             r[known++] = one;
         }
         char *path = folder_now(&r[i]);
-        if (known < j) say(b, 'U', name_of(r[i].project, r[i].worktree, path), NULL);
+        if (known < j) {   /* (one whose look after it failed has the first of its pair) */
+            say(b, 'U', name_of(r[i].project, r[i].worktree, path), NULL);
+            drop_refs(path, alt_of(r[i].worktree, r[i].project), prefix, folders_of(prefix, r + known, j - known), t->id, r[known].id);
+        }
         if (known == i) { free(path); continue; }
         if (taken(t, &r[i], path)) {
             say(b, 'B', name_of(r[i].project, r[i].worktree, path), NULL);
-            drop_refs(path, alt_of(r[i].worktree, r[i].project), prefix, folders_of(prefix, r + i, j - i), t->id, r[i].id);
+            drop_refs(path, alt_of(r[i].worktree, r[i].project), prefix, folders_of(prefix, r + i, known - i), t->id, r[i].id);
         } else {
             task *k = back_task(b, T_BACK, path, name_of(r[i].project, r[i].worktree, path), prefix, r + i, known - i);
             k->undo = yc_store_turn_add(t->id, 0, r[i].project, r[i].worktree, path);
