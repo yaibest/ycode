@@ -49,10 +49,9 @@ void dockhint_at(cui_rect dock, bool beside);              /* the Dock is up, th
 bool dockhint_has(cui_vec2 m);
 
 /* ---- the grid over a space's tile (spacepop.c) ---- */
-#define DOCK_CELL_W 90.0f
-#define DOCK_CELL_H 98.0f                                  /* kit_tile_cell_paint: the tile DOCK_CELL_TOP under its top, two lines of a name */
-#define DOCK_CELL_TOP 8.0f
-#define DOCK_CELL_ICON 48.0f
+#define DOCK_CELL_W 84.0f                                  /* (its height: spacepop.c, by the names in the grid) */
+#define DOCK_CELL_TOP KIT_TILE_CELL_TOP
+#define DOCK_CELL_ICON 40.0f
 void spacepop_show(cui_ctx *ui, int64_t space, bool list, cui_rect tile, bool beside, bool stay);   /* beside: at the tile's right (the rail);
                                                            * list: the spaces to choose from (a drag's); stay: until the pointer has been on it */
 void spacepop_name(int64_t space);                         /* its name to be typed in it */

@@ -147,27 +147,29 @@ static const ui_space_sum *sum_of(int64_t space) {
     return &dock_sums()[i];
 }
 
-/* a tile of what is in the Dock: a project's; a space's, its first projects small in it, or the current project's with
- * another behind it where that is in the space, its badges the sums; the switch, the space's name and what the others have */
+/* a tile of what is in the Dock: a project's; a space's, always its first projects small in it (the current one ringed, in
+ * the last place where it is not among them), its badges the sums; the switch, the space's name and what the others have */
 void dock_entry_tile(cui_ctx *ui, const dock_entry *e, kit_tile *t, bool hovered, cui_color under) {
     if (e->kind == ENT_PROJECT) { tile_of(ui, e->p, t, hovered, under); return; }
     const ui_project *cur = model_current_project();
     if (e->kind == ENT_SPACE) {
         const ui_space_sum *s = sum_of(e->id);
-        if (cur && !cur->bot && ui_space_of(cur) == e->id) { tile_fill(ui, cur, t, hovered, under); t->stack = true; }
-        else {
-            memset(t, 0, sizeof *t);
-            t->group = true;
-            t->hovered = hovered;
-            t->under = under;
-            const ui_project *ps[KIT_TILE_MINIS];
-            t->nmini = dock_projects(e->id, ps, KIT_TILE_MINIS);
-            for (int i = 0; i < t->nmini; i++) {
-                ui_picture pic = ui_project_picture(ui, ps[i]->id, 64, YC_PRIO_VISIBLE);
-                t->mini[i].color = ui_badge_color(ps[i]);
-                t->mini[i].has_picture = pic.state == UI_PIC_READY;
-                t->mini[i].picture = pic.tex;
-            }
+        memset(t, 0, sizeof *t);
+        t->group = true;
+        t->hovered = hovered;
+        t->under = under;
+        t->active = cur && !cur->bot && ui_space_of(cur) == e->id;
+        const ui_project *ps[KIT_TILE_MINIS];
+        t->nmini = dock_projects(e->id, ps, KIT_TILE_MINIS);
+        bool among = !t->active;
+        for (int i = 0; i < t->nmini; i++) among = among || ps[i] == cur;
+        if (!among && t->nmini) ps[t->nmini - 1] = cur;
+        for (int i = 0; i < t->nmini; i++) {
+            ui_picture pic = ui_project_picture(ui, ps[i]->id, 64, YC_PRIO_VISIBLE);
+            t->mini[i].color = ui_badge_color(ps[i]);
+            t->mini[i].on = t->active && ps[i] == cur;
+            t->mini[i].has_picture = pic.state == UI_PIC_READY;
+            t->mini[i].picture = pic.tex;
         }
         t->parts = tile_parts(s->running, s->waiting, s->review, s->errors);
         t->count = s->waiting;
