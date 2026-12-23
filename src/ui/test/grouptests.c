@@ -376,6 +376,20 @@ static bool group_test(cui_ctx *ui, ui_thread *t) {
     return true;
 }
 
+static bool same_status(const char *dir, const char *want) {   /* nothing of ours in its index or its branches */
+    char *argv[] = { "git", "status", "--short", NULL }, *out = NULL;
+    yb_run(dir, argv, NULL, &out, 4096);
+    bool ok = out && !strcmp(out, want);
+    if (!ok) fprintf(stderr, "selftest: groupback: status of %s: %s\n", dir, out ? out : "(none)");
+    free(out);
+    return ok;
+}
+
+static const char *note_of(const ui_thread *t, const char *title) {   /* the last note of that kind: its lines */
+    for (int i = t ? t->nitems - 1 : -1; i >= 0; i--) if (t->items[i].kind == IT_INFO && t->items[i].title && !strcmp(t->items[i].title, title)) return t->items[i].input ? t->items[i].input : "";
+    return NULL;
+}
+
 static void show(const char *name, const char *dir, char **argv) {
     char *out = NULL;
     yb_run(dir, argv, NULL, &out, 16384);
@@ -449,6 +463,18 @@ static bool real_test(void) {
         if (yb_now() - at < 1.5) return true;
         selftest_shot("groupreal");
         phase = 6; break;
+    case 6:   /* step 3b: gone back over: each as it was at the start */
+        if (selftest_shooting()) return true;
+        if (!ui_revert_kind(w, 0)) { fprintf(stderr, "selftest: groupreal cannot go back\n"); phase = 9; break; }
+        ui_revert(w, 0, false);
+        at = yb_now(); phase = 7; break;
+    case 7: {
+        if (STILL_WAITING(!note_of(w, "turns-back"), at, 60)) return true;
+        const char *note = note_of(w, "turns-back");
+        fprintf(stderr, "selftest: groupreal back clean=%d note=[%s]\n", same_status(pa, "") && same_status(pw, "") && same_status(pn, ""), note ? note : "(none)");
+        selftest_shot("groupreal-back");
+        phase = 9; break;
+    }
     default:
         if (selftest_shooting()) return true;
         free(pa); free(pw); free(pn);
@@ -475,20 +501,6 @@ static void git(const char *dir, const char *a, const char *b, const char *c) {
     char *argv[] = { "git", (char *)a, (char *)b, (char *)c, NULL }, *out = NULL;
     yb_run(dir, argv, NULL, &out, 4096);
     free(out);
-}
-
-static bool same_status(const char *dir, const char *want) {   /* nothing of ours in its index or its branches */
-    char *argv[] = { "git", "status", "--short", NULL }, *out = NULL;
-    yb_run(dir, argv, NULL, &out, 4096);
-    bool ok = out && !strcmp(out, want);
-    if (!ok) fprintf(stderr, "selftest: groupback: status of %s: %s\n", dir, out ? out : "(none)");
-    free(out);
-    return ok;
-}
-
-static const char *note_of(const ui_thread *t, const char *title) {   /* the last note of that kind: its lines */
-    for (int i = t ? t->nitems - 1 : -1; i >= 0; i--) if (t->items[i].kind == IT_INFO && t->items[i].title && !strcmp(t->items[i].title, title)) return t->items[i].input ? t->items[i].input : "";
-    return NULL;
 }
 
 static void say_ops(int64_t thread, char *ops) { ui_cmd(CMD_PROMPT, 0, thread, ops, NULL, 0, 0); free(ops); }
