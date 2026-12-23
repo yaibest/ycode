@@ -3,7 +3,7 @@
 name: ci
 on:
   push:
-    branches: [master]
+    branches: [master, 'ycode/**']   # (a work branch pushed is checked before it is merged)
   pull_request:
 
 jobs:

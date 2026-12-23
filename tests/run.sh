@@ -3129,7 +3129,7 @@ else
         printf '[{"id":"mock","name":"Mock agent","command":"%s","args":["-I","%s/tests/mock_acp.py"]}]' "$PY" "$ROOTW" > "$PL/data/agents.json"
         out=$(env YCODE_LINK=socket YCODE_CORE_LINGER=3 YCODE_AGENT=mock YCODE_SELFTEST="$PL/proj" YCODE_DATA_DIR="$PL/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_WINDOW=1100x1400 YCODE_SELFTEST_REMOTEPAGE=share "$BIN" 2>&1)
         QLINK=$(grep -o 'remote share link=ycode://pair/[^ ]*' <<<"$out" | sed 's/.*link=//')
-        QDEC=$("$PY" -I -c 'import cv2,sys; print(cv2.QRCodeDetector().detectAndDecode(cv2.imread(sys.argv[1]))[0])' "$WORK/shots/remote-page-share.png" 2>/dev/null || echo "-")
+        QDEC=$("$PY" -I "$ROOTW/tests/qr_decode.py" "$WORK/shots/remote-page-share.png" 2>/dev/null || echo "-")
         if grep -q "selftest: passed" <<<"$out" && [ -n "$QLINK" ] && { [ "$QDEC" = "-" ] || [ "$QDEC" = "$QLINK" ]; }
         then echo "ok    remote: a share code from the settings page, its QR code the same link ($( [ "$QDEC" = "-" ] && echo "not decoded: no OpenCV" || echo decoded))"
         else echo "FAIL  remote: the settings page's share code ($QLINK / $QDEC)"; grep "selftest" <<<"$out" | tail -3; keep_out $LINENO; fail=1; fi

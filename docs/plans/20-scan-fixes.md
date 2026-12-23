@@ -70,3 +70,4 @@ SC1（截止时间）、SC3–SC6 改 YAgent，SC18 改 YKit，SC21 的“不刷
 - **第 7 步**（12-23）：SC23、SC24、T5。给人用的包不带自测（`YCODE_SELFTEST=OFF`，`docs/packaging.md`），app 11.0 MB，预算 12。最大化的预算按屏幕的刷新率算。启动复测：超出的部分是 AppKit 第一次取事件，用一个空的 AppKit 程序对照过，ycode 自己 8–9 ms；`start-own` 不再把它算进来。`tests/bench.sh` 默认项全部达标。
 - **第 0 步**（12-23）：SC25。`master` 上 `ci`、`android` 都绿了（0.10.0）；CI 加三张生成表的检查、`ycode_client_unit`、Linux 上的 fuzz 种子；`retry.yml` 重跑没分到机器的任务；`make hooks` 在 worktree 里也能装，`tools/check.sh`、`tools/release.sh` 发现没装就说。
 - **有空就做**：SC11（放弃的答复最多留 100 条、30 天）。SC12 在 102windev 上用网络路径实测，属实：系统回答“完成”，文件直接永久删除，回收站里没有。改用 `IFileOperation`，删之前问系统进不进得了回收站，进不了就留在原处并说明（ybase 0.5.1）；本机的文件、文件夹、只读文件照常进回收站，网络路径上的文件和文件夹都留着。SC26 照计划不单独排。
+- **全量 `tests/run.sh`**（12-23）：抓到一处第 5 步带来的错：`machine.id` 提前到 core 启动时创建，SSH 的 bridge 和它启动的 core 同时各造一个，互相覆盖，窗口认为主机换了身份，经 SSH 安装主机构建的几项全部失败。改成谁先建出文件算谁的（ybase 的 `yb_file_id`，8 个线程同时要 50 轮，都一样）。另外查清一项偶发失败：设置页分享码的二维码，OpenCV 对十分之一的完好二维码单次解不出，测试改成换大小、模糊、方向再试（903 张全部解出）。
