@@ -52,6 +52,13 @@ git fetch -q && git status -sb | head -1   # 和 origin 一致
 
 **完成条件**：工作区干净、分支对、和 origin 一致，并且用户明确说了“发”（推送就是公开发布）。
 
+还要看两样（2026-12-23，0.10.0 发版前三个都坏着，推了 tag 就会发版失败）：
+
+- **master 最新提交的 CI 是绿的**：`gh run list -R yaibest/ycode -L 4`。红的先看原因，不当成“一直这样”。
+- **动过 submodule 或构建脚本时，先在本机打一遍 Windows 和 Linux 的包**：`tools/package-windows.sh`、`tools/package-linux.sh --arch arm64`（真机上的 MSVC 构建和 `check-cross.sh` 查不出 MinGW 的头文件差别）。
+
+别的会话在主目录里有没提交的改动时，不等也不碰：在一份干净的克隆里发（`git clone ycode ycode-release`，把 origin 改成 GitHub，`git submodule update --init`），发完删掉。机器忙（`uptime` 的负载几十以上）时用 `JOBS=4`；失败的项按组号单独重跑（组号是 `tests/run.sh` 里 `#@ group` 后面的数，不是 `tmp/logs/fail-gNNN` 的数），反复失败的要查清，不能算偶发。
+
 ## 4. 跑发版脚本
 
 ```sh
