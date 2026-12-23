@@ -6,6 +6,7 @@
 #include "tool/tooldetail.h"
 #include "proto/route.h"
 #include "core/mcp/mcp.h"
+#include "core/mcp/owncall.h"
 #include "core/res.h"
 #include "proto/items.h"
 #include "core/lanes.h"
@@ -561,6 +562,7 @@ void yc_thread_free(yc_thread *t) {
     free(t->said);
     free(t->told);
     yc_mcp_forget(t);   /* J58 */
+    yc_owncall_forget(t->id);
     free(t->agent_next_config);
     free(t->pref_pending);
     free(t->usage);
@@ -1156,6 +1158,7 @@ void yc_ev_tool(yc_thread *t, const char *tool_id, const char *title, const char
     if (input) yb_replace(&it->input, input);
     if (output) { yb_replace(&it->output, output); output_given(it); it->out_full = 0; }   /* whole again */
     free(said);
+    if (yc_owncall_row(t, it, title)) grows = false;   /* plan 25: a call of ycode's own tools that came before its row */
     bool listed = kind_is(&it->text, "agent") && sub_track(t, it);
     if (grows) live_emit(t, it); else yc_item_emit(t, it);
     if (listed) yc_emit_summary(t);
@@ -1817,6 +1820,7 @@ void yc_ev_turn_ended(yc_thread *t, const char *stop, const char *error) {
     yc_set_status(t, error ? TH_ERROR : TH_IDLE);
     yc_queue_turn_ended(t, !error && (!stop || strcmp(stop, "cancelled")));   /* the next message waiting, or held */
     t->last_end = error ? YC_END_ERROR : stop && !strcmp(stop, "cancelled") ? YC_END_STOPPED : YC_END_DONE;
+    yc_owncall_turn_ended(t);
     yc_mcp_turn_ended(t);   /* an agent waiting for this thread (wait_thread) answered; else its origin told (G41) */
 }
 

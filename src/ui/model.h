@@ -110,6 +110,8 @@ typedef struct {
     int parent_seq;
     int64_t sub_view;             /* the sub-agent conversation shown beside this one, 0 none */
     int64_t sub_was;              /* the last one shown there: drawn while the panel closes (by id: it may be gone) */
+    int64_t sub_shown;            /* the one the panel drew last, and since when another took its place (cui_time): it fades in */
+    double sub_since;
     bool sub_list_open;           /* the panel's list of its children (chat.c's sub_list) is open; closed it is one line */
     struct ui_queued { int id; char *text, *files; struct yc_card_view *cards; int ncards; } *queue;   /* messages for after the running
                                    * turn (EV_QUEUE); cards: a message from another thread (views/msgcard_data.h) */

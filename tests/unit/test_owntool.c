@@ -45,6 +45,30 @@ void test_owntool(void) {
     strcat(big, "\"}}");
     CHECK(yc_own_read(NULL, NULL, NULL, big, &o) && strlen(o.name) == 120);
 
+    /* the lists' answers: a line for each, not what is said under one */
+    const char *roles = "Who work may be handed to:\nReviewer (role reviewer) - codex-cli, gpt - reads code - mode at most ask\n"
+                        "Mock (agent mock) - mock acp - (no description)\n    models: a (A), b (B)\n    efforts: low\n\n(3 more)\nodd";
+    size_t n = 0;
+    yc_own_who w;
+    CHECK(yc_own_lines(roles) == 3 && !yc_own_lines(NULL) && !yc_own_lines("a head") && !yc_own_line(roles, 3, &n) && !n);
+    const char *l = yc_own_line(roles, 0, &n);
+    yc_own_who_read(l, n, &w);
+    CHECK(w.role && !strcmp(w.name, "Reviewer") && !strcmp(w.id, "reviewer") && !strcmp(w.what, "codex-cli, gpt"));
+    l = yc_own_line(roles, 1, &n);
+    yc_own_who_read(l, n, &w);
+    CHECK(!w.role && !strcmp(w.name, "Mock") && !strcmp(w.id, "mock") && !strcmp(w.what, "mock acp"));
+    l = yc_own_line(roles, 2, &n);
+    yc_own_who_read(l, n, &w);
+    CHECK(!w.role && !strcmp(w.name, "odd") && !w.id[0] && !w.what[0]);
+    yc_own_project p;
+    const char *projects = "id\tname\tfolder\tthreads working\n7\tycode\t/a/very/long/path/that/goes/on/and/on/\xe4\xb8\xad\xe6\x96\x87/and/on/to/its/end/ycode\t2\n9\tb";
+    l = yc_own_line(projects, 0, &n);
+    yc_own_project_read(l, n, &p);
+    CHECK(p.id == 7 && !strcmp(p.name, "ycode") && strlen(p.folder) < sizeof p.folder && !strcmp(p.folder + strlen(p.folder) - 10, "/end/ycode"));
+    l = yc_own_line(projects, 1, &n);
+    yc_own_project_read(l, n, &p);
+    CHECK(p.id == 9 && !strcmp(p.name, "b") && !p.folder[0]);
+
     CHECK(yc_own_hands_out("agent\t12\t300", 12, 0) && yc_own_hands_out("agent", 5, 0) && yc_own_hands_out("other", 5, YC_OWN_START));
     CHECK(!yc_own_hands_out("agents", 6, 0) && !yc_own_hands_out(NULL, 0, 0) && !yc_own_hands_out("other", 5, YC_OWN_READ));
 }

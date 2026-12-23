@@ -1,0 +1,6 @@
+mcp__ycode__list_roles{}Who:
+Reviewer (role reviewer) - codex-cli, gpt - reads code - mode at most ask
+Mock (agent mock) - mock acp - (no description)
+    models: a (A), b (B)
+(3 more)
+

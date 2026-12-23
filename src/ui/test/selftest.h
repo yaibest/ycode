@@ -20,6 +20,9 @@ bool selftest_shooting(void);                      /* a shot asked for, not take
 bool selftest_bots(void);
 /* spacetests.c: batch 23's (PROJJUMP, SPACEDOCK, ...), the same */
 bool selftest_spaces(cui_ctx *ui);
+/* owntests.c: batch 25's (OWNTOOLS, ...), the same */
+bool selftest_own(void);
+char *selftest_real_options(void);                /* a real agent's thread options: the cheapest model, the lowest thinking (malloc'd) */
 /* servers_test.c: YCODE_SELFTEST_SERVERS, called each frame (busy: a screenshot is waited for): 1 done, -1 failed, 0 going */
 int ui_servers_selftest(bool busy);
 /* scenes.c: YCODE_SCENE, the website's scenes, run instead of the self test's steps */

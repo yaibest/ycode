@@ -203,6 +203,7 @@ static char *real_options(void) {
     if (model) return yb_printf("{\"model\":\"%s\",\"%s\":\"%s\"}", model, id, effort);
     return yb_printf("{\"%s\":\"%s\"}", id, effort);
 }
+char *selftest_real_options(void) { return real_options(); }
 /* batch 12's scenarios: a project that is not a bot's home (a thread made in a bot's home runs as the bot, J7), from t's when it
  * is one */
 static int64_t plain_project(const ui_thread *t) {
@@ -3236,6 +3237,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
         }
         if (yb_now() - S.step_t > 1.5 && selftest_spaces(ui)) break;   /* batch 23: spacetests.c */
         if (yb_now() - S.step_t > 1.5 && selftest_bots()) break;   /* batch 21: bottests.c */
+        if (yb_now() - S.step_t > 1.5 && selftest_own()) break;   /* batch 25: owntests.c */
         if (getenv("YCODE_SELFTEST_BOTTG") && yb_now() - S.step_t > 1.5) {
             /* a channel (docs/bots.md), against tests/mock_telegram.py (YCODE_NET_TEST_MAP): a Telegram channel set with
              * no owner (a member 8): the first private message (from 7) is told to wait and shows on the desktop; made the

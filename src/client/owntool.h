@@ -52,6 +52,15 @@ int yc_own_titled(const char *title);
 /* what the row was about: from its detail's "own", else from its words. false: not a call of ycode's tools (out zeroed) */
 bool yc_own_read(const char *title, const char *input, const char *output, const char *detail, yc_own *out);
 
+/* list_roles' and list_projects' answers: a line for each after the head; what is said under one (an agent's models, indented)
+ * and a remark in brackets are not one. The k-th, its bytes in *n; NULL past the last */
+int yc_own_lines(const char *output);
+const char *yc_own_line(const char *output, int k, size_t *n);
+typedef struct { char name[160], id[48], what[64]; bool role; } yc_own_who;   /* "Name (role id) - what it runs on - ..."; role false: an agent */
+void yc_own_who_read(const char *line, size_t n, yc_own_who *out);            /* a line that is not so: all of it the name */
+typedef struct { int64_t id; char name[160], folder[64]; } yc_own_project;    /* folder: its end when long, cut at a whole character */
+void yc_own_project_read(const char *line, size_t n, yc_own_project *out);
+
 /* only which tool (YC_OWN_*, 0 not one of ycode's): kept with a row as its content comes, asked of it every frame */
 int yc_own_tool_of(const char *title, const char *detail);
 /* a row that is work handed to another conversation (a sub-agent: its text's kind; a thread started: own): it stays in sight,

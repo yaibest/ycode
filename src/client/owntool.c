@@ -156,3 +156,50 @@ int yc_own_tool_of(const char *title, const char *detail) {
 bool yc_own_hands_out(const char *text, size_t n, int own) {
     return own == YC_OWN_START || (text && n >= 5 && !memcmp(text, "agent", 5) && (n == 5 || text[5] == '\t' || text[5] == '\n'));
 }
+
+static const char *line_after(const char *p) {   /* the next line that is one of the list's, from the newline before it */
+    for (; p && p[1]; p = strchr(p + 1, '\n'))
+        if (p[1] != '\n' && p[1] != '\r' && p[1] != '(' && p[1] != ' ' && p[1] != '\t') return p + 1;
+    return NULL;
+}
+int yc_own_lines(const char *out) {
+    int n = 0;
+    for (const char *l = line_after(out ? strchr(out, '\n') : NULL); l; l = line_after(strchr(l, '\n'))) n++;
+    return n;
+}
+const char *yc_own_line(const char *out, int k, size_t *n) {
+    *n = 0;
+    for (const char *l = line_after(out ? strchr(out, '\n') : NULL); l; l = line_after(strchr(l, '\n')))
+        if (k-- == 0) { *n = strcspn(l, "\n"); return l; }
+    return NULL;
+}
+
+static size_t find(const char *s, size_t n, const char *what) {   /* where it is in s, n: nowhere */
+    size_t w = strlen(what);
+    for (size_t i = 0; i + w <= n; i++) if (!memcmp(s + i, what, w)) return i;
+    return n;
+}
+void yc_own_who_read(const char *l, size_t n, yc_own_who *o) {
+    memset(o, 0, sizeof *o);
+    size_t r = find(l, n, " (role "), a = find(l, n, " (agent "), at = r < a ? r : a;
+    field(o->name, sizeof o->name, l, at, true);
+    if (at == n) return;
+    o->role = r < a;
+    size_t id = at + (o->role ? 7 : 8), end = id;
+    while (end < n && l[end] != ')') end++;
+    if (end == n) return;
+    field(o->id, sizeof o->id, l + id, end - id, true);
+    size_t what = end + 1;
+    if (n - what > 3 && !memcmp(l + what, " - ", 3)) what += 3;
+    field(o->what, sizeof o->what, l + what, find(l + what, n - what, " - "), true);
+}
+void yc_own_project_read(const char *l, size_t n, yc_own_project *o) {   /* "id\tname\tfolder\tthreads working" */
+    memset(o, 0, sizeof *o);
+    size_t a = find(l, n, "\t"), b = a < n ? a + 1 + find(l + a + 1, n - a - 1, "\t") : n, c = b < n ? b + 1 + find(l + b + 1, n - b - 1, "\t") : n;
+    for (size_t i = 0; i < a && l[i] >= '0' && l[i] <= '9' && o->id < INT64_MAX / 10; i++) o->id = o->id * 10 + (l[i] - '0');
+    if (a < n) field(o->name, sizeof o->name, l + a + 1, b - a - 1, true);
+    if (b < n) {
+        size_t from = b + 1, len = c - from, over = len >= sizeof o->folder ? yb_utf8_ceil(l + from, len, len - (sizeof o->folder - 1)) : 0;
+        field(o->folder, sizeof o->folder, l + from + over, len - over, true);
+    }
+}

@@ -8,6 +8,7 @@
 #include "core/fs/watch.h"
 #include "core/lanes.h"
 #include "core/ssh/ssh.h"
+#include "core/mcp/owncall.h"
 #include "core/git/gitops.h"   /* YC_ERR_TRANSIENT */
 #include "os/env.h"
 #include "os/proc.h"
@@ -843,6 +844,9 @@ char *yc_res_stats_now(yc_rkey key, size_t *n, char **err) {
     yc_seltr_get_stats(&ss);
     yb_snprintf(line, sizeof line, "seltr\t%lu\t%lu\t%lu\t%lu\t%lu\t%lu\t%lu\t%d\t%zu\n", ss.started, ss.done, ss.failed, ss.cancelled,
                 ss.reused, ss.refused, ss.evicted, ss.entries, ss.bytes);
+    yb_buf_puts(&b, line);
+    yc_owncall_stats os = yc_owncall_counts();   /* plan 25 OT3: ycode's own tools' calls and their rows */
+    yb_snprintf(line, sizeof line, "owncall\t%lu\t%lu\t%lu\t%lu\t%d\n", os.calls, os.placed, os.late, os.dropped, os.waiting);
     yb_buf_puts(&b, line);
     yb_net_stats ns;   /* docs/design/os/network.md: the network host */
     yb_net_get_stats(&ns);

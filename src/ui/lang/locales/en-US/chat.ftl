@@ -351,3 +351,52 @@ composer-roles = Roles
 composer-bot = Bot
 composer-bots = Bots
 composer-bot-goes = A new conversation with it
+
+# plan 25: ycode's own tools' rows (views/ownrow.c)
+chat-own-read-now = Reading the conversation
+chat-own-read-done = Read the conversation
+chat-own-read-fail = Could not read the conversation:
+chat-own-start-now = Sending out
+chat-own-start-done = Sent out
+chat-own-start-fail = Could not send it out:
+chat-own-send-now = Writing to “{ $name }”:
+chat-own-send-done = Wrote to “{ $name }”:
+chat-own-send-fail = Could not write to “{ $name }”:
+chat-own-wait-now = Waiting for
+chat-own-wait-done = Waited for
+chat-own-wait-fail = Could not wait for it:
+chat-own-stop-now = Stopping
+chat-own-stop-done = Stopped
+chat-own-stop-fail = Could not stop it:
+chat-own-tell-now = Telling “{ $name }”:
+chat-own-tell-done = Told “{ $name }”:
+chat-own-tell-fail = Could not tell the one it works for:
+chat-own-threads-now = Listing the conversations
+chat-own-threads-done = { $n ->
+    [one] Listed { $n } conversation
+   *[other] Listed { $n } conversations
+}
+chat-own-threads-fail = Could not list the conversations:
+chat-own-roles-now = Looking at who takes work
+chat-own-roles-done = Looked at who takes work ({ $n })
+chat-own-roles-fail = Could not look at who takes work:
+chat-own-projects-now = Listing the projects
+chat-own-projects-done = { $n ->
+    [one] Listed { $n } project
+   *[other] Listed { $n } projects
+}
+chat-own-projects-fail = Could not list the projects:
+chat-own-nth = conversation { $n }
+chat-own-gone = That conversation was deleted
+chat-own-close = Close the conversation beside
+chat-own-more = { $n ->
+    [one] { $n } more in the raw output
+   *[other] { $n } more in the raw output
+}
+chat-own-raw = Raw output
+chat-own-end-late = Still at work
+chat-own-open-main = Open in the main column
+chat-own-sent-many = Sent out { $n } conversations
+chat-own-making = making its worktree
+chat-own-changes = Changes
+chat-own-stop = Stop

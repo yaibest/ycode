@@ -14,6 +14,7 @@
 #include "core/store.h"
 #include "core/mcp/http.h"
 #include "core/mcp/mcp.h"
+#include "core/mcp/owncall.h"
 #include "core/lanes.h"
 #include "core/ssh/ssh.h"
 #include "os/proc.h"
@@ -54,6 +55,7 @@ typedef struct conn {
     char *held_id;            /* its JSON-RPC id, as JSON */
     int read_before, read_item;   /* read_thread's: the page before this item, or this item whole (G24); 0 none */
     size_t read_offset;
+    unsigned own;             /* plan 25: the call being answered, on its row (owncall.h); 0 none */
     struct conn *next;
 } conn;
 
@@ -150,6 +152,8 @@ static void close_conn(conn *c) {
         yc_thread *t = yc_thread_get(c->held_thread);
         if (t && t->asking == c->ask) { t->asking = 0; c->held = 0; }
     }
+    yc_owncall_left(c->own);
+    c->own = 0;
     for (conn **p = &conns; *p; p = &(*p)->next) if (*p == c) { *p = c->next; break; }
     nconns--;
     uv_close((uv_handle_t *)&c->tcp, on_closed);
@@ -196,6 +200,8 @@ static void send_tool(conn *c, const char *id, const char *text, bool error) {
     yyjson_mut_obj_add_val(d, r, "content", arr);
     yyjson_mut_obj_add_bool(d, r, "isError", error);
     char *json = yyjson_mut_val_write(r, 0, NULL);
+    yc_owncall_end(c->own, error);   /* (its row first: sending may close the connection) */
+    c->own = 0;
     send_result(c, id, json ? json : "{}");
     free(json);
     yyjson_mut_doc_free(d);
@@ -450,6 +456,7 @@ static void answer_wait(conn *c, yc_thread *t, bool timed_out) {
                                                          "work, and if there is none, end this turn.")
                : report(t, NULL, NULL);
     bool failed = t && !timed_out && (t->last_end == YC_END_ERROR);
+    yc_owncall_ended(c->own, !t ? "error" : timed_out ? "late" : t->pending ? "waiting" : t->last_end == YC_END_STOPPED ? "stopped" : "done");
     send_tool(c, c->held_id, text, !t || failed);
     free(text);
     c->held = 0;
@@ -497,6 +504,7 @@ static void answer_start(conn *c, yc_thread *t) {
     char *text = ok ? started_text(t)
                : !t ? yb_strdup("The thread is gone.")
                : yb_printf("The worktree could not be made: %s", t->wt_error ? t->wt_error : "?");
+    if (!ok) yc_owncall_thread(c->own, NULL);
     send_tool(c, c->held_id, text, !ok);
     free(text);
     c->held = 0;
@@ -650,6 +658,7 @@ static void call_tool(conn *c, token *me, const char *id, yyjson_val *params) {
     yyjson_val *args = yyjson_obj_get(params, "arguments");
     yc_thread *caller = me;
     if (!name || !caller) { send_error(c, id, -32602, "unknown tool or thread"); return; }
+    c->own = yc_owncall_begin(caller, name, args, yyjson_obj_get(params, "_meta"));
     if (yc_srvtool_is(name)) {   /* plan 22 (ssh/srvtools.c) */
         char *text = NULL;
         bool error = false;
@@ -672,6 +681,7 @@ static void call_tool(conn *c, token *me, const char *id, yyjson_val *params) {
         yb_buf b = { 0 };
         for (yc_thread *t = CORE.threads; t; t = t->next) {
             if (t->parent || t->project != where || !sees(caller, t)) continue;
+            yc_owncall_listed(c->own, t->id);
             char *facts = t->origin == caller->id ? yc_thread_facts(t) : NULL;   /* J54: of the ones it started: model, spending */
             char *line = yb_printf("%lld\t%s\t%s\t%s%s%s%s\n", (long long)t->id, t->title ? t->title : "", t->agent ? t->agent : "?", status_name(t),
                                    t->id == caller->id ? "\t(this thread)" : t->driven == caller->id ? "\t(you drive it)" : "",
@@ -746,7 +756,7 @@ static void call_tool(conn *c, token *me, const char *id, yyjson_val *params) {
             int64_t aid = 0;
             if (!strcmp(name, "ask_owner")) now = yc_ask_tool(caller, args, &error);
             else if (!strcmp(name, "set_purpose")) now = yc_purpose_tool(caller, args, &error);
-            else if (yc_auto_tool(caller, name, args, &now, &error, &aid)) { hold(c, 6, caller->id, MCP_LOOK_SECONDS, id); c->held_auto = aid; return; }
+            else if (yc_auto_tool(caller, name, args, &now, &error, &aid)) { yc_owncall_about(c->own, YC_OWNCALL_AUTO, aid); hold(c, 6, caller->id, MCP_LOOK_SECONDS, id); c->held_auto = aid; return; }
             send_tool(c, id, now, error);
             free(now);
             return;
@@ -883,6 +893,7 @@ static void call_tool(conn *c, token *me, const char *id, yyjson_val *params) {
         free(choices);
         if (!t) { send_tool(c, id, "The thread could not be made.", true); return; }
         t->driven = caller->id;   /* J15: sent out: the caller drives it */
+        yc_owncall_thread(c->own, t);
         yc_thread_named_started(caller, role ? role : agent);   /* J12: one the person named: done as asked */
         yc_store_set_driven(t->id, t->driven);
         yc_emit_thread(t);
@@ -946,6 +957,8 @@ static void call_tool(conn *c, token *me, const char *id, yyjson_val *params) {
         free(text);
         return;
     }
+    yc_owncall_left(c->own);
+    c->own = 0;
     send_error(c, id, -32602, "unknown tool");
 }
 

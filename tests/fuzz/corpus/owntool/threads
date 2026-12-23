@@ -1,0 +1,4 @@
+mcp__ycode__list_threads{}id	title	agent	status
+3	a	mock	idle
+5	b	mock	running
+{"own":{"t":"list_threads","threads":[3,5,9],"more":4}}

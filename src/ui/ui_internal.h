@@ -77,6 +77,7 @@
  *     seltr.c     a selection translated in a popover by it (RK_TEXT_TRANSLATION; translation-select.md)
  *     update.c    the in-app update: a new version's dialog, "restart to update", the About page's section (RK_UPDATE)
  *     whatsnew.c  "What's new": the changelog compiled in (whatsnew_data.c from changelog/), told once after an update
+ *     ownrow.c    plan 25: ycode's own tools' rows, threads sent out as cards, lists to click (chat_internal.h: what it shares with chat.c)
  *     msgcard.c   J60: a message from another thread (a report, a task) as cards; msgcard_data.c reads them (pure, fuzzed)
  *     mdtext.c    the conversation's Markdown (answers, reports, translations, cards): its options, its links followed
  *     reswait.c   a resource not here yet: placeholders while it is on its way, why and "try again" when it cannot be had
@@ -116,7 +117,7 @@
  *     (split.c, stack.c: ykit's: ykit/split.h, ykit/stack.h)
  *   test/         selftest.c (YCODE_SELFTEST*), bench.c (YCODE_BENCH), record.c (YCODE_RECORD: frames for a video),
  *                 scenes.c (YCODE_SCENE: the website's scenes), bottests.c (the bots' self tests of batch 21),
- *                 spacetests.c (the spaces' of batch 23)
+ *                 spacetests.c (the spaces' of batch 23), owntests.c (batch 25's: ycode's own tools, an agent's worktrees)
  *
  * Every part reads the read model (M) and acts only through actions.c. ui/ never includes
  * core/: it reaches the core through proto/ (msg.h, link.h) only (tools/check-deps.sh). */
@@ -896,6 +897,9 @@ int ui_chat_test_sub_list_head(void);   /* self test: the children list's header
 void ui_chat_test_sub_list_open(ui_thread *parent, bool open);   /* self test: as its header clicked */
 void ui_chat_test_sub_remove(ui_thread *parent, ui_thread *c);   /* self test: as a row's remove clicked */
 bool ui_chat_test_driven_tokens(void);   /* self test: a child's row showed its tokens */
+void ui_own_test_counts(int *many, int *rows, int *listed);   /* self test (ownrow.c): since asked last: cards of several, rows drawn, list rows built */
+const char *ui_own_test_last(void);   /* the last one drawn: "verb|object|right end" (a card: "title|state|task") */
+void ui_own_test_click(int64_t thread, int seq, bool chevron);   /* that row clicked: on its words, or on its chevron */
 bool ui_chat_test_sent_card_meta(void);   /* self test: a dispatch card showed its time or tokens (J19) */
 int ui_chat_test_named_avatars(bool reset);   /* self test: "@" chips drawn with a role's avatar */
 bool ui_composer_test_direct_hint(void);

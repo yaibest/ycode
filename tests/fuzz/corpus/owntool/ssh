@@ -1,0 +1,1 @@
+web-1 $ make{"host":"web-1","command":"make"}ok{"own":{"t":"ssh_exec","host":"web-1","job":3,"log":8,"exit":2,"path":"/etc/x","to":"/tmp/x"}}

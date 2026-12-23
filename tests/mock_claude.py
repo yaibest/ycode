@@ -281,11 +281,12 @@ def use_ycode_tools(go=False):   # what an agent does with them: a child thread 
     return "mcp: unauth=%d tools=%d listed=%d child=%d waited=%d read=%d" % (
         unauth, tools, listed, child, "finished its turn" in waited, "child task" in read)
 
-def ycode_call(name, args, timeout=120):   # one of ycode's MCP tools, its answer's text
+def ycode_call(name, args, timeout=120, use=None):   # one of ycode's MCP tools, its answer's text; use: the tool use it is, said as Claude Code says it
     import urllib.request
     cfg = mcp_config()
     if not cfg: return "mcp: none"
-    body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": args}}).encode()
+    body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": dict({"name": name, "arguments": args},
+                       **({"_meta": {"claudecode/toolUseId": use}} if use else {}))}).encode()
     headers = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
     headers.update(cfg.get("headers", {}))
     with urllib.request.urlopen(urllib.request.Request(cfg["url"], data=body, headers=headers, method="POST"), timeout=timeout) as r:
@@ -303,16 +304,23 @@ def ycode_tools():
 
 def server_ops(text):   # plan 22 (tests/ssh/exec-check.sh): "ycode ops: <file> [{tool, args, ask, bg, sleep}, ...]": ycode's tools called in
     # turn as Claude Code calls them (a tool use, with "ask" its question first, the result), "bg" beside what follows;
-    # "$job" in an argument the last job named; what each answered to <data>/<file>
+    # "$job" in an argument the last job named, "$child" the thread started last; what each answered to <data>/<file>. "late": the
+    # call gone out before its row is said; "unsaid": no number with the call; "says": the output of a tool not ycode's ("own");
+    # "sub": a sub-agent's call
     import re
     name, spec = text.split("ycode ops:", 1)[1].strip().split(None, 1)
     ops, out, last = json.JSONDecoder().raw_decode(spec)[0], [], [0]   # (a child's task has words of ycode after it)
     out.append({"tools": sorted(t for t in ycode_tools() if t.startswith("ssh_"))})
+    child = [0]
     def one(op, slot):
-        args = {k: (last[0] if v == "$job" else v) for k, v in op.get("args", {}).items()}
+        args = {k: (last[0] if v == "$job" else child[0] if v == "$child" else v) for k, v in op.get("args", {}).items()}
         tu, t0 = "toolu_y_" + uuid.uuid4().hex[:8], time.time()
         full = op["tool"] if op.get("own") else "mcp__ycode__" + op["tool"]
-        assistant([{"type": "tool_use", "id": tu, "name": full, "input": args}])
+        agent = "toolu_ya_" + uuid.uuid4().hex[:8] if op.get("sub") else None
+        if agent: assistant([{"type": "tool_use", "id": agent, "name": "Agent", "input": {"description": "look with ycode", "prompt": "Look.", "subagent_type": "Explore"}}])
+        row = lambda: assistant([{"type": "tool_use", "id": tu, "name": full, "input": args}], agent)
+        if op.get("late"): threading.Timer(0.6, row).start()
+        else: row()
         if op.get("ask"):
             rid = "y-" + uuid.uuid4().hex[:6]
             ev = ANSWERS[rid] = [threading.Event(), None]
@@ -321,12 +329,16 @@ def server_ops(text):   # plan 22 (tests/ssh/exec-check.sh): "ycode ops: <file> 
             slot["asked"] = (ev[1] or {}).get("behavior")
             slot["asked_secs"] = round(time.time() - t0, 2)
             slot["said"] = str((ev[1] or {}).get("message", ""))
-        try: got = "" if op.get("own") else ycode_call(op["tool"], args, timeout=op.get("timeout", 120))
+        try: got = op.get("says", "") if op.get("own") else ycode_call(op["tool"], args, timeout=op.get("timeout", 120), use=None if op.get("unsaid") else tu)
         except Exception as e: got = "error: %s" % e
         slot["text"], slot["secs"] = got, round(time.time() - t0, 2)
         m = re.search(r"[Jj]ob (\d+)", got)
         if m: last[0] = int(m.group(1))
-        tool_result(tu, got)
+        m = re.match(r"Started thread (\d+)", got)
+        if m and not op.get("own"): child[0] = int(m.group(1))
+        if op.get("late"): time.sleep(0.8)
+        tool_result(tu, got, agent)
+        if agent: tool_result(agent, "Looked.")
     threads = []
     for op in ops:
         if "sleep" in op: time.sleep(op["sleep"]); continue

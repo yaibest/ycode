@@ -656,7 +656,8 @@ enum {
                           rewritten \t refused \t failures \t the last round (ms)", "quota \t asked \t failed \t profiles kept" (batch 13),
                           "textjob \t started \t done \t failed \t cancelled \t refused \t running \t of them direct \t waiting \t
                           waiting at most", "seltr \t started \t done \t failed \t cancelled \t from the cache \t refused \t evicted \t
-                          entries \t bytes" (translation-select.md). Its path "kind \t id \t n \t path"
+                          entries \t bytes" (translation-select.md), "owncall \t calls of ycode's own tools \t put on their row \t of them
+                          on one that came after \t let go, no row found \t waiting for one" (plan 25 OT3). Its path "kind \t id \t n \t path"
                           (a key; tests): "key \t computations" of that key alone (the "kept" line's count is every key's) */
     RK_SYNTAXES,       /* Y4: <data>/syntaxes' files, as RK_THEMES ("name \t length \n bytes" each, length -1: too large; "more \t N \n"
                           past YB_SYN_FILES); the UI builds its language set from them (syntax/langfile.c) */

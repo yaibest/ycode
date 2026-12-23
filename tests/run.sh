@@ -1683,6 +1683,22 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/dat
 if grep -q "selftest: mcp used=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    MCP service: list, start, wait for and read a thread"
 else echo "FAIL  MCP service: list, start, wait for and read a thread"; grep "selftest: mcp\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
+# plan 25: ycode's own tools in a conversation (docs/design/agent/own-tools.md): each call of a mock Claude says on its row
+# which thread it was about (one whose call came before its row, one with no number, a sub-agent's in its own conversation);
+# a command that prints "Started thread" is a command; threads sent out are cards in sight, four in a row one card; a click
+# on a row shows the conversation beside, another's takes its place, the same one's closes it; list_threads and list_roles
+# open as rows. Shots owntools-top, owntools-beside, owntools-lists
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_OWNTOOLS=1 "$BIN" 2>&1)
+if grep -q "selftest: owntools told=1 late=1 unsaid=1 plain=1 words=1 cards=1 many=1 beside=1 swapped=1 shut=1 listed=1 sub=1 counted=1 gone=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    ycode's own tools: what each call was about, cards, the conversation beside"
+else echo "FAIL  ycode's own tools: what each call was about, cards, the conversation beside"; grep "selftest: owntools\|gave up\|Sanitizer\|ERROR\|timeout at step\|Assertion failed" <<<"$out" | head -8; keep_out $LINENO; fail=1; fi
+# fifty conversations listed in a small window: the list's rows scroll in their own room, only those in view built. Shot ownmany
+out=$(env YCODE_WINDOW=900x700 YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_OWNMANY=1 "$BIN" 2>&1)
+if grep -q "selftest: ownmany named=48 told=1 built=[0-9]* ok=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    fifty conversations listed: only the rows in view built"
+else echo "FAIL  fifty conversations listed: only the rows in view built"; grep "selftest: ownmany\|gave up\|Sanitizer\|ERROR\|timeout at step\|Assertion failed" <<<"$out" | head -8; keep_out $LINENO; fail=1; fi
 # a picture pasted into the composer: its bytes to the core (the UI writes no file), kept in the data folder,
 # its path attached to the composer, sent with the message. Shot paste-attached
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
