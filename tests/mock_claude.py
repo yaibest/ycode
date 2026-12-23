@@ -244,8 +244,12 @@ def use_ycode_tools(go=False):   # what an agent does with them: a child thread 
     st, tl = rpc("tools/list")
     tools = len(tl.get("result", {}).get("tools", []))
     listed = "(this thread)" in call("list_threads", {})
-    started = call("start_thread", {"task": "child task: write the file", "agent": "mock", "worktree": False})
     import re
+    if go == "named" and "named tools:" in NAMED[0]:   # batch 21 (BOTNEW): a bot named: it is asked to call those tools itself
+        m2 = re.search(r"\(role ([A-Za-z0-9:-]+):", NAMED[0])
+        got = call("start_thread", {"task": "bot tools:" + NAMED[0].split("named tools:", 1)[1].splitlines()[0], "role": m2.group(1), "worktree": True, "project": 9999}) if m2 else ""
+        return "asked the bot: " + got
+    started = call("start_thread", {"task": "child task: write the file", "agent": "mock", "worktree": False})
     m = re.search(r"Started thread (\d+)", started)
     child = int(m.group(1)) if m else 0
     if go == "named":   # batch 8 J10, J14: the person named a role: it is started with it (the task in the person's words)
@@ -363,6 +367,28 @@ def tell_driver_answer(text):   # J57: the driver: a wait on the asking child re
     bad = "no question" in ycode_call("send_to_thread", {"thread_id": child, "message": "x", "reply_to": q + 100})
     answered = "Answered" in ycode_call("send_to_thread", {"thread_id": child, "message": "Blue.", "reply_to": q})
     return "ask: ring=%d other=%d queued=%d bad=%d answered=%d" % (ring, other, queued, bad, answered)
+
+def bot_tools(text):   # batch 21 (BOTASK): ycode's tools called in order: a JSON list of [name, arguments]; "$self" the id of the automation of that name
+    import re
+    out = []
+    for name, args in json.loads(text.split("bot tools:", 1)[1].strip().splitlines()[0]):
+        if str(args.get("id", "")).startswith("$"):
+            rows = [l.split(" | ") for l in ycode_call("list_automations", {}).splitlines() if " | " in l]
+            args["id"] = next((int(r[0]) for r in rows if r[1] == args["id"][1:]), 0)
+        if args.get("thread_id") == "$from": args["thread_id"] = int(re.search(r"comes from thread (\d+)", text).group(1))   # (BOTNEW: who asked)
+        out.append("%s: %s" % (name, ycode_call(name, args)))
+    return "\n\n".join(out)
+
+def low_limits(text):   # batch 21 BT3: only its own folder, only what it started itself
+    import re
+    m = re.search(r"lower tier (\d+) (\S+)", text)
+    if not m: return "low: bad"
+    other, project = int(m.group(1)), m.group(2)
+    listed = ("\n%d\t" % other) in "\n" + ycode_call("list_threads", {})
+    read = "No such thread" in ycode_call("read_thread", {"thread_id": other})
+    away = "No such project" in ycode_call("start_thread", {"task": "child: nothing", "agent": "mock-claude", "project": project, "worktree": False})
+    home = "Started thread" in ycode_call("start_thread", {"task": "child: nothing", "agent": "mock-claude", "worktree": False})
+    return "low: unseen=%d unread=%d stays=%d own=%d" % (not listed, read, away, home)
 
 def cross_project(text):   # batch 12 J55: a bot's home works in another project (its name the message's last word)
     name = text.split()[-1]
@@ -498,11 +524,13 @@ def turn(text):
             tu, rid = "toolu_w_" + uuid.uuid4().hex[:6], "w-" + uuid.uuid4().hex[:6]
             inp = {"file_path": "mock-output.txt", "content": "hi"}
             assistant([{"type": "tool_use", "id": tu, "name": "Write", "input": inp}])
-            ev = ANSWERS[rid] = [threading.Event(), None]
-            send({"type": "control_request", "request_id": rid, "request": {"subtype": "can_use_tool", "tool_name": "Write",
-                  "input": inp, "tool_use_id": tu}})
-            ev[0].wait(120)
-            res = ev[1] or {}
+            res = {"behavior": "allow"}
+            if "--permission-mode=bypassPermissions" not in sys.argv:   # (full access asks nothing, as Claude Code)
+                ev = ANSWERS[rid] = [threading.Event(), None]
+                send({"type": "control_request", "request_id": rid, "request": {"subtype": "can_use_tool", "tool_name": "Write",
+                      "input": inp, "tool_use_id": tu}})
+                ev[0].wait(120)
+                res = ev[1] or {}
             ok = res.get("behavior") == "allow"
             tool_result(tu, "Wrote mock-output.txt" if ok else "Denied: " + str(res.get("message", "")))
             say("wrote it" if ok else "did not write: " + str(res.get("message", ""))[:80])
@@ -580,6 +608,8 @@ def turn(text):
     elif "tell driver test" in text:   # J57: the driver starts it (in a worktree: J58's commits counted)
         got = ycode_call("start_thread", {"task": "child: tell driver", "agent": "mock-claude"})
         say("tell: started=%d" % ("Started thread" in got))
+    elif text.startswith("bot tools:"):   # batch 21 (BOTNEW, BOTASK): whatever else the text says ("for more background")
+        say(bot_tools(text))
     elif text.startswith("/context"):   # a local command: its answer whole, nothing streamed (as 2.1.319)
         assistant([{"type": "text", "text": "## Context Usage\n\n**Tokens:** 25.3k / 200k (13%)"}])
     elif text.startswith("/compact"):   # status compacting, then its boundary (captured 2026-11-27)
@@ -707,8 +737,19 @@ def turn(text):
     elif "what do you remember" in text:   # a bot's memory in its system prompt (--append-system-prompt-file), BOTDELTA
         sp = next((open(sys.argv[i + 1], encoding="utf-8").read() for i, a in enumerate(sys.argv) if a == "--append-system-prompt-file" and i + 1 < len(sys.argv)), "")
         say("remembered: " + ("yes" if "SEED-FACT" in sp else "no"))
+    elif "[ycode: your owner has just made you" in text:   # batch 21 (BOTNEW): it speaks first
+        import re
+        m = re.search(r"locale ([A-Za-z-]+)", text)
+        md = open("AGENTS.md", encoding="utf-8").read() if os.path.exists("AGENTS.md") else ""
+        say("Hello! Where shall we start? (rule=%d locale=%s)" % ("## The first time" in md, m.group(1) if m else "none"))
     elif "use ycode tools" in text:   # ycode's MCP service, for real over HTTP
         say(use_ycode_tools())
+    elif "bot tools:" in text:   # batch 21 (BOTASK)
+        say(bot_tools(text))
+    elif "lower tier" in text:   # batch 21 (BOTFULL): what a conversation a tier under its bot may reach ("lower tier <thread> <project>")
+        say(low_limits(text))
+    elif "start hang child" in text:   # batch 21 (BOTCAP): a child whose turn takes no stop
+        say(slow_child(task="child: hang"))
     elif "start slow child" in text:   # J50
         say(slow_child())
     elif "report cards" in text:   # J60 ("report cards 8": that many children)

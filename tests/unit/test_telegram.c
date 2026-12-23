@@ -22,7 +22,7 @@ void test_telegram(void) {
     yc_ch_telegram.input(st, &start, &o);
     const yc_ch_action *h = find(&o, YC_CHA_HTTP, 0);
     CHECK(find(&o, YC_CHA_STATE, 0) && find(&o, YC_CHA_STATE, 0)->state == YC_CH_CONNECTING);
-    CHECK(h && strstr(h->url, "/bot{secret}/getMe") && !strstr(h->url, "123:"));
+    CHECK(h && strstr(h->url, "/bot{secret:token}/getMe") && !strstr(h->url, "123:"));
     int64_t me = h ? h->id : 0;
     yc_ch_out_free(&o);
     /* its name known: connected, the poll goes from the kept offset */
@@ -48,7 +48,7 @@ void test_telegram(void) {
     CHECK(e3 && e3->ev.from_bot);
     CHECK(!find(&o, YC_CHA_EVENT, 3));   /* (update 40: before the offset, not again) */
     const yc_ch_action *an = find(&o, YC_CHA_ANSWER, 0);
-    CHECK(an && an->id == 5 && an->choice == 1 && !strcmp(an->from_id, "7"));
+    CHECK(an && an->id == 5 && an->choice == 1 && !strcmp(an->from_id, "7") && !strcmp(an->reply_to, "7"));
     const yc_ch_action *sv = find(&o, YC_CHA_SAVE, 0);
     CHECK(sv && !strcmp(sv->key, "offset") && !strcmp(sv->value, "45"));
     int polls = 0;
@@ -65,6 +65,13 @@ void test_telegram(void) {
     yc_ch_out_free(&o);
     done(st, &o, rid, 200, "{\"ok\":true,\"result\":{}}");
     CHECK(find(&o, YC_CHA_SENT, 0) && find(&o, YC_CHA_SENT, 0)->id == 3 && find(&o, YC_CHA_SENT, 0)->sent == YC_CH_SENT_OK);
+    yc_ch_out_free(&o);
+    done(st, &o, rid, 200, "{\"ok\":true,\"result\":{\"message_id\":12,\"chat\":{\"id\":7}}}");   /* the message it became, as a reply to it names it */
+    CHECK(find(&o, YC_CHA_SENT, 0) && find(&o, YC_CHA_SENT, 0)->msg && !strcmp(find(&o, YC_CHA_SENT, 0)->msg, "7:12"));
+    yc_ch_out_free(&o);
+    done(st, &o, poll, 200, "{\"ok\":true,\"result\":[{\"update_id\":45,\"message\":{\"message_id\":13,\"from\":{\"id\":7,\"first_name\":\"O\"},\"chat\":{\"id\":7,\"type\":\"private\"},"
+                            "\"text\":\"blue\",\"reply_to_message\":{\"message_id\":12}}}]}");
+    CHECK(find(&o, YC_CHA_EVENT, 0) && !strcmp(find(&o, YC_CHA_EVENT, 0)->ev.quotes, "7:12") && !strcmp(find(&o, YC_CHA_EVENT, 0)->ev.reply_to, "7"));
     yc_ch_out_free(&o);
     done(st, &o, rid, 429, "{\"ok\":false,\"description\":\"Too Many Requests\"}");   /* later */
     CHECK(find(&o, YC_CHA_SENT, 0) && find(&o, YC_CHA_SENT, 0)->sent == YC_CH_SENT_AGAIN);

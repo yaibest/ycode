@@ -60,7 +60,7 @@ private data class Dest(val label: String, val on: ImageVector, val off: ImageVe
 @Composable
 fun AppRoot() {
     YTheme(Prefs.theme) {
-        Uses("inbox", "app", "projects", "envs")
+        Uses("inbox", "bots", "app", "projects", "envs")
         val snack = remember { SnackbarHostState() }
         Toasts(snack)
         LaunchedEffect(Client.doc("projects").ver) { if (Nav.pendingDraft) Nav.newThreadFromShortcut() }
@@ -94,7 +94,7 @@ private fun NarrowRoot() {
         }
         AnimatedVisibility(stack.size == 1, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
             NavigationBar {
-                val waiting = Client.doc("inbox").root["count_waiting"].int
+                val waiting = Client.doc("inbox").root["count_waiting"].int + Client.doc("bots").root["count"].int
                 dests.forEachIndexed { i, d ->
                     NavigationBarItem(
                         selected = Nav.tab == i, onClick = { Nav.select(i) }, label = { Text(d.label) },
@@ -116,7 +116,7 @@ private fun WideRoot() {
     BackHandler(enabled = Nav.detail.isEmpty() && Nav.tab != 0) { Nav.tab = 0 }
     Row(Modifier.fillMaxSize()) {
         NavigationRail(Modifier.testTag("rail")) {
-            val waiting = Client.doc("inbox").root["count_waiting"].int
+            val waiting = Client.doc("inbox").root["count_waiting"].int + Client.doc("bots").root["count"].int
             dests.forEachIndexed { i, d ->
                 NavigationRailItem(
                     selected = Nav.tab == i, onClick = { Nav.select(i) }, label = { Text(d.label) },

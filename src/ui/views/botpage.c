@@ -1,37 +1,34 @@
-/* The bot page (docs/design/bot/page.md P2, P3): what a thread of a bot's home shows (C's page, A's focused pane): its
- * conversation, the header naming the bot (chat.c asks ui_bot_page_drawing), and beside it the bot's panel: Chats (its
- * main conversation first, side ones, what they sent out under them; a new topic; a new main conversation, asked
- * first), Activity (RK_BOT_ACTIVITY: runs, memory changes, work sent out), Memory, Automations and Settings (the
- * dialogs' bodies: botmemory.c, bots.c, roles.c). Narrower than BOT_NARROW the open panel covers the conversation.
- * The sidebar's bot rows (threadlist.c) open it with ui_bot_page_open. The records are the core's (EV_BOT, threads). */
+/* The bot page (docs/design/bot/assistant.md BT8, page.md P2): what a thread of a bot's home shows (C's page, A's focused
+ * pane): its conversation, its header (chat.c asks ui_bot_page_drawing: the bot; which of its conversations, and the others
+ * in that name's menu; its agent, its permission, its next run, what waits for its owner), and beside it the bot's panel: the
+ * overview (bothome.c) and, from it, one automation's form (bots.c), the memory (botmemory.c) and the settings
+ * (botsettings.c), each with a way back. Narrower than BOT_NARROW the open panel covers the conversation. The sidebar's
+ * bot rows (threadlist.c) open it with ui_bot_page_open. The records are the core's (EV_BOT, threads, RK_BOT_HOME). */
 #include "ui/ui_internal.h"
-#include "client/res.h"
+#include "ui/views/roleform.h"
 #include <ykit/split.h>
 #include "proto/link.h"
-#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
-#include <yyjson.h>
 
 #define BOT_PANEL_W 340.0f   /* the panel beside the conversation */
 #define BOT_CONV_MIN 440.0f  /* the conversation's least (the composer's row of pickers; threadpage.c's PAGE_MIN) */
 #define BOT_NARROW (BOT_CONV_MIN + BOT_PANEL_W + 1)   /* narrower: the open panel covers the conversation */
-#define LIST_ROW 40.0f       /* a chat's or an activity's row */
-#define CHATS_SHOWN 512      /* a home's threads listed; past them the oldest are left out (said) */
-#define ACTIVITY_SHOWN 100   /* RK_BOT_ACTIVITY's most */
-enum { TAB_CHATS, TAB_ACTIVITY, TAB_MEMORY, TAB_AUTOS, TAB_SETTINGS, BOT_TABS };
+#define CHATS_SHOWN 512      /* a home's conversations in the menu; past them the oldest are left out (said) */
+#define CHAT_ROW 24.0f       /* a menu row */
+#define CHAT_ROWS 14         /* rows of them seen at once: past it the menu's list scrolls */
 
 static struct {
     bool shut;               /* the panel closed (it opens with the page, unless it would cover the conversation) */
     bool fresh;              /* the page just opened: its panel's first state from the width */
     bool covering;           /* the panel covers the conversation now (a chat picked in it: closed, to show it) */
     int64_t last_bot;        /* the bot whose page was drawn last: another one (or the same come back to) is fresh */
-    int tab;
+    int view;                /* BOT_VIEW_* */
+    float conv_w;            /* the conversation's width this frame (its header leaves out what has no room) */
     int64_t ask_new;         /* "start a new main conversation?" asked for this bot, 0 none */
-    char ask_home[33];       /* "give it a home?" asked for this bot (its role's id) from the sidebar, "" none */
-    char wait_home[33];      /* its home asked for: its page opened when it is there */
+    bool want_panel;         /* its settings asked for: the panel shown whatever the width */
     bool bench_was;          /* P5a: the workbench was open the last frame drawn (closed since: the place is left empty) */
 } BP;
 
@@ -41,7 +38,7 @@ const ui_bot *ui_bot_page_drawing(void) { return drawing; }
 const ui_bot *ui_bot_page_bot(const ui_thread *t) {   /* the bot whose home t (or its draft) is in, NULL none */
     const ui_project *p = t ? model_project(t->project) : NULL;
     const ui_bot *b = p && p->bot ? model_bot(p->bot) : NULL;
-    return b && b->project > 0 && ui_bot_shown(b) ? b : NULL;   /* (12-10: bots off, or a plain role's home: a thread as any) */
+    return b && b->project > 0 && ui_bot_shown(b) ? b : NULL;   /* (bots off: a thread as any) */
 }
 
 void ui_bot_page_open(int64_t id) {
@@ -86,41 +83,134 @@ static void avatar(cui_ctx *ui, const char *id, const ui_bot *b, float d) {
     cui_canvas(ui, id, CUI_PX(d), CUI_PX(d), paint_avatar, r, sizeof *r);
 }
 
-/* chat.c's header on the bot page: the bot, which conversation this is, its next run, what waits for the owner */
-void ui_bot_page_header(cui_ctx *ui, ui_thread *t, const ui_bot *b) {
-    avatar(ui, "bp-avatar", b, 22);
-    kit_text(ui, b->name ? b->name : "", .medium = true, .nowrap = true);
-    /* P5b: the agent it runs on (its role's: the same as in its settings); its threads on it follow, those switched on
-     * their own stay */
-    const ui_agent *da = b->agent ? model_agent(b->agent) : NULL;
-    if (b->role)
-        kit_dropdown(ui, "bp-agent", .label = da ? da->name : TR(common_no_agent), .tip = TR(botpage_agent_tip), .placement = CUI_PLACE_BOTTOM_START, .width = 240) {
-            kit_menu_label(ui, TR(botpage_agent_default));
-            for (int i = 0; i < M.nagents; i++) {
-                if (!M.agents[i].available) continue;
-                cui_push_id_int(ui, i);
-                bool on = da == &M.agents[i];
-                if (kit_menu_item(ui, M.agents[i].name, .brand = M.agents[i].id, .checked = on, .shortcut = M.agents[i].detail) && !on) {
-                    yc_msg *m = yc_msg_new(CMD_ROLE);
-                    m->i1 = YC_ROLE_BOT_AGENT;
-                    m->s1 = yb_strdup(b->role);
-                    m->s2 = yb_strdup(M.agents[i].id);
-                    yc_core_send(m);
+/* its page, at a view of its panel: come to when another thing is shown, else only the panel */
+void ui_bot_page_show(int64_t id, int view) {
+    const ui_bot *b = model_bot(id);
+    if (!b) return;
+    ui_thread *t = M.selected ? model_thread(M.selected) : NULL;
+    if (BP.last_bot == id && ((t && t->project == b->project) || (!t && M.current_project == b->project))) {
+        show_panel();
+        BP.view = view;
+        return;
+    }
+    ui_bot_page_open(id);
+    BP.view = view;
+    BP.want_panel = true;
+    M.panel_open = false;   /* (the workbench in its place) */
+}
+void ui_bot_settings_open(int64_t id) { ui_bot_page_show(id, BOT_VIEW_SETTINGS); }
+void ui_bot_memory(int64_t id) { ui_bot_page_show(id, BOT_VIEW_MEMORY); }
+void ui_bot_automations(int64_t id) { ui_bot_page_show(id, BOT_VIEW_HOME); }
+
+void ui_bot_page_picked(void) { if (BP.covering) BP.shut = true; }   /* a conversation picked in the panel that covers it: put away */
+
+/* ---- the header: which conversation, the others in its menu ---- */
+static ui_thread *chats[CHATS_SHOWN];
+static int nchats, chats_more;
+
+static bool in_home(const ui_thread *t, const ui_bot *b) { return t->project == b->project && !t->parent; }
+
+static void gather(const ui_bot *b) {   /* the main conversation, then the others newest first; not what those sent out (the overview has them) */
+    nchats = chats_more = 0;
+    ui_thread *home = b->home_thread ? model_thread(b->home_thread) : NULL;
+    if (home) chats[nchats++] = home;
+    for (int i = 0; i < M.nthreads; i++) {
+        ui_thread *t = M.threads[i];
+        if (t == home || !in_home(t, b) || t->archived) continue;
+        int64_t up = t->driven > 0 ? t->driven : t->origin;
+        const ui_thread *from = up > 0 ? model_thread(up) : NULL;
+        if (from && in_home(from, b)) continue;
+        if (nchats == CHATS_SHOWN) { chats_more++; continue; }
+        chats[nchats++] = t;
+    }
+}
+
+static bool test_menu, test_menu_was;   /* self test: its menu open */
+void ui_bot_page_test_menu(bool open) { test_menu = open; }
+
+static void chats_menu(cui_ctx *ui, const ui_bot *b, const char *label) {
+    if (test_menu != test_menu_was) { if (test_menu) cui_popover_open(ui, "bp-chats-menu"); else cui_popover_close(ui, "bp-chats-menu"); test_menu_was = test_menu; }
+    kit_dropdown(ui, "bp-chats", .label = label, .tip = TR(botpage_chats_tip), .placement = CUI_PLACE_BOTTOM_START, .width = 300) {
+        kit_menu_keep_check_column(ui);
+        if (kit_menu_item(ui, TR(botpage_new_topic), .icon = CUI_ICON_PLUS)) ui_new_thread(b->project, false);
+        ui_thread *home = b->home_thread ? model_thread(b->home_thread) : NULL;
+        if (home && kit_menu_item(ui, TR(botpage_new_main_item), .icon = CUI_ICON_MESSAGE_SQUARE, .disabled = ui_thread_busy(home))) BP.ask_new = b->id;
+        gather(b);
+        if (!nchats) continue;
+        kit_menu_separator(ui);
+        time_t now = time(NULL);
+        int rows = nchats < CHAT_ROWS ? nchats : CHAT_ROWS, first = 0, last = 0;
+        cui_virtual_list(ui, "bp-chat-list", nchats, CHAT_ROW, CUI_PX((float)rows * CHAT_ROW), &first, &last) {
+            for (int k = first; k < last; k++) {
+                ui_thread *t = chats[k];
+                char ago[32], what[48];
+                cui_push_id_int(ui, (int)t->id);
+                ui_ago(t->updated, now, ago, sizeof ago);
+                yb_snprintf(what, sizeof what, "%s", t->pending > 0 ? TR(botpage_waits) : ui_thread_busy(t) ? TR(bot_run_running) : ago);
+                cui_box(ui, .width = CUI_FILL, .height = CUI_PX(CHAT_ROW)) {
+                    if (kit_menu_item(ui, t->id == b->home_thread ? TR(botpage_main) : t->title ? t->title : TR(common_thread), .checked = M.selected == t->id, .shortcut = what)) ui_select_thread(t->id);
                 }
                 cui_pop_id(ui);
             }
         }
-    bool home = t && !t->is_draft && t->id == b->home_thread;
-    bool first = t && t->is_draft && !b->home_thread;   /* its draft, with no main conversation yet: it will be */
-    if (home || first) kit_text(ui, TR(botpage_main), .small = true, .tone = KIT_TONE_DIM, .nowrap = true);
-    else {
-        kit_text(ui, t && t->is_draft ? TR(botpage_new_topic) : TR(botpage_side), .small = true, .tone = KIT_TONE_DIM, .nowrap = true);
-        if (b->home_thread && model_thread(b->home_thread) && kit_link(ui, "bp-back", TR(botpage_back_main))) ui_select_thread(b->home_thread);
+        if (chats_more) { char s[64]; TRF(s, sizeof s, botpage_more_chats, TN("n", chats_more)); kit_menu_label(ui, s); }
     }
+}
+
+static void agent_menu(cui_ctx *ui, const ui_bot *b) {   /* P5b: the agent it runs on (the same as in its settings); its conversations on it follow, those switched on their own stay */
+    const ui_agent *da = b->agent ? model_agent(b->agent) : NULL;
+    kit_dropdown(ui, "bp-agent", .label = da ? da->name : TR(common_no_agent), .tip = TR(botpage_agent_tip), .placement = CUI_PLACE_BOTTOM_START, .width = 240) {
+        kit_menu_label(ui, TR(botpage_agent_default));
+        for (int i = 0; i < M.nagents; i++) {
+            if (!M.agents[i].available) continue;
+            cui_push_id_int(ui, i);
+            bool on = da == &M.agents[i];
+            if (kit_menu_item(ui, M.agents[i].name, .brand = M.agents[i].id, .checked = on, .shortcut = M.agents[i].detail) && !on) {
+                yc_msg *m = yc_msg_new(CMD_ROLE);
+                m->i1 = YC_ROLE_BOT_AGENT;
+                m->s1 = yb_strdup(b->role);
+                m->s2 = yb_strdup(M.agents[i].id);
+                yc_core_send(m);
+            }
+            cui_pop_id(ui);
+        }
+    }
+}
+
+/* its permission in a word: full access, or its mode's name (EV_BOT's limits, written compact by the core) */
+static const char *permission(const ui_bot *b) {
+    const char *p = b->limits ? strstr(b->limits, "\"mode\":\"") : NULL;
+    static char mode[65];
+    size_t n = p ? strcspn(p += 8, "\"") : 0;
+    if (!n || n >= sizeof mode) return TR(bot_full_access);
+    memcpy(mode, p, n);
+    mode[n] = 0;
+    return rf_mode_name(b->agent ? b->agent : "", mode);
+}
+
+/* chat.c's header on the bot page. Narrow, what has no room is left out: the next run first, then the permission, the agent
+ * (all three are in the settings and the overview); the conversation and what waits stay */
+#define ROOM_AGENT 620.0f
+#define ROOM_PERMISSION 720.0f
+#define ROOM_NEXT 820.0f
+void ui_bot_page_header(cui_ctx *ui, ui_thread *t, const ui_bot *b) {
+    float room = BP.conv_w;
+    avatar(ui, "bp-avatar", b, 22);
+    cui_box(ui, .max_width = room < ROOM_AGENT ? 120.0f : 200.0f) { kit_text(ui, b->name ? b->name : "", .medium = true, .nowrap = true); }
+    bool home = t && !t->is_draft && t->id == b->home_thread;
+    bool first = !t || (t->is_draft && !b->home_thread);   /* its draft, with no main conversation yet: it will be */
+    char label[64];
+    const char *title = home || first ? TR(botpage_main) : t->is_draft ? TR(botpage_new_topic) : t->title ? t->title : TR(common_thread);
+    int most = room < ROOM_AGENT ? 18 : 26, len = 0;   /* characters: a long title cut (the menu has it whole) */
+    size_t at = 0, n = strlen(title);
+    while (at < n && len < most) { at = yb_utf8_ceil(title, n, at + 1); len++; }
+    yb_snprintf(label, sizeof label, "%.*s%s", (int)at, title, at < n ? "\xe2\x80\xa6" : "");
+    chats_menu(ui, b, label);
+    if (b->role && room >= ROOM_AGENT) agent_menu(ui, b);
+    if (room >= ROOM_PERMISSION && kit_link(ui, "bp-perm", permission(b))) ui_bot_settings_open(b->id);
     cui_box(ui, .width = CUI_FILL) {}
-    if (ui_bot_auto(b)) kit_text(ui, TR(bot_auto_badge), .small = true, .tone = KIT_TONE_ACCENT, .nowrap = true);   /* J51 */
     if (b->paused) kit_text(ui, TR(botpage_paused), .small = true, .tone = KIT_TONE_WARNING, .nowrap = true);
-    else if (b->next_min > 0) {
+    else if (b->next_min > 0 && room >= ROOM_NEXT) {
         char when[32], s[64];
         struct tm tm;
         yb_localtime(b->next_min * 60, &tm);
@@ -129,201 +219,52 @@ void ui_bot_page_header(cui_ctx *ui, ui_thread *t, const ui_bot *b) {
         kit_text(ui, s, .small = true, .tone = KIT_TONE_DIM, .nowrap = true);
     }
     int wait = b->waiting + b->mem_pending;
-    if (wait) {
+    if (wait && !ui_bot_page_panel_open()) {   /* (open: the overview has them) */
         char s[48];
         TRF(s, sizeof s, botpage_waiting_n, TN("n", wait));
-        if (kit_link(ui, "bp-wait", s)) { show_panel(); BP.tab = b->mem_pending && !b->waiting ? TAB_MEMORY : TAB_CHATS; }
-    }
-}
-
-/* ---- a list's row: a dot (working, waiting), its title faded at its end, a note at the right ---- */
-typedef struct { char title[160], right[64]; bool selected, hovered, running, waiting, home; int indent; } row_paint;
-
-static void paint_row(cui_ctx *ui, cui_rect row, void *user) {
-    const row_paint *r = user;
-    const kit_palette *p = kit_pal();
-    kit_row_band(ui, row, r->selected, false, r->hovered);
-    kit_color under = r->selected || r->hovered ? kit_item_color(r->selected, false, r->hovered) : p->editor_bg;
-    float x = row.x + 18 + (float)r->indent * KIT_CHILD_INDENT, cy = row.y + row.h / 2;
-    if (r->running || r->waiting) cui_draw_circle(ui, (cui_vec2){ x, cy }, 3.5f, kit_c(r->waiting ? p->warning : p->accent));
-    x += 12;
-    float rw = r->right[0] ? cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, r->right, -1).width : 0;
-    float right = row.x + row.w - 18 - (rw > 0 ? rw + 10 : 0);
-    cui_font f = r->home ? CUI_FONT_MEDIUM : CUI_FONT_BODY;
-    float tw = cui_measure_text(ui, f, KIT_FONT, r->title, -1).width;
-    if (right > x) {
-        cui_push_clip(ui, (cui_rect){ x, row.y, right - x, row.h });
-        cui_draw_text(ui, f, KIT_FONT, (cui_vec2){ x, kit_text_top(ui, f, KIT_FONT, row.y, row.h) }, kit_c(p->text), r->title, -1);
-        cui_pop_clip(ui);
-        if (tw > right - x) kit_paint_fade_edge(ui, row, right, 20, under);
-    }
-    if (rw > 0)
-        cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ row.x + row.w - 18 - rw, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT_SMALL, row.y, row.h) },
-                      kit_c(p->text_dim), r->right, -1);
-}
-
-static bool list_row(cui_ctx *ui, row_paint *rp) {   /* true when clicked */
-    rp->hovered = kit_hovering(ui, "row");
-    return kit_painted(ui, "row", CUI_FILL, CUI_PX(LIST_ROW), paint_row, rp, sizeof *rp).clicked;
-}
-
-/* ---- Chats ---- */
-static struct { ui_thread *t; int indent; } chats[CHATS_SHOWN];
-static int nchats, chats_more;
-
-static bool in_home(const ui_thread *t, const ui_bot *b) { return t->project == b->project && !t->parent; }
-
-static void gather(const ui_bot *b) {   /* the main conversation, then the others newest first; what each sent out under it */
-    nchats = chats_more = 0;
-    ui_thread *home = b->home_thread ? model_thread(b->home_thread) : NULL;
-    for (int pass = 0; pass < 2; pass++)
-        for (int i = 0; i < M.nthreads; i++) {
-            ui_thread *t = M.threads[i];
-            if (!in_home(t, b) || (pass == 0) != (t == home)) continue;
-            ui_thread *up = t->driven ? model_thread(t->driven) : t->origin ? model_thread(t->origin) : NULL;
-            if (up && in_home(up, b)) continue;   /* (under the one that sent it) */
-            if (nchats == CHATS_SHOWN) { chats_more++; continue; }
-            chats[nchats].t = t;
-            chats[nchats++].indent = 0;
-            for (int k = 0; k < M.nthreads; k++) {
-                ui_thread *c = M.threads[k];
-                if (c == t || !in_home(c, b) || (c->driven != t->id && c->origin != t->id)) continue;
-                if (nchats == CHATS_SHOWN) { chats_more++; continue; }
-                chats[nchats].t = c;
-                chats[nchats++].indent = 1;
-            }
-        }
-}
-
-static void chats_tab(cui_ctx *ui, const ui_bot *b, float h) {
-    cui_row(ui, .width = CUI_FILL, .pad_x = 12, .pad_y = 8, .gap = 8, .align = CUI_ALIGN_CENTER) {   /* (outside the list: always in view) */
-        if (kit_button(ui, "bp-topic", TR(botpage_new_topic), KIT_BUTTON_NEUTRAL, true)) ui_new_thread(b->project, false);
-        ui_thread *home = b->home_thread ? model_thread(b->home_thread) : NULL;
-        if (home && kit_button(ui, "bp-new-main", TR(botpage_new_main), KIT_BUTTON_GHOST, !ui_thread_busy(home))) BP.ask_new = b->id;
-    }
-    gather(b);
-    if (!nchats) { cui_box(ui, .width = CUI_FILL, .pad_x = 18) { kit_text(ui, TR(botpage_no_chats), .small = true, .tone = KIT_TONE_DIM, .fill = true); } return; }
-    time_t now = time(NULL);
-    float lh = (float)nchats * LIST_ROW, room = h - 52 - (chats_more ? 24 : 0);
-    if (lh > room) lh = room > LIST_ROW ? room : LIST_ROW;
-    int first = 0, last = 0;
-    cui_virtual_list(ui, "bp-chats", nchats, LIST_ROW, CUI_PX(lh), &first, &last) {
-        for (int k = first; k < last; k++) {
-            ui_thread *t = chats[k].t;
-            cui_push_id_int(ui, (int)t->id);
-            row_paint rp;
-            memset(&rp, 0, sizeof rp);
-            bool home = t->id == b->home_thread;
-            if (home) yb_snprintf(rp.title, sizeof rp.title, "%s", TR(botpage_main));
-            else yb_snprintf(rp.title, sizeof rp.title, "%s", t->title ? t->title : TR(common_thread));
-            rp.home = home;
-            rp.indent = chats[k].indent;
-            rp.selected = M.selected == t->id;
-            rp.waiting = t->pending > 0;
-            rp.running = ui_thread_busy(t);
-            ui_ago(t->updated, now, rp.right, sizeof rp.right);
-            if (list_row(ui, &rp)) { ui_select_thread(t->id); if (BP.covering) BP.shut = true; }   /* (covering: put away, the conversation shown) */
-            cui_pop_id(ui);
-        }
-    }
-    if (chats_more) { char s[64]; TRF(s, sizeof s, botpage_more_chats, TN("n", chats_more)); cui_box(ui, .width = CUI_FILL, .pad_x = 18) { kit_text(ui, s, .small = true, .tone = KIT_TONE_DIM); } }
-}
-
-/* ---- Activity: RK_BOT_ACTIVITY, decoded again when its version changes ---- */
-typedef struct { int64_t at, thread; int kind, status, added, removed; char title[120]; } act_row;
-static struct { int64_t bot; uint64_t ver; act_row a[ACTIVITY_SHOWN]; int n; } AC;
-
-static void activity_decode(int64_t bot, const ui_res *r) {
-    if (AC.bot != bot) { memset(&AC, 0, sizeof AC); AC.bot = bot; }
-    if (!r->blob || r->ver == AC.ver) return;
-    AC.ver = r->ver;
-    AC.n = 0;
-    yyjson_doc *d = yyjson_read(r->blob, r->n, 0);
-    yyjson_val *o;
-    size_t i, n;
-    yyjson_arr_foreach(yyjson_doc_get_root(d), i, n, o) {
-        if (AC.n == ACTIVITY_SHOWN) break;
-        act_row *a = &AC.a[AC.n++];
-        a->at = yyjson_get_sint(yyjson_obj_get(o, "at"));
-        a->kind = (int)yyjson_get_int(yyjson_obj_get(o, "kind"));
-        a->status = (int)yyjson_get_int(yyjson_obj_get(o, "status"));
-        a->thread = yyjson_get_sint(yyjson_obj_get(o, "thread"));
-        a->added = (int)yyjson_get_int(yyjson_obj_get(o, "added"));
-        a->removed = (int)yyjson_get_int(yyjson_obj_get(o, "removed"));
-        const char *t = yyjson_get_str(yyjson_obj_get(o, "title"));
-        yb_snprintf(a->title, sizeof a->title, "%s", t ? t : "");
-    }
-    yyjson_doc_free(d);
-}
-
-static void activity_tab(cui_ctx *ui, const ui_bot *b, float h) {
-    const ui_res *r = ui_res_use((yc_rkey){ RK_BOT_ACTIVITY, b->id, 0, NULL }, YC_PRIO_VISIBLE);
-    activity_decode(b->id, r);
-    if (!r->blob && !AC.n) { cui_box(ui, .width = CUI_FILL, .pad = 12) { kit_skeleton(ui, "bp-act-wait", 5, LIST_ROW, 0, KIT_AT_ONCE(cui_time(ui))); } return; }
-    if (!AC.n) { cui_box(ui, .width = CUI_FILL, .pad = 18) { kit_text(ui, TR(botpage_no_activity), .small = true, .tone = KIT_TONE_DIM, .fill = true); } return; }
-    float lh = (float)AC.n * LIST_ROW;
-    if (lh > h - 8) lh = h - 8 > LIST_ROW ? h - 8 : LIST_ROW;
-    int first = 0, last = 0;
-    cui_virtual_list(ui, "bp-activity", AC.n, LIST_ROW, CUI_PX(lh), &first, &last) {
-        for (int k = first; k < last; k++) {
-            act_row *a = &AC.a[k];
-            cui_push_id_int(ui, k);
-            row_paint rp;
-            memset(&rp, 0, sizeof rp);
-            char when[24];
-            struct tm tm;
-            yb_localtime(a->at, &tm);
-            strftime(when, sizeof when, "%m-%d %H:%M", &tm);
-            const char *what = a->kind == 0 ? ui_bot_run_status_text(a->status) : a->kind == 1 ? TR(botpage_act_memory) : TR(botpage_act_sent);
-            yb_snprintf(rp.title, sizeof rp.title, "%s \xc2\xb7 %s", what, a->title[0] ? a->title : "\xe2\x80\x94");
-            if (a->kind == 1) yb_snprintf(rp.right, sizeof rp.right, "+%d \xe2\x88\x92%d \xc2\xb7 %s", a->added, a->removed, when);
-            else yb_snprintf(rp.right, sizeof rp.right, "%s", when);
-            rp.running = a->kind == 0 && a->status == YC_BOTRUN_RUNNING;
-            rp.selected = a->thread > 0 && M.selected == a->thread;
-            if (list_row(ui, &rp)) {
-                if (a->kind == 1) BP.tab = TAB_MEMORY;
-                else if (a->thread > 0 && model_thread(a->thread)) { ui_select_thread(a->thread); if (BP.covering) BP.shut = true; }
-            }
-            cui_pop_id(ui);
-        }
+        if (kit_link(ui, "bp-wait", s)) { show_panel(); BP.view = BOT_VIEW_HOME; }
     }
 }
 
 /* ---- the panel ---- */
-static int drawn_tab = -1;   /* self test: the tab drawn last */
-static float test_scroll = -1;   /* self test: the tab's scroll moved there (a few frames: laid out first) */
+static int drawn_view = -1;   /* self test: the view drawn last */
+static float test_scroll = -1;   /* self test: the view's scroll moved there (a few frames: laid out first) */
 static int test_scroll_frames;
 void ui_bot_page_test_scroll(float y) { test_scroll = y; test_scroll_frames = 20; }
-int ui_bot_page_test_tab(int set) { if (set >= 0) BP.tab = set; return drawn_tab; }
+void ui_bot_page_test_scrolled(cui_ctx *ui, const char *id) { if (test_scroll >= 0 && test_scroll_frames > 0) { test_scroll_frames--; cui_scroll_jump(ui, id, test_scroll); } }
+int ui_bot_page_test_view(int set) { if (set >= 0) BP.view = set; return drawn_view; }
 
 static void panel(cui_ctx *ui, const ui_bot *b) {
-    const char *tabs[BOT_TABS] = { TR(botpage_tab_chats), TR(botpage_tab_activity), TR(botpage_tab_memory), TR(botpage_tab_autos), TR(botpage_tab_settings) };
-    cui_row(ui, .width = CUI_FILL, .height = CUI_PX(KIT_TOP_BAR), .pad_left = 10, .pad_right = 8, .gap = 8, .align = CUI_ALIGN_CENTER) {
-        cui_box(ui, .width = CUI_FILL) { kit_segmented_in(ui, "bp-tabs", tabs, BOT_TABS, &BP.tab, BOT_PANEL_W - 10 - 8 - 8 - KIT_BUTTON); }
+    const char *titles[BOT_VIEWS] = { TR(botpage_overview), TR(botpage_automation), TR(botpage_memory), TR(botpage_settings) };
+    cui_row(ui, .width = CUI_FILL, .height = CUI_PX(KIT_TOP_BAR), .pad_left = BP.view == BOT_VIEW_HOME ? 14 : 8, .pad_right = 8, .gap = 6, .align = CUI_ALIGN_CENTER) {
+        if (BP.view != BOT_VIEW_HOME && ui_icon_button(ui, "bp-back", ICON_BACK, KIT_BUTTON, TR(botpage_back))) BP.view = BOT_VIEW_HOME;
+        kit_text(ui, titles[BP.view], .medium = true, .nowrap = true);
+        if (ui_lay()->own_bars) ui_drag_area(ui, "drag-bot-panel", CUI_FILL);
+        else cui_box(ui, .width = CUI_FILL) {}
+        if (BP.view == BOT_VIEW_HOME)
+            kit_dropdown(ui, "bp-more", .icon = CUI_ICON_SETTINGS, .tip = TR(botpage_settings), .placement = CUI_PLACE_BOTTOM_END, .width = 180) {
+                if (kit_menu_item(ui, TR(bot_settings), .icon = CUI_ICON_SETTINGS)) BP.view = BOT_VIEW_SETTINGS;
+                if (kit_menu_item(ui, TR(bot_memory), .icon = CUI_ICON_BOOKMARK)) BP.view = BOT_VIEW_MEMORY;
+            }
         if (ui_icon_button(ui, "bp-close", ICON_CLOSE, KIT_BUTTON, TR(panel_close))) BP.shut = true;
     }
     kit_separator(ui);
-    drawn_tab = BP.tab;
-    float h = cui_get_rect(ui, cui_make_id(ui, "bp-body")).h;
-    if (h <= 0) h = cui_viewport_size(ui).y - KIT_TOP_BAR * 2 - KIT_STATUS;
-    /* a tab switched to fades in (the segments above slide): each its own ease, the shown one's opacity */
+    drawn_view = BP.view;
+    /* a view switched to fades in: each its own ease, the shown one's opacity */
     float seen = 1;
-    for (int i = 0; i < BOT_TABS; i++) {
+    for (int i = 0; i < BOT_VIEWS; i++) {
         char id[16];
-        yb_snprintf(id, sizeof id, "bp-tab-%d", i);
-        float k = kit_ease_progress(ui, id, BP.tab == i);
-        if (i == BP.tab) seen = k;
+        yb_snprintf(id, sizeof id, "bp-view-%d", i);
+        float k = kit_ease_progress(ui, id, BP.view == i);
+        if (i == BP.view) seen = k;
     }
     cui_column(ui, .id = "bp-body", .width = CUI_FILL, .height = CUI_FILL, .clip = true, .opacity = 0.35f + 0.65f * seen) {
-        if (BP.tab == TAB_CHATS) chats_tab(ui, b, h);
-        else if (BP.tab == TAB_ACTIVITY) activity_tab(ui, b, h);
+        if (BP.view == BOT_VIEW_HOME) ui_bot_overview(ui, b);
+        else if (BP.view == BOT_VIEW_AUTO) ui_bot_automation_view(ui, b);
+        else if (BP.view == BOT_VIEW_SETTINGS) ui_bot_settings(ui, b);
         else cui_scroll(ui, .id = "bp-scroll", .width = CUI_FILL, .height = CUI_FILL) {
-            if (test_scroll >= 0 && test_scroll_frames-- > 0) cui_scroll_jump(ui, "bp-scroll", test_scroll);
-            cui_column(ui, .width = CUI_FILL, .pad = 14, .gap = 10) {
-                if (BP.tab == TAB_MEMORY) ui_bot_memory_panel(ui, b->id);
-                else if (BP.tab == TAB_AUTOS) ui_bot_automations_panel(ui, b->id);
-                else if (b->role) ui_role_panel(ui, b->role);
-            }
+            ui_bot_page_test_scrolled(ui, "bp-scroll");
+            cui_column(ui, .width = CUI_FILL, .pad = 14, .gap = 10) { ui_bot_memory_panel(ui, b->id); }
         }
     }
 }
@@ -368,47 +309,8 @@ static void ask_new(cui_ctx *ui) {   /* "start a new main conversation?" */
     if (!open) BP.ask_new = 0;
 }
 
-/* a bot with no home yet, picked in the sidebar: "give it a home?" (its own conversations, memory, automations) */
-void ui_bot_page_ask_home(const char *role_id) { yb_snprintf(BP.ask_home, sizeof BP.ask_home, "%s", role_id ? role_id : ""); }
-
-void ui_bot_page_arrived(const ui_bot *b) {
-    if (!BP.wait_home[0] || !b->role || strcmp(b->role, BP.wait_home) || b->project <= 0 || !model_project(b->project)) return;
-    BP.wait_home[0] = 0;
-    ui_bot_page_open(b->id);
-}
-
-static void ask_home(cui_ctx *ui) {
-    const ui_role *r = ui_role_find(BP.ask_home);
-    if (!r || ui_bot_of_role(r->id)) { BP.ask_home[0] = 0; return; }
-    bool open = true;
-    char title[160];
-    TRF(title, sizeof title, botpage_home_title, TS("name", r->name));
-    kit_dialog(ui, title, &open, .width = 460, .description = TR(botpage_home_desc)) {
-        kit_dialog_footer(ui) {
-            if (kit_button(ui, "Cancel", TR(common_cancel), KIT_BUTTON_GHOST, true)) open = false;
-            if (kit_button(ui, "Make", TR(botpage_start), KIT_BUTTON_PRIMARY, true)) {
-                yc_msg *m = yc_msg_new(CMD_BOT_CREATE);
-                m->s4 = yb_strdup(r->id);
-                yc_core_send(m);
-                yb_snprintf(BP.wait_home, sizeof BP.wait_home, "%s", r->id);
-                open = false;
-            }
-        }
-    }
-    if (!open) BP.ask_home[0] = 0;
-}
-
 void ui_bot_page_dialogs(cui_ctx *ui) {
     if (BP.ask_new) ask_new(ui);
-    if (BP.ask_home[0]) ask_home(ui);
-}
-bool ui_bot_page_test_home_asked(void) { return BP.ask_home[0] != 0; }
-void ui_bot_page_test_make_home(void) {   /* self test: as if "Make its home" were clicked */
-    yc_msg *m = yc_msg_new(CMD_BOT_CREATE);
-    m->s4 = yb_strdup(BP.ask_home);
-    yc_core_send(m);
-    yb_snprintf(BP.wait_home, sizeof BP.wait_home, "%s", BP.ask_home);
-    BP.ask_home[0] = 0;
 }
 void ui_bot_page_test_new_main(int64_t bot) { BP.ask_new = bot; }
 
@@ -425,10 +327,14 @@ void ui_bot_page(cui_ctx *ui, ui_thread *t, const ui_bot *b) {
     if (was.w > 0 && was.w < w) w = was.w;
     static uint64_t drawn_frame;   /* (a frame without the page between: it is come to afresh) */
     uint64_t frame = cui_frame_count(ui);
-    if (BP.last_bot != b->id || frame > drawn_frame + 1) { BP.fresh = true; BP.last_bot = b->id; }
+    if (BP.last_bot != b->id || frame > drawn_frame + 1) {
+        BP.fresh = true;
+        if (BP.last_bot != b->id && !BP.want_panel) BP.view = BOT_VIEW_HOME;   /* (another bot's: its overview) */
+        BP.last_bot = b->id;
+    }
     drawn_frame = frame;
     bool on_bench = bench();   /* P5a: the workbench closed here: the place is empty (closing is closing), not the bot's panel */
-    if (BP.fresh) { BP.fresh = false; BP.shut = w < BOT_NARROW; BP.bench_was = on_bench; }   /* narrow: the conversation first, the panel on asking */
+    if (BP.fresh) { BP.fresh = false; BP.shut = w < BOT_NARROW && !BP.want_panel; BP.want_panel = false; BP.bench_was = on_bench; }   /* narrow: the conversation first, the panel on asking */
     if (BP.bench_was && !on_bench) BP.shut = true;
     BP.bench_was = on_bench;
     bool open = !BP.shut && !on_bench, narrow = w < BOT_NARROW, cover = open && narrow;
@@ -438,6 +344,7 @@ void ui_bot_page(cui_ctx *ui, ui_thread *t, const ui_bot *b) {
      * out at its full width and revealed as it grows; covering, the conversation under it fades out as it comes */
     float k = kit_fold_progress(ui, "bp-panel", open);
     if (k > 0.002f && k < 0.998f) moving_frames++;
+    BP.conv_w = narrow ? w : w - BOT_PANEL_W * k;
     /* (ui/layout/split.c) wide: the conversation follows as the panel grows; narrow: the panel comes over it, the
      * conversation laid out at the window's width, squeezed and fading */
     kit_split_begin(ui, &(kit_split_opts){ .box = { .id = "bot-page" }, .total = w, .size = BOT_PANEL_W, .k = k, .over = narrow,

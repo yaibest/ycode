@@ -7,6 +7,8 @@
 #   tools/android-test.sh                 build-client's library must be built (tools/build-client.sh android), an
 #                                         emulator or a device attached (adb devices)
 #   tools/android-test.sh --host-only     the host started and its address printed (YCODE_DIRECT=...), left running
+#   tools/android-test.sh --bots [--host-only]   a bot too, with things waiting for its owner (tests/phone_bots.py), and
+#                                         only the test that answers them (they fill the home page)
 #
 # Environment: YCODE_BIN_DIR (where ycoded and ycode_wireclient are; default build/), YCODE_TEST_PORT (default 47561),
 # YCODE_TEST_BIND (the address the host listens on; default 127.0.0.1), YCODE_TEST_DIR (the scratch folder; default a
@@ -17,8 +19,8 @@ BIN=${YCODE_BIN_DIR:-$ROOT/build}
 PORT=${YCODE_TEST_PORT:-47561}
 BIND=${YCODE_TEST_BIND:-127.0.0.1}
 W=${YCODE_TEST_DIR:-$(mktemp -d "${TMPDIR:-/tmp}/ycode-android-test.XXXXXX")}
-HOST_ONLY=0
-[ "${1:-}" = --host-only ] && HOST_ONLY=1
+HOST_ONLY=0 BOTS=0
+for a in "$@"; do case $a in --host-only) HOST_ONLY=1 ;; --bots) BOTS=1 ;; *) echo "android-test: $a?" >&2; exit 2 ;; esac; done
 for b in ycoded ycode_wireclient; do
     [ -x "$BIN/$b" ] || { echo "android-test: no $BIN/$b (cmake --build build --target ycoded ycode_wireclient)" >&2; exit 1; }
 done
@@ -48,6 +50,13 @@ for p in hello-app webshop; do
     printf 'hello t\nsendf CMD_ADD_PROJECT s1=%s\nexpect EV_PROJECT 10000\n' "$W/projs/$p" | "$BIN/ycode_wireclient" --spawn "$W/ssh" >/dev/null \
         || { echo "android-test: adding $p to the host failed" >&2; exit 1; }
 done
+if [ $BOTS = 1 ]; then   # (made by the core, the rest put in with it stopped; the next connection starts it again)
+    printf 'hello t\nsendf CMD_SETTINGS_SET s1=bots.enabled s2=true seq=1\nsendf CMD_BOT_CREATE s1=Helper s2=mock s3=You_help.\nexpect EV_BOT 10000\npause 1500\n' | "$BIN/ycode_wireclient" --spawn "$W/ssh" >/dev/null \
+        || { echo "android-test: making a bot on the host failed" >&2; exit 1; }
+    stop; sleep 2
+    "$PY" -I "$ROOT/tests/phone_bots.py" "$W/data"
+    printf 'hello t\n' | "$BIN/ycode_wireclient" --spawn "$W/ssh" >/dev/null
+fi
 KEY=$("$BIN/ycoded" remote key)
 [ ${#KEY} -eq 64 ] || { echo "android-test: no direct key from the host" >&2; exit 1; }
 DIRECT=10.0.2.2:$PORT:$KEY
@@ -55,4 +64,6 @@ echo "android-test: host up in $W (port $PORT)"
 if [ $HOST_ONLY = 1 ]; then echo "YCODE_DIRECT=$DIRECT"; exit 0; fi
 
 cd "$ROOT/apps/android"
-${GRADLE:-./gradlew} --no-daemon :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.YCODE_DIRECT="$DIRECT"
+${GRADLE:-./gradlew} --no-daemon :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.YCODE_DIRECT="$DIRECT" \
+    $([ $BOTS = 1 ] && echo -Pandroid.testInstrumentationRunnerArguments.YCODE_BOTS=1 -Pandroid.testInstrumentationRunnerArguments.class=best.yai.ycode.FlowTest#botsWaiting)
+[ $BOTS = 0 ] || { sleep 1; "$PY" -I "$ROOT/tests/phone_bots.py" "$W/data" check; }

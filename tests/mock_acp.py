@@ -44,6 +44,7 @@ CONFIG = [
     {"id": "_speed", "name": "Speed", "category": "_speed", "type": "select", "currentValue": "default",
      "options": [{"value": "default", "name": "Standard"}, {"value": "fast", "name": "Fast", "description": "2x speed, increased usage"}]},
 ]
+FULL = "--dangerously-skip-permissions" in sys.argv   # batch 21: started for full access, as agy: it asks nothing, its modes the same
 sessions = {}
 USAGE = {"inputTokens": 100, "outputTokens": 20, "totalTokens": 150, "cachedReadTokens": 30}   # J54: a prompt's (omp's shape)
 
@@ -162,7 +163,7 @@ def run_prompt(rid, sid, text):
         write = {"sessionUpdate": "tool_call", "toolCallId": tc, "title": ("run: " if "unmatched" in text else "Bash: ") + cmd, "kind": "execute",
                  "status": "pending", "rawInput": {"command": cmd}}
     update(sid, write)
-    if CONFIG[0]["currentValue"] == "auto" or ("steady" in text and steer_on()):   # (AM5's steer test: nobody answers there)
+    if CONFIG[0]["currentValue"] == "auto" or FULL or ("steady" in text and steer_on()):   # (AM5's steer test: nobody answers there)
         allowed = True
     else:
         ask = {"sessionId": sid,
@@ -189,8 +190,8 @@ def run_prompt(rid, sid, text):
                      "content": [{"type": "content", "content": {"type": "text", "text": "The user rejected the write"}}]})
     plan[0]["status"] = "completed"; plan[1]["status"] = "in_progress"
     update(sid, {"sessionUpdate": "plan", "entries": plan})
-    answer = ("Done. I %s `mock-output.txt`.\n\n- model: **%s**\n- mode: %s\n\n```c\nint main(void) { return 0; }\n```\n"
-              % ("wrote" if allowed else "did **not** write", CONFIG[1]["currentValue"], CONFIG[0]["currentValue"]))
+    answer = ("Done. I %s `mock-output.txt`.\n\n- model: **%s**\n- mode: %s%s\n\n```c\nint main(void) { return 0; }\n```\n"
+              % ("wrote" if allowed else "did **not** write", CONFIG[1]["currentValue"], CONFIG[0]["currentValue"], " (started for full access)" if FULL else ""))
     if "rich markdown" in text or "paced" in text:   # every block kind, for selecting across them (selftest MDSELECT)
         answer = ("## Heading two\n\nA paragraph with `inline code` and a [link](https://example.com).\n\n"
                   "| Name | Value |\n|---|---|\n| alpha | 1 |\n| beta | 2 |\n\n"

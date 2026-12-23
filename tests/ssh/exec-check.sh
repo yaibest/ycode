@@ -44,7 +44,7 @@ def s(i, name, user, level, **k):
              sudo_ask=True, write_ask=True, own_ssh=0, note="", rules=[], projects=[1])
     d.update(k); return d
 json.dump(dict(version=1, servers=[
-    s("lvask001", "ask", "mate", 1, note="The app is in /srv/app."), s("lvread01", "read", "mate", 2), s("lvall001", "all", "ops", 3),
+    s("lvask001", "ask", "mate", 1, note="The app is in /srv/app.", projects=[1, 2]), s("lvread01", "read", "mate", 2), s("lvall001", "all", "ops", 3, projects=[1, 2]),
     s("lvwrite1", "write", "ops", 3, write_ask=False), s("lvnoisy1", "noisy", "s_bash", 3, write_ask=False), s("lvprod01", "prod", "ops", 2, tag=2), s("lvoff001", "off", "ops", 0), s("lvother1", "other", "ops", 3, projects=[99]),
     s("lvown001", "own", "ops", 1, own_ssh=1, host="own.example.com")]), open(sys.argv[1], "w"))
 P
@@ -68,7 +68,7 @@ printf 'hello t\nsendf CMD_ADD_PROJECT s1=%s\nexpect EV_PROJECT 10000\n' "$P" | 
 N=0
 run() {
     local name=$1 cfg=$2 ops=$3; N=$((N + 1)); F=ops-$N.json; R=
-    OUT=$( { echo "hello t"; printf 'sendf CMD_NEW_THREAD project=1 s1=mock-claude s2=%s%s\n' "$(enc "ycode ops: $F $ops")" "$([ "$cfg" = - ] || echo " s4=$(enc "$cfg")")"
+    OUT=$( { echo "hello t"; printf 'sendf CMD_NEW_THREAD project=%s s1=mock-claude s2=%s%s\n' "${PROJ:-1}" "$(enc "ycode ops: $F $ops")" "$([ "$cfg" = - ] || echo " s4=$(enc "$cfg")")"
              echo "expect EV_THREAD 10000"; cat; } | wire); r=$?
     [ $r = 0 ] || check "$name (its steps)" 1 "$OUT"
     for i in $(seq 300); do [ -s "$D/$F" ] && break; [ -n "${NORESULT:-}" ] && break; sleep 0.1; done
@@ -154,6 +154,27 @@ run "plan mode" '{"mode":"plan"}' '[{"tool":"ssh_exec","args":{"host":"all","com
 noperm 3000
 E1
 has "a conversation that only reads: only what reads runs, level all or not" '"only reads" in r[1]["text"] and "exit 0" in r[2]["text"]'
+
+# a bot (batch 21): full access is its agent's own mode; a server is asked about all the same. Project 2: its home
+printf 'hello t\nsendf CMD_SETTINGS_SET s1=bots.enabled s2=true\nsendf CMD_BOT_CREATE s1=Ops s2=mock-claude\npause 1500\n' | wire > "$W/bot.txt"
+PROJ=2 run "a bot" - '[{"tool":"ssh_exec","args":{"host":"ask","command":"id -un","why":"x"}}]' <<E1
+perm 10000
+pause 1500
+sendf CMD_PERMISSION thread=@ seq=@ s1=allow
+E1
+has "a bot with full access: the person is asked, nothing answers for them" 'r[1]["secs"] > 1.4 and "mate" in t'
+q() { "$PY" -I -c 'import sqlite3, sys; c = sqlite3.connect(sys.argv[1]); r = c.execute(sys.argv[2]).fetchone(); c.commit(); print(r)' "$D/state.sqlite" "$1" 2>&1; }
+BT=$(q "SELECT max(id) FROM threads WHERE project_id = 2" | tr -dc 0-9)
+MODE=$(q "SELECT coalesce(config_now, '') || coalesce(want_config, '') FROM threads WHERE id = $BT")
+grep -q bypassPermissions <<<"$MODE"; check "... and its mode was the widest" $? "$MODE"
+# others speak in it (a group, a member's chat): it has its own folder only, no server, not even one that asks nothing
+kill "$CORE"; wait "$CORE" 2>/dev/null
+q "UPDATE threads SET bot_low = 1 WHERE id = $BT" > /dev/null 2>&1
+start_core
+OUT=$(printf 'hello t\nsendf CMD_PROMPT thread=%s s1=%s\nnoperm 4000\n' "$BT" "$(enc 'ycode ops: low.json [{"tool":"ssh_hosts"},{"tool":"ssh_exec","args":{"host":"all","command":"id","why":"x"}}]')" | wire)
+for i in $(seq 100); do [ -s "$D/low.json" ] && break; sleep 0.1; done
+R=$(cat "$D/low.json" 2>/dev/null)
+has "a bot's conversation others speak in: no server is there" 't.count("No server is open") == 2'
 fi
 if [ $PART = 3 ]; then
 run "sudo" - '[{"tool":"ssh_exec","args":{"host":"ask","command":"id -un; echo in: $(timeout 1 cat)","sudo":true,"why":"x"}},{"tool":"ssh_exec","args":{"host":"ask","command":"id -un","sudo":true,"why":"x"}}]' <<E1

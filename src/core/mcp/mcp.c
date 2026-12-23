@@ -10,6 +10,7 @@
  *   wait_thread    held until that thread's turn ends (no polling: the agents' one lesson), or a timeout
  * The person still sees every thread, and an agent's MCP calls ask for permission as its other tools do. */
 #include "core/core_internal.h"
+#include "core/agent/roles.h"
 #include "core/store.h"
 #include "core/mcp/http.h"
 #include "core/mcp/mcp.h"
@@ -28,6 +29,7 @@
 #define MCP_STARTS 8          /* threads one thread may start (G40: counted from threads.origin, a restart gives no more) */
 #define MCP_WAIT_DEFAULT 30   /* wait_thread's timeout, seconds, unless asked (at most MCP_WAIT_MAX). G42: short; a thread's end */
 #define MCP_WAIT_MAX 45       /* wakes the one that started it (G41), so it does not wait its turn away */
+#define MCP_LOOK_SECONDS 45     /* an automation's first look (its check has 60 s): answered without it after this (a client may give a tool a minute) */
 #define MCP_MEMORY_SECONDS 30   /* a memory tool's answer (its file written on the IO lane) waits at most this long */
 #define REPORT_REPLY (8u << 10)   /* G43: a report's reply, cut there (read_thread has it whole) */
 #define MCP_READ_MAX (64u << 10)   /* read_thread's text, its newest part kept */
@@ -40,9 +42,11 @@ typedef struct conn {
     bool closing;
     /* a request held (wait_thread, or read_thread while the items are read) */
     int held;                 /* 0 none, 1 wait, 2 read, 3 start (its worktree being made), 4 memory, 5 ask (J57: tell_driver
-                               * waiting for its driver's answer; held_thread the one asking), 6 a server's tool (srv) */
+                               * waiting for its driver's answer; held_thread the one asking), 6 an automation's first look (held_auto),
+                               * 7 a server's tool (srv) */
     yc_srvwait srv;
     int64_t held_thread;
+    int64_t held_auto;        /* 6: the automation */
     int64_t held_by;          /* the thread whose call it is (G47: who waits for whom) */
     int ask;                  /* 5: the question's number (send_to_thread's reply_to) */
     char *answer;             /* 5: the answer come, waiting for a place among the agents at work (G46) */
@@ -88,89 +92,24 @@ static token *token_of(const char *auth) {
 
 /* ---- G45: a started thread's permission mode is the asker's, never wider ---- */
 
-/* the permission modes the agents name, strictest first (0 plans only, 1 asks for every change, 2 edits without
- * asking, 3 runs anything); -1 a name not known (never chosen for a thread started by another) */
-int yc_mode_rank(const char *v) {
-    static const struct { const char *name; int rank; } R[] = {
-        { "plan", 0 }, { "read-only", 0 },
-        { "default", 1 }, { "untrusted", 1 }, { "ask", 1 },
-        { "acceptEdits", 2 }, { "on-request", 2 }, { "workspace-write", 2 }, { "auto-edit", 2 }, { "agent", 2 },
-        { "never", 3 }, { "danger-full-access", 3 }, { "bypassPermissions", 3 }, { "full-auto", 3 }, { "auto", 3 }, { "yolo", 3 }, { "dontAsk", 3 },
-    };
-    for (size_t i = 0; v && i < sizeof R / sizeof R[0]; i++) if (!strcmp(R[i].name, v)) return R[i].rank;
-    return -1;
-}
-
-/* the value of a configOptions JSON's option of this category ("mode"), into out; false none */
-static bool current_of(const char *json, char *out, size_t cap) {
-    yyjson_doc *d = json ? yyjson_read(json, strlen(json), 0) : NULL;
-    size_t i, n;
-    yyjson_val *o;
-    bool got = false;
-    yyjson_arr_foreach(yyjson_doc_get_root(d), i, n, o) {
-        const char *c = ya_jstr(o, "category"), *v = ya_jstr(o, "currentValue");
-        if (c && v && !strcmp(c, "mode")) { yb_snprintf(out, cap, "%s", v); got = true; break; }
-    }
-    yyjson_doc_free(d);
-    return got;
-}
-
 /* the mode for a thread of `agent` started by `caller`, asked (NULL: none) or not: *err a refusal; the result malloc'd
  * ({"mode": value}, the new thread's choices) or NULL to leave it as its agent starts (nothing known of it) */
-/* a JSON object's text with key set to a string (json NULL: a new object) */
-static char *yc_json_with(const char *json, const char *key, const char *value) {
-    yyjson_doc *d = json ? yyjson_read(json, strlen(json), 0) : NULL;
-    yyjson_mut_doc *md = yyjson_mut_doc_new(NULL);
-    yyjson_mut_val *o = yyjson_is_obj(yyjson_doc_get_root(d)) ? yyjson_val_mut_copy(md, yyjson_doc_get_root(d)) : yyjson_mut_obj(md);
-    yyjson_mut_doc_set_root(md, o);
-    yyjson_mut_obj_remove_key(o, key);
-    yyjson_mut_obj_add_strcpy(md, o, key, value);
-    char *s = yyjson_mut_write(md, 0, NULL);
-    yyjson_mut_doc_free(md);
-    yyjson_doc_free(d);
-    return s;
-}
-
-/* its permission mode now (reported, else as chosen), into cap */
-static void mode_of(const yc_thread *t, char *cap, size_t n) {
-    cap[0] = 0;
-    if (current_of(t->config_json, cap, n) || !t->want_config) return;
-    yyjson_doc *d = yyjson_read(t->want_config, strlen(t->want_config), 0);
-    const char *v = ya_jstr(yyjson_doc_get_root(d), "mode");
-    if (v) yb_snprintf(cap, n, "%s", v);
-    yyjson_doc_free(d);
-}
-int yc_thread_mode_rank(const yc_thread *t) { char m[64]; mode_of(t, m, sizeof m); return m[0] ? yc_mode_rank(m) : -1; }
-
 static char *child_choices(yc_thread *caller, const char *agent, const char *asked, const char **err) {
     *err = NULL;
-    char cap[64] = "";
-    mode_of(caller, cap, sizeof cap);
-    int top = cap[0] && yc_mode_rank(cap) >= 0 ? yc_mode_rank(cap) : 1;   /* not known: asking for every change */
-    if (asked && yc_mode_rank(asked) > top) { *err = "That permission mode is wider than this thread's own: a started thread may not have more."; return NULL; }
-    if (asked && yc_mode_rank(asked) < 0) { *err = "No such permission mode."; return NULL; }
-    int limit = asked ? yc_mode_rank(asked) : top;
-    /* the agent's own modes (as it last reported them): the widest one within the limit */
-    const char *opts = yc_agent_opts_of(agent);
-    yyjson_doc *d = opts ? yyjson_read(opts, strlen(opts), 0) : NULL;
-    size_t i, n, j, k;
-    yyjson_val *o, *c;
-    const char *best = NULL;
-    int best_rank = -1;
-    yyjson_arr_foreach(yyjson_doc_get_root(d), i, n, o) {
-        const char *cat = ya_jstr(o, "category");
-        if (!cat || strcmp(cat, "mode")) continue;
-        yyjson_arr_foreach(yyjson_obj_get(o, "options"), j, k, c) {
-            const char *v = ya_jstr(c, "value");
-            int r = yc_mode_rank(v);
-            if (r >= 0 && r <= limit && r > best_rank) { best = v; best_rank = r; }
-        }
-    }
+    char *cap = yc_thread_mode(caller);
+    int rank = yc_mode_rank(cap), top = rank >= 0 ? rank : 1;   /* not known: asking for every change */
+    bool full = yc_mode_full(cap);
+    if (caller->bot_low && top > YC_MODE_LOW) { top = YC_MODE_LOW; full = false; }
     char *out = NULL;
-    if (best) out = yb_printf("{\"mode\":\"%s\"}", best);
-    else if (!d && caller->agent && !strcmp(caller->agent, agent) && (asked || cap[0])) out = yb_printf("{\"mode\":\"%s\"}", asked ? asked : cap);
-    yyjson_doc_free(d);
-    if (!out && !d) *err = NULL;   /* nothing known of that agent's modes: it starts as it does (its own default) */
+    if (asked && yc_mode_rank(asked) > top) *err = "That permission mode is wider than this thread's own: a started thread may not have more.";
+    else if (asked && yc_mode_rank(asked) < 0) *err = "No such permission mode.";
+    else {
+        char *best = yc_mode_within(agent, asked ? yc_mode_rank(asked) : top, asked ? yc_mode_full(asked) && full : full);
+        if (best) out = yb_printf("{\"mode\":\"%s\"}", best);
+        else if (caller->agent && !strcmp(caller->agent, agent) && (asked || cap)) out = yb_printf("{\"mode\":\"%s\"}", asked ? asked : cap);
+        free(best);   /* (none, another agent: nothing known of its modes: it starts as it does, its own default) */
+    }
+    free(cap);
     return out;
 }
 
@@ -333,6 +272,40 @@ static const char REPLY_TOOL[] =
     "last message is still sent as the answer at the end (end it with NO_REPLY to send nothing more).\",\"inputSchema\":{\"type\":"
     "\"object\",\"properties\":{\"text\":{\"type\":\"string\"}},\"required\":[\"text\"]}}";
 
+/* batch 21 BT5, BT7: a bot's own conversations only (not the workers it sends out) */
+#define WHEN_ARGS "\"schedule\":{\"type\":\"string\",\"description\":\"When it repeats: 5 fields of cron in local time, e.g. 0 9 * * 1-5 (9:00 on weekdays), " \
+    "* * * * * with a check (looked at every minute). Without a check, every 5 minutes at most.\"}," \
+    "\"at\":{\"type\":\"string\",\"description\":\"One time instead of a schedule, local: 2026-12-24 18:00, 18:00 (the next one), or from now +30m, +2h, +3d.\"}," \
+    "\"check\":{\"type\":\"string\",\"description\":\"A shell command run in your folder first, with your login environment, 60 s at most. It costs no tokens. What it prints is given to you.\"}," \
+    "\"check_when\":{\"type\":\"string\",\"enum\":[\"success\",\"changed\"],\"description\":\"success (default): you are woken when it exits 0. changed: when it exits 0 and prints something else than " \
+    "last time (print only what matters: no times, no counters).\"}," \
+    "\"once\":{\"type\":\"boolean\",\"description\":\"Over after the first time it wakes you: to wait for something.\"}," \
+    "\"until\":{\"type\":\"string\",\"description\":\"When it ends, written as at. With once and a check you are told then that it did not come.\"}," \
+    "\"runs_in\":{\"type\":\"string\",\"enum\":[\"main\",\"new\"],\"description\":\"Your main conversation, or a new one each time. Default: main when made there, else new.\"}," \
+    "\"permission\":{\"type\":\"string\",\"enum\":[\"same\",\"low\"],\"description\":\"low: its runs may do less than you may. For what strangers can write to (public issues, mail).\"}"
+static const char AUTO_TOOLS[] =
+    ",{\"name\":\"list_automations\",\"description\":\"Your automations: id, name, state, when and the next time, check, the last run; what waits for your owner to "
+    "agree; and the local time now.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}},"
+    "{\"name\":\"create_automation\",\"description\":\"Have yourself woken later: a reminder (at), something repeated (schedule), or something waited for or watched (schedule "
+    "and check: woken only when the check says so, no tokens until then). ycode keeps it when this session ends, which your CLI's own timers do not: use this, never those, and never sleep "
+    "or poll in a turn. Answers with the next time and what the check says now. In a turn your owner did not begin it waits for them to agree.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{"
+    "\"name\":{\"type\":\"string\",\"description\":\"A few words your owner knows it by.\"},"
+    "\"prompt\":{\"type\":\"string\",\"description\":\"What to do when woken, complete on its own: ids, links, whom to tell.\"}," WHEN_ARGS "},\"required\":[\"name\",\"prompt\"]}},"
+    "{\"name\":\"update_automation\",\"description\":\"Change one of your automations: only the fields given. enabled false turns it off (a run may do so to its own automation: "
+    "what it waited for has come).\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"integer\"},\"name\":{\"type\":\"string\"},\"prompt\":{\"type\":\"string\"},"
+    "\"enabled\":{\"type\":\"boolean\"}," WHEN_ARGS "},\"required\":[\"id\"]}},"
+    "{\"name\":\"delete_automation\",\"description\":\"Delete one of your automations (a run may delete its own).\",\"inputSchema\":{\"type\":\"object\",\"properties\":{"
+    "\"id\":{\"type\":\"integer\"}},\"required\":[\"id\"]}},"
+    "{\"name\":\"ask_owner\",\"description\":\"Ask your owner something you may not decide (AGENTS.md says what). They get it wherever they are. It does not wait: end your turn after it; "
+    "the answer comes to you here as a message, maybe much later. Decide everything else yourself.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{"
+    "\"question\":{\"type\":\"string\",\"description\":\"One sentence they can answer without reading this conversation.\"},"
+    "\"options\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"description\":\"2 to 4 short answers to pick from (they may write another); leave it out for an open question.\"},"
+    "\"detail\":{\"type\":\"string\",\"description\":\"What they need to decide: what changed, the risk, a link.\"}},\"required\":[\"question\"]}},"
+    "{\"name\":\"set_purpose\",\"description\":\"Write who you are: what you are for and how you work, the part of your system prompt that is about you (all of it: it takes the place of "
+    "what is there). For when you have learned it from your owner, not for facts (remember) or how-tos (skills/). Where your owner wrote it themselves, or in a turn they did not begin, it is "
+    "put to them to agree to.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"purpose\":{\"type\":\"string\",\"description\":\"A few sentences, written to yourself (\\\"You ...\\\"), "
+    "1500 characters at most.\"}},\"required\":[\"purpose\"]}}";
+
 /* J57: a thread another drives only */
 static const char TELL_TOOL[] =
     ",{\"name\":\"tell_driver\",\"description\":\"Tell the thread that drives you (it started you with start_thread) something "
@@ -348,12 +321,19 @@ static const char PROJ_TOOL[] =
     "read_thread), as the person set them for you: id, name, folder, threads working there now.\",\"inputSchema\":{\"type\":\"object\","
     "\"properties\":{}}}";
 
+/* BT10: a bot named with @ in a thread of elsewhere, at work for it: it is still the bot (its memory, its automations, though
+ * only to propose: the turn is not its owner's), where a worker sent out from its own home is not */
+static bool asked_elsewhere(const yc_thread *t) {
+    const yc_thread *d = t && t->driven > 0 ? yc_thread_get(t->driven) : NULL;
+    return d && !t->worktree && d->project != t->project && yc_bot_of_project(t->project);
+}
+
 static void send_tools(conn *c, const char *id, const yc_thread *me) {
     bool mem = me && !me->worktree && yc_bot_of_project(me->project), tell = me && me->driven > 0;
     bool srv = yc_srvtools_offered(me);   /* plan 22: a server open to it */
     if (!mem && !tell && !srv) { send_result(c, id, TOOLS); return; }
-    char *all = yb_printf("%.*s%s%s%s%s%s]}", (int)(sizeof TOOLS - 1 - 2), TOOLS, tell ? TELL_TOOL : "", mem ? MEM_TOOLS : "", mem ? PROJ_TOOL : "",
-                          mem ? REPLY_TOOL : "", srv ? yc_srvtools_list() : "");   /* (TOOLS ends "]}") */
+    char *all = yb_printf("%.*s%s%s%s%s%s%s]}", (int)(sizeof TOOLS - 1 - 2), TOOLS, tell ? TELL_TOOL : "", mem ? MEM_TOOLS : "", mem ? PROJ_TOOL : "",
+                          mem ? REPLY_TOOL : "", mem && (!tell || asked_elsewhere(me)) ? AUTO_TOOLS : "", srv ? yc_srvtools_list() : "");   /* (TOOLS ends "]}") */
     send_result(c, id, all);
     free(all);
 }
@@ -370,15 +350,19 @@ static const char *status_name(const yc_thread *t) {
 static int64_t home_bot(const yc_thread *caller) { return caller && !caller->worktree ? yc_bot_of_project(caller->project) : 0; }
 static bool reaches(const yc_thread *caller, int64_t project) {
     if (project == caller->project) return true;
+    if (caller->bot_low) return false;   /* BT3: others speak in it: its own folder only */
     int64_t bot = home_bot(caller);
     return bot && yc_bot_may_go(bot, project);
 }
 
+/* BT3: a thread others speak in sees itself and what it started, not its owner's nor the bot's other conversations */
+static bool sees(const yc_thread *caller, const yc_thread *t) { return !caller->bot_low || t->id == caller->id || t->origin == caller->id || t->id == caller->origin; }
+
 /* the thread asked about, if the caller may see it: a project it reaches, not a sub-agent's conversation */
 static yc_thread *visible(const token *me, int64_t id) {
     yc_thread *caller = (yc_thread *)me, *t = yc_thread_get(id);
-    if (!caller || !t || t->parent || !reaches(caller, t->project)) return NULL;
-    return t;
+    if (!caller || !t || t->parent || !(reaches(caller, t->project) || t->id == caller->origin)) return NULL;   /* (the thread it was sent from: its background) */
+    return sees(caller, t) ? t : NULL;
 }
 
 static char *last_reply(const yc_thread *t, bool *failed) {
@@ -545,6 +529,17 @@ void yc_mcp_memory_done(int64_t thread, const char *text, bool error) {
         }
 }
 
+static void answer_auto(conn *c, const char *text) {
+    send_tool(c, c->held_id, text, false);
+    c->held = 0;
+    free(c->held_id);
+    c->held_id = NULL;
+}
+
+void yc_mcp_auto_done(int64_t id, const char *text) {   /* BT5: an automation's check looked at the first time */
+    for (conn *c = conns; c; c = c->next) if (c->held == 6 && c->held_auto == id) { answer_auto(c, text); drain(c); return; }
+}
+
 void yc_mcp_worktree_settled(yc_thread *t, bool ready) {
     (void)ready;
     for (conn *c = conns; c; c = c->next)
@@ -553,7 +548,7 @@ void yc_mcp_worktree_settled(yc_thread *t, bool ready) {
 
 /* a held server's tool may have its answer now: looked at on the next turn of the loop */
 void yc_mcp_poke(void) {
-    for (conn *c = conns; c; c = c->next) if (c->held == 6 && !uv_is_closing((uv_handle_t *)&tick)) { uv_timer_start(&tick, on_tick, 0, 100); return; }
+    for (conn *c = conns; c; c = c->next) if (c->held == 7 && !uv_is_closing((uv_handle_t *)&tick)) { uv_timer_start(&tick, on_tick, 0, 100); return; }
 }
 
 static void hold(conn *c, int what, int64_t thread, double seconds, const char *id) {
@@ -663,7 +658,7 @@ static void call_tool(conn *c, token *me, const char *id, yyjson_val *params) {
         bool error = false;
         yc_srvwait w;
         if (yc_srvtool_call(caller, name, args, &w, &text, &error)) { send_tool(c, id, text, error); free(text); }
-        else { hold(c, 6, caller->id, 3600, id); c->srv = w; }
+        else { hold(c, 7, caller->id, 3600, id); c->srv = w; }
         return;
     }
     if (!strcmp(name, "list_projects")) {   /* J55: a bot's home */
@@ -679,7 +674,7 @@ static void call_tool(conn *c, token *me, const char *id, yyjson_val *params) {
         if (!where) { send_tool(c, id, perr, true); free(perr); return; }
         yb_buf b = { 0 };
         for (yc_thread *t = CORE.threads; t; t = t->next) {
-            if (t->parent || t->project != where) continue;
+            if (t->parent || t->project != where || !sees(caller, t)) continue;
             char *facts = t->origin == caller->id ? yc_thread_facts(t) : NULL;   /* J54: of the ones it started: model, spending */
             char *line = yb_printf("%lld\t%s\t%s\t%s%s%s%s\n", (long long)t->id, t->title ? t->title : "", t->agent ? t->agent : "?", status_name(t),
                                    t->id == caller->id ? "\t(this thread)" : t->driven == caller->id ? "\t(you drive it)" : "",
@@ -738,6 +733,27 @@ static void call_tool(conn *c, token *me, const char *id, yyjson_val *params) {
         else send_tool(c, id, now ? now : "?", true);
         free(now);
         return;
+    }
+    if (strstr(name, "_automation") || !strcmp(name, "ask_owner") || !strcmp(name, "set_purpose")) {   /* BT5, BT7, BT9: a bot's own conversations */
+        static const char *const NAMES[] = { "list_automations", "create_automation", "update_automation", "delete_automation", "ask_owner", "set_purpose" };
+        size_t k = 0;
+        while (k < sizeof NAMES / sizeof NAMES[0] && strcmp(NAMES[k], name)) k++;
+        if (k < sizeof NAMES / sizeof NAMES[0]) {
+            bool worker = caller->driven > 0 && !asked_elsewhere(caller);
+            if (!home_bot(caller) || worker) {
+                send_tool(c, id, worker ? "That is for the thread that drives you: ask it with tell_driver." : "That is for a bot's own conversations.", true);
+                return;
+            }
+            char *now = NULL;
+            bool error = false;
+            int64_t aid = 0;
+            if (!strcmp(name, "ask_owner")) now = yc_ask_tool(caller, args, &error);
+            else if (!strcmp(name, "set_purpose")) now = yc_purpose_tool(caller, args, &error);
+            else if (yc_auto_tool(caller, name, args, &now, &error, &aid)) { hold(c, 6, caller->id, MCP_LOOK_SECONDS, id); c->held_auto = aid; return; }
+            send_tool(c, id, now, error);
+            free(now);
+            return;
+        }
     }
     if (!strcmp(name, "reply")) {   /* bot step 3: a line to the channel's chat now */
         int r = home_bot(caller) ? yc_botchan_reply_tool(caller, yyjson_get_str(yyjson_obj_get(args, "text"))) : 1;
@@ -805,26 +821,37 @@ static void call_tool(conn *c, token *me, const char *id, yyjson_val *params) {
         const char *task = yyjson_get_str(yyjson_obj_get(args, "task")), *agent = yyjson_get_str(yyjson_obj_get(args, "agent"));
         const char *role = yyjson_get_str(yyjson_obj_get(args, "role"));   /* J14: a role's id, or an agent's (its implicit role) */
         if (role && !*role) role = NULL;
+        int64_t bot = yc_role_is_bot(role) ? yc_bot_id_of(role) : 0;   /* BT10: a bot the person named: in its own folder, whatever is asked */
         char *perr = NULL;
-        int64_t where = project_arg(caller, args, &perr);   /* J55: another project (a bot's home, as the person allows) */
+        int64_t where = bot ? caller->project : project_arg(caller, args, &perr);   /* J55: another project (a bot's home, as the person allows) */
         if (!where) { send_tool(c, id, perr, true); free(perr); return; }
         if (role || agent) {   /* J13: who may be called (the person's naming always may) */
             const char *who = role ? role : agent;
             const char *no = yc_role_may_call(caller, who, yc_thread_named(caller, who));
             if (no) { send_tool(c, id, no, true); return; }
         }
-        const char *role_agent = role ? yc_role_agent(role) : NULL;
-        if (role && !role_agent && yc_agent_find(role)) { agent = role; role = NULL; }   /* an agent's id: its implicit role */
-        else if (role_agent) agent = role_agent;
+        if (bot && !(where = yc_bot_project(bot))) { send_tool(c, id, "That bot is not ready yet: its folder is being made. Try again in a moment.", true); return; }
+        if (role && !yc_role_exists(role) && yc_agent_find(role)) { agent = role; role = NULL; }   /* an agent's id: its implicit role */
+        else if (role && yc_role_agent(role)) agent = yc_role_agent(role);   /* (none of its own: the one asked for, or the caller's) */
         yyjson_val *wt = yyjson_obj_get(args, "worktree");
-        bool worktree = yyjson_is_bool(wt) ? yyjson_get_bool(wt) : role ? yc_role_worktree(role) : true;
+        bool worktree = bot ? false : yyjson_is_bool(wt) ? yyjson_get_bool(wt) : role ? yc_role_worktree(role) : true;
         if (!task || !*task) { send_tool(c, id, "A task is needed.", true); return; }
         if (me->origin) { send_tool(c, id, "A thread started by another one cannot start threads.", true); return; }
         if (started_by(me->id) >= MCP_STARTS) { send_tool(c, id, "This thread has started as many threads as it may.", true); return; }
         if (agent && !yc_agent_find(agent)) { send_tool(c, id, "No such agent.", true); return; }
+        if (!role && yc_bot_of_project(where) && yc_bot_agent(where)) agent = yc_bot_agent(where);   /* (in a bot's home with no role: it is the bot, on its agent) */
         const char *refusal = NULL;
         char *choices = child_choices(caller, agent ? agent : caller->agent, yyjson_get_str(yyjson_obj_get(args, "mode")), &refusal);
         if (refusal) { send_tool(c, id, refusal, true); free(choices); return; }
+        if (bot && !yc_bot_full_access(bot)) {   /* the lower of the asker's and its own */
+            bool answer;
+            char *own = yc_bot_start_mode(bot, agent ? agent : caller->agent, &answer), *now = NULL;
+            yyjson_doc *cd = choices ? yyjson_read(choices, strlen(choices), 0) : NULL;
+            now = yb_strdup(yyjson_get_str(yyjson_obj_get(yyjson_doc_get_root(cd), "mode")));
+            yyjson_doc_free(cd);
+            if (own && (!now || yc_mode_rank(own) < yc_mode_rank(now) || (yc_mode_full(now) && !yc_mode_full(own)))) { char *with = yc_json_with(choices, "mode", own); free(choices); choices = with; }
+            free(own); free(now);
+        }
         /* its model and effort: asked for (one the agent reported; a bot's own, when set, only if it lets them be
          * changed), else an agent's defaults (the person's, "agent itself" in Settings); a bot's own come in
          * cmd_new_thread (yc_role_want: under what is asked) */
@@ -1004,12 +1031,14 @@ static void on_tick(uv_timer_t *h) {
         if (c->held == 3) {   /* a start: its worktree's end answers it (yc_mcp_worktree_settled); this for one too slow */
             if (t->wt_state != YC_WT_PREPARING) answer_start(c, t);
             else if (now > c->held_until) { yc_wt_cancel(t); c->held_until = now + 60; }   /* the rollback's end answers */
+        } else if (c->held == 6) {   /* BT5: a first look too slow for a client's own limit */
+            if (now > c->held_until) { char *late = yc_auto_tool_late(c->held_auto); answer_auto(c, late); free(late); }
         } else if (c->held == 5) {   /* J57: an ask: its answer when there is a place (G46), its turn gone, or its time up */
             if (c->answer) { if (yc_agents_room()) answer_ask(c, t, c->answer, false); }
             else if (t->status != TH_RUNNING && t->status != TH_STARTING) answer_ask(c, t, "Your turn ended before an answer came.", true);
             else if (now > c->held_until)
                 answer_ask(c, t, "No one answered in time: go on with your own judgment, and say in your reply what you assumed.", false);
-        } else if (c->held == 6) {
+        } else if (c->held == 7) {
             char *text = NULL;
             bool error = false;
             if (yc_srvtool_poll(t, &c->srv, &text, &error)) { send_tool(c, c->held_id, text, error); free(text); c->held = 0; }

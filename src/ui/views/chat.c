@@ -8,6 +8,7 @@
 #include <ykit/toolrow.h>
 #include <ykit/askcard.h>
 #include "proto/items.h"
+#include "proto/evhead.h"
 #include <cui/cui_app.h>
 #include <math.h>
 #include <stdio.h>
@@ -1483,8 +1484,31 @@ static bool user_text_rich(cui_ctx *ui, const char *text, const char *files_json
     return true;
 }
 
+/* what ycode brings to a bot (an automation's run, a channel's message, an answer to what it asked) begins with a line for its
+ * agent (proto/evhead.h): here a small one over the words, in the person's language; the words' start, or text as it is */
+static const char *event_head(cui_ctx *ui, const char *text) {
+    yc_evhead h;
+    int kind = *text == '[' ? yc_evhead_read(text, strlen(text), &h) : YC_HEAD_NONE;
+    if (!kind) return text;
+    char line[320], what[200], when[16] = "";
+    yb_snprintf(what, sizeof what, "%.*s", (int)yb_utf8_cut(h.what, h.nwhat, 160), h.what);
+    if (h.nwhen >= 16) yb_snprintf(when, sizeof when, "%.5s %.5s", h.when + 5, h.when + 11);   /* "12-24 09:00" of "2026-12-24T09:00+0800" */
+    const char *icon = kind == YC_HEAD_SCHEDULE ? CUI_ICON_CLOCK : kind == YC_HEAD_CHANNEL ? CUI_ICON_MESSAGE_SQUARE : kind == YC_HEAD_ANSWER ? CUI_ICON_CIRCLE_CHECK : CUI_ICON_INFO;
+    if (kind == YC_HEAD_FIRST) yb_snprintf(line, sizeof line, "%s", TR(bothead_first));
+    else if (kind == YC_HEAD_ANSWER) TRF(line, sizeof line, bothead_answer, TS("question", what));
+    else if (kind == YC_HEAD_CHANNEL && h.nwho) yb_snprintf(line, sizeof line, "%s \xc2\xb7 %.*s", what, (int)yb_utf8_cut(h.who, h.nwho, 80), h.who);
+    else yb_snprintf(line, sizeof line, "%s", what);
+    cui_row(ui, .width = CUI_FILL, .justify = CUI_JUSTIFY_END, .gap = 6, .align = CUI_ALIGN_CENTER, .pad_bottom = 4) {
+        kit_text(ui, icon, .small = true, .tone = KIT_TONE_DIM, .nowrap = true);
+        cui_box(ui, .max_width = UI_CONTENT_WIDTH * 0.6f) { kit_text(ui, line, .small = true, .tone = KIT_TONE_DIM, .nowrap = true); }
+        if (*when) kit_text(ui, when, .small = true, .tone = KIT_TONE_DIM, .nowrap = true);
+    }
+    return text + h.body;
+}
+
 static void user_message(cui_ctx *ui, ui_thread *t, const ui_item *it, const char *text) {
     const kit_palette *p = kit_pal();
+    if (ui_bot_page_bot(t)) { text = event_head(ui, text); if (!*text) return; }
     size_t ql = quoted_len(text);
     cui_row(ui, .width = CUI_FILL, .justify = CUI_JUSTIFY_END) {
         cui_box(ui, .bg = kit_c(p->group_bg), .radius = 8, .pad = 12, .gap = 10, .max_width = UI_CONTENT_WIDTH * 0.8f) {
@@ -1789,6 +1813,7 @@ static void compact_item(cui_ctx *ui, const ui_item *it) {
 /* a note; a switch's (G26) can show what was sent to the new agent: the handoff whole, in a box that scrolls */
 #define SENT_MAX_H 320.0f
 static void info_item(cui_ctx *ui, ui_thread *t, ui_item *it, const char *text) {
+    if (ui_bot_card(ui, t, it, text)) return;   /* an automation of its bot's, what its bot asks (botcards.c) */
     kit_text(ui, yc_tr_core_rot(text), .small = true, .tone = KIT_TONE_DIM, .fill = true);
     if (it->title && !strcmp(it->title, "interrupted")) {   /* J50: cut off when the app went; "Continue" while nothing came after */
         if (t->nitems && t->items[t->nitems - 1].seq == it->seq && kit_link(ui, "continue", TR(chat_continue))) ui_cmd(CMD_CONTINUE, 0, t->id, NULL, NULL, 0, 0);

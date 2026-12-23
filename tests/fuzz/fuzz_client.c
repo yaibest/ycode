@@ -32,11 +32,11 @@ static char *str(void) {
 
 static const int KINDS[] = { EV_PROJECT, EV_PROJECT_GONE, EV_PROJECT_SUMMARY, EV_THREAD, EV_THREAD_GONE, EV_STATUS, EV_SUMMARY,
                              EV_MARKS, EV_CONFIG, EV_USAGE, EV_QUEUE, EV_ITEM, EV_APPEND, EV_TRUNCATE, EV_TOAST, EV_HELLO,
-                             EV_LINK, EV_NOTIFIER, EV_ATTACHED, EV_RES, EV_TERM_DATA, EV_TERM_EXIT };
+                             EV_LINK, EV_NOTIFIER, EV_ATTACHED, EV_RES, EV_TERM_DATA, EV_TERM_EXIT, EV_BOT, EV_BOT_GONE };
 /* the resources a view is made of (views.c res_key), each with the path its view key names */
 static const struct { int kind, n; const char *path; } RES[] = { { RK_ITEMS, 0, NULL }, { RK_PAGE, 0, NULL }, { RK_PAGE, 1, NULL },
     { RK_DIR, 0, "" }, { RK_FILE, 0, "a.c" }, { RK_CHANGES, 1, NULL }, { RK_CHANGES, 0, NULL }, { RK_DIFFFILE, 1, "a.c" },
-    { RK_DIFFFILE, 0, "a.c" }, { RK_FILEINDEX, 0, NULL }, { RK_BROWSE, 0, "" }, { RK_AGENTOPTS, 0, "mock" }, { RK_AGENTOPTS, 0, "pick:" }, { RK_AGENTOPTS, 1, "mock" } };
+    { RK_DIFFFILE, 0, "a.c" }, { RK_FILEINDEX, 0, NULL }, { RK_BROWSE, 0, "" }, { RK_AGENTOPTS, 0, "mock" }, { RK_AGENTOPTS, 0, "pick:" }, { RK_AGENTOPTS, 1, "mock" }, { RK_BOT_HOME, 0, NULL } };
 
 static void sent(yc_msg *m) { yc_msg_free(m); }
 
@@ -123,6 +123,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *d, size_t n) {
                     m->nblob = strlen(withhead);
                 }
             }
+            if (m->kind == EV_BOT) { m->i3 = 4 | (int)byte() << 8; m->seq = (int)byte() << 8 | (int)byte() << 16; }   /* (what waits for its owner) */
             cmodel_apply(m);
         }
         yc_msg_free(m);
@@ -131,8 +132,8 @@ int LLVMFuzzerTestOneInput(const uint8_t *d, size_t n) {
         ui_res_frame_end(round + 0.5);
         if (byte() % 4 == 0) cmodel_trim();
     }
-    if (cmodel_project_count() > YCC_PROJECTS || cmodel_thread_count() > YCC_THREADS || cmodel_app()->ntoasts > YCC_TOASTS) abort();
-    check("settings"); check("app"); check("projects"); check("agents"); check("agentopts:mock"); check("pick"); check("browse:"); check("inbox"); check("marked:archived"); check("marked:later"); check("slash:1:cmds:mock"); check("slash:0:cmds:"); check("edit:1:a.c"); check("find:a b"); check("find:"); check("image:1:512:a.png"); check("image:1:0:a.png"); check("head:1:262144:big.log"); check("wtsum:1"); check("usage:range=day;group=model"); check("quota:claude-code");
+    if (cmodel_project_count() > YCC_PROJECTS || cmodel_thread_count() > YCC_THREADS || cmodel_bot_count() > YCC_BOTS || cmodel_app()->ntoasts > YCC_TOASTS) abort();
+    check("settings"); check("app"); check("projects"); check("agents"); check("agentopts:mock"); check("pick"); check("browse:"); check("inbox"); (void)ycc_view_use("bots"); check("bots"); check("marked:archived"); check("marked:later"); check("slash:1:cmds:mock"); check("slash:0:cmds:"); check("edit:1:a.c"); check("find:a b"); check("find:"); check("image:1:512:a.png"); check("image:1:0:a.png"); check("head:1:262144:big.log"); check("wtsum:1"); check("usage:range=day;group=model"); check("quota:claude-code");
     char key[64];
     for (int i = 0; i < 8; i++) {
         snprintf(key, sizeof key, "threads:%d", i); check(key);

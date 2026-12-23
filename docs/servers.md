@@ -55,7 +55,7 @@
 
 **一次调用怎么走**：`ssh_exec` → `srvtools.c` 找服务器（id、名字，名字不分大小写）→ `yc_sshjob_new` 建任务 → `srvperm.c` 按 SV7 的顺序判断 → 放行就排队执行，要问就在会话里加一条 `IT_PERMISSION`（令牌 `srv:<任务号>`）→ 批准后跑的就是那个任务，不重新取参数。
 
-- **审批是 core 自己的**：`cmd_permission` 看到 `srv:` 开头的令牌交给 `yc_srvperm_answer`，不转给驱动。`yc_permission_auto`（代为同意、bot 的自动模式）碰到它直接返回。条目的内容是 JSON（`YC_SRV_ASK_KEY`），窗口画成卡片；手机和 bot 的渠道拿到的是 `yc_srvask_text` 变出的纯文字。渠道里放不下全文时只给“拒绝”和“不在这个会话里用”，不给同意，免得同意了没看全的命令。
+- **审批是 core 自己的**：`cmd_permission` 看到 `srv:` 开头的令牌交给 `yc_srvperm_answer`，不转给驱动。`yc_permission_auto`（代为同意、bot 的自动模式）碰到它直接返回。条目的内容是 JSON（`YC_SRV_ASK_KEY`），窗口画成卡片；手机和 bot 的渠道拿到的是 `yc_srvask_text` 变出的纯文字。渠道里放不下全文时只给“拒绝”和“不在这个会话里用”，不给同意，免得同意了没看全的命令。bot 的完全访问也照样要问；别人也在说话的 bot 会话（`bot_low`）看不到服务器（`sees_here`）。
 - **命令里看不见的东西都写出来**：控制字符写成 `\x1b`，零宽和改变方向的字符写成 `<U+202E>`。命令最长 16 KB，超过就拒绝，因为没法整条给人看。
 - **“总是允许”**按整条命令加文件夹比。sudo、“生产”没有这一项。
 - **“不在这个会话里用”**把会话 id 记进服务器的 `off`（最多 1000 个），管理页能看到有几个、一起清掉。由它开出来的会话也看不到：`yc_srvperm_sees` 沿着 `parent` / `origin` 往上每一层都要看得见。

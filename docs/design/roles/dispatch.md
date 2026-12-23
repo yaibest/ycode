@@ -189,4 +189,4 @@
   - G40 的界面（缩进）由 J19 取代；
   - G49 由 J15 做完；
   - “不照搬的”里提到的 `send_to_thread` 定下来了（J16）。
-- [bot](../bot/bot.md)：见[角色](roles.md) J7。
+- [bot](../bot/assistant.md)：点名 bot 见 BT1。

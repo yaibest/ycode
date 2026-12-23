@@ -148,13 +148,13 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     yc_flush_all();
     /* the catalog the agent's output made (catalog.c): the options worked out from it for a draft, for this thread, and
      * for a model of the input's own (the last part's first line), then written as it is kept */
-    char *o1 = yc_catalog_options(agent, NULL, NULL), *o2 = yc_catalog_options(agent, NULL, t);
+    char *o1 = yc_catalog_options(agent, NULL, NULL, 0), *o2 = yc_catalog_options(agent, NULL, t, 0);
     char model[64];
     size_t mn = (size_t)(end - s) < sizeof model - 1 ? (size_t)(end - s) : sizeof model - 1;
     memcpy(model, s, mn);
     model[mn] = 0;
     model[strcspn(model, "\n")] = 0;
-    char *o3 = yc_catalog_options(agent, model, t);
+    char *o3 = yc_catalog_options(agent, model, t, 0);
     free(o1); free(o2); free(o3);
     yc_catalog_flush();
 

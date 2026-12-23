@@ -18,7 +18,7 @@
 bool yc_srvperm_token(const char *token) { return token && !strncmp(token, TOKEN, sizeof TOKEN - 1); }
 
 static bool sees_here(const yc_thread *t, const yc_srv *s) {
-    if (s->level == YC_SRV_LEVEL_OFF) return false;
+    if (s->level == YC_SRV_LEVEL_OFF || t->bot_low) return false;   /* (bot_low: others speak in it (batch 21 BT3): its own folder only) */
     for (int i = 0; i < s->noff; i++) if (s->off[i] == t->id) return false;
     for (int i = 0; i < s->nprojects; i++) if (s->projects[i] == t->project) return true;
     return false;

@@ -72,9 +72,8 @@ YC_RES_COMPUTE(yc_res_marks);        /* core/fs/files.c */
 YC_RES_COMPUTE(yc_res_problems);     /* core/fs/checkers.c */
 YC_RES_COMPUTE(yc_res_threadsearch); /* core/state.c (F3) */
 YC_RES_COMPUTE(yc_res_prompts);      /* core/state.c: a project's messages, for Up in the composer */
-YC_RES_COMPUTE(yc_res_bot);          /* core/bot/auto.c */
 YC_RES_COMPUTE(yc_res_bot_memory);   /* core/bot/memory.c */
-YC_RES_COMPUTE(yc_res_bot_activity); /* core/bot/bot.c */
+YC_RES_COMPUTE(yc_res_bot_home);     /* core/bot/bothome.c */
 YC_RES_COMPUTE(yc_res_bgout);        /* core/state.c (F5) */
 YC_RES_COMPUTE(yc_res_log);          /* core/git/history.c (F7) */
 YC_RES_COMPUTE(yc_res_blame);        /* core/git/history.c: the editor's current line blame */

@@ -327,46 +327,54 @@ static bool float_list(cui_ctx *ui, const char *id, bool shown) { return kit_flo
 
 /* the @ list: the roles and agents first (J10), then the folder's files ranked as quick open ranks them (text/fuzzy.c);
  * rows of the tree's height, flush; ↑ ↓ to pick, Return to take it, Esc to put the list away until the query changes */
-#define MENTION_WHO 16    /* roles and agents listed before the files; past it typing narrows them */
+#define MENTION_WHO 48    /* bots, roles and agents listed before the files, a third of it each at most; past it typing narrows them */
 #define MENTION_ROW KIT_TREE_ROW
 #define MENTION_ROWS 10   /* rows the list is high; more scroll */
 static struct { int64_t thread; int hits[MENTION_MAX], n, hl; char query[128], dismissed[160]; bool moved;
-                char who_id[MENTION_WHO][48], who_name[MENTION_WHO][80], who_agent[MENTION_WHO][64]; bool who_role[MENTION_WHO]; int nwho; } MN;
+                char who_id[MENTION_WHO][48], who_name[MENTION_WHO][80], who_agent[MENTION_WHO][64]; char who_kind[MENTION_WHO]; int nwho; } MN;
+enum { WHO_AGENT, WHO_ROLE, WHO_BOT };
 
-/* J10: the roles (enabled, their agent here) and agents whose name starts with the query, before the files */
+/* a role that can be given work: its agent here, or none of its own (the one asking's) */
+static bool role_runs(const ui_role *r) {
+    const ui_agent *a = r->agent[0] ? model_agent(r->agent) : NULL;
+    return !r->agent[0] || (a && a->available);
+}
+
+/* J10: the bots, the roles and the agents whose name starts with the query, before the files */
 static void mention_who(const char *q) {
     MN.nwho = 0;
     size_t nq = strlen(q);
-    const ui_role *roles;
-    int n = ui_roles(&roles);
-    for (int i = 0; i < n && MN.nwho < MENTION_WHO; i++) {
-        const ui_agent *a = model_agent(roles[i].agent);
-        if (!roles[i].enabled || !roles[i].sessions || !a || !a->available || strncasecmp(roles[i].name, q, nq)) continue;
-        yb_snprintf(MN.who_id[MN.nwho], sizeof MN.who_id[0], "%s", roles[i].id);
-        MN.who_role[MN.nwho] = true;
-        yb_snprintf(MN.who_name[MN.nwho], sizeof MN.who_name[0], "%s", roles[i].name);
-        yb_snprintf(MN.who_agent[MN.nwho++], sizeof MN.who_agent[0], "%s", a->id);
-    }
+    const ui_role *who;
+    int n = ui_who(&who);
+    for (int bots = 1; bots >= 0; bots--)
+        for (int i = 0, k = 0; i < n && k < MENTION_WHO / 3; i++) {
+            if (who[i].bot != (bots != 0) || !role_runs(&who[i]) || strncasecmp(who[i].name, q, nq)) continue;
+            k++;
+            yb_snprintf(MN.who_id[MN.nwho], sizeof MN.who_id[0], "%s", who[i].id);
+            MN.who_kind[MN.nwho] = bots ? WHO_BOT : WHO_ROLE;
+            yb_snprintf(MN.who_name[MN.nwho], sizeof MN.who_name[0], "%s", who[i].name);
+            yb_snprintf(MN.who_agent[MN.nwho++], sizeof MN.who_agent[0], "%s", who[i].agent);
+        }
     for (int i = 0; i < M.nagents && MN.nwho < MENTION_WHO; i++) {   /* (a bare "@" lists them too: they are picked here) */
         const ui_agent *a = &M.agents[i];
         if (!a->available || !a->name || strncasecmp(a->name, q, nq)) continue;
         yb_snprintf(MN.who_id[MN.nwho], sizeof MN.who_id[0], "%s", a->id);
-        MN.who_role[MN.nwho] = false;
+        MN.who_kind[MN.nwho] = WHO_AGENT;
         yb_snprintf(MN.who_name[MN.nwho], sizeof MN.who_name[0], "%s", a->name);
         yb_snprintf(MN.who_agent[MN.nwho++], sizeof MN.who_agent[0], "%s", a->id);
     }
 }
 
-/* J10: the roles and agents named in the text ("@Name" whole, as listed), ids a line each; NULL none */
+/* J10: the roles, bots and agents named in the text ("@Name" whole, as listed), ids a line each; NULL none */
 char *ui_named_in(const char *text) {
     yb_buf b = { 0 };
     int k = 0;
     const ui_role *roles;
-    int n = ui_roles(&roles);
+    int n = ui_who(&roles);
     for (int pass = 0; pass < 2; pass++)
         for (int i = 0; i < (pass ? M.nagents : n) && k < 4; i++) {
             const char *name = pass ? M.agents[i].name : roles[i].name, *id = pass ? M.agents[i].id : roles[i].id;
-            if (!name || !*name || (!pass && (!roles[i].enabled || !roles[i].sessions))) continue;
+            if (!name || !*name) continue;
             size_t nl = strlen(name);
             for (const char *p = text; (p = strchr(p, '@')); p++)
                 if (!strncasecmp(p + 1, name, nl) && (!p[1 + nl] || strchr(" \t\n,.;:!?)", p[1 + nl]))) {
@@ -380,20 +388,20 @@ char *ui_named_in(const char *text) {
     return s;
 }
 
-/* the roles and agents named in the text ("@Name" whole, as ui_named_in finds them), each as it is written there: the
+/* the roles, bots and agents named in the text ("@Name" whole, as ui_named_in finds them), each as it is written there: the
  * composer's atoms (one piece to edit, drawn marked); the longest name where two start alike; at most cap */
 #define MENTION_ATOMS 8
 static int mention_atoms(const char *text, char out[][88], int cap) {
     int k = 0;
     const ui_role *roles;
-    int nr = ui_roles(&roles);
+    int nr = ui_who(&roles);
     for (const char *p = text; k < cap && (p = strchr(p, '@')); p++) {
         if (p > text && p[-1] != ' ' && p[-1] != '\n') continue;   /* an e-mail address */
         size_t best = 0;
         for (int pass = 0; pass < 2; pass++)
             for (int i = 0; i < (pass ? M.nagents : nr); i++) {
                 const char *name = pass ? M.agents[i].name : roles[i].name;
-                if (!name || !*name || (!pass && (!roles[i].enabled || !roles[i].sessions))) continue;
+                if (!name || !*name) continue;
                 size_t nl = strlen(name);
                 if (nl > best && nl < 86 && !strncasecmp(p + 1, name, nl) && (!p[1 + nl] || strchr(" \t\n,.;:!?)", p[1 + nl]))) best = nl;
             }
@@ -437,7 +445,7 @@ static void mention_take(ui_thread *t, size_t at, const char *path) {
 }
 
 /* a role's or an agent's row, as a file's (picker.c's ui_file_row): its mark where the file's icon is, the name with the
- * query's letters in the accent, "Bot" or "Agent" dim at the right */
+ * query's letters in the accent, "Bot", "Role" or "Agent" dim at the right */
 typedef kit_mention_row who_paint;   /* (YKit's row: its brand an agent's id, the host's brand mark maps it) */
 
 
@@ -479,9 +487,9 @@ static void mention_menu(cui_ctx *ui, ui_thread *t) {
                 who_paint w;
                 memset(&w, 0, sizeof w);
                 yb_snprintf(w.name, sizeof w.name, "%s", MN.who_name[k]);
-                yb_snprintf(w.tag, sizeof w.tag, "%s", MN.who_role[k] ? TR(composer_roles) : TR(common_agent));
+                yb_snprintf(w.tag, sizeof w.tag, "%s", MN.who_kind[k] == WHO_BOT ? TR(composer_bot) : MN.who_kind[k] == WHO_ROLE ? TR(composer_role) : TR(common_agent));
                 w.marked = strlen(q) < strlen(w.name) ? strlen(q) : strlen(w.name);   /* (the query is the name's start) */
-                const ui_role *wr = MN.who_role[k] ? ui_role_find(MN.who_id[k]) : NULL;   /* a role: its avatar (J1) */
+                const ui_role *wr = MN.who_kind[k] ? ui_role_find(MN.who_id[k]) : NULL;   /* a role, a bot: its avatar (J1) */
                 if (wr) ui_role_kit_avatar(wr, &w.av);
                 yb_snprintf(w.brand, sizeof w.brand, "%s", MN.who_agent[k]);   /* (its mark: the host maps the id, model_agent_brand) */
                 w.hl = k == MN.hl;
@@ -543,15 +551,15 @@ static int role_items(cui_ctx *ui, ui_thread *t, bool draft) {
     const ui_role *roles;
     int n = ui_roles(&roles), shown = 0;
     for (int i = 0; i < n; i++) {
-        const ui_agent *a = model_agent(roles[i].agent);
-        if (!roles[i].enabled || !roles[i].sessions || !a || !a->available) continue;   /* (J7: one only for its home, not here) */
+        const ui_agent *a = roles[i].agent[0] ? model_agent(roles[i].agent) : NULL;   /* (NULL: none of its own, the draft's or thread's goes on) */
+        if (!role_runs(&roles[i])) continue;
         if (!shown++) kit_menu_label(ui, TR(composer_roles));
         cui_push_id_int(ui, 5000 + i);
         bool on = t->role && !strcmp(t->role, roles[i].id);
         kit_avatar av;
         ui_role_kit_avatar(&roles[i], &av);
-        if (kit_menu_item(ui, roles[i].name, .brand = a->id, .avatar = &av, .checked = draft && on, .shortcut = a->name)) {
-            if (draft) { yb_replace(&t->role, roles[i].id); yb_replace(&t->agent, a->id); }
+        if (kit_menu_item(ui, roles[i].name, .brand = a ? a->id : NULL, .avatar = &av, .checked = draft && on, .shortcut = a ? a->name : NULL)) {
+            if (draft) { yb_replace(&t->role, roles[i].id); if (a) yb_replace(&t->agent, a->id); }
             else {
                 char who[48];
                 yb_snprintf(who, sizeof who, "role:%s", roles[i].id);
@@ -563,8 +571,34 @@ static int role_items(cui_ctx *ui, ui_thread *t, bool draft) {
     return shown;
 }
 
+/* a draft's: the bots. One picked is not who runs this conversation (BT10: a bot works at its own place): a new one with it is
+ * opened there, what was typed here moved over */
+static int bot_items(cui_ctx *ui, ui_thread *t) {
+    int shown = 0;
+    for (int i = 0; ui_bots_on() && i < M.nbots; i++) {
+        const ui_bot *b = &M.bots[i];
+        if (b->project <= 0 || !model_project(b->project)) continue;
+        if (!shown++) kit_menu_label(ui, TR(composer_bots));
+        const ui_role *r = b->role ? ui_role_find(b->role) : NULL;
+        kit_avatar av = { 0 };
+        if (r) ui_role_kit_avatar(r, &av);
+        cui_push_id_int(ui, 6000 + i);
+        if (kit_menu_item(ui, b->name ? b->name : "", .avatar = r ? &av : NULL, .shortcut = TR(composer_bot_goes))) {
+            ui_bot_ask(b->id, ui_draft(t));
+            ui_draft(t)[0] = 0;
+        }
+        cui_pop_id(ui);
+    }
+    return shown;
+}
+
 /* P5b, a thread of a bot's home: the bot on an agent. Following the bot's (its default, changed with it) or one picked
  * for this thread only (kept when the bot's changes); started: from its next message (G20), still the bot */
+/* a narrow conversation (beside a panel in a small window: chat.c's last width): its chips say less, so that all of them and the
+ * send button stay in it: the bot's agent only its mark (its name in the tip and the menu), "answered by YCode" in the tip */
+#define TIGHT_BELOW 480.0f
+static bool tight(const ui_thread *t) { return t->view_w > 0 && t->view_w < TIGHT_BELOW; }
+
 static void bot_agent_picker(cui_ctx *ui, ui_thread *t, const ui_bot *b, bool started) {
     const char *dflt = b && b->agent ? b->agent : t->agent;
     if (t->is_draft && !t->draft_agent_own && dflt && (!t->agent || strcmp(t->agent, dflt))) yb_replace(&t->agent, dflt);   /* (the bot's changed) */
@@ -573,11 +607,13 @@ static void bot_agent_picker(cui_ctx *ui, ui_thread *t, const ui_bot *b, bool st
     const ui_agent *a = on ? model_agent(on) : NULL, *d = dflt ? model_agent(dflt) : NULL;
     bool own = on && dflt && strcmp(on, dflt);
     const char *label = a ? a->name : TR(common_no_agent);
-    if (started && (ui_thread_busy(t) || t->parent) && !t->agent_next) { kit_chip(ui, "agent-shown", .label = label, .brand = on, .inert = true); return; }
+    const char *shown_label = tight(t) && on && ui_brand_known(on) ? NULL : label;
+    if (started && (ui_thread_busy(t) || t->parent) && !t->agent_next) { kit_chip(ui, "agent-shown", .label = shown_label, .brand = on, .inert = true, .tip = shown_label ? NULL : label); return; }
     char tip[200] = "";
+    if (!shown_label) yb_snprintf(tip, sizeof tip, "%s", label);
     if (own) TRF(tip, sizeof tip, composer_bot_agent_own, TS("agent", label));
     if (test_agent_menu) { cui_popover_open(ui, "agent-bot-menu"); test_agent_menu = false; }
-    if (chip_menu(ui, "agent-bot", &(kit_chip_opts){ .label = label, .brand = on, .chevron = true, .tip = tip[0] ? tip : NULL }, 260, NULL)) {
+    if (chip_menu(ui, "agent-bot", &(kit_chip_opts){ .label = shown_label, .brand = on, .chevron = true, .tip = tip[0] ? tip : NULL }, 260, NULL)) {
         kit_menu_label(ui, TR(composer_bot_agent_title));
         char follow[160];
         TRF(follow, sizeof follow, composer_bot_agent_follow, TS("agent", d ? d->name : "?"));
@@ -618,7 +654,7 @@ static void agent_picker(cui_ctx *ui, ui_thread *t) {
     if (cur && bot_home && bot_home->bot) { bot_agent_picker(ui, t, model_bot(bot_home->bot), started); return; }
     if (started) {   /* it has talked: another agent takes it over (the conversation handed to it, core/agent/handoff.c) */
         const ui_role *next_role = t->agent_next ? ui_role_find(t->agent_next) : NULL;   /* ("role:<id>") */
-        const ui_agent *next = t->agent_next ? model_agent(next_role ? next_role->agent : t->agent_next) : NULL;   /* G20: chosen, from the next message on */
+        const ui_agent *next = t->agent_next ? model_agent(!next_role ? t->agent_next : next_role->agent[0] ? next_role->agent : t->agent) : NULL;   /* G20: chosen, from the next message on */
         if (next) { label = next_role ? next_role->name : next->name; }
         bool busy = ui_thread_busy(t) || t->parent;
         if (busy && !next) { kit_chip(ui, "agent-shown", .label = label, .brand = t->agent, .inert = true); return; }
@@ -660,6 +696,7 @@ static void agent_picker(cui_ctx *ui, ui_thread *t) {
             cui_pop_id(ui);
         }
         shown += role_items(ui, t, t->is_draft);
+        if (t->is_draft) shown += bot_items(ui, t);
         if (!shown) kit_menu_item(ui, TR(composer_no_agent_found), .disabled = true);
         kit_menu_end(ui);
     }
@@ -697,7 +734,7 @@ static void cached_options(ui_thread *t) {
     bool next = false;
     if (!t->is_draft && t->agent_next) {   /* G20: the next agent's options, chosen for its start */
         const ui_role *nr = ui_role_find(t->agent_next);
-        const char *na = nr ? nr->agent : t->agent_next;
+        const char *na = !nr ? t->agent_next : nr->agent[0] ? nr->agent : NULL;   /* (a role with none: this one goes on) */
         if (na && *na) { agent = na; next = true; }
     }
     if (!agent || (!t->is_draft && t->configs_live && !next)) return;
@@ -707,7 +744,8 @@ static void cached_options(ui_thread *t) {
     const ui_config *mc = other ? NULL : config_of(t, "model");
     char path[256];
     yb_snprintf(path, sizeof path, "%s%s%s", agent, mc && mc->current ? "\t" : "", mc && mc->current ? mc->current : "");
-    const ui_res *r = ui_res_use((yc_rkey){ RK_AGENTOPTS, t->is_draft ? 0 : t->id, 0, path }, YC_PRIO_VISIBLE);
+    const ui_project *home = t->is_draft ? model_project(t->project) : NULL;
+    const ui_res *r = ui_res_use((yc_rkey){ RK_AGENTOPTS, t->is_draft ? 0 : t->id, home && home->bot ? (int)home->bot : 0, path }, YC_PRIO_VISIBLE);   /* (a bot's draft: its own mode) */
     bool other_key = !t->opts_path || strcmp(t->opts_path, path);   /* (another key's version is not this one's) */
     if (r && r->state == RS_READY && r->blob && (r->ver != t->opts_ver || other_key)) {
         model_draft_configs(t, r->blob);
@@ -965,8 +1003,9 @@ static void config_pickers(cui_ctx *ui, ui_thread *t) {
         bool mode = offered && !placed && cf->category && !strcmp(cf->category, "mode");   /* the agent's modes, then YCode's part */
         char label[160];
         const char *name = choice_name(cf, cf->selected < 0 ? 0 : cf->selected);
-        if (mode && t->auto_approve) TRF(label, sizeof label, composer_auto_mark, TS("mode", name));
+        if (mode && t->auto_approve && !tight(t)) TRF(label, sizeof label, composer_auto_mark, TS("mode", name));
         else yb_snprintf(label, sizeof label, "%s", name);
+        if (mode && t->auto_approve && tight(t) && !tip[0]) TRF(tip, sizeof tip, composer_auto_mark, TS("mode", name));
         cui_push_id(ui, cf->id);
         if (mode && test_auto_menu) { cui_popover_open(ui, "config-picker-menu"); test_auto_menu = false; }
         if (chip_menu(ui, "config-picker", &(kit_chip_opts){ .label = label, .chevron = true, .tip = mode && tip[0] ? tip : NULL }, 300, NULL)) {

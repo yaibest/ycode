@@ -96,6 +96,7 @@ CMake：`ycode_client` 是静态库（base、proto、`os/fs.c`、`src/client/` �
 | `mark {thread, what: pin/archive/snooze, value}`、`seen {thread, turn}` | `toast_done {id}` |
 | | `reconnect {}`：连接断着时马上再试；`foreground {on}`：应用在前台（断着时马上试、之后每 15 s 一次，见 `docs/remote.md`“重连”） |
 | `rename_thread {thread, title}`、`add_project {path}`、`queue {thread, action, id?, text?}` | |
+| `bot_answer {id, how: reply/dismiss/accept/refuse, option? 或 text?}`、`bot_memory {bot, id, take}`、`automation_on {id}`（第 21 批） | |
 
 出错（字段不对、没连上、环境不存在）都变成 `app` 里的一条提示，文字是 `ycc-…` 的 id。
 
@@ -500,3 +501,13 @@ C 库为此加了：`inbox` 视图（所有项目的会话分好组，`count_wai
 - “整个会话改了什么”：core 只有按轮（`RK_CHANGES` 的 n）和工作区（n 0）两种；界面上的“这一轮 / 整个会话”先做成“这一轮 / 工作区”，要真的按会话累计时 core 加一种资源。
 - 终端的环每个 1 MB 一次分配好；以后改成按需长大。
 - 显示缓存（离线时先显示上次的内容）、平台配对的真实走一遍（现在只测了直连）、切后台再回来：第 7 步。
+
+## bot 在等你的东西（第 21 批第 4 步，2026-12-23）
+
+首页电脑卡片下面一组“你的 bot 在等你”，有才出现，桌面 bot 页的“等你”里除了会话的审批以外的都在（审批是会话，照旧在“等你”那一组）：
+
+- **数据**是视图 `bots`：`waiting` 数组（问题和提议在前，然后是连着失败停下的自动化，再是要记住的话；最多 60 条），`count` 是总数（底部标签的角标加上它）。每条有 `bot`、`name`、`kind`（`question` / `new` / `change` / `delete` / `stopped` / `memory`）、`id`、`title`、`detail`、`at`，问题带 `options`，提议带 `when`、`check`、`changed`。读模型从 `EV_BOT` 只留名字和三个计数（最多 `YCC_BOTS` 64 个），只对有东西等着的 bot 订 `RK_BOT_HOME`。电脑是旧版本时计数都是 0，这一组不出现。
+- **时间的说法**：`src/proto/cronsay.c` 把 cron 读成几种形状（每天几点、每几分钟、哪几个小时里），窗口和手机各用自己的字拼；读不成的照原样显示。
+- **界面**：`UI/Bots.swift`、`ui/Bots.kt`。先显示 3 条，其余原地展开。点过以后按钮停 4 秒等电脑的消息；没连上时不能点。文字用桌面的 `dialogs.ftl` 里的那几条（`gen-mobile-strings.py` 的 `WINDOW_IDS`）。
+- **测试**：`tools/android-test.sh --bots` 起一台有 bot、有五件事等着的主机（`tests/phone_bots.py` 在 core 停着时写进数据库），只跑 `botsWaiting`：选一个选项、同意提议、重新打开自动化、收下记忆、写一句回答，最后核对主机数据库里都答了。iOS 是 `testBotsWaiting`，对着 `--bots --host-only` 的主机，加 `TEST_RUNNER_YCODE_BOTS=1`。12-23 两边都通过（iPhone 模拟器 iOS 26.5，Android API 35）。
+- SwiftUI 里给外层容器加 `accessibilityIdentifier` 会盖掉里面按钮的，卡片上就不加。

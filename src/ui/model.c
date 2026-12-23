@@ -1617,6 +1617,7 @@ void model_forget_all(void) {
     while (M.nbots) { yc_msg g = { .kind = EV_BOT_GONE, .ver = (uint64_t)M.bots[M.nbots - 1].id }; model_apply(&g); }
     M.selected = 0;
     M.draft_project = 0;
+    M.nbot_notes = 0;
 }
 
 /* EV_HELLO's s1 (proto/msg.h): which machine the core is on, its paths' ways, its clock (batch 9) */
@@ -1706,6 +1707,7 @@ void model_apply(yc_msg *m) {
         b->limits = m->blob && m->nblob ? yb_strndup(m->blob, m->nblob) : NULL;
         b->mem_pending = (m->i3 >> 8) & 0xff;
         b->waiting = (m->i3 >> 16) & 0xff;
+        b->wait_asks = (m->seq >> 8) & 0xff;
         b->home_thread = m->thread;
         b->next_min = m->i2;
         ui_project *bp = model_project(b->project);
@@ -2060,6 +2062,14 @@ void model_apply(yc_msg *m) {
         yb_replace(&M.toast_text, m->s1);
         M.toast_tone = m->i1;
         break;
+    case EV_BOT_NOTE: {
+        if (M.nbot_notes == UI_BOT_NOTES) memmove(M.bot_notes, M.bot_notes + 1, sizeof M.bot_notes[0] * (size_t)--M.nbot_notes);
+        int k = M.nbot_notes++;
+        M.bot_notes[k].bot = (int64_t)m->ver; M.bot_notes[k].thread = m->thread; M.bot_notes[k].tone = m->i1; M.bot_notes[k].asks = m->i2 != 0;
+        yb_snprintf(M.bot_notes[k].title, sizeof M.bot_notes[k].title, "%s", m->s1 ? m->s1 : "");
+        yb_snprintf(M.bot_notes[k].body, sizeof M.bot_notes[k].body, "%s", m->s2 ? m->s2 : "");
+        break;
+    }
     default: break;
     }
 }

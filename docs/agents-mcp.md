@@ -8,7 +8,17 @@
 
 - **关系落盘、权限封顶**（G40、G45，2026-11-30）：令牌存在 `yc_thread.mcp_tok` 里（不再有 256 个的表）；`threads.origin` 记发起它的会话，“被启动的不能再启动”和“最多启动 8 个”都从这一列算，重启后照旧。`start_thread` 多了 `mode` 参数（12-04 又加了 `model`、`effort`，见 `roles.md` 的“派活时的模型和强度”）；新会话的权限模式继承发起者当前的（`config_json`，没有就看 `want_config`），并以它为上限：要求更宽的直接拒绝；目标 agent 上次报告过的模式里取不超过上限的最宽一档（按 `mode_rank`：plan < 问 < 自动改文件 < 全部放行），不知道它有什么模式时同一个 agent 就用发起者的值，否则让它按自己的默认启动。agent 之间不能互相批准请求。
 
-服务器的九个工具（`ssh_hosts` … `ssh_upload`，第 22 批）也在这个服务里，会话看得见至少一台服务器时才列出；审批由 core 自己问，见 `docs/servers.md`。
+## 谁有哪些工具
+
+| 谁 | 工具 |
+|---|---|
+| 所有会话 | `list_threads`、`read_thread`、`start_thread`、`send_to_thread`、`stop_thread`、`wait_thread`、`list_roles` |
+| 派出去的会话 | 上面的，但不能再派；另有 `tell_driver`（见 `roles.md`） |
+| bot 自己的会话 | 另有 `list_projects`、`remember`、`forget`、`ask_owner`、`set_purpose`、`create_automation`、`update_automation`、`delete_automation`、`list_automations`；从渠道来的那一轮还有 `reply`。见 [`bots.md`](bots.md) |
+
+- bot 派出去的 worker 没有 bot 的工具。低一档的 bot 会话（群、成员、`permission: "low"` 的自动化）只看得到自己和自己派出去的会话。
+- `start_thread` 的 `role` 可以是 `bot:<id>`，但只有主人点了名才行；会话开在那个 bot 自己的文件夹里。
+- 看得见至少一台服务器的会话：服务器的九个工具（`ssh_hosts` … `ssh_upload`，第 22 批）；审批由 core 自己问，见 `docs/servers.md`。
 
 ## 完成时唤醒、短等待、报告（G41–G43、G48，2026-11-30）
 

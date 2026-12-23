@@ -52,6 +52,7 @@ typedef struct {
     int taken;                    /* J53: the turn the person took it over at (schema 31), 0 not taken */
     int seen_turn;                /* batch 14 D1: the last turn the person saw (schema 32) */
     bool auto_approve;            /* batch 15 AA3: YCode answers its requests (schema 35) */
+    bool bot_low;                 /* batch 21 BT3: others speak in it: a tier lower (schema 38) */
 } yc_thread_row;
 
 typedef struct {
@@ -80,6 +81,7 @@ void yc_store_close(void);
 void yc_store_load(const yc_store_load_cb *cb, void *u);   /* projects (in their order) and threads, not their items */
 void yc_store_load_project(int64_t project, const yc_store_load_cb *cb, void *u);   /* 0: as yc_store_load; else that one and its threads */
 void yc_store_thread_seen(int64_t id, int turn);            /* batch 14 D1: the last turn the person saw */
+void yc_store_set_bot_low(int64_t id, bool low);   /* schema 38 (BT3): others speak in it: a tier lower */
 void yc_store_set_auto(int64_t id, bool on);               /* batch 15 AA3: its "allowed by YCode" switch */
 void yc_store_project_order(const int64_t *ids, int n);     /* the projects' order: these, first to last (one transaction) */
 void yc_store_project_icon(int64_t id, const char *icon);   /* D6: NULL found in its folder, "-" its initials, else a file in icons/ */
@@ -98,17 +100,21 @@ typedef struct {
     int64_t id, project;
     const char *name, *folder, *agent, *model, *mode;   /* folder: its name under <data>/bots; model, mode: NULL the agent's */
     bool paused;
-    const char *role;             /* schema 23 (batch 8 step 6): the role it runs as, NULL an older bot (its SOUL.md) */
+    const char *role;             /* schema 23: its entry in roles.json before batch 21, kept as it was (not used after); NULL none */
     int64_t home_thread;          /* schema 25 (the bot page): its main conversation, 0 none */
     const char *limits;           /* J51: its home's unattended settings, JSON (the column made for them at schema 18), NULL none */
     const char *projects;         /* J55: the projects its home's threads may work in, JSON {all, ids} (schema 18's column), NULL none */
+    const char *def;              /* schema 38 (BT2): who it is and what it runs on, its yc_role as JSON; NULL not split off yet */
+    const char *purpose;          /* schema 38 (BT9): its background as it was made with, or as set_purpose last wrote it: another one is its owner's */
 } yc_bot_row;
 int64_t yc_store_add_bot(const char *name, const char *agent);   /* its id; the rest set by yc_store_update_bot */
 void yc_store_update_bot(const yc_bot_row *b);
 void yc_store_run_note(int64_t run, const char *note);   /* J51: a word on a run (its status kept) */
-typedef struct { int64_t run, thread, bot; } yc_run_ref;
+typedef struct { int64_t run, thread, bot, automation; } yc_run_ref;
 int yc_store_runs_going(yc_run_ref *out, int cap);       /* J50: the runs left going (before yc_store_runs_unknown) */
 void yc_store_delete_bot(int64_t id);
+void yc_store_bot_threads_over(int64_t project, const char *was, const char *now);   /* batch 21: its threads' role, and what names it, from one to the other */
+bool yc_store_role_used(const char *role, int64_t but);   /* a thread outside that project runs as it */
 void yc_store_load_bots(void (*bot)(void *u, const yc_bot_row *b), void *u);
 
 /* a bot's memory (schema 24, core/bot/memory.c) */
@@ -122,7 +128,7 @@ void yc_store_bot_tidy(int64_t bot, bool *on, char *day, size_t cap, int *fails)
 void yc_store_bot_tidy_set(int64_t bot, bool on, const char *day, int fails);
 char *yc_store_mem_tidied(int64_t bot, int64_t since);   /* the lines tidy-ups took out since (NULL none) */
 char *yc_store_mem_json(int64_t bot, size_t *n);
-char *yc_store_bot_activity_json(int64_t bot, int64_t project, int most, size_t *n);   /* RK_BOT_ACTIVITY, the pool */   /* the pool: {"pending": [...], "history": [...]} */
+   /* the pool: {"pending": [...], "history": [...]} */
 
 /* automations and their runs (schema 19, core/bot/auto.c) */
 typedef struct {
@@ -134,22 +140,48 @@ typedef struct {
     int runs_in;                                       /* schema 25: 0 a new thread each time, 1 the bot's main conversation */
     int auto_mode;                                     /* schema 30 (J51): -1 the bot's, 0 off, 1 on */
     const char *agent, *model, *effort;                /* schema 36 (P5b): its own agent and its choices, NULL the bot's */
+    /* schema 38 (batch 21 BT4, BT5) */
+    int64_t at, until;                                 /* seconds: one time instead of a schedule ("" then); its end; 0 none */
+    bool once;                                         /* over after the first run it wakes its bot for */
+    int check_when;                                    /* YC_CHECK_*; its last output: yc_store_auto_seen */
+    int fails;                                         /* failures in a row; YC_AUTO_FAILS: it stopped itself */
+    const char *permission;                            /* NULL the bot's, "low" a tier lower (BT3) */
 } yc_auto_row;
+/* what a bot asks its owner (schema 38, core/bot/asks.c) */
+typedef struct {
+    int64_t id, bot, thread, created, answered;
+    int kind, state;                                   /* YC_ASK_*, YC_ASKED_* */
+    const char *question, *detail, *options, *payload, *answer;   /* options: a JSON array, payload: JSON; NULL none */
+} yc_ask_row;
+#define YC_ASKS_KEPT 200                               /* answered ones a bot keeps; past it the oldest go */
+int64_t yc_store_ask_save(const yc_ask_row *a);        /* id 0: added; else its state, answer and answered; its id */
+void yc_store_load_asks(void (*row)(void *u, const yc_ask_row *a), void *u);   /* the open ones */
+int64_t yc_store_auto_last(int64_t id, int *status);     /* its latest run: when, YC_BOTRUN_*; 0 none */
+char *yc_store_auto_seen(int64_t id);                  /* its check's output as its bot last got it, malloc'd, NULL none yet */
+void yc_store_auto_seen_set(int64_t id, const char *text);
+void yc_store_run_unchanged(int64_t automation, int64_t bot, int64_t due);   /* a YC_BOTRUN_UNCHANGED run: its latest one moved on when it is that */
 int64_t yc_store_auto_save(const yc_auto_row *a);      /* id 0: added; its id */
 void yc_store_auto_delete(int64_t id);                 /* its runs too */
 void yc_store_bot_forget(int64_t bot);                 /* a bot's automations and runs */
-/* a bot's channels (schema 37, docs/bots.md step 3) */
-int64_t yc_store_chan_save(int64_t id, int64_t bot, const char *kind, bool enabled, const char *owner, const char *members);   /* id 0: added */
+/* a bot's channels (schema 37, docs/bots.md) */
+typedef struct {
+    int64_t id, bot;
+    const char *kind, *owner, *owner_addr, *members, *saved, *config;   /* owner_addr: where to write to them; config: its settings, JSON */
+    bool enabled, owner_low;
+} yc_chan_row;
+int64_t yc_store_chan_save(const yc_chan_row *c);          /* id 0: added; all but saved */
 void yc_store_chan_saved(int64_t id, const char *saved);   /* what its adapter keeps ("key=value" lines) */
 void yc_store_chan_delete(int64_t id);                     /* its events, places and outbox with it */
-void yc_store_load_chans(void (*row)(void *u, int64_t id, int64_t bot, const char *kind, bool enabled, const char *owner, const char *members,
-                                     const char *saved), void *u);
+void yc_store_load_chans(void (*row)(void *u, const yc_chan_row *c), void *u);
 bool yc_store_event_add(int64_t chan, const char *key, int64_t at, const char *from_id, const char *from_name, const char *place, int state, int64_t *id);   /* false: a repeat */
 void yc_store_event_set(int64_t id, int state, int64_t thread);
 int64_t yc_store_place_thread(int64_t chan, const char *place);   /* the thread a place talks in, 0 none */
 void yc_store_place_set(int64_t chan, const char *place, int64_t thread, const char *ref);
 bool yc_store_thread_place(int64_t thread, int64_t *chan, char **ref);   /* the channel a thread answers on, the message it replies to */
-int64_t yc_store_outbox_add(int64_t chan, const char *ref, const char *text);
+int64_t yc_store_outbox_add(int64_t chan, const char *ref, const char *text, int64_t ask);   /* ask: what it asks (bot_asks), 0 nothing */
+int64_t yc_store_outbox_ask(int64_t id);
+void yc_store_ask_sent(int64_t ask, int64_t chan, const char *msg);   /* a question went as that message; forgotten once it is closed */
+int64_t yc_store_ask_of(int64_t chan, const char *msg);               /* the open question that message asks, 0 none */
 int yc_store_outbox_count(int64_t chan);
 void yc_store_outbox_set(int64_t id, int state, int64_t next_try, const char *why);   /* 1 sent (gone), 0 again at next_try, 2 given up */
 void yc_store_outbox_due(int64_t now, int most, void (*row)(void *u, int64_t id, int64_t chan, const char *ref, const char *text, int64_t created), void *u);
@@ -157,7 +189,7 @@ void yc_store_load_autos(void (*row)(void *u, const yc_auto_row *a), void *u);
 int64_t yc_store_run_add(int64_t automation, int64_t bot, int64_t thread, int64_t due, int status, const char *note);
 void yc_store_run_set(int64_t id, int64_t thread, int status, const char *note);   /* note NULL: kept */
 int yc_store_runs_unknown(void);                       /* at start: running ones made YC_BOTRUN_UNKNOWN; how many */
-char *yc_store_bot_json(int64_t bot, size_t *n);       /* RK_BOT, any thread: {automations: [...], runs: [...]}; NULL on error */
+char *yc_store_bot_home_json(int64_t bot, int64_t project, size_t *n);   /* RK_BOT_HOME, the pool: {automations, asks, memory, recent}; NULL on error */
 
 int64_t yc_store_add_project(const char *name, const char *path);
 void yc_store_delete_project(int64_t id);

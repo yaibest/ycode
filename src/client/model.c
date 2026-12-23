@@ -84,12 +84,16 @@ static void thread_free(int i) {
     free(t);
 }
 
+static cm_bot bots[YCC_BOTS];
+static int nbots;
+
 static void project_free(cm_project *p) { free(p->name); free(p->path); free(p->tile); free(p); }
 
 void cmodel_reset(void) {
     for (int i = 0; i < nprojects; i++) project_free(projects[i]);
     for (int i = 0; i < nthreads; i++) thread_free(i);
-    nprojects = nthreads = 0;
+    for (int i = 0; i < nbots; i++) free(bots[i].name);
+    nprojects = nthreads = nbots = 0;
     memset(xs, 0, sizeof xs);
     free(app.hello);
     free(app.agents);
@@ -105,6 +109,8 @@ void cmodel_reset(void) {
 
 int cmodel_project_count(void) { return nprojects; }
 const cm_project *cmodel_project_at(int i) { return i >= 0 && i < nprojects ? projects[i] : NULL; }
+int cmodel_bot_count(void) { return nbots; }
+const cm_bot *cmodel_bot_at(int i) { return i >= 0 && i < nbots ? &bots[i] : NULL; }
 int cmodel_thread_count(void) { return nthreads; }
 const cm_thread *cmodel_thread_at(int i) { return i >= 0 && i < nthreads ? threads[i] : NULL; }
 cm_app *cmodel_app(void) { return &app; }
@@ -422,6 +428,35 @@ void cmodel_apply(const yc_msg *m) {
         dirtyf("threads:%lld", (long long)m->project, 0);
         break;
     }
+    case EV_BOT: {
+        int i = 0;
+        while (i < nbots && bots[i].id != (int64_t)m->ver) i++;
+        if (i == nbots) {
+            if (nbots == YCC_BOTS || (int64_t)m->ver <= 0) { st.bots_dropped++; break; }
+            bots[nbots++] = (cm_bot){ .id = (int64_t)m->ver };
+        }
+        cm_bot *b = &bots[i];
+        cm_bot was = *b;
+        bool renamed = strcmp(b->name ? b->name : "", m->s1 ? m->s1 : "") != 0;
+        b->project = m->project;
+        b->shown = (m->i3 & 4) != 0;
+        b->memory = m->i3 >> 8 & 255;
+        b->asks = m->seq >> 8 & 255;   /* (an older core: 0, and nothing of it shows) */
+        b->stopped = m->seq >> 16 & 255;
+        if (renamed) yb_replace(&b->name, m->s1);
+        /* (it comes with each summary of its threads: written out only for what shows) */
+        if (renamed || was.shown != b->shown || was.memory != b->memory || was.asks != b->asks || was.stopped != b->stopped) cmodel_dirty("bots");
+        break;
+    }
+    case EV_BOT_GONE:
+        for (int i = 0; i < nbots; i++) if (bots[i].id == (int64_t)m->ver) {
+            free(bots[i].name);
+            memmove(&bots[i], &bots[i + 1], (size_t)(nbots - i - 1) * sizeof bots[0]);
+            nbots--;
+            cmodel_dirty("bots");
+            break;
+        }
+        break;
     case EV_PROJECT_SUMMARY: {
         int i = project_index(m->project);
         if (i < 0) break;

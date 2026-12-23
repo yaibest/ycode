@@ -36,6 +36,7 @@
 | 18 | 共享库 | 底层、界面部件、agent 核心拆成三个库（ybase、YKit、YAgent），ycode 和 YRemote 以 submodule 引入：准备和改名 → ybase（前缀 `yb_`）→ YRemote 接入 → YAgent 第一期 → YKit 部件 → 驱动 → 自研 agent 的运行时（12-20 立项，只有设计） | [18](18-libs.md) |
 | 19 | 远程桌面 | 连上直连或平台的环境就能远控那台 macOS / Windows：引擎和整个控制页来自 libyremote，侧栏进、整页占主内容区；一次性凭据、被控端默认关；D0 对齐 → D1 凭据 → D2 submodule → D3 被控端 → D4a 控制页进库 → D4b 控制端 → D5 真实网络 → D6 Windows 服务 → D7 平台标记（12-22 立项并开工） | [19](19-desktop.md) |
 | 20 | 缺陷、后台耗电、工程流程 | 12-23 全面扫描的结果：CI 变绿 → 停止和回退 → 写库读库失败 → 出错的页面 → 后台不再 30–60 fps 重绘 → core 的写库和车道 → 收尾（12-23 立项） | [20](20-scan-fixes.md) |
+| 21 | bot 重做 | 角色和 bot 拆开；bot 默认完全访问、自己建自动化、有变化才醒、要决定时问主人：核对 → 权限和上限 → 自动化工具和问主人 → 拆开 → bot 页 → 新建和 @bot → 渠道接口 → 收尾；做完再用一周 | [21](21-bot-assistant.md) |
 | 22 | 服务器（SSH） | 登记服务器（导入 `~/.ssh/config`、密码、密钥），给人开终端和文件，给 agent 经 MCP 执行命令；权限、审批、sudo 弹窗和操作记录都在 core：核对 → 管理页 → agent 的工具 → 终端 → 文件 → 添加 SSH 环境时从服务器里选 → 收尾（12-23 立项并开工） | [22](22-servers.md) |
 
 ```
@@ -53,6 +54,7 @@
 9 ──► 17（12-17 立项：手机端只依赖第 9 批已做完的远程；16 做完后自动受益，两者不互相等）
 18 与其他批没有硬依赖（12-20 立项，只有设计，排期等用户定）；它的第 1 步改动 500 多个文件，要挑没有别的批在改的时候做
 20 与其他批没有依赖（12-23 立项；修缺陷，按方向第 1 条排在新功能之前）；第 0 步等第 19 批的 `CMakeLists.txt` 修复提交
+21 的第 1 步等第 20 批第 1 步（停止停得住）；第 6 批的飞书、GitHub 暂停（12-23 定）
 22 的第 1 步（管理页）没有依赖；第 2 步等第 20 批第 1 步合进来（都改 core.c、state.c）
 ```
 
@@ -98,7 +100,7 @@
 | 11-30 | 消息里 `@角色` 由主 agent 调度；接力就是现有的同会话换 agent；派出去的会话没有输入框，人只能批准、停止、接管；每个角色两个开关（可以被派活、可以派活给别人） | 第 8 批；[调度](../design/roles/dispatch.md) |
 | 11-30 | 技能的总目录是 `~/.agents/skills`；bot = 角色 + 文件夹、记忆、触发、渠道，人设走系统提示 | 第 8 批；[技能](../design/roles/skills.md)、[角色](../design/roles/roles.md) J7 |
 | 12-03 | bot 有自己的页面：主对话（可换新，旧的保留）加旁支对话；侧栏头像行，面板分标签；@ bot 仍不带家 | 第 6 批第 2c 步；[bot 页](../design/bot/page.md) |
-| 12-02 | 只有 bot 一种东西（角色并进来）：被调用时是纯角色，不带记忆；在自己的家里才有记忆和触发；家按需建 | 第 8 批第 7 步；[角色](../design/roles/roles.md) J7 |
+| 12-02 | ~~只有 bot 一种东西（角色并进来）~~（12-23 第 21 批又分开） | 第 8 批第 7 步；[角色](../design/roles/roles.md) J7 |
 | 12-04 | 资源层保留骨架，改四层策略；core 留结果、先给旧的后台再算；每个 root 一份 git 快照；在远程之前做 | 第 10 批；[设计](../design/performance/resource-layer.md) |
 | 12-01 | 角色和远程都要做，取消 11-30 的“先不实现”；角色改成第 8 批（第 7 批之后），远程改成第 9 批（最后） | `08-roles.md`、`09-remote.md`；CLAUDE.md 已改 |
 | 12-04 | 桌面应用是常态：点 app 即 core + 托盘 + 窗口；托盘常驻并管理 core 和窗口；托盘与 core 同进程、窗口独立进程 | 第 11 批；[设计](../design/product/tray-resident.md) |
@@ -113,6 +115,7 @@
 | 12-09 | 布局拆成组件 / 容器 / 预设，先重构（A、C 截图逐像素不变）再加布局；第三种布局“工作台”，C 保留且仍是默认；项目 Dock 在 A 里可选、工作台里必需、C 里没有；底部 Dock 基于 CUI 的 `cui_dock` 扩展 | 第 14 批；设计：[组成](../design/product/layout-composition.md)、[工作台](../design/product/layout-bench.md)、[Dock](../design/product/project-dock.md) |
 | 12-20 | 远程桌面：只连 ycode 主机所在的那台电脑（和 YRemote 无关），作为远程会话上的第二个服务；不提示，主机上有开关关掉；引擎从 YRemote 的代码抽成共享库，画面不经 core、线程不走车道（两处规则例外）；先只记设计，不实现 | 未排批；[远程桌面](../design/remote/desktop.md) |
 | 12-22 | 远程桌面改接法：两端各开 `yremote` 型号的节点，ycode 只交接一次性凭据；整个控制页从 libyremote 来，侧栏进、整页显示；文件、声音、端口映射都有；被控端默认关、本机才能开；SSH、Linux 环境没有；控制页的终端在环境主目录 | 第 19 批；[远程桌面](../design/remote/desktop.md) |
+| 12-23 | bot 重做：角色和 bot 拆开（取代 12-02 的“只有 bot 一种东西”）；bot 默认完全访问（取代“外部触发的运行不默认跳过权限”，成员的话仍低一档）；默认能去所有项目；主人的对话里 bot 直接建自动化；四类事先问主人；主人的渠道私聊也算主人的话；飞书、GitHub 暂停，留接口 | 第 21 批；[bot 重做](../design/bot/assistant.md) |
 | 12-23 | 服务器：用系统的 `ssh`，不引入 SSH 库；先做管理页再做 agent 的工具；密码只在内存里；按项目授权，新加的默认不给 agent 用；代为同意和 bot 的完全访问都不包括服务器 | 第 22 批；[服务器](../design/remote/servers.md) |
 | 12-20 | 共享库：三个独立仓库 ybase（无界面）、YKit（cui-kit 改名）、YAgent；前缀 `yb_`、`kit_`、`ya_`，ycode 自己的继续 `yc_`；第三方 C 库一律以目录 vendored；库里不嵌套依赖的 submodule，由应用平铺钉住，发版钉 tag | 第 18 批；[共享库](../design/libs/libs.md) |
 
@@ -146,4 +149,5 @@
 | 18 | 进行中（12-20）：第 0 步做完，进度在 [18-libs.md](18-libs.md) |
 | 19 | D0–D6 做完（12-22），D7 不需要；待用户定的 6 条在 [19-desktop.md](19-desktop.md) |
 | 20 | 进行中（12-23 开工，分支 `ycode/plan-20`），进度在 [20-scan-fixes.md](20-scan-fixes.md) |
-| 22 | 第 0–6 步做完（12-23，分支 `ycode/plan-22`，还没合进 master）；Windows 没实测，见 [22-servers.md](22-servers.md) |
+| 21 | 第 0–7 步做完（12-23，已合进 master）；待用户定的在 [21-bot-assistant.md](21-bot-assistant.md) |
+| 22 | 第 0–6 步做完（12-23，已合进 master）；Windows 没实测，见 [22-servers.md](22-servers.md) |
