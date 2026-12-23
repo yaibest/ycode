@@ -717,7 +717,7 @@ void ui_markdown_preview(cui_ctx *ui, const char *text, size_t len, uint64_t key
                                 if (s->to > s->from || live) {   /* (a length of 0 would mean "to the NUL": none there) */
                                     cui_markdown_result mr = cui_markdown(ui, id, s->to > s->from ? text + s->from : "", .length = (int)(s->to - s->from), .image = md_picture, .image_user = &PC,
                                                                           .inline_image = md_inline_picture, .inline_image_user = &PC, .code_block = md_code, .code_block_user = &PC,
-                                                                          .html = true, .tasks_read_only = !live, .edit = live ? md_live_edit(ui, s->from, s->to) : NULL,
+                                                                          .html = true, .table_grid = true, .tasks_read_only = !live, .edit = live ? md_live_edit(ui, s->from, s->to) : NULL,
                                                                           .code_link = md_code_link, .code_link_user = &PC,
                                                                           .definitions = MD.ndefs ? MD.defs : NULL, .definitions_length = (int)MD.ndefs);
                                     if (live && mr.task_offset >= 0) md_live_task(ui, s->from + (size_t)mr.task_offset, mr.task_checked);
