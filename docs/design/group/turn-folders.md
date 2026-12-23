@@ -2,7 +2,7 @@
 
 [项目组](group.md) · 计划：[第 26 批](../../plans/26-project-groups.md)的第 3b 步 · 相关：[agent 自己建的工作树](../worktree/agent-made.md)的 AW7
 
-**状态**：2026-12-23 写成设计，12-24 做完（分支 `ycode/plan-26b`）。下面是做成的样子，和原设计不同的地方在末尾。实现：`core/git/turnfolders.c`（拍、记、回退）、`turnback.c`（挑文件，任何线程都能用）、`core/storeturns.c`、`ui/views/turnsview.c`。
+**状态**：2026-12-23 写成设计，12-24 做完，合进 master。下面是做成的样子，和原设计不同的地方在末尾。实现：`core/git/turnfolders.c`（拍、记、回退）、`turnback.c`（挑文件，任何线程都能用）、`core/storeturns.c`、`ui/views/turnsview.c`。
 
 以前每一轮的前后各拍一次快照，只拍会话自己的文件夹。项目组的会话在成员里改，附带工作树的会话在那些工作树里改，都不在快照里：看不到这一轮改了什么，也退不回去。这一篇把“一轮的快照”从一个文件夹改成几个，两种情况用同一套。
 
