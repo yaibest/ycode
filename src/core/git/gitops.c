@@ -323,11 +323,11 @@ char *yc_git_commit(const char *repo, const char *message, const char *paths, bo
     int npaths = 0;
     for (const char *p = paths; p && *p; p++) npaths += *p == '\n';
     if (paths && *paths && paths[strlen(paths) - 1] != '\n') npaths++;
-    char **argv = calloc((size_t)npaths + 8, sizeof *argv);
+    char **argv = calloc((size_t)npaths + 9, sizeof *argv);
     char *list = paths && *paths ? yb_strdup(paths) : NULL;
     int k = 0;
     if (list) {
-        argv[k++] = "git"; argv[k++] = "add"; argv[k++] = "-A"; argv[k++] = "--";
+        argv[k++] = "git"; argv[k++] = "--literal-pathspecs"; argv[k++] = "add"; argv[k++] = "-A"; argv[k++] = "--";   /* (a path is a path: "[id].ts" is no pattern) */
         int first = k;
         for (char *p = strtok(list, "\n"); p; p = strtok(NULL, "\n")) argv[k++] = p;
         argv[k] = NULL;
@@ -340,9 +340,9 @@ char *yc_git_commit(const char *repo, const char *message, const char *paths, bo
         out = NULL;
         /* the commit: the same paths, after the options */
         int n = k - first;
-        memmove(argv + 6, argv + first, sizeof *argv * (size_t)n);
+        memmove(argv + 7, argv + first, sizeof *argv * (size_t)n);
         k = 0;
-        argv[k++] = "git"; argv[k++] = "commit";
+        argv[k++] = "git"; argv[k++] = "--literal-pathspecs"; argv[k++] = "commit";
         argv[k++] = amend ? "--amend" : "--quiet";
         argv[k++] = message && *message ? "-m" : "--no-edit";
         argv[k++] = message && *message ? (char *)message : "--quiet";

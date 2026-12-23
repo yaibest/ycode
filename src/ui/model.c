@@ -1224,6 +1224,15 @@ static void changes_dropped(const ui_res *r) {
     if (M.diff_error && M.diff_error == r->error) M.diff_error = NULL;   /* freed with it */
 }
 
+const ui_diff_file *model_root_changes(int64_t root, int prio, int *n, uint64_t *ver) {
+    const ui_res *r = ui_res_use(ui_rkey(RK_CHANGES, root), prio);
+    const ui_changes *c = r->data;
+    static const ui_diff_file none;
+    *n = c ? c->n : 0;
+    *ver = r->ver;
+    return c && c->n ? c->f : c || r->state == RS_ERROR ? &none : NULL;
+}
+
 void model_changes_use(int prio) {
     if (!changes_target()) { model_changes_point(); return; }
     const ui_res *r = ui_res_use(changes_key(), prio);
@@ -1995,6 +2004,7 @@ void model_apply(yc_msg *m) {
         break;
     }
     case EV_GIT_DONE:
+        if (ui_group_commit_done(m)) break;   /* the dialog over several repositories' */
         if (m->i2 == CMD_GIT_MESSAGE) {   /* the message written: into the box (the person commits it) */
             M.git_writing = false;
             if (m->i1 && m->s1) yb_snprintf(M.commit_msg, sizeof M.commit_msg, "%s", m->s1);

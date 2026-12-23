@@ -1809,7 +1809,17 @@ out=$(env YCODE_WINDOW=1100x700 YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCO
 if grep -q "selftest: groupback where=1 dialog=1 back=1 note=1 undone=1 clean=1 slow=1 tree=1 tree_undone=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    a project group's turns taken back in its members"
 else echo "FAIL  a project group's turns taken back in its members"; grep "selftest: groupback\|gave up\|Sanitizer\|ERROR\|timeout at step\|Assertion failed" <<<"$out" | head -8; keep_out $LINENO; fail=1; fi
-rm -rf "$WORK/data" "$WORK"/proj-api "$WORK"/proj-web "$WORK"/proj-notes; mv "$kept_data" "$WORK/data"
+rm -rf "$WORK/data" "$WORK"/proj-api "$WORK"/proj-web "$WORK"/proj-notes
+# plan 26 step 3d (docs/design/group/group.md PG8): several members' changes committed at once: what the thread changed ticked,
+# what was there before not; a message of its own, one an agent writes; a commit held up by its hook leaves the others made, stays
+# with git's words, and is made once the hook is content. Shots groupcommit, groupcommit-failed, groupcommit-done
+mkdir -p "$WORK/data"; cp "$kept_data/agents.json" "$WORK/data/"
+out=$(env YCODE_WINDOW=1100x600 YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" \
+      YCODE_TEXT_CMD="cat >/dev/null; echo Written for it" YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_GROUPCOMMIT=1 "$BIN" 2>&1)
+if grep -q "selftest: groupcommit ticked=1 wrote=1 made=1 held=1 again=1 clean=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    a project group's changes committed at once"
+else echo "FAIL  a project group's changes committed at once"; grep "selftest: groupcommit\|gave up\|Sanitizer\|ERROR\|timeout at step\|Assertion failed" <<<"$out" | head -8; keep_out $LINENO; fail=1; fi
+rm -rf "$WORK/data" "$WORK"/proj-api "$WORK"/proj-web "$WORK"/proj-lib "$WORK"/proj-other; mv "$kept_data" "$WORK/data"
 # a picture pasted into the composer: its bytes to the core (the UI writes no file), kept in the data folder,
 # its path attached to the composer, sent with the message. Shot paste-attached
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \

@@ -78,6 +78,7 @@ static const provider PROVIDERS[] = {
     { RK_TREE, YC_LANE_GIT, true, yc_res_tree, NULL, WATCH_ROOT, ID_TREE, 3000 },   /* plan 25 (git/wttrees.c) */
     { RK_TURNFOLDERS, YC_LANE_DB, false, yc_res_turnfolders, NULL, WATCH_NONE, ID_THREAD, 0 },   /* plan 26 step 3b (git/turnfolders.c) */
     { RK_TURNBACK, YC_LANE_GIT, true, yc_res_turnback, NULL, WATCH_NONE, ID_THREAD, 0 },
+    { RK_TURNMINE, YC_LANE_GIT, true, yc_res_turnmine, NULL, WATCH_NONE, ID_THREAD, 0 },   /* step 3d: the commit dialog's */
     { RK_PROBLEMS, YC_LANE_BULK, true, yc_res_problems, NULL, WATCH_PARENT, ID_ROOT, 0 },   /* lint step 2: a file's, with a checker */
     { RK_THREADSEARCH, YC_LANE_DB, false, yc_res_threadsearch, NULL, WATCH_NONE, ID_NONE, 0 },   /* F3: the conversations' words (FTS5) */
     { RK_BOT_HOME, YC_LANE_DB, false, yc_res_bot_home, NULL, WATCH_NONE, ID_NONE, 0 },   /* bot/bothome.c: extra its project, its threads that wait and work */
@@ -570,7 +571,7 @@ static void compute(entry *e) {
     j->extra = e->key.kind == RK_PROBLEMS ? yb_printf("%d%d", yc_setting_bool("editor.problemTools", true), yc_setting_bool("editor.problemHints", false))   /* (the settings are the loop's) */
              : e->key.kind == RK_WTSUMMARY ? (e->key.n == YC_TURN_TREE ? yc_wt_tree_summary_extra(e->key.id) : yc_wt_summary_extra(e->key.id))
              : id_kind(p, e->key) == ID_TREE ? tree_extra(e) : e->key.kind == RK_REPOS ? yc_wt_paths_extra()   /* (the threads are the loop's) */
-             : id_kind(p, e->key) == ID_TURN ? yc_turn_refs(e->key.id) : e->key.kind == RK_TURNBACK ? yc_turnback_extra(e->key.id, e->key.n)   /* (the threads and the rows are the loop's) */
+             : id_kind(p, e->key) == ID_TURN ? yc_turn_refs(e->key.id) : e->key.kind == RK_TURNBACK ? yc_turnback_extra(e->key.id, e->key.n) : e->key.kind == RK_TURNMINE ? yc_turnmine_extra(e->key.id, e->key.n)   /* (the threads and the rows are the loop's) */
              : id_kind(p, e->key) == ID_THREAD_FOLDER ? extra_of(e) : e->key.kind == RK_AGENTS ? yc_agents_snapshot() : e->key.kind == RK_IMPORTS ? yc_import_known_sessions()
              : e->key.kind == RK_BACKUP ? yc_backup_old_ids(folder)
              : e->key.kind == RK_BOT_MEMORY ? yc_memory_extra(e->key.id)

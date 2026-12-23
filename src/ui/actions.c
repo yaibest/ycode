@@ -776,6 +776,7 @@ void ui_dialogs(cui_ctx *ui) {
     ui_space_dialogs(ui);
     ui_intro_dialog(ui);
     ui_group_dialog(ui);
+    ui_group_commit_dialog(ui);
     /* Agents run hooks, MCP servers and commands from the project's own config
      * (for example .claude/settings.json) without asking, so a folder is
      * trusted once, when it is added. */

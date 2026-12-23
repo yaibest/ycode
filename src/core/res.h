@@ -102,6 +102,7 @@ YC_RES_COMPUTE(yc_res_wtsummary);
 YC_RES_COMPUTE(yc_res_tree);           /* RK_TREE (git/wttrees.c) */
 YC_RES_COMPUTE(yc_res_turnfolders);    /* git/turnfolders.c */
 YC_RES_COMPUTE(yc_res_turnback);
+YC_RES_COMPUTE(yc_res_turnmine);
 YC_RES_COMPUTE(yc_res_own_at);         /* RK_OWN_AT (mcp/owncall.c): from the database */
 char *yc_res_own_at_now(yc_rkey key, size_t *n, char **err);   /* ... from what is in memory */
 YC_RES_COMPUTE(yc_res_browse);

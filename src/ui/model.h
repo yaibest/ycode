@@ -509,6 +509,9 @@ const ui_blame *model_blame(int64_t root, const char *path, int prio);   /* NULL
 void model_items_window(ui_thread *t, int lo, int hi, int prio);
 /* an open tool card's output whole: the item's own when it is not cut, else RK_TOOLOUT's (NULL until it is in) */
 const char *model_tool_output(ui_thread *t, const ui_item *it, size_t *n);
+/* a folder's working tree's changes, used this frame, whatever the Git view is on: NULL not in yet. They point into the copy's data:
+ * until its next version (ver) */
+const ui_diff_file *model_root_changes(int64_t root, int prio, int *n, uint64_t *ver);
 /* the views' git resources, used this frame at prio; never NULL */
 const ui_gitstatus *model_git_status(int64_t root, int prio);
 char model_git_letter(const ui_gitstatus *gs, const char *path);

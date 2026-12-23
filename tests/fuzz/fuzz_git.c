@@ -26,6 +26,9 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     yc_back_file back[64], left[64];
     int steps, nb, nl, nc = yc_git_parse_raw(out, size, c, 64, &steps);
     for (int i = 0; i < nc; i++) if (c[i].step < 0 || c[i].step >= steps || c[i].path <= out || c[i].path + strlen(c[i].path) >= out + size) abort();
+    yc_mine_file mine[64];
+    int nm = yc_mine_fold(c, nc, mine);
+    if (nm < 0 || nm > nc) abort();
     yc_back_fold(c, nc, back, &nb, left, &nl);
     if (nb < 0 || nl < 0 || nb + nl > nc) abort();
     yb_buf b = { 0 };   /* git blame --porcelain: lines and runs within the limits, each output line a c or an r */

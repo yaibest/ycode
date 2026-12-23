@@ -4,6 +4,8 @@
  * one off the list; deleted.
  * YCODE_SELFTEST_GROUPBACK (step 3b, turn-folders.md): two turns change two members, a person one file between them; each folder's
  * changes of a turn; back to the start and undone; a member too slow to be looked at; an attached worktree the same way.
+ * YCODE_SELFTEST_GROUPCOMMIT (step 3d): what the thread changed in three members is ticked, what was there before is not; one
+ * commit in each, a message of its own, an agent's, the first one's; one held up by its hook, then made.
  * YCODE_SELFTEST_GROUPREAL: by hand, a real agent does one small thing across two repositories. */
 #include "ui/ui_internal.h"
 #include "ui/test/selftest.h"
@@ -720,7 +722,146 @@ static bool back_test(void) {
     return true;
 }
 
+
+/* ---- GROUPCOMMIT ---- */
+
+static bool last_commit(const char *dir, const char *want) {   /* its subject and files */
+    char *argv[] = { "git", "show", "--name-only", "--format=%s", "HEAD", NULL }, *out = NULL;
+    yb_run(dir, argv, NULL, &out, 4096);
+    bool ok = out && !strcmp(out, want);
+    if (!ok) fprintf(stderr, "selftest: groupcommit: %s last: %s\n", dir, out ? out : "(none)");
+    free(out);
+    return ok;
+}
+
+static bool counts(int64_t project, int on, int all) {
+    int o = 0, a = 0, state = ui_group_commit_test(project, &o, &a, NULL);
+    if (state != -2 && (o != on || a != all)) fprintf(stderr, "selftest: groupcommit: project %lld: %d of %d ticked, wanted %d of %d\n", (long long)project, o, a, on, all);
+    return state != -2 && o == on && a == all;
+}
+
+static bool commit_test(void) {
+    static int phase, ticked, wrote, made, held, again, clean;
+    static int64_t ids[4], g, th;
+    static double at;
+    static char *dir[4];
+    static const char *const names[4] = { "web", "api", "lib", "other" };
+    ui_thread *mt = th ? model_thread(th) : NULL;
+    int on = 0, all = 0;
+    switch (phase) {
+    case 0: {
+        ui_thread *t = model_thread(M.selected);
+        if (!t || !model_project(t->project)) return true;
+        const char *how = getenv("YCODE_SELFTEST_GROUPCOMMIT");
+        if (strchr("CB", how[0])) ui_pref_set(PREF_LAYOUT, how[0] == 'C' ? LAYOUT_THREAD : LAYOUT_BENCH);
+        for (int i = 0; i < 4; i++) {
+            dir[i] = yb_printf("%s-%s", model_project(t->project)->path, names[i]);
+            yb_fs_mkdirs(dir[i], YB_FS_SHARED, NULL);
+            put(dir[i], "a.txt", "0\n");
+            put(dir[i], "mixed.txt", "0\n");
+            repo(dir[i], "# part\n\nOne part of it.\n", false);
+            git(dir[i], "config", "user.name", "t");
+            git(dir[i], "config", "user.email", "t@t");
+            add_project(dir[i]);
+        }
+        /* the person's, before the thread */
+        put(dir[0], "mixed.txt", "person\n");
+        put(dir[1], "person.txt", "person\n");
+        put(dir[3], "a.txt", "person\n");
+        for (int i = 0; i < 40; i++) { char n[40]; yb_snprintf(n, sizeof n, "notes/page-%02d.md", i); if (!i) { char *d = yb_printf("%s/notes", dir[3]); yb_fs_mkdirs(d, YB_FS_SHARED, NULL); free(d); } put(dir[3], n, "p\n"); }
+        char *hook = yb_printf("%s/.git/hooks", dir[2]);
+        yb_fs_mkdirs(hook, YB_FS_SHARED, NULL);
+        put(hook, "pre-commit", "#!/bin/sh\necho 'lint: c.txt:1 no tests' >&2\nexit 1\n");
+        free(hook);
+        git(dir[2], "config", "core.hooksPath", ".git/hooks");
+        char *argv[] = { "chmod", "+x", ".git/hooks/pre-commit", NULL };
+        yb_run(dir[2], argv, NULL, NULL, 0);
+        at = yb_now(); phase = 1; break;
+    }
+    case 1:
+        for (int i = 0; i < 4; i++) if (STILL_WAITING(!at_path(dir[i]), at, 20)) return true;
+        for (int i = 0; i < 4; i++) ids[i] = at_path(dir[i])->id;
+        ui_group_new_open(ids[0]);
+        for (int i = 1; i < 4; i++) ui_group_test_tick(ids[i], true);
+        ui_group_test_name("Shop");
+        ui_group_test_ok();
+        at = yb_now(); phase = 2; break;
+    case 2: {
+        if (STILL_WAITING(!the_group() || the_group()->nmembers != 4, at, 20)) return true;
+        g = the_group()->id;
+        start(g, "mock-claude", yb_printf("ycode ops: c1.json [{\"run\":\"echo 1 > '%s/a.txt' && echo 1 >> '%s/mixed.txt' && echo 1 > '%s/a.txt' && echo 1 > '%s/[id].ts' && echo 1 > '%s/c.txt'\"}]",
+                                          dir[0], dir[0], dir[1], dir[1], dir[2]));
+        at = yb_now(); phase = 3; break;
+    }
+    case 3: {
+        ui_thread *n = newest_in(g, "mock-claude");
+        if (n && !th) { th = n->id; ui_select_thread(th); }
+        if (STILL_WAITING(!mt || ui_thread_busy(mt) || mt->turns < 1 || mt->review.turn != 1, at, 40)) return true;
+        ui_group_commit_open(g, th);
+        at = yb_now(); phase = 4; break;
+    }
+    case 4: {
+        for (int i = 0; i < 4; i++) if (STILL_WAITING(ui_group_commit_test(ids[i], &on, &all, NULL) == -2 || !all, at, 20)) return true;
+        ticked = counts(ids[0], 1, 2) && counts(ids[1], 2, 3) && counts(ids[2], 1, 1) && counts(ids[3], 0, 41);
+        ui_group_commit_test_say(ids[0], "The list shows prices");
+        ui_group_commit_test_write(ids[1]);
+        at = yb_now(); phase = 5; break;
+    }
+    case 5:
+        if (STILL_WAITING(!*ui_group_commit_test_message(ids[1]), at, 20)) return true;
+        wrote = !strcmp(ui_group_commit_test_message(ids[1]), "Written for it");
+        if (yb_now() - at < 1) return true;
+        selftest_shot("groupcommit");
+        phase = 6; break;
+    case 6:
+        if (selftest_shooting()) return true;
+        ui_group_commit_test_go();
+        at = yb_now(); phase = 7; break;
+    case 7: {
+        const char *said = "";
+        for (int i = 0; i < 3; i++) if (STILL_WAITING(ui_group_commit_test(ids[i], &on, &all, NULL) < 2, at, 20)) return true;
+        made = ui_group_commit_test(ids[0], &on, &all, NULL) == 2 && ui_group_commit_test(ids[1], &on, &all, NULL) == 2 &&
+               last_commit(dir[0], "The list shows prices\n\na.txt\n") && last_commit(dir[1], "Written for it\n\n[id].ts\na.txt\n");
+        held = ui_group_commit_test(ids[2], &on, &all, &said) == 3 && strstr(said, "no tests") && ui_group_commit_test_open() && last_commit(dir[2], "one\n\nREADME.md\na.txt\nmixed.txt\n");
+        if (yb_now() - at < 1) return true;
+        selftest_shot("groupcommit-failed");
+        phase = 8; break;
+    }
+    case 8: {   /* closed and opened again: what failed is still there; the hook content, it is made */
+        if (selftest_shooting()) return true;
+        ui_group_commit_test_close();
+        char *hook = yb_printf("%s/.git/hooks/pre-commit", dir[2]);
+        yb_fs_remove(hook, NULL);
+        free(hook);
+        ui_group_commit_open(g, th);
+        const char *said = "";
+        again = ui_group_commit_test(ids[2], &on, &all, &said) == 3 && strstr(said, "no tests");
+        ui_group_commit_test_say(ids[2], "The library knows prices");
+        at = yb_now(); phase = 9; break;
+    }
+    case 9:
+        if (STILL_WAITING(!counts(ids[2], 1, 1) || !counts(ids[0], 0, 1), at, 20)) return true;
+        if (yb_now() - at < 0.8) return true;
+        ui_group_commit_test_go();
+        at = yb_now(); phase = 10; break;
+    case 10:
+        if (STILL_WAITING(ui_group_commit_test_open(), at, 20)) return true;
+        again = again && !ui_group_commit_test_open() && last_commit(dir[2], "The library knows prices\n\nc.txt\n");
+        clean = same_status(dir[0], " M mixed.txt\n") && same_status(dir[1], "?? person.txt\n") && same_status(dir[2], "") && same_status(dir[3], " M a.txt\n?? notes/\n");
+        if (yb_now() - at < 1) return true;
+        selftest_shot("groupcommit-done");
+        phase = 99; break;
+    default:
+        if (selftest_shooting()) return true;
+        fprintf(stderr, "selftest: groupcommit ticked=%d wrote=%d made=%d held=%d again=%d clean=%d\n", ticked, wrote, made, held, again, clean);
+        for (int i = 0; i < 4; i++) free(dir[i]);
+        selftest_done("YCODE_SELFTEST_GROUPCOMMIT");
+    }
+    return true;
+}
+
 bool selftest_group(cui_ctx *ui) {
+    if (getenv("YCODE_SELFTEST_GROUPCOMMIT")) return commit_test();
     if (getenv("YCODE_SELFTEST_GROUPBACK")) return back_test();
     static int on = -1;
     if (getenv("YCODE_SELFTEST_GROUPREAL")) return real_test();

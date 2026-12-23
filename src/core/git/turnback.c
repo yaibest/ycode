@@ -120,20 +120,27 @@ static int commits_since(const char *repo, const char *from) {
     return n;
 }
 
-char *yc_back_plan_make(const char *repo, const char *prefix, const yc_turn_pair *pairs, int n, const char *now, const char *tmp, yc_back_plan *p) {
-    memset(p, 0, sizeof *p);
-    if (n < 1) return NULL;
-    pair_trees *t = calloc((size_t)n, sizeof *t);
-    int *of = calloc((size_t)n, sizeof *of);   /* of those that are there: which of the pairs */
-    if (!t || !of) abort();
+/* the pairs that are there compared one after another, in one git: a1 b1, b1 a2, a2 b2 … bn now; first: two trees compared before
+ * them (NULL none). *of: those pairs' places (malloc'd, *there of them); from: the commit before the first. The records are in
+ * *mem; *many: past YC_BACK_OUT, none of them */
+static char *chain(const char *repo, const char *prefix, const yc_turn_pair *pairs, int n, const char *first, const char *now, const char *tmp,
+                   yc_raw_change **c, int *nc, char **mem, int **of, int *there, char from[YC_GIT_OID], bool *many) {
+    pair_trees *t = calloc((size_t)n + 1, sizeof *t);
+    int k = 0, *at = calloc((size_t)n + 1, sizeof *at);
+    if (!t || !at) abort();
     char *err = NULL, *out = NULL;
-    if (!trees_of(repo, prefix, pairs, n, t)) { err = yc_t("core-git-step-failed", "for-each-ref", NULL); goto done; }
-    for (int i = 0; i < n; i++) if (t[i].a[0] && t[i].b[0]) of[p->pairs++] = i;
-    if (!p->pairs) goto done;
+    *of = at;
+    *there = 0;
+    if (n && !trees_of(repo, prefix, pairs, n, t)) { err = yc_t("core-git-step-failed", "for-each-ref", NULL); goto done; }
+    for (int i = 0; i < n; i++) if (t[i].a[0] && t[i].b[0]) at[k++] = i;
+    *there = k;
+    if (!k) goto done;
+    memcpy(from, t[at[0]].from, YC_GIT_OID);
     yb_buf in = { 0 };
-    for (int i = 0; i < p->pairs; i++) {
+    if (first) yb_buf_puts(&in, first);
+    for (int i = 0; i < k; i++) {
         char line[4 * YC_GIT_OID];
-        yb_snprintf(line, sizeof line, "%s %s\n%s %s\n", t[of[i]].a, t[of[i]].b, t[of[i]].b, i + 1 < p->pairs ? t[of[i + 1]].a : now);
+        yb_snprintf(line, sizeof line, "%s %s\n%s %s\n", t[at[i]].a, t[at[i]].b, t[at[i]].b, i + 1 < k ? t[at[i + 1]].a : now);
         yb_buf_puts(&in, line);
     }
     char *dt[] = { "git", "diff-tree", "-r", "-z", "--raw", "--no-renames", "--no-abbrev", "--stdin", NULL };
@@ -142,29 +149,102 @@ char *yc_back_plan_make(const char *repo, const char *prefix, const yc_turn_pair
     yb_buf_free(&in);
     int rc = wrote ? yb_run_stdin_bytes(repo, dt, tmp, &out, &len, YC_BACK_OUT) : -1;
     yb_fs_remove(tmp, NULL);
-    if (rc == 0 && !out) { p->many = true; goto done; }
+    if (rc == 0 && !out) { *many = true; goto done; }
     if (rc != 0) { err = yc_t("core-git-step-failed", "diff-tree", NULL); goto done; }
     int most = 0, steps = 0;
     for (size_t i = 0; i < len; i++) most += !out[i];
     most = most / 2 + 1;
-    yc_raw_change *c = malloc(sizeof *c * (size_t)most);
-    p->back = malloc(sizeof *p->back * (size_t)most);
-    p->left = malloc(sizeof *p->left * (size_t)most);
-    if (!c || !p->back || !p->left) abort();
-    int k = yc_git_parse_raw(out, len, c, most, &steps);
-    if (steps != 2 * p->pairs) err = yc_t("core-git-step-failed", "diff-tree", NULL);
-    else yc_back_fold(c, k, p->back, &p->nback, p->left, &p->nleft);
-    free(c);
-    for (int i = 0; i < p->nback; i++) p->back[i].pair = of[p->back[i].pair];
-    for (int i = 0; i < p->nleft; i++) p->left[i].pair = of[p->left[i].pair];
-    if (p->nback > YC_BACK_FILES) { p->many = true; p->nback = p->nleft = 0; }
-    if (!err) p->commits = commits_since(repo, t[of[0]].from);
-    p->mem = out;
+    *c = malloc(sizeof **c * (size_t)most);
+    if (!*c) abort();
+    *nc = yc_git_parse_raw(out, len, *c, most, &steps);
+    if (steps != 2 * k + (first != NULL)) err = yc_t("core-git-step-failed", "diff-tree", NULL);
+    *mem = out;
     out = NULL;
 done:
     free(out);
     free(t);
+    return err;
+}
+
+char *yc_back_plan_make(const char *repo, const char *prefix, const yc_turn_pair *pairs, int n, const char *now, const char *tmp, yc_back_plan *p) {
+    memset(p, 0, sizeof *p);
+    if (n < 1) return NULL;
+    yc_raw_change *c = NULL;
+    int k = 0, *of = NULL;
+    char from[YC_GIT_OID] = "", *err = chain(repo, prefix, pairs, n, NULL, now, tmp, &c, &k, &p->mem, &of, &p->pairs, from, &p->many);
+    if (!err && c) {
+        p->back = malloc(sizeof *p->back * (size_t)(k + 1));
+        p->left = malloc(sizeof *p->left * (size_t)(k + 1));
+        if (!p->back || !p->left) abort();
+        yc_back_fold(c, k, p->back, &p->nback, p->left, &p->nleft);
+        for (int i = 0; i < p->nback; i++) p->back[i].pair = of[p->back[i].pair];
+        for (int i = 0; i < p->nleft; i++) p->left[i].pair = of[p->left[i].pair];
+        if (p->nback > YC_BACK_FILES) { p->many = true; p->nback = p->nleft = 0; }
+        p->commits = commits_since(repo, from);
+    }
+    free(c);
     free(of);
+    return err;
+}
+
+/* ---- whose the uncommitted changes are ---- */
+
+/* one side of a record: its mode and its name; the same of both: the same content */
+typedef struct { const char *mode, *oid; size_t n; } side;
+static side was_of(const yc_raw_change *c) { return (side){ c->head + 1, c->head + 15, strcspn(c->head + 15, " ") }; }
+static side is_of(const yc_raw_change *c) { size_t n = strcspn(c->head + 15, " "); return (side){ c->head + 8, c->head + 16 + n, n }; }
+static bool same_side(side a, side b) { return a.n == b.n && !memcmp(a.mode, b.mode, 6) && !memcmp(a.oid, b.oid, a.n); }
+
+int yc_mine_fold(yc_raw_change *c, int n, yc_mine_file *out) {
+    int k = 0;
+    yb_qsort(c, (size_t)n, sizeof *c, by_path);
+    for (int i = 0, j; i < n; i = j) {
+        for (j = i + 1; j < n && !strcmp(c[j].path, c[i].path); j++) {}
+        if (c[i].step) continue;   /* as the last commit has it: nothing to commit */
+        const side head = was_of(&c[i]);
+        side at = is_of(&c[i]);
+        bool mine = false, others = false;
+        for (int s = j - 1; s > i && !same_side(at, head); s--) {   /* back through its changes, to what was committed */
+            if (!same_side(is_of(&c[s]), at)) break;   /* (it does not follow: not known further back) */
+            if (c[s].step % 2) mine = true; else others = true;
+            at = was_of(&c[s]);
+        }
+        if (mine) out[k++] = (yc_mine_file){ c[i].path, others || !same_side(at, head) };
+    }
+    return k;
+}
+
+char *yc_turns_mine(const char *repo, const char *prefix, const yc_turn_pair *pairs, int n, const char *now, const char *tmp, yb_buf *out) {
+    char *tree = NULL, *rev[] = { "git", "rev-parse", "--verify", "--quiet", "HEAD^{tree}", NULL };
+    if (yb_run(repo, rev, NULL, &tree, 256) != 0 || !tree || !*tree) {   /* no commit yet: the empty tree, by the repository's own hash */
+        free(tree);
+        tree = NULL;
+        char *none[] = { "git", "hash-object", "-t", "tree", "--stdin", NULL };
+        size_t len = 0;
+        if (!yb_fs_write_file(tmp, "", 0, YB_FS_FILE_PRIVATE, NULL) || yb_run_stdin_bytes(repo, none, tmp, &tree, &len, 256) != 0 || !tree) {
+            free(tree);
+            return yc_t("core-git-step-failed", "rev-parse", NULL);
+        }
+    }
+    tree[strcspn(tree, "\r\n")] = 0;
+    char *first = yb_printf("%s %s\n", tree, now), *mem = NULL, from[YC_GIT_OID];
+    yc_raw_change *c = NULL;
+    int k = 0, there = 0, *of = NULL;
+    bool many = false;
+    char *err = chain(repo, prefix, pairs, n, first, now, tmp, &c, &k, &mem, &of, &there, from, &many);   /* (many: nothing is said to be its) */
+    if (!err && c) {
+        yc_mine_file *f = malloc(sizeof *f * (size_t)(k + 1));
+        if (!f) abort();
+        int m = yc_mine_fold(c, k, f);
+        for (int i = 0; i < m; i++) {
+            if (strpbrk(f[i].path, "\t\n")) continue;   /* (RK_CHANGES cannot list it either) */
+            yb_buf_puts(out, f[i].mixed ? "m\t" : "o\t");
+            yb_buf_puts(out, f[i].path);
+            yb_buf_puts(out, "\n");
+        }
+        free(f);
+    }
+    free(c); free(of); free(mem); free(first); free(tree);
     return err;
 }
 

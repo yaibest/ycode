@@ -829,18 +829,27 @@ char *yc_turnback_extra(int64_t thread, int turn) {
     return yb_buf_take(&b);
 }
 
-static void preview(yb_buf *out, int64_t thread, const char *prefix, const char *ids, const char *path, const yc_turn_pair *pairs, int n) {
-    if (!n) return;
-    char *kept = yc_checkpoint_index(path), *idx = yb_printf("%s/look-%lld.index", CORE.data_dir, (long long)thread), *tmp = yb_printf("%s/look-%lld.tmp", CORE.data_dir, (long long)thread);
-    char now[YC_GIT_OID];
+/* the folder's files as a tree, looked at beside its long-lived index: on a copy, as a turn's look may run now */
+static char *tree_aside(const char *path, const char *what, int64_t thread, int n, char now[YC_GIT_OID]) {
+    if (!path || !*path || !yb_fs_exists(path)) return yb_strdup(YC_T("core-folder-gone"));
+    char *kept = yc_checkpoint_index(path), *idx = yb_printf("%s/%s-%lld-%d.index", CORE.data_dir, what, (long long)thread, n);
     size_t len = 0;
-    char *data = yb_fs_read(kept, 512u << 20, &len);   /* (a copy: a look of the folder's own may run now) */
+    char *data = yb_fs_read(kept, 512u << 20, &len);
     if (data) yb_fs_write_file(idx, data, len, YB_FS_FILE_PRIVATE, NULL);
     free(data);
-    yc_back_plan p = { 0 };
-    char *err = yb_fs_exists(path) ? yc_git_tree_now(path, idx, true, now, sizeof now) : yb_strdup(YC_T("core-folder-gone"));
-    if (!err) err = yc_back_plan_make(path, prefix, pairs, n, now, tmp, &p);
+    char *err = yc_git_tree_now(path, idx, true, now, YC_GIT_OID);
     yb_fs_remove(idx, NULL);
+    free(kept);
+    free(idx);
+    return err;
+}
+
+static void preview(yb_buf *out, int64_t thread, const char *prefix, const char *ids, const char *path, const yc_turn_pair *pairs, int n) {
+    if (!n) return;
+    char *tmp = yb_printf("%s/look-%lld.tmp", CORE.data_dir, (long long)thread), now[YC_GIT_OID];
+    yc_back_plan p = { 0 };
+    char *err = tree_aside(path, "look", thread, 0, now);
+    if (!err) err = yc_back_plan_make(path, prefix, pairs, n, now, tmp, &p);
     if (err || p.many || p.nback || p.nleft || p.commits) {
         char head[160];
         yb_snprintf(head, sizeof head, "F\t%s\t%d\t%d\t%d\t%d\t", ids, p.nback, p.nleft, p.commits, p.many);
@@ -854,7 +863,7 @@ static void preview(yb_buf *out, int64_t thread, const char *prefix, const char 
     }
     yc_back_plan_free(&p);
     free(err);
-    free(kept); free(idx); free(tmp);
+    free(tmp);
 }
 
 char *yc_res_turnback(const char *root, yc_rkey key, const char *extra, size_t *n, char **err) {
@@ -883,6 +892,56 @@ char *yc_res_turnback(const char *root, yc_rkey key, const char *extra, size_t *
     if (path) preview(&out, key.id, all, ids, path, pairs, k);
     free(pairs);
     free(all);
+    *n = out.len;
+    return out.len ? yb_buf_take(&out) : yb_strdup("");
+}
+
+/* RK_TURNMINE's: the refs' prefix and the member's folder, a line each, then its turns, "turn \t row" a line */
+char *yc_turnmine_extra(int64_t thread, int64_t project) {
+    yc_thread *t = yc_thread_get(thread);
+    const yc_project *p = yc_project_get(project);
+    yc_turn_row *r = NULL;
+    int n = t && p ? yc_store_turns(thread, 1, INT32_MAX, &r) : 0;
+    char *prefix = t ? prefix_of(t) : yb_strdup("");
+    yb_buf b = { 0 };
+    yb_buf_puts(&b, prefix);
+    yb_buf_puts(&b, "\n");
+    yb_buf_puts(&b, p && !strchr(p->path, '\n') ? p->path : "");
+    yb_buf_puts(&b, "\n");
+    free(prefix);
+    for (int i = 0; i < n; i++) {
+        if (r[i].project != project || r[i].worktree || r[i].missed) continue;
+        char line[64];
+        yb_snprintf(line, sizeof line, "%d\t%lld\n", r[i].turn, (long long)r[i].id);
+        yb_buf_puts(&b, line);
+    }
+    yc_turn_rows_free(r, n);
+    return yb_buf_take(&b);
+}
+
+char *yc_res_turnmine(const char *root, yc_rkey key, const char *extra, size_t *n, char **err) {
+    (void)root;
+    char *all = yb_strdup(extra ? extra : ""), *path = strchr(all, '\n'), *s = NULL;
+    if (path) { *path++ = 0; s = strchr(path, '\n'); }
+    if (s) *s++ = 0;
+    yb_buf out = { 0 };
+    int k = 0, cap = 0;
+    yc_turn_pair *pairs = NULL;
+    for (long long row; s && *s; s = strchr(s, '\n') ? strchr(s, '\n') + 1 : NULL) {
+        int turn = 0;
+        if (sscanf(s, "%d\t%lld", &turn, &row) != 2) continue;
+        if (k == cap) { cap = cap ? 2 * cap : 16; pairs = realloc(pairs, sizeof *pairs * (size_t)cap); if (!pairs) abort(); }
+        pairs[k++] = (yc_turn_pair){ turn, row };
+    }
+    if (k) {
+        char *tmp = yb_printf("%s/mine-%lld-%d.tmp", CORE.data_dir, (long long)key.id, key.n), now[YC_GIT_OID];
+        *err = tree_aside(path, "mine", key.id, key.n, now);
+        if (!*err) *err = yc_turns_mine(path, all, pairs, k, now, tmp, &out);
+        free(tmp);
+    }
+    free(pairs);
+    free(all);
+    if (*err) { yb_buf_free(&out); return NULL; }
     *n = out.len;
     return out.len ? yb_buf_take(&out) : yb_strdup("");
 }

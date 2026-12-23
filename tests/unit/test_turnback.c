@@ -54,6 +54,49 @@ static bool left(const yc_back_plan *p, const char *path) {
     return false;
 }
 
+static bool mine_is(const yc_turn_pair *p, int n, const char *want) {   /* the lines, in the paths' order */
+    char now[YC_GIT_OID] = "";
+    yb_buf b = { 0 };
+    char *err = yc_git_tree_now(repo, idx, true, now, sizeof now);
+    if (!err) err = yc_turns_mine(repo, PREFIX, p, n, now, tmp, &b);
+    bool ok = !err && !strcmp(b.p ? b.p : "", want);
+    if (!ok) fprintf(stderr, "  mine: %s [%s], wanted [%s]\n", err ? err : "", b.p ? b.p : "", want);
+    free(err);
+    yb_buf_free(&b);
+    return ok;
+}
+
+/* step 3d: whose the uncommitted changes are */
+static void mine(void) {
+    const yc_turn_pair p[] = { { 1, 1 }, { 2, 2 }, { 3, 3 } };
+    CHECK(sh("git init -q && git config user.email t@t && git config user.name t && for f in own before between after two gone done same; do printf 0 > $f; done && printf 0 > '[id].ts' && git add -A && git commit -qm c0"));
+    CHECK(sh("printf p > before && printf p > person"));                                        /* the person's, before any turn */
+    CHECK(turn(1, "printf 1 > own; printf 1 > before; printf 1 > between; printf 1 > after; printf 1 > two; rm gone; printf 1 > new; printf 1 > done; printf 1 > same; printf 1 > '[id].ts'"));
+    CHECK(sh("printf p > between && printf p > person2"));
+    CHECK(turn(2, "printf 2 > between; printf 2 > two; printf 0 > same"));
+    CHECK(sh("printf p > after"));
+    CHECK(mine_is(p, 2, "o\t[id].ts\nm\tafter\nm\tbefore\nm\tbetween\no\tdone\no\tgone\no\tnew\no\town\no\ttwo\n"));
+    CHECK(mine_is(p + 1, 1, "m\tbetween\nm\ttwo\n"));                                          /* the first turn not looked at: what it left is not known to be its */
+    char *sum = NULL, *err = yc_git_commit(repo, "theirs", "own\ndone\ngone\nnew\n[id].ts\n", false, &sum);
+    CHECK(!err && sum && strstr(sum, "theirs"));                                               /* those alone, the rest stays */
+    free(err); free(sum);
+    char *out = NULL, *st[] = { "git", "status", "--porcelain", NULL };
+    CHECK(yb_run(repo, st, NULL, &out, 4096) == 0 && out && !strcmp(out, " M after\n M before\n M between\n M two\n?? person\n?? person2\n"));
+    free(out);
+    CHECK(mine_is(p, 2, "m\tafter\nm\tbefore\nm\tbetween\no\ttwo\n"));
+    CHECK(sh("git commit -qam rest && printf p > own"));                                       /* committed: a change after it is the person's */
+    CHECK(mine_is(p, 2, ""));
+    CHECK(turn(3, "printf 3 > two; printf 3 > own"));
+    CHECK(mine_is(p, 3, "m\town\no\ttwo\n"));                                                 /* (own: the person's change first) */
+}
+
+static void mine_unborn(void) {   /* no commit yet */
+    const yc_turn_pair p[] = { { 1, 1 } };
+    CHECK(sh("git init -q && git config user.email t@t && git config user.name t && printf p > person"));
+    CHECK(turn(1, "printf 1 > made; printf 1 >> person"));
+    CHECK(mine_is(p, 1, "o\tmade\nm\tperson\n"));
+}
+
 static void back(void) {
     CHECK(sh("git init -q && git config user.email t@t && git config user.name t && printf 1 > one && printf 1 > two && printf 1 > mine && printf 1 > again &&"
              " printf 1 > gone && printf 1 > undone && printf 1 > swap && printf '#!/bin/sh\\n' > run && printf x > .gitignore && git add -A && git commit -qm c0"));
@@ -173,6 +216,14 @@ void test_turnback(void) {
     back();
     many();
     submodule();
+    void (*const own[])(void) = { mine, mine_unborn };   /* each in a repository of its own */
+    for (int i = 0; i < 2; i++) {
+        free(repo); free(idx);
+        repo = yb_printf("%s/mine%d", dir, i);
+        idx = yb_printf("%s/idx%d", dir, i);
+        yb_fs_mkdirs(repo, YB_FS_PRIVATE, NULL);
+        own[i]();
+    }
     yb_fs_rmtree(dir, 40, NULL);
     free(repo); free(idx); free(tmp);
 #endif

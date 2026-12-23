@@ -180,20 +180,20 @@ static void git_changed(const char *repo) {
 static char *commit_diff(const char *repo, const char *paths) {
     char *out = NULL;
     char *staged[] = { "git", "diff", "--cached", "--stat", "-p", NULL };
-    yb_run(repo, staged, NULL, &out, 4u << 20);
+    if (!paths) yb_run(repo, staged, NULL, &out, 4u << 20);   /* (files asked for: those, as the commit takes them) */
     if (out && *out) return out;
     free(out);
     out = NULL;
-    char *argv[72] = { "git", "diff", "HEAD", "--stat", "-p", "--" };
-    int n = 6;
+    char *argv[72] = { "git", "--literal-pathspecs", "diff", "HEAD", "--stat", "-p", "--" };
+    int n = 7;
     char *copy = paths ? yb_strdup(paths) : NULL;
     for (char *p = copy ? strtok(copy, "\n") : NULL; p && n < 70; p = strtok(NULL, "\n")) argv[n++] = p;
     argv[n] = NULL;
     yb_run(repo, argv, NULL, &out, 4u << 20);
     /* and the new files git does not follow yet (a diff leaves them out): their start */
-    char *others[72] = { "git", "ls-files", "--others", "--exclude-standard", "--" }, *list = NULL;
-    int k = 5;
-    for (int i = 6; i < n && k < 70; i++) others[k++] = argv[i];
+    char *others[72] = { "git", "--literal-pathspecs", "ls-files", "--others", "--exclude-standard", "--" }, *list = NULL;
+    int k = 6;
+    for (int i = 7; i < n && k < 70; i++) others[k++] = argv[i];
     others[k] = NULL;
     yb_run(repo, others, NULL, &list, 1u << 20);
     yb_buf b = { 0 };

@@ -242,6 +242,7 @@ void ui_group_strip(cui_ctx *ui, const ui_thread *t, float width) {
     if (!n) return;
     const char *head = TR(group_changed);
     float room = width - cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, head, -1).width - 8;
+    room -= cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, TR(group_commit), -1).width + 26;
     cui_row(ui, .width = CUI_FILL, .gap = 6, .align = CUI_ALIGN_CENTER) {
         kit_text(ui, head, .small = true, .tone = KIT_TONE_DIM, .nowrap = true);
         int i = 0;
@@ -259,10 +260,9 @@ void ui_group_strip(cui_ctx *ui, const ui_thread *t, float width) {
         }
         strip_said = i;
         strip_more = n - i;
-        if (i == n) continue;
         char more[24];
         yb_snprintf(more, sizeof more, "+%d", n - i);
-        kit_dropdown(ui, "group-changed-more", .label = more, .placement = CUI_PLACE_TOP_START, .width = 260)
+        if (i < n) kit_dropdown(ui, "group-changed-more", .label = more, .placement = CUI_PLACE_TOP_START, .width = 260)
             for (; i < n; i++) {
                 char k[24];
                 yb_snprintf(k, sizeof k, "%d", ns[i]);
@@ -270,6 +270,7 @@ void ui_group_strip(cui_ctx *ui, const ui_thread *t, float width) {
                 if (kit_menu_item(ui, ps[i]->name ? ps[i]->name : "", .shortcut = k)) show_changes(ui, g, ps[i]);
                 cui_pop_id(ui);
             }
+        if (kit_chip(ui, "group-commit", .label = TR(group_commit), .tip = TR(group_commit_tip))) ui_group_commit_open(g->id, t->id);
     }
 }
 

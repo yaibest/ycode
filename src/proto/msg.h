@@ -804,6 +804,9 @@ enum {
                           project \t worktree \t files put back \t files left as they are (someone else changed them since) \t commits made
                           since (they stay) \t 1 too many (none is put back) \t why it cannot be told", after it "L \t path" for the first
                           YC_BACK_NAMED left */
+    RK_TURNMINE,       /* plan 26 step 3d: id a thread, n a member of its project group: whose the member's uncommitted changes are, a line
+                          each: "o \t path" this thread's alone, "m \t path" its and others' ("others": the person, another thread, a turn
+                          nobody looked before). Not listed: none of its. As of when it was asked for */
     RK_KINDS
 };
 #define YC_FILEHEAD_MAX (1u << 20)

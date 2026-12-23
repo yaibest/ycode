@@ -77,3 +77,30 @@ group-many = No more than { $n } members in a group
 group-none = Choose at least one project
 group-gone = That project group is gone
 group-failed = Not made: { $why }
+group-commit = Commit…
+group-commit-tip = Commit the changes in several members at once
+group-commit-title = Commit in several repositories
+group-commit-desc = One commit in each repository, nothing is pushed. Files this thread changed are ticked.
+group-commit-desc-new = One commit in each repository, nothing is pushed. Tick the files to commit.
+group-commit-busy = This thread is still working: a commit now may leave out what it has not finished.
+group-commit-mixed = has other changes too
+group-commit-others = not changed by this thread
+group-commit-message = Commit message
+group-commit-same = Commit message (empty: the one of { $name })
+group-commit-write-all = Write all with AI
+group-commit-count = { $repos ->
+    [one] { $repos } repository
+   *[other] { $repos } repositories
+}, { $files ->
+    [one] { $files } file
+   *[other] { $files } files
+}
+group-commit-need = Write a commit message
+group-commit-none = No files ticked
+group-commit-nothing = Nothing to commit in the members
+group-commit-go = Commit
+group-commit-done = Committed in { $n ->
+    [one] { $n } repository
+   *[other] { $n } repositories
+}
+group-commit-partly = Committed in { $ok }, failed in { $bad }. Open Commit… to see why

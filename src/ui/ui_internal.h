@@ -47,6 +47,7 @@
  *     spacepop.c  a space's projects as a grid of icons over its tile
  *     spacedlg.c  the spaces' menus and dialogs: made, projects chosen, renamed, grouped by folder
  *     groupview.c  project groups (plan 26): made and changed, which member the views are on, the strip over the message box
+ *     groupcommit.c  plan 26 step 3d: several members' changes committed at once, a commit in each
  *     introview.c  a project's "Introduction..." (plan 26): the six lines of what it is, written or edited
  *     sidebar.c   the sidebar: the project button, then the view (files, search, git), the threads panel at its foot
  *     threadpage.c  C's thread page: the conversation in the middle, the root's panel beside it (tabs, views, launcher)
@@ -1065,6 +1066,18 @@ void ui_group_test_close(void);
 void ui_test_remove_ok(void);                        /* actions.c: "Remove project?" answered yes */
 int ui_group_test_dialog(const char **why);          /* ticked, -1 not open */
 void ui_group_test_show(cui_ctx *ui, int64_t group, int64_t member);
+/* views/groupcommit.c (plan 26 step 3d): several members' changes committed at once */
+void ui_group_commit_open(int64_t group, int64_t thread);   /* thread: whose changes are ticked, 0 none's */
+void ui_group_commit_dialog(cui_ctx *ui);
+bool ui_group_commit_done(const yc_msg *m);          /* EV_GIT_DONE: one of its */
+int ui_group_commit_test(int64_t project, int *on, int *all, const char **said);
+const char *ui_group_commit_test_message(int64_t project);
+bool ui_group_commit_test_open(void);
+void ui_group_commit_test_tick(int64_t project, const char *path, bool on);
+void ui_group_commit_test_say(int64_t project, const char *msg);
+void ui_group_commit_test_write(int64_t project);
+void ui_group_commit_test_go(void);
+void ui_group_commit_test_close(void);
 /* views/spacedlg.c (batch 23): the spaces' menus' items and dialogs */
 const char *ui_name_problem(const char *typed, char out[YCS_NAME_CAP]);   /* a space's or a group's name, trimmed into out; what is wrong with it, NULL nothing */
 bool ui_holds(const char *s, const char *q);         /* q somewhere in s, ASCII case aside */

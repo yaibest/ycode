@@ -85,7 +85,7 @@
  *     gitrepos.c      the repositories inside a folder, a repository's worktrees (the Git view)
  *     worktree.c      a thread's own worktree made on the pool (registered, cancellable, rolled back on failure); a thread's branch
  *     turnfolders.c   plan 26 step 3b: a turn's looks at the folders it works in besides its own, going back there, RK_TURNFOLDERS,
- *                     RK_TURNBACK (turnfolders.h); turnback.c the snapshots compared and the files put back (git; pure part: fuzz_git)
+ *                     RK_TURNBACK, RK_TURNMINE (turnfolders.h); turnback.c the snapshots compared and the files put back (git; pure part: fuzz_git)
  *     wttrees.c       plan 25: the worktrees attached to a conversation besides its own (wttrees.h), EV_TREES, RK_TREE
  *     wtfound.c       plan 25: the ones an agent makes or goes into itself: git's list looked at around its turns, whose they are
  *     wtparse.c       git's list of worktrees read, what a command says about them (pure: fuzz_wtlist)

@@ -31,6 +31,8 @@ const char *yc_turn_folder(int64_t row);          /* a row's folder as it is now
 char *yc_turn_refs(int64_t row);                  /* RK_CHANGES', RK_DIFFFILE's with n YC_TURN_FOLDER: "a \t b"; malloc'd */
 char *yc_turnback_extra(int64_t thread, int turn);   /* RK_TURNBACK's */
 
+char *yc_turnmine_extra(int64_t thread, int64_t project);   /* RK_TURNMINE's */
+
 typedef struct { unsigned long looks, missed, left_out, back, left, undone; double longest; } yc_turns_stats;   /* longest: a message waited, seconds */
 void yc_turns_get_stats(yc_turns_stats *out);
 
