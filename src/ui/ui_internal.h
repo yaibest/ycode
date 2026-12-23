@@ -38,6 +38,11 @@
  *   views/        the parts of the window
  *     chrome.c    the window's frame (Winc's): the cards, top bars, view switch, status bar
  *     dock.c      the project Dock (batch 14): the projects as tiles, a rail beside the sidebar or along the status bar
+ *                 (dock_internal.h: what these share)
+ *     dockdrag.c  what is in the Dock (projects, spaces: batch 23), a tile dragged over it and the grid, the lifted tile
+ *     dockdrop.c  where a dragged tile would go: a function of rectangles, a place and a time (no window; a unit test)
+ *     spacepop.c  a space's projects as a grid of icons over its tile
+ *     spacedlg.c  the spaces' menus and dialogs: made, projects chosen, renamed, grouped by folder
  *     sidebar.c   the sidebar: the project button, then the view (files, search, git), the threads panel at its foot
  *     threadpage.c  C's thread page: the conversation in the middle, the root's panel beside it (tabs, views, launcher)
  *     importview.c  "Import sessions": Claude Code's and Codex's own sessions (RK_IMPORTS), made threads
@@ -908,6 +913,31 @@ int ui_dock_test_slots(float *x, int cap);           /* self test: the bottom Do
 void ui_dock_composer_at(cui_ctx *ui, cui_rect r, bool selected);   /* composer.c: a message box laid out (the handle may sit on it) */
 bool ui_dock_may_be_bottom(void);                    /* the layout's Dock setting allows the bottom one (the handle's setting shows) */
 bool ui_dock_test_bottom(int *tiles, float *width, bool *handle);   /* self test: open last frame; its tiles, width; the handle shown */
+bool ui_dock_test_hint(void);                        /* self test: "group by folder?" shown */
+void ui_dock_pop(cui_ctx *ui);                       /* spacepop.c: a space's grid, a layer over the Dock's */
+void ui_dock_lift(cui_ctx *ui);                      /* dockdrag.c: the dragged tile, the last layer */
+int64_t ui_dock_test_pop(cui_rect *r, int *n);       /* self test: the grid's space (0 not open), its place, cells laid out */
+bool ui_dock_test_pop_naming(void);
+cui_rect ui_dock_test_tile(int kind, int64_t id);    /* self test: a tile's place (dockdrop.h DT_*), w 0: not laid out */
+bool ui_dock_test_dragging(void);
+/* views/spacedlg.c (batch 23): the spaces' menus' items and dialogs */
+enum { UI_PICKED_NONE = 0, UI_PICKED_ITEM, UI_PICKED_DIALOG, UI_PICKED_NAME };   /* a menu's pick: one opened a dialog; the name to be typed in place */
+int ui_space_choice_menu(cui_ctx *ui, int64_t shown, bool all, int64_t *space);   /* which space (all: "every space" too), then the shown one's own items */
+int ui_space_manage_menu(cui_ctx *ui, int64_t space, bool inline_name);   /* renamed, its projects, disbanded */
+int ui_space_project_menu(cui_ctx *ui, const ui_project *p);   /* a project's: into a space, a new one, out */
+void ui_space_new_open(int64_t project);             /* the dialog (project: ticked already, 0 none) */
+void ui_space_choose_open(int64_t space);
+void ui_space_rename_open(int64_t space);
+int64_t ui_space_beside(const char *path);           /* the space most projects beside that folder are in, 0 none */
+void ui_space_field(cui_ctx *ui, const char *id, int64_t *space);   /* a form's choice of one, or none */
+bool ui_space_tidy_can(void);                        /* two projects in no space have a folder in common */
+void ui_space_tidy_open(void);
+bool ui_space_dialog_open(void);
+void ui_space_dialogs(cui_ctx *ui);
+int ui_space_test_dialog(int *n);                    /* self test: which is open, what is ticked in it */
+void ui_space_test_name(const char *name);
+void ui_space_test_tidy_ok(void);
+void ui_test_trust_ok(void);                         /* self test: actions.c, "Trust and add" */
 cui_rect ui_dock_test_rect(void);                    /* self test: the open Dock's rectangle */
 double ui_dock_test_build_ms(void);                  /* self test: the open Dock's longest build since the last call */
 int ui_dock_test_pings(void);                        /* self test: the handle's pings since the last call */

@@ -11680,14 +11680,14 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                     int ns = ui_dock_test_slots(sx, 256);
                     first_id = 0;
                     for (int i = 0; i < M.nprojects && !first_id; i++) if (!M.projects[i].bot) first_id = M.projects[i].id;
-                    if (ns < 3 || !first_id) { fprintf(stderr, "selftest: dock drag slots=%d\n", ns); hstep = 44; break; }
+                    if (ns < 4 || !first_id) { fprintf(stderr, "selftest: dock drag slots=%d\n", ns); hstep = 44; break; }
                     cui_rect dr = ui_dock_test_rect();
                     hy = dr.y + dr.h / 2;
                     hx = sx[0];
                     cui_input_mouse_move(ui, hx, hy);
                     at = yb_now(); hstep = 41; break;
                 }
-                if (hstep == 41) {   /* pressed on the first tile, then moving right a step a frame to the third one's place */
+                if (hstep == 41) {   /* pressed on the first tile, then moving right a step a frame to the third one's right edge (its middle: a space of the two) */
                     cui_input_mouse_move(ui, hx, hy);
                     if (yb_now() - at < 0.3) break;
                     cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true);
@@ -11695,7 +11695,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                     at = yb_now(); hstep = 42; break;
                 }
                 if (hstep == 42) {
-                    if (moves < 12) { hx += (sx[2] - sx[0]) / 12; hy -= 1.5f; cui_input_mouse_move(ui, hx, hy); moves++; break; }   /* (and a little up: lifted, shadow under it) */
+                    if (moves < 12) { hx += (sx[2] - sx[0] + 0.42f * (sx[3] - sx[2])) / 12; hy -= 1.5f; cui_input_mouse_move(ui, hx, hy); moves++; break; }   /* (and a little up: lifted, shadow under it) */
                     if (yb_now() - at < 0.4) break;
                     shot("dock-bottom-drag");   /* (12-15: let go once it is taken, so it shows the tile lifted) */
                     hstep = 49; break;

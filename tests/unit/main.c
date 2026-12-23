@@ -36,6 +36,7 @@ int main(void) {
     RUN(test_runconfig);
     RUN(test_store);
     RUN(test_spaces);
+    RUN(test_dockdrop);
     RUN(test_app);
     RUN(test_changelog);
     RUN(test_update);

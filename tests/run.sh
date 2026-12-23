@@ -73,7 +73,7 @@ else echo "FAIL  KIT_AT_ONCE(cui_time(ui)) each frame"; head -5 <<<"$bad"; keep_
 manual="NPFBENCH CLAIM ENVGO_DROP DIRECTREAL REMOTEBENCH UPDATE SYNTAXES_MANY SNAPONLY STARTFRAMES LAYOUTSHOTS KITSHOTS STILL MCP_REAL STICKY_Y REALDISPATCH REALBG REALBGAGENT REALPROBE REALG7 REALKEEP REALUSAGE REALMCPHTTP TERMDUMP REALPI REALREVIEW REALSTEER DESK DESKHOST DESK_LAYOUT DESK_HOLD DESK_NO_TERM DESK_DROP BOTREAL BOTWATCH BOTMEET"   # BOTREAL, BOTWATCH, BOTMEET: a bot on a real agent, costs turns (docs/bots.md); DESK_DROP: tests/desk-account-check.sh; DESK, DESKHOST, DESK_LAYOUT: tests/desk-ui-check.sh and desk-host-check.sh run them (below: "desk"); DESK_HOLD, DESK_NO_TERM: another machine as the host, by hand (docs/remote.md);    # CLAIM: a claim code from a platform's page, by hand (docs/remote.md); ENVGO_DROP: tools/orb-e2e.sh breaks the connection under it; DIRECTREAL: a real endpoint asked directly (docs/testing.md); REALPI: the real pi, REALREVIEW the real agy, REALSTEER the real omp (docs/testing.md); UPDATE: tools/test-update.sh runs it (a packaged app, by hand when releasing: docs/release-runbook.md); SYNTAXES_MANY: SYNTAXES with 70 files, for a small window's shot of the list; TERMDUMP: TERMATTACH prints the terminal when it gives up (debugging); REALDISPATCH: real agents dispatch a named role, costs turns (docs/testing.md); STICKY_Y: the tree scrolled that far for STICKY's shot (a long list looked at by hand); MCP_REAL: a real agent, costs a turn; SNAPONLY: a copied data folder's restore, looked at; STARTFRAMES: the first frames' shots; LAYOUTSHOTS: tools/shot-diff.sh's pictures (batch 14: the layout refactor compared byte for byte); KITSHOTS: tools/scene-shots.sh's (batch 18 step 4: the parts moved into YKit); STILL: animations off for a scene of tools/kit.scenes
 unrun=""
 for n in $(grep -ohE 'YCODE_SELFTEST_[A-Z0-9_]+' "$ROOT/src/ui/test/selftest.c" "$ROOT/src/ui/test/bottests.c" "$ROOT/src/ui/test/spacetests.c" | sort -u | sed 's/^YCODE_SELFTEST_//'); do
-    grep -qE "^[^#]*YCODE_SELFTEST_$n\b|^sock \"[^\"]*\" $n |^spaces $n " "$0" || [[ " $manual " == *" $n "* ]] || unrun="$unrun $n"
+    grep -qE "^[^#]*YCODE_SELFTEST_$n\b|^sock \"[^\"]*\" $n |^ *spaces $n " "$0" || [[ " $manual " == *" $n "* ]] || unrun="$unrun $n"
 done
 if [ -z "$unrun" ]; then echo "ok    every self-test option is run here"
 else echo "FAIL  self-test options never run by tests/run.sh:$unrun"; keep_out $LINENO; fail=1; fi
@@ -200,6 +200,13 @@ spaces() {   # spaces <NAME> <size> <the line it must say>
 }
 # PROJJUMP (SP8): "#" finds one of 40 projects; a plain query lists projects after the files; back to the last project
 spaces PROJJUMP 1100x600 "selftest: projjump found=1 went=1 back=1 again=1 after=1 order=1 ms=1"
+# SPACEDOCK (SP3, SP4): 40 projects, a space of 30, one of 6: the Dock's tiles, the grid over one, both modes, both Docks
+# SPACEDRAG (SP5): each row of the table by the pointer; SPACETIDY (SP6): the hint, by folder, a new one's space
+for size in 1100x600 900x700; do
+    spaces SPACEDOCK $size "selftest: spacedock bottom=1 small=1 large=1 kept=1 cell=1 back=1 key=1 one=1 rail=1 esc=1 dialogs=1 undone=1"
+    spaces SPACEDRAG $size "selftest: spacedrag into=1 merged=1 named=1 unmade=1 opened=1 placed=1 out=1 other=1 spaces=1 esc=1 rail=1 listed=1"
+done
+spaces SPACETIDY 1100x600 "selftest: spacetidy hint=1 groups=1 made=1 gone=1 beside=1 in=1"
 #@ group 1
 fresh
 run "turn, permission, plan, diff"

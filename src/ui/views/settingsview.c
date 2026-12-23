@@ -86,6 +86,7 @@ static const row_def ROWS[] = {
     { SET_PAGE_APPEARANCE, TR_settings_group_layout, TR_settings_dock, TR_settings_dock_bench_desc, PREF_DOCK_BENCH, CTL_SEGMENTED },
     { SET_PAGE_APPEARANCE, TR_settings_group_layout, TR_settings_dock_at, TR_settings_dock_at_desc, PREF_DOCK_AT, CTL_SEGMENTED },
     { SET_PAGE_APPEARANCE, TR_settings_group_layout, TR_settings_dock_tiles, TR_settings_dock_tiles_desc, PREF_DOCK_TILES, CTL_SEGMENTED },
+    { SET_PAGE_APPEARANCE, TR_settings_group_layout, TR_settings_dock_spaces, TR_settings_dock_spaces_desc, PREF_DOCK_SPACES, CTL_SEGMENTED },
     { SET_PAGE_APPEARANCE, TR_settings_group_interface, TR_settings_zoom, TR_settings_zoom_desc, PREF_UI_ZOOM, CTL_SELECT },
     { SET_PAGE_APPEARANCE, TR_settings_group_interface, TR_settings_animations, TR_settings_animations_desc, PREF_ANIMATIONS, CTL_SWITCH },
     { SET_PAGE_APPEARANCE, TR_settings_group_interface, TR_settings_running_glow, TR_settings_running_glow_desc, PREF_RUNNING_GLOW, CTL_SWITCH },
@@ -268,6 +269,10 @@ static int choice_labels(int pref, const char **out) {
     case PREF_DOCK_AT:
         out[0] = TR(settings_dock_at_status);
         out[1] = TR(settings_dock_at_composer);
+        return 2;
+    case PREF_DOCK_SPACES:
+        out[0] = TR(settings_dock_spaces_hover);
+        out[1] = TR(settings_dock_spaces_one);
         return 2;
     case PREF_DOCK_TILES:
         out[0] = TR(settings_dock_tiles_solid);
@@ -873,7 +878,8 @@ static bool row_hidden(int i) {
     int p = ROWS[i].pref;
     return (p == PREF_DOCK_IDE && ui_pref(PREF_LAYOUT) != LAYOUT_IDE) || (p == PREF_DOCK_BENCH && ui_pref(PREF_LAYOUT) != LAYOUT_BENCH)
         || (ROWS[i].control == CTL_TRANSLATE && p == PREF_TEXT_TR_EFFORT && !strncmp(ui_pref_text(PREF_TEXT_TR_AGENT), "api:", 4))   /* (asked directly: reasoning off, no level) */
-        || ((p == PREF_DOCK_TILES || p == PREF_DOCK_AT) && ui_lay()->dock == UI_DOCK_NEVER)   /* (a layout with no Dock: nothing to look at) */
+        || ((p == PREF_DOCK_TILES || p == PREF_DOCK_AT || p == PREF_DOCK_SPACES) && ui_lay()->dock == UI_DOCK_NEVER)   /* (a layout with no Dock: nothing to look at) */
+        || (p == PREF_DOCK_SPACES && !ui_spaces_on())   /* (no space made: nothing of them shows) */
         || (p == PREF_DOCK_AT && !ui_dock_may_be_bottom());   /* (only the rail: no handle to place) */   /* (a layout with no Dock: nothing to look at) */
 }
 

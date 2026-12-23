@@ -99,6 +99,8 @@ static void c_import(cui_ctx *ui) { (void)ui; ui_import_open(); }
 static void c_quit_all(cui_ctx *ui) { (void)ui; ui_quit_all(); }
 static void c_end_core(cui_ctx *ui) { (void)ui; yc_link_end_core(); }
 static void c_switch_project(cui_ctx *ui) { ui_picker_open_query(ui, "#"); }
+static void c_space_new(cui_ctx *ui) { (void)ui; if (M.spaces_known) ui_space_new_open(0); }
+static void c_space_tidy(cui_ctx *ui) { (void)ui; ui_space_tidy_open(); }
 static void c_last_project(cui_ctx *ui) { (void)ui; ui_project_go_back(); }
 static void c_go_to_file(cui_ctx *ui) { ui_picker_open(ui); }
 static void c_find_in_files(cui_ctx *ui) { (void)ui; M.sidebar_view = VIEW_SEARCH; M.sidebar_shown = true; ui_search_focus(); }
@@ -156,6 +158,8 @@ static const struct { int name; int keys; void (*run)(cui_ctx *); int group; } c
     { TR_chat_compact_now, UI_K_NONE, c_compact, MG_THREAD },
     { TR_cmd_new_worktree, UI_K_NONE, c_new_worktree, MG_FILE },
     { TR_cmd_add_project, UI_K_NONE, c_add_project, MG_FILE },
+    { TR_cmd_space_new, UI_K_NONE, c_space_new, MG_FILE },
+    { TR_cmd_space_tidy, UI_K_NONE, c_space_tidy, MG_FILE },
     { TR_cmd_new_bot, UI_K_NONE, c_new_bot, MG_FILE },
     { TR_cmd_export, UI_K_NONE, c_export, MG_FILE },
     { TR_cmd_bot_automations, UI_K_NONE, c_bot_automations, MG_THREAD },
