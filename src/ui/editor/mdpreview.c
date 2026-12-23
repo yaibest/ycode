@@ -646,7 +646,7 @@ void ui_markdown_preview(cui_ctx *ui, const char *text, size_t len, uint64_t key
     for (int i = 0; i < MD.n; i++) {   /* the heights laid out last frame, before the sections may be another text's */
         if (!MD.built[i]) continue;
         char id[16];
-        yb_snprintf(id, sizeof id, "md-sec-%d", i);
+        yb_snprintf(id, sizeof id, "md-box-%d", i);   /* (the box, not the markdown in it: with the gap under it) */
         MD.h[i] = cui_get_rect(ui, cui_make_id(ui, id)).h;
     }
     split(text, len, key);
@@ -699,8 +699,9 @@ void ui_markdown_preview(cui_ctx *ui, const char *text, size_t len, uint64_t key
                         if (live) md_live_pointer(ui, &mv, &mouse, text_id);
                         float gone = 0;   /* sections away in a row: one box */
                         for (int i = 0; i < MD.n; i++) {
-                            char id[16];
+                            char id[16], box[16];
                             yb_snprintf(id, sizeof id, "md-sec-%d", i);
+                            yb_snprintf(box, sizeof box, "md-box-%d", i);
                             const md_section *s = &MD.sec[i];
                             MD.built[i] = all || MD.h[i] <= 0 || (MD.y[i] + MD.h[i] >= si.y - si.view_h && MD.y[i] <= si.y + 2 * si.view_h);
                             if (!MD.built[i]) {
@@ -710,7 +711,7 @@ void ui_markdown_preview(cui_ctx *ui, const char *text, size_t len, uint64_t key
                             }
                             if (gone > 0) cui_box(ui, .width = CUI_FILL, .height = CUI_PX(gone)) {}
                             gone = 0;
-                            cui_box(ui, .id = id, .width = CUI_FILL, .pad_bottom = i + 1 < MD.n ? 12 : 0) {
+                            cui_box(ui, .id = box, .width = CUI_FILL, .pad_bottom = i + 1 < MD.n ? 12 : 0) {
                                 MD.scope[i] = cui_id_scope_now(ui);
                                 if (live && md_live_steady(s->from, s->to)) cui_scroll_anchor(ui, cui_last_id(ui));
                                 if (s->to > s->from || live) {   /* (a length of 0 would mean "to the NUL": none there) */

@@ -271,7 +271,7 @@ static void lang_list(cui_ctx *ui) {
     if (!cui_popover_is_open(ui, "md-lang")) { LG.open = false; return; }
     if (cui_key_pressed(ui, CUI_KEY_ESCAPE)) md_live_refocus();
     lang_row *row = cui_frame_alloc(ui, sizeof *row * (LANG_MAX + RECENT + 2));
-    kit_popover(ui, "md-lang", .placement = CUI_PLACE_BOTTOM_END, .width = LANG_W, .pad = 6, .gap = 4, .anchor = LG.where) {
+    kit_popover(ui, "md-lang", .placement = CUI_PLACE_BOTTOM_START, .width = LANG_W, .pad = 6, .gap = 4, .anchor = LG.where) {
         char was[WORD];
         memcpy(was, LG.q, WORD);
         bool enter = (kit_search_field(ui, "md-lang-search", LG.q, sizeof LG.q, TR(md_lang_search), true, NULL) & CUI_SUBMITTED) != 0;
@@ -316,8 +316,15 @@ static void lang_chip(cui_ctx *ui, const md_view *v, const found *f, const char 
     chip_paint w = { .none = !now[0] };
     kit_fit_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, language_name(now), 140, false, w.text, sizeof w.text);
     float cw = ceilf(cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, w.text, -1).width) + 30;
-    /* on the opening line, else in the block's title bar, before its copy button */
-    cui_rect r = b->shown_open ? (cui_rect){ b->r.x + b->r.w - cw, b->r.y, cw, CHIP_H } : (cui_rect){ b->r.x + b->r.w - cw - 42, b->r.y + 10, cw, CHIP_H };
+    /* where the language is written: after the opening line's words (the caret is near), else over its name in the title bar */
+    cui_rect r = { b->r.x + 32, b->r.y + 10, cw, CHIP_H }, e;
+    if (b->shown_open) {
+        const char *nl = memchr(text + at, '\n', len - at);
+        size_t end = nl ? (size_t)(nl - text) : len;
+        if (!md_live_where(ui, end, &e)) return;
+        r.x = fmaxf(b->r.x, fminf(e.x + 10, b->r.x + b->r.w - cw));
+        r.y = floorf(e.y + (e.h - CHIP_H) / 2);
+    }
     w.hovered = kit_hovering(ui, "md-lang-at");
     bool over;
     if (put(ui, v, PART_LANG, r, paint_chip, &w, sizeof w, &over, TR(md_lang_tip))) lang_open(ui, at, now, r);

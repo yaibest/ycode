@@ -64,6 +64,11 @@ static const live_case CASES[] = {
     { "lang-other", "```js\nab\n```\n", "click+ a\nwait 25\ntool 4\nlangs 1\ntype foolang\nkey enter\nlangs 0\nwait 3\ntype X", "```foolang\naX‸b\n```\n" },
     { "lang-hover", "one\n\n```js\nab\n```\n", "hover ab\nshot live-lang-hover\ntool 4\nlangs 1\nkey down 2\nkey up\ntype rs\nkey enter\nlangs 0\nwait 3\ntype X", "one\n\n```rust\nX‸ab\n```\n" },
     { "table-row", "| a | b |\n| --- | --- |\n| c | d |\n", "hover c\nwait 10\nshot live-table-tools\ntool 0\nwait 5\ntype x", "| a | b |\n| --- | --- |\n| c | d |\n| x‸ |  |\n" },
+    { "table-row-head", "# T\n\n| a | b |\n| --- | --- |\n| c | d |\n\n## Next\n\nwords\n", "hover c\nwait 10\ntool 0\nwait 5\nshot live-table-head\ntype x", "# T\n\n| a | b |\n| --- | --- |\n| c | d |\n| x‸ |  |\n\n## Next\n\nwords\n" },
+    { "table-row-twice", "# T\n\n| a | b |\n| --- | --- |\n| c | d |\n\n## Next\n\nwords\n", "click+ d\nwait 10\ntool 0\nwait 40\ntool 0\nwait 40\ntool 0\nwait 5\ntype x", "# T\n\n| a | b |\n| --- | --- |\n| c | d |\n|  |  |\n|  |  |\n| x‸ |  |\n\n## Next\n\nwords\n" },
+    { "table-row-deep", "# T\n\nA line **bold** and `code`.\n\n## One\n\n- x\n- y\n- [ ] z\n- [x] w\n\n## Two\n\n| what | how |\n| --- | --- |\n| next | qqq |\n| new | last |\n\n## Next\n\nIn the line below.\n\n> [!NOTE]\n> Paste here.\n\n```c\nint main(void) { return 0; }\n```\n", "click+ qqq\nwait 10\ntool 0\nwait 40\ntool 0\nwait 5\nshot live-table-deep\ntype x", "# T\n\nA line **bold** and `code`.\n\n## One\n\n- x\n- y\n- [ ] z\n- [x] w\n\n## Two\n\n| what | how |\n| --- | --- |\n| next | qqq |\n| new | last |\n|  |  |\n| x‸ |  |\n\n## Next\n\nIn the line below.\n\n> [!NOTE]\n> Paste here.\n\n```c\nint main(void) { return 0; }\n```\n" },
+    { "table-row-cjk", "# T\n\n点这一行 **bold** and `code`.\n\n## One\n\n- x\n- y\n- [ ] z\n- [x] w\n\n## Two\n\n| 功能 | how |\n| --- | --- |\n| next | 按 qqq |\n| new | 在最后一格按 Tab |\n\n## Next\n\nIn the line below.\n\n> [!NOTE]\n> Paste here.\n\n```c\nint main(void) { return 0; }\n```\n", "click+ qqq\nwait 10\ntool 0\nwait 40\ntool 0\nwait 5\nshot live-table-cjk\ntype x", "# T\n\n点这一行 **bold** and `code`.\n\n## One\n\n- x\n- y\n- [ ] z\n- [x] w\n\n## Two\n\n| 功能 | how |\n| --- | --- |\n| next | 按 qqq |\n| new | 在最后一格按 Tab |\n|  |  |\n| x‸ |  |\n\n## Next\n\nIn the line below.\n\n> [!NOTE]\n> Paste here.\n\n```c\nint main(void) { return 0; }\n```\n" },
+    { "table-row-far", "para 0.\n\n## H0\n\npara 1.\n\n## H1\n\npara 2.\n\n## H2\n\npara 3.\n\n## H3\n\npara 4.\n\n## H4\n\npara 5.\n\n## H5\n\npara 6.\n\n## H6\n\npara 7.\n\n## H7\n\npara 8.\n\n## H8\n\npara 9.\n\n## H9\n\npara 10.\n\n## H10\n\npara 11.\n\n## H11\n\npara 12.\n\n## H12\n\npara 13.\n\n## H13\n\n| what | how |\n| --- | --- |\n| next | qqq |\n| new | last |\n\n## Next\n\nIn the line below.\n\n> [!NOTE]\n> Paste here.\n\n```c\nint main(void) { return 0; }\n```\n", "press 60 50\nkey cmd+down\nwait 60\nclick+ qqq\nwait 10\ntool 0\nwait 40\ntool 0\nwait 5\nshot live-table-far\ntype x", "para 0.\n\n## H0\n\npara 1.\n\n## H1\n\npara 2.\n\n## H2\n\npara 3.\n\n## H3\n\npara 4.\n\n## H4\n\npara 5.\n\n## H5\n\npara 6.\n\n## H6\n\npara 7.\n\n## H7\n\npara 8.\n\n## H8\n\npara 9.\n\n## H9\n\npara 10.\n\n## H10\n\npara 11.\n\n## H11\n\npara 12.\n\n## H12\n\npara 13.\n\n## H13\n\n| what | how |\n| --- | --- |\n| next | qqq |\n| new | last |\n|  |  |\n| x‸ |  |\n\n## Next\n\nIn the line below.\n\n> [!NOTE]\n> Paste here.\n\n```c\nint main(void) { return 0; }\n```\n" },
     { "table-col", "| a | b |\n| --- | --- |\n| c | d |\n", "click+ c\ntool 1\nwait 5\ntype x", "| a | b | x‸ |\n| --- | --- |---|\n| c | d |  |\n" },
     { "table-row-menu", "| a | b |\n| --- | --- |\n| c | d |\n| e | f |\n", "hover e\ntool 2\nwait 5\nshot live-table-menu\nkey down\nkey enter\nwait 5\ntype x", "| a | b |\n| --- | --- |\n| c | d |\n| x‸ |  |\n| e | f |\n" },
     { "table-col-menu", "| a | b |\n| --- | --- |\n| c | d |\n", "hover d\ntool 3\nwait 5\nkey down\nkey enter\nwait 5\ntype x", "| a | x‸ | b |\n| --- |---| --- |\n| c |  | d |\n" },
@@ -292,10 +297,10 @@ static bool step(cui_ctx *ui, const char *line, size_t n) {
             ui_mdtools_test(atoi(arg), &r);
             if (r.w <= 0) { if (++T.times > 60) { fail("no such button", line, n); return true; } return false; }
             cui_input_mouse_move(ui, r.x + r.w / 2, r.y + r.h / 2);
-            T.step = 1; T.wait = 2;
+            T.step = 1; T.wait = 45;   /* (its tip is up by then) */
             return false;
         }
-        if (T.step == 1) { cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true); T.step = 2; return false; }
+        if (T.step == 1) { cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true); /* held as long as a hand does */ T.step = 2; T.wait = 8; return false; }
         if (T.step == 2) { cui_input_mouse_button(ui, CUI_MOUSE_LEFT, false); T.step = 3; T.wait = 2; return false; }
         return true;
     }
