@@ -599,21 +599,18 @@ static int nested_trees(const char *repo, char **specs, int max) {
     return n;
 }
 
-char *yc_git_checkpoint(const char *repo, const char *ref, const char *index_path, bool keep) {
+char *yc_git_tree_now(const char *repo, const char *index_path, bool keep, char *tree, size_t cap) {
     if (keep && !yb_fs_exists(index_path)) copy_git_index(repo, index_path);   /* its stat data from the start */
     char *idx = yb_printf("GIT_INDEX_FILE=%s", index_path);
-    /* commits need an identity even when the user has none configured */
-    char *env[] = { idx, "GIT_AUTHOR_NAME=ycode", "GIT_AUTHOR_EMAIL=ycode@localhost", "GIT_COMMITTER_NAME=ycode",
-                    "GIT_COMMITTER_EMAIL=ycode@localhost", NULL };
+    char *env[] = { idx, NULL };
     char *out = NULL, *err = NULL;
-    bool has_head = yc_git_ref_exists(repo, "HEAD");
     char *rt_head[] = { "git", "read-tree", "HEAD", NULL };
     /* K2: the kept index's entries keep their stat data. --reset, not -m: -m refuses ("not uptodate") whenever a file that
      * differs from HEAD changed again since the last checkpoint, an agent editing one file turn after turn, and the
      * fallback below then hashed every file again: 1.6 s a checkpoint on 50,000 files instead of 0.15 s (V13, 12-04) */
     char *rt_keep[] = { "git", "read-tree", "--reset", "HEAD", NULL };
     char *rt_empty[] = { "git", "read-tree", "--empty", NULL };
-    char **rt = !has_head ? rt_empty : keep && yb_fs_exists(index_path) ? rt_keep : rt_head;
+    char **rt = !yc_git_ref_exists(repo, "HEAD") ? rt_empty : keep && yb_fs_exists(index_path) ? rt_keep : rt_head;
     if (yb_run(repo, rt, env, NULL, 0) != 0) {
         if (rt != rt_keep) { err = yc_t("core-git-step-failed", "read-tree", NULL); goto done; }
         yb_fs_remove(index_path, NULL);   /* the kept one unreadable (another git's version, broken): from nothing, as before */
@@ -626,21 +623,34 @@ char *yc_git_checkpoint(const char *repo, const char *ref, const char *index_pat
     while (nested) free(add[5 + --nested]);
     if (added != 0) { err = yc_t("core-git-step-failed", "add", NULL); goto done; }
     char *wt[] = { "git", "write-tree", NULL };
-    if (yb_run(repo, wt, env, &out, 4096) != 0 || !out) { err = yc_t("core-git-step-failed", "write-tree", NULL); goto done; }
-    char *tree = trim_line(out);
-    char *ct_head[] = { "git", "commit-tree", tree, "-p", "HEAD", "-m", "ycode checkpoint", NULL };
-    char *ct_root[] = { "git", "commit-tree", tree, "-m", "ycode checkpoint", NULL };
-    char *commit = NULL;
-    if (yb_run(repo, has_head ? ct_head : ct_root, env, &commit, 4096) != 0 || !commit) { free(commit); err = yc_t("core-git-step-failed", "commit-tree", NULL); goto done; }
-    trim_line(commit);
-    char *ur[] = { "git", "update-ref", (char *)ref, commit, NULL };
-    if (yb_run(repo, ur, env, NULL, 0) != 0) err = yc_t("core-git-step-failed", "update-ref", NULL);
-    free(commit);
+    if (yb_run(repo, wt, env, &out, 4096) != 0 || !out) err = yc_t("core-git-step-failed", "write-tree", NULL);
+    else yb_snprintf(tree, cap, "%s", trim_line(out));
 done:
     free(out);
     if (!keep || err) yb_fs_remove(index_path, NULL);   /* a kept one that failed: made again next time */
     free(idx);
     return err;
+}
+
+char *yc_git_ref_tree(const char *repo, const char *ref, const char *tree, const char *parent) {
+    /* commits need an identity even when the user has none configured */
+    char *env[] = { "GIT_AUTHOR_NAME=ycode", "GIT_AUTHOR_EMAIL=ycode@localhost", "GIT_COMMITTER_NAME=ycode",
+                    "GIT_COMMITTER_EMAIL=ycode@localhost", NULL };
+    char *ct[] = { "git", "commit-tree", (char *)tree, "-m", "ycode checkpoint", parent ? "-p" : NULL, (char *)parent, NULL };
+    char *commit = NULL, *err = NULL;
+    if (yb_run(repo, ct, env, &commit, 4096) != 0 || !commit) err = yc_t("core-git-step-failed", "commit-tree", NULL);
+    else {
+        char *ur[] = { "git", "update-ref", (char *)ref, trim_line(commit), NULL };
+        if (yb_run(repo, ur, NULL, NULL, 0) != 0) err = yc_t("core-git-step-failed", "update-ref", NULL);
+    }
+    free(commit);
+    return err;
+}
+
+char *yc_git_checkpoint(const char *repo, const char *ref, const char *index_path, bool keep) {
+    char tree[YC_GIT_OID] = "";
+    char *err = yc_git_tree_now(repo, index_path, keep, tree, sizeof tree);
+    return err ? err : yc_git_ref_tree(repo, ref, tree, yc_git_ref_exists(repo, "HEAD") ? "HEAD" : NULL);
 }
 
 char *yc_git_changes_between(const char *repo, const char *a, const char *b, yc_git_file_cb cb, void *u) {

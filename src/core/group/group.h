@@ -19,6 +19,7 @@ bool yc_group_delete(int64_t project);                  /* CMD_REMOVE_PROJECT of
 
 bool yc_group_is(int64_t project);
 bool yc_group_has(int64_t group, int64_t project);      /* a member, on the list now */
+int yc_group_members(int64_t group, int64_t *out);      /* those, in their order; out: YC_GROUP_MEMBERS */
 /* what a session in the group's folder is told at its start (malloc'd, NULL: not in one); what it was told of the members is kept */
 char *yc_group_brief(struct ya_conv *t);
 char *yc_group_delta(struct ya_conv *t);                /* before a message to a running session: the members, when they changed since. malloc'd, NULL */

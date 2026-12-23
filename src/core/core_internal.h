@@ -9,7 +9,8 @@
  *   state.c           projects, threads, items, the event API below
  *   projsum.c         EV_PROJECT_SUMMARY: what each project's threads are at, counted again at a loop turn's end (batch 14)
  *   spaces.c          batch 23: the spaces (groups of projects), CMD_SPACE, CMD_PROJECT_SPACE, EV_SPACES
- *   store.c           SQLite persistence (items upserted, WAL; the hot statements kept prepared); storewt.c its worktrees
+ *   store.c           SQLite persistence (items upserted, WAL; the hot statements kept prepared); storewt.c its worktrees; storeturns.c what turns
+ *                     changed in other folders
  *                     (store_internal.h: what the two share)
  *   lanes.c           the core's lanes on the thread pool (os/sched.h): every job goes through them, never uv_queue_work
  *   res.c             resources (res.h): who subscribes to which key, computing them, versions, EV_RES
@@ -83,6 +84,8 @@
  *     gitops.c        the git and gh commands those jobs run
  *     gitrepos.c      the repositories inside a folder, a repository's worktrees (the Git view)
  *     worktree.c      a thread's own worktree made on the pool (registered, cancellable, rolled back on failure); a thread's branch
+ *     turnfolders.c   plan 26 step 3b: a turn's looks at the folders it works in besides its own, going back there, RK_TURNFOLDERS,
+ *                     RK_TURNBACK (turnfolders.h); turnback.c the snapshots compared and the files put back (git; pure part: fuzz_git)
  *     wttrees.c       plan 25: the worktrees attached to a conversation besides its own (wttrees.h), EV_TREES, RK_TREE
  *     wtfound.c       plan 25: the ones an agent makes or goes into itself: git's list looked at around its turns, whose they are
  *     wtparse.c       git's list of worktrees read, what a command says about them (pure: fuzz_wtlist)
@@ -1148,6 +1151,8 @@ void yc_job_checkpoint(yc_thread *t, int turn, void (*done)(int64_t thread, void
 /* The checkpoint after a turn, then what the turn changed (its two checkpoints compared): a turn that
  * changed files waits for review (yc_set_review) */
 void yc_job_turn_end(yc_thread *t, int turn);
+void yc_job_review(int64_t thread, int turn, int files, int added, int removed, int problems, const char *list);   /* a turn that changed files waits for review, unless another one started meanwhile */
+char *yc_checkpoint_index(const char *path);           /* a folder's long-lived index; malloc'd; any thread */
 void yc_job_restore(yc_thread *t, int turn);            /* put the files back to after turn `turn` */
 
 /* ---- files (thread pool): saves and file operations; files, folders, marks, backups, the file index and searches are resources (res.h) ---- */

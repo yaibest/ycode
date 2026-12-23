@@ -10,6 +10,7 @@
  *                 shared with the phone apps (client/client.h has the table)
  *   actions.c     user actions that become core commands, and the dialogs they open
  *   session.c     the window's state, saved and restored: each root's tabs and panes, back and forward
+ *   views/turnsview.c  plan 26 step 3b: what a turn changed in the other folders it worked in, going back there, its undo
  *   trees.c       plan 25: the worktrees attached to a conversation besides its own (ui/trees.h): the copy, their commands
  *   spaces.c      batch 23: the spaces in the window (ui/spaces.h): the projects last used, which space shows, the commands
  *   groups.c      plan 26: project groups: their members, the command, which member's folder the views are on
@@ -593,6 +594,7 @@ void ui_ask_discard(int64_t root, const char *path, bool untracked);   /* the Gi
 void ui_select_thread(int64_t thread);
 void ui_load_changes(ui_thread *t, int turn);    /* asks the core; turn 0 = working tree (the thread's folder's) */
 void ui_load_root_changes(int64_t root);         /* a folder's working tree, with no thread */
+void ui_load_turn_folder(ui_thread *t, int turn, int64_t row);   /* a turn's in another folder it changed (views/turnsview.c); row 0: its own */
 void ui_load_tree_changes(ui_thread *t, const ui_tree *w);   /* an attached worktree's, all since it began (ui/trees.h) */
 void ui_show_changes(ui_thread *t, int turn);    /* the sidebar's Git view, with those changes */
 void ui_toggle_changes(ui_thread *t);
@@ -1008,6 +1010,33 @@ int ui_intro_test(int k, const char **text, bool *mine, const char **fresh, bool
 void ui_intro_test_type(int k, const char *text);    /* a line edited and saved */
 void ui_intro_test_do(int what, int k);              /* YC_INTRO_* */
 void ui_intro_test_close(void);
+/* views/turnsview.c (plan 26 step 3b): what turns changed in the folders their conversation works in besides its own */
+typedef struct {            /* a row of RK_TURNFOLDERS; path points into the copy's data: until its next version */
+    int64_t row;
+    int turn;               /* 0: the last going back's */
+    int64_t project, worktree;
+    int files, added, removed;
+    bool missed;            /* no snapshot in time: not known */
+    const char *path;
+} ui_turn_folder;
+void ui_turns_init(void);
+const ui_turn_folder *model_turn_folders(int64_t thread, int prio, int *n, bool *known);
+int64_t ui_turn_root(const ui_turn_folder *f);            /* 0: its folder is not on the list any more */
+int ui_turn_elsewhere(const ui_thread *t, int turn, int *files);   /* other folders the turn changed something in, their files */
+bool ui_turn_shown(const ui_thread *t);                   /* the changes shown are a turn's of it, in whichever folder */
+int64_t ui_turn_shown_root(const ui_thread *t);           /* the other folder's they are in, 0 none (or its own) */
+void ui_turn_shown_name(const ui_thread *t, char *out, size_t cap);   /* "" its own */
+bool ui_turn_gone(const ui_thread *t);                    /* the turn shown is not one of its any more */
+void ui_turn_pick(ui_thread *t);                          /* a turn just asked for: shown where it changed something */
+void ui_turn_where(cui_ctx *ui, ui_thread *t);            /* over its files: which folder they are in */
+void ui_turns_back_asked(ui_thread *t, int turn);         /* the dialog opens */
+void ui_turns_back_list(cui_ctx *ui, ui_thread *t, int turn);
+bool ui_turn_note(cui_ctx *ui, ui_thread *t, ui_item *it, const char *text);   /* false: another note */
+void ui_turn_undo(const ui_thread *t);
+int ui_turn_test_where(int *missed);
+void ui_turn_test_back(int *back, int *left, int *busy);
+bool ui_turn_test_undo(int64_t thread);
+
 /* groups.c, views/groupview.c (plan 26 step 3): project groups */
 void ui_group_take(const yc_msg *m);                 /* EV_GROUP */
 void ui_group_done(const yc_msg *m);                 /* EV_GROUP_DONE */

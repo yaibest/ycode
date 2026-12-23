@@ -36,7 +36,8 @@ static const int KINDS[] = { EV_PROJECT, EV_PROJECT_GONE, EV_PROJECT_SUMMARY, EV
 /* the resources a view is made of (views.c res_key), each with the path its view key names */
 static const struct { int kind, n; const char *path; } RES[] = { { RK_ITEMS, 0, NULL }, { RK_PAGE, 0, NULL }, { RK_PAGE, 1, NULL },
     { RK_DIR, 0, "" }, { RK_FILE, 0, "a.c" }, { RK_CHANGES, 1, NULL }, { RK_CHANGES, 0, NULL }, { RK_DIFFFILE, 1, "a.c" },
-    { RK_DIFFFILE, 0, "a.c" }, { RK_FILEINDEX, 0, NULL }, { RK_BROWSE, 0, "" }, { RK_AGENTOPTS, 0, "mock" }, { RK_AGENTOPTS, 0, "pick:" }, { RK_AGENTOPTS, 1, "mock" }, { RK_BOT_HOME, 0, NULL } };
+    { RK_DIFFFILE, 0, "a.c" }, { RK_FILEINDEX, 0, NULL }, { RK_BROWSE, 0, "" }, { RK_AGENTOPTS, 0, "mock" }, { RK_AGENTOPTS, 0, "pick:" }, { RK_AGENTOPTS, 1, "mock" }, { RK_BOT_HOME, 0, NULL },
+    { RK_TURNFOLDERS, 0, NULL }, { RK_CHANGES, YC_TURN_FOLDER, NULL }, { RK_DIFFFILE, YC_TURN_FOLDER, "a.c" } };
 
 static void sent(yc_msg *m) { yc_msg_free(m); }
 
@@ -144,7 +145,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *d, size_t n) {
         snprintf(key, sizeof key, "bgcmd:%d:b1", i); check(key);
         snprintf(key, sizeof key, "tr:%d:1:zh-CN", i); check(key);
         for (int s = 0; s < 8; s++) { snprintf(key, sizeof key, "item:%d:%d", i, s); check(key); }
-        const char *more[] = { "topts:%d:mock", "dir:%d:", "file:%d:a.c", "changes:%d:1", "wchanges:%d", "diff:%d:1:a.c", "wdiff:%d:a.c", "files:%d:a", "files:%d:", "term:%d:0", "terms:%d" };
+        const char *more[] = { "topts:%d:mock", "dir:%d:", "file:%d:a.c", "changes:%d:1", "wchanges:%d", "diff:%d:1:a.c", "diff:%d:1:b/a.c", "wdiff:%d:a.c", "files:%d:a", "files:%d:", "term:%d:0", "terms:%d" };
         for (size_t q = 0; q < sizeof more / sizeof more[0]; q++) { snprintf(key, sizeof key, more[q], i); check(key); }
     }
     cmodel_dirty_clear();

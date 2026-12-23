@@ -1798,7 +1798,18 @@ out=$(env YCODE_WINDOW=900x700 YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCOD
 if grep -q "selftest: group made=1 full=1 told=1 reach=1 acp=1 strip=1 views=1 tabs=1 changed=1 gone=1 deleted=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    a project group"
 else echo "FAIL  a project group"; grep "selftest: group\|gave up\|Sanitizer\|ERROR\|timeout at step\|Assertion failed" <<<"$out" | head -8; keep_out $LINENO; fail=1; fi
-rm -rf "$WORK/data" "$WORK"/proj-api "$WORK"/proj-web "$WORK"/proj-part-*; mv "$kept_data" "$WORK/data"
+rm -rf "$WORK/data" "$WORK"/proj-api "$WORK"/proj-web "$WORK"/proj-part-*
+# plan 26 step 3b (docs/design/group/turn-folders.md): two turns of a group's thread change two members, a person one of the
+# files between them: the turn's changes by folder; the revert dialog's counts; back to the start (the person's file left, said),
+# undone; a member whose snapshot takes 7 s does not hold the message past 3; an attached worktree and the thread's own folder the
+# same way. Shots groupback-dialog, -turn, -revert, -note, -undone, -missed, -tree
+mkdir -p "$WORK/data"; cp "$kept_data/agents.json" "$WORK/data/"
+out=$(env YCODE_WINDOW=1100x700 YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_GROUPBACK=1 "$BIN" 2>&1)
+if grep -q "selftest: groupback where=1 dialog=1 back=1 note=1 undone=1 clean=1 slow=1 tree=1 tree_undone=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    a project group's turns taken back in its members"
+else echo "FAIL  a project group's turns taken back in its members"; grep "selftest: groupback\|gave up\|Sanitizer\|ERROR\|timeout at step\|Assertion failed" <<<"$out" | head -8; keep_out $LINENO; fail=1; fi
+rm -rf "$WORK/data" "$WORK"/proj-api "$WORK"/proj-web "$WORK"/proj-notes; mv "$kept_data" "$WORK/data"
 # a picture pasted into the composer: its bytes to the core (the UI writes no file), kept in the data folder,
 # its path attached to the composer, sent with the message. Shot paste-attached
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \

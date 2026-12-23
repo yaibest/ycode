@@ -33,6 +33,11 @@ int yc_tree_how(const yc_tree *w, int64_t thread) {
     return l ? l->how : 0;
 }
 
+int yc_tree_turn(const yc_tree *w, int64_t thread) {
+    const yc_tree_link *l = w ? link_of(w, thread) : NULL;
+    return l ? l->turn : 0;
+}
+
 static void take_row(yc_tree *w, const yc_wt_row *r) {
     w->project = r->project;
     yb_replace(&w->path, r->path);
@@ -56,11 +61,11 @@ static yc_tree *tree_of(const yc_wt_row *r) {
     return w;
 }
 
-static void link_put(yc_tree *w, int64_t thread, int how) {
+static void link_put(yc_tree *w, int64_t thread, int how, int turn) {
     if (link_of(w, thread)) return;
     w->links = realloc(w->links, sizeof *w->links * (size_t)(w->nlinks + 1));
     if (!w->links) abort();
-    w->links[w->nlinks++] = (yc_tree_link){ thread, how, ++orders };
+    w->links[w->nlinks++] = (yc_tree_link){ thread, how, ++orders, turn };
 }
 
 /* a conversation's link gone; the last one: the tree out of memory (its row stays) */
@@ -76,7 +81,7 @@ static void link_drop(yc_tree *w, int64_t thread) {
 
 static void load_row(void *u, int64_t thread, int how, const yc_wt_row *r) {
     (void)u;
-    if (yc_thread_get(thread)) link_put(tree_of(r), thread, how);
+    if (yc_thread_get(thread)) link_put(tree_of(r), thread, how, 0);
 }
 
 void yc_trees_load(int64_t project) {
@@ -147,7 +152,7 @@ bool yc_tree_attach(yc_thread *t, int64_t id, int how) {
     }
     yc_wt_row r;
     if (!yc_store_wt_get(id, &r)) return false;
-    link_put(tree_of(&r), t->id, how);
+    link_put(tree_of(&r), t->id, how, t->turn);
     yc_wt_row_free(&r);
     yc_store_tree_link(t->id, id, how);
     yc_trees_emit(t);

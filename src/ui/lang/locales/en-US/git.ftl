@@ -140,4 +140,42 @@ tree-where = Folders of this thread
 tree-by-thread = by “{ $title }”
 tree-list = Worktrees its agent made: { $names }
 tree-not-ours = not YCode's
-tree-not-reverted = Changes in the worktree { $names } are not taken back.
+tree-reverted-how = In the worktree { $names }, only files this thread changed go back.
+
+## What a turn changed in several folders (plan 26 step 3b)
+turn-own-folder = The thread's own folder
+turn-missed = { $names }: no snapshot was there in time when this turn began, so what it changed is not known and cannot be taken back.
+turn-review-summary = Turn { $turn } changed { $files ->
+    [one] { $files } file
+   *[other] { $files } files
+} in { $folders ->
+    [one] { $folders } folder
+   *[other] { $folders } folders
+}
+turn-back-files = { $name }: { $n ->
+    [one] { $n } file goes back
+   *[other] { $n } files go back
+}
+turn-back-left = { $n } changed again since: left as { $n ->
+    [one] it is
+   *[other] they are
+}
+turn-back-which = Show which
+turn-back-hide = Hide
+turn-back-commits = { $n ->
+    [one] { $n } commit was made since. It stays; only files go back
+   *[other] { $n } commits were made since. They stay; only files go back
+}
+turn-back-busy = { $name }: another thread is working in it, so nothing goes back there
+turn-back-unknown = { $name }: no snapshot was there in time for a turn, so what that turn changed stays
+turn-back-cannot = { $name }: nothing was put back. { $why }
+turn-back-many = More than 2,000 files: use git for them.
+turn-note-commits = { $name }: { $n ->
+    [one] { $n } commit made since stays.
+   *[other] { $n } commits made since stay.
+}
+turn-note-left = { $n ->
+    [one] { $n } file was changed again since and is left as it is.
+   *[other] { $n } files were changed again since and are left as they are.
+}
+turn-undo = Undo going back

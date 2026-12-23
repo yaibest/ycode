@@ -7,6 +7,7 @@
 #include "core/core_internal.h"
 #include "core/agent/errand.h"
 #include "core/agent/intro.h"
+#include "core/git/turnfolders.h"
 #include "core/lanes.h"
 #include "core/store.h"
 #include "base/util.h"
@@ -40,6 +41,13 @@ static int at(const group *g, int64_t project) {
 }
 
 bool yc_group_has(int64_t id, int64_t project) { return yc_project_get(project) && at(find(id), project) >= 0; }
+
+int yc_group_members(int64_t id, int64_t *out) {
+    const group *g = find(id);
+    int n = 0;
+    for (int i = 0; g && i < g->n; i++) if (yc_project_get(g->m[i].id)) out[n++] = g->m[i].id;
+    return n;
+}
 
 static void clear(group *g) { while (g->n) free(g->m[--g->n].name); }
 
@@ -251,6 +259,7 @@ bool yc_group_delete(int64_t project) {
         *p = g->next;
         clear(g);
         free(g);
+        for (yc_thread *t = CORE.threads; t; t = t->next) if (t->project == project && !t->parent) yc_turns_drop(t);   /* (what it kept in its members' repositories) */
         yc_remove_project(project, false);
         yc_folder_to_trash(folder, "groups");
         return true;

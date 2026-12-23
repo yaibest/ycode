@@ -596,6 +596,20 @@ static void test_res_views(void) {
     yyjson_arr_foreach(hl, i, max, x) { const char *t = yyjson_get_str(yyjson_obj_get(x, "t")); plus += *t == '+'; minus += *t == '-'; }
     CHECK(plus == 2 && minus == 1);
     yyjson_doc_free(d);
+    const char tf[] = "7\t2\t99\t0\t2\t3\t1\t0\t/x/api\n8\t2\t99\t5\t1\t1\t0\t0\t/y/trees/be side\n9\t1\t99\t0\t1\t1\t0\t0\t/x/web\n10\t2\t99\t0\t0\t0\t0\t1\t/x/missed\nbroken\n";
+    feed(RK_TURNFOLDERS, 12, 0, NULL, tf, sizeof tf - 1);   /* what the turn changed in other folders (plan 26 step 3b): listed under their names */
+    const char c7[] = "M\t1\t1\t0\tnew/b.txt\nA\t2\t0\t0\tc.txt\n", c8[] = "A\t1\t0\t0\tt.txt\n";
+    feed(RK_CHANGES, 7, YC_TURN_FOLDER, NULL, c7, sizeof c7 - 1);
+    feed(RK_CHANGES, 8, YC_TURN_FOLDER, NULL, c8, sizeof c8 - 1);
+    d = view("changes:12:2");
+    fs = yyjson_obj_get(yyjson_doc_get_root(d), "files");
+    CHECK(yyjson_arr_size(fs) == 5 && !strcmp(yyjson_get_str(yyjson_obj_get(yyjson_arr_get(fs, 2), "path")), "api/new/b.txt") &&
+          !strcmp(yyjson_get_str(yyjson_obj_get(yyjson_arr_get(fs, 4), "path")), "be side/t.txt"));
+    yyjson_doc_free(d);
+    feed(RK_DIFFFILE, 7, YC_TURN_FOLDER, "new/b.txt", df, sizeof df - 1);
+    d = view("diff:12:2:api/new/b.txt");
+    CHECK(yyjson_arr_size(yyjson_obj_get(yyjson_doc_get_root(d), "hunks")) >= 1 && !strcmp(yyjson_get_str(yyjson_obj_get(yyjson_doc_get_root(d), "path")), "api/new/b.txt"));
+    yyjson_doc_free(d);
     const char bad[] = "900\t900\t-1\nshort";   /* lengths past what came: nothing, no read past it */
     feed(RK_DIFFFILE, 12, 2, "src/b.c", bad, sizeof bad - 1);
     d = view("diff:12:2:src/b.c");

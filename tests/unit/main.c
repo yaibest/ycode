@@ -48,6 +48,7 @@ int main(void) {
     RUN(test_telegram);
     RUN(test_channels);
     RUN(test_checkpoint);
+    RUN(test_turnback);
     RUN(test_tilefx);
     RUN(test_wire);
     RUN(test_wire_compact);

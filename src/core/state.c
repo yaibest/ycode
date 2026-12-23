@@ -13,6 +13,7 @@
 #include "proto/items.h"
 #include "core/lanes.h"
 #include "core/store.h"
+#include "core/git/turnfolders.h"
 #include "core/git/wttrees.h"
 #include "proto/wire.h"
 #include <stdlib.h>
@@ -1848,6 +1849,7 @@ void yc_ev_turn_ended(yc_thread *t, const char *stop, const char *error) {
         free(note);
     }
     yc_save_resume(t);   /* G8: the limit it goes on after (or none now), in its row */
+    if (t->turn > 0) yc_turns_after(t, t->turn);
     if (t->turn > 0) yc_job_turn_end(t, t->turn);   /* the files after this turn, and whether it changed any */
     yc_wtfound_look(t, false);   /* plan 25: a worktree its agent made */
     yc_flush_all();

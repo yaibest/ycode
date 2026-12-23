@@ -407,6 +407,8 @@ typedef struct {
     int64_t diff_root;            /* the folder they are of */
     int diff_turn;                /* 0: working tree, n: the changes of turn n, YC_TURN_TREE: all of the attached worktree diff_tree's */
     int64_t diff_tree;
+    int64_t diff_folder;          /* with a turn: another folder it changed files in (a row of RK_TURNFOLDERS), 0 its conversation's own (views/turnsview.c) */
+    bool diff_first;              /* a turn was asked for, not a folder of it: the first it changed something in */
     const ui_diff_file *diff_files;   /* RK_CHANGES of (diff_thread, diff_turn): its copy's (model_changes_point) */
     int ndiff;
     unsigned diff_gen;                /* one more each time diff_files is another list (its address may be the freed one's) */

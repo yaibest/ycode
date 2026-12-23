@@ -21,6 +21,7 @@
 #include "core/agent/roles.h"
 #include "proto/route.h"
 #include "os/env.h"
+#include "core/git/turnfolders.h"
 #include "core/git/gitops.h"
 #include "core/git/wttrees.h"
 #include "core/res.h"
@@ -204,6 +205,7 @@ static void delete_thread(yc_thread *t) {
     yc_translate_thread_gone(t->id);   /* its translations running: stopped */
     yc_srv_thread_gone(t->id);
     unlink_thread(t);
+    yc_turns_gone(t->id);
     yc_msg *g = yc_msg_new(EV_THREAD_GONE);
     g->thread = t->id;
     g->project = t->project;   /* (its project's summary counted again) */
@@ -258,6 +260,7 @@ void yc_prune_children(int64_t parent) {
 
 void yc_thread_delete(yc_thread *t) {
     yc_project *p = yc_project_get(t->project);
+    yc_turns_drop(t);
     if (p) yc_job_drop_refs(t, p->path);   /* B1: its checkpoints go with it (the refs are the repository's, worktrees share them) */
     yc_store_delete_thread(t->id);
     yc_purge_kick();   /* C7: its rows a step at a time */
@@ -1623,7 +1626,7 @@ static void encode_after(void *u, bool ran) {
     pending_prompt *p = u;
     yc_thread *t = yc_thread_get(p->thread);
     if (!t || p->gen != t->turn_gen) { pending_free(p); return; }   /* stopped meanwhile (G1) */
-    yc_job_checkpoint(t, t->turn - 1, prompt_after_checkpoint, p);
+    yc_turns_before(t, prompt_after_checkpoint, p);
 }
 
 /* the message on its way: its pictures encoded (when it has any), its "before" checkpoint, then the agent */
@@ -1675,7 +1678,7 @@ static void turn_checkpoint(yc_thread *t, pending_prompt *p) {
     bool pictures = false;
     for (int i = 0; i < p->files.n && !pictures; i++) pictures = yb_image_mime(p->files.paths[i]) != NULL;
     if (pictures) yb_sched(&(yb_task_opts){ .lane = YC_LANE_IO, .prio = YC_PRIO_VISIBLE, .flags = YB_TASK_KEEP }, encode_work, encode_after, p);
-    else yc_job_checkpoint(t, t->turn - 1, prompt_after_checkpoint, p);
+    else yc_turns_before(t, prompt_after_checkpoint, p);
 }
 
 /* worktree.c: the thread's worktree is there (or it runs in the folder now): its waiting message goes; or it could
@@ -2002,7 +2005,7 @@ static void revert_apply(yc_thread *t, int turn, bool keep_files) {
     t->turn = turn;
     t->counts_dirty = true;
     yc_emit_summary(t);
-    if (!keep_files) yc_job_restore(t, turn);   /* kept: only the conversation went back */
+    if (!yc_turns_back(t, turn, keep_files) && !keep_files) yc_job_restore(t, turn);   /* kept: only the conversation went back */
     yc_emit_checkpoints(t);
 }
 
@@ -2377,7 +2380,10 @@ static void handle(yc_msg *m) {
         yc_ev_title(t, m->s1);
         if (t->driver && t->driver->rename) t->rename_pending = !(t->drv && t->driver->rename(t, t->title));   /* the agent's own list too */
         break;
-    case CMD_REVERT: if (t) cmd_revert(t, m->i1, (m->seq & 1) != 0, (m->seq & 2) != 0); break;   /* seq: 1 keep the files, 2 in a new session */
+    case CMD_REVERT:   /* seq: 1 keep the files, 2 in a new session, 4 the last one's files as they were before it */
+        if (t && m->seq & 4) yc_turns_undo(t);
+        else if (t) cmd_revert(t, m->i1, (m->seq & 1) != 0, (m->seq & 2) != 0);
+        break;
     case CMD_WORKTREE:
         if (m->i1 == YC_WT_ADOPT || m->i1 == YC_WT_DELETE || m->ver) { cmd_tree(t, m); break; }   /* plan 25 */
         if (t && (m->i1 == YC_WT_SETUP_AGAIN || m->i1 == YC_WT_SETUP_SKIP)) yc_wt_command(t, m->i1);   /* step 6 */
@@ -2519,6 +2525,7 @@ static void env_arrived(void) {
     ENV.up = true;
     yc_res_invalidate((yc_rkey){ RK_AGENTS, 0, 0, NULL });   /* which agents are installed: PATH */
     yc_res_env_ready();
+    yc_turns_start();   /* plan 26 step 3b */
     yb_net_env_ready();   /* (requests wait for the environment's proxies) */
     yc_skills_catalog_refresh();
     yc_catalog_probe_stale(false);   /* the agents with no catalog yet, or an old one: their models before a draft needs them */
@@ -2983,6 +2990,7 @@ static void core_main(void *arg) {
     yc_chans_shutdown();
     yc_bots_free();
     yc_groups_free();
+    yc_turns_free();
 }
 
 /* a thread as a client first sees it (its first view, or its project taken back) */

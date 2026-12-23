@@ -10,6 +10,8 @@
 #include "syntax/lint.h"
 #include "syntax/syntax.h"
 #include "core/git/gitops.h"
+#include "core/git/turnback.h"
+#include "core/git/turnfolders.h"
 #include "os/proc.h"
 #include "core/lanes.h"
 #include "core/res.h"
@@ -454,17 +456,22 @@ void yc_job_stage(int64_t project, const char *repo, const char *path, const cha
 
 static void emit_checkpoints(yc_thread *t);
 
-static void checkpoint_work(job *j) {
-    if (!yb_fs_exists(j->path)) { j->kind = -1; j->err = yb_strdup(YC_T("core-folder-gone")); return; }   /* a worktree's that went */
-    if (!yc_git_is_repo(j->path)) { j->err = yb_strdup(YC_T("core-wt-not-repo")); return; }
-    char *ref = checkpoint_ref(j, j->turn);
-    /* K2: the folder's long-lived index (by its path's hash): git hashes only what changed since the last one */
+/* K2: the folder's long-lived index (by its path's hash): git hashes only what changed since the last one */
+char *yc_checkpoint_index(const char *path) {
     unsigned h = 2166136261u;
-    for (const char *p = j->path; *p; p++) { h ^= (unsigned char)*p; h *= 16777619u; }
+    for (const char *p = path; *p; p++) { h ^= (unsigned char)*p; h *= 16777619u; }
     char *dir = yb_printf("%s/checkpoint-index", CORE.data_dir);
     yb_fs_mkdirs(dir, YB_FS_SHARED, NULL);
     char *idx = yb_printf("%s/%08x.index", dir, h);
     free(dir);
+    return idx;
+}
+
+static void checkpoint_work(job *j) {
+    if (!yb_fs_exists(j->path)) { j->kind = -1; j->err = yb_strdup(YC_T("core-folder-gone")); return; }   /* a worktree's that went */
+    if (!yc_git_is_repo(j->path)) { j->err = yb_strdup(YC_T("core-wt-not-repo")); return; }
+    char *ref = checkpoint_ref(j, j->turn);
+    char *idx = yc_checkpoint_index(j->path);
     j->err = yc_git_checkpoint(j->path, ref, idx, true);
     j->a = ref;
     free(idx);
@@ -623,10 +630,14 @@ static void lint_free(lint_job *lj) {
 static void lint_free_u(void *u) { lint_free(u); }
 
 /* a turn that changed files waits for review, unless another one started meanwhile */
-static void set_review(int64_t thread, int turn, int files, int added, int removed, int problems, const char *list) {
+void yc_job_review(int64_t thread, int turn, int files, int added, int removed, int problems, const char *list) {
     yc_thread *t = yc_thread_get(thread);
     if (t && files > 0 && t->turn == turn && t->status != TH_RUNNING && t->status != TH_STARTING)
         yc_set_review_list(t, &(yc_review){ turn, files, added, removed, problems }, list);
+}
+
+static void set_review(int64_t thread, int turn, int files, int added, int removed, int problems, const char *list) {
+    if (!yc_turns_own(thread, turn, files, added, removed, problems, list)) yc_job_review(thread, turn, files, added, removed, problems, list);
 }
 
 static void lint_work(void *u) {
@@ -650,7 +661,7 @@ static void turn_end_after(job *j) {
     checkpoint_after(j);
     lint_job *lj = j->u;
     j->u = NULL;
-    if (j->err || j->flags <= 0 || !lj) { lint_free(lj); return; }
+    if (j->err || j->flags <= 0 || !lj) { lint_free(lj); set_review(j->thread, j->turn, 0, 0, 0, 0, NULL); return; }
     if (!lj->n) { set_review(j->thread, j->turn, j->flags, j->seq, j->kind, 0, NULL); lint_free(lj); return; }
     lj->thread = j->thread;
     lj->turn = j->turn;
@@ -696,23 +707,9 @@ void yc_job_restore(yc_thread *t, int turn) {
 /* ---- a thread's checkpoint refs, gone with it (B1) ---- */
 
 static void drop_refs_work(job *j) {
-    char *list = NULL;
-    char *prefix = yb_printf("%s/", j->ns);
-    char *ls[] = { "git", "for-each-ref", "--format=delete %(refname)", prefix, NULL };
-    int rc = yb_run(j->path, ls, NULL, &list, 4u << 20);
-    free(prefix);
-    if (rc == 0 && list && *list) {   /* one transaction: all of them or none */
-        char *tmp = yb_printf("%s/drop-refs-%lld.txt", CORE.data_dir, (long long)j->thread);
-        if (yb_fs_write_file(tmp, list, strlen(list), YB_FS_FILE_PRIVATE, NULL)) {
-            char *upd[] = { "git", "update-ref", "--stdin", NULL };
-            char *out = NULL;
-            yb_run_stdin(j->path, upd, tmp, &out, 64u << 10);
-            free(out);
-            yb_fs_remove(tmp, NULL);
-        }
-        free(tmp);
-    }
-    free(list);
+    char *tmp = yb_printf("%s/drop-refs-%lld.txt", CORE.data_dir, (long long)j->thread);
+    yc_refs_drop(j->path, j->ns, tmp);
+    free(tmp);
 }
 
 void yc_job_drop_refs(yc_thread *t, const char *repo) {

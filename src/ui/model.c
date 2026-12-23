@@ -1184,8 +1184,9 @@ static void changes_free(void *data) {
 }
 
 /* a turn's changes are its thread's; the working tree's (turn 0) are the folder's, whoever looks; an attached worktree's its own */
-static int64_t changes_target(void) { return M.diff_turn == YC_TURN_TREE ? M.diff_tree : M.diff_turn ? M.diff_thread : M.diff_root; }   /* 0: no list asked for */
-static yc_rkey changes_key(void) { return (yc_rkey){ RK_CHANGES, changes_target(), M.diff_turn, NULL }; }
+static int64_t changes_target(void) { return M.diff_folder ? M.diff_folder : M.diff_turn == YC_TURN_TREE ? M.diff_tree : M.diff_turn ? M.diff_thread : M.diff_root; }   /* 0: no list asked for */
+static int changes_n(void) { return M.diff_folder ? YC_TURN_FOLDER : M.diff_turn; }
+static yc_rkey changes_key(void) { return (yc_rkey){ RK_CHANGES, changes_target(), changes_n(), NULL }; }
 
 /* M.diff_files and the rest from the copy of the list shown; the selection follows its file */
 void model_changes_point(void) {
@@ -1356,7 +1357,7 @@ static void difftext_free(void *data) {
 const ui_diff_text *model_diff_text(const ui_diff_file *f, int prio) {
     if (!f || !changes_target()) return NULL;
     diff_lex_poll();   /* U11: colors that came from the thread */
-    const ui_res *r = ui_res_use((yc_rkey){ RK_DIFFFILE, changes_target(), M.diff_turn, f->path }, prio);
+    const ui_res *r = ui_res_use((yc_rkey){ RK_DIFFFILE, changes_target(), changes_n(), f->path }, prio);
     return r->data;
 }
 
@@ -1547,6 +1548,7 @@ void model_res_kinds(void) {
     ui_res_kind_set(RK_AGENTS, &(ui_res_kind){ .changed = agents_changed });
     ui_res_kind_set(RK_BRANCHES, &(ui_res_kind){ .decode = branches_decode, .free_data = branches_free, .changed = branches_changed });
     ui_res_kind_set(RK_GITSTATUS, &(ui_res_kind){ .decode = gitstatus_decode, .free_data = gitstatus_free });
+    ui_turns_init();
     ui_res_kind_set(RK_AGENTCHG, &(ui_res_kind){ .decode = paths_decode, .free_data = paths_free });
     ui_res_kind_set(RK_CHANGES, &(ui_res_kind){ .decode = changes_decode, .free_data = changes_free, .changed = changes_changed, .dropped = changes_dropped });
     ui_res_kind_set(RK_DIFFFILE, &(ui_res_kind){ .decode = difftext_decode, .free_data = difftext_free });
@@ -1762,7 +1764,7 @@ void model_apply(yc_msg *m) {
                 M.nprojects--;
                 break;
             }
-        if (M.diff_project == m->project) { M.diff_project = M.diff_thread = M.diff_root = M.diff_tree = 0; M.diff_turn = 0; model_changes_point(); }
+        if (M.diff_project == m->project) { M.diff_project = M.diff_thread = M.diff_root = M.diff_tree = M.diff_folder = 0; M.diff_turn = 0; model_changes_point(); }
         ui_term_reclaim();
         break;
     case EV_THREAD: {

@@ -7,7 +7,7 @@
 #include "core/core_internal.h"
 #include "proto/trees.h"
 
-typedef struct { int64_t thread; int how; unsigned order; } yc_tree_link;   /* how: YC_TREE_*; order: a later one is larger */
+typedef struct { int64_t thread; int how; unsigned order; int turn; } yc_tree_link;   /* how: YC_TREE_*; order: a later one is larger; turn: the thread's when it was attached, 0 before this run */
 
 typedef struct yc_tree {
     int64_t id, project;                     /* the worktrees row's */
@@ -25,6 +25,7 @@ void yc_trees_load(int64_t project);         /* the attached ones read (0: every
 yc_tree *yc_tree_get(int64_t id);            /* NULL: attached to none */
 yc_tree *yc_tree_at_path(const char *path);
 int yc_tree_how(const yc_tree *w, int64_t thread);   /* 0: not attached to it */
+int yc_tree_turn(const yc_tree *w, int64_t thread);  /* the turn it was attached in, 0 an earlier run's */
 /* the row attached to it (there already: true, as it was). false: the conversation has YC_TREES_MAX that are still there
  * (deleted ones make room, the oldest first), or no such row */
 bool yc_tree_attach(yc_thread *t, int64_t id, int how);

@@ -2,6 +2,8 @@
  * one made in the dialog from two of many projects, its folder and its draft's mode; what a conversation in it is told and
  * reaches (Claude's way and ACP's); its member's changes in the strip and the views, the tabs kept; its members changed,
  * one off the list; deleted.
+ * YCODE_SELFTEST_GROUPBACK (step 3b, turn-folders.md): two turns change two members, a person one file between them; each folder's
+ * changes of a turn; back to the start and undone; a member too slow to be looked at; an attached worktree the same way.
  * YCODE_SELFTEST_GROUPREAL: by hand, a real agent does one small thing across two repositories. */
 #include "ui/ui_internal.h"
 #include "ui/test/selftest.h"
@@ -394,7 +396,259 @@ static bool real_test(void) {
     return true;
 }
 
+/* ---- GROUPBACK ---- */
+
+static bool holds(const char *dir, const char *name, const char *what) {   /* the file has exactly this; NULL: it is not there */
+    char *path = yb_printf("%s/%s", dir, name), buf[256];
+    FILE *f = fopen(path, "rb");
+    size_t n = f ? fread(buf, 1, sizeof buf - 1, f) : 0;
+    buf[n] = 0;
+    if (f) fclose(f);
+    bool ok = what ? f && !strcmp(buf, what) : !f;
+    if (!ok) fprintf(stderr, "selftest: groupback: %s is: %s\n", path, f ? buf : "(not there)");
+    free(path);
+    return ok;
+}
+
+static void git(const char *dir, const char *a, const char *b, const char *c) {
+    char *argv[] = { "git", (char *)a, (char *)b, (char *)c, NULL }, *out = NULL;
+    yb_run(dir, argv, NULL, &out, 4096);
+    free(out);
+}
+
+static bool same_status(const char *dir, const char *want) {   /* nothing of ours in its index or its branches */
+    char *argv[] = { "git", "status", "--short", NULL }, *out = NULL;
+    yb_run(dir, argv, NULL, &out, 4096);
+    bool ok = out && !strcmp(out, want);
+    if (!ok) fprintf(stderr, "selftest: groupback: status of %s: %s\n", dir, out ? out : "(none)");
+    free(out);
+    return ok;
+}
+
+static const char *note_of(const ui_thread *t, const char *title) {   /* the last note of that kind: its lines */
+    for (int i = t ? t->nitems - 1 : -1; i >= 0; i--) if (t->items[i].kind == IT_INFO && t->items[i].title && !strcmp(t->items[i].title, title)) return t->items[i].input ? t->items[i].input : "";
+    return NULL;
+}
+
+static void say_ops(int64_t thread, char *ops) { ui_cmd(CMD_PROMPT, 0, thread, ops, NULL, 0, 0); free(ops); }
+
+static bool back_test(void) {
+    static int phase, where, dialog, back, note, undone, slow, tree, tree_undone, clean;
+    static int64_t api, web, g, th, tw;
+    static double at, sent;
+    static char *pa, *pw, *pn, *wt;
+    ui_thread *mt = th ? model_thread(th) : NULL, *w = tw ? model_thread(tw) : NULL;
+    switch (phase) {
+    case 0: {
+        ui_thread *t = model_thread(M.selected);
+        if (!t || !model_project(t->project)) return true;
+        const char *how = getenv("YCODE_SELFTEST_GROUPBACK");
+        if (strchr("CB", how[0])) ui_pref_set(PREF_LAYOUT, how[0] == 'C' ? LAYOUT_THREAD : LAYOUT_BENCH);   /* (to look at the others) */
+        const char *dir = model_project(t->project)->path;
+        pa = yb_printf("%s-api", dir); pw = yb_printf("%s-web", dir); pn = yb_printf("%s-notes", dir);
+        yb_fs_mkdirs(pa, YB_FS_SHARED, NULL); yb_fs_mkdirs(pw, YB_FS_SHARED, NULL); yb_fs_mkdirs(pn, YB_FS_SHARED, NULL);
+        put(pa, "keep.txt", "k0\n");
+        put(pw, "a.txt", "a0\n");
+        put(pw, "person.txt", "p0\n");
+        put(pn, "README.md", "# notes\n\nNo repository here.\n");
+        repo(pa, "# api\n\nAnswers what the web pages ask for.\n", false);
+        repo(pw, "# web\n\nThe pages people see.\n", false);
+        add_project(pa); add_project(pw); add_project(pn);
+        at = yb_now(); phase = 1; break;
+    }
+    case 1:
+        if (STILL_WAITING(!at_path(pa) || !at_path(pw) || !at_path(pn), at, 20)) return true;
+        api = at_path(pa)->id;
+        web = at_path(pw)->id;
+        ui_group_new_open(web);
+        ui_group_test_tick(api, true);
+        ui_group_test_tick(at_path(pn)->id, true);
+        ui_group_test_name("Shop");
+        at = yb_now(); phase = 2; break;
+    case 2:
+        if (yb_now() - at < 1.2) return true;
+        selftest_shot("groupback-dialog");   /* (a member with no repository: said) */
+        phase = 3; break;
+    case 3:
+        if (selftest_shooting()) return true;
+        ui_group_test_ok();
+        at = yb_now(); phase = 4; break;
+    case 4: {
+        if (STILL_WAITING(!the_group() || the_group()->nmembers != 3, at, 20)) return true;
+        g = the_group()->id;
+        char *say = yb_printf("ycode ops: b1.json [{\"run\":\"cd '%s' && echo a1 > a.txt && cd '%s' && echo k1 > keep.txt && mkdir -p new && echo b1 > new/b.txt && echo o1 > only-one.txt\"}]", pw, pa);
+        start(g, "mock-claude", say);
+        at = yb_now(); phase = 5; break;
+    }
+    case 5: {
+        ui_thread *n = newest_in(g, "mock-claude");
+        if (n && !th) { th = n->id; ui_select_thread(th); }
+        if (STILL_WAITING(!mt || ui_thread_busy(mt) || mt->turns < 1 || mt->review.turn != 1, at, 40)) return true;
+        put(pa, "keep.txt", "person's\n");   /* between the turns, a person: a file the first turn changed, and one no turn does */
+        put(pw, "person.txt", "person's\n");
+        say_ops(th, yb_printf("ycode ops: b2.json [{\"run\":\"cd '%s' && echo a2 > a.txt && cd '%s' && echo b2 > new/b.txt && echo c2 > c.txt && rm only-one.txt && git add c.txt\"}]", pw, pa));
+        at = yb_now(); phase = 6; break;
+    }
+    case 6: {
+        if (STILL_WAITING(!mt || ui_thread_busy(mt) || mt->turns < 2 || mt->review.turn != 2, at, 40)) return true;
+        ui_show_changes(mt, 1);
+        M.panel_open = true;   /* (where the views are in it) */
+        at = yb_now(); phase = 7; break;
+    }
+    case 7: {   /* the first turn's: shown in the first folder it changed something in, the other a pick away */
+        int missed = 0, n = ui_turn_test_where(&missed), files = 0;
+        if (STILL_WAITING(n != 2 || !M.diff_folder || M.ndiff < 1 || M.diff_loading, at, 15)) return true;
+        if (yb_now() - at < 1) return true;
+        where = n == 2 && !missed && ui_turn_elsewhere(mt, 1, &files) == 2 && files == 4 && ui_turn_shown_root(mt) == model_project(web)->root;
+        if (!where) fprintf(stderr, "selftest: groupback: where %d missed %d files %d\n", n, missed, files);
+        const ui_turn_folder *f = model_turn_folders(th, YC_PRIO_VISIBLE, &n, NULL);
+        for (int i = 0; i < n; i++) if (f[i].turn == 1 && f[i].project == api) { ui_load_turn_folder(mt, 1, f[i].row); break; }
+        at = yb_now(); phase = 8; break;
+    }
+    case 8:
+        if (STILL_WAITING(ui_turn_shown_root(mt) != model_project(api)->root || M.ndiff != 3, at, 15)) return true;
+        if (yb_now() - at < 1) return true;
+        where = where && M.ndiff == 3;
+        selftest_shot("groupback-turn");
+        phase = 9; break;
+    case 9:
+        if (selftest_shooting()) return true;
+        ui_confirm_revert(mt, 0);
+        at = yb_now(); phase = 10; break;
+    case 10: {   /* web: a.txt; api: new/b.txt, c.txt, (only-one.txt is as it was: not there); keep.txt is the person's now */
+        int n = 0, left = 0, busy = 0;
+        ui_turn_test_back(&n, &left, &busy);
+        if (STILL_WAITING(n < 1, at, 15)) return true;
+        dialog = n == 3 && left == 1 && !busy;
+        if (!dialog) fprintf(stderr, "selftest: groupback: dialog back %d left %d busy %d\n", n, left, busy);
+        if (yb_now() - at < 0.8) return true;
+        selftest_shot("groupback-revert");
+        phase = 11; break;
+    }
+    case 11:
+        if (selftest_shooting()) return true;
+        ui_revert_test_close();
+        ui_revert(mt, 0, false);
+        at = yb_now(); phase = 12; break;
+    case 12: {
+        const char *n = note_of(mt, "turns-back");
+        static bool left_turn;
+        left_turn |= !M.diff_turn;   /* the view of a turn that is gone: the working tree's */
+        if (left_turn) M.panel_open = false;   /* (a narrow window's covers the thread) */
+        bool undo = ui_turn_test_undo(th);
+        if (STILL_WAITING(!n || !undo, at, 20)) return true;
+        note = n && undo && left_turn && strstr(n, "\tkeep.txt") && !strstr(n, "a.txt") && !strstr(n, "E\t");
+        if (!note) fprintf(stderr, "selftest: groupback: note (undo %d): %s\n", undo, n ? n : "(none)");
+        back = holds(pw, "a.txt", "a0\n") && holds(pw, "person.txt", "p0\nperson's\n") && holds(pa, "keep.txt", "k1\nperson's\n") && holds(pa, "new/b.txt", NULL) &&
+               holds(pa, "new", NULL) && holds(pa, "c.txt", NULL) && holds(pa, "only-one.txt", NULL);
+        if (yb_now() - at < 1) return true;
+        selftest_shot("groupback-note");
+        phase = 13; break;
+    }
+    case 13:
+        if (selftest_shooting()) return true;
+        ui_turn_undo(mt);
+        at = yb_now(); phase = 14; break;
+    case 14:
+        if (STILL_WAITING(!note_of(mt, "turns-undone"), at, 20)) return true;
+        undone = note_of(mt, "turns-undone") && holds(pw, "a.txt", "a2\n") && holds(pw, "person.txt", "p0\nperson's\n") && holds(pa, "keep.txt", "k1\nperson's\n") &&
+                 holds(pa, "new/b.txt", "b2\n") && holds(pa, "c.txt", "c2\n") && holds(pa, "only-one.txt", NULL);
+        clean = same_status(pa, "A  c.txt\n M keep.txt\n?? new/\n") && same_status(pw, " M a.txt\n M person.txt\n");   /* (what the agent added to the index is as it was) */
+        if (yb_now() - at < 1) return true;
+        selftest_shot("groupback-undone");
+        phase = 15; break;
+    case 15:   /* a member that takes too long: the message goes, that folder's changes of this turn are not known */
+        if (selftest_shooting()) return true;
+        git(pw, "config", "filter.slow.clean", "sleep 7; cat");
+        put(pw, ".gitattributes", "*.slow filter=slow\n");
+        put(pw, "big.slow", "one\n");
+        say_ops(th, yb_printf("ycode ops: b3.json [{\"run\":\"echo d3 > '%s/d.txt' && echo a3 > '%s/a.txt'\"}]", pa, pw));
+        sent = at = yb_now(); phase = 16; break;
+    case 16: {
+        char *d = yb_printf("%s/d.txt", pa);
+        bool there = yb_fs_exists(d);
+        free(d);
+        if (STILL_WAITING(!there, at, 20)) return true;
+        double took = yb_now() - sent;
+        slow = took >= 2.5 && took < 6.5;
+        if (!slow) fprintf(stderr, "selftest: groupback: the message went after %.1f s\n", took);
+        at = yb_now(); phase = 17; break;
+    }
+    case 17: {
+        if (STILL_WAITING(!mt || ui_thread_busy(mt) || mt->review.turn != 1, at, 60)) return true;   /* (gone back to the start: its first again) */
+        ui_show_changes(mt, 1);
+        M.panel_open = true;   /* (where the views are in it) */
+        at = yb_now(); phase = 18; break;
+    }
+    case 18: {
+        int missed = 0, n = ui_turn_test_where(&missed);
+        if (STILL_WAITING(n != 1 || missed != 1 || !M.diff_folder || M.ndiff != 1, at, 40)) return true;
+        if (n != 1 || missed != 1 || ui_turn_shown_root(mt) != model_project(api)->root) fprintf(stderr, "selftest: groupback: slow: folders %d missed %d\n", n, missed);
+        slow = slow && n == 1 && missed == 1 && ui_turn_shown_root(mt) == model_project(api)->root && M.ndiff == 1;
+        if (yb_now() - at < 1) return true;
+        ui_confirm_revert(mt, 0);
+        at = yb_now(); phase = 180; break;
+    }
+    case 180: {
+        int n = 0, left = 0, busy = 0;
+        ui_turn_test_back(&n, &left, &busy);
+        if (STILL_WAITING(n < 1, at, 15)) return true;
+        if (n != 1 || left || busy) fprintf(stderr, "selftest: groupback: slow: back %d left %d busy %d\n", n, left, busy);
+        slow = slow && n == 1 && !left && !busy;
+        if (yb_now() - at < 0.8) return true;
+        selftest_shot("groupback-missed");
+        phase = 19; break;
+    }
+    case 19:   /* a worktree attached to an ordinary conversation, and that one's own folder */
+        if (selftest_shooting()) return true;
+        ui_revert_test_close();
+        start(api, "mock-claude", yb_strdup("ycode ops: b4.json [{\"tool\":\"create_worktree\",\"args\":{\"name\":\"beside\"}},"
+                                            "{\"run\":\"echo t1 > '$tree/tree.txt' && echo r1 >> '$tree/README.md' && echo own1 > own.txt\"}]"));
+        at = yb_now(); phase = 20; break;
+    case 20: {
+        ui_thread *n = newest_in(api, "mock-claude");
+        if (n && !tw) { tw = n->id; ui_select_thread(tw); }
+        if (STILL_WAITING(!w || ui_thread_busy(w) || w->turns < 1 || w->review.turn != 1 || w->ntrees != 1, at, 60)) return true;
+        if (!w || w->ntrees != 1) { phase = 99; break; }
+        wt = yb_strdup(w->trees[0].path);
+        put(wt, "mine.txt", "the person's\n");
+        ui_show_changes(w, 1);
+        M.panel_open = true;   /* (where the views are in it) */
+        at = yb_now(); phase = 21; break;
+    }
+    case 21: {
+        int missed = 0, n = ui_turn_test_where(&missed);
+        if (STILL_WAITING(n != 1, at, 15)) return true;
+        tree = n == 1 && !missed;
+        if (yb_now() - at < 1) return true;
+        selftest_shot("groupback-tree");
+        phase = 22; break;
+    }
+    case 22:
+        if (selftest_shooting()) return true;
+        ui_revert(w, 0, false);
+        M.panel_open = false;
+        at = yb_now(); phase = 23; break;
+    case 23:
+        if (STILL_WAITING(!note_of(w, "turns-back") || !ui_turn_test_undo(tw), at, 20)) return true;
+        tree = tree && note_of(w, "turns-back") && holds(wt, "tree.txt", NULL) && holds(wt, "mine.txt", "the person's\n") && holds(wt, "README.md", "# api\n\nAnswers what the web pages ask for.\n") &&
+               holds(pa, "own.txt", NULL) && holds(pa, "d.txt", "d3\n");
+        ui_turn_undo(w);
+        at = yb_now(); phase = 24; break;
+    case 24:
+        if (STILL_WAITING(!note_of(w, "turns-undone"), at, 20)) return true;
+        tree_undone = note_of(w, "turns-undone") && holds(wt, "tree.txt", "t1\n") && holds(wt, "mine.txt", "the person's\n") && holds(pa, "own.txt", "own1\n") && holds(pa, "d.txt", "d3\n");
+        phase = 99; break;
+    default:
+        fprintf(stderr, "selftest: groupback where=%d dialog=%d back=%d note=%d undone=%d clean=%d slow=%d tree=%d tree_undone=%d\n", where, dialog, back, note, undone, clean, slow, tree, tree_undone);
+        free(pa); free(pw); free(pn); free(wt);
+        selftest_done("YCODE_SELFTEST_GROUPBACK");
+    }
+    return true;
+}
+
 bool selftest_group(cui_ctx *ui) {
+    if (getenv("YCODE_SELFTEST_GROUPBACK")) return back_test();
     static int on = -1;
     if (getenv("YCODE_SELFTEST_GROUPREAL")) return real_test();
     if (on < 0) on = getenv("YCODE_SELFTEST_GROUP") != NULL;

@@ -216,7 +216,8 @@ enum {
     CMD_SET_CONFIG,        /* thread, s1 config id, s2 value */
     CMD_RENAME_THREAD,     /* thread, s1 title */
     CMD_REVERT,            /* thread, i1 turn: files and conversation back to just after that turn; seq 1: the conversation only,
-                              the files stay as they are */
+                              the files stay as they are; 2: in a new session; 4: the files as they were before the last going back
+                              (RK_TURNFOLDERS' rows with turn 0; the conversation stays as it is) */
     CMD_REFRESH_AGENTS,
     CMD_GIT_COMMIT,        /* thread the root (a folder's commands name its root: EV_PROJECT i1, EV_THREAD i3), s1 message, s2 the files to commit (one a line; NULL: what is staged, else every change),
                               i1 GIT_COMMIT_*; EV_GIT_DONE */
@@ -468,6 +469,7 @@ enum { YC_WT_RETRY = 1, YC_WT_IN_PROJECT = 2, YC_WT_RECREATE = 3, YC_WT_APPLY = 
 enum { YC_TREE_TOOL = 1, YC_TREE_FOUND = 2, YC_TREE_ENTERED = 3 };   /* how a worktree came to be attached: made with ycode's tool; found
                                                                       * made by its agent; its agent went into one made elsewhere */
 #define YC_TURN_TREE (-1)   /* RK_CHANGES', RK_DIFFFILE's and RK_WTSUMMARY's n: id is a registered worktree (EV_TREES' id) */
+#define YC_TURN_FOLDER (-2)   /* RK_CHANGES' and RK_DIFFFILE's n: id is a row of RK_TURNFOLDERS: what that turn changed in that folder */
 #define YC_QUEUE 16            /* messages a thread queues; past it, refused with a toast */
 #define YC_STOP_GRACE 15.0     /* seconds a stop may take before the thread is called unresponsive (YCODE_STOP_GRACE in tests) */
 /* An agent's usage limits as it last said (RK_AGENTOPTS "limits:<agent>", kept across runs): JSON [{name, used, resets}],
@@ -793,6 +795,15 @@ enum {
                           (its README's first sentence), sources (the files it was written from, one a line), written (seconds since 1970),
                           agent, model} */
     RK_INTROS,         /* plan 26 step 3: what each project is, in a line, all of them (a list to choose members from): "id \t text \n" those known */
+    RK_TURNFOLDERS,    /* plan 26 step 3b (docs/design/group/turn-folders.md; core/git/turnfolders.c): id a thread: what its turns changed in
+                          the folders it works in besides its own (its group's members, its attached worktrees), a line each: "row \t turn \t
+                          project \t worktree (0 none) \t files \t added \t removed \t missed (1: no snapshot of it was there in time, so not
+                          known) \t path". RK_CHANGES with n YC_TURN_FOLDER and id a row: its files. turn 0: what the last going back
+                          changed (CMD_REVERT seq 4 undoes it) */
+    RK_TURNBACK,       /* id a thread, n a turn: what going back to after it would do in those folders, as they are now, a line each: "F \t
+                          project \t worktree \t files put back \t files left as they are (someone else changed them since) \t commits made
+                          since (they stay) \t 1 too many (none is put back) \t why it cannot be told", after it "L \t path" for the first
+                          YC_BACK_NAMED left */
     RK_KINDS
 };
 #define YC_FILEHEAD_MAX (1u << 20)

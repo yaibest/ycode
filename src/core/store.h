@@ -292,6 +292,25 @@ int yc_store_read_translation(int64_t thread, int seq, const char *lang, uint64_
 bool yc_store_list_translations(int64_t thread, const char *lang, int max, yb_buf *out);   /* "seq\n" each, the newest first */
 void yc_store_put_checkpoint(int64_t thread, int turn, const char *ref);
 void yc_store_delete_checkpoints_after(int64_t thread, int turn);
+
+/* storeturns.c (schema 43): what a turn changed in a folder besides the conversation's own, git/turnfolders.c's */
+typedef struct {
+    int64_t id, thread;
+    int turn;                     /* 0: the files before the last going back */
+    int64_t project, worktree;    /* the project it is of; the attached worktree it is, 0 none */
+    char *path;                   /* the folder then */
+    int files, added, removed;    /* files -1: not known yet */
+    bool missed;                  /* no snapshot of it was there when the turn began */
+    int64_t at;
+} yc_turn_row;
+int64_t yc_store_turn_add(int64_t thread, int turn, int64_t project, int64_t worktree, const char *path);   /* files -1; 0: failed */
+void yc_store_turn_end(int64_t id, int files, int added, int removed, bool missed);
+void yc_store_turn_delete(int64_t id);
+int yc_store_turns(int64_t thread, int from, int to, yc_turn_row **out);   /* by path, then turn */
+bool yc_store_turn(int64_t id, yc_turn_row *r);                            /* its path is the caller's to free */
+int yc_store_turns_left(int64_t undo_before, yc_turn_row **out);           /* cut off, and the goings back older than that */
+void yc_turn_rows_free(yc_turn_row *r, int n);
+char *yc_store_turns_text(int64_t thread);   /* RK_TURNFOLDERS; any thread: a connection of its own. NULL failed */
 /* The UI's own state (tabs, sidebar), a JSON text per key; get returns NULL or a malloc'd copy. */
 char *yc_store_get_ui(const char *key);
 void yc_store_put_ui(const char *key, const char *value);

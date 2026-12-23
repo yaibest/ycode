@@ -86,6 +86,12 @@ static void paint_row(cui_ctx *ui, cui_rect r, void *user) {
     cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ x, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT_SMALL, top + line, 17) }, kit_c(p->text_muted), fit, -1);
 }
 
+/* a member whose folder git does not know: what is changed in it cannot be taken back (TF1) */
+static bool no_git(const ui_project *p) {
+    const ui_res *r = p->root ? ui_res_use(ui_rkey(RK_GITSTATUS, p->root), YC_PRIO_PREFETCH) : NULL;
+    return r && r->state == RS_ERROR && r->error && strstr(r->error, "core-not-git");
+}
+
 static const char *refusal(int result, const char *said, char *out, size_t cap) {
     switch (result) {
     case YC_GROUP_BAD_NAME: return TR(space_name_bad);
@@ -150,6 +156,7 @@ void ui_group_dialog(cui_ctx *ui) {
                 if (p) { ui_home_path(p->path, d.right, sizeof d.right); what_is(id, d.what, sizeof d.what); }
                 else yb_snprintf(d.right, sizeof d.right, "%s", TR(group_member_gone));
                 d.on = ticked(id) >= 0;
+                if (p && d.on && no_git(p)) yb_snprintf(d.what, sizeof d.what, "%s", TR(group_no_git));
                 cui_push_id_int(ui, (int)id);
                 d.hovered = kit_hovering(ui, "group-project");
                 if (kit_painted(ui, "group-project", CUI_FILL, CUI_PX(ROW_H), paint_row, &d, sizeof d).clicked) { tick(id, !d.on); G.why[0] = 0; }

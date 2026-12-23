@@ -1225,7 +1225,7 @@ static void each_line(const char *s, size_t n, bool (*fn)(const char *l, size_t 
     }
 }
 
-typedef struct { doc *d; val *arr; int n, more; } lines_ctx;
+typedef struct { doc *d; val *arr; int n, more; const char *folder; } lines_ctx;   /* folder: before each path (a turn's changes elsewhere) */
 
 static bool dir_line(const char *l, size_t len, void *u) {
     lines_ctx *c = u;
@@ -1447,8 +1447,68 @@ static bool change_line(const char *l, size_t len, void *u) {
     yyjson_mut_obj_add_int(c->d, x, "added", atoi(f[1]));
     yyjson_mut_obj_add_int(c->d, x, "removed", atoi(f[2]));
     yyjson_mut_obj_add_bool(c->d, x, "staged", fl[3] && f[3][0] == '1');
-    add_strn(c->d, x, "path", f[4], fl[4]);
+    if (c->folder) {
+        char *path = yb_printf("%s/%.*s", c->folder, (int)fl[4], f[4]);
+        add_str(c->d, x, "path", path);
+        free(path);
+    } else add_strn(c->d, x, "path", f[4], fl[4]);
     c->n++;
+    return true;
+}
+
+/* what a turn changed in the other folders its conversation works in (a project group's members, its worktrees; plan 26
+ * step 3b): listed with its own folder's, as "<the folder's name>/<path>" */
+#define TURN_FOLDERS (YC_GROUP_MEMBERS + 16)   /* as many as a turn's looked at (core/git/turnfolders.h); past them not listed */
+typedef struct { int64_t row; char name[96]; } turn_folder;
+
+/* those of turn n of a thread with files changed, at most cap (the core has no more: YC_GROUP_MEMBERS and the worktrees) */
+static int turn_folders(int64_t thread, int turn, turn_folder *out, int cap) {
+    const ui_res *r = turn > 0 ? ui_res_peek(ui_rkey(RK_TURNFOLDERS, thread)) : NULL;
+    int n = 0;
+    for (const char *p = r ? r->blob : NULL; p && *p && n < cap;) {
+        size_t len = strcspn(p, "\n");
+        long long row = 0, project = 0, tree = 0;
+        int at = 0, of = 0, files = 0, added = 0, removed = 0, missed = 0;
+        char line[320];
+        yb_snprintf(line, sizeof line, "%.*s", (int)(len < sizeof line - 1 ? len : sizeof line - 1), p);
+        if (sscanf(line, "%lld\t%d\t%lld\t%lld\t%d\t%d\t%d\t%d\t%n", &row, &of, &project, &tree, &files, &added, &removed, &missed, &at) == 8 && at
+            && of == turn && files > 0 && row > 0) {
+            const char *name = NULL;
+            for (int i = 0; i < cmodel_project_count() && !tree && !name; i++) if (cmodel_project_at(i)->id == project) name = cmodel_project_at(i)->name;
+            const char *end = p + len, *b = end;
+            while (b > p && b[-1] != '/' && b[-1] != '\\' && b[-1] != '\t') b--;
+            if (name && *name) yb_snprintf(out[n].name, sizeof out[n].name, "%s", name);
+            else yb_snprintf(out[n].name, sizeof out[n].name, "%.*s", (int)(end - b), b);
+            for (char *s = out[n].name; *s; s++) if (*s == '/') *s = '-';   /* (it is one step of a path here) */
+            out[n++].row = row;
+        }
+        p += len + (p[len] == '\n');
+    }
+    return n;
+}
+
+static bool lists(const ui_res *r, const char *path) {   /* a list of changes has that file */
+    size_t want = strlen(path);
+    for (const char *p = r ? r->blob : NULL; p && *p;) {
+        size_t len = strcspn(p, "\n");
+        if (len > want && p[len - want - 1] == '\t' && !memcmp(p + len - want, path, want)) return true;
+        p += len + (p[len] == '\n');
+    }
+    return false;
+}
+
+/* a turn's diff asked for by a path as listed above: the folder's own then. rest: what of the path stays */
+static bool turn_diff(const yc_rkey *k, yc_rkey *real) {
+    turn_folder f[TURN_FOLDERS];
+    if (k->kind != RK_DIFFFILE || k->n <= 0 || lists(ui_res_peek((yc_rkey){ RK_CHANGES, k->id, k->n, NULL }), k->path)) return false;
+    int n = turn_folders(k->id, k->n, f, TURN_FOLDERS), hit = -1;
+    for (int i = 0; i < n; i++) {
+        size_t len = strlen(f[i].name);
+        if (strncmp(k->path, f[i].name, len) || k->path[len] != '/' || !k->path[len + 1]) continue;
+        if (hit < 0 || lists(ui_res_peek((yc_rkey){ RK_CHANGES, f[i].row, YC_TURN_FOLDER, NULL }), k->path + len + 1)) hit = i;   /* (two of one name: the one that has it) */
+    }
+    if (hit < 0) return false;
+    *real = (yc_rkey){ RK_DIFFFILE, f[hit].row, YC_TURN_FOLDER, k->path + strlen(f[hit].name) + 1 };
     return true;
 }
 
@@ -1458,6 +1518,13 @@ static void view_changes(doc *d, val *o, const yc_rkey *k) {
     const ui_res *r = res_state(d, o, k);
     lines_ctx c = { d, yyjson_mut_obj_add_arr(d, o, "files"), 0, 0 };
     if (r) each_line(r->blob, r->n, change_line, &c);
+    turn_folder f[TURN_FOLDERS];
+    int n = turn_folders(k->id, k->n, f, TURN_FOLDERS);
+    for (int i = 0; i < n; i++) {
+        const ui_res *x = ui_res_peek((yc_rkey){ RK_CHANGES, f[i].row, YC_TURN_FOLDER, NULL });
+        c.folder = f[i].name;
+        if (x && x->blob) each_line(x->blob, x->n, change_line, &c);
+    }
 }
 
 /* line starts of a text (n bytes): *count lines, their offsets (malloc'd, one more for the end) */
@@ -1490,7 +1557,8 @@ static void view_diff(doc *d, val *o, const yc_rkey *k) {
     yyjson_mut_obj_add_int(d, o, k->n ? "thread" : "root", k->id);
     yyjson_mut_obj_add_int(d, o, "turn", k->n);
     add_str(d, o, "path", k->path);
-    const ui_res *r = res_state(d, o, k);
+    yc_rkey there;
+    const ui_res *r = res_state(d, o, turn_diff(k, &there) ? &there : k);
     if (!r) return;
     const char *nl = memchr(r->blob, '\n', r->n);
     if (!nl) return;
@@ -1765,6 +1833,16 @@ uint64_t ycc_view_use(const char *key) {
         if (it && it->about) return now_sig(it->about);   /* (the conversation it is about: its card says how that does) */
     }
     else if (res_key(key, &k)) {
+        uint64_t more = 0;
+        if ((k.kind == RK_CHANGES || k.kind == RK_DIFFFILE) && k.n > 0) {   /* a turn's: in its other folders too */
+            const ui_res *all = ui_res_use(ui_rkey(RK_TURNFOLDERS, k.id), YC_PRIO_VISIBLE);
+            more = all->ver;
+            turn_folder f[TURN_FOLDERS];
+            int n = k.kind == RK_CHANGES ? turn_folders(k.id, k.n, f, TURN_FOLDERS) : 0;
+            for (int i = 0; i < n; i++) more = more * 31 + ui_res_use((yc_rkey){ RK_CHANGES, f[i].row, YC_TURN_FOLDER, NULL }, YC_PRIO_VISIBLE)->ver;
+            yc_rkey there;
+            if (turn_diff(&k, &there)) k = there;
+        }
         const ui_res *r = ui_res_use(k, YC_PRIO_VISIBLE);
         /* a background task's output grows: asked again each second while it shows (the window's rule; api.c builds a
          * frame each second while one is used) */
@@ -1774,7 +1852,7 @@ uint64_t ycc_view_use(const char *key) {
             if (now - last >= 1.0) { last = now; ui_res_refresh(r->key); }
         }
         /* the signature: the version, the state and refreshing (an error or a refresh is a change to show too) */
-        return (r->ver << 8) ^ ((uint64_t)r->state << 2) ^ ((uint64_t)(r->refreshing || r->retrying) << 1) ^ 1u;
+        return (more << 20) ^ (r->ver << 8) ^ ((uint64_t)r->state << 2) ^ ((uint64_t)(r->refreshing || r->retrying) << 1) ^ 1u;
     }
     return 0;
 }

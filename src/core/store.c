@@ -19,7 +19,7 @@ static int newer;       /* yc_store_newer: the schema of a database a newer buil
 
 /* the schema migrate() brings a database to. A database of a higher one comes from a newer build (an update undone,
  * or an older copy started): it is not opened at all, as a write by this build could break what the newer one keeps */
-#define STORE_VERSION 42
+#define STORE_VERSION 43
 #define STORE_BACKUPS 2              /* copies kept from before a migration (backup/state-v<N>.sqlite); the oldest goes */
 #define STORE_BACKUP_MAX (1LL << 30) /* a database bigger than this is migrated without a copy (the time, the disk) */
 
@@ -493,8 +493,20 @@ static void migrate(void) {
         "CREATE INDEX IF NOT EXISTS group_members_project ON group_members(project_id)",
         "PRAGMA user_version = 42",
     };
-    if (user_version() < 42) migrate_to(42, to42, sizeof to42 / sizeof to42[0]);
-    assert(STORE_VERSION == 42 && "store.c: STORE_VERSION is the last step's");
+    if (user_version() < 42 && !migrate_to(42, to42, sizeof to42 / sizeof to42[0])) return;
+    /* 43 (plan 26 step 3b, docs/design/group/turn-folders.md TF3): what a turn changed in a folder besides the conversation's own
+     * (storeturns.c). files -1: its turn runs, or was cut off; turn 0: the files as they were before the last going back. Its id
+     * names its refs, so it is never given again (AUTOINCREMENT) */
+    static const char *const to43[] = {
+        ("CREATE TABLE IF NOT EXISTS turn_folders(id INTEGER PRIMARY KEY AUTOINCREMENT, thread_id INTEGER NOT NULL REFERENCES threads(id) ON DELETE CASCADE,"
+         " turn INTEGER NOT NULL, project_id INTEGER NOT NULL DEFAULT 0, worktree_id INTEGER NOT NULL DEFAULT 0, path TEXT NOT NULL,"
+         " files INTEGER NOT NULL DEFAULT -1, added INTEGER NOT NULL DEFAULT 0, removed INTEGER NOT NULL DEFAULT 0, missed INTEGER NOT NULL DEFAULT 0,"
+         " at INTEGER NOT NULL)"),
+        "CREATE INDEX IF NOT EXISTS turn_folders_thread ON turn_folders(thread_id, turn)",
+        "PRAGMA user_version = 43",
+    };
+    if (user_version() < 43) migrate_to(43, to43, sizeof to43 / sizeof to43[0]);
+    assert(STORE_VERSION == 43 && "store.c: STORE_VERSION is the last step's");
 }
 
 /* C7: a deleted thread's items, YC_PURGE_ROWS at a time (a small write on the loop), then the thread itself (its

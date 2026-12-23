@@ -388,11 +388,11 @@ static const ui_tree *shown_tree(const ui_thread *t) {
 
 /* the header's buttons: the turn's changes or the working tree's (a menu), and refresh */
 void ui_git_tools(cui_ctx *ui, int64_t root) {
-    ui_thread *t = shown_thread(root);
+    ui_thread *t = shown_thread(model_current_root());   /* (root: a member's, with a project group in front) */
     if (ui_icon_button(ui, "git-refresh", ICON_REFRESH, KIT_BUTTON_SMALL, TR(common_refresh))) {
         const ui_tree *w = shown_tree(t);
         if (w) ui_load_tree_changes(t, w);
-        else if (t && M.diff_turn > 0) ui_load_changes(t, M.diff_turn);
+        else if (ui_turn_shown(t)) ui_load_turn_folder(t, M.diff_turn, M.diff_folder);
         else ui_load_root_changes(root);
     }
     kit_dropdown(ui, "git-source", .icon = CUI_ICON_ELLIPSIS, .tip = TR(git_what_to_show)) {
@@ -836,7 +836,11 @@ static void worktrees(cui_ctx *ui) {
 
 void ui_git_view(cui_ctx *ui) {
     int64_t root = model_view_root();   /* the selected thread's folder, else the project's */
-    ui_thread *t = shown_thread(root);
+    ui_thread *t = shown_thread(model_current_root());
+    if (ui_turn_gone(t)) ui_load_root_changes(root);
+    bool turn = ui_turn_shown(t);       /* a turn's, in its own folder or another it worked in */
+    if (turn) root = t->root;
+    else if (t && t->root != root) t = NULL;   /* a project group's member: nobody's on it as their own */
     if (!root) {
         cui_box(ui, .width = CUI_FILL, .pad = 12) {
             kit_text(ui, TR(git_select_thread), .small = true, .tone = KIT_TONE_MUTED, .fill = true);
@@ -844,7 +848,7 @@ void ui_git_view(cui_ctx *ui) {
         return;
     }
     /* the folder's working tree, or a turn of the thread selected on it */
-    ui_group_where(ui);
+    if (turn) { ui_turn_pick(t); ui_turn_where(ui, t); } else ui_group_where(ui);
     const ui_tree *w = shown_tree(t);
     bool shown = w || (M.diff_root == root && M.diff_turn >= 0 && (!M.diff_turn || (t && M.diff_thread == t->id)));
     if (!shown) ui_load_root_changes(root);
@@ -858,6 +862,13 @@ void ui_git_view(cui_ctx *ui) {
     yb_snprintf(cp.branch, sizeof cp.branch, "%s", branch ? branch : "");
     char own[sizeof cp.folder];   /* the thread's folder's name, for the menu */
     yb_snprintf(own, sizeof own, "%s", cp.folder);
+    int64_t there = turn ? ui_turn_shown_root(t) : 0;
+    if (turn && M.diff_folder) {
+        ui_turn_shown_name(t, cp.folder, sizeof cp.folder);
+        const char *b = there ? model_root_branch(there) : NULL;
+        if (there && !b) ui_res_use(ui_rkey(RK_BRANCHES, there), YC_PRIO_VISIBLE);
+        yb_snprintf(cp.branch, sizeof cp.branch, "%s", b ? b : "");
+    }
     if (w) {
         ui_tree_name(w, cp.folder, sizeof cp.folder);
         yb_snprintf(cp.branch, sizeof cp.branch, "%s", w->branch);
@@ -907,7 +918,7 @@ void ui_git_view(cui_ctx *ui) {
             char title[160];
             if (w) TRF(title, sizeof title, tree_all_changes, TS("name", cp.folder));
             else TRF(title, sizeof title, git_changed_in_turn, TN("n", M.diff_turn));
-            group_rows(ui, w ? w->root : root, -1, title, diff_shown, false);
+            group_rows(ui, w ? w->root : M.diff_folder ? there : root, -1, title, diff_shown, false);
         } else if (nothers) {   /* several repositories: this one's changes under its row, on a band */
             int total = 0, ticked = group_ticked(-1, &total);
             repo_paint g;
@@ -1070,8 +1081,10 @@ static void review_bar(cui_ctx *ui, ui_thread *t) {
     int click = review_test_click;
     review_test_click = -1;
     cui_row(ui, .width = CUI_FILL, .pad_x = 14, .pad_y = 8, .gap = 8, .align = CUI_ALIGN_CENTER, .bg = kit_c(kit_alpha(p->git[KIT_GIT_ADDED], 0.08f))) {
-        char s[96];
-        TRF(s, sizeof s, git_review_summary, TN("turn", t->review.turn), TN("files", t->review.files));
+        char s[160];
+        int elsewhere = 0, folders = ui_turn_elsewhere(t, t->review.turn, &elsewhere);
+        if (folders) TRF(s, sizeof s, turn_review_summary, TN("turn", t->review.turn), TN("files", t->review.files), TN("folders", folders + (t->review.files > elsewhere)));
+        else TRF(s, sizeof s, git_review_summary, TN("turn", t->review.turn), TN("files", t->review.files));
         kit_text(ui, s, .small = true, .nowrap = true);
         char n[32];
         yb_snprintf(n, sizeof n, "+%d", t->review.added);
@@ -1119,6 +1132,10 @@ void ui_diff_tab(cui_ctx *ui) {
     if (w) root = w->root;
     else if (t && (M.diff_root != root || M.diff_turn < 0 || (M.diff_turn && M.diff_thread != t->id))) ui_load_changes(t, 0);
     else if (!t && (M.diff_root != root || M.diff_turn)) ui_load_root_changes(root);
+    if (ui_turn_shown(t)) {
+        ui_turn_pick(t);
+        if (M.diff_folder) root = ui_turn_shown_root(t);
+    }
     model_changes_use(YC_PRIO_VISIBLE);
     if (t) review_bar(ui, t);
     int64_t note_thread = M.diff_turn ? M.diff_thread : 0;   /* notes on a turn's diff are its thread's; on the working tree, the folder's */

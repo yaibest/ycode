@@ -14,6 +14,7 @@
 #include "core/mcp/owncall.h"
 #include "core/git/gitops.h"   /* YC_ERR_TRANSIENT */
 #include "core/git/wttrees.h"
+#include "core/git/turnfolders.h"
 #include "os/env.h"
 #include "os/proc.h"
 #include <stdlib.h>
@@ -28,7 +29,7 @@ enum { WATCH_NONE, WATCH_DIR, WATCH_PARENT, WATCH_PARENT_GIT, WATCH_ROOT, WATCH_
 #define RETRY_MAX_S 30          /* A5: a passing failure computed again after 1, 2, 4 .. this many seconds, while subscribed */   /* without a recursive watch (Linux): a root's git state looked at again this often */
 
 /* what a key's id is: a root; a thread, whose folder (and checkpoint refs) the data is of; a thread, whose items it is of */
-enum { ID_ROOT, ID_THREAD_FOLDER, ID_THREAD, ID_TREE, ID_NONE };   /* ID_TREE: a worktree attached to a thread, whose folder it is; ID_NONE: not of a folder (the agent catalog) */
+enum { ID_ROOT, ID_THREAD_FOLDER, ID_THREAD, ID_TREE, ID_TURN, ID_NONE };   /* ID_TURN: a turn's row (YC_TURN_FOLDER), whose folder it is; ID_TREE: a worktree attached to a thread, whose folder it is; ID_NONE: not of a folder (the agent catalog) */
 
 typedef struct {
     int kind, lane;
@@ -75,6 +76,8 @@ static const provider PROVIDERS[] = {
     { RK_INTRO, YC_LANE_IO, false, NULL, yc_res_intro_now, WATCH_NONE, ID_NONE, 0 },   /* plan 26 (agent/intro.c): in memory, looked at for changes */
     { RK_INTROS, YC_LANE_IO, false, NULL, yc_res_intros_now, WATCH_NONE, ID_NONE, 0 },
     { RK_TREE, YC_LANE_GIT, true, yc_res_tree, NULL, WATCH_ROOT, ID_TREE, 3000 },   /* plan 25 (git/wttrees.c) */
+    { RK_TURNFOLDERS, YC_LANE_DB, false, yc_res_turnfolders, NULL, WATCH_NONE, ID_THREAD, 0 },   /* plan 26 step 3b (git/turnfolders.c) */
+    { RK_TURNBACK, YC_LANE_GIT, true, yc_res_turnback, NULL, WATCH_NONE, ID_THREAD, 0 },
     { RK_PROBLEMS, YC_LANE_BULK, true, yc_res_problems, NULL, WATCH_PARENT, ID_ROOT, 0 },   /* lint step 2: a file's, with a checker */
     { RK_THREADSEARCH, YC_LANE_DB, false, yc_res_threadsearch, NULL, WATCH_NONE, ID_NONE, 0 },   /* F3: the conversations' words (FTS5) */
     { RK_BOT_HOME, YC_LANE_DB, false, yc_res_bot_home, NULL, WATCH_NONE, ID_NONE, 0 },   /* bot/bothome.c: extra its project, its threads that wait and work */
@@ -131,6 +134,7 @@ static const provider PROVIDERS[] = {
 static int id_kind(const provider *p, yc_rkey key) {
     if (!p) return ID_ROOT;
     if (key.n == YC_TURN_TREE && p->id == ID_THREAD_FOLDER) return ID_TREE;   /* an attached worktree's changes, since it began */
+    if (key.n == YC_TURN_FOLDER && p->id == ID_THREAD_FOLDER) return ID_TURN;
     if (p->id == ID_THREAD_FOLDER && key.n == 0 && key.kind != RK_AGENTCHG && key.kind != RK_WTSUMMARY) return ID_ROOT;
     return p->id;
 }
@@ -280,6 +284,7 @@ static const char *folder_of(const entry *e, const provider *p) {
     if (id == ID_NONE) return "";
     if (id == ID_ROOT) return yc_root_path(e->key.id);
     if (id == ID_TREE) return yc_tree_folder(e->key.id);
+    if (id == ID_TURN) return yc_turn_folder(e->key.id);
     yc_thread *t = e->key.id ? yc_thread_get(e->key.id) : NULL;
     if (!t) return NULL;
     return id == ID_THREAD ? "" : yc_thread_cwd(t);
@@ -294,7 +299,7 @@ static entry *find_or_add(yc_rkey key) {
     e->key.path = yb_strdup(key.path);
     e->prio = YC_PRIO_BACKGROUND;
     const provider *p = provider_of(key.kind);
-    bool by_thread = id_kind(p, key) == ID_THREAD_FOLDER || id_kind(p, key) == ID_TREE;   /* (its folder's root, not its id) */
+    bool by_thread = id_kind(p, key) == ID_THREAD_FOLDER || id_kind(p, key) == ID_TREE || id_kind(p, key) == ID_TURN;   /* (its folder's root, not its id) */
     const char *folder = by_thread ? folder_of(e, p) : NULL;
     e->root = by_thread ? (folder ? yc_root_of(folder) : 0) : key.id;
     e->next = entries;
@@ -565,6 +570,7 @@ static void compute(entry *e) {
     j->extra = e->key.kind == RK_PROBLEMS ? yb_printf("%d%d", yc_setting_bool("editor.problemTools", true), yc_setting_bool("editor.problemHints", false))   /* (the settings are the loop's) */
              : e->key.kind == RK_WTSUMMARY ? (e->key.n == YC_TURN_TREE ? yc_wt_tree_summary_extra(e->key.id) : yc_wt_summary_extra(e->key.id))
              : id_kind(p, e->key) == ID_TREE ? tree_extra(e) : e->key.kind == RK_REPOS ? yc_wt_paths_extra()   /* (the threads are the loop's) */
+             : id_kind(p, e->key) == ID_TURN ? yc_turn_refs(e->key.id) : e->key.kind == RK_TURNBACK ? yc_turnback_extra(e->key.id, e->key.n)   /* (the threads and the rows are the loop's) */
              : id_kind(p, e->key) == ID_THREAD_FOLDER ? extra_of(e) : e->key.kind == RK_AGENTS ? yc_agents_snapshot() : e->key.kind == RK_IMPORTS ? yc_import_known_sessions()
              : e->key.kind == RK_BACKUP ? yc_backup_old_ids(folder)
              : e->key.kind == RK_BOT_MEMORY ? yc_memory_extra(e->key.id)
@@ -881,6 +887,10 @@ char *yc_res_stats_now(yc_rkey key, size_t *n, char **err) {
     yc_group_stats gs;   /* plan 26 step 3: the project groups */
     yc_group_get_stats(&gs);
     yb_snprintf(line, sizeof line, "group\t%lu\t%lu\t%lu\t%lu\t%d\t%d\n", gs.made, gs.failed, gs.refused, gs.told, gs.groups, gs.members);
+    yb_buf_puts(&b, line);
+    yc_turns_stats tu;   /* plan 26 step 3b: a turn's looks at other folders, those too late, folders past the limits, files put back, left, undone */
+    yc_turns_get_stats(&tu);
+    yb_snprintf(line, sizeof line, "turns\t%lu\t%lu\t%lu\t%lu\t%lu\t%lu\t%.0f\n", tu.looks, tu.missed, tu.left_out, tu.back, tu.left, tu.undone, tu.longest * 1000);
     yb_buf_puts(&b, line);
     yc_wtfound_stats fs;   /* plan 25 AW4: the looks for worktrees agents made; trees refused for want of room */
     yc_wtfound_get_stats(&fs);

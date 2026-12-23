@@ -127,4 +127,21 @@ tree-where = 这个会话的文件夹
 tree-by-thread = 由「{ $title }」建
 tree-list = agent 建的工作树：{ $names }
 tree-not-ours = 没有交给 YCode
-tree-not-reverted = 不包括工作树 { $names } 里的改动。
+tree-reverted-how = 工作树 { $names } 里只还原这个会话改过的文件。
+
+## 一轮改了几个文件夹（第 26 批第 3b 步）
+turn-own-folder = 会话自己的文件夹
+turn-missed = { $names }：这一轮开始时没来得及拍快照，不知道改了什么，也不能退回去。
+turn-review-summary = 第 { $turn } 轮改了 { $folders } 个文件夹里的 { $files } 个文件
+turn-back-files = { $name }：还原 { $n } 个文件
+turn-back-left = { $n } 个之后又被改过，不动
+turn-back-which = 看是哪些
+turn-back-hide = 收起
+turn-back-commits = 这期间有 { $n } 个提交，提交还在，只还原文件
+turn-back-busy = { $name }：有别的会话正在里面工作，不还原
+turn-back-unknown = { $name }：有一轮没来得及拍快照，那一轮在这里改的不还原
+turn-back-cannot = { $name }：没有还原。{ $why }
+turn-back-many = 超过 2000 个文件，请用 git 处理。
+turn-note-commits = { $name }：这期间的 { $n } 个提交还在。
+turn-note-left = { $n } 个文件之后又被改过，没有动。
+turn-undo = 撤销这次回退
