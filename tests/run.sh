@@ -295,7 +295,7 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/dat
       YCODE_SELFTEST_FILE=src/main.c YCODE_SELFTEST_SETTINGS=1 "$BIN" 2>&1)
 out2=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=src/main.c YCODE_SELFTEST_SETTINGS=1 "$BIN" 2>&1)
-if grep -q "selftest: settings stored=13 rows=17 found=4 sticky=0 lang=en-US shown=1 mouse=1" <<<"$out" && grep -q "selftest: settings stored=15 " <<<"$out2" \
+if grep -q "selftest: settings stored=13 rows=19 found=4 sticky=0 lang=en-US shown=1 mouse=1" <<<"$out" && grep -q "selftest: settings stored=15 " <<<"$out2" \
    && grep -q "selftest: passed" <<<"$out$out2" && ! grep -q Sanitizer <<<"$out$out2"
 then echo "ok    settings window"
 else echo "FAIL  settings window"; grep "selftest: settings\|Sanitizer\|ERROR\|timeout at step\|Assertion failed\|does not survive" <<<"$out$out2" | head -5; keep_out $LINENO; fail=1; fi
@@ -896,7 +896,7 @@ run "a base for this group"
 # the preview edited as it looks (docs/design/editor/markdown-live.md): clicks, arrows, typing, an input method, each case's text and caret after
 printf '# One\n\ntext\n' > "$WORK/proj/live.md"
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
-      YCODE_SELFTEST_FOCUS=1 YCODE_SELFTEST_FILE=live.md YCODE_SELFTEST_MDLIVE=1 "$BIN" 2>&1)
+      YCODE_SELFTEST_FOCUS=1 YCODE_SELFTEST_FILE=live.md YCODE_SELFTEST_MDLIVE=1 YCODE_SELFTEST_TIMEOUT=400 "$BIN" 2>&1)
 rm -f "$WORK/proj/live.md"
 if grep -q "selftest: mdlive cases=[0-9]* bad=0" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    markdown preview: edited as it looks"

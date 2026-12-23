@@ -321,6 +321,15 @@ libnpf 的 `NPF_TEST_STATS_MS=<毫秒>`（`testhooks.h`）每隔这么久在日�
 - 和 Markdown 那一批合到一起之后再跑一次全量（12-23，机器空闲）：561 过、1 败，还是 `woke=0`。
 - 默认的性能项里 `type` 超预算（4.32 ms，预算 4）：和这一批之前的构建交替各跑 4 次，之前 2.68–4.66 ms，现在 2.85–4.47 ms，没有变慢；其余都在预算内。
 
+## 预览里直接编辑 Markdown（第 24 批，2026-12-23）
+
+- `YCODE_SELFTEST_MDLIVE=1`（`tests/run.sh` 第 5 组，场景在 `src/ui/test/mdlivetest.c`）：一张表，每行是起始文字、一串动作（点击、按键、打字、组字、粘贴、选块……）和做完以后应有的文字与光标。输入走真实的事件，剪贴板用测试自己的，不碰系统的。`YCODE_MDLIVE_CASE=<名字的开头>` 只跑几行，并打印每行的结果。
+- `YCODE_MDLIVE_TOUR=<列表文件>`：对列表里的每个真实文件放光标、移动、打一个字母、撤销，除了那个字母，其余字节必须不变。`run.sh` 走 `docs/*.md`；手动走过仓库里的 137 个文件，0 处不同。
+- `tests/bench.sh mdlive`（不在默认的一组里，`MDLIVE_KINDS` 选文档）：在预览里每帧打一个字母，预算是按键到出帧 4 ms。Release，机器有别的负载，p50 / p95：1 MB、每 1 KB 一个标题 2.56 / 3.31 ms；1 MB、每段一个标题 2.79 / 4.00 ms（最大 20.95）；100 KB 没有标题 0.94 / 1.57 ms；1 MB 没有标题 1.50 / 2.19 ms。
+- 82 条在默认窗口、1100×600、900×700 都过；Windows（102windev，MSVC Debug）上 82 条和 `docs/` 的 28 个文件也过。
+- 这一批的全量（12-23，macOS，`JOBS=6`，同时在跑 fuzz）：558 过、6 败。许可证清单没重新生成、设置窗口的行数（多了两行）是这一批的，已改，设置窗口单独重跑过；“a project switched to”“a long request's card fits”、`woke=0`、driven 的 `told=0` 第 21、26、31、34 组随后单独重跑都过，后两个是上面说过的不稳定的。`tools/fuzz.sh replay` 全过；`fuzz_wire`、`fuzz_markdown`、ybase 的 `fuzz_mdedit`、`fuzz_mdhtml` 各 60 s 没有崩溃。
+- 真实的输入法要手动试：自测里的组字是直接送的事件，不经过系统的输入法。
+
 ## 真机测试：OrbStack 虚拟机（第 9 批，2026-12-14）
 
 `tools/orb-e2e.sh [ssh] [direct] [platform] [docker]`（默认全部）：建 `ycode-e2e-host`、`ycode-e2e-plat`、`ycode-e2e-relay` 三台 Ubuntu 24.04 虚拟机，跑完无论成败都删掉，只碰 `ycode-e2e-*`。要 macOS、OrbStack、旁边的 `ycode-platform` 检出（`YCODE_PLATFORM_SRC`）；没有就跳过。`YCODE_ORB_KEEP=1` 留着虚拟机，`YCODE_ORB_REUSE=1` 在留着的上面再跑（调试）。全新跑一次约 3–4 分钟（Linux 构建在 `tmp/orb-e2e/cache/<构建号>-<未提交改动的哈希>/` 里有缓存时；没有时在虚拟机里编，再加几分钟）。

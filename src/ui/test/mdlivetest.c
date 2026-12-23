@@ -92,7 +92,7 @@ static const live_case CASES[] = {
     { "link-open", "see [docs](https://a.b/c) now\n", "click ocs\nlinks 1", NULL },
     { "link-caret", "see [docs](https://a.b/c) now\n", "click+ see\nkey right 4\nwait 20\nclick cs\nlinks 0\ntype X", "see [doX‸cs](https://a.b/c) now\n" },
     { "off", "# Title\n\nSome **bold** and `code`, a [link](https://a.b).\n\n- [ ] a task\n- one\n\n> [!NOTE]\n> a note\n\n| a | b |\n| --- | --- |\n| c | d |\n\n```c\nint x;\n```\n",
-      "key esc\nwait 20\nshot live-shown-on\nlive 0\nwait 20\nshot live-shown-off\npress 30 15\ntype X\nlive 1", "# Title\n\nSome **bold** and `code`, a [link](https://a.b).\n\n- [ ] a task\n- one\n\n> [!NOTE]\n> a note\n\n| a | b |\n| --- | --- |\n| c | d |\n\n```c\nint x;\n```\n" },
+      "key esc\nwait 20\nshot live-shown-on\nlive 0\nwait 20\nshot live-shown-off\npress 60 20\ntype X\nlive 1", "# Title\n\nSome **bold** and `code`, a [link](https://a.b).\n\n- [ ] a task\n- one\n\n> [!NOTE]\n> a note\n\n| a | b |\n| --- | --- |\n| c | d |\n\n```c\nint x;\n```\n" },
     { "esc", "one\n", "click+ one\nkey esc\ntype X", "one\n" },
     { "below", "one\n\ntwo\n", "press 50 90\ntype X", "one\n\ntwoX‸\n" },
     { "margin", "one\n\ntwo\n", "click two\nkey up\nkey home\ntype X", "X‸one\n\ntwo\n" },
@@ -428,7 +428,7 @@ int ui_mdlive_selftest(cui_ctx *ui) {
         ui_mdpaste_test_clip(NULL, NULL, 0);
         ui_markdown_test_jump(0);
         T.at = c->script;
-        T.phase = 1; T.wait = 30; T.step = 0; T.times = 0;   /* (30 frames: the next press is no double click) */
+        T.phase = 1; T.wait = 8; T.step = 0; T.times = 0;   /* (a click waits 30 frames after itself: the next is no double click) */
         return 0;
     case 1: {
         if (!*T.at) { T.phase = 2; T.wait = 3; return 0; }
@@ -437,7 +437,8 @@ int ui_mdlive_selftest(cui_ctx *ui) {
         if (step(ui, T.at, n)) {
             if (T.phase == 9) return 0;
             T.at += n + (e ? 1 : 0);
-            if (n > 3 && (!memcmp(T.at - n - (e ? 1 : 0), "cli", 3) || !memcmp(T.at - n - (e ? 1 : 0), "dra", 3))) T.wait = 30;
+            const char *did = T.at - n - (e ? 1 : 0);
+            if (n > 3 && strstr("cli dbl tri dra pre pul mar", (char[4]){ did[0], did[1], did[2], 0 })) T.wait = 30;   /* the next press is no double click */
             if (T.wait < 1) T.wait = 1;
             T.step = 0; T.times = 0;
         }
