@@ -127,6 +127,7 @@ chat-compact-tokens = { $before } → { $after } tokens
 chat-status-compacting = 压缩中
 chat-compact-now = 压缩上下文
 chat-queued = 排队中
+chat-queued-report = 这一轮结束后交给 agent
 chat-queue-edit = 编辑
 chat-queue-remove = 删除
 chat-queue-send-now = 立即发送

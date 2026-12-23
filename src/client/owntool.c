@@ -1,0 +1,158 @@
+/* A call of ycode's own MCP tools read from its row (owntool.h). */
+#include "client/owntool.h"
+#include "base/util.h"
+#include <stdlib.h>
+#include <string.h>
+#include <yyjson.h>
+
+static const char *const NAMES[YC_OWN_COUNT] = {
+    [YC_OWN_READ] = "read_thread", [YC_OWN_START] = "start_thread", [YC_OWN_SEND] = "send_to_thread", [YC_OWN_WAIT] = "wait_thread",
+    [YC_OWN_STOP] = "stop_thread", [YC_OWN_TELL] = "tell_driver", [YC_OWN_THREADS] = "list_threads", [YC_OWN_ROLES] = "list_roles",
+    [YC_OWN_PROJECTS] = "list_projects", [YC_OWN_WORKTREE] = "create_worktree", [YC_OWN_SSH_HOSTS] = "ssh_hosts",
+    [YC_OWN_SSH_EXEC] = "ssh_exec", [YC_OWN_SSH_WAIT] = "ssh_wait", [YC_OWN_SSH_INPUT] = "ssh_input", [YC_OWN_SSH_STOP] = "ssh_stop",
+    [YC_OWN_SSH_OUTPUT] = "ssh_output", [YC_OWN_SSH_LIST] = "ssh_list", [YC_OWN_SSH_DOWNLOAD] = "ssh_download", [YC_OWN_SSH_UPLOAD] = "ssh_upload",
+    [YC_OWN_AUTOS] = "list_automations", [YC_OWN_AUTO_NEW] = "create_automation", [YC_OWN_AUTO_CHANGE] = "update_automation",
+    [YC_OWN_AUTO_DELETE] = "delete_automation", [YC_OWN_ASK] = "ask_owner", [YC_OWN_PURPOSE] = "set_purpose", [YC_OWN_REMEMBER] = "remember",
+    [YC_OWN_FORGET] = "forget", [YC_OWN_REPLY] = "reply" };
+
+const char *yc_own_name(int tool) { return tool > 0 && tool < YC_OWN_COUNT ? NAMES[tool] : ""; }
+
+int yc_own_named(const char *name, size_t n) {
+    for (int i = 1; name && i < YC_OWN_COUNT; i++) if (strlen(NAMES[i]) == n && !memcmp(NAMES[i], name, n)) return i;
+    return 0;
+}
+
+static size_t word(const char *s) {   /* a tool's name's letters */
+    size_t n = 0;
+    while ((s[n] >= 'a' && s[n] <= 'z') || s[n] == '_') n++;
+    return n;
+}
+
+int yc_own_titled(const char *title) {
+    if (!title) return 0;
+    const char *at = NULL;
+    if (!strncmp(title, "mcp__ycode__", 12)) at = title + 12;
+    else if (!strncmp(title, "ycode: ", 7)) at = title + 7;
+    else if (!strncmp(title, "$ mcp__ycode_", 13)) at = title + (title[13] == '_' ? 14 : 13);
+    if (!at) return 0;
+    size_t n = word(at);
+    char end = at[n];
+    return end == 0 || end == ' ' || end == ':' || end == '\n' ? yc_own_named(at, n) : 0;
+}
+
+/* a string into a field: its first line only when one, cut at a whole character, controls made spaces */
+static void field(char *out, size_t cap, const char *s, size_t n, bool one_line) {
+    size_t from = 0;
+    while (one_line && from < n && (s[from] == ' ' || s[from] == '\n' || s[from] == '\r' || s[from] == '\t')) from++;
+    s += from;
+    n -= from;
+    if (one_line) for (size_t i = 0; i < n; i++) if (s[i] == '\n' || s[i] == '\r') { n = i; break; }
+    if (n >= cap) n = yb_utf8_cut(s, n, cap - 1);
+    for (size_t i = 0; i < n; i++) out[i] = (unsigned char)s[i] < 0x20 || s[i] == 0x7f ? ' ' : s[i];
+    out[n] = 0;
+}
+static void take(char *out, size_t cap, yyjson_val *o, const char *key) {
+    yyjson_val *v = yyjson_obj_get(o, key);
+    if (yyjson_is_str(v)) field(out, cap, yyjson_get_str(v), yyjson_get_len(v), true);
+}
+static int64_t id_of(yyjson_val *v) {   /* a positive number; 0 anything else */
+    if (!yyjson_is_int(v)) return 0;
+    int64_t x = yyjson_is_uint(v) && yyjson_get_uint(v) > INT64_MAX ? 0 : yyjson_get_sint(v);
+    return x > 0 ? x : 0;
+}
+
+static bool from_core(const char *detail, yc_own *o) {
+    if (!detail || !strstr(detail, "\"own\"")) return false;   /* (most rows have none: not parsed) */
+    size_t len = strlen(detail);
+    yyjson_doc *d = yyjson_read(detail, len, 0);
+    yyjson_val *w = yyjson_obj_get(yyjson_doc_get_root(d), "own"), *t = yyjson_obj_get(w, "t"), *v;
+    int tool = yyjson_is_str(t) ? yc_own_named(yyjson_get_str(t), yyjson_get_len(t)) : 0;
+    if (!tool) { yyjson_doc_free(d); return false; }
+    o->tool = tool;
+    o->told = true;
+    o->thread = id_of(yyjson_obj_get(w, "thread"));
+    size_t i, n;
+    yyjson_arr_foreach(yyjson_obj_get(w, "threads"), i, n, v) {
+        if (o->nthreads == YC_OWN_IDS) break;
+        if (id_of(v)) o->threads[o->nthreads++] = id_of(v);
+    }
+    int64_t more = id_of(yyjson_obj_get(w, "more"));
+    o->more = more > 1000000 ? 1000000 : (int)more;
+    o->wt = id_of(yyjson_obj_get(w, "wt"));
+    o->job = id_of(yyjson_obj_get(w, "job"));
+    o->log = id_of(yyjson_obj_get(w, "log"));
+    o->automation = id_of(yyjson_obj_get(w, "auto"));
+    o->ask = id_of(yyjson_obj_get(w, "ask"));
+    take(o->host, sizeof o->host, w, "host");
+    take(o->path, sizeof o->path, w, "path");
+    take(o->to, sizeof o->to, w, "to");
+    take(o->name, sizeof o->name, w, "name");
+    take(o->end, sizeof o->end, w, "end");
+    v = yyjson_obj_get(w, "exit");
+    if (yyjson_is_int(v) && yyjson_get_sint(v) > -100000 && yyjson_get_sint(v) < 100000) { o->exit_known = true; o->exit = (int)yyjson_get_sint(v); }
+    v = yyjson_obj_get(w, "ms");
+    if (yyjson_is_num(v) && yyjson_get_num(v) >= 0 && yyjson_get_num(v) < 1e10) o->ms = (long)yyjson_get_num(v);
+    yyjson_doc_free(d);
+    return true;
+}
+
+/* its arguments: what it is about where the core did not say, and what was said, which the core leaves here */
+static void from_input(const char *input, yc_own *o) {
+    if (!input || input[0] != '{') return;
+    size_t len = strlen(input);
+    yyjson_doc *d = len <= YC_OWN_INPUT_MAX ? yyjson_read(input, len, 0) : NULL;
+    yyjson_val *a = yyjson_doc_get_root(d);
+    if (yyjson_is_obj(yyjson_obj_get(a, "arguments"))) a = yyjson_obj_get(a, "arguments");   /* (a driver that gives the call whole) */
+    if (!o->told) {
+        o->thread = id_of(yyjson_obj_get(a, "thread_id"));
+        o->job = id_of(yyjson_obj_get(a, "job"));
+        if (o->tool == YC_OWN_AUTO_CHANGE || o->tool == YC_OWN_AUTO_DELETE) o->automation = id_of(yyjson_obj_get(a, "id"));
+        take(o->host, sizeof o->host, a, "host");
+        take(o->path, sizeof o->path, a, "path");
+    }
+    static const char *const said[] = { "message", "task", "question", "text", "name", "purpose" };
+    for (size_t k = 0; k < sizeof said / sizeof said[0] && !o->line[0]; k++) take(o->line, sizeof o->line, a, said[k]);
+    yyjson_doc_free(d);
+}
+
+/* an older row's answer: the thread it started, the threads it listed */
+static void from_output(const char *out, yc_own *o) {
+    if (!out) return;
+    if (o->tool == YC_OWN_START) {
+        const char *p = strstr(out, "Started thread ");   /* (the answer's first words; Codex's rows had JSON around them) */
+        if (p && p - out < 64) { long long id = strtoll(p + 15, NULL, 10); o->thread = id > 0 ? id : 0; }
+        return;
+    }
+    if (o->tool != YC_OWN_THREADS || strncmp(out, "id\t", 3)) return;
+    for (const char *l = strchr(out, '\n'); l && l[1]; l = strchr(l + 1, '\n')) {
+        char *end;
+        long long id = strtoll(l + 1, &end, 10);
+        if (id <= 0 || *end != '\t') continue;
+        if (o->nthreads < YC_OWN_IDS) o->threads[o->nthreads++] = id;
+        else if (o->more < 1000000) o->more++;
+    }
+}
+
+bool yc_own_read(const char *title, const char *input, const char *output, const char *detail, yc_own *o) {
+    memset(o, 0, sizeof *o);
+    o->ms = -1;
+    if (!from_core(detail, o)) {
+        o->tool = yc_own_titled(title);
+        if (!o->tool) return false;
+        from_input(input, o);
+        from_output(output, o);
+        return true;
+    }
+    from_input(input, o);
+    return true;
+}
+
+int yc_own_tool_of(const char *title, const char *detail) {
+    int tool = yc_own_titled(title);
+    const char *own = !tool && detail ? strstr(detail, "\"own\":{") : NULL, *t = own ? strstr(own, "\"t\":\"") : NULL;   /* (as the core writes it) */
+    return t ? yc_own_named(t + 5, word(t + 5)) : tool;
+}
+
+bool yc_own_hands_out(const char *text, size_t n, int own) {
+    return own == YC_OWN_START || (text && n >= 5 && !memcmp(text, "agent", 5) && (n == 5 || text[5] == '\t' || text[5] == '\n'));
+}

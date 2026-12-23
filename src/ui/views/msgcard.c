@@ -82,8 +82,8 @@ static void toggle(int64_t key) {
     opened[nopened++] = key;
 }
 
-/* who it is from: the role's name and avatar, else the agent's name and mark, else the thread's title */
-static void card_who(const yc_card_view *c, char *name, size_t cap, kit_avatar *av, bool *has_av) {
+/* who worked there: the role's name and avatar, else the agent's name; "" not said */
+static void card_worker(const yc_card_view *c, char *name, size_t cap, kit_avatar *av, bool *has_av) {
     char rid[64];
     yb_snprintf(rid, sizeof rid, "role:%s", c->role);
     const ui_role *r = c->role[0] ? ui_role_find(rid) : NULL;
@@ -91,8 +91,15 @@ static void card_who(const yc_card_view *c, char *name, size_t cap, kit_avatar *
     *has_av = false;
     if (r) { yb_snprintf(name, cap, "%s", r->name); ui_role_kit_avatar(r, av); *has_av = true; }
     else if (a && a->name) yb_snprintf(name, cap, "%s", a->name);
-    else if (c->title[0] || c->agent[0]) yb_snprintf(name, cap, "%s", c->title[0] ? c->title : c->agent);
-    else yb_snprintf(name, cap, "YCode");   /* (J50's "continue": from YCode itself) */
+    else yb_snprintf(name, cap, "%s", c->agent);
+}
+
+/* which conversation it is from: its title now, or then (it is gone); one with none: who worked there; else YCode itself (J50's
+ * "continue") */
+static void card_from(const yc_card_view *c, const char *worker, char *name, size_t cap) {
+    const ui_thread *x = c->thread ? model_thread(c->thread) : NULL;
+    const char *title = x && x->title && *x->title ? x->title : c->title;
+    yb_snprintf(name, cap, "%s", *title ? title : *worker ? worker : "YCode");
 }
 
 /* its branch, files, git facts (J58): a row of them */
@@ -137,22 +144,24 @@ typedef struct { ui_thread *t; const yc_card_view *c; const char *name; bool fro
 static void card_actions(cui_ctx *ui, void *u) {   /* after the fold link: the thread it is from, or one it drives */
     const card_links *l = u;
     const ui_thread *x = l->c->thread ? model_thread(l->c->thread) : NULL;
-    if (x && l->from_driver) {   /* the thread driving it: there */
+    if (!x || x == l->t) return;
+    if (l->from_driver) {   /* the thread driving it: there */
         char o[200];
         TRF(o, sizeof o, chat_card_open_from, TS("name", l->name));
         if (kit_link(ui, "open", o)) ui_select_thread(x->id);
-    } else if (x && x->driven == l->t->id) {   /* one it drives: its whole conversation beside this one */
+    } else {   /* its whole conversation beside this one (one it drives; one taken over since is still there to read) */
         if (kit_link(ui, "open", TR(chat_agent_open))) l->t->sub_view = l->t->sub_view == x->id ? 0 : x->id;
     }
 }
 
 /* a card (YKit's kit_msg_card): its facts in ycode's words, from what the core kept of the message */
 static void card(cui_ctx *ui, ui_thread *t, const ui_item *it, const yc_card_view *c, int k) {
-    char name[160], who[200], meta[160] = "", ctx[96] = "", d[48] = "", spent[96] = "", all[96] = "";
+    char name[160], worker[96], who[200], meta[160] = "", ctx[96] = "", d[48] = "", spent[96] = "", all[96] = "";
     char branch[200] = "", files[64] = "", ahead[96] = "", dirty[96] = "", cut[160] = "";
     kit_avatar av;
     bool has_av;
-    card_who(c, name, sizeof name, &av, &has_av);
+    card_worker(c, worker, sizeof worker, &av, &has_av);
+    card_from(c, worker, name, sizeof name);
     bool from_driver = !strcmp(c->kind, "task") || !strcmp(c->kind, "more");   /* in the thread sent it: from the one driving */
     if (from_driver) TRF(who, sizeof who, chat_card_from, TS("name", name));
     else yb_snprintf(who, sizeof who, "%s", name);
@@ -180,7 +189,8 @@ static void card(cui_ctx *ui, ui_thread *t, const ui_item *it, const yc_card_vie
     int tone;
     end_label(c, &end, &tone);
     const kit_card_fact head[] = {
-        { kind_label(c), KIT_TONE_DIM, false }, { end, tone, false }, { meta[0] ? meta : NULL, KIT_TONE_MUTED, false },
+        { kind_label(c), KIT_TONE_DIM, false }, { end, tone, false },
+        { worker[0] && strcmp(worker, name) ? worker : NULL, KIT_TONE_MUTED, false }, { meta[0] ? meta : NULL, KIT_TONE_MUTED, false },
         { d[0] ? d : NULL, KIT_TONE_MUTED, false }, { ctx[0] ? ctx : NULL, KIT_TONE_MUTED, false },
         { spent[0] ? spent : NULL, KIT_TONE_MUTED, false }, { all[0] ? all : NULL, KIT_TONE_DIM, false },
     };
@@ -203,7 +213,7 @@ static void card(cui_ctx *ui, ui_thread *t, const ui_item *it, const yc_card_vie
     int64_t key = open_key(t, it, k, 0);
     card_links links = { t, c, name, from_driver };
     kit_msg_card m = {
-        .who = who, .brand = c->agent[0] ? c->agent : NULL, .tip = c->title[0] ? c->title : NULL, .avatar = has_av ? &av : NULL,
+        .who = who, .brand = c->agent[0] ? c->agent : NULL, .avatar = has_av ? &av : NULL,
         .head = head, .nhead = (int)(sizeof head / sizeof head[0]),
         .facts = facts, .nfacts = card_facts_row(c) ? (int)(sizeof facts / sizeof facts[0]) : 0,
         .body = it->text.p + c->body_at, .body_len = c->body_len, .open = is_open(key), .note = cut[0] ? cut : NULL,
@@ -215,6 +225,44 @@ static void card(cui_ctx *ui, ui_thread *t, const ui_item *it, const yc_card_vie
     ui_markdown_follow(ui, t->root, r.link);
     if (r.toggle) toggle(key);
     cui_pop_id(ui);
+}
+
+static char queued_said[240];   /* self test */
+const char *ui_msgcard_test_queued(void) { return queued_said; }
+
+int ui_msgcard_queued(cui_ctx *ui, ui_thread *t, const yc_card_view *cards, int n) {
+    int act = -1;
+    cui_box(ui, .width = CUI_FILL, .radius = 8, .pad_x = 12, .pad_y = 8, .gap = 6, .border = 1, .border_color = kit_c(kit_pal()->border)) {
+        for (int k = 0; k < n; k++) {
+            const yc_card_view *c = &cards[k];
+            char worker[96], name[160], took[48] = "";
+            kit_avatar av;
+            bool has_av;
+            card_worker(c, worker, sizeof worker, &av, &has_av);
+            card_from(c, worker, name, sizeof name);
+            const char *end;
+            int tone;
+            end_label(c, &end, &tone);
+            if (c->secs > 0) kit_duration_text(took, sizeof took, c->secs);
+            cui_push_id_int(ui, k);
+            cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER, .wrap = true) {
+                ui_thread *x = c->thread ? model_thread(c->thread) : NULL;
+                if (kit_chip(ui, "who", .label = name, .brand = c->agent[0] ? c->agent : NULL, .avatar = has_av ? &av : NULL, .inert = !x, .tip = x ? TR(chat_agent_open) : NULL) && x)
+                    t->sub_view = t->sub_view == x->id ? 0 : x->id;
+                kit_text(ui, end ? end : kind_label(c), .small = true, .tone = tone, .nowrap = true);
+                if (worker[0] && strcmp(worker, name)) kit_text(ui, worker, .small = true, .tone = KIT_TONE_MUTED, .nowrap = true);
+                if (took[0]) kit_text(ui, took, .small = true, .tone = KIT_TONE_MUTED, .nowrap = true);
+            }
+            cui_pop_id(ui);
+            yb_snprintf(queued_said, sizeof queued_said, "%s|%s|%s", name, end ? end : kind_label(c), worker);
+        }
+        cui_row(ui, .width = CUI_FILL, .gap = 10, .align = CUI_ALIGN_CENTER, .wrap = true) {
+            kit_text(ui, TR(chat_queued_report), .small = true, .tone = KIT_TONE_DIM);
+            if (kit_link(ui, "q-remove", TR(chat_queue_remove))) act = YC_QUEUE_REMOVE;
+            if (kit_link(ui, "q-now", TR(chat_queue_send_now))) act = YC_QUEUE_SEND_NOW;
+        }
+    }
+    return act;
 }
 
 bool ui_msgcard_item(cui_ctx *ui, ui_thread *t, const ui_item *it) {

@@ -353,7 +353,7 @@ static void queue_emit(yc_thread *t) {
         yyjson_mut_obj_add_strcpy(d, o, "text", t->queue[i].text);
         yyjson_mut_obj_add_strcpy(d, k, "text", t->queue[i].text);
         if (t->queue[i].files) { yyjson_mut_obj_add_strcpy(d, o, "files", t->queue[i].files); yyjson_mut_obj_add_strcpy(d, k, "files", t->queue[i].files); }
-        if (t->queue[i].cards) yyjson_mut_obj_add_strcpy(d, k, "cards", t->queue[i].cards);   /* J60: kept with it */
+        if (t->queue[i].cards) { yyjson_mut_obj_add_strcpy(d, k, "cards", t->queue[i].cards); yyjson_mut_obj_add_strcpy(d, o, "cards", t->queue[i].cards); }   /* J60: kept with it, and drawn (plan 25) */
         if (t->queue[i].reports) yyjson_mut_obj_add_int(d, k, "reports", t->queue[i].reports);
         yyjson_mut_arr_append(arr, o);
         yyjson_mut_arr_append(kept, k);

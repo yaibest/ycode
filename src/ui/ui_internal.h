@@ -1022,6 +1022,10 @@ const ui_role *ui_role_find(const char *id);   /* "role:<id>" or its id; NULL no
  * person's), drawn as before. ui_msgcard_is: its input is cards, not attached files */
 bool ui_msgcard_item(cui_ctx *ui, ui_thread *t, const ui_item *it);
 bool ui_msgcard_is(const ui_item *it);
+struct yc_card_view;
+/* one waiting in the queue: a line a card (who, how it ended, when it goes); what was clicked: YC_QUEUE_REMOVE, YC_QUEUE_SEND_NOW, -1 none */
+int ui_msgcard_queued(cui_ctx *ui, ui_thread *t, const struct yc_card_view *c, int n);
+const char *ui_msgcard_test_queued(void);   /* self test: the last such line's words */
 float ui_msgcard_estimate(const ui_item *it, float width);   /* its cards' height before measured; 0 none */
 int ui_msgcard_test_drawn(bool legacy);
 void ui_roles_page(cui_ctx *ui);

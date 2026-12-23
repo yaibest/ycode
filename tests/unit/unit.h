@@ -90,6 +90,7 @@ void test_i18n(void);
 void test_linediff(void);
 void test_brandfill(void);
 void test_items(void);
+void test_owntool(void);
 void test_res(void);
 void test_res_home(void);
 void test_net(void);

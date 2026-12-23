@@ -402,6 +402,7 @@ enum {
     TR_chat_queue_resume,
     TR_chat_queue_send_now,
     TR_chat_queued,
+    TR_chat_queued_report,
     TR_chat_quote,
     TR_chat_quote_jump,
     TR_chat_quote_less,

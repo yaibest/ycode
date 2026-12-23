@@ -89,7 +89,8 @@ enum {
     EV_ATTACHED,       /* CMD_ATTACH_IMAGE's answer: thread, project and seq as it asked, s1 the picture's path in the data folder,
                           or NULL and s2 why not (core/fs/attach.c) */
     EV_MARKS,          /* thread, i1 pinned, i2 archived, ver snoozed until (Unix s, 0 not): how the list shows it (kept in its row) */
-    EV_QUEUE,          /* thread, s1 its queued messages, JSON [{id, text, files}] (files as CMD_PROMPT's s2), i1 1: held (the
+    EV_QUEUE,          /* thread, s1 its queued messages, JSON [{id, text, files, cards}] (files as CMD_PROMPT's s2; cards: a JSON array when it comes
+                          from another thread, msgcard_data.h), i1 1: held (the
                           turn before was stopped or failed, or the app restarted): they wait for CMD_QUEUE resume */
     EV_LINK,           /* made by the client's own link (ui/link_socket.c), never sent by a core: i1 YC_LINK_* (proto/link.h),
                           i2 1: back after it was down (subscribe again, reattach the terminals) */

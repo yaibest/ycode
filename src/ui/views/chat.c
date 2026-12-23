@@ -2,11 +2,13 @@
  * near the view, so long threads stay fast), the composer, and the terminal. */
 #include "ui/term/term.h"
 #include "client/res.h"
+#include "client/owntool.h"
 #include "ui/ui_internal.h"
 #include "proto/sshtext.h"
 #include <ykit/split.h>
 #include <ykit/toolrow.h>
 #include <ykit/askcard.h>
+#include "present/toolrow.h"
 #include "proto/items.h"
 #include "proto/evhead.h"
 #include <cui/cui_app.h>
@@ -194,6 +196,13 @@ static void tool_phrase(const ui_item *it, kit_tool_row *rp) {
     rp->shimmer = it->status == CUI_TASK_RUNNING;
     rp->verb[0] = rp->arg[0] = 0;
     if (!obj) { yb_snprintf(rp->verb, sizeof rp->verb, "%.*s", (int)(n < 63 ? n : 63), src); return; }   /* the agent's own words */
+    ya_mcp_name mcp;
+    if (kind == KIT_TK_OTHER && ya_mcp_name_of(src, &mcp)) {   /* an MCP tool: "github \xc2\xb7 create_issue", and what it works on */
+        yb_snprintf(rp->verb, sizeof rp->verb, "%s", yc_tr(running ? now_ids[kind] : done_ids[kind]));
+        yb_snprintf(rp->arg, sizeof rp->arg, "%.*s \xc2\xb7 %.*s%.*s", (int)(mcp.server_n < 60 ? mcp.server_n : 60), mcp.server,
+                    (int)(mcp.tool_n < 80 ? mcp.tool_n : 80), mcp.tool, (int)strcspn(mcp.rest, "\n"), mcp.rest);
+        return;
+    }
     int id = running ? now_ids[kind] : kind == KIT_TK_EXECUTE ? (failed ? TR_chat_tool_execute_failed : -1) : done_ids[kind];
     if (id >= 0) yb_snprintf(rp->verb, sizeof rp->verb, "%s", yc_tr(id));
     size_t an = (size_t)(src + n - obj);
@@ -219,10 +228,12 @@ const char *ui_chat_test_phrase(const ui_item *it) {
 
 static void agent_card(cui_ctx *ui, ui_thread *t, ui_item *it);
 
-/* J19: a start_thread that sent a thread out: the thread's id from its answer ("Started thread N"), 0 none */
+/* J19: a start_thread that sent a thread out: that thread, 0 none (another tool whose words have "Started thread" in them, one
+ * that is gone: its plain row) */
 static int64_t started_child(const ui_item *it) {
-    const char *p = it->output ? strstr(it->output, "Started thread ") : NULL;
-    return p ? strtoll(p + 15, NULL, 10) : 0;
+    yc_own o;
+    if (it->own != YC_OWN_START || !yc_own_read(it->title, it->input, it->output, it->detail, &o)) return 0;
+    return o.thread && model_thread(o.thread) ? o.thread : 0;
 }
 
 static void agent_meta(char *out, size_t cap, int secs, int tokens);   /* below: "3:14 · 40k" */
@@ -503,23 +514,26 @@ const char *ui_chat_test_group(int *built) { *built = groups_built; return group
 void ui_chat_test_toggle_group(int64_t thread) { toggle_last = thread; }
 
 /* PREF_TOOL_DENSITY: 1 leaves out the tool calls that finished and worked, 2 every finished one and the
- * thoughts (only what runs now shows). Sub-agents' cards stay (what was delegated matters), as do the
- * open questions; a tool whose page is not here yet counts as a tool. By the index: no page needed. */
+ * thoughts (only what runs now shows). Sub-agents' cards and threads sent out stay (what was handed out matters), as do
+ * the open questions; a tool whose page is not here yet counts as a tool. By the index: no page needed. */
 static bool gone_by_density(const ui_item *it, int density, bool streaming) {
     if (it->kind == IT_THOUGHT) return density == 2 && !streaming;   /* a thought has no status: the busy thread's last one streams */
     bool running = it->status == CUI_TASK_RUNNING || it->status == CUI_TASK_PENDING;
     if (it->kind != IT_TOOL || running) return false;
-    if (it->loaded && tool_kind_of(it) == KIT_TK_AGENT) return false;
+    if (it->handed) return false;
     return it->status == CUI_TASK_DONE || density == 2;
 }
+
+/* in a run: a tool call, not one that handed work out (a sub-agent, a thread started: it stands on its own, always in sight) */
+static bool folds(const ui_item *it) { return it->kind == IT_TOOL && !it->handed; }
 
 /* this frame's runs, before anything is laid out: O(items), as the other passes over the index */
 static void fold_runs(ui_thread *t, double now) {
     if (toggle_last == t->id) {
         toggle_last = 0;
         for (int i = t->nitems - 1; i > 0; i--)
-            if (t->items[i].kind == IT_TOOL && t->items[i - 1].kind == IT_TOOL) {
-                while (i > 0 && t->items[i - 1].kind == IT_TOOL) i--;
+            if (folds(&t->items[i]) && folds(&t->items[i - 1])) {
+                while (i > 0 && folds(&t->items[i - 1])) i--;
                 int64_t key = run_key(t, &t->items[i]);
                 item_toggle(key, item_open(key, false), now);
                 break;
@@ -531,7 +545,7 @@ static void fold_runs(ui_thread *t, double now) {
     for (int i = 0; i < t->nitems;) {
         if (t->items[i].gone) { t->items[i].fold = FOLD_HIDDEN; i++; continue; }
         int j = i;
-        while (j < t->nitems && t->items[j].kind == IT_TOOL && !t->items[j].gone) j++;
+        while (j < t->nitems && folds(&t->items[j]) && !t->items[j].gone) j++;
         if (j - i >= 2) {
             bool open = item_open(run_key(t, &t->items[i]), false);
             t->items[i].fold = open ? FOLD_HEAD_OPEN : FOLD_HEAD;
@@ -547,7 +561,7 @@ static void fold_runs(ui_thread *t, double now) {
  * by kind ("Read 3 files, ran 2 commands"), with the icon of the kind it did most. */
 static void tool_group(cui_ctx *ui, ui_thread *t, int head) {
     int counts[KIT_TK_COUNT] = { 0 }, last_running = -1, failed = 0, i = head;
-    for (; i < t->nitems && t->items[i].kind == IT_TOOL && !t->items[i].gone; i++) {
+    for (; i < t->nitems && folds(&t->items[i]) && !t->items[i].gone; i++) {
         const ui_item *m = &t->items[i];
         counts[tool_kind_of(m)]++;
         if (m->status == CUI_TASK_RUNNING || m->status == CUI_TASK_PENDING) last_running = i;
@@ -1556,8 +1570,8 @@ static void steer_item(cui_ctx *ui, const ui_item *it) {
 }
 
 /* The messages waiting for the running turn to end (EV_QUEUE), after the conversation: each the person's,
- * outlined, with edit (back into the composer), remove and send now (steered in when the agent can); held,
- * a line saying why and "Go on". */
+ * outlined, with edit (back into the composer), remove and send now (steered in when the agent can); one from another
+ * thread as a line of who it is from and how it ended (msgcard.c); held, a line saying why and "Go on". */
 static int queued_built;   /* self test */
 int ui_chat_test_queued(void) { return queued_built; }
 
@@ -1574,6 +1588,16 @@ static void queued_messages(cui_ctx *ui, ui_thread *t) {
         for (int i = 0; i < t->nqueue; i++) {
             const struct ui_queued *q = &t->queue[i];
             cui_push_id_int(ui, q->id);
+            if (q->ncards) {   /* from another thread (a report, a question): who and how it ended, not the words made for the agent */
+                switch (ui_msgcard_queued(ui, t, q->cards, q->ncards)) {
+                case YC_QUEUE_REMOVE: ui_cmd(CMD_QUEUE, 0, t->id, NULL, NULL, YC_QUEUE_REMOVE, q->id); break;
+                case YC_QUEUE_SEND_NOW: ui_cmd(CMD_QUEUE, 0, t->id, NULL, NULL, YC_QUEUE_SEND_NOW, q->id); break;
+                default: break;
+                }
+                cui_pop_id(ui);
+                queued_built++;
+                continue;
+            }
             cui_column(ui, .width = CUI_FILL, .align = CUI_ALIGN_END, .gap = 3) {
                 cui_row(ui, .gap = 10, .align = CUI_ALIGN_CENTER) {
                     kit_text(ui, TR(chat_queued), .small = true, .tone = KIT_TONE_DIM);
@@ -2345,8 +2369,8 @@ static void reveal(cui_ctx *ui, ui_thread *t) {
     double now = cui_time(ui);
     if (t->reveal_frames == 4) {
         int head = i, tail = i;
-        while (head > 0 && t->items[head - 1].kind == IT_TOOL && t->items[i].kind == IT_TOOL) head--;
-        while (tail + 1 < t->nitems && t->items[tail + 1].kind == IT_TOOL && t->items[i].kind == IT_TOOL) tail++;
+        while (head > 0 && folds(&t->items[head - 1]) && folds(&t->items[i])) head--;
+        while (tail + 1 < t->nitems && folds(&t->items[tail + 1]) && folds(&t->items[i])) tail++;
         if (tail > head && !item_open(run_key(t, &t->items[head]), false)) { item_toggle(run_key(t, &t->items[head]), false, now); fold_runs(t, now); }
         int64_t key = item_key(t, &t->items[i]);
         if (!item_open(key, false)) item_toggle(key, false, now);

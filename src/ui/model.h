@@ -26,6 +26,8 @@ typedef struct {
     unsigned built;               /* the chat's frame (ui_thread.chat_frame) it was built in last */
     bool waited;                  /* built as a placeholder, its content not here yet */
     double shown_at;              /* when its content came after that (cui_time): it fades in; 0 none */
+    unsigned char own;            /* the tool of ycode's it called (client/owntool.h YC_OWN_*), 0 none: worked out as its content comes */
+    bool handed;                  /* work handed to another conversation (a sub-agent, a thread started): with own, kept once worked out */
     unsigned char fold;           /* the chat's, each frame: in a run of tool calls folded into one row (chat.c FOLD_*) */
     bool gone;                    /* the chat's, each frame: left out by the tool-call density (PREF_TOOL_DENSITY); fold FOLD_HIDDEN */
     bool open;                    /* the chat's: a switch's note showing what was sent (G26) */
@@ -109,7 +111,8 @@ typedef struct {
     int64_t sub_view;             /* the sub-agent conversation shown beside this one, 0 none */
     int64_t sub_was;              /* the last one shown there: drawn while the panel closes (by id: it may be gone) */
     bool sub_list_open;           /* the panel's list of its children (chat.c's sub_list) is open; closed it is one line */
-    struct ui_queued { int id; char *text, *files; } *queue;   /* messages for after the running turn (EV_QUEUE) */
+    struct ui_queued { int id; char *text, *files; struct yc_card_view *cards; int ncards; } *queue;   /* messages for after the running
+                                   * turn (EV_QUEUE); cards: a message from another thread (views/msgcard_data.h) */
     int nqueue;
     bool queue_held;              /* they wait for "go on" (the turn before was stopped or failed, or after a restart) */
     bool unresponsive;            /* it did not stop when asked (EV_STATUS i2): it can be stopped by force */

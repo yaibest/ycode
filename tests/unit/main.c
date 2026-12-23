@@ -75,6 +75,7 @@ int main(void) {
     RUN(test_link_web_base);
     RUN(test_brandfill);
     RUN(test_items);
+    RUN(test_owntool);
     RUN(test_res);
     RUN(test_res_home);
     RUN(test_net);

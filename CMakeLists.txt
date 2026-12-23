@@ -217,7 +217,7 @@ set(YC_CORE
     )
 # client: what a client of a core keeps and how it reaches a remote one -- the window's, and the phone apps' (plan 17,
 # docs/design/mobile/mobile.md): the copies of resources; the libnpf link is added below with YCODE_NPF
-set(YC_CLIENT src/client/res.c src/client/spaces.c)
+set(YC_CLIENT src/client/res.c src/client/spaces.c src/client/owntool.c)
 # ycode_client (plan 17, docs/mobile.md): the phone apps' library, include/ycode_client.h -- base, proto, os/fs and
 # src/client/ with libnpf, libuv, yyjson and zstd; no core, no CUI. Built here for its tests (ycode_client_unit,
 # ycode_clientcheck); tools/build-client.sh builds it alone (YCODE_CLIENT_ONLY) for iOS and Android
@@ -386,7 +386,7 @@ set(YC_UNIT_OS src/core/lanes.c
      )
 add_executable(ycode_unit ${YCODE_UNIT_TESTS}
                ${YC_PROTO}
-               src/core/store.c src/core/git/gitops.c src/core/fs/formatters.c src/core/fs/refs.c src/core/term/runconfig.c src/core/agent/import.c src/core/agent/handoff.c src/core/agent/textparse.c src/core/agent/roles_json.c src/core/agent/skillmd.c src/core/git/wtname.c src/core/bot/botfiles.c src/core/bot/autocheck.c src/core/bot/toolargs.c src/core/bot/memlines.c src/core/bot/channels.c src/core/bot/ch_telegram.c src/core/bot/ch_test.c src/core/agent/modellist.c src/core/usage/uparse.c src/core/ssh/sshconf.c src/core/ssh/sshwrap.c src/core/ssh/readonly.c src/core/ssh/ownssh.c src/core/ssh/sftp.c src/core/usage/udb.c src/core/usage/uquery.c src/core/usage/qparse.c src/core/usage/qsign.c src/core/update/manifest.c src/core/remote/hostcfg.c src/client/res.c src/client/spaces.c
+               src/core/store.c src/core/git/gitops.c src/core/fs/formatters.c src/core/fs/refs.c src/core/term/runconfig.c src/core/agent/import.c src/core/agent/handoff.c src/core/agent/textparse.c src/core/agent/roles_json.c src/core/agent/skillmd.c src/core/git/wtname.c src/core/bot/botfiles.c src/core/bot/autocheck.c src/core/bot/toolargs.c src/core/bot/memlines.c src/core/bot/channels.c src/core/bot/ch_telegram.c src/core/bot/ch_test.c src/core/agent/modellist.c src/core/usage/uparse.c src/core/ssh/sshconf.c src/core/ssh/sshwrap.c src/core/ssh/readonly.c src/core/ssh/ownssh.c src/core/ssh/sftp.c src/core/usage/udb.c src/core/usage/uquery.c src/core/usage/qparse.c src/core/usage/qsign.c src/core/update/manifest.c src/core/remote/hostcfg.c src/client/res.c src/client/spaces.c src/client/owntool.c
                src/ui/lang/tr.c src/ui/lang/tr_table.c
                ${YC_UNIT_OS}
                src/ui/look/fontface.c src/ui/look/themes_builtin.c src/ui/look/themefile.c src/ui/look/fileicons.c src/ui/look/brandmarks.c src/ui/look/brandfill.c src/ui/look/brandicons_table.c

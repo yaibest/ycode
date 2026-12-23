@@ -12,7 +12,7 @@
 #define YC_CARDS_MAX 8          /* cards in one message (the core merges at most REPORT_MERGE): more are not read */
 #define YC_CARDS_JSON_MAX (64u << 10)   /* a longer input is not read (no cards: drawn as text) */
 
-typedef struct {
+typedef struct yc_card_view {
     char kind[12];               /* "report", "task", "more", "taken"; another is kept as it is (drawn as a report) */
     int64_t thread;              /* the thread it comes from, 0 not said */
     char title[128], role[48], agent[64], model[64], effort[24];

@@ -7,6 +7,8 @@
 #include "ui/term/term.h"
 #include "proto/items.h"
 #include "client/res.h"
+#include "client/owntool.h"
+#include "ui/views/msgcard_data.h"
 #include "text/searchmatch.h"
 #include "ui/ui_internal.h"
 #include "ui/servers.h"
@@ -192,7 +194,7 @@ static void free_configs(ui_thread *t) {
 }
 
 static void free_queue(ui_thread *t) {
-    for (int i = 0; i < t->nqueue; i++) { free(t->queue[i].text); free(t->queue[i].files); }
+    for (int i = 0; i < t->nqueue; i++) { free(t->queue[i].text); free(t->queue[i].files); free(t->queue[i].cards); }
     free(t->queue);
     t->queue = NULL;
     t->nqueue = 0;
@@ -213,6 +215,13 @@ static void parse_queue(ui_thread *t, const char *json) {
             k->id = (int)yyjson_get_int(yyjson_obj_get(q, "id"));
             k->text = yb_strdup(text);
             k->files = yb_strdup(yyjson_get_str(yyjson_obj_get(q, "files")));
+            yyjson_val *cards = yyjson_obj_get(q, "cards");
+            if (yyjson_is_str(cards)) {   /* read once, when they come: drawn every frame */
+                yc_card_view *c = calloc(YC_CARDS_MAX, sizeof *c);
+                if (!c) abort();
+                k->ncards = yc_cards_read(yyjson_get_str(cards), yyjson_get_len(cards), strlen(text), c, YC_CARDS_MAX);
+                if (k->ncards) k->cards = c; else free(c);
+            }
         }
     }
     yyjson_doc_free(d);
@@ -776,6 +785,11 @@ static void page_free(void *data) {
     free(pg);
 }
 
+static void whose_tool(ui_item *it) {   /* its content came: whose tool it is (asked every frame by what folds the rows) */
+    it->own = it->kind == IT_TOOL ? (unsigned char)yc_own_tool_of(it->title, it->detail) : 0;
+    it->handed = it->kind == IT_TOOL && yc_own_hands_out(it->text.p, it->text.len, it->own);
+}
+
 /* a page's items into the thread's, where theirs is not newer; true when one of them is older than
  * what the thread knows (the copy is stale: ask again) */
 static bool page_fill(ui_thread *t, int page, const ui_page *pg) {
@@ -803,6 +817,7 @@ static bool page_fill(ui_thread *t, int page, const ui_page *pg) {
         it->lines = p->e.lines;
         it->out_full = p->e.out_full;
         it->loaded = true;
+        whose_tool(it);
         held(t, i);
     }
     return stale;
@@ -1868,6 +1883,7 @@ void model_apply(yc_msg *m) {
         it->text_len = (uint32_t)it->text.len;
         it->lines = yc_count_lines(it->text.p, it->text.len);
         it->loaded = true;
+        whose_tool(it);
         held(t, (int)(it - t->items));
         ui_res_note_ver(ui_rkey(RK_ITEMS, t->id), m->ver);
         break;

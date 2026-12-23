@@ -175,6 +175,7 @@ chat-compact-tokens = { $before } → { $after } tokens
 chat-status-compacting = Compacting
 chat-compact-now = Compact the context
 chat-queued = Queued
+chat-queued-report = Goes to the agent when this turn ends
 chat-queue-edit = Edit
 chat-queue-remove = Remove
 chat-queue-send-now = Send now

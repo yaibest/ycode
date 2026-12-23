@@ -1,0 +1,60 @@
+/* A call of one of ycode's own MCP tools, as its row in a conversation says it (plan 25, docs/design/agent/own-tools.md):
+ * which tool, and what it was about -- a thread, a worktree, a server's job, an automation. The core writes it into the
+ * row's detail as "own" when the call reaches it (core/mcp/owncall.c); a row from before is read from its words (its
+ * title, its arguments, its answer). For the window and the phone apps: no state, no window, nothing kept.
+ *
+ * Everything here is text an agent wrote or a database gave back, so it is read as outside input (tests/fuzz/
+ * fuzz_owntool.c): every string cut to its field at a whole character, every list to its cap, a number that is not one 0. */
+#ifndef YC_CLIENT_OWNTOOL_H
+#define YC_CLIENT_OWNTOOL_H
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+enum {   /* the tools by what their rows are; the names are the core's (core/mcp/mcp.c's lists) */
+    YC_OWN_NONE,
+    YC_OWN_READ, YC_OWN_START, YC_OWN_SEND, YC_OWN_WAIT, YC_OWN_STOP, YC_OWN_TELL,   /* threads */
+    YC_OWN_THREADS, YC_OWN_ROLES, YC_OWN_PROJECTS,                                   /* lists */
+    YC_OWN_WORKTREE,
+    YC_OWN_SSH_HOSTS, YC_OWN_SSH_EXEC, YC_OWN_SSH_WAIT, YC_OWN_SSH_INPUT, YC_OWN_SSH_STOP, YC_OWN_SSH_OUTPUT, YC_OWN_SSH_LIST,
+    YC_OWN_SSH_DOWNLOAD, YC_OWN_SSH_UPLOAD,
+    YC_OWN_AUTOS, YC_OWN_AUTO_NEW, YC_OWN_AUTO_CHANGE, YC_OWN_AUTO_DELETE, YC_OWN_ASK, YC_OWN_PURPOSE, YC_OWN_REMEMBER, YC_OWN_FORGET, YC_OWN_REPLY,   /* a bot's */
+    YC_OWN_COUNT
+};
+
+#define YC_OWN_NAME 120           /* bytes of a thing's title kept with the row (said only once the thing is gone) */
+#define YC_OWN_IDS 50             /* a list's threads kept; the rest counted (more) */
+#define YC_OWN_JSON_MAX (4u << 10)   /* "own" at most: past it the core shortens the list, then leaves the name out */
+#define YC_OWN_INPUT_MAX (256u << 10)   /* arguments longer than this are not read (their row stays the plain one) */
+
+typedef struct {
+    int tool;                     /* YC_OWN_* */
+    bool told;                    /* the core's word; false: worked out from the row's words */
+    int64_t thread;               /* the thread it read, started, wrote to...; 0 none, or not known */
+    int64_t threads[YC_OWN_IDS];  /* list_threads' */
+    int nthreads, more;
+    int64_t wt, job, log, automation, ask;   /* 0 none */
+    char host[64], path[256], to[256];       /* a server, a path there (or a worktree's here), where a download went */
+    char name[YC_OWN_NAME + 1];   /* the thing's title when it was called */
+    char line[200];               /* what was said, its first line: a message, a task, a question, a fact; "" none */
+    char end[16];                 /* how it ended ("done", "error", "stopped", "waiting", "late": still at it); "" not said */
+    bool exit_known;
+    int exit;                     /* a command's */
+    long ms;                      /* how long it took, -1 not said */
+} yc_own;
+
+int yc_own_named(const char *name, size_t n);   /* a tool's own name ("read_thread"): YC_OWN_*, 0 none of them */
+const char *yc_own_name(int tool);              /* and back */
+/* the tool a row's title names: "mcp__ycode__read_thread" (Claude Code), "ycode: read_thread" (Codex), "$ mcp__ycode_read_thread
+ * -j ..." (an ACP agent that calls MCP tools as commands); 0 not one of ycode's */
+int yc_own_titled(const char *title);
+
+/* what the row was about: from its detail's "own", else from its words. false: not a call of ycode's tools (out zeroed) */
+bool yc_own_read(const char *title, const char *input, const char *output, const char *detail, yc_own *out);
+
+/* only which tool (YC_OWN_*, 0 not one of ycode's): kept with a row as its content comes, asked of it every frame */
+int yc_own_tool_of(const char *title, const char *detail);
+/* a row that is work handed to another conversation (a sub-agent: its text's kind; a thread started: own): it stays in sight,
+ * whatever is folded or left out around it */
+bool yc_own_hands_out(const char *text, size_t n, int own);
+#endif
