@@ -199,11 +199,12 @@ static char *cleaned(const char *s) {
 #define REPLIES_A_TURN 5
 static struct { int64_t thread; int turn, n; } replies[16];
 
-int yc_botchan_reply_tool(yc_thread *t, const char *text) {
+int yc_botchan_reply_tool(yc_thread *t, const char *text, int64_t *to) {
     if (!text || !*text) return 3;
     int64_t chan = 0;
     char *ref = NULL;
     if (!yc_from_channel(t->turn_from) || t->parent || !yc_store_thread_place(t->id, &chan, &ref)) return 1;
+    *to = chan;
     int at = -1, free_at = 0;
     for (int i = 0; i < 16; i++) { if (replies[i].thread == t->id) at = i; if (!replies[i].thread) free_at = i; }
     if (at < 0) { at = free_at; replies[at].thread = t->id; replies[at].turn = t->turn; replies[at].n = 0; }

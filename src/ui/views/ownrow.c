@@ -6,7 +6,7 @@
  * What a row is about: client/owntool.h, from what the core wrote when the call came, or an older row's words. A thing that
  * is gone has the name it had then, dim, and the row only opens. */
 #include "ui/views/chat_internal.h"
-#include "client/owntool.h"
+#include "client/res.h"
 #include <string.h>
 #include <stdlib.h>
 
@@ -89,11 +89,17 @@ static bool failed(const ui_item *it, const yc_own *o) {
 
 bool ui_own_phrase(const ui_thread *t, const ui_item *it, kit_tool_row *rp) {
     const slot *s = read_of(t, it);
-    if (!s || !WORDS[s->o.tool].now) return false;
+    if (!s || (!WORDS[s->o.tool].now && !ui_ownsrv_is(s->o.tool) && !ui_ownbot_is(s->o.tool))) return false;
     const yc_own *o = &s->o;
     const words *w = &WORDS[o->tool];
     const ui_thread *x = o->thread ? model_thread(o->thread) : NULL;
     bool running = it->status == CUI_TASK_RUNNING || it->status == CUI_TASK_PENDING, bad = !running && failed(it, o);
+    if (ui_ownsrv_is(o->tool) || ui_ownbot_is(o->tool)) {
+        rp->shimmer = it->status == CUI_TASK_RUNNING;
+        if (ui_ownsrv_is(o->tool)) ui_ownsrv_phrase(it, o, running, bad, rp);
+        else ui_ownbot_phrase(it, o, running, bad, rp);
+        return true;
+    }
     bool list = o->tool == YC_OWN_THREADS || o->tool == YC_OWN_ROLES || o->tool == YC_OWN_PROJECTS;
     char name[NAME_SHOWN + 32];
     name_of(name, sizeof name, o, x);
@@ -111,7 +117,7 @@ bool ui_own_phrase(const ui_thread *t, const ui_item *it, kit_tool_row *rp) {
     }
     else if (o->tool == YC_OWN_SEND || o->tool == YC_OWN_TELL) first_line(rp->arg, sizeof rp->arg, o->line);
     else if (o->tool == YC_OWN_START) first_line(rp->arg, sizeof rp->arg, name[0] ? name : o->line);
-    else if (!list) yb_snprintf(rp->arg, sizeof rp->arg, "%s", name);
+    else if (!list) first_line(rp->arg, sizeof rp->arg, name[0] || o->tool != YC_OWN_WORKTREE ? name : o->line);   /* (one being asked about: as it is to be named) */
     if (!running && !bad && (o->tool == YC_OWN_WAIT || o->tool == YC_OWN_TELL)) {
         char took[32] = "";
         if (o->ms >= 1000) kit_duration_text(took, sizeof took, (int)(o->ms / 1000));
@@ -122,7 +128,14 @@ bool ui_own_phrase(const ui_thread *t, const ui_item *it, kit_tool_row *rp) {
 }
 
 /* ---- self test ---- */
-static struct { int cards, many, rows, listed; char last[300]; } T;
+const char *ui_own_test_meta(const ui_item *it, char *out, size_t cap) {
+    kit_tool_row rp;
+    memset(&rp, 0, sizeof rp);
+    ui_own_phrase(NULL, it, &rp);
+    yb_snprintf(out, cap, "%s", rp.meta);
+    return out;
+}
+static struct { int cards, many, rows, listed, buttons; char last[300]; } T;
 int ui_chat_test_sent_cards(void) { return T.cards; }
 static bool sent_meta;
 bool ui_chat_test_sent_card_meta(void) { return sent_meta; }   /* a card showed its time or tokens */
@@ -130,6 +143,9 @@ void ui_own_test_counts(int *many, int *rows, int *listed) { *many = T.many; *ro
 const char *ui_own_test_last(void) { return T.last; }
 static struct { int64_t thread; int seq; bool chevron; } test_click;
 void ui_own_test_click(int64_t thread, int seq, bool chevron) { test_click.thread = thread; test_click.seq = seq; test_click.chevron = chevron; }
+static struct { int64_t thread; int seq; } test_hover;   /* that row as if the pointer were on it, its buttons shown */
+void ui_own_test_hover(int64_t thread, int seq) { test_hover.thread = thread; test_hover.seq = seq; T.buttons = 0; }
+int ui_own_test_buttons(void) { return T.buttons; }
 static bool tested(const ui_thread *t, const ui_item *it, bool chevron) {
     if (test_click.thread != t->id || test_click.seq != it->seq || test_click.chevron != chevron || !it->seq) return false;
     test_click.thread = 0;
@@ -169,6 +185,8 @@ static void thread_row(cui_ctx *ui, ui_thread *t, ui_thread *x, const char *othe
     r.selected = x && host->sub_view == x->id;
     if (ui_list_row_draw(ui, "row", &r).clicked && x && x != host && x != t) ui_chat_beside(t, x->id);
 }
+
+void ui_own_thread_row(cui_ctx *ui, ui_thread *t, int64_t id, const char *otherwise) { thread_row(ui, t, model_thread(id), otherwise); }
 
 static void listed_thread(cui_ctx *ui, ui_thread *t, const slot *s, const ui_item *it, int k) {
     (void)it;
@@ -210,12 +228,15 @@ static void listed_project(cui_ctx *ui, ui_thread *t, const slot *s, const ui_it
     if (ui_list_row_draw(ui, "row", &r).clicked && !r.dim) ui_open_project(p.id);
 }
 
+static void listed_server(cui_ctx *ui, ui_thread *t, const slot *s, const ui_item *it, int k) { (void)t; (void)it; ui_ownsrv_host_row(ui, &s->o, k); }
+
 /* an opened row: its list, the words the agent got under it; or, of the others, those at once */
 static void opened(cui_ctx *ui, ui_thread *t, ui_item *it, const slot *s) {
     const yc_own *o = &s->o;
-    int n = o->tool == YC_OWN_THREADS ? o->nthreads : s->lines;
-    row_fn row = o->tool == YC_OWN_THREADS ? listed_thread : o->tool == YC_OWN_ROLES ? listed_role : o->tool == YC_OWN_PROJECTS ? listed_project : NULL;
-    if (!row || !n) { ui_chat_tool_body(ui, t, it); return; }
+    int n = o->tool == YC_OWN_THREADS ? o->nthreads : o->tool == YC_OWN_SSH_HOSTS ? o->nsrvs : s->lines;
+    row_fn row = o->tool == YC_OWN_THREADS ? listed_thread : o->tool == YC_OWN_ROLES ? listed_role : o->tool == YC_OWN_PROJECTS ? listed_project
+               : o->tool == YC_OWN_SSH_HOSTS ? listed_server : NULL;
+    if (!row || !n) { ui_chat_tool_body(ui, t, it); if (ui_ownsrv_is(o->tool)) ui_ownsrv_links(ui, o); return; }
     int64_t raw = -ui_chat_item_key(t, it) - 2000000011LL;
     bool open = ui_chat_item_open(raw, false);
     cui_column(ui, .width = CUI_FILL, .pad_left = 26, .gap = 6) {
@@ -323,8 +344,47 @@ void ui_own_sent_many(cui_ctx *ui, ui_thread *t, int head, int n) {
     T.cards++;
 }
 
+/* ---- back to where it came from (OT11) ---- */
+
+/* To the conversation, and to the row of it that did that: "log" an entry of the servers' activity, "thread" a conversation it
+ * sent out. Which row it is comes from the core (RK_OWN_AT), a moment later; none found: the conversation only. */
+static struct { int64_t thread; char path[40]; double since; bool asked; } way;
+static int64_t way_seq;   /* self test: the row last gone to */
+int ui_own_test_way(void) { return (int)way_seq; }
+
+void ui_own_go(int64_t thread, const char *what, int64_t id) {
+    if (!model_thread(thread)) return;
+    ui_select_thread(thread);
+    way.thread = thread;
+    yb_snprintf(way.path, sizeof way.path, "%s=%lld", what, (long long)id);
+    way.since = yb_now();
+    way.asked = false;
+    way_seq = 0;
+}
+
+void ui_own_frame(void) {
+    if (!way.thread) return;
+    if (yb_now() - way.since > 10 || M.selected != way.thread) { way.thread = 0; return; }   /* (gone on to another meanwhile) */
+    yc_rkey key = { RK_OWN_AT, way.thread, 0, way.path };
+    const ui_res *r = ui_res_use(key, YC_PRIO_VISIBLE);
+    if (!way.asked && r->blob) { ui_res_refresh(key); r = ui_res_use(key, YC_PRIO_VISIBLE); }   /* (kept from before: the row may be there by now) */
+    way.asked = true;
+    if (r->state == RS_ERROR && !r->retrying) { way.thread = 0; return; }
+    if (!r->blob || r->refreshing) return;
+    char *end = NULL;
+    long long at = strtoll(r->blob, &end, 10);
+    int seq = end && *end == '\t' ? atoi(end + 1) : 0;
+    ui_thread *host = model_thread(way.thread), *x = at > 0 ? model_thread(at) : NULL;
+    way.thread = 0;
+    if (!x || !host || seq <= 0) return;
+    if (x != host) host->sub_view = x->id;   /* (its sub-agent's) */
+    ui_chat_reveal(x, seq);
+    way_seq = seq;
+}
+
 float ui_own_height(const ui_item *it, int n) {
     if (it->own == YC_OWN_WORKTREE) return it->status == CUI_TASK_FAILED ? 0 : 14 + 3 * KIT_TREE_ROW;
+    if (ui_ownbot_is(it->own)) return it->handed ? 14 + 4 * KIT_TREE_ROW : 0;
     if (it->own != YC_OWN_START) return 0;
     return n > 1 ? 14 + KIT_TREE_ROW + 2 + (float)(n < SENT_SHOWN ? n : SENT_SHOWN) * KIT_TREE_ROW : 14 + KIT_TREE_ROW + 2 * 22;
 }
@@ -342,17 +402,42 @@ bool ui_own_row(cui_ctx *ui, ui_thread *t, ui_item *it) {
     kit_tool_row rp;
     memset(&rp, 0, sizeof rp);
     if (!ui_own_phrase(t, it, &rp)) return false;
+    if (ui_ownbot_carded(t, o)) {
+        T.rows++; T.cards++;
+        yb_snprintf(T.last, sizeof T.last, "%s|%s|%s", rp.verb, rp.arg, rp.meta);
+        ui_ownbot_card(ui, t, it, o, &rp);
+        return true;
+    }
     int64_t key = ui_chat_item_key(t, it);
     bool open = ui_chat_tools_open() || ui_chat_item_open(key, false);
     bool goes = x && x != host && x != t && (it->status == CUI_TASK_RUNNING || !failed(it, o));   /* (this one, or the one the panel is beside: here already) */
+    bool srv = ui_ownsrv_is(o->tool), bot = ui_ownbot_is(o->tool);
+    const char *tip = NULL;
+    if (srv || bot) goes = it->status == CUI_TASK_DONE && !failed(it, o) && (srv ? ui_ownsrv_goes(t, o, &tip) : ui_ownbot_goes(t, o, &tip));
+    int buttons = srv && !open ? ui_ownsrv_buttons(o) : 0;   /* (open: they are under it) */
     rp.now = kit_anim_time(ui);
     rp.chevron = (it->input && *it->input) || (it->output && *it->output);
     rp.angle = ui_chat_chevron(ui, key, open);
     rp.hovered = kit_hovering(ui, "row");
     if (rp.mark == 1) kit_wake_anim(ui, 0);
-    cui_canvas_result r = kit_painted(ui, "row", CUI_FILL, CUI_PX(KIT_TREE_ROW), kit_tool_row_paint, &rp, sizeof rp);
+    static struct { int64_t key; cui_rect r; } hot;   /* the row hovered, its buttons too: they take the pointer from it */
+    cui_vec2 m = cui_mouse_pos(ui);
+    bool on_buttons = buttons && hot.key == key && m.x >= hot.r.x && m.x < hot.r.x + hot.r.w && m.y >= hot.r.y && m.y < hot.r.y + hot.r.h;
+    if (test_hover.thread == t->id && test_hover.seq == it->seq) on_buttons = buttons > 0;
+    rp.hovered |= on_buttons;
+    cui_canvas_result r;
+    if (buttons && rp.hovered) {
+        cui_row(ui, .id = "with-buttons", .width = CUI_FILL, .height = CUI_PX(KIT_TREE_ROW), .align = CUI_ALIGN_CENTER, .gap = 2) {
+            r = kit_painted(ui, "row", CUI_FILL, CUI_PX(KIT_TREE_ROW), kit_tool_row_paint, &rp, sizeof rp);
+            ui_ownsrv_buttons_draw(ui, o);
+        }
+        hot.key = key;
+        hot.r = cui_get_rect(ui, cui_make_id(ui, "with-buttons"));
+        T.buttons = buttons;
+    } else r = kit_painted(ui, "row", CUI_FILL, CUI_PX(KIT_TREE_ROW), kit_tool_row_paint, &rp, sizeof rp);
     bool on_chevron = r.mouse.x < r.rect.x + 20, a = tested(t, it, false), b = tested(t, it, true);
-    if ((r.clicked && goes && !on_chevron) || (a && goes)) ui_chat_beside(t, x->id);
+    if ((srv || bot) && goes && ((r.clicked && !on_chevron) || a)) { if (srv) ui_ownsrv_go(t, o); else ui_ownbot_go(t, o); }
+    else if ((r.clicked && goes && !on_chevron) || (a && goes)) ui_chat_beside(t, x->id);
     else if ((r.clicked || a || b) && rp.chevron) ui_chat_item_toggle(key, open, cui_time(ui));
     if (r.hovered && !on_chevron) {   /* its words whole when they do not fit; else where a click goes */
         float w = cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT, rp.verb, -1).width + 6 + cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT, rp.arg, -1).width;
@@ -360,6 +445,7 @@ bool ui_own_row(cui_ctx *ui, ui_thread *t, ui_item *it) {
         if (goes) cui_set_cursor(ui, CUI_CURSOR_HAND);
         if (o->thread && !x) kit_tooltip(ui, TR(chat_own_gone), 0);
         else if (w > room) kit_tooltip(ui, x && x->title && o->tool != YC_OWN_SEND && o->tool != YC_OWN_TELL ? x->title : rp.arg, 0);
+        else if (srv || bot) { if (tip) kit_tooltip(ui, tip, 0); }
         else if (goes) kit_tooltip(ui, host->sub_view == x->id ? TR(chat_own_close) : TR(chat_agent_open), 0);
     }
     if (open && rp.chevron) opened(ui, t, it, s);

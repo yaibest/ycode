@@ -118,6 +118,28 @@ def turn(text, tid=None):
         ACTIVE["id"] = tid
         threading.Thread(target=run, daemon=True).start()
         return tid
+    if "ask to call" in text:   # plan 25: the question before a server's tool is called (0.178: _meta says the call): one of
+        def run():              # ycode's own, then another server's; says what it got
+            note("turn/started", {"threadId": MAIN, "turn": {"id": tid}})
+            got = []
+            for server, tool, params in (("ycode", "start_thread", {"task": "Fix the parser:\n\n- the crash on an empty file", "agent": "mock-claude", "mode": "plan", "priority": "high"}),
+                                         ("linear", "create_issue", {"title": "The parser crashes", "team": "core"})):
+                rq = 9000 + len(ANSWERS)
+                ev = ANSWERS[rq] = [threading.Event(), None]
+                send({"id": rq, "method": "mcpServer/elicitation/request", "params": {"threadId": MAIN, "turnId": tid, "serverName": server, "mode": "form",
+                      "message": "Allow the %s MCP server to run tool \"%s\"?" % (server, tool), "requestedSchema": {"type": "object", "properties": {}},
+                      "_meta": {"codex_approval_kind": "mcp_tool_call", "tool_name": tool, "tool_description": "", "tool_params": params}}})
+                ev[0].wait(120)
+                got.append((ev[1] or {}).get("action", "-"))
+            m = "msg-" + uuid.uuid4().hex[:6]
+            said = "calls: " + " ".join(got)
+            delta(MAIN, tid, m, said)
+            item(MAIN, tid, {"type": "agentMessage", "id": m, "text": said}, True)
+            ACTIVE.clear()
+            note("turn/completed", {"threadId": MAIN, "turn": {"id": tid, "status": "completed"}})
+        ACTIVE["id"] = tid
+        threading.Thread(target=run, daemon=True).start()
+        return tid
     if "steady" in text:   # a turn that takes a while, in a thread: turn/steer meanwhile goes into it
         def run():
             note("turn/started", {"threadId": MAIN, "turn": {"id": tid}})

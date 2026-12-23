@@ -8,6 +8,7 @@
 #include "ui/servers.h"
 #include "ui/test/selftest.h"
 #include "client/res.h"
+#include "client/owntool.h"
 #include "ui/term/term.h"
 #include "proto/link.h"
 #include <stdio.h>
@@ -271,6 +272,22 @@ static void exec_deny(void) {
 static void exec_wrong(void) { ui_srv_test_answer("not-this-one", false); }
 static void exec_right(void) { ui_srv_test_answer("lab-pw-1", true); }
 
+/* plan 25 OT8, OT11: the rows of what it did, what their words are, where they go and back */
+static ui_item *own_row(ui_thread *t, int tool, yc_own *o) {   /* the last of that tool's */
+    for (int i = t ? t->nitems - 1 : -1; i >= 0; i--)
+        if (t->items[i].own == tool && yc_own_read(t->items[i].title, t->items[i].input, t->items[i].output, t->items[i].detail, o)) return &t->items[i];
+    return NULL;
+}
+static void own_says(ui_thread *t) {
+    for (int i = 0; t && i < t->nitems; i++) {
+        yc_own o;
+        const ui_item *it = &t->items[i];
+        if (!it->own || !yc_own_read(it->title, it->input, it->output, it->detail, &o)) continue;
+        char m[200];
+        fprintf(stderr, "selftest: servers own %s: %s | %s | srv=%s log=%d job=%d\n", yc_own_name(it->own), ui_chat_test_phrase(it), ui_own_test_meta(it, m, sizeof m), o.srv, o.log > 0, o.job > 0);
+    }
+}
+
 static int exec(bool busy) {
     static void (*shot)(void);
     static int seen, sudos;
@@ -326,7 +343,52 @@ static int exec(bool busy) {
     case 7: if (!asks || !after(0.8)) return 0; seen = t->ask_seq; selftest_shot("servers-exec-input"); shot = exec_allow; go(8); return 0;
     case 8: if (!t || ui_thread_busy(t) || !after(1.5)) return 0; selftest_shot("servers-exec-done"); shot = env_log; go(9); return 0;
     case 9: if (!after(0.8) || ui_srvlog_test_rows() < 4) return 0; selftest_shot("servers-exec-log"); shot = ui_settings_close; go(10); return 0;
-    case 10: fprintf(stderr, "selftest: servers exec sudo=%d logged=%d\n", sudos, ui_srvlog_test_rows()); return 1;
+    case 10: {   /* its rows: the list of servers opened, a command's buttons */
+        static int logged;
+        yc_own o;
+        if (!after(0.5)) return 0;
+        logged = ui_srvlog_test_rows();
+        fprintf(stderr, "selftest: servers exec sudo=%d logged=%d\n", sudos, logged);
+        own_says(t);
+        ui_item *it = own_row(t, YC_OWN_SSH_HOSTS, &o);
+        if (!it || o.nsrvs != 2) return fail("the row of the servers listed");
+        ui_chat_reveal(t, it->seq);
+        it = own_row(t, YC_OWN_SSH_EXEC, &o);
+        if (it) ui_own_test_hover(t->id, it->seq);
+        go(11);
+        return 0;
+    }
+    case 11: {
+        int many, rows, listed;
+        yc_own o;
+        if (!after(1.2)) return 0;
+        ui_own_test_counts(&many, &rows, &listed);
+        selftest_shot("servers-exec-rows");
+        fprintf(stderr, "selftest: servers rows=%d listed=%d buttons=%d\n", rows > 0, listed > 0, ui_own_test_buttons());
+        if (!listed || ui_own_test_buttons() != 2) return fail("the rows' lists and buttons");
+        if (!own_row(t, YC_OWN_SSH_EXEC, &o) || !o.log) return fail("a command's own");
+        go(12);
+        return 0;
+    }
+    case 12: {   /* its activity entry, alone; from it back to the row */
+        yc_own o;
+        if (!after(0.4) || !own_row(t, YC_OWN_SSH_EXEC, &o)) return 0;
+        ui_own_test_hover(0, 0);
+        ui_srvlog_show_row(o.log);
+        go(13);
+        return 0;
+    }
+    case 13: if (!ui_srvlog_test_only() || !after(1.0)) return 0; selftest_shot("servers-exec-entry"); shot = ui_srvlog_test_back; go(14); return 0;
+    case 14: {
+        yc_own o;
+        ui_item *it = own_row(t, YC_OWN_SSH_EXEC, &o);
+        if (!it || ui_own_test_way() != it->seq || ui_settings_shown() || !after(0.8)) return 0;
+        selftest_shot("servers-exec-back");
+        fprintf(stderr, "selftest: servers way=1\n");
+        go(15);
+        return 0;
+    }
+    case 15: return after(0.4);
     }
     return 0;
 }
@@ -384,7 +446,8 @@ static int files(bool busy) {
         m->project = M.projects[0].id;
         m->s1 = yb_strdup("mock-claude");
         m->s2 = yb_strdup("ycode ops: files-ui.json [{\"tool\":\"ssh_list\",\"args\":{\"host\":\"web-1\",\"path\":\"" FILES_THERE "\"}},"
-                          "{\"tool\":\"ssh_upload\",\"args\":{\"host\":\"web-1\",\"from\":\"app.env\",\"path\":\"" FILES_THERE "/app.env\",\"overwrite\":true,\"why\":\"The new settings of the app.\"}}]");
+                          "{\"tool\":\"ssh_upload\",\"args\":{\"host\":\"web-1\",\"from\":\"app.env\",\"path\":\"" FILES_THERE "/app.env\",\"overwrite\":true,\"why\":\"The new settings of the app.\"}},"
+                          "{\"tool\":\"ssh_download\",\"args\":{\"host\":\"web-1\",\"path\":\"" FILES_THERE "/app.env\",\"to\":\"fetched.env\"}}]");
         yc_core_send(m);
         go(16);
         return 0;
@@ -392,11 +455,40 @@ static int files(bool busy) {
     case 16: if (!M.nthreads) return 0; ui_select_thread(M.threads[0]->id); go(17); return 0;
     case 17: if (!t || !t->ask_seq || !ui_ask_is_srv(t)) { asked = 0; return 0; } if (!asked) asked = yb_now(); if (yb_now() - asked < 1.2) return 0; selftest_shot("servers-files-ask");   /* (the card is in) */
          shot = exec_allow; go(18); return 0;
-    case 18: if (!t || ui_thread_busy(t) || !after(1.5)) return 0; selftest_shot("servers-files-agent"); go(19); return 0;
+    case 18:
+        if (t && t->ask_seq && ui_ask_is_srv(t) && after(1.0)) { shot = exec_allow; return 0; }   /* (the fetch, when it asks) */
+        if (!t || ui_thread_busy(t) || !after(1.5)) return 0;
+        own_says(t);
+        selftest_shot("servers-files-agent"); go(22); return 0;
+    case 22: {   /* the rows: a folder listed and a file sent there to the files' window, a file fetched to its tab */
+        yc_own o;
+        static int k;
+        static const int tools[] = { YC_OWN_SSH_LIST, YC_OWN_SSH_UPLOAD, YC_OWN_SSH_DOWNLOAD };
+        int went_files, went_logs, went_terms, went_tabs;
+        if (!after(0.6)) return 0;
+        ui_ownsrv_test_went(&went_files, &went_logs, &went_terms, &went_tabs);
+        if (k > 0 && k < 3 && (strcmp(ui_srvfiles_test_path(), FILES_THERE) || there < 100)) return 0;
+        if (k == 1) { selftest_shot("servers-files-went"); }
+        ui_srvfiles_test_close();
+        if (k == 3) {
+            if (went_files != 2 || went_tabs != 1) return fail("where the rows go");
+            selftest_shot("servers-files-tab");
+            fprintf(stderr, "selftest: servers went files=%d tabs=%d\n", went_files, went_tabs);
+            go(19);
+            return 0;
+        }
+        ui_item *it = own_row(M.threads[0], tools[k], &o);
+        if (!it) return fail("a file's own");
+        ui_chat_reveal(M.threads[0], it->seq);
+        ui_own_test_click(M.threads[0]->id, it->seq, false);
+        k++;
+        go(22);
+        return 0;
+    }
     case 19:
         if (!after(0.4)) return 0;
         fprintf(stderr, "selftest: servers files there=%d over=%d\n", before, done);
-        if (done != 5) return fail("the agent's is not among them");
+        if (done != 6) return fail("the agent's are not among them");
         ui_srvfiles_open("webone01");
         shot = files_many;
         go(20);

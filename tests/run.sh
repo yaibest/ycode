@@ -1720,7 +1720,7 @@ else echo "FAIL  MCP service: list, start, wait for and read a thread"; grep "se
 # open as rows. Shots owntools-top, owntools-beside, owntools-lists
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_OWNTOOLS=1 "$BIN" 2>&1)
-if grep -q "selftest: owntools told=1 late=1 unsaid=1 plain=1 words=1 cards=1 many=1 beside=1 swapped=1 shut=1 listed=1 sub=1 counted=1 gone=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+if grep -q "selftest: owntools told=1 late=1 unsaid=1 plain=1 words=1 cards=1 many=1 beside=1 swapped=1 shut=1 listed=1 sub=1 back=1 counted=1 gone=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    ycode's own tools: what each call was about, cards, the conversation beside"
 else echo "FAIL  ycode's own tools: what each call was about, cards, the conversation beside"; grep "selftest: owntools\|gave up\|Sanitizer\|ERROR\|timeout at step\|Assertion failed" <<<"$out" | head -8; keep_out $LINENO; fail=1; fi
 # fifty conversations listed in a small window: the list's rows scroll in their own room, only those in view built. Shot ownmany
@@ -1729,6 +1729,16 @@ out=$(env YCODE_WINDOW=900x700 YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCOD
 if grep -q "selftest: ownmany named=48 told=1 built=[0-9]* ok=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    fifty conversations listed: only the rows in view built"
 else echo "FAIL  fifty conversations listed: only the rows in view built"; grep "selftest: ownmany\|gave up\|Sanitizer\|ERROR\|timeout at step\|Assertion failed" <<<"$out" | head -8; keep_out $LINENO; fail=1; fi
+# the request to call one of them (OT10): five of ycode's own in words, each argument of each said, one ycode does not know
+# too, the task whole in room of its own; another server's by its server and tool; Codex's the same. Shots ownask-start,
+# -send, -tree, -other, -codex ...
+for size in 1100x600 900x700; do
+    out=$(env YCODE_WINDOW=$size YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+          YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_OWNASK=1 "$BIN" 2>&1)
+    if grep -q "selftest: ownask shown=7 said=7 rows=7 words=7 whole=7 fits=7 other=2 answered=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+    then echo "ok    ycode's own tools asked about, $size: every argument said"
+    else echo "FAIL  ycode's own tools asked about, $size: every argument said"; grep "selftest: ownask\|gave up\|Sanitizer\|ERROR\|timeout at step\|Assertion failed" <<<"$out" | head -8; keep_out $LINENO; fail=1; fi
+done
 # a picture pasted into the composer: its bytes to the core (the UI writes no file), kept in the data folder,
 # its path attached to the composer, sent with the message. Shot paste-attached
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
@@ -2419,7 +2429,7 @@ for n in 1 2; do
       YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md YCODE_WINDOW=900x700 YCODE_SELFTEST_BOTCHAN=$n "$BIN" 2>&1)
 done
 kill $CT_PID 2>/dev/null; wait $CT_PID 2>/dev/null
-if grep -q "selftest: botchan form=1 kept=1 paired=1 addressed=1 pressed=1 stranger=1 quoted=1 literal=1 room=1" <<<"$out" && grep -q "selftest: botchan again=1" <<<"$out" \
+if grep -q "selftest: botchan form=1 kept=1 paired=1 addressed=1 pressed=1 stranger=1 quoted=1 literal=1 room=1 replied=1" <<<"$out" && grep -q "selftest: botchan again=1" <<<"$out" \
    && [ "$(grep -c "selftest: passed" <<<"$out")" = 2 ] && ! grep -q "Sanitizer\|word{}" <<<"$out"
 then echo "ok    a channel from its description: its form, two secrets, an address of its own, questions answered from it, kept"
 else echo "FAIL  a channel from its description"; grep "selftest: botchan\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -6; keep_out $LINENO; fail=1; fi
@@ -2467,6 +2477,14 @@ if grep -q "selftest: botask made=1 card=1 quiet=1 woke=1 selfoff=1 proposed=1 a
    grep -q "selftest: botask expired=1" <<<"$out" && [ "$(grep -c "selftest: passed" <<<"$out")" = 3 ] && ! grep -q Sanitizer <<<"$out"
 then echo "ok    bot's own automations and questions: made, proposed, woken by what is new, answered, after a restart, expired"
 else echo "FAIL  bot's own automations and questions"; grep "selftest: botask\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -6; keep_out $LINENO; fail=1; fi
+# plan 25 OT9: what a bot does with its own tools is on its call's row: the automation and the question are cards there with no note after
+# them, what it remembered goes to its memory; a call whose row comes later keeps its note (shots botown-*)
+WORK_BO="$WORK/botown"; rm -rf "$WORK_BO"; mkdir -p "$WORK_BO/data" "$WORK_BO/trash"; cp -R "$WORK/proj" "$WORK_BO/proj"; cp "$WORK/data/agents.json" "$WORK_BO/data/"
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK_BO/proj" YCODE_DATA_DIR="$WORK_BO/data" YCODE_TRASH_DIR="$WORK_BO/trash" YCODE_SHOT_DIR="$WORK/shots" \
+      YCODE_WINDOW=900x700 YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_BOTOWN=1 "$BIN" 2>&1)
+if grep -q "selftest: botown cards=1 alone=1 words=1 memory=1 autos=1 deleted=1 late=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    a bot's own tools: on their rows, the automation's and the question's cards there, each going where it is"
+else echo "FAIL  a bot's own tools on their rows"; grep "selftest: botown\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -6; keep_out $LINENO; fail=1; fi
 # batch 21 BT9, BT10: a bot made with nothing filled in speaks first, writes who it is until its owner did (then it asks); named with @
 # it works in its own folder, no wider than the thread that named it, its answer back there (shots bot-new, bot-first, bot-card-purpose)
 WORK_BN="$WORK/botnew"; rm -rf "$WORK_BN"; mkdir -p "$WORK_BN/data" "$WORK_BN/trash"; cp -R "$WORK/proj" "$WORK_BN/proj"; cp "$WORK/data/agents.json" "$WORK_BN/data/"

@@ -14,6 +14,7 @@
 #include "core/mcp/mcp.h"
 #include "core/term/runconfig.h"
 #include "core/store.h"
+#include "proto/wtname.h"
 #include "os/proc.h"
 #include "os/copy.h"
 #include "text/ignorepat.h"

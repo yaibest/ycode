@@ -9,6 +9,7 @@
  * the owner's own chat. Not answered in YC_ASK_DAYS days it expires, and the bot is told. */
 #include "core/core_internal.h"
 #include "core/bot/toolargs.h"
+#include "core/mcp/owncall.h"
 #include "core/store.h"
 #include "core/res.h"
 #include "base/util.h"
@@ -83,9 +84,12 @@ static yc_ask *asked(yc_thread *t, int64_t bot, int kind, const char *said, cons
     yc_ask_row r = { .bot = bot, .thread = t->id, .kind = kind, .question = question, .detail = detail, .options = options, .payload = payload, .created = yc_bot_now() };
     int64_t id = yc_store_ask_save(&r);
     yc_ask *a = add(id, bot, t->id, kind, r.created, question, detail, options, payload);
-    char title[40];
-    yb_snprintf(title, sizeof title, "ask:%lld", (long long)id);
-    yc_add_note_titled(t, IT_INFO, title, said);
+    if (kind != YC_ASK_QUESTION) yc_owncall_waits();
+    if (!yc_owncall_card(t, YC_OWNCALL_ASK, id, kind == YC_ASK_QUESTION ? NULL : question)) {   /* (plan 25: on its call's row, else a note of its own) */
+        char title[40];
+        yb_snprintf(title, sizeof title, "ask:%lld", (long long)id);
+        yc_add_note_titled(t, IT_INFO, title, said);
+    }
     char *head = yc_t("core-bot-asks", yc_bot_name(bot), NULL);
     yc_bot_note(bot, t->id, head, kind == YC_ASK_QUESTION ? question : said, 1, true);
     free(head);
@@ -152,7 +156,7 @@ char *yc_ask_auto(yc_thread *t, int64_t bot, const char *op, int64_t id, const c
     char *payload = yb_printf("{\"op\":\"%s\",\"id\":%lld%s%s}", op, (long long)id, fields ? ",\"fields\":" : "", fields ? fields : "");
     *error = false;
     for (yc_ask *a = asks; a; a = a->next)
-        if (a->bot == bot && a->kind == YC_ASK_AUTO && a->payload && !strcmp(a->payload, payload)) { free(payload); return yb_strdup("That waits for your owner to agree already: nothing more to do."); }
+        if (a->bot == bot && a->kind == YC_ASK_AUTO && a->payload && !strcmp(a->payload, payload)) { free(payload); yc_owncall_waits(); return yb_strdup("That waits for your owner to agree already: nothing more to do."); }
     yyjson_doc *d = fields ? yyjson_read(fields, strlen(fields), 0) : NULL;
     const char *name = yyjson_get_str(yyjson_obj_get(yyjson_doc_get_root(d), "name")), *prompt = yyjson_get_str(yyjson_obj_get(yyjson_doc_get_root(d), "prompt")),
                *cmd = yyjson_get_str(yyjson_obj_get(yyjson_doc_get_root(d), "precheck"));
@@ -178,7 +182,7 @@ void yc_ask_purpose(yc_thread *t, int64_t bot, const char *text) {
     for (yc_ask *a = asks, *next; a; a = next) {
         next = a->next;
         if (a->bot != bot || a->kind != YC_ASK_PURPOSE) continue;
-        if (!strcmp(a->detail ? a->detail : "", text)) return;
+        if (!strcmp(a->detail ? a->detail : "", text)) { yc_owncall_waits(); return; }
         close_ask(a, YC_ASKED_GONE, NULL);
         ask_free(a);
     }

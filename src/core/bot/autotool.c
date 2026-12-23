@@ -8,6 +8,7 @@
  * it changed. Made or changed, its check is run at once: what it says is in the answer, so a wrong command shows. */
 #include "core/core_internal.h"
 #include "core/bot/toolargs.h"
+#include "core/mcp/owncall.h"
 #include "core/agent/roles.h"
 #include "base/util.h"
 #include <stdio.h>
@@ -40,7 +41,7 @@ static const char *why_of(const char *id) {
 }
 
 void yc_auto_card(yc_thread *t, int64_t id, const char *name, const char *what) {
-    if (!t) return;
+    if (!t || yc_owncall_card(t, YC_OWNCALL_AUTO, id, name)) return;   /* (plan 25: on the row of the call that did it) */
     char title[40];
     yb_snprintf(title, sizeof title, "auto:%lld", (long long)id);
     char *text = yc_t(what, name ? name : "?", NULL);

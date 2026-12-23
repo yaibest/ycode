@@ -30,7 +30,11 @@ void test_owntool(void) {
                       "{\"v\":1,\"own\":{\"t\":\"send_to_thread\",\"thread\":42,\"name\":\"Fix the parser\",\"end\":\"done\",\"ms\":72000}}", &o));
     CHECK(o.told && o.tool == YC_OWN_SEND && o.thread == 42 && !strcmp(o.name, "Fix the parser") && !strcmp(o.end, "done") && o.ms == 72000 && !strcmp(o.line, "go on"));
     CHECK(yc_own_read("web-1 $ make", NULL, NULL, "{\"own\":{\"t\":\"ssh_exec\",\"host\":\"web-1\",\"job\":3,\"log\":8,\"exit\":2}}", &o) &&
-          o.tool == YC_OWN_SSH_EXEC && o.job == 3 && o.log == 8 && o.exit_known && o.exit == 2 && !strcmp(o.host, "web-1"));
+          o.tool == YC_OWN_SSH_EXEC && o.job == 3 && o.log == 8 && o.exit_known && o.exit == 2 && !strcmp(o.host, "web-1") && o.count == -1);
+    CHECK(yc_own_read("web-1 ls /var/log", NULL, NULL, "{\"own\":{\"t\":\"ssh_list\",\"srv\":\"webone01\",\"path\":\"/var/log\",\"n\":40}}", &o) &&
+          !strcmp(o.srv, "webone01") && o.count == 40 && !strcmp(o.path, "/var/log"));
+    CHECK(yc_own_read("mcp__ycode__ssh_hosts", NULL, NULL, "{\"own\":{\"t\":\"ssh_hosts\",\"srvs\":[\"a1\",7,\"\",\"an id that is far too long for one\",\"b2\"],\"more\":3,\"n\":-4}}", &o) &&
+          o.nsrvs == 2 && !strcmp(o.srvs[0], "a1") && !strcmp(o.srvs[1], "b2") && o.more == 3 && o.count == -1);
     CHECK(yc_own_tool_of("any words", "{\"v\":1,\"own\":{\"t\":\"start_thread\",\"thread\":2}}") == YC_OWN_START);
     CHECK(yc_own_tool_of("any words", "{\"own\":{\"t\":\"rm\"}}") == 0 && yc_own_tool_of("Read: a", "{\"read\":{}}") == 0);
 
@@ -69,6 +73,10 @@ void test_owntool(void) {
     yc_own_project_read(l, n, &p);
     CHECK(p.id == 9 && !strcmp(p.name, "b") && !p.folder[0]);
 
-    CHECK(yc_own_hands_out("agent\t12\t300", 12, 0) && yc_own_hands_out("agent", 5, 0) && yc_own_hands_out("other", 5, YC_OWN_START) && yc_own_hands_out(NULL, 0, YC_OWN_WORKTREE));
-    CHECK(!yc_own_hands_out("agents", 6, 0) && !yc_own_hands_out(NULL, 0, 0) && !yc_own_hands_out("other", 5, YC_OWN_READ));
+    CHECK(yc_own_hands_out("agent\t12\t300", 12, 0, NULL) && yc_own_hands_out("agent", 5, 0, NULL) && yc_own_hands_out("other", 5, YC_OWN_START, NULL) && yc_own_hands_out(NULL, 0, YC_OWN_WORKTREE, NULL));
+    CHECK(!yc_own_hands_out("agents", 6, 0, NULL) && !yc_own_hands_out(NULL, 0, 0, NULL) && !yc_own_hands_out("other", 5, YC_OWN_READ, NULL));
+    CHECK(yc_own_hands_out("other", 5, YC_OWN_AUTO_NEW, "{\"v\":1,\"own\":{\"t\":\"create_automation\",\"auto\":12}}"));   /* a bot's: only with its card on it */
+    CHECK(yc_own_hands_out("other", 5, YC_OWN_ASK, "{\"own\":{\"t\":\"ask_owner\",\"ask\":3}}"));
+    CHECK(!yc_own_hands_out("other", 5, YC_OWN_AUTO_NEW, "{\"own\":{\"t\":\"create_automation\",\"end\":\"error\"}}") && !yc_own_hands_out("other", 5, YC_OWN_ASK, NULL));
+    CHECK(!yc_own_hands_out("other", 5, YC_OWN_REMEMBER, "{\"own\":{\"t\":\"remember\",\"ask\":3}}"));
 }

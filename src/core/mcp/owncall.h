@@ -25,8 +25,19 @@ enum { YC_OWNCALL_WT, YC_OWNCALL_JOB, YC_OWNCALL_LOG, YC_OWNCALL_AUTO, YC_OWNCAL
 void yc_owncall_about(unsigned call, int what, int64_t id);
 void yc_owncall_name(unsigned call, const char *name);
 void yc_owncall_place(unsigned call, const char *host, const char *path, const char *to);   /* each NULL: as it was */
+void yc_owncall_server(unsigned call, const char *id);            /* a server it is about; ssh_hosts: one more of them */
+void yc_owncall_count(unsigned call, int n);                      /* a folder's entries */
+void yc_owncall_took(unsigned call, double seconds);              /* what it ran, not how long the call took */
 void yc_owncall_ended(unsigned call, const char *how);            /* "done", "error", "stopped", "waiting", "late" */
 void yc_owncall_exit(unsigned call, int code);
+
+/* the bots' side of it (bot/asks.c, autotool.c, memory.c), which knows no calls: the one whose work is being done now (mcp.c
+ * says which, 0: none). card: an automation it made or a question it asked is on the call's own row, which the window draws as
+ * that card: no note to be added (false: there is no row for it in this conversation, or not yet: the note is the card). waits:
+ * what it asked for is its owner's to agree to, not done */
+void yc_owncall_now(unsigned call);
+bool yc_owncall_card(const struct ya_conv *t, int what, int64_t id, const char *name);
+void yc_owncall_waits(void);
 
 /* a row made or changed (yc_ev_tool, before it is sent out): a call that came before its row put on it; title: as the agent
  * gave it (NULL: not this time). true: its detail changed */

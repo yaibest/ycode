@@ -169,3 +169,17 @@
 - **动态**（`activity.c`）：行从各项目摘要的 `sum_list` 拼，键是（项目、`sum_ver`、正在看的会话），变了才重拼；只建看得见的行。行本身和列表共用 `ui_thread_row`（`threadlist_internal.h`），同一条会话可以同时在几处，靠 `group` 区分 id 和悬停。
 - **定位**：会话标题下的“空间 / 项目”点了调 `ui_thread_list_locate`：需要时换列表的空间、展开段和项目、等展开的动画走完再滚过去。新加的项目也走它。
 - 自测（第 36 组，`spacetests.c`）：PROJJUMP、SPACEDOCK、SPACEDRAG、SPACETIDY、SPACELIST、SPACEMENU。
+
+## YCode 自己的工具的行（第 25 批，2026-12-23）
+
+设计在 `docs/design/agent/own-tools.md`；core 那一侧（`own` 从哪里来）在 `docs/agents-mcp.md` 的“一次调用和它那一行”。
+
+- **行**（`views/ownrow.c`；服务器的在 `ownsrv.c`）：说的是对象，不是工具名（“读了会话「修解析器」”）。点行去那里，会话在右侧面板里打开（`ui_chat_beside`，面板里的行点了换掉面板的内容，再点一次关上）；箭头展开参数和答复。会话现在怎么样从会话自己读，条目里只有编号；对象没了就用当时的名字，变灰，点了只展开。读出来的按条目版本缓存 64 行，不每帧解析。`ui_item.own` 在正文到的时候算一次。
+- **派活卡片**：`start_thread` 是一张卡片（状态、分支、文件数、“看改动”“停止”），连着超过 3 个合成一张。它、子 agent、建工作树这三种**不折叠，也不随工具调用密度隐藏**（`yc_own_hands_out`）。
+- **列表**：`list_threads`、`list_roles`、`list_projects`、`ssh_hosts` 展开成可以点的行，最多露出 8 行，原来的文字在下面的“原始输出”里。
+- **服务器**：退出码不是 0 和超过 1 秒的用时写在行尾；列目录、上传点了在文件窗口里打开那个文件夹（`ui_srvfiles_open_at`），下载的在标签里打开或在访达里显示；命令行悬停时行尾有“操作记录”（只显示那一条，`ui_srvlog_show_row`）和“打开终端”，展开后换成下面的文字链接。
+- **审批卡片**（`views/ownask.c`）：谁、干什么、在哪里、什么权限，用词写出来，任务全文按 Markdown 画。行是**遍历参数**做出来的：这个文件不认识的参数用它自己的名字列出来，不会有人批准一个没看到的参数。参数没写但有影响的（新工作树、分支、项目的 setup）也有一行。参数随摘要来，整份最多 32 KB；更长的从条目取，取不到就写明只显示了开头。标题在别处（会话列表、通知、答完以后的那一行、bot 首页）用同一份短的说法，`ui_ask_title` / `ui_ask_said`。分支名的规则在 `proto/wtname.c`，和 core 建工作树用的是同一个函数，所以卡片上写的就是会建的。
+- **反过来的链接**：操作记录展开后的“到会话里”，被派出去的会话标题栏和任务卡片的“打开 X”，都经 `ui_own_go`：先切到那个会话，等 `RK_OWN_AT` 答出是哪一行再滚过去；找不到就停在会话。
+- **bot 的工具**（`views/ownbot.c`）：自动化和问主人的行就是那张卡片（`botcards.c` 的 `ui_bot_card_body`），别的写一句话，点了打开 bot 页的记忆或自动化面板。见 `docs/bots.md`。
+- **排队中的报告**用报告卡片的紧凑样式；别的 MCP 工具把名字拆开（“github · create_issue”）。
+- 自测：OWNTOOLS、OWNMANY、OWNASK（第 23 组，`src/ui/test/owntests.c`）；bot 的是 BOTOWN（第 31 组）；服务器的在 `tests/ssh/ui-check.sh` 的 `exec`、`files`（第 35 组）。真实 agent 看过 Claude（haiku）、Codex（gpt-6-luna）和 omp。

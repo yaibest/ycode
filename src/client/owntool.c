@@ -83,6 +83,14 @@ static bool from_core(const char *detail, yc_own *o) {
     o->log = id_of(yyjson_obj_get(w, "log"));
     o->automation = id_of(yyjson_obj_get(w, "auto"));
     o->ask = id_of(yyjson_obj_get(w, "ask"));
+    take(o->srv, sizeof o->srv, w, "srv");
+    yyjson_arr_foreach(yyjson_obj_get(w, "srvs"), i, n, v) {
+        const char *s = yyjson_get_str(v);
+        if (o->nsrvs == YC_OWN_IDS) break;
+        if (s && *s && strlen(s) < YC_OWN_SRV) yb_snprintf(o->srvs[o->nsrvs++], YC_OWN_SRV, "%s", s);
+    }
+    int64_t count = yyjson_is_int(yyjson_obj_get(w, "n")) ? yyjson_get_sint(yyjson_obj_get(w, "n")) : -1;
+    if (count >= 0 && count < INT32_MAX) o->count = (int)count;
     take(o->host, sizeof o->host, w, "host");
     take(o->path, sizeof o->path, w, "path");
     take(o->to, sizeof o->to, w, "to");
@@ -110,7 +118,7 @@ static void from_input(const char *input, yc_own *o) {
         take(o->host, sizeof o->host, a, "host");
         take(o->path, sizeof o->path, a, "path");
     }
-    static const char *const said[] = { "message", "task", "question", "text", "name", "purpose" };
+    static const char *const said[] = { "message", "task", "question", "text", "name", "purpose", "command" };
     for (size_t k = 0; k < sizeof said / sizeof said[0] && !o->line[0]; k++) take(o->line, sizeof o->line, a, said[k]);
     yyjson_doc_free(d);
 }
@@ -136,6 +144,7 @@ static void from_output(const char *out, yc_own *o) {
 bool yc_own_read(const char *title, const char *input, const char *output, const char *detail, yc_own *o) {
     memset(o, 0, sizeof *o);
     o->ms = -1;
+    o->count = -1;
     if (!from_core(detail, o)) {
         o->tool = yc_own_titled(title);
         if (!o->tool) return false;
@@ -153,7 +162,11 @@ int yc_own_tool_of(const char *title, const char *detail) {
     return t ? yc_own_named(t + 5, word(t + 5)) : tool;
 }
 
-bool yc_own_hands_out(const char *text, size_t n, int own) {
+bool yc_own_hands_out(const char *text, size_t n, int own, const char *detail) {
+    if (own >= YC_OWN_AUTO_NEW && own <= YC_OWN_PURPOSE) {   /* (as the core writes it: "own":{"t":"...","auto":12) */
+        const char *o = detail ? strstr(detail, "\"own\":{\"t\":") : NULL;
+        return o && (strstr(o, ",\"auto\":") || strstr(o, ",\"ask\":"));
+    }
     return own == YC_OWN_START || own == YC_OWN_WORKTREE || (text && n >= 5 && !memcmp(text, "agent", 5) && (n == 5 || text[5] == '\t' || text[5] == '\n'));
 }
 

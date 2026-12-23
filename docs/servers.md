@@ -26,6 +26,7 @@
 | `core/ssh/sshfile.c` | 列、建、改名、删；传输；`RK_SRVDIR`、`RK_SRVXFERS`、`CMD_SRV_FILE` |
 | `ui/views/serverfiles.c` | 服务器文件的窗口、传输列表、状态栏那一项 |
 | `ui/views/srvask.c` | 审批卡片里服务器那一种 |
+| `ui/views/ownsrv.c` | 对话里这九个工具的行：结果、用时、点了去哪（第 25 批，`docs/ui.md`） |
 | `core/ssh/srvlog.c` | 操作记录：自己的数据库 `<数据目录>/ssh/log.db`，`RK_SRVLOG` 分页 |
 | `proto/sshtext.c` | core 和窗口都要用的纯函数：读地址（也认粘贴的 `ssh -p …`）、判断出错原因 |
 | `ui/views/serversview.c`、`serverdlg.c` | 设置里的“服务器”和“操作记录”；添加、导入、密码、指纹、项目、说明、删除的对话框 |
@@ -69,6 +70,8 @@
 
 **做不到的**：core 被杀掉或机器断电时，远端正在跑的命令不会停（下次启动记录标成“中断，不知道结果”）；要终端的 sudo（`requiretty`）；pi 没有接 MCP，用不了。
 
+**行和记录互相找得到**（第 25 批）：每次调用把服务器、任务、记录、路径、结果写在它那一行上（`yc_srvtool_own`，`docs/agents-mcp.md`）。从行到“操作记录”只显示那一条（`ui_srvlog_show_row`，“全部记录”回到全部），从记录“到会话里”滚到那一行。文件窗口可以带路径打开（`ui_srvfiles_open_at`：`/` 开头的直接去，别的从登录目录算）；没有做到选中某个文件。
+
 ## 文件（第 4 步）
 
 - **连接**：小操作（列、建、改名、删）按（服务器，会话）共用一条，闲 60 s 关，最多 8 条。每个传输自己一条，取消就是断掉它。一台同时 2 个传输，一共 6 个，再多就排队（256 个）。
@@ -95,7 +98,7 @@
 
 ## 测试
 
-- `tests/ssh/lab.sh up|down <目录>`：一次性的 Debian 12 `sshd`（docker，只听 `127.0.0.1`）。账号 `dev`（密码 `lab-pw-1`，sudo 要密码）、`ops`（免密 sudo）、`keyonly`，和六种登录 shell 的 `s_*`；`lab.sh mate <目录>` 再加一个 `mate`（密钥登录，sudo 要密码）。没有 docker 退出 77。
+- `tests/ssh/lab.sh up|down <目录>`（`exec` 和 `files` 同时跑时各用一个：两边都在改同一个家目录）：一次性的 Debian 12 `sshd`（docker，只听 `127.0.0.1`）。账号 `dev`（密码 `lab-pw-1`，sudo 要密码）、`ops`（免密 sudo）、`keyonly`，和六种登录 shell 的 `s_*`；`lab.sh mate <目录>` 再加一个 `mate`（密钥登录，sudo 要密码）。没有 docker 退出 77。
 - `tests/ssh/core-check.sh [构建目录] [lab 目录]`：`ycoded` 加 `ycode_wireclient`，约 12 s。
 - `tests/ssh/exec-check.sh [构建目录] [lab 目录]`：agent 用工具，core 这一层：`tests/mock_claude.py` 的 “ycode ops: …” 照 Claude Code 的样子调工具，`wireclient` 当人来答（`perm` 等一条审批，`noperm` 断言没有）。分六部分，文件是第 5（agent）、第 6（人）部分，第 6 部分最后单独跑；约 70 s，`MB=1024` 换传输的大小；`PART=n` 只跑一部分，`KEEP=1` 留下数据目录。
 - `tests/ssh/ui-check.sh [构建目录] [lab 目录|-] [截图目录] [many|lab|term|env|exec|files]`：窗口，六种同时跑。`many` 是 140 台；`files` 传一个 `BIG` MB（默认 300）的文件，release 构建太快，看不到进度，用调试构建跑；`WINDOW=1100x600`、`YCODE_LANG=zh-CN`、`YCODE_DARK=1` 换着看。

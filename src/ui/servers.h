@@ -32,6 +32,7 @@ void ui_srvlog_page(cui_ctx *ui);
 const char *ui_servers_shown(void);       /* the server whose details are shown: its name (the breadcrumb's), NULL the list */
 void ui_servers_show(const char *id);     /* its details; NULL the list */
 void ui_srvlog_show(const char *id);      /* the activity of that server (NULL: all) */
+void ui_srvlog_show_row(int64_t log);     /* only that entry of it, open (plan 25: from a conversation's row) */
 void ui_server_terminal(const char *id);  /* its terminal, in the panel of the folder the window is on; the settings close */
 const char *ui_srv_why(int why);          /* YC_SSH_* in words, NULL none for it */
 void ui_srv_time(int64_t at, char *out, size_t cap);   /* "09:12", "12-19 09:12", "2025-12-19" */
@@ -56,10 +57,12 @@ bool ui_server_field(cui_ctx *ui, const char *fid, char *id, size_t cap, const c
 
 /* views/serverfiles.c: its files, a window over the window */
 void ui_srvfiles_open(const char *id);     /* the settings close */
+void ui_srvfiles_open_at(const char *id, const char *folder);   /* ... at that folder: "/var/log", "~/x", "x" (from the login's home) */
 bool ui_srvfiles_shown(void);
 void ui_srvfiles_frame(cui_ctx *ui);       /* each frame, under the file picker */
 void ui_srvfiles_status(char *out, size_t cap, const char **id);   /* the files on their way, for the status bar: "" none; *id the first one's server */
 int ui_srvfiles_test(int *files, int *going, int *over);   /* entries listed, -1 not yet; its files; transfers going, over */
+const char *ui_srvfiles_test_path(void);
 void ui_srvfiles_test_go(const char *path);
 void ui_srvfiles_test_select(const char *name);
 void ui_srvfiles_test_dialog(int which, const char *field);   /* 1 new folder, 2 rename, 3 delete */
@@ -80,5 +83,7 @@ int ui_server_test_import(bool go);       /* the names it lists; go: imported */
 int ui_srv_test_ask(char *out, size_t cap);   /* the kind of the question shown, 0 none; its words */
 void ui_srv_test_answer(const char *s, bool keep);   /* NULL: cancelled */
 void ui_srvlog_test_open(int row);
+int ui_srvlog_test_only(void);             /* the entry shown alone, open: 1 */
+void ui_srvlog_test_back(void);            /* the open entry's "its conversation" pressed */
 
 #endif

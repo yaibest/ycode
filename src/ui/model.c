@@ -791,7 +791,7 @@ static void page_free(void *data) {
 
 static void whose_tool(ui_item *it) {   /* its content came: whose tool it is (asked every frame by what folds the rows) */
     it->own = it->kind == IT_TOOL ? (unsigned char)yc_own_tool_of(it->title, it->detail) : 0;
-    it->handed = it->kind == IT_TOOL && yc_own_hands_out(it->text.p, it->text.len, it->own);
+    it->handed = it->kind == IT_TOOL && yc_own_hands_out(it->text.p, it->text.len, it->own, it->detail);
 }
 
 /* a page's items into the thread's, where theirs is not newer; true when one of them is older than

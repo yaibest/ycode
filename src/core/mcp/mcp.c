@@ -12,6 +12,7 @@
  * The person still sees every thread, and an agent's MCP calls ask for permission as its other tools do. */
 #include "core/core_internal.h"
 #include "core/agent/roles.h"
+#include "core/bot/channel.h"
 #include "core/store.h"
 #include "core/mcp/http.h"
 #include "core/mcp/mcp.h"
@@ -541,9 +542,10 @@ static bool drain(conn *c) {
     return true;
 }
 
-void yc_mcp_memory_done(int64_t thread, const char *text, bool error) {
+void yc_mcp_memory_done(int64_t thread, const char *text, bool error, bool asked) {
     for (conn *c = conns; c; c = c->next)
         if (c->held == 4 && c->held_thread == thread) {
+            if (asked && !error) yc_owncall_ended(c->own, "waiting");
             send_tool(c, c->held_id, text, error);
             c->held = 0;
             free(c->held_id);
@@ -698,7 +700,9 @@ static void call_tool(conn *c, token *me, const char *id, yyjson_val *params) {
         char *text = NULL;
         bool error = false;
         yc_srvwait w;
-        if (yc_srvtool_call(caller, name, args, &w, &text, &error)) { send_tool(c, id, text, error); free(text); }
+        bool now = yc_srvtool_call(caller, name, args, &w, &text, &error);
+        yc_srvtool_own(caller, name, &w, c->own);
+        if (now) { send_tool(c, id, text, error); free(text); }
         else { hold(c, 7, caller->id, 3600, id); c->srv = w; }
         return;
     }
@@ -798,18 +802,23 @@ static void call_tool(conn *c, token *me, const char *id, yyjson_val *params) {
                 return;
             }
             char *now = NULL;
-            bool error = false;
+            bool error = false, later = false;
             int64_t aid = 0;
+            yc_owncall_now(c->own);   /* (what they make reaches its row: asks.c, autotool.c) */
             if (!strcmp(name, "ask_owner")) now = yc_ask_tool(caller, args, &error);
             else if (!strcmp(name, "set_purpose")) now = yc_purpose_tool(caller, args, &error);
-            else if (yc_auto_tool(caller, name, args, &now, &error, &aid)) { yc_owncall_about(c->own, YC_OWNCALL_AUTO, aid); hold(c, 6, caller->id, MCP_LOOK_SECONDS, id); c->held_auto = aid; return; }
+            else later = yc_auto_tool(caller, name, args, &now, &error, &aid);
+            yc_owncall_now(0);
+            if (later) { hold(c, 6, caller->id, MCP_LOOK_SECONDS, id); c->held_auto = aid; return; }
             send_tool(c, id, now, error);
             free(now);
             return;
         }
     }
     if (!strcmp(name, "reply")) {   /* bot step 3: a line to the channel's chat now */
-        int r = home_bot(caller) ? yc_botchan_reply_tool(caller, yyjson_get_str(yyjson_obj_get(args, "text"))) : 1;
+        int64_t chan = 0;
+        int r = home_bot(caller) ? yc_botchan_reply_tool(caller, yyjson_get_str(yyjson_obj_get(args, "text")), &chan) : 1;
+        if (chan) yc_owncall_name(c->own, yc_ch_name(yc_chan_kind(chan)));
         send_tool(c, id, r == 0 ? "Sent." : r == 1 ? "This turn was not started by a channel's message: there is nowhere to send it."
                        : r == 2 ? "At most 5 replies a turn: put the rest in your answer." : "A text is needed.", r != 0);
         return;
@@ -1110,7 +1119,7 @@ static void on_tick(uv_timer_t *h) {
         } else if (c->held == 7) {
             char *text = NULL;
             bool error = false;
-            if (yc_srvtool_poll(t, &c->srv, &text, &error)) { send_tool(c, c->held_id, text, error); free(text); c->held = 0; }
+            if (yc_srvtool_poll(t, &c->srv, &text, &error)) { yc_srvtool_own(t, NULL, &c->srv, c->own); send_tool(c, c->held_id, text, error); free(text); c->held = 0; }
         } else {
             bool working = t->status == TH_RUNNING || t->status == TH_STARTING || t->nqueue;
             if (c->held == 2 && t->loaded) answer_read(c, t);

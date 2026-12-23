@@ -68,6 +68,7 @@ static const provider PROVIDERS[] = {
     { RK_PROJECT_ICON, YC_LANE_IO, false, yc_res_project_icon, NULL, WATCH_NONE, ID_NONE, 0 },   /* batch 14 D6: extra its folder, its choice */
     { RK_PERMS, YC_LANE_IO, false, yc_res_perms, NULL, WATCH_NONE, ID_NONE, 0 },   /* no prompt: whose they are, Full Disk Access */
     { RK_WTSUMMARY, YC_LANE_GIT, true, yc_res_wtsummary, NULL, WATCH_NONE, ID_THREAD_FOLDER, 0 },   /* the delete dialog's */
+    { RK_OWN_AT, YC_LANE_DB, false, yc_res_own_at, yc_res_own_at_now, WATCH_NONE, ID_THREAD, 0 },   /* plan 25 (mcp/owncall.c) */
     { RK_TREE, YC_LANE_GIT, true, yc_res_tree, NULL, WATCH_ROOT, ID_TREE, 3000 },   /* plan 25 (git/wttrees.c) */
     { RK_PROBLEMS, YC_LANE_BULK, true, yc_res_problems, NULL, WATCH_PARENT, ID_ROOT, 0 },   /* lint step 2: a file's, with a checker */
     { RK_THREADSEARCH, YC_LANE_DB, false, yc_res_threadsearch, NULL, WATCH_NONE, ID_NONE, 0 },   /* F3: the conversations' words (FTS5) */

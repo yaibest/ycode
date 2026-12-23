@@ -25,6 +25,7 @@ static struct {
     char id[24], name[256], login[400], env[24];
     bool production;
     char path[4096];           /* the folder shown ("" until the login's home is known) */
+    char want[512];            /* where to begin instead of there: ui_srvfiles_open_at's */
     char listed[4096];         /* what the lister answered last: asked again for it, F5 */
     uint64_t listed_ver;       /* its version then; another one there: the browser is asked to list again (`version`) */
     unsigned version;
@@ -72,6 +73,12 @@ void ui_srvfiles_open(const char *id) {
     F.hidden = hidden;
     yb_snprintf(F.id, sizeof F.id, "%s", want);
     yb_snprintf(F.env, sizeof F.env, "%s", M.env);
+}
+void ui_srvfiles_open_at(const char *id, const char *folder) {
+    ui_srvfiles_open(id);
+    if (!F.open || !folder || !*folder || strlen(folder) >= sizeof F.want) return;
+    if (folder[0] == '/') yb_snprintf(F.path, sizeof F.path, "%s", folder);
+    else { yb_snprintf(F.want, sizeof F.want, "%s", folder); F.path[0] = 0; }   /* (from the home, once that is known) */
 }
 bool ui_srvfiles_shown(void) { return F.open; }
 
@@ -436,7 +443,13 @@ void ui_srvfiles_frame(cui_ctx *ui) {
     if (!F.path[0]) {   /* the login's home first: what "" resolves to */
         home = ui_res_use(dir_key(""), YC_PRIO_VISIBLE);
         const char *nl = home->blob && home->state != RS_ERROR ? strchr(home->blob, '\n') : NULL;
-        if (nl && (size_t)(nl - home->blob) < sizeof F.path) yb_snprintf(F.path, sizeof F.path, "%.*s", (int)(nl - home->blob), home->blob);
+        if (nl && (size_t)(nl - home->blob) + sizeof F.want < sizeof F.path) {
+            yb_snprintf(F.path, sizeof F.path, "%.*s", (int)(nl - home->blob), home->blob);
+            const char *rest = F.want + (F.want[0] == '~' && (!F.want[1] || F.want[1] == '/'));   /* "~", "~/logs", "logs" */
+            rest += strspn(rest, "/");
+            if (*rest) { char at[sizeof F.path]; join(at, sizeof at, rest); yb_snprintf(F.path, sizeof F.path, "%s", at); }
+            F.want[0] = 0;
+        }
     }
     const kit_palette *p = kit_pal();
     kit_modal(ui, "server-files", &F.open, .width = 1000, .height = 680) {
@@ -505,6 +518,7 @@ void ui_srvfiles_frame(cui_ctx *ui) {
 /* ---- self test ---- */
 
 int ui_srvfiles_test(int *files, int *going, int *over) { xfers_read(YC_PRIO_BACKGROUND); *files = F.files; *going = X.going; *over = X.n - X.going; return F.open && F.path[0] && !strcmp(F.listed, F.path) ? F.dirs + F.files : -1; }
+const char *ui_srvfiles_test_path(void) { return F.open ? F.path : ""; }
 void ui_srvfiles_test_go(const char *path) { yb_snprintf(F.path, sizeof F.path, "%s", path); }
 void ui_srvfiles_test_select(const char *name) { yb_snprintf(F.test_sel, sizeof F.test_sel, "%s", name ? name : ""); }
 void ui_srvfiles_test_dialog(int which, const char *field) { dialog(which); if (field) yb_snprintf(F.field, sizeof F.field, "%s", field); }

@@ -3,6 +3,7 @@
  * here until it has its answer: as long as it takes for agents whose tool calls may last (Claude Code, Codex), YC_HOLD_ACP
  * for the others, which then get a job's number to come back with. */
 #include "core/ssh/ssh.h"
+#include "core/mcp/owncall.h"
 #include "proto/sshtext.h"
 #include <stdlib.h>
 #include <string.h>
@@ -318,4 +319,43 @@ bool yc_srvtool_poll(yc_thread *t, yc_srvwait *w, char **text, bool *error) {
     if (w->op == OP_STOP) *error = false;
     *text = s;
     return true;
+}
+
+/* ---- on its row (plan 25 OT8) ---- */
+
+#define OWN_PATH 255   /* what the row has room for */
+
+static const char *how_it_stands(const yc_sshjob *j) {
+    if (j->state == YC_JOB_DONE) return j->status == YC_SRVLOG_DONE ? "done" : j->status == YC_SRVLOG_STOPPED ? "stopped" : "error";
+    return j->state == YC_JOB_ASKED || j->state == YC_JOB_NEW || j->asking ? "waiting" : "late";
+}
+
+void yc_srvtool_own(const yc_thread *t, const char *name, const yc_srvwait *w, unsigned own) {
+    if (!own) return;
+    if (name && !strcmp(name, "ssh_hosts")) {
+        for (int i = 0; i < yc_srv_count(); i++) if (yc_srvperm_sees(t, yc_srv_at(i))) yc_owncall_server(own, yc_srv_at(i)->id);
+        return;
+    }
+    yc_sshjob *j = w->job ? yc_sshjob_get(w->job) : NULL;
+    if (!j || j->thread != t->id) return;
+    const yc_sshjob *of = w->op == OP_INPUT ? yc_sshjob_get(j->target) : j;   /* (what is typed: into which command) */
+    if (!of) of = j;
+    size_t line = strcspn(of->text, "\r\n"), n = yb_utf8_cut(of->text, of->ntext, 300);
+    char *said = yc_ssh_text(of->text, n < line ? n : line), *cmd = of->sudo ? yb_printf("sudo %s", said) : yb_strdup(said);
+    const char *there = j->kind >= YC_SRVLOG_UPLOAD && j->kind <= YC_SRVLOG_LIST ? j->text : NULL, *here = j->kind == YC_SRVLOG_DOWNLOAD ? j->local : NULL;
+    if (there && strlen(there) > OWN_PATH) there = "";   /* (cut it would be another place: the row then goes nowhere) */
+    if (here && strlen(here) > OWN_PATH) here = "";
+    free(said);
+    yc_owncall_server(own, j->server);
+    yc_owncall_place(own, j->name, there, here);
+    if (of->kind == YC_SRVLOG_EXEC) yc_owncall_name(own, cmd);
+    free(cmd);
+    if (w->op != OP_OUTPUT) {
+        yc_owncall_ended(own, how_it_stands(j));
+        if (j->state == YC_JOB_DONE && j->status == YC_SRVLOG_DONE && j->kind == YC_SRVLOG_EXEC) yc_owncall_exit(own, j->exit);
+        if (j->state == YC_JOB_DONE && j->kind == YC_SRVLOG_LIST) yc_owncall_count(own, j->entries);
+    }
+    if (w->op != OP_WAIT) yc_owncall_took(own, w->op == OP_EXEC && j->began > 0 ? (j->state == YC_JOB_DONE ? j->ended : yb_now()) - j->began : 0);   /* (not what the person took to say yes) */
+    yc_owncall_about(own, YC_OWNCALL_LOG, j->log);
+    yc_owncall_about(own, YC_OWNCALL_JOB, of->id);   /* (last: these write it) */
 }

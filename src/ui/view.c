@@ -161,9 +161,10 @@ static void notifications(cui_ctx *ui) {
             ui_ask_option o[UI_ASK_OPTIONS];
             int n = ui_ask_options(t, o, UI_ASK_OPTIONS), allow = 0, reject = 0;
             for (int j = 0; j < n; j++) { allow += o[j].role == UI_ASK_ALLOW; reject += o[j].role == UI_ASK_REJECT; }
-            char body[512];
+            char body[512], what[300];
             char *detail = ui_ask_words(t);
-            yb_snprintf(body, sizeof body, "%s%s%s", t->ask_title ? yc_tr_core_rot(t->ask_title) : "", detail ? "\n" : "", detail ? detail : "");
+            ui_ask_title(t, what, sizeof what);
+            yb_snprintf(body, sizeof body, "%s%s%s", what, detail ? "\n" : "", detail ? detail : "");
             free(detail);
             yb_snprintf(id, sizeof id, "ask-%lld-%d", (long long)t->id, t->ask_seq);
             TRF(title, sizeof title, notify_ask, TS("title", name));
@@ -472,6 +473,7 @@ void view_frame(cui_ctx *ui) {
     ui_history_dialog(ui);
     ui_import_dialog(ui);
     ui_env_dialogs(ui);   /* batch 9 */
+    ui_own_frame();
     ui_srvfiles_frame(ui);   /* plan 22: a server's files */
     ui_pick_frame(ui);    /* YCode's file picker */
     ui_delete_dialog(ui);

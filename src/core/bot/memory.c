@@ -365,7 +365,7 @@ static void mem_after(void *u, bool ran) {
                          : j->why == 2 ? "That line is your owner's (a rule, a preference or a decision): only they can take it out. Ask them."
                          : j->why == 3 ? "More than one line matches: give more of its words, or the whole line."
                          : "No line of MEMORY.md matches that.";
-        yc_mcp_memory_done(j->thread, text, !ran || j->failed || (j->op == OP_FORGET && j->why != 0));
+        yc_mcp_memory_done(j->thread, text, !ran || j->failed || (j->op == OP_FORGET && j->why != 0), j->pending_only);
     } else if (j->op == OP_FORGET && j->why == 2) yc_toast(YC_T("core-memory-forget-failed"), 1);
     job_free(j);
 }

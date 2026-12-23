@@ -1,0 +1,1 @@
+web-1 list /var/log{"host":"web-1","path":"/var/log"}ok{"own":{"t":"ssh_list","srv":"webone01","log":3,"job":2,"host":"web-1","path":"/var/log","end":"done","ms":20,"n":40}}

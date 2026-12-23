@@ -18,7 +18,7 @@ bot 是常驻的助手：有自己的文件夹、记忆、自动化和对话，�
 | `core/bot/channel.h`、`channels.c`、`ch_*.c` | 渠道的接口、登记表、各个适配器（都是纯的） |
 | `core/bot/chanhost.c`、`botchan.c` | 渠道的宿主（网络、密钥、退避）；谁能问、会话对应、发件箱 |
 | `core/agent/modes.c` | 各 agent 的权限模式谁宽谁窄 |
-| `ui/views/botpage.c`、`bothome.c`、`botsettings.c`、`botmemory.c`、`botchannels.c`、`botcards.c`、`bots.c` | 页面和面板、概况、设置、记忆、渠道卡片、对话里的卡片、新建和自动化表单 |
+| `ui/views/botpage.c`、`bothome.c`、`botsettings.c`、`botmemory.c`、`botchannels.c`、`botcards.c`、`ownbot.c`、`bots.c` | 页面和面板、概况、设置、记忆、渠道卡片、对话里的卡片、bot 工具的行、新建和自动化表单 |
 | `ui/test/bottests.c` | 第 21 批的自测 |
 
 ## 记录和文件夹
@@ -89,6 +89,7 @@ bot 是常驻的助手：有自己的文件夹、记忆、自动化和对话，�
 - **上限**：每个会话 3 个问题、每个 bot 20 个，等同意的自动化 16 个；已答的留 200 行。
 - **等同意的**（自动化、“它是谁”）在同一张表里，只认“同意 / 不要”。
 - **卡片**（`botcards.c`）：core 在会话里加一条 `IT_INFO`，标题是 `auto:<id>` 或 `ask:<id>`，正文是一句完整的话（手机、旧版本照读）；桌面从 `RK_BOT` 画，总是现在的样子。
+- **卡片就在工具的那一行上**（`ownbot.c`，第 25 批）：bot 用工具建自动化、问主人时，那一行就是卡片，core 不再另加一条（`yc_owncall_card`）；同一件事只出现一次。对不上行的（ACP 晚到、调用来自没有行的地方）和 core 自己发起的（自动化被关掉、它是谁等同意）照旧加 `IT_INFO`。`set_purpose` 直接写成功的也照旧加：那一条里有写下来的全文。
 
 ## bot 页
 
@@ -109,7 +110,7 @@ bot 是常驻的助手：有自己的文件夹、记忆、自动化和对话，�
   - 不是主人的轮次加主人的类型，进“等你确认”；加事实照收，标上来源。
   - 写回前再读一次，期间被改过就重来，最多 3 次。上次被打断的，启动时按“不是主人的轮次”比对一次。
 - **编辑器里保存 `MEMORY.md` 是主人改的**，有轮次在跑时也是：主人的改动直接进记录，这一轮写的行等它结束再比对。
-- **工具** `remember`、`forget`：主人的条目只有主人的轮次能拿掉。
+- **工具** `remember`、`forget`：主人的条目只有主人的轮次能拿掉。对话里的行写记了什么、忘了什么，要等主人确认的在行尾写明；点行打开记忆面板。`list_automations` 的行打开自动化面板，`reply` 的行写发到哪个渠道。
 - **历史**每个 bot 留 1000 行，可以撤销没被后来的改动碰过的；等确认的最多 50 行。
 - **整理**（每个 bot 一个开关，每天 4 点，也能手动）：只能删掉编号的事实和加最多 6 行；连着 3 次读不出就关掉。14 天内整理掉的，不是主人的轮次又写回来时进 `memory/archive.md`。
 - **怎么送到会话**：会话启动、续接时随系统提示整份给（前 200 行、最多 32 KB）：Claude 是 `--append-system-prompt-file`，Codex 是 `developerInstructions`，pi 是 `--append-system-prompt`，ACP 拼在第一条消息前面。已经在跑的会话，下一条消息前补一段加了什么、拿掉什么（`yc_bot_memory_delta`）；它自己写的不回发。
@@ -169,6 +170,7 @@ bot 是常驻的助手：有自己的文件夹、记忆、自动化和对话，�
 |---|---|
 | BOT、BOTHOME、BOTNEW（900×700） | 记录和文件夹、主对话和 `/clear`、新建和第一次见面、`set_purpose`、`@bot` |
 | BOTPAGE（1100×600、900×700）、BOTWORK（1400×800） | bot 页的四个视图、窄窗口、动画；文件和面板、只读、编辑记忆、换 agent |
+| BOTOWN（1100×600、900×700） | 工具的行：自动化和问题的卡片在行上、只有一张；改、删、记忆、回复的行；点行打开的面板 |
 | BOTCRON、BOTASK（三次启动）、BOTCAP、AUTOMODE、RUNCAP、RESTARTAUTO | 定时、检查、bot 自己建、问主人、上限停得住、自动模式、重启 |
 | BOTFULL、BOTSPLIT（中间跑 `tests/botsplit.py`）、BOTSOFF | 完全访问和低一档、从角色拆出来、总开关 |
 | BOTMEM、BOTDELTA | 记忆的比对、确认、整理；送到会话 |
@@ -184,6 +186,7 @@ bot 是常驻的助手：有自己的文件夹、记忆、自动化和对话，�
 - 测试里删 bot 会把文件夹扔进用户自己的废纸篓：每个平台的 `yb_trash` 先看 `YCODE_TRASH_DIR`。
 - 多个请求同时来（两个按钮的回执、两条回复、下一次轮询）曾超过 4 个被拒，轮询就停了：多的排队。
 - 写了 mock ACP、实际跑在 mock Claude 上时，派活的上限曾经拿到别家 agent 的模式名：上限一律按真正跑的那个 agent 算。
+- 自动化的编号曾经会被再用：SQLite 把删掉的最后一行的编号给了下一个，对话里旧的卡片就变成了新的自动化。现在和会话、项目一样，用过的最大编号记在 `ui_state`（`automation-id-high`），不再给第二次。
 
 ## 没做的
 

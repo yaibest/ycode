@@ -277,6 +277,7 @@ typedef struct yc_sshjob {
     char note[500];                     /* for the agent: why not, how it ended */
     double at, began, ended, awake;     /* awake: when it last had what it waits for from a person (its foreground time from there) */
     bool stopping, maybe_running;
+    int entries;                        /* LIST: how many are there, those not listed too */
     bool asking;                        /* the person is asked for sudo's password now */
     int64_t bytes, given;               /* its output; as far as the agent was given it */
     char *head, *tail; size_t nhead, ntail;
@@ -324,6 +325,8 @@ bool yc_srvtool_is(const char *name);
 /* a call by t: true: answered (*text malloc'd); false: held, asked again with _poll until that answers */
 bool yc_srvtool_call(yc_thread *t, const char *name, yyjson_val *args, yc_srvwait *w, char **text, bool *error);
 bool yc_srvtool_poll(yc_thread *t, yc_srvwait *w, char **text, bool *error);
+/* plan 25 OT8: what a call is about onto its row (mcp/owncall.h): held, and again as it is answered; name NULL: held before */
+void yc_srvtool_own(const yc_thread *t, const char *name, const yc_srvwait *w, unsigned own);
 
 /* ---- srvlog.c ---- */
 

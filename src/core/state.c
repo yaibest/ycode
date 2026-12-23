@@ -3,6 +3,7 @@
  * agent does through the yc_ev_* functions; they never touch items directly. */
 #include "core/core_internal.h"
 #include "core/usage/usage.h"
+#include "present/toolrow.h"
 #include "tool/tooldetail.h"
 #include "proto/route.h"
 #include "core/mcp/mcp.h"
@@ -466,6 +467,8 @@ void yc_emit_summary(yc_thread *t) {
         m->s1 = yb_strdup(ask->title);
         m->s2 = yb_strdup(ask->input);
         bool form = ask->text.len > 3 && (!strncmp(ask->text.p, "{\"" YC_QUESTIONS_KEY "\"", strlen(YC_QUESTIONS_KEY) + 3) || yc_srvperm_token(ask->token));   /* questions, a server's: whole */
+        ya_mcp_name mcp;   /* plan 25: a call of ycode's own tools whole too: the card says each of its arguments (views/ownask.c) */
+        form = form || (ask->title && ya_mcp_name_of(ask->title, &mcp) && mcp.server_n == strlen(YB_APP.id) && !memcmp(mcp.server, YB_APP.id, mcp.server_n));
         size_t most = form ? YC_ASK_QUESTIONS : YC_ASK_DETAIL;
         size_t n = ask->text.len < most ? ask->text.len : most;
         while (n < ask->text.len && n > 0 && ((unsigned char)ask->text.p[n] & 0xC0) == 0x80) n--;   /* not inside a character */

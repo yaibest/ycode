@@ -547,7 +547,7 @@ bool ui_thread_row(cui_ctx *ui, ui_thread *t, int group, const char *place, time
         ui_project *pr = model_project(t->project);
         rp.color = pr ? ui_badge_color(pr) : 0;
         initials_of(pr ? pr->name : "", rp.initials);
-        yb_snprintf(rp.ask, sizeof rp.ask, "%s", t->ask_title ? yc_tr_core_rot(t->ask_title) : "");
+        ui_ask_title(t, rp.ask, sizeof rp.ask);
         if (act && !t->ask_title && t->sent_waiting) yb_snprintf(rp.ask, sizeof rp.ask, "%s", TR(activity_sent_waits));   /* (one it drives: opened, its card has it) */
         if (ask_at.thread == t->id) rp.ask_right = ask_at.left;
         for (char *c = rp.ask; *c; c++) if (*c == '\n') *c = ' ';
@@ -570,16 +570,17 @@ bool ui_thread_row(cui_ctx *ui, ui_thread *t, int group, const char *place, time
             }
         }
         if (r.hovered && two && (t->ask_title || t->ask_detail)) {   /* the whole request */
-            char tip[YC_ASK_DETAIL + 300];
+            char tip[YC_ASK_DETAIL + 300], what[300];
             char *detail = ui_ask_words(t);
+            ui_ask_title(t, what, sizeof what);
             char said[512];   /* its first paragraph the core's words (agy's review, batch 15): in the interface's language */
             if (detail && detail[0] == '\x01') {
                 const char *gap = strstr(detail, "\n\n");
                 yb_snprintf(said, sizeof said, "%.*s", (int)(gap ? (size_t)(gap - detail) : strlen(detail)), detail);
                 yb_snprintf(said, sizeof said, "%s", yc_tr_core_rot(said));
-                yb_snprintf(tip, sizeof tip, "%s\n%s%s", t->ask_title ? yc_tr_core_rot(t->ask_title) : "", said, gap ? gap : "");
+                yb_snprintf(tip, sizeof tip, "%s\n%s%s", what, said, gap ? gap : "");
             } else
-                yb_snprintf(tip, sizeof tip, "%s%s%s", t->ask_title ? yc_tr_core_rot(t->ask_title) : "", detail ? "\n" : "", detail ? detail : "");
+                yb_snprintf(tip, sizeof tip, "%s%s%s", what, detail ? "\n" : "", detail ? detail : "");
             free(detail);
             kit_tooltip(ui, tip, UI_K_NONE);
         } else if (r.hovered && !menu_open && model_trees_there(t)) {   /* plan 25: the worktrees its agent made */

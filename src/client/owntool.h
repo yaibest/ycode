@@ -23,6 +23,7 @@ enum {   /* the tools by what their rows are; the names are the core's (core/mcp
 };
 
 #define YC_OWN_NAME 120           /* bytes of a thing's title kept with the row (said only once the thing is gone) */
+#define YC_OWN_SRV 24             /* a server's id and its NUL (core/ssh/ssh.h) */
 #define YC_OWN_IDS 50             /* a list's threads kept; the rest counted (more) */
 #define YC_OWN_JSON_MAX (4u << 10)   /* "own" at most: past it the core shortens the list, then leaves the name out */
 #define YC_OWN_INPUT_MAX (256u << 10)   /* arguments longer than this are not read (their row stays the plain one) */
@@ -34,7 +35,11 @@ typedef struct {
     int64_t threads[YC_OWN_IDS];  /* list_threads' */
     int nthreads, more;
     int64_t wt, job, log, automation, ask;   /* 0 none */
-    char host[64], path[256], to[256];       /* a server, a path there (or a worktree's here), where a download went */
+    char host[64], path[256], to[256];       /* a server's name then, a path there (or a worktree's here), where a download went */
+    char srv[YC_OWN_SRV];                    /* the server's id */
+    char srvs[YC_OWN_IDS][YC_OWN_SRV];       /* ssh_hosts': more counts these too */
+    int nsrvs;
+    int count;                    /* a folder's entries, -1 not said */
     char name[YC_OWN_NAME + 1];   /* the thing's title when it was called */
     char line[200];               /* what was said, its first line: a message, a task, a question, a fact; "" none */
     char end[16];                 /* how it ended ("done", "error", "stopped", "waiting", "late": still at it); "" not said */
@@ -63,7 +68,7 @@ void yc_own_project_read(const char *line, size_t n, yc_own_project *out);
 
 /* only which tool (YC_OWN_*, 0 not one of ycode's): kept with a row as its content comes, asked of it every frame */
 int yc_own_tool_of(const char *title, const char *detail);
-/* a row that is work handed to another conversation (a sub-agent: its text's kind; a thread started: own), or a worktree made:
- * a card, it stays in sight whatever is folded or left out around it */
-bool yc_own_hands_out(const char *text, size_t n, int own);
+/* a row that is work handed to another conversation (a sub-agent: its text's kind; a thread started: own), a worktree made, or
+ * a bot's automation or question (its detail says which one): a card, it stays in sight whatever is folded or left out around it */
+bool yc_own_hands_out(const char *text, size_t n, int own, const char *detail);
 #endif

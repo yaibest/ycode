@@ -1,6 +1,6 @@
-/* A bot's cards in its conversation (docs/design/bot/assistant.md BT5, BT7): an automation it made, changed or deleted
- * (a note titled "auto:<id>"), and what it asks its owner ("ask:<id>": a question, or an automation it may not make by
- * itself). What they show is RK_BOT_HOME's (bothome.c reads it), so a card always says how the thing stands now; the note's own text is what is
+/* A bot's cards in its conversation (docs/design/bot/assistant.md BT5, BT7): an automation it made, changed or deleted, and
+ * what it asks its owner (a question, or an automation it may not make by itself): on the row of the call that did it (plan 25,
+ * ownbot.c), else a note titled "auto:<id>" or "ask:<id>". What they show is RK_BOT_HOME's (bothome.c reads it), so a card always says how the thing stands now; the note's own text is what is
  * read where there are no cards (the phone, an older build). It is only used by a card in view. The overview draws
  * what it asks with the same body (ui_bot_ask_body). */
 #include "ui/ui_internal.h"
@@ -176,6 +176,27 @@ void ui_bot_ask_body(cui_ctx *ui, yyjson_val *root, yyjson_val *q) {
     else question_body(ui, q);
 }
 
+static yyjson_val *thing_of(yyjson_val *root, int64_t automation, int64_t ask) {
+    return !root ? NULL : ask ? by_id(yyjson_obj_get(root, "asks"), ask) : by_id(yyjson_obj_get(root, "automations"), automation);
+}
+
+int ui_bot_card_there(const ui_bot *b, int64_t automation, int64_t ask) {
+    yyjson_val *root = ui_bot_home(b->id);
+    return !root ? 0 : thing_of(root, automation, ask) ? 1 : -1;
+}
+
+/* a card's inside: how the thing stands; not here yet: words and its place */
+void ui_bot_card_body(cui_ctx *ui, const ui_bot *b, int64_t automation, int64_t ask, const char *words, double since) {
+    yyjson_val *root = ui_bot_home(b->id), *x = thing_of(root, automation, ask);
+    double now = cui_time(ui);
+    if (now != drawn_at) { drawn_at = now; autos_drawn = asks_drawn = open_drawn = 0; }
+    if (!x) {
+        kit_text(ui, words, .small = true, .tone = KIT_TONE_DIM, .fill = true);
+        if (!root) kit_skeleton(ui, "card-wait", 2, 22, 0, now - since);
+    } else if (ask) { asks_drawn++; open_drawn += num(x, "state") == YC_ASKED_OPEN; ui_bot_ask_body(ui, root, x); }
+    else { autos_drawn++; auto_body(ui, b, x); }
+}
+
 /* chat.c: a note with a card, drawn; false: an ordinary one (or one whose thing is not there any more: its words) */
 bool ui_bot_card(cui_ctx *ui, const ui_thread *t, const ui_item *it, const char *text) {
     bool of_auto = it->title && !strncmp(it->title, "auto:", 5), of_ask = it->title && !strncmp(it->title, "ask:", 4);
@@ -183,24 +204,18 @@ bool ui_bot_card(cui_ctx *ui, const ui_thread *t, const ui_item *it, const char 
     const ui_bot *b = ui_bot_page_bot(t);
     if (!b) return false;
     int64_t id = strtoll(strchr(it->title, ':') + 1, NULL, 10), key = ((int64_t)1 << 61) | ((t->id & 0xffffffff) << 24) | (it->seq & 0xffffff);
-    yyjson_val *root = ui_bot_home(b->id), *a = root && of_auto ? by_id(yyjson_obj_get(root, "automations"), id) : NULL, *q = root && of_ask ? by_id(yyjson_obj_get(root, "asks"), id) : NULL;
-    if (root && !a && !q) {   /* deleted since, or an old question: the note, and that it is gone */
+    if (ui_bot_card_there(b, of_auto ? id : 0, of_ask ? id : 0) < 0) {   /* deleted since, or an old question: the note, and that it is gone */
         char line[600];
         yb_snprintf(line, sizeof line, "%s%s%s", yc_tr_core_rot(text), of_auto && !strstr(text, "core-auto-deleted") ? " \xc2\xb7 " : "", of_auto && !strstr(text, "core-auto-deleted") ? TR(bot_card_deleted) : "");
         kit_text(ui, line, .small = true, .tone = KIT_TONE_DIM, .fill = true);
         return true;
     }
     double now = cui_time(ui), since = now - ui_chat_first_shown(key, now);
-    if (now != drawn_at) { drawn_at = now; autos_drawn = asks_drawn = open_drawn = 0; }
     float in = since >= 0.22 ? 1 : (float)(since / 0.22);
     if (in < 1) cui_request_wakeup(ui, 1.0f / 60);
     const kit_palette *p = kit_pal();
     cui_column(ui, .width = CUI_FILL, .pad = 12, .gap = 8, .bg = kit_c(p->group_bg), .border = 1, .border_color = kit_over(p->group_bg, p->popup_border), .radius = 8, .opacity = in < 0.02f ? 0.02f : in) {
-        if (!root) {   /* not here yet: the note's words, and the card's place */
-            kit_text(ui, yc_tr_core_rot(text), .small = true, .tone = KIT_TONE_DIM, .fill = true);
-            kit_skeleton(ui, "card-wait", 2, 22, 0, now - since);
-        } else if (a) { autos_drawn++; auto_body(ui, b, a); }
-        else { asks_drawn++; open_drawn += num(q, "state") == YC_ASKED_OPEN; ui_bot_ask_body(ui, root, q); }
+        ui_bot_card_body(ui, b, of_auto ? id : 0, of_ask ? id : 0, yc_tr_core_rot(text), since);
     }
     return true;
 }

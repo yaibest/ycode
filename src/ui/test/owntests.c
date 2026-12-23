@@ -6,6 +6,7 @@
 #include "client/owntool.h"
 #include "client/res.h"
 #include "base/util.h"
+#include "os/fs.h"
 #include "proto/link.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -63,7 +64,7 @@ static ui_thread *start_with(ui_thread *t, const char *agent, const char *text) 
     "{\"tool\":\"start_thread\",\"args\":{\"task\":\"child: nothing seven\",\"agent\":\"mock-claude\",\"worktree\":false,\"notify\":false}}]"
 
 static bool tools_test(ui_thread *t) {
-    static int phase, told, late, unsaid, plain, words, cards, many, sub, beside, swapped, shut, listed, counted, gone, first;
+    static int phase, told, late, unsaid, plain, words, cards, many, sub, beside, swapped, shut, listed, counted, gone, back, first;
     static int64_t th, kid, other;
     static double at;
     static bool panel, side;   /* as they were: both shut here, so the conversation has room for one beside it */
@@ -170,8 +171,26 @@ static bool tools_test(ui_thread *t) {
         if (x && w->sub_view != x->id) { w->sub_view = x->id; at = yb_now(); return true; }
         if (STILL_WAITING(!own_row(x, YC_OWN_READ, 0), at, 5)) return true;
         sub = about(own_row(x, YC_OWN_READ, 0), &o) && o.thread == kid;
-        phase = 11; break;
+        ui_select_thread(kid);
+        at = yb_now(); phase = 20; break;
     }
+    case 20:   /* OT11: a conversation sent out: from its title to the row that sent it */
+        if (yb_now() - at < 1.0) return true;
+        selftest_shot("owntools-sent");
+        phase = 21; break;
+    case 21:
+        if (selftest_shooting()) return true;
+        ui_own_go(th, "thread", kid);
+        at = yb_now(); phase = 22; break;
+    case 22: {
+        const ui_item *three = own_row(w, YC_OWN_START, 2);
+        if (STILL_WAITING(!ui_own_test_way(), at, 5)) return true;
+        back = three && ui_own_test_way() == three->seq && M.selected == th;
+        if (yb_now() - at < 0.8) return true;
+        selftest_shot("owntools-back");
+        phase = 23; break;
+    }
+    case 23: if (selftest_shooting()) return true; at = yb_now(); phase = 11; break;
     case 11: {
         const char *line = NULL;
         unsigned long calls = 0, placed = 0, came = 0, dropped = 0;
@@ -195,8 +214,8 @@ static bool tools_test(ui_thread *t) {
         phase = 14; break;
     default:
         if (selftest_shooting()) return true;
-        fprintf(stderr, "selftest: owntools told=%d late=%d unsaid=%d plain=%d words=%d cards=%d many=%d beside=%d swapped=%d shut=%d listed=%d sub=%d counted=%d gone=%d\n",
-                told, late, unsaid, plain, words, cards, many, beside, swapped, shut, listed, sub, counted, gone);
+        fprintf(stderr, "selftest: owntools told=%d late=%d unsaid=%d plain=%d words=%d cards=%d many=%d beside=%d swapped=%d shut=%d listed=%d sub=%d back=%d counted=%d gone=%d\n",
+                told, late, unsaid, plain, words, cards, many, beside, swapped, shut, listed, sub, back, counted, gone);
         for (int k = M.nthreads - 1; k >= 0; k--)
             if (M.threads[k]->id == th || M.threads[k]->origin == th) ui_cmd(CMD_DELETE_THREAD, 0, M.threads[k]->id, NULL, NULL, 0, 0);
         M.diff_open = panel; M.sidebar_shown = side;
@@ -329,8 +348,145 @@ static bool real_test(ui_thread *t) {
     return true;
 }
 
+/* OWNASK (OT10): the request to call one of ycode's tools: the card says who is to do what and every argument, one nobody
+ * knows too; a title in words where it is one line; allowed from a row or a notification only what a line says whole. Mock
+ * Claude's calls (each refused, one allowed), then mock Codex's, whose question carries the arguments */
+#define ASKS 7
+static const struct { const char *shot, *title, *rows[9]; bool whole; } ASK[ASKS] = {
+    { "ownask-start", "Send work to a new conversation: Fix the parser", { "Who=Tester \xc2\xb7 Mock Claude \xc2\xb7 default \xc2\xb7 high|", "Permissions=Plan|", "Where=a new worktree of its own|", "Task=Fix the parser\n", "Reports back=no|", "deadline={\"day\":5}|" }, false },
+    { "ownask-start-short", "Send work to a new conversation: tidy up", { "Who=Mock Claude|", "Permissions=the same as this conversation\xe2\x80\x99s|", "Where=the project\xe2\x80\x99s folder|" }, false },
+    { "ownask-send", "Write to another conversation: ", { "Conversation=", "Message=look again\nand more|", "Into the running turn=yes|" }, false },
+    { "ownask-stop", "Stop another conversation: ", { "Conversation=" }, true },
+    { "ownask-tree", "Make a worktree: fix it", { "Branch=ycode/fix-it-", "Starts from=", "Uncommitted changes=copied into it|", "Setup=does not run, you have not agreed to it: echo set|" }, false },
+    { "ownask-read", "Read another conversation: ", { "Conversation=" }, true },
+    { "ownask-codex", "Send work to a new conversation: Fix the parser:", { "Who=Mock Claude|", "Permissions=", "Task=Fix the parser:\n\n- the crash", "priority=high|" }, false },
+};
+
+static bool ask_test(ui_thread *t) {
+    static int phase, at_ask, shown, said, whole, rows, words, fits, other, codex, seen;
+    static int64_t th, was, project, target;
+    static double at;
+    static bool panel;
+    static char run_json[800];
+    ui_thread *w = th > 0 ? model_thread(th) : NULL;
+    switch (phase) {
+    case 0: {
+        if (!t) return true;
+        panel = M.diff_open; M.diff_open = false;
+        project = t->project;
+        yb_snprintf(run_json, sizeof run_json, "%s/.ycode", model_project(project)->path);
+        yb_fs_mkdirs(run_json, YB_FS_SHARED, NULL);
+        yb_snprintf(run_json, sizeof run_json, "%s/.ycode/run.json", model_project(project)->path);
+        static const char setup[] = "{\"worktree\":{\"setup\":\"echo set\"}}";
+        yb_fs_write_atomic(run_json, setup, sizeof setup - 1, YB_FS_SHARED, NULL);
+        yc_msg *m = yc_msg_new(CMD_ROLE);
+        m->i1 = YC_ROLE_SET;
+        m->blob = yb_strdup("{\"id\":\"tester\",\"name\":\"Tester\",\"agent\":\"mock\",\"background\":\"You test.\"}");
+        m->nblob = strlen(m->blob);
+        yc_core_send(m);
+        at = yb_now(); phase = 1; break;
+    }
+    case 1: {
+        if (STILL_WAITING(!ui_role_find("tester"), at, 10)) return true;
+        char *ops = yb_printf("ycode ops: ownask.json ["
+            "{\"tool\":\"start_thread\",\"ask\":true,\"args\":{\"task\":\"Fix the parser\\n\\nThree crashes the fuzzer found, each with its input in `tests/fuzz/corpus`:\\n\\n1. an empty file\\n2. a heading that never ends, "
+                "and a line long enough to be wrapped more than once in a window as narrow as this one\\n3. a table with no rows\\n\\n```c\\nif (n == 0) return NULL;\\n```\\n\\nKeep the public interface. Run `tests/run.sh` and say what failed.\","
+                "\"role\":\"tester\",\"agent\":\"mock-claude\",\"model\":\"default\",\"effort\":\"high\",\"mode\":\"plan\",\"worktree\":true,\"notify\":false,\"deadline\":{\"day\":5}}},"
+            "{\"tool\":\"start_thread\",\"ask\":true,\"args\":{\"task\":\"tidy up\",\"agent\":\"mock-claude\",\"worktree\":false}},"
+            "{\"tool\":\"send_to_thread\",\"ask\":true,\"args\":{\"thread_id\":%lld,\"message\":\"look again\\nand more\",\"steer\":true}},"
+            "{\"tool\":\"stop_thread\",\"ask\":true,\"args\":{\"thread_id\":%lld}},"
+            "{\"tool\":\"create_worktree\",\"ask\":true,\"args\":{\"name\":\"fix it\",\"carry\":true}},"
+            "{\"tool\":\"read_thread\",\"ask\":true,\"args\":{\"thread_id\":%lld}},"
+            "{\"tool\":\"mcp__linear__create_issue\",\"own\":true,\"says\":\"ok\",\"ask\":true,\"args\":{\"title\":\"The parser crashes\",\"team\":\"core\"}}]", (long long)t->id, (long long)t->id, (long long)t->id);
+        was = target = t->id;
+        start_with(t, "mock-claude", ops);
+        free(ops);
+        at = yb_now(); phase = 2; break;
+    }
+    case 2:
+        if (STILL_WAITING(!t || t->id == was, at, 10)) return true;
+        th = t ? t->id : 0; at = yb_now(); phase = 3; break;
+    case 3: {   /* a request, its card drawn: what it says */
+        if (STILL_WAITING(!w || !w->ask_seq || w->ask_seq == seen, at, 20)) return true;
+        if (!w) { phase = 6; break; }
+        static double came;   /* (its fade in) */
+        static int64_t came_of;
+        if (came_of != w->id * 1000 + w->ask_seq) { came_of = w->id * 1000 + w->ask_seq; came = yb_now(); }
+        if (yb_now() - came < 0.6) return true;
+        if (codex == 1) { codex = 2; at_ask = ASKS - 1; }
+        char title[300];
+        ui_ask_title(w, title, sizeof title);
+        if (at_ask == ASKS - 1 && codex != 2) {   /* (after Claude's: another server's tool, not in the table) */
+            other += !strcmp(title, "linear \xc2\xb7 create_issue") && !ui_own_ask_words(w) && ui_ask_whole(w);
+            selftest_shot("ownask-other");
+            phase = 4; break;
+        }
+        if (at_ask == ASKS) { other += !strcmp(title, "linear \xc2\xb7 create_issue") && w->ask_detail && strstr(w->ask_detail, "The parser crashes"); phase = 4; break; }
+        const char *drew;
+        char *all = ui_own_ask_words(w);
+        int n = ui_own_ask_test(&drew);
+        bool rows_ok = true, words_ok = all != NULL;
+        for (int i = 0; i < 9 && ASK[at_ask].rows[i]; i++) {
+            const char *want = ASK[at_ask].rows[i];
+            if (!strstr(drew, want)) { rows_ok = false; fprintf(stderr, "selftest: ownask %s: not there: %s\n", ASK[at_ask].shot, want); }
+            char label[80];
+            yb_snprintf(label, sizeof label, "%.*s", (int)strcspn(want, "="), want);
+            if (!all || !strstr(all, label)) words_ok = false;
+        }
+        if (!rows_ok) fprintf(stderr, "selftest: ownask %s drew %d: %s\n", ASK[at_ask].shot, n, drew);
+        free(all);
+        const ui_thread *about_it = model_thread(target);   /* (a conversation by its name) */
+        bool named = ASK[at_ask].title[strlen(ASK[at_ask].title) - 1] != ' ' || (about_it && about_it->title && !strncmp(title + strlen(ASK[at_ask].title), about_it->title, strcspn(about_it->title, "\n")));
+        bool title_ok = !strncmp(title, ASK[at_ask].title, strlen(ASK[at_ask].title)) && named;
+        if (!title_ok) fprintf(stderr, "selftest: ownask %s titled \"%s\"\n", ASK[at_ask].shot, title);
+        shown++;
+        said += title_ok; rows += rows_ok; words += words_ok;
+        whole += ui_ask_whole(w) == ASK[at_ask].whole;
+        cui_rect card, area, body;   /* the card inside the conversation, its buttons with it */
+        ui_chat_test_card_fit(&card, &area, &body);
+        fits += card.h > 0 && card.y >= area.y - 1 && card.y + card.h <= area.y + area.h + 1 && card.x >= area.x - 1 && card.x + card.w <= area.x + area.w + 1;
+        selftest_shot(ASK[at_ask].shot);
+        phase = 4; break;
+    }
+    case 4: {
+        if (selftest_shooting()) return true;
+        ui_ask_option o[UI_ASK_OPTIONS];
+        int n = ui_ask_options(w, o, UI_ASK_OPTIONS), role = codex ? UI_ASK_ALLOW : UI_ASK_REJECT;
+        seen = w->ask_seq;
+        for (int i = 0; i < n; i++) if (o[i].role == role) { ui_ask_answer(w, o[i].id); break; }
+        at_ask++;
+        at = yb_now();
+        phase = at_ask < ASKS || (codex && at_ask == ASKS) ? 3 : 5;
+        break;
+    }
+    case 5:   /* Claude's done: each row answered in words; then Codex's */
+        if (STILL_WAITING(!w || ui_thread_busy(w), at, 20)) return true;
+        if (codex) { phase = 6; break; }
+        selftest_shot("ownask-answered");
+        codex = 1;
+        phase = 51; break;
+    case 51:
+        if (selftest_shooting()) return true;
+        was = th; th = 0; seen = 0;
+        start_with(t, "mock-codex", "ask to call two tools");
+        at = yb_now(); phase = 2; break;
+    default: {
+        bool answered = false;   /* Codex went on with both */
+        for (int i = 0; w && i < w->nitems; i++) answered = answered || (w->items[i].kind == IT_TEXT && w->items[i].text.p && strstr(w->items[i].text.p, "calls: accept accept"));
+        fprintf(stderr, "selftest: ownask shown=%d said=%d rows=%d words=%d whole=%d fits=%d other=%d answered=%d\n", shown, said, rows, words, whole, fits, other, answered);
+        ui_cmd(CMD_DELETE_THREAD, 0, was, NULL, NULL, 0, 0);
+        ui_cmd(CMD_DELETE_THREAD, 0, th, NULL, NULL, 0, 0);
+        yb_fs_remove(run_json, NULL);
+        M.diff_open = panel;
+        selftest_done("YCODE_SELFTEST_OWNASK");
+    }
+    }
+    return true;
+}
+
 bool selftest_own(void) {
     ui_thread *t = model_thread(M.selected);
+    if (getenv("YCODE_SELFTEST_OWNASK")) return ask_test(t);
     if (getenv("YCODE_SELFTEST_OWNMANY")) return many_test(t);
     if (getenv("YCODE_SELFTEST_OWNREAL")) return real_test(t);
     if (getenv("YCODE_SELFTEST_OWNTOOLS")) return tools_test(t);

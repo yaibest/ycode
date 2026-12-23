@@ -5,6 +5,7 @@
  * KIT_CARD_BODY_SHUT, opened up to KIT_CARD_BODY_OPEN in a scroll of its own). The cards come from the item's input
  * (msgcard_data.c), read once per item and kept (MSG_CACHE); the numbers are the core's, as of when it was sent. */
 #include "ui/views/msgcard_data.h"
+#include "ui/views/chat_internal.h"
 #include <ykit/kit.h>
 #include <ykit/msgcard.h>
 #include "ui/ui_internal.h"
@@ -148,9 +149,9 @@ static void card_actions(cui_ctx *ui, void *u) {   /* after the fold link: the t
     if (l->from_driver) {   /* the thread driving it: there */
         char o[200];
         TRF(o, sizeof o, chat_card_open_from, TS("name", l->name));
-        if (kit_link(ui, "open", o)) ui_select_thread(x->id);
+        if (kit_link(ui, "open", o)) ui_own_go(x->id, "thread", l->t->id);   /* (to where it sent it out) */
     } else {   /* its whole conversation beside this one (one it drives; one taken over since is still there to read) */
-        if (kit_link(ui, "open", TR(chat_agent_open))) l->t->sub_view = l->t->sub_view == x->id ? 0 : x->id;
+        if (kit_link(ui, "open", ui_chat_host(l->t)->sub_view == x->id ? TR(chat_own_close) : TR(chat_agent_open))) ui_chat_beside(l->t, x->id);
     }
 }
 
@@ -248,7 +249,7 @@ int ui_msgcard_queued(cui_ctx *ui, ui_thread *t, const yc_card_view *cards, int 
             cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER, .wrap = true) {
                 ui_thread *x = c->thread ? model_thread(c->thread) : NULL;
                 if (kit_chip(ui, "who", .label = name, .brand = c->agent[0] ? c->agent : NULL, .avatar = has_av ? &av : NULL, .inert = !x, .tip = x ? TR(chat_agent_open) : NULL) && x)
-                    t->sub_view = t->sub_view == x->id ? 0 : x->id;
+                    ui_chat_beside(t, x->id);
                 kit_text(ui, end ? end : kind_label(c), .small = true, .tone = tone, .nowrap = true);
                 if (worker[0] && strcmp(worker, name)) kit_text(ui, worker, .small = true, .tone = KIT_TONE_MUTED, .nowrap = true);
                 if (took[0]) kit_text(ui, took, .small = true, .tone = KIT_TONE_MUTED, .nowrap = true);

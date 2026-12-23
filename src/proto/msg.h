@@ -483,7 +483,7 @@ enum { YC_BG_END_LEFT, YC_BG_END_DONE, YC_BG_END_FAILED, YC_BG_END_TIMEOUT, YC_B
 #define YC_DOCK_ASKS 5      /* EV_PROJECT_SUMMARY's threads stopped on an error, waiting, running, to review: this many of each listed; past them, counted only */
 #define YC_DOCK_TITLE 80    /* ...their titles cut at this many bytes (whole characters) */
 #define YC_SUBAGENTS 16     /* EV_SUMMARY's sub-agents of a turn; past them, not listed (their rows are still there) */
-#define YC_ASK_DETAIL 400   /* EV_SUMMARY s3: the rest of a long command is cut (the thread has it whole) */
+#define YC_ASK_DETAIL 400   /* EV_SUMMARY s3: the rest of a long command is cut (the thread has it whole). Questions, a server's request and a call of ycode's own tools: YC_ASK_QUESTIONS */
 /* A request that asks questions (Claude's AskUserQuestion, Codex's request_user_input): its detail is
  *   {"ycode.questions":[{"id","header","question","multi":bool,"other":bool,"secret":bool,"options":[{"label","description"}]}]}
  * (core/state.c yc_ev_question), the same for every driver; the UI draws it as a form (ui/views/question.c). Its answer is
@@ -753,6 +753,9 @@ enum {
     RK_TREE,           /* plan 25 (core/git/wttrees.c): id a worktree attached to a thread (EV_TREES' id): "files \t uncommitted \t ahead \t
                           behind": files that differ from where it began, those not committed, commits past it, its base's commits it
                           does not have (-1 not known). Computed for the ones a client shows */
+    RK_OWN_AT,         /* plan 25 OT11 (core/mcp/owncall.c): id a thread; path "log=<n>" or "thread=<n>": which row of it, or of its
+                          sub-agents, is the call of ycode's tools that did that on a server, or that sent that thread out: "thread \t
+                          seq", "0 \t 0" none. As of when it was asked for: a client asks again (ui_res_refresh) each time it needs it */
     RK_KINDS
 };
 #define YC_FILEHEAD_MAX (1u << 20)

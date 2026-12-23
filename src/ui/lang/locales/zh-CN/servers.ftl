@@ -201,6 +201,7 @@ srvlog-by-you-short = 你
 srvlog-by-rule-short = 规则放行
 srvlog-by-level-short = 全部放行
 srvlog-in-thread = 会话“{ $title }”
+srvlog-to-thread = 到会话里
 srvlog-no-output = 没有输出。
 srvlog-cut = … 一共 { $bytes }，中间的没有保留 …
 cmd-servers = 服务器…

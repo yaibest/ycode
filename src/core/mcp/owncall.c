@@ -10,6 +10,9 @@
  * A call may come before its row does: it is kept (at most OWN_WAITING a thread, the oldest let go) until yc_ev_tool makes it. */
 #include "core/core_internal.h"
 #include "core/mcp/owncall.h"
+#include "core/bot/toolargs.h"
+#include "core/res.h"
+#include "core/store.h"
 #include "core/ssh/ssh.h"
 #include "tool/tooldetail.h"
 #include <stdlib.h>
@@ -18,6 +21,7 @@
 #define OWN_WAITING 32          /* a thread's calls no row was found for; past it the oldest is let go (its row stays plain) */
 #define OWN_IDS 50              /* a list's threads kept; the rest counted */
 #define OWN_NAME 120
+#define OWN_SRV 24              /* a server's id (ssh.h) */
 #define OWN_MAX (4u << 10)      /* the JSON's bytes at most: past it the list halved, then the name, then the paths left out */
 #define OWN_LOOK 400            /* rows looked at from the end for a call's own: a turn's last ones */
 
@@ -38,6 +42,8 @@ typedef struct own_call {
     int nids, more;
     int64_t what[YC_OWNCALL_ASK + 1];
     char host[64], path[256], to[256], name[OWN_NAME + 1], end[12];
+    char srv[OWN_IDS][OWN_SRV]; /* the servers: one, or ssh_hosts' */
+    int nsrvs, count;           /* count: a folder's entries, -1 not said */
     bool exit_known;
     int exit;
     long ms;                    /* -1 not yet */
@@ -82,6 +88,12 @@ static char *own_json(const own_call *c, int ids, bool name, bool paths) {
         if (c->more + c->nids - ids > 0) yyjson_mut_obj_add_int(d, o, "more", c->more + c->nids - ids);
     }
     static const char *const keys[] = { [YC_OWNCALL_WT] = "wt", [YC_OWNCALL_JOB] = "job", [YC_OWNCALL_LOG] = "log", [YC_OWNCALL_AUTO] = "auto", [YC_OWNCALL_ASK] = "ask" };
+    if (c->nsrvs && !strcmp(c->tool, "ssh_hosts")) {
+        yyjson_mut_val *arr = yyjson_mut_arr(d);
+        for (int i = 0; i < c->nsrvs; i++) yyjson_mut_arr_add_str(d, arr, c->srv[i]);
+        yyjson_mut_obj_add_val(d, o, "srvs", arr);
+        if (c->more) yyjson_mut_obj_add_int(d, o, "more", c->more);
+    } else if (c->nsrvs) yyjson_mut_obj_add_str(d, o, "srv", c->srv[0]);
     for (int i = 0; i <= YC_OWNCALL_ASK; i++) if (c->what[i]) yyjson_mut_obj_add_sint(d, o, keys[i], c->what[i]);
     if (c->host[0]) yyjson_mut_obj_add_str(d, o, "host", c->host);
     if (paths && c->path[0]) yyjson_mut_obj_add_str(d, o, "path", c->path);
@@ -90,6 +102,7 @@ static char *own_json(const own_call *c, int ids, bool name, bool paths) {
     if (c->end[0]) yyjson_mut_obj_add_str(d, o, "end", c->end);
     if (c->exit_known) yyjson_mut_obj_add_int(d, o, "exit", c->exit);
     if (c->ms >= 0) yyjson_mut_obj_add_sint(d, o, "ms", c->ms);
+    if (c->count >= 0) yyjson_mut_obj_add_int(d, o, "n", c->count);
     char *s = yyjson_mut_write(d, 0, NULL);
     yyjson_mut_doc_free(d);
     if (!s) abort();
@@ -205,7 +218,7 @@ unsigned yc_owncall_begin(yc_thread *caller, const char *tool, yyjson_val *args,
     c->no = last_no;
     c->caller = caller->id;
     c->began = yb_now();
-    c->ms = -1;
+    c->ms = c->count = -1;
     put(c->tool, sizeof c->tool, tool);
     const char *num = yyjson_get_str(yyjson_obj_get(meta, "claudecode/toolUseId"));
     if (!num) num = yyjson_get_str(yyjson_obj_get(meta, "callId"));
@@ -214,6 +227,10 @@ unsigned yc_owncall_begin(yc_thread *caller, const char *tool, yyjson_val *args,
     yyjson_val *v = yyjson_obj_get(args, "thread_id");
     const yc_thread *t = yyjson_is_int(v) ? yc_thread_get(yyjson_get_sint(v)) : !strcmp(tool, "tell_driver") && caller->driven > 0 ? yc_thread_get(caller->driven) : NULL;
     if (t && !t->parent) { c->thread = t->id; c->thread_said = true; put(c->name, sizeof c->name, t->title); }
+    if (!strcmp(tool, "update_automation") || !strcmp(tool, "delete_automation")) {   /* (one of its own only: the tool refuses another's) */
+        int64_t id = yc_arg_id(args, "id");
+        if (id && yc_auto_bot(id) == yc_bot_of_project(caller->project)) put(c->name, sizeof c->name, yc_auto_name(id));
+    }
     put(c->host, sizeof c->host, yyjson_get_str(yyjson_obj_get(args, "host")));
     put(c->path, sizeof c->path, yyjson_get_str(yyjson_obj_get(args, "path")));
     if (!strncmp(tool, "ssh_", 4)) {
@@ -239,7 +256,7 @@ static void over(own_call *c) {
 void yc_owncall_end(unsigned no, bool error) {
     own_call *c = call_of(no);
     if (!c) return;
-    c->ms = (long)((yb_now() - c->began) * 1000);
+    if (c->ms < 0) c->ms = (long)((yb_now() - c->began) * 1000);
     if (error) put(c->end, sizeof c->end, "error");
     say(c);
     over(c);
@@ -285,6 +302,24 @@ void yc_owncall_place(unsigned no, const char *host, const char *path, const cha
     if (to) put(c->to, sizeof c->to, to);
 }
 
+void yc_owncall_server(unsigned no, const char *id) {
+    own_call *c = call_of(no);
+    if (!c) return;
+    if (strcmp(c->tool, "ssh_hosts")) c->nsrvs = 0;
+    if (c->nsrvs < OWN_IDS) put(c->srv[c->nsrvs++], OWN_SRV, id);
+    else c->more++;
+}
+
+void yc_owncall_count(unsigned no, int n) {
+    own_call *c = call_of(no);
+    if (c) c->count = n;
+}
+
+void yc_owncall_took(unsigned no, double seconds) {
+    own_call *c = call_of(no);
+    if (c) c->ms = seconds > 0 ? (long)(seconds * 1000) : 0;
+}
+
 void yc_owncall_ended(unsigned no, const char *how) {
     own_call *c = call_of(no);
     if (c) put(c->end, sizeof c->end, how);
@@ -294,6 +329,21 @@ void yc_owncall_exit(unsigned no, int code) {
     own_call *c = call_of(no);
     if (c) { c->exit = code; c->exit_known = true; }
 }
+
+static unsigned now_no;
+void yc_owncall_now(unsigned no) { now_no = no; }
+
+bool yc_owncall_card(const yc_thread *t, int what, int64_t id, const char *name) {
+    own_call *c = call_of(now_no);
+    if (!c || c->caller != t->id || what < 0 || what > YC_OWNCALL_ASK) return false;
+    put(c->name, sizeof c->name, name);
+    if (c->row_thread != t->id) return false;   /* (a sub-agent's row: the card belongs in the conversation) */
+    c->what[what] = id;
+    say(c);
+    return true;
+}
+
+void yc_owncall_waits(void) { yc_owncall_ended(now_no, "waiting"); }
 
 void yc_owncall_turn_ended(yc_thread *t) {
     for (own_call *c = calls, *next; c; c = next) {
@@ -316,4 +366,78 @@ yc_owncall_stats yc_owncall_counts(void) {
     ST.waiting = 0;
     for (own_call *c = calls; c; c = c->next) ST.waiting += c->row_thread == 0;
     return ST;
+}
+
+/* ---- RK_OWN_AT: which row a thing came from (OT11) ---- */
+
+typedef struct { bool log; int64_t id, thread; int seq; } where;
+
+static bool number_is(const char *own, const char *key, int64_t id) {   /* "key":id in a row's own words */
+    char want[48];
+    int n = yb_snprintf(want, sizeof want, "\"%s\":%lld", key, (long long)id);
+    for (const char *p = strstr(own, want); p; p = strstr(p + n, want)) if (p[n] < '0' || p[n] > '9') return true;
+    return false;
+}
+
+/* is it the row of the call that did that: not of one that waited for it, read it or stopped it (a server's), nor of one that only
+ * wrote to the thread; a row from before "own" was: a thread's start by its answer */
+static bool row_is(const where *w, const char *title, const char *output, const char *detail) {
+    const char *own = detail ? strstr(detail, "\"own\":{\"t\":\"") : NULL, *tool = own ? own + 12 : NULL;
+    if (tool && w->log) return !strncmp(tool, "ssh_", 4) && strncmp(tool, "ssh_wait\"", 9) && strncmp(tool, "ssh_output\"", 11) && strncmp(tool, "ssh_stop\"", 9) && number_is(tool, "log", w->id);
+    if (tool) return !strncmp(tool, "start_thread\"", 13) && number_is(tool, "thread", w->id);
+    static const char said[] = "Started thread ";
+    const char *p = !w->log && title && strstr(title, "start_thread") && output ? strstr(output, said) : NULL;
+    return p && p - output < 64 && strtoll(p + sizeof said - 1, NULL, 10) == w->id;
+}
+
+static bool where_of(yc_rkey key, where *w) {
+    memset(w, 0, sizeof *w);
+    const char *p = key.path ? key.path : "";
+    w->log = !strncmp(p, "log=", 4);
+    if (!w->log && strncmp(p, "thread=", 7)) return false;
+    w->id = strtoll(p + (w->log ? 4 : 7), NULL, 10);
+    return w->id > 0;
+}
+
+static char *said_where(const where *w, size_t *n) {
+    char *s = yb_printf("%lld\t%d", (long long)w->thread, w->seq);
+    *n = strlen(s);
+    return s;
+}
+
+/* the last rows of the thread and of its sub-agents' that are in memory: one just made is not in the database yet */
+char *yc_res_own_at_now(yc_rkey key, size_t *n, char **err) {
+    where w;
+    if (!yc_thread_get(key.id)) { *err = yb_strdup(YC_T("core-no-thread")); return NULL; }
+    if (!where_of(key, &w)) return said_where(&w, n);   /* (none: what was asked is not one of these) */
+    for (yc_thread *t = CORE.threads; t; t = t->next) {
+        if (!t->loaded || (t->id != key.id && t->parent != key.id)) continue;
+        for (int i = t->nitems - 1; i >= 0 && i >= t->nitems - OWN_LOOK; i--) {
+            const yc_item *it = &t->items[i];
+            if (it->kind != IT_TOOL || !row_is(&w, it->title, it->output, it->detail)) continue;
+            w.thread = t->id;
+            w.seq = it->seq;
+            return said_where(&w, n);
+        }
+    }
+    return NULL;   /* the database's */
+}
+
+static bool take_row(void *u, int64_t thread, int seq, const char *title, const char *output, const char *detail) {
+    where *w = u;
+    if (!row_is(w, title, output, detail)) return false;
+    w->thread = thread;
+    w->seq = seq;
+    return true;
+}
+
+char *yc_res_own_at(const char *root, yc_rkey key, const char *extra, size_t *n, char **err) {
+    (void)root; (void)extra; (void)err;
+    where w;
+    if (where_of(key, &w)) {
+        char has[48];
+        yb_snprintf(has, sizeof has, "\"%s\":%lld", w.log ? "log" : "thread", (long long)w.id);
+        yc_store_find_row(key.id, has, w.log ? "\x01" : "start_thread", take_row, &w);   /* (a log's: by its number only) */
+    }
+    return said_where(&w, n);
 }

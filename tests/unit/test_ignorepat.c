@@ -3,6 +3,7 @@
  * limits on untrusted text; and a pattern of many stars on a long path stays fast. */
 #include "unit.h"
 #include "text/ignorepat.h"
+#include "proto/wtname.h"
 #include "base/util.h"
 #include "core/core_internal.h"
 #include <stdlib.h>

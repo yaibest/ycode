@@ -127,9 +127,9 @@ def say(text):   # the driver takes text from the stream (--include-partial-mess
           "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": text}}})
     assistant([{"type": "text", "text": text}])
 
-def tool_result(tool_id, text, parent=None, fields=None):   # fields: the CLI's own (tool_use_result)
+def tool_result(tool_id, text, parent=None, fields=None, error=False):   # fields: the CLI's own (tool_use_result)
     send({"type": "user", "parent_tool_use_id": parent, **({"tool_use_result": fields} if fields else {}),
-          "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": tool_id, "content": text}]}})
+          "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": tool_id, "content": text, **({"is_error": True} if error else {})}]}})
 
 NAMED = []   # the last message that named roles (J10)
 
@@ -338,6 +338,7 @@ def server_ops(text):   # plan 22 (tests/ssh/exec-check.sh): "ycode ops: <file> 
         if op.get("late"): threading.Timer(0.6, row).start()
         else: row()
         if op.get("ask"): asked(tu, full, args, slot)
+        if slot.get("asked") == "deny": tool_result(tu, "The user doesn't want to proceed with this tool use.", agent, error=True); return
         try: got = op.get("says", "") if op.get("own") else ycode_call(op["tool"], args, timeout=op.get("timeout", 120), use=None if op.get("unsaid") else tu)
         except Exception as e: got = "error: %s" % e
         slot["text"], slot["secs"] = got, round(time.time() - t0, 2)
@@ -770,16 +771,14 @@ def turn(text):
     elif "memory ops:" in text:
         say(memory_ops(text))
     elif "reply ops:" in text:   # bot step 3: ycode's reply tool (a line to the channel's chat now), BOTTG
-        import urllib.request
         cfg = mcp_config()
         line = text.split("reply ops:", 1)[1].strip().splitlines()[0]
         got = "mcp: none"
         if cfg:
-            body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "reply", "arguments": {"text": line}}}).encode()
-            headers = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
-            headers.update(cfg.get("headers", {}))
-            with urllib.request.urlopen(urllib.request.Request(cfg["url"], data=body, headers=headers, method="POST"), timeout=60) as r:
-                got = json.loads(r.read() or b"{}").get("result", {}).get("content", [{}])[0].get("text", "")
+            tu = "toolu_r_" + uuid.uuid4().hex[:8]
+            assistant([{"type": "tool_use", "id": tu, "name": "mcp__ycode__reply", "input": {"text": line}}])
+            got = ycode_call("reply", {"text": line}, timeout=60, use=tu)
+            tool_result(tu, got)
         say("replied: " + got)
     elif "what do you remember" in text:   # a bot's memory in its system prompt (--append-system-prompt-file), BOTDELTA
         sp = next((open(sys.argv[i + 1], encoding="utf-8").read() for i, a in enumerate(sys.argv) if a == "--append-system-prompt-file" and i + 1 < len(sys.argv)), "")

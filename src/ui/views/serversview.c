@@ -38,6 +38,8 @@ static struct {
     int status;                /* 0 all, else a YC_SRVLOG_* */
     int pages;
     int64_t open;              /* the row opened, 0 none */
+    int64_t only;              /* this row alone (ui_srvlog_show_row), 0 all of them */
+    bool test_back;
     float open_h;              /* its details' height, as last laid out */
     int rows, open_test;
 } L = { .pages = 1, .open_test = -1 };
@@ -433,7 +435,15 @@ static void log_detail(cui_ctx *ui, yyjson_val *row, bool last) {
     const kit_palette *p = kit_pal();
     cui_column(ui, .id = "log-detail", .width = CUI_FILL, .bg = kit_c(p->group_bg), .radius_bl = last ? KIT_RADIUS_CARD : 0, .radius_br = last ? KIT_RADIUS_CARD : 0,
                .pad_left = INSET, .pad_right = INSET, .pad_bottom = 12, .gap = 6) {
-        kit_text(ui, meta, .small = true, .tone = KIT_TONE_MUTED, .fill = true, .anywhere = true);
+        int64_t from = yyjson_get_sint(yyjson_obj_get(row, "thread"));
+        cui_row(ui, .width = CUI_FILL, .gap = 10) {
+            kit_text(ui, meta, .small = true, .tone = KIT_TONE_MUTED, .fill = true, .anywhere = true);
+            if (from > 0 && model_thread(from) && (kit_link(ui, "log-thread", TR(srvlog_to_thread)) || L.test_back)) {   /* plan 25 OT11: to the row that did it */
+                L.test_back = false;
+                ui_settings_close();
+                ui_own_go(from, "log", id);
+            }
+        }
         if (note[0]) kit_text(ui, yc_tr_core_rot(note), .small = true, .tone = KIT_TONE_WARNING, .fill = true, .anywhere = true);
         cui_scroll_info si = cui_scroll_get(ui, "log-out");
         float h = si.content_h > 0 ? si.content_h : 60;
@@ -513,8 +523,13 @@ void ui_srvlog_show(const char *id) {
     L.query[0] = 0;
     L.status = 0;
     L.pages = 1;
-    L.open = 0;
+    L.open = L.only = 0;
     ui_settings_open(SET_PAGE_SRVLOG);
+}
+
+void ui_srvlog_show_row(int64_t log) {
+    ui_srvlog_show(NULL);
+    L.only = log;
 }
 
 void ui_srvlog_page(cui_ctx *ui) {
@@ -525,7 +540,10 @@ void ui_srvlog_page(cui_ctx *ui) {
     static char was[300];
     char path[300], server[24];
     yb_snprintf(server, sizeof server, "%s", L.server);
-    cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER, .pad_left = PAD, .pad_right = PAD, .pad_bottom = 12) {
+    if (L.only) cui_row(ui, .width = CUI_FILL, .pad_left = PAD, .pad_right = PAD, .pad_bottom = 12) {   /* (no filters over one) */
+        if (kit_link(ui, "srvlog-all", TR(srv_log_all))) L.only = 0;
+    }
+    else cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER, .pad_left = PAD, .pad_right = PAD, .pad_bottom = 12) {
         cui_push_id(ui, "own-search");   /* (the settings window has a search field of its own) */
         kit_search_field(ui, "srvlog-search", L.query, sizeof L.query, TR(srvlog_search), false, NULL);
         cui_pop_id(ui);
@@ -538,10 +556,11 @@ void ui_srvlog_page(cui_ctx *ui) {
     }
     size_t k = 0;
     path[0] = 0;
-    if (L.server[0]) k += (size_t)yb_snprintf(path + k, sizeof path - k, "server=%s", L.server);
-    if (L.query[strspn(L.query, " ")]) k += (size_t)yb_snprintf(path + k, sizeof path - k, "%sq=%s", k ? "\x1f" : "", L.query + strspn(L.query, " "));
-    if (L.status) yb_snprintf(path + k, sizeof path - k, "%sstatus=%d", k ? "\x1f" : "", L.status);
-    if (strcmp(path, was)) { yb_snprintf(was, sizeof was, "%s", path); L.pages = 1; L.open = 0; cui_scroll_jump(ui, "srvlog-list", 0); }
+    if (L.only) yb_snprintf(path, sizeof path, "id=%lld", (long long)L.only);
+    else if (L.server[0]) k += (size_t)yb_snprintf(path + k, sizeof path - k, "server=%s", L.server);
+    if (!L.only && L.query[strspn(L.query, " ")]) k += (size_t)yb_snprintf(path + k, sizeof path - k, "%sq=%s", k ? "\x1f" : "", L.query + strspn(L.query, " "));
+    if (!L.only && L.status) yb_snprintf(path + k, sizeof path - k, "%sstatus=%d", k ? "\x1f" : "", L.status);
+    if (strcmp(path, was)) { yb_snprintf(was, sizeof was, "%s", path); L.pages = 1; L.open = L.only; cui_scroll_jump(ui, "srvlog-list", 0); }
     bool more = false;
     const ui_res *r = NULL;
     yyjson_val *first = log_page(0, path, &more, &r);
@@ -819,3 +838,5 @@ void ui_servers_test_scroll(float y) { V.jump = y; }
 int ui_servers_test_rows(void) { return V.rows; }
 int ui_srvlog_test_rows(void) { return L.rows; }
 void ui_srvlog_test_open(int row) { L.open_test = row; }
+int ui_srvlog_test_only(void) { return L.only && L.open == L.only && L.rows == 1; }
+void ui_srvlog_test_back(void) { L.test_back = true; }

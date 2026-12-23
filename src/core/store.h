@@ -102,6 +102,10 @@ typedef struct { int seq, kind, status, resolved; int64_t text_len, lines, out_l
 bool yc_store_read_index(int64_t thread, void (*item)(void *u, const yc_index_row *row), void *u);
 void yc_store_update_counts(int64_t thread, int turns, int items, int last_seq);
 char *yc_store_read_output(int64_t thread, int seq, size_t *n);   /* any thread (its own connection) */
+/* the tool rows of a thread and of its sub-agents', newest first, whose detail has `has` in it or whose title has `named`, until
+ * one is taken (true returned): any thread, its own connection. output: its first bytes only */
+void yc_store_find_row(int64_t thread, const char *has, const char *named,
+                       bool (*take)(void *u, int64_t thread, int seq, const char *title, const char *output, const char *detail), void *u);
 
 /* bots (schema 18, core/bot/bot.c) */
 typedef struct {

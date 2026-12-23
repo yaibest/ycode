@@ -6,6 +6,7 @@
 #include "ui/term/term.h"
 #include "client/res.h"
 #include "ui/ui_internal.h"
+#include "present/toolrow.h"
 #include "ui/desk/desk.h"
 #include <cui/cui_app.h>
 #include <ctype.h>
@@ -574,13 +575,26 @@ bool ui_ask_is_srv(const ui_thread *t) { return yc_srvask_is(t->ask_detail); }
 
 char *ui_ask_words(const ui_thread *t) {
     if (ui_ask_is_form(t)) return NULL;   /* questions: the first one's text (the title) */
-    char *srv = yc_srvask_text(t->ask_detail);
-    return srv ? srv : yb_strdup(t->ask_detail);
+    char *srv = yc_srvask_text(t->ask_detail), *own = srv ? NULL : ui_own_ask_words(t);
+    return srv ? srv : own ? own : yb_strdup(t->ask_detail);
 }
 
-/* the title says all of it: allowed from a row or a notification. A server's with more lines, or cut, is read in the card */
+void ui_ask_said(const char *title, char *out, size_t cap) {
+    ya_mcp_name mcp;
+    if (title && ya_mcp_name_of(title, &mcp)) yb_snprintf(out, cap, "%.*s \xc2\xb7 %.*s%s", (int)mcp.server_n, mcp.server, (int)mcp.tool_n, mcp.tool, mcp.rest);
+    else yb_snprintf(out, cap, "%s", title ? yc_tr_core_rot(title) : "");
+}
+
+void ui_ask_title(const ui_thread *t, char *out, size_t cap) {
+    if (!ui_own_ask_short(t, out, cap)) ui_ask_said(t->ask_title, out, cap);
+}
+
+/* the title says all of it: allowed from a row or a notification. A server's with more lines, or cut, is read in the card;
+ * so is a call of ycode's own tools that does something (what is said to another conversation, where work goes) */
 bool ui_ask_whole(const ui_thread *t) {
     size_t n = t->ask_title ? strlen(t->ask_title) : 0;
+    char words[8];
+    if (ui_own_ask_short(t, words, sizeof words)) return ui_own_ask_plain(t);
     return !ui_ask_is_srv(t) || (n > 3 && strcmp(t->ask_title + n - 3, "\xe2\x80\xa6"));
 }
 

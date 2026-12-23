@@ -82,7 +82,6 @@
  *     wttrees.c       plan 25: the worktrees attached to a conversation besides its own (wttrees.h), EV_TREES, RK_TREE
  *     wtfound.c       plan 25: the ones an agent makes or goes into itself: git's list looked at around its turns, whose they are
  *     wtparse.c       git's list of worktrees read, what a command says about them (pure: fuzz_wtlist)
- *     wtname.c        a worktree's branch named from the first message (pure)
  *     storage.c       the storage page's worktrees and loose folders, sizes, keep/delete/restore, the auto clean
  *     history.c       the recent commits, a commit's patch, a file's conflicts and resolving one, the stashes (F7)
  *   bot/              bots (docs/design/bot/bot.md)
@@ -450,7 +449,7 @@ void yc_botchan_answer(int64_t chan, int64_t id, int choice, const char *from_id
 void yc_botchan_sent(int64_t chan, int64_t id, int result, const char *why, const char *msg);
 void yc_botchan_turn_ended(yc_thread *t, const char *error);   /* a turn a channel's message began: its answer sent */
 void yc_botchan_tick(void);                      /* auto.c's tick: the outbox's answers due */
-int yc_botchan_reply_tool(yc_thread *t, const char *text);   /* mcp.c's reply: 0 sent, 1 not a channel's turn, 2 too many, 3 no text */
+int yc_botchan_reply_tool(yc_thread *t, const char *text, int64_t *chan);   /* mcp.c's reply: 0 sent, 1 not a channel's turn, 2 too many, 3 no text; chan: where to */
 void yc_botchan_permission(yc_thread *t, yc_item *it);   /* a channel's turn asks: the request to the bot's owner, with buttons */
 bool yc_permission_answer(yc_thread *t, int seq, const char *option, const char *said);   /* core.c: answered from elsewhere; false already */
 #define YC_BOT_MODE_FULL "full"                  /* BT3: a bot's permission as its settings say it: full access, whatever its agent calls it (none said: this) */
@@ -484,7 +483,7 @@ void yc_memory_command(int64_t bot, int op, int64_t row, const char *s1, const c
 void yc_memory_forget_bot(int64_t bot);          /* its home taken down */
 int yc_memory_pending(int64_t bot);              /* lines waiting for the owner */
 char *yc_memory_extra(int64_t bot);              /* RK_BOT_MEMORY's: its home's folder */
-void yc_mcp_memory_done(int64_t thread, const char *text, bool error);   /* mcp.c: a memory tool's answer */
+void yc_mcp_memory_done(int64_t thread, const char *text, bool error, bool asked);   /* mcp.c: a memory tool's answer; asked: kept for its owner to confirm */
 /* automations (bot/auto.c), the loop's */
 void yc_autos_load(void);                       /* at start, after the bots: runs left going marked unknown */
 void yc_autos_free(void);
@@ -1021,8 +1020,6 @@ void yc_emit_usage(yc_thread *t);   /* the context as last said (t->usage), when
 void yc_wt_create(yc_thread *t, const char *opts, const char *message);
 void yc_wt_back(yc_thread *t, int what, bool with_changes);
 void yc_git_changed_at(const char *repo);   /* jobs.c: a folder's git resources computed again (it changed) */   /* step 5: YC_WT_APPLY, _UPDATE, _MERGE_ABORT */   /* opts: JSON (worktree.c), NULL the defaults; message: the branch's name from it */
-void yc_wt_branch_name(const char *prefix, const char *message, int64_t thread, char *out, size_t cap);   /* <prefix (ycode/)><words>-<thread> */
-bool yc_wt_prefix_ok(const char *prefix);   /* worktree step 3: a prefix git takes */
 void yc_wt_cancel(yc_thread *t);        /* a stop while it is made */
 void yc_wt_command(yc_thread *t, int what);   /* CMD_WORKTREE: YC_WT_RETRY, YC_WT_IN_PROJECT */
 void yc_wt_startup(void);

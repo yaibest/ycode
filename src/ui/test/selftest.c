@@ -13586,7 +13586,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                     if (w->items[i].kind == IT_TEXT && w->items[i].loaded && w->items[i].text.p && strstr(w->items[i].text.p, "mcp:")) reply = w->items[i].text.p;
                 if (STILL_WAITING(!reply, at, 60)) break;
                 yb_snprintf(said, sizeof said, "%s", reply ? reply : "");
-                used = strstr(said, "unauth=401 tools=7 listed=1") && !strstr(said, "child=0") && strstr(said, "waited=1 read=1");
+                used = strstr(said, "unauth=401 tools=8 listed=1") && !strstr(said, "child=0") && strstr(said, "waited=1 read=1");
                 shot("mcp");
                 phase = 3; break;
             }

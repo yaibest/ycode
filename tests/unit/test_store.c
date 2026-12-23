@@ -114,6 +114,12 @@ static void channels(void) {
     CHECK(nrows == 0);
 }
 
+static bool find_row(void *u, int64_t thread, int seq, const char *title, const char *output, const char *detail) {
+    (void)thread; (void)title; (void)output; (void)detail;
+    *(int *)u = seq;
+    return true;
+}
+
 void test_store(void) {
     char path[1100], dir[1024];
     if (!unit_tmpdir(dir, sizeof dir, "ycode-unit-store")) { CHECK(false); return; }
@@ -243,6 +249,17 @@ void test_store(void) {
         int64_t p2 = yc_store_add_project("next", "/tmp/ycode-unit-next-project");
         CHECK(p1 > 0 && p2 == p1 + 1);
     }
+    {   /* nor an automation's (plan 25 OT9): the cards of a conversation name it by its id */
+        yc_auto_row ar = { 0, 1, "one", "do it", "0 9 * * *" };
+        int64_t a1 = yc_store_auto_save(&ar);
+        ar.id = a1; ar.name = "one, renamed";
+        CHECK(a1 > 0 && yc_store_auto_save(&ar) == a1);
+        yc_store_auto_delete(a1);
+        ar.id = 0;
+        int64_t a2 = yc_store_auto_save(&ar);
+        CHECK(a2 == a1 + 1);
+        yc_store_auto_delete(a2);
+    }
     {   /* 12-10: a project removed from the list keeps its threads: not loaded while set aside, nor purged; its folder added
          * again brings it back with them (loaded alone, too). Deleted (a bot's): its threads with it */
         int64_t pa = yc_store_add_project("aside", "/tmp/ycode-unit-aside");
@@ -355,6 +372,22 @@ void test_store(void) {
         got = yc_store_read_output(4, 901, &n);
         CHECK(got && n == 8u << 20);
         free(got);
+        /* plan 25 (RK_OWN_AT): the row whose detail names a thing, in the thread and in its sub-agents' */
+        yc_item_row own = { 4, 902, IT_TOOL, 0, 0, "", "web-1 $ ls", NULL, NULL, false }, old = own;
+        own.detail = "{\"own\":{\"t\":\"ssh_exec\",\"log\":71}}";
+        old.seq = 903; old.title = "mcp__ycode__start_thread"; old.output = "Started thread 12: x"; old.detail = NULL;
+        yc_store_begin();
+        CHECK(yc_store_put_item(&own) && yc_store_put_item(&old));
+        CHECK(yc_store_commit());
+        int seen = 0;
+        yc_store_find_row(4, "\"log\":71", "\x01", find_row, &seen);
+        CHECK(seen == 902);
+        seen = 0;
+        yc_store_find_row(4, "\"thread\":12", "start_thread", find_row, &seen);
+        CHECK(seen == 903);
+        seen = 0;
+        yc_store_find_row(5, "\"log\":71", "\x01", find_row, &seen);   /* (another's: not looked at) */
+        CHECK(seen == 0);
         free(big);
         yc_store_close();
         uv_os_unsetenv("YCODE_TEST_DB_FULL");

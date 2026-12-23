@@ -1,12 +1,8 @@
-/* A worktree's branch named from the thread's first message (core/git/worktree.c). Pure: the unit test calls it. */
-#include "core/core_internal.h"
-#include <stdio.h>
+/* wtname.h */
+#include "proto/wtname.h"
+#include "base/util.h"
 #include <string.h>
 
-/* the branch's name from the first message (docs/design/worktree/model-create.md): its first English words, at most
- * 24 characters of them, then the thread; none: t<thread> */
-/* worktree step 3: a branch prefix that git takes: letters, digits, - _ . /, not starting with - / or ., no "..", "//",
- * "@{", at most 40 bytes; "" (the default "ycode/") counts as fine */
 bool yc_wt_prefix_ok(const char *p) {
     size_t n = p ? strlen(p) : 0;
     if (n > 40) return false;
@@ -19,11 +15,11 @@ bool yc_wt_prefix_ok(const char *p) {
     return !(n >= 5 && !strcmp(p + n - 5, ".lock"));
 }
 
-void yc_wt_branch_name(const char *prefix, const char *message, int64_t thread, char *out, size_t cap) {
+void yc_wt_branch_name(const char *prefix, const char *words, int64_t thread, char *out, size_t cap) {
     if (!prefix || !*prefix || !yc_wt_prefix_ok(prefix)) prefix = "ycode/";
     char slug[32] = "";
     size_t n = 0;
-    for (const char *p = message ? message : ""; *p && n < 24;) {
+    for (const char *p = words ? words : ""; *p && n < 24;) {
         while (*p && !((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') || (*p >= '0' && *p <= '9'))) {
             if ((unsigned char)*p >= 0x80) { while (*p && (unsigned char)*p >= 0x80) p++; continue; }   /* other scripts left out */
             p++;

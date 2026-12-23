@@ -551,7 +551,7 @@ static void tool_group(cui_ctx *ui, ui_thread *t, int head) {
     int counts[KIT_TK_COUNT] = { 0 }, last_running = -1, failed = 0, i = head;
     for (; i < t->nitems && folds(&t->items[i]) && !t->items[i].gone; i++) {
         const ui_item *m = &t->items[i];
-        counts[tool_kind_of(m)]++;
+        counts[m->own >= YC_OWN_SSH_LIST && m->own <= YC_OWN_SSH_UPLOAD ? KIT_TK_OTHER : tool_kind_of(m)]++;   /* (a file sent to a server is no command) */
         if (m->status == CUI_TASK_RUNNING || m->status == CUI_TASK_PENDING) last_running = i;
         failed += m->status == CUI_TASK_FAILED;
     }
@@ -675,7 +675,9 @@ static void permission_item(cui_ctx *ui, ui_thread *t, ui_item *it) {
         bool said = it->output && !(form && strstr(it->output, "core-question-skip"));   /* (skipped: the verb says it) */
         bool by_ycode = said && it->output[0] == '\x01' && strstr(it->output, "-approved");   /* not the person's answer: at the row's end, where a long path does not push it out */
         if (by_ycode) { yb_snprintf(rp.meta, sizeof rp.meta, "%s", yc_tr_core_rot(it->output)); said = false; }
-        yb_snprintf(rp.arg, sizeof rp.arg, "%s%s%s", it->title ? yc_tr_core_rot(it->title) : "", said ? " \xc2\xb7 " : "", said ? yc_tr_core_rot(it->output) : "");   /* the option's name: an id from the drivers */
+        char own[300];   /* plan 25: a call of ycode's own tools in words */
+        if (!ui_own_ask_title(t->id, it, own, sizeof own)) ui_ask_said(it->title, own, sizeof own);
+        yb_snprintf(rp.arg, sizeof rp.arg, "%s%s%s", own, said ? " \xc2\xb7 " : "", said ? yc_tr_core_rot(it->output) : "");   /* the option's name: an id from the drivers */
         rp.icon = -1;   /* a mark, not a tool's icon */
         rp.mark = it->resolved == 2 ? 3 : 2;
         kit_painted(ui, "row", CUI_FILL, CUI_PX(KIT_TREE_ROW), kit_tool_row_paint, &rp, sizeof rp);
@@ -685,7 +687,7 @@ static void permission_item(cui_ctx *ui, ui_thread *t, ui_item *it) {
         kit_tool_row rp;
         memset(&rp, 0, sizeof rp);
         yb_snprintf(rp.verb, sizeof rp.verb, "%s", TR(chat_waiting_answer));
-        yb_snprintf(rp.arg, sizeof rp.arg, "%s", it->title ? yc_tr_core_rot(it->title) : "");
+        if (!ui_own_ask_title(t->id, it, rp.arg, sizeof rp.arg)) ui_ask_said(it->title, rp.arg, sizeof rp.arg);
         rp.icon = -1;   /* a mark, not a tool's icon */
         rp.mark = 5;
         kit_painted(ui, "row", CUI_FILL, CUI_PX(KIT_TREE_ROW), kit_tool_row_paint, &rp, sizeof rp);
@@ -736,6 +738,7 @@ typedef struct {
     int kind;                    /* TK_*: its tool's, else from the title */
     char reason[512];            /* the agent's words on why ("" none) */
     char object[1024];           /* the command, the path, or the tool's input ("" none) */
+    const char *args;            /* an MCP tool's arguments, JSON: under its name; NULL none. Of the thread or its item: used at once */
     const ui_item *tool;         /* its tool's row (NULL not found): its detail draws the command or the diffs */
 } ask_view;
 
@@ -771,7 +774,17 @@ static void ask_view_of(const ui_thread *t, ask_view *v) {
         if (gap && (gap[2] == '{' || gap[2] == '[')) json = gap + 2;
     }
     const char *obj = title_object(title);
-    if (obj) yb_snprintf(v->object, sizeof v->object, "%.*s", (int)strcspn(obj, "\n"), obj);
+    ya_mcp_name mcp;
+    if (ya_mcp_name_of(title, &mcp)) {   /* another server's tool: which, and what it is called with, whole when the item is here */
+        ui_ask_said(title, v->object, sizeof v->object);
+        v->args = json && strcmp(json, "{}") ? json : NULL;
+        for (int i = t->nitems - 1; v->args && i >= 0; i--)
+            if (t->items[i].seq == t->ask_seq && t->items[i].loaded && t->items[i].text.p) {
+                const char *whole = strstr(t->items[i].text.p, v->args[0] == '{' ? "{" : "[");
+                if (whole) v->args = whole;
+                break;
+            }
+    } else if (obj) yb_snprintf(v->object, sizeof v->object, "%.*s", (int)strcspn(obj, "\n"), obj);
     else if (json && strcmp(json, "{}")) yb_snprintf(v->object, sizeof v->object, "%s", json);   /* cut at the buffer (the summary sends its start) */
     else if (title[0]) yb_snprintf(v->object, sizeof v->object, "%s", yc_tr_core_rot(title));
 }
@@ -1186,10 +1199,11 @@ static void ask_card(cui_ctx *ui, ui_thread *t, bool focused) {
         ask_view v;
         ask_view_of(t, &v);
         bool srv = ui_ask_is_srv(t);   /* plan 22: on a server (views/srvask.c) */
+        const char *own = srv ? NULL : ui_own_ask_kind(t, &v.kind);   /* plan 25: one of ycode's tools (views/ownask.c) */
         if (srv) { v.kind = KIT_TK_EXECUTE; v.tool = NULL; }
         cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER) {
             kit_painted(ui, "ask-kind", CUI_PX(16), CUI_PX(18), paint_ask_kind, &v.kind, sizeof v.kind);
-            kit_text(ui, srv ? ui_srvask_kind(t) : yc_tr(ask_kind_ids[v.kind]), .tone = KIT_TONE_MUTED, .fill = true, .nowrap = true);
+            kit_text(ui, srv ? ui_srvask_kind(t) : own ? own : yc_tr(ask_kind_ids[v.kind]), .tone = KIT_TONE_MUTED, .fill = true, .nowrap = true);
             if (t->pending > 1) {
                 char more[48];
                 TRF(more, sizeof more, chat_asks_more, TN("n", t->pending - 1));
@@ -1203,13 +1217,15 @@ static void ask_card(cui_ctx *ui, ui_thread *t, bool focused) {
             ui_tool_summary ts;   /* the reason: the agent's own; else its words for the command */
             bool summed = v.tool && ui_tool_sum(t, v.tool, &ts);
             if (srv) ui_srvask_body(ui, t);
+            else if (own) ui_own_ask_body(ui, t);
             else if (v.reason[0]) kit_text(ui, v.reason, .fill = true);
             else if (summed && ts.about && *ts.about) kit_text(ui, ts.about, .fill = true);
-            if (srv) {}
+            if (srv || own) {}
             else if (summed && ui_tool_ask_body(ui, t, v.tool)) {}   /* the command whole, or the diffs to allow */
             else if (v.object[0])
                 cui_box(ui, .width = CUI_FILL, .pad_x = 10, .pad_y = 7, .radius = 6, .bg = kit_over(p->popup_bg, p->hover)) {
                     kit_text(ui, v.object, .small = true, .mono = true, .tone = KIT_TONE_MUTED, .fill = true, .anywhere = true);
+                    if (v.args) kit_text(ui, v.args, .small = true, .mono = true, .fill = true, .anywhere = true);
                 }
         }
         card_body = cui_get_rect(ui, cui_make_id(ui, "ask-body"));
@@ -1713,7 +1729,7 @@ static void driven_bar(cui_ctx *ui, ui_thread *t, bool beside) {   /* beside: in
     else TRF(line, sizeof line, chat_driven_by_talk, TS("name", by && by->title ? by->title : "?"));
     cui_row(ui, .width = CUI_FILL, .gap = 10, .align = CUI_ALIGN_CENTER, .pad_x = 12, .pad_y = 8, .radius = 8, .bg = kit_c(kit_pal()->hover)) {
         kit_text(ui, line, .tone = KIT_TONE_MUTED, .fill = true);
-        if (by && !beside && kit_button(ui, "to-driver", TR(chat_driven_open), KIT_BUTTON_GHOST, true)) ui_select_thread(by->id);
+        if (by && !beside && kit_button(ui, "to-driver", TR(chat_driven_open), KIT_BUTTON_GHOST, true)) ui_own_go(by->id, "thread", t->id);   /* (to its card there) */
         if (kit_button(ui, "take-over", TR(chat_take_over), KIT_BUTTON_NEUTRAL, true)) ui_cmd(CMD_TAKEOVER, 0, t->id, NULL, NULL, 0, 0);
     }
 }
@@ -2159,6 +2175,8 @@ static void header(cui_ctx *ui, ui_thread *t) {
             }
         else kit_text(ui, title, .medium = true, .fill = true, .nowrap = true);
         if (!t) continue;
+        const ui_thread *from = !t->is_draft && !t->driven && t->origin ? model_thread(t->origin) : NULL;   /* plan 25 OT11: sent out, nobody drives it now (else the bar over the composer) */
+        if (from && kit_icon_button(ui, CUI_ICON_ARROW_UP_RIGHT, TRS(chat_own_to_origin, TS("name", from->title && *from->title ? from->title : TR(common_thread))))) ui_own_go(from->id, "thread", t->id);
         if (!t->is_draft) {
             header_status(ui, t);
             header_context(ui, t);
@@ -2598,6 +2616,7 @@ static void paint_list_row(cui_ctx *ui, cui_rect r, void *user) {
     float cy = r.y + r.h / 2, x = r.x + 12;
     if (p->role.id[0]) ui_role_avatar(ui, &p->role, x + 7, cy, 14);
     else if (p->folder) kit_icon_folder_line(ui, x + 7, cy, kit_c(pal->text_dim));
+    else if (p->server) cui_draw_icon(ui, CUI_ICON_SERVER, (cui_rect){ x, cy - 7, 14, 14 }, 14, kit_c(pal->text_dim));
     else if (!ui_icon_brand(ui, model_agent_brand(p->agent), x, cy - 7, 14, kit_c(pal->text_dim))) kit_icon_sessions(ui, x + 7, cy, 0.86f, kit_c(pal->text_dim));
     x += 24;
     float right = r.x + r.w - 10;

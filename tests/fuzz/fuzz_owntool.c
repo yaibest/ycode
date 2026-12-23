@@ -31,7 +31,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     check_str(o.name, sizeof o.name); check_str(o.line, sizeof o.line); check_str(o.end, sizeof o.end);
     int tool = yc_own_tool_of(part[0], part[3]);
     if (tool < 0 || tool >= YC_OWN_COUNT) abort();
-    yc_own_hands_out(part[1], part[1] ? strlen(part[1]) : 0, tool);
+    yc_own_hands_out(part[1], part[1] ? strlen(part[1]) : 0, tool, part[3]);
 
     int lines = yc_own_lines(part[2]);
     size_t n;

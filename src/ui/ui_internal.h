@@ -86,6 +86,9 @@
  *     codeblock.c the conversation's code blocks: the editor's colors on group_bg, copy on hover, long ones folded
  *     toolview.c  a tool call's detail (core/agent/tooldetail.h) drawn: a command whole, an edit's diffs; the approval card's too
  *     srvask.c    a request to do something on a server, in the request card (plan 22)
+ *     ownask.c    a request to call one of ycode's own tools, there: every argument said (plan 25)
+ *     ownbot.c    plan 25: the rows of what a bot did with its own tools, its automations' and questions' cards on them
+ *     ownsrv.c    plan 25: the rows of what was done on a server, for ownrow.c: how it ended, where it goes
  *     question.c  the agent's questions (AskUserQuestion, request_user_input) as a form in the composer's place
  *     diagram.c   ```mermaid diagrams drawn from diagram/'s scenes, in the preview and the conversation
  *     composer.c  the message box and the agent / mode / model pickers
@@ -571,6 +574,12 @@ int ui_ask_options(const ui_thread *t, ui_ask_option *out, int cap);
 void ui_seen_test(int looking);   /* view.c, self test: 1 the window as in front for CMD_THREAD_SEEN and the review accepted by looking, 0 as not, -1 as it is */
 void ui_ask_answer(ui_thread *t, const char *option);
 bool ui_ask_is_form(const ui_thread *t);   /* the request asks questions (proto/msg.h YC_QUESTIONS_KEY): a form, not options */
+void ui_ask_said(const char *title, char *out, size_t cap);    /* a request's own title for the eye: "linear · create_issue" */
+void ui_ask_title(const ui_thread *t, char *out, size_t cap);   /* the request in a line, in the interface's words where there are some */
+bool ui_own_ask_short(const ui_thread *t, char *out, size_t cap);   /* views/ownask.c: a call of ycode's own tools in a line; false: not one */
+bool ui_own_ask_plain(const ui_thread *t);   /* that line says all of it */
+char *ui_own_ask_words(const ui_thread *t);  /* its arguments in words, a line each; NULL: not one */
+int ui_own_ask_test(const char **words);     /* self test: the rows the card drew, "label=value|" */
 bool ui_ask_is_srv(const ui_thread *t);    /* plan 22: to do something on a server (YC_SRV_ASK_KEY): views/srvask.c in the card */
 char *ui_ask_words(const ui_thread *t);    /* its detail in plain words (a tip, a notification); malloc'd, NULL none */
 bool ui_ask_whole(const ui_thread *t);     /* its title says all of it: may be answered away from the card */
@@ -904,6 +913,14 @@ int ui_chat_test_sub_list_head(void);   /* self test: the children list's header
 void ui_chat_test_sub_list_open(ui_thread *parent, bool open);   /* self test: as its header clicked */
 void ui_chat_test_sub_remove(ui_thread *parent, ui_thread *c);   /* self test: as a row's remove clicked */
 bool ui_chat_test_driven_tokens(void);   /* self test: a child's row showed its tokens */
+void ui_own_go(int64_t thread, const char *what, int64_t id);   /* ownrow.c, plan 25 OT11: to that conversation, to its row that did it: "log" an activity entry's id, "thread" a conversation sent out */
+void ui_own_frame(void);                                        /* each frame: the row found, gone to */
+int ui_own_test_way(void);                                      /* self test: the row last gone to, 0 none */
+void ui_own_test_hover(int64_t thread, int seq);
+int ui_own_test_buttons(void);
+const char *ui_own_test_meta(const ui_item *it, char *out, size_t cap);   /* what a row has at its end */
+int ui_ownbot_test_went(void);   /* YC_OWN_* of the row last followed, 0 none */
+void ui_ownsrv_test_went(int *files, int *logs, int *terms, int *tabs);
 void ui_own_test_counts(int *many, int *rows, int *listed);   /* self test (ownrow.c): since asked last: cards of several, rows drawn, list rows built */
 const char *ui_own_test_last(void);   /* the last one drawn: "verb|object|right end" (a card: "title|state|task") */
 void ui_own_test_click(int64_t thread, int seq, bool chevron);   /* that row clicked: on its words, or on its chevron */
@@ -1115,6 +1132,8 @@ void ui_bot_test_close(void);
 void ui_bot_when_words(const char *schedule, int64_t at, char *out, size_t cap);   /* "Every day 09:00", "Once, Wed 18:00"; a cron of its own as it is */
 void ui_bot_when_text(int64_t t, char *out, size_t cap);   /* "Wed 18:00" near, else the date */
 bool ui_bot_card(cui_ctx *ui, const ui_thread *t, const ui_item *it, const char *text);   /* botcards.c: a note with a card, drawn */
+int ui_bot_card_there(const ui_bot *b, int64_t automation, int64_t ask);   /* one of the two (the other 0): 1 there, 0 not here yet, -1 gone */
+void ui_bot_card_body(cui_ctx *ui, const ui_bot *b, int64_t automation, int64_t ask, const char *words, double since);   /* in the caller's box; words: while it is not here; since: seconds it has been in view */
 void ui_bot_cards_test(int *autos, int *asks, int *open);
 int64_t ui_bot_cards_test_open(int64_t bot, int kind, int n);
 void ui_bot_channels_section(cui_ctx *ui, int64_t bot);   /* botchannels.c: who can reach it */

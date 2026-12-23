@@ -204,6 +204,7 @@ srvlog-by-you-short = you
 srvlog-by-rule-short = rule
 srvlog-by-level-short = all allowed
 srvlog-in-thread = in “{ $title }”
+srvlog-to-thread = Go to Conversation
 srvlog-no-output = No output.
 srvlog-cut = … { $bytes } in all, the middle is not kept …
 cmd-servers = Servers…

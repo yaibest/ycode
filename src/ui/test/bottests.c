@@ -3,6 +3,7 @@
 #include "ui/ui_internal.h"
 #include "ui/test/selftest.h"
 #include "ui/views/roleform.h"
+#include "client/owntool.h"
 #include "base/util.h"
 #include "os/fs.h"
 #include "proto/link.h"
@@ -797,7 +798,7 @@ static void ct_in(const char *json) {
 }
 
 static bool chan_test(void) {
-    static int phase, form, kept, paired, addressed, pressed, stranger, quoted, literal, room;
+    static int phase, form, kept, paired, addressed, pressed, stranger, quoted, literal, room, replied;
     static int64_t bid, bp;
     static double at;
     static const char *const VALUES[] = { "the-app", "pa\"ss\\word{}", "[Caller]", "1" };
@@ -873,6 +874,8 @@ static bool chan_test(void) {
         literal = ct_sent("line-70#a3", "{secret:app_secret}", NULL, 0) && s && !strstr(s, "word{}");
         free(s);
         room = ct_sent("room-1#g1", "", NULL, 0);
+        for (int k = 0; k < M.nthreads; k++) for (int i = 0; M.threads[k]->project == bp && i < M.threads[k]->nitems; i++)   /* plan 25 OT9: its row says where it went */
+            if (M.threads[k]->items[i].own == YC_OWN_REPLY) replied = !strncmp(ui_chat_test_phrase(&M.threads[k]->items[i]), "Replied on ", 11) && strstr(ui_chat_test_phrase(&M.threads[k]->items[i]), " say {secret:");
         ui_bot_settings_open(bid);
         phase = 9; break;
     }
@@ -883,8 +886,8 @@ static bool chan_test(void) {
         phase = 10; break;
     case 10:
         if (selftest_shooting()) return true;
-        fprintf(stderr, "selftest: botchan form=%d kept=%d paired=%d addressed=%d pressed=%d stranger=%d quoted=%d literal=%d room=%d\n",
-                form, kept, paired, addressed, pressed, stranger, quoted, literal, room);
+        fprintf(stderr, "selftest: botchan form=%d kept=%d paired=%d addressed=%d pressed=%d stranger=%d quoted=%d literal=%d room=%d replied=%d\n",
+                form, kept, paired, addressed, pressed, stranger, quoted, literal, room, replied);
         phase = 200; break;
     case 100:
         if (STILL_WAITING(!bot, at, 20)) return true;
@@ -901,7 +904,109 @@ static bool chan_test(void) {
     return true;
 }
 
+/* BOTOWN (plan 25 OT9): what a bot does with its own tools is on the row of the call: the automation it made and the question it
+ * asked are cards there, no note said after them; what it remembered goes to its memory, its automations to their page; one
+ * deleted is said by name; a call whose row comes after its answer still gets its note */
+static const ui_item *own_of(const ui_thread *t, int tool, int nth) {
+    for (int i = 0; t && i < t->nitems; i++) if (t->items[i].kind == IT_TOOL && t->items[i].own == tool && !nth--) return &t->items[i];
+    return NULL;
+}
+static int notes_of(const ui_thread *t, const char *what) {
+    int n = 0;
+    for (int i = 0; t && i < t->nitems; i++) n += t->items[i].kind == IT_INFO && t->items[i].title && !strncmp(t->items[i].title, what, strlen(what));
+    return n;
+}
+static bool own_test(void) {
+    static int phase, cards, alone, words, memory, autos, deleted, late;
+    static int64_t bid, bp, home, first;
+    static double at;
+    static int step;
+    const ui_bot *bot = bot_named("Keeper");
+    ui_thread *t = model_thread(home);
+    int ca, cq, co;
+    switch (phase) {
+    case 0:
+        ui_bot_test_create("Keeper", "mock-claude", "You keep things.");
+        phase = 1; break;
+    case 1:
+        if (STILL_WAITING(!bot || bot->project <= 0 || !model_project(bot->project), at, 20)) return true;
+        bid = bot ? bot->id : 0; bp = bot ? bot->project : 0;
+        ask_home(bp, "mock-claude", "ycode ops: botown.json [{\"tool\":\"remember\",\"args\":{\"text\":\"The release is cut from release/1.4\",\"kind\":\"Fact\"}},"
+                                    "{\"tool\":\"list_automations\",\"args\":{}},"
+                                    "{\"tool\":\"forget\",\"args\":{\"text\":\"nothing says this\"}},"
+                                    "{\"tool\":\"create_automation\",\"args\":{\"name\":\"Merge request 120 of ycode/platform\",\"prompt\":\"quick watched\",\"schedule\":\"0 0 29 2 *\",\"check\":\"echo one\",\"check_when\":\"changed\"}},"
+                                    "{\"tool\":\"ask_owner\",\"args\":{\"question\":\"MR 120 is approved and CI is green: shall I merge it into main?\",\"options\":[\"Merge it\",\"Wait for the release\"],"
+                                    "\"detail\":\"12 files changed, the migration of the relay table among them.\"}}]", true);
+        phase = 2; break;
+    case 2:
+        if (bot && bot->home_thread) home = bot->home_thread;
+        look_at(t);
+        ui_bot_cards_test(&ca, &cq, &co);
+        if (STILL_WAITING(!t || ui_thread_busy(t) || !own_of(t, YC_OWN_ASK, 0) || ca != 1 || co != 1, at, 40)) return true;
+        cards = ca == 1 && cq == 1 && co == 1 && own_of(t, YC_OWN_AUTO_NEW, 0)->handed && own_of(t, YC_OWN_ASK, 0)->handed;
+        alone = !notes_of(t, "auto:") && !notes_of(t, "ask:");
+        if (yb_now() - at < 0.6) return true;
+        {
+            const ui_item *r = own_of(t, YC_OWN_REMEMBER, 0), *l = own_of(t, YC_OWN_AUTOS, 0), *f = own_of(t, YC_OWN_FORGET, 0);
+            words = r && l && f && !strcmp(ui_chat_test_phrase(r), "Remembered The release is cut from release/1.4") && !strcmp(ui_chat_test_phrase(l), "Looked at its automations") &&
+                    !strncmp(ui_chat_test_phrase(f), "Couldn't forget it: No line of MEMORY.md", 40) && !r->handed;
+            if (!words) fprintf(stderr, "selftest: botown said %s | %s | %s\n", r ? ui_chat_test_phrase(r) : "-", l ? ui_chat_test_phrase(l) : "-", f ? ui_chat_test_phrase(f) : "-");
+        }
+        selftest_shot("botown-cards");
+        phase = 3; break;
+    case 3:
+    case 4: {   /* a row followed: the memory, then the automations */
+        if (selftest_shooting()) return true;
+        const ui_item *r = own_of(t, phase == 3 ? YC_OWN_REMEMBER : YC_OWN_AUTOS, 0);
+        if (step == 0 && ui_bot_page_panel_open()) ui_bot_page_toggle();   /* (it covers the conversation in a window this narrow) */
+        if (step == 0 && r) { ui_chat_reveal(t, r->seq); step = 1; at = yb_now(); return true; }   /* (its run of rows opened) */
+        if (step == 1 && yb_now() - at < 0.8) return true;
+        if (step == 1) { ui_own_test_click(home, r->seq, false); step = 2; at = yb_now(); return true; }
+        int want = phase == 3 ? BOT_VIEW_MEMORY : BOT_VIEW_HOME;
+        if (STILL_WAITING(ui_bot_page_test_view(-1) != want, at, 10)) return true;
+        if (yb_now() - at < 0.6) return true;
+        int went = ui_ownbot_test_went();
+        if (phase == 3) memory = went == YC_OWN_REMEMBER && ui_bot_page_test_view(-1) == want;
+        else autos = went == YC_OWN_AUTOS && ui_bot_page_test_view(-1) == want;
+        if (phase == 3) selftest_shot("botown-memory");
+        step = 0;
+        phase++; break;
+    }
+    case 5: {
+        if (selftest_shooting()) return true;
+        if (ui_bot_page_panel_open()) ui_bot_page_toggle();
+        char ops[400];
+        first = ui_bot_test_auto_id(bid, 0);
+        yb_snprintf(ops, sizeof ops, "ycode ops: botown2.json [{\"tool\":\"delete_automation\",\"args\":{\"id\":%lld}},"
+                                     "{\"tool\":\"create_automation\",\"late\":true,\"args\":{\"name\":\"Said late\",\"prompt\":\"quick\",\"schedule\":\"0 0 29 2 *\"}}]", (long long)first);
+        say_to(home, ops);
+        phase = 6; break;
+    }
+    case 6: {
+        const ui_item *d = own_of(t, YC_OWN_AUTO_DELETE, 0), *l = own_of(t, YC_OWN_AUTO_NEW, 1);
+        ui_bot_cards_test(&ca, &cq, &co);
+        if (!step && d && l && notes_of(t, "auto:") && !ui_thread_busy(t)) { ui_chat_reveal(t, t->items[t->nitems - 1].seq); step = 1; at = yb_now(); return true; }
+        if (STILL_WAITING(!step || ca != 1, at, 30)) return true;   /* (the new one's; the deleted one's row above is no card any more) */
+        deleted = d && !strcmp(ui_chat_test_phrase(d), "Deleted an automation Merge request 120 of ycode/platform");
+        late = l && !l->handed && notes_of(t, "auto:") == 1 && ca == 1 && ui_bot_card_there(bot, first, 0) == -1;
+        if (!deleted) fprintf(stderr, "selftest: botown said %s\n", d ? ui_chat_test_phrase(d) : "-");
+        if (yb_now() - at < 0.6) return true;
+        selftest_shot("botown-after");
+        phase = 7; break;
+    }
+    default:
+        if (selftest_shooting()) return true;
+        fprintf(stderr, "selftest: botown cards=%d alone=%d words=%d memory=%d autos=%d deleted=%d late=%d\n", cards, alone, words, memory, autos, deleted, late);
+        if (bid) bot_cmd(CMD_BOT_DELETE, bid, NULL);
+        selftest_done("YCODE_SELFTEST_BOTOWN");
+        return true;
+    }
+    at = yb_now();
+    return true;
+}
+
 bool selftest_bots(void) {
+    if (getenv("YCODE_SELFTEST_BOTOWN")) return own_test();
     if (getenv("YCODE_SELFTEST_BOTSPLIT")) return split_test();
     if (getenv("YCODE_SELFTEST_BOTWATCH")) return watch_test();
     if (getenv("YCODE_SELFTEST_BOTREAL")) return real_test();

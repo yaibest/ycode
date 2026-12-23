@@ -582,6 +582,7 @@ static void listed(void *u, const yc_sfanswer *a) {
     if (!j || j->state != YC_JOB_RUNNING) return;
     j->fop = NULL;
     if (!a->err.code) {
+        j->entries = a->n + a->more;
         yb_buf b = { 0 };
         yb_buf_puts(&b, a->path);
         yb_buf_puts(&b, "\n");

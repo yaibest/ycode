@@ -643,12 +643,29 @@ void yc_store_outbox_due(int64_t now, int most, void (*row)(void *u, int64_t id,
     sqlite3_finalize(st);
 }
 
-/* ---- automations and runs (schema 19, core/bot/auto.c) ---- */
+/* the next id of a table whose ids are never used again (a deleted one's included; SQLite alone gives a deleted last one's
+ * again): the highest one given is kept in ui_state under key */
+static int64_t fresh_id(const char *max_sql, const char *key) {
+    int64_t high = 0;
+    char *h = yc_store_get_ui(key);
+    if (h) { high = atoll(h); free(h); }
+    sqlite3_stmt *mx = prep(max_sql);
+    if (mx && sqlite3_step(mx) == SQLITE_ROW && sqlite3_column_int64(mx, 0) > high) high = sqlite3_column_int64(mx, 0);
+    sqlite3_finalize(mx);
+    char v[24];
+    yb_snprintf(v, sizeof v, "%lld", (long long)(high + 1));
+    yc_store_put_ui(key, v);
+    return high + 1;
+}
+
+/* ---- automations and runs (schema 19, core/bot/auto.c) ----
+ * An id is never used again: the conversation's cards name an automation by it, and one deleted must not show the next one */
 int64_t yc_store_auto_save(const yc_auto_row *a) {
+    int64_t id = a->id ? a->id : fresh_id("SELECT COALESCE(MAX(id), 0) FROM automations", "automation-id-high");
     sqlite3_stmt *st = a->id
         ? prep("UPDATE automations SET bot_id = ?, name = ?, prompt = ?, schedule = ?, grace_min = ?, enabled = ?, next_at = ?, precheck = ?, runs_in = ?, auto_mode = ?, agent = ?, model = ?, effort = ?, at = ?, until = ?, once = ?, check_when = ?, fails = ?, permission = ? WHERE id = ?")
         : prep("INSERT INTO automations(bot_id, name, prompt, schedule, grace_min, enabled, next_at, precheck, runs_in, auto_mode, agent, model, effort, at, until, once,"
-               " check_when, fails, permission, created) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+               " check_when, fails, permission, created, id) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
     sqlite3_bind_int64(st, 1, a->bot); bind_text(st, 2, a->name); bind_text(st, 3, a->prompt); bind_text(st, 4, a->schedule);
     sqlite3_bind_int(st, 5, a->grace_min); sqlite3_bind_int(st, 6, a->enabled); sqlite3_bind_int64(st, 7, a->next_at); bind_text(st, 8, a->precheck);
     sqlite3_bind_int(st, 9, a->runs_in);
@@ -657,8 +674,9 @@ int64_t yc_store_auto_save(const yc_auto_row *a) {
     sqlite3_bind_int64(st, 14, a->at); sqlite3_bind_int64(st, 15, a->until); sqlite3_bind_int(st, 16, a->once); sqlite3_bind_int(st, 17, a->check_when);
     sqlite3_bind_int(st, 18, a->fails); bind_text(st, 19, a->permission);
     sqlite3_bind_int64(st, 20, a->id ? a->id : (int64_t)time(NULL));
+    if (!a->id) sqlite3_bind_int64(st, 21, id);
     step_done(st);
-    return a->id ? a->id : sqlite3_last_insert_rowid(db);
+    return id;
 }
 
 int64_t yc_store_auto_last(int64_t id, int *status) {
@@ -1436,6 +1454,20 @@ char *yc_store_read_output(int64_t thread, int seq, size_t *n) {
     return out;
 }
 
+void yc_store_find_row(int64_t thread, const char *has, const char *named,
+                       bool (*take)(void *u, int64_t thread, int seq, const char *title, const char *output, const char *detail), void *u) {
+    sqlite3 *rd = db_path ? yc_db_open_reader() : NULL;
+    sqlite3_stmt *st = NULL;
+    if (rd && sqlite3_prepare_v2(rd, "SELECT thread_id, seq, title, substr(output, 1, 200), detail FROM items"
+                                     " WHERE (thread_id = ?1 OR thread_id IN (SELECT id FROM threads WHERE parent = ?1)) AND kind = ?2"
+                                     " AND (instr(detail, ?3) OR instr(title, ?4)) ORDER BY thread_id, seq DESC", -1, &st, NULL) == SQLITE_OK) {
+        sqlite3_bind_int64(st, 1, thread); sqlite3_bind_int(st, 2, IT_TOOL); bind_text(st, 3, has); bind_text(st, 4, named);
+        while (sqlite3_step(st) == SQLITE_ROW && !take(u, sqlite3_column_int64(st, 0), sqlite3_column_int(st, 1), col(st, 2), col(st, 3), col(st, 4))) {}
+    }
+    sqlite3_finalize(st);
+    sqlite3_close(rd);
+}
+
 void yc_store_update_counts(int64_t thread, int turns, int items, int last_seq) {
     sqlite3_stmt *st = prep_kept("UPDATE threads SET turns = ?, items = ?, last_seq = ? WHERE id = ?");
     sqlite3_bind_int(st, 1, turns); sqlite3_bind_int(st, 2, items); sqlite3_bind_int(st, 3, last_seq); sqlite3_bind_int64(st, 4, thread);
@@ -1446,25 +1478,16 @@ void yc_store_update_counts(int64_t thread, int turns, int items, int last_seq) 
  * and SQLite would give the last row's id again) must not find a new project under it. The highest one given is kept
  * in ui_state ("project-id-high"), as threads' are */
 int64_t yc_store_add_project(const char *name, const char *path) {
-    int64_t high = 0;
-    char *h = yc_store_get_ui("project-id-high");
-    if (h) { high = atoll(h); free(h); }
-    sqlite3_stmt *mx = prep("SELECT COALESCE(MAX(id), 0) FROM projects");
-    if (mx && sqlite3_step(mx) == SQLITE_ROW && sqlite3_column_int64(mx, 0) > high) high = sqlite3_column_int64(mx, 0);
-    sqlite3_finalize(mx);
+    int64_t id = fresh_id("SELECT COALESCE(MAX(id), 0) FROM projects", "project-id-high");
     sqlite3_stmt *st = prep("INSERT INTO projects(id, name, path, created, sort_order) VALUES(?, ?, ?, ?, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM projects))");
-    sqlite3_bind_int64(st, 1, high + 1);
+    sqlite3_bind_int64(st, 1, id);
     bind_text(st, 2, name); bind_text(st, 3, path); sqlite3_bind_int64(st, 4, (sqlite3_int64)time(NULL));
     int rc = st ? sqlite3_step(st) : SQLITE_ERROR;
     if (rc != SQLITE_DONE) fprintf(stderr, "ycode: sqlite step: %s\n", sqlite3_errmsg(db));
     if (st) sqlite3_finalize(st);
     /* not added (its path is another project's row, a deleted one waiting for the purge too): 0. Not the last row id, which
      * is another project's: a bot's home made so was the person's own project, and deleting the bot deleted it (12-05) */
-    if (rc != SQLITE_DONE) return 0;
-    char v[24];
-    yb_snprintf(v, sizeof v, "%lld", (long long)(high + 1));
-    yc_store_put_ui("project-id-high", v);
-    return high + 1;
+    return rc == SQLITE_DONE ? id : 0;
 }
 
 void yc_store_thread_seen(int64_t id, int turn) {
@@ -1604,21 +1627,13 @@ int64_t yc_store_take_back_project(const char *path) {   /* the set-aside projec
  * Claude Code keeps sessions by folder (docs/design/worktree/model-create.md). The highest one given is kept in
  * ui_state ("thread-id-high"); SQLite alone would give a deleted last one's id again */
 int64_t yc_store_add_thread(int64_t project, const char *title, const char *agent) {
-    int64_t high = 0;
-    char *h = yc_store_get_ui("thread-id-high");
-    if (h) { high = atoll(h); free(h); }
-    sqlite3_stmt *mx = prep("SELECT COALESCE(MAX(id), 0) FROM threads");
-    if (mx && sqlite3_step(mx) == SQLITE_ROW && sqlite3_column_int64(mx, 0) > high) high = sqlite3_column_int64(mx, 0);
-    sqlite3_finalize(mx);
+    int64_t id = fresh_id("SELECT COALESCE(MAX(id), 0) FROM threads", "thread-id-high");
     sqlite3_stmt *st = prep("INSERT INTO threads(id, project_id, title, agent_id, created, updated) VALUES(?, ?, ?, ?, ?, ?)");
-    sqlite3_bind_int64(st, 1, high + 1);
+    sqlite3_bind_int64(st, 1, id);
     sqlite3_bind_int64(st, 2, project); bind_text(st, 3, title); bind_text(st, 4, agent);
     sqlite3_bind_int64(st, 5, (sqlite3_int64)time(NULL)); sqlite3_bind_int64(st, 6, (sqlite3_int64)time(NULL));
     step_done(st);
-    char v[24];
-    yb_snprintf(v, sizeof v, "%lld", (long long)(high + 1));
-    yc_store_put_ui("thread-id-high", v);
-    return high + 1;
+    return id;
 }
 
 void yc_store_update_thread(int64_t id, const char *title, const char *agent, const char *session,
