@@ -154,6 +154,16 @@ bool yc_tree_attach(yc_thread *t, int64_t id, int how) {
     return true;
 }
 
+void yc_tree_unmade(int64_t id) {
+    for (yc_tree *w; (w = yc_tree_get(id)) && w->nlinks;) {
+        int64_t thread = w->links[0].thread;
+        yc_store_tree_unlink(thread, id);
+        link_drop(w, thread);   /* (its last: w is gone) */
+        yc_thread *t = yc_thread_get(thread);
+        if (t) yc_trees_emit(t);
+    }
+}
+
 void yc_tree_changed(int64_t id) {
     yc_tree *w = yc_tree_get(id);
     yc_wt_row r;
@@ -172,6 +182,7 @@ void yc_tree_changed(int64_t id) {
 void yc_tree_set_at(yc_thread *t, int64_t id) {
     yc_tree *w = yc_tree_get(id);
     if (id && (!w || !link_of(w, t->id) || w->state != YC_WT_READY)) id = 0;
+    if (id) w->fresh = false;
     if (t->at_tree == id) return;
     t->at_tree = id;
     yc_store_set_at(t->id, id);

@@ -63,7 +63,7 @@ void yc_own_project_read(const char *line, size_t n, yc_own_project *out);
 
 /* only which tool (YC_OWN_*, 0 not one of ycode's): kept with a row as its content comes, asked of it every frame */
 int yc_own_tool_of(const char *title, const char *detail);
-/* a row that is work handed to another conversation (a sub-agent: its text's kind; a thread started: own): it stays in sight,
- * whatever is folded or left out around it */
+/* a row that is work handed to another conversation (a sub-agent: its text's kind; a thread started: own), or a worktree made:
+ * a card, it stays in sight whatever is folded or left out around it */
 bool yc_own_hands_out(const char *text, size_t n, int own);
 #endif

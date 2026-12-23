@@ -154,7 +154,7 @@ int yc_own_tool_of(const char *title, const char *detail) {
 }
 
 bool yc_own_hands_out(const char *text, size_t n, int own) {
-    return own == YC_OWN_START || (text && n >= 5 && !memcmp(text, "agent", 5) && (n == 5 || text[5] == '\t' || text[5] == '\n'));
+    return own == YC_OWN_START || own == YC_OWN_WORKTREE || (text && n >= 5 && !memcmp(text, "agent", 5) && (n == 5 || text[5] == '\t' || text[5] == '\n'));
 }
 
 static const char *line_after(const char *p) {   /* the next line that is one of the list's, from the newline before it */

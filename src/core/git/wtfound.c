@@ -478,6 +478,10 @@ void yc_wtfound_folder(yc_thread *t, const char *path) {
     if (!path || !yb_path_absolute(path) || !strcmp(path, cwd)) { yc_tree_set_at(t, 0); return; }
     const yc_tree *w = yc_tree_at_path(path);
     if (w && yc_tree_how(w, t->id) && w->state == YC_WT_READY) { yc_tree_set_at(t, w->id); return; }
+    /* git says which it is (a folder reached by a link has two paths). Till then not the one before, which it left: one made
+     * now would start there. The same name: likely the same, said another way */
+    const yc_tree *was = yc_tree_get(t->at_tree);
+    if (was && strcmp(yb_basename(was->path), yb_basename(path))) yc_tree_set_at(t, 0);
     place *p = place_of(t->project);
     if (!p) return;
     int i = 0;

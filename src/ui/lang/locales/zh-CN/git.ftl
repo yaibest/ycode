@@ -106,6 +106,7 @@ tree-by-agent = agent 建的
 tree-found = agent 建的，没有交给 YCode
 tree-at = agent 在这里干活
 tree-no-changes = 没有改动
+tree-making = 正在准备：检出文件，然后运行 setup
 tree-ahead = 领先 { $n } 个提交
 tree-behind = 落后 { $n } 个
 tree-deleted = 工作树 { $name } 已删除，分支是 { $branch }

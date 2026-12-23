@@ -1311,6 +1311,7 @@ yc_item *yc_ev_permission(yc_thread *t, const char *title, const char *detail, c
     if (yc_srvperm_token(token)) { yc_botchan_permission(t, it); return it; }   /* plan 22: nobody answers it but the person */
     if (yc_srv_own_asked(t, it)) return yc_item_get(t, seq);     /* plan 22 SV11: its own ssh to a server set to refuse it */
     it = yc_item_get(t, seq);   /* (a note may have been added) */
+    if (yc_tree_enter_asked(t, it)) return yc_item_get(t, seq);   /* plan 25: into the worktree it was just let make */
     if (yc_permission_named(t, it)) return yc_item_get(t, seq);   /* J11: a named role's start, answered by the setting */
     if (yc_permission_auto(t, it)) return yc_item_get(t, seq);    /* J51: its bot's auto mode, within its cap */
     yc_botchan_permission(t, it);   /* bot step 3: a channel's turn: asked of the bot's owner there too (the card stays) */

@@ -1638,6 +1638,7 @@ static void cmd_tree(yc_thread *t, const yc_msg *m) {
         yc_wt_row_free(&r);
         return;
     }
+    if (m->i1 == YC_WT_CANCEL) { yc_tree_make_cancel(id); return; }
     if (m->i1 == YC_WT_DELETE) {
         if (!yc_wt_delete_row(id, m->seq == 1)) yc_toast(YC_T("core-worktree-busy"), 0);
         return;
@@ -1918,6 +1919,7 @@ static void cmd_cancel(yc_thread *t) {
         if (t->items[i].kind == IT_PERMISSION && !t->items[i].resolved) cmd_permission(t, t->items[i].seq, NULL);
     yc_sendtr_cancel(t);   /* TS4: what is being translated stops (failed: retried, or sent as written); its turn had not started */
     yc_sshjob_turn_ended(t, true);   /* plan 22: its commands on servers, there too */
+    yc_tree_make_cancel_of(t);       /* plan 25: a worktree its agent is waiting for */
     if (!turn_runs(t)) return;
     if (t->prompt_waiting) {
         t->prompt_waiting = false;
@@ -2310,7 +2312,7 @@ static void handle(yc_msg *m) {
         free(opts);
         break;
     }
-    case CMD_DELETE_THREAD: if (t) { if (m->i1 == 1 || m->i1 == 2) yc_wt_delete(t, m->i1 == 2); yc_thread_delete(t); } break;   /* its worktree first: it needs the thread */
+    case CMD_DELETE_THREAD: if (t) { if (m->i1 == 1 || m->i1 == 2) yc_wt_delete(t, m->i1 == 2); yc_wt_delete_attached(t, m->s1); yc_thread_delete(t); } break;   /* its worktree first: it needs the thread */
     case CMD_SET_AGENT: if (t) cmd_set_agent(t, m->s1, m->s2); break;   /* P5b: a bot's threads too (who_in: still the bot) */
     case CMD_PROMPT:   /* a sub-agent's is the agent's to write. J53 (was J15's refusal): one another drives hears the person, and
                         * its driver is told (with its next report) */
@@ -2624,21 +2626,52 @@ bool yc_permission_answer(yc_thread *t, int seq, const char *option, const char 
     return true;
 }
 
+/* the option of a request that allows it this once (malloc'd), NULL none */
+static char *allow_once(const yc_item *it) {
+    yyjson_doc *d = it->input ? yyjson_read(it->input, strlen(it->input), 0) : NULL;
+    size_t i, n;
+    yyjson_val *o;
+    char *opt = NULL;
+    yyjson_arr_foreach(yyjson_doc_get_root(d), i, n, o) if (ya_jstr(o, "kind") && !strcmp(ya_jstr(o, "kind"), "allow_once")) { opt = yb_strdup(ya_jstr(o, "optionId")); break; }
+    yyjson_doc_free(d);
+    return opt;
+}
+
+/* the words of a request the "still ask" list is looked for in (malloc'd) */
+static char *asked_words(const yc_item *it) {
+    return yb_printf("%s %.*s", it->title ? it->title : "", (int)(it->text.p ? yb_utf8_cut(it->text.p, it->text.len, 4096) : 0), it->text.p ? it->text.p : "");
+}
+
+bool yc_tree_enter_asked(yc_thread *t, yc_item *it) {
+    if (!it->token || !it->title || !it->text.p || t->driver != &YA_DRIVER_CLAUDE || strncmp(it->title, "EnterWorktree", 13)) return false;
+    const char *json = strchr(it->text.p, '{');   /* (its reason may come before the arguments) */
+    yyjson_doc *d = json ? yyjson_read(json, strlen(json), 0) : NULL;
+    const char *path = yyjson_get_str(yyjson_obj_get(yyjson_doc_get_root(d), "path"));
+    yc_tree *w = path ? yc_tree_at_path(path) : NULL;
+    yyjson_doc_free(d);
+    if (!w || !w->fresh || w->state != YC_WT_READY || yc_tree_how(w, t->id) != YC_TREE_TOOL) return false;
+    char *words = asked_words(it), *option = allow_once(it);
+    bool ask = !option || still_ask_listed(words);   /* (the person's own list goes first) */
+    free(words);
+    if (ask) { free(option); return false; }
+    w->fresh = false;
+    int seq = it->seq;
+    cmd_permission(t, seq, option);
+    free(option);
+    yc_item *x = yc_item_get(t, seq);
+    if (x) { yb_replace(&x->output, YC_T("core-tree-enter-approved")); yc_item_emit(t, x); yc_item_save(t, x); }
+    return true;
+}
+
 bool yc_permission_auto(yc_thread *t, yc_item *it) {
     bool on = false;
     int64_t bot = yc_autos_chain_bot(t, &on);
     bool chain = bot && on;
     if ((!chain && !t->auto_approve) || !it->token || yc_srvperm_token(it->token)) return false;   /* (plan 22: a server's are the person's own to answer) */
     if (it->text.len > 3 && !strncmp(it->text.p, "{\"" YC_QUESTIONS_KEY "\"", strlen(YC_QUESTIONS_KEY) + 3)) return false;
-    const char *opt = NULL;
-    yyjson_doc *d = it->input ? yyjson_read(it->input, strlen(it->input), 0) : NULL;
-    size_t i, n;
-    yyjson_val *o;
-    yyjson_arr_foreach(yyjson_doc_get_root(d), i, n, o) if (ya_jstr(o, "kind") && !strcmp(ya_jstr(o, "kind"), "allow_once")) { opt = ya_jstr(o, "optionId"); break; }
-    char *option = yb_strdup(opt);
-    yyjson_doc_free(d);
+    char *option = allow_once(it);
     if (!option) return false;
-    char *words = yb_printf("%s %.*s", it->title ? it->title : "", (int)(it->text.p ? yb_utf8_cut(it->text.p, it->text.len, 4096) : 0), it->text.p ? it->text.p : "");
+    char *words = asked_words(it);
     bool ask = chain ? yc_bot_still_ask(bot, words) : still_ask_listed(words);
     free(words);
     if (ask) { free(option); return false; }

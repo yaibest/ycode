@@ -199,7 +199,8 @@ enum {
                               them, in a bot's home without a main conversation: it becomes that (docs/design/bot/page.md P1) */
     CMD_DELETE_THREAD,     /* thread; i1 1: its worktree too, when ycode made it and no other thread uses it (RK_WTSUMMARY):
                               snapshotted, removed, its branch deleted only when it has nothing of its own; i1 2: the
-                              branch deleted even so (the dialog's "and its branch", its commits with it) */
+                              branch deleted even so (the dialog's "and its branch", its commits with it). s1 the attached
+                              worktrees that go too, "12 15!" (!: its branch as i1 2); one another thread uses stays */
     CMD_SET_AGENT,         /* thread, s1 agent id; one that has talked gets it as its next message's (G20: EV_AGENT_NEXT; the
                               switch, core.c's switch_agent, when that message is sent; its own agent again: none); s2 a model of
                               that agent's, set from its next start (the model menu's other agents) */
@@ -446,7 +447,8 @@ enum { YC_WT_NONE = 0, YC_WT_PREPARING, YC_WT_READY, YC_WT_FAILED, YC_WT_MISSING
  * merge left with conflicts. EV_WORKTREE i2: 1 a merge with conflicts in it */
 enum { YC_WT_RETRY = 1, YC_WT_IN_PROJECT = 2, YC_WT_RECREATE = 3, YC_WT_APPLY = 4, YC_WT_UPDATE = 5, YC_WT_MERGE_ABORT = 6,
        YC_WT_SETUP_AGAIN = 7, YC_WT_SETUP_SKIP = 8 /* step 6: its setup run again; or the message goes without it */,
-       YC_WT_ADOPT = 9 /* plan 25: one found is ycode's to clean up from now on (managed) */, YC_WT_DELETE = 10 /* ... deleted, its snapshot kept */ };
+       YC_WT_ADOPT = 9 /* plan 25: one found is ycode's to clean up from now on (managed) */, YC_WT_DELETE = 10 /* ... deleted, its snapshot kept */,
+       YC_WT_CANCEL = 11 /* ... being made: not after all */ };
 enum { YC_TREE_TOOL = 1, YC_TREE_FOUND = 2, YC_TREE_ENTERED = 3 };   /* how a worktree came to be attached: made with ycode's tool; found
                                                                       * made by its agent; its agent went into one made elsewhere */
 #define YC_TURN_TREE (-1)   /* RK_CHANGES', RK_DIFFFILE's and RK_WTSUMMARY's n: id is a registered worktree (EV_TREES' id) */

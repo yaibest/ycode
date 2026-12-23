@@ -29,6 +29,7 @@
 - **断言读的量是这个场景自己产生的**：`clear_env("YCODE_SELFTEST_*")`（一个场景结束）时调 `ui_test_reset()`，把视图里“上次画了什么”的测试量（`ui_git_test_diff_split`、`ui_files_test_drew`、`ui_chat_test_drew`）清零。A1 就是被前一步留下的 `split=1` 盖住的。
 - **每个选项都要跑**（T2）：`run.sh` 开头检查 `selftest.c` 里出现的每个 `YCODE_SELFTEST_<名字>` 都在 `run.sh` 的非注释行里（整名，或 `sock` 的场景名）；只给人手动看的列在 `manual`（PIXEL、SNAPONLY、STARTFRAMES、MCP_REAL）并写明原因。
 - **修缺陷先让断言在旧代码上失败**：第 1 批的做法是临时把修复改回旧行为（或加一个临时的环境变量开关），确认场景失败，再恢复。用来复用数据目录手动跑的场景，测试用的文件名要每次不同（PARKFULL 带时间戳），否则上次留下的备份会让旧代码也通过。
+- 真实 agent 建工作树：`YCODE_AGENT=claude-code`（或 `codex-cli`）加 `YCODE_SELFTEST_WTREAL=1`，`=named` 时在消息里点名用哪个工具；花一轮，手动跑。会真的建工作树：没点名的 Codex 可能建在 `/private/tmp`，跑完看一眼 `git worktree list`。
 - 新的环境变量：`YCODE_WORKTREES_DIR`（新工作树的统一根目录，`run.sh` 指到临时目录；不设时建在项目的 `.worktrees` 里，group 25 不带它跑一次，检查 `.git/info/exclude` 和 `git status` 干净）、`YCODE_WT_SLOW=<秒>`（创建工作树前先跑一个可取消的 `sleep`，WTCANCEL、WTTREE 用）。mock：数据目录里有 `mock-claude-lost` 时 `mock_claude.py` 带 `--resume` 启动就在 `system/init` 之前退出（G3）；`mock_codex.py` 认 `turn/interrupt`，“steady”的一轮被中断时以 `interrupted` 结束（G2）。
 - 第 1 批加的场景：GITROOT（A1）、PARKFULL（A3）、STOPEARLY（G1）、LATESTOP（G2，mock-codex）、续接失败（G3，mock-claude）、REVERT（登记，mock-claude）、WTFAIL、WTCANCEL（C1）；单元测试 `test_proc` 的 cwd 用例（A2）、`test_pty`（C2）。
 

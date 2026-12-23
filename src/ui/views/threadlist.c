@@ -16,6 +16,8 @@
  * place the activity at the foot (activity.c), always every space's. */
 #include "ui/ui_internal.h"
 #include "ui/spaces.h"
+#include "ui/trees.h"
+#include "proto/trees.h"
 #include "ui/views/threadlist_internal.h"
 #include "base/util.h"   /* (strncasecmp under MSVC) */
 #include "client/res.h"
@@ -135,12 +137,15 @@ static void project_menu(cui_ctx *ui, ui_project *pr) {
 
 /* ---- deleting a thread with a worktree of its own: what it takes, and whether the worktree goes too ---- */
 
+static struct { int64_t id; bool with, with_branch; } DEL_TREES[YC_TREES_MAX];   /* plan 25: the attached ones asked about, how each was answered */
+static int ndel_trees;
 static struct { bool open, with_wt, with_branch, stop_kids; int64_t thread; } DEL;   /* with_branch: its branch too, its own commits with it */   /* stop_kids: G44, the threads it started that work stopped too */
 static int64_t test_delete_answer = -1;   /* self test: the dialog answered (1 with the worktree, 0 without) */
 
 void ui_delete_thread(ui_thread *t) {
     bool wt = t->worktree && t->wt_state != YC_WT_PREPARING;
-    if (!wt && !t->nbg) { ui_cmd(CMD_DELETE_THREAD, 0, t->id, NULL, NULL, 0, 0); return; }   /* (background tasks: asked, they stop) */
+    if (!wt && !t->nbg && !model_trees_there(t)) { ui_cmd(CMD_DELETE_THREAD, 0, t->id, NULL, NULL, 0, 0); return; }   /* (background tasks: asked, they stop) */
+    ndel_trees = 0;
     DEL.open = true;
     DEL.thread = t->id;
     DEL.with_wt = true;
@@ -151,6 +156,64 @@ void ui_delete_thread(ui_thread *t) {
 void ui_delete_test_answer(bool with_worktree) { test_delete_answer = with_worktree; }
 void ui_delete_test_answer_branch(void) { test_delete_answer = 2; }   /* self test: its worktree and its branch */
 bool ui_delete_test_open(void) { return DEL.open; }
+
+/* the answer for an attached one (gone into since the dialog opened: ticked as the others) */
+static int del_tree(int64_t id) {
+    int i = 0;
+    while (i < ndel_trees && DEL_TREES[i].id != id) i++;
+    if (i == YC_TREES_MAX) return i - 1;   /* (no more than that are attached: one of before is gone) */
+    if (i == ndel_trees) { DEL_TREES[i].id = id; DEL_TREES[i].with = true; DEL_TREES[i].with_branch = false; ndel_trees++; }
+    return i;
+}
+
+static void name_add(yb_buf *b, const ui_tree *w) {
+    char name[96];
+    ui_tree_name(w, name, sizeof name);
+    if (b->len) yb_buf_puts(b, ", ");
+    yb_buf_puts(b, name);
+}
+
+static void names_line(cui_ctx *ui, yb_buf *names, int id) {
+    char line[600];
+    if (names->len) { yc_tr_fmt(line, sizeof line, id, 1, (const yc_targ[]){ TS("names", names->p) }); kit_text(ui, line, .small = true, .tone = KIT_TONE_MUTED, .fill = true); }
+    yb_buf_free(names);
+}
+
+/* AW6: the worktrees its agent made: each of ycode's with what it takes, the rest said to stay. *ids: those that go too, as
+ * CMD_DELETE_THREAD has them; false: one is not known yet */
+static bool del_trees(cui_ctx *ui, ui_thread *t, yb_buf *ids) {
+    yb_buf shared = { 0 }, found = { 0 };
+    bool known = true;
+    for (int i = 0; i < t->ntrees; i++) {
+        const ui_tree *w = &t->trees[i];
+        if (w->state == YC_WT_DELETED || w->state == YC_WT_DELETING) continue;
+        if (!w->managed) { name_add(&found, w); continue; }
+        const ui_res *r = ui_res_use((yc_rkey){ RK_WTSUMMARY, w->id, YC_TURN_TREE, NULL }, YC_PRIO_VISIBLE);
+        ui_wt_takes k;
+        bool have = ui_wt_takes_read(r->blob, &k);
+        cui_push_id_int(ui, (int)w->id);
+        if (!have && r->state != RS_ERROR) { known = false; kit_skeleton(ui, "del-tree-loading", 2, 18, 0, r->loading_since); }
+        else if (!have || !k.deletable) name_add(&shared, w);
+        else {
+            int a = del_tree(w->id);
+            char name[96], line[200];
+            ui_tree_name(w, name, sizeof name);
+            TRF(line, sizeof line, threads_delete_tree, TS("name", name));
+            if (test_delete_answer >= 0) { DEL_TREES[a].with = test_delete_answer >= 1; DEL_TREES[a].with_branch = test_delete_answer == 2; }
+            kit_checkbox(ui, "del-tree", line, &DEL_TREES[a].with);
+            if (DEL_TREES[a].with) {
+                ui_wt_takes_list(ui, &k, w->branch, &DEL_TREES[a].with_branch);
+                char one[32];
+                yb_snprintf(one, sizeof one, "%s%lld%s", ids->len ? " " : "", (long long)w->id, DEL_TREES[a].with_branch && k.ahead ? "!" : "");
+                yb_buf_puts(ids, one);
+            }
+        }
+        cui_pop_id(ui);
+    }
+    names_line(ui, &shared, TR_threads_delete_trees_shared);
+    names_line(ui, &found, TR_threads_delete_trees_found);
+    return known;
+}
 
 void ui_delete_dialog(cui_ctx *ui) {
     if (!DEL.open) return;
@@ -170,6 +233,8 @@ void ui_delete_dialog(cui_ctx *ui) {
             kit_checkbox(ui, "del-wt", TR(threads_delete_wt), &DEL.with_wt);
             if (DEL.with_wt) ui_wt_takes_list(ui, &k, t->branch, &DEL.with_branch);
         }
+        yb_buf ids = { 0 };
+        bool trees_known = del_trees(ui, t, &ids);
         if (t->nbg) {   /* its agent's background tasks end with it */
             char line[160];
             TRF(line, sizeof line, threads_delete_background, TN("n", t->nbg));
@@ -181,14 +246,15 @@ void ui_delete_dialog(cui_ctx *ui) {
         }
         kit_dialog_footer(ui) {
             if (kit_button(ui, "del-cancel", TR(common_cancel), KIT_BUTTON_GHOST, true)) DEL.open = false;
-            bool go = kit_button(ui, "del-ok", TR(threads_delete_ok), KIT_BUTTON_DANGER, !wt || r->blob || r->state == RS_ERROR);
-            if (test_delete_answer >= 0 && (r->blob || !wt)) { go = true; DEL.with_wt = test_delete_answer >= 1; DEL.with_branch = test_delete_answer == 2; test_delete_answer = -1; }
+            bool go = kit_button(ui, "del-ok", TR(threads_delete_ok), KIT_BUTTON_DANGER, trees_known && (!wt || r->blob || r->state == RS_ERROR));
+            if (test_delete_answer >= 0 && trees_known && (r->blob || !wt)) { go = true; DEL.with_wt = test_delete_answer >= 1; DEL.with_branch = test_delete_answer == 2; test_delete_answer = -1; }
             if (go) {
                 if (DEL.stop_kids) ui_stop_children(t);
-                ui_cmd(CMD_DELETE_THREAD, 0, t->id, NULL, NULL, k.deletable && DEL.with_wt ? (DEL.with_branch && k.ahead ? 2 : 1) : 0, 0);
+                ui_cmd(CMD_DELETE_THREAD, 0, t->id, ids.len ? ids.p : NULL, NULL, k.deletable && DEL.with_wt ? (DEL.with_branch && k.ahead ? 2 : 1) : 0, 0);
                 DEL.open = false;
             }
         }
+        yb_buf_free(&ids);
     }
 }
 

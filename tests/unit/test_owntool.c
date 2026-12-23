@@ -69,6 +69,6 @@ void test_owntool(void) {
     yc_own_project_read(l, n, &p);
     CHECK(p.id == 9 && !strcmp(p.name, "b") && !p.folder[0]);
 
-    CHECK(yc_own_hands_out("agent\t12\t300", 12, 0) && yc_own_hands_out("agent", 5, 0) && yc_own_hands_out("other", 5, YC_OWN_START));
+    CHECK(yc_own_hands_out("agent\t12\t300", 12, 0) && yc_own_hands_out("agent", 5, 0) && yc_own_hands_out("other", 5, YC_OWN_START) && yc_own_hands_out(NULL, 0, YC_OWN_WORKTREE));
     CHECK(!yc_own_hands_out("agents", 6, 0) && !yc_own_hands_out(NULL, 0, 0) && !yc_own_hands_out("other", 5, YC_OWN_READ));
 }

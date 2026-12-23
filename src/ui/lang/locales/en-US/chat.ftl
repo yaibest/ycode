@@ -386,6 +386,9 @@ chat-own-projects-done = { $n ->
    *[other] Listed { $n } projects
 }
 chat-own-projects-fail = Could not list the projects:
+chat-own-worktree-now = Making a worktree
+chat-own-worktree-done = Made a worktree
+chat-own-worktree-fail = Could not make the worktree:
 chat-own-nth = conversation { $n }
 chat-own-gone = That conversation was deleted
 chat-own-close = Close the conversation beside

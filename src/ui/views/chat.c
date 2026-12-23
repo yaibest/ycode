@@ -673,6 +673,8 @@ static void permission_item(cui_ctx *ui, ui_thread *t, ui_item *it) {
         yb_snprintf(rp.verb, sizeof rp.verb, "%s", form ? (it->output && strstr(it->output, "core-question-skip") ? TR(chat_question_skipped) : TR(chat_question_answered))
                                                      : it->resolved == 2 ? TR(chat_not_allowed) : TR(chat_allowed));
         bool said = it->output && !(form && strstr(it->output, "core-question-skip"));   /* (skipped: the verb says it) */
+        bool by_ycode = said && it->output[0] == '\x01' && strstr(it->output, "-approved");   /* not the person's answer: at the row's end, where a long path does not push it out */
+        if (by_ycode) { yb_snprintf(rp.meta, sizeof rp.meta, "%s", yc_tr_core_rot(it->output)); said = false; }
         yb_snprintf(rp.arg, sizeof rp.arg, "%s%s%s", it->title ? yc_tr_core_rot(it->title) : "", said ? " \xc2\xb7 " : "", said ? yc_tr_core_rot(it->output) : "");   /* the option's name: an id from the drivers */
         rp.icon = -1;   /* a mark, not a tool's icon */
         rp.mark = it->resolved == 2 ? 3 : 2;

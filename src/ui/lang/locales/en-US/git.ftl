@@ -116,6 +116,7 @@ tree-by-agent = made by the agent
 tree-found = made by the agent, not YCode's
 tree-at = the agent works here
 tree-no-changes = no changes
+tree-making = being made: git checks it out, then its setup runs
 tree-ahead = { $n ->
     [one] 1 commit ahead
    *[other] { $n } commits ahead

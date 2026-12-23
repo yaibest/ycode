@@ -56,6 +56,10 @@
   - **命令**：`CMD_WORKTREE` 的 `ver` 是工作树编号时作用在附带的那个上（应用、更新、放弃合并），另有 `YC_WT_ADOPT`（交给 ycode 管；没登记的给路径）和 `YC_WT_DELETE`（先拍快照，步骤同删除会话时）。会话有一轮在跑、或别的会话把它当自己的文件夹时不删。
   - **资源**：`RK_TREE`（按工作树：改动的文件数、没提交的、领先、落后）；`RK_CHANGES`、`RK_DIFFFILE`、`RK_WTSUMMARY` 的 n 填 `YC_TURN_TREE` 时 id 是工作树的。`RK_REPOS` 的 W 行末尾多了“是不是 ycode 的、编号、哪个会话的”：归属看登记，不看路径。
   - **快照跳过里面的工作树**：`yc_git_checkpoint` 的 `git add -A` 排除 `git worktree list` 里在这个文件夹里面的那些（最多 128 个），否则建一个工作树的那一轮会多出一处“改动”。没有工作树的仓库不多跑 git。
+  - **用工具建**（`create_worktree`，`mcp/treetool.c`；`worktree.c` 的 `yc_tree_make`）：创建流程分成“建一个工作树”（`create_work`，线程池）和“告诉谁”（`made_own`：会话自己的，放行第一条消息；`made_attached`：附带的，答复挂着的那次调用）。取消用的键按工作树编号，会话用到的端口序号也按项目里登记过几个工作树算。分支重名就在后面加 `-2`、`-3`。没建成的回滚后那一行标成已删除而不删行，编号不复用；存储页不列这种行。core 在建的中途退出，下次启动照样回滚。停掉这一轮、断开那次调用、点卡片上的“取消”都会取消。
+  - **setup 要不要跑**：读项目文件夹里的 `.ycode/run.json`，这个项目以前有没有用同一条命令建过工作树（`yc_store_wt_setup_agreed` 查 `worktrees.opts`）：有就是用户在对话框里同意过，跑；没有就不跑，答复里写明没跑和原因。命令改了就又要问。
+  - **进入时代答**（`core.c` 的 `yc_tree_enter_asked`）：Claude 对 `EnterWorktree` 单独问一次。路径是这个会话刚用工具建好、还没进过的（`yc_tree.fresh`），又不在用户的“仍要问”清单里，就代答一次“允许这一次”，行尾写“YCode 代为同意”。第二次进入照常问。
+  - **删除会话**：`CMD_DELETE_THREAD` 的 s1 是一起删的附带工作树（`"12 15!"`，`!` 连分支）。core 再判断一次：`managed = 0` 的、别的会话附带着或在里面干活的，一律留着。
 - **加了的 schema**：12 `refs_ns`；13 `agent_next`（换 agent 的意向）；14 `origin`（发起它的会话）；15 `resume_at`、`limit_until`、`limit_item`（G8）；16 `worktrees.opts`；17 全文搜索的 `items_fts` 和触发器（F3，见 docs/chat-review.md）；18 `bots`；19 `automations`、`bot_runs`；38（第 21 批，一步加完：`bots.def`、`bots.purpose`、`threads.bot_low`、自动化的检查和结束条件、`bot_asks`、`bot_ask_sent`、`bot_channels.config` 和主人的地址，见 docs/bots.md）；39 空间；40 `thread_worktrees`、`threads.at_worktree`（第 25 批）。备份的 `RK_BACKUP` 任务用和保存同一个串行键（备份文件的路径），刚被挤出停放区又打开的文档读到的是刚写的备份。
 
 - **流式文本合并**（K1，2026-11-30）：`yc_ev_text` 只往条目和线程的 `append` 缓冲里加；一个 `uv_check`（每轮 loop 的末尾）把每个线程攒下的发成一条 `EV_APPEND`。同一线程的别的条目事件（新条目、截断）之前先发掉，顺序不变；最多 64 个线程同时有待发的，再多就先发最早的。

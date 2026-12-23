@@ -345,6 +345,7 @@ core-turn-interrupted-ask = 这一轮在 YCode 退出时被中断了，当时在
 core-unattended-refused = 这个请求 { $a } 分钟内没人回答，YCode 已经拒绝，并告诉 agent 换一种不用批准的做法，或者说明它需要什么。
 core-auto-approved = 自动模式代为同意
 core-session-approved = YCode 代为同意
+core-tree-enter-approved = YCode 代为同意：刚建好的工作树
 core-acp-review-fallback = agent 自己的审查在当前模式下没有放行这个请求。
 core-acp-review = agent 自己的审查把这个请求交给你（{ $a }）。
 core-run-approved = 这次运行里自动模式代为同意了 { $a } 个请求。

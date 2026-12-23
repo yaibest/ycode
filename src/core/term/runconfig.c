@@ -369,6 +369,22 @@ char *yc_run_configs(const char *root, bool *detected, char **problems) {
     return yb_buf_take(&out);
 }
 
+char *yc_run_setup(const char *root) {   /* as the window has it (yc_run_configs' line): what is agreed to there is what runs here */
+    char *text = read_top(root, ".ycode/run.json"), *cmd = NULL;
+    yb_buf out = { 0 }, probs = { 0 };
+    if (text) parse(text, &out, &probs);
+    yb_buf_append(&out, "", 1);
+    for (const char *l = out.p; l && *l && !cmd;) {
+        if (!strncmp(l, "\x01setup\t", 7)) cmd = yb_strndup(l + 7, strcspn(l + 7, "\t\n"));
+        l = strchr(l, '\n');
+        if (l) l++;
+    }
+    free(text);
+    yb_buf_free(&out);
+    yb_buf_free(&probs);
+    return cmd;
+}
+
 /* the file a project gets when the user asks to edit its configurations: what was recognized, or
  * an example; every field written out (Winc's template) */
 char *yc_run_template(const char *root) {

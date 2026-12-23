@@ -10,6 +10,8 @@ void yc_mcp_stop(void);
 int yc_mcp_port(void);                     /* 0: not listening */
 const char *yc_mcp_token(int64_t thread);  /* this run's token for the thread's agent; NULL none */
 char *yc_mcp_claude_config(int64_t thread);   /* the --mcp-config file for it (malloc'd path), NULL none */
+struct yc_tree_made;
+void yc_mcp_tree_made(const struct yc_tree_made *m);   /* plan 25: a worktree an agent asked for: made, or not */
 struct ya_conv;
 void yc_mcp_turn_ended(struct ya_conv *t);  /* a wait for it answered */
 void yc_mcp_forget(struct ya_conv *t);      /* J58: a thread going: its report held for its git facts dropped */

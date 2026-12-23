@@ -233,9 +233,13 @@ bool yc_store_fts_backfill(void);   /* F3: the next items of before the search, 
 /* F3: the items whose text has the query (3 characters at least): thread 0 all (best first), else that thread's (in order) */
 bool yc_store_search(const char *query, int64_t thread, int limit, void (*hit)(void *u, int64_t thread, int seq, const char *text), void *u);
 bool yc_store_prompts(int64_t project, int limit, void (*fn)(void *u, int64_t thread, const char *text), void *u);   /* RK_PROMPTS */
-void yc_store_wt_set_opts(int64_t id, const char *opts);
-void yc_store_wt_set_branch(int64_t id, const char *branch);   /* schema 16: the options it was asked with (JSON) */
-char *yc_store_wt_opts(int64_t id);   /* false none; free with yc_wt_row_free */
+int yc_store_wt_count(int64_t project, int64_t except);   /* its registered ones that are there, or being made */
+void yc_store_wt_set_opts(int64_t id, const char *opts);   /* schema 16: the options it was asked with (JSON) */
+void yc_store_wt_set_branch(int64_t id, const char *branch);
+char *yc_store_wt_opts(int64_t id);
+void yc_store_wt_set_path(int64_t id, const char *path);
+/* the person agreed to run this setup in the project before (a worktree was made with it: in its options); any thread */
+bool yc_store_wt_setup_agreed(int64_t project, const char *command);
 void yc_wt_row_free(yc_wt_row *r);
 void yc_store_wt_trash(int64_t id, const char *ref);
 char *yc_store_storage_json(size_t *n);           /* RK_STORAGE's rows (any thread), JSON; NULL on error */

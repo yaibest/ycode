@@ -311,14 +311,25 @@ def server_ops(text):   # plan 22 (tests/ssh/exec-check.sh): "ycode ops: <file> 
     # "$job" in an argument the last job named, "$child" the thread started last; what each answered to <data>/<file>. "late": the
     # call gone out before its row is said; "unsaid": no number with the call; "says": the output of a tool not ycode's ("own");
     # "sub": a sub-agent's call; {"run": command}: a Bash call that runs it (plan 25: git worktree add...); {"enter": path},
-    # {"exit": true}: EnterWorktree and ExitWorktree as 2.1.355 says them (batch 25 AW3)
+    # {"exit": true}: EnterWorktree and ExitWorktree as 2.1.355 says them (batch 25 AW3), with "ask" its own question first;
+    # "$tree" in any of them: the folder create_worktree made last
     import re
     name, spec = text.split("ycode ops:", 1)[1].strip().split(None, 1)
     ops, out, last = json.JSONDecoder().raw_decode(spec)[0], [], [0]   # (a child's task has words of ycode after it)
     out.append({"tools": sorted(t for t in ycode_tools() if t.startswith("ssh_"))})
-    child = [0]
+    child, tree = [0], [""]
+    put = lambda v: v.replace("$tree", tree[0]) if isinstance(v, str) else v
+    def asked(tu, full, args, slot):   # the permission prompt; what came back into slot
+        rid = "y-" + uuid.uuid4().hex[:6]
+        t0 = time.time()
+        ev = ANSWERS[rid] = [threading.Event(), None]
+        send({"type": "control_request", "request_id": rid, "request": {"subtype": "can_use_tool", "tool_name": full, "input": args, "tool_use_id": tu}})
+        ev[0].wait(120)
+        slot["asked"] = (ev[1] or {}).get("behavior")
+        slot["asked_secs"] = round(time.time() - t0, 2)
+        slot["said"] = str((ev[1] or {}).get("message", ""))
     def one(op, slot):
-        args = {k: (last[0] if v == "$job" else child[0] if v == "$child" else v) for k, v in op.get("args", {}).items()}
+        args = {k: (last[0] if v == "$job" else child[0] if v == "$child" else put(v)) for k, v in op.get("args", {}).items()}
         tu, t0 = "toolu_y_" + uuid.uuid4().hex[:8], time.time()
         full = op["tool"] if op.get("own") else "mcp__ycode__" + op["tool"]
         agent = "toolu_ya_" + uuid.uuid4().hex[:8] if op.get("sub") else None
@@ -326,14 +337,7 @@ def server_ops(text):   # plan 22 (tests/ssh/exec-check.sh): "ycode ops: <file> 
         row = lambda: assistant([{"type": "tool_use", "id": tu, "name": full, "input": args}], agent)
         if op.get("late"): threading.Timer(0.6, row).start()
         else: row()
-        if op.get("ask"):
-            rid = "y-" + uuid.uuid4().hex[:6]
-            ev = ANSWERS[rid] = [threading.Event(), None]
-            send({"type": "control_request", "request_id": rid, "request": {"subtype": "can_use_tool", "tool_name": full, "input": args, "tool_use_id": tu}})
-            ev[0].wait(120)
-            slot["asked"] = (ev[1] or {}).get("behavior")
-            slot["asked_secs"] = round(time.time() - t0, 2)
-            slot["said"] = str((ev[1] or {}).get("message", ""))
+        if op.get("ask"): asked(tu, full, args, slot)
         try: got = op.get("says", "") if op.get("own") else ycode_call(op["tool"], args, timeout=op.get("timeout", 120), use=None if op.get("unsaid") else tu)
         except Exception as e: got = "error: %s" % e
         slot["text"], slot["secs"] = got, round(time.time() - t0, 2)
@@ -341,6 +345,8 @@ def server_ops(text):   # plan 22 (tests/ssh/exec-check.sh): "ycode ops: <file> 
         if m: last[0] = int(m.group(1))
         m = re.match(r"Started thread (\d+)", got)
         if m and not op.get("own"): child[0] = int(m.group(1))
+        m = re.match(r"The worktree is ready: (.+)", got)
+        if m: tree[0] = m.group(1)
         if op.get("late"): time.sleep(0.8)
         tool_result(tu, got, agent)
         if agent: tool_result(agent, "Looked.")
@@ -348,13 +354,15 @@ def server_ops(text):   # plan 22 (tests/ssh/exec-check.sh): "ycode ops: <file> 
         import subprocess
         tu = "toolu_w_" + uuid.uuid4().hex[:8]
         if "run" in op:
-            assistant([{"type": "tool_use", "id": tu, "name": "Bash", "input": {"command": op["run"]}}])
-            r = subprocess.run(op["run"], shell=True, cwd=cwd(), capture_output=True, text=True)
+            assistant([{"type": "tool_use", "id": tu, "name": "Bash", "input": {"command": put(op["run"])}}])
+            r = subprocess.run(put(op["run"]), shell=True, cwd=cwd(), capture_output=True, text=True)
             slot["text"] = (r.stdout + r.stderr).strip()
             tool_result(tu, slot["text"] or "(no output)")
         elif "enter" in op:
-            path = os.path.join(cwd(), op["enter"])
+            path = os.path.join(cwd(), put(op["enter"]))
             assistant([{"type": "tool_use", "id": tu, "name": "EnterWorktree", "input": {"path": path}}])
+            if op.get("ask"): asked(tu, "EnterWorktree", {"path": path}, slot)
+            if slot.get("asked") == "deny": tool_result(tu, "The person said no."); return
             with open(cwd_file(), "w", encoding="utf-8") as f: f.write(path)
             tool_result(tu, "Entered worktree at " + path, fields={"worktreePath": path, "worktreeBranch": os.path.basename(path), "message": "Entered"})
         else:

@@ -349,6 +349,7 @@ core-unattended-refused = Nobody answered this request within { $a } min, so YCo
 # J51: a bot's auto mode; a run's caps; J50: an automation's run cut off by a restart
 core-auto-approved = Allowed by auto mode
 core-session-approved = Allowed by YCode
+core-tree-enter-approved = by YCode: the worktree just made
 core-acp-review-fallback = The agent's own review did not let this through in its current mode.
 core-acp-review = The agent's own review sent this to you ({ $a }).
 core-run-approved = Auto mode allowed { $a } request(s) in this run.

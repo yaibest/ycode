@@ -79,6 +79,7 @@ static const words WORDS[YC_OWN_COUNT] = {
     [YC_OWN_THREADS] = { TR_chat_own_threads_now, TR_chat_own_threads_done, TR_chat_own_threads_fail },
     [YC_OWN_ROLES] = { TR_chat_own_roles_now, TR_chat_own_roles_done, TR_chat_own_roles_fail },
     [YC_OWN_PROJECTS] = { TR_chat_own_projects_now, TR_chat_own_projects_done, TR_chat_own_projects_fail },
+    [YC_OWN_WORKTREE] = { TR_chat_own_worktree_now, TR_chat_own_worktree_done, TR_chat_own_worktree_fail },
 };
 
 static bool failed(const ui_item *it, const yc_own *o) {
@@ -96,14 +97,18 @@ bool ui_own_phrase(const ui_thread *t, const ui_item *it, kit_tool_row *rp) {
     bool list = o->tool == YC_OWN_THREADS || o->tool == YC_OWN_ROLES || o->tool == YC_OWN_PROJECTS;
     char name[NAME_SHOWN + 32];
     name_of(name, sizeof name, o, x);
-    rp->icon = list ? KIT_TK_LIST : KIT_TK_AGENT;
+    rp->icon = list ? KIT_TK_LIST : o->tool == YC_OWN_WORKTREE ? KIT_TK_OTHER : KIT_TK_AGENT;
     rp->shimmer = it->status == CUI_TASK_RUNNING;
     rp->mark = running ? 1 : bad || (o->tool == YC_OWN_WAIT && !strcmp(o->end, "error")) ? 3 : o->thread && !x ? 4 : 2;   /* (4: dim, the thread is gone) */
     rp->verb[0] = rp->arg[0] = rp->meta[0] = 0;
     const int id = running ? w->now : bad ? w->fail : w->done;
     int n = o->tool == YC_OWN_THREADS ? o->nthreads + o->more : s->lines;
     yc_tr_fmt(rp->verb, sizeof rp->verb, id, 2, (const yc_targ[]){ TS("name", name), TN("n", n) });
-    if (bad) first_line(rp->arg, sizeof rp->arg, it->output);   /* why */
+    if (bad) {   /* why, without what the verb says already */
+        static const char again[] = "The worktree could not be made: ";   /* (core/mcp/treetool.c) */
+        const char *why = it->output ? it->output : "";
+        first_line(rp->arg, sizeof rp->arg, strncmp(why, again, sizeof again - 1) ? why : why + sizeof again - 1);
+    }
     else if (o->tool == YC_OWN_SEND || o->tool == YC_OWN_TELL) first_line(rp->arg, sizeof rp->arg, o->line);
     else if (o->tool == YC_OWN_START) first_line(rp->arg, sizeof rp->arg, name[0] ? name : o->line);
     else if (!list) yb_snprintf(rp->arg, sizeof rp->arg, "%s", name);
@@ -319,6 +324,7 @@ void ui_own_sent_many(cui_ctx *ui, ui_thread *t, int head, int n) {
 }
 
 float ui_own_height(const ui_item *it, int n) {
+    if (it->own == YC_OWN_WORKTREE) return it->status == CUI_TASK_FAILED ? 0 : 14 + 3 * KIT_TREE_ROW;
     if (it->own != YC_OWN_START) return 0;
     return n > 1 ? 14 + KIT_TREE_ROW + 2 + (float)(n < SENT_SHOWN ? n : SENT_SHOWN) * KIT_TREE_ROW : 14 + KIT_TREE_ROW + 2 * 22;
 }
@@ -331,6 +337,8 @@ bool ui_own_row(cui_ctx *ui, ui_thread *t, ui_item *it) {
     const yc_own *o = &s->o;
     ui_thread *x = o->thread ? model_thread(o->thread) : NULL, *host = ui_chat_host(t);
     if (o->tool == YC_OWN_START && x) { sent_card(ui, t, it, o, x); return true; }
+    const ui_tree *w = o->tool == YC_OWN_WORKTREE && o->wt ? model_tree(o->wt, NULL) : NULL;   /* (a sub-agent's row: it is the conversation's) */
+    if (w) { ui_tree_card_draw(ui, t, w); T.cards++; return true; }
     kit_tool_row rp;
     memset(&rp, 0, sizeof rp);
     if (!ui_own_phrase(t, it, &rp)) return false;

@@ -67,6 +67,7 @@
  *   mcp/              ycode's MCP service for the agents it runs
  *     http.c          just enough HTTP/1.1: requests from a connection's bytes (fuzz_http)
  *     mcp.c           the service on 127.0.0.1: a token per thread, list / read / start / wait threads
+ *     treetool.c      plan 25: create_worktree: what it checks, what it answers, the core's messages said to an agent
  *     owncall.c       plan 25: a call of these tools and its row in the conversation told together (owncall.h: the row's "own")
  *   net/              every outgoing HTTP(S) request (docs/design/os/network.md; the ways are os/http_*)
  *     net.c           the host: URLs allowed, the queue, deadlines, redirects, limits, the proxy, the pool's bridge

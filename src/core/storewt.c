@@ -23,6 +23,16 @@ int64_t yc_store_wt_add(int64_t project, const char *path, const char *branch, i
     return id;
 }
 
+int yc_store_wt_count(int64_t project, int64_t except) {
+    sqlite3_stmt *st = prep("SELECT COUNT(*) FROM worktrees WHERE project_id = ? AND id != ? AND state NOT IN (?, ?)");
+    int n = 0;
+    if (!st) return 0;
+    sqlite3_bind_int64(st, 1, project); sqlite3_bind_int64(st, 2, except); sqlite3_bind_int(st, 3, YC_WT_DELETED); sqlite3_bind_int(st, 4, YC_WT_FAILED);
+    if (sqlite3_step(st) == SQLITE_ROW) n = sqlite3_column_int(st, 0);
+    sqlite3_finalize(st);
+    return n;
+}
+
 void yc_store_wt_set_branch(int64_t id, const char *branch) {
     sqlite3_stmt *st = prep("UPDATE worktrees SET branch = ? WHERE id = ?");
     if (!st) return;
@@ -35,6 +45,28 @@ void yc_store_wt_set_opts(int64_t id, const char *opts) {
     if (!st) return;
     bind_text(st, 1, opts); sqlite3_bind_int64(st, 2, id);
     step_done(st);
+}
+
+void yc_store_wt_set_path(int64_t id, const char *path) {
+    sqlite3_stmt *st = prep("UPDATE worktrees SET path = ? WHERE id = ?");
+    if (!st) return;
+    bind_text(st, 1, path); sqlite3_bind_int64(st, 2, id);
+    step_done(st);
+}
+
+bool yc_store_wt_setup_agreed(int64_t project, const char *command) {
+    sqlite3 *rd = yc_db_open_reader();
+    sqlite3_stmt *st = NULL;
+    bool yes = false;
+    if (rd && sqlite3_prepare_v2(rd, "SELECT 1 FROM worktrees WHERE project_id = ? AND CASE WHEN json_valid(opts) THEN json_extract(opts, '$.setup') = ? ELSE 0 END LIMIT 1",
+                                 -1, &st, NULL) == SQLITE_OK) {
+        sqlite3_bind_int64(st, 1, project);
+        sqlite3_bind_text(st, 2, command, -1, SQLITE_STATIC);
+        yes = sqlite3_step(st) == SQLITE_ROW;
+    }
+    if (st) sqlite3_finalize(st);
+    if (rd) sqlite3_close(rd);
+    return yes;
 }
 
 char *yc_store_wt_opts(int64_t id) {
@@ -116,7 +148,9 @@ char *yc_store_storage_json(size_t *n) {
     bool ok = sqlite3_prepare_v2(rd, "SELECT w.id, w.path, w.branch, w.state, w.keep, w.trash_ref IS NOT NULL, w.removed, w.managed, p.name, p.deleted,"
                                      " (SELECT MAX(updated) FROM threads t WHERE t.deleted = 0 AND (t.worktree_id = w.id OR t.id IN (SELECT thread_id FROM thread_worktrees x WHERE x.worktree_id = w.id))), w.created, w.project_id,"
                                      " (SELECT thread_id FROM thread_worktrees x JOIN threads t ON t.id = x.thread_id AND t.deleted = 0 WHERE x.worktree_id = w.id ORDER BY x.added, x.how LIMIT 1)"
-                                     " FROM worktrees w LEFT JOIN projects p ON p.id = w.project_id ORDER BY p.name, w.id DESC LIMIT 500", -1, &st, NULL) == SQLITE_OK;
+                                     " FROM worktrees w LEFT JOIN projects p ON p.id = w.project_id"
+                                     " WHERE NOT (w.state = ? AND w.base_oid IS NULL AND w.trash_ref IS NULL) ORDER BY p.name, w.id DESC LIMIT 500", -1, &st, NULL) == SQLITE_OK;
+    if (ok) sqlite3_bind_int(st, 1, YC_WT_DELETED);   /* (one that never was: asked for, not made) */
     yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
     yyjson_mut_val *arr = yyjson_mut_arr(d);
     yyjson_mut_doc_set_root(d, arr);
@@ -154,7 +188,7 @@ void yc_store_wt_set_keep(int64_t id, bool keep) {
 int yc_store_wt_idle(int64_t before, int64_t *ids, int max) {
     sqlite3_stmt *st = prep("SELECT w.id FROM worktrees w JOIN projects p ON p.id = w.project_id AND p.deleted = 0"
                             " WHERE w.state = ? AND w.managed = 1 AND w.keep = 0"
-                            " AND COALESCE((SELECT MAX(updated) FROM threads t WHERE t.deleted = 0 AND (t.worktree_id = w.id OR t.id IN"
+                            " AND COALESCE((SELECT MAX(updated) FROM threads t WHERE t.deleted = 0 AND (t.worktree_id = w.id OR t.worktree = w.path OR t.id IN"
                             " (SELECT thread_id FROM thread_worktrees x WHERE x.worktree_id = w.id))), w.created) < ? ORDER BY w.id");
     int n = 0;
     if (!st) return 0;

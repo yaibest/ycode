@@ -83,6 +83,9 @@ threads-delete-changed = { $n } uncommitted files: kept in a snapshot.
 threads-delete-branch = Delete the branch { $branch } too: its { $n } commits are lost
 threads-delete-ahead = { $n } commits of its own: the branch { $branch } stays.
 threads-delete-ignored = { $n } ignored files ({ $size }) are not in the snapshot and go with it:
+threads-delete-tree = Delete the worktree { $name } too
+threads-delete-trees-shared = Other threads use these worktrees too; they stay: { $names }
+threads-delete-trees-found = These worktrees were not handed to YCode; they stay: { $names }
 threads-delete-ok = Delete
 threads-delete-background = { $n ->
     [one] Its background task stops with it.

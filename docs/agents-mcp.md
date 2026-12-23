@@ -12,13 +12,24 @@
 
 | 谁 | 工具 |
 |---|---|
-| 所有会话 | `list_threads`、`read_thread`、`start_thread`、`send_to_thread`、`stop_thread`、`wait_thread`、`list_roles` |
+| 所有会话 | `list_threads`、`read_thread`、`start_thread`、`send_to_thread`、`stop_thread`、`wait_thread`、`list_roles`、`create_worktree`（在 bot 自己的文件夹里的、低一档的没有） |
 | 派出去的会话 | 上面的，但不能再派；另有 `tell_driver`（见 `roles.md`） |
 | bot 自己的会话 | 另有 `list_projects`、`remember`、`forget`、`ask_owner`、`set_purpose`、`create_automation`、`update_automation`、`delete_automation`、`list_automations`；从渠道来的那一轮还有 `reply`。见 [`bots.md`](bots.md) |
 
 - bot 派出去的 worker 没有 bot 的工具。低一档的 bot 会话（群、成员、`permission: "low"` 的自动化）只看得到自己和自己派出去的会话。
 - `start_thread` 的 `role` 可以是 `bot:<id>`，但只有主人点了名才行；会话开在那个 bot 自己的文件夹里。
 - 看得见至少一台服务器的会话：服务器的九个工具（`ssh_hosts` … `ssh_upload`，第 22 批）；审批由 core 自己问，见 `docs/servers.md`。
+
+## `create_worktree`（第 25 批，2026-12-23）
+
+`core/mcp/treetool.c`（说明、检查、答复的文字）；怎么建在 `docs/core.md` 的“agent 自己建的工作树”。
+
+- 参数 `name`、`base`（默认会话所在文件夹的 HEAD）、`carry`（没提交的改动也带过去）。调用挂起到建好，最多 21 分钟（创建 10 分钟加 setup 10 分钟），到时间就取消并回滚。
+- 答复：文件夹、分支、起点、带过去的改动、复制了几个被忽略的文件、有没有 `.env` 没带、setup 的结果，再写这个 agent 接下来怎么做：Claude 用 `EnterWorktree`（已经在别的工作树里就先 `ExitWorktree`）；其他的用绝对路径和 `cd`；Codex 的会话自己就在工作树里时，提示它写不进去就申请权限。最后写明提交到这个分支、不要自己删。
+- 拒绝：一个会话 8 个还在的（列出它们）、只读和计划模式、低一档的 bot 会话、bot 自己的文件夹、不是 git 仓库、没有提交、起点不存在。core 的消息在 `yc_treetool_said` 里换成英文，agent 看不到 `core-…` 的编号。
+- `start_thread` 的 `worktree` 可以是路径：这个会话自己的，或附带在它上面的。别的路径拒绝，并列出它有的。派去的会话会被告知“别的会话可能也在这里干活”。
+- `list_threads` 末尾列出这个会话附带的工作树（对话压缩以后找得回来）。
+- 真实 agent（2026-12-23，`YCODE_SELFTEST_WTREAL`，最便宜的模型）：Claude 只听到“在另一个工作树里做”就自己用了这个工具；Codex 没点名时用的是 `git worktree add`（那时靠发现来登记），点名后用了它，能写、能提交，提交要批准。
 
 ## 完成时唤醒、短等待、报告（G41–G43、G48，2026-11-30）
 

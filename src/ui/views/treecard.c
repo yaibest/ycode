@@ -11,7 +11,7 @@ static struct { int cards, gone; char last[300]; } T;   /* self test */
 void ui_tree_test_cards(int *cards, int *gone) { *cards = T.cards; *gone = T.gone; T.cards = T.gone = 0; }
 const char *ui_tree_test_last(void) { return T.last; }
 static struct { int64_t id; int what; } test_click;
-void ui_tree_test_click(int64_t id, int what) { test_click.id = id; test_click.what = what; }   /* 1 changes, 2 terminal, 3 a thread in it, 4 apply */
+void ui_tree_test_click(int64_t id, int what) { test_click.id = id; test_click.what = what; }   /* 1 changes, 2 terminal, 3 a thread in it, 4 apply, 5 not made after all */
 static int test_menu;
 void ui_tree_test_menu(bool open) { test_menu = open ? 1 : 2; }   /* the first card's menu */
 static bool tested(int64_t id, int what) {
@@ -58,18 +58,20 @@ void ui_tree_card_draw(cui_ctx *ui, ui_thread *t, const ui_tree *w) {
         yb_snprintf(T.last, sizeof T.last, "%s", line);
         return;
     }
-    ui_tree_now now;
-    ui_tree_read(w->id, YC_PRIO_VISIBLE, &now);
-    about(w, &now, line, sizeof line);
-    const bool idle = !ui_thread_busy(t), ready = w->state == YC_WT_READY;
-    const char *whose = w->at ? TR(tree_at) : w->how == YC_TREE_ENTERED ? "" : w->managed ? TR(tree_by_agent) : TR(tree_found);
+    const bool idle = !ui_thread_busy(t), ready = w->state == YC_WT_READY, making = w->state == YC_WT_PREPARING;
+    ui_tree_now now = { .files = -1, .dirty = -1, .ahead = -1, .behind = -1 };
+    if (!making) ui_tree_read(w->id, YC_PRIO_VISIBLE, &now);
+    if (making) yb_snprintf(line, sizeof line, "%s", TR(tree_making));
+    else about(w, &now, line, sizeof line);
+    const char *whose = making ? "" : w->at ? TR(tree_at) : w->how == YC_TREE_ENTERED ? "" : w->managed ? TR(tree_by_agent) : TR(tree_found);
     cui_column(ui, .width = CUI_FILL, .radius = 8, .pad_x = 6, .pad_y = 6, .gap = 2, .border = 1, .border_color = kit_c(kit_pal()->border)) {
         cui_row(ui, .width = CUI_FILL, .gap = 6, .align = CUI_ALIGN_CENTER, .pad_right = 6) {
             mark_paint m = { false, w->at };
             kit_painted(ui, "mark", CUI_PX(20), CUI_PX(KIT_TREE_ROW), paint_mark, &m, sizeof m);
             cui_box(ui, .id = "name", .width = CUI_FILL, .clip = true) { kit_text(ui, name, .nowrap = true); }
             kit_tooltip_rect(ui, w->path, UI_K_NONE, cui_get_rect(ui, cui_make_id(ui, "name")));
-            kit_text(ui, whose, .small = true, .tone = KIT_TONE_DIM, .nowrap = true);
+            if (making && w->how == YC_TREE_TOOL && (kit_link(ui, "tree-cancel", TR(chat_worktree_cancel)) || tested(w->id, 5))) ui_tree_cmd(t, w->id, YC_WT_CANCEL, false);
+            if (*whose) kit_text(ui, whose, .small = true, .tone = KIT_TONE_DIM, .nowrap = true);
         }
         cui_row(ui, .width = CUI_FILL, .pad_left = 26, .pad_right = 6) { kit_text(ui, line, .small = true, .tone = KIT_TONE_MUTED, .fill = true, .anywhere = true); }
         if (w->state == YC_WT_MISSING) cui_row(ui, .width = CUI_FILL, .pad_left = 26) { kit_text(ui, TR(tree_missing), .small = true, .tone = KIT_TONE_WARNING, .fill = true); }

@@ -7,6 +7,7 @@
  *   read_thread    a thread's conversation as text (handoff.c's)
  *   start_thread   a new thread doing a task, in a worktree of its own by default; a thread started this way
  *                  starts none (no fan-out past one level), and a thread starts at most MCP_STARTS
+ *   create_worktree   a worktree for the caller itself, attached to its conversation (treetool.c); held until it is made
  *   wait_thread    held until that thread's turn ends (no polling: the agents' one lesson), or a timeout
  * The person still sees every thread, and an agent's MCP calls ask for permission as its other tools do. */
 #include "core/core_internal.h"
@@ -15,6 +16,7 @@
 #include "core/mcp/http.h"
 #include "core/mcp/mcp.h"
 #include "core/mcp/owncall.h"
+#include "core/mcp/treetool.h"
 #include "core/git/wttrees.h"
 #include "core/lanes.h"
 #include "core/ssh/ssh.h"
@@ -35,6 +37,7 @@
 #define MCP_MEMORY_SECONDS 30   /* a memory tool's answer (its file written on the IO lane) waits at most this long */
 #define REPORT_TREES 8            /* plan 25: worktrees a report names, the newest; read_thread and list_threads have the rest */
 #define REPORT_REPLY (8u << 10)   /* G43: a report's reply, cut there (read_thread has it whole) */
+#define MCP_TREE_SECONDS 1260     /* create_worktree: git's ten minutes and the setup's; past it cancelled, its rollback answers */
 #define MCP_READ_MAX (64u << 10)   /* read_thread's text, its newest part kept */
 
 typedef yc_thread token;   /* G40: a token is its thread's own (t->mcp_tok), the limits counted from threads.origin */
@@ -46,7 +49,8 @@ typedef struct conn {
     /* a request held (wait_thread, or read_thread while the items are read) */
     int held;                 /* 0 none, 1 wait, 2 read, 3 start (its worktree being made), 4 memory, 5 ask (J57: tell_driver
                                * waiting for its driver's answer; held_thread the one asking), 6 an automation's first look (held_auto),
-                               * 7 a server's tool (srv) */
+                               * 7 a server's tool (srv), 8 a worktree being made for the caller (held_wt) */
+    int64_t held_wt;
     yc_srvwait srv;
     int64_t held_thread;
     int64_t held_auto;        /* 6: the automation */
@@ -154,6 +158,7 @@ static void close_conn(conn *c) {
         yc_thread *t = yc_thread_get(c->held_thread);
         if (t && t->asking == c->ask) { t->asking = 0; c->held = 0; }
     }
+    if (c->held == 8) { c->held = 0; yc_tree_make_cancel(c->held_wt); }   /* nobody to tell of it: not made */
     yc_owncall_left(c->own);
     c->own = 0;
     for (conn **p = &conns; *p; p = &(*p)->next) if (*p == c) { *p = c->next; break; }
@@ -231,7 +236,8 @@ static const char TOOLS[] =
     "\"role\":{\"type\":\"string\",\"description\":\"A role's id (or an agent's): who does it, with its agent, model and background. "
     "The roster is in this server's instructions; list_roles has it whole. When several are named and the order matters, wait "
     "for the first's report before you start the next.\"},"
-    "\"worktree\":{\"type\":\"boolean\",\"description\":\"In a new git worktree (default true).\"},"
+    "\"worktree\":{\"type\":[\"boolean\",\"string\"],\"description\":\"true: in a new git worktree (the default); false: in the project's folder; "
+    "or the folder of a worktree this conversation has (create_worktree), for several threads to work in one.\"},"
     "\"mode\":{\"type\":\"string\",\"description\":\"Its permission mode (as the agent names it); default and at most: this thread's own.\"},"
     "\"model\":{\"type\":\"string\",\"description\":\"The model it starts with, one list_roles names for that agent. Leave it out "
     "for the default (the bot's, or the one the person chose for the agent); change it only when the task is clearly simpler "
@@ -336,8 +342,9 @@ static bool asked_elsewhere(const yc_thread *t) {
 static void send_tools(conn *c, const char *id, const yc_thread *me) {
     bool mem = me && !me->worktree && yc_bot_of_project(me->project), tell = me && me->driven > 0;
     bool srv = yc_srvtools_offered(me);   /* plan 22: a server open to it */
-    if (!mem && !tell && !srv) { send_result(c, id, TOOLS); return; }
-    char *all = yb_printf("%.*s%s%s%s%s%s%s]}", (int)(sizeof TOOLS - 1 - 2), TOOLS, tell ? TELL_TOOL : "", mem ? MEM_TOOLS : "", mem ? PROJ_TOOL : "",
+    bool tree = yc_treetool_offered(me);
+    if (!mem && !tell && !srv && !tree) { send_result(c, id, TOOLS); return; }
+    char *all = yb_printf("%.*s%s%s%s%s%s%s%s]}", (int)(sizeof TOOLS - 1 - 2), TOOLS, tree ? yc_treetool_list() : "", tell ? TELL_TOOL : "", mem ? MEM_TOOLS : "", mem ? PROJ_TOOL : "",
                           mem ? REPLY_TOOL : "", mem && (!tell || asked_elsewhere(me)) ? AUTO_TOOLS : "", srv ? yc_srvtools_list() : "");   /* (TOOLS ends "]}") */
     send_result(c, id, all);
     free(all);
@@ -513,9 +520,9 @@ static char *started_text(yc_thread *t) {
  * thread goes (docs/design/worktree/model-create.md: an agent's start that fails makes no thread) */
 static void answer_start(conn *c, yc_thread *t) {
     bool ok = t && t->wt_state != YC_WT_FAILED && t->wt_state != YC_WT_PREPARING;
-    char *text = ok ? started_text(t)
-               : !t ? yb_strdup("The thread is gone.")
-               : yb_printf("The worktree could not be made: %s", t->wt_error ? t->wt_error : "?");
+    char *why = t && !ok ? yc_treetool_said(t->wt_error) : NULL;
+    char *text = ok ? started_text(t) : !t ? yb_strdup("The thread is gone.") : yb_printf("The worktree could not be made: %s", why);
+    free(why);
     if (!ok) yc_owncall_thread(c->own, NULL);
     send_tool(c, c->held_id, text, !ok);
     free(text);
@@ -561,6 +568,22 @@ void yc_mcp_worktree_settled(yc_thread *t, bool ready) {
     (void)ready;
     for (conn *c = conns; c; c = c->next)
         if (c->held == 3 && c->held_thread == t->id) { answer_start(c, t); drain(c); return; }   /* t may be gone now */
+}
+
+void yc_mcp_tree_made(const yc_tree_made *m) {
+    for (conn *c = conns; c; c = c->next) {
+        if (c->held != 8 || c->held_wt != m->id) continue;
+        char *text = yc_treetool_answer(yc_thread_get(c->held_thread), m);
+        if (m->err) yc_owncall_about(c->own, YC_OWNCALL_WT, 0);   /* (none after all) */
+        else yc_owncall_name(c->own, m->branch);
+        send_tool(c, c->held_id, text, m->err != NULL);
+        free(text);
+        c->held = 0;
+        free(c->held_id);
+        c->held_id = NULL;
+        drain(c);
+        return;
+    }
 }
 
 /* a held server's tool may have its answer now: looked at on the next turn of the loop */
@@ -702,7 +725,9 @@ static void call_tool(conn *c, token *me, const char *id, yyjson_val *params) {
             yb_buf_puts(&b, line);
             free(line);
         }
-        char *text = yb_printf("id\ttitle\tagent\tstatus\n%s", b.p ? b.p : "");
+        char *mine = where == caller->project ? yc_treetool_of(caller) : NULL;   /* plan 25: found again after its context was compacted */
+        char *text = yb_printf("id\ttitle\tagent\tstatus\n%s%s", b.p ? b.p : "", mine ? mine : "");
+        free(mine);
         send_tool(c, id, text, false);
         free(text);
         yb_buf_free(&b);
@@ -720,6 +745,15 @@ static void call_tool(conn *c, token *me, const char *id, yyjson_val *params) {
         c->read_offset = off > 0 ? (size_t)off : 0;
         if (t->loaded) answer_read(c, t);
         else yc_thread_load(t);   /* the timer answers once its items are here */
+        return;
+    }
+    if (!strcmp(name, "create_worktree")) {   /* plan 25 AW1 */
+        char *no = NULL;
+        int64_t wt = yc_treetool_start(caller, args, &no);
+        if (!wt) { send_tool(c, id, no, true); free(no); return; }
+        yc_owncall_about(c->own, YC_OWNCALL_WT, wt);
+        hold(c, 8, caller->id, MCP_TREE_SECONDS, id);
+        c->held_wt = wt;
         return;
     }
     if (!strcmp(name, "wait_thread")) {
@@ -881,16 +915,25 @@ static void call_tool(conn *c, token *me, const char *id, yyjson_val *params) {
             if (no) { send_tool(c, id, no, true); free(no); free(choices); return; }
             if (v) { char *with = yc_json_with(choices, pick[k].key, v); free(choices); choices = with; }
         }
+        const char *in = bot ? NULL : yyjson_get_str(wt);   /* plan 25 AW1: one the caller has already */
+        char *existing = NULL;
+        if (in && *in) {
+            char *no = NULL;
+            existing = yc_treetool_existing(caller, where, in, &no);
+            if (!existing) { send_tool(c, id, no, true); free(no); free(choices); return; }
+            worktree = false;
+        }
         /* G43: in a worktree, the result is to be on its branch */
         yc_project *home = where != caller->project ? yc_project_get(caller->project) : NULL;
         char *from_where = home ? yb_printf(" (in the project \"%s\")", home->name ? home->name : "") : yb_strdup("");
         char *full = yb_printf("%s\n\n(This task comes from thread %lld%s: read_thread it for more background.%s)", task, (long long)caller->id,
-                               from_where, worktree ? " When you are done, commit your changes to this worktree's branch." : "");
+                               from_where, existing ? " Other threads may work in this worktree too: commit only your own changes, to its branch." : worktree ? " When you are done, commit your changes to this worktree's branch." : "");
         free(from_where);
         /* its start: the HEAD of the folder the caller works in (its worktree, if it has one), without its changes */
         yyjson_mut_doc *od = yyjson_mut_doc_new(NULL);
         yyjson_mut_val *oo = yyjson_mut_obj(od);
-        if (where == caller->project) yyjson_mut_obj_add_strcpy(od, oo, "from", yc_thread_cwd(caller));   /* (another project: its own HEAD) */
+        if (existing) yyjson_mut_obj_add_strcpy(od, oo, "existing", existing);
+        else if (where == caller->project) yyjson_mut_obj_add_strcpy(od, oo, "from", yc_thread_cwd(caller));   /* (another project: its own HEAD) */
         yyjson_mut_doc_set_root(od, oo);
         char *wt_opts = yyjson_mut_write(od, 0, NULL);
         yyjson_mut_doc_free(od);
@@ -899,6 +942,7 @@ static void call_tool(conn *c, token *me, const char *id, yyjson_val *params) {
             free(choices);
             choices = with;
         }
+        free(existing);
         yc_thread *t = yc_new_thread(where, agent ? agent : caller->agent, worktree, full, caller->id, choices, wt_opts);
         free(wt_opts);
         free(full);
@@ -994,7 +1038,8 @@ static void handle(conn *c, const yc_http_req *r) {
         char *roster = yc_roles_roster(16);
         yyjson_mut_doc *rd = yyjson_mut_doc_new(NULL);
         char *ins = yb_printf("ycode runs this agent; these tools reach the other threads of the project. Who work may be handed to "
-                              "(start_thread's role):\n%s", roster);
+                              "(start_thread's role):\n%s%s", roster, yc_treetool_offered(me) ? "\nWhen you need another copy of the code, call create_worktree rather than "
+                              "`git worktree add`: the person can see it then, and the ignored files and the setup it needs are taken care of.\n" : "");
         char *ins_json = yyjson_mut_val_write(yyjson_mut_strcpy(rd, ins), 0, NULL);   /* (quoted, escaped) */
         yyjson_mut_doc_free(rd);
         char *res = yb_printf("{\"protocolVersion\":\"%s\",\"capabilities\":{\"tools\":{\"listChanged\":false}},"
@@ -1053,6 +1098,8 @@ static void on_tick(uv_timer_t *h) {
         if (c->held == 3) {   /* a start: its worktree's end answers it (yc_mcp_worktree_settled); this for one too slow */
             if (t->wt_state != YC_WT_PREPARING) answer_start(c, t);
             else if (now > c->held_until) { yc_wt_cancel(t); c->held_until = now + 60; }   /* the rollback's end answers */
+        } else if (c->held == 8) {   /* plan 25: its end answers (yc_mcp_tree_made); this for one too slow */
+            if (now > c->held_until) { yc_tree_make_cancel(c->held_wt); c->held_until = now + 60; }
         } else if (c->held == 6) {   /* BT5: a first look too slow for a client's own limit */
             if (now > c->held_until) { char *late = yc_auto_tool_late(c->held_auto); answer_auto(c, late); free(late); }
         } else if (c->held == 5) {   /* J57: an ask: its answer when there is a place (G46), its turn gone, or its time up */
