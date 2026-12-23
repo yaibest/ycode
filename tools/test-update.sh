@@ -3,15 +3,18 @@
 # version in a manifest signed with a throwaway key and served over HTTPS from this machine, downloads it, checks it,
 # and puts it in place when its window ends; the app on disk is then the new one.
 #
-#   tools/test-update.sh [path/to/YCode.app]     default build-release/dist/YCode.app (tools/package-macos.sh makes it)
+#   tools/test-update.sh [path/to/YCode.app]     default build-release-test/dist/YCode.app, which
+#                                                YCODE_PACKAGE_SELFTEST=1 tools/package-macos.sh makes: the packages
+#                                                people get have no self test in them, and this drives one
 #
 # Needs minisign (brew install minisign), openssl and python3. Nothing of yours is touched: its own data folder, its
 # own copy of the app, a server on 127.0.0.1 that ends with it.
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-SRC=${1:-$ROOT/build-release/dist/YCode.app}
+SRC=${1:-$ROOT/build-release-test/dist/YCode.app}
 [ "$(uname)" = Darwin ] || { echo "macOS only" >&2; exit 2; }
-[ -d "$SRC" ] || { echo "no $SRC (tools/package-macos.sh)" >&2; exit 2; }
+[ -d "$SRC" ] || { echo "no $SRC (YCODE_PACKAGE_SELFTEST=1 tools/package-macos.sh)" >&2; exit 2; }
+grep -q YCODE_SELFTEST_UPDATE "$SRC/Contents/MacOS/ycode" || { echo "$SRC has no self tests in it: YCODE_PACKAGE_SELFTEST=1 tools/package-macos.sh" >&2; exit 2; }
 for t in minisign openssl python3; do command -v $t >/dev/null || { echo "needs $t" >&2; exit 2; }; done
 W=$(mktemp -d "${TMPDIR:-/tmp}/ycode-update-test.XXXXXX")
 SRV_PID=

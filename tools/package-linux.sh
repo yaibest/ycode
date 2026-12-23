@@ -29,11 +29,11 @@ if [ -z "${YCODE_IN_DOCKER:-}" ] && [ $DOCKER = 1 ]; then
     command -v docker >/dev/null 2>&1 || { echo "needs docker (or run it on Linux)" >&2; exit 1; }
     IMAGE=ycode-linux-build:$ARCH
     docker build --platform "$PLATFORM" -t "$IMAGE" "$ROOT/packaging/linux"
-    exec docker run --rm --platform "$PLATFORM" -e YCODE_IN_DOCKER=1 -u "$(id -u):$(id -g)" -e HOME=/tmp \
+    exec docker run --rm --platform "$PLATFORM" -e YCODE_IN_DOCKER=1 -e YCODE_PACKAGE_SELFTEST="${YCODE_PACKAGE_SELFTEST:-}" -u "$(id -u):$(id -g)" -e HOME=/tmp \
         -v "$ROOT:/src" -w /src "$IMAGE" sh tools/package-linux.sh --arch "$ARCH"
 fi
 B="$ROOT/build-linux-$ARCH"
-cmake -S "$ROOT" -B "$B" -DCMAKE_BUILD_TYPE=Release >/dev/null
+cmake -S "$ROOT" -B "$B" -DCMAKE_BUILD_TYPE=Release -DYCODE_SELFTEST=$([ -n "${YCODE_PACKAGE_SELFTEST:-}" ] && echo ON || echo OFF) >/dev/null   # (T5: no self tests in what people get)
 cmake --build "$B" -j"$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)" --target ycode ycode_unit ycoded
 # batch 9: the core with no window for SSH hosts (docs/remote.md), installed beside ycode, and on its own as a release
 # asset the macOS app carries (a window sends it to a host that has not this build)

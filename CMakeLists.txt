@@ -75,6 +75,7 @@ if(YCODE_FUZZ)
     set(YBASE_LINK_OPTIONS -fsanitize=address,undefined)   # (what links ybase links the sanitizers' runtime)
 endif()
 option(YCODE_ASAN "Build with AddressSanitizer and UBSan" OFF)
+option(YCODE_SELFTEST "Build the self tests, the benches and the recorder into ycode (the packages: OFF)" ON)
 if(YCODE_ASAN AND NOT YCODE_FUZZ)
     set(YBASE_COMPILE_OPTIONS -fsanitize=address,undefined -fno-omit-frame-pointer)
     set(YBASE_LINK_OPTIONS -fsanitize=address,undefined)
@@ -255,8 +256,12 @@ set(YC_UI
     src/ui/views/branches.c src/ui/views/searchview.c src/ui/views/picker.c src/ui/views/settingsview.c src/ui/views/providerview.c src/ui/views/permsview.c src/ui/views/diagram.c
     src/ui/editor/edhost.c src/ui/editor/park.c src/ui/editor/edmenu.c src/ui/editor/links.c src/ui/editor/blame.c src/ui/editor/nav.c src/ui/editor/mdpreview.c
     src/ui/term/term.c src/ui/term/termpanel.c
-    src/ui/tray/tray.c ${CMAKE_BINARY_DIR}/tray_template.c ${CMAKE_BINARY_DIR}/tray_color.c   # the resident process's tray (`ycode --core`)
-    src/ui/test/selftest.c src/ui/test/bench.c src/ui/test/record.c src/ui/test/scenes.c)
+    src/ui/tray/tray.c ${CMAKE_BINARY_DIR}/tray_template.c ${CMAKE_BINARY_DIR}/tray_color.c)   # the resident process's tray (`ycode --core`)
+if(YCODE_SELFTEST)
+    list(APPEND YC_UI src/ui/test/selftest.c src/ui/test/bench.c src/ui/test/record.c src/ui/test/scenes.c)
+else()
+    list(APPEND YC_UI src/ui/test/none.c)
+endif()
 
 # the core as built (tests/fuzz builds it again with the agent transport replaced), and the rest
 set(YCODE_CORE_SOURCES ${YC_PROTO} ${YC_CORE})
@@ -342,6 +347,14 @@ if(CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
     target_compile_options(ycode PRIVATE -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers)
 endif()
 cui_app_target(ycode)
+if(CMAKE_BUILD_TYPE STREQUAL "Release")   # what nothing calls left out (SC23; in a package the tests' hooks in the views too)
+    if(APPLE)
+        target_link_options(ycode PRIVATE -Wl,-dead_strip)
+    elseif(CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
+        target_compile_options(ycode PRIVATE -ffunction-sections -fdata-sections)
+        target_link_options(ycode PRIVATE -Wl,--gc-sections)
+    endif()
+endif()
 
 option(YCODE_MACOS_BUNDLE "macOS: build ycode.app instead of a plain executable" OFF)
 if(APPLE AND YCODE_MACOS_BUNDLE)

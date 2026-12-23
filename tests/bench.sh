@@ -83,7 +83,10 @@ for w in "${WANT[@]}"; do
         sed -n 's/^bench: restore-\([a-z-]*\) \([0-9]*\) ms (.*frame \([0-9]*\))/      \1 \2 ms, frame \3/p' <<<"$out" ;;
     maxterm|maxpanel)   # maximized and restored 16 times, a terminal with 40,000 lines in it: the time between frames
         out=$(run YCODE_BENCH=$w YCODE_BENCH_TERM=1 YCODE_SELFTEST_TIMEOUT=120 YCODE_SELFTEST_FILE=src/sqlite3.c)
-        check "$w" "$(value_of "$w-gap" "$out")" 20 "ms between frames, p95"; sed 's/^bench: /      /' <<<"$out" ;;
+        # SC24: the budget by the screen: its refresh period and a fifth, 1 ms for the measure (60 Hz: 21 ms, 50 Hz: 25 ms)
+        hz=$(osascript -l JavaScript -e 'ObjC.import("AppKit"); $.NSScreen.mainScreen.maximumFramesPerSecond' 2>/dev/null)
+        [ "${hz:-0}" -gt 0 ] 2>/dev/null || hz=60
+        check "$w" "$(value_of "$w-gap" "$out")" "$(awk "BEGIN { printf \"%.1f\", 1000 / $hz * 1.2 + 1 }")" "ms between frames, p95, at $hz Hz"; sed 's/^bench: /      /' <<<"$out" ;;
     memory) out=$(run YCODE_BENCH=memory YCODE_SELFTEST_FILE=src/lines.txt); check memory "$(value_of memory "$out")" 150 MB ;;
     scroll) out=$(run YCODE_BENCH=scroll YCODE_SELFTEST_FILE=src/sqlite3.c); check scroll "$(value_of scroll "$out")" 2 "ms p95"; sed 's/^bench: /      /' <<<"$out" ;;
     type)   out=$(run YCODE_BENCH=type YCODE_SELFTEST_FILE=src/sqlite3.c); check type "$(value_of type "$out")" 4 "ms p95"; sed 's/^bench: /      /' <<<"$out" ;;
@@ -114,7 +117,7 @@ with open(sys.argv[1], 'w') as f:
         "$ROOT/tools/package-macos.sh" >/dev/null 2>&1 || true
         if [ -d "$ROOT/build-release/dist/YCode.app" ]; then
             kb=$(du -sk "$ROOT/build-release/dist/YCode.app" | cut -f1)
-            check size "$(awk "BEGIN { printf \"%.1f\", $kb / 1024 }")" 8 MB
+            check size "$(awk "BEGIN { printf \"%.1f\", $kb / 1024 }")" 12 MB   # (the user, 12-23)
         else echo "FAIL  size: no app (tools/package-macos.sh)"; over=1; fi ;;
     tree)   # 300 folders of 10 files, every one open: 3,300 rows
         mkdir -p "$WORK/proj/big"

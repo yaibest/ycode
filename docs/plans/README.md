@@ -85,7 +85,7 @@
 | 11-30 | WebSocket（TLS）客户端：macOS、Windows 用系统自带的（Network.framework、WinHTTP）；Linux 用 vendored 的 libwebsockets 加 Mbed TLS。远程模式要做时回头统一成库 | macOS、Windows：第 6 批第 4 步；Linux：第 7 批线 C，和 Linux 实机一起。CLAUDE.md 的选型表在各自落地时改 |
 | 11-30 | core 常驻时支持登录时启动，并且有托盘菜单 | 第 6 批第 2 步；[设计](../design/product/tray-resident.md) |
 | 11-30 | 不支持 Intel Mac | 第 7 批 L7 去掉这一项 |
-| 11-30 | app 体积预算 8 MB（原 6 MB） | `tests/bench.sh` 已改；K10 的体积部分降为 P3 |
+| 11-30 | app 体积预算 8 MB（原 6 MB；12-23 改成 12 MB，第 20 批） | `tests/bench.sh` 已改；K10 的体积部分降为 P3 |
 | 11-30 | `research/`、`docs/design/`、`docs/plans/` 进版本管理 | `.gitignore`、`CLAUDE.md` 已改，还没提交；D3 完成 |
 | 11-30 | 实机先只跑 Windows，`ssh 102windev`；Linux 实机推后 | 第 7 批线 C |
 | 11-30 | `yc_theme_parse` 接上，做成自定义主题 | 第 7 批线 A；[设计](../design/product/custom-themes.md) |

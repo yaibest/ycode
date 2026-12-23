@@ -14,7 +14,7 @@
 | T2（已做 11-30） | `YCODE_SELFTEST_REVERT` 没登记在 `tests/run.sh` | 登记。加一条检查：`selftest.c` 里出现的每个 `YCODE_SELFTEST_*` 名字都要在 `run.sh` 里出现（参数类的列白名单） | P1 | 小 |
 | T3 | 全量 15–20 分钟，共用代码的回归发现得晚 | `run.sh` 的场景按“各自的数据目录”分组，每组一个后台作业，默认 `JOBS=4`。依赖时间的断言（帧间隔一类）留在串行的一组。目标：全量回到 5 分钟左右 | P1 | 中 |
 | T4 | 没有任何 CI | 先做本机的：`make check` = 单元测试 + `check-deps` + `check-cross` + `fuzz.sh replay` + 生成文件的 `--check`，一分钟内；挂成 pre-push 钩子。有机器了再搬到 CI | P1 | 小 |
-| T5 | 测试钩子（`ui_*_test_*`）散在每个视图的生产代码里，随 Release 发布 | 用 `#if YCODE_SELFTEST` 包起来；Release 加 `-DYCODE_SELFTEST=OFF`（见 K10），基准构建保留 | P2 | 小 |
+| T5（已做 12-23：`YCODE_SELFTEST=OFF` 去掉 `ui/test/`，视图里的钩子由链接器去掉，不用逐个包 `#if`） | 测试钩子（`ui_*_test_*`）散在每个视图的生产代码里，随 Release 发布 | 用 `#if YCODE_SELFTEST` 包起来；Release 加 `-DYCODE_SELFTEST=OFF`（见 K10），基准构建保留 | P2 | 小 |
 | T6 | 基准不覆盖大仓库和大文档 | [`performance/benchmarks-budgets.md`](../performance/benchmarks-budgets.md) | P1 | 中 |
 | T7（已做 11-30） | Linux 的代码从没执行过 | `tools/package-linux.sh` 的镜像里构建后跑 `ycode_unit`。A2 之类的问题在这里拦住 | P1 | 小 |
 | T8（已做：`${}` 展开、空闲退出 11-30；缩进的几何断言 12-02（自测 INDENT：画出来的行图标比项目标题的至少右移 `KIT_CHILD_INDENT`）；续接身份由自测 PROFILES 断言（同身份不交接、回到停泊的身份续接、不同身份全量交接），没另写单元测试：`agents.c` 连着驱动和环境，进不了 `ycode_unit`） | 缺的单元测试：`${}` 展开和续接身份；“空闲到期 core 自动退出”；层级缩进只有截图 | 前两个加进 `tests/unit/` 和 `run.sh` 的 core 那组；缩进加几何断言（子行的 x 比组标题大 `KIT_CHILD_INDENT`） | P2 | 小 |

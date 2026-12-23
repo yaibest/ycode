@@ -49,7 +49,7 @@ JOBS=$(sysctl -n hw.ncpu 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null ||
 # ---- build ----
 cmake -S "$ROOT" -B "$B" \
     -DCMAKE_TOOLCHAIN_FILE="$ROOT/packaging/windows/mingw-x64.cmake" \
-    -DCMAKE_BUILD_TYPE=Release >/dev/null
+    -DCMAKE_BUILD_TYPE=Release -DYCODE_SELFTEST=$([ -n "${YCODE_PACKAGE_SELFTEST:-}" ] && echo ON || echo OFF) >/dev/null   # (T5: no self tests in what people get)
 cmake --build "$B" -j"$JOBS" --target ycode
 
 # ---- stage: exactly what the package holds (the ycode component of packaging/packaging.cmake) ----

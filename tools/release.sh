@@ -34,6 +34,8 @@ V=${1:-}; QUICK=0
 [[ "$V" =~ ^([0-9]+\.[0-9]+\.[0-9]+)(-([0-9A-Za-z.-]+))?$ ]] || die "usage: $0 X.Y.Z[-beta.N] [--quick] | --pull X.Y.Z"
 NUM=${BASH_REMATCH[1]}; PRE=${BASH_REMATCH[3]:-}
 
+[ -x "$(git rev-parse --git-path hooks)/pre-push" ] || echo "release: note: the pre-push hook is not installed (make hooks)" >&2
+
 # ---- where we are ----
 BRANCH=$(git rev-parse --abbrev-ref HEAD)
 [[ "$BRANCH" = master || "$BRANCH" == release/* ]] || die "on $BRANCH: releases are made from master or release/X.Y"

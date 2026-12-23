@@ -23,7 +23,13 @@ jobs:
       - run: cmake --build build -j4
       - run: build/ycode_unit
       - run: build/ycode_core_unit
+      - run: build/ycode_client_unit
       - run: tools/check-deps.sh
+      - name: The generated tables are what their sources make
+        run: python3 -I tools/gen-i18n.py --check && python3 -I tools/gen-mobile-strings.py --check && python3 -I tools/gen-brand-icons.py --check
+      - name: The fuzz seeds, once each
+        if: runner.os == 'Linux'
+        run: tools/fuzz.sh replay   # (a target that no longer builds, or a seed that crashes, goes red: SC25)
 
   windows:   # cross-built with MinGW-w64 and packaged with NSIS, as the release does
     runs-on: ubuntu-24.04

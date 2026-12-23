@@ -54,7 +54,7 @@ check: $(BUILD)/CMakeCache.txt ## The quick check (about a minute): unit tests, 
 	BUILD=$(CURDIR)/$(BUILD) tools/check.sh
 
 hooks: ## Run `make check` before each git push (tools/hooks/pre-push into .git/hooks)
-	cp tools/hooks/pre-push .git/hooks/pre-push && chmod +x .git/hooks/pre-push
+	d=$$(git rev-parse --git-path hooks) && mkdir -p "$$d" && cp tools/hooks/pre-push "$$d/pre-push" && chmod +x "$$d/pre-push"   # (a worktree's are the main checkout's)
 
 fuzz: ## Fuzz every target for FUZZ_SECS seconds (needs Homebrew LLVM)
 	tools/fuzz.sh $(FUZZ_SECS)
