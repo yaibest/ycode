@@ -210,6 +210,28 @@ static void test_spaces(const char *dir) {
     yc_store_close();
 }
 
+/* a picture pasted into a Markdown file: beside it, in "images", in "assets" before that; no file there is touched */
+static void test_picture(const char *dir) {
+    char root[1200], p[1400];
+    snprintf(root, sizeof root, "%s/pic", dir);
+    snprintf(p, sizeof p, "%s/docs", root);
+    CHECK(yb_fs_mkdirs(p, YB_FS_SHARED, NULL));
+    char *made = NULL;
+    CHECK(yc_picture_put(root, "docs/a b.md", "one", 3, &made) == 0 && made && !strcmp(made, "docs/a b-1.png")); free(made);
+    CHECK(yc_picture_put(root, "docs/a b.md", "two", 3, &made) == 0 && made && !strcmp(made, "docs/a b-2.png")); free(made);
+    snprintf(p, sizeof p, "%s/docs/a b-1.png", root);
+    size_t n = 0;
+    char *s = yb_fs_read(p, 100, &n);
+    CHECK(s && n == 3 && !memcmp(s, "one", 3)); free(s);
+    snprintf(p, sizeof p, "%s/docs/images", root);
+    CHECK(yb_fs_mkdirs(p, YB_FS_SHARED, NULL));
+    CHECK(yc_picture_put(root, "docs/笔记.md", "x", 1, &made) == 0 && made && !strcmp(made, "docs/images/笔记-1.png")); free(made);
+    snprintf(p, sizeof p, "%s/assets", root);
+    CHECK(yb_fs_mkdirs(p, YB_FS_SHARED, NULL));
+    CHECK(yc_picture_put(root, "README.md", "x", 1, &made) == 0 && made && !strcmp(made, "assets/README-1.png")); free(made);
+    CHECK(yc_picture_put(root, "none/a.md", "x", 1, &made) < 0 && !made);
+}
+
 int main(void) {
     char tpl[1024], dir[1024];
     size_t n = sizeof tpl - 32;
@@ -223,6 +245,7 @@ int main(void) {
     yc_yahost_install();
     test_tool_output(dir);
     test_spaces(dir);
+    test_picture(dir);
     test_lanes();
     yb_fs_rmtree(dir, 8, NULL);
     printf("core unit: %d checks, %d failed\n", checks, failed);

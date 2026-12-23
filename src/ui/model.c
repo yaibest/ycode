@@ -2014,7 +2014,9 @@ void model_apply(yc_msg *m) {
         if (m->s1) kit_editor_saved(m->thread, m->s1, m->i1);
         if (!m->i1 && m->s2) { yb_replace(&M.toast_text, m->s2); M.toast_tone = 2; }
         break;
-    case EV_FILE_OP: ui_files_op_done(m->thread, m->i1, m->i2 != 0, m->s1, m->s2, m->s3); break;
+    case EV_FILE_OP:
+        if (m->i1 == FILE_OP_PICTURE) ui_md_pictured(m->seq, m->i2 ? m->s1 : NULL);
+        ui_files_op_done(m->thread, m->i1, m->i2 != 0, m->s1, m->s2, m->s3); break;
     case EV_REPLACED: ui_search_replaced(m); break;
     case EV_UI_STATE:   /* batch 9: a remote environment's is kept by this computer's core (s2 its id); the remote core's own is not ours */
         if (m->s2 && *m->s2) { if (!strcmp(m->s2, M.env)) ui_session_restore(m->s1); }

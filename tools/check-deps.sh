@@ -81,6 +81,7 @@ R1_EXCEPTIONS=(
     src/ui/test/introtests.c # self tests
     src/ui/test/grouptests.c # self tests
     src/ui/test/bench.c      # benchmarks
+    src/ui/test/mdlivetest.c # a self test: another program writing the file, the texts it walks through
     src/ui/test/record.c     # recording a video: frames to a FIFO or file, its size beside it (not the project's files)
 )
 while IFS= read -r hit; do

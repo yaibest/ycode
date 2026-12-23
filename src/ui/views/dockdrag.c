@@ -265,7 +265,7 @@ static void paint_lift(cui_ctx *ui, cui_rect r, void *user) {
     cui_draw_shadow(ui, box, CUI_CORNERS(d * 0.28f), 12, 1, (cui_vec2){ 0, 5 * l->k }, (cui_color){ 0, 0, 0, (uint8_t)((kit_pal()->dark ? 160 : 90) * l->k) });
     kit_tile t = l->t;
     t.dx = t.dy = 0; t.gap = false; t.press = 0; t.hovered = false; t.bar = false; t.active = false;
-    kit_tile_paint(ui, &t, box);
+    dock_tile_paint(ui, &t, box);
 }
 
 void ui_dock_lift(cui_ctx *ui) {

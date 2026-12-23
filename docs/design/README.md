@@ -121,6 +121,7 @@ macOS 上功能面已经很宽，已有基准的路径（启动、长对话、�
 | | [`editor/lint.md`](editor/lint.md) | F1 轻量静态分析 |
 | | [`editor/custom-syntax.md`](editor/custom-syntax.md) | Y1–Y6 自定义高亮：按 token 配色、用户的语言文件、两边的语言集和换集合 |
 | | [`editor/markdown-live.md`](editor/markdown-live.md) | ML1–ML9 Markdown 所见即所得：在哪能编辑、原文和画面的对照、显示哪些标记、键和输入法、写作规则、表格、性能、测试（第 24 批） |
+| | [`editor/markdown-insert.md`](editor/markdown-insert.md) | MI1–MI4 Markdown 预览里的“/”插入、选区工具条、粘贴和图片的存放（第 24 批第 4 步） |
 | bot | [`bot/bot.md`](bot/bot.md) | 身份、事件、一次运行 |
 | | [`bot/assistant.md`](bot/assistant.md) | **bot 重做**（12-23，BT1–BT14）：角色和 bot 的分工、权限、自动化工具、问主人、概况；和同组旧文档不一致时以它为准 |
 | | [`bot/channel-interface.md`](bot/channel-interface.md) | 渠道的通用接口、适配器、宿主、传输（含 WebSocket 客户端的选型）、插件化 |

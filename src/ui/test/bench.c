@@ -26,6 +26,7 @@
  *   threads    the thread list searched for what every thread's title has: frames
  *   threadlist the thread page's list as it is, every project's (batch 23: with spaces made, their sections and the activity): frames
  *   mdpreview  the open Markdown file in preview, scrolled: frames
+ *   mdlive     the open Markdown file edited in its preview: a letter typed in the middle each frame
  *   checkpoint a message sent: from it to the agent's turn running (its "before" checkpoint in between)
  *   wtcreate   a thread with a worktree: from it asked for to its worktree ready
  *   busy       YCODE_BENCH_AGENTS (0..8) new threads whose mock agents stream (a chunk every 30 ms each), and meanwhile
@@ -437,7 +438,7 @@ bool ui_bench_step(cui_ctx *ui) {
                                gaps[(int)(ngaps * 0.95)] * 1000, gaps[ngaps / 2] * 1000, gaps[ngaps - 1] * 1000, ngaps, ui_term_test_resizes() - resizes0);
         }
     } else if (!strcmp(what, "tree") || !strcmp(what, "mention") || !strcmp(what, "quickopen") || !strcmp(what, "difftab") ||
-               !strcmp(what, "gitlist") || !strcmp(what, "threads") || !strcmp(what, "threadlist") || !strcmp(what, "mdpreview")) {
+               !strcmp(what, "gitlist") || !strcmp(what, "threads") || !strcmp(what, "threadlist") || !strcmp(what, "mdpreview") || !strcmp(what, "mdlive")) {
         /* T6: a view set up, 3 s for its data, then BENCH_FRAMES frames recorded (the action of each frame first) */
         ui_thread *t = model_thread(M.selected);
         if (B.phase == 0) {
@@ -464,7 +465,7 @@ bool ui_bench_step(cui_ctx *ui) {
             } else if (!strcmp(what, "threadlist")) {
                 ui_pref_set(PREF_LAYOUT, LAYOUT_THREAD);
                 M.sidebar_shown = true;
-            } else if (!strcmp(what, "mdpreview")) {
+            } else if (!strcmp(what, "mdpreview") || !strcmp(what, "mdlive")) {
                 ui_tab *tab = ui_tab_active();
                 if (tab && tab->kind == TAB_FILE) tab->mode = FILE_MODE_PREVIEW;
             }
@@ -488,12 +489,19 @@ bool ui_bench_step(cui_ctx *ui) {
         if (!strcmp(what, "mention") && t) yb_snprintf(ui_draft(t), UI_DRAFT_CAP, "@f%d", B.step % 97);
         if (!strcmp(what, "quickopen")) { yb_snprintf(q, sizeof q, "f%d", B.step % 97); ui_picker_test_query(q); }
         if (!strcmp(what, "mdpreview")) ui_markdown_test_jump((float)(B.step % 200) * 300);
+        if (!strcmp(what, "mdlive")) {   /* plan 24: a letter each frame in the middle of the text, in its preview */
+            ui_tab *tab = ui_tab_active();
+            kit_editor_doc_info d;
+            if (B.step == 0 && kit_editor_doc_open(ui, tab->root, tab->path) == 1 && kit_editor_doc(&d)) ui_mdlive_test_start(d.len / 2);
+            if (B.step > 5) ui_mdlive_test_type(ui, B.step % 9 ? "x" : " ");
+        }
         B.step++;
         if (B.n < BENCH_FRAMES) return false;
         report_p95(what);
         ui_res_stats rs;
         ui_res_get_stats(&rs);
         fprintf(stderr, "bench: %s-keys %d keys (peak %d)\n", what, rs.keys, rs.keys_peak);
+        if (!strcmp(what, "mdlive")) { ui_mdlive_state ls; ui_mdlive_test(&ls); fprintf(stderr, "bench: mdlive-typed %zu bytes in the text, the caret at %zu (in view: %d)\n", ls.len, ls.caret, ls.seen); }
         fprintf(stderr, "bench: %s-decode %.2f ms (the longest a resource took to decode)\n", what, rs.decode_max * 1000);
         if (t && !strcmp(what, "mention")) ui_draft(t)[0] = 0;
         if (!strcmp(what, "difftab") && M.diff_selected >= 0 && M.diff_selected < M.ndiff) {   /* U11: the colors came */

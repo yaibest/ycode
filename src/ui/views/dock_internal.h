@@ -25,6 +25,8 @@ typedef struct { slide_mem m[DOCK_ENTRIES]; int n; } slide_book;   /* (bounded: 
 float dock_slide(cui_ctx *ui, slide_book *b, int64_t key, float at, bool snap);
 float dock_ease_away(cui_ctx *ui, float v);
 void dock_entry_tile(cui_ctx *ui, const dock_entry *e, kit_tile *t, bool hovered, cui_color under);
+void dock_tile_paint(cui_ctx *ui, const kit_tile *t, cui_rect r);   /* kit_tile_paint, a project group's edge above it */
+void dock_group_edge(cui_ctx *ui, const kit_tile *t, cui_rect r);   /* that edge alone, after its tile */
 int dock_project_menu(cui_ctx *ui, const ui_project *p);   /* UI_PICKED_* */
 
 /* ---- dragging (dockdrag.c) ---- */
@@ -49,10 +51,9 @@ void dockhint_at(cui_rect dock, bool beside);              /* the Dock is up, th
 bool dockhint_has(cui_vec2 m);
 
 /* ---- the grid over a space's tile (spacepop.c) ---- */
-#define DOCK_CELL_W 90.0f
-#define DOCK_CELL_H 98.0f                                  /* kit_tile_cell_paint: the tile DOCK_CELL_TOP under its top, two lines of a name */
-#define DOCK_CELL_TOP 8.0f
-#define DOCK_CELL_ICON 48.0f
+#define DOCK_CELL_W 84.0f                                  /* (its height: spacepop.c, by the names in the grid) */
+#define DOCK_CELL_TOP KIT_TILE_CELL_TOP
+#define DOCK_CELL_ICON 40.0f
 void spacepop_show(cui_ctx *ui, int64_t space, bool list, cui_rect tile, bool beside, bool stay);   /* beside: at the tile's right (the rail);
                                                            * list: the spaces to choose from (a drag's); stay: until the pointer has been on it */
 void spacepop_name(int64_t space);                         /* its name to be typed in it */

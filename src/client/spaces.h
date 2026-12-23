@@ -29,6 +29,12 @@ void ycs_free_name(const char *want, const char *const *taken, int ntaken, char 
 bool ycs_same_name(const char *a, const char *b);
 int ycs_chars(const char *s);
 
+/* a space's name short enough for its tile, YCS_SHORT_COLS wide at most (a character past ASCII counts two): whole where it
+ * fits; of several words their first characters, a number whole ("client-a" CA, "New space 2" NS2); of one, its start */
+#define YCS_SHORT_COLS 6
+#define YCS_SHORT_CAP 28
+void ycs_short(const char *name, char out[YCS_SHORT_CAP]);
+
 /* the space most of the projects beside this folder are in (a tie: none); 0 none */
 int64_t ycs_beside(const char *path, const char *const *paths, const int64_t *spaces, int n);
 #endif

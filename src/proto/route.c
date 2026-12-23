@@ -61,7 +61,7 @@ int yc_cmd_scope(int kind) {
     case CMD_CONFLICT_TAKE: case CMD_GIT_STASH: case CMD_EXPORT_THREAD: case CMD_THEME_NEW: case CMD_MCP: case CMD_SKILL:
     case CMD_DIRECT: case CMD_TAKEOVER: case CMD_ROLE: case CMD_STORAGE: case CMD_BG_STOP: case CMD_CONTINUE: case CMD_BOT_CHANNEL:
     case CMD_BOT_LIMITS: case CMD_HANDBACK: case CMD_BOT_PROJECTS: case CMD_SYNTAX: case CMD_QUOTA_TEST: case CMD_PROJECT_MOVE:
-    case CMD_PROJECT_ICON: case CMD_SPACE: case CMD_PROJECT_SPACE: case CMD_INTRO: case CMD_GROUP: case CMD_TRANSLATE: case CMD_DIRECT_TEST: case CMD_TRANSLATE_TEXT:
+    case CMD_PROJECT_ICON: case CMD_SPACE: case CMD_PROJECT_SPACE: case CMD_PICTURE: case CMD_INTRO: case CMD_GROUP: case CMD_TRANSLATE: case CMD_DIRECT_TEST: case CMD_TRANSLATE_TEXT:
     case CMD_SRV: case CMD_SRV_ANSWER: case CMD_SRV_FILE:   /* (a server's commands run as this machine's user: servers.md SV14) */
         return YC_SCOPE_FULL;
     case CMD_ENV: case CMD_UI_STATE_GET: case CMD_REMOTE: case CMD_DEVICE: case CMD_DESK: case CMD_SRV_LINK:   /* this computer's environments: its own windows' (a remote one has no business there) */

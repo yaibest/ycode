@@ -41,6 +41,15 @@ void test_spaces(void) {
     const char *w[3] = { "C:\\Work\\a", "c:/work/b", "D:\\Work\\c" };
     CHECK(ycs_tidy(w, none, 3, NULL, 0, of, g, 8) == 1 && of[0] == 0 && of[1] == 0 && of[2] == -1);
 
+    static const char *const shorts[][2] = { { "code", "code" }, { "XiaoJu", "XiaoJu" }, { "frontend", "fron" }, { "client-a", "CA" }, { "client-b", "CB" },
+                                             { "New space 2", "NS2" }, { "a 12345 b", "AB" }, { "", "" }, { NULL, "" }, { "- -", "" }, { "\xe5\xb0\x8f\xe6\x95\x99", "\xe5\xb0\x8f\xe6\x95\x99" },
+                                             { "\xe5\x89\x8d\xe7\xab\xaf\xe9\xa1\xb9\xe7\x9b\xae", "\xe5\x89\x8d\xe7\xab\xaf" },
+                                             { "\xe6\x96\xb0\xe7\xa9\xba\xe9\x97\xb4 2", "\xe6\x96\xb0" "2" } };
+    for (size_t i = 0; i < sizeof shorts / sizeof *shorts; i++) {
+        char sh[YCS_SHORT_CAP];
+        ycs_short(shorts[i][0], sh);
+        CHECK(!strcmp(sh, shorts[i][1]));
+    }
     char longest[200] = "";
     for (int i = 0; i < 45; i++) strcat(longest, "\xe5\xad\xa6");
     ycs_free_name(longest, NULL, 0, name); CHECK(ycs_chars(name) == YC_SPACE_NAME);

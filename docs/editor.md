@@ -188,6 +188,28 @@ ycode 留下的是和 core 打交道、和会话打交道的部分：`edhost.c`�
 
 Markdown 预览里的 HTML（2026-12-11）：预览给 `cui_markdown` 打开 `.html`（CUI 那边的做法见 `docs/cui.md`），README 里常见的写法按 GitHub 的样子显示：`<div align="center">` / `<p align="center">` 里的文字和图片居中；`<img src width alt>` 单独成段时走上面的图片（`width` 是最大宽度，`96` 是点数，`50%` 是正文宽度的一半，不放大），夹在文字里时走 `inline_image`；`<table>` 的格子并排、格子里照样是 Markdown（标题、列表），`width="50%"` 定列宽、`valign="top"` 顶对齐，正文太窄（一列不到 160 点）时改成一格一行，`<th>` 居中加粗；`<ul>`/`<ol>` 有圆点和编号（`start=`）；`<details>` 默认收起（有 `open` 时展开），点 `<summary>` 那一行开合，有动画，没有 `<summary>` 时那一行是“详细信息”；`<b> <i> <s> <code> <kbd> <a href> <br>` 照字面意思；注释和其余 HTML 标签不显示；`Vec<T>` 这种不是 HTML 标签的照旧是文字。对话里不开（agent 回答里的 `<div>` 照原样显示）。分节（`split`）：`html_depth` 数 table、div、details 这些容器的开闭标签（只看以 `<` 开头的行、跳过反引号里的），在容器里的标题不分节，否则 `<div>` 里的 `# 标题`、格子里的 `### 标题` 会把元素切成两半（不在目录里列出）。自测 MDHTML（`tests/unit/data/markdown/html.md`：`sections=3 headings=2`，截图 `md-html`、`md-html-table`），CUI 的 `test_markdown_html`，`fuzz_markdown`。不做：`style=` 和 `<font color>`，GitHub 也把它们去掉。
 
+## 在预览里直接编辑 Markdown（第 24 批，2026-12-23）
+
+设计：`docs/design/editor/markdown-live.md`（ML）和 `markdown-insert.md`（MI）。文档是编辑器的（YKit 的 `kit_editor_doc_*`：撤销、剪贴板、保存、备份、磁盘冲突都是它的），排版和“原文偏移 ↔ 屏幕位置”是 CUI 的（`cui_markdown_opts.edit`，见 `docs/cui.md`），写作规则是 ybase 的（`text/mdedit.h`、`mdcells.h`、`mdhtml.h`，纯函数，各返回一处改动）。`src/ui/editor/` 里的分工：
+
+| 文件 | 内容 |
+|---|---|
+| `mdpreview.c` | 分节、排版、滚动；超过 8 KB 的节在段落之间再切开（`CUT_BYTES`） |
+| `mdlive.c` | 光标、点击、拖选、方向键、输入法、滚动跟随 |
+| `mdwrite.c` | 回车、退格、Tab 和 `UI_MD_*` 命令（快捷键、命令面板、右键菜单、“/”共用） |
+| `mdinsert.c` | “/”列表、选区上的工具条 |
+| `mdpaste.c` | 粘贴：网址、表格、网页、图片 |
+| `mdtools.c` | 表格旁的“+”条和行、列把手，代码块的语言按钮和列表（`markdown-insert.md` MI5、MI6） |
+
+- **只有单独预览能编辑**，分栏不能。点进去才打开文档，在这之前和只读预览一样；`PREF_MD_LIVE` 关掉就是只读。超过 1 MB（`LIVE_MAX`）时只能看。
+- **按键在两帧之间到，用上一帧的排版回答**。答不了（位置不在视口里，或文字刚变过）就进队列，下一帧再做，后面的键跟着排队，顺序不乱；等 4 帧还不行就只按文本处理。翻页也这样：滚动后的排版出来之前，后面的键等着。
+- **标记的显示**：按 `reveal` 位置显示一个元素的标记。按住鼠标时不变，松开 0.3 s（`SETTLE`）后才更新，所以双击、三击落在原处。
+- **光标不丢**：打字、移动后滚到离边缘一行以内；上方内容变高（图片到了、别的程序改了文件）时，光标那一节用 `cui_scroll_anchor` 锚住。
+- **文末**：最后的换行不显示，⌘↓、⌃End、向下到头都停在它前面。最后一块不是段落时再按 ↓，在后面开一个段落。正文下方的空白也算正文，点了到文末。
+- **一次操作一步撤销**：“/”命令和粘贴块要先去掉一段再插入。`md_write_over` 在克隆的文本上去掉那段、算出改动，再折回原文的位置，合成一处替换。
+- **粘贴的图片**经 `CMD_PICTURE` 由 core 写（`files.c` 的 `yc_picture_put`），回 `EV_FILE_OP` 后插入链接。同时最多 8 张在路上，60 秒没有回音就提示失败（旧版本的 core 不认识这条命令）。
+- 测试：自测 MDLIVE（`mdlivetest.c`，每个用例是一段文字、一串点击和按键、预期的文字和光标；剪贴板是测试自己的，不碰系统的），同一套再对 `docs/*.md` 走一遍，检查只多了打的那个字、撤销后逐字节一样；ybase 的 `test_mdedit`、`test_mdcells`、`test_mdhtml` 和对应的 fuzz。
+
 ## 图片预览由 core 解码（U19 的一半，2026-12-01）
 
 - 文件标签和文件面板里的图片预览不再在 UI 线程上 `cui_image_load`，改用图片缓存的 `ui_picture_use`（`RK_IMAGE`，core 在 IO 车道解码、长边最多 2048），等待时出骨架，读不了时显示原因；`check-deps.sh` 里 `views/files.c` 的 R1 例外去掉了。自测 IMGPREVIEW（截图 `image-preview`）。

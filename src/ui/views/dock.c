@@ -10,6 +10,7 @@
 #include "ui/views/dock_internal.h"
 #include <ykit/dockbar.h>
 #include "proto/link.h"
+#include "client/spaces.h"
 #include <cui/cui_app.h>
 #include <ctype.h>
 #include <stdio.h>
@@ -120,13 +121,25 @@ static void tile_fill(cui_ctx *ui, const ui_project *p, kit_tile *t, bool hovere
     }
     const ui_project *cur = model_current_project();
     t->active = cur && cur->id == p->id;
-    t->stack = p->group;   /* plan 26: several repositories behind it */
     t->hovered = hovered;
     t->under = under;
     ui_picture pic = ui_project_picture(ui, p->id, 64, YC_PRIO_VISIBLE);   /* (64: sharp at 2x for the rail's 34, the Dock's 40) */
     t->has_picture = pic.state == UI_PIC_READY;
     t->picture = pic.tex;
 }
+
+/* another one's edge above a project group's tile, in its color, thinner (plan 26; as small_badge's in the thread list) */
+void dock_group_edge(cui_ctx *ui, const kit_tile *t, cui_rect r) {
+    const ui_project *p = t->group || t->gap ? NULL : model_project(t->key);
+    if (!p || !p->group) return;
+    float d = fminf(r.w, r.h), in = roundf(d * 0.2f), up = roundf(d * (t->active && !t->bar ? 0.06f : 0.1f)), x = r.x + (r.w - d) / 2 + t->dx + in, y = r.y + (r.h - d) / 2 + t->dy;
+    cui_color back = kit_c(kit_pal()->badges[t->color % KIT_BADGE_COLORS].bg);
+    back.a *= 0.5f;
+    cui_push_clip(ui, (cui_rect){ x, y - up, d - 2 * in, up });   /* (what is above the tile alone: drawn after it) */
+    cui_draw_rect(ui, (cui_rect){ x, y - up, d - 2 * in, d * 0.4f }, CUI_CORNERS(d * 0.12f), back);
+    cui_pop_clip(ui);
+}
+void dock_tile_paint(cui_ctx *ui, const kit_tile *t, cui_rect r) { kit_tile_paint(ui, t, r); dock_group_edge(ui, t, r); }
 
 static void tile_of(cui_ctx *ui, const ui_project *p, kit_tile *t, bool hovered, cui_color under) {
     tile_fill(ui, p, t, hovered, under);
@@ -148,28 +161,31 @@ static const ui_space_sum *sum_of(int64_t space) {
     return &dock_sums()[i];
 }
 
-/* a tile of what is in the Dock: a project's; a space's, its first projects small in it, or the current project's with
- * another behind it where that is in the space, its badges the sums; the switch, the space's name and what the others have */
+/* a tile of what is in the Dock: a project's; a space's, its short name over a row of its first projects' colors (the
+ * current one longer, in the last place where it is not among them), its badges the sums; the switch, the space's name and what the others have */
 void dock_entry_tile(cui_ctx *ui, const dock_entry *e, kit_tile *t, bool hovered, cui_color under) {
     if (e->kind == ENT_PROJECT) { tile_of(ui, e->p, t, hovered, under); return; }
     const ui_project *cur = model_current_project();
     if (e->kind == ENT_SPACE) {
         const ui_space_sum *s = sum_of(e->id);
-        if (cur && !cur->bot && ui_space_of(cur) == e->id) { tile_fill(ui, cur, t, hovered, under); t->stack = true; }
-        else {
-            memset(t, 0, sizeof *t);
-            t->group = true;
-            t->hovered = hovered;
-            t->under = under;
-            const ui_project *ps[KIT_TILE_MINIS];
-            t->nmini = dock_projects(e->id, ps, KIT_TILE_MINIS);
-            for (int i = 0; i < t->nmini; i++) {
-                ui_picture pic = ui_project_picture(ui, ps[i]->id, 64, YC_PRIO_VISIBLE);
-                t->mini[i].color = ui_badge_color(ps[i]);
-                t->mini[i].has_picture = pic.state == UI_PIC_READY;
-                t->mini[i].picture = pic.tex;
-            }
+        memset(t, 0, sizeof *t);
+        t->group = true;
+        t->hovered = hovered;
+        t->under = under;
+        t->active = cur && !cur->bot && ui_space_of(cur) == e->id;
+        const ui_project *ps[KIT_TILE_MINIS];
+        t->nmini = dock_projects(e->id, ps, KIT_TILE_MINIS);
+        bool among = !t->active;
+        for (int i = 0; i < t->nmini; i++) among = among || ps[i] == cur;
+        if (!among && t->nmini) ps[t->nmini - 1] = cur;
+        for (int i = 0; i < t->nmini; i++) {
+            t->mini[i].color = ui_badge_color(ps[i]);
+            t->mini[i].on = t->active && ps[i] == cur;
         }
+        const ui_space *sp = ui_space_get(e->id);
+        char name[YCS_SHORT_CAP];
+        ycs_short(sp ? sp->name : "", name);
+        yb_snprintf(t->initials, sizeof t->initials, "%s", name);
         t->parts = tile_parts(s->running, s->waiting, s->review, s->errors);
         t->count = s->waiting;
     } else {
@@ -365,7 +381,7 @@ static void paint_card_head(cui_ctx *ui, cui_rect r, void *user) {
     const card_head_paint *h = user;
     const kit_palette *p = kit_pal();
     float d = CARD_HEAD_TILE, cy = r.y + r.h / 2;
-    kit_tile_paint(ui, &h->t, (cui_rect){ r.x + 2, cy - d / 2, d, d });
+    dock_tile_paint(ui, &h->t, (cui_rect){ r.x + 2, cy - d / 2, d, d });
     float x = r.x + 2 + d + 10, w = r.x + r.w - x;
     char fit[256];
     kit_fit_text(ui, CUI_FONT_MEDIUM, KIT_FONT, h->name, w, false, fit, sizeof fit);
@@ -525,7 +541,7 @@ static void paint_rail(cui_ctx *ui, cui_rect r, void *user) {
     const rail_paint *p = user;
     if (p->line > 0) cui_draw_rect(ui, (cui_rect){ r.x + (RAIL_W - 20) / 2, roundf(r.y + p->line), 20, 1 }, CUI_CORNERS(0), kit_c(kit_pal()->popup_border));
     for (int i = p->lo; i < p->hi; i++)
-        kit_tile_paint(ui, &p->t[i], (cui_rect){ r.x + (RAIL_W - RAIL_TILE) / 2, r.y + p->y[i], RAIL_TILE, RAIL_TILE });
+        dock_tile_paint(ui, &p->t[i], (cui_rect){ r.x + (RAIL_W - RAIL_TILE) / 2, r.y + p->y[i], RAIL_TILE, RAIL_TILE });
 }
 
 /* row i's top (a fraction between two: a tile gliding); line: the row the line goes before, -1 none */

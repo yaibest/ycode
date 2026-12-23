@@ -32,7 +32,7 @@ typedef struct {
     yc_msg *reply;          /* sent from done() */
     char *data;             /* CMD_SAVE_FILE: the text */
     size_t ndata;
-    int req;                /* CMD_FILE_OP: the operation */
+    int req;                /* CMD_FILE_OP: the operation; CMD_PICTURE: its seq */
 } file_job;
 
 /* rejects absolute paths and any ".." component */
@@ -405,6 +405,58 @@ static void file_op(file_job *j) {
     free(path);
 }
 
+/* ---- a picture pasted into a Markdown file (docs/design/editor/markdown-insert.md MI4) ---- */
+
+#define PICTURE_NAMES 10000   /* "<file>-1.png" .. ; all there: refused */
+
+/* data as <dir>/<the Markdown file's name>-<k>.png, dir "assets" or "images" beside the file when there is one, else its own
+ * folder; never over a file that is there. *made its path (rel) */
+int yc_picture_put(const char *root, const char *md, const char *data, size_t n, char **made) {
+    *made = NULL;
+    const char *base = yb_basename(md), *dot = strrchr(base, '.');
+    int stem = (int)(dot && dot != base ? (size_t)(dot - base) : strlen(base)), up = (int)(base - md);   /* up: the folder with its "/" */
+    static const char *const DIRS[] = { "assets/", "images/", "" };
+    const char *sub = "";
+    for (int i = 0; i < 2 && !*sub; i++) {
+        char *d = yb_printf("%s/%.*s%s", root, up, md, DIRS[i]);
+        d[strlen(d) - 1] = 0;
+        if (yb_fs_kind_of(d, true) == YB_FS_DIR) sub = DIRS[i];
+        free(d);
+    }
+    for (int k = 1; k <= PICTURE_NAMES; k++) {
+        char *rel = yb_printf("%.*s%s%.*s-%d.png", up, md, sub, stem, base, k), *path = yb_printf("%s/%s", root, rel);
+        uv_fs_t req;
+        int r = uv_fs_open(NULL, &req, path, UV_FS_O_CREAT | UV_FS_O_EXCL | UV_FS_O_WRONLY, 0644, NULL);   /* the name taken first */
+        uv_fs_req_cleanup(&req);
+        if (r >= 0) {
+            uv_fs_close(NULL, &req, r, NULL);
+            uv_fs_req_cleanup(&req);
+            int err = 0;
+            r = yb_fs_write_atomic(path, data, n, YB_FS_FILE_SHARED, &err) ? 0 : err ? err : UV_EIO;
+            if (r < 0) yb_fs_remove(path, NULL);
+        }
+        free(path);
+        if (r >= 0) { *made = rel; return 0; }
+        free(rel);
+        if (r != UV_EEXIST) return r;
+    }
+    return UV_EEXIST;
+}
+
+static void picture_op(file_job *j) {
+    yc_msg *m = yc_msg_new(EV_FILE_OP);
+    m->thread = j->thread;
+    m->i1 = FILE_OP_PICTURE;
+    m->seq = j->req;
+    m->s3 = yb_strdup(j->rel);
+    char *made = NULL;
+    int r = j->ndata > 8 && j->ndata <= YC_ATTACH_MAX && !memcmp(j->data, "\x89PNG\r\n\x1a\n", 8) ? yc_picture_put(j->root, j->rel, j->data, j->ndata, &made) : UV_EINVAL;
+    m->i2 = r >= 0;
+    m->s1 = made;
+    if (r < 0) m->s2 = yc_t("core-op-failed", yb_fs_err_text(r), NULL);
+    j->reply = m;
+}
+
 /* git status for the file tree: a letter per changed path */
 typedef struct { const char *path, *oid; } tree_entry;
 
@@ -559,6 +611,7 @@ static void work(void *u) {
     file_job *j = u;
     if (j->kind == CMD_FILE_OP) file_op(j);
     else if (j->kind == CMD_SAVE_FILE) save_file(j);
+    else if (j->kind == CMD_PICTURE) picture_op(j);
 
 }
 
@@ -581,13 +634,28 @@ static void queue(file_job *j) {
     char *name = NULL;
     switch (j->kind) {
     case CMD_SAVE_FILE: name = yb_printf("%s/%s", j->root, j->rel); o.serial = name; o.flags = YB_TASK_KEEP; break;
-    default: name = yb_printf("fs:%s", j->root); o.serial = name; o.flags = YB_TASK_KEEP; break;   /* CMD_FILE_OP */
+    default: name = yb_printf("fs:%s", j->root); o.serial = name; o.flags = YB_TASK_KEEP; break;   /* CMD_FILE_OP, CMD_PICTURE */
     }
     if (j->kind == CMD_FILE_OP && (j->req == FILE_OP_COPY || j->req == FILE_OP_IMPORT)) o.seconds = COPY_SECONDS;
     yb_sched(&o, work, done, j);
     free(name);
 }
 
+
+void yc_files_picture(int64_t root, int seq, const char *md, char *png, size_t n) {
+    const char *folder = yc_root_path(root);
+    if (!folder || !png || !md || !*md || !safe_rel(md)) { free(png); return; }
+    file_job *j = calloc(1, sizeof *j);
+    if (!j) abort();
+    j->kind = CMD_PICTURE;
+    j->req = seq;
+    j->thread = root;
+    j->root = yb_strdup(folder);
+    j->rel = yb_strdup(md);
+    j->data = png;
+    j->ndata = n;
+    queue(j);
+}
 
 /* quitting: the folders' watches (watch.c) close */
 void yc_files_shutdown(void) { yc_watch_shutdown(); }

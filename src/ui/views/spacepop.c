@@ -12,8 +12,8 @@
 #define POP_WAIT_S 1.0         /* asked for with no tile laid out for it (scrolled away, another Dock): given up after */
 #define POP_GAP 12.0f          /* from the tile (or the Dock's top) to it, its arrow in between */
 #define POP_EDGE 12.0f         /* kept this far inside the window */
-#define POP_PAD 12.0f
-#define POP_HEAD 40.0f
+#define POP_PAD 10.0f
+#define POP_HEAD 32.0f
 #define POP_RISE 8.0f
 #define POP_ARROW 7.0f
 #define POP_EMPTY_H 116.0f
@@ -34,6 +34,8 @@ static struct {
     int64_t menu_for;
     bool naming, name_new;     /* its name being typed; name_new: just made by dropping one project on another */
     char name[YCS_NAME_CAP];
+    float cell_h;              /* a cell's height: two lines of a name only where one needs them */
+    uint64_t names;            /* the names and their number it was worked out for */
     int cells;                 /* self test: cells laid out last frame */
 } P;
 
@@ -102,8 +104,25 @@ typedef struct { int n; cell_paint c[POP_SHOWN]; } cells_paint;
 
 static void paint_cells(cui_ctx *ui, cui_rect r, void *user) {
     const cells_paint *p = user;
-    for (int i = 0; i < p->n; i++)
-        kit_tile_cell_paint(ui, &p->c[i].t, p->c[i].name, (cui_rect){ r.x + p->c[i].at.x, r.y + p->c[i].at.y, DOCK_CELL_W, DOCK_CELL_H }, DOCK_CELL_ICON, p->c[i].hovered, p->c[i].lit);
+    for (int i = 0; i < p->n; i++) {
+        cui_rect cell = { r.x + p->c[i].at.x, r.y + p->c[i].at.y, DOCK_CELL_W, P.cell_h };
+        kit_tile_cell_paint(ui, &p->c[i].t, p->c[i].name, cell, DOCK_CELL_ICON, p->c[i].hovered, p->c[i].lit);
+        dock_group_edge(ui, &p->c[i].t, (cui_rect){ roundf(cell.x + (cell.w - DOCK_CELL_ICON) / 2), cell.y + KIT_TILE_CELL_TOP, DOCK_CELL_ICON, DOCK_CELL_ICON });
+    }
+}
+
+/* the cells' height, worked out again (every name measured) only when the names change */
+static void cell_height(cui_ctx *ui, const ui_project *const *ps, int n) {
+    uint64_t h = 1469598103934665603ull ^ (uint64_t)n;
+    for (int i = 0; i < n; i++) {
+        for (const char *s = ps[i]->name ? ps[i]->name : ""; *s; s++) h = (h ^ (unsigned char)*s) * 1099511628211ull;
+        h = (h ^ 0xff) * 1099511628211ull;
+    }
+    if (P.cell_h > 0 && h == P.names) return;
+    int lines = 1;
+    for (int i = 0; i < n && lines < 2; i++) lines = kit_tile_cell_lines(ui, ps[i]->name, DOCK_CELL_W);
+    P.names = h;
+    P.cell_h = kit_tile_cell_height(DOCK_CELL_ICON, lines);
 }
 
 static int columns(int n, float room) {
@@ -116,7 +135,7 @@ static cui_vec2 cell_at(float slot, int cols) {   /* a cell's corner, between tw
     if (slot < 0) slot = 0;
     int a = (int)floorf(slot);
     float k = slot - a;
-    cui_vec2 p = { (a % cols) * DOCK_CELL_W, (a / cols) * DOCK_CELL_H }, q = { ((a + 1) % cols) * DOCK_CELL_W, ((a + 1) / cols) * DOCK_CELL_H };
+    cui_vec2 p = { (a % cols) * DOCK_CELL_W, (a / cols) * P.cell_h }, q = { ((a + 1) % cols) * DOCK_CELL_W, ((a + 1) / cols) * P.cell_h };
     return (cui_vec2){ p.x + (q.x - p.x) * k, p.y + (q.y - p.y) * k };
 }
 
@@ -126,9 +145,9 @@ static slide_book cell_slides;
 static bool cells(cui_ctx *ui, const ui_project *const *ps, int n, int cols, float view) {
     static cells_paint buf;   /* (one grid: no allocation a frame; kit_painted copies it) */
     int rows = (n + cols - 1) / cols;
-    float content = rows * DOCK_CELL_H;
+    float content = rows * P.cell_h;
     cui_scroll_info si = cui_scroll_get(ui, "space-pop-scroll");
-    int lo = (int)floorf(si.y / DOCK_CELL_H) - 1, hi = (int)ceilf((si.y + view) / DOCK_CELL_H) + 1;
+    int lo = (int)floorf(si.y / P.cell_h) - 1, hi = (int)ceilf((si.y + view) / P.cell_h) + 1;
     if (lo < 0) lo = 0;
     if (hi > rows) hi = rows;
     bool gone = false;
@@ -137,7 +156,7 @@ static bool cells(cui_ctx *ui, const ui_project *const *ps, int n, int cols, flo
         cui_vec2 m = cui_mouse_pos(ui);
         int hot = -1;
         if (kit_hovering(ui, "space-cells") && on(area, m)) {
-            int at = (int)((m.y - area.y) / DOCK_CELL_H) * cols + (int)((m.x - area.x) / DOCK_CELL_W);
+            int at = (int)((m.y - area.y) / P.cell_h) * cols + (int)((m.x - area.x) / DOCK_CELL_W);
             if (m.x - area.x < cols * DOCK_CELL_W && at < n) hot = at;
         }
         cui_color under = kit_c(kit_pal()->popup_bg);
@@ -153,13 +172,13 @@ static bool cells(cui_ctx *ui, const ui_project *const *ps, int n, int cols, flo
             c->t.gap = gap;
             yb_snprintf(c->name, sizeof c->name, "%s", p->name ? p->name : "");
             c->at = cell_at(i + dock_slide(ui, &cell_slides, p->id, (float)i, gap), cols);
-            if (area.w > 0) dock_put(DT_CELL, p->id, P.space, (cui_rect){ area.x + (i % cols) * DOCK_CELL_W, area.y + (i / cols) * DOCK_CELL_H, DOCK_CELL_W, DOCK_CELL_H });
+            if (area.w > 0) dock_put(DT_CELL, p->id, P.space, (cui_rect){ area.x + (i % cols) * DOCK_CELL_W, area.y + (i / cols) * P.cell_h, DOCK_CELL_W, P.cell_h });
         }
         P.cells = buf.n;
         cui_canvas_result r = kit_painted(ui, "space-cells", CUI_PX(cols * DOCK_CELL_W), CUI_PX(content), paint_cells, &buf, offsetof(cells_paint, c) + sizeof(cell_paint) * (size_t)buf.n);
         if (hot >= 0) {
             const ui_project *p = ps[hot];
-            cui_rect cell = { area.x + (hot % cols) * DOCK_CELL_W, area.y + (hot / cols) * DOCK_CELL_H, DOCK_CELL_W, DOCK_CELL_H };
+            cui_rect cell = { area.x + (hot % cols) * DOCK_CELL_W, area.y + (hot / cols) * P.cell_h, DOCK_CELL_W, P.cell_h };
             if (r.pressed) dock_press(ui, false, p->id, (cui_rect){ cell.x + (DOCK_CELL_W - DOCK_CELL_ICON) / 2, cell.y + DOCK_CELL_TOP, DOCK_CELL_ICON, DOCK_CELL_ICON });
             if (r.clicked && !dock_dragging() && !dock_dropped()) { ui_dock_open(p->id); gone = true; }
             if (cui_mouse_clicked(ui, CUI_MOUSE_RIGHT)) P.menu_for = p->id;
@@ -167,8 +186,10 @@ static bool cells(cui_ctx *ui, const ui_project *const *ps, int n, int cols, flo
                 cui_set_cursor(ui, CUI_CURSOR_HAND);
                 char at[120], tip[320];
                 ui_space_sum_text(&(ui_space_sum){ p->sum_running, p->sum_waiting, p->sum_review, p->sum_error, 1 }, at, sizeof at);
-                yb_snprintf(tip, sizeof tip, at[0] ? "%s\n%s" : "%s", p->name ? p->name : "", at);
-                if (!P.menu_was) kit_tooltip_rect(ui, tip, 0, cell);
+                /* the name is under the tile: said again only where it is cut there */
+                bool cut = kit_tile_cell_lines(ui, p->name, DOCK_CELL_W) > 2;
+                yb_snprintf(tip, sizeof tip, "%s%s%s", cut ? p->name : "", cut && at[0] ? "\n" : "", at);
+                if (!P.menu_was && tip[0]) kit_tooltip_rect(ui, tip, 0, cell);
             }
         }
         kit_context_menu(ui, "space-cell-menu") {
@@ -218,7 +239,7 @@ static void list(cui_ctx *ui, float view) {
 /* ---- the layer ---- */
 
 static void head(cui_ctx *ui, const ui_space *s) {
-    cui_row(ui, .width = CUI_FILL, .height = CUI_PX(POP_HEAD - 6), .align = CUI_ALIGN_CENTER, .pad_left = 6, .gap = 4) {
+    cui_row(ui, .width = CUI_FILL, .height = CUI_PX(POP_HEAD - 2), .align = CUI_ALIGN_CENTER, .pad_left = 6, .gap = 4) {
         if (P.naming) {
             int f = kit_input(ui, "space-pop-name", P.name, sizeof P.name, .framed = true, .autofocus = true);
             if (f & CUI_SUBMITTED) name_done(true);
@@ -320,10 +341,11 @@ void ui_dock_pop(cui_ctx *ui) {
         h = view + 2 * 6;
     } else {
         n = dock_projects(P.space, ps, UI_DOCK_PROJECTS);
+        cell_height(ui, ps, n);
         cols = columns(n, room_w - 2 * POP_PAD);
-        view = fminf(((n + cols - 1) / cols) * DOCK_CELL_H, fmaxf(DOCK_CELL_H, room_h - POP_HEAD - 2 * POP_PAD + 4));
+        view = fminf(((n + cols - 1) / cols) * P.cell_h, fmaxf(P.cell_h, room_h - POP_HEAD - 2 * POP_PAD));
         w = n ? cols * DOCK_CELL_W + 2 * POP_PAD : POP_EMPTY_W;
-        h = POP_HEAD + (n ? view : POP_EMPTY_H - POP_HEAD) + 2 * POP_PAD - 4;
+        h = POP_HEAD + (n ? view : POP_EMPTY_H - POP_HEAD) + 2 * POP_PAD;
     }
     float x, y;
     if (P.beside) { x = P.tile.x + P.tile.w + POP_GAP; y = P.tile.y + P.tile.h / 2 - fminf(h / 2, 60); }
@@ -342,11 +364,11 @@ void ui_dock_pop(cui_ctx *ui) {
         cui_box(ui, .dir = CUI_STACK, .width = CUI_PX(w), .height = CUI_PX(h)) {
             cui_canvas_ex(ui, "space-pop-panel", CUI_PX(w), CUI_PX(h), paint_panel, &pp, sizeof pp, &(cui_canvas_opts){ .unclipped = true });
             float pad = P.list ? 6 : POP_PAD;
-            cui_column(ui, .width = CUI_PX(w), .height = CUI_PX(h), .pad_left = pad, .pad_right = pad, .pad_top = P.list ? 6 : POP_PAD - 4, .pad_bottom = P.list ? 6 : POP_PAD) {
+            cui_column(ui, .width = CUI_PX(w), .height = CUI_PX(h), .pad_left = pad, .pad_right = pad, .pad_top = P.list ? 6 : POP_PAD - 2, .pad_bottom = P.list ? 6 : POP_PAD) {
                 if (P.list) list(ui, view);
                 else {
                     head(ui, s);
-                    cui_gap(ui, 6);
+                    cui_gap(ui, 4);
                     if (n) gone = cells(ui, ps, n, cols, view);
                     else cui_column(ui, .width = CUI_FILL, .height = CUI_FILL, .align = CUI_ALIGN_CENTER, .justify = CUI_JUSTIFY_CENTER, .gap = 8) {
                         kit_text(ui, TR(space_drop_here), .small = true, .tone = KIT_TONE_DIM);

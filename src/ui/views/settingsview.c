@@ -110,6 +110,8 @@ static const row_def ROWS[] = {
     { SET_PAGE_EDITOR, TR_settings_group_syntax, TR_settings_syntax_files, TR_settings_syntax_files_desc, -1, CTL_SYNTAX_FILES },
     { SET_PAGE_FILES, TR_settings_group_opening, TR_settings_preview_tabs, TR_settings_preview_tabs_desc, PREF_PREVIEW_TABS, CTL_SWITCH },
     { SET_PAGE_FILES, TR_settings_group_opening, TR_settings_md_mode, TR_settings_md_mode_desc, PREF_MD_MODE, CTL_SEGMENTED },
+    { SET_PAGE_FILES, TR_settings_group_opening, TR_settings_md_live, TR_settings_md_live_desc, PREF_MD_LIVE, CTL_SWITCH },
+    { SET_PAGE_FILES, TR_settings_group_opening, TR_settings_md_toolbar, TR_settings_md_toolbar_desc, PREF_MD_TOOLBAR, CTL_SWITCH },
     { SET_PAGE_FILES, TR_settings_group_opening, TR_settings_net_images, TR_settings_net_images_desc, PREF_NET_IMAGES, CTL_SWITCH },
     { SET_PAGE_TERMINAL, TR_settings_group_font, TR_settings_terminal_font, TR_settings_terminal_font_desc, PREF_TERM_FONT, CTL_FONT },
     { SET_PAGE_TERMINAL, TR_settings_group_font, TR_settings_terminal_size, -1, PREF_TERM_SIZE, CTL_STEPPER },

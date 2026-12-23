@@ -155,3 +155,45 @@ int64_t ycs_beside(const char *path, const char *const *paths, const int64_t *sp
     }
     return id;
 }
+
+static int char_len(const char *s) { int n = 1; while (((unsigned char)s[n] & 0xc0) == 0x80 && n < 4) n++; return n; }
+static bool between_words(char c) { return c == ' ' || c == '-' || c == '_' || c == '.' || c == '/'; }
+
+/* the start of s, up to cols wide */
+static void short_start(const char *s, int cols, char out[YCS_SHORT_CAP]) {
+    size_t at = 0;
+    int w = 0;
+    while (s[at]) {
+        int n = char_len(s + at), c = (unsigned char)s[at] < 0x80 ? 1 : 2;
+        if (w + c > cols || at + (size_t)n >= YCS_SHORT_CAP) break;
+        at += (size_t)n; w += c;
+    }
+    memcpy(out, s, at);
+    out[at] = 0;
+}
+
+void ycs_short(const char *name, char out[YCS_SHORT_CAP]) {
+    const char *s = name ? name : "";
+    while (between_words(*s)) s++;
+    short_start(s, YCS_SHORT_COLS, out);
+    if (!s[strlen(out)]) return;
+    char ini[YCS_SHORT_CAP] = "";
+    size_t at = 0;
+    int words = 0, w = 0;
+    for (const char *c = s; *c;) {
+        while (between_words(*c)) c++;
+        if (!*c) break;
+        words++;
+        int n = char_len(c);
+        if (*c >= '0' && *c <= '9') while (c[n] >= '0' && c[n] <= '9') n++;
+        int cw = (unsigned char)*c < 0x80 ? n : 2;
+        if (w + cw <= 4 && at + (size_t)n < sizeof ini) {
+            for (int i = 0; i < n; i++) ini[at++] = c[i] >= 'a' && c[i] <= 'z' ? (char)(c[i] - 32) : c[i];
+            ini[at] = 0;
+            w += cw;
+        }
+        while (*c && !between_words(*c)) c++;
+    }
+    if (words > 1 && at) memcpy(out, ini, at + 1);
+    else short_start(s, 4, out);
+}
