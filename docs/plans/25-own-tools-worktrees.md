@@ -2,7 +2,7 @@
 
 [计划总览](README.md) · 设计：[YCode 自己的工具](../design/agent/own-tools.md)（OT1–OT12）、[agent 建的工作树](../design/worktree/agent-made.md)（AW1–AW8）
 
-**状态**：2026-12-23 写成设计和计划，没有开工。用户说可以才动代码。
+**状态**：2026-12-23 写成设计和计划，同一天开工（分支 `ycode/plan-25`）。第 0 步做完，结果写在两份设计末尾。
 
 ## 目标
 
