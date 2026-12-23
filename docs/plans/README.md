@@ -142,4 +142,4 @@
 | 15 | 完成（12-11）：会话的“YCode 代为同意”、`_meta` 映射表（agy 的审查原因、工具真名）、ACP 插话（omp）；全量 373 项全过；没做的记在 [15-approve-acp-meta.md](15-approve-acp-meta.md) |
 | 18 | 进行中（12-20）：第 0 步做完，进度在 [18-libs.md](18-libs.md) |
 | 19 | D0–D6 做完（12-22），D7 不需要；待用户定的 6 条在 [19-desktop.md](19-desktop.md) |
-| 20 | 进行中（12-23 开工，分支 `ycode/plan-20`），进度在 [20-scan-fixes.md](20-scan-fixes.md) |
+| 20 | 做完（12-23，分支 `ycode/plan-20`，待合并；SC26 拆大文件不单独排），经过和数字在 [20-scan-fixes.md](20-scan-fixes.md) |

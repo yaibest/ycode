@@ -2,7 +2,7 @@
 
 [计划总览](README.md) · 设计：[12-23 全面扫描的条目](../design/stability/scan-1223.md)（SC1–SC26）
 
-**状态**：2026-12-23 立项并开工（用户：按计划一直做到全部实现；在新的 worktree 里，分支 `ycode/plan-20`）。
+**状态**：2026-12-23 做完（分支 `ycode/plan-20`，等用户决定合并）。SC26（拆大文件）照计划不单独排，改到时再拆。
 
 ## 目标
 
@@ -68,6 +68,6 @@ SC1（截止时间）、SC3–SC6 改 YAgent，SC18 改 YKit，SC21 的“不刷
 - **第 5 步**（12-23 做完）：SC19–SC21。ybase 0.5.0（`yb_fs_write_atomic_nosync`、`yb_fs_write_watch`）。新的测试程序 `ycode_core_unit`（`tests/core/`，链接整个 core，不跑 loop 也不要 agent）：10 MB 的命令输出跑着时写库 0 次，结束后全文在库里；两个检查占着时，IO 车道读文件的排队 p95 0.1 ms。“loop 上写文件就 assert” 一加上就查出 `machine.id` 是在第一个客户端连上时写的，提前到 loop 开始之前。
 - **第 6 步**（12-23 做完）：SC22、SC17。先加基准再动手：长代码块滚动 p95 7.3 ms，改后 1.4 ms（CPU 全速时 0.45 ms，数字和测法见 `docs/testing.md`）；展开的工具详情 0.2–0.36 ms，没超 1 ms，照计划不改缓存。用量页按帧号判断重新打开，自测 USAGESTATS 停 2.5 秒不画帧再继续，扫描的请求仍是 1 次；core 10 秒内不重复扫。“由谁派来”的会话每个派发者最多列 5 条，其余在“另外 N 条”的弹层里，只扫一遍分好组；新自测 SENTMANY（40 条）。
 - **第 7 步**（12-23）：SC23、SC24、T5。给人用的包不带自测（`YCODE_SELFTEST=OFF`，`docs/packaging.md`），app 11.0 MB，预算 12。最大化的预算按屏幕的刷新率算。启动复测：超出的部分是 AppKit 第一次取事件，用一个空的 AppKit 程序对照过，ycode 自己 8–9 ms；`start-own` 不再把它算进来。`tests/bench.sh` 默认项全部达标。
-- **第 0 步**（12-23）：SC25。`master` 上 `ci`、`android` 都绿了（0.10.0）；CI 加三张生成表的检查、`ycode_client_unit`、Linux 上的 fuzz 种子；`retry.yml` 重跑没分到机器的任务；`make hooks` 在 worktree 里也能装，`tools/check.sh`、`tools/release.sh` 发现没装就说。
+- **第 0 步**（12-23）：SC25。`master` 上 `ci`、`android` 都绿了（0.10.0）；CI 加三张生成表的检查、`ycode_client_unit`、Linux 上的 fuzz 种子；`retry.yml` 重跑没分到机器的任务；`make hooks` 在 worktree 里也能装，`tools/check.sh`、`tools/release.sh` 发现没装就说。推到 `ycode/**` 的工作分支也跑 CI。故意让表和 `.ftl` 不一致的分支如期变红（`ycode/ci-red-check`，验完删了）。它马上有用：第 5 步抽出的 `ycode_headless` 静态库、还有所有 fuzz 目标，在 Linux 上都链接不到 `YB_APP`（GNU ld 只扫一遍静态库），macOS 上看不出来，已修；钩子从 worktree 推送时会误报 submodule 没推送，已修。
 - **有空就做**：SC11（放弃的答复最多留 100 条、30 天）。SC12 在 102windev 上用网络路径实测，属实：系统回答“完成”，文件直接永久删除，回收站里没有。改用 `IFileOperation`，删之前问系统进不进得了回收站，进不了就留在原处并说明（ybase 0.5.1）；本机的文件、文件夹、只读文件照常进回收站，网络路径上的文件和文件夹都留着。SC26 照计划不单独排。
 - **全量 `tests/run.sh`**（12-23）：抓到一处第 5 步带来的错：`machine.id` 提前到 core 启动时创建，SSH 的 bridge 和它启动的 core 同时各造一个，互相覆盖，窗口认为主机换了身份，经 SSH 安装主机构建的几项全部失败。改成谁先建出文件算谁的（ybase 的 `yb_file_id`，8 个线程同时要 50 轮，都一样）。另外查清一项偶发失败：设置页分享码的二维码，OpenCV 对十分之一的完好二维码单次解不出，测试改成换大小、模糊、方向再试（903 张全部解出）。
