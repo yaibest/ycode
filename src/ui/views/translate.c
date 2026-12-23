@@ -162,8 +162,7 @@ static void panel(cui_ctx *ui, ui_thread *t, ui_item *it, const ui_res *r, const
                 if (kit_button(ui, "tr-retry", TR(chat_translate_retry), KIT_BUTTON_NEUTRAL, true))
                     ui_cmd(CMD_TRANSLATE, 0, t->id, lang, NULL, YC_TRANSLATE_START, it->seq);
             } else if (d && d->text && *d->text) {
-                cui_markdown(ui, "tr-md", d->text, .size = KIT_FONT, .color = kit_c(p->text), .streaming = running,
-                             .code_block = running ? NULL : ui_markdown_code);
+                ui_markdown_text(ui, "tr-md", d->text, t->root, running);
                 if (d->cut && !running) kit_text(ui, TR(chat_translate_cut), .small = true, .tone = KIT_TONE_DIM, .fill = true);
             } else {   /* nothing yet: its lines' place held (the first look: at once) */
                 double since = r && r->loading_since > 0 ? r->loading_since : cui_time(ui);
@@ -270,8 +269,7 @@ static void sent_failed(cui_ctx *ui, const ui_thread *t, const ui_item *it, cons
     }
 }
 
-static void sent_text(cui_ctx *ui, int st, const char *lang, const char *text, const char *model, double since) {
-    const kit_palette *p = kit_pal();
+static void sent_text(cui_ctx *ui, int64_t root, int st, const char *lang, const char *text, const char *model, double since) {
     bool running = st == YC_SEND_WAITING || st == YC_SEND_RUNNING;
     char head[192];
     TRF(head, sizeof head, chat_sent_head, TS("lang", lang_label(lang)));
@@ -283,8 +281,7 @@ static void sent_text(cui_ctx *ui, int st, const char *lang, const char *text, c
         } else kit_text(ui, head, .small = true, .tone = KIT_TONE_DIM, .fill = true, .nowrap = true);
         if (st == YC_SEND_DONE && text && kit_copy_button(ui, "sent-copy", text)) kit_toast(ui, TR(common_copied), 1);
     }
-    if (text && *text) cui_markdown(ui, "sent-md", text, .size = KIT_FONT, .color = kit_c(p->text), .streaming = running,
-                                    .code_block = running ? NULL : ui_markdown_code);
+    if (text && *text) ui_markdown_text(ui, "sent-md", text, root, running);
     else kit_skeleton(ui, "sent-skel", 2, 20.0f, 0, KIT_AT_ONCE(since));   /* nothing yet: its lines' place held from the first frame */
 }
 
@@ -297,7 +294,7 @@ static void sent_panel(cui_ctx *ui, const ui_thread *t, const ui_item *it, int s
                 .bg = kit_c(kit_alpha(st == YC_SEND_FAILED ? p->error : p->accent, 0.55f))) {}
         cui_column(ui, .width = CUI_FILL, .gap = 4) {
             if (st == YC_SEND_FAILED) sent_failed(ui, t, it, error);
-            else sent_text(ui, st, lang, text, model, since);
+            else sent_text(ui, t->root, st, lang, text, model, since);
         }
     }
 }

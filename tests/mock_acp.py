@@ -202,6 +202,11 @@ def run_prompt(rid, sid, text):
                   "| Name | Value |\n|---|---|\n| alpha | 1 |\n| beta | 2 |\n\n"
                   "> quoted line\n\n1. first item\n2. second item\n\n- [x] done task\n\n"
                   "```c\nint rich(void) { return 7; }\n```\n\n---\n\nLast paragraph.\n")
+    if "md links" in text:   # the ways answers name files, a paragraph each; Chinese beside a URL and bold (selftest CHATLINKS)
+        answer = ("[relative](src/cl/one/only.c:12)\n\n[whole path](%s/src/cl/one/only.c:5-9)\n\n`only.c:20`\n\n`util.c`\n\n`nothing.c`\n\n"
+                  "https://example.com/a，后面是中文\n\n[gone](src/cl/nope.md)\n\n**foo()**是粗体，这一段中文足够长，用来看换行时标点会不会落在行首；它也有“引号”和（括号），还要再长一些，这样窄窗口里至少有三行。\n\n"
+                  "- [x] done\n- [ ] open\n\n> [!NOTE]\n> A note with a footnote[^1].\n\n| [cell](src/main.c) | a |\n|---|---|\n| `x \\| y` | <kbd>K</kbd> |\n\n[^1]: The footnote.\n"
+                  % cwd.replace(os.sep, "/"))
     if "stream" in text:   # as a real agent streams a long answer: a chunk every 30 ms for about 15 s (bench busy)
         answer = answer * (48 if "long" in text else 16)
     chunks = [answer[i:i + 7] for i in range(0, len(answer), 7)]

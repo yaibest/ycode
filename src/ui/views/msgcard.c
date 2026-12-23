@@ -121,10 +121,10 @@ static void end_label(const yc_card_view *c, const char **text, int *tone) {
 }
 
 /* a body (YKit's kit_card_body), its links opened */
-static bool card_body(cui_ctx *ui, const char *id, const char *text, size_t n, int64_t key) {
+static bool card_body(cui_ctx *ui, int64_t root, const char *id, const char *text, size_t n, int64_t key) {
     const char *link;
-    bool folds = kit_card_body(ui, id, text, n, is_open(key), ui_markdown_code, NULL, &link);
-    if (link) ui_open_url(link);
+    bool folds = kit_card_body(ui, id, text, n, is_open(key), ui_markdown_opts(ui, root, false), &link);
+    ui_markdown_follow(ui, root, link);
     return folds;
 }
 
@@ -207,12 +207,12 @@ static void card(cui_ctx *ui, ui_thread *t, const ui_item *it, const yc_card_vie
         .head = head, .nhead = (int)(sizeof head / sizeof head[0]),
         .facts = facts, .nfacts = card_facts_row(c) ? (int)(sizeof facts / sizeof facts[0]) : 0,
         .body = it->text.p + c->body_at, .body_len = c->body_len, .open = is_open(key), .note = cut[0] ? cut : NULL,
-        .more = TR(chat_card_more_text), .less = TR(chat_card_less_text), .code_block = ui_markdown_code,
+        .more = TR(chat_card_more_text), .less = TR(chat_card_less_text), .md = ui_markdown_opts(ui, t->root, false),
         .actions = card_actions, .u = &links,
     };
     cui_push_id_int(ui, k);
     kit_msg_card_result r = kit_msg_card_build(ui, bid, &m);
-    if (r.link) ui_open_url(r.link);
+    ui_markdown_follow(ui, t->root, r.link);
     if (r.toggle) toggle(key);
     cui_pop_id(ui);
 }
@@ -238,7 +238,7 @@ bool ui_msgcard_item(cui_ctx *ui, ui_thread *t, const ui_item *it) {
             cards_legacy++;
             cui_box(ui, .width = CUI_FILL, .bg = kit_c(kit_pal()->group_bg), .radius = 8, .pad = 12, .gap = 8) {
                 kit_text(ui, TR(chat_report_from), .small = true, .tone = KIT_TONE_DIM);
-                if (card_body(ui, "body-old", body, n, open_key(t, it, 0, 0))) cui_row(ui, .width = CUI_FILL) { fold_link(ui, open_key(t, it, 0, 0)); }
+                if (card_body(ui, t->root, "body-old", body, n, open_key(t, it, 0, 0))) cui_row(ui, .width = CUI_FILL) { fold_link(ui, open_key(t, it, 0, 0)); }
             }
         }
         int64_t raw_key = open_key(t, it, 0, 1);   /* what the agent was sent (all the cards' text as it went): once, after them */

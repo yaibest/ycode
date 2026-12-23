@@ -1,7 +1,9 @@
 /* A Markdown file in the preview (CUI's cui_markdown with HTML on, as editor/mdpreview.c draws it): whatever the bytes
  * (tags not closed, nested past the depth, a comment with no end, a table of rows of nothing, NULs), a frame builds
  * and lays out, and the pictures asked for have sources and alt texts that can be read whole.
- * Byte 0: the column's width (narrow ones stack a table's cells) and whether the pictures are taken. */
+ * Byte 0: the column's width (narrow ones stack a table's cells) and whether the pictures are taken. Its lowest two bits also
+ * choose how it is drawn: as a file (HTML), as an answer (inline HTML, code as links), as one still arriving, and as a
+ * file's section with the whole text as its definitions. */
 #include <cui/cui.h>
 #include <cui/cui_render.h>
 #include <stdint.h>
@@ -33,6 +35,13 @@ static bool inline_picture(cui_ctx *ui, void *user, const char *src, int slen, c
     return true;
 }
 
+static bool code_link(cui_ctx *ui, void *user, const char *code, int len) {
+    (void)ui;
+    (void)user;
+    if (!readable(code, len)) abort();
+    return len & 1;
+}
+
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     static cui_sw_renderer *sw;
     static cui_ctx *ui;
@@ -48,10 +57,13 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     char *text = malloc(size > 1 ? size - 1 : 1);   /* (exactly the text's bytes: a read past them is ASan's) */
     if (!text) return 0;
     memcpy(text, data + 1, size - 1);
+    int how = data[0] & 3;
     for (int frame = 0; frame < 2; frame++) {
         cui_begin_frame(ui, 1.0f / 60.0f);
         cui_column(ui, .width = CUI_PX(width)) {
-            cui_markdown(ui, "md", size > 1 ? text : "", .length = (int)(size - 1), .html = true, .image = picture, .image_user = &take,
+            cui_markdown(ui, "md", size > 1 ? text : "", .length = (int)(size - 1), .html = how == 0 || how == 3, .inline_html = how == 1 || how == 2, .streaming = how == 2,
+                         .tasks_read_only = how != 0, .code_link = how ? code_link : NULL, .definitions = how == 3 && size > 1 ? text : NULL,
+                         .definitions_length = how == 3 ? (int)(size - 1) : 0, .image = picture, .image_user = &take,
                          .inline_image = inline_picture, .inline_image_user = &take);
         }
         cui_end_frame(ui);

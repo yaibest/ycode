@@ -125,7 +125,6 @@ static void confirm_body(cui_ctx *ui) {
 }
 
 static void body(cui_ctx *ui) {
-    const kit_palette *p = kit_pal();
     const ui_res *r = ui_res_use((yc_rkey){ RK_TEXT_TRANSLATION, 0, 0, S.path }, YC_PRIO_VISIBLE);
     ui_translation d;
     bool have = ui_translation_fields(r, &d);
@@ -152,8 +151,7 @@ static void body(cui_ctx *ui) {
         if (cap > SL_BODY_MAX) cap = SL_BODY_MAX;
         float h = si.content_h <= 0 ? 40 : si.content_h < cap ? si.content_h : cap;   /* as high as its text, at most */
         cui_scroll(ui, .id = "seltr-body", .width = CUI_FILL, .height = CUI_PX(h)) {
-            cui_markdown(ui, "seltr-md", d.text, .size = KIT_FONT, .color = kit_c(p->text), .streaming = running,
-                         .code_block = running ? NULL : ui_markdown_code);
+            ui_markdown_text(ui, "seltr-md", d.text, model_current_root(), running);
         }
     } else {   /* nothing yet: its lines' place held from the first frame (it was empty) */
         kit_skeleton(ui, "seltr-skel", 3, 20.0f, 0, KIT_AT_ONCE(S.since));

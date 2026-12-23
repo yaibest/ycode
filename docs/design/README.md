@@ -67,6 +67,7 @@ macOS 上功能面已经很宽，已有基准的路径（启动、长对话、�
 | ACP 的 `_meta` 不为某一家写分支：驱动只认语义，各家的路径收进一张映射表；标准化后改读标准字段。agy 不另写驱动，继续走 ACP | 12-11 | [`agent/acp-meta.md`](agent/acp-meta.md) |
 | pi（`pi --mode rpc`）做原生驱动（12-11 定要做）；pi 没有审批，只做扩展对话框的显示和回答，不自带 TS 扩展 | 12-11 | [`agent/pi.md`](agent/pi.md) |
 | 项目 Dock：侧边 rail 和底部放大式 Dock，按会话状态做动画；rail 和底部不同时出现；A 里可选（默认关），工作台里必需，C 不支持；点图块进最早等你的会话，悬停列出等你和出错的会话；项目图标可从仓库固定路径自动找；快捷键 ⌘⌥1–9、⌘⌥0、⌘⌥↓ / Alt+ 同 | 12-09 | [`product/project-dock.md`](product/project-dock.md) |
+| Markdown 所见即所得：让“预览”可以编辑，光标和选区记在原文上，只露出光标碰到的元素的标记；不改代码编辑器，不做富文本模型；写作规则翻译自 Winc `ad6d8bf`（设计写成，待用户定三条） | 12-23 | [`editor/markdown-live.md`](editor/markdown-live.md) |
 | 布局拆成三层：组件、容器（分栏、区块栈、标签宿主、浮层）、预设（几何树静态数据 + 行为策略）；树不开放给用户；先重构再加布局，重构前后 A、C 截图逐像素一致 | 12-09 | [`product/layout-composition.md`](product/layout-composition.md) |
 | 第三种布局“工作台”：左栏 Bots + 当前项目的会话 + 文件/搜索/Git，主区对话 + 右侧编辑区（自动开合），Dock 必需；会话列表不加“所有项目”开关；C 保留且仍是默认 | 12-09 | [`product/layout-bench.md`](product/layout-bench.md) |
 | 空间（给项目分组）：一个项目最多在一个空间，数据归 core；Dock 两种模式由用户选（悬浮弹图标网格 / 只看一个）；图标拖进空间、停在另一个图标上新建；会话布局切换空间，底部“动态”列所有空间 | 12-23 | [`product/spaces.md`](product/spaces.md) |
@@ -114,6 +115,7 @@ macOS 上功能面已经很宽，已有基准的路径（启动、长对话、�
 | 编辑器 | [`editor/analysis-thread.md`](editor/analysis-thread.md) | U12、S1 文档分析线程和 `editor.c` 拆分 |
 | | [`editor/lint.md`](editor/lint.md) | F1 轻量静态分析 |
 | | [`editor/custom-syntax.md`](editor/custom-syntax.md) | Y1–Y6 自定义高亮：按 token 配色、用户的语言文件、两边的语言集和换集合 |
+| | [`editor/markdown-live.md`](editor/markdown-live.md) | ML1–ML9 Markdown 所见即所得：在哪能编辑、原文和画面的对照、显示哪些标记、键和输入法、写作规则、表格、性能、测试（第 24 批） |
 | bot | [`bot/bot.md`](bot/bot.md) | 身份、事件、一次运行 |
 | | [`bot/assistant.md`](bot/assistant.md) | **bot 重做**（12-23，BT1–BT14）：角色和 bot 的分工、权限、自动化工具、问主人、概况；和同组旧文档不一致时以它为准 |
 | | [`bot/channel-interface.md`](bot/channel-interface.md) | 渠道的通用接口、适配器、宿主、传输（含 WebSocket 客户端的选型）、插件化 |

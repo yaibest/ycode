@@ -1,0 +1,20 @@
+BSee [the site][s], [s] and a note[^n] **foo()**是，`src/a.c:12`<kbd>K</kbd> x<sub>2</sub> &copy;&#20013; <me@example.com> https://a.b/c，中
+
+> [!WARNING]
+> careful
+
+| [c](d) | `x \| y` |
+|---|---|
+| a | b |
+
+- [x] t
+
+````md
+```
+x
+```
+````
+
+[s]: https://e.com "t"
+[^n]: said
+    more

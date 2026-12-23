@@ -42,6 +42,7 @@
 #define TOC_FLASH 1.2f
 #define MAX_SECTIONS 2048   /* U10: a heading each; past it the last one holds the rest (built whole when in view) */
 #define MAX_ANCHORS 2048          /* the blocks the sync maps by; more: the last ones interpolated */
+#define MAX_DEFS_BYTES (64 * 1024)   /* of definition lines; past it the rest hold only in their own section */
 #define MAX_SYNC_LINES (1u << 20) /* more lines: no scroll sync (the line table would be large) */
 
 typedef struct { int level; char title[160]; size_t from, to; } md_section;   /* text[from, to): a heading and what follows it */
@@ -63,6 +64,8 @@ static struct {
     size_t nls, cap_ls;            /* 0: too many lines, no sync */
     struct { double line; float y; } anc[MAX_ANCHORS];   /* source line -> content y, last frame, both rising */
     int nanc;
+    char *defs;                    /* the text's definition lines ("[id]: url", "[^id]: text"), each with its line's end */
+    size_t ndefs, cap_defs;
 } MD = { .flash = -1 };
 
 static uint64_t text_hash(const char *s, size_t n) {
@@ -107,8 +110,9 @@ static void split(const char *text, size_t len, uint64_t key) {
     MD.n = MD.headings = 0;
     MD.nls = 0;
     MD.nanc = 0;
-    bool fence = false;
-    char fence_c = 0;
+    MD.ndefs = 0;
+    char fence_c = 0;     /* in fenced code: its mark, and how many opened it (as many close it: "```" in "````" is code) */
+    size_t fence_n = 0;
     int html = 0;   /* inside HTML's containers (html_depth): a heading there is the element's, not a section */
     MD.sec[0] = (md_section){ 0, "", 0, len };
     MD.n = 1;
@@ -125,10 +129,29 @@ static void split(const char *text, size_t len, uint64_t key) {
         if (lines_ok) MD.ls[MD.nls++] = (uint32_t)at;
         size_t k = 0;
         while (k < n && k < 3 && line[k] == ' ') k++;
-        if (k + 2 < n + 1 && (line[k] == '`' || line[k] == '~') && k + 2 < n && line[k + 1] == line[k] && line[k + 2] == line[k]) {
-            if (!fence) { fence = true; fence_c = line[k]; }
-            else if (line[k] == fence_c) fence = false;
-        } else if (!fence && !html && k < n && line[k] == '#') {
+        size_t marks = 0;
+        const char *close;
+        while (k + marks < n && (line[k] == '`' || line[k] == '~') && line[k + marks] == line[k]) marks++;
+        bool info = false;   /* words after the marks: an opening line may have them (no ` in a ` fence's), a closing one not */
+        for (size_t i = k + marks; i < n; i++) info |= line[i] != ' ' && line[i] != '\t' && line[i] != '\r';
+        if (marks >= 3 && !fence_c && !(line[k] == '`' && memchr(line + k + marks, '`', n - k - marks))) {
+            fence_c = line[k];
+            fence_n = marks;
+        } else if (fence_c && line[k < n ? k : 0] == fence_c && marks >= fence_n && !info) {
+            fence_c = 0;
+        } else if (!fence_c && k + 4 < n && line[k] == '[' && (close = memchr(line + k, ']', n - k - 1)) && close[1] == ':') {
+            /* a link's or a footnote's definition: every section is given all of them */
+            if (MD.ndefs + n + 1 <= MAX_DEFS_BYTES) {
+                if (MD.ndefs + n + 1 > MD.cap_defs) {
+                    MD.cap_defs = (MD.ndefs + n + 1) * 2;
+                    MD.defs = realloc(MD.defs, MD.cap_defs);
+                    if (!MD.defs) abort();   /* small: fatal when it fails */
+                }
+                memcpy(MD.defs + MD.ndefs, line, n);
+                MD.ndefs += n;
+                MD.defs[MD.ndefs++] = '\n';
+            }
+        } else if (!fence_c && !html && k < n && line[k] == '#') {
             int level = 0;
             while (k < n && line[k] == '#' && level < 7) { level++; k++; }
             if (level <= 6 && (k == n || line[k] == ' ' || line[k] == '\t') && MD.n < MAX_SECTIONS) {
@@ -148,7 +171,7 @@ static void split(const char *text, size_t len, uint64_t key) {
                 MD.headings++;
             }
         }
-        if (!fence) html = html_depth(line, n, html);
+        if (!fence_c) html = html_depth(line, n, html);
         at += n + (nl ? 1 : 0);
     }
     if (MD.n == 1 && MD.sec[0].level == 0) MD.headings = 0;
@@ -431,6 +454,7 @@ static void toc(cui_ctx *ui, cui_rect area, cui_rect scroll_r, cui_scroll_info s
 }
 
 /* self test: the outline's state */
+int ui_markdown_test_defs(void) { int n = 0; for (size_t i = 0; i < MD.ndefs; i++) n += MD.defs[i] == '\n'; return n; }   /* self test: definition lines */
 int ui_markdown_test_toc(bool *open, bool *pinned, int *headings) { *open = MD.open; *pinned = MD.pinned; *headings = MD.headings; return MD.n; }
 void ui_markdown_test_pin(bool on) { MD.pinned = on; }
 cui_rect ui_markdown_test_bars(void) { return last_bars; }
@@ -451,6 +475,8 @@ static bool md_code(cui_ctx *ui, void *user, const char *lang, const char *code,
     yb_snprintf(id, sizeof id, "diagram-%d", index);
     return ui_mermaid_view(ui, id, code, len, c->body_w);
 }
+
+static bool md_code_link(cui_ctx *ui, void *user, const char *code, int len) { return ui_link_is_file(ui, ((const pic_ctx *)user)->root, code, len); }
 
 static int pic_side(cui_ctx *ui, float w) {   /* pixels wanted, in a few sizes so widths share a decode */
     float px = w * cui_dpi_scale(ui);
@@ -569,6 +595,7 @@ void ui_markdown_preview(cui_ctx *ui, const char *text, size_t len, uint64_t key
     if (test_jump >= 0) { cui_scroll_jump(ui, "md-preview", test_jump); test_jump = -1; cui_request_redraw(ui); }   /* seen next frame, as a person's move */
     if (follow) sync_scroll(ui, si, pad);   /* with last frame's anchors */
     link_frame(ui, text, len, follow, root, path);
+    bool clicked_code = false;    /* it is inline code: a path from the folder's top, or the end of one */
     const char *clicked = NULL;   /* a link clicked in a section this frame */
     if (test_link[0]) clicked = test_link;
     synced_y = si.y;
@@ -601,8 +628,9 @@ void ui_markdown_preview(cui_ctx *ui, const char *text, size_t len, uint64_t key
                                 if (s->to > s->from) {   /* (0 would mean "to the NUL") */
                                     cui_markdown_result mr = cui_markdown(ui, id, text + s->from, .length = (int)(s->to - s->from), .image = md_picture, .image_user = &PC,
                                                                           .inline_image = md_inline_picture, .inline_image_user = &PC, .code_block = md_code, .code_block_user = &PC,
-                                                                          .html = true);
-                                    if (mr.link) clicked = mr.link;
+                                                                          .html = true, .tasks_read_only = true, .code_link = md_code_link, .code_link_user = &PC,
+                                                                          .definitions = MD.ndefs ? MD.defs : NULL, .definitions_length = (int)MD.ndefs);
+                                    if (mr.link) { clicked = mr.link; clicked_code = mr.link_code; }
                                 }
                                 if (follow) {   /* this section's blocks, as laid out last frame: anchors for next frame */
                                     int nb = s->to > s->from ? cui_markdown_blocks(ui, id, blk, 64) : 0;
@@ -620,7 +648,7 @@ void ui_markdown_preview(cui_ctx *ui, const char *text, size_t len, uint64_t key
             char href[YB_SUG_PATH_MAX];
             yb_snprintf(href, sizeof href, "%s", clicked);
             test_link[0] = 0;
-            ui_open_link(ui, root, path ? path : "", YB_PATH_LINK, false, href);
+            ui_open_link(ui, root, path && !clicked_code ? path : "", YB_PATH_LINK, clicked_code, href);
         }
         if (has_toc && area.w > 0 && body_left >= TOC_ROOM) toc(ui, area, scroll_r, si, area.x + body_left, body_w, pad, pinned_fits);
     }
