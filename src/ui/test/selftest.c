@@ -17607,7 +17607,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yb_now() - 1.6;
             break;
         }
-        if (yb_now() - S.step_t > 1.5) {
+        if (yb_now() - S.step_t > 1.6) {   /* later than the scenes above begin (1.5): the clock passing 1.5 between their look and this one left a scene out */
             shot("07-files");
             char first[64];
             kit_editor_first_line(first, sizeof first);   /* the editor shows text files of any size */
