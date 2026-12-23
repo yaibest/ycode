@@ -712,6 +712,7 @@ void ui_markdown_preview(cui_ctx *ui, const char *text, size_t len, uint64_t key
                             gone = 0;
                             cui_box(ui, .id = id, .width = CUI_FILL, .pad_bottom = i + 1 < MD.n ? 12 : 0) {
                                 MD.scope[i] = cui_id_scope_now(ui);
+                                if (live && md_live_steady(s->from, s->to)) cui_scroll_anchor(ui, cui_last_id(ui));
                                 if (s->to > s->from || live) {   /* (a length of 0 would mean "to the NUL": none there) */
                                     cui_markdown_result mr = cui_markdown(ui, id, s->to > s->from ? text + s->from : "", .length = (int)(s->to - s->from), .image = md_picture, .image_user = &PC,
                                                                           .inline_image = md_inline_picture, .inline_image_user = &PC, .code_block = md_code, .code_block_user = &PC,
@@ -729,8 +730,10 @@ void ui_markdown_preview(cui_ctx *ui, const char *text, size_t len, uint64_t key
                             }
                         }
                         if (gone > 0) cui_box(ui, .width = CUI_FILL, .height = CUI_PX(gone)) {}
+                        float under = scroll_r.h - top - pad - 1;   /* the empty part of the view below a short text: a click there is one at its end */
+                        if (live && under > 0) cui_box(ui, .width = CUI_FILL, .height = CUI_PX(under)) {}
                     }
-                    if (live) md_live_after(ui);
+                    if (live) md_live_after(ui, &mv);
                 }
             }
         }

@@ -68,7 +68,7 @@ enum {
     EV_UI_STATE,       /* s1 the JSON the UI saved last time (CMD_UI_STATE_SAVE), after the projects and threads; not sent when there is none.
                           s2 an environment's id: CMD_UI_STATE_GET's answer (s1 NULL: none kept) */
     EV_FILE_OP,        /* thread the root, i1 FILE_OP_*, i2 1 done, s1 the path (the new one for a rename, a move, a copy), s2 the error
-                          when not, s3 a move's old path */
+                          when not, s3 a move's old path. FILE_OP_PICTURE: seq as asked, s1 the picture's, s3 the Markdown file's */
     EV_REPLACED,       /* thread the root, i1 matches replaced, i2 files written, s1 an error, or NULL */
     EV_RUN_CONFIGS,    /* thread the root: CMD_RUN_CONFIGS's edit is done, .ycode/run.json is there to open (the list is RK_RUNCONFIGS) */
     EV_FORMATTED,      /* thread the root, seq the CMD_FORMAT's, s1 path, s2 the formatted text (NULL when it failed), s3 why not */
@@ -397,6 +397,9 @@ enum {
                               JSON [id, ...] (NULL none), base the space it goes before (0 last); RENAME ver, s1; MOVE ver, base; SET ver,
                               s2: its projects are these; DISBAND ver: its projects in none */
     CMD_PROJECT_SPACE,     /* batch 23: project, ver the space it goes into (0 none), base the project it goes before (0 last) */
+    CMD_PICTURE,           /* plan 24 (markdown-insert.md MI4): a picture pasted into a Markdown file: thread the root, s1 the file's path (relative), seq
+                              the client's, blob its PNG (at most YC_ATTACH_MAX). Written near the file under a name of its own; EV_FILE_OP answers
+                              (FILE_OP_PICTURE, seq) */
     CMD_KINDS              /* not a kind: the count, for proto/route.c's scope table */
 };
 
@@ -513,7 +516,8 @@ enum { YC_SPACE_OK = 0, YC_SPACE_BAD_NAME, YC_SPACE_TAKEN, YC_SPACE_FULL, YC_SPA
 
 /* MOVE: s2 the new path (as RENAME's, its folder may differ). COPY: s1 inside the folder, IMPORT: s1 an absolute path from
  * outside (dropped on the tree); both go into the folder s2 ("" the root) under a name not taken ("a 2.txt") */
-enum { FILE_OP_NEW_FILE = 0, FILE_OP_NEW_DIR, FILE_OP_RENAME, FILE_OP_TRASH, FILE_OP_REVEAL, FILE_OP_MOVE, FILE_OP_COPY, FILE_OP_IMPORT };
+enum { FILE_OP_NEW_FILE = 0, FILE_OP_NEW_DIR, FILE_OP_RENAME, FILE_OP_TRASH, FILE_OP_REVEAL, FILE_OP_MOVE, FILE_OP_COPY, FILE_OP_IMPORT,
+       FILE_OP_PICTURE };   /* CMD_PICTURE's answer only, no CMD_FILE_OP */
 
 /* ---- resources ---- */
 

@@ -501,6 +501,7 @@ bool ui_bench_step(cui_ctx *ui) {
         ui_res_stats rs;
         ui_res_get_stats(&rs);
         fprintf(stderr, "bench: %s-keys %d keys (peak %d)\n", what, rs.keys, rs.keys_peak);
+        if (!strcmp(what, "mdlive")) { ui_mdlive_state ls; ui_mdlive_test(&ls); fprintf(stderr, "bench: mdlive-typed %zu bytes in the text, the caret at %zu (in view: %d)\n", ls.len, ls.caret, ls.seen); }
         fprintf(stderr, "bench: %s-decode %.2f ms (the longest a resource took to decode)\n", what, rs.decode_max * 1000);
         if (t && !strcmp(what, "mention")) ui_draft(t)[0] = 0;
         if (!strcmp(what, "difftab") && M.diff_selected >= 0 && M.diff_selected < M.ndiff) {   /* U11: the colors came */

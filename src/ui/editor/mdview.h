@@ -3,6 +3,8 @@
 #define YC_MDVIEW_H
 
 #include <cui/cui.h>
+#include "text/mdedit.h"
+#include <ykit/editor.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -22,11 +24,36 @@ void md_live_begin(cui_ctx *ui, const md_view *v, const char *text, size_t len);
 void md_live_pointer(cui_ctx *ui, const md_view *v, const cui_text_pointer *p, cui_id id);   /* inside its scroll area, before the sections; id: the text's, to give it the keyboard */
 const cui_md_edit *md_live_edit(cui_ctx *ui, size_t from, size_t to);        /* a section's caret and selection */
 void md_live_task(cui_ctx *ui, size_t offset, bool checked);                 /* a task's box was clicked */
-void md_live_after(cui_ctx *ui);                                             /* the text is built: its context menu */
+void md_live_after(cui_ctx *ui, const md_view *v);                                           /* the text is built: its context menu */
 bool md_live_on(void);                                                       /* the preview has a caret */
 size_t md_live_from(size_t at);                                              /* where the section an offset is in starts (outside of code), 0 not known */
 void md_live_wrote(void);                                                    /* the text or the caret changed: the view goes there */
 void md_live_refocus(void);                                                  /* the keyboard to the preview again, when it is being edited */
+
+bool md_live_where(cui_ctx *ui, size_t at, cui_rect *r);                     /* where an offset is drawn; false: not in view */
+bool md_live_focused(void);
+bool md_live_steady(size_t from, size_t to);                                 /* the caret is in this section, and in view: what grows above it moves the scroll, not it */
+
+/* ---- mdwrite.c: the document as the rules read it ---- */
+typedef struct { const yb_text *t; kit_editor_doc_info d; size_t a, b, from; } md_doc;   /* a, b: the selection in order; from: a line in no fence */
+bool md_write_doc(md_doc *m);                  /* the pane's; to use at once. false: none, or not to be written in */
+bool md_write_make(yb_md_edit *e);             /* the change made (none: only the caret moves), its text freed */
+int md_write_kind(const md_doc *m, size_t at);      /* YB_MD_PROSE.. */
+bool md_write_in_code(const md_doc *m, size_t at);   /* within `code` of its line */
+/* what make would do were text[a, b) not there and the caret at a, as one change of the text as it is */
+bool md_write_over(const md_doc *m, size_t a, size_t b, bool (*make)(const md_doc *without, void *u, yb_md_edit *e), void *u, yb_md_edit *e);
+bool md_write_over_run(size_t a, size_t b, int cmd);   /* a UI_MD_* there, in the place of text[a, b) */
+
+/* ---- mdpaste.c ---- */
+bool md_paste(cui_ctx *ui);                    /* true: done; false: the editor's own paste */
+bool md_paste_waiting(void);
+void md_paste_frame(cui_ctx *ui);              /* the pictures the core has written: linked */
+
+/* ---- mdinsert.c: the "/" list, the toolbar over a selection ---- */
+void md_insert_typed(const char *s);           /* s was typed just now */
+bool md_insert_key(int key, int mods);         /* the list's keys while it shows. true: used */
+void md_insert_selected(void);                 /* the pointer has selected words */
+void md_insert_view(cui_ctx *ui, cui_rect view);
 
 /* ---- mdwrite.c: true: done, nothing left for the editor ---- */
 bool md_write_key(int key, int mods);

@@ -1,16 +1,21 @@
 /* The self test of the Markdown preview edited as it looks (YCODE_SELFTEST_MDLIVE; editor/mdlive.c): cases, each a text,
  * what is done to it with the pointer and the keys as a person does, and the text and the caret after ("‸" in `want`).
  * A script is lines of: click WORDS (before them), click+ WORDS (after them), dbl WORDS, tri WORDS, drag WORDS > WORDS,
- * type TEXT, ime TEXT (composing), key NAME [times], menu WORDS, wait N, shot NAME, put TEXT (the clipboard), html TEXT.
+ * type TEXT, ime TEXT (composing), key NAME [times], cmd N (UI_MD_*), wait N, shot NAME, put TEXT (the
+ * clipboard, one of the test's own), html TEXT (its HTML), png (a picture on it), list N (rows of the "/" list), bar 0|1 (the
+ * toolbar shows), mark N (its button clicked), wrote (the core has written the picture).
  * "\n" in TEXT is a line's end. YCODE_MDLIVE_CASE=<names, commas between>: those; "1/3": the first third of them (three runs side by side). */
 #include "ui/ui_internal.h"
+#include "ui/editor/mdview.h"
 #include "ui/test/selftest.h"
+#include "os/fs.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 typedef struct { const char *name, *text, *script, *want; } live_case;
 
+#define LONG "@"   /* eighty sections (made at the start) */
 static const live_case CASES[] = {
     { "type", "# Title\n\nHello world.\n", "click world\ntype big ", "# Title\n\nHello big ‸world.\n" },
     { "cjk", "你好，世界。\n", "click 世界\ntype 新", "你好，新‸世界。\n" },
@@ -47,7 +52,7 @@ static const live_case CASES[] = {
     { "tab-text", "one\n", "click one\nkey tab\ntype X", "X‸one\n" },
     { "task-typed", "one\n", "click+ one\nkey enter\ntype [] do it", "one\n\n- [ ] do it‸\n" },
     { "fence", "one\n", "click+ one\nkey enter\ntype ```c\nkey enter\ntype int x;\nkey cmd+enter\ntype after", "one\n\n```c\nint x;\n```\n\nafter‸\n" },
-    { "fence-down", "```c\nint x;\n```\n", "click+ int x;\nkey down 3\ntype after", NULL },
+    { "fence-down", "```c\nint x;\n```\n", "click+ int x;\nkey down 3\ntype after", "```c\nint x;\n```\n\nafter‸\n" },
     { "tick", "- [ ] one\n", "click+ one\nkey cmd+enter", "- [x] one‸\n" },
     { "bold-key", "Hello big world.\n", "dbl big\nkey cmd+b\nshot live-bold-key", "Hello **big‸** world.\n" },
     { "bold-off", "Hello **big** world.\n", "dbl big\nkey cmd+b", "Hello big‸ world.\n" },
@@ -65,13 +70,50 @@ static const live_case CASES[] = {
     { "cell-enter", "| a | b |\n| --- | --- |\n| c | d |\n", "click+ d\nkey enter\ntype X", "| a | b |\n| --- | --- |\n| c | d |\n|  | X‸ |\n" },
     { "cell-row", "| a | b |\n| --- | --- |\n| c | d |\n| e | f |\n", "click+ d\nkey cmd+shift+backspace", "| a | b |\n| --- | --- |\n| e | ‸f |\n" },
     { "cell-paste", "| a | b |\n| --- | --- |\n| c | d |\n", "click+ c\nput x\\ny|z\nkey cmd+v", "| a | b |\n| --- | --- |\n| cx y\\|z‸ | d |\n" },
-    { "ends", "one\n\ntwo\n", "click one\nkey cmd+down\ntype A\nkey cmd+up\ntype B", "B‸one\n\ntwo\nA" },
+    /* step 4: "/", the toolbar, pasting */
+    { "slash", "one\n", "click+ one\nkey enter\ntype /\nlist 22\nshot live-slash\ntype bt\nlist 3\nkey down\nkey enter\ntype X", "one\n\n## X‸\n" },
+    { "slash-undo", "one\n", "click+ one\ntype  /table\nlist 1\nkey enter\nkey cmd+z", "one /table‸\n" },
+    { "slash-block", "one\n", "click+ one\ntype  /table\nkey enter\ntype a", "one \n\n| a‸ |  |  |\n| --- | --- | --- |\n|  |  |  |\n|  |  |  |\n" },
+    { "slash-esc", "one\n", "click+ one\ntype  /h1\nlist 1\nkey esc\nlist 0\ntype 2", "one /h12‸\n" },
+    { "slash-none", "one\n", "click+ one\ntype  /usr\nlist 0\nkey enter\ntype a/b\nlist 0", "one /usr\n\na/b‸\n" },
+    { "slash-cjk", "one\n", "click+ one\nkey enter\ntype 、biaoge\nlist 1\nkey tab\ntype a", "one\n\n| a‸ |  |  |\n| --- | --- | --- |\n|  |  |  |\n|  |  |  |\n" },
+    { "slash-note", "one\n", "click+ one\nkey enter\ntype /warning\nkey enter\ntype hot\nshot live-note", "one\n\n> [!WARNING]\n> hot‸\n" },
+    { "bar", "Hello big world.\n", "dbl big\nbar 1\nshot live-bar\nmark 0\nbar 1\nshot live-bar-on\nmark 1\ntype X\nbar 0", "Hello ***X‸*** world.\n" },
+    { "bar-keys", "Hello big world.\n", "click big\nkey shift+right 3\nwait 20\nbar 0", "Hello big‸ world.\n" },
+    { "paste-url", "see the docs now\n", "put https://a.b/c\ndbl docs\nkey cmd+v", "see the [docs](https://a.b/c)‸ now\n" },
+    { "paste-pic-url", "one\n", "put https://a.b/c.png?x=1\nclick+ one\nkey enter\nkey cmd+v\ntype X", NULL },
+    { "paste-tsv", "one two\n", "put a\\tb\\n1\\t2\nclick+ one\nkey cmd+v", "one\n\n| a | b |\n| --- | --- |\n| 1 | 2 |‸\n\ntwo\n" },
+    { "paste-html", "one two\n", "put big link\nhtml <p><b>big</b> <a href='https://a.b'>link</a></p>\nclick two\nkey cmd+v", "one **big** [link](https://a.b)‸two\n" },
+    { "paste-html-block", "one two\n", "put T a b\nhtml <h2>T</h2><ul><li>a</li><li>b</li></ul>\nclick two\nkey cmd+v\nkey cmd+z\nkey cmd+v", "one\n\n## T\n\n- a\n- b‸\n\ntwo\n" },
+    { "paste-plain", "one two\n", "put x y\nhtml <span>x y</span>\nclick two\nkey cmd+v", "one x y‸two\n" },
+    { "paste-code", "```\nab\n```\n", "put https://a.b\nhtml <b>x</b>\nclick+ a\nkey cmd+v", "```\nahttps://a.b‸b\n```\n" },
+    { "paste-picture", "one\n", "png\nclick+ one\nkey enter\nkey cmd+v\nwrote\nshot live-picture", NULL },
+    /* the view: links, a long text, what is no text */
+    { "link-open", "see [docs](https://a.b/c) now\n", "click ocs\nlinks 1", NULL },
+    { "link-caret", "see [docs](https://a.b/c) now\n", "click+ see\nkey right 4\nwait 20\nclick cs\nlinks 0\ntype X", "see [doX‸cs](https://a.b/c) now\n" },
+    { "off", "# Title\n\nSome **bold** and `code`, a [link](https://a.b).\n\n- [ ] a task\n- one\n\n> [!NOTE]\n> a note\n\n| a | b |\n| --- | --- |\n| c | d |\n\n```c\nint x;\n```\n",
+      "key esc\nwait 20\nshot live-shown-on\nlive 0\nwait 20\nshot live-shown-off\npress 30 15\ntype X\nlive 1", "# Title\n\nSome **bold** and `code`, a [link](https://a.b).\n\n- [ ] a task\n- one\n\n> [!NOTE]\n> a note\n\n| a | b |\n| --- | --- |\n| c | d |\n\n```c\nint x;\n```\n" },
+    { "esc", "one\n", "click+ one\nkey esc\ntype X", "one\n" },
+    { "below", "one\n\ntwo\n", "press 50 90\ntype X", "one\n\ntwoX‸\n" },
+    { "margin", "one\n\ntwo\n", "click two\nkey up\nkey home\ntype X", "X‸one\n\ntwo\n" },
+    { "disk", "one\n\ntwo\n", "click+ one\ntype X\nkey cmd+s\nwait 60\ndisk oneX\\n\\ntwo\\n\\nthree\\n\nwait 60\ntype Y", "oneXY‸\n\ntwo\n\nthree\n" },
+    { "long-page", LONG, "click words 1.\nkey pagedown 3\nwait 5\nseen\nkey pageup 3\nwait 5\nseen\ntype X", NULL },
+    { "long-ends", LONG, "click words 1.\nkey cmd+down\nwait 5\nseen\ntype X\nwait 5\nseen\nkey cmd+up\nwait 5\nseen\nkey cmd+z\nwait 5\nseen", NULL },
+    { "long-down", LONG, "click words 1.\nkey down 40\nwait 20\nseen\nkey up 10\nwait 5\nseen\nkey enter\nseen", NULL },
+    { "long-above", LONG, "click words 3.\nwait 40\nabove\nwait 5\nsteady", NULL },
+    { "long-pull", LONG, "pull words 1.\nsel 600", NULL },
+    { "ends", "one\n\ntwo\n", "click one\nkey cmd+down\ntype A\nkey cmd+up\ntype B", "B‸one\n\ntwoA\n" },
     { "wrap", "one two three four five six seven eight nine ten one two three four five six seven eight nine ten one two three four five six seven eight nine ten one two three four five six seven eight nine ten\n",
       "click one\nkey end\ntype X\nkey home\ntype Y", NULL },
 };
 #define NCASES ((int)(sizeof CASES / sizeof CASES[0]))
 
-static struct { int i, phase, wait, done, bad; const char *at; double since, step; int times; } T;
+/* a clipboard of the test's own: the system's is the person's */
+static char *clip;
+static void clip_set(void *u, const char *s) { (void)u; free(clip); clip = yb_strdup(s); }
+static const char *clip_get(void *u) { (void)u; return clip ? clip : ""; }
+
+static struct { int i, phase, wait, done, bad; const char *at; double since, step; int times, links; float y; } T;
 
 static bool find_words(const char *s, size_t n, const char *line, size_t len, bool after, size_t *at) {
     for (size_t i = 0; i + len <= n; i++) if (!memcmp(s + i, line, len)) { *at = after ? i + len : i; return true; }
@@ -82,6 +124,7 @@ static void unescape(char *out, size_t cap, const char *s, size_t n) {
     size_t k = 0;
     for (size_t i = 0; i < n && k + 1 < cap; i++) {
         if (s[i] == '\\' && i + 1 < n && s[i + 1] == 'n') { out[k++] = '\n'; i++; }
+        else if (s[i] == '\\' && i + 1 < n && s[i + 1] == 't') { out[k++] = '\t'; i++; }
         else out[k++] = s[i];
     }
     out[k] = 0;
@@ -192,6 +235,76 @@ static bool step(cui_ctx *ui, const char *line, size_t n) {
     }
     if (VERB("cmd")) { if (!ui_md_run(atoi(arg))) fail("nothing done", line, n); return true; }
     if (VERB("put")) { char buf[1024]; unescape(buf, sizeof buf, arg, an); cui_set_clipboard_text(ui, buf); return true; }
+    if (VERB("html")) { char buf[2048]; unescape(buf, sizeof buf, arg, an); ui_mdpaste_test_clip(buf, NULL, 0); return true; }
+    if (VERB("png")) {
+        static const unsigned char P[] = { 0x89,'P','N','G','\r','\n',0x1a,'\n',0,0,0,13,'I','H','D','R',0,0,0,1,0,0,0,1,8,6,0,0,0,0x1f,0x15,0xc4,0x89,0,0,0,13,'I','D','A','T',
+            0x78,0x9c,0x63,0xf8,0xcf,0xc0,0xf0,0x1f,0,5,0,1,0xff,0x89,0x99,0x3d,0x1d,0,0,0,0,'I','E','N','D',0xae,0x42,0x60,0x82 };
+        clip_set(NULL, "");
+        ui_mdpaste_test_clip(NULL, P, sizeof P);
+        return true;
+    }
+    if (VERB("list") || VERB("bar")) {
+        bool bar;
+        cui_rect r;
+        int rows = ui_mdinsert_test(&bar, -1, &r), want = atoi(arg);
+        if (VERB("list") ? rows == want : bar == (want != 0)) return true;
+        if (++T.times > 60) { fail(VERB("list") ? "another list" : bar ? "a toolbar" : "no toolbar", line, n); return true; }
+        return false;
+    }
+    if (VERB("wrote")) {   /* (its link is in the text) */
+        text = kit_editor_text(&len);
+        bool in = text && strstr(text, ".png)");
+        free(text);
+        if (!in && ++T.times > 300) { fail("no picture", line, n); return true; }
+        return in;
+    }
+    if (VERB("mark")) {
+        bool bar;
+        cui_rect r;
+        if (T.step == 0) { ui_mdinsert_test(&bar, atoi(arg), &r); if (!bar || r.w <= 0) { if (++T.times > 60) { fail("no toolbar", line, n); return true; } return false; } cui_input_mouse_move(ui, r.x + r.w / 2, r.y + r.h / 2); T.step = 1; return false; }
+        if (T.step == 1) { cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true); T.step = 2; return false; }
+        if (T.step == 2) { cui_input_mouse_button(ui, CUI_MOUSE_LEFT, false); T.step = 3; T.wait = 2; return false; }
+        return true;
+    }
+    if (VERB("live")) { ui_pref_set(PREF_MD_LIVE, atoi(arg)); return true; }
+    if (VERB("links")) { int f, miss; ui_links_test_counts(&f, &miss); if (f - T.links != atoi(arg)) { if (++T.times < 30) return false; fail("links opened", line, n); } return true; }
+    if (VERB("seen")) { if (!s.seen) { if (++T.times < 30) return false; fail("the caret is out of view", line, n); } return true; }
+    if (VERB("above")) {   /* three paragraphs put in at the text's start, as another program's change merged in */
+        const char *more = "One more.\n\nAnother.\n\nA third one.\n\n";
+        size_t k = strlen(more);
+        T.y = s.y;
+        kit_editor_doc_replace(14, 0, more, k, s.anchor + k, s.caret + k, false);
+        return true;
+    }
+    if (VERB("steady")) { if (!s.seen || s.y < T.y - 2 || s.y > T.y + 2) { fprintf(stderr, "selftest: mdlive caret y %.1f was %.1f\n", s.y, T.y); fail("the caret's row moved", line, n); } return true; }
+    if (VERB("sel")) { size_t d = s.caret > s.anchor ? s.caret - s.anchor : s.anchor - s.caret; if (d < (size_t)atoi(arg)) fail("a smaller selection", line, n); return true; }
+    if (VERB("disk")) {   /* another program writes the file */
+        char buf[1024], *p = yb_printf("%s/live.md", getenv("YCODE_SELFTEST"));
+        unescape(buf, sizeof buf, arg, an);
+        FILE *f = fopen(p, "wb");
+        if (f) { fputs(buf, f); fclose(f); } else fail("no file", line, n);
+        free(p);
+        return true;
+    }
+    if (VERB("press")) {   /* at a part of the window, in hundredths */
+        cui_vec2 w = cui_viewport_size(ui);
+        if (T.step == 0) { const char *y = memchr(arg, ' ', an); cui_input_mouse_move(ui, w.x * (float)atoi(arg) / 100, w.y * (float)(y ? atoi(y) : 50) / 100); T.step = 1; return false; }
+        if (T.step == 1) { cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true); T.step = 2; return false; }
+        if (T.step == 2) { cui_input_mouse_button(ui, CUI_MOUSE_LEFT, false); T.step = 3; T.wait = 2; return false; }
+        return true;
+    }
+    if (VERB("pull")) {   /* pressed on the words, held under the window's end: the text comes along */
+        cui_rect r;
+        size_t at = 0;
+        text = kit_editor_text(&len);
+        bool in = text && find_words(text, len, arg, an, false, &at);
+        free(text);
+        if (T.step == 0) { if (!in || !ui_mdlive_test_where(ui, at, &r)) { if (++T.times > 60) { fail("not in view", line, n); return true; } return false; } point(ui, r); T.step = 1; return false; }
+        if (T.step == 1) { cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true); T.step = 2; T.times = 0; return false; }
+        if (T.step == 2) { cui_vec2 w = cui_viewport_size(ui); cui_input_mouse_move(ui, w.x / 2, w.y - 2); if (++T.times < 90) return false; T.step = 3; }
+        if (T.step == 3) { cui_input_mouse_button(ui, CUI_MOUSE_LEFT, false); T.step = 4; T.wait = 2; return false; }
+        return true;
+    }
     if (VERB("wait")) { T.wait = atoi(arg); return true; }
     if (VERB("shot")) {
         char name[64];
@@ -222,6 +335,62 @@ static bool chosen(const char *only, int i) {
     return false;
 }
 
+/* YCODE_MDLIVE_TOUR=<a file of paths, one a line>: each file's text shown, the caret put in its middle, some keys that only
+ * move, a letter and its undo: every byte but the letter is as it was */
+static int tour(cui_ctx *ui, const char *list) {
+    static char *paths, *next, *was;
+    static size_t n;
+    static int phase, files, bad, warm, waited;
+    if (warm++ < 20) return 0;   /* the preview shown first */
+    ui_tab *tab = ui_tab_active();
+    if (!paths) { size_t k; next = paths = yb_fs_read(list, 1 << 20, &k); if (!paths) return 1; }
+    kit_editor_doc_info d;
+    char *t;
+    size_t tn;
+    switch (phase) {
+    case 0: {
+        char *e = next ? strchr(next, '\n') : NULL;
+        if (!e) { fprintf(stderr, "selftest: mdlive tour files=%d bad=%d\n", files, bad); fprintf(stderr, "selftest: mdlive cases=0 bad=%d\n", bad); return 1; }
+        *e = 0;
+        free(was);
+        was = yb_fs_read(next, 1 << 20, &n);
+        if (!was) { fprintf(stderr, "selftest: mdlive tour cannot read %s\n", next); bad++; next = e + 1; return 0; }
+        if (kit_editor_doc_open(ui, tab->root, tab->path) <= 0) { *e = '\n'; return 0; }
+        kit_editor_doc(&d);
+        kit_editor_doc_replace(0, d.len, was, n, 0, 0, false);
+        files++;
+        ui_mdlive_test_reset();
+        ui_mdlive_test_start(n / 2);
+        md_live_refocus();
+        fprintf(stderr, "selftest: mdlive tour %s\n", next);
+        next = e + 1;
+        break;
+    }
+    case 4: {   /* (the first file: the keyboard is still on its way) */
+        ui_mdlive_state s;
+        if ((!ui_mdlive_test(&s) || !s.focused) && waited++ < 100) { md_live_refocus(); return 0; }
+        waited = 0;
+        press_key(ui, "down", 4); press_key(ui, "right", 5); break; }
+    case 7: press_key(ui, "end", 3); press_key(ui, "up", 2); break;
+    case 10: push_key(0, 0, "x"); break;
+    case 13:
+        t = kit_editor_text(&tn);
+        kit_editor_doc(&d);
+        if (!t || tn != n + 1 || !d.caret || t[d.caret - 1] != 'x' || memcmp(t, was, d.caret - 1) || memcmp(t + d.caret, was + d.caret - 1, n - d.caret + 1)) { fprintf(stderr, "selftest: mdlive tour FAIL typed: %zu, %zu before\n", tn, n); bad++; }
+        free(t);
+        press_key(ui, "cmd+z", 5);
+        break;
+    case 15:
+        t = kit_editor_text(&tn);
+        if (!t || tn != n || memcmp(t, was, n)) { fprintf(stderr, "selftest: mdlive tour FAIL undone\n"); bad++; }
+        free(t);
+        phase = -1;
+        break;
+    }
+    phase++;
+    return 0;
+}
+
 /* 1 done, 0 going */
 int ui_mdlive_selftest(cui_ctx *ui) {
     if (selftest_shooting()) return 0;
@@ -231,7 +400,10 @@ int ui_mdlive_selftest(cui_ctx *ui) {
     ui_tab *tab = ui_tab_active();
     if (!tab || tab->kind != TAB_FILE) return 0;
     const char *only = getenv("YCODE_MDLIVE_CASE");
-    if (T.since == 0) { T.since = yb_now(); tab->mode = FILE_MODE_PREVIEW; }
+    const char *files = getenv("YCODE_MDLIVE_TOUR");
+    if (files) { tab->mode = FILE_MODE_PREVIEW; return tour(ui, files); }
+    if (T.since == 0) { T.since = yb_now(); tab->mode = FILE_MODE_PREVIEW;
+        cui_set_platform(ui, &(cui_platform_iface){ .set_clipboard = clip_set, .get_clipboard = clip_get }); }
     while (T.i < NCASES && !chosen(only, T.i)) T.i++;
     if (T.i == NCASES) {
         fprintf(stderr, "selftest: mdlive cases=%d bad=%d\n", NCASES, T.bad);
@@ -242,8 +414,19 @@ int ui_mdlive_selftest(cui_ctx *ui) {
     case 0:   /* the text put in the document (opened by the preview's own way: a click does it; here at once) */
         if (kit_editor_doc_open(ui, tab->root, tab->path) <= 0) return 0;
         ui_mdlive_test_reset();
-        { kit_editor_doc_info d; kit_editor_doc(&d); kit_editor_doc_replace(0, d.len, c->text, strlen(c->text), 0, 0, false); }
+        { kit_editor_doc_info d; kit_editor_doc(&d); 
+          static char all[80 * 160];
+          const char *text = c->text;
+          if (text[0] == '@') {
+              if (!all[0]) for (int i = 0, k = 0; i < 80; i++) k += yb_snprintf(all + k, sizeof all - (size_t)k, "## Section %d\n\nA paragraph of words %d. It goes on for a while, so that it takes more than one row in a narrow window.\n\n", i + 1, i + 1);
+              text = all;
+          }
+          kit_editor_doc_replace(0, d.len, text, strlen(text), 0, 0, false); }
+        { int miss; ui_links_test_counts(&T.links, &miss); }
         cui_input_mouse_move(ui, 2, 2);
+        clip_set(NULL, "");
+        ui_mdpaste_test_clip(NULL, NULL, 0);
+        ui_markdown_test_jump(0);
         T.at = c->script;
         T.phase = 1; T.wait = 30; T.step = 0; T.times = 0;   /* (30 frames: the next press is no double click) */
         return 0;
@@ -267,7 +450,7 @@ int ui_mdlive_selftest(cui_ctx *ui) {
         char *t = kit_editor_text(&n), got[2048];
         yb_snprintf(got, sizeof got, "%.*s‸%s", (int)s.caret, t ? t : "", t ? t + s.caret : "");
         bool ok = !c->want || !strcmp(got, c->want) || (!strstr(c->want, "‸") && t && !strcmp(t, c->want));
-        if (!ok || getenv("YCODE_MDLIVE_CASE") || !c->want) fprintf(stderr, "selftest: mdlive %s %s: \"%s\"%s%s%s\n", ok ? "ok" : "FAIL", c->name, got, ok ? "" : " want \"", ok ? "" : c->want, ok ? "" : "\"");
+        if (!ok || getenv("YCODE_MDLIVE_CASE") || !c->want) fprintf(stderr, "selftest: mdlive %s %s: \"%.*s\"%s%s%s\n", ok ? "ok" : "FAIL", c->name, 300, got, ok ? "" : " want \"", ok ? "" : c->want, ok ? "" : "\"");
         free(t);
         T.bad += !ok;
     }

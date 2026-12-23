@@ -42,8 +42,10 @@ static struct {
     live_key q[QUEUE];
     int nq, waited;
     struct { int kind; size_t at, to; bool flag; } later;   /* until the document is open: 1 a caret at `at` (selected to `to`), 2 a task's box */
-    bool page, page_extend; float page_x, page_y;   /* Page Up or Down: the caret goes to this point of the scrolled view */
+    int page; bool page_extend; float page_x, page_y;   /* Page Up or Down: the caret goes to this point once the scrolled view is laid out (page: frames till then; keys wait) */
     bool too_large_told, refocus;
+    float seen_y;
+    bool seen;                     /* (self test) the caret is in view */
 } LV = { .want_x = -1, .reveal = -1 };
 
 static bool window_focused(cui_ctx *ui) {
@@ -59,6 +61,11 @@ static bool live_doc(kit_editor_doc_info *d) {   /* the pane's document is the o
 }
 
 bool md_live_can(void) { return LV.can; }
+bool md_live_steady(size_t from, size_t to) {
+    kit_editor_doc_info d;
+    return md_live_on() && LV.seen && !LV.follow && live_doc(&d) && d.caret >= from && (d.caret < to || to == LV.len);
+}
+bool md_live_focused(void) { return md_live_on() && LV.focused; }
 bool md_live_on(void) { return LV.can && LV.on; }
 
 void md_live_wrote(void) {
@@ -82,6 +89,8 @@ static bool place_caret(cui_ctx *ui, size_t at, bool upstream, cui_rect *r) {   
     cui_pop_id(ui);
     return ok;
 }
+
+bool md_live_where(cui_ctx *ui, size_t at, cui_rect *r) { return place_caret(ui, at, false, r); }
 
 static bool place_hit(cui_ctx *ui, cui_vec2 at, size_t *off, bool *upstream) {   /* the offset nearest to a point */
     int best = -1;
@@ -189,8 +198,19 @@ static bool edit_text(size_t at, size_t del, const char *s, size_t n, size_t car
 static size_t lo(const kit_editor_doc_info *d) { return d->caret < d->anchor ? d->caret : d->anchor; }
 static size_t hi(const kit_editor_doc_info *d) { return d->caret < d->anchor ? d->anchor : d->caret; }
 
+static size_t text_end(void) {   /* the last place for the caret: the file's final line break is not shown */
+    const yb_text *t = kit_editor_doc_text();
+    size_t n = t ? yb_text_len(t) : 0;
+    if (n > 1 && yb_text_byte(t, n - 1) == '\n') {
+        size_t k = n - 1 - (yb_text_byte(t, n - 2) == '\r');
+        if (k) return k;
+    }
+    return n;
+}
+
 static void live_stop(void) {   /* only shown again */
-    LV.on = LV.held = LV.follow = LV.page = false;
+    LV.on = LV.held = LV.follow = false;
+    LV.page = 0;
     LV.nq = 0;
     LV.reveal = -1;
 }
@@ -214,10 +234,13 @@ static bool pass_key(cui_ctx *ui, const live_key *k) {   /* the editor's own han
 static int key_do(cui_ctx *ui, const live_key *k, bool now) {
     kit_editor_doc_info d;
     if (!live_doc(&d)) return KEY_USED;
+    if (LV.page && !now) return KEY_WAIT;
+    if (k->key && md_insert_key(k->key, k->mods)) return KEY_USED;
     if (!k->key) {
         if (!now && LV.shown_ver != d.version && !k->text[1] && strchr(" `~|", k->text[0])) return KEY_WAIT;   /* the rules ask where the section starts */
         if (md_write_typed(k->text)) return KEY_USED;
         edit_text(lo(&d), hi(&d) - lo(&d), k->text, strlen(k->text), lo(&d) + strlen(k->text), true);
+        md_insert_typed(k->text);
         return KEY_USED;
     }
     bool cmd = k->mods & (CUI_MOD_SUPER | CUI_MOD_CTRL), shift = k->mods & CUI_MOD_SHIFT, alt = k->mods & CUI_MOD_ALT;
@@ -235,14 +258,14 @@ static int key_do(cui_ctx *ui, const live_key *k, bool now) {
         break;
     }
     case CUI_KEY_HOME: case CUI_KEY_END:
-        if (cmd) at = k->key == CUI_KEY_END ? d.len : 0;
+        if (cmd) at = k->key == CUI_KEY_END ? text_end() : 0;
         else if (got == AT_OK) got = place_edge(ui, d.caret, LV.upstream, k->key == CUI_KEY_END, &at, &up);
         if (cmd) got = AT_OK;
         break;
     case CUI_KEY_UP: case CUI_KEY_DOWN: {
         bool down = k->key == CUI_KEY_DOWN;
         if (alt) return KEY_USED;   /* (the editor's carets above and below: one here) */
-        if (cmd) { at = down ? d.len : 0; got = AT_OK; LV.want_x = -1; break; }
+        if (cmd) { at = down ? text_end() : 0; got = AT_OK; LV.want_x = -1; break; }
         cui_rect r;
         if (got == AT_OK && LV.want_x < 0) {
             if (place_caret(ui, d.caret, LV.upstream, &r)) LV.want_x = r.x;
@@ -250,7 +273,7 @@ static int key_do(cui_ctx *ui, const live_key *k, bool now) {
         }
         if (got == AT_OK) got = place_row(ui, d.caret, LV.upstream, down, LV.want_x, &at, &up);
         if (got == AT_NONE && down && !shift && md_write_append()) return KEY_USED;
-        if (got == AT_NONE) { at = down ? d.len : 0; got = AT_OK; }   /* past the first or last row: the text's end */
+        if (got == AT_NONE) { at = down ? text_end() : 0; if (down && at < d.caret) at = d.caret; got = AT_OK; }   /* past the first or last row: the text's end */
         if (got == AT_OK) { caret_set(at, shift, up); return KEY_USED; }
         break;
     }
@@ -264,12 +287,12 @@ static int key_do(cui_ctx *ui, const live_key *k, bool now) {
             if (LV.want_x < 0) LV.want_x = r.x;
             if (y < 0 || y > max) {   /* no page left: the text's end */
                 cui_pop_id(ui);
-                caret_set(k->key == CUI_KEY_PAGE_DOWN ? d.len : 0, shift, false);
+                caret_set(k->key == CUI_KEY_PAGE_DOWN ? text_end() : 0, shift, false);
                 return KEY_USED;
             }
             cui_scroll_jump(ui, "md-preview", y);
             cui_pop_id(ui);
-            LV.page = true;
+            LV.page = 2;
             LV.page_extend = shift;
             LV.page_x = LV.want_x;
             LV.page_y = r.y + r.h / 2;
@@ -296,6 +319,7 @@ static int key_do(cui_ctx *ui, const live_key *k, bool now) {
             return KEY_USED;
         }
         if (ui_key_match(k->mods, (cui_key)k->key, NOT_HERE, 5) != UI_K_NONE) return KEY_USED;
+        if (ui_key_match(k->mods, (cui_key)k->key, (const int[]){ UI_K_PASTE }, 1) != UI_K_NONE && md_paste(ui)) return KEY_USED;
         LV.upstream = false;
         LV.want_x = -1;
         LV.follow = ui_key_match(k->mods, (cui_key)k->key, (const int[]){ UI_K_SELECT_ALL }, 1) == UI_K_NONE;
@@ -449,7 +473,7 @@ void md_live_pointer(cui_ctx *ui, const md_view *v, const cui_text_pointer *p, c
             }
         }
     }
-    if (!p->held && LV.held) { LV.held = false; LV.settle = cui_time(ui) + SETTLE; cui_request_wakeup(ui, SETTLE); }
+    if (!p->held && LV.held) { LV.held = false; LV.settle = cui_time(ui) + SETTLE; cui_request_wakeup(ui, SETTLE); md_insert_selected(); }
     LV.focused = LV.on && p->focused;
     if (LV.focused && open && window_focused(ui)) kit_editor_doc_keys(live_keys);
 }
@@ -498,7 +522,16 @@ static void waiting_do(cui_ctx *ui) {
     LV.later.kind = 0;
     if (kind == 1) { kit_editor_doc_select(LV.later.to, LV.later.at); LV.upstream = false; }
     if (kind == 2) md_live_task(ui, LV.later.at, LV.later.flag);
+    if (md_paste_waiting()) md_paste_frame(ui);
     if (!LV.on) return;
+    if (LV.page && --LV.page == 0) {   /* after a page: the caret at the same place of the view */
+        size_t at;
+        bool up;
+        float want = LV.want_x;
+        if (place_hit(ui, (cui_vec2){ LV.page_x, LV.page_y }, &at, &up)) caret_set(at, LV.page_extend, up);
+        LV.want_x = want;
+    }
+    if (LV.page) { cui_request_redraw(ui); return; }
     while (LV.nq) {
         live_key k = LV.q[0];
         int r = key_do(ui, &k, LV.waited >= WAIT_FRAMES);
@@ -507,21 +540,14 @@ static void waiting_do(cui_ctx *ui) {
         LV.waited = 0;
         if (LV.nq) memmove(LV.q, LV.q + 1, sizeof LV.q[0] * (size_t)(--LV.nq));   /* (Esc: none left) */
     }
-    if (LV.page) {   /* after a page: the caret at the same place of the view */
-        size_t at;
-        bool up;
-        float want = LV.want_x;
-        if (place_hit(ui, (cui_vec2){ LV.page_x, LV.page_y }, &at, &up)) caret_set(at, LV.page_extend, up);
-        LV.want_x = want;
-        LV.page = false;
-    }
 }
 
 /* before the preview takes its text: whether it can be edited, and its document brought up to date when it is being */
 void ui_mdlive_sync(cui_ctx *ui, int64_t root, const char *path, bool can) {
     bool same = LV.root == root && !strcmp(LV.path, path ? path : "") && LV.frame + 1 >= cui_frame_count(ui);
     if (!same) {   /* another file, or back after another tab: shown as it is, no caret */
-        LV.on = LV.held = LV.follow = LV.page = false;
+        LV.on = LV.held = LV.follow = false;
+    LV.page = 0;
         LV.nq = LV.later.kind = 0;
         LV.reveal = -1;
         LV.want_x = -1;
@@ -577,14 +603,19 @@ const cui_md_edit *md_live_edit(cui_ctx *ui, size_t from, size_t to) {
 }
 
 /* the text is built: the menu of a right click on it (the last component: the text) */
-void md_live_after(cui_ctx *ui) {
+void md_live_after(cui_ctx *ui, const md_view *v) {
     kit_editor_doc_info d;
     if (!LV.can || !live_doc(&d)) { LV.shown_ver = 0; return; }
     LV.shown_ver = d.version;
     LV.shown_reveal = LV.reveal;
     if (!LV.on) return;
+    cui_rect r;
+    LV.seen_y = r.y = 0;
+    LV.seen = place_caret(ui, d.caret, LV.upstream, &r) && r.y >= v->view.y - 1 && r.y + r.h <= v->view.y + v->view.h + 1;
+    LV.seen_y = r.y;
+    md_insert_view(ui, v->view);
     kit_context_menu(ui, "md-menu") {
-        kit_editor_doc_menu(ui);
+        kit_editor_doc_menu(ui, md_paste);
         if (kit_menu_item(ui, TR(md_copy_plain), .disabled = d.caret == d.anchor)) md_write_copy_plain(ui);
         if (d.editable) md_write_menu(ui);
     }
@@ -601,6 +632,8 @@ bool ui_mdlive_test(ui_mdlive_state *s) {
     s->caret = d.caret;
     s->anchor = d.anchor;
     s->len = d.len;
+    s->seen = LV.seen;
+    s->y = LV.seen_y;
     s->fresh = LV.shown_ver == d.version;
     return true;
 }

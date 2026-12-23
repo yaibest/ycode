@@ -103,6 +103,8 @@
  *     blame.c     the caret line's blame (git.inlineBlame): who changed it last, its card
  *     nav.c       go to definition, find usages
  *     mdlive.c    the Markdown preview edited as it looks: its caret, clicks, keys (the document is the editor's)
+ *     mdinsert.c  in that preview: the "/" list that puts in headings, tables.., the toolbar over a selection
+ *     mdpaste.c   in that preview: an address, cells, a web page or a picture pasted as Markdown
  *     mdwrite.c   writing in a Markdown document: Return, Backspace, Tab in the preview, the commands (bold, lists, tables)
  *     mdpreview.c the Markdown preview: the text 880 at most, centered; its outline (dashes, a list on hover, pinned)
  *   term/         terminals
@@ -514,11 +516,16 @@ enum { UI_MD_BOLD, UI_MD_ITALIC, UI_MD_CODE, UI_MD_STRIKE, UI_MD_LINK, UI_MD_IMA
        UI_MD_PLAIN, UI_MD_H1, UI_MD_H2, UI_MD_H3, UI_MD_H4, UI_MD_H5, UI_MD_H6, UI_MD_QUOTE, UI_MD_BULLET, UI_MD_ORDERED, UI_MD_TASK,
        UI_MD_CODE_BLOCK, UI_MD_TABLE, UI_MD_RULE,
        UI_MD_ROW_ABOVE, UI_MD_ROW_BELOW, UI_MD_COL_LEFT, UI_MD_COL_RIGHT, UI_MD_DEL_ROW, UI_MD_DEL_COL, UI_MD_DEL_TABLE,
-       UI_MD_ALIGN_NONE, UI_MD_ALIGN_LEFT, UI_MD_ALIGN_CENTER, UI_MD_ALIGN_RIGHT, UI_MD_COUNT };
+       UI_MD_ALIGN_NONE, UI_MD_ALIGN_LEFT, UI_MD_ALIGN_CENTER, UI_MD_ALIGN_RIGHT,
+       UI_MD_NOTE, UI_MD_TIP, UI_MD_IMPORTANT, UI_MD_WARNING, UI_MD_CAUTION, UI_MD_DETAILS, UI_MD_FLOW, UI_MD_SEQUENCE, UI_MD_GANTT, UI_MD_DATE, UI_MD_COUNT };
 bool ui_md_can(void);          /* the active tab is a Markdown document that can be written in now (a preview: it has the caret) */
 bool ui_md_run(int cmd);       /* UI_MD_*: false: nothing to do there */
 bool ui_md_marked(int cmd);    /* the selection has that mark (UI_MD_BOLD..STRIKE) */
-typedef struct { bool on, focused, fresh; int waiting; size_t caret, anchor, len; } ui_mdlive_state;
+bool ui_picture_submit(int seq, int64_t root, const char *md, unsigned char *raw, size_t n, int format);   /* look/thumbs.c: made PNG off the UI thread, to the core (CMD_PICTURE) */
+void ui_md_pictured(int seq, const char *made);   /* editor/mdpaste.c: its answer; NULL: not kept */
+void ui_mdpaste_test_clip(const char *html, const unsigned char *png, size_t n);   /* self test: the clipboard's, instead of the system's */
+int ui_mdinsert_test(bool *toolbar, int mark, cui_rect *r);   /* self test: rows of the "/" list shown; the toolbar is, where its button `mark` is */
+typedef struct { bool on, focused, fresh, seen; int waiting; size_t caret, anchor, len; float y; } ui_mdlive_state;
 bool ui_mdlive_test(ui_mdlive_state *s);                         /* self test: false: its document is not open */
 void ui_mdlive_test_start(size_t at);                            /* bench: the caret there, the keyboard to it */
 void ui_mdlive_test_type(cui_ctx *ui, const char *s);
