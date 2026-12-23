@@ -306,6 +306,12 @@ def ycode_tools():
     with urllib.request.urlopen(urllib.request.Request(cfg["url"], data=body, headers=headers, method="POST"), timeout=60) as r:
         return [t.get("name") for t in json.loads(r.read() or b"{}").get("result", {}).get("tools", [])]
 
+# a conversation sent out (it answers and its report comes back), read, listed, then written to with a question asked first
+PHONE_OWN = "ycode ops: phoneown.json " + json.dumps([
+    {"tool": "start_thread", "args": {"task": "quick rich markdown, please", "agent": "mock", "worktree": False}},
+    {"tool": "read_thread", "args": {"thread_id": "$child"}}, {"tool": "list_threads", "args": {}},
+    {"tool": "send_to_thread", "ask": True, "args": {"thread_id": "$child", "message": "Look at main.c too.\n\nSay what it returns, and why the comment is there.", "steer": True}}])
+
 def server_ops(text):   # plan 22 (tests/ssh/exec-check.sh): "ycode ops: <file> [{tool, args, ask, bg, sleep}, ...]": ycode's tools called in
     # turn as Claude Code calls them (a tool use, with "ask" its question first, the result), "bg" beside what follows;
     # "$job" in an argument the last job named, "$child" the thread started last; what each answered to <data>/<file>. "late": the
@@ -532,6 +538,8 @@ def turn(text):
               "utilization": 1.0, "unifiedWindows": {"five_hour": {"utilization": 1.0, "resetsAt": int(time.time()) + 2, "status": "rejected"}}}})
         send({"type": "result", "subtype": "success", "is_error": True, "result": "You've hit your limit", "session_id": SESSION})
         return True
+    if text.startswith("phone own tools"):   # plan 25 step 6: what the phones' tests type for the calls below (a keyboard there turns quotes)
+        text = PHONE_OWN
     if "ycode ops:" in text:   # plan 22: ycode's server tools; a stop ends the turn at once, as Claude Code does
         def run():
             work = threading.Thread(target=server_ops, args=(text,), daemon=True)

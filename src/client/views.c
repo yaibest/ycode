@@ -1,6 +1,9 @@
 #include "client/views.h"
 #include "proto/sshtext.h"
 #include "client/model.h"
+#include "client/msgcard.h"
+#include "client/ownask.h"
+#include "client/ownsay.h"
 #include "client/res.h"
 #include "client/store.h"
 #include "client/term.h"
@@ -35,6 +38,8 @@ void ycc_views_link(const char *status, bool failed, const char *env) {
 
 typedef yyjson_mut_doc doc;
 typedef yyjson_mut_val val;
+
+static bool runs_now(const cm_item *it) { return it->status == YA_TASK_RUNNING || it->status == YA_TASK_PENDING; }
 
 /* the length of the well formed UTF-8 character at s (n bytes left), 0 when it is not one (a stray continuation, an
  * overlong form, a surrogate, past U+10FFFF, cut short) */
@@ -287,6 +292,86 @@ static void bg_counts(const cm_thread *t, int *tasks, int *subs) {
     }
 }
 
+/* ---- ycode's own tools (plan 25 OT12): a request to call one ---- */
+
+/* what an agent or a mode is called: from the JSON lists as the core sent them; out: room for the name. NULL: not in it */
+static const char *agent_known(void *u, const char *id) {
+    static char out[160];
+    (void)u;
+    const char *json = cmodel_app()->agents, *name = NULL;
+    yyjson_doc *in = json ? yyjson_read(json, strlen(json), 0) : NULL;
+    yyjson_val *root = yyjson_doc_get_root(in), *arr = yyjson_is_arr(root) ? root : yyjson_obj_get(root, "agents"), *a;
+    size_t i, n;
+    if (yyjson_is_arr(arr)) yyjson_arr_foreach(arr, i, n, a) if (yyjson_equals_str(yyjson_obj_get(a, "id"), id)) { name = yyjson_get_str(yyjson_obj_get(a, "name")); break; }
+    if (name) yb_snprintf(out, sizeof out, "%s", name);
+    yyjson_doc_free(in);
+    return name ? out : NULL;
+}
+static const char *mode_known(void *u, const char *id) {
+    static char out[160];
+    const cm_thread *t = u;
+    const char *name = NULL;
+    yyjson_doc *in = t->configs ? yyjson_read(t->configs, strlen(t->configs), 0) : NULL;
+    yyjson_val *root = yyjson_doc_get_root(in), *c, *o;
+    size_t i, n, k, m;
+    if (yyjson_is_arr(root)) yyjson_arr_foreach(root, i, n, c) {
+        yyjson_val *opts = yyjson_equals_str(yyjson_obj_get(c, "category"), "mode") ? yyjson_obj_get(c, "options") : NULL;
+        if (yyjson_is_arr(opts)) yyjson_arr_foreach(opts, k, m, o) if (yyjson_equals_str(yyjson_obj_get(o, "value"), id)) name = yyjson_get_str(yyjson_obj_get(o, "name"));
+    }
+    if (name) yb_snprintf(out, sizeof out, "%s", name);
+    yyjson_doc_free(in);
+    return name ? out : NULL;
+}
+static const char *title_known(void *u, int64_t id) {
+    (void)u;
+    const cm_thread *x = cmodel_thread(id);
+    return x && x->title && *x->title ? x->title : NULL;
+}
+
+/* "own": what is asked in short (kind, tool: a text id and its $name; about: a conversation's title or what it is to do), and
+ * a row for every argument (label, else key: the agent's own name for it; text: the value is that text with value as its
+ * $<var>). cut: the arguments are not here whole, "detail" is their start. Not one of ycode's tools: null */
+static void add_own_ask(doc *d, val *a, const cm_thread *t) {
+    yyjson_doc *in = NULL;
+    const char *text = t->ask_detail ? t->ask_detail : "";
+    yc_own_asked q = yc_own_ask_read(t->ask_title, text, strlen(text), &in);
+    if (!q.tool) { yyjson_mut_obj_add_null(d, a, "own"); return; }
+    for (int i = t->nitems - 1; i >= 0 && !q.args; i--) {   /* the request's item has it whole; an agent that says no arguments: its call's row */
+        const cm_item *it = &t->items[i];
+        if (!it->loaded) continue;
+        bool whole = q.cut && it->seq == t->ask_seq && it->text.p, call = !q.cut && it->own == q.tool && it->input && runs_now(it);
+        if (!whole && !call) continue;
+        yyjson_doc_free(in);
+        q = whole ? yc_own_ask_read(t->ask_title, it->text.p, it->text.len, &in) : yc_own_ask_read(t->ask_title, it->input, strlen(it->input), &in);
+        break;
+    }
+    yc_own_ask_short s;
+    yc_own_ask_short_of(&q, &s);
+    val *x = yyjson_mut_obj_add_obj(d, a, "own");
+    add_str(d, x, "kind", s.kind);
+    add_str(d, x, "tool", s.tool);
+    yyjson_mut_obj_add_int(d, x, "thread", s.thread);
+    const char *title = s.thread ? title_known(NULL, s.thread) : NULL;
+    add_str(d, x, "about", title ? title : s.what);
+    yyjson_mut_obj_add_bool(d, x, "cut", q.cut);
+    static yc_own_ask_rows b;
+    yc_own_ask_know k = { (void *)t, title_known, NULL, agent_known, mode_known, t->agent, NULL, t->branch && *t->branch ? t->branch : NULL, NULL, false };
+    yc_own_ask_rows_of(&q, &k, &b);
+    val *arr = yyjson_mut_obj_add_arr(d, x, "rows");
+    for (int i = 0; i < b.n; i++) {
+        const yc_own_ask_row *r = &b.r[i];
+        val *y = yyjson_mut_arr_add_obj(d, arr);
+        if (r->label) add_str(d, y, "label", r->label);
+        else add_str(d, y, "key", r->key);
+        if (r->text) add_str(d, y, "text", r->text);
+        if (r->var) add_str(d, y, "var", r->var);
+        add_str(d, y, "value", b.pool.p + r->at);
+        if (r->block) yyjson_mut_obj_add_bool(d, y, "block", true);
+        if (r->thread) yyjson_mut_obj_add_int(d, y, "thread", r->thread);
+    }
+    yyjson_doc_free(in);
+}
+
 static void thread_fields(doc *d, val *x, const cm_thread *t) {
     yyjson_mut_obj_add_int(d, x, "id", t->id);
     yyjson_mut_obj_add_int(d, x, "project", t->project);
@@ -327,6 +412,7 @@ static void thread_fields(doc *d, val *x, const cm_thread *t) {
         char *srv = yc_srvask_text(t->ask_detail);   /* plan 22: a server's command, in words */
         add_str(d, a, "detail", srv ? srv : t->ask_detail);
         free(srv);
+        add_own_ask(d, a, t);
         /* a request that asks questions (proto/msg.h YC_QUESTIONS_KEY): the form, parsed, for the app's question card */
         yyjson_doc *qd = t->ask_detail && !strncmp(t->ask_detail, "{\"" YC_QUESTIONS_KEY "\"", strlen(YC_QUESTIONS_KEY) + 3)
                        ? yyjson_read(t->ask_detail, strlen(t->ask_detail), 0) : NULL;
@@ -731,6 +817,129 @@ static void add_activity(doc *d, val *o, const cm_thread *t) {
     }
 }
 
+/* how a conversation does now, for the card of work sent to it; null: gone */
+static void add_now(doc *d, val *o, int64_t id) {
+    const cm_thread *x = cmodel_thread(id);
+    if (!x) { yyjson_mut_obj_add_null(d, o, "now"); return; }
+    val *n = yyjson_mut_obj_add_obj(d, o, "now");
+    add_str(d, n, "title", x->title);
+    add_str(d, n, "agent", x->agent);
+    yyjson_mut_obj_add_str(d, n, "status", status_name(x->status));
+    yyjson_mut_obj_add_bool(d, n, "waiting", waits(x));
+    yyjson_mut_obj_add_bool(d, n, "running", runs(x));
+    add_str(d, n, "branch", x->branch);
+    yyjson_mut_obj_add_int(d, n, "files", x->review.turn > 0 ? x->review.files : 0);
+    yyjson_mut_obj_add_int(d, n, "add", x->review.turn > 0 ? x->review.added : 0);
+    yyjson_mut_obj_add_int(d, n, "del", x->review.turn > 0 ? x->review.removed : 0);
+}
+/* ... and what of it a card shows, as a number: another one, its item's view is written again (ycc_view_use) */
+static uint64_t now_sig(int64_t id) {
+    const cm_thread *x = cmodel_thread(id);
+    if (!x) return 1;
+    uint64_t h = 1469598103934665603ull;
+    const char *ss[3] = { x->title, x->agent, x->branch };
+    for (int i = 0; i < 3; i++) for (const char *s = ss[i] ? ss[i] : ""; ; s++) { h = (h ^ (unsigned char)*s) * 1099511628211ull; if (!*s) break; }
+    int ns[6] = { x->status, waits(x), runs(x), x->review.turn > 0 ? x->review.files + 1 : 0, x->review.added, x->review.removed };
+    for (int i = 0; i < 6; i++) h = (h ^ (uint64_t)(uint32_t)ns[i]) * 1099511628211ull;
+    return h | 2;
+}
+
+/* one of ycode's own tools (plan 25 OT12): its row's words in parts (client/ownsay.h) and "own": the conversation it is about,
+ * how that does now, the ones a list named. false: not one */
+static bool add_own(doc *d, val *o, const cm_item *it) {
+    static yc_own w;
+    if (!it->own || !yc_own_read(it->title, it->input, it->output, it->detail, &w) || !yc_own_says(w.tool)) return false;
+    const cm_thread *x = w.thread ? cmodel_thread(w.thread) : NULL;
+    yc_own_say s;
+    yc_own_say_of(&w, &(yc_own_row){ it->status, it->title, it->output, x != NULL, x ? x->title : NULL, -1 }, &s);
+    val *r = yyjson_mut_obj_add_obj(d, o, "row");
+    yyjson_mut_obj_add_str(d, r, "tk", ya_tool_kind_name(s.tk));
+    add_str(d, r, "verb", s.verb);
+    add_str(d, r, "name", s.name);
+    if (s.name_id) { add_str(d, r, "name_id", s.name_id); yyjson_mut_obj_add_int(d, r, "name_n", s.name_n); }
+    yyjson_mut_obj_add_int(d, r, "n", s.n);
+    add_str(d, r, "arg", s.arg);
+    yyjson_mut_obj_add_bool(d, r, "arg_name", s.arg_name);
+    yyjson_mut_obj_add_bool(d, r, "shimmer", it->status == YA_TASK_RUNNING);
+    yyjson_mut_obj_add_int(d, r, "mark", s.mark);
+    if (s.how) { add_str(d, r, "how", s.how); yyjson_mut_obj_add_int(d, r, "how_n", s.how_n); }
+    if (s.ms >= 0) yyjson_mut_obj_add_int(d, r, "ms", s.ms);
+    if (s.took_first) yyjson_mut_obj_add_bool(d, r, "took_first", true);
+    val *own = yyjson_mut_obj_add_obj(d, o, "own");
+    yyjson_mut_obj_add_str(d, own, "tool", yc_own_name(w.tool));
+    yyjson_mut_obj_add_int(d, own, "thread", w.thread);
+    yyjson_mut_obj_add_bool(d, own, "card", w.tool == YC_OWN_START && x);
+    if (w.thread) add_now(d, own, w.thread);
+    add_str(d, own, "line", w.line);
+    if (w.nthreads) {
+        val *arr = yyjson_mut_obj_add_arr(d, own, "threads");
+        for (int i = 0; i < w.nthreads; i++) {
+            const cm_thread *l = cmodel_thread(w.threads[i]);
+            val *y = yyjson_mut_arr_add_obj(d, arr);
+            yyjson_mut_obj_add_int(d, y, "id", w.threads[i]);
+            add_str(d, y, "title", l ? l->title : NULL);
+            yyjson_mut_obj_add_bool(d, y, "gone", !l);
+        }
+        yyjson_mut_obj_add_int(d, own, "more", w.more);
+    }
+    return true;
+}
+
+/* the cards of a message another conversation sent (client/msgcard.h), from its item's input: what each says, its words
+ * ("text": a part of the item's). None: nothing added */
+static void add_cards(doc *d, val *o, const char *input, const char *text, size_t text_len) {
+    static yc_card_view c[YC_CARDS_MAX];
+    int n = input ? yc_cards_read(input, strlen(input), text_len, c, YC_CARDS_MAX) : 0;
+    if (n <= 0) return;
+    val *arr = yyjson_mut_obj_add_arr(d, o, "cards");
+    for (int i = 0; i < n; i++) {
+        val *x = yyjson_mut_arr_add_obj(d, arr);
+        const cm_thread *from = c[i].thread ? cmodel_thread(c[i].thread) : NULL;
+        add_str(d, x, "kind", c[i].kind);
+        static const char *const kinds[][2] = { { "task", "chat-card-task" }, { "more", "chat-card-more" }, { "taken", "chat-card-taken" }, { "continue", "chat-card-continue" },
+            { "interrupted", "chat-card-interrupted" }, { "said", "chat-card-said" }, { "back", "chat-card-back" }, { "progress", "chat-card-progress" }, { "ask", "chat-card-ask" } },
+            *const ends[][2] = { { "done", "chat-card-end-done" }, { "error", "chat-card-end-error" }, { "stopped", "chat-card-end-stopped" }, { "waiting", "chat-card-end-waiting" } };
+        const char *label = "chat-card-report", *how = NULL;
+        for (size_t j = 0; j < sizeof kinds / sizeof kinds[0]; j++) if (!strcmp(kinds[j][0], c[i].kind)) label = kinds[j][1];
+        for (size_t j = 0; j < sizeof ends / sizeof ends[0]; j++) if (!strcmp(ends[j][0], c[i].end)) how = ends[j][1];
+        add_str(d, x, "label", label);   /* (text ids) */
+        add_str(d, x, "how", how);
+        yyjson_mut_obj_add_int(d, x, "thread", c[i].thread);
+        yyjson_mut_obj_add_bool(d, x, "gone", !from);
+        add_str(d, x, "title", from && from->title && *from->title ? from->title : c[i].title);
+        add_str(d, x, "role", c[i].role);
+        add_str(d, x, "agent", c[i].agent);
+        add_str(d, x, "end", c[i].end);
+        add_str(d, x, "branch", c[i].branch);
+        yyjson_mut_obj_add_int(d, x, "secs", c[i].secs);
+        yyjson_mut_obj_add_int(d, x, "files", c[i].files);
+        yyjson_mut_obj_add_int(d, x, "dirty", c[i].dirty);
+        yyjson_mut_obj_add_int(d, x, "ahead", c[i].ahead);
+        yyjson_mut_obj_add_sint(d, x, "tokens", c[i].turn_tokens);
+        yyjson_mut_obj_add_uint(d, x, "cut", c[i].cut);
+        bool in = c[i].body_at <= text_len && c[i].body_len <= text_len - c[i].body_at;   /* (the numbers come with the message) */
+        add_strn(d, x, "text", in ? text + c[i].body_at : "", in ? c[i].body_len : 0);
+    }
+}
+
+/* the messages queued, as the core lists them; one from another conversation with its cards read */
+static void add_queue(doc *d, val *o, const char *json) {
+    yyjson_doc *in = json ? yyjson_read(json, strlen(json), 0) : NULL;
+    yyjson_val *root = yyjson_doc_get_root(in), *q;
+    size_t i, n;
+    if (!yyjson_is_arr(root)) { yyjson_doc_free(in); add_json(d, o, "queue", json); return; }
+    val *arr = yyjson_mut_obj_add_arr(d, o, "queue");
+    yyjson_arr_foreach(root, i, n, q) {
+        const char *cards = yyjson_get_str(yyjson_obj_get(q, "cards")), *text = yyjson_get_str(yyjson_obj_get(q, "text"));
+        val *x = yyjson_val_mut_copy(d, q);
+        yyjson_mut_arr_append(arr, x);
+        if (!cards || !yyjson_mut_is_obj(x)) continue;
+        yyjson_mut_obj_remove_key(x, "cards");
+        add_cards(d, x, cards, text ? text : "", text ? strlen(text) : 0);
+    }
+    yyjson_doc_free(in);
+}
+
 static void view_thread(doc *d, val *o, long long id) {
     const cm_thread *t = cmodel_thread(id);
     ready = t && t->indexed;
@@ -743,7 +952,7 @@ static void view_thread(doc *d, val *o, long long id) {
     yyjson_mut_obj_add_int(d, o, "rows", YCC_ROWS);
     yyjson_mut_obj_add_int(d, o, "last_seq", t->indexed && t->nitems ? t->items[t->nitems - 1].seq : 0);
     add_json(d, o, "configs", t->configs);
-    add_json(d, o, "queue", t->queue);
+    add_queue(d, o, t->queue);
     yyjson_mut_obj_add_bool(d, o, "queue_held", t->queue_held);
     val *u = yyjson_mut_obj_add_obj(d, o, "usage");
     yyjson_mut_obj_add_int(d, u, "tokens", t->used_tokens);
@@ -782,6 +991,7 @@ static void view_thread(doc *d, val *o, long long id) {
 
 /* a tool item's row (client/toolrow.h): what the app draws on its line */
 static void add_row(doc *d, val *o, const cm_item *it) {
+    if (add_own(d, o, it)) return;
     ya_tool_row r;
     ya_tool_row_of(it->text.p, it->text.len, it->title, it->status, it->detail, &r);
     val *x = yyjson_mut_obj_add_obj(d, o, "row");
@@ -801,10 +1011,11 @@ static void add_row(doc *d, val *o, const cm_item *it) {
     if (r.code) yyjson_mut_obj_add_int(d, x, "code", r.code);
 }
 
-static bool runs_now(const cm_item *it) { return it->status == YA_TASK_RUNNING || it->status == YA_TASK_PENDING; }
+static bool folds(const cm_item *it) { return it->kind == IT_TOOL && !it->handed; }
 
 /* Entries of the index, from..to (a page's 64, or the app's rows of YCC_ROWS). Two or more tool calls in a row are a
- * run (the window's rule), found over the whole index, so a run across two pieces is one: its first entry carries
+ * run (the window's rule; work handed to someone else is not one of them, it stays in sight), found over the whole index,
+ * so a run across two pieces is one: its first entry carries
  * "run" -- how many, each kind's count, the one running now (its seq; 0 none), how many failed -- and the others
  * "in_run" (its first's seq), drawn only when it is opened. A user's message carries "secs", how long the turn it
  * began took (the core keeps it in its status; 0 not yet). A turn's last entry (the next is a user's message, or it is
@@ -834,9 +1045,10 @@ static void view_span(doc *d, val *arr, const cm_thread *t, long long from, long
         }
         if (it->kind != IT_TOOL) continue;
         if (it->loaded) yyjson_mut_obj_add_str(d, x, "tk", ya_tool_kind_name(ya_tool_kind(it->text.p, it->text.len)));
+        if (it->handed) { yyjson_mut_obj_add_bool(d, x, "handed", true); continue; }
         long long s0 = i, e0 = i + 1;
-        while (s0 > 0 && t->items[s0 - 1].kind == IT_TOOL) s0--;
-        while (e0 < t->nitems && t->items[e0].kind == IT_TOOL) e0++;
+        while (s0 > 0 && folds(&t->items[s0 - 1])) s0--;
+        while (e0 < t->nitems && folds(&t->items[e0])) e0++;
         if (e0 - s0 < 2) continue;   /* one alone: its own row */
         if (s0 != i) { yyjson_mut_obj_add_int(d, x, "in_run", t->items[s0].seq); continue; }
         int counts[YA_TK_COUNT] = { 0 }, failed = 0, running = 0;
@@ -910,6 +1122,7 @@ static void view_item(doc *d, val *o, long long id, long long seq) {
     add_str(d, o, "output", it->output);
     add_json(d, o, "detail", it->detail);
     if (it->kind == IT_TOOL || it->kind == IT_PERMISSION) add_row(d, o, it);
+    if (it->kind == IT_USER || it->kind == IT_STEER) add_cards(d, o, it->input, it->text.p ? it->text.p : "", it->text.len);
     if (it->kind == IT_TOOL)   /* a sub-agent's row: its own conversation, when the core made one */
         for (int i = 0; i < cmodel_thread_count(); i++) {
             const cm_thread *c = cmodel_thread_at(i);
@@ -1540,7 +1753,12 @@ uint64_t ycc_view_use(const char *key) {
         cmodel_use_page(a, (int)(b * YCC_ROWS / YC_PAGE_ITEMS), YC_PRIO_VISIBLE);
         cmodel_use_page(a, (int)(((b + 1) * YCC_ROWS - 1) / YC_PAGE_ITEMS), YC_PRIO_VISIBLE);
     }
-    else if (key_nums(key, "item", 2, &a, &b)) cmodel_use_item(a, (int)b, YC_PRIO_VISIBLE);
+    else if (key_nums(key, "item", 2, &a, &b)) {
+        cmodel_use_item(a, (int)b, YC_PRIO_VISIBLE);
+        const cm_thread *t = cmodel_thread(a);
+        const cm_item *it = t ? cmodel_item(t, (int)b) : NULL;
+        if (it && it->about) return now_sig(it->about);   /* (the conversation it is about: its card says how that does) */
+    }
     else if (res_key(key, &k)) {
         const ui_res *r = ui_res_use(k, YC_PRIO_VISIBLE);
         /* a background task's output grows: asked again each second while it shows (the window's rule; api.c builds a

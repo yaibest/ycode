@@ -598,7 +598,7 @@ private fun subtitle(t: J, showProject: Boolean): String {
     if (showProject) t["project_name"].str?.let { parts.add(it) }
     val ask = t["ask"]["title"].str
     when {
-        ask != null -> parts.add(coreText(ask))
+        ask != null -> parts.add(askTitle(t["ask"]))
         t["status"].s == "error" && t["error"].str != null -> parts.add(coreText(t["error"].s))
         t["status"].s == "running" || t["status"].s == "starting" -> parts.add(L("mobile-status-running"))
         t["bg_agents"].int > 0 -> parts.add(L("chat-agents-running", "n" to t["bg_agents"].int))

@@ -6,6 +6,7 @@
  * What a row is about: client/owntool.h, from what the core wrote when the call came, or an older row's words. A thing that
  * is gone has the name it had then, dim, and the row only opens. */
 #include "ui/views/chat_internal.h"
+#include "client/ownsay.h"
 #include "client/res.h"
 #include <string.h>
 #include <stdlib.h>
@@ -13,7 +14,6 @@
 #define KEPT 64          /* rows read, kept for their item's version: more than a screen of them; the least used goes */
 #define LIST_SHOWN 8     /* a list's rows in view, the rest scroll */
 #define SENT_SHOWN 6
-#define NAME_SHOWN 96    /* bytes of a title inside a row's words; longer is cut (the tooltip has it whole) */
 
 typedef struct { int64_t thread; int seq; uint64_t ver; unsigned used; bool ok; int lines; yc_own o; } slot;
 static slot kept[KEPT];
@@ -49,81 +49,37 @@ static void name_of(char *out, size_t cap, const yc_own *o, const ui_thread *x) 
         else out[0] = 0;
         return;
     }
-    size_t n = strcspn(s, "\n"), k = n > NAME_SHOWN ? yb_utf8_cut(s, n, NAME_SHOWN) : n;
+    size_t n = strcspn(s, "\n"), k = n > YC_OWN_SAID ? yb_utf8_cut(s, n, YC_OWN_SAID) : n;
     yb_snprintf(out, cap, "%.*s%s", (int)k, s, k < strlen(s) ? "\xe2\x80\xa6" : "");
 }
 
-static void first_line(char *out, size_t cap, const char *s) {
-    if (!s) s = "";
-    s += strspn(s, " \n\r\t");
-    size_t n = strcspn(s, "\r\n");
-    if (n >= cap) n = yb_utf8_cut(s, n, cap - 1);
-    memcpy(out, s, n);
-    out[n] = 0;
+static void took_of(char *out, size_t cap, long ms, bool tenths) {   /* "" under a second */
+    out[0] = 0;
+    if (ms >= 1000 && ms < 10000 && tenths) yb_snprintf(out, cap, "%.1fs", (double)ms / 1000);
+    else if (ms >= 1000) kit_duration_text(out, cap, (int)(ms / 1000));
 }
 
-static const char *end_word(const char *end) {
-    return !strcmp(end, "done") ? TR(chat_card_end_done) : !strcmp(end, "error") ? TR(chat_card_end_error) : !strcmp(end, "stopped") ? TR(chat_card_end_stopped)
-         : !strcmp(end, "waiting") ? TR(chat_card_end_waiting) : !strcmp(end, "late") ? TR(chat_own_end_late) : "";
-}
-
-/* now, done, failed; those with a name in them are filled by TS("name") */
-typedef struct { int now, done, fail; } words;
-static const words WORDS[YC_OWN_COUNT] = {
-    [YC_OWN_READ] = { TR_chat_own_read_now, TR_chat_own_read_done, TR_chat_own_read_fail },
-    [YC_OWN_START] = { TR_chat_own_start_now, TR_chat_own_start_done, TR_chat_own_start_fail },
-    [YC_OWN_SEND] = { TR_chat_own_send_now, TR_chat_own_send_done, TR_chat_own_send_fail },
-    [YC_OWN_WAIT] = { TR_chat_own_wait_now, TR_chat_own_wait_done, TR_chat_own_wait_fail },
-    [YC_OWN_STOP] = { TR_chat_own_stop_now, TR_chat_own_stop_done, TR_chat_own_stop_fail },
-    [YC_OWN_TELL] = { TR_chat_own_tell_now, TR_chat_own_tell_done, TR_chat_own_tell_fail },
-    [YC_OWN_THREADS] = { TR_chat_own_threads_now, TR_chat_own_threads_done, TR_chat_own_threads_fail },
-    [YC_OWN_ROLES] = { TR_chat_own_roles_now, TR_chat_own_roles_done, TR_chat_own_roles_fail },
-    [YC_OWN_PROJECTS] = { TR_chat_own_projects_now, TR_chat_own_projects_done, TR_chat_own_projects_fail },
-    [YC_OWN_WORKTREE] = { TR_chat_own_worktree_now, TR_chat_own_worktree_done, TR_chat_own_worktree_fail },
-};
-
-static bool failed(const ui_item *it, const yc_own *o) {
-    if (o->tool == YC_OWN_WAIT && o->thread) return false;   /* (its error is how that thread's turn ended) */
-    return it->status == CUI_TASK_FAILED || !strcmp(o->end, "error");
-}
-
+/* the parts client/ownsay.h gives, in this window's language */
 bool ui_own_phrase(const ui_thread *t, const ui_item *it, kit_tool_row *rp) {
     const slot *s = read_of(t, it);
-    if (!s || (!WORDS[s->o.tool].now && !ui_ownsrv_is(s->o.tool) && !ui_ownbot_is(s->o.tool))) return false;
+    if (!s || !yc_own_says(s->o.tool)) return false;
     const yc_own *o = &s->o;
-    const words *w = &WORDS[o->tool];
     const ui_thread *x = o->thread ? model_thread(o->thread) : NULL;
-    bool running = it->status == CUI_TASK_RUNNING || it->status == CUI_TASK_PENDING, bad = !running && failed(it, o);
-    if (ui_ownsrv_is(o->tool) || ui_ownbot_is(o->tool)) {
-        rp->shimmer = it->status == CUI_TASK_RUNNING;
-        if (ui_ownsrv_is(o->tool)) ui_ownsrv_phrase(it, o, running, bad, rp);
-        else ui_ownbot_phrase(it, o, running, bad, rp);
-        return true;
-    }
-    bool list = o->tool == YC_OWN_THREADS || o->tool == YC_OWN_ROLES || o->tool == YC_OWN_PROJECTS;
-    char name[NAME_SHOWN + 32];
-    name_of(name, sizeof name, o, x);
-    rp->icon = list ? KIT_TK_LIST : o->tool == YC_OWN_WORKTREE ? KIT_TK_OTHER : KIT_TK_AGENT;
+    yc_own_say say;
+    yc_own_say_of(o, &(yc_own_row){ it->status, it->title, it->output, x != NULL, x ? x->title : NULL, s->lines }, &say);
+    rp->icon = say.tk;   /* (KIT_TK_* are YA_TK_*) */
+    rp->mark = say.mark;
     rp->shimmer = it->status == CUI_TASK_RUNNING;
-    rp->mark = running ? 1 : bad || (o->tool == YC_OWN_WAIT && !strcmp(o->end, "error")) ? 3 : o->thread && !x ? 4 : 2;   /* (4: dim, the thread is gone) */
     rp->verb[0] = rp->arg[0] = rp->meta[0] = 0;
-    const int id = running ? w->now : bad ? w->fail : w->done;
-    int n = o->tool == YC_OWN_THREADS ? o->nthreads + o->more : s->lines;
-    yc_tr_fmt(rp->verb, sizeof rp->verb, id, 2, (const yc_targ[]){ TS("name", name), TN("n", n) });
-    if (bad) {   /* why, without what the verb says already */
-        static const char again[] = "The worktree could not be made: ";   /* (core/mcp/treetool.c) */
-        const char *why = it->output ? it->output : "";
-        first_line(rp->arg, sizeof rp->arg, strncmp(why, again, sizeof again - 1) ? why : why + sizeof again - 1);
-    }
-    else if (o->tool == YC_OWN_SEND || o->tool == YC_OWN_TELL) first_line(rp->arg, sizeof rp->arg, o->line);
-    else if (o->tool == YC_OWN_START) first_line(rp->arg, sizeof rp->arg, name[0] ? name : o->line);
-    else if (!list) first_line(rp->arg, sizeof rp->arg, name[0] || o->tool != YC_OWN_WORKTREE ? name : o->line);   /* (one being asked about: as it is to be named) */
-    if (!running && !bad && (o->tool == YC_OWN_WAIT || o->tool == YC_OWN_TELL)) {
-        char took[32] = "";
-        if (o->ms >= 1000) kit_duration_text(took, sizeof took, (int)(o->ms / 1000));
-        const char *end = o->tool == YC_OWN_WAIT ? end_word(o->end) : "";
-        yb_snprintf(rp->meta, sizeof rp->meta, "%s%s%s", took, took[0] && *end ? " \xc2\xb7 " : "", end);
-    }
+    char name[sizeof say.name + 32];
+    if (say.name_id) yc_tr_fmt(name, sizeof name, yc_tr_find(say.name_id), 1, (const yc_targ[]){ TN("n", say.name_n) });
+    else yb_snprintf(name, sizeof name, "%s", say.name);
+    if (say.verb) yc_tr_fmt(rp->verb, sizeof rp->verb, yc_tr_find(say.verb), 2, (const yc_targ[]){ TS("name", name), TN("n", say.n) });
+    yb_snprintf(rp->arg, sizeof rp->arg, "%s", say.arg_name ? name : say.arg);
+    char how[64] = "", took[32];
+    if (say.how) yc_tr_fmt(how, sizeof how, yc_tr_find(say.how), 1, (const yc_targ[]){ TN("n", say.how_n) });
+    took_of(took, sizeof took, say.ms, !say.took_first);
+    yb_snprintf(rp->meta, sizeof rp->meta, "%s%s%s", say.took_first ? took : how, how[0] && took[0] ? " \xc2\xb7 " : "", say.took_first ? how : took);
     return true;
 }
 
@@ -236,7 +192,7 @@ static void opened(cui_ctx *ui, ui_thread *t, ui_item *it, const slot *s) {
     int n = o->tool == YC_OWN_THREADS ? o->nthreads : o->tool == YC_OWN_SSH_HOSTS ? o->nsrvs : s->lines;
     row_fn row = o->tool == YC_OWN_THREADS ? listed_thread : o->tool == YC_OWN_ROLES ? listed_role : o->tool == YC_OWN_PROJECTS ? listed_project
                : o->tool == YC_OWN_SSH_HOSTS ? listed_server : NULL;
-    if (!row || !n) { ui_chat_tool_body(ui, t, it); if (ui_ownsrv_is(o->tool)) ui_ownsrv_links(ui, o); return; }
+    if (!row || !n) { ui_chat_tool_body(ui, t, it); if (yc_own_is_server(o->tool)) ui_ownsrv_links(ui, o); return; }
     int64_t raw = -ui_chat_item_key(t, it) - 2000000011LL;
     bool open = ui_chat_item_open(raw, false);
     cui_column(ui, .width = CUI_FILL, .pad_left = 26, .gap = 6) {
@@ -384,7 +340,7 @@ void ui_own_frame(void) {
 
 float ui_own_height(const ui_item *it, int n) {
     if (it->own == YC_OWN_WORKTREE) return it->status == CUI_TASK_FAILED ? 0 : 14 + 3 * KIT_TREE_ROW;
-    if (ui_ownbot_is(it->own)) return it->handed ? 14 + 4 * KIT_TREE_ROW : 0;
+    if (yc_own_is_bot(it->own)) return it->handed ? 14 + 4 * KIT_TREE_ROW : 0;
     if (it->own != YC_OWN_START) return 0;
     return n > 1 ? 14 + KIT_TREE_ROW + 2 + (float)(n < SENT_SHOWN ? n : SENT_SHOWN) * KIT_TREE_ROW : 14 + KIT_TREE_ROW + 2 * 22;
 }
@@ -410,10 +366,10 @@ bool ui_own_row(cui_ctx *ui, ui_thread *t, ui_item *it) {
     }
     int64_t key = ui_chat_item_key(t, it);
     bool open = ui_chat_tools_open() || ui_chat_item_open(key, false);
-    bool goes = x && x != host && x != t && (it->status == CUI_TASK_RUNNING || !failed(it, o));   /* (this one, or the one the panel is beside: here already) */
-    bool srv = ui_ownsrv_is(o->tool), bot = ui_ownbot_is(o->tool);
+    bool goes = x && x != host && x != t && (it->status == CUI_TASK_RUNNING || !yc_own_failed(o, it->status));   /* (this one, or the one the panel is beside: here already) */
+    bool srv = yc_own_is_server(o->tool), bot = yc_own_is_bot(o->tool);
     const char *tip = NULL;
-    if (srv || bot) goes = it->status == CUI_TASK_DONE && !failed(it, o) && (srv ? ui_ownsrv_goes(t, o, &tip) : ui_ownbot_goes(t, o, &tip));
+    if (srv || bot) goes = it->status == CUI_TASK_DONE && !yc_own_failed(o, it->status) && (srv ? ui_ownsrv_goes(t, o, &tip) : ui_ownbot_goes(t, o, &tip));
     int buttons = srv && !open ? ui_ownsrv_buttons(o) : 0;   /* (open: they are under it) */
     rp.now = kit_anim_time(ui);
     rp.chevron = (it->input && *it->input) || (it->output && *it->output);

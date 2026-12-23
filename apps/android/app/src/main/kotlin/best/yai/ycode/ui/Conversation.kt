@@ -358,7 +358,10 @@ private fun QueueView(thread: Long, queue: List<J>, held: Boolean) {
             Box {
                 Column(Modifier.widthIn(max = 320.dp).dashed(y.line, 20.dp).combinedClickable(onClick = {}, onLongClick = { menu = true })
                     .padding(horizontal = 16.dp, vertical = 10.dp), horizontalAlignment = Alignment.End) {
-                    Text(q["text"].s, style = MaterialTheme.typography.bodyMedium, color = y.dim, maxLines = 6, overflow = TextOverflow.Ellipsis)
+                    val cards = q["cards"].arr
+                    if (cards.isEmpty()) Text(q["text"].s, style = MaterialTheme.typography.bodyMedium, color = y.dim, maxLines = 6, overflow = TextOverflow.Ellipsis)
+                    else for (c in cards)   // (another conversation's report: what it is and from whom)
+                        Text(L(c["how"].str ?: c["label"].s) + " · " + cardFrom(c), style = MaterialTheme.typography.bodySmall, color = y.dim, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Text(L("mobile-queued"), style = MaterialTheme.typography.labelSmall, color = y.faint)
                 }
                 DropdownMenu(menu, onDismissRequest = { menu = false }) {
@@ -483,7 +486,10 @@ fun ItemView(thread: Long, seq: Int, kind: Int, live: Boolean, estimate: Dp = 28
     AnimatedContent(it["loaded"].bool, transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(90)) }, label = "item") { loaded ->
         if (!loaded) { SkeletonLines(estimate, bubble = kind == IT.USER || kind == IT.STEER); return@AnimatedContent }
         when (kind) {
-            IT.USER, IT.STEER -> Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            IT.USER, IT.STEER -> if (it["cards"].arr.isNotEmpty()) {   // (another conversation's words, not a person's: Own.kt)
+                val presenter = LocalActivityPresenter.current
+                MessageCards(thread, it["cards"].arr, it["text"].s) { id -> presenter?.shown = false; Nav.follow(id) }
+            } else Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 var menu by remember { mutableStateOf(false) }
                 Box(Modifier.padding(start = 48.dp)) {
                     Text(it["text"].s, style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 22.sp), color = y.ink,
@@ -507,7 +513,7 @@ fun ItemView(thread: Long, seq: Int, kind: Int, live: Boolean, estimate: Dp = 28
                 if (conv?.tr?.get(seq) == true) TranslationView(thread, seq)
             }
             IT.THOUGHT -> ThoughtRow(it["text"].s, live, open) { open = !open }
-            IT.TOOL -> ToolLine(it, open) { open = !open }
+            IT.TOOL -> ToolLine(thread, it, open) { open = !open }
             IT.PERMISSION -> Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(if (it["resolved"].bool) Icons.Outlined.VerifiedUser else Icons.Filled.PanTool, null,
                     tint = if (it["resolved"].bool) y.dim else y.wait, modifier = Modifier.size(15.dp))
@@ -576,6 +582,7 @@ fun toolIcon(tk: String): ImageVector = when (tk) {
 
 /** a row's words: the verb in its state's tense (dim) and its object; the detail's own words instead when it has them */
 fun rowWords(r: J): Pair<String, String> {
+    if (!r["arg_name"].isNull) return ownWords(r)   // (one of YCode's own tools: Own.kt)
     r["about"].str?.let { return it to "" }
     val verb = r["verb"].str?.let { L(it) } ?: ""
     var arg = r["arg"].s
@@ -585,6 +592,7 @@ fun rowWords(r: J): Pair<String, String> {
 
 /** what the detail adds at the right: how it ended, how long, an edit's counts, a read's lines, a search's finds */
 fun rowMeta(r: J): String {
+    if (!r["arg_name"].isNull) return ownMeta(r)
     val parts = mutableListOf<String>()
     if (r["interrupted"].bool) parts.add(L("chat-tool-interrupted"))
     else if (r["exit"].int != 0 && !r["exit"].isNull) parts.add(L("chat-tool-exit", "n" to r["exit"].int))
@@ -623,15 +631,20 @@ fun RowLine(icon: ImageVector, verb: String, arg: String, meta: String = "", mar
 
 /** a tool call: its row; opened, the command whole, the edit's diffs, the output's last lines */
 @Composable
-private fun ToolLine(it: J, open: Boolean, toggle: () -> Unit) {
+private fun ToolLine(thread: Long, it: J, open: Boolean, toggle: () -> Unit) {
     val r = it["row"]
     val child = it["child"].i64
     val (verb, arg) = rowWords(r)
     val d = it["detail"]
     val presenter = LocalActivityPresenter.current
     val more = !d.isNull || !(it["input"].str ?: "").isEmpty() || !(it["output"].str ?: "").isEmpty()
+    val own = it["own"]
+    val to = if (own["now"].isNull || own["thread"].i64 == thread) 0L else own["thread"].i64   // (a conversation the row is about, still there: a tap goes to it)
+    val follow = { id: Long -> presenter?.shown = false; Nav.follow(id) }   // (from a sub-agent's conversation in the sheet: over the page under it)
     Column(Modifier.animateContentSize(tween(160)), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        RowLine(toolIcon(r["tk"].s), verb, arg, rowMeta(r), r["mark"].int, r["shimmer"].bool,
+        if (to > 0) OwnTap({ follow(to) }, if (more) toggle else null, if (own["card"].bool) "own-card" else "own-row") {
+            if (own["card"].bool) SentCard(own, r) else RowLine(toolIcon(r["tk"].s), verb, arg, rowMeta(r), r["mark"].int, r["shimmer"].bool, chevron = false)
+        } else RowLine(toolIcon(r["tk"].s), verb, arg, rowMeta(r), r["mark"].int, r["shimmer"].bool,
             chevron = if (child > 0) false else if (more) open else null,
             modifier = Modifier.clickable(enabled = child > 0 || more) {
                 if (child > 0 && presenter != null) presenter.go(ActRoute.Sub(child)) else toggle()   // (its own conversation, in the sheet)
@@ -639,11 +652,13 @@ private fun ToolLine(it: J, open: Boolean, toggle: () -> Unit) {
         if (open) Column(Modifier.padding(start = 23.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             val files = d["files"].arr
             val line = d["cmd"]["line"].str
-            if (line != null) Block("$ $line")
+            val named = own["threads"].arr.isNotEmpty()
+            if (named) OwnList(own, follow)   // (instead of the table the agent read)
+            else if (line != null) Block("$ $line")
             else if (!it["input"].str.isNullOrEmpty() && files.isEmpty()) Block(it["input"].s, lines = 8)
             for (f in files.take(4)) f["diff"].str?.let { DiffBlock(if (files.size > 1) f["path"].str else null, it) }
             val o = it["output"].str
-            if ((files.isEmpty() || r["mark"].int == 3) && !o.isNullOrEmpty()) Block(o, lines = 12, tail = r["mark"].int == 1)
+            if ((files.isEmpty() || r["mark"].int == 3) && !named && !o.isNullOrEmpty()) Block(o, lines = 12, tail = r["mark"].int == 1)
         }
     }
 }
@@ -822,8 +837,10 @@ private fun AskCard(thread: Long, ask: J, agent: String, more: Int) {
     Column(Modifier.padding(horizontal = Space.card).padding(bottom = 6.dp).fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(y.bubble)
         .border(1.dp, y.line.copy(alpha = 0.6f), RoundedCornerShape(26.dp)).padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(L("mobile-ask-kind") + if (more > 0) " · " + L("mobile-ask-more", "n" to more) else "", style = MaterialTheme.typography.labelMedium, color = y.dim)
-        Text(coreText(ask["title"].s), style = MaterialTheme.typography.titleSmall, color = y.ink, maxLines = 3, overflow = TextOverflow.Ellipsis)
-        ask["detail"].str?.takeIf { it.isNotEmpty() }?.let { d ->
+        Text(askTitle(ask), style = MaterialTheme.typography.titleSmall, color = y.ink, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        val own = ask["own"]
+        if (!own.isNull) { if (own["rows"].arr.isNotEmpty() || own["cut"].bool) OwnAskRows(own, ask["detail"].s) }
+        else ask["detail"].str?.takeIf { it.isNotEmpty() }?.let { d ->
             Box(Modifier.fillMaxWidth().heightIn(max = 96.dp).clip(RoundedCornerShape(10.dp)).background(y.code).verticalScroll(rememberScrollState()).padding(9.dp)) {
                 SelectionContainer { Text(d, fontFamily = FontFamily.Monospace, fontSize = 11.5.sp, color = y.ink) }
             }

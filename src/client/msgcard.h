@@ -3,8 +3,8 @@
  * "worktree", "branch", "ended", "body_at", "body_len", "cut", "dirty", "ahead", "git_late"}). Pure: no CUI, no files; tests/fuzz/fuzz_msgcard.c. The
  * input is read back from the database, so it is taken as outside input: every string cut to its field (at a whole UTF-8
  * character), a body outside the text read as none. */
-#ifndef YC_UI_MSGCARD_DATA_H
-#define YC_UI_MSGCARD_DATA_H
+#ifndef YC_CLIENT_MSGCARD_H
+#define YC_CLIENT_MSGCARD_H
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>

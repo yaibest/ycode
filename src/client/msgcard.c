@@ -1,5 +1,5 @@
-/* J60: a message's cards read from its item's input (msgcard_data.h). */
-#include "ui/views/msgcard_data.h"
+/* J60: a message's cards read from its item's input (msgcard.h). */
+#include "client/msgcard.h"
 #include <string.h>
 #include <yyjson.h>
 

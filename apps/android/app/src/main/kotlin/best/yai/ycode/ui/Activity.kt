@@ -336,7 +336,7 @@ fun ParentWaits(parent: Long, go: () -> Unit) {
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             Text(L("mobile-sub-waiting"), style = MaterialTheme.typography.labelLarge, color = y.ink)
-            t["ask"]["title"].str?.let { Text(coreText(it), style = MaterialTheme.typography.bodySmall, color = y.dim, maxLines = 2) }
+            t["ask"]["title"].str?.let { Text(askTitle(t["ask"]), style = MaterialTheme.typography.bodySmall, color = y.dim, maxLines = 2) }
         }
         Text(L("mobile-sub-waiting-go"), style = MaterialTheme.typography.labelLarge, color = y.accent)
     }

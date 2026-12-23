@@ -75,7 +75,7 @@ CMake：`ycode_client` 是静态库（base、proto、`os/fs.c`、`src/client/` �
 | `threads:<项目>` | `threads [...]`（最新的在前，最多 `YCC_THREADS_LISTED` 2000 条，`more` 是没列出的条数；子 agent 自己的会话不列） |
 | `thread:<id>` | 会话的字段（标题、agent、状态、错误、分支、等你的数量、轮数、当前轮开始时间、未看、置顶 / 归档 / 稍后、`ask {seq, title, options, detail}`）加上 `indexed`、`count`、`page_items`（64）、`last_seq`、`configs`（agent 的选项，ACP configOptions 原样）、`queue`、`usage` |
 | `page:<id>:<n>` | 第 n 页 64 条的 `entries [{seq, kind, status, resolved}]`（不带文字，流式时不变） |
-| `item:<id>:<seq>` | 一条条目：kind、status、`loaded`，有内容时 `text`、`title`、`input`、`output`、`detail` |
+| `item:<id>:<seq>` | 一条条目：kind、status、`loaded`，有内容时 `text`、`title`、`input`、`output`、`detail`；YCode 自己的工具和别的会话发来的消息另有 `own`、`cards`（见下面“YCode 自己的工具”） |
 | `agents` | agent 目录（`RK_AGENTS` 原样） |
 
 **为什么按条目分**：流式回复时每批 token 只让正在长的那一条（`item:…`）变，`page:…` 和 `thread:…` 不变，应用在主线程上只解一份小文档。
@@ -494,6 +494,20 @@ C 库为此加了：`inbox` 视图（所有项目的会话分好组，`count_wai
 - 没有真机：扫码、相册附图、换网络、切后台再回来、经平台中转都只在模拟器上或还没走过。
 - Play 上架：签名密钥、Play Console 的应用记录和数据安全表、内部测试轨道，都要账号持有人做。
 - Play 上架：要先在 Play Console 建 `best.yai.ycode` 的应用、开 Play 应用签名、生成上传密钥并放进 secrets（见 `docs/releasing.md`）。
+
+## YCode 自己的工具（第 25 批第 6 步，2026-12-23）
+
+设计在 `docs/design/agent/own-tools.md` 的 OT12。会话里 YCode 自己的工具（派活、读会话、发消息、工作树、服务器、bot 的）在手机上也说人话；说的是哪个会话，点那一行就进那个会话。
+
+- **数据**：`item:<会话>:<seq>` 多了三样。
+  - `row` 换成“怎么说”的几个部件（`client/ownsay.h`，和窗口同一份）：`verb` 是文案 id，`name`（或 `name_id` 加 `name_n`，对象没了时的“会话 12”）和 `n` 放进它里面，`arg` 跟在后面（`arg_name` 为真时后面跟的是名字），`how` 加 `how_n` 是结尾，`ms` 用时（`took_first`：时间写在前面）。**有 `arg_name` 就是自家的工具**，别的工具没有这个字段。
+  - `own`：`thread` 是它说的那个会话，`now` 是那个会话现在怎么样（标题、agent、在跑、等你、分支、改了几个文件；已经删了是 null），`card` 为真画成卡片，`threads` 是列出来的会话（`more` 是没带上的个数）。那个会话变了，这一条的文档也重写（`ycc_view_use` 返回的数里算上它），卡片不用另外订阅。
+  - `cards`：别的会话发来的消息（报告、任务、追加的指令、进度、提问）拆成卡片，和窗口同一份 `client/msgcard.c`；排着队的消息（`thread:<id>` 的 `queue`）也有。`label`、`how` 是文案 id，`text` 是正文。
+- **审批**：`thread:<id>` 的 `ask` 多一个 `own`：`kind`（文案 id）、`about` 是一句话的标题，`rows` 是每个参数一行（`label` 是文案 id，没有就用 `key`，agent 自己的叫法；`text` 加 `var` 是把值放进去的文案；`block` 单独占一块）。`cut` 为真是参数没拿全，界面写明并照原样显示开头。不是自家的工具时 `own` 是 null，照旧显示 `detail`。
+- **派活那一行不进折叠组**（`rows:` 里带 `handed`）：和窗口一样，派出去的活一直看得见。
+- **界面**：`UI/Own.swift`、`ui/Own.kt`。点会话类的行：那个会话就在下面的话退回去，不然压在上面（`Nav.follow`），所以从派出去的会话点“任务”卡片是回到派活的那个，不会越叠越深。点了去别处的行，参数和答复在长按菜单的“详情”里；列出会话的行展开是一个个能点的会话，不再显示给 agent 看的那张表。
+- **和窗口不同的地方**：服务器、工作树、bot 的行只说，不跳转；连着派了几个活时各画一张卡，不合成一组；派活的审批里不写新工作树的分支名和安装命令（手机没有这两样数据）。
+- **测试**：`ycode_client_unit` 的 `test_own`（各种字段、对象没了、会话变了以后重写、排队的卡片）、`fuzz_client`。界面的是 iOS 的 `testOwnTools`、Android 的 `FlowTest#ownTools`：发一句 “phone own tools”，mock Claude 真的派活、读、列、再发一条要批准的消息，查审批里有消息全文、报告卡片、从卡片和行来回跳。主机用 `tools/android-test.sh --host-only`；iOS 的“新会话”类测试要主机里先有一个会话。Android 加 `-e YCODE_SHOTS 1` 把每一步截图存到应用的外部目录。
 
 ## 还没做
 

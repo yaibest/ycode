@@ -38,8 +38,6 @@ void ui_own_sent_many(cui_ctx *ui, ui_thread *t, int head, int n);   /* items[he
 void ui_own_thread_row(cui_ctx *ui, ui_thread *t, int64_t id, const char *otherwise);   /* a conversation's row, clicked: beside t; otherwise: its words once it is gone */
 
 /* views/ownsrv.c: those that did something on a server (OT8), for ownrow.c */
-bool ui_ownsrv_is(int tool);
-void ui_ownsrv_phrase(const ui_item *it, const yc_own *o, bool running, bool bad, kit_tool_row *rp);
 bool ui_ownsrv_goes(const ui_thread *t, const yc_own *o, const char **tip);   /* a click on its row goes somewhere: where, for the tooltip */
 void ui_ownsrv_go(const ui_thread *t, const yc_own *o);
 int ui_ownsrv_buttons(const yc_own *o);                      /* how many at a hovered row's end */
@@ -48,8 +46,6 @@ void ui_ownsrv_links(cui_ctx *ui, const yc_own *o);          /* the same under a
 void ui_ownsrv_host_row(cui_ctx *ui, const yc_own *o, int k);
 
 /* views/ownbot.c: a bot's own tools (OT9), for ownrow.c */
-bool ui_ownbot_is(int tool);
-void ui_ownbot_phrase(const ui_item *it, const yc_own *o, bool running, bool bad, kit_tool_row *rp);
 bool ui_ownbot_goes(const ui_thread *t, const yc_own *o, const char **tip);
 void ui_ownbot_go(const ui_thread *t, const yc_own *o);
 bool ui_ownbot_carded(const ui_thread *t, const yc_own *o);  /* it is the card of what it made or asked */

@@ -1,6 +1,8 @@
 /* A row of ycode's own tools read back (client/owntool.h): its title, arguments, answer and detail are what an agent wrote and
  * what a database gave back. The input is the four of them, a 0x1F between; every field stays in its room and on whole
  * characters, every list in its cap, every number an id or none. */
+#include "client/ownask.h"
+#include "client/ownsay.h"
 #include "client/owntool.h"
 #include <stdint.h>
 #include <stdlib.h>
@@ -32,6 +34,30 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     int tool = yc_own_tool_of(part[0], part[3]);
     if (tool < 0 || tool >= YC_OWN_COUNT) abort();
     yc_own_hands_out(part[1], part[1] ? strlen(part[1]) : 0, tool, part[3]);
+
+    /* what its row says: its strings in their room, an id for every way it stands (the ids are texts: tests/unit) */
+    for (int st = 0; is && st < 5; st++) {
+        yc_own_say s;
+        yc_own_say_of(&o, &(yc_own_row){ st, part[0], part[2], (size & 1) != 0, part[1], -1 }, &s);
+        if (strnlen(s.name, sizeof s.name) == sizeof s.name || strnlen(s.arg, sizeof s.arg) == sizeof s.arg || s.mark < 1 || s.mark > 4) abort();
+        if (!s.verb && o.tool != YC_OWN_SSH_EXEC) abort();
+    }
+    {   /* a request with those arguments: a row for each, all of them in the pool */
+        yyjson_doc *d;
+        yc_own_asked a = yc_own_ask_read(part[0], part[1], part[1] ? strlen(part[1]) : 0, &d);
+        static yc_own_ask_rows b;
+        yc_own_ask_rows_of(&a, NULL, &b);
+        if (b.n < 0 || b.n > YC_OWN_ASK_ROWS || (a.cut && a.args)) abort();
+        if (yyjson_obj_size(a.args) && !b.n) abort();
+        for (int i = 0; i < b.n; i++) {
+            if (!b.r[i].label && !b.r[i].key[0]) abort();
+            if (b.r[i].at >= b.pool.len || b.r[i].at + strlen(b.pool.p + b.r[i].at) >= b.pool.len) abort();
+        }
+        yc_own_ask_short s;
+        yc_own_ask_short_of(&a, &s);
+        if (a.tool && !s.kind) abort();
+        yyjson_doc_free(d);
+    }
 
     int lines = yc_own_lines(part[2]);
     size_t n;

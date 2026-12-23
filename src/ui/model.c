@@ -8,7 +8,7 @@
 #include "proto/items.h"
 #include "client/res.h"
 #include "client/owntool.h"
-#include "ui/views/msgcard_data.h"
+#include "client/msgcard.h"
 #include "text/searchmatch.h"
 #include "ui/ui_internal.h"
 #include "ui/servers.h"

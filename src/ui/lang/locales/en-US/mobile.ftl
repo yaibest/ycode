@@ -315,3 +315,5 @@ mobile-translate-into = Replies translated into { $lang }
 mobile-selected = { $n } selected
 mobile-select = Select
 mobile-clear = Clear
+# plan 25: a row of ycode's own tools that goes to a conversation: its arguments and answer, from its long press
+mobile-own-details = What went in and what came out

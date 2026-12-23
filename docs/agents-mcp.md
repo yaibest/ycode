@@ -41,6 +41,7 @@
 - **不放进答复**，agent 看不到；也**不信答复里带回来的 `_meta`**（别的 MCP 服务也能写）。答复不用 `structuredContent`：Claude Code 会拿它代替正文。
 - 一个 `own` 最多 4 KB：超了先截短数组，再丢名字、路径。
 - 读它的是 `client/owntool.c`（窗口和手机共用，`fuzz_owntool`）；没有 `own` 的旧条目从标题、参数、答复里认。
+- **怎么说**在 `client/ownsay.c`：给出文案的 id（正在 / 已经两种说法）、放进去的名字和数、后面跟着什么、结尾写什么，不拼句子，窗口和手机各用自己的语言拼。**审批列什么**在 `client/ownask.c`：遍历参数，一个参数一行，不认识的用它自己的名字。加一个工具时改这两处加 `owntool.c` 的表，再加文案，两边就都有了；`tests/unit/test_owntool.c` 检查每个文案 id 都存在。
 - **bot 的工具**：做之前 `yc_owncall_now(call)` 记下是哪一次调用，要加卡片时 `yc_owncall_card` 看这一行在不在：在就把自动化或问题的编号写进 `own`，行就是卡片；不在才加便条。`end="waiting"` 是等主人同意。
 - **从东西找回那一行**：`RK_OWN_AT`（id 是会话，path `log=<记录>` 或 `thread=<会话>`），先看内存里最后 400 行，再查数据库（`yc_store_find_row`），连它的子线程一起找。
 - Codex 的结果原来是一层 `{"content":[…]}`，YAgent 0.8 起取出文字；问“能不能调用”时标题写成“服务: 工具”，参数放进详情（0.8.1）。

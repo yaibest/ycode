@@ -80,7 +80,7 @@
  *     whatsnew.c  "What's new": the changelog compiled in (whatsnew_data.c from changelog/), told once after an update
  *     ownrow.c    plan 25: ycode's own tools' rows, threads sent out as cards, lists to click (chat_internal.h: what it shares with chat.c)
  *     treecard.c  plan 25: a worktree the agent made, as a card in the conversation; which folder it works in
- *     msgcard.c   J60: a message from another thread (a report, a task) as cards; msgcard_data.c reads them (pure, fuzzed)
+ *     msgcard.c   J60: a message from another thread (a report, a task) as cards; client/msgcard.c reads them (pure, fuzzed)
  *     mdtext.c    the conversation's Markdown (answers, reports, translations, cards): its options, its links followed
  *     reswait.c   a resource not here yet: placeholders while it is on its way, why and "try again" when it cannot be had
  *     codeblock.c the conversation's code blocks: the editor's colors on group_bg, copy on hover, long ones folded

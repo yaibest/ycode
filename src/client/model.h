@@ -45,6 +45,9 @@ typedef struct {
     uint64_t ver;
     uint32_t text_len, lines, out_full;
     bool loaded;              /* its content is here (text ... detail) */
+    bool handed;              /* a card that stays in sight, out of a run of tool calls (client/owntool.h); kept when the content goes */
+    unsigned char own;        /* YC_OWN_*: a call of one of ycode's own tools, 0 not one */
+    int64_t about;            /* the conversation that call is about, 0 none */
     yb_buf text;
     char *title, *input, *output, *detail;
 } cm_item;

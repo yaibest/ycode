@@ -360,7 +360,7 @@ struct ThreadRow: View {
     private var subtitle: String {
         var parts: [String] = []
         if showProject, let p = t["project_name"].str { parts.append(p) }
-        if let a = t["ask"]["title"].str { parts.append(coreText(a)) }
+        if t["ask"]["title"].str != nil { parts.append(askTitle(t["ask"])) }
         else if t["status"].s == "error", let e = t["error"].str { parts.append(coreText(e)) }
         else if t["status"].s == "running" || t["status"].s == "starting" { parts.append(L("mobile-status-running")) }
         else if t["bg_agents"].int > 0 { parts.append(L("chat-agents-running", ["n": t["bg_agents"].int])) }

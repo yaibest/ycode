@@ -111,7 +111,7 @@
 - **core 存结构**：一条来自别的会话的消息，在用户条目的 `input` 里放一个卡片数组（JSON，`core.c` 的 `yc_card_json`）：`kind`（`report` 报告、`task` 任务、`more` 追加的指令、`taken` 人接管了）、来自哪个会话（`thread`、`title`、`role`、`agent`）、那边生效的模型和思考（取自 `config_now`，J59）、上下文（`used` / `size`）；报告还有结束方式（`end`：done / error / stopped / waiting）、这一轮用时（`secs`，`state.c` 结束一轮时记在 `last_turn_secs`）、工作树和分支（只在它有自己的工作树时写）、改过的文件数；`ended` 是 core 的时间；`body_at` / `body_len` 是正文（子会话最后一段回复，或任务原文）在条目文字里的位置，截断时 `cut` 是原长。正文不另存一份。
   - 报告：`mcp.c` 的 `report()` 交出回复在它文字里的位置和文件数，`yc_queue_report(t, text, &card)` 合并时把后来的卡片接在数组后面、`body_at` 加上前面文字的长度。任务：`yc_new_thread` 用发起者做卡片；追加的指令：`yc_driven_send`；人接管：`take_over`。经 `msg_cards`（和 `msg_from` 一样的静态量）进队列条目的 `cards`，出队时 `cmd_prompt` 把它放进用户条目的 `input`（有附件时不放：两者不会同时有）。
   - 队列存盘时带上 `cards` 和 `reports`（之前重启后报告变成普通消息、不再合并；`notify` 等其余的链状态留给 J56）。
-- **界面**（`views/msgcard.c`，读卡片在 `views/msgcard_data.c`，纯函数，`fuzz_msgcard`）：`chat.c` 画用户条目前先问 `ui_msgcard_item`，有卡片就不画人的气泡。每张卡片：
+- **界面**（`views/msgcard.c`，读卡片在 `client/msgcard.c`（窗口和手机共用），纯函数，`fuzz_msgcard`）：`chat.c` 画用户条目前先问 `ui_msgcard_item`，有卡片就不画人的气泡。每张卡片：
   - 头一行（窄时换行，不挤出去）：角色的头像或 agent 的标志和名字（任务、追加的指令写“来自 X”），种类，结束方式（完成绿、出错红、在等你黄），模型 · 思考，用时，上下文（`kit_count_text`）；
   - 有工作树时一行分支和改过的文件数；
   - 正文用 `cui_markdown`，折叠时高 200、“展开全部”后最多 560、在自己的滚动区里，高度取上一帧量到的内容高度和上限里较小的那个，`kit_fold_progress` 动画；截断的写“只显示到这里（全文 N），其余在它的会话里”；

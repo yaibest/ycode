@@ -3,8 +3,8 @@
  * it is from (the role's avatar or the agent's mark, its name), what kind, the model and thinking in effect there, how a
  * report's turn ended, how long it took, its context, then its branch and files, then its body as markdown (folded past
  * KIT_CARD_BODY_SHUT, opened up to KIT_CARD_BODY_OPEN in a scroll of its own). The cards come from the item's input
- * (msgcard_data.c), read once per item and kept (MSG_CACHE); the numbers are the core's, as of when it was sent. */
-#include "ui/views/msgcard_data.h"
+ * (client/msgcard.c), read once per item and kept (MSG_CACHE); the numbers are the core's, as of when it was sent. */
+#include "client/msgcard.h"
 #include "ui/views/chat_internal.h"
 #include <ykit/kit.h>
 #include <ykit/msgcard.h>

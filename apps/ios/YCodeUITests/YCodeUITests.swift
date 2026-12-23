@@ -459,6 +459,52 @@ final class YCodeUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "sub-agent is done")).firstMatch.waitForExistence(timeout: 20), "answered: it goes on")
     }
 
+    /// YCode's own tools (plan 25 step 6): a conversation sent out is a card, a row about it goes to it, the request to
+    /// write to it lists what is sent; its report is a card too, whose head goes to it; from there back to the first.
+    func testOwnTools() throws {
+        guard ProcessInfo.processInfo.environment["YCODE_SHOTS"] == nil else { throw XCTSkip("device shots run") }
+        let app = launch(open: "draft")
+        pickAgent(app, "mock-claude")
+        let composer = app.textViews["composer"].exists ? app.textViews["composer"] : app.textFields["composer"]
+        composer.tap()
+        composer.typeText("phone own tools")
+        app.buttons["send"].tap()
+        let rows = app.descendants(matching: .any)["ask-own"].firstMatch
+        XCTAssertTrue(rows.waitForExistence(timeout: 40), "the request's own rows")
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Say what it returns")).firstMatch.exists, "the whole message")
+        shot(app, "own-ask")
+        app.buttons["ask-allow"].tap()
+        let head = app.buttons["card-head"].firstMatch
+        XCTAssertTrue(head.waitForExistence(timeout: 40), "its report, a card")
+        sleep(2)
+        shot(app, "own-report")
+        let card = app.buttons["own-card"].firstMatch
+        for _ in 0..<6 where !(card.exists && card.isHittable) { app.swipeDown(); usleep(600_000) }
+        XCTAssertTrue(card.exists, "the conversation sent out, a card")
+        shot(app, "own-card")
+        card.tap()
+        let task = app.buttons["card-head"].firstMatch   // (its own page: the task it was given, from the first)
+        XCTAssertTrue(task.waitForExistence(timeout: 20), "in it")
+        sleep(1)
+        shot(app, "own-there")
+        for _ in 0..<6 where !(task.exists && task.isHittable) { app.swipeDown(); usleep(600_000) }
+        task.tap()   // (back to the one that sent it: not a third page on top)
+        XCTAssertTrue(app.buttons["own-card"].firstMatch.waitForExistence(timeout: 20), "back at the first")
+        let run = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@ OR label CONTAINS %@", "3 个工具", "3 tools")).firstMatch   // (the turn's calls, folded)
+        for _ in 0..<6 where !(run.exists && run.isHittable) { app.swipeDown(); usleep(600_000) }
+        run.tap()
+        let row = app.descendants(matching: .any)["own-row"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "a row about it")
+        let list = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@ OR label CONTAINS %@", "列出", "isted")).firstMatch
+        XCTAssertTrue(list.exists, "the list's row")
+        list.tap()
+        sleep(1)
+        shot(app, "own-row")
+        row.tap()
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "quick rich markdown")).firstMatch.waitForExistence(timeout: 20), "the row goes to it")
+        shot(app, "own-row-there")
+    }
+
     /// Put away past the grace (the link let go while in the background) and back: the page as it was at once, the link
     /// up again by itself, sending works. (YCODE_AWAY: seconds away, 45 by default; on the phone too.)
     func testBackground() throws {

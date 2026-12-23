@@ -1,4 +1,5 @@
 #include "client/model.h"
+#include "client/owntool.h"
 #define YCC_CMDS_MAX (256u << 10)   /* a session's "/" commands kept at most (JSON, not cut): past it none, its agent's last list shown */
 #define YCC_BG_MAX (64u << 10)   /* a summary's background lines kept at most (the core sends far less): past it cut */
 #include "client/res.h"
@@ -64,6 +65,19 @@ static void item_unload(cm_item *it) {
     free(it->title); free(it->input); free(it->output); free(it->detail);
     it->title = it->input = it->output = it->detail = NULL;
     it->loaded = false;
+}
+
+/* what a tool's row is, worked out once as its content comes (plan 25): its entry says it, and what it is about is watched */
+static void item_own(cm_thread *t, cm_item *it) {
+    bool was = it->handed;
+    it->own = it->kind == IT_TOOL ? (unsigned char)yc_own_tool_of(it->title, it->detail) : 0;
+    it->handed = it->kind == IT_TOOL && yc_own_hands_out(it->text.p, it->text.len, it->own, it->detail);
+    it->about = 0;
+    if (it->own) {
+        static yc_own o;
+        if (yc_own_read(it->title, it->input, it->output, it->detail, &o)) it->about = o.thread;
+    }
+    if (was != it->handed) dirtyf("page:%lld:*", (long long)t->id, 0);   /* (a run may begin on another page) */
 }
 
 static void items_free(cm_thread *t, thread_x *x) {
@@ -219,6 +233,7 @@ static void items_changed(const ui_res *r) {
             j++;
             if (old->loaded && old->ver >= e.ver) { *it = *old; continue; }
             item_unload(old);
+            it->handed = old->handed; it->own = old->own; it->about = old->about;   /* (till its content comes again) */
         }
         it->seq = e.seq;
         it->kind = e.kind;
@@ -291,6 +306,8 @@ static bool page_fill(cm_thread *t, int p, const page *pg) {
         it->lines = q->e.lines;
         it->out_full = q->e.out_full;
         it->loaded = true;
+        item_own(t, it);
+        if (it->seq == t->ask_seq || it->own) dirtyf("thread:%lld", (long long)t->id, 0);   /* (a request's arguments may be there only) */
         dirtyf("item:%lld:%lld", (long long)t->id, it->seq);
         dirtyf("page:%lld:%lld", (long long)t->id, (long long)p);   /* (its runs count the kinds the content says) */
     }
@@ -621,6 +638,7 @@ void cmodel_apply(const yc_msg *m) {
         it->text_len = (uint32_t)it->text.len;
         it->lines = yc_count_lines(it->text.p, it->text.len);
         it->loaded = true;
+        item_own(t, it);
         xof(t)->use[at].used = tick;
         ui_res_note_ver(ui_rkey(RK_ITEMS, t->id), m->ver);
         dirtyf("item:%lld:%lld", (long long)t->id, m->seq);

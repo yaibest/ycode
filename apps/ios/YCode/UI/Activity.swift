@@ -288,7 +288,7 @@ struct ParentWaits: View {
                         Image(systemName: "hand.raised.fill").font(.system(size: 13)).foregroundStyle(Theme.wait)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(L("mobile-sub-waiting")).font(.footnote.weight(.semibold)).foregroundStyle(Theme.ink)
-                            if let a = t["ask"]["title"].str { Text(coreText(a)).font(.caption).foregroundStyle(Theme.dim).lineLimit(2) }
+                            if t["ask"]["title"].str != nil { Text(askTitle(t["ask"])).font(.caption).foregroundStyle(Theme.dim).lineLimit(2) }
                         }
                         Spacer(minLength: 4)
                         Text(L("mobile-sub-waiting-go")).font(.footnote.weight(.semibold)).foregroundStyle(Theme.accent)

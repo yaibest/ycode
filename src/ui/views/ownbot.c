@@ -6,44 +6,6 @@
 #include "ui/views/chat_internal.h"
 #include <string.h>
 
-bool ui_ownbot_is(int tool) { return tool >= YC_OWN_AUTOS && tool <= YC_OWN_REPLY; }
-
-typedef struct { int now, done, fail, asked; } words;   /* asked: its owner is to agree first ("waiting"), -1 not one that is */
-static const words WORDS[] = {   /* from YC_OWN_AUTOS */
-    { TR_chat_own_autos_now, TR_chat_own_autos_done, TR_chat_own_autos_fail, -1 },
-    { TR_chat_own_auto_new_now, TR_chat_own_auto_new_done, TR_chat_own_auto_new_fail, TR_chat_own_auto_new_ask },
-    { TR_chat_own_auto_change_now, TR_chat_own_auto_change_done, TR_chat_own_auto_change_fail, TR_chat_own_auto_change_ask },
-    { TR_chat_own_auto_delete_now, TR_chat_own_auto_delete_done, TR_chat_own_auto_delete_fail, TR_chat_own_auto_delete_ask },
-    { TR_chat_own_ask_now, TR_chat_own_ask_done, TR_chat_own_ask_fail, -1 },
-    { TR_chat_own_purpose_now, TR_chat_own_purpose_done, TR_chat_own_purpose_fail, TR_chat_own_purpose_ask },
-    { TR_chat_own_remember_now, TR_chat_own_remember_done, TR_chat_own_remember_fail, TR_chat_own_remember_ask },
-    { TR_chat_own_forget_now, TR_chat_own_forget_done, TR_chat_own_forget_fail, -1 },
-    { TR_chat_own_reply_now, TR_chat_own_reply_done, TR_chat_own_reply_fail, -1 },
-};
-
-static bool is_auto(int tool) { return tool == YC_OWN_AUTO_NEW || tool == YC_OWN_AUTO_CHANGE || tool == YC_OWN_AUTO_DELETE; }
-
-static void first_line(char *out, size_t cap, const char *s) {
-    s += strspn(s, " \n\r\t");
-    size_t n = strcspn(s, "\r\n");
-    if (n >= cap) n = yb_utf8_cut(s, n, cap - 1);
-    memcpy(out, s, n);
-    out[n] = 0;
-}
-
-void ui_ownbot_phrase(const ui_item *it, const yc_own *o, bool running, bool bad, kit_tool_row *rp) {
-    const words *w = &WORDS[o->tool - YC_OWN_AUTOS];
-    bool asked = !running && !bad && w->asked >= 0 && !strcmp(o->end, "waiting");
-    rp->icon = o->tool == YC_OWN_AUTOS ? KIT_TK_LIST : KIT_TK_OTHER;
-    rp->mark = running ? 1 : bad ? 3 : 2;
-    rp->verb[0] = rp->arg[0] = rp->meta[0] = 0;
-    char to[64];
-    yb_snprintf(to, sizeof to, "%s", o->tool != YC_OWN_REPLY ? "" : o->name[0] ? o->name : TR(chat_own_reply_there));   /* (the channel's name comes with its end) */
-    yc_tr_fmt(rp->verb, sizeof rp->verb, running ? w->now : bad ? w->fail : asked ? w->asked : w->done, 1, (const yc_targ[]){ TS("name", to) });
-    if (bad) first_line(rp->arg, sizeof rp->arg, it->output ? it->output : "");
-    else if (o->tool != YC_OWN_AUTOS) first_line(rp->arg, sizeof rp->arg, is_auto(o->tool) && o->name[0] ? o->name : o->line);
-}
-
 /* ---- where they go ---- */
 
 bool ui_ownbot_goes(const ui_thread *t, const yc_own *o, const char **tip) {

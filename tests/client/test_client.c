@@ -960,6 +960,141 @@ static void test_questions(void) {
     yyjson_doc_free(d);
 }
 
+static yyjson_val *at(yyjson_doc *d, const char *a, const char *b) {
+    yyjson_val *x = yyjson_obj_get(yyjson_doc_get_root(d), a);
+    return b ? yyjson_obj_get(x, b) : x;
+}
+static bool is(yyjson_val *v, const char *s) { return yyjson_equals_str(v, s); }
+static void item_ev(int64_t thread, int seq, int kind, int status, const char *text, const char *title, const char *input, const char *output, const char *detail) {
+    static uint64_t ver = 100;
+    yc_msg *m = ev(EV_ITEM);
+    m->thread = thread; m->seq = seq; m->i1 = kind; m->i2 = status; m->ver = ++ver;
+    m->s1 = yb_strdup(text); m->s2 = yb_strdup(title); m->s3 = yb_strdup(input); m->s4 = yb_strdup(output);
+    if (detail) { m->blob = yb_strdup(detail); m->nblob = strlen(detail); }
+    apply(m);
+}
+
+/* plan 25 OT12: a call of ycode's own tools says what it was about and how that does now; work handed out is not in a run;
+ * a message from another conversation has its cards; a request lists every argument */
+static void test_own(void) {
+    cmodel_reset();
+    cmodel_res_kinds();
+    yc_msg *m = ev(EV_PROJECT);
+    m->project = 1; m->s1 = yb_strdup("demo"); m->s2 = yb_strdup("/p/demo");
+    apply(m);
+    static const char *const titles[] = { "asks for it", "does it" };
+    for (int i = 0; i < 2; i++) {
+        m = ev(EV_THREAD);
+        m->thread = 60 + i; m->project = 1; m->s1 = yb_strdup(titles[i]); m->s2 = yb_strdup("mock");
+        apply(m);
+    }
+    yb_buf idx = { 0 };
+    for (int i = 0; i < 7; i++) {
+        yc_index_entry e = { .seq = i + 1, .kind = i == 0 || i == 6 ? IT_USER : IT_TOOL, .status = i ? 2 : 0, .ver = 1 };
+        yc_index_put(&idx, &e);
+    }
+    yc_msg *r = ev(EV_RES);
+    r->i1 = RK_ITEMS; r->thread = 60; r->i3 = RES_SNAP; r->ver = 1; r->blob = idx.p; r->nblob = idx.len;
+    cmodel_use_thread(60, YC_PRIO_VISIBLE);
+    ui_res_frame_end(0);
+    ui_res_apply(r);
+    yc_msg_free(r);
+    item_ev(60, 2, IT_TOOL, YA_TASK_DONE, "other", "mcp__ycode__list_threads", "{}", "two", "{\"own\":{\"t\":\"list_threads\",\"threads\":[61,99],\"more\":1}}");
+    item_ev(60, 3, IT_TOOL, YA_TASK_DONE, "other", "mcp__ycode__read_thread", "{\"thread_id\":61}", "x", "{\"own\":{\"t\":\"read_thread\",\"thread\":61,\"name\":\"was\"}}");
+    item_ev(60, 4, IT_TOOL, YA_TASK_DONE, "other", "mcp__ycode__start_thread", "{\"task\":\"go\"}", "Started thread 61", "{\"own\":{\"t\":\"start_thread\",\"thread\":61}}");
+    item_ev(60, 5, IT_TOOL, YA_TASK_DONE, "read", "Read: a.c", NULL, NULL, NULL);
+    item_ev(60, 6, IT_TOOL, YA_TASK_FAILED, "other", "mcp__ycode__read_thread", "{\"thread_id\":99}", "No such thread", "{\"own\":{\"t\":\"read_thread\",\"thread\":99,\"name\":\"old one\",\"end\":\"error\"}}");
+    item_ev(60, 7, IT_USER, 0, "[ycode] a report\nAll done.", NULL, "[{\"kind\":\"report\",\"thread\":61,\"title\":\"then\",\"end\":\"done\",\"files\":2,\"body_at\":17,\"body_len\":9}]", NULL, NULL);
+    yyjson_doc *d = view("page:60:0");
+    yyjson_val *es = yyjson_obj_get(yyjson_doc_get_root(d), "entries");
+    CHECK(yyjson_get_int(yyjson_obj_get(yyjson_obj_get(yyjson_arr_get(es, 1), "run"), "n")) == 2 && yyjson_get_int(yyjson_obj_get(yyjson_arr_get(es, 2), "in_run")) == 2);
+    CHECK(yyjson_get_bool(yyjson_obj_get(yyjson_arr_get(es, 3), "handed")) && !yyjson_obj_get(yyjson_arr_get(es, 3), "in_run"));   /* (in sight, between two runs) */
+    CHECK(yyjson_get_int(yyjson_obj_get(yyjson_obj_get(yyjson_arr_get(es, 4), "run"), "n")) == 2 && yyjson_get_int(yyjson_obj_get(yyjson_arr_get(es, 5), "in_run")) == 5);
+    yyjson_doc_free(d);
+    d = view("item:60:3");
+    CHECK(is(at(d, "row", "verb"), "chat-own-read-done") && is(at(d, "row", "name"), "does it") && yyjson_get_bool(at(d, "row", "arg_name")) && is(at(d, "row", "tk"), "agent"));
+    CHECK(yyjson_get_int(at(d, "own", "thread")) == 61 && is(yyjson_obj_get(at(d, "own", "now"), "title"), "does it") && !yyjson_get_bool(at(d, "own", "card")));
+    yyjson_doc_free(d);
+    d = view("item:60:4");
+    CHECK(yyjson_get_bool(at(d, "own", "card")) && is(at(d, "own", "line"), "go") && is(yyjson_obj_get(at(d, "own", "now"), "status"), "idle"));
+    yyjson_doc_free(d);
+    d = view("item:60:2");
+    yyjson_val *l = at(d, "own", "threads");
+    CHECK(yyjson_arr_size(l) == 2 && is(yyjson_obj_get(yyjson_arr_get(l, 0), "title"), "does it") && yyjson_get_bool(yyjson_obj_get(yyjson_arr_get(l, 1), "gone")) && yyjson_get_int(at(d, "row", "n")) == 3);
+    yyjson_doc_free(d);
+    d = view("item:60:6");
+    CHECK(yyjson_is_null(at(d, "own", "now")) && is(at(d, "row", "verb"), "chat-own-read-fail") && is(at(d, "row", "arg"), "No such thread") && yyjson_get_int(at(d, "row", "mark")) == 3);
+    yyjson_doc_free(d);
+    d = view("item:60:5");
+    CHECK(!at(d, "own", NULL) && is(at(d, "row", "verb"), "chat-tool-read-done"));
+    yyjson_doc_free(d);
+    d = view("item:60:7");
+    yyjson_val *c = yyjson_arr_get(at(d, "cards", NULL), 0);
+    CHECK(is(yyjson_obj_get(c, "kind"), "report") && is(yyjson_obj_get(c, "title"), "does it") && is(yyjson_obj_get(c, "text"), "All done.") && yyjson_get_int(yyjson_obj_get(c, "files")) == 2 && !yyjson_get_bool(yyjson_obj_get(c, "gone")));
+    yyjson_doc_free(d);
+    /* the conversation it is about does something else now: the view is to be written again; another's change: not */
+    uint64_t was = ycc_view_use("item:60:4"), plain = ycc_view_use("item:60:5");
+    CHECK(was && !plain && ycc_view_use("item:60:4") == was);
+    m = ev(EV_STATUS);
+    m->thread = 61; m->i1 = TH_RUNNING;
+    apply(m);
+    CHECK(ycc_view_use("item:60:4") != was);
+    m = ev(EV_THREAD_GONE);
+    m->thread = 61;
+    apply(m);
+    d = view("item:60:4");
+    CHECK(!yyjson_get_bool(at(d, "own", "card")) && yyjson_is_null(at(d, "own", "now")) && yyjson_get_int(at(d, "row", "mark")) == 4);
+    yyjson_doc_free(d);
+    /* the content let go of: its entry is still no part of a run */
+    cmodel_trim();
+    d = view("page:60:0");
+    CHECK(yyjson_get_bool(yyjson_obj_get(yyjson_arr_get(yyjson_obj_get(yyjson_doc_get_root(d), "entries"), 3), "handed")));
+    yyjson_doc_free(d);
+
+    m = ev(EV_SUMMARY);
+    m->thread = 60; m->i1 = 1; m->seq = 9; m->s1 = yb_strdup("mcp__ycode__start_thread");
+    m->s3 = yb_strdup("Why it wants to\n\n{\"task\":\"Look at it\\nwell\",\"agent\":\"mock\",\"worktree\":false,\"odd\":[1]}");
+    apply(m);
+    d = view("thread:60");
+    yyjson_val *own = yyjson_obj_get(at(d, "ask", NULL), "own"), *rows = yyjson_obj_get(own, "rows"), *x;
+    CHECK(is(yyjson_obj_get(own, "kind"), "chat-own-ask-start") && is(yyjson_obj_get(own, "about"), "Look at it") && !yyjson_get_bool(yyjson_obj_get(own, "cut")));
+    size_t i, n;
+    int seen = 0;
+    yyjson_arr_foreach(rows, i, n, x) {
+        seen += is(yyjson_obj_get(x, "label"), "chat-own-ask-who") && is(yyjson_obj_get(x, "value"), "mock");
+        seen += is(yyjson_obj_get(x, "label"), "chat-own-ask-where") && is(yyjson_obj_get(x, "text"), "chat-own-ask-where-folder");
+        seen += is(yyjson_obj_get(x, "key"), "odd") && is(yyjson_obj_get(x, "value"), "[1]");
+        seen += is(yyjson_obj_get(x, "label"), "chat-own-ask-task") && yyjson_get_bool(yyjson_obj_get(x, "block")) && i == n - 1;
+    }
+    CHECK(seen == 4);
+    yyjson_doc_free(d);
+    m = ev(EV_SUMMARY);   /* longer than a summary takes: said to be cut, till its item is here whole */
+    m->thread = 60; m->i1 = 1; m->seq = 9; m->s1 = yb_strdup("mcp__ycode__send_to_thread"); m->s3 = yb_strdup("{\"thread_id\":60,\"message\":\"a lo");
+    apply(m);
+    d = view("thread:60");
+    CHECK(yyjson_get_bool(yyjson_obj_get(yyjson_obj_get(at(d, "ask", NULL), "own"), "cut")));
+    yyjson_doc_free(d);
+    item_ev(60, 9, IT_PERMISSION, 0, "{\"thread_id\":60,\"message\":\"a long one\"}", "mcp__ycode__send_to_thread", NULL, NULL, NULL);
+    d = view("thread:60");
+    own = yyjson_obj_get(at(d, "ask", NULL), "own");
+    CHECK(!yyjson_get_bool(yyjson_obj_get(own, "cut")) && is(yyjson_obj_get(own, "about"), "asks for it") && yyjson_get_int(yyjson_obj_get(own, "thread")) == 60 && yyjson_arr_size(yyjson_obj_get(own, "rows")) == 2);
+    yyjson_doc_free(d);
+    m = ev(EV_SUMMARY);   /* another server's tool: not ycode's words */
+    m->thread = 60; m->i1 = 1; m->seq = 10; m->s1 = yb_strdup("mcp__other__read_thread"); m->s3 = yb_strdup("{\"thread_id\":60}");
+    apply(m);
+    d = view("thread:60");
+    CHECK(yyjson_is_null(yyjson_obj_get(at(d, "ask", NULL), "own")));
+    yyjson_doc_free(d);
+    /* a message queued, from another conversation: its card read */
+    m = ev(EV_QUEUE);
+    m->thread = 60; m->s1 = yb_strdup("[{\"id\":1,\"text\":\"plain\"},{\"id\":2,\"text\":\"All done.\",\"cards\":\"[{\\\"kind\\\":\\\"report\\\",\\\"title\\\":\\\"then\\\",\\\"body_at\\\":0,\\\"body_len\\\":9}]\"}]");
+    apply(m);
+    d = view("thread:60");
+    yyjson_val *q = at(d, "queue", NULL);
+    CHECK(yyjson_arr_size(q) == 2 && !yyjson_obj_get(yyjson_arr_get(q, 0), "cards") && is(yyjson_obj_get(yyjson_arr_get(yyjson_obj_get(yyjson_arr_get(q, 1), "cards"), 0), "title"), "then"));
+    yyjson_doc_free(d);
+}
+
 int main(int argc, char **argv) {
     (void)argc; (void)argv;
     char dir[512];
@@ -979,6 +1114,7 @@ int main(int argc, char **argv) {
     test_translate();
     test_bots();
     test_questions();
+    test_own();
     test_vcache(dir);
     char rm[600];
     yb_snprintf(rm, sizeof rm, "rm -rf '%s'", dir);

@@ -23,6 +23,7 @@
 		8F7BCBD3757561B15F1ED755 /* Client.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A05C9491273C839D88CDB0A /* Client.swift */; };
 		8FC0A7D5C73382F48F8F2FAC /* strings.json in Resources */ = {isa = PBXBuildFile; fileRef = D01FE106212C3FDBFF1893BE /* strings.json */; };
 		9934CB6E2F832F6E326A8649 /* AddProject.swift in Sources */ = {isa = PBXBuildFile; fileRef = 05D797CF2B2FB01FB9940B1B /* AddProject.swift */; };
+		A5EDD8DEA343C21476213D81 /* Own.swift in Sources */ = {isa = PBXBuildFile; fileRef = A777F971D59250B26399EE1C /* Own.swift */; };
 		A9352949DA2A98747797C692 /* Keychain.swift in Sources */ = {isa = PBXBuildFile; fileRef = F08172CB5A5A194C17950FA9 /* Keychain.swift */; };
 		B89547400A60611B3BE8DCF5 /* YCodeUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3E1A9989397A1C0CCD5BEE8 /* YCodeUITests.swift */; };
 		BB11A30831CD9B3C28312946 /* Bots.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7BC4C62FDF2222C3A62B300A /* Bots.swift */; };
@@ -72,6 +73,7 @@
 		9474D2485FD4BD9C3CFBF833 /* Pages.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Pages.swift; sourceTree = "<group>"; };
 		99B19D0C6C554746988BB518 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		9A05C9491273C839D88CDB0A /* Client.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Client.swift; sourceTree = "<group>"; };
+		A777F971D59250B26399EE1C /* Own.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Own.swift; sourceTree = "<group>"; };
 		ADF70DEB33F8A6C2E397BDE9 /* Question.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Question.swift; sourceTree = "<group>"; };
 		CC15EFB2956F575AB6BB4130 /* Slash.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Slash.swift; sourceTree = "<group>"; };
 		CFA386E925CEDCBE67C848A1 /* Quota.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Quota.swift; sourceTree = "<group>"; };
@@ -141,6 +143,7 @@
 				F31A752EFF59FD608837E779 /* Conversation.swift */,
 				6F69509A0E9B672207396FFD /* Edit.swift */,
 				7DC6F6FBA921A585FA8EFD01 /* Lists.swift */,
+				A777F971D59250B26399EE1C /* Own.swift */,
 				9474D2485FD4BD9C3CFBF833 /* Pages.swift */,
 				ADF70DEB33F8A6C2E397BDE9 /* Question.swift */,
 				CFA386E925CEDCBE67C848A1 /* Quota.swift */,
@@ -320,6 +323,7 @@
 				78CCB53C606CC511FF922D87 /* Edit.swift in Sources */,
 				A9352949DA2A98747797C692 /* Keychain.swift in Sources */,
 				CA975239F5BD243C732D2454 /* Lists.swift in Sources */,
+				A5EDD8DEA343C21476213D81 /* Own.swift in Sources */,
 				D987B61F9D2E72E4E03B824C /* Pages.swift in Sources */,
 				4BDED5AFF17DFA2A5E8BC11B /* Question.swift in Sources */,
 				2C471F7446DB60C748DB5DA5 /* Quota.swift in Sources */,

@@ -4,8 +4,12 @@
  *
  *   res.c         the copies of resources (res.h): subscribed while used, kept a while after, versions, the cache
  *   link_npf.c    the link to a remote core through libnpf (link_npf.h), direct or through a platform (YCODE_NPF builds)
+ *   owntool.c     a call of one of YCode's own tools, read from its item: which tool, what it was about (owntool.h)
+ *   ownsay.c      ... what its row says: text ids and what goes into them, never words of its own (ownsay.h)
+ *   ownask.c      ... a request to call one: every argument as a row (ownask.h)
+ *   msgcard.c     the cards of a message another conversation sent (msgcard.h)
  *
- * The phone apps' library (ycode_client, include/ycode_client.h), on top of those two; the window does not use these:
+ * The phone apps' library (ycode_client, include/ycode_client.h), on top of those; the window does not use these:
  *
  *   api.c         include/ycode_client.h: the library's thread and loop, the inbox, the views used and their documents
  *   store.c       the environment catalog a phone keeps itself (store.h): routes, platforms, identities

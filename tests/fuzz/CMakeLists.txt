@@ -46,7 +46,8 @@ ycode_fuzz(fuzz_browse fuzz_browse.c)   # remote.md: another machine's folders a
 # plan 17: the phone apps' library (commands, the read model and its views); its client/ sources on top of the core's
 ycode_fuzz(fuzz_client fuzz_client.c ${PROJECT_SOURCE_DIR}/src/client/cmds.c ${PROJECT_SOURCE_DIR}/src/client/model.c
            ${PROJECT_SOURCE_DIR}/src/client/views.c ${PROJECT_SOURCE_DIR}/src/client/viewcache.c ${PROJECT_SOURCE_DIR}/src/client/store.c ${PROJECT_SOURCE_DIR}/src/client/res.c
-           ${PROJECT_SOURCE_DIR}/src/client/term.c)
+           ${PROJECT_SOURCE_DIR}/src/client/term.c ${PROJECT_SOURCE_DIR}/src/client/owntool.c ${PROJECT_SOURCE_DIR}/src/client/ownsay.c
+           ${PROJECT_SOURCE_DIR}/src/client/ownask.c ${PROJECT_SOURCE_DIR}/src/client/msgcard.c)
 ycode_fuzz(fuzz_git fuzz_git.c)
 ycode_fuzz(fuzz_runconfig fuzz_runconfig.c)
 ycode_fuzz(fuzz_driver fuzz_driver.c)
@@ -56,8 +57,9 @@ ycode_fuzz(fuzz_quota fuzz_quota.c)
 ycode_fuzz(fuzz_models fuzz_models.c)
 ycode_fuzz(fuzz_roles fuzz_roles.c)
 ycode_fuzz(fuzz_update fuzz_update.c)
-ycode_fuzz(fuzz_msgcard fuzz_msgcard.c ${PROJECT_SOURCE_DIR}/src/ui/views/msgcard_data.c)   # J60
-ycode_fuzz(fuzz_owntool fuzz_owntool.c ${PROJECT_SOURCE_DIR}/src/client/owntool.c)   # plan 25: a row of ycode's own tools
+ycode_fuzz(fuzz_msgcard fuzz_msgcard.c ${PROJECT_SOURCE_DIR}/src/client/msgcard.c)   # J60
+ycode_fuzz(fuzz_owntool fuzz_owntool.c ${PROJECT_SOURCE_DIR}/src/client/owntool.c
+           ${PROJECT_SOURCE_DIR}/src/client/ownsay.c ${PROJECT_SOURCE_DIR}/src/client/ownask.c)   # plan 25: a row of ycode's own tools, a request to call one
 ycode_fuzz(fuzz_wtlist fuzz_wtlist.c)   # plan 25: git's worktrees, EV_TREES
 ycode_fuzz(fuzz_skillmd fuzz_skillmd.c)
 ycode_fuzz(fuzz_textjob fuzz_textjob.c)   # translation.md TR2

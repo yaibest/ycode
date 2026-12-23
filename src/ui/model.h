@@ -115,7 +115,7 @@ typedef struct {
     double sub_since;
     bool sub_list_open;           /* the panel's list of its children (chat.c's sub_list) is open; closed it is one line */
     struct ui_queued { int id; char *text, *files; struct yc_card_view *cards; int ncards; } *queue;   /* messages for after the running
-                                   * turn (EV_QUEUE); cards: a message from another thread (views/msgcard_data.h) */
+                                   * turn (EV_QUEUE); cards: a message from another thread (client/msgcard.h) */
     int nqueue;
     bool queue_held;              /* they wait for "go on" (the turn before was stopped or failed, or after a restart) */
     bool unresponsive;            /* it did not stop when asked (EV_STATUS i2): it can be stopped by force */

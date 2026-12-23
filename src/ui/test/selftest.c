@@ -12,7 +12,7 @@
 #include "ui/ui_internal.h"
 #include "ui/desk/desk.h"
 #include <ykit/tilefx.h>
-#include "ui/views/msgcard_data.h"
+#include "client/msgcard.h"
 #include "os/notify.h"
 #include "os/perms.h"
 #include "os/daemon.h"

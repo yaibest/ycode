@@ -4,83 +4,10 @@
  * The rows themselves are ownrow.c's, which asks here for these tools' words and ways. */
 #include "ui/views/chat_internal.h"
 #include "ui/servers.h"
+#include "client/ownsay.h"
 #include <string.h>
 
-#define CMD_SHOWN 80   /* bytes of a command inside a row's words; longer is cut */
-
-bool ui_ownsrv_is(int tool) { return tool >= YC_OWN_SSH_HOSTS && tool <= YC_OWN_SSH_UPLOAD; }
-
 static bool is_file(int tool) { return tool == YC_OWN_SSH_LIST || tool == YC_OWN_SSH_DOWNLOAD || tool == YC_OWN_SSH_UPLOAD; }
-static const char *last_part(const char *p) { const char *b = p; for (; *p; p++) if ((*p == '/' || *p == '\\') && p[1]) b = p + 1; return b; }
-
-static void line_of(char *out, size_t cap, const char *s) {   /* its first line */
-    if (!s) s = "";
-    s += strspn(s, " \n\r\t");
-    size_t n = strcspn(s, "\r\n");
-    if (n >= cap) n = yb_utf8_cut(s, n, cap - 1);
-    memcpy(out, s, n);
-    out[n] = 0;
-}
-
-/* "web-1 $ make": the command it is about */
-static void command_of(char *out, size_t cap, const yc_own *o) {
-    size_t n = strlen(o->name), k = n > CMD_SHOWN ? yb_utf8_cut(o->name, n, CMD_SHOWN) : n;
-    if (o->name[0]) yb_snprintf(out, cap, "%s $ %.*s%s", o->host, (int)k, o->name, k < n ? "\xe2\x80\xa6" : "");
-    else yb_snprintf(out, cap, "%s", o->host);
-}
-
-static void ends_of(char *out, size_t cap, const yc_own *o) {   /* "exit 2 · 12s" */
-    char how[64] = "", took[32] = "";
-    if (o->exit_known && o->exit) TRF(how, sizeof how, chat_tool_exit, TN("n", o->exit));
-    else if (o->tool == YC_OWN_SSH_LIST && o->count >= 0) TRF(how, sizeof how, chat_own_ssh_entries, TN("n", o->count));
-    else if (!strcmp(o->end, "stopped") && o->tool != YC_OWN_SSH_STOP) yb_snprintf(how, sizeof how, "%s", TR(chat_card_end_stopped));
-    else if (o->tool == YC_OWN_SSH_EXEC && !strcmp(o->end, "late")) yb_snprintf(how, sizeof how, "%s", TR(chat_own_ssh_on));   /* (as it was when the agent was answered) */
-    else if (!strcmp(o->end, "late") || !strcmp(o->end, "waiting")) yb_snprintf(how, sizeof how, "%s", TR(chat_own_end_late));
-    if (o->ms >= 1000 && o->ms < 10000) yb_snprintf(took, sizeof took, "%.1fs", (double)o->ms / 1000);
-    else if (o->ms >= 10000) kit_duration_text(took, sizeof took, (int)(o->ms / 1000));
-    yb_snprintf(out, cap, "%s%s%s", how, how[0] && took[0] ? " \xc2\xb7 " : "", took);
-}
-
-static const char *why_of(const ui_item *it, const yc_own *o) {   /* a job's answer begins with what it is ("web-1 download /tmp/x"); why, after it */
-    const char *s = it->output ? it->output : "", *nl = strchr(s, '\n');
-    size_t n = strlen(o->host);
-    return o->job && nl && n && !strncmp(s, o->host, n) && s[n] == ' ' ? nl + 1 : s;
-}
-
-typedef struct { int now, done, fail; } words;
-static const words WORDS[] = {   /* from YC_OWN_SSH_HOSTS */
-    { TR_chat_own_ssh_hosts_now, TR_chat_own_ssh_hosts_done, TR_chat_own_ssh_hosts_fail },
-    { TR_chat_tool_execute_now, -1, TR_chat_tool_execute_failed },
-    { TR_chat_own_wait_now, TR_chat_own_wait_done, TR_chat_own_wait_fail },
-    { TR_chat_own_ssh_input_now, TR_chat_own_ssh_input_done, TR_chat_own_ssh_input_fail },
-    { TR_chat_own_stop_now, TR_chat_own_stop_done, TR_chat_own_stop_fail },
-    { TR_chat_own_ssh_output_now, TR_chat_own_ssh_output_done, TR_chat_own_ssh_output_fail },
-    { TR_chat_own_ssh_list_now, TR_chat_own_ssh_list_done, TR_chat_own_ssh_list_fail },
-    { TR_chat_own_ssh_get_now, TR_chat_own_ssh_get_done, TR_chat_own_ssh_get_fail },
-    { TR_chat_own_ssh_put_now, TR_chat_own_ssh_put_done, TR_chat_own_ssh_put_fail },
-};
-
-void ui_ownsrv_phrase(const ui_item *it, const yc_own *o, bool running, bool bad, kit_tool_row *rp) {
-    const words *w = &WORDS[o->tool - YC_OWN_SSH_HOSTS];
-    char cmd[200], where[400];
-    command_of(cmd, sizeof cmd, o);
-    if (is_file(o->tool)) yb_snprintf(where, sizeof where, "%s %s", o->host, o->path);
-    else yb_snprintf(where, sizeof where, "%s", o->tool == YC_OWN_SSH_INPUT ? cmd : o->host);
-    rp->icon = is_file(o->tool) || o->tool == YC_OWN_SSH_HOSTS ? KIT_TK_LIST : KIT_TK_EXECUTE;
-    rp->mark = running ? 1 : bad || (o->exit_known && o->exit) ? 3 : 2;
-    rp->verb[0] = rp->arg[0] = rp->meta[0] = 0;
-    const int id = running ? w->now : bad ? w->fail : w->done;
-    const char *name = o->tool == YC_OWN_SSH_DOWNLOAD || o->tool == YC_OWN_SSH_UPLOAD ? o->host : where;
-    if (id >= 0) yc_tr_fmt(rp->verb, sizeof rp->verb, id, 2, (const yc_targ[]){ TS("name", name), TN("n", o->nsrvs + (o->tool == YC_OWN_SSH_HOSTS ? o->more : 0)) });
-    if (o->tool == YC_OWN_SSH_EXEC) line_of(rp->arg, sizeof rp->arg, it->title);   /* ("web-1 $ df -h": the core's, core/ssh/srvperm.c) */
-    else if (bad) line_of(rp->arg, sizeof rp->arg, why_of(it, o));
-    else if (o->tool == YC_OWN_SSH_INPUT) line_of(rp->arg, sizeof rp->arg, o->line);
-    else if (o->tool == YC_OWN_SSH_LIST) line_of(rp->arg, sizeof rp->arg, where);
-    else if (o->tool == YC_OWN_SSH_DOWNLOAD) line_of(rp->arg, sizeof rp->arg, last_part(o->path));
-    else if (o->tool == YC_OWN_SSH_UPLOAD) line_of(rp->arg, sizeof rp->arg, o->path);
-    else if (o->tool != YC_OWN_SSH_HOSTS) line_of(rp->arg, sizeof rp->arg, cmd);
-    if (!running && o->tool != YC_OWN_SSH_HOSTS) ends_of(rp->meta, sizeof rp->meta, o);
-}
 
 /* ---- where they go ---- */
 

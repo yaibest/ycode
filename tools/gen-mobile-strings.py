@@ -45,7 +45,7 @@ WINDOW_IDS = {
 }
 CHAT_IDS = ("chat-tool-", "chat-tools-", "chat-tool", "chat-thinking", "chat-thought", "chat-agent-steps", "chat-read-lines",
             "chat-search-found", "chat-turn-worked", "chat-background", "chat-background-", "chat-agents-", "chat-sub-", "chat-translate", "chat-translate-",
-            "chat-translation-head", "chat-sent-", "chat-question", "chat-question-", "chat-worktree-")
+            "chat-translation-head", "chat-sent-", "chat-question", "chat-question-", "chat-worktree-", "chat-own-", "chat-card-")
 
 
 def wanted(name, key):

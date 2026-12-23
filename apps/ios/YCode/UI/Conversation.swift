@@ -313,7 +313,12 @@ struct QueueView: View {
                     HStack {
                         Spacer(minLength: 48)
                         VStack(alignment: .trailing, spacing: 4) {
-                            Text(q["text"].s).font(.callout).foregroundStyle(Theme.dim).lineLimit(6)
+                            if q["cards"].arr.isEmpty { Text(q["text"].s).font(.callout).foregroundStyle(Theme.dim).lineLimit(6) }
+                            else {   // (another conversation's report: what it is and from whom)
+                                ForEach(Array(q["cards"].arr.enumerated()), id: \.offset) { _, c in
+                                    Text(L(c["how"].str ?? c["label"].s) + " · " + cardFrom(c)).font(.footnote).foregroundStyle(Theme.dim).lineLimit(2)
+                                }
+                            }
                             Text(L("mobile-queued")).font(.caption2).foregroundStyle(Theme.faint)
                         }
                         .padding(.horizontal, 16).padding(.vertical, 10)
@@ -519,6 +524,7 @@ enum BackKind { case native, fresh }
 struct ItemView: View {
     @Environment(TrShown.self) private var trShown: TrShown?
     @Environment(Nav.self) private var nav: Nav?
+    @Environment(ActivityPresenter.self) private var presenter: ActivityPresenter?
     @State private var backTo: BackTo?
     let thread: Int64
     let seq: Int
@@ -553,6 +559,10 @@ struct ItemView: View {
             } else {
                 switch kind {
                 case IT.user, IT.steer:
+                    if !it["cards"].arr.isEmpty {   // (another conversation's words, not a person's: Own.swift)
+                        MessageCards(thread: thread, cards: it["cards"].arr) { id in presenter?.shown = false; (nav ?? Nav.shared).follow(id) }
+                            .contextMenu { Button(L("mobile-copy"), systemImage: "doc.on.doc") { UIPasteboard.general.string = it["text"].s } }
+                    } else {
                     VStack(alignment: .trailing, spacing: 6) {
                     HStack {
                         Spacer(minLength: 48)
@@ -575,6 +585,7 @@ struct ItemView: View {
                         SentTranslation(thread: thread, seq: seq, send: it["detail"]["send"], shown: trShown)
                     }
                     }
+                    }
                 case IT.text:
                     VStack(alignment: .leading, spacing: 10) {
                     #if DEBUG
@@ -588,7 +599,7 @@ struct ItemView: View {
                 case IT.thought:
                     ThoughtRow(text: it["text"].s, live: live, open: $open)
                 case IT.tool:
-                    ToolLine(it: it, open: $open)
+                    ToolLine(thread: thread, it: it, open: $open)
                 case IT.permission:
                     Label(it["resolved"].bool ? L("mobile-answered") : L("mobile-waiting-answer"),
                           systemImage: it["resolved"].bool ? "checkmark.shield" : "hand.raised")
@@ -715,6 +726,7 @@ func toolIcon(_ tk: String) -> String {
 
 /// A row's words: the verb in its state's tense (dim) and its object; the detail's own words instead when it has them.
 func rowWords(_ r: J) -> (verb: String, arg: String) {
+    if !r["arg_name"].isNull { return ownWords(r) }   // (one of YCode's own tools: Own.swift)
     if let about = r["about"].str { return (about, "") }
     let verb = r["verb"].str.map { L($0) } ?? ""
     var arg = r["arg"].s
@@ -724,6 +736,7 @@ func rowWords(_ r: J) -> (verb: String, arg: String) {
 
 /// what the detail adds at the right: how it ended, how long, an edit's counts, a read's lines, a search's finds
 func rowMeta(_ r: J) -> String {
+    if !r["arg_name"].isNull { return ownMeta(r) }
     var parts: [String] = []
     if r["interrupted"].bool { parts.append(L("chat-tool-interrupted")) }
     else if r["exit"].int != 0, !r["exit"].isNull { parts.append(L("chat-tool-exit", ["n": r["exit"].int])) }
@@ -767,35 +780,54 @@ struct RowLine: View {
 
 /// A tool call: its row; opened, the command whole, the edit's diffs, the output's last lines.
 struct ToolLine: View {
+    let thread: Int64
     let it: J
     @Binding var open: Bool
+    @Environment(Nav.self) private var nav: Nav?
     @Environment(ActivityPresenter.self) private var presenter: ActivityPresenter?
     var body: some View {
         let r = it["row"]
         let child = it["child"].i64
+        let own = it["own"]
+        let to = own["now"].isNull || own["thread"].i64 == thread ? 0 : own["thread"].i64   // (a conversation the row is about, still there: a tap goes to it)
         let (verb, arg) = rowWords(r)
         let d = it["detail"]
         VStack(alignment: .leading, spacing: 6) {
+            if to > 0 && own["card"].bool {
+                SentCard(own: own, row: r) { follow(to) }.modifier(OwnMenu(on: hasMore(it)) { details })
+            } else {
             RowLine(icon: toolIcon(r["tk"].s), verb: verb, arg: arg, meta: rowMeta(r), mark: r["mark"].int, shimmer: r["shimmer"].bool,
-                    chevron: child > 0 ? false : hasMore(it) ? open : nil)
+                    chevron: child > 0 || to > 0 ? false : hasMore(it) ? open : nil)
                 .onTapGesture {
                     if child > 0, let presenter { presenter.go(.sub(child)); return }   // (its own conversation, in the sheet)
+                    if to > 0 { follow(to); return }
                     if hasMore(it) { withAnimation(.easeOut(duration: 0.16)) { open.toggle() } }
                 }
-                .accessibilityIdentifier(child > 0 ? "agent-row" : "")
+                .accessibilityIdentifier(child > 0 ? "agent-row" : to > 0 ? "own-row" : "")
+                .modifier(OwnMenu(on: to > 0 && hasMore(it)) { details })
+            }
             if open {
                 VStack(alignment: .leading, spacing: 6) {
-                    if let line = d["cmd"]["line"].str { Block(text: "$ " + line) }
+                    if !own["threads"].arr.isEmpty { OwnList(own: own, go: follow) }   // (instead of the table the agent read)
+                    else if let line = d["cmd"]["line"].str { Block(text: "$ " + line) }
                     else if let i = it["input"].str, !i.isEmpty, d["files"].arr.isEmpty { Block(text: i, lines: 8) }
                     ForEach(Array(d["files"].arr.prefix(4).enumerated()), id: \.offset) { _, f in
                         if let diff = f["diff"].str { DiffBlock(path: d["files"].arr.count > 1 ? f["path"].str : nil, diff: diff) }
                     }
-                    if d["files"].arr.isEmpty || r["mark"].int == 3, let o = it["output"].str, !o.isEmpty { Block(text: o, lines: 12, tail: r["mark"].int == 1) }
+                    if d["files"].arr.isEmpty || r["mark"].int == 3, own["threads"].arr.isEmpty, let o = it["output"].str, !o.isEmpty { Block(text: o, lines: 12, tail: r["mark"].int == 1) }
                 }
                 .padding(.leading, 24)
                 .transition(.opacity)
             }
         }
+    }
+    /// what went in and what came out, of a row whose tap goes elsewhere
+    private var details: some View {
+        Button(L("mobile-own-details"), systemImage: "text.alignleft") { withAnimation(.easeOut(duration: 0.16)) { open.toggle() } }
+    }
+    private func follow(_ id: Int64) {
+        presenter?.shown = false   // (from a sub-agent's conversation in the sheet: over the page under it)
+        (nav ?? Nav.shared).follow(id)
     }
     private func hasMore(_ it: J) -> Bool {
         !it["detail"].isNull || !(it["input"].str ?? "").isEmpty || !(it["output"].str ?? "").isEmpty
@@ -1050,8 +1082,10 @@ struct AskCard: View {
                 Text(L("mobile-ask-kind")).font(.caption).foregroundStyle(Theme.dim)
                 if more > 0 { Text("· " + L("mobile-ask-more", ["n": more])).font(.caption).foregroundStyle(Theme.dim) }
             }
-            Text(coreText(ask["title"].s)).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink).lineLimit(3)
-            if let detail = ask["detail"].str, !detail.isEmpty {
+            Text(askTitle(ask)).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink).lineLimit(3)
+            if !ask["own"].isNull {
+                if !ask["own"]["rows"].arr.isEmpty || ask["own"]["cut"].bool { OwnAskRows(own: ask["own"], detail: ask["detail"].s) }
+            } else if let detail = ask["detail"].str, !detail.isEmpty {
                 ScrollView { Text(detail).font(.system(size: 11.5, design: .monospaced)).frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled) }
                     .frame(maxHeight: 96).fixedSize(horizontal: false, vertical: true)
                     .padding(9).background(Theme.code, in: RoundedRectangle(cornerRadius: 10))

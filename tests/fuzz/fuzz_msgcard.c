@@ -1,7 +1,7 @@
-/* J60: a message's cards read from its item's input (ui/views/msgcard_data.c), any bytes: the first two give the item's
+/* J60: a message's cards read from its item's input (client/msgcard.c), any bytes: the first two give the item's
  * text length, the rest is the input. At most YC_CARDS_MAX come out; every body is inside the text; every string ends in its
  * field, never inside a UTF-8 character, with no C0 control in it. */
-#include "ui/views/msgcard_data.h"
+#include "client/msgcard.h"
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>

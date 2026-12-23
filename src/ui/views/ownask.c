@@ -1,13 +1,12 @@
 /* The request to call one of ycode's own tools (plan 25, docs/design/agent/own-tools.md OT10), inside the request card
- * (views/chat.c ask_card): who is to do what, in words, and every argument the agent gave. The rows are made by going
- * through the arguments themselves, so one this file has no words for is there under its own name: nobody allows an
- * argument they were not shown. What the arguments leave out and matters (where the work goes, the branch, the project's
- * setup) has a row too. A title elsewhere (the list's row, a notification, the row once answered) is the same words, short.
+ * (views/chat.c ask_card): who is to do what, in words, and every argument the agent gave (client/ownask.h makes the rows;
+ * here they get this window's language and what it knows: names, the branch, the project's setup). A title elsewhere (the
+ * list's row, a notification, the row once answered) is the same words, short.
  *
  * The arguments come with the summary, whole up to YC_ASK_QUESTIONS; past it from the request's own item, else its start is
  * shown and said to be that. */
 #include "ui/views/chat_internal.h"
-#include "client/owntool.h"
+#include "client/ownask.h"
 #include "proto/wtname.h"
 #include "ui/settings.h"
 #include "ui/term/term.h"
@@ -19,31 +18,22 @@
 /* ---- the arguments, parsed once ---- */
 
 #define KEPT 8   /* requests parsed: those waiting in the list, the rows answered in view; the least used goes */
-static struct { int64_t thread; int seq; size_t len; unsigned used; int tool; bool cut; yyjson_doc *doc; } kept[KEPT];
+static struct { int64_t thread; int seq; size_t len; unsigned used; yc_own_asked a; yyjson_doc *doc; } kept[KEPT];
 static unsigned clock_;
-typedef struct { int tool; bool cut; yyjson_val *args; } asked;   /* args NULL: none given, or (cut) not here whole */
+typedef yc_own_asked asked;
 
 static asked read_of(int64_t thread, int seq, const char *title, const char *text, size_t len) {
-    asked a = { yc_own_titled(title), false, NULL };
-    if (!a.tool) return a;
-    int at = 0;
+    int tool = yc_own_titled(title), at = 0;
+    if (!tool) return (asked){ 0, false, NULL };
     for (int i = 0; i < KEPT; i++) {
-        if (kept[i].used && kept[i].thread == thread && kept[i].seq == seq && kept[i].len == len && kept[i].tool == a.tool) { at = i; goto have; }
+        if (kept[i].used && kept[i].thread == thread && kept[i].seq == seq && kept[i].len == len && kept[i].a.tool == tool) { kept[i].used = ++clock_; return kept[i].a; }
         if (kept[i].used < kept[at].used) at = i;
     }
     yyjson_doc_free(kept[at].doc);
-    const char *json = text;   /* (Claude Code's reason may come first, then a blank line) */
-    if (json && len && *json != '{') { json = strstr(text, "\n\n{"); if (json) json += 2; }
-    size_t n = json ? len - (size_t)(json - text) : 0;
-    kept[at].doc = n ? yyjson_read(json, n, 0) : NULL;
-    kept[at].cut = n && !kept[at].doc;
-    kept[at].thread = thread; kept[at].seq = seq; kept[at].len = len; kept[at].tool = a.tool;
-have:
+    kept[at].a = yc_own_ask_read(title, text, len, &kept[at].doc);
+    kept[at].thread = thread; kept[at].seq = seq; kept[at].len = len;
     kept[at].used = ++clock_;
-    a.cut = kept[at].cut;
-    a.args = yyjson_doc_get_root(kept[at].doc);
-    if (!yyjson_is_obj(a.args)) a.args = NULL;
-    return a;
+    return kept[at].a;
 }
 
 static asked asked_of(const ui_thread *t) {
@@ -62,35 +52,29 @@ static asked asked_of(const ui_thread *t) {
 
 /* ---- in short ---- */
 
-static const int KIND[YC_OWN_COUNT] = {
-    [YC_OWN_READ] = TR_chat_own_ask_read, [YC_OWN_START] = TR_chat_own_ask_start, [YC_OWN_SEND] = TR_chat_own_ask_send, [YC_OWN_WAIT] = TR_chat_own_ask_wait,
-    [YC_OWN_STOP] = TR_chat_own_ask_stop, [YC_OWN_TELL] = TR_chat_own_ask_tell, [YC_OWN_THREADS] = TR_chat_own_ask_threads, [YC_OWN_ROLES] = TR_chat_own_ask_roles,
-    [YC_OWN_PROJECTS] = TR_chat_own_ask_projects, [YC_OWN_WORKTREE] = TR_chat_own_ask_worktree,
-};
+static void kind_words(char *out, size_t cap, const yc_own_ask_short *s) { yc_tr_fmt(out, cap, yc_tr_find(s->kind), 1, (const yc_targ[]){ TS("name", s->tool) }); }
 
-static void kind_words(char *out, size_t cap, int tool) {
-    if (KIND[tool]) yb_snprintf(out, cap, "%s", yc_tr(KIND[tool]));
-    else TRF(out, cap, chat_own_ask_other, TS("name", yc_own_name(tool)));
-}
-
-static const char *str(yyjson_val *o, const char *k) { const char *s = yyjson_get_str(yyjson_obj_get(o, k)); return s ? s : ""; }
-
-static void title_of(char *out, size_t cap, int64_t id) {
+static const char *title_known(void *u, int64_t id) {
+    (void)u;
+    static char out[200];
     const ui_thread *x = model_thread(id);
-    if (x && x->title && *x->title) yb_snprintf(out, cap, "%.*s", (int)strcspn(x->title, "\n"), x->title);
-    else TRF(out, cap, chat_own_nth, TN("n", (int)id));
+    if (!x || !x->title || !*x->title) return NULL;
+    yb_snprintf(out, sizeof out, "%.*s", (int)strcspn(x->title, "\n"), x->title);
+    return out;
 }
 
 static bool short_words(char *out, size_t cap, const asked *a) {
     if (!a->tool) return false;
-    char kind[120], what[200] = "";
-    kind_words(kind, sizeof kind, a->tool);
-    int64_t id = yyjson_get_sint(yyjson_obj_get(a->args, "thread_id"));
-    const char *said = a->tool == YC_OWN_START ? str(a->args, "task") : a->tool == YC_OWN_WORKTREE || !id ? str(a->args, "name") : "";
-    said += strspn(said, " \n\r\t");
-    if (id > 0) title_of(what, sizeof what, id);
-    else yb_snprintf(what, sizeof what, "%.*s", (int)strcspn(said, "\r\n"), said);
-    if (*what) TRF(out, cap, chat_own_ask_about, TS("what", kind), TS("name", what));
+    yc_own_ask_short s;
+    yc_own_ask_short_of(a, &s);
+    char kind[120];
+    kind_words(kind, sizeof kind, &s);
+    if (s.thread) {
+        const char *title = title_known(NULL, s.thread);
+        if (title) yb_snprintf(s.what, sizeof s.what, "%s", title);
+        else TRF(s.what, sizeof s.what, chat_own_nth, TN("n", (int)s.thread));
+    }
+    if (s.what[0]) TRF(out, cap, chat_own_ask_about, TS("what", kind), TS("name", s.what));
     else yb_snprintf(out, cap, "%s", kind);
     return true;
 }
@@ -107,139 +91,61 @@ bool ui_own_ask_short(const ui_thread *t, char *out, size_t cap) {
     return short_words(out, cap, &a);
 }
 
-bool ui_own_ask_plain(const ui_thread *t) {   /* it only looks, or stops a turn that can be seen: its short words say all of it */
-    int tool = t->ask_title ? yc_own_titled(t->ask_title) : 0;
-    return tool == YC_OWN_READ || tool == YC_OWN_WAIT || tool == YC_OWN_THREADS || tool == YC_OWN_ROLES || tool == YC_OWN_PROJECTS || tool == YC_OWN_STOP || tool == YC_OWN_AUTOS;
-}
+bool ui_own_ask_plain(const ui_thread *t) { return t->ask_title && yc_own_ask_plain(yc_own_titled(t->ask_title)); }
 
 /* ---- each argument ---- */
 
-#define ROWS 32          /* arguments with a row each; past it the whole of them as the agent wrote it */
-#define LONG_VALUE 120   /* bytes: a value longer, or with a line break, is a block under its name */
+typedef struct { char label[72]; const char *value; bool named, block; int64_t thread; } row;   /* named: the label is the agent's own name for it */
+static struct { row r[YC_OWN_ASK_ROWS]; int n; yb_buf said; } B;   /* the rows in words, made again each time they are asked for */
+static yc_own_ask_rows R;
 
-typedef struct { char label[72]; bool named, block; size_t at; int64_t thread; } row;   /* named: the label is the agent's own name for it; at: its value in the pool */
-static struct { row r[ROWS]; int n; yb_buf pool; } B;   /* made again each time it is asked for, its memory kept */
-
-static void put(const char *label, bool named, const char *value, bool block, int64_t thread) {
-    if (B.n == ROWS) return;
-    row *r = &B.r[B.n++];
-    yb_snprintf(r->label, sizeof r->label, "%s", label);
-    r->named = named;
-    r->block = block;
-    r->thread = thread;
-    r->at = B.pool.len;
-    yb_buf_append(&B.pool, value, strlen(value) + 1);
+static const char *role_known(void *u, const char *id, const char **agent) {
+    (void)u;
+    const ui_role *r = ui_role_find(id);
+    if (r) *agent = r->agent;
+    return r ? r->name : NULL;
 }
-static void say(int label, const char *value) { put(yc_tr(label), false, value, false, 0); }
-
-/* who does it: the role or the agent, its model, its effort, as given */
-static void put_who(const ui_thread *t, yyjson_val *a) {
-    const char *role = str(a, "role"), *agent = str(a, "agent"), *more[3] = { "", str(a, "model"), str(a, "effort") };
-    const ui_role *r = *role ? ui_role_find(role) : NULL;
-    const ui_agent *g = *agent ? model_agent(agent) : !*role && t->agent ? model_agent(t->agent) : r || !*role ? NULL : model_agent(role);
-    const char *first = r ? r->name : *role ? (g ? g->name : role) : g ? g->name : *agent ? agent : t->agent ? t->agent : "";
-    const ui_agent *on = r && !*agent && r->agent[0] ? model_agent(r->agent) : NULL;   /* (what the role runs on) */
-    if (*role && *agent) more[0] = g ? g->name : agent;
-    else if (on) more[0] = on->name;
-    char who[400];
-    size_t n = (size_t)yb_snprintf(who, sizeof who, "%s", first);
-    for (int i = 0; i < 3 && n < sizeof who; i++) if (*more[i]) n += (size_t)yb_snprintf(who + n, sizeof who - n, " \xc2\xb7 %s", more[i]);
-    say(TR_chat_own_ask_who, who);
-}
-
-static void put_mode(const ui_thread *t, yyjson_val *a) {
-    const char *mode = str(a, "mode"), *name = mode;
-    if (!*mode) { say(TR_chat_own_ask_mode, TR(chat_own_ask_mode_same)); return; }
+static const char *agent_known(void *u, const char *id) { (void)u; const ui_agent *g = model_agent(id); return g ? g->name : NULL; }
+static const char *mode_known(void *u, const char *id) {
+    const ui_thread *t = u;
     for (int c = 0; c < t->nconfigs; c++)
         for (int k = 0; t->configs[c].category && !strcmp(t->configs[c].category, "mode") && k < t->configs[c].nchoices; k++)
-            if (!strcmp(t->configs[c].choices[k].value, mode)) name = yc_tr_core_rot(t->configs[c].names[k]);
-    say(TR_chat_own_ask_mode, name);
+            if (!strcmp(t->configs[c].choices[k].value, id)) return yc_tr_core_rot(t->configs[c].names[k]);
+    return NULL;
 }
 
-static void put_where(yyjson_val *a) {
-    yyjson_val *w = yyjson_obj_get(a, "worktree");
-    char path[300];
-    if (yyjson_is_str(w)) { ui_home_short(yyjson_get_str(w), path, sizeof path); say(TR_chat_own_ask_where, path); }
-    else if (!w && *str(a, "role")) say(TR_chat_own_ask_where, TR(chat_own_ask_where_role));
-    else say(TR_chat_own_ask_where, w && !yyjson_get_bool(w) ? TR(chat_own_ask_where_folder) : TR(chat_own_ask_where_new));
-}
-
-/* create_worktree: its branch, where it starts, the changes, the setup, what comes after */
-static void put_tree(const ui_thread *t, yyjson_val *a) {
-    char branch[120], line[600];
-    const char *name = str(a, "name"), *base = str(a, "base");
-    yc_wt_branch_name(ui_pref_text(PREF_TEXT_WT_PREFIX), *name ? name : t->title && t->title[0] != '\x01' ? t->title : NULL, t->id, branch, sizeof branch);
-    say(TR_chat_own_ask_branch, branch);
-    const ui_tree *in = model_tree_at(t);
-    if (*base) say(TR_chat_own_ask_base, base);
-    else {
-        const char *of = in ? in->branch : t->branch;
-        if (of && *of) TRF(line, sizeof line, chat_own_ask_base_now, TS("branch", of));
-        else yb_snprintf(line, sizeof line, "%s", TR(chat_own_ask_base_head));
-        say(TR_chat_own_ask_base, line);
-    }
-    say(TR_chat_own_ask_carry, yyjson_get_bool(yyjson_obj_get(a, "carry")) ? TR(chat_own_ask_carry_yes) : TR(chat_own_ask_carry_no));
-    const ui_project *p = model_project(t->project);
-    char cmd[400];
-    bool wait, agreed;
-    if (p && ui_term_setup(p->root, cmd, sizeof cmd, &wait, &agreed)) {
-        if (agreed) TRF(line, sizeof line, chat_own_ask_setup_runs, TS("command", cmd));
-        else TRF(line, sizeof line, chat_own_ask_setup_not, TS("command", cmd));
-        say(TR_chat_own_ask_setup, line);
-    }
-}
-
-static const struct { const char *key; int label; } LABELS[] = {
-    { "thread_id", TR_chat_own_ask_thread }, { "task", TR_chat_own_ask_task }, { "message", TR_chat_own_ask_message }, { "project", TR_chat_own_ask_project },
-    { "notify", TR_chat_own_ask_notify }, { "steer", TR_chat_own_ask_steer }, { "reply_to", TR_chat_own_ask_reply_to },
-};
-
-static bool said_already(int tool, const char *key) {   /* by the rows above */
-    static const char *const start[] = { "role", "agent", "model", "effort", "mode", "worktree" }, *const tree[] = { "name", "base", "carry" };
-    if (tool == YC_OWN_START) for (int i = 0; i < 6; i++) if (!strcmp(key, start[i])) return true;
-    if (tool == YC_OWN_WORKTREE) for (int i = 0; i < 3; i++) if (!strcmp(key, tree[i])) return true;
-    return false;
-}
-
-static void args_of(const ui_thread *t, const asked *a) {
-    B.n = 0;
-    B.pool.len = 0;
-    if (a->tool == YC_OWN_START && a->args) { put_who(t, a->args); put_mode(t, a->args); put_where(a->args); }
-    if (a->tool == YC_OWN_WORKTREE && !a->cut) put_tree(t, a->args);
-    size_t i, n;
-    yyjson_val *k, *v;
-    if (yyjson_obj_size(a->args) > ROWS - 8) {   /* (no tool of ycode's has so many) */
-        char *all = yyjson_val_write(a->args, YYJSON_WRITE_PRETTY, NULL);
-        put(TR(chat_own_ask_all), false, all ? all : "", true, 0);
-        free(all);
-        return;
-    }
-    yyjson_obj_foreach(a->args, i, n, k, v) {
-        const char *key = yyjson_get_str(k);
-        if (said_already(a->tool, key)) continue;
-        int label = 0;
-        for (size_t j = 0; j < sizeof LABELS / sizeof LABELS[0]; j++) if (!strcmp(LABELS[j].key, key)) label = LABELS[j].label;
-        int64_t id = !strcmp(key, "thread_id") ? yyjson_get_sint(v) : 0;
-        char *json = NULL, title[200];
-        const char *value;
-        if (id > 0) { title_of(title, sizeof title, id); value = title; }
-        else if (yyjson_is_str(v)) value = yyjson_get_str(v);
-        else if (yyjson_is_bool(v)) value = yyjson_get_bool(v) ? TR(chat_own_ask_yes) : TR(chat_own_ask_no);
-        else value = json = yyjson_val_write(v, 0, NULL);
-        if (!value) value = "";
-        bool words = !strcmp(key, "task") || !strcmp(key, "message");
-        put(label ? yc_tr(label) : key, !label, value, words || strlen(value) > LONG_VALUE || strchr(value, '\n'), id > 0 ? id : 0);
-        free(json);
-    }
-}
-
-/* what fits a line first, then what may be long: an argument is not to be found only by scrolling past the task */
 static void rows_of(const ui_thread *t, const asked *a) {
-    args_of(t, a);
-    row all[ROWS];
-    int n = 0;
-    for (int pass = 0; pass < 2; pass++) for (int i = 0; i < B.n; i++) if (B.r[i].block == (pass == 1)) all[n++] = B.r[i];
-    memcpy(B.r, all, sizeof all[0] * (size_t)n);
+    char branch[120], cmd[400];
+    bool wait, agreed = false;
+    yc_own_ask_know k = { (void *)t, title_known, role_known, agent_known, mode_known, t->agent, NULL, NULL, NULL, false };
+    if (a->tool == YC_OWN_WORKTREE) {
+        const char *name = yyjson_get_str(yyjson_obj_get(a->args, "name"));
+        yc_wt_branch_name(ui_pref_text(PREF_TEXT_WT_PREFIX), name && *name ? name : t->title && t->title[0] != '\x01' ? t->title : NULL, t->id, branch, sizeof branch);
+        k.branch = branch;
+        const ui_tree *in = model_tree_at(t);
+        const char *of = in ? in->branch : t->branch;
+        k.from = of && *of ? of : NULL;
+        const ui_project *p = model_project(t->project);
+        if (p && ui_term_setup(p->root, cmd, sizeof cmd, &wait, &agreed)) { k.setup = cmd; k.agreed = agreed; }
+    }
+    yc_own_ask_rows_of(a, &k, &R);
+    B.n = R.n;
+    B.said.len = 0;
+    size_t at[YC_OWN_ASK_ROWS];
+    for (int i = 0; i < R.n; i++) {
+        const yc_own_ask_row *r = &R.r[i];
+        const char *value = R.pool.p + r->at;
+        char line[600];
+        if (r->text) {
+            yc_tr_fmt(line, sizeof line, yc_tr_find(r->text), 1, (const yc_targ[]){ r->thread ? TN("n", atoi(value)) : TS(r->var ? r->var : "", value) });
+            value = line;
+        } else if (r->path) { ui_home_short(value, line, sizeof line); value = line; }
+        B.r[i] = (row){ .named = !r->label, .block = r->block, .thread = r->thread };
+        yb_snprintf(B.r[i].label, sizeof B.r[i].label, "%s", r->label ? yc_tr(yc_tr_find(r->label)) : r->key);
+        at[i] = B.said.len;
+        yb_buf_append(&B.said, value, strlen(value) + 1);
+    }
+    for (int i = 0; i < R.n; i++) B.r[i].value = B.said.p + at[i];
 }
 
 char *ui_own_ask_words(const ui_thread *t) {
@@ -252,7 +158,7 @@ char *ui_own_ask_words(const ui_thread *t) {
         if (i) yb_buf_puts(&b, "\n");
         yb_buf_puts(&b, B.r[i].label);
         yb_buf_puts(&b, B.r[i].block ? "\n" : "  ");
-        yb_buf_puts(&b, B.pool.p + B.r[i].at);
+        yb_buf_puts(&b, B.r[i].value);
     }
     yb_buf_append(&b, "", 1);
     return yb_buf_take(&b);
@@ -269,8 +175,10 @@ const char *ui_own_ask_kind(const ui_thread *t, int *icon) {   /* NULL: not one 
     static char words[120];
     int tool = t->ask_title ? yc_own_titled(t->ask_title) : 0;
     if (!tool) return NULL;
+    yc_own_ask_short s;
+    yc_own_ask_short_of(&(asked){ tool, false, NULL }, &s);
     *icon = tool == YC_OWN_THREADS || tool == YC_OWN_ROLES || tool == YC_OWN_PROJECTS ? KIT_TK_LIST : tool == YC_OWN_WORKTREE ? KIT_TK_OTHER : tool <= YC_OWN_TELL ? KIT_TK_AGENT : KIT_TK_OTHER;
-    kind_words(words, sizeof words, tool);
+    kind_words(words, sizeof words, &s);
     return words;
 }
 
@@ -290,11 +198,11 @@ void ui_own_ask_body(cui_ctx *ui, ui_thread *t) {
     drawn[0] = 0;
     int lines = 0;
     while (lines < B.n && !B.r[lines].block) lines++;
-    for (int i = 0; i < B.n; i++) if (at < sizeof drawn) at += (size_t)yb_snprintf(drawn + at, sizeof drawn - at, "%s=%s|", B.r[i].label, B.pool.p + B.r[i].at);
+    for (int i = 0; i < B.n; i++) if (at < sizeof drawn) at += (size_t)yb_snprintf(drawn + at, sizeof drawn - at, "%s=%s|", B.r[i].label, B.r[i].value);
     cui_column(ui, .width = CUI_FILL, .gap = 4) {   /* close together: in a low window the task's start is seen under them */
         for (int i = 0; i < lines; i++) {
             const row *r = &B.r[i];
-            const char *value = B.pool.p + r->at;
+            const char *value = r->value;
             cui_push_id_int(ui, i);
             cui_row(ui, .width = CUI_FILL, .gap = 10) {
                 cui_box(ui, .width = CUI_PX(LABEL_W), .pad_top = r->thread ? 4 : 0) { kit_text(ui, r->label, .small = true, .tone = KIT_TONE_MUTED, .mono = r->named, .fill = true, .anywhere = true); }
@@ -308,7 +216,7 @@ void ui_own_ask_body(cui_ctx *ui, ui_thread *t) {
     }
     for (int i = lines; i < B.n; i++) {
         const row *r = &B.r[i];
-        const char *value = B.pool.p + r->at;
+        const char *value = r->value;
         cui_push_id_int(ui, i);
         cui_column(ui, .width = CUI_FILL, .gap = 4) {
             kit_text(ui, r->label, .small = true, .tone = KIT_TONE_MUTED, .mono = r->named, .nowrap = true);

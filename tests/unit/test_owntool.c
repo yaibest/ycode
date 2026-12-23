@@ -1,10 +1,137 @@
 /* A call of ycode's own tools read from its row (client/owntool.h): the core's word, an older row's words, what is not one. */
 #include "unit.h"
+#include "client/ownask.h"
+#include "client/ownsay.h"
 #include "client/owntool.h"
+#include "present/toolrow.h"
+#include "ui/lang/tr.h"
 #include <stdlib.h>
 #include <string.h>
 
+/* what a row says: every id one of the texts, the parts by how it stands */
+static bool text(const char *id) { return !id || yc_tr_find(id) >= 0; }
+static const char *given;   /* its arguments */
+static yc_own_say said(const char *own, int status, const char *title, const char *output, const char *now) {
+    yc_own o;
+    yc_own_say s;
+    yc_own_read(title, given, output, own, &o);
+    yc_own_say_of(&o, &(yc_own_row){ status, title, output, now != NULL, now, -1 }, &s);
+    CHECK(text(s.verb) && text(s.how) && text(s.name_id));
+    return s;
+}
+static void says(void) {
+    for (int tool = 1; tool < YC_OWN_COUNT; tool++) {   /* every tool, every way it can stand */
+        static const char *const ends[] = { "", "done", "error", "stopped", "waiting", "late" };
+        CHECK(yc_own_says(tool));
+        for (int st = YA_TASK_PENDING; st <= YA_TASK_SKIPPED; st++) for (int e = 0; e < 6; e++) {
+            yc_own o;
+            memset(&o, 0, sizeof o);
+            o.tool = tool; o.ms = -1; o.count = -1;
+            yb_snprintf(o.end, sizeof o.end, "%s", ends[e]);
+            yc_own_say s;
+            yc_own_say_of(&o, &(yc_own_row){ st, "web-1 $ ls", "no", false, NULL, -1 }, &s);
+            CHECK((s.verb || tool == YC_OWN_SSH_EXEC) && text(s.verb) && text(s.how) && text(s.name_id) && s.mark >= 1 && s.mark <= 4 && s.tk < YA_TK_COUNT);
+        }
+    }
+    CHECK(!yc_own_says(0) && !yc_own_says(YC_OWN_COUNT));
+    yc_own_say s = said("{\"own\":{\"t\":\"read_thread\",\"thread\":4,\"name\":\"as it was\"}}", YA_TASK_DONE, "x", NULL, "its title\nnow");
+    CHECK(!strcmp(s.verb, "chat-own-read-done") && s.arg_name && !strncmp(s.name, "its title", 9) && s.mark == 2 && s.tk == YA_TK_AGENT && s.ms < 0);
+    s = said("{\"own\":{\"t\":\"read_thread\",\"thread\":4,\"name\":\"as it was\"}}", YA_TASK_DONE, "x", NULL, NULL);
+    CHECK(s.mark == 4 && !strcmp(s.name, "as it was"));   /* gone: the name it had */
+    s = said("{\"own\":{\"t\":\"wait_thread\",\"thread\":4,\"end\":\"error\",\"ms\":72000}}", YA_TASK_FAILED, "x", "its turn failed", NULL);
+    CHECK(!strcmp(s.verb, "chat-own-wait-done") && s.mark == 3 && !strcmp(s.how, "chat-card-end-error") && s.ms == 72000 && s.took_first && !strcmp(s.name_id, "chat-own-nth") && s.name_n == 4);
+    given = "{\"thread_id\":4,\"message\":\"look again\\nand more\"}";
+    s = said("{\"own\":{\"t\":\"send_to_thread\",\"thread\":4}}", YA_TASK_RUNNING, "x", NULL, "t");
+    given = NULL;
+    CHECK(!strcmp(s.verb, "chat-own-send-now") && !strcmp(s.name, "t") && !strcmp(s.arg, "look again") && !s.arg_name);
+    s = said("{\"own\":{\"t\":\"create_worktree\",\"end\":\"error\"}}", YA_TASK_FAILED, "x", "The worktree could not be made: it is there\nmore", NULL);
+    CHECK(!strcmp(s.verb, "chat-own-worktree-fail") && !strcmp(s.arg, "it is there"));
+    s = said("{\"own\":{\"t\":\"ssh_exec\",\"host\":\"web-1\",\"exit\":2,\"ms\":3400}}", YA_TASK_DONE, "web-1 $ make\nand more", NULL, NULL);
+    CHECK(!s.verb && !strcmp(s.arg, "web-1 $ make") && s.mark == 3 && !strcmp(s.how, "chat-tool-exit") && s.how_n == 2 && s.ms == 3400 && !s.took_first && s.tk == YA_TK_EXECUTE);
+    s = said("{\"own\":{\"t\":\"create_automation\",\"name\":\"Watch it\",\"end\":\"waiting\",\"ask\":3}}", YA_TASK_DONE, "x", "asked", NULL);
+    CHECK(!strcmp(s.verb, "chat-own-auto-new-ask") && !strcmp(s.arg, "Watch it"));
+    s = said("{\"own\":{\"t\":\"list_threads\",\"threads\":[4,5],\"more\":3}}", YA_TASK_DONE, "x", NULL, NULL);
+    CHECK(s.n == 5 && !s.arg[0] && !s.arg_name && s.tk == YA_TK_LIST);
+}
+
+/* a request to call one: a row for every argument, whatever it is */
+static const char *title4(void *u, int64_t id) { (void)u; return id == 4 ? "Fix the parser" : NULL; }
+static const char *role_r(void *u, const char *id, const char **agent) { (void)u; if (strcmp(id, "reviewer")) return NULL; *agent = "codex-cli"; return "Reviewer"; }
+static const char *agent_c(void *u, const char *id) { (void)u; return !strcmp(id, "codex-cli") ? "Codex" : NULL; }
+static const yc_own_ask_row *row_of(const yc_own_ask_rows *b, const char *label) {
+    for (int i = 0; i < b->n; i++) if (!strcmp(b->r[i].label ? b->r[i].label : b->r[i].key, label)) return &b->r[i];
+    return NULL;
+}
+static void asks(void) {
+    static yc_own_ask_rows b;
+    yc_own_ask_know k = { NULL, title4, role_r, agent_c, NULL, "codex-cli", NULL, NULL, NULL, false };
+    yyjson_doc *d;
+#define ASKED(title, json) yc_own_asked a = yc_own_ask_read(title, json, strlen(json), &d); yc_own_ask_rows_of(&a, &k, &b); \
+    for (int i = 0; i < b.n; i++) CHECK(text(b.r[i].label) && text(b.r[i].text) && (b.r[i].label || b.r[i].key[0]) && b.r[i].at < b.pool.len)
+#define VALUE(label) (row_of(&b, label) ? b.pool.p + row_of(&b, label)->at : "")
+    {
+        ASKED("mcp__ycode__start_thread", "{\"task\":\"Look at it\\nwell\",\"role\":\"reviewer\",\"model\":\"m1\",\"new_thing\":{\"a\":[1,2]},\"notify\":true}");
+        CHECK(a.tool == YC_OWN_START && !strcmp(VALUE("chat-own-ask-who"), "Reviewer \xc2\xb7 Codex \xc2\xb7 m1"));
+        CHECK(!strcmp(row_of(&b, "chat-own-ask-where")->text, "chat-own-ask-where-role") && !strcmp(row_of(&b, "chat-own-ask-mode")->text, "chat-own-ask-mode-same"));
+        CHECK(!strcmp(VALUE("new_thing"), "{\"a\":[1,2]}") && !strcmp(row_of(&b, "chat-own-ask-notify")->text, "chat-own-ask-yes"));
+        CHECK(b.r[b.n - 1].block && !strcmp(b.r[b.n - 1].label, "chat-own-ask-task") && !strcmp(VALUE("chat-own-ask-task"), "Look at it\nwell"));   /* last: it may be long */
+        yc_own_ask_short s;
+        yc_own_ask_short_of(&a, &s);
+        CHECK(!strcmp(s.kind, "chat-own-ask-start") && !strcmp(s.what, "Look at it") && !s.thread);
+        yyjson_doc_free(d);
+    }
+    {   /* one of another kind than the rows read is still said, by its own name; so is a string with a NUL in it */
+        ASKED("ycode: start_thread", "Codex says why\n\n{\"task\":\"x\",\"worktree\":7,\"mode\":[\"full\"],\"agent\":\"codex-cli\\u0000; and\"}");
+        CHECK(!strcmp(VALUE("worktree"), "7") && !strcmp(VALUE("mode"), "[\"full\"]") && !strcmp(VALUE("agent"), "\"codex-cli\\u0000; and\""));
+        yyjson_doc_free(d);
+    }
+    {
+        ASKED("mcp__ycode__send_to_thread", "{\"thread_id\":4,\"message\":\"hi\"}");
+        CHECK(row_of(&b, "chat-own-ask-thread")->thread == 4 && !strcmp(VALUE("chat-own-ask-thread"), "Fix the parser") && !yc_own_ask_plain(a.tool));
+        yc_own_ask_short s;
+        yc_own_ask_short_of(&a, &s);
+        CHECK(s.thread == 4 && !s.what[0]);
+        yyjson_doc_free(d);
+    }
+    {
+        ASKED("mcp__ycode__read_thread", "{\"thread_id\":9}");
+        CHECK(!strcmp(row_of(&b, "chat-own-ask-thread")->text, "chat-own-nth") && !strcmp(VALUE("chat-own-ask-thread"), "9") && yc_own_ask_plain(a.tool));
+        yyjson_doc_free(d);
+    }
+    {   /* a worktree: what is not given and matters is there; the branch when it is known, else the name asked for */
+        ASKED("mcp__ycode__create_worktree", "{\"name\":\"fix it\",\"carry\":true}");
+        CHECK(!strcmp(VALUE("name"), "fix it") && !strcmp(row_of(&b, "chat-own-ask-base")->text, "chat-own-ask-base-head") && !strcmp(row_of(&b, "chat-own-ask-carry")->text, "chat-own-ask-carry-yes"));
+        k.branch = "ycode/fix-it"; k.from = "main"; k.setup = "make";
+        yc_own_ask_rows_of(&a, &k, &b);
+        CHECK(!row_of(&b, "name") && !strcmp(VALUE("chat-own-ask-branch"), "ycode/fix-it") && !strcmp(VALUE("chat-own-ask-base"), "main") && !strcmp(row_of(&b, "chat-own-ask-setup")->text, "chat-own-ask-setup-not"));
+        yyjson_doc_free(d);
+    }
+    {   /* cut short: said to be, no rows made up; not one of them: nothing */
+        yc_own_asked a = yc_own_ask_read("mcp__ycode__start_thread", "{\"task\":\"x", 11, &d);
+        CHECK(a.tool && a.cut && !a.args && !d);
+        a = yc_own_ask_read("Read: x", "{}", 2, &d);
+        CHECK(!a.tool && !d);
+        char many[1200] = "{\"k0\":0";
+        for (int i = 1; i < 60; i++) yb_snprintf(many + strlen(many), sizeof many - strlen(many), ",\"k%d\":%d", i, i);
+        strcat(many, "}");
+        a = yc_own_ask_read("mcp__ycode__reply", many, strlen(many), &d);
+        yc_own_ask_rows_of(&a, &k, &b);
+        CHECK(b.n == 1 && b.r[0].block && strstr(b.pool.p, "\"k59\": 59"));   /* more than there are rows: all of it, as given */
+        yyjson_doc_free(d);
+    }
+    {   /* no arguments at all */
+        yc_own_asked a = yc_own_ask_read("mcp__ycode__list_threads", NULL, 0, &d);
+        yc_own_ask_rows_of(&a, NULL, &b);
+        CHECK(a.tool == YC_OWN_THREADS && !a.cut && !b.n && !d);
+    }
+    yb_buf_free(&b.pool);
+#undef ASKED
+#undef VALUE
+}
+
 void test_owntool(void) {
+    says();
+    asks();
     /* names in titles, as each agent writes them */
     CHECK(yc_own_titled("mcp__ycode__read_thread") == YC_OWN_READ);
     CHECK(yc_own_titled("ycode: start_thread") == YC_OWN_START);

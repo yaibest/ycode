@@ -12,6 +12,7 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.onFirst
@@ -98,6 +99,47 @@ class FlowTest {
             rule.waitUntilAtLeastOneExists(hasTestTag("agent-row"), 30_000)
             rule.onAllNodesWithTag("agent-row").onFirst().performClick()
             rule.waitUntilAtLeastOneExists(hasText(best.yai.ycode.client.L("mobile-sub-readonly")), 15_000)
+        }
+    }
+
+    /** a picture of the screen, kept on the device (adb pull /sdcard/Android/data/best.yai.ycode/files) when YCODE_SHOTS is given */
+    private fun shot(name: String) {
+        val inst = InstrumentationRegistry.getInstrumentation()
+        if (InstrumentationRegistry.getArguments().getString("YCODE_SHOTS") == null) return
+        rule.waitForIdle()
+        val f = java.io.File(inst.targetContext.getExternalFilesDir(null), "$name.png")
+        inst.uiAutomation.takeScreenshot()?.let { b -> f.outputStream().use { b.compress(android.graphics.Bitmap.CompressFormat.PNG, 90, it) } }
+    }
+
+    /** YCode's own tools (plan 25 step 6): a conversation sent out is a card, a row about it goes to it, the request to
+     *  write to it lists what is sent; its report is a card too, whose head goes to it; from there back to the first */
+    @Test fun ownTools() {
+        launch().use {
+            startWith("mock-claude", "phone own tools")
+            rule.waitUntilAtLeastOneExists(hasTestTag("ask-own"), 40_000)
+            rule.waitUntilAtLeastOneExists(hasText("Say what it returns", substring = true), 5_000)
+            shot("own-ask")
+            rule.onNodeWithTag("ask-allow").performClick()
+            rule.waitUntilAtLeastOneExists(hasTestTag("card-head"), 40_000)
+            rule.waitUntilAtLeastOneExists(hasText("Got the report", substring = true), 20_000)
+            shot("own-report")
+            rule.onAllNodesWithTag("own-card").onFirst().performScrollTo()
+            shot("own-card")
+            rule.onAllNodesWithTag("own-card").onFirst().performClick()
+            rule.waitUntilDoesNotExist(hasTestTag("own-card"), 10_000)
+            rule.waitUntilAtLeastOneExists(hasTestTag("card-head"), 20_000)   // (its own page: what it was told, from the first)
+            shot("own-there")
+            rule.onAllNodesWithTag("card-head").onFirst().performScrollTo().performClick()   // (back to the one that sent it: not a third page on top)
+            rule.waitUntil(10_000) { best.yai.ycode.ui.Nav.stack.size == 2 }
+            val folded = hasText(best.yai.ycode.client.L("chat-tools-other", "n" to 3), substring = true, ignoreCase = true)
+            rule.waitUntilAtLeastOneExists(folded, 10_000)
+            rule.onAllNodes(folded).onFirst().performScrollTo().performClick()
+            rule.waitUntilAtLeastOneExists(hasTestTag("own-row"), 10_000)
+            shot("own-row")
+            rule.onAllNodesWithTag("own-row").onFirst().performScrollTo().performClick()
+            rule.waitUntil(10_000) { best.yai.ycode.ui.Nav.stack.size == 3 }
+            rule.waitUntilAtLeastOneExists(hasTestTag("card-head"), 20_000)
+            shot("own-row-there")
         }
     }
 

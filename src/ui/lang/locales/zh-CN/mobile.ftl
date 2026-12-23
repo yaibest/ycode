@@ -305,3 +305,5 @@ mobile-translate-into = 回复译成{ $lang }
 mobile-selected = 已选 { $n } 个
 mobile-select = 选择
 mobile-clear = 清除
+# plan 25: a row of ycode's own tools that goes to a conversation: its arguments and answer, from its long press
+mobile-own-details = 看参数和结果
