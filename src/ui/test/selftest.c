@@ -14819,12 +14819,126 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             S.step_t = yb_now() - 1.0;
             break;
         }
+        if (getenv("YCODE_SELFTEST_CHATLINKS") && yb_now() - S.step_t > 1.5) {
+            /* an answer's links clicked where they are drawn (views/mdtext.c; mock "md links", files in src/cl/ by tests/run.sh).
+             * The pointer goes down the answer's left edge; each stretch of rows with a link under it is one, clicked, and what
+             * it did looked at. A file's name that is not there (`nothing.c`) is no link. Then a file's preview: a definition in
+             * another section is found, a fence of four backquotes holds one of three */
+            static int phase, link, runs, row, f0, m0, res[8], heads, ref;
+            static int64_t th;
+            static double at;
+            static bool in_hand, ended;
+            static float px, py;
+            static cui_rect area;
+            ui_thread *w = th > 0 ? model_thread(th) : NULL;
+            for (int i = 0; w && i < w->nitems; i++)
+                if (w->items[i].kind == IT_PERMISSION && !w->items[i].resolved) {
+                    yc_msg *m = yc_msg_new(CMD_PERMISSION); m->thread = w->id; m->seq = w->items[i].seq; m->s1 = pick_allow(w->items[i].input);
+                    yc_core_send(m);
+                    w->items[i].resolved = 1;
+                }
+            if (phase == 0) {
+                if (!t) break;
+                M.select_next_new = t->project;
+                ui_cmd(CMD_NEW_THREAD, t->project, 0, "mock", "md links", 0, 0);
+                th = -t->id;
+                at = yb_now(); phase = 1; break;
+            }
+            if (phase == 1) { if (STILL_WAITING((!t || t->id == -th), at, 10)) break; th = t ? t->id : 0; at = yb_now(); phase = 2; break; }
+            if (phase == 2) {
+                cui_rect bt;
+                if (STILL_WAITING((!w || ui_thread_busy(w) || w->turns < 1), at, 20)) break;
+                if (!ended) { ended = true; at = yb_now(); }
+                if (yb_now() - at < 1.2) break;   /* after its end: settled, scrolled to the end */
+                ui_chat_test_quote_rects(&area, &bt);
+                shot("chatlinks");
+                phase = 3; break;
+            }
+            if (phase == 3) {   /* a sweep for link number `link` from the answer's top */
+                if (S.shot_pending) break;
+                int reply = 0;
+                float iy = 0, ih = 0;
+                cui_rect bt;
+                for (int i = 0; w && i < w->nitems; i++) if (w->items[i].kind == IT_TEXT) reply = w->items[i].seq;
+                ui_chat_test_quote_rects(&area, &bt);
+                if (!reply || !ui_chat_test_item_y(w->id, reply, &iy, &ih)) { fprintf(stderr, "selftest: chatlinks no answer\n"); phase = 20; break; }
+                px = area.x + 22;   /* (in the shortest of them, the table's cell with its padding too) */ py = (iy > area.y ? iy : area.y) + 2;
+                row = runs = 0; in_hand = false;
+                cui_input_mouse_move(ui, px, py);
+                phase = 4; break;
+            }
+            if (phase == 4) {   /* two frames a row: the pointer there, then the cursor it got */
+                if (++row & 1) break;
+                bool hand = ui_markdown_test_hovered(ui);
+                if (hand && !in_hand && runs++ == link) {
+                    ui_links_test_counts(&f0, &m0);
+                    cui_input_mouse_move(ui, px, py + 3);
+                    phase = 5; break;
+                }
+                in_hand = hand;
+                py += 5;
+                if (py > area.y + area.h) { fprintf(stderr, "selftest: chatlinks link %d not found (%d are)\n", link, runs); phase = 9; break; }
+                cui_input_mouse_move(ui, px, py);
+                break;
+            }
+            if (phase == 5) { cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true); phase = 6; break; }
+            if (phase == 6) { cui_input_mouse_button(ui, CUI_MOUSE_LEFT, false); at = yb_now(); phase = 7; break; }
+            if (phase == 7) {
+                static const int line[4] = { 11, 4, 19, 0 };
+                int f = 0, m = 0;
+                ui_links_test_counts(&f, &m);
+                bool ok = false;
+                if (link < 3) ok = f == f0 + 1 && kit_editor_test_use("cl/one/only.c") && kit_editor_caret_line() == line[link];
+                else if (link == 3) ok = f == f0 + 1 && ui_links_test_pick(-1) == 2;
+                else if (link == 4) ok = f == f0 + 1 && !strcmp(ui_links_test_url(), "https://example.com/a");
+                else if (link == 5) ok = m == m0 + 1;
+                else ok = f == f0 + 1 && kit_editor_test_use("src/main.c");
+                if (STILL_WAITING(!ok, at, 6)) break;
+                res[link] = ok;
+                if (!ok) { ui_tab *tb = ui_tab_active(); fprintf(stderr, "selftest: chatlinks link %d: followed %d missed %d, tab %s, line %d, at %.0f,%.0f\n", link, f - f0, m - m0, tb && tb->path ? tb->path : "-", kit_editor_caret_line(), px, py); shot("chatlinks-miss"); }
+                if (link == 3 && ok) { if (yb_now() - at < 0.5) break; shot("chatlinks-pick"); phase = 8; break; }
+                phase = 9; break;
+            }
+            if (phase == 8) {   /* the menu's second file */
+                if (S.shot_pending) break;
+                if (ui_links_test_pick(-1)) { ui_links_test_pick(1); cui_input_key(ui, CUI_KEY_ESCAPE, true, 0); cui_input_key(ui, CUI_KEY_ESCAPE, false, 0); at = yb_now(); break; }
+                if (STILL_WAITING(!kit_editor_test_use("cl/b/util.c"), at, 6)) break;
+                res[3] = kit_editor_test_use("cl/b/util.c");
+                phase = 9; break;
+            }
+            if (phase == 9) { if (++link < 7) { ui_tab_open_thread(th); at = yb_now(); phase = 12; break; } phase = 10; }
+            if (phase == 12) { if (yb_now() - at < 0.8) break; phase = 3; break; }   /* the conversation back, its layout measured */
+            if (phase == 10) {
+                ui_project *pr = t ? model_project(t->project) : NULL;
+                ui_tab_open_file(pr ? pr->root : t ? t->root : 0, "src/cl/doc.md", false);
+                at = yb_now(); phase = 11; break;
+            }
+            if (phase == 11) {
+                ui_tab *tab = ui_tab_active();
+                if (STILL_WAITING((!tab || tab->kind != TAB_FILE || !tab->path || !strstr(tab->path, "cl/doc.md") || !kit_editor_test_use("cl/doc.md")), at, 8)) break;
+                if (tab && tab->kind == TAB_FILE) tab->mode = FILE_MODE_PREVIEW;
+                if (yb_now() - at < 1.2) break;
+                bool o, pn;
+                ui_markdown_test_toc(&o, &pn, &heads);
+                ref = ui_markdown_test_defs();
+                shot("chatlinks-preview");
+                phase = 20; break;
+            }
+            if (S.shot_pending) break;
+            fprintf(stderr, "selftest: chatlinks relative=%d whole=%d code=%d pick=%d url=%d missing=%d cell=%d heads=%d defs=%d\n",
+                    res[0], res[1], res[2], res[3], res[4], res[5], res[6], heads, ref);
+            cui_input_mouse_move(ui, 2, 2);
+            if (th > 0) ui_cmd(CMD_DELETE_THREAD, 0, th, NULL, NULL, 0, 0);
+            clear_env("YCODE_SELFTEST_CHATLINKS");
+            S.step_t = yb_now() - 1.0;
+            break;
+        }
         if (getenv("YCODE_SELFTEST_MDSELECT") && yb_now() - S.step_t > 1.5) {   /* a reply with every markdown block, selected from top to bottom */
             static int phase;
             static int64_t th;
             static double at;
             static float x0, y0, x1, y1;
-            static bool ok_all;
+            static bool ok_all, ended;
             ui_thread *w = th > 0 ? model_thread(th) : NULL;
             for (int i = 0; w && i < w->nitems; i++)
                 if (w->items[i].kind == IT_PERMISSION && !w->items[i].resolved) {
@@ -14844,7 +14958,8 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 cui_rect tx, bt;
                 ui_chat_test_quote_rects(&tx, &bt);
                 if (STILL_WAITING((!w || ui_thread_busy(w) || w->turns < 1 || tx.h < 100), at, 15)) break;
-                if (yb_now() - at < 1.0) break;   /* settled, scrolled to the end */
+                if (!ended) { ended = true; at = yb_now(); }
+                if (yb_now() - at < 1.0) break;   /* a second after its end: settled, scrolled to the end */
                 /* from the reply's top line ("Heading two") to its bottom: the reply ends the text in view. Its top is the reply
                  * item's, not the view's: in a low window a tool row above it is in view, and a press there is that row's */
                 int reply = 0;

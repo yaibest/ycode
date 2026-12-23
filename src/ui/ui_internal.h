@@ -70,6 +70,7 @@
  *     update.c    the in-app update: a new version's dialog, "restart to update", the About page's section (RK_UPDATE)
  *     whatsnew.c  "What's new": the changelog compiled in (whatsnew_data.c from changelog/), told once after an update
  *     msgcard.c   J60: a message from another thread (a report, a task) as cards; msgcard_data.c reads them (pure, fuzzed)
+ *     mdtext.c    the conversation's Markdown (answers, reports, translations, cards): its options, its links followed
  *     codeblock.c the conversation's code blocks: the editor's colors on group_bg, copy on hover, long ones folded
  *     toolview.c  a tool call's detail (core/agent/tooldetail.h) drawn: a command whole, an edit's diffs; the approval card's too
  *     srvask.c    a request to do something on a server, in the request card (plan 22)
@@ -480,9 +481,14 @@ void ui_markdown_preview(cui_ctx *ui, const char *text, size_t len, uint64_t key
 /* editor/links.c: a link followed from a file (from: its path, "" the root): an URL to the browser, a path's file opened
  * (style: syntax/suggest.h YC_PATH_*, how it is looked for), #anchor and #L12 gone to; once a frame for one waiting */
 void ui_open_link(cui_ctx *ui, int64_t root, const char *from, int style, bool bare, const char *target);
+/* whether an inline code span of an answer names a file of the folder (its path or the end of one, a line after it): asked each
+ * frame for each span in view, remembered until the folder's files change */
+bool ui_link_is_file(cui_ctx *ui, int64_t root, const char *code, int len);
 void ui_links_frame(cui_ctx *ui);
 bool ui_link_anchor(int64_t root, const char *path, bool preview, char *anchor, size_t cap);   /* one waiting for this file */
 int ui_link_line_anchor(const char *anchor);   /* "L12": 11; -1 not one */
+int ui_links_test_pick(int open);
+const char *ui_links_test_url(void);   /* self test: the URL followed last (not opened in a self test) */
 void ui_links_test_counts(int *followed, int *missed);
 void ui_markdown_test_link(const char *href);                 /* the preview's next frame as if this link was clicked */
 int ui_markdown_test_flashed(void);                           /* the section scrolled to and flashing, -1 none */
@@ -490,6 +496,8 @@ int ui_markdown_test_pictures(void);   /* self test: pictures held as textures *
 int ui_markdown_test_inline_pictures(void);   /* self test: pictures drawn among words last frame (F10) */
 int ui_markdown_test_sync(double *editor_line, float *preview_y, double *line_there);   /* self test: times one side was set from the other */
 void ui_markdown_test_jump(float y);   /* self test: the preview moved to y, not by the sync */
+bool ui_markdown_test_hovered(cui_ctx *ui);   /* self test: a link of the conversation under the pointer, last frame (views/mdtext.c) */
+int ui_markdown_test_defs(void);   /* self test: the preview's definition lines */
 int ui_markdown_test_toc(bool *open, bool *pinned, int *headings);   /* self test */
 void ui_markdown_test_pin(bool on);
 cui_rect ui_markdown_test_bars(void);
@@ -708,6 +716,10 @@ void ui_bench_file_opened(double at);
 void ui_code_view(cui_ctx *ui, const char *id, const char *lang, const char *code, int len, int fold);
 int ui_code_test_wide(cui_rect *view, float *x);   /* self test: blocks drawn wider than their view since asked (then 0), the last one's view and sideways offset */
 bool ui_markdown_code(cui_ctx *ui, void *user, const char *lang, const char *code, int len, int index);   /* cui_markdown's code_block */
+/* views/mdtext.c: the conversation's Markdown, its links followed in root's folder (0: only URLs); live: still arriving */
+void ui_markdown_text(cui_ctx *ui, const char *id, const char *text, int64_t root, bool live);
+const cui_markdown_opts *ui_markdown_opts(cui_ctx *ui, int64_t root, bool live);   /* its options (frame memory), for a card */
+void ui_markdown_follow(cui_ctx *ui, int64_t root, const char *link);              /* a link of it clicked; NULL none */
 /* views/update.c: the in-app update (RK_UPDATE): its dialogs over the window, its section of the About page */
 void ui_update_frame(cui_ctx *ui);
 void ui_update_about(cui_ctx *ui);

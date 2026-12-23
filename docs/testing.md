@@ -293,6 +293,8 @@ libnpf 的 `NPF_TEST_STATS_MS=<毫秒>`（`testhooks.h`）每隔这么久在日�
 
 和第 21 批合到一起之后再跑一次全量（12-23，`JOBS=6`）：542 过、1 败，“bot's own automations and questions”的 `woke=0`。这一项本来就不稳：第 21 批自己的构建单独跑 8 次败 6 次，合并后的 8 次败 2 次；还没查。
 
+对话里的 Markdown 和链接这一批的全量（12-23，分支 `ycode/markdown`，`JOBS=6`，同时在编 Release）：539 过、6 败。`ONLY=5,10,26,29,31` 重跑，长审批卡片、主机构建的下载（两项）、手机应用的库都过，按负载下偶发记；剩下的仍是上面那项 `woke=0`。基准：scroll 0.74 ms、chat 2.20 ms、打开 1 万条的会话 35 ms、mdpreview 2.09 ms，都在预算内。顺带改了 MDSELECT：它说“结束后等一秒”，其实从开始等时就计时，有时量到滚到底之前的位置。
+
 ## 真机测试：OrbStack 虚拟机（第 9 批，2026-12-14）
 
 `tools/orb-e2e.sh [ssh] [direct] [platform] [docker]`（默认全部）：建 `ycode-e2e-host`、`ycode-e2e-plat`、`ycode-e2e-relay` 三台 Ubuntu 24.04 虚拟机，跑完无论成败都删掉，只碰 `ycode-e2e-*`。要 macOS、OrbStack、旁边的 `ycode-platform` 检出（`YCODE_PLATFORM_SRC`）；没有就跳过。`YCODE_ORB_KEEP=1` 留着虚拟机，`YCODE_ORB_REUSE=1` 在留着的上面再跑（调试）。全新跑一次约 3–4 分钟（Linux 构建在 `tmp/orb-e2e/cache/<构建号>-<未提交改动的哈希>/` 里有缓存时；没有时在虚拟机里编，再加几分钟）。

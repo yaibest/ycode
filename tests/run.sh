@@ -1517,6 +1517,18 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/dat
 if grep -q "selftest: mdselect 12/12" <<<"$out" && grep -q "selftest: mdselect ok=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    selecting markdown: tables, code blocks, drags from inside them"
 else echo "FAIL  selecting markdown: tables, code blocks, drags from inside them"; grep "selftest: mdselect\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
+# an answer's links clicked: a path with a line, a whole path with lines, a file's name as inline code (one file; two: a menu), a URL
+# beside Chinese, a missing file said, one in a table's header; a preview's definitions and nested fence. Shots chatlinks*
+mkdir -p "$WORK/proj/src/cl/one" "$WORK/proj/src/cl/a" "$WORK/proj/src/cl/b"
+for i in $(seq 1 30); do echo "int v$i;"; done > "$WORK/proj/src/cl/one/only.c"
+echo "int a;" > "$WORK/proj/src/cl/a/util.c"; echo "int b;" > "$WORK/proj/src/cl/b/util.c"
+printf '# One\n\nSee [the site][s] and <me@example.com>.\n\n````md\n```c\nint x;\n```\n# Not a heading\n````\n\n- [ ] a task\n\n## Two\n\nA note[^n], &copy; 2026.\n\n[s]: https://example.com\n[^n]: Said here.\n' > "$WORK/proj/src/cl/doc.md"
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_CHATLINKS=1 "$BIN" 2>&1)
+rm -rf "$WORK/proj/src/cl"
+if grep -q "selftest: chatlinks relative=1 whole=1 code=1 pick=1 url=1 missing=1 cell=1 heads=2 defs=2" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    an answer's links: files, lines, inline code, a URL beside Chinese"
+else echo "FAIL  an answer's links"; grep "selftest: chatlinks\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 # while a reply streams and the view follows it: one wheel step up, and a trackpad's tenth of a line, leave the end at once
 # (the stick gives way the same frame) and stay; down to the end follows again
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \

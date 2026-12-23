@@ -10,6 +10,7 @@
 #include "proto/items.h"
 #include "proto/evhead.h"
 #include <cui/cui_app.h>
+#include <ctype.h>
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -335,7 +336,7 @@ static void tool_item(cui_ctx *ui, ui_thread *t, ui_item *it) {
                     char *md = cui_frame_alloc(ui, n + 1);
                     memcpy(md, whole, n);
                     md[n] = 0;
-                    cui_markdown(ui, "out-md", md, .size = KIT_FONT, .color = kit_c(kit_pal()->text), .code_block = ui_markdown_code);
+                    ui_markdown_text(ui, "out-md", md, t->root, false);
                 } else if (it->status == CUI_TASK_RUNNING && yc_count_lines(whole, n) > 12) {   /* printing still: its last lines */
                     size_t at = n, lines = 0;
                     if (at && whole[at - 1] == '\n') at--;
@@ -480,7 +481,7 @@ static void agent_card(cui_ctx *ui, ui_thread *t, ui_item *it) {
             if (!whole) whole = it->output;
             cui_column(ui, .width = CUI_FILL, .pad_left = 20, .pad_top = 6, .pad_bottom = 4, .gap = 4) {
                 kit_text(ui, TR(chat_agent_report), .small = true, .tone = KIT_TONE_DIM);
-                cui_markdown(ui, "report", whole, .size = KIT_FONT, .color = kit_c(kit_pal()->text), .code_block = ui_markdown_code);
+                ui_markdown_text(ui, "report", whole, t->root, false);
             }
         }
     }
@@ -1417,8 +1418,18 @@ static void quote_card(cui_ctx *ui, ui_thread *t, const ui_item *it, const char 
     cui_pop_id(ui);
 }
 
-/* A message's text with its pictures' placeholders ("[Image 1]", the files JSON's labels): drawn as markdown, the person's
- * text escaped (every ASCII mark, a hard break at each line end, leading spaces kept), each placeholder a thumbnail in the
+/* where a URL at c (from the text's start) ends, c when none starts there: what CUI's Markdown makes a link of */
+static const char *url_end(const char *text, const char *c) {
+    if (strncmp(c, "http://", 7) && strncmp(c, "https://", 8)) return c;
+    if (c > text && isalnum((unsigned char)c[-1])) return c;
+    const char *e = c + (c[4] == 's' ? 8 : 7), *from = e;
+    while ((unsigned char)*e > ' ' && (unsigned char)*e < 0x7f && *e != '<') e++;
+    while (e > from && strchr("?!.,:*_~'\";)]}", e[-1])) e--;
+    return e > from ? e : c;
+}
+
+/* A message's text with its pictures' placeholders ("[Image 1]", the files JSON's labels) or URLs in it: drawn as markdown,
+ * the person's text escaped (every ASCII mark, a hard break at each line end, leading spaces kept), each placeholder a thumbnail in the
  * line (cui_markdown's inline_image) and its name in a tint */
 #define TOKENS_MAX 16   /* a message's pictures looked for in its text (ATTACH_MAX) */
 typedef struct { const char *path[TOKENS_MAX]; int n; } msg_pics;
@@ -1439,10 +1450,11 @@ static bool msg_picture(cui_ctx *ui, void *user, const char *src, int slen, cui_
 }
 
 static bool user_text_rich(cui_ctx *ui, const char *text, const char *files_json) {
-    if (!files_json || !strstr(files_json, "\"label\"")) return false;
+    bool pics = files_json && strstr(files_json, "\"label\""), urls = strstr(text, "http://") || strstr(text, "https://");
+    if (!pics && !urls) return false;
     const char *label[TOKENS_MAX];
     msg_pics mp = { .n = 0 };
-    yyjson_doc *d = yyjson_read(files_json, strlen(files_json), 0);
+    yyjson_doc *d = pics ? yyjson_read(files_json, strlen(files_json), 0) : NULL;
     size_t i, n;
     yyjson_val *x;
     yyjson_arr_foreach(yyjson_doc_get_root(d), i, n, x) {
@@ -1450,7 +1462,7 @@ static bool user_text_rich(cui_ctx *ui, const char *text, const char *files_json
         if (l && pa && *l && mp.n < TOKENS_MAX && strstr(text, l)) { label[mp.n] = cui_frame_strdup(ui, l); mp.path[mp.n++] = cui_frame_strdup(ui, pa); }
     }
     yyjson_doc_free(d);
-    if (!mp.n) return false;
+    if (!mp.n && !urls) return false;
     size_t len = strlen(text);
     char *md = cui_frame_alloc(ui, len * 3 + (size_t)mp.n * 80 + 1), *w = md;
     bool line_start = true;
@@ -1476,11 +1488,14 @@ static bool user_text_rich(cui_ctx *ui, const char *text, const char *files_json
         }
         if (line_start && ch == ' ') { memcpy(w, "\xc2\xa0", 2); w += 2; c++; continue; }   /* indentation kept, not code */
         line_start = false;
+        const char *ue = ch == 'h' ? url_end(text, c) : c;
+        if (ue > c) { memcpy(w, c, (size_t)(ue - c)); w += ue - c; c = ue; continue; }   /* a URL: as it is, a link */
         if (ch < 0x80 && ch > ' ' && strchr("\\`*_{}[]()#+-.!|<>~&", ch)) *w++ = '\\';
         *w++ = *c++;
     }
     *w = 0;
-    cui_markdown(ui, "text", md, .size = KIT_FONT, .color = kit_c(kit_pal()->text), .fit_content = true, .inline_image = msg_picture, .inline_image_user = &mp);
+    cui_markdown_result r = cui_markdown(ui, "text", md, .size = KIT_FONT, .color = kit_c(kit_pal()->text), .fit_content = true, .inline_image = msg_picture, .inline_image_user = &mp);
+    if (r.link) ui_open_url(r.link);
     return true;
 }
 
@@ -1909,11 +1924,8 @@ static void render_item(cui_ctx *ui, ui_thread *t, ui_item *it, bool last, bool 
             kit_chip(ui, "answered-by", .label = who, .brand = a ? a->id : t->agent, .avatar = r ? &av : NULL, .inert = true);
         }
         break;
-    case IT_TEXT: {   /* Winc's markdown preview, 13; its code blocks the editor's (codeblock.c), plain while they stream */
-        bool streaming = running && last;
-        cui_markdown_result r = cui_markdown(ui, "md", text, .size = KIT_FONT, .color = kit_c(kit_pal()->text), .streaming = streaming,
-                                             .code_block = streaming ? NULL : ui_markdown_code);
-        if (r.link) ui_open_url(r.link);
+    case IT_TEXT: {   /* Winc's markdown preview, 13; its code blocks the editor's (mdtext.c, codeblock.c) */
+        ui_markdown_text(ui, "md", text, t->root, running && last);
         if (!(running && last) && it->text.len) ui_reply_actions(ui, t, it, text);   /* copy, votes, translate (views/translate.c) */
         break;
     }
