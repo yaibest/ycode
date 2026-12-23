@@ -323,6 +323,28 @@ static bool unfocused_step(cui_ctx *ui, double now) {
 }
 
 /* one step of the bench in YCODE_BENCH; true once it has reported */
+/* plan 26: the folders (a line each) on the list and in one project group, its draft in front: true once it is */
+static bool group_of_many(cui_ctx *ui, const char *folders) {
+    static int sent;   /* 1 the projects asked for, 2 the group */
+    int want = 0, n = 0;
+    int64_t ids[YC_GROUP_MEMBERS];
+    ui_project *g = NULL;
+    for (const char *p = folders; *p; want++) {
+        size_t len = strcspn(p, "\n");
+        char *path = yb_strndup(p, len);
+        for (int i = 0; i < M.nprojects && n < YC_GROUP_MEMBERS; i++) if (M.projects[i].path && yb_path_same(M.projects[i].path, path)) ids[n++] = M.projects[i].id;
+        if (!sent) { yc_msg *m = yc_msg_new(CMD_ADD_PROJECT); m->s1 = path; yc_core_send(m); } else free(path);
+        p += len + (p[len] != 0);
+    }
+    for (int i = 0; i < M.nprojects; i++) if (M.projects[i].group) g = &M.projects[i];
+    if (!sent) sent = 1;
+    if (g && M.current_project != g->id) ui_new_thread(g->id, false);
+    else if (g && g->nmembers == want) return true;
+    else if (sent == 1 && n == want) { sent = 2; ui_group_send(YC_GROUP_NEW, 0, "All", ids, n, 0); }
+    cui_request_wakeup(ui, 0.1f);
+    return false;
+}
+
 bool ui_bench_step(cui_ctx *ui) {
     const char *what = getenv("YCODE_BENCH");
     if (!what) return true;
@@ -440,7 +462,8 @@ bool ui_bench_step(cui_ctx *ui) {
     } else if (!strcmp(what, "tree") || !strcmp(what, "mention") || !strcmp(what, "quickopen") || !strcmp(what, "difftab") ||
                !strcmp(what, "gitlist") || !strcmp(what, "threads") || !strcmp(what, "threadlist") || !strcmp(what, "mdpreview") || !strcmp(what, "mdlive")) {
         /* T6: a view set up, 3 s for its data, then BENCH_FRAMES frames recorded (the action of each frame first) */
-        ui_thread *t = model_thread(M.selected);
+        ui_thread *t = getenv("YCODE_BENCH_MEMBERS") && M.current_project ? model_draft(M.current_project, false) : NULL;   /* (a group's draft) */
+        if (!t) t = model_thread(M.selected);
         if (B.phase == 0) {
             if (!t) return false;
             if (!strcmp(what, "tree")) {
@@ -449,7 +472,8 @@ bool ui_bench_step(cui_ctx *ui) {
                 int dirs = getenv("YCODE_BENCH_DIRS") ? atoi(getenv("YCODE_BENCH_DIRS")) : 300;
                 for (int i = 0; i < dirs; i++) { char p[32]; yb_snprintf(p, sizeof p, "big/d%d", i); ui_files_expand(t->root, p); }
             } else if (!strcmp(what, "mention")) {
-                ui_tab_open_thread(t->id);
+                if (!getenv("YCODE_BENCH_MEMBERS")) ui_tab_open_thread(t->id);
+                else if (!group_of_many(ui, getenv("YCODE_BENCH_MEMBERS"))) return false;
             } else if (!strcmp(what, "quickopen")) {
                 ui_picker_open(ui);
             } else if (!strcmp(what, "difftab")) {

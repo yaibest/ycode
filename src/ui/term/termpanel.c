@@ -49,6 +49,7 @@ typedef struct {
     char run[64];                 /* a run configuration's tab: its name; "" shells */
     char server[24];              /* a server's (run: its name), its id; "" not one */
     char at[96];                  /* plan 25: the worktree its first shell started in: its name until a program sets a title; "" the root's folder */
+    int64_t at_root;              /* that folder's root (plan 26: or a member of the project group), 0 the panel's own */
 } term_tab;
 
 typedef struct { char name[64], command[512], cwd[256], env[512]; } run_config;
@@ -181,6 +182,15 @@ static int add_terminal(panel_state *s) {
     return slot;
 }
 
+/* a new shell of a project group's panel: in the member its views are on, named after it (plan 26); the group's own folder
+ * chosen there, or another project's panel: as always */
+static void follow_member(panel_state *s, term_tab *tab, int slot) {
+    const ui_project *g = model_root_project(s->root), *p = g && g->group && g->root == s->root ? ui_group_view_member(g) : NULL;
+    tab->at_root = p ? p->root : 0;
+    yb_snprintf(tab->at, sizeof tab->at, "%s", p && p->name ? p->name : "");
+    term_set_at(s->root, slot, tab->at_root);
+}
+
 /* one more shell beside the one in front, in the same tab (not in a run configuration's) */
 static void split_terminal(panel_state *s) {
     term_tab *tab = &s->tabs[s->active];
@@ -190,6 +200,7 @@ static void split_terminal(panel_state *s) {
     memmove(&tab->panes[tab->focus + 2], &tab->panes[tab->focus + 1], sizeof tab->panes[0] * (size_t)(tab->npanes - tab->focus - 1));
     tab->panes[++tab->focus] = slot;
     tab->npanes++;
+    if (tab->at_root) term_set_at(s->root, slot, tab->at_root);   /* (where the one beside it began) */
     term_focus(s->root, slot);
 }
 
@@ -586,6 +597,7 @@ bool ui_term_open_at(int64_t root, int64_t at, const char *name) {
     int slot = s && make_room(s) ? add_terminal(s) : -1;
     if (slot < 0) return false;
     yb_snprintf(s->tabs[s->active].at, sizeof s->tabs[0].at, "%s", name);
+    s->tabs[s->active].at_root = at;
     term_set_at(root, slot, at);
     term_focus(root, slot);
     ui_term_show(true);
@@ -663,7 +675,10 @@ static void header(cui_ctx *ui, panel_state *s) {
             }
         }
         bool room = s->n < YC_TERMS && slots_used(s) < YC_TERMS;
-        if (room && kit_tool(ui, "term-new", KIT_TOOL_PLUS, false, true, 0, TR(term_new), KIT_BUTTON_SMALL, KIT_BUTTON_SMALL)) add_terminal(s);
+        if (room && kit_tool(ui, "term-new", KIT_TOOL_PLUS, false, true, 0, TR(term_new), KIT_BUTTON_SMALL, KIT_BUTTON_SMALL)) {
+            int slot = add_terminal(s);
+            if (slot >= 0) follow_member(s, &s->tabs[s->active], slot);
+        }
         server_menu(ui, s, room);
         const term_tab *front = &s->tabs[s->active];
         if (pbutton(ui, "term-split", PB_SPLIT, false, room && !front->run[0] && front->npanes < MAX_SPLIT, TR(term_split))) split_terminal(s);
@@ -782,6 +797,7 @@ void ui_term_panel(cui_ctx *ui, int64_t root, float height) {
         wait = cui_time(ui) - s->wait_since < TERMS_WAIT;
         if (wait) cui_request_wakeup(ui, 0.1f);
     }
+    if (s->placeholder && s->n && !opened_here(s, s->tabs[0].panes[0])) follow_member(s, &s->tabs[0], s->tabs[0].panes[0]);
     cui_push_id_int(ui, (int)root);
     header(ui, s);
     if (wait) kit_skeleton(ui, "term-wait", 3, 18, 0, s->wait_since);
@@ -799,7 +815,7 @@ int ui_term_active_slot(int64_t root) {
 void ui_term_panel_focus(int64_t root) { term_focus(root, ui_term_active_slot(root)); }
 
 /* self test: one more terminal, the tabs, splitting, the run configurations */
-int ui_term_test_add(int64_t root) { panel_state *s = panel_of(root, true); add_terminal(s); return s->n; }
+int ui_term_test_add(int64_t root) { panel_state *s = panel_of(root, true); int slot = add_terminal(s); if (slot >= 0) follow_member(s, &s->tabs[s->active], slot); return s->n; }
 int ui_term_test_tabs(int64_t root) { panel_state *s = panel_of(root, false); return s ? s->n : 0; }
 int ui_term_test_split(int64_t root) { panel_state *s = panel_of(root, true); split_terminal(s); return s->tabs[s->active].npanes; }
 int ui_term_test_runs(int64_t root) { panel_state *s = panel_of(root, false); return s ? s->nruns : -1; }

@@ -12,6 +12,7 @@
 #include "base/util.h"
 #include "os/fs.h"
 #include "os/proc.h"
+#include "ui/term/term.h"
 #include "proto/link.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -92,7 +93,7 @@ static void start(int64_t project, const char *agent, char *say) {
 }
 
 static bool group_test(cui_ctx *ui, ui_thread *t) {
-    static int phase, made, full, told, reach, acp, strip, views, tabs, changed, gone, deleted;
+    static int phase, made, full, told, reach, acp, strip, views, tabs, at_file, term, member, changed, gone, deleted;
     static int64_t demo, api, web, g, main_thread;
     static double at;
     static char *dir, *pa, *pw, *folder;
@@ -218,6 +219,7 @@ static bool group_test(cui_ctx *ui, ui_thread *t) {
         if (yb_now() - at < 0.8) return true;
         tabs = model_current_root() == model_project(demo)->root;
         for (int i = 0; i < M.ntabs; i++) if (M.tabs[i].kind == TAB_FILE && M.tabs[i].root == model_project(api)->root) tabs = 0;
+        G->view_member = 0;
         ui_select_thread(main_thread);
         at = yb_now(); phase = 15; break;
     case 15: {
@@ -226,6 +228,65 @@ static bool group_test(cui_ctx *ui, ui_thread *t) {
         for (int i = 0; i < M.ntabs; i++) if (M.tabs[i].root == model_project(api)->root) { file += M.tabs[i].kind == TAB_FILE; diff += M.tabs[i].kind == TAB_DIFF; }
         if (file != 1 || diff != 1) fprintf(stderr, "selftest: group: tabs back: file %d diff %d of %d\n", file, diff, M.ntabs);
         tabs = tabs && file == 1 && diff == 1;
+        /* step 3c: the member the views are on is kept with the folder's state, as over a restart (forgotten meanwhile, above) */
+        member = G->view_member == api && model_view_root() == model_project(api)->root;
+        if (!member) fprintf(stderr, "selftest: group: member back: %lld\n", (long long)G->view_member);
+        /* a member's file by "@": listed under its name */
+        yb_snprintf(ui_draft(mt), UI_DRAFT_CAP, "ycode ops: groupat.json @%s/REA", yb_basename(pa));
+        at = yb_now(); phase = 150; break;
+    }
+    case 150: {
+        char first[300] = "", want[300];
+        yb_snprintf(want, sizeof want, "%s/README.md", yb_basename(pa));
+        if (STILL_WAITING(!ui_composer_test_mention_first(first, sizeof first) || strcmp(first, want), at, 20)) return true;
+        at_file = !strcmp(first, want);
+        if (!at_file) fprintf(stderr, "selftest: group: @ lists: %s\n", first);
+        if (yb_now() - at < 0.8) return true;
+        selftest_shot("group-mention");
+        phase = 151; break;
+    }
+    case 151: {   /* taken; sent, the agent has its folder */
+        if (selftest_shooting()) return true;
+        ui_composer_test_mention_accept(mt);
+        char want[300];
+        yb_snprintf(want, sizeof want, "@%s/README.md ", yb_basename(pa));
+        at_file = at_file && strstr(ui_draft(mt), want);
+        ui_draft(mt)[0] = 0;
+        char *say = yb_printf("which group: say it back: @%s/README.md", yb_basename(pa));
+        ui_cmd(CMD_PROMPT, 0, main_thread, say, NULL, 0, 0);
+        free(say);
+        at = yb_now(); phase = 152; break;
+    }
+    case 152: {
+        if (STILL_WAITING(!mt || ui_thread_busy(mt) || mt->turns < 3 || !answered(mt), at, 30)) return true;
+        char *want = yb_printf("back=@%s/README.md", pa);
+        at_file = at_file && said(mt, want);
+        free(want);
+        ui_term_test_add(G->root);   /* a terminal: in the member the views are on */
+        ui_term_show(true);
+        at = yb_now(); phase = 153; break;
+    }
+    case 153: {
+        char *was = yb_printf("%s/where.txt", pa);
+        int slot = ui_term_active_slot(G->root);
+        static double typed;
+        if (term_is_running(G->root, slot) && yb_now() - at > 1.5 && yb_now() - typed > 3) {
+            yc_msg *m = yc_msg_new(CMD_TERM_INPUT);
+            m->thread = G->root; m->i3 = slot; m->s1 = yb_strdup("pwd > where.txt\r"); m->i1 = (int)strlen(m->s1);
+            yc_core_send(m);
+            typed = yb_now();
+        }
+        bool there = yb_fs_exists(was);
+        if (STILL_WAITING(!there, at, 20)) { free(was); return true; }
+        term = there;
+        yb_fs_remove(was, NULL);
+        free(was);
+        selftest_shot("group-terminal");
+        phase = 154; break;
+    }
+    case 154: {
+        if (selftest_shooting()) return true;
+        ui_term_show(false);
         /* an ACP agent: told with its first message */
         start(g, "mock", yb_strdup("which group"));
         at = yb_now(); phase = 16; break;
@@ -263,12 +324,12 @@ static bool group_test(cui_ctx *ui, ui_thread *t) {
     }
     case 20:   /* the running session is told, once */
         if (selftest_shooting()) return true;
-        if (STILL_WAITING(!mt || ui_thread_busy(mt) || mt->turns < 3 || !answered(mt), at, 30)) return true;
+        if (STILL_WAITING(!mt || ui_thread_busy(mt) || mt->turns < 4 || !answered(mt), at, 30)) return true;
         changed = said(mt, "delta=1");
         ui_cmd(CMD_PROMPT, 0, main_thread, "which group", NULL, 0, 0);
         at = yb_now(); phase = 21; break;
     case 21:
-        if (STILL_WAITING(!mt || ui_thread_busy(mt) || mt->turns < 4 || !answered(mt), at, 30)) return true;
+        if (STILL_WAITING(!mt || ui_thread_busy(mt) || mt->turns < 5 || !answered(mt), at, 30)) return true;
         changed = changed && said(mt, "delta=0");
         ui_cmd(CMD_REMOVE_PROJECT, api, 0, NULL, NULL, 0, 0);   /* one off the project list */
         at = yb_now(); phase = 22; break;
@@ -308,7 +369,7 @@ static bool group_test(cui_ctx *ui, ui_thread *t) {
         phase = 99; break;
     }
     default:
-        fprintf(stderr, "selftest: group made=%d full=%d told=%d reach=%d acp=%d strip=%d views=%d tabs=%d changed=%d gone=%d deleted=%d\n", made, full, told, reach, acp, strip, views, tabs, changed, gone, deleted);
+        fprintf(stderr, "selftest: group made=%d full=%d told=%d reach=%d acp=%d strip=%d views=%d tabs=%d at_file=%d term=%d member=%d changed=%d gone=%d deleted=%d\n", made, full, told, reach, acp, strip, views, tabs, at_file, term, member, changed, gone, deleted);
         free(dir); free(pa); free(pw); free(folder);
         selftest_done("YCODE_SELFTEST_GROUP");
     }

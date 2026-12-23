@@ -121,6 +121,11 @@ static void write_state(yyjson_mut_doc *d, yyjson_mut_val *obj) {
     yyjson_mut_obj_add_bool(d, obj, "panel_view", M.panel_view);
     yyjson_mut_obj_add_bool(d, obj, "panel_term", M.panel_term);
     yyjson_mut_obj_add_bool(d, obj, "panel_term_tab", M.panel_term_tab);
+    const ui_project *g = model_root_project(S.root);   /* plan 26: a project group's: the member its views are on, "" its own folder */
+    if (g && g->group && g->root == S.root && g->view_member) {
+        const ui_project *p = g->view_member == UI_GROUP_OWN ? NULL : model_project(g->view_member);
+        if (p || g->view_member == UI_GROUP_OWN) yyjson_mut_obj_add_strcpy(d, obj, "member", p && p->path ? p->path : "");
+    }
     yyjson_mut_val *tabs = yyjson_mut_arr(d);
     for (int i = 0; i < M.ntabs; i++) {
         yyjson_mut_val *t = yyjson_mut_obj(d);
@@ -328,6 +333,12 @@ static void read_state(yyjson_val *root, int64_t of) {
     M.panel_view = yyjson_get_bool(yyjson_obj_get(root, "panel_view"));
     M.panel_term = yyjson_get_bool(yyjson_obj_get(root, "panel_term"));
     M.panel_term_tab = M.panel_term || yyjson_get_bool(yyjson_obj_get(root, "panel_term_tab"));
+    ui_project *g = model_root_project(of);
+    const char *member = yyjson_get_str(yyjson_obj_get(root, "member"));
+    if (g && g->group && g->root == of && member) {
+        if (!*member) g->view_member = UI_GROUP_OWN;
+        for (int i = 0; *member && i < M.nprojects; i++) if (M.projects[i].path && yb_path_same(M.projects[i].path, member)) g->view_member = M.projects[i].id;   /* (one that is no member any more: the first shows) */
+    }
     yyjson_val *tabs = yyjson_obj_get(root, "tabs");
     int kept = 0, active_kept = -1;
     size_t idx, max;

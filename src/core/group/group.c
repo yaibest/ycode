@@ -307,6 +307,13 @@ char *yc_group_delta(yc_thread *t) {
     return out;
 }
 
+char *yc_group_mentions(yc_thread *t, const char *text) {
+    const group *g = text && strchr(text, '@') ? of_thread(t) : NULL;
+    if (!g) return NULL;
+    yc_group_member m[YC_GROUP_MEMBERS];
+    return yc_group_mentions_text(text, m, told(g, m));
+}
+
 void yc_group_get_stats(yc_group_stats *out) {
     *out = ST;
     out->groups = out->members = 0;

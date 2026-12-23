@@ -104,6 +104,13 @@ static void group_text(void) {
     CHECK(s && strlen(s) < YC_GROUP_WHAT + 40 && yb_utf8_trim(s, strlen(s)) == strlen(s));
     free(s);
     m[0].what = NULL;
+    {   /* a member's file named in a message: by its folder for the agent */
+        const yc_group_member g[] = { { 1, "api", "/x/api", NULL }, { 2, "api docs", "/x/docs", NULL }, { 3, "gone", NULL, NULL }, { 4, "api", "/y/api", NULL } };
+        char *f = yc_group_mentions_text("see @api/src/a.c and @api docs/b.md, not me@api/x, @gone/z or @apis/q", g, 4);
+        CHECK(f && !strcmp(f, "see @/x/api/src/a.c and @/x/docs/b.md, not me@api/x, @gone/z or @apis/q"));
+        free(f);
+        CHECK(!yc_group_mentions_text("@api alone, @src/main.c", g, 4) && !yc_group_mentions_text("", g, 4) && !yc_group_mentions_text("@api/a", g, 0));
+    }
     char *with = yc_group_brief_text("Shop", "/d/groups/group-1", m, 3, true), *without = yc_group_brief_text("Shop", "/d/groups/group-1", m, 3, false);
     CHECK(with && strstr(with, "\"Shop\"") && strstr(with, "- [7] api server") && strstr(with, "look_into") && strlen(with) < 4096);
     CHECK(without && !strstr(without, "look_into"));

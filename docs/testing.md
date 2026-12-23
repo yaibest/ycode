@@ -31,7 +31,7 @@
 - **修缺陷先让断言在旧代码上失败**：第 1 批的做法是临时把修复改回旧行为（或加一个临时的环境变量开关），确认场景失败，再恢复。用来复用数据目录手动跑的场景，测试用的文件名要每次不同（PARKFULL 带时间戳），否则上次留下的备份会让旧代码也通过。
 - 派去查东西的（第 26 批）：LOOK（三个一起、八个里各种结束方式、每条上限、停、删）和 LOOKLATER（Codex，客户端等不了的那条路）在第 23 组；mock 把自己是怎么启动的写进数据目录的 `mock-errands`，`tests/errands_check.py` 核对每一个都只能看、不带用户的东西。`YCODE_ERRAND_SECS`（一个的截止）、`YCODE_ERRANDS_SECS`（一批的）、`YCODE_ERRANDS_WAIT_SECS`（客户端等多久）把时间改短。真实 agent：`YCODE_AGENT=claude-code`（或 `codex-cli`）加 `YCODE_SELFTEST_LOOKREAL=1`，花一轮，手动跑；12-23 两家都过，各约 10 秒。
 - 项目介绍（第 26 批）：INTRO 在 `looks` 之后单独一段，要带 `YCODE_INTRO_LOOK_SECS=1`（不带就等不到“可能过时”）；mock 认得 `<repository>` 的问题，材料里有 MOCK-FAIL 就失败、MOCK-ODD 就答得读不出来。真实 agent：`YCODE_AGENT=claude-code` 加 `YCODE_SELFTEST_INTROREAL=1` 和 `YCODE_INTRO_DIRS=<文件夹,文件夹>`，每个文件夹问一次，只读，六行印出来；手动跑。
-- 项目组（第 26 批）：GROUP 在 INTRO 之后，用一个自己的数据目录（建的 16 个项目不留给后面的场景）。`YCODE_SELFTEST_GROUP=C` 在会话布局里跑，`=B` 在工作台里跑，看截图用。mock 认得 “which group”：把启动时拿到的说明里有什么印成一行。真实 agent：`YCODE_AGENT=claude-code` 加 `YCODE_SELFTEST_GROUPREAL=1`，三个小仓库、一件没点名项目的事，印出它答的和每个仓库的改动；手动跑。
+- 项目组（第 26 批）：GROUP 在 INTRO 之后，用一个自己的数据目录（建的 16 个项目不留给后面的场景）。GROUPBACK 紧接着它，也用自己的数据目录：成员里的回退、撤销、慢仓库（一个要睡 7 秒的 clean filter）、附带的工作树；`YCODE_TURN_WAIT` 改消息等快照的秒数。会话布局的窄窗口里（`YCODE_SELFTEST_GROUPBACK=C`、900 宽）`tree` 是 0：那个会话的面板没打开视图，不是失败。`YCODE_SELFTEST_GROUP=C` 在会话布局里跑，`=B` 在工作台里跑，看截图用。mock 认得 “which group”：把启动时拿到的说明里有什么印成一行。真实 agent：`YCODE_AGENT=claude-code` 加 `YCODE_SELFTEST_GROUPREAL=1`，三个小仓库、一件没点名项目的事，印出它答的和每个仓库的改动；手动跑。
 - 真实 agent 建工作树：`YCODE_AGENT=claude-code`（或 `codex-cli`）加 `YCODE_SELFTEST_WTREAL=1`，`=named` 时在消息里点名用哪个工具；花一轮，手动跑。会真的建工作树：没点名的 Codex 可能建在 `/private/tmp`，跑完看一眼 `git worktree list`。
 - 新的环境变量：`YCODE_WORKTREES_DIR`（新工作树的统一根目录，`run.sh` 指到临时目录；不设时建在项目的 `.worktrees` 里，group 25 不带它跑一次，检查 `.git/info/exclude` 和 `git status` 干净）、`YCODE_WT_SLOW=<秒>`（创建工作树前先跑一个可取消的 `sleep`，WTCANCEL、WTTREE 用）。mock：数据目录里有 `mock-claude-lost` 时 `mock_claude.py` 带 `--resume` 启动就在 `system/init` 之前退出（G3）；`mock_codex.py` 认 `turn/interrupt`，“steady”的一轮被中断时以 `interrupted` 结束（G2）。
 - 第 1 批加的场景：GITROOT（A1）、PARKFULL（A3）、STOPEARLY（G1）、LATESTOP（G2，mock-codex）、续接失败（G3，mock-claude）、REVERT（登记，mock-claude）、WTFAIL、WTCANCEL（C1）；单元测试 `test_proc` 的 cwd 用例（A2）、`test_pty`（C2）。
@@ -56,12 +56,13 @@
 
 ## 大仓库和大文档的基准（T6、K11，2026-11-30）
 
-`tests/bench.sh` 新加的十项只记录（`rec`），不报 OVER；默认的一组没有它们，要点名：`tests/bench.sh tree mention quickopen difftab gitlist threads mdpreview type-src checkpoint wtcreate`。`mention`、`quickopen`、`checkpoint`、`wtcreate` 用一个 5 万个文件的仓库（第一次跑时生成，约 20 秒）。冷启动拆成两条（K11）：`start-own`（总时间减去 AppKit 建窗口、减去第一次取事件 `start-wait`）预算 40 ms，超了算回归；总时间只记录。2026-12-23 在空闲的机器上复测：总共 376–410 ms，建窗口 250–300，第一次取事件 54–109，ycode 自己 8–9 ms。`start-wait` 原来算在我们头上，所以一直 OVER；`sample` 看到它全在 `nextEventMatchingMask` 里和窗口服务器来回，一个 20 行、只建一个窗口的 AppKit 程序同样要 69–97 ms（建窗口 266–338），不是 ycode 能省的。`open`（1 GB 文件）先把文件读一遍再开，把磁盘的时间单独打印：内存紧的机器上刚写完的文件已经不在缓存里，量到的 1.5 s 是磁盘；在缓存里是 215–290 ms。
+`tests/bench.sh` 新加的十项只记录（`rec`），不报 OVER；默认的一组没有它们，要点名：`tests/bench.sh tree mention mention-group quickopen difftab gitlist threads mdpreview type-src checkpoint wtcreate`。`mention`、`quickopen`、`checkpoint`、`wtcreate` 用一个 5 万个文件的仓库（第一次跑时生成，约 20 秒）。冷启动拆成两条（K11）：`start-own`（总时间减去 AppKit 建窗口、减去第一次取事件 `start-wait`）预算 40 ms，超了算回归；总时间只记录。2026-12-23 在空闲的机器上复测：总共 376–410 ms，建窗口 250–300，第一次取事件 54–109，ycode 自己 8–9 ms。`start-wait` 原来算在我们头上，所以一直 OVER；`sample` 看到它全在 `nextEventMatchingMask` 里和窗口服务器来回，一个 20 行、只建一个窗口的 AppKit 程序同样要 69–97 ms（建窗口 266–338），不是 ycode 能省的。`open`（1 GB 文件）先把文件读一遍再开，把磁盘的时间单独打印：内存紧的机器上刚写完的文件已经不在缓存里，量到的 1.5 s 是磁盘；在缓存里是 215–290 ms。
 
 | 基准 | 改之前 | 改之后 | 改了什么 |
 |---|---|---|---|
 | `tree`：3300 行全展开，每帧 p95 | 4.31 ms | 1.04 ms | U1（只建视口里的行，扁平表按代数重建）、U2 |
 | `mention`：5 万个文件，`@` 列表每帧换查询 | 2.52 ms，键 512（满） | 2.03 ms，键 15 | U2：没展开的目录不订阅 |
+| `mention-group`：32 个成员、共 6.4 万个文件，`@` 列表每帧换查询（12-24） | 5.35 ms（不分片） | 1.86 ms | 每帧最多打分 1.5 ms，剩下的下一帧接着打 |
 | `quickopen`：同上，⌘P | 2.21 ms，键 512 | 1.24 ms，键 15 | U2；U9（超过 2 万个文件时每帧打分 1 ms，先显示已有的最好结果） |
 | `difftab`：两侧各 480 KB 的 C 文件 | 每帧 0.30 ms；解码 36.4 ms | 每帧 0.42 ms；解码 0.13 ms | U5 已在测之前做了；U11：大于 32 KB 的 diff 在 UI 自己的线程上着色，之前显示无色（`difftab-decode` 是资源解码在 UI 线程上最长的一次，`difftab-spans` 确认颜色到了） |
 | `gitlist`：300 个未跟踪文件 | 1.10 ms | | 不改（达标） |
@@ -72,7 +73,7 @@
 | `checkpoint`：5 万个文件，发消息到 agent 开始 | 445 ms | | K2 已在测之前做了 |
 | `wtcreate`：5 万个文件，建工作树 | 2.7 s | | 暂不做快速检出 |
 
-`mention` 每次按键仍有约 2 ms（5 万个文件），没有分片。
+`mention` 每次按键约 2 ms（5 万个文件），12-24 起分片，再多也不超过它。
 
 同一批的小改动：K3（线程索引快照里每个条目的行数和输出长度按条目版本缓存，流式追加时增量数行，快照只重数变过的条目）；S3（UI 的 `model_thread` 改成开放寻址表，删掉的留墓碑，墓碑多时原大小重建）；S4（草稿缓冲按需分配：`ui_draft(t)` 第一次用时分配 16 KB，只读用 `ui_draft_text`、`ui_draft_has`，不分配）；U14 只改了常驻的状态栏额度（按资源版本、agent、语言缓存文字）。量过或核过后不做的：U7、U8（数字达标）、U13（已经每秒最多一次）、U15（没有基准支持）。
 

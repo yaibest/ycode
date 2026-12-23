@@ -174,7 +174,7 @@ CI 还没加这两个目标（要 macOS 上的 Xcode 和 NDK），记在“还�
 |---|---|---|
 | `dir:<root>:<path>` | `RK_DIR` | `entries [{name, kind: dir/file/link_dir/link_file/broken, ignored}]`，最多 `YCC_DIR_ENTRIES` 5000，`more` |
 | `file:<root>:<path>` | `RK_FILE` | `kind`（text / image / large / binary）、`size`、`language`、`kinds`（着色种类的名字表）、`lines [{t, k}]`，`k` 是一行的着色 `[起, 止, 种类, …]`，偏移按 UTF-16（两个应用的字符串都按它索引）；最多 `YCC_PREVIEW_LINES` 3000 行、`YCC_PREVIEW_BYTES` 512 KB，超过 `truncated` |
-| `changes:<thread>:<n>` | `RK_CHANGES` | 第 n 轮改了的文件 `files [{status, added, removed, staged, path}]` |
+| `changes:<thread>:<n>` | `RK_CHANGES` | 第 n 轮改了的文件 `files [{status, added, removed, staged, path}]`；会话在别的文件夹里改的（项目组的成员、附带的工作树）排在后面，`path` 是“文件夹名/路径”，照样能拿去问 `diff:` |
 | `wchanges:<root>` | `RK_CHANGES`（n 0） | 文件夹相对 HEAD 的改动（工作区） |
 | `diff:<thread>:<n>:<path>`、`wdiff:<root>:<path>` | `RK_DIFFFILE` | `hunks [{old_start, new_start, lines [{t: ' '/'+'/'-', s}]}]`，`text/linediff` 算，上下文 3 行，相交的合成一块；最多 `YCC_DIFF_LINES` 4000 行，`truncated`；`added` / `deleted` 是新文件或删掉的文件 |
 | `files:<root>:<query>` | `RK_FILEINDEX` | 模糊匹配（`text/fuzzy`）最好的 `YCC_FILES_FOUND` 50 个；没有查询时是前 50 个。索引扫两遍（先记分数和序号，再取路径），内存只和结果数有关；最多看 `YCC_INDEX_SCAN` 20 万条 |

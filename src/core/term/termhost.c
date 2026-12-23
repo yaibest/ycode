@@ -9,6 +9,7 @@
  * root's. Its end says why (EV_TERM_EXIT ver). It keeps no core running once the windows went, as a shell at its prompt. */
 #include "core/core_internal.h"
 #include "proto/route.h"
+#include "core/group/group.h"
 #include "core/res.h"
 #include "core/lanes.h"
 #include "os/env.h"
@@ -446,8 +447,10 @@ static char *chosen_shell(void) {
  * told why). The entry is not released here: the caller does, once done with it. */
 static bool start_shell(term_host *h, int slot, int c, int gen, int cols, int rows, const char *command, const char *cwd, const char *env,
                         const char *run_name, const term_srv *srv, int64_t at) {
-    /* at: an attached worktree of the same project, there still; else its root's own folder */
-    if (at && (h->root == YC_ROOT_HOME || !yc_root_in_use(at) || yc_root_project(at) != yc_root_project(h->root))) at = 0;
+    /* at: an attached worktree of the same project, there still, or a member of the project group it is (plan 26); else its
+     * root's own folder */
+    if (at && (h->root == YC_ROOT_HOME || !yc_root_in_use(at) ||
+               (yc_root_project(at) != yc_root_project(h->root) && !yc_group_has(yc_root_project(h->root), yc_root_project(at))))) at = 0;
     const char *folder = srv ? yb_home_dir() : term_folder(at ? at : h->root);
     char *err = NULL;
     term_ref *r = calloc(1, sizeof *r);

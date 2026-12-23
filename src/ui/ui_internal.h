@@ -304,6 +304,7 @@ void ui_search_tools(cui_ctx *ui, int64_t root);
 void ui_git_tools(cui_ctx *ui, int64_t root);
 void ui_git_test_repos(int *changed, int *clean, int *ntree);   /* self test */
 void ui_git_test_trees(int *rows, int *unknown, int *more, int *external);   /* self test: the worktree rows (WTLIST) */
+bool ui_composer_test_mention_first(char *out, size_t cap);
 void ui_composer_test_where(void);   /* self test: the draft's "where it runs" menu opened (a thread's: its worktrees') */
 const char *ui_composer_test_at(void);   /* self test: that chip's label as last built */
 void ui_composer_test_back(int what);   /* self test: YC_WT_APPLY (with its changes) or YC_WT_UPDATE as from the worktree menu */

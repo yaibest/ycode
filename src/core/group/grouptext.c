@@ -26,6 +26,29 @@ char *yc_group_list_text(const yc_group_member *m, int n, bool what) {
     return yb_buf_take(&b);
 }
 
+char *yc_group_mentions_text(const char *text, const yc_group_member *m, int n) {
+    yb_buf b = { 0 };
+    const char *from = text;
+    int k = 0;
+    for (const char *p = text; k < YC_GROUP_NAMED && (p = strchr(p, '@')); p++) {
+        if (p > text && !strchr(" \t\n(\"'", p[-1])) continue;   /* an e-mail address */
+        size_t best = 0;
+        const char *path = NULL;
+        for (int i = 0; i < n; i++) {   /* the longest name; of two alike the first (the composer writes the other's in full) */
+            size_t len = m[i].name ? strlen(m[i].name) : 0;
+            if (m[i].path && len > best && !strncmp(p + 1, m[i].name, len) && p[1 + len] == '/') { best = len; path = m[i].path; }
+        }
+        if (!path) continue;
+        yb_buf_append(&b, from, (size_t)(p + 1 - from));
+        yb_buf_puts(&b, path);
+        from = p + 1 + best;
+        k++;
+    }
+    if (!k) return NULL;
+    yb_buf_puts(&b, from);
+    return yb_buf_take(&b);
+}
+
 /* Measured before it was built (docs/design/group/group.md, the comparison on real repositories): one conversation doing the
  * work itself costs half of handing each repository to another, and does it as well; what fills it is reading, which is what
  * look_into is for. So it is told to work in the members itself */

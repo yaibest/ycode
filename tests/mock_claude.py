@@ -852,7 +852,8 @@ def turn(text):
         sp = next((open(sys.argv[i + 1], encoding="utf-8").read() for i, a in enumerate(sys.argv) if a == "--append-system-prompt-file" and i + 1 < len(sys.argv)), "")
         folders = [l.split("  ", 1)[1] for l in sp.splitlines() if l.startswith("- [") and "  " in l]
         say("group=%d members=%d paths=%d looks=%d mode=%s delta=%d" % ("# This project group" in sp, len(folders), all(os.path.isdir(f) for f in folders), "look_into" in sp,
-            next((a[len("--permission-mode="):] for a in sys.argv if a.startswith("--permission-mode=")), "-"), "[ycode: the members of this project group changed" in text))
+            next((a[len("--permission-mode="):] for a in sys.argv if a.startswith("--permission-mode=")), "-"), "[ycode: the members of this project group changed" in text)
+            + (" back=" + text.split("say it back: ", 1)[1].strip() if "say it back: " in text else ""))
     elif "what do you remember" in text:   # a bot's memory in its system prompt (--append-system-prompt-file), BOTDELTA
         sp = next((open(sys.argv[i + 1], encoding="utf-8").read() for i, a in enumerate(sys.argv) if a == "--append-system-prompt-file" and i + 1 < len(sys.argv)), "")
         say("remembered: " + ("yes" if "SEED-FACT" in sp else "no"))

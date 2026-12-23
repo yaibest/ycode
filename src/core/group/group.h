@@ -24,6 +24,8 @@ int yc_group_members(int64_t group, int64_t *out);      /* those, in their order
 char *yc_group_brief(struct ya_conv *t);
 char *yc_group_delta(struct ya_conv *t);                /* before a message to a running session: the members, when they changed since. malloc'd, NULL */
 
+char *yc_group_mentions(struct ya_conv *t, const char *text);   /* yc_group_mentions_text with its members; NULL: as it is */
+
 typedef struct { unsigned long made, failed, refused, told; int groups, members; } yc_group_stats;   /* told: changes of the members told to a running session */
 void yc_group_get_stats(yc_group_stats *out);
 
@@ -31,5 +33,9 @@ void yc_group_get_stats(yc_group_stats *out);
 typedef struct { int64_t id; const char *name, *path, *what; } yc_group_member;   /* path NULL: not on the list now; what NULL: not known */
 #define YC_GROUP_WHAT 240                               /* of what each is, in the list */
 char *yc_group_list_text(const yc_group_member *m, int n, bool what);
+/* "@<a member's name>/..." as the composer writes a member's file: with the member's folder in place of its name, for the
+ * agent (it is not in that folder). malloc'd; NULL: none in it. At most YC_GROUP_NAMED of them, the rest as written */
+#define YC_GROUP_NAMED 64
+char *yc_group_mentions_text(const char *text, const yc_group_member *m, int n);
 char *yc_group_brief_text(const char *name, const char *folder, const yc_group_member *m, int n, bool can_look);
 #endif

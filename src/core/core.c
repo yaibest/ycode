@@ -710,6 +710,13 @@ static void files_of(const char *json, yc_files *f) { yc_files_parse(json, f); }
 
 static void files_free(yc_files *f) { ya_files_clear(f); }
 
+static bool steer_agent(yc_thread *t, const char *text, const yc_files *f) {
+    char *full = yc_group_mentions(t, text);   /* plan 26: a member's file by its folder */
+    bool ok = t->driver->steer(t, full ? full : text, f);
+    free(full);
+    return ok;
+}
+
 /* into the running turn: shown as the person's (no turn of its own); false when the agent cannot take it now */
 static bool steer(yc_thread *t, const char *text, const char *files_json) {
     if (!t->drv || !t->driver->steer || text[0] == '/') return false;   /* a command would replace the agent's task */
@@ -725,7 +732,7 @@ static bool steer(yc_thread *t, const char *text, const char *files_json) {
     }
     yc_files f;
     files_of(files_json, &f);
-    bool ok = t->driver->steer(t, text, &f);
+    bool ok = steer_agent(t, text, &f);
     files_free(&f);
     if (!ok) return false;
     yc_item *s = yc_item_new(t, IT_STEER);
@@ -763,7 +770,7 @@ bool yc_steer_item(yc_thread *t, int seq, const char *text) {
     if (turn_runs(t) && t->drv && t->driver->steer) {
         yc_files f;
         files_of(s->input, &f);
-        ok = t->driver->steer(t, text, &f);
+        ok = steer_agent(t, text, &f);
         files_free(&f);
     }
     if (ok) return true;
@@ -1718,6 +1725,8 @@ static void prompt_to_agent(int64_t thread, void *u) {
             return;
         }
         if (!t->drv) yc_config_keep(t);   /* J59: an agent to start: what was in effect (a crash saw it not go) */
+        char *full = yc_group_mentions(t, p->text);   /* plan 26: "@<member>/a file" by its folder */
+        if (full) { free(p->text); p->text = full; }
         /* a bot's home: its MEMORY.md changed since its running session saw it: the change before the message (a session
          * to start gets it whole with its instructions) */
         char *delta = t->drv ? yc_bot_memory_delta(t) : NULL;

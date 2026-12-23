@@ -2,7 +2,7 @@
 
 [计划总览](README.md) · 设计：[YCode 自己的工具](../design/agent/own-tools.md)（OT1–OT12）、[agent 建的工作树](../design/worktree/agent-made.md)（AW1–AW8）
 
-**状态**：2026-12-23 写成设计和计划，同一天开工（分支 `ycode/plan-25`）。第 0 到 6 步和第 8 步做完，同日合进 master；第 7 步可选，没做（回退的确认框写明不包括附带的工作树里的改动）：第 0 步的结果写在两份设计末尾，第 1、2、5 步的实现写在 `docs/ui.md`“YCode 自己的工具的行”、`docs/agents-mcp.md`“一次调用和它那一行”和 `docs/servers.md`，第 6 步的写在 `docs/bots.md` 和 `docs/mobile.md`“YCode 自己的工具”，第 3、4 步的写在 `docs/core.md`“agent 自己建的工作树”、`docs/agents-mcp.md`“`create_worktree`”和 `docs/search-git-terminal.md`“附带的工作树”。
+**状态**：2026-12-23 写成设计和计划，同一天开工（分支 `ycode/plan-25`）。第 0 到 6 步和第 8 步做完，同日合进 master；第 7 步可选，12-24 随第 26 批第 3b 步做了：第 0 步的结果写在两份设计末尾，第 1、2、5 步的实现写在 `docs/ui.md`“YCode 自己的工具的行”、`docs/agents-mcp.md`“一次调用和它那一行”和 `docs/servers.md`，第 6 步的写在 `docs/bots.md` 和 `docs/mobile.md`“YCode 自己的工具”，第 3、4 步的写在 `docs/core.md`“agent 自己建的工作树”、`docs/agents-mcp.md`“`create_worktree`”和 `docs/search-git-terminal.md`“附带的工作树”。
 
 ## 目标
 

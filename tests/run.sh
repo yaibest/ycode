@@ -1795,7 +1795,7 @@ cp "$WORK/readme.kept" "$WORK/proj/README.md"; rm -rf "$WORK/data" "$WORK/proj-t
 mkdir -p "$WORK/data"; cp "$kept_data/agents.json" "$WORK/data/"
 out=$(env YCODE_WINDOW=900x700 YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" \
       YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_GROUP=1 "$BIN" 2>&1)
-if grep -q "selftest: group made=1 full=1 told=1 reach=1 acp=1 strip=1 views=1 tabs=1 changed=1 gone=1 deleted=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+if grep -q "selftest: group made=1 full=1 told=1 reach=1 acp=1 strip=1 views=1 tabs=1 at_file=1 term=1 member=1 changed=1 gone=1 deleted=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    a project group"
 else echo "FAIL  a project group"; grep "selftest: group\|gave up\|Sanitizer\|ERROR\|timeout at step\|Assertion failed" <<<"$out" | head -8; keep_out $LINENO; fail=1; fi
 rm -rf "$WORK/data" "$WORK"/proj-api "$WORK"/proj-web "$WORK"/proj-part-*

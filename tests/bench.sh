@@ -4,7 +4,7 @@
 # hidden. Each line: ok or OVER, the measure, the budget. Exit 1 when one is over.
 #   tests/bench.sh            all of them
 #   tests/bench.sh scroll     some of them: start restore memory scroll type chat open size maxterm maxpanel
-#   T6 (recorded, no budget yet; not in the default set): tree mention quickopen difftab gitlist threads mdpreview
+#   T6 (recorded, no budget yet; not in the default set): tree mention mention-group quickopen difftab gitlist threads mdpreview
 #   type-src checkpoint wtcreate contention busy unfocused codeblock tools. The 50,000 file repository they use is made once (about 20 s)
 # The 1 GB file is made once in the bench's work folder (about 5 s) and removed after.
 set -u
@@ -138,6 +138,23 @@ print('%.0f' % ((time.time() - t) * 1000))" "$WORK/proj/huge.log")
         out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/bigrepo" YCODE_DATA_DIR="$WORK/data-big" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
               YCODE_WORKTREES_DIR="$WORK/worktrees" YCODE_SELFTEST_TIMEOUT=300 YCODE_BENCH=$w YCODE_SELFTEST_FILE=README.md "$BIN" 2>&1 | grep "^bench: ")
         record "$w" "$out" ;;
+    mention-group)   # plan 26: the @ list in a project group of 32 members of 2,000 files each
+        list=
+        for n in $(seq 1 32); do
+            r=$WORK/member-$n; list="$list${list:+$'\n'}$r"
+            [ -d "$r/.git" ] && continue
+            mkdir -p "$r"
+            python3 -I -c "
+import os, sys
+r = sys.argv[1]
+for d in range(40):
+    os.makedirs('%s/src/part%d' % (r, d), exist_ok=True)
+    for f in range(50): open('%s/src/part%d/f%d.c' % (r, d, f), 'w').close()" "$r"
+            (cd "$r" && git init -q && git add . && git -c user.email=b@b -c user.name=b commit -qm many)
+        done
+        rm -rf "$WORK/data-many" && cp -R "$WORK/data" "$WORK/data-many"
+        out=$(run YCODE_DATA_DIR="$WORK/data-many" YCODE_BENCH=mention YCODE_BENCH_MEMBERS="$list" YCODE_SELFTEST_TIMEOUT=120 YCODE_SELFTEST_FILE=README.md)
+        record mention-group "$(sed "s/^bench: mention/bench: mention-group/" <<<"$out")" ;;
     busy)   # frames while 0, 2, 4 agents stream (a chunk every 30 ms each), the files view's folder opened and closed (recorded)
         for n in 0 2 4; do
             rm -rf "$WORK/data-busy" && cp -R "$WORK/data" "$WORK/data-busy"

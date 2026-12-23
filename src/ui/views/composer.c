@@ -412,29 +412,92 @@ static int mention_atoms(const char *text, char out[][88], int cap) {
     return k;
 }
 
-static void mention_rank(const ui_paths *ix, const char *q) {
-    /* U4: ranked once for a query and an index (its decoded copy: a new version is a new one), not every frame */
-    static const ui_paths *ranked_ix;
-    static const char **ranked_p;
-    static int ranked_n = -1;
+/* the folders whose files the @ list has: the thread's own, then with a project group's each member's (plan 26 step 3c), written
+ * "<the member's name>/<path>" (the core gives the agent the member's folder in its place: group/grouptext.c). A hit is a
+ * number over all of them, one folder's after the other's. This frame's: the indexes are the resources' */
+typedef struct { const ui_paths *ix; char name[128]; const char *path; } mention_folder;   /* name "": the thread's own; path: of a member whose name another has too, written in full */
+static mention_folder mention_in[1 + YC_GROUP_MEMBERS];
+static int nmention_in;
+#define MENTION_PATH 1200
+
+static uint64_t mention_folders(const ui_thread *t) {   /* what they are now: a number that changes with them */
+    uint64_t ver = 0, sig = (uint64_t)t->root;
+    nmention_in = 0;
+    mention_in[nmention_in++] = (mention_folder){ model_file_index(t->root, YC_PRIO_VISIBLE, &ver), "", NULL };
+    sig = sig * 31 + ver;
+    const ui_project *g = model_project(t->project);
+    if (!g || !g->group || g->root != t->root) return sig;
+    for (int i = 0; i < g->nmembers; i++) {
+        const ui_project *p = model_project(g->members[i].id);
+        if (!p || !p->name || !*p->name) continue;
+        mention_folder *f = &mention_in[nmention_in];
+        f->ix = model_file_index(p->root, YC_PRIO_VISIBLE, &ver);
+        f->path = NULL;
+        yb_snprintf(f->name, sizeof f->name, "%s", p->name);
+        for (int k = 1; k < nmention_in; k++) if (!strcmp(mention_in[k].name, f->name)) f->path = p->path;   /* (the name alone means the first of them) */
+        nmention_in++;
+        sig = (sig * 31 + (uint64_t)p->root) * 31 + ver;
+    }
+    return sig;
+}
+
+/* a hit's folder; its path there in *path. NULL: past them */
+static const mention_folder *mention_hit(int hit, const char **path) {
+    for (int k = 0; k < nmention_in; k++) {
+        const ui_paths *ix = mention_in[k].ix;
+        if (!ix) continue;
+        if (hit < ix->n) { *path = ix->p[hit]; return &mention_in[k]; }
+        hit -= ix->n;
+    }
+    return NULL;
+}
+
+static void mention_shown(const mention_folder *f, const char *path, bool sent, char *out, size_t cap) {   /* sent: as it goes into the message */
+    if (!f->name[0]) yb_snprintf(out, cap, "%s", path);
+    else yb_snprintf(out, cap, "%s/%s", sent && f->path ? f->path : f->name, path);
+}
+
+#define MENTION_SLICE 0.0015   /* seconds of scoring a frame: a group's members, a huge repository go on in the next one */
+#define MENTION_STEP 512       /* paths between two looks at the clock */
+
+static bool mention_rank(uint64_t sig, const char *q) {   /* true: not all of them yet, again next frame */
+    /* U4: ranked once for a query and the indexes (their versions), not every frame */
+    static uint64_t ranked_sig;
     static char ranked_q[128];
     static int ranked_count = -1;   /* what it gave: the list emptied meanwhile (Esc, a pick) is ranked again */
-    if (ix == ranked_ix && ix && ix->p == ranked_p && ix->n == ranked_n && MN.n == ranked_count && !strcmp(q, ranked_q)) return;
-    ranked_ix = ix;
-    ranked_p = ix ? ix->p : NULL;
-    ranked_n = ix ? ix->n : -1;
-    yb_snprintf(ranked_q, sizeof ranked_q, "%s", q);
+    static long best[MENTION_MAX];
+    static int k, i, from;          /* how far it is: the folder, its path, the paths before that folder */
+    if (sig != ranked_sig || MN.n != ranked_count || strcmp(q, ranked_q)) {
+        ranked_sig = sig;
+        yb_snprintf(ranked_q, sizeof ranked_q, "%s", q);
+        MN.n = k = i = from = 0;
+    }
     char needle[256];
     size_t nq = yb_fuzzy_normalize(q, needle, sizeof needle);
-    long best[MENTION_MAX];
-    MN.n = 0;
-    for (int i = 0; ix && i < ix->n; i++) {
-        long s = nq ? yb_fuzzy_score(needle, nq, ix->p[i], NULL) : -(long)strlen(ix->p[i]);   /* no query: the shortest paths */
-        if (nq && s < 0) continue;
-        if (MN.n == MENTION_MAX && s <= best[MENTION_MAX - 1]) continue;
-        yb_topk_add(best, MN.hits, &MN.n, MENTION_MAX, s, i);
+    double t0 = yb_now();
+    for (int done = 0; k < nmention_in; k++, i = 0) {
+        const mention_folder *f = &mention_in[k];
+        char full[MENTION_PATH];
+        size_t head = f->name[0] ? strlen(f->name) + 1 : 0;
+        if (head) { memcpy(full, f->name, head - 1); full[head - 1] = '/'; }
+        for (; f->ix && i < f->ix->n; i++) {
+            if (++done % MENTION_STEP == 0 && yb_now() - t0 > MENTION_SLICE) { ranked_count = MN.n; return true; }
+            const char *p = f->ix->p[i];
+            size_t len = strlen(p);
+            if (head) {   /* (scored with its member's name before it: "api/ma" is main.c of api) */
+                if (head + len >= sizeof full) continue;
+                memcpy(full + head, p, len + 1);
+                p = full;
+            }
+            long s = nq ? yb_fuzzy_score(needle, nq, p, NULL) : -(long)(head + len);   /* no query: the shortest paths */
+            if (nq && s < 0) continue;
+            if (MN.n == MENTION_MAX && s <= best[MENTION_MAX - 1]) continue;
+            yb_topk_add(best, MN.hits, &MN.n, MENTION_MAX, s, from + i);
+        }
+        if (f->ix) from += f->ix->n;
     }
     ranked_count = MN.n;
+    return false;
 }
 
 static void mention_take(ui_thread *t, size_t at, const char *path) {
@@ -449,7 +512,7 @@ static void mention_take(ui_thread *t, size_t at, const char *path) {
 typedef kit_mention_row who_paint;   /* (YKit's row: its brand an agent's id, the host's brand mark maps it) */
 
 
-static const ui_paths *mention_index;   /* this frame's, for Return */
+static bool mention_up;                 /* the list is this frame's, for Return */
 static cui_rect who_rect1;              /* self test: the second role or agent row last frame */
 static size_t mention_at;
 
@@ -457,13 +520,13 @@ static void mention_menu(cui_ctx *ui, ui_thread *t) {
     size_t at = 0;
     char *q = mention_query(ui_draft(t), &at);
     bool on = q && strcmp(MN.dismissed, ui_draft(t));
-    mention_index = NULL;
+    mention_up = false;
     if (!on) { MN.n = MN.nwho = 0; float_list(ui, "mention-list", false); free(q); return; }   /* (both: a stale who took Return) */
-    const ui_paths *ix = model_file_index(t->root, YC_PRIO_VISIBLE, NULL);   /* the folder's files, while @ is typed */
+    uint64_t sig = mention_folders(t);   /* the folder's files, while @ is typed */
     if (MN.thread != t->id || strcmp(MN.query, q)) { MN.thread = t->id; MN.hl = 0; yb_snprintf(MN.query, sizeof MN.query, "%s", q); }
-    mention_rank(ix, q);
+    if (mention_rank(sig, q)) cui_request_wakeup(ui, 0);
     mention_who(q);
-    mention_index = ix;
+    mention_up = true;
     mention_at = at;
     int all = MN.nwho + MN.n;   /* (hl over both: the roles and agents, then the files) */
     if (all) {
@@ -501,8 +564,13 @@ static void mention_menu(cui_ctx *ui, ui_thread *t) {
                 cui_pop_id(ui);
             }
             for (int k = 0; k < MN.n; k++) {
+                const char *p = NULL;
+                const mention_folder *f = mention_hit(MN.hits[k], &p);
+                if (!f) continue;
+                char shown[MENTION_PATH];
+                mention_shown(f, p, false, shown, sizeof shown);
                 cui_push_id_int(ui, k);
-                if (ui_file_row(ui, ix->p[MN.hits[k]], q, k + MN.nwho == MN.hl)) mention_take(t, at, ix->p[MN.hits[k]]);
+                if (ui_file_row(ui, shown, q, k + MN.nwho == MN.hl)) { mention_shown(f, p, true, shown, sizeof shown); mention_take(t, at, shown); }
                 cui_pop_id(ui);
             }
         }
@@ -518,12 +586,17 @@ static bool mention_accept(ui_thread *t) {
     size_t at = 0;
     char *q = mention_query(ui_draft(t), &at);
     bool typing = q != NULL;
+    if (typing && mention_up) mention_rank(mention_folders(t), q);   /* (the indexes may be others since the list was made: the last frame's may be freed) */
     free(q);
     if (!typing || at != mention_at) { MN.n = MN.nwho = 0; return false; }
     if (MN.hl >= 0 && MN.hl < MN.nwho) { mention_take(t, mention_at, MN.who_name[MN.hl]); MN.nwho = 0; return true; }   /* J10 */
     int f = MN.hl - MN.nwho;
-    if (!MN.n || !mention_index || f < 0 || f >= MN.n || MN.hits[f] >= mention_index->n) return false;
-    mention_take(t, mention_at, mention_index->p[MN.hits[f]]);
+    const char *p = NULL;
+    const mention_folder *in = MN.n && mention_up && f >= 0 && f < MN.n ? mention_hit(MN.hits[f], &p) : NULL;
+    if (!in) return false;
+    char full[MENTION_PATH];
+    mention_shown(in, p, true, full, sizeof full);
+    mention_take(t, mention_at, full);
     return true;
 }
 
@@ -1686,6 +1759,12 @@ static void send(ui_thread *t) {
 void ui_composer_test_send(ui_thread *t) { send(t); }   /* self test: as the send button */
 bool ui_composer_test_mention_accept(ui_thread *t) { return mention_accept(t); }   /* self test: Return taken by the @ list */
 int ui_composer_test_mention_who(void) { return MN.nwho; }
+bool ui_composer_test_mention_first(char *out, size_t cap) {   /* self test: the first file listed, as shown */
+    const char *p = NULL;
+    const mention_folder *f = MN.n && mention_up ? mention_hit(MN.hits[0], &p) : NULL;
+    if (f) mention_shown(f, p, false, out, cap);
+    return f != NULL;
+}
 cui_rect ui_composer_test_who_rect(void) { return who_rect1; }   /* self test: roles and agents in the @ list */
 
 static bool direct_hint;   /* self test: the J12 line shown last frame */

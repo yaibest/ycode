@@ -189,7 +189,7 @@ typedef struct {
     bool group;                   /* plan 26: a project group (EV_PROJECT's seq); its members (EV_GROUP), some maybe not on the list now */
     ui_member *members;
     int nmembers;
-    int64_t view_member;          /* the one the views are on: a member, 0 the first there, UI_GROUP_OWN its own folder (this run's) */
+    int64_t view_member;          /* the one the views are on: a member, 0 the first there, UI_GROUP_OWN its own folder (kept with its root's state, session.c) */
     int64_t space;                /* batch 23: the space it is in (EV_PROJECT's ver), 0 none; read by ui_space_of (one not known: none) */
     int order;                    /* its place among the projects (EV_PROJECT's i3): M.projects is kept in it */
     int64_t last_shown;           /* 12-11, the workbench: the thread the window last showed in it, 0 its blank page (session.c
