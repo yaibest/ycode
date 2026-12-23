@@ -552,6 +552,15 @@ void yc_store_outbox_set(int64_t id, int state, int64_t next_try, const char *wh
     if (state == 1) sqlite3_bind_int64(st, 1, id);
     else { sqlite3_bind_int(st, 1, state); sqlite3_bind_int64(st, 2, next_try); bind_text(st, 3, why); sqlite3_bind_int64(st, 4, id); }
     step_done(st);
+    if (state == 2) yc_store_outbox_tidy((int64_t)time(NULL));
+}
+
+/* the given up ones kept to be looked into (SC11: they stayed, whole answers, until their channel was deleted): the
+ * newest YC_OUTBOX_LOST_KEPT, and none older than YC_OUTBOX_LOST_DAYS. At the start and when one more is given up */
+void yc_store_outbox_tidy(int64_t now) {
+    sqlite3_stmt *st = prep("DELETE FROM bot_outbox WHERE state = 2 AND (created < ? OR id NOT IN (SELECT id FROM bot_outbox WHERE state = 2 ORDER BY id DESC LIMIT ?))");
+    sqlite3_bind_int64(st, 1, now - YC_OUTBOX_LOST_DAYS * 86400LL); sqlite3_bind_int(st, 2, YC_OUTBOX_LOST_KEPT);
+    step_done(st);
 }
 
 /* the ones due (waiting, their time come), at most `most`: id, channel, ref, text, created; row() each */

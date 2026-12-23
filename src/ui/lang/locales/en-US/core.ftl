@@ -211,6 +211,7 @@ core-account-link-failed = The account was added, but its sessions are not linke
 core-trash-no-home = There is no home folder for the trash.
 core-trash-unwritable = The trash could not be written to.
 core-trash-other-disk = It is on another disk than the trash.
+core-trash-no-bin = There is no Recycle Bin for it there (a network drive, or the bin is off or too small): it was left where it is.
 core-trash-failed = It could not be moved to the trash: { $a }
 core-reverted-fresh = Went back here in a new session: the next message gives the agent the conversation up to this point.
 core-rewind-fell-back = The agent could not rewind its conversation; going back in a new session instead.

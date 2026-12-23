@@ -957,6 +957,7 @@ enum {
     TR_core_translate_no_agent,
     TR_core_translate_not_reply,
     TR_core_trash_failed,
+    TR_core_trash_no_bin,
     TR_core_trash_no_home,
     TR_core_trash_other_disk,
     TR_core_trash_unwritable,

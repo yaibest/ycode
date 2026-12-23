@@ -66,6 +66,19 @@ static int fts_n, fts_seq;
 static int64_t fts_thread;
 static void fts_hit(void *u, int64_t thread, int seq, const char *text) { (void)u; (void)text; fts_n++; fts_seq = seq; fts_thread = thread; }
 
+static int outbox_rows(const char *path, int state) {   /* the rows as another reader sees them */
+    sqlite3 *d = NULL;
+    sqlite3_stmt *st = NULL;
+    int n = -1;
+    if (sqlite3_open(path, &d) == SQLITE_OK && sqlite3_prepare_v2(d, "SELECT COUNT(*) FROM bot_outbox WHERE state = ?", -1, &st, NULL) == SQLITE_OK) {
+        sqlite3_bind_int(st, 1, state);
+        if (sqlite3_step(st) == SQLITE_ROW) n = sqlite3_column_int(st, 0);
+    }
+    sqlite3_finalize(st);
+    sqlite3_close(d);
+    return n;
+}
+
 static void count_item(void *u, const yc_item_row *r) { (void)r; ++*(int *)u; }
 
 void test_store(void) {
@@ -134,6 +147,16 @@ void test_store(void) {
         yc_store_load(&(yc_store_load_cb){ on_project, on_thread_seen }, NULL);
         CHECK(projects_seen.n == 4 && projects_seen.id[3] == last && projects_seen.order[3] == 4);
         yc_store_delete_project(q); yc_store_delete_project(r2); yc_store_delete_project(last);
+    }
+    {   /* SC11: the answers given up: the newest YC_OUTBOX_LOST_KEPT stay, for YC_OUTBOX_LOST_DAYS; the ones waiting are never tidied */
+        for (int i = 0; i < YC_OUTBOX_LOST_KEPT + 20; i++) yc_store_outbox_set(yc_store_outbox_add(9, "1", "lost"), 2, 0, "no");
+        int64_t wait = yc_store_outbox_add(9, "1", "waiting");
+        CHECK(outbox_rows(path, 2) == YC_OUTBOX_LOST_KEPT && outbox_rows(path, 0) == 1);
+        yc_store_outbox_tidy((int64_t)time(NULL) + (YC_OUTBOX_LOST_DAYS - 1) * 86400LL);
+        CHECK(outbox_rows(path, 2) == YC_OUTBOX_LOST_KEPT);
+        yc_store_outbox_tidy((int64_t)time(NULL) + (YC_OUTBOX_LOST_DAYS + 1) * 86400LL);
+        CHECK(outbox_rows(path, 2) == 0 && outbox_rows(path, 0) == 1);
+        yc_store_outbox_set(wait, 1, 0, NULL);
     }
     int64_t one = 0, three = 0;
     int none = 0, ready = 0;

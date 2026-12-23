@@ -152,6 +152,9 @@ bool yc_store_thread_place(int64_t thread, int64_t *chan, char **ref);   /* the 
 int64_t yc_store_outbox_add(int64_t chan, const char *ref, const char *text);
 int yc_store_outbox_count(int64_t chan);
 void yc_store_outbox_set(int64_t id, int state, int64_t next_try, const char *why);   /* 1 sent (gone), 0 again at next_try, 2 given up */
+#define YC_OUTBOX_LOST_KEPT 100   /* given up answers kept, newest first; older ones go */
+#define YC_OUTBOX_LOST_DAYS 30
+void yc_store_outbox_tidy(int64_t now);
 void yc_store_outbox_due(int64_t now, int most, void (*row)(void *u, int64_t id, int64_t chan, const char *ref, const char *text, int64_t created), void *u);
 void yc_store_load_autos(void (*row)(void *u, const yc_auto_row *a), void *u);
 int64_t yc_store_run_add(int64_t automation, int64_t bot, int64_t thread, int64_t due, int status, const char *note);

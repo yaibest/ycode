@@ -210,6 +210,7 @@ core-account-link-failed = 账号已添加，但它的会话没能链接到 { $a
 core-trash-no-home = 没有用户主目录，无法放进废纸篓。
 core-trash-unwritable = 无法写入废纸篓。
 core-trash-other-disk = 它和废纸篓不在同一个磁盘上。
+core-trash-no-bin = 它所在的位置没有回收站（网络驱动器，或回收站关闭、放不下），已原样留在那里。
 core-trash-failed = 无法移到废纸篓：{ $a }
 core-reverted-fresh = 已在新会话里回到这里：下一条消息会把到这里为止的对话交给 agent。
 core-rewind-fell-back = agent 没能回退它的对话，改为在新会话里回到这里。

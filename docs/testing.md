@@ -50,7 +50,7 @@
 
 ## 大仓库和大文档的基准（T6、K11，2026-11-30）
 
-`tests/bench.sh` 新加的十项只记录（`rec`），不报 OVER；默认的一组没有它们，要点名：`tests/bench.sh tree mention quickopen difftab gitlist threads mdpreview type-src checkpoint wtcreate`。`mention`、`quickopen`、`checkpoint`、`wtcreate` 用一个 5 万个文件的仓库（第一次跑时生成，约 20 秒）。冷启动拆成两条（K11）：`start-own`（总时间减去 AppKit 建窗口）预算 40 ms，超了算回归；总时间只记录。
+`tests/bench.sh` 新加的十项只记录（`rec`），不报 OVER；默认的一组没有它们，要点名：`tests/bench.sh tree mention quickopen difftab gitlist threads mdpreview type-src checkpoint wtcreate`。`mention`、`quickopen`、`checkpoint`、`wtcreate` 用一个 5 万个文件的仓库（第一次跑时生成，约 20 秒）。冷启动拆成两条（K11）：`start-own`（总时间减去 AppKit 建窗口、减去第一次取事件 `start-wait`）预算 40 ms，超了算回归；总时间只记录。2026-12-23 在空闲的机器上复测：总共 376–410 ms，建窗口 250–300，第一次取事件 54–109，ycode 自己 8–9 ms。`start-wait` 原来算在我们头上，所以一直 OVER；`sample` 看到它全在 `nextEventMatchingMask` 里和窗口服务器来回，一个 20 行、只建一个窗口的 AppKit 程序同样要 69–97 ms（建窗口 266–338），不是 ycode 能省的。`open`（1 GB 文件）先把文件读一遍再开，把磁盘的时间单独打印：内存紧的机器上刚写完的文件已经不在缓存里，量到的 1.5 s 是磁盘；在缓存里是 215–290 ms。
 
 | 基准 | 改之前 | 改之后 | 改了什么 |
 |---|---|---|---|
