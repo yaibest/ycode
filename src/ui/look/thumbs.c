@@ -92,6 +92,7 @@ typedef struct {
     size_t nraw, npng;
     char *file;                   /* a file of this computer's to upload (a remote environment's composer): its path, owned */
     bool too_large;               /* (the file: over YC_ATTACH_MAX) */
+    char *md;                     /* a picture pasted into this Markdown file (thread its root): to the core as CMD_PICTURE, no thumbnail */
     char *save;                   /* a remote file's bytes (png, npng) to write here and open: its name; then its path here */
     uint8_t px[THUMB_SIDE * THUMB_SIDE * 4];
     bool has_px, done;
@@ -133,7 +134,7 @@ static void paste_work(paste_job *j) {   /* (the worker's: no CUI context) */
         if (j->format == CUI_CLIP_PNG) { j->npng = j->nraw; j->raw = NULL; }
         free(j->raw);
         j->raw = NULL;
-        if (!j->png) return;
+        if (!j->png || j->md) return;
     }
     yb_png_alloc a = { alloc_px, release_px, NULL };
     uint32_t w = 0, h = 0;
@@ -180,7 +181,7 @@ static bool submit(paste_job *j) {   /* (j handed over: freed with what it owns 
         uv_cond_signal(&PT.wake);
         uv_mutex_unlock(&PT.lock);
     }
-    if (!room) { free(j->raw); free(j->file); free(j->save); free(j->png); free(j); }
+    if (!room) { free(j->raw); free(j->file); free(j->md); free(j->save); free(j->png); free(j); }
     return room;
 }
 
@@ -188,6 +189,13 @@ bool ui_paste_submit(int seq, int64_t thread, int64_t project, unsigned char *ra
     paste_job *j = calloc(1, sizeof *j);
     if (!j) abort();
     j->seq = seq; j->format = format; j->thread = thread; j->project = project; j->raw = raw; j->nraw = n;
+    return submit(j);
+}
+
+bool ui_picture_submit(int seq, int64_t root, const char *md, unsigned char *raw, size_t n, int format) {
+    paste_job *j = calloc(1, sizeof *j);
+    if (!j) abort();
+    j->seq = seq; j->format = format; j->thread = root; j->raw = raw; j->nraw = n; j->md = yb_strdup(md);
     return submit(j);
 }
 
@@ -240,6 +248,17 @@ void ui_paste_drain(cui_ctx *ui) {
             if (j->save) { char *url = yb_file_url(j->save); if (!getenv("YCODE_SELFTEST")) cui_app_open_url(url); free(url); opened++; yb_snprintf(opened_path, sizeof opened_path, "%s", j->save); }
             else { yb_replace(&M.toast_text, TR(files_open_failed)); M.toast_tone = 2; }
             free(j->save);
+            free(j);
+            continue;
+        }
+        if (j->md) {
+            if (j->png) {
+                yc_msg *m = yc_msg_new(CMD_PICTURE);
+                m->thread = j->thread; m->seq = j->seq;
+                m->s1 = j->md;
+                m->blob = (char *)j->png; m->nblob = j->npng;   /* handed over */
+                yc_core_send(m);
+            } else { ui_md_pictured(j->seq, NULL); free(j->md); }
             free(j);
             continue;
         }

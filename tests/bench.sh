@@ -210,6 +210,19 @@ for i in range(1500):
 open(sys.argv[1], 'w').write(''.join(out))" "$WORK/proj/doc.md"
         out=$(run YCODE_BENCH=mdpreview YCODE_SELFTEST_FILE=doc.md)
         record mdpreview "$out"; rm -f "$WORK/proj/doc.md" ;;
+    mdlive)   # plan 24: a letter a frame typed in the preview: 1 MB with headings, 100 KB and 1 MB without any
+        for kind in ${MDLIVE_KINDS:-headed1k headed flat100k flat}; do
+            python3 -I -c "
+import sys
+kind, out, n = sys.argv[2], [], 0
+while n < (100000 if kind == 'flat100k' else 1000000):
+    s = ('## Section %d\n\n' % n if kind == 'headed' or kind == 'headed1k' and n // 1000 > (n - 200) // 1000 else '') + 'Some text of part %d with **bold**, %scode%s and a [link](https://example.com), then more words so the line wraps once or twice in the view, 再写一些中文。\n\n- one\n- two\n\n' % (n, chr(96), chr(96))
+    out.append(s); n += len(s.encode())
+open(sys.argv[1], 'w').write(''.join(out))" "$WORK/proj/$kind.md" $kind
+            out=$(run YCODE_BENCH=mdlive YCODE_SELFTEST_FILE=$kind.md)
+            echo "      $kind"; record mdlive "$out"
+            rm -f "$WORK/proj/$kind.md"   # (a name each: the unsaved text of one is kept for it)
+        done ;;
     type-src)   # a 1.5 MB source file (sqlite3.c's first part): folding blocks still worked out
         head -c 1500000 "$ROOT/third_party/sqlite/sqlite3.c" > "$WORK/proj/src/big.c"
         out=$(run YCODE_BENCH=type YCODE_SELFTEST_FILE=src/big.c)

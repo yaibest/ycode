@@ -73,6 +73,12 @@ static const struct { int mods; cui_key key; const char *id; int scope; } defaul
     [UI_K_ZOOM_OUT] = { K_CMD, CUI_KEY_MINUS, "zoomOut", SCOPE_VIEW },
     [UI_K_ZOOM_RESET] = { K_CMD | K_SHIFT, CUI_KEY_0, "zoomReset", SCOPE_VIEW },
     [UI_K_TRANSLATE_SEL] = { K_CMD | K_SHIFT, CUI_KEY_Y, "translateSelection", SCOPE_VIEW },
+    /* the editable Markdown preview (editor/mdwrite.c); inline code: Cmd+E opens files beside, so with Shift */
+    [UI_K_MD_BOLD] = { K_CMD, CUI_KEY_B, "markdownBold", SCOPE_EDITOR },
+    [UI_K_MD_ITALIC] = { K_CMD, CUI_KEY_I, "markdownItalic", SCOPE_EDITOR },
+    [UI_K_MD_CODE] = { K_CMD | K_SHIFT, CUI_KEY_E, "markdownCode", SCOPE_EDITOR },
+    [UI_K_MD_STRIKE] = { K_CMD | K_SHIFT, CUI_KEY_X, "markdownStrikethrough", SCOPE_EDITOR },
+    [UI_K_MD_LINK] = { K_CMD, CUI_KEY_K, "markdownLink", SCOPE_EDITOR },
 #ifdef __APPLE__   /* Xcode's and VS Code's */
     [UI_K_BACK] = { K_CTRL, CUI_KEY_MINUS, "back", SCOPE_VIEW },
     [UI_K_FORWARD] = { K_CTRL | K_SHIFT, CUI_KEY_MINUS, "forward", SCOPE_VIEW },
@@ -260,6 +266,7 @@ static const int names[UI_K_COUNT] = {
     [UI_K_PROJECT_7] = TR_cmd_project_7, [UI_K_PROJECT_8] = TR_cmd_project_8, [UI_K_PROJECT_9] = TR_cmd_project_9,
     [UI_K_ZOOM_IN] = TR_cmd_zoom_in, [UI_K_ZOOM_OUT] = TR_cmd_zoom_out, [UI_K_ZOOM_RESET] = TR_cmd_zoom_reset,
     [UI_K_TRANSLATE_SEL] = TR_cmd_translate_selection,
+    [UI_K_MD_BOLD] = TR_cmd_md_bold, [UI_K_MD_ITALIC] = TR_cmd_md_italic, [UI_K_MD_CODE] = TR_cmd_md_code, [UI_K_MD_STRIKE] = TR_cmd_md_strike, [UI_K_MD_LINK] = TR_cmd_md_link,
 };
 
 const char *ui_key_name(int k) { return k > UI_K_NONE && k < UI_K_COUNT && defaults[k].key ? yc_tr(names[k]) : NULL; }

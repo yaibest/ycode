@@ -150,8 +150,29 @@ static void c_servers(cui_ctx *ui) { (void)ui; ui_servers_show(NULL); ui_setting
 static void c_server_connect(cui_ctx *ui) { (void)ui; ui_server_connect_open(); }
 static void c_server_files(cui_ctx *ui) { (void)ui; ui_server_files_choose(); }
 static void c_agents(cui_ctx *ui) { (void)ui; ui_cmd(CMD_REFRESH_AGENTS, 0, 0, NULL, NULL, 0, 0); }
+/* plan 24: in a Markdown file; the palette only */
+static void c_md_bold(cui_ctx *ui) { (void)ui; ui_md_run(UI_MD_BOLD); }
+static void c_md_italic(cui_ctx *ui) { (void)ui; ui_md_run(UI_MD_ITALIC); }
+static void c_md_code(cui_ctx *ui) { (void)ui; ui_md_run(UI_MD_CODE); }
+static void c_md_strike(cui_ctx *ui) { (void)ui; ui_md_run(UI_MD_STRIKE); }
+static void c_md_link(cui_ctx *ui) { (void)ui; ui_md_run(UI_MD_LINK); }
+static void c_md_image(cui_ctx *ui) { (void)ui; ui_md_run(UI_MD_IMAGE); }
+static void c_md_plain(cui_ctx *ui) { (void)ui; ui_md_run(UI_MD_PLAIN); }
+static void c_md_h1(cui_ctx *ui) { (void)ui; ui_md_run(UI_MD_H1); }
+static void c_md_h2(cui_ctx *ui) { (void)ui; ui_md_run(UI_MD_H2); }
+static void c_md_h3(cui_ctx *ui) { (void)ui; ui_md_run(UI_MD_H3); }
+static void c_md_h4(cui_ctx *ui) { (void)ui; ui_md_run(UI_MD_H4); }
+static void c_md_h5(cui_ctx *ui) { (void)ui; ui_md_run(UI_MD_H5); }
+static void c_md_h6(cui_ctx *ui) { (void)ui; ui_md_run(UI_MD_H6); }
+static void c_md_quote(cui_ctx *ui) { (void)ui; ui_md_run(UI_MD_QUOTE); }
+static void c_md_bullet(cui_ctx *ui) { (void)ui; ui_md_run(UI_MD_BULLET); }
+static void c_md_ordered(cui_ctx *ui) { (void)ui; ui_md_run(UI_MD_ORDERED); }
+static void c_md_task(cui_ctx *ui) { (void)ui; ui_md_run(UI_MD_TASK); }
+static void c_md_code_block(cui_ctx *ui) { (void)ui; ui_md_run(UI_MD_CODE_BLOCK); }
+static void c_md_table(cui_ctx *ui) { (void)ui; ui_md_run(UI_MD_TABLE); }
+static void c_md_rule(cui_ctx *ui) { (void)ui; ui_md_run(UI_MD_RULE); }
 
-enum { MG_NONE, MG_FILE, MG_EDIT, MG_VIEW, MG_GO, MG_THREAD, MG_COUNT };   /* the macOS menu each is in (L7; ui_menubar_frame) */
+enum { MG_NONE, MG_FILE, MG_EDIT, MG_VIEW, MG_GO, MG_THREAD, MG_COUNT, MG_MARKDOWN };   /* the macOS menu each is in (L7; ui_menubar_frame); MG_MARKDOWN: none, and only while a Markdown file is written in */
 
 static const struct { int name; int keys; void (*run)(cui_ctx *); int group; } commands[] = {   /* keys: the shortcut table's (keys.c), UI_K_NONE none */
     { TR_cmd_new_thread, UI_K_NEW_THREAD, c_new_thread, MG_FILE },
@@ -215,11 +236,32 @@ static const struct { int name; int keys; void (*run)(cui_ctx *); int group; } c
     { TR_cmd_servers, UI_K_NONE, c_servers, MG_FILE },
     { TR_cmd_env_switch, UI_K_NONE, c_env_switch, MG_FILE },
     { TR_cmd_env_connect, UI_K_NONE, c_env_connect, MG_FILE },
+    { TR_cmd_md_bold, UI_K_MD_BOLD, c_md_bold, MG_MARKDOWN },
+    { TR_cmd_md_italic, UI_K_MD_ITALIC, c_md_italic, MG_MARKDOWN },
+    { TR_cmd_md_code, UI_K_MD_CODE, c_md_code, MG_MARKDOWN },
+    { TR_cmd_md_strike, UI_K_MD_STRIKE, c_md_strike, MG_MARKDOWN },
+    { TR_cmd_md_link, UI_K_MD_LINK, c_md_link, MG_MARKDOWN },
+    { TR_cmd_md_image, UI_K_NONE, c_md_image, MG_MARKDOWN },
+    { TR_cmd_md_plain, UI_K_NONE, c_md_plain, MG_MARKDOWN },
+    { TR_cmd_md_h1, UI_K_NONE, c_md_h1, MG_MARKDOWN },
+    { TR_cmd_md_h2, UI_K_NONE, c_md_h2, MG_MARKDOWN },
+    { TR_cmd_md_h3, UI_K_NONE, c_md_h3, MG_MARKDOWN },
+    { TR_cmd_md_h4, UI_K_NONE, c_md_h4, MG_MARKDOWN },
+    { TR_cmd_md_h5, UI_K_NONE, c_md_h5, MG_MARKDOWN },
+    { TR_cmd_md_h6, UI_K_NONE, c_md_h6, MG_MARKDOWN },
+    { TR_cmd_md_quote, UI_K_NONE, c_md_quote, MG_MARKDOWN },
+    { TR_cmd_md_bullet, UI_K_NONE, c_md_bullet, MG_MARKDOWN },
+    { TR_cmd_md_ordered, UI_K_NONE, c_md_ordered, MG_MARKDOWN },
+    { TR_cmd_md_task, UI_K_NONE, c_md_task, MG_MARKDOWN },
+    { TR_cmd_md_code_block, UI_K_NONE, c_md_code_block, MG_MARKDOWN },
+    { TR_cmd_md_table, UI_K_NONE, c_md_table, MG_MARKDOWN },
+    { TR_cmd_md_rule, UI_K_NONE, c_md_rule, MG_MARKDOWN },
 };
 #define NCOMMANDS ((int)(sizeof commands / sizeof commands[0]))
 
 static bool command_off(int i) {   /* 12-10: the bots' commands, with bots off; the remote desktop with none to show */
     if (commands[i].name == TR_cmd_desk) return !ui_desk_can_toggle();
+    if (commands[i].group == MG_MARKDOWN) return !ui_md_can();
     return !ui_bots_on() && (commands[i].name == TR_cmd_new_bot || commands[i].name == TR_cmd_bot_automations);
 }
 
