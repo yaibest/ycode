@@ -1,0 +1,4 @@
+mcp__ycode__look_into{"tasks":[{"question":"Where is it?\nAnd who calls it?","start_at":"src"},{"question":"接口的外层格式","kind":"web"},{"kind":"web"}]}What those you sent found.
+
+#### 1. Where is it?
+src/a.c:1{"v":1,"own":{"t":"look_into","threads":[21,22,23],"ms":4000}}

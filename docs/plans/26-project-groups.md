@@ -1,0 +1,98 @@
+# 第 26 批：项目组、跑腿、项目介绍
+
+[计划总览](README.md) · 设计：[项目组](../design/group/group.md)（PG1–PG7）、[派活](../design/group/work.md)（PW1–PW10）、[跑腿](../design/group/errand.md)（ER1–ER8）、[项目介绍](../design/group/intro.md)（IN1–IN7）
+
+**状态**：2026-12-23 写成设计和计划，第 0 步（试验）做完，用户同意开工。第 1 步（跑腿）、第 2 步（项目介绍）写完，在分支 `ycode/plan-26`（接在 `ycode/plan-25` 的后面），没有合。真实仓库上的对比做完：派活不划算，**做到第 3 步先停，第 4a 步起等用户定**。
+
+## 目标
+
+- 在一个会话里说一件跨仓库的事，它自己挑项目、定接口、派活、查、跑起来，用户只看结果，点一次合并。
+- 平时的每个会话也能把看代码、查资料派出去，不占自己的上下文。
+- 一件小事不用读遍所有项目。
+
+## 步骤和闸门
+
+每一步做完都单独有用，可以停在那里。
+
+| 步 | 内容 | 设计 | 前置 | 闸门（全部满足才开下一步） |
+|---|---|---|---|---|
+| 0 | 试验和核对（12-23 做完） | [group.md](../design/group/group.md) 的“试验” | 无 | 结果写回设计 |
+| 1 | 跑腿（12-23 写完，见“第 1 步的经过”）：驱动按限制启动；`look_into`；子线程；显示；设置；用量 | ER1–ER8 | **第 25 批合进 master**（用它的 `owncall`、`ownrow`） | 自测 LOOK；真实 Claude 和 Codex 各看一次代码、查一次资料；上限每一条都有断言；工具行在小窗口看过截图 |
+| 2 | 项目介绍（12-23 写完，见“第 2 步的经过”）：表和资源；写、核对、查过时；`list_projects`；项目菜单里的小窗；bot 的 `set_project_intro` | IN1–IN7 | 1 | 自测 INTRO；`fuzz_intro` 60 秒；用户的 10 个项目上写出来，请用户看对不对 |
+| 3 | 项目组的数据和界面：`projects.kind`、成员表、文件夹、新建对话框、三种布局、主会话的背景、成员条（先只有状态） | PG1–PG6 | 2 | 自测 GROUP；三种布局在 1200、1100×600、900×700 下、32 个成员，看过截图；旧客户端把它当普通项目，不出错 |
+| 4a | 计划、约定、派出去、任务书；给每个成员分端口；setup 的同意挪进 core；`RK_PLAN` 和计划面板 | PW2–PW4 | 3 | 自测 PLAN、PLANFIRST、SETUPASK；`fuzz_plan` 60 秒 |
+| 4b | 交活（查没提交的、留下的进程）、检查、挑错、退回、改约定、恢复 | PW5、PW6、PW9 | 4a | 自测 HANDIN、CONTRACT、REWORK、PLANCRASH；真实 agent 走通一件事，走到“通过”，自己去合并 |
+| 5 | 一起跑、结果卡片、一次合并、撤回 | PW7、PW8 | 4b | 自测 MERGE；真实 agent 走通两件事，其中一件中途改约定；合并到一半杀掉 core，不会合两次 |
+| 6 | 收尾：手机（能看、能说、能批准）、文档、全量、fuzz、交叉检查 | — | 前面做了的 | 全量通过；`tools/fuzz.sh replay`、`tools/check-cross.sh` 过 |
+
+```
+第 25 批 ──► 1 ──► 2 ──► 3 ──► 4a ──► 4b ──► 5 ──► 6
+```
+
+第 1、2 步和项目组无关也有用，可以先发版。第 3 步只有数据和界面，界面可以和第 2 步同时做，合进来时排在后面。
+
+## 每一步动哪里
+
+| 步 | 主要文件 |
+|---|---|
+| 1 | YAgent：`drv/driver.h` 的宿主钩子（这个会话的限制）、`drv/claude.c`、`drv/codex.c`；`core/agent/errand.c`（新：排队、上限、起、收、截止）；`core/agent/textjob.c`（挑 agent 和模型的三个函数，不改）；`core/mcp/errandtool.c`（新，做法同 `treetool.c`）；`core/mcp/mcp.c`（挂起的调用加一种）；用量；`client/owntool.c`、`ui/views/ownrow.c`；设置的 Agents 页 |
+| 2 | `core/agent/introtext.c`（新，纯函数：收什么、读卡片、README 第一句）、`core/agent/intro.c`（新）、`core/store.c`、`proto/msg.h` 的 `RK_INTRO`、`CMD_INTRO`；`core/mcp/mcp.c` 的 `list_projects`；bot 的工具；`ui/views/introview.c`（新）；`tests/fuzz/fuzz_intro.c` |
+| 3 | `core/group/`（新的子目录：`group.c`）、`core/store.c`、`proto/msg.h`、`proto/route.c`；`core/mcp/mcp.c` 的 `reaches()`；`ui/views/groupnew.c`、`groupstrip.c`（新）；`threadlist.c`、Dock、项目按钮、文件树的根 |
+| 4a | `core/group/plan.c`、`plantool.c`、`brief.c`（新）、`core/git/worktree.c`（同意从 core 读）、`core/store.c`（`command_consents`）；`ui/views/planview.c`（新） |
+| 4b | `core/group/handin.c`、`checks.c`（新，RUN 车道）；ybase 的 `os/`：按工作目录找进程（新，三个系统各一份）；`core/agent/errand.c` 的挑错 |
+| 5 | `core/group/runall.c`、`merge.c`（新，GITW 车道）；`core/term/termhost.c`；`ui/views/plandone.c`（新） |
+| 6 | `src/client/views.c`、`apps/`；`docs/groups.md`（新）、`docs/agents-mcp.md`、`docs/core.md`、`docs/ui.md`、`docs/usage.md` |
+
+新文件登记进 `core_internal.h`、`ui_internal.h` 的表和 `CMakeLists.txt`。计划的状态变化、步骤的先后、任务书的拼法写成纯函数，不起 core 就能测。
+
+## 风险
+
+| 风险 | 怎么办 |
+|---|---|
+| 主会话把事情卡住：计划没完成，也没有人在干活 | “等你”由 core 判断，不靠主会话说；每条拒绝都写明现在能做什么；PLAN 的自测里走一遍每种卡住的样子（停掉的步骤、没有新提交、写错的检查） |
+| 返工停不下来 | 挑错分“会错”和“小事”，第二次只看退回的和新改的；一步最多退两次 |
+| 约定写错，几个项目一起照着错 | 跑腿的给接口的完整样子；对不上时先核对代码；最后真的一起跑 |
+| 花费比一个会话自己做多（小仓库上约 3 倍，真实仓库上同一单价约 2 倍） | 量过了，不划算：停在第 3 步。以后要做，也不当默认，并如实显示总花费 |
+| 几个 agent 同时起服务，撞到用户本来在跑的服务，往里面写了数据（试验里碰到了） | 端口派活时就分好；任务书写明不碰不是自己起的服务；交活时查留下的进程（PW4、PW6）。这是规则加检查，不是锁：完全访问下拦不住，界面上如实写 |
+| 跑腿改 YAgent 的驱动，弄坏平时的会话 | 限制只经一个钩子进来，没有限制时启动参数一个字不变（单元测试比对参数） |
+| 合并动到用户的主分支 | 先全部预判再动手；带旧值更新；每个都能撤回；自测里杀掉 core |
+| 和第 25 批改同样的文件（`mcp.c`、`worktree.c`、`ownrow.c`、`store.c`） | 分支接在它的最新提交后面；它先合，再合这一批 |
+
+## 第 1 步的经过
+
+实现写在 [`agents-mcp.md`](../agents-mcp.md) 的“`look_into`”、[`subagents.md`](../subagents.md) 的“跑腿的”、[`agents.md`](../agents.md) 的“有限制的会话”。YAgent 升到 0.9.0（`ya_limits`），要先推。
+
+| 闸门 | 结果 |
+|---|---|
+| 自测 LOOK、LOOKLATER、OWNTOOLS、OWNASK | 过；第 23 组其余的也过 |
+| 真实 agent | Claude（haiku）9 秒、Codex（目录里最便宜的）10 秒，一个看代码、一个查资料，都答对；对比里 Claude 又派了 8 次 |
+| 上限的断言 | 单元测试和自测里各有 |
+| 截图 | 1100×600、900×700 看过 |
+| 单元测试、分层、交叉语法检查 | 过 |
+| 全量 `tests/run.sh`、Windows、Linux、手机应用 | 没有跑，全量留到第 3 步做完 |
+
+## 第 2 步的经过
+
+实现写在 [`agents-mcp.md`](../agents-mcp.md) 的“项目介绍”、[`core.md`](../core.md)、[`ui.md`](../ui.md)。和设计不同的地方在 [intro.md](../design/group/intro.md) 末尾；最大的一处是由一次一问一答写，不派跑腿的。
+
+| 闸门 | 结果 |
+|---|---|
+| 自测 INTRO，和受影响的 LOOK、BOTOWN、MCP、TRANSLATE、OWNTOOLS | 过 |
+| `fuzz_intro` | 两次各 51 秒（共约 100 万次），没有崩溃；`tools/fuzz.sh replay` 过 |
+| 用户的十个项目 | 都写成了，6–18 秒一张；**请用户看对不对，还没有看** |
+| 截图 | 900×700、1100×700 看过（中文） |
+| 单元测试、分层、交叉语法检查 | 过 |
+| 全量 `tests/run.sh`、Windows、Linux、手机应用 | 没有跑，全量留到第 3 步做完 |
+
+## 和别的批
+
+- **第 25 批**：做完，没有合进 master（分支 `ycode/plan-25`）。要用它的调用和行的对应、会话类工具的行、右侧面板、拆开的创建工作树的流程。它用了 schema 40，这一批从 41 起。
+- 第 20、22、23、24 批已经合进 master，没有依赖。
+- 第 9 批（远程）仍在最后：项目组的成员先要求在同一个 core 里。
+
+## 开工前还要核对
+
+- ~~派活在真实的项目上划不划算~~：量过了，不划算，见 [group.md](../design/group/group.md) 的“真实仓库上的对比”。替身和验收脚本在 `research/bench/group-trial/`（只在本地）。
+- ~~Codex 的 app-server 起跑腿的和 `codex exec` 是不是一样~~：核对过，真实的 Codex 看过一次代码（第 1 步）。
+- 一轮进行当中自动压缩以后，Claude 和 Codex 的系统提示还在不在（第 3 步；手动压缩的 Claude 已经核对过，在）。
+- 第 26 批开工时把设计里引到的函数名、行号对着新的 master 核一遍。

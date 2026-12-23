@@ -622,6 +622,13 @@ settings-run-minutes = 一次自动化运行最多几分钟
 settings-run-minutes-desc = 到了这么久，运行就不再被唤醒，也不再派出新的活。bot 可以设自己的。
 settings-run-tokens = 一次自动化运行最多多少千 token
 settings-run-tokens-desc = 0：这里不设上限。打开了自动模式的 bot 必须有一个上限，这里或它自己的。
+# 派人去查（docs/design/group/errand.md ER3）
+settings-group-errands = 派人去查
+settings-er-agent-desc = agent 要读很多代码、上网查资料时，可以派别的 agent 去查：它们只看不改，只把结论带回来。只能选 Claude Code 和 Codex 协议的 agent、账号和供应商。上网查资料时，Codex 仍然能读这台电脑上的文件，Claude Code 不能。
+settings-er-model-desc = 默认用最便宜的：查东西用不着大模型。用掉的 token 算在派它的会话上。
+settings-group-intros = 项目介绍
+settings-intros-auto = 需要时自动写
+settings-intros-auto-desc = Agent 第一次把活派到另一个项目时，写一份那个项目的介绍：把仓库的说明文件和目录名发给“翻译”里选的 Agent，问一次。之后说明变了，一天最多重写一次。
 # 回复的翻译（docs/design/agent/translation.md TR8）
 settings-group-translation = 翻译
 settings-tr-agent = Agent

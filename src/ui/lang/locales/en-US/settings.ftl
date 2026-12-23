@@ -630,6 +630,13 @@ settings-run-minutes = Minutes an automation's run at most
 settings-run-minutes-desc = A run stops being woken, and sends out no more work, after this long. A bot can set its own.
 settings-run-tokens = Thousand tokens an automation's run at most
 settings-run-tokens-desc = 0: no cap here. A bot with auto mode on needs a cap, here or its own.
+# agents sent to find things out (docs/design/group/errand.md ER3)
+settings-group-errands = Sent to find out
+settings-er-agent-desc = When an agent has much code to read, or something to look up on the web, it can send others to do it: they only look, and bring back what they found. Only Claude Code and Codex agents, accounts and providers. Looking on the web, Codex can still read files on this computer; Claude Code cannot.
+settings-er-model-desc = The cheapest one by default: finding things out needs little. The tokens count toward the conversation that sent them.
+settings-group-intros = Project introductions
+settings-intros-auto = Write one when it is needed
+settings-intros-auto-desc = The first time an agent sends work to another project, that project's introduction is written: one question to the agent chosen under Translation, with the repository's documents and the names of its folders. It is written again at most once a day, when those have changed.
 # the reply translation (docs/design/agent/translation.md TR8)
 settings-group-translation = Translation
 settings-tr-agent = Agent

@@ -351,7 +351,7 @@ static bool real_test(ui_thread *t) {
 /* OWNASK (OT10): the request to call one of ycode's tools: the card says who is to do what and every argument, one nobody
  * knows too; a title in words where it is one line; allowed from a row or a notification only what a line says whole. Mock
  * Claude's calls (each refused, one allowed), then mock Codex's, whose question carries the arguments */
-#define ASKS 7
+#define ASKS 8
 static const struct { const char *shot, *title, *rows[9]; bool whole; } ASK[ASKS] = {
     { "ownask-start", "Send work to a new conversation: Fix the parser", { "Who=Tester \xc2\xb7 Mock Claude \xc2\xb7 default \xc2\xb7 high|", "Permissions=Plan|", "Where=a new worktree of its own|", "Task=Fix the parser\n", "Reports back=no|", "deadline={\"day\":5}|" }, false },
     { "ownask-start-short", "Send work to a new conversation: tidy up", { "Who=Mock Claude|", "Permissions=the same as this conversation\xe2\x80\x99s|", "Where=the project\xe2\x80\x99s folder|" }, false },
@@ -359,6 +359,7 @@ static const struct { const char *shot, *title, *rows[9]; bool whole; } ASK[ASKS
     { "ownask-stop", "Stop another conversation: ", { "Conversation=" }, true },
     { "ownask-tree", "Make a worktree: fix it", { "Branch=ycode/fix-it-", "Starts from=", "Uncommitted changes=copied into it|", "Setup=does not run, you have not agreed to it: echo set|" }, false },
     { "ownask-read", "Read another conversation: ", { "Conversation=" }, true },
+    { "ownask-look", "Send agents to find something out: Which functions", { "In the code=Which functions of the parser are called from outside it?\nWith which arguments?\n\n- project: proj\n- start_at: src/main.c|", "On the web=What did version 3 change?|" }, false },
     { "ownask-codex", "Send work to a new conversation: Fix the parser:", { "Who=Mock Claude|", "Permissions=", "Task=Fix the parser:\n\n- the crash", "priority=high|" }, false },
 };
 
@@ -397,7 +398,9 @@ static bool ask_test(ui_thread *t) {
             "{\"tool\":\"stop_thread\",\"ask\":true,\"args\":{\"thread_id\":%lld}},"
             "{\"tool\":\"create_worktree\",\"ask\":true,\"args\":{\"name\":\"fix it\",\"carry\":true}},"
             "{\"tool\":\"read_thread\",\"ask\":true,\"args\":{\"thread_id\":%lld}},"
-            "{\"tool\":\"mcp__linear__create_issue\",\"own\":true,\"says\":\"ok\",\"ask\":true,\"args\":{\"title\":\"The parser crashes\",\"team\":\"core\"}}]", (long long)t->id, (long long)t->id, (long long)t->id);
+            "{\"tool\":\"look_into\",\"ask\":true,\"args\":{\"tasks\":[{\"question\":\"Which functions of the parser are called from outside it?\\nWith which arguments?\",\"project\":%lld,\"start_at\":\"src/main.c\"},"
+                "{\"question\":\"What did version 3 change?\",\"kind\":\"web\"}]}},"
+            "{\"tool\":\"mcp__linear__create_issue\",\"own\":true,\"says\":\"ok\",\"ask\":true,\"args\":{\"title\":\"The parser crashes\",\"team\":\"core\"}}]", (long long)t->id, (long long)t->id, (long long)t->id, (long long)project);
         was = target = t->id;
         start_with(t, "mock-claude", ops);
         free(ops);
@@ -490,5 +493,5 @@ bool selftest_own(void) {
     if (getenv("YCODE_SELFTEST_OWNMANY")) return many_test(t);
     if (getenv("YCODE_SELFTEST_OWNREAL")) return real_test(t);
     if (getenv("YCODE_SELFTEST_OWNTOOLS")) return tools_test(t);
-    return selftest_trees();
+    return selftest_look() || selftest_intro() || selftest_trees();
 }

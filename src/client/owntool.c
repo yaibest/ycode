@@ -8,11 +8,11 @@
 static const char *const NAMES[YC_OWN_COUNT] = {
     [YC_OWN_READ] = "read_thread", [YC_OWN_START] = "start_thread", [YC_OWN_SEND] = "send_to_thread", [YC_OWN_WAIT] = "wait_thread",
     [YC_OWN_STOP] = "stop_thread", [YC_OWN_TELL] = "tell_driver", [YC_OWN_THREADS] = "list_threads", [YC_OWN_ROLES] = "list_roles",
-    [YC_OWN_PROJECTS] = "list_projects", [YC_OWN_WORKTREE] = "create_worktree", [YC_OWN_SSH_HOSTS] = "ssh_hosts",
+    [YC_OWN_PROJECTS] = "list_projects", [YC_OWN_WORKTREE] = "create_worktree", [YC_OWN_LOOK] = "look_into", [YC_OWN_SSH_HOSTS] = "ssh_hosts",
     [YC_OWN_SSH_EXEC] = "ssh_exec", [YC_OWN_SSH_WAIT] = "ssh_wait", [YC_OWN_SSH_INPUT] = "ssh_input", [YC_OWN_SSH_STOP] = "ssh_stop",
     [YC_OWN_SSH_OUTPUT] = "ssh_output", [YC_OWN_SSH_LIST] = "ssh_list", [YC_OWN_SSH_DOWNLOAD] = "ssh_download", [YC_OWN_SSH_UPLOAD] = "ssh_upload",
     [YC_OWN_AUTOS] = "list_automations", [YC_OWN_AUTO_NEW] = "create_automation", [YC_OWN_AUTO_CHANGE] = "update_automation",
-    [YC_OWN_AUTO_DELETE] = "delete_automation", [YC_OWN_ASK] = "ask_owner", [YC_OWN_PURPOSE] = "set_purpose", [YC_OWN_REMEMBER] = "remember",
+    [YC_OWN_AUTO_DELETE] = "delete_automation", [YC_OWN_ASK] = "ask_owner", [YC_OWN_PURPOSE] = "set_purpose", [YC_OWN_REMEMBER] = "remember", [YC_OWN_INTRO] = "set_project_intro",
     [YC_OWN_FORGET] = "forget", [YC_OWN_REPLY] = "reply" };
 
 const char *yc_own_name(int tool) { return tool > 0 && tool < YC_OWN_COUNT ? NAMES[tool] : ""; }
@@ -118,6 +118,19 @@ static void from_input(const char *input, yc_own *o) {
         take(o->host, sizeof o->host, a, "host");
         take(o->path, sizeof o->path, a, "path");
     }
+    if (o->tool == YC_OWN_LOOK) {
+        size_t i, n;
+        yyjson_val *v;
+        yyjson_arr_foreach(yyjson_obj_get(a, "tasks"), i, n, v) {
+            if (o->nasks == YC_OWN_ASKS) break;
+            yyjson_val *q = yyjson_is_str(v) ? v : yyjson_obj_get(v, "question");
+            const char *kind = yyjson_get_str(yyjson_obj_get(v, "kind"));
+            if (yyjson_is_str(q)) field(o->asks[o->nasks], sizeof o->asks[0], yyjson_get_str(q), yyjson_get_len(q), true);
+            if (kind && !strcmp(kind, "web")) o->web |= 1u << o->nasks;
+            o->nasks++;
+        }
+        if (o->nasks) memcpy(o->line, o->asks[0], sizeof o->asks[0]);
+    }
     static const char *const said[] = { "message", "task", "question", "text", "name", "purpose", "command" };
     for (size_t k = 0; k < sizeof said / sizeof said[0] && !o->line[0]; k++) take(o->line, sizeof o->line, a, said[k]);
     yyjson_doc_free(d);
@@ -167,7 +180,7 @@ bool yc_own_hands_out(const char *text, size_t n, int own, const char *detail) {
         const char *o = detail ? strstr(detail, "\"own\":{\"t\":") : NULL;
         return o && (strstr(o, ",\"auto\":") || strstr(o, ",\"ask\":"));
     }
-    return own == YC_OWN_START || own == YC_OWN_WORKTREE || (text && n >= 5 && !memcmp(text, "agent", 5) && (n == 5 || text[5] == '\t' || text[5] == '\n'));
+    return own == YC_OWN_START || own == YC_OWN_WORKTREE || own == YC_OWN_LOOK || (text && n >= 5 && !memcmp(text, "agent", 5) && (n == 5 || text[5] == '\t' || text[5] == '\n'));
 }
 
 static const char *line_after(const char *p) {   /* the next line that is one of the list's, from the newline before it */

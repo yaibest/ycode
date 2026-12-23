@@ -42,6 +42,8 @@ static void on_thread(void *u, const yc_thread_row *r) {
     s->n++;
 }
 
+static void an_intro(void *u, int64_t project, const char *card) { (void)project; *(int *)u += !strcmp(card, "{\"WHAT\":{\"text\":\"two\"}}"); }
+
 static int version_of(const char *path) {   /* PRAGMA user_version, read apart from the store */
     sqlite3 *db = NULL;
     sqlite3_stmt *st = NULL;
@@ -158,6 +160,25 @@ void test_store(void) {
     /* a path another project's row has (a deleted one waiting for the purge too): not added, 0, never that row's id or another's
      * (12-05: the last insert's id came back, a bot's home became the person's project, deleting the bot deleted it) */
     CHECK(yc_store_add_project("again", "/p") == 0);
+    {   /* 41: a project's intro: put, put again, gone with it */
+        int64_t w = yc_store_add_project("w", "/with-intro");
+        yc_store_put_intro(w, "{\"WHAT\":{\"text\":\"one\"}}");
+        yc_store_put_intro(w, "{\"WHAT\":{\"text\":\"two\"}}");
+        int seen = 0;
+        yc_store_load_intros(0, an_intro, &seen);
+        yc_store_load_intros(w, an_intro, &seen);
+        yc_store_load_intros(w + 1, an_intro, &seen);
+        CHECK(seen == 2);
+        yc_store_set_aside_project(w);
+        yc_store_load_intros(0, an_intro, &seen);
+        CHECK(seen == 2 && yc_store_take_back_project("/with-intro") == w);
+        yc_store_load_intros(w, an_intro, &seen);
+        CHECK(seen == 3);
+        yc_store_delete_project(w);
+        while (yc_store_purge_step()) {}
+        yc_store_load_intros(0, an_intro, &seen);
+        CHECK(seen == 3);
+    }
     CHECK(yc_store_project_path_taken("/p") && !yc_store_project_path_taken("/nowhere"));
     seen s = { 0 };
     yc_store_load(&(yc_store_load_cb){ on_project, on_thread }, &s);

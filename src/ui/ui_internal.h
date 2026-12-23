@@ -44,6 +44,7 @@
  *     dockdrop.c  where a dragged tile would go: a function of rectangles, a place and a time (no window; a unit test)
  *     spacepop.c  a space's projects as a grid of icons over its tile
  *     spacedlg.c  the spaces' menus and dialogs: made, projects chosen, renamed, grouped by folder
+ *     introview.c  a project's "Introduction..." (plan 26): the six lines of what it is, written or edited
  *     sidebar.c   the sidebar: the project button, then the view (files, search, git), the threads panel at its foot
  *     threadpage.c  C's thread page: the conversation in the middle, the root's panel beside it (tabs, views, launcher)
  *     importview.c  "Import sessions": Claude Code's and Codex's own sessions (RK_IMPORTS), made threads
@@ -122,7 +123,8 @@
  *     (split.c, stack.c: ykit's: ykit/split.h, ykit/stack.h)
  *   test/         selftest.c (YCODE_SELFTEST*), bench.c (YCODE_BENCH), record.c (YCODE_RECORD: frames for a video),
  *                 scenes.c (YCODE_SCENE: the website's scenes), bottests.c (the bots' self tests of batch 21),
- *                 spacetests.c (the spaces' of batch 23), owntests.c (batch 25's: ycode's own tools), treetests.c (an agent's worktrees)
+ *                 spacetests.c (the spaces' of batch 23), owntests.c (batch 25's: ycode's own tools), treetests.c (an agent's worktrees),
+ *                 looktests.c (batch 26's: agents sent to find something out)
  *
  * Every part reads the read model (M) and acts only through actions.c. ui/ never includes
  * core/: it reaches the core through proto/ (msg.h, link.h) only (tools/check-deps.sh). */
@@ -896,6 +898,7 @@ const char *ui_status_test_limits_detail(void);           /* their tooltip: ever
 bool ui_composer_test_command(ui_thread *t, const char *text);   /* self test: one of ycode's own commands typed and sent */
 void ui_composer_test_follow_up(ui_thread *t, bool steer);  /* self test: the draft sent while the agent works */
 void ui_chat_test_agents(int *rows, int *in_view, int *open); /* last frame: the list's sub-agent rows, the card gone to on screen, cards open */
+int ui_chat_test_agents_waiting(void);   /* ... its rows that say their turn has not come (errands) */
 const char *ui_chat_test_phrase(const ui_item *it);       /* a tool row's words as it shows them */
 void ui_composer_attached(int64_t thread, int64_t project, int seq, const char *path, const char *error);   /* EV_ATTACHED */
 const char *ui_composer_test_model_label(void);
@@ -923,6 +926,8 @@ int ui_ownbot_test_went(void);   /* YC_OWN_* of the row last followed, 0 none */
 void ui_ownsrv_test_went(int *files, int *logs, int *terms, int *tabs);
 void ui_own_test_counts(int *many, int *rows, int *listed);   /* self test (ownrow.c): since asked last: cards of several, rows drawn, list rows built */
 const char *ui_own_test_last(void);   /* the last one drawn: "verb|object|right end" (a card: "title|state|task") */
+void ui_own_test_look(int64_t thread, int nth);   /* plan 26: the nth row of the card of agents sent to find something out, clicked */
+void ui_own_test_looks(int *rows, int *failed);   /* ... since asked last: such rows drawn, those that found nothing */
 void ui_own_test_click(int64_t thread, int seq, bool chevron);   /* that row clicked: on its words, or on its chevron */
 bool ui_chat_test_sent_card_meta(void);   /* self test: a dispatch card showed its time or tokens (J19) */
 int ui_chat_test_named_avatars(bool reset);   /* self test: "@" chips drawn with a role's avatar */
@@ -961,6 +966,14 @@ int64_t ui_dock_test_pop(cui_rect *r, int *n);       /* self test: the grid's sp
 bool ui_dock_test_pop_naming(void);
 cui_rect ui_dock_test_tile(int kind, int64_t id);    /* self test: a tile's place (dockdrop.h DT_*), w 0: not laid out */
 bool ui_dock_test_dragging(void);
+/* views/introview.c (plan 26 step 2) */
+void ui_intro_open(int64_t project);
+bool ui_intro_dialog_open(void);
+void ui_intro_dialog(cui_ctx *ui);
+int ui_intro_test(int k, const char **text, bool *mine, const char **fresh, bool *stale, const char **error);   /* self test: 0 not here, 1 at work, 2 idle */
+void ui_intro_test_type(int k, const char *text);    /* a line edited and saved */
+void ui_intro_test_do(int what, int k);              /* YC_INTRO_* */
+void ui_intro_test_close(void);
 /* views/spacedlg.c (batch 23): the spaces' menus' items and dialogs */
 enum { UI_PICKED_NONE = 0, UI_PICKED_ITEM, UI_PICKED_DIALOG, UI_PICKED_NAME };   /* a menu's pick: one opened a dialog; the name to be typed in place */
 int ui_space_choice_menu(cui_ctx *ui, int64_t shown, bool all, int64_t *space);   /* which space (all: "every space" too), then the shown one's own items */

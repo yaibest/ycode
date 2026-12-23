@@ -19,7 +19,7 @@ static int newer;       /* yc_store_newer: the schema of a database a newer buil
 
 /* the schema migrate() brings a database to. A database of a higher one comes from a newer build (an update undone,
  * or an older copy started): it is not opened at all, as a write by this build could break what the newer one keeps */
-#define STORE_VERSION 40
+#define STORE_VERSION 41
 #define STORE_BACKUPS 2              /* copies kept from before a migration (backup/state-v<N>.sqlite); the oldest goes */
 #define STORE_BACKUP_MAX (1LL << 30) /* a database bigger than this is migrated without a copy (the time, the disk) */
 
@@ -477,8 +477,14 @@ static void migrate(void) {
         "ALTER TABLE threads ADD COLUMN at_worktree INTEGER NOT NULL DEFAULT 0",
         "PRAGMA user_version = 40",
     };
-    if (user_version() < 40) migrate_to(40, to40, sizeof to40 / sizeof to40[0]);
-    assert(STORE_VERSION == 40 && "store.c: STORE_VERSION is the last step's");
+    if (user_version() < 40 && !migrate_to(40, to40, sizeof to40 / sizeof to40[0])) return;
+    /* 41 (plan 26 step 2, docs/design/group/intro.md IN2): what a project is (JSON, core/agent/introtext.c), gone with it */
+    static const char *const to41[] = {
+        "CREATE TABLE IF NOT EXISTS project_intros(project_id INTEGER PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE, card TEXT NOT NULL)",
+        "PRAGMA user_version = 41",
+    };
+    if (user_version() < 41) migrate_to(41, to41, sizeof to41 / sizeof to41[0]);
+    assert(STORE_VERSION == 41 && "store.c: STORE_VERSION is the last step's");
 }
 
 /* C7: a deleted thread's items, YC_PURGE_ROWS at a time (a small write on the loop), then the thread itself (its
@@ -1519,6 +1525,21 @@ void yc_store_project_order(const int64_t *ids, int n) {
     }
     if (st) sqlite3_finalize(st);
     if (own) exec("COMMIT");
+}
+
+/* ---- the projects' intros (plan 26) ---- */
+
+void yc_store_load_intros(int64_t project, void (*one)(void *u, int64_t project, const char *card), void *u) {
+    sqlite3_stmt *st = prep("SELECT i.project_id, i.card FROM project_intros i JOIN projects p ON p.id = i.project_id WHERE p.deleted = 0 AND (?1 = 0 OR i.project_id = ?1)");
+    sqlite3_bind_int64(st, 1, project);
+    while (st && sqlite3_step(st) == SQLITE_ROW) one(u, sqlite3_column_int64(st, 0), col(st, 1));
+    sqlite3_finalize(st);
+}
+
+void yc_store_put_intro(int64_t project, const char *card) {
+    sqlite3_stmt *st = prep("INSERT INTO project_intros(project_id, card) VALUES(?, ?) ON CONFLICT(project_id) DO UPDATE SET card = excluded.card");
+    sqlite3_bind_int64(st, 1, project); bind_text(st, 2, card);
+    step_done(st);
 }
 
 /* ---- spaces (batch 23) ---- */

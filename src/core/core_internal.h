@@ -41,6 +41,9 @@
  *     import.c        Claude Code's and Codex's own session files read into items (no I/O; fuzz_import)
  *     (YAgent's tool/tooldetail.c: a tool call's detail from each agent's own fields)
  *     import_scan.c   finding those files (RK_IMPORTS) and making a thread of one (CMD_IMPORT_THREAD)
+ *     intro.c         plan 26 step 2: what each project is: six lines kept, written by a text job from what is gathered of it (intro.h)
+ *     introtext.c     ... the text side of it, pure: what is picked of a repository, the answer read, how it is kept (introtext.h)
+ *     errand.c        plan 26: agents sent to look something up for a conversation: queued, run (read-only), brought back (errand.h)
  *     textjob.c       a CLI asked once, its answer streamed, no session kept (Claude -p, Codex app-server ephemeral; TR2)
  *     direct.c        "test direct" (CMD_DIRECT_TEST): an endpoint asked once through core/llm, what it found in direct.json
  *     textparse.c     those CLIs' messages read, the translation's prompt (pure: fuzz_textjob)
@@ -68,6 +71,7 @@
  *     http.c          just enough HTTP/1.1: requests from a connection's bytes (fuzz_http)
  *     mcp.c           the service on 127.0.0.1: a token per thread, list / read / start / wait threads
  *     treetool.c      plan 25: create_worktree: what it checks, what it answers, the core's messages said to an agent
+ *     errandtool.c    plan 26: look_into: what it checks (the errands themselves: agent/errand.c)
  *     owncall.c       plan 25: a call of these tools and its row in the conversation told together (owncall.h: the row's "own")
  *   net/              every outgoing HTTP(S) request (docs/design/os/network.md; the ways are os/http_*)
  *     net.c           the host: URLs allowed, the queue, deadlines, redirects, limits, the proxy, the pool's bridge
@@ -280,6 +284,8 @@ typedef struct ya_conv {
     int taken;                             /* J53: the turn the person took it over at (threads.taken), 0 not taken */
     char *told;                            /* J57: its tell_driver progress (wait false) not yet passed on: with its next report,
                                             * as said; at most YC_SAID_MAX */
+    struct yc_errand *errand;              /* plan 26: it was sent to look something up (agent/errand.h), until it ends; NULL else */
+    int errands;                           /* plan 26: questions it sent out this turn (at most YC_ERRANDS_TURN) */
     int tells;                             /* J57: tell_driver calls this turn (at most YC_TELLS_MAX) */
     int asking;                            /* J57: the question it waits on an answer to (tell_driver wait true), 0 none: not
                                             * counted among the agents at work (G46) meanwhile */
@@ -921,6 +927,7 @@ void yc_seltr_get_stats(yc_seltr_stats *out);
 void yc_seltr_shutdown(void);
 char *yc_translate_prompt(const char *lang, const char *text, size_t n, bool *cut);   /* the message (agent/textparse.c: pure) */
 const char *yc_translate_system(void);
+const char *yc_lang_name(const char *code);               /* "zh-CN": "Simplified Chinese"; one not known as it is */
 uint64_t yc_translate_hash(const char *text, size_t n);   /* FNV-1a 64 */
 /* the settings' agent, model and level for a translation (translation.agent, .model, .effort): *agent the agent's id; all
  * malloc'd (model, effort NULL: the CLI's own). NULL when there is one, else why not (a message id) */
@@ -989,6 +996,7 @@ typedef struct {
 #define YC_SAID_MAX 2048                    /* J53: the person's words passed on at most (cut there, said so) */
 #define YC_CARD_PROGRESS "progress"         /* J57: what a thread it drives said of how it goes (tell_driver, wait false) */
 #define YC_CARD_ASK "ask"                   /* J57: a thread it drives asks it, waiting (tell_driver, wait true) */
+#define YC_CARD_LOOK "look"                 /* plan 26: what its errands found, come after it could wait (agent/errand.c) */
 #define YC_TELLS_MAX 3                      /* J57: tell_driver calls in one turn; past it refused */
 #define YC_ASK_WAIT 600                     /* J57: an ask waits this long (s) for its answer: then "no one answered" */
 #define YC_REPORT_THROTTLE 20               /* J58: reports that come this long (s) after the thread's turn ended wait till then */

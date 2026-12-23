@@ -69,6 +69,7 @@ void test_wire_zstd(void);
 void test_import(void);
 void test_handoff(void);
 void test_textjob(void);
+void test_intro(void);
 void test_usage(void);
 void test_quota(void);
 void test_ignorepat(void);

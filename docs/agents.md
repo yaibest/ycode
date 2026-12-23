@@ -71,6 +71,18 @@
 - 自测 `THREADNAME`（mock Claude 和 Codex，`YCODE_HIBERNATE_SECONDS=2`）：运行中改名立刻告诉 agent，agent 自己改名后标题跟着变，休眠时改名在下次启动时发出。mock 把收到的名字记在数据目录的 `mock-{claude,codex}-renames`，名字本身存在 `mock-claude-name-<会话>` / `mock-codex-name`，恢复时报告出来。
 - AI 生成标题（Claude 的 `generate_session_title`）暂不做（2026-12-07 用户定）。
 
+## 有限制的会话（`ya_limits`，第 26 批，2026-12-23）
+
+`look_into` 派出去的会话（`docs/agents-mcp.md`）只能看。驱动启动时问 `ya_host.limits(t)`：NULL 是没有限制，启动参数一个字不变；否则 `files`（读文件）、`web`（上网）和一句 `refusal`（它来问批准时回它的话）。ycode 的答案在 `yc_errand_limits`。
+
+- **Claude**（`drv/claude.c`）：`--tools=` 只列给它的（`Read,Grep,Glob` 或 `WebSearch,WebFetch`）、`--setting-sources=`、`--strict-mcp-config`、`--no-session-persistence`。来问批准的一律当场拒绝，除了打开外网的页面（`ya_url_elsewhere`：不是 `localhost`、不是数字地址、不是 `.local`）。
+- **Codex**（`drv/codex.c`）：`thread/start` 带 `ephemeral`、`sandbox: read-only`、`approvalPolicy: never`、`project_doc_max_bytes: 0`、`web_search`；启动参数另加 `-c features.apps=false -c features.plugins=false`；用户自己的 MCP 服务先列出来再逐个关，列不出来就不启动。
+- **外部应用和插件为什么在启动时整个关掉**：它们的工具不在沙箱里。实测 0.178 只关 `config.toml` 里的服务时，还剩 293 个外部应用的工具和一个操控电脑的插件。
+- 两家都不给 ycode 的工具、角色背景、技能和 MCP 库，也不报“/”命令。
+- **ACP 和 pi 不认这个限制**，所以不派它们去看。
+- 启动以后真正有什么，用 CLI 自己的话核对过：Claude 的 `init` 里只有那几个工具、没有 MCP 服务；Codex 的 `mcpServerStatus/list` 全是停用。
+- `ya_host.ev_model`：驱动报这个会话实际用的模型全名（Claude 的 `init`、Codex 的线程），记用量时用。
+
 ## 文本任务：问一次、不落盘（`agent/textjob.c`）
 
 设计在 `docs/design/agent/translation.md`（TR2）。给一段提示词、拿回一段流式的文字，不建线程、不经驱动、不产生条目；回复翻译用它，以后别的“问一次”的用途也用它。

@@ -86,6 +86,8 @@ void yc_store_thread_seen(int64_t id, int turn);            /* batch 14 D1: the 
 void yc_store_set_bot_low(int64_t id, bool low);   /* schema 38 (BT3): others speak in it: a tier lower */
 void yc_store_set_auto(int64_t id, bool on);               /* batch 15 AA3: its "allowed by YCode" switch */
 void yc_store_project_order(const int64_t *ids, int n);     /* the projects' order: these, first to last (one transaction) */
+void yc_store_load_intros(int64_t project, void (*one)(void *u, int64_t project, const char *card), void *u);   /* schema 41: 0 every shown project's */
+void yc_store_put_intro(int64_t project, const char *card);   /* (deleted with the project's row) */
 void yc_store_load_spaces(void (*space)(void *u, int64_t id, const char *name), void *u);   /* batch 23: in their order */
 int64_t yc_store_add_space(const char *name);               /* its id, last; 0 not written */
 void yc_store_rename_space(int64_t id, const char *name);

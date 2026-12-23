@@ -70,9 +70,9 @@ if [ -z "$bad" ]; then echo "ok    placeholders fade in from when the wait began
 else echo "FAIL  KIT_AT_ONCE(cui_time(ui)) each frame"; head -5 <<<"$bad"; keep_out $LINENO; fail=1; fi
 # T2: every self-test option (YCODE_SELFTEST_<NAME> in selftest.c, bottests.c, spacetests.c) is run here, by its whole name or as sock's <scenario>;
 # the ones only for looking by hand are listed with why
-manual="NPFBENCH CLAIM ENVGO_DROP DIRECTREAL REMOTEBENCH UPDATE SYNTAXES_MANY SNAPONLY STARTFRAMES LAYOUTSHOTS KITSHOTS STILL MCP_REAL STICKY_Y REALDISPATCH REALBG REALBGAGENT REALPROBE REALG7 REALKEEP REALUSAGE REALMCPHTTP TERMDUMP REALPI REALREVIEW REALSTEER DESK DESKHOST DESK_LAYOUT DESK_HOLD DESK_NO_TERM DESK_DROP BOTREAL BOTWATCH BOTMEET OWNREAL WTREAL"   # OWNREAL, WTREAL: a real agent calls ycode's own tools, makes a worktree with one, costs turns (docs/testing.md); BOTREAL, BOTWATCH, BOTMEET: a bot on a real agent, costs turns (docs/bots.md); DESK_DROP: tests/desk-account-check.sh; DESK, DESKHOST, DESK_LAYOUT: tests/desk-ui-check.sh and desk-host-check.sh run them (below: "desk"); DESK_HOLD, DESK_NO_TERM: another machine as the host, by hand (docs/remote.md);    # CLAIM: a claim code from a platform's page, by hand (docs/remote.md); ENVGO_DROP: tools/orb-e2e.sh breaks the connection under it; DIRECTREAL: a real endpoint asked directly (docs/testing.md); REALPI: the real pi, REALREVIEW the real agy, REALSTEER the real omp (docs/testing.md); UPDATE: tools/test-update.sh runs it (a packaged app, by hand when releasing: docs/release-runbook.md); SYNTAXES_MANY: SYNTAXES with 70 files, for a small window's shot of the list; TERMDUMP: TERMATTACH prints the terminal when it gives up (debugging); REALDISPATCH: real agents dispatch a named role, costs turns (docs/testing.md); STICKY_Y: the tree scrolled that far for STICKY's shot (a long list looked at by hand); MCP_REAL: a real agent, costs a turn; SNAPONLY: a copied data folder's restore, looked at; STARTFRAMES: the first frames' shots; LAYOUTSHOTS: tools/shot-diff.sh's pictures (batch 14: the layout refactor compared byte for byte); KITSHOTS: tools/scene-shots.sh's (batch 18 step 4: the parts moved into YKit); STILL: animations off for a scene of tools/kit.scenes
+manual="NPFBENCH CLAIM ENVGO_DROP DIRECTREAL REMOTEBENCH UPDATE SYNTAXES_MANY SNAPONLY STARTFRAMES LAYOUTSHOTS KITSHOTS STILL MCP_REAL STICKY_Y REALDISPATCH REALBG REALBGAGENT REALPROBE REALG7 REALKEEP REALUSAGE REALMCPHTTP TERMDUMP REALPI REALREVIEW REALSTEER DESK DESKHOST DESK_LAYOUT DESK_HOLD DESK_NO_TERM DESK_DROP BOTREAL BOTWATCH BOTMEET OWNREAL WTREAL LOOKREAL INTROREAL"   # INTROREAL: a real agent writes the introductions of the folders in YCODE_INTRO_DIRS (docs/testing.md); OWNREAL, WTREAL, LOOKREAL: a real agent calls ycode's own tools, makes a worktree with one, costs turns (docs/testing.md); BOTREAL, BOTWATCH, BOTMEET: a bot on a real agent, costs turns (docs/bots.md); DESK_DROP: tests/desk-account-check.sh; DESK, DESKHOST, DESK_LAYOUT: tests/desk-ui-check.sh and desk-host-check.sh run them (below: "desk"); DESK_HOLD, DESK_NO_TERM: another machine as the host, by hand (docs/remote.md);    # CLAIM: a claim code from a platform's page, by hand (docs/remote.md); ENVGO_DROP: tools/orb-e2e.sh breaks the connection under it; DIRECTREAL: a real endpoint asked directly (docs/testing.md); REALPI: the real pi, REALREVIEW the real agy, REALSTEER the real omp (docs/testing.md); UPDATE: tools/test-update.sh runs it (a packaged app, by hand when releasing: docs/release-runbook.md); SYNTAXES_MANY: SYNTAXES with 70 files, for a small window's shot of the list; TERMDUMP: TERMATTACH prints the terminal when it gives up (debugging); REALDISPATCH: real agents dispatch a named role, costs turns (docs/testing.md); STICKY_Y: the tree scrolled that far for STICKY's shot (a long list looked at by hand); MCP_REAL: a real agent, costs a turn; SNAPONLY: a copied data folder's restore, looked at; STARTFRAMES: the first frames' shots; LAYOUTSHOTS: tools/shot-diff.sh's pictures (batch 14: the layout refactor compared byte for byte); KITSHOTS: tools/scene-shots.sh's (batch 18 step 4: the parts moved into YKit); STILL: animations off for a scene of tools/kit.scenes
 unrun=""
-for n in $(grep -ohE 'YCODE_SELFTEST_[A-Z0-9_]+' "$ROOT/src/ui/test/selftest.c" "$ROOT/src/ui/test/bottests.c" "$ROOT/src/ui/test/spacetests.c" "$ROOT/src/ui/test/owntests.c" "$ROOT/src/ui/test/treetests.c" | sort -u | sed 's/^YCODE_SELFTEST_//'); do
+for n in $(grep -ohE 'YCODE_SELFTEST_[A-Z0-9_]+' "$ROOT/src/ui/test/selftest.c" "$ROOT/src/ui/test/bottests.c" "$ROOT/src/ui/test/spacetests.c" "$ROOT/src/ui/test/owntests.c" "$ROOT/src/ui/test/treetests.c" "$ROOT/src/ui/test/looktests.c" "$ROOT/src/ui/test/introtests.c" | sort -u | sed 's/^YCODE_SELFTEST_//'); do
     grep -qE "^[^#]*YCODE_SELFTEST_$n\b|^sock \"[^\"]*\" $n |^ *spaces $n " "$0" || [[ " $manual " == *" $n "* ]] || unrun="$unrun $n"
 done
 if [ -z "$unrun" ]; then echo "ok    every self-test option is run here"
@@ -1706,7 +1706,7 @@ if grep -q "selftest: switch switched=1 handed=1 plain=1 sent=1" <<<"$out" && gr
 then echo "ok    thread's agent switched, the conversation handed over"
 else echo "FAIL  thread's agent switched, the conversation handed over"; grep "selftest: switch\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 # ycode's MCP service: mock-claude calls it over HTTP with the token of its --mcp-config (none: 401), lists the
-# four tools and the threads, starts a child thread (the mock), waits for it (held until its turn ends), reads it.
+# tools (nine) and the threads, starts a child thread (the mock), waits for it (held until its turn ends), reads it.
 # With real agents (costs a turn each): YCODE_SELFTEST_MCP_REAL=claude-code / codex-cli
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_MCP=1 "$BIN" 2>&1)
@@ -1735,10 +1735,39 @@ else echo "FAIL  fifty conversations listed: only the rows in view built"; grep 
 for size in 1100x600 900x700; do
     out=$(env YCODE_WINDOW=$size YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
           YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_OWNASK=1 "$BIN" 2>&1)
-    if grep -q "selftest: ownask shown=7 said=7 rows=7 words=7 whole=7 fits=7 other=2 answered=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+    if grep -q "selftest: ownask shown=8 said=8 rows=8 words=8 whole=8 fits=8 other=2 answered=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
     then echo "ok    ycode's own tools asked about, $size: every argument said"
     else echo "FAIL  ycode's own tools asked about, $size: every argument said"; grep "selftest: ownask\|gave up\|Sanitizer\|ERROR\|timeout at step\|Assertion failed" <<<"$out" | head -8; keep_out $LINENO; fail=1; fi
 done
+# plan 26 (docs/design/group/errand.md): agents sent to find something out (look_into). Three at once, then eight of which four
+# run: a card with a row each, the bar over the composer, none in the list, nothing asked of the person; what they found,
+# one late, one failed, one cut at 8 KB; the limits said; a row opens its conversation beside; the turn stopped ends them;
+# one alone is a row; the thread deleted takes them along. Shots look-running, look-queue, look-card, look-beside, look-one.
+# Then with Codex, by the setting, answered before they are back: what they found comes as a message. Shots look-settings,
+# look-later-out, look-later. Each was started able to look only, with nothing of the person's: read from the mocks' notes
+looks() {   # looks <name> <the line it must say> <cli> VAR=value ...
+    local name=$1 want=$2 cli=$3; shift 3
+    rm -f "$WORK/data/mock-errands"
+    out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+          YCODE_SELFTEST_FILE=README.md "$@" "$BIN" 2>&1)
+    if grep -q "$want" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out" && "$PY" -I "$ROOT/tests/errands_check.py" "$WORK/data/mock-errands" "$cli"
+    then echo "ok    sent to find out: $name"
+    else echo "FAIL  sent to find out: $name"; grep "selftest: look\|gave up\|Sanitizer\|ERROR\|timeout at step\|Assertion failed" <<<"$out" | head -8; keep_out $LINENO; fail=1; fi
+}
+looks "cards, limits, stopping" "selftest: look went=1 unlisted=1 quiet=1 queued=1 back=1 ways=1 no=1 beside=1 counted=1 stopped=1 one=1 gone=1" claude \
+      YCODE_WINDOW=1100x600 YCODE_ERRAND_SECS=6 YCODE_SELFTEST_LOOK=1
+looks "back after the call was answered" "selftest: looklater chosen=1 told=1 went_on=1 card=1 counted=1" codex YCODE_ERRANDS_WAIT_SECS=1 YCODE_SELFTEST_LOOKLATER=1
+# plan 26 (docs/design/group/intro.md): what a project is, kept by ycode: written from its files, a line of the person's kept,
+# out of date once its README changes, why one was not written; a bot told of them and noting its owner's word; written when
+# work goes to a project with none; back with the project. Shots intro-empty, -written, -fresh, -failed, -bot
+rm -rf "$WORK/proj-two" "$WORK/data/mock-intro-odd"
+cp "$WORK/proj/README.md" "$WORK/readme.kept"
+out=$(env YCODE_WINDOW=900x700 YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_INTRO_LOOK_SECS=1 YCODE_SELFTEST_INTRO=1 "$BIN" 2>&1)
+if grep -q "selftest: intro empty=1 wrote=1 stale=1 kept=1 again=1 back=1 failed=1 listed=1 noted=1 sent=1 returned=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    the projects' introductions"
+else echo "FAIL  the projects' introductions"; grep "selftest: intro\|gave up\|Sanitizer\|ERROR\|timeout at step\|Assertion failed" <<<"$out" | head -8; keep_out $LINENO; fail=1; fi
+cp "$WORK/readme.kept" "$WORK/proj/README.md"
 # a picture pasted into the composer: its bytes to the core (the UI writes no file), kept in the data folder,
 # its path attached to the composer, sent with the message. Shot paste-attached
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \

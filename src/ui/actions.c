@@ -636,7 +636,7 @@ int64_t ui_term_root(void) {
     return model_current_root();
 }
 
-bool ui_project_dialog_open(void) { return D.remove_open || D.label_open || ui_space_dialog_open(); }
+bool ui_project_dialog_open(void) { return D.remove_open || D.label_open || ui_space_dialog_open() || ui_intro_dialog_open(); }
 
 void ui_confirm_remove_project(int64_t project) {
     D.remove_project = project;
@@ -763,6 +763,7 @@ void ui_test_trust_ok(void) { trust_add(); }
 
 void ui_dialogs(cui_ctx *ui) {
     ui_space_dialogs(ui);
+    ui_intro_dialog(ui);
     /* Agents run hooks, MCP servers and commands from the project's own config
      * (for example .claude/settings.json) without asking, so a folder is
      * trusted once, when it is added. */

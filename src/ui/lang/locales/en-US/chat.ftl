@@ -313,6 +313,7 @@ chat-card-said = The person said
 chat-card-back = Given back
 chat-card-progress = Progress
 chat-card-ask = Asks you
+chat-card-look = What those it sent found
 chat-card-dirty = { $n ->
     [one] { $n } file not committed
    *[other] { $n } files not committed
@@ -389,6 +390,20 @@ chat-own-projects-fail = Could not list the projects:
 chat-own-worktree-now = Making a worktree
 chat-own-worktree-done = Made a worktree
 chat-own-worktree-fail = Could not make the worktree:
+chat-own-look-now = { $n ->
+    [one] Sent one to find out:
+   *[other] Sent { $n } to find out
+}
+chat-own-look-done = { $n ->
+    [one] Sent one to find out:
+   *[other] Sent { $n } to find out
+}
+chat-own-look-fail = Could not send anyone to find out:
+chat-own-look-back = { $n } back
+chat-own-look-not = { $n } without an answer
+chat-own-look-not-one = no answer
+chat-own-look-waits = waiting its turn
+chat-own-look-web = on the web
 chat-own-ssh-hosts-now = Listing the servers
 chat-own-ssh-hosts-done = { $n ->
     [one] Listed { $n } server
@@ -449,6 +464,9 @@ chat-own-remember-ask = Asked to remember
 chat-own-forget-now = Forgetting
 chat-own-forget-done = Forgot
 chat-own-forget-fail = Couldn't forget it:
+chat-own-intro-now = Noting what a project is
+chat-own-intro-done = Noted what a project is
+chat-own-intro-fail = Couldn't note what the project is:
 chat-own-reply-now = Replying on { $name }
 chat-own-reply-done = Replied on { $name }
 chat-own-reply-fail = Couldn't reply:
@@ -483,6 +501,9 @@ chat-own-ask-threads = List the conversations
 chat-own-ask-roles = Look at who takes work
 chat-own-ask-projects = List the projects
 chat-own-ask-worktree = Make a worktree
+chat-own-ask-look = Send agents to find something out
+chat-own-ask-look-code = In the code
+chat-own-ask-look-web = On the web
 chat-own-ask-other = Use YCode’s { $name }
 chat-own-ask-who = Who
 chat-own-ask-mode = Permissions

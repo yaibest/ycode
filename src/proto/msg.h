@@ -43,7 +43,8 @@ enum {
                           then those that ended in the last YC_BG_LINGER_MS, a line each "!id \t kind \t what \t how \t since \t
                           ended \t limit" (how YC_BG_END_*, the times Unix ms), at most YC_BG_ENDED; then the sub-agents of the current turn (their rows), a line each
                           "@seq \t status \t started \t ended \t steps \t tokens \t what \t step" (Unix ms, ended 0 running; tokens 0
-                          not known; what the row's title, step its last), at most YC_SUBAGENTS; NULL none. base: the threads it
+                          not known; what the row's title, step its last), at most YC_SUBAGENTS; one more field when it is an errand (plan 26: sent
+                          to look something up, no row of its own: seq 0): its thread; NULL none. base: the threads it
                           drives, waiting (bits 0-15), running (16-31), all (32-47); bit YC_SUMMARY_UNSEEN (12-11) its last turn's
                           end not looked at yet (CMD_THREAD_SEEN): with it idle, a thread to review, or stopped on an error not seen; bit
                           YC_SUMMARY_AUTO (batch 15) YCode answers its requests, from YC_SUMMARY_AUTO_SHIFT how many it did */
@@ -406,6 +407,9 @@ enum {
                               JSON [id, ...] (NULL none), base the space it goes before (0 last); RENAME ver, s1; MOVE ver, base; SET ver,
                               s2: its projects are these; DISBAND ver: its projects in none */
     CMD_PROJECT_SPACE,     /* batch 23: project, ver the space it goes into (0 none), base the project it goes before (0 last) */
+    CMD_INTRO,             /* plan 26 step 2 (docs/design/group/intro.md; core/agent/intro.c): what a project is, project it, i1 YC_INTRO_*: SAY i2 the
+                              line, s1 the person's words for it (theirs from now on, "" says nothing); GIVE_BACK i2 a line back to what is
+                              written by itself; WRITE all of them written (again), s1 the language ("" the interface's); STOP */
     CMD_KINDS              /* not a kind: the count, for proto/route.c's scope table */
 };
 
@@ -516,6 +520,12 @@ enum { TS_PENDING = 0, TS_RUNNING, TS_DONE, TS_FAILED, TS_SKIPPED };
 enum { FILE_TEXT = 0, FILE_BINARY, FILE_IMAGE, FILE_LARGE };   /* FILE_LARGE: text over 1 MB, read by line */
 /* thread status */
 enum { TH_IDLE = 0, TH_STARTING, TH_RUNNING, TH_ERROR };
+
+/* plan 26 step 2: the lines of a project's intro, and their bytes (past them cut, at a character); CMD_INTRO's i1 */
+enum { YC_INTRO_WHAT, YC_INTRO_PARTS, YC_INTRO_OFFERS, YC_INTRO_NEEDS, YC_INTRO_RUN, YC_INTRO_NOT, YC_INTRO_LINES };
+#define YC_INTRO_WHAT_MAX 240      /* the one shown in lists of projects */
+#define YC_INTRO_LINE_MAX 900      /* the others */
+enum { YC_INTRO_SAY, YC_INTRO_GIVE_BACK, YC_INTRO_WRITE, YC_INTRO_STOP };
 
 /* batch 23: CMD_SPACE's i1; EV_SPACE_DONE's i1. The names: characters of UTF-8, trimmed, no control ones, none twice (ASCII
  * case aside); past YC_SPACES_MAX a new one is refused */
@@ -756,6 +766,11 @@ enum {
     RK_OWN_AT,         /* plan 25 OT11 (core/mcp/owncall.c): id a thread; path "log=<n>" or "thread=<n>": which row of it, or of its
                           sub-agents, is the call of ycode's tools that did that on a server, or that sent that thread out: "thread \t
                           seq", "0 \t 0" none. As of when it was asked for: a client asks again (ui_res_refresh) each time it needs it */
+    RK_INTRO,          /* plan 26 step 2 (core/agent/intro.c): id a project: JSON {state: "idle" | "waiting" (others are written first) | "reading" (its
+                          files) | "asking", error (why the last writing failed), stale (what it was written from has changed), lines: [{text,
+                          mine (the person's words), fresh (what was written for such a line since)}] in the order of YC_INTRO_WHAT.., readme
+                          (its README's first sentence), sources (the files it was written from, one a line), written (seconds since 1970),
+                          agent, model} */
     RK_KINDS
 };
 #define YC_FILEHEAD_MAX (1u << 20)

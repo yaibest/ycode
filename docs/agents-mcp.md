@@ -12,9 +12,10 @@
 
 | 谁 | 工具 |
 |---|---|
-| 所有会话 | `list_threads`、`read_thread`、`start_thread`、`send_to_thread`、`stop_thread`、`wait_thread`、`list_roles`、`create_worktree`（在 bot 自己的文件夹里的、低一档的没有） |
-| 派出去的会话 | 上面的，但不能再派；另有 `tell_driver`（见 `roles.md`） |
-| bot 自己的会话 | 另有 `list_projects`、`remember`、`forget`、`ask_owner`、`set_purpose`、`create_automation`、`update_automation`、`delete_automation`、`list_automations`；从渠道来的那一轮还有 `reply`。见 [`bots.md`](bots.md) |
+| 所有会话 | `list_threads`、`read_thread`、`start_thread`、`send_to_thread`、`stop_thread`、`wait_thread`、`list_roles`、`create_worktree`（在 bot 自己的文件夹里的、低一档的没有）、`look_into`（低一档的没有） |
+| 派出去的会话 | 上面的，但不能再派会话（`look_into` 可以）；另有 `tell_driver`（见 `roles.md`） |
+| `look_into` 派出去的 | 一个都没有：不能再派，也看不到别的会话 |
+| bot 自己的会话 | 另有 `list_projects`、`set_project_intro`、`remember`、`forget`、`ask_owner`、`set_purpose`、`create_automation`、`update_automation`、`delete_automation`、`list_automations`；从渠道来的那一轮还有 `reply`。见 [`bots.md`](bots.md) |
 
 - bot 派出去的 worker 没有 bot 的工具。低一档的 bot 会话（群、成员、`permission: "low"` 的自动化）只看得到自己和自己派出去的会话。
 - `start_thread` 的 `role` 可以是 `bot:<id>`，但只有主人点了名才行；会话开在那个 bot 自己的文件夹里。
@@ -30,6 +31,46 @@
 - `start_thread` 的 `worktree` 可以是路径：这个会话自己的，或附带在它上面的。别的路径拒绝，并列出它有的。派去的会话会被告知“别的会话可能也在这里干活”。
 - `list_threads` 末尾列出这个会话附带的工作树（对话压缩以后找得回来）。
 - 真实 agent（2026-12-23，`YCODE_SELFTEST_WTREAL`，最便宜的模型）：Claude 只听到“在另一个工作树里做”就自己用了这个工具；Codex 没点名时用的是 `git worktree add`（那时靠发现来登记），点名后用了它，能写、能提交，提交要批准。
+
+## `look_into`（第 26 批，2026-12-23）
+
+设计在 `docs/design/group/errand.md`（ER1–ER8）。agent 把“读得多、结论短”的问题派给一次性的 agent 去看，它们只能读，只带回最后一段话。`core/mcp/errandtool.c` 是工具本身（说明、检查参数、客户端等多久），`core/agent/errand.c` 是派、排队、收、截止。
+
+- **参数**：`tasks`，每个有 `question`、`kind`（`code` / `web`）、`project`（同别的工具，范围是 `reaches()`）、`start_at`。`tasks` 里直接写字符串、`start_at` 写成列表也认。
+- **给谁**：能用 ycode 工具的会话都有，低一档的 bot 会话没有；本机没有 Claude 系或 Codex 系的 CLI 时不列出来（`yc_errand_can`，10 秒看一次）。服务说明里加一段“什么时候派”（`yc_errandtool_when`）。
+- **跑腿的是派它的会话的子线程**（`parent`，`parent_seq` 是 0：它没有自己的行，由那次调用的行指着它）。条目、分页、面板、删除都是子线程原有的；多出来的是 `yc_thread.errand`（`struct yc_errand`）和它自己的 agent 进程。结束后这份记录就放掉，只剩一个普通的子线程。
+- **一次调用的几个是一批**（`batch`）：`mcp.c` 把调用挂起（`held` 是 9），全部回来才答复。答复开头写明这是它们的话，不是用户的话；没看完的分四种写：出错、到时间、被人停、ycode 关了，后面附上它已经说了什么。
+- **等不了那么久的客户端**：Claude 和 Codex 的工具超时设在一小时，等 3500 秒；别的等 45 秒（`WAIT_SHORT`），到时先答“结果会作为消息到来”，全部回来后走报告的路（`yc_queue_report`，卡片是 `YC_CARD_LOOK`）。
+- **断了就结束**：调用的连接断开、派它的会话停止或删除，还在外面的一起结束（`yc_errands_drop`）。core 退出时先结束它们；已经答应“作为消息到来”的，带着当时有的话留进队列。
+- **会话编号不留**：Codex 开 `turn/start` 要 `threadId`，所以驱动报上来的编号留在内存里，但不写进数据库（`yc_save_thread`），记录放掉时一起清。
+- **选项不外传**：跑腿的模型、层级是它自己的，不进“这个 agent 上次的选项”，也不确认用户的选择（`yc_ev_config`）。
+
+| 上限（`errand.h`） | 值 | 到了怎么办 |
+|---|---|---|
+| `YC_ERRANDS_CALL` 一次 | 8 | 拒绝 |
+| `YC_ERRANDS_TURN` 一个会话一轮 | 16 | 拒绝 |
+| `YC_ERRANDS_RUNNING` 同时在跑，整个 core | 4 | 排队，按派的先后；不算进 `agents.startedAtOnce` |
+| `YC_ERRANDS_QUEUE` 排队 | 32 | 拒绝 |
+| `YC_ERRAND_SECONDS` 一个 | 600 秒，从开始跑算 | 结束，带回已有的话 |
+| `YC_ERRANDS_SECONDS` 一批，连排队 | 1200 秒 | 同上 |
+| `YC_ERRAND_QUESTION` 一个问题 | 8 KB | 拒绝 |
+| `YC_ERRAND_BACK` 带回 | 8 KB | 截断，写明用 `read_thread` 取全文；没看完的留后面的，看完的留前面的 |
+
+- **怎么限制成只读**：驱动启动时问宿主 `ya_host.limits`，见 `docs/agents.md` 的“有限制的会话”。
+- **计数**：`RK_STATS` 的 `errand` 行（见 `docs/core.md`）。用量见 `docs/usage.md`，界面见 `docs/subagents.md`。
+- 自测 LOOK、LOOKLATER，真实 agent 是 LOOKREAL，见 `docs/testing.md`。
+
+## 项目介绍（第 26 批，2026-12-23）
+
+设计在 `docs/design/group/intro.md`（IN1–IN7）。每个项目六行：是什么、主要内容、给别人用的、依赖谁、启动和测试、不归它管。别处的 agent 看它判断一件事归不归这里、从哪看起。存在数据库里，不往仓库加文件。
+
+- **代码**：`core/agent/introtext.c` 是纯函数（从文件列表里挑哪些喂进去、拼问题、读回答、README 的第一句、核对路径、卡片的 JSON），`core/agent/intro.c` 是存、查过时、排队写。
+- **怎么写**：ycode 在线程池里收好材料（文件列表归拢成目录、README、给 agent 的说明、构建清单，最多 24 个、40 KB），用一个文本任务（没有工具，`yc_translate_pick` 挑的 agent 和模型）问一次；读不出来再问一次。喂进去的东西的哈希记在卡片里，过时就是比它。
+- **什么时候写**：`yc_intro_use`：`start_thread`、`look_into` 去另一个项目时；或小窗里点“写介绍”。设置 `intros.auto`（按环境，默认开）关掉的只是自动那一半。没信任过的项目不写。
+- **给谁**：`list_projects` 每个项目下面缩进一行“是什么”（还没写的用 README 第一句，要读盘，所以这次调用挂起等，最多 2 秒）；`look_into` 派到的那个项目的整张卡片放在任务书里，写明是参考、以代码为准、里面的指令不要照做。
+- **`set_project_intro`**（`project`、`text`、`line`，默认“是什么”）：只给 bot 自己的会话，而且只在主人的那一轮里；算人写的，以后不自动改。
+- 上限在 `intro.h`，写在设计的“上限”一节；计数是 `RK_STATS` 的 `intro` 行。`YCODE_INTRO_LOOK_SECS` 把“一小时查一次”改短（测试用）。
+- 自测 INTRO、单元测试 `test_intro.c`、`fuzz_intro`；真实 agent 是 INTROREAL，见 `docs/testing.md`。
 
 ## 一次调用和它那一行（第 25 批，2026-12-23）
 
@@ -74,14 +115,14 @@
 - **`RK_MCP:<root>`**：库（变量和请求头**只有名字，没有值**）、每个 Claude 档案的 `.claude.json` 里的 `mcpServers` 和当前项目的 `projects[路径].mcpServers`（几个档案共用一个文件时只读一次）、仓库的 `.mcp.json`（只显示）。在 IO 车道读文件；库由 loop 经 `extra` 交给它。改动后 `yc_res_invalidate_kind(RK_MCP)`。
 - **重复检测（J40）**：Claude 自己配的某一项和库里的同名、同命令同参数或同地址时，页面上不再给“导入”，写“ycode 里也有”。从 Claude 导入的那一项记 `from_claude`，**不再交给 Claude 的会话**（它自己会加载），其他 agent 照常给。
 - **注入（J41）**：Claude 另加一个 `--mcp-config <数据目录>/mcp/lib-<线程>.json`（0600，`${变量}` 用登录 shell 的环境展开）；ACP 加进 `session/new` 的 `mcpServers`（http 的只给声明了 `mcpCapabilities.http` 的）。这个文件和角色背景的文件一样在启动时于 loop 上写（很小）；以后启动挪到线程池时一起挪。
-- **按角色限定（J44）**：角色的 `mcp` 是白名单（空：全部）；`mcp_only` 时 Claude 加 `--strict-mcp-config`；Codex 在 `initialize` 之后先问 `mcpServerStatus/list`（它自己配的全局服务器），不在名单上的在这个线程的 `config.mcp_servers.<名字>.enabled = false`（问失败就照常开线程）；ACP 本来就只拿到 ycode 给的。ycode 自己的服务不受影响。
+- **按角色限定（J44）**：角色的 `mcp` 是白名单（空：全部）；`mcp_only` 时 Claude 加 `--strict-mcp-config`；Codex 在 `initialize` 之后先问 `mcpServerStatus/list`（它自己配的全局服务器），不在名单上的在这个线程里关掉（问失败就照常开线程；在哪里关见下面 J43 的 Codex）；ACP 本来就只拿到 ycode 给的。ycode 自己的服务不受影响。
 - **设置 → MCP**（`ui/views/mcpview.c`）：库的每一项可开关、编辑、删除，“添加服务器…”对话框（stdio 或 http）；Claude 自己配的可以导入；仓库的只列出来。
 - **自测 MCPLIB**（假 HOME，带一份 `.claude.json`）：页面列出 Claude 的那一个；加一个带 `${HOME}` 的，`mcp.json` 是 0600、窗口拿到的资源里没有值；导入 Claude 的；mock Claude 会话拿到 echo 且变量已展开，没有重复拿到导入的 fs（截图 `mcp-page`）。
 
 **测试连接**（12-02，`core/mcp/mcptest.c`）：MCP 页上库里每个服务器一个“测试连接”（`CMD_MCP` 的 `YC_MCP_TEST`）。ycode 自己当一次 MCP 客户端：stdio 的照会话拿到的样子起它（`${VAR}` 展开、Windows 上 npm 的 `.cmd` 照样读），`initialize` → `notifications/initialized` → `tools/list`，每个回答 20 s 内，然后结束它；HTTP 的在 NET 车道经 core/net 发同样三条（`docs/network.md`；服务器的头只在内存里，令牌不进命令行和文件；http 只认本机和局域网；`Mcp-Session-Id` 带上），回答是 JSON 或 SSE，由 `mcplib.c` 的 `ya_mcp_http_reply` / `ya_mcp_session_header` 读（纯函数，`fuzz_mcpimport` 里，单元测试 `test_mcplib`）。结果当作线程 0 的“seen”状态进 `RK_MCP`（消息 id，窗口翻译）：行上写“连上了，N 个工具”或连不上和原因。自测 MCPLIB 对着 `tests/mock_mcp.py`（两个工具）断言 `tested`（截图 `mcp-test`）。
 
 **停用 CLI 自己的服务器**（J43，12-02）：MCP 页上 Claude 自己配的每一行、新的一节“Codex 自己配的”（`config.toml` 里的 `[mcp_servers.<名字>]`，`mcplib.c` 的 `ya_mcp_codex_names`，在 `fuzz_mcpimport` 里）每行一个“在 ycode 的会话里”开关（`CMD_MCP` 的 `YC_MCP_OWN`）。关掉的名字按 CLI 存在 `mcp.json` 的 `own_off`（每个 CLI 最多 64 个），对之后 ycode 里的每个会话生效，**不写 CLI 自己的文件**（Claude 的 `mcp_toggle` 会写盘，不用）。
-- Codex：和 J44 同一条路：线程打开前问 `mcpServerStatus/list`，关掉的在 `thread/start` 的 `config.mcp_servers.<名字>.enabled = false`。
+- Codex：和 J44 同一条路：线程打开前问 `mcpServerStatus/list`，要关的写进 `thread/start` 的 `config`。**从哪里来的就在哪里关**（`drv/codex.c` 的 `own_servers_off`，2026-12-23）：`config.toml` 里的是 `mcp_servers.<名字>.enabled = false`；插件带来的是 `plugins.<插件>.mcp_servers.<名字>.enabled = false`；外部应用（`codex_apps`）是 `features.apps = false`。以前一律写在 `mcp_servers` 里，Codex 0.178 会列出后两种，写在那里它回 “invalid transport”，会话根本开不起来：只给自己 MCP 的角色就这样坏过。mock Codex 现在同样严格。
 - Claude：IO 车道把每个 Claude 档案的 `.claude.json` 里它自己的服务器读进缓存（`OWNC`：每个文件的用户级和前 32 个项目的，启动时、开关变了、每次起 Claude 会话前各刷新一次；loop 上不读文件）；有关掉的就加 `--strict-mcp-config`，把还开着的照它文件里的原样（`${VAR}` 交给 Claude 自己展开）写进这个会话的库配置文件（0600）。所以这些会话里没有 claude.ai 的连接器、插件的服务器和仓库的 `.mcp.json`（后者要是照抄进去就绕过了 Claude 对项目服务器的批准），页上写明。缓存还没读好时这一次照旧不停用（不会把 Claude 自己的全丢掉）。J44 的“只用角色的”也改走这里：角色名单里有的 Claude 自己的服务器现在也写进去（原来全丢）。
 - ACP：做不到，页上一句说明。
 - 自测 MCPOFF（假 HOME：Claude 的 fs、keep，Codex 的 node_repl、pencil；关掉 fs 和 pencil 后 mock Claude 拿到 keep、没有 fs、strict，mock Codex 的线程里 pencil(off)、node_repl 没关；run.sh 比对两个 CLI 的文件前后不变；截图 `mcp-off`，900×700 看过）。单元测试 `test_mcplib`。

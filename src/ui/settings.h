@@ -36,6 +36,7 @@ enum {
     PREF_AGENT_TOOLS,       /* agents.ycodeTools: the agents ycode runs get its MCP tools (list, read, start, wait threads) */
     PREF_AUTO_TOLD,         /* agents.autoApproveTold (batch 15 AA2): "allowed by YCode" switched on without the confirmation */
     PREF_NAMED_NO_ASK,      /* agents.namedNoAsk: a named role's start answered by ycode (J11; the core reads it) */
+    PREF_INTROS_AUTO,       /* intros.auto: a project's intro written when work goes to it (plan 26; the core reads it) */
     PREF_TOOL_DENSITY,      /* chat.toolCalls: all, failed (finished ones that worked hidden), none (only what runs; thoughts too) */
     PREF_BG_TOLD,           /* app.backgroundTold: the note that the core works on with the windows closed was shown (not in the window) */
     PREF_CODE_FONT,         /* editor.fontFamily: the editor's (and the code's) font; none the system's code font */
@@ -113,9 +114,11 @@ void ui_zoom_step(int d);                /* the keys: a size larger (+1), smalle
  * shell (terminal.shell: a path or a name on the PATH, "" the system's default; the core reads it, core/term/termhost.c) */
 /* the reply translation's (docs/design/agent/translation.md TR8; the core reads the agent, model and level): translation.agent
  * ("" Claude, else the first Claude or Codex one installed), .model and .effort ("" the cheapest, the lowest; they go with the
- * agent chosen), .language ("" the interface's) */
+ * agent chosen), .language ("" the interface's); the errands' (docs/design/group/errand.md ER3): errands.agent, .model, .effort,
+ * the same three, each group in this order */
 enum { PREF_TEXT_WT_LOCATION, PREF_TEXT_WT_PREFIX, PREF_TEXT_TERM_SHELL, PREF_TEXT_TR_AGENT, PREF_TEXT_TR_MODEL, PREF_TEXT_TR_EFFORT,
-       PREF_TEXT_TR_LANG, PREF_TEXT_TR_SEND_LANG, PREF_TEXT_STILL_ASK, PREF_TEXT_TR_SEL_OK, PREF_TEXT_COMPUTER_NAME, PREF_TEXTS };   /* SEND_LANG: translation.sendLanguage ("" English);
+       PREF_TEXT_TR_LANG, PREF_TEXT_TR_SEND_LANG, PREF_TEXT_STILL_ASK, PREF_TEXT_TR_SEL_OK, PREF_TEXT_COMPUTER_NAME,
+       PREF_TEXT_ER_AGENT, PREF_TEXT_ER_MODEL, PREF_TEXT_ER_EFFORT, PREF_TEXTS };   /* SEND_LANG: translation.sendLanguage ("" English);
                                                                                      * STILL_ASK: agents.stillAsk (batch 15 AA4), what
                                                                                      * YCode still asks about when it answers for a
                                                                                      * thread, a comma or a new line between; the core's.

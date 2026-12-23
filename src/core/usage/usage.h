@@ -13,6 +13,7 @@
 #define YC_USAGE_H
 
 #include "core/usage/uparse.h"
+#include "drv/driver.h"
 #include "model/modelmeta.h"
 #include <stdbool.h>
 #include <stddef.h>
@@ -71,6 +72,10 @@ void yc_usage_refresh(bool rebuild);       /* CMD_USAGE: look for changed files 
 /* api-client.md AP9: one of ycode's own direct requests (no session file has it): source "ycode", profile its id, priced by
  * models.dev; written by a small task of its own (BULK lane, the database's serial key) */
 void yc_usage_add_direct(const char *profile, const char *provider, const char *model, int64_t in, int64_t out);
+/* plan 26: an errand's (agent/errand.c): its CLI kept no session file to be read. Its source the CLI's; model: its full name; folder:
+ * the project's it looked in, NULL none */
+struct ya_agent;
+void yc_usage_add_errand(const struct ya_agent *a, const char *model, const char *folder, const ya_spent *s);
 char *yc_usage_extra(void);                /* RK_USAGE's extra: the database, the index's progress, projects' and profiles' names */
 typedef struct {
     int state;                 /* YC_USAGE_IDLE, _SCANNING, _INDEXING */

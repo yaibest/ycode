@@ -8,14 +8,19 @@
  *   start_thread   a new thread doing a task, in a worktree of its own by default; a thread started this way
  *                  starts none (no fan-out past one level), and a thread starts at most MCP_STARTS
  *   create_worktree   a worktree for the caller itself, attached to its conversation (treetool.c); held until it is made
+ *   look_into      agents sent to look something up for the caller (errandtool.c, agent/errand.c); held until all are back
  *   wait_thread    held until that thread's turn ends (no polling: the agents' one lesson), or a timeout
  * The person still sees every thread, and an agent's MCP calls ask for permission as its other tools do. */
 #include "core/core_internal.h"
+#include "core/agent/errand.h"
 #include "core/agent/roles.h"
 #include "core/bot/channel.h"
 #include "core/store.h"
 #include "core/mcp/http.h"
 #include "core/mcp/mcp.h"
+#include "core/mcp/errandtool.h"
+#include "core/agent/intro.h"
+#include "core/agent/introtext.h"
 #include "core/mcp/owncall.h"
 #include "core/mcp/treetool.h"
 #include "core/git/wttrees.h"
@@ -50,8 +55,9 @@ typedef struct conn {
     /* a request held (wait_thread, or read_thread while the items are read) */
     int held;                 /* 0 none, 1 wait, 2 read, 3 start (its worktree being made), 4 memory, 5 ask (J57: tell_driver
                                * waiting for its driver's answer; held_thread the one asking), 6 an automation's first look (held_auto),
-                               * 7 a server's tool (srv), 8 a worktree being made for the caller (held_wt) */
-    int64_t held_wt;
+                               * 7 a server's tool (srv), 8 a worktree being made for the caller (held_wt),
+                               * 9 agents it sent to look something up (held_batch), 10 list_projects, the READMEs being read */
+    int64_t held_wt, held_batch;
     yc_srvwait srv;
     int64_t held_thread;
     int64_t held_auto;        /* 6: the automation */
@@ -159,6 +165,7 @@ static void close_conn(conn *c) {
         yc_thread *t = yc_thread_get(c->held_thread);
         if (t && t->asking == c->ask) { t->asking = 0; c->held = 0; }
     }
+    if (c->held == 9) { c->held = 0; yc_errands_drop(c->held_batch); }   /* nobody to bring it to: ended */
     if (c->held == 8) { c->held = 0; yc_tree_make_cancel(c->held_wt); }   /* nobody to tell of it: not made */
     yc_owncall_left(c->own);
     c->own = 0;
@@ -330,8 +337,15 @@ static const char TELL_TOOL[] =
 /* J55: a bot's home only, with its memory's tools */
 static const char PROJ_TOOL[] =
     ",{\"name\":\"list_projects\",\"description\":\"The projects you may send work to (start_thread's project) and read (list_threads, "
-    "read_thread), as the person set them for you: id, name, folder, threads working there now.\",\"inputSchema\":{\"type\":\"object\","
-    "\"properties\":{}}}";
+    "read_thread), as the person set them for you: id, name, folder, threads working there now, and under each what it is, where that is known "
+    "(it may be out of date: it says where to look first, not what is there).\",\"inputSchema\":{\"type\":\"object\","
+    "\"properties\":{}}},"
+    "{\"name\":\"set_project_intro\",\"description\":\"Keep what your owner told you about what a project is, in ycode, for everyone who works with it (you see it in list_projects). Only "
+    "when they said it, in a turn they started. About the project only: what they like and how they work goes to your memory (remember).\",\"inputSchema\":{\"type\":\"object\",\"properties\":{"
+    "\"project\":{\"type\":[\"integer\",\"string\"],\"description\":\"Its id or name.\"},"
+    "\"text\":{\"type\":\"string\",\"description\":\"One or two sentences; it takes the place of what is there.\"},"
+    "\"line\":{\"type\":\"string\",\"enum\":[\"what\",\"parts\",\"offers\",\"needs\",\"run\",\"not\"],\"description\":\"what it is (default); its parts and their folders; what others use of it; what it depends "
+    "on; how it is started and tested; what is not there though one may look for it, and where it is.\"}},\"required\":[\"project\",\"text\"]}}";
 
 /* BT10: a bot named with @ in a thread of elsewhere, at work for it: it is still the bot (its memory, its automations, though
  * only to propose: the turn is not its owner's), where a worker sent out from its own home is not */
@@ -343,9 +357,9 @@ static bool asked_elsewhere(const yc_thread *t) {
 static void send_tools(conn *c, const char *id, const yc_thread *me) {
     bool mem = me && !me->worktree && yc_bot_of_project(me->project), tell = me && me->driven > 0;
     bool srv = yc_srvtools_offered(me);   /* plan 22: a server open to it */
-    bool tree = yc_treetool_offered(me);
-    if (!mem && !tell && !srv && !tree) { send_result(c, id, TOOLS); return; }
-    char *all = yb_printf("%.*s%s%s%s%s%s%s%s]}", (int)(sizeof TOOLS - 1 - 2), TOOLS, tree ? yc_treetool_list() : "", tell ? TELL_TOOL : "", mem ? MEM_TOOLS : "", mem ? PROJ_TOOL : "",
+    bool tree = yc_treetool_offered(me), look = yc_errandtool_offered(me);
+    if (!mem && !tell && !srv && !tree && !look) { send_result(c, id, TOOLS); return; }
+    char *all = yb_printf("%.*s%s%s%s%s%s%s%s%s]}", (int)(sizeof TOOLS - 1 - 2), TOOLS, look ? yc_errandtool_list() : "", tree ? yc_treetool_list() : "", tell ? TELL_TOOL : "", mem ? MEM_TOOLS : "", mem ? PROJ_TOOL : "",
                           mem ? REPLY_TOOL : "", mem && (!tell || asked_elsewhere(me)) ? AUTO_TOOLS : "", srv ? yc_srvtools_list() : "");   /* (TOOLS ends "]}") */
     send_result(c, id, all);
     free(all);
@@ -371,9 +385,10 @@ static bool reaches(const yc_thread *caller, int64_t project) {
 /* BT3: a thread others speak in sees itself and what it started, not its owner's nor the bot's other conversations */
 static bool sees(const yc_thread *caller, const yc_thread *t) { return !caller->bot_low || t->id == caller->id || t->origin == caller->id || t->id == caller->origin; }
 
-/* the thread asked about, if the caller may see it: a project it reaches, not a sub-agent's conversation */
+/* the thread asked about, if the caller may see it: a project it reaches, not another's sub-agent's conversation */
 static yc_thread *visible(const token *me, int64_t id) {
     yc_thread *caller = (yc_thread *)me, *t = yc_thread_get(id);
+    if (caller && t && t->parent == caller->id) return t;   /* (one it sent to look something up, its sub-agent's: whole) */
     if (!caller || !t || t->parent || !(reaches(caller, t->project) || t->id == caller->origin)) return NULL;   /* (the thread it was sent from: its background) */
     return sees(caller, t) ? t : NULL;
 }
@@ -588,9 +603,9 @@ void yc_mcp_tree_made(const yc_tree_made *m) {
     }
 }
 
-/* a held server's tool may have its answer now: looked at on the next turn of the loop */
+/* a held server's tool, or a look_into, may have its answer now: looked at on the next turn of the loop */
 void yc_mcp_poke(void) {
-    for (conn *c = conns; c; c = c->next) if (c->held == 7 && !uv_is_closing((uv_handle_t *)&tick)) { uv_timer_start(&tick, on_tick, 0, 100); return; }
+    for (conn *c = conns; c; c = c->next) if ((c->held == 7 || c->held == 9 || c->held == 10) && !uv_is_closing((uv_handle_t *)&tick)) { uv_timer_start(&tick, on_tick, 0, 100); return; }
 }
 
 static void hold(conn *c, int what, int64_t thread, double seconds, const char *id) {
@@ -661,6 +676,8 @@ static char *reached_text(const yc_thread *caller) {
                                    p->id == caller->project ? "\t(this thread's: your home)" : "");
             yb_buf_puts(&b, line);
             free(line);
+            const char *what = yc_intro_what(p->id);   /* (indented: no line of the list's own, client/owntool.c) */
+            if (what) { yb_buf_puts(&b, "  "); yb_buf_puts(&b, what); yb_buf_puts(&b, "\n"); }
         }
     return yb_buf_take(&b);
 }
@@ -690,6 +707,26 @@ static int64_t project_arg(const yc_thread *caller, yyjson_val *args, char **err
     return 0;
 }
 
+/* plan 26: its owner told a bot what a project is */
+static char *intro_tool(const yc_thread *t, yyjson_val *args, bool *error) {
+    char *no = NULL;
+    const char *text = yyjson_get_str(yyjson_obj_get(args, "text")), *line = yyjson_get_str(yyjson_obj_get(args, "line"));
+    int k = YC_INTRO_WHAT;
+    *error = true;
+    if (!home_bot(t)) return yb_strdup("set_project_intro is for a bot's own conversations.");
+    if (!yc_from_owner(t->turn_from) || t->bot_low) return yb_strdup("Only in a turn your owner started: what a project is, is theirs to say.");
+    if (line && *line) for (k = 0; k < YC_INTRO_LINES && strcasecmp(yc_intro_key(k), line); k++) {}
+    if (k == YC_INTRO_LINES) return yb_strdup("line is one of what, parts, offers, needs, run, not.");
+    if (!text || !text[strspn(text, " \t\r\n")]) return yb_strdup("A text is needed.");
+    if (!yyjson_obj_get(args, "project")) return yb_strdup("Which project? list_projects names them.");
+    int64_t project = project_arg(t, args, &no);
+    if (!project) return no;
+    if (!yc_intro_say(project, k, text)) return yb_strdup("That is your own folder, not a project.");
+    *error = false;
+    const yc_project *p = yc_project_get(project);
+    return yb_printf("Kept: %s, %s. It is your owner's word: ycode does not write over it.", p && p->name ? p->name : "", yc_intro_key(k));
+}
+
 static void call_tool(conn *c, token *me, const char *id, yyjson_val *params) {
     const char *name = yyjson_get_str(yyjson_obj_get(params, "name"));
     yyjson_val *args = yyjson_obj_get(params, "arguments");
@@ -708,8 +745,16 @@ static void call_tool(conn *c, token *me, const char *id, yyjson_val *params) {
     }
     if (!strcmp(name, "list_projects")) {   /* J55: a bot's home */
         if (!home_bot(caller)) { send_tool(c, id, "list_projects is a bot's home's (this thread works in its own project only).", true); return; }
+        if (!yc_intros_ready(reaches, caller)) { hold(c, 10, caller->id, YC_INTRO_WAIT, id); return; }   /* (READMEs are being read: a moment) */
         char *text = reached_text(caller);
         send_tool(c, id, text, false);
+        free(text);
+        return;
+    }
+    if (!strcmp(name, "set_project_intro")) {
+        bool error = false;
+        char *text = intro_tool(caller, args, &error);
+        send_tool(c, id, text, error);
         free(text);
         return;
     }
@@ -758,6 +803,14 @@ static void call_tool(conn *c, token *me, const char *id, yyjson_val *params) {
         yc_owncall_about(c->own, YC_OWNCALL_WT, wt);
         hold(c, 8, caller->id, MCP_TREE_SECONDS, id);
         c->held_wt = wt;
+        return;
+    }
+    if (!strcmp(name, "look_into")) {   /* plan 26 ER2 */
+        char *no = NULL;
+        int64_t batch = yc_errandtool_start(caller, args, c->own, project_arg, &no);
+        if (!batch) { send_tool(c, id, no, true); free(no); return; }
+        hold(c, 9, caller->id, yc_errandtool_wait(caller), id);
+        c->held_batch = batch;
         return;
     }
     if (!strcmp(name, "wait_thread")) {
@@ -957,6 +1010,7 @@ static void call_tool(conn *c, token *me, const char *id, yyjson_val *params) {
         free(full);
         free(choices);
         if (!t) { send_tool(c, id, "The thread could not be made.", true); return; }
+        if (where != caller->project) yc_intro_use(where);   /* plan 26 IN3: work goes there: what it is, written when nobody has */
         t->driven = caller->id;   /* J15: sent out: the caller drives it */
         yc_owncall_thread(c->own, t);
         yc_thread_named_started(caller, role ? role : agent);   /* J12: one the person named: done as asked */
@@ -1047,7 +1101,7 @@ static void handle(conn *c, const yc_http_req *r) {
         char *roster = yc_roles_roster(16);
         yyjson_mut_doc *rd = yyjson_mut_doc_new(NULL);
         char *ins = yb_printf("ycode runs this agent; these tools reach the other threads of the project. Who work may be handed to "
-                              "(start_thread's role):\n%s%s", roster, yc_treetool_offered(me) ? "\nWhen you need another copy of the code, call create_worktree rather than "
+                              "(start_thread's role):\n%s%s%s", roster, yc_errandtool_offered(me) ? yc_errandtool_when() : "", yc_treetool_offered(me) ? "\nWhen you need another copy of the code, call create_worktree rather than "
                               "`git worktree add`: the person can see it then, and the ignored files and the setup it needs are taken care of.\n" : "");
         char *ins_json = yyjson_mut_val_write(yyjson_mut_strcpy(rd, ins), 0, NULL);   /* (quoted, escaped) */
         yyjson_mut_doc_free(rd);
@@ -1109,6 +1163,14 @@ static void on_tick(uv_timer_t *h) {
             else if (now > c->held_until) { yc_wt_cancel(t); c->held_until = now + 60; }   /* the rollback's end answers */
         } else if (c->held == 8) {   /* plan 25: its end answers (yc_mcp_tree_made); this for one too slow */
             if (now > c->held_until) { yc_tree_make_cancel(c->held_wt); c->held_until = now + 60; }
+        } else if (c->held == 9) {   /* plan 26: all back; or its client waits no longer: a message then */
+            char *text = NULL;
+            bool error = false;
+            if (yc_errands_back(c->held_batch)) text = yc_errands_take(c->held_batch, &error);
+            else if (now > c->held_until) { yc_errands_later(c->held_batch); yc_owncall_ended(c->own, "late"); text = yc_errandtool_later(); }
+            if (text) { send_tool(c, c->held_id, text, error); free(text); c->held = 0; }
+        } else if (c->held == 10) {   /* plan 26: list_projects: the READMEs read, or as it is */
+            if (now > c->held_until || yc_intros_ready(reaches, t)) { char *text = reached_text(t); send_tool(c, c->held_id, text, false); free(text); c->held = 0; }
         } else if (c->held == 6) {   /* BT5: a first look too slow for a client's own limit */
             if (now > c->held_until) { char *late = yc_auto_tool_late(c->held_auto); answer_auto(c, late); free(late); }
         } else if (c->held == 5) {   /* J57: an ask: its answer when there is a place (G46), its turn gone, or its time up */

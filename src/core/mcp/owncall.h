@@ -22,6 +22,7 @@ void yc_owncall_left(unsigned call);              /* its connection went first: 
 void yc_owncall_thread(unsigned call, const struct ya_conv *t);   /* NULL: none after all */
 void yc_owncall_listed(unsigned call, int64_t thread);            /* one more of a list's threads */
 enum { YC_OWNCALL_WT, YC_OWNCALL_JOB, YC_OWNCALL_LOG, YC_OWNCALL_AUTO, YC_OWNCALL_ASK };
+void yc_owncall_say(unsigned call);                              /* what the last two said, on its row now */
 void yc_owncall_about(unsigned call, int what, int64_t id);
 void yc_owncall_name(unsigned call, const char *name);
 void yc_owncall_place(unsigned call, const char *host, const char *path, const char *to);   /* each NULL: as it was */

@@ -38,6 +38,7 @@ typedef struct {
     const char *from;          /* the branch it starts from when none is given; NULL its folder's last commit */
     const char *setup;         /* what runs in it, NULL none or not known; agreed: the person allowed it before */
     bool agreed;
+    const char *(*project)(void *u, int64_t id);                       /* a project's name */
 } yc_own_ask_know;
 
 #define YC_OWN_ASK_ROWS 32     /* arguments with a row each; past it the whole of them as the agent wrote it */

@@ -116,6 +116,7 @@ static const char *kind_label(const yc_card_view *c) {
     if (!strcmp(c->kind, "back")) return TR(chat_card_back);
     if (!strcmp(c->kind, "progress")) return TR(chat_card_progress);
     if (!strcmp(c->kind, "ask")) return TR(chat_card_ask);
+    if (!strcmp(c->kind, "look")) return TR(chat_card_look);
     return TR(chat_card_report);
 }
 

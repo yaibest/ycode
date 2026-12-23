@@ -37,7 +37,7 @@
 #define BODY_PAD 20.0f          /* SETTINGS_PAD */
 #define GROUP_GAP 16.0f         /* SETTINGS_GROUP_GAP */
 
-enum { CTL_SWITCH, CTL_STEPPER, CTL_SEGMENTED, CTL_SELECT, CTL_FONT, CTL_LOGIN, CTL_THEME_LIGHT, CTL_THEME_DARK, CTL_THEME_FILES, CTL_TEXT, CTL_SHELL, CTL_SYNTAX_FILES, CTL_TRANSLATE };   /* CTL_TRANSLATE: the reply translation's (a PREF_TEXT_TR_*) */   /* CTL_SYNTAX_FILES: the user's language files (Y4) */   /* CTL_SHELL: the terminal's shell (PREF_TEXT_TERM_SHELL) */   /* CTL_TEXT: pref is a PREF_TEXT_* */   /* CTL_LOGIN: the system's (os/autostart.h), no PREF */
+enum { CTL_SWITCH, CTL_STEPPER, CTL_SEGMENTED, CTL_SELECT, CTL_FONT, CTL_LOGIN, CTL_THEME_LIGHT, CTL_THEME_DARK, CTL_THEME_FILES, CTL_TEXT, CTL_SHELL, CTL_SYNTAX_FILES, CTL_TRANSLATE };   /* CTL_TRANSLATE: the reply translation's (a PREF_TEXT_TR_*), the errands' (PREF_TEXT_ER_*) */   /* CTL_SYNTAX_FILES: the user's language files (Y4) */   /* CTL_SHELL: the terminal's shell (PREF_TEXT_TERM_SHELL) */   /* CTL_TEXT: pref is a PREF_TEXT_* */   /* CTL_LOGIN: the system's (os/autostart.h), no PREF */
 
 typedef struct {
     int page, section;          /* SET_PAGE_*, the section's title (TR_*) */
@@ -62,6 +62,10 @@ static const row_def ROWS[] = {
     { SET_PAGE_GENERAL, TR_settings_group_updates, TR_settings_update_check, TR_settings_update_check_desc, PREF_UPDATE_CHECK, CTL_SWITCH },
     { SET_PAGE_GENERAL, TR_settings_group_updates, TR_settings_update_auto, TR_settings_update_auto_desc, PREF_UPDATE_AUTO, CTL_SWITCH },
     { SET_PAGE_GENERAL, TR_settings_group_updates, TR_settings_update_channel, TR_settings_update_channel_desc, PREF_UPDATE_CHANNEL, CTL_SEGMENTED },
+    { SET_PAGE_AGENTS, TR_settings_group_errands, TR_settings_tr_agent, TR_settings_er_agent_desc, PREF_TEXT_ER_AGENT, CTL_TRANSLATE },
+    { SET_PAGE_AGENTS, TR_settings_group_errands, TR_settings_tr_model, TR_settings_er_model_desc, PREF_TEXT_ER_MODEL, CTL_TRANSLATE },
+    { SET_PAGE_AGENTS, TR_settings_group_errands, TR_settings_tr_effort, -1, PREF_TEXT_ER_EFFORT, CTL_TRANSLATE },
+    { SET_PAGE_AGENTS, TR_settings_group_intros, TR_settings_intros_auto, TR_settings_intros_auto_desc, PREF_INTROS_AUTO, CTL_SWITCH },
     { SET_PAGE_AGENTS, TR_settings_group_translation, TR_settings_tr_agent, TR_settings_tr_agent_desc, PREF_TEXT_TR_AGENT, CTL_TRANSLATE },
     { SET_PAGE_AGENTS, TR_settings_group_translation, TR_settings_tr_model, TR_settings_tr_model_desc, PREF_TEXT_TR_MODEL, CTL_TRANSLATE },
     { SET_PAGE_AGENTS, TR_settings_group_translation, TR_settings_tr_effort, -1, PREF_TEXT_TR_EFFORT, CTL_TRANSLATE },
@@ -679,10 +683,11 @@ static void shell_row(cui_ctx *ui, const row_def *r) {
 /* ---- the reply translation (docs/design/agent/translation.md TR8) ----
  * The agent: "" automatic (the core's: Claude, else the first Claude or Codex one installed), or one of those (a profile
  * too); the model and level go with it (RK_AGENTOPTS, as the composer's), "" the cheapest and the lowest; the language ""
- * the interface's. Changing the agent clears the model and level. */
+ * the interface's. Changing the agent clears the model and level. The errands' (docs/design/group/errand.md ER3) are the same
+ * three rows with their own settings, without the endpoints asked directly: those have no tools to look with. */
 #define TR_CHOICES 128   /* an option's choices listed; more are left out */
 typedef struct { char path[256]; uint64_t ver; int n; char *value[TR_CHOICES], *name[TR_CHOICES]; } tr_options;
-static tr_options tr_opt[2];   /* the models, the levels */
+static tr_options tr_opt[4];   /* the models, the levels; the errands' */
 
 static void tr_options_clear(tr_options *o) {
     for (int k = 0; k < o->n; k++) { free(o->value[k]); free(o->name[k]); }
@@ -771,6 +776,14 @@ static void tr_direct_item(cui_ctx *ui, const ui_agent *x, const char *cur, int 
     cui_pop_id(ui);
 }
 
+/* which three a row is of: its agent's setting, the model's and the level's after it */
+static int tr_group(int k) { return k >= PREF_TEXT_ER_AGENT && k <= PREF_TEXT_ER_EFFORT ? PREF_TEXT_ER_AGENT : PREF_TEXT_TR_AGENT; }
+static void tr_set_agent(int group, const char *id) {   /* its model and level were the other's */
+    ui_pref_set_text(group, id);
+    ui_pref_set_text(group + 1, NULL);
+    ui_pref_set_text(group + 2, NULL);
+}
+
 static bool tr_agent_ok(const ui_agent *a) {
     return a && a->driver && (!strcmp(a->driver, "claude") || !strcmp(a->driver, "codex")) && !a->disabled;
 }
@@ -784,33 +797,31 @@ static const struct { const char *tag, *name; } TR_LANGS[] = {
 
 static void tr_row(cui_ctx *ui, const row_def *r) {
     int k = r->pref;
-    const char *cur = ui_pref_text(k), *agent = ui_pref_text(PREF_TEXT_TR_AGENT);
+    const int group = tr_group(k);
+    const bool errands = group == PREF_TEXT_ER_AGENT;
+    const char *cur = ui_pref_text(k), *agent = ui_pref_text(group);
     char id[32], label[300];
     yb_snprintf(id, sizeof id, "set-tr-%d", k);
     kit_setting_begin_ex(ui, id, yc_tr(r->label), &(kit_setting_opts){ .description = r->desc >= 0 ? yc_tr(r->desc) : NULL, .reset = cur[0] != 0 });
     cui_box(ui, .width = CUI_PX(FONT_FIELD_W)) {
-        if (k == PREF_TEXT_TR_AGENT) {
+        if (k == group) {
             const ui_agent *dx = tr_direct(cur);
             const ui_agent *a = dx ? dx : cur[0] ? model_agent(cur) : NULL;
             if (dx) TRF(label, sizeof label, settings_tr_direct_name, TS("name", dx->name ? dx->name : dx->id));
             else yb_snprintf(label, sizeof label, "%s", cur[0] ? (a && a->name ? a->name : cur) : TR(settings_tr_auto_agent));
-            kit_select_field(ui, "tr-agent", label) {
-                if (kit_menu_item(ui, TR(settings_tr_auto_agent), .checked = !cur[0])) {
-                    ui_pref_set_text(PREF_TEXT_TR_AGENT, NULL); ui_pref_set_text(PREF_TEXT_TR_MODEL, NULL); ui_pref_set_text(PREF_TEXT_TR_EFFORT, NULL);
-                }
+            kit_select_field(ui, errands ? "er-agent" : "tr-agent", label) {
+                if (kit_menu_item(ui, TR(settings_tr_auto_agent), .checked = !cur[0])) tr_set_agent(group, NULL);
                 for (int i = 0; i < M.nagents; i++) {
                     const ui_agent *x = &M.agents[i];
                     if (!tr_agent_ok(x)) continue;
                     cui_push_id_int(ui, i);
                     if (kit_menu_item(ui, x->name ? x->name : x->id, .checked = !strcmp(x->id, cur), .disabled = !x->available, .brand = x->id,
-                                      .shortcut = x->available ? NULL : TR(settings_tr_unavailable)) && strcmp(x->id, cur)) {
-                        ui_pref_set_text(PREF_TEXT_TR_AGENT, x->id); ui_pref_set_text(PREF_TEXT_TR_MODEL, NULL); ui_pref_set_text(PREF_TEXT_TR_EFFORT, NULL);
-                    }
+                                      .shortcut = x->available ? NULL : TR(settings_tr_unavailable)) && strcmp(x->id, cur)) tr_set_agent(group, x->id);
                     cui_pop_id(ui);
                 }
                 /* AP8: endpoints asked directly (a provider profile's, the direct list's): no CLI started */
-                bool any = M.ndirect > 0;
-                for (int i = 0; i < M.nagents && !any; i++) any = M.agents[i].direct && !M.agents[i].disabled;
+                bool any = !errands && M.ndirect > 0;
+                for (int i = 0; i < M.nagents && !any && !errands; i++) any = M.agents[i].direct && !M.agents[i].disabled;
                 if (any) {
                     kit_menu_separator(ui);
                     kit_menu_label(ui, TR(settings_tr_direct_group));
@@ -818,29 +829,29 @@ static void tr_row(cui_ctx *ui, const row_def *r) {
                     for (int i = 0; i < M.ndirect; i++) if (!M.direct[i].disabled) tr_direct_item(ui, &M.direct[i], cur, 2000 + i);
                 }
             }
-        } else if (k == PREF_TEXT_TR_MODEL || k == PREF_TEXT_TR_EFFORT) {
-            bool model = k == PREF_TEXT_TR_MODEL;
+        } else if (k == group + 1 || k == group + 2) {
+            bool model = k == group + 1;
             const tr_options *o = NULL;
             const ui_agent *dx = tr_direct(agent);
             if (dx) { if (model) o = tr_direct_models(dx); }   /* (asked directly: its own models; no level, reasoning off) */
             else if (agent[0]) {   /* the agent's models; a model's levels (its own, once one is chosen) */
                 char path[256];
-                const char *m = ui_pref_text(PREF_TEXT_TR_MODEL);
+                const char *m = ui_pref_text(group + 1);
                 yb_snprintf(path, sizeof path, "%s%s%s", agent, !model && m[0] ? "\t" : "", !model && m[0] ? m : "");
-                o = tr_choices(model ? 0 : 1, path, model ? "model" : "thought_level");
+                o = tr_choices((model ? 0 : 1) + (errands ? 2 : 0), path, model ? "model" : "thought_level");
             }
             const char *shown = NULL;
             for (int i = 0; o && cur[0] && i < o->n; i++) if (!strcmp(o->value[i], cur)) shown = o->name[i];
             const char *dflt = model ? TR(settings_tr_cheapest) : TR(settings_tr_lowest);
             yb_snprintf(label, sizeof label, "%s", cur[0] ? (shown ? shown : cur) : dflt);
-            kit_select_field(ui, model ? "tr-model" : "tr-effort", label) {
+            kit_select_field(ui, model ? (errands ? "er-model" : "tr-model") : errands ? "er-effort" : "tr-effort", label) {
                 if (kit_menu_item(ui, dflt, .checked = !cur[0])) ui_pref_set_text(k, NULL);
                 if (!agent[0]) kit_menu_item(ui, TR(settings_tr_pick_agent), .disabled = true);
                 for (int i = 0; o && i < o->n; i++) {
                     cui_push_id_int(ui, i);
                     if (kit_menu_item(ui, o->name[i], .checked = !strcmp(o->value[i], cur))) {
                         ui_pref_set_text(k, o->value[i]);
-                        if (model) ui_pref_set_text(PREF_TEXT_TR_EFFORT, NULL);   /* (a level of another model's) */
+                        if (model) ui_pref_set_text(group + 2, NULL);   /* (a level of another model's) */
                     }
                     cui_pop_id(ui);
                 }
@@ -869,7 +880,7 @@ static void tr_row(cui_ctx *ui, const row_def *r) {
     }
     if (kit_setting_end(ui)) {
         ui_pref_set_text(k, NULL);
-        if (k == PREF_TEXT_TR_AGENT) { ui_pref_set_text(PREF_TEXT_TR_MODEL, NULL); ui_pref_set_text(PREF_TEXT_TR_EFFORT, NULL); }
+        if (k == group) { ui_pref_set_text(group + 1, NULL); ui_pref_set_text(group + 2, NULL); }
     }
 }
 

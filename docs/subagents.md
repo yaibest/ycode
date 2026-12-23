@@ -22,6 +22,17 @@
 
 - 输入框上方是一条“2 个子 agent 运行中 · 1 个后台任务”（`activity_bar`，取代原来的后台任务按钮），展开后每个子 agent 一行（描述、正在做的那一步、工具次数、耗时、token），点一行用 `ui_chat_open_agent`：有子线程就在旁边打开它的对话，同时 `ui_chat_reveal` 跳到它的卡片（展开它所在的折叠组，视图滚到它上方一点，连续几帧按量出的高度校正，卡片闪一下）；没有子线程的展开卡片本身；标题栏的状态带着子 agent 数，点它也开合这一条。Claude 的 `task_notification` 有 summary 时，如果工具结果只是“Async agent launched”，就用 summary 当报告。
 
+## 跑腿的（`look_into`，第 26 批，2026-12-23）
+
+ycode 自己的“去看一看”的子 agent，怎么派、怎么收在 `docs/agents-mcp.md` 的“`look_into`”。界面上和 CLI 自带的子 agent 放在一起，差别只有这些：
+
+- **它没有自己的一行**：一次调用是一行（`views/ownrow.c`），“派了 3 个去查 · 2 个回来了”，展开后每个一行：项目、问题的第一句、用时、token；点一行在旁边打开它的对话（子线程）。全部回来后，展开的下面是带回来的话，按 Markdown 画。
+- **活动条**：`EV_SUMMARY` 的子 agent 行多一个字段，是它的线程（没有行，seq 是 0；`ui_sub.thread`）。排队的开始时间是 0，写“排队中”。在跑的每半秒看一次步数，变了才发。
+- **单独停一个**：在它自己的对话里停；答复里写“用户停的，别再派”。
+- **不在会话列表里**，不算进“派出 N 个”，结束也不单独发通知。
+- **作为消息到来的**（客户端等不了时）是一张报告卡片，正文去掉写给 agent 看的那几句（`card.body_at`）。
+- 派得再多，留下的子线程也不超过 `yc_prune_children` 的数，旧的先删；还在外面的不删。
+
 ## 完整对话（子线程）
 
 - 子 agent 的完整对话（第 2 档）：core 为每个子 agent 建一个子线程（`yc_sub_thread`：threads 行带 `parent` 和 `parent_seq`，即父线程和那一行；它的任务是第一条用户消息；文件夹、分支、agent 同父线程），驱动把子 agent 的文字、思考、工具调用和输出用同样的 `yc_ev_*` 报进去（Claude：带 `parent_tool_use_id` 的 assistant / user 消息，Agent 工具调用时建；Codex：spawnAgent 新开的线程，只为主线程直接派出的建，子 agent 再派的只在那一行记步骤），它结束时 `yc_sub_thread_end`；子线程没有会话、不接 prompt、不能回退，删掉父线程时一起删。`EV_THREAD` 的 ver、seq 带着父线程和行，UI 把它们放在 `M.subs`，不进 `M.threads`（会话列表、选中、默认 agent 等都看不到它们），`model_sub_thread` 按“父线程 + 行”找。点卡片的行（或活动条里它那一行）在对话右侧打开它（`sub_panel`，占 46%、至少 360，只读，同一套条目、分页、虚拟化，`items()` 在 "sub" 的 id 作用域里再用一次；它的用户消息上不画轮次分隔线）。对话和面板由 `ui/layout/split.c` 排（`ui_conversation_of`，box 是 `chat-area`）：开合 160 ms（`kit_fold_progress`，按线程分 id，切到一个面板开着的会话时直接是开的），面板按完整宽度排版、边长边露出，关的时候按 `ui_thread.sub_was` 继续画刚才那个；对话区窄于 `SUB_SIDE_MIN`（820）时面板盖住对话（split 的 `over`，对话随之淡出，关掉回到对话）。`tests/mock_claude.py` 是照 stream-json 写的假 Claude Code（驱动可以离线测，`run.sh` 的数据目录里叫 mock-claude），自测 `YCODE_SELFTEST_SUBAGENT`（点活动条那一行：面板打开、卡片不就地展开、跳到卡片，`revealed`；它的对话，`conversation`；关上后面板里什么都不构建，`closed`；结束时删掉自己的会话：新会话沿用最新会话的 agent，别让后面的场景用上 mock-claude）。

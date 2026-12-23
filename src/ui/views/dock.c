@@ -261,6 +261,7 @@ int dock_project_menu(cui_ctx *ui, const ui_project *mp) {
     }
     if (kit_menu_item(ui, TR(dock_picture_initials), .icon = CUI_ICON_TYPE)) { ui_cmd(CMD_PROJECT_ICON, mp->id, 0, "-", NULL, 0, 0); picked = UI_PICKED_ITEM; }
     if (kit_menu_item(ui, TR(dock_picture_folder), .icon = CUI_ICON_FOLDER_OPEN)) { ui_cmd(CMD_PROJECT_ICON, mp->id, 0, NULL, NULL, 0, 0); picked = UI_PICKED_ITEM; }
+    if (!mp->bot && kit_menu_item(ui, TR(intro_menu), .icon = CUI_ICON_INFO)) { ui_intro_open(mp->id); picked = UI_PICKED_DIALOG; }   /* plan 26 */
     int sp = ui_space_project_menu(ui, mp);
     if (sp != UI_PICKED_NONE) picked = sp;
     kit_menu_separator(ui);

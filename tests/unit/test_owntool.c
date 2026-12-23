@@ -52,19 +52,28 @@ static void says(void) {
     CHECK(!strcmp(s.verb, "chat-own-auto-new-ask") && !strcmp(s.arg, "Watch it"));
     s = said("{\"own\":{\"t\":\"list_threads\",\"threads\":[4,5],\"more\":3}}", YA_TASK_DONE, "x", NULL, NULL);
     CHECK(s.n == 5 && !s.arg[0] && !s.arg_name && s.tk == YA_TK_LIST);
+    given = "{\"tasks\":[{\"question\":\"Where is it?\\nAnd who calls it?\"}]}";   /* one sent to find out: its question; several: how many */
+    s = said("{\"own\":{\"t\":\"look_into\",\"threads\":[21],\"ms\":4000}}", YA_TASK_FAILED, "x", "not found", NULL);
+    CHECK(!strcmp(s.verb, "chat-own-look-done") && s.n == 1 && !strcmp(s.arg, "Where is it?") && s.ms == 4000 && s.mark == 2 && s.tk == YA_TK_AGENT);   /* (it went) */
+    s = said("{\"own\":{\"t\":\"look_into\"}}", YA_TASK_FAILED, "x", "Too many are waiting\nnow", NULL);
+    CHECK(!strcmp(s.verb, "chat-own-look-fail") && !strcmp(s.arg, "Too many are waiting") && s.mark == 3);
+    given = NULL;
+    s = said("{\"own\":{\"t\":\"look_into\",\"threads\":[21,22,23]}}", YA_TASK_RUNNING, "x", NULL, NULL);
+    CHECK(!strcmp(s.verb, "chat-own-look-now") && s.n == 3 && !s.arg[0] && s.mark == 1);
 }
 
 /* a request to call one: a row for every argument, whatever it is */
 static const char *title4(void *u, int64_t id) { (void)u; return id == 4 ? "Fix the parser" : NULL; }
 static const char *role_r(void *u, const char *id, const char **agent) { (void)u; if (strcmp(id, "reviewer")) return NULL; *agent = "codex-cli"; return "Reviewer"; }
 static const char *agent_c(void *u, const char *id) { (void)u; return !strcmp(id, "codex-cli") ? "Codex" : NULL; }
+static const char *project_8(void *u, int64_t id) { (void)u; return id == 8 ? "api" : NULL; }
 static const yc_own_ask_row *row_of(const yc_own_ask_rows *b, const char *label) {
     for (int i = 0; i < b->n; i++) if (!strcmp(b->r[i].label ? b->r[i].label : b->r[i].key, label)) return &b->r[i];
     return NULL;
 }
 static void asks(void) {
     static yc_own_ask_rows b;
-    yc_own_ask_know k = { NULL, title4, role_r, agent_c, NULL, "codex-cli", NULL, NULL, NULL, false };
+    yc_own_ask_know k = { NULL, title4, role_r, agent_c, NULL, "codex-cli", NULL, NULL, NULL, false, project_8 };
     yyjson_doc *d;
 #define ASKED(title, json) yc_own_asked a = yc_own_ask_read(title, json, strlen(json), &d); yc_own_ask_rows_of(&a, &k, &b); \
     for (int i = 0; i < b.n; i++) CHECK(text(b.r[i].label) && text(b.r[i].text) && (b.r[i].label || b.r[i].key[0]) && b.r[i].at < b.pool.len)
@@ -104,6 +113,20 @@ static void asks(void) {
         k.branch = "ycode/fix-it"; k.from = "main"; k.setup = "make";
         yc_own_ask_rows_of(&a, &k, &b);
         CHECK(!row_of(&b, "name") && !strcmp(VALUE("chat-own-ask-branch"), "ycode/fix-it") && !strcmp(VALUE("chat-own-ask-base"), "main") && !strcmp(row_of(&b, "chat-own-ask-setup")->text, "chat-own-ask-setup-not"));
+        yyjson_doc_free(d);
+    }
+    {   /* agents sent to find out: each question whole, with all that was said of it; not as the tool takes them: as written */
+        ASKED("mcp__ycode__look_into", "{\"tasks\":[{\"question\":\"Where?\\nAnd who?\",\"project\":8,\"start_at\":\"src/a.c\"},{\"kind\":\"web\",\"question\":\"What is new?\",\"extra\":[1]},\"Why?\",{\"question\":\"q\",\"kind\":\"rm\",\"project\":9}],\"more\":1}");
+        CHECK(b.n == 5 && !strcmp(VALUE("more"), "1") && !strcmp(b.r[1].label, "chat-own-ask-look-code") && !strcmp(b.pool.p + b.r[1].at, "Where?\nAnd who?\n\n- project: api\n- start_at: src/a.c"));
+        CHECK(!strcmp(b.r[2].label, "chat-own-ask-look-web") && !strcmp(b.pool.p + b.r[2].at, "What is new?\n\n- extra: [1]") && !strcmp(b.pool.p + b.r[3].at, "Why?") && !strcmp(b.pool.p + b.r[4].at, "q\n\n- kind: rm\n- project: 9"));
+        yc_own_ask_short s;
+        yc_own_ask_short_of(&a, &s);
+        CHECK(!strcmp(s.kind, "chat-own-ask-look") && !strcmp(s.what, "Where?") && !yc_own_ask_plain(a.tool));
+        yyjson_doc_free(d);
+    }
+    {
+        ASKED("mcp__ycode__look_into", "{\"tasks\":[{\"question\":\"a\\u0000b\"}]}");
+        CHECK(b.n == 1 && !strcmp(VALUE("tasks"), "[{\"question\":\"a\\u0000b\"}]"));
         yyjson_doc_free(d);
     }
     {   /* cut short: said to be, no rows made up; not one of them: nothing */
@@ -163,6 +186,18 @@ void test_owntool(void) {
     CHECK(yc_own_read("mcp__ycode__ssh_hosts", NULL, NULL, "{\"own\":{\"t\":\"ssh_hosts\",\"srvs\":[\"a1\",7,\"\",\"an id that is far too long for one\",\"b2\"],\"more\":3,\"n\":-4}}", &o) &&
           o.nsrvs == 2 && !strcmp(o.srvs[0], "a1") && !strcmp(o.srvs[1], "b2") && o.more == 3 && o.count == -1);
     CHECK(yc_own_tool_of("any words", "{\"v\":1,\"own\":{\"t\":\"start_thread\",\"thread\":2}}") == YC_OWN_START);
+
+    /* look_into: what each was asked (its first line that says something), which of them look on the web, their conversations */
+    CHECK(yc_own_read("mcp__ycode__look_into", "{\"tasks\":[{\"question\":\"\\n  Where is it?\\nAnd who calls it?\"},{\"question\":\"What is new?\",\"kind\":\"web\"},{\"kind\":\"web\"},7]}", NULL,
+                      "{\"own\":{\"t\":\"look_into\",\"threads\":[21,22,23],\"ms\":4000}}", &o));
+    CHECK(o.tool == YC_OWN_LOOK && o.nasks == 4 && o.web == 6 && !strcmp(o.asks[0], "Where is it?") && !strcmp(o.asks[1], "What is new?") && !o.asks[2][0] && !o.asks[3][0]);
+    CHECK(o.nthreads == 3 && o.threads[2] == 23 && !strcmp(o.line, "Where is it?"));
+    char many[900] = "{\"tasks\":[";
+    for (int i = 0; i < 20; i++) strcat(many, i ? ",{\"question\":\"q\"}" : "{\"question\":\"q\"}");
+    strcat(many, "]}");
+    CHECK(yc_own_read("mcp__ycode__look_into", many, NULL, NULL, &o) && o.nasks == YC_OWN_ASKS);
+    CHECK(yc_own_read("mcp__ycode__look_into", "{\"tasks\":\"where?\"}", NULL, NULL, &o) && !o.nasks && !o.web);
+    CHECK(yc_own_hands_out(NULL, 0, YC_OWN_LOOK, NULL));
     CHECK(yc_own_tool_of("any words", "{\"own\":{\"t\":\"rm\"}}") == 0 && yc_own_tool_of("Read: a", "{\"read\":{}}") == 0);
 
     /* nonsense: numbers that are not ids, JSON cut short, a tool that is none, a long name cut on a character */

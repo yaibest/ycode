@@ -329,8 +329,8 @@ static void summary_tasks(ui_thread *t, const char *blob, size_t n) {
         if (line[0] == '!') { yb_buf_append(&ended, line + 1, len - 1); yb_buf_puts(&ended, "\n"); t->nbg_ended++; continue; }
         if (line[0] != '@') { yb_buf_append(&bg, line, len); yb_buf_puts(&bg, "\n"); t->nbg++; continue; }
         if (t->nagents == YC_SUBAGENTS) continue;
-        char *copy = yb_strndup(line + 1, len - 1), *f[8] = { 0 }, *c = copy;
-        for (int k = 0; k < 8 && c; k++) { f[k] = c; c = strchr(c, '\t'); if (c) *c++ = 0; }
+        char *copy = yb_strndup(line + 1, len - 1), *f[9] = { 0 }, *c = copy;
+        for (int k = 0; k < 9 && c; k++) { f[k] = c; c = strchr(c, '\t'); if (c) *c++ = 0; }
         if (f[7]) {
             ui_subagent *a = &t->agents[t->nagents++];
             a->seq = atoi(f[0]);
@@ -341,6 +341,7 @@ static void summary_tasks(ui_thread *t, const char *blob, size_t n) {
             a->tokens = atoi(f[5]);
             a->what = yb_strdup(f[6]);
             a->step = yb_strdup(f[7]);
+            a->thread = f[8] ? strtoll(f[8], NULL, 10) : 0;
             t->agents_running += a->ended <= 0;
         }
         free(copy);

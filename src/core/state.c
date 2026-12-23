@@ -2,6 +2,7 @@
  * SQLite and mirrored to the UI as EV_* messages. Drivers report what the
  * agent does through the yc_ev_* functions; they never touch items directly. */
 #include "core/core_internal.h"
+#include "core/agent/errand.h"
 #include "core/usage/usage.h"
 #include "present/toolrow.h"
 #include "tool/tooldetail.h"
@@ -101,6 +102,7 @@ int64_t yc_root_project(int64_t root) {
 }
 
 const char *yc_thread_cwd(yc_thread *t) {
+    if (t->errand) return yc_errand_cwd(t);
     if (t->worktree && *t->worktree) return t->worktree;
     yc_project *p = yc_project_get(t->project);
     return p ? p->path : ".";
@@ -156,6 +158,7 @@ void yc_set_status(yc_thread *t, int status) {
     if (turn_starts) {   /* the last turn's changes are not waiting any more: the person went on */
         t->turn_started_ms = now_ms();
         t->tells = 0;   /* J57: tell_driver's count is a turn's */
+        t->errands = 0;
         int keep = 0;   /* the last turn's sub-agents go, those still running stay */
         for (int k = 0; k < t->nsubs; k++) if (!t->subs[k].ended_ms) t->subs[keep++] = t->subs[k];
         t->nsubs = keep;
@@ -413,9 +416,26 @@ static char *summary_tasks(yc_thread *t) {
                     (long long)t->bgs->ended[i].ended, (long long)t->bgs->ended[i].limit);
         yb_buf_puts(&b, head);
     }
-    for (int k = 0; k < t->nsubs; k++) {
+    int listed = 0;
+    for (const yc_thread *x = CORE.threads; x && listed < YC_SUBAGENTS; x = x->next) {   /* plan 26: those it sent to look something up */
+        int status, steps;
+        int64_t started, tokens;
+        const char *last;
+        if (x->parent != t->id || !yc_errand_line(x, &status, &started, &steps, &tokens, &last)) continue;
+        char head[160];
+        yb_snprintf(head, sizeof head, "@0\t%d\t%lld\t0\t%d\t%lld\t", status, (long long)started, steps, (long long)(tokens < INT32_MAX ? tokens : INT32_MAX));
+        yb_buf_puts(&b, head);
+        field(&b, x->title ? x->title : "", strcspn(x->title ? x->title : "", "\n"));
+        yb_buf_puts(&b, "\t");
+        if (last) field(&b, last, strcspn(last, "\n"));
+        yb_snprintf(head, sizeof head, "\t%lld\n", (long long)x->id);
+        yb_buf_puts(&b, head);
+        listed++;
+    }
+    for (int k = 0; k < t->nsubs && listed < YC_SUBAGENTS; k++) {
         const yc_item *it = yc_item_get(t, t->subs[k].seq);
         if (!it) continue;
+        listed++;
         int steps = 0;
         const char *last = NULL;
         for (size_t i = 0; i < it->text.len; i++) if (it->text.p[i] == '\n') { steps++; last = it->text.p + i + 1; }
@@ -508,7 +528,7 @@ void yc_permission_settled(yc_thread *t) {
 
 void yc_save_thread(yc_thread *t) {
     t->updated = (int64_t)time(NULL);
-    yc_store_update_thread(t->id, t->title, t->agent, t->session, t->branch, t->worktree);
+    yc_store_update_thread(t->id, t->title, t->agent, t->errand ? NULL : t->session, t->branch, t->worktree);   /* (an errand's CLI keeps none: its driver's word while it runs) */
 }
 
 yc_thread *yc_thread_alloc(int64_t id, int64_t project) {
@@ -569,6 +589,7 @@ void yc_thread_free(yc_thread *t) {
     free(t->said);
     free(t->told);
     yc_mcp_forget(t);   /* J58 */
+    yc_errand_forget(t);
     yc_owncall_forget(t->id);
     yc_trees_forget(t);
     yc_wtfound_forget(t->id);
@@ -1561,10 +1582,12 @@ void yc_ev_config(yc_thread *t, const char *config_json) {
     char *own = yc_agent_config_models(yc_agent_find(t->agent), config_json);   /* a profile's models in the agent's place */
     if (own) config_json = own;
     yb_replace(&t->config_json, config_json);
-    config_now_put(t, config_json);   /* before apply_wanted takes from want_config: one of the two always has it */
-    yc_agent_opts_put(t->agent, config_json);   /* the agent's options, for a draft of it */
-    yc_prefs_confirm(t, config_json);   /* the person's picks it took: kept for their next draft */
-    apply_wanted(t, config_json);
+    if (!t->errand) {   /* (an errand's choices are its own: no other session's, no draft's) */
+        config_now_put(t, config_json);   /* before apply_wanted takes from want_config: one of the two always has it */
+        yc_agent_opts_put(t->agent, config_json);   /* the agent's options, for a draft of it */
+        yc_prefs_confirm(t, config_json);   /* the person's picks it took: kept for their next draft */
+        apply_wanted(t, config_json);
+    }
     yc_msg *m = yc_msg_new(EV_CONFIG);
     m->thread = t->id;
     m->s1 = yb_strdup(config_json);
@@ -1584,11 +1607,11 @@ void yc_ev_usage(yc_thread *t, int used, int size, const char *cost) {
     yc_emit_usage(t);
 }
 
-/* J54: what the threads t started spent in all (computed here, not by the window); has_usd when one said its money */
+/* J54: what the threads t started (and, plan 26, those it sent to look something up) spent in all (computed here, not by the window); has_usd when one said its money */
 static yc_spent kids_spent(const yc_thread *t) {
     yc_spent k = YC_SPENT_NONE;
     for (const yc_thread *x = CORE.threads; x && t->id > 0; x = x->next) {
-        if (x->origin != t->id) continue;
+        if (x->origin != t->id && x->parent != t->id) continue;
         k.in += x->spent.in; k.out += x->spent.out; k.cache_read += x->spent.cache_read; k.cache_write += x->spent.cache_write;
         if (x->spent.usd >= 0) k.usd = (k.usd < 0 ? 0 : k.usd) + x->spent.usd;
     }
@@ -1633,7 +1656,7 @@ void yc_ev_spent(yc_thread *t, const yc_spent *s) {
         free(row);
     }
     yc_emit_usage(t);
-    yc_thread *o = t->origin > 0 ? yc_thread_get(t->origin) : NULL;
+    yc_thread *o = t->origin > 0 ? yc_thread_get(t->origin) : t->parent > 0 ? yc_thread_get(t->parent) : NULL;
     if (o) yc_emit_usage(o);
 }
 
@@ -1727,7 +1750,7 @@ static yc_item *turn_user_item(yc_thread *t, int turn);
  * its rows still running and its requests not answered are closed (a turn running ends after, as before) */
 void yc_agent_gone(yc_thread *t) {
     yc_bg_gone(t);   /* each a note: ended with the process */
-    for (yc_thread *x = CORE.threads; x; x = x->next) if (x->parent == t->id && x->status == TH_RUNNING) yc_sub_thread_end(x, true);
+    for (yc_thread *x = CORE.threads; x; x = x->next) if (x->parent == t->id && x->status == TH_RUNNING && !x->errand) yc_sub_thread_end(x, true);   /* (an errand has a process of its own) */
     bool running = t->status == TH_RUNNING || t->status == TH_STARTING;
     yc_rollback_lost(t, false);
     if (running) return;   /* its turn's end settles the rows (yc_ev_turn_ended) */
@@ -1757,6 +1780,7 @@ void yc_agent_gone(yc_thread *t) {
 }
 
 void yc_ev_turn_ended(yc_thread *t, const char *stop, const char *error) {
+    if (t->errand) { yc_errand_ended(t, stop, error); return; }
     t->text_seq = t->thought_seq = t->plan_seq = -1;
     if (t->nnamed) yc_named_turn_ended(t);   /* J12: a named role it did not send work to: said */
     yc_autos_turn_ended(t, stop, error);   /* an automation's run: done or failed */

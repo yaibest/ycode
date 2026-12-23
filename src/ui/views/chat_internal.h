@@ -12,6 +12,7 @@ void ui_chat_item_toggle(int64_t key, bool was, double now);
 float ui_chat_chevron(cui_ctx *ui, int64_t key, bool open);   /* its angle now, the next frame asked for while it turns */
 bool ui_chat_tools_open(void);   /* self test: every tool row open */
 void ui_chat_tool_body(cui_ctx *ui, ui_thread *t, ui_item *it);   /* a tool's arguments and output, as an opened row has them */
+void ui_chat_tool_output(cui_ctx *ui, ui_thread *t, ui_item *it);   /* its output alone */
 void ui_chat_agent_meta(char *out, size_t cap, int secs, int tokens);   /* "3:14 · 40k tokens"; -1 not known */
 
 /* a conversation's row in a list: its role's or agent's mark, its title, how it does and when it last worked */

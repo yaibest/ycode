@@ -10,7 +10,7 @@
 
 bool ui_ownbot_goes(const ui_thread *t, const yc_own *o, const char **tip) {
     *tip = NULL;
-    if (!ui_bot_page_bot(t) || o->tool == YC_OWN_ASK || o->tool == YC_OWN_REPLY) return false;
+    if (!ui_bot_page_bot(t) || o->tool == YC_OWN_ASK || o->tool == YC_OWN_REPLY || o->tool == YC_OWN_INTRO) return false;
     *tip = o->tool == YC_OWN_REMEMBER || o->tool == YC_OWN_FORGET ? TR(chat_own_to_memory) : o->tool == YC_OWN_PURPOSE ? TR(chat_own_to_bot) : TR(chat_own_to_autos);
     return true;
 }

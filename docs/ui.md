@@ -182,4 +182,6 @@
 - **反过来的链接**：操作记录展开后的“到会话里”，被派出去的会话标题栏和任务卡片的“打开 X”，都经 `ui_own_go`：先切到那个会话，等 `RK_OWN_AT` 答出是哪一行再滚过去；找不到就停在会话。
 - **bot 的工具**（`views/ownbot.c`）：自动化和问主人的行就是那张卡片（`botcards.c` 的 `ui_bot_card_body`），别的写一句话，点了打开 bot 页的记忆或自动化面板。见 `docs/bots.md`。
 - **排队中的报告**用报告卡片的紧凑样式；别的 MCP 工具把名字拆开（“github · create_issue”）。
+- **派去查东西的**（`look_into`，第 26 批）：一个是一行，两个以上是一张卡片（`look_card`），每个一行，点了在旁边打开它的对话；展开后只画带回来的话（`ui_chat_tool_output`），不重复参数。也不折叠、不随密度隐藏。设置在 Agents 页的“派人去查”（agent、模型、层级，和“翻译”同一套控件，`CTL_TRANSLATE`；不能选直连的端点，它没有工具）。见 `docs/subagents.md`。自测 LOOK、LOOKLATER。
+- **项目介绍**（`views/introview.c`，第 26 批）：项目菜单（侧栏、会话列表、Dock）里的“介绍…”打开的对话框，六行都能改，数据是 `RK_INTRO`。开着时新写出来的填进没在改的行；人写的行标“你写的”，旁边显示新写的，点了才换。框的高度跟着文字，2 到 6 行（按文字宽度估，不真的排版）。
 - 自测：OWNTOOLS、OWNMANY、OWNASK（第 23 组，`src/ui/test/owntests.c`）；bot 的是 BOTOWN（第 31 组）；服务器的在 `tests/ssh/ui-check.sh` 的 `exec`、`files`（第 35 组）。真实 agent 看过 Claude（haiku）、Codex（gpt-6-luna）和 omp。

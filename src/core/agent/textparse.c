@@ -96,7 +96,7 @@ const char *yc_translate_system(void) {
            "identifiers unchanged. Answer with the translation only: no preface, no notes, no quotes around it.";
 }
 
-static const char *lang_name(const char *code) {
+const char *yc_lang_name(const char *code) {
     static const struct { const char *code, *name; } L[] = {
         { "zh-CN", "Simplified Chinese" }, { "zh-TW", "Traditional Chinese" }, { "zh-HK", "Traditional Chinese" }, { "zh", "Chinese" },
         { "en", "English" }, { "ja", "Japanese" }, { "ko", "Korean" }, { "fr", "French" }, { "de", "German" }, { "es", "Spanish" },
@@ -114,7 +114,7 @@ static const char *lang_name(const char *code) {
 char *yc_translate_prompt(const char *lang, const char *text, size_t n, bool *cut) {
     *cut = n > YC_TRANSLATE_INPUT;
     size_t take = *cut ? yb_utf8_cut(text, n, YC_TRANSLATE_INPUT) : n;
-    const char *name = lang_name(lang);
+    const char *name = yc_lang_name(lang);
     yb_buf b = { 0 };
     yb_buf_puts(&b, "Translate the text inside the <text> tags into ");
     yb_buf_puts(&b, name);

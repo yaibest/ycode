@@ -283,6 +283,30 @@ static void detail_row(const ui_thread *t, const ui_item *it, kit_tool_row *rp) 
 }
 
 /* what went in and what came out, as code; long output folds at 12 lines */
+static void tool_output(cui_ctx *ui, ui_thread *t, ui_item *it) {
+    if (!it->output || !*it->output) return;   /* a long one came cut: whole once it is in (RK_TOOLOUT), cut meanwhile */
+    size_t n = 0;
+    const char *whole = model_tool_output(t, it, &n);
+    if (!whole) { whole = it->output; n = strlen(it->output); }
+    /* an MCP tool's (or any other's) words: as the agent's are, while short; JSON and long ones as code */
+    if (tool_kind_of(it) == KIT_TK_OTHER && n <= TOOL_MD_MAX && n && whole[0] != '{' && whole[0] != '[' && yc_count_lines(whole, n) < 40) {
+        char *md = cui_frame_alloc(ui, n + 1);
+        memcpy(md, whole, n);
+        md[n] = 0;
+        ui_markdown_text(ui, "out-md", md, t->root, false);
+    } else if (it->status == CUI_TASK_RUNNING && yc_count_lines(whole, n) > 12) {   /* printing still: its last lines */
+        size_t at = n, lines = 0;
+        if (at && whole[at - 1] == '\n') at--;
+        while (at > 0 && lines < 12) if (whole[--at] == '\n' && ++lines == 12) { at++; break; }
+        ui_code_view(ui, "out", "text", whole + at, (int)(n - at), 0);
+        live_tails++;
+    } else ui_code_view(ui, "out", "text", whole, (int)n, 12);
+}
+
+void ui_chat_tool_output(cui_ctx *ui, ui_thread *t, ui_item *it) {
+    cui_column(ui, .width = CUI_FILL, .pad_left = 26) { tool_output(ui, t, it); }
+}
+
 void ui_chat_tool_body(cui_ctx *ui, ui_thread *t, ui_item *it) {
     const char *steps = NULL;
     tool_steps(it, &steps);
@@ -292,24 +316,7 @@ void ui_chat_tool_body(cui_ctx *ui, ui_thread *t, ui_item *it) {
         else if (ui_tool_body(ui, t, it, &output_too)) {}
         else if (ui_tool_input(ui, t, it)) {}   /* its arguments as rows (an MCP tool's) */
         else if (it->input && *it->input) ui_code_view(ui, "in", "json", it->input, (int)strlen(it->input), 12);
-        if (output_too && it->output && *it->output) {   /* a long one came cut: whole once it is in (RK_TOOLOUT), cut meanwhile */
-            size_t n = 0;
-            const char *whole = model_tool_output(t, it, &n);
-            if (!whole) { whole = it->output; n = strlen(it->output); }
-            /* an MCP tool's (or any other's) words: as the agent's are, while short; JSON and long ones as code */
-            if (tool_kind_of(it) == KIT_TK_OTHER && n <= TOOL_MD_MAX && n && whole[0] != '{' && whole[0] != '[' && yc_count_lines(whole, n) < 40) {
-                char *md = cui_frame_alloc(ui, n + 1);
-                memcpy(md, whole, n);
-                md[n] = 0;
-                ui_markdown_text(ui, "out-md", md, t->root, false);
-            } else if (it->status == CUI_TASK_RUNNING && yc_count_lines(whole, n) > 12) {   /* printing still: its last lines */
-                size_t at = n, lines = 0;
-                if (at && whole[at - 1] == '\n') at--;
-                while (at > 0 && lines < 12) if (whole[--at] == '\n' && ++lines == 12) { at++; break; }
-                ui_code_view(ui, "out", "text", whole + at, (int)(n - at), 0);
-                live_tails++;
-            } else ui_code_view(ui, "out", "text", whole, (int)n, 12);
-        }
+        if (output_too) tool_output(ui, t, it);
     }
 }
 
@@ -793,7 +800,7 @@ static void ask_view_of(const ui_thread *t, ask_view *v) {
  * sub-agents and the agent's background tasks. Closed, one line ("2 sub-agents running · 1 background task");
  * open, a row each: a sub-agent's description, the step it is on, its tools, time and tokens, clicked to go
  * to its card; a background task's command or description. The agent stops them; ycode lists them. */
-static int bg_lines_built, agent_rows_built, driven_rows_built;   /* self test */
+static int bg_lines_built, agent_rows_built, agent_rows_waiting, driven_rows_built;   /* self test */
 int ui_chat_test_driven_rows(void) { return driven_rows_built; }
 static bool driven_tokens_shown;   /* self test: a child's row (the activity bar's, the panel's list) showed its tokens */
 bool ui_chat_test_driven_tokens(void) { return driven_tokens_shown; }
@@ -878,6 +885,7 @@ void ui_chat_open_agent(ui_thread *t, int seq) {   /* its own conversation besid
 }
 
 void ui_chat_test_agents(int *rows, int *cards, int *open) { *rows = agent_rows_built; *cards = flashed_in_view; *open = cards_open; }
+int ui_chat_test_agents_waiting(void) { return agent_rows_waiting; }   /* rows over the composer that say their turn has not come */
 
 /* F5: a background task's output (RK_BGOUT: its file's end), asked again each second while it is open; in a scroll area
  * as high as its text up to BG_OUT_H, at its end */
@@ -996,7 +1004,7 @@ static void activity_bar(cui_ctx *ui, ui_thread *t) {
         hp.hovered = kit_hovering(ui, "tray-head");
         if (kit_painted(ui, "tray-head", CUI_FILL, CUI_PX(KIT_TREE_ROW + 2), kit_tool_row_paint, &hp, sizeof hp).clicked) t->tray_open = !t->tray_open;
         if (live) cui_request_wakeup(ui, 1);   /* the times */
-        agent_rows_built = bg_lines_built = driven_rows_built = bg_timed = bg_limited = bg_ended_built = 0;
+        agent_rows_built = agent_rows_waiting = bg_lines_built = driven_rows_built = bg_timed = bg_limited = bg_ended_built = 0;
         if (!t->tray_open) continue;
         /* its rows in a scroll area as tall as they are, at most a third of the pane, and never so tall the conversation gets
          * under CHAT_MIN_VIEW: its room is the conversation's and its own of last frame (their sum the composer does not
@@ -1011,7 +1019,7 @@ static void activity_bar(cui_ctx *ui, ui_thread *t) {
         cui_scroll(ui, .id = "tray-rows", .width = CUI_FILL, .height = CUI_PX(tall < most ? tall : most)) {
         for (int k = 0; k < t->nagents; k++) {
             const ui_subagent *a = &t->agents[k];
-            bool running = a->ended <= 0;
+            bool running = a->ended <= 0, waits = running && a->started <= 0;   /* (an errand whose turn has not come) */
             kit_tool_row rp;
             memset(&rp, 0, sizeof rp);
             const char *what = a->what ? a->what : "", *obj = title_object(what);
@@ -1024,16 +1032,20 @@ static void activity_bar(cui_ctx *ui, ui_thread *t) {
             } else if (!running) yb_snprintf(rp.arg, sizeof rp.arg, "%s", a->status == CUI_TASK_FAILED ? TR(chat_agent_failed) : TR(chat_agent_finished));
             char steps[48] = "", meta[96];
             if (a->steps) TRF(steps, sizeof steps, chat_agent_steps, TN("n", a->steps));
-            agent_meta(meta, sizeof meta, (int)((running ? yb_now() : a->ended) - a->started), a->tokens);
+            if (waits) { yb_snprintf(meta, sizeof meta, "%s", TR(chat_own_look_waits)); agent_rows_waiting++; }
+            else agent_meta(meta, sizeof meta, a->started > 0 ? (int)((running ? yb_now() : a->ended) - a->started) : -1, a->tokens);
             yb_snprintf(rp.meta, sizeof rp.meta, "%s%s%s", steps, steps[0] && meta[0] ? " \xc2\xb7 " : "", meta);
             rp.icon = KIT_TK_AGENT;
-            rp.mark = running ? 1 : a->status == CUI_TASK_FAILED ? 3 : 2;
-            rp.shimmer = running;
+            rp.mark = waits ? 4 : running ? 1 : a->status == CUI_TASK_FAILED ? 3 : 2;
+            rp.shimmer = running && !waits;
             rp.now = kit_anim_time(ui);
-            cui_push_id_int(ui, a->seq);
+            cui_push_id_int(ui, a->thread ? -(int)a->thread : a->seq);   /* (errands have no row: each its conversation) */
             rp.hovered = kit_hovering(ui, "agent");
-            if (kit_painted(ui, "agent", CUI_FILL, CUI_PX(KIT_TREE_ROW), kit_tool_row_paint, &rp, sizeof rp).clicked) ui_chat_open_agent(t, a->seq);
-            if (rp.hovered) { cui_set_cursor(ui, CUI_CURSOR_HAND); kit_tooltip(ui, model_sub_thread(t->id, a->seq) ? TR(chat_agent_open) : TR(chat_agent_jump), 0); }
+            if (kit_painted(ui, "agent", CUI_FILL, CUI_PX(KIT_TREE_ROW), kit_tool_row_paint, &rp, sizeof rp).clicked) {
+                if (!a->thread) ui_chat_open_agent(t, a->seq);
+                else if (model_thread(a->thread)) ui_chat_beside(t, a->thread);
+            }
+            if (rp.hovered) { cui_set_cursor(ui, CUI_CURSOR_HAND); kit_tooltip(ui, a->thread || model_sub_thread(t->id, a->seq) ? TR(chat_agent_open) : TR(chat_agent_jump), 0); }
             cui_pop_id(ui);
             agent_rows_built++;
             if (running) { kit_wake_anim(ui, 0); cui_request_wakeup(ui, 1); }

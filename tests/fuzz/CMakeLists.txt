@@ -62,6 +62,7 @@ ycode_fuzz(fuzz_owntool fuzz_owntool.c ${PROJECT_SOURCE_DIR}/src/client/owntool.
            ${PROJECT_SOURCE_DIR}/src/client/ownsay.c ${PROJECT_SOURCE_DIR}/src/client/ownask.c)   # plan 25: a row of ycode's own tools, a request to call one
 ycode_fuzz(fuzz_wtlist fuzz_wtlist.c)   # plan 25: git's worktrees, EV_TREES
 ycode_fuzz(fuzz_skillmd fuzz_skillmd.c)
+ycode_fuzz(fuzz_intro fuzz_intro.c)   # plan 26: an intro's answer, a README, a repository's list
 ycode_fuzz(fuzz_textjob fuzz_textjob.c)   # translation.md TR2
 ycode_fuzz(fuzz_checkers fuzz_checkers.c)
 ycode_fuzz(fuzz_http fuzz_http.c)

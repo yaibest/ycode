@@ -282,6 +282,11 @@ void yc_owncall_listed(unsigned no, int64_t thread) {   /* (said with its end) *
     else if (c) c->more++;
 }
 
+void yc_owncall_say(unsigned no) {
+    own_call *c = call_of(no);
+    if (c) say(c);
+}
+
 void yc_owncall_about(unsigned no, int what, int64_t id) {
     own_call *c = call_of(no);
     if (!c || what < 0 || what > YC_OWNCALL_ASK || c->what[what] == id) return;

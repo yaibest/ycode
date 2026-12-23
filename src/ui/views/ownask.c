@@ -106,6 +106,7 @@ static const char *role_known(void *u, const char *id, const char **agent) {
     return r ? r->name : NULL;
 }
 static const char *agent_known(void *u, const char *id) { (void)u; const ui_agent *g = model_agent(id); return g ? g->name : NULL; }
+static const char *project_known(void *u, int64_t id) { (void)u; const ui_project *p = id > 0 ? model_project(id) : NULL; return p ? p->name : NULL; }
 static const char *mode_known(void *u, const char *id) {
     const ui_thread *t = u;
     for (int c = 0; c < t->nconfigs; c++)
@@ -117,7 +118,7 @@ static const char *mode_known(void *u, const char *id) {
 static void rows_of(const ui_thread *t, const asked *a) {
     char branch[120], cmd[400];
     bool wait, agreed = false;
-    yc_own_ask_know k = { (void *)t, title_known, role_known, agent_known, mode_known, t->agent, NULL, NULL, NULL, false };
+    yc_own_ask_know k = { (void *)t, title_known, role_known, agent_known, mode_known, t->agent, NULL, NULL, NULL, false, project_known };
     if (a->tool == YC_OWN_WORKTREE) {
         const char *name = yyjson_get_str(yyjson_obj_get(a->args, "name"));
         yc_wt_branch_name(ui_pref_text(PREF_TEXT_WT_PREFIX), name && *name ? name : t->title && t->title[0] != '\x01' ? t->title : NULL, t->id, branch, sizeof branch);
@@ -177,7 +178,7 @@ const char *ui_own_ask_kind(const ui_thread *t, int *icon) {   /* NULL: not one 
     if (!tool) return NULL;
     yc_own_ask_short s;
     yc_own_ask_short_of(&(asked){ tool, false, NULL }, &s);
-    *icon = tool == YC_OWN_THREADS || tool == YC_OWN_ROLES || tool == YC_OWN_PROJECTS ? KIT_TK_LIST : tool == YC_OWN_WORKTREE ? KIT_TK_OTHER : tool <= YC_OWN_TELL ? KIT_TK_AGENT : KIT_TK_OTHER;
+    *icon = tool == YC_OWN_THREADS || tool == YC_OWN_ROLES || tool == YC_OWN_PROJECTS ? KIT_TK_LIST : tool == YC_OWN_WORKTREE ? KIT_TK_OTHER : tool <= YC_OWN_TELL || tool == YC_OWN_LOOK ? KIT_TK_AGENT : KIT_TK_OTHER;
     kind_words(words, sizeof words, &s);
     return words;
 }

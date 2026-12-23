@@ -5962,7 +5962,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 for (int i = w ? w->nitems - 1 : -1; i >= 0 && !reply; i--)
                     if (w->items[i].kind == IT_TEXT && w->items[i].loaded && w->items[i].text.p && strstr(w->items[i].text.p, "mcp servers:")) reply = w->items[i].text.p;
                 if (STILL_WAITING(!reply, at, 40)) break;
-                only = reply && strstr(reply, "mcp servers: echo(expanded) node_repl(off) pencil(off)") != NULL;
+                only = reply && strstr(reply, "mcp servers: echo(expanded) node_repl(off) pencil(off) codex_apps(off) cua_repl(off)") != NULL;
                 if (!only && reply) fprintf(stderr, "selftest: mcplib only reply %s\n", reply);
                 const char *py = getenv("YCODE_TEST_MCP_CMD"), *script = getenv("YCODE_TEST_MCP_ARG");
                 if (!py || !script) { phase = 9; break; }
@@ -13586,7 +13586,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                     if (w->items[i].kind == IT_TEXT && w->items[i].loaded && w->items[i].text.p && strstr(w->items[i].text.p, "mcp:")) reply = w->items[i].text.p;
                 if (STILL_WAITING(!reply, at, 60)) break;
                 yb_snprintf(said, sizeof said, "%s", reply ? reply : "");
-                used = strstr(said, "unauth=401 tools=8 listed=1") && !strstr(said, "child=0") && strstr(said, "waited=1 read=1");
+                used = strstr(said, "unauth=401 tools=9 listed=1") && !strstr(said, "child=0") && strstr(said, "waited=1 read=1");
                 shot("mcp");
                 phase = 3; break;
             }

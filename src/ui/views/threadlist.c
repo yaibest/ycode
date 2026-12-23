@@ -132,6 +132,7 @@ static void thread_menu(cui_ctx *ui, ui_thread *t) {
  * the current project, here where every project is (C has no project menu at all) */
 static void project_menu(cui_ctx *ui, ui_project *pr) {
     if (ui_lay()->list_spaces) { ui_space_project_menu(ui, pr); kit_menu_separator(ui); }
+    if (!pr->bot && kit_menu_item(ui, TR(intro_menu), .icon = CUI_ICON_INFO)) ui_intro_open(pr->id);
     if (kit_menu_item(ui, TR(sidebar_remove_project), .icon = CUI_ICON_TRASH_2, .danger = true)) ui_confirm_remove_project(pr->id);
 }
 

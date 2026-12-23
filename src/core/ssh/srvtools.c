@@ -3,6 +3,7 @@
  * here until it has its answer: as long as it takes for agents whose tool calls may last (Claude Code, Codex), YC_HOLD_ACP
  * for the others, which then get a job's number to come back with. */
 #include "core/ssh/ssh.h"
+#include "present/num.h"
 #include "core/mcp/owncall.h"
 #include "proto/sshtext.h"
 #include <stdlib.h>
@@ -163,7 +164,7 @@ static yc_srv *server_named(const yc_thread *t, const char *name, char **no) {
 }
 
 static yc_sshjob *own_job(const yc_thread *t, yyjson_val *args, char **no) {
-    yc_sshjob *j = yc_sshjob_get((int)yyjson_get_num(yyjson_obj_get(args, "job")));
+    yc_sshjob *j = yc_sshjob_get(ya_int(yyjson_obj_get(args, "job")));
     if (j && j->thread == t->id) return j;
     *no = yb_strdup("There is no such job of this conversation (any more).");
     return NULL;

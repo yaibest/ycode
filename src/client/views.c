@@ -322,6 +322,11 @@ static const char *mode_known(void *u, const char *id) {
     yyjson_doc_free(in);
     return name ? out : NULL;
 }
+static const char *project_known(void *u, int64_t id) {
+    (void)u;
+    for (int i = 0; i < cmodel_project_count(); i++) if (cmodel_project_at(i)->id == id) return cmodel_project_at(i)->name;
+    return NULL;
+}
 static const char *title_known(void *u, int64_t id) {
     (void)u;
     const cm_thread *x = cmodel_thread(id);
@@ -355,7 +360,7 @@ static void add_own_ask(doc *d, val *a, const cm_thread *t) {
     add_str(d, x, "about", title ? title : s.what);
     yyjson_mut_obj_add_bool(d, x, "cut", q.cut);
     static yc_own_ask_rows b;
-    yc_own_ask_know k = { (void *)t, title_known, NULL, agent_known, mode_known, t->agent, NULL, t->branch && *t->branch ? t->branch : NULL, NULL, false };
+    yc_own_ask_know k = { (void *)t, title_known, NULL, agent_known, mode_known, t->agent, NULL, t->branch && *t->branch ? t->branch : NULL, NULL, false, project_known };
     yc_own_ask_rows_of(&q, &k, &b);
     val *arr = yyjson_mut_obj_add_arr(d, x, "rows");
     for (int i = 0; i < b.n; i++) {
@@ -765,7 +770,7 @@ static void add_field(doc *d, val *x, const char *name, const char *l, size_t n,
 }
 
 /* the summary's blob (msg.h EV_SUMMARY) as lists: the background tasks running, those just ended, the sub-agents of the
- * current turn (with their own conversation's thread when the core made one) */
+ * current turn (with their own conversation's thread when the core made one), the errands still out among them */
 static void add_activity(doc *d, val *o, const cm_thread *t) {
     val *bg = yyjson_mut_obj_add_arr(d, o, "background"), *ended = yyjson_mut_obj_add_arr(d, o, "background_ended"),
         *subs = yyjson_mut_obj_add_arr(d, o, "subagents");
@@ -787,8 +792,8 @@ static void add_activity(doc *d, val *o, const cm_thread *t) {
             yyjson_mut_obj_add_int(d, x, "tokens", tab_num(l, n, 5));
             add_field(d, x, "what", l, n, 6);
             add_field(d, x, "step", l, n, 7);
-            int64_t child = 0;
-            for (int i = 0; i < cmodel_thread_count(); i++) {
+            int64_t child = tab_num(l, n, 8);   /* (an errand's: it has no row, seq 0) */
+            for (int i = 0; i < cmodel_thread_count() && !child; i++) {
                 const cm_thread *c = cmodel_thread_at(i);
                 if (c->parent == t->id && c->parent_seq == seq) { child = c->id; break; }
             }
@@ -897,7 +902,7 @@ static void add_cards(doc *d, val *o, const char *input, const char *text, size_
         const cm_thread *from = c[i].thread ? cmodel_thread(c[i].thread) : NULL;
         add_str(d, x, "kind", c[i].kind);
         static const char *const kinds[][2] = { { "task", "chat-card-task" }, { "more", "chat-card-more" }, { "taken", "chat-card-taken" }, { "continue", "chat-card-continue" },
-            { "interrupted", "chat-card-interrupted" }, { "said", "chat-card-said" }, { "back", "chat-card-back" }, { "progress", "chat-card-progress" }, { "ask", "chat-card-ask" } },
+            { "interrupted", "chat-card-interrupted" }, { "said", "chat-card-said" }, { "back", "chat-card-back" }, { "progress", "chat-card-progress" }, { "ask", "chat-card-ask" }, { "look", "chat-card-look" } },
             *const ends[][2] = { { "done", "chat-card-end-done" }, { "error", "chat-card-end-error" }, { "stopped", "chat-card-end-stopped" }, { "waiting", "chat-card-end-waiting" } };
         const char *label = "chat-card-report", *how = NULL;
         for (size_t j = 0; j < sizeof kinds / sizeof kinds[0]; j++) if (!strcmp(kinds[j][0], c[i].kind)) label = kinds[j][1];

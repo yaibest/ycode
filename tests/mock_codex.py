@@ -55,6 +55,7 @@ def snapshot(primary, sparse=False):   # a RateLimitSnapshot; sparse: the primar
 def limits(primary, sparse=False):
     note("account/rateLimits/updated", {"rateLimits": snapshot(primary, sparse)})
 
+STARTED = {}   # thread/start's parameters
 MCP = {}   # the MCP servers thread/start gave (batch 8 step 5)
 ANSWERS = {}   # our requests (request_user_input): its result, by id, and its event
 SKILLS_CFG, ROOTS = [], []   # the skills it turned off, its extra roots (J32, J33)
@@ -65,6 +66,30 @@ def set_name(name):   # as 0.172: thread/name/updated after each change
     note("thread/name/updated", {"threadId": MAIN, "threadName": name})
 
 def turn(text, tid=None):
+    if text.startswith("Another agent sent you to find something out."):   # plan 26 (LOOK): how it was started written down, a short answer
+        import re
+        q = text.split("The question:\n", 1)[1].split("\n\nHow to answer", 1)[0]
+        if os.environ.get("YCODE_DATA_DIR"):
+            with open(os.path.join(os.environ["YCODE_DATA_DIR"], "mock-errands"), "a", encoding="utf-8") as f:
+                f.write(json.dumps({"cli": "codex", "start": STARTED, "argv": sys.argv[1:], "cwd": os.getcwd().replace(os.sep, "/"), "question": q.splitlines()[0]}) + "\n")
+        def run():
+            note("turn/started", {"threadId": MAIN, "turn": {"id": tid}})
+            c = {"type": "commandExecution", "id": "e-" + uuid.uuid4().hex[:6], "command": "cat src/main.c", "status": "inProgress"}
+            item(MAIN, tid, c, False)
+            item(MAIN, tid, dict(c, status="completed", exitCode=0, aggregatedOutput="int main(void) { return 0; }"), True)
+            m = re.search(r"MOCK-WAIT (\d+(?:\.\d+)?)", q)
+            if m: time.sleep(float(m.group(1)))
+            rq = 9000 + len(ANSWERS)   # (it is told never to ask: one that does all the same)
+            ev = ANSWERS[rq] = [threading.Event(), None]
+            send({"id": rq, "method": "item/commandExecution/requestApproval", "params": {"threadId": MAIN, "turnId": tid, "itemId": "cmd-1", "startedAtMs": 0, "command": "touch x", "cwd": "/tmp"}})
+            ev[0].wait(20)
+            said = "Found: src/main.c:1 has main. Asked: " + json.dumps(ev[1], sort_keys=True)
+            mid = "msg-" + uuid.uuid4().hex[:6]
+            delta(MAIN, tid, mid, said)
+            item(MAIN, tid, {"type": "agentMessage", "id": mid, "text": said}, True)
+            note("turn/completed", {"threadId": MAIN, "turn": {"id": tid, "status": "completed"}})
+        threading.Thread(target=run, daemon=True).start()
+        return tid
     tid = tid or "turn-" + uuid.uuid4().hex[:6]
     if text.startswith("name yourself "): set_name(text[len("name yourself "):])   # renamed in codex itself
     if "limit" in text and not LIMITED:   # the usage limit hit, reset in 2 s: the turn fails with usageLimitExceeded
@@ -253,6 +278,9 @@ def turn(text, tid=None):
             if MCP[name].get("enabled") is False: parts.append(name + "(off)"); continue
             env = MCP[name].get("env", {})
             parts.append("%s(%s)" % (name, "expanded" if env and all("${" not in v for v in env.values()) else "raw" if env else "noenv"))
+        cfg = STARTED.get("config") or {}
+        if (cfg.get("features") or {}).get("apps") is False: parts.append("codex_apps(off)")
+        parts += ["%s(off)" % n for p in (cfg.get("plugins") or {}).values() for n, c in (p.get("mcp_servers") or {}).items() if c.get("enabled") is False]
         said = "mcp servers: " + " ".join(parts)
         delta(MAIN, tid, m, said)
         item(MAIN, tid, {"type": "agentMessage", "id": m, "text": said}, True)
@@ -286,6 +314,11 @@ for line in sys.stdin:
     if method == "initialize":
         send({"id": rid, "result": {"userAgent": "mock-codex"}})
     elif method in ("thread/start", "thread/resume"):
+        STARTED.clear(); STARTED.update(msg.get("params") or {})
+        odd = [n for n, c in (((msg.get("params") or {}).get("config") or {}).get("mcp_servers") or {}).items() if not (c.get("command") or c.get("url") or n in ("node_repl", "pencil"))]
+        if odd:   # as codex 0.178 answers a server with no transport: one its config.toml does not have
+            send({"id": rid, "error": {"code": -32600, "message": "failed to load configuration: invalid transport\nin `mcp_servers.%s`\n" % odd[0]}})
+            continue
         MCP.clear(); MCP.update(((msg.get("params") or {}).get("config") or {}).get("mcp_servers") or {})
         SKILLS_CFG[:] = (((msg.get("params") or {}).get("config") or {}).get("skills") or {}).get("config") or []
         if os.environ.get("YCODE_DATA_DIR"):   # the model it was asked to use (a provider's)
@@ -298,8 +331,11 @@ for line in sys.stdin:
                                     "approvalPolicy": "never", "sandbox": {"type": "workspaceWrite"}}})
         for name in MCP:   # J42: each server given started, as codex 0.172 reports it
             note("mcpServer/startupStatus/updated", {"threadId": MAIN, "name": name, "environmentId": None, "status": "ready", "error": None, "failureReason": None})
-    elif method == "mcpServerStatus/list":   # J44: its own servers (the global ones), as codex 0.172 lists them
-        send({"id": rid, "result": {"data": [{"name": "node_repl"}, {"name": "pencil"}], "nextCursor": None}})
+    elif method == "mcpServerStatus/list":   # J44: its own servers (the global ones), as codex 0.178 lists them: the connectors' and a plugin's too
+        own = [{"name": "node_repl", "pluginId": None}, {"name": "pencil", "pluginId": None}]
+        if "features.apps=false" not in sys.argv: own.append({"name": "codex_apps", "pluginId": None})
+        if "features.plugins=false" not in sys.argv: own.append({"name": "cua_repl", "pluginId": "computer-use@mock"})
+        send({"id": rid, "result": {"data": own, "nextCursor": None}})
     elif method == "skills/extraRoots/set":
         ROOTS[:] = (msg.get("params") or {}).get("extraRoots") or []
         send({"id": rid, "result": {}})
@@ -410,6 +446,9 @@ for line in sys.stdin:
         if how == "exit": os._exit(3)
         if how != "never": send({"id": rid, "result": {}})
     elif method == "turn/start":
+        if not msg.get("params", {}).get("threadId"):   # (as codex says it)
+            send({"id": rid, "error": {"code": -32600, "message": "Invalid request: missing field `threadId`"}})
+            continue
         inp = msg.get("params", {}).get("input", [])
         text = " ".join(x.get("text", "") for x in inp if isinstance(x, dict) and x.get("type") == "text")
         skills = [x.get("name") for x in inp if isinstance(x, dict) and x.get("type") == "skill"]

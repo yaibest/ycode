@@ -16,14 +16,16 @@ enum {   /* the tools by what their rows are; the names are the core's (core/mcp
     YC_OWN_READ, YC_OWN_START, YC_OWN_SEND, YC_OWN_WAIT, YC_OWN_STOP, YC_OWN_TELL,   /* threads */
     YC_OWN_THREADS, YC_OWN_ROLES, YC_OWN_PROJECTS,                                   /* lists */
     YC_OWN_WORKTREE,
+    YC_OWN_LOOK,   /* plan 26: agents sent to find something out (threads: their conversations, in the order asked) */
     YC_OWN_SSH_HOSTS, YC_OWN_SSH_EXEC, YC_OWN_SSH_WAIT, YC_OWN_SSH_INPUT, YC_OWN_SSH_STOP, YC_OWN_SSH_OUTPUT, YC_OWN_SSH_LIST,
     YC_OWN_SSH_DOWNLOAD, YC_OWN_SSH_UPLOAD,
-    YC_OWN_AUTOS, YC_OWN_AUTO_NEW, YC_OWN_AUTO_CHANGE, YC_OWN_AUTO_DELETE, YC_OWN_ASK, YC_OWN_PURPOSE, YC_OWN_REMEMBER, YC_OWN_FORGET, YC_OWN_REPLY,   /* a bot's */
+    YC_OWN_AUTOS, YC_OWN_AUTO_NEW, YC_OWN_AUTO_CHANGE, YC_OWN_AUTO_DELETE, YC_OWN_ASK, YC_OWN_PURPOSE, YC_OWN_REMEMBER, YC_OWN_FORGET, YC_OWN_INTRO, YC_OWN_REPLY,   /* a bot's */
     YC_OWN_COUNT
 };
 
 #define YC_OWN_NAME 120           /* bytes of a thing's title kept with the row (said only once the thing is gone) */
 #define YC_OWN_SRV 24             /* a server's id and its NUL (core/ssh/ssh.h) */
+#define YC_OWN_ASKS 8              /* look_into's questions kept (its call takes no more) */
 #define YC_OWN_IDS 50             /* a list's threads kept; the rest counted (more) */
 #define YC_OWN_JSON_MAX (4u << 10)   /* "own" at most: past it the core shortens the list, then leaves the name out */
 #define YC_OWN_INPUT_MAX (256u << 10)   /* arguments longer than this are not read (their row stays the plain one) */
@@ -41,6 +43,9 @@ typedef struct {
     int nsrvs;
     int count;                    /* a folder's entries, -1 not said */
     char name[YC_OWN_NAME + 1];   /* the thing's title when it was called */
+    char asks[YC_OWN_ASKS][YC_OWN_NAME + 1];   /* look_into's questions, each one's first line; as many as nasks */
+    int nasks;
+    unsigned web;                 /* ... bit k: the k-th is looked up on the web, not in the code */
     char line[200];               /* what was said, its first line: a message, a task, a question, a fact; "" none */
     char end[16];                 /* how it ended ("done", "error", "stopped", "waiting", "late": still at it); "" not said */
     bool exit_known;

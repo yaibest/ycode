@@ -8,6 +8,8 @@
 #include "core/fs/watch.h"
 #include "core/lanes.h"
 #include "core/ssh/ssh.h"
+#include "core/agent/errand.h"
+#include "core/agent/intro.h"
 #include "core/mcp/owncall.h"
 #include "core/git/gitops.h"   /* YC_ERR_TRANSIENT */
 #include "core/git/wttrees.h"
@@ -69,6 +71,7 @@ static const provider PROVIDERS[] = {
     { RK_PERMS, YC_LANE_IO, false, yc_res_perms, NULL, WATCH_NONE, ID_NONE, 0 },   /* no prompt: whose they are, Full Disk Access */
     { RK_WTSUMMARY, YC_LANE_GIT, true, yc_res_wtsummary, NULL, WATCH_NONE, ID_THREAD_FOLDER, 0 },   /* the delete dialog's */
     { RK_OWN_AT, YC_LANE_DB, false, yc_res_own_at, yc_res_own_at_now, WATCH_NONE, ID_THREAD, 0 },   /* plan 25 (mcp/owncall.c) */
+    { RK_INTRO, YC_LANE_IO, false, NULL, yc_res_intro_now, WATCH_NONE, ID_NONE, 0 },   /* plan 26 (agent/intro.c): in memory, looked at for changes */
     { RK_TREE, YC_LANE_GIT, true, yc_res_tree, NULL, WATCH_ROOT, ID_TREE, 3000 },   /* plan 25 (git/wttrees.c) */
     { RK_PROBLEMS, YC_LANE_BULK, true, yc_res_problems, NULL, WATCH_PARENT, ID_ROOT, 0 },   /* lint step 2: a file's, with a checker */
     { RK_THREADSEARCH, YC_LANE_DB, false, yc_res_threadsearch, NULL, WATCH_NONE, ID_NONE, 0 },   /* F3: the conversations' words (FTS5) */
@@ -862,6 +865,16 @@ char *yc_res_stats_now(yc_rkey key, size_t *n, char **err) {
     yb_buf_puts(&b, line);
     yc_owncall_stats os = yc_owncall_counts();   /* plan 25 OT3: ycode's own tools' calls and their rows */
     yb_snprintf(line, sizeof line, "owncall\t%lu\t%lu\t%lu\t%lu\t%d\n", os.calls, os.placed, os.late, os.dropped, os.waiting);
+    yb_buf_puts(&b, line);
+    yc_errand_stats es;   /* plan 26 ER8: agents sent to find something out: each limit's count */
+    yc_errand_get_stats(&es);
+    yb_snprintf(line, sizeof line, "errand\t%lu\t%lu\t%lu\t%lu\t%lu\t%lu\t%lu\t%lu\t%lu\t%d\t%d\t%d\t%d\n", es.sent, es.done, es.failed, es.late, es.stopped, es.refused,
+                es.cut, es.batches, es.later, es.running, es.running_peak, es.waiting, es.batches_open);
+    yb_buf_puts(&b, line);
+    yc_intro_stats is;   /* plan 26 step 2: the projects' intros */
+    yc_intro_get_stats(&is);
+    yb_snprintf(line, sizeof line, "intro\t%lu\t%lu\t%lu\t%lu\t%lu\t%lu\t%lu\t%lu\t%lu\t%lu\t%d\t%d\n", is.asked, is.written, is.failed, is.stopped, is.refused, is.looks,
+                is.stale, is.dropped, is.retried, is.readmes, is.kept, is.waiting);
     yb_buf_puts(&b, line);
     yc_wtfound_stats fs;   /* plan 25 AW4: the looks for worktrees agents made; trees refused for want of room */
     yc_wtfound_get_stats(&fs);

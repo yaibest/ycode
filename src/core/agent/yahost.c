@@ -2,6 +2,7 @@
  * (its structs have YAgent's tags: yc_thread is struct ya_conv, yc_item struct ya_item, yc_agent struct ya_agent), the
  * loop. Installed once, before a driver starts (core.c). */
 #include "core/core_internal.h"
+#include "core/agent/errand.h"
 #include "core/mcp/mcp.h"
 #include "core/git/wttrees.h"
 
@@ -51,7 +52,7 @@ static char *const *a_url(const ya_agent *a) { return &a->url; }
 
 void yc_yahost_install(void) {
     ya_host h = {
-        .loop = &CORE.loop, .quitting = quitting, .answer_reason = answer_reason, .own_tools = own_tools, .own_tool = own_tool,
+        .loop = &CORE.loop, .quitting = quitting, .answer_reason = answer_reason, .own_tools = own_tools, .own_tool = own_tool, .limits = yc_errand_limits,
         .c_drv = c_drv, .c_session = c_session, .c_resume_at = c_resume_at, .c_status = c_status, .c_agent = c_agent, .c_title = c_title,
         .c_config_json = c_config_json, .c_bg = c_bg, .c_turn = c_turn, .c_handoff_turn = c_handoff_turn, .c_rename_pending = c_rename_pending,
         .c_id = c_id, .c_parent = c_parent, .c_cancel_at = c_cancel_at, .c_driver = c_driver, .c_nitems = c_nitems, .c_item = c_item,
@@ -81,6 +82,7 @@ void yc_yahost_install(void) {
         .ev_limit_hit = yc_ev_limit_hit,
         .ev_limits = yc_ev_limits,
         .ev_mcp_status = yc_ev_mcp_status,
+        .ev_model = yc_errand_model,
         .ev_permission = yc_ev_permission,
         .ev_plan = yc_ev_plan,
         .ev_question = yc_ev_question,

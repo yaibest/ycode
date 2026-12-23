@@ -78,6 +78,7 @@ R1_EXCEPTIONS=(
     src/ui/editor/park.c     # files over 1 MB, read or mapped by the editor (remote: a range resource, design 18.2)
     src/ui/test/selftest.c   # self tests
     src/ui/test/bottests.c   # self tests
+    src/ui/test/introtests.c # self tests
     src/ui/test/bench.c      # benchmarks
     src/ui/test/record.c     # recording a video: frames to a FIFO or file, its size beside it (not the project's files)
 )

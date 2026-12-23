@@ -15,18 +15,19 @@ typedef struct { const char *now, *done, *fail, *ask; } words;   /* ask: a bot's
 static const words WORDS[YC_OWN_COUNT] = {
     [YC_OWN_READ] = W("read"), [YC_OWN_START] = W("start"), [YC_OWN_SEND] = W("send"), [YC_OWN_WAIT] = W("wait"), [YC_OWN_STOP] = W("stop"),
     [YC_OWN_TELL] = W("tell"), [YC_OWN_THREADS] = W("threads"), [YC_OWN_ROLES] = W("roles"), [YC_OWN_PROJECTS] = W("projects"),
-    [YC_OWN_WORKTREE] = W("worktree"),
+    [YC_OWN_WORKTREE] = W("worktree"), [YC_OWN_LOOK] = W("look"),
     [YC_OWN_SSH_HOSTS] = W("ssh-hosts"),
     [YC_OWN_SSH_EXEC] = { "chat-tool-execute-now", NULL, "chat-tool-execute-failed", NULL },   /* (done: the command alone, as any command's) */
     [YC_OWN_SSH_WAIT] = W("wait"), [YC_OWN_SSH_INPUT] = W("ssh-input"), [YC_OWN_SSH_STOP] = W("stop"), [YC_OWN_SSH_OUTPUT] = W("ssh-output"),
     [YC_OWN_SSH_LIST] = W("ssh-list"), [YC_OWN_SSH_DOWNLOAD] = W("ssh-get"), [YC_OWN_SSH_UPLOAD] = W("ssh-put"),
     [YC_OWN_AUTOS] = W("autos"), [YC_OWN_AUTO_NEW] = WA("auto-new"), [YC_OWN_AUTO_CHANGE] = WA("auto-change"), [YC_OWN_AUTO_DELETE] = WA("auto-delete"),
-    [YC_OWN_ASK] = W("ask"), [YC_OWN_PURPOSE] = WA("purpose"), [YC_OWN_REMEMBER] = WA("remember"), [YC_OWN_FORGET] = W("forget"), [YC_OWN_REPLY] = W("reply"),
+    [YC_OWN_ASK] = W("ask"), [YC_OWN_PURPOSE] = WA("purpose"), [YC_OWN_REMEMBER] = WA("remember"), [YC_OWN_FORGET] = W("forget"), [YC_OWN_INTRO] = W("intro"), [YC_OWN_REPLY] = W("reply"),
 };
 
 bool yc_own_says(int tool) { return tool > 0 && tool < YC_OWN_COUNT && WORDS[tool].now; }
 
 bool yc_own_failed(const yc_own *o, int status) {
+    if (o->tool == YC_OWN_LOOK && o->nthreads) return false;   /* (they went: how each did is its own to say) */
     if (o->tool == YC_OWN_WAIT && o->thread) return false;   /* (its error is how that thread's turn ended) */
     return status == YA_TASK_FAILED || !strcmp(o->end, "error");
 }
@@ -110,6 +111,14 @@ void yc_own_say_of(const yc_own *o, const yc_own_row *r, yc_own_say *s) {
     s->verb = running ? w->now : bad ? w->fail : w->ask && !strcmp(o->end, "waiting") ? w->ask : w->done;
     if (yc_own_is_server(o->tool)) { server_says(o, r, running, bad, s); return; }
     if (yc_own_is_bot(o->tool)) { bot_says(o, r, bad, s); return; }
+    if (o->tool == YC_OWN_LOOK) {   /* agents sent to find something out: how many; the one's question */
+        s->tk = YA_TK_AGENT;
+        s->n = o->nthreads ? o->nthreads : o->nasks;
+        if (bad) line_of(s->arg, sizeof s->arg, r->output);
+        else if (s->n == 1) line_of(s->arg, sizeof s->arg, o->asks[0]);
+        if (!running) s->ms = o->ms;
+        return;
+    }
     bool list = o->tool == YC_OWN_THREADS || o->tool == YC_OWN_ROLES || o->tool == YC_OWN_PROJECTS;
     s->tk = list ? YA_TK_LIST : o->tool == YC_OWN_WORKTREE ? YA_TK_OTHER : YA_TK_AGENT;
     if (!running && !bad && o->tool == YC_OWN_WAIT && !strcmp(o->end, "error")) s->mark = 3;

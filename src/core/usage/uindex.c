@@ -749,7 +749,7 @@ static void schedule_batch(void) {
 
 /* ---- ycode's own direct requests (AP9) ---- */
 
-typedef struct { char *db, *sessions, *model, *provider, *session; int64_t in, out, ts; ya_meta *prices; bool ok; } direct_job;
+typedef struct { int src; char *db, *sessions, *model, *provider, *session, *project; int64_t in, out, cache_read, cache_write, ts; ya_meta *prices; bool ok; } direct_job;
 
 static void direct_work(void *u) {
     direct_job *j = u;
@@ -762,11 +762,14 @@ static void direct_work(void *u) {
     r.ts = j->ts;
     r.in = j->in;
     r.out = j->out;
+    r.cache_read = j->cache_read;
+    r.cache_write5 = j->cache_write;
     r.usd = -1;
     r.model = j->model;
     r.provider = j->provider;
     r.session = j->session;
-    yc_ubatch_add(b, YC_USRC_YCODE, &r);
+    r.project = j->project;
+    yc_ubatch_add(b, j->src, &r);
     j->ok = yc_ubatch_commit(b, NULL);
     yc_udb_close(db);
 }
@@ -775,7 +778,7 @@ static void direct_after(void *u, bool ran) {
     direct_job *j = u;
     if (ran && j->ok) yc_res_invalidate_kind(RK_USAGE), yc_res_invalidate_kind(RK_USAGE_HEAT);
     if (j->prices) yc_meta_unref(j->prices);
-    free(j->db); free(j->sessions); free(j->model); free(j->provider); free(j->session);
+    free(j->db); free(j->sessions); free(j->model); free(j->provider); free(j->session); free(j->project);
     free(j);
 }
 
@@ -783,6 +786,7 @@ void yc_usage_add_direct(const char *profile, const char *provider, const char *
     if (!CORE.data_dir || U.stopping || (in <= 0 && out <= 0) || in > YC_UPARSE_TOKENS_MAX || out > YC_UPARSE_TOKENS_MAX) return;
     direct_job *j = calloc(1, sizeof *j);
     if (!j) abort();
+    j->src = YC_USRC_YCODE;
     j->db = U.db ? yb_strdup(U.db) : yc_usage_db_path(CORE.data_dir);   /* (the index not started, a self test's: its own folder's still) */
     j->session = yb_printf("api:%s", profile ? profile : "");
     j->sessions = yb_printf("%s\t%s\t%s\n", j->session, profile ? profile : "", provider ? provider : "");   /* (its profile, by the session) */
@@ -790,6 +794,26 @@ void yc_usage_add_direct(const char *profile, const char *provider, const char *
     j->provider = yb_strdup(provider);
     j->in = in;
     j->out = out;
+    j->ts = (int64_t)yb_now();
+    j->prices = ya_meta_ref();
+    yb_sched(&(yb_task_opts){ .lane = YC_LANE_BULK, .prio = YC_PRIO_BACKGROUND, .serial = "usage-db" }, direct_work, direct_after, j);
+}
+
+void yc_usage_add_errand(const yc_agent *a, const char *model, const char *folder, const yc_spent *s) {
+    if (!CORE.data_dir || U.stopping || yc_spent_tokens(s) <= 0 || yc_spent_tokens(s) > YC_UPARSE_TOKENS_MAX) return;
+    direct_job *j = calloc(1, sizeof *j);
+    if (!j) abort();
+    j->src = a->driver == &YA_DRIVER_CODEX ? YC_USRC_CODEX : YC_USRC_CLAUDE;
+    j->db = U.db ? yb_strdup(U.db) : yc_usage_db_path(CORE.data_dir);
+    j->session = yb_printf("errand:%s", a->id);   /* (whose account: by the session, as the others') */
+    j->sessions = yb_printf("%s\t%s\t%s\n", j->session, a->id, a->provider ? a->provider : "");
+    j->model = yb_strdup(model);
+    j->provider = yb_strdup(a->provider);
+    j->project = yb_strdup(folder);
+    j->in = s->in;
+    j->out = s->out;
+    j->cache_read = s->cache_read;
+    j->cache_write = s->cache_write;
     j->ts = (int64_t)yb_now();
     j->prices = ya_meta_ref();
     yb_sched(&(yb_task_opts){ .lane = YC_LANE_BULK, .prio = YC_PRIO_BACKGROUND, .serial = "usage-db" }, direct_work, direct_after, j);

@@ -22,6 +22,8 @@ bool selftest_bots(void);
 bool selftest_spaces(cui_ctx *ui);
 /* owntests.c: batch 25's (OWNTOOLS, ...), the same */
 bool selftest_own(void);
+bool selftest_look(void);    /* looktests.c: batch 26's agents sent to find something out (asked by selftest_own) */
+bool selftest_intro(void);   /* introtests.c: batch 26's projects' intros (the same) */
 bool selftest_trees(void);   /* treetests.c: plan 25's worktrees (asked by selftest_own) */
 char *selftest_real_options(void);                /* a real agent's thread options: the cheapest model, the lowest thinking (malloc'd) */
 /* servers_test.c: YCODE_SELFTEST_SERVERS, called each frame (busy: a screenshot is waited for): 1 done, -1 failed, 0 going */

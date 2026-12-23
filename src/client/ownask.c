@@ -24,7 +24,7 @@ yc_own_asked yc_own_ask_read(const char *title, const char *text, size_t len, yy
 static const char *const KIND[YC_OWN_COUNT] = {
     [YC_OWN_READ] = "chat-own-ask-read", [YC_OWN_START] = "chat-own-ask-start", [YC_OWN_SEND] = "chat-own-ask-send", [YC_OWN_WAIT] = "chat-own-ask-wait",
     [YC_OWN_STOP] = "chat-own-ask-stop", [YC_OWN_TELL] = "chat-own-ask-tell", [YC_OWN_THREADS] = "chat-own-ask-threads", [YC_OWN_ROLES] = "chat-own-ask-roles",
-    [YC_OWN_PROJECTS] = "chat-own-ask-projects", [YC_OWN_WORKTREE] = "chat-own-ask-worktree",
+    [YC_OWN_PROJECTS] = "chat-own-ask-projects", [YC_OWN_WORKTREE] = "chat-own-ask-worktree", [YC_OWN_LOOK] = "chat-own-ask-look",
 };
 
 static const char *str(yyjson_val *o, const char *k) { const char *s = yyjson_get_str(yyjson_obj_get(o, k)); return s ? s : ""; }
@@ -34,13 +34,16 @@ static bool plain_str(yyjson_val *v) { return yyjson_is_str(v) && strlen(yyjson_
 
 static int64_t thread_id(yyjson_val *v) { return yyjson_is_uint(v) && yyjson_get_uint(v) <= INT64_MAX ? (int64_t)yyjson_get_uint(v) : 0; }
 
+/* one of look_into's: an object with its question, or (from some) the question alone */
+static const char *question(yyjson_val *task) { return yyjson_is_str(task) ? yyjson_get_str(task) : str(task, "question"); }
+
 void yc_own_ask_short_of(const yc_own_asked *a, yc_own_ask_short *s) {
     memset(s, 0, sizeof *s);
     if (!a->tool) return;
     s->kind = KIND[a->tool] ? KIND[a->tool] : "chat-own-ask-other";
     s->tool = yc_own_name(a->tool);
     s->thread = thread_id(yyjson_obj_get(a->args, "thread_id"));
-    const char *said = a->tool == YC_OWN_START ? str(a->args, "task") : a->tool == YC_OWN_WORKTREE || !s->thread ? str(a->args, "name") : "";
+    const char *said = a->tool == YC_OWN_LOOK ? question(yyjson_arr_get_first(yyjson_obj_get(a->args, "tasks"))) : a->tool == YC_OWN_START ? str(a->args, "task") : a->tool == YC_OWN_WORKTREE || !s->thread ? str(a->args, "name") : "";
     said += strspn(said, " \n\r\t");
     size_t n = strcspn(said, "\r\n");
     if (!s->thread) yb_snprintf(s->what, sizeof s->what, "%.*s", (int)(n < sizeof s->what ? n : sizeof s->what), said);
@@ -103,6 +106,41 @@ static void put_tree(yc_own_ask_rows *b, yyjson_val *a, const yc_own_ask_know *k
     if (k->setup) put_text(b, "chat-own-ask-setup", k->agreed ? "chat-own-ask-setup-runs" : "chat-own-ask-setup-not", "command", k->setup);
 }
 
+/* look_into: a row for each question, in the code or on the web, with whatever else was said of it under it by its own name */
+static bool looks_plain(yyjson_val *tasks) {   /* false: not what the tool takes; it is shown as the agent wrote it */
+    size_t i, n = yyjson_arr_size(tasks);
+    yyjson_val *v;
+    if (!n || n > YC_OWN_ASKS) return false;
+    yyjson_arr_foreach(tasks, i, n, v) if (!plain_str(v) && !plain_str(yyjson_obj_get(v, "question"))) return false;
+    return true;
+}
+static void put_looks(yc_own_ask_rows *b, yyjson_val *tasks, const yc_own_ask_know *k) {
+    size_t i, n, j, m;
+    yyjson_val *t, *kv, *v;
+    yyjson_arr_foreach(tasks, i, n, t) {
+        yyjson_val *kind = yyjson_obj_get(t, "kind");
+        bool web = yyjson_equals_str(kind, "web"), known = !kind || web || yyjson_equals_str(kind, "code");
+        bool more = false;
+        yb_buf w = { 0 };
+        yb_buf_puts(&w, question(t));
+        yyjson_obj_foreach(t, j, m, kv, v) {
+            const char *key = yyjson_get_str(kv), *name = NULL;
+            if (v == yyjson_obj_get(t, "question") || (known && v == kind)) continue;
+            if (!strcmp(key, "project") && k->project) name = k->project(k->u, thread_id(v));
+            char *json = name || plain_str(v) ? NULL : yyjson_val_write(v, 0, NULL);
+            yb_buf_puts(&w, more ? "\n- " : "\n\n- ");   /* (a list: the window draws it as Markdown) */
+            more = true;
+            yb_buf_puts(&w, *key ? key : "?");
+            yb_buf_puts(&w, ": ");
+            yb_buf_puts(&w, name ? name : json ? json : yyjson_is_str(v) ? yyjson_get_str(v) : "");
+            free(json);
+        }
+        yb_buf_append(&w, "", 1);
+        put(b, web ? "chat-own-ask-look-web" : "chat-own-ask-look-code", w.p)->block = true;
+        yb_buf_free(&w);
+    }
+}
+
 static const struct { const char *key, *label; } LABELS[] = {
     { "thread_id", "chat-own-ask-thread" }, { "task", "chat-own-ask-task" }, { "message", "chat-own-ask-message" }, { "project", "chat-own-ask-project" },
     { "notify", "chat-own-ask-notify" }, { "steer", "chat-own-ask-steer" }, { "reply_to", "chat-own-ask-reply-to" },
@@ -115,6 +153,7 @@ static bool said_already(int tool, const char *key, yyjson_val *v) {
         if (plain_str(v)) for (int i = 0; i < 5; i++) if (!strcmp(key, start[i])) return true;
         if (!strcmp(key, "worktree") && (plain_str(v) || yyjson_is_bool(v))) return true;
     }
+    if (tool == YC_OWN_LOOK && !strcmp(key, "tasks")) return looks_plain(v);
     if (tool == YC_OWN_WORKTREE) {
         if (plain_str(v)) for (int i = 0; i < 2; i++) if (!strcmp(key, tree[i])) return true;
         if (!strcmp(key, "carry") && yyjson_is_bool(v)) return true;
@@ -166,6 +205,7 @@ void yc_own_ask_rows_of(const yc_own_asked *a, const yc_own_ask_know *k, yc_own_
     b->pool.len = 0;
     if (a->tool == YC_OWN_START && a->args) put_start(b, a->args, k);
     if (a->tool == YC_OWN_WORKTREE && !a->cut) put_tree(b, a->args, k);
+    if (a->tool == YC_OWN_LOOK && looks_plain(yyjson_obj_get(a->args, "tasks"))) put_looks(b, yyjson_obj_get(a->args, "tasks"), k);
     put_args(b, a, k);
     yc_own_ask_row all[YC_OWN_ASK_ROWS];
     int n = 0;

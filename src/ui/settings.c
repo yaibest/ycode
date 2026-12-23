@@ -57,6 +57,7 @@ static ui_pref_def defs[PREF_COUNT] = {   /* const but for init: the self tests'
     [PREF_AGENT_TOOLS] = { "agents.ycodeTools", PREF_SWITCH, 1, 0, 1, NULL },   /* the core reads it when it starts an agent */
     [PREF_AUTO_TOLD] = { "agents.autoApproveTold", PREF_SWITCH, 0, 0, 1, NULL },   /* (the confirmation's "don't ask again"; no row) */
     [PREF_NAMED_NO_ASK] = { "agents.namedNoAsk", PREF_SWITCH, 1, 0, 1, NULL },   /* the core reads it (J11) */
+    [PREF_INTROS_AUTO] = { "intros.auto", PREF_SWITCH, 1, 0, 1, NULL },   /* the core reads it (agent/intro.c) */
     [PREF_STARTED_AT_ONCE] = { "agents.startedAtOnce", PREF_NUMBER, 6, 1, 32, NULL },   /* the core reads it (G46) */
     [PREF_UNATTENDED_ASK] = { "agents.unattendedAsk", PREF_NUMBER, 30, 1, 1440, NULL },   /* the core reads it (J52) */
     [PREF_RUN_TURNS] = { "agents.runTurns", PREF_NUMBER, 40, 1, 1000, NULL },             /* the core reads them (J51) */
@@ -108,7 +109,7 @@ const ui_pref_def *ui_pref_info(int p) { return p >= 0 && p < PREF_COUNT ? &defs
 static const unsigned char env_scope[PREF_COUNT] = {
     [PREF_AGENT_TOOLS] = 1, [PREF_NAMED_NO_ASK] = 1, [PREF_STARTED_AT_ONCE] = 1, [PREF_UNATTENDED_ASK] = 1,
     [PREF_RUN_TURNS] = 1, [PREF_RUN_MINUTES] = 1, [PREF_RUN_TOKENS_K] = 1, [PREF_WT_START] = 1, [PREF_WT_CLEAN_DAYS] = 1,
-    [PREF_PROBLEM_TOOLS] = 1, [PREF_PROBLEM_HINTS] = 1, [PREF_TRANSLATE_SEND] = 1, [PREF_BOTS] = 1, [PREF_NET_IMAGES] = 1,
+    [PREF_PROBLEM_TOOLS] = 1, [PREF_PROBLEM_HINTS] = 1, [PREF_TRANSLATE_SEND] = 1, [PREF_BOTS] = 1, [PREF_INTROS_AUTO] = 1, [PREF_NET_IMAGES] = 1,
 };
 
 int ui_pref_scope(int p) { return p >= 0 && p < PREF_COUNT && env_scope[p] ? PREF_SCOPE_ENV : PREF_SCOPE_CLIENT; }
@@ -309,7 +310,8 @@ void ui_pref_set_json(const char *key, const char *json) {
 
 static const char *const text_keys[PREF_TEXTS] = { "worktree.location", "worktree.branchPrefix", "terminal.shell", "translation.agent",
                                                     "translation.model", "translation.effort", "translation.language",
-                                                    "translation.sendLanguage", "agents.stillAsk", "translation.selectionAllowed", "remote.name" };
+                                                    "translation.sendLanguage", "agents.stillAsk", "translation.selectionAllowed", "remote.name",
+                                                    "errands.agent", "errands.model", "errands.effort" };
 static char text_val[PREF_TEXTS][1024];
 
 const char *ui_pref_text(int which) { return which >= 0 && which < PREF_TEXTS ? text_val[which] : ""; }

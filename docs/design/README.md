@@ -70,6 +70,7 @@ macOS 上功能面已经很宽，已有基准的路径（启动、长对话、�
 | Markdown 所见即所得：让“预览”可以编辑，光标和选区记在原文上，只露出光标碰到的元素的标记；不改代码编辑器，不做富文本模型；写作规则翻译自 Winc `ad6d8bf`（设计写成，待用户定三条） | 12-23 | [`editor/markdown-live.md`](editor/markdown-live.md) |
 | YCode 自己的 MCP 工具在对话里写出动了哪个对象，点行就去：会话类在右侧面板打开；关系由 core 在执行时记进条目，按 CLI 给的调用编号对应，不从文字里猜；条目只存编号（第 25 批，做完） | 12-23 | [`agent/own-tools.md`](agent/own-tools.md) |
 | agent 建的工作树也归到会话：加 `create_worktree` 工具，别的办法建的从 `git worktree list` 发现；会话的主文件夹不变，工作树附带在上面；谁建的和谁清理分开记（第 25 批，做完；四条取舍按建议做） | 12-23 | [`worktree/agent-made.md`](worktree/agent-made.md) |
+| 项目组：一个产品由几个项目组成，是带成员名单的特殊项目，和空间是两样东西；主会话挑项目、定接口约定、直接派活，用户只看最终结果；看代码和查资料派“跑腿”的去做；每个项目记一份介绍；会话默认完全访问，介绍存在 ycode 里（设计写成；试验和真实仓库上的对比做完：派活不当默认；跑腿写完） | 12-23 | [`group/group.md`](group/group.md) |
 | 布局拆成三层：组件、容器（分栏、区块栈、标签宿主、浮层）、预设（几何树静态数据 + 行为策略）；树不开放给用户；先重构再加布局，重构前后 A、C 截图逐像素一致 | 12-09 | [`product/layout-composition.md`](product/layout-composition.md) |
 | 第三种布局“工作台”：左栏 Bots + 当前项目的会话 + 文件/搜索/Git，主区对话 + 右侧编辑区（自动开合），Dock 必需；会话列表不加“所有项目”开关；C 保留且仍是默认 | 12-09 | [`product/layout-bench.md`](product/layout-bench.md) |
 | 空间（给项目分组）：一个项目最多在一个空间，数据归 core；Dock 两种模式由用户选（悬浮弹图标网格 / 只看一个）；图标拖进空间、停在另一个图标上新建；会话布局切换空间，底部“动态”列所有空间 | 12-23 | [`product/spaces.md`](product/spaces.md) |
@@ -145,6 +146,10 @@ macOS 上功能面已经很宽，已有基准的路径（启动、长对话、�
 | | [`roles/mcp.md`](roles/mcp.md) | J40–J47 三种来源、按会话注入（含 F6）、状态、停用、按角色限定、OAuth、导入 |
 | | [`roles/chain.md`](roles/chain.md) | J50–J60 派活链：中断与“继续”、自动模式和一次运行的总上限、没人答时到时拒绝、人对子会话说话和“还给它”、子会话的模型和用量、跨项目派活、链状态落盘、中途回话、报告补 git、启动选项不丢（J59）、agent 之间消息的卡片（J60）（第 12 批） |
 | | [`roles/basis.md`](roles/basis.md) | CLI 接口核对：角色、技能、MCP 用到的 Claude 和 Codex 接口（11-30 本机核对） |
+| 项目组 | [`group/group.md`](group/group.md) | PG1–PG7 项目组：和空间、bot 的分别，数据和协议，主会话和它的上下文，三种布局里的样子，落地顺序，试验的结果（第 26 批） |
+| | [`group/work.md`](group/work.md) | PW1–PW10 派活：全程、谁决定什么、计划和接口约定、任务书、交活和检查、返工、一起跑、一次合并、出错和恢复 |
+| | [`group/errand.md`](group/errand.md) | ER1–ER8 跑腿：看代码、查资料、挑错派一次性的只读子 agent，只收结论；所有会话都能用 |
+| | [`group/intro.md`](group/intro.md) | IN1–IN7 项目介绍：记什么、存哪里、怎么写、怎么查过时、给谁、小事怎么走；含试验的数字 |
 
 ## 领域之间的依赖
 

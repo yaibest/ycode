@@ -18,6 +18,19 @@ if os.environ.get("YCODE_TEXT_RUN"):   # a text job (core/agent/textjob.c: a tra
             f.write(json.dumps({"argv": sys.argv[1:], "cwd": os.getcwd().replace(os.sep, "/")}) + "\n")   # (with /: Windows' C:\\...)
     msg = json.loads(sys.stdin.readline() or "{}").get("message", {}).get("content", "")
     import re
+    if "<repository>" in msg:   # a project's intro (core/agent/intro.c): what its README says after its title; MOCK-ODD in it: no intro the first time
+        said = (re.search(r"== README\.md ==\n#[^\n]*\n+(?:\[[^\n]*\n+)?([^\n]*)", msg) or [None, "nothing"])[1]
+        odd = os.path.join(os.environ.get("YCODE_DATA_DIR", "."), "mock-intro-odd")
+        if "MOCK-ODD" in said and not os.path.exists(odd):
+            open(odd, "w").close()
+            out = "I looked at it and it seems fine."
+        else:
+            out = f"WHAT: Mock: {said}\nPARTS: src/main.c, where it begins\nOFFERS: api/none.yaml and lib/nowhere.c\nNEEDS: none\nRUN: `make`\nNOT: the pictures (in the site)"
+        bad = "MOCK-FAIL" in said
+        time.sleep(0.3)
+        sys.stdout.write(json.dumps({"type": "result", "subtype": "success", "is_error": bad, "result": "mock failure" if bad else out, "usage": {"input_tokens": 10, "output_tokens": 5}}) + "\n")
+        sys.stdout.flush()
+        sys.exit(0)
     m = re.search(r"<text>\n(.*)\n</text>", msg, re.S)
     lang = re.search(r"\(([A-Za-z-]+)\)\.", msg) or re.search(r"into ([A-Za-z-]+)\.", msg)
     inner = m.group(1) if m else ""
@@ -519,7 +532,54 @@ def play(script):
           "modelUsage": {MODEL_ARG if MODEL_ARG != "-" else DEFAULT_MODEL: {"inputTokens": usage["input_tokens"], "outputTokens": usage["output_tokens"], "contextWindow": 200000}}})
     ACTIVE.clear()
 
+def errand(text):   # plan 26 (LOOK): sent to find something out: how it was started written down, then what the question says:
+    # MOCK-WAIT <s>: it takes so long, having said something first; MOCK-ASK: it asks to run a command all the same; MOCK-FAIL:
+    # its turn ends with an error; MOCK-LONG: an answer longer than is brought back. It reads one file in any case
+    import re
+    q = text.split("The question:\n", 1)[1].split("\n\nHow to answer", 1)[0]
+    if os.environ.get("YCODE_DATA_DIR"):
+        with open(os.path.join(os.environ["YCODE_DATA_DIR"], "mock-errands"), "a", encoding="utf-8") as f:
+            f.write(json.dumps({"cli": "claude", "argv": sys.argv[1:], "cwd": os.getcwd().replace(os.sep, "/"), "question": q.splitlines()[0], "mcp": sorted(mcp_servers())}) + "\n")
+    tu = "toolu_e_" + uuid.uuid4().hex[:8]
+    web = "Look on the web." in text
+    assistant([{"type": "tool_use", "id": tu, "name": "WebSearch" if web else "Read", "input": {"query": q.splitlines()[0]} if web else {"file_path": "src/main.c"}}])
+    tool_result(tu, "1 int main(void) { return 0; }")
+    m = re.search(r"MOCK-WAIT (\d+(?:\.\d+)?)", q)
+    if m:
+        say("So far: it is in src.")
+        if INTERRUPT.wait(float(m.group(1))): return None
+        tu = "toolu_e_" + uuid.uuid4().hex[:8]   # (what it said before another call is not its answer)
+        assistant([{"type": "tool_use", "id": tu, "name": "WebFetch" if web else "Grep", "input": {"url": "https://example.com/doc"} if web else {"pattern": "main"}}])
+        tool_result(tu, "src/main.c:1")
+    said = ""
+    if "MOCK-ASK" in q:
+        rid = "e-" + uuid.uuid4().hex[:6]
+        ev = ANSWERS[rid] = [threading.Event(), None]
+        send({"type": "control_request", "request_id": rid, "request": {"subtype": "can_use_tool", "tool_name": "Bash", "input": {"command": "touch x"}, "tool_use_id": tu}})
+        ev[0].wait(20)
+        said = " Asked: %s (%s)." % ((ev[1] or {}).get("behavior"), (ev[1] or {}).get("message"))
+    if "MOCK-FAIL" in q:
+        say("Half an answer.")
+        return "the mock ran out of words"
+    say("Found: https://example.com/doc says it." if web else "Found: src/main.c:1 has main." + said)
+    if "MOCK-LONG" in q: say("\u4e2d\u6587" * 5000)
+    return ""
+
 def turn(text):
+    if text.startswith("Another agent sent you to find something out."):   # (in a thread of its own: it may ask, and be stopped)
+        def run():
+            send({"type": "system", "subtype": "init", "session_id": SESSION, "model": MODEL_ARG if MODEL_ARG != "-" else DEFAULT_MODEL,
+                  "permissionMode": "default", "cwd": os.getcwd(), "slash_commands": ["compact"], "tools": ["Read"]})
+            why = errand(text)
+            send({"type": "result", "subtype": "success" if why == "" else "error_during_execution", "is_error": why != "", "session_id": SESSION,
+                  "result": why or "", "errors": [] if why is not None else ["[ede_diagnostic] stop_reason=tool_use"], "total_cost_usd": 0.001,
+                  "usage": {"input_tokens": 1200, "output_tokens": 80},
+                  "modelUsage": {"mock-small": {"inputTokens": 1200, "outputTokens": 80, "contextWindow": 200000}}})
+            ACTIVE.clear()
+        INTERRUPT.clear()
+        ACTIVE.set()
+        threading.Thread(target=run, daemon=True).start()
+        return False
     send({"type": "system", "subtype": "init", "session_id": SESSION, "model": MODEL_ARG if MODEL_ARG != "-" else DEFAULT_MODEL,
           "permissionMode": next((a[len("--permission-mode="):] for a in sys.argv if a.startswith("--permission-mode=")), "default"),   # as it runs
           "cwd": cwd(), "slash_commands": [], "tools": ["Agent", "Read", "Bash"]})

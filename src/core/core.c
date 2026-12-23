@@ -5,6 +5,8 @@
 #include "proto/evhead.h"
 #include "proto/link.h"
 #include "core/core_internal.h"
+#include "core/agent/errand.h"
+#include "core/agent/intro.h"
 #include "rpc/acp.h"   /* (YAgent: ya_rpc_backlog) */
 #include "os/net.h"
 #include "os/ws.h"
@@ -110,6 +112,7 @@ static yc_project *take_back_project(const char *path, const char *name) {
     if (name) yc_store_rename_project(id, name);
     yc_store_load_project(id, &(yc_store_load_cb){ load_project, load_thread }, NULL);
     yc_trees_load(id);
+    yc_intros_load(id);
     yc_project *p = yc_project_get(id);
     if (!p) return NULL;
     yc_emit_project(p);
@@ -190,6 +193,8 @@ static void unlink_thread(yc_thread *t) {
 }
 
 static void delete_thread(yc_thread *t) {
+    yc_errands_drop_of(t);
+    if (t->errand) yc_errand_stop(t);   /* (told as any other's end, before it is told gone) */
     for (yc_thread *x = CORE.threads, *nx; x; x = nx) {   /* its sub-agents' conversations go with it */
         nx = x->next;
         if (x->parent == t->id) { delete_thread(x); nx = CORE.threads; }
@@ -244,7 +249,7 @@ void yc_prune_children(int64_t parent) {
         int n = 0;
         yc_thread *oldest = NULL;
         for (yc_thread *x = CORE.threads; x; x = x->next)
-            if (x->parent == parent) { n++; if (x->status != TH_RUNNING && (!oldest || x->id < oldest->id)) oldest = x; }
+            if (x->parent == parent) { n++; if (x->status != TH_RUNNING && !yc_errand_out(x) && (!oldest || x->id < oldest->id)) oldest = x; }
         if (n <= YC_SUB_KEEP || !oldest) return;
         yc_thread_delete(oldest);
     }
@@ -274,6 +279,7 @@ void yc_remove_project(int64_t id, bool keep) {
             free(p->name); free(p->path); free(p->icon); free(p);
             break;
         }
+    yc_intro_project_gone(id);
     if (keep) yc_store_set_aside_project(id);
     else { yc_store_delete_project(id); yc_purge_kick(); }
     yc_msg *g = yc_msg_new(EV_PROJECT_GONE);
@@ -674,7 +680,7 @@ void yc_load_failed(yc_thread *t) {
 #define STARTED_AT_ONCE 6
 static int agents_working(void) {
     int n = 0;
-    for (yc_thread *t = CORE.threads; t; t = t->next) n += turn_runs(t) && !t->asking;   /* J57: one waiting on its driver yields its place */
+    for (yc_thread *t = CORE.threads; t; t = t->next) n += turn_runs(t) && !t->asking && !t->errand;   /* (errands have their own number, errand.h) J57: one waiting on its driver yields its place */
     return n;
 }
 int yc_agents_working(void) { return agents_working(); }
@@ -1914,6 +1920,8 @@ static void cmd_permission(yc_thread *t, int seq, const char *option) {
 /* Stop: nothing when no turn runs (a late one must not stop the next, G2). A turn whose prompt still
  * waits for its checkpoint ends here, and the prompt is dropped when the checkpoint is done (G1) */
 static void cmd_cancel(yc_thread *t) {
+    if (t->errand) { yc_errand_stop(t); return; }
+    yc_errands_drop_of(t);
     if (t->wt_state == YC_WT_PREPARING) { yc_wt_cancel(t); return; }   /* its worktree being made: cancelled, rolled back */
     for (int i = 0; i < t->nitems; i++)
         if (t->items[i].kind == IT_PERMISSION && !t->items[i].resolved) cmd_permission(t, t->items[i].seq, NULL);
@@ -2101,8 +2109,10 @@ static void cmd_quit(void) {
     yc_flush_everything();
     yc_catalog_shutdown();   /* a probe running: ended */
     yc_seltr_shutdown();   /* (before the text jobs: its entries' jobs go with them) */
+    yc_intros_shutdown();
     yc_textjob_shutdown();   /* a translation running: ended */
     yc_translate_shutdown();
+    yc_errands_quit();
     for (yc_thread *t = CORE.threads; t; t = t->next) {
         if (t->drv) { yc_config_keep(t); t->driver->shutdown(t); }   /* G7: a restart starts it as it was */
         yc_bg_gone(t);   /* its background tasks end with it: a note each, seen at the next start */
@@ -2246,6 +2256,7 @@ static void handle(yc_msg *m) {
     case CMD_ADD_PROJECT: cmd_add_project(m->s1, (int64_t)m->ver); break;
     case CMD_SPACE: yc_space_cmd(m); break;
     case CMD_PROJECT_SPACE: yc_project_space_cmd(m); break;
+    case CMD_INTRO: yc_intro_cmd(m); break;
     case CMD_THREAD_SEEN: {   /* batch 14 D1: the person saw a turn's end: no longer "done, not seen" */
         yc_thread *t = yc_thread_get(m->thread);
         int turn = t && m->i1 > t->turn ? t->turn : m->i1;
@@ -2921,6 +2932,7 @@ static void core_main(void *arg) {
     yc_spaces_load();   /* (before the projects: each one's is looked for among them) */
     yc_store_load(&(yc_store_load_cb){ load_project, load_thread }, NULL);
     yc_trees_load(0);
+    yc_intros_load(0);   /* plan 26: what each project is */
     yc_mcp_own_refresh();   /* J43: Claude's own servers, for sessions that turn some off */
     yc_bots_load();
     yc_memory_load();

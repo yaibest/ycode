@@ -56,6 +56,7 @@ int main(void) {
     RUN(test_import);
     RUN(test_handoff);
     RUN(test_textjob);
+    RUN(test_intro);
     RUN(test_usage);
     RUN(test_quota);
     RUN(test_ignorepat);

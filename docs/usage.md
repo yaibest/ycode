@@ -73,3 +73,8 @@
 
 直连的请求不在任何 CLI 的日志里，所以由 ycode 自己记：一个文本任务结束时（`textjob.c` → `uindex.c` 的 `yc_usage_add_direct`），BULK 车道上一个小任务按 `usage-db` 串行写一条：来源 `ycode`（`YC_USRC_YCODE`，枚举末尾加的，库里是 6），档案是它的 id（经会话 `api:<id>` 对上），供应商、模型照它的，价格按 models.dev。统计页来源筛选多一项“YCode 直连”。自测时索引不启动，但直连的记录照样写进测试自己的数据目录。
 
+## 跑腿的（`look_into`，第 26 批，2026-12-23）
+
+- 它们不留会话文件，日志的索引里没有，所以结束时由 core 记一条（`errand.c` 的 `over` → `uindex.c` 的 `yc_usage_add_errand`）：来源还是 Claude 或 Codex，会话是 `errand:<agent>`，这样账号对得上；模型是驱动报的全名，项目是它看的文件夹（上网查的不算在项目里），输入、输出、缓存读、缓存写分开记。
+- 没花 token 就结束的（排队时被停、CLI 没装）不记。
+- 派它的会话的标题栏把它们花的加进“这个会话派出去的”那个数里（`yc_emit_usage`），和它启动的会话一样。

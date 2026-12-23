@@ -247,6 +247,7 @@ chat-card-said = 人说了
 chat-card-back = 交还
 chat-card-progress = 进展
 chat-card-ask = 在问你
+chat-card-look = 派去查的带回来的
 chat-card-dirty = { $n } 个文件未提交
 chat-card-ahead = 分支上 { $n } 个提交
 chat-card-git-late = 改动数没算出来
@@ -310,6 +311,20 @@ chat-own-projects-fail = 没能列出项目：
 chat-own-worktree-now = 正在建工作树
 chat-own-worktree-done = 建了工作树
 chat-own-worktree-fail = 没能建工作树：
+chat-own-look-now = { $n ->
+    [1] 派了一个去查：
+   *[other] 派了 { $n } 个去查
+}
+chat-own-look-done = { $n ->
+    [1] 派了一个去查：
+   *[other] 派了 { $n } 个去查
+}
+chat-own-look-fail = 没能派人去查：
+chat-own-look-back = { $n } 个回来了
+chat-own-look-not = { $n } 个没查到结果
+chat-own-look-not-one = 没查到结果
+chat-own-look-waits = 排队中
+chat-own-look-web = 查网页
 chat-own-ssh-hosts-now = 正在列出服务器
 chat-own-ssh-hosts-done = 列出了 { $n } 台服务器
 chat-own-ssh-hosts-fail = 没能列出服务器：
@@ -364,6 +379,9 @@ chat-own-remember-ask = 提出记住
 chat-own-forget-now = 正在忘掉
 chat-own-forget-done = 忘掉了
 chat-own-forget-fail = 没能忘掉：
+chat-own-intro-now = 正在记下项目是什么
+chat-own-intro-done = 记下了项目是什么
+chat-own-intro-fail = 没能记下项目是什么：
 chat-own-reply-now = 正在回给 { $name }
 chat-own-reply-done = 回给了 { $name }
 chat-own-reply-fail = 没能回复：
@@ -395,6 +413,9 @@ chat-own-ask-threads = 列出会话
 chat-own-ask-roles = 看有谁可以派活
 chat-own-ask-projects = 列出项目
 chat-own-ask-worktree = 建一个工作树
+chat-own-ask-look = 派人去查
+chat-own-ask-look-code = 看代码
+chat-own-ask-look-web = 查网页
 chat-own-ask-other = 用 YCode 的 { $name }
 chat-own-ask-who = 派给
 chat-own-ask-mode = 权限

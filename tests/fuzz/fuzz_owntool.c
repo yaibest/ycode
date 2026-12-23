@@ -31,6 +31,8 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     if (o.thread < 0 || o.wt < 0 || o.job < 0 || o.log < 0 || o.automation < 0 || o.ask < 0) abort();
     check_str(o.host, sizeof o.host); check_str(o.path, sizeof o.path); check_str(o.to, sizeof o.to);
     check_str(o.name, sizeof o.name); check_str(o.line, sizeof o.line); check_str(o.end, sizeof o.end);
+    if (o.nasks < 0 || o.nasks > YC_OWN_ASKS || (o.web >> o.nasks)) abort();
+    for (int i = 0; i < o.nasks; i++) check_str(o.asks[i], sizeof o.asks[i]);
     int tool = yc_own_tool_of(part[0], part[3]);
     if (tool < 0 || tool >= YC_OWN_COUNT) abort();
     yc_own_hands_out(part[1], part[1] ? strlen(part[1]) : 0, tool, part[3]);

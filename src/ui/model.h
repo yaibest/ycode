@@ -52,6 +52,7 @@ typedef struct { char *name, *description, *hint; int group; } ui_command;
 /* a sub-agent of the current turn, as EV_SUMMARY lists it (its row is the item seq) */
 typedef struct {
     int seq, status, steps, tokens;   /* tokens 0: not known */
+    int64_t thread;                   /* an errand's conversation (plan 26: it has no row, seq 0), 0 a sub-agent of the CLI's */
     double started, ended;            /* on yb_now's clock (the core's, R7); ended 0 while it runs */
     char *what, *step;                /* its row's title; the step it is on (or did last), "" none */
 } ui_subagent;
