@@ -744,6 +744,7 @@ void ui_markdown_preview(cui_ctx *ui, const char *text, size_t len, uint64_t key
             test_link[0] = 0;
             ui_open_link(ui, root, path && !clicked_code ? path : "", YB_PATH_LINK, clicked_code, href);
         }
+        if (live) md_tools_view(ui, &mv, text, len);
         if (has_toc && area.w > 0 && body_left >= TOC_ROOM) toc(ui, area, scroll_r, si, area.x + body_left, body_w, pad, pinned_fits);
     }
     (void)p;

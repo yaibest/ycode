@@ -129,6 +129,18 @@ bool md_write_append(void) {   /* Down past a last block that is no paragraph: o
     return yb_md_append(m.t, m.from, &e) && md_write_make(&e);
 }
 
+bool md_write_language(size_t at, const char *lang) {   /* the caret stays when it is in that code */
+    md_doc m;
+    yb_md_edit e;
+    yb_md_block b;
+    if (!md_write_doc(&m) || at > m.d.len) return false;
+    m.from = yb_text_line_of(m.t, md_live_from(at));
+    size_t line = yb_text_line_of(m.t, m.d.caret);
+    yb_md_block_at(m.t, m.from, yb_text_line_of(m.t, at), &b);
+    if (m.d.caret == m.d.anchor && b.kind == YB_MD_FENCED && line >= b.first && line <= b.last) at = m.d.caret;
+    return yb_md_set_language(m.t, m.from, at, lang, &e) && md_write_make(&e);
+}
+
 /* ---- commands ---- */
 
 static const struct { int cmd, key; } KEYS[] = {   /* the shortcuts, in the preview */
@@ -225,6 +237,7 @@ bool ui_md_run(int cmd) {
     if (!ui_md_can() || !md_write_doc(&m)) return false;
     yb_md_edit e;
     bool ok = command(&m, cmd, &e) && md_write_make(&e);
+    if (ok && cmd == UI_MD_CODE_BLOCK && md_live_on()) md_tools_ask_language();
     md_live_refocus();   /* the palette or a menu had the keyboard */
     return ok;
 }
@@ -260,7 +273,9 @@ bool md_write_over(const md_doc *m, size_t a, size_t b, bool (*make)(const md_do
 bool md_write_over_run(size_t a, size_t b, int cmd) {
     md_doc m;
     yb_md_edit e;
-    return md_write_doc(&m) && md_write_over(&m, a, b, command_make, &cmd, &e) && md_write_make(&e);
+    bool ok = md_write_doc(&m) && md_write_over(&m, a, b, command_make, &cmd, &e) && md_write_make(&e);
+    if (ok && cmd == UI_MD_CODE_BLOCK && md_live_on()) md_tools_ask_language();
+    return ok;
 }
 
 bool md_write_in_table(void) {

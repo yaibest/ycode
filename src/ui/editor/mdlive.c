@@ -33,6 +33,7 @@ static struct {
     float want_x;                  /* up and down keep it (window coordinates), < 0 none */
     long reveal;                   /* whose marks show: held while the button is down; -1 none */
     double settle;                 /* after a click: until then too, so the second click of a double one finds the same place */
+    bool over;                     /* the pointer is over the text */
     bool held, follow;             /* selecting with the pointer; the view goes to the caret */
     int clicks;
     size_t word_a, word_b;         /* what a double or triple click took, extended by a drag */
@@ -41,7 +42,7 @@ static struct {
     char preedit[256];
     live_key q[QUEUE];
     int nq, waited;
-    struct { int kind; size_t at, to; bool flag; } later;   /* until the document is open: 1 a caret at `at` (selected to `to`), 2 a task's box */
+    struct { int kind; size_t at, to; bool flag; int cmd; char lang[64]; } later;   /* until the document is open: 1 a caret at `at` (selected to `to`), 2 a task's box, 3 a command there, 4 a fence's language */
     int page; bool page_extend; float page_x, page_y;   /* Page Up or Down: the caret goes to this point once the scrolled view is laid out (page: frames till then; keys wait) */
     bool too_large_told, refocus;
     float seen_y;
@@ -67,6 +68,24 @@ bool md_live_steady(size_t from, size_t to) {
 }
 bool md_live_focused(void) { return md_live_on() && LV.focused; }
 bool md_live_on(void) { return LV.can && LV.on; }
+bool md_live_over(void) { return LV.can && LV.over; }
+bool md_live_held(void) { return LV.held; }
+bool md_live_caret(size_t *at) {
+    kit_editor_doc_info d;
+    if (!md_live_on() || !(LV.focused || md_tools_busy()) || !live_doc(&d) || !d.editable) return false;
+    *at = d.caret;
+    return true;
+}
+void md_live_do(cui_ctx *ui, size_t at, int cmd, const char *lang) {
+    if (!LV.can || LV.len > LIVE_MAX) return;
+    LV.on = true;
+    LV.later.kind = lang ? 4 : 3;
+    LV.later.at = at;
+    LV.later.cmd = cmd;
+    yb_snprintf(LV.later.lang, sizeof LV.later.lang, "%s", lang ? lang : "");
+    LV.refocus = true;
+    cui_request_redraw(ui);
+}
 
 void md_live_wrote(void) {
     if (!LV.on) return;
@@ -429,6 +448,7 @@ static void block_around(cui_ctx *ui, const char *s, size_t len, size_t at, size
 void md_live_pointer(cui_ctx *ui, const md_view *v, const cui_text_pointer *p, cui_id id) {
     if (LV.refocus) { LV.refocus = false; cui_request_component_focus(ui, id); cui_request_redraw(ui); }
     LV.focused = LV.on && p->focused;
+    LV.over = p->over;
     if (!LV.can) return;
     kit_editor_doc_info d;
     bool open = live_doc(&d), extend = (cui_key_mods(ui) & CUI_MOD_SHIFT) != 0, up = false;
@@ -522,6 +542,8 @@ static void waiting_do(cui_ctx *ui) {
     LV.later.kind = 0;
     if (kind == 1) { kit_editor_doc_select(LV.later.to, LV.later.at); LV.upstream = false; }
     if (kind == 2) md_live_task(ui, LV.later.at, LV.later.flag);
+    if (kind == 3) { kit_editor_doc_select(LV.later.at, LV.later.at); LV.upstream = false; ui_md_run(LV.later.cmd); }
+    if (kind == 4) { md_write_language(LV.later.at, LV.later.lang); md_live_refocus(); }
     if (md_paste_waiting()) md_paste_frame(ui);
     if (!LV.on) return;
     if (LV.page && --LV.page == 0) {   /* after a page: the caret at the same place of the view */
@@ -572,7 +594,7 @@ void md_live_begin(cui_ctx *ui, const md_view *v, const char *text, size_t len) 
     if (!live_doc(&d)) { if (LV.on || LV.later.kind) cui_request_redraw(ui); return; }
     if (!LV.on) { LV.reveal = -1; return; }
     double now = cui_time(ui);
-    if (!LV.held && now >= LV.settle) LV.reveal = LV.focused ? (long)d.caret : -1;   /* held: as before the press, so nothing moves under the pointer */
+    if (!LV.held && now >= LV.settle) LV.reveal = LV.focused || md_tools_busy() ? (long)d.caret : -1;   /* held: as before the press, so nothing moves under the pointer */
     else if (!LV.held) cui_request_wakeup(ui, (float)(LV.settle - now) + 0.001f);
     if (LV.follow) {
         if (LV.shown_ver != d.version) cui_request_redraw(ui);   /* once this text is laid out */

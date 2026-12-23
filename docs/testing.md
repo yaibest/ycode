@@ -323,11 +323,12 @@ libnpf 的 `NPF_TEST_STATS_MS=<毫秒>`（`testhooks.h`）每隔这么久在日�
 
 ## 预览里直接编辑 Markdown（第 24 批，2026-12-23）
 
-- `YCODE_SELFTEST_MDLIVE=1`（`tests/run.sh` 第 5 组，场景在 `src/ui/test/mdlivetest.c`）：一张表，每行是起始文字、一串动作（点击、按键、打字、组字、粘贴、选块……）和做完以后应有的文字与光标。输入走真实的事件，剪贴板用测试自己的，不碰系统的。`YCODE_MDLIVE_CASE=<名字的开头>` 只跑几行，并打印每行的结果。
+- `YCODE_SELFTEST_MDLIVE=1`（`tests/run.sh` 第 5 组，场景在 `src/ui/test/mdlivetest.c`）：一张表，每行是起始文字、一串动作（点击、按键、打字、组字、粘贴、选块……）和做完以后应有的文字与光标。输入走真实的事件，剪贴板用测试自己的，不碰系统的。`YCODE_MDLIVE_CASE=<名字,名字>` 只跑这几行（完整的名字），`1/3` 只跑三分之一（几份可以同时跑），都打印每行的结果。
 - `YCODE_MDLIVE_TOUR=<列表文件>`：对列表里的每个真实文件放光标、移动、打一个字母、撤销，除了那个字母，其余字节必须不变。`run.sh` 走 `docs/*.md`；手动走过仓库里的 137 个文件，0 处不同。
 - `tests/bench.sh mdlive`（不在默认的一组里，`MDLIVE_KINDS` 选文档）：在预览里每帧打一个字母，预算是按键到出帧 4 ms。Release，机器有别的负载，p50 / p95：1 MB、每 1 KB 一个标题 2.56 / 3.31 ms；1 MB、每段一个标题 2.79 / 4.00 ms（最大 20.95）；100 KB 没有标题 0.94 / 1.57 ms；1 MB 没有标题 1.50 / 2.19 ms。
 - 82 条在默认窗口、1100×600、900×700 都过；Windows（102windev，MSVC Debug）上 82 条和 `docs/` 的 28 个文件也过。
 - 这一批的全量（12-23，macOS，`JOBS=6`，同时在跑 fuzz）：558 过、6 败。许可证清单没重新生成、设置窗口的行数（多了两行）是这一批的，已改，设置窗口单独重跑过；“a project switched to”“a long request's card fits”、`woke=0`、driven 的 `told=0` 第 21、26、31、34 组随后单独重跑都过，后两个是上面说过的不稳定的。`tools/fuzz.sh replay` 全过；`fuzz_wire`、`fuzz_markdown`、ybase 的 `fuzz_mdedit`、`fuzz_mdhtml` 各 60 s 没有崩溃。
+- 试用后加了表格旁的按钮和代码块的语言列表，多 8 条，共 90 条，默认窗口全过；新的 8 条在 900×700 也过。第 5 组整组过，`fuzz_mdedit` 60 秒没有崩溃，交叉检查过；`mdlive` 每 1 KB 一个标题的那份 p50 1.40、p95 2.74 ms，`mdpreview` 1.16 ms。这部分没有在 Windows 上跑，也没有再跑全量。
 - 真实的输入法要手动试：自测里的组字是直接送的事件，不经过系统的输入法。
 
 ## 真机测试：OrbStack 虚拟机（第 9 批，2026-12-14）

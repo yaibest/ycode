@@ -104,6 +104,7 @@
  *     nav.c       go to definition, find usages
  *     mdlive.c    the Markdown preview edited as it looks: its caret, clicks, keys (the document is the editor's)
  *     mdinsert.c  in that preview: the "/" list that puts in headings, tables.., the toolbar over a selection
+ *     mdtools.c   in that preview: a table's "+" bars and row and column menus, a code block's language
  *     mdpaste.c   in that preview: an address, cells, a web page or a picture pasted as Markdown
  *     mdwrite.c   writing in a Markdown document: Return, Backspace, Tab in the preview, the commands (bold, lists, tables)
  *     mdpreview.c the Markdown preview: the text 880 at most, centered; its outline (dashes, a list on hover, pinned)
@@ -525,6 +526,7 @@ bool ui_picture_submit(int seq, int64_t root, const char *md, unsigned char *raw
 void ui_md_pictured(int seq, const char *made);   /* editor/mdpaste.c: its answer; NULL: not kept */
 void ui_mdpaste_test_clip(const char *html, const unsigned char *png, size_t n);   /* self test: the clipboard's, instead of the system's */
 int ui_mdinsert_test(bool *toolbar, int mark, cui_rect *r);   /* self test: rows of the "/" list shown; the toolbar is, where its button `mark` is */
+int ui_mdtools_test(int part, cui_rect *r);   /* self test: a button around a table or a code block (0 row, 1 column, 2 row menu, 3 column menu, 4 language; w 0: not shown); rows of the language list, 0 shut */
 typedef struct { bool on, focused, fresh, seen; int waiting; size_t caret, anchor, len; float y; } ui_mdlive_state;
 bool ui_mdlive_test(ui_mdlive_state *s);                         /* self test: false: its document is not open */
 void ui_mdlive_test_start(size_t at);                            /* bench: the caret there, the keyboard to it */

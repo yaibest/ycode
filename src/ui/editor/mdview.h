@@ -32,6 +32,10 @@ void md_live_refocus(void);                                                  /* 
 
 bool md_live_where(cui_ctx *ui, size_t at, cui_rect *r);                     /* where an offset is drawn; false: not in view */
 bool md_live_focused(void);
+bool md_live_over(void);                                                     /* the pointer is over the text this frame, no link or button in it */
+bool md_live_held(void);                                                     /* selecting with it */
+bool md_live_caret(size_t *at);                                              /* where the caret is; false: none, or not its keyboard and no list of its own open */
+void md_live_do(cui_ctx *ui, size_t at, int cmd, const char *lang);          /* next frame, the document opened when it is not: the caret there and a UI_MD_* run; cmd -1: the fence there made `lang` */
 bool md_live_steady(size_t from, size_t to);                                 /* the caret is in this section, and in view: what grows above it moves the scroll, not it */
 
 /* ---- mdwrite.c: the document as the rules read it ---- */
@@ -55,11 +59,17 @@ bool md_insert_key(int key, int mods);         /* the list's keys while it shows
 void md_insert_selected(void);                 /* the pointer has selected words */
 void md_insert_view(cui_ctx *ui, cui_rect view);
 
+/* ---- mdtools.c: the buttons around a table and a code block ---- */
+void md_tools_view(cui_ctx *ui, const md_view *v, const char *text, size_t len);   /* in the preview's own area, over its scroll */
+void md_tools_ask_language(void);              /* a code block was put in at the caret: its languages listed */
+bool md_tools_busy(void);                      /* a list of theirs is open: the caret's marks stay shown */
+
 /* ---- mdwrite.c: true: done, nothing left for the editor ---- */
 bool md_write_key(int key, int mods);
 bool md_write_typed(const char *s);
 bool md_write_cell(const char *s, size_t n);   /* s into the table cell the caret is in; false: it is in none */
 bool md_write_append(void);
+bool md_write_language(size_t at, const char *lang);   /* the fence at `at` */
 int md_write_command(int key, int mods);       /* the UI_MD_* bound to it, -1 none */
 bool md_write_in_table(void);
 void md_write_copy_plain(cui_ctx *ui);

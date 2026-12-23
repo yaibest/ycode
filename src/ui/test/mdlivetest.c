@@ -59,10 +59,18 @@ static const live_case CASES[] = {
     { "italic-none", "Hello \n", "click+ Hello\nkey end\nkey cmd+i\ntype big\nkey cmd+i\ntype !", NULL },
     { "code-key", "Hello big world.\n", "dbl big\nkey cmd+shift+e", "Hello `big‸` world.\n" },
     { "link-key", "Hello big world.\n", "dbl big\nkey cmd+k\ntype https://a.b", "Hello [big](https://a.b‸) world.\n" },
+    { "lang-new", "one\n\n", "click+ one\nkey enter\ntype /code\nkey enter\nlangs 1\nshot live-lang\ntype pyth\nkey enter\nlangs 0\ntype x = 1", "one\n\n```python\nx = 1‸\n```\n" },
+    { "lang-esc", "one\n\n", "click+ one\nkey enter\ntype /code\nkey enter\nlangs 1\nkey esc\nlangs 0\nwait 3\ntype x", "one\n\n```\nx‸\n```\n" },
+    { "lang-other", "```js\nab\n```\n", "click+ a\nwait 25\ntool 4\nlangs 1\ntype foolang\nkey enter\nlangs 0\nwait 3\ntype X", "```foolang\naX‸b\n```\n" },
+    { "lang-hover", "one\n\n```js\nab\n```\n", "hover ab\nshot live-lang-hover\ntool 4\nlangs 1\nkey down 2\nkey up\ntype rs\nkey enter\nlangs 0\nwait 3\ntype X", "one\n\n```rust\nX‸ab\n```\n" },
+    { "table-row", "| a | b |\n| --- | --- |\n| c | d |\n", "hover c\nwait 10\nshot live-table-tools\ntool 0\nwait 5\ntype x", "| a | b |\n| --- | --- |\n| c | d |\n| x‸ |  |\n" },
+    { "table-col", "| a | b |\n| --- | --- |\n| c | d |\n", "click+ c\ntool 1\nwait 5\ntype x", "| a | b | x‸ |\n| --- | --- |---|\n| c | d |  |\n" },
+    { "table-row-menu", "| a | b |\n| --- | --- |\n| c | d |\n| e | f |\n", "hover e\ntool 2\nwait 5\nshot live-table-menu\nkey down\nkey enter\nwait 5\ntype x", "| a | b |\n| --- | --- |\n| c | d |\n| x‸ |  |\n| e | f |\n" },
+    { "table-col-menu", "| a | b |\n| --- | --- |\n| c | d |\n", "hover d\ntool 3\nwait 5\nkey down\nkey enter\nwait 5\ntype x", "| a | x‸ | b |\n| --- |---| --- |\n| c |  | d |\n" },
     { "undo-enter", "- one\n- two\n", "click+ one\nkey enter\nkey cmd+z", "- one‸\n- two\n" },
     { "cmd-heading", "one\n", "click+ one\ncmd 8", "## one‸\n" },
     { "cmd-table", "one\n", "click+ one\ncmd 18\ntype a\nkey tab\ntype b\nshot live-table-new", "one\n\n| a | b‸ |  |\n| --- | --- | --- |\n|  |  |  |\n|  |  |  |\n" },
-    { "cmd-code", "one\ntwo\n\nthree\n", "drag one > three\ncmd 17\ntype c", "```c‸\none\ntwo\n\n```\nthree\n" },
+    { "cmd-code", "one\ntwo\n\nthree\n", "drag one > three\ncmd 17\nlangs 1\ntype c\nkey enter", "```c\n‸one\ntwo\n\n```\nthree\n" },
     /* step 3: tables */
     { "cell", "| name | n |\n| --- | --: |\n| ab   | 12 |\n| c | 3 |\n", "click+ ab\ntype X\nshot live-table\nkey tab\ntype 7", "| name | n |\n| --- | --: |\n| abX   | 7‸ |\n| c | 3 |\n" },
     { "cell-bar", "| a | b |\n| --- | --- |\n| c | d |\n", "click+ c\ntype |x", "| a | b |\n| --- | --- |\n| c\\|x‸ | d |\n" },
@@ -266,6 +274,37 @@ static bool step(cui_ctx *ui, const char *line, size_t n) {
         if (T.step == 2) { cui_input_mouse_button(ui, CUI_MOUSE_LEFT, false); T.step = 3; T.wait = 2; return false; }
         return true;
     }
+    if (VERB("hover")) {   /* the pointer over words, the button up */
+        size_t at;
+        cui_rect r;
+        text = kit_editor_text(&len);
+        bool there = text && find_words(text, len, arg, an, false, &at);
+        free(text);
+        if (!there) { fail("no such words", line, n); return true; }
+        if (!ui_mdlive_test_where(ui, at, &r)) { if (++T.times > 60) { fail("not in view", line, n); return true; } return false; }
+        point(ui, r);
+        T.wait = 3;
+        return true;
+    }
+    if (VERB("tool")) {   /* a click on a button around the table or the code */
+        cui_rect r;
+        if (T.step == 0) {
+            ui_mdtools_test(atoi(arg), &r);
+            if (r.w <= 0) { if (++T.times > 60) { fail("no such button", line, n); return true; } return false; }
+            cui_input_mouse_move(ui, r.x + r.w / 2, r.y + r.h / 2);
+            T.step = 1; T.wait = 2;
+            return false;
+        }
+        if (T.step == 1) { cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true); T.step = 2; return false; }
+        if (T.step == 2) { cui_input_mouse_button(ui, CUI_MOUSE_LEFT, false); T.step = 3; T.wait = 2; return false; }
+        return true;
+    }
+    if (VERB("langs")) {   /* the list of languages: open, or shut */
+        cui_rect r;
+        if ((ui_mdtools_test(-1, &r) > 0) == (atoi(arg) > 0)) { T.wait = 3; return true; }
+        if (++T.times > 60) { fail("the list of languages", line, n); return true; }
+        return false;
+    }
     if (VERB("live")) { ui_pref_set(PREF_MD_LIVE, atoi(arg)); return true; }
     if (VERB("links")) { int f, miss; ui_links_test_counts(&f, &miss); if (f - T.links != atoi(arg)) { if (++T.times < 30) return false; fail("links opened", line, n); } return true; }
     if (VERB("seen")) { if (!s.seen) { if (++T.times < 30) return false; fail("the caret is out of view", line, n); } return true; }
@@ -438,7 +477,9 @@ int ui_mdlive_selftest(cui_ctx *ui) {
             if (T.phase == 9) return 0;
             T.at += n + (e ? 1 : 0);
             const char *did = T.at - n - (e ? 1 : 0);
-            if (n > 3 && strstr("cli dbl tri dra pre pul mar", (char[4]){ did[0], did[1], did[2], 0 })) T.wait = 30;   /* the next press is no double click */
+            char verb[4] = { 0 };   /* (not a literal inside strstr: a macro in some libcs, and the commas would split it) */
+            if (n > 3) memcpy(verb, did, 3);
+            if (n > 3 && strstr("cli dbl tri dra pre pul mar", verb)) T.wait = 30;   /* the next press is no double click */
             if (T.wait < 1) T.wait = 1;
             T.step = 0; T.times = 0;
         }
