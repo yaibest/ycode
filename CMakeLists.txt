@@ -203,7 +203,7 @@ endforeach()
 configure_file(src/ui/views/whatsnew_data.c.in ${CMAKE_CURRENT_BINARY_DIR}/whatsnew_data.c @ONLY)
 # core: the server side, on the core thread and its pool (never CUI)
 set(YC_CORE
-    src/core/core.c src/core/clients.c src/core/state.c src/core/projsum.c src/core/store.c src/core/lanes.c src/core/res.c src/core/settings.c
+    src/core/core.c src/core/clients.c src/core/state.c src/core/projsum.c src/core/spaces.c src/core/store.c src/core/lanes.c src/core/res.c src/core/settings.c
     src/core/agent/agents.c src/core/agent/catalog.c src/core/agent/import.c src/core/agent/yahost.c src/core/agent/import_scan.c src/core/agent/handoff.c src/core/agent/modes.c src/core/agent/roles.c src/core/agent/sessfiles.c src/core/agent/roles_json.c src/core/agent/skills.c src/core/agent/skillmd.c src/core/agent/skillinstall.c src/core/agent/skillsoff.c src/core/agent/accounts.c src/core/agent/providers.c src/core/agent/modellist.c src/core/agent/modelmeta_state.c src/core/agent/login.c src/core/agent/textjob.c src/core/agent/direct.c src/core/agent/textparse.c src/core/agent/translate.c src/core/agent/sendtr.c src/core/agent/seltr.c
     src/core/usage/uparse.c src/core/usage/udb.c src/core/usage/uindex.c src/core/usage/uquery.c src/core/usage/qparse.c src/core/usage/quota.c src/core/usage/qcli.c src/core/usage/qsign.c
     src/core/mcp/http.c src/core/mcp/mcp.c src/core/mcp/mcpstate.c src/core/mcp/mcptest.c src/core/mcp/mcpoauth.c
@@ -217,7 +217,7 @@ set(YC_CORE
     )
 # client: what a client of a core keeps and how it reaches a remote one -- the window's, and the phone apps' (plan 17,
 # docs/design/mobile/mobile.md): the copies of resources; the libnpf link is added below with YCODE_NPF
-set(YC_CLIENT src/client/res.c)
+set(YC_CLIENT src/client/res.c src/client/spaces.c)
 # ycode_client (plan 17, docs/mobile.md): the phone apps' library, include/ycode_client.h -- base, proto, os/fs and
 # src/client/ with libnpf, libuv, yyjson and zstd; no core, no CUI. Built here for its tests (ycode_client_unit,
 # ycode_clientcheck); tools/build-client.sh builds it alone (YCODE_CLIENT_ONLY) for iOS and Android
@@ -247,7 +247,7 @@ foreach(icon template color)
 endforeach()
 set(YC_UI
     src/proto/link.c src/ui/link_socket.c src/ui/link_ssh.c   # the link's dispatch: it names both kinds (the core's in process, the UI's socket), so only the app has it
-    src/ui/main.c src/ui/waker.c src/ui/env.c src/ui/model.c src/ui/actions.c src/ui/session.c src/ui/keys.c src/ui/view.c src/ui/settings.c
+    src/ui/main.c src/ui/waker.c src/ui/env.c src/ui/model.c src/ui/actions.c src/ui/session.c src/ui/spaces.c src/ui/keys.c src/ui/view.c src/ui/settings.c
     src/ui/lang/tr.c src/ui/lang/tr_table.c
     src/ui/look/themes_builtin.c src/ui/look/themefile.c src/ui/look/brandmarks.c src/ui/look/kithost.c src/ui/look/brandfill.c src/ui/look/brandicons_table.c
     src/ui/look/fileicons.c src/ui/look/filekinds_table.c src/ui/look/fonts.c src/ui/look/fontface.c src/ui/look/fontlist.c
@@ -259,7 +259,7 @@ set(YC_UI
     src/ui/term/term.c src/ui/term/termpanel.c
     src/ui/tray/tray.c ${CMAKE_BINARY_DIR}/tray_template.c ${CMAKE_BINARY_DIR}/tray_color.c)   # the resident process's tray (`ycode --core`)
 if(YCODE_SELFTEST)
-    list(APPEND YC_UI src/ui/test/selftest.c src/ui/test/servers_test.c src/ui/test/bottests.c src/ui/test/bench.c src/ui/test/record.c src/ui/test/scenes.c)
+    list(APPEND YC_UI src/ui/test/selftest.c src/ui/test/servers_test.c src/ui/test/bottests.c src/ui/test/spacetests.c src/ui/test/bench.c src/ui/test/record.c src/ui/test/scenes.c)
 else()
     list(APPEND YC_UI src/ui/test/none.c)
 endif()
@@ -386,7 +386,7 @@ set(YC_UNIT_OS src/core/lanes.c
      )
 add_executable(ycode_unit ${YCODE_UNIT_TESTS}
                ${YC_PROTO}
-               src/core/store.c src/core/git/gitops.c src/core/fs/formatters.c src/core/fs/refs.c src/core/term/runconfig.c src/core/agent/import.c src/core/agent/handoff.c src/core/agent/textparse.c src/core/agent/roles_json.c src/core/agent/skillmd.c src/core/git/wtname.c src/core/bot/botfiles.c src/core/bot/autocheck.c src/core/bot/toolargs.c src/core/bot/memlines.c src/core/bot/channels.c src/core/bot/ch_telegram.c src/core/bot/ch_test.c src/core/agent/modellist.c src/core/usage/uparse.c src/core/ssh/sshconf.c src/core/ssh/sshwrap.c src/core/ssh/readonly.c src/core/ssh/ownssh.c src/core/ssh/sftp.c src/core/usage/udb.c src/core/usage/uquery.c src/core/usage/qparse.c src/core/usage/qsign.c src/core/update/manifest.c src/core/remote/hostcfg.c src/client/res.c
+               src/core/store.c src/core/git/gitops.c src/core/fs/formatters.c src/core/fs/refs.c src/core/term/runconfig.c src/core/agent/import.c src/core/agent/handoff.c src/core/agent/textparse.c src/core/agent/roles_json.c src/core/agent/skillmd.c src/core/git/wtname.c src/core/bot/botfiles.c src/core/bot/autocheck.c src/core/bot/toolargs.c src/core/bot/memlines.c src/core/bot/channels.c src/core/bot/ch_telegram.c src/core/bot/ch_test.c src/core/agent/modellist.c src/core/usage/uparse.c src/core/ssh/sshconf.c src/core/ssh/sshwrap.c src/core/ssh/readonly.c src/core/ssh/ownssh.c src/core/ssh/sftp.c src/core/usage/udb.c src/core/usage/uquery.c src/core/usage/qparse.c src/core/usage/qsign.c src/core/update/manifest.c src/core/remote/hostcfg.c src/client/res.c src/client/spaces.c
                src/ui/lang/tr.c src/ui/lang/tr_table.c
                ${YC_UNIT_OS}
                src/ui/look/fontface.c src/ui/look/themes_builtin.c src/ui/look/themefile.c src/ui/look/fileicons.c src/ui/look/brandmarks.c src/ui/look/brandfill.c src/ui/look/brandicons_table.c

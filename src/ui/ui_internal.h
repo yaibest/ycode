@@ -10,6 +10,7 @@
  *                 shared with the phone apps (client/client.h has the table)
  *   actions.c     user actions that become core commands, and the dialogs they open
  *   session.c     the window's state, saved and restored: each root's tabs and panes, back and forward
+ *   spaces.c      batch 23: the spaces in the window (ui/spaces.h): the projects last used, which space shows, the commands
  *   keys.c        the shortcut table: the keys menus, the palette and tooltips show
  *   settings.c    the settings (settings.h): values, defaults, the core's copy, what a change does
  *   lang/         the interface's text in the language chosen (tr.h); tr_table.c, tr_ids.h generated from locales/
@@ -107,7 +108,8 @@
  *     tree.c      a layout's geometry as data (tree.h), built each frame; presets.c has A's and C's trees
  *     (split.c, stack.c: ykit's: ykit/split.h, ykit/stack.h)
  *   test/         selftest.c (YCODE_SELFTEST*), bench.c (YCODE_BENCH), record.c (YCODE_RECORD: frames for a video),
- *                 scenes.c (YCODE_SCENE: the website's scenes), bottests.c (the bots' self tests of batch 21)
+ *                 scenes.c (YCODE_SCENE: the website's scenes), bottests.c (the bots' self tests of batch 21),
+ *                 spacetests.c (the spaces' of batch 23)
  *
  * Every part reads the read model (M) and acts only through actions.c. ui/ never includes
  * core/: it reaches the core through proto/ (msg.h, link.h) only (tools/check-deps.sh). */
@@ -116,6 +118,7 @@
 
 #include "proto/msg.h"
 #include "ui/model.h"
+#include "ui/spaces.h"
 #include <ykit/metrics.h>
 #include <ykit/theme.h>
 #include <ykit/look.h>
@@ -312,6 +315,8 @@ bool ui_picker_test_has_keys(void);   /* a file opened: quick open lists it firs
 void ui_picker(cui_ctx *ui, float width);        /* the card, in the main card's top layer */
 void ui_picker_test_query(const char *q);
 int ui_picker_test_hits(void);
+int ui_picker_test_projects(int64_t *first);
+void ui_picker_test_sel(int at);
 void ui_picker_test_enter(void);   /* a line icon on a hover fill; true when clicked */
 /* a row painted cut (rect: last frame's, inset: its band's from the row's ends) shows whole while
  * hovered: paint again on a card over its neighbours, need_w wide, growing in */
@@ -660,6 +665,7 @@ enum { UI_K_NONE = 0, UI_K_NEW_THREAD, UI_K_GO_TO_FILE, UI_K_COMMANDS, UI_K_FIND
        UI_K_ZOOM_IN, UI_K_ZOOM_OUT, UI_K_ZOOM_RESET,   /* the interface's size (PREF_UI_ZOOM) */
        UI_K_TRANSLATE_SEL,   /* the selection translated (translation-select.md SL1: the conversation, the editor, a terminal) */
        UI_K_DESK,            /* plan 19: the remote desktop's page and back (ui/desk/deskui.c) */
+       UI_K_LAST_PROJECT,    /* batch 23: the project before this one (spaces.c) */
        UI_K_COUNT };
 const char *ui_keys(int k);                      /* "⇧⌘P" (macOS) or "Ctrl+Shift+P"; NULL for none (UI_K_NONE) */
 const char *ui_tip(const char *label, int k);    /* "label  keys", for a tooltip */
@@ -887,6 +893,8 @@ bool ui_sidebar_floats(cui_ctx *ui, float rail);     /* dock.c: the sidebar floa
 int ui_dock_mode(cui_ctx *ui);                       /* which this frame */
 void ui_dock_rail(cui_ctx *ui);                      /* the rail's column (nothing when it does not show) */
 float ui_dock_rail_width(cui_ctx *ui);               /* its width now (opening, closing: on the way) */
+void ui_project_initials(const ui_project *p, char out[8]);   /* two letters of its name, for a small badge */
+void ui_home_path(const char *path, char *out, size_t cap);   /* the home folder as "~" */
 void ui_dock_open(int64_t project);                  /* a tile clicked: its thread waiting longest, else as its row */
 int ui_dock_test_rail(cui_ctx *ui);                  /* self test: tiles prepared last frame, 0 when it was not built */
 bool ui_dock_test_card(void);                        /* self test: its hover card open, as the rail saw it */

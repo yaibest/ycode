@@ -1,6 +1,6 @@
 ## Quick open, the command palette, go to line, definitions and usages (views/picker.c)
 
-picker-placeholder = Go to a file;  : a line,  @ a symbol,  > a command
+picker-placeholder = Go to a file;  : a line,  @ a symbol,  # a project,  > a command
 picker-recent = Recently opened
 picker-files = { $n ->
     [one] { $n } file
@@ -14,6 +14,11 @@ picker-commands = { $n ->
     [one] { $n } command
    *[other] { $n } commands
 }
+picker-projects = { $n ->
+    [one] { $n } project
+   *[other] { $n } projects
+}
+picker-no-project = No matching project
 picker-symbols = { $n ->
     [one] { $n } symbol
    *[other] { $n } symbols

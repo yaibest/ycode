@@ -3234,6 +3234,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             free(prompt);
             break;
         }
+        if (yb_now() - S.step_t > 1.5 && selftest_spaces(ui)) break;   /* batch 23: spacetests.c */
         if (yb_now() - S.step_t > 1.5 && selftest_bots()) break;   /* batch 21: bottests.c */
         if (getenv("YCODE_SELFTEST_BOTTG") && yb_now() - S.step_t > 1.5) {
             /* a channel (docs/bots.md), against tests/mock_telegram.py (YCODE_NET_TEST_MAP): a Telegram channel set with

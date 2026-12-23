@@ -24,7 +24,7 @@
 enum {
     EV_NONE = 0,
     EV_PROJECT,        /* project, s1 name, s2 path, i1 its folder's root (the key of its resources), i3 its place among the projects (CMD_PROJECT_MOVE),
-                        * s3 its tile's name (CMD_PROJECT_ICON "=text"), NULL its initials */
+                        * s3 its tile's name (CMD_PROJECT_ICON "=text"), NULL its initials; ver its space (EV_SPACES, batch 23), 0 none */
     EV_PROJECT_GONE,   /* project */
     EV_THREAD,         /* thread, project, s1 title, s2 agent id, i1 status, s3 branch, s4 worktree path, i2 last saved (Unix seconds as a uint32: to 2106),
                           i3 its folder's root: threads on one folder share its resources; ver its parent thread, seq the parent's
@@ -175,13 +175,18 @@ enum {
     EV_SRV_LINK,       /* plan 22 (servers.md SV15): CMD_SRV_LINK BEGIN's answer, to that window: seq as asked; i1 1: s1 ssh's arguments
                           (options, the target last), s2 the environment's entries for its askpass, \x1f between each; i1 0: i2 why
                           (YC_SSH_*), s1 ssh's line or a YC_T id (may be NULL) */
+    EV_SPACES,         /* batch 23 (docs/design/product/spaces.md SP2): every space, first to last: blob a line each "id \t name \n", empty with
+                          none; before the EV_PROJECTs of a greeting, then whenever one changes. A core of before has never sent it:
+                          the window shows nothing of spaces */
+    EV_SPACE_DONE,     /* batch 23: CMD_SPACE's answer, to the client that asked: seq its, ver the space (NEW: its new id), i1
+                          YC_SPACE_OK or why not */
     EV_KINDS           /* not a kind: the count, for proto/route.c's table */
 };
 
 /* UI -> core */
 enum {
     CMD_NONE = 100,
-    CMD_ADD_PROJECT,       /* s1 path */
+    CMD_ADD_PROJECT,       /* s1 path; ver the space it goes into (batch 23), 0 none (one set aside: back in its own) */
     CMD_REMOVE_PROJECT,    /* project */
     CMD_NEW_THREAD,        /* project, s1 agent id, i1 use worktree, s2 its first message, s3 that message's files (as CMD_PROMPT's s2),
                               s4 the draft's choices of the agent's options, JSON {"model": "opus", ...}, in effect from the first turn:
@@ -387,6 +392,10 @@ enum {
     CMD_SRV_FILE,          /* plan 22 step 4 (core/ssh/sshfile.c): files on a server, i1 YC_SRVF_*: UPLOAD s1 the server's id, s2 the path there, s3
                               the one on this core's machine, i2 1 replaces what is there; DOWNLOAD the same the other way; MKDIR s2; RENAME s2 to
                               s3; REMOVE s2 (a file, a link, an empty folder); STOP i2 a transfer's id; CLEAR i2 an ended one's, 0 all */
+    CMD_SPACE,             /* batch 23 (spaces.md SP2): a space, seq the client's (EV_SPACE_DONE), i1 YC_SPACE_*: NEW s1 its name, s2 its projects,
+                              JSON [id, ...] (NULL none), base the space it goes before (0 last); RENAME ver, s1; MOVE ver, base; SET ver,
+                              s2: its projects are these; DISBAND ver: its projects in none */
+    CMD_PROJECT_SPACE,     /* batch 23: project, ver the space it goes into (0 none), base the project it goes before (0 last) */
     CMD_KINDS              /* not a kind: the count, for proto/route.c's scope table */
 };
 
@@ -492,6 +501,14 @@ enum { TS_PENDING = 0, TS_RUNNING, TS_DONE, TS_FAILED, TS_SKIPPED };
 enum { FILE_TEXT = 0, FILE_BINARY, FILE_IMAGE, FILE_LARGE };   /* FILE_LARGE: text over 1 MB, read by line */
 /* thread status */
 enum { TH_IDLE = 0, TH_STARTING, TH_RUNNING, TH_ERROR };
+
+/* batch 23: CMD_SPACE's i1; EV_SPACE_DONE's i1. The names: characters of UTF-8, trimmed, no control ones, none twice (ASCII
+ * case aside); past YC_SPACES_MAX a new one is refused */
+enum { YC_SPACE_NEW = 0, YC_SPACE_RENAME, YC_SPACE_MOVE, YC_SPACE_SET, YC_SPACE_DISBAND };
+enum { YC_SPACE_OK = 0, YC_SPACE_BAD_NAME, YC_SPACE_TAKEN, YC_SPACE_FULL, YC_SPACE_GONE };
+#define YC_SPACES_MAX 64
+#define YC_SPACE_NAME 40
+#define YC_SPACE_IDS 1024          /* projects a CMD_SPACE names at most; past them the rest are left out */
 
 /* MOVE: s2 the new path (as RENAME's, its folder may differ). COPY: s1 inside the folder, IMPORT: s1 an absolute path from
  * outside (dropped on the tree); both go into the folder s2 ("" the root) under a name not taken ("a 2.txt") */

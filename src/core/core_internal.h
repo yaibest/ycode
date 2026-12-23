@@ -8,6 +8,7 @@
  *   core.c            the loop, command dispatch, startup and shutdown; the in-process link (proto/link.h)
  *   state.c           projects, threads, items, the event API below
  *   projsum.c         EV_PROJECT_SUMMARY: what each project's threads are at, counted again at a loop turn's end (batch 14)
+ *   spaces.c          batch 23: the spaces (groups of projects), CMD_SPACE, CMD_PROJECT_SPACE, EV_SPACES
  *   store.c           SQLite persistence (items upserted, WAL; the hot statements kept prepared)
  *   lanes.c           the core's lanes on the thread pool (os/sched.h): every job goes through them, never uv_queue_work
  *   res.c             resources (res.h): who subscribes to which key, computing them, versions, EV_RES
@@ -338,6 +339,7 @@ typedef struct yc_project {
     int sort_order;                        /* its place among the projects (CMD_PROJECT_MOVE; EV_PROJECT i3) */
     char *icon;                            /* D6: the person's picture (a whole path), "-" its initials, NULL found in its folder;
                                             * "=text" a name of the person's in place of its initials (12-10, EV_PROJECT s3) */
+    int64_t space;                         /* batch 23: the space it is in (spaces.c; EV_PROJECT ver), 0 none */
     /* EV_PROJECT_SUMMARY (projsum.c): what was last sent, and whether to count again at the end of this turn of the loop */
     int sum_running, sum_waiting, sum_review, sum_error;
     char *sum_list;
@@ -669,6 +671,14 @@ const char *yc_root_path(int64_t id);          /* NULL: no such root */
 bool yc_root_in_use(int64_t id);               /* a project's folder, or a thread's worktree, now */
 int64_t yc_root_project(int64_t root);         /* the project it is of (its folder, or a worktree of it), 0 none */
 void yc_emit_project(yc_project *p);
+void yc_project_place(int64_t id, int64_t before);   /* core.c: CMD_PROJECT_MOVE; the ones whose place changed told */
+/* spaces.c (batch 23) */
+void yc_spaces_load(void);
+void yc_spaces_emit(void);
+bool yc_space_known(int64_t id);
+void yc_space_cmd(const yc_msg *m);           /* CMD_SPACE */
+void yc_project_space_cmd(const yc_msg *m);   /* CMD_PROJECT_SPACE */
+bool yc_project_into_space(yc_project *p, int64_t space);   /* true when it moved: kept, not told yet */
 void yc_emit_thread(yc_thread *t);
 void yc_set_status(yc_thread *t, int status);
 void yc_save_thread(yc_thread *t);

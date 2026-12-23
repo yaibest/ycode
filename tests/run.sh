@@ -68,12 +68,12 @@ else echo "FAIL  rename() used (yb_fs_rename replaces on Windows too)"; head -5 
 bad=$(cd "$ROOT" && grep -rnE 'KIT_AT_ONCE\(cui_time' src/ui --include='*.c' | grep -vE 'since = KIT_AT_ONCE\(cui_time')
 if [ -z "$bad" ]; then echo "ok    placeholders fade in from when the wait began"
 else echo "FAIL  KIT_AT_ONCE(cui_time(ui)) each frame"; head -5 <<<"$bad"; keep_out $LINENO; fail=1; fi
-# T2: every self-test option (YCODE_SELFTEST_<NAME> in selftest.c, bottests.c) is run here, by its whole name or as sock's <scenario>;
+# T2: every self-test option (YCODE_SELFTEST_<NAME> in selftest.c, bottests.c, spacetests.c) is run here, by its whole name or as sock's <scenario>;
 # the ones only for looking by hand are listed with why
 manual="NPFBENCH CLAIM ENVGO_DROP DIRECTREAL REMOTEBENCH UPDATE SYNTAXES_MANY SNAPONLY STARTFRAMES LAYOUTSHOTS KITSHOTS STILL MCP_REAL STICKY_Y REALDISPATCH REALBG REALBGAGENT REALPROBE REALG7 REALKEEP REALUSAGE REALMCPHTTP TERMDUMP REALPI REALREVIEW REALSTEER DESK DESKHOST DESK_LAYOUT DESK_HOLD DESK_NO_TERM DESK_DROP BOTREAL BOTWATCH BOTMEET"   # BOTREAL, BOTWATCH, BOTMEET: a bot on a real agent, costs turns (docs/bots.md); DESK_DROP: tests/desk-account-check.sh; DESK, DESKHOST, DESK_LAYOUT: tests/desk-ui-check.sh and desk-host-check.sh run them (below: "desk"); DESK_HOLD, DESK_NO_TERM: another machine as the host, by hand (docs/remote.md);    # CLAIM: a claim code from a platform's page, by hand (docs/remote.md); ENVGO_DROP: tools/orb-e2e.sh breaks the connection under it; DIRECTREAL: a real endpoint asked directly (docs/testing.md); REALPI: the real pi, REALREVIEW the real agy, REALSTEER the real omp (docs/testing.md); UPDATE: tools/test-update.sh runs it (a packaged app, by hand when releasing: docs/release-runbook.md); SYNTAXES_MANY: SYNTAXES with 70 files, for a small window's shot of the list; TERMDUMP: TERMATTACH prints the terminal when it gives up (debugging); REALDISPATCH: real agents dispatch a named role, costs turns (docs/testing.md); STICKY_Y: the tree scrolled that far for STICKY's shot (a long list looked at by hand); MCP_REAL: a real agent, costs a turn; SNAPONLY: a copied data folder's restore, looked at; STARTFRAMES: the first frames' shots; LAYOUTSHOTS: tools/shot-diff.sh's pictures (batch 14: the layout refactor compared byte for byte); KITSHOTS: tools/scene-shots.sh's (batch 18 step 4: the parts moved into YKit); STILL: animations off for a scene of tools/kit.scenes
 unrun=""
-for n in $(grep -ohE 'YCODE_SELFTEST_[A-Z0-9_]+' "$ROOT/src/ui/test/selftest.c" "$ROOT/src/ui/test/bottests.c" | sort -u | sed 's/^YCODE_SELFTEST_//'); do
-    grep -qE "^[^#]*YCODE_SELFTEST_$n\b|^sock \"[^\"]*\" $n " "$0" || [[ " $manual " == *" $n "* ]] || unrun="$unrun $n"
+for n in $(grep -ohE 'YCODE_SELFTEST_[A-Z0-9_]+' "$ROOT/src/ui/test/selftest.c" "$ROOT/src/ui/test/bottests.c" "$ROOT/src/ui/test/spacetests.c" | sort -u | sed 's/^YCODE_SELFTEST_//'); do
+    grep -qE "^[^#]*YCODE_SELFTEST_$n\b|^sock \"[^\"]*\" $n |^spaces $n " "$0" || [[ " $manual " == *" $n "* ]] || unrun="$unrun $n"
 done
 if [ -z "$unrun" ]; then echo "ok    every self-test option is run here"
 else echo "FAIL  self-test options never run by tests/run.sh:$unrun"; keep_out $LINENO; fail=1; fi
@@ -186,6 +186,20 @@ exit $fail
 }
 
 #@@ groups
+#@ group 36
+# batch 23, spaces (spacetests.c; docs/design/product/spaces.md): a scenario a variable, its value a folder for its projects
+spaces() {   # spaces <NAME> <size> <the line it must say>
+    rm -rf "$WORK/spacedirs"; mkdir -p "$WORK/spacedirs"
+    fresh
+    out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" \
+          YCODE_WINDOW=$2 YCODE_SELFTEST_FILE=README.md "YCODE_SELFTEST_$1=$WORK/spacedirs" "$BIN" 2>&1)
+    if grep -q "$3" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+    then echo "ok    spaces: $1 at $2"
+    else echo "FAIL  spaces: $1 at $2"; grep "selftest: \|gave up\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
+    rm -rf "$WORK/spacedirs"
+}
+# PROJJUMP (SP8): "#" finds one of 40 projects; a plain query lists projects after the files; back to the last project
+spaces PROJJUMP 1100x600 "selftest: projjump found=1 went=1 back=1 again=1 after=1 order=1 ms=1"
 #@ group 1
 fresh
 run "turn, permission, plan, diff"

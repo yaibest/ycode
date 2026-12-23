@@ -94,6 +94,16 @@ static void initials(const char *name, char out[8]) {
     out[n] = 0;
 }
 
+void ui_project_initials(const ui_project *p, char out[8]) { initials(p->name, out); }
+
+void ui_home_path(const char *path, char *out, size_t cap) {
+    const char *home = getenv("HOME");
+    size_t hl = home ? strlen(home) : 0;
+    if (!path) path = "";
+    if (hl > 1 && !strncmp(path, home, hl) && (path[hl] == '/' || !path[hl])) yb_snprintf(out, cap, "~%s", path + hl);
+    else yb_snprintf(out, cap, "%s", path);
+}
+
 static void tile_of(cui_ctx *ui, const ui_project *p, kit_tile *t, bool hovered, cui_color under) {
     memset(t, 0, sizeof *t);
     t->key = p->id;
@@ -338,10 +348,7 @@ static bool card_body(cui_ctx *ui, const ui_project *p, float max_h) {
         h.t.fx = 0;
         yb_snprintf(h.name, sizeof h.name, "%s", p->label && *p->label ? p->label : p->name ? p->name : "");
         if (p->label && *p->label && p->name) yb_snprintf(h.name, sizeof h.name, "%s", p->name);
-        const char *home = getenv("HOME"), *path = p->path ? p->path : "";
-        size_t hl = home ? strlen(home) : 0;
-        if (hl > 1 && !strncmp(path, home, hl) && (path[hl] == '/' || !path[hl])) yb_snprintf(h.path, sizeof h.path, "~%s", path + hl);
-        else yb_snprintf(h.path, sizeof h.path, "%s", path);
+        ui_home_path(p->path, h.path, sizeof h.path);
         kit_painted(ui, "card-head", CUI_FILL, CUI_PX(CARD_HEAD_TILE + 12), paint_card_head, &h, sizeof h);
     }
     bool any = false, picked = false, counting = false;

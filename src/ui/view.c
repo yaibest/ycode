@@ -30,6 +30,7 @@ static void shortcuts(cui_ctx *ui) {
     if (ui_key(ui, UI_K_FIND_IN_FILES)) { M.sidebar_view = VIEW_SEARCH; M.sidebar_shown = true; ui_search_focus(); }
     if (ui_key(ui, UI_K_FORWARD)) ui_nav_forward();   /* back and forward (session.c), from the editor too */
     else if (ui_key(ui, UI_K_BACK)) ui_nav_back();
+    if (!kit_editor_focused() && ui_key(ui, UI_K_LAST_PROJECT)) ui_project_go_back();   /* (from the message box too) */
     if (cui_wants_keyboard(ui)) return;
     static const int views[3] = { UI_K_VIEW_FILES, UI_K_VIEW_SEARCH, UI_K_VIEW_GIT };
     for (int i = 0; i < 3; i++)

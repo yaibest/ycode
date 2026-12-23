@@ -17,7 +17,7 @@ static int newer;       /* yc_store_newer: the schema of a database a newer buil
 
 /* the schema migrate() brings a database to. A database of a higher one comes from a newer build (an update undone,
  * or an older copy started): it is not opened at all, as a write by this build could break what the newer one keeps */
-#define STORE_VERSION 38
+#define STORE_VERSION 39
 #define STORE_BACKUPS 2              /* copies kept from before a migration (backup/state-v<N>.sqlite); the oldest goes */
 #define STORE_BACKUP_MAX (1LL << 30) /* a database bigger than this is migrated without a copy (the time, the disk) */
 
@@ -463,8 +463,16 @@ static void migrate(void) {
         "CREATE INDEX IF NOT EXISTS bot_asks_bot ON bot_asks(bot_id, state)",
         "PRAGMA user_version = 38",
     };
-    if (user_version() < 38) migrate_to(38, to38, sizeof to38 / sizeof to38[0]);
-    assert(STORE_VERSION == 38 && "store.c: STORE_VERSION is the last step's");
+    if (user_version() < 38 && !migrate_to(38, to38, sizeof to38 / sizeof to38[0])) return;
+    /* 39 (batch 23, docs/design/product/spaces.md SP2): spaces, groups of projects in the person's order (an id never used
+     * again: a window remembers what it looked at by it), and the one a project is in, 0 none */
+    static const char *const to39[] = {
+        "CREATE TABLE IF NOT EXISTS spaces(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, sort_order INTEGER NOT NULL, created INTEGER NOT NULL)",
+        "ALTER TABLE projects ADD COLUMN space_id INTEGER NOT NULL DEFAULT 0",
+        "PRAGMA user_version = 39",
+    };
+    if (user_version() < 39) migrate_to(39, to39, sizeof to39 / sizeof to39[0]);
+    assert(STORE_VERSION == 39 && "store.c: STORE_VERSION is the last step's");
 }
 
 /* C7: a deleted thread's items, YC_PURGE_ROWS at a time (a small write on the loop), then the thread itself (its
@@ -1316,10 +1324,10 @@ void yc_store_load(const yc_store_load_cb *cb, void *u) { yc_store_load_project(
 
 /* project 0: every project shown and its threads (startup); else that one's alone (one taken back) */
 void yc_store_load_project(int64_t project, const yc_store_load_cb *cb, void *u) {
-    sqlite3_stmt *st = prep("SELECT id, name, path, sort_order, icon FROM projects WHERE deleted = 0 AND (?1 = 0 OR id = ?1) ORDER BY sort_order, id");
+    sqlite3_stmt *st = prep("SELECT id, name, path, sort_order, icon, space_id FROM projects WHERE deleted = 0 AND (?1 = 0 OR id = ?1) ORDER BY sort_order, id");
     if (st) sqlite3_bind_int64(st, 1, project);
     while (st && sqlite3_step(st) == SQLITE_ROW) {
-        yc_project_row p = { sqlite3_column_int64(st, 0), col(st, 1), col(st, 2), sqlite3_column_int(st, 3), col(st, 4) };
+        yc_project_row p = { sqlite3_column_int64(st, 0), col(st, 1), col(st, 2), sqlite3_column_int(st, 3), col(st, 4), sqlite3_column_int64(st, 5) };
         cb->project(u, &p);
     }
     sqlite3_finalize(st);
@@ -1469,7 +1477,8 @@ void yc_store_set_bot_low(int64_t id, bool low) {
 }
 
 void yc_store_project_order(const int64_t *ids, int n) {
-    exec("BEGIN");
+    bool own = sqlite3_get_autocommit(db) != 0;   /* (inside a caller's transaction: part of it) */
+    if (own) exec("BEGIN");
     sqlite3_stmt *st = prep("UPDATE projects SET sort_order = ? WHERE id = ?");   /* (a move now and then: not kept) */
     for (int i = 0; i < n && st; i++) {
         sqlite3_reset(st);
@@ -1477,7 +1486,51 @@ void yc_store_project_order(const int64_t *ids, int n) {
         if (sqlite3_step(st) != SQLITE_DONE) fprintf(stderr, "ycode: sqlite step: %s\n", sqlite3_errmsg(db));
     }
     if (st) sqlite3_finalize(st);
-    exec("COMMIT");
+    if (own) exec("COMMIT");
+}
+
+/* ---- spaces (batch 23) ---- */
+
+void yc_store_load_spaces(void (*space)(void *u, int64_t id, const char *name), void *u) {
+    sqlite3_stmt *st = prep("SELECT id, name FROM spaces ORDER BY sort_order, id");
+    while (st && sqlite3_step(st) == SQLITE_ROW) space(u, sqlite3_column_int64(st, 0), col(st, 1));
+    sqlite3_finalize(st);
+}
+
+int64_t yc_store_add_space(const char *name) {
+    sqlite3_stmt *st = prep("INSERT INTO spaces(name, sort_order, created) VALUES(?, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM spaces), ?)");
+    bind_text(st, 1, name); sqlite3_bind_int64(st, 2, (sqlite3_int64)time(NULL));
+    int rc = st ? sqlite3_step(st) : SQLITE_ERROR;
+    if (rc != SQLITE_DONE) fprintf(stderr, "ycode: sqlite step: %s\n", sqlite3_errmsg(db));
+    sqlite3_finalize(st);
+    return rc == SQLITE_DONE ? sqlite3_last_insert_rowid(db) : 0;
+}
+
+void yc_store_rename_space(int64_t id, const char *name) {
+    sqlite3_stmt *st = prep("UPDATE spaces SET name = ? WHERE id = ?");
+    bind_text(st, 1, name); sqlite3_bind_int64(st, 2, id);
+    step_done(st);
+}
+
+void yc_store_space_place(int64_t id, int order) {
+    sqlite3_stmt *st = prep("UPDATE spaces SET sort_order = ? WHERE id = ?");
+    sqlite3_bind_int(st, 1, order); sqlite3_bind_int64(st, 2, id);
+    step_done(st);
+}
+
+void yc_store_delete_space(int64_t id) {   /* (a set-aside project's row too: added again, it is in none) */
+    sqlite3_stmt *st = prep("UPDATE projects SET space_id = 0 WHERE space_id = ?");
+    sqlite3_bind_int64(st, 1, id);
+    step_done(st);
+    st = prep("DELETE FROM spaces WHERE id = ?");
+    sqlite3_bind_int64(st, 1, id);
+    step_done(st);
+}
+
+void yc_store_project_space(int64_t project, int64_t space) {
+    sqlite3_stmt *st = prep("UPDATE projects SET space_id = ? WHERE id = ?");
+    sqlite3_bind_int64(st, 1, space); sqlite3_bind_int64(st, 2, project);
+    step_done(st);
 }
 
 void yc_store_project_icon(int64_t id, const char *icon) {

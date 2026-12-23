@@ -44,7 +44,7 @@ static char revoked_env[24];   /* an environment that revoked this device: its c
 static bool cache_kind(int kind) {
     switch (kind) {
     case EV_PROJECT: case EV_PROJECT_GONE: case EV_THREAD: case EV_THREAD_GONE: case EV_SUMMARY: case EV_MARKS:
-    case EV_PROJECT_SUMMARY: case EV_STATUS: case EV_USAGE: case EV_BOT: case EV_BOT_GONE:
+    case EV_SPACES: case EV_PROJECT_SUMMARY: case EV_STATUS: case EV_USAGE: case EV_BOT: case EV_BOT_GONE:
         return true;
     default:
         return false;

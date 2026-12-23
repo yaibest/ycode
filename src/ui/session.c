@@ -284,6 +284,7 @@ static char *state_json(void) {
     yyjson_mut_obj_add_val(d, root, "last", last);
     write_folds(d, root);
     ui_notes_save(d, root);   /* F8: the diff notes */
+    ui_spaces_save(d, root);   /* batch 23 */
     char *ok = ui_term_approvals();   /* the run configurations agreed to */
     if (ok && *ok) yyjson_mut_obj_add_strcpy(d, root, "run_approved", ok);
     free(ok);
@@ -553,6 +554,7 @@ static void note_shown(void) {
 void ui_session_frame(cui_ctx *ui) {
     if (held) return;
     switch_root(true);
+    ui_spaces_frame(ui);
     if (ui_lay()->focus_last) note_shown();
     hist_note();
     double now = cui_time(ui);
@@ -608,6 +610,7 @@ void ui_session_reset(void) {
     S.noted_page = S.seen_root = 0;
     place_free(&S.seen);
     memset(&S.seen, 0, sizeof S.seen);
+    ui_spaces_reset();
 }
 
 void ui_session_restore(const char *json) {
@@ -630,6 +633,7 @@ void ui_session_restore(const char *json) {
     ui_term_approvals_load(yyjson_get_str(yyjson_obj_get(root, "run_approved")));
     ui_notes_load(yyjson_obj_get(root, "notes"));   /* F8 */
     read_folds(yyjson_obj_get(root, "folds"));
+    ui_spaces_load(root);
     int64_t project = yyjson_get_sint(yyjson_obj_get(root, "project"));
     const char *live = yyjson_get_str(yyjson_obj_get(root, "root_path"));
     if (!live && project > 0 && model_project(project)) live = model_project(project)->path;   /* version 2 */

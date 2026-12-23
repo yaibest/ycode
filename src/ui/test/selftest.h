@@ -18,6 +18,8 @@ void selftest_done(const char *name);              /* a scenario's variable clea
 bool selftest_shooting(void);                      /* a shot asked for, not taken yet */
 /* bottests.c: batch 21's scenarios (BOTFULL, BOTCAP, ...): one asked for goes a step (true), false none */
 bool selftest_bots(void);
+/* spacetests.c: batch 23's (PROJJUMP, SPACEDOCK, ...), the same */
+bool selftest_spaces(cui_ctx *ui);
 /* servers_test.c: YCODE_SELFTEST_SERVERS, called each frame (busy: a screenshot is waited for): 1 done, -1 failed, 0 going */
 int ui_servers_selftest(bool busy);
 /* scenes.c: YCODE_SCENE, the website's scenes, run instead of the self test's steps */

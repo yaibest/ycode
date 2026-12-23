@@ -4,6 +4,7 @@
 
 #include "proto/msg.h"
 #include "proto/items.h"   /* yc_review */
+#include "client/spaces.h"   /* YCS_NAME_CAP */
 #include "syntax/lint.h"   /* yb_problem */
 #include "base/util.h"
 #include <cui/cui.h>
@@ -174,6 +175,7 @@ typedef struct {
     int where_base;
     char where_ref[128];
     int64_t bot;                  /* a bot's folder: the bot (EV_PROJECT's i2), 0 none */
+    int64_t space;                /* batch 23: the space it is in (EV_PROJECT's ver), 0 none; read by ui_space_of (one not known: none) */
     int order;                    /* its place among the projects (EV_PROJECT's i3): M.projects is kept in it */
     int64_t last_shown;           /* 12-11, the workbench: the thread the window last showed in it, 0 its blank page (session.c
                                    * keeps it by its folder; ui_project_focus goes back to it when nothing in it needs the person) */
@@ -184,6 +186,8 @@ typedef struct {
     char *sum_list;               /* its threads stopped on an error, waiting, running, to review: "thread \t e|w|u|r \t time \t title" lines (msg.h EV_PROJECT_SUMMARY), NULL none */
     bool cached;                  /* batch 9: from a remote environment's display cache, not confirmed yet */
 } ui_project;
+
+typedef struct { int64_t id; char name[YCS_NAME_CAP]; } ui_space;   /* batch 23: a space (EV_SPACES), in their order */
 
 typedef struct {                  /* a bot (EV_BOT), the core's record's copy */
     int64_t id, project;          /* project 0: its folder being made */
@@ -457,6 +461,10 @@ typedef struct {
         char *home;               /* the core's home folder (paths shown with "~" by it, not by this machine's) */
         double clock_skew;        /* the core's clock less this one's, seconds (R7: "3 minutes ago" by the core's time) */
     } core;
+    /* batch 23, spaces (ui/spaces.h): known once the core sent them (an older core never does: nothing of them shows) */
+    ui_space spaces[YC_SPACES_MAX];
+    int nspaces;
+    bool spaces_known;
     /* toasts to show this frame */
     char *toast_text;
     int toast_tone;

@@ -15,6 +15,7 @@ static int checks, failed;
 #define CHECK(c) do { checks++; if (!(c)) { failed++; printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); } } while (0)
 
 extern long yc_items_saved;
+extern yc_queue *yc_core_out;   /* (core.c: what goes to the window) */
 
 /* SC19 (core/state.c): what a running command prints is not written until it ends, then whole */
 
@@ -119,6 +120,96 @@ static void test_lanes(void) {
     CHECK(p95 <= 0.05);
 }
 
+/* batch 23: spaces -- the commands as a client's, what is kept, and what a later start reads back */
+static void space_cmd(int what, int64_t id, const char *name, const char *ids, int64_t before) {
+    yc_msg *m = yc_msg_new(CMD_SPACE);
+    m->i1 = what; m->ver = (uint64_t)id; m->base = (uint64_t)before;
+    m->s1 = yb_strdup(name); m->s2 = yb_strdup(ids);
+    yc_core_handle(m);
+    yc_msg_free(m);
+}
+static void into(int64_t project, int64_t space, int64_t before) {
+    yc_msg *m = yc_msg_new(CMD_PROJECT_SPACE);
+    m->project = project; m->ver = (uint64_t)space; m->base = (uint64_t)before;
+    yc_core_handle(m);
+    yc_msg_free(m);
+}
+static struct { int n; int64_t id[8]; char name[8][32]; } kept;
+static void on_space(void *u, int64_t id, const char *name) { (void)u; kept.id[kept.n] = id; snprintf(kept.name[kept.n++], 32, "%s", name); }
+static void spaces_kept(void) { memset(&kept, 0, sizeof kept); yc_store_load_spaces(on_space, NULL); }
+static int64_t kept_in[16];
+static void on_proj(void *u, const yc_project_row *r) { (void)u; if (r->id < 16) kept_in[r->id] = r->space; }
+static void on_thr(void *u, const yc_thread_row *r) { (void)u; (void)r; }
+
+static void test_spaces(const char *dir) {
+    char path[1100], a[1100], b[1100], c[1100], ids[64];
+    snprintf(path, sizeof path, "%s/spaces.db", dir);
+    snprintf(a, sizeof a, "%s/pa", dir); snprintf(b, sizeof b, "%s/pb", dir); snprintf(c, sizeof c, "%s/pc", dir);
+    CORE.threads = NULL;
+    CORE.projects = NULL;
+    if (!yc_core_out) yc_core_out = yc_queue_new();   /* (what it tells the window: nobody reads it here) */
+    CHECK(yc_store_open(path));
+    yc_spaces_load();
+    yc_project *pa = yc_add_project_named(a, NULL), *pb = yc_add_project_named(b, NULL), *pc = yc_add_project_named(c, NULL);
+    CHECK(pa && pb && pc);
+    if (!pa || !pb || !pc) return;
+    snprintf(ids, sizeof ids, "[%lld,%lld,999,\"x\"]", (long long)pa->id, (long long)pb->id);
+    space_cmd(YC_SPACE_NEW, 0, "  Work ", ids, 0);
+    spaces_kept();
+    CHECK(kept.n == 1 && !strcmp(kept.name[0], "Work") && pa->space == kept.id[0] && pb->space == kept.id[0] && !pc->space);
+    int64_t work = kept.id[0];
+    space_cmd(YC_SPACE_NEW, 0, "wORK", NULL, 0);        /* taken */
+    space_cmd(YC_SPACE_NEW, 0, "", NULL, 0);
+    space_cmd(YC_SPACE_NEW, 0, "a\nb", NULL, 0);
+    space_cmd(YC_SPACE_NEW, 0, "12345678901234567890123456789012345678901", NULL, 0);   /* 41 */
+    spaces_kept();
+    CHECK(kept.n == 1);
+    space_cmd(YC_SPACE_NEW, 0, "Play", NULL, work);     /* before Work */
+    spaces_kept();
+    CHECK(kept.n == 2 && !strcmp(kept.name[0], "Play"));
+    int64_t play = kept.id[0];
+    space_cmd(YC_SPACE_MOVE, play, NULL, NULL, 0);
+    space_cmd(YC_SPACE_RENAME, play, "Games", NULL, 0);
+    space_cmd(YC_SPACE_RENAME, play, "Work", NULL, 0);  /* taken: as it was */
+    spaces_kept();
+    CHECK(kept.id[0] == work && !strcmp(kept.name[1], "Games"));
+    into(pc->id, work, pa->id);                         /* in, and first */
+    CHECK(pc->space == work && pc->sort_order == 1 && pa->sort_order == 2);
+    into(pc->id, play, 0);
+    CHECK(pc->space == play && pc->sort_order == 3);
+    into(pc->id, 12345, 0);                             /* none such: as it was */
+    CHECK(pc->space == play);
+    snprintf(ids, sizeof ids, "[%lld]", (long long)pb->id);
+    space_cmd(YC_SPACE_SET, work, NULL, "nonsense", 0); /* not a list: nobody out */
+    CHECK(pa->space == work);
+    space_cmd(YC_SPACE_SET, work, NULL, ids, 0);
+    CHECK(!pa->space && pb->space == work);
+    int64_t bid = pb->id, cid = pc->id;
+    yc_remove_project(cid, true);                       /* set aside in Games, back in it */
+    pc = yc_add_project_named(c, NULL);
+    CHECK(pc && pc->id == cid && pc->space == play);
+    yc_remove_project(bid, true);                       /* set aside in Work, which goes: back in none */
+    space_cmd(YC_SPACE_DISBAND, work, NULL, NULL, 0);
+    pb = yc_add_project_named(b, NULL);
+    CHECK(pb && pb->id == bid && !pb->space);
+    spaces_kept();
+    CHECK(kept.n == 1 && kept.id[0] == play);
+    for (int i = 0; i < YC_SPACES_MAX + 3; i++) { char nm[16]; snprintf(nm, sizeof nm, "s%d", i); if (i < YC_SPACES_MAX - 1) space_cmd(YC_SPACE_NEW, 0, nm, NULL, 0); }
+    space_cmd(YC_SPACE_NEW, 0, "one more", NULL, 0);    /* full */
+    CHECK(!yc_space_known(play + 1000) && yc_space_known(play));
+    yc_store_close();
+    CHECK(yc_store_open(path));                         /* a later start */
+    yc_spaces_load();
+    CHECK(yc_space_known(play) && !yc_space_known(work));
+    yc_store_load(&(yc_store_load_cb){ on_proj, on_thr }, NULL);
+    CHECK(kept_in[cid] == play && kept_in[bid] == 0);
+    space_cmd(YC_SPACE_NEW, 0, "one more", NULL, 0);
+    space_cmd(YC_SPACE_DISBAND, play, NULL, NULL, 0);
+    space_cmd(YC_SPACE_NEW, 0, "one more", NULL, 0);
+    CHECK(!yc_space_known(play));                       /* its id not given again */
+    yc_store_close();
+}
+
 int main(void) {
     char tpl[1024], dir[1024];
     size_t n = sizeof tpl - 32;
@@ -131,6 +222,7 @@ int main(void) {
     uv_os_setenv("YCODE_DATA_DIR", dir);   /* never the person's */
     yc_yahost_install();
     test_tool_output(dir);
+    test_spaces(dir);
     test_lanes();
     yb_fs_rmtree(dir, 8, NULL);
     printf("core unit: %d checks, %d failed\n", checks, failed);

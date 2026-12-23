@@ -5,10 +5,10 @@ int yc_audience(int kind) {
     switch (kind) {
     case EV_PROJECT: case EV_PROJECT_GONE: case EV_THREAD: case EV_THREAD_GONE: case EV_STATUS: case EV_SUMMARY:
     case EV_CONFIG: case EV_USAGE: case EV_COMMANDS: case EV_CHECKPOINTS: case EV_SETTINGS: case EV_MARKS: case EV_QUEUE:
-    case EV_WORKTREE: case EV_AGENT_NEXT: case EV_BOT: case EV_BOT_GONE: case EV_PROJECT_SUMMARY: case EV_BOT_NOTE:
+    case EV_WORKTREE: case EV_AGENT_NEXT: case EV_BOT: case EV_BOT_GONE: case EV_PROJECT_SUMMARY: case EV_BOT_NOTE: case EV_SPACES:
         return YC_AUD_ALL;
     case EV_TOAST: case EV_GIT_DONE: case EV_FILE_SAVED: case EV_FILE_OP: case EV_REPLACED: case EV_FORMATTED:
-    case EV_RUN_CONFIGS: case EV_ATTACHED: case EV_FETCHED: case EV_PROVIDER_MODELS: case EV_SKILL_STAGED: case EV_QUOTA_TEST:
+    case EV_RUN_CONFIGS: case EV_ATTACHED: case EV_FETCHED: case EV_PROVIDER_MODELS: case EV_SKILL_STAGED: case EV_QUOTA_TEST: case EV_SPACE_DONE:
         return YC_AUD_REQUESTER;
     case EV_RES:
         return YC_AUD_SUBSCRIBERS;
@@ -61,7 +61,7 @@ int yc_cmd_scope(int kind) {
     case CMD_CONFLICT_TAKE: case CMD_GIT_STASH: case CMD_EXPORT_THREAD: case CMD_THEME_NEW: case CMD_MCP: case CMD_SKILL:
     case CMD_DIRECT: case CMD_TAKEOVER: case CMD_ROLE: case CMD_STORAGE: case CMD_BG_STOP: case CMD_CONTINUE: case CMD_BOT_CHANNEL:
     case CMD_BOT_LIMITS: case CMD_HANDBACK: case CMD_BOT_PROJECTS: case CMD_SYNTAX: case CMD_QUOTA_TEST: case CMD_PROJECT_MOVE:
-    case CMD_PROJECT_ICON: case CMD_TRANSLATE: case CMD_DIRECT_TEST: case CMD_TRANSLATE_TEXT:
+    case CMD_PROJECT_ICON: case CMD_SPACE: case CMD_PROJECT_SPACE: case CMD_TRANSLATE: case CMD_DIRECT_TEST: case CMD_TRANSLATE_TEXT:
     case CMD_SRV: case CMD_SRV_ANSWER: case CMD_SRV_FILE:   /* (a server's commands run as this machine's user: servers.md SV14) */
         return YC_SCOPE_FULL;
     case CMD_ENV: case CMD_UI_STATE_GET: case CMD_REMOTE: case CMD_DEVICE: case CMD_DESK: case CMD_SRV_LINK:   /* this computer's environments: its own windows' (a remote one has no business there) */
