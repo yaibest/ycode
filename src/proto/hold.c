@@ -11,7 +11,7 @@ static bool state_kind(int kind) {
     switch (kind) {
     case EV_THREAD: case EV_STATUS: case EV_SUMMARY: case EV_CONFIG: case EV_USAGE: case EV_COMMANDS: case EV_CHECKPOINTS:
     case EV_MARKS: case EV_QUEUE: case EV_WORKTREE: case EV_AGENT_NEXT: case EV_PROJECT: case EV_PROJECT_SUMMARY:
-    case EV_SETTINGS: case EV_CLIENTS: case EV_BOT:
+    case EV_SETTINGS: case EV_CLIENTS: case EV_BOT: case EV_SPACES:
         return true;
     default:
         return false;
@@ -21,7 +21,7 @@ static bool state_kind(int kind) {
 static bool same_object(const yc_msg *a, const yc_msg *b) {
     if (a->kind != b->kind) return false;
     switch (a->kind) {
-    case EV_SETTINGS: case EV_CLIENTS: return true;
+    case EV_SETTINGS: case EV_CLIENTS: case EV_SPACES: return true;
     case EV_BOT: return a->ver == b->ver;
     case EV_PROJECT: case EV_PROJECT_SUMMARY: return a->project == b->project;
     default: return a->thread == b->thread;

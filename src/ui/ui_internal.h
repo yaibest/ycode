@@ -10,6 +10,7 @@
  *                 shared with the phone apps (client/client.h has the table)
  *   actions.c     user actions that become core commands, and the dialogs they open
  *   session.c     the window's state, saved and restored: each root's tabs and panes, back and forward
+ *   spaces.c      batch 23: the spaces in the window (ui/spaces.h): the projects last used, which space shows, the commands
  *   keys.c        the shortcut table: the keys menus, the palette and tooltips show
  *   settings.c    the settings (settings.h): values, defaults, the core's copy, what a change does
  *   lang/         the interface's text in the language chosen (tr.h); tr_table.c, tr_ids.h generated from locales/
@@ -37,6 +38,11 @@
  *   views/        the parts of the window
  *     chrome.c    the window's frame (Winc's): the cards, top bars, view switch, status bar
  *     dock.c      the project Dock (batch 14): the projects as tiles, a rail beside the sidebar or along the status bar
+ *                 (dock_internal.h: what these share)
+ *     dockdrag.c  what is in the Dock (projects, spaces: batch 23), a tile dragged over it and the grid, the lifted tile
+ *     dockdrop.c  where a dragged tile would go: a function of rectangles, a place and a time (no window; a unit test)
+ *     spacepop.c  a space's projects as a grid of icons over its tile
+ *     spacedlg.c  the spaces' menus and dialogs: made, projects chosen, renamed, grouped by folder
  *     sidebar.c   the sidebar: the project button, then the view (files, search, git), the threads panel at its foot
  *     threadpage.c  C's thread page: the conversation in the middle, the root's panel beside it (tabs, views, launcher)
  *     importview.c  "Import sessions": Claude Code's and Codex's own sessions (RK_IMPORTS), made threads
@@ -58,6 +64,7 @@
  *     roleform.c  the fields a role's card and a bot's settings share (roleform.h)
  *     botsettings.c a bot's settings, in its page's panel
  *     threadlist.c  the thread list: waiting ones pinned (answered in place), then each project's newest
+ *     activity.c    the activity at the thread list's foot, with spaces made: what every space's threads are at (threadlist_internal.h)
  *     files.c     the files panel: the folder tree and a preview
  *     searchview.c  the sidebar's search across the folder (core/fs/search.c)
  *     gitview.c   the sidebar's Git view (grouped changes with boxes, commit card, discard) and the diff tab
@@ -110,7 +117,8 @@
  *     tree.c      a layout's geometry as data (tree.h), built each frame; presets.c has A's and C's trees
  *     (split.c, stack.c: ykit's: ykit/split.h, ykit/stack.h)
  *   test/         selftest.c (YCODE_SELFTEST*), bench.c (YCODE_BENCH), record.c (YCODE_RECORD: frames for a video),
- *                 scenes.c (YCODE_SCENE: the website's scenes), bottests.c (the bots' self tests of batch 21)
+ *                 scenes.c (YCODE_SCENE: the website's scenes), bottests.c (the bots' self tests of batch 21),
+ *                 spacetests.c (the spaces' of batch 23)
  *
  * Every part reads the read model (M) and acts only through actions.c. ui/ never includes
  * core/: it reaches the core through proto/ (msg.h, link.h) only (tools/check-deps.sh). */
@@ -119,6 +127,7 @@
 
 #include "proto/msg.h"
 #include "ui/model.h"
+#include "ui/spaces.h"
 #include <ykit/metrics.h>
 #include <ykit/theme.h>
 #include <ykit/look.h>
@@ -315,6 +324,8 @@ bool ui_picker_test_has_keys(void);   /* a file opened: quick open lists it firs
 void ui_picker(cui_ctx *ui, float width);        /* the card, in the main card's top layer */
 void ui_picker_test_query(const char *q);
 int ui_picker_test_hits(void);
+int ui_picker_test_projects(int64_t *first);
+void ui_picker_test_sel(int at);
 void ui_picker_test_enter(void);   /* a line icon on a hover fill; true when clicked */
 /* a row painted cut (rect: last frame's, inset: its band's from the row's ends) shows whole while
  * hovered: paint again on a card over its neighbours, need_w wide, growing in */
@@ -691,6 +702,7 @@ enum { UI_K_NONE = 0, UI_K_NEW_THREAD, UI_K_GO_TO_FILE, UI_K_COMMANDS, UI_K_FIND
        UI_K_TRANSLATE_SEL,   /* the selection translated (translation-select.md SL1: the conversation, the editor, a terminal) */
        UI_K_DESK,            /* plan 19: the remote desktop's page and back (ui/desk/deskui.c) */
        UI_K_MD_BOLD, UI_K_MD_ITALIC, UI_K_MD_CODE, UI_K_MD_STRIKE, UI_K_MD_LINK,   /* plan 24: in the Markdown preview (editor/mdwrite.c) */
+       UI_K_LAST_PROJECT,    /* batch 23: the project before this one (spaces.c) */
        UI_K_COUNT };
 const char *ui_keys(int k);                      /* "⇧⌘P" (macOS) or "Ctrl+Shift+P"; NULL for none (UI_K_NONE) */
 const char *ui_tip(const char *label, int k);    /* "label  keys", for a tooltip */
@@ -922,6 +934,8 @@ bool ui_sidebar_floats(cui_ctx *ui, float rail);     /* dock.c: the sidebar floa
 int ui_dock_mode(cui_ctx *ui);                       /* which this frame */
 void ui_dock_rail(cui_ctx *ui);                      /* the rail's column (nothing when it does not show) */
 float ui_dock_rail_width(cui_ctx *ui);               /* its width now (opening, closing: on the way) */
+void ui_project_initials(const ui_project *p, char out[8]);   /* two letters of its name, for a small badge */
+void ui_home_path(const char *path, char *out, size_t cap);   /* the home folder as "~" */
 void ui_dock_open(int64_t project);                  /* a tile clicked: its thread waiting longest, else as its row */
 int ui_dock_test_rail(cui_ctx *ui);                  /* self test: tiles prepared last frame, 0 when it was not built */
 bool ui_dock_test_card(void);                        /* self test: its hover card open, as the rail saw it */
@@ -935,6 +949,31 @@ int ui_dock_test_slots(float *x, int cap);           /* self test: the bottom Do
 void ui_dock_composer_at(cui_ctx *ui, cui_rect r, bool selected);   /* composer.c: a message box laid out (the handle may sit on it) */
 bool ui_dock_may_be_bottom(void);                    /* the layout's Dock setting allows the bottom one (the handle's setting shows) */
 bool ui_dock_test_bottom(int *tiles, float *width, bool *handle);   /* self test: open last frame; its tiles, width; the handle shown */
+bool ui_dock_test_hint(void);                        /* self test: "group by folder?" shown */
+void ui_dock_pop(cui_ctx *ui);                       /* spacepop.c: a space's grid, a layer over the Dock's */
+void ui_dock_lift(cui_ctx *ui);                      /* dockdrag.c: the dragged tile, the last layer */
+int64_t ui_dock_test_pop(cui_rect *r, int *n);       /* self test: the grid's space (0 not open), its place, cells laid out */
+bool ui_dock_test_pop_naming(void);
+cui_rect ui_dock_test_tile(int kind, int64_t id);    /* self test: a tile's place (dockdrop.h DT_*), w 0: not laid out */
+bool ui_dock_test_dragging(void);
+/* views/spacedlg.c (batch 23): the spaces' menus' items and dialogs */
+enum { UI_PICKED_NONE = 0, UI_PICKED_ITEM, UI_PICKED_DIALOG, UI_PICKED_NAME };   /* a menu's pick: one opened a dialog; the name to be typed in place */
+int ui_space_choice_menu(cui_ctx *ui, int64_t shown, bool all, int64_t *space);   /* which space (all: "every space" too), then the shown one's own items */
+int ui_space_manage_menu(cui_ctx *ui, int64_t space, bool inline_name);   /* renamed, its projects, disbanded */
+int ui_space_project_menu(cui_ctx *ui, const ui_project *p);   /* a project's: into a space, a new one, out */
+void ui_space_new_open(int64_t project);             /* the dialog (project: ticked already, 0 none) */
+void ui_space_choose_open(int64_t space);
+void ui_space_rename_open(int64_t space);
+int64_t ui_space_beside(const char *path);           /* the space most projects beside that folder are in, 0 none */
+void ui_space_field(cui_ctx *ui, const char *id, int64_t *space);   /* a form's choice of one, or none */
+bool ui_space_tidy_can(void);                        /* two projects in no space have a folder in common */
+void ui_space_tidy_open(void);
+bool ui_space_dialog_open(void);
+void ui_space_dialogs(cui_ctx *ui);
+int ui_space_test_dialog(int *n);                    /* self test: which is open, what is ticked in it */
+void ui_space_test_name(const char *name);
+void ui_space_test_tidy_ok(void);
+void ui_test_trust_ok(void);                         /* self test: actions.c, "Trust and add" */
 cui_rect ui_dock_test_rect(void);                    /* self test: the open Dock's rectangle */
 double ui_dock_test_build_ms(void);                  /* self test: the open Dock's longest build since the last call */
 int ui_dock_test_pings(void);                        /* self test: the handle's pings since the last call */
@@ -979,6 +1018,18 @@ bool ui_threadpage_test_drawer_open(void);             /* self test: the drawer 
 void ui_main_panes(cui_ctx *ui);                        /* view.c: the panes and their tabs' content */
 void ui_threadlist_test_indent(float *head, float *child);   /* self test (T8): the heading's and a row's first icon, x, as painted */
 void ui_thread_list(cui_ctx *ui);                       /* threadlist.c: the list, filling its box */
+void ui_thread_list_locate(int64_t project);            /* batch 23: the project scrolled to, its space chosen, its section and group open */
+cui_rect ui_thread_list_test_row(int64_t thread, int group);   /* self test: where its row (threadlist_internal.h's groups) was last frame; w 0 not built */
+cui_rect ui_thread_list_test_section(int64_t space);
+int ui_sidebar_test_projects(int *built);               /* sidebar.c: the project button's list with spaces: its rows, those built */
+void ui_sidebar_test_project_query(const char *q);
+cui_rect ui_thread_list_test_switch(void);
+bool ui_thread_list_test_choices(void);                 /* its menu open */
+cui_rect ui_thread_list_test_view(float *scrolled);                /* where its rows show */
+int ui_thread_list_test_grown(void);                    /* projects left still with the current one's rows */
+int ui_activity_test(cui_rect *part, cui_rect *head, int *rows_built, int *made_n);
+bool ui_activity_test_has(int64_t thread, char *kind);
+cui_rect ui_conversation_test_project(void);            /* chat.c: the project's name under the page's title */
 void ui_themes_frame(cui_ctx *ui);                       /* look/userthemes.c (S6): the user's themes, each frame */
 int ui_themes_bad(int i, const char **name, const char **why);   /* the files not loaded: their count; i < count fills name, why */
 int ui_themes_more(void);                                /* the files left out past the limit */

@@ -1618,6 +1618,8 @@ void model_forget_all(void) {
     M.selected = 0;
     M.draft_project = 0;
     M.nbot_notes = 0;
+    M.nspaces = 0;
+    M.spaces_known = false;
 }
 
 /* EV_HELLO's s1 (proto/msg.h): which machine the core is on, its paths' ways, its clock (batch 9) */
@@ -1667,6 +1669,7 @@ void model_apply(yc_msg *m) {
         p->root = m->i1;
         p->cached = M.applying_cache;
         p->bot = m->i2;
+        p->space = (int64_t)m->ver;
         if (p->order != m->i3) {   /* its place (batch 14 D1): the list kept in the projects' order, then their ids' */
             p->order = m->i3;
             int i = (int)(p - M.projects);
@@ -1678,11 +1681,14 @@ void model_apply(yc_msg *m) {
         ui_project_arrived(model_project(m->project), fresh);   /* (12-14: one the person just opened is switched to) */
         break;
     }
+    case EV_SPACES: ui_spaces_apply(m); break;
+    case EV_SPACE_DONE: ui_space_done(m); break;
     case EV_PROJECT_SUMMARY: {
         ui_project *p = model_project(m->project);
         if (!p) break;
         p->sum_running = m->i1; p->sum_waiting = m->i2; p->sum_review = m->i3;
         p->sum_error = m->seq;
+        p->sum_more = (int)m->base;
         p->sum_ver = m->ver;
         free(p->sum_list);
         p->sum_list = m->blob && m->nblob ? yb_strndup(m->blob, m->nblob) : NULL;

@@ -32,7 +32,7 @@ static char *str(void) {
 
 static const int KINDS[] = { EV_PROJECT, EV_PROJECT_GONE, EV_PROJECT_SUMMARY, EV_THREAD, EV_THREAD_GONE, EV_STATUS, EV_SUMMARY,
                              EV_MARKS, EV_CONFIG, EV_USAGE, EV_QUEUE, EV_ITEM, EV_APPEND, EV_TRUNCATE, EV_TOAST, EV_HELLO,
-                             EV_LINK, EV_NOTIFIER, EV_ATTACHED, EV_RES, EV_TERM_DATA, EV_TERM_EXIT, EV_BOT, EV_BOT_GONE };
+                             EV_LINK, EV_NOTIFIER, EV_ATTACHED, EV_RES, EV_TERM_DATA, EV_TERM_EXIT, EV_BOT, EV_BOT_GONE, EV_SPACES };
 /* the resources a view is made of (views.c res_key), each with the path its view key names */
 static const struct { int kind, n; const char *path; } RES[] = { { RK_ITEMS, 0, NULL }, { RK_PAGE, 0, NULL }, { RK_PAGE, 1, NULL },
     { RK_DIR, 0, "" }, { RK_FILE, 0, "a.c" }, { RK_CHANGES, 1, NULL }, { RK_CHANGES, 0, NULL }, { RK_DIFFFILE, 1, "a.c" },

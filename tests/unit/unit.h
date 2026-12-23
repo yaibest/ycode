@@ -49,6 +49,8 @@ void test_icons(void);
 void test_bookmarks(void);
 void test_runconfig(void);
 void test_store(void);
+void test_spaces(void);
+void test_dockdrop(void);
 void test_app(void);
 void test_changelog(void);
 void test_update(void);

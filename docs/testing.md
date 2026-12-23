@@ -310,6 +310,17 @@ libnpf 的 `NPF_TEST_STATS_MS=<毫秒>`（`testhooks.h`）每隔这么久在日�
 
 对话里的 Markdown 和链接这一批的全量（12-23，分支 `ycode/markdown`，`JOBS=6`，同时在编 Release）：539 过、6 败。`ONLY=5,10,26,29,31` 重跑，长审批卡片、主机构建的下载（两项）、手机应用的库都过，按负载下偶发记；剩下的仍是上面那项 `woke=0`。基准：scroll 0.74 ms、chat 2.20 ms、打开 1 万条的会话 35 ms、mdpreview 2.09 ms，都在预算内。顺带改了 MDSELECT：它说“结束后等一秒”，其实从开始等时就计时，有时量到滚到底之前的位置。
 
+## 空间（第 23 批，2026-12-23）
+
+`tests/run.sh` 第 36 组，场景在 `src/ui/test/spacetests.c`：SPACEDOCK、SPACEDRAG、SPACELIST、SPACEMENU 各在 1100×600 和 900×700 跑一次，SPACETIDY 在 1100×600。自己造 40 个项目；拖拽用真实的指针事件。Windows（102windev）上前四个也通过。
+
+- `tests/bench.sh threadlist`（不在默认的一组里）：40 个项目、250 个会话的会话列表，没有空间和三个空间各量一次。Release，每帧 p95 1.31 / 1.33 ms。
+- 这一批的全量（12-23，macOS，同时在构建和跑 fuzz）：559 过、2 败，两个都不是这一批带来的，第 31、34 组随后单独重跑都通过：
+  - “bot's own automations and questions”的 `woke=0`：上一节说的那个，还没查。
+  - “driven threads”的 `told=0`（接管以后，驱动方的会话 20 s 内没有显示“被接管”的那张卡片）：第 34 组单独再跑 4 次败 1 次。在一个数据目录里先跑 DISPATCH、PICKMODEL 再跑 DRIVEN，这一批之前的构建和现在的各 6 次、各败 1 次；只跑 DRIVEN 时两个构建各 12 次都过。还没查。
+- 和 Markdown 那一批合到一起之后再跑一次全量（12-23，机器空闲）：561 过、1 败，还是 `woke=0`。
+- 默认的性能项里 `type` 超预算（4.32 ms，预算 4）：和这一批之前的构建交替各跑 4 次，之前 2.68–4.66 ms，现在 2.85–4.47 ms，没有变慢；其余都在预算内。
+
 ## 真机测试：OrbStack 虚拟机（第 9 批，2026-12-14）
 
 `tools/orb-e2e.sh [ssh] [direct] [platform] [docker]`（默认全部）：建 `ycode-e2e-host`、`ycode-e2e-plat`、`ycode-e2e-relay` 三台 Ubuntu 24.04 虚拟机，跑完无论成败都删掉，只碰 `ycode-e2e-*`。要 macOS、OrbStack、旁边的 `ycode-platform` 检出（`YCODE_PLATFORM_SRC`）；没有就跳过。`YCODE_ORB_KEEP=1` 留着虚拟机，`YCODE_ORB_REUSE=1` 在留着的上面再跑（调试）。全新跑一次约 3–4 分钟（Linux 构建在 `tmp/orb-e2e/cache/<构建号>-<未提交改动的哈希>/` 里有缓存时；没有时在虚拟机里编，再加几分钟）。

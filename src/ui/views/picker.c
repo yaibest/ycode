@@ -1,7 +1,8 @@
 /* Quick open (⌘P): a card over the main area that finds a file of the thread's
  * folder by a fuzzy match of its path (fuzzy.c), goes to a line with
  * ":<number>", and to a symbol of the open file with "@<name>" (Winc's go to
- * symbol); ">" runs a command (the command palette, ⇧⌘P), its name matched the
+ * symbol), to a project with "#<name>" (batch 23; with no prefix up to three
+ * matching projects are listed after the files); ">" runs a command (the command palette, ⇧⌘P), its name matched the
  * same way. Up and down choose, Enter opens (a tab that stays), Esc closes.
  *
  * Winc's (https://github.com/DEEIX-AI/Winc, crates/winc-app/src/app/workspace/picker.rs,
@@ -34,6 +35,7 @@
 #define PICKER_ICON_X 14.0f
 #define PICKER_TEXT_X 40.0f
 #define RECENT_MAX 10
+#define PICKER_PROJECTS 3   /* projects listed after the files a plain query matches */
 
 
 static struct {
@@ -50,6 +52,8 @@ static struct {
     size_t nq;
     kit_clock in, out;      /* growing in; fading out once closed (out.duration 0: not) */
     int recent;            /* hits from the recent files, at the top (no query) */
+    int64_t proj[PICKER_ROWS];   /* projects (ids): "#"'s rows, or the ones after the files */
+    int nproj;
     bool has_keys;         /* the query field has the keyboard (self test) */
 } P;
 
@@ -94,6 +98,10 @@ static void c_bot_automations(cui_ctx *ui) {   /* the current project's bot, els
 static void c_import(cui_ctx *ui) { (void)ui; ui_import_open(); }
 static void c_quit_all(cui_ctx *ui) { (void)ui; ui_quit_all(); }
 static void c_end_core(cui_ctx *ui) { (void)ui; yc_link_end_core(); }
+static void c_switch_project(cui_ctx *ui) { ui_picker_open_query(ui, "#"); }
+static void c_space_new(cui_ctx *ui) { (void)ui; if (M.spaces_known) ui_space_new_open(0); }
+static void c_space_tidy(cui_ctx *ui) { (void)ui; ui_space_tidy_open(); }
+static void c_last_project(cui_ctx *ui) { (void)ui; ui_project_go_back(); }
 static void c_go_to_file(cui_ctx *ui) { ui_picker_open(ui); }
 static void c_find_in_files(cui_ctx *ui) { (void)ui; M.sidebar_view = VIEW_SEARCH; M.sidebar_shown = true; ui_search_focus(); }
 static void c_sidebar(cui_ctx *ui) { (void)ui; M.sidebar_shown = !M.sidebar_shown; }
@@ -171,6 +179,8 @@ static const struct { int name; int keys; void (*run)(cui_ctx *); int group; } c
     { TR_chat_compact_now, UI_K_NONE, c_compact, MG_THREAD },
     { TR_cmd_new_worktree, UI_K_NONE, c_new_worktree, MG_FILE },
     { TR_cmd_add_project, UI_K_NONE, c_add_project, MG_FILE },
+    { TR_cmd_space_new, UI_K_NONE, c_space_new, MG_FILE },
+    { TR_cmd_space_tidy, UI_K_NONE, c_space_tidy, MG_FILE },
     { TR_cmd_new_bot, UI_K_NONE, c_new_bot, MG_FILE },
     { TR_cmd_export, UI_K_NONE, c_export, MG_FILE },
     { TR_cmd_bot_automations, UI_K_NONE, c_bot_automations, MG_THREAD },
@@ -178,6 +188,8 @@ static const struct { int name; int keys; void (*run)(cui_ctx *); int group; } c
     { TR_cmd_quit_all, UI_K_NONE, c_quit_all, MG_FILE },
     { TR_cmd_end_core, UI_K_NONE, c_end_core, MG_FILE },
     { TR_cmd_go_to_file, UI_K_GO_TO_FILE, c_go_to_file, MG_GO },
+    { TR_cmd_switch_project, UI_K_NONE, c_switch_project, MG_GO },
+    { TR_cmd_last_project, UI_K_LAST_PROJECT, c_last_project, MG_GO },
     { TR_cmd_find_in_files, UI_K_FIND_IN_FILES, c_find_in_files, MG_GO },
     { TR_cmd_sidebar, UI_K_NONE, c_sidebar, MG_VIEW },
     { TR_cmd_terminal, UI_K_TERMINAL, c_terminal, MG_VIEW },
@@ -393,6 +405,83 @@ static void rank_symbols(void) {
     if (P.sel >= P.nhits) P.sel = P.nhits ? P.nhits - 1 : 0;
 }
 
+/* "#...": the projects by a fuzzy match of their names, the last used first among equals; with no name in that order, the
+ * one shown last. query: the letters after the "#", or a plain query's (cap of them, then) */
+static void rank_projects(const char *query, int cap) {
+    static int64_t order[UI_RECENT_PROJECTS * 2];   /* (past them left out: the thread list has them) */
+    const ui_project *cur = model_current_project();
+    int n = ui_recent_projects(order, UI_RECENT_PROJECTS), recent = n, k = 0;
+    for (int i = 0; i < M.nprojects && n < UI_RECENT_PROJECTS * 2; i++) {
+        bool in = M.projects[i].bot != 0;
+        for (int j = 0; j < recent && !in; j++) in = order[j] == M.projects[i].id;
+        if (!in) order[n++] = M.projects[i].id;
+    }
+    for (int i = 0; cur && i < n; i++) if (order[i] == cur->id) { memmove(&order[i], &order[i + 1], sizeof order[0] * (size_t)(n - i - 1)); order[n - 1] = cur->id; break; }
+    char needle[256];
+    size_t nq = yb_fuzzy_normalize(query, needle, sizeof needle);
+    long best[PICKER_ROWS];
+    int at[PICKER_ROWS];
+    for (int i = 0; i < n; i++) {
+        const ui_project *p = model_project(order[i]);
+        if (!p || p->bot || !p->name) continue;
+        long sc = nq ? yb_fuzzy_score(needle, nq, p->name, NULL) : -i;
+        if (nq && p->label && *p->label) { long l = yb_fuzzy_score(needle, nq, p->label, NULL); if (l > sc) sc = l; }   /* (its tile's name) */
+        if ((nq && sc < 0) || (k == cap && sc <= best[cap - 1])) continue;
+        yb_topk_add(best, at, &k, cap, sc, i);
+    }
+    P.nproj = k;
+    for (int i = 0; i < k; i++) P.proj[i] = order[at[i]];
+}
+
+typedef struct { char name[160], path[512], right[YCS_NAME_CAP]; int color; char letter[8]; bool selected, hovered; } project_paint;
+
+static void paint_project_row(cui_ctx *ui, cui_rect r, void *user) {
+    const project_paint *w = user;
+    const kit_palette *p = kit_pal();
+    kit_item_band(ui, r, w->selected, true, w->hovered);
+    float cy = r.y + r.h / 2, x = r.x - 6 + PICKER_ICON_X, tys = kit_text_top(ui, CUI_FONT_BODY, KIT_FONT_SMALL, r.y, r.h);
+    const kit_badge_colors *c = &p->badges[w->color % KIT_BADGE_COLORS];
+    cui_rect b = { x, roundf(cy - 7), 14, 14 };
+    cui_draw_rect(ui, b, CUI_CORNERS(4), kit_c(c->bg));
+    float lw = cui_measure_text(ui, CUI_FONT_BODY, 8, w->letter, -1).width;
+    cui_draw_text(ui, CUI_FONT_BODY, 8, (cui_vec2){ b.x + (b.w - lw) / 2, kit_text_top(ui, CUI_FONT_BODY, 8, b.y, b.h) }, kit_c(c->fg), w->letter, -1);
+    x = r.x - 6 + PICKER_TEXT_X;
+    float right = r.x + r.w - 8;
+    if (w->right[0]) {   /* its space */
+        float rw = cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, w->right, -1).width;
+        if (rw < (right - x) / 3) {
+            cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ right - rw, tys }, kit_c(p->text_muted), w->right, -1);
+            right -= rw + 12;
+        }
+    }
+    char fit[512];
+    kit_fit_text(ui, CUI_FONT_BODY, KIT_FONT, w->name, right - x, false, fit, sizeof fit);
+    cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT, (cui_vec2){ x, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT, r.y, r.h) }, kit_c(p->text), fit, -1);
+    x += cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT, fit, -1).width + 8;
+    if (right - x > 20) {
+        kit_fit_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, w->path, right - x, true, fit, sizeof fit);
+        cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ x, tys }, kit_c(p->text_dim), fit, -1);
+    }
+}
+
+static bool project_row(cui_ctx *ui, int i, int row) {   /* P.proj[i], at that place among the rows */
+    const ui_project *pr = model_project(P.proj[i]);
+    if (!pr) return false;
+    project_paint w;
+    memset(&w, 0, sizeof w);
+    yb_snprintf(w.name, sizeof w.name, "%s", pr->name ? pr->name : "");
+    ui_home_path(pr->path, w.path, sizeof w.path);
+    const ui_space *s = ui_space_get(ui_space_of(pr));
+    if (s) yb_snprintf(w.right, sizeof w.right, "%s", s->name);
+    w.color = ui_badge_color(pr);
+    ui_project_initials(pr, w.letter);
+    w.selected = row == P.sel;
+    char id[24];
+    yb_snprintf(id, sizeof id, "pproj-%d", i);
+    w.hovered = kit_hovering(ui, id);
+    return kit_painted(ui, id, CUI_FILL, CUI_PX(PICKER_ROW), paint_project_row, &w, sizeof w).clicked && P.open;
+}
+
 typedef struct {
     char name[200], kind[24];
     int sym;
@@ -459,7 +548,8 @@ static bool rank(bool whole) {
         if (s >= 0) yb_topk_add(best, P.hits, &P.nhits, PICKER_ROWS, s, i);
     }
     P.scan_at = nq && i < index_n() ? i : -1;
-    if (P.sel >= P.nhits) P.sel = P.nhits ? P.nhits - 1 : 0;
+    int rows = P.nhits + P.nproj;
+    if (P.sel >= rows) P.sel = rows ? rows - 1 : 0;
     return P.scan_at < 0;
 }
 
@@ -533,6 +623,11 @@ static void choose(int64_t root, int i) {
         if (i >= 0 && i < P.nhits && choose_ui) commands[P.hits[i]].run(choose_ui);
         return;
     }
+    if (P.query[0] == '#') {   /* to a project, as its tile goes */
+        picker_close(choose_ui);
+        if (i >= 0 && i < P.nproj) ui_dock_open(P.proj[i]);
+        return;
+    }
     if (P.query[0] == ':') {   /* go to a line of the open file */
         int line = atoi(P.query + 1);
         if (line > 0) M.files.goto_line = line;
@@ -559,7 +654,8 @@ static void choose(int64_t root, int i) {
         const size_t *lines;
         int n = kit_editor_bookmarks(&lines);
         if (i >= 0 && i < P.nhits && P.hits[i] < n) { M.files.goto_line = (int)lines[P.hits[i]] + 1; kit_editor_focus_next(); }
-    } else if (i >= 0 && i < P.nhits && P.hits[i] < index_n()) ui_tab_open_file(root, IX->p[P.hits[i]], false);
+    } else if (i >= P.nhits && i < P.nhits + P.nproj) ui_dock_open(P.proj[i - P.nhits]);   /* a project after the files */
+    else if (i >= 0 && i < P.nhits && P.hits[i] < index_n()) ui_tab_open_file(root, IX->p[P.hits[i]], false);
     picker_close(choose_ui);
 }
 
@@ -705,26 +801,29 @@ void ui_picker(cui_ctx *ui, float width) {
     bool closing = !P.open && P.out.duration > 0 && !kit_clock_done(ui, P.out);
     if (!P.open && !closing) return;
     choose_ui = ui;
-    bool command_mode = P.query[0] == '>';
+    bool command_mode = P.query[0] == '>', project_mode = P.query[0] == '#';
     int64_t root = model_current_root();   /* the folder's files: the selected thread's, else the project's */
-    if (!root && !command_mode) { P.open = false; return; }
+    if (!root && !command_mode && !project_mode) { P.open = false; return; }
     bool line_mode = P.query[0] == ':', symbol_mode = P.query[0] == '@', mark_mode = P.query[0] == '*', problem_mode = P.query[0] == '!';
-    bool file_mode = !command_mode && !line_mode && !symbol_mode && !mark_mode && !problem_mode;
+    bool file_mode = !command_mode && !line_mode && !symbol_mode && !mark_mode && !problem_mode && !project_mode;
     IX = file_mode ? model_file_index(root, YC_PRIO_VISIBLE, &IX_ver) : NULL;   /* only while it lists files */
     if (!IX) IX_ver = 0;
     if (P.open) {   /* (Escape below may close it this frame) */
+        P.nproj = 0;
         if (command_mode) rank_commands();
         else if (symbol_mode) rank_symbols();
         else if (mark_mode) rank_bookmarks();
         else if (problem_mode) rank_problems();
-        else if (!line_mode) { if (!rank(false)) cui_request_wakeup(ui, 0); }   /* U9: more of the index next frame */
+        else if (project_mode) { P.nhits = 0; rank_projects(P.query + 1, PICKER_ROWS); if (P.sel >= P.nproj) P.sel = P.nproj ? P.nproj - 1 : 0; }
+        else if (!line_mode) { if (P.query[0]) rank_projects(P.query, PICKER_PROJECTS); if (!rank(false)) cui_request_wakeup(ui, 0); }   /* U9: more of the index next frame */
         else P.nhits = 0;
         /* Escape: it fades out from this frame on; returning here left one frame with no card at all
          * before the fade began, a blink */
         static bool picker_focused;
         if (cui_key_pressed(ui, CUI_KEY_ESCAPE) || pressed_away(ui, "picker-card", &picker_focused)) { picker_close(ui); closing = true; }
-        if (cui_key_pressed(ui, CUI_KEY_DOWN) && P.nhits) P.sel = (P.sel + 1) % P.nhits;
-        if (cui_key_pressed(ui, CUI_KEY_UP) && P.nhits) P.sel = (P.sel + P.nhits - 1) % P.nhits;
+        int rows = P.nhits + P.nproj;
+        if (cui_key_pressed(ui, CUI_KEY_DOWN) && rows) P.sel = (P.sel + 1) % rows;
+        if (cui_key_pressed(ui, CUI_KEY_UP) && rows) P.sel = (P.sel + rows - 1) % rows;
     }
     const kit_palette *p = kit_pal();
     float w = width - 48 < PICKER_W ? width - 48 : PICKER_W;
@@ -741,6 +840,7 @@ void ui_picker(cui_ctx *ui, float width) {
     else if (symbol_mode) TRF(bp.count, sizeof bp.count, picker_symbols, TN("n", P.nhits));
     else if (mark_mode) TRF(bp.count, sizeof bp.count, picker_bookmarks, TN("n", P.nhits));
     else if (problem_mode) TRF(bp.count, sizeof bp.count, picker_problems, TN("n", P.nhits));
+    else if (project_mode) TRF(bp.count, sizeof bp.count, picker_projects, TN("n", P.nproj));
     else if (!line_mode && P.query[0]) {
         char shown[24];
         yb_snprintf(shown, sizeof shown, "%d%s", P.nhits, P.nhits == PICKER_ROWS ? "+" : "");
@@ -869,17 +969,23 @@ void ui_picker(cui_ctx *ui, float width) {
                     rp.hovered = kit_hovering(ui, id);
                     if (kit_painted(ui, id, CUI_FILL, CUI_PX(PICKER_ROW), paint_row, &rp, sizeof rp).clicked && P.open) chosen = i;
                 }
+                for (int i = 0; i < P.nproj && project_mode; i++) if (project_row(ui, i, i)) chosen = i;
+                if (project_mode && !P.nproj)
+                    cui_row(ui, .width = CUI_FILL, .height = CUI_PX(PICKER_ROW), .pad_left = 8, .align = CUI_ALIGN_CENTER) {
+                        kit_text(ui, TR(picker_no_project), .tone = KIT_TONE_DIM, .nowrap = true);
+                    }
                 static double list_since;   /* the file index on its way: placeholder rows, at once */
                 if (file_mode && !IX) {
                     if (!list_since) list_since = cui_time(ui);
                     kit_skeleton(ui, "pick-wait", 6, PICKER_ROW, PICKER_TEXT_X, KIT_AT_ONCE(list_since));
                 } else {
                     list_since = 0;
-                    if (!line_mode && !symbol_mode && !command_mode && !mark_mode && !P.nhits)
+                    if (file_mode && !P.nhits && !P.nproj)
                         cui_row(ui, .width = CUI_FILL, .height = CUI_PX(PICKER_ROW), .pad_left = PICKER_TEXT_X - 6, .align = CUI_ALIGN_CENTER) {
                             kit_text(ui, TR(picker_no_file), .tone = KIT_TONE_DIM, .nowrap = true);
                         }
                 }
+                for (int i = 0; i < P.nproj && file_mode; i++) if (project_row(ui, i, P.nhits + i)) chosen = P.nhits + i;   /* after the files */
             }
         }
     }
@@ -887,16 +993,19 @@ void ui_picker(cui_ctx *ui, float width) {
 }
 
 /* self test: the query typed, then Enter */
-int ui_picker_test_hits(void) { return P.nhits; }   /* self test: the rows it lists */
+int ui_picker_test_hits(void) { return P.nhits; }
+int ui_picker_test_projects(int64_t *first) { if (first) *first = P.nproj ? P.proj[0] : 0; return P.nproj; }   /* self test: the projects among them */
+void ui_picker_test_sel(int at) { P.sel = at; }   /* self test: the rows it lists */
 void ui_picker_test_query(const char *q) { yb_snprintf(P.query, sizeof P.query, "%s", q); P.sel = 0; }
 void ui_picker_test_enter(void) {
     int64_t root = model_current_root();
-    if (!P.open || (!root && P.query[0] != '>')) return;
+    if (!P.open || (!root && P.query[0] != '>' && P.query[0] != '#')) return;
     if (P.query[0] == '>') rank_commands();
     else if (P.query[0] == '@') rank_symbols();   /* as the picker ranks what it shows */
     else if (P.query[0] == '*') rank_bookmarks();
     else if (P.query[0] == '!') rank_problems();
-    else if (P.query[0] != ':') rank(true);
+    else if (P.query[0] == '#') rank_projects(P.query + 1, PICKER_ROWS);
+    else if (P.query[0] != ':') { rank_projects(P.query, PICKER_PROJECTS); rank(true); }
     choose(root, P.sel);
 }
 

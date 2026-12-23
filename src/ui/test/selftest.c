@@ -3234,6 +3234,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             free(prompt);
             break;
         }
+        if (yb_now() - S.step_t > 1.5 && selftest_spaces(ui)) break;   /* batch 23: spacetests.c */
         if (yb_now() - S.step_t > 1.5 && selftest_bots()) break;   /* batch 21: bottests.c */
         if (getenv("YCODE_SELFTEST_BOTTG") && yb_now() - S.step_t > 1.5) {
             /* a channel (docs/bots.md), against tests/mock_telegram.py (YCODE_NET_TEST_MAP): a Telegram channel set with
@@ -6282,7 +6283,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             /* batch 8 step 2 (J15-J19): a mock Claude thread drives a child (start_thread, send_to_thread; a thread it does not
              * drive refused); the child has no row and refuses the person's message, its waiting bubbles up to the driver;
              * taken over, the driver is told (shot driven: the child's bar in place of the composer) */
-            static int phase, tools_ok, unlisted, refused, bubbled, taken, told, carded, paneled;
+            static int phase, tools_ok, unlisted, refused, bubbled, taken, told, carded, paneled, summed;
             static double at;
             static int64_t parent, child, first;
             static int barred, tokened;
@@ -6344,6 +6345,13 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 if (STILL_WAITING(!c || !c->driven || !p || p->sent_waiting < 1, at, 20)) break;
                 unlisted = c && c->driven == parent && !ui_thread_list_test_listed(c);
                 bubbled = p && p->sent_waiting >= 1 && p->sent_all == 1;
+                {   /* batch 23: its project's summary has it waiting too, by its driver's line */
+                    const ui_project *sp = p ? model_project(p->project) : NULL;
+                    char line[40];
+                    yb_snprintf(line, sizeof line, "%lld\tw\t", (long long)parent);
+                    const char *hit = sp && sp->sum_list ? strstr(sp->sum_list, line) : NULL;
+                    summed = hit && (hit == sp->sum_list || hit[-1] == '\n') && sp->sum_waiting >= 1;
+                }
                 ui_cmd(CMD_PROMPT, 0, child, "hello from the person", NULL, 0, 0);   /* J53: heard (queued: it waits for a permission) */
                 ui_select_thread(child);
                 at = yb_now(); phase = 3; break;
@@ -6371,8 +6379,8 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 told = heard;
                 phase = 6; break;
             }
-            fprintf(stderr, "selftest: driven tools=%d unlisted=%d bubbled=%d heard=%d taken=%d told=%d carded=%d paneled=%d barred=%d tokens=%d\n", tools_ok, unlisted, bubbled,
-                    refused, taken, told, carded, paneled, barred, tokened);
+            fprintf(stderr, "selftest: driven tools=%d unlisted=%d bubbled=%d heard=%d taken=%d told=%d carded=%d paneled=%d barred=%d tokens=%d summed=%d\n", tools_ok, unlisted, bubbled,
+                    refused, taken, told, carded, paneled, barred, tokened, summed);
             clear_env("YCODE_SELFTEST_DRIVEN");
             if (first) ui_select_thread(first);
             S.step_t = yb_now() - 1.0;
@@ -11683,14 +11691,14 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                     int ns = ui_dock_test_slots(sx, 256);
                     first_id = 0;
                     for (int i = 0; i < M.nprojects && !first_id; i++) if (!M.projects[i].bot) first_id = M.projects[i].id;
-                    if (ns < 3 || !first_id) { fprintf(stderr, "selftest: dock drag slots=%d\n", ns); hstep = 44; break; }
+                    if (ns < 4 || !first_id) { fprintf(stderr, "selftest: dock drag slots=%d\n", ns); hstep = 44; break; }
                     cui_rect dr = ui_dock_test_rect();
                     hy = dr.y + dr.h / 2;
                     hx = sx[0];
                     cui_input_mouse_move(ui, hx, hy);
                     at = yb_now(); hstep = 41; break;
                 }
-                if (hstep == 41) {   /* pressed on the first tile, then moving right a step a frame to the third one's place */
+                if (hstep == 41) {   /* pressed on the first tile, then moving right a step a frame to the third one's right edge (its middle: a space of the two) */
                     cui_input_mouse_move(ui, hx, hy);
                     if (yb_now() - at < 0.3) break;
                     cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true);
@@ -11698,7 +11706,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                     at = yb_now(); hstep = 42; break;
                 }
                 if (hstep == 42) {
-                    if (moves < 12) { hx += (sx[2] - sx[0]) / 12; hy -= 1.5f; cui_input_mouse_move(ui, hx, hy); moves++; break; }   /* (and a little up: lifted, shadow under it) */
+                    if (moves < 12) { hx += (sx[2] - sx[0] + 0.42f * (sx[3] - sx[2])) / 12; hy -= 1.5f; cui_input_mouse_move(ui, hx, hy); moves++; break; }   /* (and a little up: lifted, shadow under it) */
                     if (yb_now() - at < 0.4) break;
                     shot("dock-bottom-drag");   /* (12-15: let go once it is taken, so it shows the tile lifted) */
                     hstep = 49; break;

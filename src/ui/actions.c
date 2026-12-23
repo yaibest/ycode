@@ -18,6 +18,7 @@ static struct {
     int quit_running;
     bool trust_open;
     char trust_path[4096];
+    int64_t trust_space;       /* the space it goes in (batch 23), 0 none */
     struct { char *file, *agent, *session; } trust_import;   /* a session to import once its folder is added (importview.c) */
     bool remove_open;
     int64_t remove_project;
@@ -131,8 +132,16 @@ void ui_quit_all(void) {
     D.quit_open = true;
 }
 
+/* the space a new project is offered: the one those beside it are in, else the one the thread list shows */
+static int64_t space_for(const char *path) {
+    int64_t s = ui_space_beside(path);
+    if (!s && ui_lay()->list_spaces && ui_list_space() > 0) s = ui_list_space();
+    return s;
+}
+
 void ui_trust_then_import(const char *folder, const char *file, const char *agent, const char *session) {
     yb_snprintf(D.trust_path, sizeof D.trust_path, "%s", folder);
+    D.trust_space = space_for(folder);
     yb_replace(&D.trust_import.file, file);
     yb_replace(&D.trust_import.agent, agent);
     yb_replace(&D.trust_import.session, session);
@@ -157,6 +166,7 @@ void ui_project_arrived(const ui_project *p, bool fresh) {
     if (!fresh && !(p->path && same_folder(p->path, adding.path))) return;
     adding.at = 0;
     ui_open_project(p->id);
+    if (ui_lay()->list_spaces) ui_thread_list_locate(p->id);   /* (batch 23: the list may show another space) */
 }
 
 void ui_test_add_project(const char *path) {   /* self test: as the trust dialog's "Trust and add" for a folder */
@@ -208,6 +218,7 @@ void ui_add_project_path(const char *path) {
     for (int i = 0; i < M.nprojects; i++)   /* a project already: it, at once (no trust asked again) */
         if (!M.projects[i].bot && M.projects[i].path && same_folder(M.projects[i].path, path)) { ui_open_project(M.projects[i].id); return; }
     yb_snprintf(D.trust_path, sizeof D.trust_path, "%s", path);
+    D.trust_space = space_for(path);
     yb_replace(&D.trust_import.file, NULL);   /* only the folder */
     D.trust_open = true;
 }
@@ -605,7 +616,7 @@ int64_t ui_term_root(void) {
     return model_current_root();
 }
 
-bool ui_project_dialog_open(void) { return D.remove_open || D.label_open; }
+bool ui_project_dialog_open(void) { return D.remove_open || D.label_open || ui_space_dialog_open(); }
 
 void ui_confirm_remove_project(int64_t project) {
     D.remove_project = project;
@@ -719,19 +730,29 @@ void ui_start_rename(ui_thread *t) {
     D.rename_open = true;
 }
 
+static void trust_add(void) {   /* the folder trusted: added */
+    yc_msg *am = yc_msg_new(CMD_ADD_PROJECT);
+    am->s1 = yb_strdup(D.trust_path);
+    am->ver = ui_spaces_on() && ui_space_get(D.trust_space) ? (uint64_t)D.trust_space : 0;
+    yc_core_send(am);
+    if (!D.trust_import.file) { yb_snprintf(adding.path, sizeof adding.path, "%s", D.trust_path); adding.at = yb_now(); }   /* (switched to when it comes) */
+    if (D.trust_import.file) ui_import_send(D.trust_import.file, D.trust_import.agent, D.trust_path, D.trust_import.session);   /* after it, in order */
+    D.trust_open = false;
+}
+void ui_test_trust_ok(void) { trust_add(); }
+
 void ui_dialogs(cui_ctx *ui) {
+    ui_space_dialogs(ui);
     /* Agents run hooks, MCP servers and commands from the project's own config
      * (for example .claude/settings.json) without asking, so a folder is
      * trusted once, when it is added. */
     kit_dialog(ui, TR(dialog_trust_title), &D.trust_open, .width = 480, .description = TR(dialog_trust_desc)) {
         kit_text(ui, D.trust_path, .small = true, .tone = KIT_TONE_MUTED, .fill = true);
+        if (ui_spaces_on()) ui_space_field(ui, "trust-space", &D.trust_space);   /* batch 23: into which space; the one most beside it are in */
         kit_dialog_footer(ui) {
             if (kit_button(ui, "Cancel", TR(common_cancel), KIT_BUTTON_GHOST, true)) D.trust_open = false;
             if (kit_button(ui, "Trust and add", TR(dialog_trust_ok), KIT_BUTTON_PRIMARY, true)) {
-                ui_cmd(CMD_ADD_PROJECT, 0, 0, D.trust_path, NULL, 0, 0);
-                if (!D.trust_import.file) { yb_snprintf(adding.path, sizeof adding.path, "%s", D.trust_path); adding.at = yb_now(); }   /* (switched to when it comes) */
-                if (D.trust_import.file) ui_import_send(D.trust_import.file, D.trust_import.agent, D.trust_path, D.trust_import.session);   /* after it, in order */
-                D.trust_open = false;
+                trust_add();
             }
         }
     }

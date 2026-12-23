@@ -58,6 +58,10 @@ void test_hold(void) {
     m = yc_hold_take(&h); CHECK(m->thread == 2); yc_msg_free(m);
     m = yc_hold_take(&h); CHECK(m->thread == 1 && m->ver == 3); yc_msg_free(m);
 
+    /* batch 23: the newest list of spaces alone */
+    CHECK(yc_hold_push(&h, ev(EV_SPACES, 0, 0, NULL)) && yc_hold_push(&h, ev(EV_SPACES, 0, 0, "new")) && h.count == 1);
+    m = yc_hold_take(&h); CHECK(m->kind == EV_SPACES && m->s1 && !strcmp(m->s1, "new")); yc_msg_free(m);
+
     /* a toast is not merged; past the budget the hold says so */
     CHECK(yc_hold_push(&h, ev(EV_TOAST, 0, 0, "x")) && yc_hold_push(&h, ev(EV_TOAST, 0, 0, "x")) && h.count == 2);
     yc_msg *big = yc_msg_new(EV_TOAST);

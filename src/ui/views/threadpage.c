@@ -10,6 +10,7 @@
  * list does. The panel and the drawer open and close over 160 ms, as the sidebar does. Maximized the
  * panel takes the page's place; in a main card narrower than PAGE_NARROW it covers the page. */
 #include "ui/ui_internal.h"
+#include "ui/spaces.h"
 #include "ui/desk/desk.h"
 #include <ykit/split.h>
 #include <ykit/stack.h>
@@ -90,7 +91,8 @@ static void bots_tools(cui_ctx *ui, void *user) {
 
 static void threads_tools(cui_ctx *ui, void *user) {
     (void)user;
-    if (ui_icon_button(ui, "add-project", ICON_ADD_FOLDER, KIT_BUTTON_SMALL, TR(sidebar_add_project))) ui_add_project();
+    bool plus = ui_lay()->list_spaces && ui_spaces_on();   /* (batch 23: the list's own "+" adds one) */
+    if (!plus && ui_icon_button(ui, "add-project", ICON_ADD_FOLDER, KIT_BUTTON_SMALL, TR(sidebar_add_project))) ui_add_project();
     ui_thread *t = model_thread(M.selected);
     int64_t pr = t ? t->project : M.current_project ? M.current_project : M.nprojects ? M.projects[0].id : 0;
     if (pr && ui_icon_button(ui, "new-thread", ICON_NEW_THREAD, KIT_BUTTON_SMALL, ui_tip(TR(cmd_new_thread), UI_K_NEW_THREAD))) ui_new_thread(pr, false);

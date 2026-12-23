@@ -1110,5 +1110,7 @@ void ui_window(cui_ctx *ui) {
             status_bar(ui);
         }
         ui_dock_layer(ui);
+        ui_dock_pop(ui);    /* batch 23: a space's grid over it, the tile being dragged over both */
+        ui_dock_lift(ui);
     }
 }

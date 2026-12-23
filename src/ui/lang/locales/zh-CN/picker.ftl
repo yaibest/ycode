@@ -1,10 +1,12 @@
 ## 快速打开、命令面板、转到行、定义和用法
 
-picker-placeholder = 转到文件；  : 行，  @ 符号，  > 命令
+picker-placeholder = 转到文件；  : 行，  @ 符号，  # 项目，  > 命令
 picker-recent = 最近打开
 picker-files = { $n } 个文件
 picker-files-of = { $shown } / { $n } 个文件
 picker-commands = { $n } 个命令
+picker-projects = { $n } 个项目
+picker-no-project = 没有匹配的项目
 picker-symbols = { $n } 个符号
 picker-bookmarks = { $n } 个书签
 picker-problems = { $n } 个问题

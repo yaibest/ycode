@@ -158,3 +158,14 @@
 - **点图块**：有等你的会话进最早那个，否则同会话列表的项目行。**键**：⌘⌥0 打开底部 Dock、⌘⌥↓ 下一个等你的会话、⌘⌥1–9 第几个项目（其他平台 Alt），只在有 Dock 的布局里。
 - **图片**：纹理在 `pictures.c` 单独一池（128 张、2 MB）。
 - 自测：`PROJSUM`（汇总、看过、挪项目、把手扩散一次、待验收的会话列进卡片 `review_listed`）、`TILES`（每种状态、两块几处同时有的、深浅、播放、关动画）、`DOCK`（60 个项目的 rail、卡片、拖动、底部 Dock（截图前把前 6 个文件夹的汇总在 UI 副本里改成几处同时有的，看图块和把手）、自动模式、图片）。
+
+## 空间（第 23 批，2026-12-23）
+
+设计和取舍在 `docs/design/product/spaces.md`。一个空间都没建时，界面和以前一样（`ui_spaces_on()` 为假；`tools/shot-diff.sh` 查过）。
+
+- **窗口自己记的**在 `ui/spaces.c`：最近用的项目（256 个，存 64 个）、Dock 和会话列表各自看着哪个空间、折起来的段、不再提示整理。空间本身是 core 的（`EV_SPACES` → `M.spaces`）。命令发出去后要接着做事的（撤销、打开、改名）用 `ui_space_new(..., then)` 的 `then` 说明。
+- **Dock**：`dock.c` 按“条目”画（项目或空间），`dock_internal.h` 是几个文件共用的；`dockdrag.c` 是底部、rail、网格共用的一次拖拽，落点由纯函数 `dockdrop.c` 判断；`spacepop.c` 是图标网格；`spacedlg.c` 是菜单和对话框，会话列表也用它。菜单的 id 跟着所在的 id 作用域走，所以在 Dock 里只置标志，出了作用域再打开；弹层不再画时要先关掉，否则对话框收不到 Esc。
+- **会话列表**（`ui_layout.list_spaces`，只有会话页布局有）：`threadlist.c` 的 `space_row` 是切换和“＋”；`pick_rows` 决定每个项目哪几条有行；`rows_settle` 管离开的项目什么时候收短：指针离开列表的下一帧开始收，选中的行用 `cui_scroll_anchor` 钉住（锚点要前一帧就在，所以新的当前项目也晚一帧才长到 5 条）。列表刚打开时不钉，否则上面的段一加载出来就把列表推下去。
+- **动态**（`activity.c`）：行从各项目摘要的 `sum_list` 拼，键是（项目、`sum_ver`、正在看的会话），变了才重拼；只建看得见的行。行本身和列表共用 `ui_thread_row`（`threadlist_internal.h`），同一条会话可以同时在几处，靠 `group` 区分 id 和悬停。
+- **定位**：会话标题下的“空间 / 项目”点了调 `ui_thread_list_locate`：需要时换列表的空间、展开段和项目、等展开的动画走完再滚过去。新加的项目也走它。
+- 自测（第 36 组，`spacetests.c`）：PROJJUMP、SPACEDOCK、SPACEDRAG、SPACETIDY、SPACELIST、SPACEMENU。

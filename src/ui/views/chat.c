@@ -2091,6 +2091,29 @@ static void bench_ways(cui_ctx *ui, ui_thread *t) {
         ui_toggle_terminal(t->root);   /* at the bottom it is not the panel's: here always */
 }
 
+typedef struct { char text[YCS_NAME_CAP + 200]; bool hovered; } title_project_paint;
+static void paint_title_project(cui_ctx *ui, cui_rect r, void *user) {
+    const title_project_paint *t = user;
+    const kit_palette *p = kit_pal();
+    cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ r.x, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT_SMALL, r.y, r.h) }, kit_c(t->hovered ? p->text : p->text_dim), t->text, -1);
+    if (t->hovered) cui_draw_rect(ui, (cui_rect){ r.x, r.y + r.h - 1, r.w, 1 }, CUI_CORNERS(0), kit_c(p->text_dim));
+}
+static cui_rect title_project_rect;   /* self test */
+cui_rect ui_conversation_test_project(void) { return title_project_rect; }
+
+static void title_project(cui_ctx *ui, const ui_project *in) {   /* "space / project" */
+    title_project_paint tp;
+    memset(&tp, 0, sizeof tp);
+    const ui_space *s = ui_space_get(ui_space_of(in));
+    yb_snprintf(tp.text, sizeof tp.text, "%s%s%s", s ? s->name : "", s ? " / " : "", in->name ? in->name : "");
+    tp.hovered = kit_hovering(ui, "h-project");
+    float w = cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, tp.text, -1).width;
+    cui_canvas_result r = kit_painted(ui, "h-project", CUI_PX(ceilf(w)), CUI_PX(14), paint_title_project, &tp, sizeof tp);
+    title_project_rect = r.rect;
+    if (r.clicked) ui_thread_list_locate(in->id);
+    if (tp.hovered) { cui_set_cursor(ui, CUI_CURSOR_HAND); kit_tooltip(ui, TR(space_locate), UI_K_NONE); }
+}
+
 /* a pane's own top: the title, the thread's state and context; in C the ways into the panel beside it
  * (the A layout has the sidebar's views and the bottom terminal for those) */
 static void header(cui_ctx *ui, ui_thread *t) {
@@ -2111,7 +2134,12 @@ static void header(cui_ctx *ui, ui_thread *t) {
         if (ui_lay()->own_bars)   /* C: the page's bar is in the title bar's band: its title over a part that moves the window */
             cui_box(ui, .dir = CUI_STACK, .width = CUI_FILL, .height = CUI_FILL) {
                 ui_drag_area(ui, "drag-page", CUI_FILL);
-                cui_row(ui, .width = CUI_FILL, .height = CUI_FILL, .align = CUI_ALIGN_CENTER) { kit_text(ui, title, .medium = true, .fill = true, .nowrap = true); }
+                const ui_project *in = t && ui_lay()->list_spaces && ui_spaces_on() ? model_project(t->project) : NULL;
+                if (!in) cui_row(ui, .width = CUI_FILL, .height = CUI_FILL, .align = CUI_ALIGN_CENTER) { kit_text(ui, title, .medium = true, .fill = true, .nowrap = true); }
+                else cui_column(ui, .width = CUI_FILL, .height = CUI_FILL, .justify = CUI_JUSTIFY_CENTER) {   /* batch 23: its project under it (the list may show another space): pressed, found in the list */
+                    kit_text(ui, title, .medium = true, .fill = true, .nowrap = true);
+                    title_project(ui, in);
+                }
             }
         else kit_text(ui, title, .medium = true, .fill = true, .nowrap = true);
         if (!t) continue;

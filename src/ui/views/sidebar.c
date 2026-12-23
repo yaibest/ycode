@@ -2,6 +2,7 @@
  * foot the threads panel: every project's threads (threadlist.c). */
 #include "ui/ui_internal.h"
 #include "client/res.h"
+#include "text/fuzzy.h"
 #include <ykit/stack.h>
 #include <cui/cui_app.h>
 #include <math.h>
@@ -43,6 +44,17 @@ static void paint_project(cui_ctx *ui, cui_rect r, void *user) {
 static bool test_project_menu;   /* self test: open the menu as a click on the button would */
 void ui_sidebar_test_project_menu(void) { test_project_menu = true; }
 
+static void project_go(ui_project *pr) {
+    /* the project's own folder: its tabs as they were left (session.c), else its newest thread there */
+    bool any = false;
+    for (int k = 0; k < M.nthreads && !any; k++) any = M.threads[k]->project == pr->id;
+    M.current_project = pr->id;
+    M.selected = 0;
+    if (!any) M.select_next_new = pr->id;   /* its folder still browses (model_browse_thread) */
+    int64_t focus = ui_project_focus(pr->id);   /* 12-10: its first thread to accept, else running, in front */
+    if (focus) ui_select_thread(focus);
+}
+
 static void project_items(cui_ctx *ui, ui_project *cur) {
     /* the projects to switch to */
     for (int i = 0; i < M.nprojects; i++) {
@@ -52,14 +64,7 @@ static void project_items(cui_ctx *ui, ui_project *cur) {
         char n[24] = "";
         if (busy) TRF(n, sizeof n, sidebar_running, TN("n", busy));
         if (kit_menu_item(ui, pr->name, .checked = cur == pr, .shortcut = n)) {
-            /* the project's own folder: its tabs as they were left (session.c), else its newest thread there */
-            bool any = false;
-            for (int k = 0; k < M.nthreads && !any; k++) any = M.threads[k]->project == pr->id;
-            M.current_project = pr->id;
-            M.selected = 0;
-            if (!any) M.select_next_new = pr->id;   /* its folder still browses (model_browse_thread) */
-            int64_t focus = ui_project_focus(pr->id);   /* 12-10: its first thread to accept, else running, in front */
-            if (focus) ui_select_thread(focus);
+            project_go(pr);
             cui_popover_close(ui, "project-menu");
         }
     }
@@ -68,6 +73,111 @@ static void project_items(cui_ctx *ui, ui_project *cur) {
     if (ui_bots_on() && kit_menu_item(ui, TR(sidebar_new_bot), .icon = CUI_ICON_SPARKLES)) { cui_popover_close(ui, "project-menu"); ui_new_bot(); }
     if (cur && cur->bot && ui_bot_shown(model_bot(cur->bot)) && kit_menu_item(ui, TR(sidebar_bot_automations), .icon = CUI_ICON_CLOCK)) { cui_popover_close(ui, "project-menu"); ui_bot_automations(cur->bot); }
     if (cur && kit_menu_item(ui, TR(sidebar_remove_project), .icon = CUI_ICON_TRASH_2, .danger = true)) { cui_popover_close(ui, "project-menu"); ui_confirm_remove_project(cur->id); }
+}
+
+/* ---- with spaces made (batch 23 SP7): the projects by space, a search over them; what else there is to do under them,
+ * always in view ---- */
+
+#define PL_WIDTH 300.0f
+#define PL_ROW 26.0f
+#define PL_ROWS 14             /* the list's height at most, in rows; past it, it scrolls */
+#define PL_ENTRIES (512 + YC_SPACES_MAX + 2)   /* projects and titles; past them the search finds the rest */
+typedef struct { ui_project *p; const char *title; } pl_entry;   /* (this frame's) */
+static struct { char query[80]; bool focus, was; } PL;
+static int pl_listed, pl_built;   /* self test */
+int ui_sidebar_test_projects(int *built) { *built = pl_built; return pl_listed; }
+void ui_sidebar_test_project_query(const char *q) { yb_snprintf(PL.query, sizeof PL.query, "%s", q); }
+
+typedef struct { char text[160], at[80]; const char *icon; bool title, current, hovered, first, danger; } pl_paint;
+static void paint_pl(cui_ctx *ui, cui_rect r, void *user) {
+    const pl_paint *l = user;
+    const kit_palette *p = kit_pal();
+    if (!l->title) kit_item_band(ui, r, l->current, false, l->hovered || l->first);
+    int font = l->title ? CUI_FONT_MEDIUM : CUI_FONT_BODY;
+    float size = l->title ? KIT_FONT_SMALL : KIT_FONT, x = r.x + 10, right = r.x + r.w - 10;
+    if (l->icon) { cui_draw_icon(ui, l->icon, (cui_rect){ x, r.y + r.h / 2 - 7, 14, 14 }, 14, kit_c(l->danger ? p->error : p->text_muted)); x += 22; }
+    if (l->at[0]) {
+        float w = cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, l->at, -1).width;
+        cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ right - w, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT_SMALL, r.y, r.h) }, kit_c(p->text_dim), l->at, -1);
+        right -= w + 8;
+    }
+    char fit[164];
+    kit_fit_text(ui, font, size, l->text, right - x, false, fit, sizeof fit);
+    cui_draw_text(ui, font, size, (cui_vec2){ x, kit_text_top(ui, font, size, r.y, r.h) }, kit_c(l->danger ? p->error : l->title ? p->text_dim : p->text), fit, -1);
+}
+
+static bool pl_row(cui_ctx *ui, const char *id, pl_paint *l) {
+    l->hovered = !l->title && kit_hovering(ui, id);
+    return kit_painted(ui, id, CUI_FILL, CUI_PX(PL_ROW), paint_pl, l, sizeof *l).clicked && !l->title;
+}
+
+static bool pl_action(cui_ctx *ui, const char *id, const char *text, const char *icon, bool danger) {
+    pl_paint l;
+    memset(&l, 0, sizeof l);
+    yb_snprintf(l.text, sizeof l.text, "%s", text);
+    l.icon = icon;
+    l.danger = danger;
+    return pl_row(ui, id, &l);
+}
+
+static int pl_entries(pl_entry *e) {   /* each space with one found, its title, then its projects; those in none; the bots' folders */
+    size_t nq = strlen(PL.query);
+    char needle[sizeof PL.query];   /* (lower case: yb_fuzzy_score's) */
+    for (size_t i = 0; i <= nq; i++) needle[i] = PL.query[i] >= 'A' && PL.query[i] <= 'Z' ? (char)(PL.query[i] + 32) : PL.query[i];
+    int n = 0;
+    for (int g = 0; g <= M.nspaces + 1; g++) {
+        int at = n;
+        for (int i = 0; i < M.nprojects && n < PL_ENTRIES - 1; i++) {
+            ui_project *p = &M.projects[i];
+            bool in = p->bot ? g == M.nspaces + 1 && ui_bots_on() : g == M.nspaces ? !ui_space_of(p) : g < M.nspaces && ui_space_of(p) == M.spaces[g].id;
+            if (!in || (nq && yb_fuzzy_score(needle, nq, p->name ? p->name : "", NULL) < 0)) continue;
+            if (n == at) e[n++] = (pl_entry){ NULL, g < M.nspaces ? M.spaces[g].name : g == M.nspaces ? TR(space_none) : TR(threads_bots) };
+            e[n++] = (pl_entry){ p, NULL };
+        }
+    }
+    return n;
+}
+
+static void project_list(cui_ctx *ui, ui_project *cur) {
+    pl_entry *e = cui_frame_alloc(ui, sizeof *e * PL_ENTRIES);
+    bool enter = false, done = false;
+    cui_box(ui, .width = CUI_FILL, .pad_bottom = 4)
+        enter = (kit_search_field(ui, "project-filter", PL.query, sizeof PL.query, TR(space_filter), PL.focus, NULL) & CUI_SUBMITTED) != 0;
+    PL.focus = false;
+    int n = pl_entries(e);
+    pl_listed = n;
+    pl_built = 0;
+    if (!n) cui_box(ui, .width = CUI_FILL, .pad = 10) { kit_text(ui, TR(space_no_match), .small = true, .tone = KIT_TONE_DIM); }
+    else {
+        int first = 0, last = 0;
+        float room = cui_viewport_size(ui).y - 90 - 34 - 5 * PL_ROW - 24;   /* under the button, less the field and the actions */
+        float view = (float)(n < PL_ROWS ? n : PL_ROWS) * PL_ROW;
+        if (view > room) view = room;
+        if (view < 2 * PL_ROW) view = 2 * PL_ROW;
+        cui_virtual_list(ui, "project-rows", n, PL_ROW, CUI_PX(view), &first, &last)
+            for (int i = first; i < last; i++) {
+                pl_built++;
+                pl_paint l;
+                memset(&l, 0, sizeof l);
+                ui_project *p = e[i].p;
+                yb_snprintf(l.text, sizeof l.text, "%s", p ? (p->name ? p->name : "") : e[i].title);
+                l.title = !p;
+                l.current = p && p == cur;
+                l.first = PL.query[0] && i == 1;   /* Enter's (the row under the first title) */
+                if (p) ui_space_sum_text(&(ui_space_sum){ p->sum_running, p->sum_waiting, p->sum_review, p->sum_error, 1 }, l.at, sizeof l.at);
+                cui_push_id_int(ui, i);
+                if (pl_row(ui, "p", &l) && p) { project_go(p); done = true; }
+                cui_pop_id(ui);
+            }
+        if (enter && PL.query[0] && n > 1 && !done) { project_go(e[1].p); done = true; }
+    }
+    kit_menu_separator(ui);
+    if (pl_action(ui, "pl-add", TR(sidebar_add_project), CUI_ICON_FOLDER_OPEN, false)) { done = true; ui_add_project(); }
+    if (pl_action(ui, "pl-space", TR(space_new), CUI_ICON_LAYERS, false)) { done = true; ui_space_new_open(0); }
+    if (ui_bots_on() && pl_action(ui, "pl-bot", TR(sidebar_new_bot), CUI_ICON_SPARKLES, false)) { done = true; ui_new_bot(); }
+    if (cur && cur->bot && ui_bot_shown(model_bot(cur->bot)) && pl_action(ui, "pl-auto", TR(sidebar_bot_automations), CUI_ICON_CLOCK, false)) { done = true; ui_bot_automations(cur->bot); }
+    if (cur && pl_action(ui, "pl-remove", TR(sidebar_remove_project), CUI_ICON_TRASH_2, true)) { done = true; ui_confirm_remove_project(cur->id); }
+    if (done) cui_popover_close(ui, "project-menu");
 }
 
 static void project_button(cui_ctx *ui, ui_project *cur) {
@@ -90,7 +200,12 @@ static void project_button(cui_ctx *ui, ui_project *cur) {
     if (!b.menu) return;
     if (r.clicked || test_project_menu) cui_popover_toggle(ui, "project-menu");
     test_project_menu = false;
-    kit_menu(ui, "project-menu", .placement = CUI_PLACE_BOTTOM_START, .width = 260) { project_items(ui, cur); }
+    if (ui_spaces_on()) {
+        if (b.open && !PL.was) { PL.query[0] = 0; PL.focus = true; }
+        PL.was = b.open;
+        kit_popover(ui, "project-menu", .placement = CUI_PLACE_BOTTOM_START, .width = PL_WIDTH, .pad = 6, .max_height = cui_viewport_size(ui).y - 90) { project_list(ui, cur); }
+    } else
+        kit_menu(ui, "project-menu", .placement = CUI_PLACE_BOTTOM_START, .width = 260) { project_items(ui, cur); }
 }
 
 /* a project's badge color (Winc's badge_color and preferred_color, crates/winc-config/src/state.rs,

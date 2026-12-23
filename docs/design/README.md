@@ -70,6 +70,7 @@ macOS 上功能面已经很宽，已有基准的路径（启动、长对话、�
 | Markdown 所见即所得：让“预览”可以编辑，光标和选区记在原文上，只露出光标碰到的元素的标记；不改代码编辑器，不做富文本模型；写作规则翻译自 Winc `ad6d8bf`（设计写成，待用户定三条） | 12-23 | [`editor/markdown-live.md`](editor/markdown-live.md) |
 | 布局拆成三层：组件、容器（分栏、区块栈、标签宿主、浮层）、预设（几何树静态数据 + 行为策略）；树不开放给用户；先重构再加布局，重构前后 A、C 截图逐像素一致 | 12-09 | [`product/layout-composition.md`](product/layout-composition.md) |
 | 第三种布局“工作台”：左栏 Bots + 当前项目的会话 + 文件/搜索/Git，主区对话 + 右侧编辑区（自动开合），Dock 必需；会话列表不加“所有项目”开关；C 保留且仍是默认 | 12-09 | [`product/layout-bench.md`](product/layout-bench.md) |
+| 空间（给项目分组）：一个项目最多在一个空间，数据归 core；Dock 两种模式由用户选（悬浮弹图标网格 / 只看一个）；图标拖进空间、停在另一个图标上新建；会话布局切换空间，底部“动态”列所有空间 | 12-23 | [`product/spaces.md`](product/spaces.md) |
 | 用量统计扫本机所有 CLI 的日志（增量索引、按小时汇总）；额度由 CLI 自己报或用档案的 key 查，不读任何 CLI 的登录凭据；Gemini CLI 不做，以 agy 为准 | 12-08 | [`product/usage.md`](product/usage.md) |
 | os 网络层单独设计：只有 core 上网；HTTP 和 WebSocket 一个接口，macOS NSURLSession、Windows WinHTTP、Linux curl 子进程；流式、背压、等网络不占线程；现有七处 curl 迁过去；局域网 http 按档案开关放行、环境变量代理优先、代理只用系统身份认证、macOS 的 WebSocket 改 NSURLSession（HTTP 和 macOS、Windows 的 WebSocket 12-11 已做，`docs/network.md`） | 12-11 | [`os/network.md`](os/network.md) |
 | 模型 API 客户端：文本任务（翻译、提交信息）可以直连档案的 OpenAI Chat Completions / Anthropic Messages 端点，不起 CLI；会话仍只由 CLI 驱动；不借用 CLI 的订阅登录；仅直连的端点不是 agent；用量记进统计（12-12 定并做完） | 12-11 | [`agent/api-client.md`](agent/api-client.md) |
@@ -126,6 +127,7 @@ macOS 上功能面已经很宽，已有基准的路径（启动、长对话、�
 | | [`product/tray-resident.md`](product/tray-resident.md) | core 常驻、登录时启动、托盘菜单 |
 | | [`product/custom-themes.md`](product/custom-themes.md) | S6 自定义主题 |
 | | [`product/platform.md`](product/platform.md) | L1–L7 平台 |
+| | [`product/spaces.md`](product/spaces.md) | SP1–SP8 空间：数据和协议、Dock 的模式、图标网格、拖拽、创建和管理、会话布局、跳转（第 23 批） |
 | | [`product/usage.md`](product/usage.md) | Q1–Q14 用量统计（日志索引、口径、查询）和套餐额度（CLI 报的、API 和中转、刷新和出错、界面）（第 13 批） |
 | | [`product/docs-structure.md`](product/docs-structure.md) | D1–D5 文档，S2、S5、S6 结构 |
 | 远程 | [`remote/remote.md`](remote/remote.md) | 场景、结构、身份和认证、主机的辅助进程、SSH、客户端、远程时行为不同的、威胁模型（第 9 批） |

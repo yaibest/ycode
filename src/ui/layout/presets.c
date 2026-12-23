@@ -73,7 +73,7 @@ static const ui_lnode b_tree = { "bench", LN_BOX, .box = ui_frame_row, .kids = {
 
 static const ui_layout layouts[] = {
     [LAYOUT_IDE] = { .id = LAYOUT_IDE, .sidebar_bar = true, .project_list = true, .dock = UI_DOCK_OPTIONAL, .tree = &a_tree },
-    [LAYOUT_THREAD] = { .id = LAYOUT_THREAD, .thread_page = true, .scope_all = true, .views_in_panel = true, .threads_key_sidebar = true,
+    [LAYOUT_THREAD] = { .id = LAYOUT_THREAD, .thread_page = true, .scope_all = true, .list_spaces = true, .views_in_panel = true, .threads_key_sidebar = true,
                         .own_bars = true, .term_in_panel = true, .launcher = true, .tree = &c_tree },
     [LAYOUT_BENCH] = { .id = LAYOUT_BENCH, .thread_page = true, .threads_key_sidebar = true, .own_bars = true, .term_in_panel = true,
                        .sidebar_bar = true, .threads_flat = true, .focus_last = true, .panel_auto = true, .sidebar_floats_below = 1000, .dock = UI_DOCK_ALWAYS, .tree = &b_tree },

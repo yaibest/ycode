@@ -177,7 +177,10 @@ static bool tile_label_ok(const char *s) {
     return chars <= YC_TILE_LABEL;
 }
 
-static void cmd_add_project(const char *raw) { yc_add_project_named(raw, NULL); }
+static void cmd_add_project(const char *raw, int64_t space) {   /* space: batch 23, 0 none chosen (one taken back stays in its own) */
+    yc_project *p = yc_add_project_named(raw, NULL);
+    if (p && space && yc_space_known(space) && yc_project_into_space(p, space)) yc_emit_project(p);
+}
 
 static void unlink_thread(yc_thread *t) {
     for (yc_thread **pp = &CORE.threads; *pp; pp = &(*pp)->next)
@@ -291,7 +294,7 @@ char *yc_project_icon_extra(int64_t id) {
     return p ? yb_printf("%s\t%s", p->path ? p->path : "", p->icon ? p->icon : "") : NULL;
 }
 
-static void move_project(int64_t id, int64_t before) {
+void yc_project_place(int64_t id, int64_t before) {
     int n = 0;
     for (yc_project *p = CORE.projects; p; p = p->next) n++;
     yc_project *moved = yc_project_get(id);
@@ -2209,7 +2212,9 @@ static void handle(yc_msg *m) {
                                (m->kind == CMD_CANCEL && t->deferred) ||   /* a stop after a message that waits: it stops that one */
                                (m->kind == CMD_TRANSLATE && m->i1 >= YC_TRANSLATE_SEND_RETRY))) { yc_thread_defer(t, m); return; }   /* they need its items */
     switch (m->kind) {
-    case CMD_ADD_PROJECT: cmd_add_project(m->s1); break;
+    case CMD_ADD_PROJECT: cmd_add_project(m->s1, (int64_t)m->ver); break;
+    case CMD_SPACE: yc_space_cmd(m); break;
+    case CMD_PROJECT_SPACE: yc_project_space_cmd(m); break;
     case CMD_THREAD_SEEN: {   /* batch 14 D1: the person saw a turn's end: no longer "done, not seen" */
         yc_thread *t = yc_thread_get(m->thread);
         int turn = t && m->i1 > t->turn ? t->turn : m->i1;
@@ -2221,7 +2226,7 @@ static void handle(yc_msg *m) {
         }
         break;
     }
-    case CMD_PROJECT_MOVE: move_project(m->project, (int64_t)m->ver); break;
+    case CMD_PROJECT_MOVE: yc_project_place(m->project, (int64_t)m->ver); break;
     case CMD_TRANSLATE:
         if (m->i1 == YC_TRANSLATE_SEND_RETRY || m->i1 == YC_TRANSLATE_SEND_ORIGINAL) yc_sendtr_cmd(t, m->seq, m->i1);   /* TS4 */
         else yc_translate_cmd(m);
@@ -2719,6 +2724,7 @@ static void load_project(void *u, const yc_project_row *r) {
     p->id = r->id;
     p->sort_order = r->sort_order;
     p->icon = yb_strdup(r->icon);
+    p->space = yc_space_known(r->space) ? r->space : 0;
     p->path = folder_path(r->path);   /* added before paths were trimmed: "b/" shows as "b" */
     p->name = name && *name && name[strlen(name) - 1] != '/' ? yb_strdup(name) : yb_strdup(yb_basename(p->path));
     yc_project **pp = &CORE.projects;
@@ -2848,6 +2854,7 @@ static void core_main(void *arg) {
     yc_catalog_load();
 
     free(db);
+    yc_spaces_load();   /* (before the projects: each one's is looked for among them) */
     yc_store_load(&(yc_store_load_cb){ load_project, load_thread }, NULL);
     yc_mcp_own_refresh();   /* J43: Claude's own servers, for sessions that turn some off */
     yc_bots_load();
@@ -2917,6 +2924,7 @@ void yc_greet(uint32_t client, const char *name) {
         yc_emit(e);
     }
     yc_settings_emit();
+    yc_spaces_emit();
     for (yc_project *p = CORE.projects; p; p = p->next) yc_emit_project(p);
     yc_projsum_all();   /* their summaries, to it */
     yc_bots_emit();
