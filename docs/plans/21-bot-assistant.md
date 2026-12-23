@@ -2,7 +2,7 @@
 
 [计划总览](README.md) · 设计：[bot 重做](../design/bot/assistant.md)（BT1–BT14）
 
-**状态**：2026-12-23 立项，同一天用户让开工，在分支 `ycode/bot-21`（工作树 `.worktrees/bot21`）上做完第 0–7 步；还没合进 master。还没做的是“用一周”：真实的 GitLab 只用替身试过。
+**状态**：2026-12-23 立项，同一天用户让开工，在分支 `ycode/bot-21`（工作树 `.worktrees/bot21`）上做完第 0–7 步，已合进 master。还没做的是“用一周”：真实的 GitLab 只用替身试过。
 
 ## 目标
 

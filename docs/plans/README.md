@@ -146,4 +146,4 @@
 | 18 | 进行中（12-20）：第 0 步做完，进度在 [18-libs.md](18-libs.md) |
 | 19 | D0–D6 做完（12-22），D7 不需要；待用户定的 6 条在 [19-desktop.md](19-desktop.md) |
 | 20 | 进行中（12-23 开工，分支 `ycode/plan-20`），进度在 [20-scan-fixes.md](20-scan-fixes.md) |
-| 21 | 第 0–7 步做完（12-23，分支 `ycode/bot-21`，还没合进 master）；待用户定的在 [21-bot-assistant.md](21-bot-assistant.md) |
+| 21 | 第 0–7 步做完（12-23，已合进 master）；待用户定的在 [21-bot-assistant.md](21-bot-assistant.md) |
