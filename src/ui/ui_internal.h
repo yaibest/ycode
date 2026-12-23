@@ -986,6 +986,8 @@ void ui_thread_list(cui_ctx *ui);                       /* threadlist.c: the lis
 void ui_thread_list_locate(int64_t project);            /* batch 23: the project scrolled to, its space chosen, its section and group open */
 cui_rect ui_thread_list_test_row(int64_t thread, int group);   /* self test: where its row (threadlist_internal.h's groups) was last frame; w 0 not built */
 cui_rect ui_thread_list_test_section(int64_t space);
+int ui_sidebar_test_projects(int *built);               /* sidebar.c: the project button's list with spaces: its rows, those built */
+void ui_sidebar_test_project_query(const char *q);
 cui_rect ui_thread_list_test_switch(void);
 bool ui_thread_list_test_choices(void);                 /* its menu open */
 cui_rect ui_thread_list_test_view(float *scrolled);                /* where its rows show */

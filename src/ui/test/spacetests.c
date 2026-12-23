@@ -762,6 +762,44 @@ static bool list_test(cui_ctx *ui) {
     return true;
 }
 
+/* SPACEMENU (SP7): the IDE's project button with spaces made: 40 projects by space, only those in view built; a search,
+ * Enter goes to the one found */
+static bool menu_test(cui_ctx *ui) {
+    static int phase, listed, some, found, went;
+    static int64_t big, few;
+    static double at;
+    int built = 0, n = ui_sidebar_test_projects(&built);
+    switch (phase) {
+    case 0:
+        if (two_spaces(getenv("YCODE_SELFTEST_SPACEMENU"), 30, &big, &few)) return true;
+        ui_pref_set(PREF_LAYOUT, LAYOUT_IDE);
+        M.sidebar_shown = true;
+        at = yb_now(); phase = 1; break;
+    case 1: if (yb_now() - at < 0.4) break; ui_sidebar_test_project_menu(); at = yb_now(); phase = 2; break;
+    case 2:
+        if (STILL_WAITING(!n, at, 5)) return true;
+        if (yb_now() - at < 0.6) break;
+        listed = n == 41 + 3;   /* (the test's own too), three titles */
+        some = built > 4 && built < 24;
+        selftest_shot("spacemenu");
+        phase = 3; break;
+    case 3: ui_sidebar_test_project_query("S-03"); at = yb_now(); phase = 4; break;
+    case 4:
+        if (yb_now() - at < 0.4) break;
+        found = n == 2;
+        selftest_shot("spacemenu-found");
+        phase = 5; break;
+    case 5: cui_input_key(ui, CUI_KEY_ENTER, true, 0); cui_input_key(ui, CUI_KEY_ENTER, false, 0); at = yb_now(); phase = 6; break;
+    case 6:
+        if (STILL_WAITING(!shown_is(project_at("/small/s-03")), at, 5)) return true;
+        went = 1; phase = 7; break;
+    default:
+        fprintf(stderr, "selftest: spacemenu listed=%d some=%d found=%d went=%d\n", listed, some, found, went);
+        selftest_done("YCODE_SELFTEST_SPACEMENU");
+    }
+    return true;
+}
+
 bool selftest_spaces(cui_ctx *ui) {
     if (selftest_shooting()) return false;
     if (getenv("YCODE_SELFTEST_PROJJUMP")) return jump_test(ui);
@@ -769,5 +807,6 @@ bool selftest_spaces(cui_ctx *ui) {
     if (getenv("YCODE_SELFTEST_SPACETIDY")) return tidy_test(ui);
     if (getenv("YCODE_SELFTEST_SPACEDRAG")) return drag_test(ui);
     if (getenv("YCODE_SELFTEST_SPACELIST")) return list_test(ui);
+    if (getenv("YCODE_SELFTEST_SPACEMENU")) return menu_test(ui);
     return false;
 }
