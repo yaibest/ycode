@@ -10,6 +10,7 @@
  * The text is drawn a section per heading (each its own cui_markdown in a box), so where each
  * heading is laid out is known from its box. */
 #include "ui/ui_internal.h"
+#include "ui/editor/mdview.h"
 #include "ui/lang/tr.h"
 #include "syntax/suggest.h"
 #include "syntax/lint.h"
@@ -41,18 +42,26 @@
 #define TOC_MOTION 0.16f
 #define TOC_FLASH 1.2f
 #define MAX_SECTIONS 2048   /* U10: a heading each; past it the last one holds the rest (built whole when in view) */
+#define HEAD_SECTIONS 1536        /* past so many a heading begins one only CUT_BYTES after the last: the rest go to some MB more */
 #define MAX_ANCHORS 2048          /* the blocks the sync maps by; more: the last ones interpolated */
 #define MAX_DEFS_BYTES (64 * 1024)   /* of definition lines; past it the rest hold only in their own section */
 #define MAX_SYNC_LINES (1u << 20) /* more lines: no scroll sync (the line table would be large) */
 
-typedef struct { int level; char title[160]; size_t from, to; } md_section;   /* text[from, to): a heading and what follows it */
+#define CUT_BYTES (8 * 1024)      /* a section longer than this goes on in another one at its next paragraph: a text without
+                                   * headings is laid out a part at a time too */
+
+/* text[from, to): a heading and what follows it; level 0: before the first heading, or the rest of a long section */
+typedef struct { int level; char title[160]; size_t from, to; uint64_t hash; } md_section;
 
 static struct {
     uint64_t key;                  /* the text the sections are for: its version, or its hash when it has none */
     md_section sec[MAX_SECTIONS];
     int n, headings;               /* sections; how many begin with a heading */
+    int head[MAX_SECTIONS];        /* those, in order */
     float y[MAX_SECTIONS];         /* each section's top in the scrolled content, last frame */
-    float h[MAX_SECTIONS];
+    float h[MAX_SECTIONS];         /* its height when it was laid out last, 0 not yet (for this text and width) */
+    bool built[MAX_SECTIONS];      /* laid out last frame: its box tells its height */
+    cui_id scope[MAX_SECTIONS];    /* the id scope its cui_markdown was built in */
     bool pinned;
     double rest_since;             /* the pointer on the dashes since; 0 not */
     bool open;                     /* the list shown on its card (hovered) */
@@ -68,10 +77,47 @@ static struct {
     size_t ndefs, cap_defs;
 } MD = { .flash = -1 };
 
-static uint64_t text_hash(const char *s, size_t n) {
-    uint64_t h = 1469598103934665603ull;
-    for (size_t i = 0; i < n; i++) h = (h ^ (uint8_t)s[i]) * 1099511628211ull;
+static uint64_t text_hash(const char *s, size_t n) {   /* eight bytes at a time: a long text is hashed at each key */
+    uint64_t h = 1469598103934665603ull ^ n;
+    size_t i = 0;
+    for (; i + 8 <= n; i += 8) {
+        uint64_t w;
+        memcpy(&w, s + i, 8);
+        h = (h ^ w) * 0x9E3779B97F4A7C15ull;
+        h ^= h >> 29;
+    }
+    for (; i < n; i++) h = (h ^ (uint8_t)s[i]) * 1099511628211ull;
     return h | 1;
+}
+
+/* the first byte of the last line with words, for may_cut: 'l' a list's (a "- - -" is a rule) */
+static char line_kind(const char *line, size_t n) {
+    size_t k = 0;
+    while (k < n && (line[k] == ' ' || line[k] == '\t')) k++;
+    if (k + 1 < n && strchr("-*+", line[k]) && (line[k + 1] == ' ' || line[k + 1] == '\t'))
+        for (size_t i = k; i < n; i++) if (!strchr("-* \t\r", line[i])) return 'l';
+    return k ? 'l' : n ? line[0] : 0;
+}
+
+/* whether a long section may end before this line, after a blank one: it starts a paragraph (which ends a list), and what is
+ * above has the same gap under it as a paragraph (a heading and a rule have another) */
+static bool may_cut(const char *line, size_t n, char before) {
+    static const char OTHER[] = " \t#>-*+_`~|<[:=\r0123456789!";
+    return n && !memchr(OTHER, line[0], sizeof OTHER - 1) && before && !strchr("#-*_<=[", before);
+}
+
+/* the sections are for another text: heights stay with the sections that did not change (those before and after an edit) */
+static void keep_heights(const md_section *was, const float *h, int n) {
+    int a = 0, b = 0;
+    while (a < n && a < MD.n && was[a].hash == MD.sec[a].hash) a++;
+    while (b < n - a && b < MD.n - a && was[n - 1 - b].hash == MD.sec[MD.n - 1 - b].hash) b++;
+    static float keep[MAX_SECTIONS];
+    memset(keep, 0, sizeof *keep * (size_t)MD.n);
+    memcpy(keep, h, sizeof *h * (size_t)a);
+    memcpy(keep + MD.n - b, h + n - b, sizeof *h * (size_t)b);
+    if (a && n != MD.n && (a == n || a == MD.n)) keep[a - 1] = 0;   /* (the last section has no space under it) */
+    memcpy(MD.h, keep, sizeof *keep * (size_t)MD.n);
+    memset(MD.built, 0, sizeof *MD.built * (size_t)MD.n);
 }
 
 /* how deep in HTML's containers a line leaves the text (cui_markdown_opts.html draws an element whole, so a heading in a
@@ -106,15 +152,21 @@ static int html_depth(const char *line, size_t n, int depth) {
 static void split(const char *text, size_t len, uint64_t key) {
     uint64_t h = key ? key : text_hash(text, len);
     if (h == MD.key && MD.n) return;
+    static md_section was[MAX_SECTIONS];
+    int nwas = MD.n;
+    memcpy(was, MD.sec, sizeof *was * (size_t)nwas);
+    uint64_t defs_was = MD.ndefs ? text_hash(MD.defs, MD.ndefs) : 0;
     MD.key = h;
     MD.n = MD.headings = 0;
+    char before = 0;      /* the last line with words: its first byte */
+    bool blank = false;   /* and a blank one since */
     MD.nls = 0;
     MD.nanc = 0;
     MD.ndefs = 0;
     char fence_c = 0;     /* in fenced code: its mark, and how many opened it (as many close it: "```" in "````" is code) */
     size_t fence_n = 0;
     int html = 0;   /* inside HTML's containers (html_depth): a heading there is the element's, not a section */
-    MD.sec[0] = (md_section){ 0, "", 0, len };
+    MD.sec[0] = (md_section){ 0, "", 0, len, 0 };
     MD.n = 1;
     bool lines_ok = len < UINT32_MAX;
     for (size_t at = 0; at < len;) {
@@ -154,7 +206,8 @@ static void split(const char *text, size_t len, uint64_t key) {
         } else if (!fence_c && !html && k < n && line[k] == '#') {
             int level = 0;
             while (k < n && line[k] == '#' && level < 7) { level++; k++; }
-            if (level <= 6 && (k == n || line[k] == ' ' || line[k] == '\t') && MD.n < MAX_SECTIONS) {
+            if (level <= 6 && (k == n || line[k] == ' ' || line[k] == '\t') && MD.n < MAX_SECTIONS &&
+                (MD.n < HEAD_SECTIONS || at - MD.sec[MD.n - 1].from >= CUT_BYTES)) {
                 while (k < n && (line[k] == ' ' || line[k] == '\t')) k++;
                 size_t e = n;
                 while (e > k && (line[e - 1] == ' ' || line[e - 1] == '\t' || line[e - 1] == '\r')) e--;
@@ -168,14 +221,37 @@ static void split(const char *text, size_t len, uint64_t key) {
                 s->from = at;
                 s->to = len;
                 if (MD.n > 1) MD.sec[MD.n - 2].to = at;
-                MD.headings++;
+                MD.head[MD.headings++] = MD.n - 1;
             }
+        } else if (!fence_c && !html && blank && at - MD.sec[MD.n - 1].from >= CUT_BYTES && MD.n < MAX_SECTIONS && may_cut(line, n, before)) {
+            MD.sec[MD.n - 1].to = at;
+            md_section *s = &MD.sec[MD.n++];
+            memset(s, 0, sizeof *s);
+            s->from = at;
+            s->to = len;
         }
+        blank = k == n || (k == n - 1 && line[k] == '\r');
+        if (!blank) before = fence_c || html ? '<' : line_kind(line, n);
         if (!fence_c) html = html_depth(line, n, html);
         at += n + (nl ? 1 : 0);
     }
-    if (MD.n == 1 && MD.sec[0].level == 0) MD.headings = 0;
     if (!lines_ok) MD.nls = 0;
+    for (int i = 0; i < MD.n; i++) MD.sec[i].hash = text_hash(text + MD.sec[i].from, MD.sec[i].to - MD.sec[i].from);
+    if ((MD.ndefs ? text_hash(MD.defs, MD.ndefs) : 0) != defs_was) nwas = 0;   /* a definition changes the sections that use it */
+    keep_heights(was, MD.h, nwas);
+}
+
+int md_sections(void) { return MD.n; }
+bool md_section_at(int i, md_place *out) {
+    if (i < 0 || i >= MD.n) return false;
+    *out = (md_place){ .from = MD.sec[i].from, .to = MD.sec[i].to, .y = MD.y[i], .h = MD.h[i], .scope = MD.scope[i] };
+    yb_snprintf(out->id, sizeof out->id, "md-sec-%d", i);
+    return true;
+}
+int md_section_of(size_t at) {
+    int lo = 0, hi = MD.n;
+    while (hi - lo > 1) { int mid = (lo + hi) / 2; if (MD.sec[mid].from <= at) lo = mid; else hi = mid; }
+    return lo;
 }
 
 /* ---- scrolled with the source (split view) ----
@@ -263,7 +339,7 @@ int ui_markdown_test_sync(double *editor_line, float *preview_y, double *line_th
 /* ---- the outline ---- */
 
 typedef struct {
-    int first, count;              /* the sections the dashes stand for (headed ones), from `first` */
+    int count;                     /* the headings, a dash each */
     int current;                   /* the one being read, -1 none */
     int top_level;
     float x0, y0, step;            /* the dashes' left, first and spacing */
@@ -307,7 +383,7 @@ static void paint_toc(cui_ctx *ui, cui_rect r, void *user) {
     float text_x = c.x + TOC_PAD + 8 + TOC_DASH + 10;
     for (int n = 0; n < t->rows; n++) {
         int i = t->start + n;
-        const md_section *s = &MD.sec[t->first + i];
+        const md_section *s = &MD.sec[MD.head[i]];
         cui_rect band = { c.x + TOC_PAD, c.y + TOC_PAD + (float)n * TOC_ROW, c.w - 2 * TOC_PAD, TOC_ROW };
         if (t->hover_row == n) cui_draw_rect(ui, band, CUI_CORNERS(KIT_RADIUS_ROW), kit_c(kit_alpha(p->hover, p->hover.a * k)));
         /* the row's dash: slid from its place among the dashes to its row */
@@ -349,15 +425,14 @@ static cui_rect last_bars;   /* where the dashes were last drawn (self test) */
 static void toc(cui_ctx *ui, cui_rect area, cui_rect scroll_r, cui_scroll_info si, float body_x, float body_w, float pad, bool pinned) {
     toc_paint t;
     memset(&t, 0, sizeof t);
-    t.first = MD.sec[0].level == 0 ? 1 : 0;
     t.count = MD.headings;
     t.top_level = 6;
-    for (int i = 0; i < t.count; i++) if (MD.sec[t.first + i].level < t.top_level) t.top_level = MD.sec[t.first + i].level;
+    for (int i = 0; i < t.count; i++) if (MD.sec[MD.head[i]].level < t.top_level) t.top_level = MD.sec[MD.head[i]].level;
     /* the section read: the last heading at the top or above; at the end, the last one in view */
     t.current = -1;
     bool at_end = si.content_h > si.view_h && si.y >= si.content_h - si.view_h - 0.5f;
     for (int i = 0; i < t.count; i++) {
-        float y = MD.y[t.first + i];
+        float y = MD.y[MD.head[i]];
         if (at_end ? y < si.y + si.view_h - 2 * pad : y <= si.y + pad + 1) t.current = i;
     }
     float room = area.h - 2 * pad;
@@ -374,7 +449,7 @@ static void toc(cui_ctx *ui, cui_rect area, cui_rect scroll_r, cui_scroll_info s
     /* the list's size: as wide as its widest title, 180 to 320 */
     float widest = 0;
     for (int i = 0; i < t.count; i++) {
-        const md_section *s = &MD.sec[t.first + i];
+        const md_section *s = &MD.sec[MD.head[i]];
         int d = s->level - t.top_level > 3 ? 3 : s->level - t.top_level;
         float w = (float)d * TOC_INDENT + cui_measure_text(ui, CUI_FONT_MEDIUM, KIT_FONT, s->title, -1).width;
         if (w > widest) widest = w;
@@ -444,7 +519,7 @@ static void toc(cui_ctx *ui, cui_rect area, cui_rect scroll_r, cui_scroll_info s
         cui_canvas_result r = cui_canvas(ui, "md-toc", CUI_PX(region.w), CUI_PX(region.h), paint_toc, &t, sizeof t);
         if (r.clicked && t.hover_row == -2) { MD.pinned = !MD.pinned; MD.open = false; MD.shrink = (kit_clock){ 0 }; }
         else if (r.clicked && t.hover_row >= 0) {
-            int i = t.first + t.start + t.hover_row;
+            int i = MD.head[t.start + t.hover_row];
             cui_scroll_to(ui, "md-preview", MD.y[i] - 8 > 0 ? MD.y[i] - 8 : 0);
             MD.flash = i;
             MD.flash_clock = kit_clock_start(ui, TOC_FLASH);
@@ -568,6 +643,12 @@ void ui_markdown_preview(cui_ctx *ui, const char *text, size_t len, uint64_t key
         const char *slash = strrchr(path, '/');
         if (slash && (size_t)(slash - path) < sizeof PC.dir) yb_snprintf(PC.dir, sizeof PC.dir, "%.*s", (int)(slash - path), path);
     }
+    for (int i = 0; i < MD.n; i++) {   /* the heights laid out last frame, before the sections may be another text's */
+        if (!MD.built[i]) continue;
+        char id[16];
+        yb_snprintf(id, sizeof id, "md-sec-%d", i);
+        MD.h[i] = cui_get_rect(ui, cui_make_id(ui, id)).h;
+    }
     split(text, len, key);
     follow = follow && MD.nls > 0;
     const kit_palette *p = kit_pal();
@@ -584,14 +665,15 @@ void ui_markdown_preview(cui_ctx *ui, const char *text, size_t len, uint64_t key
     if (body_left < pad) body_left = pad;
     cui_scroll_info si = cui_scroll_get(ui, "md-preview");
     cui_rect scroll_r = cui_get_rect(ui, cui_make_id(ui, "md-preview"));
-    /* each section's top in the content, from last frame's boxes */
+    /* each section's top in the content (one not laid out since keeps the height it had) */
+    float top = pad;
     for (int i = 0; i < MD.n; i++) {
-        char id[16];
-        yb_snprintf(id, sizeof id, "md-sec-%d", i);
-        cui_rect b = cui_get_rect(ui, cui_make_id(ui, id));
-        MD.y[i] = b.y - scroll_r.y + si.y;
-        MD.h[i] = b.h;
+        MD.y[i] = top;
+        top += MD.h[i];
     }
+    bool live = !follow && md_live_can();
+    md_view mv = { si, scroll_r, pad };
+    if (live) md_live_begin(ui, &mv, text, len);
     if (test_jump >= 0) { cui_scroll_jump(ui, "md-preview", test_jump); test_jump = -1; cui_request_redraw(ui); }   /* seen next frame, as a person's move */
     if (follow) sync_scroll(ui, si, pad);   /* with last frame's anchors */
     link_frame(ui, text, len, follow, root, path);
@@ -605,31 +687,38 @@ void ui_markdown_preview(cui_ctx *ui, const char *text, size_t len, uint64_t key
         cui_scroll(ui, .id = "md-preview", .width = CUI_FILL, .height = CUI_FILL) {
             cui_row(ui, .width = CUI_FILL, .pad_left = body_left, .pad_top = pad, .pad_bottom = pad) {
                 cui_column(ui, .width = CUI_PX(body_w)) {
-                    cui_selectable(ui, "md-text") {
-                        /* U10: a section a view or more away is a box of its height last frame; all are built when the
-                         * width or the text changed (their heights with them), or one was never measured, and in the
+                    cui_text_pointer mouse;
+                    cui_id text_id = cui_make_id(ui, "md-text");
+                    cui_selectable(ui, "md-text", .pointer = live ? &mouse : NULL) {
+                        /* U10: a section a view or more away is a box of its height when it was laid out last; one not laid out
+                         * for this text is built wherever it is, all when the width changed (their heights with it), and in the
                          * split view (its scroll follows the editor's by each block's line: a box has only its first) */
                         static float built_w;
-                        static uint64_t built_key;
-                        bool all = follow || built_w != body_w || built_key != MD.key || si.view_h <= 0;   /* split view: every block an anchor */
-                        for (int i = 0; i < MD.n && !all; i++) all = MD.h[i] <= 0;
+                        bool all = follow || built_w != body_w || si.view_h <= 0;   /* split view: every block an anchor */
                         built_w = body_w;
-                        built_key = MD.key;
+                        if (live) md_live_pointer(ui, &mv, &mouse, text_id);
+                        float gone = 0;   /* sections away in a row: one box */
                         for (int i = 0; i < MD.n; i++) {
                             char id[16];
                             yb_snprintf(id, sizeof id, "md-sec-%d", i);
                             const md_section *s = &MD.sec[i];
-                            if (!all && (MD.y[i] + MD.h[i] < si.y - si.view_h || MD.y[i] > si.y + 2 * si.view_h)) {
-                                cui_box(ui, .id = id, .width = CUI_FILL, .height = CUI_PX(MD.h[i])) {}
+                            MD.built[i] = all || MD.h[i] <= 0 || (MD.y[i] + MD.h[i] >= si.y - si.view_h && MD.y[i] <= si.y + 2 * si.view_h);
+                            if (!MD.built[i]) {
+                                gone += MD.h[i];
                                 if (follow) anchor(line_of_byte(s->from), MD.y[i]);
                                 continue;
                             }
+                            if (gone > 0) cui_box(ui, .width = CUI_FILL, .height = CUI_PX(gone)) {}
+                            gone = 0;
                             cui_box(ui, .id = id, .width = CUI_FILL, .pad_bottom = i + 1 < MD.n ? 12 : 0) {
-                                if (s->to > s->from) {   /* (0 would mean "to the NUL") */
-                                    cui_markdown_result mr = cui_markdown(ui, id, text + s->from, .length = (int)(s->to - s->from), .image = md_picture, .image_user = &PC,
+                                MD.scope[i] = cui_id_scope_now(ui);
+                                if (s->to > s->from || live) {   /* (a length of 0 would mean "to the NUL": none there) */
+                                    cui_markdown_result mr = cui_markdown(ui, id, s->to > s->from ? text + s->from : "", .length = (int)(s->to - s->from), .image = md_picture, .image_user = &PC,
                                                                           .inline_image = md_inline_picture, .inline_image_user = &PC, .code_block = md_code, .code_block_user = &PC,
-                                                                          .html = true, .tasks_read_only = true, .code_link = md_code_link, .code_link_user = &PC,
+                                                                          .html = true, .tasks_read_only = !live, .edit = live ? md_live_edit(ui, s->from, s->to) : NULL,
+                                                                          .code_link = md_code_link, .code_link_user = &PC,
                                                                           .definitions = MD.ndefs ? MD.defs : NULL, .definitions_length = (int)MD.ndefs);
+                                    if (live && mr.task_offset >= 0) md_live_task(ui, s->from + (size_t)mr.task_offset, mr.task_checked);
                                     if (mr.link) { clicked = mr.link; clicked_code = mr.link_code; }
                                 }
                                 if (follow) {   /* this section's blocks, as laid out last frame: anchors for next frame */
@@ -639,7 +728,9 @@ void ui_markdown_preview(cui_ctx *ui, const char *text, size_t len, uint64_t key
                                 }
                             }
                         }
+                        if (gone > 0) cui_box(ui, .width = CUI_FILL, .height = CUI_PX(gone)) {}
                     }
+                    if (live) md_live_after(ui);
                 }
             }
         }

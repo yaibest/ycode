@@ -868,6 +868,14 @@ fi
 #@ group 5
 fresh
 run "a base for this group"
+# the preview edited as it looks (docs/design/editor/markdown-live.md): clicks, arrows, typing, an input method, each case's text and caret after
+printf '# One\n\ntext\n' > "$WORK/proj/live.md"
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FOCUS=1 YCODE_SELFTEST_FILE=live.md YCODE_SELFTEST_MDLIVE=1 "$BIN" 2>&1)
+rm -f "$WORK/proj/live.md"
+if grep -q "selftest: mdlive cases=[0-9]* bad=0" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    markdown preview: edited as it looks"
+else echo "FAIL  markdown preview: edited as it looks"; grep "selftest: mdlive\|Sanitizer\|ERROR\|timeout at step\|Assertion failed" <<<"$out" | head -8; keep_out $LINENO; fail=1; fi
 # split view (source and preview): the preview shows what is typed before it is saved, and a change on
 # disk merged in (the preview used to read the file's text after the editor had taken and freed it)
 printf '# One\n\ntext\n\n## Two\n\nmore\n\n## Three\n\nend\n' > "$WORK/proj/doc.md"

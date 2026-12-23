@@ -95,6 +95,8 @@
  *     links.c     following a link or a path: Cmd+click, F12, the Markdown preview's links
  *     blame.c     the caret line's blame (git.inlineBlame): who changed it last, its card
  *     nav.c       go to definition, find usages
+ *     mdlive.c    the Markdown preview edited as it looks: its caret, clicks, keys (the document is the editor's)
+ *     mdwrite.c   writing in a Markdown document: Return, Backspace, Tab in the preview, the commands (bold, lists, tables)
  *     mdpreview.c the Markdown preview: the text 880 at most, centered; its outline (dashes, a list on hover, pinned)
  *   term/         terminals
  *     term.c      the terminal emulators (libghostty-vt), drawn cell by cell; Kitty images' PNG by media/image.c
@@ -492,6 +494,26 @@ int ui_link_line_anchor(const char *anchor);   /* "L12": 11; -1 not one */
 int ui_links_test_pick(int open);
 const char *ui_links_test_url(void);   /* self test: the URL followed last (not opened in a self test) */
 void ui_links_test_counts(int *followed, int *missed);
+/* editor/mdlive.c: the preview edited as it looks. Before the preview takes its text: whether that file's can be, its document
+ * brought up to date once it is being edited, the keys that waited done */
+void ui_mdlive_sync(cui_ctx *ui, int64_t root, const char *path, bool can);
+/* editor/mdwrite.c: the commands that write Markdown in the active tab's document, the source's or the preview's. The order of
+ * the lines' and of the table's is ybase's (YB_MD_PLAIN.., YB_MD_ROW_ABOVE..) */
+enum { UI_MD_BOLD, UI_MD_ITALIC, UI_MD_CODE, UI_MD_STRIKE, UI_MD_LINK, UI_MD_IMAGE,
+       UI_MD_PLAIN, UI_MD_H1, UI_MD_H2, UI_MD_H3, UI_MD_H4, UI_MD_H5, UI_MD_H6, UI_MD_QUOTE, UI_MD_BULLET, UI_MD_ORDERED, UI_MD_TASK,
+       UI_MD_CODE_BLOCK, UI_MD_TABLE, UI_MD_RULE,
+       UI_MD_ROW_ABOVE, UI_MD_ROW_BELOW, UI_MD_COL_LEFT, UI_MD_COL_RIGHT, UI_MD_DEL_ROW, UI_MD_DEL_COL, UI_MD_DEL_TABLE,
+       UI_MD_ALIGN_NONE, UI_MD_ALIGN_LEFT, UI_MD_ALIGN_CENTER, UI_MD_ALIGN_RIGHT, UI_MD_COUNT };
+bool ui_md_can(void);          /* the active tab is a Markdown document that can be written in now (a preview: it has the caret) */
+bool ui_md_run(int cmd);       /* UI_MD_*: false: nothing to do there */
+bool ui_md_marked(int cmd);    /* the selection has that mark (UI_MD_BOLD..STRIKE) */
+typedef struct { bool on, focused, fresh; int waiting; size_t caret, anchor, len; } ui_mdlive_state;
+bool ui_mdlive_test(ui_mdlive_state *s);                         /* self test: false: its document is not open */
+void ui_mdlive_test_start(size_t at);                            /* bench: the caret there, the keyboard to it */
+void ui_mdlive_test_type(cui_ctx *ui, const char *s);
+void ui_mdlive_test_keyboard(void);                              /* self test: the keys to it, when it has them */
+void ui_mdlive_test_reset(void);                                 /* self test: only shown again */
+bool ui_mdlive_test_where(cui_ctx *ui, size_t at, cui_rect *r);  /* self test: where an offset is drawn */
 void ui_markdown_test_link(const char *href);                 /* the preview's next frame as if this link was clicked */
 int ui_markdown_test_flashed(void);                           /* the section scrolled to and flashing, -1 none */
 int ui_markdown_test_pictures(void);   /* self test: pictures held as textures */
@@ -668,6 +690,7 @@ enum { UI_K_NONE = 0, UI_K_NEW_THREAD, UI_K_GO_TO_FILE, UI_K_COMMANDS, UI_K_FIND
        UI_K_ZOOM_IN, UI_K_ZOOM_OUT, UI_K_ZOOM_RESET,   /* the interface's size (PREF_UI_ZOOM) */
        UI_K_TRANSLATE_SEL,   /* the selection translated (translation-select.md SL1: the conversation, the editor, a terminal) */
        UI_K_DESK,            /* plan 19: the remote desktop's page and back (ui/desk/deskui.c) */
+       UI_K_MD_BOLD, UI_K_MD_ITALIC, UI_K_MD_CODE, UI_K_MD_STRIKE, UI_K_MD_LINK,   /* plan 24: in the Markdown preview (editor/mdwrite.c) */
        UI_K_COUNT };
 const char *ui_keys(int k);                      /* "⇧⌘P" (macOS) or "Ctrl+Shift+P"; NULL for none (UI_K_NONE) */
 const char *ui_tip(const char *label, int k);    /* "label  keys", for a tooltip */

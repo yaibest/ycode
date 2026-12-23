@@ -1215,6 +1215,10 @@ static void markdown_preview(cui_ctx *ui, int64_t root, const char *path, bool f
     static double since;   /* the wait's start, 0 none */
     size_t n = 0;
     uint64_t key = 0;
+    if (!follow) {   /* the preview alone: edited as it looks (editor/mdlive.c) */
+        ui_file_state fs = model_file(root, path, YC_PRIO_VISIBLE);
+        ui_mdlive_sync(ui, root, path, !fs.error && fs.kind == FILE_TEXT);
+    }
     kit_editor_follow_disk(root, path);   /* preview only: the editor is not built, its document follows the disk here */
     const char *text = kit_editor_live_text(root, path, &n, &key);
     if (!text) {

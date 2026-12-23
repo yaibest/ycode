@@ -25,6 +25,7 @@ enum {
     PREF_STICKY,            /* editor.stickyScroll */
     PREF_SELECTION_SPACES,  /* editor.selectionWhitespace: spaces in the selection drawn as dots */
     PREF_PREVIEW_TABS,      /* files.previewTabs: one click opens a file in a preview tab */
+    PREF_MD_LIVE,           /* files.markdownLive: a Markdown preview (alone, not beside its source) is edited as it looks */
     PREF_NET_IMAGES,        /* files.networkImages: Markdown's https pictures fetched (F10; off: no request on its own) */
     PREF_DIFF_INLINE,       /* git.diffInline: the diff tab in one column */
     PREF_TERM_SIZE,         /* terminal.fontSize: 9..24 */

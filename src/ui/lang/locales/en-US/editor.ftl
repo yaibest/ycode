@@ -84,5 +84,39 @@ editor-fix-more = { $n ->
     [one] (and one more)
    *[other] (and { $n } more)
 }
+md-live-too-large = This file is too long to edit in the preview; use Source
 md-net-images-off = pictures from the network are off in the settings
 # a <details> in a Markdown file with no <summary>: the line that opens it
+# the editable Markdown preview: its menu, its "/" list, the bar over a selection
+md-bold = Bold
+md-italic = Italic
+md-code = Inline code
+md-strike = Strikethrough
+md-link = Link
+md-image = Image
+md-plain = Plain text
+md-h1 = Heading 1
+md-h2 = Heading 2
+md-h3 = Heading 3
+md-h4 = Heading 4
+md-h5 = Heading 5
+md-h6 = Heading 6
+md-quote = Quote
+md-bullet = Bulleted list
+md-ordered = Numbered list
+md-task = Task list
+md-code-block = Code block
+md-table = Table
+md-rule = Divider
+md-row-above = Insert a row above
+md-row-below = Insert a row below
+md-col-left = Insert a column left
+md-col-right = Insert a column right
+md-del-row = Delete the row
+md-del-col = Delete the column
+md-del-table = Delete the table
+md-align-none = Default alignment
+md-align-left = Align left
+md-align-center = Align center
+md-align-right = Align right
+md-copy-plain = Copy as plain text

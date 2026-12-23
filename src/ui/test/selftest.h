@@ -20,6 +20,8 @@ bool selftest_shooting(void);                      /* a shot asked for, not take
 bool selftest_bots(void);
 /* servers_test.c: YCODE_SELFTEST_SERVERS, called each frame (busy: a screenshot is waited for): 1 done, -1 failed, 0 going */
 int ui_servers_selftest(bool busy);
+/* mdlivetest.c: YCODE_SELFTEST_MDLIVE, each frame: 1 done, 0 going */
+int ui_mdlive_selftest(cui_ctx *ui);
 /* scenes.c: YCODE_SCENE, the website's scenes, run instead of the self test's steps */
 bool ui_scene_enabled(void);
 void ui_scene_frame(cui_ctx *ui, cui_app *app);

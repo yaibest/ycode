@@ -255,11 +255,11 @@ set(YC_UI
     src/ui/views/chrome.c src/ui/views/dock.c src/ui/views/sidebar.c src/ui/views/threadlist.c src/ui/views/bots.c src/ui/views/botmemory.c src/ui/views/botcards.c src/ui/views/bothome.c src/ui/views/botchannels.c src/ui/views/botpage.c src/ui/views/history.c src/ui/views/storageview.c src/ui/views/usageview.c src/ui/views/roles.c src/ui/views/roleform.c src/ui/views/botsettings.c src/ui/views/skillsview.c src/ui/views/mcpview.c src/ui/look/userthemes.c src/ui/look/usersyntax.c src/ui/views/threadpage.c src/ui/layout/presets.c src/ui/layout/tree.c src/ui/views/tabs.c src/ui/views/panes.c src/ui/views/chat.c src/ui/views/translate.c src/ui/views/seltr.c src/ui/views/update.c src/ui/views/whatsnew.c ${CMAKE_CURRENT_BINARY_DIR}/whatsnew_data.c src/ui/views/msgcard.c src/ui/views/msgcard_data.c
     src/ui/views/reswait.c src/ui/views/mdtext.c src/ui/views/codeblock.c src/ui/views/toolview.c src/ui/views/question.c src/ui/views/srvask.c src/ui/views/composer.c src/ui/views/files.c src/ui/views/gitview.c src/ui/views/annotate.c src/ui/views/importview.c src/ui/views/envview.c src/ui/views/serversview.c src/ui/views/serverdlg.c src/ui/views/serverfiles.c src/ui/views/filepick.c src/ui/views/remoteview.c src/ui/views/platfield.c
     src/ui/views/branches.c src/ui/views/searchview.c src/ui/views/picker.c src/ui/views/settingsview.c src/ui/views/providerview.c src/ui/views/permsview.c src/ui/views/diagram.c
-    src/ui/editor/edhost.c src/ui/editor/park.c src/ui/editor/edmenu.c src/ui/editor/links.c src/ui/editor/blame.c src/ui/editor/nav.c src/ui/editor/mdpreview.c
+    src/ui/editor/edhost.c src/ui/editor/park.c src/ui/editor/edmenu.c src/ui/editor/links.c src/ui/editor/blame.c src/ui/editor/nav.c src/ui/editor/mdpreview.c src/ui/editor/mdlive.c src/ui/editor/mdwrite.c
     src/ui/term/term.c src/ui/term/termpanel.c
     src/ui/tray/tray.c ${CMAKE_BINARY_DIR}/tray_template.c ${CMAKE_BINARY_DIR}/tray_color.c)   # the resident process's tray (`ycode --core`)
 if(YCODE_SELFTEST)
-    list(APPEND YC_UI src/ui/test/selftest.c src/ui/test/servers_test.c src/ui/test/bottests.c src/ui/test/bench.c src/ui/test/record.c src/ui/test/scenes.c)
+    list(APPEND YC_UI src/ui/test/selftest.c src/ui/test/servers_test.c src/ui/test/mdlivetest.c src/ui/test/bottests.c src/ui/test/bench.c src/ui/test/record.c src/ui/test/scenes.c)
 else()
     list(APPEND YC_UI src/ui/test/none.c)
 endif()
