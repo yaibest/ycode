@@ -2,7 +2,7 @@
 
 [计划总览](README.md) · 设计：[YCode 自己的工具](../design/agent/own-tools.md)（OT1–OT12）、[agent 建的工作树](../design/worktree/agent-made.md)（AW1–AW8）
 
-**状态**：2026-12-23 写成设计和计划，同一天开工（分支 `ycode/plan-25`）。第 0 步做完，结果写在两份设计末尾。
+**状态**：2026-12-23 写成设计和计划，同一天开工（分支 `ycode/plan-25`）。第 0 到 3 步做完：第 0 步的结果写在两份设计末尾，第 3 步的实现写在 `docs/core.md`“agent 自己建的工作树”和 `docs/search-git-terminal.md`“附带的工作树”。
 
 ## 目标
 

@@ -11,6 +11,7 @@
 #include "proto/items.h"
 #include "core/lanes.h"
 #include "core/store.h"
+#include "core/git/wttrees.h"
 #include "proto/wire.h"
 #include <stdlib.h>
 #include <string.h>
@@ -55,7 +56,8 @@ bool yc_root_in_use(int64_t id) {
     if (!path) return false;
     for (yc_project *p = CORE.projects; p; p = p->next) if (p->path && !strcmp(p->path, path)) return true;
     for (yc_thread *t = CORE.threads; t; t = t->next) if (!strcmp(yc_thread_cwd(t), path)) return true;
-    return false;
+    const yc_tree *w = yc_tree_at_path(path);
+    return w && w->state != YC_WT_DELETED;
 }
 
 void yc_emit(yc_msg *m) {
@@ -86,12 +88,14 @@ yc_thread *yc_thread_get(int64_t id) {
     return NULL;
 }
 
-/* the project a root is of: the one whose folder it is, or whose thread's worktree it is; 0 none */
+/* the project a root is of: the one whose folder it is, or whose thread's worktree it is (its own, or an attached one); 0 none */
 int64_t yc_root_project(int64_t root) {
     const char *folder = yc_root_path(root);
     if (!folder) return 0;
     for (yc_project *p = CORE.projects; p; p = p->next) if (p->path && !strcmp(p->path, folder)) return p->id;
     for (yc_thread *t = CORE.threads; t; t = t->next) if (t->worktree && !strcmp(t->worktree, folder)) return t->project;
+    const yc_tree *w = yc_tree_at_path(folder);
+    if (w) return w->project;
     return 0;
 }
 
@@ -563,6 +567,8 @@ void yc_thread_free(yc_thread *t) {
     free(t->told);
     yc_mcp_forget(t);   /* J58 */
     yc_owncall_forget(t->id);
+    yc_trees_forget(t);
+    yc_wtfound_forget(t->id);
     free(t->agent_next_config);
     free(t->pref_pending);
     free(t->usage);
@@ -1167,6 +1173,7 @@ void yc_ev_tool(yc_thread *t, const char *tool_id, const char *title, const char
         yc_srv_own_ran(t, it->title, it->input);
         it = yc_item_get(t, seq);
     }
+    if (it && (input || title || status >= 0) && kind_is(&it->text, "execute")) yc_wtfound_tool(t, it);   /* plan 25: a command about worktrees */
     if (it) cut_output(t, it);
 }
 
@@ -1770,6 +1777,7 @@ void yc_ev_turn_ended(yc_thread *t, const char *stop, const char *error) {
             it->status = error ? TS_FAILED : TS_SKIPPED;
             it->runs_on = false;
             if (kind_is(&it->text, "agent")) sub_track(t, it);   /* its end and time; the summary below lists it */
+            if (kind_is(&it->text, "execute")) yc_wtfound_tool(t, it);
             yc_item_emit(t, it);
         }
         if (it->kind == IT_COMPACT && it->status == TS_RUNNING) {   /* the agent did not say it ended: with the turn */
@@ -1812,6 +1820,7 @@ void yc_ev_turn_ended(yc_thread *t, const char *stop, const char *error) {
     }
     yc_save_resume(t);   /* G8: the limit it goes on after (or none now), in its row */
     if (t->turn > 0) yc_job_turn_end(t, t->turn);   /* the files after this turn, and whether it changed any */
+    yc_wtfound_look(t, false);   /* plan 25: a worktree its agent made */
     yc_flush_all();
     yc_save_thread(t);
     yc_emit_thread(t);   /* the session view sorts by when a thread last worked */

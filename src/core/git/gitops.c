@@ -1,4 +1,5 @@
 #include "core/git/gitops.h"
+#include "core/git/wtparse.h"
 #include "os/proc.h"
 #include "base/util.h"
 #include "os/fs.h"
@@ -569,6 +570,35 @@ unsigned long yc_git_checkpoint_rebuilds(void) {
     return n;
 }
 
+/* The repository's other worktrees whose folders are inside this one (an agent's, .claude/worktrees/x), as pathspecs that
+ * leave them out: git add would record each as a repository in it, a change of the turn that made it, or that committed in
+ * it (plan 25; ycode's own are in info/exclude). Asked only when it has worktrees at all. Past NESTED_MAX: the rest are recorded so */
+#define NESTED_MAX 128
+static int nested_trees(const char *repo, char **specs, int max) {
+    char *dot = yb_printf("%s/.git", repo), *at = yb_printf("%s/.git/worktrees", repo);
+    bool none = yb_fs_kind_of(dot, true) == YB_FS_DIR && !yb_fs_exists(at);
+    free(dot);
+    free(at);
+    if (none) return 0;
+    char *argv[] = { "git", "worktree", "list", "--porcelain", NULL }, *out = NULL;
+    size_t len = 0;
+    uv_fs_t rq;
+    int n = 0;
+    char *real = uv_fs_realpath(NULL, &rq, repo, NULL) == 0 && rq.ptr ? yb_path_fwd_dup(rq.ptr) : yb_strdup(repo);
+    uv_fs_req_cleanup(&rq);
+    yc_wt_listed *e = malloc(sizeof *e * YC_WT_LISTED);
+    if (!e) abort();
+    if (yb_run_bytes(repo, argv, &out, &len, YC_WT_LIST_MAX) == 0 && out)
+        for (int i = 0, k = yc_wt_parse_list(out, len, e, YC_WT_LISTED); i < k && n < max; i++) {
+            size_t rn = strlen(real);
+            if (yc_wt_within(e[i].path, real) && e[i].path[rn] == '/') specs[n++] = yb_printf(":(exclude,literal)%s", e[i].path + rn + 1);
+        }
+    free(e);
+    free(out);
+    free(real);
+    return n;
+}
+
 char *yc_git_checkpoint(const char *repo, const char *ref, const char *index_path, bool keep) {
     if (keep && !yb_fs_exists(index_path)) copy_git_index(repo, index_path);   /* its stat data from the start */
     char *idx = yb_printf("GIT_INDEX_FILE=%s", index_path);
@@ -590,8 +620,11 @@ char *yc_git_checkpoint(const char *repo, const char *ref, const char *index_pat
         rebuilt();
         if (yb_run(repo, rt_head, env, NULL, 0) != 0) { err = yc_t("core-git-step-failed", "read-tree", NULL); goto done; }
     }
-    char *add[] = { "git", "add", "-A", "--", ".", NULL };
-    if (yb_run(repo, add, env, NULL, 0) != 0) { err = yc_t("core-git-step-failed", "add", NULL); goto done; }
+    char *add[5 + NESTED_MAX + 1] = { "git", "add", "-A", "--", "." };
+    int nested = nested_trees(repo, add + 5, NESTED_MAX);
+    int added = yb_run(repo, add, env, NULL, 0);
+    while (nested) free(add[5 + --nested]);
+    if (added != 0) { err = yc_t("core-git-step-failed", "add", NULL); goto done; }
     char *wt[] = { "git", "write-tree", NULL };
     if (yb_run(repo, wt, env, &out, 4096) != 0 || !out) { err = yc_t("core-git-step-failed", "write-tree", NULL); goto done; }
     char *tree = trim_line(out);
@@ -665,6 +698,97 @@ char *yc_git_restore(const char *repo, const char *ref) {
     return NULL;
 }
 
+/* the working tree's file as text (malloc'd; "(binary file)" for a binary one); NULL: not there, or over YC_DIFF_MAX_FILE */
+static char *file_text(const char *repo, const char *path) {
+    char *full = yb_printf("%s/%s", repo, path);
+    size_t len = 0;
+    char *s = yb_fs_read(full, YC_DIFF_MAX_FILE, &len);
+    if (s && looks_binary(s, len)) { free(s); s = yb_strdup("(binary file)"); }
+    free(full);
+    return s;
+}
+
+/* git status, untracked files each: its entries (malloc'd) into *e, pointing into *out (malloc'd too). An error text or NULL */
+static char *status_of(const char *repo, char **out, yc_git_entry **e, int *count) {
+    char *argv[] = { "git", "status", "--porcelain=v1", "-z", "--untracked-files=all", NULL };
+    size_t n = 0;
+    *out = NULL;
+    *e = NULL;
+    int rc = yb_run_bytes(repo, argv, out, &n, 8u << 20);
+    if (rc != 0 || !*out) {
+        free(*out);
+        *out = NULL;
+        if (rc == 0) return yb_strdup(YC_T("core-git-too-much"));
+        char *why = yc_git_failure(repo, rc);
+        return why ? why : yb_strdup(YC_T("core-not-git"));
+    }
+    *e = malloc(sizeof **e * YC_DIFF_MAX_FILES);
+    if (!*e) abort();
+    *count = yc_git_parse_status(*out, n, *e, YC_DIFF_MAX_FILES);
+    return NULL;
+}
+
+char *yc_git_count_since(const char *repo, const char *base, int *files, int *uncommitted) {
+    char *st = NULL, *out = NULL;
+    yc_git_entry *e = NULL;
+    int count = 0;
+    char *err = status_of(repo, &st, &e, &count);
+    if (err) return err;
+    *uncommitted = *files = count;
+    if (base) {   /* the tracked ones against the commit, and the untracked ones */
+        int untracked = 0;
+        for (int i = 0; i < count; i++) untracked += e[i].change == 'U';
+        char *argv[] = { "git", "diff", "--name-only", "-z", "--no-renames", (char *)base, "--", NULL };
+        size_t n = 0;
+        if (yb_run_bytes(repo, argv, &out, &n, 8u << 20) == 0 && out) {
+            *files = untracked;
+            for (size_t i = 0; i < n; i++) *files += !out[i];
+        }
+        free(out);
+    }
+    free(e);
+    free(st);
+    return NULL;
+}
+
+char *yc_git_changes_since(const char *repo, const char *base, yc_git_file_cb cb, void *u) {
+    char *st = NULL, *out = NULL;
+    yc_git_entry *e = NULL, *d = malloc(sizeof *d * YC_DIFF_MAX_FILES);
+    if (!d) abort();
+    int count = 0, nd = 0;
+    char *err = status_of(repo, &st, &e, &count);
+    if (err) { free(d); return err; }
+    char *argv[] = { "git", "diff", "--name-status", "-z", "--no-renames", (char *)base, "--", NULL };
+    size_t n = 0;
+    if (yb_run_bytes(repo, argv, &out, &n, 8u << 20) != 0 || !out) { free(out); free(e); free(st); free(d); return yc_t("core-git-step-failed", "diff", NULL); }
+    nd = yc_git_parse_name_status(out, n, d, YC_DIFF_MAX_FILES);
+    char **specs = malloc(sizeof *specs * (size_t)(nd + 1)), **texts = malloc(sizeof *texts * (size_t)(nd + 1));
+    if (!specs || !texts) abort();
+    for (int i = 0; i < nd; i++) specs[i] = yb_printf("%s:%s", base, d[i].path);
+    show_many(repo, specs, nd, texts);
+    for (int i = 0; i < nd; i++) {
+        char *now = d[i].status != 'D' ? file_text(repo, d[i].path) : NULL;
+        cb(u, d[i].path, d[i].status, texts[i] ? texts[i] : "", now ? now : "", NULL);
+        free(now);
+        free(specs[i]);
+        free(texts[i]);
+    }
+    for (int i = 0, left = YC_DIFF_MAX_FILES - nd; i < count && left > 0; i++) {   /* the files git does not know: whole, new */
+        if (e[i].change != 'U') continue;
+        char *now = file_text(repo, e[i].path);
+        cb(u, e[i].path, '?', "", now ? now : "", NULL);
+        free(now);
+        left--;
+    }
+    free(specs);
+    free(texts);
+    free(out);
+    free(e);
+    free(st);
+    free(d);
+    return NULL;
+}
+
 /* One file's texts, as yc_git_changes and yc_git_changes_between give each: a and b NULL, HEAD
  * against the working tree (and the staging area's when it differs from HEAD); else ref a against
  * ref b. A side without the file is NULL; a binary one is "(binary file)". */
@@ -675,12 +799,9 @@ void yc_git_file(const char *repo, const char *a, const char *b, const char *pat
         *new_text = show(repo, b, path);
         return;
     }
-    *old_text = show(repo, "HEAD", path);
-    char *full = yb_printf("%s/%s", repo, path);
-    size_t len = 0;
-    *new_text = yb_fs_read(full, YC_DIFF_MAX_FILE, &len);
-    if (*new_text && looks_binary(*new_text, len)) { free(*new_text); *new_text = yb_strdup("(binary file)"); }
-    free(full);
+    *old_text = show(repo, a ? a : "HEAD", path);
+    *new_text = file_text(repo, path);
+    if (a) return;   /* (since a commit: nothing is staged against it) */
     char *index = show(repo, "", path);
     if (index && (!*old_text || strcmp(index, *old_text))) *index_text = index;
     else free(index);

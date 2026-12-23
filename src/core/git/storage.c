@@ -143,7 +143,7 @@ static void trash_after(void *u, bool ran) {
 
 void yc_storage_command(int op, int64_t id, const char *path, int value) {
     if (op == YC_STORE_KEEP) yc_store_wt_set_keep(id, value != 0);
-    else if (op == YC_STORE_DELETE) { if (!yc_wt_delete_row(id)) yc_toast(YC_T("core-worktree-busy"), 0); }
+    else if (op == YC_STORE_DELETE) { if (!yc_wt_delete_row(id, false)) yc_toast(YC_T("core-worktree-busy"), 0); }
     else if (op == YC_STORE_RESTORE) { if (!yc_wt_restore_row(id)) yc_toast(YC_T("core-worktree-recreate-failed"), 2); }
     else if (op == YC_STORE_TRASH && path && under_root(path)) {
         trash_job *j = calloc(1, sizeof *j);
@@ -178,7 +178,7 @@ static void clean_work(void *u) {   /* each: merged into its start, nothing unco
 static void clean_after(void *u, bool ran) {
     clean_job *j = u;
     for (int i = 0; i < j->n; i++) {
-        if (ran && j->go[i] && yc_wt_delete_row(j->ids[i])) fprintf(stderr, "ycode core: auto clean: worktree %s deleted (restorable)\n", j->paths[i]);
+        if (ran && j->go[i] && yc_wt_delete_row(j->ids[i], false)) fprintf(stderr, "ycode core: auto clean: worktree %s deleted (restorable)\n", j->paths[i]);
         free(j->repos[i]); free(j->paths[i]); free(j->branches[i]); free(j->bases[i]);
     }
     free(j);

@@ -244,6 +244,8 @@ core-wt-update-conflicts = 合并基线后工作树里有 { $a } 个文件冲突
     { $b }
 core-wt-up-to-date = 工作树已经包含基线的全部内容。
 core-wt-updated = 工作树已经更新到基线（合并）。
+core-wt-found = agent 建了一个工作树：{ $a }，分支 { $b }
+core-wt-not-listed = Git 的工作树列表里已经没有它了。
 core-wt-merging = 工作树正在合并中：先解决或撤回。
 core-bot-bad-name = bot 的名字只能有字母、数字、空格、连字符和中日韩文字，最多 40 个，两头不能是空格。
 core-bot-name-taken = 已经有同名的 bot。

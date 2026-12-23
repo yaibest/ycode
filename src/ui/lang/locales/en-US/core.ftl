@@ -245,6 +245,8 @@ core-wt-update-conflicts = Merging the base left conflicts in { $a } files of th
     { $b }
 core-wt-up-to-date = The worktree already has everything of its base.
 core-wt-updated = The worktree is updated to its base (merged).
+core-wt-found = The agent made a worktree: { $a }, on the branch { $b }
+core-wt-not-listed = Git does not list a worktree there any more.
 core-wt-merging = The worktree is in the middle of a merge: resolve it or take it back first.
 core-bot-bad-name = A bot's name may have letters, digits, spaces, hyphens and CJK characters only, up to 40, and no space at either end.
 core-bot-name-taken = There is a bot with this name already.

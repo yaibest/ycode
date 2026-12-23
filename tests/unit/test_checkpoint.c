@@ -103,6 +103,16 @@ void test_checkpoint(void) {
     char *after_index = line(repo, "git ls-files -s | git hash-object --stdin");
     CHECK(head_index && after_index && !strcmp(head_index, after_index));   /* the user's staging untouched */
     free(tree); free(fresh); free(head_index); free(after_index);
+    /* plan 25: a worktree made inside the folder is not one of its changes (a repository that is no worktree is, as git has it) */
+    CHECK(sh(repo, "git worktree add -q .worktrees/in -b in && git worktree add -q -f '.claude/w [1]' -b in2 && git init -q other && "
+                   "git -C other -c user.email=t@t -c user.name=t commit -q --allow-empty -m x"));
+    char *err = yc_git_checkpoint(repo, "refs/ycode-test/cp/4", idx, true);
+    CHECK(err == NULL);
+    free(err);
+    char *names = line(repo, "git diff --name-only refs/ycode-test/cp/3 refs/ycode-test/cp/4 | tr '\\n' ' '");
+    CHECK(names && !strcmp(names, "other "));
+    if (names && strcmp(names, "other ")) fprintf(stderr, "  nested: [%s]\n", names);
+    free(names);
     changes(dir);
     char *rm = yb_printf("rm -rf '%s'", dir);
     sh("/", rm);

@@ -107,7 +107,11 @@ void ui_storage_page(cui_ctx *ui) {
         ui_home_short(path ? path : "", where, sizeof where);
         if (!deleted && path) size_text(path, size, sizeof size);
         const char *st = deleted ? TR(storage_deleted) : state == YC_WT_MISSING ? TR(storage_missing) : state == YC_WT_READY ? TR(storage_ready) : TR(storage_other);
-        yb_snprintf(line, sizeof line, "%s \xc2\xb7 %s \xc2\xb7 %s%s%s", where, st, when, size[0] ? " \xc2\xb7 " : "", size);
+        ui_thread *by = model_thread(yyjson_get_sint(yyjson_obj_get(w, "attached")));   /* plan 25: a conversation's agent made it */
+        char whose[260] = "";
+        if (by) TRF(whose, sizeof whose, tree_by_thread, TS("title", by->title ? by->title : TR(common_thread)));
+        const char *dot = " \xc2\xb7 ", *not_ours = managed ? "" : TR(tree_not_ours);
+        yb_snprintf(line, sizeof line, "%s%s%s%s%s%s%s%s%s%s%s", where, dot, st, dot, when, size[0] ? dot : "", size, whose[0] ? dot : "", whose, *not_ours ? dot : "", not_ours);
         kit_setting_begin_ex(ui, "wt", branch && *branch ? branch : TR(storage_no_branch), &(kit_setting_opts){ .description = line });
         cui_row(ui, .gap = 12, .align = CUI_ALIGN_CENTER) {
             if (!deleted) {

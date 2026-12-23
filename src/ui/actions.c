@@ -498,25 +498,31 @@ void ui_select_thread(int64_t thread) {
 }
 
 /* the Git view's list: a thread's turn (its two checkpoints), or a folder's working tree (thread 0) */
-static void load_changes(int64_t thread, int64_t root, int64_t project, int turn) {
-    bool same = M.diff_thread == thread && M.diff_root == root && M.diff_turn == turn;
+static void load_changes(int64_t thread, int64_t root, int64_t project, int turn, int64_t tree) {
+    bool same = M.diff_thread == thread && M.diff_root == root && M.diff_turn == turn && M.diff_tree == tree;
     M.diff_thread = thread;
     M.diff_root = root;
     M.diff_project = project;
     M.diff_turn = turn;
+    M.diff_tree = tree;
     if (!same) { M.diff_selected = -1; yb_replace(&M.diff_keep, NULL); }
     model_changes_point();   /* what is held of that list (the cache) shows at once; the core is asked again */
-    ui_res_refresh((yc_rkey){ RK_CHANGES, turn ? thread : root, turn, NULL });
-    ui_res_refresh(ui_rkey(RK_REPOS, root));   /* the other repositories and the worktrees, with it (when the view uses them) */
+    ui_res_refresh((yc_rkey){ RK_CHANGES, tree ? tree : turn ? thread : root, turn, NULL });
+    if (!tree) ui_res_refresh(ui_rkey(RK_REPOS, root));   /* the other repositories and the worktrees, with it (when the view uses them) */
 }
 
 void ui_load_changes(ui_thread *t, int turn) {
-    if (t) load_changes(t->id, t->root, t->project, turn);
+    if (t && turn >= 0) load_changes(t->id, t->root, t->project, turn, 0);
 }
 
 void ui_load_root_changes(int64_t root) {
     ui_project *p = model_root_project(root);
-    if (root) load_changes(0, root, p ? p->id : 0, 0);
+    if (root) load_changes(0, root, p ? p->id : 0, 0, 0);
+}
+
+/* an attached worktree's, all since it began, in t's diff tab (plan 25) */
+void ui_load_tree_changes(ui_thread *t, const ui_tree *w) {
+    if (t && w) load_changes(t->id, w->root, t->project, YC_TURN_TREE, w->id);
 }
 
 void ui_show_changes(ui_thread *t, int turn) {
@@ -859,6 +865,12 @@ void ui_dialogs(cui_ctx *ui) {
             kit_alert(ui, w, NULL, KIT_TONE_WARNING);
         }
         else if (since) { char w[200]; TRF(w, sizeof w, dialog_revert_since, TN("n", since)); kit_alert(ui, w, NULL, KIT_TONE_WARNING); }
+        if (rt && model_trees_there(rt)) {   /* plan 25: the worktrees its agent made keep what they have */
+            char names[300], w[400];
+            ui_tree_names(rt, names, sizeof names);
+            TRF(w, sizeof w, tree_not_reverted, TS("names", names));
+            kit_text(ui, w, .small = true, .tone = KIT_TONE_MUTED, .fill = true);
+        }
         kit_dialog_footer(ui) {
             if (kit_button(ui, "Cancel", TR(common_cancel), KIT_BUTTON_GHOST, true)) D.revert_open = false;
             bool keep = kit_button(ui, "Keep", TR(dialog_revert_keep), since || other_runs ? KIT_BUTTON_PRIMARY : KIT_BUTTON_NEUTRAL, true);

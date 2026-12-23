@@ -58,6 +58,7 @@ ycode_fuzz(fuzz_roles fuzz_roles.c)
 ycode_fuzz(fuzz_update fuzz_update.c)
 ycode_fuzz(fuzz_msgcard fuzz_msgcard.c ${PROJECT_SOURCE_DIR}/src/ui/views/msgcard_data.c)   # J60
 ycode_fuzz(fuzz_owntool fuzz_owntool.c ${PROJECT_SOURCE_DIR}/src/client/owntool.c)   # plan 25: a row of ycode's own tools
+ycode_fuzz(fuzz_wtlist fuzz_wtlist.c)   # plan 25: git's worktrees, EV_TREES
 ycode_fuzz(fuzz_skillmd fuzz_skillmd.c)
 ycode_fuzz(fuzz_textjob fuzz_textjob.c)   # translation.md TR2
 ycode_fuzz(fuzz_checkers fuzz_checkers.c)

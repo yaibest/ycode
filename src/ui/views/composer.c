@@ -1152,18 +1152,56 @@ static bool test_back_apply;   /* self test (WTAPPLY): the menu's "apply, with i
 static bool test_back_update;  /* (WTUPDATE): "update to its base" */
 void ui_composer_test_back(int what) { if (what == YC_WT_APPLY) test_back_apply = true; else test_back_update = true; }
 
-/* a thread in a worktree: its branch (the path on hover), a menu: the folder shown, its path, another thread there; for
- * one ycode made, its work brought back (step 5): applied to the project's folder, updated to its base, a merge's
- * conflicts handed to the agent or taken back */
+static char chip_says[160];    /* self test: the chip's label as last built */
+const char *ui_composer_test_at(void) { return chip_says; }
+
+/* plan 25 AW5: the worktrees its agent made besides, the one it works in first, then the newest */
+static void tree_items(cui_ctx *ui, ui_thread *t) {
+    const ui_tree *at = model_tree_at(t);
+    for (int i = t->ntrees; i >= 0; i--) {
+        const ui_tree *w = i == t->ntrees ? at : &t->trees[i];
+        if (!w || w->state != YC_WT_READY || (i < t->ntrees && w == at)) continue;
+        char name[96], head[320];
+        ui_tree_name(w, name, sizeof name);
+        yb_snprintf(head, sizeof head, "%s%s%s%s%s", name, strcmp(name, w->branch) ? " \xc2\xb7 " : "", strcmp(name, w->branch) ? w->branch : "", w == at ? " \xc2\xb7 " : "",
+                    w == at ? TR(tree_at) : "");
+        cui_push_id_int(ui, (int)w->id);
+        kit_menu_label(ui, head);
+        if (kit_menu_item(ui, TR(tree_changes))) ui_tree_changes(t, w);
+        if (kit_menu_item(ui, TR(tree_terminal))) ui_tree_terminal(t, w);
+        cui_pop_id(ui);
+    }
+}
+
+/* where a thread works: "in <name>" when its agent is in a worktree it made or went into (plan 25), else its own
+ * worktree's branch (the path on hover), else the project's folder. A menu: the folder shown, its path, another thread
+ * there; for one ycode made, its work brought back (step 5): applied to the project's folder, updated to its base, a
+ * merge's conflicts handed to the agent or taken back; the others' changes and terminals */
 static void worktree_chip(cui_ctx *ui, ui_thread *t) {
     char label[160];
-    yb_snprintf(label, sizeof label, "%s", t->branch && *t->branch ? t->branch : yb_basename(t->worktree));
+    const ui_tree *at = model_tree_at(t);
+    const char *folder = t->worktree ? t->worktree : model_root_path(t->root);
+    if (at) {
+        char name[96];
+        ui_tree_name(at, name, sizeof name);
+        TRF(label, sizeof label, tree_in, TS("name", name));
+    } else yb_snprintf(label, sizeof label, "%s", !t->worktree ? TR(composer_where_folder) : t->branch && *t->branch ? t->branch : yb_basename(t->worktree));
+    yb_snprintf(chip_says, sizeof chip_says, "%s", label);
     char tip[700];
-    yb_snprintf(tip, sizeof tip, "%s", t->worktree);
-    bool ours = t->wt_state == YC_WT_READY, idle = !ui_thread_busy(t);
+    yb_snprintf(tip, sizeof tip, "%s", at ? at->path : folder ? folder : "");
+    bool ours = t->worktree && t->wt_state == YC_WT_READY, idle = !ui_thread_busy(t);
+    const bool more = model_trees_there(t) > 0;
+    if (test_where_open) { cui_popover_open(ui, "worktree-menu"); test_where_open = false; }
     if (ours && test_back_apply) { test_back_apply = false; ui_cmd(CMD_WORKTREE, 0, t->id, NULL, NULL, YC_WT_APPLY, 1); }
     if (ours && test_back_update) { test_back_update = false; ui_cmd(CMD_WORKTREE, 0, t->id, NULL, NULL, YC_WT_UPDATE, 0); }
     if (chip_menu(ui, "worktree", &(kit_chip_opts){ .label = label, .chevron = true, .tip = tip }, 300, NULL)) {
+        if (more) {
+            tree_items(ui, t);
+            char own[200];
+            kit_menu_separator(ui);
+            TRF(own, sizeof own, tree_main_folder, TS("name", folder ? yb_basename(folder) : ""));
+            kit_menu_label(ui, own);
+        }
         if (ours) {
             const ui_res *r = ui_res_use((yc_rkey){ RK_WTSUMMARY, t->id, 0, NULL }, YC_PRIO_VISIBLE);
             int changed = summary_num(r->blob, "changed"), ahead = summary_num(r->blob, "ahead");
@@ -1185,10 +1223,12 @@ static void worktree_chip(cui_ctx *ui, ui_thread *t) {
             }
             kit_menu_separator(ui);
         }
-        if (!M.core.remote && kit_menu_item(ui, TR(files_reveal))) ui_cmd(CMD_REVEAL, 0, 0, t->worktree, NULL, 0, 0);   /* (another machine's file manager: not shown) */
-        if (kit_menu_item(ui, TR(files_copy_path))) cui_set_clipboard_text(ui, t->worktree);
-        kit_menu_separator(ui);
-        if (kit_menu_item(ui, TR(git_worktree_new_thread))) ui_new_thread_in(t->project, t->worktree);
+        if (!M.core.remote && kit_menu_item(ui, TR(files_reveal))) ui_cmd(CMD_REVEAL, 0, 0, folder, NULL, 0, 0);   /* (another machine's file manager: not shown) */
+        if (kit_menu_item(ui, TR(files_copy_path))) cui_set_clipboard_text(ui, folder ? folder : "");
+        if (t->worktree) {
+            kit_menu_separator(ui);
+            if (kit_menu_item(ui, TR(git_worktree_new_thread))) ui_new_thread_in(t->project, t->worktree);
+        }
         kit_menu_end(ui);
     }
 }
@@ -1213,7 +1253,7 @@ static void composer_tools(cui_ctx *ui, void *user) {
     config_pickers(ui, t);
     const ui_project *wp = t->is_draft ? model_project(t->project) : NULL;
     if (t->is_draft && !(wp && wp->bot)) where_picker(ui, t);   /* a bot's: in its folder, always */
-    else if (t->worktree) worktree_chip(ui, t);   /* (A9: no English literal) */
+    else if (t->worktree || model_trees_there(t)) worktree_chip(ui, t);   /* (A9: no English literal) */
     stash_chip(ui, t);
 }
 

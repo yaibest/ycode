@@ -1841,6 +1841,7 @@ static void compact_item(cui_ctx *ui, const ui_item *it) {
 /* a note; a switch's (G26) can show what was sent to the new agent: the handoff whole, in a box that scrolls */
 #define SENT_MAX_H 320.0f
 static void info_item(cui_ctx *ui, ui_thread *t, ui_item *it, const char *text) {
+    if (ui_tree_card(ui, t, it)) return;   /* plan 25: a worktree its agent made (treecard.c) */
     if (ui_bot_card(ui, t, it, text)) return;   /* an automation of its bot's, what its bot asks (botcards.c) */
     kit_text(ui, yc_tr_core_rot(text), .small = true, .tone = KIT_TONE_DIM, .fill = true);
     if (it->title && !strcmp(it->title, "interrupted")) {   /* J50: cut off when the app went; "Continue" while nothing came after */

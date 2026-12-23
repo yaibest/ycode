@@ -503,6 +503,7 @@ static void free_thread(ui_thread *t) {
     free(t->draft_buf);
     free(t->review_list);
     free(t->draft_wt_at);
+    model_trees_free(t);
     free_items(t);
     free_configs(t);
     for (int i = 0; i < t->nattach; i++) { free(t->attach[i]); if (t->attach_tok) free(t->attach_tok[i]); }
@@ -533,7 +534,8 @@ const char *model_root_path(int64_t root) {
     for (int i = 0; i < M.nthreads; i++)
         if (M.threads[i]->root == root && M.threads[i]->worktree && *M.threads[i]->worktree) return M.threads[i]->worktree;
     for (int i = 0; i < M.nprojects; i++) if (M.projects[i].root == root) return M.projects[i].path;
-    return NULL;
+    const ui_tree *w = model_tree_root(root, NULL);
+    return w ? w->path : NULL;
 }
 
 int64_t model_root_by_path(const char *path) {
@@ -542,21 +544,22 @@ int64_t model_root_by_path(const char *path) {
     for (int i = 0; i < M.nprojects; i++) if (M.projects[i].path && yb_path_same(M.projects[i].path, path)) return M.projects[i].root;
     for (int i = 0; i < M.nthreads; i++)
         if (M.threads[i]->worktree && yb_path_same(M.threads[i]->worktree, path)) return M.threads[i]->root;
-    return 0;
+    return model_tree_root_of_path(path);
 }
 
 ui_project *model_root_project(int64_t root) {   /* the project a root is, or the one of the threads on it */
     if (!root) return NULL;
     for (int i = 0; i < M.nprojects; i++) if (M.projects[i].root == root) return &M.projects[i];
     for (int i = 0; i < M.nthreads; i++) if (M.threads[i]->root == root) return model_project(M.threads[i]->project);
-    return NULL;
+    ui_thread *on;   /* (an attached worktree's) */
+    return model_tree_root(root, &on) ? model_project(on->project) : NULL;
 }
 
 bool model_root_in_use(int64_t root) {
     if (!root) return false;
     for (int i = 0; i < M.nprojects; i++) if (M.projects[i].root == root) return true;
     for (int i = 0; i < M.nthreads; i++) if (M.threads[i]->root == root) return true;
-    return false;
+    return model_tree_root(root, NULL) != NULL;
 }
 
 void model_files_reset(int64_t root) {
@@ -725,7 +728,8 @@ static void branches_changed(const ui_res *r) {
 const char *model_root_branch(int64_t root) {
     for (int i = 0; i < M.nthreads; i++) if (M.threads[i]->root == root && M.threads[i]->branch) return M.threads[i]->branch;
     for (int i = 0; i < nroot_branch; i++) if (root_branch[i].root == root) return root_branch[i].name;
-    return NULL;
+    const ui_tree *w = model_tree_root(root, NULL);
+    return w && *w->branch ? w->branch : NULL;
 }
 
 /* RK_ITEMS: the index is in. The items become its entries; what was here of an item that is still there
@@ -1178,8 +1182,8 @@ static void changes_free(void *data) {
     free(c);
 }
 
-/* a turn's changes are its thread's; the working tree's (turn 0) are the folder's, whoever looks */
-static int64_t changes_target(void) { return M.diff_turn ? M.diff_thread : M.diff_root; }   /* 0: no list asked for */
+/* a turn's changes are its thread's; the working tree's (turn 0) are the folder's, whoever looks; an attached worktree's its own */
+static int64_t changes_target(void) { return M.diff_turn == YC_TURN_TREE ? M.diff_tree : M.diff_turn ? M.diff_thread : M.diff_root; }   /* 0: no list asked for */
 static yc_rkey changes_key(void) { return (yc_rkey){ RK_CHANGES, changes_target(), M.diff_turn, NULL }; }
 
 /* M.diff_files and the rest from the copy of the list shown; the selection follows its file */
@@ -1753,7 +1757,7 @@ void model_apply(yc_msg *m) {
                 M.nprojects--;
                 break;
             }
-        if (M.diff_project == m->project) { M.diff_project = M.diff_thread = M.diff_root = 0; M.diff_turn = 0; model_changes_point(); }
+        if (M.diff_project == m->project) { M.diff_project = M.diff_thread = M.diff_root = M.diff_tree = 0; M.diff_turn = 0; model_changes_point(); }
         ui_term_reclaim();
         break;
     case EV_THREAD: {
@@ -1917,6 +1921,11 @@ void model_apply(yc_msg *m) {
     case EV_WORKTREE: {
         ui_thread *t = model_thread(m->thread);
         if (t) { t->wt_state = m->i1; t->wt_merging = m->i2 != 0; yb_replace(&t->wt_error, m->s1); }
+        break;
+    }
+    case EV_TREES: {
+        ui_thread *t = model_thread(m->thread);
+        if (t) model_trees_take(t, m->blob, m->nblob);
         break;
     }
     case EV_QUEUE: {

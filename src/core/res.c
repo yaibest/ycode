@@ -10,6 +10,7 @@
 #include "core/ssh/ssh.h"
 #include "core/mcp/owncall.h"
 #include "core/git/gitops.h"   /* YC_ERR_TRANSIENT */
+#include "core/git/wttrees.h"
 #include "os/env.h"
 #include "os/proc.h"
 #include <stdlib.h>
@@ -24,7 +25,7 @@ enum { WATCH_NONE, WATCH_DIR, WATCH_PARENT, WATCH_PARENT_GIT, WATCH_ROOT, WATCH_
 #define RETRY_MAX_S 30          /* A5: a passing failure computed again after 1, 2, 4 .. this many seconds, while subscribed */   /* without a recursive watch (Linux): a root's git state looked at again this often */
 
 /* what a key's id is: a root; a thread, whose folder (and checkpoint refs) the data is of; a thread, whose items it is of */
-enum { ID_ROOT, ID_THREAD_FOLDER, ID_THREAD, ID_NONE };   /* ID_NONE: not of a folder (the agent catalog) */
+enum { ID_ROOT, ID_THREAD_FOLDER, ID_THREAD, ID_TREE, ID_NONE };   /* ID_TREE: a worktree attached to a thread, whose folder it is; ID_NONE: not of a folder (the agent catalog) */
 
 typedef struct {
     int kind, lane;
@@ -67,6 +68,7 @@ static const provider PROVIDERS[] = {
     { RK_PROJECT_ICON, YC_LANE_IO, false, yc_res_project_icon, NULL, WATCH_NONE, ID_NONE, 0 },   /* batch 14 D6: extra its folder, its choice */
     { RK_PERMS, YC_LANE_IO, false, yc_res_perms, NULL, WATCH_NONE, ID_NONE, 0 },   /* no prompt: whose they are, Full Disk Access */
     { RK_WTSUMMARY, YC_LANE_GIT, true, yc_res_wtsummary, NULL, WATCH_NONE, ID_THREAD_FOLDER, 0 },   /* the delete dialog's */
+    { RK_TREE, YC_LANE_GIT, true, yc_res_tree, NULL, WATCH_ROOT, ID_TREE, 3000 },   /* plan 25 (git/wttrees.c) */
     { RK_PROBLEMS, YC_LANE_BULK, true, yc_res_problems, NULL, WATCH_PARENT, ID_ROOT, 0 },   /* lint step 2: a file's, with a checker */
     { RK_THREADSEARCH, YC_LANE_DB, false, yc_res_threadsearch, NULL, WATCH_NONE, ID_NONE, 0 },   /* F3: the conversations' words (FTS5) */
     { RK_BOT_HOME, YC_LANE_DB, false, yc_res_bot_home, NULL, WATCH_NONE, ID_NONE, 0 },   /* bot/bothome.c: extra its project, its threads that wait and work */
@@ -122,6 +124,7 @@ static const provider PROVIDERS[] = {
  * thread's: its turn running) */
 static int id_kind(const provider *p, yc_rkey key) {
     if (!p) return ID_ROOT;
+    if (key.n == YC_TURN_TREE && p->id == ID_THREAD_FOLDER) return ID_TREE;   /* an attached worktree's changes, since it began */
     if (p->id == ID_THREAD_FOLDER && key.n == 0 && key.kind != RK_AGENTCHG && key.kind != RK_WTSUMMARY) return ID_ROOT;
     return p->id;
 }
@@ -270,6 +273,7 @@ static const char *folder_of(const entry *e, const provider *p) {
     int id = id_kind(p, e->key);
     if (id == ID_NONE) return "";
     if (id == ID_ROOT) return yc_root_path(e->key.id);
+    if (id == ID_TREE) return yc_tree_folder(e->key.id);
     yc_thread *t = e->key.id ? yc_thread_get(e->key.id) : NULL;
     if (!t) return NULL;
     return id == ID_THREAD ? "" : yc_thread_cwd(t);
@@ -284,7 +288,7 @@ static entry *find_or_add(yc_rkey key) {
     e->key.path = yb_strdup(key.path);
     e->prio = YC_PRIO_BACKGROUND;
     const provider *p = provider_of(key.kind);
-    bool by_thread = id_kind(p, key) == ID_THREAD_FOLDER;
+    bool by_thread = id_kind(p, key) == ID_THREAD_FOLDER || id_kind(p, key) == ID_TREE;   /* (its folder's root, not its id) */
     const char *folder = by_thread ? folder_of(e, p) : NULL;
     e->root = by_thread ? (folder ? yc_root_of(folder) : 0) : key.id;
     e->next = entries;
@@ -469,6 +473,15 @@ static char *extra_of(const entry *e) {
     return NULL;
 }
 
+/* an attached worktree's: "start commit \t base branch" (RK_TREE), "start commit \t" (its changes: jobs.c split_refs) */
+static char *tree_extra(const entry *e) {
+    char *x = yc_tree_extra(e->key.id);
+    char *tab = x ? strchr(x, '\t') : NULL;
+    if (tab && e->key.kind != RK_TREE) tab[1] = 0;
+    if (tab == x && e->key.kind != RK_TREE) { free(x); return NULL; }   /* (where it began not known: its files not committed) */
+    return x;
+}
+
 static void tick_fired(uv_timer_t *t);
 
 static void timers_init(void) {
@@ -544,7 +557,8 @@ static void compute(entry *e) {
     j->p = p;
     j->root = yb_strdup(folder);
     j->extra = e->key.kind == RK_PROBLEMS ? yb_printf("%d%d", yc_setting_bool("editor.problemTools", true), yc_setting_bool("editor.problemHints", false))   /* (the settings are the loop's) */
-             : e->key.kind == RK_WTSUMMARY ? yc_wt_summary_extra(e->key.id) : e->key.kind == RK_REPOS ? yc_wt_paths_extra()   /* (the threads are the loop's) */
+             : e->key.kind == RK_WTSUMMARY ? (e->key.n == YC_TURN_TREE ? yc_wt_tree_summary_extra(e->key.id) : yc_wt_summary_extra(e->key.id))
+             : id_kind(p, e->key) == ID_TREE ? tree_extra(e) : e->key.kind == RK_REPOS ? yc_wt_paths_extra()   /* (the threads are the loop's) */
              : id_kind(p, e->key) == ID_THREAD_FOLDER ? extra_of(e) : e->key.kind == RK_AGENTS ? yc_agents_snapshot() : e->key.kind == RK_IMPORTS ? yc_import_known_sessions()
              : e->key.kind == RK_BACKUP ? yc_backup_old_ids(folder)
              : e->key.kind == RK_BOT_MEMORY ? yc_memory_extra(e->key.id)
@@ -847,6 +861,10 @@ char *yc_res_stats_now(yc_rkey key, size_t *n, char **err) {
     yb_buf_puts(&b, line);
     yc_owncall_stats os = yc_owncall_counts();   /* plan 25 OT3: ycode's own tools' calls and their rows */
     yb_snprintf(line, sizeof line, "owncall\t%lu\t%lu\t%lu\t%lu\t%d\n", os.calls, os.placed, os.late, os.dropped, os.waiting);
+    yb_buf_puts(&b, line);
+    yc_wtfound_stats fs;   /* plan 25 AW4: the looks for worktrees agents made; trees refused for want of room */
+    yc_wtfound_get_stats(&fs);
+    yb_snprintf(line, sizeof line, "wtfound\t%lu\t%lu\t%lu\t%lu\t%lu\t%lu\t%.1f\n", fs.looks, fs.again, fs.found, fs.unowned, fs.gone, fs.refused + yc_trees_refused(), fs.longest * 1000);
     yb_buf_puts(&b, line);
     yb_net_stats ns;   /* docs/design/os/network.md: the network host */
     yb_net_get_stats(&ns);

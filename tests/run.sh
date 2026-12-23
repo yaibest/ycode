@@ -70,9 +70,9 @@ if [ -z "$bad" ]; then echo "ok    placeholders fade in from when the wait began
 else echo "FAIL  KIT_AT_ONCE(cui_time(ui)) each frame"; head -5 <<<"$bad"; keep_out $LINENO; fail=1; fi
 # T2: every self-test option (YCODE_SELFTEST_<NAME> in selftest.c, bottests.c, spacetests.c) is run here, by its whole name or as sock's <scenario>;
 # the ones only for looking by hand are listed with why
-manual="NPFBENCH CLAIM ENVGO_DROP DIRECTREAL REMOTEBENCH UPDATE SYNTAXES_MANY SNAPONLY STARTFRAMES LAYOUTSHOTS KITSHOTS STILL MCP_REAL STICKY_Y REALDISPATCH REALBG REALBGAGENT REALPROBE REALG7 REALKEEP REALUSAGE REALMCPHTTP TERMDUMP REALPI REALREVIEW REALSTEER DESK DESKHOST DESK_LAYOUT DESK_HOLD DESK_NO_TERM DESK_DROP BOTREAL BOTWATCH BOTMEET"   # BOTREAL, BOTWATCH, BOTMEET: a bot on a real agent, costs turns (docs/bots.md); DESK_DROP: tests/desk-account-check.sh; DESK, DESKHOST, DESK_LAYOUT: tests/desk-ui-check.sh and desk-host-check.sh run them (below: "desk"); DESK_HOLD, DESK_NO_TERM: another machine as the host, by hand (docs/remote.md);    # CLAIM: a claim code from a platform's page, by hand (docs/remote.md); ENVGO_DROP: tools/orb-e2e.sh breaks the connection under it; DIRECTREAL: a real endpoint asked directly (docs/testing.md); REALPI: the real pi, REALREVIEW the real agy, REALSTEER the real omp (docs/testing.md); UPDATE: tools/test-update.sh runs it (a packaged app, by hand when releasing: docs/release-runbook.md); SYNTAXES_MANY: SYNTAXES with 70 files, for a small window's shot of the list; TERMDUMP: TERMATTACH prints the terminal when it gives up (debugging); REALDISPATCH: real agents dispatch a named role, costs turns (docs/testing.md); STICKY_Y: the tree scrolled that far for STICKY's shot (a long list looked at by hand); MCP_REAL: a real agent, costs a turn; SNAPONLY: a copied data folder's restore, looked at; STARTFRAMES: the first frames' shots; LAYOUTSHOTS: tools/shot-diff.sh's pictures (batch 14: the layout refactor compared byte for byte); KITSHOTS: tools/scene-shots.sh's (batch 18 step 4: the parts moved into YKit); STILL: animations off for a scene of tools/kit.scenes
+manual="NPFBENCH CLAIM ENVGO_DROP DIRECTREAL REMOTEBENCH UPDATE SYNTAXES_MANY SNAPONLY STARTFRAMES LAYOUTSHOTS KITSHOTS STILL MCP_REAL STICKY_Y REALDISPATCH REALBG REALBGAGENT REALPROBE REALG7 REALKEEP REALUSAGE REALMCPHTTP TERMDUMP REALPI REALREVIEW REALSTEER DESK DESKHOST DESK_LAYOUT DESK_HOLD DESK_NO_TERM DESK_DROP BOTREAL BOTWATCH BOTMEET OWNREAL"   # OWNREAL: a real agent calls ycode's own tools, costs turns (docs/testing.md); BOTREAL, BOTWATCH, BOTMEET: a bot on a real agent, costs turns (docs/bots.md); DESK_DROP: tests/desk-account-check.sh; DESK, DESKHOST, DESK_LAYOUT: tests/desk-ui-check.sh and desk-host-check.sh run them (below: "desk"); DESK_HOLD, DESK_NO_TERM: another machine as the host, by hand (docs/remote.md);    # CLAIM: a claim code from a platform's page, by hand (docs/remote.md); ENVGO_DROP: tools/orb-e2e.sh breaks the connection under it; DIRECTREAL: a real endpoint asked directly (docs/testing.md); REALPI: the real pi, REALREVIEW the real agy, REALSTEER the real omp (docs/testing.md); UPDATE: tools/test-update.sh runs it (a packaged app, by hand when releasing: docs/release-runbook.md); SYNTAXES_MANY: SYNTAXES with 70 files, for a small window's shot of the list; TERMDUMP: TERMATTACH prints the terminal when it gives up (debugging); REALDISPATCH: real agents dispatch a named role, costs turns (docs/testing.md); STICKY_Y: the tree scrolled that far for STICKY's shot (a long list looked at by hand); MCP_REAL: a real agent, costs a turn; SNAPONLY: a copied data folder's restore, looked at; STARTFRAMES: the first frames' shots; LAYOUTSHOTS: tools/shot-diff.sh's pictures (batch 14: the layout refactor compared byte for byte); KITSHOTS: tools/scene-shots.sh's (batch 18 step 4: the parts moved into YKit); STILL: animations off for a scene of tools/kit.scenes
 unrun=""
-for n in $(grep -ohE 'YCODE_SELFTEST_[A-Z0-9_]+' "$ROOT/src/ui/test/selftest.c" "$ROOT/src/ui/test/bottests.c" "$ROOT/src/ui/test/spacetests.c" | sort -u | sed 's/^YCODE_SELFTEST_//'); do
+for n in $(grep -ohE 'YCODE_SELFTEST_[A-Z0-9_]+' "$ROOT/src/ui/test/selftest.c" "$ROOT/src/ui/test/bottests.c" "$ROOT/src/ui/test/spacetests.c" "$ROOT/src/ui/test/owntests.c" "$ROOT/src/ui/test/treetests.c" | sort -u | sed 's/^YCODE_SELFTEST_//'); do
     grep -qE "^[^#]*YCODE_SELFTEST_$n\b|^sock \"[^\"]*\" $n |^ *spaces $n " "$0" || [[ " $manual " == *" $n "* ]] || unrun="$unrun $n"
 done
 if [ -z "$unrun" ]; then echo "ok    every self-test option is run here"
@@ -211,6 +211,27 @@ for size in 1100x600 900x700; do
     spaces SPACEDRAG $size "selftest: spacedrag into=1 merged=1 named=1 unmade=1 opened=1 placed=1 out=1 other=1 spaces=1 esc=1 rail=1 listed=1"
 done
 spaces SPACETIDY 1100x600 "selftest: spacetidy hint=1 groups=1 made=1 gone=1 beside=1 in=1"
+#@ group 37
+# plan 25, the worktrees agents make (treetests.c; docs/design/worktree/agent-made.md): the first run, then each scenario
+fresh
+run "worktrees agents make: the folder's first run"
+trees() {   # trees <name> <the line it must say> VAR=value ...
+    local name=$1 want=$2; shift 2
+    out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 YCODE_CORE_LINGER=0 \
+          YCODE_SELFTEST_FILE=README.md "$@" "$BIN" 2>&1)
+    if grep -q "$want" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+    then echo "ok    worktrees agents make: $name"
+    else echo "FAIL  worktrees agents make: $name"; grep "selftest: wt\|gave up\|Sanitizer\|ERROR\|timeout at step\|Assertion failed" <<<"$out" | head -6; keep_out $LINENO; fail=1; fi
+}
+# made with git by two agents at once: each its own, not ycode's to clean up; a detached one and one in the temporary folder
+# are nobody's, one made by hand while nobody works too. Its card: changes, a terminal; made ycode's and deleted; another
+# gone by git's own command. Shots wtfound-card, -menu, -changes, -gone
+trees "found, each its conversation's" "selftest: wtfound mine=1 his=1 quiet=1 card=1 changes=1 term=1 adopted=1 deleted=1 kept=1 unowned=1 gone=1" YCODE_WINDOW=1100x600 YCODE_SELFTEST_WTFOUND=1
+# the agent goes into one and leaves it, the composer says where; the core started again: still said, then left. Shot wtenter
+trees "gone into and left" "selftest: wtenter in=1 left=1 back=1 chip=1 trees=1" YCODE_WINDOW=900x700 YCODE_SELFTEST_WTENTER=1
+trees "gone into, after a restart" "selftest: wtenter again stays=1 resumed=1 left=1" YCODE_SELFTEST_WTENTER=again
+# one under .worktrees/ nobody registered: external, handed to ycode, deleted, restored. Shots wtowner-external, wtowner-delete
+trees "one nobody registered handed to ycode" "selftest: wtowner outside=1 taken=1 asked=1 gone=1 back=1" YCODE_SELFTEST_WTOWNER=1
 #@ group 1
 fresh
 run "turn, permission, plan, diff"

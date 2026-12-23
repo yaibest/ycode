@@ -3,6 +3,7 @@
  * loop. Installed once, before a driver starts (core.c). */
 #include "core/core_internal.h"
 #include "core/mcp/mcp.h"
+#include "core/git/wttrees.h"
 
 /* the values both sides use: YAgent's are ycode's */
 typedef char yc_yahost_values_match[(YA_TS_PENDING == TS_PENDING && YA_TS_RUNNING == TS_RUNNING && YA_TS_DONE == TS_DONE && YA_TS_FAILED == TS_FAILED
@@ -76,6 +77,7 @@ void yc_yahost_install(void) {
         .ev_commands = yc_ev_commands,
         .ev_compact = yc_ev_compact,
         .ev_config = yc_ev_config,
+        .ev_folder = yc_wtfound_folder,
         .ev_limit_hit = yc_ev_limit_hit,
         .ev_limits = yc_ev_limits,
         .ev_mcp_status = yc_ev_mcp_status,

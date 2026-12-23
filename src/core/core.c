@@ -19,6 +19,7 @@
 #include "proto/route.h"
 #include "os/env.h"
 #include "core/git/gitops.h"
+#include "core/git/wttrees.h"
 #include "core/res.h"
 #include "core/usage/usage.h"
 #include "core/lanes.h"
@@ -108,6 +109,7 @@ static yc_project *take_back_project(const char *path, const char *name) {
     if (!id) return NULL;
     if (name) yc_store_rename_project(id, name);
     yc_store_load_project(id, &(yc_store_load_cb){ load_project, load_thread }, NULL);
+    yc_trees_load(id);
     yc_project *p = yc_project_get(id);
     if (!p) return NULL;
     yc_emit_project(p);
@@ -1407,6 +1409,7 @@ static void switch_agent(yc_thread *t, const yc_agent *a, const char *role) {
     const char *was_role_name = yc_role_name(t->role);   /* (the role's record outlives the switch: roles.c's) */
     const char *from_key = from_owned, *to_key = to_owned;
     if (t->drv) yc_agent_stop(t);   /* (its background sub-agents go with it: their rows settled) */
+    yc_tree_set_at(t, 0);   /* plan 25: a new session is in the thread's own folder till it says otherwise */
     int last = t->next_seq - 1;   /* the item it saw last */
     bool same = from_key && !strcmp(from_key, to_key) && t->session;
     if (!same && t->session && from_key) park(t, from_key, t->agent, t->session, last);
@@ -1617,6 +1620,31 @@ static void encode_after(void *u, bool ran) {
 /* the message on its way: its pictures encoded (when it has any), its "before" checkpoint, then the agent */
 static void turn_checkpoint(yc_thread *t, pending_prompt *p);
 
+/* plan 25: CMD_WORKTREE about a worktree that is not a thread's own: one attached to it (ver), or one git lists that is not
+ * registered (ADOPT, s1 its folder) */
+static void cmd_tree(yc_thread *t, const yc_msg *m) {
+    int64_t id = (int64_t)m->ver;
+    if (!id) { if (m->i1 == YC_WT_ADOPT && m->s1 && yc_project_get(m->project)) yc_wtfound_adopt(m->project, m->s1); return; }
+    if (m->i1 == YC_WT_ADOPT) {   /* (from the Git view: attached to a conversation or not) */
+        yc_wt_row r;
+        if (!yc_store_wt_get(id, &r)) return;
+        if (r.state == YC_WT_READY) {
+            yc_project *p = yc_project_get(r.project);
+            yc_store_wt_set_managed(id, true);
+            yc_tree_changed(id);
+            if (p) yc_res_invalidate_root(RK_REPOS, yc_root_of(p->path));
+            yc_res_invalidate((yc_rkey){ RK_STORAGE, 0, 0, NULL });
+        }
+        yc_wt_row_free(&r);
+        return;
+    }
+    if (m->i1 == YC_WT_DELETE) {
+        if (!yc_wt_delete_row(id, m->seq == 1)) yc_toast(YC_T("core-worktree-busy"), 0);
+        return;
+    }
+    if (t && (m->i1 == YC_WT_APPLY || m->i1 == YC_WT_UPDATE || m->i1 == YC_WT_MERGE_ABORT)) yc_wt_tree_back(t, id, m->i1, m->seq == 1);
+}
+
 static void bot_ready(int64_t thread, void *u) {   /* a bot's AGENTS.md written again: the turn goes on (unless stopped meanwhile) */
     pending_prompt *p = u;
     yc_thread *t = yc_thread_get(thread);
@@ -1628,6 +1656,7 @@ static void turn_go(yc_thread *t, pending_prompt *p) {
     p->gen = t->turn_gen;
     p->thread = t->id;
     t->prompt_waiting = true;
+    yc_wtfound_look(t, true);   /* plan 25: the worktrees there are before its agent begins */
     if (yc_bot_before_turn(t, bot_ready, p)) return;
     turn_checkpoint(t, p);
 }
@@ -2332,6 +2361,7 @@ static void handle(yc_msg *m) {
         break;
     case CMD_REVERT: if (t) cmd_revert(t, m->i1, (m->seq & 1) != 0, (m->seq & 2) != 0); break;   /* seq: 1 keep the files, 2 in a new session */
     case CMD_WORKTREE:
+        if (m->i1 == YC_WT_ADOPT || m->i1 == YC_WT_DELETE || m->ver) { cmd_tree(t, m); break; }   /* plan 25 */
         if (t && (m->i1 == YC_WT_SETUP_AGAIN || m->i1 == YC_WT_SETUP_SKIP)) yc_wt_command(t, m->i1);   /* step 6 */
         else if (t && m->i1 >= YC_WT_APPLY) yc_wt_back(t, m->i1, m->seq == 1);   /* step 5 */
         else if (t) yc_wt_command(t, m->i1);
@@ -2367,7 +2397,7 @@ static void handle(yc_msg *m) {
     case CMD_GIT_MESSAGE: if (folder) yc_job_git(m->kind, yc_root_project(m->thread), m->thread, folder, NULL, m->s2, 0); break;
     case CMD_GIT_STAGE: if (folder && m->s1) yc_job_stage(yc_root_project(m->thread), folder, m->s1, m->s2); break;
     /* the terminals' commands carry a root in `thread` (termhost.c), not a thread */
-    case CMD_TERM_OPEN: yc_term_open(m->thread, m->i3, m->i1, m->i2, m->seq, m->ver, m->s1, m->s2, m->s3, m->s4); break;
+    case CMD_TERM_OPEN: yc_term_open(m->thread, m->i3, m->i1, m->i2, m->seq, m->ver, m->s1, m->s2, m->s3, m->s4, (int64_t)m->base); break;
     case CMD_TERM_DETACH: yc_term_detach(m->thread, m->i3); break;
     case CMD_RUN_CONFIGS: if (folder) yc_term_run_configs(m->thread); break;
     case CMD_TERM_INPUT: yc_term_input(m->thread, m->i3, m->s1, (size_t)m->i1, m->seq == 1); break;
@@ -2805,6 +2835,7 @@ static void load_thread(void *u, const yc_thread_row *r) {
     t->wt_base = yb_strdup(r->worktree_base);
     t->wt_id = r->worktree_id;
     t->wt_state = r->worktree_id ? r->worktree_state : YC_WT_NONE;
+    t->at_tree = r->at_worktree;
     if (r->want_config && *r->want_config == '{' && strlen(r->want_config) < 4096) t->want_config = yb_strdup(r->want_config);
     if (r->config_now && *r->config_now == '{' && strlen(r->config_now) < 4096) t->config_now = yb_strdup(r->config_now);
     t->loaded = false;
@@ -2856,6 +2887,7 @@ static void core_main(void *arg) {
     free(db);
     yc_spaces_load();   /* (before the projects: each one's is looked for among them) */
     yc_store_load(&(yc_store_load_cb){ load_project, load_thread }, NULL);
+    yc_trees_load(0);
     yc_mcp_own_refresh();   /* J43: Claude's own servers, for sessions that turn some off */
     yc_bots_load();
     yc_memory_load();
@@ -2908,6 +2940,7 @@ static void emit_thread_all(yc_thread *t) {
     if (t->pinned || t->archived || t->snooze_until) marks_emit(t);
     if (t->wt_state != YC_WT_NONE && t->wt_state != YC_WT_READY) yc_emit_worktree(t);
     if (t->agent_next) agent_next_emit(t);
+    if (yc_trees_any(t)) yc_trees_emit(t);
     yc_emit_checkpoints(t);
 }
 

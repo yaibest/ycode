@@ -48,6 +48,7 @@ typedef struct {
     int npanes, focus;            /* focus: an index into panes */
     char run[64];                 /* a run configuration's tab: its name; "" shells */
     char server[24];              /* a server's (run: its name), its id; "" not one */
+    char at[96];                  /* plan 25: the worktree its first shell started in: its name until a program sets a title; "" the root's folder */
 } term_tab;
 
 typedef struct { char name[64], command[512], cwd[256], env[512]; } run_config;
@@ -130,7 +131,8 @@ static void slot_title(const panel_state *s, int slot, char *out, size_t cap) {
 static void tab_title(const panel_state *s, const term_tab *tab, char *out, size_t cap) {
     if (tab->run[0]) { yb_snprintf(out, cap, "%s", tab->run); return; }
     char one[TERM_NAME_MAX];
-    slot_title(s, tab->panes[tab->focus], one, sizeof one);
+    if (tab->at[0] && !tab->focus && !(ui_pref(PREF_TERM_TITLES) && *term_title(s->root, tab->panes[0]))) yb_snprintf(one, sizeof one, "%s", tab->at);
+    else slot_title(s, tab->panes[tab->focus], one, sizeof one);
     if (tab->npanes > 1) {   /* "+N" kept whole after a name cut to fit */
         size_t n = strlen(one), room = cap > 8 ? cap - 8 : 0;
         if (n > room) n = yb_utf8_cut(one, n, room);
@@ -572,11 +574,27 @@ static void run_controls(cui_ctx *ui, panel_state *s) {
     if (running && pbutton(ui, "run-stop", PB_STOP, false, true, TR(term_stop))) term_stop(s->root, s->tabs[at].panes[0]);
 }
 
+/* room for one more tab, a first shell nobody opened given up for it; false: none (said) */
+static bool make_room(panel_state *s) {
+    if (s->n >= YC_TERMS || slots_used(s) >= YC_TERMS) { yb_replace(&M.toast_text, TRS(term_too_many, TN("n", YC_TERMS))); M.toast_tone = 0; return false; }
+    if (s->placeholder && s->n == 1 && !opened_here(s, s->tabs[0].panes[0])) { term_forget(s->root, s->tabs[0].panes[0]); s->n = 0; }
+    return true;
+}
+
+bool ui_term_open_at(int64_t root, int64_t at, const char *name) {
+    panel_state *s = root ? panel_of(root, true) : NULL;
+    int slot = s && make_room(s) ? add_terminal(s) : -1;
+    if (slot < 0) return false;
+    yb_snprintf(s->tabs[s->active].at, sizeof s->tabs[0].at, "%s", name);
+    term_set_at(root, slot, at);
+    term_focus(root, slot);
+    ui_term_show(true);
+    return true;
+}
+
 /* a server's terminal, in a tab of its own (more than one to a server may be open) */
 static bool open_server(panel_state *s, const char *id, const char *name) {
-    if (s->n >= YC_TERMS || slots_used(s) >= YC_TERMS) { yb_replace(&M.toast_text, TRS(term_too_many, TN("n", YC_TERMS))); M.toast_tone = 0; return false; }
-    if (s->placeholder && s->n == 1 && !opened_here(s, s->tabs[0].panes[0])) { term_forget(s->root, s->tabs[0].panes[0]); s->n = 0; }   /* (the first shell nobody opened) */
-    int slot = add_terminal(s);
+    int slot = make_room(s) ? add_terminal(s) : -1;
     if (slot < 0) return false;
     term_tab *tab = &s->tabs[s->active];
     yb_snprintf(tab->run, sizeof tab->run, "%s", name);

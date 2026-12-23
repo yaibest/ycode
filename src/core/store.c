@@ -1,4 +1,5 @@
 #include "core/store.h"
+#include "core/store_internal.h"
 #include "base/util.h"
 #include "os/fs.h"
 #include "proto/items.h"
@@ -11,13 +12,14 @@
 #include <time.h>
 #include <yyjson.h>
 
-static sqlite3 *db;
+sqlite3 *yc_db;   /* (store_internal.h: the worktrees' part, storewt.c, uses them too) */
+#define db yc_db
 static char *db_path;   /* for yc_store_read_items' connections */
 static int newer;       /* yc_store_newer: the schema of a database a newer build made, 0 none */
 
 /* the schema migrate() brings a database to. A database of a higher one comes from a newer build (an update undone,
  * or an older copy started): it is not opened at all, as a write by this build could break what the newer one keeps */
-#define STORE_VERSION 39
+#define STORE_VERSION 40
 #define STORE_BACKUPS 2              /* copies kept from before a migration (backup/state-v<N>.sqlite); the oldest goes */
 #define STORE_BACKUP_MAX (1LL << 30) /* a database bigger than this is migrated without a copy (the time, the disk) */
 
@@ -54,15 +56,11 @@ static bool exec(const char *sql) {
     return true;
 }
 
-static sqlite3_stmt *prep(const char *sql) {
+sqlite3_stmt *yc_db_prep(const char *sql) {
     sqlite3_stmt *st = NULL;
     if (sqlite3_prepare_v2(db, sql, -1, &st, NULL) != SQLITE_OK)
         fprintf(stderr, "ycode: sqlite prepare: %s\n", sqlite3_errmsg(db));
     return st;
-}
-
-static void bind_text(sqlite3_stmt *st, int i, const char *s) {
-    if (s) sqlite3_bind_text(st, i, s, -1, SQLITE_TRANSIENT); else sqlite3_bind_null(st, i);
 }
 
 /* K5: an item's texts (up to 16 MB) bound without SQLite's copy: they do not change while the statement runs, and the
@@ -71,9 +69,7 @@ static void bind_text_kept(sqlite3_stmt *st, int i, const char *s) {
     if (s) sqlite3_bind_text(st, i, s, -1, SQLITE_STATIC); else sqlite3_bind_null(st, i);
 }
 
-static const char *col(sqlite3_stmt *st, int i) { return (const char *)sqlite3_column_text(st, i); }
-
-static void step_done(sqlite3_stmt *st) {
+void yc_db_step_done(sqlite3_stmt *st) {
     if (!st) { write_failed(); return; }
     if (sqlite3_step(st) != SQLITE_DONE) { fprintf(stderr, "ycode: sqlite step: %s\n", sqlite3_errmsg(db)); write_failed(); }
     sqlite3_finalize(st);
@@ -84,7 +80,7 @@ static void step_done(sqlite3_stmt *st) {
 #define CACHED_MAX 32   /* K7: 23 places keep theirs; full (a debug build asserts): prepared and finalized each time */
 static struct { const char *sql; sqlite3_stmt *st; } cached[CACHED_MAX];
 
-static sqlite3_stmt *prep_kept(const char *sql) {
+sqlite3_stmt *yc_db_prep_kept(const char *sql) {
     int free_at = -1;
     for (int i = 0; i < CACHED_MAX; i++) {
         if (cached[i].sql == sql) return cached[i].st;
@@ -97,7 +93,7 @@ static sqlite3_stmt *prep_kept(const char *sql) {
 }
 
 /* steps a kept statement, then makes it ready for the next use (a statement not kept: finalized) */
-static bool step_kept(sqlite3_stmt *st) {
+bool yc_db_step_kept(sqlite3_stmt *st) {
     if (!st) { write_failed(); return false; }
     bool ok = sqlite3_step(st) == SQLITE_DONE;
     if (!ok) { fprintf(stderr, "ycode: sqlite step: %s\n", sqlite3_errmsg(db)); write_failed(); }
@@ -471,8 +467,18 @@ static void migrate(void) {
         "ALTER TABLE projects ADD COLUMN space_id INTEGER NOT NULL DEFAULT 0",
         "PRAGMA user_version = 39",
     };
-    if (user_version() < 39) migrate_to(39, to39, sizeof to39 / sizeof to39[0]);
-    assert(STORE_VERSION == 39 && "store.c: STORE_VERSION is the last step's");
+    if (user_version() < 39 && !migrate_to(39, to39, sizeof to39 / sizeof to39[0])) return;
+    /* 40 (plan 25, docs/design/worktree/agent-made.md AW2): the worktrees attached to a conversation besides its own (how:
+     * YC_TREE_*), and the one its agent works in now, 0 its own folder (or not known) */
+    static const char *const to40[] = {
+        ("CREATE TABLE IF NOT EXISTS thread_worktrees(thread_id INTEGER NOT NULL, worktree_id INTEGER NOT NULL, how INTEGER NOT NULL,"
+         " added INTEGER NOT NULL, PRIMARY KEY(thread_id, worktree_id)) WITHOUT ROWID"),
+        "CREATE INDEX IF NOT EXISTS thread_worktrees_wt ON thread_worktrees(worktree_id)",
+        "ALTER TABLE threads ADD COLUMN at_worktree INTEGER NOT NULL DEFAULT 0",
+        "PRAGMA user_version = 40",
+    };
+    if (user_version() < 40) migrate_to(40, to40, sizeof to40 / sizeof to40[0]);
+    assert(STORE_VERSION == 40 && "store.c: STORE_VERSION is the last step's");
 }
 
 /* C7: a deleted thread's items, YC_PURGE_ROWS at a time (a small write on the loop), then the thread itself (its
@@ -483,6 +489,8 @@ bool yc_store_purge_step(void) {
     sqlite3_bind_int(st, 1, YC_PURGE_ROWS);
     step_done(st);
     if (sqlite3_changes(db) > 0) return true;
+    st = prep("DELETE FROM thread_worktrees WHERE thread_id IN (SELECT id FROM threads WHERE deleted = 1 LIMIT 50)");   /* (the worktrees stay registered) */
+    step_done(st);
     st = prep("DELETE FROM threads WHERE id IN (SELECT id FROM threads WHERE deleted = 1 LIMIT 50)");
     step_done(st);
     if (sqlite3_changes(db) > 0) return true;
@@ -1332,7 +1340,7 @@ void yc_store_load_project(int64_t project, const yc_store_load_cb *cb, void *u)
     }
     sqlite3_finalize(st);
     st = prep("SELECT id, project_id, title, agent_id, session_id, branch, worktree, updated, turns, items, last_seq, review, usage, parent, parent_seq, queue, pinned, archived, snooze_until, handoff, handoff_from, parked, want_config, worktree_id, refs_ns, agent_next, origin, resume_at, limit_until, limit_item, (SELECT base_oid FROM worktrees WHERE worktrees.id = threads.worktree_id),"
-              " (SELECT state FROM worktrees WHERE worktrees.id = threads.worktree_id), role, driven, config_now, turn_open, queue_held, report_quiet, driven_turns, cap_wait, spent, taken, seen_turn, auto_approve, bot_low FROM threads WHERE deleted = 0"
+              " (SELECT state FROM worktrees WHERE worktrees.id = threads.worktree_id), role, driven, config_now, turn_open, queue_held, report_quiet, driven_turns, cap_wait, spent, taken, seen_turn, auto_approve, bot_low, at_worktree FROM threads WHERE deleted = 0"
               " AND project_id IN (SELECT id FROM projects WHERE deleted = 0) AND (?1 = 0 OR project_id = ?1)"   /* (not a set-aside project's) */
               " ORDER BY updated DESC, id DESC");
     if (st) sqlite3_bind_int64(st, 1, project);
@@ -1348,6 +1356,7 @@ void yc_store_load_project(int64_t project, const yc_store_load_cb *cb, void *u)
         r.seen_turn = sqlite3_column_int(st, 42);
         r.auto_approve = sqlite3_column_int(st, 43) != 0;
         r.bot_low = sqlite3_column_int(st, 44) != 0;
+        r.at_worktree = sqlite3_column_int64(st, 45);
         cb->thread(u, &r);
     }
     sqlite3_finalize(st);
@@ -1657,100 +1666,6 @@ void yc_store_set_parked(int64_t thread, int handoff_from, const char *parked) {
     step_kept(st);
 }
 
-/* ---- worktrees (schema 11) ---- */
-
-int64_t yc_store_wt_add(int64_t project, const char *path, const char *branch, int state) {
-    sqlite3_stmt *st = prep("INSERT INTO worktrees(project_id, path, branch, managed, state, created) VALUES(?, ?, ?, 1, ?, ?)"
-                            " ON CONFLICT(path) DO UPDATE SET project_id = excluded.project_id, branch = excluded.branch, state = excluded.state,"
-                            " step = 0, base_oid = NULL, removed = NULL");
-    if (!st) return 0;
-    sqlite3_bind_int64(st, 1, project); bind_text(st, 2, path); bind_text(st, 3, branch); sqlite3_bind_int(st, 4, state);
-    sqlite3_bind_int64(st, 5, (int64_t)time(NULL));
-    step_done(st);
-    st = prep("SELECT id FROM worktrees WHERE path = ?");
-    int64_t id = 0;
-    if (st) { bind_text(st, 1, path); if (sqlite3_step(st) == SQLITE_ROW) id = sqlite3_column_int64(st, 0); sqlite3_finalize(st); }
-    return id;
-}
-
-void yc_store_wt_set_branch(int64_t id, const char *branch) {
-    sqlite3_stmt *st = prep("UPDATE worktrees SET branch = ? WHERE id = ?");
-    if (!st) return;
-    bind_text(st, 1, branch); sqlite3_bind_int64(st, 2, id);
-    step_done(st);
-}
-
-void yc_store_wt_set_opts(int64_t id, const char *opts) {
-    sqlite3_stmt *st = prep("UPDATE worktrees SET opts = ? WHERE id = ?");
-    if (!st) return;
-    bind_text(st, 1, opts); sqlite3_bind_int64(st, 2, id);
-    step_done(st);
-}
-
-char *yc_store_wt_opts(int64_t id) {
-    sqlite3_stmt *st = prep("SELECT opts FROM worktrees WHERE id = ?");
-    char *r = NULL;
-    if (!st) return NULL;
-    sqlite3_bind_int64(st, 1, id);
-    if (sqlite3_step(st) == SQLITE_ROW && col(st, 0)) r = yb_strdup(col(st, 0));
-    sqlite3_finalize(st);
-    return r;
-}
-
-void yc_store_wt_set(int64_t id, int state, int step, const char *base_ref, const char *base_oid) {
-    sqlite3_stmt *st = prep_kept("UPDATE worktrees SET state = ?, step = ?, base_ref = COALESCE(?, base_ref), base_oid = COALESCE(?, base_oid),"
-                                 " removed = CASE WHEN ? THEN ? ELSE removed END WHERE id = ?");
-    sqlite3_bind_int(st, 1, state); sqlite3_bind_int(st, 2, step); bind_text(st, 3, base_ref); bind_text(st, 4, base_oid);
-    sqlite3_bind_int(st, 5, state == YC_WT_DELETED); sqlite3_bind_int64(st, 6, (int64_t)time(NULL)); sqlite3_bind_int64(st, 7, id);
-    step_kept(st);
-}
-
-bool yc_store_wt_get(int64_t id, yc_wt_row *out) {
-    memset(out, 0, sizeof *out);
-    sqlite3_stmt *st = prep("SELECT id, project_id, path, branch, base_ref, base_oid, managed, state, step FROM worktrees WHERE id = ?");
-    if (!st) return false;
-    sqlite3_bind_int64(st, 1, id);
-    bool got = sqlite3_step(st) == SQLITE_ROW;
-    if (got) {
-        out->id = sqlite3_column_int64(st, 0); out->project = sqlite3_column_int64(st, 1);
-        out->path = yb_path_fwd_dup(col(st, 2)); out->branch = yb_strdup(col(st, 3)); out->base_ref = yb_strdup(col(st, 4));
-        out->base_oid = yb_strdup(col(st, 5)); out->managed = sqlite3_column_int(st, 6) != 0; out->state = sqlite3_column_int(st, 7);
-        out->step = sqlite3_column_int(st, 8);
-    }
-    sqlite3_finalize(st);
-    return got;
-}
-
-int yc_store_wt_expired(int64_t before, int64_t *ids, char **refs, char **paths, int max) {
-    sqlite3_stmt *st = prep("SELECT w.id, w.trash_ref, p.path FROM worktrees w JOIN projects p ON p.id = w.project_id"
-                            " WHERE w.state = ? AND w.trash_ref IS NOT NULL AND w.removed < ? ORDER BY w.id");
-    int n = 0;
-    if (!st) return 0;
-    sqlite3_bind_int(st, 1, YC_WT_DELETED);
-    sqlite3_bind_int64(st, 2, before);
-    while (n < max && sqlite3_step(st) == SQLITE_ROW) { ids[n] = sqlite3_column_int64(st, 0); refs[n] = yb_strdup(col(st, 1)); paths[n++] = yb_strdup(col(st, 2)); }
-    sqlite3_finalize(st);
-    return n;
-}
-
-void yc_store_wt_trash(int64_t id, const char *ref) {
-    sqlite3_stmt *st = prep_kept("UPDATE worktrees SET trash_ref = ? WHERE id = ?");
-    bind_text(st, 1, ref); sqlite3_bind_int64(st, 2, id);
-    step_kept(st);
-}
-
-void yc_wt_row_free(yc_wt_row *r) { free(r->path); free(r->branch); free(r->base_ref); free(r->base_oid); memset(r, 0, sizeof *r); }
-
-int yc_store_wt_in_state(int state, int64_t *ids, int max) {
-    sqlite3_stmt *st = prep("SELECT id FROM worktrees WHERE state = ? ORDER BY id");
-    int n = 0;
-    if (!st) return 0;
-    sqlite3_bind_int(st, 1, state);
-    while (n < max && sqlite3_step(st) == SQLITE_ROW) ids[n++] = sqlite3_column_int64(st, 0);
-    sqlite3_finalize(st);
-    return n;
-}
-
 void yc_store_set_resume(int64_t thread, const char *resume_at, int64_t limit_until, int limit_item) {
     sqlite3_stmt *st = prep_kept("UPDATE threads SET resume_at = ?, limit_until = ?, limit_item = ? WHERE id = ?");
     bind_text(st, 1, resume_at); sqlite3_bind_int64(st, 2, limit_until); sqlite3_bind_int(st, 3, limit_item); sqlite3_bind_int64(st, 4, thread);
@@ -1787,11 +1702,6 @@ void yc_store_set_refs_ns(int64_t thread, const char *ns) {
     step_kept(st);
 }
 
-void yc_store_set_thread_wt(int64_t thread, int64_t wt) {
-    sqlite3_stmt *st = prep_kept("UPDATE threads SET worktree_id = ? WHERE id = ?");
-    sqlite3_bind_int64(st, 1, wt); sqlite3_bind_int64(st, 2, thread);
-    step_kept(st);
-}
 
 void yc_store_set_want(int64_t thread, const char *want_config) {
     sqlite3_stmt *st = prep_kept("UPDATE threads SET want_config = ? WHERE id = ?");
@@ -1895,7 +1805,7 @@ void yc_store_delete_translations_from(int64_t thread, int seq) {
     step_done(st);
 }
 
-static sqlite3 *open_reader(void) {
+sqlite3 *yc_db_open_reader(void) {
     sqlite3 *rd = NULL;
     if (!db_path || sqlite3_open_v2(db_path, &rd, SQLITE_OPEN_READONLY, NULL) != SQLITE_OK) { sqlite3_close(rd); return NULL; }
     sqlite3_busy_timeout(rd, 2000);
@@ -1904,7 +1814,7 @@ static sqlite3 *open_reader(void) {
 
 char *yc_store_read_item_text(int64_t thread, int seq, int *kind) {
     *kind = 0;
-    sqlite3 *rd = open_reader();
+    sqlite3 *rd = yc_db_open_reader();
     if (!rd) return NULL;
     sqlite3_stmt *st = NULL;
     char *out = NULL;
@@ -1925,7 +1835,7 @@ char *yc_store_read_item_text(int64_t thread, int seq, int *kind) {
 int yc_store_read_translation(int64_t thread, int seq, const char *lang, uint64_t hash, char **text, bool *cut, char **agent, char **model) {
     *text = *agent = *model = NULL;
     *cut = false;
-    sqlite3 *rd = open_reader();
+    sqlite3 *rd = yc_db_open_reader();
     if (!rd) return -1;
     sqlite3_stmt *st = NULL;
     int found = -1;
@@ -1951,7 +1861,7 @@ int yc_store_read_translation(int64_t thread, int seq, const char *lang, uint64_
 }
 
 bool yc_store_list_translations(int64_t thread, const char *lang, int max, yb_buf *out) {
-    sqlite3 *rd = open_reader();
+    sqlite3 *rd = yc_db_open_reader();
     if (!rd) return false;
     sqlite3_stmt *st = NULL;
     bool ok = false;
@@ -2000,43 +1910,6 @@ void yc_store_delete_checkpoints_after(int64_t thread, int turn) {
     step_done(st);
 }
 
-/* worktree step 6: the storage page's rows (RK_STORAGE, any thread: a read-only connection), JSON: each registered
- * worktree with its project (removed or not), state, "keep", its snapshot's when deleted, its threads' latest activity */
-char *yc_store_storage_json(size_t *n) {
-    if (!db_path) return NULL;
-    sqlite3 *rd = NULL;
-    if (sqlite3_open_v2(db_path, &rd, SQLITE_OPEN_READONLY, NULL) != SQLITE_OK) { sqlite3_close(rd); return NULL; }
-    sqlite3_busy_timeout(rd, 2000);
-    sqlite3_stmt *st = NULL;
-    bool ok = sqlite3_prepare_v2(rd, "SELECT w.id, w.path, w.branch, w.state, w.keep, w.trash_ref IS NOT NULL, w.removed, w.managed, p.name, p.deleted,"
-                                     " (SELECT MAX(updated) FROM threads t WHERE t.worktree_id = w.id AND t.deleted = 0), w.created, w.project_id"
-                                     " FROM worktrees w LEFT JOIN projects p ON p.id = w.project_id ORDER BY p.name, w.id DESC LIMIT 500", -1, &st, NULL) == SQLITE_OK;
-    yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
-    yyjson_mut_val *arr = yyjson_mut_arr(d);
-    yyjson_mut_doc_set_root(d, arr);
-    while (ok && sqlite3_step(st) == SQLITE_ROW) {
-        yyjson_mut_val *o = yyjson_mut_arr_add_obj(d, arr);
-        yyjson_mut_obj_add_int(d, o, "id", sqlite3_column_int64(st, 0));
-        yyjson_mut_obj_add_strcpy(d, o, "path", col(st, 1) ? col(st, 1) : "");
-        yyjson_mut_obj_add_strcpy(d, o, "branch", col(st, 2) ? col(st, 2) : "");
-        yyjson_mut_obj_add_int(d, o, "state", sqlite3_column_int(st, 3));
-        yyjson_mut_obj_add_bool(d, o, "keep", sqlite3_column_int(st, 4) != 0);
-        yyjson_mut_obj_add_bool(d, o, "snapshot", sqlite3_column_int(st, 5) != 0);
-        yyjson_mut_obj_add_int(d, o, "removed", sqlite3_column_int64(st, 6));
-        yyjson_mut_obj_add_bool(d, o, "managed", sqlite3_column_int(st, 7) != 0);
-        yyjson_mut_obj_add_strcpy(d, o, "project", col(st, 8) ? col(st, 8) : "");
-        yyjson_mut_obj_add_bool(d, o, "project_gone", sqlite3_column_type(st, 8) == SQLITE_NULL || sqlite3_column_int(st, 9) != 0);
-        int64_t act = sqlite3_column_int64(st, 10);
-        yyjson_mut_obj_add_int(d, o, "active", act ? act : sqlite3_column_int64(st, 11));
-        yyjson_mut_obj_add_int(d, o, "project_id", sqlite3_column_int64(st, 12));
-    }
-    if (st) sqlite3_finalize(st);
-    sqlite3_close(rd);
-    char *json = ok ? yyjson_mut_write(d, 0, n) : NULL;
-    yyjson_mut_doc_free(d);
-    return json;
-}
-
 char *yc_store_project_paths(int max) {
     if (!db_path) return NULL;
     sqlite3 *rd = NULL;
@@ -2053,34 +1926,4 @@ char *yc_store_project_paths(int max) {
     if (st) sqlite3_finalize(st);
     sqlite3_close(rd);
     return ok ? (b.p ? yb_buf_take(&b) : yb_strdup("")) : (free(b.p), NULL);
-}
-
-void yc_store_wt_set_keep(int64_t id, bool keep) {
-    sqlite3_stmt *st = prep("UPDATE worktrees SET keep = ? WHERE id = ?");
-    sqlite3_bind_int(st, 1, keep); sqlite3_bind_int64(st, 2, id);
-    step_done(st);
-}
-
-/* the auto clean's candidates: ready, made by ycode, not kept, of a project there, idle since before `before` */
-int yc_store_wt_idle(int64_t before, int64_t *ids, int max) {
-    sqlite3_stmt *st = prep("SELECT w.id FROM worktrees w JOIN projects p ON p.id = w.project_id AND p.deleted = 0"
-                            " WHERE w.state = ? AND w.managed = 1 AND w.keep = 0"
-                            " AND COALESCE((SELECT MAX(updated) FROM threads t WHERE t.worktree_id = w.id AND t.deleted = 0), w.created) < ? ORDER BY w.id");
-    int n = 0;
-    if (!st) return 0;
-    sqlite3_bind_int(st, 1, YC_WT_READY);
-    sqlite3_bind_int64(st, 2, before);
-    while (n < max && sqlite3_step(st) == SQLITE_ROW) ids[n++] = sqlite3_column_int64(st, 0);
-    sqlite3_finalize(st);
-    return n;
-}
-
-char *yc_store_wt_trash_ref(int64_t id) {   /* a deleted worktree's snapshot ref, NULL none */
-    sqlite3_stmt *st = prep("SELECT trash_ref FROM worktrees WHERE id = ?");
-    char *r = NULL;
-    if (!st) return NULL;
-    sqlite3_bind_int64(st, 1, id);
-    if (sqlite3_step(st) == SQLITE_ROW && col(st, 0)) r = yb_strdup(col(st, 0));
-    sqlite3_finalize(st);
-    return r;
 }

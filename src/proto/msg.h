@@ -182,6 +182,9 @@ enum {
                           the window shows nothing of spaces */
     EV_SPACE_DONE,     /* batch 23: CMD_SPACE's answer, to the client that asked: seq its, ver the space (NEW: its new id), i1
                           YC_SPACE_OK or why not */
+    EV_TREES,          /* plan 25 (docs/design/worktree/agent-made.md AW2): thread, the worktrees attached to it besides its own: blob
+                          proto/trees.h's lines, empty when none is left; sent when one changes, and for each thread that has some
+                          when a client is greeted */
     EV_KINDS           /* not a kind: the count, for proto/route.c's table */
 };
 
@@ -224,7 +227,8 @@ enum {
                               events, so an old shell's exit is not taken for the one that replaced it; s1 a command line to run
                               instead of the shell (a run configuration), s2 its folder (relative), s3 its environment (as EV_RUN_CONFIGS);
                               ver the offset of its output the client holds; s4 the run configuration's name (RK_TERMS). s1 NULL and s2
-                              a server's id (RK_SERVERS): its terminal, ssh there (plan 22). A shell
+                              a server's id (RK_SERVERS): its terminal, ssh there (plan 22). base (plan 25): another root of the same
+                              project the shell starts in (an attached worktree), 0 the root's own folder. A shell
                               running there already is not opened again: the
                               client is attached to it and sent what it lacks of the last YC_TERM_RING bytes (core/term/termhost.c) */
     CMD_RUN_CONFIGS,       /* thread the root: to edit them, .ycode/run.json written first when there is none; EV_RUN_CONFIGS */
@@ -286,7 +290,10 @@ enum {
                               agent s3), s4 where its list is (empty: guessed); EV_PROVIDER_MODELS (core/agent/providers.c) */
     CMD_GIT_CANCEL,        /* thread the root: its push, pull or fetch running (or waiting) stopped; EV_GIT_DONE says so (C5) */
     CMD_WORKTREE,          /* thread whose worktree could not be made: i1 1 try again, 2 run in the project's folder instead
-                              (its waiting message goes then); a stop (CMD_CANCEL) while it is made cancels it */
+                              (its waiting message goes then); a stop (CMD_CANCEL) while it is made cancels it; the others: YC_WT_*.
+                              ver (plan 25): one attached to it instead of its own (EV_TREES' id): APPLY (seq 1 with its changes), UPDATE,
+                              MERGE_ABORT, ADOPT, DELETE (seq 1: its branch too). ADOPT with ver 0: s1 a worktree's folder git lists and
+                              ycode has not registered, project whose */
     CMD_REVEAL,            /* s1 a folder (a worktree no thread uses: it has no root), shown in the file manager */
     CMD_BOT_CREATE,        /* s1 its name (yc_bot_name_ok), s2 its agent, s3 who it is (its background): a bot made with its home (folder,
                               project); i1 YC_BOTNEW_*, s4 its owner's language ("zh-CN"), for MEET */
@@ -438,7 +445,11 @@ enum { YC_WT_NONE = 0, YC_WT_PREPARING, YC_WT_READY, YC_WT_FAILED, YC_WT_MISSING
  * uncommitted changes (seq 1: its own uncommitted changes too), UPDATE it to its base (a merge), MERGE_ABORT that
  * merge left with conflicts. EV_WORKTREE i2: 1 a merge with conflicts in it */
 enum { YC_WT_RETRY = 1, YC_WT_IN_PROJECT = 2, YC_WT_RECREATE = 3, YC_WT_APPLY = 4, YC_WT_UPDATE = 5, YC_WT_MERGE_ABORT = 6,
-       YC_WT_SETUP_AGAIN = 7, YC_WT_SETUP_SKIP = 8 /* step 6: its setup run again; or the message goes without it */ };
+       YC_WT_SETUP_AGAIN = 7, YC_WT_SETUP_SKIP = 8 /* step 6: its setup run again; or the message goes without it */,
+       YC_WT_ADOPT = 9 /* plan 25: one found is ycode's to clean up from now on (managed) */, YC_WT_DELETE = 10 /* ... deleted, its snapshot kept */ };
+enum { YC_TREE_TOOL = 1, YC_TREE_FOUND = 2, YC_TREE_ENTERED = 3 };   /* how a worktree came to be attached: made with ycode's tool; found
+                                                                      * made by its agent; its agent went into one made elsewhere */
+#define YC_TURN_TREE (-1)   /* RK_CHANGES', RK_DIFFFILE's and RK_WTSUMMARY's n: id is a registered worktree (EV_TREES' id) */
 #define YC_QUEUE 16            /* messages a thread queues; past it, refused with a toast */
 #define YC_STOP_GRACE 15.0     /* seconds a stop may take before the thread is called unresponsive (YCODE_STOP_GRACE in tests) */
 /* An agent's usage limits as it last said (RK_AGENTOPTS "limits:<agent>", kept across runs): JSON [{name, used, resets}],
@@ -591,7 +602,8 @@ enum {
     RK_GITSTATUS,      /* id a root: its git letters, a line each: letter \t path (D U A R M !; gitops.h) */
     RK_AGENTCHG,       /* id a thread: while its agent works, the paths it changed this turn, a line each; empty otherwise */
     RK_CHANGES,        /* n a turn and id its thread, or n 0 and id a root (the working tree against HEAD: the folder's): its changed files, a line each:
-                          status \t added \t removed \t staged (1: the staging area differs) \t path. RES_ERROR: not a repository */
+                          status \t added \t removed \t staged (1: the staging area differs) \t path. RES_ERROR: not a repository.
+                          n YC_TURN_TREE, id a worktree: all it changed since it began (its start commit against its files, committed or not) */
     RK_DIFFFILE,       /* id and n as RK_CHANGES', path a file: "old \t new \t staged" lengths (-1: none), a newline, the three texts each ended by a NUL */
     RK_FILEINDEX,      /* id a root: every file git lists (tracked, and untracked not ignored), a path a line, as git sorts them;
                           empty: not a repository. Used by quick open and @ mentions while they are open */
@@ -613,7 +625,7 @@ enum {
     RK_WTSUMMARY,      /* id a thread: what deleting its worktree would take (core/git/worktree.c), a line each: "deletable \t 0|1"
                           (1: ycode made it and no other thread uses it), "changed \t N" (uncommitted files: in the snapshot),
                           "ahead \t M" (commits past where it started: the branch stays), "ignored \t K \t bytes" (not in the snapshot:
-                          gone with it), then up to 5 of those paths */
+                          gone with it), then up to 5 of those paths. n YC_TURN_TREE: id an attached worktree instead */
     RK_PROBLEMS,       /* id a root, path a file: its problems on disk (core/fs/checkers.c: ycode's checks and an installed checker),
                           a line each: "line \t col \t len \t level \t rule \t source \t text" (syntax/lint.h's; 0-based), by line */
     RK_THREADSEARCH,   /* path a query (3 characters at least), id a thread (its matches, in order: the conversation's find bar) or 0
@@ -736,6 +748,9 @@ enum {
     RK_SRVXFERS,       /* ... the files being sent and fetched, and the last ones done: JSON {list: [{id, server, name, thread (an agent's:
                           its conversation), up, remote, local, size, bytes, state (YC_SRVX_*), secs, error, exists (it failed because of
                           a file with that name), left (a part of it still on the server)}], going (how many are not over)} */
+    RK_TREE,           /* plan 25 (core/git/wttrees.c): id a worktree attached to a thread (EV_TREES' id): "files \t uncommitted \t ahead \t
+                          behind": files that differ from where it began, those not committed, commits past it, its base's commits it
+                          does not have (-1 not known). Computed for the ones a client shows */
     RK_KINDS
 };
 #define YC_FILEHEAD_MAX (1u << 20)

@@ -120,6 +120,8 @@ static void write_state(yyjson_mut_doc *d, yyjson_mut_val *obj) {
         yyjson_mut_val *t = yyjson_mut_obj(d);
         yyjson_mut_obj_add_int(d, t, "kind", M.tabs[i].kind);
         if (M.tabs[i].kind != TAB_FILE) yyjson_mut_obj_add_int(d, t, "thread", M.tabs[i].thread);   /* a file is the root's (version 4) */
+        const ui_tree *w = M.tabs[i].kind == TAB_FILE ? model_tree_root(M.tabs[i].root, NULL) : NULL;   /* plan 25: an attached worktree's file: whose */
+        if (w) yyjson_mut_obj_add_strcpy(d, t, "folder", w->path);
         if (M.tabs[i].path) yyjson_mut_obj_add_str(d, t, "path", M.tabs[i].path);
         yyjson_mut_obj_add_bool(d, t, "preview", M.tabs[i].preview);
         yyjson_mut_obj_add_int(d, t, "pane", M.tabs[i].pane);
@@ -327,12 +329,15 @@ static void read_state(yyjson_val *root, int64_t of) {
         int kind = (int)yyjson_get_int(yyjson_obj_get(t, "kind"));
         int64_t thread = yyjson_get_sint(yyjson_obj_get(t, "thread"));
         const char *path = yyjson_get_str(yyjson_obj_get(t, "path"));
+        const char *folder = kind == TAB_FILE ? yyjson_get_str(yyjson_obj_get(t, "folder")) : NULL;
+        int64_t at = folder ? model_root_by_path(folder) : of;
+        if (!at) continue;   /* (its worktree gone) */
         if (kind == TAB_FILE || (kind == TAB_DIFF && thread < 0)) thread = 0;   /* the root's (version 3: a project's browse thread's diff) */
         ui_thread *th = model_thread(thread);
         bool ok = kind == TAB_FILE ? path != NULL : kind == TAB_DIFF ? (!thread || (th && th->root == of)) : kind == TAB_DRAFT ? model_root_project(of) != NULL
                 : kind == TAB_THREAD && th;
         if (!ok || !of || M.ntabs >= UI_MAX_TABS) continue;   /* the tab strip holds UI_MAX_TABS */
-        int64_t troot = th ? th->root : of;
+        int64_t troot = th ? th->root : at;
         int same = -1;   /* one there already (read twice: the start's early restore and its own): not a second */
         for (int k = 0; k < M.ntabs && same < 0; k++) {
             const ui_tab *e = &M.tabs[k];
@@ -343,7 +348,7 @@ static void read_state(yyjson_val *root, int64_t of) {
             continue;
         }
         M.tabs = realloc(M.tabs, sizeof *M.tabs * (size_t)(M.ntabs + 1));
-        M.tabs[M.ntabs] = (ui_tab){ kind, thread, th ? th->root : of, path ? yb_strdup(path) : NULL, yyjson_get_bool(yyjson_obj_get(t, "preview")) };
+        M.tabs[M.ntabs] = (ui_tab){ kind, thread, troot, path ? yb_strdup(path) : NULL, yyjson_get_bool(yyjson_obj_get(t, "preview")) };
         if (kind == TAB_FILE && ui_file_markdown(path)) M.tabs[M.ntabs].mode = ui_pref(PREF_MD_MODE);   /* (the mode is not kept) */
         int pane = (int)yyjson_get_int(yyjson_obj_get(t, "pane"));
         M.tabs[M.ntabs].uid = ui_tab_uid();

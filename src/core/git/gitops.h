@@ -43,10 +43,12 @@ char *yc_git_pull(const char *repo);       /* --ff-only */
 char *yc_git_fetch(const char *repo);      /* --all --prune */
 /* gitrepos.c: the repositories inside a folder besides its own ("R \t rel \t branch \t changes", then a
  * "F \t letter \t path" line for each of its first 50 changed files), and a repository's worktrees
- * ("W \t path \t name \t branch \t current \t ahead (-1 unknown) \t changes \t locked"), a line each */
+ * ("W \t path \t name \t branch \t current \t ahead (-1 unknown) \t changes \t locked \t ycode's (registered, its to clean
+ * up) \t its row, 0 not registered \t the thread it is of, 0 none"), a line each */
 char *yc_git_repos(const char *folder);
-char *yc_git_worktrees(const char *repo, const char *known);   /* NULL: not a repository. known: the threads' worktree
-                                                              * folders as ycode has them, a line each (NULL none): a row
+char *yc_git_worktrees(const char *repo, const char *known);   /* NULL: not a repository. known: the registered
+                                                              * worktrees and the threads' folders as ycode has them, core/store.h
+                                                              * yc_store_wt_known's lines (NULL none): a row
                                                               * that is one of them (git prints it resolved: macOS's /var,
                                                               * a symlink, "//") is printed as the thread has it */
 /* The staging area's version of a file becomes text (NULL: the file leaves the staging area, as
@@ -64,10 +66,16 @@ char *yc_git_push(const char *repo);
 char *yc_git_checkpoint(const char *repo, const char *ref, const char *index_path, bool keep);
 unsigned long yc_git_checkpoint_rebuilds(void);   /* kept indexes made again from nothing, so far (tests) */
 /* One file's old, new and staged texts (NULL: that side has no such file; the staged text only when
- * it is not the old one), working tree against HEAD with a and b NULL, else ref a against ref b. */
+ * it is not the old one), working tree against HEAD with a and b NULL, against ref a with only b NULL, else ref a
+ * against ref b. */
 void yc_git_file(const char *repo, const char *a, const char *b, const char *path, char **old_text, char **new_text, char **index_text);
 /* Files that differ between two commits. */
 char *yc_git_changes_between(const char *repo, const char *a, const char *b, yc_git_file_cb cb, void *u);
+/* Files that differ between a commit and the working tree as it is, untracked ones included ('?'): an attached worktree
+ * against where it began (plan 25). An error text or NULL */
+char *yc_git_changes_since(const char *repo, const char *base, yc_git_file_cb cb, void *u);
+/* how many those are, and how many files are not committed; base NULL: only those. An error text or NULL */
+char *yc_git_count_since(const char *repo, const char *base, int *files, int *uncommitted);
 /* Puts the working tree back to the files of `ref`, removing files it does not have. */
 char *yc_git_restore(const char *repo, const char *ref);
 bool yc_git_ref_exists(const char *repo, const char *ref);

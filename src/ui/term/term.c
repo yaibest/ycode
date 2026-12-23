@@ -23,6 +23,7 @@ typedef struct ui_term {
                                   words), "" none: shown instead of the status, translated as drawn (yc_tr_core) */
     char server[24];           /* a server's terminal: its id (CMD_TERM_OPEN s2), and why it ended last (YC_SSH_*) */
     int ssh_why;
+    int64_t at;                /* plan 25: the root its shell starts in instead (CMD_TERM_OPEN's base): an attached worktree, 0 its own */
     char *command, *cwd, *env;   /* a run configuration's (CMD_TERM_OPEN's s1..s3); NULL: the shell */
     char *run;                 /* its name (s4: RK_TERMS, so other windows' tabs say it too) */
     kit_term *k;
@@ -54,6 +55,7 @@ static bool on_size(void *u, int what, int cols, int rows) {
     if (what == KIT_TERM_OPEN) {
         yc_msg *o = yc_msg_new(CMD_TERM_OPEN);
         o->thread = x->root; o->i3 = x->slot; o->i1 = cols; o->i2 = rows; o->seq = x->gen;
+        o->base = (uint64_t)x->at;
         o->ver = x->received;   /* 0 for a new one; after a reconnect, what it has: the core attaches it to the running shell */
         if (x->server[0]) o->s2 = yb_strdup(x->server);
         else if (x->command) { o->s1 = yb_strdup(x->command); o->s2 = x->cwd ? yb_strdup(x->cwd) : NULL; o->s3 = x->env ? yb_strdup(x->env) : NULL; o->s4 = x->run ? yb_strdup(x->run) : NULL; }
@@ -239,6 +241,11 @@ void term_set_command(int64_t root, int slot, const char *name, const char *comm
 void term_set_server(int64_t root, int slot, const char *id) {
     ui_term *x = term_get(root, slot, true);
     if (x) yb_snprintf(x->server, sizeof x->server, "%s", id);
+}
+
+void term_set_at(int64_t root, int slot, int64_t at) {
+    ui_term *x = term_get(root, slot, true);
+    if (x) x->at = at;
 }
 
 /* the program ends; its output stays (the exit arrives as for any end) */

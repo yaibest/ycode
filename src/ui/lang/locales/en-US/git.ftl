@@ -106,3 +106,37 @@ history-stash-drop-sure = Drop it?
 history-stash-title = Stash { $id }
 history-show = Show
 history-back = Back to the list
+
+## A worktree the agent made (ui/trees.c, views/treecard.c)
+
+tree-changes = Changes
+tree-terminal = Terminal
+tree-thread = New thread
+tree-by-agent = made by the agent
+tree-found = made by the agent, not YCode's
+tree-at = the agent works here
+tree-no-changes = no changes
+tree-ahead = { $n ->
+    [one] 1 commit ahead
+   *[other] { $n } commits ahead
+}
+tree-behind = { $n } behind
+tree-deleted = The worktree { $name } was deleted. Its branch: { $branch }
+tree-missing = Its folder is not there.
+tree-merging = Merging its base left conflicts in it.
+tree-adopt = Let YCode manage it
+tree-adopt-note = it can clean it up
+tree-delete = Delete the worktree…
+tree-delete-title = Delete the worktree { $name }?
+tree-delete-desc = Its folder is deleted. For 30 days it can be restored in Settings, under Storage.
+tree-delete-ok = Delete
+tree-all-changes = All changes in { $name }
+tree-now = Now
+tree-before = Where it began
+tree-main-folder = { $name } (this thread's folder)
+tree-in = in { $name }
+tree-where = Folders of this thread
+tree-by-thread = by “{ $title }”
+tree-list = Worktrees its agent made: { $names }
+tree-not-ours = not YCode's
+tree-not-reverted = Changes in the worktree { $names } are not taken back.

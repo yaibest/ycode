@@ -34,6 +34,7 @@ bool term_has_exited(int64_t root, int slot);
 int term_image_count(int64_t root, int slot);   /* Kitty images shown last frame (for the self test) */
 uint64_t term_fed(int64_t root, int slot);       /* output bytes the emulator took (for the self test) */
 void term_set_command(int64_t root, int slot, const char *name, const char *command, const char *cwd, const char *env);   /* runs that, not the shell; name: the configuration's */
+void term_set_at(int64_t root, int slot, int64_t at);   /* its shell starts in another root's folder (plan 25: an attached worktree) */
 void term_set_server(int64_t root, int slot, const char *id);   /* ssh to that server, not the shell (plan 22) */
 void term_stop(int64_t root, int slot);                 /* ends its program; the output stays */
 void term_focus(int64_t root, int slot);

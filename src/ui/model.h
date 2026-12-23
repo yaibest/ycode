@@ -57,6 +57,7 @@ typedef struct {
 } ui_subagent;
 
 /* a passage quoted into the composer (chat.c's Quote): its text, the item it came from and that item's turn */
+typedef struct ui_tree ui_tree;   /* ui/trees.h */
 typedef struct ui_quote { char *text; int seq; int turn; } ui_quote;
 
 typedef struct {
@@ -131,6 +132,8 @@ typedef struct {
     int wt_state;                 /* its worktree's YC_WT_* (EV_WORKTREE): being made, or could not be (wt_error why) */
     char *wt_error;
     bool wt_merging;              /* worktree step 5: an update to its base left conflicts in it */
+    struct ui_tree *trees;        /* plan 25: the worktrees attached to it besides its own (ui/trees.h), first attached first */
+    int ntrees;
     int64_t snooze_until;         /* out of the list until then (Unix s), 0 not */
     int reveal_seq, reveal_frames;   /* the conversation goes to this item (a sub-agent's card) for so many frames, 0 none */
     uint64_t opts_ver;
@@ -395,7 +398,8 @@ typedef struct {
     int64_t diff_project;
     int64_t diff_thread;          /* whose turn's changes these are; 0: the root's working tree */
     int64_t diff_root;            /* the folder they are of */
-    int diff_turn;                /* 0: working tree, n: the changes of turn n */
+    int diff_turn;                /* 0: working tree, n: the changes of turn n, YC_TURN_TREE: all of the attached worktree diff_tree's */
+    int64_t diff_tree;
     const ui_diff_file *diff_files;   /* RK_CHANGES of (diff_thread, diff_turn): its copy's (model_changes_point) */
     int ndiff;
     unsigned diff_gen;                /* one more each time diff_files is another list (its address may be the freed one's) */

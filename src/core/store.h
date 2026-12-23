@@ -53,6 +53,7 @@ typedef struct {
     int seen_turn;                /* batch 14 D1: the last turn the person saw (schema 32) */
     bool auto_approve;            /* batch 15 AA3: YCode answers its requests (schema 35) */
     bool bot_low;                 /* batch 21 BT3: others speak in it: a tier lower (schema 38) */
+    int64_t at_worktree;          /* the attached worktree its agent works in, 0 its own folder (schema 40) */
 } yc_thread_row;
 
 typedef struct {
@@ -241,6 +242,17 @@ char *yc_store_storage_json(size_t *n);           /* RK_STORAGE's rows (any thre
 char *yc_store_project_paths(int max);            /* the projects' folders, one a line, `max` at most (any thread); NULL on error */
 void yc_store_wt_set_keep(int64_t id, bool keep);
 char *yc_store_wt_trash_ref(int64_t id);
+/* schema 40 (plan 25): the worktrees attached to a conversation besides its own */
+int64_t yc_store_wt_add_found(int64_t project, const char *path, const char *branch, const char *base_ref, const char *base_oid);   /* one ycode did not make: managed 0, ready; its id */
+void yc_store_wt_set_managed(int64_t id, bool managed);
+void yc_store_tree_link(int64_t thread, int64_t wt, int how);      /* there already: as it was */
+void yc_store_tree_unlink(int64_t thread, int64_t wt);
+void yc_store_set_at(int64_t thread, int64_t wt);
+void yc_store_load_trees(int64_t project, void (*row)(void *u, int64_t thread, int how, const yc_wt_row *w), void *u);   /* 0 every project's; first attached first */
+#define YC_WT_KNOWN_MAX 4096   /* registered worktrees told to a look at git's list; past it the rest count as not registered */
+/* the registered ones that are not deleted, "id \t managed \t thread \t state \t path" a line (thread: whose own it is, else the
+ * first it is attached to, 0 none); any thread: a connection of its own. NULL failed */
+char *yc_store_wt_known(void);
 int yc_store_wt_idle(int64_t before, int64_t *ids, int max);   /* the auto clean's candidates (ids) */
 /* deleted ones whose snapshot is older than before (Unix s): ids, refs and their repositories (malloc'd), at most max */
 int yc_store_wt_expired(int64_t before, int64_t *ids, char **refs, char **paths, int max);   /* the snapshot taken before it was deleted */

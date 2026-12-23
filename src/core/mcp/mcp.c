@@ -15,6 +15,7 @@
 #include "core/mcp/http.h"
 #include "core/mcp/mcp.h"
 #include "core/mcp/owncall.h"
+#include "core/git/wttrees.h"
 #include "core/lanes.h"
 #include "core/ssh/ssh.h"
 #include "os/proc.h"
@@ -32,6 +33,7 @@
 #define MCP_WAIT_MAX 45       /* wakes the one that started it (G41), so it does not wait its turn away */
 #define MCP_LOOK_SECONDS 45     /* an automation's first look (its check has 60 s): answered without it after this (a client may give a tool a minute) */
 #define MCP_MEMORY_SECONDS 30   /* a memory tool's answer (its file written on the IO lane) waits at most this long */
+#define REPORT_TREES 8            /* plan 25: worktrees a report names, the newest; read_thread and list_threads have the rest */
 #define REPORT_REPLY (8u << 10)   /* G43: a report's reply, cut there (read_thread has it whole) */
 #define MCP_READ_MAX (64u << 10)   /* read_thread's text, its newest part kept */
 
@@ -416,6 +418,16 @@ static char *report(yc_thread *t, yc_card *card, size_t *git_at) {   /* card: J6
         char *w = yb_printf("\nWorktree: %s%s%s%s", t->worktree, t->branch ? " (branch " : "", t->branch ? t->branch : "", t->branch ? ")" : "");
         yb_buf_puts(&b, w);
         free(w);
+    }
+    yc_tree *trees[YC_TREES_MAX];   /* plan 25: those its agent made besides (git_facts are of its own folder) */
+    int ntrees = yc_trees_any(t) ? yc_trees_of(t, trees, YC_TREES_MAX) : 0, told = 0;
+    for (int i = ntrees - 1; i >= 0 && told < REPORT_TREES; i--) {
+        if (trees[i]->state != YC_WT_READY) continue;
+        char *w = yb_printf("\nWorktree it %s: %s (branch %s)%s", yc_tree_how(trees[i], t->id) == YC_TREE_ENTERED ? "works in" : "made", trees[i]->path,
+                            trees[i]->branch, t->at_tree == trees[i]->id ? ", it is in it now" : "");
+        yb_buf_puts(&b, w);
+        free(w);
+        told++;
     }
     if (git_at) *git_at = b.len;
     int users = 0, from = 0;   /* this turn's items: from the last message */

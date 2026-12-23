@@ -159,48 +159,16 @@ void ui_delete_dialog(cui_ctx *ui) {
     bool wt = t->worktree && t->wt_state != YC_WT_PREPARING;   /* else asked for its background tasks only */
     static const ui_res none;
     const ui_res *r = wt ? ui_res_use((yc_rkey){ RK_WTSUMMARY, t->id, 0, NULL }, YC_PRIO_VISIBLE) : &none;
-    int deletable = 0, changed = 0, ahead = 0, nig = 0;
-    long long bytes = 0;
-    const char *names = NULL;
-    if (r->blob) {
-        const char *p = r->blob;
-        sscanf(p, "deletable\t%d", &deletable);
-        const char *c = strstr(p, "\nchanged\t"), *a = strstr(p, "\nahead\t"), *g = strstr(p, "\nignored\t");
-        if (c) changed = atoi(c + 9);
-        if (a) ahead = atoi(a + 7);
-        if (g) { sscanf(g + 9, "%d\t%lld", &nig, &bytes); names = strchr(g + 1, '\n'); if (names) names++; }
-    }
+    ui_wt_takes k;
+    ui_wt_takes_read(r->blob, &k);
     kit_dialog(ui, TR(threads_delete_title), &DEL.open, .width = 460, .description = TR(threads_delete_desc)) {
         if (!wt) {}
         else if (!r->blob && r->state != RS_ERROR) kit_skeleton(ui, "del-loading", 3, 18, 0, r->loading_since);
         else if (r->state == RS_ERROR && !r->blob) kit_text(ui, r->error ? r->error : "", .small = true, .tone = KIT_TONE_ERROR, .fill = true);
-        else if (!deletable) kit_text(ui, TR(threads_delete_wt_shared), .small = true, .tone = KIT_TONE_MUTED, .fill = true);
+        else if (!k.deletable) kit_text(ui, TR(threads_delete_wt_shared), .small = true, .tone = KIT_TONE_MUTED, .fill = true);
         else {
             kit_checkbox(ui, "del-wt", TR(threads_delete_wt), &DEL.with_wt);
-            if (DEL.with_wt && (changed || ahead || nig)) cui_column(ui, .width = CUI_FILL, .gap = 4, .pad_left = KIT_CHILD_INDENT) {
-                char line[200];
-                if (changed) { TRF(line, sizeof line, threads_delete_changed, TN("n", changed)); kit_text(ui, line, .small = true, .tone = KIT_TONE_MUTED, .fill = true); }
-                if (ahead) {
-                    TRF(line, sizeof line, threads_delete_ahead, TN("n", ahead), TS("branch", t->branch ? t->branch : ""));
-                    kit_text(ui, line, .small = true, .tone = KIT_TONE_MUTED, .fill = true);
-                    TRF(line, sizeof line, threads_delete_branch, TS("branch", t->branch ? t->branch : ""), TN("n", ahead));   /* the only -D: said plainly */
-                    kit_checkbox(ui, "del-branch", line, &DEL.with_branch);
-                }
-                if (nig) {
-                    char size[32];
-                    if (bytes >= (1 << 20)) yb_snprintf(size, sizeof size, "%.1f MB", bytes / 1048576.0); else yb_snprintf(size, sizeof size, "%lld KB", (bytes + 1023) / 1024);
-                    TRF(line, sizeof line, threads_delete_ignored, TN("n", nig), TS("size", size));
-                    kit_text(ui, line, .small = true, .tone = KIT_TONE_WARNING, .fill = true);
-                    for (const char *q = names; q && *q;) {   /* the first few, as they are */
-                        const char *nl = strchr(q, '\n');
-                        size_t n = nl ? (size_t)(nl - q) : strlen(q);
-                        char name[160];
-                        yb_snprintf(name, sizeof name, "%.*s", (int)(n < sizeof name - 1 ? n : sizeof name - 1), q);
-                        kit_text(ui, name, .small = true, .mono = true, .tone = KIT_TONE_MUTED, .nowrap = true, .fill = true);
-                        q = nl ? nl + 1 : q + n;
-                    }
-                }
-            }
+            if (DEL.with_wt) ui_wt_takes_list(ui, &k, t->branch, &DEL.with_branch);
         }
         if (t->nbg) {   /* its agent's background tasks end with it */
             char line[160];
@@ -217,7 +185,7 @@ void ui_delete_dialog(cui_ctx *ui) {
             if (test_delete_answer >= 0 && (r->blob || !wt)) { go = true; DEL.with_wt = test_delete_answer >= 1; DEL.with_branch = test_delete_answer == 2; test_delete_answer = -1; }
             if (go) {
                 if (DEL.stop_kids) ui_stop_children(t);
-                ui_cmd(CMD_DELETE_THREAD, 0, t->id, NULL, NULL, deletable && DEL.with_wt ? (DEL.with_branch && ahead ? 2 : 1) : 0, 0);
+                ui_cmd(CMD_DELETE_THREAD, 0, t->id, NULL, NULL, k.deletable && DEL.with_wt ? (DEL.with_branch && k.ahead ? 2 : 1) : 0, 0);
                 DEL.open = false;
             }
         }
@@ -547,6 +515,11 @@ bool ui_thread_row(cui_ctx *ui, ui_thread *t, int group, const char *place, time
             } else
                 yb_snprintf(tip, sizeof tip, "%s%s%s", t->ask_title ? yc_tr_core_rot(t->ask_title) : "", detail ? "\n" : "", detail ? detail : "");
             free(detail);
+            kit_tooltip(ui, tip, UI_K_NONE);
+        } else if (r.hovered && !menu_open && model_trees_there(t)) {   /* plan 25: the worktrees its agent made */
+            char names[300], tip[420];
+            ui_tree_names(t, names, sizeof names);
+            TRF(tip, sizeof tip, tree_list, TS("names", names));
             kit_tooltip(ui, tip, UI_K_NONE);
         }
         kit_context_menu(ui, "thread-menu") { thread_menu(ui, t); }

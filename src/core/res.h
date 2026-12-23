@@ -99,6 +99,7 @@ YC_RES_COMPUTE(yc_res_page);         /* core/state.c: from the database, a threa
 YC_RES_COMPUTE(yc_res_translation);   /* core/agent/translate.c: from the table */
 YC_RES_COMPUTE(yc_res_translations);
 YC_RES_COMPUTE(yc_res_wtsummary);
+YC_RES_COMPUTE(yc_res_tree);           /* RK_TREE (git/wttrees.c) */
 YC_RES_COMPUTE(yc_res_browse);
 char *yc_res_servers_now(yc_rkey key, size_t *n, char **err);   /* core/ssh/servers.c (plan 22): in memory */
 char *yc_res_server_now(yc_rkey key, size_t *n, char **err);

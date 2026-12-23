@@ -9,7 +9,8 @@
  *   state.c           projects, threads, items, the event API below
  *   projsum.c         EV_PROJECT_SUMMARY: what each project's threads are at, counted again at a loop turn's end (batch 14)
  *   spaces.c          batch 23: the spaces (groups of projects), CMD_SPACE, CMD_PROJECT_SPACE, EV_SPACES
- *   store.c           SQLite persistence (items upserted, WAL; the hot statements kept prepared)
+ *   store.c           SQLite persistence (items upserted, WAL; the hot statements kept prepared); storewt.c its worktrees
+ *                     (store_internal.h: what the two share)
  *   lanes.c           the core's lanes on the thread pool (os/sched.h): every job goes through them, never uv_queue_work
  *   res.c             resources (res.h): who subscribes to which key, computing them, versions, EV_RES
  *   settings.c        the settings window's values: kept, stored, sent to the clients (EV_SETTINGS); the core's own keys
@@ -77,6 +78,9 @@
  *     gitops.c        the git and gh commands those jobs run
  *     gitrepos.c      the repositories inside a folder, a repository's worktrees (the Git view)
  *     worktree.c      a thread's own worktree made on the pool (registered, cancellable, rolled back on failure); a thread's branch
+ *     wttrees.c       plan 25: the worktrees attached to a conversation besides its own (wttrees.h), EV_TREES, RK_TREE
+ *     wtfound.c       plan 25: the ones an agent makes or goes into itself: git's list looked at around its turns, whose they are
+ *     wtparse.c       git's list of worktrees read, what a command says about them (pure: fuzz_wtlist)
  *     wtname.c        a worktree's branch named from the first message (pure)
  *     storage.c       the storage page's worktrees and loose folders, sizes, keep/delete/restore, the auto clean
  *     history.c       the recent commits, a commit's patch, a file's conflicts and resolving one, the stashes (F7)
@@ -310,6 +314,9 @@ typedef struct ya_conv {
     int wt_state;                          /* its worktree's YC_WT_* (worktree.c), YC_WT_NONE: none (the project's folder) */
     char *wt_error;                        /* why it could not be made (git's words), or NULL */
     int64_t wt_id;                         /* its row in the worktrees table, 0 none */
+    int64_t at_tree;                       /* plan 25: the attached worktree (git/wttrees.h) its agent works in now, 0 its own folder or
+                                            * not known; kept in its row (threads.at_worktree) */
+    unsigned at_gen;                       /* ... goes up with each word of its agent about it: a look finished late is dropped */
     bool wt_making;                        /* `git worktree add` runs for it (made or made again): its folder not there yet,
                                             * so terminals asked for it wait (termhost.c); in memory */
     char *wt_base;                         /* the commit it started from (the row's base_oid), NULL not known */
@@ -627,7 +634,7 @@ char *yc_config_current(const char *config_json, const char *category);   /* a c
 char *yc_thread_mode(const yc_thread *t);        /* its permission mode: as reported, else as chosen; malloc'd, NULL not known */
 const char *yc_agent_full_arg(const struct ya_agent *a);   /* agents.c: the argument it starts with to ask for nothing, NULL none (AA8) */
 void yc_storage_tick(void);                      /* each second: the auto clean, hourly */
-bool yc_wt_delete_row(int64_t id);               /* worktree.c: a worktree by its row (the storage page) */
+bool yc_wt_delete_row(int64_t id, bool force_branch);   /* worktree.c: a worktree by its row (the storage page, an attached one's card) */
 bool yc_wt_restore_row(int64_t id);   /* git/history.c (F7): CMD_CONFLICT_TAKE */
 void yc_themes_start(void);                      /* fs/themes.c (S6): the folder made and watched */
 void yc_themes_stop(void);
@@ -1021,7 +1028,9 @@ void yc_wt_startup(void);
 void yc_wt_delete(yc_thread *t, bool force_branch);   /* CMD_DELETE_THREAD i1 1 (2: its branch too, its own commits with it), before the thread goes: its worktree deleted in steps (resumed after a crash) */
 bool yc_wt_deletable(const yc_thread *t);
 char *yc_wt_summary_extra(int64_t thread);
-char *yc_wt_paths_extra(void);          /* RK_REPOS's: the threads' worktree folders, a line each, at most YC_WT_PATHS_MAX (loop) */
+char *yc_wt_tree_summary_extra(int64_t id);   /* the same of an attached worktree (n YC_TURN_TREE) */
+bool yc_wt_tree_back(yc_thread *t, int64_t id, int what, bool with_changes);   /* yc_wt_back of one attached to it */
+char *yc_wt_paths_extra(void);          /* RK_REPOS's: the threads' worktree folders, as yc_store_wt_known's lines (id 0), at most YC_WT_PATHS_MAX (loop) */
 void yc_wt_missing(yc_thread *t);       /* its folder is not there any more: "missing" (recreate, or the project's folder) */   /* RK_WTSUMMARY's: "deletable \t base oid" (loop) */   /* ycode made it, it is there, no other thread uses it */               /* rows left being made by the last run: rolled back, their threads failed */
 void yc_wt_forget(yc_thread *t);        /* the thread goes: one being made is cancelled (and rolled back) */
 void yc_emit_worktree(yc_thread *t);
@@ -1263,7 +1272,7 @@ void yc_files_save(int64_t root, const char *rel, const char *data, size_t n);  
 /* the shells belong to a root (a project's folder or a worktree), not a thread: CMD_TERM_* carry the root in `thread` */
 /* a shell in that slot, or (one runs there already) the asking client attached to it from offset `from` (what it holds) */
 void yc_term_open(int64_t root, int slot, int cols, int rows, int gen, uint64_t from, const char *command, const char *cwd, const char *env,
-                  const char *run);   /* run: a run configuration's name (RK_TERMS), NULL a shell */
+                  const char *run, int64_t at);   /* at: another root of the project it starts in (an attached worktree), 0 its own; run: a run configuration's name (RK_TERMS), NULL a shell */
 void yc_term_detach(int64_t root, int slot);   /* CMD_TERM_DETACH: the asking client stops getting its output */
 void yc_term_client_gone(int client);          /* a client's connection closed: its terminals read on without it */
 void yc_term_run_configs(int64_t root);   /* CMD_RUN_CONFIGS: to edit them */

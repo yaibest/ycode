@@ -11,7 +11,7 @@ static bool state_kind(int kind) {
     switch (kind) {
     case EV_THREAD: case EV_STATUS: case EV_SUMMARY: case EV_CONFIG: case EV_USAGE: case EV_COMMANDS: case EV_CHECKPOINTS:
     case EV_MARKS: case EV_QUEUE: case EV_WORKTREE: case EV_AGENT_NEXT: case EV_PROJECT: case EV_PROJECT_SUMMARY:
-    case EV_SETTINGS: case EV_CLIENTS: case EV_BOT: case EV_SPACES:
+    case EV_SETTINGS: case EV_CLIENTS: case EV_BOT: case EV_SPACES: case EV_TREES:
         return true;
     default:
         return false;

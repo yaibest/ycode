@@ -93,13 +93,14 @@ static char *checkpoint_ref(const job *j, int turn) { return yb_printf("%s/%d", 
 
 #define COUNT_HUNKS 4096   /* blocks counted for a file's +/-; past them the counts are of the first ones */
 
-/* refs "a \t b" (a turn's two checkpoints) into *a and *b, or both NULL (the working tree) */
+/* refs "a \t b" (a turn's two checkpoints) into *a and *b, both NULL (the working tree), or b alone: "a \t" (an attached
+ * worktree: its files against the commit a, where it began) */
 static void split_refs(const char *extra, char **a, char **b) {
     *a = *b = NULL;
     const char *tab = extra ? strchr(extra, '\t') : NULL;
     if (!tab) return;
     *a = yb_strndup(extra, (size_t)(tab - extra));
-    *b = yb_strdup(tab + 1);
+    if (tab[1]) *b = yb_strdup(tab + 1);
 }
 
 /* a changed file: status \t added \t removed \t staged \t path, the counts as the diff view shows them (linediff.c) */
@@ -126,7 +127,7 @@ char *yc_res_changes(const char *root, yc_rkey key, const char *extra, size_t *n
     char *a, *b;
     split_refs(extra, &a, &b);
     yb_buf out = { 0 };
-    char *e = a ? yc_git_changes_between(root, a, b, count_file, &out) : yc_git_changes(root, count_file, &out);
+    char *e = a && !b ? yc_git_changes_since(root, a, count_file, &out) : a ? yc_git_changes_between(root, a, b, count_file, &out) : yc_git_changes(root, count_file, &out);
     free(a);
     free(b);
     if (e) { yb_buf_free(&out); *err = e; return NULL; }
@@ -165,7 +166,7 @@ void yc_git_changed_at(const char *repo) { git_changed(repo); }
 
 static void git_changed(const char *repo) {
     int64_t root = yc_root_of(repo);
-    int kinds[] = { RK_GITSTATUS, RK_CHANGES, RK_DIFFFILE, RK_MARKS, RK_REPOS, RK_BLAME };
+    int kinds[] = { RK_GITSTATUS, RK_CHANGES, RK_DIFFFILE, RK_MARKS, RK_REPOS, RK_BLAME, RK_TREE };
     for (size_t i = 0; i < sizeof kinds / sizeof kinds[0]; i++) yc_res_invalidate_root(kinds[i], root);
 }
 
@@ -401,8 +402,13 @@ char *yc_res_branches(const char *root, yc_rkey key, const char *extra, size_t *
 
 char *yc_res_repos(const char *root, yc_rkey key, const char *extra, size_t *n, char **err) {
     (void)err; (void)key;
-    char *repos = yc_git_repos(root), *trees = yc_git_worktrees(root, extra);   /* extra: the threads' worktrees (yc_wt_paths_extra) */
+    /* whose each is: the registered ones (the database), then the threads' (extra: yc_wt_paths_extra), some not registered */
+    char *known = yc_store_wt_known();
+    char *all = yb_printf("%s%s", known ? known : "", extra ? extra : "");
+    char *repos = yc_git_repos(root), *trees = yc_git_worktrees(root, all);
     char *s = yb_printf("%s--\n%s", repos ? repos : "", trees ? trees : "");
+    free(known);
+    free(all);
     free(repos);
     free(trees);
     *n = strlen(s);

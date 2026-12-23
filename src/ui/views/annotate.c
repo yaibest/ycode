@@ -79,7 +79,9 @@ void ui_notes_save(void *doc, void *obj) {
         if (!n->thread && !p) continue;
         yyjson_mut_val *o = yyjson_mut_arr_add_obj(d, arr);
         if (n->thread) yyjson_mut_obj_add_int(d, o, "thread", n->thread);
-        else yyjson_mut_obj_add_strcpy(d, o, "folder", p->path);
+        const ui_tree *w = n->thread ? model_tree_root(n->root, NULL) : NULL;
+        if (w) yyjson_mut_obj_add_strcpy(d, o, "tree", w->path);
+        if (!n->thread) yyjson_mut_obj_add_strcpy(d, o, "folder", p->path);
         yyjson_mut_obj_add_strcpy(d, o, "path", n->path);
         yyjson_mut_obj_add_int(d, o, "first", n->first);
         yyjson_mut_obj_add_int(d, o, "last", n->last);
@@ -102,7 +104,7 @@ void ui_notes_load(void *val) {
         memset(&n, 0, sizeof n);
         n.thread = yyjson_get_sint(yyjson_obj_get(o, "thread"));
         const char *folder = yyjson_get_str(yyjson_obj_get(o, "folder"));
-        if (n.thread) { const ui_thread *t = model_thread(n.thread); if (!t) continue; n.root = t->root; }
+        if (n.thread) { const ui_thread *t = model_thread(n.thread); if (!t) continue; const char *tree = yyjson_get_str(yyjson_obj_get(o, "tree")); n.root = tree ? model_tree_root_of_path(tree) : t->root; if (!n.root) continue; }
         else {
             for (int k = 0; folder && k < M.nprojects; k++) if (M.projects[k].path && !strcmp(M.projects[k].path, folder)) n.root = M.projects[k].root;
             if (!n.root) continue;
@@ -212,12 +214,14 @@ static void send_notes(cui_ctx *ui, ui_thread *to, int64_t thread, int64_t root)
     yb_buf_puts(&b, TR(notes_message_head));
     yb_buf_puts(&b, "\n\n");
     int k = 0;
+    const ui_tree *w = thread ? model_tree_root(root, NULL) : NULL;   /* plan 25: an attached worktree's: its files whole, the agent may be elsewhere */
     for (int i = 0; i < nnotes; i++) {
         const ui_note *n = &notes[i];
         if (!mine(n, thread, root) || n->sent) continue;
-        char head[700];
-        if (n->first == n->last) yb_snprintf(head, sizeof head, "%d. `%s:%d`%s\n", ++k, n->path, n->first, n->old_side ? TR(notes_removed) : "");
-        else yb_snprintf(head, sizeof head, "%d. `%s:%d-%d`%s\n", ++k, n->path, n->first, n->last, n->old_side ? TR(notes_removed) : "");
+        char head[1300], file[1100];
+        yb_snprintf(file, sizeof file, "%s%s%s", w && w->root != to->root ? w->path : "", w && w->root != to->root ? "/" : "", n->path);
+        if (n->first == n->last) yb_snprintf(head, sizeof head, "%d. `%s:%d`%s\n", ++k, file, n->first, n->old_side ? TR(notes_removed) : "");
+        else yb_snprintf(head, sizeof head, "%d. `%s:%d-%d`%s\n", ++k, file, n->first, n->last, n->old_side ? TR(notes_removed) : "");
         yb_buf_puts(&b, head);
         if (n->quote[0]) { yb_buf_puts(&b, "```\n"); yb_buf_puts(&b, n->quote); yb_buf_puts(&b, "\n```\n"); }
         yb_buf_puts(&b, n->text);

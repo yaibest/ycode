@@ -134,6 +134,7 @@ void test_store(void) {
               "ALTER TABLE threads DROP COLUMN driven_turns; ALTER TABLE threads DROP COLUMN cap_wait; ALTER TABLE threads DROP COLUMN spent; ALTER TABLE threads DROP COLUMN taken;"   /* 28, 29, 31 */
               "ALTER TABLE threads DROP COLUMN seen_turn; ALTER TABLE threads DROP COLUMN auto_approve; ALTER TABLE projects DROP COLUMN sort_order; ALTER TABLE projects DROP COLUMN icon;"   /* 32, 33 */
               "DROP TABLE spaces; ALTER TABLE projects DROP COLUMN space_id;"   /* 39 */
+              "DROP TABLE thread_worktrees; ALTER TABLE threads DROP COLUMN at_worktree;"   /* 40 */
               "PRAGMA user_version = 10;"
               "INSERT INTO projects(id, name, path) VALUES(1, 'p', '/p');"
               "INSERT INTO threads(id, project_id, title, branch, worktree, created) VALUES(1, 1, 'a', 'ycode/thread-1', '/w/one', 1),"

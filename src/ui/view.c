@@ -475,6 +475,7 @@ void view_frame(cui_ctx *ui) {
     ui_srvfiles_frame(ui);   /* plan 22: a server's files */
     ui_pick_frame(ui);    /* YCode's file picker */
     ui_delete_dialog(ui);
+    ui_tree_delete_dialog(ui);
     ui_settings_window(ui);
     ui_server_dialogs(ui);   /* plan 22: over the settings; a server's questions come at any time */
     ui_update_frame(ui);   /* a new version found, or downloaded: asked once */

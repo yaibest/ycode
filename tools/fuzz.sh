@@ -31,7 +31,7 @@ for i in "${!TARGETS[@]}"; do [ "${TARGETS[$i]}" = yagent ] && { YAGENT=1; unset
 for i in "${!TARGETS[@]}"; do [ "${TARGETS[$i]}" = yremote ] && { YREMOTE=1; unset 'TARGETS[i]'; }; done
 TARGETS=("${TARGETS[@]+"${TARGETS[@]}"}")
 [ ${#TARGETS[@]} -eq 0 ] && { [ "$NPF" = 1 ] || [ "$YBASE" = 1 ] || [ "$YAGENT" = 1 ] || [ "$YREMOTE" = 1 ]; } && [ $# -gt 0 ] && TARGETS=()   # only npf / ybase asked
-[ ${#TARGETS[@]} -eq 0 ] && [ $# -eq 0 ] && TARGETS=(fuzz_wire fuzz_bridge_banner fuzz_zc fuzz_platform fuzz_envroute fuzz_sshconf fuzz_readonly fuzz_sftp fuzz_browse fuzz_client fuzz_git fuzz_driver fuzz_runconfig fuzz_import fuzz_http fuzz_fontface fuzz_term fuzz_markdown fuzz_models fuzz_checkers fuzz_theme fuzz_memlines fuzz_msgcard fuzz_owntool fuzz_roles fuzz_skillmd fuzz_usage fuzz_quota fuzz_textjob fuzz_update fuzz_telegram fuzz_channel fuzz_toolargs fuzz_evhead)
+[ ${#TARGETS[@]} -eq 0 ] && [ $# -eq 0 ] && TARGETS=(fuzz_wire fuzz_bridge_banner fuzz_zc fuzz_platform fuzz_envroute fuzz_sshconf fuzz_readonly fuzz_sftp fuzz_browse fuzz_client fuzz_git fuzz_driver fuzz_runconfig fuzz_import fuzz_http fuzz_fontface fuzz_term fuzz_markdown fuzz_models fuzz_checkers fuzz_theme fuzz_memlines fuzz_msgcard fuzz_owntool fuzz_wtlist fuzz_roles fuzz_skillmd fuzz_usage fuzz_quota fuzz_textjob fuzz_update fuzz_telegram fuzz_channel fuzz_toolargs fuzz_evhead)
 
 CC=${CC:-}
 if [ -z "$CC" ]; then

@@ -71,6 +71,10 @@ for a in sys.argv:   # resumed: the session it was given goes on under its id, a
 MODEL_ARG = next((a[len("--model="):] for a in sys.argv if a.startswith("--model=")), "-")
 def name_file():   # the session's name (a rename), kept for the next start as Claude Code keeps it in the transcript
     return os.path.join(os.environ.get("YCODE_DATA_DIR", "/tmp"), "mock-claude-name-" + SESSION)
+def cwd_file(): return os.path.join(os.environ.get("YCODE_DATA_DIR", "/tmp"), "mock-claude-cwd-" + SESSION)
+def cwd():   # where the session works: its folder, or the worktree it went into (kept for a --resume, as 2.1.355 does)
+    if not os.path.exists(cwd_file()): return os.getcwd()
+    with open(cwd_file(), encoding="utf-8") as f: return f.read()
 def set_name(title):   # as 2.1.319: session_title_changed after each rename
     with open(name_file(), "w", encoding="utf-8") as f: f.write(title)
     send({"type": "system", "subtype": "session_title_changed", "title": title, "session_id": SESSION})
@@ -123,8 +127,8 @@ def say(text):   # the driver takes text from the stream (--include-partial-mess
           "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": text}}})
     assistant([{"type": "text", "text": text}])
 
-def tool_result(tool_id, text, parent=None):
-    send({"type": "user", "parent_tool_use_id": parent,
+def tool_result(tool_id, text, parent=None, fields=None):   # fields: the CLI's own (tool_use_result)
+    send({"type": "user", "parent_tool_use_id": parent, **({"tool_use_result": fields} if fields else {}),
           "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": tool_id, "content": text}]}})
 
 NAMED = []   # the last message that named roles (J10)
@@ -306,7 +310,8 @@ def server_ops(text):   # plan 22 (tests/ssh/exec-check.sh): "ycode ops: <file> 
     # turn as Claude Code calls them (a tool use, with "ask" its question first, the result), "bg" beside what follows;
     # "$job" in an argument the last job named, "$child" the thread started last; what each answered to <data>/<file>. "late": the
     # call gone out before its row is said; "unsaid": no number with the call; "says": the output of a tool not ycode's ("own");
-    # "sub": a sub-agent's call
+    # "sub": a sub-agent's call; {"run": command}: a Bash call that runs it (plan 25: git worktree add...); {"enter": path},
+    # {"exit": true}: EnterWorktree and ExitWorktree as 2.1.355 says them (batch 25 AW3)
     import re
     name, spec = text.split("ycode ops:", 1)[1].strip().split(None, 1)
     ops, out, last = json.JSONDecoder().raw_decode(spec)[0], [], [0]   # (a child's task has words of ycode after it)
@@ -339,8 +344,30 @@ def server_ops(text):   # plan 22 (tests/ssh/exec-check.sh): "ycode ops: <file> 
         if op.get("late"): time.sleep(0.8)
         tool_result(tu, got, agent)
         if agent: tool_result(agent, "Looked.")
+    def work(op, slot):
+        import subprocess
+        tu = "toolu_w_" + uuid.uuid4().hex[:8]
+        if "run" in op:
+            assistant([{"type": "tool_use", "id": tu, "name": "Bash", "input": {"command": op["run"]}}])
+            r = subprocess.run(op["run"], shell=True, cwd=cwd(), capture_output=True, text=True)
+            slot["text"] = (r.stdout + r.stderr).strip()
+            tool_result(tu, slot["text"] or "(no output)")
+        elif "enter" in op:
+            path = os.path.join(cwd(), op["enter"])
+            assistant([{"type": "tool_use", "id": tu, "name": "EnterWorktree", "input": {"path": path}}])
+            with open(cwd_file(), "w", encoding="utf-8") as f: f.write(path)
+            tool_result(tu, "Entered worktree at " + path, fields={"worktreePath": path, "worktreeBranch": os.path.basename(path), "message": "Entered"})
+        else:
+            was = cwd()
+            assistant([{"type": "tool_use", "id": tu, "name": "ExitWorktree", "input": {"action": "keep"}}])
+            if os.path.exists(cwd_file()): os.remove(cwd_file())
+            tool_result(tu, "Exited the worktree", fields={"action": "keep", "originalCwd": os.getcwd(), "worktreePath": was, "restoredCwd": os.getcwd()})
     threads = []
     for op in ops:
+        if "run" in op or "enter" in op or "exit" in op:
+            out.append({"tool": "run" if "run" in op else "enter" if "enter" in op else "exit"})
+            work(op, out[-1])
+            continue
         if "sleep" in op: time.sleep(op["sleep"]); continue
         slot = {"tool": op["tool"]}
         out.append(slot)
@@ -480,7 +507,7 @@ def play(script):
 def turn(text):
     send({"type": "system", "subtype": "init", "session_id": SESSION, "model": MODEL_ARG if MODEL_ARG != "-" else DEFAULT_MODEL,
           "permissionMode": next((a[len("--permission-mode="):] for a in sys.argv if a.startswith("--permission-mode=")), "default"),   # as it runs
-          "slash_commands": [], "tools": ["Agent", "Read", "Bash"]})
+          "cwd": cwd(), "slash_commands": [], "tools": ["Agent", "Read", "Bash"]})
     send({"type": "rate_limit_event", "rate_limit_info": {"status": "allowed", "resetsAt": int(time.time()) + 3600, "rateLimitType": "five_hour",
           "utilization": 0.34, "unifiedWindows": {"five_hour": {"utilization": 0.34, "resetsAt": int(time.time()) + 3600, "status": "allowed"},
                                                   "seven_day": {"utilization": 0.77, "resetsAt": int(time.time()) + 86400, "status": "allowed_warning"}}}})

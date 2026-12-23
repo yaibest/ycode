@@ -96,3 +96,34 @@ history-stash-drop-sure = 确定删除？
 history-stash-title = 暂存 { $id }
 history-show = 查看
 history-back = 回到列表
+
+## agent 建的工作树（ui/trees.c、views/treecard.c）
+
+tree-changes = 看改动
+tree-terminal = 终端
+tree-thread = 新会话
+tree-by-agent = agent 建的
+tree-found = agent 建的，没有交给 YCode
+tree-at = agent 在这里干活
+tree-no-changes = 没有改动
+tree-ahead = 领先 { $n } 个提交
+tree-behind = 落后 { $n } 个
+tree-deleted = 工作树 { $name } 已删除，分支是 { $branch }
+tree-missing = 它的文件夹不在了。
+tree-merging = 合并基线时有冲突，还没有解决。
+tree-adopt = 交给 YCode 管
+tree-adopt-note = 以后可以清理它
+tree-delete = 删除工作树…
+tree-delete-title = 删除工作树 { $name }？
+tree-delete-desc = 会删掉它的文件夹。30 天内可以在“设置 → 存储”里恢复。
+tree-delete-ok = 删除
+tree-all-changes = { $name } 里的全部改动
+tree-now = 现在
+tree-before = 起点
+tree-main-folder = { $name }（会话的文件夹）
+tree-in = 在 { $name } 里
+tree-where = 这个会话的文件夹
+tree-by-thread = 由「{ $title }」建
+tree-list = agent 建的工作树：{ $names }
+tree-not-ours = 没有交给 YCode
+tree-not-reverted = 不包括工作树 { $names } 里的改动。

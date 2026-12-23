@@ -35,6 +35,7 @@ typedef struct {
     int gen[YC_CLIENTS];
     char *command, *cwd, *env;    /* a run configuration's (CMD_TERM_OPEN's s1..s3), the last asked; NULL: the shell */
     char *run;                    /* its name (s4), NULL none */
+    int64_t at;                   /* plan 25: the root it starts in instead (CMD_TERM_OPEN's base), 0 its own */
     char server[24];              /* a server's: its id, "" none; resolved now: */
     yc_sshrun *login;
 } term_wait;
@@ -444,8 +445,10 @@ static char *chosen_shell(void) {
 /* the shell (or a run configuration's command) of slot `slot`, started now for client c; false: it could not start (c
  * told why). The entry is not released here: the caller does, once done with it. */
 static bool start_shell(term_host *h, int slot, int c, int gen, int cols, int rows, const char *command, const char *cwd, const char *env,
-                        const char *run_name, const term_srv *srv) {
-    const char *folder = srv ? yb_home_dir() : term_folder(h->root);
+                        const char *run_name, const term_srv *srv, int64_t at) {
+    /* at: an attached worktree of the same project, there still; else its root's own folder */
+    if (at && (h->root == YC_ROOT_HOME || !yc_root_in_use(at) || yc_root_project(at) != yc_root_project(h->root))) at = 0;
+    const char *folder = srv ? yb_home_dir() : term_folder(at ? at : h->root);
     char *err = NULL;
     term_ref *r = calloc(1, sizeof *r);
     if (!r) abort();
@@ -521,7 +524,7 @@ static bool start_shell(term_host *h, int slot, int c, int gen, int cols, int ro
 static void server_open(term_host *h, int slot, int c, int gen, int cols, int rows, const char *id);
 
 void yc_term_open(int64_t root, int slot, int cols, int rows, int gen, uint64_t from, const char *command, const char *cwd, const char *env,
-                  const char *run) {
+                  const char *run, int64_t at) {
     if (!slot_ok(slot)) return;
     int c = client_index();
     if (!term_root_ok(root)) { tell_exit(root, slot, c, gen, 127, YC_T("core-shell-failed")); return; }   /* only a project's folder, a thread's worktree, or the home folder */
@@ -548,6 +551,7 @@ void yc_term_open(int64_t root, int slot, int cols, int rows, int gen, uint64_t 
             w->cwd = cwd ? yb_strdup(cwd) : NULL;
             w->env = env ? yb_strdup(env) : NULL;
             w->run = run ? yb_strdup(run) : NULL;
+            w->at = at;
         }
         w->clients |= 1u << c;
         w->gen[c] = gen;
@@ -556,7 +560,7 @@ void yc_term_open(int64_t root, int slot, int cols, int rows, int gen, uint64_t 
         return;
     }
     if (server) { server_open(h, slot, c, gen, cols, rows, cwd); return; }
-    start_shell(h, slot, c, gen, cols, rows, command, cwd, env, run, NULL);
+    start_shell(h, slot, c, gen, cols, rows, command, cwd, env, run, NULL, at);
     host_release(h);   /* (it could not start: the entry is free again) */
 }
 
@@ -572,7 +576,7 @@ static void wait_over(term_host *h, int k, const char *no, const yc_sshend *end,
     const char *why = no;   /* the clients not attached are told this */
     if (no || end) {}
     else if (first < 0 || !term_root_ok(root)) why = YC_T("core-shell-failed");
-    else if (h->ref[k] || start_shell(h, k, first, w.gen[first], w.cols, w.rows, w.command, w.cwd, w.env, w.run, srv)) {
+    else if (h->ref[k] || start_shell(h, k, first, w.gen[first], w.cols, w.rows, w.command, w.cwd, w.env, w.run, srv, w.at)) {
         for (int c = 0; c < YC_CLIENTS; c++)
             if ((w.clients & (1u << c)) && !(h->ref[k]->attached & (1u << c))) {
                 h->ref[k]->cols[c] = w.cols;   /* (the last size asked: each tells its own on its next resize) */

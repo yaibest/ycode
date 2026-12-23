@@ -10,6 +10,7 @@
  *                 shared with the phone apps (client/client.h has the table)
  *   actions.c     user actions that become core commands, and the dialogs they open
  *   session.c     the window's state, saved and restored: each root's tabs and panes, back and forward
+ *   trees.c       plan 25: the worktrees attached to a conversation besides its own (ui/trees.h): the copy, their commands
  *   spaces.c      batch 23: the spaces in the window (ui/spaces.h): the projects last used, which space shows, the commands
  *   keys.c        the shortcut table: the keys menus, the palette and tooltips show
  *   settings.c    the settings (settings.h): values, defaults, the core's copy, what a change does
@@ -78,6 +79,7 @@
  *     update.c    the in-app update: a new version's dialog, "restart to update", the About page's section (RK_UPDATE)
  *     whatsnew.c  "What's new": the changelog compiled in (whatsnew_data.c from changelog/), told once after an update
  *     ownrow.c    plan 25: ycode's own tools' rows, threads sent out as cards, lists to click (chat_internal.h: what it shares with chat.c)
+ *     treecard.c  plan 25: a worktree the agent made, as a card in the conversation; which folder it works in
  *     msgcard.c   J60: a message from another thread (a report, a task) as cards; msgcard_data.c reads them (pure, fuzzed)
  *     mdtext.c    the conversation's Markdown (answers, reports, translations, cards): its options, its links followed
  *     reswait.c   a resource not here yet: placeholders while it is on its way, why and "try again" when it cannot be had
@@ -117,7 +119,7 @@
  *     (split.c, stack.c: ykit's: ykit/split.h, ykit/stack.h)
  *   test/         selftest.c (YCODE_SELFTEST*), bench.c (YCODE_BENCH), record.c (YCODE_RECORD: frames for a video),
  *                 scenes.c (YCODE_SCENE: the website's scenes), bottests.c (the bots' self tests of batch 21),
- *                 spacetests.c (the spaces' of batch 23), owntests.c (batch 25's: ycode's own tools, an agent's worktrees)
+ *                 spacetests.c (the spaces' of batch 23), owntests.c (batch 25's: ycode's own tools), treetests.c (an agent's worktrees)
  *
  * Every part reads the read model (M) and acts only through actions.c. ui/ never includes
  * core/: it reaches the core through proto/ (msg.h, link.h) only (tools/check-deps.sh). */
@@ -127,6 +129,7 @@
 #include "proto/msg.h"
 #include "ui/model.h"
 #include "ui/spaces.h"
+#include "ui/trees.h"
 #include <ykit/metrics.h>
 #include <ykit/theme.h>
 #include <ykit/look.h>
@@ -288,7 +291,8 @@ void ui_search_tools(cui_ctx *ui, int64_t root);
 void ui_git_tools(cui_ctx *ui, int64_t root);
 void ui_git_test_repos(int *changed, int *clean, int *ntree);   /* self test */
 void ui_git_test_trees(int *rows, int *unknown, int *more, int *external);   /* self test: the worktree rows (WTLIST) */
-void ui_composer_test_where(void);   /* self test: the draft's "where it runs" menu opened */
+void ui_composer_test_where(void);   /* self test: the draft's "where it runs" menu opened (a thread's: its worktrees') */
+const char *ui_composer_test_at(void);   /* self test: that chip's label as last built */
 void ui_composer_test_back(int what);   /* self test: YC_WT_APPLY (with its changes) or YC_WT_UPDATE as from the worktree menu */
 bool ui_git_test_ticked(const char *path);
 int ui_git_test_nested_ticked(void);
@@ -521,6 +525,7 @@ float ui_term_panel_height(float available);   /* the user's height within the w
 bool ui_term_panel_maximized(void);
 int ui_term_active_slot(int64_t root);
 void ui_term_panel_focus(int64_t root);
+bool ui_term_open_at(int64_t root, int64_t at, const char *name);   /* a new terminal in root's panel, started in another root of its project (an attached worktree) */
 bool ui_term_open_server(int64_t root, const char *id, const char *name);   /* a server's terminal in a new tab, shown (plan 22) */
 void ui_term_reclaim(void);                       /* after a thread or project went: the panels of folders no one is on */
 void ui_term_closed(int64_t root, int slot);      /* another window closed that terminal (EV_TERM_EXIT i2): its tab goes */
@@ -550,6 +555,7 @@ void ui_ask_discard(int64_t root, const char *path, bool untracked);   /* the Gi
 void ui_select_thread(int64_t thread);
 void ui_load_changes(ui_thread *t, int turn);    /* asks the core; turn 0 = working tree (the thread's folder's) */
 void ui_load_root_changes(int64_t root);         /* a folder's working tree, with no thread */
+void ui_load_tree_changes(ui_thread *t, const ui_tree *w);   /* an attached worktree's, all since it began (ui/trees.h) */
 void ui_show_changes(ui_thread *t, int turn);    /* the sidebar's Git view, with those changes */
 void ui_toggle_changes(ui_thread *t);
 void ui_toggle_threads(void);
@@ -839,6 +845,7 @@ void ui_git_test_tree_back(int row, int what);   /* self test: a worktree row's 
 bool ui_git_test_tree_open_shown(void);
 void ui_git_test_tree_hover(int row);   /* self test: this row drawn hovered (-1: none) */
 int ui_git_test_tree_row(const char *path);
+const char *ui_git_test_tree_path(int row);
 void ui_palette_open(cui_ctx *ui);   /* picker.c: ⇧⌘P, the picker on its commands */
 void ui_menubar_frame(cui_ctx *ui);   /* picker.c: the commands as macOS menus (L7), a pick run; each frame */
 unsigned ui_chat_test_card_frames(void);                 /* chat.c, self test: frames the request card was built in */
