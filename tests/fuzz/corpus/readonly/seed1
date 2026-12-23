@@ -1,0 +1,1 @@
+journalctl -u nginx -n50 --since '1 hour ago'

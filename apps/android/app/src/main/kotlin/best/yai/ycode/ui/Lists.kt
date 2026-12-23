@@ -233,6 +233,7 @@ fun InboxScreen() {
     var query by rememberSaveable { mutableStateOf("") }
     val q = query.trim()
     val sel = remember { Selection() }
+    var allBots by rememberSaveable { mutableStateOf(false) }
     val list = rememberLazyListState()
     val all = GROUPS.flatMap { r[it.key].arr } + projects.flatMap { it["threads"].arr }
     Uses("projects", "agents", "envs", "link", *(if (q.isEmpty()) emptyArray() else arrayOf("find:$q")))
@@ -250,6 +251,7 @@ fun InboxScreen() {
         LazyColumn(state = list, contentPadding = PaddingValues(bottom = 96.dp), modifier = Modifier.padding(pad).fillMaxSize().testTag("inbox")) {
             if (q.isNotEmpty()) { foundThreads(q, sel); return@LazyColumn }
             item("computer") { ComputerCard(r) }
+            botsWaiting(allBots) { allBots = !allBots }
             if (shown.isEmpty() && projects.isEmpty()) item("empty") {
                 EmptyState(if (linked) L("mobile-home-empty-title") else L("mobile-home-unlinked-title"),
                     if (linked) L("mobile-empty-threads") else L("mobile-home-unlinked"),

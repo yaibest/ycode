@@ -12,6 +12,8 @@
 - **第三方 API 的 key 由 ycode 保存**（数据目录的 `agents.json`，0600），启动 agent 时经环境变量交给它；不进命令行参数、数据库、日志和发给窗口的消息。
 - 多账号、多供应商是“档案”（照 t3code 的 ProviderInstance），不做协议代理。
 - **文本任务可以直连模型 API**（2026-12-12，`docs/design/agent/api-client.md`）：翻译、写提交信息这类一问一答的活，可以不起 CLI，直接请求档案或“仅直连”端点的 OpenAI Chat Completions / Anthropic Messages（只用 key，不借用 CLI 的订阅登录）；会话仍只由 CLI 驱动，“仅直连”的端点不是 agent。
+- **角色和 bot 是两样东西**（2026-12-23，第 21 批）：**角色**是“一次活由谁干、怎么干”（人设、agent、模型、权限、技能和 MCP），没有文件夹和记忆，派活、`@`、执行者菜单里用；**bot** 是常驻的助手，有自己的文件夹、记忆、自动化、对话和渠道，主人和它说话，它替主人盯事、派活、汇报。界面上不把一个叫成另一个，也不说“家”“启用 bot”。
+- **bot 默认完全访问**：用每个 agent 自己最宽的模式，主人的话（包括他从渠道私聊来的）都这样；别人的话（群、渠道成员）和指明低权限的自动化低一档。合并或推送到主分支、发布、以主人的名义对外发消息、删工作树以外的东西，规则是先问主人：这是写给 agent 的规则，不是锁，界面上如实这样写。
 - **能力如实声明**：权限模式只暴露 agent 原生支持的；按用户设置自动应答审批可以，但不把它展示成一种“原生模式”。
 - **添加项目时确认工作区信任**；来自仓库的命令（运行配置）第一次运行前和改动后都要确认。
 - 界面上不使用 “Claude Code” 作为本产品的名字；不出现 Winc 的名字、图标和主题名。
@@ -46,6 +48,7 @@
 | 二维码 | qrcodegen（Nayuki，MIT；分享码的二维码） |
 | HTTP（出站） | 只有 core 发（ybase 的 `os/net`，2026-12-11）：macOS NSURLSession、Windows WinHTTP、Linux 的 `curl` 子进程；系统的代理和证书，不自带 TLS。WebSocket 同前两者，Linux 推后（`docs/design/os/network.md`） |
 | Git | 以子进程调用 `git` 和 `gh` |
+| SSH | 以子进程调用系统的 `ssh`（2026-12-23，`docs/servers.md`）；SFTP 的编解码自己写，不引入 SSH 库。密码只在 core 的内存里 |
 | 界面文字 | YKit 的 Fluent 子集（`ykit/i18n.h`，2026-12-22 起；语言归程序：ycode 的语言和文案在 `src/ui/lang/`，YKit 只带它自己部件和 CUI 的词） |
 
 - 纯 C 的内存安全靠这几样兜住：按生命周期分配的 arena；“指针 + 长度”的切片；开 ASan/UBSan 的调试构建；**所有解析外部输入的代码都有 fuzz target**（`tests/fuzz/`，ybase 的在它自己的 `tests/fuzz/`）。
@@ -196,13 +199,15 @@
 | `docs/agents-accounts.md` | agent 目录和 `agents.json`、档案（多账号、多供应商）、续接身份、供应商对话框、在窗口里登录 CLI |
 | `docs/agents-mcp.md` | ycode 给 agent 的 MCP 服务（其他会话的工具） |
 | `docs/subagents.md` | 子 agent 的行、卡片、子线程，后台任务 |
-| `docs/bots.md` | bot：记录、文件夹和 AGENTS.md、问它、删除；之后的自动化、常驻、渠道 |
+| `docs/bots.md` | bot：记录和文件夹、会话、权限、自动化、问主人、bot 页、记忆、渠道、常驻和托盘、自测 |
+| `docs/roles.md` | 角色：字段和 `roles.json`、派活（被驱动的会话、报告、名册、节流）、技能、跨项目派活 |
 | `docs/chat-review.md` | diff 批注、AI 写提交信息、会话的置顶 / 归档 / 稍后、回退；输入框的历史、引用、暂存、大段粘贴、工具调用密度 |
 | `docs/ui.md` | 过渡和骨架、长对话的虚拟化、窗格、项目 / root / 草稿、A 和 C 布局、会话列表、审批卡片、工具行、命令面板、粘贴图片、设置窗口、kit、动画 |
 | `docs/editor.md` | 编辑器、大文件、停放的文档和备份、书签、格式化、差异标签、Markdown 预览和 Mermaid、词法器的怪癖 |
 | `docs/language-files.md` | 用户的语言文件（`syntaxes/*.json`）：写法、每个字段的效果、上限、排查；加字段时的步骤 |
 | `docs/network.md` | 出站的 HTTP：`core/net` 的宿主和三种实现、放行规则、代理、上限、线程池的桥、测试 |
 | `docs/remote.md` | 远程（第 9 批）：权限档、bridge 和 SSH link、窗口内切换环境、环境目录、ycoded、测试和进度 |
+| `docs/servers.md` | 服务器（第 22 批，SSH）：登记、导入、连接和问答、给 agent 的工具、记录、终端和文件、测试 |
 | `docs/search-git-terminal.md` | 侧栏搜索、Git 视图、分支卡片、终端面板、运行配置 |
 | `docs/fonts.md` | 系统字体回退、可选的编辑器 / 终端字体、画不了的字体格式 |
 | `docs/cui.md` | 已经加进 CUI 的接口和修复（用之前先查有没有） |

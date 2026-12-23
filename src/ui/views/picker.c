@@ -16,6 +16,7 @@
 #include "os/menubar.h"
 #include "os/wake.h"
 #include "ui/ui_internal.h"
+#include "ui/servers.h"
 #include "ui/desk/desk.h"
 #include "proto/link.h"
 #include "text/fuzzy.h"
@@ -137,6 +138,9 @@ static void c_caret_snappy(cui_ctx *ui) { (void)ui; ui_pref_set(PREF_CARET, 1); 
 static void c_caret_gliding(cui_ctx *ui) { (void)ui; ui_pref_set(PREF_CARET, 2); }
 static void c_env_switch(cui_ctx *ui) { (void)ui; ui_env_open_list(); }      /* batch 9 */
 static void c_env_connect(cui_ctx *ui) { (void)ui; ui_env_open_connect(); }
+static void c_servers(cui_ctx *ui) { (void)ui; ui_servers_show(NULL); ui_settings_open(SET_PAGE_SERVERS); }   /* plan 22 */
+static void c_server_connect(cui_ctx *ui) { (void)ui; ui_server_connect_open(); }
+static void c_server_files(cui_ctx *ui) { (void)ui; ui_server_files_choose(); }
 static void c_agents(cui_ctx *ui) { (void)ui; ui_cmd(CMD_REFRESH_AGENTS, 0, 0, NULL, NULL, 0, 0); }
 
 enum { MG_NONE, MG_FILE, MG_EDIT, MG_VIEW, MG_GO, MG_THREAD, MG_COUNT };   /* the macOS menu each is in (L7; ui_menubar_frame) */
@@ -194,6 +198,9 @@ static const struct { int name; int keys; void (*run)(cui_ctx *); int group; } c
     { TR_cmd_usage, UI_K_NONE, c_usage, MG_VIEW },
     { TR_cmd_whats_new, UI_K_NONE, c_whats_new, MG_NONE },   /* the palette only (no Help menu) */
     { TR_cmd_agents, UI_K_NONE, c_agents, MG_THREAD },
+    { TR_cmd_server_connect, UI_K_NONE, c_server_connect, MG_FILE },
+    { TR_cmd_server_files, UI_K_NONE, c_server_files, MG_FILE },
+    { TR_cmd_servers, UI_K_NONE, c_servers, MG_FILE },
     { TR_cmd_env_switch, UI_K_NONE, c_env_switch, MG_FILE },
     { TR_cmd_env_connect, UI_K_NONE, c_env_connect, MG_FILE },
 };

@@ -4,6 +4,7 @@
 #include "proto/link.h"
 #include "client/res.h"
 #include "ui/ui_internal.h"
+#include "ui/servers.h"
 #include <ykit/tree.h>
 #include "text/csv.h"
 #include <cui/cui_app.h>
@@ -587,8 +588,9 @@ static void drag_update(cui_ctx *ui, int64_t root, const cui_scroll_info *si) {
     DR.dropped = false;
     cui_vec2 m = cui_mouse_pos(ui);
     bool was_outside = DR.outside;
-    DR.outside = !DR.held && cui_file_drag_active(ui);
-    int dropped_n = cui_dropped_file_count(ui);
+    bool covered = ui_srvfiles_shown();   /* (a server's files are over it: theirs) */
+    DR.outside = !DR.held && !covered && cui_file_drag_active(ui);
+    int dropped_n = covered ? 0 : cui_dropped_file_count(ui);
     if (DR.outside || dropped_n) {
         DR.outside = true;
         DR.copy = true;

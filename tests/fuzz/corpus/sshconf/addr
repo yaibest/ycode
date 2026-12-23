@@ -1,0 +1,1 @@
+ssh -p 2222 -i "~/k x" -o User=me -J j me@[::1]:22 ls

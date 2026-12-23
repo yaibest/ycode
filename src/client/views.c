@@ -1,4 +1,5 @@
 #include "client/views.h"
+#include "proto/sshtext.h"
 #include "client/model.h"
 #include "client/res.h"
 #include "client/store.h"
@@ -8,6 +9,7 @@
 #include "syntax/syntax.h"
 #include "text/fuzzy.h"
 #include "text/linediff.h"
+#include "proto/cronsay.h"
 #include "base/util.h"
 #include "proto/envroute.h"
 #include "proto/items.h"
@@ -322,7 +324,9 @@ static void thread_fields(doc *d, val *x, const cm_thread *t) {
         yyjson_mut_obj_add_int(d, a, "seq", t->ask_seq);
         add_str(d, a, "title", t->ask_title);
         add_json(d, a, "options", t->ask_options);
-        add_str(d, a, "detail", t->ask_detail);
+        char *srv = yc_srvask_text(t->ask_detail);   /* plan 22: a server's command, in words */
+        add_str(d, a, "detail", srv ? srv : t->ask_detail);
+        free(srv);
         /* a request that asks questions (proto/msg.h YC_QUESTIONS_KEY): the form, parsed, for the app's question card */
         yyjson_doc *qd = t->ask_detail && !strncmp(t->ask_detail, "{\"" YC_QUESTIONS_KEY "\"", strlen(YC_QUESTIONS_KEY) + 3)
                        ? yyjson_read(t->ask_detail, strlen(t->ask_detail), 0) : NULL;
@@ -553,6 +557,119 @@ static void view_inbox(doc *d, val *o) {
     free(order);
     free(ps);
     free(ts);
+}
+
+/* bots: what the bots' owner is waited for beside their conversations' requests (those are in the inbox's "waiting"): the
+ * questions and proposals first, then the automations stopped by failures, then lines for their memory; each with what an app needs to
+ * show and answer it (commands bot_answer, automation_on, bot_memory). RK_BOT_HOME of the bots EV_BOT says have some */
+#define BOT_CARDS 60   /* listed at most, "count" the whole */
+
+static bool bot_waits(const cm_bot *b) { return b->shown && b->asks + b->stopped + b->memory > 0; }
+
+static uint64_t use_bots(void) {
+    uint64_t sig = 1;
+    for (int i = 0; i < cmodel_bot_count(); i++) {
+        const cm_bot *b = cmodel_bot_at(i);
+        if (!bot_waits(b)) continue;
+        const ui_res *r = ui_res_use((yc_rkey){ RK_BOT_HOME, b->id, 0, NULL }, YC_PRIO_VISIBLE);
+        sig = (sig ^ (uint64_t)b->id) * 1099511628211ull;
+        sig = (sig ^ (r->ver << 2 | (uint64_t)r->state)) * 1099511628211ull;
+    }
+    return sig;
+}
+
+/* a field of the resource's JSON (the core's, but over a network): NULL not a string */
+static void copy_str(doc *d, val *x, const char *as, yyjson_val *from, const char *key) {
+    yyjson_val *v = yyjson_obj_get(from, key);
+    if (yyjson_is_str(v) && yyjson_get_len(v)) add_strn(d, x, as, yyjson_get_str(v), yyjson_get_len(v));
+}
+
+static void add_when(doc *d, val *x, yyjson_val *a) {   /* its time: {at} once, {day, h, m}, {day, every, h, h2}, or its cron as it is */
+    int64_t at = yyjson_get_sint(yyjson_obj_get(a, "at"));
+    const char *cron = yyjson_get_str(yyjson_obj_get(a, "schedule"));
+    if (!at && !(cron && *cron)) return;
+    val *w = yyjson_mut_obj_add_obj(d, x, "when");
+    if (at) { yyjson_mut_obj_add_sint(d, w, "at", at); return; }
+    yc_cron_say s = yc_cron_words(cron);
+    if (s.how == YC_SAY_RAW) { add_str(d, w, "cron", cron); return; }
+    yyjson_mut_obj_add_int(d, w, "day", s.day);
+    if (s.h >= 0) yyjson_mut_obj_add_int(d, w, "h", s.h);
+    if (s.how == YC_SAY_AT) yyjson_mut_obj_add_int(d, w, "m", s.m);
+    else {
+        yyjson_mut_obj_add_int(d, w, "every", s.every);
+        if (s.h >= 0) yyjson_mut_obj_add_int(d, w, "h2", s.h2);
+    }
+}
+
+static val *bot_card(doc *d, val *arr, const cm_bot *b, const char *kind, yyjson_val *of) {
+    val *x = yyjson_mut_arr_add_obj(d, arr);
+    yyjson_mut_obj_add_sint(d, x, "bot", b->id);
+    add_str(d, x, "name", b->name);
+    yyjson_mut_obj_add_str(d, x, "kind", kind);
+    yyjson_mut_obj_add_sint(d, x, "id", yyjson_get_sint(yyjson_obj_get(of, "id")));
+    return x;
+}
+
+static void view_bots(doc *d, val *o) {
+    val *arr = yyjson_mut_obj_add_arr(d, o, "waiting");
+    int count = 0, listed = 0;
+    yyjson_doc *docs[YCC_BOTS] = { 0 };
+    for (int i = 0; i < cmodel_bot_count(); i++) {
+        const cm_bot *b = cmodel_bot_at(i);
+        if (!bot_waits(b)) continue;
+        count += b->asks + b->stopped + b->memory;
+        const ui_res *r = ui_res_peek((yc_rkey){ RK_BOT_HOME, b->id, 0, NULL });
+        if (r && r->blob) docs[i] = yyjson_read(r->blob, r->n, 0);
+        else if (!r || r->state != RS_ERROR) ready = false;
+    }
+    static const char *const lists[3] = { "asks", "automations", "memory" };
+    for (int pass = 0; pass < 3; pass++) for (int i = 0; i < cmodel_bot_count(); i++) {
+        const cm_bot *b = cmodel_bot_at(i);
+        yyjson_val *l = yyjson_obj_get(yyjson_doc_get_root(docs[i]), lists[pass]), *q;
+        size_t k, n;
+        if (yyjson_is_arr(l)) yyjson_arr_foreach(l, k, n, q) {
+            if (listed == BOT_CARDS) break;
+            if (pass == 0) {
+                if (yyjson_get_int(yyjson_obj_get(q, "state")) != YC_ASKED_OPEN) continue;
+                bool question = yyjson_get_int(yyjson_obj_get(q, "kind")) == YC_ASK_QUESTION;
+                yyjson_val *p = yyjson_obj_get(q, "payload"), *f = yyjson_obj_get(p, "fields");
+                const char *op = yyjson_get_str(yyjson_obj_get(p, "op"));
+                val *x = bot_card(d, arr, b, question ? "question" : yyjson_get_int(yyjson_obj_get(q, "kind")) == YC_ASK_PURPOSE ? "purpose" : op && !strcmp(op, "delete") ? "delete" : op && !strcmp(op, "update") ? "change" : "new", q);
+                copy_str(d, x, "title", q, "question");
+                yyjson_mut_obj_add_sint(d, x, "thread", yyjson_get_sint(yyjson_obj_get(q, "thread")));
+                yyjson_mut_obj_add_sint(d, x, "at", yyjson_get_sint(yyjson_obj_get(q, "created")));
+                if (question) {
+                    copy_str(d, x, "detail", q, "detail");
+                    val *opts = yyjson_mut_obj_add_arr(d, x, "options");
+                    yyjson_val *ol = yyjson_obj_get(q, "options"), *one;
+                    size_t oi, on;
+                    if (yyjson_is_arr(ol)) yyjson_arr_foreach(ol, oi, on, one)
+                        yyjson_mut_arr_add_val(opts, str_val(d, yyjson_is_str(one) ? yyjson_get_str(one) : "", yyjson_is_str(one) ? yyjson_get_len(one) : 0));
+                } else {
+                    copy_str(d, x, "detail", f ? f : q, f ? "prompt" : "detail");
+                    copy_str(d, x, "check", f, "precheck");
+                    if (yyjson_get_int(yyjson_obj_get(f, "check_when")) == 1) yyjson_mut_obj_add_bool(d, x, "changed", true);
+                    if (yyjson_is_bool(yyjson_obj_get(f, "enabled"))) yyjson_mut_obj_add_bool(d, x, "on", yyjson_get_bool(yyjson_obj_get(f, "enabled")));
+                    add_when(d, x, f);
+                }
+            } else if (pass == 1) {
+                if (yyjson_get_bool(yyjson_obj_get(q, "enabled")) || yyjson_get_int(yyjson_obj_get(q, "fails")) < YC_AUTO_FAILS) continue;
+                val *x = bot_card(d, arr, b, "stopped", q);
+                copy_str(d, x, "title", q, "name");
+                copy_str(d, x, "detail", q, "last_note");
+                yyjson_mut_obj_add_sint(d, x, "at", yyjson_get_sint(yyjson_obj_get(q, "last_at")));
+            } else {
+                val *x = bot_card(d, arr, b, "memory", q);
+                bool text = yyjson_get_len(yyjson_obj_get(q, "text")) > 0;
+                copy_str(d, x, "title", q, text ? "text" : "line");
+                copy_str(d, x, "from", q, "label");
+                yyjson_mut_obj_add_sint(d, x, "at", yyjson_get_sint(yyjson_obj_get(q, "at")));
+            }
+            listed++;
+        }
+    }
+    for (int i = 0; i < cmodel_bot_count(); i++) yyjson_doc_free(docs[i]);
+    yyjson_mut_obj_add_int(d, o, "count", count);
 }
 
 static void add_field(doc *d, val *x, const char *name, const char *l, size_t n, int k) {
@@ -1340,6 +1457,7 @@ char *ycc_view_build(const char *key, size_t *n) {
     else if (!strcmp(key, "projects")) view_projects(d, o);
     else if (!strcmp(key, "agents")) { ready = cmodel_app()->agents != NULL; add_json(d, o, "agents", cmodel_app()->agents); }
     else if (!strcmp(key, "inbox")) view_inbox(d, o);
+    else if (!strcmp(key, "bots")) view_bots(d, o);
     else if (key_nums(key, "threads", 1, &a, &b)) view_threads(d, o, a);
     else if (!strcmp(key, "marked:archived") || !strcmp(key, "marked:later")) view_marked(d, o, key[7] == 'a');
     else if (!strncmp(key, "find:", 5)) view_find(d, o, key + 5);
@@ -1415,6 +1533,7 @@ uint64_t ycc_view_use(const char *key) {
     long long a = 0, b = 0;
     yc_rkey k;
     if (!strcmp(key, "agents")) cmodel_use_agents(YC_PRIO_VISIBLE);
+    else if (!strcmp(key, "bots")) return use_bots();
     else if (key_nums(key, "thread", 1, &a, &b)) cmodel_use_thread(a, YC_PRIO_VISIBLE);
     else if (key_nums(key, "page", 2, &a, &b)) cmodel_use_page(a, (int)b, YC_PRIO_VISIBLE);
     else if (key_nums(key, "rows", 2, &a, &b)) {   /* the pages its entries are on (and so the ones round them) */

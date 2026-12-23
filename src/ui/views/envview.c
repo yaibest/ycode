@@ -11,6 +11,7 @@
 #include "ui/model.h"
 #include "client/res.h"
 #include "ui/ui_internal.h"
+#include "ui/servers.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -21,6 +22,8 @@ static struct {
     bool failed_dismissed;          /* "stay": the failure not asked again for this switch */
     unsigned long dismissed_switch;
     char name[128], target[256];
+    char server[24], auto_name[128];       /* SSH: one of this computer's servers (plan 22 SV15), "" the target typed; the name it gave */
+    char repick[24];                       /* an environment whose server is chosen again (it was deleted), "" none */
     char dhost[256], dport[8], dkey[80];   /* a direct environment: its host, port and key (ycode remote key there) */
     int how;                               /* 0 SSH, 1 direct, 2 a platform */
     char pair[256], plat[2048], ppass[128];   /* a platform: the pairing link (or the number), its link when new, a password */
@@ -39,10 +42,22 @@ void ui_env_connect_test(int how, bool open) {   /* self test: the dialog open o
     yb_snprintf(V.target, sizeof V.target, "me@devbox");
 }
 
-void ui_env_open_connect(void) { V.connect = true; V.name[0] = V.target[0] = V.dhost[0] = V.dkey[0] = 0; yb_snprintf(V.dport, sizeof V.dport, "47391"); V.focus = true; }
+void ui_env_open_connect(void) { V.connect = true; V.server[0] = V.auto_name[0] = 0; V.name[0] = V.target[0] = V.dhost[0] = V.dkey[0] = 0; yb_snprintf(V.dport, sizeof V.dport, "47391"); V.focus = true; }
+
+/* a server's connection that could not start: "srv:<YC_SSH_*>:<ssh's line, or a message id>" (ui/env.c ui_env_srv_link) */
+static const char *server_step(const char *s) {
+    static char out[700];
+    int why = atoi(s);
+    const char *line = strchr(s, ':'), *words = ui_srv_why(why);
+    line = line ? line + 1 : "";
+    line = yc_tr_core_rot(line);
+    yb_snprintf(out, sizeof out, "%s%s%s", words ? words : "", words && *line ? ": " : "", *line ? line : words ? "" : TR(env_step_no_answer));
+    return out;
+}
 
 /* a step's words as the person reads them (ssh's own are shown as they are) */
 static const char *step_text(const char *s) {
+    if (!strncmp(s, "srv:", 4)) return server_step(s + 4);
     if (!strcmp(s, "starting") || !strcmp(s, "waiting")) return TR(env_step_waiting);
     if (!strcmp(s, "identity")) return TR(env_step_identity);
     if (!strcmp(s, "incompatible")) return TR(env_step_incompatible);
@@ -143,6 +158,41 @@ static bool direct_route(char *out, size_t cap) {
     return true;
 }
 
+static void connect_ssh(const char *server) {
+    if (server) { char route[40]; yb_snprintf(route, sizeof route, "srv:%s", server); ui_env_add(V.name[0] ? V.name : V.auto_name, route, true); }
+    else ui_env_add(V.name, V.target, true);
+    V.connect = false;
+}
+
+bool ui_env_connect_test_server(const char *id, bool go) {   /* self test: that server chosen as if by hand; go: "Connect" */
+    const ui_srv *s;
+    int n = ui_srv_home_list(&s);
+    for (int i = 0; i < n; i++) if (!strcmp(s[i].id, id)) {
+        yb_snprintf(V.server, sizeof V.server, "%s", id);
+        yb_snprintf(V.name, sizeof V.name, "%s", s[i].name);
+        yb_snprintf(V.auto_name, sizeof V.auto_name, "%s", s[i].name);
+        if (go) connect_ssh(id);
+        return true;
+    }
+    return false;
+}
+
+static void repick_dialog(cui_ctx *ui) {   /* an environment whose server was deleted: another of the list */
+    const struct ui_env *e = ui_env_find(V.repick);
+    bool open = e != NULL;
+    char title[256];
+    if (!e) { V.repick[0] = 0; return; }
+    TRF(title, sizeof title, env_repick_title, TS("name", e->name));
+    kit_dialog(ui, title, &open, .width = 420, .description = TR(env_repick_desc)) {
+        ui_server_field_home(ui, "env-repick", V.server, sizeof V.server, NULL);
+        kit_dialog_footer(ui) {
+            if (kit_button(ui, "cancel", TR(common_cancel), KIT_BUTTON_NEUTRAL, true)) open = false;
+            if (kit_button(ui, "go", TR(env_manage_save), KIT_BUTTON_PRIMARY, V.server[0] != 0)) { ui_env_set_server(V.repick, V.server); open = false; }
+        }
+    }
+    if (!open) V.repick[0] = 0;
+}
+
 static void connect_dialog(cui_ctx *ui) {
     kit_dialog(ui, TR(env_connect_title), &V.connect, .width = 460, .description = V.how ? TR(env_direct_desc) : TR(env_connect_desc)) {
 #ifdef YCODE_NPF
@@ -211,17 +261,33 @@ static void connect_dialog(cui_ctx *ui) {
             memset(route, 0, sizeof route);
             return;
         }
+        const ui_srv *srvs, *srv = NULL;
+        int nsrvs = ui_srv_home_list(&srvs), ev = 0;
+        for (int i = 0; i < nsrvs && !srv; i++) if (!strcmp(srvs[i].id, V.server)) srv = &srvs[i];
         cui_column(ui, .width = CUI_FILL, .gap = 8) {
+            if (nsrvs) {   /* one of the servers this computer knows (its settings' page): its address, key and password are the list's */
+                kit_text(ui, TR(env_connect_server), .small = true, .tone = KIT_TONE_DIM);
+                if (ui_server_field_home(ui, "env-server", V.server, sizeof V.server, TR(env_connect_by_hand))) {
+                    srv = NULL;
+                    for (int i = 0; i < nsrvs && !srv; i++) if (!strcmp(srvs[i].id, V.server)) srv = &srvs[i];
+                    if (!V.name[0] || !strcmp(V.name, V.auto_name)) yb_snprintf(V.name, sizeof V.name, "%s", srv ? srv->name : "");   /* (one typed stays) */
+                    yb_snprintf(V.auto_name, sizeof V.auto_name, "%s", srv ? srv->name : "");
+                }
+            }
             kit_text(ui, TR(env_connect_target), .small = true, .tone = KIT_TONE_DIM);
-            int ev = kit_input(ui, "env-target", V.target, sizeof V.target, .framed = true, .autofocus = V.focus, .placeholder = "user@host");
+            if (srv) {
+                char login[400];
+                yb_snprintf(login, sizeof login, "%s", srv->login);
+                kit_input(ui, "env-target-of", login, sizeof login, .framed = true, .disabled = true);
+            } else ev = kit_input(ui, "env-target", V.target, sizeof V.target, .framed = true, .autofocus = V.focus, .placeholder = "user@host");
             kit_text(ui, TR(env_connect_name), .small = true, .tone = KIT_TONE_DIM);
             kit_input(ui, "env-name", V.name, sizeof V.name, .framed = true, .placeholder = V.target[0] ? V.target : TR(env_connect_name_hint));
             V.focus = false;
-            if ((ev & CUI_SUBMITTED) && V.target[0]) { ui_env_add(V.name, V.target, true); V.connect = false; }
+            if ((ev & CUI_SUBMITTED) && V.target[0]) connect_ssh(NULL);
         }
         kit_dialog_footer(ui) {
             if (kit_button(ui, "cancel", TR(common_cancel), KIT_BUTTON_NEUTRAL, true)) V.connect = false;
-            if (kit_button(ui, "go", TR(env_connect_go), KIT_BUTTON_PRIMARY, V.target[0] != 0)) { ui_env_add(V.name, V.target, true); V.connect = false; }
+            if (kit_button(ui, "go", TR(env_connect_go), KIT_BUTTON_PRIMARY, srv || (!V.server[0] && V.target[0]))) connect_ssh(srv ? srv->id : NULL);
         }
     }
 }
@@ -295,6 +361,7 @@ void ui_env_dialogs(cui_ctx *ui) {
     if (M.askpass_seq && M.env[0]) askpass_dialog(ui);
     if (V.list) list_dialog(ui);
     if (V.connect) connect_dialog(ui);
+    if (V.repick[0]) repick_dialog(ui);
     if (M.env[0]) failed_dialog(ui);
     if (M.env[0] && yc_link_state() != YC_LINK_UP) cui_request_wakeup(ui, 0.25f);   /* the link's step changes with no event */
 }
@@ -370,6 +437,7 @@ static void env_row(cui_ctx *ui, const struct ui_env *e) {
     kit_setting_begin_ex(ui, "env", e->name, &(kit_setting_opts){ .description = desc });
     if (current) kit_text(ui, TR(env_current), .small = true, .tone = KIT_TONE_DIM);
     else if (kit_link(ui, "env-go", TR(env_switch))) ui_env_switch_soon(e->id);
+    if (!strncmp(e->route, "srv:", 4) && !e->server[0] && kit_link(ui, "env-repick", TR(env_repick))) { V.server[0] = 0; yb_snprintf(V.repick, sizeof V.repick, "%s", e->id); }
     if (kit_link(ui, "env-rename", TR(env_manage_rename))) {
         yb_snprintf(MG.editing, sizeof MG.editing, "%s", e->id);
         yb_snprintf(MG.name, sizeof MG.name, "%s", e->name);

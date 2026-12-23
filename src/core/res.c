@@ -7,6 +7,7 @@
 #include "core/core_internal.h"
 #include "core/fs/watch.h"
 #include "core/lanes.h"
+#include "core/ssh/ssh.h"
 #include "core/git/gitops.h"   /* YC_ERR_TRANSIENT */
 #include "os/env.h"
 #include "os/proc.h"
@@ -67,8 +68,7 @@ static const provider PROVIDERS[] = {
     { RK_WTSUMMARY, YC_LANE_GIT, true, yc_res_wtsummary, NULL, WATCH_NONE, ID_THREAD_FOLDER, 0 },   /* the delete dialog's */
     { RK_PROBLEMS, YC_LANE_BULK, true, yc_res_problems, NULL, WATCH_PARENT, ID_ROOT, 0 },   /* lint step 2: a file's, with a checker */
     { RK_THREADSEARCH, YC_LANE_DB, false, yc_res_threadsearch, NULL, WATCH_NONE, ID_NONE, 0 },   /* F3: the conversations' words (FTS5) */
-    { RK_BOT, YC_LANE_DB, false, yc_res_bot, NULL, WATCH_NONE, ID_NONE, 0 },
-    { RK_BOT_ACTIVITY, YC_LANE_DB, false, yc_res_bot_activity, NULL, WATCH_NONE, ID_NONE, 0 },   /* bot/bot.c: extra its home's project */
+    { RK_BOT_HOME, YC_LANE_DB, false, yc_res_bot_home, NULL, WATCH_NONE, ID_NONE, 0 },   /* bot/bothome.c: extra its project, its threads that wait and work */
     { RK_BOT_MEMORY, YC_LANE_IO, false, yc_res_bot_memory, NULL, WATCH_NONE, ID_NONE, 0 },   /* bot/memory.c: extra its home's folder */
     { RK_BGOUT, YC_LANE_IO, false, yc_res_bgout, NULL, WATCH_NONE, ID_NONE, 0 },   /* F5: a background task's output, its end */
     { RK_BGCMD, YC_LANE_IO, false, NULL, yc_res_bgcmd_now, WATCH_NONE, ID_NONE, 0 },   /* its command whole: in memory (state.c) */
@@ -100,6 +100,14 @@ static const provider PROVIDERS[] = {
     { RK_TEXT_TRANSLATION, YC_LANE_IO, false, NULL, yc_res_seltr_now, WATCH_NONE, ID_NONE, 0 },   /* agent/seltr.c: in memory */
     { RK_PROMPTS, YC_LANE_DB, false, yc_res_prompts, NULL, WATCH_NONE, ID_NONE, 0 },
     { RK_BROWSE, YC_LANE_IO, false, yc_res_browse, NULL, WATCH_NONE, ID_NONE, 0 },
+    { RK_SERVERS, YC_LANE_IO, false, NULL, yc_res_servers_now, WATCH_NONE, ID_NONE, 0 },   /* plan 22 (ssh/servers.c): in memory */
+    { RK_HOME_SERVERS, YC_LANE_IO, false, NULL, yc_res_servers_now, WATCH_NONE, ID_NONE, 0 },   /* ... the same, asked of the window's own core */
+    { RK_SERVER, YC_LANE_IO, false, NULL, yc_res_server_now, WATCH_NONE, ID_NONE, 0 },
+    { RK_SRVDIR, YC_LANE_NET, true, NULL, yc_res_srvdir_now, WATCH_NONE, ID_NONE, 0 },   /* ssh/sshfile.c: over SSH */
+    { RK_SRVXFERS, YC_LANE_IO, false, NULL, yc_res_srvxfers_now, WATCH_NONE, ID_NONE, 0 },
+    { RK_SSHCONF, YC_LANE_IO, false, yc_res_sshconf, NULL, WATCH_NONE, ID_NONE, 0 },   /* ~/.ssh/config's names: extra the ones there */
+    { RK_SSHADDR, YC_LANE_NET, true, yc_res_sshaddr, NULL, WATCH_NONE, ID_NONE, 0 },   /* `ssh -G` */
+    { RK_SRVLOG, YC_LANE_DB, false, yc_res_srvlog, NULL, WATCH_NONE, ID_NONE, 0 },   /* ssh/srvlog.c */
     { RK_DEVICES, YC_LANE_IO, false, NULL, yc_res_devices_now, WATCH_NONE, ID_NONE, 0 },   /* batch 9: in memory */
     { RK_TERMS, YC_LANE_IO, false, NULL, yc_res_terms_now, WATCH_NONE, ID_ROOT, 0 },   /* a root's shells (term/termhost.c): in memory */
     { RK_REMOTE, YC_LANE_IO, false, NULL, yc_res_remote_now, WATCH_NONE, ID_NONE, 0 },   /* batch 9 (remote/browse.c): a folder's folders */   /* Up in the composer (state.c) */   /* update/update.c: in memory */        /* batch 13 (usage/quota.c): in memory; invalidated as answers come */   /* S6 (fs/themes.c: its own watch) */   /* a bot's automations and runs (bot/auto.c) */
@@ -540,9 +548,10 @@ static void compute(entry *e) {
              : e->key.kind == RK_BACKUP ? yc_backup_old_ids(folder)
              : e->key.kind == RK_BOT_MEMORY ? yc_memory_extra(e->key.id)
              : e->key.kind == RK_PROJECT_ICON ? yc_project_icon_extra(e->key.id)   /* (the project's record is the loop's) */
-             : e->key.kind == RK_BOT_ACTIVITY ? yc_bot_activity_extra(e->key.id)
+             : e->key.kind == RK_BOT_HOME ? yc_bot_home_extra(e->key.id)
              : e->key.kind == RK_SKILLS ? yc_skills_dirs(folder)   /* (the agent catalog is the loop's) */
              : e->key.kind == RK_MCP ? yc_mcp_extra(folder)        /* (the library is the loop's) */
+             : e->key.kind == RK_SSHCONF ? yc_srv_aliases()
              : e->key.kind == RK_USAGE || e->key.kind == RK_USAGE_HEAT ? yc_usage_extra()
              : e->key.kind == RK_BGOUT ? yc_bg_output_path(e->key.id, e->key.path) : NULL;   /* a backup: its folder's threads, for their old ones */
     j->s.to = e->clients;   /* a streamed kind: its batches to the subscribers of now */

@@ -62,7 +62,7 @@ enum {
     EV_TERM_DATA,      /* thread: the root (EV_PROJECT i1, EV_THREAD i3) whose shell it is, not a thread; i3 the terminal (0..YC_TERMS-1), seq its shell's generation (CMD_TERM_OPEN's), s1 bytes (i1 of them),
                           ver the offset of the first of them in the shell's output (CMD_TERM_ACK answers with offsets) */
     EV_TERM_EXIT,      /* thread the root, i3 the terminal, seq its generation, i1 exit status; s1 why it never ran (a YC_T text: its
-                        * worktree not made, the OS's words), NULL: it ran and ended; i2 1: closed (a client's CMD_TERM_CLOSE, or its
+                        * worktree not made, the OS's words), NULL: it ran and ended; ver a server's: YC_SSH_* why; i2 1: closed (a client's CMD_TERM_CLOSE, or its
                         * folder gone), not ended by itself: every window's tab of it goes */
     EV_FILE_SAVED,     /* thread the root, s1 path, i1 1 saved, s2 error text when not */
     EV_UI_STATE,       /* s1 the JSON the UI saved last time (CMD_UI_STATE_SAVE), after the projects and threads; not sent when there is none.
@@ -105,7 +105,8 @@ enum {
     EV_BOT,            /* a bot (core/bot/bot.c, docs/design/bot/bot.md), to every client: ver its id, project its folder's project
                           (0 while the folder is made), s1 its name, s2 its agent, s3 its folder, i1 1 paused, i2 its soonest
                           automation's time (Unix minutes; 0 none, or paused), i3 bits: 1 a run of it going, 2 an automation of it on, 4 shown as a bot
-                          (bots.enabled on and its role a bot: 12-10), 8-15 memory lines waiting for the owner, 16-23 its home's threads waiting for the owner; thread its main
+                          (bots.enabled on: 12-10), 8-15 memory lines waiting for the owner, 16-23 the rest waiting for them, seq the same apart (bits: 0-7
+                          requests of its conversations and what they sent out, 8-15 questions and proposals, 16-23 automations stopped by failures); thread its main
                           conversation (0 none; docs/design/bot/page.md), s4 the bot (role) whose home it is */
     EV_BOT_GONE,       /* ver the bot's id: deleted (its project goes by EV_PROJECT_GONE) */
     EV_SKILL_STAGED,   /* batch 8 J31: s1 the staged folder, s2 its name, s3 its SKILL.md (8 KB), s4 where it goes, i1 1 the
@@ -163,6 +164,17 @@ enum {
                           token is a secret: never logged, kept by no one but the asking client */
     EV_DESK_VIEWED,    /* plan 19: this machine's desktop viewed now by i1 devices (0: nobody), to the tray (its menu's mark); the
                           windows read RK_DESK instead */
+    EV_BOT_NOTE,       /* batch 21 (docs/design/bot/assistant.md BT4, BT7): a bot has something its owner should know now, to every
+                          client: ver the bot, project its folder's, thread where (0 none), s1 a line, s2 more (both may be a
+                          YC_T id with its words), i1 a toast's tone, i2 1 it asks something (ask_owner). A window looking elsewhere posts
+                          it as a system notification */
+    EV_SRV_ASK,        /* plan 22 (docs/design/remote/servers.md SV5): a server's connection asks, to the clients that may answer
+                          (full): seq its number, i2 1 open, 0 over (answered elsewhere, its connection gone): the dialog goes;
+                          open: i1 YC_SSH_ASK_* (proto/sshtext.h), s1 the server, s2 ssh's words, s3 JSON {server, login, title (the
+                          conversation's), command, user, host, path, type, print, again (the answer before was not taken)} */
+    EV_SRV_LINK,       /* plan 22 (servers.md SV15): CMD_SRV_LINK BEGIN's answer, to that window: seq as asked; i1 1: s1 ssh's arguments
+                          (options, the target last), s2 the environment's entries for its askpass, \x1f between each; i1 0: i2 why
+                          (YC_SSH_*), s1 ssh's line or a YC_T id (may be NULL) */
     EV_KINDS           /* not a kind: the count, for proto/route.c's table */
 };
 
@@ -204,7 +216,8 @@ enum {
                               thread; i3 the terminal (0..YC_TERMS-1), i1 cols, i2 rows, seq the UI's generation for it: echoed in its
                               events, so an old shell's exit is not taken for the one that replaced it; s1 a command line to run
                               instead of the shell (a run configuration), s2 its folder (relative), s3 its environment (as EV_RUN_CONFIGS);
-                              ver the offset of its output the client holds; s4 the run configuration's name (RK_TERMS). A shell
+                              ver the offset of its output the client holds; s4 the run configuration's name (RK_TERMS). s1 NULL and s2
+                              a server's id (RK_SERVERS): its terminal, ssh there (plan 22). A shell
                               running there already is not opened again: the
                               client is attached to it and sent what it lacks of the last YC_TERM_RING bytes (core/term/termhost.c) */
     CMD_RUN_CONFIGS,       /* thread the root: to edit them, .ycode/run.json written first when there is none; EV_RUN_CONFIGS */
@@ -269,7 +282,7 @@ enum {
                               (its waiting message goes then); a stop (CMD_CANCEL) while it is made cancels it */
     CMD_REVEAL,            /* s1 a folder (a worktree no thread uses: it has no root), shown in the file manager */
     CMD_BOT_CREATE,        /* s1 its name (yc_bot_name_ok), s2 its agent, s3 who it is (its background): a bot made with its home (folder,
-                              project); or s4 a bot's (role's) id: a home made for that one (J7) */
+                              project); i1 YC_BOTNEW_*, s4 its owner's language ("zh-CN"), for MEET */
     CMD_BOT_DELETE,        /* ver the bot: its record and project go, its folder to the trash */
     CMD_BOT_PAUSE,         /* ver the bot, i1 1 paused: its triggers off (what falls due meanwhile is caught up or missed after) */
     CMD_BOT_HOME_NEW,      /* ver the bot: its main conversation set aside (kept, in its list); the next one its draft makes is the new one,
@@ -302,7 +315,7 @@ enum {
     CMD_RAISE,             /* batch 11: s1 as EV_RAISE's: the windows connected are asked to come to the front */
     CMD_CONTINUE,          /* batch 12 J50: thread, cut off when ycode quit: its session resumed and told to go on */
     CMD_INTERRUPTED,       /* batch 12 J50, the core's own (deferred until its items are in): a thread found cut off at start */
-    CMD_BOT_CHANNEL,       /* bot step 3: ver the bot, i1 1 deletes, s1 JSON {id (0 new), kind, token (set only), owner, members [ids], enabled} (chanhost.c) */
+    CMD_BOT_CHANNEL,       /* bot step 3: ver the bot, i1 1 deletes, s1 JSON {id (0 new), kind, fields {key: text or bool} (a secret: set only), owner, members [ids], enabled} (chanhost.c) */
     CMD_BOT_LIMITS,        /* batch 12 J51: ver the bot, s1 its home's unattended settings, JSON {auto, still_ask [..], resume, turns, minutes,
                               tokens_k} (0: the setting's); EV_BOT's blob has them back */
     CMD_HANDBACK,          /* batch 12 J53: thread, one the person took over: driven again by the thread that started it, which is
@@ -358,6 +371,22 @@ enum {
                               capped by the client's grade: VIEW sees only), s2 the viewer's device name */
     CMD_DESK,              /* plan 19, this machine's windows only: i1 YC_DESK_*: ALLOW i2 1/0 (the remote desktop allowed here),
                               DROP (every viewer's session ended) */
+    CMD_BOT_ANSWER,        /* batch 21 BT7: ver what a bot asked (RK_BOT's asks), i1 YC_ANSWER_*: REPLY i2 one of its options (-1 none), s1 the
+                              owner's own words then; DISMISS a question not answered; ACCEPT, REFUSE an automation it wants made,
+                              changed or deleted */
+    CMD_SRV,               /* plan 22: the servers this core's machine knows (core/ssh/servers.c), i1 YC_SRV_*: SET s1 JSON {id (the
+                              client's own new one: letters and digits, or a server's), then the fields that change: name, alias,
+                              user, host, port, auth, key, jump, group, tag, level, sudo_ask, write_ask, own_ssh, note, rules,
+                              projects}; DELETE s1 its id; IMPORT s1 JSON [a Host name of the ssh configuration, ...], s2 a group;
+                              TEST s1 its id (RK_SERVER's "test" shows it); STOP s1 its id; FORGET s1 its id: its password */
+    CMD_SRV_ANSWER,        /* plan 22: EV_SRV_ASK's: seq its number, i1 1 answered (s1, never logged or kept), 0 cancelled; i2 1 kept in the
+                              core's memory until it ends */
+    CMD_SRV_LINK,          /* plan 22 SV15, to the window's own core: its ssh link to a server (an environment "srv:<id>"), seq the link's
+                              attempt, i1 YC_SRV_LINK_*: BEGIN s1 the server (EV_SRV_LINK answers), IN logged in, END s1 ssh's last words,
+                              i2 its exit status (0: ended by the person) */
+    CMD_SRV_FILE,          /* plan 22 step 4 (core/ssh/sshfile.c): files on a server, i1 YC_SRVF_*: UPLOAD s1 the server's id, s2 the path there, s3
+                              the one on this core's machine, i2 1 replaces what is there; DOWNLOAD the same the other way; MKDIR s2; RENAME s2 to
+                              s3; REMOVE s2 (a file, a link, an empty folder); STOP i2 a transfer's id; CLEAR i2 an ended one's, 0 all */
     CMD_KINDS              /* not a kind: the count, for proto/route.c's scope table */
 };
 
@@ -372,8 +401,18 @@ enum { YC_STORE_KEEP = 1, YC_STORE_DELETE, YC_STORE_RESTORE, YC_STORE_TRASH };  
 /* a bot's memory (core/bot/memory.c): who changed it (a history row's "by"); the window's edits (CMD_BOT_MEMORY) */
 enum { YC_MEMBY_OWNER, YC_MEMBY_BOT, YC_MEMBY_AUTO, YC_MEMBY_AGENT, YC_MEMBY_UNDO, YC_MEMBY_TIDY, YC_MEMBY_CHANNEL, YC_MEMBY_INTERRUPTED };
 enum { YC_MEMCMD_ACCEPT, YC_MEMCMD_DROP, YC_MEMCMD_EDIT, YC_MEMCMD_FORGET, YC_MEMCMD_UNDO, YC_MEMCMD_TIDY, YC_MEMCMD_TIDY_AUTO };   /* TIDY: now; TIDY_AUTO i2 1 each night */
+/* what a bot asks its owner (core/bot/asks.c; RK_BOT's asks): a question of its own, or an automation it may not make, change or
+ * delete by itself; how it stands; how it is answered (CMD_BOT_ANSWER) */
+enum { YC_ASK_QUESTION, YC_ASK_AUTO,
+       YC_ASK_PURPOSE };   /* BT9: who it is, in words of its own (detail) */
+enum { YC_BOTNEW_MEET = 1, YC_BOTNEW_NUMBER = 2 };   /* CMD_BOT_CREATE's i1: it speaks first; its name is nobody's choice: a number after it when taken */
+enum { YC_ASKED_OPEN, YC_ASKED_ANSWERED, YC_ASKED_REFUSED, YC_ASKED_EXPIRED, YC_ASKED_GONE };   /* ANSWERED: an automation's: done as asked; REFUSED: a question's: dismissed */
+enum { YC_ANSWER_REPLY, YC_ANSWER_DISMISS, YC_ANSWER_ACCEPT, YC_ANSWER_REFUSE };
 enum { YC_BOTRUN_RUNNING, YC_BOTRUN_DONE, YC_BOTRUN_FAILED, YC_BOTRUN_MISSED, YC_BOTRUN_SKIPPED, YC_BOTRUN_UNKNOWN, YC_BOTRUN_LIMITED,
-       YC_BOTRUN_INTERRUPTED };   /* J50: cut off when the app went, not gone on with (its bot's "go on after a restart" off) */
+       YC_BOTRUN_INTERRUPTED,     /* J50: cut off when the app went, not gone on with (its bot's "go on after a restart" off) */
+       YC_BOTRUN_CAPPED,          /* BT4: reached its turns, minutes or tokens: stopped, its workers with it */
+       YC_BOTRUN_UNCHANGED };     /* BT6: its check said the same as last time: nobody woken (one row, its time moved on) */
+#define YC_AUTO_FAILS 3           /* BT4: an automation's failures in a row: it stops itself, and is among what waits for its owner */
 
 /* CMD_QUEUE's ops. CMD_PROMPT while a turn runs queues the message, or (i1 1) steers it into the turn when
  * the agent can (Claude Code, Codex; not a "/" command), queued when it cannot */
@@ -427,6 +466,12 @@ enum { YC_BG_END_LEFT, YC_BG_END_DONE, YC_BG_END_FAILED, YC_BG_END_TIMEOUT, YC_B
  * the option "answers:" and a JSON object, each question's id to its answers (strings: the labels chosen, or what was typed),
  * or "answer:" and one label (the first question's, from the thread list's row), or YC_QUESTION_SKIP */
 #define YC_QUESTIONS_KEY "ycode.questions"
+/* plan 22 (servers.md SV7): a request of the core's own, before an agent does something on a server: its text is {this: {server,
+ * login, tag (YC_SRV_TAG_*), kind (YC_SRVLOG_EXEC, _INPUT), command (whole; what cannot be seen written out), cwd, why (the
+ * agent's words), sudo; an input's: into (the command it goes to), eof; a file's (_UPLOAD, _DOWNLOAD): local, remote, size,
+ * over (it replaces one; command: the two paths)}}; in EV_SUMMARY's s3 whole (YC_ASK_QUESTIONS at most).
+ * Never answered by YCode for the person */
+#define YC_SRV_ASK_KEY "ycode.server"
 #define YC_QUESTIONS 8            /* questions in one request; the rest dropped */
 #define YC_QUESTION_OPTIONS 16    /* a question's options; the rest dropped */
 #define YC_ASK_QUESTIONS 32768    /* EV_SUMMARY s3 of a request with questions: the form whole (descriptions dropped, then the last
@@ -479,6 +524,21 @@ enum { YC_DESK_ALLOW = 0, YC_DESK_DROP, YC_DESK_INSTALL, YC_DESK_UNINSTALL };   
 #define YC_DESK_SERVICE "ycode-desk"              /* plan 19 D6: the remote desktop's Windows service */
 #define YC_DESK_GRANTS_PIPE "ycode-desk-grants"   /* its session process's pipe for the core's grants (Windows: the named pipe of it) */
 #define YC_ROOT_HOME (-1)   /* plan 19: a terminal's root that is the core's user's home folder (the remote desktop's page): no project's */
+/* plan 22 (docs/design/remote/servers.md): CMD_SRV's i1, and a server's fields */
+enum { YC_SRV_SET = 1, YC_SRV_DELETE, YC_SRV_IMPORT, YC_SRV_TEST, YC_SRV_STOP, YC_SRV_FORGET };
+enum { YC_SRV_LINK_BEGIN = 1, YC_SRV_LINK_IN, YC_SRV_LINK_END };   /* CMD_SRV_LINK's i1 */
+enum { YC_SRVF_UPLOAD = 1, YC_SRVF_DOWNLOAD, YC_SRVF_MKDIR, YC_SRVF_RENAME, YC_SRVF_REMOVE, YC_SRVF_STOP, YC_SRVF_CLEAR };   /* CMD_SRV_FILE's i1 */
+enum { YC_SRVX_WAITING = 0, YC_SRVX_RUNNING, YC_SRVX_DONE, YC_SRVX_FAILED, YC_SRVX_STOPPED };   /* RK_SRVXFERS' state */
+enum { YC_SRV_AUTH_AUTO = 0, YC_SRV_AUTH_PASSWORD, YC_SRV_AUTH_KEY, YC_SRV_AUTHS };
+enum { YC_SRV_TAG_NONE = 0, YC_SRV_TAG_TEST, YC_SRV_TAG_PRODUCTION, YC_SRV_TAGS };
+enum { YC_SRV_LEVEL_OFF = 0, YC_SRV_LEVEL_ASK, YC_SRV_LEVEL_READ, YC_SRV_LEVEL_ALL, YC_SRV_LEVELS };   /* what agents may do on it (SV7) */
+enum { YC_SRV_OWN_TELL = 0, YC_SRV_OWN_REFUSE, YC_SRV_OWNS };   /* an agent's own `ssh` to it (SV11) */
+enum { YC_SRV_TEST_NONE = 0, YC_SRV_TEST_CONNECTING, YC_SRV_TEST_OK, YC_SRV_TEST_FAILED };
+/* RK_SRVLOG's kind, status, by */
+enum { YC_SRVLOG_TEST = 1, YC_SRVLOG_EXEC, YC_SRVLOG_INPUT, YC_SRVLOG_UPLOAD, YC_SRVLOG_DOWNLOAD, YC_SRVLOG_LIST, YC_SRVLOG_TERMINAL, YC_SRVLOG_FILE, YC_SRVLOG_LINK };   /* LINK: a remote environment's connection */
+enum { YC_SRVLOG_RUNNING = 0, YC_SRVLOG_DONE, YC_SRVLOG_FAILED, YC_SRVLOG_STOPPED, YC_SRVLOG_REFUSED, YC_SRVLOG_UNKNOWN, YC_SRVLOG_STATES };
+enum { YC_SRVLOG_BY_PERSON = 1, YC_SRVLOG_BY_READONLY, YC_SRVLOG_BY_RULE, YC_SRVLOG_BY_LEVEL, YC_SRVLOG_BY_NOBODY };
+#define YC_SRVLOG_PAGE 50
 enum { YC_REMOTE_APPLY = 0, YC_REMOTE_ENABLE, YC_REMOTE_DISABLE, YC_REMOTE_KEY, YC_REMOTE_SHARE, YC_REMOTE_PLATFORM, YC_REMOTE_CLAIM, YC_REMOTE_LINK, YC_REMOTE_PROBE, YC_REMOTE_RELAY, YC_REMOTE_FETCH };   /* FETCH: s1 a platform's address, its config fetched and compared (EV_REMOTE_KEY i1 4; core/remote/platfetch.c) */   /* RELAY: s1 the account's relay node choice ("" automatic; the helper, the platform) */   /* PROBE: the relay nodes measured again (the helper; RK_REMOTE "nodes") */   /* CLAIM: s1 a claim code (this host to the account that made it); LINK: the same by the browser (EV_REMOTE_KEY i1 2 the page and its code, i1 3 over) */   /* SHARE: a share code (s1 its label); PLATFORM: s1 a platform's config, this host on it (NULL: none) */   /* CMD_REMOTE's i1 (ENABLE i2 a port, 0 the one set) */
 #define YC_DEVICES 256   /* devices remembered; past it the one seen longest ago goes */
 #define YC_BROWSE_MAX 2000    /* RK_BROWSE's folders listed; past them counted */
@@ -520,7 +580,7 @@ enum {
                           the hits in batches as they are found, RES_SNAP then RES_DELTAs, each line "path \t line \t col \t len \t at \t text"
                           (core/fs/search.c); the last batch ends with the line "\tdone". A new query is a new key: letting go of
                           the old one stops its search */
-    RK_AGENTOPTS,      /* path "agent" or "agent \t model", id a thread or 0 (a draft): the options worked out for it (JSON, as
+    RK_AGENTOPTS,      /* path "agent" or "agent \t model", id a thread or 0 (a draft; n the bot whose home it is in): the options worked out for it (JSON, as
                           EV_CONFIG's) from the agent's catalog (probed or reported), the thread's choices and the person's last
                           picks (catalog.c): what a draft, an old thread or a switch not made yet shows. "pick:" the person's last
                           agent; "cmds:<agent>", "limits:<agent>" what its sessions reported (agents.c) */
@@ -539,7 +599,7 @@ enum {
                           a line each: "line \t col \t len \t level \t rule \t source \t text" (syntax/lint.h's; 0-based), by line */
     RK_THREADSEARCH,   /* path a query (3 characters at least), id a thread (its matches, in order: the conversation's find bar) or 0
                           (every thread's, best first, 3 each: the thread list's search); a line each: "thread \t seq \t snippet" (F3) */
-    RK_BOT,            /* id a bot: JSON {automations: [{id, name, prompt, schedule, grace, enabled, next, precheck, last_status,
+    RK_BOT,            /* (before batch 21: RK_BOT_HOME has it all; not computed) id a bot: JSON {automations: [{id, name, prompt, schedule, grace, enabled, next, precheck, last_status,
                           last_at}], runs: [{id, automation, name, thread, due, started, ended, status (YC_RUN_*), note}]} (newest 50) */
     RK_BGOUT,          /* id a thread, path a background task's id: the end of its output file (YC_BGOUT_TAIL bytes), as its agent
                           named it (F5; Claude Code's background shells) */
@@ -554,10 +614,11 @@ enum {
                           a bare repository, no commit yet, git older than 2.17) */
     RK_STASHES,        /* F7's stash: id a root: "stash@{N} \t time \t message" a line (YC_STASH_MAX at most); RK_COMMIT shows one */
     RK_THEMES,         /* S6: <data>/themes' files, "name \t length \n bytes" each (length -1: too large, no bytes); "more \t N \n" past 30 */
-    RK_BOT_ACTIVITY,   /* id a bot (its home): JSON [{at, kind (0 an automation's run, 1 a memory change, 2 work sent out), title, status
+    RK_BOT_ACTIVITY,   /* (before batch 21: RK_BOT_HOME; not computed) id a bot (its home): JSON [{at, kind (0 an automation's run, 1 a memory change, 2 work sent out), title, status
                           (YC_BOTRUN_*, YC_MEMBY_*), thread, added, removed}], newest first, at most 100 (docs/design/bot/page.md) */
-    RK_BOT_CHANNELS,   /* id a bot: JSON [{id, kind, state (YC_CH_*), enabled, token (bool: set), owner, members [ids], pending {id, name}
-                          (the first to write privately with no owner yet: to confirm), requests [{id, name, at}], events, sent}] (bot/chanhost.c) */
+    RK_BOT_CHANNELS,   /* id a bot: JSON {kinds: [{id, name, note, person, fields [{key, label, hint, kind (text, secret, switch), required}]}] (the
+                          channels there are), channels: [{id, kind, state (YC_CH_*), enabled, complete, fields {key: its text, or a bool (a secret: set)}, owner, members [ids], pending {id, name}
+                          (the first to write privately with no owner yet: to confirm), requests [{id, name, at}], events, sent}]} (bot/chanhost.c) */
     RK_BOT_MEMORY,     /* id a bot (its home): JSON {facts: [{line, text, kind, owner, marked, from}], more, tidy, tidying, pending: [{id, at, label, line, text, kind}],
                           history: [{id, at, by (YC_MEMBY_*), label, thread, added, removed (lines), undone}]} (the newest 50) */
     RK_ATTACHIMAGE,    /* path a picture attached to a message (absolute: pasted into the data folder, or chosen anywhere), n the longest
@@ -629,6 +690,32 @@ enum {
                           everywhere. Ended ones are not in it (a window's tab of one stays, with its output) */
     RK_DESK,           /* plan 19 (core/remote/desk.c): this machine's remote desktop, JSON {allow, can (this machine can be
                           viewed: macOS, Windows), running (its agent), why (given up on, "" none), viewers: [{name, grant}]} */
+    RK_BOT_HOME,       /* batch 21 BT8 (core/bot/bothome.c): id a bot: JSON {automations: [{id, name, prompt, schedule, grace, enabled, next, precheck,
+                          runs_in, auto, agent, model, effort, last_status (YC_BOTRUN_*, -1 none), last_at, last_note, at, until, once, check_when,
+                          fails, permission}], asks: [{id, kind (YC_ASK_*), thread, question, detail, options, payload, state (YC_ASKED_*), answer,
+                          created, answered}] (the open ones first), memory: [{id, at, label, line, text, kind}] (lines waiting), waits: [threads
+                          with a request: EV_SUMMARY's ask], doing: [threads working], recent: [{at, kind (0 a run, 1 a memory change, 2 work
+                          sent out), title, status, thread, note, times, added, removed}] (newest first, 100)} */
+    RK_SERVERS,        /* plan 22 (core/ssh/servers.c): JSON {servers: [{id, name, alias, login, auth, key, jump (its name), group, tag, level,
+                          projects (how many), last_at, password (one is in memory), test (YC_SRV_TEST_*)}], machine, broken (the file
+                          could not be read: left alone)}, by group and name */
+    RK_SERVER,         /* plan 22: path a server's id: its fields as CMD_SRV SET has them, and login, user_now, host_now, port_now, key_now
+                          (as ssh resolves them, once known), keyprint (its host key in known_hosts), last_at, password, test {state,
+                          why (YC_SSH_*), line, print, os, who, sudo (1 none, 2 asks, 3 free), at, ms, keyprint}. RES_ERROR: gone */
+    RK_SSHCONF,        /* plan 22: the names in ~/.ssh/config: JSON {path, found, names: [{name, have}], more, match_exec, cut} */
+    RK_SSHADDR,        /* plan 22: path one of those names: what `ssh -G` says it is: JSON {login, key, keys, jump, proxy, error} */
+    RK_SRVLOG,         /* plan 22 (core/ssh/srvlog.c): what was done on the servers, newest first, n the page (YC_SRVLOG_PAGE); path its
+                          filters, "server=<id>", "q=<words>", "status=<n>" (\x1f between), or "id=<row>" that one with its output:
+                          JSON {rows: [{id, at, server, name, login, thread, title, turn, kind, text, cwd, sudo, by, status, exit,
+                          ms, bytes, note, head, tail}], more} (core/ssh/ssh.h YC_SRVLOG_*) */
+    RK_HOME_SERVERS,   /* plan 22 SV15: RK_SERVERS of this computer's core, whichever environment is current (proto/route.h
+                          yc_res_home_kind): the servers an SSH environment may be on */
+    RK_SRVDIR,         /* plan 22 step 4 (core/ssh/sshfile.c): path "<server's id> \x1f <folder>" ("": the login's home): that folder on the
+                          server, proto/browse.h's lines (the path as the server resolves it first; a link to a folder is a folder).
+                          Listed over SSH each time it is asked for. A client with the FULL grade's only */
+    RK_SRVXFERS,       /* ... the files being sent and fetched, and the last ones done: JSON {list: [{id, server, name, thread (an agent's:
+                          its conversation), up, remote, local, size, bytes, state (YC_SRVX_*), secs, error, exists (it failed because of
+                          a file with that name), left (a part of it still on the server)}], going (how many are not over)} */
     RK_KINDS
 };
 #define YC_FILEHEAD_MAX (1u << 20)

@@ -14,6 +14,7 @@
  * ui_settings_open takes), one after another (Editor and Files) or as tabs over the body, outside
  * its scroll (Agents: CLIs, Accounts, Usage, Roles). */
 #include "ui/ui_internal.h"
+#include "ui/servers.h"
 #include "syntax/syntax.h"
 #include "client/res.h"
 #include "os/autostart.h"
@@ -136,8 +137,10 @@ static const struct { int title; const char *icon; } PAGES[SET_PAGES] = {
     [SET_PAGE_PERMISSIONS] = { TR_settings_page_permissions, CUI_ICON_SHIELD },
     [SET_PAGE_KEYS] = { TR_settings_page_keys, CUI_ICON_KEYBOARD },
     [SET_PAGE_ABOUT] = { TR_settings_page_about, CUI_ICON_INFO },
-    [SET_PAGE_REMOTE] = { TR_settings_page_remote, CUI_ICON_SERVER },   /* batch 9: views/remoteview.c */
-    [SET_PAGE_ENVS] = { TR_settings_page_envs, CUI_ICON_SERVER },       /* views/envview.c: the environments this computer reaches */
+    [SET_PAGE_SERVERS] = { TR_settings_page_servers, CUI_ICON_SERVER },   /* plan 22: views/serversview.c */
+    [SET_PAGE_SRVLOG] = { TR_settings_tab_srvlog, CUI_ICON_SERVER },
+    [SET_PAGE_REMOTE] = { TR_settings_page_remote, CUI_ICON_MONITOR },   /* batch 9: views/remoteview.c */
+    [SET_PAGE_ENVS] = { TR_settings_page_envs, CUI_ICON_MONITOR },       /* views/envview.c: the environments this computer reaches */
 };
 
 /* the left column: each entry its pages (-1 ends), as tabs or one after another; `tab` the page a tab names
@@ -151,7 +154,8 @@ static const struct { int title; const char *icon; bool tabs; int pages[NAV_MAX_
     { TR_settings_page_terminal, CUI_ICON_SQUARE_TERMINAL, false, { SET_PAGE_TERMINAL, -1 } },
     { TR_settings_page_skills_mcp, CUI_ICON_LAYERS, true, { SET_PAGE_SKILLS, SET_PAGE_MCP, -1 } },
     { TR_settings_page_git, CUI_ICON_GIT_BRANCH, false, { SET_PAGE_GIT, SET_PAGE_STORAGE, -1 } },
-    { TR_settings_page_remote, CUI_ICON_SERVER, true, { SET_PAGE_REMOTE, SET_PAGE_ENVS, -1 } },
+    { TR_settings_page_servers, CUI_ICON_SERVER, true, { SET_PAGE_SERVERS, SET_PAGE_SRVLOG, -1 } },
+    { TR_settings_page_remote, CUI_ICON_MONITOR, true, { SET_PAGE_REMOTE, SET_PAGE_ENVS, -1 } },
     { TR_settings_page_keys, CUI_ICON_KEYBOARD, false, { SET_PAGE_KEYS, -1 } },
     { TR_settings_page_about, CUI_ICON_INFO, false, { SET_PAGE_ABOUT, -1 } },
 };
@@ -170,9 +174,7 @@ static int nav_of(int page) {
     return 0;
 }
 
-static int page_title(int page) {   /* (12-10: with bots off the Roles page is the roles') */
-    return page == SET_PAGE_ROLES && !ui_bots_on() ? TR_settings_page_roles_plain : PAGES[page].title;
-}
+static int page_title(int page) { return PAGES[page].title; }
 static int tab_title(int page) { return page == SET_PAGE_AGENTS ? TR_settings_tab_clis : page == SET_PAGE_REMOTE ? TR_settings_tab_remote_host : page_title(page); }
 
 static struct {
@@ -1406,6 +1408,14 @@ static void page_body(cui_ctx *ui, int page) {
     else if (page == SET_PAGE_ENVS) ui_envs_page(ui);
 }
 
+/* a page that fills the body itself: a list of its own that scrolls, with what stays above it */
+static bool own_body(cui_ctx *ui, int page) {
+    if (page == SET_PAGE_SERVERS) ui_servers_page(ui);
+    else if (page == SET_PAGE_SRVLOG) ui_srvlog_page(ui);
+    else return false;
+    return true;
+}
+
 /* a tabbed entry's tabs, under the breadcrumb and outside the body's scroll (always seen) */
 static void tabs(cui_ctx *ui, int n) {
     const char *labels[NAV_MAX_PAGES];
@@ -1450,11 +1460,14 @@ void ui_settings_window(cui_ctx *ui) {
                 cui_row(ui, .width = CUI_FILL, .height = CUI_PX(HEADER_H), .align = CUI_ALIGN_CENTER, .pad_left = BODY_PAD, .pad_right = 12) {
                     char path[160];
                     page_path(V.page, path, sizeof path);
+                    const char *server = V.page == SET_PAGE_SERVERS && !searching ? ui_servers_shown() : NULL;   /* (one server's details: its way back is in the page) */
+                    if (server) yb_snprintf(path, sizeof path, "%s \xe2\x80\xba %.100s", TR(settings_page_servers), server);
                     kit_breadcrumb(ui, TR(settings_title), searching ? TR(settings_search_results) : path);
                     if (kit_tool(ui, "settings-close", KIT_TOOL_CLOSE, false, true, 0, TR(settings_close), KIT_BUTTON, KIT_BUTTON)) V.open = false;
                 }
                 int n = nav_of(V.page);
-                if (!searching && NAV[n].tabs) tabs(ui, n);
+                if (!searching && NAV[n].tabs && !(V.page == SET_PAGE_SERVERS && ui_servers_shown())) tabs(ui, n);
+                if (!searching && (V.page == SET_PAGE_SERVERS || V.page == SET_PAGE_SRVLOG)) { V.overflow = 0; own_body(ui, V.page); continue; }
                 if (V.jump > 0) { cui_scroll_jump(ui, "settings-body", V.jump); V.jump = 0; }
                 cui_scroll_info si = cui_scroll_get(ui, "settings-body");
                 V.overflow = si.content_w > si.view_w + 0.5f ? si.content_w - si.view_w : 0;

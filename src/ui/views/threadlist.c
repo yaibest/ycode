@@ -500,7 +500,7 @@ static bool thread_row(cui_ctx *ui, ui_thread *t, int group, time_t now) {
         }
         if (r.hovered && two && (t->ask_title || t->ask_detail)) {   /* the whole request */
             char tip[YC_ASK_DETAIL + 300];
-            const char *detail = ui_ask_is_form(t) ? NULL : t->ask_detail;   /* questions: the first one's text (the title) */
+            char *detail = ui_ask_words(t);
             char said[512];   /* its first paragraph the core's words (agy's review, batch 15): in the interface's language */
             if (detail && detail[0] == '\x01') {
                 const char *gap = strstr(detail, "\n\n");
@@ -509,10 +509,11 @@ static bool thread_row(cui_ctx *ui, ui_thread *t, int group, time_t now) {
                 yb_snprintf(tip, sizeof tip, "%s\n%s%s", t->ask_title ? yc_tr_core_rot(t->ask_title) : "", said, gap ? gap : "");
             } else
                 yb_snprintf(tip, sizeof tip, "%s%s%s", t->ask_title ? yc_tr_core_rot(t->ask_title) : "", detail ? "\n" : "", detail ? detail : "");
+            free(detail);
             kit_tooltip(ui, tip, UI_K_NONE);
         }
         kit_context_menu(ui, "thread-menu") { thread_menu(ui, t); }
-        if (two && t->ask_seq && (rp.hovered || test_answer == t->id))
+        if (two && t->ask_seq && ui_ask_whole(t) && (rp.hovered || test_answer == t->id))
             cui_column(ui, .width = CUI_FILL, .height = CUI_FILL, .justify = CUI_JUSTIFY_END) { ask_buttons(ui, t); }
         else if (rp.hovered && !rp.chip && !rp.review && !two)
             cui_row(ui, .width = CUI_FILL, .height = CUI_FILL, .justify = CUI_JUSTIFY_END, .align = CUI_ALIGN_CENTER, .pad_right = 12) {
@@ -661,28 +662,13 @@ static void bot_row(cui_ctx *ui, const ui_bot *b) {
     cui_pop_id(ui);
 }
 
-/* a bot with no home yet (only its definition): dim, "Not started" at the right; it asks to make its home */
-static void homeless_row(cui_ctx *ui, const ui_role *r) {
-    bot_rows_drawn++;
-    cui_push_id(ui, r->id);
-    bot_paint bp;
-    memset(&bp, 0, sizeof bp);
-    ui_role_kit_avatar(r, &bp.av);
-    yb_snprintf(bp.name, sizeof bp.name, "%s", r->name);
-    yb_snprintf(bp.note, sizeof bp.note, "%s", TR(threads_bot_not_started));
-    bp.paused = true;   /* (dim) */
-    bp.hovered = kit_hovering(ui, "bot-row");
-    if (kit_painted(ui, "bot-row", CUI_FILL, CUI_PX(BOT_ROW_H), paint_bot, &bp, sizeof bp).clicked) ui_bot_page_ask_home(r->id);
-    cui_pop_id(ui);
-}
+/* docs/design/bot/page.md: a Bots section always there, its + making one; a row per bot; with none, a card saying what a bot
+ * is and a button */
+static bool bot_here(const ui_bot *b) { return b->project > 0 && model_project(b->project) && ui_bot_shown(b); }   /* (made: its folder, its project) */
 
-/* docs/design/bot/page.md, as Orca's sidebar: a Bots section always there, its + making one; a row per bot (those with
- * no home yet dim, picked: "give it a home?"); with none, a card saying what a bot is and a button */
-int ui_bots_count(void) {   /* the bots the section lists: with a home, or not yet */
-    const ui_role *roles;
-    int nr = ui_roles(&roles), n = 0;
-    for (int bi = 0; bi < M.nbots; bi++) n += M.bots[bi].project > 0 && model_project(M.bots[bi].project) && ui_bot_shown(&M.bots[bi]);
-    for (int i = 0; i < nr; i++) n += roles[i].enabled && ui_role_is_bot(&roles[i]) && !ui_bot_of_role(roles[i].id);   /* (12-10: a plain role not) */
+int ui_bots_count(void) {   /* the bots the section lists */
+    int n = 0;
+    for (int bi = 0; bi < M.nbots; bi++) n += bot_here(&M.bots[bi]);
     return n;
 }
 
@@ -702,12 +688,9 @@ float ui_bots_height(int most_rows) {   /* what the list asks for: its rows (at 
 
 void ui_bots_new(void) { ui_new_bot(); }
 
-/* docs/design/bot/page.md, as Orca's sidebar: a row per bot (those with no home yet dim, picked: "start it?"); with
- * none, a card saying what a bot is and a button. Its header is the caller's (C: above the threads; A: a panel), and
+/* a row per bot, or the card. Its header is the caller's (C: above the threads; A: a panel), and
  * so is its height (h): past it, it scrolls */
 void ui_bots_list(cui_ctx *ui, float h) {
-    const ui_role *roles;
-    int nr = ui_roles(&roles);
     if (!ui_bots_count()) {   /* none yet: what a bot is, and the way to make one */
         bot_card_drawn++;
         cui_rect cr = cui_get_rect(ui, cui_make_id(ui, "bots-card"));
@@ -723,9 +706,7 @@ void ui_bots_list(cui_ctx *ui, float h) {
     }
     cui_scroll(ui, .id = "bots-list", .width = CUI_FILL, .height = CUI_PX(h)) {
         for (int bi = 0; bi < M.nbots; bi++)
-            if (M.bots[bi].project > 0 && model_project(M.bots[bi].project) && ui_bot_shown(&M.bots[bi])) bot_row(ui, &M.bots[bi]);
-        for (int i = 0; i < nr; i++)
-            if (roles[i].enabled && ui_role_is_bot(&roles[i]) && !ui_bot_of_role(roles[i].id)) homeless_row(ui, &roles[i]);
+            if (bot_here(&M.bots[bi])) bot_row(ui, &M.bots[bi]);
     }
 }
 

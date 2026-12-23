@@ -11,7 +11,7 @@ static void count(char *out, size_t cap, int kind, int n) {
     if (kind == 2) TRF(out, cap, sidebar_running, TN("n", n));   /* (the sidebar's wording; waiting and to review: YKit's) */
 }
 
-static bool has_brand(const char *name) { return yc_brand_for(model_agent_brand(name)) != NULL; }
+bool ui_brand_known(const char *name) { return yc_brand_for(model_agent_brand(name)) != NULL; }
 
 static bool brand(cui_ctx *ui, const char *name, float x, float y, float size, cui_color c) {
     return ui_icon_brand(ui, model_agent_brand(name), x, y, size, c);
@@ -24,7 +24,7 @@ void ui_kit_host_install(void) {
     h.keys = ui_keys;
     h.tip = ui_tip;
     h.brand = brand;
-    h.has_brand = has_brand;
+    h.has_brand = ui_brand_known;
     h.syntax = ui_syntax_colors;
     kit_set_host(&h);
     kit_themes_more_set(yc_themes_more);

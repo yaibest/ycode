@@ -63,7 +63,7 @@ static void free_agent(yc_agent *a) {
         free(a->id); free(a->name); free(a->cmd); free(a->detail);
         for (int k = 0; k < 8 && a->args[k]; k++) free(a->args[k]);
         free(a->brand); free(a->base); free(a->home); free(a->models); free(a->continuation);
-        free(a->url); free(a->key); free(a->wire); free(a->models_url); free(a->provider); free(a->quota); free(a->quota_cred); free(a->api);
+        free(a->url); free(a->key); free(a->wire); free(a->models_url); free(a->provider); free(a->quota); free(a->quota_cred); free(a->api); free(a->full_arg);
         for (int k = 0; k < YC_AGENT_ENV && a->env[k]; k++) free(a->env[k]);
     }
 }
@@ -75,6 +75,20 @@ static char *detail_of(const yc_agent *a) {
     for (int k = 0; k < 8 && a->args[k]; k++) { yb_buf_puts(&b, " "); yb_buf_puts(&b, a->args[k]); }
     return yb_buf_take(&b);
 }
+
+/* batch 15 AA8: the argument a CLI starts with to ask for nothing, for one whose ACP session has no such mode; written in
+ * agents.json ("full_arg") it is that one's. Known by its command, wherever it is */
+#define FULL_ARG_MAX 64
+static char *full_arg_of(const char *cmd, const char *said) {
+    if (said && said[0] == '-' && strlen(said) <= FULL_ARG_MAX && !strpbrk(said, " \t\r\n")) return yb_strdup(said);
+    static const struct { const char *cmd, *arg; } known[] = { { "agy", "--dangerously-skip-permissions" }, { "agy.exe", "--dangerously-skip-permissions" } };
+    const char *base = cmd ? cmd : "";
+    for (const char *p = base; *p; p++) if (*p == '/' || *p == '\\') base = p + 1;
+    for (size_t i = 0; i < sizeof known / sizeof known[0]; i++) if (!strcmp(base, known[i].cmd)) return yb_strdup(known[i].arg);
+    return NULL;
+}
+
+const char *yc_agent_full_arg(const yc_agent *a) { return a && a->driver == &YA_DRIVER_ACP ? a->full_arg : NULL; }
 
 static const yc_driver *driver_named(const char *name) {
     if (name && !strcmp(name, "claude")) return &YA_DRIVER_CLAUDE;
@@ -134,6 +148,7 @@ static void override(yc_agent *a, yyjson_val *o) {
         const char *name = yyjson_get_str(ek), *value = yyjson_get_str(ev);
         if (name && value && *name && !strchr(name, '=') && e < YC_AGENT_ENV) a->env[e++] = yb_printf("%s=%s", name, value);
     }
+    if (ya_jstr(o, "full_arg")) { free(a->full_arg); a->full_arg = full_arg_of(a->cmd, ya_jstr(o, "full_arg")); }
     a->user = true;   /* it has an entry: "reset" takes it out */
     free(a->detail);
     a->detail = detail_of(a);
@@ -170,6 +185,7 @@ static bool from_json(yc_agent *a, yyjson_val *o) {
     yyjson_val *x;
     yyjson_arr_foreach(yyjson_obj_get(o, "args"), j, m, x)
         if (k < 7 && yyjson_is_str(x)) a->args[k++] = yb_strdup(yyjson_get_str(x));
+    a->full_arg = ya_jstr(o, "full_arg") || !base || cmd ? full_arg_of(a->cmd, ya_jstr(o, "full_arg")) : yb_strdup(base->full_arg);
     if (ya_jstr(o, "driver")) a->driver = driver_named(ya_jstr(o, "driver"));
     if (!a->brand)   /* Claude Code or Codex at a path of its own: their mark; another: none of its own (its id) */
         a->brand = yb_strdup(a->driver == &YA_DRIVER_CLAUDE ? "claude-code" : a->driver == &YA_DRIVER_CODEX ? "codex-cli" : id);
@@ -212,6 +228,7 @@ void yc_agents_load(void) {
         a->driver = BUILTINS[i].driver;
         a->brand = yb_strdup(BUILTINS[i].id);
         a->builtin = true;
+        a->full_arg = full_arg_of(a->cmd, NULL);
         a->detail = detail_of(a);
     }
     char *path = yb_printf("%s/agents.json", CORE.data_dir);
@@ -670,14 +687,43 @@ void yc_agent_opts_load(void) {
     free(saved);
 }
 
+/* BT3: full access that is an argument its process started with (yc_agent_full_arg) is that session's, not what its next one
+ * starts with: a report of it kept with the mode the last one had, else the agent's own first asking one. NULL: as it is */
+static char *without_full(yyjson_doc *d, const char *last) {
+    size_t i, n, j, m;
+    yyjson_val *o, *v;
+    yyjson_arr_foreach(yyjson_doc_get_root(d), i, n, o) {
+        if (!ya_jstr(o, "id") || strcmp(ya_jstr(o, "id"), "mode") || !ya_jstr(o, "currentValue") || strcmp(ya_jstr(o, "currentValue"), YC_FULL_ARG_MODE)) continue;
+        char *before = yc_config_current(last, "mode");
+        const char *to = before && strcmp(before, YC_FULL_ARG_MODE) ? before : NULL;
+        yyjson_arr_foreach(yyjson_obj_get(o, "options"), j, m, v) if (!to && yc_mode_rank(ya_jstr(v, "value")) == 1) to = ya_jstr(v, "value");
+        if (!to) to = ya_jstr(yyjson_arr_get_first(yyjson_obj_get(o, "options")), "value");
+        yyjson_mut_doc *md = yyjson_doc_mut_copy(d, NULL);
+        yyjson_mut_val *mo = yyjson_mut_arr_get(yyjson_mut_doc_get_root(md), i);
+        yyjson_mut_obj_remove_key(mo, "currentValue");
+        if (to) yyjson_mut_obj_add_strcpy(md, mo, "currentValue", to);
+        char *s = yyjson_mut_write(md, 0, NULL);
+        yyjson_mut_doc_free(md);
+        free(before);
+        return s;
+    }
+    return NULL;
+}
+
 void yc_agent_opts_put(const char *agent, const char *config_json) {
     if (!agent || !config_json || strlen(config_json) > AGENT_OPTS_MAX) return;
     for (int i = 0; i < nopts; i++)
         if (!strcmp(OPTS[i].agent, agent) && !strcmp(OPTS[i].json, config_json)) return;   /* the same again */
     yyjson_doc *ok = yyjson_read(config_json, strlen(config_json), 0);   /* K6: checked once here (the save puts them together as they are) */
     if (!ok) return;
+    char *plain = without_full(ok, yc_agent_opts_of(agent));
     yyjson_doc_free(ok);
-    opts_set(agent, config_json);
+    if (plain) {
+        const char *had = yc_agent_opts_of(agent);
+        if (had && !strcmp(had, plain)) { free(plain); return; }
+    }
+    opts_set(agent, plain ? plain : config_json);
+    free(plain);
     opts_save();
     yc_res_invalidate((yc_rkey){ RK_AGENTOPTS, 0, 0, (char *)agent });
 }
@@ -698,7 +744,7 @@ char *yc_res_agentopts_now(yc_rkey key, size_t *n, char **err) {
         const char *tab = strchr(key.path, '\t');
         char *agent = tab ? yb_strndup(key.path, (size_t)(tab - key.path)) : yb_strdup(key.path);
         const yc_thread *t = key.id > 0 ? yc_thread_get(key.id) : NULL;
-        char *json = yc_catalog_options(agent, tab ? tab + 1 : NULL, t);
+        char *json = yc_catalog_options(agent, tab ? tab + 1 : NULL, t, key.n);
         free(agent);
         if (json) { *n = strlen(json); return json; }
     }

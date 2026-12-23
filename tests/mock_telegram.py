@@ -9,6 +9,7 @@ from urllib.parse import urlparse, parse_qs
 D = sys.argv[1]
 TOKEN = "123:TEST"
 LOCK = threading.Lock()
+SENT = [0]
 
 def inbox():
     try:
@@ -45,7 +46,8 @@ class H(BaseHTTPRequestHandler):
                 time.sleep(0.1)
         if name in ("sendMessage", "answerCallbackQuery"):
             with LOCK, open(os.path.join(D, "tg-sent.jsonl"), "a", encoding="utf-8") as f: f.write(json.dumps({"method": name, **body}, ensure_ascii=False) + "\n")
-            return self.answer(200, {"ok": True, "result": {"message_id": 1}})
+            SENT[0] += 1
+            return self.answer(200, {"ok": True, "result": {"message_id": 5000 + SENT[0], "chat": {"id": body.get("chat_id")}} if name == "sendMessage" else True})
         return self.answer(404, {"ok": False, "description": "Not Found"})
     def do_GET(self): self.route("GET")
     def do_POST(self): self.route("POST")

@@ -155,7 +155,7 @@ target_compile_definitions(ycode_sqlite PRIVATE SQLITE_THREADSAFE=1 SQLITE_DEFAU
 # A layer includes only the layers below it: tools/check-deps.sh checks that (tests/run.sh runs it).
 
 # proto: the messages between the core and the UI, their queues, the client's link to a core
-set(YC_PROTO src/proto/app.c src/proto/msg.c src/proto/browse.c src/proto/wire.c src/proto/items.c src/proto/route.c src/proto/hold.c src/proto/bridgeline.c src/proto/zc.c src/proto/chan.c src/proto/platform.c src/proto/envroute.c ${CMAKE_CURRENT_BINARY_DIR}/official_platform.c)
+set(YC_PROTO src/proto/app.c src/proto/msg.c src/proto/browse.c src/proto/wire.c src/proto/items.c src/proto/route.c src/proto/hold.c src/proto/bridgeline.c src/proto/zc.c src/proto/chan.c src/proto/platform.c src/proto/envroute.c src/proto/sshtext.c src/proto/evhead.c src/proto/cronsay.c ${CMAKE_CURRENT_BINARY_DIR}/official_platform.c)
 # the official platform (docs/remote.md "平台地址"): the config the build ships, the default a window offers; none unless
 # a build names the file (its JSON or its "ycode://platform/..." link): -DYCODE_OFFICIAL_PLATFORM=<path>
 set(YCODE_OFFICIAL_PLATFORM "" CACHE FILEPATH "the official platform's config shipped as the default (none: empty)")
@@ -204,14 +204,15 @@ configure_file(src/ui/views/whatsnew_data.c.in ${CMAKE_CURRENT_BINARY_DIR}/whats
 # core: the server side, on the core thread and its pool (never CUI)
 set(YC_CORE
     src/core/core.c src/core/clients.c src/core/state.c src/core/projsum.c src/core/store.c src/core/lanes.c src/core/res.c src/core/settings.c
-    src/core/agent/agents.c src/core/agent/catalog.c src/core/agent/import.c src/core/agent/yahost.c src/core/agent/import_scan.c src/core/agent/handoff.c src/core/agent/roles.c src/core/agent/sessfiles.c src/core/agent/roles_json.c src/core/agent/skills.c src/core/agent/skillmd.c src/core/agent/skillinstall.c src/core/agent/skillsoff.c src/core/agent/accounts.c src/core/agent/providers.c src/core/agent/modellist.c src/core/agent/modelmeta_state.c src/core/agent/login.c src/core/agent/textjob.c src/core/agent/direct.c src/core/agent/textparse.c src/core/agent/translate.c src/core/agent/sendtr.c src/core/agent/seltr.c
+    src/core/agent/agents.c src/core/agent/catalog.c src/core/agent/import.c src/core/agent/yahost.c src/core/agent/import_scan.c src/core/agent/handoff.c src/core/agent/modes.c src/core/agent/roles.c src/core/agent/sessfiles.c src/core/agent/roles_json.c src/core/agent/skills.c src/core/agent/skillmd.c src/core/agent/skillinstall.c src/core/agent/skillsoff.c src/core/agent/accounts.c src/core/agent/providers.c src/core/agent/modellist.c src/core/agent/modelmeta_state.c src/core/agent/login.c src/core/agent/textjob.c src/core/agent/direct.c src/core/agent/textparse.c src/core/agent/translate.c src/core/agent/sendtr.c src/core/agent/seltr.c
     src/core/usage/uparse.c src/core/usage/udb.c src/core/usage/uindex.c src/core/usage/uquery.c src/core/usage/qparse.c src/core/usage/quota.c src/core/usage/qcli.c src/core/usage/qsign.c
     src/core/mcp/http.c src/core/mcp/mcp.c src/core/mcp/mcpstate.c src/core/mcp/mcptest.c src/core/mcp/mcpoauth.c
     src/core/git/gitops.c src/core/git/gitrepos.c src/core/git/jobs.c src/core/git/worktree.c src/core/git/wtname.c src/core/git/history.c src/core/git/storage.c
-    src/core/bot/bot.c src/core/bot/botfiles.c src/core/bot/auto.c src/core/bot/memlines.c src/core/bot/memory.c src/core/bot/ch_telegram.c src/core/bot/chanhost.c src/core/bot/botchan.c
+    src/core/bot/bot.c src/core/bot/botfiles.c src/core/bot/autocheck.c src/core/bot/toolargs.c src/core/bot/auto.c src/core/bot/autotool.c src/core/bot/asks.c src/core/bot/memlines.c src/core/bot/memory.c src/core/bot/channels.c src/core/bot/ch_telegram.c src/core/bot/ch_test.c src/core/bot/chanhost.c src/core/bot/botchan.c src/core/bot/bothome.c
     src/core/fs/files.c src/core/fs/watch.c src/core/fs/backup.c src/core/fs/themes.c src/core/fs/syntaxes.c src/core/fs/attach.c src/core/fs/search.c src/core/fs/format.c src/core/fs/formatters.c src/core/fs/checkers.c src/core/fs/refs.c src/core/fs/perms.c
     src/core/term/termhost.c src/core/term/runconfig.c
     src/core/remote/bridge.c src/core/remote/envs.c src/core/remote/browse.c src/core/remote/hostcfg.c src/core/remote/hostrun.c src/core/remote/hostlink.c src/core/remote/cli.c src/core/remote/devices.c src/core/remote/platfetch.c src/core/remote/hostbuild.c
+    src/core/ssh/servers.c src/core/ssh/sshconf.c src/core/ssh/sshwrap.c src/core/ssh/sshrun.c src/core/ssh/sshask.c src/core/ssh/askpass.c src/core/ssh/srvlink.c src/core/ssh/srvlog.c src/core/ssh/readonly.c src/core/ssh/ownssh.c src/core/ssh/srvperm.c src/core/ssh/sshjob.c src/core/ssh/srvtools.c src/core/ssh/sftp.c src/core/ssh/sshsftp.c src/core/ssh/sshfile.c
     src/core/update/manifest.c src/core/update/update.c
     )
 # client: what a client of a core keeps and how it reaches a remote one -- the window's, and the phone apps' (plan 17,
@@ -245,20 +246,20 @@ foreach(icon template color)
     file(WRITE ${CMAKE_BINARY_DIR}/tray_${icon}.c "const unsigned char yc_tray_${icon}[] = {${arr}};\n")
 endforeach()
 set(YC_UI
-    src/proto/link.c src/ui/link_socket.c src/ui/link_ssh.c src/ui/askpass.c   # the link's dispatch: it names both kinds (the core's in process, the UI's socket), so only the app has it
+    src/proto/link.c src/ui/link_socket.c src/ui/link_ssh.c   # the link's dispatch: it names both kinds (the core's in process, the UI's socket), so only the app has it
     src/ui/main.c src/ui/waker.c src/ui/env.c src/ui/model.c src/ui/actions.c src/ui/session.c src/ui/keys.c src/ui/view.c src/ui/settings.c
     src/ui/lang/tr.c src/ui/lang/tr_table.c
     src/ui/look/themes_builtin.c src/ui/look/themefile.c src/ui/look/brandmarks.c src/ui/look/kithost.c src/ui/look/brandfill.c src/ui/look/brandicons_table.c
     src/ui/look/fileicons.c src/ui/look/filekinds_table.c src/ui/look/fonts.c src/ui/look/fontface.c src/ui/look/fontlist.c
     src/ui/look/syncolor.c src/ui/look/thumbs.c src/ui/look/pictures.c
-    src/ui/views/chrome.c src/ui/views/dock.c src/ui/views/sidebar.c src/ui/views/threadlist.c src/ui/views/bots.c src/ui/views/botmemory.c src/ui/views/botchannels.c src/ui/views/botpage.c src/ui/views/history.c src/ui/views/storageview.c src/ui/views/usageview.c src/ui/views/roles.c src/ui/views/skillsview.c src/ui/views/mcpview.c src/ui/look/userthemes.c src/ui/look/usersyntax.c src/ui/views/threadpage.c src/ui/layout/presets.c src/ui/layout/tree.c src/ui/views/tabs.c src/ui/views/panes.c src/ui/views/chat.c src/ui/views/translate.c src/ui/views/seltr.c src/ui/views/update.c src/ui/views/whatsnew.c ${CMAKE_CURRENT_BINARY_DIR}/whatsnew_data.c src/ui/views/msgcard.c src/ui/views/msgcard_data.c
-    src/ui/views/reswait.c src/ui/views/codeblock.c src/ui/views/toolview.c src/ui/views/question.c src/ui/views/composer.c src/ui/views/files.c src/ui/views/gitview.c src/ui/views/annotate.c src/ui/views/importview.c src/ui/views/envview.c src/ui/views/filepick.c src/ui/views/remoteview.c src/ui/views/platfield.c
+    src/ui/views/chrome.c src/ui/views/dock.c src/ui/views/sidebar.c src/ui/views/threadlist.c src/ui/views/bots.c src/ui/views/botmemory.c src/ui/views/botcards.c src/ui/views/bothome.c src/ui/views/botchannels.c src/ui/views/botpage.c src/ui/views/history.c src/ui/views/storageview.c src/ui/views/usageview.c src/ui/views/roles.c src/ui/views/roleform.c src/ui/views/botsettings.c src/ui/views/skillsview.c src/ui/views/mcpview.c src/ui/look/userthemes.c src/ui/look/usersyntax.c src/ui/views/threadpage.c src/ui/layout/presets.c src/ui/layout/tree.c src/ui/views/tabs.c src/ui/views/panes.c src/ui/views/chat.c src/ui/views/translate.c src/ui/views/seltr.c src/ui/views/update.c src/ui/views/whatsnew.c ${CMAKE_CURRENT_BINARY_DIR}/whatsnew_data.c src/ui/views/msgcard.c src/ui/views/msgcard_data.c
+    src/ui/views/reswait.c src/ui/views/codeblock.c src/ui/views/toolview.c src/ui/views/question.c src/ui/views/srvask.c src/ui/views/composer.c src/ui/views/files.c src/ui/views/gitview.c src/ui/views/annotate.c src/ui/views/importview.c src/ui/views/envview.c src/ui/views/serversview.c src/ui/views/serverdlg.c src/ui/views/serverfiles.c src/ui/views/filepick.c src/ui/views/remoteview.c src/ui/views/platfield.c
     src/ui/views/branches.c src/ui/views/searchview.c src/ui/views/picker.c src/ui/views/settingsview.c src/ui/views/providerview.c src/ui/views/permsview.c src/ui/views/diagram.c
     src/ui/editor/edhost.c src/ui/editor/park.c src/ui/editor/edmenu.c src/ui/editor/links.c src/ui/editor/blame.c src/ui/editor/nav.c src/ui/editor/mdpreview.c
     src/ui/term/term.c src/ui/term/termpanel.c
     src/ui/tray/tray.c ${CMAKE_BINARY_DIR}/tray_template.c ${CMAKE_BINARY_DIR}/tray_color.c)   # the resident process's tray (`ycode --core`)
 if(YCODE_SELFTEST)
-    list(APPEND YC_UI src/ui/test/selftest.c src/ui/test/bench.c src/ui/test/record.c src/ui/test/scenes.c)
+    list(APPEND YC_UI src/ui/test/selftest.c src/ui/test/servers_test.c src/ui/test/bottests.c src/ui/test/bench.c src/ui/test/record.c src/ui/test/scenes.c)
 else()
     list(APPEND YC_UI src/ui/test/none.c)
 endif()
@@ -385,7 +386,7 @@ set(YC_UNIT_OS src/core/lanes.c
      )
 add_executable(ycode_unit ${YCODE_UNIT_TESTS}
                ${YC_PROTO}
-               src/core/store.c src/core/git/gitops.c src/core/fs/formatters.c src/core/fs/refs.c src/core/term/runconfig.c src/core/agent/import.c src/core/agent/handoff.c src/core/agent/textparse.c src/core/agent/roles_json.c src/core/agent/skillmd.c src/core/git/wtname.c src/core/bot/botfiles.c src/core/bot/memlines.c src/core/bot/ch_telegram.c src/core/agent/modellist.c src/core/usage/uparse.c src/core/usage/udb.c src/core/usage/uquery.c src/core/usage/qparse.c src/core/usage/qsign.c src/core/update/manifest.c src/core/remote/hostcfg.c src/client/res.c
+               src/core/store.c src/core/git/gitops.c src/core/fs/formatters.c src/core/fs/refs.c src/core/term/runconfig.c src/core/agent/import.c src/core/agent/handoff.c src/core/agent/textparse.c src/core/agent/roles_json.c src/core/agent/skillmd.c src/core/git/wtname.c src/core/bot/botfiles.c src/core/bot/autocheck.c src/core/bot/toolargs.c src/core/bot/memlines.c src/core/bot/channels.c src/core/bot/ch_telegram.c src/core/bot/ch_test.c src/core/agent/modellist.c src/core/usage/uparse.c src/core/ssh/sshconf.c src/core/ssh/sshwrap.c src/core/ssh/readonly.c src/core/ssh/ownssh.c src/core/ssh/sftp.c src/core/usage/udb.c src/core/usage/uquery.c src/core/usage/qparse.c src/core/usage/qsign.c src/core/update/manifest.c src/core/remote/hostcfg.c src/client/res.c
                src/ui/lang/tr.c src/ui/lang/tr_table.c
                ${YC_UNIT_OS}
                src/ui/look/fontface.c src/ui/look/themes_builtin.c src/ui/look/themefile.c src/ui/look/fileicons.c src/ui/look/brandmarks.c src/ui/look/brandfill.c src/ui/look/brandicons_table.c
@@ -449,6 +450,10 @@ if(NOT WIN32)
     target_include_directories(ycode_wireclient PRIVATE src)
     target_compile_definitions(ycode_wireclient PRIVATE _POSIX_C_SOURCE=200809L _DARWIN_C_SOURCE _DEFAULT_SOURCE)
     target_link_libraries(ycode_wireclient PRIVATE ybase uv_a yyjson ycode_zstd)
+    add_executable(ycode_sshwrap tests/ssh/wrapcli.c src/core/ssh/sshwrap.c src/proto/app.c)   # tests/ssh/shells.sh
+    set_target_properties(ycode_sshwrap PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON)
+    target_include_directories(ycode_sshwrap PRIVATE src)
+    target_link_libraries(ycode_sshwrap PRIVATE ybase uv_a)
 endif()
 
 # the phone apps' library's tests (ycode_client is defined with the client layer, above). proto/app.c is theirs too: GNU ld

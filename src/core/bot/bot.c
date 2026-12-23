@@ -1,17 +1,18 @@
-/* Bots' homes (docs/design/bot/bot.md; docs/design/roles/roles.md J7). Since 12-02 a bot is one thing: its definition
- * (persona, agent, model, ceiling, skills, MCP) is a role in roles.json (roles.c); called from another thread it is only
- * that. A record here is its home, made when first wanted: a folder of its own, which is a project of its own, its
- * memory, its automations (auto.c). One home a bot, its name the bot's.
+/* Bots (docs/design/bot/assistant.md BT1, BT2; docs/bots.md): an assistant that stays. A record here is one: who it is and
+ * what it runs on (its own yc_role, bots.def, found by yc_role_find as "bot:<id>": what its threads' role says), a folder of
+ * its own, which is a project of its own, its memory, its automations (auto.c). Made with its folder, deleted with it.
  *
  * Made by a person only (CMD_BOT_CREATE: the window's; no MCP tool makes or changes one). Its folder,
  * <data>/bots/bot-<id>/, is a git repository (checkpoints work; its owner sees in the Git view what each turn changed of
  * it): MEMORY.md (its own), memory/ and skills/, CLAUDE.md ("@AGENTS.md") and AGENTS.md, which ycode writes again
  * before each of its turns (botfiles.c) and git ignores. Asking it is a thread in its project; its threads run as it.
- * The bots from before (a SOUL.md, no role) are moved over at start: SOUL.md read as the background. The records are
- * the loop's; the folder is made and written on the pool. */
+ * The bots from before batch 21 were entries of roles.json with a "home" (this record): split off at start, once (split_all).
+ * The records are the loop's; the folder is made and written on the pool. */
 #include "core/core_internal.h"
 #include "core/agent/roles.h"
 #include "core/bot/memlines.h"
+#include "core/bot/toolargs.h"
+#include "proto/evhead.h"
 #include "core/lanes.h"
 #include "core/store.h"
 #include "core/res.h"
@@ -22,8 +23,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define SOUL_READ_MAX (1u << 20)    /* SOUL.md, MEMORY.md read for AGENTS.md: larger ones as if empty (botfiles.c cuts) */
-#define BOTS_MAX 64                 /* past it: refused, said so */
+#define TEXT_READ_MAX (1u << 20)    /* MEMORY.md, AGENTS.md, an older bot's SOUL.md: larger ones as if empty */
 #define BOT_STILL_ASK 32            /* J51: "still ask" lines a bot keeps; past it the rest are left out */
 #define BOT_STILL_ASK_LINE 200      /* bytes a line; a longer one is left out */
 #define BOT_LIMITS_MAX 16384        /* its settings' JSON at most (32 lines of 200 and the rest fit) */
@@ -32,8 +32,14 @@
 typedef struct yc_bot {
     int64_t id, project;
     char *name, *folder, *agent, *model, *mode;
-    char *role;              /* the bot whose home this is (roles.c); NULL only while an older bot is moved over, or
-                                when the roles were full then (it keeps its SOUL.md) */
+    char ref[YC_ROLE_ID_MAX + 1];   /* "bot:<id>": its record's id, its threads' role */
+    yc_role *def;            /* who it is and what it runs on: always there */
+    char *purpose;           /* BT9: its background as it was made with, or as set_purpose last wrote it (NULL: neither): while it says that still, it
+                                may write it itself; its owner's own words it may only propose to change */
+    int meet;                /* being made from "new": 1 it speaks first once its folder is there; its owner's language in meet_lang */
+    char meet_lang[24];
+    bool def_temp;           /* not saved yet: an older bot's SOUL.md being read, or roles.json (where its definition is) unreadable */
+    char *old_role;          /* its entry in roles.json before batch 21 (bots.role_id, kept as it was), NULL none */
     bool paused;
     int64_t home_thread;     /* the bot page (docs/design/bot/page.md): its main conversation, 0 none (or deleted since) */
     int64_t carry_from;      /* the one set aside by CMD_BOT_HOME_NEW: its queued messages go to the next (the loop's, not saved) */
@@ -47,7 +53,7 @@ typedef struct yc_bot {
 static yc_bot *bots;
 
 static void bot_free(yc_bot *b) {
-    free(b->name); free(b->folder); free(b->agent); free(b->model); free(b->mode); free(b->role); free(b->limits); free(b->projects); free(b->mem_view);
+    free(b->name); free(b->folder); free(b->agent); free(b->model); free(b->mode); free(b->old_role); if (b->def) yc_role_free(b->def); free(b->def); free(b->limits); free(b->projects); free(b->mem_view); free(b->purpose);
     free(b);
 }
 
@@ -64,47 +70,64 @@ static yc_bot *bot_of_project(int64_t project) {
 }
 
 int64_t yc_bot_of_project(int64_t project) { yc_bot *b = bot_of_project(project); return b ? b->id : 0; }
+const char *yc_bot_name(int64_t id) { yc_bot *b = bot_get(id); return b ? b->name : NULL; }
 int64_t yc_bot_project(int64_t id) { yc_bot *b = bot_get(id); return b ? b->project : 0; }
 bool yc_bot_paused(int64_t id) { yc_bot *b = bot_get(id); return !b || b->paused; }
 /* (12-10) bots are off until the person turns them on (the self tests: on, as they were written) */
 bool yc_bots_on(void) { return yc_setting_bool("bots.enabled", getenv("YCODE_SELFTEST") != NULL); }
-bool yc_bot_shown(int64_t id) { yc_bot *b = bot_get(id); return b && yc_bots_on() && (!b->role || yc_role_bot(b->role)); }
-bool yc_bot_of_role(const char *role) {
-    for (yc_bot *b = bots; b; b = b->next) if (role && b->role && !strcmp(b->role, role)) return true;
-    return false;
-}
+bool yc_bot_shown(int64_t id) { return bot_get(id) && yc_bots_on(); }
 char *yc_bot_folder(int64_t id) { yc_bot *b = bot_get(id); return b ? bot_path(b) : NULL; }
-static const char *agent_of(const yc_bot *b) { const char *a = b->role ? yc_role_agent(b->role) : NULL; return a ? a : b->agent; }
+static const char *agent_of(const yc_bot *b) { return b->def->agent ? b->def->agent : b->agent; }
 const char *yc_bot_agent(int64_t project) { yc_bot *b = bot_of_project(project); return b ? agent_of(b) : NULL; }
-const char *yc_bot_role(int64_t project) { yc_bot *b = bot_of_project(project); return b ? b->role : NULL; }
+const char *yc_bot_role(int64_t project) { yc_bot *b = bot_of_project(project); return b ? b->ref : NULL; }
+
+int64_t yc_bot_id_of(const char *ref) { return yc_role_is_bot(ref) ? atoll(ref + 4) : 0; }
+const yc_role *yc_bot_def(const char *ref) { yc_bot *b = bot_get(yc_bot_id_of(ref)); return b ? b->def : NULL; }
+int yc_bot_defs(const yc_role **out, int cap) {
+    int n = 0;
+    for (yc_bot *b = bots; b && n < cap; b = b->next) out[n++] = b->def;
+    return n;
+}
 
 static void save(const yc_bot *b) {
-    yc_bot_row r = { b->id, b->project, b->name, b->folder, b->agent, b->model, b->mode, b->paused, b->role, b->home_thread, b->limits, b->projects };
+    char *def = b->def_temp ? NULL : yc_role_write(b->def, NULL);
+    yc_bot_row r = { b->id, b->project, b->name, b->folder, b->agent, b->model, b->mode, b->paused, b->old_role, b->home_thread, b->limits, b->projects, def, b->purpose };
     yc_store_update_bot(&r);
+    free(def);
 }
 
 static void yc_emit_bot(const yc_bot *b) {
     yc_msg *m = yc_msg_new(EV_BOT);
     m->ver = (uint64_t)b->id;
-    m->project = b->project;
+    m->project = b->meet ? 0 : b->project;   /* (still being made: its first conversation comes with it) */
     m->s1 = yb_strdup(b->name);
     m->s2 = yb_strdup(agent_of(b));
     m->s3 = bot_path(b);
-    m->s4 = yb_strdup(b->role);   /* step 6: its role (to edit it) */
+    m->s4 = yb_strdup(b->ref);   /* its record in RK_ROLES (its avatar, its settings) */
     m->i1 = b->paused;
     int64_t next = yc_autos_next(b->id);
     m->i2 = next > 0 ? (int)(next / 60) : 0;       /* its soonest automation, in minutes (the tray's "next 18:00") */
-    int pend = yc_memory_pending(b->id), wait = 0;   /* waiting for the owner: memory lines; its home's threads that ask */
-    for (yc_thread *t = CORE.threads; t && b->project > 0; t = t->next) if (t->project == b->project && t->pending) wait++;
+    int pend = yc_memory_pending(b->id), asks = yc_asks_open(b->id), perms = yc_bot_perms_open(b->id), stopped = yc_autos_stopped(b->id), wait = asks + perms + stopped;   /* waiting for the owner */
+    m->seq = (perms > 255 ? 255 : perms) | (asks > 255 ? 255 : asks) << 8 | (stopped > 255 ? 255 : stopped) << 16;
     m->i3 = (yc_autos_running(b->id) ? 1 : 0) | (yc_autos_has(b->id) ? 2 : 0) | (yc_bot_shown(b->id) ? 4 : 0) | ((pend > 255 ? 255 : pend) << 8) | ((wait > 255 ? 255 : wait) << 16);
     yc_thread *home = b->home_thread ? yc_thread_get(b->home_thread) : NULL;
     m->thread = home && home->project == b->project ? home->id : 0;
-    /* J51: its unattended settings (the dialog's), and J55's projects in them ("projects": {all, ids}) */
-    if (b->limits || b->projects) {
-        const char *l = b->limits && strlen(b->limits) >= 2 ? b->limits : "{}";
-        m->blob = b->projects ? yb_printf("%.*s%s\"projects\":%s}", (int)(strlen(l) - 1), l, strlen(l) > 2 ? "," : "", b->projects) : yb_strdup(l);
-        m->nblob = strlen(m->blob);
-    }
+    /* J51: its unattended settings (the dialog's), and J55's projects in them ("projects": {all, ids}; never chosen: all) */
+    const char *l = b->limits && strlen(b->limits) >= 2 ? b->limits : "{}";
+    m->blob = yb_printf("%.*s%s\"projects\":%s}", (int)(strlen(l) - 1), l, strlen(l) > 2 ? "," : "", b->projects ? b->projects : "{\"all\":true,\"ids\":[]}");
+    m->nblob = strlen(m->blob);
+    yc_emit(m);
+}
+
+void yc_bot_note(int64_t bot, int64_t thread, const char *title, const char *body, int tone, bool asks) {
+    yc_msg *m = yc_msg_new(EV_BOT_NOTE);
+    m->ver = (uint64_t)bot;
+    m->project = yc_bot_project(bot);
+    m->thread = thread;
+    m->s1 = yb_strdup(title);
+    m->s2 = yb_strdup(body);
+    m->i1 = tone;
+    m->i2 = asks;
     yc_emit(m);
 }
 
@@ -127,13 +150,29 @@ static yyjson_val *lim(const yc_bot *b, yyjson_doc **d, const char *key) {
 static bool lim_bool(int64_t id, const char *key) { yyjson_doc *d; bool v = yyjson_get_bool(lim(bot_get(id), &d, key)); yyjson_doc_free(d); return v; }
 static int lim_int(int64_t id, const char *key) { yyjson_doc *d; int64_t v = yyjson_get_sint(lim(bot_get(id), &d, key)); yyjson_doc_free(d); return (int)v; }
 bool yc_bot_auto(int64_t id) { return lim_bool(id, "auto"); }
-/* its unattended mode (12-13): the agent's own permission mode its unattended runs start in, malloc'd, NULL none */
-char *yc_bot_unattended_mode(int64_t id) {
+/* BT3: the permission mode its conversations start in on that agent, malloc'd: the one its owner chose (on another agent the
+ * widest as wide), full access when they chose none; *answer: that agent has no mode asking for nothing, so YCode answers for
+ * it. NULL: nothing known of the agent's modes (it starts as it does) */
+char *yc_bot_start_mode(int64_t id, const char *agent, bool *answer) {
+    yc_bot *b = bot_get(id);
     yyjson_doc *d;
-    const char *v = yyjson_get_str(lim(bot_get(id), &d, "mode"));
-    char *out = v && *v ? yb_strdup(v) : NULL;
+    const char *v = yyjson_get_str(lim(b, &d, "mode"));
+    bool full = !v || !*v || !strcmp(v, YC_BOT_MODE_FULL);
+    char *out = full ? yc_mode_within(agent, YC_MODE_FULL, true)
+              : b && !strcmp(agent_of(b), agent) ? yb_strdup(v) : yc_mode_within(agent, yc_mode_rank(v) >= 0 ? yc_mode_rank(v) : 1, yc_mode_full(v));
     yyjson_doc_free(d);
+    const yc_agent *a = yc_agent_find(agent);
+    *answer = full && !yc_mode_full(out) && a && a->driver == &YA_DRIVER_ACP;   /* (pi has no modes and never asks) */
     return out;
+}
+/* it asks for nothing: no mode chosen, or one of its agent's that is full access (or YCode answers for it) */
+bool yc_bot_full_access(int64_t id) {
+    yc_bot *b = bot_get(id);
+    bool answer = false;
+    char *mode = b ? yc_bot_start_mode(id, agent_of(b), &answer) : NULL;
+    bool full = answer || yc_mode_full(mode);
+    free(mode);
+    return full;
 }
 bool yc_bot_resume(int64_t id) { return lim_bool(id, "resume"); }
 /* its caps, 0 none of its own (the settings' then) */
@@ -155,6 +194,14 @@ bool yc_bot_still_ask(int64_t id, const char *words) {
     }
     yyjson_doc_free(d);
     return hit;
+}
+
+static char *bot_mode(const yc_bot *b) {   /* as its settings say it, malloc'd */
+    yyjson_doc *d;
+    const char *v = yyjson_get_str(lim(b, &d, "mode"));
+    char *out = yb_strdup(v && *v ? v : YC_BOT_MODE_FULL);
+    yyjson_doc_free(d);
+    return out;
 }
 
 /* CMD_BOT_LIMITS: kept as said, within their bounds (a line too long, too many lines: left out) */
@@ -185,7 +232,16 @@ void yc_bot_limits_set(int64_t id, const char *json) {
     char *s = yyjson_mut_write(m, 0, NULL);
     yyjson_mut_doc_free(m);
     yyjson_doc_free(d);
-    if (s && strlen(s) < BOT_LIMITS_MAX) { free(b->limits); b->limits = s; s = NULL; save(b); yc_emit_bot(b); }
+    if (s && strlen(s) < BOT_LIMITS_MAX) {
+        char *was = bot_mode(b);
+        free(b->limits); b->limits = s; s = NULL;
+        save(b);
+        yc_emit_bot(b);
+        char *now = bot_mode(b);
+        if (strcmp(was, now)) yc_bot_mode_changed(b->project);   /* (its main conversation follows; a draft shows it) */
+        free(was);
+        free(now);
+    }
     free(s);
 }
 
@@ -216,12 +272,13 @@ void yc_bot_projects_set(int64_t id, const char *json) {
 }
 
 /* may a thread of this bot's home work in that project? Asked at each call (the person's change counts at once). Its home
- * always; any project when "all"; else those listed. A bot's home is never another's to go to */
+ * always; any project when "all" (or never chosen); else those listed. A bot's home is never another's to go to */
 bool yc_bot_may_go(int64_t bot, int64_t project) {
     yc_bot *b = bot_get(bot);
     if (!b || project <= 0) return false;
     if (project == b->project) return true;
-    if (!b->projects || !yc_project_get(project) || bot_of_project(project)) return false;
+    if (!yc_project_get(project) || bot_of_project(project)) return false;
+    if (!b->projects) return true;   /* (BT3: its owner never chose: all of them) */
     yyjson_doc *d = yyjson_read(b->projects, strlen(b->projects), 0);
     yyjson_val *o = yyjson_doc_get_root(d);
     bool ok = yyjson_get_bool(yyjson_obj_get(o, "all"));
@@ -263,26 +320,19 @@ void yc_bot_home_new(int64_t id) {
     yc_emit_bot(b);
 }
 
-void yc_bot_summary_changed(const yc_thread *t) {   /* (its "waiting for you" counts the home's threads that ask) */
-    yc_bot *b = t ? bot_of_project(t->project) : NULL;
-    if (b) yc_emit_bot(b);
-}
-
-void yc_bot_activity_changed(int64_t bot) { yc_res_invalidate((yc_rkey){ RK_BOT_ACTIVITY, bot, 0, NULL }); }
-
-char *yc_bot_activity_extra(int64_t id) { return yb_printf("%lld", (long long)yc_bot_project(id)); }
-
-#define BOT_ACTIVITY_SHOWN 100
-YC_RES_COMPUTE(yc_res_bot_activity) {   /* the DB lane */
-    (void)root;
-    char *json = yc_store_bot_activity_json(key.id, extra ? atoll(extra) : 0, BOT_ACTIVITY_SHOWN, n);
-    if (!json) { *err = yb_strdup(YC_T("core-load-failed")); return NULL; }
-    return json;
-}
-
 int64_t yc_bot_nth(int i) {   /* the i-th bot's id, 0 past the last */
     for (yc_bot *b = bots; b; b = b->next) if (!i--) return b->id;
     return 0;
+}
+
+static yc_role *def_new(const yc_bot *b, const char *background) {
+    yc_role *r = calloc(1, sizeof *r);
+    if (!r) abort();
+    yb_snprintf(r->id, sizeof r->id, "%s", b->ref);
+    r->name = yb_strdup(b->name);
+    r->agent = yb_strdup(b->agent);
+    r->background = background && *background ? yb_strdup(background) : NULL;
+    return r;
 }
 
 static void on_row(void *u, const yc_bot_row *r) {
@@ -296,25 +346,113 @@ static void on_row(void *u, const yc_bot_row *r) {
     b->agent = yb_strdup(r->agent);
     b->model = yb_strdup(r->model);
     b->mode = yb_strdup(r->mode);
-    b->role = yb_strdup(r->role);
+    b->old_role = yb_strdup(r->role);
     b->paused = r->paused;
     b->home_thread = r->home_thread;
     b->limits = r->limits && strlen(r->limits) < BOT_LIMITS_MAX ? yb_strdup(r->limits) : NULL;   /* J51 */
     b->projects = r->projects && strlen(r->projects) < BOT_LIMITS_MAX ? yb_strdup(r->projects) : NULL;   /* J55 */
+    b->purpose = yb_strdup(r->purpose);
+    yb_snprintf(b->ref, sizeof b->ref, "bot:%lld", (long long)b->id);
+    yc_role def;
+    const char *why;
+    if (r->def && yc_role_parse_as(r->def, strlen(r->def), b->ref, &def, &why)) {
+        if (!(b->def = malloc(sizeof *b->def))) abort();
+        *b->def = def;
+    }
     yc_bot **pp = &bots;
     while (*pp) pp = &(*pp)->next;
     *pp = b;
 }
 
-static void follow_name(yc_bot *b) {   /* the home is named after its bot */
-    const char *name = b->role ? yc_role_name(b->role) : NULL;
-    if (!name || !strcmp(name, b->name)) return;
-    yb_replace(&b->name, name);
+/* its record changed: saved, its name and its project's with it, the windows told; its threads follow an agent changed */
+static void def_changed(yc_bot *b, const char *was_agent) {
+    if (strcmp(b->name, b->def->name)) {
+        yb_replace(&b->name, b->def->name);
+        if (b->project > 0) yc_project_rename(b->project, b->name);
+    }
+    if (b->def->agent) yb_replace(&b->agent, b->def->agent);
     save(b);
-    if (b->project > 0) yc_project_rename(b->project, name);
+    yc_res_invalidate((yc_rkey){ RK_ROLES, 0, 0, NULL });
+    yc_emit_bot(b);
+    if (was_agent && b->project > 0 && strcmp(was_agent, agent_of(b))) yc_bot_threads_follow(b->project, b->ref, was_agent);
 }
 
-/* J7, an older bot moved over: its SOUL.md read on the pool, then its role made (the background SOUL.md's text) */
+/* CMD_ROLE's YC_ROLE_SET with a bot's id: its settings saved */
+void yc_bot_def_set(const char *ref, const char *json, size_t n) {
+    yc_bot *b = bot_get(yc_bot_id_of(ref));
+    if (!b) { yc_toast(YC_T("core-bot-gone"), 2); return; }
+    yc_role def;
+    const char *why = NULL;
+    if (!yc_role_parse_as(json, n, b->ref, &def, &why)) { char *s = yc_t(why, b->name, NULL); yc_toast(s, 2); free(s); return; }
+    const yc_role *other = yc_role_named(def.name);
+    if (other && other != b->def) { yc_toast(YC_T("core-role-name-taken"), 2); yc_role_free(&def); return; }
+    if (!def.agent) def.agent = yb_strdup(agent_of(b));
+    free(def.mode); def.mode = NULL;   /* (its own: bots.limits) */
+    def.callable = def.worktree = false;
+    char *was = yb_strdup(agent_of(b));
+    yc_role_free(b->def);
+    *b->def = def;
+    b->def_temp = false;
+    def_changed(b, was);
+    free(was);
+}
+
+/* YC_ROLE_BOT_AGENT (P5b: the bot page's picker): its model, effort and speed were the old agent's */
+void yc_bot_set_agent(const char *ref, const char *agent) {
+    yc_bot *b = bot_get(yc_bot_id_of(ref));
+    if (!b || !yc_agent_find(agent) || !strcmp(agent_of(b), agent)) return;
+    char *was = yb_strdup(agent_of(b));
+    yc_role *r = b->def;
+    if (r->icon && !strcmp(r->icon, was)) yb_replace(&r->icon, agent);   /* (its agent's mark: the new one's) */
+    yb_replace(&r->agent, agent);
+    free(r->model); free(r->effort); free(r->speed);
+    r->model = r->effort = r->speed = NULL;
+    def_changed(b, was);
+    free(was);
+}
+
+/* ---- who it is, in its own words (BT9): set_purpose ---- */
+static const char *background_of(const yc_bot *b) { return b->def->background ? b->def->background : ""; }
+
+/* written by itself, or agreed to by its owner; false: it is gone */
+bool yc_bot_purpose_put(int64_t id, const char *text) {
+    yc_bot *b = bot_get(id);
+    if (!b || !text) return false;
+    yb_replace(&b->def->background, text);
+    yb_replace(&b->purpose, text);
+    b->def_temp = false;
+    def_changed(b, NULL);
+    return true;
+}
+
+char *yc_purpose_tool(yc_thread *t, yyjson_val *args, bool *error) {
+    yc_bot *b = bot_of_project(t->project);
+    char *err = NULL, *text = b ? yc_purpose_arg(args, &err) : yb_strdup("");
+    *error = true;
+    if (!text) return err;
+    if (!b) { free(text); return yb_strdup("That is for a bot's own conversations."); }
+    char *out;
+    if (!strcmp(background_of(b), text)) out = yb_strdup("It says that already: nothing to do.");
+    else if (yc_from_owner(t->turn_from) && !t->bot_low && !strcmp(background_of(b), b->purpose ? b->purpose : "")) {
+        yc_bot_purpose_put(b->id, text);
+        char *note = yc_t("core-bot-purpose-set", text, NULL);
+        yc_add_note(t, IT_INFO, note);
+        free(note);
+        out = yb_strdup("Written: it is who you are from your next session on, and your owner sees it here and in your settings.");
+    } else {
+        bool owners = yc_from_owner(t->turn_from) && !t->bot_low;
+        yc_ask_purpose(t, b->id, text);
+        out = yb_strdup(owners ? "Put to your owner: they wrote who you are themselves, so it changes when they agree. Go on, or end your turn."
+                               : "Put to your owner, as this turn is not one they began: it changes when they agree. Go on, or end your turn.");
+    }
+    *error = false;
+    free(text);
+    return out;
+}
+
+/* ---- the bots from before batch 21 split off roles.json, once ---- */
+
+/* the oldest ones (a SOUL.md, no entry): it is read on the pool, then who it is */
 typedef struct { int64_t id; char *path; char *soul; } move_job;
 
 static char *read_text(const char *dir, const char *name, size_t *n);
@@ -334,10 +472,10 @@ static void move_work(void *u) {
 static void move_after(void *u, bool ran) {
     move_job *j = u;
     yc_bot *b = bot_get(j->id);
-    if (b && ran && !b->role) {
-        b->role = yc_role_for_bot(b->name, b->agent, j->soul, true);
-        if (b->role) { save(b); follow_name(b); yc_emit_bot(b); }
-        else yc_toast(YC_T("core-bot-not-moved"), 2);   /* (the roles full: it keeps its SOUL.md) */
+    if (b && ran && b->def_temp) {
+        if (!b->def->background && j->soul && *j->soul) b->def->background = yb_strdup(j->soul);
+        b->def_temp = false;
+        def_changed(b, NULL);
     }
     free(j->path); free(j->soul);
     free(j);
@@ -353,10 +491,90 @@ static void move_over(yc_bot *b) {
     free(key);
 }
 
-/* at start, after the projects and the roles: a bot whose folder was never made (quit while it was) has no project and
- * goes, the others' projects put on <data>/bots/<folder> (the path saved may be an older data folder's); the older ones
- * are moved over (J7): a role for one with none (or whose role is gone from roles.json), the
- * " (bot)" its role was made with taken off, the home named after its bot */
+static char *swapped(const char *s, const char *was, const char *now) {   /* every `was` in s made `now`; malloc'd */
+    yb_buf b = { 0 };
+    for (const char *p; (p = strstr(s, was)); s = p + strlen(was)) { yb_buf_append(&b, s, (size_t)(p - s)); yb_buf_puts(&b, now); }
+    yb_buf_puts(&b, s);
+    return yb_buf_take(&b);
+}
+
+/* its threads were said to be `old`: they are the bot's own now. The words that name it: a thread's role, the agent chosen for
+ * its next message ("role:<id>"), its parked sessions' keys ("<where>#<id>"), the messages' "asked of" (the store) */
+static void threads_over(yc_bot *b) {
+    char *next_was = yb_printf("role:%s", b->old_role), *next_now = yb_printf("role:%s", b->ref);
+    char *key_was = yb_printf("#%s\"", b->old_role), *key_now = yb_printf("#%s\"", b->ref);
+    for (yc_thread *t = CORE.threads; t; t = t->next) {
+        if (t->project != b->project || (t->role && strcmp(t->role, b->old_role))) continue;
+        yb_replace(&t->role, b->ref);
+        if (t->agent_next && !strcmp(t->agent_next, next_was)) yb_replace(&t->agent_next, next_now);
+        if (t->parked && strstr(t->parked, key_was)) { char *p = swapped(t->parked, key_was, key_now); free(t->parked); t->parked = p; }
+    }
+    yc_store_bot_threads_over(b->project, b->old_role, b->ref);
+    free(next_was); free(next_now); free(key_was); free(key_now);
+}
+
+/* what it may do without asking, from the "most allowed" its entry had: a bot starts with full access (BT3) unless its owner had
+ * held it to asking or only reading, or chosen a mode for its runs */
+static void limits_from(yc_bot *b, const char *most) {
+    int rank = yc_mode_rank(most);
+    yyjson_doc *d;
+    const char *own = yyjson_get_str(lim(b, &d, "mode"));
+    bool take = rank >= 0 && rank <= 1 && (!own || !*own);
+    yyjson_doc_free(d);
+    if (!take) return;
+    char *with = yc_json_with(b->limits, "mode", most);
+    if (with) { free(b->limits); b->limits = with; }
+}
+
+static void split_all(void) {
+    const char *gone[YC_BOTS_MAX], *kept[YC_BOTS_MAX];
+    int ngone = 0, nkept = 0;
+    bool any = false, move = yc_roles_version() < YC_ROLES_VERSION && !yc_roles_unreadable();
+    for (yc_bot *b = bots; b; b = b->next) {
+        const yc_role *old = b->old_role && !yc_role_is_bot(b->old_role) ? yc_role_find(b->old_role) : NULL;
+        if (!b->def && old) {
+            size_t n = 0;
+            char *text = yc_role_write(old, &n), *most = yb_strdup(old->mode);
+            const char *why;
+            if (!(b->def = calloc(1, sizeof *b->def))) abort();
+            if (!yc_role_parse_as(text, n, b->ref, b->def, &why)) { free(b->def); b->def = NULL; }
+            free(text);
+            if (b->def) {
+                char *suffixed = yb_printf("%s (bot)", b->name);   /* (12-02 made some of them with it, when the name was taken) */
+                if (!strcmp(b->def->name, suffixed) && !yc_role_named(b->name)) yb_replace(&b->def->name, b->name);
+                free(suffixed);
+                free(b->def->mode); b->def->mode = NULL;
+                b->def->callable = b->def->worktree = false;
+                limits_from(b, most);
+                char *was_dir = yb_printf("%s/roles/%s", CORE.data_dir, b->old_role), *now_dir = yb_printf("%s/roles/bot_%lld", CORE.data_dir, (long long)b->id);
+                if (yb_fs_exists(was_dir) && !yb_fs_exists(now_dir)) yb_fs_rename(was_dir, now_dir, NULL);   /* its own skills */
+                free(was_dir); free(now_dir);
+                threads_over(b);
+                def_changed(b, NULL);
+                any = true;
+            }
+            free(most);
+        }
+        if (!b->def) {   /* no entry (gone from the file, or the file unreadable: asked again at the next start) */
+            b->def = def_new(b, NULL);
+            b->def_temp = true;
+            if (yc_roles_unreadable() && b->old_role) continue;
+            if (b->old_role) threads_over(b);
+            move_over(b);
+        }
+        if (move && old && ngone + nkept < YC_BOTS_MAX) {   /* its entry: taken out, unless it works as a role elsewhere */
+            if (old->callable || yc_store_role_used(b->old_role, b->project)) kept[nkept++] = b->old_role;
+            else gone[ngone++] = b->old_role;
+        }
+    }
+    if (move) yc_roles_split_done(gone, ngone, kept, nkept);
+    if (!any) return;
+    yc_skills_catalog_refresh();
+    for (yc_bot *b = bots; b; b = b->next) if (!b->def_temp && b->old_role) yc_bot_mode_changed(b->project);   /* its main conversation: as it is allowed now */
+}
+
+/* at start, after the projects, the threads and the roles: a bot whose folder was never made (quit while it was) has no
+ * project and goes, the others' projects put on <data>/bots/<folder> (the path saved may be an older data folder's) */
 void yc_bots_load(void) {
     yc_store_load_bots(on_row, NULL);
     for (yc_bot **pp = &bots; *pp;) {
@@ -372,28 +590,11 @@ void yc_bots_load(void) {
         *pp = b->next;
         bot_free(b);
     }
-    for (yc_bot *b = bots; b; b = b->next) {
-        if (b->role && !yc_role_name(b->role)) { free(b->role); b->role = NULL; save(b); }
-        if (!b->role) { move_over(b); continue; }
-        char *suffixed = yb_printf("%s (bot)", b->name);
-        if (!strcmp(yc_role_name(b->role), suffixed)) yc_role_rename(b->role, b->name);   /* (another of that name: kept) */
-        free(suffixed);
-        follow_name(b);
-    }
-}
-
-void yc_bot_role_changed(const char *role, const char *was_agent) {
-    for (yc_bot *b = bots; b && role; b = b->next)
-        if (b->role && !strcmp(b->role, role)) { follow_name(b); yc_emit_bot(b); if (b->project > 0) yc_bot_threads_follow(b->project, role, was_agent); }
-}
-
-void yc_bot_role_gone(const char *role) {
-    for (yc_bot *b = bots; b && role; b = b->next)
-        if (b->role && !strcmp(b->role, role)) { yc_bot_delete(b->id); return; }
+    split_all();
 }
 
 /* ---- made: the folder and its files, git init and a first commit (the pool), then its project (the loop) ---- */
-typedef struct { int64_t id; char *path, *name, *soul; bool ok, by_role; char err[256]; int why; } make_job;   /* why: a folder's error (os/fs.h) */
+typedef struct { int64_t id; char *path, *name; bool ok; char err[256]; int why; } make_job;   /* why: a folder's error (os/fs.h) */
 
 static bool put(const char *dir, const char *name, const char *text, bool keep) {   /* keep: one there already stays */
     char *path = yb_printf("%s/%s", dir, name);
@@ -422,8 +623,8 @@ static void make_work(void *u) {
     j->ok = yb_fs_mkdirs(j->path, YB_FS_SHARED, &j->why) && yb_fs_mkdirs(memory, YB_FS_SHARED, &j->why) && yb_fs_mkdirs(skills, YB_FS_SHARED, &j->why);
     free(memory);
     free(skills);
-    char *agents = j->ok ? yc_bot_agents_md_ex(j->name, j->by_role, j->soul, strlen(j->soul), "", 0) : NULL;
-    j->ok = j->ok && (j->by_role || put(j->path, "SOUL.md", j->soul, false)) && put(j->path, "MEMORY.md", "", true) &&
+    char *agents = j->ok ? yc_bot_agents_md(j->name) : NULL;
+    j->ok = j->ok && put(j->path, "MEMORY.md", "", true) &&
             put(j->path, "CLAUDE.md", "@AGENTS.md\n", false) && put(j->path, ".gitignore", "AGENTS.md\n", false) &&
             put(j->path, "AGENTS.md", agents, false);
     free(agents);
@@ -450,7 +651,15 @@ static void make_after(void *u, bool ran) {
         if (p) {
             b->project = p->id;
             save(b);
-            yc_emit_bot(b);
+            if (b->meet) {   /* BT9: it speaks first (once: quit before its folder was there, its owner does) */
+                char *lang = b->meet_lang[0] ? yb_printf(" Speak to them in the language of the locale %s.", b->meet_lang) : yb_strdup("");
+                char *say = yb_printf(YC_HEAD_FIRST_TEXT ", and this is the first time you meet. Do as \"The first time\" in AGENTS.md says.%s]", lang);
+                yc_thread *t = yc_bot_new_thread(b->project, NULL, say, NULL, false);
+                b->meet = 0;
+                yc_bot_home_claim(t);
+                free(say); free(lang);
+            }
+            yc_emit_bot(b);   /* (its first conversation there already: a window opening its page shows it) */
         } else { j->ok = false; yb_snprintf(j->err, sizeof j->err, "%s", j->path); }
     }
     if (b && !(ran && j->ok)) {   /* not made: the record goes, the reason said */
@@ -465,38 +674,38 @@ static void make_after(void *u, bool ran) {
         yc_emit(g);
         bot_free(b);
     }
-    free(j->path); free(j->name); free(j->soul);
+    free(j->path); free(j->name);
     free(j);
 }
 
-/* CMD_BOT_CREATE: a new bot with its home ("New bot…": name, agent, persona), or (role) a home for a bot there already */
-void yc_bot_create(const char *name, const char *agent, const char *persona, const char *role) {
+/* a name nobody has, from that one: itself, else "<name> 2", "3" ...; malloc'd (the last tried, when all are taken) */
+static char *name_free(const char *name) {
+    char *out = yb_strdup(name);
+    for (int k = 2; k <= YC_BOTS_MAX + 1 && yc_role_named(out); k++) { free(out); out = yb_printf("%s %d", name, k); }
+    return out;
+}
+
+/* CMD_BOT_CREATE: a new bot and its folder: its name (YC_BOTNEW_NUMBER: it named nobody, so another number after it when it is taken),
+ * its agent, who it is; YC_BOTNEW_MEET: it speaks first, in that language */
+static void create(const char *name, const char *agent, const char *persona, bool meet, const char *lang) {
     if (!yc_bots_on()) { yc_toast(YC_T("core-bots-off"), 2); return; }   /* (12-10: off, none made; the window offers none) */
     int n = 0;
-    for (yc_bot *b = bots; b; b = b->next) {
-        if (role && b->role && !strcmp(b->role, role)) { yc_toast(YC_T("core-bot-has-home"), 2); return; }
-        n++;
-    }
-    if (n >= BOTS_MAX) { yc_toast(YC_T("core-bot-too-many"), 2); return; }
-    char *rid = NULL;
-    if (role) {   /* J7: its name and agent its own */
-        name = yc_role_name(role);
-        if (!name) { yc_toast(YC_T("core-bot-gone"), 2); return; }
-        agent = yc_role_agent(role);
-        if (!agent || !yc_agent_find(agent)) { yc_toast(YC_T("core-bot-no-agent"), 2); return; }
-        rid = yb_strdup(role);
-    } else {
-        if (!yc_bot_name_ok(name)) { yc_toast(YC_T("core-bot-bad-name"), 2); return; }
-        if (yc_role_named(name)) { yc_toast(YC_T("core-bot-name-taken"), 2); return; }   /* (a bot's name is @'s word) */
-        if (!agent || !yc_agent_find(agent)) { yc_toast(YC_T("core-bot-no-agent"), 2); return; }
-        rid = yc_role_for_bot(name, agent, persona, false);
-        if (!rid) { yc_toast(YC_T("core-role-too-many"), 2); return; }
-    }
+    for (yc_bot *b = bots; b; b = b->next) n++;
+    if (n >= YC_BOTS_MAX) { yc_toast(YC_T("core-bot-too-many"), 2); return; }
+    if (!yc_bot_name_ok(name)) { yc_toast(YC_T("core-bot-bad-name"), 2); return; }
+    if (yc_role_named(name)) { yc_toast(YC_T("core-bot-name-taken"), 2); return; }   /* (a bot's name is @'s word) */
+    if (!agent || !yc_agent_find(agent)) { yc_toast(YC_T("core-bot-no-agent"), 2); return; }
+    if (persona && strlen(persona) > YC_ROLE_BG_MAX) { char *s = yc_t("core-role-background-long", name, NULL); yc_toast(s, 2); free(s); return; }
     yc_bot *b = calloc(1, sizeof *b);
     if (!b) abort();
     b->id = yc_store_add_bot(name, agent);
+    yb_snprintf(b->ref, sizeof b->ref, "bot:%lld", (long long)b->id);
     b->name = yb_strdup(name);
-    b->agent = yb_strdup(agent);   /* (the column kept for the older builds; the bot's own is its role's) */
+    b->agent = yb_strdup(agent);
+    b->def = def_new(b, persona);
+    b->purpose = b->def->background ? yb_strdup(b->def->background) : NULL;   /* (a start: it may put it better once they have met) */
+    b->meet = meet;
+    if (lang && strlen(lang) < sizeof b->meet_lang && strspn(lang, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-") == strlen(lang)) yb_snprintf(b->meet_lang, sizeof b->meet_lang, "%s", lang);
     b->folder = yb_printf("bot-%lld", (long long)b->id);
     for (int k = 2; k <= BOT_FOLDER_TRIES; k++) {   /* a path a project's row still has (a deleted bot's, before the purge): another */
         char *path = bot_path(b);
@@ -506,22 +715,26 @@ void yc_bot_create(const char *name, const char *agent, const char *persona, con
         free(b->folder);
         b->folder = yb_printf("bot-%lld-%d", (long long)b->id, k);
     }
-    b->role = rid;
     save(b);
     yc_bot **pp = &bots;
     while (*pp) pp = &(*pp)->next;
     *pp = b;
+    yc_res_invalidate((yc_rkey){ RK_ROLES, 0, 0, NULL });
     yc_emit_bot(b);   /* (project 0: being made) */
     make_job *j = calloc(1, sizeof *j);
     if (!j) abort();
     j->id = b->id;
     j->path = bot_path(b);
     j->name = yb_strdup(name);
-    j->soul = yb_strdup("");
-    j->by_role = true;   /* (who it is: its role's background, the system prompt; no SOUL.md) */
     char *key = yb_printf("bot:%lld", (long long)b->id);
     yb_sched(&(yb_task_opts){ .lane = YC_LANE_GIT, .prio = YC_PRIO_VISIBLE, .flags = YB_TASK_KEEP, .serial = key }, make_work, make_after, j);
     free(key);
+}
+
+void yc_bot_create(const char *name, const char *agent, const char *persona, int how, const char *lang) {
+    char *own = name && (how & YC_BOTNEW_NUMBER) ? name_free(name) : yb_strdup(name);
+    create(own, agent, persona, (how & YC_BOTNEW_MEET) != 0, lang);
+    free(own);
 }
 
 /* ---- deleted: its record and project (its threads with it) at once, its folder to the trash on the pool ---- */
@@ -547,6 +760,8 @@ void yc_bot_delete(int64_t id) {
         if (*pp == b) { *pp = b->next; break; }
     yc_store_delete_bot(b->id);
     yc_autos_forget_bot(b->id);
+    yc_asks_forget_bot(b->id);
+    yc_res_invalidate((yc_rkey){ RK_ROLES, 0, 0, NULL });
     yc_chans_bot_gone(b->id);   /* bot step 3: its channels, their events and outbox */
     yc_memory_forget_bot(b->id);
     if (b->project > 0) yc_remove_project(b->project, false);
@@ -562,12 +777,12 @@ void yc_bot_delete(int64_t id) {
     bot_free(b);
 }
 
-/* ---- before each turn of a thread in a bot's folder: AGENTS.md again, with SOUL.md and MEMORY.md as they are now ---- */
-typedef struct { int64_t thread, bot; char *path, *name, *view; bool by_role; void (*go)(int64_t thread, void *u); void *u; } prep_job;
+/* ---- before each turn of a thread in a bot's folder: AGENTS.md again, and MEMORY.md as it is now ---- */
+typedef struct { int64_t thread, bot; char *path, *name, *view; void (*go)(int64_t thread, void *u); void *u; } prep_job;
 
 static char *read_text(const char *dir, const char *name, size_t *n) {
     char *path = yb_printf("%s/%s", dir, name);
-    char *all = yb_fs_read(path, SOUL_READ_MAX, n);
+    char *all = yb_fs_read(path, TEXT_READ_MAX, n);
     free(path);
     if (!all) *n = 0;
     return all;
@@ -575,18 +790,17 @@ static char *read_text(const char *dir, const char *name, size_t *n) {
 
 static void prep_work(void *u) {
     prep_job *j = u;
-    size_t sn = 0, mn = 0;
-    char *soul = j->by_role ? NULL : read_text(j->path, "SOUL.md", &sn), *memory = read_text(j->path, "MEMORY.md", &mn);
-    char *text = yc_bot_agents_md_ex(j->name, j->by_role, soul, sn, memory, mn);
+    size_t mn = 0;
+    char *memory = read_text(j->path, "MEMORY.md", &mn);
+    char *text = yc_bot_agents_md(j->name);
     j->view = yc_bot_memory_view(memory, mn);   /* (its threads' instructions and changes: on the loop after) */
     char *path = yb_printf("%s/AGENTS.md", j->path);
     size_t have_n = 0;
-    char *have = yb_fs_read(path, SOUL_READ_MAX * 2, &have_n);
+    char *have = yb_fs_read(path, TEXT_READ_MAX * 2, &have_n);
     if (!have || have_n != strlen(text) || memcmp(have, text, have_n)) yb_fs_write_atomic(path, text, strlen(text), YB_FS_FILE_SHARED, NULL);   /* (the same: not touched) */
     free(have);
     free(path);
     free(text);
-    free(soul);
     free(memory);
 }
 
@@ -609,7 +823,6 @@ bool yc_bot_before_turn(yc_thread *t, void (*go)(int64_t thread, void *u), void 
     j->bot = b->id;
     j->path = bot_path(b);
     j->name = yb_strdup(b->name);
-    j->by_role = b->role != NULL && yc_role_name(b->role) != NULL;   /* (its role deleted since: as an older bot) */
     j->go = go;
     j->u = u;
     yc_memory_before_turn(t, b->id);   /* (first, on the same key: the owner's changes taken, then AGENTS.md written) */
@@ -624,7 +837,7 @@ bool yc_bot_before_turn(yc_thread *t, void (*go)(int64_t thread, void *u), void 
 
 const char *yc_bot_memory_of(const yc_thread *t) {
     yc_bot *b = t && !t->worktree ? bot_of_project(t->project) : NULL;
-    return b && b->role && t->role && !strcmp(b->role, t->role) ? b->mem_view : NULL;   /* (another role working in its home: not its memory) */
+    return b && t->role && !strcmp(b->ref, t->role) ? b->mem_view : NULL;   /* (another role working in its home: not its memory) */
 }
 
 void yc_bot_memory_seen(yc_thread *t, char *view) { free(t->mem_seen); t->mem_seen = view; }

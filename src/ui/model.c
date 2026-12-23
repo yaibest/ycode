@@ -9,6 +9,7 @@
 #include "client/res.h"
 #include "text/searchmatch.h"
 #include "ui/ui_internal.h"
+#include "ui/servers.h"
 #include "os/wake.h"
 #include <uv.h>
 #include <stdio.h>
@@ -1594,6 +1595,7 @@ static void envs_read(const char *json) {
         if ((v = js(o, "route"))) yb_snprintf(e->route, sizeof e->route, "%s", v);
         if ((v = js(o, "machine"))) yb_snprintf(e->machine, sizeof e->machine, "%s", v);
         if ((v = js(o, "last_route"))) yb_snprintf(e->last_route, sizeof e->last_route, "%s", v);
+        if ((v = js(o, "server"))) yb_snprintf(e->server, sizeof e->server, "%s", v);
         if ((v = js(o, "direct"))) yb_snprintf(e->direct, sizeof e->direct, "%s", v);
         e->last_at = yyjson_get_sint(yyjson_obj_get(o, "last_at"));
     }
@@ -1603,6 +1605,7 @@ static void envs_read(const char *json) {
 
 /* batch 9: the old environment's read model gone, as if its core had said each was gone (the views let go of theirs) */
 void model_forget_all(void) {
+    ui_srv_asks_forget();   /* (the old environment's core asked) */
     while (M.nsubs) { yc_msg g = { .kind = EV_THREAD_GONE, .thread = M.subs[M.nsubs - 1]->id }; model_apply(&g); }
     while (M.nthreads) {
         int before = M.nthreads;
@@ -1614,6 +1617,7 @@ void model_forget_all(void) {
     while (M.nbots) { yc_msg g = { .kind = EV_BOT_GONE, .ver = (uint64_t)M.bots[M.nbots - 1].id }; model_apply(&g); }
     M.selected = 0;
     M.draft_project = 0;
+    M.nbot_notes = 0;
 }
 
 /* EV_HELLO's s1 (proto/msg.h): which machine the core is on, its paths' ways, its clock (batch 9) */
@@ -1703,6 +1707,7 @@ void model_apply(yc_msg *m) {
         b->limits = m->blob && m->nblob ? yb_strndup(m->blob, m->nblob) : NULL;
         b->mem_pending = (m->i3 >> 8) & 0xff;
         b->waiting = (m->i3 >> 16) & 0xff;
+        b->wait_asks = (m->seq >> 8) & 0xff;
         b->home_thread = m->thread;
         b->next_min = m->i2;
         ui_project *bp = model_project(b->project);
@@ -1994,6 +1999,8 @@ void model_apply(yc_msg *m) {
     case EV_ENV_CACHE: ui_env_cache_arrived(m->s1, m->blob, m->nblob); break;
     case EV_DIRECT_KEY: ui_env_direct_key(m->s2, m->i1, m->s1); break;
     case EV_DESK: ui_desk_event(m); break;   /* plan 19: a remote desktop's grant (ui/desk/deskui.c) */   /* batch 9: offline direct, kept with the environment */
+    case EV_SRV_LINK: ui_env_srv_link(m); break;   /* plan 22: ui/env.c */
+    case EV_SRV_ASK: ui_srv_ask_arrived(m); break;   /* plan 22: views/serverdlg.c asks */
     case EV_ASKPASS: M.askpass_seq = m->seq; yb_replace(&M.askpass_text, m->s1); break;   /* batch 9: envview.c asks */
     case EV_SETTINGS: ui_settings_received(m->s1, m->seq, m->from == YC_FROM_HOME); break;
     case EV_ATTACHED: ui_composer_attached(m->thread, m->project, m->seq, m->s1, m->s2); break;
@@ -2019,7 +2026,7 @@ void model_apply(yc_msg *m) {
         }
         break;
     }
-    case EV_TERM_EXIT: term_exited(m->thread, m->i3, m->seq, m->i1, m->s1, m->i2 == 1); break;
+    case EV_TERM_EXIT: term_exited(m->thread, m->i3, m->seq, m->i1, m->s1, m->i2 == 1, (int)m->ver); break;
     case EV_RAISE:   /* a second launch of the app: this window to the front, with what it was started for (main.c) */
         M.raise = true;
         yb_replace(&M.raise_args, m->s1);
@@ -2055,6 +2062,14 @@ void model_apply(yc_msg *m) {
         yb_replace(&M.toast_text, m->s1);
         M.toast_tone = m->i1;
         break;
+    case EV_BOT_NOTE: {
+        if (M.nbot_notes == UI_BOT_NOTES) memmove(M.bot_notes, M.bot_notes + 1, sizeof M.bot_notes[0] * (size_t)--M.nbot_notes);
+        int k = M.nbot_notes++;
+        M.bot_notes[k].bot = (int64_t)m->ver; M.bot_notes[k].thread = m->thread; M.bot_notes[k].tone = m->i1; M.bot_notes[k].asks = m->i2 != 0;
+        yb_snprintf(M.bot_notes[k].title, sizeof M.bot_notes[k].title, "%s", m->s1 ? m->s1 : "");
+        yb_snprintf(M.bot_notes[k].body, sizeof M.bot_notes[k].body, "%s", m->s2 ? m->s2 : "");
+        break;
+    }
     default: break;
     }
 }

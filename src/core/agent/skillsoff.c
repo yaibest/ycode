@@ -249,8 +249,9 @@ static bool is_off_for(const yc_thread *t, const char *name) {
 }
 
 static const char *role_with_dir(const yc_thread *t) {
-    const char *id = yc_role_id_of(t);
-    for (int i = 0; id && i < nrole_dirs; i++) if (!strcmp(role_dirs[i], id)) return id;
+    char dir[48];
+    bool has = t && t->role && yc_role_dir_name(t->role, dir, sizeof dir);
+    for (int i = 0; has && i < nrole_dirs; i++) if (!strcmp(role_dirs[i], dir)) return role_dirs[i];
     return NULL;
 }
 
@@ -305,7 +306,7 @@ int yc_skills_catalog_size(void) { return ncat; }   /* (self test, metrics) */
 
 /* ACP (J33): the role's own skills, for its first message (NULL none): it reads them with its own tools */
 const char *yc_skills_role_list(const yc_thread *t) {
-    const char *id = yc_role_id_of(t);
-    for (int i = 0; id && i < nrole_dirs; i++) if (!strcmp(role_dirs[i], id)) return role_list[i];
+    const char *dir = role_with_dir(t);
+    for (int i = 0; dir && i < nrole_dirs; i++) if (role_dirs[i] == dir) return role_list[i];
     return NULL;
 }

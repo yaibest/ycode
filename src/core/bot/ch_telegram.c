@@ -1,6 +1,6 @@
 /* The Telegram channel (docs/design/bot/channel-interface.md, channels-security.md): the Bot API by long polling
  * (getUpdates, 50 s), no public address and no webhook. Pure: an input in, actions out (channel.h); the token is never
- * seen here, only YC_CH_SECRET in the URLs, which the host fills in. fuzz_telegram, test_telegram.
+ * seen here, only YC_CH_SECRET("token") in the URLs, which the host fills in. fuzz_telegram, test_telegram.
  *
  *   START -> getMe (its @name, for mentions in groups) -> getUpdates -> events + SAVE(offset) -> getUpdates ...
  *   SEND_REPLY -> sendMessage (a reply to the message it answers); SEND_PROMPT -> sendMessage with buttons
@@ -15,7 +15,7 @@
 #include <string.h>
 #include <yyjson.h>
 
-#define TG_API "https://api.telegram.org/bot" YC_CH_SECRET "/"
+#define TG_API "https://api.telegram.org/bot" YC_CH_SECRET("token") "/"
 #define TG_POLL_SECONDS 50
 #define TG_OUT_MAX 4000               /* a message sent, bytes (Telegram's 4096 characters, with room); cut past it, said */
 #define TG_BUTTON_MAX 60              /* a button's text, bytes */
@@ -148,6 +148,10 @@ static void message(tg *s, int64_t update_id, yyjson_val *m, yc_ch_out *out) {
     bool to_me = s->me[0] && ru && yyjson_get_bool(yyjson_obj_get(rt, "is_bot")) && strlen(ru) == strlen(s->me) && ieq_n(ru, s->me, strlen(s->me));
     e->mentions_me = named || to_me;
     e->ref = yb_printf("%s:%s", place, mid);
+    e->reply_to = *e->from_id ? yb_strdup(e->from_id) : NULL;   /* (a person's private chat has their id) */
+    char *quoted = num_str(yyjson_obj_get(yyjson_obj_get(m, "reply_to_message"), "message_id"));
+    e->quotes = quoted ? yb_printf("%s:%s", place, quoted) : NULL;
+    free(quoted);
     free(mid);
 }
 
@@ -163,6 +167,7 @@ static void callback(tg *s, yyjson_val *q, yc_ch_out *out) {
             a->choice = choice;
             a->from_id = num_str(yyjson_obj_get(yyjson_obj_get(q, "from"), "id"));
             if (!a->from_id) a->from_id = yb_strdup("");
+            a->reply_to = *a->from_id ? yb_strdup(a->from_id) : NULL;
         }
     }
     if (qid) {   /* the button stops spinning (what it did is said in the chat by the core) */
@@ -220,6 +225,10 @@ static void http_done(tg *s, const yc_ch_input *in, yc_ch_out *out) {
             a->id = (in->id - ID_SEND) / 2;
             a->sent = ok ? YC_CH_SENT_OK : in->status == 400 || in->status == 403 || in->status == 401 || in->status == 404 ? YC_CH_SENT_NEVER : YC_CH_SENT_AGAIN;
             a->why = ok ? NULL : why ? yb_strdup(why) : NULL;
+            yyjson_val *m = yyjson_obj_get(root, "result");
+            char *chat = ok ? num_str(yyjson_obj_get(yyjson_obj_get(m, "chat"), "id")) : NULL, *mid = ok ? num_str(yyjson_obj_get(m, "message_id")) : NULL;
+            if (chat && mid) a->msg = yb_printf("%s:%s", chat, mid);
+            free(chat); free(mid);
         }
     }
     free(why);
@@ -302,23 +311,11 @@ static void tg_input(void *st, const yc_ch_input *in, yc_ch_out *out) {
     }
 }
 
-const yc_channel_kind yc_ch_telegram = { "telegram", tg_open, tg_close, tg_input };
+static const yc_ch_field TG_FIELDS[] = {
+    { "token", YC_T("core-ch-telegram-token"), YC_T("core-ch-telegram-token-hint"), YC_CHF_SECRET, true },
+};
 
-/* ---- the actions' buffer (channel.h) ---- */
-yc_ch_action *yc_ch_add(yc_ch_out *out, int kind) {
-    if (out->n >= YC_CH_ACTIONS_MAX) { out->overflow = true; return NULL; }
-    yc_ch_action *a = &out->a[out->n++];
-    memset(a, 0, sizeof *a);
-    a->kind = kind;
-    return a;
-}
-
-void yc_ch_out_free(yc_ch_out *out) {
-    for (int i = 0; i < out->n; i++) {
-        yc_ch_action *a = &out->a[i];
-        free(a->method); free(a->url); free(a->body); free(a->from_id); free(a->why); free(a->key); free(a->value);
-        free(a->ev.key); free(a->ev.from_id); free(a->ev.from_name); free(a->ev.place); free(a->ev.text); free(a->ev.ref);
-    }
-    out->n = 0;
-    out->overflow = false;
-}
+const yc_channel_kind yc_ch_telegram = {
+    .id = "telegram", .name = "Telegram", .note = YC_T("core-ch-telegram-note"), .person = YC_T("core-ch-telegram-person"),
+    .fields = TG_FIELDS, .nfields = 1, .open = tg_open, .close = tg_close, .input = tg_input,
+};

@@ -11,11 +11,15 @@
 #include "base/util.h"
 #include "proto/link.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 const char *yc_build_number(void);   /* core/clients.c */
 
 int main(int argc, char **argv) {
+    if (yc_sshpty_wanted()) return yc_sshpty_main();   /* a server's terminal (core/ssh/askpass.c) */
+    const char *ask = getenv("YCODE_ASKPASS");
+    if (ask && *ask && (argc < 2 || strncmp(argv[1], "--", 2))) return yc_askpass_main(ask, argc > 1 ? argv[1] : "");   /* ssh asks (core/ssh/askpass.c) */
     const char *mode = argc > 1 ? argv[1] : "--core";
     if (!strcmp(mode, "--version")) { printf("%s\n", yc_build_number()); return 0; }
     if (!strcmp(mode, "--bridge")) return yc_bridge_main();

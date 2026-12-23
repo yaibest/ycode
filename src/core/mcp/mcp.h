@@ -13,5 +13,6 @@ char *yc_mcp_claude_config(int64_t thread);   /* the --mcp-config file for it (m
 struct ya_conv;
 void yc_mcp_turn_ended(struct ya_conv *t);  /* a wait for it answered */
 void yc_mcp_forget(struct ya_conv *t);      /* J58: a thread going: its report held for its git facts dropped */
+void yc_mcp_poke(void);                    /* plan 22: a held call to a server's tool may have its answer */
 
 #endif

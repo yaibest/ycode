@@ -30,6 +30,7 @@ struct InboxView: View {
         List {
             if !q.isEmpty { FoundThreads(query: q) } else {
             Section { ComputerCard(stats: r) }
+            BotsWaiting()
             if shown.isEmpty && projects.isEmpty {
                 Section {
                     ContentUnavailableView(linked ? L("mobile-home-empty-title") : L("mobile-home-unlinked-title"),

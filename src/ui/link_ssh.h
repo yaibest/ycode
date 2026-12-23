@@ -9,6 +9,20 @@ extern const yc_link_impl YC_LINK_SSH;
 /* before its start: ssh's target ("user@host", a Host of ~/.ssh/config) and the bridge's command on the host (NULL or
  * "": this build's under ~/.ycode/bin, else one on the host's PATH) */
 void yc_link_ssh_target(const char *target, const char *command);
+/* ... or a server of this computer's list (plan 22 SV15), command as above: before each connection the arguments and its
+ * askpass are asked of this computer's core through the window (yc_link_ssh_login_now, _login_ready, _login_failed), and
+ * ssh's questions go to that core, not to this link */
+void yc_link_ssh_server(const char *id, const char *command);
+typedef struct {
+    int want;                  /* the connection waiting for its arguments: each its own number, 0 none */
+    int in;                    /* the latest one that got in */
+    int ended, status;         /* the latest one that ended (started or not), ssh's exit status (0: ended here), its last words */
+    char words[600];
+} yc_ssh_login;
+void yc_link_ssh_login_now(yc_ssh_login *out);
+/* the core's answer for `want`: ssh's arguments (options, the target last) and environment entries, \x1f between */
+void yc_link_ssh_login_ready(int attempt, const char *args, const char *env);
+void yc_link_ssh_login_failed(int attempt, const char *status);   /* not tried again: the link's status from then on */
 /* where it is (UI thread): "starting", "waiting" (ssh runs, no bridge line yet), "connected", or ssh's own last words;
  * *failed: it is not tried again (a refused login, an unknown host, no bridge, protocols that do not meet) */
 void yc_link_ssh_status(char *out, size_t cap, bool *failed);

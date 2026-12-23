@@ -44,6 +44,7 @@ int main(void) {
     RUN(test_bot);
     RUN(test_memlines);
     RUN(test_telegram);
+    RUN(test_channels);
     RUN(test_checkpoint);
     RUN(test_tilefx);
     RUN(test_wire);
@@ -63,6 +64,7 @@ int main(void) {
     RUN(test_lint);
     RUN(test_models);
     RUN(test_route);
+    RUN(test_ssh);
     RUN(test_hold);
     RUN(test_chan);
     RUN(test_platform);

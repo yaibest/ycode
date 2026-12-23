@@ -4,6 +4,7 @@
 # built on Windows as well, and a POSIX call there (setenv; 2026-12-10) broke the MSVC build unseen.
 cd "$(dirname "$0")/.."
 Z=$(ls -d tools/zig-*-0.17.*/zig | head -1)
+[ -x "$Z" ] || { echo "no Zig in tools/zig-*-0.17.*: nothing was checked (a worktree: link the main checkout's there)"; exit 1; }
 INC=(-Isrc -Ithird_party/ybase/src -Ithird_party/yagent/src -Iinclude -Ithird_party/libuv/include -Ithird_party/yyjson/src -Ithird_party/sqlite -Ithird_party/zstd -Ithird_party/xz-embedded/src -Ithird_party/monocypher -Ithird_party/qrcodegen -Ithird_party/cui/include -Ithird_party/ykit/include -Ithird_party/libghostty-vt/include
      -Ithird_party/wuffs -Ithird_party/cui/third_party -Ithird_party/libnpf/include -Ithird_party/libyremote/src -Ithird_party/libyremote/third_party/opus/include -DYC_HAVE_DESK -DYCODE_NPF -DGHOSTTY_STATIC -Itests/unit -DYCODE_SOURCE_DIR='"."' -DYCODE_VERSION_TEXT='"0.0.0"' -DYCODE_COMMIT_TEXT='"0"')   # (the version: CMake's defines)
 COMMON=()

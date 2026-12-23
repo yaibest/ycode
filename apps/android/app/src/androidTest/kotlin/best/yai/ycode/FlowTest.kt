@@ -100,4 +100,30 @@ class FlowTest {
             rule.waitUntilAtLeastOneExists(hasText(best.yai.ycode.client.L("mobile-sub-readonly")), 15_000)
         }
     }
+
+    /** what a bot waits for its owner with (a host of tools/android-test.sh --bots): each answered on the home page, all gone */
+    @Test fun botsWaiting() {
+        assumeTrue("not a host with a bot (YCODE_BOTS)", InstrumentationRegistry.getArguments().getString("YCODE_BOTS") != null)
+        fun see(tag: String) {
+            rule.waitUntilAtLeastOneExists(hasTestTag("inbox"), 20_000)
+            rule.waitUntil(20_000) {
+                runCatching { rule.onNodeWithTag("inbox").performScrollToNode(hasTestTag(tag)) }.isSuccess && rule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
+            }
+        }
+        launch().use {
+            see("bot-option-0")
+            rule.onNodeWithTag("bot-option-0").performClick()
+            see("bot-ask-agree")
+            rule.onNodeWithTag("bot-ask-agree").performClick()
+            see("bot-card-resume")   // (three show: these come up as the ones above are answered)
+            rule.onNodeWithTag("bot-card-resume").performClick()
+            see("botmem-take")
+            rule.onNodeWithTag("botmem-take").performClick()
+            see("bot-answer")
+            rule.onNodeWithTag("bot-answer").performTextInput("the team one")
+            see("bot-ask-send")
+            rule.onNodeWithTag("bot-ask-send").performClick()
+            rule.waitUntil(15_000) { rule.onAllNodesWithTag("bots-waiting").fetchSemanticsNodes().isEmpty() }
+        }
+    }
 }

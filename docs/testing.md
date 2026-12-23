@@ -211,6 +211,8 @@ core 的车道（`RK_STATS`）：GIT 车道排队 p95 512 ms，第一次最长 1
 
 ### 偶发的失败（macOS）
 
+- 第 21 批（bot 重做）合进 0.10.0 之后的全量（2026-12-23，分支 `ycode/bot-21`）：434 过、3 败。手动的 BOTWATCH、BOTMEET 没登记（已登记）；RESTARTAUTO 靠“卡在等批准”时杀 core，bot 默认完全访问以后不再卡住（场景里改成“要问”）；“a README's HTML” 没等到图片（同时另有一个会话在跑全量），`ONLY=5,10` 重跑全过，按负载下偶发记。同一次的基准：`start-own` 78–107 ms、打开 1 GB 文件 0.26–2.5 s 都超预算，但同一时刻 master（`c48bfb2a`）的构建也是 84–97 ms、0.56–2.0 s，是机器忙，不是回归；体积 master 11.7 MB、这批 11.9 MB，原来的预算 8 MB 早就超了（第 20 批把它定成 12 MB）。
+
 
 - 划词翻译这批的全量（2026-12-13，分支 `ycode/select-translate`）：376 过、2 败：“terminal Kitty image”和 PARKFULL（“a full park area loses unsaved edits”，`parkfull missing i=0 dirty=0`；12-10 的全量里也败过）。两项单独各跑 2 次都过，按负载下偶发记。
 - 远程这批合进 master 后的全量（2026-12-16）：408 过、1 败：socket 的 “automations' runs cut off by a killed core”（杀掉 core 后等连接断开就超时了：`yc_link_state() != YC_LINK_UP` 等了 15 s，后面两个运行状态也就等不到）。`ONLY=10` 单独重跑，这项和另外三个杀 core 的场景都过；按负载下偶发记（102windev 上单独跑第 10 组时它也败过，见上面 Windows 的记录）。
@@ -255,6 +257,7 @@ Codex 每在一个新文件夹开线程，会自己往 `~/.codex/config.toml` �
 - `YCODE_NO_TRAY=1`：`ycode --core` 不带托盘（纯 core，有 `YC_CORE_LINGER` 空闲退出）。`tests/run.sh` 全局导出它，免得测试在菜单栏里放图标、socket 场景的 core 也照旧随窗口退出（`YCODE_CORE_LINGER=0`）；自测和基准的窗口自己也设它（除非有 `YCODE_TRAY_TEST`），它拉起的 core 继承。
 - `YCODE_TRAY_TEST=<文件>`：常驻进程的托盘不建图标，见 `docs/bots.md`；这时它要开的窗口不真的启动，只记 `open: <参数>`。`YCODE_TRAY_NO_REOPEN=1`：窗口异常退出后不自动重开。
 - `YCODE_CLIENT_STUCK=<秒>`：core 判“窗口无响应”的两个阈值（没有帧 20 s、事件等了 30 s）都改成它；`YCODE_LINK_PING_MS`：窗口 ping 的间隔（默认 5000）。
+- `YCODE_CHAN_TEST=1`：多一种只给测试用的渠道（`core/bot/ch_test.c`，对着 `tests/mock_channel.py`）。`YCODE_BOT_TICK=<秒>`：隔多久看一次自动化；`YCODE_RUN_SECS=<秒>`：一次运行的时间上限。bot 的场景和手动的真实 agent 场景（BOTREAL、BOTWATCH、BOTMEET）见 `docs/bots.md` 的“自测”。
 - `YCODE_SINGLE_INSTANCE=1`：自测里也做单实例（默认自测不做）。
 - 场景（`run.sh` 里 TRAY 后面，组 24）：TRAY（常驻进程的托盘和一个套接字窗口并存）；TRAYLOST（会话在跑时窗口把自己 SIGKILL：菜单出警告和那一行、通知、只自动重开一次；点“重新打开”；再来一个窗口清掉警告并“完全退出”，`core.pid` 的进程不在了）；TRAYHANG（UI 线程卡 4.5 s，托盘先报 `stuck=1` 再报 `stuck=0`）；SINGLE（第一个窗口拿着锁，第二个 `ycode --open-settings` 立刻以 0 退出，第一个收到 `EV_RAISE` 并打开设置）。⌘Q 本身（`cui_app_quit_asked`）没有自测覆盖：隐藏窗口的自测里发不出应用级的退出，走的是同一个 `ui_quit_all`。
 
@@ -294,6 +297,16 @@ libnpf 的 `NPF_TEST_STATS_MS=<毫秒>`（`testhooks.h`）每隔这么久在日�
 - Free 档的限速是平台按分配的令牌桶（突发 2 s、排队最多 250 ms，之后丢）：限速一开始 5 s 里重传 50–60 %（`congested`，仍在交付，不离开 UDP），之后稳在套餐速率上，往返多出排队的约 150 ms。
 - 平台随后改了 Free 档的限速（ycode-platform `c910ad0`）：头 15 s 结束时不再一下子降到套餐速率，而是从这一侧最后一秒的速率 10 s 内按比例降下去。跨过这个边界的传输不再被一刀切（16 MB 在不限速和降速期间以 24 Mbit/s 传完；降速尾段里的上传最差 5 s 重传 41 %，原来 55 %）。降速期间的字节照常计费。排队上限试过 500 ms：负载下的往返从约 220 ms 涨到约 400 ms，开头的丢包没变少，所以保留 250 ms。限速开始以后才开始的传输，AnLiu 起步时冲过速率，头 5 s 仍会重传约 55 %，之后稳在套餐速率；这对用户不可见。
 - 这组测量找到两个问题，已改：慢的连接 STUCK 时（应答晚于 15 s）三种链接都把发出的命令丢掉，平台环境还因此当成"没连上"切到了离线直连（`env.c` 只在断开或连接中满 15 s 时才切）；core 等上传的 60 s 从读到命令时算，受限速时 1 MB 也传不完（改成从最后收到的字节算）。
+
+## 服务器（SSH，第 22 批，2026-12-23）
+
+`tests/run.sh` 第 35 组：用 docker 起一次性的 `sshd`（没有 docker 就跳过并说明），跑 `tests/ssh/` 下的 `core-check.sh`、`exec-check.sh`、`ui-check.sh`。单独跑、参数和量出来的数字见 `docs/servers.md` 的“测试”。
+
+这一批的全量（12-23，macOS，合进 0.10.0 之后，`JOBS=4`）：532 过、2 败。两个都不是这一批带来的：
+- “talking to a driven thread”：测试只看一条消息的第一张卡片，而“接管”和“交还”会合成一条；单独跑时 master 上 10 次也全败。改了测试，25 次全过。
+- “the settings page's share code”：OpenCV 有时解不出完好的二维码（用随机分享码试，300 个里 4 个，另一次 400 个里 11 个），链接是对的，再跑就过。
+
+和第 21 批合到一起之后再跑一次全量（12-23，`JOBS=6`）：542 过、1 败，“bot's own automations and questions”的 `woke=0`。这一项本来就不稳：第 21 批自己的构建单独跑 8 次败 6 次，合并后的 8 次败 2 次；还没查。
 
 ## 真机测试：OrbStack 虚拟机（第 9 批，2026-12-14）
 

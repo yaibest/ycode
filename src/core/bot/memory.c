@@ -75,11 +75,11 @@ static bool turn_running(const yc_thread *t) { return t->status == TH_RUNNING ||
 /* another turn in the home works now (only those not the owner's when asked so) */
 static bool others(const yc_thread *t, bool not_owner) {
     for (yc_thread *x = CORE.threads; x; x = x->next)
-        if (x != t && x->project == t->project && !x->worktree && turn_running(x) && (!not_owner || x->turn_from != YC_FROM_OWNER)) return true;
+        if (x != t && x->project == t->project && !x->worktree && turn_running(x) && (!not_owner || !yc_from_owner(x->turn_from))) return true;
     return false;
 }
 
-static bool owner_turn(const yc_thread *t) { return t->turn_from == YC_FROM_OWNER && !others(t, true); }
+static bool owner_turn(const yc_thread *t) { return yc_from_owner(t->turn_from) && !others(t, true); }
 
 static int by_of(const yc_thread *t) {
     return t->turn_from == YC_FROM_AUTO ? YC_MEMBY_AUTO : t->turn_from == YC_FROM_AGENT ? YC_MEMBY_AGENT : t->turn_from == YC_FROM_TIDY ? YC_MEMBY_TIDY
@@ -343,7 +343,7 @@ static void mem_after(void *u, bool ran) {
         if (dropped) yc_toast(YC_T("core-memory-pending-full"), 1);
         count_again(j->bot);
     }
-    if (home) { yc_res_invalidate((yc_rkey){ RK_BOT_MEMORY, j->bot, 0, NULL }); yc_bot_activity_changed(j->bot); yc_bot_changed(j->bot); }
+    if (home) { yc_res_invalidate((yc_rkey){ RK_BOT_MEMORY, j->bot, 0, NULL }); yc_bot_home_changed(j->bot); yc_bot_changed(j->bot); }
     if (j->op == OP_TURN && ran && j->left) {   /* what the turn wrote is known to its session: not told back as a change */
         yc_thread *t = yc_thread_get(j->thread);
         if (t && t->drv) { yc_bot_memory_seen(t, j->left); j->left = NULL; }
@@ -410,7 +410,7 @@ static void tidy_start(mem_job *j) {   /* the numbered lines there: a thread of 
     if (i < 0) return;
     if (j->why == 0) { tidy_forget(i); yc_res_invalidate((yc_rkey){ RK_BOT_MEMORY, j->bot, 0, NULL }); return; }   /* (nothing to tidy) */
     char *prompt = yb_printf("%s%s", TIDY_PROMPT, j->a1);
-    yc_thread *t = yc_bot_new_thread_as(yc_bot_project(j->bot), YC_T("core-memory-tidy-title"), prompt, YC_FROM_TIDY);
+    yc_thread *t = yc_bot_new_thread_as(yc_bot_project(j->bot), YC_T("core-memory-tidy-title"), prompt, YC_FROM_TIDY, false);
     free(prompt);
     if (!t) { tidy_failed(j->bot, true); return; }
     tidies[i].thread = t->id;

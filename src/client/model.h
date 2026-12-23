@@ -20,6 +20,7 @@
 
 #define YCC_PROJECTS 512      /* projects kept; past them a new one is not (counted: cm_stats) */
 #define YCC_THREADS 8192      /* threads kept; likewise */
+#define YCC_BOTS 64           /* bots kept (the core's most); likewise */
 #define YCC_TOASTS 16         /* toasts kept for the app view; the oldest goes */
 #define YCC_DIRTY 256         /* view keys marked dirty between two writes; past them everything is written again */
 #define YCC_KEY 600           /* a view key's most bytes (YCC_KEY_MAX of include/ycode_client.h) */
@@ -30,6 +31,14 @@ typedef struct {
     int order;
     int running, waiting, review, errors;   /* EV_PROJECT_SUMMARY */
 } cm_project;
+
+/* a bot (EV_BOT): how much of it waits for its owner, beside its conversations' requests (those are the threads' own) */
+typedef struct {
+    int64_t id, project;
+    char *name;
+    bool shown;               /* bots are on */
+    int asks, stopped, memory;
+} cm_bot;
 
 typedef struct {
     int seq, kind, status, resolved;
@@ -96,7 +105,7 @@ typedef struct {
     unsigned saves;
 } cm_app;
 
-typedef struct { unsigned long events, projects_dropped, threads_dropped, dirty_overflows, items_loaded_peak; } cm_stats;
+typedef struct { unsigned long events, projects_dropped, threads_dropped, bots_dropped, dirty_overflows, items_loaded_peak; } cm_stats;
 
 void cmodel_reset(void);                  /* everything gone: another environment, or closing */
 void cmodel_apply(const yc_msg *m);       /* an event of the core's (EV_RES goes to client/res.c first: cmodel_res_kinds) */
@@ -104,6 +113,8 @@ void cmodel_res_kinds(void);              /* RK_ITEMS, RK_PAGE, RK_AGENTS into t
 
 int cmodel_project_count(void);
 const cm_project *cmodel_project_at(int i);
+int cmodel_bot_count(void);
+const cm_bot *cmodel_bot_at(int i);
 int cmodel_thread_count(void);
 const cm_thread *cmodel_thread_at(int i);
 const cm_thread *cmodel_thread(int64_t id);

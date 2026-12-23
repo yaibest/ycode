@@ -72,9 +72,8 @@ YC_RES_COMPUTE(yc_res_marks);        /* core/fs/files.c */
 YC_RES_COMPUTE(yc_res_problems);     /* core/fs/checkers.c */
 YC_RES_COMPUTE(yc_res_threadsearch); /* core/state.c (F3) */
 YC_RES_COMPUTE(yc_res_prompts);      /* core/state.c: a project's messages, for Up in the composer */
-YC_RES_COMPUTE(yc_res_bot);          /* core/bot/auto.c */
 YC_RES_COMPUTE(yc_res_bot_memory);   /* core/bot/memory.c */
-YC_RES_COMPUTE(yc_res_bot_activity); /* core/bot/bot.c */
+YC_RES_COMPUTE(yc_res_bot_home);     /* core/bot/bothome.c */
 YC_RES_COMPUTE(yc_res_bgout);        /* core/state.c (F5) */
 YC_RES_COMPUTE(yc_res_log);          /* core/git/history.c (F7) */
 YC_RES_COMPUTE(yc_res_blame);        /* core/git/history.c: the editor's current line blame */
@@ -101,6 +100,13 @@ YC_RES_COMPUTE(yc_res_translation);   /* core/agent/translate.c: from the table 
 YC_RES_COMPUTE(yc_res_translations);
 YC_RES_COMPUTE(yc_res_wtsummary);
 YC_RES_COMPUTE(yc_res_browse);
+char *yc_res_servers_now(yc_rkey key, size_t *n, char **err);   /* core/ssh/servers.c (plan 22): in memory */
+char *yc_res_server_now(yc_rkey key, size_t *n, char **err);
+char *yc_res_srvdir_now(yc_rkey key, size_t *n, char **err);    /* core/ssh/sshfile.c: listed over SSH, invalidated when it is there */
+char *yc_res_srvxfers_now(yc_rkey key, size_t *n, char **err);
+YC_RES_COMPUTE(yc_res_sshconf);
+YC_RES_COMPUTE(yc_res_sshaddr);
+YC_RES_COMPUTE(yc_res_srvlog);       /* core/ssh/srvlog.c: from its own database */
 char *yc_res_devices_now(yc_rkey key, size_t *n, char **err);   /* core/remote/devices.c: in memory */
 char *yc_res_terms_now(yc_rkey key, size_t *n, char **err);     /* core/term/termhost.c: a root's shells running, in memory */
 char *yc_res_desk_now(yc_rkey key, size_t *n, char **err);      /* core/remote/desk.c (plan 19): in memory */

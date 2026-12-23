@@ -1,5 +1,5 @@
 /* A bot's memory in the window (docs/design/bot/memory.md M3): RK_BOT_MEMORY decoded again only when its version
- * changes; a dialog with the lines waiting for the owner (take or drop), the facts of MEMORY.md (the owner's first;
+ * changes; the bot page's memory view: the lines waiting for the owner (take or drop), the facts of MEMORY.md (the owner's first;
  * edited or forgotten; a list built only where it is seen) and the newest changes (who, what; undone). Changes go as
  * CMD_BOT_MEMORY; the core owns the file, its record and the rows. */
 #include "ui/ui_internal.h"
@@ -22,7 +22,6 @@ typedef struct { int64_t id, at; int kind; char *label, *line, *text; } pend_row
 typedef struct { int64_t id, at, thread; int by; bool undone; char *label, *added, *removed; int nadded, nremoved; } hist_row;
 
 static struct {
-    bool open;
     int64_t bot;
     uint64_t ver;
     fact_row f[FACTS_SHOWN];
@@ -55,7 +54,7 @@ static void decode(const ui_res *r) {
     yyjson_doc *d = yyjson_read(r->blob, r->n, 0);
     yyjson_val *root = yyjson_doc_get_root(d), *o;
     size_t i, n;
-    yyjson_arr_foreach(yyjson_obj_get(root, "facts"), i, n, o) {
+    if (yyjson_is_arr(yyjson_obj_get(root, "facts"))) yyjson_arr_foreach(yyjson_obj_get(root, "facts"), i, n, o) {
         if (BM.nf == FACTS_SHOWN) break;
         fact_row *f = &BM.f[BM.nf++];
         f->line = dup_of(o, "line");
@@ -71,7 +70,7 @@ static void decode(const ui_res *r) {
     int k = 0;
     for (int pass = 0; pass < 2; pass++)
         for (int j = 0; j < BM.nf; j++) if (BM.f[j].owner == (pass == 0)) BM.order[k++] = j;
-    yyjson_arr_foreach(yyjson_obj_get(root, "pending"), i, n, o) {
+    if (yyjson_is_arr(yyjson_obj_get(root, "pending"))) yyjson_arr_foreach(yyjson_obj_get(root, "pending"), i, n, o) {
         if (BM.np == PENDING_SHOWN) break;
         pend_row *p = &BM.p[BM.np++];
         p->id = yyjson_get_sint(yyjson_obj_get(o, "id"));
@@ -81,7 +80,7 @@ static void decode(const ui_res *r) {
         p->text = dup_of(o, "text");
         p->kind = (int)yyjson_get_int(yyjson_obj_get(o, "kind"));
     }
-    yyjson_arr_foreach(yyjson_obj_get(root, "history"), i, n, o) {
+    if (yyjson_is_arr(yyjson_obj_get(root, "history"))) yyjson_arr_foreach(yyjson_obj_get(root, "history"), i, n, o) {
         if (BM.nh == HISTORY_SHOWN) break;
         hist_row *h = &BM.h[BM.nh++];
         h->id = yyjson_get_sint(yyjson_obj_get(o, "id"));
@@ -99,10 +98,10 @@ static void decode(const ui_res *r) {
     if (BM.editing >= BM.nf) BM.editing = -1;
 }
 
-void ui_bot_memory(int64_t bot) {
+static void take_bot(int64_t bot) {
+    if (BM.bot == bot) return;
     clear();
     memset(&BM, 0, sizeof BM);
-    BM.open = true;
     BM.bot = bot;
     BM.editing = -1;
 }
@@ -180,7 +179,6 @@ static void lines_shown(cui_ctx *ui, const char *lines, const char *sign, int to
     }
 }
 
-/* its body: in its dialog or in the bot page's panel (docs/design/bot/page.md P3) */
 static void memory_body(cui_ctx *ui, const ui_res *r) {
     if (ui_res_wait(ui, r, "botmem-wait", 5, FACT_ROW, 0)) {}
     else {
@@ -246,37 +244,20 @@ static void memory_body(cui_ctx *ui, const ui_res *r) {
     }
 }
 
-void ui_bot_memory_dialog(cui_ctx *ui) {
-    if (!BM.open) return;
-    const ui_res *r = ui_res_use((yc_rkey){ RK_BOT_MEMORY, BM.bot, 0, NULL }, YC_PRIO_VISIBLE);
-    decode(r);
-    const ui_bot *b = model_bot(BM.bot);
-    if (!b) { BM.open = false; return; }
-    char title[160];
-    TRF(title, sizeof title, botmem_title, TS("name", b->name ? b->name : ""));
-    kit_dialog(ui, title, &BM.open, .width = 640, .description = TR(botmem_desc)) {
-        memory_body(ui, r);
-        kit_dialog_footer(ui) {
-            if (kit_button(ui, "Close", TR(botmem_close), KIT_BUTTON_PRIMARY, true)) BM.open = false;
-        }
-    }
-}
-
 void ui_bot_memory_panel(cui_ctx *ui, int64_t bot) {   /* the bot page's "Memory" */
-    if (BM.open && BM.bot != bot) { kit_text(ui, TR(bot_autos_elsewhere), .small = true, .tone = KIT_TONE_DIM, .fill = true); return; }
-    if (BM.bot != bot) { clear(); memset(&BM, 0, sizeof BM); BM.bot = bot; BM.editing = -1; }
+    take_bot(bot);
     const ui_res *r = ui_res_use((yc_rkey){ RK_BOT_MEMORY, bot, 0, NULL }, YC_PRIO_VISIBLE);
     decode(r);
     kit_text(ui, TR(botmem_desc), .small = true, .tone = KIT_TONE_DIM, .fill = true);
     memory_body(ui, r);
 }
 
-/* self test: what the dialog has of that bot's memory (opened when it is not); false until it came */
+/* self test: that bot's memory, the view open or not; false until it came */
 bool ui_bot_memory_test(int64_t bot, int *facts, int *pending, int *history) {
-    if (!BM.open || BM.bot != bot) ui_bot_memory(bot);
+    take_bot(bot);
+    decode(ui_res_use((yc_rkey){ RK_BOT_MEMORY, bot, 0, NULL }, YC_PRIO_VISIBLE));
     *facts = BM.nf; *pending = BM.np; *history = BM.nh;
     return BM.ver != 0;
 }
 int64_t ui_bot_memory_test_row(int which, int i) { return which == 0 ? (i < BM.np ? BM.p[i].id : 0) : (i < BM.nh ? BM.h[i].id : 0); }
 void ui_bot_memory_test_send(int op, int64_t row, const char *s1, const char *s2) { send(op, row, s1, s2); }
-void ui_bot_memory_test_close(void) { BM.open = false; }

@@ -406,8 +406,9 @@ void yc_skill_command(int op, const char *s1, const char *role, int i2, int64_t 
     if (op == YC_SKILL_STAGE && s1 && *s1) {
         const char *folder = i2 ? yc_root_path(root) : NULL;
         j->project = i2 != 0;
-        bool role_ok = role && *role && strlen(role) < 40 && !strchr(role, '/') && !strstr(role, "..") && yc_role_exists(role);
-        j->dest = role_ok && CORE.data_dir ? yb_printf("%s/roles/%s/skills", CORE.data_dir, role)   /* J33: that role's only */
+        char dir[48];
+        bool role_ok = role && *role && yc_role_dir_name(role, dir, sizeof dir);
+        j->dest = role_ok && CORE.data_dir ? yb_printf("%s/roles/%s/skills", CORE.data_dir, dir)   /* J33: that role's only */
                 : folder ? yb_printf("%s/.agents/skills", folder) : home ? yb_printf("%s/.agents/skills", home) : NULL;
         j->source = yb_strdup(s1);
         if (!j->dest) { job_free(j); return; }

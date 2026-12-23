@@ -462,7 +462,7 @@ char *yc_textjob_direct_model(const yc_agent *a) {
 }
 
 char *yc_textjob_default_model(const yc_agent *a) {
-    char *opts = yc_catalog_options(a->id, NULL, NULL);
+    char *opts = yc_catalog_options(a->id, NULL, NULL, 0);
     char *m = first_choice(opts, "model", true);
     free(opts);
     if (m) return m;
@@ -482,7 +482,7 @@ char *yc_textjob_default_model(const yc_agent *a) {
 }
 
 char *yc_textjob_default_effort(const yc_agent *a, const char *model) {
-    char *opts = yc_catalog_options(a->id, model, NULL);
+    char *opts = yc_catalog_options(a->id, model, NULL, 0);
     char *e = first_choice(opts, "thought_level", false);   /* (lowest first, as the CLIs list them) */
     free(opts);
     return e ? e : yb_strdup("low");

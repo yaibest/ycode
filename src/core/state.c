@@ -459,7 +459,7 @@ void yc_emit_summary(yc_thread *t) {
         m->seq = ask->seq;
         m->s1 = yb_strdup(ask->title);
         m->s2 = yb_strdup(ask->input);
-        bool form = ask->text.len > 3 && !strncmp(ask->text.p, "{\"" YC_QUESTIONS_KEY "\"", strlen(YC_QUESTIONS_KEY) + 3);   /* questions: whole */
+        bool form = ask->text.len > 3 && (!strncmp(ask->text.p, "{\"" YC_QUESTIONS_KEY "\"", strlen(YC_QUESTIONS_KEY) + 3) || yc_srvperm_token(ask->token));   /* questions, a server's: whole */
         size_t most = form ? YC_ASK_QUESTIONS : YC_ASK_DETAIL;
         size_t n = ask->text.len < most ? ask->text.len : most;
         while (n < ask->text.len && n > 0 && ((unsigned char)ask->text.p[n] & 0xC0) == 0x80) n--;   /* not inside a character */
@@ -719,8 +719,11 @@ void yc_item_emit(yc_thread *t, yc_item *it) {
     yc_emit(m);
 }
 
-void yc_add_note(yc_thread *t, int kind, const char *text) {
+void yc_add_note(yc_thread *t, int kind, const char *text) { yc_add_note_titled(t, kind, NULL, text); }
+
+void yc_add_note_titled(yc_thread *t, int kind, const char *title, const char *text) {
     yc_item *it = yc_item_new(t, kind);
+    it->title = yb_strdup(title);
     yb_buf_puts(&it->text, text);
     yc_item_emit(t, it);
     yc_item_save(t, it);
@@ -1131,23 +1134,36 @@ void yc_ev_tool(yc_thread *t, const char *tool_id, const char *title, const char
     yc_item *it = NULL;
     for (int i = t->nitems - 1; i >= 0 && tool_id; i--)
         if (t->items[i].kind == IT_TOOL && t->items[i].tool_id && !strcmp(t->items[i].tool_id, tool_id)) { it = &t->items[i]; break; }
-    /* an agent that sends its running command's output whole each time (ACP): as yc_ev_tool_output's, not a change of the row */
-    bool grows = it && output && !input && (status < 0 || status == it->status) && (!title || (it->title && !strcmp(title, it->title)));
+    bool had = it != NULL;
     if (!it) {
         it = yc_item_new(t, IT_TOOL);
         it->tool_id = yb_strdup(tool_id);
         close_streams(t);
     }
-    if (title) yb_replace(&it->title, title);
+    char *srv = title ? yc_srvtool_title(title, input ? input : it->input) : NULL;   /* plan 22: "web-1 $ df -h" */
+    if (srv) kind = "execute";
+    /* an agent that sends its running command's output whole each time (ACP): as yc_ev_tool_output's, not a change of the row */
+    bool grows = had && output && !input && (status < 0 || status == it->status) && (!title || (it->title && !strcmp(srv ? srv : title, it->title)));
+    if (title) yb_replace(&it->title, srv ? srv : title);
+    char *said = srv ? yc_srvtool_output(output) : NULL;
+    if (said) output = said;
+    bool ours = srv != NULL;
+    free(srv);
     if (kind && !it->text.len) yb_buf_puts(&it->text, kind);   /* the tool kind rides in text */
     if (status >= 0) it->status = status;
     if (it->status != TS_RUNNING && it->status != TS_PENDING) it->runs_on = false;   /* ended: nothing goes on */
     if (input) yb_replace(&it->input, input);
     if (output) { yb_replace(&it->output, output); output_given(it); it->out_full = 0; }   /* whole again */
+    free(said);
     bool listed = kind_is(&it->text, "agent") && sub_track(t, it);
     if (grows) live_emit(t, it); else yc_item_emit(t, it);
     if (listed) yc_emit_summary(t);
-    cut_output(t, it);
+    if (!ours && status == TS_RUNNING && kind_is(&it->text, "execute") && it->input && !it->output) {   /* plan 22 SV11: its own ssh, not asked about */
+        int seq = it->seq;
+        yc_srv_own_ran(t, it->title, it->input);
+        it = yc_item_get(t, seq);
+    }
+    if (it) cut_output(t, it);
 }
 
 void yc_ev_tool_runs_on(yc_thread *t, const char *tool_id) {
@@ -1281,6 +1297,9 @@ yc_item *yc_ev_permission(yc_thread *t, const char *title, const char *detail, c
     t->pending++;
     yc_emit_summary(t);   /* the sidebar's "waiting for you", without the items */
     int seq = it->seq;
+    if (yc_srvperm_token(token)) { yc_botchan_permission(t, it); return it; }   /* plan 22: nobody answers it but the person */
+    if (yc_srv_own_asked(t, it)) return yc_item_get(t, seq);     /* plan 22 SV11: its own ssh to a server set to refuse it */
+    it = yc_item_get(t, seq);   /* (a note may have been added) */
     if (yc_permission_named(t, it)) return yc_item_get(t, seq);   /* J11: a named role's start, answered by the setting */
     if (yc_permission_auto(t, it)) return yc_item_get(t, seq);    /* J51: its bot's auto mode, within its cap */
     yc_botchan_permission(t, it);   /* bot step 3: a channel's turn: asked of the bot's owner there too (the card stays) */
@@ -1762,6 +1781,7 @@ void yc_ev_turn_ended(yc_thread *t, const char *stop, const char *error) {
         }
     }
     t->pending = 0;
+    yc_sshjob_turn_ended(t, stop && !strcmp(stop, "cancelled"));   /* plan 22: what it asked to do on servers */
     if (t->turn_started_ms > 0) t->last_turn_secs = (int)((now_ms() - t->turn_started_ms + 500) / 1000);   /* J60: its report's card */
     if (t->turn_open) { t->turn_open = 0; if (t->id > 0) yc_store_set_turn_open(t->id, 0); }   /* J50: ended (done, failed or stopped) */
     t->turn_started_ms = 0;

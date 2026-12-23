@@ -160,6 +160,53 @@ static void hostbuild_frame(void) {
     yc_home_send(m);
 }
 
+/* a server of the list (route "srv:<id>", plan 22 SV15): each connection of the SSH link asked of this computer's core,
+ * which runs its questions; told when it is in and how it ended. asked: the attempt last asked for, open while the core
+ * holds it */
+#define LOGIN_ASK_AGAIN 30.0   /* s without an answer (the core started again meanwhile): asked once more */
+static struct { int asked; bool open, in; double at; } LG;
+
+static void login_send(int op, int seq, const char *s, int status) {
+    yc_msg *m = yc_msg_new(CMD_SRV_LINK);
+    m->i1 = op;
+    m->seq = seq;
+    m->s1 = s ? yb_strdup(s) : NULL;
+    m->i2 = status;
+    yc_home_send(m);
+}
+
+static void login_give_up(void) {   /* (the link goes: the person's doing) */
+    if (LG.open) login_send(YC_SRV_LINK_END, LG.asked, NULL, 0);
+    memset(&LG, 0, sizeof LG);
+}
+
+static const char *server_of(const char *route) { return route && !strncmp(route, "srv:", 4) ? route + 4 : NULL; }
+
+static void login_frame(void) {
+    const struct ui_env *e = M.env[0] ? ui_env_now() : NULL;
+    const char *srv = e ? server_of(e->route) : NULL;
+    if (!srv || !yc_link_remote_on() || E.direct) return;
+    yc_ssh_login l;
+    yc_link_ssh_login_now(&l);
+    if (LG.open && !LG.in && l.in == LG.asked) { LG.in = true; login_send(YC_SRV_LINK_IN, LG.asked, NULL, 0); }
+    if (LG.open && l.ended == LG.asked) { LG.open = false; login_send(YC_SRV_LINK_END, LG.asked, l.words, l.status); }
+    if (!l.want || (l.want == LG.asked && yb_now() - LG.at < LOGIN_ASK_AGAIN)) return;
+    LG.asked = l.want;
+    LG.open = true;
+    LG.in = false;
+    LG.at = yb_now();
+    login_send(YC_SRV_LINK_BEGIN, l.want, srv, 0);
+}
+
+void ui_env_srv_link(const yc_msg *m) {
+    if (!LG.open || m->seq != LG.asked) return;
+    if (m->i1) { yc_link_ssh_login_ready(m->seq, m->s1, m->s2); return; }
+    LG.open = false;
+    char st[320];
+    yb_snprintf(st, sizeof st, "srv:%d:%s", (int)m->i2, m->s1 ? m->s1 : "");   /* (envview.c step_text) */
+    yc_link_ssh_login_failed(m->seq, st);
+}
+
 /* EV_HOSTBUILD (model.c): where the download is; its file (or why none) to the link while it still waits for it */
 void ui_env_hostbuild(const yc_msg *m) {
     if (!m->s1 || strcmp(m->s1, HB.machine)) return;
@@ -232,6 +279,7 @@ bool ui_env_switch(const char *id) {
     if (id && *id && !to) return false;   /* (not one this computer knows) */
     if (!strcmp(M.env, to ? to->id : "")) return true;
     hostbuild_give_up();   /* (the link that wanted it goes) */
+    login_give_up();
     char dhost[256];
     int dport = 0;
     uint8_t dpsk[32];
@@ -246,7 +294,7 @@ bool ui_env_switch(const char *id) {
     direct = false;
     plat = NULL;
 #endif
-    if (to && !ssh_target(to->route) && !direct && !plat) return false;   /* SSH's routes, and (libnpf builds) the direct ones */
+    if (to && !ssh_target(to->route) && !server_of(to->route) && !direct && !plat) return false;   /* SSH's routes, and (libnpf builds) the direct ones */
     ui_session_flush();                   /* where the old one keeps it (session.c's send) */
     if (M.env[0] && !E.identity_changed) cache_save(M.env);   /* the old remote one's list, for the next time */
     else yc_hold_free(&cache);
@@ -280,7 +328,8 @@ bool ui_env_switch(const char *id) {
             link = &YC_LINK_NPF;
         } else
 #endif
-        yc_link_ssh_target(ssh_target(to->route), NULL);
+        if (server_of(to->route)) yc_link_ssh_server(server_of(to->route), NULL);
+        else yc_link_ssh_target(ssh_target(to->route), NULL);
         memset(dpsk, 0, sizeof dpsk);
         if (!yc_link_remote_start(link)) { M.env[0] = 0; hello_to(yc_home_send, "local"); return false; }
         char name[64];
@@ -357,7 +406,7 @@ int ui_env_pair_link(const char *link, const char *name) {
 
 void ui_env_add(const char *name, const char *ssh, bool then_switch) {
     char route[512];
-    if (!strncmp(ssh, "direct:", 7) || !strncmp(ssh, "npf:", 4)) yb_snprintf(route, sizeof route, "%s", ssh);   /* libnpf's routes as they are */
+    if (!strncmp(ssh, "direct:", 7) || !strncmp(ssh, "npf:", 4) || !strncmp(ssh, "srv:", 4)) yb_snprintf(route, sizeof route, "%s", ssh);   /* libnpf's routes and a server's as they are */
     else yb_snprintf(route, sizeof route, "ssh:%s", ssh);
     yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
     yyjson_mut_val *o = yyjson_mut_obj(d);
@@ -382,13 +431,12 @@ void ui_env_remove(const char *id) {
     yc_home_send(m);
 }
 
-void ui_env_rename(const char *id, const char *name) {
-    if (!id || !name || !*name) return;
+static void env_set(const char *id, const char *key, const char *value) {
     yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
     yyjson_mut_val *o = yyjson_mut_obj(d);
     yyjson_mut_doc_set_root(d, o);
     yyjson_mut_obj_add_str(d, o, "id", id);
-    yyjson_mut_obj_add_str(d, o, "name", name);
+    yyjson_mut_obj_add_str(d, o, key, value);
     char *json = yyjson_mut_write(d, 0, NULL);
     yyjson_mut_doc_free(d);
     yc_msg *m = yc_msg_new(CMD_ENV);
@@ -396,6 +444,15 @@ void ui_env_rename(const char *id, const char *name) {
     m->s1 = json ? yb_strdup(json) : NULL;
     free(json);
     yc_home_send(m);
+}
+
+void ui_env_rename(const char *id, const char *name) { if (id && name && *name) env_set(id, "name", name); }
+
+void ui_env_set_server(const char *id, const char *server) {
+    char route[40];
+    yb_snprintf(route, sizeof route, "srv:%s", server);
+    if (!strcmp(M.env, id)) ui_env_switch_soon(NULL);   /* (it is on what it was: gone to again by the person) */
+    env_set(id, "route", route);
 }
 
 void ui_env_platform_forget(const char *platform_id) {
@@ -420,6 +477,7 @@ void ui_env_route_text(const struct ui_env *e, char *kind, size_t kcap, char *ad
     int port = 0;
     char host[256];
     if (!strncmp(r, "ssh:", 4)) { yb_snprintf(kind, kcap, "%s", TR(env_kind_ssh)); yb_snprintf(addr, acap, "%s", r + 4); }
+    else if (server_of(r)) { yb_snprintf(kind, kcap, "%s", TR(env_kind_ssh)); yb_snprintf(addr, acap, "%s", e->server[0] ? e->server : TR(env_server_gone)); }
     else if (!strncmp(r, "direct:", 7)) {   /* direct:<host>:<port>:<key>: the key is a secret, never shown */
         yb_snprintf(kind, kcap, "%s", TR(env_kind_direct));
         const char *last = strrchr(r, ':');
@@ -568,6 +626,7 @@ void ui_env_direct_key(const char *addrs, int port, const char *key) {
 
 void ui_env_frame(void) {
     hostbuild_frame();
+    login_frame();
     if (M.env[0] && strcmp(revoked_env, M.env)) {
         char st[64];
         bool failed = false;

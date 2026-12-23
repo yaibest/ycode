@@ -2,7 +2,11 @@
  * a PTY (os/pty.h): up to YC_TERMS, the terminal panel's tabs, by slot. A thread does not own them:
  * switching threads leaves them be; they end when the folder has no project or thread any more
  * (yc_term_reclaim), or at quit. Output goes to the UI as EV_TERM_DATA with the root in `thread`
- * and the slot in i3; the UI owns the terminal emulators. */
+ * and the slot in i3; the UI owns the terminal emulators.
+ *
+ * A server's terminal (plan 22 SV13): the same, its program `ssh -tt` to it. Resolved first (core/ssh/sshrun.c's guest, up
+ * to a few seconds: the slot waits as for a folder being made), its questions asked by the core; in no folder of the
+ * root's. Its end says why (EV_TERM_EXIT ver). It keeps no core running once the windows went, as a shell at its prompt. */
 #include "core/core_internal.h"
 #include "proto/route.h"
 #include "core/res.h"
@@ -10,6 +14,8 @@
 #include "os/env.h"
 #include "os/pty.h"
 #include "core/term/runconfig.h"
+#include "core/ssh/ssh.h"
+#include "os/daemon.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -29,7 +35,11 @@ typedef struct {
     int gen[YC_CLIENTS];
     char *command, *cwd, *env;    /* a run configuration's (CMD_TERM_OPEN's s1..s3), the last asked; NULL: the shell */
     char *run;                    /* its name (s4), NULL none */
+    char server[24];              /* a server's: its id, "" none; resolved now: */
+    yc_sshrun *login;
 } term_wait;
+
+typedef struct { const char *id; yc_sshrun *login; char **argv, **env; } term_srv;   /* a server's, ready to start */
 
 typedef struct {
     int64_t root;                 /* 0: a free entry */
@@ -79,6 +89,10 @@ struct term_ref {
      * shown), one more than the highest of the root's shells running when it started; a run configuration's name */
     int num;
     char run[64];
+    char server[24];             /* a server's terminal: its id, its login (ended with it), its line in the record */
+    yc_sshrun *login;
+    int64_t log;
+    double since;
     char *ring;                  /* the bytes from offset start to sent, at offset % cap */
     size_t cap;
     uint64_t start;
@@ -190,6 +204,7 @@ static void host_release(term_host *h) {   /* its last shell ended (none waiting
 }
 
 static void wait_clear(term_wait *w) {
+    if (w->login) yc_sshguest_end(w->login, 0, NULL);
     free(w->command);
     free(w->cwd);
     free(w->env);
@@ -208,6 +223,18 @@ static void exit_msg(int64_t root, int slot, int c, int gen, int status, const c
     m->i1 = status;
     m->i2 = closed;   /* a client closed it (CMD_TERM_CLOSE), or its folder went: every window's tab goes, not only the closer's */
     m->s1 = why ? yb_strdup(why) : NULL;
+    yc_emit(m);
+}
+/* a server's: how it ended (ssh.h yc_sshend; s1 only what no YC_SSH_* word says) */
+static void server_exit(int64_t root, int slot, int c, int gen, const yc_sshend *e) {
+    yc_msg *m = yc_msg_new(EV_TERM_EXIT);
+    m->to = 1u << c;
+    m->thread = root;
+    m->i3 = slot;
+    m->seq = gen;
+    m->i1 = e->why == YC_SSH_OK ? e->exit : 255;
+    m->ver = (uint64_t)e->why;
+    m->s1 = e->why == YC_SSH_FAILED && e->line[0] ? yb_strdup(e->line) : NULL;
     yc_emit(m);
 }
 static void tell_exit(int64_t root, int slot, int c, int gen, int status, const char *why) { exit_msg(root, slot, c, gen, status, why, false); }
@@ -238,6 +265,7 @@ static int folder_state(int64_t root) {
 static void on_data(yb_pty *p, const char *data, size_t len, void *u) {
     term_ref *r = u;
     ring_put(r, data, len);
+    if (r->login) yc_sshguest_out(r->login, data, len);
     for (int c = 0; c < YC_CLIENTS; c++) if (r->attached & (1u << c)) send_data(r, c, r->sent, data, len);
     r->sent += len;
     pace(r, p);
@@ -340,14 +368,25 @@ void yc_term_client_gone(int client) {
         }
 }
 
+static void login_over(term_ref *r, int status, yc_sshend *e) {   /* e: NULL closed by the person */
+    yc_sshend own;
+    yc_sshguest_end(r->login, status, e ? e : &own);
+    r->login = NULL;
+    if (r->log) yc_srvlog_end(r->log, !e || e->why == YC_SSH_OK ? YC_SRVLOG_DONE : YC_SRVLOG_FAILED, e ? e->exit : 0, (yb_now() - r->since) * 1000.0, 0, NULL, 0, NULL, 0, e ? e->line : NULL);
+    r->log = 0;
+}
+
 static void on_shell_exit(yb_pty *p, int status, void *u) {
     (void)p;
     term_ref *r = u;
     term_host *h = r->h;
     h->pty[r->slot] = NULL;
     h->ref[r->slot] = NULL;
+    yc_sshend e = { 0 };
+    if (r->login) login_over(r, status, &e);
     for (int c = 0; c < YC_CLIENTS; c++) {   /* each client attached, with its own number for the shell */
         if (!(r->attached & (1u << c))) continue;
+        if (r->server[0]) { server_exit(h->root, r->slot, c, r->gen[c], &e); continue; }
         yc_msg *m = yc_msg_new(EV_TERM_EXIT);
         m->to = 1u << c;
         m->thread = h->root;
@@ -405,8 +444,8 @@ static char *chosen_shell(void) {
 /* the shell (or a run configuration's command) of slot `slot`, started now for client c; false: it could not start (c
  * told why). The entry is not released here: the caller does, once done with it. */
 static bool start_shell(term_host *h, int slot, int c, int gen, int cols, int rows, const char *command, const char *cwd, const char *env,
-                        const char *run_name) {
-    const char *folder = term_folder(h->root);
+                        const char *run_name, const term_srv *srv) {
+    const char *folder = srv ? yb_home_dir() : term_folder(h->root);
     char *err = NULL;
     term_ref *r = calloc(1, sizeof *r);
     if (!r) abort();
@@ -434,11 +473,32 @@ static bool start_shell(term_host *h, int slot, int c, int gen, int cols, int ro
         p = e ? e + 1 : p + strlen(p);
     }
     bool run = command && *command;
-    char *shell = run ? NULL : chosen_shell();
+    char *shell = run || srv ? NULL : chosen_shell(), *line = NULL;
+    if (srv) {   /* ssh and its arguments in the environment: the PTY takes a program, or a line for a shell, no arguments */
+        yb_buf b = { 0 };
+        yb_buf_puts(&b, "YCODE_SSH_PTY=");
+        yb_buf_puts(&b, yc_ssh_program());
+        yb_buf_puts(&b, "\x1f-tt");
+        for (char **a = srv->argv; *a; a++) { if (!a[1]) yb_buf_puts(&b, "\x1f--"); yb_buf_puts(&b, "\x1f"); yb_buf_puts(&b, *a); }
+        line = yb_buf_take(&b);
+        extra[n++] = line;
+        for (char **e = srv->env; *e && n < 32; e++) extra[n++] = *e;
+#ifdef _WIN32   /* (Windows PowerShell gives a word's own quotes on only when they are escaped) */
+        const char *win = getenv("SystemRoot");
+        shell = yb_printf("%s\\System32\\WindowsPowerShell\\v1.0\\powershell.exe", win && *win ? win : "C:\\Windows");
+        command = "$a = @($env:YCODE_SSH_PTY.Split([char]31) | ForEach-Object { $_.Replace([string][char]34, [string][char]92 + [char]34) }); "
+                  "Remove-Item Env:YCODE_SSH_PTY; $x = $a[0]; $r = $a[1..($a.Length - 1)]; & $x @r; exit $LASTEXITCODE";
+        run = true;
+#else
+        shell = yb_self_exe();
+#endif
+        yb_snprintf(r->server, sizeof r->server, "%s", srv->id);
+    }
     h->pty[slot] = yb_pty_open(&CORE.loop, dir, yb_env_list(), n ? extra : NULL, shell, run ? command : NULL, cols, rows, &HANDLERS, r, &err);
     free(shell);
     free(dir);
     free(envs);
+    free(line);
     if (!h->pty[slot]) {
         free(r);   /* no ring yet */
         char *why = err ? yc_t("core-shell-failed-why", err, NULL) : yb_strdup(YC_T("core-shell-failed"));   /* (the OS's words) */
@@ -448,9 +508,17 @@ static bool start_shell(term_host *h, int slot, int c, int gen, int cols, int ro
         return false;
     }
     h->ref[slot] = r;
+    const yc_srv *s = srv ? yc_srv_get(srv->id) : NULL;
+    if (srv) { r->login = srv->login; r->since = yb_now(); }
+    if (s) {
+        yc_srvlog_row row = { .srv = s, .kind = YC_SRVLOG_TERMINAL, .by = YC_SRVLOG_BY_PERSON, .text = "" };
+        r->log = yc_srvlog_begin(&row, YC_SRVLOG_RUNNING);
+    }
     terms_changed(h->root);
     return true;
 }
+
+static void server_open(term_host *h, int slot, int c, int gen, int cols, int rows, const char *id);
 
 void yc_term_open(int64_t root, int slot, int cols, int rows, int gen, uint64_t from, const char *command, const char *cwd, const char *env,
                   const char *run) {
@@ -463,7 +531,8 @@ void yc_term_open(int64_t root, int slot, int cols, int rows, int gen, uint64_t 
         if (r) { r->cols[c] = cols; r->rows[c] = rows; attach(r, c, gen, from); }
         return;
     }
-    int folder = folder_state(root);
+    bool server = !command && cwd && *cwd;   /* s2 with no s1: a server's (msg.h) */
+    int folder = server ? FOLDER_THERE : folder_state(root);
     if (folder == FOLDER_GONE) { tell_exit(root, slot, c, gen, 127, YC_T("core-term-no-worktree")); return; }
     if (!h && !(h = host_of(root, true))) {
         yc_toast(YC_T("core-shell-limit"), 2);
@@ -486,8 +555,41 @@ void yc_term_open(int64_t root, int slot, int cols, int rows, int gen, uint64_t 
         w->rows = rows;
         return;
     }
-    start_shell(h, slot, c, gen, cols, rows, command, cwd, env, run);
+    if (server) { server_open(h, slot, c, gen, cols, rows, cwd); return; }
+    start_shell(h, slot, c, gen, cols, rows, command, cwd, env, run, NULL);
     host_release(h);   /* (it could not start: the entry is free again) */
+}
+
+/* what a slot waited for is there (srv: a server's, resolved), or will not be (no: why, or a server's end): its shell
+ * starts, or each client waiting is told */
+static void wait_over(term_host *h, int k, const char *no, const yc_sshend *end, const term_srv *srv) {
+    int64_t root = h->root;
+    term_wait w = h->wait[k];
+    memset(&h->wait[k], 0, sizeof h->wait[k]);   /* taken: its strings are w's now */
+    w.login = NULL;   /* (srv's, or gone) */
+    int first = -1;
+    for (int c = 0; c < YC_CLIENTS && first < 0; c++) if (w.clients & (1u << c)) first = c;
+    const char *why = no;   /* the clients not attached are told this */
+    if (no || end) {}
+    else if (first < 0 || !term_root_ok(root)) why = YC_T("core-shell-failed");
+    else if (h->ref[k] || start_shell(h, k, first, w.gen[first], w.cols, w.rows, w.command, w.cwd, w.env, w.run, srv)) {
+        for (int c = 0; c < YC_CLIENTS; c++)
+            if ((w.clients & (1u << c)) && !(h->ref[k]->attached & (1u << c))) {
+                h->ref[k]->cols[c] = w.cols;   /* (the last size asked: each tells its own on its next resize) */
+                h->ref[k]->rows[c] = w.rows;
+                attach(h->ref[k], c, w.gen[c], 0);
+            }
+        if (first >= 0 && h->ref[k]) claim(h->ref[k], first);   /* (the one it was started for keeps it) */
+    } else {
+        why = YC_T("core-shell-failed");
+        w.clients &= ~(1u << first);   /* (start_shell told it, in the OS's words) */
+    }
+    if (srv && !(h->ref[k] && h->ref[k]->login == srv->login)) yc_sshguest_end(srv->login, 0, NULL);
+    for (int c = 0; (why || end) && c < YC_CLIENTS; c++) {
+        if (!(w.clients & (1u << c))) continue;
+        if (end) server_exit(root, k, c, w.gen[c], end); else tell_exit(root, k, c, w.gen[c], 127, why);
+    }
+    wait_clear(&w);
 }
 
 /* worktree.c: a root's folder was being made and now is (ok), or will not be: the shells waiting for it start, or each
@@ -495,31 +597,53 @@ void yc_term_open(int64_t root, int slot, int cols, int rows, int gen, uint64_t 
 void yc_term_folder_made(int64_t root, bool ok) {
     term_host *h = host_of(root, false);
     if (!h) return;
-    for (int k = 0; k < YC_TERMS; k++) {
-        term_wait w = h->wait[k];
-        if (!w.on) continue;
-        memset(&h->wait[k], 0, sizeof h->wait[k]);   /* taken: its strings are w's now */
-        int first = -1;
-        for (int c = 0; c < YC_CLIENTS && first < 0; c++) if (w.clients & (1u << c)) first = c;
-        const char *why = NULL;   /* the clients not attached are told this */
-        if (!ok) why = YC_T("core-term-no-worktree");
-        else if (first < 0 || !term_root_ok(root)) why = YC_T("core-shell-failed");
-        else if (h->ref[k] || start_shell(h, k, first, w.gen[first], w.cols, w.rows, w.command, w.cwd, w.env, w.run)) {
-            for (int c = 0; c < YC_CLIENTS; c++)
-                if ((w.clients & (1u << c)) && !(h->ref[k]->attached & (1u << c))) {
-                    h->ref[k]->cols[c] = w.cols;   /* (the last size asked: each tells its own on its next resize) */
-                    h->ref[k]->rows[c] = w.rows;
-                    attach(h->ref[k], c, w.gen[c], 0);
-                }
-            if (first >= 0 && h->ref[k]) claim(h->ref[k], first);   /* (the one it was started for keeps it) */
-        } else {
-            why = YC_T("core-shell-failed");
-            w.clients &= ~(1u << first);   /* (start_shell told it, in the OS's words) */
-        }
-        for (int c = 0; why && c < YC_CLIENTS; c++) if (w.clients & (1u << c)) tell_exit(root, k, c, w.gen[c], 127, why);
-        wait_clear(&w);
-    }
+    for (int k = 0; k < YC_TERMS; k++) if (h->wait[k].on && !h->wait[k].server[0]) wait_over(h, k, ok ? NULL : YC_T("core-term-no-worktree"), NULL, NULL);
     host_release(h);
+}
+
+/* a server's: resolved (sshrun.c), its ssh starts */
+typedef struct { int64_t root; int slot; yc_sshrun *login; } srv_open;
+
+static void server_ready(void *u, char **argv, char **env, const yc_sshend *no) {
+    srv_open *o = u;
+    term_host *h = host_of(o->root, false);
+    term_wait *w = h && h->wait[o->slot].on && h->wait[o->slot].login == o->login ? &h->wait[o->slot] : NULL;
+    if (w) {
+        char id[24];
+        yb_snprintf(id, sizeof id, "%s", w->server);
+        term_srv srv = { .id = id, .login = o->login, .argv = argv, .env = env };
+        wait_over(h, o->slot, NULL, no, argv ? &srv : NULL);
+        host_release(h);
+    }
+    yc_ssh_list_free(argv);
+    yc_ssh_list_free(env);
+    free(o);
+}
+
+static void server_open(term_host *h, int slot, int c, int gen, int cols, int rows, const char *id) {
+    term_wait *w = &h->wait[slot];
+    const yc_srv *s = yc_srv_get(id);
+    const char *why = NULL;
+    if (!w->on) {
+        srv_open *o = yb_calloc(1, sizeof *o);
+        o->root = h->root;
+        o->slot = slot;
+        o->login = yc_sshguest_start(id, NULL, server_ready, o, &why);
+        if (!o->login) {
+            free(o);
+            tell_exit(h->root, slot, c, gen, 127, why);
+            host_release(h);
+            return;
+        }
+        w->on = true;
+        w->login = o->login;
+        w->run = yb_strdup(s ? s->name : "");
+        yb_snprintf(w->server, sizeof w->server, "%s", id);
+    }
+    w->clients |= 1u << c;
+    w->gen[c] = gen;
+    w->cols = cols;
+    w->rows = rows;
 }
 
 /* ---- run configurations ----
@@ -612,6 +736,7 @@ static void close_slots(term_host *h, int slot) {   /* -1: every one */
         term_ref *ref = h->ref[k];
         h->ref[k] = NULL;
         yb_pty_close(p);   /* no callback follows, so the exit is reported here */
+        if (ref && ref->login) login_over(ref, 0, NULL);
         for (int c = 0; ref && c < YC_CLIENTS; c++) {
             if (ref->attached & (1u << c)) exit_msg(h->root, k, c, ref->gen[c], 0, NULL, true);
         }
@@ -623,7 +748,8 @@ static void close_slots(term_host *h, int slot) {   /* -1: every one */
     terms_changed(root);
 }
 
-/* RK_TERMS (id a root): its shells running, a line each: slot \t number \t a run configuration's name ("" a shell) */
+/* RK_TERMS (id a root): its shells running, a line each: slot \t number \t a run configuration's name ("" a shell); a
+ * server's: its id after the number, a space between (a window before plan 22 reads the number alone), its name the last */
 char *yc_res_terms_now(yc_rkey key, size_t *n, char **err) {
     (void)err;
     term_host *h = host_of(key.id, false);
@@ -631,8 +757,8 @@ char *yc_res_terms_now(yc_rkey key, size_t *n, char **err) {
     for (int k = 0; h && k < YC_TERMS; k++) {
         term_ref *r = h->pty[k] ? h->ref[k] : NULL;
         if (!r) continue;
-        char line[96];
-        yb_snprintf(line, sizeof line, "%d\t%d\t%s\n", k, r->num, r->run);
+        char line[128];
+        yb_snprintf(line, sizeof line, "%d\t%d%s%s\t%s\n", k, r->num, r->server[0] ? " " : "", r->server, r->run);
         yb_buf_append(&b, line, strlen(line));
     }
     *n = b.len;
@@ -665,6 +791,6 @@ int yc_term_hosts(void) {   /* roots with shells now (the self test, the fuzz ta
  * prompt does not. */
 bool yc_term_busy(void) {
     for (int i = 0; i < TERM_HOSTS; i++)
-        for (int k = 0; k < YC_TERMS; k++) if (HOSTS[i].pty[k] && yb_pty_foreground_busy(HOSTS[i].pty[k])) return true;
+        for (int k = 0; k < YC_TERMS; k++) if (HOSTS[i].pty[k] && !(HOSTS[i].ref[k] && HOSTS[i].ref[k]->server[0]) && yb_pty_foreground_busy(HOSTS[i].pty[k])) return true;
     return false;
 }

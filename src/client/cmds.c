@@ -179,6 +179,21 @@ const char *ycc_cmd_parse(const char *json, size_t n, ycc_op *out) {
         long long qid = 0;
         if (!id(o, "thread", &t) || a < 0 || (a != YC_QUEUE_RESUME && (!num(o, "id", &qid) || qid <= 0 || qid > 0x7fffffff)) || (a == YC_QUEUE_EDIT && !str(o, "text"))) why = "ycc-cmd-field";
         else { m = msg(CMD_QUEUE); m->thread = t; m->i1 = a; m->seq = (int)qid; m->s1 = yb_strdup(str(o, "text")); }
+    } else if (!strcmp(op, "bot_answer")) {   /* what a bot asked: {id, how: reply (option: which, or text), dismiss, accept, refuse} */
+        const char *how = str(o, "how"), *text = str(o, "text");
+        int h = !how ? -1 : !strcmp(how, "reply") ? YC_ANSWER_REPLY : !strcmp(how, "dismiss") ? YC_ANSWER_DISMISS : !strcmp(how, "accept") ? YC_ANSWER_ACCEPT
+              : !strcmp(how, "refuse") ? YC_ANSWER_REFUSE : -1;
+        long long opt = -1;
+        bool has = num(o, "option", &opt);
+        if (!id(o, "id", &t) || h < 0 || (h == YC_ANSWER_REPLY && has && (opt < 0 || opt > 255)) || (h == YC_ANSWER_REPLY && !has && !(text && *text))) why = "ycc-cmd-field";
+        else { m = msg(CMD_BOT_ANSWER); m->ver = (uint64_t)t; m->i1 = h; m->i2 = h == YC_ANSWER_REPLY && has ? (int)opt : -1; m->s1 = has ? NULL : yb_strdup(text); }
+    } else if (!strcmp(op, "bot_memory")) {   /* a line for a bot's memory: {bot, id, take} */
+        yyjson_val *take = yyjson_obj_get(o, "take");
+        if (!id(o, "bot", &p) || !id(o, "id", &t) || t > 0x7fffffff || !yyjson_is_bool(take)) why = "ycc-cmd-field";
+        else { m = msg(CMD_BOT_MEMORY); m->ver = (uint64_t)p; m->i1 = yyjson_get_bool(take) ? YC_MEMCMD_ACCEPT : YC_MEMCMD_DROP; m->i2 = (int)t; }
+    } else if (!strcmp(op, "automation_on")) {   /* an automation that stopped itself, on again: {id} */
+        if (!id(o, "id", &t)) why = "ycc-cmd-field";
+        else { m = msg(CMD_AUTOMATION_SET); m->ver = (uint64_t)t; m->s1 = yb_strdup("{\"enabled\":true}"); }
     } else if (!strcmp(op, "pair")) {
         const char *link = str(o, "link");
         if (!link) why = "ycc-cmd-field";

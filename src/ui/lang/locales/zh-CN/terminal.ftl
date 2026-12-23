@@ -27,3 +27,7 @@ term-shell-exited = shell 已退出（状态 { $status }）。
 term-run-again = 再次运行
 term-restart = 重新启动
 term-note-title = 终端
+term-servers = 服务器的终端
+term-server-ended = 连接已结束。
+term-server-lost = 已断开：{ $why }
+term-server-again = 重新连接

@@ -39,6 +39,9 @@ ycode_fuzz(fuzz_bridge_banner fuzz_bridge_banner.c)   # remote.md: the SSH bridg
 ycode_fuzz(fuzz_zc fuzz_zc.c)
 ycode_fuzz(fuzz_platform fuzz_platform.c)   # platform.md: a platform's config or link   # transport.md: a remote connection's compressed bytes
 ycode_fuzz(fuzz_envroute fuzz_envroute.c)   # plan 17: an environment's route, a pairing link
+ycode_fuzz(fuzz_readonly fuzz_readonly.c)   # plan 22: a command that only reads, an agent's own ssh
+ycode_fuzz(fuzz_sftp fuzz_sftp.c)   # plan 22: SFTP's answers, the stream cut into packets
+ycode_fuzz(fuzz_sshconf fuzz_sshconf.c)   # plan 22: the ssh configuration, ssh -G, its questions and failures, the address field
 ycode_fuzz(fuzz_browse fuzz_browse.c)   # remote.md: another machine's folders and places (RK_BROWSE)
 # plan 17: the phone apps' library (commands, the read model and its views); its client/ sources on top of the core's
 ycode_fuzz(fuzz_client fuzz_client.c ${PROJECT_SOURCE_DIR}/src/client/cmds.c ${PROJECT_SOURCE_DIR}/src/client/model.c
@@ -73,4 +76,7 @@ target_include_directories(fuzz_term PRIVATE ${PROJECT_SOURCE_DIR}/third_party/w
 target_link_libraries(fuzz_term PRIVATE ghostty_vt)
 ycode_fuzz(fuzz_memlines fuzz_memlines.c)
 ycode_fuzz(fuzz_telegram fuzz_telegram.c)
+ycode_fuzz(fuzz_channel fuzz_channel.c)
+ycode_fuzz(fuzz_toolargs fuzz_toolargs.c)
+ycode_fuzz(fuzz_evhead fuzz_evhead.c)
 ycode_fuzz(fuzz_theme fuzz_theme.c ${PROJECT_SOURCE_DIR}/third_party/ykit/src/theme.c ${PROJECT_SOURCE_DIR}/src/ui/look/themefile.c ${PROJECT_SOURCE_DIR}/src/ui/look/themes_builtin.c)

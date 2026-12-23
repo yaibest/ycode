@@ -33,7 +33,7 @@
 | `src/core/remote/host.c` | `ycode --remote-host`：主机的辅助进程（libnpf 只在这里跑） |
 | `src/core/remote/hostcfg.c`、`hostrun.c`、`cli.c` | `remote/host.json`；core 拉起、看着、重启辅助进程；`ycode remote …` |
 | `third_party/libnpf/` | libnpf 0.9.28 和它的 AnLiu、mbedTLS；补丁和说明在 `README.ycode.md` |
-| `src/ui/askpass.c` | 本程序当 `SSH_ASKPASS`：问题经 `YCODE_ASKPASS` 指的端点交给窗口，答案写到标准输出 |
+| `src/core/ssh/askpass.c` | 本程序当 `SSH_ASKPASS`：问题经 `YCODE_ASKPASS` 指的端点交给窗口，答案写到标准输出 |
 | `src/ui/env.c` | 当前环境、切换的顺序、身份检查 |
 | `src/ui/views/envview.c` | 环境列表、“连接到远程”、连不上时的对话框、ssh 的问题、远程的文件夹浏览 |
 | `tests/wireclient.c` | `ycode_wireclient`：用帧说话、不带窗口的测试客户端 |
@@ -83,7 +83,7 @@
 - **停止直连的顺序**（SC10，2026-12-23）：libnpf 的实例由用它的 transport 线程自己收：收到 quit 先把排着的命令交出去，再 `npf_stop`、`npf_destroy`，最后关 loop 的句柄；UI 线程只等它结束。以前是 UI 线程先销毁，那边可能还在调用里。自测 ENVLOOP：来回切 50 次，一半在连上之前就切走，ASan 无报告。
 - **窗口状态**：本机环境的照旧存在本机 core 的 `window`；远程环境的也存在本机 core，键 `env:<id>`（`CMD_UI_STATE_SAVE` 的 s2）。远程 core 的 `EV_HELLO` 到了才向本机 core 要（`CMD_UI_STATE_GET`），这时那边的项目已经都到了。切换后、恢复之前 session 不保存（否则空窗口会被当成那个环境的状态存下）。
 - **身份**：远程 core 的机器 id 第一次见到时记进环境目录（`CMD_ENV SEEN`）；以后不同就停住 link（`yc_link_ssh_fail("identity")`，链接仍算当前的，命令不会掉到本机 core 去），弹“身份已变更”。SSH 路线上这只是防误连（真正的主机认证是 ssh 的 known_hosts）。
-- **入口**：命令面板的“切换到环境…”“连接到远程…”。连接对话框只要 SSH 目标和名字；加进目录后自动切过去。状态栏最左显示远程环境的名字。连接中顶部横条显示“正在连接 X：那一步”。
+- **入口**：命令面板的“切换到环境…”“连接到远程…”。连接对话框只要 SSH 目标和名字，或者从服务器列表里选一台（路线 `srv:<id>`，2026-12-23，`docs/servers.md`）；加进目录后自动切过去。状态栏最左显示远程环境的名字。连接中顶部横条显示“正在连接 X：那一步”。
 - **管理**（2026-12-16）：设置页“设备与远程”分成两个标签，“本机作为主机”（原来的页面）和“连接的环境”（`ui_envs_page`，`views/envview.c`）。后者列出这台电脑的环境目录：每个环境显示怎么连（SSH 目标；直连只显示 `主机:端口`，路线里的密钥从不显示：`ui_env_route_text`，切换环境对话框里也改用它；平台环境显示平台名和主机号）和上次连接的时间，可以切换、重命名（`CMD_ENV SET` 只带 id 和名字）、删除（先确认；当前环境先切回这台电脑；core 删掉它的窗口状态和 `remote/<id>/`，不动那台机器）。下面列出保存的平台（`remote/platforms/<id>.json`：名字、指纹、几个环境在用），没有环境在用的可以删除（`CMD_ENV` 的 `YC_ENV_PLATFORM_DELETE`；还有环境在用时 core 拒绝并提示 `core-platform-in-use`）。这些都在本机 core 上（`yc_home_send`），当前是哪个环境都一样。测试：`YCODE_SELFTEST_ENVMANAGE=1`（40 个环境，小窗口，截图 `envs-page`、`envs-rename`、`envs-remove`）；`=3` 加 `YCODE_SELFTEST_PLATFORM=<配置>` 时还测平台在用时拒绝、不用了再删（手动）。
 - **远程时添加项目**：`ui_add_project` 在远程环境里打开 YCode 自带的文件选择器，选文件夹（`ui_pick`，见 `docs/ui.md` 的“文件选择器”；和设置同级的浮动窗口，内容在里面滚动）：那台机器的家目录起，后退 / 前进 / 上一级、路径栏可点可输入、筛选、F5 重读、隐藏文件夹开关；左边是**那台机器自己的**位置（主目录、桌面、文档、下载，再是它的卷：Windows 的盘符、macOS 的 `/Volumes`、Linux 的磁盘和网络共享，`os/volumes_*`），右边是名称和修改日期。列目录经 `RK_BROWSE`（`key.n = 1`：每个文件夹带修改时间，问家目录时附上位置；格式在 `proto/browse.h`，`fuzz_browse`。旧版本的 core 不认 `n`，回原来的格式，照样能读，只是没有日期和侧栏；手机端仍用 `n = 0`）：还没到时返回 `CUI_FILE_LIST_PENDING`，浏览器每帧再问；家目录在 `""` 这个键下；F5 用 `ui_res_refresh`，等 `refreshing` 清掉。大小不随文件夹数变（远程时导出会话、设置里 agent 的命令、Dock 的图片也用它，选的是那台机器上的路径；输入框附件仍用这台电脑的系统对话框）；底部“取消 / 添加这个文件夹”固定在外面（选中的子文件夹优先，否则是当前文件夹），超过 `YC_BROWSE_MAX` 的个数写在左边。点窗口外或 Esc 关闭。选中后照常问工作区信任。
 - “后台继续工作”的提示只对本机 core。

@@ -55,6 +55,9 @@ bool yc_link_remote_on(void);
 void yc_home_send(yc_msg *cmd);                     /* to this computer's core, whichever environment is current */
 int yc_core_serve(void);                 /* core/core.c: `ycode --core`, a core of its own process; its exit status */
 int yc_bridge_main(void);                /* core/remote/bridge.c: `ycode --bridge`, what an SSH client runs on the host; its exit status */
+bool yc_sshpty_wanted(void);   /* core/ssh/askpass.c: this program started as a server's terminal (YCODE_SSH_PTY): it becomes that ssh */
+int yc_sshpty_main(void);
+int yc_askpass_main(const char *endpoint, const char *question);   /* core/ssh/askpass.c: this program as ssh's SSH_ASKPASS (YCODE_ASKPASS); its exit status */
 int yc_remote_cli(int argc, char **argv);   /* core/remote/cli.c: `ycode remote …` */
 int yc_remote_host_main(void);           /* core/remote/host.c: `ycode --remote-host`, the remote host's helper (YCODE_NPF builds) */
 int yc_desk_agent_main(void);            /* desk/agent.c: `ycode --desk-agent`, the remote desktop's host (YC_HAVE_DESK builds, plan 19) */

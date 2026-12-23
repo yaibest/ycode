@@ -191,7 +191,8 @@ typedef struct {                  /* a bot (EV_BOT), the core's record's copy */
     char *role;                   /* batch 8 step 6: its role (persona = its background), NULL an older bot */
     bool paused;
     int mem_pending;              /* memory lines waiting for the owner (EV_BOT's i3 bits 8-15) */
-    int waiting;                  /* its home's threads waiting for the owner (bits 16-23) */
+    int waiting;                  /* the rest: requests, questions, automations stopped (bits 16-23) */
+    int wait_asks;                /* ... of them its questions and proposals (EV_BOT's seq) */
     int64_t home_thread;          /* its main conversation (EV_BOT's thread), 0 none (docs/design/bot/page.md) */
     int64_t next_min;             /* its soonest automation (EV_BOT's i2, Unix minutes), 0 none */
     char *limits;                 /* J51: its home's unattended settings (EV_BOT's blob, JSON), NULL none */
@@ -356,6 +357,7 @@ typedef struct {
                                    * hand to the next tab the frame after one before it closes */
 } ui_tab;
 
+#define UI_BOT_NOTES 8
 typedef struct {
     ui_project *projects;
     int nprojects;
@@ -430,7 +432,7 @@ typedef struct {
     bool sidebar_shown;
     float sidebar_width;          /* 0: the default */
     /* batch 9: the environments this computer knows (EV_ENVS, from its own core), and the current one (ui/env.c) */
-    struct ui_env { char id[24], name[128], route[512], machine[40], last_route[16], direct[512]; int64_t last_at; } envs[YC_ENVS];
+    struct ui_env { char id[24], name[128], route[512], machine[40], last_route[16], direct[512], server[128]; int64_t last_at; } envs[YC_ENVS];   /* server: a "srv:<id>" route's name, "" gone */
     int nenvs;
     char env[24];                 /* the current environment's id, "" this computer */
     struct ui_platform { char id[17], name[128]; char *config; } platforms[YC_PLATFORMS];   /* (EV_ENVS s2) */
@@ -458,6 +460,9 @@ typedef struct {
     /* toasts to show this frame */
     char *toast_text;
     int toast_tone;
+    /* what bots have their owner know (EV_BOT_NOTE), taken by view.c each frame; past UI_BOT_NOTES the oldest goes */
+    struct { int64_t bot, thread; char title[256], body[512]; int tone; bool asks; } bot_notes[UI_BOT_NOTES];
+    int nbot_notes;
 } ui_model;
 
 extern ui_model M;

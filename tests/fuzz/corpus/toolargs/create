@@ -1,0 +1,1 @@
+0{"name":"MR 120","prompt":"tell me","schedule":"* * * * *","check":"glab mr view 120","check_when":"changed","once":true,"until":"+1d","runs_in":"main","permission":"low"}
