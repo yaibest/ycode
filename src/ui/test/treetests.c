@@ -66,7 +66,8 @@ static void drop(int64_t *th, int n) { for (int i = 0; i < n; i++) if (th[i] > 0
 
 /* WTFOUND (AW4): two conversations at work make a worktree each with git: each is its own, registered as not ycode's
  * (managed 0); one checked out detached and one in the system's temporary folder are nobody's; one made by hand while
- * nobody works is nobody's, a turn that begins after it does not get it. Its card: changes in the diff tab, a terminal in
+ * nobody works is nobody's, a turn that begins after it does not get it, nor are more than one look takes (FOUND_MAX) looked
+ * at for ever. Its card: changes in the diff tab, a terminal in
  * it; made ycode's, then deleted from the card's menu; a folder gone by git's own command: its card dim */
 static bool found_test(ui_thread *t) {
     static int phase, mine, his, quiet, unowned, card, changes, term, adopted, deleted, gone, kept;
@@ -168,13 +169,17 @@ static bool found_test(ui_thread *t) {
         kept = git(folder, "rev-parse", "-q", "--verify", "found-a", NULL, NULL);   /* (its own commit: its branch stays) */
         /* one by hand, and git's own command takes b's away, while nobody works */
         unowned = git(folder, "worktree", "add", "-q", ".worktrees/by-hand", "-b", "by-hand") && git(folder, "worktree", "remove", "--force", ".claude/worktrees/found-b", NULL, NULL);
+        {
+            char *argv[] = { "sh", "-c", "for i in $(seq 1 34); do git worktree add -q .worktrees/many-$i -b many-$i || exit 1; done", NULL };
+            unowned = yb_run(folder, argv, NULL, NULL, 0) == 0 && unowned;
+        }
         start(project, "ycode ops: wtfound-c.json [{\"run\":\"echo nothing\"},{\"sleep\":1}]");
         at = yb_now(); phase = 10; break;
     case 10: {
         th[2] = newest_titled("wtfound-c");
         ui_thread *c = th[2] ? model_thread(th[2]) : NULL;
         if (STILL_WAITING(!c || c->turns < 1 || ui_thread_busy(c) || !wb || wb->state != YC_WT_DELETED, at, 20)) return true;
-        unowned = unowned && c && !c->ntrees && !anywhere("by-hand");
+        unowned = unowned && c && !c->ntrees && !anywhere("by-hand") && !anywhere("many-34");
         gone = wb && wb->state == YC_WT_DELETED;
         if (b) ui_select_thread(b->id);
         at = yb_now(); phase = 11; break;
@@ -194,6 +199,7 @@ static bool found_test(ui_thread *t) {
         double longest = 0;
         if (line && sscanf(line, "wtfound\t%lu\t%lu\t%lu\t%lu\t%*u\t%*u\t%lf", &looks, &again, &found, &nobodys, &longest) == 5)
             fprintf(stderr, "selftest: wtfound looks=%lu again=%lu found=%lu nobodys=%lu longest=%.0f ms\n", looks, again, found, nobodys, longest);
+        unowned = unowned && looks < 60;   /* (a look a turn's start, its end, and a command: tens, not one after another) */
         selftest_shot("wtfound-gone");
         phase = 12; break;
     }
@@ -205,7 +211,7 @@ static bool found_test(ui_thread *t) {
         git(folder, "worktree", "remove", "--force", ".worktrees/look-back", NULL, NULL);
         git(folder, "worktree", "remove", "--force", ".worktrees/by-hand", NULL, NULL);
         {   /* the one in the system's temporary folder, and that folder */
-            char *argv[] = { "sh", "-c", "git worktree list --porcelain | sed -n 's/^worktree \\(.*ycwt\\.[A-Za-z0-9]*\\)\\/tmpwt$/\\1/p' | while read -r d; do git worktree remove --force \"$d/tmpwt\"; rmdir \"$d\"; done", NULL };
+            char *argv[] = { "sh", "-c", "for i in $(seq 1 34); do git worktree remove --force .worktrees/many-$i; git branch -qD many-$i; done; git worktree list --porcelain | sed -n 's/^worktree \\(.*ycwt\\.[A-Za-z0-9]*\\)\\/tmpwt$/\\1/p' | while read -r d; do git worktree remove --force \"$d/tmpwt\"; rmdir \"$d\"; done", NULL };
             yb_run(folder, argv, NULL, NULL, 0);
         }
         M.diff_open = panel;

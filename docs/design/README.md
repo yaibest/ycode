@@ -68,8 +68,8 @@ macOS 上功能面已经很宽，已有基准的路径（启动、长对话、�
 | pi（`pi --mode rpc`）做原生驱动（12-11 定要做）；pi 没有审批，只做扩展对话框的显示和回答，不自带 TS 扩展 | 12-11 | [`agent/pi.md`](agent/pi.md) |
 | 项目 Dock：侧边 rail 和底部放大式 Dock，按会话状态做动画；rail 和底部不同时出现；A 里可选（默认关），工作台里必需，C 不支持；点图块进最早等你的会话，悬停列出等你和出错的会话；项目图标可从仓库固定路径自动找；快捷键 ⌘⌥1–9、⌘⌥0、⌘⌥↓ / Alt+ 同 | 12-09 | [`product/project-dock.md`](product/project-dock.md) |
 | Markdown 所见即所得：让“预览”可以编辑，光标和选区记在原文上，只露出光标碰到的元素的标记；不改代码编辑器，不做富文本模型；写作规则翻译自 Winc `ad6d8bf`（设计写成，待用户定三条） | 12-23 | [`editor/markdown-live.md`](editor/markdown-live.md) |
-| YCode 自己的 MCP 工具在对话里写出动了哪个对象，点行就去：会话类在右侧面板打开；关系由 core 在执行时记进条目，按 CLI 给的调用编号对应，不从文字里猜；条目只存编号（设计写成，没开工） | 12-23 | [`agent/own-tools.md`](agent/own-tools.md) |
-| agent 建的工作树也归到会话：加 `create_worktree` 工具，别的办法建的从 `git worktree list` 发现；会话的主文件夹不变，工作树附带在上面；谁建的和谁清理分开记（设计写成，待用户定四条） | 12-23 | [`worktree/agent-made.md`](worktree/agent-made.md) |
+| YCode 自己的 MCP 工具在对话里写出动了哪个对象，点行就去：会话类在右侧面板打开；关系由 core 在执行时记进条目，按 CLI 给的调用编号对应，不从文字里猜；条目只存编号（第 25 批，做完） | 12-23 | [`agent/own-tools.md`](agent/own-tools.md) |
+| agent 建的工作树也归到会话：加 `create_worktree` 工具，别的办法建的从 `git worktree list` 发现；会话的主文件夹不变，工作树附带在上面；谁建的和谁清理分开记（第 25 批，做完；四条取舍按建议做） | 12-23 | [`worktree/agent-made.md`](worktree/agent-made.md) |
 | 布局拆成三层：组件、容器（分栏、区块栈、标签宿主、浮层）、预设（几何树静态数据 + 行为策略）；树不开放给用户；先重构再加布局，重构前后 A、C 截图逐像素一致 | 12-09 | [`product/layout-composition.md`](product/layout-composition.md) |
 | 第三种布局“工作台”：左栏 Bots + 当前项目的会话 + 文件/搜索/Git，主区对话 + 右侧编辑区（自动开合），Dock 必需；会话列表不加“所有项目”开关；C 保留且仍是默认 | 12-09 | [`product/layout-bench.md`](product/layout-bench.md) |
 | 空间（给项目分组）：一个项目最多在一个空间，数据归 core；Dock 两种模式由用户选（悬浮弹图标网格 / 只看一个）；图标拖进空间、停在另一个图标上新建；会话布局切换空间，底部“动态”列所有空间 | 12-23 | [`product/spaces.md`](product/spaces.md) |

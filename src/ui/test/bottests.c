@@ -312,7 +312,7 @@ static bool ask_test(void) {
         phase = 6; break;
     case 6:
         ui_bot_test_automations(bid, &na, &nr, &last);
-        if (STILL_WAITING(!says(t, IT_USER, "<new-lines>\ntwo: merged\n</new-lines>") || ui_thread_busy(t), at, 20)) return true;
+        if (STILL_WAITING(!says(t, IT_USER, "<new-lines>\ntwo: merged\n</new-lines>") || t->turn_count == turns || ui_thread_busy(t), at, 20)) return true;   /* (its words come before its turn is counted) */
         woke = t && t->turn_count == turns + 1;
         /* a run of its own: it may only propose; and it turns itself off */
         new_auto(bid, "\"name\":\"proposer\",\"schedule\":\"0 0 29 2 *\",\"test_next_in\":1,\"prompt\":\"bot tools: [[\\\"create_automation\\\",{\\\"name\\\":\\\"Every morning, the builds\\\",\\\"prompt\\\":\\\"Look at last night's builds of every project and say which failed, and why.\\\",\\\"schedule\\\":\\\"0 9 * * 1-5\\\"}]]\"");
@@ -874,10 +874,25 @@ static bool chan_test(void) {
         literal = ct_sent("line-70#a3", "{secret:app_secret}", NULL, 0) && s && !strstr(s, "word{}");
         free(s);
         room = ct_sent("room-1#g1", "", NULL, 0);
-        for (int k = 0; k < M.nthreads; k++) for (int i = 0; M.threads[k]->project == bp && i < M.threads[k]->nitems; i++)   /* plan 25 OT9: its row says where it went */
-            if (M.threads[k]->items[i].own == YC_OWN_REPLY) replied = !strncmp(ui_chat_test_phrase(&M.threads[k]->items[i]), "Replied on ", 11) && strstr(ui_chat_test_phrase(&M.threads[k]->items[i]), " say {secret:");
+        phase = 81; break;
+    }
+    case 81: {   /* plan 25 OT9: the reply's row says where it went. Its conversation: the bot's, one after another (only one looked at has its items here) */
+        static int nth;
+        static double from;
+        ui_thread *t = NULL;
+        for (int k = 0, i = 0; k < M.nthreads && !t; k++) if (M.threads[k]->project == bp && i++ == nth) t = M.threads[k];
+        if (!from) from = yb_now();
+        if (ui_bot_page_panel_open()) ui_bot_page_toggle();   /* its settings, still open from the card above, cover the conversation at this width: nothing drawn, no items */
+        look_at(t);
+        for (int i = 0; t && i < t->nitems; i++)
+            if (t->items[i].own == YC_OWN_REPLY && !replied) {
+                const char *said = ui_chat_test_phrase(&t->items[i]);
+                replied = !strncmp(said, "Replied on ", 11) && strstr(said, " say {secret:");
+                if (!replied) fprintf(stderr, "selftest: botchan the reply's row: %s\n", said);
+            }
+        if (t && !replied) { if (yb_now() - from > 1.5) { nth++; from = yb_now(); } return true; }
         ui_bot_settings_open(bid);
-        phase = 9; break;
+        at = yb_now(); phase = 9; break;
     }
     case 9:
         ui_bot_settings_test_bottom();

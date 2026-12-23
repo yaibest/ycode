@@ -658,7 +658,7 @@ private fun ToolLine(thread: Long, it: J, open: Boolean, toggle: () -> Unit) {
             else if (!it["input"].str.isNullOrEmpty() && files.isEmpty()) Block(it["input"].s, lines = 8)
             for (f in files.take(4)) f["diff"].str?.let { DiffBlock(if (files.size > 1) f["path"].str else null, it) }
             val o = it["output"].str
-            if ((files.isEmpty() || r["mark"].int == 3) && !named && !o.isNullOrEmpty()) Block(o, lines = 12, tail = r["mark"].int == 1)
+            if ((files.isEmpty() || r["mark"].int == 3) && (!named || own["more"].int > 0) && !o.isNullOrEmpty()) Block(o, lines = 12, tail = r["mark"].int == 1)
         }
     }
 }

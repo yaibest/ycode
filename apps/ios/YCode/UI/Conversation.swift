@@ -814,7 +814,7 @@ struct ToolLine: View {
                     ForEach(Array(d["files"].arr.prefix(4).enumerated()), id: \.offset) { _, f in
                         if let diff = f["diff"].str { DiffBlock(path: d["files"].arr.count > 1 ? f["path"].str : nil, diff: diff) }
                     }
-                    if d["files"].arr.isEmpty || r["mark"].int == 3, own["threads"].arr.isEmpty, let o = it["output"].str, !o.isEmpty { Block(text: o, lines: 12, tail: r["mark"].int == 1) }
+                    if d["files"].arr.isEmpty || r["mark"].int == 3, own["threads"].arr.isEmpty || own["more"].int > 0, let o = it["output"].str, !o.isEmpty { Block(text: o, lines: 12, tail: r["mark"].int == 1) }
                 }
                 .padding(.leading, 24)
                 .transition(.opacity)

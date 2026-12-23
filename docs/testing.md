@@ -33,6 +33,8 @@
 - 新的环境变量：`YCODE_WORKTREES_DIR`（新工作树的统一根目录，`run.sh` 指到临时目录；不设时建在项目的 `.worktrees` 里，group 25 不带它跑一次，检查 `.git/info/exclude` 和 `git status` 干净）、`YCODE_WT_SLOW=<秒>`（创建工作树前先跑一个可取消的 `sleep`，WTCANCEL、WTTREE 用）。mock：数据目录里有 `mock-claude-lost` 时 `mock_claude.py` 带 `--resume` 启动就在 `system/init` 之前退出（G3）；`mock_codex.py` 认 `turn/interrupt`，“steady”的一轮被中断时以 `interrupted` 结束（G2）。
 - 第 1 批加的场景：GITROOT（A1）、PARKFULL（A3）、STOPEARLY（G1）、LATESTOP（G2，mock-codex）、续接失败（G3，mock-claude）、REVERT（登记，mock-claude）、WTFAIL、WTCANCEL（C1）；单元测试 `test_proc` 的 cwd 用例（A2）、`test_pty`（C2）。
 
+- **第 25 批加的**（2026-12-23）：自家工具的行 OWNTOOLS、OWNMANY（60 个会话的列表）、OWNASK（每种审批卡片，参数一个不漏；Claude 和 Codex 各一遍）、BOTOWN；工作树 WTFOUND、WTENTER（`=again` 是重启以后）、WTOWNER、WTTOOL（`=cancel` 是中途停，`=left`、`=after` 是建到一半 core 没了，下一个 core 收拾）、WTTOOLFAIL、WTKIDS，在 `treetests.c` 和 `owntests.c`；服务器的行在 `tests/ssh/` 的 ui-check 里。mock Claude 的 “ycode ops: <文件> [{…}, …]” 按顺序真的调 YCode 的工具（每一步能带 `ask`、`bg`、`sub`、`late`，`run` 跑一条命令，`enter` / `exit` 进出工作树），每次的答复写进数据目录的那个文件；写新场景先看 `server_ops` 开头的说明。“phone own tools” 是给手机测试用的一份现成的（手机键盘会把引号变弯）。
+
 - **第 2 批加的**：`tests/fake_git.sh`（经 `YCODE_TEST_BIN` 放在 PATH 之前；`YCODE_FAKE_GIT_FAILS=<文件>` 里的数字是接下来要被杀掉的 `git status` 次数，`YCODE_FAKE_GIT_SLOW=<秒>` 让 push 先睡）。场景：GITRETRY（A5）、WTDELETE、WTRESTORE、WTCRASH（`YCODE_WT_DIE_AT=<步>` 让 core 在那一步之后 `_exit`）、QUITPUSH（C4，退出要在 3 秒内）、GITCANCEL（C5）、SWITCHBACK（G20）；单元测试 `test_store`（迁移到 11 及以后、线程号不复用）、`test_res` 的键满淘汰、`test_proc` 的 `yb_fs_write_atomic`、`yb_run_bytes_head`、`${}` 展开；`run.sh` 末尾检查没有客户端的 core 会自己退出。在别的场景之前插入会改变“最新的会话”的场景时，要自己建、自己删会话（LATESTOP 就是这样），不然后面 `REUSE` 的场景会接着用它。
 
 ## 并行的全量（T3，2026-11-30）

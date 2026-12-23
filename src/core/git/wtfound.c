@@ -23,7 +23,7 @@
 #define RAN_TEXT 4096        /* ... of each, its first bytes */
 #define WORKED_MAX 16        /* conversations at work between two looks; past it nobody is "the only one" */
 #define FOLDERS_MAX 8        /* "I work there now" waiting for a look; past it the oldest goes */
-#define FOUND_MAX 32         /* made between two looks and registered at once; past it the next look's */
+#define FOUND_MAX 32         /* made between two looks and registered at once; past it the next look's, as long as one of these was somebody's */
 #define LOOK_SECONDS 30.0
 
 /* a project's worktrees as git last listed them */
@@ -32,7 +32,7 @@ typedef struct {
     char *list, *main;                      /* their folders, a line each (NULL: not looked yet); the repository's own */
     double at;                              /* when that look was asked for */
     bool busy, again;
-    int64_t worked[WORKED_MAX];             /* the conversations with a turn since then */
+    struct { int64_t thread; double since; } worked[WORKED_MAX];   /* the conversations with a turn since then; since: known to be at it from here on */
     int nworked;
     bool crowd;                             /* more than WORKED_MAX of them */
     struct { int64_t thread; unsigned gen; char *path; } folders[FOLDERS_MAX];
@@ -286,9 +286,17 @@ static bool same_repo(const place *p, int64_t project) {
     return false;
 }
 
+static void works(place *p, int64_t thread, double since) {
+    for (int i = 0; i < p->nworked; i++) if (p->worked[i].thread == thread) return;
+    if (p->nworked == WORKED_MAX) { p->crowd = true; return; }
+    p->worked[p->nworked].thread = thread;
+    p->worked[p->nworked++].since = since;
+}
+
 /* whose agent made it: who ran `worktree add` with its name (one still running, or ended since the last look), else the only
- * conversation at work in this repository since then; NULL nobody for certain */
-static yc_thread *whose(const place *p, const char *path) {
+ * conversation at work in this repository since then, till this look was asked for (a turn may begin and end while git is
+ * asked: what the look finds was there before it); NULL nobody for certain */
+static yc_thread *whose(const place *p, const char *path, double asked) {
     const char *name = yb_basename(path);
     for (int i = nran - 1; i >= 0; i--)
         if ((!ran[i].ended || ran[i].ended >= p->at) && same_repo(p, ran[i].project) && yc_wt_cmd_adds(ran[i].text, strlen(ran[i].text), name)) return yc_thread_get(ran[i].thread);
@@ -298,8 +306,9 @@ static yc_thread *whose(const place *p, const char *path) {
         if (!same_repo(p, q->project)) continue;
         if (q->crowd) return NULL;
         for (int k = 0; k < q->nworked; k++) {
-            if (one && q->worked[k] != one) return NULL;
-            one = q->worked[k];
+            if (q->worked[k].since > asked) continue;
+            if (one && q->worked[k].thread != one) return NULL;
+            one = q->worked[k].thread;
         }
     }
     return one ? yc_thread_get(one) : NULL;
@@ -341,11 +350,13 @@ static void look_after(void *u, bool did) {
     if (j->took > stats.longest) stats.longest = j->took;
     if (did && j->ok && !CORE.quitting) {
         yb_replace(&p->main, j->main);
+        int took = 0;
         for (int i = 0; i < j->nfound; i++) {
-            yc_thread *t = whose(p, j->found[i].path);
-            if (t) take(t, j->project, &j->found[i], YC_TREE_FOUND);
-            else stats.unowned++;
+            yc_thread *t = whose(p, j->found[i].path, j->asked);
+            if (!t) stats.unowned++;
+            else if (take(t, j->project, &j->found[i], YC_TREE_FOUND)) took++;
         }
+        bool rest = j->more && took;   /* (none taken, nobody's or its conversation full: the next look would find the same, for ever) */
         for (int i = 0; i < j->nat; i++) {
             const spot *s = &j->at[i];
             yc_thread *t = yc_thread_get(s->thread);
@@ -368,21 +379,23 @@ static void look_after(void *u, bool did) {
         } else if (j->adopt) yc_toast(YC_T("core-wt-not-listed"), 2);
         bool changed = !p->list || strcmp(p->list, j->list);
         free(p->list);
-        p->list = j->more ? j->before : j->list;   /* (more than it registers at once: the rest look new again) */
-        if (j->more) { j->before = NULL; p->again = true; } else j->list = NULL;
-        p->at = j->asked;
-        p->nworked = 0;
-        p->crowd = false;
-        for (yc_thread *t = CORE.threads; t; t = t->next)   /* those still at it worked since this look too */
-            if (t->project == j->project && !t->parent && (t->status == TH_RUNNING || t->status == TH_STARTING)) {
-                if (p->nworked < WORKED_MAX) p->worked[p->nworked++] = t->id; else p->crowd = true;
-            }
+        p->list = rest ? j->before : j->list;   /* (more than it registers at once: the rest look new again) */
+        if (rest) { j->before = NULL; p->again = true; } else j->list = NULL;
+        if (!rest) {   /* (the rest are of the same while: who was at work in it stays as it was) */
+            p->at = j->asked;
+            int late = 0;
+            for (int i = 0; i < p->nworked; i++) if (p->worked[i].since > j->asked) p->worked[late++] = p->worked[i];   /* (at work after it: the next look's) */
+            p->nworked = late;
+            p->crowd &= late > 0;
+        }
+        for (yc_thread *t = CORE.threads; t && !rest; t = t->next)   /* those still at it worked since this look too */
+            if (t->project == j->project && !t->parent && (t->status == TH_RUNNING || t->status == TH_STARTING)) works(p, t->id, j->asked);
         if (changed || j->adopt) {
             yc_project *pr = yc_project_get(j->project);
             if (pr) yc_res_invalidate_root(RK_REPOS, yc_root_of(pr->path));
             yc_res_invalidate((yc_rkey){ RK_STORAGE, 0, 0, NULL });
         }
-        for (int i = 0; i < nran;) {   /* the commands of before this look: told apart no more */
+        for (int i = 0; i < nran && !rest;) {   /* the commands of before this look: told apart no more */
             if (ran[i].project == j->project && ran[i].ended && ran[i].ended < j->asked) {
                 free(ran[i].text);
                 memmove(&ran[i], &ran[i + 1], sizeof ran[0] * (size_t)(nran - i - 1));
@@ -446,9 +459,7 @@ void yc_wtfound_look(yc_thread *t, bool begins) {
     place *p = place_of(t->project);
     if (!p) return;
     /* a turn that begins: what is new by now is not its agent's (it counts as at work once this look is over, look_after) */
-    bool in = begins;
-    for (int i = 0; i < p->nworked; i++) in |= p->worked[i] == t->id;
-    if (!in) { if (p->nworked < WORKED_MAX) p->worked[p->nworked++] = t->id; else p->crowd = true; }
+    if (!begins) works(p, t->id, yb_now());
     look_start(p);
 }
 
@@ -512,7 +523,7 @@ void yc_wtfound_forget(int64_t thread) {
     }
     for (int i = 0; i < nplaces; i++)
         for (int k = 0; k < places[i].nworked;) {
-            if (places[i].worked[k] == thread) places[i].worked[k] = places[i].worked[--places[i].nworked];
+            if (places[i].worked[k].thread == thread) places[i].worked[k] = places[i].worked[--places[i].nworked];
             else k++;
         }
 }
