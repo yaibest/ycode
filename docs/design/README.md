@@ -151,6 +151,7 @@ macOS 上功能面已经很宽，已有基准的路径（启动、长对话、�
 | | [`group/work.md`](group/work.md) | PW1–PW10 派活：全程、谁决定什么、计划和接口约定、任务书、交活和检查、返工、一起跑、一次合并、出错和恢复 |
 | | [`group/errand.md`](group/errand.md) | ER1–ER8 跑腿：看代码、查资料、挑错派一次性的只读子 agent，只收结论；所有会话都能用 |
 | | [`group/intro.md`](group/intro.md) | IN1–IN7 项目介绍：记什么、存哪里、怎么写、怎么查过时、给谁、小事怎么走；含试验的数字 |
+| | [`group/turn-folders.md`](group/turn-folders.md) | TF1–TF7 一轮改了几个文件夹：成员和附带的工作树也拍快照，这一轮的改动按文件夹分，只退会话自己改过的文件（没开工） |
 
 ## 领域之间的依赖
 

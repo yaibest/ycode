@@ -2,7 +2,7 @@
 
 [计划总览](README.md) · 设计：[项目组](../design/group/group.md)（PG1–PG7）、[派活](../design/group/work.md)（PW1–PW10）、[跑腿](../design/group/errand.md)（ER1–ER8）、[项目介绍](../design/group/intro.md)（IN1–IN7）
 
-**状态**：2026-12-23 写成设计和计划，第 0 步（试验）做完，用户同意开工。第 1 步（跑腿）、第 2 步（项目介绍）、第 3 步（项目组的数据和界面）写完，12-23 合进 master。真实仓库上的对比做完：派活不划算，**做到第 3 步先停，第 4a 步起等用户定**。
+**状态**：2026-12-23 写成设计和计划，第 0 步（试验）做完，用户同意开工。第 1 步（跑腿）、第 2 步（项目介绍）、第 3 步（项目组的数据和界面）写完，12-23 合进 master。真实仓库上的对比做完：派活不划算，**第 4a、4b、5 步先不做**；接下来是 3b–3e（12-23 规划，没有开工）。
 
 ## 目标
 
@@ -20,13 +20,20 @@
 | 1 | 跑腿（12-23 写完，见“第 1 步的经过”）：驱动按限制启动；`look_into`；子线程；显示；设置；用量 | ER1–ER8 | **第 25 批合进 master**（用它的 `owncall`、`ownrow`） | 自测 LOOK；真实 Claude 和 Codex 各看一次代码、查一次资料；上限每一条都有断言；工具行在小窗口看过截图 |
 | 2 | 项目介绍（12-23 写完，见“第 2 步的经过”）：表和资源；写、核对、查过时；`list_projects`；项目菜单里的小窗；bot 的 `set_project_intro` | IN1–IN7 | 1 | 自测 INTRO；`fuzz_intro` 60 秒；用户的 10 个项目上写出来，请用户看对不对 |
 | 3 | 项目组的数据和界面（12-23 写完，见“第 3 步的经过”）：`projects.kind`、成员表、文件夹、新建对话框、三种布局、会话的背景、改动条 | PG1–PG6 | 2 | 自测 GROUP；三种布局在 1200、1100×600、900×700 下、32 个成员，看过截图；旧客户端把它当普通项目，不出错 |
-| 4a | 计划、约定、派出去、任务书；给每个成员分端口；setup 的同意挪进 core；`RK_PLAN` 和计划面板 | PW2–PW4 | 3 | 自测 PLAN、PLANFIRST、SETUPASK；`fuzz_plan` 60 秒 |
-| 4b | 交活（查没提交的、留下的进程）、检查、挑错、退回、改约定、恢复 | PW5、PW6、PW9 | 4a | 自测 HANDIN、CONTRACT、REWORK、PLANCRASH；真实 agent 走通一件事，走到“通过”，自己去合并 |
-| 5 | 一起跑、结果卡片、一次合并、撤回 | PW7、PW8 | 4b | 自测 MERGE；真实 agent 走通两件事，其中一件中途改约定；合并到一半杀掉 core，不会合两次 |
+| 3b | 成员里也能回退：一轮的快照管几个文件夹，这一轮的改动按成员分，只退会话自己改过的文件、能撤销；附带的工作树用同一套（第 25 批留下的第 7 步） | [TF1–TF7](../design/group/turn-folders.md) | 3 | 真实的文件夹里量过快照耗时；单元测试；自测 GROUPBACK；没有附加文件夹的会话，发消息的耗时不变；真实 agent 改完退回去，`git status` 和开始时一样；全量 |
+| 3c | 三个小缺口：`@` 成员的文件、终端开在成员里、记住在看哪个 | [group.md](../design/group/group.md) 的“接下来做的” | 3 | 自测 GROUP 加三条断言；`@` 在 32 个成员、几万个文件时，按键到出帧不超过 4 ms |
+| 3d | 一起提交 | 同上 | 3b（分得出会话开始前就有的改动） | 自测 GROUPCOMMIT：三个成员，一个的钩子让提交失败，另外两个提交了，原来就有的改动没有混进去 |
+| 3e | 一起跑 | 同上 | 3 | 自测 GROUPRUN：全部起来、全部停、关掉窗口不留进程；没确认过的命令先问 |
+| 4a（先不做） | 计划、约定、派出去、任务书；给每个成员分端口；setup 的同意挪进 core；`RK_PLAN` 和计划面板 | PW2–PW4 | 3 | 自测 PLAN、PLANFIRST、SETUPASK；`fuzz_plan` 60 秒 |
+| 4b（先不做） | 交活（查没提交的、留下的进程）、检查、挑错、退回、改约定、恢复 | PW5、PW6、PW9 | 4a | 自测 HANDIN、CONTRACT、REWORK、PLANCRASH；真实 agent 走通一件事，走到“通过”，自己去合并 |
+| 5（先不做） | 一起跑、结果卡片、一次合并、撤回 | PW7、PW8 | 4b | 自测 MERGE；真实 agent 走通两件事，其中一件中途改约定；合并到一半杀掉 core，不会合两次 |
 | 6 | 收尾：手机（能看、能说、能批准）、文档、全量、fuzz、交叉检查 | — | 前面做了的 | 全量通过；`tools/fuzz.sh replay`、`tools/check-cross.sh` 过 |
 
 ```
-第 25 批 ──► 1 ──► 2 ──► 3 ──► 4a ──► 4b ──► 5 ──► 6
+第 25 批 ──► 1 ──► 2 ──► 3 ──┬──► 3b ──► 3d ──► 6
+                             ├──► 3c ──────────► 6
+                             └──► 3e ──────────► 6
+（4a ──► 4b ──► 5：先不做）
 ```
 
 第 1、2 步和项目组无关也有用，可以先发版。第 3 步只有数据和界面，界面可以和第 2 步同时做，合进来时排在后面。
@@ -38,6 +45,10 @@
 | 1 | YAgent：`drv/driver.h` 的宿主钩子（这个会话的限制）、`drv/claude.c`、`drv/codex.c`；`core/agent/errand.c`（新：排队、上限、起、收、截止）；`core/agent/textjob.c`（挑 agent 和模型的三个函数，不改）；`core/mcp/errandtool.c`（新，做法同 `treetool.c`）；`core/mcp/mcp.c`（挂起的调用加一种）；用量；`client/owntool.c`、`ui/views/ownrow.c`；设置的 Agents 页 |
 | 2 | `core/agent/introtext.c`（新，纯函数：收什么、读卡片、README 第一句）、`core/agent/intro.c`（新）、`core/store.c`、`proto/msg.h` 的 `RK_INTRO`、`CMD_INTRO`；`core/mcp/mcp.c` 的 `list_projects`；bot 的工具；`ui/views/introview.c`（新）；`tests/fuzz/fuzz_intro.c` |
 | 3 | `core/group/`（新的子目录：`group.c`）、`core/store.c`、`proto/msg.h`、`proto/route.c`；`core/mcp/mcp.c` 的 `reaches()`；`ui/groups.c`、`ui/views/groupview.c`（新）；`threadlist.c`、Dock、项目按钮、三个视图的根 |
+| 3b | `core/git/jobs.c`、`gitops.c`（只还原挑出来的文件）、新的 `core/git/turnfolders.c`（拍、比、挑，纯函数部分能单测）、`core/store.c`（schema 43）、`core/core.c` 的 `turn_checkpoint`、`revert_apply`；`RK_CHANGES` 按文件夹取；`ui/actions.c` 的回退对话框、`gitview.c`、`groupview.c`、会话里每一轮的“改动” |
+| 3c | `ui/views/composer.c` 的 `@`、`term/termpanel.c`、`ui/session.c` |
+| 3d | `ui/views/groupcommit.c`（新）；`core/git/jobs.c` 现有的提交 |
+| 3e | `ui/views/groupview.c`、`core/term/` 现有的运行配置 |
 | 4a | `core/group/plan.c`、`plantool.c`、`brief.c`（新）、`core/git/worktree.c`（同意从 core 读）、`core/store.c`（`command_consents`）；`ui/views/planview.c`（新） |
 | 4b | `core/group/handin.c`、`checks.c`（新，RUN 车道）；ybase 的 `os/`：按工作目录找进程（新，三个系统各一份）；`core/agent/errand.c` 的挑错 |
 | 5 | `core/group/runall.c`、`merge.c`（新，GITW 车道）；`core/term/termhost.c`；`ui/views/plandone.c`（新） |
@@ -57,6 +68,8 @@
 | 跑腿改 YAgent 的驱动，弄坏平时的会话 | 限制只经一个钩子进来，没有限制时启动参数一个字不变（单元测试比对参数） |
 | 合并动到用户的主分支 | 先全部预判再动手；带旧值更新；每个都能撤回；自测里杀掉 core |
 | 和第 25 批改同样的文件（`mcp.c`、`worktree.c`、`ownrow.c`、`store.c`） | 分支接在它的最新提交后面；它先合，再合这一批 |
+
+**先做哪个**：3b。它自己要一批的功夫（动发消息和回退这两条最要紧的路），单独开分支；3c 小，可以和它并着做。3d、3e 等 3b 合进去、用几天再定要不要。
 
 ## 第 1 步的经过
 
@@ -79,7 +92,7 @@
 |---|---|
 | 自测 INTRO，和受影响的 LOOK、BOTOWN、MCP、TRANSLATE、OWNTOOLS | 过 |
 | `fuzz_intro` | 两次各 51 秒（共约 100 万次），没有崩溃；`tools/fuzz.sh replay` 过 |
-| 用户的十个项目 | 都写成了，6–18 秒一张；**请用户看对不对，还没有看** |
+| 用户的十个项目 | 都写成了，6–18 秒一张；用户 12-23 看过，没问题 |
 | 截图 | 900×700、1100×700 看过（中文） |
 | 单元测试、分层、交叉语法检查 | 过 |
 | 全量 `tests/run.sh`、Windows、Linux、手机应用 | 没有跑，全量留到第 3 步做完 |
