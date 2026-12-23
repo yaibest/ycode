@@ -44,3 +44,14 @@ space-tidy-look = 看看
 space-tidy-no = 不用
 space-put-in = 放进空间
 space-put-none = 不放
+space-empty = 还没有项目
+space-add-tip = 添加项目、新建空间
+space-locate = 在会话列表里找到它
+threads-all-of-project = 全部会话
+
+## 动态：每个空间里等你、出错、运行、待验收的会话（views/activity.c）
+
+activity-title = 动态
+activity-none = 都空闲
+activity-more = { $project }：还有 { $n } 条
+activity-sent-waits = 它派出去的会话在等你

@@ -64,6 +64,7 @@
  *     roleform.c  the fields a role's card and a bot's settings share (roleform.h)
  *     botsettings.c a bot's settings, in its page's panel
  *     threadlist.c  the thread list: waiting ones pinned (answered in place), then each project's newest
+ *     activity.c    the activity at the thread list's foot, with spaces made: what every space's threads are at (threadlist_internal.h)
  *     files.c     the files panel: the folder tree and a preview
  *     searchview.c  the sidebar's search across the folder (core/fs/search.c)
  *     gitview.c   the sidebar's Git view (grouped changes with boxes, commit card, discard) and the diff tab
@@ -982,6 +983,16 @@ bool ui_threadpage_test_drawer_open(void);             /* self test: the drawer 
 void ui_main_panes(cui_ctx *ui);                        /* view.c: the panes and their tabs' content */
 void ui_threadlist_test_indent(float *head, float *child);   /* self test (T8): the heading's and a row's first icon, x, as painted */
 void ui_thread_list(cui_ctx *ui);                       /* threadlist.c: the list, filling its box */
+void ui_thread_list_locate(int64_t project);            /* batch 23: the project scrolled to, its space chosen, its section and group open */
+cui_rect ui_thread_list_test_row(int64_t thread, int group);   /* self test: where its row (threadlist_internal.h's groups) was last frame; w 0 not built */
+cui_rect ui_thread_list_test_section(int64_t space);
+cui_rect ui_thread_list_test_switch(void);
+bool ui_thread_list_test_choices(void);                 /* its menu open */
+cui_rect ui_thread_list_test_view(float *scrolled);                /* where its rows show */
+int ui_thread_list_test_grown(void);                    /* projects left still with the current one's rows */
+int ui_activity_test(cui_rect *part, cui_rect *head, int *rows_built, int *made_n);
+bool ui_activity_test_has(int64_t thread, char *kind);
+cui_rect ui_conversation_test_project(void);            /* chat.c: the project's name under the page's title */
 void ui_themes_frame(cui_ctx *ui);                       /* look/userthemes.c (S6): the user's themes, each frame */
 int ui_themes_bad(int i, const char **name, const char **why);   /* the files not loaded: their count; i < count fills name, why */
 int ui_themes_more(void);                                /* the files left out past the limit */

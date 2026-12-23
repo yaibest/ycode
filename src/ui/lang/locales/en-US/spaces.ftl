@@ -44,3 +44,14 @@ space-tidy-look = Take a look
 space-tidy-no = No thanks
 space-put-in = Put in space
 space-put-none = None
+space-empty = No projects yet
+space-add-tip = Add a project, make a space
+space-locate = Find it in the thread list
+threads-all-of-project = All its threads
+
+## The activity: every space's threads waiting, stopped on an error, running, to review (views/activity.c)
+
+activity-title = Activity
+activity-none = All idle
+activity-more = { $project }: { $n } more
+activity-sent-waits = A thread it started is waiting for you

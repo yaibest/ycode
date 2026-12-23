@@ -126,7 +126,8 @@ enum {
                           i1 running (a turn, a background task), i2 permission requests and questions waiting, i3 threads to
                           review (12-11: a turn ended that the person has not looked at, with or without changes; not running, not
                           stopped on an error, not waiting), seq threads stopped on an error (a sub-agent's and a driven thread's not
-                          counted); ver up by one each time one of them changes; blob the threads stopped on an error, then waiting
+                          counted; batch 23: but one a driven thread waits for is: i2 has its requests' thread, its driver is
+                          listed as waiting), base how many of those threads the list leaves out; ver up by one each time one of them changes; blob the threads stopped on an error, then waiting
                           (oldest first), then (12-16) running (the latest started first), then to review (the latest first),
                           YC_DOCK_ASKS of each at most, a line each "thread \t e|w|u|r \t time \t title" (time: Unix seconds, a
                           running one's turn's start, else when it was last updated; the title cut at YC_DOCK_TITLE bytes); sent

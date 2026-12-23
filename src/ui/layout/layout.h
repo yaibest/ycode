@@ -17,6 +17,8 @@ typedef struct ui_layout {
     bool thread_page;             /* a thread shows as the page beside a panel, not as a tab; the panel's tabs are files
                                    * and diffs only (C) */
     bool scope_all;               /* the thread list has every project's threads (C); else the current project's (A) */
+    bool list_spaces;             /* with spaces made (batch 23): the thread list chooses between them or has a section for each, and the
+                                   * activity of all of them at its foot; the page says its thread's project (C) */
     bool views_in_panel;          /* ⌘1–3 and the view switch open the panel's drawer (C); else the sidebar's view (A) */
     bool threads_key_sidebar;     /* ⌘0 shows and hides the sidebar (C); else it goes to the threads (A) */
     bool own_bars;                /* the page and the panel have their own bars in the title bar's band, the sidebar no

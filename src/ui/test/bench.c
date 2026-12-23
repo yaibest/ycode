@@ -24,6 +24,7 @@
  *   difftab    the diff tab of YCODE_SELFTEST_FILE (both sides large): frames
  *   gitlist    the Git view with the folder's changes (many untracked files): frames
  *   threads    the thread list searched for what every thread's title has: frames
+ *   threadlist the thread page's list as it is, every project's (batch 23: with spaces made, their sections and the activity): frames
  *   mdpreview  the open Markdown file in preview, scrolled: frames
  *   checkpoint a message sent: from it to the agent's turn running (its "before" checkpoint in between)
  *   wtcreate   a thread with a worktree: from it asked for to its worktree ready
@@ -436,7 +437,7 @@ bool ui_bench_step(cui_ctx *ui) {
                                gaps[(int)(ngaps * 0.95)] * 1000, gaps[ngaps / 2] * 1000, gaps[ngaps - 1] * 1000, ngaps, ui_term_test_resizes() - resizes0);
         }
     } else if (!strcmp(what, "tree") || !strcmp(what, "mention") || !strcmp(what, "quickopen") || !strcmp(what, "difftab") ||
-               !strcmp(what, "gitlist") || !strcmp(what, "threads") || !strcmp(what, "mdpreview")) {
+               !strcmp(what, "gitlist") || !strcmp(what, "threads") || !strcmp(what, "threadlist") || !strcmp(what, "mdpreview")) {
         /* T6: a view set up, 3 s for its data, then BENCH_FRAMES frames recorded (the action of each frame first) */
         ui_thread *t = model_thread(M.selected);
         if (B.phase == 0) {
@@ -460,6 +461,9 @@ bool ui_bench_step(cui_ctx *ui) {
             } else if (!strcmp(what, "threads")) {
                 M.sidebar_shown = true; M.threads_open = true;
                 ui_thread_list_test_search(getenv("YCODE_BENCH_QUERY") ? getenv("YCODE_BENCH_QUERY") : "Synthetic");   /* inflate.py's titles */
+            } else if (!strcmp(what, "threadlist")) {
+                ui_pref_set(PREF_LAYOUT, LAYOUT_THREAD);
+                M.sidebar_shown = true;
             } else if (!strcmp(what, "mdpreview")) {
                 ui_tab *tab = ui_tab_active();
                 if (tab && tab->kind == TAB_FILE) tab->mode = FILE_MODE_PREVIEW;

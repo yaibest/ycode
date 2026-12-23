@@ -132,9 +132,16 @@ void ui_quit_all(void) {
     D.quit_open = true;
 }
 
+/* the space a new project is offered: the one those beside it are in, else the one the thread list shows */
+static int64_t space_for(const char *path) {
+    int64_t s = ui_space_beside(path);
+    if (!s && ui_lay()->list_spaces && ui_list_space() > 0) s = ui_list_space();
+    return s;
+}
+
 void ui_trust_then_import(const char *folder, const char *file, const char *agent, const char *session) {
     yb_snprintf(D.trust_path, sizeof D.trust_path, "%s", folder);
-    D.trust_space = ui_space_beside(folder);
+    D.trust_space = space_for(folder);
     yb_replace(&D.trust_import.file, file);
     yb_replace(&D.trust_import.agent, agent);
     yb_replace(&D.trust_import.session, session);
@@ -159,6 +166,7 @@ void ui_project_arrived(const ui_project *p, bool fresh) {
     if (!fresh && !(p->path && same_folder(p->path, adding.path))) return;
     adding.at = 0;
     ui_open_project(p->id);
+    if (ui_lay()->list_spaces) ui_thread_list_locate(p->id);   /* (batch 23: the list may show another space) */
 }
 
 void ui_test_add_project(const char *path) {   /* self test: as the trust dialog's "Trust and add" for a folder */
@@ -210,7 +218,7 @@ void ui_add_project_path(const char *path) {
     for (int i = 0; i < M.nprojects; i++)   /* a project already: it, at once (no trust asked again) */
         if (!M.projects[i].bot && M.projects[i].path && same_folder(M.projects[i].path, path)) { ui_open_project(M.projects[i].id); return; }
     yb_snprintf(D.trust_path, sizeof D.trust_path, "%s", path);
-    D.trust_space = ui_space_beside(path);
+    D.trust_space = space_for(path);
     yb_replace(&D.trust_import.file, NULL);   /* only the folder */
     D.trust_open = true;
 }

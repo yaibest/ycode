@@ -6283,7 +6283,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             /* batch 8 step 2 (J15-J19): a mock Claude thread drives a child (start_thread, send_to_thread; a thread it does not
              * drive refused); the child has no row and refuses the person's message, its waiting bubbles up to the driver;
              * taken over, the driver is told (shot driven: the child's bar in place of the composer) */
-            static int phase, tools_ok, unlisted, refused, bubbled, taken, told, carded, paneled;
+            static int phase, tools_ok, unlisted, refused, bubbled, taken, told, carded, paneled, summed;
             static double at;
             static int64_t parent, child, first;
             static int barred, tokened;
@@ -6345,6 +6345,13 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 if (STILL_WAITING(!c || !c->driven || !p || p->sent_waiting < 1, at, 20)) break;
                 unlisted = c && c->driven == parent && !ui_thread_list_test_listed(c);
                 bubbled = p && p->sent_waiting >= 1 && p->sent_all == 1;
+                {   /* batch 23: its project's summary has it waiting too, by its driver's line */
+                    const ui_project *sp = p ? model_project(p->project) : NULL;
+                    char line[40];
+                    yb_snprintf(line, sizeof line, "%lld\tw\t", (long long)parent);
+                    const char *hit = sp && sp->sum_list ? strstr(sp->sum_list, line) : NULL;
+                    summed = hit && (hit == sp->sum_list || hit[-1] == '\n') && sp->sum_waiting >= 1;
+                }
                 ui_cmd(CMD_PROMPT, 0, child, "hello from the person", NULL, 0, 0);   /* J53: heard (queued: it waits for a permission) */
                 ui_select_thread(child);
                 at = yb_now(); phase = 3; break;
@@ -6372,8 +6379,8 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 told = heard;
                 phase = 6; break;
             }
-            fprintf(stderr, "selftest: driven tools=%d unlisted=%d bubbled=%d heard=%d taken=%d told=%d carded=%d paneled=%d barred=%d tokens=%d\n", tools_ok, unlisted, bubbled,
-                    refused, taken, told, carded, paneled, barred, tokened);
+            fprintf(stderr, "selftest: driven tools=%d unlisted=%d bubbled=%d heard=%d taken=%d told=%d carded=%d paneled=%d barred=%d tokens=%d summed=%d\n", tools_ok, unlisted, bubbled,
+                    refused, taken, told, carded, paneled, barred, tokened, summed);
             clear_env("YCODE_SELFTEST_DRIVEN");
             if (first) ui_select_thread(first);
             S.step_t = yb_now() - 1.0;

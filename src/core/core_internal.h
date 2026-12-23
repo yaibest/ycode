@@ -341,7 +341,7 @@ typedef struct yc_project {
                                             * "=text" a name of the person's in place of its initials (12-10, EV_PROJECT s3) */
     int64_t space;                         /* batch 23: the space it is in (spaces.c; EV_PROJECT ver), 0 none */
     /* EV_PROJECT_SUMMARY (projsum.c): what was last sent, and whether to count again at the end of this turn of the loop */
-    int sum_running, sum_waiting, sum_review, sum_error;
+    int sum_running, sum_waiting, sum_review, sum_error, sum_more;
     char *sum_list;
     uint64_t sum_ver;
     bool sum_dirty, sum_sent;

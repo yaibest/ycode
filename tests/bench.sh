@@ -181,6 +181,26 @@ open(p, 'w').write('\n'.join(l + ' changed' if i % 10 == 0 else l for i, l in en
         python3 -I "$ROOT/tests/inflate_history.py" "$WORK/data-threads/state.sqlite" 500 10
         out=$(run YCODE_DATA_DIR="$WORK/data-threads" YCODE_BENCH=threads YCODE_SELFTEST_FILE=README.md)
         record threads "$out" ;;
+    threadlist)   # batch 23: 40 projects, 250 threads: the thread page's list with no space, then with three
+        for spaces in 0 3; do
+            rm -rf "$WORK/data-list" && cp -R "$WORK/data" "$WORK/data-list"
+            python3 -I "$ROOT/tests/inflate_history.py" "$WORK/data-list/state.sqlite" 250 2
+            python3 -I -c "
+import sqlite3, sys, os
+con = sqlite3.connect(sys.argv[1]); spaces = int(sys.argv[2]); dirs = sys.argv[3]
+ids = []
+for i in range(40):
+    p = '%s/p%02d' % (dirs, i); os.makedirs(p, exist_ok=True)
+    ids.append(con.execute('INSERT INTO projects(name, path, created, sort_order) VALUES(?, ?, 1, ?)', ('project-%02d' % i, p, 100 + i)).lastrowid)
+for k, (t,) in enumerate(con.execute(\"SELECT id FROM threads WHERE title LIKE 'Synthetic%'\").fetchall()): con.execute('UPDATE threads SET project_id = ? WHERE id = ?', (ids[k % 40], t))
+for s in range(spaces):
+    con.execute('INSERT INTO spaces(name, sort_order, created) VALUES(?, ?, 1)', ('Space %d' % s, s))
+    sid = con.execute('SELECT max(id) FROM spaces').fetchone()[0]
+    for p in ids[s * 12:s * 12 + 12]: con.execute('UPDATE projects SET space_id = ? WHERE id = ?', (sid, p))
+con.commit()" "$WORK/data-list/state.sqlite" $spaces "$WORK/listdirs"
+            out=$(run YCODE_DATA_DIR="$WORK/data-list" YCODE_BENCH=threadlist YCODE_SELFTEST_FILE=README.md)
+            record "threadlist, $spaces spaces" "$out"
+        done ;;
     mdpreview)   # 300 KB of Markdown in preview, scrolled
         python3 -I -c "
 import sys

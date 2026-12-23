@@ -16,7 +16,7 @@ static bool counted(const yc_thread *t) { return !t->parent && !t->driven; }
 
 /* 12-11: "to review" (待验收) is a turn ended that the person has not looked at yet, with or without changes: looking at
  * it is accepting it (changes are accepted by default, a turn can be reverted). It took the place of "done, not seen". */
-static bool to_review(const yc_thread *t) {
+static bool to_review(const yc_thread *t) {   /* (the ones it drives waiting: count's) */
     return t->turn > 0 && t->turn > t->seen_turn && !running(t) && t->status != TH_ERROR && t->pending == 0;
 }
 
@@ -27,8 +27,36 @@ static int64_t line_time(const yc_thread *t, char kind) {
     return t->updated;
 }
 
+/* batch 23: the threads driven by one of this project's, themselves waiting for the person: they have no row of their own,
+ * so their driver waits (its row, the "waiting" lines; as the window's list has it, EV_SUMMARY's sent_waiting) */
+#define SENT_WAITING 64   /* drivers with one waiting, in a project; past them a driver's is counted, its line not listed */
+typedef struct { const yc_thread *driver; int n; } sent_wait;
+
+static int sent_waiting(const yc_project *p, sent_wait *out, int *all) {
+    int n = 0;
+    *all = 0;
+    for (const yc_thread *x = CORE.threads; x; x = x->next) {
+        if (!x->driven || x->pending <= 0) continue;
+        const yc_thread *d = yc_thread_get(x->driven);
+        if (!d || d->project != p->id || !counted(d)) continue;
+        ++*all;
+        int k = 0;
+        while (k < n && out[k].driver != d) k++;
+        if (k == n) { if (n == SENT_WAITING) continue; out[n++] = (sent_wait){ d, 0 }; }
+        out[k].n++;
+    }
+    return n;
+}
+
+static bool drives_waiting(const sent_wait *s, int n, const yc_thread *t) {
+    for (int k = 0; k < n; k++) if (s[k].driver == t) return true;
+    return false;
+}
+
 static void count(yc_project *p) {
-    int run = 0, wait = 0, review = 0, err = 0;
+    int run = 0, wait = 0, review = 0, err = 0, listed = 0, all_wait = 0;
+    sent_wait sent[SENT_WAITING];
+    int nsent = sent_waiting(p, sent, &all_wait);
     const yc_thread *list[4 * YC_DOCK_ASKS];
     char kinds[4 * YC_DOCK_ASKS];
     int nlist = 0;
@@ -39,12 +67,13 @@ static void count(yc_project *p) {
         int from = nlist;
         for (const yc_thread *t = CORE.threads; t; t = t->next) {
             if (t->project != p->id || !counted(t)) continue;
-            bool w = t->pending > 0, e = !w && t->status == TH_ERROR, u = running(t) && !w, r = to_review(t);
+            bool w = t->pending > 0 || drives_waiting(sent, nsent, t), e = !w && t->status == TH_ERROR, u = running(t) && !w, r = !w && to_review(t);
             if (pass == 0) {
                 run += u;
-                wait += w ? t->pending : 0;
+                wait += t->pending > 0 ? t->pending : 0;
                 review += r;
                 err += e;
+                listed += w || e || u || r;
             }
             if (!(pass == 0 ? e : pass == 1 ? w : pass == 2 ? u && !e : r)) continue;   /* (stopped, with a background task left: listed once) */
             /* in its pass's order: waiting, the oldest first; running and to review, the latest first. Full: one later in
@@ -65,6 +94,8 @@ static void count(yc_project *p) {
         }
         for (int k = from; k < nlist; k++) kinds[k] = pass_kind[pass];
     }
+    wait += all_wait;
+    int more = listed - nlist;   /* those past YC_DOCK_ASKS of their kind */
     yb_buf b = { 0 };
     for (int i = 0; i < nlist; i++) {
         const char *title = list[i]->title ? list[i]->title : "";
@@ -79,10 +110,10 @@ static void count(yc_project *p) {
         yb_buf_append(&b, "\n", 1);
     }
     char *text = b.len ? yb_buf_take(&b) : (yb_buf_free(&b), NULL);
-    bool same = p->sum_sent && run == p->sum_running && wait == p->sum_waiting && review == p->sum_review && err == p->sum_error &&
+    bool same = p->sum_sent && run == p->sum_running && wait == p->sum_waiting && review == p->sum_review && err == p->sum_error && more == p->sum_more &&
                 ((!text && !p->sum_list) || (text && p->sum_list && !strcmp(text, p->sum_list)));
     if (same) { free(text); return; }
-    p->sum_running = run; p->sum_waiting = wait; p->sum_review = review; p->sum_error = err;
+    p->sum_running = run; p->sum_waiting = wait; p->sum_review = review; p->sum_error = err; p->sum_more = more;
     free(p->sum_list);
     p->sum_list = text;
     p->sum_ver++;
@@ -91,6 +122,7 @@ static void count(yc_project *p) {
     m->project = p->id;
     m->i1 = run; m->i2 = wait; m->i3 = review;
     m->seq = err;
+    m->base = (uint64_t)more;
     m->ver = p->sum_ver;
     if (text) { m->blob = yb_strdup(text); m->nblob = strlen(text); }
     yc_emit(m);

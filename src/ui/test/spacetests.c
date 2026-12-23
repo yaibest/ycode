@@ -6,6 +6,7 @@
 #include "os/fs.h"
 #include "proto/link.h"
 #include "ui/views/dockdrop.h"
+#include "ui/views/threadlist_internal.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -553,11 +554,220 @@ static bool tidy_test(cui_ctx *ui) {
     return true;
 }
 
+/* ---- the thread list ---- */
+
+static bool press_at(cui_ctx *ui, cui_rect r, float fx) {   /* a press there with the pointer resting on it first; true while at it */
+    static int step;
+    static double at;
+    if (r.w <= 0 && !step) return true;
+    cui_request_wakeup(ui, 0);
+    switch (step) {
+    case 0: cui_input_mouse_move(ui, r.x + r.w * fx, r.y + r.h / 2); at = yb_now(); step = 1; return true;
+    case 1: if (yb_now() - at < 0.1) return true; cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true); step = 2; return true;
+    case 2: cui_input_mouse_button(ui, CUI_MOUSE_LEFT, false); at = yb_now(); step = 3; return true;
+    default: if (yb_now() - at < 0.1) return true; step = 0; return false;
+    }
+}
+
+static int threads_in(int64_t project) { int n = 0; for (int i = 0; i < M.nthreads; i++) n += M.threads[i]->project == project; return n; }
+static ui_thread *thread_in(int64_t project, int nth) {
+    for (int i = 0; i < M.nthreads; i++) if (M.threads[i]->project == project && !nth--) return M.threads[i];
+    return NULL;
+}
+static bool in_list(cui_rect r) { cui_rect v = ui_thread_list_test_view(NULL); return r.w > 0 && r.y >= v.y && r.y + r.h <= v.y + v.h; }
+static int rows_in(int64_t project) { int n = 0; for (int i = 0; i < M.nthreads; i++) n += M.threads[i]->project == project && ui_thread_list_test_row(M.threads[i]->id, UI_ROW_LIST).w > 0; return n; }
+
+/* SPACELIST (SP7): two spaces; seven threads in one project of the first, six in another, one waiting in the second. The
+ * activity has them, a request once; 2 rows a project; a thread of another space opened from it: the list's space stays,
+ * the one opened stays in it until left; the project's name under the title: its space chosen; the project left keeps its
+ * rows while the pointer is on the list, then the row pressed stays where it was; a section folded, alone with Alt; its
+ * count opens all its threads; a search says the space; the request answered in the activity */
+static bool list_test(cui_ctx *ui) {
+    static int phase, acts, once, two, stays, held, named, kept, still, fold, alone, more, found, answered, chosen;
+    static int64_t big, few, a, b, c, ask, went;
+    static double at;
+    static float was_y;
+    static bool counted;
+    cui_rect part, head, r;
+    int built = 0, made = 0, listed;
+    char kind = 0;
+    listed = ui_activity_test(&part, &head, &built, &made);
+    switch (phase) {
+    case 0:
+        if (two_spaces(getenv("YCODE_SELFTEST_SPACELIST"), 12, &big, &few)) return true;
+        ui_pref_set(PREF_LAYOUT, LAYOUT_THREAD);
+        ui_pref_set(PREF_BOTS, 0);
+        a = id_at("/big/ycode-part-01"); b = id_at("/big/ycode-part-02"); c = id_at("/small/s-00");
+        for (int i = 0; i < 7; i++) ui_cmd(CMD_NEW_THREAD, a, 0, "mock", "quick look at this", 0, 0);
+        for (int i = 0; i < 6; i++) ui_cmd(CMD_NEW_THREAD, b, 0, "mock", "quick fix of that", 0, 0);
+        ui_cmd(CMD_NEW_THREAD, c, 0, "mock", "write the file", 0, 0);
+        at = yb_now(); phase = 1; break;
+    case 1: {
+        const ui_project *pa = model_project(a), *pb = model_project(b), *pc = model_project(c);
+        ui_thread *t = thread_in(c, 0);
+        if (STILL_WAITING(threads_in(a) < 7 || threads_in(b) < 6 || pa->sum_review != 7 || pb->sum_review != 6 || pc->sum_waiting < 1 || !t || !t->ask_seq, at, 60)) return true;
+        if (!counted) { counted = true; at = yb_now(); }
+        if (yb_now() - at < 0.8) break;
+        ask = t->id;
+        acts = pa->sum_more == 2 && pb->sum_more == 1 && listed == 11 && ui_activity_test_has(ask, &kind) && kind == 'w' && in_window(ui, part);
+        once = ui_thread_list_test_row(ask, UI_ROW_ACT_WAIT).w > 0 && ui_thread_list_test_row(ask, UI_ROW_WAIT).w <= 0;
+        two = rows_in(a) == 2 && rows_in(b) == 2;
+        selftest_shot("spacelist-all");
+        phase = 2; break;
+    }
+    case 2:
+        ui_list_space_set(big);
+        at = yb_now(); phase = 3; break;
+    case 3:
+        if (yb_now() - at < 0.4 || press_at(ui, ui_thread_list_test_row(ask, UI_ROW_ACT_WAIT), 0.3f)) return true;
+        at = yb_now(); phase = 4; break;
+    case 4:
+        if (STILL_WAITING(M.selected != ask, at, 5)) return true;
+        if (yb_now() - at < 0.4) break;
+        stays = ui_list_space() == big;
+        selftest_shot("spacelist-other");
+        phase = 5; break;
+    case 5:
+        if (press_at(ui, ui_conversation_test_project(), 0.8f)) return true;
+        at = yb_now(); phase = 6; break;
+    case 6:
+        if (STILL_WAITING(ui_list_space() != few || ui_thread_list_test_row(ask, UI_ROW_LIST).w <= 0, at, 5)) return true;
+        named = 1;
+        ui_list_space_set(big);
+        went = 0;
+        for (int i = 0; i < 7 && !went; i++) { ui_thread *t = thread_in(a, i); if (t && ui_thread_list_test_row(t->id, UI_ROW_ACT).w > 0) went = t->id; }   /* one to review, in the activity */
+        if (!went) went = thread_in(a, 0)->id;
+        ui_thread_list_test_open(went);
+        at = yb_now(); phase = 7; break;
+    case 7: {
+        ui_thread *t = model_thread(went);
+        if (STILL_WAITING(M.selected != went || t->unseen || rows_in(a) < 5, at, 8)) return true;
+        if (yb_now() - at < 0.6) break;
+        held = ui_activity_test_has(went, &kind) && model_project(a)->sum_review == 6;   /* (looked at: no more to review, still listed) */
+        r = ui_thread_list_test_row(thread_in(b, 0)->id, UI_ROW_LIST);
+        cui_input_mouse_move(ui, r.x + r.w / 2, r.y + 4);
+        cui_request_wakeup(ui, 0);
+        at = yb_now(); phase = 8; break;
+    }
+    case 8: {
+        static double tick;
+        float y = 0;
+        ui_thread *t = NULL;
+        cui_request_wakeup(ui, 0.05f);
+        if (yb_now() - tick < 0.3) break;
+        tick = yb_now();
+        ui_thread_list_test_view(&y);
+        for (int i = 0; i < 6 && !t; i++) { t = thread_in(b, i); if (!in_list(ui_thread_list_test_row(t->id, UI_ROW_LIST))) t = NULL; }
+        if (!t || y < 90) {   /* down: room over what is pressed next (the three rows that go) */
+            if (STILL_WAITING(true, at, 10)) { cui_input_scroll(ui, 0, -1); return true; }
+            phase = 90; break;
+        }
+        went = t->id;
+        phase = 9; break;
+    }
+    case 9:
+        if (press_at(ui, ui_thread_list_test_row(went, UI_ROW_LIST), 0.4f)) return true;
+        at = yb_now(); phase = 10; break;
+    case 10:
+        if (STILL_WAITING(M.selected != went, at, 5)) return true;
+        if (yb_now() - at < 0.7) break;
+        kept = rows_in(a) == 5 && rows_in(b) >= 5 && ui_thread_list_test_grown() == 1;
+        was_y = ui_thread_list_test_row(went, UI_ROW_LIST).y;
+        cui_input_mouse_move(ui, cui_viewport_size(ui).x - 60, 200);
+        cui_request_wakeup(ui, 0);
+        at = yb_now(); phase = 11; break;
+    case 11:
+        if (STILL_WAITING(ui_thread_list_test_grown() > 0, at, 3)) return true;
+        if (yb_now() - at < 0.9) { cui_request_wakeup(ui, 0.05f); break; }
+        r = ui_thread_list_test_row(went, UI_ROW_LIST);
+        still = rows_in(a) == 2 && fabsf(r.y - was_y) < 1.1f;
+        fprintf(stderr, "selftest: spacelist row y %.1f then %.1f, rows %d %d\n", was_y, r.y, rows_in(a), rows_in(b));
+        selftest_shot("spacelist-one");
+        phase = 12; break;
+    case 12:
+        ui_list_space_set(UI_SPACES_ALL);
+        ui_space_fold(big, false);
+        at = yb_now(); phase = 13; break;
+    case 13:   /* the first section's title */
+        if (yb_now() - at < 0.4) break;
+        r = ui_thread_list_test_section(big);
+        if (!in_list(r) && yb_now() - at < 5) { point(ui, ui_thread_list_test_view(NULL)); cui_input_scroll(ui, 0, 3); cui_request_wakeup(ui, 0.05f); break; }   /* (scrolled off: back up) */
+        phase = 14; break;
+    case 14:
+        if (press_at(ui, ui_thread_list_test_section(big), 0.4f)) return true;
+        at = yb_now(); phase = 15; break;
+    case 15:
+        if (yb_now() - at < 0.5) break;
+        fold = ui_space_folded(big) && !ui_space_folded(few) && rows_in(a) == 0;
+        selftest_shot("spacelist-folded");
+        phase = 16; break;
+    case 16:
+        cui_input_key(ui, CUI_KEY_F12, true, CUI_MOD_ALT);   /* (a key of no use, for its modifier) */
+        if (press_at(ui, ui_thread_list_test_section(few), 0.4f)) return true;
+        cui_input_key(ui, CUI_KEY_F12, false, 0);
+        alone = ui_space_folded(big) && ui_space_folded(0) && !ui_space_folded(few);
+        ui_space_fold(big, false);
+        at = yb_now(); phase = 17; break;
+    case 17:
+        if (yb_now() - at < 0.4) break;
+        ui_thread_list_test_more(a, "");
+        at = yb_now(); phase = 18; break;
+    case 18:
+        if (STILL_WAITING(ui_thread_list_test_more_listed() != 7, at, 4)) return true;
+        if (yb_now() - at < 0.4) break;
+        more = 1;
+        selftest_shot("spacelist-more");
+        phase = 19; break;
+    case 19: ui_thread_list_test_more(-1, NULL); at = yb_now(); phase = 20; break;
+    case 20:
+        if (yb_now() - at < 0.3) break;
+        ui_thread_list_test_search("file"); at = yb_now(); phase = 21; break;
+    case 21:
+        if (yb_now() - at < 0.4) break;
+        found = ui_thread_list_test_found() >= 1 && ui_thread_list_test_row(ask, UI_ROW_FOUND).w > 0;
+        selftest_shot("spacelist-search");
+        phase = 22; break;
+    case 22:
+        ui_thread_list_test_search("");
+        phase = 23; at = yb_now(); break;
+    case 23:   /* the choices, from the switch */
+        if (yb_now() - at < 0.2 || press_at(ui, ui_thread_list_test_switch(), 0.2f)) return true;
+        at = yb_now(); phase = 24; break;
+    case 24:
+        if (yb_now() - at < 0.5) break;
+        chosen = ui_thread_list_test_choices();
+        selftest_shot("spacelist-choices");
+        phase = 25; break;
+    case 25:
+        cui_input_key(ui, CUI_KEY_ESCAPE, true, 0); cui_input_key(ui, CUI_KEY_ESCAPE, false, 0);
+        ui_thread_list_test_hover(ask);
+        at = yb_now(); phase = 26; break;
+    case 26:
+        if (yb_now() - at < 0.5) break;
+        selftest_shot("spacelist-ask");
+        phase = 27; break;
+    case 27: ui_thread_list_test_hover(0); ui_thread_list_test_answer(ask); at = yb_now(); phase = 28; break;
+    case 28: {
+        ui_thread *t = model_thread(ask);
+        if (STILL_WAITING(!t || t->pending || model_project(c)->sum_waiting, at, 8)) return true;
+        answered = 1;
+        phase = 90; break;
+    }
+    default:
+        fprintf(stderr, "selftest: spacelist acts=%d once=%d two=%d stays=%d named=%d held=%d kept=%d still=%d fold=%d alone=%d more=%d found=%d chosen=%d answered=%d\n",
+                acts, once, two, stays, named, held, kept, still, fold, alone, more, found, chosen, answered);
+        fprintf(stderr, "selftest: spacelist activity listed %d, built %d, put together %d times\n", listed, built, made);
+        selftest_done("YCODE_SELFTEST_SPACELIST");
+    }
+    return true;
+}
+
 bool selftest_spaces(cui_ctx *ui) {
     if (selftest_shooting()) return false;
     if (getenv("YCODE_SELFTEST_PROJJUMP")) return jump_test(ui);
     if (getenv("YCODE_SELFTEST_SPACEDOCK")) return dock_test(ui);
     if (getenv("YCODE_SELFTEST_SPACETIDY")) return tidy_test(ui);
     if (getenv("YCODE_SELFTEST_SPACEDRAG")) return drag_test(ui);
+    if (getenv("YCODE_SELFTEST_SPACELIST")) return list_test(ui);
     return false;
 }

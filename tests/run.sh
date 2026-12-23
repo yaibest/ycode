@@ -201,9 +201,11 @@ spaces() {   # spaces <NAME> <size> <the line it must say>
 # PROJJUMP (SP8): "#" finds one of 40 projects; a plain query lists projects after the files; back to the last project
 spaces PROJJUMP 1100x600 "selftest: projjump found=1 went=1 back=1 again=1 after=1 order=1 ms=1"
 # SPACEDOCK (SP3, SP4): 40 projects, a space of 30, one of 6: the Dock's tiles, the grid over one, both modes, both Docks
+# SPACELIST (SP7): the thread list with spaces and the activity at its foot
 # SPACEDRAG (SP5): each row of the table by the pointer; SPACETIDY (SP6): the hint, by folder, a new one's space
 for size in 1100x600 900x700; do
     spaces SPACEDOCK $size "selftest: spacedock bottom=1 small=1 large=1 kept=1 cell=1 back=1 key=1 one=1 rail=1 esc=1 dialogs=1 undone=1"
+    spaces SPACELIST $size "selftest: spacelist acts=1 once=1 two=1 stays=1 named=1 held=1 kept=1 still=1 fold=1 alone=1 more=1 found=1 chosen=1 answered=1"
     spaces SPACEDRAG $size "selftest: spacedrag into=1 merged=1 named=1 unmade=1 opened=1 placed=1 out=1 other=1 spaces=1 esc=1 rail=1 listed=1"
 done
 spaces SPACETIDY 1100x600 "selftest: spacetidy hint=1 groups=1 made=1 gone=1 beside=1 in=1"
@@ -2846,7 +2848,7 @@ else echo "FAIL  start_thread's model and effort"; grep "selftest: pickmodel\|Sa
 # bubbles up, taken over and the driver told; send_to_thread and a refusal (mock_claude "drive it"; shot driven)
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_DRIVEN=1 "$BIN" 2>&1)
-if grep -q "selftest: driven tools=1 unlisted=1 bubbled=1 heard=1 taken=1 told=1 carded=1 paneled=1 barred=1 tokens=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+if grep -q "selftest: driven tools=1 unlisted=1 bubbled=1 heard=1 taken=1 told=1 carded=1 paneled=1 barred=1 tokens=1 summed=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    driven threads: no row, the person refused, waiting bubbles up, taken over"
 else echo "FAIL  driven threads"; grep "selftest: driven\|Sanitizer\|gave up" <<<"$out" | head -4; keep_out $LINENO; fail=1; fi
 # batch 8 step 1, batch 21 step 3: a role saved, a thread started as it runs as it, the mock agent got its background (shot
