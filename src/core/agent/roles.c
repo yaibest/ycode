@@ -211,16 +211,13 @@ char *yc_res_roles_now(yc_rkey key, size_t *n, char **err) {
 /* ---- what a session gets ---- */
 const yc_role *yc_role_of_thread(const yc_thread *t) { return t && t->role ? yc_role_find(t->role) : NULL; }
 
-/* Claude: its background as a file (0600) for --append-system-prompt-file, NULL none (written here: at most
- * YC_ROLE_BG_MAX, as the MCP config file beside it) */
+/* Claude: its background as a file (0600) for --append-system-prompt-file, NULL none (at most YC_ROLE_BG_MAX;
+ * written before the session starts: sessfiles.c) */
 char *yc_role_background_file(yc_thread *t) {
     char *text = CORE.data_dir ? yc_session_instructions(t) : NULL;
     if (!text) return NULL;
-    char *dir = yb_printf("%s/run", CORE.data_dir);
-    yb_fs_mkdirs(dir, YB_FS_PRIVATE, NULL);
-    char *path = yb_printf("%s/role-%lld.md", dir, (long long)t->id);
-    free(dir);
-    bool ok = yb_fs_write_atomic(path, text, strlen(text), YB_FS_FILE_PRIVATE, NULL);
+    char *path = yb_printf("%s/run/role-%lld.md", CORE.data_dir, (long long)t->id);
+    bool ok = yc_sess_file(t->id, YC_SF_ROLE, path, text, strlen(text));
     free(text);
     if (!ok) { free(path); return NULL; }
     return path;

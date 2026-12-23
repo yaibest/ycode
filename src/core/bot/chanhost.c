@@ -365,6 +365,7 @@ static void on_row(void *u, const yc_chan_row *r) {
 }
 
 void yc_chans_load(void) {
+    yc_store_outbox_tidy(yc_bot_now());   /* (the answers given up long ago) */
     yc_store_load_chans(on_row, NULL);
     secrets_job *j = calloc(1, sizeof *j);
     if (!j) abort();

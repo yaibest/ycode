@@ -379,7 +379,7 @@ static bool card_body(cui_ctx *ui, const ui_project *p, float max_h) {
             if (card_line(s, len, &th, &kind, &when, rp.title, sizeof rp.title) && kind == card_kind[g]) {
                 if (!rp.title[0]) yb_snprintf(rp.title, sizeof rp.title, "%s", TR(common_thread));
                 rp.group = g;
-                rp.now = cui_time(ui);
+                rp.now = kit_anim_time(ui);
                 card_time(g, when, now, rp.right, sizeof rp.right);
                 counting |= g == CARD_RUNNING && when > 0;
                 cui_push_id_int(ui, (int)th);
@@ -402,7 +402,7 @@ static bool card_body(cui_ctx *ui, const ui_project *p, float max_h) {
     }
     /* the spinners turn and the running times count: a frame a 30th of a second while running rows show (animations on),
      * else at the next whole second */
-    if (counting) cui_request_wakeup(ui, kit_motion_on() && cui_window_focused(ui) ? 1.0f / 30 : 1.0f - (float)fmod(cui_time(ui), 1.0));
+    if (counting) { kit_wake_anim(ui, 0); cui_request_wakeup(ui, 1.0f - (float)fmod(cui_time(ui), 1.0)); }
     return picked;
 }
 
@@ -760,9 +760,9 @@ void ui_dock_bottom(cui_ctx *ui, cui_rect bar) {
     /* running projects' dots breathe, while the window is in front and animations are on */
     bool breathing = false;
     for (int i = 0; i < h.n; i++) breathing |= h.run[i];
-    if (breathing && focused && kit_motion_on()) {
-        h.breath = 0.5f - 0.5f * cosf((float)(2 * 3.14159265 * fmod(now, HANDLE_BREATH_S) / HANDLE_BREATH_S));
-        cui_request_wakeup(ui, 1.0f / HANDLE_BREATH_FPS);
+    if (breathing && kit_motion_on()) {   /* (away: where it was) */
+        h.breath = 0.5f - 0.5f * cosf((float)(2 * 3.14159265 * fmod(kit_anim_time(ui), HANDLE_BREATH_S) / HANDLE_BREATH_S));
+        kit_wake_anim(ui, HANDLE_BREATH_FPS);
     } else h.breath = 1;
     /* opening: a click; or resting on it HANDLE_DWELL, not crossing it fast */
     cui_vec2 m = cui_mouse_pos(ui);

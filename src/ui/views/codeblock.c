@@ -21,15 +21,22 @@ static uint64_t code_key(const char *lang, const char *code, int len) {
     for (const char *p = lang; *p; p++) key = (key ^ (uint8_t)*p) * 1099511628211ull;
     key = (key ^ 0xFF) * 1099511628211ull;
     key = (key ^ yb_syn_set_version(ui_syn_set())) * 1099511628211ull;   /* Y5: a new language set colors it again */
-    for (int i = 0; i < len; i++) key = (key ^ (uint8_t)code[i]) * 1099511628211ull;
+    int i = 0;
+    uint64_t h[4] = { key, key + 1, key + 2, key + 3 };   /* 32 bytes a step: each frame hashes every block near the view, a long one is 250 KB */
+    for (; i + 32 <= len; i += 32) {
+        uint64_t w[4];
+        memcpy(w, code + i, 32);
+        for (int k = 0; k < 4; k++) { h[k] = (h[k] ^ w[k]) * 0x9E3779B97F4A7C15ull; h[k] ^= h[k] >> 32; }
+    }
+    for (int k = 0; k < 4; k++) key = (key ^ h[k]) * 1099511628211ull;
+    for (; i < len; i++) key = (key ^ (uint8_t)code[i]) * 1099511628211ull;
     return key;
 }
 
 /* the lexer's spans for a fenced block's code, made once */
-const cui_syntax_span *ui_code_spans(const char *lang, const char *code, int len, int *count) {
+static const cui_syntax_span *spans_of(uint64_t key, const char *lang, const char *code, int len, int *count) {
     *count = 0;
     if (!lang || !strcmp(lang, "text")) return NULL;
-    uint64_t key = code_key(lang, code, len);
     const cui_syntax_span *spans = NULL;
     if (model_code_spans(key, &spans, count)) return spans;
     int n = 0;
@@ -38,6 +45,8 @@ const cui_syntax_span *ui_code_spans(const char *lang, const char *code, int len
     if (model_code_spans(key, &spans, count)) return spans;
     return NULL;
 }
+
+const cui_syntax_span *ui_code_spans(const char *lang, const char *code, int len, int *count) { return spans_of(code_key(lang ? lang : "", code, len), lang, code, len, count); }
 
 typedef struct {
     const char *code;            /* frame memory */
@@ -48,6 +57,11 @@ typedef struct {
     cui_id id;                   /* its canvas: the selection's bands over it (cui_selectable_bands) */
     float view_r;                /* the canvas's visible right edge, from its left (scrolled sideways: not its own right) */
 } code_paint;
+
+static int line_end(const char *code, int at, int len) {
+    const char *nl = at < len ? memchr(code + at, '\n', (size_t)(len - at)) : NULL;
+    return nl ? (int)(nl - code) : len;
+}
 
 #define CODE_SEL_BANDS 256   /* bands drawn in one block; CUI keeps as many (CUI__SEL_BANDS), more lines copy but show none */
 
@@ -60,10 +74,16 @@ static void paint_code(cui_ctx *ui, cui_rect r, void *user) {
     for (int i = 0; i < nb; i++) cui_draw_rect(ui, bands[i], CUI_CORNERS(2), band_c);
     cui_push_clip(ui, (cui_rect){ r.x + CODE_PAD, r.y, r.w - 2 * CODE_PAD, r.h });
     float space = cui_measure_text(ui, CUI_FONT_MONO, CODE_SIZE, " ", 1).width;
-    int line = 0, k = 0;
-    for (int at = 0; at <= c->len && line < c->shown; line++) {
-        int end = at;
-        while (end < c->len && c->code[end] != '\n') end++;
+    /* only the lines in the window (SC22): the ones above skipped, the spans from the first line's on */
+    float seen_h = cui_viewport_size(ui).y;
+    int line = 0, k = 0, at = 0, first = (int)((-r.y - CODE_PAD) / CODE_LINE) - 1;
+    for (; line < first && line < c->shown && at <= c->len; line++) at = line_end(c->code, at, c->len) + 1;
+    for (int lo = 0, hi = c->nspans; lo < hi;) {   /* the first span that ends past it */
+        int mid = lo + (hi - lo) / 2;
+        if (c->spans[mid].start + c->spans[mid].len <= at) lo = k = mid + 1; else hi = mid;
+    }
+    for (; at <= c->len && line < c->shown && r.y + (float)line * CODE_LINE < seen_h; line++) {
+        int end = line_end(c->code, at, c->len);
         float y = r.y + CODE_PAD - 3 + (float)line * CODE_LINE, x = r.x + CODE_PAD, top = ui_line_top(ui, CUI_FONT_MONO, CODE_SIZE, y, CODE_LINE);
         for (int i = at; i < end;) {   /* runs of one color: the span over i, or plain text up to the next span */
             while (k < c->nspans && c->spans[k].start + c->spans[k].len <= i) k++;
@@ -98,19 +118,38 @@ static void paint_code(cui_ctx *ui, cui_rect r, void *user) {
  * selectable scope around (the conversation's, selected and copied with the text around them) and the block's width
  * (the widest). At most CODE_SEL_LINES: a longer block's rest is left out of a selection and of the width */
 #define CODE_SEL_LINES 512
-static int code_lines(cui_ctx *ui, const code_paint *c, cui_selectable_line **out, float *widest) {
+
+/* the widths measured, kept by the block's key (SC22: 512 lines measured each frame were most of a long block's cost):
+ * CODE_WIDTHS blocks, 2 KB each at most; past it the one drawn longest ago goes */
+#define CODE_WIDTHS 64
+static struct { uint64_t key; float space; int n; float *w; unsigned used; } widths[CODE_WIDTHS];
+static unsigned widths_clock;
+static const float *widths_of(uint64_t key, float space, int n) {   /* space: a mono font changed measures again */
+    for (int i = 0; i < CODE_WIDTHS; i++)
+        if (widths[i].w && widths[i].key == key && widths[i].space == space && widths[i].n == n) { widths[i].used = ++widths_clock; return widths[i].w; }
+    return NULL;
+}
+static void widths_keep(uint64_t key, float space, int n, const cui_selectable_line *lines) {
+    int at = 0;
+    for (int i = 1; i < CODE_WIDTHS; i++) if (widths[i].used < widths[at].used) at = i;
+    float *w = realloc(widths[at].w, sizeof *w * (size_t)n);
+    if (!w) abort();
+    for (int i = 0; i < n; i++) w[i] = lines[i].w;
+    widths[at].w = w; widths[at].key = key; widths[at].space = space; widths[at].n = n; widths[at].used = ++widths_clock;
+}
+
+static int code_lines(cui_ctx *ui, const code_paint *c, uint64_t key, cui_selectable_line **out, float *widest) {
     int most = c->shown > 0 && c->shown < CODE_SEL_LINES ? c->shown : CODE_SEL_LINES;   /* (the lines shown: frame memory for them only) */
     cui_selectable_line *lines = cui_frame_alloc(ui, sizeof *lines * (size_t)most);
     int n = 0;
     *widest = 0;
     float space = cui_measure_text(ui, CUI_FONT_MONO, CODE_SIZE, " ", 1).width;
+    const float *known = widths_of(key, space, most);
     for (int at = 0; at <= c->len && n < c->shown && n < CODE_SEL_LINES;) {
-        int end = at;
-        while (end < c->len && c->code[end] != '\n') end++;
-        int len = end - at;
+        int end = line_end(c->code, at, c->len), len = end - at;
         if (len && c->code[end - 1] == '\r') len--;
-        float w = 0;
-        for (int j = at, s = at; j <= at + len; j++)
+        float w = known ? known[n] : 0;
+        for (int j = at, s = at; !known && j <= at + len; j++)
             if (j == at + len || c->code[j] == '\t') {
                 if (j > s) w += cui_measure_text(ui, CUI_FONT_MONO, CODE_SIZE, c->code + s, j - s).width;
                 if (j < at + len) w += 4 * space;
@@ -121,6 +160,7 @@ static int code_lines(cui_ctx *ui, const code_paint *c, cui_selectable_line **ou
         n++;
         at = end + 1;
     }
+    if (!known && n == most) widths_keep(key, space, n, lines);
     *out = lines;
     return n;
 }
@@ -147,12 +187,15 @@ void ui_code_view(cui_ctx *ui, const char *id, const char *lang, const char *cod
     bool folded = fold > 0 && lines > fold && !is_unfolded(cid);
     code_paint cp;
     memset(&cp, 0, sizeof cp);
+    int all = len;
+    if (folded) for (int k = 0, at = 0; k < fold; k++, at = len + 1) len = line_end(code, at, all);   /* only what shows is copied, colored, hashed */
     cp.code = cui_frame_alloc(ui, (size_t)len + 1);
     memcpy((char *)cp.code, code, (size_t)len);
     ((char *)cp.code)[len] = 0;
     cp.len = len;
     cp.shown = folded ? fold : lines;
-    cp.spans = ui_code_spans(lang, code, len, &cp.nspans);
+    uint64_t key = code_key(lang ? lang : "", code, len);
+    cp.spans = spans_of(key, lang, code, len, &cp.nspans);
     cp.hovered = kit_hovering(ui, id);
     cui_rect last = cui_get_rect(ui, cid);
     cui_vec2 m = cui_mouse_pos(ui);
@@ -160,7 +203,7 @@ void ui_code_view(cui_ctx *ui, const char *id, const char *lang, const char *cod
     cp.id = cid;
     cui_selectable_line *sel;
     float widest;
-    int nsel = code_lines(ui, &cp, &sel, &widest);
+    int nsel = code_lines(ui, &cp, key, &sel, &widest);
     /* wider than the block: a sideways scroll area, the canvas as wide as its widest line (last frame's view says) */
     char sid[64];
     yb_snprintf(sid, sizeof sid, "%s-x", id);
@@ -179,7 +222,9 @@ void ui_code_view(cui_ctx *ui, const char *id, const char *lang, const char *cod
         }
     }
     if (r.clicked && cp.copy_hovered) {
-        cui_set_clipboard_text(ui, cp.code);
+        char *whole = yb_strndup(code, (size_t)all);   /* (all of it, folded or not) */
+        cui_set_clipboard_text(ui, whole);
+        free(whole);
         kit_toast(ui, TR(common_copied), 1);
     }
     if (cp.copy_hovered) cui_set_cursor(ui, CUI_CURSOR_HAND);

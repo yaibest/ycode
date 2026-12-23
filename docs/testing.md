@@ -6,7 +6,7 @@
 
 - 开发构建：`cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DYCODE_ASAN=ON && cmake --build build -j8`。
 - **测什么、什么时候全量**：小任务只测改到的内容：`ycode_unit`（或其中相关的那几项）加上受影响的那一两个自测场景，单独跑（`env ... YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_<名字>=1 build/ycode`，数据目录照 `tests/run.sh` 的 `fresh` 带 mock agent）。**全量 `tests/run.sh` 只在一批较多的改动做完、或改动较大时跑**（core 的消息处理、协议、会话格式、`model.c` / `chrome.c` / 自测的步骤机制这类共用代码），全量现在要十几二十分钟。汇报时写明跑了哪些、全量留到什么时候。
-- **`tests/run.sh`**：先跑单元测试 `ycode_unit`，再用 `tests/mock_acp.py`（脚本化的 ACP agent，不调用模型）把每个自测场景跑一遍。新功能要给 `src/ui/test/selftest.c` 加一个场景，并在 `tests/run.sh` 里登记；不需要 UI 的部分写进 `tests/unit/`。`run.sh` 还会检查视图只用 kit，并跑 `tools/check-deps.sh`（层的依赖方向和 R1）。自测靠 `YCODE_SELFTEST*` 环境变量驱动真实 UI，截图写进 `YCODE_SHOT_DIR`（不设就不截图）；改到界面时要看截图。**自测时窗口是隐藏的**（`cui_app_desc.hidden`：不上屏、不进 Dock、不抢焦点，照常渲染和截图），不打扰用户；要亲眼看时设 `YCODE_SELFTEST_SHOW=1`。自测整体有时限（`YCODE_SELFTEST_TIMEOUT`，默认 600 s，`run.sh` 设 180 s），超时打印 `selftest: timeout at step N`；结束时打印 `selftest: queues ...`（队列峰值、单帧最多应用的事件数），场景可以对它断言。`YCODE_AGENT` 指定的 agent 不在目录里时自测直接失败（否则 core 会换成默认的真实 agent，消耗额度），所以手动跑自测要用 `tests/run.sh` 里 `fresh` 那样带 mock 的数据目录。
+- **`tests/run.sh`**：先跑单元测试 `ycode_unit` 和 `ycode_core_unit`（`tests/core/`，链接整个 core 的），再用 `tests/mock_acp.py`（脚本化的 ACP agent，不调用模型）把每个自测场景跑一遍。新功能要给 `src/ui/test/selftest.c` 加一个场景，并在 `tests/run.sh` 里登记；不需要 UI 的部分写进 `tests/unit/`。`run.sh` 还会检查视图只用 kit，并跑 `tools/check-deps.sh`（层的依赖方向和 R1）。自测靠 `YCODE_SELFTEST*` 环境变量驱动真实 UI，截图写进 `YCODE_SHOT_DIR`（不设就不截图）；改到界面时要看截图。**自测时窗口是隐藏的**（`cui_app_desc.hidden`：不上屏、不进 Dock、不抢焦点，照常渲染和截图），不打扰用户；要亲眼看时设 `YCODE_SELFTEST_SHOW=1`。自测整体有时限（`YCODE_SELFTEST_TIMEOUT`，默认 600 s，`run.sh` 设 180 s），超时打印 `selftest: timeout at step N`；结束时打印 `selftest: queues ...`（队列峰值、单帧最多应用的事件数），场景可以对它断言。`YCODE_AGENT` 指定的 agent 不在目录里时自测直接失败（否则 core 会换成默认的真实 agent，消耗额度），所以手动跑自测要用 `tests/run.sh` 里 `fresh` 那样带 mock 的数据目录。
 - core 进程相关的环境变量：`YCODE_LINK`（socket / inproc）、`YCODE_CORE_LINGER`（没有客户端后留多久，测试里多为 0）、`YCODE_CORE_EXE`（拉起哪个可执行文件，测试回退用）、`YCODE_BUILD_ID`（假装另一个版本）、`YCODE_CORE_DISCLAIM`。core 的 stderr 在数据目录的 `core.log`（连接、断开、退出都记一行）。git worktree 里没有 `research/`（被忽略），长线程的场景要它：在 worktree 里建一个指向主仓库 `research/` 的符号链接。
 - 测试一律用 `YCODE_DATA_DIR` 指向临时目录，不碰用户真实的 `~/.ycode`；“移到废纸篓”在测试里用 `YCODE_TRASH_DIR` 指向临时目录，不碰用户真实的废纸篓。
 - 改到真实 agent 驱动时，用 `YCODE_AGENT=claude-code` / `codex-cli` / `omp` 跑一次自测，每次运行都会消耗用户的额度。
@@ -17,7 +17,7 @@
 - **改到 core 或解析外部输入的代码后**跑 `tools/fuzz.sh replay`（fuzz_driver 直接调 core，没初始化的新模块会在这里崩）；**改到解析外部输入的代码后跑 `tools/fuzz.sh 60`**：每个 target 跑 60 秒，需要 Homebrew 的 LLVM（`brew install llvm`，Apple clang 没有 libFuzzer）；`tools/fuzz.sh replay` 只回放种子。发现的崩溃输入复制进 `tests/fuzz/corpus/<target>/` 当回归种子。libnpf 自己的变异 fuzzer 是目标 `npf`（在默认列表里；`tests/fuzz/npf/CMakeLists.txt` 照 ycode 的方式嵌入 libnpf、开 ASan/UBSan，构建在 `build-npf-fuzz`）：`replay` 跑固定种子的一遍（每个目标 2000 个输入），给秒数时换新种子一遍遍跑到时间到；它不用 libFuzzer 的语料，崩溃时打出种子，用 `npf_fuzz <目标> 5000 <种子>` 复现。跑 fuzzer 之前先跑 `npf_path_tests`（libnpf 路径管理的单元测试 `test_path_health.c`、`test_path_decide.c`，patch 0003 的规则在这里测；`third_party/libnpf/tests/path_tests.c`），失败就停。终端 target 用 fork 模式跑：只在 ASan 下，libghostty-vt 的内存会随输入增长（它自己的分配器统计显示没有未释放的内存，普通构建也不增长），会被当成 OOM。
 - 和 Winc 截图逐像素比对（`tests/pixel`、`tools/pixdiff`、自测的 PIXEL）只在复刻阶段用过，2026-11-25 起不再跑，2026-12-16 删掉了。界面改动看自测截图即可。文字纵向位置仍用 `kit_text_top`（Winc 的 optical center 规则），不要用 `cy - height/2`。
 - **性能预算**：`tests/bench.sh [start restore memory scroll type chat open size]` 用 Release 构建（`build-bench/`）按设计第 15 节测量，超预算的行写 OVER 并返回 1；驱动在 `src/ui/test/bench.c`（`YCODE_BENCH`）。帧耗时只算 UI 线程的构建（模型、事件、组件），不含 GPU 绘制和上屏；基准模式不截图（读回会占 GPU 内存）。现状（2026-11-25，本机，macOS 默认用 Metal 渲染器，另有一个 ycode 在运行）：冷启动 190–250 ms，略超预算 200，几乎全是 AppKit：`[NSApplication sharedApplication]` 约 60 ms、建 `NSWindow` 约 80 ms，ycode 自己的初始化约 3 ms、第一帧前的事件约 20 ms（`start-*` 各行是分解）；内存约 125 MB（预算 150 MB：驱动约 50 MB、三块整屏缓冲约 55 MB、ycode 自己约 19 MB；压内存不提升性能，不做）、滚动 0.2–0.4 ms、按键 1.3–1.9 ms（`read_line` 先读 512 字节，原来每行复制 40 KB）、对话（`chat`，2026-11-26 起是数据库里一条 1 万条目的线程）滚动 p95 0.7 ms、打开 34 ms（`chat-open`，预算 50）、1 GB 打开：文件在系统缓存里约 240 ms，刚写完 1 GB、缓存被挤掉时 450–1100 ms（预算 300）、app 4.3 MB（2026-11-29：内存 144 MB、app 5.8 MB）。`CUI_RENDERER=opengl|software` 可以换渲染器。启动时间和内存随历史条数的增长用 `research/bench/history/run.sh` 测：2026-11-25 基线 137 MB、206 ms，8 万条历史时 708 MB、444 ms（设计第 1 节）；第 2 步（条目按需）之后 8 万条时 139 MB、226 ms，不再随历史增长。重启（`restore`，预算 50 ms）测恢复的窗口要显示的东西（文件树、当前文件、对话、git 状态、agent 目录）在第一帧之后多久到齐，`research/bench/restore/run.sh` 是单独的脚本（五次重启，`TAB=thread` 恢复到线程标签）：2026-11-26 原来要到第 10–14 帧（第一帧之后 100–130 ms）才一起到，原因是 agent 目录在 core 的 loop 上沿 PATH 逐个 stat（约 100 ms，期间别的资源算好了也发不出去），改到线程池后是第 2 帧；再让 `main.c` 在建窗口之前先应用 core 的第一批消息和会话、订阅恢复的窗口一开始就要的键（`ui_session_prefetch`，最多等 core 30 ms），答复在建窗口的两百多毫秒里就到了，现在全部在第 1 帧，3000 条的线程正文在第 2 帧（第一帧之后 4 ms）。单个长线程用 `research/bench/thread/run.sh` 测：第 5 步之前 1 万条打开 338 ms（最慢一帧 47.8 ms）、292 MB，之后 34 ms（最慢一帧 0.3 ms）、148 MB。
-- 最大化的流畅度：`tests/bench.sh maxterm maxpanel`（A 的终端、C 的面板各最大化和还原 16 次，终端里先打出 4 万行），量的是帧和帧之间的实际间隔（含绘制），预算 20 ms。2026-11-29 Release：两项都是 17.8 ms（60 Hz），每次最大化只 resize 一次终端；调试构建（ASan）在终端正大量输出时一帧可能停 100 ms（输出一块一块地交给 libghostty-vt 解析，4 ms 的 drain 上限只在块之间检查），日常使用请用 Release（`tools/package-macos.sh`）。
+- 最大化的流畅度：`tests/bench.sh maxterm maxpanel`（A 的终端、C 的面板各最大化和还原 16 次，终端里先打出 4 万行），量的是帧和帧之间的实际间隔（含绘制），预算跟屏幕走：刷新周期 × 1.2 加 1 ms（60 Hz 是 21 ms，50 Hz 是 25 ms，刷新率从主屏问，打印在结果里；2026-12-23 前写死 20 ms，50 Hz 的屏上永远 OVER，12-23 实测 22.1 ms）。2026-11-29 Release：两项都是 17.8 ms（60 Hz），每次最大化只 resize 一次终端；调试构建（ASan）在终端正大量输出时一帧可能停 100 ms（输出一块一块地交给 libghostty-vt 解析，4 ms 的 drain 上限只在块之间检查），日常使用请用 Release（`tools/package-macos.sh`）。
 - 直连模型 API 的测试：`test_llm`（协议的样本流，`tests/unit/data/llm/`，整段和一个字节一个字节各读一遍）、`test_net` 里的 llm 部分（对着 `tests/mock_net.py` 的 `/v1/chat/completions` 和 `/v1/messages`，按请求里的模型名决定行为）、`fuzz_llm`；自测 DIRECT（假服务）。手动的 DIRECTREAL（`YCODE_SELFTEST_DIRECTREAL=<档案 id>`，真实端点，用人自己的 key：先复制到临时数据目录，测完删掉）。
 - 只跑某几组单元测试：`YCODE_UNIT_ONLY=net,proc build/ycode_unit`（名字去掉 `test_`）。网络层的测试和它在这台 Mac 上的两个坑（假 IP 的 DNS、127.0.0.1 的临时端口被 OrbStack 用光）见 `docs/network.md`；`YCODE_HTTP=curl` 让 core 用 curl 那种实现，`YCODE_TRACE_NET=1` 每个请求打一行。
 - 改到 Windows 或 Linux 代码后跑 `tools/check-cross.sh`：用 Zig 交叉做语法检查，本机没有 Windows 和 Linux；Windows 实机测试在 102windev 上（见下面“在 Windows 上跑”）。
@@ -41,7 +41,7 @@
 - 改后的第一次全量（2026-12-16，本机，`JOBS=6`）：410 过、0 败、0 跳过，墙钟 986 s（16.4 分钟；之前约 30 分钟，第 28 组卡住时更久）。各组合计 5496 s，6 路的下限 916 s，已经接近；最慢的是 21（458 s）、25（387 s）、23（354 s）。再快只能减少每次启动的固定开销：带 REUSE 的场景每次都先跑一轮 mock 对话、开 Git 视图和文件（约 9 s / 次），场景本身常常只有一两秒。
 - 加上 REUSE 不先跑一轮之后的全量（2026-12-16）：410 过、0 败、0 跳过，墙钟 601 s（10 分钟），各组合计 3444 s（原来 5496 s）；最慢 21（267 s）、31（237 s）、25（234 s）。
 - **REUSE 的场景不再先跑一轮**（2026-12-16，`selftest.c` 的 case 2、11、12）：原来每次带 `YCODE_SELFTEST_REUSE` 的运行都先在最新的线程里跑一轮 mock 的对话、开 Git 视图和 diff，再开文件，每段之间固定等 1.5 s，约 9 s，场景本身常常只有一两秒（导出 Markdown 一共 11.3 s，场景 1.6 s）。现在选中已有的线程后直接到文件和场景；第 11 步开文件之前、第 12 步的场景开始之前，原来固定的 1.5 s 改成“至少 0.3 s，然后 0.25 s 里没有还在等数据的资源”（`settled`，同 `scenes.c` 的 `ui_res_pending`），最多仍是 1.5 s（第 12 步只在场景还没自己改过 `S.step_t` 时提前）。仍然先跑一轮的：新建线程的运行（数据目录里还没有线程）、给了 `YCODE_PROMPT`、`REVERT`、`AGENTMARK`、`CANCEL`、`COMMIT`，以及带 `YCODE_SELFTEST_TURN=1` 的（它还让等待照旧固定 1.5 s，整个运行和以前一样）：要这次运行里那一轮留下的改动或会话的场景（GITGEN 两处、PEER、GITRETRY、EXPORT、DIRECT；第 9 组 socket 的 NOTES：不先跑一轮时它发出的那一轮停在等审批，窗口走了 core 还留着，后面的 PEER 就连上了这个没有 `YCODE_TEXT_CMD` 的旧 core；PEER 前面现在也先等上一个 core 退出，最多 20 s）。**新场景要用到“刚跑完的一轮”（Git 视图里的改动、最新线程里的工具调用、已经起来的 agent 会话）就加 `YCODE_SELFTEST_TURN=1`**。导出 Markdown 11.3 s → 4.5 s，主题 13.2 s → 6.2 s。
-- 应用内更新的端到端（`tools/test-update.sh`，原来的第 28 组）不在全量里了（2026-12-16）：它测的是 `build-release/dist/YCode.app`（不是这次构建的代码），而且用 Developer ID 重签名时 `codesign` 会卡住（12-15 那次全量卡了一个多小时，之前几次也要 616–2068 s）。发版时按 `docs/release-runbook.md` 手动跑。
+- 应用内更新的端到端（`tools/test-update.sh`，原来的第 28 组）不在全量里了（2026-12-16）：它测的是打包好的 app（2026-12-23 起是 `build-release-test/dist/YCode.app`，不是这次构建的代码），而且用 Developer ID 重签名时 `codesign` 会卡住（12-15 那次全量卡了一个多小时，之前几次也要 616–2068 s）。发版时按 `docs/release-runbook.md` 手动跑。
 - 原来一个数据目录里接连跑的长段在四处切开（编辑器、光标动画、Markdown 分屏、慢 shell、草稿选项），每段开头补一次 `fresh` 和一次基础运行。组内的场景仍然按顺序共用数据目录，新场景加在哪一组就依赖那一组前面留下的状态。
 - 2026-11-30 本机：串行约 2 小时（同时还有构建在跑），并行 12.5 分钟，220 项。
 - **受负载影响、单独重跑能过的**（2026-11-30 记）：“review notes on a diff, sent as one message”（第 7 组，全量里失败过一次）；“socket: queued messages”（第 9 组，同时跑 fuzz 回放和别的组时连着失败三次，`held=0` 而没有超时，之后单独跑连过三次）。进程内的 “queued messages: sent after the turn, held after a stop” 也一样（2026-12-01：单独跑三次里一两次 `held=0`，在 3c14fbb 上也是，不是那之后的改动带来的：停止和“排队的保持”之间有竞争，待查）。**已查明并修好**（2026-12-02）：是测试的竞争，不是停止的：第 6 步在 UI 看到空闲时就发 “steady three”，core 那边上一轮还没收完时它进了队列（上一轮结束时自己发出），第 7 步看到忙就发 “fourth”，停下后队列里是 2 条；第 7 步改成等“在跑且队列为空”。连跑五次都过。遇到时先单独重跑那一组再下结论。
@@ -50,7 +50,7 @@
 
 ## 大仓库和大文档的基准（T6、K11，2026-11-30）
 
-`tests/bench.sh` 新加的十项只记录（`rec`），不报 OVER；默认的一组没有它们，要点名：`tests/bench.sh tree mention quickopen difftab gitlist threads mdpreview type-src checkpoint wtcreate`。`mention`、`quickopen`、`checkpoint`、`wtcreate` 用一个 5 万个文件的仓库（第一次跑时生成，约 20 秒）。冷启动拆成两条（K11）：`start-own`（总时间减去 AppKit 建窗口）预算 40 ms，超了算回归；总时间只记录。
+`tests/bench.sh` 新加的十项只记录（`rec`），不报 OVER；默认的一组没有它们，要点名：`tests/bench.sh tree mention quickopen difftab gitlist threads mdpreview type-src checkpoint wtcreate`。`mention`、`quickopen`、`checkpoint`、`wtcreate` 用一个 5 万个文件的仓库（第一次跑时生成，约 20 秒）。冷启动拆成两条（K11）：`start-own`（总时间减去 AppKit 建窗口、减去第一次取事件 `start-wait`）预算 40 ms，超了算回归；总时间只记录。2026-12-23 在空闲的机器上复测：总共 376–410 ms，建窗口 250–300，第一次取事件 54–109，ycode 自己 8–9 ms。`start-wait` 原来算在我们头上，所以一直 OVER；`sample` 看到它全在 `nextEventMatchingMask` 里和窗口服务器来回，一个 20 行、只建一个窗口的 AppKit 程序同样要 69–97 ms（建窗口 266–338），不是 ycode 能省的。`open`（1 GB 文件）先把文件读一遍再开，把磁盘的时间单独打印：内存紧的机器上刚写完的文件已经不在缓存里，量到的 1.5 s 是磁盘；在缓存里是 215–290 ms。
 
 | 基准 | 改之前 | 改之后 | 改了什么 |
 |---|---|---|---|
@@ -100,6 +100,19 @@ core 的车道（`RK_STATS`）：GIT 车道排队 p95 512 ms，第一次最长 1
 用户反馈“会话、项目一多，文件树展开、打开文件、diff、git 都变卡”。查的结果：
 
 - `tests/bench.sh busy`（只记录）：选中的项目里新开 0、2、4 个会话，mock 的 “stream” 每 30 ms 一块地流式输出，同时文件树的 `src` 每 12 帧展开或收起一次，记 300 帧。Release：每帧构建 p95 0.12 / 0.27 / 0.29 ms，帧间隔一直是 17.8–17.9 ms（60 Hz），一帧最多应用 18 个事件。流式的会话多了并不让帧变慢。
+- `tests/bench.sh codeblock tools`（2026-12-23，SC22；预算 1 ms，不在默认的一组里）：8 条回答，每条一个 3,000 行的代码块，滚动；200 个工具调用，详情全部展开，滚动。Release，p95：
+  - `codeblock`：7.3 → 1.4 ms（同一台机器、同样的时候交替跑各 3 次）。CPU 全速时是 0.45 ms，空闲降频时 1.4 ms，同一个程序两次之间会差三倍，所以要新旧两个程序交替跑才能比；预算按全速算。原来画每一行、每帧逐字节算哈希、量 512 行的宽度；现在只画窗口里的行，哈希一次 32 字节，宽度按代码的哈希留着（64 块），CUI 的 Markdown 用 `memchr` 切行。
+  - `tools`：0.2–0.36 ms，没超，详情的解析缓存（24 份）不用改：300 帧里只解析 206 次。
+- `tests/bench.sh unfocused`（2026-12-23，SC18；失焦时每秒帧数的预算 2，其余只记录）：4 个 agent 流式、窗口不动 8 秒，记每秒帧数和界面进程的 CPU（自测里 core 在同一个进程，也算在内）。Release，前 → 后：
+
+  | 情形 | 帧/秒 | CPU（一个核） |
+  |---|---|---|
+  | 失焦，4 个会话在别处跑 | 29.7 → **0.2** | 2.5 % → 0.3 % |
+  | 失焦，正看着其中一个流式的会话 | 63.7 → 16.0 | 6.2 % → 1.7 % |
+  | 失焦，什么都没跑 | 2.1 → 0.2 | 0.2 % → 0.0 % |
+  | 有焦点，4 个会话在别处跑 | 29.8 → 29.8 | 2.0–2.5 %，不变 |
+
+  看着流式的会话时剩下的帧：每 0.2 秒一次的唤醒（`ui/waker.c`），加上新出现的代码块自己的入场过渡。`tests/run.sh` 用调试构建跑第一种，超过 2 帧/秒就失败。
 - **Debug + ASan 构建慢约 5 倍**：`tree`（3300 行）p95 1.26 → 6.21 ms，`threads`（500 个会话）0.96 → 4.52 ms，这还只是构建，不含绘制；运行中的用户进程（`./build/ycode`，ASan）的采样里绘制（`cui__paint_node`）比构建还多，运行中的行有扫光动画（`kit_paint_sweep`），agent 在跑时窗口一直 60 fps 重绘。所以 ASan 构建下窗口内容一多，一帧就接近 16.7 ms，看起来就“卡”。日常使用用 Release（`tools/package-macos.sh` 出的 `build-release/dist/YCode.app`），ASan 构建留给测试。
 - `YCODE_BENCH_BIN=<路径>` 让 `bench.sh` 量一个现成的构建（不构建、不改它的配置），比如 `YCODE_BENCH_BIN=$PWD/build/ycode tests/bench.sh busy tree`。
 - 用户的数据（8 个项目、40 个会话、4500 条）在 Release 的基准规模之内；Release 下还卡的话，在操作时对 UI 进程 `sample <pid> 10` 看热点。
@@ -225,6 +238,8 @@ env YCODE_AGENT=claude-code YCODE_SELFTEST=$R/proj YCODE_DATA_DIR=$R/data YCODE_
 真实 Codex 在这台机器上：默认档案（`~/.codex`）的供应商 12-05 对所有模型都回 429；第二个档案 `~/.codex-yu1`（ycode 里的 “yu1”，`codex-cli-2`）是 ChatGPT 登录、能用，J50 的验证用的就是它（`CODEX_HOME=/Users/yux/.codex-yu1`）。
 
 - 2026-12-05 第 4 步再跑 REALKEEP（末尾多打 `spent`）：Codex 用 `yu1` 档案（数据目录的 `agents.json` 加 `{"id":"codex-yu1","base":"codex-cli","home":"/Users/yux/.codex-yu1"}`）这次模型答了，模式和模型都保持，J59 在真实 Codex 上完整通过。omp（`openai-codex/gpt-5.6-luna`）`kept=0`：用一个记录 ACP 往来的包装（把 `omp acp` 包一层、两个方向逐行写进数据目录的 `acp-trace.txt`，不改 ycode）看到，重启后 ycode 照样把 `plan` 设了回去（omp 的 `session/resume` 会把模式重置成 `default`），是 omp 自己在这一轮里写了计划、提出来、自测按人的方式批准后退出了 plan 模式。所以 J59 对 omp 也成立，REALKEEP 最后比模式这一步不适合“计划被批准就自己退出”的 agent。
+
+**真实 agent 的模型**（12-23）：不设 `YCODE_TEST_MODEL` 时，`selftest.c` 的 `real_options` 按 `YCODE_AGENT` 选最便宜的（Claude 用 haiku，Codex 用 gpt-6-luna，omp 用 openai-codex/gpt-5.6-luna）；别的 agent 或档案要自己设。以前漏设会用 agent 的默认模型，一次 REALKEEP 用了 opus，0.34 美元（haiku 0.10）。
 
 `YCODE_SELFTEST_REALKEEP=1`（J59，第 12 批第 1 步；要 `YCODE_LINK=socket`）：真实 agent、最便宜的模型和最低思考（`real_options`），模式改成最窄的，说一轮后杀掉 core，再说一轮，断言模式和模型都没变。新数据目录先用 mock 跑一次再 REUSE。2026-12-05：Claude Code 2.1.319（haiku）`kept=1`；Codex 0.172（gpt-6-luna）模式和模型 `kept=1`，但两轮都被供应商回了 429（没有模型答复，整次自测记 FAILED）。
 

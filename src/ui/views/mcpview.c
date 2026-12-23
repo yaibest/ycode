@@ -268,7 +268,7 @@ void ui_mcp_page(cui_ctx *ui) {
     decode(r);
     kit_text(ui, TR(mcp_page_desc), .small = true, .tone = KIT_TONE_DIM, .fill = true);
     cui_gap(ui, 8);
-    if (!r->blob || !MP.doc) { kit_skeleton(ui, "mcp-wait", 4, 48, 0, KIT_AT_ONCE(cui_time(ui))); return; }
+    if (ui_res_wait(ui, r, "mcp-wait", 4, 48, 0) || !MP.doc) return;
     yyjson_val *root_v = yyjson_doc_get_root(MP.doc);
     const char *project = yyjson_get_str(yyjson_obj_get(root_v, "project"));
     kit_section_begin(ui, TR(mcp_library));

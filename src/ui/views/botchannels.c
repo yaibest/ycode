@@ -322,7 +322,7 @@ void ui_bot_channels_section(cui_ctx *ui, int64_t bot) {
     decode(bot, r);
     kit_text(ui, TR(botch_title), .small = true, .tone = KIT_TONE_MUTED);
     kit_text(ui, TR(botch_note), .small = true, .tone = KIT_TONE_DIM, .fill = true);
-    if (!r->blob && !BC.n) { kit_skeleton(ui, "bc-wait", 2, 24, 0, KIT_AT_ONCE(cui_time(ui))); return; }
+    if (!BC.n && ui_res_wait(ui, r, "bc-wait", 2, 24, 0)) return;
     for (int i = 0; i < BC.n; i++) card(ui, &BC.c[i]);
     bool any = false;
     for (int i = 0; i < BC.nk; i++) {   /* one of each kind a bot */

@@ -5,7 +5,7 @@
 #   tests/bench.sh            all of them
 #   tests/bench.sh scroll     some of them: start restore memory scroll type chat open size maxterm maxpanel
 #   T6 (recorded, no budget yet; not in the default set): tree mention quickopen difftab gitlist threads mdpreview
-#   type-src checkpoint wtcreate contention busy. The 50,000 file repository they use is made once (about 20 s)
+#   type-src checkpoint wtcreate contention busy unfocused codeblock tools. The 50,000 file repository they use is made once (about 20 s)
 # The 1 GB file is made once in the bench's work folder (about 5 s) and removed after.
 set -u
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -67,15 +67,17 @@ for i in 1 2 3 4 5; do run YCODE_SELFTEST_FILE=src/tab$i.c >/dev/null; done
 
 for w in "${WANT[@]}"; do
     case $w in
-    start)   # K11: ycode's own part (all but AppKit's window) has the budget, 40 ms; the whole is recorded. The median of three
+    start)   # K11: ycode's own part (all but AppKit's window and its first events) has the budget, 40 ms; the whole is recorded.
+             # The first events (start-wait) are AppKit's and the window server's: a program of 20 lines with one window and no
+             # ycode in it waits as long (12-23: 69-97 ms). The median of three
         own=() all=()
         for k in 1 2 3; do
             o=$(run YCODE_BENCH=start)
             all+=("$(value_of start "$o")")
-            own+=("$(awk -v t="$(value_of start "$o")" -v w="$(value_of start-window "$o")" 'BEGIN { printf "%d", t - w }')")
+            own+=("$(awk -v t="$(value_of start "$o")" -v w="$(value_of start-window "$o")" -v e="$(value_of start-wait "$o")" 'BEGIN { printf "%d", t - w - e }')")
             last=$o
         done
-        check start-own "$(printf '%s\n' "${own[@]}" | sort -n | sed -n 2p)" 40 "ms (without the window AppKit makes)"
+        check start-own "$(printf '%s\n' "${own[@]}" | sort -n | sed -n 2p)" 40 "ms (without the window AppKit makes and its first events)"
         printf "rec   start %s ms (the whole, median of three)\n" "$(printf '%s\n' "${all[@]}" | sort -n | sed -n 2p)"
         sed -n 's/^bench: start-\([a-z]*\) \([0-9]*\) ms/      \1 \2 ms/p' <<<"$last" ;;
     restore)   # a restart: what the restored window shows (tree, file, chat, git, agents) in after its first frame
@@ -83,7 +85,10 @@ for w in "${WANT[@]}"; do
         sed -n 's/^bench: restore-\([a-z-]*\) \([0-9]*\) ms (.*frame \([0-9]*\))/      \1 \2 ms, frame \3/p' <<<"$out" ;;
     maxterm|maxpanel)   # maximized and restored 16 times, a terminal with 40,000 lines in it: the time between frames
         out=$(run YCODE_BENCH=$w YCODE_BENCH_TERM=1 YCODE_SELFTEST_TIMEOUT=120 YCODE_SELFTEST_FILE=src/sqlite3.c)
-        check "$w" "$(value_of "$w-gap" "$out")" 20 "ms between frames, p95"; sed 's/^bench: /      /' <<<"$out" ;;
+        # SC24: the budget by the screen: its refresh period and a fifth, 1 ms for the measure (60 Hz: 21 ms, 50 Hz: 25 ms)
+        hz=$(osascript -l JavaScript -e 'ObjC.import("AppKit"); $.NSScreen.mainScreen.maximumFramesPerSecond' 2>/dev/null)
+        [ "${hz:-0}" -gt 0 ] 2>/dev/null || hz=60
+        check "$w" "$(value_of "$w-gap" "$out")" "$(awk "BEGIN { printf \"%.1f\", 1000 / $hz * 1.2 + 1 }")" "ms between frames, p95, at $hz Hz"; sed 's/^bench: /      /' <<<"$out" ;;
     memory) out=$(run YCODE_BENCH=memory YCODE_SELFTEST_FILE=src/lines.txt); check memory "$(value_of memory "$out")" 150 MB ;;
     scroll) out=$(run YCODE_BENCH=scroll YCODE_SELFTEST_FILE=src/sqlite3.c); check scroll "$(value_of scroll "$out")" 2 "ms p95"; sed 's/^bench: /      /' <<<"$out" ;;
     type)   out=$(run YCODE_BENCH=type YCODE_SELFTEST_FILE=src/sqlite3.c); check type "$(value_of type "$out")" 4 "ms p95"; sed 's/^bench: /      /' <<<"$out" ;;
@@ -95,19 +100,33 @@ for w in "${WANT[@]}"; do
         check chat "$(value_of thread-scroll "$out")" 4 "ms p95"
         check chat-open "$(value_of thread-open "$out")" 50 ms
         sed 's/^bench: /      /' <<<"$out" ;;
+    codeblock|tools)   # SC22: a block of 3,000 lines; 200 tool calls, each with its detail opened: scrolled
+        rm -rf "$WORK/data-$w" && cp -R "$WORK/data" "$WORK/data-$w"
+        if [ "$w" = tools ]; then python3 -I "$ROOT/tests/inflate_history.py" "$WORK/data-$w/state.sqlite" 1 200 tools; v="YCODE_BENCH_TOOLS=1 YCODE_BENCH_STEP=60"
+        else python3 -I "$ROOT/tests/inflate_history.py" "$WORK/data-$w/state.sqlite" 1 8 code; v="YCODE_BENCH_STEP=300"; fi
+        out=$(run YCODE_DATA_DIR="$WORK/data-$w" YCODE_SELFTEST_TIMEOUT=100 YCODE_BENCH=thread $v YCODE_SELFTEST_FILE=src/tab1.c)
+        check "$w" "$(value_of thread-scroll "$out")" 1 "ms p95"
+        sed 's/^bench: /      /' <<<"$out" ;;
     open)
         python3 -I -c "
 import sys
 line = 'x' * 79 + '\n'
 with open(sys.argv[1], 'w') as f:
     for _ in range(1 << 10): f.write(line * (1 << 14))" "$WORK/proj/huge.log"
-        out=$(run YCODE_BENCH=open YCODE_SELFTEST_FILE=huge.log); check open "$(value_of open "$out")" 300 ms
+        # the disk's own part said beside it: the file read once through (just written, it may be out of the cache on a
+        # machine short of memory), then opened with what the cache keeps
+        t=$(python3 -I -c "
+import sys, time
+t = time.time(); f = open(sys.argv[1], 'rb', buffering=0); b = bytearray(1 << 20)
+while f.readinto(b): pass
+print('%.0f' % ((time.time() - t) * 1000))" "$WORK/proj/huge.log")
+        out=$(run YCODE_BENCH=open YCODE_SELFTEST_FILE=huge.log); check open "$(value_of open "$out")" 300 "ms (reading it through just before took $t ms)"
         rm -f "$WORK/proj/huge.log" ;;
     size)
         "$ROOT/tools/package-macos.sh" >/dev/null 2>&1 || true
         if [ -d "$ROOT/build-release/dist/YCode.app" ]; then
             kb=$(du -sk "$ROOT/build-release/dist/YCode.app" | cut -f1)
-            check size "$(awk "BEGIN { printf \"%.1f\", $kb / 1024 }")" 8 MB
+            check size "$(awk "BEGIN { printf \"%.1f\", $kb / 1024 }")" 12 MB   # (the user, 12-23)
         else echo "FAIL  size: no app (tools/package-macos.sh)"; over=1; fi ;;
     tree)   # 300 folders of 10 files, every one open: 3,300 rows
         mkdir -p "$WORK/proj/big"
@@ -125,6 +144,16 @@ with open(sys.argv[1], 'w') as f:
             out=$(run YCODE_DATA_DIR="$WORK/data-busy" YCODE_SELFTEST_TIMEOUT=120 YCODE_BENCH=busy YCODE_BENCH_AGENTS=$n YCODE_SELFTEST_FILE=src/tab1.c)
             record "busy-$n" "$(sed "s/^bench: busy/bench: busy$n/" <<<"$out")"
         done ;;
+    unfocused)   # SC18: a window left alone while 4 agents stream: frames a second, CPU; then as if it had the focus, and at rest
+        for v in "4 0" "4 1" "0 0"; do
+            rm -rf "$WORK/data-unf" && cp -R "$WORK/data" "$WORK/data-unf"
+            out=$(run YCODE_DATA_DIR="$WORK/data-unf" YCODE_SELFTEST_TIMEOUT=60 YCODE_BENCH=unfocused YCODE_BENCH_AGENTS=${v% *} YCODE_BENCH_FOCUS=${v#* } YCODE_SELFTEST_FILE=src/tab1.c)
+            [ "$v" = "4 0" ] && check unfocused "$(value_of unfocused "$out")" 2 "frames/s"
+            record "unfocused-${v/ /-}" "$(sed "s/^bench: unfocused/bench: unfocused agents ${v% *} focus ${v#* }:/" <<<"$out")"
+        done
+        rm -rf "$WORK/data-unf" && cp -R "$WORK/data" "$WORK/data-unf"   # one of them in view: its text goes on showing as it comes
+        out=$(run YCODE_DATA_DIR="$WORK/data-unf" YCODE_SELFTEST_TIMEOUT=60 YCODE_BENCH=unfocused YCODE_BENCH_AGENTS=4 YCODE_BENCH_SHOW=1 YCODE_SELFTEST_FILE=src/tab1.c)
+        record unfocused-show "$(sed "s/^bench: unfocused/bench: unfocused agents 4, one in view:/" <<<"$out")" ;;
     contention)   # V3: data asked for afresh, quiet then while an agent works turn after turn in the 50,000 file repository, with
         # a thread of 3,000 items for its pages (recorded; docs/design/performance/resource-layer.md). YCODE_TRACE_RES=1 for the slow ones
         bigrepo

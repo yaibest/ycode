@@ -175,12 +175,13 @@ static struct {
     int part;                 /* 0 statistics, 1 quota */
     int range, back, group, source;   /* range: R_*; back: that many ranges before the one now is in (not R_CUSTOM) */
     cui_date_range custom;    /* R_CUSTOM: its first and last day, inclusive */
-    double last_built;        /* the page drawn last (a look for changed files when it is opened again) */
     char spec[160];
     const stats *shown;       /* (only within a frame: the resource's data) */
     double asked;             /* the spec changed: when (for the 150 ms hold) */
     int test_tiles, test_bars, test_rank, test_days;
-} V = { 0, R_WEEK, 0, 0, 0, { { 0, 0, 0 }, { 0, 0, 0 } }, 0, { 0 }, NULL, 0, 0, 0, 0, 0 };
+    uint64_t last_frame;      /* the frame the page was drawn in last (a look for changed files when it is opened again) */
+    int asks;                 /* self test: how many times it asked for that look */
+} V = { .range = R_WEEK };
 
 void ui_usage_test_stats(int *tiles, int *bars, int *rank, int *days) { *tiles = V.test_tiles; *bars = V.test_bars; *rank = V.test_rank; *days = V.test_days; }
 void ui_usage_test_set(int range, int group) { if (range >= 0) V.range = range, V.back = 0; if (group >= 0) V.group = group; }
@@ -467,7 +468,7 @@ static void calendar(cui_ctx *ui, const char *filter) {
     yb_snprintf(spec, sizeof spec, "metric=tokens;days=371%s%s", filter[0] ? ";f.src=" : "", filter);
     const ui_res *r = ui_res_use((yc_rkey){ RK_USAGE_HEAT, 0, 0, spec }, YC_PRIO_VISIBLE);
     const heat *h = r->data;
-    if (!h) { kit_skeleton(ui, "usage-heat-skel", 3, 24, 0, KIT_AT_ONCE(r->loading_since)); return; }
+    if (ui_res_wait(ui, r, "usage-heat-skel", 3, 24, 0) || !h) return;
     kit_heat k = { h->v, h->n, 0, { h->q[0], h->q[1], h->q[2], h->q[3] }, 0, { 0 }, { { 0 } } };
     struct tm tm;
     yb_localtime(h->from, &tm);
@@ -628,6 +629,7 @@ static void statistics(cui_ctx *ui) {
     controls(ui, show);
     cui_gap(ui, 10);
     progress(ui, show);
+    if (!show && ui_res_failed(ui, r, "usage-failed")) return;
     if (!show) {   /* nothing yet: placeholders in the shape of what comes */
         kit_skeleton_box(ui, "usage-skel-tiles", CUI_FILL, CUI_PX(84), KIT_SKELETON_TEXT, 20, KIT_AT_ONCE(r->loading_since));
         cui_gap(ui, 12);
@@ -903,11 +905,12 @@ const char *ui_quota_summary(const char *agent) {
 /* ---- the page ---- */
 
 void ui_usage_page_part(int part) { V.part = part; }
+int ui_usage_test_asks(void) { return V.asks; }
 
 void ui_usage_page(cui_ctx *ui) {
-    double now = yb_now();
-    if (now - V.last_built > 2.0) ui_cmd(CMD_USAGE, 0, 0, NULL, NULL, 0, 0);   /* opened (again): the index looks for changed files */
-    V.last_built = now;
+    uint64_t f = cui_frame_count(ui);   /* (frames, not seconds: a window at rest draws none, and the mouse moving again is no opening) */
+    if (!V.last_frame || f - V.last_frame > 2) { ui_cmd(CMD_USAGE, 0, 0, NULL, NULL, 0, 0); V.asks++; }   /* opened (again): the index looks for changed files */
+    V.last_frame = f;
     const char *parts[] = { TR(usage_part_stats), TR(usage_part_quota) };
     kit_segmented(ui, "usage-part", parts, 2, &V.part);
     cui_gap(ui, 14);

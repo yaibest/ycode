@@ -22,7 +22,11 @@ for a in "$@"; do
 done
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 B="$ROOT/build-release"
-cmake -S "$ROOT" -B "$B" -DCMAKE_BUILD_TYPE=Release -DYCODE_MACOS_BUNDLE=ON >/dev/null
+# T5: people's build has no self tests in it; YCODE_PACKAGE_SELFTEST=1 packages one that has, in a folder of its own
+# (build-release-test/dist/YCode.app: tools/test-update.sh drives the app itself)
+TESTS=OFF
+[ -z "${YCODE_PACKAGE_SELFTEST:-}" ] || { TESTS=ON; B="$ROOT/build-release-test"; }
+cmake -S "$ROOT" -B "$B" -DCMAKE_BUILD_TYPE=Release -DYCODE_MACOS_BUNDLE=ON -DYCODE_SELFTEST=$TESTS >/dev/null
 cmake --build "$B" -j8
 BUILT="$B/ycode.app"   # what CMake makes (its bundle is named after the target)
 rm -rf "$BUILT/Contents/Frameworks/grammars"   # left by builds from before the grammars went (tree-sitter)

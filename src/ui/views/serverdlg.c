@@ -375,7 +375,7 @@ static void import_dialog(cui_ctx *ui) {
     TRF(title, sizeof title, srv_import_title, TS("path", path[0] ? path : "~/.ssh/config"));
     kit_dialog(ui, title, &I.open, .width = 560, .description = TR(srv_import_desc)) {
         cui_column(ui, .width = CUI_FILL, .gap = 8) {
-            if (!c) { const ui_res *r = ui_res_use(ui_rkey(RK_SSHCONF, 0), YC_PRIO_VISIBLE); kit_skeleton(ui, "conf-loading", 5, CONF_ROW, 12, KIT_AT_ONCE(r->loading_since)); }
+            if (!c) { const ui_res *r = ui_res_use(ui_rkey(RK_SSHCONF, 0), YC_PRIO_VISIBLE); ui_res_wait(ui, r, "conf-loading", 5, CONF_ROW, 12); }
             else if (!n) kit_text(ui, TRS(srv_import_none, TS("path", path)), .tone = KIT_TONE_MUTED, .fill = true);
             else {
                 /* its own scroll: as tall as its rows, at most what the window leaves */

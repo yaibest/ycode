@@ -79,6 +79,11 @@ static home_doc *doc_of(int64_t bot) {
 
 yyjson_val *ui_bot_home(int64_t bot) { home_doc *h = doc_of(bot); return h ? yyjson_doc_get_root(h->doc) : NULL; }
 
+/* its data's first look (reswait.c): placeholders, or why it cannot be had and "try again"; false: it is here */
+bool ui_bot_home_wait(cui_ctx *ui, int64_t bot, const char *id, int rows, float row_h) {
+    return ui_res_wait(ui, ui_res_use((yc_rkey){ RK_BOT_HOME, bot, 0, NULL }, YC_PRIO_VISIBLE), id, rows, row_h, 0);
+}
+
 /* ---- the rows of one height in the overview's one scroll: which are in view, by where the list was last frame ---- */
 static int built;   /* self test: rows built this frame, both lists */
 static void in_view(cui_ctx *ui, const char *id, int n, float row_h, int *first, int *last) {
@@ -403,7 +408,7 @@ void ui_bot_overview(cui_ctx *ui, const ui_bot *b) {
     home_doc *h = doc_of(b->id);
     built = 0;
     waits_drawn = 0;
-    if (!h) { cui_box(ui, .width = CUI_FILL, .pad = PAD) { kit_skeleton(ui, "bh-wait", 7, 40, 0, KIT_AT_ONCE(cui_time(ui))); } return; }
+    if (!h) { cui_box(ui, .width = CUI_FILL, .pad = PAD) { ui_bot_home_wait(ui, b->id, "bh-wait", 7, 40); } return; }
     yyjson_val *root = yyjson_doc_get_root(h->doc);
     waits_drawn = waiting_count(h, root);
     cui_scroll(ui, .id = "bh-scroll", .width = CUI_FILL, .height = CUI_FILL) {

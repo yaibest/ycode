@@ -92,7 +92,7 @@ static void desk_section(cui_ctx *ui) {
     const char *why = yyjson_get_str(yyjson_obj_get(o, "why"));
     yyjson_val *vs = yyjson_obj_get(o, "viewers");
     kit_section(ui, TR(desk_settings_title)) {
-        if (!r->blob) kit_skeleton(ui, "desk-wait", 2, 34, 0, KIT_AT_ONCE(cui_time(ui)));
+        if (ui_res_wait(ui, r, "desk-wait", 2, 34, 0)) {}
         else if (!can) kit_section_note(ui, TR(desk_os));
         else {
             kit_setting_begin_ex(ui, "desk-allow", TR(desk_allow), &(kit_setting_opts){ .description = TR(desk_allow_desc) });
@@ -158,7 +158,7 @@ void ui_remote_page(cui_ctx *ui) {
         kit_setting_begin_ex(ui, "remote-on", TR(remote_host_on), &(kit_setting_opts){ .description = TR(remote_host_on_desc) });
         if (r->blob && kit_switch(ui, "remote-on-switch", on)) home_cmd(CMD_REMOTE, on ? YC_REMOTE_DISABLE : YC_REMOTE_ENABLE, 0, NULL);
         kit_setting_end(ui);
-        if (!r->blob) kit_skeleton(ui, "remote-wait", 2, 34, 0, KIT_AT_ONCE(cui_time(ui)));
+        if (ui_res_wait(ui, r, "remote-wait", 2, 34, 0)) {}
         else {
             /* what devices call this computer (remote.name; "" the system's name, the placeholder): they take it when they
              * connect (EV_HELLO's name) unless the person named it there */
@@ -330,7 +330,7 @@ void ui_remote_page(cui_ctx *ui) {
     yyjson_val *arr = yyjson_doc_get_root(dd), *x;
     size_t i, max;
     kit_section(ui, TR(remote_devices_title)) {
-        if (!dv->blob) kit_skeleton(ui, "devices-wait", 3, 34, 0, KIT_AT_ONCE(cui_time(ui)));
+        if (ui_res_wait(ui, dv, "devices-wait", 3, 34, 0)) {}
         else if (!yyjson_arr_size(arr)) kit_setting_empty(ui, TR(remote_devices_none));
         yyjson_arr_foreach(arr, i, max, x) {
             const char *key = yyjson_get_str(yyjson_obj_get(x, "key")), *name = yyjson_get_str(yyjson_obj_get(x, "name")), *route = yyjson_get_str(yyjson_obj_get(x, "route"));

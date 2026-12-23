@@ -294,7 +294,7 @@ static void list_page(cui_ctx *ui) {
     }
     if (state == UI_SRV_LOADING) {
         const ui_res *r = ui_res_use(ui_rkey(RK_SERVERS, 0), YC_PRIO_VISIBLE);
-        cui_column(ui, .width = CUI_FILL, .pad_left = PAD, .pad_right = PAD) { kit_skeleton(ui, "servers-loading", 6, ROW_H, 12, KIT_AT_ONCE(r->loading_since)); }
+        cui_column(ui, .width = CUI_FILL, .pad_left = PAD, .pad_right = PAD) { ui_res_wait(ui, r, "servers-loading", 6, ROW_H, 12); }
         return;
     }
     if (state == UI_SRV_BROKEN) cui_column(ui, .width = CUI_FILL, .pad_left = PAD, .pad_right = PAD, .pad_bottom = 8) { kit_alert(ui, TR(srv_broken), NULL, KIT_TONE_ERROR); }
@@ -546,7 +546,7 @@ void ui_srvlog_page(cui_ctx *ui) {
     const ui_res *r = NULL;
     yyjson_val *first = log_page(0, path, &more, &r);
     if (!first) {
-        cui_column(ui, .width = CUI_FILL, .pad_left = PAD, .pad_right = PAD) { kit_skeleton(ui, "srvlog-loading", 8, LOG_H, 12, KIT_AT_ONCE(r->loading_since)); }
+        cui_column(ui, .width = CUI_FILL, .pad_left = PAD, .pad_right = PAD) { ui_res_wait(ui, r, "srvlog-loading", 8, LOG_H, 12); }
         return;
     }
     cui_scroll_info si = cui_scroll_get(ui, "srvlog-list");
@@ -783,7 +783,7 @@ static void detail_page(cui_ctx *ui) {
         cui_column(ui, .width = CUI_FILL, .pad_left = PAD, .pad_right = PAD, .pad_bottom = 24, .gap = 12) {
             if (!o) {
                 const ui_res *r = ui_res_use((yc_rkey){ RK_SERVER, 0, 0, id }, YC_PRIO_VISIBLE);
-                kit_skeleton(ui, "server-loading", 8, 54, 12, KIT_AT_ONCE(r->loading_since));
+                ui_res_wait(ui, r, "server-loading", 8, 54, 12);
             } else {
                 if (num(t, "state") == YC_SRV_TEST_FAILED && num(t, "why") == YC_SSH_HOSTKEY_CHANGED) {
                     char host[300], desc[900];

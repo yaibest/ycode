@@ -124,13 +124,10 @@ static int started_by(int64_t thread) {
 char *yc_mcp_claude_config(int64_t thread) {
     const char *tok = port ? yc_mcp_token(thread) : NULL;
     if (!tok || !CORE.data_dir) return NULL;
-    char *dir = yb_printf("%s/mcp", CORE.data_dir);
-    yb_fs_mkdirs(dir, YB_FS_PRIVATE, NULL);
-    char *path = yb_printf("%s/thread-%lld.json", dir, (long long)thread);
-    free(dir);
+    char *path = yb_printf("%s/mcp/thread-%lld.json", CORE.data_dir, (long long)thread);
     char *text = yb_printf("{\"mcpServers\":{\"ycode\":{\"type\":\"http\",\"url\":\"http://127.0.0.1:%d/mcp\",\"headers\":{\"Authorization\":\"Bearer %s\"}}}}\n",
                            port, tok);
-    bool ok = yb_fs_write_atomic(path, text, strlen(text), YB_FS_FILE_PRIVATE, NULL);
+    bool ok = yc_sess_file(thread, YC_SF_MCP, path, text, strlen(text));
     free(text);
     if (!ok) { free(path); return NULL; }
     return path;
@@ -1045,7 +1042,8 @@ static void on_tick(uv_timer_t *h) {
         } else {
             bool working = t->status == TH_RUNNING || t->status == TH_STARTING || t->nqueue;
             if (c->held == 2 && t->loaded) answer_read(c, t);
-            else if (c->held == 1 && !working && t->loaded) answer_wait(c, t, false);
+            else if (c->held == 2 && t->load_failed) { send_tool(c, c->held_id, "The thread's messages could not be read from the database.", true); c->held = 0; }
+            else if (c->held == 1 && !working && (t->loaded || t->load_failed)) answer_wait(c, t, false);
             else if (now > c->held_until) {
                 if (c->held == 1) answer_wait(c, t, true);
                 else { send_tool(c, c->held_id, "The thread could not be read in time.", true); c->held = 0; }

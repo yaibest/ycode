@@ -25,6 +25,8 @@
 #include "core/store.h"
 #include "proto/wire.h"
 #include "os/proc.h"
+#include "os/fs.h"
+#include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -421,6 +423,7 @@ static bool prompt_is_report;   /* G41: the message cmd_prompt sends now is repo
 
 static void queue_start(yc_thread *t) {
     if (!t->nqueue || turn_runs(t)) return;
+    if (!t->loaded) { t->queue_due = true; yc_thread_load(t); return; }   /* (yc_queue_kick goes on, or yc_load_failed holds it) */
     if (yc_sendtr_blocked(t)) { if (!t->queue_held) { t->queue_held = true; queue_emit(t); } return; }   /* TS4: one not sent yet goes first */
     if (t->queue[0].reports > 0 && !yc_autos_wake_ok(t)) return;   /* J51: its run at a cap: not woken (held, the note says) */
     char *text = t->queue[0].text, *files = t->queue[0].files, *cards = t->queue[0].cards;
@@ -643,6 +646,22 @@ static void on_queue(uv_timer_t *h) {
         if (t->queue_due) { t->queue_due = false; if (!t->queue_held) queue_start(t); }
         else if (t->cap_wait && !turn_runs(t)) { t->cap_wait = false; yc_chain_save(t); queue_start(t); }   /* G46: room now, or waits again */
     }
+}
+
+void yc_queue_kick(yc_thread *t) { if (t->queue_due) uv_timer_start(&queue_timer, on_queue, 0, 0); }
+
+/* SC8: its items could not be read. A message sent meanwhile waits in the queue, held (shown, "go on" reads them again):
+ * its words are not lost. The other commands have nothing to work on: dropped, the toast said why */
+void yc_load_failed(yc_thread *t) {
+    yc_msg *list = t->deferred;
+    t->deferred = t->deferred_tail = NULL;
+    for (yc_msg *m = list, *n; m; m = n) {
+        n = m->next;
+        if (m->kind == CMD_PROMPT && m->s1 && *m->s1 && !CORE.quitting) queue_add(t, m->s1, m->s2, false);
+        yc_msg_free(m);
+    }
+    t->queue_due = false;
+    if (t->nqueue && !t->queue_held) { t->queue_held = true; queue_emit(t); }
 }
 
 /* G46: agents working at once; a thread an agent started waits (its message first in its queue) while
@@ -1633,8 +1652,17 @@ void yc_wt_settled(yc_thread *t, bool ready) {
     turn_go(t, p);
 }
 
-/* the "before" checkpoint is in place: now the agent may start editing */
+/* the "before" checkpoint is in place: now the agent may start editing, once its session's files are written */
+static void prompt_to_agent(int64_t thread, void *u);
 static void prompt_after_checkpoint(int64_t thread, void *u) {
+    pending_prompt *p = u;
+    yc_thread *t = yc_thread_get(thread);
+    if (t && p->gen == t->turn_gen && !CORE.quitting && t->wt_state != YC_WT_MISSING && yc_sess_files(t, prompt_to_agent, p)) return;
+    prompt_to_agent(thread, p);
+}
+
+/* ... and the files its session starts with (sessfiles.c) */
+static void prompt_to_agent(int64_t thread, void *u) {
     pending_prompt *p = u;
     yc_thread *t = yc_thread_get(thread);
     if (t && p->gen == t->turn_gen) {   /* else stopped meanwhile (G1): the turn has ended, the agent is not started */
@@ -2235,7 +2263,7 @@ static void handle(yc_msg *m) {
     case CMD_THEME_NEW: yc_theme_new(); break;   /* S6 */
     case CMD_THEMES_REVEAL: yc_themes_reveal(); break;
     case CMD_SYNTAX: yc_syntax_cmd(m->i1); break;   /* Y4 */
-    case CMD_USAGE: yc_usage_refresh(m->i1 == 1); break;   /* batch 13 */
+    case CMD_USAGE: yc_usage_asked(m->i1 == 1); break;   /* batch 13 */
     case CMD_QUOTA: yc_quota_refresh(m->s1); break;
     case CMD_QUOTA_TEST: yc_quota_test(m->seq, m->s1); break;
     case CMD_ROLE: yc_role_command(m->i1, m->s1, m->s2, m->s3, m->s4, m->i2, m->blob, m->nblob); break;   /* batch 8 */
@@ -2781,6 +2809,15 @@ static void load_thread(void *u, const yc_thread_row *r) {
     *pp = t;
 }
 
+#ifndef NDEBUG
+/* a debug build's check: the loop, once it runs and until the core quits, writes no file (they go on the pool) */
+static void loop_write(const char *path) {
+    if (!yb_on_loop_thread() || CORE.quitting || yc_loop_may_write) return;
+    fprintf(stderr, "ycode core: written on the loop: %s\n", path);
+    assert(!"a file written on the core's loop");
+}
+#endif
+
 static void core_main(void *arg) {
     yb_sched_set_loop_thread();   /* the loop runs here (in process its handles were made on the UI's thread) */
     yb_run_forbid_here();   /* the loop never waits on a command: they go on the pool (a debug build asserts) */
@@ -2795,6 +2832,7 @@ static void core_main(void *arg) {
     if (!ENV.apart) { yb_env_init(); yb_env_save_cache(ENV.cache); ENV.joined = true; uv_close((uv_handle_t *)&ENV.ready, NULL); }
     if (yb_env_ready()) yb_net_env_ready();   /* the last run's environment, or the shell's already */
     yc_install_id();   /* read (or made) now, before the loop runs: the refs of new threads are under it */
+    yb_machine_id();   /* the same (each client is told it: clients.c) */
     yc_agents_load();
     yc_roles_load();   /* batch 8 */
     yc_skills_sweep();   /* J31: what an install left half done */
@@ -2837,6 +2875,9 @@ static void core_main(void *arg) {
     if (SERVE.serving) yc_desk_init();          /* plan 19: the remote desktop allowed, its agent started */
 #endif
     if (!ENV.apart || ENV.cached) env_arrived();   /* a client's first view is sent when it says hello (yc_greet) */
+#ifndef NDEBUG
+    yb_fs_write_watch = loop_write;
+#endif
     uv_run(&CORE.loop, UV_RUN_DEFAULT);   /* commands that need the environment wait for it there (on_env_ready) */
     uv_run(&CORE.loop, UV_RUN_DEFAULT);   /* agents and shells finish exiting */
     free(ENV.cache);   /* (its thread joined: at quitting, or when it answered) */

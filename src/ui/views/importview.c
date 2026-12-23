@@ -130,7 +130,7 @@ static void row(cui_ctx *ui, const import_row *r, int i) {
 void ui_import_dialog(cui_ctx *ui) {
     if (!V.open) return;
     const ui_res *r = ui_res_use(ui_rkey(RK_IMPORTS, 0), YC_PRIO_VISIBLE);
-    if (r->state == RS_READY) parse(r);
+    if (r->blob) parse(r);
     kit_modal(ui, "import", &V.open, .width = 640, .height = 560) {
         cui_column(ui, .width = CUI_FILL, .height = CUI_FILL, .pad = 16, .gap = 10) {
             cui_row(ui, .width = CUI_FILL, .align = CUI_ALIGN_CENTER) {
@@ -139,8 +139,7 @@ void ui_import_dialog(cui_ctx *ui) {
             }
             kit_text(ui, TR(import_desc), .small = true, .tone = KIT_TONE_MUTED, .fill = true);
             kit_search_field(ui, "import-search", V.query, sizeof V.query, TR(import_search), true, NULL);
-            if (r->state != RS_READY && !V.text) {
-                kit_skeleton(ui, "import-loading", 6, 40, 0, KIT_AT_ONCE(r->loading_since));
+            if (!V.text && ui_res_wait(ui, r, "import-loading", 6, 40, 0)) {
             } else if (!V.n) {
                 kit_empty(ui, TR(import_none), NULL, TR(import_none_desc), NULL);
             } else {

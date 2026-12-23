@@ -134,6 +134,11 @@ def run_prompt(rid, sid, text):
             update(sid, {"sessionUpdate": "tool_call_update", "toolCallId": rc, "status": "completed",
                          "content": [{"type": "content", "content": {"type": "text", "text": "ok"}}]})
             if paced: time.sleep(0.2)
+    if "big output" in text:   # SC7: 200 KB of output at once
+        rc = "call_" + uuid.uuid4().hex[:8]
+        update(sid, {"sessionUpdate": "tool_call", "toolCallId": rc, "title": "run: cat big.log", "kind": "execute", "status": "in_progress"})
+        update(sid, {"sessionUpdate": "tool_call_update", "toolCallId": rc, "status": "completed",
+                     "content": [{"type": "content", "content": {"type": "text", "text": "\n".join("big line %06d" % i for i in range(13000))}}]})
     if "wide output" in text:   # a command whose output's lines are far wider than the conversation (selftest WIDECODE)
         rc = "call_" + uuid.uuid4().hex[:8]
         update(sid, {"sessionUpdate": "tool_call", "toolCallId": rc, "title": "run: cat wide.log", "kind": "execute", "status": "in_progress"})
@@ -203,7 +208,7 @@ def run_prompt(rid, sid, text):
                   "- [x] done\n- [ ] open\n\n> [!NOTE]\n> A note with a footnote[^1].\n\n| [cell](src/main.c) | a |\n|---|---|\n| `x \\| y` | <kbd>K</kbd> |\n\n[^1]: The footnote.\n"
                   % cwd.replace(os.sep, "/"))
     if "stream" in text:   # as a real agent streams a long answer: a chunk every 30 ms for about 15 s (bench busy)
-        answer = answer * 16
+        answer = answer * (48 if "long" in text else 16)
     chunks = [answer[i:i + 7] for i in range(0, len(answer), 7)]
     delay = 0.03 if "stream" in text else 20.0 / len(chunks) if "slow" in text else 3.0 / len(chunks) if "steady" in text else 0.02
     mid = uuid.uuid4().hex

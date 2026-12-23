@@ -257,7 +257,7 @@ void ui_ide_main(cui_ctx *ui) {
  * centered 10 in, the label 32 in, muted; the shortcut in a 20 high chip at the right end. */
 enum { START_ADD_PROJECT, START_NEW_THREAD, START_GO_TO_FILE, START_FIND, START_SIDEBAR, START_ITEMS };
 static const int start_labels[START_ITEMS] = { TR_start_add_project, TR_cmd_new_thread, TR_cmd_go_to_file, TR_cmd_find_in_files, TR_cmd_sidebar };
-static const char *const start_keys[START_ITEMS] = { NULL, "\xe2\x8c\x98N", "\xe2\x8c\x98P", "\xe2\x87\xa7\xe2\x8c\x98" "F", NULL };
+static const int start_keys[START_ITEMS] = { UI_K_NONE, UI_K_NEW_THREAD, UI_K_GO_TO_FILE, UI_K_FIND_IN_FILES, UI_K_NONE };   /* (SC16: keys.c's binding in force) */
 
 typedef struct { int item; bool hovered; } start_paint;
 
@@ -276,8 +276,8 @@ static void paint_start_row(cui_ctx *ui, cui_rect row, void *user) {
     }
     cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT, (cui_vec2){ row.x + 32, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT, row.y, row.h) }, c, yc_tr(start_labels[s->item]), -1);
 
-    const char *key = start_keys[s->item];
-    if (key) {
+    const char *key = ui_keys(start_keys[s->item]);
+    if (key && *key) {
         float kw = cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, key, -1).width;
         cui_rect chip = { row.x + row.w - kw - 14, roundf(row.y + (row.h - 20) / 2), kw + 14, 20 };
         cui_draw_rect(ui, chip, CUI_CORNERS(KIT_RADIUS_ROW), kit_c(p->selected_inactive));

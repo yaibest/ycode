@@ -75,6 +75,7 @@ if(YCODE_FUZZ)
     set(YBASE_LINK_OPTIONS -fsanitize=address,undefined)   # (what links ybase links the sanitizers' runtime)
 endif()
 option(YCODE_ASAN "Build with AddressSanitizer and UBSan" OFF)
+option(YCODE_SELFTEST "Build the self tests, the benches and the recorder into ycode (the packages: OFF)" ON)
 if(YCODE_ASAN AND NOT YCODE_FUZZ)
     set(YBASE_COMPILE_OPTIONS -fsanitize=address,undefined -fno-omit-frame-pointer)
     set(YBASE_LINK_OPTIONS -fsanitize=address,undefined)
@@ -203,7 +204,7 @@ configure_file(src/ui/views/whatsnew_data.c.in ${CMAKE_CURRENT_BINARY_DIR}/whats
 # core: the server side, on the core thread and its pool (never CUI)
 set(YC_CORE
     src/core/core.c src/core/clients.c src/core/state.c src/core/projsum.c src/core/store.c src/core/lanes.c src/core/res.c src/core/settings.c
-    src/core/agent/agents.c src/core/agent/catalog.c src/core/agent/import.c src/core/agent/yahost.c src/core/agent/import_scan.c src/core/agent/handoff.c src/core/agent/modes.c src/core/agent/roles.c src/core/agent/roles_json.c src/core/agent/skills.c src/core/agent/skillmd.c src/core/agent/skillinstall.c src/core/agent/skillsoff.c src/core/agent/accounts.c src/core/agent/providers.c src/core/agent/modellist.c src/core/agent/modelmeta_state.c src/core/agent/login.c src/core/agent/textjob.c src/core/agent/direct.c src/core/agent/textparse.c src/core/agent/translate.c src/core/agent/sendtr.c src/core/agent/seltr.c
+    src/core/agent/agents.c src/core/agent/catalog.c src/core/agent/import.c src/core/agent/yahost.c src/core/agent/import_scan.c src/core/agent/handoff.c src/core/agent/modes.c src/core/agent/roles.c src/core/agent/sessfiles.c src/core/agent/roles_json.c src/core/agent/skills.c src/core/agent/skillmd.c src/core/agent/skillinstall.c src/core/agent/skillsoff.c src/core/agent/accounts.c src/core/agent/providers.c src/core/agent/modellist.c src/core/agent/modelmeta_state.c src/core/agent/login.c src/core/agent/textjob.c src/core/agent/direct.c src/core/agent/textparse.c src/core/agent/translate.c src/core/agent/sendtr.c src/core/agent/seltr.c
     src/core/usage/uparse.c src/core/usage/udb.c src/core/usage/uindex.c src/core/usage/uquery.c src/core/usage/qparse.c src/core/usage/quota.c src/core/usage/qcli.c src/core/usage/qsign.c
     src/core/mcp/http.c src/core/mcp/mcp.c src/core/mcp/mcpstate.c src/core/mcp/mcptest.c src/core/mcp/mcpoauth.c
     src/core/git/gitops.c src/core/git/gitrepos.c src/core/git/jobs.c src/core/git/worktree.c src/core/git/wtname.c src/core/git/history.c src/core/git/storage.c
@@ -246,18 +247,22 @@ foreach(icon template color)
 endforeach()
 set(YC_UI
     src/proto/link.c src/ui/link_socket.c src/ui/link_ssh.c   # the link's dispatch: it names both kinds (the core's in process, the UI's socket), so only the app has it
-    src/ui/main.c src/ui/env.c src/ui/model.c src/ui/actions.c src/ui/session.c src/ui/keys.c src/ui/view.c src/ui/settings.c
+    src/ui/main.c src/ui/waker.c src/ui/env.c src/ui/model.c src/ui/actions.c src/ui/session.c src/ui/keys.c src/ui/view.c src/ui/settings.c
     src/ui/lang/tr.c src/ui/lang/tr_table.c
     src/ui/look/themes_builtin.c src/ui/look/themefile.c src/ui/look/brandmarks.c src/ui/look/kithost.c src/ui/look/brandfill.c src/ui/look/brandicons_table.c
     src/ui/look/fileicons.c src/ui/look/filekinds_table.c src/ui/look/fonts.c src/ui/look/fontface.c src/ui/look/fontlist.c
     src/ui/look/syncolor.c src/ui/look/thumbs.c src/ui/look/pictures.c
     src/ui/views/chrome.c src/ui/views/dock.c src/ui/views/sidebar.c src/ui/views/threadlist.c src/ui/views/bots.c src/ui/views/botmemory.c src/ui/views/botcards.c src/ui/views/bothome.c src/ui/views/botchannels.c src/ui/views/botpage.c src/ui/views/history.c src/ui/views/storageview.c src/ui/views/usageview.c src/ui/views/roles.c src/ui/views/roleform.c src/ui/views/botsettings.c src/ui/views/skillsview.c src/ui/views/mcpview.c src/ui/look/userthemes.c src/ui/look/usersyntax.c src/ui/views/threadpage.c src/ui/layout/presets.c src/ui/layout/tree.c src/ui/views/tabs.c src/ui/views/panes.c src/ui/views/chat.c src/ui/views/translate.c src/ui/views/seltr.c src/ui/views/update.c src/ui/views/whatsnew.c ${CMAKE_CURRENT_BINARY_DIR}/whatsnew_data.c src/ui/views/msgcard.c src/ui/views/msgcard_data.c
-    src/ui/views/mdtext.c src/ui/views/codeblock.c src/ui/views/toolview.c src/ui/views/question.c src/ui/views/srvask.c src/ui/views/composer.c src/ui/views/files.c src/ui/views/gitview.c src/ui/views/annotate.c src/ui/views/importview.c src/ui/views/envview.c src/ui/views/serversview.c src/ui/views/serverdlg.c src/ui/views/serverfiles.c src/ui/views/filepick.c src/ui/views/remoteview.c src/ui/views/platfield.c
+    src/ui/views/reswait.c src/ui/views/mdtext.c src/ui/views/codeblock.c src/ui/views/toolview.c src/ui/views/question.c src/ui/views/srvask.c src/ui/views/composer.c src/ui/views/files.c src/ui/views/gitview.c src/ui/views/annotate.c src/ui/views/importview.c src/ui/views/envview.c src/ui/views/serversview.c src/ui/views/serverdlg.c src/ui/views/serverfiles.c src/ui/views/filepick.c src/ui/views/remoteview.c src/ui/views/platfield.c
     src/ui/views/branches.c src/ui/views/searchview.c src/ui/views/picker.c src/ui/views/settingsview.c src/ui/views/providerview.c src/ui/views/permsview.c src/ui/views/diagram.c
     src/ui/editor/edhost.c src/ui/editor/park.c src/ui/editor/edmenu.c src/ui/editor/links.c src/ui/editor/blame.c src/ui/editor/nav.c src/ui/editor/mdpreview.c
     src/ui/term/term.c src/ui/term/termpanel.c
-    src/ui/tray/tray.c ${CMAKE_BINARY_DIR}/tray_template.c ${CMAKE_BINARY_DIR}/tray_color.c   # the resident process's tray (`ycode --core`)
-    src/ui/test/selftest.c src/ui/test/servers_test.c src/ui/test/bottests.c src/ui/test/bench.c src/ui/test/record.c src/ui/test/scenes.c)
+    src/ui/tray/tray.c ${CMAKE_BINARY_DIR}/tray_template.c ${CMAKE_BINARY_DIR}/tray_color.c)   # the resident process's tray (`ycode --core`)
+if(YCODE_SELFTEST)
+    list(APPEND YC_UI src/ui/test/selftest.c src/ui/test/servers_test.c src/ui/test/bottests.c src/ui/test/bench.c src/ui/test/record.c src/ui/test/scenes.c)
+else()
+    list(APPEND YC_UI src/ui/test/none.c)
+endif()
 
 # the core as built (tests/fuzz builds it again with the agent transport replaced), and the rest
 set(YCODE_CORE_SOURCES ${YC_PROTO} ${YC_CORE})
@@ -343,6 +348,14 @@ if(CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
     target_compile_options(ycode PRIVATE -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers)
 endif()
 cui_app_target(ycode)
+if(CMAKE_BUILD_TYPE STREQUAL "Release")   # what nothing calls left out (SC23; in a package the tests' hooks in the views too)
+    if(APPLE)
+        target_link_options(ycode PRIVATE -Wl,-dead_strip)
+    elseif(CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
+        target_compile_options(ycode PRIVATE -ffunction-sections -fdata-sections)
+        target_link_options(ycode PRIVATE -Wl,--gc-sections)
+    endif()
+endif()
 
 option(YCODE_MACOS_BUNDLE "macOS: build ycode.app instead of a plain executable" OFF)
 if(APPLE AND YCODE_MACOS_BUNDLE)
@@ -398,27 +411,36 @@ endif()
 # ycoded: the core with no window, CUI not linked (plan 09 step 0): what an SSH host runs (src/core/headless.c)
 option(YCODE_HEADLESS "Build ycoded, the core with no window" ON)
 if(YCODE_HEADLESS)
-    add_executable(ycoded src/core/headless.c ${YCODE_CORE_SOURCES})
-    set_target_properties(ycoded PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON)
-    target_include_directories(ycoded PRIVATE src)
-    target_compile_definitions(ycoded PRIVATE YCODE_VERSION_TEXT="${YCODE_VERSION_FULL}" YCODE_COMMIT_TEXT="${YCODE_COMMIT}" YCODE_HEADLESS)
-    target_link_libraries(ycoded PRIVATE ${YC_YBASE_CORE} uv_a yyjson ycode_sqlite ycode_zstd ycode_xz ycode_monocypher ghostty_vt)
+    # one build of the core for both: ycoded, and its tests that need all of it (tests/core/)
+    # (OBJECT, not STATIC: its files are on each link line themselves. GNU ld goes over the libraries once, and YAgent, after
+    # this one, wants YB_APP out of it: "undefined reference" on Linux, 12-23)
+    add_library(ycode_headless OBJECT ${YCODE_CORE_SOURCES})
+    set_target_properties(ycode_headless PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON)
+    target_include_directories(ycode_headless PUBLIC src)
+    target_compile_definitions(ycode_headless PUBLIC YCODE_VERSION_TEXT="${YCODE_VERSION_FULL}" YCODE_COMMIT_TEXT="${YCODE_COMMIT}" YCODE_HEADLESS)
+    target_link_libraries(ycode_headless PUBLIC ${YC_YBASE_CORE} uv_a yyjson ycode_sqlite ycode_zstd ycode_xz ycode_monocypher ghostty_vt)
     if(YCODE_NPF)
-        target_sources(ycoded PRIVATE src/core/remote/host.c src/core/remote/hostprobe.c)
-        target_link_libraries(ycoded PRIVATE npf_common)
-        target_compile_definitions(ycoded PRIVATE YCODE_NPF)
+        target_sources(ycode_headless PRIVATE src/core/remote/host.c src/core/remote/hostprobe.c)
+        target_link_libraries(ycode_headless PUBLIC npf_common)
+        target_compile_definitions(ycode_headless PUBLIC YCODE_NPF)
     endif()
     if(APPLE)
-        target_link_libraries(ycoded PRIVATE "-framework Foundation" "-framework Security" "-framework ApplicationServices" "-framework CoreServices")
+        target_link_libraries(ycode_headless PUBLIC "-framework Foundation" "-framework Security" "-framework ApplicationServices" "-framework CoreServices")
     elseif(UNIX)
-        target_link_libraries(ycoded PRIVATE util pthread dl m)
+        target_link_libraries(ycode_headless PUBLIC util pthread dl m)
     elseif(WIN32)
-        target_link_libraries(ycoded PRIVATE shell32 user32 advapi32 winhttp crypt32)
+        target_link_libraries(ycode_headless PUBLIC shell32 user32 advapi32 winhttp crypt32)
     endif()
     if(YCODE_ASAN)
-        target_compile_options(ycoded PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
-        target_link_options(ycoded PRIVATE -fsanitize=address,undefined)
+        target_compile_options(ycode_headless PUBLIC -fsanitize=address,undefined -fno-omit-frame-pointer)
+        target_link_options(ycode_headless PUBLIC -fsanitize=address,undefined)
     endif()
+    add_executable(ycoded src/core/headless.c)
+    add_executable(ycode_core_unit tests/core/test_core.c)
+    foreach(t ycoded ycode_core_unit)
+        set_target_properties(${t} PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON)
+        target_link_libraries(${t} PRIVATE ycode_headless)
+    endforeach()
 endif()
 
 # tests/wireclient.c: a client that speaks frames, with no window (plan 09 step 0; tests/run.sh's remote scenarios)

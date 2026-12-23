@@ -486,7 +486,7 @@ static void look(yc_auto *a, int64_t due, bool bare) {
     j->cmd = yb_strdup(a->precheck);
     a->checking = true;
     char *key = yb_printf("bot:%lld", (long long)a->bot);
-    yb_sched(&(yb_task_opts){ .lane = YC_LANE_IO, .prio = YC_PRIO_BACKGROUND, .flags = YB_TASK_KEEP, .tag = key, .seconds = YC_AUTO_CHECK_SECONDS },
+    yb_sched(&(yb_task_opts){ .lane = YC_LANE_RUN, .prio = YC_PRIO_BACKGROUND, .flags = YB_TASK_KEEP, .tag = key, .seconds = YC_AUTO_CHECK_SECONDS },
              check_work, check_after, j);
     free(key);
 }

@@ -71,3 +71,4 @@ MSVC 才暴露、Zig 的交叉检查（`tools/check-cross.sh`）查不出来的�
   - **被别的程序开着（不共享删除）的文件**：改名和删除报 `EBUSY`；`os/fs.c` 按 10、20、40、80、160 ms 重试，约 360 ms 后放弃。只在 Windows 上重试。
   - **长路径**：系统没打开 `LongPathsEnabled`（默认，102windev 也是）时，超过 260 字符的路径报 `ENOENT`；`os/fs.c` 把它说成“路径太长”。清单里加了 `longPathAware`，用户打开那项设置后就能用；ycode 不替用户改。
   - **`SHFileOperation` 不认 `/` 的路径**：原来 Windows 的更新下载目录用它删（`selfupdate_win.c`），ycode 的路径都是 `/`，删不掉；改成 `yb_fs_rmtree`。
+- **Windows 上没有回收站的地方，`SHFileOperation` 会直接永久删除，还说“完成”**（2026-12-23，102windev，`\\localhost\C$` 下的文件：`FOF_ALLOWUNDO` 照给，返回 0，文件没了，回收站的条数不变）。网络驱动器、大多数 U 盘、回收站关掉或放不下时都是这样。ybase 的 `trash_win.c` 改用 `IFileOperation`，`PreDeleteItem` 的标志里没有 `TSF_DELETE_RECYCLE_IF_POSSIBLE` 就中止，文件留在原处，原因是 `core-trash-no-bin`。

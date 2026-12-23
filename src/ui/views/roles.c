@@ -226,7 +226,7 @@ void ui_roles_page(cui_ctx *ui) {
     const ui_role *roles;
     int n = ui_roles(&roles);
     kit_section_begin(ui, TR(role_page_roles));
-    if (!RL.ver) kit_skeleton(ui, "roles-wait", 3, 44, KIT_SETTING_INSET, KIT_AT_ONCE(cui_time(ui)));
+    if (!RL.ver && ui_res_wait(ui, ui_res_use((yc_rkey){ RK_ROLES, 0, 0, NULL }, YC_PRIO_VISIBLE), "roles-wait", 3, 44, KIT_SETTING_INSET)) {}
     else if (!n) { kit_section_note(ui, TR(role_none)); starters(ui); }
     for (int i = 0; i < n; i++) {
         const ui_role *r = &roles[i];

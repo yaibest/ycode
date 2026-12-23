@@ -677,9 +677,22 @@ static void on_ping(uv_timer_t *t) {
     if (up_late) { up_late = false; flush_up(); }
 }
 
+/* The transport thread is the one that uses the instance, so it is the one that ends it (SC10: the UI thread did, while
+ * this one could still be in a call on it): the last commands handed over, then the instance, then the loop's handles
+ * (libnpf's callbacks wake npf_ev: they have ended once npf_destroy returns). The UI thread waits for the thread only */
 static void on_quit(uv_async_t *a) {
     (void)a;
     on_wake_tx(NULL);
+    if (S.n) {
+        npf_node_info ni;
+        if (npf_node_get(S.n, &ni) == NPF_OK) {
+            udp_bad_until = ni.relay_udp_bad_ms > 0 ? now_s() + ni.relay_udp_bad_ms / 1000.0 : 0;
+            if (ni.relay_udp_bad_why) { udp_bad_why = ni.relay_udp_bad_why; udp_bad_at = ni.relay_udp_bad_at; }
+        }
+        npf_stop(S.n);
+        npf_destroy(S.n);
+        S.n = NULL;
+    }
     uv_timer_stop(&S.ping);
     uv_close((uv_handle_t *)&S.ping, NULL);
     uv_timer_stop(&S.quality);
@@ -826,14 +839,6 @@ static bool npf_link_start(yc_wake_fn wake) {
 static void free_list(yc_msg *m) { for (yc_msg *nx; m; m = nx) { nx = m->next; yc_msg_free(m); } }
 
 static void npf_link_stop(void) {
-    if (S.n) {
-        npf_node_info ni;
-        if (npf_node_get(S.n, &ni) == NPF_OK) {
-            udp_bad_until = ni.relay_udp_bad_ms > 0 ? now_s() + ni.relay_udp_bad_ms / 1000.0 : 0;
-            if (ni.relay_udp_bad_why) { udp_bad_why = ni.relay_udp_bad_why; udp_bad_at = ni.relay_udp_bad_at; }
-        }
-        npf_stop(S.n); npf_destroy(S.n); S.n = NULL;   /* (its callbacks end before it returns) */
-    }
     if (S.thread_on) { uv_async_send(&S.quit); uv_thread_join(&S.thread); S.thread_on = false; }
     free_list(S.held);
     S.held = S.held_tail = NULL;

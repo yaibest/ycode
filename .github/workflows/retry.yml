@@ -1,0 +1,30 @@
+# GitHub's hosted macOS machines are sometimes short: a job waits about 15 minutes and ends as "not acquired by
+# Runner" (its conclusion "cancelled", no machine, no step ran). The queue's wait cannot be set longer, so when ci or android finishes with such a job, it
+# is queued again, at most twice more (three attempts in all). A job that started and failed is not run again.
+name: retry
+on:
+  workflow_run:
+    workflows: [ci, android]
+    types: [completed]
+
+permissions:
+  actions: write
+
+jobs:
+  retry:
+    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt < 3
+    runs-on: ubuntu-24.04
+    steps:
+      - name: queue again the jobs that never started
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.event.workflow_run.id }}
+          REPO: ${{ github.repository }}
+        run: |
+          # never started: no machine (runner_name ""), no step; GitHub ends such a job as "cancelled" (or "failure")
+          never=$(gh api "repos/$REPO/actions/runs/$RUN/jobs" \
+              --jq '[.jobs[] | select((.conclusion == "cancelled" or .conclusion == "failure") and (.runner_name // "") == "" and ((.steps // []) | length) == 0)] | length')
+          started=$(gh api "repos/$REPO/actions/runs/$RUN/jobs" \
+              --jq '[.jobs[] | select(.conclusion == "failure" and ((.steps // []) | length) > 0)] | length')
+          echo "failed without starting: $never; failed after starting: $started"
+          if [ "$never" -gt 0 ] && [ "$started" -eq 0 ]; then gh run rerun "$RUN" --failed -R "$REPO"; fi

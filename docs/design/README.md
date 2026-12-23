@@ -39,7 +39,7 @@ macOS 上功能面已经很宽，已有基准的路径（启动、长对话、�
 | core 常驻时支持登录时启动，并且要有托盘菜单 | 11-30 | [`product/tray-resident.md`](product/tray-resident.md) |
 | 桌面应用是常态：点 app 即 core、托盘、窗口；托盘常驻并管理 core 和窗口；托盘与 core 同进程，窗口独立进程；本地单窗口；⌘Q = 完全退出，关窗口只关窗口；Linux 有托盘就上，没有则窗口退出即全退 | 12-04 | [`product/tray-resident.md`](product/tray-resident.md)；[第 11 批](../plans/11-desktop-resident.md) |
 | 不支持 Intel Mac | 11-30 | [`product/platform.md`](product/platform.md) |
-| app 体积预算 8 MB（原 6 MB） | 11-30 | [`performance/benchmarks-budgets.md`](performance/benchmarks-budgets.md) |
+| app 体积预算 12 MB（11-30 定 8 MB，原 6 MB；远程桌面、libnpf、opus 是之后加的） | 12-23 | [`performance/benchmarks-budgets.md`](performance/benchmarks-budgets.md) |
 | `research/`、`docs/design/`、`docs/plans/` 进版本管理 | 11-30 | [`product/docs-structure.md`](product/docs-structure.md) |
 | 实机先只跑 Windows（`ssh 102windev`）；Linux 实机推后 | 11-30 | [`product/platform.md`](product/platform.md) |
 | `yc_theme_parse` 接上，做成自定义主题 | 11-30 | [`product/custom-themes.md`](product/custom-themes.md) |

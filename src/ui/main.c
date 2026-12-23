@@ -65,7 +65,7 @@ static void drain(cui_ctx *ui) {
 #if !defined(__APPLE__) && !defined(_WIN32) && !defined(YCODE_X11_WAKE)
     /* no cross-thread wake on this backend: poll while an agent works */
     for (int i = 0; i < M.nthreads; i++)
-        if (M.threads[i]->status == TH_RUNNING || M.threads[i]->status == TH_STARTING) { cui_request_wakeup(ui, 0.05f); break; }
+        if (M.threads[i]->status == TH_RUNNING || M.threads[i]->status == TH_STARTING) { cui_request_wakeup(ui, cui_window_focused(ui) ? 0.05f : 0.2f); break; }
     cui_request_wakeup(ui, 0.5f);
 #endif
 }
@@ -170,7 +170,8 @@ int main(int argc, char **argv) {
     if (test && !getenv("YCODE_TRAY_TEST")) set_env("YCODE_NO_TRAY", "1");
     if (sock) yc_link_use(&YC_LINK_SOCKET);
     if (sock && (!test || getenv("YCODE_SINGLE_INSTANCE")) && another_window(arg)) return 0;
-    yc_core_start(yb_wake_ui);
+    ui_waker_start();
+    yc_core_start(ui_waker);
     ui_res_hooks(yc_core_send);
     ui_res_text_hook(yc_tr_core_rot, res_too_many_text);
     ui_res_home_hook(yc_home_send, yc_link_remote_on);
@@ -199,7 +200,7 @@ int main(int argc, char **argv) {
                                                    .hidden = selftest_enabled() && !getenv("YCODE_SELFTEST_SHOW"),
                                                    .fixed_dt = ui_record_dt() });   /* YCODE_RECORD: a fixed step a frame */
     yc_core_settle();   /* a core started for this window came up while it was made, or the core runs in process */
-    if (!app) { yc_core_stop(); return 1; }
+    if (!app) { yc_core_stop(); ui_waker_stop(); return 1; }
     bool timing = getenv("YCODE_BENCH") && !strcmp(getenv("YCODE_BENCH"), "start");   /* where the start goes */
     bool restore = getenv("YCODE_BENCH") && !strcmp(getenv("YCODE_BENCH"), "restore");   /* a restart's things, as they come */
     double t_app = yb_now();
@@ -262,6 +263,7 @@ int main(int argc, char **argv) {
         else if (open_thread && yb_now() - started > 10) open_thread = 0;   /* (not there: deleted meanwhile) */
         ui_env_frame_begin();   /* an environment switch asked last frame: here, the frame before it painted (env.h) */
         ui_env_focus(cui_window_focused(ui));
+        ui_waker_frame(cui_window_focused(ui));
         ui_desk_frame_begin();   /* (the environment changed: its desk sessions end; RK_DESK read) */
         view_frame(ui);
         ui_desk_frame_end(ui);   /* (desk sessions closed after the frame that drew them, the clipboard, the keys' grab) */
@@ -291,5 +293,6 @@ int main(int argc, char **argv) {
     cui_app_destroy(app);
     ui_fonts_release();
     yc_core_stop();
+    ui_waker_stop();
     return 0;
 }

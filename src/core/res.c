@@ -497,12 +497,29 @@ static void tick_fired(uv_timer_t *t) {
     arm_tick();
 }
 
+/* self tests: while the file YCODE_TEST_RES_FAIL names is there, the kinds in it (RK_*, " 12 " each) fail */
+static bool test_fails(int kind) {
+    static const char *file;
+    static bool read;
+    if (!read) { read = true; file = getenv("YCODE_TEST_RES_FAIL"); }
+    if (!file) return false;
+    char b[256] = "", k[16];
+    FILE *f = fopen(file, "r");
+    if (!f) return false;
+    size_t n = fread(b, 1, sizeof b - 1, f);
+    b[n] = 0;
+    fclose(f);
+    yb_snprintf(k, sizeof k, " %d ", kind);
+    return strstr(b, k) != NULL;
+}
+
 static void compute(entry *e) {
     const provider *p = provider_of(e->key.kind);
     if (!p) { send_res(e->clients, e->key, RES_ERROR, 0, yb_strdup(YC_T("core-no-resource")), strlen(YC_T("core-no-resource")));
  return; }
     if (p->needs_env && !yb_env_ready()) { e->dirty = true; return; }   /* yc_res_env_ready computes it */
     if (e->busy) { e->again = true; return; }
+    if (test_fails(e->key.kind)) { publish(e, NULL, 0, NULL, 0, NULL); return; }
     double now = yb_now();
     if (e->quiet && p->min_ms && now - e->last_run < p->min_ms / 1000.0) {   /* a watch's event soon after the last time: later */
         if (!e->due) { e->due = e->last_run + p->min_ms / 1000.0; arm_tick(); }

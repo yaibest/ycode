@@ -546,17 +546,9 @@ static void restart_agent(void) {   /* (its config changed: ended, started again
     agent_stop();
 }
 
-static bool host_on(void) {   /* remote on (remote/host.json): nobody could ask for a grant otherwise (a small file, as hostrun.c reads it) */
-    yc_host_cfg c;
-    char why[200];
-    bool on = yc_host_cfg_load(CORE.data_dir, &c, why, sizeof why) && c.enabled;
-    memset(&c, 0, sizeof c);
-    return on;
-}
-
 static void desk_apply(void) {
     cfg_load();
-    D.host_on = host_on();
+    D.host_on = yc_remote_host_enabled();   /* remote on: nobody could ask for a grant otherwise */
 #ifdef _WIN32
     D.service = yr_svc_installed(YC_DESK_SERVICE);   /* (the service mode: its session process, not an agent of ours) */
 #endif

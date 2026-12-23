@@ -40,6 +40,11 @@ run() {     # run <name> [VAR=value ...]
 # the unit tests run beside the groups (their result said at the end): two minutes of their own, the lint gate's most of it
 ( "$(dirname "$BIN")/ycode_unit" > "$WORK/unit.out" 2>&1; echo $? > "$WORK/unit.rc" ) &
 unit_pid=$!
+# the tests of what needs all of the core linked (tests/core/), no loop and no agent
+KU="$(dirname "$BIN")/ycode_core_unit"
+if [ ! -x "$KU" ]; then echo "skip  core unit tests (ycode_core_unit not built)"
+elif out=$("$KU" 2>&1) && grep -q "^core unit: .* 0 failed$" <<<"$out" && ! grep -q "Sanitizer" <<<"$out"; then echo "ok    core unit tests"
+else echo "FAIL  core unit tests"; grep "FAIL\|^core unit:\|Sanitizer" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 # the views use the kit (ykit: third_party/ykit/include/ykit/kit.h), not CUI's widgets: kit.h names what they may use directly
 bad=$(grep -nE '\bcui_(text|button|icon_button|menu_item|menu_separator|menu|menu_begin|context_menu|context_menu_begin|dialog|dialog_begin|dialog_footer|dialog_footer_begin|tooltip|tooltip_rect|separator|toast|spinner|checkbox|badge|input|textarea|empty_state|popover|popover_begin|modal|modal_begin|switch|segmented|select|slider|number|sheet|sheet_begin|alert|menu_label|shimmer_text|card|card_begin|nav_item|response_actions|image_viewer|json_view|file_browser|file_picker)(_ex)?\(' $(find "$ROOT/src/ui" -name '*.c' -not -path '*/kit/*'))
 if [ -z "$bad" ]; then echo "ok    views use the kit, not CUI's widgets"
@@ -59,6 +64,10 @@ else echo "FAIL  third-party licenses (run tools/gen-third-party-licenses.py)"; 
 bad=$(grep -rnE '(^|[^_a-zA-Z>.])rename\(' "$ROOT/src" | grep -v '_posix\.c:\|yc_rename\|uv_fs_rename' || true)
 if [ -z "$bad" ]; then echo "ok    no rename() that would not replace a file on Windows"
 else echo "FAIL  rename() used (yb_fs_rename replaces on Windows too)"; head -5 <<<"$bad"; keep_out $LINENO; fail=1; fi
+# SC15: placeholders' start is the moment the wait began, not each frame's (they would neither fade in nor breathe)
+bad=$(cd "$ROOT" && grep -rnE 'KIT_AT_ONCE\(cui_time' src/ui --include='*.c' | grep -vE 'since = KIT_AT_ONCE\(cui_time')
+if [ -z "$bad" ]; then echo "ok    placeholders fade in from when the wait began"
+else echo "FAIL  KIT_AT_ONCE(cui_time(ui)) each frame"; head -5 <<<"$bad"; keep_out $LINENO; fail=1; fi
 # T2: every self-test option (YCODE_SELFTEST_<NAME> in selftest.c, bottests.c) is run here, by its whole name or as sock's <scenario>;
 # the ones only for looking by hand are listed with why
 manual="NPFBENCH CLAIM ENVGO_DROP DIRECTREAL REMOTEBENCH UPDATE SYNTAXES_MANY SNAPONLY STARTFRAMES LAYOUTSHOTS KITSHOTS STILL MCP_REAL STICKY_Y REALDISPATCH REALBG REALBGAGENT REALPROBE REALG7 REALKEEP REALUSAGE REALMCPHTTP TERMDUMP REALPI REALREVIEW REALSTEER DESK DESKHOST DESK_LAYOUT DESK_HOLD DESK_NO_TERM DESK_DROP BOTREAL BOTWATCH BOTMEET"   # BOTREAL, BOTWATCH, BOTMEET: a bot on a real agent, costs turns (docs/bots.md); DESK_DROP: tests/desk-account-check.sh; DESK, DESKHOST, DESK_LAYOUT: tests/desk-ui-check.sh and desk-host-check.sh run them (below: "desk"); DESK_HOLD, DESK_NO_TERM: another machine as the host, by hand (docs/remote.md);    # CLAIM: a claim code from a platform's page, by hand (docs/remote.md); ENVGO_DROP: tools/orb-e2e.sh breaks the connection under it; DIRECTREAL: a real endpoint asked directly (docs/testing.md); REALPI: the real pi, REALREVIEW the real agy, REALSTEER the real omp (docs/testing.md); UPDATE: tools/test-update.sh runs it (a packaged app, by hand when releasing: docs/release-runbook.md); SYNTAXES_MANY: SYNTAXES with 70 files, for a small window's shot of the list; TERMDUMP: TERMATTACH prints the terminal when it gives up (debugging); REALDISPATCH: real agents dispatch a named role, costs turns (docs/testing.md); STICKY_Y: the tree scrolled that far for STICKY's shot (a long list looked at by hand); MCP_REAL: a real agent, costs a turn; SNAPONLY: a copied data folder's restore, looked at; STARTFRAMES: the first frames' shots; LAYOUTSHOTS: tools/shot-diff.sh's pictures (batch 14: the layout refactor compared byte for byte); KITSHOTS: tools/scene-shots.sh's (batch 18 step 4: the parts moved into YKit); STILL: animations off for a scene of tools/kit.scenes
@@ -1450,7 +1459,7 @@ rm -f "$WORK/data"/usage.db*   # (only the test's home in it)
 for win in "" 900x700; do
     out=$(env ${win:+YCODE_WINDOW=$win} YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots${win:+-$win}" YCODE_SELFTEST_REUSE=1 \
           YCODE_IMPORT_HOME="$WORK/usagehome" YCODE_USAGE_DELAY_MS=100 YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_USAGESTATS=1 "$BIN" 2>&1)
-    if grep -q "selftest: usagestats tiles=5 bars=7 rank=[1-9][0-9]* days=371 year_bars=5[23] projects=4[0-9] custom_bars=30 overflow=0" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+    if grep -q "selftest: usagestats tiles=5 bars=7 rank=[1-9][0-9]* days=371 year_bars=5[23] projects=4[0-9] custom_bars=30 overflow=0 asked_once=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
     then echo "ok    usage statistics: figures, bars, calendar, ranking ${win:-(default window)}"
     else echo "FAIL  usage statistics ${win}"; grep "selftest: usagestats\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 done
@@ -1610,6 +1619,29 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/dat
 if grep -q "selftest: stopstart stopped=1 sent=0 status=0" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    stopped while its agent starts: nothing sent"
 else echo "FAIL  stopped while its agent starts: nothing sent"; grep "selftest: stopstart\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
+# SC7: the disk full while a turn with 200 KB of tool output runs: said once, then said again once there is room, the output whole
+# in the database. In a data folder of its own (as SC8's, whose database is damaged after)
+SD="$WORK/dbfull" && rm -rf "$SD" && mkdir -p "$SD" && cp "$WORK/data/agents.json" "$SD/"
+env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$SD" YCODE_SHOT_DIR="$WORK/shots" "$BIN" >/dev/null 2>&1
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$SD" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_TEST_DB_FULL="$SD/full" YCODE_SELFTEST_DBFULL=1 "$BIN" 2>&1)
+whole=$(python3 -I -c 'import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute("SELECT max(length(output)) FROM items WHERE output LIKE ?", ("%big line 012999%",)).fetchone()[0])' "$SD/state.sqlite")
+if grep -q "selftest: dbfull told=1 works=1" <<<"$out" && [ "$whole" = 207999 ] && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    the disk full: said, kept, written once there is room"
+else echo "FAIL  the disk full (output kept: $whole)"; grep "selftest: dbfull\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
+# SC8: the items' table damaged (its first page overwritten): a message to a thread that cannot be read waits in its queue, no turn
+# on an empty conversation
+python3 -I - "$SD/state.sqlite" <<'PY'
+import sqlite3, sys
+d = sqlite3.connect(sys.argv[1]); d.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+root = d.execute("SELECT rootpage FROM sqlite_master WHERE name = 'items'").fetchone()[0]; size = d.execute("PRAGMA page_size").fetchone()[0]; d.close()
+with open(sys.argv[1], "r+b") as f: f.seek((root - 1) * size); f.write(b"\x5a" * size)
+PY
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$SD" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_DBBAD=1 "$BIN" 2>&1)
+if grep -q "selftest: dbbad told=1 page=1 queued=1 held=1 kept=1 busy=0 count=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    a thread that cannot be read: its message kept in the queue"
+else echo "FAIL  a thread that cannot be read"; grep "selftest: dbbad\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 # a thread's agent switched (mock to mock-claude): a note, no rewinding before it, the next message carries the
 # conversation so far (mock_claude writes down what it got), fenced (G27), the note keeping what went (G26, shot
 # switch-sent), the one after it only itself. Shot switch-agent
@@ -1754,6 +1786,11 @@ sock "a core ended under the window: its tabs not doubled" RELINK "selftest: rel
 sock "a pasted picture" PASTE "selftest: paste kept=1 attached=1 sent=1 thumb=1 preview=1 token=1 label=1"
 sock "thread marks" MARKS "selftest: marks pinned=1 archived=1 undone=1 snoozed=1 back=1 found=1 none=1"
 sock "a project's other threads in a popover" MORE "selftest: more listed=1 built=1 none=1 found=1 closed=1 on_top=1"
+# SC17: 40 threads of this project sent by a thread of another one: 5 under its head, the rest in the popover
+rm -rf "$WORK/data-sent" "$WORK/far" && cp -R "$WORK/data" "$WORK/data-sent" && mkdir -p "$WORK/far"
+"$PY" -I "$ROOT/tests/inflate_history.py" "$WORK/data-sent/state.sqlite" 40 10 && "$PY" -I "$ROOT/tests/sent_threads.py" "$WORK/data-sent/state.sqlite" 40 "$WORK/far"
+sock "threads sent from another project: five, the rest in the popover" SENTMANY "selftest: sentmany rows=5 listed=35" YCODE_DATA_DIR="$WORK/data-sent"
+rm -rf "$WORK/data-sent" "$WORK/far"
 sock "review notes" NOTES "selftest: notes noted=1 sent=1 cleared=1" YCODE_SELFTEST_TURN=1   # (as before 12-16: without the turn first its own one is left waiting and the core with it)
 [ "$(grep -c ' pid ' "$WORK/data/core.log" 2>/dev/null)" -ge 6 ] && echo "ok    socket: a core process per window" || { echo "FAIL  socket: no core processes started"; fail=1; }
 # two windows on one core: the second only watches; it gets the marks the first one changes (state, everyone's), not
@@ -2526,12 +2563,27 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/dat
 if grep -q "selftest: imgshrink shrunk=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    a picture too large is shrunk before it is sent"
 else echo "FAIL  picture shrinking"; grep "selftest: imgshrink\|Sanitizer\|gave up" <<<"$out" | head -3; keep_out $LINENO; fail=1; fi
-# F14: a CSV file as a table (shot csv)
+# SC18: a window behind another while 4 agents stream: at most 2 frames a second (tests/bench.sh unfocused has the numbers)
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
+      YCODE_SELFTEST_FILE=README.md YCODE_BENCH=unfocused YCODE_BENCH_AGENTS=4 "$BIN" 2>&1)
+fps=$(sed -n 's/^bench: unfocused \([0-9.]*\) frames.*4 agents streaming.*/\1/p' <<<"$out")
+if [ -n "$fps" ] && awk "BEGIN { exit !($fps <= 2) }" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    a window behind another draws $fps frames/s while 4 agents stream"
+else echo "FAIL  a window behind another: ${fps:-no measure} frames/s"; grep "bench: \|Sanitizer\|gave up" <<<"$out" | head -3; keep_out $LINENO; fail=1; fi
+# F14: a CSV file as a table, from its source, then beside it (SC13; shots csv, csv-split)
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_CSVTABLE=1 "$BIN" 2>&1)
 if grep -q "selftest: csv ok=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    a CSV file as a table"
 else echo "FAIL  CSV table"; grep "selftest: csv\|Sanitizer\|gave up" <<<"$out" | head -3; keep_out $LINENO; fail=1; fi
+# SC14: a page whose data cannot be had says why, "try again" brings it (13 pages, small window; shots res-<page>)
+mkdir -p "$WORK/nohome"
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 YCODE_WINDOW=900x700 \
+      YCODE_SELFTEST_TIMEOUT=110 YCODE_IMPORT_HOME="$WORK/nohome" YCODE_TEST_RES_FAIL="$WORK/res-fail" YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_RESFAIL=1 "$BIN" 2>&1)
+rm -f "$WORK/res-fail"
+if grep -q "selftest: resfail said=13 back=13 of 13" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+then echo "ok    a page whose data cannot be had says why and tries again"
+else echo "FAIL  pages whose data cannot be had"; grep "selftest: resfail\|Sanitizer\|gave up\|timeout" <<<"$out" | head -6; keep_out $LINENO; fail=1; fi
 # S6: the user's themes: one chosen shows, a broken one says why, a saved change shows at once, a deleted one falls back
 # (shot themes)
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
@@ -3100,6 +3152,8 @@ else
     if grep -q "selftest: envswitch local_tab=1 remote_tab=1 home_kept=1 settings_kept=1" <<<"$LAST" && grep -q "selftest: envswitch npf_upload=1" <<<"$LAST" && grep -q "connected remote by npf" "$NP/data/core.log" && grep -q "upload [0-9]* waited for" "$NP/data/core.log" && grep -q "upload 2: nothing of it for 20 s" "$NP/data/core.log" && grep -q "selftest: envswitch upload_timeout toast=[^-]" <<<"$LAST"
     then echo "ok    remote: a direct environment through libnpf (the host's helper, the main channel, a large command uploaded on the bulk one, one that never came given up on)"
     else echo "FAIL  remote: direct environment"; grep "envswitch" <<<"$LAST" | head -3; tail -3 "$NP/data/remote-host.log"; fail=1; fi
+    # SC10: to it and back 50 times, half of them left before it is up
+    run "remote: 50 switches to a direct environment and back" YCODE_SELFTEST_ENVLOOP="direct:127.0.0.1:$PORT:$KEY"
     # plan 17 step 2: the phone apps' library through include/ycode_client.h only, to the same host: connect, projects, a
     # new thread, its permission answered, the streamed answer read item by item, a slow turn stopped, closed and opened again;
     # then the host's core closes its connection (YCODE_TEST_REMOTE_DROP) while the libnpf session stays up: up again on
@@ -3175,7 +3229,7 @@ else
         printf '[{"id":"mock","name":"Mock agent","command":"%s","args":["-I","%s/tests/mock_acp.py"]}]' "$PY" "$ROOTW" > "$PL/data/agents.json"
         out=$(env YCODE_LINK=socket YCODE_CORE_LINGER=3 YCODE_AGENT=mock YCODE_SELFTEST="$PL/proj" YCODE_DATA_DIR="$PL/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_WINDOW=1100x1400 YCODE_SELFTEST_REMOTEPAGE=share "$BIN" 2>&1)
         QLINK=$(grep -o 'remote share link=ycode://pair/[^ ]*' <<<"$out" | sed 's/.*link=//')
-        QDEC=$("$PY" -I -c 'import cv2,sys; print(cv2.QRCodeDetector().detectAndDecode(cv2.imread(sys.argv[1]))[0])' "$WORK/shots/remote-page-share.png" 2>/dev/null || echo "-")
+        QDEC=$("$PY" -I "$ROOTW/tests/qr_decode.py" "$WORK/shots/remote-page-share.png" 2>/dev/null || echo "-")
         if grep -q "selftest: passed" <<<"$out" && [ -n "$QLINK" ] && { [ "$QDEC" = "-" ] || [ "$QDEC" = "$QLINK" ]; }
         then echo "ok    remote: a share code from the settings page, its QR code the same link ($( [ "$QDEC" = "-" ] && echo "not decoded: no OpenCV" || echo decoded))"
         else echo "FAIL  remote: the settings page's share code ($QLINK / $QDEC)"; grep "selftest" <<<"$out" | tail -3; keep_out $LINENO; fail=1; fi

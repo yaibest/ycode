@@ -405,7 +405,7 @@ void ui_bot_automation_view(cui_ctx *ui, const ui_bot *b) {
     if (A.wanted && (!A.edit_id || a)) fill(a);
     if (root && A.edit_id && !a) { ui_bot_page_show(b->id, BOT_VIEW_HOME); return; }   /* (deleted) */
     if (!A.edited_here) {
-        cui_box(ui, .width = CUI_FILL, .pad = 14) { kit_skeleton(ui, "auto-wait", 6, 40, 0, KIT_AT_ONCE(cui_time(ui))); }
+        cui_box(ui, .width = CUI_FILL, .pad = 14) { ui_bot_home_wait(ui, b->id, "auto-wait", 6, 40); }
         return;
     }
     cui_scroll(ui, .id = "auto-scroll", .width = CUI_FILL, .height = CUI_FILL) {

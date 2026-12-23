@@ -63,7 +63,7 @@ void ui_storage_page(cui_ctx *ui) {
     opened_frame = f;
     const ui_res *r = ui_res_use((yc_rkey){ RK_STORAGE, 0, 0, NULL }, YC_PRIO_VISIBLE);
     built_rows = 0;
-    if (!r->blob) { kit_skeleton(ui, "storage-wait", 5, 48, 0, KIT_AT_ONCE(cui_time(ui))); return; }
+    if (ui_res_wait(ui, r, "storage-wait", 5, 48, 0)) return;
     yyjson_doc *d = yyjson_read(r->blob, r->n, 0);
     yyjson_val *root = yyjson_doc_get_root(d), *wts = yyjson_obj_get(root, "worktrees"), *loose = yyjson_obj_get(root, "loose");
     char where[1200], line[1600];

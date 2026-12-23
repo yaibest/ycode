@@ -68,7 +68,7 @@ echo y | tools/release.sh X.Y.Z > tmp/release-X.Y.Z.log 2>&1; echo rc=$?; tail -
 放后台跑（`run_in_background`，超时给 3600000）：全量自测约 10 分钟。`echo y` 回答脚本最后的“推送吗”。脚本依次：检查版本和日志 → Debug+ASan 构建、单测、分层检查、许可证、fuzz 种子 → 全量 `tests/run.sh` → 改版本号、日志标成已发布 → 提交 “Release X.Y.Z”、打 tag → 推送。
 
 - 预览版可以加 `--quick`（不跑全量自测）；正式版始终跑全量。
-- 应用内更新的端到端不在全量里：改过更新的代码（`core/update/`、`os/selfupdate_*`）时，先 `tools/package-macos.sh` 打一个这次代码的包，再跑 `tools/test-update.sh`。它用 Developer ID 重签名，`codesign` 可能停下来等钥匙串的授权，要有人在场；几分钟还没结束就去看有没有弹窗。
+- 应用内更新的端到端不在全量里：改过更新的代码（`core/update/`、`os/selfupdate_*`）时，先 `YCODE_PACKAGE_SELFTEST=1 tools/package-macos.sh` 打一个这次代码、带自测的包（`build-release-test/`；给人用的包 2026-12-23 起不带自测），再跑 `tools/test-update.sh`。它用 Developer ID 重签名，`codesign` 可能停下来等钥匙串的授权，要有人在场；几分钟还没结束就去看有没有弹窗。
 - 失败时脚本在推送之前就停了，什么都没公开：读日志里的 `FAIL` 行，`docs/testing.md` 有已知的失败。修好、提交、推送后从第 3 步重来；修不了就把失败原样报告给用户。
 
 **完成条件**：日志最后是 `release: pushed`，`rc=0`。

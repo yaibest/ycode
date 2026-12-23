@@ -33,6 +33,7 @@ static struct {
     char *base_text;           /* the same said as it would be sent (a version of the core's come: edited, or to be taken again) */
     bool more, auto_ask, token_set, del_ask;
     char pj_query[64];
+    double wait_since;         /* placeholders since, 0 none: the roles are here, this bot's own not yet */
     int test_scroll;           /* self test: frames its body is kept at its end */
 } BS;
 
@@ -262,9 +263,15 @@ static void more(cui_ctx *ui, const ui_bot *b) {
 
 void ui_bot_settings(cui_ctx *ui, const ui_bot *b) {
     if (!sync(b)) {
-        cui_box(ui, .width = CUI_FILL, .pad = 14) { kit_skeleton(ui, "bs-wait", 6, 40, 0, KIT_AT_ONCE(cui_time(ui))); }
+        cui_box(ui, .width = CUI_FILL, .pad = 14) {
+            if (!ui_res_wait(ui, ui_res_use((yc_rkey){ RK_ROLES, 0, 0, NULL }, YC_PRIO_VISIBLE), "bs-wait", 6, 40, 0)) {   /* (here, but not this bot's yet: the next version has it) */
+                if (!BS.wait_since) BS.wait_since = KIT_AT_ONCE(cui_time(ui));
+                kit_skeleton(ui, "bs-wait", 6, 40, 0, BS.wait_since);
+            }
+        }
         return;
     }
+    BS.wait_since = 0;
     edits *e = &BS.e;
     int ev = 0;
     cui_scroll(ui, .id = "bs-scroll", .width = CUI_FILL, .height = CUI_FILL) {

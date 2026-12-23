@@ -125,6 +125,8 @@ static int trace = -1, trace_left = YB_TRACE_LINES;
 
 /* asks the core for the data (CMD_SUB): its answer is timed from the first ask (V3) */
 static void send_key(int kind, const ui_res *r, int i3, uint64_t ver);
+static double last_now;   /* the time ui_res_frame_end was given last */
+
 static void ask(ui_res *r, int i3, uint64_t ver) {
     if (!r->asked_at) r->asked_at = yb_now();
     send_key(CMD_SUB, r, i3, ver);
@@ -200,6 +202,7 @@ void ui_res_refresh(yc_rkey key) {
     if (!r->subscribed) { r->fresh_next = true; return; }   /* a streamed kind's held version would be taken as current */
     ask(r, r->sent_prio | RES_FRESH, r->ver);
     if (r->state == RS_READY) r->refreshing = true;
+    else if (r->state == RS_ERROR && !r->blob) { r->state = RS_LOADING; r->loading_since = last_now; }   /* "try again": on its way, not still failed */
 }
 
 static void let_go(ui_res *r, double now) {
@@ -211,8 +214,6 @@ static void let_go(ui_res *r, double now) {
     send_key(CMD_UNSUB, r, 0, 0);
     st.unsubs++;
 }
-
-static double last_now;   /* the time ui_res_frame_end was given last */
 
 void ui_res_let_go(yc_rkey key) {
     ui_res *r = find(key);

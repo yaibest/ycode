@@ -319,7 +319,7 @@ void ui_skills_page(cui_ctx *ui) {
     cui_gap(ui, 8);
     add_button(ui);
     cui_gap(ui, 8);
-    if (!r->blob) { kit_skeleton(ui, "skills-wait", 6, SKILL_ROW, 0, KIT_AT_ONCE(cui_time(ui))); return; }
+    if (ui_res_wait(ui, r, "skills-wait", 6, SKILL_ROW, 0)) return;
     filter();
     if (!SK.nshown) { kit_text(ui, SK.n ? TR(skills_none_match) : TR(skills_none), .tone = KIT_TONE_DIM, .fill = true); return; }
     float h = (float)SK.nshown * SKILL_ROW;

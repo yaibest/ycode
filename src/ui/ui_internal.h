@@ -13,6 +13,7 @@
  *   keys.c        the shortcut table: the keys menus, the palette and tooltips show
  *   settings.c    the settings (settings.h): values, defaults, the core's copy, what a change does
  *   lang/         the interface's text in the language chosen (tr.h); tr_table.c, tr_ids.h generated from locales/
+ *   waker.c       how often the core's events wake the window: at once in front, five times a second behind another
  *   view.c        the frame: shortcuts, toasts, what goes in the cards
  *   (the kit)     ykit (third_party/ykit, a submodule: yaibest/ykit): the components the views share
  *                 (ykit/kit.h), the palette, the line icons, the motion clock, text fitting, the sizes (ykit/look.h,
@@ -71,6 +72,7 @@
  *     whatsnew.c  "What's new": the changelog compiled in (whatsnew_data.c from changelog/), told once after an update
  *     msgcard.c   J60: a message from another thread (a report, a task) as cards; msgcard_data.c reads them (pure, fuzzed)
  *     mdtext.c    the conversation's Markdown (answers, reports, translations, cards): its options, its links followed
+ *     reswait.c   a resource not here yet: placeholders while it is on its way, why and "try again" when it cannot be had
  *     codeblock.c the conversation's code blocks: the editor's colors on group_bg, copy on hover, long ones folded
  *     toolview.c  a tool call's detail (core/agent/tooldetail.h) drawn: a command whole, an edit's diffs; the approval card's too
  *     srvask.c    a request to do something on a server, in the request card (plan 22)
@@ -576,6 +578,17 @@ void ui_start_rename(ui_thread *t);
 void ui_start_tile_label(int64_t project);   /* actions.c: a Dock tile named (12-10) */
 void ui_dialogs(cui_ctx *ui);                    /* the dialogs, once per frame */
 
+/* ---- a resource not here yet (reswait.c) ---- */
+
+/* True: nothing of it to draw, and what stands for it is drawn (placeholders of rows x row_h as kit_skeleton, or the error
+ * and "try again"); false: its data is here (r->blob or r->data), an old one while it is asked again or after an error.
+ * Every view of a resource uses it: no kit_skeleton of its own for one (tests/run.sh) */
+struct ui_res;
+bool ui_res_wait(cui_ctx *ui, const struct ui_res *r, const char *id, int rows, float row_h, float indent);
+bool ui_res_failed(cui_ctx *ui, const struct ui_res *r, const char *id);   /* the error's part alone: true when it drew one (a view with placeholders of its own shape) */
+void ui_res_test_again(void);   /* reswait.c, self test: "try again" pressed on the next error drawn */
+int ui_res_test_failed(cui_ctx *ui);   /* self test: the errors on screen */
+
 /* ---- parts ---- */
 
 void ui_ide_main(cui_ctx *ui);   /* view.c: A's main card, the active tab and quick open over it */
@@ -709,6 +722,12 @@ void ui_split_active(void);
 /* bench.c: the performance budgets (YCODE_BENCH) */
 void ui_bench_frame_done(double seconds);
 bool ui_bench_step(cui_ctx *ui);
+void ui_waker_start(void);        /* waker.c: before yc_core_start(ui_waker) */
+void ui_waker(void);               /* any thread: the core has events */
+void ui_waker_frame(bool in_front);
+void ui_waker_stop(void);
+int ui_waker_test_held(void);      /* self test: wakes put off so far */
+bool ui_bench_quiet(void);   /* bench unfocused: the self test asks for no frames of its own now */
 long ui_diff_lex_runs(void);   /* diffs colored on the UI's own thread (model.c, U11) */
 bool ui_bench_restore(cui_ctx *ui, double started);   /* YCODE_BENCH=restore, each frame: true when it reported */
 void ui_bench_file_opened(double at);
@@ -776,6 +795,7 @@ bool ui_tool_body(cui_ctx *ui, const ui_thread *t, const ui_item *it, bool *outp
 bool ui_tool_ask_body(cui_ctx *ui, const ui_thread *t, const ui_item *it);   /* the approval card's: the command or the diffs */
 /* a tool's input as rows of name and value (an MCP tool's arguments), when it is a JSON object; false otherwise */
 bool ui_tool_input(cui_ctx *ui, const ui_thread *t, const ui_item *it);
+long ui_tool_test_parses(void);
 void ui_tool_test_counts(int *cmds, int *diffs, int *asks);                  /* self test: bodies drawn from a detail, so far */
 void ui_tool_test_more(int *reads, int *searches, int *fetches, int *inputs); /* self test: and these */
 float ui_tool_test_cmd_width(void);                                          /* self test: the widest command block laid out */
@@ -833,6 +853,8 @@ void ui_thread_list_test_mark(int64_t thread, int what, int64_t value);   /* sel
 void ui_thread_list_test_undo(void);
 void ui_thread_list_test_search(const char *q);
 int ui_thread_list_test_found(void);
+int ui_thread_list_test_sent_rows(void);
+void ui_thread_list_test_more_driver(int64_t driver);
 int ui_thread_list_test_sent(void);                   /* J55: "sent by" heads drawn so far (self test) */
 void ui_thread_list_test_more(int64_t project, const char *q);   /* self test: that project's "N more…" as clicked (-1: its popover closed), q its search (NULL none) */
 int ui_thread_list_test_more_listed(void);   /* the rows its popover lists, -1 not open */
@@ -996,6 +1018,7 @@ void ui_storage_page(cui_ctx *ui);                       /* storageview.c: the s
 void ui_usage_page(cui_ctx *ui);                         /* usageview.c: the settings' Usage page (F11): each agent's usage limits */
 void ui_usage_test(int *agents, int *windows);           /* self test: agents and windows shown last frame */
 void ui_usage_kinds(void);                               /* usageview.c: RK_USAGE's and RK_USAGE_HEAT's decoding (model_res_kinds) */
+int ui_usage_test_asks(void);
 void ui_usage_page_part(int part);                       /* the Usage page's part: 0 statistics, 1 quota */
 void ui_usage_test_stats(int *tiles, int *bars, int *rank, int *days);   /* self test: what the statistics drew last frame */
 void ui_usage_test_set(int range, int group);            /* self test: the range (0 day .. 4 all) and the grouping (-1 as it is) */
@@ -1053,6 +1076,7 @@ void ui_bot_page_test_menu(bool open);                   /* self test: the heade
 /* bothome.c: the overview */
 void ui_bot_overview(cui_ctx *ui, const ui_bot *b);
 struct yyjson_val *ui_bot_home(int64_t bot);             /* RK_BOT_HOME's, read once a version; for this frame only; NULL not here yet */
+bool ui_bot_home_wait(cui_ctx *ui, int64_t bot, const char *id, int rows, float row_h);   /* its first look: placeholders, or why not (reswait.c) */
 void ui_bot_overview_test(int *waits, int *works, int *rows, double *ms);
 bool ui_bot_test_automations(int64_t bot, int *n, int *runs, int *last_status);
 int64_t ui_bot_test_auto_id(int64_t bot, int i);

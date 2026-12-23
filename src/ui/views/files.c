@@ -108,6 +108,17 @@ static const char *shown_text(int64_t root, const char *path, const ui_file_stat
     return NULL;
 }
 
+/* the start of a wait for a text whose file is here but whose words are not (the editor took them, they are sent again):
+ * the frame before's, when it waited too, else now */
+static double text_wait_since(cui_ctx *ui) {
+    static double since;
+    static uint64_t frame;
+    uint64_t f = cui_frame_count(ui);
+    if (f - frame > 2 || !since) since = cui_time(ui);
+    frame = f;
+    return since;
+}
+
 /* The tab's file while it is on its way: for 150 ms the pane keeps showing the document it had (the
  * new one, read in a frame or two, takes its place with no empty frame between); after that, code
  * placeholders where the editor will be, and the text fades in over them when it comes */
@@ -1079,8 +1090,11 @@ bool ui_file_previews(const char *path) {
 #define CSV_COL_MIN 48.0f
 #define CSV_COL_MAX 320.0f
 #define CSV_ROW 26.0f
+#define CSV_TYPING (256u << 10)   /* an edited text over this many bytes is indexed again CSV_PAUSE apart at most (typing beside it) */
+#define CSV_PAUSE 0.25
 
-static struct { int64_t root; char *path; uint64_t ver; size_t n; uint32_t *rows; int nrows; bool more; int ncols; float w[CSV_SHOWN_COLS]; char sep; } CSV;
+/* text: the words indexed, a copy (at most CSV_TABLE_MAX): the editor's change under it */
+static struct { int64_t root; char *path; uint64_t ver; char *text; size_t n; double at; uint32_t *rows; int nrows; bool more; int ncols; float w[CSV_SHOWN_COLS]; char sep; } CSV;
 
 typedef struct { int ncols; bool head, odd; float w[CSV_SHOWN_COLS]; char text[CSV_SHOWN_COLS][CSV_CELL]; } csv_paint;
 
@@ -1100,7 +1114,7 @@ static void paint_csv_row(cui_ctx *ui, cui_rect r, void *user) {
     }
 }
 
-static void csv_row(cui_ctx *ui, const char *text, int i, bool head) {
+static void csv_row(cui_ctx *ui, int i, bool head) {
     csv_paint *c = cui_frame_alloc(ui, sizeof *c);
     memset(c, 0, sizeof *c);
     c->ncols = CSV.ncols;
@@ -1108,7 +1122,7 @@ static void csv_row(cui_ctx *ui, const char *text, int i, bool head) {
     c->odd = i % 2;
     memcpy(c->w, CSV.w, sizeof c->w);
     size_t end = i + 1 < CSV.nrows ? CSV.rows[i + 1] : CSV.n;
-    for (int k = 0; k < CSV.ncols; k++) yb_csv_cell(text, CSV.rows[i], end, CSV.sep, k, c->text[k], CSV_CELL);
+    for (int k = 0; k < CSV.ncols; k++) yb_csv_cell(CSV.text, CSV.rows[i], end, CSV.sep, k, c->text[k], CSV_CELL);
     float total = 0;
     for (int k = 0; k < CSV.ncols; k++) total += CSV.w[k];
     kit_painted(ui, "csv-row", CUI_PX(total), CUI_PX(CSV_ROW), paint_csv_row, c, sizeof *c);
@@ -1118,23 +1132,42 @@ static int csv_test_rows = -1, csv_test_cols = -1;   /* self test */
 void ui_files_test_csv(int *rows, int *cols) { *rows = csv_test_rows; *cols = csv_test_cols; }
 
 static void csv_preview(cui_ctx *ui, int64_t root, const char *path) {
-    ui_file_state fs = model_file(root, path, YC_PRIO_VISIBLE);
-    const char *text = fs.body;
-    if (!text || fs.kind != FILE_TEXT) { cui_box(ui, .width = CUI_FILL, .pad = 12) { kit_skeleton(ui, "csv-wait", 8, CSV_ROW, 0, KIT_AT_ONCE(cui_time(ui))); } return; }
-    if (fs.n > CSV_TABLE_MAX) { cui_box(ui, .width = CUI_FILL, .pad = 16) { kit_alert(ui, TR(files_csv_too_large), NULL, KIT_TONE_WARNING); } return; }
-    if (CSV.root != root || !CSV.path || strcmp(CSV.path, path) || CSV.ver != fs.ver || CSV.n != fs.n) {   /* indexed again */
+    /* the document's words when an editor has it (it took the file's copy; unsaved edits too), else the file's: as the
+     * Markdown preview's */
+    size_t n = 0;
+    uint64_t key = 0;
+    kit_editor_follow_disk(root, path);
+    const char *text = kit_editor_live_text(root, path, &n, &key);
+    if (!text) {
+        ui_file_state fs = model_file(root, path, YC_PRIO_VISIBLE);
+        if (fs.error) { cui_box(ui, .width = CUI_FILL, .pad = 16) { kit_alert(ui, fs.error, NULL, KIT_TONE_WARNING); } return; }
+        if (fs.kind == FILE_BINARY) { kit_empty(ui, TR(files_binary), CUI_ICON_FILE, TR(files_binary_desc), NULL); return; }
+        if (fs.kind == FILE_LARGE) { cui_box(ui, .width = CUI_FILL, .pad = 16) { kit_alert(ui, TR(files_csv_too_large), NULL, KIT_TONE_WARNING); } return; }
+        text = shown_text(root, path, &fs);
+        if (!text) { cui_box(ui, .width = CUI_FILL, .pad = 12) { kit_skeleton(ui, "csv-wait", 8, CSV_ROW, 0, KIT_AT_ONCE(fs.since > 0 ? fs.since : text_wait_since(ui))); } return; }
+        n = fs.body == text ? fs.n : strlen(text);
+        key = fs.ver;
+    }
+    if (n > CSV_TABLE_MAX) { cui_box(ui, .width = CUI_FILL, .pad = 16) { kit_alert(ui, TR(files_csv_too_large), NULL, KIT_TONE_WARNING); } return; }
+    bool same = CSV.root == root && CSV.path && !strcmp(CSV.path, path), changed = CSV.ver != key || CSV.n != n;
+    double left = same && changed && n > CSV_TYPING ? CSV_PAUSE - (cui_time(ui) - CSV.at) : 0;
+    if (left > 0) cui_request_wakeup(ui, (float)left);
+    else if (!same || changed) {   /* indexed again */
         CSV.root = root;
         yb_replace(&CSV.path, path);
-        CSV.ver = fs.ver;
-        CSV.n = fs.n;
+        CSV.ver = key;
+        CSV.at = cui_time(ui);
+        free(CSV.text);
+        CSV.text = yb_strndup(text, n);
+        CSV.n = n;
         CSV.sep = yb_csv_sep(path);
         if (!CSV.rows) CSV.rows = malloc(sizeof(uint32_t) * YB_CSV_ROWS);
         if (!CSV.rows) abort();
-        CSV.nrows = yb_csv_rows(text, fs.n, CSV.sep, CSV.rows, YB_CSV_ROWS, &CSV.more);
+        CSV.nrows = yb_csv_rows(CSV.text, CSV.n, CSV.sep, CSV.rows, YB_CSV_ROWS, &CSV.more);
         CSV.ncols = 0;
         for (int i = 0; i < CSV.nrows && i < CSV_MEASURE; i++) {
             size_t end = i + 1 < CSV.nrows ? CSV.rows[i + 1] : CSV.n;
-            int nc = yb_csv_cell(text, CSV.rows[i], end, CSV.sep, -1, NULL, 0);
+            int nc = yb_csv_cell(CSV.text, CSV.rows[i], end, CSV.sep, -1, NULL, 0);
             if (nc > CSV.ncols) CSV.ncols = nc > CSV_SHOWN_COLS ? CSV_SHOWN_COLS : nc;
         }
         for (int k = 0; k < CSV.ncols; k++) {
@@ -1142,7 +1175,7 @@ static void csv_preview(cui_ctx *ui, int64_t root, const char *path) {
             for (int i = 0; i < CSV.nrows && i < CSV_MEASURE; i++) {
                 char cell[CSV_CELL];
                 size_t end = i + 1 < CSV.nrows ? CSV.rows[i + 1] : CSV.n;
-                yb_csv_cell(text, CSV.rows[i], end, CSV.sep, k, cell, sizeof cell);
+                yb_csv_cell(CSV.text, CSV.rows[i], end, CSV.sep, k, cell, sizeof cell);
                 float cw = cui_measure_text(ui, i ? CUI_FONT_BODY : CUI_FONT_MEDIUM, KIT_FONT_SMALL, cell, -1).width + 20;
                 if (cw > w) w = cw;
             }
@@ -1158,10 +1191,10 @@ static void csv_preview(cui_ctx *ui, int64_t root, const char *path) {
         if (CSV.more) cui_box(ui, .width = CUI_FILL, .pad_x = 12, .pad_y = 4) { kit_text(ui, TRS(files_csv_first, TN("n", CSV.nrows)), .small = true, .tone = KIT_TONE_DIM); }
         cui_scroll(ui, .id = "csv-x", .width = CUI_FILL, .height = CUI_FILL, .horizontal = true) {
             cui_column(ui, .width = CUI_PX(total), .height = CUI_FILL) {
-                csv_row(ui, text, 0, true);   /* the header, kept on top */
+                csv_row(ui, 0, true);   /* the header, kept on top */
                 int first = 0, last = 0;
                 cui_virtual_list(ui, "csv-rows", CSV.nrows - 1, CSV_ROW, CUI_FILL, &first, &last) {
-                    for (int i = first; i < last; i++) { cui_push_id_int(ui, i); csv_row(ui, text, i + 1, false); cui_pop_id(ui); }
+                    for (int i = first; i < last; i++) { cui_push_id_int(ui, i); csv_row(ui, i + 1, false); cui_pop_id(ui); }
                 }
             }
         }
@@ -1228,7 +1261,7 @@ static void preview(cui_ctx *ui, int64_t root) {
         if (fs.kind == FILE_BINARY) { kit_empty(ui, TR(files_binary), CUI_ICON_FILE, TR(files_binary_desc), NULL); continue; }
         if (fs.kind == FILE_LARGE) { ui_editor_view(ui, root); continue; }
         const char *text = shown_text(root, F->path, &fs);
-        if (!text) { kit_skeleton_box(ui, "preview-wait", CUI_FILL, CUI_FILL, KIT_SKELETON_CODE, UI_CODE_LINE, KIT_AT_ONCE(cui_time(ui))); continue; }
+        if (!text) { kit_skeleton_box(ui, "preview-wait", CUI_FILL, CUI_FILL, KIT_SKELETON_CODE, UI_CODE_LINE, KIT_AT_ONCE(text_wait_since(ui))); continue; }
         if (json) {
             cui_scroll(ui, .id = "json-preview", .width = CUI_FILL, .height = CUI_FILL) { kit_json_view(ui, "json", text); }
         } else {

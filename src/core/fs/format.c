@@ -107,6 +107,6 @@ void yc_format(int64_t root, int seq, const char *rel, const char *text) {
     j->rel = yb_strdup(rel);
     j->text = yb_strdup(text);
     char *key = yb_printf("format:%s/%s", j->root, j->rel);
-    yb_sched(&(yb_task_opts){ .lane = YC_LANE_IO, .prio = YC_PRIO_VISIBLE, .key = key }, format_work, format_done, j);
+    yb_sched(&(yb_task_opts){ .lane = YC_LANE_RUN, .prio = YC_PRIO_VISIBLE, .key = key }, format_work, format_done, j);
     free(key);
 }

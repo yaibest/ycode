@@ -60,5 +60,5 @@
 
 - 单测：`test_changelog`（日志的解析、挑版本、什么时候算更新，仓库里的日志文件都读得出）、`test_version`（SemVer 的顺序）、`test_update`（minisign 2.0.1 签的真清单，别的钥匙、改一个字节、改可信注释都拒绝；解析的各种拒绝）、`test_store`（迁移前的备份、新数据库不打开）。
 - fuzz：`fuzz_update`（清单、签名、钥匙、版本比较）。
-- 端到端：`tools/test-update.sh`（macOS）：打包好的 app 复制一份、做一个标成 9.9.9 的新 app、临时钥匙签清单、本机 HTTPS 服务器（自签证书：`YCODE_HTTP=curl` 加 `YCODE_HTTP_CACERT`，2026-12-11 起请求走 core/net，系统的实现不能加证书）；自测 `YCODE_SELFTEST_UPDATE` 等对话框、下载、就绪后退出；检查磁盘上的 app 换成了 9.9.9 且签名完好。2026-12-10 实测一次通过，截图 `update-available`、`update-ready`。`tests/run.sh` 的第 28 组在有 `build-release/dist/YCode.app` 和 minisign 时跑它。
+- 端到端：`tools/test-update.sh`（macOS）：`YCODE_PACKAGE_SELFTEST=1 tools/package-macos.sh` 打的带自测的 app（`build-release-test/dist/`；给人用的包里没有自测，脚本遇到会直说）复制一份、做一个标成 9.9.9 的新 app、临时钥匙签清单、本机 HTTPS 服务器（自签证书：`YCODE_HTTP=curl` 加 `YCODE_HTTP_CACERT`，2026-12-11 起请求走 core/net，系统的实现不能加证书）；自测 `YCODE_SELFTEST_UPDATE` 等对话框、下载、就绪后退出；检查磁盘上的 app 换成了 9.9.9 且签名完好。2026-12-10 实测一次通过，截图 `update-available`、`update-ready`。不在全量里（2026-12-16 起），发版时照 `docs/release-runbook.md` 手动跑。
 - 测试用的环境变量：`YCODE_UPDATE_URL`（清单地址）、`YCODE_UPDATE_PUBKEY`（钥匙）、`YCODE_HTTP_CACERT`（证书，只有 curl 那种认；配 `YCODE_HTTP=curl`）、`YCODE_UPDATE_FIRST_MS`（第一次检查的延迟）、`YCODE_UPDATE_SELF`（任何构建都当成能自己更新）、`YCODE_UPDATE_NO_APPLY`（退出时不装）、`YCODE_NO_DB_BACKUP`。
