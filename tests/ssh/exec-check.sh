@@ -352,18 +352,19 @@ X=$!; sleep 1.4
 docker exec "$BOX" pkill -f sftp-server; wait $X
 grep -q core-srvf-lost "$W/x.txt" && ! grep -q '"left"' "$W/x.txt"; check "the connection cut on the way: said" $? "$(tail -1 "$W/x.txt")"
 [ -z "$(docker exec "$BOX" ls -A $Z | grep 'big\|part')" ]; check "... its part removed over another one" $? "$(docker exec "$BOX" ls -la $Z)"
+# (the small one may be over before both are said to be going; under the whole suite the big one takes a minute and more)
 B0=$(date +%s)
 OUT=$(steps <<E1
 sub srvxfers
 sendf CMD_SRV_FILE i1=1 s1=$F1 s2=$Z/big s3=$L/big
 sendf CMD_SRV_FILE i1=2 s1=$F1 s2=$Z/two s3=$L/two
-expectres srvxfers 10000 "going":2
-expectres srvxfers 90000 "going":0
+expectres srvxfers 10000 "id":4,
+expectres srvxfers 240000 "going":0
 sendf CMD_SRV_FILE i1=2 s1=$F1 s2=$Z/big s3=$L/two
 expectres srvxfers 20000 "exists":true
 sendf CMD_SRV_FILE i1=2 i2=1 s1=$F1 s2=$Z/big s3=$L/two
 expectres srvxfers 10000 "id":6,
-expectres srvxfers 90000 "going":0
+expectres srvxfers 240000 "going":0
 E1
 ); check "$MB MB sent, then fetched over another file (which first is not replaced)" $? "$(tail -2 <<<"$OUT")"
 M1=$(rss); echo "      ($MB MB each way in $(($(date +%s) - B0)) s, the core's memory $((M0 / 1024)) then $((M1 / 1024)) MB, ASan)"
