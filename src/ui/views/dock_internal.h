@@ -1,66 +1,71 @@
-/* What the project Dock's files share (batch 23): dock.c (the rail, the bottom Dock, their tiles), dockdrag.c (what is in
- * the Dock, a tile dragged), spacepop.c (a space's projects as a grid over it), dockdrop.c (where a dragged one goes). */
+/* What the project Dock's files share: dock.c (the rail, the bottom Dock, the strip's tiles), dockpanel.c (the projects by
+ * space: over the status bar, or out of the rail), dockdrag.c (what is in the Dock, a drag), dockdrop.c (where a dragged
+ * one goes), dockhint.c ("group by folder?"). docs/design/product/spaces.md SP3-SP6 */
 #ifndef UI_DOCK_INTERNAL_H
 #define UI_DOCK_INTERNAL_H
 #include "ui/ui_internal.h"
 #include "ui/views/dockdrop.h"
+#include "ui/views/threadlist_internal.h"   /* ui_paint_counts: a project's marks, the same as the list's */
 #include <ykit/tilefx.h>
 
-#define UI_DOCK_PROJECTS TILE_KEYS                          /* projects shown; past it they are not (the thread list has them all) */
-#define DOCK_ENTRIES (UI_DOCK_PROJECTS + YC_SPACES_MAX + 1)
+#define UI_DOCK_PROJECTS TILE_KEYS                         /* projects shown; past it they are not (the thread list has them all) */
 
-/* ---- what is in the Dock (dockdrag.c): with no space made every project; else the spaces' tiles and the projects in none,
- * or (PREF_DOCK_SPACES one) the space shown: its switch, its projects. While one is dragged, as if it were let go now ---- */
-enum { ENT_PROJECT = 0, ENT_SPACE, ENT_SWITCH };
-typedef struct { int kind; int64_t id; const ui_project *p; } dock_entry;   /* id: the project's, the space's (ENT_SWITCH: the one shown, 0 none) */
-int dock_entries(dock_entry *out, int *line);              /* at most DOCK_ENTRIES; line: the entry a line goes before, -1 none */
-int dock_projects(int64_t space, const ui_project **out, int cap);
-bool dock_one(void);                                       /* one space at a time */
-static inline int64_t dock_key(const dock_entry *e) { return e->kind == ENT_PROJECT ? e->id : e->kind == ENT_SPACE ? -2 * e->id : -1; }
+/* ---- what is in the Dock (dockdrag.c). While something is dragged, as if it were let go now ---- */
+bool dock_panel(void);                                     /* by space (spaces made, PREF_DOCK_SPACES); else one strip of every project */
+int dock_strip(const ui_project **out, int cap);           /* the strip's */
+int dock_spaces(int64_t *out);                             /* the panel's spaces, at most YC_SPACES_MAX */
+int dock_projects(int64_t space, const ui_project **out, int cap);   /* one's projects; 0 those in none */
 const ui_space_sum *dock_sums(void);                       /* ui_space_sums, once a frame's dock_frame */
 
-/* ---- gliding into a new place (dock.c) ---- */
-typedef struct { int64_t key; float at, off; uint64_t frame; } slide_mem;
-typedef struct { slide_mem m[DOCK_ENTRIES]; int n; } slide_book;   /* (bounded: a tile a project shown; past it the oldest goes) */
-float dock_slide(cui_ctx *ui, slide_book *b, int64_t key, float at, bool snap);
-float dock_ease_away(cui_ctx *ui, float v);
-void dock_entry_tile(cui_ctx *ui, const dock_entry *e, kit_tile *t, bool hovered, cui_color under);
+/* ---- tiles (dock.c) ---- */
+void dock_tile(cui_ctx *ui, const ui_project *p, kit_tile *t, bool hovered, cui_color under);         /* its animations noted too */
+void dock_space_tile(cui_ctx *ui, int64_t space, kit_tile *t, bool hovered, cui_color under);         /* a space as one tile (0: those in none) */
 void dock_tile_paint(cui_ctx *ui, const kit_tile *t, cui_rect r);   /* kit_tile_paint, a project group's edge above it */
-void dock_group_edge(cui_ctx *ui, const kit_tile *t, cui_rect r);   /* that edge alone, after its tile */
 int dock_project_menu(cui_ctx *ui, const ui_project *p);   /* UI_PICKED_* */
+int dock_own_menu(cui_ctx *ui, bool *add);                 /* what to add, the panel on or off. *add: a project, the caller's to do */
+
+#define DOCK_RAIL_TOP (KIT_TOP_INSET + KIT_TOP_BAR)         /* under the sidebar's top bar (the window's buttons are up there) */
+
+/* gliding into a new place: the strip's, in slots */
+typedef struct { int64_t key; float at, off; uint64_t frame; } slide_mem;
+typedef struct { slide_mem m[UI_DOCK_PROJECTS]; int n; } slide_book;   /* (bounded: a tile a project shown; past it the oldest goes) */
+float dock_slide(cui_ctx *ui, slide_book *b, int64_t key, float at, bool snap);
+float dock_ease_away(cui_ctx *ui, float v);                /* what is left this frame of a glide with v left the last */
 
 /* ---- dragging (dockdrag.c) ---- */
 void dock_frame(cui_ctx *ui);                              /* before anything of the Dock is built in a frame (any of them calls it) */
-void dock_put(int kind, int64_t id, int64_t space, cui_rect r);   /* a tile where it is this frame (DT_*): what a dragged one can go to */
-void dock_put_area(cui_rect r, bool vertical);             /* the Dock's rectangle: letting go in it counts */
-void dock_put_grid(cui_rect r, int64_t space);             /* the open grid's (space 0: the list of spaces) */
+void dock_put(int kind, int64_t id, int64_t space, cui_rect r);   /* where one is this frame (DT_*): what a dragged one can go to */
+void dock_put_area(cui_rect r, bool vertical, bool panel); /* the Dock's rectangle: letting go in it counts */
 void dock_press(cui_ctx *ui, bool space, int64_t id, cui_rect r);   /* the button went down on it, there */
 bool dock_held(void);                                      /* pressed, maybe dragged */
 bool dock_dragging(void);
+int64_t dock_dragged(bool space);                          /* the space, the project dragged; 0 none */
 bool dock_drag_is(bool space, int64_t id);                 /* that one is dragged */
 bool dock_dropped(void);                                   /* one let go this frame: its release is no click */
 bool dock_gap(bool space, int64_t id);                     /* its place kept empty: it is painted at the pointer, or on its way back */
-bool dock_lit(bool space, int64_t id);                     /* a drag rests on that tile: it would go into it, or a space be made of the two */
-bool dock_drag_escaped(void);                              /* Esc this frame ended a drag */
+bool dock_over(int kind, int64_t space);                   /* a project let go now: DROP_* there */
 int dock_test_drags(void);                                 /* drops that did something, since the last call */
 
-void dock_leave(void);                                     /* dock.c: gone somewhere from it: the bottom one goes down */
+/* ---- the panel (dockpanel.c): one, wherever it shows ---- */
+typedef struct { bool side; float width, room, wide; } dockpanel_at;   /* width: the most it may take across; room: the most it may be high;
+                                                            * side: one column of rows, wide 0..1: from the rail's icons to their names too */
+enum { DOCKPANEL_NONE = 0, DOCKPANEL_WENT, DOCKPANEL_ADD, DOCKPANEL_MENU, DOCKPANEL_DIALOG };   /* gone to a project; "add a project"; a
+                                                            * menu's item picked; one that opened a dialog */
+void dockpanel_layout(cui_ctx *ui, const dockpanel_at *at, float *w, float *h);   /* first in a frame: how large it is now */
+int dockpanel_build(cui_ctx *ui, const dockpanel_at *at, cui_rect r);   /* its content, in a box of that size laid out at r */
+void dockpanel_opened(bool field);                        /* it comes up: as high as it is now, the filter empty; field: the keyboard goes to it */
+void dockpanel_closed(void);
+bool dockpanel_menu(void);                                 /* a menu of it is open */
+bool dockpanel_busy(void);                                 /* that, a space's name being typed, one to be shown: it stays */
+bool dockpanel_has_esc(void);                              /* a name, the filter being typed: Esc is its own */
+bool dockpanel_reveal(int64_t space, bool name);   /* that space unfolded, in view; name: its name to be typed */
+const ui_project *dockpanel_nth(int place);                /* 1..: the project at that place, folded spaces left out */
 
-/* "group by folder?", over the Dock, once: many projects, no space made, folders to group by (spacepop.c) */
+void dockpanel_side(cui_ctx *ui, float rail);              /* the rail's: a layer from the window's left edge, `rail` wide now */
+void dockpanel_side_key(void);                             /* UI_K_DOCK: opens it, the filter with the keyboard; closes it */
+
+/* "group by folder?", over the Dock, once: many projects, no space made, folders to group by (dockhint.c) */
 void dockhint_at(cui_rect dock, bool beside);              /* the Dock is up, there: beside it (the rail) or above */
 bool dockhint_has(cui_vec2 m);
-
-/* ---- the grid over a space's tile (spacepop.c) ---- */
-#define DOCK_CELL_W 84.0f                                  /* (its height: spacepop.c, by the names in the grid) */
-#define DOCK_CELL_TOP KIT_TILE_CELL_TOP
-#define DOCK_CELL_ICON 40.0f
-void spacepop_show(cui_ctx *ui, int64_t space, bool list, cui_rect tile, bool beside, bool stay);   /* beside: at the tile's right (the rail);
-                                                           * list: the spaces to choose from (a drag's); stay: until the pointer has been on it */
-void spacepop_name(int64_t space);                         /* its name to be typed in it */
-void spacepop_tile(int64_t space, bool list, cui_rect tile);   /* each frame: where that tile is now (the grid's own only) */
-bool spacepop_open(void);
-int64_t spacepop_space(void);                              /* the open grid's, 0 none */
-void spacepop_close(void);
-bool spacepop_has(cui_vec2 m);                             /* the pointer on it */
-bool spacepop_busy(void);                                  /* its menu, a dialog of it or its name's field: the Dock stays */
+void dock_leave(void);                                     /* dock.c: gone somewhere from it: the bottom one goes down */
 #endif

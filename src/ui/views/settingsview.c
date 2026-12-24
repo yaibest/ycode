@@ -90,7 +90,7 @@ static const row_def ROWS[] = {
     { SET_PAGE_APPEARANCE, TR_settings_group_layout, TR_settings_dock, TR_settings_dock_bench_desc, PREF_DOCK_BENCH, CTL_SEGMENTED },
     { SET_PAGE_APPEARANCE, TR_settings_group_layout, TR_settings_dock_at, TR_settings_dock_at_desc, PREF_DOCK_AT, CTL_SEGMENTED },
     { SET_PAGE_APPEARANCE, TR_settings_group_layout, TR_settings_dock_tiles, TR_settings_dock_tiles_desc, PREF_DOCK_TILES, CTL_SEGMENTED },
-    { SET_PAGE_APPEARANCE, TR_settings_group_layout, TR_settings_dock_spaces, TR_settings_dock_spaces_desc, PREF_DOCK_SPACES, CTL_SEGMENTED },
+    { SET_PAGE_APPEARANCE, TR_settings_group_layout, TR_settings_dock_spaces, TR_settings_dock_spaces_desc, PREF_DOCK_SPACES, CTL_SWITCH },
     { SET_PAGE_APPEARANCE, TR_settings_group_layout, TR_settings_threads_shown, TR_settings_threads_shown_desc, PREF_THREADS_SHOWN, CTL_STEPPER },
     { SET_PAGE_APPEARANCE, TR_settings_group_interface, TR_settings_zoom, TR_settings_zoom_desc, PREF_UI_ZOOM, CTL_SELECT },
     { SET_PAGE_APPEARANCE, TR_settings_group_interface, TR_settings_animations, TR_settings_animations_desc, PREF_ANIMATIONS, CTL_SWITCH },
@@ -276,10 +276,6 @@ static int choice_labels(int pref, const char **out) {
     case PREF_DOCK_AT:
         out[0] = TR(settings_dock_at_status);
         out[1] = TR(settings_dock_at_composer);
-        return 2;
-    case PREF_DOCK_SPACES:
-        out[0] = TR(settings_dock_spaces_hover);
-        out[1] = TR(settings_dock_spaces_one);
         return 2;
     case PREF_DOCK_TILES:
         out[0] = TR(settings_dock_tiles_solid);

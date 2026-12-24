@@ -1,4 +1,4 @@
-## 空间：给项目分组（ui/spaces.c、views/spacedlg.c、views/spacepop.c）
+## 空间：给项目分组（ui/spaces.c、views/spacedlg.c、views/dockpanel.c）
 
 space-waiting = { $n } 个等你
 space-errors = { $n } 个出错
@@ -15,13 +15,14 @@ space-undo = 撤销
 space-none = 未分组
 space-all = 全部空间
 space-new = 新建空间…
-space-more = 更多
 space-rename = 改名…
 space-choose = 选择项目…
 space-disband = 解散
 space-move-to = 移到空间
 space-take-out = 移出空间
-space-drop-here = 把图标拖到这里
+space-drop-here = 把项目拖到这里
+space-drop-new = 拖到这里，新建空间
+space-more-projects = 还有 { $n } 个…
 space-new-title = 新建空间
 space-new-desc = 给几个项目起一个名字，放在一起。不改动磁盘上的任何东西。
 space-name-hint = 名字

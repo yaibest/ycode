@@ -42,9 +42,10 @@
  *     chrome.c    the window's frame (Winc's): the cards, top bars, view switch, status bar
  *     dock.c      the project Dock (batch 14): the projects as tiles, a rail beside the sidebar or along the status bar
  *                 (dock_internal.h: what these share)
- *     dockdrag.c  what is in the Dock (projects, spaces: batch 23), a tile dragged over it and the grid, the lifted tile
- *     dockdrop.c  where a dragged tile would go: a function of rectangles, a place and a time (no window; a unit test)
- *     spacepop.c  a space's projects as a grid of icons over its tile
+ *     dockpanel.c  the Dock's projects by space: a panel over the status bar, or the rail widened
+ *     dockdrag.c  what is in the Dock, a project or a space dragged in it, what is lifted
+ *     dockdrop.c  where a dragged one would go: a function of rectangles and a place (no window; a unit test)
+ *     dockhint.c  "group by folder?", over the Dock once
  *     spacedlg.c  the spaces' menus and dialogs: made, projects chosen, renamed, grouped by folder
  *     groupview.c  project groups (plan 26): made and changed, which member the views are on, the strip over the message box
  *     groupcommit.c  plan 26 step 3d: several members' changes committed at once, a commit in each
@@ -998,10 +999,11 @@ void ui_dock_composer_at(cui_ctx *ui, cui_rect r, bool selected);   /* composer.
 bool ui_dock_may_be_bottom(void);                    /* the layout's Dock setting allows the bottom one (the handle's setting shows) */
 bool ui_dock_test_bottom(int *tiles, float *width, bool *handle);   /* self test: open last frame; its tiles, width; the handle shown */
 bool ui_dock_test_hint(void);                        /* self test: "group by folder?" shown */
-void ui_dock_pop(cui_ctx *ui);                       /* spacepop.c: a space's grid, a layer over the Dock's */
+void dockhint(cui_ctx *ui);                          /* dockhint.c: "group by folder?", a layer over the Dock's */
 void ui_dock_lift(cui_ctx *ui);                      /* dockdrag.c: the dragged tile, the last layer */
-int64_t ui_dock_test_pop(cui_rect *r, int *n);       /* self test: the grid's space (0 not open), its place, cells laid out */
-bool ui_dock_test_pop_naming(void);
+int ui_dock_test_panel(cui_ctx *ui, cui_rect *r, float *wide);   /* self test: the Dock's panel: cells built last frame (0: it does not show), where, how wide the rail's is */
+bool ui_dock_test_naming(void);                      /* ... a space's name being typed in it */
+void ui_dock_test_filter(const char *text);          /* ... its filter as typed */
 cui_rect ui_dock_test_tile(int kind, int64_t id);    /* self test: a tile's place (dockdrop.h DT_*), w 0: not laid out */
 bool ui_dock_test_dragging(void);
 /* views/introview.c (plan 26 step 2) */

@@ -1,5 +1,5 @@
 /* Spaces in the window (batch 23, docs/design/product/spaces.md): the core's list (M.spaces), what the window keeps of its
- * own (the projects last used, which space the Dock and the thread list show), and the commands with what follows them.
+ * own (the projects last used, which space the thread list shows, which are folded), and the commands with what follows them.
  * With no space made nothing of this shows (ui_spaces_on false). */
 #ifndef UI_SPACES_H
 #define UI_SPACES_H
@@ -28,16 +28,15 @@ void ui_space_sum_text(const ui_space_sum *s, char *out, size_t cap);   /* "1 wa
 #define UI_RECENT_PROJECTS 256                /* past it the one used longest ago is forgotten */
 int ui_recent_projects(int64_t *out, int cap);   /* last first, those still there */
 bool ui_project_go_back(void);                /* UI_K_LAST_PROJECT: the project before this one, at the thread it showed */
-int64_t ui_space_last(int64_t space);         /* where going to it goes: its project last used, else its first needing the person, else its first; 0 empty */
 
 /* ---- which space shows ---- */
-int64_t ui_dock_space(void);                  /* "one at a time": the Dock's (0 the projects in none) */
-void ui_dock_space_go(int64_t space);         /* to it: its last project; an empty one shows, the project stays */
 #define UI_SPACES_ALL (-1)
 int64_t ui_list_space(void);                  /* the thread list's: UI_SPACES_ALL, 0, an id */
 void ui_list_space_set(int64_t space);
 bool ui_space_folded(int64_t space);          /* its section in the thread list (0 the projects in none) */
 void ui_space_fold(int64_t space, bool folded);
+bool ui_dock_folded(int64_t space);           /* its row in the Dock's panel */
+void ui_dock_fold(int64_t space, bool folded);
 bool ui_spaces_tidy_off(void);                /* the hint to group by folder: turned down, for good */
 void ui_spaces_tidy_dismiss(void);
 
@@ -46,7 +45,7 @@ enum { UI_SPACE_QUIET = 0,                    /* the caller asks for the answer 
        UI_SPACE_SAY,                          /* no caller waits: a refusal said */
        UI_SPACE_UNDO,                         /* ...and once made, an undo offered */
        UI_SPACE_OPEN,                         /* ...and once made, the Dock opens it (an empty one: drag projects in) */
-       UI_SPACE_NAME };                       /* ...both: made by dropping one project on another: its name to be typed, an undo */
+       UI_SPACE_NAME };                       /* ...both: made by letting a project go on "new space": its name to be typed, an undo */
 int ui_space_new(const char *name, const int64_t *ids, int n, int64_t before, int then);   /* its request number */
 int ui_space_rename(int64_t space, const char *name, int then);
 void ui_space_move(int64_t space, int64_t before);

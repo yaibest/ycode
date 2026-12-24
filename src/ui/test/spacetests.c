@@ -126,7 +126,9 @@ static bool dialogs_shut(cui_ctx *ui) {
 }
 static int in_space(int64_t s) { int n = 0; for (int i = 0; i < M.nprojects; i++) n += !M.projects[i].bot && ui_space_of(&M.projects[i]) == s; return n; }
 
-/* 40 projects added: 30 in "big", 6 in "small", 4 apart; made two spaces of the first two folders. True while at it */
+static int64_t nth_in(int64_t space, int k) { for (int i = 0; i < M.nprojects; i++) if (!M.projects[i].bot && ui_space_of(&M.projects[i]) == space && !k--) return M.projects[i].id; return 0; }
+
+/* projects added: `big` in "big", 6 in "small", 4 apart; made two spaces of the first two folders. True while at it */
 static bool two_spaces(const char *dir, int big, int64_t *b, int64_t *s) {
     static int step;
     static double at;
@@ -154,177 +156,205 @@ static bool two_spaces(const char *dir, int big, int64_t *b, int64_t *s) {
     }
 }
 
-/* SPACEDOCK (SP3, SP4): 40 projects, a space of 30, one of 6: the bottom Dock's tiles; resting on one, its grid (in the
- * window, only the cells in view); the pointer in it keeps it; a cell goes there and the Dock goes; a space's tile to its
- * last project; the first place's key; one space at a time: its projects and the switch, its menu; the rail in both; Esc
- * shuts the grid; the dialogs; disbanded and undone */
+/* a press at that place, the pointer resting on it first; true while at it */
+static bool press_at(cui_ctx *ui, cui_rect r, float fx);
+static void esc_key(cui_ctx *ui) { cui_input_key(ui, CUI_KEY_ESCAPE, true, 0); cui_input_key(ui, CUI_KEY_ESCAPE, false, 0); }
+
+#define BIG 56   /* more than the panel has room for, at either size */
+/* SPACEDOCK (SP3, SP4): 67 projects, a space of 56, one of 6, five in none. The bottom Dock is the panel: a row each, in
+ * the window, no more cells built than in view; "N more" shows the rest of its row; a row folds and unfolds by its name;
+ * a cell goes there and the Dock goes; the first place's key; the filter: a match chosen, Enter goes to it; Esc empties
+ * the filter, then shuts it. Off: one strip of them all. The rail: icons at rest, the pointer widens it, a cell goes
+ * there and it is narrow again. The dialogs; disbanded and undone */
 static bool dock_test(cui_ctx *ui) {
-    static int phase, bottom, small, large, kept, cell, back, key, one, rail, esc, dialogs, undone, tiles;
+    static int phase, bottom, more, fold, cell, key, found, esc, off, rail, wide, narrow, dialogs, undone, tiles;
     static int64_t big, few;
     static double at;
-    float w;
+    static int few_cells;
+    float w, k;
     bool handle;
-    int cells = 0;
     cui_rect r;
     bool up = ui_dock_test_bottom(&tiles, &w, &handle);
-    int64_t pop = ui_dock_test_pop(&r, &cells);
+    int cells = ui_dock_test_panel(ui, &r, &k);
+    #define TILE(kind, id) ui_dock_test_tile(kind, id)
     switch (phase) {
     case 0:
-        if (two_spaces(getenv("YCODE_SELFTEST_SPACEDOCK"), 30, &big, &few)) return true;
+        if (two_spaces(getenv("YCODE_SELFTEST_SPACEDOCK"), BIG, &big, &few)) return true;
         ui_pref_set(PREF_DOCK_IDE, 2);
-        ui_pref_set(PREF_DOCK_SPACES, 0);
+        ui_pref_set(PREF_DOCK_SPACES, 1);
         ui_pref_set(PREF_LAYOUT, LAYOUT_IDE);
         at = yb_now(); phase = 1; break;
     case 1:
         if (yb_now() - at < 0.4) break;
         ui_dock_key_open(ui); at = yb_now(); phase = 2; break;
     case 2:
-        if (STILL_WAITING(!up || tiles != 7 || ui_dock_test_tile(DT_SPACE, few).w <= 0, at, 10)) return true;
+        if (STILL_WAITING(!up || cells < 12 || TILE(DT_ROW, 0).w <= 0, at, 10)) return true;
         if (yb_now() - at < 0.5) break;
-        bottom = 1;
-        point(ui, ui_dock_test_tile(DT_SPACE, few));
-        at = yb_now(); phase = 3; break;
-    case 3:
-        point(ui, ui_dock_test_tile(DT_SPACE, few));
-        if (STILL_WAITING(pop != few || cells != 6, at, 5)) return true;
-        if (yb_now() - at < 0.8) break;
-        small = in_window(ui, r);
-        selftest_shot("spacedock-small");
-        phase = 4; at = yb_now(); break;
+        bottom = in_window(ui, r) && TILE(DT_ROW, big).w > 0 && TILE(DT_ROW, few).w > 0 && TILE(DT_CELL, id_at("/loose-3/lone")).w > 0;
+        few_cells = cells;
+        selftest_shot("spacedock-panel");
+        phase = 3; break;
+    case 3:   /* the big one's rest, by "N more": beside the last cell shown */
+        {
+            cui_rect v = { 0 };
+            for (int i = 0; i < BIG; i++) { cui_rect c = TILE(DT_CELL, nth_in(big, i)); if (c.w > 0) v = c; }
+            v.x += v.w + 2;
+            if (press_at(ui, v, 0.5f)) return true;
+        }
+        at = yb_now(); phase = 4; break;
     case 4:
-        point(ui, ui_dock_test_tile(DT_SPACE, big));
-        if (STILL_WAITING(pop != big || cells < 4, at, 5)) return true;
-        if (yb_now() - at < 0.8) break;
-        large = in_window(ui, r) && r.h < cui_viewport_size(ui).y - 100;
-        selftest_shot("spacedock-big");
-        phase = 5; at = yb_now(); break;
-    case 5:   /* into the grid: it stays, the Dock with it */
-        point(ui, ui_dock_test_tile(DT_CELL, id_at("/ycode-part-01")));
-        if (yb_now() - at < 0.8) break;
-        kept = up && pop == big;
-        selftest_shot("spacedock-cell");
-        phase = 6; break;
-    case 6: cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true); phase = 7; break;
-    case 7: cui_input_mouse_button(ui, CUI_MOUSE_LEFT, false); at = yb_now(); phase = 8; break;
+        if (STILL_WAITING(cells <= few_cells, at, 5)) return true;
+        if (yb_now() - at < 0.4) break;
+        more = in_window(ui, r);
+        selftest_shot("spacedock-more");
+        phase = 5; break;
+    case 5: ui_dock_fold(big, false); at = yb_now(); phase = 6; break;
+    case 6:   /* folded by its name, the one after it moves up, the panel as high as it was */
+        if (press_at(ui, TILE(DT_HEAD, big), 0.5f)) return true;
+        at = yb_now(); phase = 7; break;
+    case 7:
+        if (STILL_WAITING(!ui_dock_folded(big) || TILE(DT_CELL, nth_in(big, 0)).w > 0, at, 3)) return true;
+        if (yb_now() - at < 0.4) break;
+        fold = up && TILE(DT_CELL, nth_in(few, 0)).w > 0;
+        selftest_shot("spacedock-folded");
+        phase = 8; break;
     case 8:
-        if (STILL_WAITING(!shown_is(project_at("/ycode-part-01")) || up || pop, at, 5)) return true;
+        if (press_at(ui, TILE(DT_ROW, big), 0.6f)) return true;   /* (its icons: they unfold it too) */
+        at = yb_now(); phase = 9; break;
+    case 9:
+        if (STILL_WAITING(ui_dock_folded(big) || TILE(DT_CELL, nth_in(big, 1)).w <= 0, at, 3)) return true;
+        if (yb_now() - at < 0.4) break;
+        phase = 10; break;
+    case 10:   /* a cell: there, the Dock gone */
+        if (press_at(ui, TILE(DT_CELL, nth_in(big, 1)), 0.5f)) return true;
+        at = yb_now(); phase = 11; break;
+    case 11:
+        if (STILL_WAITING(!shown_is(model_project(nth_in(big, 1))) || up, at, 5)) return true;
         cell = 1;
+        ui_dock_fold(big, true);
+        ui_dock_project(1);   /* (the folded one left out: the first of the next) */
+        at = yb_now(); phase = 12; break;
+    case 12:
+        if (STILL_WAITING(!shown_is(model_project(nth_in(few, 0))), at, 5)) return true;
+        key = 1;
         cui_input_mouse_move(ui, 5, 300);
-        ui_dock_key_open(ui); at = yb_now(); phase = 9; break;
-    case 9:   /* the other space's tile clicked: to its first project (none used yet) */
+        ui_dock_key_open(ui); at = yb_now(); phase = 13; break;
+    case 13:
         if (STILL_WAITING(!up, at, 5)) return true;
         if (yb_now() - at < 0.5) break;
-        selftest_shot("spacedock-current");
-        point(ui, ui_dock_test_tile(DT_SPACE, few));
-        phase = 10; at = yb_now(); break;
-    case 10:
-        if (yb_now() - at < 0.15) break;
-        cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true); phase = 11; break;
-    case 11: cui_input_mouse_button(ui, CUI_MOUSE_LEFT, false); at = yb_now(); phase = 12; break;
-    case 12:
-        if (STILL_WAITING(ui_space_of(model_current_project()) != few || up, at, 5)) return true;
-        back = 1;
-        ui_dock_project(1);
-        at = yb_now(); phase = 13; break;
-    case 13:
-        if (STILL_WAITING(!shown_is(project_at("/ycode-part-01")), at, 5)) return true;
-        key = 1;
-        ui_pref_set(PREF_DOCK_SPACES, 1);
-        cui_input_mouse_move(ui, 5, 300);
-        ui_dock_key_open(ui); at = yb_now(); phase = 14; break;
+        cui_input_text(ui, "part-17"); at = yb_now(); phase = 14; break;   /* (the keyboard is the field's; the folded row opens for it) */
     case 14:
-        if (STILL_WAITING(!up || tiles != 31, at, 5)) return true;
-        if (yb_now() - at < 0.6) break;
-        selftest_shot("spacedock-one-big");
-        phase = 34; break;
-    case 34: ui_dock_space_go(few); at = yb_now(); phase = 15; break;
+        if (STILL_WAITING(TILE(DT_CELL, id_at("/ycode-part-17")).w <= 0, at, 5)) return true;
+        if (yb_now() - at < 0.4) break;
+        selftest_shot("spacedock-filter");
+        cui_input_key(ui, CUI_KEY_ENTER, true, 0); cui_input_key(ui, CUI_KEY_ENTER, false, 0);
+        at = yb_now(); phase = 15; break;
     case 15:
-        if (STILL_WAITING(tiles != 7, at, 5)) return true;
-        if (yb_now() - at < 0.4) break;
-        one = 1;
-        point(ui, ui_dock_test_tile(DT_SWITCH, few));
-        phase = 16; at = yb_now(); break;
+        if (STILL_WAITING(!shown_is(project_at("/ycode-part-17")) || up, at, 5)) return true;
+        found = ui_dock_folded(big);   /* (it opened for the filter alone) */
+        ui_dock_fold(big, false);
+        ui_dock_key_open(ui); at = yb_now(); phase = 16; break;
     case 16:
-        point(ui, ui_dock_test_tile(DT_SWITCH, few));
-        if (yb_now() - at < 0.3) break;
-        cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true); phase = 17; break;
-    case 17: cui_input_mouse_button(ui, CUI_MOUSE_LEFT, false); at = yb_now(); phase = 18; break;
-    case 18:
         if (yb_now() - at < 0.4) break;
-        one = one && up && ui_dock_test_menu_kept() > 0;
-        selftest_shot("spacedock-switch");
-        phase = 19; break;
+        cui_input_text(ui, "zz"); at = yb_now(); phase = 17; break;
+    case 17:
+        if (yb_now() - at < 0.2) break;
+        esc_key(ui); at = yb_now(); phase = 18; break;
+    case 18:
+        if (yb_now() - at < 0.3) break;
+        esc = up;
+        esc_key(ui); at = yb_now(); phase = 19; break;
     case 19:
-        cui_input_key(ui, CUI_KEY_ESCAPE, true, 0); cui_input_key(ui, CUI_KEY_ESCAPE, false, 0);
+        if (STILL_WAITING(up, at, 3)) return true;
+        ui_pref_set(PREF_DOCK_SPACES, 0);
+        ui_dock_key_open(ui); at = yb_now(); phase = 20; break;
+    case 20:   /* off: one strip */
+        if (STILL_WAITING(!up || tiles != BIG + 11 || TILE(DT_PROJECT, nth_in(few, 2)).w <= 0, at, 5)) return true;
+        if (yb_now() - at < 0.6) break;
+        off = 1;
+        selftest_shot("spacedock-strip");
+        phase = 21; break;
+    case 21:
+        ui_pref_set(PREF_DOCK_SPACES, 1);
         cui_input_mouse_move(ui, 500, 200);
         ui_pref_set(PREF_DOCK_IDE, 1);
-        at = yb_now(); phase = 20; break;
-    case 20:
-        if (STILL_WAITING(ui_dock_test_rail(ui) != 6, at, 5)) return true;
-        if (yb_now() - at < 0.6) break;
-        rail = 1;
-        selftest_shot("spacedock-rail-one");
-        phase = 21; break;
-    case 21: ui_pref_set(PREF_DOCK_SPACES, 0); at = yb_now(); phase = 22; break;
+        at = yb_now(); phase = 22; break;
     case 22:
-        if (STILL_WAITING(ui_dock_test_tile(DT_SPACE, big).w <= 0, at, 5)) return true;
-        point(ui, ui_dock_test_tile(DT_SPACE, big));
-        if (STILL_WAITING(pop != big, at, 5)) return true;
-        if (yb_now() - at < 1) break;
-        rail = rail && in_window(ui, r);
+        if (STILL_WAITING(cells < 8 || TILE(DT_CELL, nth_in(big, 2)).w <= 0, at, 5)) return true;
+        if (yb_now() - at < 0.8) break;
+        rail = k <= 0 && r.w <= 53;
         selftest_shot("spacedock-rail");
         phase = 23; break;
     case 23:
-        cui_input_mouse_move(ui, r.x + r.w / 2, r.y + 10);
-        cui_input_key(ui, CUI_KEY_ESCAPE, true, 0); cui_input_key(ui, CUI_KEY_ESCAPE, false, 0);
-        at = yb_now(); phase = 24; break;
+        cui_input_mouse_move(ui, 26, 200);
+        if (STILL_WAITING(k < 1, at, 5)) return true;
+        if (yb_now() - at < 1.2) break;
+        wide = in_window(ui, r) && r.w > 200;
+        selftest_shot("spacedock-rail-wide");
+        phase = 24; break;
     case 24:
-        if (STILL_WAITING(pop, at, 2)) return true;
-        esc = 1;
-        ui_space_new_open(id_at("/loose-1/lone"));
+        if (press_at(ui, TILE(DT_CELL, nth_in(big, 2)), 0.6f)) return true;
         at = yb_now(); phase = 25; break;
-    case 25: {
+    case 25:
+        if (STILL_WAITING(!shown_is(model_project(nth_in(big, 2))) || k > 0, at, 3)) return true;
+        if (yb_now() - at < 0.6) break;
+        narrow = k <= 0;   /* (the pointer still over it: it has to leave first) */
+        phase = 26; break;
+    case 26:
+        cui_input_mouse_move(ui, 500, 200);
+        ui_dock_fold(big, true);
+        ui_dock_key_open(ui); at = yb_now(); phase = 27; break;
+    case 27:
+        if (STILL_WAITING(k < 1, at, 3)) return true;
+        if (yb_now() - at < 0.5) break;
+        selftest_shot("spacedock-rail-folded");
+        esc_key(ui); at = yb_now(); phase = 28; break;
+    case 28:
+        if (STILL_WAITING(k > 0, at, 3)) return true;
+        ui_dock_fold(big, false);
+        ui_space_new_open(id_at("/loose-1/lone"));
+        at = yb_now(); phase = 29; break;
+    case 29: {
         int n = 0;
         if (yb_now() - at < 0.5) break;
         dialogs = ui_space_test_dialog(&n) == 1 && n == 1;
         selftest_shot("spacedock-new");
-        phase = 26; break;
+        phase = 30; break;
     }
-    case 26:
-        at = yb_now(); phase = 35; break;
-    case 35:
+    case 30: at = yb_now(); phase = 31; break;
+    case 31:
         if (STILL_WAITING(dialogs_shut(ui), at, 3)) return true;
         if (yb_now() - at < 0.5) break;
-        ui_space_choose_open(big); at = yb_now(); phase = 27; break;
-    case 27: {
+        ui_space_choose_open(big); at = yb_now(); phase = 32; break;
+    case 32: {
         int n = 0;
         if (yb_now() - at < 0.4) break;
-        dialogs = dialogs && ui_space_test_dialog(&n) == 1 && n == 30;
+        dialogs = dialogs && ui_space_test_dialog(&n) == 1 && n == BIG;
         selftest_shot("spacedock-choose");
-        phase = 28; break;
+        phase = 33; break;
     }
-    case 28: at = yb_now(); phase = 29; break;
-    case 29:
+    case 33: at = yb_now(); phase = 34; break;
+    case 34:
         if (STILL_WAITING(dialogs_shut(ui), at, 3)) return true;
         ui_space_disband(few);
-        at = yb_now(); phase = 30; break;
-    case 30:
+        at = yb_now(); phase = 35; break;
+    case 35:
         if (STILL_WAITING(M.nspaces != 1 || in_space(0) != 11, at, 5)) return true;
         if (yb_now() - at < 0.4) break;
         selftest_shot("spacedock-disbanded");
-        phase = 31; break;
-    case 31: ui_spaces_test_undo(); at = yb_now(); phase = 32; break;
-    case 32:
+        phase = 36; break;
+    case 36: ui_spaces_test_undo(); at = yb_now(); phase = 37; break;
+    case 37:
         few = space_named("小教");
         if (STILL_WAITING(!few || in_space(few) != 6 || M.spaces[1].id != few, at, 5)) return true;
-        undone = 1; phase = 33; break;
-    case 33: phase = 100; break;
+        undone = 1; phase = 100; break;
     default:
-        fprintf(stderr, "selftest: spacedock bottom=%d small=%d large=%d kept=%d cell=%d back=%d key=%d one=%d rail=%d esc=%d dialogs=%d undone=%d\n",
-                bottom, small, large, kept, cell, back, key, one, rail, esc, dialogs, undone);
+        fprintf(stderr, "selftest: spacedock bottom=%d more=%d fold=%d cell=%d key=%d found=%d esc=%d off=%d rail=%d wide=%d narrow=%d dialogs=%d undone=%d\n",
+                bottom, more, fold, cell, key, found, esc, off, rail, wide, narrow, dialogs, undone);
         fprintf(stderr, "selftest: spacedock build_ms=%.3f\n", ui_dock_test_build_ms());
         selftest_done("YCODE_SELFTEST_SPACEDOCK");
     }
+    #undef TILE
     return true;
 }
 
@@ -365,128 +395,138 @@ static bool drag(cui_ctx *ui, cui_rect from, cui_rect to, float fx, double rest,
     }
 }
 
-static int64_t nth_in(int64_t space, int k) { for (int i = 0; i < M.nprojects; i++) if (!M.projects[i].bot && ui_space_of(&M.projects[i]) == space && !k--) return M.projects[i].id; return 0; }
 
-/* SPACEDRAG (SP5), each row of the design's table, by the pointer: into a space's tile; on a lone one's middle: a space of
- * the two, its name to be typed, undone; rested on a space's tile, its grid opens, let go at a place in it; out of the
- * grid to the ones in none; to another space's tile; a space's tile before another; Esc; the rail; one at a time: on the
- * switch, a row of the list */
+/* SPACEDRAG (SP5), each row of the design's table, by the pointer: into another space, last (its empty part) and at a
+ * place; out to the ones in none; an empty space; the box for a new one: its name to be typed, undone; a space by its
+ * name before another; Esc; the last one in none taken out and put back by the foot; the rail: widened by the drag; the
+ * strip, with the panel off: the order, its space kept */
 static bool drag_test(cui_ctx *ui) {
-    static int phase, into, merged, named, unmade, opened, placed, out, other, spaces, esc, rail, listed;
-    static int64_t big, few, a, b, c, d;
+    static int phase, into, placed, out, made, named, unmade, spaces, esc, box, rail, stripped;
+    static int64_t big, few, a, b, c, d, moved;
     static double at;
     static int before;
     int tiles;
-    float w;
+    float w, k;
     bool handle, up = ui_dock_test_bottom(&tiles, &w, &handle);
-    cui_rect r;
-    int64_t pop = ui_dock_test_pop(&r, NULL);
+    ui_dock_test_panel(ui, NULL, &k);
     #define TILE(k, id) ui_dock_test_tile(k, id)
     switch (phase) {
     case 0:
         if (two_spaces(getenv("YCODE_SELFTEST_SPACEDRAG"), 8, &big, &few)) return true;
         a = id_at("/loose-0/lone"); b = id_at("/loose-1/lone"); c = id_at("/loose-2/lone"); d = id_at("/loose-3/lone");
         ui_pref_set(PREF_DOCK_IDE, 2);
+        ui_pref_set(PREF_DOCK_SPACES, 1);
         ui_pref_set(PREF_LAYOUT, LAYOUT_IDE);
         at = yb_now(); phase = 1; break;
     case 1:
         if (yb_now() - at < 0.4) break;
         ui_dock_key_open(ui); at = yb_now(); phase = 2; break;
     case 2:
-        if (STILL_WAITING(!up || TILE(DT_PROJECT, d).w <= 0, at, 10)) return true;
+        if (STILL_WAITING(!up || TILE(DT_CELL, d).w <= 0, at, 10)) return true;
         if (yb_now() - at < 0.4) break;
         phase = 3; break;
-    case 3:   /* into the space's tile, at once: last in it */
-        if (drag(ui, TILE(DT_PROJECT, a), TILE(DT_SPACE, few), 0.5f, 0.05, "spacedrag-into")) return true;
-        into = space_at("/loose-0/lone") == few && nth_in(few, 6) == a;
+    case 3:   /* on its name: in it (at the place it was led over on the way) */
+        if (drag(ui, TILE(DT_CELL, a), TILE(DT_HEAD, few), 0.5f, 0.3, "spacedrag-into")) return true;
+        into = space_at("/loose-0/lone") == few && up;
         phase = 4; break;
-    case 4:   /* two in none, rested: a space of them */
-        if (drag(ui, TILE(DT_PROJECT, b), TILE(DT_PROJECT, c), 0.5f, 0.75, "spacedrag-merge")) return true;
-        at = yb_now(); phase = 5; break;
-    case 5:
-        if (STILL_WAITING(M.nspaces != 3 || !ui_dock_test_pop_naming(), at, 3)) { return true; }
-        if (yb_now() - at < 0.4) break;
-        merged = space_at("/loose-1/lone") && space_at("/loose-1/lone") == space_at("/loose-2/lone");
-        named = 1;
-        selftest_shot("spacedrag-merged");
+    case 4:   /* on a cell: its place */
+        drag_still = true;
+        if (drag(ui, TILE(DT_CELL, b), TILE(DT_CELL, nth_in(few, 1)), 0.4f, 0.4, "spacedrag-place")) return true;
+        placed = space_at("/loose-1/lone") == few && nth_in(few, 1) == b;
+        phase = 5; break;
+    case 5:   /* out again, to the first in none */
+        drag_still = true;
+        if (drag(ui, TILE(DT_CELL, b), TILE(DT_CELL, nth_in(0, 0)), 0.4f, 0.3, "spacedrag-out")) return true;
+        out = !space_at("/loose-1/lone") && nth_in(0, 0) == b;
         phase = 6; break;
-    case 6:
-        cui_input_key(ui, CUI_KEY_ESCAPE, true, 0); cui_input_key(ui, CUI_KEY_ESCAPE, false, 0);
-        ui_spaces_test_undo(); at = yb_now(); phase = 7; break;
+    case 6: {   /* the foot's box: a space of it, its name to be typed. (Dragged up a little first: the box comes with the drag) */
+        cui_rect to = TILE(DT_NEW, 0);
+        if (to.w <= 0) to = (cui_rect){ TILE(DT_CELL, c).x, TILE(DT_CELL, c).y - 20, 100, 20 };
+        if (drag(ui, TILE(DT_CELL, c), to, 0.5f, 0.3, "spacedrag-new")) return true;
+        at = yb_now(); phase = 7; break;
+    }
     case 7:
+        if (STILL_WAITING(M.nspaces != 3 || !ui_dock_test_naming(), at, 3)) return true;
+        if (yb_now() - at < 0.5) break;
+        made = space_at("/loose-2/lone") && in_space(space_at("/loose-2/lone")) == 1 && up;
+        selftest_shot("spacedrag-named");
+        phase = 8; break;
+    case 8: cui_input_text(ui, "Mine"); phase = 9; break;
+    case 9: cui_input_key(ui, CUI_KEY_ENTER, true, 0); cui_input_key(ui, CUI_KEY_ENTER, false, 0); at = yb_now(); phase = 10; break;
+    case 10: {
+        const ui_space *s = ui_space_get(space_at("/loose-2/lone"));
+        if (STILL_WAITING(!s || !strstr(s->name, "Mine"), at, 3)) return true;
+        named = !ui_dock_test_naming();
+        ui_spaces_test_undo(); at = yb_now(); phase = 11; break;
+    }
+    case 11:
         if (STILL_WAITING(M.nspaces != 2, at, 3)) return true;
         if (yb_now() - at < 0.5) break;
-        unmade = !space_at("/loose-1/lone") && !space_at("/loose-2/lone") && up;
-        phase = 8; break;
-    case 8:   /* rested on a space's tile: its grid; then on to its first cell, let go there */
-        if (pop != few) { if (drag(ui, TILE(DT_PROJECT, b), TILE(DT_SPACE, few), 0.5f, 5, NULL)) { at = yb_now(); return true; } }
-        opened = pop == few;
-        drag_step = 2;
-        phase = 9; break;
-    case 9:
-        if (drag(ui, TILE(DT_PROJECT, b), TILE(DT_CELL, nth_in(few, 0)).w > 0 ? TILE(DT_CELL, nth_in(few, 0)) : (cui_rect){ r.x + 12, r.y + 46, 90, 98 }, 0.5f, 0.3, "spacedrag-place")) return true;
-        placed = space_at("/loose-1/lone") == few && nth_in(few, 0) == b && pop == few;
-        phase = 10; break;
-    case 10:   /* out of the grid, to the right of the last in none */
-        if (drag(ui, TILE(DT_CELL, b), TILE(DT_PROJECT, d), 0.95f, 0.1, "spacedrag-out")) return true;
-        out = !space_at("/loose-1/lone");
-        at = yb_now(); phase = 11; break;
-    case 11:   /* the grid again; one of it to the other space's tile */
-        if (pop != few) { point(ui, TILE(DT_SPACE, few)); if (STILL_WAITING(true, at, 5)) return true; }
-        if (yb_now() - at < 0.8) break;
+        unmade = !space_at("/loose-2/lone") && up;
         phase = 12; break;
-    case 12:
-        if (drag(ui, TILE(DT_CELL, a), TILE(DT_SPACE, big), 0.5f, 0.05, NULL)) return true;
-        other = space_at("/loose-0/lone") == big;
-        phase = 13; break;
-    case 13:   /* the second space's tile before the first */
+    case 12:   /* the second space before the first, by its name */
         drag_still = true;
-        if (drag(ui, TILE(DT_SPACE, few), TILE(DT_SPACE, big), 0.4f, 0.1, "spacedrag-spaces")) return true;
+        if (drag(ui, TILE(DT_HEAD, few), (cui_rect){ TILE(DT_ROW, big).x, TILE(DT_ROW, big).y, 200, 20 }, 0.4f, 0.4, "spacedrag-spaces")) return true;
         spaces = M.spaces[0].id == few && M.spaces[1].id == big;
         before = in_space(0);
-        phase = 14; break;
-    case 14:   /* Esc while over a space's tile: nothing */
-        if (drag_step < 10) { drag(ui, TILE(DT_PROJECT, c), TILE(DT_SPACE, big), 0.5f, 5, NULL); return true; }
-        cui_input_key(ui, CUI_KEY_ESCAPE, true, 0); cui_input_key(ui, CUI_KEY_ESCAPE, false, 0);
-        drag_step = 0; at = yb_now(); phase = 15; break;
-    case 15:
+        phase = 13; break;
+    case 13:   /* Esc while over another space: nothing */
+        if (drag_step < 10) { drag(ui, TILE(DT_CELL, c), TILE(DT_HEAD, big), 0.5f, 5, NULL); return true; }
+        esc_key(ui);
+        drag_step = 0; at = yb_now(); phase = 14; break;
+    case 14:
         if (yb_now() - at < 0.3) break;
         cui_input_mouse_button(ui, CUI_MOUSE_LEFT, false);
-        at = yb_now(); phase = 16; break;
-    case 16:
+        at = yb_now(); phase = 15; break;
+    case 15: {
         if (yb_now() - at < 0.4) break;
-        esc = in_space(0) == before && !space_at("/loose-2/lone") && up && !ui_dock_test_dragging();
+        esc = in_space(0) == before && !space_at("/loose-2/lone") && up && !ui_dock_test_dragging() && !ui_dock_folded(big);   /* (letting go was no click on the name under it) */
+        int64_t ids[YC_SPACE_IDS];   /* every one in a space: no row for those in none, the foot takes one out */
+        int n = 0;
+        for (int i = 0; i < M.nprojects; i++) if (!M.projects[i].bot && ui_space_of(&M.projects[i]) != few) ids[n++] = M.projects[i].id;
+        ui_space_set(big, ids, n);
+        at = yb_now(); phase = 16; break;
+    }
+    case 16:
+        if (STILL_WAITING(in_space(0) || TILE(DT_ROW, 0).w > 0, at, 3)) return true;
+        if (yb_now() - at < 0.4) break;
+        moved = nth_in(few, 0);
+        phase = 17; break;
+    case 17: {
+        cui_rect to = TILE(DT_ROW, 0);
+        if (to.w <= 0) to = (cui_rect){ TILE(DT_CELL, moved).x, TILE(DT_CELL, moved).y - 20, 100, 20 };
+        if (drag(ui, TILE(DT_CELL, moved), to, 0.5f, 0.4, "spacedrag-foot")) return true;
+        box = ui_space_of(model_project(moved)) == 0 && in_space(0) == 1;
         cui_input_mouse_move(ui, 500, 200);
         ui_pref_set(PREF_DOCK_IDE, 1);
-        at = yb_now(); phase = 17; break;
-    case 17:
-        if (STILL_WAITING(ui_dock_test_rail(ui) < 5, at, 5)) return true;
+        at = yb_now(); phase = 18; break;
+    }
+    case 18:
+        if (STILL_WAITING(TILE(DT_CELL, nth_in(few, 0)).w <= 0 || TILE(DT_CELL, nth_in(few, 0)).x > 1, at, 5)) return true;
         if (yb_now() - at < 1.2) break;
-        phase = 18; break;
-    case 18:   /* the rail: rested on a space, its grid beside it */
-        if (pop != big) { if (drag(ui, TILE(DT_PROJECT, c), TILE(DT_SPACE, big), 0.5f, 5, NULL)) return true; }
-        drag_step = 2; phase = 19; break;
-    case 19:
-        if (drag(ui, TILE(DT_PROJECT, c), TILE(DT_CELL, nth_in(big, 1)), 0.5f, 0.3, "spacedrag-rail")) return true;
-        rail = space_at("/loose-2/lone") == big && (nth_in(big, 1) == c || nth_in(big, 2) == c);   /* (the cell aimed at moved aside: before it, or after) */
-        ui_pref_set(PREF_DOCK_SPACES, 1);
-        ui_dock_space_go(few);
+        moved = nth_in(few, 0);
+        phase = 19; break;
+    case 19:   /* the rail: an icon to the other space's first */
+        drag_still = true;
+        if (drag(ui, (cui_rect){ 0, TILE(DT_CELL, moved).y, 52, TILE(DT_CELL, moved).h }, (cui_rect){ 0, TILE(DT_CELL, nth_in(big, 0)).y, 52, TILE(DT_CELL, nth_in(big, 0)).h }, 0.5f, 0.5, "spacedrag-rail")) return true;
+        rail = ui_space_of(model_project(moved)) == big && (nth_in(big, 0) == moved || nth_in(big, 1) == moved);   /* (the one aimed at moved aside: before it, or after) */
+        ui_pref_set(PREF_DOCK_SPACES, 0);
         cui_input_mouse_move(ui, 500, 200);
         at = yb_now(); phase = 20; break;
     case 20:
-        if (STILL_WAITING(TILE(DT_SWITCH, few).w <= 0, at, 5)) return true;
+        if (STILL_WAITING(TILE(DT_PROJECT, M.projects[0].id).w <= 0 || TILE(DT_PROJECT, M.projects[2].id).w <= 0, at, 5)) return true;
         if (yb_now() - at < 0.6) break;
+        moved = M.projects[0].id;
+        before = (int)ui_space_of(&M.projects[0]);
         phase = 21; break;
-    case 21:   /* on the switch: the list of spaces; its second row */
-        if (TILE(DT_SPACE, big).w <= 0) { if (drag(ui, TILE(DT_PROJECT, nth_in(few, 2)), TILE(DT_SWITCH, few), 0.5f, 5, NULL)) { d = nth_in(few, 2); return true; } }
-        drag_step = 2; phase = 22; break;
-    case 22:
-        if (drag(ui, (cui_rect){ 0 }, TILE(DT_SPACE, big), 0.5f, 0.3, "spacedrag-list")) return true;
-        listed = ui_space_of(model_project(d)) == big;
-        phase = 23; break;
+    case 21:   /* one strip: the third's place, its space as it was */
+        drag_still = true;
+        if (drag(ui, TILE(DT_PROJECT, M.projects[0].id == moved ? moved : 0), TILE(DT_PROJECT, M.projects[2].id), 0.5f, 0.3, "spacedrag-strip")) return true;
+        stripped = M.projects[2].id == moved && ui_space_of(&M.projects[2]) == before;
+        phase = 100; break;
     default:
-        fprintf(stderr, "selftest: spacedrag into=%d merged=%d named=%d unmade=%d opened=%d placed=%d out=%d other=%d spaces=%d esc=%d rail=%d listed=%d\n",
-                into, merged, named, unmade, opened, placed, out, other, spaces, esc, rail, listed);
+        fprintf(stderr, "selftest: spacedrag into=%d placed=%d out=%d made=%d named=%d unmade=%d spaces=%d esc=%d box=%d rail=%d strip=%d\n",
+                into, placed, out, made, named, unmade, spaces, esc, box, rail, stripped);
         selftest_done("YCODE_SELFTEST_SPACEDRAG");
     }
     #undef TILE

@@ -1,4 +1,4 @@
-## Spaces: the projects in groups (ui/spaces.c, views/spacedlg.c, views/spacepop.c)
+## Spaces: the projects in groups (ui/spaces.c, views/spacedlg.c, views/dockpanel.c)
 
 space-waiting = { $n } waiting
 space-errors = { $n } failed
@@ -15,13 +15,14 @@ space-undo = Undo
 space-none = Not grouped
 space-all = All spaces
 space-new = New space…
-space-more = More
 space-rename = Rename…
 space-choose = Choose projects…
 space-disband = Disband
 space-move-to = Move to space
 space-take-out = Take out of its space
-space-drop-here = Drag icons in here
+space-drop-here = Drag projects in here
+space-drop-new = Let go here for a new space
+space-more-projects = { $n } more…
 space-new-title = New space
 space-new-desc = A name for a few projects together. Nothing on the disk changes.
 space-name-hint = Name

@@ -200,15 +200,15 @@ spaces() {   # spaces <NAME> <size> <the line it must say>
 }
 # PROJJUMP (SP8): "#" finds one of 40 projects; a plain query lists projects after the files; back to the last project
 spaces PROJJUMP 1100x600 "selftest: projjump found=1 went=1 back=1 again=1 after=1 order=1 ms=1"
-# SPACEDOCK (SP3, SP4): 40 projects, a space of 30, one of 6: the Dock's tiles, the grid over one, both modes, both Docks
+# SPACEDOCK (SP3, SP4): 67 projects, a space of 56, one of 6: the Dock's panel, its filter, folding; off, one strip; the rail
 # SPACELIST (SP7): the thread list with spaces and the activity at its foot
 # SPACEMENU (SP7): the IDE's project button: by space, a search
 # SPACEDRAG (SP5): each row of the table by the pointer; SPACETIDY (SP6): the hint, by folder, a new one's space
 for size in 1100x600 900x700; do
-    spaces SPACEDOCK $size "selftest: spacedock bottom=1 small=1 large=1 kept=1 cell=1 back=1 key=1 one=1 rail=1 esc=1 dialogs=1 undone=1"
+    spaces SPACEDOCK $size "selftest: spacedock bottom=1 more=1 fold=1 cell=1 key=1 found=1 esc=1 off=1 rail=1 wide=1 narrow=1 dialogs=1 undone=1"
     spaces SPACELIST $size "selftest: spacelist acts=1 once=1 see=1 least=1 in=1 lower=1 stays=1 named=1 held=1 still=1 fold=1 alone=1 more=1 found=1 chosen=1 answered=1"
     spaces SPACEMENU $size "selftest: spacemenu listed=1 some=1 found=1 went=1"
-    spaces SPACEDRAG $size "selftest: spacedrag into=1 merged=1 named=1 unmade=1 opened=1 placed=1 out=1 other=1 spaces=1 esc=1 rail=1 listed=1"
+    spaces SPACEDRAG $size "selftest: spacedrag into=1 placed=1 out=1 made=1 named=1 unmade=1 spaces=1 esc=1 box=1 rail=1 strip=1"
 done
 spaces SPACETIDY 1100x600 "selftest: spacetidy hint=1 groups=1 made=1 gone=1 beside=1 in=1"
 # PANEDRAG (plan 27): every edge between the sidebar's sections dragged, in the three layouts

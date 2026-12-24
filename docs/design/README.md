@@ -73,7 +73,7 @@ macOS 上功能面已经很宽，已有基准的路径（启动、长对话、�
 | 项目组：一个产品由几个项目组成，是带成员名单的特殊项目，和空间是两样东西；主会话挑项目、定接口约定、直接派活，用户只看最终结果；看代码和查资料派“跑腿”的去做；每个项目记一份介绍；会话默认完全访问，介绍存在 ycode 里（设计写成；试验和真实仓库上的对比做完：派活不当默认；跑腿、项目介绍、项目组的数据和界面写完） | 12-23 | [`group/group.md`](group/group.md) |
 | 布局拆成三层：组件、容器（分栏、区块栈、标签宿主、浮层）、预设（几何树静态数据 + 行为策略）；树不开放给用户；先重构再加布局，重构前后 A、C 截图逐像素一致 | 12-09 | [`product/layout-composition.md`](product/layout-composition.md) |
 | 第三种布局“工作台”：左栏 Bots + 当前项目的会话 + 文件/搜索/Git，主区对话 + 右侧编辑区（自动开合），Dock 必需；会话列表不加“所有项目”开关；C 保留且仍是默认 | 12-09 | [`product/layout-bench.md`](product/layout-bench.md) |
-| 空间（给项目分组）：一个项目最多在一个空间，数据归 core；Dock 两种模式由用户选（悬浮弹图标网格 / 只看一个）；图标拖进空间、停在另一个图标上新建；会话布局切换空间，底部“动态”列所有空间 | 12-23 | [`product/spaces.md`](product/spaces.md) |
+| 空间（给项目分组）：一个项目最多在一个空间，数据归 core；Dock 是按空间分行的项目面板，设置里能关成一条（12-24 改）；拖进空间、拖进框里新建；会话布局切换空间，底部“动态”列所有空间 | 12-23 | [`product/spaces.md`](product/spaces.md) |
 | 用量统计扫本机所有 CLI 的日志（增量索引、按小时汇总）；额度由 CLI 自己报或用档案的 key 查，不读任何 CLI 的登录凭据；Gemini CLI 不做，以 agy 为准 | 12-08 | [`product/usage.md`](product/usage.md) |
 | os 网络层单独设计：只有 core 上网；HTTP 和 WebSocket 一个接口，macOS NSURLSession、Windows WinHTTP、Linux curl 子进程；流式、背压、等网络不占线程；现有七处 curl 迁过去；局域网 http 按档案开关放行、环境变量代理优先、代理只用系统身份认证、macOS 的 WebSocket 改 NSURLSession（HTTP 和 macOS、Windows 的 WebSocket 12-11 已做，`docs/network.md`） | 12-11 | [`os/network.md`](os/network.md) |
 | 模型 API 客户端：文本任务（翻译、提交信息）可以直连档案的 OpenAI Chat Completions / Anthropic Messages 端点，不起 CLI；会话仍只由 CLI 驱动；不借用 CLI 的订阅登录；仅直连的端点不是 agent；用量记进统计（12-12 定并做完） | 12-11 | [`agent/api-client.md`](agent/api-client.md) |

@@ -11,15 +11,14 @@
 #define UNDO_SECONDS 8.0f
 #define WAITS 8                /* commands whose answer something follows; past them the oldest is let go (it just says nothing) */
 
+typedef struct { int64_t id[YC_SPACES_MAX + 1]; int n; } folds;   /* (0 the projects in none) */
+
 static struct {
     struct { int64_t project, thread; } recent[UI_RECENT_PROJECTS];
     int nrecent;
-    int64_t current, current_space;    /* the project shown last frame, the space it was in */
-    int64_t dock;
     bool list_set;
     int64_t list;                      /* ui_list_space, when list_set */
-    int64_t folded[YC_SPACES_MAX + 1];
-    int nfolded;
+    folds list_folds, dock_folds;      /* the spaces folded in the thread list, in the Dock */
     bool tidy_off;
     int seq;
     struct { int seq, then, result; int64_t space; bool came; } wait[WAITS];
@@ -112,39 +111,11 @@ bool ui_project_go_back(void) {
     return false;
 }
 
-int64_t ui_space_last(int64_t space) {
-    for (int i = 0; i < W.nrecent; i++) {
-        const ui_project *p = model_project(W.recent[i].project);
-        if (p && !p->bot && ui_space_of(p) == space) return p->id;
-    }
-    int64_t first = 0;
-    for (int i = 0; i < M.nprojects; i++) {
-        const ui_project *p = &M.projects[i];
-        if (p->bot || ui_space_of(p) != space) continue;
-        if (p->sum_waiting || p->sum_error) return p->id;
-        if (!first) first = p->id;
-    }
-    return first;
-}
-
 /* ---- which space shows ---- */
 
 static bool any_in(int64_t space) {
     for (int i = 0; i < M.nprojects; i++) if (!M.projects[i].bot && ui_space_of(&M.projects[i]) == space) return true;
     return false;
-}
-
-int64_t ui_dock_space(void) {
-    if (!ui_spaces_on()) return 0;
-    if (W.dock ? ui_space_get(W.dock) != NULL : any_in(0)) return W.dock;
-    int64_t s = ui_space_of(model_current_project());   /* (gone, or nothing left in none) */
-    return s || any_in(0) ? s : M.spaces[0].id;
-}
-
-void ui_dock_space_go(int64_t space) {
-    int64_t p = ui_space_last(space);
-    W.dock = space;
-    if (p) { ui_open_project(p); W.current = p; W.current_space = space; }
 }
 
 int64_t ui_list_space(void) {
@@ -154,18 +125,23 @@ int64_t ui_list_space(void) {
 
 void ui_list_space_set(int64_t space) { W.list = space; W.list_set = space != UI_SPACES_ALL; }
 
-bool ui_space_folded(int64_t space) {
-    for (int i = 0; i < W.nfolded; i++) if (W.folded[i] == space) return true;
+static bool folds_has(const folds *f, int64_t space) {
+    for (int i = 0; i < f->n; i++) if (f->id[i] == space) return true;
     return false;
 }
 
-void ui_space_fold(int64_t space, bool folded) {
+static void folds_set(folds *f, int64_t space, bool folded) {
     int n = 0;
-    for (int i = 0; i < W.nfolded; i++)   /* (those of spaces gone are let go here) */
-        if (W.folded[i] != space && (!W.folded[i] || ui_space_get(W.folded[i]))) W.folded[n++] = W.folded[i];
-    W.nfolded = n;
-    if (folded && n < YC_SPACES_MAX + 1) W.folded[W.nfolded++] = space;
+    for (int i = 0; i < f->n; i++)   /* (those of spaces gone are let go here) */
+        if (f->id[i] != space && (!f->id[i] || ui_space_get(f->id[i]))) f->id[n++] = f->id[i];
+    f->n = n;
+    if (folded && n < YC_SPACES_MAX + 1) f->id[f->n++] = space;
 }
+
+bool ui_space_folded(int64_t space) { return folds_has(&W.list_folds, space); }
+void ui_space_fold(int64_t space, bool folded) { folds_set(&W.list_folds, space, folded); }
+bool ui_dock_folded(int64_t space) { return folds_has(&W.dock_folds, space); }
+void ui_dock_fold(int64_t space, bool folded) { folds_set(&W.dock_folds, space, folded); }
 
 bool ui_spaces_tidy_off(void) { return W.tidy_off; }
 void ui_spaces_tidy_dismiss(void) { W.tidy_off = true; }
@@ -314,8 +290,6 @@ void ui_spaces_frame(cui_ctx *ui) {
             if (!W.nrecent || W.recent[0].project != p->id) used(p->id, th);
             else W.recent[0].thread = th;
         }
-        int64_t s = ui_space_of(p);
-        if (p->id != W.current || s != W.current_space) { W.current = p->id; W.current_space = s; W.dock = s; }
     }
     undo_frame(ui);
 }
@@ -328,6 +302,21 @@ void ui_spaces_reset(void) {
 }
 
 /* ---- the window's state (session.c) ---- */
+
+static void folds_save(yyjson_mut_doc *d, yyjson_mut_val *root, const char *key, const folds *f) {
+    if (!f->n) return;
+    yyjson_mut_val *a = yyjson_mut_arr(d);
+    for (int i = 0; i < f->n; i++) yyjson_mut_arr_add_int(d, a, f->id[i]);
+    yyjson_mut_obj_add_val(d, root, key, a);
+}
+
+static void folds_load(yyjson_val *root, const char *key, folds *f) {
+    size_t idx, max;
+    yyjson_val *o;
+    f->n = 0;
+    yyjson_arr_foreach(yyjson_obj_get(root, key), idx, max, o)
+        if (yyjson_is_int(o) && f->n < YC_SPACES_MAX + 1) f->id[f->n++] = yyjson_get_sint(o);
+}
 
 void ui_spaces_save(yyjson_mut_doc *d, yyjson_mut_val *root) {
     if (W.nrecent) {
@@ -343,18 +332,15 @@ void ui_spaces_save(yyjson_mut_doc *d, yyjson_mut_val *root) {
         yyjson_mut_obj_add_val(d, root, "recent_projects", a);
     }
     if (W.list_set) yyjson_mut_obj_add_int(d, root, "list_space", W.list);
-    if (W.nfolded) {
-        yyjson_mut_val *a = yyjson_mut_arr(d);
-        for (int i = 0; i < W.nfolded; i++) yyjson_mut_arr_add_int(d, a, W.folded[i]);
-        yyjson_mut_obj_add_val(d, root, "spaces_folded", a);
-    }
+    folds_save(d, root, "spaces_folded", &W.list_folds);
+    folds_save(d, root, "dock_folded", &W.dock_folds);
     if (W.tidy_off) yyjson_mut_obj_add_bool(d, root, "spaces_tidy_off", true);
 }
 
 void ui_spaces_load(yyjson_val *root) {
     size_t idx, max;
     yyjson_val *o;
-    W.nrecent = W.nfolded = 0;
+    W.nrecent = 0;
     yyjson_arr_foreach(yyjson_obj_get(root, "recent_projects"), idx, max, o) {
         const char *path = yyjson_get_str(yyjson_obj_get(o, "path"));
         for (int i = 0; path && i < M.nprojects && W.nrecent < UI_RECENT_PROJECTS; i++) {
@@ -366,7 +352,7 @@ void ui_spaces_load(yyjson_val *root) {
     }
     yyjson_val *l = yyjson_obj_get(root, "list_space");
     if (yyjson_is_int(l)) ui_list_space_set(yyjson_get_sint(l));
-    yyjson_arr_foreach(yyjson_obj_get(root, "spaces_folded"), idx, max, o)
-        if (yyjson_is_int(o) && W.nfolded < YC_SPACES_MAX + 1) W.folded[W.nfolded++] = yyjson_get_sint(o);
+    folds_load(root, "spaces_folded", &W.list_folds);
+    folds_load(root, "dock_folded", &W.dock_folds);
     W.tidy_off = yyjson_get_bool(yyjson_obj_get(root, "spaces_tidy_off"));
 }

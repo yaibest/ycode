@@ -1,101 +1,67 @@
-/* Where a dragged tile goes (dockdrop.h). */
+/* Where something dragged over the Dock goes (dockdrop.h). */
 #include "ui/views/dockdrop.h"
 #include <math.h>
 
 static bool inside(cui_rect r, float x, float y) { return r.w > 0 && x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h; }
 
-/* an id of what it rests on, of its kind: a project and a space of one number are two */
-static int64_t on_of(const drop_tile *t) { return t->id * 4 + (t->kind == DT_SPACE ? 1 : t->kind == DT_SWITCH ? 2 : 0) + 4; }
+static bool among(const drop_tile *t, int kind, int64_t space) { return t->kind == kind && (kind != DT_CELL || t->space == space); }
 
-static bool of_dock(int kind) { return kind != DT_CELL; }
-
-/* the next project after i in the same place (not the dragged one), 0 none */
-static int64_t next_of(const drop_in *in, int i, int kind) {
-    for (int k = i + 1; k < in->n; k++) if (in->t[k].kind == kind && in->t[k].id != in->id) return in->t[k].id;
+/* the next one after i in the same place (not the dragged one), 0 none */
+static int64_t next_of(const drop_in *in, int i) {
+    const drop_tile *t = &in->t[i];
+    for (int k = i + 1; k < in->n; k++) if (among(&in->t[k], t->kind, t->space) && in->t[k].id != in->id) return in->t[k].id;
     return 0;
 }
 
-static int place_of(const drop_in *in, int kind) {   /* the dragged one's own place among them, -1 it is not there */
-    for (int i = 0; i < in->n; i++) if (in->t[i].kind == kind && in->t[i].id == in->id) return i;
-    return -1;
-}
-
 /* taking i's place: the others between shift towards the place it leaves (from elsewhere: before i) */
-static int64_t slot_before(const drop_in *in, int i, int kind) {
-    int from = place_of(in, kind);
-    return from >= 0 && from < i ? next_of(in, i, kind) : in->t[i].id;
+static int64_t slot_before(const drop_in *in, int i) {
+    for (int k = 0; k < i; k++) if (among(&in->t[k], in->t[i].kind, in->t[i].space) && in->t[k].id == in->id) return next_of(in, i);
+    return in->t[i].id;
 }
 
-drop_out dock_drop(const drop_in *in) {
-    drop_out o = { DROP_NONE, 0, 0, 0, 0 };
-    bool grid = !in->space && inside(in->grid, in->x, in->y), dock = !grid && inside(in->dock, in->x, in->y);
-    /* the tile it is on: in the grid its cell; in the Dock the nearest along it (the gaps between are the nearest's) */
+static drop_out strip(const drop_in *in) {   /* the nearest tile along it (the gaps between are the nearest's) */
     int hit = -1;
     float best = 0;
     for (int i = 0; i < in->n; i++) {
         const drop_tile *t = &in->t[i];
-        if (t->kind == DT_CELL ? !grid : grid) {
-            if (!(grid && of_dock(t->kind) && inside(t->r, in->x, in->y) && t->kind == DT_SPACE)) continue;   /* (the list's rows lie in the grid's rectangle) */
-        }
-        if (inside(t->r, in->x, in->y)) { hit = i; break; }
-        if (!dock || !of_dock(t->kind)) continue;
-        float mid = in->vertical ? t->r.y + t->r.h / 2 : t->r.x + t->r.w / 2, len = in->vertical ? t->r.h : t->r.w;
-        float d = fabsf((in->vertical ? in->y : in->x) - mid) - len / 2;
+        if (t->kind != DT_PROJECT) continue;
+        float d = in->vertical ? fabsf(in->y - (t->r.y + t->r.h / 2)) - t->r.h / 2 : fabsf(in->x - (t->r.x + t->r.w / 2)) - t->r.w / 2;
         if (hit < 0 || d < best) { hit = i; best = d; }
     }
-    bool direct = hit >= 0 && inside(in->t[hit].r, in->x, in->y);
-    if (in->space) {   /* a space's tile: among the spaces only */
-        if (!dock) return o;
-        o.kind = DROP_KEEP;
-        if (hit < 0 || in->t[hit].kind != DT_SPACE || in->t[hit].id == in->id) return o;
-        o.kind = DROP_SPACES;
-        o.before = slot_before(in, hit, DT_SPACE);
-        return o;
+    if (hit < 0 || in->t[hit].id == in->id) return (drop_out){ DROP_KEEP, 0, 0 };
+    return (drop_out){ DROP_ORDER, DROP_NO_SPACE, slot_before(in, hit) };
+}
+
+/* a space among the spaces' rows: past another's middle, so two rows of unequal height do not change places for ever.
+ * The projects in none stay last */
+static drop_out rows(const drop_in *in, int row) {
+    drop_out keep = { DROP_KEEP, 0, 0 };
+    if (row < 0 || !in->t[row].id || in->t[row].id == in->id) return keep;
+    int own = -1;
+    for (int i = 0; i < in->n; i++) if (in->t[i].kind == DT_ROW && in->t[i].id == in->id) own = i;
+    float mid = in->t[row].r.y + in->t[row].r.h / 2;
+    if (own >= 0 && (own < row ? in->y <= mid : in->y >= mid)) return keep;
+    return (drop_out){ DROP_SPACES, 0, slot_before(in, row) };
+}
+
+drop_out dock_drop(const drop_in *in) {
+    if (!inside(in->dock, in->x, in->y)) return (drop_out){ DROP_NONE, 0, 0 };
+    if (!in->panel) return strip(in);
+    int row = -1, cell = -1;
+    for (int i = 0; i < in->n; i++) {
+        const drop_tile *t = &in->t[i];
+        if (!inside(t->r, in->x, in->y)) continue;
+        if (t->kind == DT_NEW && !in->space) return (drop_out){ DROP_NEW, 0, 0 };
+        if (t->kind == DT_ROW) row = i;
+        if (t->kind == DT_CELL) cell = i;
     }
-    if (grid) {
-        if (hit < 0) {   /* past the last cell, its title */
-            if (!in->grid_space) return o;
-            o.kind = place_of(in, DT_CELL) >= 0 ? DROP_KEEP : DROP_ORDER;
-            o.space = in->grid_space;
-            return o;
-        }
-        const drop_tile *t = &in->t[hit];
-        if (t->kind == DT_SPACE) { o.kind = DROP_INTO; o.space = t->id; o.on = on_of(t); return o; }   /* a row of the list */
-        if (t->id == in->id) { o.kind = DROP_KEEP; return o; }
-        o.kind = DROP_ORDER;
-        o.space = in->grid_space;
-        o.before = slot_before(in, hit, DT_CELL);
-        return o;
+    if (in->space) return rows(in, row);
+    if (row < 0) return (drop_out){ DROP_KEEP, 0, 0 };   /* (its edges, its foot) */
+    int64_t space = in->t[row].id;
+    if (cell >= 0 && in->t[cell].space == space) {
+        if (in->t[cell].id == in->id) return (drop_out){ DROP_KEEP, 0, 0 };
+        return (drop_out){ DROP_ORDER, space, slot_before(in, cell) };
     }
-    if (!dock) return o;
-    if (hit < 0) { o.kind = DROP_ORDER; o.space = in->dock_space; return o; }   /* (an empty Dock) */
-    const drop_tile *t = &in->t[hit];
-    float at = in->vertical ? in->y - t->r.y : in->x - t->r.x, len = in->vertical ? t->r.h : t->r.w, k = len > 0 ? at / len : 0;
-    bool rested = in->rest_on == on_of(t) && in->rested >= DROP_DWELL;
-    if (t->kind == DT_SPACE || t->kind == DT_SWITCH) {
-        if (!direct) {   /* past the last of them: among the projects in none, first; between two: nothing takes it */
-            bool last = true;
-            for (int i = hit + 1; i < in->n; i++) last &= in->t[i].kind != DT_SPACE;
-            if (last && k > 1) { o.kind = DROP_ORDER; o.space = in->dock_space; o.before = next_of(in, hit, DT_PROJECT); }
-            return o;
-        }
-        o.on = on_of(t);
-        if (t->kind == DT_SWITCH) { o.kind = rested ? DROP_LIST : DROP_NONE; return o; }
-        o.kind = rested ? DROP_OPEN : DROP_INTO;
-        o.space = t->id;
-        return o;
-    }
-    if (t->id == in->id) { o.kind = DROP_KEEP; return o; }
-    o.kind = DROP_ORDER;
-    o.space = in->dock_space;
-    if (!in->merge) o.before = slot_before(in, hit, DT_PROJECT);
-    else if (k < DROP_EDGE) o.before = t->id;
-    else if (k > 1 - DROP_EDGE) o.before = next_of(in, hit, DT_PROJECT);
-    else {
-        o.on = on_of(t);
-        o.over = t->id;
-        o.before = slot_before(in, hit, DT_PROJECT);
-        o.kind = rested ? DROP_MERGE : DROP_WAIT;
-    }
-    return o;
+    for (int i = 0; i < in->n; i++) if (in->t[i].kind == DT_CELL && in->t[i].id == in->id && in->t[i].space == space) return (drop_out){ DROP_KEEP, 0, 0 };
+    return (drop_out){ DROP_ORDER, space, 0 };   /* its head, the empty part of it: last */
 }
