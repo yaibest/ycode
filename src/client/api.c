@@ -44,8 +44,8 @@ typedef struct inbox {
     int type;
     char *data;               /* JSON, a picture's bytes, input bytes (owned) */
     size_t n;
-    int64_t a, b;             /* thread and project (ATTACH); root (T*) */
-    int i1, i2, i3, i4;       /* ATTACH: seq, kind; T*: idx, cols, rows; TACK: gen; TINPUT i4: 1 the emulator's replies */
+    int64_t a, b;             /* thread and project (ATTACH); root (T*), the root it starts in instead (TOPEN) */
+    int i1, i2, i3, i4;       /* ATTACH: seq, kind; T*: idx, cols, rows; TACK: gen; TINPUT i4: 1 the emulator's replies; TOPEN i4: 1 for an empty view */
     uint64_t off;             /* TACK: the offset */
     char *name;               /* ATTACH: a file's name */
     struct inbox *next;
@@ -277,7 +277,7 @@ static void on_link(uv_async_t *a) {
     frame();
 }
 
-static void term_open_msg(int64_t root, int idx, int gen, int cols, int rows, uint64_t holds) {
+static void term_open_msg(int64_t root, int idx, int64_t at, int gen, int cols, int rows, uint64_t holds) {
     yc_msg *m = yc_msg_new(CMD_TERM_OPEN);
     m->thread = root;
     m->i3 = idx;
@@ -285,6 +285,7 @@ static void term_open_msg(int64_t root, int idx, int gen, int cols, int rows, ui
     m->i2 = rows;
     m->seq = gen;
     m->ver = holds;
+    m->base = (uint64_t)at;
     send_core(m);
 }
 
@@ -311,10 +312,11 @@ static const char *run_in(inbox *in) {
         break;
     case IN_TOPEN: {
         uint64_t holds = 0;
-        int gen = ycc_term_open_slot(in->a, in->i1, &holds);
+        if (in->i4) ycc_term_close_slot(in->a, in->i1);   /* (a view that starts empty: what is held here was another's, the core sends its ring) */
+        int gen = ycc_term_open_slot(in->a, in->i1, in->b, &holds);
         if (gen < 0) return "ycc-term-too-many";
         L.term_size[in->i1] = in->i2 << 16 | in->i3;
-        term_open_msg(in->a, in->i1, gen, in->i2, in->i3, holds);
+        term_open_msg(in->a, in->i1, in->b, gen, in->i2, in->i3, holds);
         cmodel_dirty_term(in->a, in->i1);
         return NULL;
     }
@@ -358,13 +360,13 @@ static const char *run_in(inbox *in) {
 
 /* the link came back: each open terminal opens again with the offset it holds (the core sends what it lacks) */
 static void terms_again(void) {
-    int64_t roots[YCC_TERMS_MAX];
+    int64_t roots[YCC_TERMS_MAX], ats[YCC_TERMS_MAX];
     int idxs[YCC_TERMS_MAX], gens[YCC_TERMS_MAX];
     uint64_t holds[YCC_TERMS_MAX];
-    int n = ycc_term_list(roots, idxs, gens, holds, YCC_TERMS_MAX);
+    int n = ycc_term_list(roots, idxs, ats, gens, holds, YCC_TERMS_MAX);
     for (int i = 0; i < n; i++) {
         int sz = L.term_size[idxs[i]];
-        term_open_msg(roots[i], idxs[i], gens[i], sz >> 16 ? sz >> 16 : 80, sz & 0xffff ? sz & 0xffff : 24, holds[i]);
+        term_open_msg(roots[i], idxs[i], ats[i], gens[i], sz >> 16 ? sz >> 16 : 80, sz & 0xffff ? sz & 0xffff : 24, holds[i]);
     }
 }
 
@@ -648,6 +650,17 @@ static bool term_entry(ycc *c, int type, int64_t root, int idx, int cols, int ro
 }
 
 bool ycc_term_open(ycc *c, int64_t root, int idx, int cols, int rows) { return cols > 0 && rows > 0 && term_entry(c, IN_TOPEN, root, idx, cols, rows, NULL, 0); }
+bool ycc_term_open_at(ycc *c, int64_t root, int idx, int64_t at, int cols, int rows) {
+    if (!c || idx < 0 || idx >= YC_TERMS || root <= 0 || at < 0 || cols <= 0 || rows <= 0) return false;
+    inbox *in = entry(IN_TOPEN);
+    in->a = root;
+    in->b = at;
+    in->i4 = 1;
+    in->i1 = idx;
+    in->i2 = cols;
+    in->i3 = rows;
+    return push(in);
+}
 bool ycc_term_input(ycc *c, int64_t root, int idx, const char *bytes, size_t len) {   /* (replies told apart by their shape) */
     return bytes && len && len <= TINPUT_MERGE && term_entry_as(c, IN_TINPUT, root, idx, 0, 0, bytes, len, ycc_term_looks_reply(bytes, len));
 }

@@ -71,7 +71,7 @@ CMake：`ycode_client` 是静态库（base、proto、`os/fs.c`、`src/client/` �
 |---|---|
 | `app` | `link {state: none/connecting/up/down/stuck, status, failed, env}`、`host`（core 的 hello：machine、os、build、scope…）、`toasts [{id, tone, text}]`（最多 16 条，旧的先丢）、`attached`、`notifier` |
 | `envs` | `envs [{id, name, kind: direct/platform, addr（直连只给主机和端口，不给密钥）, platform, known, last_at}]`、`platforms [{id, name}]`、`current` |
-| `projects` | `projects [{id, name, path, tile, running, waiting, review, errors}]`，按 core 给的顺序 |
+| `projects` | `projects [{id, name, path, root, tile, running, waiting, review, errors, group, members}]`，按 core 给的顺序。`group` 是项目组；它才有 `members [{id, root, name}]`，`root` 0 是已经从项目列表里拿掉的 |
 | `threads:<项目>` | `threads [...]`（最新的在前，最多 `YCC_THREADS_LISTED` 2000 条，`more` 是没列出的条数；子 agent 自己的会话不列） |
 | `thread:<id>` | 会话的字段（标题、agent、状态、错误、分支、等你的数量、轮数、当前轮开始时间、未看、置顶 / 归档 / 稍后、`ask {seq, title, options, detail}`）加上 `indexed`、`count`、`page_items`（64）、`last_seq`、`configs`（agent 的选项，ACP configOptions 原样）、`queue`、`usage` |
 | `page:<id>:<n>` | 第 n 页 64 条的 `entries [{seq, kind, status, resolved}]`（不带文字，流式时不变） |
@@ -192,9 +192,10 @@ CI 还没加这两个目标（要 macOS 上的 Xcode 和 NDK），记在“还�
 
 ### 终端
 
-终端是字节流，不是 JSON 视图，`ycode_client.h` 单独一组：`ycc_term_open(root, idx, cols, rows)`、`ycc_term_input`、`ycc_term_resize`、`ycc_term_close`、`ycc_term_read`。`term:<root>:<idx>` 视图用来被唤醒：有新字节时它变，应用再去读。
+终端是字节流，不是 JSON 视图，`ycode_client.h` 单独一组：`ycc_term_open(root, idx, cols, rows)`、`ycc_term_open_at(root, idx, at, cols, rows)`、`ycc_term_input`、`ycc_term_resize`、`ycc_term_close`、`ycc_term_read`。`term:<root>:<idx>` 视图用来被唤醒：有新字节时它变，应用再去读。
 
 - `client/term.c`：每个终端一个环（`YCC_TERM_KEEP` 1 MB，就是 core 的信用），记 `received`（收到的末尾偏移）、`taken`（应用读到哪）、`acked`。loop 写、应用读，在这个文件自己的一把锁下；锁里不做大块分配（环在锁外分配）。
+- **`ycc_term_open_at`**（2026-12-24）给刚做出来、里面还是空的终端视图用，两个应用都用它：先丢掉库里留着的这个终端，从头接上，core 把它那边的环重新发一遍，于是切到别的 shell 再切回来，原来的输出还在（`ycc_term_open` 从库里留着的地方接着，已经被上一个视图读走的就不会再来）。`at` 是新 shell 起在哪个 root：项目组的成员，0 是 `root` 自己；已经在跑的不受它影响。断线重连带着同一个 `at`。
 - **背压**：应用读了才回 `CMD_TERM_ACK`（每过 `YC_TERM_ACK_STEP_REMOTE` 8 KB 一次，读完时也回一次），所以应用不读（切到后台）时 core 停在信用那里，不会无限堆积。环满时丢最旧的并计数（有信用在不该发生）。
 - **重发和缺口**：链接回来后带着 `received` 重新 `CMD_TERM_OPEN`，core 只补缺的；重复的部分跳过。core 那边的环已经越过时出现缺口：跳过，之前没读的也丢掉（环保持一段连续的字节），计数。
 - **输入**：经收件箱按顺序发；同一个终端连续的输入合成一条（最多 64 KB），打字快于 loop 处理时不会占满收件箱。
@@ -249,7 +250,9 @@ xcodebuild -project YCode.xcodeproj -scheme YCode -destination 'platform=iOS Sim
 | `UI/Lists.swift` | 首页“总控”（`inbox`，见下）、会话行（左滑允许 / 拒绝或归档，长按置顶 / 稍后 / 归档）、项目列表、项目的会话（页面和 sheet 共用 `ProjectThreadsList`） |
 | `UI/Conversation.swift` | 对话页：按页、按条懒加载；用户消息、Markdown 回答、思考、工具行（点开看输入输出）、计划清单、审批卡、输入框（agent · 模型 · 思考、权限、发送 / 停止）、右上角菜单 |
 | `UI/Switch.swift` | 切换面板、草稿式新会话（标题就地换项目，发出后换成新会话） |
-| `UI/Pages.swift` | 改动和 diff、文件和搜索（长按“在对话里引用”）、预览（`src/syntax` 着色）、终端（SwiftTerm，自带 Esc / Ctrl / 方向键的键盘附件）、设置 |
+| `UI/Pages.swift` | 改动和 diff、文件和搜索（长按“在对话里引用”）、预览（`src/syntax` 着色）、设置 |
+| `UI/Terminal.swift` | 终端（SwiftTerm，自带 Esc / Ctrl / 方向键的键盘附件），标题是切换、新开、关闭的菜单 |
+| `UI/Groups.swift` | 项目组：从 `projects` 视图找一个文件夹是哪个组、哪个成员 |
 | `UI/Theme.swift` | YCode 色调（深浅两套）、状态色、着色种类的颜色 |
 
 **首页“总控”**（2026-12-17 真机试用后改，原来的“全部 / 等你 / 运行中”分段加一长串最近会话不好用）：最上面是电脑卡片（当前电脑、连接状态，点开切换电脑或去设置添加；下面四个数：项目、会话、运行中、可用的 agent），然后是和桌面 Dock 一样的四类：等你、出错、运行中、待验收，有才出这一组，每组显示最新 3 条，多的点组标题或“全部 N 个会话”用 sheet 看全组；再往下按项目分组（项目的顺序，只列有会话的），每个项目显示最新 3 条（置顶的在前，归档的不算），点项目标题或“全部 N 个”用 sheet 看这个项目的全部会话，sheet 里点一条就关掉 sheet 打开会话。数据全在 C 的 `inbox` 视图里：`waiting` / `error` / `running` / `review` 各最多 `YCC_INBOX_GROUP`（50）条、`count_*` 是全部的数，`projects[]` 每个带 `count`、桌面摘要的四个数和最新 `YCC_INBOX_RECENT`（3）条，`count_projects` / `count_threads`。分类和 Dock 一致：有请求的是等你；否则出错；否则在跑；否则没看过的（`unseen`，不含归档）是待验收。
@@ -509,6 +512,17 @@ C 库为此加了：`inbox` 视图（所有项目的会话分好组，`count_wai
 - **界面**：`UI/Own.swift`、`ui/Own.kt`。点会话类的行：那个会话就在下面的话退回去，不然压在上面（`Nav.follow`），所以从派出去的会话点“任务”卡片是回到派活的那个，不会越叠越深。点了去别处的行，参数和答复在长按菜单的“详情”里；列出会话的行展开是一个个能点的会话，不再显示给 agent 看的那张表（有没带上的会话时才显示，它们在那里面）。
 - **和窗口不同的地方**：服务器、工作树、bot 的行只说，不跳转；连着派了几个活时各画一张卡，不合成一组；派活的审批里不写新工作树的分支名和安装命令（手机没有这两样数据）。
 - **测试**：`ycode_client_unit` 的 `test_own`（各种字段、对象没了、会话变了以后重写、排队的卡片）、`fuzz_client`。界面的是 iOS 的 `testOwnTools`、Android 的 `FlowTest#ownTools`：发一句 “phone own tools”，mock Claude 真的派活、读、列、再发一条要批准的消息，查审批里有消息全文、报告卡片、从卡片和行来回跳。主机用 `tools/android-test.sh --host-only`；iOS 的“新会话”类测试要主机里先有一个会话。Android 加 `-e YCODE_SHOTS 1` 把每一步截图存到应用的外部目录。
+
+## 项目组和几个终端（2026-12-24）
+
+以前手机把项目组当一个普通文件夹：文件、改动、终端都只有组自己的那个文件夹，成员的代码看不到；终端每个文件夹只有第 0 个，电脑上开着的别的看不到。两个平台一起改的，界面是 `UI/Groups.swift`、`UI/Terminal.swift`、`UI/Pages.swift` 和 `ui/Groups.kt`、`ui/Terminal.kt`、`ui/Pages.kt`：
+
+- **终端**：标题是菜单，列出这个文件夹里在跑的 shell（`terms:`，电脑窗口开的也在），勾着现在这个，点别的就切过去；下面是新开，项目组里写明开在哪个成员，或组自己的文件夹；最后是关闭这个（电脑上的标签一起去掉）。进来时接上次看的那个，不在了就接第一个在跑的，一个都没有才新开（项目组开在第一个成员里，和窗口一样）。1.5 s 等不到列表（旧版电脑不回）就照以前那样开第 0 个。名字和窗口同一套：成员名或“终端”，编号大于 1 才写。电脑上把它关了，换到别的，没有别的就退回会话。最多 8 个（`YC_TERMS`），满了不能新开。
+- **文件**：项目组的文件夹里先列成员，点进去是它自己的文件夹，标题是成员名；下面才是组自己的文件。在成员里“在对话里引用”写成“成员名/路径”，和窗口一样，core 告诉 agent 完整路径。
+- **改动**：“工作区”按成员分段，没有改动的不出现，最后是组自己的文件夹；点开的 diff 问的是那个成员。“这一轮”本来就带成员的。
+- **项目列表、草稿选项目**：项目组下面写“项目组 · 成员名”，不写路径。
+- **没做**：输入框里的“@”和文件页的搜索在项目组里只找组自己的文件夹；在手机上建项目组、改成员；运行配置。
+- **测试**：`tools/android-test.sh --group` 起一台有项目组（hello-app、webshop，各改了一个文件）和一个组里的会话的主机，只跑 `projectGroup`；iOS 是 `testProjectGroup`，对着 `--group --host-only` 的主机，加 `TEST_RUNNER_YCODE_GROUP=1`。主机要新起的：留着上次的终端就不会新开。调试版在 `YCODE_OPEN` 时光标不闪，不然 UI 测试每次等它静下来要等满 60 s。
 
 ## 还没做
 

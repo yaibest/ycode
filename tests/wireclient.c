@@ -47,6 +47,7 @@ static const struct { const char *name; int kind; } KINDS[] = {
     { "CMD_DESK", CMD_DESK }, { "EV_DESK", EV_DESK }, { "CMD_CANCEL", CMD_CANCEL }, { "CMD_DELETE_THREAD", CMD_DELETE_THREAD },
     { "CMD_SET_CONFIG", CMD_SET_CONFIG }, { "EV_THREAD_GONE", EV_THREAD_GONE }, { "CMD_SRV", CMD_SRV }, { "CMD_SRV_ANSWER", CMD_SRV_ANSWER },
     { "CMD_SRV_FILE", CMD_SRV_FILE }, { "EV_SRV_ASK", EV_SRV_ASK },
+    { "CMD_GROUP", CMD_GROUP }, { "EV_GROUP_DONE", EV_GROUP_DONE },
 };
 
 static int kind_of(const char *name) {

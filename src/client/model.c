@@ -101,7 +101,13 @@ static void thread_free(int i) {
 static cm_bot bots[YCC_BOTS];
 static int nbots;
 
-static void project_free(cm_project *p) { free(p->name); free(p->path); free(p->tile); free(p); }
+static void members_free(cm_project *p) {
+    for (int i = 0; i < p->nmembers; i++) free(p->members[i].name);
+    free(p->members);
+    p->members = NULL;
+    p->nmembers = 0;
+}
+static void project_free(cm_project *p) { members_free(p); free(p->name); free(p->path); free(p->tile); free(p); }
 
 void cmodel_reset(void) {
     for (int i = 0; i < nprojects; i++) project_free(projects[i]);
@@ -430,8 +436,26 @@ void cmodel_apply(const yc_msg *m) {
         yb_replace(&p->tile, m->s3);
         p->root = m->i1;
         p->order = m->i3;
+        p->group = m->seq == 1;
         cmodel_dirty("projects");
         cmodel_dirty("inbox");   /* (its threads show its name) */
+        break;
+    }
+    case EV_GROUP: {   /* a line each: "id \t name" */
+        int i = project_index(m->project);
+        if (i < 0) break;
+        cm_project *p = projects[i];
+        members_free(p);
+        p->members = calloc(YC_GROUP_MEMBERS, sizeof *p->members);
+        if (!p->members) abort();
+        for (const char *s = m->blob, *end = s ? s + m->nblob : NULL; s && s < end && p->nmembers < YC_GROUP_MEMBERS;) {
+            const char *nl = memchr(s, '\n', (size_t)(end - s)), *stop = nl ? nl : end, *tab = memchr(s, '\t', (size_t)(stop - s));
+            int64_t id = 0;
+            for (const char *c = s; tab && c < tab && *c >= '0' && *c <= '9' && id < INT64_MAX / 10 - 9; c++) id = id * 10 + (*c - '0');
+            if (tab && id > 0) p->members[p->nmembers++] = (cm_member){ id, yb_strndup(tab + 1, (size_t)(stop - tab - 1)) };
+            s = stop + 1;
+        }
+        cmodel_dirty("projects");
         break;
     }
     case EV_PROJECT_GONE: {

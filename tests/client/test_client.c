@@ -262,6 +262,24 @@ static void test_model(void) {
         CHECK(yyjson_get_int(yyjson_obj_get(yyjson_arr_get(yyjson_obj_get(yyjson_doc_get_root(pd), "projects"), 0), "root")) == 7);
         yyjson_doc_free(pd);
     }
+    {   /* a project group and its members: one of the list, one off it; a broken line is none */
+        m = ev(EV_PROJECT);
+        m->project = 2; m->s1 = yb_strdup("Shop"); m->s2 = yb_strdup("/g/2"); m->i1 = 20; m->i3 = 1; m->seq = 1;
+        apply(m);
+        m = ev(EV_GROUP);
+        m->project = 2; m->blob = yb_strdup("1\told name\nx\n9\tgone\n"); m->nblob = strlen(m->blob);
+        apply(m);
+        yyjson_doc *pd = view("projects");
+        yyjson_val *ps = yyjson_obj_get(yyjson_doc_get_root(pd), "projects"), *g = NULL;
+        for (size_t i = 0; i < yyjson_arr_size(ps); i++) if (yyjson_get_bool(yyjson_obj_get(yyjson_arr_get(ps, i), "group"))) g = yyjson_arr_get(ps, i);
+        yyjson_val *ms = yyjson_obj_get(g, "members"), *a = yyjson_arr_get(ms, 0), *b = yyjson_arr_get(ms, 1);
+        CHECK(yyjson_get_int(yyjson_obj_get(g, "id")) == 2 && yyjson_arr_size(ms) == 2);
+        CHECK(yyjson_get_int(yyjson_obj_get(a, "root")) == 7 && !strcmp(yyjson_get_str(yyjson_obj_get(a, "name")), "demo"));
+        CHECK(yyjson_get_int(yyjson_obj_get(b, "root")) == 0 && !strcmp(yyjson_get_str(yyjson_obj_get(b, "name")), "gone"));
+        yyjson_doc_free(pd);
+        m = ev(EV_PROJECT_GONE); m->project = 2;
+        apply(m);
+    }
     for (int i = 1; i <= 3; i++) {
         m = ev(EV_THREAD);
         m->thread = 10 + i; m->project = 1; m->s1 = yb_printf("t%d", i); m->s2 = yb_strdup("mock"); m->i2 = 1000 + i; m->i3 = 7;
@@ -433,9 +451,17 @@ static void test_model(void) {
 static void test_term(void) {
     ycc_term_reset();
     uint64_t holds = 9;
-    int g = ycc_term_open_slot(5, 0, &holds);
+    int g = ycc_term_open_slot(5, 0, 0, &holds);
     CHECK(g > 0 && holds == 0);
-    CHECK(ycc_term_open_slot(5, 0, &holds) == g);   /* open already: the same one, attached again */
+    {   /* one started in a member of a group: said again when the link comes back */
+        int64_t roots[4], ats[4];
+        int idxs[4], gens[4];
+        uint64_t hs[4], h = 0;
+        ycc_term_open_slot(5, 3, 77, &h);
+        CHECK(ycc_term_list(roots, idxs, ats, gens, hs, 4) == 2 && idxs[0] == 0 && ats[0] == 0 && idxs[1] == 3 && ats[1] == 77);
+        ycc_term_close_slot(5, 3);
+    }
+    CHECK(ycc_term_open_slot(5, 0, 0, &holds) == g);   /* open already: the same one, attached again */
     CHECK(ycc_term_data(5, 0, g, 0, "hello ", 6) && ycc_term_data(5, 0, g, 3, "lo world", 8));   /* sent again from 3: not twice */
     CHECK(!ycc_term_data(5, 0, g + 1, 14, "x", 1));   /* another generation's: not ours */
     char buf[64];
@@ -467,10 +493,10 @@ static void test_term(void) {
     ycc_term_exit(5, 0, g, 3, NULL, false);
     CHECK(ycc_term_info_of(5, 0, &ti) && ti.exited && ti.status == 3 && !ti.closed);
     uint64_t h2 = 0;
-    int g2 = ycc_term_open_slot(5, 0, &h2);   /* ended: opened again is a new one */
+    int g2 = ycc_term_open_slot(5, 0, 0, &h2);   /* ended: opened again is a new one */
     CHECK(g2 > g && h2 == 0);
-    for (int i = 1; i < YCC_TERMS_MAX; i++) ycc_term_open_slot(100 + i, 0, &h2);
-    CHECK(ycc_term_open_slot(999, 0, &h2) == -1 && ycc_term_open_slot(5, 9, &h2) == -1);   /* full; idx past YC_TERMS */
+    for (int i = 1; i < YCC_TERMS_MAX; i++) ycc_term_open_slot(100 + i, 0, 0, &h2);
+    CHECK(ycc_term_open_slot(999, 0, 0, &h2) == -1 && ycc_term_open_slot(5, 9, 0, &h2) == -1);   /* full; idx past YC_TERMS */
     ycc_term_exit(5, 0, g2, 0, NULL, true);   /* closed by a window: its tab goes */
     CHECK(ycc_term_info_of(5, 0, &ti) && ti.exited && ti.closed);
     ycc_term_close_slot(5, 0);

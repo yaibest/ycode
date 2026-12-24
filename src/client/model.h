@@ -25,9 +25,13 @@
 #define YCC_DIRTY 256         /* view keys marked dirty between two writes; past them everything is written again */
 #define YCC_KEY 600           /* a view key's most bytes (YCC_KEY_MAX of include/ycode_client.h) */
 
+typedef struct { int64_t id; char *name; } cm_member;   /* a project group's; its name as the core knows it (a member off the list) */
 typedef struct {
     int64_t id, root;
     char *name, *path, *tile;
+    bool group;                            /* a project group (plan 26; EV_PROJECT seq 1), its members (EV_GROUP) */
+    cm_member *members;                    /* at most YC_GROUP_MEMBERS */
+    int nmembers;
     int order;
     int running, waiting, review, errors;   /* EV_PROJECT_SUMMARY */
 } cm_project;

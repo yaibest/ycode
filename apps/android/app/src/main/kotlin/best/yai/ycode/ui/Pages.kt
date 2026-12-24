@@ -120,10 +120,12 @@ fun PageBar(title: String, actions: @Composable () -> Unit = {}) {
 fun ChangesScreen(thread: Long, root: Long, turn: Int) {
     val y = Y.c
     var which by rememberSaveable { mutableIntStateOf(0) }
-    val key = if (which == 0) "changes:$thread:${maxOf(turn, 1)}" else "wchanges:$root"
-    val d = Client.doc(key).root
-    val files = d["files"].arr
-    Uses(key)
+    // a project group's working trees: its members', each under its name, then its own folder's
+    val folders = if (which == 1) groupAt(root)?.let { places(it, root) } else null
+    val keys = folders?.map { "wchanges:${it.root}" } ?: listOf(if (which == 0) "changes:$thread:${maxOf(turn, 1)}" else "wchanges:$root")
+    val d = Client.doc(keys[0]).root
+    val none = keys.all { Client.doc(it).root["state"].s == "ready" && Client.doc(it).root["files"].arr.isEmpty() }
+    Uses("projects", *keys.toTypedArray())
     Scaffold(topBar = { PageBar(L("mobile-changes")) }, containerColor = y.bg) { pad ->
         Column(Modifier.padding(pad)) {
             SecondaryTabRow(selectedTabIndex = which) {
@@ -131,25 +133,41 @@ fun ChangesScreen(thread: Long, root: Long, turn: Int) {
                 Tab(which == 1, { which = 1 }, text = { Text(L("mobile-working-tree")) })
             }
             LazyColumn(Modifier.fillMaxSize()) {
-                if (d["state"].s == "error") item { Text(L("mobile-loading-failed", "why" to L(d["error"].s)), color = y.err, modifier = Modifier.padding(Space.side)) }
-                else if (d["state"].s == "ready" && files.isEmpty()) item { EmptyState(L("mobile-no-changes"), null, Icons.AutoMirrored.Outlined.InsertDriveFile, Modifier.heightIn(min = 300.dp)) }
-                else if (!Client.doc(key).present) item { Column(Modifier.padding(Space.side), verticalArrangement = Arrangement.spacedBy(14.dp)) { repeat(6) { SkeletonLines(20.dp) } } }
-                items(files, key = { it["path"].s }) { f ->
-                    Row(Modifier.fillMaxWidth().clickable {
-                        val dk = if (which == 0) "diff:$thread:${maxOf(turn, 1)}:${f["path"].s}" else "wdiff:$root:${f["path"].s}"
-                        Nav.open(Route.Diff(dk, f["path"].s))
-                    }.padding(horizontal = Space.side, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                        val st = f["status"].s
-                        Text(st, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = when (st) { "D" -> y.err; "M" -> y.wait; else -> y.rev }, modifier = Modifier.width(20.dp))
-                        Text(f["path"].s, fontFamily = FontFamily.Monospace, fontSize = 13.sp, color = y.ink, maxLines = 1, overflow = TextOverflow.MiddleEllipsis, modifier = Modifier.weight(1f))
-                        Text(" +${f["added"].int}", fontFamily = FontFamily.Monospace, fontSize = 13.sp, color = y.rev)
-                        Text(" −${f["removed"].int}", fontFamily = FontFamily.Monospace, fontSize = 13.sp, color = y.err)
-                    }
+                if (folders == null && d["state"].s == "error") item { Text(L("mobile-loading-failed", "why" to L(d["error"].s)), color = y.err, modifier = Modifier.padding(Space.side)) }
+                else if (none) item { EmptyState(L("mobile-no-changes"), null, Icons.AutoMirrored.Outlined.InsertDriveFile, Modifier.heightIn(min = 300.dp)) }
+                else if (keys.none { Client.doc(it).present }) item { Column(Modifier.padding(Space.side), verticalArrangement = Arrangement.spacedBy(14.dp)) { repeat(6) { SkeletonLines(20.dp) } } }
+                if (folders == null) changedFiles(d["files"].arr) { p -> if (which == 0) "diff:$thread:${maxOf(turn, 1)}:$p" else "wdiff:$root:$p" }
+                else for (f in folders) {
+                    val files = Client.doc("wchanges:${f.root}").root["files"].arr
+                    if (files.isEmpty()) continue
+                    item("at${f.root}") { PlaceHead(f.name) }
+                    changedFiles(files, "${f.root}:") { p -> "wdiff:${f.root}:$p" }
                 }
             }
         }
     }
 }
+
+/** a list of changes; diff: the key of a path's diff (a folder's is asked of that folder) */
+private fun LazyListScope.changedFiles(files: List<J>, id: String = "", diff: (String) -> String) {
+    items(files, key = { id + it["path"].s }) { f ->
+        val y = Y.c
+        Row(Modifier.fillMaxWidth().clickable { Nav.open(Route.Diff(diff(f["path"].s), f["path"].s)) }.padding(horizontal = Space.side, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            val st = f["status"].s
+            Text(st, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = when (st) { "D" -> y.err; "M" -> y.wait; else -> y.rev }, modifier = Modifier.width(20.dp))
+            Text(f["path"].s, fontFamily = FontFamily.Monospace, fontSize = 13.sp, color = y.ink, maxLines = 1, overflow = TextOverflow.MiddleEllipsis, modifier = Modifier.weight(1f))
+            Text(" +${f["added"].int}", fontFamily = FontFamily.Monospace, fontSize = 13.sp, color = y.rev)
+            Text(" −${f["removed"].int}", fontFamily = FontFamily.Monospace, fontSize = 13.sp, color = y.err)
+        }
+    }
+}
+
+/** the head of a project group's folder in a list */
+@Composable
+private fun PlaceHead(name: String) =
+    Text(name, style = MaterialTheme.typography.labelLarge, color = Y.c.dim, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.padding(start = Space.side, end = Space.side, top = 18.dp, bottom = 4.dp))
 
 @Composable
 fun DiffScreen(key: String, path: String) {
@@ -182,7 +200,11 @@ fun FilesScreen(root: Long, path: String, thread: Long) {
     var query by rememberSaveable { mutableStateOf("") }
     val key = if (query.isEmpty()) "dir:$root:$path" else "files:$root:$query"
     val d = Client.doc(key).root
-    Uses(key)
+    val group = if (path.isEmpty() && query.isEmpty()) groupAt(root) else null
+    // the member of the conversation's project group this folder is ("" its own folder): said in the title, and before a
+    // path quoted, as the window writes it ("name/path"; the core tells the agent the whole path)
+    val member = memberName(Client.doc("thread:$thread").root["root"].i64, root)
+    Uses(key, "projects", "thread:$thread")
     @Composable fun row(name: String, full: String, isDir: Boolean, dim: Boolean, mono: Boolean) {
         var menu by remember { mutableStateOf(false) }
         Box {
@@ -194,15 +216,26 @@ fun FilesScreen(root: Long, path: String, thread: Long) {
                     fontFamily = if (mono) FontFamily.Monospace else null, fontSize = if (mono) 13.sp else 15.sp)
             }
             DropdownMenu(menu, onDismissRequest = { menu = false }) {
-                DropdownMenuItem(text = { Text(L("mobile-quote-in-chat")) }, onClick = { menu = false; Nav.quote = full; Nav.backTo(Route.Thread(thread)) })
+                DropdownMenuItem(text = { Text(L("mobile-quote-in-chat")) }, onClick = { menu = false; Nav.quote = if (member.isEmpty()) full else "$member/$full"; Nav.backTo(Route.Thread(thread)) })
                 DropdownMenuItem(text = { Text(L("mobile-preview")) }, onClick = { menu = false; Nav.open(Route.Preview(root, full, thread)) })
                 DropdownMenuItem(text = { Text(L("mobile-copy-path")) }, onClick = { menu = false; copyText(ctx, full) })
             }
         }
     }
-    Scaffold(topBar = { ListBar(if (path.isEmpty()) L("mobile-files") else path.substringAfterLast('/'), query, { query = it }, L("mobile-search-files"), back = true) },
+    Scaffold(topBar = { ListBar(if (path.isNotEmpty()) path.substringAfterLast('/') else member.ifEmpty { L("mobile-files") }, query, { query = it }, L("mobile-search-files"), back = true) },
         containerColor = y.bg) { pad ->
         LazyColumn(Modifier.padding(pad).fillMaxSize()) {
+            if (group != null) {   // (a project group's own folder: its members first, each opens its own)
+                items(places(group, 0), key = { "at${it.root}" }) { p ->
+                    Row(Modifier.fillMaxWidth().clickable { Nav.open(Route.Files(p.root, "", thread)) }.padding(horizontal = Space.side, vertical = 13.dp).testTag("member-${p.name}"),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        ProjectTile(p.name, 24, accent = true)
+                        Spacer(Modifier.width(12.dp))
+                        Text(p.name, color = y.ink, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    }
+                }
+                item("own") { PlaceHead(L("group-own-folder")) }
+            }
             if (!Client.doc(key).present) item { Column(Modifier.padding(Space.side), verticalArrangement = Arrangement.spacedBy(16.dp)) { repeat(8) { SkeletonLines(18.dp) } } }
             if (query.isEmpty()) items(d["entries"].arr, key = { it["name"].s }) { e ->
                 val full = if (path.isEmpty()) e["name"].s else path + "/" + e["name"].s

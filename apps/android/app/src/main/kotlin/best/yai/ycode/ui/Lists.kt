@@ -653,8 +653,8 @@ fun ProjectsScreen() {
                     Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f)) {
                         Text(p["name"].s, style = MaterialTheme.typography.bodyLarge, color = y.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(p["path"].s, style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace), color = y.dim,
-                            maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+                        Text(projectNote(p), style = MaterialTheme.typography.bodySmall.let { if (p["group"].bool) it else it.copy(fontFamily = FontFamily.Monospace) }, color = y.dim,
+                            maxLines = 1, overflow = if (p["group"].bool) TextOverflow.Ellipsis else TextOverflow.MiddleEllipsis)
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 4.dp)) {
                             Chip(p["waiting"].int, "mobile-status-waiting", y.wait)
                             Chip(p["running"].int, "mobile-status-running", y.run)

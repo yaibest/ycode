@@ -9,6 +9,8 @@
 #   tools/android-test.sh --host-only     the host started and its address printed (YCODE_DIRECT=...), left running
 #   tools/android-test.sh --bots [--host-only]   a bot too, with things waiting for its owner (tests/phone_bots.py), and
 #                                         only the test that answers them (they fill the home page)
+#   tools/android-test.sh --group [--host-only]  a project group of the two too, with a conversation in it and a file of
+#                                         each changed, and only its test (the group's pages: files, changes, terminals)
 #
 # Environment: YCODE_BIN_DIR (where ycoded and ycode_wireclient are; default build/), YCODE_TEST_PORT (default 47561),
 # YCODE_TEST_BIND (the address the host listens on; default 127.0.0.1), YCODE_TEST_DIR (the scratch folder; default a
@@ -19,8 +21,8 @@ BIN=${YCODE_BIN_DIR:-$ROOT/build}
 PORT=${YCODE_TEST_PORT:-47561}
 BIND=${YCODE_TEST_BIND:-127.0.0.1}
 W=${YCODE_TEST_DIR:-$(mktemp -d "${TMPDIR:-/tmp}/ycode-android-test.XXXXXX")}
-HOST_ONLY=0 BOTS=0
-for a in "$@"; do case $a in --host-only) HOST_ONLY=1 ;; --bots) BOTS=1 ;; *) echo "android-test: $a?" >&2; exit 2 ;; esac; done
+HOST_ONLY=0 BOTS=0 GROUP=0
+for a in "$@"; do case $a in --host-only) HOST_ONLY=1 ;; --bots) BOTS=1 ;; --group) GROUP=1 ;; *) echo "android-test: $a?" >&2; exit 2 ;; esac; done
 for b in ycoded ycode_wireclient; do
     [ -x "$BIN/$b" ] || { echo "android-test: no $BIN/$b (cmake --build build --target ycoded ycode_wireclient)" >&2; exit 1; }
 done
@@ -57,6 +59,11 @@ if [ $BOTS = 1 ]; then   # (made by the core, the rest put in with it stopped; t
     "$PY" -I "$ROOT/tests/phone_bots.py" "$W/data"
     printf 'hello t\n' | "$BIN/ycode_wireclient" --spawn "$W/ssh" >/dev/null
 fi
+if [ $GROUP = 1 ]; then
+    for p in hello-app webshop; do printf '\nChanged in %s.\n' $p >> "$W/projs/$p/README.md"; done
+    printf 'hello t\nsendf CMD_GROUP i1=0 s1=Shop s2=[1,2]\nexpect EV_GROUP_DONE 10000\nsendf CMD_NEW_THREAD project=@ s1=mock s2=hello%%20group\nexpect EV_THREAD 10000\nexpecti EV_SUMMARY 1 30000\nsendf CMD_PERMISSION thread=@ seq=@ s1=allow\nexpecti EV_STATUS 0 30000\n' \
+        | "$BIN/ycode_wireclient" --spawn "$W/ssh" >"$W/group.log" 2>&1 || { echo "android-test: making a project group on the host failed" >&2; cat "$W/group.log" >&2; exit 1; }
+fi
 KEY=$("$BIN/ycoded" remote key)
 [ ${#KEY} -eq 64 ] || { echo "android-test: no direct key from the host" >&2; exit 1; }
 DIRECT=10.0.2.2:$PORT:$KEY
@@ -65,5 +72,6 @@ if [ $HOST_ONLY = 1 ]; then echo "YCODE_DIRECT=$DIRECT"; exit 0; fi
 
 cd "$ROOT/apps/android"
 ${GRADLE:-./gradlew} --no-daemon :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.YCODE_DIRECT="$DIRECT" \
-    $([ $BOTS = 1 ] && echo -Pandroid.testInstrumentationRunnerArguments.YCODE_BOTS=1 -Pandroid.testInstrumentationRunnerArguments.class=best.yai.ycode.FlowTest#botsWaiting)
+    $([ $BOTS = 1 ] && echo -Pandroid.testInstrumentationRunnerArguments.YCODE_BOTS=1 -Pandroid.testInstrumentationRunnerArguments.class=best.yai.ycode.FlowTest#botsWaiting) \
+    $([ $GROUP = 1 ] && echo -Pandroid.testInstrumentationRunnerArguments.YCODE_GROUP=1 -Pandroid.testInstrumentationRunnerArguments.class=best.yai.ycode.FlowTest#projectGroup)
 [ $BOTS = 0 ] || { sleep 1; "$PY" -I "$ROOT/tests/phone_bots.py" "$W/data" check; }

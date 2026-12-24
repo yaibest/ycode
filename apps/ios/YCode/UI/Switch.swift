@@ -171,7 +171,7 @@ struct ProjectPicker: View {
                                 .foregroundStyle(Theme.ink)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(p["name"].s).foregroundStyle(Theme.ink).lineLimit(1)
-                                Text(p["path"].s).font(.caption).foregroundStyle(Theme.dim).lineLimit(1).truncationMode(.middle)
+                                Text(projectNote(p)).font(.caption).foregroundStyle(Theme.dim).lineLimit(1).truncationMode(.middle)
                             }
                             Spacer()
                             if p["id"].i64 == current { Image(systemName: "checkmark").foregroundStyle(Theme.accent) }

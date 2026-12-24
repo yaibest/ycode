@@ -202,7 +202,7 @@ fun ProjectPicker(current: Long, picked: (Long) -> Unit, done: () -> Unit) {
             if (shown.isEmpty()) item { Text(L("mobile-empty-projects"), color = y.dim, modifier = Modifier.padding(16.dp)) }
             items(shown, key = { it["id"].i64 }) { p ->
                 ListItem(leadingContent = { ProjectTile(p["name"].s, 32) }, headlineContent = { Text(p["name"].s, maxLines = 1) },
-                    supportingContent = { Text(p["path"].s, maxLines = 1, overflow = TextOverflow.MiddleEllipsis) },
+                    supportingContent = { Text(projectNote(p), maxLines = 1, overflow = if (p["group"].bool) TextOverflow.Ellipsis else TextOverflow.MiddleEllipsis) },
                     trailingContent = { if (p["id"].i64 == current) Icon(Icons.Filled.Check, null, tint = y.accent) },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     modifier = Modifier.clickable { picked(p["id"].i64); done() })

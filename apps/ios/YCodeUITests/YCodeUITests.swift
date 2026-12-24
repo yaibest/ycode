@@ -123,6 +123,83 @@ final class YCodeUITests: XCTestCase {
         shot(app, "bots-done")
     }
 
+    /// A project group (a host of tools/android-test.sh --group --host-only; TEST_RUNNER_YCODE_GROUP=1): its members in the
+    /// files, the changes and the terminal of a conversation in it.
+    func testProjectGroup() throws {
+        guard ProcessInfo.processInfo.environment["YCODE_GROUP"] != nil else { throw XCTSkip("TEST_RUNNER_YCODE_GROUP not set") }
+        func has(_ app: XCUIApplication, _ words: String...) -> Bool {
+            app.descendants(matching: .any).containing(NSPredicate(format: words.map { _ in "label CONTAINS %@" }.joined(separator: " OR "), argumentArray: words)).firstMatch.waitForExistence(timeout: 20)
+        }
+        var app = launch(open: "files")
+        let member = app.buttons["member-webshop"]
+        XCTAssertTrue(member.waitForExistence(timeout: 20), "the members in the group's files")
+        shot(app, "group-files")
+        member.tap()
+        XCTAssertTrue(app.navigationBars["webshop"].waitForExistence(timeout: 10), "the member's own files, its name over them")
+        let readme = app.buttons.containing(NSPredicate(format: "label CONTAINS 'README.md'")).firstMatch
+        XCTAssertTrue(readme.waitForExistence(timeout: 10), "its files")
+        shot(app, "group-member-files")
+        readme.press(forDuration: 1.2)
+        let quote = app.buttons.containing(NSPredicate(format: "label CONTAINS '引用' OR label CONTAINS 'Quote'")).firstMatch
+        XCTAssertTrue(quote.waitForExistence(timeout: 5), "its menu")
+        quote.tap()
+        let composer = app.textViews["composer"].exists ? app.textViews["composer"] : app.textFields["composer"]
+        XCTAssertTrue(composer.waitForExistence(timeout: 10), "back in the conversation")
+        sleep(1)
+        XCTAssertTrue((composer.value as? String ?? "").contains("webshop/README.md"), "the path with the member's name before it: \(composer.value ?? "")")
+        clear(composer)
+
+        app = launch(open: "changes")
+        let tree = app.segmentedControls.firstMatch.buttons.element(boundBy: 1)
+        XCTAssertTrue(tree.waitForExistence(timeout: 20), "the working tree's tab")
+        tree.tap()
+        XCTAssertTrue(has(app, "hello-app", "HELLO-APP") && has(app, "webshop", "WEBSHOP"), "each member's changes under its name")
+        shot(app, "group-changes")
+        app.buttons.containing(NSPredicate(format: "label CONTAINS 'README.md'")).element(boundBy: 1).tap()
+        XCTAssertTrue(has(app, "Changed in webshop"), "the second member's own diff")
+
+        app = launch(open: "terminal")
+        let title = app.buttons["term-switch"]
+        XCTAssertTrue(title.waitForExistence(timeout: 20), "the terminal's title")
+        XCTAssertTrue(has(app, "hello-app"), "a new one starts in the first member")
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10), "its keyboard up")
+        sleep(2)
+        app.typeText("pwd\n")
+        sleep(1)
+        shot(app, "group-term-1")
+        title.tap()
+        sleep(1)
+        shot(app, "group-term-menu")
+        app.buttons["webshop"].firstMatch.tap()
+        sleep(3)
+        XCTAssertTrue(title.label.contains("webshop"), "one in the member chosen: \(title.label)")
+        app.typeText("pwd\n")
+        sleep(1)
+        shot(app, "group-term-2")
+        title.tap()
+        sleep(1)
+        app.buttons["hello-app"].firstMatch.tap()
+        sleep(2)
+        XCTAssertTrue(title.label.contains("hello-app"), "back to the first: \(title.label)")
+        shot(app, "group-term-back")   // (its output there again, no stray replies)
+        title.tap()
+        sleep(1)
+        app.buttons.containing(NSPredicate(format: "label CONTAINS '关闭这个' OR label CONTAINS 'Close this'")).firstMatch.tap()
+        sleep(2)
+        XCTAssertTrue(title.label.contains("webshop"), "closed: the other one: \(title.label)")
+        app.terminate()
+
+        app = launch(open: "terminal")   // (what still runs comes back, no new one made)
+        XCTAssertTrue(title.waitForExistence(timeout: 20))
+        sleep(3)
+        XCTAssertTrue(app.buttons["term-switch"].label.contains("webshop"), "the one that runs")
+        shot(app, "group-term-again")
+        app.buttons["term-switch"].tap()
+        sleep(1)
+        app.buttons.containing(NSPredicate(format: "label CONTAINS '关闭这个' OR label CONTAINS 'Close this'")).firstMatch.tap()
+        XCTAssertTrue(app.buttons["more"].waitForExistence(timeout: 10), "the last one closed: back to the conversation")
+    }
+
     /// The thread's menu opens with one tap; the model sheet's two tabs.
     func testMenuAndSheets() throws {
         guard ProcessInfo.processInfo.environment["YCODE_SHOTS"] == nil else { throw XCTSkip("device shots run") }
@@ -833,6 +910,7 @@ final class YCodeUITests: XCTestCase {
     func testKeyboard() throws {
         guard ProcessInfo.processInfo.environment["YCODE_SHOTS"] == nil else { throw XCTSkip("device shots run") }
         let app = launch(open: "thread")
+        XCTAssertTrue(app.buttons["more"].waitForExistence(timeout: 20), "the conversation")   // (which kind of field the composer is, is known once it is there)
         let composer = app.textViews["composer"].exists ? app.textViews["composer"] : app.textFields["composer"]
         XCTAssertTrue(composer.waitForExistence(timeout: 20), "the composer")
         composer.tap()
@@ -844,7 +922,7 @@ final class YCodeUITests: XCTestCase {
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "put away by its key")
         composer.tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "up again")
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35)).tap()
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.15)).tap()   // (beside the words: a card there would open)
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "put away by a tap on the conversation")
         // the terminal
         app.buttons["more"].tap()

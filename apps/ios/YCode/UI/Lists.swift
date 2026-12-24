@@ -414,7 +414,7 @@ struct ProjectsView: View {
                             .foregroundStyle(Theme.onAccent)
                         VStack(alignment: .leading, spacing: 3) {
                             Text(p["name"].s).foregroundStyle(Theme.ink)
-                            Text(p["path"].s).font(Theme.mono).foregroundStyle(Theme.dim).lineLimit(1).truncationMode(.middle)
+                            Text(projectNote(p)).font(p["group"].bool ? .footnote : Theme.mono).foregroundStyle(Theme.dim).lineLimit(1).truncationMode(.middle)
                             HStack(spacing: 6) {
                                 count(p["waiting"].int, "mobile-status-waiting", Theme.wait)
                                 count(p["running"].int, "mobile-status-running", Theme.run)

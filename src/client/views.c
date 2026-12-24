@@ -241,6 +241,17 @@ static void view_projects(doc *d, val *o) {
         yyjson_mut_obj_add_int(d, x, "waiting", p->waiting);
         yyjson_mut_obj_add_int(d, x, "review", p->review);
         yyjson_mut_obj_add_int(d, x, "errors", p->errors);
+        yyjson_mut_obj_add_bool(d, x, "group", p->group);
+        if (!p->group) continue;
+        val *ms = yyjson_mut_obj_add_arr(d, x, "members");   /* a project group's, in its order; root 0: off the list */
+        for (int k = 0; k < p->nmembers; k++) {
+            const cm_project *of = NULL;
+            for (int j = 0; j < n && !of; j++) if (ps[j]->id == p->members[k].id) of = ps[j];
+            val *m = yyjson_mut_arr_add_obj(d, ms);
+            yyjson_mut_obj_add_int(d, m, "id", p->members[k].id);
+            yyjson_mut_obj_add_int(d, m, "root", of ? of->root : 0);
+            add_str(d, m, "name", of ? of->name : p->members[k].name);
+        }
     }
     free(ps);
 }

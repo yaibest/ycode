@@ -84,9 +84,14 @@ bool ycc_attach(ycc *c, int64_t thread, int64_t project, int seq, int kind, cons
  * it is open, has ended ("closed": a window closed it, so its tab goes; else it ended by itself), and how much is waiting
  * -- use it to be woken, then take the bytes. "terms:<root>" lists the shells running there, the windows' too
  * ({"terms": [{"idx", "num" (the number after the shell's name, 1 the first: none shown), "run" (a run configuration's
- * name, "" a shell)}]}): open one of those to see it, a free idx for a new one. Opening one that runs already attaches to
- * it (from what this library holds). false: no room (16 at once) or too many waiting */
+ * name, "" a shell), "at" (the root it started in when not this one: a project group's member, 0 this one)}]}): open one of
+ * those to see it, a free idx for a new one. Opening one that runs already attaches to it (from what this library holds). false: no room (16 at once) or too many waiting */
 bool ycc_term_open(ycc *c, int64_t root, int idx, int cols, int rows);
+/* for a terminal view that starts empty (made anew, or turned to another shell): what this library holds of it is let go
+ * and the host sends the last of the shell's output again. at: a new shell starts in that root instead: a member of the
+ * project group whose folder root is ("projects": "group", "members"), 0 root's own; one that runs already is attached
+ * to wherever it started */
+bool ycc_term_open_at(ycc *c, int64_t root, int idx, int64_t at, int cols, int rows);
 bool ycc_term_input(ycc *c, int64_t root, int idx, const char *bytes, size_t len);   /* keys; replies told by their shape */
 /* the terminal view's replies to its program (cursor position, device attributes, colors), for a view that tells them
  * from keys: they do not take the shell's size from the window the person uses (ycc_term_input guesses for one that

@@ -150,7 +150,8 @@ object Client {
     fun bytes(key: String): ByteArray? = if (opened) Native.bytes(key.toByteArray()) else null
 
     // ---- terminals (client/term.h): the bytes are read, not kept here ----
-    fun termOpen(root: Long, idx: Int, cols: Int, rows: Int) = opened && Native.termOpen(root, idx, cols, rows)
+    /** at: the root a new shell starts in instead of root (a project group's member), 0 root itself */
+    fun termOpen(root: Long, idx: Int, at: Long, cols: Int, rows: Int) = opened && Native.termOpen(root, idx, at, cols, rows)
     fun termInput(root: Long, idx: Int, bytes: ByteArray) { if (opened && bytes.isNotEmpty()) Native.termInput(root, idx, bytes) }
     fun termResize(root: Long, idx: Int, cols: Int, rows: Int) { if (opened) Native.termResize(root, idx, cols, rows) }
     fun termClose(root: Long, idx: Int) { if (opened) Native.termClose(root, idx) }

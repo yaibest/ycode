@@ -198,7 +198,8 @@ import YcodeClient
     }
 
     // ---- terminals (client/term.h): the bytes are read, not kept here ----
-    func termOpen(root: Int64, idx: Int32, cols: Int32, rows: Int32) -> Bool { c.map { ycc_term_open($0, root, idx, cols, rows) } ?? false }
+    /// at: the root a new shell starts in instead of root (a project group's member), 0 root itself
+    func termOpen(root: Int64, idx: Int32, at: Int64, cols: Int32, rows: Int32) -> Bool { c.map { ycc_term_open_at($0, root, idx, at, cols, rows) } ?? false }
     func termInput(root: Int64, idx: Int32, _ bytes: [UInt8]) {
         guard let c, !bytes.isEmpty else { return }
         bytes.withUnsafeBufferPointer { p in p.baseAddress!.withMemoryRebound(to: CChar.self, capacity: p.count) { _ = ycc_term_input(c, root, idx, $0, p.count) } }
@@ -316,4 +317,5 @@ struct Uses: ViewModifier {
 
 extension View {
     func uses(_ keys: String...) -> some View { modifier(Uses(keys: keys)) }
+    func uses(_ keys: [String]) -> some View { modifier(Uses(keys: keys)) }
 }

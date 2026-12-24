@@ -16,7 +16,7 @@ object Native {
     @JvmStatic external fun stats(): ByteArray?
     @JvmStatic external fun highlight(lang: ByteArray?, code: ByteArray): ByteArray?
     @JvmStatic external fun attach(thread: Long, project: Long, seq: Int, kind: Int, name: ByteArray?, data: ByteArray): Boolean
-    @JvmStatic external fun termOpen(root: Long, idx: Int, cols: Int, rows: Int): Boolean
+    @JvmStatic external fun termOpen(root: Long, idx: Int, at: Long, cols: Int, rows: Int): Boolean
     @JvmStatic external fun termInput(root: Long, idx: Int, bytes: ByteArray): Boolean
     @JvmStatic external fun termResize(root: Long, idx: Int, cols: Int, rows: Int): Boolean
     @JvmStatic external fun termClose(root: Long, idx: Int): Boolean

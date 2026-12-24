@@ -174,6 +174,11 @@ mobile-truncated = Shown in part: the file is longer.
 mobile-binary = This file is not text.
 mobile-large = This file is too large to preview.
 mobile-term-new = New
+mobile-term-new-in = New terminal in
+mobile-term-close = Close this terminal
+# between two names of a list (a project group's members, below)
+mobile-list-comma = { ", " }
+mobile-project-group = Project group · { $names }
 mobile-term-ended = The shell ended ({ $n }).
 mobile-loading-failed = Could not load: { $why }
 

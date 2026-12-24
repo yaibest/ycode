@@ -230,9 +230,9 @@ FN(jboolean, attach)(JNIEnv *e, jclass k, jlong thread, jlong project, jint seq,
     return ok;
 }
 
-FN(jboolean, termOpen)(JNIEnv *e, jclass k, jlong root, jint idx, jint cols, jint rows) {
+FN(jboolean, termOpen)(JNIEnv *e, jclass k, jlong root, jint idx, jlong at, jint cols, jint rows) {
     (void)e; (void)k;
-    return C && ycc_term_open(C, root, idx, cols, rows);
+    return C && ycc_term_open_at(C, root, idx, at, cols, rows);
 }
 
 FN(jboolean, termInput)(JNIEnv *e, jclass k, jlong root, jint idx, jbyteArray bytes) {

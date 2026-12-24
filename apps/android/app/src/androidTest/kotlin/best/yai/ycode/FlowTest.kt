@@ -11,6 +11,9 @@ import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
@@ -166,6 +169,74 @@ class FlowTest {
             see("bot-ask-send")
             rule.onNodeWithTag("bot-ask-send").performClick()
             rule.waitUntil(15_000) { rule.onAllNodesWithTag("bots-waiting").fetchSemanticsNodes().isEmpty() }
+        }
+    }
+
+    /** a project group (a host of tools/android-test.sh --group): its members in the files, the changes and the terminal of
+     *  a conversation in it */
+    @Test fun projectGroup() {
+        // (the shell's words come and are drawn: frames only go on while the rule waits)
+        fun settle(ms: Long) { val end = android.os.SystemClock.uptimeMillis() + ms; rule.waitUntil(ms + 5_000) { android.os.SystemClock.uptimeMillis() >= end } }
+        assumeTrue("not a host with a project group (YCODE_GROUP)", InstrumentationRegistry.getArguments().getString("YCODE_GROUP") != null)
+        fun back() = InstrumentationRegistry.getInstrumentation().runOnMainSync { best.yai.ycode.ui.Nav.back() }
+        fun page(tag: String) {
+            rule.waitUntilAtLeastOneExists(hasTestTag("more"), 10_000)
+            rule.onNodeWithTag("more").performClick()
+            rule.waitUntilAtLeastOneExists(hasTestTag(tag), 5_000)
+            rule.onNodeWithTag(tag).performClick()
+        }
+        fun title(words: String) = rule.waitUntil(15_000) {
+            rule.onAllNodes(hasTestTag("term-title") and hasText(words, substring = true), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        fun menu(tag: String) {
+            rule.onNodeWithTag("term-switch").performClick()
+            rule.waitUntilAtLeastOneExists(hasTestTag(tag), 5_000)
+            if (tag == "term-new-webshop") shot("group-term-menu")
+            rule.onNodeWithTag(tag).performClick()
+        }
+        launch("YCODE_OPEN" to "files").use {
+            rule.waitUntilAtLeastOneExists(hasTestTag("member-webshop"), 20_000)
+            rule.waitUntilAtLeastOneExists(hasText("AGENTS.md"), 10_000)   // (its own folder after them)
+            shot("group-files")
+            rule.onNodeWithTag("member-webshop").performClick()
+            rule.waitUntilAtLeastOneExists(hasText("README.md"), 10_000)
+            shot("group-member-files")
+            rule.onNodeWithText("README.md").performTouchInput { longClick() }
+            rule.waitUntilAtLeastOneExists(hasText(best.yai.ycode.client.L("mobile-quote-in-chat")), 5_000)
+            rule.onNodeWithText(best.yai.ycode.client.L("mobile-quote-in-chat")).performClick()
+            rule.waitUntilAtLeastOneExists(hasText("webshop/README.md", substring = true), 10_000)   // (the member's name before the path)
+            page("menu-changes")
+            val tree = hasText(best.yai.ycode.client.L("mobile-working-tree"))
+            rule.waitUntilAtLeastOneExists(tree, 20_000)
+            rule.onNode(tree).performClick()
+            rule.waitUntil(15_000) { rule.onAllNodesWithText("README.md").fetchSemanticsNodes().size == 2 }
+            rule.onNodeWithText("hello-app").assertExists()
+            rule.onNodeWithText("webshop").assertExists()
+            shot("group-changes")
+            rule.onAllNodesWithText("README.md")[1].performClick()
+            rule.waitUntilAtLeastOneExists(hasText("Changed in webshop", substring = true), 10_000)   // (the second member's own diff)
+            back(); back()
+            page("menu-terminal")
+            title("hello-app")        // (a new one starts in the first member)
+            settle(2500)
+            shot("group-term-1")
+            menu("term-new-webshop")
+            title("webshop")
+            settle(2500)
+            shot("group-term-2")
+            menu("term-0")
+            title("hello-app")
+            settle(1500)
+            shot("group-term-back")   // (its output there again)
+            menu("term-close")
+            title("webshop")          // (the other one)
+            back()
+            page("menu-terminal")
+            title("webshop")          // (what still runs comes back, no new one made)
+            settle(1500)
+            shot("group-term-again")
+            menu("term-close")        // (the last one: back to the conversation)
+            rule.waitUntilAtLeastOneExists(hasTestTag("composer"), 10_000)
         }
     }
 }

@@ -1,7 +1,6 @@
-// The pages behind the conversation's menu -- changes and their diffs, files and a file's preview, the terminal --
+// The pages behind the conversation's menu -- changes and their diffs, files and a file's preview (the terminal: Terminal.swift) --
 // all on the thread's folder (its worktree when it has one); and Settings.
 import SwiftUI
-import SwiftTerm
 import UIKit
 
 struct ChangesView: View {
@@ -12,33 +11,47 @@ struct ChangesView: View {
     @State private var which = 0
 
     var body: some View {
+        let group = which == 1 ? groupAt(root) : nil
         let key = which == 0 ? "changes:\(thread):\(max(turn, 1))" : "wchanges:\(root)"
-        let d = Client.shared.doc(key).root
-        let files = d["files"].arr
+        // a project group's working trees: its members', each under its name, then its own folder's
+        let folders = group.map { places($0, own: root) } ?? []
         List {
             Picker("", selection: $which) { Text(L("mobile-this-turn")).tag(0); Text(L("mobile-working-tree")).tag(1) }
                 .pickerStyle(.segmented).listRowBackground(Color.clear)
-            if d["state"].s == "error" { Text(L("mobile-loading-failed", ["why": L(d["error"].s)])).foregroundStyle(Theme.err) }
-            else if d["state"].s == "ready" && files.isEmpty { Text(L("mobile-no-changes")).foregroundStyle(Theme.dim) }
-            ForEach(files, id: \.["path"].s) { f in
-                Button {
-                    let dk = which == 0 ? "diff:\(thread):\(max(turn, 1)):\(f["path"].s)" : "wdiff:\(root):\(f["path"].s)"
-                    nav.open(.diff(key: dk, path: f["path"].s))
-                } label: {
-                    HStack(spacing: 10) {
-                        Text(f["status"].s).font(Theme.mono.weight(.bold)).foregroundStyle(f["status"].s == "D" ? Theme.err : f["status"].s == "M" ? Theme.wait : Theme.rev).frame(width: 16)
-                        Text(f["path"].s).font(Theme.mono).foregroundStyle(Theme.ink).lineLimit(1).truncationMode(.middle)
-                        Spacer(minLength: 4)
-                        Text("+\(f["added"].int)").font(Theme.mono).foregroundStyle(Theme.rev)
-                        Text("−\(f["removed"].int)").font(Theme.mono).foregroundStyle(Theme.err)
-                    }
+            if group == nil { files(key, root) }
+            else {
+                let changed = folders.filter { !Client.shared.doc("wchanges:\($0.root)").root["files"].arr.isEmpty }
+                if changed.isEmpty && folders.allSatisfy({ Client.shared.doc("wchanges:\($0.root)").root["state"].s == "ready" }) {
+                    Text(L("mobile-no-changes")).foregroundStyle(Theme.dim)
                 }
-                
+                ForEach(changed, id: \.root) { p in Section(p.name) { files("wchanges:\(p.root)", p.root) } }
             }
         }
         .listStyle(.insetGrouped)
         .navigationTitle(L("mobile-changes")).navigationBarTitleDisplayMode(.inline).toolbar(.hidden, for: .tabBar)
-        .uses(key)
+        .uses(["projects"] + (group == nil ? [key] : folders.map { "wchanges:\($0.root)" }))
+    }
+
+    /// a list of changes: a turn's, or a folder's (its diffs are asked of that folder)
+    @ViewBuilder private func files(_ key: String, _ folder: Int64) -> some View {
+        let d = Client.shared.doc(key).root
+        let files = d["files"].arr
+        if d["state"].s == "error" { Text(L("mobile-loading-failed", ["why": L(d["error"].s)])).foregroundStyle(Theme.err) }
+        else if d["state"].s == "ready" && files.isEmpty { Text(L("mobile-no-changes")).foregroundStyle(Theme.dim) }
+        ForEach(files, id: \.["path"].s) { f in
+            Button {
+                let dk = which == 0 ? "diff:\(thread):\(max(turn, 1)):\(f["path"].s)" : "wdiff:\(folder):\(f["path"].s)"
+                nav.open(.diff(key: dk, path: f["path"].s))
+            } label: {
+                HStack(spacing: 10) {
+                    Text(f["status"].s).font(Theme.mono.weight(.bold)).foregroundStyle(f["status"].s == "D" ? Theme.err : f["status"].s == "M" ? Theme.wait : Theme.rev).frame(width: 16)
+                    Text(f["path"].s).font(Theme.mono).foregroundStyle(Theme.ink).lineLimit(1).truncationMode(.middle)
+                    Spacer(minLength: 4)
+                    Text("+\(f["added"].int)").font(Theme.mono).foregroundStyle(Theme.rev)
+                    Text("−\(f["removed"].int)").font(Theme.mono).foregroundStyle(Theme.err)
+                }
+            }
+        }
     }
 }
 
@@ -78,38 +91,58 @@ struct FilesView: View {
     var body: some View {
         let key = query.isEmpty ? "dir:\(root):\(path)" : "files:\(root):\(query)"
         let d = Client.shared.doc(key).root
+        let group = path.isEmpty && query.isEmpty ? groupAt(root) : nil
         List {
-            if query.isEmpty {
-                ForEach(d["entries"].arr, id: \.["name"].s) { e in
-                    let full = path.isEmpty ? e["name"].s : path + "/" + e["name"].s
-                    let isDir = e["kind"].s == "dir" || e["kind"].s == "link_dir"
-                    Button { nav.open(isDir ? .files(root: root, path: full, thread: thread) : .preview(root: root, path: full, thread: thread)) } label: {
-                        HStack(spacing: 10) {
-                            Image(systemName: isDir ? "folder" : "doc").foregroundStyle(isDir ? Theme.accent : Theme.dim).frame(width: 18)
-                            Text(e["name"].s).foregroundStyle(e["ignored"].bool ? Theme.dim : Theme.ink).lineLimit(1)
+            if let group {   // (a project group's own folder: its members first, each opens its own)
+                Section {
+                    ForEach(places(group, own: 0), id: \.root) { p in
+                        Button { nav.open(.files(root: p.root, path: "", thread: thread)) } label: {
+                            HStack(spacing: 10) {
+                                Image(systemName: "shippingbox").foregroundStyle(Theme.accent).frame(width: 18)
+                                Text(p.name).foregroundStyle(Theme.ink).lineLimit(1)
+                                Spacer(minLength: 4)
+                                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Theme.faint)
+                            }
                         }
+                        .accessibilityIdentifier("member-" + p.name)
                     }
-                    .contextMenu { if !isDir { menu(full) } }
-                    
-                }
-            } else {
-                ForEach(d["files"].arr, id: \.["path"].s) { f in
-                    Button { nav.open(.preview(root: root, path: f["path"].s, thread: thread)) } label: {
-                        Text(f["path"].s).font(Theme.mono).foregroundStyle(Theme.ink).lineLimit(1).truncationMode(.middle)
-                    }
-                    .contextMenu { menu(f["path"].s) }
-                    
                 }
             }
+            Section {
+                if query.isEmpty {
+                    ForEach(d["entries"].arr, id: \.["name"].s) { e in
+                        let full = path.isEmpty ? e["name"].s : path + "/" + e["name"].s
+                        let isDir = e["kind"].s == "dir" || e["kind"].s == "link_dir"
+                        Button { nav.open(isDir ? .files(root: root, path: full, thread: thread) : .preview(root: root, path: full, thread: thread)) } label: {
+                            HStack(spacing: 10) {
+                                Image(systemName: isDir ? "folder" : "doc").foregroundStyle(isDir ? Theme.accent : Theme.dim).frame(width: 18)
+                                Text(e["name"].s).foregroundStyle(e["ignored"].bool ? Theme.dim : Theme.ink).lineLimit(1)
+                            }
+                        }
+                        .contextMenu { if !isDir { menu(full) } }
+                    }
+                } else {
+                    ForEach(d["files"].arr, id: \.["path"].s) { f in
+                        Button { nav.open(.preview(root: root, path: f["path"].s, thread: thread)) } label: {
+                            Text(f["path"].s).font(Theme.mono).foregroundStyle(Theme.ink).lineLimit(1).truncationMode(.middle)
+                        }
+                        .contextMenu { menu(f["path"].s) }
+                    }
+                }
+            } header: { if group != nil { Text(L("group-own-folder")) } }
         }
         .listStyle(.insetGrouped)
         .searchable(text: $query, prompt: L("mobile-search-files"))
-        .navigationTitle(path.isEmpty ? L("mobile-files") : (path as NSString).lastPathComponent).navigationBarTitleDisplayMode(.inline).toolbar(.hidden, for: .tabBar)
-        .uses(key)
+        .navigationTitle(!path.isEmpty ? (path as NSString).lastPathComponent : member.isEmpty ? L("mobile-files") : member).navigationBarTitleDisplayMode(.inline).toolbar(.hidden, for: .tabBar)
+        .uses(key, "projects", "thread:\(thread)")
     }
 
+    /// the member of the conversation's project group this folder is ("" its own folder): said in the title, and before a
+    /// path quoted, as the window writes it ("name/path"; the core tells the agent the whole path)
+    private var member: String { memberName(of: Client.shared.doc("thread:\(thread)").root["root"].i64, at: root) }
+
     @ViewBuilder private func menu(_ p: String) -> some View {
-        Button(L("mobile-quote-in-chat"), systemImage: "at") { nav.quote = p; back() }
+        Button(L("mobile-quote-in-chat"), systemImage: "at") { nav.quote = (member.isEmpty ? "" : member + "/") + p; back() }
         Button(L("mobile-preview"), systemImage: "doc.text") { nav.open(.preview(root: root, path: p, thread: thread)) }
         Button(L("mobile-copy-path"), systemImage: "doc.on.doc") { UIPasteboard.general.string = p }
     }
@@ -301,97 +334,6 @@ struct UsageView: View {
             Text(value).font(.title3.weight(.semibold).monospacedDigit()).foregroundStyle(Theme.ink)
             Text(L("mobile-usage-was", ["v": was])).font(.caption).foregroundStyle(Theme.faint)
         }
-    }
-}
-
-/// The folder's terminal (SwiftTerm parses and draws; its keyboard accessory has Esc, Ctrl, Tab, the arrows).
-/// the terminal's view, for the keyboard key in the bar (the terminal itself takes every key, so it cannot be told to go)
-@Observable final class TermHandle {
-    weak var view: TerminalView?
-    var typing = false
-}
-
-struct TerminalScreen: View {
-    let root: Int64
-    let name: String
-    @State private var handle = TermHandle()
-    var body: some View {
-        let key = "term:\(root):0"
-        let d = Client.shared.doc(key)
-        // (above the keyboard, not under it: the view shrinks with it and the shell is told its new rows)
-        TermView(root: root, idx: 0, ver: d.ver, handle: handle)
-            .background(Color(UIColor(hex: 0x0B0C0E)))
-            .navigationTitle(L("mobile-terminal")).navigationBarTitleDisplayMode(.inline).toolbar(.hidden, for: .tabBar)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        if handle.typing { _ = handle.view?.resignFirstResponder() } else { _ = handle.view?.becomeFirstResponder() }
-                    } label: { Image(systemName: handle.typing ? "keyboard.chevron.compact.down" : "keyboard") }
-                        .accessibilityLabel(L(handle.typing ? "mobile-a11y-hide-keyboard" : "mobile-a11y-show-keyboard"))
-                        .accessibilityIdentifier("term-keyboard")
-                }
-            }
-            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in handle.typing = handle.view?.isFirstResponder ?? false }
-            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in handle.typing = false }
-            .overlay(alignment: .bottom) {
-                if d.root["exited"].bool { Text(L("mobile-term-ended", ["n": d.root["status"].int])).font(.footnote).padding(8).background(Theme.fill2, in: Capsule()).padding() }
-            }
-            .uses(key)
-    }
-}
-
-struct TermView: UIViewRepresentable {
-    let root: Int64
-    let idx: Int32
-    let ver: UInt64   // (the "term:" view's version: bytes are waiting)
-    var handle: TermHandle? = nil
-
-    func makeCoordinator() -> Coord { Coord(root: root, idx: idx) }
-
-    func makeUIView(context: Context) -> TerminalView {
-        let v = TerminalView(frame: .zero)
-        v.terminalDelegate = context.coordinator
-        v.nativeBackgroundColor = UIColor(hex: 0x0B0C0E)
-        v.nativeForegroundColor = UIColor(hex: 0xD6DAE0)
-        context.coordinator.view = v
-        handle?.view = v
-        DispatchQueue.main.async {
-            let t = v.terminalDimensions
-            _ = Client.shared.termOpen(root: root, idx: idx, cols: Int32(max(t.cols, 20)), rows: Int32(max(t.rows, 5)))
-            _ = v.becomeFirstResponder()
-            handle?.typing = v.isFirstResponder
-        }
-        return v
-    }
-
-    func updateUIView(_ v: TerminalView, context: Context) { context.coordinator.pump() }
-
-    static func dismantleUIView(_ v: TerminalView, coordinator: Coord) {}   // (the shell stays: opening again attaches)
-
-    final class Coord: NSObject, TerminalViewDelegate {
-        let root: Int64, idx: Int32
-        weak var view: TerminalView?
-        init(root: Int64, idx: Int32) { self.root = root; self.idx = idx }
-
-        /// everything waiting fed to the terminal (the library acks it, so the host goes on)
-        func pump() {
-            guard let v = view else { return }
-            while true {
-                let r = Client.shared.termRead(root: root, idx: idx)
-                if r.bytes.isEmpty { break }
-                v.feed(byteArray: r.bytes[...])
-            }
-        }
-        func send(source: TerminalView, data: ArraySlice<UInt8>) { Client.shared.termInput(root: root, idx: idx, Array(data)) }
-        func sizeChanged(source: TerminalView, newCols: Int, newRows: Int) { Client.shared.termResize(root: root, idx: idx, cols: Int32(newCols), rows: Int32(newRows)) }
-        func setTerminalTitle(source: TerminalView, title: String) {}
-        func hostCurrentDirectoryUpdate(source: TerminalView, directory: String?) {}
-        func scrolled(source: TerminalView, position: Double) {}
-        func requestOpenLink(source: TerminalView, link: String, params: [String: String]) { if let u = URL(string: link) { UIApplication.shared.open(u) } }
-        func bell(source: TerminalView) {}
-        func clipboardCopy(source: TerminalView, content: Data) { UIPasteboard.general.string = String(data: content, encoding: .utf8) }
-        func iTermContent(source: TerminalView, content: ArraySlice<UInt8>) {}
-        func rangeChanged(source: TerminalView, startY: Int, endY: Int) {}
     }
 }
 

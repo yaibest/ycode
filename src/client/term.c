@@ -9,7 +9,7 @@
  * received, taken the offset just past the last byte the app read; the ring holds [taken, received) */
 typedef struct {
     bool on, exited, closed;   /* closed: by a window (EV_TERM_EXIT i2), not ended by itself: the app's tab of it goes */
-    int64_t root;
+    int64_t root, at;           /* at: the root its shell starts in instead, 0 root */
     int idx, gen, status;
     uint64_t received, taken, acked;
     char *ring;
@@ -40,7 +40,7 @@ void ycc_term_reset(void) {
     uv_mutex_unlock(&T.lock);
 }
 
-int ycc_term_open_slot(int64_t root, int idx, uint64_t *holds) {
+int ycc_term_open_slot(int64_t root, int idx, int64_t at, uint64_t *holds) {
     ensure();
     if (idx < 0 || idx >= YC_TERMS) return -1;
     char *ring = NULL;
@@ -58,6 +58,7 @@ int ycc_term_open_slot(int64_t root, int idx, uint64_t *holds) {
     x->on = true;
     x->root = root;
     x->idx = idx;
+    x->at = at;
     x->gen = ++T.next_gen;
     x->ring = ring;
     x->cap = YCC_TERM_KEEP;
@@ -125,12 +126,12 @@ void ycc_term_close_slot(int64_t root, int idx) {
     free(ring);
 }
 
-int ycc_term_list(int64_t *roots, int *idxs, int *gens, uint64_t *holds, int cap) {
+int ycc_term_list(int64_t *roots, int *idxs, int64_t *ats, int *gens, uint64_t *holds, int cap) {
     ensure();
     int n = 0;
     uv_mutex_lock(&T.lock);
     for (int i = 0; i < YCC_TERMS_MAX && n < cap; i++)
-        if (T.t[i].on && !T.t[i].exited) { roots[n] = T.t[i].root; idxs[n] = T.t[i].idx; gens[n] = T.t[i].gen; holds[n] = T.t[i].received; n++; }
+        if (T.t[i].on && !T.t[i].exited) { roots[n] = T.t[i].root; idxs[n] = T.t[i].idx; ats[n] = T.t[i].at; gens[n] = T.t[i].gen; holds[n] = T.t[i].received; n++; }
     uv_mutex_unlock(&T.lock);
     return n;
 }

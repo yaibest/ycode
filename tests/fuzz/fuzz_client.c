@@ -32,7 +32,7 @@ static char *str(void) {
 
 static const int KINDS[] = { EV_PROJECT, EV_PROJECT_GONE, EV_PROJECT_SUMMARY, EV_THREAD, EV_THREAD_GONE, EV_STATUS, EV_SUMMARY,
                              EV_MARKS, EV_CONFIG, EV_USAGE, EV_QUEUE, EV_ITEM, EV_APPEND, EV_TRUNCATE, EV_TOAST, EV_HELLO,
-                             EV_LINK, EV_NOTIFIER, EV_ATTACHED, EV_RES, EV_TERM_DATA, EV_TERM_EXIT, EV_BOT, EV_BOT_GONE, EV_SPACES };
+                             EV_LINK, EV_NOTIFIER, EV_ATTACHED, EV_RES, EV_TERM_DATA, EV_TERM_EXIT, EV_BOT, EV_BOT_GONE, EV_SPACES, EV_GROUP };
 /* the resources a view is made of (views.c res_key), each with the path its view key names */
 static const struct { int kind, n; const char *path; } RES[] = { { RK_ITEMS, 0, NULL }, { RK_PAGE, 0, NULL }, { RK_PAGE, 1, NULL },
     { RK_DIR, 0, "" }, { RK_FILE, 0, "a.c" }, { RK_CHANGES, 1, NULL }, { RK_CHANGES, 0, NULL }, { RK_DIFFFILE, 1, "a.c" },
@@ -102,7 +102,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *d, size_t n) {
             ui_res_apply(m);
         } else if (m->kind == EV_TERM_DATA || m->kind == EV_TERM_EXIT) {   /* a terminal's bytes: any offsets */
             uint64_t holds;
-            int gen = ycc_term_open_slot(m->thread, m->i3 & 7, &holds);
+            int gen = ycc_term_open_slot(m->thread, m->i3 & 7, 0, &holds);
             m->ver = (uint64_t)byte() << (byte() % 24);
             if (m->kind == EV_TERM_DATA && m->s1) ycc_term_data(m->thread, m->i3 & 7, gen + (byte() % 4 == 0), m->ver, m->s1, strlen(m->s1));
             else ycc_term_exit(m->thread, m->i3 & 7, gen, m->i1, m->s1, m->i2 == 1);

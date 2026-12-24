@@ -170,6 +170,11 @@ mobile-truncated = 只显示了一部分：文件更长。
 mobile-binary = 这个文件不是文本。
 mobile-large = 这个文件太大，不能预览。
 mobile-term-new = 新开
+mobile-term-new-in = 新开在
+mobile-term-close = 关闭这个终端
+# between two names of a list (a project group's members, below)
+mobile-list-comma = 、
+mobile-project-group = 项目组 · { $names }
 mobile-term-ended = shell 已结束（{ $n }）。
 mobile-loading-failed = 取不到：{ $why }
 

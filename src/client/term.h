@@ -20,14 +20,16 @@ void ycc_term_reset(void);   /* every terminal gone (another environment, closin
 
 /* ---- the loop's ---- */
 /* a slot for root's terminal idx (0..YC_TERMS-1): its generation for CMD_TERM_OPEN, and the offset it holds (what to
- * ask for when it is opened again); -1 when there is no room */
-int ycc_term_open_slot(int64_t root, int idx, uint64_t *holds);
+ * ask for when it is opened again); -1 when there is no room. at: the root its shell starts in instead (a project
+ * group's member), 0 root's own folder */
+int ycc_term_open_slot(int64_t root, int idx, int64_t at, uint64_t *holds);
 /* EV_TERM_DATA: bytes at offset at; false when it is not one of ours (another generation, closed) */
 bool ycc_term_data(int64_t root, int idx, int gen, uint64_t at, const char *data, size_t n);
 void ycc_term_exit(int64_t root, int idx, int gen, int status, const char *why, bool closed);   /* closed: EV_TERM_EXIT i2 */
 void ycc_term_close_slot(int64_t root, int idx);
-/* the terminals open, for opening again after the link came back: each one's root, idx, generation and offset held */
-int ycc_term_list(int64_t *roots, int *idxs, int *gens, uint64_t *holds, int cap);
+/* the terminals open, for opening again after the link came back: each one's root, idx, where it started, generation
+ * and offset held */
+int ycc_term_list(int64_t *roots, int *idxs, int64_t *ats, int *gens, uint64_t *holds, int cap);
 
 /* ---- the app's ---- */
 /* the bytes not read yet, at most cap, from *from on (what was read before is not given again); *from moves past them.
