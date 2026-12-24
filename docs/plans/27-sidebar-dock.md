@@ -2,7 +2,7 @@
 
 [计划总览](README.md) · 设计：[空间](../design/product/spaces.md)（SP3–SP7）、[项目组](../design/group/group.md)（PG1、PG5） · 可点的原型（只在本地）：`research/ycode-项目组与Dock.html`、`research/ycode-项目面板与空间.html`
 
-**状态**：2026-12-24 立项，同日开工；第 1–4 步做完。
+**状态**：2026-12-24 立项，同日开工；第 1–5 步做完，在分支 `ycode/space-panel-458` 上，还没合并。
 
 ## 用户定的（2026-12-24）
 
@@ -23,4 +23,4 @@
 | 2 | 侧栏的栏能拖高度：Bots（三种布局）、会话（IDE、工作台原来就能拖）、动态（会话布局） | 下面 | PANEDRAG |
 | 3 | Dock 的项目面板和开关；删掉图标网格、空间图块、“只看一个” | SP3–SP5 | SPACEDOCK、SPACEDRAG、SPACETIDY |
 | 4 | 项目组搬到侧栏；成员在 Dock 里标出来；文件和 Git 把成员并排列出 | PG1、PG5 | GROUP（三种布局）、PANEDRAG |
-| 5 | 全量 `tests/run.sh`、文档 | | |
+| 5 | 全量 `tests/run.sh`、文档 | | 全量 479 项通过；没过的重跑后都通过：第 29 组（桌面、远程）和第 35 组（服务器）是跑的时候少拷了辅助程序；socket 的“the turn done meanwhile”、第 35 组的“同时四条命令”和“长输出”各有一次没过，单独跑两遍都过。没跑：桌面的两项要 `yremote-lab` |
