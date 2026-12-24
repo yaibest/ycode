@@ -428,7 +428,8 @@ static int64_t bench_focus(int64_t project) {
  * review ("待验收", first of all), else its first one running; in the list's order. The thread page (C) is not changed: its
  * first running one alone, as before */
 int64_t ui_project_focus(int64_t project) {
-    if (ui_lay()->focus_last) return bench_focus(project);
+    const ui_project *g = model_project(project);
+    if (ui_lay()->focus_last || (g && g->group)) return bench_focus(project);   /* (a project group: gone back to as it was left, in every layout) */
     bool page = ui_lay()->thread_page;
     for (int pass = page ? 1 : 0; pass < 2; pass++)
         for (int i = 0; i < M.nthreads; i++) {
@@ -472,7 +473,8 @@ void ui_go_to_root(int64_t root) {
 void ui_open_project(int64_t project) {
     int64_t th = ui_project_focus(project);
     if (th) { ui_select_thread(th); return; }
-    ui_thread *d = ui_lay()->focus_last ? model_draft(project, false) : NULL;
+    const ui_project *g = model_project(project);
+    ui_thread *d = ui_lay()->focus_last || (g && g->group) ? model_draft(project, false) : NULL;
     if (d) { ui_show_draft(project); d->want_focus = true; return; }   /* the workbench: its blank page as it was left */
     ui_new_thread(project, false);
 }

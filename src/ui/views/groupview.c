@@ -1,5 +1,5 @@
 /* A project group on screen (plan 26 step 3, docs/design/group/group.md PG2, PG5, PG6): made and changed in one dialog; its
- * items in a project's menus; which member the file, search and Git views are on; the strip over the message box, the
+ * items in a project's menus; which member the search is on; the strip over the message box, the
  * members with uncommitted changes. */
 #include "ui/ui_internal.h"
 #include "client/res.h"
@@ -120,8 +120,7 @@ static void answered(void) {
 static void send(const char *named) {
     if (G.wait) return;
     G.why[0] = 0;
-    const ui_project *cur = model_current_project();
-    G.wait = ui_group_send(G.group ? YC_GROUP_SET : YC_GROUP_NEW, G.group, named, G.ids, G.n, cur && !cur->bot && ui_spaces_on() ? ui_space_of(cur) : 0);
+    G.wait = ui_group_send(G.group ? YC_GROUP_SET : YC_GROUP_NEW, G.group, named, G.ids, G.n, 0);
 }
 
 void ui_group_dialog(cui_ctx *ui) {
@@ -221,8 +220,9 @@ void ui_group_where(cui_ctx *ui) {
 static int strip_said, strip_more;   /* self test: members shown last frame, those in "+N" */
 int ui_group_test_strip(int *more) { *more = strip_more; return strip_said; }
 
-static void show_changes(cui_ctx *ui, ui_project *g, const ui_project *p) {
+void ui_group_show_changes(cui_ctx *ui, ui_project *g, const ui_project *p) {
     g->view_member = p->id;
+    ui_group_roots_unfold();
     if (ui_lay()->views_in_panel) ui_panel_show_view(VIEW_GIT);
     else { ui_set_view(ui, VIEW_GIT); M.sidebar_shown = true; }
     ui_load_root_changes(p->root);
@@ -231,7 +231,7 @@ static void show_changes(cui_ctx *ui, ui_project *g, const ui_project *p) {
 void ui_group_strip(cui_ctx *ui, const ui_thread *t, float width) {
     strip_said = strip_more = 0;
     ui_project *g = t->parent || t->worktree ? NULL : model_project(t->project);
-    if (!g || !g->group) return;
+    if (!g || !g->group || t->is_draft) return;   /* (a blank page lists the members itself: ui_group_idle) */
     const ui_project *ps[YC_GROUP_MEMBERS];
     int ns[YC_GROUP_MEMBERS], n = 0;
     for (int i = 0; i < g->nmembers; i++) {
@@ -255,7 +255,7 @@ void ui_group_strip(cui_ctx *ui, const ui_thread *t, float width) {
             room -= w;
             TRF(tip, sizeof tip, group_changed_tip, TN("n", ns[i]), TS("name", ps[i]->name));
             cui_push_id_int(ui, (int)ps[i]->id);
-            if (kit_chip(ui, "group-changed", .label = label, .tip = tip)) show_changes(ui, g, ps[i]);
+            if (kit_chip(ui, "group-changed", .label = label, .tip = tip)) ui_group_show_changes(ui, g, ps[i]);
             cui_pop_id(ui);
         }
         strip_said = i;
@@ -267,7 +267,7 @@ void ui_group_strip(cui_ctx *ui, const ui_thread *t, float width) {
                 char k[24];
                 yb_snprintf(k, sizeof k, "%d", ns[i]);
                 cui_push_id_int(ui, (int)ps[i]->id);
-                if (kit_menu_item(ui, ps[i]->name ? ps[i]->name : "", .shortcut = k)) show_changes(ui, g, ps[i]);
+                if (kit_menu_item(ui, ps[i]->name ? ps[i]->name : "", .shortcut = k)) ui_group_show_changes(ui, g, ps[i]);
                 cui_pop_id(ui);
             }
         if (kit_chip(ui, "group-commit", .label = TR(group_commit), .tip = TR(group_commit_tip))) ui_group_commit_open(g->id, t->id);
@@ -281,4 +281,4 @@ void ui_group_test_tick(int64_t id, bool on) { tick(id, on); }
 void ui_group_test_ok(void) { char named[YCS_NAME_CAP]; if (!ui_name_problem(G.name, named) && G.n) send(named); }
 void ui_group_test_close(void) { G.open = false; }
 int ui_group_test_dialog(const char **why) { if (why) *why = G.why; return G.open ? G.n : -1; }
-void ui_group_test_show(cui_ctx *ui, int64_t group, int64_t member) { ui_project *g = model_project(group); const ui_project *p = model_project(member); if (g && p) show_changes(ui, g, p); }
+void ui_group_test_show(cui_ctx *ui, int64_t group, int64_t member) { ui_project *g = model_project(group); const ui_project *p = model_project(member); if (g && p) ui_group_show_changes(ui, g, p); }

@@ -849,11 +849,14 @@ static bool menu_test(cui_ctx *ui) {
 static bool pane_test(cui_ctx *ui) {
     static const struct { int layout; const char *grip, *body; int up; float *h; const char *shot; } E[] = {
         { LAYOUT_BENCH, "bots-grip", "bots-list", 0, &M.bots_height, "panes-bench" },
+        { LAYOUT_BENCH, "groups-grip", "groups-list", 0, &M.groups_height, NULL },
         { LAYOUT_BENCH, "bench-threads-grip", "threads", 0, &M.bench_threads_height, NULL },
         { LAYOUT_BENCH, "outline-grip", "outline", 1, &M.outline_height, "panes-outline" },
         { LAYOUT_IDE, "bots-grip", "bots-list", 1, &M.bots_height, "panes-ide" },
+        { LAYOUT_IDE, "groups-grip", "groups-list", 1, &M.groups_height, NULL },
         { LAYOUT_IDE, "threads-grip", "threads", 1, &M.threads_height, NULL },
         { LAYOUT_THREAD, "c-bots-grip", "bots-list", 0, &M.bots_height, "panes-thread" },
+        { LAYOUT_THREAD, "c-groups-grip", "groups-list", 0, &M.groups_height, NULL },
     };
     enum { N = sizeof E / sizeof E[0] };
     static int phase, e, moved, kept, back, layout0;
@@ -907,7 +910,10 @@ static bool pane_test(cui_ctx *ui) {
             phase = 9; return true;
         default:
             *E[e].h = 0;
-            if (++e < N) ui_pref_set(PREF_LAYOUT, E[e].layout);
+            if (++e < N) {
+                ui_pref_set(PREF_LAYOUT, E[e].layout);
+                M.outline_open = M.groups_panel_closed = !strcmp(E[e].grip, "outline-grip");   /* (a low window has no room to drag in with all of them open) */
+            }
             at = yb_now(); phase = e < N ? 2 : 30; return true;
         }
     }
@@ -915,11 +921,12 @@ static bool pane_test(cui_ctx *ui) {
     case 0:
         layout0 = ui_pref(PREF_LAYOUT);
         for (int i = 0; i < 2; i++) ui_cmd(CMD_BOT_CREATE, 0, 0, i ? "Second" : "First", "mock", 0, 0);
+        for (int i = 0; i < 2; i++) ui_group_send(YC_GROUP_NEW, 0, i ? "Tools" : "Shop", &M.projects[0].id, 1, 0);
         at = yb_now(); phase = 1; break;
     case 1:
-        if (STILL_WAITING(ui_bots_count() < 2, at, 20)) return true;
+        if (STILL_WAITING(ui_bots_count() < 2 || ui_groups_count() < 2, at, 20)) return true;
         ui_pref_set(PREF_LAYOUT, E[0].layout);
-        M.sidebar_shown = true; M.sidebar_view = VIEW_FILES; M.outline_open = true; M.threads_open = true;
+        M.sidebar_shown = true; M.sidebar_view = VIEW_FILES; M.outline_open = false; M.threads_open = true;
         at = yb_now(); phase = 2; break;
     default:
         ui_pref_set(PREF_LAYOUT, layout0);

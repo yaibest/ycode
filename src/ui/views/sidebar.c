@@ -86,7 +86,7 @@ static void project_items(cui_ctx *ui, ui_project *cur) {
 #define PL_WIDTH 300.0f
 #define PL_ROW 26.0f
 #define PL_ROWS 14             /* the list's height at most, in rows; past it, it scrolls */
-#define PL_ENTRIES (512 + YC_SPACES_MAX + 2)   /* projects and titles; past them the search finds the rest */
+#define PL_ENTRIES (512 + YC_SPACES_MAX + 3)   /* projects and titles; past them the search finds the rest */
 typedef struct { ui_project *p; const char *title; } pl_entry;   /* (this frame's) */
 static struct { char query[80]; bool focus, was; } PL;
 static int pl_listed, pl_built;   /* self test */
@@ -125,18 +125,18 @@ static bool pl_action(cui_ctx *ui, const char *id, const char *text, const char 
     return pl_row(ui, id, &l);
 }
 
-static int pl_entries(pl_entry *e) {   /* each space with one found, its title, then its projects; those in none; the bots' folders */
+static int pl_entries(pl_entry *e) {   /* each space with one found, its title, then its projects; those in none; the project groups; the bots' folders */
     size_t nq = strlen(PL.query);
     char needle[sizeof PL.query];   /* (lower case: yb_fuzzy_score's) */
     for (size_t i = 0; i <= nq; i++) needle[i] = PL.query[i] >= 'A' && PL.query[i] <= 'Z' ? (char)(PL.query[i] + 32) : PL.query[i];
     int n = 0;
-    for (int g = 0; g <= M.nspaces + 1; g++) {
+    for (int g = 0; g <= M.nspaces + 2; g++) {
         int at = n;
         for (int i = 0; i < M.nprojects && n < PL_ENTRIES - 1; i++) {
             ui_project *p = &M.projects[i];
-            bool in = p->bot ? g == M.nspaces + 1 && ui_bots_on() : g == M.nspaces ? !ui_space_of(p) : g < M.nspaces && ui_space_of(p) == M.spaces[g].id;
+            bool in = p->bot ? g == M.nspaces + 2 && ui_bots_on() : p->group ? g == M.nspaces + 1 : g == M.nspaces ? !ui_space_of(p) : g < M.nspaces && ui_space_of(p) == M.spaces[g].id;
             if (!in || (nq && yb_fuzzy_score(needle, nq, p->name ? p->name : "", NULL) < 0)) continue;
-            if (n == at) e[n++] = (pl_entry){ NULL, g < M.nspaces ? M.spaces[g].name : g == M.nspaces ? TR(space_none) : TR(threads_bots) };
+            if (n == at) e[n++] = (pl_entry){ NULL, g < M.nspaces ? M.spaces[g].name : g == M.nspaces ? TR(space_none) : g == M.nspaces + 1 ? TR(threads_groups) : TR(threads_bots) };
             e[n++] = (pl_entry){ p, NULL };
         }
     }
@@ -289,44 +289,53 @@ static void threads_tools(cui_ctx *ui, void *user) {
     }
 }
 
-/* what the view keeps over the threads, which give first: Git has its commit box and two rows over the list; in a
- * project group, the field that chooses the member too (12-23: at 900x700 they pushed the status bar out of the window) */
+/* what the view keeps over the threads, which give first: Git has its commit box and two rows over the list. In a project
+ * group its members' rows are over and under it: heights() */
 #define VIEW_MIN 120.0f
 #define VIEW_MIN_GIT 224.0f
 #define VIEW_MIN_OUTLINE 173.0f   /* three rows of files, the outline's header, three of its rows (files.c OUTLINE_LEAST) */
-#define VIEW_MIN_WHERE 38.0f
+#define VIEW_MIN_WHERE 38.0f   /* a project group's search: the field that chooses the member */
+#define BENCH_FILES_MIN 160.0f
 static float view_least(float least) {
     if (M.sidebar_view == VIEW_GIT && least < VIEW_MIN_GIT) least = VIEW_MIN_GIT;
     if (M.sidebar_view == VIEW_FILES && M.outline_open && least < VIEW_MIN_OUTLINE) least = VIEW_MIN_OUTLINE;
-    return least + (ui_group_in_front() ? VIEW_MIN_WHERE : 0);
+    return least + (M.sidebar_view == VIEW_SEARCH && ui_group_in_front() ? VIEW_MIN_WHERE : 0);
 }
+float ui_aside_view_least(void) { return view_least(ui_lay()->threads_flat ? BENCH_FILES_MIN : VIEW_MIN); }
 
 /* the heights of A's and the workbench's sections. The view (the files) takes the rest and keeps its least; then the
- * threads theirs (closed: none), then the bots, who give first. A dragged height the window has no room for is kept,
+ * threads theirs (closed: none), then the project groups, then the bots, who give first. A dragged height the window has no room for is kept,
  * and comes back with the room */
-#define BENCH_FILES_MIN 160.0f
 #define GRIP_FOOT 5.0f
-typedef struct { float bots, bots_least, bots_most, threads, threads_most, view; } side_heights;
+typedef struct { float bots, bots_least, bots_most, groups, groups_least, groups_most, threads, threads_most, view; } side_heights;
 
 static side_heights heights(cui_ctx *ui) {
     side_heights o;
     memset(&o, 0, sizeof o);
     bool bench = ui_lay()->threads_flat;   /* its threads over the view; they do not fold */
-    bool bots = ui_bots_on() && !M.bots_panel_closed;
+    bool bots = ui_bots_on() && !M.bots_panel_closed, any = ui_groups_count() > 0, groups = any && !M.groups_panel_closed;
     float avail = cui_viewport_size(ui).y - KIT_MARGIN - KIT_STATUS - KIT_TOP_BAR - KIT_SIDEBAR_HEADER - THREADS_HEADER
-                - (ui_bots_on() ? THREADS_HEADER : 0) - (bench ? GRIP_FOOT + (bots ? GRIP_FOOT : 0) : 0);
-    float room = avail - view_least(bench ? BENCH_FILES_MIN : VIEW_MIN), threads_least = bench || M.threads_open ? THREADS_MIN : 0;
-    o.bots_least = ui_bots_height(1);
+                - (ui_bots_on() ? THREADS_HEADER : 0) - (any ? THREADS_HEADER : 0) - (bench ? GRIP_FOOT * (float)(1 + bots + groups) : 0);
+    float room = avail - ui_aside_view_least(), threads_least = bench || M.threads_open ? THREADS_MIN : 0;
+    o.bots_least = ui_bots_count() ? ui_bots_height(1) : fminf(ui_bots_height(1), 2 * KIT_TREE_ROW);   /* (the card of none yet scrolls when there is no room) */
+    o.groups_least = ui_groups_height(1);
+    if (M.sidebar_view != VIEW_SEARCH) room -= ui_group_roots_least(room - threads_least - (bots ? o.bots_least : 0) - (groups ? o.groups_least : 0));
+    if (groups) {
+        o.groups = M.groups_height > 0 ? M.groups_height : ui_groups_height(BOTS_ROWS_A);
+        o.groups = fmaxf(fminf(o.groups, room - threads_least - (bots ? o.bots_least : 0)), o.groups_least);
+    }
     if (bots) o.bots = ui_bots_count() && M.bots_height > 0 ? M.bots_height : ui_bots_height(BOTS_ROWS_A);
-    if (o.bots > room - threads_least) o.bots = room - threads_least;
+    if (o.bots > room - threads_least - o.groups) o.bots = room - threads_least - o.groups;
     if (bots && o.bots < o.bots_least) o.bots = o.bots_least;
-    float left = avail - o.bots, h = bench ? M.bench_threads_height : M.threads_height;   /* never dragged: a part of what is left */
+    float over = o.bots + o.groups, left = avail - over, h = bench ? M.bench_threads_height : M.threads_height;   /* never dragged: a part of what is left */
     if (h <= 0) h = bench ? roundf(left * 0.45f) : fminf(10 * KIT_TREE_ROW + 4, left / 2);
-    o.threads_most = fmaxf(room - o.bots, THREADS_MIN);
+    o.threads_most = fmaxf(room - over, THREADS_MIN);
     o.threads = fmaxf(fminf(h, o.threads_most), THREADS_MIN);
-    /* the workbench's bots push the threads down, which give when the view has no more to give; A's grow up into the view */
-    o.bots_most = fmaxf(room - (bench ? threads_least : M.threads_open ? o.threads : 0), o.bots_least);
-    o.view = avail - o.bots - (bench || M.threads_open ? o.threads : 0);
+    /* the workbench's bots and groups push the threads down, which give when the view has no more to give; A's grow up into the view */
+    float rest = room - (bench ? threads_least : M.threads_open ? o.threads : 0);
+    o.bots_most = fmaxf(rest - o.groups, o.bots_least);
+    o.groups_most = fmaxf(rest - o.bots, o.groups_least);
+    o.view = avail - over - (bench || M.threads_open ? o.threads : 0);
     return o;
 }
 /* the height the view has this frame, 0 not in the sidebar (C's drawer) */
@@ -372,6 +381,23 @@ void ui_aside_bots(cui_ctx *ui, kit_stack_section *s) {
                        .shown_id = "a-bots-shown", .hidden = !ui_bots_on() };   /* (12-10: bots off, no section) */
 }
 void ui_aside_bots_list(cui_ctx *ui) { ui_bots_list(ui); }
+
+static void groups_tools(cui_ctx *ui, void *user) {
+    (void)user;
+    if (ui_icon_button(ui, "new-group", ICON_PLUS, KIT_BUTTON_SMALL, TR(group_new_title))) ui_group_new_open(0);
+}
+
+/* the project groups under the Bots, the same way (plan 27, docs/design/group/group.md PG1): there while there is one */
+void ui_aside_groups(cui_ctx *ui, kit_stack_section *s) {
+    side_heights o = heights(ui);
+    int waiting, running, review;
+    ui_groups_sum(&waiting, &running, &review);
+    *s = (kit_stack_section){ .title = TR(threads_groups), .head_id = "groups-head", .fold_id = "groups-panel-fold", .closed = &M.groups_panel_closed,
+                       .waiting = waiting, .review = review, .running = running, .tools = groups_tools,
+                       .height = KIT_SEC_DRAG, .h = o.groups > 0 ? o.groups : ui_groups_height(BOTS_ROWS_A), .grip_id = "groups-grip",
+                       .grip_foot = ui_lay()->threads_flat, .grip_plain = true, .drag = &M.groups_height, .min = o.groups_least, .most = o.groups_most,
+                       .shown_id = "a-groups-shown", .hidden = !ui_groups_count() };
+}
 
 /* the view the sidebar shows (files, search, Git) */
 void ui_aside_view(cui_ctx *ui) {

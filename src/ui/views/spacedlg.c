@@ -81,7 +81,7 @@ int ui_space_manage_menu(cui_ctx *ui, int64_t space, bool inline_name) {
 }
 
 int ui_space_project_menu(cui_ctx *ui, const ui_project *p) {
-    if (!M.spaces_known || p->bot) return UI_PICKED_NONE;
+    if (!M.spaces_known || !ui_project_plain(p)) return UI_PICKED_NONE;
     int picked = UI_PICKED_NONE;
     int64_t in = ui_space_of(p);
     kit_menu_separator(ui);
@@ -102,7 +102,7 @@ int64_t ui_space_beside(const char *path) {
     int64_t *in = malloc(sizeof *in * (size_t)M.nprojects);
     if (!paths || !in) abort();
     int n = 0;
-    for (int i = 0; i < M.nprojects; i++) if (!M.projects[i].bot && M.projects[i].path) { in[n] = ui_space_of(&M.projects[i]); paths[n++] = M.projects[i].path; }
+    for (int i = 0; i < M.nprojects; i++) if (ui_project_plain(&M.projects[i]) && M.projects[i].path) { in[n] = ui_space_of(&M.projects[i]); paths[n++] = M.projects[i].path; }
     int64_t s = ycs_beside(path, paths, in, n);
     free(paths); free(in);
     return s;
@@ -155,7 +155,7 @@ void ui_space_choose_open(int64_t space) {
     if (!s) return;
     memset(&N, 0, sizeof N);
     N.space = space;
-    for (int i = 0; i < M.nprojects; i++) if (!M.projects[i].bot && M.projects[i].space == space) tick(M.projects[i].id, true);
+    for (int i = 0; i < M.nprojects; i++) if (ui_project_plain(&M.projects[i]) && M.projects[i].space == space) tick(M.projects[i].id, true);
     N.open = true;
 }
 
@@ -194,7 +194,7 @@ static int folders(cui_ctx *ui, folder_chip *out, int cap) {
     int64_t *ids = cui_frame_alloc(ui, sizeof *ids * (size_t)(M.nprojects + 1));
     int *of = cui_frame_alloc(ui, sizeof *of * (size_t)(M.nprojects + 1));
     bool *in = cui_frame_alloc(ui, sizeof *in * (size_t)(M.nprojects + 1));
-    for (int i = 0; i < M.nprojects; i++) if (!M.projects[i].bot) { ids[n] = M.projects[i].id; in[n] = false; paths[n++] = M.projects[i].path; }
+    for (int i = 0; i < M.nprojects; i++) if (ui_project_plain(&M.projects[i])) { ids[n] = M.projects[i].id; in[n] = false; paths[n++] = M.projects[i].path; }
     ycs_group g[CHIPS];
     int k = ycs_tidy(paths, in, n, NULL, 0, of, g, cap < CHIPS ? cap : CHIPS);
     for (int c = 0; c < k; c++) {
@@ -256,7 +256,7 @@ static void projects_dialog(cui_ctx *ui) {
         int n = 0, first = 0, last = 0;
         for (int i = 0; i < M.nprojects; i++) {
             const ui_project *p = &M.projects[i];
-            if (!p->bot && (ui_holds(p->name, N.filter) || ui_holds(p->path, N.filter))) rows[n++] = p;
+            if (ui_project_plain(p) && (ui_holds(p->name, N.filter) || ui_holds(p->path, N.filter))) rows[n++] = p;
         }
         float room = fmaxf(3 * ROW_H, fminf(LIST_MOST, cui_viewport_size(ui).y - DLG_REST - (nc > 4 ? 28 : 0)));
         if (!n) cui_box(ui, .width = CUI_FILL, .pad_y = 12) { kit_text(ui, TR(space_no_match), .small = true, .tone = KIT_TONE_DIM); }
@@ -329,7 +329,7 @@ static int tidy_groups(bool keep) {
     if (!paths || !ids || !of || !in) abort();
     for (int i = 0; i < M.nprojects; i++) {
         const ui_project *p = &M.projects[i];
-        if (p->bot || ui_space_of(p)) continue;
+        if (!ui_project_plain(p) || ui_space_of(p)) continue;
         ids[n] = p->id; in[n] = false; paths[n++] = p->path;
     }
     for (int i = 0; i < M.nspaces; i++) taken[i] = M.spaces[i].name;

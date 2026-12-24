@@ -48,6 +48,7 @@
  *     dockhint.c  "group by folder?", over the Dock once
  *     spacedlg.c  the spaces' menus and dialogs: made, projects chosen, renamed, grouped by folder
  *     groupview.c  project groups (plan 26): made and changed, which member the views are on, the strip over the message box
+ *     grouplist.c  project groups listed (plan 27): their section of the sidebar, the members in the files and Git views, a blank page's
  *     groupcommit.c  plan 26 step 3d: several members' changes committed at once, a commit in each
  *     introview.c  a project's "Introduction..." (plan 26): the six lines of what it is, written or edited
  *     sidebar.c   the sidebar: the project button, then the view (files, search, git), the threads panel at its foot
@@ -1057,7 +1058,24 @@ bool ui_group_dialog_open(void);
 void ui_group_dialog(cui_ctx *ui);
 int ui_group_project_menu(cui_ctx *ui, const ui_project *p);   /* a project's menu: "Introduction...", "New project group..."; a group's: "Members..." (UI_PICKED_*) */
 const char *ui_remove_text(const ui_project *p);     /* what removing it is called in a menu */
-void ui_group_where(cui_ctx *ui);                    /* over the file, search and Git views: which member they are on */
+void ui_group_where(cui_ctx *ui);                    /* over the search: which member it is on */
+void ui_group_show_changes(cui_ctx *ui, ui_project *g, const ui_project *member);   /* the Git view, on that member */
+/* views/grouplist.c (plan 27 step 4) */
+int ui_groups_count(void);
+float ui_groups_height(int most_rows);                   /* the section's list: its rows, at most most_rows */
+void ui_groups_sum(int *waiting, int *running, int *review);
+void ui_groups_list(cui_ctx *ui);
+void ui_group_roots(cui_ctx *ui, void (*body)(cui_ctx *ui), float least);   /* a view of folders: in a project group, under its open member's row, `least` high at least; else as it is */
+void ui_group_roots_unfold(void);                        /* the open member's view is to be seen */
+float ui_group_roots_least(float spare);                 /* what the rows take where `spare` is left over the least of the rest */
+float ui_group_roots_taken(void);                        /* what they took last frame, 0 no group */
+float ui_group_idle_height(const ui_project *g, float room);
+void ui_group_idle(cui_ctx *ui, ui_project *g, int64_t thread, float h);   /* a group's blank page: its members */
+int ui_groups_test_rows(void);                           /* self test: rows drawn since asked */
+void ui_groups_test_open(int64_t group);
+int ui_group_test_roots(cui_rect *first, bool *folded);
+cui_rect ui_group_test_root(int i);
+int ui_group_test_idle(cui_rect *first);
 void ui_group_strip(cui_ctx *ui, const ui_thread *t, float width);   /* over the message box: the members with uncommitted changes */
 int ui_group_test_strip(int *more);
 void ui_group_test_name(const char *s);
@@ -1119,11 +1137,14 @@ void ui_aside_view(cui_ctx *ui);                              /* the files, sear
 void ui_aside_bots(cui_ctx *ui, kit_stack_section *s);               /* the Bots section, folding */
 void ui_aside_bots_list(cui_ctx *ui);
 float ui_aside_view_height(cui_ctx *ui);                              /* what the view has this frame, 0 not in the sidebar */
+void ui_aside_groups(cui_ctx *ui, kit_stack_section *s);             /* the project groups section (none: not there) */
+float ui_aside_view_least(void);                                      /* the view's least height, a project group's rows aside */
 void ui_aside_threads(cui_ctx *ui, kit_stack_section *s);            /* the threads section, its height dragged */
 void ui_bench_threads(cui_ctx *ui, kit_stack_section *s);            /* the workbench's: not folding, its foot (the files' top) dragged */
 /* threadpage.c: C's sidebar, page and panel */
 void ui_csection_bots(cui_ctx *ui, kit_stack_section *s);
 void ui_cbots_list(cui_ctx *ui);
+void ui_csection_groups(cui_ctx *ui, kit_stack_section *s);
 void ui_csection_threads(cui_ctx *ui, kit_stack_section *s);
 void ui_cpage_card(cui_ctx *ui, cui_box *b);                  /* the card; what the page needs this frame */
 void ui_cpage_split(cui_ctx *ui, kit_split_opts *o);           /* the page beside the panel */

@@ -1,5 +1,5 @@
-/* What the thread list (threadlist.c) and the activity at its foot (activity.c, batch 23 SP7) share: a thread's row, and
- * which rows a click or the pointer is on. Not for the other views. */
+/* What the sidebar's lists share: the thread list (threadlist.c), the activity at its foot (activity.c, batch 23 SP7), the
+ * project groups (grouplist.c). A thread's row, which rows a click or the pointer is on, a row's badge, name and counts. */
 #ifndef UI_THREADLIST_INTERNAL_H
 #define UI_THREADLIST_INTERNAL_H
 #include "ui/ui_internal.h"
@@ -23,4 +23,10 @@ void ui_activity(cui_ctx *ui, bool *closed, float most, float roof, time_t now);
 
 /* n of each kind as colored marks from right to left, "● 2  ! 1"; where they begin (right: none) */
 float ui_paint_counts(cui_ctx *ui, cui_rect row, float right, const ui_space_sum *s);
+
+/* a project's 14 pt badge at x, its middle at cy; group: another one's edge behind it (a project group's) */
+void ui_small_badge(cui_ctx *ui, float x, float cy, int color, const char *initials, bool group);
+void ui_initials_of(const char *name, char out[8]);
+/* text from x to right, faded into `under` over its end when it does not fit */
+void ui_faded_text(cui_ctx *ui, float x, float right, cui_rect line, float size, kit_color color, kit_color under, const char *s);
 #endif

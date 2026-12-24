@@ -2,7 +2,7 @@
 
 [计划总览](README.md) · 设计：[空间](../design/product/spaces.md)（SP3–SP7）、[项目组](../design/group/group.md)（PG1、PG5） · 可点的原型（只在本地）：`research/ycode-项目组与Dock.html`、`research/ycode-项目面板与空间.html`
 
-**状态**：2026-12-24 立项，同日开工；第 1–3 步做完。
+**状态**：2026-12-24 立项，同日开工；第 1–4 步做完。
 
 ## 用户定的（2026-12-24）
 
@@ -22,5 +22,5 @@
 | 1 | 会话列表：“另外 N 条…”、`threads.shown`、缩进 | SP7 | SPACELIST |
 | 2 | 侧栏的栏能拖高度：Bots（三种布局）、会话（IDE、工作台原来就能拖）、动态（会话布局） | 下面 | PANEDRAG |
 | 3 | Dock 的项目面板和开关；删掉图标网格、空间图块、“只看一个” | SP3–SP5 | SPACEDOCK、SPACEDRAG、SPACETIDY |
-| 4 | 项目组搬到侧栏；成员在 Dock 里标出来；文件和 Git 把成员并排列出 | PG1、PG5 | GROUP |
+| 4 | 项目组搬到侧栏；成员在 Dock 里标出来；文件和 Git 把成员并排列出 | PG1、PG5 | GROUP（三种布局）、PANEDRAG |
 | 5 | 全量 `tests/run.sh`、文档 | | |

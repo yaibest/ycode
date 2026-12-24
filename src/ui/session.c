@@ -74,6 +74,7 @@ static void write_folds(yyjson_mut_doc *d, yyjson_mut_val *root) {
         yyjson_mut_obj_add_val(d, folds, FOLD_VIEWS[k].key, a);
     }
     yyjson_mut_obj_add_bool(d, folds, "bots", M.bots_panel_closed);
+    yyjson_mut_obj_add_bool(d, folds, "groups", M.groups_panel_closed);
     yyjson_mut_val *projects = yyjson_mut_arr(d);
     for (int i = 0, n = 0; i < M.nprojects && n < FOLDED_PROJECTS_MAX; i++)
         if (M.projects[i].collapsed && M.projects[i].path) { yyjson_mut_arr_add_strcpy(d, projects, M.projects[i].path); n++; }
@@ -94,6 +95,7 @@ static void read_folds(yyjson_val *folds) {
     }
     yyjson_val *v = yyjson_obj_get(folds, "bots"), *p;
     if (yyjson_is_bool(v)) M.bots_panel_closed = yyjson_get_bool(v);
+    if (yyjson_is_bool(v = yyjson_obj_get(folds, "groups"))) M.groups_panel_closed = yyjson_get_bool(v);
     size_t idx, max;
     yyjson_arr_foreach(yyjson_obj_get(folds, "projects"), idx, max, p) {
         const char *path = yyjson_get_str(p);
@@ -242,6 +244,7 @@ static char *state_json(void) {
     yyjson_mut_obj_add_real(d, root, "threads_height", M.threads_height);
     yyjson_mut_obj_add_real(d, root, "bench_threads_height", M.bench_threads_height);
     yyjson_mut_obj_add_real(d, root, "bots_height", M.bots_height);
+    yyjson_mut_obj_add_real(d, root, "groups_height", M.groups_height);
     yyjson_mut_obj_add_real(d, root, "activity_height", M.activity_height);
     yyjson_mut_obj_add_real(d, root, "outline_height", M.outline_height);
     yyjson_mut_obj_add_real(d, root, "page_width", M.page_width);
@@ -657,6 +660,7 @@ void ui_session_restore(const char *json) {
     if ((v = yyjson_obj_get(root, "threads_height")) && yyjson_is_num(v)) M.threads_height = (float)yyjson_get_num(v);
     if ((v = yyjson_obj_get(root, "bench_threads_height")) && yyjson_is_num(v)) M.bench_threads_height = (float)yyjson_get_num(v);
     if ((v = yyjson_obj_get(root, "bots_height")) && yyjson_is_num(v)) M.bots_height = (float)yyjson_get_num(v);
+    if ((v = yyjson_obj_get(root, "groups_height")) && yyjson_is_num(v)) M.groups_height = (float)yyjson_get_num(v);
     if ((v = yyjson_obj_get(root, "activity_height")) && yyjson_is_num(v)) M.activity_height = (float)yyjson_get_num(v);
     if ((v = yyjson_obj_get(root, "outline_height")) && yyjson_is_num(v)) M.outline_height = (float)yyjson_get_num(v);
     if ((v = yyjson_obj_get(root, "page_width")) && yyjson_is_num(v)) M.page_width = (float)yyjson_get_num(v);

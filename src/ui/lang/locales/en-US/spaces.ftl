@@ -37,7 +37,10 @@ space-rename-title = Rename space
 space-tidy = Group by folder…
 space-tidy-title = Group by folder
 space-tidy-desc = Projects in the same parent folder together. Projects already in a space stay there.
-space-projects = { $n } projects
+space-projects = { $n ->
+    [one] { $n } project
+   *[other] { $n } projects
+}
 space-tidy-rest = { $n } stay as they are:
 space-tidy-ok = Create { $n }
 space-tidy-hint = Many projects: group them by folder?
@@ -69,6 +72,10 @@ group-delete-title = Delete the project group?
 group-delete-desc = Its threads are deleted and its own folder goes to the trash. Its member projects, their files and their threads stay as they are.
 group-own-folder = The group's own folder
 group-changed = Uncommitted changes
+group-root-changed = { $n ->
+    [one] { $n } file changed
+   *[other] { $n } files changed
+}
 group-changed-tip = { $name }: { $n } files. Click to see them
 group-reverted-how = In the members, only files this thread changed go back. Members that are not git repositories cannot go back.
 group-no-git = Not a git repository: changes cannot be taken back

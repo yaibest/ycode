@@ -20,7 +20,7 @@ const ui_space_sum *dock_sums(void);                       /* ui_space_sums, onc
 /* ---- tiles (dock.c) ---- */
 void dock_tile(cui_ctx *ui, const ui_project *p, kit_tile *t, bool hovered, cui_color under);         /* its animations noted too */
 void dock_space_tile(cui_ctx *ui, int64_t space, kit_tile *t, bool hovered, cui_color under);         /* a space as one tile (0: those in none) */
-void dock_tile_paint(cui_ctx *ui, const kit_tile *t, cui_rect r);   /* kit_tile_paint, a project group's edge above it */
+bool dock_current(const ui_project *p);   /* marked: the current project; with a project group in front, each of its members (the Dock does not change with it, it says who is in) */
 int dock_project_menu(cui_ctx *ui, const ui_project *p);   /* UI_PICKED_* */
 int dock_own_menu(cui_ctx *ui, bool *add);                 /* what to add, the panel on or off. *add: a project, the caller's to do */
 

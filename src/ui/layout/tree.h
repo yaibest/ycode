@@ -19,7 +19,7 @@ typedef enum {
     LN_GAP,        /* empty space of `gap` points */
 } ui_lnode_kind;
 
-#define UI_LNODE_KIDS 6
+#define UI_LNODE_KIDS 8
 
 typedef struct ui_lnode {
     const char *id;                                        /* what it is (self tests; a box's default id) */

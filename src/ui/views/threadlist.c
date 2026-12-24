@@ -66,7 +66,9 @@ bool ui_thread_waits(const ui_thread *t) { return t->pending > 0 || t->sent_wait
 /* batch 23: the list has spaces to choose from. The space it shows: UI_SPACES_ALL, 0 the projects in none, an id */
 static bool spaced(void) { return ui_lay()->list_spaces && ui_spaces_on(); }
 static int64_t list_space = UI_SPACES_ALL;   /* this frame's */
-static bool space_lists(const ui_project *p) { return list_space == UI_SPACES_ALL || (p && !p->bot && ui_space_of(p) == list_space); }
+static bool space_lists(const ui_project *p) {   /* (a project group is in no space: with one shown its threads are there while it is the current project) */
+    return list_space == UI_SPACES_ALL || (p && p->group ? p == model_current_project() : ui_project_plain(p) && ui_space_of(p) == list_space);
+}
 
 /* in the list: C every project's (of the space shown); A the current project's */
 static bool listed(const ui_thread *t) {
@@ -288,7 +290,7 @@ void ui_ago(int64_t then, int64_t now, char *out, size_t cap) {   /* "now", "5m"
     else TRF(out, cap, sidebar_ago_weeks, TN("n", d / (7 * 86400)));
 }
 
-static void initials_of(const char *name, char out[8]) {
+void ui_initials_of(const char *name, char out[8]) {
     int n = 0;
     for (const char *s = name ? name : ""; *s && n < 2; s++)
         if (isalnum((unsigned char)*s)) out[n++] = (char)toupper((unsigned char)*s);
@@ -296,7 +298,7 @@ static void initials_of(const char *name, char out[8]) {
     out[n] = 0;
 }
 
-static void small_badge(cui_ctx *ui, float x, float cy, int color, const char *initials, bool group) {   /* group: another one's edge behind it (a project group's) */
+void ui_small_badge(cui_ctx *ui, float x, float cy, int color, const char *initials, bool group) {   /* group: another one's edge behind it (a project group's) */
     const kit_badge_colors *c = &kit_pal()->badges[color % KIT_BADGE_COLORS];
     cui_rect badge = { x, cy - 7, 14, 14 };
     if (group) {
@@ -310,7 +312,7 @@ static void small_badge(cui_ctx *ui, float x, float cy, int color, const char *i
 }
 
 /* text from x to right, faded into `under` over its last 20 px when it does not fit */
-static void faded_text(cui_ctx *ui, float x, float right, cui_rect line, float size, kit_color color, kit_color under, const char *s) {
+void ui_faded_text(cui_ctx *ui, float x, float right, cui_rect line, float size, kit_color color, kit_color under, const char *s) {
     float room = right - x;
     if (room <= 0 || !s) return;
     float tw = cui_measure_text(ui, CUI_FONT_BODY, size, s, -1).width;
@@ -321,7 +323,7 @@ static void faded_text(cui_ctx *ui, float x, float right, cui_rect line, float s
 }
 
 /* the title of a running thread: muted, a lighter band sweeping across it (kit_paint_sweep, as the chat's tool rows),
- * faded at its end as faded_text when it does not fit */
+ * faded at its end as ui_faded_text when it does not fit */
 typedef struct { float x, ty, size; const char *s; } title_paint;
 static void draw_title(cui_ctx *ui, cui_color c, void *u) {
     const title_paint *t = u;
@@ -393,7 +395,7 @@ static void paint_row(cui_ctx *ui, cui_rect row, void *user) {
     float lx = mx + 16, right = row.x + row.w - (r->popup ? 10 : 16);
     if (r->two_lines && r->flat) {}   /* (its project is said) */
     else if (r->two_lines) {   /* the project's badge at the right; the request under the title */
-        small_badge(ui, right - 14, line.y + line.h / 2, r->color, r->initials, r->group);
+        ui_small_badge(ui, right - 14, line.y + line.h / 2, r->color, r->initials, r->group);
         right -= 14 + 8;
     } else if (r->chip) {   /* "Approval", in the warning color on a tint of it */
         const char *s = TR(threads_chip_approval);
@@ -429,17 +431,17 @@ static void paint_row(cui_ctx *ui, cui_rect row, void *user) {
     if (r->place[0]) {   /* "place › title": the place dim, two fifths of the room at most */
         float most = (right - lx) * 0.4f, w = cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, r->place, -1).width;
         w = w > most ? most : w + 1;   /* (as wide as it: not taken as cut) */
-        faded_text(ui, lx, lx + w, line, KIT_FONT_SMALL, p->text_dim, under, r->place);
+        ui_faded_text(ui, lx, lx + w, line, KIT_FONT_SMALL, p->text_dim, under, r->place);
         kit_icon_chevron(ui, lx + w + 8, line.y + line.h / 2, 5, 0, kit_c(p->text_dim));
         lx += w + 16;
     }
     if (r->running) shimmer_text(ui, lx, right, line, KIT_FONT, r->now, under, r->title);
-    else faded_text(ui, lx, right, line, KIT_FONT, r->dim ? p->text_muted : p->text, under, r->title);
+    else ui_faded_text(ui, lx, right, line, KIT_FONT, r->dim ? p->text_muted : p->text, under, r->title);
     if (r->two_lines) {   /* the request; the answers take its right while hovered (laid over it) */
         cui_rect l2 = { row.x, line.y + line.h - 4, row.w, row.h - line.h - 2 };
         lx = under_x;
         float r2 = r->hovered ? (r->ask_right > lx ? r->ask_right - 6 : row.x + row.w * 0.45f) : row.x + row.w - 16;
-        faded_text(ui, lx, r2, l2, KIT_FONT_SMALL, p->text_muted, under, r->ask);
+        ui_faded_text(ui, lx, r2, l2, KIT_FONT_SMALL, p->text_muted, under, r->ask);
     }
 }
 
@@ -558,7 +560,7 @@ bool ui_thread_row(cui_ctx *ui, ui_thread *t, int group, const char *place, time
     if (two) {
         ui_project *pr = model_project(t->project);
         rp.color = pr ? ui_badge_color(pr) : 0;
-        initials_of(pr ? pr->name : "", rp.initials);
+        ui_initials_of(pr ? pr->name : "", rp.initials);
         rp.group = pr && pr->group;
         ui_ask_title(t, rp.ask, sizeof rp.ask);
         if (act && !t->ask_title && t->sent_waiting) yb_snprintf(rp.ask, sizeof rp.ask, "%s", TR(activity_sent_waits));   /* (one it drives: opened, its card has it) */
@@ -659,7 +661,7 @@ static void paint_project_head(cui_ctx *ui, cui_rect row, void *user) {
     float x = row.x + g->in;
     head_icon_x = x + 18;
     kit_icon_chevron(ui, x + 18, cy, 6, g->turn * 1.57079633f, kit_c(p->text_dim));
-    small_badge(ui, x + 29, cy, g->color, g->initials, g->group);
+    ui_small_badge(ui, x + 29, cy, g->color, g->initials, g->group);
     float right = row.x + row.w - 16 - (g->hovered ? g->tools : 0);
     if (!g->hovered && g->count[0]) {
         float w = cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, g->count, -1).width;
@@ -668,7 +670,7 @@ static void paint_project_head(cui_ctx *ui, cui_rect row, void *user) {
     }
     kit_color under = g->selected || g->hovered ? kit_item_color(g->selected, false, g->hovered) : p->sidebar_bg;
     if (g->running) shimmer_text(ui, x + 50, right, row, KIT_FONT_SMALL, g->now, under, g->name);   /* folded over a running thread */
-    else faded_text(ui, x + 50, right, row, KIT_FONT_SMALL, g->selected ? p->text : p->text_muted, under, g->name);
+    else ui_faded_text(ui, x + 50, right, row, KIT_FONT_SMALL, g->selected ? p->text : p->text_muted, under, g->name);
 }
 
 static struct { int64_t project; cui_rect r; } hot_head, next_head;   /* a header hovered while on its buttons, as the rows */
@@ -679,7 +681,7 @@ static float project_head(cui_ctx *ui, ui_project *pr, int count, bool running, 
     project_head_paint gp;
     memset(&gp, 0, sizeof gp);
     yb_snprintf(gp.name, sizeof gp.name, "%s", pr->name ? pr->name : "");
-    initials_of(pr->name, gp.initials);
+    ui_initials_of(pr->name, gp.initials);
     gp.group = pr->group;
     gp.color = ui_badge_color(pr);
     gp.selected = draft_shown_project() == pr->id;
@@ -759,7 +761,7 @@ static void paint_bot(cui_ctx *ui, cui_rect row, void *user) {
         cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ right - nw, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT_SMALL, row.y, row.h) }, kit_c(p->text_dim), r->note, -1);
         right -= nw + 8;
     }
-    faded_text(ui, row.x + 46, right, line, KIT_FONT, r->paused ? p->text_dim : p->text, under, r->name);
+    ui_faded_text(ui, row.x + 46, right, line, KIT_FONT, r->paused ? p->text_dim : p->text, under, r->name);
 }
 
 #define BOT_ROW_H (KIT_TREE_ROW + 4)   /* a bot's row */
@@ -1115,7 +1117,7 @@ static void empty_space(cui_ctx *ui, int64_t space) {   /* none in it: said, and
 static void projects_of(cui_ctx *ui, int64_t space, time_t now) {
     int n = 0;
     for (int i = 0; i < M.nprojects; i++)
-        if (!M.projects[i].bot && ui_space_of(&M.projects[i]) == space) { project_group(ui, &M.projects[i], now); n++; }
+        if (ui_project_plain(&M.projects[i]) && ui_space_of(&M.projects[i]) == space) { project_group(ui, &M.projects[i], now); n++; }
     if (!n && space) empty_space(ui, space);
 }
 
@@ -1236,10 +1238,26 @@ void ui_thread_list_locate(int64_t project) {
     locate.project = project;
     locate.frames = LOCATE_FRAMES;
     locate.at = yb_now();
-    if (!spaced()) return;
+    if (!spaced() || p->group) return;
     int64_t s = ui_space_of(p);
     if (ui_list_space() != UI_SPACES_ALL && ui_list_space() != s) { ui_list_space_set(s); shown_at = yb_now(); }
     ui_space_fold(s, false);
+}
+
+/* C: a project group is listed in its own section (grouplist.c); its threads are here on top of the others' only while it is
+ * the current project. One come to or gone from folds in or out; one after another: the new one's in its place */
+static void group_in_front(cui_ctx *ui, const ui_project *cur, time_t now) {
+    static int64_t last;
+    static float full;
+    bool in = cur && cur->group;
+    if (in) last = cur->id;
+    float fold = kit_fold_progress(ui, "group-in-front", in);
+    ui_project *g = model_project(last);
+    if (!g || !g->group || !kit_fold_begin(ui, fold, in, full > 0 ? full : 4 * KIT_TREE_ROW)) return;
+    cui_rect r = cui_get_rect(ui, cui_make_id(ui, "group-in-front-rows"));
+    if (r.h > 0) full = r.h;
+    cui_column(ui, .id = "group-in-front-rows", .width = CUI_FILL) { project_group(ui, g, now); }
+    kit_fold_end(ui);
 }
 
 /* a group of rows at the list's level (pinned, snoozed, archived): its head, then its threads, folding */
@@ -1404,6 +1422,7 @@ void ui_thread_list(cui_ctx *ui) {
         }
         side_group(ui, "pinned", TR(threads_pinned), &list_closed[1], is_pinned, now);
         ui_project *cur = model_current_project();
+        if (ui_lay()->scope_all) group_in_front(ui, cur, now);
         if (sp) cui_column(ui, .width = CUI_FILL, .opacity = shown < 1 ? fmaxf(shown, 0.01f) : 0) {
             if (list_space != UI_SPACES_ALL) { projects_of(ui, list_space, now); continue; }
             ui_space_sum *sums = cui_frame_alloc(ui, sizeof *sums * (YC_SPACES_MAX + 1));
@@ -1411,7 +1430,8 @@ void ui_thread_list(cui_ctx *ui) {
             for (int i = 0; i <= M.nspaces; i++) space_section(ui, i, &sums[i], now);
         }
         for (int pi = 0; pi < M.nprojects && !sp; pi++) {
-            if (M.projects[pi].bot) continue;   /* bots' homes: their rows below (bots_section) */
+            if (M.projects[pi].bot) continue;   /* bots' homes: a section of their own over the list */
+            if (M.projects[pi].group && ui_lay()->scope_all) continue;   /* (group_in_front) */
             if (ui_lay()->scope_all || !cur || &M.projects[pi] == cur) project_group(ui, &M.projects[pi], now);
         }
         side_group(ui, "snoozed", TR(threads_snoozed), &list_closed[2], is_snoozed, now);

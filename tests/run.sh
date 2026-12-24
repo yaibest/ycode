@@ -213,7 +213,19 @@ done
 spaces SPACETIDY 1100x600 "selftest: spacetidy hint=1 groups=1 made=1 gone=1 beside=1 in=1"
 # PANEDRAG (plan 27): every edge between the sidebar's sections dragged, in the three layouts
 for size in 1400x900 1100x600; do
-    spaces PANEDRAG $size "selftest: panedrag moved=6 kept=6 back=6 of 6"
+    spaces PANEDRAG $size "selftest: panedrag moved=9 kept=9 back=9 of 9"
+done
+#@ group 38
+# plan 27 step 4: a project group (group 23's GROUP) in the thread page and the workbench, whose sidebars and panels are others
+for one in "C 900x700" "B 1100x600"; do
+    set -- $one
+    fresh
+    out=$(env YCODE_WINDOW=$2 YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" \
+          YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_GROUP=$1 "$BIN" 2>&1)
+    if grep -q "selftest: group made=1 full=1 told=1 reach=1 acp=1 strip=1 views=1 tabs=1 at_file=1 term=1 member=1 changed=1 gone=1 deleted=1 listed=1 dock=1 roots=1 idle=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+    then echo "ok    a project group, layout $1 at $2"
+    else echo "FAIL  a project group, layout $1 at $2"; grep "selftest: group\|gave up\|Sanitizer\|ERROR\|timeout at step\|Assertion failed" <<<"$out" | head -8; keep_out $LINENO; fail=1; fi
+    rm -rf "$WORK/data" "$WORK"/proj-api "$WORK"/proj-web "$WORK"/proj-part-*
 done
 #@ group 37
 # plan 25, the worktrees agents make (treetests.c; docs/design/worktree/agent-made.md): the first run, then each scenario
@@ -1794,12 +1806,13 @@ cp "$WORK/readme.kept" "$WORK/proj/README.md"; rm -rf "$WORK/data" "$WORK/proj-t
 # plan 26 (docs/design/group/group.md): a project group of two repositories beside the test's: made in the dialog (among sixteen
 # projects), its thread told of the members and with full access; its tools reach the members' threads and no other project's; an
 # ACP agent told too; the strip of members with changes, the file and Git views on a member, a member's tab kept; members
-# changed: said before the next message; one gone from the list; the group deleted, its folder to the trash, the members left.
-# A data folder of its own (its projects would be in the later ones' lists). Shots group-new, -draft, -changes, -files, -edit, -many, -gone, -delete
+# changed: said before the next message; one gone from the list; the group deleted, its folder to the trash, the members left. Plan 27: its row in the sidebar's section opens it where it was left; not
+# in the Dock, its members marked there; their rows in the files view; its blank page lists them.
+# A data folder of its own (its projects would be in the later ones' lists). Shots group-new, -draft, -changes, -files, -edit, -many, -blank, -gone, -delete
 mkdir -p "$WORK/data"; cp "$kept_data/agents.json" "$WORK/data/"
 out=$(env YCODE_WINDOW=900x700 YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" \
       YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_GROUP=1 "$BIN" 2>&1)
-if grep -q "selftest: group made=1 full=1 told=1 reach=1 acp=1 strip=1 views=1 tabs=1 at_file=1 term=1 member=1 changed=1 gone=1 deleted=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+if grep -q "selftest: group made=1 full=1 told=1 reach=1 acp=1 strip=1 views=1 tabs=1 at_file=1 term=1 member=1 changed=1 gone=1 deleted=1 listed=1 dock=1 roots=1 idle=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    a project group"
 else echo "FAIL  a project group"; grep "selftest: group\|gave up\|Sanitizer\|ERROR\|timeout at step\|Assertion failed" <<<"$out" | head -8; keep_out $LINENO; fail=1; fi
 rm -rf "$WORK/data" "$WORK"/proj-api "$WORK"/proj-web "$WORK"/proj-part-*

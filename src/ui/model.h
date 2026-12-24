@@ -440,6 +440,7 @@ typedef struct {
     int sidebar_view;             /* VIEW_* */
     bool threads_open;            /* the threads panel at the sidebar's foot (A) */
     bool bots_panel_closed;          /* A: the bots' panel above the threads' folded (docs/design/bot/page.md) */
+    bool groups_panel_closed;        /* ...the project groups' under it (plan 27) */
     int64_t draft_project;        /* the draft shown with no thread selected (C's page, A's draft tab), 0 none */
     /* C (PREF_LAYOUT thread page): the panel beside the page, its state the root's (session.c) */
     bool panel_open, panel_view;  /* open; showing the sidebar's view (M.sidebar_view) rather than its tabs */
@@ -453,6 +454,7 @@ typedef struct {
     float threads_height;         /* its list's height as dragged, 0 the default */
     float bench_threads_height;   /* the workbench's threads over its files, as dragged by the edge between, 0 the default */
     float bots_height;            /* the Bots' list as dragged (every layout's), 0 as high as its rows */
+    float groups_height;          /* the project groups' list, the same way */
     float outline_height;         /* the outline's rows under the files, as dragged, 0 ten rows */
     float activity_height;        /* C: the activity's list as dragged: it is as high as its rows, up to this; 0 a share of the sidebar */
     bool sidebar_shown;

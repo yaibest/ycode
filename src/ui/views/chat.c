@@ -2593,8 +2593,11 @@ static void idle_line(cui_ctx *ui, ui_thread *t, float height) {
     if (mark) yb_snprintf(w.after, sizeof w.after, "%s", mark + 1);
     yb_snprintf(w.name, sizeof w.name, "%s", pr && pr->name ? pr->name : "");
     yb_snprintf(idle_said, sizeof idle_said, "%s%s%s", w.before, w.name, w.after);
-    cui_column(ui, .width = CUI_FILL, .height = CUI_PX(height), .justify = CUI_JUSTIFY_CENTER) {
+    bool group = pr && pr->group && pr->nmembers;   /* a project group: its members under the question */
+    float list = group ? ui_group_idle_height(pr, height - 96 - 40) : 0;
+    cui_column(ui, .width = CUI_FILL, .height = CUI_PX(group ? fmaxf(height, 96 + 40 + list) : height), .justify = CUI_JUSTIFY_CENTER) {
         cui_canvas(ui, "idle", CUI_FILL, CUI_PX(96), paint_idle, &w, sizeof w);
+        if (group) ui_group_idle(ui, pr, t->id, list);
         if (!M.nthreads)   /* the first look: what the agents did before ycode can come in */
             cui_row(ui, .width = CUI_FILL, .justify = CUI_JUSTIFY_CENTER) {
                 if (kit_link(ui, "idle-import", TR(chat_idle_import))) ui_import_open();

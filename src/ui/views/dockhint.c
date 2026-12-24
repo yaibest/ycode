@@ -23,7 +23,7 @@ static void paint_hint(cui_ctx *ui, cui_rect r, void *user) {
 
 void dockhint(cui_ctx *ui) {
     int n = 0;
-    for (int i = 0; i < M.nprojects && n < HINT_PROJECTS; i++) n += !M.projects[i].bot;
+    for (int i = 0; i < M.nprojects && n < HINT_PROJECTS; i++) n += ui_project_plain(&M.projects[i]);
     if (M.nprojects != H.projects) { H.projects = M.nprojects; H.can = n >= HINT_PROJECTS && ui_space_tidy_can(); }   /* (looked at as projects come and go, not each frame) */
     bool want = H.can && n >= HINT_PROJECTS && M.spaces_known && !M.nspaces && !ui_spaces_tidy_off() && H.dock.w > 0 && !dock_dragging() && !ui_project_dialog_open();
     float t = kit_ease_progress(ui, "space-hint", want);

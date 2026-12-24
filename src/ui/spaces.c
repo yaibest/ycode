@@ -47,13 +47,13 @@ const ui_space *ui_space_get(int64_t id) {
     return NULL;
 }
 
-int64_t ui_space_of(const ui_project *p) { return p && !p->bot && ui_space_get(p->space) ? p->space : 0; }
+int64_t ui_space_of(const ui_project *p) { return ui_project_plain(p) && ui_space_get(p->space) ? p->space : 0; }
 
 void ui_space_sums(ui_space_sum *out) {
     memset(out, 0, sizeof *out * (size_t)(M.nspaces + 1));
     for (int i = 0; i < M.nprojects; i++) {
         const ui_project *p = &M.projects[i];
-        if (p->bot) continue;
+        if (!ui_project_plain(p)) continue;
         int at = M.nspaces;
         for (int k = 0; p->space && k < M.nspaces; k++) if (M.spaces[k].id == p->space) { at = k; break; }
         out[at].running += p->sum_running;
@@ -114,7 +114,7 @@ bool ui_project_go_back(void) {
 /* ---- which space shows ---- */
 
 static bool any_in(int64_t space) {
-    for (int i = 0; i < M.nprojects; i++) if (!M.projects[i].bot && ui_space_of(&M.projects[i]) == space) return true;
+    for (int i = 0; i < M.nprojects; i++) if (ui_project_plain(&M.projects[i]) && ui_space_of(&M.projects[i]) == space) return true;
     return false;
 }
 

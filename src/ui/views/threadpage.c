@@ -99,18 +99,44 @@ static void threads_tools(cui_ctx *ui, void *user) {
     if (pr && ui_icon_button(ui, "new-thread", ICON_NEW_THREAD, KIT_BUTTON_SMALL, ui_tip(TR(cmd_new_thread), UI_K_NEW_THREAD))) ui_new_thread(pr, false);
 }
 
+static void groups_tools(cui_ctx *ui, void *user) {
+    (void)user;
+    if (ui_icon_button(ui, "new-group", ICON_PLUS, KIT_BUTTON_SMALL, TR(group_new_title))) ui_group_new_open(0);
+}
+
+/* what the Bots' and the groups' rows may take of the sidebar together, over the threads' least */
+static float c_room(cui_ctx *ui) {
+    return cui_viewport_size(ui).y - KIT_TOP_BAR_END - KIT_STATUS - (ui_groups_count() ? 3 : 2) * KIT_SIDEBAR_HEADER - C_THREADS_MIN;
+}
+static float c_bots_h;   /* the Bots' rows this frame (built before the groups') */
+static float c_groups_height(cui_ctx *ui) {   /* the groups' rows: as dragged, the Bots keeping one */
+    if (!ui_groups_count()) return 0;
+    float h = M.groups_height > 0 ? M.groups_height : ui_groups_height(BOTS_ROWS_C), most = c_room(ui) - (ui_bots_on() ? ui_bots_height(1) : 0);
+    return fmaxf(fminf(h, most), ui_groups_height(1));
+}
+
 /* C's sidebar's sections (ui/layout/presets.c): the bots first, a section of their own above the threads
  * (docs/design/bot/page.md: apart from the threads), as high as their list (h, or the card's) */
 void ui_csection_bots(cui_ctx *ui, kit_stack_section *s) {   /* (12-10: bots off, no section; the gap under it goes with it) */
-    float most = cui_viewport_size(ui).y - KIT_TOP_BAR_END - KIT_STATUS - 2 * KIT_SIDEBAR_HEADER - C_THREADS_MIN, least = ui_bots_height(1);
+    float groups = c_groups_height(ui), least = ui_bots_height(1);
+    float most = fmaxf(c_room(ui) - groups, least);
     float h = ui_bots_count() && M.bots_height > 0 ? M.bots_height : ui_bots_height(BOTS_ROWS_C);
     if (h > most) h = most;
     if (h < least) h = least;
+    c_bots_h = ui_bots_on() ? h : 0;
     *s = (kit_stack_section){ .look = KIT_SEC_TITLE, .title = TR(threads_bots), .tools = bots_tools, .shown_id = "c-bots-shown", .hidden = !ui_bots_on(), .gap_after = 6,
                        .height = ui_bots_count() ? KIT_SEC_DRAG : KIT_SEC_OWN, .h = h, .grip_id = "c-bots-grip", .grip_plain = true,
                        .drag = &M.bots_height, .min = least, .most = most };
 }
 void ui_cbots_list(cui_ctx *ui) { ui_bots_list(ui); }
+
+/* the project groups under them (plan 27): there while there is one */
+void ui_csection_groups(cui_ctx *ui, kit_stack_section *s) {
+    float least = ui_groups_height(1), h = c_groups_height(ui);
+    *s = (kit_stack_section){ .look = KIT_SEC_TITLE, .title = TR(threads_groups), .tools = groups_tools, .shown_id = "c-groups-shown", .hidden = !ui_groups_count(), .gap_after = 6,
+                       .height = KIT_SEC_DRAG, .h = h > 0 ? h : least, .grip_id = "c-groups-grip", .grip_plain = true,
+                       .drag = &M.groups_height, .min = least, .most = fmaxf(c_room(ui) - c_bots_h, least) };
+}
 void ui_csection_threads(cui_ctx *ui, kit_stack_section *s) {
     (void)ui;
     *s = (kit_stack_section){ .look = KIT_SEC_TITLE, .title = TR(threads_title), .tools = threads_tools, .height = KIT_SEC_FILL };

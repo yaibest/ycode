@@ -295,7 +295,7 @@ static void paint_item(cui_ctx *ui, const item *it, cui_rect r) {
         text_at(ui, CUI_FONT_MEDIUM, KIT_FONT_SMALL, it->name, r.x + 24, r.y, r.h, r.w - 28, kit_c(p->text));
         if (it->k > 0.5f) break;
         float x = r.x + TITLE_W, right = r.x + T.w - 2 * PAD - 10;   /* folded: its icons, how many, what they are at */
-        for (int i = 0; i < it->nmini; i++, x += MINI + 5) dock_tile_paint(ui, &minis.t[it->mini[i]], (cui_rect){ x, r.y + (r.h - MINI) / 2, MINI, MINI });
+        for (int i = 0; i < it->nmini; i++, x += MINI + 5) kit_tile_paint(ui, &minis.t[it->mini[i]], (cui_rect){ x, r.y + (r.h - MINI) / 2, MINI, MINI });
         char n[48];
         count_text(n, sizeof n, it->n);
         right = ui_paint_counts(ui, r, right, &it->sum);
@@ -312,7 +312,7 @@ static void paint_item(cui_ctx *ui, const item *it, cui_rect r) {
         cui_rect b = it->side ? (cui_rect){ r.x + 4, r.y + 1, r.w - 8, r.h - 2 } : r;
         if (band) kit_item_band(ui, b, it->current, false, it->hovered);
         float d = it->side ? SIDE_ICON : CELL_ICON, ix = r.x + (it->side ? 11 : 6);
-        dock_tile_paint(ui, &it->t, (cui_rect){ ix, roundf(r.y + (r.h - d) / 2), d, d });
+        kit_tile_paint(ui, &it->t, (cui_rect){ ix, roundf(r.y + (r.h - d) / 2), d, d });
         cui_color c = kit_c(p->text);
         if (it->side) text_at(ui, CUI_FONT_BODY, KIT_FONT, it->name, r.x + 52, r.y, r.h, r.w - 64, faded(c, 2 * it->wide - 1));
         else {
@@ -385,6 +385,7 @@ static void parts(cui_ctx *ui, const dockpanel_at *at, cui_rect area, cui_rect v
     bool still = cui_time(ui) - P.dragged_at > GLIDE_AFTER, side = at->side;
     cui_color under = kit_c(side && at->wide < 0.5f ? kit_pal()->frame_bg : kit_pal()->popup_bg);
     const ui_project *cur = model_current_project();
+    bool group = cur && cur->group;
     int at_match = 0;
     buf.n = minis.n = P.built = 0;
     for (int i = 0; i < T.nr; i++) {
@@ -414,7 +415,7 @@ static void parts(cui_ctx *ui, const dockpanel_at *at, cui_rect area, cui_rect v
             for (int k = 0; !side && it->folded && k < r->n && k < MINIS && (k + 1) * (MINI + 5) < room; k++) {
                 kit_tile *t = &minis.t[minis.n];
                 dock_tile(ui, T.ps[r->first + k], t, false, under);
-                t->parts = 0; t->active = false;
+                t->parts = 0; t->active = t->active && group;   /* (which of them are the group's: no cell says it) */
                 it->mini[it->nmini++] = minis.n++;
             }
         }
@@ -438,7 +439,7 @@ static void parts(cui_ctx *ui, const dockpanel_at *at, cui_rect area, cui_rect v
         P.built++;
         dock_tile(ui, c->p, &it->t, it->hovered, under);
         it->t.gap = gap;
-        it->current = cur && cur->id == c->p->id;
+        it->current = dock_current(c->p);
         if (!side || at->wide > 0.5f) it->t.active = false;   /* (the row's band says which is the current one) */
         if (!side) { it->t.parts = 0; it->sum = (ui_space_sum){ c->p->sum_running, c->p->sum_waiting, c->p->sum_review, c->p->sum_error, 1 }; }
         it->dim = P.filter[0] && !match;

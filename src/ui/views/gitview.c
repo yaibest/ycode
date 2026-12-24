@@ -834,7 +834,7 @@ static void worktrees(cui_ctx *ui) {
     kit_fold_end(ui);
 }
 
-void ui_git_view(cui_ctx *ui) {
+static void git_view(cui_ctx *ui) {
     int64_t root = model_view_root();   /* the selected thread's folder, else the project's */
     ui_thread *t = shown_thread(model_current_root());
     if (ui_turn_gone(t)) ui_load_root_changes(root);
@@ -848,7 +848,7 @@ void ui_git_view(cui_ctx *ui) {
         return;
     }
     /* the folder's working tree, or a turn of the thread selected on it */
-    if (turn) { ui_turn_pick(t); ui_turn_where(ui, t); } else ui_group_where(ui);
+    if (turn) { ui_turn_pick(t); ui_turn_where(ui, t); }
     const ui_tree *w = shown_tree(t);
     bool shown = w || (M.diff_root == root && M.diff_turn >= 0 && (!M.diff_turn || (t && M.diff_thread == t->id)));
     if (!shown) ui_load_root_changes(root);
@@ -876,7 +876,9 @@ void ui_git_view(cui_ctx *ui) {
     }
     cp.menu = t && model_trees_there(t);
     cp.hovered = cp.menu && kit_hovering(ui, "git-context");
-    cui_canvas_result ctx = kit_painted(ui, "git-context", CUI_FILL, CUI_PX(KIT_TREE_ROW + 4), paint_context, &cp, sizeof cp);
+    cui_canvas_result ctx = { 0 };
+    if (turn || w || cp.menu || !ui_group_in_front())   /* (a project group's: its row over this says them) */
+        ctx = kit_painted(ui, "git-context", CUI_FILL, CUI_PX(KIT_TREE_ROW + 4), paint_context, &cp, sizeof cp);
     if (cp.menu) {   /* the thread's own folder, and those its agent made (plan 25) */
         if (cp.hovered) cui_set_cursor(ui, CUI_CURSOR_HAND);
         if (ctx.clicked) cui_popover_toggle(ui, "git-where");
@@ -949,6 +951,11 @@ void ui_git_view(cui_ctx *ui) {
     }
     if (!M.diff_turn) worktrees(ui);
     if (!M.diff_turn && M.ndiff) commit_card(ui, root);
+}
+
+void ui_git_view(cui_ctx *ui) {
+    if (ui_turn_shown(shown_thread(model_current_root()))) git_view(ui);   /* a turn's changes: they have their own folder to choose */
+    else ui_group_roots(ui, git_view, ui_aside_view_least());
 }
 
 /* ---- staging a change ----

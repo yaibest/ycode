@@ -16,6 +16,7 @@
 #include "os/proc.h"
 #include "ui/term/term.h"
 #include "proto/link.h"
+#include "ui/views/dock_internal.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -37,7 +38,9 @@ static void repo(const char *dir, const char *readme, bool changed) {
     char *commit[] = { "git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "one", NULL };
     char *out = NULL;
     yb_run(dir, init, NULL, &out, 4096); free(out); out = NULL;
-    if (!changed) { yb_run(dir, add, NULL, &out, 4096); free(out); out = NULL; yb_run(dir, commit, NULL, &out, 4096); free(out); }
+    yb_run(dir, add, NULL, &out, 4096); free(out); out = NULL;
+    yb_run(dir, commit, NULL, &out, 4096); free(out);
+    if (changed) put(dir, "later.md", "To do.\n");
 }
 
 static void add_project(const char *path) {
@@ -94,8 +97,19 @@ static void start(int64_t project, const char *agent, char *say) {
     yc_core_send(m);
 }
 
+/* plan 27: in the sidebar's own section, not in the Dock, its members marked there */
+static bool in_dock(int64_t id) {
+    static const ui_project *ps[UI_DOCK_PROJECTS];
+    for (int i = 0, n = dock_strip(ps, UI_DOCK_PROJECTS); i < n; i++) if (ps[i]->id == id) return true;
+    return false;
+}
+static void press(cui_ctx *ui, cui_rect r, int step) {   /* 0 there, 1 down, 2 up: a frame each */
+    if (!step) cui_input_mouse_move(ui, r.x + 60, r.y + r.h / 2);
+    else cui_input_mouse_button(ui, CUI_MOUSE_LEFT, step == 1);
+}
+
 static bool group_test(cui_ctx *ui, ui_thread *t) {
-    static int phase, made, full, told, reach, acp, strip, views, tabs, at_file, term, member, changed, gone, deleted;
+    static int phase, made, full, told, reach, acp, strip, views, tabs, at_file, term, member, changed, gone, deleted, listed, dock, roots, idle, step;
     static int64_t demo, api, web, g, main_thread;
     static double at;
     static char *dir, *pa, *pw, *folder;
@@ -151,6 +165,13 @@ static bool group_test(cui_ctx *ui, ui_thread *t) {
     }
     case 5:
         if (yb_now() - at < 0.8) return true;
+        ui_groups_test_rows();
+        at = yb_now(); phase = 50; break;
+    case 50:
+        if (yb_now() - at < 0.3) return true;
+        listed = ui_groups_test_rows() > 0 && ui_groups_count() == 1;
+        dock = !in_dock(g) && in_dock(web) && in_dock(api) && dock_current(model_project(web)) && dock_current(model_project(api)) && !dock_current(model_project(demo));
+        idle = ui_group_test_idle(NULL) == 2;
         selftest_shot("group-draft");
         phase = 6; break;
     case 6:
@@ -212,7 +233,23 @@ static bool group_test(cui_ctx *ui, ui_thread *t) {
     case 12:
         if (yb_now() - at < 1.5) return true;
         selftest_shot("group-files");
-        phase = 13; break;
+        step = 0;
+        at = yb_now(); phase = 120; break;
+    case 120: {   /* its members' rows: web pressed, web again (folded away), api (opened again) */
+        bool shut = false;
+        int n = ui_group_test_roots(NULL, &shut);
+        if (yb_now() - at < (step % 3 ? 0.05 : 0.6)) return true;   /* (between two: past a double click's time) */
+        if (step == 3) roots = n == 3 && G->view_member == web && !shut;
+        if (step == 6) roots = roots && G->view_member == web && shut;
+        if (step == 9) {
+            roots = roots && G->view_member == api && !shut;
+            if (!roots) fprintf(stderr, "selftest: group: roots %d member %lld shut %d\n", n, (long long)G->view_member, shut);
+            phase = 13; break;
+        }
+        press(ui, ui_group_test_root(step < 6 ? 0 : 1), step % 3);
+        step++;
+        at = yb_now(); break;
+    }
     case 13:
         if (selftest_shooting()) return true;
         ui_open_project(demo);
@@ -222,11 +259,12 @@ static bool group_test(cui_ctx *ui, ui_thread *t) {
         tabs = model_current_root() == model_project(demo)->root;
         for (int i = 0; i < M.ntabs; i++) if (M.tabs[i].kind == TAB_FILE && M.tabs[i].root == model_project(api)->root) tabs = 0;
         G->view_member = 0;
-        ui_select_thread(main_thread);
+        ui_groups_test_open(g);   /* its row in the sidebar: back at the thread it was left at */
         at = yb_now(); phase = 15; break;
     case 15: {
         if (yb_now() - at < 0.8) return true;
         int file = 0, diff = 0;
+        listed = listed && M.selected == main_thread;
         for (int i = 0; i < M.ntabs; i++) if (M.tabs[i].root == model_project(api)->root) { file += M.tabs[i].kind == TAB_FILE; diff += M.tabs[i].kind == TAB_DIFF; }
         if (file != 1 || diff != 1) fprintf(stderr, "selftest: group: tabs back: file %d diff %d of %d\n", file, diff, M.ntabs);
         tabs = tabs && file == 1 && diff == 1;
@@ -235,6 +273,7 @@ static bool group_test(cui_ctx *ui, ui_thread *t) {
         if (!member) fprintf(stderr, "selftest: group: member back: %lld\n", (long long)G->view_member);
         /* a member's file by "@": listed under its name */
         yb_snprintf(ui_draft(mt), UI_DRAFT_CAP, "ycode ops: groupat.json @%s/REA", yb_basename(pa));
+        if (ui_lay()->thread_page) M.panel_open = false;   /* (in a narrow window it is over the page) */
         at = yb_now(); phase = 150; break;
     }
     case 150: {
@@ -321,9 +360,26 @@ static bool group_test(cui_ctx *ui, ui_thread *t) {
         strip = strip && n >= 1 && more >= 1 && n + more == MANY + 1;
         if (yb_now() - at < 1) return true;
         selftest_shot("group-many");
+        phase = 190; break;
+    }
+    case 190:   /* its blank page: what they have, scrolled */
+        if (selftest_shooting()) return true;
+        ui_new_thread(g, false);
+        ui_group_test_idle(NULL);
+        at = yb_now(); phase = 191; break;
+    case 191: {
+        const ui_project *last = G ? model_project(G->members[G->nmembers - 1].id) : NULL;
+        if (yb_now() - at < 1) return true;
+        if (STILL_WAITING(!last || !model_root_branch(last->root), at, 15)) return true;
+        idle = idle && ui_group_test_idle(NULL) == MANY + 1;
+        selftest_shot("group-blank");
+        phase = 192; break;
+    }
+    case 192:
+        if (selftest_shooting()) return true;
+        ui_select_thread(main_thread);
         ui_cmd(CMD_PROMPT, 0, main_thread, "which group", NULL, 0, 0);
         at = yb_now(); phase = 20; break;
-    }
     case 20:   /* the running session is told, once */
         if (selftest_shooting()) return true;
         if (STILL_WAITING(!mt || ui_thread_busy(mt) || mt->turns < 4 || !answered(mt), at, 30)) return true;
@@ -371,7 +427,7 @@ static bool group_test(cui_ctx *ui, ui_thread *t) {
         phase = 99; break;
     }
     default:
-        fprintf(stderr, "selftest: group made=%d full=%d told=%d reach=%d acp=%d strip=%d views=%d tabs=%d at_file=%d term=%d member=%d changed=%d gone=%d deleted=%d\n", made, full, told, reach, acp, strip, views, tabs, at_file, term, member, changed, gone, deleted);
+        fprintf(stderr, "selftest: group made=%d full=%d told=%d reach=%d acp=%d strip=%d views=%d tabs=%d at_file=%d term=%d member=%d changed=%d gone=%d deleted=%d listed=%d dock=%d roots=%d idle=%d\n", made, full, told, reach, acp, strip, views, tabs, at_file, term, member, changed, gone, deleted, listed, dock, roots, idle);
         free(dir); free(pa); free(pw); free(folder);
         selftest_done("YCODE_SELFTEST_GROUP");
     }

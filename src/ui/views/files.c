@@ -865,6 +865,7 @@ static int row_of(const char *path, const char *target, int *row) {
 
 void ui_files_locate(int64_t root) {
     if (!root || !M.files.path) return;
+    ui_group_roots_unfold();
     char at[512];
     for (const char *s = strchr(M.files.path, '/'); s; s = strchr(s + 1, '/')) {
         yb_snprintf(at, sizeof at, "%.*s", (int)(s - M.files.path), M.files.path);
@@ -1435,7 +1436,7 @@ static void outline_section(cui_ctx *ui) {
     static float shown;   /* its rows' height last frame: with the tree's, what the two share */
     float both = tree_area.h + shown, h = M.outline_height > 0 ? M.outline_height : OUTLINE_ROWS * KIT_TREE_ROW;
     kit_grip g = { .id = "outline-grip", .up = true, .min = OUTLINE_LEAST, .most = fmaxf(both - OUTLINE_LEAST, OUTLINE_LEAST), .drag = &M.outline_height };
-    float view = ui_aside_view_height(ui);
+    float view = ui_aside_view_height(ui) - ui_group_roots_taken();
     if (view > 0) g.most = fmaxf(fminf(g.most, view - OUTLINE_HEADER - OUTLINE_LEAST), OUTLINE_LEAST);   /* (known now, not from the last frame) */
     if (both > 0) h = fminf(h, g.most);   /* (a low window, or dragged in a higher one) */
     g.h = h;
@@ -1520,7 +1521,7 @@ bool ui_files_test_row_point(const char *path, float *x, float *y) {
 float ui_files_test_fold(const char *path) { yb_snprintf(fold_probe, sizeof fold_probe, "%s", path); return fold_probed; }
 void ui_files_test_hovers(int *rows, bool *head) { *rows = hovered_rows_last; *head = head_hovered; }
 
-void ui_files_tree(cui_ctx *ui) {
+static void files_view(cui_ctx *ui) {
     int64_t root = model_view_root();   /* the selected thread's folder, else the current project's */
     if (!root) {
         cui_box(ui, .width = CUI_FILL, .pad = 12) {
@@ -1528,7 +1529,6 @@ void ui_files_tree(cui_ctx *ui) {
         }
         return;
     }
-    ui_group_where(ui);
     files_follow(root);
     /* the git letters, and what the agent changed this turn: the core sends them again when the folder changes */
     tree_git = model_git_status(root, YC_PRIO_VISIBLE);
@@ -1555,7 +1555,6 @@ void ui_files_tree(cui_ctx *ui) {
     int nst = si.view_h > 0 ? sticky_rows(si.y, si.view_h, st) : 0;
     last_sticky = nst;
     last_sticky_top = nst ? FL[st[0].index].path : NULL;
-    cui_column(ui, .width = CUI_FILL, .height = CUI_FILL) {
     cui_box(ui, .dir = CUI_STACK, .width = CUI_FILL, .height = CUI_FILL) {
         {
             cui_canvas_opts area_o = { .no_input = true };   /* where the tree is: the drag's targets (as last frame's) */
@@ -1598,7 +1597,14 @@ void ui_files_tree(cui_ctx *ui) {
             }
         }
     }
-    outline_section(ui);
+}
+
+/* the tree (a project group: its members' one under another), the outline of the file shown under it */
+void ui_files_tree(cui_ctx *ui) {
+    if (!model_view_root()) { files_view(ui); return; }
+    cui_column(ui, .width = CUI_FILL, .height = CUI_FILL) {
+        ui_group_roots(ui, files_view, OUTLINE_LEAST);
+        outline_section(ui);
     }
 }
 

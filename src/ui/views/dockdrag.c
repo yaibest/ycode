@@ -35,7 +35,7 @@ static struct {
     ui_space_sum sums[YC_SPACES_MAX + 1];
 } G;
 
-static bool docked(const ui_project *p) { return !p->bot; }
+static bool docked(const ui_project *p) { return ui_project_plain(p); }
 
 /* ---- what is in it ---- */
 
@@ -225,13 +225,13 @@ static void paint_lift(cui_ctx *ui, cui_rect r, void *user) {
     cui_draw_shadow(ui, box, CUI_CORNERS(round), 12, 1, (cui_vec2){ 0, 5 * l->k }, (cui_color){ 0, 0, 0, (uint8_t)((p->dark ? 160 : 90) * l->k) });
     kit_tile t = l->t;
     t.dx = t.dy = 0; t.gap = false; t.press = 0; t.hovered = false; t.bar = false; t.active = false;
-    if (!l->card) { dock_tile_paint(ui, &t, box); return; }
+    if (!l->card) { kit_tile_paint(ui, &t, box); return; }
     cui_draw_rect_border(ui, box, CUI_CORNERS(round), kit_c(p->popup_bg), kit_over(p->popup_bg, p->popup_border), 1);
     float x = box.x + 10;
     if (l->icon) {
         float d = fminf(24, box.h - 8);
         t.parts = 0;
-        dock_tile_paint(ui, &t, (cui_rect){ box.x + 6, roundf(box.y + (box.h - d) / 2), d, d });
+        kit_tile_paint(ui, &t, (cui_rect){ box.x + 6, roundf(box.y + (box.h - d) / 2), d, d });
         x = box.x + 6 + d + 8;
     }
     char fit[180];

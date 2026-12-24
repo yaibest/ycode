@@ -15,15 +15,17 @@ static const ui_lnode terminal = { "terminal", LN_LEAF, .leaf = ui_frame_term };
 static const ui_lnode desk_list = { "desk-list", LN_LEAF, .leaf = ui_desk_list };
 static const ui_lnode desk_page = { "desk-page", LN_LEAF, .leaf = ui_desk_page };
 
-/* ---- A: the sidebar (the project, the view, Bots, the threads), the tabs and panes over the terminal ---- */
+/* ---- A: the sidebar (the project, the view, Bots, project groups, the threads), the tabs and panes over the terminal ---- */
 
 static const ui_lnode a_context = { "a-context", LN_LEAF, .leaf = ui_aside_context };
 static const ui_lnode a_view_part = { "a-view", LN_LEAF, .leaf = ui_aside_view };
 static const ui_lnode a_view = { "a-view-box", LN_BOX, .kids = { &a_view_part } };
 static const ui_lnode a_bots_list = { "a-bots-list", LN_LEAF, .leaf = ui_aside_bots_list };
 static const ui_lnode a_bots = { "a-bots", LN_SECTION, .section = ui_aside_bots, .kids = { &a_bots_list } };
+static const ui_lnode a_groups_list = { "a-groups-list", LN_LEAF, .leaf = ui_groups_list };
+static const ui_lnode a_groups = { "a-groups", LN_SECTION, .section = ui_aside_groups, .kids = { &a_groups_list } };   /* the project groups (plan 27), under the Bots in every layout */
 static const ui_lnode a_threads = { "a-threads", LN_SECTION, .section = ui_aside_threads, .kids = { &threads_list } };
-static const ui_lnode a_side = { "a-side", LN_SEQ, .kids = { &side_top, &a_context, &a_view, &desk_list, &a_bots, &a_threads } };
+static const ui_lnode a_side = { "a-side", LN_SEQ, .kids = { &side_top, &a_context, &a_view, &desk_list, &a_bots, &a_groups, &a_threads } };
 static const ui_lnode a_main = { "a-main", LN_LEAF, .leaf = ui_ide_main };
 static const ui_lnode a_content = { "a-content", LN_SEQ, .kids = { &main_top, &a_main } };
 static const ui_lnode a_desk = { "a-desk", LN_SPLIT, .split = ui_desk_split, .kids = { &desk_page, &a_content } };
@@ -32,12 +34,14 @@ static const ui_lnode a_split = { "a-split", LN_SPLIT, .split = ui_frame_sidebar
 static const ui_lnode rail = { "dock-rail", LN_LEAF, .leaf = ui_dock_rail };   /* the project Dock's rail, when it shows (dock.c) */
 static const ui_lnode a_tree = { "a", LN_BOX, .box = ui_frame_row, .kids = { &rail, &a_split } };
 
-/* ---- C: the sidebar (Bots, every project's threads), the page and its panel (the drawer, the tabs) ---- */
+/* ---- C: the sidebar (Bots, project groups, every project's threads), the page and its panel (the drawer, the tabs) ---- */
 
 static const ui_lnode c_bots_list = { "c-bots-list", LN_LEAF, .leaf = ui_cbots_list };
 static const ui_lnode c_bots = { "c-bots", LN_SECTION, .section = ui_csection_bots, .kids = { &c_bots_list } };
+static const ui_lnode c_groups_list = { "c-groups-list", LN_LEAF, .leaf = ui_groups_list };
+static const ui_lnode c_groups = { "c-groups", LN_SECTION, .section = ui_csection_groups, .kids = { &c_groups_list } };
 static const ui_lnode c_threads = { "c-threads", LN_SECTION, .section = ui_csection_threads, .kids = { &threads_list } };
-static const ui_lnode c_side = { "c-side", LN_SEQ, .kids = { &side_top, &desk_list, &c_bots, &c_threads } };   /* (the gap under the Bots theirs: it goes with them) */
+static const ui_lnode c_side = { "c-side", LN_SEQ, .kids = { &side_top, &desk_list, &c_bots, &c_groups, &c_threads } };   /* (the gap under the Bots theirs: it goes with them) */
 static const ui_lnode c_page = { "c-page", LN_LEAF, .leaf = ui_cpage_page };
 static const ui_lnode c_panel_head = { "c-panel-head", LN_LEAF, .leaf = ui_cpanel_head };
 static const ui_lnode c_views = { "c-views", LN_LEAF, .leaf = ui_cpanel_views };
@@ -63,10 +67,10 @@ static const ui_lnode b_card = { "b-card", LN_BOX, .box = ui_cpage_card, .kids =
 static const ui_lnode b_content = { "b-content", LN_SEQ, .kids = { &main_top, &b_card } };
 static const ui_lnode b_desk = { "b-desk", LN_SPLIT, .split = ui_desk_split, .kids = { &desk_page, &b_content } };
 static const ui_lnode b_column = { "b-column", LN_SPLIT, .split = ui_frame_term_split, .kids = { &b_desk, &terminal } };
-/* its sidebar, top to bottom: the Bots (folding), the project's threads (not folding; the edge under them drags
+/* its sidebar, top to bottom: the Bots and the project groups (folding), the project's threads (not folding; the edge under them drags
  * their height), the project's row with the view's tools, the view (the files, search, Git) filling the rest */
 static const ui_lnode b_threads = { "b-threads", LN_SECTION, .section = ui_bench_threads, .kids = { &threads_list } };
-static const ui_lnode b_side = { "b-side", LN_SEQ, .kids = { &side_top, &desk_list, &a_bots, &b_threads, &a_context, &a_view } };
+static const ui_lnode b_side = { "b-side", LN_SEQ, .kids = { &side_top, &desk_list, &a_bots, &a_groups, &b_threads, &a_context, &a_view } };
 static const ui_lnode b_side_split = { "bench-split", LN_SPLIT, .split = ui_frame_sidebar_split, .kids = { &b_side, &b_column } };
 static const ui_lnode b_tree = { "bench", LN_BOX, .box = ui_frame_row, .kids = { &rail, &b_side_split } };
 

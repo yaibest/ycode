@@ -17,9 +17,12 @@ void ui_spaces_load(struct yyjson_val *root);
 
 static inline bool ui_spaces_on(void) { return M.spaces_known && M.nspaces > 0; }
 const ui_space *ui_space_get(int64_t id);     /* NULL none such */
+/* a project of its own: not a bot's folder, not a project group (both have a section of their own in the sidebar). Those the
+ * Dock shows and a space can have */
+static inline bool ui_project_plain(const ui_project *p) { return p && !p->bot && !p->group; }
 int64_t ui_space_of(const ui_project *p);     /* 0 none (one not known: none) */
 
-/* what its projects are at, their summaries added up; bots' folders aside */
+/* what its projects are at, their summaries added up; bots' folders and project groups aside */
 typedef struct { int running, waiting, review, errors, projects; } ui_space_sum;
 void ui_space_sums(ui_space_sum *out);        /* M.nspaces + 1 of them: the spaces in order, then the projects in none */
 void ui_space_sum_text(const ui_space_sum *s, char *out, size_t cap);   /* "1 waiting · 2 running"; "" at rest */

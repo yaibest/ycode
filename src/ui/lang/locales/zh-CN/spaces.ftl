@@ -69,6 +69,7 @@ group-delete-title = 删除项目组？
 group-delete-desc = 它的会话会删除，它自己的文件夹移到废纸篓。成员项目、成员里的文件和会话都不受影响。
 group-own-folder = 项目组自己的文件夹
 group-changed = 有未提交的改动
+group-root-changed = { $n } 个文件有改动
 group-changed-tip = { $name }：{ $n } 个文件，点开看改动
 group-reverted-how = 成员里只还原这个会话改过的文件。不是 git 仓库的成员不能还原。
 group-no-git = 不是 git 仓库，改了不能退回去
