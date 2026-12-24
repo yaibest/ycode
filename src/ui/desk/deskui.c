@@ -7,7 +7,7 @@
  * switching the environment ends them.
  *
  * What the page needs of ycode is yr_desk_host's hooks here: the tab's title (the environment's name), a new grant
- * for a reopen or another display (renew), the keys (ycode's key hook asks yr_desk_key first). The engine's threads
+ * for a reopen or another display (renew), the resolutions chosen for its displays (a setting of this computer's), the keys (ycode's key hook asks yr_desk_key first). The engine's threads
  * hand pictures to the page through its mailbox (yb_wake_ui): no CUI off the UI thread. */
 #include <ykit/kit.h>
 #include "ui/ui_internal.h"
@@ -257,6 +257,8 @@ static void h_title(void *u, const yr_desk_conn *c, char *out, size_t cap) {
 static void h_renew(void *u, int slot, int display, bool relay) { (void)u; ask_grant(slot, display, relay); }
 static void h_front(void *u, int slot) { (void)u; (void)slot; U.page = true; }
 static void h_leave(void *u) { (void)u; U.page = false; }
+static void h_dmodes_load(void *u, char *out, size_t cap) { (void)u; const char *s = ui_pref_desk_modes(); if (strlen(s) < cap) strcpy(out, s); }
+static void h_dmodes_save(void *u, const char *json) { (void)u; ui_pref_set_desk_modes(json); }
 static void h_closed(void *u, int slot) { (void)u; (void)slot; if (!yr_desk_count(&U.d)) U.page = false; }
 
 void ui_desk_init(cui_app *app) {
@@ -275,6 +277,8 @@ void ui_desk_init(cui_app *app) {
     h.front_changed = h_front;
     h.closed = h_closed;
     h.leave = h_leave;
+    h.dmodes_load = h_dmodes_load;
+    h.dmodes_save = h_dmodes_save;
     static char clip_dir[1100];
     char *data = yb_data_dir();
     yb_snprintf(clip_dir, sizeof clip_dir, "%s/desk", data);

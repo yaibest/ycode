@@ -344,6 +344,15 @@ void ui_pref_set_seen_version(const char *v) {
     free(j);
 }
 
+static char *desk_modes;
+const char *ui_pref_desk_modes(void) { return desk_modes ? desk_modes : ""; }
+
+void ui_pref_set_desk_modes(const char *json) {
+    free(desk_modes);
+    desk_modes = json && strcmp(json, "[]") ? yb_strdup(json) : NULL;
+    ui_pref_set_json("ui.desktopResolutions", desk_modes);
+}
+
 void ui_settings_received(const char *json, int seq, bool from_home) {
     init();
     /* batch 9: with a remote environment current, this computer's core says this computer's settings, that one's the
@@ -370,6 +379,9 @@ void ui_settings_received(const char *json, int seq, bool from_home) {
     if (only != PREF_SCOPE_ENV) {
         const char *sv = yyjson_is_obj(root) ? yyjson_get_str(yyjson_obj_get(root, "ui.seenVersion")) : NULL;
         yb_snprintf(seen_version, sizeof seen_version, "%s", sv ? sv : "");
+        yyjson_val *dm = yyjson_is_obj(root) ? yyjson_obj_get(root, "ui.desktopResolutions") : NULL;
+        free(desk_modes);
+        desk_modes = dm ? yyjson_val_write(dm, 0, NULL) : NULL;
         yyjson_val *kb = yyjson_is_obj(root) ? yyjson_obj_get(root, "keys.bindings") : NULL;   /* F4: the person's shortcuts */
         size_t kn = 0;
         char *kj = kb ? yyjson_val_write(kb, 0, &kn) : NULL;
