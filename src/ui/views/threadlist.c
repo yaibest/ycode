@@ -135,7 +135,7 @@ static void thread_menu(cui_ctx *ui, ui_thread *t) {
 /* a project header's menu (right click, and its ... button): what the sidebar's project menu does for
  * the current project, here where every project is (C has no project menu at all) */
 static void project_menu(cui_ctx *ui, ui_project *pr) {
-    if (ui_lay()->list_spaces) { ui_space_project_menu(ui, pr); kit_menu_separator(ui); }
+    if (ui_lay()->list_spaces && ui_project_plain(pr)) { ui_space_project_menu(ui, pr); kit_menu_separator(ui); }
     ui_group_project_menu(ui, pr);
     if (kit_menu_item(ui, ui_remove_text(pr), .icon = CUI_ICON_TRASH_2, .danger = true)) ui_confirm_remove_project(pr->id);
 }
