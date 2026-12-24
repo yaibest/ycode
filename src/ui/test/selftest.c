@@ -7993,7 +7993,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             break;
         }
         if (getenv("YCODE_SELFTEST_TERMSELECT") && yb_now() - S.step_t > 1.5) {   /* the terminal: a drag, a double click, ⌘C, typing clears it, past the top scrolls, the wheel while held */
-            static int phase, col, row, drag, word, copied, cleared, autoscroll, wheel, lines_auto, lines_wheel;
+            static int phase, col, row, drag, word, copied, cleared, autoscroll, wheel, lines_auto, lines_wheel, ctrlc = 1;
             static float px, py;
             static char *clip_was;
             int64_t tt = ui_term_root();
@@ -8055,6 +8055,22 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase == 12) {
                 const char *c = cui_get_clipboard_text(ui);
                 copied = c && !strcmp(c, "gamma");
+#ifdef _WIN32   /* Ctrl+C with a selection copies too, held down as well (nothing for the shell), and the selection goes; then it is the shell's */
+                {
+                    cui_set_clipboard_text(ui, "");
+                    for (int i = 0; i < 3; i++) cui_input_key(ui, CUI_KEY_C, true, CUI_MOD_CTRL);
+                    cui_input_key(ui, CUI_KEY_C, false, CUI_MOD_CTRL);
+                    c = cui_get_clipboard_text(ui);
+                    sel = term_test_selected(tt, slot);
+                    ctrlc = c && !strcmp(c, "gamma") && !sel;
+                    free(sel);
+                    cui_set_clipboard_text(ui, "kept");
+                    cui_input_key(ui, CUI_KEY_C, true, CUI_MOD_CTRL);
+                    cui_input_key(ui, CUI_KEY_C, false, CUI_MOD_CTRL);
+                    c = cui_get_clipboard_text(ui);
+                    ctrlc = ctrlc && c && !strcmp(c, "kept");
+                }
+#endif
                 cui_set_clipboard_text(ui, clip_was);
                 free(clip_was);
                 clip_was = NULL;
@@ -8117,8 +8133,8 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             for (const char *c = sel; c && *c; c++) lines_wheel += *c == '\n';
             wheel = lines_wheel >= 15;
             free(sel);
-            fprintf(stderr, "selftest: termselect drag=%d word=%d copied=%d cleared=%d autoscroll=%d wheel=%d (lines %d, %d of %d rows)\n", drag, word,
-                    copied, cleared, autoscroll, wheel, lines_auto, lines_wheel, rows);
+            fprintf(stderr, "selftest: termselect drag=%d word=%d copied=%d ctrlc=%d cleared=%d autoscroll=%d wheel=%d (lines %d, %d of %d rows)\n", drag, word,
+                    copied, ctrlc, cleared, autoscroll, wheel, lines_auto, lines_wheel, rows);
 #undef TS_NEXT
             M.term_open = false;
             clear_env("YCODE_SELFTEST_TERMSELECT");
