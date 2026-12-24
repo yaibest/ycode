@@ -10,6 +10,9 @@ FUZZ_SECS   ?= 60
 # make dev DATA=/tmp/ycode-dev   runs with a separate data dir (default: the real one)
 DATA        ?=
 ARGS        ?=
+# make demo: the demo environment (tools/site/demo-env.sh: its own HOME and data dir, mock agents) and its language
+DEMO        ?= tmp/demo-env/try
+DEMO_LANG   ?= zh
 # make dmg-signed: the identity to sign with (default: this Mac's first "Developer ID Application" certificate);
 # NOTARY=<notarytool keychain profile> also notarizes and staples (not needed for a DMG built and opened here)
 SIGN_ID     ?= $(shell security find-identity -v -p codesigning 2>/dev/null | awk '/"Developer ID Application:/ { print $$2; exit }')
@@ -18,7 +21,7 @@ NOTARY      ?=
 APP := $(RELEASE_DIR)/dist/YCode.app
 
 .DEFAULT_GOAL := build
-.PHONY: help configure build dev run unit test check hooks fuzz fuzz-replay cross \
+.PHONY: help configure build dev run demo demo-reset unit test check hooks fuzz fuzz-replay cross \
         release package dmg dmg-signed linux windows win open-release dist clean clean-release distclean
 
 help: ## List the targets
@@ -41,6 +44,20 @@ dev: build ## Build Debug and run it (DATA=<dir> for a separate data dir)
 	$(if $(DATA),YCODE_DATA_DIR="$(DATA)") ./$(BUILD)/ycode $(ARGS)
 
 run: dev ## Alias for dev
+
+demo: $(DEMO)/run ## Build Release and run it in the demo environment: sample projects, mock agents, never ~/.ycode
+	$(CMAKE) -S . -B build-rel -DCMAKE_BUILD_TYPE=Release -DYCODE_ASAN=OFF
+	$(CMAKE) --build build-rel --target ycode -j$(JOBS)
+	$(DEMO)/run $(CURDIR)/build-rel/ycode YCODE_NO_TRAY=1
+
+$(DEMO)/run:
+	mkdir -p $(dir $(DEMO))
+	tools/site/demo-env.sh --lang $(DEMO_LANG) --root $(DEMO)
+
+demo-reset: ## Make the demo environment anew (DEMO_LANG=zh|en); what was done in it is lost
+	@! lsof -t $(DEMO)/home/.ycode/state.sqlite >/dev/null 2>&1 || { echo "the demo is running: close its window first" >&2; exit 1; }
+	mkdir -p $(dir $(DEMO))
+	tools/site/demo-env.sh --lang $(DEMO_LANG) --root $(DEMO)
 
 # ---- tests ----
 
