@@ -29,6 +29,27 @@ bool yc_route_direct(const char *route, char *host, size_t cap, int *port, uint8
     return true;
 }
 
+int yc_route_offline(const char *direct, char host[YC_OFFLINE_ADDRS][64], int *port, uint8_t psk[32]) {
+    const char *bar = direct ? strchr(direct, '|') : NULL;
+    if (!bar) return 0;
+    char tail[96], h[4];   /* its port and key are a direct route's: read as one */
+    int n = 0;
+    if (strlen(bar + 1) >= sizeof tail - 9) return 0;
+    yb_snprintf(tail, sizeof tail, "direct:-:%s", bar + 1);
+    char *k = strchr(tail, '|');
+    if (!k) return 0;
+    *k = ':';
+    bool ok = yc_route_direct(tail, h, sizeof h, port, psk) && !strcmp(h, "-");
+    memset(tail, 0, sizeof tail);
+    if (!ok) return 0;
+    for (const char *p = direct; p < bar && n < YC_OFFLINE_ADDRS;) {
+        size_t len = strcspn(p, ",|");
+        if (len && len < sizeof host[0]) { memcpy(host[n], p, len); host[n++][len] = 0; }
+        p += len + 1;
+    }
+    return n;
+}
+
 /* 16 lower-case hex digits at s, then the character end (or NUL when end is 0) */
 static bool platform_id(const char *s, char end, char out[17]) {
     for (int i = 0; i < 16; i++) if (!((s[i] >= '0' && s[i] <= '9') || (s[i] >= 'a' && s[i] <= 'f'))) return false;

@@ -1630,6 +1630,7 @@ enum {
     TR_env_switch,
     TR_env_this_computer,
     TR_env_too_large,
+    TR_env_try_now,
     TR_file_unreadable,
     TR_files_agent_changed,
     TR_files_binary,

@@ -54,7 +54,7 @@ void ui_env_cache_arrived(const char *id, const char *blob, size_t n);   /* EV_E
 void ui_env_backup_copy(int64_t root, const char *path, const char *text, int hash);   /* park.c: a backup's copy here */
 void ui_env_backup_arrived(const yc_msg *m);   /* EV_ENV_BACKUP: sent back to the environment */
 int ui_env_backups_resent(void);               /* self test */
-void ui_env_frame(void);       /* each frame: a platform environment not reached falls back to its offline direct key */
+void ui_env_frame(void);       /* each frame: the host's build, a server's login, a revoked environment, the backups asked for */
 /* the SSH host's build on its way (docs/remote.md "主机的构建"), for the connecting card (views/envview.c): step 0 getting it
  * here (checking: the release's list, before any byte), 1 sending it to the host, 2 the host starting it; done of total
  * bytes in that step (total 0: not known yet); fetched: downloaded (step 0 shown), else this computer had it */

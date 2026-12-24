@@ -43,6 +43,19 @@ static void test_routes(void) {
     CHECK(!yc_route_direct(r, host, sizeof host, &port, psk));
     CHECK(!yc_route_direct("direct:h:80:abc", host, sizeof host, &port, psk));
     CHECK(!yc_route_direct("ssh:h", host, sizeof host, &port, psk));
+    /* a platform environment's kept offline direct key */
+    char off[900], addrs[YC_OFFLINE_ADDRS][64];
+    const char *k64 = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+    yb_snprintf(off, sizeof off, "192.168.1.36,10.0.0.2|47391|%s", k64);
+    CHECK(yc_route_offline(off, addrs, &port, psk) == 2 && !strcmp(addrs[0], "192.168.1.36") && !strcmp(addrs[1], "10.0.0.2") && port == 47391 && psk[1] == 0x11 && psk[31] == 0xff);
+    yb_snprintf(off, sizeof off, "1,2,3,4,,5,6,7,8,9,10|80|%s", k64);   /* (more than are tried; an empty one) */
+    CHECK(yc_route_offline(off, addrs, &port, psk) == YC_OFFLINE_ADDRS && !strcmp(addrs[7], "8"));
+    yb_snprintf(off, sizeof off, "|80|%s", k64);
+    CHECK(!yc_route_offline(off, addrs, &port, psk));
+    yb_snprintf(off, sizeof off, "h|80:81|%s", k64);
+    CHECK(!yc_route_offline(off, addrs, &port, psk));
+    yb_snprintf(off, sizeof off, "h|70000|%s", k64);
+    CHECK(!yc_route_offline(off, addrs, &port, psk) && !yc_route_offline("h|80|abc", addrs, &port, psk) && !yc_route_offline("", addrs, &port, psk) && !yc_route_offline(NULL, addrs, &port, psk));
     yb_snprintf(r, sizeof r, "direct:%0200d:80:%s", 1, key);   /* a host longer than the room for it */
     CHECK(!yc_route_direct(r, host, sizeof host, &port, psk));
     CHECK(yc_route_npf("npf:0123456789abcdef:42", pid, &number) && !strcmp(pid, "0123456789abcdef") && number == 42);

@@ -393,6 +393,7 @@ void ui_env_menu(cui_ctx *ui, const char *id, cui_rect anchor) {
             cui_pop_id(ui);
         }
         kit_menu_separator(ui);
+        if (M.env[0] && (yc_link_state() == YC_LINK_DOWN || yc_link_state() == YC_LINK_CONNECTING) && !ui_env_identity_changed() && kit_menu_item(ui, TR(env_try_now))) ui_env_retry_soon();   /* not reached: tried now */
         if (kit_menu_item(ui, TR(env_connect_new))) ui_env_open_connect();
     }
 }

@@ -70,7 +70,7 @@ if [ -z "$bad" ]; then echo "ok    placeholders fade in from when the wait began
 else echo "FAIL  KIT_AT_ONCE(cui_time(ui)) each frame"; head -5 <<<"$bad"; keep_out $LINENO; fail=1; fi
 # T2: every self-test option (YCODE_SELFTEST_<NAME> in selftest.c, bottests.c, spacetests.c) is run here, by its whole name or as sock's <scenario>;
 # the ones only for looking by hand are listed with why
-manual="NPFBENCH CLAIM ENVGO_DROP DIRECTREAL REMOTEBENCH UPDATE SYNTAXES_MANY SNAPONLY STARTFRAMES LAYOUTSHOTS KITSHOTS STILL MCP_REAL STICKY_Y REALDISPATCH REALBG REALBGAGENT REALPROBE REALG7 REALKEEP REALUSAGE REALMCPHTTP TERMDUMP REALPI REALREVIEW REALSTEER DESK DESKHOST DESK_LAYOUT DESK_HOLD DESK_NO_TERM DESK_DROP BOTREAL BOTWATCH BOTMEET OWNREAL WTREAL LOOKREAL INTROREAL GROUPREAL"   # GROUPREAL: a real agent works across a project group; INTROREAL: a real agent writes the introductions of the folders in YCODE_INTRO_DIRS (docs/testing.md); OWNREAL, WTREAL, LOOKREAL: a real agent calls ycode's own tools, makes a worktree with one, costs turns (docs/testing.md); BOTREAL, BOTWATCH, BOTMEET: a bot on a real agent, costs turns (docs/bots.md); DESK_DROP: tests/desk-account-check.sh; DESK, DESKHOST, DESK_LAYOUT: tests/desk-ui-check.sh and desk-host-check.sh run them (below: "desk"); DESK_HOLD, DESK_NO_TERM: another machine as the host, by hand (docs/remote.md);    # CLAIM: a claim code from a platform's page, by hand (docs/remote.md); ENVGO_DROP: tools/orb-e2e.sh breaks the connection under it; DIRECTREAL: a real endpoint asked directly (docs/testing.md); REALPI: the real pi, REALREVIEW the real agy, REALSTEER the real omp (docs/testing.md); UPDATE: tools/test-update.sh runs it (a packaged app, by hand when releasing: docs/release-runbook.md); SYNTAXES_MANY: SYNTAXES with 70 files, for a small window's shot of the list; TERMDUMP: TERMATTACH prints the terminal when it gives up (debugging); REALDISPATCH: real agents dispatch a named role, costs turns (docs/testing.md); STICKY_Y: the tree scrolled that far for STICKY's shot (a long list looked at by hand); MCP_REAL: a real agent, costs a turn; SNAPONLY: a copied data folder's restore, looked at; STARTFRAMES: the first frames' shots; LAYOUTSHOTS: tools/shot-diff.sh's pictures (batch 14: the layout refactor compared byte for byte); KITSHOTS: tools/scene-shots.sh's (batch 18 step 4: the parts moved into YKit); STILL: animations off for a scene of tools/kit.scenes
+manual="NPFBENCH CLAIM DIRECTREAL REMOTEBENCH UPDATE SYNTAXES_MANY SNAPONLY STARTFRAMES LAYOUTSHOTS KITSHOTS STILL MCP_REAL STICKY_Y REALDISPATCH REALBG REALBGAGENT REALPROBE REALG7 REALKEEP REALUSAGE REALMCPHTTP TERMDUMP REALPI REALREVIEW REALSTEER DESK DESKHOST DESK_LAYOUT DESK_HOLD DESK_NO_TERM DESK_DROP BOTREAL BOTWATCH BOTMEET OWNREAL WTREAL LOOKREAL INTROREAL GROUPREAL"   # GROUPREAL: a real agent works across a project group; INTROREAL: a real agent writes the introductions of the folders in YCODE_INTRO_DIRS (docs/testing.md); OWNREAL, WTREAL, LOOKREAL: a real agent calls ycode's own tools, makes a worktree with one, costs turns (docs/testing.md); BOTREAL, BOTWATCH, BOTMEET: a bot on a real agent, costs turns (docs/bots.md); DESK_DROP: tests/desk-account-check.sh; DESK, DESKHOST, DESK_LAYOUT: tests/desk-ui-check.sh and desk-host-check.sh run them (below: "desk"); DESK_HOLD, DESK_NO_TERM: another machine as the host, by hand (docs/remote.md);    # CLAIM: a claim code from a platform's page, by hand (docs/remote.md); DIRECTREAL: a real endpoint asked directly (docs/testing.md); REALPI: the real pi, REALREVIEW the real agy, REALSTEER the real omp (docs/testing.md); UPDATE: tools/test-update.sh runs it (a packaged app, by hand when releasing: docs/release-runbook.md); SYNTAXES_MANY: SYNTAXES with 70 files, for a small window's shot of the list; TERMDUMP: TERMATTACH prints the terminal when it gives up (debugging); REALDISPATCH: real agents dispatch a named role, costs turns (docs/testing.md); STICKY_Y: the tree scrolled that far for STICKY's shot (a long list looked at by hand); MCP_REAL: a real agent, costs a turn; SNAPONLY: a copied data folder's restore, looked at; STARTFRAMES: the first frames' shots; LAYOUTSHOTS: tools/shot-diff.sh's pictures (batch 14: the layout refactor compared byte for byte); KITSHOTS: tools/scene-shots.sh's (batch 18 step 4: the parts moved into YKit); STILL: animations off for a scene of tools/kit.scenes
 unrun=""
 for n in $(grep -ohE 'YCODE_SELFTEST_[A-Z0-9_]+' "$ROOT/src/ui/test/selftest.c" "$ROOT/src/ui/test/bottests.c" "$ROOT/src/ui/test/spacetests.c" "$ROOT/src/ui/test/owntests.c" "$ROOT/src/ui/test/treetests.c" "$ROOT/src/ui/test/looktests.c" "$ROOT/src/ui/test/introtests.c" | sort -u | sed 's/^YCODE_SELFTEST_//'); do
     grep -qE "^[^#]*YCODE_SELFTEST_$n\b|^sock \"[^\"]*\" $n |^ *spaces $n " "$0" || [[ " $manual " == *" $n "* ]] || unrun="$unrun $n"
@@ -3403,6 +3403,34 @@ else
         if grep -q "selftest: passed" <<<"$out" && [ -n "$QLINK" ] && { [ "$QDEC" = "-" ] || [ "$QDEC" = "$QLINK" ]; }
         then echo "ok    remote: a share code from the settings page, its QR code the same link ($( [ "$QDEC" = "-" ] && echo "not decoded: no OpenCV" || echo decoded))"
         else echo "FAIL  remote: the settings page's share code ($QLINK / $QDEC)"; grep "selftest" <<<"$out" | tail -3; keep_out $LINENO; fail=1; fi
+        # the window by itself after a break longer than its wait for the direct way (2026-12-24: it changed to the direct
+        # address for good, and stayed "waiting for the host" where that is not reached). First that address not answering (the
+        # host's direct port on loopback only, as from another network), the host away: back through the platform. Then the
+        # platform away: the direct way, and back to the platform once it is there again. The wait 4 s here, 15 s below
+        envdrop() { rm -f "$PL/up" "$PL/direct"
+            env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_LINK_BACKUP_MS=4000 YCODE_LINK_PING_MS=2000 \
+                YCODE_SELFTEST_ENVGO= YCODE_SELFTEST_ENVGO_DROP="$PL/up" "$@" "$BIN" > "$PL/drop.out" 2>&1 & DRP=$!
+            for i in $(seq 1 240); do [ -f "$PL/up" ] && break; sleep 0.25; done; sleep 1; }
+        dropped_ok() { grep -q "selftest: envgo drop dropped=1 back=1" "$PL/drop.out" && grep -q "selftest: passed" "$PL/drop.out" && ! grep -q Sanitizer "$PL/drop.out" && grep -q "offline direct key tried" "$PL/drop.out"; }
+        export_dd disable >/dev/null 2>&1; export_dd enable --port $((PP + 2000)) --host 127.0.0.1 >/dev/null 2>&1
+        for i in $(seq 1 60); do grep -q '"online":true' "$PL/data/remote/host-status.json" 2>/dev/null && break; sleep 0.5; done
+        envdrop
+        export_dd disable >/dev/null 2>&1; sleep 10; export_dd enable --port $((PP + 2000)) --host 127.0.0.1 >/dev/null 2>&1
+        wait $DRP
+        if dropped_ok && ! grep -q "the direct way used" "$PL/drop.out"
+        then echo "ok    remote: the host away longer than the wait, its direct address not reached: back through the platform by itself"
+        else echo "FAIL  remote: back through the platform after the direct way was tried"; grep "envgo\|npf link\|Sanitizer" "$PL/drop.out" | tail -6; fail=1; fi
+        export_dd disable >/dev/null 2>&1; export_dd enable --port $((PP + 2000)) --host "" >/dev/null 2>&1
+        for i in $(seq 1 60); do grep -q '"online":true' "$PL/data/remote/host-status.json" 2>/dev/null && break; sleep 0.5; done
+        envdrop YCODE_SELFTEST_ENVGO_RETURN="$PL/direct"
+        kill $PSV 2>/dev/null; wait $PSV 2>/dev/null
+        for i in $(seq 1 160); do [ -f "$PL/direct" ] && break; sleep 0.25; done
+        "$PBIN" serve --data "$PL/pd" --listen 127.0.0.1:$PP --public 127.0.0.1 --port $PP --udp-port $PU --dev-tls >> "$PL/serve.log" 2>&1 &
+        PSV=$!
+        wait $DRP
+        if dropped_ok && grep -q "the direct way used" "$PL/drop.out" && grep -q "selftest: envgo return platform=1" "$PL/drop.out"
+        then echo "ok    remote: the platform away: the direct way, then back on the platform by itself"
+        else echo "FAIL  remote: the direct way and back to the platform"; grep "envgo\|npf link\|Sanitizer" "$PL/drop.out" | tail -6; fail=1; fi
         # offline direct (remote.md): the device kept the host's direct key; the platform stopped, the same environment is
         # reached on it after FALLBACK_AFTER
         kill $PSV 2>/dev/null; sleep 1

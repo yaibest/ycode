@@ -12,6 +12,10 @@ void yc_link_npf_target(const char *host, int port, const uint8_t psk[32], const
 /* or: an environment on a platform (plan 09 step 3): its config (JSON or link), the host's number, the secret to pair
  * with the first time (a share code "XXXX-XXXX-XXXX" or the pairing password; NULL after: its key is pinned in dir) */
 void yc_link_npf_platform(const char *config, uint64_t number, const char *secret, const char *dir);
+/* ... after yc_link_npf_platform, before the start or while it runs (a new key): the host's offline direct key (proto/envroute.h
+ * yc_route_offline: its addresses, port and key), dir a data folder of its own. Called beside the platform once it is down
+ * for 15 s; the platform goes on being tried, and used again once reached (docs/remote.md "离线直连"). NULL: none */
+void yc_link_npf_backup(const char *direct, const char *dir);
 /* where it is: "starting", "waiting" (no session yet), "asking", "connected", "incompatible", "no service", libnpf's words */
 void yc_link_npf_status(char *out, size_t cap, bool *failed);
 /* the status bar's (ui/env.c ui_env_quality): the session's path (NPF_PATH_*, 0 none), on a platform or direct, the

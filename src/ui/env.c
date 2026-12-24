@@ -112,9 +112,6 @@ static struct {
     bool direct;               /* the current remote one is a direct environment (libnpf), not SSH */
     bool on_platform;          /* ... one by number on a platform (libnpf too) */
     char secret[128];          /* the next platform connection's first pairing (a share code or a password), "" none */
-    double switched_at;        /* when the current remote one was switched to (yb_now) */
-    double up_at;              /* when its link was last seen up or slow (STUCK: connected, answering late), 0 never */
-    bool fallback;             /* the current platform one runs on its offline direct key now */
     bool identity_changed;     /* the current remote one said another machine id than the one kept */
     char pending_route[512];   /* "connect to" asked: the environment with this route switched to once it is listed */
     unsigned long switches;    /* (self tests) */
@@ -274,6 +271,16 @@ static void hello_to(void (*send)(yc_msg *), const char *name) {
 /* the route's target: "ssh:<target>" */
 static const char *ssh_target(const char *route) { return route && !strncmp(route, "ssh:", 4) ? route + 4 : NULL; }
 
+#ifdef YCODE_NPF
+/* a platform environment's offline direct key ("a,b|port|key", "" none) to its link: tried beside the platform while that
+ * is not reached (client/link_npf.c) */
+static void give_backup(const char *id, const char *direct) {
+    char *data = yb_data_dir(), *dir = yb_printf("%s/remote/%s/npf-direct", data, id);
+    yc_link_npf_backup(direct, dir);
+    free(dir); free(data);
+}
+#endif
+
 bool ui_env_switch(const char *id) {
     const struct ui_env *to = id && *id ? ui_env_find(id) : NULL;
     if (id && *id && !to) return false;   /* (not one this computer knows) */
@@ -312,10 +319,7 @@ bool ui_env_switch(const char *id) {
     M.core.remote = false;
     E.direct = direct || plat;
     E.on_platform = plat != NULL;
-    E.switched_at = yb_now();
-    E.up_at = 0;
     E.backups_asked = false;
-    E.fallback = false;
     if (to) {
         const yc_link_impl *link = &YC_LINK_SSH;
 #ifdef YCODE_NPF
@@ -323,6 +327,7 @@ bool ui_env_switch(const char *id) {
             char *data = yb_data_dir(), *dir = yb_printf("%s/remote/%s/npf", data, to->id);
             if (plat) yc_link_npf_platform(plat->config, number, E.secret[0] ? E.secret : NULL, dir);
             else yc_link_npf_target(dhost, dport, dpsk, dir);
+            if (plat) give_backup(to->id, to->direct);
             memset(E.secret, 0, sizeof E.secret);   /* (the first pairing's: libnpf has it now) */
             free(dir); free(data);
             link = &YC_LINK_NPF;
@@ -608,6 +613,9 @@ void ui_env_direct_key(const char *addrs, int port, const char *key) {
     char direct[512];
     yb_snprintf(direct, sizeof direct, "%s|%d|%s", addrs, port, key);
     if (!strcmp(e->direct, direct)) return;
+#ifdef YCODE_NPF
+    give_backup(e->id, direct);
+#endif
     yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
     yyjson_mut_val *o = yyjson_mut_obj(d);
     yyjson_mut_doc_set_root(d, o);
@@ -621,8 +629,6 @@ void ui_env_direct_key(const char *addrs, int port, const char *key) {
     free(json);
     yc_home_send(m);
 }
-
-#define FALLBACK_AFTER 15.0   /* seconds a platform environment may take before its offline direct key is tried */
 
 void ui_env_frame(void) {
     hostbuild_frame();
@@ -646,36 +652,6 @@ void ui_env_frame(void) {
         g->s1 = yb_strdup(M.env);
         yc_home_send(g);
     }
-#ifdef YCODE_NPF
-    const struct ui_env *e = ui_env_now();
-    static double told;
-    if (getenv("YCODE_TRACE_ENV") && e && yb_now() - told > 3) { told = yb_now(); fprintf(stderr, "trace: env frame on_platform=%d fallback=%d direct=%d link=%d since=%.1f\n", E.on_platform, E.fallback, e->direct[0] != 0, yc_link_state(), yb_now() - E.switched_at); }
-    /* (not reached: down or connecting for FALLBACK_AFTER since the switch or since it was last up. A slow link, STUCK
-     * behind a throttled relay that is still delivering, is reached: the direct key is no cure for it) */
-    int ls = yc_link_state();
-    if (ls == YC_LINK_UP || ls == YC_LINK_STUCK) E.up_at = yb_now();
-    double since = E.up_at > E.switched_at ? E.up_at : E.switched_at;
-    if (!e || !E.on_platform || E.fallback || !e->direct[0] || ls == YC_LINK_UP || ls == YC_LINK_STUCK || yb_now() - since < FALLBACK_AFTER) return;
-    char addrs[400], key[80];
-    int port = 0;
-    if (sscanf(e->direct, "%399[^|]|%d|%79s", addrs, &port, key) != 3 || strlen(key) != 64) return;
-    char *comma = strchr(addrs, ',');
-    if (comma) *comma = 0;   /* (the first address: the host's own list, its LAN one first) */
-    uint8_t psk[32];
-    for (int i = 0; i < 32; i++) { unsigned v = 0; sscanf(key + i * 2, "%2x", &v); psk[i] = (uint8_t)v; }
-    E.fallback = true;
-    fprintf(stderr, "ycode: environment %s: the platform not reached, its offline direct key tried (%s:%d)\n", e->name, addrs, port);
-    char *data = yb_data_dir(), *dir = yb_printf("%s/remote/%s/npf-direct", data, e->id);
-    yc_link_remote_stop();
-    yc_link_npf_target(addrs, port, psk, dir);
-    memset(psk, 0, sizeof psk);
-    free(dir); free(data);
-    if (yc_link_remote_start(&YC_LINK_NPF)) {
-        char name[64];
-        yb_snprintf(name, sizeof name, "device-%.32s", M.home_machine[0] ? M.home_machine : "unknown");
-        hello_to(yc_core_send, name);
-    }
-#endif
 }
 
 /* remote.md "未保存的备份": a backup the editor sends a remote environment (text NULL: removed) is kept by this computer's

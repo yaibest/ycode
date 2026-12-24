@@ -102,6 +102,7 @@ env-current = 当前
 env-switch = 切换
 env-remove = 移除
 env-done = 完成
+env-try-now = 立即重试连接
 env-connect-new = 连接到远程…
 env-connect-title = 连接到远程机器
 env-connect-desc = 经 SSH，用你自己的 ssh 配置和密钥。YCode 在那台机器上运行，那里的 agent 用它自己的登录。

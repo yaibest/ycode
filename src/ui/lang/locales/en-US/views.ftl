@@ -111,6 +111,7 @@ env-current = Current
 env-switch = Switch
 env-remove = Remove
 env-done = Done
+env-try-now = Try connecting now
 env-connect-new = Connect to remote…
 env-connect-title = Connect to a remote machine
 env-connect-desc = By SSH, with your own ssh settings and keys. YCode runs on that machine; its agents use its own logins.

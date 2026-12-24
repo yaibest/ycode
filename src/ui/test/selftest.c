@@ -574,11 +574,29 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             static bool dropped;
             bool upnow = yc_link_state() == YC_LINK_UP && M.core.remote && M.nprojects;
             if (yc_link_state() != YC_LINK_UP) dropped = true;   /* (the link itself: not a frame's missing project list) */
+            static double menu_at;   /* the environment's menu while down: "Try connecting now" in it (shot envgo-down-menu) */
+            static bool menu_shot;
+            if (!menu_at && dropped && !upnow) { menu_at = yb_now(); cui_popover_open(ui, "env-menu"); }
+            if (menu_at && !menu_shot && !upnow && yb_now() - menu_at > 0.6) { menu_shot = true; shot("envgo-down-menu"); }
+            if (menu_shot && !S.shot_pending && cui_popover_is_open(ui, "env-menu") && yb_now() - menu_at > 1.2) cui_popover_close(ui, "env-menu");
             if (!(dropped && upnow) && yb_now() - at < 150) return;
             fprintf(stderr, "selftest: envgo drop dropped=%d back=%d seconds=%.1f\n", dropped, dropped && upnow, yb_now() - at);
+            if (dropped && upnow && getenv("YCODE_SELFTEST_ENVGO_RETURN")) {   /* back the direct way: the platform started again once this file is there */
+                yb_fs_write_atomic(getenv("YCODE_SELFTEST_ENVGO_RETURN"), "direct\n", 7, YB_FS_FILE_PRIVATE, NULL);
+                ph = 4; at = yb_now();
+                return;
+            }
             ui_env_switch(NULL);
             ph = 999;
             next(dropped && upnow ? 51 : 99);
+        } else if (ph == 4) {   /* the platform reached again: the link moved back to it by itself, up */
+            ui_env_q q;
+            bool there = ui_env_quality(&q) && yc_link_state() == YC_LINK_UP && q.path && q.path != UI_PATH_DIRECT;
+            if (!there && yb_now() - at < 60) return;
+            fprintf(stderr, "selftest: envgo return platform=%d seconds=%.1f projects=%d\n", there, yb_now() - at, M.nprojects);
+            ui_env_switch(NULL);
+            ph = 999;
+            next(there ? 51 : 99);
         }
         if (ph != 999) return;
     }
