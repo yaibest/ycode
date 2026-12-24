@@ -1675,16 +1675,18 @@ static void view_browse(doc *d, val *o, const yc_rkey *k) {
     yyjson_mut_obj_add_int(d, o, "more", c.more);
 }
 
-/* terms:<root> (RK_TERMS): the shells running in the folder, the windows' too: "idx \t num \t run" a line */
+/* terms:<root> (RK_TERMS): the shells running in the folder, the windows' too: "idx \t num[@at] \t run" a line */
 static bool terms_line(const char *l, size_t len, void *u) {
     lines_ctx *c = u;
     const char *t1 = memchr(l, '\t', len), *t2 = t1 ? memchr(t1 + 1, '\t', len - (size_t)(t1 + 1 - l)) : NULL;
     if (!t2 || c->n >= YC_TERMS) return true;
-    long long idx = strtoll(l, NULL, 10), num = strtoll(t1 + 1, NULL, 10);
+    char *end;
+    long long idx = strtoll(l, NULL, 10), num = strtoll(t1 + 1, &end, 10), at = *end == '@' ? strtoll(end + 1, NULL, 10) : 0;
     if (idx < 0 || idx >= YC_TERMS) return true;
     val *e = yyjson_mut_arr_add_obj(c->d, c->arr);
     yyjson_mut_obj_add_int(c->d, e, "idx", idx);
     yyjson_mut_obj_add_int(c->d, e, "num", num);
+    yyjson_mut_obj_add_int(c->d, e, "at", at);
     yyjson_mut_obj_add_val(c->d, e, "run", str_val(c->d, t2 + 1, len - (size_t)(t2 + 1 - l)));
     c->n++;
     return true;

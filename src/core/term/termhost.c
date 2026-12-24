@@ -91,6 +91,7 @@ struct term_ref {
      * shown), one more than the highest of the root's shells running when it started; a run configuration's name */
     int num;
     char run[64];
+    int64_t at;                  /* the root it started in instead of its own (an attached worktree, a project group's member), 0 its own */
     char server[24];             /* a server's terminal: its id, its login (ended with it), its line in the record */
     yc_sshrun *login;
     int64_t log;
@@ -457,6 +458,7 @@ static bool start_shell(term_host *h, int slot, int c, int gen, int cols, int ro
     if (!r) abort();
     r->h = h;
     r->slot = slot;
+    r->at = srv ? 0 : at;
     r->attached = 1u << c;   /* the client that opened it */
     r->gen[c] = gen;
     r->cols[c] = cols;
@@ -756,7 +758,8 @@ static void close_slots(term_host *h, int slot) {   /* -1: every one */
 }
 
 /* RK_TERMS (id a root): its shells running, a line each: slot \t number \t a run configuration's name ("" a shell); a
- * server's: its id after the number, a space between (a window before plan 22 reads the number alone), its name the last */
+ * server's: its id after the number, a space between (a window before plan 22 reads the number alone), its name the last; one
+ * started in another root: "@" and that root right after the number (an older window reads the number alone) */
 char *yc_res_terms_now(yc_rkey key, size_t *n, char **err) {
     (void)err;
     term_host *h = host_of(key.id, false);
@@ -764,8 +767,9 @@ char *yc_res_terms_now(yc_rkey key, size_t *n, char **err) {
     for (int k = 0; h && k < YC_TERMS; k++) {
         term_ref *r = h->pty[k] ? h->ref[k] : NULL;
         if (!r) continue;
-        char line[128];
-        yb_snprintf(line, sizeof line, "%d\t%d%s%s\t%s\n", k, r->num, r->server[0] ? " " : "", r->server, r->run);
+        char line[192], at[24] = "";
+        if (r->at) yb_snprintf(at, sizeof at, "@%lld", (long long)r->at);
+        yb_snprintf(line, sizeof line, "%d\t%d%s%s%s\t%s\n", k, r->num, at, r->server[0] ? " " : "", r->server, r->run);
         yb_buf_append(&b, line, strlen(line));
     }
     *n = b.len;

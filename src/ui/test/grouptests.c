@@ -109,7 +109,7 @@ static void press(cui_ctx *ui, cui_rect r, int step) {   /* 0 there, 1 down, 2 u
 }
 
 static bool group_test(cui_ctx *ui, ui_thread *t) {
-    static int phase, made, full, told, reach, acp, strip, views, tabs, at_file, term, member, changed, gone, deleted, listed, dock, roots, idle, step;
+    static int phase, made, full, told, reach, acp, strip, views, tabs, at_file, term, placed, placed_slot, fit, member, changed, gone, deleted, listed, dock, roots, idle, step;
     static int64_t demo, api, web, g, main_thread;
     static double at;
     static char *dir, *pa, *pw, *folder;
@@ -323,8 +323,64 @@ static bool group_test(cui_ctx *ui, ui_thread *t) {
         yb_fs_remove(was, NULL);
         free(was);
         selftest_shot("group-terminal");
-        phase = 154; break;
+        phase = 155; break;
     }
+    case 155:   /* the other member picked in the menu beside "+": the views stay where they are */
+        if (selftest_shooting()) return true;
+        ui_term_test_menu(true);
+        step = 0;
+        at = yb_now(); phase = 156; break;
+    case 156:
+        if (yb_now() - at < (step ? 0.05 : 0.8)) return true;
+        if (!step) { step = 1; selftest_shot("group-terminal-menu"); break; }
+        if (selftest_shooting()) return true;
+        press(ui, ui_term_test_menu_item(G->members[0].id == web ? 0 : 1), step - 1);
+        at = yb_now();
+        if (++step == 4) phase = 157;
+        break;
+    case 157: {   /* a shell there, its tab saying so with the shell's name; then as another window has it: the same, and one split from it */
+        char name[256] = "";
+        int slot = ui_term_active_slot(G->root);
+        if (STILL_WAITING(!term_is_running(G->root, slot) || ui_term_test_place(G->root, slot, name, sizeof name) != model_project(web)->root, at, 20)) return true;
+        char *want = yb_printf("%s \xc2\xb7 ", model_project(web)->name);
+        placed = !strncmp(name, want, strlen(want)) && strlen(name) > strlen(want) && model_view_root() == model_project(api)->root;
+        free(want);
+        if (!placed) fprintf(stderr, "selftest: group: the tab picked is named %s\n", name);
+        placed_slot = slot;
+        ui_term_test_anew(G->root);
+        at = yb_now(); phase = 158; break;
+    }
+    case 158: {
+        char name[256] = "";
+        if (STILL_WAITING(ui_term_test_place(G->root, placed_slot, name, sizeof name) != model_project(web)->root, at, 20)) return true;
+        placed = placed && !strncmp(name, model_project(web)->name, strlen(model_project(web)->name));
+        ui_term_test_activate(G->root, placed_slot);
+        placed = placed && ui_term_test_split(G->root) == 2;
+        at = yb_now(); phase = 159; break;
+    }
+    case 159: {
+        char *was = yb_printf("%s/where.txt", pw);
+        int slot = ui_term_active_slot(G->root);
+        static double typed;
+        if (slot != placed_slot && term_is_running(G->root, slot) && yb_now() - at > 1.5 && yb_now() - typed > 3) {
+            yc_msg *m = yc_msg_new(CMD_TERM_INPUT);
+            m->thread = G->root; m->i3 = slot; m->s1 = yb_strdup("pwd > where.txt\r"); m->i1 = (int)strlen(m->s1);
+            yc_core_send(m);
+            typed = yb_now();
+        }
+        bool there = yb_fs_exists(was);
+        if (STILL_WAITING(!there, at, 20)) { free(was); return true; }
+        placed = placed && there;
+        yb_fs_remove(was, NULL);
+        free(was);
+        while (ui_term_test_tabs(G->root) < YC_TERMS - 1) ui_term_test_add(G->root);   /* as many as there may be: they share the row */
+        at = yb_now(); phase = 1590; break;
+    }
+    case 1590:
+        if (yb_now() - at < 1.5) return true;
+        fit = ui_term_test_fits(ui);
+        selftest_shot("group-terminal-many");
+        phase = 154; break;
     case 154: {
         if (selftest_shooting()) return true;
         ui_term_show(false);
@@ -427,7 +483,7 @@ static bool group_test(cui_ctx *ui, ui_thread *t) {
         phase = 99; break;
     }
     default:
-        fprintf(stderr, "selftest: group made=%d full=%d told=%d reach=%d acp=%d strip=%d views=%d tabs=%d at_file=%d term=%d member=%d changed=%d gone=%d deleted=%d listed=%d dock=%d roots=%d idle=%d\n", made, full, told, reach, acp, strip, views, tabs, at_file, term, member, changed, gone, deleted, listed, dock, roots, idle);
+        fprintf(stderr, "selftest: group made=%d full=%d told=%d reach=%d acp=%d strip=%d views=%d tabs=%d at_file=%d term=%d placed=%d fit=%d member=%d changed=%d gone=%d deleted=%d listed=%d dock=%d roots=%d idle=%d\n", made, full, told, reach, acp, strip, views, tabs, at_file, term, placed, fit, member, changed, gone, deleted, listed, dock, roots, idle);
         free(dir); free(pa); free(pw); free(folder);
         selftest_done("YCODE_SELFTEST_GROUP");
     }

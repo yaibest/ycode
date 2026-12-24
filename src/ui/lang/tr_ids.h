@@ -3049,6 +3049,8 @@ enum {
     TR_term_in,
     TR_term_maximize,
     TR_term_new,
+    TR_term_new_in,
+    TR_term_new_where,
     TR_term_no_config,
     TR_term_none_recognized,
     TR_term_note_title,

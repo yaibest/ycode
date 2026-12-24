@@ -20,6 +20,8 @@
  * In C (the thread page) the same panel is a tab of the page's panel (threadpage.c), not a card of
  * its own; ui_term_show says which.
  *
+ * A project group's: in the member its views are on, or the one chosen beside "+"; its tab says which (plan 26).
+ *
  * A server's terminal (plan 22, docs/servers.md) is a tab with its name: from the menu beside "+", the command palette,
  * the servers' page. It asks nothing here: the core asks its password and fingerprint (views/serverdlg.c).
  *
@@ -29,18 +31,23 @@
 #include "proto/link.h"
 #include "ui/term/term.h"
 #include "ui/servers.h"
+#include "ui/trees.h"
+#include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #define HEADER 36.0f              /* Winc's HEADER: TAB_HEIGHT + 10 */
+#define HEADER_GAP 4.0f
 #define TAB_H 26.0f
 #define PANE_BAR 24.0f            /* a split pane's own strip: its name, its close button */
 #define MAX_PANELS 64
 #define MAX_SPLIT 4
 #define MAX_RUNS 32
 #define TERM_NAME_MAX 128         /* a terminal's name as shown (its program's title is at most 120 bytes) */
+#define PLACE_MAX 96              /* the name of the folder it started in: a member of the project group, a worktree */
+#define TAB_NAME_MAX (PLACE_MAX + TERM_NAME_MAX + 8)   /* both, "+N" */
 #define TERMS_WAIT 1.0            /* a new panel's first terminal waits this long for RK_TERMS (an older core never answers it) */
 
 typedef struct {
@@ -48,8 +55,8 @@ typedef struct {
     int npanes, focus;            /* focus: an index into panes */
     char run[64];                 /* a run configuration's tab: its name; "" shells */
     char server[24];              /* a server's (run: its name), its id; "" not one */
-    char at[96];                  /* plan 25: the worktree its first shell started in: its name until a program sets a title; "" the root's folder */
-    int64_t at_root;              /* that folder's root (plan 26: or a member of the project group), 0 the panel's own */
+    char at[PLACE_MAX];           /* plan 25: the worktree its shells started in (plan 26: or the member of the project group): its name, before the shell's; "" the root's folder */
+    int64_t at_root;              /* that folder's root, 0 the panel's own */
 } term_tab;
 
 typedef struct { char name[64], command[512], cwd[256], env[512]; } run_config;
@@ -73,6 +80,7 @@ typedef struct {
     bool listed[YC_TERMS];        /* running in the core, as RK_TERMS said last */
     uint64_t terms_ver;           /* the RK_TERMS taken */
     bool terms_seen;              /* one came (an empty list too) */
+    int sought;                   /* the tab brought into sight last where they do not fit: its first slot + 1, 0 none */
     bool placeholder;             /* tabs[0] is the one a new panel starts with, not opened yet: it goes if others run */
     double wait_since;            /* cui_time when it first waited for RK_TERMS (TERMS_WAIT), 0 not yet */
 } panel_state;
@@ -81,6 +89,10 @@ static panel_state panels[MAX_PANELS];
 static int npanels;
 static bool maximized;
 static bool test_close;   /* self test: close the active tab the way its button does, in the header */
+#define MENU_TEST 4
+static int test_menu = -1;             /* self test: the menu beside "+" to be open (1) or shut (0) */
+static cui_rect test_front;            /* self test: where the tab in front is */
+static cui_rect test_item[MENU_TEST];  /* self test: where its first members' rows are */
 static bool test_close_pane;   /* self test: close the last pane the way its bar's × does, after every pane is built */
 
 /* the run configuration waiting for the user's yes */
@@ -100,6 +112,30 @@ static panel_state *panel_of(int64_t root, bool create) {
 }
 
 #define TAB_TITLE_W 200.0f        /* a tab's name at most this wide (a program's title can be long): cut, whole on hover */
+#define TAB_LEAST 96.0f           /* a tab at least this wide */
+
+/* the project group whose own panel it is; NULL: another project's, or a worktree's */
+static const ui_project *group_of(const panel_state *s) {
+    const ui_project *g = model_root_project(s->root);
+    return g && g->group && g->root == s->root ? g : NULL;
+}
+
+/* the member of the panel's project group whose folder that root is, NULL none */
+static const ui_project *member_at(const panel_state *s, int64_t at) {
+    const ui_project *g = at ? group_of(s) : NULL;
+    for (int i = 0; g && i < g->nmembers; i++) { const ui_project *p = model_project(g->members[i].id); if (p && p->root == at) return p; }
+    return NULL;
+}
+
+/* the tab's shells start in that root (0: the panel's own), and it is named after it */
+static void set_place(const panel_state *s, term_tab *tab, int64_t at) {
+    const ui_project *p = member_at(s, at);
+    const ui_tree *w = at && !p ? model_tree_root(at, NULL) : NULL;
+    tab->at_root = at;
+    tab->at[0] = 0;
+    if (p && p->name) yb_snprintf(tab->at, sizeof tab->at, "%s", p->name);
+    else if (w) ui_tree_name(w, tab->at, sizeof tab->at);
+}
 
 /* the shell new terminals run: the setting's (terminal.shell), else the default the core found (RK_SHELLS' first line),
  * by its file's name without .exe */
@@ -131,9 +167,11 @@ static void slot_title(const panel_state *s, int slot, char *out, size_t cap) {
 
 static void tab_title(const panel_state *s, const term_tab *tab, char *out, size_t cap) {
     if (tab->run[0]) { yb_snprintf(out, cap, "%s", tab->run); return; }
-    char one[TERM_NAME_MAX];
-    if (tab->at[0] && !tab->focus && !(ui_pref(PREF_TERM_TITLES) && *term_title(s->root, tab->panes[0]))) yb_snprintf(one, sizeof one, "%s", tab->at);
-    else slot_title(s, tab->panes[tab->focus], one, sizeof one);
+    char one[TAB_NAME_MAX], title[TERM_NAME_MAX];
+    slot_title(s, tab->panes[tab->focus], title, sizeof title);
+    const ui_project *p = member_at(s, tab->at_root);   /* (its name now: a member can be renamed) */
+    const char *place = p && p->name ? p->name : tab->at;
+    yb_snprintf(one, sizeof one, "%s%s%s", place, *place ? " \xc2\xb7 " : "", title);
     if (tab->npanes > 1) {   /* "+N" kept whole after a name cut to fit */
         size_t n = strlen(one), room = cap > 8 ? cap - 8 : 0;
         if (n > room) n = yb_utf8_cut(one, n, room);
@@ -183,11 +221,10 @@ static int add_terminal(panel_state *s) {
 }
 
 /* a new shell of a project group's panel: in the member its views are on, named after it (plan 26); the group's own folder
- * chosen there, or another project's panel: as always */
+ * chosen there, or another project's panel: as always. Another member: the menu beside "+" (new_menu) */
 static void follow_member(panel_state *s, term_tab *tab, int slot) {
-    const ui_project *g = model_root_project(s->root), *p = g && g->group && g->root == s->root ? ui_group_view_member(g) : NULL;
-    tab->at_root = p ? p->root : 0;
-    yb_snprintf(tab->at, sizeof tab->at, "%s", p && p->name ? p->name : "");
+    const ui_project *g = group_of(s), *p = g ? ui_group_view_member(g) : NULL;
+    set_place(s, tab, p ? p->root : 0);
     term_set_at(s->root, slot, tab->at_root);
 }
 
@@ -256,7 +293,7 @@ static bool find_slot(const panel_state *s, int slot, int *index, int *pane) {
 /* opened here: its emulator started (running, or ended with its output) */
 static bool opened_here(const panel_state *s, int slot) { return term_is_running(s->root, slot) || term_has_exited(s->root, slot); }
 
-/* RK_TERMS: "slot \t number \t run configuration" a line, the root's shells running (core/term/termhost.c). Taken once a
+/* RK_TERMS: "slot \t number[@root it started in] \t run configuration" a line, the root's shells running (core/term/termhost.c). Taken once a
  * version: another window's shell gets a tab here (behind the others, not in front); one never opened here and gone
  * goes; a new panel's first tab, not opened yet, goes when others run (it would have started one more); the numbers
  * after the shells' names are the core's. */
@@ -266,13 +303,14 @@ static void sync_terms(panel_state *s, const ui_res *res) {
     s->terms_seen = true;
     bool live[YC_TERMS] = { false };
     int num[YC_TERMS] = { 0 };
+    int64_t started[YC_TERMS] = { 0 };
     char run[YC_TERMS][64], server[YC_TERMS][24];
     memset(run, 0, sizeof run);
     memset(server, 0, sizeof server);
     for (const char *p = res->blob ? res->blob : ""; *p;) {
         const char *e = strchr(p, '\n');
         size_t n = e ? (size_t)(e - p) : strlen(p);
-        char row[128];
+        char row[192];
         yb_snprintf(row, sizeof row, "%.*s", (int)(n < sizeof row ? n : sizeof row - 1), p);
         char *t1 = strchr(row, '\t'), *t2 = t1 ? strchr(t1 + 1, '\t') : NULL;
         int slot = atoi(row);
@@ -280,6 +318,8 @@ static void sync_terms(panel_state *s, const ui_res *res) {
             live[slot] = true;
             num[slot] = atoi(t1 + 1);
             yb_snprintf(run[slot], sizeof run[slot], "%s", t2 + 1);
+            const char *from = strchr(t1 + 1, '@');
+            if (from && from < t2) started[slot] = strtoll(from + 1, NULL, 10);
             const char *sp = strchr(t1 + 1, ' ');   /* (a server's: its id after the number) */
             if (sp && sp < t2) yb_snprintf(server[slot], sizeof server[slot], "%.*s", (int)(t2 - sp - 1), sp + 1);
         }
@@ -300,6 +340,7 @@ static void sync_terms(panel_state *s, const ui_res *res) {
         tab->npanes = 1;
         yb_snprintf(tab->run, sizeof tab->run, "%s", run[k]);
         if (server[k][0]) { yb_snprintf(tab->server, sizeof tab->server, "%s", server[k]); term_set_server(s->root, k, server[k]); }
+        if (started[k]) { set_place(s, tab, started[k]); term_set_at(s->root, k, started[k]); }   /* (one more beside it: there too) */
         others = true;
     }
     int first = s->tabs[0].panes[0];
@@ -596,8 +637,8 @@ bool ui_term_open_at(int64_t root, int64_t at, const char *name) {
     panel_state *s = root ? panel_of(root, true) : NULL;
     int slot = s && make_room(s) ? add_terminal(s) : -1;
     if (slot < 0) return false;
-    yb_snprintf(s->tabs[s->active].at, sizeof s->tabs[0].at, "%s", name);
-    s->tabs[s->active].at_root = at;
+    set_place(s, &s->tabs[s->active], at);
+    if (name && *name) yb_snprintf(s->tabs[s->active].at, sizeof s->tabs[0].at, "%s", name);
     term_set_at(root, slot, at);
     term_focus(root, slot);
     ui_term_show(true);
@@ -619,12 +660,32 @@ static bool open_server(panel_state *s, const char *id, const char *name) {
 bool ui_term_open_server(int64_t root, const char *id, const char *name) { return root && open_server(panel_of(root, true), id, name); }
 
 #define MENU_SERVERS 8   /* in the menu beside "+": the last used; the others through "Connect to Server..." */
-/* the servers beside "+": only when there are any */
-static void server_menu(cui_ctx *ui, panel_state *s, bool room) {
+/* beside "+": in a project group where the new one starts, its members and its own folder, the one "+" takes checked (choosing
+ * another moves nothing else: the files and Git views stay where they are); the servers. Only when there is either */
+static void new_menu(cui_ctx *ui, panel_state *s, bool room) {
     const ui_srv *v;
     int n = ui_srv_list(&v, NULL), top[MENU_SERVERS], nt = 0;
-    if (!n) return;
-    kit_dropdown(ui, "term-servers", .icon = CUI_ICON_CHEVRON_DOWN, .tip = TR(term_servers), .placement = CUI_PLACE_TOP_START, .width = 240) {
+    const ui_project *g = group_of(s);
+    if (g && !g->nmembers) g = NULL;
+    if (!n && !g) return;
+    if (test_menu >= 0) { if (test_menu != cui_popover_is_open(ui, "term-servers-menu")) cui_popover_toggle(ui, "term-servers-menu"); test_menu = -1; }
+    kit_dropdown(ui, "term-servers", .icon = CUI_ICON_CHEVRON_DOWN, .tip = g ? TR(term_new_where) : TR(term_servers), .placement = CUI_PLACE_TOP_START, .width = 240) {
+        if (g) {
+            const ui_project *at = ui_group_view_member(g);
+            kit_menu_label(ui, TR(term_new_where));
+            for (int i = 0; i < g->nmembers; i++) {
+                const ui_project *p = model_project(g->members[i].id);
+                cui_push_id(ui, "member");
+                cui_push_id_int(ui, (int)g->members[i].id);
+                if (kit_menu_item(ui, p ? p->name : g->members[i].name, .checked = p && p == at, .disabled = !p || !room)) ui_term_open_at(s->root, p->root, NULL);
+                if (i < MENU_TEST) test_item[i] = cui_get_rect(ui, cui_make_id(ui, p ? p->name : g->members[i].name));
+                cui_pop_id(ui);
+                cui_pop_id(ui);
+            }
+            if (kit_menu_item(ui, TR(group_own_folder), .checked = !at, .disabled = !room)) ui_term_open_at(s->root, 0, NULL);
+        }
+        if (!n) continue;
+        if (g) { kit_menu_separator(ui); kit_menu_label(ui, TR(term_servers)); }
         for (int i = 0; i < n; i++) {   /* the latest first */
             int at = nt;
             while (at > 0 && v[top[at - 1]].last_at < v[i].last_at) at--;
@@ -644,17 +705,49 @@ static void server_menu(cui_ctx *ui, panel_state *s, bool room) {
     }
 }
 
+/* a tab's width with that name */
+static float tab_width(cui_ctx *ui, const term_tab *tab, const char *title) {
+    float w = cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT, title, -1).width + 38 + (tab->server[0] ? 14 : tab->run[0] ? 12 : 0);
+    return w < TAB_LEAST ? TAB_LEAST : w;
+}
+
+static cui_id head_ids[3];   /* the header's row, the buttons after the tabs, those at its end: their rects, last frame's */
+
 static void header(cui_ctx *ui, panel_state *s) {
     cui_vec2 m = cui_mouse_pos(ui);
-    cui_row(ui, .width = CUI_FILL, .height = CUI_PX(HEADER), .align = CUI_ALIGN_CENTER, .pad_x = 6, .gap = 4) {
+    char full[YC_TERMS][TAB_NAME_MAX], cut[YC_TERMS][TAB_NAME_MAX];
+    float wide[YC_TERMS], total = 0, before = 0;   /* before: the tabs left of the one in front */
+    head_ids[0] = cui_make_id(ui, "term-head"); head_ids[1] = cui_make_id(ui, "term-tools"); head_ids[2] = cui_make_id(ui, "term-ends");
+    float row = cui_get_rect(ui, head_ids[0]).w;
+    for (int i = 0; i < s->n; i++) {
+        tab_title(s, &s->tabs[i], full[i], sizeof full[i]);
+        kit_fit_text(ui, CUI_FONT_BODY, KIT_FONT, full[i], TAB_TITLE_W, false, cut[i], sizeof cut[i]);
+        wide[i] = tab_width(ui, &s->tabs[i], cut[i]);
+        if (i == s->active) before = total;
+        total += wide[i] + (i + 1 < s->n ? HEADER_GAP : 0);
+    }
+    /* more than fit: a strip scrolled sideways by the wheel, as the editor's tabs; the buttons stay (their widths: last frame's) */
+    float view = fmaxf(TAB_LEAST, row - 12 - 3 * HEADER_GAP - cui_get_rect(ui, head_ids[1]).w - cui_get_rect(ui, head_ids[2]).w);
+    bool strip = row > 0 && s->n > 1 && total > view;
+    if (!strip) s->sought = 0;
+    else {   /* the one in front into sight when it changes, asked till it is there (a new tab is not in the last layout yet) */
+        cui_scroll_info si = cui_scroll_get(ui, "term-tabs");
+        int front = s->tabs[s->active].panes[0] + 1;
+        if (front != s->sought && si.view_w > 0) {
+            float w = fminf(wide[s->active], si.view_w), want = before < si.x ? before : before + w > si.x + si.view_w ? before + w - si.view_w : si.x;
+            if (fabsf(want - si.x) < 0.5f) s->sought = front;
+            else cui_scroll_to_x(ui, "term-tabs", want);
+        } else if (front != s->sought) cui_request_wakeup(ui, 0);   /* (its first frame) */
+    }
+    cui_row(ui, .id = "term-head", .width = CUI_FILL, .height = CUI_PX(HEADER), .align = CUI_ALIGN_CENTER, .pad_x = 6, .gap = HEADER_GAP) {
         int close_index = test_close && s->n ? s->active : -1;
         test_close = false;
+        if (strip) cui_scroll_begin(ui, &(cui_scroll_opts){ .id = "term-tabs", .horizontal = true, .strip = true, .width = CUI_PX(view), .height = CUI_PX(HEADER) });
+        cui_row(ui, .align = CUI_ALIGN_CENTER, .gap = HEADER_GAP)
         for (int i = 0; i < s->n; i++) {
             ttab_paint tp;
             memset(&tp, 0, sizeof tp);
-            char full[TERM_NAME_MAX + 8];
-            tab_title(s, &s->tabs[i], full, sizeof full);
-            kit_fit_text(ui, CUI_FONT_BODY, KIT_FONT, full, TAB_TITLE_W, false, tp.title, sizeof tp.title);
+            yb_snprintf(tp.title, sizeof tp.title, "%s", cut[i]);
             tp.active = i == s->active;
             tp.server = s->tabs[i].server[0] != 0;
             tp.run = s->tabs[i].run[0] != 0 && !tp.server;
@@ -665,29 +758,37 @@ static void header(cui_ctx *ui, panel_state *s) {
             cui_rect last = cui_get_rect(ui, cui_make_id(ui, id));
             cui_rect x = { last.x + last.w - 22, last.y + (last.h - TAB_H) / 2 + 3, 20, 20 };
             tp.close_hovered = tp.hovered && m.x >= x.x && m.x < x.x + x.w && m.y >= x.y && m.y < x.y + x.h;
-            float w = cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT, tp.title, -1).width + 10 + 28 + (tp.run ? 12 : tp.server ? 14 : 0);
-            if (w < 96) w = 96;
-            cui_canvas_result r = kit_painted(ui, id, CUI_PX(w), CUI_PX(HEADER), paint_ttab, &tp, sizeof tp);
-            if (tp.hovered && strcmp(full, tp.title)) kit_tooltip(ui, full, 0);   /* cut: the whole name on hover */
+            cui_canvas_result r = kit_painted(ui, id, CUI_PX(wide[i]), CUI_PX(HEADER), paint_ttab, &tp, sizeof tp);
+            if (tp.active) test_front = r.rect;
+            if (tp.hovered && strcmp(full[i], tp.title)) kit_tooltip(ui, full[i], 0);   /* cut: the whole name on hover */
             if (r.clicked) {
                 if (tp.close_hovered) close_index = i;
                 else { s->active = i; term_focus(s->root, s->tabs[i].panes[s->tabs[i].focus]); }
             }
         }
+        if (strip) cui_scroll_end(ui);
         bool room = s->n < YC_TERMS && slots_used(s) < YC_TERMS;
-        if (room && kit_tool(ui, "term-new", KIT_TOOL_PLUS, false, true, 0, TR(term_new), KIT_BUTTON_SMALL, KIT_BUTTON_SMALL)) {
-            int slot = add_terminal(s);
-            if (slot >= 0) follow_member(s, &s->tabs[s->active], slot);
+        cui_row(ui, .id = "term-tools", .align = CUI_ALIGN_CENTER, .gap = HEADER_GAP) {
+            char tip[PLACE_MAX + 96];
+            const ui_project *g = group_of(s), *p = g ? ui_group_view_member(g) : NULL;   /* (follow_member) */
+            if (g) TRF(tip, sizeof tip, term_new_in, TS("place", p && p->name ? p->name : TR(group_own_folder)));
+            else yb_snprintf(tip, sizeof tip, "%s", TR(term_new));
+            if (room && kit_tool(ui, "term-new", KIT_TOOL_PLUS, false, true, 0, tip, KIT_BUTTON_SMALL, KIT_BUTTON_SMALL)) {
+                int slot = add_terminal(s);
+                if (slot >= 0) follow_member(s, &s->tabs[s->active], slot);
+            }
+            new_menu(ui, s, room);
+            const term_tab *front = &s->tabs[s->active];
+            if (pbutton(ui, "term-split", PB_SPLIT, false, room && !front->run[0] && front->npanes < MAX_SPLIT, TR(term_split))) split_terminal(s);
         }
-        server_menu(ui, s, room);
-        const term_tab *front = &s->tabs[s->active];
-        if (pbutton(ui, "term-split", PB_SPLIT, false, room && !front->run[0] && front->npanes < MAX_SPLIT, TR(term_split))) split_terminal(s);
         cui_box(ui, .width = CUI_FILL) {}
-        run_controls(ui, s);
-        cui_gap(ui, 4);
-        if (!ui_term_in_panel() && pbutton(ui, "term-max", PB_MAXIMIZE, maximized, true, maximized ? TR(term_restore) : TR(term_maximize)))
-            maximized = !maximized;   /* C: the panel's own ⤢ */
-        if (pbutton(ui, "term-hide", PB_HIDE, false, true, ui_tip(TR(term_hide), UI_K_TERMINAL))) ui_term_show(false);
+        cui_row(ui, .id = "term-ends", .align = CUI_ALIGN_CENTER, .gap = HEADER_GAP) {
+            run_controls(ui, s);
+            cui_gap(ui, 4);
+            if (!ui_term_in_panel() && pbutton(ui, "term-max", PB_MAXIMIZE, maximized, true, maximized ? TR(term_restore) : TR(term_maximize)))
+                maximized = !maximized;   /* C: the panel's own ⤢ */
+            if (pbutton(ui, "term-hide", PB_HIDE, false, true, ui_tip(TR(term_hide), UI_K_TERMINAL))) ui_term_show(false);
+        }
         if (close_index >= 0) close_tab(s, close_index);
     }
 }
@@ -851,6 +952,24 @@ void ui_term_test_close_slot(int64_t root, int slot) {
     panel_state *s = panel_of(root, false);
     int i, k;
     if (s && find_slot(s, slot, &i, &k)) close_pane(s, i, k);
+}
+bool ui_term_test_fits(cui_ctx *ui) {   /* the header's last buttons end inside its row, the tab in front in sight */
+    cui_rect row = cui_get_rect(ui, head_ids[0]), ends = cui_get_rect(ui, head_ids[2]);
+    return row.w > 0 && ends.w > 0 && ends.x + ends.w <= row.x + row.w + 0.5f && test_front.x >= row.x && test_front.x + test_front.w <= ends.x;
+}
+void ui_term_test_menu(bool open) { test_menu = open; }
+cui_rect ui_term_test_menu_item(int i) { return test_item[i]; }
+void ui_term_test_anew(int64_t root) {   /* as in a window just opened: nothing of the panel known here, its shells still run */
+    panel_state *s = panel_of(root, false);
+    term_forget(root, -1);
+    if (s) *s = panels[--npanels];
+}
+int64_t ui_term_test_place(int64_t root, int slot, char *title, size_t cap) {   /* where that slot's shells start, its tab's name */
+    panel_state *s = panel_of(root, false);
+    int i;
+    if (!s || !find_slot(s, slot, &i, NULL)) return -1;
+    tab_title(s, &s->tabs[i], title, cap);
+    return s->tabs[i].at_root;
 }
 /* the folders no project or thread is on any more: their panels and emulators go (the core ends their
  * shells: termhost.c yc_term_reclaim). After EV_THREAD_GONE and EV_PROJECT_GONE. */

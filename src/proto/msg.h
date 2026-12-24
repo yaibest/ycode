@@ -236,7 +236,7 @@ enum {
                               instead of the shell (a run configuration), s2 its folder (relative), s3 its environment (as EV_RUN_CONFIGS);
                               ver the offset of its output the client holds; s4 the run configuration's name (RK_TERMS). s1 NULL and s2
                               a server's id (RK_SERVERS): its terminal, ssh there (plan 22). base (plan 25): another root of the same
-                              project the shell starts in (an attached worktree), 0 the root's own folder. A shell
+                              project the shell starts in (an attached worktree; a member of the project group), 0 the root's own folder. A shell
                               running there already is not opened again: the
                               client is attached to it and sent what it lacks of the last YC_TERM_RING bytes (core/term/termhost.c) */
     CMD_RUN_CONFIGS,       /* thread the root: to edit them, .ycode/run.json written first when there is none; EV_RUN_CONFIGS */
@@ -752,7 +752,8 @@ enum {
                           over 1 MB: "size \t cut (1: more after)" and a newline, then its start, ended at a line's end (a phone's
                           preview, without the whole file over the link). RES_ERROR: not there, not readable */
     RK_TERMS,          /* id a root: its shells running (core/term/termhost.c), a line each: slot \t number \t a run configuration's
-                          name ("" a shell). Every window's terminal panel takes its tabs from it: one opened by another window
+                          name ("" a shell). One started in another root (CMD_TERM_OPEN's base): "@" and that root after the
+                          number, no space. Every window's terminal panel takes its tabs from it: one opened by another window
                           shows here too, "+" takes a slot none runs, and the number after a shell's name is the core's, the same
                           everywhere. Ended ones are not in it (a window's tab of one stays, with its output) */
     RK_DESK,           /* plan 19 (core/remote/desk.c): this machine's remote desktop, JSON {allow, can (this machine can be

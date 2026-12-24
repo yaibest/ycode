@@ -561,14 +561,15 @@ static void test_res_views(void) {
         yyjson_doc_free(d);
         const char ws[] = "deletable\t1\nchanged\t2\nahead\t3\nignored\t4\t8192\nbuild/out.o\n";   /* deleting a worktree */
         feed(RK_WTSUMMARY, 9, 0, NULL, ws, sizeof ws - 1);
-        const char tl[] = "0\t1\t\n3\t2\tbuild (go)\n";   /* a folder's shells running (RK_TERMS), a window's too */
+        const char tl[] = "0\t1@12\t\n3\t2\tbuild (go)\n";   /* a folder's shells running (RK_TERMS), a window's too */
         feed(RK_TERMS, 9, 0, NULL, tl, sizeof tl - 1);
         d = view("terms:9");
         o = yyjson_doc_get_root(d);
         {
             yyjson_val *ts = yyjson_obj_get(o, "terms"), *t1 = yyjson_arr_get(ts, 1);
             CHECK(yyjson_arr_size(ts) == 2 && yyjson_get_int(yyjson_obj_get(t1, "idx")) == 3 && yyjson_get_int(yyjson_obj_get(t1, "num")) == 2
-                  && !strcmp(yyjson_get_str(yyjson_obj_get(t1, "run")), "build (go)") && !strcmp(yyjson_get_str(yyjson_obj_get(yyjson_arr_get(ts, 0), "run")), ""));
+                  && !strcmp(yyjson_get_str(yyjson_obj_get(t1, "run")), "build (go)") && yyjson_get_int(yyjson_obj_get(yyjson_arr_get(ts, 0), "num")) == 1
+                  && yyjson_get_int(yyjson_obj_get(yyjson_arr_get(ts, 0), "at")) == 12 && !yyjson_get_int(yyjson_obj_get(t1, "at")) && !strcmp(yyjson_get_str(yyjson_obj_get(yyjson_arr_get(ts, 0), "run")), ""));
         }
         yyjson_doc_free(d);
         d = view("wtsum:9");

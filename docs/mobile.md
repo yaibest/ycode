@@ -182,7 +182,7 @@ CI 还没加这两个目标（要 macOS 上的 Xcode 和 NDK），记在“还�
 | `pick` | `RK_AGENTOPTS`（`pick:`） | 上次选的 agent |
 | `browse:<path>` | `RK_BROWSE` | 添加项目时主机的文件夹：`dir`、`folders`、`hidden`、`more` |
 | `term:<root>:<idx>` | （终端） | `open`、`exited`、`closed`（被某个窗口关掉的，标签该去掉；`false` 是自己退出的）、`status`、`why`、`received`、`waiting`（没读的字节）、`dropped` |
-| `terms:<root>` | `RK_TERMS` | `terms`：这个文件夹正在跑的 shell，电脑窗口开的也在内，每个 `idx`、`num`（名字后面的数字，1 不显示）、`run`（运行配置名，`""` 是 shell）；要看别处开的终端就打开它的 `idx`，新开一个就挑不在里面的 `idx` |
+| `terms:<root>` | `RK_TERMS` | `terms`：这个文件夹正在跑的 shell，电脑窗口开的也在内，每个 `idx`、`num`（名字后面的数字，1 不显示）、`at`（起在另一个 root 里的是那个 root：项目组的成员、附带的工作树；0 是这个文件夹自己）、`run`（运行配置名，`""` 是 shell）；要看别处开的终端就打开它的 `idx`，新开一个就挑不在里面的 `idx` |
 
 `thread:<id>` 补上了 `root`（文件、终端用它）和 `worktree_name`。
 

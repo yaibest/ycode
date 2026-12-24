@@ -568,7 +568,7 @@ float ui_term_panel_height(float available);   /* the user's height within the w
 bool ui_term_panel_maximized(void);
 int ui_term_active_slot(int64_t root);
 void ui_term_panel_focus(int64_t root);
-bool ui_term_open_at(int64_t root, int64_t at, const char *name);   /* a new terminal in root's panel, started in another root of its project (an attached worktree) */
+bool ui_term_open_at(int64_t root, int64_t at, const char *name);   /* a new terminal in root's panel, started in another root of its project (an attached worktree, a project group's member), 0 its own; name NULL: that folder's */
 bool ui_term_open_server(int64_t root, const char *id, const char *name);   /* a server's terminal in a new tab, shown (plan 22) */
 void ui_term_reclaim(void);                       /* after a thread or project went: the panels of folders no one is on */
 void ui_term_closed(int64_t root, int slot);      /* another window closed that terminal (EV_TERM_EXIT i2): its tab goes */
@@ -588,6 +588,11 @@ void ui_term_test_activate(int64_t root, int slot);   /* its tab in front */
 void ui_term_test_close_slot(int64_t root, int slot); /* as its tab's close button */
 void ui_term_test_click_close(void);
 void ui_term_test_close_pane(void);   /* self test: the last pane closed by its bar's ×, its canvas already built that frame */
+bool ui_term_test_fits(cui_ctx *ui);      /* self test: the header holds its tabs and buttons */
+void ui_term_test_menu(bool open);      /* self test: the menu beside "+", and where its i-th member's row is (the first 4) */
+cui_rect ui_term_test_menu_item(int i);
+void ui_term_test_anew(int64_t root);   /* self test: the panel as a window just opened has it */
+int64_t ui_term_test_place(int64_t root, int slot, char *title, size_t cap);   /* self test: the root its shells start in, its tab's name; -1 no such tab */
 int ui_term_test_panes(int64_t root);   /* panes in the tab in front */
 void ui_term_test_maximize(bool on);
 unsigned long ui_term_test_resizes(void);   /* grid resizes so far, every terminal's (they wait for a size to hold) */   /* self test: the active tab closed as its button does */
