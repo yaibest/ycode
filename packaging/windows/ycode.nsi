@@ -42,6 +42,7 @@ BrandingText "${NAME} ${VERSION}"
 !endif
 VIProductVersion "${NUMVERSION}.0"
 VIAddVersionKey "ProductName" "${NAME}"
+VIAddVersionKey "CompanyName" "yai.best"   ; (as ycode.rc says it)
 VIAddVersionKey "ProductVersion" "${VERSION}"
 VIAddVersionKey "FileVersion" "${NUMVERSION}"
 VIAddVersionKey "FileDescription" "${NAME} installer"

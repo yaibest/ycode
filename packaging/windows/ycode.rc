@@ -1,6 +1,40 @@
-// ycode.exe: its icon (packaging/icons/README.md)
+// ycode.exe: its icon (packaging/icons/README.md) and its version resource, what Explorer's Details, the task manager and
+// the firewall's questions show, and what antivirus and code signing services look at (docs/packaging.md)
+#include <winver.h>
+#include "ycode_version.h"   // generated from CMakeLists.txt's version (ycode_version.h.in)
+
 1 ICON "../icons/windows/AppIcon.ico"
 #ifdef YCODE_EMBED_MANIFEST
 // MinGW does not embed .manifest files from CMake target_sources; include RT_MANIFEST directly.
 1 24 "ycode.manifest"
 #endif
+
+// ProductName and ProductVersion are the installer's too (ycode.nsi)
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION YCODE_VER_NUMBERS
+PRODUCTVERSION YCODE_VER_NUMBERS
+FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
+FILEFLAGS YCODE_VER_FLAGS
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+FILESUBTYPE VFT2_UNKNOWN
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "CompanyName", "yai.best"
+            VALUE "FileDescription", "YCode"
+            VALUE "FileVersion", YCODE_VER_NUMBER_TEXT
+            VALUE "InternalName", "ycode"
+            VALUE "LegalCopyright", "Copyright 2026 The ycode Authors. Apache License 2.0"
+            VALUE "OriginalFilename", "ycode.exe"
+            VALUE "ProductName", "YCode"
+            VALUE "ProductVersion", YCODE_VER_FULL_TEXT
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 1200
+    END
+END

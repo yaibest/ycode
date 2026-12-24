@@ -297,13 +297,20 @@ endif()
 
 add_executable(ycode ${YCODE_CORE_SOURCES} ${YCODE_UI_SOURCES})
 if(WIN32)
-    target_sources(ycode PRIVATE packaging/windows/ycode.rc)   # its icon (and on MinGW, ycode.manifest)
+    # its icon, its version resource (and on MinGW, ycode.manifest)
+    set(YCODE_VER_FLAGS 0)
+    if(YCODE_PRERELEASE)
+        set(YCODE_VER_FLAGS VS_FF_PRERELEASE)
+    endif()
+    configure_file(packaging/windows/ycode_version.h.in ${CMAKE_CURRENT_BINARY_DIR}/winres/ycode_version.h @ONLY)
+    target_sources(ycode PRIVATE packaging/windows/ycode.rc)
+    set_source_files_properties(packaging/windows/ycode.rc PROPERTIES
+        INCLUDE_DIRECTORIES ${CMAKE_CURRENT_BINARY_DIR}/winres
+        OBJECT_DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/winres/ycode_version.h;${CMAKE_CURRENT_SOURCE_DIR}/packaging/windows/ycode.manifest")
     if(MSVC)
         target_sources(ycode PRIVATE packaging/windows/ycode.manifest)   # UTF-8 as its code page
     else()
-        set_source_files_properties(packaging/windows/ycode.rc PROPERTIES
-            COMPILE_DEFINITIONS YCODE_EMBED_MANIFEST
-            OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/packaging/windows/ycode.manifest")
+        set_source_files_properties(packaging/windows/ycode.rc PROPERTIES COMPILE_DEFINITIONS YCODE_EMBED_MANIFEST)
     endif()
 endif()
 set_target_properties(ycode PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON)
