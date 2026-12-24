@@ -340,6 +340,7 @@ Linux 上的无界面 core（计划第 0 步要先验证的）：2026-12-13 在 
 - **凭据不绑公钥**：查看端的 libnpf 节点在 `yr_viewer_open` 里才建，要凭据时还不知道它的公钥，`CMD_DESK_OPEN` 的 s1 现在是空（任何公钥）。凭据只经这个环境自己的加密连接交给这个窗口，一次性、60 s。
 - **收到的文件**落在这台电脑的“下载”（库的默认）。
 - **传文件的进程**（libyremote `4d48a37`，2026-12-24）：被控端的文件和剪贴板里的图片、文件由单独的进程 `ycode --user-host` 收发（`yc_desk_user_host_main`，引擎自己起，没人连着 1 分钟后退出；Windows 服务模式下它用登录用户的权限，不是 SYSTEM）。`yr_ident.user_host` 必须是 1，否则引擎不再提供文件。`tests/desk-check.sh` 发一个文件查它。
+- **第二块屏点不动**（2026-12-24 修好，libyremote `c3a9263`）：画面部件发出的位置一直写着第 0 块屏，看着别的屏时鼠标、滚轮都落在第一块上。现在由库填正在看的那块。改的是看的一方，被控的电脑不用更新（有镜像屏的 Mac 除外）。检查在 YRemote：`tools/lab/displays-check.sh`、`point-check.sh`。
 - **库里有、ycode 没开的功能**：文件页、远程桌面里的终端、端口映射、截图录像、重启关机（`YR_DESK_F_FILES` … `_POWER`）。它们要的权限（`YR_PERM_TOOLS`）不在凭据的 63 里，要开先定被控端怎么授权；终端和文件 ycode 在这个环境里本来就有。
 - **被控时屏幕上有标记**：新版引擎在被控电脑的屏幕顶边显示一小条“谁正在操作”，点开可以收回权限或断开；用测试画面源时不显示。
 - 测试：`tests/desk-ui-check.sh`（`tests/run.sh` 跑 A、C 两种布局）：主机的数据目录开远程、允许远程桌面（测试画面源），窗口的自测 `YCODE_SELFTEST_DESK=direct:…` 切过去、打开、画面 live、终端 `pwd` 是主目录、点 × 回会话、再打开、选会话直接回去、切回本机会话结束；截图 `desk-section`、`desk-page`、`desk-terminal`、`desk-back`。`DESK_LAYOUT=2` 是工作台，`YCODE_WINDOW=1100x600` 小窗口（都看过）。
