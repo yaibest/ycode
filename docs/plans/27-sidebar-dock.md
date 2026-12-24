@@ -2,7 +2,7 @@
 
 [计划总览](README.md) · 设计：[空间](../design/product/spaces.md)（SP3–SP7）、[项目组](../design/group/group.md)（PG1、PG5） · 可点的原型（只在本地）：`research/ycode-项目组与Dock.html`、`research/ycode-项目面板与空间.html`
 
-**状态**：2026-12-24 立项，同日开工；第 1–5 步做完，在分支 `ycode/space-panel-458` 上，还没合并。
+**状态**：2026-12-24 立项，同日开工；第 1–5 步做完，同日合并到 master 并推送。
 
 ## 用户定的（2026-12-24）
 
