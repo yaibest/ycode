@@ -583,10 +583,10 @@ static int rows_in(int64_t project) { int n = 0; for (int i = 0; i < M.nthreads;
  * opened stays in it until left; the project's name under the title: its space chosen; a row pressed in another project
  * stays where it was; a section folded, alone with Alt; its "N more…" opens the rest; a search says the space; the request answered in the activity */
 static bool list_test(cui_ctx *ui) {
-    static int phase, acts, once, see, least, in, stays, held, named, still, fold, alone, more, found, answered, chosen;
+    static int phase, acts, once, see, least, in, lower, stays, held, named, still, fold, alone, more, found, answered, chosen;
     static int64_t big, few, a, b, c, ask, went;
     static double at;
-    static float was_y;
+    static float was_y, gx, gy;
     static bool counted;
     float hx = 0, cx = 0;
     cui_rect part, head, r;
@@ -614,10 +614,21 @@ static bool list_test(cui_ctx *ui) {
         once = ui_thread_list_test_row(ask, UI_ROW_ACT_WAIT).w > 0 && ui_thread_list_test_row(ask, UI_ROW_WAIT).w <= 0;
         see = rows_in(a) == 7 && rows_in(b) == 6;   /* (each to review: a row, whatever the setting) */
         selftest_shot("spacelist-all");
+        phase = 42; break;
+    }
+    case 42: was_y = part.h; r = cui_get_rect(ui, cui_make_id(ui, "activity-grip")); gx = r.x + r.w / 2; gy = r.y + 1; cui_input_mouse_move(ui, gx, gy); phase = 43; break;
+    case 43: cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true); phase = 44; break;
+    case 44: cui_input_mouse_move(ui, gx, gy + 40); at = yb_now(); phase = 45; break;
+    case 45:   /* the activity's top edge dragged down: so much lower */
+        if (yb_now() - at < 0.2) break;
+        lower = fabsf(was_y - 40 - part.h) < 1.5f;
+        if (!lower) fprintf(stderr, "selftest: spacelist the activity %.0f, dragged 40 down %.0f\n", was_y, part.h);
+        cui_input_mouse_button(ui, CUI_MOUSE_LEFT, false);
+        cui_input_mouse_move(ui, gx + 600, gy);
+        M.activity_height = 0;
         for (int i = 0; i < M.nthreads; i++)   /* all of b's looked at, and a's but one */
             if (M.threads[i]->project == b || (M.threads[i]->project == a && M.threads[i] != thread_in(a, 0))) ui_cmd(CMD_THREAD_SEEN, 0, M.threads[i]->id, NULL, NULL, 1, 0);
         at = yb_now(); phase = 40; break;
-    }
     case 40:
         if (STILL_WAITING(model_project(a)->sum_review != 1 || model_project(b)->sum_review, at, 8)) return true;
         if (yb_now() - at < 0.5) break;
@@ -746,8 +757,8 @@ static bool list_test(cui_ctx *ui) {
         phase = 90; break;
     }
     default:
-        fprintf(stderr, "selftest: spacelist acts=%d once=%d see=%d least=%d in=%d stays=%d named=%d held=%d still=%d fold=%d alone=%d more=%d found=%d chosen=%d answered=%d\n",
-                acts, once, see, least, in, stays, named, held, still, fold, alone, more, found, chosen, answered);
+        fprintf(stderr, "selftest: spacelist acts=%d once=%d see=%d least=%d in=%d lower=%d stays=%d named=%d held=%d still=%d fold=%d alone=%d more=%d found=%d chosen=%d answered=%d\n",
+                acts, once, see, least, in, lower, stays, named, held, still, fold, alone, more, found, chosen, answered);
         fprintf(stderr, "selftest: spacelist activity listed %d, built %d, put together %d times\n", listed, built, made);
         selftest_done("YCODE_SELFTEST_SPACELIST");
     }
@@ -792,6 +803,92 @@ static bool menu_test(cui_ctx *ui) {
     return true;
 }
 
+/* PANEDRAG (plan 27): with two bots, in each layout every edge between two of the sidebar's sections dragged by the
+ * pointer: its section exactly so much higher, the others' heights kept; far past the bounds, the view still has its
+ * least and nothing is out of the window; two clicks: as high as its rows again */
+static bool pane_test(cui_ctx *ui) {
+    static const struct { int layout; const char *grip, *body; int up; float *h; const char *shot; } E[] = {
+        { LAYOUT_BENCH, "bots-grip", "bots-list", 0, &M.bots_height, "panes-bench" },
+        { LAYOUT_BENCH, "bench-threads-grip", "threads", 0, &M.bench_threads_height, NULL },
+        { LAYOUT_BENCH, "outline-grip", "outline", 1, &M.outline_height, "panes-outline" },
+        { LAYOUT_IDE, "bots-grip", "bots-list", 1, &M.bots_height, "panes-ide" },
+        { LAYOUT_IDE, "threads-grip", "threads", 1, &M.threads_height, NULL },
+        { LAYOUT_THREAD, "c-bots-grip", "bots-list", 0, &M.bots_height, "panes-thread" },
+    };
+    enum { N = sizeof E / sizeof E[0] };
+    static int phase, e, moved, kept, back, layout0;
+    static float h0, gx, gy, by;
+    static double at;
+    if (e < N && phase >= 2) {
+        cui_rect g = cui_get_rect(ui, cui_make_id(ui, E[e].grip)), b = cui_get_rect(ui, cui_make_id(ui, E[e].body));
+        cui_vec2 win = cui_viewport_size(ui);
+        cui_request_wakeup(ui, 0);
+        switch (phase) {
+        case 2:   /* the layout, once it stands still */
+            if (yb_now() - at < 0.6) return true;
+            if (!(g.h > 0 && b.h > 0)) { fprintf(stderr, "selftest: panedrag no grip %d (%.0f, %.0f)\n", e, g.h, b.h); at = yb_now(); phase = 9; return true; }
+            h0 = b.h; gx = g.x + g.w * 0.3f; gy = g.y + g.h / 2;
+            by = !strcmp(E[e].grip, "outline-grip") || !strcmp(E[e].grip, "threads-grip") || !strcmp(E[e].grip, "bench-threads-grip") ? -14 : 14;   /* px higher: down where they start at their most */
+            cui_input_mouse_move(ui, gx, gy);
+            phase = 3; return true;
+        case 3: cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true); phase = 4; return true;
+        case 4: cui_input_mouse_move(ui, gx, gy + (E[e].up ? -by : by)); at = yb_now(); phase = 5; return true;
+        case 5:
+            if (yb_now() - at < 0.2) return true;
+            if (fabsf(b.h - (h0 + by)) < 1.5f && *E[e].h > 0) moved++;
+            else fprintf(stderr, "selftest: panedrag %d h0=%.0f h=%.0f wanted %.0f (saved %.0f)\n", e, h0, b.h, h0 + by, *E[e].h);
+            if (E[e].shot) selftest_shot(E[e].shot);
+            cui_input_mouse_move(ui, gx, E[e].up ? 2 : win.y - 2);   /* as far as it goes */
+            at = yb_now(); phase = 6; return true;
+        case 6: {
+            if (yb_now() - at < 0.3) return true;
+            /* the status bar is where it was, and the sidebar's last part keeps its place over it */
+            cui_rect st = cui_get_rect(ui, cui_make_id(ui, "sidebar-card")), view = cui_get_rect(ui, cui_make_id(ui, "tree"));
+            bool ok = st.h > 0 && st.y + st.h <= win.y - KIT_STATUS + 1 && b.y + b.h <= win.y - KIT_STATUS + 1 && (E[e].layout == LAYOUT_THREAD || view.h >= 60);
+            if (!ok && yb_now() - at < 1.5) return true;   /* (a jump of hundreds of px takes a few frames to settle) */
+            if (yb_now() - at > 0.5) fprintf(stderr, "selftest: panedrag %d settled after %.2f s\n", e, yb_now() - at);
+            if (ok) kept++;
+            else fprintf(stderr, "selftest: panedrag %d bounds card=%.0f..%.0f body=%.0f..%.0f view=%.0f\n", e, st.y, st.y + st.h, b.y, b.y + b.h, view.h);
+            cui_input_mouse_button(ui, CUI_MOUSE_LEFT, false);
+            cui_input_mouse_move(ui, gx, gy);   /* (the grip is elsewhere now: found again) */
+            at = yb_now(); phase = 7; return true;
+        }
+        case 7:
+            if (yb_now() - at < 0.6) return true;   /* (past a double click's time) */
+            gx = g.x + g.w * 0.3f; gy = g.y + g.h / 2;
+            cui_input_mouse_move(ui, gx, gy);
+            at = yb_now(); phase = 20; return true;
+        case 20: case 22: cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true); phase++; return true;
+        case 21: case 23: cui_input_mouse_button(ui, CUI_MOUSE_LEFT, false); phase = phase == 21 ? 22 : 8; at = yb_now(); return true;
+        case 8:
+            if (yb_now() - at < 0.4) return true;
+            if (*E[e].h == 0 && fabsf(b.h - h0) < 1.5f) back++;
+            else fprintf(stderr, "selftest: panedrag %d two clicks: %.0f of %.0f (saved %.0f)\n", e, b.h, h0, *E[e].h);
+            phase = 9; return true;
+        default:
+            *E[e].h = 0;
+            if (++e < N) ui_pref_set(PREF_LAYOUT, E[e].layout);
+            at = yb_now(); phase = e < N ? 2 : 30; return true;
+        }
+    }
+    switch (phase) {
+    case 0:
+        layout0 = ui_pref(PREF_LAYOUT);
+        for (int i = 0; i < 2; i++) ui_cmd(CMD_BOT_CREATE, 0, 0, i ? "Second" : "First", "mock", 0, 0);
+        at = yb_now(); phase = 1; break;
+    case 1:
+        if (STILL_WAITING(ui_bots_count() < 2, at, 20)) return true;
+        ui_pref_set(PREF_LAYOUT, E[0].layout);
+        M.sidebar_shown = true; M.sidebar_view = VIEW_FILES; M.outline_open = true; M.threads_open = true;
+        at = yb_now(); phase = 2; break;
+    default:
+        ui_pref_set(PREF_LAYOUT, layout0);
+        fprintf(stderr, "selftest: panedrag moved=%d kept=%d back=%d of %d\n", moved, kept, back, (int)N);
+        selftest_done("YCODE_SELFTEST_PANEDRAG");
+    }
+    return true;
+}
+
 bool selftest_spaces(cui_ctx *ui) {
     if (selftest_shooting()) return false;
     if (getenv("YCODE_SELFTEST_PROJJUMP")) return jump_test(ui);
@@ -800,5 +897,6 @@ bool selftest_spaces(cui_ctx *ui) {
     if (getenv("YCODE_SELFTEST_SPACEDRAG")) return drag_test(ui);
     if (getenv("YCODE_SELFTEST_SPACELIST")) return list_test(ui);
     if (getenv("YCODE_SELFTEST_SPACEMENU")) return menu_test(ui);
+    if (getenv("YCODE_SELFTEST_PANEDRAG")) return pane_test(ui);
     return false;
 }

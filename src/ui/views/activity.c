@@ -84,12 +84,12 @@ static void hold(void) {
     for (int i = 0; i < nrows && M.selected; i++) if (rows[i].thread == M.selected) { held = rows[i]; return; }
 }
 
-typedef struct { char title[48]; bool hovered, folded; float turn; ui_space_sum sum; char none[64]; } act_head;
+typedef struct { char title[48]; bool hovered, folded, lit; float turn; ui_space_sum sum; char none[64]; } act_head;
 
 static void paint_head(cui_ctx *ui, cui_rect r, void *user) {
     const act_head *h = user;
     const kit_palette *p = kit_pal();
-    cui_draw_rect(ui, (cui_rect){ r.x, r.y, r.w, 1 }, CUI_CORNERS(0), kit_c(p->separator));
+    cui_draw_rect(ui, (cui_rect){ r.x, r.y, r.w, 1 }, CUI_CORNERS(0), kit_c(h->lit ? p->accent : p->separator));
     cui_rect row = { r.x, r.y + 3, r.w, KIT_TREE_ROW };
     kit_row_band(ui, row, false, false, h->hovered);
     kit_icon_chevron(ui, row.x + 18, row.y + row.h / 2, 6, h->turn * 1.57079633f, kit_c(p->text_dim));
@@ -117,7 +117,7 @@ static ui_thread *row_thread(const act_row *r) {
     return t;
 }
 
-void ui_activity(cui_ctx *ui, bool *closed, float most, time_t now) {
+void ui_activity(cui_ctx *ui, bool *closed, float most, float roof, time_t now) {
     hold();
     uint64_t k = key();
     if (!made || k != made_of) { put_together(); made = true; made_of = k; }
@@ -133,7 +133,20 @@ void ui_activity(cui_ctx *ui, bool *closed, float most, time_t now) {
     h.sum = total;
     h.turn = *closed ? kit_fold_progress(ui, "activity-turn", false) : kit_fold_progress(ui, "activity-turn", true);
     h.hovered = kit_hovering(ui, "activity-head");
-    cui_canvas_result r = kit_painted(ui, "activity-head", CUI_FILL, CUI_PX(KIT_TREE_ROW + 5), paint_head, &h, sizeof h);
+    float own = full + ACT_PAD, view;   /* as high as its rows, up to where it was dragged, or to most */
+    if (roof > own) roof = own;
+    if (roof < UI_WAIT_ROW) roof = UI_WAIT_ROW;
+    view = M.activity_height > 0 ? M.activity_height : most;
+    if (view > roof) view = roof;
+    if (view < UI_WAIT_ROW) view = UI_WAIT_ROW;
+    kit_grip g = { .id = "activity-grip", .up = true, .h = view, .min = UI_WAIT_ROW, .most = roof, .drag = &M.activity_height };
+    view = g.h = kit_grip_height(ui, &g);
+    h.lit = fold >= 0.998f && kit_grip_lit(ui, &g);
+    cui_canvas_result r = { 0 };
+    cui_box(ui, .dir = CUI_STACK, .width = CUI_FILL, .height = CUI_PX(KIT_TREE_ROW + 5)) {
+        r = kit_painted(ui, "activity-head", CUI_FILL, CUI_PX(KIT_TREE_ROW + 5), paint_head, &h, sizeof h);
+        if (fold >= 0.998f) kit_grip_strip(ui, &g);   /* its top edge: dragged, its height */
+    }
     head_rect = r.rect;
     if (r.clicked) *closed = !*closed;
     if (r.hovered && any) {
@@ -143,9 +156,6 @@ void ui_activity(cui_ctx *ui, bool *closed, float most, time_t now) {
     }
     drawn = 0;
     if (fold <= 0.002f) { part_rect = (cui_rect){ 0 }; return; }
-    full += ACT_PAD;
-    float view = full < most ? full : most;
-    if (view < UI_WAIT_ROW) view = UI_WAIT_ROW;
     cui_box(ui, .id = "activity-view", .width = CUI_FILL, .height = CUI_PX(roundf(view * fold)), .clip = true) {
         part_rect = cui_get_rect(ui, cui_make_id(ui, "activity-view"));
         cui_scroll_info si = cui_scroll_get(ui, "activity-rows");

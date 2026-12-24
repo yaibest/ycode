@@ -241,6 +241,9 @@ static char *state_json(void) {
     yyjson_mut_obj_add_bool(d, root, "threads_open", M.threads_open);
     yyjson_mut_obj_add_real(d, root, "threads_height", M.threads_height);
     yyjson_mut_obj_add_real(d, root, "bench_threads_height", M.bench_threads_height);
+    yyjson_mut_obj_add_real(d, root, "bots_height", M.bots_height);
+    yyjson_mut_obj_add_real(d, root, "activity_height", M.activity_height);
+    yyjson_mut_obj_add_real(d, root, "outline_height", M.outline_height);
     yyjson_mut_obj_add_real(d, root, "page_width", M.page_width);
     yyjson_mut_obj_add_real(d, root, "drawer_width", M.drawer_width);
     ui_project *p = model_root_project(S.root);
@@ -653,6 +656,9 @@ void ui_session_restore(const char *json) {
     if ((v = yyjson_obj_get(root, "threads_open")) && yyjson_is_bool(v)) M.threads_open = yyjson_get_bool(v);
     if ((v = yyjson_obj_get(root, "threads_height")) && yyjson_is_num(v)) M.threads_height = (float)yyjson_get_num(v);
     if ((v = yyjson_obj_get(root, "bench_threads_height")) && yyjson_is_num(v)) M.bench_threads_height = (float)yyjson_get_num(v);
+    if ((v = yyjson_obj_get(root, "bots_height")) && yyjson_is_num(v)) M.bots_height = (float)yyjson_get_num(v);
+    if ((v = yyjson_obj_get(root, "activity_height")) && yyjson_is_num(v)) M.activity_height = (float)yyjson_get_num(v);
+    if ((v = yyjson_obj_get(root, "outline_height")) && yyjson_is_num(v)) M.outline_height = (float)yyjson_get_num(v);
     if ((v = yyjson_obj_get(root, "page_width")) && yyjson_is_num(v)) M.page_width = (float)yyjson_get_num(v);
     if ((v = yyjson_obj_get(root, "drawer_width")) && yyjson_is_num(v)) M.drawer_width = (float)yyjson_get_num(v);
     ui_term_approvals_load(yyjson_get_str(yyjson_obj_get(root, "run_approved")));

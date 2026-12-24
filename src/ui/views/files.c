@@ -1386,14 +1386,15 @@ static void paint_sticky(cui_ctx *ui, cui_rect r, void *user) {
 #define OUTLINE_GAP 2.0f
 #define OUTLINE_TOP (1.0f + OUTLINE_GAP)
 #define OUTLINE_HEADER (OUTLINE_TOP + KIT_TREE_ROW + OUTLINE_GAP)
-#define OUTLINE_ROWS 10
+#define OUTLINE_ROWS 10                         /* until its top edge is dragged (M.outline_height) */
+#define OUTLINE_LEAST (3 * KIT_TREE_ROW)        /* it, and the tree over it, keep this much */
 
-typedef struct { bool open, hovered; float turn; } outline_head_paint;
+typedef struct { bool open, hovered, lit; float turn; } outline_head_paint;
 
 static void paint_outline_head(cui_ctx *ui, cui_rect r, void *user) {
     const outline_head_paint *h = user;
     const kit_palette *p = kit_pal();
-    cui_draw_rect(ui, (cui_rect){ r.x, r.y, r.w, 1 }, CUI_CORNERS(0), kit_c(p->separator));
+    cui_draw_rect(ui, (cui_rect){ r.x, r.y, r.w, 1 }, CUI_CORNERS(0), kit_c(h->lit ? p->accent : p->separator));
     cui_rect band = { r.x + 8, r.y + OUTLINE_TOP, r.w - 16, r.h - OUTLINE_TOP - OUTLINE_GAP };
     if (h->hovered) cui_draw_rect(ui, (cui_rect){ band.x, band.y + 1, band.w, band.h - 2 }, CUI_CORNERS(KIT_RADIUS_ROW), kit_c(p->hover));
     float cy = band.y + band.h / 2;
@@ -1427,32 +1428,46 @@ static void paint_outline_row(cui_ctx *ui, cui_rect row, void *user) {
     cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT, (cui_vec2){ lx, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT, row.y, row.h) }, kit_c(p->text), shown, -1);
 }
 
-static void outline_rows(cui_ctx *ui);
+static void outline_rows(cui_ctx *ui, float h);
 
 static void outline_section(cui_ctx *ui) {
     float fold = kit_fold_progress(ui, "outline-fold", M.outline_open);
-    outline_head_paint hp = { M.outline_open, kit_hovering(ui, "outline-head"), fold };
-    cui_canvas_result hr = kit_painted(ui, "outline-head", CUI_FILL, CUI_PX(OUTLINE_HEADER), paint_outline_head, &hp, sizeof hp);
+    static float shown;   /* its rows' height last frame: with the tree's, what the two share */
+    float both = tree_area.h + shown, h = M.outline_height > 0 ? M.outline_height : OUTLINE_ROWS * KIT_TREE_ROW;
+    kit_grip g = { .id = "outline-grip", .up = true, .min = OUTLINE_LEAST, .most = fmaxf(both - OUTLINE_LEAST, OUTLINE_LEAST), .drag = &M.outline_height };
+    float view = ui_aside_view_height(ui);
+    if (view > 0) g.most = fmaxf(fminf(g.most, view - OUTLINE_HEADER - OUTLINE_LEAST), OUTLINE_LEAST);   /* (known now, not from the last frame) */
+    if (both > 0) h = fminf(h, g.most);   /* (a low window, or dragged in a higher one) */
+    g.h = h;
+    h = g.h = kit_grip_height(ui, &g);
+    bool drags = M.outline_open && fold >= 0.998f;
+    outline_head_paint hp = { M.outline_open, kit_hovering(ui, "outline-head"), drags && kit_grip_lit(ui, &g), fold };
+    cui_canvas_result hr = { 0 };
+    cui_box(ui, .dir = CUI_STACK, .width = CUI_FILL, .height = CUI_PX(OUTLINE_HEADER)) {
+        hr = kit_painted(ui, "outline-head", CUI_FILL, CUI_PX(OUTLINE_HEADER), paint_outline_head, &hp, sizeof hp);
+        if (drags) kit_grip_strip(ui, &g);
+    }
+    shown = roundf(h * fold);
     head_rect = hr.rect;
     head_hovered = hp.hovered;
     if (hr.clicked) M.outline_open = !M.outline_open;
-    if (kit_fold_begin(ui, fold, M.outline_open, OUTLINE_ROWS * KIT_TREE_ROW)) { outline_rows(ui); kit_fold_end(ui); }
+    if (kit_fold_begin(ui, fold, M.outline_open, h)) { outline_rows(ui, h); kit_fold_end(ui); }
 }
 
-/* the symbols, ten rows of them */
-static void outline_rows(cui_ctx *ui) {
+/* the symbols, h of them */
+static void outline_rows(cui_ctx *ui, float h) {
     ui_tab *tab = ui_tab_active();
     int n = 0;
     const yb_symbol *s = tab && tab->kind == TAB_FILE ? kit_editor_symbols(&n) : NULL;
     if (!n) {
-        cui_box(ui, .width = CUI_FILL, .height = CUI_PX(OUTLINE_ROWS * KIT_TREE_ROW), .align = CUI_ALIGN_CENTER, .justify = CUI_JUSTIFY_CENTER) {
+        cui_box(ui, .width = CUI_FILL, .height = CUI_PX(h), .align = CUI_ALIGN_CENTER, .justify = CUI_JUSTIFY_CENTER) {
             kit_text(ui, tab && tab->kind == TAB_FILE ? TR(files_no_symbols) : TR(files_open_for_symbols), .small = true, .tone = KIT_TONE_DIM, .nowrap = true);
         }
         return;
     }
     int caret = kit_editor_caret_line(), current = -1;
     for (int i = 0; i < n; i++) if (s[i].line <= caret) current = i;   /* the last one starting at or above the caret */
-    cui_scroll(ui, .id = "outline", .width = CUI_FILL, .height = CUI_PX(OUTLINE_ROWS * KIT_TREE_ROW)) {
+    cui_scroll(ui, .id = "outline", .width = CUI_FILL, .height = CUI_PX(h)) {
         for (int i = 0; i < n; i++) {
             outline_row_paint o;
             memset(&o, 0, sizeof o);

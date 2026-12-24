@@ -206,11 +206,15 @@ spaces PROJJUMP 1100x600 "selftest: projjump found=1 went=1 back=1 again=1 after
 # SPACEDRAG (SP5): each row of the table by the pointer; SPACETIDY (SP6): the hint, by folder, a new one's space
 for size in 1100x600 900x700; do
     spaces SPACEDOCK $size "selftest: spacedock bottom=1 small=1 large=1 kept=1 cell=1 back=1 key=1 one=1 rail=1 esc=1 dialogs=1 undone=1"
-    spaces SPACELIST $size "selftest: spacelist acts=1 once=1 see=1 least=1 in=1 stays=1 named=1 held=1 still=1 fold=1 alone=1 more=1 found=1 chosen=1 answered=1"
+    spaces SPACELIST $size "selftest: spacelist acts=1 once=1 see=1 least=1 in=1 lower=1 stays=1 named=1 held=1 still=1 fold=1 alone=1 more=1 found=1 chosen=1 answered=1"
     spaces SPACEMENU $size "selftest: spacemenu listed=1 some=1 found=1 went=1"
     spaces SPACEDRAG $size "selftest: spacedrag into=1 merged=1 named=1 unmade=1 opened=1 placed=1 out=1 other=1 spaces=1 esc=1 rail=1 listed=1"
 done
 spaces SPACETIDY 1100x600 "selftest: spacetidy hint=1 groups=1 made=1 gone=1 beside=1 in=1"
+# PANEDRAG (plan 27): every edge between the sidebar's sections dragged, in the three layouts
+for size in 1400x900 1100x600; do
+    spaces PANEDRAG $size "selftest: panedrag moved=6 kept=6 back=6 of 6"
+done
 #@ group 37
 # plan 25, the worktrees agents make (treetests.c; docs/design/worktree/agent-made.md): the first run, then each scenario
 fresh

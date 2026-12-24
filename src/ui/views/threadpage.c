@@ -82,7 +82,8 @@ static void follow(void) {
 
 /* ---- the sidebar: the threads ---- */
 
-#define BOTS_ROWS_C 6   /* the bots above the threads: at most this many rows, then they scroll */
+#define BOTS_ROWS_C 6   /* the bots above the threads: at most this many rows until dragged, then they scroll */
+#define C_THREADS_MIN 220.0f   /* what the threads keep under a dragged Bots section: the search, a few rows, the activity's header */
 
 static void bots_tools(cui_ctx *ui, void *user) {
     (void)user;
@@ -101,10 +102,15 @@ static void threads_tools(cui_ctx *ui, void *user) {
 /* C's sidebar's sections (ui/layout/presets.c): the bots first, a section of their own above the threads
  * (docs/design/bot/page.md: apart from the threads), as high as their list (h, or the card's) */
 void ui_csection_bots(cui_ctx *ui, kit_stack_section *s) {   /* (12-10: bots off, no section; the gap under it goes with it) */
-    (void)ui;
-    *s = (kit_stack_section){ .look = KIT_SEC_TITLE, .title = TR(threads_bots), .tools = bots_tools, .shown_id = "c-bots-shown", .hidden = !ui_bots_on(), .gap_after = 6 };
+    float most = cui_viewport_size(ui).y - KIT_TOP_BAR_END - KIT_STATUS - 2 * KIT_SIDEBAR_HEADER - C_THREADS_MIN, least = ui_bots_height(1);
+    float h = ui_bots_count() && M.bots_height > 0 ? M.bots_height : ui_bots_height(BOTS_ROWS_C);
+    if (h > most) h = most;
+    if (h < least) h = least;
+    *s = (kit_stack_section){ .look = KIT_SEC_TITLE, .title = TR(threads_bots), .tools = bots_tools, .shown_id = "c-bots-shown", .hidden = !ui_bots_on(), .gap_after = 6,
+                       .height = ui_bots_count() ? KIT_SEC_DRAG : KIT_SEC_OWN, .h = h, .grip_id = "c-bots-grip", .grip_plain = true,
+                       .drag = &M.bots_height, .min = least, .most = most };
 }
-void ui_cbots_list(cui_ctx *ui) { ui_bots_list(ui, ui_bots_height(BOTS_ROWS_C)); }
+void ui_cbots_list(cui_ctx *ui) { ui_bots_list(ui); }
 void ui_csection_threads(cui_ctx *ui, kit_stack_section *s) {
     (void)ui;
     *s = (kit_stack_section){ .look = KIT_SEC_TITLE, .title = TR(threads_title), .tools = threads_tools, .height = KIT_SEC_FILL };

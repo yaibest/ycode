@@ -452,6 +452,9 @@ typedef struct {
     float drawer_width;           /* the panel's drawer (a sidebar view) as dragged, 0 the default */
     float threads_height;         /* its list's height as dragged, 0 the default */
     float bench_threads_height;   /* the workbench's threads over its files, as dragged by the edge between, 0 the default */
+    float bots_height;            /* the Bots' list as dragged (every layout's), 0 as high as its rows */
+    float outline_height;         /* the outline's rows under the files, as dragged, 0 ten rows */
+    float activity_height;        /* C: the activity's list as dragged: it is as high as its rows, up to this; 0 a share of the sidebar */
     bool sidebar_shown;
     float sidebar_width;          /* 0: the default */
     /* batch 9: the environments this computer knows (EV_ENVS, from its own core), and the current one (ui/env.c) */

@@ -1116,6 +1116,7 @@ void ui_aside_context(cui_ctx *ui);                           /* the project but
 void ui_aside_view(cui_ctx *ui);                              /* the files, search or Git view */
 void ui_aside_bots(cui_ctx *ui, kit_stack_section *s);               /* the Bots section, folding */
 void ui_aside_bots_list(cui_ctx *ui);
+float ui_aside_view_height(cui_ctx *ui);                              /* what the view has this frame, 0 not in the sidebar */
 void ui_aside_threads(cui_ctx *ui, kit_stack_section *s);            /* the threads section, its height dragged */
 void ui_bench_threads(cui_ctx *ui, kit_stack_section *s);            /* the workbench's: not folding, its foot (the files' top) dragged */
 /* threadpage.c: C's sidebar, page and panel */
@@ -1315,7 +1316,7 @@ int ui_thread_list_test_bot_card(void);
 int ui_bots_count(void);                                 /* threadlist.c: the sidebar's bots */
 int ui_bots_waiting(void);                               /* what waits for the owner across them */
 float ui_bots_height(int most_rows);                     /* the list's height: its rows (at most most_rows) or the card */
-void ui_bots_list(cui_ctx *ui, float h);                 /* the rows (or the card), scrolled past h; the header is the caller's */
+void ui_bots_list(cui_ctx *ui);                          /* the rows (or the card), scrolled in the section's height; the header is the caller's */
 void ui_bots_new(void);                  /* threadlist.c, self test: the Bots section's card drawn since asked */                  /* threadlist.c, self test: bot rows drawn since asked */          /* bots.c: an automation run's status in words */
 void ui_bot_memory_panel(cui_ctx *ui, int64_t bot);     /* the bot page's "Memory" */
 bool ui_bot_memory_test(int64_t bot, int *facts, int *pending, int *history);   /* self test */

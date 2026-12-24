@@ -275,7 +275,7 @@ void ui_aside_context(cui_ctx *ui) {   /* A's sidebar's first row: the project b
 #define THREADS_GAP 2.0f
 #define THREADS_HEADER (1.0f + THREADS_GAP + KIT_TREE_ROW + THREADS_GAP)
 #define THREADS_MIN (3 * KIT_TREE_ROW)
-#define BOTS_ROWS_A 5   /* the bots' panel above (A): rows shown, then its list scrolls */
+#define BOTS_ROWS_A 5   /* the bots' panel above (A): rows shown until dragged, then its list scrolls */
 
 static float threads_shown_h;   /* the list's height last frame (self test) */
 float ui_sidebar_test_threads_height(void) { return threads_shown_h; }
@@ -293,45 +293,67 @@ static void threads_tools(cui_ctx *ui, void *user) {
  * project group, the field that chooses the member too (12-23: at 900x700 they pushed the status bar out of the window) */
 #define VIEW_MIN 120.0f
 #define VIEW_MIN_GIT 224.0f
+#define VIEW_MIN_OUTLINE 173.0f   /* three rows of files, the outline's header, three of its rows (files.c OUTLINE_LEAST) */
 #define VIEW_MIN_WHERE 38.0f
 static float view_least(float least) {
     if (M.sidebar_view == VIEW_GIT && least < VIEW_MIN_GIT) least = VIEW_MIN_GIT;
+    if (M.sidebar_view == VIEW_FILES && M.outline_open && least < VIEW_MIN_OUTLINE) least = VIEW_MIN_OUTLINE;
     return least + (ui_group_in_front() ? VIEW_MIN_WHERE : 0);
 }
 
+/* the heights of A's and the workbench's sections. The view (the files) takes the rest and keeps its least; then the
+ * threads theirs (closed: none), then the bots, who give first. A dragged height the window has no room for is kept,
+ * and comes back with the room */
+#define BENCH_FILES_MIN 160.0f
+#define GRIP_FOOT 5.0f
+typedef struct { float bots, bots_least, bots_most, threads, threads_most, view; } side_heights;
+
+static side_heights heights(cui_ctx *ui) {
+    side_heights o;
+    memset(&o, 0, sizeof o);
+    bool bench = ui_lay()->threads_flat;   /* its threads over the view; they do not fold */
+    bool bots = ui_bots_on() && !M.bots_panel_closed;
+    float avail = cui_viewport_size(ui).y - KIT_MARGIN - KIT_STATUS - KIT_TOP_BAR - KIT_SIDEBAR_HEADER - THREADS_HEADER
+                - (ui_bots_on() ? THREADS_HEADER : 0) - (bench ? GRIP_FOOT + (bots ? GRIP_FOOT : 0) : 0);
+    float room = avail - view_least(bench ? BENCH_FILES_MIN : VIEW_MIN), threads_least = bench || M.threads_open ? THREADS_MIN : 0;
+    o.bots_least = ui_bots_height(1);
+    if (bots) o.bots = ui_bots_count() && M.bots_height > 0 ? M.bots_height : ui_bots_height(BOTS_ROWS_A);
+    if (o.bots > room - threads_least) o.bots = room - threads_least;
+    if (bots && o.bots < o.bots_least) o.bots = o.bots_least;
+    float left = avail - o.bots, h = bench ? M.bench_threads_height : M.threads_height;   /* never dragged: a part of what is left */
+    if (h <= 0) h = bench ? roundf(left * 0.45f) : fminf(10 * KIT_TREE_ROW + 4, left / 2);
+    o.threads_most = fmaxf(room - o.bots, THREADS_MIN);
+    o.threads = fmaxf(fminf(h, o.threads_most), THREADS_MIN);
+    /* the workbench's bots push the threads down, which give when the view has no more to give; A's grow up into the view */
+    o.bots_most = fmaxf(room - (bench ? threads_least : M.threads_open ? o.threads : 0), o.bots_least);
+    o.view = avail - o.bots - (bench || M.threads_open ? o.threads : 0);
+    return o;
+}
+/* the height the view has this frame, 0 not in the sidebar (C's drawer) */
+float ui_aside_view_height(cui_ctx *ui) { return ui_lay()->views_in_panel ? 0 : heights(ui).view; }
+
 /* A's sections (ui/layout/presets.c): the threads at the foot, their height dragged by their top edge */
 void ui_aside_threads(cui_ctx *ui, kit_stack_section *s) {
-    /* what the sidebar's column has under its bars: the panel leaves the view its least */
-    float avail = cui_viewport_size(ui).y - KIT_MARGIN - KIT_STATUS - KIT_TOP_BAR - KIT_SIDEBAR_HEADER - THREADS_HEADER
-                - THREADS_HEADER - (M.bots_panel_closed ? 0 : ui_bots_height(BOTS_ROWS_A));   /* (the bots' panel above it) */
-    float most = avail - view_least(VIEW_MIN), h = M.threads_height > 0 ? M.threads_height : 10 * KIT_TREE_ROW + 4;
-    if (M.threads_height <= 0 && h > avail / 2) h = avail / 2;   /* first: half, with the view (and its outline) above */
-    if (h > most) h = most;
-    if (h < THREADS_MIN) h = THREADS_MIN;
+    side_heights o = heights(ui);
     int waiting, running, review;
     ui_thread_list_counts(&waiting, &running, &review);
-    threads_shown_h = M.threads_open ? h : 0;
+    threads_shown_h = M.threads_open ? o.threads : 0;
     *s = (kit_stack_section){ .title = TR(threads_title), .head_id = "threads-head", .fold_id = "threads-fold", .open = &M.threads_open,
                        .waiting = waiting, .review = review, .running = running, .tools = threads_tools,
-                       .height = KIT_SEC_DRAG, .h = h, .grip_id = "threads-grip", .drag = &M.threads_height,
-                       .min = THREADS_MIN, .most = most };
+                       .height = KIT_SEC_DRAG, .h = o.threads, .grip_id = "threads-grip", .drag = &M.threads_height,
+                       .min = THREADS_MIN, .most = o.threads_most };
 }
 
 /* the workbench's threads (docs/design/product/layout-bench.md): under the Bots, over the project's row and the files;
  * they do not fold, and the edge between them and the files drags their height (the files take the rest) */
-#define BENCH_FILES_MIN 160.0f   /* the files' view keeps this much; the threads give first, down to THREADS_MIN */
 void ui_bench_threads(cui_ctx *ui, kit_stack_section *s) {
-    float avail = cui_viewport_size(ui).y - KIT_MARGIN - KIT_STATUS - KIT_TOP_BAR - THREADS_HEADER - KIT_SIDEBAR_HEADER
-                - THREADS_HEADER - (M.bots_panel_closed ? 0 : ui_bots_height(BOTS_ROWS_A));
-    float most = avail - view_least(BENCH_FILES_MIN), h = M.bench_threads_height > 0 ? M.bench_threads_height : roundf(avail * 0.45f);
-    if (h > most) h = most;
-    if (h < THREADS_MIN) h = THREADS_MIN;
+    side_heights o = heights(ui);
     int waiting, running, review;
     ui_thread_list_counts(&waiting, &running, &review);
-    threads_shown_h = h;
+    threads_shown_h = o.threads;
     *s = (kit_stack_section){ .title = TR(threads_title), .head_id = "threads-head", .waiting = waiting, .review = review, .running = running,
-                       .tools = threads_tools, .height = KIT_SEC_DRAG, .h = h, .grip_id = "bench-threads-grip", .grip_foot = true,
-                       .drag = &M.bench_threads_height, .min = THREADS_MIN, .most = most };
+                       .tools = threads_tools, .height = KIT_SEC_DRAG, .h = o.threads, .grip_id = "bench-threads-grip", .grip_foot = true,
+                       .drag = &M.bench_threads_height, .min = THREADS_MIN, .most = o.threads_most };
 }
 
 static void bots_tools(cui_ctx *ui, void *user) {
@@ -341,12 +363,15 @@ static void bots_tools(cui_ctx *ui, void *user) {
 
 /* the bots' panel above the threads' (docs/design/bot/page.md; A): folds as that one does; its header says what waits */
 void ui_aside_bots(cui_ctx *ui, kit_stack_section *s) {
-    (void)ui;
+    side_heights o = heights(ui);
+    bool foot = ui_lay()->threads_flat;   /* the workbench: over the threads, dragged by its foot; A: under the view, by its top edge */
     *s = (kit_stack_section){ .title = TR(threads_bots), .head_id = "bots-head", .fold_id = "bots-panel-fold", .closed = &M.bots_panel_closed,
-                       .waiting = ui_bots_waiting(), .tools = bots_tools, .h = ui_bots_height(BOTS_ROWS_A),
+                       .waiting = ui_bots_waiting(), .tools = bots_tools,
+                       .height = ui_bots_count() ? KIT_SEC_DRAG : KIT_SEC_OWN, .h = o.bots > 0 ? o.bots : ui_bots_height(BOTS_ROWS_A), .grip_id = "bots-grip",
+                       .grip_foot = foot, .grip_plain = true, .drag = &M.bots_height, .min = o.bots_least, .most = o.bots_most,
                        .shown_id = "a-bots-shown", .hidden = !ui_bots_on() };   /* (12-10: bots off, no section) */
 }
-void ui_aside_bots_list(cui_ctx *ui) { ui_bots_list(ui, ui_bots_height(BOTS_ROWS_A)); }
+void ui_aside_bots_list(cui_ctx *ui) { ui_bots_list(ui); }
 
 /* the view the sidebar shows (files, search, Git) */
 void ui_aside_view(cui_ctx *ui) {

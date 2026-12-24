@@ -816,9 +816,13 @@ float ui_bots_height(int most_rows) {   /* what the list asks for: its rows (at 
 void ui_bots_new(void) { ui_new_bot(); }
 
 /* a row per bot, or the card. Its header is the caller's (C: above the threads; A: a panel), and
- * so is its height (h): past it, it scrolls */
-void ui_bots_list(cui_ctx *ui, float h) {
-    if (!ui_bots_count()) {   /* none yet: what a bot is, and the way to make one */
+ * so is its height, which it fills: past it, it scrolls */
+void ui_bots_list(cui_ctx *ui) {
+    cui_scroll(ui, .id = "bots-list", .width = CUI_FILL, .height = CUI_FILL) {
+        for (int bi = 0; bi < M.nbots; bi++)
+            if (bot_here(&M.bots[bi])) bot_row(ui, &M.bots[bi]);
+        if (ui_bots_count()) continue;
+        /* none yet: what a bot is, and the way to make one */
         bot_card_drawn++;
         cui_rect cr = cui_get_rect(ui, cui_make_id(ui, "bots-card"));
         if (cr.h > 0 && cr.h != bots_card_h) { bots_card_h = cr.h; cui_request_wakeup(ui, 0); }   /* (its section takes the new height next frame) */
@@ -829,11 +833,6 @@ void ui_bots_list(cui_ctx *ui, float h) {
                 if (kit_button(ui, "bot-card-new", TR(bot_new_title), KIT_BUTTON_PRIMARY, true)) ui_new_bot();
             }
         }
-        return;
-    }
-    cui_scroll(ui, .id = "bots-list", .width = CUI_FILL, .height = CUI_PX(h)) {
-        for (int bi = 0; bi < M.nbots; bi++)
-            if (bot_here(&M.bots[bi])) bot_row(ui, &M.bots[bi]);
     }
 }
 
@@ -1324,6 +1323,7 @@ static int content_hits(cui_ctx *ui, time_t now) {
 
 #define ACTIVITY_MOST 0.34f    /* of the sidebar's height */
 #define ACTIVITY_SHARE 0.42f
+#define LIST_LEAST (5 * KIT_TREE_ROW + KIT_TREE_ROW + 5)   /* dragged: the list keeps five rows (and the activity's header) */
 static float activity_h;       /* the activity's height last frame */
 
 void ui_thread_list(cui_ctx *ui) {
@@ -1423,7 +1423,7 @@ void ui_thread_list(cui_ctx *ui) {
         float side = cui_viewport_size(ui).y - KIT_TOP_BAR_END - KIT_STATUS, both = list_view.h + activity_h, most = fminf(side * ACTIVITY_MOST, both * ACTIVITY_SHARE);
         cui_rect was = cui_get_rect(ui, cui_make_id(ui, "activity-part"));
         activity_h = was.h;
-        cui_column(ui, .id = "activity-part", .width = CUI_FILL) { ui_activity(ui, &waiting_closed, both > 0 ? most : side * ACTIVITY_MOST, now); }
+        cui_column(ui, .id = "activity-part", .width = CUI_FILL) { ui_activity(ui, &waiting_closed, both > 0 ? most : side * ACTIVITY_MOST, both > 0 ? both - LIST_LEAST : side * ACTIVITY_MOST, now); }
     }
     memcpy(rows_was, rows_now, sizeof rows_now[0] * (size_t)nrows_now);
     nrows_was = nrows_now;

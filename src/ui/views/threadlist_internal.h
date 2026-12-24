@@ -19,7 +19,7 @@ bool ui_line_row(cui_ctx *ui, const char *id, const char *text, float x);   /* a
 
 /* the activity: every space's threads waiting, stopped on an error, running, to review (activity.c); most: how high its rows
  * may get. *closed folds it to its line of counts */
-void ui_activity(cui_ctx *ui, bool *closed, float most, time_t now);
+void ui_activity(cui_ctx *ui, bool *closed, float most, float roof, time_t now);   /* most: its height until dragged; roof: dragged, at most */
 
 /* n of each kind as colored marks from right to left, "● 2  ! 1"; where they begin (right: none) */
 float ui_paint_counts(cui_ctx *ui, cui_rect row, float right, const ui_space_sum *s);
