@@ -148,6 +148,7 @@ void ui_activity(cui_ctx *ui, bool *closed, float most, float roof, time_t now) 
         if (fold >= 0.998f) kit_grip_strip(ui, &g);   /* its top edge: dragged, its height */
     }
     head_rect = r.rect;
+    if (any) ui_counts_wake(ui, &total);
     if (r.clicked) *closed = !*closed;
     if (r.hovered && any) {
         char tip[160];

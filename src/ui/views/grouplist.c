@@ -73,6 +73,7 @@ static void group_row(cui_ctx *ui, const ui_project *g, bool selected) {
     cui_push_id_int(ui, (int)id);
     gp.hovered = kit_hovering(ui, "group-row") || cui_popover_is_open(ui, "group-menu");
     cui_canvas_result r = kit_painted(ui, "group-row", CUI_FILL, CUI_PX(GROUP_ROW_H), paint_group, &gp, sizeof gp);
+    ui_counts_wake(ui, &gp.sum);
     if (r.hovered && gp.sum.running + gp.sum.waiting + gp.sum.review + gp.sum.errors) {
         char tip[160];
         ui_space_sum_text(&gp.sum, tip, sizeof tip);

@@ -11,6 +11,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
+#include <ykit/tilefx.h>
 
 static const ui_project *project_at(const char *end) {   /* the one whose folder ends so */
     size_t n = strlen(end);
@@ -936,10 +938,210 @@ static bool pane_test(cui_ctx *ui) {
     return true;
 }
 
+/* ---- the Dock's live row ---- */
+
+static int64_t the_group(void) { for (int i = 0; i < M.nprojects; i++) if (M.projects[i].group) return M.projects[i].id; return 0; }
+
+/* that project at something, in the window's copy of its summary (the core sends none for it: nothing changes in it) */
+static void at_work(int64_t project, const char *kinds, int minutes) {
+    ui_project *p = model_project(project);
+    if (!p) return;
+    yb_buf b = { 0 };
+    p->sum_error = p->sum_waiting = p->sum_running = p->sum_review = 0;
+    for (int i = 0; kinds[i]; i++) {
+        char line[120];
+        int n = yb_snprintf(line, sizeof line, "%d\t%c\t%lld\tThread %d of it\n", 900100 + i, kinds[i], (long long)time(NULL) - 60 * (minutes + i) - 25, i + 1);
+        yb_buf_append(&b, line, (size_t)n);
+        *(kinds[i] == 'e' ? &p->sum_error : kinds[i] == 'w' ? &p->sum_waiting : kinds[i] == 'u' ? &p->sum_running : &p->sum_review) += 1;
+    }
+    free(p->sum_list);
+    p->sum_list = b.len ? yb_buf_take(&b) : NULL;
+    p->sum_ver++;
+}
+
+/* DOCKLIVE (SP9): a project group's thread runs while the Dock is shut: the handle counts it, and says it is done with a
+ * green ring, once; one in a project waits: the other ring. The Dock: the one waiting before the one done, the projects
+ * under them where they are with nothing going on; many: the rest behind the last chip, whose list shuts by Esc alone; a
+ * chip goes to its thread, seen then, and the row goes. One strip: the group's dot in the handle, the row over the strip */
+static bool live_test(cui_ctx *ui) {
+    static int phase, quiet, counted, green, asked, order, still, many, list, went, gone, dot, over, strip_went;
+    static int64_t big, few, a, b, c, g, th;
+    static double at;
+    static float cell_y;
+    int tiles, rings, pinged, count[5], group = -1, rest = 0, st = 0, kinds = ui_dock_test_handle(count, &group);
+    float w;
+    bool handle, up = ui_dock_test_bottom(&tiles, &w, &handle);
+    cui_rect panel, r, r2;
+    ui_dock_test_panel(ui, &panel, NULL);
+    int chips = ui_dock_test_live(g, &r, &rest, &st);
+    #define CELL(id) ui_dock_test_tile(DT_CELL, id)
+    #define SOON(s) if (yb_now() - at < (s)) { cui_request_wakeup(ui, 0.05f); break; }
+    switch (phase) {
+    case 0:
+        if (two_spaces(getenv("YCODE_SELFTEST_DOCKLIVE"), 12, &big, &few)) return true;
+        ui_pref_set(PREF_DOCK_IDE, 2);
+        ui_pref_set(PREF_DOCK_SPACES, 1);
+        ui_pref_set(PREF_LAYOUT, LAYOUT_IDE);
+        a = nth_in(big, 0); b = nth_in(big, 1); c = nth_in(few, 0);
+        ui_group_new_open(a);
+        ui_group_test_tick(b, true);
+        ui_group_test_name("YDesktop");
+        at = yb_now(); phase = 1; break;
+    case 1: SOON(0.8); ui_group_test_ok(); at = yb_now(); phase = 2; break;
+    case 2:
+        g = the_group();
+        if (STILL_WAITING(!g || !model_project(g)->nmembers || kinds, at, 20)) return true;
+        SOON(0.5);
+        ui_dock_key_open(ui); at = yb_now(); phase = 3; break;
+    case 3:   /* nothing going on: no row, three quiet dots */
+        if (STILL_WAITING(!up || CELL(c).w <= 0, at, 5)) return true;
+        SOON(0.6);
+        quiet = !chips && !kinds;
+        cell_y = CELL(c).y;
+        selftest_shot("docklive-none");
+        phase = 4; break;
+    case 4: ui_dock_key_open(ui); at = yb_now(); phase = 5; break;
+    case 5:
+        if (STILL_WAITING(up, at, 5)) return true;
+        ui_dock_test_pings(); ui_dock_test_dones();
+        ui_cmd(CMD_NEW_THREAD, g, 0, "mock", "quick rich markdown", 0, 0);
+        at = yb_now(); phase = 6; break;
+    case 6:
+        if (STILL_WAITING(count[TILE_RUNNING] != 1, at, 20)) return true;
+        counted = kinds == 1;
+        at = yb_now(); phase = 7; break;
+    case 7:
+        if (STILL_WAITING(count[TILE_REVIEW] != 1 || count[TILE_RUNNING], at, 30)) return true;
+        at = yb_now(); phase = 71; break;
+    case 71:
+        SOON(1.0);   /* (the ring comes DONE_SETTLE after) */
+        rings = ui_dock_test_dones(); pinged = ui_dock_test_pings();
+        green = rings == 1 && !pinged;
+        if (!green) fprintf(stderr, "selftest: docklive a done one rang %d, a waiting one %d\n", rings, pinged);
+        ui_cmd(CMD_NEW_THREAD, c, 0, "mock", "write the file", 0, 0);
+        at = yb_now(); phase = 8; break;
+    case 8:
+        if (STILL_WAITING(count[TILE_WAITING] != 1, at, 30)) return true;
+        SOON(1.0);
+        rings = ui_dock_test_dones(); pinged = ui_dock_test_pings();
+        asked = pinged == 1 && !rings;
+        if (!asked) fprintf(stderr, "selftest: docklive then a done one rang %d, a waiting one %d\n", rings, pinged);
+        selftest_shot("docklive-handle");
+        phase = 9; break;
+    case 9: ui_dock_key_open(ui); at = yb_now(); phase = 10; break;
+    case 10:
+        if (STILL_WAITING(!up || chips != 2 || r.w <= 0, at, 5)) return true;
+        SOON(0.6);
+        ui_dock_test_live(c, &r2, NULL, &tiles);
+        order = r2.w > 0 && r2.x < r.x && tiles == TILE_WAITING && st == TILE_REVIEW && !rest;
+        still = fabsf(CELL(c).y - cell_y) < 0.6f && r.y > panel.y && in_window(ui, panel);
+        if (!still) fprintf(stderr, "selftest: docklive a cell at %.1f, was %.1f\n", CELL(c).y, cell_y);
+        selftest_shot("docklive-two");
+        phase = 11; break;
+    case 11: {   /* many at once */
+        static const char *const kinds_of[] = { "e", "ur", "r", "uu", "w", "r", "u", "ewurr", "u", "u" };
+        for (int i = 0; i < 10; i++) at_work(nth_in(big, i + 1), kinds_of[i], 1 + i * 7);
+        at = yb_now(); phase = 12; break;
+    }
+    case 12:
+        if (STILL_WAITING(rest < 1, at, 5)) return true;
+        SOON(0.6);
+        ui_dock_test_live(-1, &r, NULL, NULL);
+        ui_dock_test_live(nth_in(big, 8), &r2, NULL, &tiles);
+        many = chips >= 1 && chips + rest == 12 && r2.w > 0 && tiles == TILE_ERROR && r.x + r.w <= panel.x + panel.w && fabsf(CELL(c).y - cell_y) < 0.6f && in_window(ui, panel);
+        selftest_shot("docklive-many");
+        phase = 13; break;
+    case 13: ui_pref_set(PREF_THEME, 0); at = yb_now(); phase = 14; break;
+    case 14: SOON(1.0); selftest_shot("docklive-many-light"); phase = 15; break;
+    case 15:
+        ui_dock_test_live(-1, &r, NULL, NULL);
+        if (press_at(ui, r, 0.5f)) return true;
+        at = yb_now(); phase = 16; break;
+    case 16:
+        if (STILL_WAITING(!ui_dock_test_live_list(), at, 5)) return true;
+        SOON(0.5);
+        selftest_shot("docklive-list-light");
+        phase = 17; break;
+    case 17: ui_pref_set(PREF_THEME, 1); at = yb_now(); phase = 18; break;
+    case 18: SOON(0.8); selftest_shot("docklive-list"); phase = 19; break;
+    case 19: esc_key(ui); at = yb_now(); phase = 20; break;
+    case 20:
+        if (STILL_WAITING(ui_dock_test_live_list(), at, 5)) return true;
+        SOON(0.3);
+        list = up;
+        for (int i = 0; i < 10; i++) at_work(nth_in(big, i + 1), "", 0);
+        ui_dock_fold(big, true);
+        at_work(nth_in(big, 3), "uur", 2);
+        at = yb_now(); phase = 21; break;
+    case 21:
+        if (STILL_WAITING(chips != 3 || rest || r.w <= 0, at, 5)) return true;
+        SOON(0.6);
+        selftest_shot("docklive-folded");
+        phase = 22; break;
+    case 22:   /* the group's chip: to its thread, the Dock gone, the thread seen */
+        if (press_at(ui, r, 0.4f)) return true;
+        ui_dock_fold(big, false);
+        at_work(nth_in(big, 3), "", 0);
+        at = yb_now(); phase = 23; break;
+    case 23: {
+        const ui_thread *t = model_thread(M.selected);
+        if (STILL_WAITING(up || !t || t->project != g || count[TILE_REVIEW], at, 10)) return true;
+        went = 1;
+        at_work(nth_in(big, 2), "wru", 5);
+        ui_pref_set(PREF_DOCK_AT, 1);   /* (its picture on the message box) */
+        at = yb_now(); phase = 231; break;
+    }
+    case 231: SOON(0.6); selftest_shot("docklive-notch"); phase = 232; break;
+    case 232:
+        ui_pref_set(PREF_DOCK_AT, 0);
+        at_work(nth_in(big, 2), "", 0);
+        ui_cmd(CMD_NEW_THREAD, g, 0, "mock", "slow words", 0, 0);
+        cui_input_mouse_move(ui, 500, 200);
+        at = yb_now(); phase = 24; break;
+    case 24:
+        if (STILL_WAITING(count[TILE_RUNNING] != 1, at, 30)) return true;
+        gone = !count[TILE_REVIEW] && count[TILE_WAITING] == 1;
+        ui_pref_set(PREF_DOCK_SPACES, 0);
+        at = yb_now(); phase = 25; break;
+    case 25:   /* one strip: the projects' dots, the group's after them */
+        if (STILL_WAITING(group != TILE_RUNNING, at, 5)) return true;
+        dot = !kinds;
+        at_work(nth_in(big, 2), "r", 5);
+        SOON(0.5);
+        selftest_shot("docklive-strip-handle");
+        phase = 26; break;
+    case 26: ui_dock_key_open(ui); at = yb_now(); phase = 27; break;
+    case 27: {
+        cui_rect d = ui_dock_test_rect();
+        if (STILL_WAITING(!up || r.w <= 0 || chips != 3, at, 5)) return true;
+        SOON(0.8);
+        over = r.y + r.h < d.y && in_window(ui, r) && st == TILE_RUNNING;
+        for (int i = 0; i < M.nthreads; i++) if (M.threads[i]->project == g && M.threads[i]->id != M.selected) th = M.threads[i]->id;
+        selftest_shot("docklive-strip");
+        phase = 28; break;
+    }
+    case 28:
+        if (press_at(ui, r, 0.4f)) return true;
+        at = yb_now(); phase = 29; break;
+    case 29:
+        if (STILL_WAITING(up || !th || M.selected != th, at, 5)) return true;
+        strip_went = 1; phase = 100; break;
+    default:
+        fprintf(stderr, "selftest: docklive quiet=%d counted=%d green=%d asked=%d order=%d still=%d many=%d list=%d went=%d gone=%d dot=%d over=%d strip=%d\n",
+                quiet, counted, green, asked, order, still, many, list, went, gone, dot, over, strip_went);
+        fprintf(stderr, "selftest: docklive build_ms=%.3f\n", ui_dock_test_build_ms());
+        selftest_done("YCODE_SELFTEST_DOCKLIVE");
+    }
+    #undef CELL
+    #undef SOON
+    return true;
+}
+
 bool selftest_spaces(cui_ctx *ui) {
     if (selftest_shooting()) return false;
     if (getenv("YCODE_SELFTEST_PROJJUMP")) return jump_test(ui);
     if (getenv("YCODE_SELFTEST_SPACEDOCK")) return dock_test(ui);
+    if (getenv("YCODE_SELFTEST_DOCKLIVE")) return live_test(ui);
     if (getenv("YCODE_SELFTEST_SPACETIDY")) return tidy_test(ui);
     if (getenv("YCODE_SELFTEST_SPACEDRAG")) return drag_test(ui);
     if (getenv("YCODE_SELFTEST_SPACELIST")) return list_test(ui);

@@ -25,7 +25,8 @@ int64_t ui_space_of(const ui_project *p);     /* 0 none (one not known: none) */
 /* what its projects are at, their summaries added up; bots' folders and project groups aside */
 typedef struct { int running, waiting, review, errors, projects; } ui_space_sum;
 void ui_space_sums(ui_space_sum *out);        /* M.nspaces + 1 of them: the spaces in order, then the projects in none */
-void ui_space_sum_text(const ui_space_sum *s, char *out, size_t cap);   /* "1 waiting · 2 running"; "" at rest */
+void ui_every_sum(ui_space_sum *every, ui_space_sum *groups);   /* every project's but the bots' folders; the project groups' alone */
+void ui_space_sum_text(const ui_space_sum *s, char *out, size_t cap);   /* "1 waiting · 2 running", in ui_state_order; "" at rest */
 
 /* ---- the projects last used ---- */
 #define UI_RECENT_PROJECTS 256                /* past it the one used longest ago is forgotten */

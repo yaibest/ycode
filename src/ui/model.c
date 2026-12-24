@@ -1720,6 +1720,7 @@ void model_apply(yc_msg *m) {
     case EV_PROJECT_SUMMARY: {
         ui_project *p = model_project(m->project);
         if (!p) break;
+        if (p->sum_ver && !p->bot && m->i3 > p->sum_review) M.dones++;
         p->sum_running = m->i1; p->sum_waiting = m->i2; p->sum_review = m->i3;
         p->sum_error = m->seq;
         p->sum_more = (int)m->base;

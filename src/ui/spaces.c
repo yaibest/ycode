@@ -64,16 +64,30 @@ void ui_space_sums(ui_space_sum *out) {
     }
 }
 
+void ui_every_sum(ui_space_sum *every, ui_space_sum *groups) {
+    memset(every, 0, sizeof *every);
+    memset(groups, 0, sizeof *groups);
+    for (int i = 0; i < M.nprojects; i++) {
+        const ui_project *p = &M.projects[i];
+        if (p->bot) continue;
+        for (int k = 0; k < 1 + (p->group != 0); k++) {
+            ui_space_sum *s = k ? groups : every;
+            s->running += p->sum_running; s->waiting += p->sum_waiting; s->review += p->sum_review; s->errors += p->sum_error;
+            s->projects++;
+        }
+    }
+}
+
 void ui_space_sum_text(const ui_space_sum *s, char *out, size_t cap) {
     yb_buf b = { 0 };
     char part[64];
-    const int n[4] = { s->waiting, s->errors, s->running, s->review };
+    const int n[4] = { s->errors, s->waiting, s->review, s->running };
     for (int i = 0; i < 4; i++) {
         if (!n[i]) continue;
-        if (i == 0) TRF(part, sizeof part, space_waiting, TN("n", n[i]));
-        else if (i == 1) TRF(part, sizeof part, space_errors, TN("n", n[i]));
-        else if (i == 2) TRF(part, sizeof part, space_running, TN("n", n[i]));
-        else TRF(part, sizeof part, space_review, TN("n", n[i]));
+        if (i == 0) TRF(part, sizeof part, space_errors, TN("n", n[i]));
+        else if (i == 1) TRF(part, sizeof part, space_waiting, TN("n", n[i]));
+        else if (i == 2) TRF(part, sizeof part, space_review, TN("n", n[i]));
+        else TRF(part, sizeof part, space_running, TN("n", n[i]));
         if (b.len) yb_buf_append(&b, " \xc2\xb7 ", 4);
         yb_buf_append(&b, part, strlen(part));
     }

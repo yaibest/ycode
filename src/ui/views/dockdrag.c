@@ -32,7 +32,7 @@ static struct {
     struct { bool on, space, hidden; int64_t id, into, before; double since; } v;
     struct { bool on, space; int64_t id; cui_vec2 from, off; float off0; int frames; } land;
     int drags;
-    ui_space_sum sums[YC_SPACES_MAX + 1];
+    ui_space_sum sums[YC_SPACES_MAX + 1], every, groups;
 } G;
 
 static bool docked(const ui_project *p) { return ui_project_plain(p); }
@@ -42,6 +42,7 @@ static bool docked(const ui_project *p) { return ui_project_plain(p); }
 bool dock_panel(void) { return ui_spaces_on() && ui_pref(PREF_DOCK_SPACES); }
 
 const ui_space_sum *dock_sums(void) { return G.sums; }
+const ui_space_sum *dock_every(ui_space_sum *groups) { if (groups) *groups = G.groups; return &G.every; }
 
 static int listed(int64_t space, const ui_project **out, int cap) {   /* a space's projects; DROP_NO_SPACE: every one */
     const ui_project *m = G.v.on && !G.v.space ? model_project(G.v.id) : NULL;
@@ -182,6 +183,7 @@ void dock_frame(cui_ctx *ui) {
     if (G.spent && !cui_mouse_down(ui, CUI_MOUSE_LEFT)) G.spent = false;
     double now = cui_time(ui);
     ui_space_sums(G.sums);
+    ui_every_sum(&G.every, &G.groups);
     if (!G.held) {
         if (G.v.on && (settled() || now - G.v.since > PEND_S)) G.v.on = false;
         else if (G.v.on) cui_request_wakeup(ui, (float)(PEND_S - (now - G.v.since)) + 0.01f);

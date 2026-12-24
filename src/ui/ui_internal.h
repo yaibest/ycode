@@ -1003,6 +1003,10 @@ bool ui_dock_test_hint(void);                        /* self test: "group by fol
 void dockhint(cui_ctx *ui);                          /* dockhint.c: "group by folder?", a layer over the Dock's */
 void ui_dock_lift(cui_ctx *ui);                      /* dockdrag.c: the dragged tile, the last layer */
 int ui_dock_test_panel(cui_ctx *ui, cui_rect *r, float *wide);   /* self test: the Dock's panel: cells built last frame (0: it does not show), where, how wide the rail's is */
+int ui_dock_test_live(int64_t project, cui_rect *r, int *rest, int *state);   /* ... the live row's chips (docklive.c): how many, those behind the last; a project's, where (w 0 not in the line; project -1 the last one), its TILE_* */
+bool ui_dock_test_live_list(void);                   /* ... the list behind the last chip open */
+int ui_dock_test_handle(int count[5], int *group);   /* self test: the handle's kinds (the panel's), how many of each TILE_*; the project groups' dot (the strip's), -1 none */
+int ui_dock_test_dones(void);                        /* self test: the handle's green rings since the last call */
 bool ui_dock_test_naming(void);                      /* ... a space's name being typed in it */
 void ui_dock_test_filter(const char *text);          /* ... its filter as typed */
 cui_rect ui_dock_test_tile(int kind, int64_t id);    /* self test: a tile's place (dockdrop.h DT_*), w 0: not laid out */

@@ -320,7 +320,7 @@ libnpf 的 `NPF_TEST_STATS_MS=<毫秒>`（`testhooks.h`）每隔这么久在日�
 
 ## 空间（第 23 批，2026-12-23）
 
-`tests/run.sh` 第 36 组，场景在 `src/ui/test/spacetests.c`：SPACEDOCK、SPACEDRAG、SPACELIST、SPACEMENU 各在 1100×600 和 900×700 跑一次，SPACETIDY 在 1100×600。自己造 40 个项目；拖拽用真实的指针事件。Windows（102windev）上前四个也通过。
+`tests/run.sh` 第 36 组，场景在 `src/ui/test/spacetests.c`：SPACEDOCK、DOCKLIVE、SPACEDRAG、SPACELIST、SPACEMENU 各在 1100×600 和 900×700 跑一次，SPACETIDY 在 1100×600。自己造 40 个项目；拖拽用真实的指针事件。Windows（102windev）上前四个也通过。
 
 - `tests/bench.sh threadlist`（不在默认的一组里）：40 个项目、250 个会话的会话列表，没有空间和三个空间各量一次。Release，每帧 p95 1.31 / 1.33 ms。
 - 这一批的全量（12-23，macOS，同时在构建和跑 fuzz）：559 过、2 败，两个都不是这一批带来的，第 31、34 组随后单独重跑都通过：

@@ -19,6 +19,7 @@
 #define CELL_MOST 210.0f
 #define CELL_GAP 2.0f
 #define CELL_ICON 24.0f
+#define CELL_NAME 60.0f        /* a cell's name keeps this much, whatever is counted beside it */
 #define ROW_SEP 9.0f           /* between two rows, a line in it */
 #define LINES_FEW 2            /* a row's lines while not everything fits, the rest behind "N more" */
 #define MINI 18.0f             /* a folded row's icons */
@@ -56,6 +57,7 @@ static struct {
     bool none;                             /* the projects in no space have a row: as before a drag (else the foot takes one out) */
     struct { int64_t id; int lines; } most[YC_SPACES_MAX + 1];   /* each row's lines while dragging: they only grow */
     int nmost;
+    float live;                            /* the live row over the rows: how high it is now, 0 none */
     float high;                            /* as high as it has been since it came up: folding a row moves nothing under the pointer */
     int64_t all[YC_SPACES_MAX + 1];        /* "N more" pressed since it came up */
     int nall;
@@ -120,7 +122,11 @@ void dockpanel_layout(cui_ctx *ui, const dockpanel_at *at, float *w, float *h) {
         P.w = 2 * PAD + TITLE_W + P.cols * P.cw + (P.cols - 1) * CELL_GAP;
     }
     if (side) T.w = 52 + (SIDE_W - 52) * at->wide; else T.w = P.w;
-    float room = fmaxf(3 * CELL_H, at->room - FOOT - (side ? 0 : PAD));
+    /* the live row (docklive.c) stands over the rows. Its room is kept when it does not show too: as it comes and goes the
+     * panel grows up and back, and nothing under it moves */
+    P.live = side ? 0 : roundf((DOCKLIVE_ROW + DOCKLIVE_SEP) * docklive_shown(ui));
+    if (P.live > 0) docklive_layout(ui, T.w - 2 * PAD - TITLE_W);
+    float room = fmaxf(3 * CELL_H, at->room - FOOT - (side ? 0 : PAD + DOCKLIVE_ROW + DOCKLIVE_SEP));
     float all = 0;
     for (int i = 0; i < T.nr && !side; i++) { int l = (T.r[i].n + P.cols - 1) / P.cols; all += (i ? ROW_SEP : 0) + (l < 1 ? 1 : l) * (CELL_H + CELL_GAP) - CELL_GAP; }
     bool tight = all > room;
@@ -159,7 +165,7 @@ void dockpanel_layout(cui_ctx *ui, const dockpanel_at *at, float *w, float *h) {
     if (side) T.view = fminf(room, y);
     else { T.view = fminf(room, fmaxf(y, P.high)); P.high = T.view; }
     *w = roundf(T.w);
-    *h = side ? at->room : roundf(PAD + T.view + FOOT);
+    *h = side ? at->room : roundf(PAD + P.live + T.view + FOOT);
 }
 
 const ui_project *dockpanel_nth(int place) {
@@ -404,6 +410,7 @@ static void parts(cui_ctx *ui, const dockpanel_at *at, cui_rect area, cui_rect v
             it->hovered = i == hot_row;
             it->n = r->n;
             it->sum = *sum_of(r->id);
+            if (!side && it->folded) ui_counts_wake(ui, &it->sum);
             yb_snprintf(it->name, sizeof it->name, "%s", space_name(r->id));
             if (r->id) ycs_short(it->name, it->small); else yb_snprintf(it->small, sizeof it->small, "%s", it->name);
             if (side && it->folded) {
@@ -441,7 +448,12 @@ static void parts(cui_ctx *ui, const dockpanel_at *at, cui_rect area, cui_rect v
         it->t.gap = gap;
         it->current = dock_current(c->p);
         if (!side || at->wide > 0.5f) it->t.active = false;   /* (the row's band says which is the current one) */
-        if (!side) { it->t.parts = 0; it->sum = (ui_space_sum){ c->p->sum_running, c->p->sum_waiting, c->p->sum_review, c->p->sum_error, 1 }; }
+        if (!side) {
+            it->t.parts = 0;
+            it->sum = (ui_space_sum){ c->p->sum_running, c->p->sum_waiting, c->p->sum_review, c->p->sum_error, 1 };
+            ui_counts_fit(ui, &it->sum, c->r.w - 46 - CELL_NAME);   /* (its name is there still; resting on it, or its chip, says them all) */
+            ui_counts_wake(ui, &it->sum);
+        }
         it->dim = P.filter[0] && !match;
         it->lit = lit;
         yb_snprintf(it->name, sizeof it->name, "%s", c->p->name ? c->p->name : "");
@@ -544,7 +556,7 @@ int dockpanel_build(cui_ctx *ui, const dockpanel_at *at, cui_rect r) {
         for (int i = 0; i < T.nr; i++) if (T.r[i].id == P.reveal) { into_view(ui, T.r[i].y, fminf(T.r[i].h, T.view)); P.reveal = 0; }
         if (P.reveal && !ui_space_get(P.reveal)) P.reveal = 0;
     }
-    cui_rect view = { r.x, r.y + (side ? 0 : PAD), r.w, T.view };
+    cui_rect view = { r.x, r.y + (side ? 0 : PAD + P.live), r.w, T.view };
     cui_vec2 m = cui_mouse_pos(ui);
     if (dock_dragging() && T.content > T.view + 1 && m.x >= view.x && m.x < view.x + view.w) {   /* held at an edge: it scrolls */
         cui_scroll_info s = cui_scroll_get(ui, "dock-panel-scroll");
@@ -553,6 +565,8 @@ int dockpanel_build(cui_ctx *ui, const dockpanel_at *at, cui_rect r) {
         if (to != s.y) { cui_scroll_jump(ui, "dock-panel-scroll", to); cui_request_wakeup(ui, 0); }
     }
     cui_column(ui, .width = CUI_FILL, .height = CUI_FILL, .pad_top = side ? 0 : PAD) {
+        if (P.live > 0) cui_box(ui, .width = CUI_FILL, .height = CUI_PX(P.live), .clip = true)
+            if (docklive_build(ui, T.w, PAD + 24, PAD + TITLE_W, true)) did = DOCKPANEL_WENT;
         cui_box(ui, .id = "dock-panel-scroll", .dir = CUI_STACK, .width = CUI_FILL, .height = CUI_PX(T.view), .scroll_y = T.content > T.view + 0.5f) {
             cui_rect area = cui_get_rect(ui, cui_make_id(ui, "dock-cells"));
             float x = m.x - area.x, y = m.y - area.y;
@@ -594,7 +608,8 @@ int dockpanel_build(cui_ctx *ui, const dockpanel_at *at, cui_rect r) {
                 if (hc && hc->p) ui_space_sum_text(&(ui_space_sum){ hc->p->sum_running, hc->p->sum_waiting, hc->p->sum_review, hc->p->sum_error, 1 }, state, sizeof state);
                 else if (hr && hr->folded) ui_space_sum_text(sum_of(hr->id), state, sizeof state);
                 /* the name is beside it: said again only where it is cut there, or not shown (the rail at rest) */
-                float most = !hc ? (side ? SIDE_W - 64 : TITLE_W - 32) : side ? SIDE_W - 64 : P.cw - 46 - (state[0] ? 44 : 0);
+                float most = !hc ? (side ? SIDE_W - 64 : TITLE_W - 32) : side ? SIDE_W - 64 : P.cw - 46;
+                if (hc && hc->p && !side) most -= fminf(P.cw - 46 - CELL_NAME, ui_counts_width(ui, &(ui_space_sum){ hc->p->sum_running, hc->p->sum_waiting, hc->p->sum_review, hc->p->sum_error, 1 }));
                 bool cut = (side && at->wide < 0.5f) || cui_measure_text(ui, CUI_FONT_BODY, hc ? KIT_FONT : KIT_FONT_SMALL, name ? name : "", -1).width > most;
                 yb_snprintf(tip, sizeof tip, "%s%s%s", cut && name ? name : "", cut && state[0] ? "\n" : "", state);
                 if (tip[0] && !P.menu_was) kit_tooltip_rect(ui, tip, 0, AT_AREA(hc ? hc->r : hr->head));

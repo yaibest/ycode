@@ -1052,25 +1052,6 @@ static void project_group(cui_ctx *ui, ui_project *pr, time_t now) {
 
 typedef struct { char title[YCS_NAME_CAP + 40], count[16]; bool hovered, folded; float turn; ui_space_sum sum; } space_paint;
 
-/* one mark a kind, its number: waiting, stopped on an error, running, to review (the rows' own colors) */
-float ui_paint_counts(cui_ctx *ui, cui_rect row, float right, const ui_space_sum *s) {
-    const kit_palette *p = kit_pal();
-    const int n[4] = { s->review, s->running, s->errors, s->waiting };
-    const kit_color c[4] = { p->git[KIT_GIT_ADDED], p->accent, p->error, p->warning };
-    for (int i = 0; i < 4; i++) {
-        if (!n[i]) continue;
-        char text[16];
-        yb_snprintf(text, sizeof text, "%d", n[i]);
-        float w = cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, text, -1).width, ty = kit_text_top(ui, CUI_FONT_BODY, KIT_FONT_SMALL, row.y, row.h);
-        cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ right - w, ty }, kit_c(p->text_muted), text, -1);
-        right -= w + 7;
-        if (i == 2) cui_draw_text(ui, CUI_FONT_MEDIUM, KIT_FONT_SMALL, (cui_vec2){ right - 2, ty }, kit_c(c[i]), "!", 1);
-        else cui_draw_circle(ui, (cui_vec2){ right, row.y + row.h / 2 }, 3, kit_c(c[i]));
-        right -= 10;
-    }
-    return right;
-}
-
 static void paint_space(cui_ctx *ui, cui_rect row, void *user) {
     const space_paint *s = user;
     const kit_palette *p = kit_pal();
@@ -1143,6 +1124,7 @@ static void space_section(cui_ctx *ui, int at, const ui_space_sum *sum, time_t n
     cui_box(ui, .dir = CUI_STACK, .width = CUI_FILL, .height = CUI_PX(KIT_TREE_ROW)) {
         cui_canvas_result r = kit_painted(ui, "head", CUI_FILL, CUI_PX(KIT_TREE_ROW), paint_space, &sp, sizeof sp);
         section_heads[at] = r.rect;
+        if (!open) ui_counts_wake(ui, sum);
         if (r.clicked) section_pressed(space, (cui_key_mods(ui) & CUI_MOD_ALT) != 0);
         if (r.hovered && !open) {
             char tip[160];

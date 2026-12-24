@@ -129,6 +129,13 @@ static void tile_fill(cui_ctx *ui, const ui_project *p, kit_tile *t, bool hovere
     t->picture = pic.tex;
 }
 
+void dock_plain_tile(cui_ctx *ui, const ui_project *p, kit_tile *t, cui_color under) {
+    tile_fill(ui, p, t, false, under);
+    t->parts = 0;
+    t->count = 0;
+    t->active = false;
+}
+
 void dock_tile(cui_ctx *ui, const ui_project *p, kit_tile *t, bool hovered, cui_color under) {
     tile_fill(ui, p, t, hovered, under);
     kit_tile_prepare(ui, t);
@@ -265,8 +272,8 @@ int dock_own_menu(cui_ctx *ui, bool *add) {
 
 /* the hover card: the project's name, what its threads are at, the ones failed, waiting or to review (a click goes there) */
 /* ---- the hover card (12-16): the project, then its threads in groups, each a row to go to ----
- * Its tile, name and folder at the top; under them the threads stopped on an error, waiting, running (the time since its
- * turn began, counting) and done, not looked at yet (how long ago), a group each with its count, YC_DOCK_ASKS rows at
+ * Its tile, name and folder at the top; under them the threads stopped on an error, waiting, done and not looked at yet (how
+ * long ago), and running (the time since its turn began, counting), a group each with its count, YC_DOCK_ASKS rows at
  * most (the core's summary lists no more; the count is all of them). The same card by the rail (at its right) and over
  * the bottom Dock (above it) */
 
@@ -274,10 +281,10 @@ int dock_own_menu(cui_ctx *ui, bool *add) {
 #define CARD_ROW 30.0f
 #define CARD_HEAD_TILE 30.0f
 
-enum { CARD_ERROR, CARD_WAITING, CARD_RUNNING, CARD_DONE, CARD_GROUPS };
-static const char card_kind[CARD_GROUPS] = { 'e', 'w', 'u', 'r' };
+#define CARD_GROUPS UI_STATES   /* in ui_state_order */
+static const char card_kind[CARD_GROUPS] = { 'e', 'w', 'r', 'u' };
 
-typedef struct { char title[YC_DOCK_TITLE + 8], right[32]; int group; bool hovered; double now; } card_row_paint;
+typedef struct { char title[YC_DOCK_TITLE + 8], right[32]; int state; bool hovered; } card_row_paint;
 
 static void paint_card_row(cui_ctx *ui, cui_rect row, void *user) {
     const card_row_paint *r = user;
@@ -285,19 +292,7 @@ static void paint_card_row(cui_ctx *ui, cui_rect row, void *user) {
     kit_item_band(ui, row, false, false, r->hovered);
     kit_color under = r->hovered ? kit_item_color(false, false, true) : p->popup_bg;
     float x = row.x + 8, cy = row.y + row.h / 2, is = 14;
-    cui_rect ir = { x, cy - is / 2, is, is };
-    if (r->group == CARD_RUNNING) {   /* a turning arc, as the tile's corner */
-        float rr = 5.5f, a0 = 2 * 3.14159265f * (float)fmod(r->now, 1.0);
-        cui_color ac = kit_c(p->accent), track = ac;
-        track.a = (uint8_t)(track.a * 0.25f);
-        cui_vec2 c = { x + is / 2, cy };
-        cui_draw_arc(ui, c, rr, 0, 2 * 3.14159265f, 1.8f, track);
-        cui_draw_arc(ui, c, rr, a0, a0 + 1.4f * 3.14159265f, 1.8f, ac);
-    } else {
-        const char *icon = r->group == CARD_DONE ? CUI_ICON_CIRCLE_CHECK : r->group == CARD_ERROR ? CUI_ICON_CIRCLE_ALERT : CUI_ICON_MESSAGE_SQUARE;
-        kit_color c = r->group == CARD_DONE ? p->git[KIT_GIT_ADDED] : r->group == CARD_ERROR ? p->error : p->warning;
-        cui_draw_icon(ui, icon, ir, is, kit_c(c));
-    }
+    ui_state_icon(ui, r->state, (cui_vec2){ x + is / 2, cy }, is, 1);
     x += is + 10;
     float rw = r->right[0] ? cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, r->right, -1).width : 0;
     float right = row.x + row.w - 8 - (rw > 0 ? rw + 12 : 0);
@@ -346,7 +341,7 @@ static void paint_card_group(cui_ctx *ui, cui_rect r, void *user) {
 }
 
 /* a line of the summary's list: "thread \t kind \t time \t title" (msg.h EV_PROJECT_SUMMARY) */
-static bool card_line(const char *s, size_t len, long long *th, char *kind, long long *when, char *title, size_t cap) {
+bool dock_sum_line(const char *s, size_t len, long long *th, char *kind, long long *when, char *title, size_t cap) {
     if (sscanf(s, "%lld\t%c\t%lld\t", th, kind, when) != 3) return false;
     const char *t = s;
     for (int tabs = 0; tabs < 3; tabs++) {
@@ -358,12 +353,12 @@ static bool card_line(const char *s, size_t len, long long *th, char *kind, long
     return true;
 }
 
-static void card_time(int group, long long when, time_t now, char *out, size_t cap) {
+void dock_time(int state, long long when, time_t now, char *out, size_t cap) {
     out[0] = 0;
     if (when <= 0) return;
     long d = (long)(now - when);
     if (d < 0) d = 0;
-    if (group == CARD_RUNNING) {   /* counting: 03:25, 1:02:07 */
+    if (state == TILE_RUNNING) {   /* counting: 03:25, 1:02:07 */
         if (d >= 3600) yb_snprintf(out, cap, "%ld:%02ld:%02ld", d / 3600, d / 60 % 60, d % 60);
         else yb_snprintf(out, cap, "%02ld:%02ld", d / 60, d % 60);
         return;
@@ -377,8 +372,8 @@ static void card_time(int group, long long when, time_t now, char *out, size_t c
 /* max_h: the most the card may be (the room on its side of the tile); the groups scroll under its head past it.
  * True: a thread in it picked (gone to) */
 static bool card_body(cui_ctx *ui, const ui_project *p, float max_h) {
-    static const int group_name[CARD_GROUPS] = { TR_dock_card_failed, TR_dock_card_waiting, TR_dock_card_working, TR_dock_card_done };
-    int counts[CARD_GROUPS] = { p->sum_error, p->sum_waiting, p->sum_running, p->sum_review };
+    static const int group_name[CARD_GROUPS] = { TR_dock_card_failed, TR_dock_card_waiting, TR_dock_card_done, TR_dock_card_working };
+    int counts[CARD_GROUPS] = { p->sum_error, p->sum_waiting, p->sum_review, p->sum_running };
     time_t now = time(NULL);
     {
         card_head_paint h;
@@ -424,12 +419,11 @@ static bool card_body(cui_ctx *ui, const ui_project *p, float max_h) {
             memset(&rp, 0, sizeof rp);
             long long th = 0, when = 0;
             char kind = 0;
-            if (card_line(s, len, &th, &kind, &when, rp.title, sizeof rp.title) && kind == card_kind[g]) {
+            if (dock_sum_line(s, len, &th, &kind, &when, rp.title, sizeof rp.title) && kind == card_kind[g]) {
                 if (!rp.title[0]) yb_snprintf(rp.title, sizeof rp.title, "%s", TR(common_thread));
-                rp.group = g;
-                rp.now = kit_anim_time(ui);
-                card_time(g, when, now, rp.right, sizeof rp.right);
-                counting |= g == CARD_RUNNING && when > 0;
+                rp.state = ui_state_order[g];
+                dock_time(rp.state, when, now, rp.right, sizeof rp.right);
+                counting |= rp.state == TILE_RUNNING && when > 0;
                 cui_push_id_int(ui, (int)th);
                 rp.hovered = kit_hovering(ui, "card-row");
                 if (kit_painted(ui, "card-row", CUI_FILL, CUI_PX(CARD_ROW), paint_card_row, &rp, sizeof rp).clicked) {
@@ -593,16 +587,21 @@ bool ui_dock_test_card(void) { return R.card_seen; }
 #define HANDLE_DWELL 0.12      /* resting on the handle this long opens it (crossing the bar does not) */
 #define HANDLE_FAST 0.6f       /* points a millisecond: faster than this over the handle, crossing it */
 #define HANDLE_DOTS KIT_HANDLE_DOTS   /* a dot a project, in the Dock's order (the Nth dot is the Nth tile); past it "+N" */
-#define HANDLE_DOTS_NARROW 6   /* a status bar narrower than 600 */
+#define HANDLE_DOTS_NARROW 6   /* a status bar narrower than HANDLE_NARROW (what is at its right begins just past the middle), a message box than 600 */
+#define HANDLE_NARROW 1000.0f
 #define HANDLE_DOT_R KIT_HANDLE_DOT_R   /* a dot (12-11: 7 across, was 5: hard to see; ykit/dockbar.h) */
 #define HANDLE_STEP KIT_HANDLE_STEP     /* from one dot to the next */
 #define HANDLE_H 20.0f
 #define PANEL_MOST 1100.0f     /* the panel no wider */
 #define DOCK_EDGE 12.0f       /* the Dock kept this far inside the window's sides, centered over the handle */
 #define DOCK_GROW 28.0f       /* room above the Dock for a tile growing (40 x 1.6 = 64, 24 more, and its ring) */
+#define LIVE_CARD 40.0f        /* the live row's card over the strip, above the room a tile grows into: how high it is */
+#define LIVE_CHIPS 58.0f       /* its chips, from its left */
 #define DOCK_LEAVE 0.25        /* the pointer off the handle, the Dock and its card this long: it goes */
 #define DOCK_RISE 8.0f         /* coming up: from this far below */
-#define HANDLE_PING 0.9        /* a project starting to wait while the Dock is shut: a ring going out from the handle */
+#define HANDLE_PING 0.9        /* a project starting to wait while the Dock is shut: a ring going out from the handle; a thread done: a green one */
+#define DONE_SETTLE 0.4        /* one done is still to review this long after: the ring. The one being looked at is seen by then */
+#define HANDLE_MARK 13.0f      /* the panel's handle: a state's icon, then its number */
 #define HANDLE_BREATH_S 1.8    /* a running project's dot breathing (12-14): one breath */
 #define HANDLE_BREATH_FPS 30.0f
 #define NOTCH_H 16.0f          /* PREF_DOCK_AT composer: the handle as a notch on the message box's top edge */
@@ -613,9 +612,17 @@ static struct {
     double on_since, moved_at, ping_at;
     cui_vec2 last;
     int waiting_was;           /* every project's waiting count, last frame: a rise pings the handle */
+    unsigned dones_was;        /* M.dones last frame */
+    int review_was, review_base;   /* the threads to review last frame; before the one just done */
+    uint64_t frame;            /* the handle built last in */
+    double done_at;            /* when it was done; 0 none to look at again */
+    bool ping_done;            /* the ring is a done one's */
+    int done_pings;            /* self test: those since the last call */
+    int test_count[TILE_STATES], test_kinds, test_group;   /* self test: the handle as painted last */
     bool shown, opened;        /* self tests: the handle painted, the Dock open, last frame */
     int tiles;                 /* self test: tiles in the Dock last frame */
     float dock_w;              /* self test: the Dock's width as laid out */
+    cui_rect live_r;           /* the live row's card over the strip, w 0 none */
     cui_rect dock_r;           /* its rectangle, as laid out last frame (the pointer on it keeps it) */
     double build_ms;           /* self test: the longest build of the open Dock since the last call */
     int pings;                 /* self test: the handle's pings since the last call */
@@ -674,9 +681,12 @@ typedef struct {
     bool run[HANDLE_DOTS];     /* its project has a thread running: the dot breathes (12-14) */
     bool lit, notch;           /* notch: on the message box's top edge, a pill of its own under the dots */
     float fade, ping, breath;  /* breath 0..1, 1 still */
-    bool panel;                /* the panel's: a dot and a number for each state some project is in, not a dot a project */
-    int kinds, kind[4], count[4];
-    float at[4], wide;         /* each one's dot, from the handle's left; its width (0: by its dots) */
+    bool ping_done;            /* the ring: a thread done, not one waiting */
+    int group;                 /* the strip's: the project groups' most pressing state, a dot after the others; TILE_IDLE none */
+    bool group_run;
+    float group_at;
+    int kinds, kind[UI_STATES], count[UI_STATES];   /* the panel's: an icon and a number for each state something is in, not a dot a project */
+    float at[UI_STATES], wide; /* each one's icon's left, from the handle's; its width (0: by its dots) */
 } handle_paint;
 
 static handle_paint notch_paint;   /* the handle the layer paints on the message box (ui_dock_bottom's, this frame) */
@@ -692,22 +702,32 @@ static void paint_handle(cui_ctx *ui, cui_rect window, void *user) {
     const handle_paint *h = user;
     const kit_palette *p = kit_pal();
     kit_dock_handle k = { .r = h->r, .n = h->n, .more = h->more, .more_color = dot_color(p, h->more_state), .lit = h->lit, .notch = h->notch,
-                          .fade = h->fade, .ping = h->ping, .breath = h->breath };
+                          .fade = h->fade, .breath = h->breath };
     for (int i = 0; i < h->n && i < KIT_HANDLE_DOTS; i++) {
         k.dot[i] = dot_color(p, h->state[i]);
         k.dot_alpha[i] = h->state[i] == TILE_IDLE ? 0.55f : 1;
         k.run[i] = h->run[i];
     }
     kit_dock_handle_paint(ui, &k);
+    float cy = h->r.y + h->r.h / 2;
+    if (h->ping > 0 && h->ping < 1) {   /* the ring going out: something waits, or a thread is done */
+        cui_color c = kit_c(dot_color(p, h->ping_done ? TILE_REVIEW : TILE_WAITING));
+        c.a = (uint8_t)(c.a * 0.7f * (1 - h->ping) * h->fade);
+        float e = 10 * h->ping;
+        cui_draw_rect_border(ui, (cui_rect){ h->r.x - e, h->r.y - e, h->r.w + 2 * e, h->r.h + 2 * e }, CUI_CORNERS(h->r.h / 2 + e), (cui_color){ 0 }, c, 1.5f);
+    }
+    if (h->group != TILE_IDLE) {
+        cui_color c = kit_c(dot_color(p, h->group));
+        c.a = (uint8_t)(c.a * h->fade * (h->group_run ? 0.35f + 0.65f * h->breath : 1));
+        cui_draw_circle(ui, (cui_vec2){ h->r.x + h->group_at, cy }, HANDLE_DOT_R, c);
+    }
     for (int i = 0; i < h->kinds; i++) {
-        bool run = h->kind[i] == TILE_RUNNING;
-        cui_color c = kit_c(dot_color(p, h->kind[i])), num = kit_c(p->text_muted);
-        c.a = (uint8_t)(c.a * h->fade * (run ? 0.35f + 0.65f * h->breath : 1));
+        cui_color num = kit_c(p->text_muted);
         num.a = (uint8_t)(num.a * h->fade);
         char t[16];
         yb_snprintf(t, sizeof t, "%d", h->count[i]);
-        cui_draw_circle(ui, (cui_vec2){ h->r.x + h->at[i], h->r.y + h->r.h / 2 }, KIT_HANDLE_DOT_R, c);
-        cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ h->r.x + h->at[i] + 7, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT_SMALL, h->r.y, h->r.h) }, num, t, -1);
+        ui_state_icon(ui, h->kind[i], (cui_vec2){ h->r.x + h->at[i] + HANDLE_MARK / 2, cy }, HANDLE_MARK, h->fade);
+        cui_draw_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, (cui_vec2){ h->r.x + h->at[i] + HANDLE_MARK + 4, kit_text_top(ui, CUI_FONT_BODY, KIT_FONT_SMALL, h->r.y, h->r.h) }, num, t, -1);
     }
 }
 
@@ -750,16 +770,12 @@ void ui_dock_bottom(cui_ctx *ui, cui_rect bar) {
     }
     static const ui_project *list[UI_DOCK_PROJECTS];
     bool panel = dock_panel();
-    int n = panel ? 0 : dock_strip(list, UI_DOCK_PROJECTS), waiting = 0;
-    ui_space_sum every = { 0 };
-    for (int i = 0; i <= M.nspaces; i++) {
-        const ui_space_sum *s = &dock_sums()[i];
-        every.waiting += s->waiting; every.errors += s->errors; every.running += s->running; every.review += s->review;
-    }
-    waiting = every.waiting;   /* (every project's, whichever show) */
+    int n = panel ? 0 : dock_strip(list, UI_DOCK_PROJECTS);
+    ui_space_sum groups;   /* (project groups have no tile here, but what goes on in them is said) */
+    const ui_space_sum every = *dock_every(&groups);
     handle_paint h;
     memset(&h, 0, sizeof h);
-    int most = bar.w < 600 ? HANDLE_DOTS_NARROW : HANDLE_DOTS;
+    int most = bar.w < (notch ? 600 : HANDLE_NARROW) ? HANDLE_DOTS_NARROW : HANDLE_DOTS;
     for (int i = 0; i < n; i++) {
         const ui_project *p = list[i];
         ui_space_sum s = { p->sum_running, p->sum_waiting, p->sum_review, p->sum_error, 1 };
@@ -769,20 +785,33 @@ void ui_dock_bottom(cui_ctx *ui, cui_rect bar) {
     }
     h.more = n - h.n;
     if (panel) {   /* what the projects are at, added up; nothing: three quiet dots */
-        const int kind[4] = { TILE_ERROR, TILE_WAITING, TILE_RUNNING, TILE_REVIEW }, count[4] = { every.errors, every.waiting, every.running, every.review };
-        float x = 14;
-        for (int i = 0; i < 4; i++) {
-            if (!count[i]) continue;
+        float x = 10;
+        for (int i = 0; i < UI_STATES; i++) {
+            int count = ui_sum_state(&every, ui_state_order[i]);
+            if (!count) continue;
             char t[16];
-            yb_snprintf(t, sizeof t, "%d", count[i]);
-            h.kind[h.kinds] = kind[i]; h.count[h.kinds] = count[i]; h.at[h.kinds++] = x;
-            x += 7 + cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, t, -1).width + 12;
+            yb_snprintf(t, sizeof t, "%d", count);
+            h.kind[h.kinds] = ui_state_order[i]; h.count[h.kinds] = count; h.at[h.kinds++] = x;
+            x += HANDLE_MARK + 4 + cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, t, -1).width + 10;
         }
-        h.panel = true;
         if (!h.kinds) for (h.n = 0; h.n < 3; h.n++) h.state[h.n] = TILE_IDLE;
-        h.wide = h.kinds ? x - 2 : 0;
+        h.wide = h.kinds ? roundf(x) : 0;
+    } else {   /* the project groups', after the projects' */
+        h.group = tile_state(groups.running, groups.waiting, groups.review, groups.errors);
+        h.group_run = groups.running > 0;
     }
     float w = h.wide > 0 ? h.wide : 20 + h.n * HANDLE_STEP + (h.more ? 28 : 0);
+    if (h.group != TILE_IDLE) {   /* a dot more, a little apart */
+        float x = 10 + h.n * HANDLE_STEP + 4;
+        char t[16];
+        yb_snprintf(t, sizeof t, "+%d", h.more);
+        if (h.more) x += cui_measure_text(ui, CUI_FONT_BODY, KIT_FONT_SMALL, t, -1).width + 6;
+        h.group_at = x + HANDLE_DOT_R;
+        w = roundf(x + 2 * HANDLE_DOT_R + 11);
+    }
+    memset(B.test_count, 0, sizeof B.test_count);
+    for (int i = 0; i < h.kinds; i++) B.test_count[h.kind[i]] = h.count[i];
+    B.test_kinds = h.kinds; B.test_group = h.group != TILE_IDLE ? h.group : -1;
     if (notch) h.r = (cui_rect){ roundf(bar.x + (bar.w - w) / 2), roundf(bar.y - NOTCH_H / 2), w, NOTCH_H };
     else h.r = (cui_rect){ roundf(bar.x + (bar.w - w) / 2), roundf(bar.y + (bar.h - HANDLE_H) / 2), w, HANDLE_H };
     h.fade = fade;
@@ -797,9 +826,9 @@ void ui_dock_bottom(cui_ctx *ui, cui_rect bar) {
     if (!focused && B.open && !B.dialog && now - B.blur_since > BLUR_GRACE) dock_shut();
     else if (!focused && B.open) cui_request_wakeup(ui, (float)(BLUR_GRACE - (now - B.blur_since)) + 0.01f);
     /* running projects' dots breathe, while the window is in front and animations are on */
-    bool breathing = false;
+    if (panel) ui_counts_wake(ui, &every);   /* (its arc turns) */
+    bool breathing = h.group_run;
     for (int i = 0; i < h.n; i++) breathing |= h.run[i];
-    breathing |= h.panel && every.running > 0;
     if (breathing && kit_motion_on()) {   /* (away: where it was) */
         h.breath = 0.5f - 0.5f * cosf((float)(2 * 3.14159265 * fmod(kit_anim_time(ui), HANDLE_BREATH_S) / HANDLE_BREATH_S));
         kit_wake_anim(ui, HANDLE_BREATH_FPS);
@@ -820,10 +849,12 @@ void ui_dock_bottom(cui_ctx *ui, cui_rect bar) {
     if (B.open) {
         cui_rect d = B.dock_r;
         if (d.w > 0) d = (cui_rect){ d.x - 8, d.y - (panel ? 8 : DOCK_GROW), d.w + 16, d.h + (panel ? 8 : DOCK_GROW) };
-        bool pointer_on = focused && (over || in_rect(m, d) || in_rect(m, B.card_r) || dockhint_has(m));
+        cui_rect lr = B.live_r;   /* (the live row's card, down to the strip) */
+        if (lr.w > 0) lr = (cui_rect){ lr.x - 8, lr.y - 8, lr.w + 16, lr.h + 8 + DOCK_GROW };
+        bool pointer_on = focused && (over || in_rect(m, d) || in_rect(m, lr) || in_rect(m, B.card_r) || dockhint_has(m));
         bool released = B.dialog && !ui_project_dialog_open();   /* (its button's click, its Esc: not the Dock's) */
         if (released) { B.dialog = false; dock_stick(); }
-        bool held = B.menu_was || B.dialog || released || dock_held() || dock_dropped() || (panel && dockpanel_busy());   /* (a tile dragged out past it: kept until let go) */
+        bool held = B.menu_was || docklive_busy() || B.dialog || released || dock_held() || dock_dropped() || (panel && dockpanel_busy());   /* (a tile dragged out past it: kept until let go) */
         if (pointer_on) B.met = true;
         bool typing = panel && dockpanel_has_esc();   /* (its filter: Esc empties it first) */
         if (pointer_on || held || typing || (B.sticky && !B.met)) B.out_since = 0;
@@ -834,9 +865,22 @@ void ui_dock_bottom(cui_ctx *ui, cui_rect bar) {
         if (B.open && !held && !pointer_on && cui_mouse_clicked(ui, CUI_MOUSE_LEFT)) dock_shut();
     }
     /* a project starting to wait while it is shut: the handle pings once */
-    if (waiting > B.waiting_was && !B.open && kit_motion_on()) { B.ping_at = now; B.pings++; }
-    B.waiting_was = waiting;
-    if (B.ping_at > 0 && now - B.ping_at < HANDLE_PING) { h.ping = (float)((now - B.ping_at) / HANDLE_PING); cui_request_wakeup(ui, 0); }
+    if (every.waiting > B.waiting_was && !B.open && kit_motion_on()) { B.ping_at = now; B.ping_done = false; B.pings++; }
+    B.waiting_was = every.waiting;
+    /* a thread done: a green one, once it is sure nobody is looking at it (its end seen takes it off the count again) */
+    if (B.frame + 1 < cui_frame_count(ui)) { B.dones_was = M.dones; B.review_was = every.review; B.done_at = 0; }   /* (the handle back after a while away: what was done meanwhile is old) */
+    B.frame = cui_frame_count(ui);
+    if (M.dones > B.dones_was && !B.done_at) { B.done_at = now; B.review_base = B.review_was; }
+    B.dones_was = M.dones;
+    if (B.done_at && now - B.done_at >= DONE_SETTLE) {
+        B.done_at = 0;
+        if (every.review > B.review_base && !B.open && kit_motion_on()) {
+            B.done_pings++;
+            if (!B.ping_at || now - B.ping_at >= HANDLE_PING) { B.ping_at = now; B.ping_done = true; }   /* (one that waits says more) */
+        }
+    } else if (B.done_at) cui_request_wakeup(ui, (float)(DONE_SETTLE - (now - B.done_at)) + 0.01f);
+    B.review_was = every.review;
+    if (B.ping_at > 0 && now - B.ping_at < HANDLE_PING) { h.ping = (float)((now - B.ping_at) / HANDLE_PING); h.ping_done = B.ping_done; cui_request_wakeup(ui, 0); }
     h.lit = over || B.open;
     if (notch) { notch_paint = h; B.notch = true; }   /* (the layer paints it: under the menus and dialogs over the message box) */
     else cui_paint_overlay(ui, paint_handle, &h, sizeof h);
@@ -922,6 +966,8 @@ void ui_dock_layer(cui_ctx *ui) {
         if (t <= 0.002f) { B.dock_r = (cui_rect){ 0 }; B.card_r = (cui_rect){ 0 }; B.menu_was = false; }
         if (B.card_for) cui_popover_close(ui, "dock-bottom-card");
         B.card_for = 0;
+        docklive_closed(ui);
+        B.live_r = (cui_rect){ 0 };
         if (was_menu) cui_popover_close(ui, "dock-own");   /* (gone under its menu: another layout. Left open, a dialog would not take Esc) */
         dockpanel_side(ui, ui_dock_mode(ui) == UI_DOCK_RAIL ? ui_dock_rail_width(ui) : 0);
         if (!B.notch) return;
@@ -952,6 +998,23 @@ void ui_dock_layer(cui_ctx *ui) {
             if (left > vw - DOCK_EDGE - dw) left = vw - DOCK_EDGE - dw;
             if (left < DOCK_EDGE) left = DOCK_EDGE;
         }
+        /* the live row over the strip: a card of its own, centered as the strip is (in the panel it is the panel's) */
+        float lk = up && !panel ? docklive_shown(ui) : 0;
+        B.live_r = (cui_rect){ 0 };
+        if (lk > 0.002f && B.dock_r.h > 0) {
+            float lw = roundf(LIVE_CHIPS + docklive_layout(ui, vw - 2 * DOCK_EDGE - LIVE_CHIPS - 10) + 10), up_by = B.bottom - DOCK_RISE * (1 - t) + B.dock_r.h + DOCK_GROW;
+            float lx = roundf(fmaxf(DOCK_EDGE, fminf(B.mid - lw / 2, vw - DOCK_EDGE - lw)));
+            B.live_r = (cui_rect){ lx, cui_viewport_size(ui).y - roundf(up_by) - LIVE_CARD, lw, LIVE_CARD };
+            cui_box(ui, .width = CUI_FILL, .height = CUI_FILL, .align = CUI_ALIGN_START, .justify = CUI_JUSTIFY_END, .pad_left = lx, .pad_bottom = roundf(up_by), .opacity = fmaxf(0.01f, t * lk)) {
+                cui_push_disabled(ui, !B.open);
+                cui_box(ui, .dir = CUI_STACK, .width = CUI_PX(lw), .height = CUI_PX(LIVE_CARD)) {
+                    cui_canvas_ex(ui, "dock-live-card", CUI_PX(lw), CUI_PX(LIVE_CARD), paint_panel, NULL, 0, &(cui_canvas_opts){ .unclipped = true });
+                    cui_box(ui, .width = CUI_PX(lw), .height = CUI_PX(LIVE_CARD), .justify = CUI_JUSTIFY_CENTER)
+                        if (docklive_build(ui, lw, 14, LIVE_CHIPS, false)) shut = true;
+                }
+                cui_pop_disabled(ui);
+            }
+        }
         if (up)
         cui_box(ui, .width = CUI_FILL, .height = CUI_FILL, .align = dw > 0 ? CUI_ALIGN_START : CUI_ALIGN_CENTER, .justify = CUI_JUSTIFY_END,
                 .pad_left = left, .pad_bottom = roundf(B.bottom - DOCK_RISE * (1 - t)), .opacity = t) {
@@ -981,8 +1044,11 @@ void ui_dock_layer(cui_ctx *ui) {
         }
     }
     if (!up) return;
+    if (docklive_list(ui)) shut = true;
     if (B.open && B.dock_r.w > 0) {
-        dockhint_at(B.dock_r, false);
+        cui_rect all = B.dock_r;   /* (the hint stands over the live row's card too) */
+        if (B.live_r.w > 0) { all.h += all.y - B.live_r.y; all.y = B.live_r.y; }
+        dockhint_at(all, false);
         dock_put_area(panel ? B.dock_r : (cui_rect){ B.dock_r.x - 16, B.dock_r.y - DOCK_GROW, B.dock_r.w + 32, B.dock_r.h + DOCK_GROW + 24 }, false, panel);
     }
     /* the strip's own part right clicked (between the tiles, its edges) */
@@ -1030,6 +1096,8 @@ cui_rect ui_dock_test_rect(void) { return B.dock_r; }
 bool ui_dock_test_bottom_card(void) { return B.card_seen; }
 double ui_dock_test_build_ms(void) { double v = B.build_ms; B.build_ms = 0; return v; }
 int ui_dock_test_pings(void) { int n = B.pings; B.pings = 0; return n; }
+int ui_dock_test_dones(void) { int n = B.done_pings; B.done_pings = 0; return n; }
+int ui_dock_test_handle(int count[TILE_STATES], int *group) { memcpy(count, B.test_count, sizeof B.test_count); *group = B.test_group; return B.test_kinds; }
 int ui_dock_test_menu_kept(void) { int n = B.menu_kept; B.menu_kept = 0; return n; }
 int ui_dock_test_drags(void) { return dock_test_drags(); }
 bool ui_dock_test_notch(cui_rect *r) { if (r) *r = B.notch ? notch_paint.r : (cui_rect){ 0 }; return B.notch; }

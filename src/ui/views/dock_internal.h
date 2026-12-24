@@ -5,7 +5,8 @@
 #define UI_DOCK_INTERNAL_H
 #include "ui/ui_internal.h"
 #include "ui/views/dockdrop.h"
-#include "ui/views/threadlist_internal.h"   /* ui_paint_counts: a project's marks, the same as the list's */
+#include "ui/views/threadlist_internal.h" 
+#include "ui/views/statemark.h"
 #include <ykit/tilefx.h>
 
 #define UI_DOCK_PROJECTS TILE_KEYS                         /* projects shown; past it they are not (the thread list has them all) */
@@ -19,6 +20,7 @@ const ui_space_sum *dock_sums(void);                       /* ui_space_sums, onc
 
 /* ---- tiles (dock.c) ---- */
 void dock_tile(cui_ctx *ui, const ui_project *p, kit_tile *t, bool hovered, cui_color under);         /* its animations noted too */
+void dock_plain_tile(cui_ctx *ui, const ui_project *p, kit_tile *t, cui_color under);   /* its picture or letters alone, no state, no animation */
 void dock_space_tile(cui_ctx *ui, int64_t space, kit_tile *t, bool hovered, cui_color under);         /* a space as one tile (0: those in none) */
 bool dock_current(const ui_project *p);   /* marked: the current project; with a project group in front, each of its members (the Dock does not change with it, it says who is in) */
 int dock_project_menu(cui_ctx *ui, const ui_project *p);   /* UI_PICKED_* */
@@ -45,6 +47,21 @@ bool dock_dropped(void);                                   /* one let go this fr
 bool dock_gap(bool space, int64_t id);                     /* its place kept empty: it is painted at the pointer, or on its way back */
 bool dock_over(int kind, int64_t space);                   /* a project let go now: DROP_* there */
 int dock_test_drags(void);                                 /* drops that did something, since the last call */
+
+/* ---- what the projects are at (dock.c; the sums dockdrag.c) ---- */
+const ui_space_sum *dock_every(ui_space_sum *groups);      /* all of them added up, the project groups' too (and theirs alone), once a frame's dock_frame */
+bool dock_sum_line(const char *s, size_t len, long long *thread, char *kind, long long *when, char *title, size_t cap);   /* a line of sum_list */
+void dock_time(int state, long long when, time_t now, char *out, size_t cap);   /* running: 03:25, 1:02:07; else how long ago */
+
+/* ---- the live row (docklive.c): over the panel's rows, or in a card over the strip ---- */
+#define DOCKLIVE_ROW 34.0f
+#define DOCKLIVE_SEP 9.0f                                  /* the line under it, in the panel */
+float docklive_shown(cui_ctx *ui);                         /* 0..1: something goes on (first in a frame) */
+float docklive_layout(cui_ctx *ui, float room);            /* its chips in a line `room` wide at most; how wide they are */
+bool docklive_build(cui_ctx *ui, float w, float title_x, float chips_x, bool line);   /* true: gone to a thread */
+bool docklive_list(cui_ctx *ui);                           /* the list behind "+N", in the window's scope; true: gone to a thread */
+bool docklive_busy(void);                                  /* that list is open: the Dock stays */
+void docklive_closed(cui_ctx *ui);
 
 /* ---- the panel (dockpanel.c): one, wherever it shows ---- */
 typedef struct { bool side; float width, room, wide; } dockpanel_at;   /* width: the most it may take across; room: the most it may be high;

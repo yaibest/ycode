@@ -381,6 +381,7 @@ typedef struct {
 typedef struct {
     ui_project *projects;
     int nprojects;
+    unsigned dones;               /* times a project's count of threads to review went up (its first summary not one): the Dock's handle */
     ui_thread **threads;          /* newest first */
     int nthreads;
     ui_thread **subs;             /* sub-agents' own conversations (EV_THREAD with a parent): not threads of the list */
