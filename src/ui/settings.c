@@ -90,6 +90,7 @@ static ui_pref_def defs[PREF_COUNT] = {   /* const but for init: the self tests'
     [PREF_TRANSLATE_SEND] = { "translation.send", PREF_SWITCH, 0, 0, 1, NULL },     /* the core reads it (agent/sendtr.c) */
     [PREF_UI_ZOOM] = { "ui.zoom", PREF_CHOICE, 2, 0, UI_ZOOMS - 1, zooms },
     [PREF_BOTS] = { "bots.enabled", PREF_SWITCH, 0, 0, 1, NULL },
+    [PREF_THREADS_SHOWN] = { "threads.shown", PREF_NUMBER, 3, 1, 20 },
     [PREF_FILE_PICKER] = { "files.picker", PREF_CHOICE, 0, 0, 1, pickers },   /* the core reads it too (core/bot/bot.c yc_bots_on) */
 };
 

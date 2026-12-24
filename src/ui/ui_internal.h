@@ -1150,7 +1150,6 @@ void ui_sidebar_test_project_query(const char *q);
 cui_rect ui_thread_list_test_switch(void);
 bool ui_thread_list_test_choices(void);                 /* its menu open */
 cui_rect ui_thread_list_test_view(float *scrolled);                /* where its rows show */
-int ui_thread_list_test_grown(void);                    /* projects left still with the current one's rows */
 int ui_activity_test(cui_rect *part, cui_rect *head, int *rows_built, int *made_n);
 bool ui_activity_test_has(int64_t thread, char *kind);
 cui_rect ui_conversation_test_project(void);            /* chat.c: the project's name under the page's title */

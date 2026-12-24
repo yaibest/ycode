@@ -47,7 +47,6 @@ space-put-none = 不放
 space-empty = 还没有项目
 space-add-tip = 添加项目、新建空间
 space-locate = 在会话列表里找到它
-threads-all-of-project = 全部会话
 
 ## 动态：每个空间里等你、出错、运行、待验收的会话（views/activity.c）
 
