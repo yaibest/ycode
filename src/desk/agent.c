@@ -11,6 +11,7 @@
 #include "yremote/base/ident.h"
 #include "yremote/host/source.h"
 #include "yremote/service/granted.h"
+#include "yremote/service/user_host.h"
 #include <yyjson.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -20,10 +21,19 @@
 #endif
 
 /* ycode as libyremote names a program (yremote/base/ident.h): the service's name and folder (the Windows service mode,
- * plan 19 D6), launchd's labels, the system dialogs' title */
-static const yr_ident ycode_desk_ident = { "ycode-desk", "YCode", "dev.ycode.desk", "ycode\\desk" };
+ * plan 19 D6), launchd's labels, the system dialogs' title; user_host: `ycode --user-host` (ui/main.c), the process with
+ * the person's own rights that the engine starts for the files and the clipboard's images and files */
+static const yr_ident ycode_desk_ident = { "ycode-desk", "YCode", "dev.ycode.desk", "ycode\\desk", 1 };
 
 void yc_desk_ident_set(void) { yr_ident_set(&ycode_desk_ident); }
+
+int yc_desk_user_host_main(int argc, char **argv) {
+#ifndef _WIN32
+    signal(SIGPIPE, SIG_IGN);
+#endif
+    yc_desk_ident_set();
+    return yr_user_host_main(argc, argv);
+}
 
 int yc_desk_agent_main(void) {
 #ifndef _WIN32

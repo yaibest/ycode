@@ -8,8 +8,9 @@
  *   ycode --service                    the service (the service manager starts it)
  *   ycode --agent --dir D --pipe P     its session process (the service starts it)
  *   ycode --desk-service-install       as an administrator: the folder locked to the system, the platform's
- *                                      "yremote" config and the desk's port copied there, the service and its
- *                                      firewall rule
+ *                                      "yremote" config and the desk's port copied there, the program copied to
+ *                                      %ProgramFiles%\YCode when anyone may change it where it is, the service
+ *                                      and its firewall rule
  *   ycode --desk-service-uninstall     as an administrator: both gone (the folder kept: the same identity again) */
 #include "desk/desk.h"
 #include "base/util.h"
@@ -17,6 +18,7 @@
 #include "os/fs.h"
 #include "yremote/base/ident.h"
 #include "yremote/os/files.h"
+#include "yremote/os/progdir.h"
 #include "yremote/os/spawn.h"
 #include "yremote/os/svc.h"
 #include "yremote/service/conf.h"
@@ -100,7 +102,7 @@ int yc_desk_service_main(int argc, char **argv) {
     yc_desk_ident_set();
     yr_conf_service_dir(svc_dir_buf, sizeof svc_dir_buf);
     const char *cmd = argv[1];
-    char err[256] = "", self[1024] = "";
+    char err[256] = "", self[1024] = "", prog[1100] = "";
     if (!strcmp(cmd, "--service")) {
         signal(SIGINT, on_signal);
         signal(SIGTERM, on_signal);
@@ -160,18 +162,27 @@ int yc_desk_service_main(int argc, char **argv) {
         }
         if (yr_dir_lock_system(svc_dir_buf) != 0) { fprintf(stderr, "ycode: cannot make %s for the system only\n", svc_dir_buf); return 1; }
         copy_user(svc_dir_buf);
-        if (!yr_self_path(self, sizeof self) || !yr_svc_install(YC_DESK_SERVICE, "YCode remote desktop", self, err, sizeof err)) {
+        /* (it runs as SYSTEM: from where only an administrator can change the program. Installed for one person, ycode is
+         * in their own folder: a copy of it in %ProgramFiles%\YCode, refreshed when this is run again) */
+        bool again = yr_svc_installed(YC_DESK_SERVICE);
+        if (!yr_self_path(self, sizeof self) || !yr_prog_install(self, prog, sizeof prog, err, sizeof err) ||
+            !yr_svc_install(YC_DESK_SERVICE, "YCode remote desktop", prog, self, err, sizeof err)) {
             fprintf(stderr, "ycode: cannot install the service: %s\n", err);
             return 1;
         }
-        if (!yr_firewall_allow("YCode remote desktop", self, err, sizeof err)) fprintf(stderr, "ycode: the firewall rule: %s\n", err);
+        if (again && !yr_svc_restart(YC_DESK_SERVICE, err, sizeof err)) fprintf(stderr, "ycode: restart the service: %s\n", err);   /* (the new program) */
+        if (!yr_firewall_allow("YCode remote desktop", prog, err, sizeof err)) fprintf(stderr, "ycode: the firewall rule: %s\n", err);
         printf("ycode: the remote desktop's service is installed (%s)\n", svc_dir_buf);
         return 0;
 #endif
     }
     if (!strcmp(cmd, "--desk-service-uninstall")) {
         if (!yr_svc_uninstall(YC_DESK_SERVICE, err, sizeof err)) { fprintf(stderr, "ycode: cannot uninstall the service: %s\n", err); return 1; }
-        if (yr_self_path(self, sizeof self)) yr_firewall_remove("YCode remote desktop", self);
+        if (yr_self_path(self, sizeof self)) {
+            yr_firewall_remove("YCode remote desktop", self);   /* (installed before the copy was: this program's own) */
+            if (yr_prog_copy_path(self, prog, sizeof prog)) yr_firewall_remove("YCode remote desktop", prog);
+        }
+        yr_prog_uninstall();   /* (the copy, when there is one) */
         printf("ycode: the remote desktop's service is uninstalled (its folder %s kept)\n", svc_dir_buf);
         return 0;
     }

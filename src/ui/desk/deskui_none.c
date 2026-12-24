@@ -9,9 +9,9 @@ void ui_desk_frame_end(cui_ctx *ui) { (void)ui; }
 void ui_desk_event(const yc_msg *m) { (void)m; }
 bool ui_desk_shown(void) { return false; }
 void ui_desk_toggle(void) {}
+void ui_desk_leave(void) {}
 bool ui_desk_can_toggle(void) { return false; }
 int ui_desk_count(void) { return 0; }
-void ui_desk_section(cui_ctx *ui, kit_stack_section *s) { (void)ui; *s = (kit_stack_section){ .look = KIT_SEC_TITLE, .shown_id = "desk-shown", .hidden = true }; }
 void ui_desk_list(cui_ctx *ui) { (void)ui; }
 void ui_desk_split(cui_ctx *ui, kit_split_opts *o) {
     (void)ui;
@@ -20,6 +20,7 @@ void ui_desk_split(cui_ctx *ui, kit_split_opts *o) {
 }
 void ui_desk_page(cui_ctx *ui) { (void)ui; }
 bool ui_desk_test_ready(void) { return false; }
+cui_rect ui_desk_test_area(void) { return (cui_rect){ 0 }; }
 int ui_desk_test_live(void) { return 0; }
 int ui_desk_viewers(void) { return 0; }
 void ui_desk_viewers_menu(cui_ctx *ui, const char *id, cui_rect anchor) { (void)ui; (void)id; (void)anchor; }

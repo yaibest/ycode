@@ -15,6 +15,7 @@
  * sections; 5 rows for the current project, 2 for the others, those with something to see first; and in the waiting group's
  * place the activity at the foot (activity.c), always every space's. */
 #include "ui/ui_internal.h"
+#include "ui/desk/desk.h"
 #include "ui/spaces.h"
 #include "ui/trees.h"
 #include "proto/trees.h"
@@ -535,7 +536,7 @@ bool ui_thread_row(cui_ctx *ui, ui_thread *t, int group, const char *place, time
     rp.running = row_running(t);
     rp.mark = ui_thread_waits(t) ? 2 : rp.running ? 0 : t->status == TH_ERROR ? 3 : t->worktree ? 4 : 0;
     rp.now = kit_anim_time(ui);
-    rp.selected = M.selected == t->id;
+    rp.selected = M.selected == t->id && !ui_desk_shown();   /* (the remote desktop in front: its row has the mark; this one's click comes back) */
     rp.chip = ui_thread_waits(t) && !two;
     rp.review = !two && to_review(t);
     rp.review_problems = rp.review && t->review.problems > 0;
@@ -565,7 +566,7 @@ bool ui_thread_row(cui_ctx *ui, ui_thread *t, int group, const char *place, time
     cui_box(ui, .dir = CUI_STACK, .width = CUI_FILL, .height = CUI_PX(h)) {
         cui_canvas_result r = kit_painted(ui, "row", CUI_FILL, CUI_PX(h), paint_row, &rp, sizeof rp);
         if (nrows_now < TEST_ROWS) rows_now[nrows_now++] = (test_row){ t->id, group, r.rect };
-        if (group == UI_ROW_LIST && rp.selected) { selected_built = true; if (anchor_now) cui_scroll_anchor(ui, cui_make_id(ui, "row")); }
+        if (group == UI_ROW_LIST && M.selected == t->id) { selected_built = true; if (anchor_now) cui_scroll_anchor(ui, cui_make_id(ui, "row")); }
         if (rp.hovered && !menu_open) { hot_next.thread = t->id; hot_next.group = group; hot_next.r = r.rect; }
         if (r.clicked || test_open == t->id) {
             test_open = 0;

@@ -20,7 +20,7 @@ DPORT=$PORT
 mkdir -p "$D/remote"
 printf '{"enabled":true,"direct_port":%d,"direct_host":"127.0.0.1","psk":"%s"}\n' "$((DPORT - 1))" "$(openssl rand -hex 32)" > "$D/remote/host.json"
 chmod 600 "$D/remote/host.json"   # (remote on: the desk agent runs only then)
-env YCODE_DATA_DIR="$D" YCODE_DESK_TEST_SOURCE=1 YCODE_TRAY_TEST="$W/tray.txt" YCODE_CORE_LINGER=30 "$B/ycode" --core > "$W/core.out" 2>&1 &
+env YCODE_DATA_DIR="$D" YREMOTE_NO_CLIP=1 YREMOTE_FILES_DIR="$W/recv" YCODE_DESK_TEST_SOURCE=1 YCODE_TRAY_TEST="$W/tray.txt" YCODE_CORE_LINGER=30 "$B/ycode" --core > "$W/core.out" 2>&1 &
 CORE=$!
 cleanup() { kill $CORE 2>/dev/null; }   # (its agent ends with it: its input closes)
 trap cleanup EXIT
@@ -44,6 +44,9 @@ tok=$(field token "$g"); port=$(field port "$g"); psk=$(field psk "$g"); perms=$
 view --grant "$tok"; decoded; check "the viewer with it decodes pictures" $?
 view --grant "$tok"; ! decoded; check "the same grant again is refused" $?
 view; ! decoded; check "no grant is refused" $?
+g=$(ask full); tok=$(field token "$g")   # (a file goes through `ycode --user-host`, started by the agent)
+head -c 300000 /dev/urandom > "$W/up.bin"
+view --grant "$tok" --send "$W/up.bin"; cmp -s "$W/up.bin" "$W/recv/up.bin"; check "a file sent to it arrives (the user's process)" $?
 g=$(ask view); [ "$(field perms "$g")" = 1 ]; check "a view client's grant sees only" $?
 # the tray (in the core's process; its menu as text, YCODE_TRAY_TEST): the mark while viewed, "disconnect them all" from it
 g=$(ask full); tok=$(field token "$g")

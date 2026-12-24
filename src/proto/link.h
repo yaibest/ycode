@@ -61,6 +61,7 @@ int yc_askpass_main(const char *endpoint, const char *question);   /* core/ssh/a
 int yc_remote_cli(int argc, char **argv);   /* core/remote/cli.c: `ycode remote …` */
 int yc_remote_host_main(void);           /* core/remote/host.c: `ycode --remote-host`, the remote host's helper (YCODE_NPF builds) */
 int yc_desk_agent_main(void);            /* desk/agent.c: `ycode --desk-agent`, the remote desktop's host (YC_HAVE_DESK builds, plan 19) */
+int yc_desk_user_host_main(int argc, char **argv);   /* ... `ycode --user-host`: the files' process beside it, started by it */
 int yc_desk_service_main(int argc, char **argv);   /* desk/service.c: --service, --agent, --desk-service-install/-uninstall; -1 not one */
 
 #endif

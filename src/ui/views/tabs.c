@@ -9,6 +9,7 @@
  * it, the close button 16 wide 6 from the right), 80 to 180; the current one
  * filled, the others plain with a 14 high divider between two of them. */
 #include "ui/ui_internal.h"
+#include "ui/desk/desk.h"
 #include <ykit/tabs.h>
 
 #define TAB_GROW 0.15   /* a new tab growing in: Winc's TAB_SLIDE */
@@ -205,6 +206,7 @@ void ui_tab_open_thread(int64_t thread) {
 
 void ui_tab_open_file(int64_t root, const char *path, bool preview) {
     if (!root || !path) return;
+    ui_desk_leave();
     ui_picker_note_opened(path);   /* quick open lists it first next time */
     int i = find_tab(TAB_FILE, 0, root, path);
     if (i >= 0) { if (!preview) M.tabs[i].preview = false; }
@@ -224,6 +226,7 @@ void ui_tab_open_diff(int64_t thread, int64_t root) {
     ui_thread *t = model_thread(thread);
     if (t) root = t->root;
     if (!root) return;
+    ui_desk_leave();
     int i = find_tab(TAB_DIFF, t ? thread : 0, root, NULL);
     if (i < 0) i = add_tab(TAB_DIFF, t ? thread : 0, root, NULL, false);
     ui_tab_activate(i);

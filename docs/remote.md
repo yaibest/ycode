@@ -328,16 +328,21 @@ Linux 上的无界面 core（计划第 0 步要先验证的）：2026-12-13 在 
 
 | 文件 | 做什么 |
 |---|---|
-| `src/ui/desk/deskui.c` | libyremote 的 `yr_desk`（控制页）在 ycode 里：`RK_DESK` 决定侧栏的“远程桌面”区出不出现、能不能打开；打开时向当前环境的 core 发 `CMD_DESK_OPEN`，`EV_DESK` 来了按环境的路线拼出查看端的配置（平台：环境所在平台的配置 + 号码 + 配对码；直连：环境的地址 + give 的端口和 psk；平台环境退回它的离线直连地址），交给 `yr_desk_open`；`yr_desk_host` 的钩子：标题用环境名、`renew`（重开、另一块屏、走中转）再要一张凭据 |
-| `src/ui/layout/presets.c` | 三种布局都多一个区（`desk_section`，在 Bots 上面）和一个 split（`ui_desk_split`：控制页 `over` 盖在主内容上，主内容淡出；终端在它下面照旧） |
-| `src/ui/desk/deskui_none.c` | 没有 libyremote 的构建：什么都不做，区不出现 |
+| `src/ui/desk/deskui.c` | libyremote 的 `yr_desk`（控制页）在 ycode 里：`RK_DESK` 决定侧栏的“打开远程桌面”那一行出不出现、能不能打开（没有区标题，2026-12-24 用户要求）；连上后换成会话的一行；打开时向当前环境的 core 发 `CMD_DESK_OPEN`，`EV_DESK` 来了按环境的路线拼出查看端的配置（平台：环境所在平台的配置 + 号码 + 配对码；直连：环境的地址 + give 的端口和 psk；平台环境退回它的离线直连地址），交给 `yr_desk_open`；`yr_desk_host` 的钩子：标题用环境名、`renew`（重开、另一块屏、走中转）再要一张凭据 |
+| `src/ui/layout/presets.c` | 三种布局的侧栏都多一行（`desk_list`，在 Bots 上面）和一个 split（`ui_desk_split`：控制页 `over` 盖在主内容上，主内容淡出；终端在它下面照旧） |
+| `src/ui/desk/deskui_none.c` | 没有 libyremote 的构建：什么都不做，那一行不出现 |
 | `src/core/term/termhost.c` | `YC_ROOT_HOME`（-1）：主目录的终端，控制页在前面时 `ui_term_root()` 给它；没有运行配置，不随项目回收 |
 
 - **画面的高度**：控制页按 `ui_main_card_h`（`chrome.c` 的终端 split 算出的主卡片高度）建，不用自己盒子上一帧的高度：画面的盒子会把父级撑大，一帧比一帧高（第一次做时状态栏被挤出窗口）。
+- **回到会话**（2026-12-24）：标题栏最右边的 ×（库的 `yr_desk_host.leave`，第 2 版的钩子）收起控制页，连接保留；在侧栏点会话、新会话、项目、文件或改动，前进后退，点系统通知，也都先收起它（`ui_desk_leave`，在 `ui_select_thread`、`ui_show_draft`、`ui_tab_open_file`、`ui_tab_open_diff` 这几个入口里；新加的“去看主内容”的入口要照做）。控制页在前面时，选中的底色在远程桌面那一行上，会话行不画选中。侧栏里不再有“回到会话”一行。
+- **圆角**：控制页的底是 `KIT_RADIUS_CARD`，但标题栏的线、深色的底和画面本身是按矩形裁的，所以 `paint_corners` 在四角盖一层窗口的底色（一圈内缘是圆角的边框，只有四角露在裁剪区里）。
 - **键盘**：`main.c` 装了 CUI 的 key hook（`ui_desk_key`），画面拿着键盘时先给库；⌃⌥⌘ 交回本机（库里）。⌘⇧D（`UI_K_DESK`，可在设置里改）在控制页和会话之间来回，命令面板有同一项。
 - **凭据不绑公钥**：查看端的 libnpf 节点在 `yr_viewer_open` 里才建，要凭据时还不知道它的公钥，`CMD_DESK_OPEN` 的 s1 现在是空（任何公钥）。凭据只经这个环境自己的加密连接交给这个窗口，一次性、60 s。
 - **收到的文件**落在这台电脑的“下载”（库的默认）。
-- 测试：`tests/desk-ui-check.sh`（`tests/run.sh` 跑 A、C 两种布局）：主机的数据目录开远程、允许远程桌面（测试画面源），窗口的自测 `YCODE_SELFTEST_DESK=direct:…` 切过去、打开、画面 live、终端 `pwd` 是主目录、回会话、再打开、切回本机会话结束；截图 `desk-section`、`desk-page`、`desk-terminal`、`desk-back`。`DESK_LAYOUT=2` 是工作台，`YCODE_WINDOW=1100x600` 小窗口（都看过）。
+- **传文件的进程**（libyremote `4d48a37`，2026-12-24）：被控端的文件和剪贴板里的图片、文件由单独的进程 `ycode --user-host` 收发（`yc_desk_user_host_main`，引擎自己起，没人连着 1 分钟后退出；Windows 服务模式下它用登录用户的权限，不是 SYSTEM）。`yr_ident.user_host` 必须是 1，否则引擎不再提供文件。`tests/desk-check.sh` 发一个文件查它。
+- **库里有、ycode 没开的功能**：文件页、远程桌面里的终端、端口映射、截图录像、重启关机（`YR_DESK_F_FILES` … `_POWER`）。它们要的权限（`YR_PERM_TOOLS`）不在凭据的 63 里，要开先定被控端怎么授权；终端和文件 ycode 在这个环境里本来就有。
+- **被控时屏幕上有标记**：新版引擎在被控电脑的屏幕顶边显示一小条“谁正在操作”，点开可以收回权限或断开；用测试画面源时不显示。
+- 测试：`tests/desk-ui-check.sh`（`tests/run.sh` 跑 A、C 两种布局）：主机的数据目录开远程、允许远程桌面（测试画面源），窗口的自测 `YCODE_SELFTEST_DESK=direct:…` 切过去、打开、画面 live、终端 `pwd` 是主目录、点 × 回会话、再打开、选会话直接回去、切回本机会话结束；截图 `desk-section`、`desk-page`、`desk-terminal`、`desk-back`。`DESK_LAYOUT=2` 是工作台，`YCODE_WINDOW=1100x600` 小窗口（都看过）。
 
 ### 被控端的窗口（D5）
 
@@ -359,5 +364,6 @@ Linux 上的无界面 core（计划第 0 步要先验证的）：2026-12-13 在 
 | 设置页 | Windows 上“系统服务”一行：安装… / 卸载… |
 | libyremote | `service/granted.h` 的 `pipe`、`grants_pipe`：凭据管道只认管理员或 SYSTEM，**在读到第一个字节之后才查**（Windows 的命名管道要先读过才能模拟客户端），查过了才开写线程；`ipc_win.c` 的管理员检查：没提权的管理员的 linked token（SYSTEM 读到的是主令牌）先 Duplicate 再查（原来永远不是管理员） |
 
+- **服务运行的程序**（libyremote `4d48a37`，2026-12-24）：服务以 SYSTEM 运行，普通用户能改的程序不能当服务。ycode 装在用户自己的目录里时，安装服务会把 `ycode.exe` 复制到 `%ProgramFiles%\YCode`（`yr_prog_install`；已经在只有管理员能改的地方就直接用），防火墙规则跟着它；卸载时删掉。**应用更新不会更新这份副本**：要服务用新版，卸载再安装（或者以管理员再跑一次 `--desk-service-install`）。只过了交叉编译，没在 Windows 上装过。
 - **实测（2026-12-22，102windev）**：ssh 里以管理员装上服务（`sc query` RUNNING，会话进程在 Console 会话），用户会话的 core 连上凭据管道；这台 Mac 的窗口直连过去看、操作；中途在那台机器上锁屏（计划任务 `/it` 跑 `LockWorkStation`）：DXGI 换到 Winlogon 桌面，ycode 里看到的是那台的锁屏画面（截图），会话一直 live。然后卸载、删掉测试的数据目录、计划任务和防火墙规则。**102windev 测完停在锁屏**（远程解不开，要人到那台机器上解锁）。
 - 没做：会话进程在“以用户身份 / 安全桌面时换 SYSTEM”的两种之间换（YRemote 的 `agent_as_user`）；现在一直是 SYSTEM，锁屏、UAC 都能看。服务模式下配对密码换了，但 libnpf 的配对经服务的管道删不掉（`yr_node_pairings_clear` 经管道不支持）：进来仍然要凭据。

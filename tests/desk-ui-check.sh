@@ -25,9 +25,9 @@ fi
 PORT=$((47600 + $$ % 300)); DPORT=$((PORT + 300))
 printf '{"allow":true,"port":%d,"psk":"%s"}\n' "$DPORT" "$(openssl rand -hex 32)" > "$W/host/desk/desk.json"
 chmod 600 "$W/host/desk/desk.json"
-HENV=(YCODE_DATA_DIR="$W/host" YCODE_DESK_TEST_SOURCE=1 YCODE_NO_TRAY=1 YCODE_CORE_LINGER=120 YCODE_AGENT=mock)
+HENV=(YCODE_DATA_DIR="$W/host" YREMOTE_NO_CLIP=1 YCODE_DESK_TEST_SOURCE=1 YCODE_NO_TRAY=1 YCODE_CORE_LINGER=120 YCODE_AGENT=mock)
 env "${HENV[@]}" "$BIN" remote enable --port $PORT --host 127.0.0.1 > "$W/enable.out" 2>&1
-printf '#!/bin/sh\nexec env YCODE_DATA_DIR="%s" YCODE_DESK_TEST_SOURCE=1 YCODE_NO_TRAY=1 YCODE_CORE_LINGER=120 "%s" --bridge\n' "$W/host" "$BIN" > "$W/ssh"
+printf '#!/bin/sh\nexec env YCODE_DATA_DIR="%s" YREMOTE_NO_CLIP=1 YCODE_DESK_TEST_SOURCE=1 YCODE_NO_TRAY=1 YCODE_CORE_LINGER=120 "%s" --bridge\n' "$W/host" "$BIN" > "$W/ssh"
 chmod +x "$W/ssh"
 printf 'hello t\nsendf CMD_ADD_PROJECT s1=%s\nexpect EV_PROJECT 10000\n' "$W/hproj" | "$B/ycode_wireclient" --spawn "$W/ssh" > /dev/null 2>&1
 KEY=$(env YCODE_DATA_DIR="$W/host" "$BIN" remote key)

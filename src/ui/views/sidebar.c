@@ -1,6 +1,7 @@
 /* The sidebar: the project button and the view's tools, the view (files, search, Git), and at its
  * foot the threads panel: every project's threads (threadlist.c). */
 #include "ui/ui_internal.h"
+#include "ui/desk/desk.h"
 #include "client/res.h"
 #include "text/fuzzy.h"
 #include <ykit/stack.h>
@@ -53,6 +54,7 @@ static void project_go(ui_project *pr) {
     if (!any) M.select_next_new = pr->id;   /* its folder still browses (model_browse_thread) */
     int64_t focus = ui_project_focus(pr->id);   /* 12-10: its first thread to accept, else running, in front */
     if (focus) ui_select_thread(focus);
+    else ui_desk_leave();
 }
 
 static void project_items(cui_ctx *ui, ui_project *cur) {

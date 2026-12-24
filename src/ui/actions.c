@@ -287,6 +287,7 @@ static char *draft_wt_opts(const ui_thread *d, const char *setup, bool setup_wai
 void ui_show_draft(int64_t project) {
     ui_project *p = model_project(project);
     if (!p || !model_draft(project, true)) return;
+    ui_desk_leave();
     M.selected = 0;
     M.current_project = project;
     ui_session_follow();   /* from a worktree's thread: the project's own folder first (its tabs come back) */
@@ -454,6 +455,7 @@ void ui_go_to_thread(int64_t thread) {
 /* a folder's terminal asked for (its notification clicked): its project current, a thread on that folder when it is a
  * worktree's (the panel shows the current root's terminals) */
 void ui_go_to_root(int64_t root) {
+    ui_desk_leave();
     if (!root || root == model_current_root()) { M.front = true; return; }
     ui_project *p = model_root_project(root);
     if (p) {
@@ -494,6 +496,7 @@ void ui_create_thread(int64_t project, bool worktree) {
 }
 
 void ui_select_thread(int64_t thread) {
+    ui_desk_leave();   /* (the remote desktop's page over it: also when it is the one selected already) */
     M.selected = thread;
     ui_tab_open_thread(thread);
 }

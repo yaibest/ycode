@@ -25,6 +25,7 @@
  * state back first. Not kept across runs. */
 #include "proto/link.h"
 #include "ui/ui_internal.h"
+#include "ui/desk/desk.h"
 #include "client/res.h"
 #include <stdlib.h>
 #include <string.h>
@@ -510,6 +511,7 @@ static bool place_alive(const place *p) {
 
 /* shows a place: its root's state first when it is another root's, then its tab (opened again when closed) */
 static void go_to(const place *p) {
+    ui_desk_leave();
     if (p->thread > 0) M.selected = p->thread;
     else {   /* a folder's file or diff: a thread on it (the one selected, else its newest), or none on a project's own */
         ui_thread *sel = model_thread(M.selected);

@@ -125,7 +125,7 @@
  *   tray/tray.c   the resident process's tray (`ycode --core`: the core on a thread, this on the main one; base, proto,
  *                 os, lang, ykit's ykit/tray.h; no CUI): the menu bar item
  *   desk/         plan 19: the remote desktop (desk.h): libyremote's control page (yremote/ui/desk.h) over the main content,
- *                 its sidebar section, the grants from the environment's core (deskui.c; deskui_none.c without it)
+ *                 its sidebar row, the grants from the environment's core (deskui.c; deskui_none.c without it)
  *   layout/       the layouts as what they do (layout.h, docs/design/product/layout-composition.md)
  *     presets.c   A's and C's rows: a thread as a tab or the page, which projects the list has, where the views open
  *     tree.c      a layout's geometry as data (tree.h), built each frame; presets.c has A's and C's trees

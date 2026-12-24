@@ -630,9 +630,9 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
     }
     if (getenv("YCODE_SELFTEST_DESK") && S.step >= 1) {
         /* plan 19 (docs/design/remote/desktop.md): a direct environment whose machine allows its remote desktop (a host
-         * data folder: its remote host and its desk agent, the test picture): its sidebar section shows, opening it asks
-         * that core for a grant, the page covers the main content with the picture live; back to the conversation and
-         * to the page again; switched back to this computer: the sessions end */
+         * data folder: its remote host and its desk agent, the test picture): its sidebar row shows, opening it asks
+         * that core for a grant, the page covers the main content with the picture live; back to the conversation (the bar's
+         * x) and to the page again; the conversation picked: back at once; switched back to this computer: the sessions end */
         static int ph;
         static double at;
         if (!at) at = yb_now();
@@ -708,8 +708,16 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
         } else if (ph == 44 && !S.shot_pending) {
             M.term_open = false;
             ph = 5;
-        } else if (ph == 5 && !S.shot_pending) {
-            ui_desk_toggle();   /* back to the conversation: the session kept */
+        } else if (ph == 5 && !S.shot_pending) {   /* the x at the bar's end clicked: the page put away, the session kept */
+            cui_rect a = ui_desk_test_area();
+            cui_input_mouse_move(ui, a.x + a.w - 8 - KIT_BUTTON / 2, a.y + KIT_TOP_BAR / 2);
+            S.frames = 0;
+            ph = 51; at = yb_now();
+        } else if (ph == 51 && yb_now() - at > 0.2) {
+            cui_input_mouse_button(ui, CUI_MOUSE_LEFT, true);
+            ph = 52; at = yb_now();
+        } else if (ph == 52 && yb_now() - at > 0.1) {
+            cui_input_mouse_button(ui, CUI_MOUSE_LEFT, false);
             ph = 6; at = yb_now();
         } else if (ph == 6 && yb_now() - at > 0.6) {
             fprintf(stderr, "selftest: desk back shown=%d count=%d\n", ui_desk_shown(), ui_desk_count());
@@ -721,6 +729,8 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             ph = 8; at = yb_now();
         } else if (ph == 8 && yb_now() - at > 0.6) {
             bool again = ui_desk_shown();
+            ui_open_project(M.projects[0].id);   /* its thread (here its blank page) picked: back to it at once */
+            again = again && !ui_desk_shown() && ui_desk_count() == 1;
             ui_env_switch(NULL);   /* this computer: the desk's sessions end with the environment */
             fprintf(stderr, "selftest: desk again shown=%d\n", again);
             if (!again) { ph = 999; next(99); return; }
