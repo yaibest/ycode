@@ -536,7 +536,7 @@ C 库为此加了：`inbox` 视图（所有项目的会话分好组，`count_wai
 
 首页电脑卡片下面一组“你的 bot 在等你”，有才出现，桌面 bot 页的“等你”里除了会话的审批以外的都在（审批是会话，照旧在“等你”那一组）：
 
-- **数据**是视图 `bots`：`waiting` 数组（问题和提议在前，然后是连着失败停下的自动化，再是要记住的话；最多 60 条），`count` 是总数（底部标签的角标加上它）。每条有 `bot`、`name`、`kind`（`question` / `new` / `change` / `delete` / `stopped` / `memory`）、`id`、`title`、`detail`、`at`，问题带 `options`，提议带 `when`、`check`、`changed`。读模型从 `EV_BOT` 只留名字和三个计数（最多 `YCC_BOTS` 64 个），只对有东西等着的 bot 订 `RK_BOT_HOME`。电脑是旧版本时计数都是 0，这一组不出现。
+- **数据**是视图 `bots`：`waiting` 数组（问题和提议在前，然后是连着失败停下的自动化、它想留下的技能，再是要记住的话；最多 60 条），`count` 是总数（底部标签的角标加上它）。每条有 `bot`、`name`、`kind`（`question` / `new` / `change` / `delete` / `stopped` / `skill` / `memory`）、`id`、`title`、`detail`、`at`，问题带 `options`，提议带 `when`、`check`、`changed`。读模型从 `EV_BOT` 只留名字和三个计数（最多 `YCC_BOTS` 64 个），只对有东西等着的 bot 订 `RK_BOT_HOME`。电脑是旧版本时计数都是 0，这一组不出现。技能（第 29 批）在手机上只能说“不要”：同意之前要读全文，全文在电脑上看。
 - **时间的说法**：`src/proto/cronsay.c` 把 cron 读成几种形状（每天几点、每几分钟、哪几个小时里），窗口和手机各用自己的字拼；读不成的照原样显示。
 - **界面**：`UI/Bots.swift`、`ui/Bots.kt`。先显示 3 条，其余原地展开。点过以后按钮停 4 秒等电脑的消息；没连上时不能点。文字用桌面的 `dialogs.ftl` 里的那几条（`gen-mobile-strings.py` 的 `WINDOW_IDS`）。
 - **测试**：`tools/android-test.sh --bots` 起一台有 bot、有五件事等着的主机（`tests/phone_bots.py` 在 core 停着时写进数据库），只跑 `botsWaiting`：选一个选项、同意提议、重新打开自动化、收下记忆、写一句回答，最后核对主机数据库里都答了。iOS 是 `testBotsWaiting`，对着 `--bots --host-only` 的主机，加 `TEST_RUNNER_YCODE_BOTS=1`。12-23 两边都通过（iPhone 模拟器 iOS 26.5，Android API 35）。

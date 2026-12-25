@@ -92,4 +92,4 @@
 | 6a | 做完（12-25）：渠道留住 core、`ycoded service`、换构建时让位、登录失效告诉主人；单元测试、`fuzz_logintext` 60 秒、交叉检查、`tools/orb-bot.sh`（真的 systemd，含整机重启）过。没试过：安装时没开 linger 的用户、macOS 上的 `service` |
 | 6b | 做完（12-25）：BOTMOVE（假的 ssh，搬过去再搬回来，也在 900×600 看过）、`test_botpack`、`fuzz_botpack` 60 秒过。顺带修了两处：切到另一台电脑后，编号相同的 bot 会显示这台电脑的旧数据；bot 页打开面板时输入框会被切掉。没在真的服务器上搬过 |
 | 7 | 做完（12-25）：`look.c`、schema 47；单元测试、`fuzz_look` 60 秒、BOTLOOK、交叉检查过；BOTLOOKREAL 用真实 Claude、Codex 各一次，都没写文件。定时那一路只在单元测试里按时间验过，没有真等过 4 小时 |
-| 8 | 没开工 |
+| 8 | 做完（12-25）：全量 `tests/run.sh` 608 过、0 败、2 跳过（远程桌面的两项，这棵工作树旁边没有 yremote-lab）；`fuzz.sh replay`、`check-cross.sh` 过；`bench.sh` 默认项除体积外都在预算内：app 12.9 MB，预算 12（12-24 的 master 已经 12.55 MB），要不要提高由用户定；iOS（模拟器）和 Android（调试版）都编译通过，没在手机上跑。**还等用户**：飞书扫一次码、点一次卡片按钮 |
