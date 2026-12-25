@@ -69,7 +69,7 @@ static void call(uint8_t how, const char *json, size_t n) {
         w->fails = YC_WORK_FAILS;
         w->backs = YC_WORK_BACKS;
     }
-    const yc_change_ask ask = { .lead = l, .only_add = how & 64, .person_spoke = how & 128, .u = "Make the list faster, please.", .over = over, .said = said, .where = where, .who = who };
+    const yc_change_ask ask = { .lead = l, .only_add = how & 64, .person_spoke = how & 128, .person = how & 32, .u = "Make the list faster, please.", .over = over, .said = said, .where = where, .who = who };
     yyjson_doc *d = yyjson_read(json, n, 0);
     yb_buf no = { 0 };
     yc_changes c;
@@ -93,6 +93,8 @@ static void call(uint8_t how, const char *json, size_t n) {
         size_t at, len;
         text(yc_work_back(w, &(yc_back){ .said = w->brief }, &at, &len), YC_LEAD_BACK + YC_LEAD_ACCOUNT);
         text(yc_work_order(w, &(yc_order){ .git = true }), 128u << 10);
+        text(yc_work_word(w, how & 8 ? "wrong" : NULL, how & 16), 128u << 10);
+        text(yc_work_before(w), 4096);
         shown(w);
     }
     yb_buf_free(&no);

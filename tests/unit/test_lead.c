@@ -215,10 +215,12 @@ static char *ask_who(void *u, const char *name, char **no) {
     return NULL;
 }
 
+static bool themselves;   /* the calls are the person's own, not an agent's */
+
 /* json read and, when `done`, done: what is wrong with it, NULL nothing (malloc'd) */
 static char *call(yc_lead *l, const char *json, const char *message, bool spoke, bool only_add, int64_t *last) {
     person p = { message };
-    const yc_change_ask ask = { .lead = l, .only_add = only_add, .person_spoke = spoke, .u = &p, .over = ask_over, .said = ask_said, .where = ask_where, .who = ask_who };
+    const yc_change_ask ask = { .lead = l, .only_add = only_add, .person_spoke = spoke, .person = themselves, .u = &p, .over = ask_over, .said = ask_said, .where = ask_where, .who = ask_who };
     yyjson_doc *d = yyjson_read(json, strlen(json), 0);
     CHECK(d != NULL);
     yc_changes c;
@@ -331,6 +333,41 @@ static void asking(void) {
     yc_lead_free(l);
 }
 
+/* what the person does to the list themselves: their words are theirs, theirs is the last word; the list holds together as ever */
+static void the_person(void) {
+    yc_lead *l = list_new(YC_LEAD_HAND, 7);
+    int64_t last = 0;
+    CHECK(taken(l, "{\"add\":[{\"ref\":\"a\",\"title\":\"a\",\"done\":\"d\"},{\"title\":\"b\",\"done\":\"d\",\"after\":[\"a\"]}]}", NULL, false, &last) && refused(l, "{\"add\":[{\"title\":\"c\"}]}", NULL, true, "done is needed"));
+    themselves = true;
+    yc_work *a = l->works[0], *b = l->works[1];
+    CHECK(taken(l, "{\"add\":[{\"title\":\"c\",\"said\":\"c, and quickly\"}]}", NULL, false, &last));
+    yc_work *c = l->works[2];
+    CHECK(c->source == YC_WORK_SAID && c->state == YC_WORK_QUEUED && c->nsaid == 1 && !c->said[0].thread && !c->done);
+    CHECK(refused(l, "{\"add\":[{\"said\":\"x\"}]}", NULL, false, "a title is needed") && refused(l, "{\"add\":[{\"title\":\"x\",\"after\":[77]}]}", NULL, false, "no #77"));
+    /* an idea started is one agreed to; done, returned as often as they like, and let go of after all */
+    CHECK(taken(l, "{\"start\":[1]}", NULL, false, &last) && a->state == YC_WORK_QUEUED && a->source == YC_WORK_AGREED && (a->flags & YC_WORKF_GO) && yc_lead_next(l) == a);
+    CHECK(yc_work_on(l, a, YC_WE_OPEN));
+    a->thread = 60;
+    CHECK(yc_work_on(l, a, YC_WE_OPENED));
+    for (int i = 0; i < YC_WORK_BACKS + 2; i++) CHECK(yc_work_on(l, a, YC_WE_END) && taken(l, "{\"judge\":[{\"id\":1,\"verdict\":\"return\",\"wrong\":\"smaller\"}]}", NULL, false, &last) && a->state == YC_WORK_DOING);
+    CHECK(refused(l, "{\"judge\":[{\"id\":1,\"verdict\":\"return\",\"wrong\":\"smaller\"}]}", NULL, false, "not back yet"));
+    CHECK(yc_work_on(l, a, YC_WE_END) && taken(l, "{\"judge\":[{\"id\":1,\"verdict\":\"pass\"}]}", NULL, false, &last) && a->state == YC_WORK_DONE);
+    CHECK(taken(l, "{\"drop\":[{\"id\":1}]}", NULL, false, &last) && a->state == YC_WORK_DROPPED && b->gone == 1 && !b->nafter && !b->non);
+    yc_lead_sweep(l);
+    CHECK(refused(l, "{\"judge\":[{\"id\":1,\"verdict\":\"pass\"}]}", NULL, false, "no #1") && yc_work_waits(l, b).why == YC_WAIT_YES);
+    CHECK(taken(l, "{\"start\":[2]}", NULL, false, &last) && yc_work_waits(l, b).why == YC_WAIT_GONE);
+    themselves = false;
+    /* back, and its conversation deleted: it can be judged, or given to another; and what was waiting for it knows what it stands on */
+    CHECK(yc_work_on(l, c, YC_WE_GO) && yc_work_on(l, c, YC_WE_OPEN));
+    c->thread = 61;
+    CHECK(yc_work_on(l, c, YC_WE_OPENED) && yc_work_on(l, c, YC_WE_END) && !yc_work_on(l, c, YC_WE_AGAIN) && refused(l, "{\"start\":[3]}", NULL, true, "judge it"));
+    CHECK(taken(l, "{\"change\":[{\"id\":2,\"after\":[3]}]}", NULL, false, &last) && !b->gone && b->nafter == 1);
+    CHECK(yc_work_on(l, c, YC_WE_LOST) && c->state == YC_WORK_BACK && taken(l, "{\"start\":[3]}", NULL, false, &last) && c->state == YC_WORK_QUEUED && !c->thread && yc_work_on(l, c, YC_WE_OPEN));
+    c->thread = 62;
+    CHECK(yc_work_on(l, c, YC_WE_OPENED) && yc_work_on(l, c, YC_WE_END) && yc_work_on(l, c, YC_WE_PASS) && yc_work_on(l, c, YC_WE_MERGED) && !b->nafter && b->non == 1 && b->on[0] == 3);
+    yc_lead_free(l);
+}
+
 /* the limits, each at it and past it */
 static void bounds(void) {
     yc_lead *l = list_new(YC_LEAD_HAND, 7);
@@ -407,7 +444,8 @@ static void kept(void) {
     w->gone = 2;
     w->gone_title = yb_strdup("gone");
     w->report = yb_strdup("did it"); w->files = yb_strdup("a.c +1 -0\nb.c +2 -2"); w->watch = yb_strdup("w");
-    w->branch = yb_strdup("ycode/x-5"); w->tree = yb_strdup("/a b/t5"); w->base = yb_strdup("abc"); w->was = 44;
+    w->branch = yb_strdup("ycode/x-5"); w->tree = yb_strdup("/a b/t5"); w->base = yb_strdup("abc"); w->tip = yb_strdup("def"); w->was = 44;
+    w->on[w->non++] = 1;
     for (int k = 0; k < YC_WJS; k++) {
         char *json = yc_work_json(w, k);
         yc_work_from_json(r, k, json);
@@ -415,7 +453,7 @@ static void kept(void) {
         CHECK(json && again && !strcmp(json, again));
         free(json); free(again);
     }
-    CHECK(r->nsaid == 2 && r->said[0].seq == 12 && !r->said[1].thread && r->nafter == 2 && r->gone == 2 && r->was == 44 && !strcmp(r->tree, "/a b/t5"));
+    CHECK(r->nsaid == 2 && r->said[0].seq == 12 && !r->said[1].thread && r->nafter == 2 && r->non == 1 && r->on[0] == 1 && r->gone == 2 && r->was == 44 && !strcmp(r->tree, "/a b/t5") && !strcmp(r->tip, "def"));
     yc_work_from_json(r, YC_WJ_SAID, "{\"text\":1}");
     yc_work_from_json(r, YC_WJ_WAITS, "{\"after\":[6,\"7\",-1,8],\"gone\":");   /* cut short: nothing of it */
     yc_work_from_json(r, YC_WJ_RESULT, NULL);
@@ -488,7 +526,34 @@ static void texts(void) {
           strstr(s, "#11 Tags") && strstr(s, "  watch recordings.") && strstr(s, "\"record-web\""));
     free(s);
     s = yc_work_order(w, &(yc_order){ .git = false });
-    CHECK(strstr(s, "no git repository") && !strstr(s, "tell_driver") && !strstr(s, "thread "));
+    CHECK(strstr(s, "in the project's own folder") && !strstr(s, "tell_driver") && !strstr(s, "thread "));
+    free(s);
+    /* taken over from another whose folder is gone; one it builds on */
+    w->branch = yb_strdup("ycode/filter-44");
+    s = yc_work_order(w, &(yc_order){ .git = true, .was = 44, .why = "the agent ended" });
+    CHECK(strstr(s, "its folder is gone") && strstr(s, "on the branch ycode/filter-44") && strstr(s, "held up: the agent ended"));
+    free(s);
+    w->files = yb_strdup("src/a b.c +12 -3\nsrc/two.c +1 -0\nimg.png");
+    w->watch = yb_strdup("Two pages\nare slow.");
+    s = yc_work_before(w);
+    CHECK(!strcmp(s, "- #12 Filter by tag\n  it changed src/a b.c, src/two.c, img.png\n  to keep in mind: Two pages are slow.\n"));
+    free(s);
+    /* what its conversation is told later: what is wrong, what changed; the person's words as they are */
+    s = yc_work_word(w, "The list is empty.", false);
+    CHECK(strstr(s, "the main conversation on item #12") && strstr(s, "The list is empty.") && strstr(s, "See to all of it") && !strstr(s, "It is done when"));
+    free(s);
+    s = yc_work_word(w, "太小了", true);
+    CHECK(!strcmp(s, "太小了"));
+    free(s);
+    w->told = 1;
+    w->said[w->nsaid++] = (yc_said){ yb_strdup("再加个清空"), 7, 5 };
+    w->done = yb_strdup("能清空");
+    w->untold = YC_WH_SAID | YC_WH_DONE;
+    s = yc_work_word(w, NULL, false);
+    CHECK(strstr(s, "has changed, by the main conversation") && strstr(s, "> 再加个清空\n") && !strstr(s, "加个标签筛选") && strstr(s, "能清空") && !strstr(s, "To begin from"));
+    free(s);
+    s = yc_work_word(w, "太小了", true);
+    CHECK(!strncmp(s, "太小了\n\n[From ycode", strlen("太小了\n\n[From ycode")) && strstr(s, "> 再加个清空\n"));
     free(s);
     size_t at, n;
     s = yc_work_back(w, &(yc_back){ .dirty = 0, .ahead = 0 }, &at, &n);
@@ -588,7 +653,7 @@ static void agent_call(world *x) {
     char *json = yb_buf_take(&b);
     person p = { "These are my words." };
     const bool spoke = odds(60);
-    const yc_change_ask ask = { .lead = x->l, .person_spoke = spoke, .u = &p, .over = ask_over, .said = ask_said, .where = ask_where, .who = ask_who };
+    const yc_change_ask ask = { .lead = x->l, .person_spoke = spoke, .person = odds(25), .u = &p, .over = ask_over, .said = ask_said, .where = ask_where, .who = ask_who };
     yyjson_doc *d = yyjson_read(json, strlen(json), 0);
     yc_changes c;
     yb_buf no = { 0 };
@@ -604,7 +669,7 @@ static void agent_call(world *x) {
         HOLDS(w != NULL);
         if (!w) continue;
         switch (k->kind) {
-        case YC_WC_ADD: HOLDS(w->state == (k->found ? YC_WORK_QUEUED : YC_WORK_IDEA) || w->state == YC_WORK_DROPPED); break;
+        case YC_WC_ADD: HOLDS(w->state == YC_WORK_QUEUED ? w->source != YC_WORK_ADDED : (w->state == YC_WORK_IDEA && !k->found) || w->state == YC_WORK_DROPPED); break;   /* (the person's own can be started at once) */
         case YC_WC_CHANGE: HOLDS(!(k->has & YC_WH_WHO) || w->state == YC_WORK_QUEUED || w->state == YC_WORK_IDEA); break;
         case YC_WC_JUDGE:
             HOLDS(k->pass ? w->state == YC_WORK_DONE || w->state == YC_WORK_MERGED : w->state == YC_WORK_DOING && was[i] != YC_WORK_DOING);
@@ -625,7 +690,7 @@ static void agent_call(world *x) {
 /* what the person does to one of them */
 static void click(world *x, yc_work *w) {
     talk *t = of(x, w);
-    switch (pick(12)) {
+    switch (pick(13)) {
     case 0: yc_work_on(x->l, w, YC_WE_YES); break;
     case 1: case 2: yc_work_on(x->l, w, YC_WE_GO); break;
     case 3: yc_work_on(x->l, w, odds(50) ? YC_WE_LATER : YC_WE_READY); break;
@@ -637,6 +702,7 @@ static void click(world *x, yc_work *w) {
     case 9: yc_work_on(x->l, w, YC_WE_LOOKED); break;
     case 10: if (!t || !t->busy) yc_work_on(x->l, w, YC_WE_MERGED); break;
     case 11: if (odds(10) && t && !t->busy) { t->there = false; if (w->state == YC_WORK_DOING) yb_replace(&w->report, "deleted"); yc_work_on(x->l, w, YC_WE_LOST); } break;
+    case 12: if (!w->thread) yc_work_on(x->l, w, YC_WE_AGAIN); break;   /* it is back, or passed, and who did it is not there: to another */
     }
 }
 
@@ -784,6 +850,7 @@ void test_lead(void) {
     waiting();
     steps();
     asking();
+    the_person();
     bounds();
     moving();
     kept();

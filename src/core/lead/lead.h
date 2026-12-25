@@ -40,12 +40,14 @@ typedef struct yc_work {
     int nsaid;
     int64_t after[YC_WORK_AFTER];      /* what must be in the main branch first */
     int nafter;
+    int64_t on[YC_WORK_AFTER];         /* ... and is there now: what it builds on */
+    int non;
     int64_t gone;                      /* one it waited for that is not done after all (dropped), 0 none */
     char *gone_title;
     char *report;                      /* back: what the one who did it wrote last; stuck: why */
     char *watch;                       /* passed: the small things to keep in mind */
     char *files;                       /* back: what it changed, "path +12 -3" a line */
-    char *branch, *tree, *base;        /* its worktree's: branch, folder, the commit it started from */
+    char *branch, *tree, *base, *tip;  /* its worktree's: branch, folder, the commit it started from, the one it was at when it was last back */
     int64_t created, started, ended;
     int64_t tokens;                    /* what its conversations spent on it */
     int64_t asked;                     /* since when it goes no further without the person (yc_work_asks), 0 it does */
@@ -53,7 +55,12 @@ typedef struct yc_work {
     bool changed;                      /* to be written */
     bool permit;                       /* its conversation stopped at something only the person can answer */
     bool making;                       /* its worktree is being made */
-    bool settling;                     /* its turn ended, what it changed is being looked at (push.c) */
+    bool stopping;                     /* the main conversation stopped its turn, not the person */
+    unsigned job;                      /* what is being looked at for it, on the pool, before it goes on (push.c); 0 nothing. An answer of an older one is dropped */
+    unsigned untold;                   /* YC_WH_*: changed since its conversation was told what it is to do */
+    int told;                          /* of said: those it was told */
+    int64_t counted;                   /* of tokens: those its record has */
+    char *head;                        /* the main branch's commit its work was last looked for in, NULL not looked for since it is back */
     bool plain;                        /* its project is no git repository: done in the folder itself, one at a time */
     int64_t until;                     /* its account's limit reached: its conversation goes on by itself then (Unix seconds), 0 not */
     char *command;                     /* its repository's setup, which the person has not agreed to: not started before */
@@ -113,6 +120,7 @@ typedef struct {
     const yc_lead *lead;
     bool only_add;                     /* a conversation that does not keep the list: it may add */
     bool person_spoke;                 /* the person's message is what this turn answers */
+    bool person;                       /* it is the person who changes the list: what they say is theirs, and theirs to decide */
     void *u;
     int (*over)(void *u, int64_t id);                         /* the state of one that is not among the unfinished; -1 none such */
     bool (*said)(void *u, const char *words, int64_t *thread, int *seq);   /* the person wrote these words: in which message */
@@ -139,7 +147,7 @@ enum {                                 /* what happens to an item */
     YC_WE_HALT,                        /* the person stopped it */
     YC_WE_TAKE, YC_WE_GIVE, YC_WE_GIVE_BUSY,   /* its conversation is the person's; the program's again, with its turn ended; in the middle of one */
     YC_WE_PASS, YC_WE_RETURN,          /* judged */
-    YC_WE_AGAIN,                       /* stuck, or stopped by the person: from the start, with another conversation in the same worktree */
+    YC_WE_AGAIN,                       /* stuck, stopped by the person, or its conversation gone: from the start, with another one in the same worktree */
     YC_WE_LOOKED,                      /* the person looked at it */
     YC_WE_MERGED,                      /* it is in the main branch */
     YC_WE_DROP,
@@ -175,6 +183,7 @@ typedef struct {
     bool keeper;                       /* the reader keeps the list: "you" */
     void *u;
     const char *(*project)(void *u, int64_t id);   /* its name; NULL: all of the list is one project's, not said */
+    char *(*words)(const char *said);  /* what the core says of an error (YC_T), in an agent's words, malloc'd; NULL: as it is */
 } yc_lead_view;
 /* what the main conversation is told with its session's start; group: the list is a project group's; can_look: it has look_into */
 char *yc_lead_role_text(bool group, bool can_look);
@@ -183,13 +192,20 @@ char *yc_work_text(const yc_lead *l, const yc_work *w, const yc_lead_view *v);  
 typedef struct {
     const char *project;               /* a project group's: the member's name; NULL */
     const char *intro;                 /* what the project is, as ycode has it; NULL */
-    const char *before;                /* those it builds on, merged: a line each; NULL */
+    const char *before;                /* those it builds on, merged (yc_work_before of each); NULL */
     bool git, driver;                  /* in a worktree of its own; it has a main conversation to ask (tell_driver) */
     int64_t was;                       /* the conversation that did it before this one, 0 none */
+    bool here;                         /* ... in this same worktree */
+    const char *why;                   /* ... and why it did not finish; NULL */
 } yc_order;
 char *yc_work_order(const yc_work *w, const yc_order *o);   /* the message its conversation starts with */
+char *yc_work_before(const yc_work *done);                  /* one that is merged, to those that build on it */
+/* to its conversation, in the middle of it or after: what is wrong with what it did, or how to go on (wrong; NULL nothing), and what of its item is
+ * other than it was told (untold, told); person: they say it themselves */
+char *yc_work_word(const yc_work *w, const char *wrong, bool person);
 typedef struct {
     const char *project, *facts;       /* facts: its model, context, time (yc_thread_facts); NULL */
+    const char *why;                   /* stuck: its report in an agent's words; NULL: as it is */
     const char *said;                  /* what the person said to its conversation itself, NULL */
     int dirty, ahead;                  /* files not committed, commits; -1 not known */
 } yc_back;

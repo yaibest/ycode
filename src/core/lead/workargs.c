@@ -21,6 +21,9 @@ static void wrong(reader *r, char *what) {   /* (taken) */
     free(what);
 }
 
+/* the person says so: it is their own change, or their message is what is being answered */
+static bool spoke(const reader *r) { return r->ask->person || r->ask->person_spoke; }
+
 /* only these keys ("a b c"): one that would be passed over in silence is said */
 static void only(reader *r, yyjson_val *o, const char *keys) {
     size_t i, n;
@@ -130,13 +133,13 @@ static void read_item(reader *r, yyjson_val *o, yc_change *c) {
     if (text(r, o, "title", 0, NULL, &c->title)) c->has |= YC_WH_TITLE;
     if (text(r, o, "said", YC_WORK_SAID_MAX, "copy the part that asks for it", &c->said) && c->said) {
         c->has |= YC_WH_SAID;
-        c->found = r->ask->said(r->ask->u, c->said, &c->in_thread, &c->in_seq);
+        c->found = r->ask->person || r->ask->said(r->ask->u, c->said, &c->in_thread, &c->in_seq);
         if (!c->found && c->kind == YC_WC_CHANGE) wrong(r, yb_strdup("said: these words are not in what the person wrote: copy them exactly, or leave said out"));
     }
     if (text(r, o, "done", YC_WORK_DONE_MAX, "a line or two: what can be seen when it is finished", &c->done)) c->has |= YC_WH_DONE;
     if (text(r, o, "brief", YC_WORK_BRIEF_MAX, "write it to a file of the project and name the file here", &c->brief)) c->has |= YC_WH_BRIEF;
     if ((c->has & YC_WH_TITLE) && !c->title) wrong(r, yb_strdup("title is empty"));
-    if ((c->has & YC_WH_DONE) && !c->done) wrong(r, yb_strdup("done is empty: what can be seen when it is finished?"));
+    if ((c->has & YC_WH_DONE) && !c->done && !r->ask->person) wrong(r, yb_strdup("done is empty: what can be seen when it is finished?"));
     read_after(r, o, c);
     read_touches(r, o, c);
     yyjson_val *look = yyjson_obj_get(o, "look");
@@ -157,7 +160,7 @@ static void read_add(reader *r, yyjson_val *o) {
     only(r, o, ITEM_KEYS " project ref");
     read_item(r, o, c);
     if (!(c->has & YC_WH_TITLE)) wrong(r, yb_strdup("a title is needed"));
-    if (!(c->has & YC_WH_DONE)) wrong(r, yb_strdup("done is needed: what can be seen when it is finished"));
+    if (!(c->has & YC_WH_DONE) && !r->ask->person) wrong(r, yb_strdup("done is needed: what can be seen when it is finished"));   /* (theirs: the main conversation says it, or their words are all there is) */
     char *no = NULL;
     if (!(c->project = r->ask->where(r->ask->u, o, &no))) wrong(r, no);
 }
@@ -174,8 +177,8 @@ static void read_change(reader *r, yyjson_val *o, int64_t id) {
     if ((c->has & YC_WH_WHO) && !waiting) {   /* (another conversation takes it over: yc_changes_do) */
         if (w->flags & YC_WORKF_TAKEN) wrong(r, yb_strdup("who: the person took its conversation over: it is theirs until they give it back"));
         else if (w->state != YC_WORK_STUCK && !halted) wrong(r, yb_strdup("who: it has been started: that is for one that is held up"));
-        else if (halted && !r->ask->person_spoke) wrong(r, yb_strdup("who: the person stopped it: it goes on when they say so"));
-        else if (w->fails >= YC_WORK_FAILS && !r->ask->person_spoke) wrong(r, yb_printf("who: it was held up %d times: ask the person", w->fails));
+        else if (halted && !spoke(r)) wrong(r, yb_strdup("who: the person stopped it: it goes on when they say so"));
+        else if (w->fails >= YC_WORK_FAILS && !spoke(r)) wrong(r, yb_printf("who: it was held up %d times: ask the person", w->fails));
     }
     yyjson_val *place = yyjson_obj_get(o, "place");
     if (place && !yyjson_is_null(place)) {
@@ -209,6 +212,7 @@ static void read_judge(reader *r, yyjson_val *o, int64_t id) {
     if (c->pass) return;
     if (!bad) wrong(r, yb_strdup("say in wrong what is wrong, all of it"));
     if (!w->thread) wrong(r, yb_strdup("its conversation is gone: what is wrong goes into its brief (change), and start gives it to another"));
+    else if (r->ask->person) return;   /* (as often as they like) */
     else if (w->backs >= YC_WORK_BACKS && w->state == YC_WORK_STUCK) wrong(r, yb_printf("it was returned %d times already: start it again with someone else (change, who), or ask the person", w->backs));
     else if (w->backs >= YC_WORK_BACKS)
         wrong(r, yb_printf("it was returned %d times already. If what the person asked for is there, pass it, and put the rest in watch; if it is not, ask the person", w->backs));
@@ -220,9 +224,9 @@ static void read_drop(reader *r, yyjson_val *o, int64_t id) {
     yc_change *c = more(r, YC_WC_DROP, id);
     only(r, o, "id why");
     text(r, o, "why", YC_WORK_DONE_MAX, "a line", &c->why);
-    if (!c->why) wrong(r, yb_strdup("say why (why)"));
-    if (w->state == YC_WORK_DONE) wrong(r, yb_strdup("it is finished: undoing it is the person's to decide"));
-    else if (w->source != YC_WORK_ADDED && !r->ask->person_spoke) wrong(r, yb_strdup("the person asked for it: it is dropped when they say so"));
+    if (!c->why && !r->ask->person) wrong(r, yb_strdup("say why (why)"));
+    if (w->state == YC_WORK_DONE && !r->ask->person) wrong(r, yb_strdup("it is finished: undoing it is the person's to decide"));
+    else if (w->source != YC_WORK_ADDED && !spoke(r)) wrong(r, yb_strdup("the person asked for it: it is dropped when they say so"));
     for (int i = 0; i < r->out->n; i++)
         for (int k = 0; k < r->out->c[i].nafter; k++) if (r->out->c[i].after[k] == id) { wrong(r, yb_strdup("this call has another item wait for it (after)")); return; }
 }
@@ -260,7 +264,7 @@ static void read_start(reader *r, yyjson_val *x) {
     if (!id) id = number(x);
     if (id > 0) yb_snprintf(r->at, sizeof r->at, "start #%lld", (long long)id);
     if (id && change_of(r->out, YC_WC_START, id)) return;   /* (twice: once) */
-    bool idea = false, again = false;   /* again: it was held up, or the person stopped it */
+    bool idea = false, again = false;   /* again: it was held up, the person stopped it, or it is back and its conversation is gone */
     if (id < 0) {
         const yc_change *c = added(r->out, id);
         idea = c && !c->found;
@@ -269,16 +273,16 @@ static void read_start(reader *r, yyjson_val *x) {
         if (!w) return;
         const yc_change *c = change_of(r->out, YC_WC_CHANGE, id);
         idea = w->state == YC_WORK_IDEA && !(c && c->found);
-        again = w->state == YC_WORK_STUCK || (w->state == YC_WORK_DOING && (w->flags & YC_WORKF_HALT));
+        again = w->state == YC_WORK_STUCK || (w->state == YC_WORK_DOING && (w->flags & YC_WORKF_HALT)) || (w->state == YC_WORK_BACK && !w->thread);
         if (w->flags & YC_WORKF_TAKEN) { wrong(r, yb_strdup("the person took its conversation over: it is theirs until they give it back")); return; }
         if (change_of(r->out, YC_WC_JUDGE, id)) { wrong(r, yb_strdup("this call judges it: returned, its conversation goes on by itself")); return; }
-        if (w->state == YC_WORK_BACK) { wrong(r, yb_strdup("it is back: judge it")); return; }
+        if (w->state == YC_WORK_BACK && !again) { wrong(r, yb_strdup("it is back: judge it")); return; }
         if (!again && w->state != YC_WORK_IDEA && w->state != YC_WORK_QUEUED) { wrong(r, yb_strdup(w->state == YC_WORK_DONE ? "it is finished" : "it has been started")); return; }
-        if (again && w->fails >= YC_WORK_FAILS && !ask->person_spoke) { wrong(r, yb_printf("it was held up %d times: ask the person", w->fails)); return; }
-        if (again && (w->flags & YC_WORKF_HALT) && !ask->person_spoke) { wrong(r, yb_strdup("the person stopped it: it goes on when they say so")); return; }
+        if (again && w->fails >= YC_WORK_FAILS && !spoke(r)) { wrong(r, yb_printf("it was held up %d times: ask the person", w->fails)); return; }
+        if (again && (w->flags & YC_WORKF_HALT) && !spoke(r)) { wrong(r, yb_strdup("the person stopped it: it goes on when they say so")); return; }
     }
-    if (idea) wrong(r, yb_strdup("nobody asked for it yet: give the person's own words for it (said), or it waits for their yes"));
-    else if (!again && ask->lead->mode == YC_LEAD_HAND && !ask->person_spoke) wrong(r, yb_strdup("this list is started by hand: only when the person says so"));
+    if (idea && !ask->person) wrong(r, yb_strdup("nobody asked for it yet: give the person's own words for it (said), or it waits for their yes"));
+    else if (!again && ask->lead->mode == YC_LEAD_HAND && !spoke(r)) wrong(r, yb_strdup("this list is started by hand: only when the person says so"));
     more(r, YC_WC_START, id);
 }
 

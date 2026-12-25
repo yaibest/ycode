@@ -7,7 +7,7 @@
 
 void yc_work_free(yc_work *w) {
     if (!w) return;
-    char *const text[] = { w->title, w->done, w->brief, w->touches, w->who, w->gone_title, w->report, w->watch, w->files, w->branch, w->tree, w->base, w->command };
+    char *const text[] = { w->title, w->done, w->brief, w->touches, w->who, w->gone_title, w->report, w->watch, w->files, w->branch, w->tree, w->base, w->tip, w->head, w->command };
     for (size_t i = 0; i < sizeof text / sizeof text[0]; i++) free(text[i]);
     for (int i = 0; i < w->nsaid; i++) free(w->said[i].text);
     free(w);
@@ -58,6 +58,7 @@ static void let_go(yc_lead *l, const yc_work *of, bool gone) {
         w->nafter = n;
         w->changed = true;
         if (gone) { w->gone = of->id; yb_replace(&w->gone_title, of->title); }
+        else if (w->non < YC_WORK_AFTER) w->on[w->non++] = of->id;   /* (past them: the first ones are named to who does it) */
     }
 }
 
@@ -140,7 +141,7 @@ bool yc_work_on(yc_lead *l, yc_work *w, int event) {
         w->backs++;
         break;
     case YC_WE_AGAIN:
-        if (taken || (s != YC_WORK_STUCK && !(s == YC_WORK_DOING && halted))) return false;
+        if (taken || (s != YC_WORK_STUCK && !(s == YC_WORK_DOING && halted) && !((s == YC_WORK_BACK || s == YC_WORK_DONE) && !w->thread))) return false;
         now_is(w, YC_WORK_QUEUED);
         if (w->thread) w->was = w->thread;
         w->thread = 0;
@@ -186,6 +187,7 @@ bool yc_work_on(yc_lead *l, yc_work *w, int event) {
 static void put_said(yc_work *w, const yc_change *c) {
     if (!c->said || !c->found || w->nsaid == YC_WORK_SAIDS) return;
     w->said[w->nsaid++] = (yc_said){ yb_strdup(c->said), c->in_thread, c->in_seq };
+    w->untold |= YC_WH_SAID;
 }
 
 /* to the place-th of those that come next (1: the next; ideas and those put off are not counted); past the last: behind it */
@@ -213,6 +215,7 @@ static void given(yc_work *w, yc_change *c) {   /* what ADD and CHANGE have in c
     if (c->has & YC_WH_TOUCHES) { free(w->touches); w->touches = c->touches; c->touches = NULL; }
     if (c->has & YC_WH_WHO) { free(w->who); w->who = c->who; c->who = NULL; }
     if (c->has & YC_WH_LOOK) w->flags = c->look ? w->flags | YC_WORKF_LOOK : w->flags & ~(unsigned)YC_WORKF_LOOK;
+    w->untold |= c->has & (YC_WH_TITLE | YC_WH_DONE | YC_WH_BRIEF);
     put_said(w, c);
 }
 
