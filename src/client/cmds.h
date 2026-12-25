@@ -5,7 +5,7 @@
  *
  *   to the core     prompt {thread, text, files?}   new_thread {project, agent, text?, files?, options?, worktree?}
  *                   stop {thread}   force_stop {thread}   permission {thread, seq, option (null: cancelled)}
- *                   set_config {thread, id, value}   mark {thread, what: pin|archive|snooze, value}
+ *                   set_config {thread, id, value}   mark {thread, what: pin|archive|snooze|unread, value}
  *                   seen {thread, turn}   rename_thread {thread, title}   add_project {path}
  *                   queue {thread, action: remove|edit|send_now|resume, id?, text?}
  *   to the client   pair {link, name?}   platform_add {config}   platform_forget {id}

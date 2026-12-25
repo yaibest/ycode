@@ -81,14 +81,14 @@ static bool listed(const ui_thread *t) {
 /* out of its project's group: pinned (the pinned group shows it), archived, snoozed (their groups at the foot) */
 static bool set_apart(const ui_thread *t) { return t->pinned || t->archived || t->snooze_until > 0; }
 
-/* the last pin, archive or snooze, undone from the line over the list for UNDO_SECONDS */
+/* the last pin, archive, snooze or unread mark, undone from the line over the list for UNDO_SECONDS */
 #define UNDO_SECONDS 5.0
 static struct { int64_t thread; int what; int64_t was; char label[200]; double at; } undo;
 
 static void mark(ui_thread *t, int what, int64_t value, int label_id) {
     undo.thread = t->id;
     undo.what = what;
-    undo.was = what == YC_MARK_PIN ? t->pinned : what == YC_MARK_ARCHIVE ? t->archived : t->snooze_until;
+    undo.was = what == YC_MARK_PIN ? t->pinned : what == YC_MARK_ARCHIVE ? t->archived : what == YC_MARK_UNREAD ? t->unseen : t->snooze_until;
     yc_tr_fmt(undo.label, sizeof undo.label, label_id, 1, (const yc_targ[]){ TS("title", t->title ? t->title : TR(common_thread)) });
     undo.at = yb_now();
     ui_cmd(CMD_THREAD_MARK, 0, t->id, NULL, NULL, what, (int)value);
@@ -96,7 +96,7 @@ static void mark(ui_thread *t, int what, int64_t value, int label_id) {
 
 void ui_thread_list_test_mark(int64_t thread, int what, int64_t value) {   /* self test: as the menu would */
     ui_thread *t = model_thread(thread);
-    if (t) mark(t, what, value, what == YC_MARK_PIN ? TR_threads_pinned_note : what == YC_MARK_ARCHIVE ? TR_threads_archived_note : TR_threads_snoozed_note);
+    if (t) mark(t, what, value, what == YC_MARK_PIN ? TR_threads_pinned_note : what == YC_MARK_ARCHIVE ? TR_threads_archived_note : what == YC_MARK_UNREAD ? TR_threads_unread_note : TR_threads_snoozed_note);
 }
 void ui_thread_list_test_undo(void) { if (undo.thread) ui_cmd(CMD_THREAD_MARK, 0, undo.thread, NULL, NULL, undo.what, (int)undo.was); undo.thread = 0; }
 
@@ -115,8 +115,17 @@ static int64_t tomorrow_morning(void) {
     return (int64_t)mktime(&lt);
 }
 
-/* the row's menu (right click, and its ... button): pin, snooze, archive, rename, delete */
+/* it may be marked unread: a turn ended, nothing of it asking for the person otherwise (those states show before it) */
+static bool may_unread(const ui_thread *t) {
+    return t->turn_count > 0 && !t->unseen && !t->parent && !t->archived && t->status != TH_ERROR && !ui_thread_waits(t) && !ui_thread_busy(t);
+}
+
+/* the row's menu (right click, and its ... button): unread, pin, snooze, archive, rename, delete */
 static void thread_menu(cui_ctx *ui, ui_thread *t) {
+    if (ui_thread_to_review(t)) {
+        if (kit_menu_item(ui, TR(threads_mark_read), .icon = CUI_ICON_CHECK_CHECK)) mark(t, YC_MARK_UNREAD, 0, TR_threads_read_note);
+    } else if (may_unread(t) && kit_menu_item(ui, TR(threads_mark_unread), .icon = CUI_ICON_CIRCLE_DOT))
+        mark(t, YC_MARK_UNREAD, 1, TR_threads_unread_note);
     if (kit_menu_item(ui, t->pinned ? TR(threads_unpin) : TR(threads_pin), .icon = CUI_ICON_BOOKMARK))
         mark(t, YC_MARK_PIN, !t->pinned, t->pinned ? TR_threads_unpinned_note : TR_threads_pinned_note);
     if (t->snooze_until) {
@@ -578,6 +587,7 @@ bool ui_thread_row(cui_ctx *ui, ui_thread *t, int group, const char *place, time
             test_open = 0;
             opened = true;
             ui_select_thread(t->id);
+            t->seen_sent = 0;   /* (the one shown already, marked unread: clicked, it is looked at) */
             if (rp.review && t->review.turn > 0) {   /* its turn's changes: they are what it waits on */
                 int turn = t->review.turn;
                 if (ui_lay()->thread_page) ui_panel_show_changes(t, turn);
@@ -1372,7 +1382,7 @@ void ui_thread_list(cui_ctx *ui) {
             if (!found_built && !words) cui_box(ui, .width = CUI_FILL, .pad = 12) { kit_text(ui, TR(threads_none_found), .small = true, .tone = KIT_TONE_DIM); }
             continue;
         }
-        if (undo.thread && yb_now() - undo.at < UNDO_SECONDS) {   /* the last pin, snooze or archive: undo */
+        if (undo.thread && yb_now() - undo.at < UNDO_SECONDS) {   /* the last mark: undo */
             cui_request_wakeup(ui, (float)(UNDO_SECONDS - (yb_now() - undo.at)));
             cui_row(ui, .width = CUI_FILL, .pad_x = 16, .pad_y = 4, .gap = 8, .align = CUI_ALIGN_CENTER) {
                 kit_text(ui, undo.label, .small = true, .tone = KIT_TONE_MUTED, .fill = true, .nowrap = true);

@@ -30,6 +30,12 @@ enum Theme {
     static let mono = Font.system(.footnote, design: .monospaced)
     static let label = Font.system(size: 11, weight: .semibold, design: .monospaced)
 
+    /// Its unread mark may be changed: a turn ended, and no other state shows before it (the window's may_unread).
+    static func canMarkUnread(_ t: J) -> Bool {
+        t["turns"].int > 0 && t["parent"].i64 == 0 && t["pending"].int == 0 && t["ask"].isNull && !t["archived"].bool
+            && !["running", "starting", "error"].contains(t["status"].s) && t["bg_tasks"].int + t["bg_agents"].int == 0
+    }
+
     /// A thread's state color: waiting, running, error, to review; nil for idle.
     static func state(_ t: J) -> Color? {
         if t["pending"].int > 0 || !t["ask"].isNull { return wait }

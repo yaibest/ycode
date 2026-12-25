@@ -199,6 +199,7 @@ typedef struct {
     int sum_running, sum_waiting, sum_review, sum_error;
     int sum_more;                 /* threads of those not in sum_list (past YC_DOCK_ASKS of their kind) */
     uint64_t sum_ver;             /* 0: none come yet */
+    bool sum_marked;              /* one of its threads was marked unread (EV_SUMMARY): the next count's rise is no turn done (M.dones) */
     char *sum_list;               /* its threads stopped on an error, waiting, running, to review: "thread \t e|w|u|r \t time \t title" lines (msg.h EV_PROJECT_SUMMARY), NULL none */
     bool cached;                  /* batch 9: from a remote environment's display cache, not confirmed yet */
 } ui_project;

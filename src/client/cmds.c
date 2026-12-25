@@ -122,7 +122,7 @@ const char *ycc_cmd_parse(const char *json, size_t n, ycc_op *out) {
         else { m = msg(CMD_SET_CONFIG); m->thread = t; m->s1 = yb_strdup(cid); m->s2 = yb_strdup(val); }
     } else if (!strcmp(op, "mark")) {
         const char *what = str(o, "what");
-        int w = !what ? -1 : !strcmp(what, "pin") ? YC_MARK_PIN : !strcmp(what, "archive") ? YC_MARK_ARCHIVE : !strcmp(what, "snooze") ? YC_MARK_SNOOZE : -1;
+        int w = !what ? -1 : !strcmp(what, "pin") ? YC_MARK_PIN : !strcmp(what, "archive") ? YC_MARK_ARCHIVE : !strcmp(what, "snooze") ? YC_MARK_SNOOZE : !strcmp(what, "unread") ? YC_MARK_UNREAD : -1;
         if (!id(o, "thread", &t) || w < 0 || !num(o, "value", &v) || v < 0 || v > 0x7fffffffll) why = "ycc-cmd-field";
         else { m = msg(CMD_THREAD_MARK); m->thread = t; m->i1 = w; m->seq = (int)v; }
     } else if (!strcmp(op, "seen")) {

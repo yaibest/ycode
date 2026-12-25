@@ -263,6 +263,11 @@ struct MoreMenu: View {
             }
             Section {
                 Button { name = t["title"].str.map(coreText) ?? ""; renaming = true } label: { Label(L("mobile-rename"), systemImage: "pencil") }
+                if Theme.canMarkUnread(t) {   // (stays so until the thread is left and opened again)
+                    Button { Client.shared.cmd(["op": "mark", "thread": thread, "what": "unread", "value": t["unseen"].bool ? 0 : 1]) } label: {
+                        Label(t["unseen"].bool ? L("mobile-mark-read") : L("mobile-mark-unread"), systemImage: t["unseen"].bool ? "checkmark.circle" : "circle.fill")
+                    }
+                }
                 Button { Client.shared.cmd(["op": "mark", "thread": thread, "what": "pin", "value": t["pinned"].bool ? 0 : 1]) } label: {
                     Label(t["pinned"].bool ? L("mobile-unpin") : L("mobile-pin"), systemImage: "pin")
                 }

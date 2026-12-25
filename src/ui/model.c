@@ -1723,7 +1723,8 @@ void model_apply(yc_msg *m) {
     case EV_PROJECT_SUMMARY: {
         ui_project *p = model_project(m->project);
         if (!p) break;
-        if (p->sum_ver && !p->bot && m->i3 > p->sum_review) M.dones++;
+        if (p->sum_ver && !p->bot && m->i3 > p->sum_review && !p->sum_marked) M.dones++;
+        p->sum_marked = false;
         p->sum_running = m->i1; p->sum_waiting = m->i2; p->sum_review = m->i3;
         p->sum_error = m->seq;
         p->sum_more = (int)m->base;
@@ -1869,13 +1870,18 @@ void model_apply(yc_msg *m) {
     case EV_SUMMARY: {
         ui_thread *t = model_thread(m->thread);
         if (!t) break;
+        bool unseen = (m->base & YC_SUMMARY_UNSEEN) != 0;
+        if (unseen && !t->unseen && t->turn_count == m->i3 && !t->driven && !ui_thread_busy(t)) {   /* the same turn, idle: marked unread, not done now */
+            ui_project *p = model_project(t->project);
+            if (p) p->sum_marked = true;
+        }
         t->pending = m->i1;
         t->item_count = m->i2;
         t->turn_count = m->i3;
         t->sent_waiting = (int)(m->base & 0xffff);
         t->sent_running = (int)((m->base >> 16) & 0xffff);
         t->sent_all = (int)((m->base >> 32) & 0xffff);
-        t->unseen = (m->base & YC_SUMMARY_UNSEEN) != 0;   /* 12-11: its last turn's end not looked at (ui_thread_to_review) */
+        t->unseen = unseen;   /* 12-11: its last turn's end not looked at (ui_thread_to_review) */
         t->auto_approve = (m->base & YC_SUMMARY_AUTO) != 0;   /* batch 15 AA */
         t->auto_count = (int)((m->base >> YC_SUMMARY_AUTO_SHIFT) & YC_SUMMARY_AUTO_MAX);
         t->started = m->ver ? (double)m->ver / 1000.0 : 0;

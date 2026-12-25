@@ -281,7 +281,8 @@ enum {
     CMD_NO_AUTO_CONTINUE,  /* thread: the turn that hit its usage limit is not continued when the limit resets */
     CMD_IMPORT_THREAD,     /* s1 a session file (an RK_IMPORTS line's), s2 its agent, s3 its folder (in a project, or under one), s4 the
                               session: a thread of it, its items read from the file, the session kept to go on with; EV_THREAD */
-    CMD_THREAD_MARK,       /* thread, i1 YC_MARK_*, seq its value (pinned, archived: 0 / 1; snooze: until, Unix s, 0 none); EV_MARKS */
+    CMD_THREAD_MARK,       /* thread, i1 YC_MARK_*, seq its value (pinned, archived: 0 / 1; snooze: until, Unix s, 0 none); EV_MARKS.
+                              YC_MARK_UNREAD: 1 its last turn's end not looked at (to review again), 0 looked at; EV_SUMMARY */
     CMD_TERM_DETACH,       /* thread the root, i3: this client stops getting the shell's output (it reads on into its ring; a
                               CMD_TERM_OPEN again attaches it, from the offset it holds) */
     CMD_PING,              /* a client's link asks the core whether it still answers (ui/link_socket.c, each 5 s); EV_PONG. i1 the
@@ -456,7 +457,7 @@ enum { YC_BOTRUN_RUNNING, YC_BOTRUN_DONE, YC_BOTRUN_FAILED, YC_BOTRUN_MISSED, YC
  * the agent can (Claude Code, Codex; not a "/" command), queued when it cannot */
 enum { YC_AUTH_UNKNOWN = 0, YC_AUTH_CHECKING, YC_AUTH_OUT, YC_AUTH_IN, YC_AUTH_WAITING, YC_AUTH_ERROR };   /* EV_AGENT_AUTH's i1 */
 enum { YC_QUEUE_REMOVE = 0, YC_QUEUE_EDIT, YC_QUEUE_SEND_NOW, YC_QUEUE_RESUME };
-enum { YC_MARK_PIN = 0, YC_MARK_ARCHIVE, YC_MARK_SNOOZE };   /* CMD_THREAD_MARK */
+enum { YC_MARK_PIN = 0, YC_MARK_ARCHIVE, YC_MARK_SNOOZE, YC_MARK_UNREAD };   /* CMD_THREAD_MARK */
 /* a worktree's state (EV_WORKTREE, the worktrees table): being made, there, could not be made (or was cancelled), its
  * folder gone, being deleted, deleted */
 enum { YC_WT_NONE = 0, YC_WT_PREPARING, YC_WT_READY, YC_WT_FAILED, YC_WT_MISSING, YC_WT_DELETING, YC_WT_DELETED,

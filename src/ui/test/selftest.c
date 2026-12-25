@@ -12040,11 +12040,12 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             /* batch 14 D1: EV_PROJECT_SUMMARY: come at start; a request waiting counted and listed; the turn's end to review
              * (12-11: not seen, the window looking elsewhere) with its changes; no longer once looked at (CMD_THREAD_SEEN); a second
              * project moved first and back (CMD_PROJECT_MOVE) */
-            static int phase, arrived, waiting, listed, review, unseen, seen, moved, back, pinged = -1, review_listed;
+            static int phase, arrived, waiting, listed, review, unseen, seen, moved, back, pinged = -1, review_listed, marked, stays, reread, again;
+            static unsigned dones;
             static int64_t th, p1, p2;
             static double at;
             const char *dir = getenv("YCODE_SELFTEST_PROJSUM");
-            if (!t) break;
+            if (!t && !phase) break;   /* (none shown on a blank page, phase 13) */
             ui_project *pr = model_project(p1 ? p1 : t->project);
             ui_thread *w = model_thread(th);
             if (phase == 0) {
@@ -12090,6 +12091,38 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             if (phase == 3) {   /* looked at */
                 if (STILL_WAITING(pr->sum_review != 0 || ui_thread_to_review(w), at, 10)) break;
                 seen = 1;
+                dones = M.dones;
+                ui_thread_list_test_mark(th, YC_MARK_UNREAD, 1);   /* marked unread while it is shown and looked at */
+                at = yb_now(); phase = 10; break;
+            }
+            if (phase == 10) {   /* to review again, in the project's count too, no turn taken as done; it stays so while shown */
+                if (STILL_WAITING(pr->sum_review == 0 || !ui_thread_to_review(w), at, 10)) break;
+                marked = pr->sum_review >= 1 && M.dones == dones;
+                at = yb_now(); phase = 11; break;
+            }
+            if (phase == 11) {
+                if (yb_now() - at < 1.0) break;
+                stays = ui_thread_to_review(w);
+                shot("thread-unread");
+                ui_thread_list_test_mark(th, YC_MARK_UNREAD, 0);
+                at = yb_now(); phase = 12; break;
+            }
+            if (phase == 12) {   /* marked read; undone, unread again; then left (its project's blank page) */
+                if (STILL_WAITING(pr->sum_review != 0 || ui_thread_to_review(w), at, 10)) break;
+                reread = 1;
+                ui_thread_list_test_undo();
+                ui_show_draft(p1);
+                at = yb_now(); phase = 13; break;
+            }
+            if (phase == 13) {
+                if (STILL_WAITING(!ui_thread_to_review(w) || yb_now() - at < 0.5, at, 10)) break;
+                reread = reread && ui_thread_to_review(w);
+                ui_select_thread(th);   /* come back to: looked at */
+                at = yb_now(); phase = 14; break;
+            }
+            if (phase == 14) {
+                if (STILL_WAITING(pr->sum_review != 0 || ui_thread_to_review(w), at, 10)) break;
+                again = !ui_thread_to_review(w);
                 ui_seen_test(-1);
                 if (!dir) { phase = 9; break; }
                 ui_cmd(CMD_ADD_PROJECT, 0, 0, dir, NULL, 0, 0);   /* trusted by the test: no dialog */
@@ -12118,6 +12151,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
             fprintf(stderr, "selftest: projsum arrived=%d waiting=%d listed=%d review=%d unseen=%d seen=%d moved=%d back=%d\n",
                     arrived, waiting, listed, review, unseen, seen, moved, back);
             fprintf(stderr, "selftest: projsum pinged=%d review_listed=%d\n", pinged, review_listed);
+            fprintf(stderr, "selftest: projsum marked=%d stays=%d reread=%d again=%d\n", marked, stays, reread, again);
             ui_pref_set(PREF_DOCK_BENCH, 2);
             ui_pref_set(PREF_LAYOUT, LAYOUT_IDE);
             clear_env("YCODE_SELFTEST_PROJSUM");

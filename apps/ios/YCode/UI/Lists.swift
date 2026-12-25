@@ -337,6 +337,11 @@ struct ThreadRow: View {
             }
         }
         .contextMenu {
+            if Theme.canMarkUnread(t) {
+                Button(t["unseen"].bool ? L("mobile-mark-read") : L("mobile-mark-unread"), systemImage: t["unseen"].bool ? "checkmark.circle" : "circle.fill") {
+                    mark("unread", t["unseen"].bool ? 0 : 1)
+                }
+            }
             Button(t["pinned"].bool ? L("mobile-unpin") : L("mobile-pin"), systemImage: "pin") { mark("pin", t["pinned"].bool ? 0 : 1) }
             if t["snooze_until"].int > 0 { Button(L("mobile-unsnooze"), systemImage: "clock.arrow.circlepath") { mark("snooze", 0) } }
             else { Button(L("mobile-snooze"), systemImage: "clock") { mark("snooze", Int(Date().timeIntervalSince1970) + 3 * 3600) } }

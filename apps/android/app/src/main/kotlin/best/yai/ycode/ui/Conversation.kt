@@ -56,6 +56,8 @@ import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.MarkEmailRead
+import androidx.compose.material.icons.filled.MarkEmailUnread
 import androidx.compose.material.icons.filled.PanTool
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Schedule
@@ -325,6 +327,9 @@ private fun MoreMenu(thread: Long, t: J, nchanges: Int, busy: Boolean) {
                 onClick = { go(Route.Terminal(t["root"].i64, t["worktree_name"].str ?: projectName(t["project"].i64))) }, modifier = Modifier.testTag("menu-terminal"))
             HorizontalDivider()
             DropdownMenuItem(text = { Text(L("mobile-rename")) }, leadingIcon = { Icon(Icons.Outlined.Edit, null) }, onClick = { open = false; renaming = true })
+            if (canMarkUnread(t)) DropdownMenuItem(text = { Text(L(if (t["unseen"].bool) "mobile-mark-read" else "mobile-mark-unread")) },   // (stays so until left and opened again)
+                leadingIcon = { Icon(if (t["unseen"].bool) Icons.Filled.MarkEmailRead else Icons.Filled.MarkEmailUnread, null) },
+                onClick = { open = false; Client.cmd("op" to "mark", "thread" to thread, "what" to "unread", "value" to if (t["unseen"].bool) 0 else 1) })
             DropdownMenuItem(text = { Text(L(if (t["pinned"].bool) "mobile-unpin" else "mobile-pin")) }, leadingIcon = { Icon(Icons.Filled.PushPin, null) },
                 onClick = { open = false; Client.cmd("op" to "mark", "thread" to thread, "what" to "pin", "value" to if (t["pinned"].bool) 0 else 1) })
             DropdownMenuItem(text = { Text(L("mobile-snooze")) }, leadingIcon = { Icon(Icons.Filled.Schedule, null) },

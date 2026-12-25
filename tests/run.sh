@@ -467,12 +467,13 @@ if grep -q "selftest: projfocus dock=1 head=1 page=1 running=1 notified=1" <<<"$
 then echo "ok    a project switched to: its thread to accept, else its running one"
 else echo "FAIL  a project switched to: its thread to accept"; grep "selftest: projfocus\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 # batch 14 D1: each project's summary (EV_PROJECT_SUMMARY): come at start; a request waiting counted and listed; the turn's
-# changes to review, its end not seen while looked at from elsewhere, seen once looked at; a second project moved first and back
+# changes to review, its end not seen while looked at from elsewhere, seen once looked at; marked unread (stays while shown), read,
+# undone, seen when come back to (shot thread-unread); a second project moved first and back
 mkdir -p "$WORK/proj3" && echo "x" > "$WORK/proj3/x.txt"
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
       YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_PROJSUM="$WORK/proj3" "$BIN" 2>&1)
 rm -rf "$WORK/proj3"
-if grep -q "selftest: projsum arrived=1 waiting=1 listed=1 review=1 unseen=1 seen=1 moved=1 back=1" <<<"$out" && grep -q "selftest: projsum pinged=1 review_listed=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+if grep -q "selftest: projsum arrived=1 waiting=1 listed=1 review=1 unseen=1 seen=1 moved=1 back=1" <<<"$out" && grep -q "selftest: projsum pinged=1 review_listed=1" <<<"$out" && grep -q "selftest: projsum marked=1 stays=1 reread=1 again=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    projects' summaries: waiting, review, not seen, seen; projects moved"
 else echo "FAIL  projects' summaries"; grep "selftest: projsum\|gave up\|Sanitizer\|ERROR\|timeout at step\|Assertion failed" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 # batch 14 D2: the project tiles' states (shots tiles-light, tiles-dark), each change played once (tiles-playing), animations

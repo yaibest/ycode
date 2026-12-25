@@ -135,7 +135,14 @@ static void notifications(cui_ctx *ui) {
     M.nbot_notes = 0;
     /* batch 14 D1: a turn's end looked at (the window in front, on its thread): no longer "done, not seen" in its project's
      * summary (the core keeps it: another window, and the next start, know it too) */
-    if (shown && !shown->is_draft && (looking_test >= 0 ? looking_test == 1 : !away) && !ui_thread_busy(shown) && shown->turn_count > shown->seen_sent) {
+    static int64_t seen_on;   /* the thread looked at: come to again, its end is said seen again (it may have been marked unread since;
+                               * marked while it is shown, it stays so until the person leaves it and comes back) */
+    bool looked = looking_test >= 0 ? looking_test == 1 : !away;
+    if (!shown || shown->id != seen_on) {
+        seen_on = shown && looked ? shown->id : 0;
+        if (seen_on) shown->seen_sent = 0;
+    }
+    if (shown && !shown->is_draft && looked && !ui_thread_busy(shown) && shown->turn_count > shown->seen_sent) {
         shown->seen_sent = shown->turn_count;
         ui_cmd(CMD_THREAD_SEEN, 0, shown->id, NULL, NULL, shown->turn_count, 0);
     }

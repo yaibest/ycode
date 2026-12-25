@@ -38,6 +38,8 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Error
+import androidx.compose.material.icons.filled.MarkEmailRead
+import androidx.compose.material.icons.filled.MarkEmailUnread
 import androidx.compose.material.icons.filled.PanTool
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Schedule
@@ -160,11 +162,16 @@ fun SelectionBar(sel: Selection, threads: List<J>) {
             IconButton(onClick = { chosen.forEach { mark(it, "archive", if (allArchived) 0 else 1) }; sel.clear() }, modifier = Modifier.testTag("sel-archive")) {
                 Icon(if (allArchived) Icons.Filled.Unarchive else Icons.Filled.Archive, L(if (allArchived) "mobile-unarchive" else "mobile-archive"))
             }
-            if (chosen.size == 1) {
+            val markable = chosen.filter(::canMarkUnread)
+            val allUnread = markable.isNotEmpty() && markable.all { it["unseen"].bool }
+            if (chosen.size == 1 || markable.isNotEmpty()) {
                 Box {
                     IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, L("mobile-a11y-more")) }
                     DropdownMenu(menu, onDismissRequest = { menu = false }) {
-                        DropdownMenuItem(text = { Text(L("mobile-rename")) }, leadingIcon = { Icon(Icons.Filled.Edit, null) },
+                        if (markable.isNotEmpty()) DropdownMenuItem(text = { Text(L(if (allUnread) "mobile-mark-read" else "mobile-mark-unread")) },
+                            leadingIcon = { Icon(if (allUnread) Icons.Filled.MarkEmailRead else Icons.Filled.MarkEmailUnread, null) },
+                            onClick = { menu = false; markable.forEach { mark(it, "unread", if (allUnread) 0 else 1) }; sel.clear() })
+                        if (chosen.size == 1) DropdownMenuItem(text = { Text(L("mobile-rename")) }, leadingIcon = { Icon(Icons.Filled.Edit, null) },
                             onClick = { menu = false; renaming = chosen[0] })
                     }
                 }

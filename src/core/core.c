@@ -1060,6 +1060,15 @@ static void cmd_mark(yc_thread *t, int what, int64_t value) {
     if (what == YC_MARK_PIN) t->pinned = value != 0;
     else if (what == YC_MARK_ARCHIVE) { t->archived = value != 0; if (t->archived) t->pinned = false; }
     else if (what == YC_MARK_SNOOZE) t->snooze_until = value > (int64_t)time(NULL) ? value : 0;
+    else if (what == YC_MARK_UNREAD) {   /* the last turn's end taken as not looked at (the person's "to review"), or as looked at */
+        int seen = value ? t->turn - 1 : t->turn;
+        if (t->turn < 1 || (t->turn > t->seen_turn) == (value != 0)) return;   /* (no turn yet; so already) */
+        t->seen_turn = seen;
+        yc_store_thread_seen(t->id, seen);
+        yc_project_dirty(t->project);
+        yc_emit_summary(t);
+        return;
+    }
     else return;
     yc_store_set_marks(t->id, t->pinned, t->archived, t->snooze_until);
     marks_emit(t);
