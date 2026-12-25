@@ -850,7 +850,8 @@ typedef struct ya_agent {
     const yc_driver *driver;
     char *brand;                  /* whose mark it shows (yc_brand_for): its base's id for a profile */
     char *base;                   /* the agent it is a profile of, NULL a built-in or a whole entry of its own */
-    char *home;                   /* its config folder (CLAUDE_CONFIG_DIR, CODEX_HOME), ~ expanded; NULL the CLI's own */
+    char *home;                   /* its config folder (CLAUDE_CONFIG_DIR, CODEX_HOME...), ~ expanded; NULL the CLI's own */
+    const struct yc_isolate *iso; /* how its CLI keeps accounts apart (agent/isolate.h), NULL: it has no accounts here */
     char *env[YC_AGENT_ENV];      /* NAME=value as written: ${NAME} expanded when it starts (yc_agent_env) */
     char *models;                 /* its models, JSON [{value, name}], NULL the agent's own report */
     char *continuation;           /* sessions of agents with the same one continue in each other (yc_agent_continuation) */

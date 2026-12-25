@@ -136,8 +136,8 @@ void yc_agent_account(bool add, const char *base, const char *name, const char *
     if (!b && !add) b = yc_direct_find(base);   /* (an endpoint asked directly only: removed the same way) */
     if (!b) return;
     if (!add && !b->user) return;   /* only what agents.json has */
-    bool claude = b->driver == &YA_DRIVER_CLAUDE, codex = b->driver == &YA_DRIVER_CODEX;
-    if (add && ((!claude && !codex) || !name || !*name || !home || !*home)) return;
+    const yc_isolate *w = b->iso;
+    if (add && (!w || !w->sessions || !name || !*name || !home || !*home)) return;
     account_job *j = calloc(1, sizeof *j);
     if (!j) abort();
     j->add = add;
@@ -157,12 +157,12 @@ void yc_agent_account(bool add, const char *base, const char *name, const char *
         }
         j->name = yb_strdup(name);
         j->base = yb_strdup(b->base ? b->base : b->id);   /* a profile of the CLI itself, not of another profile */
-        j->link_name = yb_strdup(claude ? "projects" : "sessions");
+        j->link_name = yb_strdup(w->sessions);
         /* the sessions of the agent it is added from: its own folder's (a profile's), else the CLI's default */
-        char *def = b->home ? yb_strdup(b->home) : expand(claude ? "~/.claude" : "~/.codex");
+        char *def = b->home ? yb_strdup(b->home) : expand(w->def_home);
         j->link_to = yb_printf("%s/%s", def, j->link_name);
         free(def);
-        if (claude && instructions) j->global = expand("~/.claude");
+        if (b->driver == &YA_DRIVER_CLAUDE && instructions) j->global = expand("~/.claude");
     } else j->id = yb_strdup(b->id);
     yb_sched(&(yb_task_opts){ .lane = YC_LANE_IO, .flags = YB_TASK_KEEP, .serial = "agents.json" }, account_work, account_after, j);
 }

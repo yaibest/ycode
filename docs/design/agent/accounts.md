@@ -44,13 +44,13 @@
 |---|---|---|---|---|
 | 目录怎么给 | `CLAUDE_CONFIG_DIR` | `CODEX_HOME` | `--gemini-dir=<账号>/.gemini` | `GROK_HOME` |
 | 另加的环境 | | | `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1` | |
-| 要去掉的环境 | 现有的 `CLAUDE_ROUTING` | 现有的 `CODEX_ROUTING` | `GEMINI_API_KEY`、`GOOGLE_API_KEY` 等 | `GROK_HOME`、`XAI_API_KEY`、`GROK_LEADER_SOCKET` |
-| 登录 | 现有 | 现有 | `agy acp --gemini-dir=… --login` | `grok login` |
-| 查状态 | 现有 | 现有 | AC5 | AC5 |
-| 查额度时的环境 | 同上 | 同上 | `HOME=<账号>` 加上面的变量 | 同上 |
+| 要去掉的环境 | 现有的 `CLAUDE_ROUTING` | 现有的 `CODEX_ROUTING` | `GEMINI_API_KEY`、`GOOGLE_API_KEY`、`AGY_ACCOUNT` 等 | `GROK_HOME`、`XAI_API_KEY`、`GROK_LEADER_SOCKET` |
+| 登录 | 现有 | 现有 | `agy login --no-browser` | `grok login`，远程用 `--device-auth` |
+| 查状态 | 现有 | 现有 | `agy login --status` | `grok models` |
+| 会话以外的命令的环境 | 同上 | 同上 | `HOME=<账号>` 加上面的变量 | 同上 |
 | 会话目录能共用 | 能 | 能 | 先不共用 | 先不共用 |
 
-- 按内置条目的 id 查表（档案沿 `base` 找到它），不按驱动查：agy 和 Grok 用的是同一个 ACP 驱动。
+- 一个 agent 用哪一行：`agents.json` 里写了 `cli` 就用它；否则 Claude、Codex 按驱动，其他按程序名，都认不出时沿用 `base` 的。不按内置条目的 id 查：用户给同一个 CLI 另写一个路径时，它照样能加账号。
 - `agents.json` 的格式不变，仍是 `base` 加 `home`。目录参数在启动时拼进命令行，不写进 `args`。
 - agy 的账号目录里再套一层 `.gemini`，这样会话用的 `--gemini-dir` 和查额度用的 `HOME` 指向同一份登录。会话进程不改 `HOME`，否则 git、ssh 和工具链都找不到用户的配置。
 
@@ -65,8 +65,8 @@ agy 靠的是没写进文档的变量，哪天失效了，新账号会悄悄用�
 ## AC5 登录、状态、退出
 
 - 和 Claude、Codex 在同一个地方：供应商页订阅卡片里的账号行，沿用 `login.c` 的状态和 `EV_AGENT_AUTH`。
-- **登录**：把 CLI 自己的登录命令作为子进程运行，它自己打开浏览器；它打印了链接或验证码就显示出来。已有的“复制登录命令”照旧在，登录走不通时粘到终端里跑。Grok 在远程环境里用 `--device-auth`。
-- **状态**：启动一次 ACP，`initialize` 后 `session/new`，返回 -32000 或“not authenticated”就是未登录。只在打开供应商页、登录结束和用户点刷新时查，不定时查，免得留下一堆空会话。会话里遇到同样的错误时也更新状态。
+- **登录**：把 CLI 自己的登录命令作为子进程运行，它打印的链接、验证码显示在账号那一行下面。agy 用 `agy login --no-browser`：打印链接，再从标准输入读网页给的验证码，和 Claude 的登录是同一种样子。Grok 用 `grok login --device-auth`：打印链接和要核对的码，然后自己等结果。已有的“复制登录命令”照旧在，登录走不通时粘到终端里跑。
+- **状态**：`agy login --status`（退出码 0 是已登录，那一行里有邮箱）；`grok models`（未登录时第一行是 “You are not authenticated.”）。两条都不发请求给模型，也不会留下空会话。打开供应商页、登录结束和用户点刷新时查。
 - **邮箱**：CLI 自己报了才显示，不去读它的登录文件；没有就显示用户起的名字。
 - **退出**：Grok 用 `grok logout`。agy 有 `agy logout`，但没试过它在账号的 `HOME` 下会不会连钥匙串里的默认登录一起清掉。核对过（先征得用户同意，因为可能要重新登录）才放退出按钮，否则写明怎么在终端里退出。
 

@@ -13,6 +13,7 @@
  * No credential passes through ycode but a Codex API key typed for apiKey login, handed to codex and not kept. */
 #include "core/core_internal.h"
 #include "core/lanes.h"
+#include "core/agent/isolate.h"
 #include "rpc/acp.h"
 #include "os/env.h"
 #include "os/proc.h"
@@ -91,13 +92,11 @@ static void fail(auth *a, const char *why) {
 
 /* ---- Claude Code: auth status / logout on the pool, auth login as a child ---- */
 
-typedef struct { char *agent; char **argv; char *home; char *out; int rc; bool logout; } run_job;
+typedef struct { char *agent; char **argv; char *env[YC_ISOLATE_SET + 1]; char *out; int rc; bool logout; } run_job;
 
 static void run_work(void *u) {
     run_job *j = u;
-    char *env[2] = { j->home ? yb_printf("CLAUDE_CONFIG_DIR=%s", j->home) : NULL, NULL };
-    j->rc = yb_run(NULL, j->argv, env[0] ? env : NULL, &j->out, 1u << 20);
-    free(env[0]);
+    j->rc = yb_run(NULL, j->argv, j->env[0] ? j->env : NULL, &j->out, 1u << 20);
 }
 
 static void claude_status(const yc_agent *ag);
@@ -124,7 +123,8 @@ static void run_after(void *u, bool ran) {
         yyjson_doc_free(d);
     }
     yc_argv_free(j->argv);
-    free(j->agent); free(j->home); free(j->out);
+    for (int i = 0; j->env[i]; i++) free(j->env[i]);
+    free(j->agent); free(j->out);
     free(j);
 }
 
@@ -144,7 +144,7 @@ static void claude_run(const yc_agent *ag, const char *const *more, bool logout)
     if (!j) abort();
     j->agent = yb_strdup(ag->id);
     j->argv = argv;
-    j->home = yb_strdup(ag->home);
+    yc_isolate_env(ag->iso, ag->home, true, j->env);
     j->logout = logout;
     char key[160];
     yb_snprintf(key, sizeof key, "auth:%s", ag->id);

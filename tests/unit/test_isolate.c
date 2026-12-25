@@ -47,7 +47,52 @@ static void instructions(const char *work) {
     free(gone); free(global); free(acc); free(own); free(rules);
 }
 
+/* AC3: what each CLI's account starts with */
+static void one(const char *cli, const char *env, const char *cmd_env, const char *arg) {
+    const yc_isolate *w = yc_isolate_named(cli);
+    CHECK(w && !strcmp(w->cli, cli));
+    for (int command = 0; w && command < 2; command++) {
+        char *set[YC_ISOLATE_SET + 1] = { NULL };
+        int n = yc_isolate_env(w, "/acc", command, set);
+        CHECK(n <= YC_ISOLATE_SET);
+        yb_buf b = { 0 };
+        yb_buf_puts(&b, "");
+        for (int i = 0; i < n; i++) {
+            if (strncmp(set[i], "USERPROFILE=", 12)) { yb_buf_puts(&b, set[i]); yb_buf_puts(&b, ";"); }
+            free(set[i]);
+        }
+        CHECK(!strcmp(b.p, command ? cmd_env : env));
+        yb_buf_free(&b);
+        CHECK(yc_isolate_env(w, NULL, command, set) == 0);   /* the CLI's own folder: nothing said */
+    }
+    char *got = yc_isolate_arg(w, "/acc");
+    CHECK(arg ? got && !strcmp(got, arg) : !got);
+    CHECK(!yc_isolate_arg(w, NULL));
+    free(got);
+    CHECK(w && w->drop && w->drop[0]);
+    CHECK(w && !w->sessions == !w->def_home);
+}
+
+static void table(void) {
+    one("claude", "CLAUDE_CONFIG_DIR=/acc;", "CLAUDE_CONFIG_DIR=/acc;", NULL);
+    one("codex", "CODEX_HOME=/acc;", "CODEX_HOME=/acc;", NULL);
+    one("agy", "AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1;", "AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1;HOME=/acc;", "--gemini-dir=/acc/.gemini");
+    one("grok", "GROK_HOME=/acc;", "GROK_HOME=/acc;", NULL);
+    CHECK(!yc_isolate_named("omp") && !yc_isolate_named(NULL) && !yc_isolate_named(""));
+    static const struct { const char *cmd, *cli; } BY[] = { { "agy", "agy" }, { "/opt/bin/agy", "agy" }, { "C:\\x\\agy.exe", "agy" }, { "agy2", NULL }, { "/agy/x", NULL },
+        { "grok", "grok" }, { "claude", NULL } /* (known by its driver) */, { "", NULL }, { NULL, NULL } };
+    for (size_t i = 0; i < sizeof BY / sizeof BY[0]; i++) {
+        const yc_isolate *w = yc_isolate_of_program(BY[i].cmd);
+        CHECK(BY[i].cli ? w && !strcmp(w->cli, BY[i].cli) : !w);
+    }
+    char *agy[] = { "agy", "acp", "--gemini-dir=/a", NULL }, *mock[] = { "python3", "grok.py", "agent", "--no-leader", "stdio", NULL }, *bare[] = { "agy", NULL }, *named[] = { "acp", "x", NULL };
+    CHECK(yc_isolate_serve_at(yc_isolate_named("agy"), agy) == 1 && yc_isolate_serve_at(yc_isolate_named("grok"), mock) == 2);
+    CHECK(yc_isolate_serve_at(yc_isolate_named("agy"), bare) == 1 && yc_isolate_serve_at(yc_isolate_named("agy"), named) == 2);
+    CHECK(yc_isolate_serve_at(yc_isolate_named("claude"), agy) == 3 && yc_isolate_serve_at(NULL, agy) == 3);
+}
+
 void test_isolate(void) {
+    table();
     char buf[256], *work = unit_tmpdir(buf, sizeof buf, "ycode-isolate");
     CHECK(work != NULL);
     if (!work) return;

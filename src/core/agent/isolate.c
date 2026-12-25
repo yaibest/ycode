@@ -8,6 +8,60 @@
 
 #define GLOBAL_IMPORT "@~/.claude/CLAUDE.md\n"   /* Claude Code's own way to read another file: followed at each start */
 
+/* the login shell's of a CLI's family go with an account of its own: no key or endpoint of another one */
+static const char *const CLAUDE_DROP[] = { "ANTHROPIC_*", "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_USE_*", "CLAUDE_SECURESTORAGE_CONFIG_DIR", NULL };
+static const char *const CODEX_DROP[] = { "OPENAI_*", "CODEX_HOME", "CODEX_API_KEY", NULL };
+static const char *const AGY_DROP[] = { "GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_GENAI_*", "AGY_ACCOUNT", "AGY_ADC_AUTH", NULL };
+static const char *const GROK_DROP[] = { "GROK_HOME", "XAI_API_KEY", "GROK_LEADER_SOCKET", NULL };
+
+static const yc_isolate TABLE[] = {
+    { .cli = "claude", .home_env = "CLAUDE_CONFIG_DIR", .drop = CLAUDE_DROP, .drop_own_env = true, .def_home = "~/.claude", .sessions = "projects" },
+    { .cli = "codex", .home_env = "CODEX_HOME", .drop = CODEX_DROP, .drop_own_env = true, .def_home = "~/.codex", .sessions = "sessions" },
+    /* its login is in the keychain whatever its folder is, unless the variable (in none of its documents) puts it there */
+    { .cli = "agy", .program = "agy", .home_arg = "--gemini-dir=", .home_sub = "/.gemini", .set = "AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1",
+      .command_home = true, .drop = AGY_DROP, .serve = "acp" },
+    { .cli = "grok", .program = "grok", .home_env = "GROK_HOME", .drop = GROK_DROP, .serve = "agent" },
+};
+
+const yc_isolate *yc_isolate_named(const char *cli) {
+    for (size_t i = 0; cli && i < sizeof TABLE / sizeof TABLE[0]; i++) if (!strcmp(TABLE[i].cli, cli)) return &TABLE[i];
+    return NULL;
+}
+
+const yc_isolate *yc_isolate_of_program(const char *cmd) {
+    const char *base = cmd ? cmd : "";
+    for (const char *p = base; *p; p++) if (*p == '/' || *p == '\\') base = p + 1;
+    for (size_t i = 0; i < sizeof TABLE / sizeof TABLE[0]; i++) {
+        size_t n = TABLE[i].program ? strlen(TABLE[i].program) : 0;
+        if (n && !strncmp(base, TABLE[i].program, n) && (!base[n] || !strcmp(base + n, ".exe"))) return &TABLE[i];
+    }
+    return NULL;
+}
+
+int yc_isolate_env(const yc_isolate *w, const char *home, bool command, char **set) {
+    int n = 0;
+    if (!w || !home) return 0;
+    if (w->home_env) set[n++] = yb_printf("%s=%s", w->home_env, home);
+    if (w->set) set[n++] = yb_strdup(w->set);
+    if (command && w->command_home) {
+        set[n++] = yb_printf("HOME=%s", home);
+#ifdef _WIN32
+        set[n++] = yb_printf("USERPROFILE=%s", home);
+#endif
+    }
+    return n;
+}
+
+char *yc_isolate_arg(const yc_isolate *w, const char *home) {
+    return w && home && w->home_arg ? yb_printf("%s%s%s", w->home_arg, home, w->home_sub ? w->home_sub : "") : NULL;
+}
+
+int yc_isolate_serve_at(const yc_isolate *w, char *const *argv) {
+    int n = 0;
+    for (; argv[n]; n++) if (n && w && w->serve && !strcmp(argv[n], w->serve)) return n;
+    return n;
+}
+
 static bool there(const char *dir, const char *name) {
     char *p = yb_printf("%s/%s", dir, name);
     bool is = yb_fs_kind_of(p, false) != YB_FS_NONE;   /* (a link that leads nowhere is there too: the person's) */

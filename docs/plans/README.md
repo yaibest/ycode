@@ -170,4 +170,4 @@
 | 24 | 步骤 0–5 做完（12-23，已合进 master）；macOS 的拼音用户试过，Windows 的输入法没试；见 [24-markdown-live.md](24-markdown-live.md) |
 | 25 | 第 0–6、8 步做完（12-23，已合进 master）；第 7 步（每轮快照覆盖附带的工作树）可选，没做。见 [25-own-tools-worktrees.md](25-own-tools-worktrees.md) |
 | 26 | 第 0 步（试验）、真实仓库上的对比、第 1 步（跑腿）、第 2 步（项目介绍）、第 3 步（项目组的数据和界面）做完（12-23，已合进 master）；派活先不做，接下来是 3b（成员里能回退）–3e，没开工，见 [26-project-groups.md](26-project-groups.md) |
-| 28 | 进行中（12-25）：第 1 步做完，见 [28-accounts.md](28-accounts.md) |
+| 28 | 进行中（12-25）：第 1、2 步做完，见 [28-accounts.md](28-accounts.md) |

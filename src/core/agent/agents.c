@@ -12,6 +12,9 @@
  *    "env": {"ANTHROPIC_BASE_URL": "https://…", "ANTHROPIC_AUTH_TOKEN": "${DEEPSEEK_API_KEY}"},
  *    "models": [{"value": "deepseek-v4-pro", "name": "DeepSeek V4 Pro"}, "deepseek-v4-flash"]}
  *
+ * "cli" ("claude", "codex", "agy", "grok"): which CLI it is, for one known neither by its driver nor by its program's
+ * name (its accounts and its quota: agent/isolate.h).
+ *
  * `base` gives the command, arguments (its own `args` after them), driver and mark; `home` the config
  * folder the CLI keeps its login and sessions in; `env` variables, `${NAME}` taken from the login
  * shell's environment when it starts (keys stay out of ycode's files and messages); `models` replace
@@ -155,6 +158,15 @@ static void override(yc_agent *a, yyjson_val *o) {
     a->detail = detail_of(a);
 }
 
+/* AC3: its CLI's row (isolate.h): the one agents.json names, else by its driver, its program, its base's */
+static const yc_isolate *iso_of(const yc_agent *a, const char *said, const yc_agent *base) {
+    const yc_isolate *w = yc_isolate_named(said);
+    if (!w && a->driver == &YA_DRIVER_CLAUDE) w = yc_isolate_named("claude");
+    if (!w && a->driver == &YA_DRIVER_CODEX) w = yc_isolate_named("codex");
+    if (!w && a->driver == &YA_DRIVER_ACP) w = yc_isolate_of_program(a->cmd);
+    return w ? w : base && base->driver == a->driver ? base->iso : NULL;
+}
+
 /* one entry of agents.json into a (zeroed): false when it names no command and no base there is */
 static bool from_json(yc_agent *a, yyjson_val *o) {
     const char *id = ya_jstr(o, "id"), *cmd = ya_jstr(o, "command"), *base_id = ya_jstr(o, "base");
@@ -214,6 +226,7 @@ static bool from_json(yc_agent *a, yyjson_val *o) {
         free(a->env[e]);
         a->env[e] = yb_printf("%s=%s", name, value);
     }
+    a->iso = iso_of(a, ya_jstr(o, "cli"), base);
     a->detail = detail_of(a);
     return true;
 }
@@ -230,6 +243,7 @@ void yc_agents_load(void) {
         a->brand = yb_strdup(BUILTINS[i].id);
         a->builtin = true;
         a->full_arg = full_arg_of(a->cmd, NULL);
+        a->iso = iso_of(a, NULL, NULL);
         a->detail = detail_of(a);
     }
     char *path = yb_printf("%s/agents.json", CORE.data_dir);
@@ -315,13 +329,6 @@ static const char *const HOST_SESSION[] = {
     "CLAUDE_CODE_MESSAGING_SOCKET", "CLAUDE_CODE_MESSAGING_TOKEN", "CLAUDE_CODE_EXECPATH", "CLAUDE_CODE_DESKTOP_APP_VERSION",
     "CLAUDE_EFFORT", "CLAUDE_PID", "CLAUDE_AGENT_SDK_VERSION",
 };
-/* a profile with routing of its own: the login shell's of its family go (no key or endpoint of another account) */
-static const char *const CLAUDE_ROUTING[] = { "ANTHROPIC_*", "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_USE_*", "CLAUDE_SECURESTORAGE_CONFIG_DIR" };
-static const char *const CODEX_ROUTING[] = { "OPENAI_*", "CODEX_HOME", "CODEX_API_KEY" };
-
-static const char *home_var(const yc_agent *a) {
-    return a->driver == &YA_DRIVER_CLAUDE ? "CLAUDE_CONFIG_DIR" : a->driver == &YA_DRIVER_CODEX ? "CODEX_HOME" : NULL;
-}
 
 /* raw with each ${NAME} from the login shell's environment; NULL and *missing (its name) when one is not set */
 static const char *login_var(const char *name, void *u) { (void)u; return yb_env_ready() ? yb_env_get(name) : NULL; }
@@ -333,13 +340,11 @@ char **yc_agent_env(const yc_agent *a, char **extra, char **err) {
     const char *drop[32];
     int nd = 0;
     for (size_t i = 0; i < sizeof HOST_SESSION / sizeof HOST_SESSION[0]; i++) drop[nd++] = HOST_SESSION[i];
-    bool own = a->home || a->env[0] || a->url;
-    if (own && a->driver == &YA_DRIVER_CLAUDE) for (size_t i = 0; i < sizeof CLAUDE_ROUTING / sizeof CLAUDE_ROUTING[0]; i++) drop[nd++] = CLAUDE_ROUTING[i];
-    if (own && a->driver == &YA_DRIVER_CODEX) for (size_t i = 0; i < sizeof CODEX_ROUTING / sizeof CODEX_ROUTING[0]; i++) drop[nd++] = CODEX_ROUTING[i];
+    const yc_isolate *w = a->iso;
+    if (w && (a->home || (w->drop_own_env && (a->env[0] || a->url)))) for (int i = 0; w->drop[i] && nd < 31; i++) drop[nd++] = w->drop[i];
     drop[nd] = NULL;
-    char *set[YC_AGENT_ENV + 40];   /* the profile's, its home and provider (8), extra (at most 15) */
-    int ns = 0;
-    if (a->home && home_var(a)) set[ns++] = yb_printf("%s=%s", home_var(a), a->home);
+    char *set[YC_AGENT_ENV + 40];   /* the profile's, its home (YC_ISOLATE_SET) and provider (7), extra (at most 15) */
+    int ns = yc_isolate_env(w, a->home, false, set);
     if (a->url) {   /* a provider's API: Claude Code by its variables, Codex by -c options (yc_agent_codex_args) and the key here */
         char *missing = NULL, *key = a->key ? expand_vars(a->key, &missing) : yb_strdup("");
         if (!key) {
@@ -446,15 +451,15 @@ static char *missing_var(const char *const *env) {   /* NAME=value each, NULL en
 const char *yc_agent_continuation(const yc_agent *a) {
     yc_agent *w = (yc_agent *)a;   /* computed once: the folder is not looked at again */
     if (w->continuation) return w->continuation;
-    const char *var = home_var(a);
+    const char *var = a->iso && a->iso->sessions ? a->iso->home_env : NULL;
     if (!var) { w->continuation = yb_printf("%s:%s", a->driver->id, a->id); return w->continuation; }
     char *dir = NULL;
     if (a->home) dir = yb_strdup(a->home);
     for (int k = 0; !dir && k < YC_AGENT_ENV && a->env[k]; k++)   /* a profile's own variable */
         if (!strncmp(a->env[k], var, strlen(var)) && a->env[k][strlen(var)] == '=') dir = expand_vars(a->env[k] + strlen(var) + 1, NULL);
     if (!dir && yb_env_ready() && yb_env_get(var) && !(a->user && (a->home || a->env[0]))) dir = yb_strdup(yb_env_get(var));
-    if (!dir) dir = expand_dir(a->driver == &YA_DRIVER_CLAUDE ? "~/.claude" : "~/.codex");
-    char *sessions = yb_printf("%s/%s", dir, a->driver == &YA_DRIVER_CLAUDE ? "projects" : "sessions");
+    if (!dir) dir = expand_dir(a->iso->def_home);
+    char *sessions = yb_printf("%s/%s", dir, a->iso->sessions);
     uv_fs_t req;
     const char *real = sessions;
     if (uv_fs_realpath(NULL, &req, sessions, NULL) == 0 && req.ptr) real = req.ptr;   /* a few stats: a local folder */
@@ -611,12 +616,13 @@ char **yc_agent_argv(const yc_agent *a, char **err) {
         if (err) *err = yb_printf("%s is not installed (could not find `%s` on PATH).", a->name, a->cmd);
         return NULL;
     }
-    char **argv = calloc(11, sizeof(char *));
+    char **argv = calloc(12, sizeof(char *));   /* (the program 2, its arguments 8, its account's folder, NULL) */
     if (!argv) abort();
     int n = 0;
     for (; head[n]; n++) argv[n] = head[n];
     free(head);   /* (its strings now argv's) */
     for (int k = 0; k < 8 && a->args[k]; k++) argv[n++] = yb_strdup(a->args[k]);
+    argv[n] = yc_isolate_arg(a->iso, a->home);
     return argv;
 }
 

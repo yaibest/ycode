@@ -8,7 +8,7 @@
 
 ## 档案：多账号、多供应商
 
-- **多账号、多供应商是“档案”**（`research/ycode-多账号与多供应商设计.html`，2026-11-29，每个档案是一份独立的 agent 实例，不做协议代理）：`agents.json` 里带 `base` 的条目继承那个 agent 的命令、参数、驱动、标志，另给 `home`（按驱动设 `CLAUDE_CONFIG_DIR` / `CODEX_HOME`，账号是用户自己在那里登录的）、`env`（值里的 `${名字}` 启动时取自登录 shell 的环境，密钥不进 ycode 的数据库、日志和消息；缺了这个档案不可用，`RK_AGENTS` 的 `missing`）、`models`（替换 agent 报的模型选项，`yc_agent_config_models`）。启动环境一律经 `yc_agent_env`：去掉宿主 Claude Code 会话的变量（`CLAUDECODE` 等），有自己路由的档案再去掉同一家的（`ANTHROPIC_*`、`OPENAI_*`……）。
+- **多账号、多供应商是“档案”**（`research/ycode-多账号与多供应商设计.html`，2026-11-29，每个档案是一份独立的 agent 实例，不做协议代理）：`agents.json` 里带 `base` 的条目继承那个 agent 的命令、参数、驱动、标志，另给 `home`（账号是用户自己在那里登录的；怎么交给 CLI、要去掉登录 shell 的哪些变量、会话目录在哪，都在 `agent/isolate.c` 的表里，每个 CLI 一行：Claude 是 `CLAUDE_CONFIG_DIR`，Codex 是 `CODEX_HOME`。一个 agent 用哪一行，看条目里的 `cli`，没写就看驱动、程序名、它的 `base`）、`env`（值里的 `${名字}` 启动时取自登录 shell 的环境，密钥不进 ycode 的数据库、日志和消息；缺了这个档案不可用，`RK_AGENTS` 的 `missing`）、`models`（替换 agent 报的模型选项，`yc_agent_config_models`）。启动环境一律经 `yc_agent_env`：去掉宿主 Claude Code 会话的变量（`CLAUDECODE` 等），有自己路由的档案再去掉同一家的（`ANTHROPIC_*`、`OPENAI_*`……）。
 
 ## 续接身份和换档案
 
