@@ -11,6 +11,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <uv.h>
 #include <yyjson.h>
 
 const ui_config *ui_test_config(const ui_thread *t, const char *category);   /* selftest.c */
@@ -1660,10 +1661,171 @@ static bool hook_test(void) {
     at = yb_now();
     return true;
 }
+/* BOTFILES (plan 29 BR4; tests/mock_telegram.py, YCODE_BOT_TICK=1): files with a channel's messages. Got: a stranger's never
+ * fetched; pictures sent together one message, into inbox/ under names of ours, shown to the agent; one too large, one that
+ * cannot be had: said, its words given all the same; what is said after waits for them. Sent: from anywhere in the owner's
+ * chat, only from outbox/ (its real place) when others speak; one refused as a photo goes as a file; one gone meanwhile is
+ * said to the bot; a large one whole */
+static bool tg_line(const char *a, const char *b, const char *c) {   /* a line of what was sent with all of these */
+    char *all = ct_read("tg-sent.jsonl");
+    bool got = false;
+    for (char *l = all ? strtok(all, "\n") : NULL; l; l = strtok(NULL, "\n")) got |= strstr(l, a) && (!b || strstr(l, b)) && (!c || strstr(l, c));
+    free(all);
+    return got;
+}
+
+static void tg_in(int n, int who, const char *chat, const char *rest) {   /* rest: the message's own fields */
+    static const char *const NAMES[] = { "Owner", "Member", "Stranger" };
+    char *path = yb_printf("%s/tg-inbox.jsonl", getenv("YCODE_DATA_DIR"));
+    FILE *f = fopen(path, "a");
+    if (f) {
+        fprintf(f, "{\"update_id\":%d,\"message\":{\"message_id\":%d,\"date\":0,\"from\":{\"id\":%d,\"first_name\":\"%s\"},\"chat\":%s,%s}}\n", n, n, who, NAMES[who - 7], chat, rest);
+        fclose(f);
+    }
+    free(path);
+}
+
+static void bot_file(const char *folder, const char *name, long size) {   /* in its outbox/ */
+    char *dir = yb_printf("%s/bots/%s/outbox", getenv("YCODE_DATA_DIR"), folder), *path = yb_printf("%s/%s", dir, name);
+    yb_fs_mkdirs(dir, YB_FS_SHARED, NULL);
+    FILE *f = fopen(path, "wb");
+    for (long i = 0; f && i < size; i += 16) fwrite("0123456789abcdef", 1, (size_t)(size - i < 16 ? size - i : 16), f);
+    if (f) fclose(f);
+    free(dir);
+    free(path);
+}
+
+static long file_size(const char *folder, const char *rel) {   /* -1 none; not one anybody may run */
+    char *path = yb_printf("%s/bots/%s/%s", getenv("YCODE_DATA_DIR"), folder, rel);
+    uv_fs_t q;
+    long n = uv_fs_stat(NULL, &q, path, NULL) == 0 && !(q.statbuf.st_mode & 0111) ? (long)q.statbuf.st_size : -1;
+    uv_fs_req_cleanup(&q);
+    free(path);
+    return n;
+}
+
+static bool files_test(void) {
+    static int phase, unasked, joined, kept, named, large, lost, order, ignored, missing, sent, plain, told, low, outbox, whole;
+    static int64_t bid, bp;
+    static double at;
+    static char folder[64];
+    const ui_bot *bot = bot_named("Courier");
+    const char *PRIV = "{\"id\":7,\"type\":\"private\"}", *GROUP = "{\"id\":-100,\"type\":\"supergroup\"}";
+    ui_thread *t = bp ? titled(bp, "Owner") : NULL, *g = bp ? titled(bp, "group") : NULL;
+    switch (phase) {
+    case 0:
+        ui_bot_test_create("Courier", "mock-claude", "You carry files.");
+        phase = 1; break;
+    case 1: {
+        if (STILL_WAITING(!bot || bot->project <= 0 || !model_project(bot->project), at, 20)) return true;
+        bid = bot->id; bp = bot->project;
+        const char *path = model_project(bp)->path, *slash = strrchr(path, '/');
+        yb_snprintf(folder, sizeof folder, "%s", slash ? slash + 1 : path);
+        yc_msg *m = yc_msg_new(CMD_BOT_CHANNEL);
+        m->ver = (uint64_t)bid;
+        m->s1 = yb_strdup("{\"kind\":\"telegram\",\"fields\":{\"token\":\"123:TEST\"},\"owner\":\"7\",\"members\":[\"8\"]}");
+        yc_core_send(m);
+        tg_in(1, 9, "{\"id\":9,\"type\":\"private\"}", "\"caption\":\"take this\",\"document\":{\"file_id\":\"stranger-1000\",\"file_name\":\"x.pdf\",\"file_size\":1000}");
+        tg_in(2, 7, PRIV, "\"media_group_id\":\"g\",\"caption\":\"quick look at these\",\"photo\":[{\"file_id\":\"p-10\",\"width\":90},{\"file_id\":\"pa-3000\",\"width\":900,\"file_size\":3000}]");
+        tg_in(3, 7, PRIV, "\"media_group_id\":\"g\",\"photo\":[{\"file_id\":\"pb-4000\",\"width\":900,\"file_size\":4000}]");
+        tg_in(4, 7, PRIV, "\"caption\":\"quick one odd\",\"document\":{\"file_id\":\"odd-5000\",\"file_name\":\"../../up/\\u202e<<<<.sh\",\"file_size\":5000}");
+        tg_in(5, 7, PRIV, "\"caption\":\"quick one big\",\"document\":{\"file_id\":\"big-1\",\"file_name\":\"big.bin\",\"file_size\":31457280}");
+        tg_in(6, 7, PRIV, "\"document\":{\"file_id\":\"gone-1\",\"file_name\":\"gone.bin\"}");
+        tg_in(7, 7, PRIV, "\"text\":\"quick and after them\"");
+        phase = 2; break;
+    }
+    case 2: {
+        look_at(t);
+        if (STILL_WAITING(!says(t, IT_USER, "quick and after them") || !tg_line("\"chat_id\": 9", "only its owner", NULL) || ui_thread_busy(t), at, 60)) return true;
+        char *got = ct_read("tg-fetched.txt");
+        unasked = got && !strstr(got, "stranger") && !strstr(got, "p-10") && !strstr(got, "big") && strstr(got, "pa-3000");
+        free(got);
+        joined = says(t, IT_USER, "quick look at these\n\nFiles that came with it (paths in your folder):\n- inbox/photo-2.jpg (3 KB)\n- inbox/photo-3.jpg (4 KB)");
+        kept = file_size(folder, "inbox/photo-2.jpg") == 3000 && file_size(folder, "inbox/photo-3.jpg") == 4000;
+        for (int i = 0; t && i < t->nitems; i++)   /* (the pictures are the message's own too: shown with it) */
+            if (t->items[i].kind == IT_USER && t->items[i].text.p && strstr(t->items[i].text.p, "look at these")) kept = kept && t->items[i].input && strstr(t->items[i].input, "inbox/photo-3.jpg");
+        named = says(t, IT_USER, "- inbox/____.sh (5 KB)") && file_size(folder, "inbox/____.sh") == 5000;
+        large = says(t, IT_USER, "- big.bin: not here, over 20 MB");
+        lost = says(t, IT_USER, "Files (paths in your folder):\n- gone.bin: not here, it could not be fetched: Bad Request: wrong file_id");
+        int last = -1, first = -1;
+        for (int i = 0; t && i < t->nitems; i++)
+            if (t->items[i].kind == IT_USER && t->items[i].text.p) { if (strstr(t->items[i].text.p, "after them")) first = i; if (strstr(t->items[i].text.p, "gone.bin")) last = i; }
+        order = last >= 0 && first > last;
+        ignored = file_size(folder, "inbox/.gitignore") == 2;
+        phase = 3; break;
+    }
+    case 3:
+        if (yb_now() - at < 1.0) return true;
+        selftest_shot("bot-files");
+        phase = 4; break;
+    case 4: {
+        if (selftest_shooting()) return true;
+        const char *proj = getenv("YCODE_SELFTEST");
+        bot_file(folder, "pic.png", 2000);
+        bot_file(folder, "narrow.png", 2100);
+        bot_file(folder, "narrow-gone.png", 2200);
+        bot_file(folder, "large.bin", 40l << 20);
+        bot_file(folder, "toolarge.bin", 51l << 20);
+        tg_in(8, 7, PRIV, "\"text\":\"reply ops: {\\\"text\\\":\\\"never said\\\",\\\"files\\\":[\\\"outbox/pic.png\\\",\\\"outbox/none.txt\\\"]}\"");
+        tg_in(9, 7, PRIV, "\"text\":\"reply ops: {\\\"files\\\":[\\\"outbox/toolarge.bin\\\"]}\"");
+        char *say = yb_printf("\"text\":\"reply ops: {\\\"text\\\":\\\"here they are\\\",\\\"files\\\":[\\\"%s/README.md\\\",\\\"outbox/pic.png\\\",\\\"outbox/narrow.png\\\",\\\"outbox/large.bin\\\"]}\"", proj);
+        tg_in(10, 7, PRIV, say);
+        free(say);
+        phase = 5; break;
+    }
+    case 5:
+        if (STILL_WAITING(!tg_line("sendDocument", "large.bin", NULL) || !tg_line("sendDocument", "narrow.png", NULL) || !tg_line("sendPhoto", "pic.png", NULL) || ui_thread_busy(t), at, 60)) return true;
+        missing = tg_line("replied: outbox/none.txt: no such file. Nothing was sent.", NULL, NULL) && !tg_line("never said", NULL, NULL) && tg_line("replied: outbox/toolarge.bin is 51.0 MB: at most 50 MB", NULL, NULL);
+        sent = tg_line("\"text\": \"here they are\"", NULL, NULL) && tg_line("sendDocument", "README.md", "\"chat_id\": \"7\"") && tg_line("sendPhoto", "\"bytes\": 2000", "\"field\": \"photo\"");
+        plain = tg_line("sendPhoto", "narrow.png", NULL);
+        whole = tg_line("\"bytes\": 41943040", "2e1621f8823b0fe18b8404efcd03f2402ad014e66c01f254a494203e8d2322f9", NULL);
+        {
+            char *rm = yb_printf("%s/bots/%s/outbox/narrow-gone.png", getenv("YCODE_DATA_DIR"), folder);
+            data_file("tg-remove", rm);
+            free(rm);
+        }
+        tg_in(11, 7, PRIV, "\"text\":\"reply ops: {\\\"files\\\":[\\\"outbox/narrow-gone.png\\\"]}\"");
+        phase = 6; break;
+    case 6: {   /* refused as a photo, gone before it went as a file: the bot is told */
+        if (STILL_WAITING(!says(t, IT_USER, "your file narrow-gone.png was not sent to Telegram: the file changed, or is gone") || ui_thread_busy(t), at, 40)) return true;
+        told = !tg_line("sendDocument", "narrow-gone.png", NULL);
+        char *out = yb_printf("%s/bots/%s/outbox/link.md", getenv("YCODE_DATA_DIR"), folder), *to = yb_printf("%s/README.md", getenv("YCODE_SELFTEST"));
+        uv_fs_t q;
+        uv_fs_symlink(NULL, &q, to, out, 0, NULL);
+        uv_fs_req_cleanup(&q);
+        tg_in(12, 8, GROUP, "\"text\":\"@PagerBot reply ops: {\\\"files\\\":[\\\"MEMORY.md\\\"]}\"");
+        tg_in(13, 8, GROUP, "\"text\":\"@PagerBot reply ops: {\\\"files\\\":[\\\"outbox/link.md\\\"]}\"");
+        tg_in(14, 8, GROUP, "\"text\":\"@PagerBot reply ops: {\\\"files\\\":[\\\"outbox/pic.png\\\"]}\"");
+        free(out); free(to);
+        phase = 7; break;
+    }
+    case 7:
+        look_at(g);
+        if (STILL_WAITING(!tg_line("sendPhoto", "pic.png", "\"chat_id\": \"-100\"") || ui_thread_busy(g), at, 60)) return true;
+        low = tg_line("replied: MEMORY.md: in this conversation only files of your folder", "\"chat_id\": -100", NULL) && tg_line("replied: outbox/link.md: in this conversation only", NULL, NULL);
+        outbox = !tg_line("sendDocument", "link.md", NULL) && !tg_line("sendDocument", "MEMORY.md", NULL);
+        phase = 8; break;
+    default: {
+        char *left = yb_printf("%s/bot-files", getenv("YCODE_DATA_DIR"));   /* nothing left on its way */
+        uv_fs_t q;
+        int n = uv_fs_scandir(NULL, &q, left, 0, NULL);
+        uv_fs_req_cleanup(&q);
+        free(left);
+        if (STILL_WAITING(n != 0, at, 10)) return true;
+        fprintf(stderr, "selftest: botfiles unasked=%d joined=%d kept=%d named=%d large=%d lost=%d order=%d ignored=%d missing=%d sent=%d plain=%d whole=%d told=%d low=%d outbox=%d left=%d\n",
+                unasked, joined, kept, named, large, lost, order, ignored, missing, sent, plain, whole, told, low, outbox, n);
+        selftest_done("YCODE_SELFTEST_BOTFILES");
+        return true;
+    }
+    }
+    at = yb_now();
+    return true;
+}
 #endif
 
 bool selftest_bots(void) {
 #ifndef _WIN32
+    if (getenv("YCODE_SELFTEST_BOTFILES")) return files_test();
     if (getenv("YCODE_SELFTEST_BOTHOOK")) return hook_test();
 #endif
     if (getenv("YCODE_SELFTEST_BOTTAIL")) return tail_test();

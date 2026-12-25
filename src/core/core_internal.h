@@ -121,6 +121,7 @@
  *     ch_telegram.c   the Telegram channel: getUpdates long polling, replies, buttons (pure: fuzz_telegram, test_telegram)
  *     chanhost.c      the channels' host: an instance a channel, its HTTP (core/net), backing off, what it keeps, the token file
  *     botchan.c       what a channel brings: repeats, who may ask, the thread a place talks in, the answer and its outbox
+ *     chanfiles.c     the files with those messages (chanfiles.h): fetched into the bot's inbox/ first; the ones it sends, looked at
  *   fs/               the thread's folder
  *     files.c         the files panel and @ mentions: file operations; RK_FILE, RK_BACKUP, RK_DIR, RK_MARKS, RK_FILEINDEX
  *     watch.c         folder watches (FSEvents, ReadDirectoryChangesW, inotify): changes compute those resources again
@@ -464,6 +465,18 @@ void yc_chans_bot_changed(int64_t bot);          /* its home, its pause, bots on
 void yc_chans_bot_gone(int64_t bot);             /* its channels deleted */
 void yc_chan_command(int64_t bot, int op, const char *json);   /* CMD_BOT_CHANNEL */
 bool yc_chan_send(int64_t chan, int64_t id, const char *ref, const char *text, const char *const *options, int noptions);   /* false: not now */
+/* files (plan 29 BR4): one got into path (then yc_chanfile_fetched), one sent (the outbox's row: then yc_botchan_sent); false: not now */
+bool yc_chan_fetch(int64_t chan, int64_t id, const char *ref, const char *path);
+bool yc_chan_send_file(int64_t chan, int64_t id, const char *ref, const char *path, const char *name, int64_t size, int64_t mtime, bool picture);
+bool yc_chan_sending(int64_t chan, int64_t id);        /* that file is on its way now */
+size_t yc_chan_take_max(int64_t chan);                 /* a file got there, bytes at most; 0 none are */
+void yc_chan_file_max(int64_t chan, size_t *file, size_t *picture);
+void yc_chanfile_fetched(int64_t chan, int64_t id, bool ok, const char *why);   /* chanfiles.c */
+char *yc_chanfile_stat(const char *path, int64_t *size, int64_t *mtime);        /* chanfiles.c, a pool thread's: the regular file there */
+struct yc_chan_msg;
+struct yc_out_file;
+void yc_botchan_deliver(const struct yc_chan_msg *m);  /* a message judged, its files here: to its thread */
+char *yc_botchan_reply_files(yc_thread *t, int64_t chan, const char *ref, const char *text, const struct yc_out_file *f, int n);   /* NULL sent, else why not */
 const char *yc_chan_kind(int64_t chan);
 const char *yc_chan_owner_addr(int64_t chan);  /* where to write to its owner, NULL none yet, or not known */
 void yc_chan_owner_at(int64_t chan, const char *addr);   /* they wrote from there: kept (NULL: nothing) */
@@ -476,7 +489,9 @@ void yc_botchan_answer(int64_t chan, int64_t id, int choice, const char *from_id
 void yc_botchan_sent(int64_t chan, int64_t id, int result, const char *why, const char *msg);
 void yc_botchan_turn_ended(yc_thread *t, const char *error);   /* a turn a channel's message began: its answer sent */
 void yc_botchan_tick(void);                      /* auto.c's tick: the outbox's answers due */
-int yc_botchan_reply_tool(yc_thread *t, const char *text, int64_t *chan);   /* mcp.c's reply: 0 sent, 1 not a channel's turn, 2 too many, 3 no text; chan: where to */
+/* mcp.c's reply: 0 sent, 1 not a channel's turn, 2 too many, 3 no text, 4 its files looked at first (yc_mcp_files_done(no)), 5 why not (malloc'd); chan: where to */
+int yc_botchan_reply_tool(yc_thread *t, const char *text, struct yyjson_val *files, int64_t no, int64_t *chan, char **why);
+void yc_mcp_files_done(int64_t no, const char *text, bool error);   /* mcp.c */
 void yc_botchan_permission(yc_thread *t, yc_item *it);   /* a channel's turn asks: the request to the bot's owner, with buttons */
 bool yc_permission_answer(yc_thread *t, int seq, const char *option, const char *said);   /* core.c: answered from elsewhere; false already */
 #define YC_BOT_MODE_FULL "full"                  /* BT3: a bot's permission as its settings say it: full access, whatever its agent calls it (none said: this) */
@@ -487,7 +502,7 @@ bool yc_bot_resume(int64_t id);                 /* J50: its runs cut off by a re
 void yc_bot_caps(int64_t id, int *turns, int *minutes, int *tokens_k);   /* J51: its own caps, 0 the settings' */
 bool yc_bot_still_ask(int64_t id, const char *words);   /* J51: words on its "still ask" list */
 yc_thread *yc_bot_new_thread(int64_t project, const char *title, const char *prompt, const char *choices, bool low);   /* core.c: a thread titled so, sent prompt; low: a tier under the bot (BT3); choices its draft's (P5b: "bot_agent", "model", "thought_level"), NULL none */
-yc_thread *yc_bot_new_thread_as(int64_t project, const char *title, const char *prompt, int from, bool low);   /* the same, from (YC_FROM_*); low: others speak in it */
+yc_thread *yc_bot_new_thread_as(int64_t project, const char *title, const char *prompt, const char *files, int from, bool low);   /* the same, from (YC_FROM_*); files: a JSON list of paths, NULL none; low: others speak in it */
 void yc_memory_tick(void);                      /* bot/memory.c: auto.c's tick (a tidy-up due at night) */
 /* a bot's memory (bot/memory.c, docs/design/bot/memory.md), the loop's */
 int64_t yc_bot_nth(int i);
@@ -500,6 +515,7 @@ int64_t yc_bot_of_thread(const yc_thread *t);   /* the bot whose conversation it
 int yc_bot_perms_open(int64_t bot);             /* its threads with a request waiting */
 char *yc_bot_home_extra(int64_t bot);           /* RK_BOT_HOME's: the loop's part, for the pool */
 void yc_bot_send(yc_thread *t, const char *text, int from);   /* core.c: a message into a thread from (YC_FROM_*): queued when it works */
+void yc_bot_send_files(yc_thread *t, const char *text, const char *files, int from);   /* files: a JSON list of paths, NULL none */
 void yc_thread_take_queue(yc_thread *to, yc_thread *from);    /* core.c: from's queued messages moved after to's */                      /* bot.c: the i-th bot's id, 0 past the last */
 void yc_memory_load(void);                       /* at start, after the bots: a turn cut off reconciled */
 void yc_memory_before_turn(yc_thread *t, int64_t bot);   /* a turn in its home about to start */

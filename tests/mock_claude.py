@@ -864,11 +864,12 @@ def turn(text):
     elif "reply ops:" in text:   # bot step 3: ycode's reply tool (a line to the channel's chat now), BOTTG
         cfg = mcp_config()
         line = text.split("reply ops:", 1)[1].strip().splitlines()[0]
+        args = json.loads(line) if line.startswith("{") else {"text": line}   # (as JSON: its files too, BOTFILES)
         got = "mcp: none"
         if cfg:
             tu = "toolu_r_" + uuid.uuid4().hex[:8]
-            assistant([{"type": "tool_use", "id": tu, "name": "mcp__ycode__reply", "input": {"text": line}}])
-            got = ycode_call("reply", {"text": line}, timeout=60, use=tu)
+            assistant([{"type": "tool_use", "id": tu, "name": "mcp__ycode__reply", "input": args}])
+            got = ycode_call("reply", args, timeout=60, use=tu)
             tool_result(tu, got)
         say("replied: " + got)
     elif "which group" in text:   # plan 26 (GROUP): a project group's words in its system prompt, a change of its members before the message

@@ -21,6 +21,7 @@
 ## 接口怎么用
 
 - **新代码**用 `yb_net_start`：在 loop 上调，回调也都在 loop 上；`collect` 收整个体，`to_file` 写文件（IO 车道，0600，失败时删掉），否则 `on_data` 流式给。`on_done` 恰好一次；`yb_net_cancel` 之后一句话都不再说（连 `on_done` 也没有）。拒绝（URL 不合规、队列满）也走 `on_done`，在下一轮 loop，不在调用里面。
+- **请求体来自文件**：`from_file`（2026-12-25，ybase 0.7.0），由实现边读边发，不整个进内存；和 `body` 二选一。NSURLSession 用 `uploadTaskWithRequest:fromFile:`，WinHTTP 每次 64 KB，curl 用 `upload-file`（URL 以 `/` 结尾时它会把文件名接上去，那时改用 `data-binary @文件`，会进 curl 的内存）。文件不在就是 `YB_NET_PROTOCOL`；macOS 上要自己先查，系统对不存在的文件会发一个空的体还说成功。multipart 的头尾由调用方写进这个文件（bot 的渠道这样发文件）。
 - **线程池上的老代码**用 `yb_net_fetch`：同样的请求，阻塞到结束。它占着这个池线程，和原来的 curl 一样；任务的取消标志（`proc.h` 的运行限制）置上或者过了截止时间就放弃，loop 那边把请求取消掉。新代码不用它。
 - 错误类别（N7）加了两个：`YB_NET_BUSY`（队列满）、`YB_NET_FILE`（写不进文件）。`yb_net_why_id` 给每类一个 `core-net-*` 的消息 id；`yb_net_reply_why` 优先给外面的原话（curl 的 stderr、系统的错误文字），没有才给 id。
 
@@ -66,6 +67,7 @@
 
 - 单元测试 `test_net`（`YCODE_UNIT_ONLY=net build/ycode_unit` 只跑它）：纯函数部分，然后同一组用例对这个平台的每种实现各跑一遍（macOS：curl 和 NSURLSession；Windows：curl 和 WinHTTP；Linux：curl），对着 `tests/mock_net.py`。用例有：GET、带体的 POST、流式 SSE（检查事件是陆续到的）、4xx 带体、重定向（跟随、跨主机时 secret 头留下、死循环、不跟）、内存上限、写文件（3 MB，过了信用会暂停再继续）、文件超限时删掉、空闲超时、总超时、中途断开、gzip、超大的头、http 到公网被拒、头里的换行被拒、带用户名的 URL 被拒、连接被拒、DNS（见下）、自签证书被拒、代理拒绝 CONNECT（并检查代理确实被问到了）、流式中途取消（之后没有回调，下一个请求照常），以及线程池的桥（成功、超时后放弃）。
 - 2026-12-11 实测：macOS 两种实现、102windev 两种实现，各 87 项全过（Windows 上 DNS 那项也跑了）。
+- 2026-12-25 加了从文件上传（大小和 SHA-256 对得上、文件不在）：macOS 两种、102windev 两种都过。
 - **这台 Mac 上的两个坑**：
   - DNS 对任何名字都给地址（假 IP 的代理），`no-such-host.invalid` 也能解析，DNS 那项就跳过并说明。
   - 127.0.0.1 的临时端口会被用光：别的程序（OrbStack 的 59000 端口）不停地开关连接，留下一万五千多个 TIME_WAIT，连 127.0.0.1 时报 `Can't assign requested address`。所以 `mock_net.py` 优先监听 `::1`（IPv6 的端口是另一份）。用 127.0.0.1 的自测（`mock_api.py`）碰上这种时候也会偶发失败，重跑就过。

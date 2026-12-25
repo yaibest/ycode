@@ -35,6 +35,9 @@ static void shared(const uint8_t *data, size_t size) {
         free(f);
     }
     free(yc_ch_config_get(s, "after"));
+    char *name = yc_ch_file_name(s);
+    if (!*name || strlen(name) > YC_CH_FILENAME_MAX + 1 || strpbrk(name, "/\\\"<>\r\n") || *name == '.' || !yb_utf8_valid(name, strlen(name))) abort();
+    free(name);
     for (int i = 0; i < YC_CH_FIELDS_MAX; i++) free(v[i]);
     free(s);
 }

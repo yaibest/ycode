@@ -1286,11 +1286,12 @@ static yc_thread *cmd_new_thread(int64_t project_id, const char *agent, bool wor
     return t;
 }
 
-void yc_bot_send(yc_thread *t, const char *text, int from) {   /* an automation's message into a bot's main conversation */
+void yc_bot_send_files(yc_thread *t, const char *text, const char *files, int from) {   /* an automation's message into a bot's main conversation */
     msg_from = from;
-    cmd_message(t, text, NULL, false);
+    cmd_message(t, text, files, false);
     msg_from = YC_FROM_OWNER;
 }
+void yc_bot_send(yc_thread *t, const char *text, int from) { yc_bot_send_files(t, text, NULL, from); }
 
 void yc_thread_take_queue(yc_thread *to, yc_thread *from) {
     for (int i = 0; i < from->nqueue && to->nqueue < YC_QUEUE; i++) {
@@ -1307,19 +1308,19 @@ void yc_thread_take_queue(yc_thread *to, yc_thread *from) {
 }
 
 /* an automation's run (bot/auto.c): a thread in the bot's folder, titled after it, its prompt sent */
-static yc_thread *bot_thread(int64_t project, const char *title, const char *prompt, int from, const char *choices, bool low) {
+static yc_thread *bot_thread(int64_t project, const char *title, const char *prompt, const char *files, int from, const char *choices, bool low) {
     made_how = low ? MADE_LOW : MADE_OWNER;
     yc_thread *t = cmd_new_thread(project, NULL, false, NULL, NULL, choices, NULL, NULL);
     if (!t) return NULL;
     if (title && *title) yc_ev_title(t, title);
     msg_from = from;
-    cmd_message(t, prompt, NULL, false);
+    cmd_message(t, prompt, files, false);
     msg_from = YC_FROM_OWNER;
     return t;
 }
 
-yc_thread *yc_bot_new_thread(int64_t project, const char *title, const char *prompt, const char *choices, bool low) { return bot_thread(project, title, prompt, YC_FROM_AUTO, choices, low); }
-yc_thread *yc_bot_new_thread_as(int64_t project, const char *title, const char *prompt, int from, bool low) { return bot_thread(project, title, prompt, from, NULL, low); }
+yc_thread *yc_bot_new_thread(int64_t project, const char *title, const char *prompt, const char *choices, bool low) { return bot_thread(project, title, prompt, NULL, YC_FROM_AUTO, choices, low); }
+yc_thread *yc_bot_new_thread_as(int64_t project, const char *title, const char *prompt, const char *files, int from, bool low) { return bot_thread(project, title, prompt, files, from, NULL, low); }
 
 /* a thread made by the core itself (an agent's start_thread, mcp.c): origin the thread that asked (G40), choices its
  * options from the first turn (G45: its permission mode, capped by the asker's) */

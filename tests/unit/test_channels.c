@@ -120,4 +120,24 @@ static void other(void) {   /* the test channel: a login, a session in a header,
     yc_ch_test.close(st);
 }
 
-void test_channels(void) { table(); settings(); kept(); other(); }
+static void names(void) {   /* a file's name from outside */
+    static const struct { const char *in, *out; } T[] = {
+        { "report.pdf", "report.pdf" }, { "../../etc/passwd", "passwd" }, { "C:\\x\\a.txt", "a.txt" }, { "", "file" }, { "..", "_" }, { "/", "file" }, { ".gitignore", "_gitignore" },
+        { "a\nb\x7f.txt", "ab.txt" }, { "a<<<<>>>>`.sh", "a_________.sh" }, { "\xe2\x80\xae" "exe.pdf", "exe.pdf" }, { "\xe6\x8a\xa5\xe5\x91\x8a.docx", "\xe6\x8a\xa5\xe5\x91\x8a.docx" },
+        { "\xff\xfe.txt", "file" }, { "con.txt", "_con.txt" }, { "COM1", "_COM1" }, { "console.txt", "console.txt" }, { "  a. . ", "a" }, { NULL, "file" },
+    };
+    for (size_t i = 0; i < sizeof T / sizeof T[0]; i++) {
+        char *s = yc_ch_file_name(T[i].in);
+        CHECK(!strcmp(s, T[i].out));
+        if (strcmp(s, T[i].out)) fprintf(stderr, "  name %zu: \"%s\"\n", i, s);
+        free(s);
+    }
+    char longer[400] = "";
+    for (int i = 0; i < 60; i++) strcat(longer, "\xe6\x8a\xa5");
+    strcat(longer, ".pdf");
+    char *s = yc_ch_file_name(longer);
+    CHECK(strlen(s) <= YC_CH_FILENAME_MAX && strlen(s) > 110 && !strcmp(s + strlen(s) - 4, ".pdf") && yb_utf8_valid(s, strlen(s)));
+    free(s);
+}
+
+void test_channels(void) { table(); settings(); kept(); other(); names(); }

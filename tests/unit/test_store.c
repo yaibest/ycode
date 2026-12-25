@@ -450,12 +450,13 @@ void test_store(void) {
         char *big = malloc((8u << 20) + 1);
         memset(big, 'x', 8u << 20);
         big[8u << 20] = 0;
-        yc_item_row small = { 4, 900, 2, 0, 0, "small", NULL, NULL, NULL, false }, out = { 4, 901, 4, 0, 0, "t", NULL, NULL, big, false };
+        /* (not "small": a macro of windows.h) */
+        yc_item_row little = { 4, 900, 2, 0, 0, "small", NULL, NULL, NULL, false }, out = { 4, 901, 4, 0, 0, "t", NULL, NULL, big, false };
         CHECK(yc_store_failing() == NULL);
         FILE *f = fopen(full, "w");
         if (f) fclose(f);
         yc_store_begin();
-        yc_store_put_item(&small);
+        yc_store_put_item(&little);
         CHECK(!yc_store_put_item(&out));
         CHECK(!yc_store_commit());
         CHECK(yc_store_failing() != NULL);
@@ -466,7 +467,7 @@ void test_store(void) {
         free(got);
         remove(full);
         yc_store_begin();
-        CHECK(yc_store_put_item(&small) && yc_store_put_item(&out));
+        CHECK(yc_store_put_item(&little) && yc_store_put_item(&out));
         CHECK(yc_store_commit());
         yc_store_works();
         CHECK(yc_store_failing() == NULL);

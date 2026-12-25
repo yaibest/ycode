@@ -6,9 +6,14 @@
  *
  * What a channel wants set are its kind's fields (channel.h). The secrets among them (a Telegram bot's token) are in
  * <data>/bots.json (0600), by name, read and written on the IO lane; never in the database, a command line, a log or a
- * message to a window (CMD_BOT_CHANNEL brings one in; nothing sends one out). The others are in the database. */
+ * message to a window (CMD_BOT_CHANNEL brings one in; nothing sends one out). The others are in the database.
+ *
+ * A file (plan 29 BR4) is known to the adapter by its id only: where one got goes, where one sent is, are kept here (xfer).
+ * One sent is put together with the rest of its form in <data>/bot-files on the IO lane (looked at again first: not the
+ * file it was, not sent) and goes up from there, never whole in memory. */
 #include "core/core_internal.h"
 #include "core/bot/channel.h"
+#include "core/bot/chanfiles.h"
 #include "os/net.h"
 #include "core/res.h"
 #include "core/lanes.h"
@@ -27,6 +32,10 @@
 #define CH_WAIT_MAX 32              /* requests waiting for a place; past it one is refused (counted) */
 #define CH_BODY_MAX (1u << 20)      /* an answer's body; past it the request fails */
 #define CH_TOTAL_MAX 120000         /* a request's deadline, ms, at most */
+#define CH_UP_TOTAL_MAX 600000      /* one that sends a file */
+#define CH_FILES_MAX 2              /* of those at once, the ones with a file: replies and the poll keep a place */
+#define CH_XFERS_MAX 40             /* files on their way, both ways, waiting ones too; past it: refused */
+#define CH_COPY (256u << 10)        /* a file copied into its form, a piece */
 #define CH_SAVED_MAX 4096           /* what an adapter keeps, bytes; past it the save is refused */
 #define CH_BACKOFF_MAX 60           /* seconds */
 #define CH_REQUESTS_MAX 20          /* access asked for, kept a channel; past it the oldest goes */
@@ -42,9 +51,10 @@ typedef struct chan {
     char *val[YC_CH_FIELDS_MAX];    /* its settings, as k->fields; NULL not set (a secret: or not read yet) */
     char *saved;                    /* "key=value" lines */
     int state;                      /* YC_CH_* */
-    struct { int64_t aid; uint64_t net; } http[CH_HTTP_MAX];
-    struct { int64_t aid; char *method, *url, *body, *auth; bool body_secret; const char *content_type; int total_ms, idle_ms; } wait[CH_WAIT_MAX];   /* (an answer's
-                                       burst: replies, button answers and the next poll at once) */
+    int64_t inst;                   /* which start of it this is: what an earlier one's work brings is let go */
+    struct { int64_t aid; uint64_t net; bool busy; bool file; char *form; } http[CH_HTTP_MAX];   /* busy: its form being put together; form: that file */
+    yc_ch_action wait[CH_WAIT_MAX]; /* (an answer's burst: replies, button answers and the next poll at once) */
+    struct { int64_t id, size, mtime; bool send; char *path; } xfer[CH_XFERS_MAX];   /* id 0: free */
     int nwait;
     uv_timer_t *backoff;            /* made when first needed; closed with the channel */
     int backoff_s;
@@ -122,28 +132,67 @@ void yc_chan_request(int64_t chan_id, const char *id, const char *name) {
 /* ---- HTTP ---- */
 typedef struct { int64_t chan; int64_t aid; } req_ref;
 
-static void start_http(chan *c, int slot, const yc_ch_action *a);
+static void start_http(chan *c, int slot, yc_ch_action *a);
 
-static void next_waiting(chan *c) {   /* a place free: the first that waits goes */
-    for (int i = 0; i < CH_HTTP_MAX && c->nwait; i++) {
-        if (c->http[i].net) continue;
-        start_http(c, i, &(yc_ch_action){ .id = c->wait[0].aid, .method = c->wait[0].method, .url = c->wait[0].url, .body = c->wait[0].body, .auth = c->wait[0].auth,
-                                          .body_secret = c->wait[0].body_secret, .content_type = c->wait[0].content_type, .total_ms = c->wait[0].total_ms, .idle_ms = c->wait[0].idle_ms });
-        free(c->wait[0].method); free(c->wait[0].url); free(c->wait[0].body); free(c->wait[0].auth);
-        memmove(&c->wait[0], &c->wait[1], sizeof c->wait[0] * (size_t)(c->nwait - 1));
+static int slot_for(const chan *c, const yc_ch_action *a) {   /* a place it can have now, -1 none */
+    int slot = -1, files = 0;
+    for (int i = 0; i < CH_HTTP_MAX; i++) {
+        if (c->http[i].net || c->http[i].busy) files += c->http[i].file;
+        else if (slot < 0) slot = i;
+    }
+    return a->file && files >= CH_FILES_MAX ? -1 : slot;
+}
+
+static void next_waiting(chan *c) {   /* a place free: the first that waits and may have it goes */
+    for (int i = 0; i < c->nwait;) {
+        int slot = slot_for(c, &c->wait[i]);
+        if (slot < 0) { i++; continue; }
+        yc_ch_action a = c->wait[i];
+        memmove(&c->wait[i], &c->wait[i + 1], sizeof c->wait[0] * (size_t)(c->nwait - i - 1));
         c->nwait--;
+        start_http(c, slot, &a);
+        yc_ch_action_free(&a);
     }
 }
 
-static void drop_waiting(chan *c) {
-    for (int i = 0; i < c->nwait; i++) { free(c->wait[i].method); free(c->wait[i].url); free(c->wait[i].body); free(c->wait[i].auth); }
+/* ---- files on their way ---- */
+static int xfer_at(const chan *c, int64_t id, bool send) {
+    for (int i = 0; id && i < CH_XFERS_MAX; i++) if (c->xfer[i].id == id && c->xfer[i].send == send) return i;
+    return -1;
+}
+
+static void xfer_drop(chan *c, int64_t id, bool send) {
+    int i = xfer_at(c, id, send);
+    if (i < 0) return;
+    free(c->xfer[i].path);
+    memset(&c->xfer[i], 0, sizeof c->xfer[i]);
+}
+
+static int xfer_add(chan *c, int64_t id, bool send, const char *path) {   /* -1: no place */
+    for (int i = 0; i < CH_XFERS_MAX; i++)
+        if (!c->xfer[i].id) { c->xfer[i].id = id; c->xfer[i].send = send; c->xfer[i].path = yb_strdup(path); return i; }
+    return -1;
+}
+
+static void remove_work(void *u) { yb_fs_remove(u, NULL); }
+static void remove_after(void *u, bool ran) { (void)ran; free(u); }
+static void remove_soon(char *path) {   /* a file of ours in <data>/bot-files, on the IO lane; taken */
+    if (path) yb_sched(&(yb_task_opts){ .lane = YC_LANE_IO, .prio = YC_PRIO_BACKGROUND, .flags = YB_TASK_KEEP }, remove_work, remove_after, path);
+}
+
+static void drop_going(chan *c) {   /* its requests are cancelled (stop_instance): what they had goes too */
+    for (int i = 0; i < CH_HTTP_MAX; i++) remove_soon(c->http[i].form);
+    memset(c->http, 0, sizeof c->http);
+    for (int i = 0; i < c->nwait; i++) yc_ch_action_free(&c->wait[i]);
     c->nwait = 0;
+    for (int i = 0; i < CH_XFERS_MAX; i++) free(c->xfer[i].path);
+    memset(c->xfer, 0, sizeof c->xfer);
 }
 
 static void http_done(void *u, uint64_t id, const yb_net_result *r) {
     req_ref *rr = u;
     chan *c = chan_get(rr->chan);
-    if (c) for (int i = 0; i < CH_HTTP_MAX; i++) if (c->http[i].net == id) c->http[i].net = 0;
+    if (c) for (int i = 0; i < CH_HTTP_MAX; i++) if (c->http[i].net == id) { remove_soon(c->http[i].form); memset(&c->http[i], 0, sizeof c->http[i]); }
     if (c && c->st) next_waiting(c);
     if (c && c->st) {
         yc_ch_input in = { .kind = YC_CHI_HTTP_DONE, .now = yc_bot_now(), .id = rr->aid, .status = r->status,
@@ -153,43 +202,128 @@ static void http_done(void *u, uint64_t id, const yb_net_result *r) {
     free(rr);
 }
 
-static void start_http(chan *c, int slot, const yc_ch_action *a) {   /* (the secrets put in here: nowhere before) */
+/* a file and the rest of its form in one file, on the IO lane */
+typedef struct { int64_t chan, inst; int slot; yc_ch_action a; char *from, *to; int64_t size, mtime; const char *why; } form_job;
+
+static bool put_all(int fd, const char *p, size_t n) {
+    while (n) {
+        uv_fs_t q;
+        uv_buf_t b = uv_buf_init((char *)p, (unsigned)n);
+        int k = (int)uv_fs_write(NULL, &q, fd, &b, 1, -1, NULL);
+        uv_fs_req_cleanup(&q);
+        if (k <= 0) return false;
+        p += k;
+        n -= (size_t)k;
+    }
+    return true;
+}
+
+static void form_work(void *u) {
+    form_job *j = u;
+    int64_t size = 0, mtime = 0;
+    char *real = yc_chanfile_stat(j->from, &size, &mtime);
+    bool same = real && !strcmp(real, j->from) && size == j->size && mtime == j->mtime;
+    free(real);
+    if (!same) { j->why = "the file changed, or is gone, since it was given to be sent"; return; }
+    uv_fs_t q;
+    int in = uv_fs_open(NULL, &q, j->from, UV_FS_O_RDONLY, 0, NULL);
+    uv_fs_req_cleanup(&q);
+    int out = uv_fs_open(NULL, &q, j->to, UV_FS_O_WRONLY | UV_FS_O_CREAT | UV_FS_O_TRUNC, YB_FS_FILE_PRIVATE, NULL);
+    uv_fs_req_cleanup(&q);
+    char *buf = malloc(CH_COPY);
+    bool ok = in >= 0 && out >= 0 && buf && put_all(out, j->a.body, j->a.nbody);
+    int64_t left = j->size;
+    while (ok && left > 0) {
+        uv_buf_t b = uv_buf_init(buf, left < (int64_t)CH_COPY ? (unsigned)left : CH_COPY);
+        int k = (int)uv_fs_read(NULL, &q, in, &b, 1, -1, NULL);
+        uv_fs_req_cleanup(&q);
+        ok = k > 0 && put_all(out, buf, (size_t)k);
+        left -= k;
+    }
+    ok = ok && put_all(out, j->a.tail ? j->a.tail : "", j->a.tail ? strlen(j->a.tail) : 0);
+    if (in >= 0) { uv_fs_close(NULL, &q, in, NULL); uv_fs_req_cleanup(&q); }
+    if (out >= 0) { uv_fs_close(NULL, &q, out, NULL); uv_fs_req_cleanup(&q); }
+    free(buf);
+    if (!ok) { j->why = "the file could not be read, or there is no room on the disk"; yb_fs_remove(j->to, NULL); }
+}
+
+static void go(chan *c, int slot, const yc_ch_action *a, const char *to_file, const char *from_file);
+
+static void form_after(void *u, bool ran) {
+    form_job *j = u;
+    chan *c = chan_get(j->chan);
+    if (!c || !c->st || c->inst != j->inst) { if (ran && !j->why) remove_soon(yb_strdup(j->to)); }   /* (stopped meanwhile) */
+    else if (!ran || j->why) {   /* the adapter is told: it says NEVER */
+        memset(&c->http[j->slot], 0, sizeof c->http[j->slot]);
+        next_waiting(c);
+        yc_ch_input in = { .kind = YC_CHI_HTTP_DONE, .now = yc_bot_now(), .id = j->a.id, .failed = true, .unsent = j->why ? j->why : "it could not be read" };
+        feed(c, &in);
+    } else {
+        c->http[j->slot].busy = false;
+        c->http[j->slot].form = yb_strdup(j->to);
+        go(c, j->slot, &j->a, NULL, j->to);
+    }
+    yc_ch_action_free(&j->a);
+    free(j->from);
+    free(j->to);
+    free(j);
+}
+
+/* (a is taken when it is put together with a file first: empty after) */
+static void start_http(chan *c, int slot, yc_ch_action *a) {
+    static int64_t forms;
+    c->http[slot].aid = a->id;
+    c->http[slot].file = a->file != 0;
+    int x = a->file ? xfer_at(c, a->file, a->boundary != NULL) : -1;
+    if (!a->boundary) { go(c, slot, a, x >= 0 ? c->xfer[x].path : NULL, NULL); return; }
+    form_job *j = calloc(1, sizeof *j);
+    if (!j) abort();
+    j->chan = c->id;
+    j->inst = c->inst;
+    j->slot = slot;
+    if (x >= 0) { j->from = yb_strdup(c->xfer[x].path); j->size = c->xfer[x].size; j->mtime = c->xfer[x].mtime; }
+    else j->from = yb_strdup("");
+    j->to = yb_printf("%s/bot-files/form-%lld", CORE.data_dir, (long long)++forms);
+    j->a = *a;
+    memset(a, 0, sizeof *a);
+    c->http[slot].busy = true;
+    yb_sched(&(yb_task_opts){ .lane = YC_LANE_IO, .prio = YC_PRIO_VISIBLE, .flags = YB_TASK_KEEP }, form_work, form_after, j);
+}
+
+static void go(chan *c, int slot, const yc_ch_action *a, const char *to_file, const char *from_file) {   /* (the secrets put in here: nowhere before) */
     char *url = yc_ch_fill(c->k, c->val, a->url, YC_CH_IN_URL), *auth = yc_ch_fill(c->k, c->val, a->auth, YC_CH_IN_HEADER);
-    char *body = a->body_secret ? yc_ch_fill(c->k, c->val, a->body, YC_CH_IN_JSON) : yb_strdup(a->body);
+    char *body = from_file ? NULL : a->body_secret ? yc_ch_fill(c->k, c->val, a->body, YC_CH_IN_JSON) : yb_strdup(a->body);
+    char *form = a->boundary ? yb_printf("multipart/form-data; boundary=%s", a->boundary) : NULL;
     yb_http_header h[2];
     int nh = 0;
-    if (a->content_type) h[nh++] = (yb_http_header){ .name = "Content-Type", .value = a->content_type };
+    if (form || a->content_type) h[nh++] = (yb_http_header){ .name = "Content-Type", .value = form ? form : a->content_type };
     if (auth) h[nh++] = (yb_http_header){ .name = "Authorization", .value = auth };
-    int total = a->total_ms > 0 && a->total_ms < CH_TOTAL_MAX ? a->total_ms : CH_TOTAL_MAX;
+    int most = from_file ? CH_UP_TOTAL_MAX : CH_TOTAL_MAX, total = a->total_ms > 0 && a->total_ms < most ? a->total_ms : most;
     yb_net_req q = { .method = a->method, .url = url, .headers = h, .nheaders = nh, .body = body, .nbody = body ? strlen(body) : 0,
                      .owner = (uint64_t)c->id, .total_ms = total, .idle_ms = a->idle_ms > 0 && a->idle_ms <= total ? a->idle_ms : total,
-                     .max_body = CH_BODY_MAX, .collect = true, .secret_path = true };
+                     .max_body = to_file ? c->k->take_max : CH_BODY_MAX, .collect = !to_file, .to_file = to_file, .from_file = from_file, .secret_path = true };
     req_ref *rr = malloc(sizeof *rr);
     if (!rr) abort();
     rr->chan = c->id;
     rr->aid = a->id;
-    c->http[slot].aid = a->id;
     c->http[slot].net = yb_net_start(&q, &(yb_net_cb){ .on_done = http_done }, rr);
+    free(form);
     free(url);
     free(auth);
     free(body);
 }
 
-static void do_http(chan *c, const yc_ch_action *a) {
-    int slot = -1;
-    for (int i = 0; i < CH_HTTP_MAX && slot < 0; i++) if (!c->http[i].net) slot = i;
+static void do_http(chan *c, yc_ch_action *a) {   /* a: taken when it waits, or has a file to send */
+    int slot = slot_for(c, a);
     if (slot >= 0) { start_http(c, slot, a); return; }
-    if (c->nwait == CH_WAIT_MAX) { c->refused++; fprintf(stderr, "ycode bot: channel %lld: too many requests at once: one refused\n", (long long)c->id); return; }
-    c->wait[c->nwait].aid = a->id;   /* (its secret put in when it goes, as the others') */
-    c->wait[c->nwait].method = yb_strdup(a->method);
-    c->wait[c->nwait].url = yb_strdup(a->url);
-    c->wait[c->nwait].body = a->body ? yb_strdup(a->body) : NULL;
-    c->wait[c->nwait].auth = a->auth ? yb_strdup(a->auth) : NULL;
-    c->wait[c->nwait].body_secret = a->body_secret;
-    c->wait[c->nwait].content_type = a->content_type;
-    c->wait[c->nwait].total_ms = a->total_ms;
-    c->wait[c->nwait].idle_ms = a->idle_ms;
-    c->nwait++;
+    if (c->nwait == CH_WAIT_MAX) {
+        c->refused++;
+        fprintf(stderr, "ycode bot: channel %lld: too many requests at once: one refused\n", (long long)c->id);
+        if (a->file) xfer_drop(c, a->file, a->boundary != NULL);   /* (sent again when its row is due; one got: its message goes without it in time) */
+        return;
+    }
+    c->wait[c->nwait++] = *a;   /* (its secret put in when it goes, as the others') */
+    memset(a, 0, sizeof *a);
 }
 
 /* ---- the state, backing off ---- */
@@ -252,8 +386,7 @@ static void stop_instance(chan *c) {
     c->k->input(c->st, &in, &out);
     yc_ch_out_free(&out);
     yb_net_cancel_owner((uint64_t)c->id);
-    memset(c->http, 0, sizeof c->http);
-    drop_waiting(c);
+    drop_going(c);
     if (c->backoff) uv_timer_stop(c->backoff);
     c->k->close(c->st);
     c->st = NULL;
@@ -266,12 +399,13 @@ static void feed(chan *c, const yc_ch_input *in) {
     c->k->input(c->st, in, out);
     bool bad = out->overflow;
     for (int i = 0; i < out->n && !bad; i++) {
-        const yc_ch_action *a = &out->a[i];
+        yc_ch_action *a = &out->a[i];
         switch (a->kind) {
         case YC_CHA_HTTP: do_http(c, a); break;
         case YC_CHA_EVENT: c->events++; yc_botchan_event(c->id, c->bot, c->k->id, c->owner, c->members, &a->ev); break;
         case YC_CHA_ANSWER: yc_botchan_answer(c->id, a->id, a->choice, a->from_id, a->reply_to, c->owner); break;
-        case YC_CHA_SENT: if (a->sent == YC_CH_SENT_OK) c->sent++; yc_botchan_sent(c->id, a->id, a->sent, a->why, a->msg); break;
+        case YC_CHA_FETCHED: xfer_drop(c, a->id, false); yc_chanfile_fetched(c->id, a->id, a->ok, a->why); break;
+        case YC_CHA_SENT: xfer_drop(c, a->id, true); if (a->sent == YC_CH_SENT_OK) c->sent++; yc_botchan_sent(c->id, a->id, a->sent, a->why, a->msg); break;
         case YC_CHA_STATE: set_state(c, a->state, a->why); break;
         case YC_CHA_SAVE: if (a->key && a->value) save_kv(c, a->key, a->value); break;
         default: c->refused++; break;   /* (TIMER: not asked for by any channel yet) */
@@ -285,16 +419,19 @@ static void feed(chan *c, const yc_ch_input *in) {
 
 static void start_instance(chan *c) {
     if (c->st || !c->enabled || !secrets_read || !yc_ch_complete(c->k, c->val) || yc_bot_project(c->bot) <= 0 || !yc_bots_on() || yc_bot_paused(c->bot)) return;
+    static int64_t starts;
+    c->inst = ++starts;
     c->st = c->k->open();
     c->backoff_s = 0;
     start_input(c);
 }
 
 /* ---- the secrets file ---- */
-typedef struct { char *path, *text; size_t n; bool write; } secrets_job;
+typedef struct { char *path, *text, *fresh; size_t n; bool write; } secrets_job;   /* fresh: the data folder, at start */
 
 static void secrets_work(void *u) {
     secrets_job *j = u;
+    if (j->fresh) yc_chanfiles_fresh(j->fresh);   /* (before any channel starts: they do once this is read) */
     if (!j->write) { j->text = yb_fs_read(j->path, 1 << 20, &j->n); return; }
     yb_fs_write_atomic(j->path, j->text, j->n, YB_FS_FILE_PRIVATE, NULL);   /* secrets: only its owner, from the start */
 }
@@ -316,7 +453,7 @@ static void secrets_after(void *u, bool ran) {
         if (save_wanted) secrets_save();
         for (chan *c = chans; c; c = c->next) start_instance(c);
     }
-    free(j->path); free(j->text); free(j);
+    free(j->path); free(j->text); free(j->fresh); free(j);
 }
 
 static void secrets_job_run(secrets_job *j) {
@@ -370,6 +507,7 @@ void yc_chans_load(void) {
     secrets_job *j = calloc(1, sizeof *j);
     if (!j) abort();
     j->path = yb_printf("%s/bots.json", CORE.data_dir);
+    j->fresh = yb_strdup(CORE.data_dir);
     secrets_job_run(j);
 }
 
@@ -385,6 +523,7 @@ static void chan_free(chan *c) {
 }
 
 void yc_chans_shutdown(void) {
+    yc_chanfiles_shutdown();
     while (chans) { chan *c = chans; chans = c->next; chan_free(c); }
 }
 
@@ -524,6 +663,39 @@ bool yc_chan_send(int64_t chan_id, int64_t id, const char *ref, const char *text
                        .options = options, .noptions = noptions };
     feed(c, &in);
     return true;
+}
+
+/* a file got (chanfiles.c): what its message's ref gives, into path; yc_chanfile_fetched says when, unless the channel stops */
+bool yc_chan_fetch(int64_t chan_id, int64_t id, const char *ref, const char *path) {
+    chan *c = chan_get(chan_id);
+    if (!c || !c->st || c->state != YC_CH_CONNECTED || xfer_add(c, id, false, path) < 0) return false;
+    yc_ch_input in = { .kind = YC_CHI_FETCH, .now = yc_bot_now(), .id = id, .ref = ref };
+    feed(c, &in);
+    return true;
+}
+
+/* a file sent (the outbox's row id): the one it was when it was given (size, mtime), else its adapter says NEVER */
+bool yc_chan_send_file(int64_t chan_id, int64_t id, const char *ref, const char *path, const char *name, int64_t size, int64_t mtime, bool picture) {
+    chan *c = chan_get(chan_id);
+    int x = c && c->st && c->state == YC_CH_CONNECTED ? xfer_add(c, id, true, path) : -1;
+    if (x < 0) return false;
+    c->xfer[x].size = size;
+    c->xfer[x].mtime = mtime;
+    unsigned char r[16];
+    char boundary[48] = "ycode-";
+    if (uv_random(NULL, NULL, r, sizeof r, 0, NULL) != 0) { xfer_drop(c, id, true); return false; }
+    for (int i = 0; i < 16; i++) yb_snprintf(boundary + 6 + i * 2, 3, "%02x", r[i]);
+    yc_ch_input in = { .kind = YC_CHI_SEND_FILE, .now = yc_bot_now(), .id = id, .ref = ref, .name = name, .size = (size_t)size, .picture = picture, .boundary = boundary };
+    feed(c, &in);
+    return true;
+}
+
+bool yc_chan_sending(int64_t chan_id, int64_t id) { chan *c = chan_get(chan_id); return c && xfer_at(c, id, true) >= 0; }
+size_t yc_chan_take_max(int64_t chan_id) { chan *c = chan_get(chan_id); return c ? c->k->take_max : 0; }
+void yc_chan_file_max(int64_t chan_id, size_t *file, size_t *picture) {
+    chan *c = chan_get(chan_id);
+    *file = c ? c->k->file_max : 0;
+    *picture = c ? c->k->picture_max : 0;
 }
 
 void yc_chans_each(int64_t bot, void (*row)(void *u, int64_t chan), void *u) {

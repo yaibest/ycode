@@ -20,7 +20,7 @@ static int newer;       /* yc_store_newer: the schema of a database a newer buil
 
 /* the schema migrate() brings a database to. A database of a higher one comes from a newer build (an update undone,
  * or an older copy started): it is not opened at all, as a write by this build could break what the newer one keeps */
-#define STORE_VERSION 45
+#define STORE_VERSION 46
 #define STORE_BACKUPS 2              /* copies kept from before a migration (backup/state-v<N>.sqlite); the oldest goes */
 #define STORE_BACKUP_MAX (1LL << 30) /* a database bigger than this is migrated without a copy (the time, the disk) */
 
@@ -520,8 +520,11 @@ static void migrate(void) {
         "ALTER TABLE automations ADD COLUMN hook INTEGER NOT NULL DEFAULT 0",
         "PRAGMA user_version = 45",
     };
-    if (user_version() < 45) migrate_to(45, to45, sizeof to45 / sizeof to45[0]);
-    assert(STORE_VERSION == 45 && "store.c: STORE_VERSION is the last step's");
+    if (user_version() < 45 && !migrate_to(45, to45, sizeof to45 / sizeof to45[0])) return;
+    /* 46 (plan 29 BR4): an answer that is a file: {path, name, size, mtime, thread ...} */
+    static const char *const to46[] = { "ALTER TABLE bot_outbox ADD COLUMN file TEXT", "PRAGMA user_version = 46" };
+    if (user_version() < 46) migrate_to(46, to46, sizeof to46 / sizeof to46[0]);
+    assert(STORE_VERSION == 46 && "store.c: STORE_VERSION is the last step's");
 }
 
 /* C7: a deleted thread's items, YC_PURGE_ROWS at a time (a small write on the loop), then the thread itself (its
@@ -640,6 +643,20 @@ int64_t yc_store_outbox_ask(int64_t id) {
     return one_id(st);
 }
 
+void yc_store_outbox_file_set(int64_t id, const char *file) {
+    sqlite3_stmt *st = prep("UPDATE bot_outbox SET file = ? WHERE id = ?");
+    bind_text(st, 1, file); sqlite3_bind_int64(st, 2, id);
+    step_done(st);
+}
+
+char *yc_store_outbox_file(int64_t id) {
+    sqlite3_stmt *st = prep("SELECT file FROM bot_outbox WHERE id = ?");
+    sqlite3_bind_int64(st, 1, id);
+    char *file = st && sqlite3_step(st) == SQLITE_ROW && col(st, 0) ? yb_strdup(col(st, 0)) : NULL;
+    sqlite3_finalize(st);
+    return file;
+}
+
 void yc_store_ask_sent(int64_t ask, int64_t chan, const char *msg) {
     sqlite3_stmt *st = prep("INSERT OR REPLACE INTO bot_ask_sent(channel_id, msg, ask_id) SELECT ?, ?, id FROM bot_asks WHERE id = ? AND state = 0");
     sqlite3_bind_int64(st, 1, chan); bind_text(st, 2, msg); sqlite3_bind_int64(st, 3, ask);
@@ -678,11 +695,11 @@ void yc_store_outbox_tidy(int64_t now) {
     step_done(st);
 }
 
-/* the ones due (waiting, their time come), at most `most`: id, channel, ref, text, created; row() each */
-void yc_store_outbox_due(int64_t now, int most, void (*row)(void *u, int64_t id, int64_t chan, const char *ref, const char *text, int64_t created), void *u) {
-    sqlite3_stmt *st = prep("SELECT id, channel_id, ref, text, created FROM bot_outbox WHERE state = 0 AND next_try <= ? ORDER BY id LIMIT ?");
+/* the ones due (waiting, their time come), at most `most`: id, channel, ref, text, file (NULL none), created; row() each */
+void yc_store_outbox_due(int64_t now, int most, void (*row)(void *u, int64_t id, int64_t chan, const char *ref, const char *text, const char *file, int64_t created), void *u) {
+    sqlite3_stmt *st = prep("SELECT id, channel_id, ref, text, file, created FROM bot_outbox WHERE state = 0 AND next_try <= ? ORDER BY id LIMIT ?");
     sqlite3_bind_int64(st, 1, now); sqlite3_bind_int(st, 2, most);
-    while (st && sqlite3_step(st) == SQLITE_ROW) row(u, sqlite3_column_int64(st, 0), sqlite3_column_int64(st, 1), col(st, 2), col(st, 3), sqlite3_column_int64(st, 4));
+    while (st && sqlite3_step(st) == SQLITE_ROW) row(u, sqlite3_column_int64(st, 0), sqlite3_column_int64(st, 1), col(st, 2), col(st, 3), col(st, 4), sqlite3_column_int64(st, 5));
     sqlite3_finalize(st);
 }
 

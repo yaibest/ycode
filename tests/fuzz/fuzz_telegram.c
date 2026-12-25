@@ -10,7 +10,8 @@ static void check(const yc_ch_out *o) {
     if (o->n > YC_CH_ACTIONS_MAX) abort();
     for (int i = 0; i < o->n; i++) {
         const yc_ch_action *a = &o->a[i];
-        if (a->kind == YC_CHA_HTTP && (!a->url || !a->method || (a->body && strlen(a->body) != a->nbody))) abort();
+        if (a->kind == YC_CHA_HTTP && (!a->url || !a->method || (a->body && strlen(a->body) != a->nbody) || (a->file && !a->boundary != !a->tail))) abort();
+        if (a->kind == YC_CHA_EVENT && (a->ev.nfiles > YC_CH_FILES_MAX || (a->ev.nfiles && (!a->ev.file[a->ev.nfiles - 1].name || !a->ev.file[a->ev.nfiles - 1].ref)))) abort();
         if (a->kind == YC_CHA_EVENT && (!a->ev.key || !a->ev.text || !a->ev.ref || !a->ev.from_id || !a->ev.from_name || strlen(a->ev.text) > YC_CH_TEXT_MAX)) abort();
         if (a->kind == YC_CHA_SAVE && (!a->key || !a->value)) abort();
     }
@@ -45,7 +46,8 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
         case 3: in.kind = YC_CHI_SEND_PROMPT; in.ref = "-100:5"; in.text = body; in.options = opts; in.noptions = (k >> 3) % 4; break;
         case 4: in.kind = YC_CHI_START; in.saved = body; break;
         case 5: in.kind = YC_CHI_STOP; break;
-        case 6: in.kind = YC_CHI_WAKE; break;
+        case 6: in.kind = (k & 8) ? YC_CHI_FETCH : YC_CHI_SEND_FILE; in.ref = (k & 16) ? "7:11" : body; in.name = body; in.picture = (k & 32) != 0; in.size = bn; in.boundary = "b"; break;
+        case 7: in.kind = YC_CHI_HTTP_DONE; in.status = statuses[(k >> 3) & 1]; in.body = body; in.nbody = bn; in.id = -(int64_t)((k >> 4) + 1); break;
         default: in.kind = YC_CHI_TIMER; break;
         }
         yc_ch_telegram.input(st, &in, &o);

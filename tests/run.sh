@@ -2609,6 +2609,19 @@ out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK_BT/proj" YCODE_DATA_DIR="$WORK_
 if grep -q "selftest: bottail built=1 matched=1 flood_runs=1 grown_kb=[-0-9]* small=1 gone=1 gave_up=1 told=1 itself=1 crash=1 again=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    bot's watched commands: gathered, bounded, ended whole, given up when they will not stay"
 else echo "FAIL  bot's watched commands"; grep "selftest: bottail\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -6; keep_out $LINENO; fail=1; fi
+# plan 29 BR4: files with a channel's messages, both ways: a stranger's never fetched, an album one message, in inbox/ under names of ours,
+# what is not here said; sent from outbox/ only when others speak, a picture refused as one as a file, one gone said (shot bot-files)
+WORK_BFI="$WORK/botfiles"; rm -rf "$WORK_BFI"; mkdir -p "$WORK_BFI/data" "$WORK_BFI/trash"; cp -R "$WORK/proj" "$WORK_BFI/proj"; cp "$WORK/data/agents.json" "$WORK_BFI/data/"
+"$PY" -I "$ROOT/tests/mock_telegram.py" "$WORK_BFI/data" & TG_PID=$!
+for _ in $(seq 50); do [ -s "$WORK_BFI/data/tg-port" ] && break; sleep 0.1; done
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK_BFI/proj" YCODE_DATA_DIR="$WORK_BFI/data" YCODE_TRASH_DIR="$WORK_BFI/trash" YCODE_SHOT_DIR="$WORK/shots" \
+      YCODE_NET_TEST_MAP="https://api.telegram.org=http://127.0.0.1:$(cat "$WORK_BFI/data/tg-port" 2>/dev/null)" YCODE_BOT_TICK=1 YCODE_WINDOW=900x700 \
+      YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_BOTFILES=1 "$BIN" 2>&1)
+kill $TG_PID 2>/dev/null; wait $TG_PID 2>/dev/null
+if grep -q "selftest: botfiles unasked=1 joined=1 kept=1 named=1 large=1 lost=1 order=1 ignored=1 missing=1 sent=1 plain=1 whole=1 told=1 low=1 outbox=1 left=0" <<<"$out" \
+   && grep -q "selftest: passed" <<<"$out" && ! grep -q "Sanitizer\|123:TEST" <<<"$out"
+then echo "ok    a bot's files: got into its inbox/, a stranger's never fetched; sent, from outbox/ only when others speak"
+else echo "FAIL  a bot's files"; grep "selftest: botfiles\|Sanitizer\|ERROR\|timeout at step\|gave up\|123:TEST" <<<"$out" | head -6; keep_out $LINENO; fail=1; fi
 # plan 29 BR3: a hook: a POST to an address of this computer wakes a bot, a tier lower; its key in one file only; two starts (shot bot-auto-hook)
 WORK_BH="$WORK/bothook"; rm -rf "$WORK_BH"; mkdir -p "$WORK_BH/data" "$WORK_BH/trash"; cp -R "$WORK/proj" "$WORK_BH/proj"; cp "$WORK/data/agents.json" "$WORK_BH/data/"
 bothook() { env YCODE_AGENT=mock YCODE_SELFTEST="$WORK_BH/proj" YCODE_DATA_DIR="$WORK_BH/data" YCODE_TRASH_DIR="$WORK_BH/trash" YCODE_SHOT_DIR="$WORK/shots" \

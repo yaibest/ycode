@@ -4,6 +4,7 @@
  * that way. YCODE_TEST_NET=0 leaves the second part out (no python3: it is left out too, said so). */
 #include "unit.h"
 #include "base/httphead.h"
+#include "base/sha256.h"
 #include "base/url.h"
 #include "base/util.h"
 #include "os/fs.h"
@@ -185,6 +186,49 @@ static void cases(const yb_http_impl *impl, const char *dir) {
     CHECK(x.r.err == YB_NET_OK && has(&x, "sk-secret") && has(&x, "\\u00e9") && has(&x, "\"POST\""));
     res_free(&x);
     free(u);
+
+    /* a body from a file: whole, its length said (not in chunks), a name with odd characters; not there: an end, no wait;
+     * after a redirect to a GET it stays behind; with a body too: refused */
+    char *up = yb_printf("%s/up [1] {a,b} \"q\".bin", dir);
+#ifdef _WIN32
+    free(up);
+    up = yb_printf("%s/up [1] {a,b}.bin", dir);
+#endif
+    size_t nup = 3000001;
+    char *bytes = malloc(nup);
+    if (!bytes) abort();
+    for (size_t i = 0; i < nup; i++) bytes[i] = (char)(i * 31 + (i >> 8));
+    CHECK(yb_fs_write_atomic(up, bytes, nup, 0600, NULL));
+    char sha[65];
+    unsigned char dig[32];
+    yb_sha256_of(bytes, nup, dig);
+    for (int i = 0; i < 32; i++) yb_snprintf(sha + i * 2, 3, "%02x", dig[i]);
+    yb_http_header uh[] = { { "Content-Type", "multipart/form-data; boundary=x", false } };
+    const char *ways[] = { "/upload", "/upload/" };
+    for (int i = 0; i < 2; i++) {
+        u = url(ways[i]);
+        get(impl, (yb_net_req){ .method = "POST", .url = u, .headers = uh, .nheaders = 1, .from_file = up, .collect = true }, &x);
+        CHECK(x.r.err == YB_NET_OK && has(&x, "\"POST\"") && has(&x, "3000001") && has(&x, sha) && has(&x, "boundary=x") && has(&x, "\"te\": \"\""));
+        CHECK(has(&x, i ? "\"path\": \"/upload/\"" : "\"path\": \"/upload\""));
+        res_free(&x);
+        free(u);
+    }
+    u = url("/redirect?to=/echo&code=303");
+    get(impl, (yb_net_req){ .method = "POST", .url = u, .from_file = up, .collect = true }, &x);
+    CHECK(x.r.err == YB_NET_OK && has(&x, "\"GET\"") && has(&x, "\"body\": \"\""));
+    res_free(&x);
+    get(impl, (yb_net_req){ .method = "POST", .url = u, .from_file = up, .body = "a", .nbody = 1, .collect = true }, &x);
+    CHECK(x.r.err == YB_NET_PROTOCOL);
+    res_free(&x);
+    remove(up);
+    free(u);
+    u = url("/upload");
+    get(impl, (yb_net_req){ .method = "POST", .url = u, .from_file = up, .collect = true }, &x);
+    CHECK(x.done && x.r.err == YB_NET_PROTOCOL && x.r.ms < 5000);
+    res_free(&x);
+    free(u);
+    free(up);
+    free(bytes);
 
     /* events as they come, not at the end */
     u = url("/sse?n=5&ms=60");

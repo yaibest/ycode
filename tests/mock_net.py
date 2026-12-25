@@ -6,6 +6,7 @@ listeners on ::1 (127.0.0.1 when there is no IPv6), their ports written as JSON 
   tls    https with a self-signed certificate (made with openssl; 0 when there is none): every client must refuse it
 The http cases:
   /echo                 method, path, headers (lower case), body as JSON
+  /upload               how many bytes the body had and their SHA-256, Content-Type and Transfer-Encoding as sent, as JSON
   /sse?n=&ms=           n server-sent events, ms apart (chunked)
   /big?n=               n bytes of "x"
   /slowhead?ms=         the head after ms
@@ -215,6 +216,9 @@ class H(http.server.BaseHTTPRequestHandler):
             return self.chat(body)
         if p.endswith("/v1/messages"):
             return self.messages(body)
+        if p.rstrip("/") == "/upload":
+            return self.send(200, json.dumps({"method": self.command, "path": p, "bytes": len(body), "sha256": hashlib.sha256(body).hexdigest(),
+                                              "type": self.headers.get("Content-Type", ""), "te": self.headers.get("Transfer-Encoding", "")}).encode())
         if p == "/echo":
             out = {"method": self.command, "path": self.path, "headers": {k.lower(): v for k, v in self.headers.items()},
                    "body": body.decode("utf-8", "replace")}

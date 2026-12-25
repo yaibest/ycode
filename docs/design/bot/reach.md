@@ -119,7 +119,15 @@ HTTP 请求的解析要有 fuzz target。
 - 大小按渠道：Telegram 图片 10 MB、文件 50 MB；飞书图片 10 MB、文件 30 MB。超出时工具报错，不悄悄丢。
 - 发件箱记路径和当时的大小、修改时间。发的时候文件变了或没了，就不发并告诉 bot。
 
-需要 ybase 的 `os/net` 支持从文件读的 multipart 上传，三个平台都要；不整个读进内存。
+需要 ybase 的 `os/net` 支持从文件读的上传，三个平台都要；不整个读进内存。
+
+**做的时候定的**（12-25）：
+
+- ybase 只管“体是这个文件”，不管 multipart：宿主先把整个表单写成一个临时文件再传。代价是大文件多抄一遍盘，换来三个平台的实现都很小。
+- 一组图片在 core 里合成，不在适配器里：适配器没有定时器，飞书也用得上。
+- 临时文件在数据目录的 `bot-files/`，不在 bot 的文件夹：没取完的东西 agent 看不到。
+- 要发的文件一个不行就全不发：发一半，bot 说不清哪些到了。
+- 渠道说“这不能当图片”时改当文件再发，不算失败。
 
 ## BR5 飞书
 
@@ -183,7 +191,7 @@ agent CLI 仍要用户自己在那台机器上装好、登录，ycode 不代做�
 
 ## BR9 数据和消息
 
-- schema 加一步：`automations` 加 `watch`、`match`、`hook`；`bot_outbox` 加 `files`；`bot_asks` 加一种 kind（技能）；`bot_suggestions` 表。
+- schema 加一步：`automations` 加 `watch`、`match`、`hook`；`bot_outbox` 加 `file`（一个文件一行）；`bot_asks` 加一种 kind（技能）；`bot_suggestions` 表。
 - `hook` 列只存有没有，随机串在 `bots.json`。
 - 新的命令都带请求号；`EV_BOT` 只加字段，旧的手机应用照常。
 
@@ -207,4 +215,4 @@ agent CLI 仍要用户自己在那台机器上装好、登录，ycode 不代做�
 | 扫码回来的 `open_id` 和消息事件里的一样 | 第 0 步，用户扫一次 | 在电脑上确认主人 |
 | 扫码建的应用能直接用长连接和卡片回调，不用再发布 | 同上 | 引导用户去后台点一次，或手动填 |
 | ~~Codex 的 `skills/extraRoots/set` 在续接的会话里也生效~~ | **成立**（12-25，codex 0.178.0）：`thread/resume` 前设一次就有；跑着时新加的，再设一次后也能用 | — |
-| 三个平台都能从文件流式上传 multipart | 第 4 步开头各写一个小程序；Windows 在 102windev | 那个平台分块读进内存，上限降到 20 MB |
+| ~~三个平台都能从文件流式上传~~ | **成立**（12-25）：macOS、102windev 各两种实现都传过；Linux 用的是同一个 curl 实现，没在 Linux 上跑 | — |

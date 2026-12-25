@@ -92,6 +92,68 @@ void test_telegram(void) {
     h = find(&o, YC_CHA_HTTP, 0);
     CHECK(h && strstr(h->body, "\"chat_id\":7") && !strstr(h->body, "reply_parameters"));
     yc_ch_out_free(&o);
+    /* files that came: the largest size of a photo, a document's name, a voice's made up; several of an album; five: one left out */
+    done(st, &o, poll, 200, "{\"ok\":true,\"result\":[{\"update_id\":46,\"message\":{\"message_id\":21,\"media_group_id\":\"g1\",\"from\":{\"id\":7,\"first_name\":\"O\"},\"chat\":{\"id\":7,\"type\":\"private\"},"
+                            "\"caption\":\"look\",\"photo\":[{\"file_id\":\"s\",\"width\":90},{\"file_id\":\"L\",\"width\":1280,\"file_size\":900},{\"file_id\":\"m\",\"width\":320}]}},"
+                            "{\"update_id\":47,\"message\":{\"message_id\":22,\"from\":{\"id\":7,\"first_name\":\"O\"},\"chat\":{\"id\":7,\"type\":\"private\"},"
+                            "\"document\":{\"file_id\":\"d\",\"file_name\":\"../a b.pdf\",\"file_size\":5},\"voice\":{\"file_id\":\"v\"},\"video\":{\"file_id\":\"w\"},\"audio\":{\"file_id\":\"a\"},\"video_note\":{\"file_id\":\"n\"}}}]}");
+    {
+        const yc_ch_action *a = find(&o, YC_CHA_EVENT, 0), *b = find(&o, YC_CHA_EVENT, 1);
+        CHECK(a && a->ev.nfiles == 1 && !strcmp(a->ev.file[0].ref, "L") && !strcmp(a->ev.file[0].name, "photo-21.jpg") && a->ev.file[0].size == 900 && !strcmp(a->ev.album, "g1") && !strcmp(a->ev.text, "look"));
+        CHECK(b && b->ev.nfiles == YC_CH_FILES_MAX && b->ev.more_files == 1 && !b->ev.album && !strcmp(b->ev.file[0].name, "../a b.pdf") && !strcmp(b->ev.file[3].name, "voice-22.ogg"));
+        for (int i = 0; i < o.n; i++) if (o.a[i].kind == YC_CHA_HTTP) CHECK(!strstr(o.a[i].url, "getFile"));   /* (nothing fetched by itself) */
+        yc_ch_event copy;
+        if (b) { yc_ch_event_copy(&copy, &b->ev); CHECK(copy.file[3].name != b->ev.file[3].name && !strcmp(copy.file[3].ref, "v")); yc_ch_event_free(&copy); }
+    }
+    yc_ch_out_free(&o);
+    /* one fetched: where it is, then the file into the host's (its path percent-encoded); a refusal said */
+    yc_ch_input f = { .kind = YC_CHI_FETCH, .now = 1002, .id = 5, .ref = "d\"1" };
+    yc_ch_telegram.input(st, &f, &o);
+    h = find(&o, YC_CHA_HTTP, 0);
+    CHECK(h && strstr(h->url, "/getFile") && strstr(h->body, "\"d\\\"1\"") && !h->file && h->id < 0);
+    int64_t fid = h ? h->id : 0;
+    yc_ch_out_free(&o);
+    done(st, &o, fid, 200, "{\"ok\":true,\"result\":{\"file_path\":\"documents/a {secret:token}?.pdf\"}}");
+    h = find(&o, YC_CHA_HTTP, 0);
+    CHECK(h && h->file == 5 && !h->boundary && !strcmp(h->url, "https://api.telegram.org/file/bot{secret:token}/documents/a%20%7Bsecret%3Atoken%7D%3F.pdf"));
+    int64_t gid = h ? h->id : 0;
+    CHECK(gid != fid && !find(&o, YC_CHA_FETCHED, 0));
+    yc_ch_out_free(&o);
+    done(st, &o, gid, 200, NULL);
+    CHECK(find(&o, YC_CHA_FETCHED, 0) && find(&o, YC_CHA_FETCHED, 0)->id == 5 && find(&o, YC_CHA_FETCHED, 0)->ok);
+    yc_ch_out_free(&o);
+    done(st, &o, gid, 404, NULL);
+    CHECK(find(&o, YC_CHA_FETCHED, 0) && find(&o, YC_CHA_FETCHED, 0)->id == 5 && !find(&o, YC_CHA_FETCHED, 0)->ok);
+    yc_ch_out_free(&o);
+    done(st, &o, fid, 400, "{\"ok\":false,\"description\":\"Bad Request: file is too big\"}");
+    CHECK(find(&o, YC_CHA_FETCHED, 0) && !find(&o, YC_CHA_FETCHED, 0)->ok && strstr(find(&o, YC_CHA_FETCHED, 0)->why, "too big") && !find(&o, YC_CHA_HTTP, 0));
+    yc_ch_out_free(&o);
+    /* one sent: a picture as a photo, refused as one: again as a file; too large for a photo: a file at once; its host could not: never */
+    yc_ch_input sf = { .kind = YC_CHI_SEND_FILE, .now = 1002, .id = 12, .ref = "7:11", .name = "a\"\r\nb.png", .size = 900, .picture = true, .boundary = "BB" };
+    yc_ch_telegram.input(st, &sf, &o);
+    h = find(&o, YC_CHA_HTTP, 0);
+    CHECK(h && strstr(h->url, "/sendPhoto") && h->file == 12 && !strcmp(h->boundary, "BB") && !strcmp(h->tail, "\r\n--BB--\r\n") && !h->content_type);
+    CHECK(h && !strcmp(h->body, "--BB\r\nContent-Disposition: form-data; name=\"chat_id\"\r\n\r\n7\r\n--BB\r\nContent-Disposition: form-data; name=\"reply_parameters\"\r\n\r\n"
+                                "{\"message_id\":11,\"allow_sending_without_reply\":true}\r\n--BB\r\nContent-Disposition: form-data; name=\"photo\"; filename=\"a_b.png\"\r\n"
+                                "Content-Type: application/octet-stream\r\n\r\n"));
+    int64_t pid = h ? h->id : 0;
+    yc_ch_out_free(&o);
+    done(st, &o, pid, 400, "{\"ok\":false,\"description\":\"Bad Request: PHOTO_INVALID_DIMENSIONS\"}");
+    CHECK(find(&o, YC_CHA_SENT, 0) && find(&o, YC_CHA_SENT, 0)->id == 12 && find(&o, YC_CHA_SENT, 0)->sent == YC_CH_SENT_PLAIN);
+    yc_ch_out_free(&o);
+    yc_ch_input gone = { .kind = YC_CHI_HTTP_DONE, .now = 1002, .id = pid, .failed = true, .unsent = "it changed" };
+    yc_ch_telegram.input(st, &gone, &o);
+    CHECK(find(&o, YC_CHA_SENT, 0) && find(&o, YC_CHA_SENT, 0)->sent == YC_CH_SENT_NEVER && !strcmp(find(&o, YC_CHA_SENT, 0)->why, "it changed"));
+    yc_ch_out_free(&o);
+    sf.size = 11u << 20;
+    yc_ch_telegram.input(st, &sf, &o);
+    h = find(&o, YC_CHA_HTTP, 0);
+    CHECK(h && strstr(h->url, "/sendDocument") && strstr(h->body, "name=\"document\""));
+    pid = h ? h->id : 0;
+    yc_ch_out_free(&o);
+    done(st, &o, pid, 400, "{\"ok\":false}");
+    CHECK(find(&o, YC_CHA_SENT, 0) && find(&o, YC_CHA_SENT, 0)->id == 12 && find(&o, YC_CHA_SENT, 0)->sent == YC_CH_SENT_NEVER);
+    yc_ch_out_free(&o);
     /* a bad ref: never sendable; a long answer: cut, said */
     yc_ch_input bad = { .kind = YC_CHI_SEND_REPLY, .now = 1003, .id = 7, .ref = "nope", .text = "x" };
     yc_ch_telegram.input(st, &bad, &o);

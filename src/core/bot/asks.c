@@ -204,7 +204,7 @@ static void tell_asker(const yc_ask *a, const char *text) {   /* into its conver
     if (!t) t = yc_bot_home_thread(a->bot);
     if (t) yc_bot_send(t, text, from);
     else if (project > 0) {
-        t = yc_bot_new_thread_as(project, NULL, text, YC_FROM_OWNER, false);
+        t = yc_bot_new_thread_as(project, NULL, text, NULL, YC_FROM_OWNER, false);
         if (t) yc_bot_home_claim(t);
     }
 }

@@ -624,7 +624,7 @@ static void make_work(void *u) {
     free(skills);
     char *agents = j->ok ? yc_bot_agents_md(j->name) : NULL;
     j->ok = j->ok && put(j->path, "MEMORY.md", "", true) &&
-            put(j->path, "CLAUDE.md", "@AGENTS.md\n", false) && put(j->path, ".gitignore", "AGENTS.md\n", false) &&
+            put(j->path, "CLAUDE.md", "@AGENTS.md\n", false) && put(j->path, ".gitignore", "AGENTS.md\ninbox/\noutbox/\n", false) &&
             put(j->path, "AGENTS.md", agents, false);
     free(agents);
     if (!j->ok) { yb_snprintf(j->err, sizeof j->err, "%s", j->path); return; }

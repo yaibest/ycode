@@ -45,6 +45,7 @@
 #define MCP_LOOK_SECONDS 45     /* an automation's first look (its check has 60 s): answered without it after this (a client may give a tool a minute) */
 #define MCP_MEMORY_SECONDS 30   /* a memory tool's answer (its file written on the IO lane) waits at most this long */
 #define MCP_SEARCH_SECONDS 20     /* search_threads: its own deadline is YC_SEARCH_SECS, this one is for a DB lane that is full */
+#define MCP_FILES_SECONDS 30     /* files to send looked at (a stat each); past it said so */
 #define REPORT_TREES 8            /* plan 25: worktrees a report names, the newest; read_thread and list_threads have the rest */
 #define REPORT_REPLY (8u << 10)   /* G43: a report's reply, cut there (read_thread has it whole) */
 #define MCP_TREE_SECONDS 1260     /* create_worktree: git's ten minutes and the setup's; past it cancelled, its rollback answers */
@@ -61,7 +62,7 @@ typedef struct conn {
                                * waiting for its driver's answer; held_thread the one asking), 6 an automation's first look (held_auto),
                                * 7 a server's tool (srv), 8 a worktree being made for the caller (held_wt),
                                * 9 agents it sent to look something up (held_batch), 10 list_projects, the READMEs being read,
-                               * 11 a search of the conversations (held_batch) */
+                               * 11 a search of the conversations (held_batch), 12 the files it sends, looked at (held_batch) */
     int64_t held_wt, held_batch;
     yc_srvwait srv;
     int64_t held_thread;
@@ -294,7 +295,9 @@ static const char REPLY_TOOL[] =
     ",{\"name\":\"reply\",\"description\":\"Send a line now to where this request came from (the chat a channel's message came "
     "from), before your answer: that you are on it, a question back. Only in a turn a channel's message started; at most 5 a turn. Your "
     "last message is still sent as the answer at the end (end it with NO_REPLY to send nothing more).\",\"inputSchema\":{\"type\":"
-    "\"object\",\"properties\":{\"text\":{\"type\":\"string\"}},\"required\":[\"text\"]}}";
+    "\"object\",\"properties\":{\"text\":{\"type\":\"string\"},\"files\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"description\":"
+    "\"Files to send with it, at most 4 paths (in your folder, or absolute). They go as they are: nothing is taken out of them, so look first that "
+    "no key or private thing is in one. When others speak in this conversation, only files of your folder's outbox/ go.\"}}}}";
 
 /* batch 21 BT5, BT7: a bot's own conversations only (not the workers it sends out) */
 #define WHEN_ARGS "\"schedule\":{\"type\":\"string\",\"description\":\"When it repeats: 5 fields of cron in local time, e.g. 0 9 * * 1-5 (9:00 on weekdays), " \
@@ -631,6 +634,18 @@ void yc_mcp_searched(int64_t no, const char *text, bool error, const int64_t *th
     }
 }
 
+void yc_mcp_files_done(int64_t no, const char *text, bool error) {
+    for (conn *c = conns; c; c = c->next) {
+        if (c->held != 12 || c->held_batch != no) continue;
+        send_tool(c, c->held_id, text, error);
+        c->held = 0;
+        free(c->held_id);
+        c->held_id = NULL;
+        drain(c);
+        return;
+    }
+}
+
 /* a held server's tool, or a look_into, may have its answer now: looked at on the next turn of the loop */
 void yc_mcp_poke(void) {
     for (conn *c = conns; c; c = c->next) if ((c->held == 7 || c->held == 9 || c->held == 10) && !uv_is_closing((uv_handle_t *)&tick)) { uv_timer_start(&tick, on_tick, 0, 100); return; }
@@ -907,10 +922,14 @@ static void call_tool(conn *c, token *me, const char *id, yyjson_val *params) {
     }
     if (!strcmp(name, "reply")) {   /* bot step 3: a line to the channel's chat now */
         int64_t chan = 0;
-        int r = home_bot(caller) ? yc_botchan_reply_tool(caller, yyjson_get_str(yyjson_obj_get(args, "text")), &chan) : 1;
+        static int64_t looks;
+        char *why = NULL;
+        int r = home_bot(caller) ? yc_botchan_reply_tool(caller, yyjson_get_str(yyjson_obj_get(args, "text")), yyjson_obj_get(args, "files"), ++looks, &chan, &why) : 1;
         if (chan) yc_owncall_name(c->own, yc_ch_name(yc_chan_kind(chan)));
+        if (r == 4) { hold(c, 12, caller->id, MCP_FILES_SECONDS, id); c->held_batch = looks; return; }
+        if (why) { send_tool(c, id, why, true); free(why); return; }
         send_tool(c, id, r == 0 ? "Sent." : r == 1 ? "This turn was not started by a channel's message: there is nowhere to send it."
-                       : r == 2 ? "At most 5 replies a turn: put the rest in your answer." : "A text is needed.", r != 0);
+                       : r == 2 ? "At most 5 replies a turn: put the rest in your answer." : "A text or files are needed.", r != 0);
         return;
     }
     if (!strcmp(name, "tell_driver")) {   /* J57: to the thread that drives this one */
@@ -1226,7 +1245,8 @@ static void on_tick(uv_timer_t *h) {
             else if (c->held == 1 && !working && (t->loaded || t->load_failed)) answer_wait(c, t, false);
             else if (now > c->held_until) {
                 if (c->held == 1) answer_wait(c, t, true);
-                else { send_tool(c, c->held_id, c->held == 11 ? "The conversations could not be searched in time. Try again in a moment." : "The thread could not be read in time.", true); c->held = 0; }
+                else { send_tool(c, c->held_id, c->held == 11 ? "The conversations could not be searched in time. Try again in a moment."
+                                                : c->held == 12 ? "The files could not be looked at in time: the disk is slow, or not there. They may still be sent." : "The thread could not be read in time.", true); c->held = 0; }
             }
         }
         if (!c->held && !drain(c)) break;

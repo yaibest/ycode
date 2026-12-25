@@ -203,6 +203,8 @@ void yc_store_place_set(int64_t chan, const char *place, int64_t thread, const c
 bool yc_store_thread_place(int64_t thread, int64_t *chan, char **ref);   /* the channel a thread answers on, the message it replies to */
 int64_t yc_store_outbox_add(int64_t chan, const char *ref, const char *text, int64_t ask);   /* ask: what it asks (bot_asks), 0 nothing */
 int64_t yc_store_outbox_ask(int64_t id);
+void yc_store_outbox_file_set(int64_t id, const char *file);   /* it is a file (botchan.c: JSON); its text is empty then */
+char *yc_store_outbox_file(int64_t id);                        /* malloc'd, NULL a plain answer */
 void yc_store_ask_sent(int64_t ask, int64_t chan, const char *msg);   /* a question went as that message; forgotten once it is closed */
 int64_t yc_store_ask_of(int64_t chan, const char *msg);               /* the open question that message asks, 0 none */
 int yc_store_outbox_count(int64_t chan);
@@ -210,7 +212,7 @@ void yc_store_outbox_set(int64_t id, int state, int64_t next_try, const char *wh
 #define YC_OUTBOX_LOST_KEPT 100   /* given up answers kept, newest first; older ones go */
 #define YC_OUTBOX_LOST_DAYS 30
 void yc_store_outbox_tidy(int64_t now);
-void yc_store_outbox_due(int64_t now, int most, void (*row)(void *u, int64_t id, int64_t chan, const char *ref, const char *text, int64_t created), void *u);
+void yc_store_outbox_due(int64_t now, int most, void (*row)(void *u, int64_t id, int64_t chan, const char *ref, const char *text, const char *file, int64_t created), void *u);
 void yc_store_load_autos(void (*row)(void *u, const yc_auto_row *a), void *u);
 int64_t yc_store_run_add(int64_t automation, int64_t bot, int64_t thread, int64_t due, int status, const char *note);
 void yc_store_run_set(int64_t id, int64_t thread, int status, const char *note);   /* note NULL: kept */

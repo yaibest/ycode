@@ -14,6 +14,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include "base/util.h"
 #include "proto/msg.h"   /* (YC_CH_* states: the window shows them too) */
 
 #define YC_CH_ACTIONS_MAX 64          /* actions one input may give; past it the host takes the adapter as failed */
@@ -22,35 +23,52 @@
 #define YC_CH_OPTIONS_MAX 8           /* a question's choices sent */
 #define YC_CH_FIELDS_MAX 8            /* a channel's settings (yc_ch_field) */
 #define YC_CH_VALUE_MAX 512           /* one's value, bytes; a longer one, or one of several lines, is refused */
+#define YC_CH_FILES_MAX 4             /* files with one message, either way; past it said, not taken */
+#define YC_CH_FILENAME_MAX 120        /* a file's name, bytes (its ending kept) */
 #define YC_CH_SECRET(name) "{secret:" name "}"   /* in an HTTP action's URL or auth (its body: body_secret): the host puts that
                                          secret there (never seen by the adapter, never in a log). Words from outside go
                                          into a URL only percent-encoded, and never into a body_secret one: else a message
                                          that says "{secret:token}" would be answered with it */
 
-enum { YC_CHI_START, YC_CHI_STOP, YC_CHI_TIMER, YC_CHI_HTTP_DONE, YC_CHI_SEND_REPLY, YC_CHI_SEND_PROMPT, YC_CHI_WAKE };
+enum { YC_CHI_START, YC_CHI_STOP, YC_CHI_TIMER, YC_CHI_HTTP_DONE, YC_CHI_SEND_REPLY, YC_CHI_SEND_PROMPT, YC_CHI_WAKE,
+       YC_CHI_FETCH, YC_CHI_SEND_FILE };   /* a file: got, sent */
 
 typedef struct {
     int kind;                         /* YC_CHI_* */
     int64_t now;                      /* seconds, the core's clock */
-    int64_t id;                       /* TIMER: its id; HTTP_DONE: the request's; SEND_*: the reply's or question's */
+    int64_t id;                       /* TIMER: its id; HTTP_DONE: the request's; SEND_*: the reply's or question's; FETCH: the fetch's */
     /* HTTP_DONE */
     int status;                       /* 0: no answer (refused, timed out, cancelled: failed says) */
     bool failed;
     const char *body;                 /* at most the host's cap; not NUL-ended */
-    size_t nbody;
-    /* SEND_REPLY, SEND_PROMPT */
-    const char *ref;                  /* the event's ref, as the adapter gave it */
+    size_t nbody;                     /* (one that went to a file: none) */
+    const char *unsent;               /* the host did not send it and never will (its file changed, or is gone): why. NULL else */
+    /* SEND_REPLY, SEND_PROMPT, SEND_FILE, FETCH */
+    const char *ref;                  /* the event's ref, as the adapter gave it; FETCH: the file's */
     const char *text;                 /* the answer; a question's title and detail */
     const char *const *options;       /* a question's choices */
     int noptions;
+    /* SEND_FILE: what is known of it (its bytes and where it is: the host's) */
+    const char *name;
+    size_t size;
+    bool picture;                     /* one the channel shows as a picture */
+    const char *boundary;             /* for a multipart body: random, made by the host (an adapter has no randomness, and a
+                                         file that knew it could write its own fields) */
     /* START: what it kept last time (SAVE), "key=value" lines; NULL none */
     const char *saved;
     const char *config;               /* its settings that are no secret, "key=value" lines (a switch: 1 or 0) */
 } yc_ch_input;
 
-enum { YC_CHA_HTTP, YC_CHA_TIMER, YC_CHA_EVENT, YC_CHA_ANSWER, YC_CHA_SENT, YC_CHA_STATE, YC_CHA_SAVE };
-enum { YC_CH_SENT_OK, YC_CH_SENT_AGAIN, YC_CH_SENT_NEVER };                         /* SENT: done, try later, give up */
+enum { YC_CHA_HTTP, YC_CHA_TIMER, YC_CHA_EVENT, YC_CHA_ANSWER, YC_CHA_SENT, YC_CHA_STATE, YC_CHA_SAVE, YC_CHA_FETCHED };
+enum { YC_CH_SENT_OK, YC_CH_SENT_AGAIN, YC_CH_SENT_NEVER, YC_CH_SENT_PLAIN };       /* SENT: done, try later, give up; a picture it
+                                                                                       would not take as one: again, as a file */
 enum { YC_CH_PRIVATE, YC_CH_GROUP };
+
+typedef struct {
+    char *name;                       /* as the sender's, or made up; not yet fit for a path (yc_ch_file_name) */
+    char *ref;                        /* what a FETCH gives back to get it */
+    int64_t size;                     /* bytes, 0 not told */
+} yc_ch_file;
 
 typedef struct yc_ch_event {          /* a message to the bot, as every channel says it */
     char *key;                        /* the source's own id: the one thing a repeat is known by */
@@ -64,13 +82,16 @@ typedef struct yc_ch_event {          /* a message to the bot, as every channel 
     char *text;                       /* plain, its @mention taken out; cut at YC_CH_TEXT_MAX */
     bool cut;
     char *ref;                        /* opaque: given back with the answer */
+    yc_ch_file file[YC_CH_FILES_MAX]; /* what came with it: only said here; the core has it fetched once it knows they may ask */
+    int nfiles, more_files;           /* more_files: past YC_CH_FILES_MAX, left out */
+    char *album;                      /* several messages that are one (pictures sent together): the same here; NULL none */
     char *quotes;                     /* the message this one replies to, as SENT's msg names it; NULL none */
 } yc_ch_event;
 
 typedef struct {
     int kind;                         /* YC_CHA_* */
     int64_t id;                       /* HTTP: the request's (the adapter's own numbering); TIMER: its id; SENT, ANSWER:
-                                         the reply's or question's */
+                                         the reply's or question's; FETCHED: the fetch's */
     /* HTTP */
     char *method, *url, *body;        /* url may hold YC_CH_SECRET(..) */
     size_t nbody;
@@ -78,6 +99,9 @@ typedef struct {
     bool body_secret;                 /* its body holds them: set only for one with no words from outside in it */
     const char *content_type;         /* static */
     int total_ms, idle_ms;
+    int64_t file;                     /* 0 none. With boundary: a SEND_FILE's id, the body is body, that file's bytes, tail; without:
+                                         a FETCH's id, the answer's body goes to its file (the host knows where) */
+    char *boundary, *tail;
     /* TIMER: ms after now, 0 cancels */
     int64_t ms;
     /* EVENT */
@@ -91,6 +115,8 @@ typedef struct {
     /* STATE */
     int state;                        /* YC_CH_* */
     char *why;                        /* the outside words, NULL none */
+    /* FETCHED */
+    bool ok;                          /* false: why */
     /* SAVE */
     char *key, *value;
 } yc_ch_action;
@@ -103,6 +129,9 @@ typedef struct {
 
 yc_ch_action *yc_ch_add(yc_ch_out *out, int kind);   /* NULL (overflow set) past YC_CH_ACTIONS_MAX */
 void yc_ch_out_free(yc_ch_out *out);                 /* each action's strings; n back to 0 */
+void yc_ch_action_free(yc_ch_action *a);             /* one's strings, it is empty after */
+void yc_ch_event_free(yc_ch_event *e);
+void yc_ch_event_copy(yc_ch_event *to, const yc_ch_event *e);   /* its own strings */
 
 /* One of a channel's settings: the window draws its form from these, an adapter has no form of its own. */
 enum { YC_CHF_TEXT, YC_CHF_SECRET, YC_CHF_SWITCH };
@@ -119,6 +148,8 @@ typedef struct yc_channel_kind {
     const char *note, *person;        /* YC_T(..): how to get what it asks for; what a person's id there is */
     const yc_ch_field *fields;
     int nfields;
+    size_t take_max;                  /* a file got, bytes; a larger one is not fetched (said). 0: none are */
+    size_t file_max, picture_max;     /* a file sent, and one sent as a picture (larger: as a file). 0: none are */
     bool test;                        /* only in self tests (YCODE_CHAN_TEST) */
     void *(*open)(void);
     void (*close)(void *st);
@@ -139,6 +170,13 @@ char *yc_ch_config_get(const char *lines, const char *key);          /* malloc'd
 /* s with each YC_CH_SECRET(..) replaced by that secret, written as what it is put into wants it; one it has no value for: nothing */
 enum { YC_CH_IN_URL, YC_CH_IN_JSON, YC_CH_IN_HEADER };
 char *yc_ch_fill(const yc_channel_kind *k, char *const *values, const char *s, int in);
+/* A file's name from outside, fit for a folder of ours and for a line of ours: its last part only, no control or direction
+ * characters, nothing a file system or the fence's marks mind, no dot first, YC_CH_FILENAME_MAX bytes with its ending. Never empty */
+char *yc_ch_file_name(const char *name);
+/* a multipart/form-data body: its fields, the file's part up to its bytes, its end */
+void yc_ch_form_field(yb_buf *b, const char *boundary, const char *name, const char *value);
+void yc_ch_form_file(yb_buf *b, const char *boundary, const char *name, const char *filename);
+char *yc_ch_form_end(const char *boundary);
 /* bots.json's value of a channel (an object {key: secret}; before batch 21 the one token, a string) into values not there yet */
 struct yyjson_val;
 void yc_ch_secrets_read(const yc_channel_kind *k, struct yyjson_val *v, char **values);

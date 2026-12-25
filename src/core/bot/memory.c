@@ -410,7 +410,7 @@ static void tidy_start(mem_job *j) {   /* the numbered lines there: a thread of 
     if (i < 0) return;
     if (j->why == 0) { tidy_forget(i); yc_res_invalidate((yc_rkey){ RK_BOT_MEMORY, j->bot, 0, NULL }); return; }   /* (nothing to tidy) */
     char *prompt = yb_printf("%s%s", TIDY_PROMPT, j->a1);
-    yc_thread *t = yc_bot_new_thread_as(yc_bot_project(j->bot), YC_T("core-memory-tidy-title"), prompt, YC_FROM_TIDY, false);
+    yc_thread *t = yc_bot_new_thread_as(yc_bot_project(j->bot), YC_T("core-memory-tidy-title"), prompt, NULL, YC_FROM_TIDY, false);
     free(prompt);
     if (!t) { tidy_failed(j->bot, true); return; }
     tidies[i].thread = t->id;
