@@ -49,6 +49,7 @@ head -c 300000 /dev/urandom > "$W/up.bin"
 view --grant "$tok" --send "$W/up.bin"; cmp -s "$W/up.bin" "$W/recv/up.bin"; check "a file sent to it arrives (the user's process)" $?
 g=$(ask view); [ "$(field perms "$g")" = 1 ]; check "a view client's grant sees only" $?
 # the tray (in the core's process; its menu as text, YCODE_TRAY_TEST): the mark while viewed, "disconnect them all" from it
+for i in $(seq 100); do ! grep -q "being viewed\|正被" "$W/tray.txt" 2>/dev/null && break; sleep 0.1; done   # (the last viewer's mark gone first: else the click comes before the new one is in)
 g=$(ask full); tok=$(field token "$g")
 "$LAB" view --connect 127.0.0.1:$PORT --psk "$PSK" --grant "$tok" --seconds 10 --dir "$W/v3" > "$W/v3.log" 2>&1 &
 VP=$!
