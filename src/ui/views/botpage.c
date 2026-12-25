@@ -34,6 +34,7 @@ static struct {
 
 static const ui_bot *drawing;   /* the bot whose page draws its conversation now (chat.c's header names it) */
 const ui_bot *ui_bot_page_drawing(void) { return drawing; }
+float ui_bot_page_room(void) { return drawing ? BP.conv_w : 0; }
 
 const ui_bot *ui_bot_page_bot(const ui_thread *t) {   /* the bot whose home t (or its draft) is in, NULL none */
     const ui_project *p = t ? model_project(t->project) : NULL;

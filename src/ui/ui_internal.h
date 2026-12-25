@@ -1323,6 +1323,7 @@ void ui_threadpage_test_press(bool panel);              /* self test: a press in
 bool ui_agent_start_pick(cui_ctx *ui, const char *agent, char *model, size_t mcap, char *effort, size_t ecap);   /* roleform.c: an agent's model and effort, one field (P5b: an automation's) */
 const ui_bot *ui_bot_page_bot(const ui_thread *t);       /* the bot whose home t (or its draft) is in, NULL none */
 const ui_bot *ui_bot_page_drawing(void);                 /* the bot whose page draws its conversation now (chat.c's header) */
+float ui_bot_page_room(void);                            /* ... the width it gives it, 0 none draws */
 /* its panel's views */
 enum { BOT_VIEW_HOME, BOT_VIEW_AUTO, BOT_VIEW_MEMORY, BOT_VIEW_SETTINGS, BOT_VIEWS };
 void ui_bot_page_show(int64_t bot, int view);            /* its page with its panel at that view */

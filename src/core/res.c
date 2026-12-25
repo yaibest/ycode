@@ -190,6 +190,10 @@ static void answered(entry *e, const char *how) {
 }
 static unsigned long retries;   /* computations tried again after a passing failure (yc_res_retries) */
 static uint64_t epoch;
+/* a key's first version: another in each core's run, never 1, 2, 3 in all of them. What a window has decoded it keeps by (id, version),
+ * and a bot, a project, a thread of another computer has the same small ids: with the same small versions too, the one's was taken
+ * for the other's when the window went there (a bot moved: its automations shown on, plan 29 BR6) */
+static uint64_t first_ver;
 static uv_timer_t tick, slow;   /* computations put off; the slow recheck (Linux) */
 static bool timers_on;
 
@@ -202,6 +206,8 @@ static uint64_t hash_of(const char *p, size_t n) {
 void yc_res_init(void) {
     epoch = ((uint64_t)time(NULL) << 16) ^ (uint64_t)(uintptr_t)&epoch;
     if (!epoch) epoch = 1;
+    uv_timeval64_t tv;
+    first_ver = uv_gettimeofday(&tv) ? 0 : ((uint64_t)tv.tv_sec * 1000 + (uint64_t)tv.tv_usec / 1000) << 10;
 }
 
 uint64_t yc_res_epoch(void) { return epoch; }
@@ -651,7 +657,7 @@ void yc_res_sub(int client, yc_rkey key, int prio, uint64_t have, bool fresh) {
     e->last_used = yb_now();
     if (e->busy) { char *k = task_key(key); yb_sched_raise(k, prio); free(k); }   /* its computation waiting: at the new priority */
     if (was && !fresh) return;   /* a new priority only */
-    if (!e->ver && key.kind != RK_ITEMS) e->ver = have;   /* new here (or forgotten): versions go on above the client's copy */
+    if (!e->ver && key.kind != RK_ITEMS) e->ver = have ? have : first_ver;   /* new here (or forgotten): versions go on above the client's copy */
     if (client <= YC_CLIENTS) e->has[client - 1] = have;
     e->owed |= bit;
     if (!e->asked_at) e->asked_at = yb_now();

@@ -2237,6 +2237,8 @@ static void follow(cui_ctx *ui, ui_thread *t) {
     t->view_top = cui_get_rect(ui, cui_make_id(ui, "chat")).y;
     t->view_h = si.view_h;
     t->view_w = si.view_w;
+    float given = ui_bot_page_room();   /* (a row of the composer's that asks for more widens all of this, and then finds itself room enough) */
+    if (given > 0 && t->view_w > given) t->view_w = given;
     t->jumped = false;
     float y = si.y;
     /* Following the end: stopped by any move up of the person's (the stick gives way to it the same frame, so one wheel
