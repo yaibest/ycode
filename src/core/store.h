@@ -293,8 +293,10 @@ void yc_store_wt_set_opts(int64_t id, const char *opts);   /* schema 16: the opt
 void yc_store_wt_set_branch(int64_t id, const char *branch);
 char *yc_store_wt_opts(int64_t id);
 void yc_store_wt_set_path(int64_t id, const char *path);
-/* the person agreed to run this setup in the project before (a worktree was made with it: in its options); any thread */
-bool yc_store_wt_setup_agreed(int64_t project, const char *command);
+/* schema 48: the commands from a repository that the person agreed to run, word for word, in its project */
+enum { YC_CONSENT_SETUP = 0 };   /* a new worktree's (run.json) */
+void yc_store_consent(int64_t project, int kind, const char *cmd);
+bool yc_store_consented(int64_t project, int kind, const char *cmd);   /* any thread: a connection of its own */
 void yc_wt_row_free(yc_wt_row *r);
 void yc_store_wt_trash(int64_t id, const char *ref);
 char *yc_store_storage_json(size_t *n);           /* RK_STORAGE's rows (any thread), JSON; NULL on error */

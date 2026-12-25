@@ -137,6 +137,26 @@ static void a_group(void *u, int64_t id, int64_t project, const char *name) {
     snprintf(a_group_got + n, sizeof a_group_got - n, "%s ", name);
 }
 
+/* 48 (plan 30): the setups agreed to until now are in their worktrees' options: they get a table of their own */
+static void consents(const char *path) {
+    raw(path, "DROP TABLE command_consents; PRAGMA user_version = 47;"
+              "INSERT INTO worktrees(project_id, path, opts, created) VALUES(1, '/w/yes', '{\"setup\":\"make it''s\",\"wait\":true}', 5), (1, '/w/twice', '{\"setup\":\"make it''s\"}', 6),"
+              " (1, '/w/odd', 'not json', 7), (1, '/w/none', '{\"base\":\"head\"}', 8), (1, '/w/number', '{\"setup\":7}', 9), (1, '/w/null', NULL, 10);");
+    CHECK(yc_store_open(path));
+    CHECK(yc_store_consented(1, YC_CONSENT_SETUP, "make it's"));
+    CHECK(!yc_store_consented(1, YC_CONSENT_SETUP, "make it") && !yc_store_consented(1, YC_CONSENT_SETUP, "7") && !yc_store_consented(1, YC_CONSENT_SETUP + 1, "make it's"));
+    int64_t p = yc_store_add_project("agreed", "/agreed");
+    CHECK(!yc_store_consented(p, YC_CONSENT_SETUP, "make it's"));
+    char c[16];
+    for (int i = 0; i < 25; i++) { snprintf(c, sizeof c, "c%d", i); yc_store_consent(p, YC_CONSENT_SETUP, c); }
+    CHECK(yc_store_consented(p, YC_CONSENT_SETUP, "c24") && yc_store_consented(p, YC_CONSENT_SETUP, "c5") && !yc_store_consented(p, YC_CONSENT_SETUP, "c4"));   /* the latest 20 */
+    CHECK(yc_store_consented(1, YC_CONSENT_SETUP, "make it's"));
+    yc_store_delete_project(p);
+    while (yc_store_purge_step()) {}
+    CHECK(!yc_store_consented(p, YC_CONSENT_SETUP, "c24"));   /* gone with it */
+    yc_store_close();
+}
+
 void test_store(void) {
     char path[1100], dir[1024];
     if (!unit_tmpdir(dir, sizeof dir, "ycode-unit-store")) { CHECK(false); return; }
@@ -160,6 +180,7 @@ void test_store(void) {
               "DROP TABLE thread_worktrees; ALTER TABLE threads DROP COLUMN at_worktree;"   /* 40 */
               "DROP TABLE project_intros; DROP TABLE group_members; ALTER TABLE projects DROP COLUMN kind;"   /* 41, 42 */
               "ALTER TABLE threads DROP COLUMN account_ok;"   /* 44 */
+              "DROP TABLE command_consents;"   /* 48 */
               "PRAGMA user_version = 10;"
               "INSERT INTO projects(id, name, path) VALUES(1, 'p', '/p');"
               "INSERT INTO threads(id, project_id, title, branch, worktree, created) VALUES(1, 1, 'a', 'ycode/thread-1', '/w/one', 1),"
@@ -434,6 +455,7 @@ void test_store(void) {
     yc_wt_row_free(&r);
     channels();
     yc_store_close();
+    consents(path);
     /* a newer build's database: not opened, not written, its schema told */
     {
         char sql[64];

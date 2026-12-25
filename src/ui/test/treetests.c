@@ -422,15 +422,16 @@ static const ui_tree *tool_made(const ui_thread *t, int nth) {
  * agreed to, the answer comes when it is there: attached, ycode's, on a branch of its name; the conversation's own folder is
  * what it was. Going into it asks nothing: ycode answers, and says so. Another conversation sent to work in it; a folder that
  * is none of its own refused. The same name again: another branch. The project's setup: not run before the person agreed to it
- * in a new conversation's dialog, run after */
+ * in a new conversation's dialog, run after: in the ones made so, and in a conversation's that start_thread makes */
 #define TOOL_OPS "ycode ops: wttool.json [{\"tool\":\"create_worktree\",\"args\":{\"name\":\"Markdown preview!\",\"carry\":true},\"ask\":true}," \
     "{\"enter\":\"$tree\",\"ask\":true},{\"run\":\"echo more >> notes.txt && git add -A && git commit -qm 'notes there'\"},{\"exit\":true}," \
     "{\"tool\":\"list_threads\",\"args\":{}},{\"tool\":\"start_thread\",\"args\":{\"task\":\"child: wttool kid\",\"agent\":\"mock-claude\",\"worktree\":\"$tree\",\"notify\":false}}," \
     "{\"tool\":\"start_thread\",\"args\":{\"task\":\"child: nowhere\",\"agent\":\"mock-claude\",\"worktree\":\"/nowhere\",\"notify\":false}}," \
-    "{\"tool\":\"create_worktree\",\"args\":{\"name\":\"markdown preview\"}}]"
+    "{\"tool\":\"create_worktree\",\"args\":{\"name\":\"markdown preview\"}}," \
+    "{\"tool\":\"start_thread\",\"args\":{\"task\":\"child: wttool bare\",\"agent\":\"mock-claude\",\"notify\":false}}]"
 static bool tool_test(ui_thread *t) {
     static int phase, asks[2], making, made, card, carried, own, entered, listed, sent, refused, again, waits, ran;
-    static int64_t th, kid, agreed, project;
+    static int64_t th, kid, agreed, project, alone[2];
     static char folder[700];
     static double at;
     static bool panel;
@@ -484,7 +485,10 @@ static bool tool_test(ui_thread *t) {
         refused = strstr(answer(w, YC_OWN_START, 1), "the folder of a worktree this conversation has") && !newest_titled("child: nowhere");
         yb_snprintf(branch, sizeof branch, "ycode/markdown-preview-%lld-2", (long long)th);
         again = two && !strcmp(two->branch, branch) && !in_file(two->path, "README.md", "carried along");
-        waits = two && strstr(answer(w, YC_OWN_WORKTREE, 1), "has not agreed to it yet") && !in_file(two->path, "set-up.txt", "set");
+        alone[0] = newest_titled("child: wttool bare");
+        ui_thread *bare = alone[0] ? model_thread(alone[0]) : NULL;
+        waits = two && strstr(answer(w, YC_OWN_WORKTREE, 1), "has not agreed to it yet") && !in_file(two->path, "set-up.txt", "set") &&
+                bare && bare->worktree && !in_file(bare->worktree, "set-up.txt", "set") && strstr(answer(w, YC_OWN_START, 2), "has not agreed to it yet");
         if (!entered || !again) fprintf(stderr, "selftest: wttool q=%d asks=%d second=%s\n", q != NULL, asks[1], two ? two->branch : "-");
         for (int i = 0; w && i < w->nitems; i++) if (w->items[i].kind == IT_TOOL && w->items[i].own == YC_OWN_WORKTREE) { ui_chat_reveal(w, w->items[i].seq); break; }
         at = yb_now(); phase = 5; break;
@@ -509,19 +513,24 @@ static bool tool_test(ui_thread *t) {
         agreed = newest_titled("child: wttool agreed");
         ui_thread *x = agreed ? model_thread(agreed) : NULL;
         if (STILL_WAITING(!x || x->turns < 1 || ui_thread_busy(x), at, 30)) return true;
-        ui_cmd(CMD_PROMPT, 0, th, "ycode ops: wttool2.json [{\"tool\":\"create_worktree\",\"args\":{\"name\":\"with setup\"}}]", NULL, 0, 0);
+        ui_cmd(CMD_PROMPT, 0, th, "ycode ops: wttool2.json [{\"tool\":\"create_worktree\",\"args\":{\"name\":\"with setup\"}},"
+               "{\"tool\":\"start_thread\",\"args\":{\"task\":\"child: wttool set up\",\"agent\":\"mock-claude\",\"notify\":false}}]", NULL, 0, 0);
         at = yb_now(); phase = 8; break;
     case 8: {
         const ui_tree *three = tool_made(w, 2);
         if (STILL_WAITING(!w || w->turns < 2 || ui_thread_busy(w) || !three || three->state != YC_WT_READY || !*answer(w, YC_OWN_WORKTREE, 2), at, 40)) return true;
-        ran = three && in_file(three->path, "set-up.txt", "set") && strstr(answer(w, YC_OWN_WORKTREE, 2), "setup ran in it") != NULL;
-        if (!ran) fprintf(stderr, "selftest: wttool setup \"%s\"\n", answer(w, YC_OWN_WORKTREE, 2));
+        alone[1] = newest_titled("child: wttool set up");
+        ui_thread *set = alone[1] ? model_thread(alone[1]) : NULL;
+        ran = three && in_file(three->path, "set-up.txt", "set") && strstr(answer(w, YC_OWN_WORKTREE, 2), "setup ran in it") != NULL &&
+              set && set->worktree && in_file(set->worktree, "set-up.txt", "set") && !strstr(answer(w, YC_OWN_START, 3), "setup");
+        if (!ran) fprintf(stderr, "selftest: wttool setup \"%s\" start \"%s\"\n", answer(w, YC_OWN_WORKTREE, 2), answer(w, YC_OWN_START, 3));
         phase = 9; break;
     }
     default:
         fprintf(stderr, "selftest: wttool making=%d made=%d card=%d carried=%d own=%d entered=%d listed=%d sent=%d refused=%d again=%d waits=%d ran=%d\n", making, made, card, carried, own,
                 entered, listed, sent, refused, again, waits, ran);
         ui_cmd(CMD_DELETE_THREAD, 0, kid, NULL, NULL, 0, 0);
+        for (int i = 0; i < 2; i++) ui_cmd(CMD_DELETE_THREAD, 0, alone[i], NULL, NULL, 2, 0);
         ui_cmd(CMD_DELETE_THREAD, 0, agreed, NULL, NULL, 2, 0);
         ui_cmd(CMD_DELETE_THREAD, 0, th, NULL, NULL, 0, 0);
         git(folder, "checkout", "-q", "--", "README.md", NULL, NULL);

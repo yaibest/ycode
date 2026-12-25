@@ -54,14 +54,28 @@ void yc_store_wt_set_path(int64_t id, const char *path) {
     step_done(st);
 }
 
-bool yc_store_wt_setup_agreed(int64_t project, const char *command) {
+#define CONSENTS_KEPT 20   /* commands agreed to, a kind in a project: the latest; older ones are asked about again */
+
+void yc_store_consent(int64_t project, int kind, const char *cmd) {
+    sqlite3_stmt *st = prep("INSERT OR REPLACE INTO command_consents(project_id, kind, cmd, at) VALUES(?, ?, ?, ?)");
+    if (!st) return;
+    sqlite3_bind_int64(st, 1, project); sqlite3_bind_int(st, 2, kind); bind_text(st, 3, cmd); sqlite3_bind_int64(st, 4, (int64_t)time(NULL));
+    step_done(st);
+    st = prep("DELETE FROM command_consents WHERE project_id = ?1 AND kind = ?2 AND rowid NOT IN"
+              " (SELECT rowid FROM command_consents WHERE project_id = ?1 AND kind = ?2 ORDER BY at DESC, rowid DESC LIMIT ?3)");
+    if (!st) return;
+    sqlite3_bind_int64(st, 1, project); sqlite3_bind_int(st, 2, kind); sqlite3_bind_int(st, 3, CONSENTS_KEPT);
+    step_done(st);
+}
+
+bool yc_store_consented(int64_t project, int kind, const char *cmd) {
     sqlite3 *rd = yc_db_open_reader();
     sqlite3_stmt *st = NULL;
     bool yes = false;
-    if (rd && sqlite3_prepare_v2(rd, "SELECT 1 FROM worktrees WHERE project_id = ? AND CASE WHEN json_valid(opts) THEN json_extract(opts, '$.setup') = ? ELSE 0 END LIMIT 1",
-                                 -1, &st, NULL) == SQLITE_OK) {
+    if (rd && sqlite3_prepare_v2(rd, "SELECT 1 FROM command_consents WHERE project_id = ? AND kind = ? AND cmd = ?", -1, &st, NULL) == SQLITE_OK) {
         sqlite3_bind_int64(st, 1, project);
-        sqlite3_bind_text(st, 2, command, -1, SQLITE_STATIC);
+        sqlite3_bind_int(st, 2, kind);
+        sqlite3_bind_text(st, 3, cmd, -1, SQLITE_STATIC);
         yes = sqlite3_step(st) == SQLITE_ROW;
     }
     if (st) sqlite3_finalize(st);

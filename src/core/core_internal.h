@@ -227,6 +227,8 @@ typedef ya_spent yc_spent;
 #define YC_SPENT_NONE YA_SPENT_NONE
 #define yc_spent_tokens ya_spent_tokens
 
+enum { YC_SETUP_NONE = 0, YC_SETUP_RAN, YC_SETUP_FAILED, YC_SETUP_LEFT /* not agreed to: not run */ };   /* yc_thread's wt_setup (worktree.c) */
+
 typedef struct ya_conv {
     int64_t id, project;
     int64_t updated;                       /* when it was last saved (a turn ended, a title came): Unix seconds */
@@ -349,6 +351,7 @@ typedef struct ya_conv {
     int wt_state;                          /* its worktree's YC_WT_* (worktree.c), YC_WT_NONE: none (the project's folder) */
     char *wt_error;                        /* why it could not be made (git's words), or NULL */
     int64_t wt_id;                         /* its row in the worktrees table, 0 none */
+    int wt_setup;                          /* YC_SETUP_*: what came of its setup when it was made, in memory: start_thread's answer says it */
     int64_t at_tree;                       /* plan 25: the attached worktree (git/wttrees.h) its agent works in now, 0 its own folder or
                                             * not known; kept in its row (threads.at_worktree) */
     unsigned at_gen;                       /* ... goes up with each word of its agent about it: a look finished late is dropped */

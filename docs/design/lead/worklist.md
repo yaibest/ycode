@@ -66,13 +66,14 @@ CREATE TABLE code_checks(                    -- 同样的代码、同样的命�
   repo TEXT NOT NULL, tree TEXT NOT NULL, cmd TEXT NOT NULL,
   ok INTEGER NOT NULL, at INTEGER NOT NULL, secs REAL, tail TEXT, PRIMARY KEY(repo, tree, cmd));
 CREATE TABLE command_consents(               -- 你同意过的、来自仓库的命令
-  project_id INTEGER NOT NULL, kind INTEGER NOT NULL, cmd TEXT NOT NULL, at INTEGER NOT NULL,
-  PRIMARY KEY(project_id, kind, cmd));
+  project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  kind INTEGER NOT NULL, cmd TEXT NOT NULL, at INTEGER NOT NULL,
+  PRIMARY KEY(project_id, kind, cmd));    -- 每个项目每种留最近 20 条
 ```
 
 - 没做完的事在内存里有一份，做完的按页从库里读。
 - 删掉会话不删事：那一件停住，写明“做它的会话不在了”。
-- 现在 setup 的同意是从 `worktrees` 的旧行里翻出来的（`storewt.c:57`），工作树的行删了就忘了。搬进 `command_consents`，检查命令也用它。
+- setup 的同意原来是从 `worktrees` 的旧行里翻出来的，工作树的行删了就忘了。已搬进 `command_consents`（schema 48，12-25），检查命令也用它。
 
 ## WL2 是不是你说的，程序核对
 
@@ -178,7 +179,7 @@ CREATE TABLE command_consents(               -- 你同意过的、来自仓库�
 
 1. **工作树**：从清单分支最新的提交开（还没有就从主分支），分支 `ycode/<几个英文词>-<编号>`。不是 git 仓库的项目直接在文件夹里做，没有后面的检查和合并，一次一件。
 2. **子模块**从项目目录那一份拿，不联网（MG5）。`.worktreeinclude` 照旧。
-3. **setup**：你同意过的命令就跑。没同意过，或者命令变了，停在“等你”，点一次以后都行。现在 `start_thread` 开的工作树不跑 setup，也不说（`worktree.c:368`），一起改掉。
+3. **setup**：你同意过的命令就跑。没同意过，或者命令变了，停在“等你”，点一次以后都行。`start_thread` 开的工作树原来不跑 setup，也不说，已经一起改掉（12-25）。setup 在自己的任务里跑，不占着这个仓库的 git 队列：清单一次开几件时，别的会话的 checkpoint 不等它。
 4. **先查一遍没改过的代码。** 同样的代码查过就不用再查，多半是上一件合并时查过的。没过说明不是它弄坏的：这个仓库先不开工，问你要不要先加一件“修好检查”；全自动时主会话自己加。
 5. **起会话，发任务书。** 用谁、什么权限照清单的设置，那是你定的；不从主会话继承（[G45](../agent/multi-agent.md) 的例外：开工的是程序，不是它），所以主会话只读也不影响干活的。第一次开工前就要选好；选的模式会停下来等批准的，写明。
 

@@ -1477,6 +1477,7 @@ enum {
     TR_core_worktree_recreate_failed,
     TR_core_worktree_setup_done,
     TR_core_worktree_setup_failed_on,
+    TR_core_worktree_setup_left,
     TR_core_write_failed,
     TR_core_write_failed_why,
     TR_core_wt_applied,

@@ -20,7 +20,7 @@ static int newer;       /* yc_store_newer: the schema of a database a newer buil
 
 /* the schema migrate() brings a database to. A database of a higher one comes from a newer build (an update undone,
  * or an older copy started): it is not opened at all, as a write by this build could break what the newer one keeps */
-#define STORE_VERSION 47
+#define STORE_VERSION 48
 #define STORE_BACKUPS 2              /* copies kept from before a migration (backup/state-v<N>.sqlite); the oldest goes */
 #define STORE_BACKUP_MAX (1LL << 30) /* a database bigger than this is migrated without a copy (the time, the disk) */
 
@@ -533,8 +533,19 @@ static void migrate(void) {
         "CREATE INDEX IF NOT EXISTS bot_suggestions_bot ON bot_suggestions(bot_id, state)",
         "PRAGMA user_version = 47",
     };
-    if (user_version() < 47) migrate_to(47, to47, sizeof to47 / sizeof to47[0]);
-    assert(STORE_VERSION == 47 && "store.c: STORE_VERSION is the last step's");
+    if (user_version() < 47 && !migrate_to(47, to47, sizeof to47 / sizeof to47[0])) return;
+    /* 48 (plan 30 WL1): the commands from a repository that the person agreed to, in their project (YC_CONSENT_*). Until now a setup's was found
+     * in the options of a worktree made with it, forgotten with its row */
+    static const char *const to48[] = {
+        ("CREATE TABLE IF NOT EXISTS command_consents(project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE, kind INTEGER NOT NULL,"
+         " cmd TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(project_id, kind, cmd))"),
+        ("INSERT OR IGNORE INTO command_consents(project_id, kind, cmd, at) SELECT project_id, 0, cmd, at FROM (SELECT project_id, COALESCE(created, 0) AS at,"
+         " CASE WHEN json_valid(opts) THEN json_extract(opts, '$.setup') END AS cmd FROM worktrees) WHERE typeof(cmd) = 'text' AND cmd != ''"
+         " AND project_id IN (SELECT id FROM projects) ORDER BY at DESC"),
+        "PRAGMA user_version = 48",
+    };
+    if (user_version() < 48) migrate_to(48, to48, sizeof to48 / sizeof to48[0]);
+    assert(STORE_VERSION == 48 && "store.c: STORE_VERSION is the last step's");
 }
 
 /* C7: a deleted thread's items, YC_PURGE_ROWS at a time (a small write on the loop), then the thread itself (its

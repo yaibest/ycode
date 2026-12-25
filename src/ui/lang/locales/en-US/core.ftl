@@ -310,6 +310,7 @@ core-image-fetch-failed = The picture could not be fetched.
 core-run-bad-worktree = "worktree" in .ycode/run.json should be an object with "setup" (a command) and "wait" (true or false).
 core-worktree-setup-done = The worktree's setup ran: { $a }
 core-worktree-setup-failed-on = The worktree's setup failed (the agent starts anyway): { $a }
+core-worktree-setup-left = This project has a setup command for new worktrees, and it did not run here: you have not agreed to it yet. YCode asks when you send a new thread into a worktree of its own.
 core-worktree-busy = A thread is working in that worktree: it is not deleted.
 core-roles-unreadable = roles.json could not be read: the bots as they were are kept.
 core-roles-save-failed = The bots could not be saved.

@@ -1335,7 +1335,9 @@ yc_thread *yc_new_thread(int64_t project, const char *agent, bool worktree, cons
     /* made first without the message, so its origin is set before anything can ask for it (the branch's name from it) */
     yc_thread *by = origin > 0 ? yc_thread_get(origin) : NULL;
     made_how = by && by->bot_low ? MADE_LOW : MADE_BY_AGENT;   /* BT3: what it starts is as low as it is */
-    yc_thread *t = cmd_new_thread(project, agent, worktree, NULL, NULL, choices, wt_opts, prompt);
+    char *opts = worktree ? yc_json_with(wt_opts, "by", "agent") : NULL;   /* its setup: one the person agreed to before (worktree.c) */
+    yc_thread *t = cmd_new_thread(project, agent, worktree, NULL, NULL, choices, opts ? opts : wt_opts, prompt);
+    free(opts);
     if (!t) return NULL;
     t->origin = origin;
     yc_store_set_origin(t->id, origin);

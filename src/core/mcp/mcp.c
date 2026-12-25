@@ -544,8 +544,10 @@ static void handle(conn *c, const yc_http_req *r);
 static void close_conn(conn *c);
 
 static char *started_text(yc_thread *t) {
-    return yb_printf("Started thread %lld (%s)%s%s. %s", (long long)t->id, t->agent, t->worktree ? ", in the worktree " : "",
-                     t->worktree ? t->worktree : "",
+    const char *setup = t->wt_setup == YC_SETUP_LEFT ? " The project's setup for new worktrees did not run there: the person has not agreed to it yet."
+                        : t->wt_setup == YC_SETUP_FAILED ? " The project's setup failed there; it goes on without." : "";
+    return yb_printf("Started thread %lld (%s)%s%s.%s %s", (long long)t->id, t->agent, t->worktree ? ", in the worktree " : "",
+                     t->worktree ? t->worktree : "", setup,
                      t->report_quiet ? "Call wait_thread to see how it goes." : "Its report comes to you as a message when its turn ends: no need to wait.");
 }
 

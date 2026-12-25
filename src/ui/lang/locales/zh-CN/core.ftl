@@ -309,6 +309,7 @@ core-image-fetch-failed = 图片取不下来。
 core-run-bad-worktree = .ycode/run.json 里的 "worktree" 应该是一个对象，带 "setup"（一条命令）和 "wait"（true 或 false）。
 core-worktree-setup-done = 工作树的 setup 已运行：{ $a }
 core-worktree-setup-failed-on = 工作树的 setup 失败了（agent 照常开始）：{ $a }
+core-worktree-setup-left = 这个项目给新工作树写了 setup 命令，这里没有运行：你还没有同意过它。你自己开一个用新工作树的会话时，YCode 会问你。
 core-worktree-busy = 有会话正在那个工作树里工作，没有删除。
 core-roles-unreadable = roles.json 读不了：保留原来的 bot。
 core-roles-save-failed = bot 没能保存。

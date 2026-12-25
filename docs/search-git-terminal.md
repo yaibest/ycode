@@ -81,8 +81,8 @@
 ## 工作树的 setup（工作树第 6 步的一部分，2026-12-01）
 
 - `.ycode/run.json` 可以写 `"worktree": {"setup": "pnpm install --frozen-lockfile", "wait": true}`（`wait` 默认 true）。core 的解析把它作为一行名字是 `\x01setup` 的特殊配置放进 `RK_RUNCONFIGS`（终端面板的运行配置里不显示），写错了在问题里报。
-- 在新工作树里发草稿时（`ui_send_draft`）：项目有 setup 且这条命令没同意过 → 先问（“在新工作树里运行这个项目的 setup？”，命令原样显示，“运行 / 不运行，直接创建”），同意按“文件夹 + 命令”的哈希记住（和运行配置同一张表，随会话状态保存），命令改了再问。同意了命令放进工作树的选项（`setup`、`wait`），**确认发生在动 git 之前**。打开草稿时刷新一次 `RK_RUNCONFIGS`，发的时候用的是 run.json 当前的内容。agent 经 MCP 开的工作树不跑 setup（core 不知道用户的同意）。
-- core 在 `worktree add`（和带上改动、复制 `.worktreeinclude`）之后，在新工作树里用 `$SHELL -c` 跑它，截止时间是这个任务的 10 分钟，环境变量 `YCODE_PROJECT_ROOT`、`YCODE_WORKTREE_PATH`、`YCODE_WORKTREE_BRANCH`、`YCODE_THREAD_ID`、`YCODE_WORKTREE_SLOT`（这个项目里有工作树的会话数加一，近似“最小空闲序号”，用来错开端口）。输出合并，留最后 4 KB。设计里说在终端标签里跑，这里是子进程，输出显示在卡片上。
+- 在新工作树里发草稿时（`ui_send_draft`）：项目有 setup 且这条命令没同意过 → 先问（“在新工作树里运行这个项目的 setup？”，命令原样显示，“运行 / 不运行，直接创建”），同意按“文件夹 + 命令”的哈希记住（和运行配置同一张表，随会话状态保存），命令改了再问。同意了命令放进工作树的选项（`setup`、`wait`），**确认发生在动 git 之前**。打开草稿时刷新一次 `RK_RUNCONFIGS`，发的时候用的是 run.json 当前的内容。带着命令建的工作树，core 也记下这一条是同意过的（`command_consents`，2026-12-25），以后 agent 开的工作树（`create_worktree`、`start_thread`、`@角色`）跑同一条；没同意过的不跑，写明没跑（见 `docs/core.md` 的“setup 要不要跑”）。
+- core 在 `worktree add`（和带上改动、复制 `.worktreeinclude`）之后，在新工作树里用 `$SHELL -c` 跑它：RUN 车道上自己的一个任务，10 分钟的截止时间，不占着这个仓库的 git 队列。环境变量 `YCODE_PROJECT_ROOT`、`YCODE_WORKTREE_PATH`、`YCODE_WORKTREE_BRANCH`、`YCODE_THREAD_ID`、`YCODE_WORKTREE_SLOT`（这个项目里有工作树的会话数加一，近似“最小空闲序号”，用来错开端口）。输出合并，留最后 4 KB。设计里说在终端标签里跑，这里是子进程，输出显示在卡片上。
 - 成功：对话里加一条“setup 已运行”，消息交给 agent。失败且 `wait`：工作树保留，状态 `YC_WT_SETUP_FAILED`，消息等着；对话里的卡片显示输出的末尾（高度跟内容走，最多 140，滚到末尾）和“再运行一次 setup”（`YC_WT_SETUP_AGAIN`：只跑 setup）、“不管它，继续”（`YC_WT_SETUP_SKIP`）。失败而 `wait` 为 false：记一条说明，照常开始。
 - 自测 WTSETUP（截图 `wt-setup-failed`）；`fuzz_runconfig` 的语料加了 `worktree` 字段。存储页和自动清理还没做。
 
