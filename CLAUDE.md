@@ -14,6 +14,7 @@
 - **文本任务可以直连模型 API**（2026-12-12，`docs/design/agent/api-client.md`）：翻译、写提交信息这类一问一答的活，可以不起 CLI，直接请求档案或“仅直连”端点的 OpenAI Chat Completions / Anthropic Messages（只用 key，不借用 CLI 的订阅登录）；会话仍只由 CLI 驱动，“仅直连”的端点不是 agent。
 - **角色和 bot 是两样东西**（2026-12-23，第 21 批）：**角色**是“一次活由谁干、怎么干”（人设、agent、模型、权限、技能和 MCP），没有文件夹和记忆，派活、`@`、执行者菜单里用；**bot** 是常驻的助手，有自己的文件夹、记忆、自动化、对话和渠道，主人和它说话，它替主人盯事、派活、汇报。界面上不把一个叫成另一个，也不说“家”“启用 bot”。
 - **bot 默认完全访问**：用每个 agent 自己最宽的模式，主人的话（包括他从渠道私聊来的）都这样；别人的话（群、渠道成员）和指明低权限的自动化低一档。合并或推送到主分支、发布、以主人的名义对外发消息、删工作树以外的东西，规则是先问主人：这是写给 agent 的规则，不是锁，界面上如实这样写。
+- **派活由项目的主会话排**（2026-12-25 用户定，第 30 批，还没开工；`docs/design/lead/lead.md`）：为的是用户只和一个会话协调，不是同时跑很多个。一个项目一份清单，存在 core；开工、检查、合并、计时、上限由程序推进；排先后和验收只归主会话，bot 只看、加、转达。合到本地主分支是每份清单一个开关，默认关；推送、发布一直先问用户，全自动也一样。
 - **能力如实声明**：权限模式只暴露 agent 原生支持的；按用户设置自动应答审批可以，但不把它展示成一种“原生模式”。
 - **添加项目时确认工作区信任**；来自仓库的命令（运行配置）第一次运行前和改动后都要确认。
 - 界面上不使用 “Claude Code” 作为本产品的名字；不出现 Winc 的名字、图标和主题名。
@@ -70,7 +71,7 @@
 - 新文件放进它所属的层和子目录，同时更新这一层的文件表（`core_internal.h` 或 `ui_internal.h`）和 `CMakeLists.txt` 里这一层的列表（`YC_*`）。两边都要用的代码往下沉到 base、text 或 proto。
 - 一个子目录只放一个领域的代码。一个文件超过 2000 行左右时按职责拆开。
 - 生成的文件不手改，改源头后重新生成：ybase 的 `syntax/lang_table.c`（它的 `tools/winc-syntax-langs.py`）、`ui/look/filekinds_table.c`、`ui/look/brandicons_table.c`、`ui/lang/tr_table.c`、`ui/lang/tr_ids.h`、`THIRD-PARTY-LICENSES.txt`（生成脚本见 `docs/structure.md`）。
-- `third_party/cui`、`third_party/libnpf`、`third_party/ykit`、`third_party/ybase`、`third_party/yagent`：**git submodule**，指向 yaibest 的仓库（fork `yaibest/CUI`、`yaibest/libnpf` 的 `yaibest` 分支（2026-12-20 前叫 `ycode`，旧名已被规则禁止推送），`yaibest/ykit`、`yaibest/ybase`、`yaibest/yagent` 的 `main`；2026-12-19 起，YRemote 也用它们）。改它们：在 submodule 里改、提交、推到 fork 的 `yaibest` 分支，再在 ycode 里提交新的 submodule 指针（两边各一个提交，ycode 的提交说明写明 submodule 里改了什么）。`tools/sub.sh` 看每个 submodule 的状态、检查指针都已推送（pre-push 会跑）、按依赖顺序推送、和 YRemote 对齐版本（第 18 批，`docs/design/libs/libs.md` LB7）。CUI：**修改前先读并遵守 `third_party/cui/CLAUDE.md`**，每加一项改动同步更新 `third_party/cui/README.ycode.md`；libnpf：每项改动一个提交，记进它的 `README.ycode.md`，钉在平台支持的版本上。克隆后 `git submodule update --init`。
+- `third_party/cui`、`third_party/libnpf`、`third_party/ykit`、`third_party/ybase`、`third_party/yagent`：**git submodule**，指向 yaibest 的仓库（fork `yaibest/CUI`、`yaibest/libnpf` 的 `yaibest` 分支（2026-12-20 前叫 `ycode`，旧名已被规则禁止推送），`yaibest/ykit`、`yaibest/ybase`、`yaibest/yagent` 的 `main`；2026-12-19 起，YRemote 也用它们）。改它们：在 submodule 里改、提交、推到 fork 的 `yaibest` 分支（推送的时机见“做完”），再在 ycode 里提交新的 submodule 指针（两边各一个提交，ycode 的提交说明写明 submodule 里改了什么）。`tools/sub.sh` 看每个 submodule 的状态、检查指针都已推送（pre-push 会跑）、按依赖顺序推送、和 YRemote 对齐版本（第 18 批，`docs/design/libs/libs.md` LB7）。CUI：**修改前先读并遵守 `third_party/cui/CLAUDE.md`**，每加一项改动同步更新 `third_party/cui/README.ycode.md`；libnpf：每项改动一个提交，记进它的 `README.ycode.md`，钉在平台支持的版本上。克隆后 `git submodule update --init`。
 - `research/`（不进版本管理，只在本地）：设计和调研报告，本地 HTML。整理后的设计在 `docs/design/`，分批的计划在 `docs/plans/`，两者和报告不一致时以 `docs/design/` 为准。动到对应领域前先读：总体设计 `ycode-ade-设计.html`；异步资源、调度、流控、远程就绪 `ycode-异步资源设计.html`；core 拆成独立进程 `ycode-core拆分设计.html`；界面形态（A、C 布局）`ycode-界面形态.html`；root 和会话草稿 `ycode-root与会话草稿设计.html`；对话页和 agent 能力 `ycode-对话页优化设计.html`；多账号多供应商 `ycode-多账号与多供应商设计.html`；竞品差距和补齐顺序 `ycode-竞品差距与借鉴.html`；问题清单 `ycode-问题清单与方案.html`；远程（SSH、libnpf、平台）`ycode-远程设计.html`。
 - 根目录只放构建入口和文档。构建输出在 `build*/`，本地草稿在 `tmp/`，两者都不进版本管理。
 
@@ -185,6 +186,16 @@
 - 改到热路径或数据通路后跑 `tests/bench.sh` 的相关项，超预算就是回归。
 - 改到 Windows 或 Linux 代码后跑 `tools/check-cross.sh`（这里没有那两种机器，只做交叉语法检查）。
 - 改 CUI 后在独立构建目录里跑它的 `ctest`；已知失败列在 `docs/testing.md`，不算新回归。
+
+## 做完
+
+2026-12-25 用户定的：
+
+- **做完就提交**：和改动有关的测试过了，就提交到会话所在的分支，不等用户说“提交”。只 `git add` 自己改的文件，一件事一个提交。
+- 测试没过、没跑成，或者拿不准是不是用户要的：先不提交，写明是哪一条。
+- 推送、合并到主分支、发版，等用户说。
+- 子模块的改动照样提交：先在子模块里，再提交 ycode 的指针；推送一起等用户说，先推子模块（`tools/sub.sh push`）。
+- **结尾写三样**：改了什么，检查的结果，没试过的。看到别的该改的，列出来，由用户定。
 
 ## docs 索引
 
