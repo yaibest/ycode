@@ -299,6 +299,7 @@ chat-card-continue = Go on after a restart
 chat-card-interrupted = Cut off when YCode quit
 # J50: under the note of a turn cut off when ycode quit
 chat-continue = Continue
+chat-account-go-on = Go on with this account
 # J54: what the agents spent (the title bar's context, a report's card)
 chat-context-spent = This thread in all: { $n } tokens{ $cost }
 chat-context-kids = The threads it handed out, in all: { $n } tokens{ $cost }

@@ -151,6 +151,7 @@ void test_store(void) {
               "DROP TABLE spaces; ALTER TABLE projects DROP COLUMN space_id;"   /* 39 */
               "DROP TABLE thread_worktrees; ALTER TABLE threads DROP COLUMN at_worktree;"   /* 40 */
               "DROP TABLE project_intros; DROP TABLE group_members; ALTER TABLE projects DROP COLUMN kind;"   /* 41, 42 */
+              "ALTER TABLE threads DROP COLUMN account_ok;"   /* 44 */
               "PRAGMA user_version = 10;"
               "INSERT INTO projects(id, name, path) VALUES(1, 'p', '/p');"
               "INSERT INTO threads(id, project_id, title, branch, worktree, created) VALUES(1, 1, 'a', 'ycode/thread-1', '/w/one', 1),"

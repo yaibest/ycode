@@ -357,7 +357,7 @@ void ui_reveal(cui_ctx *ui, const char *id, cui_rect row, float inset, float nee
 
 void ui_cmd(int kind, int64_t project, int64_t thread, const char *s1, const char *s2, int i1, int seq);
 void ui_cmd_blob(int kind, int64_t project, int64_t thread, int seq, char *blob, size_t n);   /* blob handed over */
-void ui_agent_account_add(const char *base, const char *name, const char *folder);   /* CMD_AGENT_ACCOUNT: an account added */
+void ui_agent_account_add(const char *base, const char *name, const char *folder, bool instructions);   /* CMD_AGENT_ACCOUNT: an account added; instructions: Claude Code's global ones read there too */
 void ui_provider_open(const char *id);          /* views/providerview.c: its dialog, for a new provider (NULL) or that one */
 void ui_provider_dialog(cui_ctx *ui);
 void ui_provider_quota_answer(int64_t seq, bool ok, const char *s1, const char *s2);   /* EV_QUOTA_TEST: the dialog's "Test" answered */

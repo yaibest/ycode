@@ -109,6 +109,7 @@ macOS 上功能面已经很宽，已有基准的路径（启动、长对话、�
 | agent 核心 | [`agent/driver-turn.md`](agent/driver-turn.md) | G1–G15 驱动和轮次 |
 | | [`agent/handoff.md`](agent/handoff.md) | G20–G29 换 agent 和交接、通用回退 |
 | | [`agent/multi-agent.md`](agent/multi-agent.md) | G40–G52 多 agent，G60–G62 空闲回收 |
+| | [`agent/accounts.md`](agent/accounts.md) | AC1–AC9 更多 CLI 的多账号：Claude 换账号的两处修复、隔离表、加账号前的确认、登录和状态、Grok、额度（第 28 批） |
 | | [`agent/auto-approve.md`](agent/auto-approve.md) | AA1–AA9 会话的“代为同意”：模式菜单里的开关、存法、判断、子会话、agy 的 auto 和完全访问 |
 | | [`agent/acp-meta.md`](agent/acp-meta.md) | AM1–AM8 ACP 的 `_meta`：语义开关加各家路径的映射表（升级原因、插话、追加系统提示、分叉） |
 | | [`agent/pi.md`](agent/pi.md) | PI1–PI12 pi 的 RPC 驱动：命令和事件的对应、用量、会话文件、权限（扩展对话框）、项目信任 |

@@ -16,6 +16,7 @@
  * folder the CLI keeps its login and sessions in; `env` variables, `${NAME}` taken from the login
  * shell's environment when it starts (keys stay out of ycode's files and messages); `models` replace
  * the ones the agent reports. Only installed commands are offered; nothing is downloaded or bundled. */
+#include "core/agent/isolate.h"
 #include "core/core_internal.h"
 #include "os/env.h"
 #include "core/res.h"
@@ -583,6 +584,11 @@ char *yc_res_agents(const char *root, yc_rkey key, const char *extra, size_t *n,
             yyjson_mut_obj_add_val(d, o, "env", shown);
         }
         if (missing) yyjson_mut_obj_add_strcpy(d, o, "missing", missing);
+        if (ya_jstr(a, "home") && ya_jstr(a, "driver") && !strcmp(ya_jstr(a, "driver"), "claude")) {   /* AC2: an account that does not read ~/.claude/CLAUDE.md */
+            char *global = expand_dir("~/.claude");
+            if (yc_claude_instructions_missing(ya_jstr(a, "home"), global)) yyjson_mut_obj_add_bool(d, o, "no_instructions", true);
+            free(global);
+        }
         char *hint = key_hint(ya_jstr(a, "key"));
         if (hint) yyjson_mut_obj_add_strcpy(d, o, "key_hint", hint);
         free(hint);

@@ -14438,8 +14438,8 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
              * pc in its own (with a variable from the shell and models of its own), pd lacks its variable. A thread on pa;
              * to pb the session goes on (no handoff, rewinding kept); to pc all of it is handed over; back to pa its own
              * session, and only pc's turn handed over; a model of pc's picked from the menu: to pc, its session, that model */
-            static int phase, same = -1, same_revert = -1, full = -1, back = -1, model = -1, missing = -1, host = -1, added = -1, removed = -1;
-            static int64_t th;
+            static int phase, same = -1, same_revert = -1, full = -1, back = -1, model = -1, missing = -1, host = -1, added = -1, removed = -1, stopped = -1, went_on = -1;
+            static int64_t th, own;
             static double at;
             static char first[64];
             ui_thread *w = th > 0 ? model_thread(th) : NULL;
@@ -14476,6 +14476,11 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 const ui_agent *pd = model_agent("pd");
                 missing = pd && !pd->available && pd->missing && !strcmp(pd->missing, "YCODE_NO_SUCH_VAR");
                 yb_fs_remove(path, NULL); yb_fs_remove(spath, NULL);
+                {   /* AC1: the fake stops before another account's session from here on */
+                    char ap[1100];
+                    yb_snprintf(ap, sizeof ap, "%s/mock-claude-accounts", getenv("YCODE_DATA_DIR"));
+                    yb_fs_write_atomic(ap, "1", 1, YB_FS_FILE_PRIVATE, NULL);
+                }
                 M.select_next_new = t->project;
                 msg = "first on a";
                 ui_cmd(CMD_NEW_THREAD, t->project, 0, "pa", msg, 0, 0);
@@ -14574,7 +14579,7 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 ui_settings_test_close();
                 char folder[700];
                 yb_snprintf(folder, sizeof folder, "%s/ce", work ? work : "");
-                ui_agent_account_add("pa", "Profile E", folder);
+                ui_agent_account_add("pa", "Profile E", folder, true);
                 at = yb_now(); phase = 17; break;
             }
             if (phase == 17) {
@@ -14590,7 +14595,12 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 if (ra) yb_snprintf(real, sizeof real, "%s", (const char *)a.ptr);
                 uv_fs_req_cleanup(&a);
                 uv_fs_req_cleanup(&b);
-                added = e && e->user && e->home && strstr(e->home, "/ce") && linked && e->base && !strcmp(e->base, "mock-claude");
+                char md[700];   /* AC2: it reads the global instructions */
+                yb_snprintf(md, sizeof md, "%s/ce/CLAUDE.md", work ? work : "");
+                char *said = yb_fs_read(md, 200, NULL);
+                bool reads = said && !strcmp(said, "@~/.claude/CLAUDE.md\n") && e && !e->no_instructions;
+                free(said);
+                added = e && e->user && e->home && strstr(e->home, "/ce") && linked && reads && e->base && !strcmp(e->base, "mock-claude");
                 if (!added) fprintf(stderr, "selftest: profiles added: agent=%d linked=%d [%s]\n", e != NULL, linked, real);
                 if (e) ui_cmd(CMD_AGENT_ACCOUNT, 0, 0, e->id, NULL, 0, 0);
                 at = yb_now(); phase = 18; break;
@@ -14600,11 +14610,58 @@ void selftest_frame(cui_ctx *ui, cui_app *app) {
                 for (int i = 0; i < M.nagents; i++) there |= M.agents[i].name && !strcmp(M.agents[i].name, "Profile E");
                 if (STILL_WAITING(there, at, 10)) break;
                 removed = !there;
-                phase = 19; break;
+                /* AC1: a thread never switched here, its session another account's when it is opened again (the folder's login
+                 * changed outside ycode): stopped, nothing sent, until "Go on with this account" */
+                M.select_next_new = w ? w->project : 0;
+                msg = "alone on a";
+                starts_at = starts;
+                ui_cmd(CMD_NEW_THREAD, M.select_next_new, 0, "pa", msg, 0, 0);
+                own = t ? t->id : 0;
+                at = yb_now(); phase = 19; break;
+            }
+            if (phase == 19) {
+                if (STILL_WAITING(!(t && t->id > 0 && t->id != own && TURN_DONE(t) && t->turns >= 1), at, 20)) break;
+                own = t ? t->id : 0;
+                yb_snprintf(first, sizeof first, "%s", sess);
+                char op[1200];
+                yb_snprintf(op, sizeof op, "%s/mock-claude-owner-%s", getenv("YCODE_DATA_DIR"), sess);
+                yb_fs_write_atomic(op, "/somebody/else", 14, YB_FS_FILE_PRIVATE, NULL);
+                at = yb_now(); phase = 20; break;
+            }
+            if (phase == 20) {   /* its CLI ended while idle (YCODE_HIBERNATE_SECONDS=2): the next message opens the session again */
+                if (yb_now() - at < 5) break;
+                msg = "still on a";
+                starts_at = starts;
+                ui_cmd(CMD_PROMPT, 0, own, msg, NULL, 0, 0);
+                at = yb_now(); phase = 21; break;
+            }
+            if (phase == 21) {
+                ui_thread *o = model_thread(own);
+                const ui_item *l = o && o->nitems ? &o->items[o->nitems - 1] : NULL;
+                bool said = l && l->kind == IT_ERROR && l->title && !strcmp(l->title, "account-stop");
+                if (STILL_WAITING(!(said && !ui_thread_busy(o)), at, 15)) break;
+                stopped = said && starts == starts_at + 1 && resumed && !strstr(got, msg);   /* tried once, nothing sent, no new session */
+                if (!stopped) fprintf(stderr, "selftest: profiles stopped: said=%d starts=%d [%s] [%.200s]\n", said, starts - starts_at, last, got);
+                shot("profiles-account-stop");
+                at = yb_now(); phase = 22; break;
+            }
+            if (phase == 22) {
+                if (yb_now() - at < 0.6) break;
+                starts_at = starts;
+                ui_cmd(CMD_CONTINUE, 0, own, NULL, NULL, 0, 0);
+                at = yb_now(); phase = 23; break;
+            }
+            if (phase == 23) {
+                ui_thread *o = model_thread(own);
+                if (STILL_WAITING(!TURN_DONE(o), at, 20)) break;
+                went_on = resumed && !strcmp(sess, first) && !strcmp(got, "still on a");
+                if (!went_on) fprintf(stderr, "selftest: profiles went on: [%s] [%.200s]\n", last, got);
+                if (own > 0) ui_cmd(CMD_DELETE_THREAD, 0, own, NULL, NULL, 0, 0);
+                phase = 24; break;
             }
             #undef TURN_DONE
-            fprintf(stderr, "selftest: profiles same=%d revert=%d full=%d back=%d model=%d missing=%d host=%d added=%d removed=%d\n", same, same_revert, full,
-                    back, model, missing, host, added, removed);
+            fprintf(stderr, "selftest: profiles same=%d revert=%d full=%d back=%d model=%d missing=%d host=%d added=%d removed=%d stopped=%d went=%d\n", same, same_revert, full,
+                    back, model, missing, host, added, removed, stopped, went_on);
             if (th > 0) ui_cmd(CMD_DELETE_THREAD, 0, th, NULL, NULL, 0, 0);
             clear_env("YCODE_SELFTEST_PROFILES");
             S.step_t = yb_now() - 1.0;

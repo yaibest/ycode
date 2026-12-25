@@ -861,6 +861,7 @@ void yc_ev_session(yc_thread *t, const char *session_id) {
 char *yc_session_lost(yc_thread *t, const char *note) {
     free(t->session);
     t->session = NULL;
+    yc_set_account_ok(t, false);
     yc_save_thread(t);
     int user = -1;   /* the message being sent: the last one of the user's */
     for (int i = t->nitems - 1; i >= 0 && user < 0; i--) if (t->items[i].kind == IT_USER) user = i;
@@ -1779,6 +1780,29 @@ void yc_agent_gone(yc_thread *t) {
     }
     for (int k = 0; k < t->nsubs; k++) if (!t->subs[k].ended_ms) { t->subs[k].ended_ms = now_ms(); changed = true; }
     if (changed || t->pending) { t->pending = 0; yc_emit_summary(t); }
+}
+
+void yc_set_account_ok(yc_thread *t, bool ok) {
+    if (t->account_ok == ok) return;
+    t->account_ok = ok;
+    if (t->id > 0) yc_store_set_account_ok(t->id, ok);
+}
+
+/* AC1: its CLI did not open the stored session: another account began it. The turn failed, its session kept; the error is
+ * marked, for the window to offer going on under this account (CMD_CONTINUE) */
+void yc_ev_account_stop(yc_thread *t, const char *why) {
+    char *text = yc_t("core-account-stop", why, NULL);
+    yc_ev_turn_ended(t, NULL, text);
+    free(text);
+    for (int i = t->nitems - 1; i >= 0; i--) {
+        yc_item *it = &t->items[i];
+        if (it->kind == IT_USER) break;
+        if (it->kind != IT_ERROR) continue;
+        yb_replace(&it->title, YC_NOTE_ACCOUNT_STOP);
+        yc_item_emit(t, it);
+        yc_item_save(t, it);
+        break;
+    }
 }
 
 void yc_ev_turn_ended(yc_thread *t, const char *stop, const char *error) {

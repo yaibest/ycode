@@ -235,6 +235,7 @@ typedef struct {
     bool available;
     char *brand;                  /* whose mark it shows: a profile its base's */
     char *base, *home;            /* a profile's (research/ycode-多账号与多供应商设计.html 2): what it is of, its config folder */
+    bool no_instructions;         /* AC2: an account of Claude Code's that does not read ~/.claude/CLAUDE.md, though there is one */
     char *missing;                /* a variable it uses that the login shell lacks (it is not available), NULL none */
     bool user;                    /* from agents.json: removable */
     char *url, *wire, *models_url;   /* a provider's (research/ycode-多账号与多供应商设计.html 7): its API, how Codex speaks it */

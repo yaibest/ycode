@@ -444,6 +444,7 @@ static void parse_agents(const char *json) {
             a->base = yb_strdup(js(o, "base"));
             a->home = yb_strdup(js(o, "home"));
             a->missing = yb_strdup(js(o, "missing"));
+            a->no_instructions = yyjson_get_bool(yyjson_obj_get(o, "no_instructions"));
             a->user = yyjson_get_bool(yyjson_obj_get(o, "user"));
             a->url = yb_strdup(js(o, "url"));
             a->wire = yb_strdup(js(o, "wire"));

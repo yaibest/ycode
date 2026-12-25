@@ -24,6 +24,7 @@ static bool own_tool(const ya_conv *t, const char *name) { (void)t; return yc_sr
 static void **c_drv(const ya_conv *t) { return &TH(t)->drv; }
 static char **c_session(const ya_conv *t) { return &TH(t)->session; }
 static char **c_resume_at(const ya_conv *t) { return &TH(t)->resume_at; }
+static bool account_ok(const ya_conv *t) { return TH(t)->account_ok; }
 static const int *c_status(const ya_conv *t) { return &TH(t)->status; }
 static char *const *c_agent(const ya_conv *t) { return &TH(t)->agent; }
 static char *const *c_title(const ya_conv *t) { return &TH(t)->title; }
@@ -52,7 +53,7 @@ static char *const *a_url(const ya_agent *a) { return &a->url; }
 
 void yc_yahost_install(void) {
     ya_host h = {
-        .loop = &CORE.loop, .quitting = quitting, .answer_reason = answer_reason, .own_tools = own_tools, .own_tool = own_tool, .limits = yc_errand_limits,
+        .loop = &CORE.loop, .quitting = quitting, .answer_reason = answer_reason, .own_tools = own_tools, .own_tool = own_tool, .account_ok = account_ok, .limits = yc_errand_limits,
         .c_drv = c_drv, .c_session = c_session, .c_resume_at = c_resume_at, .c_status = c_status, .c_agent = c_agent, .c_title = c_title,
         .c_config_json = c_config_json, .c_bg = c_bg, .c_turn = c_turn, .c_handoff_turn = c_handoff_turn, .c_rename_pending = c_rename_pending,
         .c_id = c_id, .c_parent = c_parent, .c_cancel_at = c_cancel_at, .c_driver = c_driver, .c_nitems = c_nitems, .c_item = c_item,
@@ -72,6 +73,7 @@ void yc_yahost_install(void) {
         .catalog_probe_started = yc_catalog_probe_started,
         .catalog_put = yc_catalog_put,
         .config_keep = yc_config_keep,
+        .ev_account_stop = yc_ev_account_stop,
         .ev_background = yc_ev_background,
         .ev_bg_command = yc_ev_bg_command,
         .ev_bg_ended = yc_ev_bg_ended,

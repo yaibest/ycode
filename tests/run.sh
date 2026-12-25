@@ -2048,7 +2048,8 @@ pid_alive "$old_pid" && { echo "FAIL  socket: the old busy core did not retire";
 # profiles of one CLI (research/ycode-多账号与多供应商设计.html 6), in a data dir of their own: pa and pb keep their
 # sessions in one folder (their projects linked to it), pc in its own with a variable from the shell and models of
 # its own, pd lacks its variable. Switched pa -> pb (the session goes on), -> pc (all handed over), -> pa (its session,
-# the rest handed over), a model of pc's from the menu (its session, that model); an account added from pa and removed
+# the rest handed over), a model of pc's from the menu (its session, that model); an account added from pa and removed;
+# a thread whose session became another account's outside ycode: stopped, nothing sent, gone on with when asked (plan 28)
 #@ group 11
 fresh
 rm -rf "$WORK/profiles" && mkdir -p "$WORK/profiles/shared" "$WORK/profiles/cc/projects" "$WORK/profiles/ca" "$WORK/profiles/cb"
@@ -2066,8 +2067,8 @@ json.dump(agents, open(path, "w"))
 PY
 run "base for the profiles"
 out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK/proj" YCODE_DATA_DIR="$WORK/data" YCODE_SHOT_DIR="$WORK/shots" YCODE_SELFTEST_REUSE=1 \
-      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_PROFILES=1 YCODE_PROFILES_WORK="$WORK/profiles" YCODE_TEST_TOKEN=secret "$BIN" 2>&1)
-if grep -q "selftest: profiles same=1 revert=1 full=1 back=1 model=1 missing=1 host=1 added=1 removed=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
+      YCODE_SELFTEST_FILE=README.md YCODE_SELFTEST_PROFILES=1 YCODE_HIBERNATE_SECONDS=2 YCODE_PROFILES_WORK="$WORK/profiles" YCODE_TEST_TOKEN=secret "$BIN" 2>&1)
+if grep -q "selftest: profiles same=1 revert=1 full=1 back=1 model=1 missing=1 host=1 added=1 removed=1 stopped=1 went=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" && ! grep -q Sanitizer <<<"$out"
 then echo "ok    profiles: accounts and providers of one CLI, a thread switched between them"
 else echo "FAIL  profiles: accounts and providers of one CLI, a thread switched between them"; grep "selftest: profiles\|Sanitizer\|ERROR\|timeout at step" <<<"$out" | head -5; keep_out $LINENO; fail=1; fi
 # providers (research/ycode-多账号与多供应商设计.html 7) against a fake API (tests/mock_api.py: models for the key "test-key"):

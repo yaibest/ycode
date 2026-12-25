@@ -1434,10 +1434,12 @@ static void switch_agent(yc_thread *t, const yc_agent *a, const char *role) {
     if (!same && t->session && from_key) park(t, from_key, t->agent, t->session, last);
     const char *note_id;
     if (same) {   /* its session goes on under the new account or provider: nothing to hand over */
+        yc_set_account_ok(t, true);   /* AC1: the person's own choice */
         note_id = "core-agent-switched-same";
     } else {
         int seen = 0;
         char *back = parked_session(t, to_key, &seen);
+        yc_set_account_ok(t, back != NULL);   /* (parked by one account of its CLI, taken up by another perhaps) */
         free(t->session);
         t->session = back;   /* NULL: a session of its own */
         free(t->resume_at); t->resume_at = NULL;
@@ -2234,6 +2236,22 @@ static void continue_turn(yc_thread *t) {
     free(one);
 }
 
+/* AC1: "Go on with this account" under the error that said the session is another account's: the message is sent again */
+static bool account_go_on(yc_thread *t) {
+    const yc_item *last = t->nitems ? &t->items[t->nitems - 1] : NULL;
+    if (!last || last->kind != IT_ERROR || !last->title || strcmp(last->title, YC_NOTE_ACCOUNT_STOP)) return false;
+    if (turn_runs(t)) return true;
+    int user = -1;
+    for (int i = 0; i < t->nitems; i++) if (t->items[i].kind == IT_USER) user = i;
+    if (user < 0) return true;
+    yc_set_account_ok(t, true);
+    char *text = yb_strdup(t->items[user].text.p), *files = yb_strdup(t->items[user].input);
+    cmd_message(t, text ? text : "", files, false);
+    free(text);
+    free(files);
+    return true;
+}
+
 /* once, when the environment is here (agents may start): the turns cut off found (their items read first), and what
  * waited in the queues of the others goes on (a person's stop or a failure still holds it: J50) */
 static void restart_chain(void) {
@@ -2363,7 +2381,7 @@ static void handle(yc_msg *m) {
     case CMD_HANDBACK: if (t) hand_back(t); break;   /* J53 */
     case CMD_TAKEOVER: if (t) take_over(t); break;   /* J18 */
     case CMD_DIRECT: if (t && m->s1) direct_dispatch(t, m->s1, m->s2); break;   /* J12: "send it to X directly" */
-    case CMD_CONTINUE: if (t) continue_turn(t); break;   /* J50 */
+    case CMD_CONTINUE: if (t && !account_go_on(t)) continue_turn(t); break;   /* AC1, J50 */
     case CMD_INTERRUPTED: if (t) interrupted_found(t); break;   /* J50: (deferred at start until its items were in) */
     case CMD_SKILL:   /* J31; J32 turned on or off */
         if (m->i1 == YC_SKILL_ENABLE) yc_skill_enable(m->s1, m->i2 != 0);
@@ -2406,7 +2424,8 @@ static void handle(yc_msg *m) {
     case CMD_AGENT_ACCOUNT:
         if (m->i1 == 2) yc_agent_provider_save(m->s1);
         else if (m->i1 == 3) yc_agent_entry_save(m->s1);
-        else yc_agent_account(m->i1 != 0, m->s1, m->s2, m->s3);
+        else if (m->i1 == 4) yc_agent_instructions(m->s1);
+        else yc_agent_account(m->i1 != 0, m->s1, m->s2, m->s3, m->i2 != 0);
         break;
     case CMD_AGENT_AUTH: yc_agent_auth(m->s1, m->i1, m->s2, m->s3); break;
     case CMD_PROVIDER_MODELS: yc_provider_models(m->seq, m->s1, m->s2, m->s3, m->s4); break;
@@ -2903,6 +2922,7 @@ static void load_thread(void *u, const yc_thread_row *r) {
     t->wt_id = r->worktree_id;
     t->wt_state = r->worktree_id ? r->worktree_state : YC_WT_NONE;
     t->at_tree = r->at_worktree;
+    t->account_ok = r->account_ok;
     if (r->want_config && *r->want_config == '{' && strlen(r->want_config) < 4096) t->want_config = yb_strdup(r->want_config);
     if (r->config_now && *r->config_now == '{' && strlen(r->config_now) < 4096) t->config_now = yb_strdup(r->config_now);
     t->loaded = false;

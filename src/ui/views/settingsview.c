@@ -925,7 +925,7 @@ static bool login_command(const ui_agent *a, char *out, size_t cap) {
 
 /* "Add an account" (research/ycode-多账号与多供应商设计.html 2): Claude Code or Codex, a name, a folder; the core
  * writes it into agents.json and links the folder's sessions to the CLI's default ones (core/agent/accounts.c) */
-static struct { bool open; int cli, how; char name[64], folder[256], key[300]; } ACC;
+static struct { bool open, instructions; int cli, how; char name[64], folder[256], key[300]; } ACC;
 static const char *const ACC_CLI[] = { "claude-code", "codex-cli" };
 
 /* an account just added, logged in once it is in the catalog (its login started on its row: views/providerview.c) */
@@ -934,7 +934,7 @@ static const char *const HOW[2][3] = { { "claudeai", "console", "sso" }, { "chat
 
 /* self test: an account added as the dialog adds it, of any base (a mock's), logged in once listed */
 void ui_account_test_add(cui_ctx *ui, const char *base, const char *name, const char *folder, const char *how) {
-    ui_agent_account_add(base, name, folder);
+    ui_agent_account_add(base, name, folder, false);   /* (its row offers the global instructions) */
     yb_snprintf(PENDING.name, sizeof PENDING.name, "%s", name);
     yb_snprintf(PENDING.base, sizeof PENDING.base, "%s", base);
     yb_snprintf(PENDING.how, sizeof PENDING.how, "%s", how);
@@ -965,7 +965,7 @@ static void copy_button(cui_ctx *ui, const char *text) {   /* a command to copy 
 }
 
 void ui_settings_test_account(bool open) {   /* self test: the dialog as "Add Account…" opens it */
-    ACC.open = open;
+    ACC.open = ACC.instructions = open;
     yb_snprintf(ACC.name, sizeof ACC.name, "Work");
     account_folder_default();
 }
@@ -994,6 +994,7 @@ static void account_dialog(cui_ctx *ui) {
                                        { TR(settings_account_how_chatgpt), TR(settings_account_how_device), TR(settings_account_how_apikey) } };
             kit_segmented(ui, "account-how", hows[ACC.cli], 3, &ACC.how);
         }
+        if (!ACC.cli) kit_checkbox(ui, "account-instructions", TR(settings_account_instructions), &ACC.instructions);
         bool by_key = ACC.cli == 1 && ACC.how == 2;
         if (by_key) kit_input(ui, "account-key", ACC.key, sizeof ACC.key, .framed = true, .password = true, .placeholder = TR(accounts_apikey));
         kit_text(ui, by_key ? TR(settings_account_after_key) : TR(settings_account_after), .small = true, .tone = KIT_TONE_DIM);
@@ -1001,7 +1002,7 @@ static void account_dialog(cui_ctx *ui) {
             if (kit_button(ui, "account-cancel", TR(common_cancel), KIT_BUTTON_GHOST, true)) ACC.open = false;
             bool ok = ACC.name[0] && ACC.folder[0] && (!by_key || ACC.key[0]);
             if ((kit_button(ui, "account-add", TR(settings_account_add), KIT_BUTTON_PRIMARY, ok) || ((f | g) & CUI_SUBMITTED)) && ok) {
-                ui_agent_account_add(ACC_CLI[ACC.cli], ACC.name, ACC.folder);
+                ui_agent_account_add(ACC_CLI[ACC.cli], ACC.name, ACC.folder, !ACC.cli && ACC.instructions);
                 yb_snprintf(PENDING.name, sizeof PENDING.name, "%s", ACC.name);   /* logged in when the catalog has it */
                 yb_snprintf(PENDING.base, sizeof PENDING.base, "%s", ACC_CLI[ACC.cli]);
                 yb_snprintf(PENDING.how, sizeof PENDING.how, "%s", HOW[ACC.cli][ACC.how]);
@@ -1232,7 +1233,7 @@ static void agents_page(cui_ctx *ui) {
 
 /* "Add an account" for the CLI (0 Claude Code, 1 Codex): opened from its card on the Accounts page */
 void ui_account_open(int cli) {
-    ACC.open = true;
+    ACC.open = ACC.instructions = true;
     ACC.cli = cli;
     ACC.name[0] = 0;
     account_folder_default();

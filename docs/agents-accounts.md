@@ -13,6 +13,8 @@
 ## 续接身份和换档案
 
 - **续接身份**（`yc_agent_continuation`）是驱动加 CLI 存会话的目录的真实路径；同会话换档案（`core.c` 的 `switch_agent`）：身份相同就带着原会话 id 重启（不交接、能回退），回到停泊过的身份就续接它的会话、只交接离开期间的条目（`handoff_from`），否则全量交接；离开的会话存在 threads 行的 `parked`（schema 9，最多 8 个）；交接在带着它的那一轮无错结束后才清掉。模型菜单在当前 agent 的模型之后列出其他 agent 的（`composer.c` 的 `other_of`，菜单开着时订阅它们的 `RK_AGENTOPTS`），选一个就是 `CMD_SET_AGENT` 带模型（s2）。设置的 Agent › 账号与供应商（`SET_PAGE_ACCOUNTS`，`views/providerview.c` 的 `ui_accounts_page`：每个供应商一张卡片，Claude Code、Codex 的订阅各一张（CLI 自己的登录和加的账号），API 按 `provider`（保存时记下的预设名）、否则按 URL 认出的预设、否则按主机名分组，卡片头的 ＋ 在这个供应商下再加一个）有“添加账号”（`CMD_AGENT_ACCOUNT`，`core/agent/accounts.c`：写 `agents.json`、建目录、把会话目录链接到来源 agent 的，换账号不用交接）。自测 PROFILES（`run.sh` 里单独的数据目录）。
+- **换过账号的会话**（第 28 批，2026-12-25，设计 `docs/design/agent/accounts.md` AC1）：Claude Code 从 2.1.341 起逐步开始拦“另一个账号的会话”。用户在 YCode 里换过账号的会话记 `threads.account_ok`（schema 44），续接时带 `CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG=1`（用变量不用 `--allow-account-switch`：旧版本遇到不认识的参数会退出）。没换过却被拦的（CLI 的话里有 `--allow-account-switch`）：`yc_ev_account_stop` 结束这一轮、留着会话、什么都不发，错误条目的 `title` 是 `account-stop`，下面有“用现在的账号继续”（`CMD_CONTINUE`：记下同意，把那条消息再发一次）。以前这种情况会被当成会话丢了，把整段对话交给新账号的新会话。
+- **账号读全局说明**（同上，AC2，`agent/isolate.c`）：设了 `CLAUDE_CONFIG_DIR` 以后 Claude Code 不再读 `~/.claude/CLAUDE.md` 和 `rules`（2.1.355 上确认过）。加账号时默认写一个 `@~/.claude/CLAUDE.md`、把 `rules` 链过去；文件夹里已有的一律不动。没读的账号在它那一行下面说明，点“也读它们”才加（`CMD_AGENT_ACCOUNT` i1 4）；`RK_AGENTS` 的 `no_instructions` 在线程池上看文件算出来。
 
 ## 供应商
 

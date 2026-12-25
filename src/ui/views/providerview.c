@@ -745,6 +745,10 @@ static void account_row(cui_ctx *ui, const ui_agent *a, bool codex) {
         else if (st != YC_AUTH_CHECKING) login_menu(ui, a, codex);
     }
     kit_setting_end(ui);
+    if (a->no_instructions) cui_row(ui, .width = CUI_FILL, .gap = 10, .pad_left = 14, .pad_right = 14, .pad_bottom = 10, .align = CUI_ALIGN_CENTER) {   /* AC2 */
+        kit_text(ui, TR(accounts_no_instructions), .small = true, .tone = KIT_TONE_MUTED);
+        if (kit_link(ui, "instructions", TR(accounts_instructions_add))) ui_cmd(CMD_AGENT_ACCOUNT, 0, 0, a->id, NULL, 4, 0);
+    }
     if (s && st == YC_AUTH_WAITING) login_panel(ui, a, s);
     if (LOGIN.key_open && !strcmp(LOGIN.agent, a->id)) cui_row(ui, .width = CUI_FILL, .gap = 8, .pad_left = 14, .pad_right = 14, .pad_bottom = 12, .align = CUI_ALIGN_CENTER) {
         int f = kit_input(ui, "login-key", LOGIN.key, sizeof LOGIN.key, .framed = true, .password = true, .placeholder = TR(accounts_apikey));

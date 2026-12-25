@@ -12,6 +12,7 @@
 #include "core/core_internal.h"
 #include "core/res.h"
 #include "core/lanes.h"
+#include "core/agent/isolate.h"
 #include <uv.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -25,6 +26,7 @@ typedef struct {
     char *path;                      /* agents.json */
     char *link_to;                   /* add: the CLI's default sessions folder the new one links to, NULL none */
     char *link_name;                 /* "projects" / "sessions" */
+    char *global;                    /* add: Claude Code's own folder, whose instructions the account reads too (AC2); NULL not */
     char *entry;                     /* a provider's entry, its id set: added, or in place of the one with that id */
     char *err;
     char *warn;                      /* added, but its sessions folder not linked: said after */
@@ -96,6 +98,9 @@ static void account_work(void *u) {
             }
             free(mine);
         }
+        int ie = 0;
+        if (j->global && !yc_claude_instructions_link(j->home, j->global, &ie) && !j->warn)
+            j->warn = yc_t("core-account-instructions-failed", j->home, yb_fs_err_text(ie));   /* added all the same */
         yyjson_mut_val *e = yyjson_mut_obj(md);
         yyjson_mut_obj_add_strcpy(md, e, "id", j->id);
         yyjson_mut_obj_add_strcpy(md, e, "name", j->name);
@@ -121,12 +126,12 @@ static void account_after(void *u, bool ran) {
         yc_res_invalidate((yc_rkey){ RK_AGENTS, 0, 0, NULL });
         if (j->warn) yc_toast(j->warn, 0);
     } else if (j->err) yc_toast(j->err, 2);
-    free(j->id); free(j->name); free(j->base); free(j->home); free(j->path); free(j->link_to); free(j->link_name); free(j->err); free(j->warn); free(j->entry);
+    free(j->id); free(j->name); free(j->base); free(j->home); free(j->path); free(j->link_to); free(j->link_name); free(j->global); free(j->err); free(j->warn); free(j->entry);
     free(j);
 }
 
 /* CMD_AGENT_ACCOUNT: add (base the CLI's agent, name, home its folder) or remove (base: the profile's id) */
-void yc_agent_account(bool add, const char *base, const char *name, const char *home) {
+void yc_agent_account(bool add, const char *base, const char *name, const char *home, bool instructions) {
     const yc_agent *b = yc_agent_find(base);
     if (!b && !add) b = yc_direct_find(base);   /* (an endpoint asked directly only: removed the same way) */
     if (!b) return;
@@ -157,8 +162,35 @@ void yc_agent_account(bool add, const char *base, const char *name, const char *
         char *def = b->home ? yb_strdup(b->home) : expand(claude ? "~/.claude" : "~/.codex");
         j->link_to = yb_printf("%s/%s", def, j->link_name);
         free(def);
+        if (claude && instructions) j->global = expand("~/.claude");
     } else j->id = yb_strdup(b->id);
     yb_sched(&(yb_task_opts){ .lane = YC_LANE_IO, .flags = YB_TASK_KEEP, .serial = "agents.json" }, account_work, account_after, j);
+}
+
+typedef struct { char *home, *global; int err; } instr_job;
+
+static void instr_work(void *u) {
+    instr_job *j = u;
+    if (!yc_claude_instructions_link(j->home, j->global, &j->err) && !j->err) j->err = UV_EIO;
+}
+
+static void instr_after(void *u, bool ran) {
+    instr_job *j = u;
+    if (ran && j->err) { char *e = yc_t("core-account-instructions-failed", j->home, yb_fs_err_text(j->err)); yc_toast(e, 2); free(e); }
+    yc_res_invalidate((yc_rkey){ RK_AGENTS, 0, 0, NULL });   /* (the row's words are the list's) */
+    free(j->home); free(j->global);
+    free(j);
+}
+
+/* AC2: an account added before (or without them) reads the global instructions from now on: asked for in its row */
+void yc_agent_instructions(const char *id) {
+    const yc_agent *a = id ? yc_agent_find(id) : NULL;
+    if (!a || !a->home || a->driver != &YA_DRIVER_CLAUDE) return;
+    instr_job *j = calloc(1, sizeof *j);
+    if (!j) abort();
+    j->home = yb_strdup(a->home);
+    j->global = expand("~/.claude");
+    yb_sched(&(yb_task_opts){ .lane = YC_LANE_IO, .flags = YB_TASK_KEEP, .serial = "agents.json" }, instr_work, instr_after, j);
 }
 
 /* CMD_AGENT_ACCOUNT's provider: entry {id (none: new), name, base, url, key, wire, models_url, models}, checked here: a

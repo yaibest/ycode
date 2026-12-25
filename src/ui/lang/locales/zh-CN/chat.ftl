@@ -235,6 +235,7 @@ chat-card-open-from = 打开“{ $name }”
 chat-card-continue = 重启后继续
 chat-card-interrupted = YCode 退出时被中断
 chat-continue = 继续
+chat-account-go-on = 用现在的账号继续
 chat-context-spent = 这个会话一共：{ $n } tokens{ $cost }
 chat-context-kids = 它派出去的会话一共：{ $n } tokens{ $cost }
 chat-card-spent = { $n } tokens

@@ -57,6 +57,7 @@ void test_update(void);
 void test_bridgeline(void);
 void test_roles(void);
 void test_skills(void);
+void test_isolate(void);
 void test_bot(void);
 void test_memlines(void);
 void test_telegram(void);

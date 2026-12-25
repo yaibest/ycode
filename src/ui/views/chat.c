@@ -1997,6 +1997,8 @@ static void render_item(cui_ctx *ui, ui_thread *t, ui_item *it, bool last, bool 
     case IT_ERROR:
         kit_alert(ui, TR(chat_error), yc_tr_core_rot(text), KIT_TONE_ERROR);   /* the core's notes come as ids */
         limit_line(ui, t, it);
+        if (it->title && !strcmp(it->title, "account-stop") && t->nitems && t->items[t->nitems - 1].seq == it->seq
+            && kit_link(ui, "account-go-on", TR(chat_account_go_on))) ui_cmd(CMD_CONTINUE, 0, t->id, NULL, NULL, 0, 0);   /* AC1 */
         break;
     case IT_INFO: info_item(ui, t, it, text); break;
 

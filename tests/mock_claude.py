@@ -84,6 +84,14 @@ for a in sys.argv:   # resumed: the session it was given goes on under its id, a
 MODEL_ARG = next((a[len("--model="):] for a in sys.argv if a.startswith("--model=")), "-")
 def name_file():   # the session's name (a rename), kept for the next start as Claude Code keeps it in the transcript
     return os.path.join(os.environ.get("YCODE_DATA_DIR", "/tmp"), "mock-claude-name-" + SESSION)
+def owner_stops():   # only with a mock-claude-accounts file (PROFILES): whose the session is, kept as it goes on
+    d = os.environ.get("YCODE_DATA_DIR")
+    if not d or not os.path.exists(os.path.join(d, "mock-claude-accounts")): return False
+    f, me = os.path.join(d, "mock-claude-owner-" + SESSION), os.environ.get("CLAUDE_CONFIG_DIR", "-")
+    was = open(f, encoding="utf-8").read() if os.path.exists(f) else me
+    if was != me and not os.environ.get("CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG"): return True
+    with open(f, "w", encoding="utf-8") as o: o.write(me)
+    return False
 def cwd_file(): return os.path.join(os.environ.get("YCODE_DATA_DIR", "/tmp"), "mock-claude-cwd-" + SESSION)
 def cwd():   # where the session works: its folder, or the worktree it went into (kept for a --resume, as 2.1.355 does)
     if not os.path.exists(cwd_file()): return os.getcwd()
@@ -959,6 +967,9 @@ for line in sys.stdin:
         if (os.environ.get("YCODE_DATA_DIR") and os.path.exists(os.path.join(os.environ["YCODE_DATA_DIR"], "mock-claude-lost"))
                 and any(a.startswith("--resume") for a in sys.argv)):   # the stored session gone: out before system/init, as Claude Code does
             sys.stderr.write("No conversation found with session ID: %s\n" % SESSION)
+            sys.exit(1)
+        if owner_stops():   # another account's session: out before system/init, nothing asked of the model (2.1.341's words)
+            sys.stderr.write("This session belongs to another account. To continue on the current sign-in, add --allow-account-switch (same session)\n")
             sys.exit(1)
         if os.environ.get("YCODE_DATA_DIR"):   # the prompt as it came, for the agent-switch test
             with open(os.path.join(os.environ["YCODE_DATA_DIR"], "mock-claude-prompt.txt"), "w", encoding="utf-8") as f: f.write(text)

@@ -63,9 +63,10 @@ void ui_cmd(int kind, int64_t project, int64_t thread, const char *s1, const cha
 
 /* a command carrying bytes (a pasted picture's PNG): blob is handed over, the message frees it */
 /* CMD_AGENT_ACCOUNT's add: three strings (the CLI's agent, the name, the folder) */
-void ui_agent_account_add(const char *base, const char *name, const char *folder) {
+void ui_agent_account_add(const char *base, const char *name, const char *folder, bool instructions) {
     yc_msg *m = yc_msg_new(CMD_AGENT_ACCOUNT);
     m->i1 = 1;
+    m->i2 = instructions;
     m->s1 = yb_strdup(base);
     m->s2 = yb_strdup(name);
     m->s3 = yb_strdup(folder);

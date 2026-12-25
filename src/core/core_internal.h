@@ -20,6 +20,7 @@
  *     catalog.c       each agent's models and levels (from its sessions and from probes with no turn) and the person's
  *                     last picks: the options a draft, an old thread or a switch not made yet shows (RK_AGENTOPTS)
  *     accounts.c      an account or provider added, changed or removed from the settings window: agents.json
+ *     isolate.c       accounts of one CLI kept apart: what an account's folder needs (isolate.h)
  *     providers.c     a provider's models as its API lists them; yc_api_req (core/net's bridge)
  *     modellist.c     that list's shapes parsed, where a base URL's list is (pure)
  *     login.c         the CLIs' logins driven from the window (claude auth, codex app-server's account methods)
@@ -347,6 +348,8 @@ typedef struct ya_conv {
     int handoff_from;                      /* the next message carries the conversation after this item (handoff.c): 0
                                               all of it (an agent new to it), n what happened since that agent left; -1 none */
     char *parked;                          /* the sessions it left, by continuation: {key: {agent, session, seq}} (JSON) */
+    bool account_ok;                       /* AC1: its session goes on though another account of its CLI began it: the person
+                                            * switched it there, or said to go on (schema 44) */
     bool handoff_sent;                     /* this turn's message carried the handoff: cleared when it ends well */
     double idle_since;                     /* when it last went idle with its agent running (yb_now), 0 not: hibernation's clock */
     yb_buf append;                         /* K1: text streamed this loop turn, not sent yet (append_seq's item) */
@@ -755,6 +758,9 @@ void yc_rollback_answered(yc_thread *t, bool ok);   /* core.c: the agent's answe
 /* G3: the agent could not open the thread's stored session. Clears it, says so (note: a YC_T id), and returns
  * the text to send to the new session now: the conversation so far, ending with the message being sent */
 char *yc_session_lost(yc_thread *t, const char *note);
+#define YC_NOTE_ACCOUNT_STOP "account-stop"   /* AC1: the title of the error that says its session is another account's; the window offers to go on */
+void yc_ev_account_stop(yc_thread *t, const char *why);
+void yc_set_account_ok(yc_thread *t, bool ok);   /* ... and its row */
 void yc_ev_text(yc_thread *t, bool thought, const char *msg_id, const char *text, size_t len);
 /* upsert by tool id; NULL fields are left as they are; status < 0 keeps it */
 void yc_ev_tool(yc_thread *t, const char *tool_id, const char *title, const char *kind, int status,
@@ -1092,7 +1098,8 @@ void yc_agent_opts_load(void);                      /* agents.c, at start: each 
 void yc_agent_opts_put(const char *agent, const char *config_json);
 void yc_agent_opts_flush(void);   /* K6: the options changed since written, into the store (state.c's flush) */
 const char *yc_agent_opts_of(const char *agent);   /* its options as last reported (configOptions JSON), NULL none */   /* what a session reported: kept, RK_AGENTOPTS invalidated */
-void yc_agent_account(bool add, const char *base, const char *name, const char *home);   /* CMD_AGENT_ACCOUNT (accounts.c) */
+void yc_agent_account(bool add, const char *base, const char *name, const char *home, bool instructions);
+void yc_agent_instructions(const char *id);   /* CMD_AGENT_ACCOUNT i1 4 */   /* CMD_AGENT_ACCOUNT (accounts.c) */
 void yc_agent_provider_save(const char *entry_json);
 void yc_agent_entry_save(const char *entry_json);     /* CMD_AGENT_ACCOUNT's agent: a built-in's override, a custom ACP agent */   /* CMD_AGENT_ACCOUNT's provider (accounts.c) */
 char *yc_agents_snapshot(void);                /* RK_AGENTS' input, on the loop: the catalog as text (agents.c) */
