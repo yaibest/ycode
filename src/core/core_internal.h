@@ -100,6 +100,11 @@
  *   group/            project groups (plan 26 step 3, docs/design/group/group.md)
  *     group.c         a group's members and its folder: made, changed, deleted; what its conversations are told of them (group.h)
  *     grouptext.c     that text: the members a line each, how to work across them (pure)
+ *   lead/             a project's list of work and the conversation that keeps it (plan 30, docs/design/lead/; lead.h)
+ *     pushrule.c      whom each item waits for, and so which one is started next (pure)
+ *     workstep.c      what becomes of an item: everything that changes where one stands (pure)
+ *     workargs.c      set_work's arguments read against the list, every mistake named (pure: fuzz_work); said.c whose words they are
+ *     workjson.c      the columns of an item's row that are JSON (pure); leadtext.c what agents are told of the list (pure)
  *   bot/              bots (docs/design/bot/bot.md)
  *     bot.c           a bot's record and folder (a project of its own): made, deleted, its AGENTS.md before each turn
  *     botfiles.c      a bot's name checked, its AGENTS.md's text, when a schedule runs (pure)

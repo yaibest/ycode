@@ -65,7 +65,7 @@
 |---|---|
 | 0b | `.ycode/run.json`、`tools/worktree-setup.sh`（新） |
 | 1a | `research/` 里的本地 HTML |
-| 1b | `core/lead/` 的 `lead.c`、`works.c`、`leadtool.c`、`workargs.c`、`said.c`、`leadtext.c`（新）；`core/store.c`（表）；`core/mcp/mcp.c`（工具表、`MCP_STARTS` 只数没做完的）；`core/agent/roles.c`（职责进系统提示）；`core/group/grouptext.c`；`core/git/worktree.c`（`agreed_setup`）、`core/storewt.c`（同意搬进 `command_consents`）；`proto/msg.h`、`proto/route.c`；`ui/leads.c`、`ui/views/leadpanel.c`、`leadlist.c`、`workview.c`、`workcards.c`（新）；会话列表、项目菜单、会话菜单 |
+| 1b | `core/lead/` 的 `lead.c`、`works.c`、`push.c`、`leadtool.c`、`pushrule.c`、`workstep.c`、`workargs.c`、`said.c`、`leadtext.c`、`workjson.c`（新）；`core/store.c`（表）；`core/mcp/mcp.c`（工具表、`MCP_STARTS` 只数没做完的）；`core/agent/roles.c`（职责进系统提示）；`core/group/grouptext.c`；`core/git/worktree.c`（`agreed_setup`）、`core/storewt.c`（同意搬进 `command_consents`）；`proto/msg.h`、`proto/route.c`；`ui/leads.c`、`ui/views/leadpanel.c`、`leadlist.c`、`workview.c`、`workcards.c`（新）；会话列表、项目菜单、会话菜单 |
 | 2a | `core/lead/handin.c`、`check.c`（新）；`core/state.c`（`yc_ev_turn_ended` 先问它）；`core/lanes.c`；`core/term/runconfig.c`（`check`）；ybase 的 `os/proc`（输出留末尾） |
 | 2b | `core/lead/land.c`（新）；`core/git/worktree.c`（子模块从本机拿）；清理接到 `core/git/storage.c` 现有的删除步骤 |
 | 3 | `core/lead/pushrule.c`、`push.c`（新）；`core/bot/asks.c`（带上主会话和哪一件）；`core/usage/quota.c`（没有界面看着时也能取）；`tests/unit/` 的推演 |
@@ -130,5 +130,5 @@
 | 0b | 做完（12-25）：`tools/worktree-setup.sh` 写进 `.ycode/run.json`，新工作树 42 秒能编译能查；`tools/check.sh` 构建以后的几项一起跑，约 65 秒，新工作树第一次 143 秒，不用另写短的。`check` 这一栏等 2a 会读它了再写进去（现在写会报“不认识的字段”） |
 | 开工前的核对 | 做完（12-25） |
 | 1a | 原型做好了（12-25），等用户看。规则随机推演一百万步，没有反例。做的时候发现的写进了 LD3、LD6、LD8，WL3、WL5、WL8–WL10，MG3、MG4 |
-| 1b | 在做（12-25 起），先做不靠界面的；面板、详情、卡片等 1a 点头。做完的：<br>① setup 的同意进了 core（schema 48 `command_consents`），`start_thread` 和 `@角色` 开的工作树也跑同意过的那一条，没跑写明；setup 在自己的任务里跑，不再占着仓库的 git 队列 |
+| 1b | 在做（12-25 起），先做不靠界面的；面板、详情、卡片等 1a 点头。做完的：<br>① setup 的同意进了 core（schema 48 `command_consents`），`start_thread` 和 `@角色` 开的工作树也跑同意过的那一条，没跑写明；setup 在自己的任务里跑，不再占着仓库的 git 队列<br>② 清单的规则，都是纯函数（`core/lead/`）：在等谁、下一件是谁、一件事怎么变、`set_work` 的参数、核对原话、给 agent 看的文字；推演 100 万步、`fuzz_work` 47 万次没有反例。面板和工具都还没接上 |
 | 2a–7 | 没做 |

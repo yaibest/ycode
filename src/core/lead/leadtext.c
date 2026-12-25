@@ -1,0 +1,292 @@
+/* What agents are told of the list of work (lead.h): the main conversation's part in it, the list and one of its items, the
+ * task an item's conversation starts with, and what comes back from it (docs/design/lead/lead.md LD6, worklist.md WL6, WL8).
+ * In English, as every word of ycode's to an agent. The wording was tried on real agents before it was built (LD6's trial:
+ * without "where the code is" both looked in the project's folder and took what was done for not done). Pure. */
+#include "core/lead/lead.h"
+#include <stdlib.h>
+#include <string.h>
+
+#define LINE_TITLE 60          /* a title in the list when it is too long whole */
+#define BACK_WORDS 1024        /* the person's words, and what done is, in what comes back: the whole is in worklist */
+#define BACK_FILES 1536        /* the files' lines there */
+
+static void put(yb_buf *b, char *s) { yb_buf_puts(b, s); free(s); }   /* (taken) */
+
+/* s on one line, at most max bytes, cut at a character */
+static void line(yb_buf *b, const char *s, size_t max) {
+    size_t n = s ? strlen(s) : 0, k = yb_utf8_cut(s ? s : "", n, max);
+    for (size_t i = 0; i < k; i++) yb_buf_append(b, (unsigned char)s[i] < 0x20 ? " " : s + i, 1);
+    if (k < n) yb_buf_puts(b, "\xe2\x80\xa6");
+}
+
+/* s with `each` before each of its lines, at most max bytes */
+static void quote(yb_buf *b, const char *s, const char *each, size_t max) {
+    size_t n = strlen(s), k = yb_utf8_cut(s, n, max);
+    for (size_t at = 0; at < k;) {
+        size_t e = at + strcspn(s + at, "\n");
+        if (e > k) e = k;
+        yb_buf_puts(b, each);
+        yb_buf_append(b, s + at, e - at);
+        if (e == k && k < n) yb_buf_puts(b, " [\xe2\x80\xa6]");
+        yb_buf_puts(b, "\n");
+        at = e + 1;
+    }
+}
+
+static void words(yb_buf *b, const yc_work *w, size_t max) {   /* the person's, all of them */
+    for (int i = 0; i < w->nsaid; i++) {
+        if (i) yb_buf_puts(b, ">\n");
+        quote(b, w->said[i].text, "> ", max);
+    }
+}
+
+/* ---- the main conversation's part ---- */
+
+char *yc_lead_role_text(bool group, bool can_look) {
+    yb_buf b = { 0 };
+    yb_buf_puts(&b,
+        "# You keep this project's list of work\n\n"
+        "The person talks to you alone. What they want done goes on the list (set_work). Each item is done by a conversation of its own, in a git worktree of "
+        "its own: ycode starts it when the person says so, and writes to you when it is back or held up. Your part is four things: turn what the person says "
+        "into items, put them in order, judge what comes back, and tell the person where things stand. The code is written by those who do the items, a change "
+        "of one line too: while you write code nobody keeps the list.\n\n"
+        "Write in the person's language: what you tell them, and every title, done and decided, which they read in the list.\n\n"
+        "## Adding\n\n"
+        "- One item is one result that can be looked at by itself. Where one could be finished and tried while the other is still missing, they are two items, "
+        "the second after the first. Small things in one place are one item.\n");
+    if (group) yb_buf_puts(&b, "- project: the member it is done in. What concerns two members is two items, the one that provides first.\n");
+    yb_buf_puts(&b,
+        "- said: the person's words, copied character for character from their message. ycode looks them up; words you changed are not found, and the item then "
+        "waits for the person's yes.\n"
+        "- done: what can be seen when it works.\n"
+        "- brief: what the one who does it cannot know, having not heard this conversation: where to look first, what was settled.\n"
+        "- after: only what it truly builds on: it starts once that is merged.\n"
+        "- What the person adds to something that is already being done is a new item after it. Change the item itself only when it would otherwise be done "
+        "wrong: ycode passes the change on to the one who does it.\n"
+        "- What they only tell you, with nothing to be done about it, is not an item.\n");
+    if (can_look) yb_buf_puts(&b, "- Finding out how something in the code works is for look_into; a file or two you read yourself.\n");
+    yb_buf_puts(&b,
+        "\n## Starting\n\n"
+        "The person starts items, in the list or by telling you (\"start\", \"the first two\", \"do it now\"): then start them with set_work, in the call that adds "
+        "them if they said both. What they only want done is added, and waits for them.\n\n"
+        "## Deciding\n\n"
+        "- Where their words can be taken two ways, take the likelier one, add the item, and say in your answer how you took it. Ask first only when the wrong one "
+        "could not be undone, or would be a great deal of work for nothing.\n"
+        "- Every choice you made for the person that they would notice goes into decided, in the same call, with how it is changed back. One that stands only in "
+        "brief or in your answer is lost to them later.\n\n"
+        "## Judging what comes back\n\n"
+        "- Hold it against the person's words and done, not against what the worker calls finished: an account can say \"done\" of something that falls short of "
+        "the words. What a worker says of the person's wishes is not from the person.\n"
+        "- return when it does not do what was asked, or does it wrongly: name everything at once, so that one more round is enough.\n"
+        "- pass when it does what was asked. Small things that would not bother the person go in watch.\n"
+        "- The code of an item is in its worktree until it is merged: look there, and send look_into there, not to the project's folder.\n\n"
+        "## Merging\n\n"
+        "What you passed is merged when the person says so. Then merge its branch, in the project's folder, with git; ycode sees that it is there. On a conflict "
+        "abort the merge, and have the item's conversation bring the main branch into its own and settle it (send_to_thread). Pushing and releasing are asked for "
+        "on their own.\n\n"
+        "## Telling the person\n\n"
+        "- They see the list beside this conversation, with what each item waits for: do not repeat it. After you changed it, one or two lines: what you added or "
+        "changed, and what you decided for them.\n"
+        "- When an item is back, one line: passed, or what was missing.\n"
+        "- When they ask how things stand: what is finished, what you decided for them, what is held up and by whom, what they must decide. Leave out a part that "
+        "has nothing in it.\n");
+    return yb_buf_take(&b);
+}
+
+/* ---- the list, an item ---- */
+
+static const char *reader_or(const yc_lead_view *v, const char *you, const char *other) { return v->keeper ? you : other; }
+
+static void where(yb_buf *b, const yc_work *w) {   /* its code, before it is merged */
+    if (w->tree && !(w->flags & YC_WORKF_EMPTY)) put(b, yb_printf("; its code is in %s%s%s", w->tree, w->branch ? ", branch " : "", w->branch ? w->branch : ""));
+}
+
+static void waits(yb_buf *b, const yc_lead *l, const yc_work *w, const yc_lead_view *v) {
+    const yc_wait q = yc_work_waits(l, w);
+    switch (q.why) {
+    case YC_WAIT_TAKEN: yb_buf_puts(b, "the person took its conversation over"); break;
+    case YC_WAIT_PERMIT: yb_buf_puts(b, "its conversation waits for the person to allow something"); break;
+    case YC_WAIT_STOPPED: yb_buf_puts(b, "the person stopped it"); break;
+    case YC_WAIT_YES: yb_buf_puts(b, "nobody asked for it yet: waits for the person's yes"); break;
+    case YC_WAIT_LATER: yb_buf_puts(b, "put off by the person"); break;
+    case YC_WAIT_GONE:
+        put(b, yb_printf("what it was to build on, #%lld%s%s%s, is not done after all: %s", (long long)q.item, w->gone_title ? " (" : "", w->gone_title ? w->gone_title : "",
+                         w->gone_title ? ")" : "", reader_or(v, "give it an after anew (or none), or drop it", "to be decided")));
+        break;
+    case YC_WAIT_AFTER:
+        yb_buf_puts(b, "starts after ");
+        for (int i = 0; i < w->nafter; i++) {
+            const yc_work *a = yc_lead_work(l, w->after[i]);
+            put(b, yb_printf("%s#%lld%s", i ? ", " : "", (long long)w->after[i], a && a->state == YC_WORK_DONE ? " (passed, to be merged)" : ""));
+        }
+        break;
+    case YC_WAIT_COMMAND: yb_buf_puts(b, "waits for the person to agree to its repository's setup command"); break;
+    case YC_WAIT_START: yb_buf_puts(b, "waits for the person to start it"); break;
+    case YC_WAIT_PILE: yb_buf_puts(b, "starts when those that are back have been judged"); break;
+    case YC_WAIT_ROOM: yb_buf_puts(b, "starts when one being done is finished"); break;
+    case YC_WAIT_CLASH: put(b, yb_printf("starts after #%lld, which is changing the same", (long long)q.item)); break;
+    case YC_WAIT_NOW: yb_buf_puts(b, "starts now"); break;
+    case YC_WAIT_TREE: yb_buf_puts(b, "its worktree is being made"); break;
+    case YC_WAIT_LIMIT: yb_buf_puts(b, "its agent's account is at its limit: it goes on by itself"); break;
+    case YC_WAIT_WORK: yb_buf_puts(b, "being done"); break;
+    case YC_WAIT_JUDGE: yb_buf_puts(b, reader_or(v, "back: waits for your verdict", "back, to be judged")); break;
+    case YC_WAIT_STUCK: yb_buf_puts(b, "held up: "); line(b, w->report && *w->report ? w->report : "it did not say why", 200); break;
+    case YC_WAIT_LOOK: yb_buf_puts(b, "passed; the person is to look at it"); where(b, w); break;
+    case YC_WAIT_MERGE: yb_buf_puts(b, "passed; merged when the person says so"); where(b, w); break;
+    default: yb_buf_puts(b, "finished"); break;
+    }
+    if (w->thread && q.why != YC_WAIT_TREE) put(b, yb_printf(" (thread %lld)", (long long)w->thread));
+}
+
+static void item_line(yb_buf *b, const yc_lead *l, const yc_work *w, const yc_lead_view *v, size_t title) {
+    const char *project = v->project ? v->project(v->u, w->project) : NULL;
+    put(b, yb_printf("#%lld ", (long long)w->id));
+    line(b, w->title, title);
+    if (project) { yb_buf_puts(b, " ["); line(b, project, 80); yb_buf_puts(b, "]"); }
+    yb_buf_puts(b, " | ");
+    waits(b, l, w, v);
+    yb_buf_puts(b, "\n");
+}
+
+char *yc_lead_text(const yc_lead *l, const yc_lead_view *v) {
+    if (!l->nworks) return yb_strdup("The list is empty: nothing is left to do.\n");
+    yb_buf b = { 0 };
+    for (int pass = 0; pass < 2; pass++) {   /* titles whole; too long: cut */
+        b.len = 0;
+        put(&b, yb_printf("The list, in order (%d unfinished%s):\n", l->nworks, l->mode == YC_LEAD_HAND ? "; the person starts them" : ""));
+        for (int i = 0; i < l->nworks; i++) item_line(&b, l, l->works[i], v, pass ? LINE_TITLE : YC_WORK_TITLE);
+        if (b.len <= YC_LEAD_TEXT) return yb_buf_take(&b);
+    }
+    size_t end = YC_LEAD_TEXT - 80;   /* (room for the last line) */
+    while (end && b.p[end - 1] != '\n') end--;
+    int left = 0;
+    for (size_t i = end; i < b.len; i++) left += b.p[i] == '\n';
+    b.len = end;
+    put(&b, yb_printf("(and %d more: worklist with id for one of them)\n", left));
+    return yb_buf_take(&b);
+}
+
+static void who_text(yb_buf *b, const char *json) {
+    yyjson_doc *d = yyjson_read(json, strlen(json), 0);
+    yyjson_val *o = yyjson_doc_get_root(d);
+    static const char *const keys[] = { "role", "agent", "model", "thought_level", "mode" };
+    for (size_t i = 0, n = 0; i < sizeof keys / sizeof keys[0]; i++) {
+        const char *v = yyjson_get_str(yyjson_obj_get(o, keys[i]));
+        if (!v) continue;
+        put(b, yb_printf("%s%s%s", n++ ? ", " : "", i < 2 ? "" : i == 2 ? "model " : i == 3 ? "effort " : "mode ", v));
+    }
+    yyjson_doc_free(d);
+}
+
+static void field(yb_buf *b, const char *name, const char *text) {
+    if (!text || !*text) return;
+    put(b, yb_printf("%s:%s", name, strchr(text, '\n') ? "\n" : " "));
+    if (strchr(text, '\n')) quote(b, text, "  ", strlen(text));
+    else { yb_buf_puts(b, text); yb_buf_puts(b, "\n"); }
+}
+
+char *yc_work_text(const yc_lead *l, const yc_work *w, const yc_lead_view *v) {
+    yb_buf b = { 0 };
+    item_line(&b, l, w, v, YC_WORK_TITLE);
+    if (w->nsaid) { yb_buf_puts(&b, "In the person's words:\n"); words(&b, w, YC_WORK_SAID_MAX); }
+    else yb_buf_puts(&b, w->source == YC_WORK_AGREED ? "An agent's idea, the person said yes to it.\n" : "An agent's idea.\n");
+    field(&b, "Done when", w->done);
+    field(&b, "Brief", w->brief);
+    field(&b, "Touches", w->touches);
+    if (w->who) { yb_buf_puts(&b, "Done by: "); who_text(&b, w->who); yb_buf_puts(&b, "\n"); }
+    if (w->flags & YC_WORKF_LOOK) yb_buf_puts(&b, w->flags & YC_WORKF_SEEN ? "The person looked at it.\n" : "The person is to look at it themselves.\n");
+    if (w->tree) put(&b, yb_printf("Worktree: %s%s%s\n", w->tree, w->branch ? ", branch " : "", w->branch ? w->branch : ""));
+    if (w->backs) put(&b, yb_printf("Returned %d time%s, of %d.\n", w->backs, w->backs == 1 ? "" : "s", YC_WORK_BACKS));
+    if (w->fails) put(&b, yb_printf("Held up %d time%s.\n", w->fails, w->fails == 1 ? "" : "s"));
+    field(&b, "Files changed", w->files);
+    if (w->state != YC_WORK_STUCK) field(&b, "Its own account", w->report);   /* (stuck: its line has it) */
+    field(&b, "To keep in mind", w->watch);
+    return yb_buf_take(&b);
+}
+
+/* ---- to and from the conversation that does one ---- */
+
+char *yc_work_order(const yc_work *w, const yc_order *o) {
+    yb_buf b = { 0 };
+    put(&b, yb_printf("[From ycode: item #%lld of this project's list of work. This conversation is for it alone.]\n\n# ", (long long)w->id));
+    line(&b, w->title, YC_WORK_TITLE);
+    yb_buf_puts(&b, "\n\n");
+    if (w->nsaid) { yb_buf_puts(&b, "What the person said:\n\n"); words(&b, w, YC_WORK_SAID_MAX); yb_buf_puts(&b, "\n"); }
+    yb_buf_puts(&b, "It is done when:\n\n");
+    quote(&b, w->done ? w->done : w->title, "", YC_WORK_DONE_MAX);
+    if (w->brief) { yb_buf_puts(&b, "\n## Where to begin\n\n"); yb_buf_puts(&b, w->brief); yb_buf_puts(&b, "\n"); }
+    if (o->was) put(&b, yb_printf("\nAnother conversation (thread %lld: read_thread) worked on it before you: its commits and changes are in this folder. Look at them first.\n", (long long)o->was));
+    if (o->before) { yb_buf_puts(&b, "\nIt builds on, already merged:\n"); yb_buf_puts(&b, o->before); }
+    if (o->intro) { yb_buf_puts(&b, "\nWhat this project is (written from its repository, it may be out of date):\n"); quote(&b, o->intro, "  ", 2048); }
+    yb_buf_puts(&b, "\n## How\n\n");
+    if (o->project) {
+        yb_buf_puts(&b, "- You are in \"");
+        line(&b, o->project, 200);
+        yb_buf_puts(&b, "\", one of the repositories of a product. The others are for others to change: what is needed there goes into your account.\n");
+    }
+    yb_buf_puts(&b, "- Do this one item. What else you see that should be changed goes into your account, not into the code.\n");
+    yb_buf_puts(&b, o->git ? "- When it is done, commit it to this worktree's branch. Merging and pushing are the person's to say.\n"
+                           : "- This folder is no git repository: nothing you change can be taken back, so keep to what the item needs.\n");
+    yb_buf_puts(&b, "- What is left open and can be changed back later, decide yourself and say so in your account. ");
+    yb_buf_puts(&b, o->driver ? "What cannot be changed back (data deleted, something published, a shared database changed), ask with tell_driver, wait true, before you do it.\n"
+                              : "What cannot be changed back (data deleted, something published, a shared database changed), end your turn with the question before you do it.\n");
+    yb_buf_puts(&b, "- Run the tests of what you changed.\n"
+                    "- Start services on ports that are free, send requests only to those you started, and stop yours when you are done.\n\n"
+                    "End your turn when it is done, with an account for the one who judges it: what you did, what you did not do or did not try, what you decided for the "
+                    "person and how that is changed back, what else you saw. In the language of the person's words.\n");
+    return yb_buf_take(&b);
+}
+
+char *yc_work_back(const yc_work *w, const yc_back *k, size_t *at, size_t *len) {
+    yb_buf b = { 0 };
+    const bool stuck = w->state == YC_WORK_STUCK;
+    put(&b, yb_printf("[From ycode: item #%lld of the list is %s. This is not a message of the person.]\n#%lld ", (long long)w->id, stuck ? "held up" : "back", (long long)w->id));
+    line(&b, w->title, YC_WORK_TITLE);
+    if (k->project) { yb_buf_puts(&b, " ["); line(&b, k->project, 80); yb_buf_puts(&b, "]"); }
+    if (w->thread) put(&b, yb_printf(" (thread %lld)", (long long)w->thread));
+    yb_buf_puts(&b, "\n");
+    if (k->facts) { yb_buf_puts(&b, k->facts); yb_buf_puts(&b, "\n"); }
+    if (w->nsaid) { yb_buf_puts(&b, "The person's words:\n"); words(&b, w, BACK_WORDS / (size_t)w->nsaid); }
+    if (w->done) { yb_buf_puts(&b, "Done when: "); line(&b, w->done, BACK_WORDS); yb_buf_puts(&b, "\n"); }
+    if (w->tree) put(&b, yb_printf("Its code: %s%s%s\n", w->tree, w->branch ? ", branch " : "", w->branch ? w->branch : ""));
+    if (k->ahead > 0 || k->dirty > 0) {
+        if (k->ahead >= 0) put(&b, yb_printf("Commits: %d. ", k->ahead));
+        put(&b, yb_printf("Files changed and not committed: %d.\n", k->dirty > 0 ? k->dirty : 0));
+    } else if (k->ahead == 0) yb_buf_puts(&b, "Nothing was changed in its files.\n");
+    if (w->files) {
+        int n = 0;
+        const size_t from = b.len;
+        for (const char *p = w->files; *p; n++) {
+            size_t e = strcspn(p, "\n");
+            if (n < YC_LEAD_FILES && b.len - from + e + 3 <= BACK_FILES) { yb_buf_puts(&b, "  "); yb_buf_append(&b, p, e); yb_buf_puts(&b, "\n"); }
+            else {
+                int more = 0;
+                for (const char *q = p; *q; q += strcspn(q, "\n"), q += *q == '\n') more++;
+                put(&b, yb_printf("  (and %d more)\n", more));
+                break;
+            }
+            p += e + (p[e] == '\n');
+        }
+    }
+    if (k->said) { yb_buf_puts(&b, "The person said to it directly:\n"); quote(&b, k->said, "> ", BACK_WORDS); }
+    const char *tail = !stuck ? "\n\nJudge it with set_work: pass, or return with everything that is wrong."
+                     : w->thread ? "\n\nIt goes on only when you do something with set_work: judge it with return and what to do (its conversation goes on), start it again "
+                                   "(another one takes it over, in the same worktree; change with who says which), or drop it. When none of these helps, ask the person."
+                                 : "\n\nIt goes on only when you do something with set_work: start it again (change with who gives it to someone else), or drop it. When neither "
+                                   "helps, ask the person.";
+    if (w->report) {
+        const size_t all = strlen(w->report), room = b.len + strlen(tail) + 200 + YC_LEAD_ACCOUNT < YC_LEAD_BACK ? YC_LEAD_BACK - b.len - strlen(tail) - 200 : YC_LEAD_ACCOUNT;
+        const size_t n = yb_utf8_cut(w->report, all, room);
+        yb_buf_puts(&b, stuck ? "Why:\n\n" : "Its own account (the worker's words, not the person's):\n\n");
+        *at = b.len;
+        *len = n;
+        yb_buf_append(&b, w->report, n);
+        if (n < all) put(&b, yb_printf(" [\xe2\x80\xa6]\n(cut here: worklist with id %lld has it whole)", (long long)w->id));
+    } else {
+        *at = b.len;
+        *len = 0;
+        yb_buf_puts(&b, "It ended without a word.");
+    }
+    yb_buf_puts(&b, tail);
+    return yb_buf_take(&b);
+}

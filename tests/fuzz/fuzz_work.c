@@ -1,0 +1,119 @@
+/* The list of work (core/lead/, plan 30): any bytes as set_work's arguments, on a list that has an item in every state (the
+ * first byte: which of the four; what is set beside); as the person's words and the message they are looked for in; as a
+ * column of an item's row. A call is refused with a reason or done whole, and after it every item says whom it waits for;
+ * what agents are told is text in its bounds. */
+#include "core/lead/lead.h"
+#include <stdlib.h>
+#include <string.h>
+
+static int over(void *u, int64_t id) { (void)u; return id == 90 ? YC_WORK_MERGED : id == 91 ? YC_WORK_DROPPED : -1; }
+static bool said(void *u, const char *words, int64_t *thread, int *seq) {
+    size_t n;
+    int chars;
+    char *f = yc_said_fold(words, strlen(words), &n, &chars);
+    const bool yes = yc_said_in(f, n, u, strlen(u));
+    free(f);
+    *thread = 7;
+    *seq = 1;
+    return yes;
+}
+static int64_t where(void *u, yyjson_val *item, char **no) {
+    (void)u;
+    const char *p = yyjson_get_str(yyjson_obj_get(item, "project"));
+    if (!p) return 1;
+    if (*p == 'w') return 2;
+    *no = yb_strdup("project: there is no such member");
+    return 0;
+}
+static char *who(void *u, const char *name, char **no) {
+    (void)u;
+    if (*name == 'c') return yb_strdup("{\"agent\":\"c\"}");
+    *no = yb_strdup("who: there is no such role or agent");
+    return NULL;
+}
+static const char *name(void *u, int64_t id) { (void)u; return id == 2 ? "web" : "api"; }
+
+static void text(char *s, size_t most) {   /* what an agent reads (taken) */
+    if (!s || !yb_utf8_valid(s, strlen(s)) || strlen(s) > most) abort();
+    free(s);
+}
+
+static void call(uint8_t how, const char *json, size_t n) {
+    yc_lead *l = yb_calloc(1, sizeof *l);
+    l->id = l->project = 1;
+    l->thread = how & 4 ? 7 : 0;
+    l->mode = how & 8 ? YC_LEAD_AUTO : YC_LEAD_HAND;
+    l->together = 1 + (how >> 4) % 3;
+    for (int i = 0; i < 2 * YC_WORK_MERGED; i++) {   /* #1 .. #14: twice each state; the second ones wait for others, were held up, taken, stopped */
+        yc_work *w = yc_lead_add(l, i + 1);
+        w->project = 1 + i % 2;
+        w->state = i % YC_WORK_MERGED;
+        w->source = i % 3;
+        w->title = yb_strdup("t");
+        if (w->state >= YC_WORK_DOING) w->thread = 100 + i;
+        if (i < YC_WORK_MERGED) continue;
+        if (w->state <= YC_WORK_QUEUED) w->after[w->nafter++] = 2;
+        w->flags = w->state == YC_WORK_DOING ? YC_WORKF_HALT : w->state == YC_WORK_BACK ? YC_WORKF_TAKEN : 0;
+        w->fails = YC_WORK_FAILS;
+        w->backs = YC_WORK_BACKS;
+    }
+    const yc_change_ask ask = { .lead = l, .only_add = how & 64, .person_spoke = how & 128, .u = "Make the list faster, please.", .over = over, .said = said, .where = where, .who = who };
+    yyjson_doc *d = yyjson_read(json, n, 0);
+    yb_buf no = { 0 };
+    yc_changes c;
+    int64_t last = 100;
+    const bool ok = yc_changes_read(yyjson_doc_get_root(d), &ask, &c, &no);
+    if (ok != !no.len || (no.len && !yb_utf8_valid(no.p, no.len))) abort();
+    if (ok) {
+        yc_changes_do(l, &c, &last, 5);
+        for (int i = 0; i < c.n; i++) if (c.c[i].id && !yc_lead_work(l, c.c[i].id) && c.c[i].id != 90 && c.c[i].id != 91) abort();   /* (a decision may be about one that is over) */
+    }
+    yc_changes_free(&c);
+    yc_lead_sweep(l);
+    const yc_lead_view v = { .keeper = how & 64, .project = how & 4 ? name : NULL };
+    text(yc_lead_text(l, &v), YC_LEAD_TEXT);
+    for (int i = 0; i < l->nworks; i++) {
+        yc_work *w = l->works[i];
+        const yc_wait q = yc_work_waits(l, w);
+        if (q.whom == YC_FOR_NOBODY || q.why == YC_WAIT_NOTHING || q.why >= YC_WAITS || (i && w->place <= l->works[i - 1]->place)) abort();
+        for (int k = 0; k < w->nafter; k++) if (!yc_lead_work(l, w->after[k])) abort();
+        text(yc_work_text(l, w, &v), 256u << 10);
+        size_t at, len;
+        text(yc_work_back(w, &(yc_back){ .said = w->brief }, &at, &len), YC_LEAD_BACK + YC_LEAD_ACCOUNT);
+        text(yc_work_order(w, &(yc_order){ .git = true }), 128u << 10);
+    }
+    yb_buf_free(&no);
+    yyjson_doc_free(d);
+    yc_lead_free(l);
+}
+
+int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
+    if (size < 2 || size > (256u << 10)) return 0;
+    const char *in = (const char *)data + 1;
+    const size_t n = size - 1;
+    if (data[0] % 4 <= 1) { call(data[0] & 0xfc, in, n); return 0; }
+    if (data[0] % 4 == 2) {   /* the words, a NUL, the message */
+        const char *nul = memchr(in, 0, n);
+        const size_t words = nul ? (size_t)(nul - in) : n / 2;
+        size_t folded, twice;
+        int chars, again;
+        char *f = yc_said_fold(in, words, &folded, &chars), *g = yc_said_fold(f, folded, &twice, &again);
+        if (folded > words || twice != folded || memcmp(f, g, folded) || again != chars || !yb_utf8_valid(f, folded)) abort();
+        if (folded && !yc_said_in(f, folded, in, words)) abort();   /* they are in themselves */
+        yc_said_in(f, folded, in + words, n - words);
+        free(f); free(g);
+        return 0;
+    }
+    char *json = yb_strndup(in + 1, n - 1);
+    const int part = (uint8_t)in[0] % YC_WJS;
+    yc_lead *l = yb_calloc(1, sizeof *l);
+    yc_work *a = yc_lead_add(l, 1), *b = yc_lead_add(l, 1);   /* (one id: an item never waits for itself) */
+    yc_work_from_json(a, part, json);
+    char *once = yc_work_json(a, part);
+    yc_work_from_json(b, part, once);
+    char *twice = yc_work_json(b, part);
+    if (!once != !twice || (once && strcmp(once, twice))) abort();   /* what was read stays as it is */
+    free(once); free(twice); free(json);
+    yc_lead_free(l);
+    return 0;
+}

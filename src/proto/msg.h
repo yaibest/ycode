@@ -572,6 +572,25 @@ enum { YC_GROUP_OK = 0, YC_GROUP_BAD_NAME, YC_GROUP_FULL, YC_GROUP_MANY, YC_GROU
 #define YC_GROUPS_MAX 64           /* past it a new one is refused */
 #define YC_GROUP_MEMBERS 32        /* past them the list is refused: a main conversation is told of each */
 
+/* plan 30 (docs/design/lead/worklist.md WL1, WL3): a project's list of work, kept by its main conversation. An item's state (kept in its
+ * row: added to at the end only), whose idea it is, its flags, how far the list goes by itself */
+enum { YC_WORK_IDEA = 0 /* an agent's, nobody agreed to it yet */, YC_WORK_QUEUED, YC_WORK_DOING, YC_WORK_CHECK, YC_WORK_BACK /* done by its own
+       account, to be judged */, YC_WORK_DONE /* passed, not in the main branch yet */, YC_WORK_STUCK, YC_WORK_MERGED, YC_WORK_DROPPED, YC_WORK_UNDONE,
+       YC_WORK_STATES };
+#define yc_work_over(state) ((state) >= YC_WORK_MERGED)
+enum { YC_WORK_SAID = 0 /* the person's words ask for it */, YC_WORK_ADDED /* an agent's idea */, YC_WORK_AGREED /* that, and the person's yes to it */ };
+enum { YC_WORKF_LOOK = 1 /* only the person can say that it is right */, YC_WORKF_SEEN = 2 /* they looked */, YC_WORKF_LATER = 4 /* put off by them */,
+       YC_WORKF_TAKEN = 8 /* its conversation is theirs now */, YC_WORKF_GO = 16 /* by hand: told to start */, YC_WORKF_HALT = 32 /* they stopped it */,
+       YC_WORKF_EMPTY = 64 /* back with nothing changed: nothing to merge */ };
+enum { YC_LEAD_HAND = 0, YC_LEAD_AUTO, YC_LEAD_FULL };
+/* Whom an unfinished item waits for, and why (core/lead/pushrule.c yc_work_waits: always one thing; what the person reads and what the
+ * program goes by are the same answer). ITEM: another item, named beside it */
+enum { YC_FOR_NOBODY = 0, YC_FOR_PERSON, YC_FOR_LEAD /* the main conversation */, YC_FOR_WORKER /* the one that does it */, YC_FOR_APP, YC_FOR_ITEM };
+enum { YC_WAIT_NOTHING = 0, YC_WAIT_TAKEN, YC_WAIT_PERMIT, YC_WAIT_STOPPED, YC_WAIT_YES, YC_WAIT_LATER, YC_WAIT_GONE /* what it waited for is not done after
+       all */, YC_WAIT_AFTER, YC_WAIT_COMMAND /* one of the repository's, to be agreed to */, YC_WAIT_START, YC_WAIT_PILE /* enough to judge first */, YC_WAIT_ROOM,
+       YC_WAIT_CLASH /* one being done changes the same */, YC_WAIT_NOW, YC_WAIT_TREE, YC_WAIT_LIMIT /* its account's: goes on by itself */, YC_WAIT_WORK,
+       YC_WAIT_JUDGE, YC_WAIT_STUCK, YC_WAIT_LOOK, YC_WAIT_MERGE, YC_WAITS };
+
 /* batch 23: CMD_SPACE's i1; EV_SPACE_DONE's i1. The names: characters of UTF-8, trimmed, no control ones, none twice (ASCII
  * case aside); past YC_SPACES_MAX a new one is refused */
 enum { YC_SPACE_NEW = 0, YC_SPACE_RENAME, YC_SPACE_MOVE, YC_SPACE_SET, YC_SPACE_DISBAND };

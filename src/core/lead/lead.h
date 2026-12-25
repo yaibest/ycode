@@ -1,0 +1,188 @@
+/* The main conversation and the list of work (plan 30, docs/design/lead/lead.md, worklist.md): a project's one list, what the
+ * person wants done an item each. One conversation keeps it (adds, orders, judges); each item is done by a conversation of its
+ * own in a worktree of its own; the program starts them, watches them and tells the one that keeps it. The parts marked pure
+ * know nothing of the core: the list, an item and what they are asked are all they see (tests/unit/test_lead.c, fuzz_work). */
+#ifndef YC_LEAD_H
+#define YC_LEAD_H
+#include "base/util.h"
+#include "proto/msg.h"
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <yyjson.h>
+
+#define YC_WORKS_MAX 100               /* a list's unfinished items; one more is refused, said so */
+#define YC_WORK_TITLE 200              /* bytes: cut */
+#define YC_WORK_SAID_MAX (8u << 10)    /* past it refused: the part that matters is to be copied */
+#define YC_WORK_DONE_MAX (2u << 10)    /* refused */
+#define YC_WORK_BRIEF_MAX (16u << 10)  /* refused: into a file, and its path here */
+#define YC_WORK_REPORT (8u << 10)      /* its own account, kept that far; its conversation has the rest */
+#define YC_WORK_SAIDS 8                /* times the person's words were added to one; past it refused */
+#define YC_WORK_AFTER 16               /* others one waits for; refused */
+#define YC_WORK_TOUCHES 40             /* folders and files it names; refused */
+#define YC_WORK_CHANGES 20             /* changes in one set_work; refused */
+#define YC_WORK_BACKS 2                /* times one is returned; a third is refused */
+#define YC_WORK_FAILS 3                /* times one was held up: after them it is started again only when the person says so */
+#define YC_WORK_PILE 3                 /* this many to judge: none is started */
+
+typedef struct { char *text; int64_t thread; int seq; } yc_said;   /* the person's words; the message they are in (thread 0: typed into the list) */
+
+typedef struct yc_work {
+    int64_t id, project;               /* project: the one it is done in (a project group's: a member) */
+    int64_t thread, was;               /* the conversation that does it, 0 none (yet); the one that did before it, 0 none */
+    int state, source, fails, backs;   /* fails: times it was held up, since it was last passed; backs: returned */
+    unsigned flags;                    /* YC_WORKF_* */
+    int place;                         /* where it stands in the list, growing: as it was last given out */
+    char *title, *done, *brief;
+    char *touches;                     /* what it will change, a path a line; NULL not known: all of its repository */
+    char *who;                         /* JSON: "agent", "role", and a session's choices ("model", "thought_level", "mode"); NULL the list's */
+    yc_said said[YC_WORK_SAIDS];
+    int nsaid;
+    int64_t after[YC_WORK_AFTER];      /* what must be in the main branch first */
+    int nafter;
+    int64_t gone;                      /* one it waited for that is not done after all (dropped), 0 none */
+    char *gone_title;
+    char *report;                      /* back: what the one who did it wrote last; stuck: why */
+    char *watch;                       /* passed: the small things to keep in mind */
+    char *files;                       /* back: what it changed, "path +12 -3" a line */
+    char *branch, *tree, *base;        /* its worktree's: branch, folder, the commit it started from */
+    int64_t created, started, ended;
+    /* as it is now, not kept */
+    bool changed;                      /* to be written */
+    bool permit;                       /* its conversation stopped at something only the person can answer */
+    bool making;                       /* its worktree is being made */
+    bool plain;                        /* its project is no git repository: done in the folder itself, one at a time */
+    int64_t until;                     /* its account's limit reached: its conversation goes on by itself then (Unix seconds), 0 not */
+    char *command;                     /* its repository's setup, which the person has not agreed to: not started before */
+} yc_work;
+
+typedef struct yc_lead {
+    int64_t id, project;
+    int64_t thread;                    /* the main conversation, 0 none: what it would do is the person's */
+    int mode;                          /* YC_LEAD_* */
+    int together;                      /* items done at once */
+    char *who;                         /* as an item's: who does those that do not say */
+    yc_work *works[YC_WORKS_MAX];      /* the unfinished, in their order (each its own: a pointer to one stands until it is swept) */
+    int nworks;
+    bool crowded;                      /* as it is now: as many agents work, in all projects, as may at once */
+    struct yc_lead *next;
+} yc_lead;
+
+yc_work *yc_lead_work(const yc_lead *l, int64_t id);   /* NULL: none such among the unfinished */
+
+/* ---- said.c, pure ---- */
+/* s as it is compared: no white space, punctuation or symbols, letters small, full width forms plain. *chars: how many
+ * characters are left. malloc'd, at most n bytes and a NUL */
+char *yc_said_fold(const char *s, size_t n, size_t *len, int *chars);
+bool yc_said_in(const char *folded, size_t nfolded, const char *message, size_t n);   /* those words are in this message */
+
+/* ---- pushrule.c, pure ---- */
+typedef struct { int whom, why; int64_t item; } yc_wait;   /* YC_FOR_*, YC_WAIT_*; item: the other one (AFTER, GONE, CLASH) */
+yc_wait yc_work_waits(const yc_lead *l, const yc_work *w);
+yc_work *yc_lead_next(const yc_lead *l);               /* the one to start now, NULL none: the first that says YC_WAIT_NOW */
+int yc_lead_running(const yc_lead *l);                 /* those being done; one that waits for the person is not */
+int yc_lead_for_person(const yc_lead *l);              /* those that go no further without the person */
+
+/* ---- workargs.c, pure ---- */
+enum { YC_WC_ADD = 0, YC_WC_CHANGE, YC_WC_JUDGE, YC_WC_START, YC_WC_DROP, YC_WC_DECIDED };
+enum { YC_WH_TITLE = 1, YC_WH_SAID = 2, YC_WH_DONE = 4, YC_WH_BRIEF = 8, YC_WH_AFTER = 16, YC_WH_TOUCHES = 32, YC_WH_WHO = 64, YC_WH_LOOK = 128, YC_WH_PLACE = 256 };
+typedef struct {
+    int kind;                          /* YC_WC_* */
+    int64_t id;                        /* the item; 0: one added, or a decision about no item; START: or -1 - the number of one added in this call
+                                        * (yc_changes_do: all of them items' own) */
+    unsigned has;                      /* YC_WH_*: what is given */
+    const char *title, *said, *done, *brief;   /* in the arguments (valid as long as they are) */
+    int64_t project;                   /* ADD: where it is done */
+    int64_t after[YC_WORK_AFTER];      /* an item's id, or -1 - the number of one added in this call */
+    int nafter;
+    char *touches, *who;               /* malloc'd; NULL: given as nothing */
+    bool look, pass;
+    int place;
+    bool found;                        /* said: these are the person's words, in this message */
+    int64_t in_thread;
+    int in_seq;
+    const char *why, *what, *undo;     /* JUDGE: why is what is wrong, or (pass) what to keep in mind; DROP: why; DECIDED: all three */
+} yc_change;
+
+typedef struct {
+    const yc_lead *lead;
+    bool only_add;                     /* a conversation that does not keep the list: it may add */
+    bool person_spoke;                 /* the person's message is what this turn answers */
+    void *u;
+    int (*over)(void *u, int64_t id);                         /* the state of one that is not among the unfinished; -1 none such */
+    bool (*said)(void *u, const char *words, int64_t *thread, int *seq);   /* the person wrote these words: in which message */
+    int64_t (*where)(void *u, yyjson_val *item, char **no);   /* the project "project" names (none: the list's own); 0 and why not */
+    char *(*who)(void *u, const char *name, char **no);       /* a role or agent as yc_work's who; NULL and why not */
+} yc_change_ask;
+
+typedef struct { yc_change c[YC_WORK_CHANGES]; int n; } yc_changes;
+/* set_work's arguments: all of it can be done as the list is, or false and every mistake, a line each, in *no */
+bool yc_changes_read(yyjson_val *args, const yc_change_ask *ask, yc_changes *out, yb_buf *no);
+void yc_changes_free(yc_changes *c);
+
+/* ---- workstep.c, pure: every change of a list that is kept; what it touched is marked `changed` ---- */
+enum {                                 /* what happens to an item */
+    YC_WE_YES = 1,                     /* an idea: the person wants it */
+    YC_WE_GO,                          /* the person starts it (an idea, one put off: and wants it) */
+    YC_WE_LATER, YC_WE_READY,          /* put off; not any more */
+    YC_WE_OPEN,                        /* the program starts it: only the one that waits for nothing (YC_WAIT_NOW) */
+    YC_WE_HELD,                        /* it could not yet: its setup is not agreed to (command) */
+    YC_WE_OPENED,                      /* its conversation is there (thread) */
+    YC_WE_TURN,                        /* its conversation began a turn, whoever spoke to it */
+    YC_WE_END,                         /* its turn ended as turns do */
+    YC_WE_FAIL,                        /* it ended in an error, or was never begun (report: why) */
+    YC_WE_HALT,                        /* the person stopped it */
+    YC_WE_TAKE, YC_WE_GIVE, YC_WE_GIVE_BUSY,   /* its conversation is the person's; the program's again, with its turn ended; in the middle of one */
+    YC_WE_PASS, YC_WE_RETURN,          /* judged */
+    YC_WE_AGAIN,                       /* stuck, or stopped by the person: from the start, with another conversation in the same worktree */
+    YC_WE_LOOKED,                      /* the person looked at it */
+    YC_WE_MERGED,                      /* it is in the main branch */
+    YC_WE_DROP,
+    YC_WE_LOST,                        /* its conversation was deleted (report: that) */
+    YC_WE_REDO,                        /* the app went while it was being started: nothing came of it */
+    YC_WES
+};
+bool yc_work_on(yc_lead *l, yc_work *w, int event);    /* false: not to an item as this one is; nothing changed */
+yc_work *yc_lead_add(yc_lead *l, int64_t id);          /* a new idea at the end; NULL when the list is full */
+void yc_lead_places(yc_lead *l);                       /* the places grow along the list: those that did not are given anew */
+void yc_lead_sweep(yc_lead *l);                        /* those that are over, freed (once written) */
+void yc_lead_free(yc_lead *l);
+/* what was read, done: ids are given to the added from *last on, and stand in the changes after it. What it asks for besides
+ * (a conversation told, one stopped, one started) is the caller's, and so is to sweep */
+void yc_changes_do(yc_lead *l, yc_changes *c, int64_t *last, int64_t now);
+
+/* ---- workjson.c, pure: the columns of an item's row that are JSON ---- */
+enum { YC_WJ_SAID = 0, YC_WJ_WAITS /* after, gone */, YC_WJ_RESULT /* report, watch, files */, YC_WJ_GIT /* branch, tree, base, was */, YC_WJS };
+char *yc_work_json(const yc_work *w, int part);        /* malloc'd; NULL nothing there */
+void yc_work_from_json(yc_work *w, int part, const char *json);   /* what the part has in w, replaced (NULL, not JSON: nothing there) */
+
+/* ---- leadtext.c, pure: what agents are told, in English, all malloc'd ---- */
+#define YC_LEAD_TEXT (8u << 10)        /* the list as text: past it the titles are cut, then the last ones left out, said so */
+#define YC_LEAD_BACK (6u << 10)        /* one that is back: its own account is what is cut */
+#define YC_LEAD_ACCOUNT (3u << 10)     /* ... at least this much of it is there */
+#define YC_LEAD_FILES 40               /* files named in it; the rest counted */
+typedef struct {
+    bool keeper;                       /* the reader keeps the list: "you" */
+    void *u;
+    const char *(*project)(void *u, int64_t id);   /* its name; NULL: all of the list is one project's, not said */
+} yc_lead_view;
+/* what the main conversation is told with its session's start; group: the list is a project group's; can_look: it has look_into */
+char *yc_lead_role_text(bool group, bool can_look);
+char *yc_lead_text(const yc_lead *l, const yc_lead_view *v);                    /* the list */
+char *yc_work_text(const yc_lead *l, const yc_work *w, const yc_lead_view *v);  /* one of it, whole */
+typedef struct {
+    const char *project;               /* a project group's: the member's name; NULL */
+    const char *intro;                 /* what the project is, as ycode has it; NULL */
+    const char *before;                /* those it builds on, merged: a line each; NULL */
+    bool git, driver;                  /* in a worktree of its own; it has a main conversation to ask (tell_driver) */
+    int64_t was;                       /* the conversation that did it before this one, 0 none */
+} yc_order;
+char *yc_work_order(const yc_work *w, const yc_order *o);   /* the message its conversation starts with */
+typedef struct {
+    const char *project, *facts;       /* facts: its model, context, time (yc_thread_facts); NULL */
+    const char *said;                  /* what the person said to its conversation itself, NULL */
+    int dirty, ahead;                  /* files not committed, commits; -1 not known */
+} yc_back;
+/* to the main conversation, one that is back or stuck; where the account is in it: *at, *len (what is there of it) */
+char *yc_work_back(const yc_work *w, const yc_back *b, size_t *at, size_t *len);
+#endif
