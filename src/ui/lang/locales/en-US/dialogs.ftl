@@ -399,3 +399,23 @@ botskill-dialog-desc = A turn you did not start wrote it. Read it through: agree
 botskill-cut = Its files are longer than this: only their first 256 KB are shown.
 botskill-not-taken = Not taken: { $name }. { $why }
 botskill-phone = Read it on the computer before you agree.
+
+# a bot having a look by itself (docs/design/bot/reach.md BR7)
+botlook-title = Suggestions
+botlook-switch = Look around by itself
+botlook-note = On work days from 9 to 19, every four hours, an agent that can only read looks at what lies around: results nobody looked at, work not merged, runs that failed. It suggests at most five things, on the overview; nothing is done before you say so. When nothing has changed no agent is sent. It uses Claude Code or Codex; Codex can also read files outside the bot’s folder.
+botlook-now = Look now
+botlook-looking = Looking…
+botlook-never = It has not looked yet.
+botlook-done = Looked at { $when }.
+botlook-nothing = Looked at { $when }: nothing worth doing.
+botlook-same = Looked at { $when }: nothing has changed since the time before.
+botlook-late = The look at { $when } took too long and was ended.
+botlook-stopped = The look at { $when } was stopped.
+botlook-failed = The look at { $when } failed: { $why }
+botlook-no-home = It has no conversation yet. Say something to it first.
+botlook-no-agent = Looking takes Claude Code or Codex, installed and switched on here.
+botlook-go = Do it
+botlook-no = Not wanted
+botlook-at = How it looked
+botlook-tokens = { $n } tokens

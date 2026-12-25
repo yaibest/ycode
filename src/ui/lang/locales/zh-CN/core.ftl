@@ -538,3 +538,5 @@ core-bot-skill-why-link = 里面有链接。
 core-bot-skill-why-deep = 文件夹超过 8 层。
 core-bot-skill-why-taken = 你已经给它装了同名的技能。
 core-bot-skill-why-full = 它已经有 32 个技能了。
+core-bot-look-title = 看一看
+core-bot-look-unread = 它说的话读不出建议。

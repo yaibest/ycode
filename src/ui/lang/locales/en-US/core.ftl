@@ -542,3 +542,5 @@ core-bot-skill-why-link = It has a link in it.
 core-bot-skill-why-deep = Its folders go more than 8 deep.
 core-bot-skill-why-taken = You installed one of that name for it.
 core-bot-skill-why-full = It has 32 skills already.
+core-bot-look-title = A look around
+core-bot-look-unread = What it said could not be read as suggestions.

@@ -26,6 +26,7 @@
 #include "core/bot/wakebuf.h"
 #include "core/bot/watch.h"
 #include "core/bot/hook.h"
+#include "core/bot/look.h"
 #include "base/util.h"
 #include "os/env.h"
 #include "os/proc.h"
@@ -372,6 +373,7 @@ void yc_autos_forget_bot(int64_t bot) {
     }
     for (int i = 0; i < nactive;) if (active[i].bot == bot) active[i] = active[--nactive]; else i++;
     yc_store_bot_forget(bot);
+    yc_look_forget_bot(bot);
 }
 
 static bool limited(int64_t bot, int64_t now) {   /* a run of it now would be past its hour's: true; else counted */
@@ -644,6 +646,7 @@ void yc_autos_tick(void) {
     if (now < wait_until) return;
     yc_memory_tick();
     yc_asks_tick();
+    yc_look_tick();
     yc_botchan_tick();   /* bot step 3: the answers waiting to go */
     for (int i = 0; i < nactive;) {   /* a run whose thread was deleted meanwhile */
         if (!yc_thread_get(active[i].thread)) { yc_store_run_set(active[i].run, active[i].thread, YC_BOTRUN_FAILED, "deleted"); int64_t b = active[i].bot; active[i] = active[--nactive]; changed(b); }

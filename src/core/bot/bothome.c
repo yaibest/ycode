@@ -3,6 +3,7 @@
  * work. Its threads: its own conversations, and what they sent out, in whatever project. The page draws a thread from the
  * window's own list (EV_THREAD, EV_SUMMARY), so only their ids are here. */
 #include "core/core_internal.h"
+#include "core/bot/look.h"
 #include "core/bot/memlines.h"
 #include "core/res.h"
 #include "core/store.h"
@@ -31,7 +32,7 @@ int yc_bot_perms_open(int64_t bot) {
     return n;
 }
 
-/* "project|ids that wait|ids that work" (comma after each) */
+/* "project|ids that wait|ids that work" (comma after each), a digit: 1 a look of it is on its way, 2 it has them by itself (look.c) */
 char *yc_bot_home_extra(int64_t bot) {
     yb_buf b = { 0 };
     char one[32];
@@ -47,6 +48,8 @@ char *yc_bot_home_extra(int64_t bot) {
             n++;
         }
     }
+    yb_snprintf(one, sizeof one, "|%d", (yc_look_going(bot) ? 1 : 0) | (yc_bot_looks(bot) ? 2 : 0));
+    yb_buf_puts(&b, one);
     return yb_buf_take(&b);
 }
 
@@ -71,7 +74,7 @@ void yc_bot_summary_changed(const yc_thread *t) {
 
 YC_RES_COMPUTE(yc_res_bot_home) {   /* the DB lane */
     (void)root;
-    const char *p1 = extra ? strchr(extra, '|') : NULL, *p2 = p1 ? strchr(p1 + 1, '|') : NULL;
+    const char *p1 = extra ? strchr(extra, '|') : NULL, *p2 = p1 ? strchr(p1 + 1, '|') : NULL, *p3 = p2 ? strchr(p2 + 1, '|') : NULL;
     char *json = yc_store_bot_home_json(key.id, extra ? atoll(extra) : 0, n);
     yyjson_doc *sd = json ? yyjson_read(json, *n, 0) : NULL;
     free(json);
@@ -101,6 +104,8 @@ YC_RES_COMPUTE(yc_res_bot_home) {   /* the DB lane */
             p = *end == ',' ? end + 1 : end;
         }
     }
+    yyjson_mut_obj_add_bool(d, o, "looking", p3 && (p3[1] - '0') & 1);
+    yyjson_mut_obj_add_bool(d, o, "looks", p3 && (p3[1] - '0') & 2);
     char *out = yyjson_mut_write(d, 0, n);
     yyjson_mut_doc_free(d);
     return out;

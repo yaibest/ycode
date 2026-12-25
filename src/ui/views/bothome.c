@@ -1,6 +1,7 @@
 /* The bot page's overview (docs/design/bot/assistant.md BT8), in its panel: what waits for the owner (requests, questions,
  * proposals, memory lines, automations stopped by failures: each answered here; the section away when there is nothing), what
- * works now (its conversations and what they sent out, in whatever project), its automations, and what went on lately, by day.
+ * works now (its conversations and what they sent out, in whatever project), what its looks suggest, its automations, and what
+ * went on lately, by day.
  * All of it is RK_BOT_HOME, read once a version; the threads named by id are the window's own list's. The sections scroll as
  * one; the long two (automations, lately) have rows of one height and build only those in view. */
 #include "ui/ui_internal.h"
@@ -330,6 +331,85 @@ static void doing(cui_ctx *ui, const ui_bot *b, yyjson_val *root) {
     if (!doing_drawn) cui_box(ui, .width = CUI_FILL, .pad_x = PAD) { kit_text(ui, TR(bothome_idle), .small = true, .tone = KIT_TONE_DIM, .fill = true); }
 }
 
+/* ---- what it would do (BR7, core/bot/look.c): a look's suggestions, each done or not wanted; nothing of it waits for the owner ---- */
+static struct { int64_t id; double at; } decided;   /* one answered: its buttons wait for the core's word */
+
+static void look_send(int64_t bot, int op, int64_t id) {
+    yc_msg *m = yc_msg_new(CMD_BOT_LOOK);
+    m->ver = (uint64_t)bot;
+    m->i1 = op;
+    m->thread = id;
+    yc_core_send(m);
+}
+
+static void look_said(yyjson_val *look, bool some, char *out, size_t cap) {   /* how the last one went */
+    if (!look) { yb_snprintf(out, cap, "%s", TR(botlook_never)); return; }
+    char when[24];
+    struct tm tm;
+    int64_t at = num(look, "at");
+    yb_localtime(at, &tm);
+    strftime(when, sizeof when, day_of(at) == day_of((int64_t)time(NULL)) ? "%H:%M" : "%m-%d %H:%M", &tm);
+    switch (num(look, "state")) {
+    case YC_LOOKED_DONE: if (some) TRF(out, cap, botlook_done, TS("when", when)); else TRF(out, cap, botlook_nothing, TS("when", when)); break;
+    case YC_LOOKED_SAME: TRF(out, cap, botlook_same, TS("when", when)); break;
+    case YC_LOOKED_LATE: TRF(out, cap, botlook_late, TS("when", when)); break;
+    case YC_LOOKED_STOPPED: TRF(out, cap, botlook_stopped, TS("when", when)); break;
+    case YC_LOOKED_NO_HOME: yb_snprintf(out, cap, "%s", TR(botlook_no_home)); break;
+    case YC_LOOKED_NO_AGENT: yb_snprintf(out, cap, "%s", TR(botlook_no_agent)); break;
+    default: TRF(out, cap, botlook_failed, TS("when", when), TS("why", yc_tr_core_rot(str(look, "note")))); break;
+    }
+}
+
+static void suggestions(cui_ctx *ui, const ui_bot *b, yyjson_val *root) {
+    yyjson_val *list = yyjson_obj_get(root, "suggestions"), *look = yyjson_obj_get(root, "look"), *x;
+    bool looking = yyjson_get_bool(yyjson_obj_get(root, "looking"));
+    size_t i, n = yyjson_arr_size(list);
+    if (!n && !looking && !yyjson_get_bool(yyjson_obj_get(root, "looks"))) return;
+    ui_thread *home = model_thread(b->home_thread);
+    cui_column(ui, .id = "bh-look", .width = CUI_FILL, .pad_x = PAD, .pad_top = PAD, .gap = 8) {
+        cui_row(ui, .width = CUI_FILL, .height = CUI_PX(24), .gap = 8, .align = CUI_ALIGN_CENTER) {   /* (one height, the link there or not) */
+            head(ui, TR(botlook_title), (int)n, KIT_TONE_MUTED);
+            cui_box(ui, .width = CUI_FILL) {}
+            if (looking) kit_text(ui, TR(botlook_looking), .small = true, .tone = KIT_TONE_DIM, .nowrap = true);
+            else if (kit_link(ui, "look-now", TR(botlook_now))) look_send(b->id, YC_LOOK_NOW, 0);
+        }
+        char s[480];
+        look_said(look, n > 0, s, sizeof s);
+        kit_text(ui, s, .small = true, .tone = KIT_TONE_DIM, .fill = true);
+        cui_push_id(ui, "suggested");
+        if (yyjson_is_arr(list)) yyjson_arr_foreach(list, i, n, x) {
+            int64_t id = num(x, "id");
+            double left = decided.id == id ? decided.at + ACTED_SECONDS - cui_time(ui) : 0;
+            if (left > 0) cui_request_wakeup(ui, (float)left);
+            cui_push_id_int(ui, (int)id);
+            CARD(ui) {
+                kit_text(ui, str(x, "what"), .fill = true, .anywhere = true);   /* whole: it goes to the bot as the owner's words, these and the why */
+                if (*str(x, "why")) kit_text(ui, str(x, "why"), .small = true, .tone = KIT_TONE_MUTED, .fill = true, .anywhere = true);
+                cui_row(ui, .width = CUI_FILL, .gap = 8) {
+                    bool go = kit_button(ui, "go", TR(botlook_go), KIT_BUTTON_NEUTRAL, left <= 0 && home), no = kit_button(ui, "no", TR(botlook_no), KIT_BUTTON_GHOST, left <= 0);
+                    if (go || no) {
+                        look_send(b->id, go ? YC_LOOK_GO : YC_LOOK_NO, id);
+                        decided.id = id; decided.at = cui_time(ui);
+                        if (go) open_thread(b->home_thread);
+                    }
+                }
+            }
+            cui_pop_id(ui);
+        }
+        cui_pop_id(ui);
+        ui_thread *seen = look ? model_thread(num(look, "thread")) : NULL;   /* (it may have been deleted) */
+        if (seen && home) cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER) {
+            if (kit_link(ui, "look-at", TR(botlook_at))) { home->sub_view = seen->id; open_thread(home->id); }
+            if (num(look, "tokens") > 0) {
+                char k[24];
+                kit_count_text(k, sizeof k, (long long)num(look, "tokens"));
+                TRF(s, sizeof s, botlook_tokens, TS("n", k));
+                kit_text(ui, s, .small = true, .tone = KIT_TONE_DIM, .nowrap = true);
+            }
+        }
+    }
+}
+
 /* ---- its automations ---- */
 static void auto_line(cui_ctx *ui, const ui_bot *b, yyjson_val *a) {
     int64_t id = num(a, "id");
@@ -435,6 +515,7 @@ void ui_bot_overview(cui_ctx *ui, const ui_bot *b) {
         cui_column(ui, .width = CUI_FILL, .pad_bottom = PAD) {
             if (waits_drawn) waiting(ui, b, h, root, waits_drawn);
             doing(ui, b, root);
+            suggestions(ui, b, root);
             automations(ui, b, h);
             lately(ui, b, h);
         }
@@ -446,6 +527,18 @@ void ui_bot_overview(cui_ctx *ui, const ui_bot *b) {
 void ui_bot_overview_test(int *waits, int *works, int *rows, double *ms) { *waits = waits_drawn; *works = doing_drawn; *rows = built; *ms = spent; }
 
 /* ---- self test: what the resource has, with nothing of it open ---- */
+int ui_bot_look_test(int64_t bot, int *state, bool *looking, int64_t ids[5], const char *what[5], int64_t *thread) {   /* its suggestions; state -1: no look yet */
+    home_doc *h = doc_of(bot);
+    yyjson_val *root = h ? yyjson_doc_get_root(h->doc) : NULL, *look = yyjson_obj_get(root, "look"), *list = yyjson_obj_get(root, "suggestions"), *x;
+    *state = look ? (int)num(look, "state") : -1;
+    *looking = yyjson_get_bool(yyjson_obj_get(root, "looking"));
+    *thread = look ? num(look, "thread") : 0;
+    size_t i, m;
+    int n = 0;
+    if (yyjson_is_arr(list)) yyjson_arr_foreach(list, i, m, x) if (n < 5) { ids[n] = num(x, "id"); what[n++] = str(x, "what"); }
+    return n;
+}
+void ui_bot_look_test_do(int64_t bot, int op, int64_t id) { look_send(bot, op, id); }
 bool ui_bot_test_automations(int64_t bot, int *n, int *runs, int *last_status) {
     home_doc *h = doc_of(bot);
     *n = *runs = 0;

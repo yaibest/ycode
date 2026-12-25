@@ -60,6 +60,7 @@ void test_skills(void);
 void test_isolate(void);
 void test_service(void);
 void test_botpack(void);
+void test_look(void);
 void test_bot(void);
 void test_memlines(void);
 void test_telegram(void);

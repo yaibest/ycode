@@ -219,6 +219,23 @@ void yc_store_load_autos(void (*row)(void *u, const yc_auto_row *a), void *u);
 int64_t yc_store_run_add(int64_t automation, int64_t bot, int64_t thread, int64_t due, int status, const char *note);
 void yc_store_run_set(int64_t id, int64_t thread, int status, const char *note);   /* note NULL: kept */
 int yc_store_runs_unknown(void);                       /* at start: running ones made YC_BOTRUN_UNKNOWN; how many */
+/* a bot's looks (storelook.c, schema 47): the last one, YC_LOOKED_*, sig what was given to it (0 none came to its end); note malloc'd */
+typedef struct { int64_t at, sig, tokens, thread; int state; char *note; } yc_look_row;
+bool yc_store_look_get(int64_t bot, yc_look_row *r);     /* false: none, r zeroed */
+void yc_store_look_set(int64_t bot, const yc_look_row *r);
+enum { YC_SUGGEST_OPEN, YC_SUGGEST_TAKEN, YC_SUGGEST_REFUSED };
+#define YC_SUGGEST_NO 50                               /* answered ones a bot keeps, of each answer: not suggested again; past it the oldest go */
+typedef struct { int64_t id, at; char *what, *why; } yc_suggest_row;
+int64_t yc_store_suggest_add(int64_t bot, int64_t at, const char *what, const char *why);
+bool yc_store_suggest_set(int64_t id, int64_t bot, int state);   /* false: not open any more */
+void yc_store_suggest_drop(int64_t id);
+int yc_store_suggest_list(int64_t bot, int state, yc_suggest_row *out, int max);   /* the newest max, oldest first */
+void yc_suggest_rows_free(yc_suggest_row *r, int n);
+void yc_store_look_forget(int64_t bot);
+/* on the pool, for a look: what the database has of what lies there (projects "1,2": their ids); the worktrees ycode made in them */
+char *yc_store_look_text(int64_t bot, const char *projects, int ask_days);
+char *yc_store_look_trees(const char *projects, int max);
+
 char *yc_store_bot_home_json(int64_t bot, int64_t project, size_t *n);   /* RK_BOT_HOME, the pool: {automations, asks, memory, recent}; NULL on error */
 
 int64_t yc_store_add_project(const char *name, const char *path);

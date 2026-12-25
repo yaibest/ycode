@@ -63,6 +63,7 @@ ycode_fuzz(fuzz_owntool fuzz_owntool.c ${PROJECT_SOURCE_DIR}/src/client/owntool.
 ycode_fuzz(fuzz_wtlist fuzz_wtlist.c)   # plan 25: git's worktrees, EV_TREES
 ycode_fuzz(fuzz_skillmd fuzz_skillmd.c)
 ycode_fuzz(fuzz_botpack fuzz_botpack.c)   # plan 29: a bot from another computer
+ycode_fuzz(fuzz_look fuzz_look.c)   # plan 29: what a bot's look says
 ycode_fuzz(fuzz_logintext fuzz_logintext.c)   # plan 28: what the CLIs' login commands print
 ycode_fuzz(fuzz_intro fuzz_intro.c)   # plan 26: an intro's answer, a README, a repository's list
 ycode_fuzz(fuzz_textjob fuzz_textjob.c)   # translation.md TR2

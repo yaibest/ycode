@@ -10,7 +10,7 @@
  *   projsum.c         EV_PROJECT_SUMMARY: what each project's threads are at, counted again at a loop turn's end (batch 14)
  *   spaces.c          batch 23: the spaces (groups of projects), CMD_SPACE, CMD_PROJECT_SPACE, EV_SPACES
  *   store.c           SQLite persistence (items upserted, WAL; the hot statements kept prepared); storewt.c its worktrees; storesearch.c what was
- *                     said, looked for; storeturns.c what turns
+ *                     said, looked for; storelook.c a bot's looks and suggestions; storeturns.c what turns
  *                     changed in other folders
  *                     (store_internal.h: what the two share)
  *   lanes.c           the core's lanes on the thread pool (os/sched.h): every job goes through them, never uv_queue_work
@@ -112,6 +112,8 @@
  *     watch.c         the commands kept running for them (plan 29 BR3): started again when they end, given up, stopped whole
  *     botpack.c       plan 29 BR6: a bot as one piece of JSON, written and read (botpack.h; pure: fuzz_botpack)
  *     botmove.c       ... taken out of one computer, made on another: its files read and written on the pool
+ *     look.c          plan 29 BR7: it has a look by itself: what lies there put together, an agent that can only read sent, its suggestions
+ *     lookrule.c      ... when, what it is told, what it answers read (pure: fuzz_look)
  *     hook.c          their addresses on this computer: a POST to one wakes its bot
  *     wakebuf.c       what such a command prints: lines kept within bounds, gathered, given at a time (pure)
  *     bothome.c       its page: RK_BOT_HOME, which of its threads wait and work, what waits for its owner counted
@@ -519,6 +521,7 @@ bool yc_permission_answer(yc_thread *t, int seq, const char *option, const char 
 char *yc_bot_start_mode(int64_t id, const char *agent, bool *answer);   /* BT3: the mode its conversations start in there; *answer: YCode answers for it */
 void yc_bot_mode_changed(int64_t project);      /* core.c: ... changed: its main conversation follows, the drafts' options too */
 void yc_thread_low(yc_thread *t, bool low);     /* core.c, BT3: others speak in it (a tier lower), or not any more */
+bool yc_bot_looks(int64_t id);                  /* BR7: it has a look by itself (look.h); off by default */
 bool yc_bot_resume(int64_t id);                 /* J50: its runs cut off by a restart go on */
 void yc_bot_caps(int64_t id, int *turns, int *minutes, int *tokens_k);   /* J51: its own caps, 0 the settings' */
 bool yc_bot_still_ask(int64_t id, const char *words);   /* J51: words on its "still ask" list */
@@ -619,6 +622,7 @@ bool yc_auto_tool(yc_thread *t, const char *name, struct yyjson_val *args, char 
 char *yc_auto_tool_late(int64_t id);             /* its check is not over in time: what is said then */
 void yc_mcp_auto_done(int64_t id, const char *text);   /* mcp.c */
 /* what a bot asks its owner (bot/asks.c, BT7), the loop's */
+#define YC_ASK_DAYS 14                           /* not answered in these it expires */
 void yc_asks_load(void);
 void yc_asks_free(void);
 void yc_asks_tick(void);                         /* auto.c's: those too old */

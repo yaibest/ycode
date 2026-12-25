@@ -20,7 +20,7 @@ static int newer;       /* yc_store_newer: the schema of a database a newer buil
 
 /* the schema migrate() brings a database to. A database of a higher one comes from a newer build (an update undone,
  * or an older copy started): it is not opened at all, as a write by this build could break what the newer one keeps */
-#define STORE_VERSION 46
+#define STORE_VERSION 47
 #define STORE_BACKUPS 2              /* copies kept from before a migration (backup/state-v<N>.sqlite); the oldest goes */
 #define STORE_BACKUP_MAX (1LL << 30) /* a database bigger than this is migrated without a copy (the time, the disk) */
 
@@ -523,8 +523,18 @@ static void migrate(void) {
     if (user_version() < 45 && !migrate_to(45, to45, sizeof to45 / sizeof to45[0])) return;
     /* 46 (plan 29 BR4): an answer that is a file: {path, name, size, mtime, thread ...} */
     static const char *const to46[] = { "ALTER TABLE bot_outbox ADD COLUMN file TEXT", "PRAGMA user_version = 46" };
-    if (user_version() < 46) migrate_to(46, to46, sizeof to46 / sizeof to46[0]);
-    assert(STORE_VERSION == 46 && "store.c: STORE_VERSION is the last step's");
+    if (user_version() < 46 && !migrate_to(46, to46, sizeof to46 / sizeof to46[0])) return;
+    /* 47 (plan 29 BR7): a bot's last look (sig: the hash of what it was given) and what its looks suggested (state YC_SUGGEST_*) */
+    static const char *const to47[] = {
+        ("CREATE TABLE IF NOT EXISTS bot_looks(bot_id INTEGER PRIMARY KEY, at INTEGER NOT NULL, state INTEGER NOT NULL, note TEXT, sig INTEGER NOT NULL DEFAULT 0,"
+         " tokens INTEGER NOT NULL DEFAULT 0, thread_id INTEGER NOT NULL DEFAULT 0)"),
+        ("CREATE TABLE IF NOT EXISTS bot_suggestions(id INTEGER PRIMARY KEY AUTOINCREMENT, bot_id INTEGER NOT NULL, at INTEGER NOT NULL, what TEXT NOT NULL,"
+         " why TEXT, state INTEGER NOT NULL DEFAULT 0)"),
+        "CREATE INDEX IF NOT EXISTS bot_suggestions_bot ON bot_suggestions(bot_id, state)",
+        "PRAGMA user_version = 47",
+    };
+    if (user_version() < 47) migrate_to(47, to47, sizeof to47 / sizeof to47[0]);
+    assert(STORE_VERSION == 47 && "store.c: STORE_VERSION is the last step's");
 }
 
 /* C7: a deleted thread's items, YC_PURGE_ROWS at a time (a small write on the loop), then the thread itself (its
@@ -1051,6 +1061,29 @@ char *yc_store_bot_home_json(int64_t bot, int64_t project, size_t *n) {
         sqlite3_finalize(st);
     }
     bot_recent(rd, bot, project, d, yyjson_mut_obj_add_arr(d, root, "recent"), &ok);
+    if (ok && sqlite3_prepare_v2(rd, "SELECT at, state, note, tokens, thread_id FROM bot_looks WHERE bot_id = ?", -1, &st, NULL) == SQLITE_OK) {   /* BR7 */
+        sqlite3_bind_int64(st, 1, bot);
+        if (sqlite3_step(st) == SQLITE_ROW) {
+            yyjson_mut_val *o = yyjson_mut_obj_add_obj(d, root, "look");
+            yyjson_mut_obj_add_int(d, o, "at", sqlite3_column_int64(st, 0));
+            yyjson_mut_obj_add_int(d, o, "state", sqlite3_column_int(st, 1));
+            if (col(st, 2)) yyjson_mut_obj_add_strcpy(d, o, "note", col(st, 2));
+            yyjson_mut_obj_add_int(d, o, "tokens", sqlite3_column_int64(st, 3));
+            yyjson_mut_obj_add_int(d, o, "thread", sqlite3_column_int64(st, 4));
+        }
+        sqlite3_finalize(st);
+    }
+    yyjson_mut_val *sug = yyjson_mut_obj_add_arr(d, root, "suggestions");
+    if (ok && sqlite3_prepare_v2(rd, "SELECT id, what, why FROM bot_suggestions WHERE bot_id = ? AND state = 0 ORDER BY id LIMIT 20", -1, &st, NULL) == SQLITE_OK) {
+        sqlite3_bind_int64(st, 1, bot);
+        while (sqlite3_step(st) == SQLITE_ROW) {
+            yyjson_mut_val *o = yyjson_mut_arr_add_obj(d, sug);
+            yyjson_mut_obj_add_int(d, o, "id", sqlite3_column_int64(st, 0));
+            yyjson_mut_obj_add_strcpy(d, o, "what", col(st, 1) ? col(st, 1) : "");
+            yyjson_mut_obj_add_strcpy(d, o, "why", col(st, 2) ? col(st, 2) : "");
+        }
+        sqlite3_finalize(st);
+    }
     sqlite3_close(rd);
     char *out = ok ? yyjson_mut_write(d, 0, n) : NULL;
     yyjson_mut_doc_free(d);

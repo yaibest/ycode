@@ -46,6 +46,7 @@ int main(void) {
     RUN(test_isolate);
     RUN(test_service);
     RUN(test_botpack);
+    RUN(test_look);
     RUN(test_bot);
     RUN(test_memlines);
     RUN(test_telegram);

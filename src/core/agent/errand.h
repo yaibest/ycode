@@ -22,7 +22,8 @@ struct ya_conv;
 #define YC_ERRAND_BACK (8u << 10)       /* bytes of an answer brought back; past it cut, and said so (read_thread has it whole) */
 #define YC_ERRAND_QUESTION (8u << 10)   /* a question's bytes; past it refused */
 
-enum { YC_ERRAND_CODE, YC_ERRAND_WEB };
+enum { YC_ERRAND_CODE, YC_ERRAND_WEB, YC_ERRAND_LOOK /* yc_errand_look's */ };
+enum { YC_ERRAND_FOUND, YC_ERRAND_FAILED, YC_ERRAND_LATE, YC_ERRAND_STOPPED, YC_ERRAND_GONE };   /* how one ended; GONE: the core did */
 
 typedef struct {
     int kind;                 /* YC_ERRAND_* */
@@ -40,6 +41,12 @@ void yc_errands_later(int64_t batch);
 void yc_errands_drop(int64_t batch);      /* nobody wants it: those still out are ended */
 void yc_errands_drop_of(const struct ya_conv *from);   /* a conversation stopped, or going: all of its */
 void yc_errands_quit(void);               /* the core ends: a batch answered later is answered now, with what there is */
+
+/* a bot having a look (plan 29 BR7, bot/look.c): one errand nobody's call waits for, a child of the bot's main conversation. It is
+ * told prompt as it is, reads in folder, has its own time and tokens (past them ended: YC_ERRAND_LATE); back is called once on the
+ * loop, said what it said last (NULL nothing), why a failure's own words. false: not sent (no agent for it, or the queue is full) */
+typedef void (*yc_errand_look_back)(int64_t bot, int how, const char *said, const char *why, int64_t thread, int64_t tokens);
+bool yc_errand_look(struct ya_conv *home, int64_t bot, const char *title, const char *prompt, const char *folder, double seconds, int64_t tokens, yc_errand_look_back back);
 
 bool yc_errand_can(void);                 /* an agent for it is installed (Claude Code or Codex) */
 /* the settings' agent, model and level (errands.agent, .model, .effort; "" each: as text jobs choose); all malloc'd, *model may be

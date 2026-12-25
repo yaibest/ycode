@@ -143,7 +143,7 @@ void yc_bot_pause(int64_t id, bool paused) {   /* CMD_BOT_PAUSE: its triggers of
     yc_chans_bot_changed(id);   /* (its channels stop while it is paused) */
 }
 
-/* ---- J51: a home's unattended settings: {auto, still_ask [<= BOT_STILL_ASK lines], resume, turns, minutes, tokens_k} ---- */
+/* ---- J51: a home's unattended settings: {auto, still_ask [<= BOT_STILL_ASK lines], resume, look, turns, minutes, tokens_k} ---- */
 static yyjson_val *lim(const yc_bot *b, yyjson_doc **d, const char *key) {
     *d = b && b->limits ? yyjson_read(b->limits, strlen(b->limits), 0) : NULL;
     return yyjson_obj_get(yyjson_doc_get_root(*d), key);
@@ -175,6 +175,7 @@ bool yc_bot_full_access(int64_t id) {
     return full;
 }
 bool yc_bot_resume(int64_t id) { return lim_bool(id, "resume"); }
+bool yc_bot_looks(int64_t id) { return lim_bool(id, "look"); }
 /* its caps, 0 none of its own (the settings' then) */
 void yc_bot_caps(int64_t id, int *turns, int *minutes, int *tokens_k) { *turns = lim_int(id, "turns"); *minutes = lim_int(id, "minutes"); *tokens_k = lim_int(id, "tokens_k"); }
 
@@ -222,6 +223,7 @@ void yc_bot_limits_set(int64_t id, const char *json) {
             { yyjson_mut_arr_add_strcpy(m, ask, yyjson_get_str(x)); k++; }
     yyjson_mut_obj_add_val(m, r, "still_ask", ask);
     yyjson_mut_obj_add_bool(m, r, "resume", yyjson_get_bool(yyjson_obj_get(o, "resume")));
+    if (yyjson_get_bool(yyjson_obj_get(o, "look"))) yyjson_mut_obj_add_bool(m, r, "look", true);
     const char *mode = yyjson_get_str(yyjson_obj_get(o, "mode"));   /* 12-13: its agent's mode for unattended runs ("": none) */
     if (mode && *mode && strlen(mode) <= 64 && !strpbrk(mode, "\n\r")) yyjson_mut_obj_add_strcpy(m, r, "mode", mode);
     static const struct { const char *key; int max; } caps[] = { { "turns", 1000 }, { "minutes", 1440 }, { "tokens_k", 100000000 } };
@@ -237,6 +239,7 @@ void yc_bot_limits_set(int64_t id, const char *json) {
         free(b->limits); b->limits = s; s = NULL;
         save(b);
         yc_emit_bot(b);
+        yc_bot_home_changed(id);          /* (whether it has looks) */
         char *now = bot_mode(b);
         if (strcmp(was, now)) yc_bot_mode_changed(b->project);   /* (its main conversation follows; a draft shows it) */
         free(was);
@@ -804,6 +807,8 @@ void yc_bot_unpack(yc_botpack *p, const char *there, int seq) {
     free(def.mode); def.mode = NULL;
     def.callable = def.worktree = false;
     const yc_bot *b = create(name, on, NULL, false, NULL, p, &def, seq);
+    char *still = limits ? yc_json_with(limits, "look", "") : NULL;   /* BR7: as its automations, off here until its owner says so */
+    if (still) { free(limits); limits = still; }
     if (limits) yc_bot_limits_set(b->id, limits);   /* (within their bounds, as said by its owner) */
     free(limits); free(name); free(on);
     return;

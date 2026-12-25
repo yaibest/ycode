@@ -18,7 +18,7 @@
 #define TICK_MS 500            /* while any is out: deadlines looked at, their steps told */
 
 enum { WAITING, RUNNING, ENDED };
-enum { FOUND, FAILED, LATE, STOPPED, GONE };   /* GONE: the core ended */
+enum { FOUND = YC_ERRAND_FOUND, FAILED = YC_ERRAND_FAILED, LATE = YC_ERRAND_LATE, STOPPED = YC_ERRAND_STOPPED, GONE = YC_ERRAND_GONE };
 
 typedef struct yc_errand {
     int64_t batch;
@@ -27,6 +27,8 @@ typedef struct yc_errand {
     char *cwd, *prompt, *model;   /* model: the one that answers, its full name (yc_errand_model) */
     double began, until;       /* from its start (yb_now) */
     int told_items;            /* the sender's summary said this many items of its */
+    double seconds;            /* its own time, 0 YC_ERRAND_SECONDS */
+    int64_t most;              /* its tokens at most, 0 not counted */
     ya_limits lim;
 } errand;
 
@@ -37,6 +39,8 @@ typedef struct batch {
     int n, left;
     bool later;                /* its answer goes as a message */
     double until;
+    yc_errand_look_back back;  /* a bot's look: who hears of it, NULL the others */
+    int64_t bot;
     found of[YC_ERRANDS_CALL];
     struct batch *next;
 } batch;
@@ -160,14 +164,16 @@ static char *words(const yc_errand_ask *a, int64_t id, const char *project, cons
 
 /* ---- sent ---- */
 
-static void add_one(yc_thread *from, batch *b, const yc_errand_ask *a, const char *agent, const char *model, const char *effort) {
+typedef struct { const char *title, *prompt, *folder; double seconds; int64_t tokens; } look_ask;   /* yc_errand_look's own */
+static void add_one(yc_thread *from, batch *b, const yc_errand_ask *a, const look_ask *l, const char *agent, const char *model, const char *effort) {
     const yc_agent *ag = yc_agent_find(agent);
     int64_t project = a->kind == YC_ERRAND_WEB || !a->project ? from->project : a->project;
     const yc_project *p = yc_project_get(project);
     bool own = project == from->project;
     if (a->kind != YC_ERRAND_WEB && !own) yc_intro_use(project);
-    size_t n = strcspn(a->question, "\r\n"), k = n > TITLE_MAX ? yb_utf8_cut(a->question, n, TITLE_MAX) : n;
-    char *title = yb_printf("%.*s%s", (int)k, a->question, k < n ? "\xe2\x80\xa6" : "");
+    const char *name = l ? l->title : a->question;
+    size_t n = strcspn(name, "\r\n"), k = n > TITLE_MAX ? yb_utf8_cut(name, n, TITLE_MAX) : n;
+    char *title = yb_printf("%.*s%s", (int)k, name, k < n ? "\xe2\x80\xa6" : "");
     int64_t id = yc_store_add_thread(project, title, agent);
     yc_store_set_parent(id, from->id, 0);   /* (no row's: the call's row names it, owncall.h) */
     yc_thread *x = yc_thread_alloc(id, project);
@@ -182,7 +188,11 @@ static void add_one(yc_thread *from, batch *b, const yc_errand_ask *a, const cha
     e->batch = b->id;
     e->at = b->n;
     e->kind = a->kind;
-    if (a->kind == YC_ERRAND_WEB) {   /* in an empty folder of ycode's: nothing of the person's is where it works */
+    if (l) {
+        e->cwd = yb_strdup(l->folder);
+        e->seconds = l->seconds;
+        e->most = l->tokens;
+    } else if (a->kind == YC_ERRAND_WEB) {   /* in an empty folder of ycode's: nothing of the person's is where it works */
         e->cwd = yb_printf("%s/agents/errand", CORE.data_dir);
         yb_fs_mkdirs(e->cwd, YB_FS_SHARED, NULL);
     } else {
@@ -192,7 +202,7 @@ static void add_one(yc_thread *from, batch *b, const yc_errand_ask *a, const cha
     }
     e->lim = (ya_limits){ .files = a->kind != YC_ERRAND_WEB, .web = a->kind == YC_ERRAND_WEB,
                           .refusal = "You were sent to look only: what you have is what there is. Go on without it, and say so if it leaves the question open." };
-    e->prompt = words(a, project, p && p->name ? p->name : "", e->cwd);
+    e->prompt = l ? yb_strdup(l->prompt) : words(a, project, p && p->name ? p->name : "", e->cwd);
     if (model) yc_want_put(x, "model", model);
     if (effort) yc_want_put(x, "thought_level", effort);
     x->status = TH_STARTING;
@@ -233,7 +243,7 @@ int64_t yc_errands_send(yc_thread *from, const yc_errand_ask *ask, int n, unsign
     b->until = yb_now() + secs("YCODE_ERRANDS_SECS", YC_ERRANDS_SECONDS);
     b->next = batches;
     batches = b;
-    for (int i = 0; i < n; i++) add_one(from, b, &ask[i], agent, model, effort);
+    for (int i = 0; i < n; i++) add_one(from, b, &ask[i], NULL, agent, model, effort);
     b->left = b->n;
     from->errands += n;
     ST.sent += (unsigned long)n;
@@ -244,6 +254,29 @@ int64_t yc_errands_send(yc_thread *from, const yc_errand_ask *ask, int n, unsign
     yc_emit_summary(from);
     kick();
     return b->id;
+}
+
+bool yc_errand_look(yc_thread *home, int64_t bot, const char *title, const char *prompt, const char *folder, double seconds, int64_t tokens, yc_errand_look_back back) {
+    char *agent = NULL, *model = NULL, *effort = NULL;
+    if (quitting || count(WAITING) >= YC_ERRANDS_QUEUE || !yc_errand_pick(&agent, &model, &effort)) { free(agent); free(model); free(effort); return false; }
+    batch *b = calloc(1, sizeof *b);
+    if (!b) abort();
+    b->id = ++last_batch;
+    b->from = home->id;
+    b->until = yb_now() + secs("YCODE_ERRANDS_SECS", YC_ERRANDS_SECONDS);
+    b->back = back;
+    b->bot = bot;
+    b->next = batches;
+    batches = b;
+    add_one(home, b, &(yc_errand_ask){ .kind = YC_ERRAND_LOOK, .question = prompt }, &(look_ask){ title, prompt, folder, seconds, tokens }, agent, model, effort);
+    b->left = 1;
+    ST.sent++;
+    ST.batches++;
+    free(agent); free(model); free(effort);
+    yc_prune_children(home->id);
+    yc_emit_summary(home);
+    kick();
+    return true;
 }
 
 /* ---- back ---- */
@@ -348,14 +381,16 @@ static void over(yc_thread *x, int how, const char *why) {
         f->back = true;
         f->said = said(x, how != FOUND, &cut);
         f->why = how == FAILED ? yb_strdup(why ? why : "") : NULL;
-        if (cut) {
+        if (b->back) f->tokens = yc_spent_tokens(&x->spent);
+        else if (cut) {
             ST.cut++;
             char *all = yb_printf("%s%s\n[Only %d KB of it are here; read_thread with thread_id %lld has it whole.]", how != FOUND ? "[\xe2\x80\xa6] " : "", f->said, (int)(YC_ERRAND_BACK >> 10), (long long)x->id);
             free(f->said);
             f->said = all;
         }
         b->left--;
-        if (!b->left && b->later && !quitting) deliver(b);
+        if (b->back) { b->back(b->bot, how, f->said, f->why, x->id, f->tokens); batch_free(b); }
+        else if (!b->left && b->later && !quitting) deliver(b);
         else if (!b->left) yc_mcp_poke();
     }
     yc_thread *from = yc_thread_get(x->parent);
@@ -395,6 +430,7 @@ void yc_errands_later(int64_t id) {
 void yc_errands_drop(int64_t id) {
     batch *b = batch_of(id);
     if (!b) return;
+    if (b->back) { for (yc_thread *x = CORE.threads; x; x = x->next) if (x->errand && x->errand->batch == id) { end_now(x, STOPPED); return; } }   /* (its bot hears of it) */
     batch_free(b);                     /* (first: what ends now has nowhere to go) */
     for (yc_thread *x = CORE.threads; x; x = x->next) if (x->errand && x->errand->batch == id) end_now(x, STOPPED);
 }
@@ -423,7 +459,7 @@ static void go(yc_thread *x) {
     errand *e = x->errand;
     e->state = RUNNING;
     e->began = yb_now();
-    e->until = e->began + secs("YCODE_ERRAND_SECS", YC_ERRAND_SECONDS);
+    e->until = e->began + secs("YCODE_ERRAND_SECS", e->seconds > 0 ? e->seconds : YC_ERRAND_SECONDS);
     int n = count(RUNNING);
     if (n > ST.running_peak) ST.running_peak = n;
     yc_set_status(x, TH_STARTING);     /* (its clock starts) */
@@ -439,7 +475,8 @@ static void on_tick(uv_timer_t *h) {
         if (!e) continue;
         if (e->state != ENDED) {
             const batch *b = batch_of(e->batch);
-            if ((e->state == RUNNING && now > e->until) || (b && now > b->until)) end_now(x, LATE);
+            bool much = e->most > 0 && e->state == RUNNING && yc_spent_tokens(&x->spent) > e->most;
+            if (much || (e->state == RUNNING && now > e->until) || (b && now > b->until)) end_now(x, LATE);
             else if (e->state == RUNNING && x->nitems != e->told_items) {   /* its steps, on the sender's bar */
                 e->told_items = x->nitems;
                 yc_thread *from = yc_thread_get(x->parent);

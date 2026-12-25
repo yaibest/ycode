@@ -1,5 +1,6 @@
 /* A bot's settings (batch 21, docs/design/bot/assistant.md BT8), in its page's panel: its name and avatar; who it is; what it runs
- * on; its permission; the projects it works in; who can reach it (its channels: botchannels.c, each change at once); more: a
+ * on; its permission; the projects it works in; who can reach it (its channels: botchannels.c, each change at once); whether it
+ * has a look by itself (BR7); more: a
  * run's caps, going on after a restart, the skills and MCP servers it is held to, and, when it has not full access, auto mode
  * and what is still asked. Save, outside the scroll, sends its record (CMD_ROLE, "bot:<n>"), its limits (CMD_BOT_LIMITS) and
  * its projects (CMD_BOT_PROJECTS). Changed elsewhere meanwhile (its agent in the header, itself): taken again unless edited. */
@@ -17,7 +18,7 @@
 
 typedef struct {
     rf_form f;
-    bool automatic, resume;
+    bool automatic, resume, look;
     int turns, minutes, tokens_k;
     char ask[ASK_CAP], mode[65];
     bool pj_all;
@@ -55,6 +56,7 @@ static char *limits_json(void) {
     }
     yyjson_mut_obj_add_val(d, o, "still_ask", ask);
     yyjson_mut_obj_add_bool(d, o, "resume", e->resume);
+    yyjson_mut_obj_add_bool(d, o, "look", e->look);
     yyjson_mut_obj_add_strcpy(d, o, "mode", e->mode);
     yyjson_mut_obj_add_int(d, o, "turns", e->turns);
     yyjson_mut_obj_add_int(d, o, "minutes", e->minutes);
@@ -96,6 +98,7 @@ static bool take(const ui_bot *b) {   /* the core's into the fields; false: its 
     size_t i, n, at = 0;
     e->automatic = yyjson_is_true(yyjson_obj_get(o, "auto"));
     e->resume = yyjson_is_true(yyjson_obj_get(o, "resume"));
+    e->look = yyjson_is_true(yyjson_obj_get(o, "look"));
     const char *m = yyjson_get_str(yyjson_obj_get(o, "mode"));
     yb_snprintf(e->mode, sizeof e->mode, "%s", m && strcmp(m, "full") ? m : "");   /* ("full": as none said) */
     e->turns = (int)yyjson_get_int(yyjson_obj_get(o, "turns"));
@@ -289,6 +292,9 @@ void ui_bot_settings(cui_ctx *ui, const ui_bot *b) {
             projects_field(ui);
             ui_bot_channels_section(ui, b->id);
             ui_bot_skills_section(ui, b);
+            rf_label(ui, TR_botlook_title);
+            switch_row(ui, "bs-look", TR_botlook_switch, &e->look);
+            kit_text(ui, TR(botlook_note), .small = true, .tone = KIT_TONE_DIM, .fill = true);
             if (rf_more(ui, "bs-more", &BS.more)) { more(ui, b); rf_more_end(ui); }
         }
     }
@@ -335,6 +341,7 @@ void ui_bot_settings_dialogs(cui_ctx *ui) {
 }
 
 /* self test */
+bool ui_bot_settings_test_look(int64_t bot, bool on) { if (BS.bot != bot) return false; BS.e.look = on; save(); return true; }
 void ui_bot_settings_test(bool more_open, bool auto_ask, bool del_ask) { BS.more = more_open; BS.auto_ask = auto_ask; BS.del_ask = del_ask; }
 void ui_bot_settings_test_bottom(void) { BS.test_scroll = 20; }
 bool ui_bot_settings_test_save(int64_t bot, const char *name, const char *persona) {   /* as if typed and saved; false: not shown yet */

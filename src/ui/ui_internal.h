@@ -1351,6 +1351,8 @@ void ui_bot_overview(cui_ctx *ui, const ui_bot *b);
 struct yyjson_val *ui_bot_home(int64_t bot);             /* RK_BOT_HOME's, read once a version; for this frame only; NULL not here yet */
 bool ui_bot_home_wait(cui_ctx *ui, int64_t bot, const char *id, int rows, float row_h);   /* its first look: placeholders, or why not (reswait.c) */
 void ui_bot_overview_test(int *waits, int *works, int *rows, double *ms);
+int ui_bot_look_test(int64_t bot, int *state, bool *looking, int64_t ids[5], const char *what[5], int64_t *thread);
+void ui_bot_look_test_do(int64_t bot, int op, int64_t id);
 bool ui_bot_test_automations(int64_t bot, int *n, int *runs, int *last_status);
 int64_t ui_bot_test_auto_id(int64_t bot, int i);
 bool ui_bot_test_auto_on(int64_t bot, int i);
@@ -1376,6 +1378,7 @@ void ui_bot_settings_open(int64_t bot);                  /* botpage.c: its page,
 void ui_bot_settings_test(bool more_open, bool auto_ask, bool del_ask);
 void ui_bot_settings_test_bottom(void);
 bool ui_bot_settings_test_save(int64_t bot, const char *name, const char *persona);
+bool ui_bot_settings_test_look(int64_t bot, bool on);
 void ui_bot_page_test_new_main(int64_t bot);
 char ui_bot_page_test_drew(void);
 int ui_bot_page_test_moving(void);                       /* frames its panel was on its way since asked */

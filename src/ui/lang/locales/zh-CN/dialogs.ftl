@@ -382,3 +382,23 @@ botskill-dialog-desc = 这不是你发起的轮次写的。请看完再决定：
 botskill-cut = 文件比这更长：只显示了前 256 KB。
 botskill-not-taken = 没有收：{ $name }。{ $why }
 botskill-phone = 请在电脑上看过全文再同意。
+
+# bot 自己看一看（docs/design/bot/reach.md BR7）
+botlook-title = 建议
+botlook-switch = 自己看一看
+botlook-note = 工作日 9 点到 19 点，每四小时派一个只能读的 agent 看看放着的东西：没人看过的结果、没合并的活、失败的运行。最多提五条建议，放在概览里；你点头之前什么也不做。没有变化就不派 agent。用的是 Claude Code 或 Codex；Codex 还能读到 bot 文件夹以外的文件。
+botlook-now = 现在看看
+botlook-looking = 正在看…
+botlook-never = 还没有看过。
+botlook-done = { $when } 看过。
+botlook-nothing = { $when } 看过：没有值得做的。
+botlook-same = { $when } 看过：和上次相比没有变化。
+botlook-late = { $when } 那次看得太久，已结束。
+botlook-stopped = { $when } 那次被停止了。
+botlook-failed = { $when } 那次没成功：{ $why }
+botlook-no-home = 它还没有对话。先和它说句话。
+botlook-no-agent = 看一看要用 Claude Code 或 Codex，这里没有装好并启用的。
+botlook-go = 去做
+botlook-no = 不需要
+botlook-at = 它怎么看的
+botlook-tokens = { $n } token

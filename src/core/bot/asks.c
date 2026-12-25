@@ -20,7 +20,6 @@
 #define YC_ASKS_THREAD 3            /* questions open a conversation; past it refused, the bot told */
 #define YC_ASKS_BOT 20              /* ... a bot */
 #define YC_ASK_AUTOS_BOT 16         /* automations waiting a bot; past it refused */
-#define YC_ASK_DAYS 14
 #define YC_ASK_ANSWER_MAX (8u << 10)   /* an answer's bytes; past it cut */
 #define ANSWER_HEAD "[ycode: your owner answers what you asked them"   /* the answer's message begins so (yc_asks_owner_spoke tells it by that) */
 

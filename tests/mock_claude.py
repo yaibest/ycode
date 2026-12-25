@@ -588,12 +588,29 @@ def errand(text):   # plan 26 (LOOK): sent to find something out: how it was sta
     if "MOCK-LONG" in q: say("\u4e2d\u6587" * 5000)
     return ""
 
+def look_around(text):   # what it was told written down; the same two suggestions each time, a third once told what was answered.
+    # The file mock-look-wait there: it goes on till it is stopped
+    at = os.environ["YCODE_DATA_DIR"]
+    with open(os.path.join(at, "mock-looks"), "a", encoding="utf-8") as f:
+        f.write(json.dumps({"argv": sys.argv[1:], "cwd": os.getcwd().replace(os.sep, "/"), "mcp": sorted(mcp_servers()), "text": text}) + "\n")
+    tu = "toolu_l_" + uuid.uuid4().hex[:8]
+    assistant([{"type": "tool_use", "id": tu, "name": "Read", "input": {"file_path": "MEMORY.md"}}])
+    tool_result(tu, "1 # Memory")
+    if os.path.exists(os.path.join(at, "mock-look-wait")) and INTERRUPT.wait(60): return None
+    out = [{"do": "Merge the branch ycode/crash-fix of demo", "why": "Its two commits are not in main, and nobody looked at the result since Tuesday."},
+           {"do": "Tidy the notes about the release", "why": "Three of them say the same thing in other words."}]
+    if "The owner did not want these" in text:
+        out.append({"do": "Answer the question of the nightly check", "why": "It expires tomorrow."})
+    say("Here it is:\n" + json.dumps(out, ensure_ascii=False))
+    return ""
+
 def turn(text):
-    if text.startswith("Another agent sent you to find something out."):   # (in a thread of its own: it may ask, and be stopped)
+    look = text.startswith("You look around for ")   # plan 29 BR7 (BOTLOOK)
+    if look or text.startswith("Another agent sent you to find something out."):   # (in a thread of its own: it may ask, and be stopped)
         def run():
             send({"type": "system", "subtype": "init", "session_id": SESSION, "model": MODEL_ARG if MODEL_ARG != "-" else DEFAULT_MODEL,
                   "permissionMode": "default", "cwd": os.getcwd(), "slash_commands": ["compact"], "tools": ["Read"]})
-            why = errand(text)
+            why = look_around(text) if look else errand(text)
             send({"type": "result", "subtype": "success" if why == "" else "error_during_execution", "is_error": why != "", "session_id": SESSION,
                   "result": why or "", "errors": [] if why is not None else ["[ede_diagnostic] stop_reason=tool_use"], "total_cost_usd": 0.001,
                   "usage": {"input_tokens": 1200, "output_tokens": 80},

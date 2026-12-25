@@ -437,9 +437,15 @@ enum {
     CMD_BOT_PACK,          /* plan 29 BR6 (core/bot/botmove.c): a bot moved to another computer, the window between the two cores: seq the client's
                               (EV_BOT_PACK), i1 YC_BOTPACK_OUT ver the bot; YC_BOTPACK_IN blob what the other core gave: made here (bots turned
                               on when they are off: it is the person's doing) */
+    CMD_BOT_LOOK,          /* plan 29 BR7 (core/bot/look.c): ver the bot, i1 YC_LOOK_*: NOW it has a look (nothing new since the last: nobody is
+                              sent); GO, NO thread one of its suggestions (RK_BOT_HOME): to its main conversation as the owner's words; not wanted */
     CMD_KINDS              /* not a kind: the count, for proto/route.c's scope table */
 };
 
+enum { YC_LOOK_NOW, YC_LOOK_GO, YC_LOOK_NO };   /* CMD_BOT_LOOK */
+/* a bot's last look, how it went (RK_BOT_HOME's look.state): suggested (maybe nothing); nothing new, nobody sent; not come to its end:
+ * its time or tokens, an error (note), stopped by the person; no main conversation yet; no agent that can only read (Claude Code, Codex) */
+enum { YC_LOOKED_DONE, YC_LOOKED_SAME, YC_LOOKED_LATE, YC_LOOKED_FAILED, YC_LOOKED_STOPPED, YC_LOOKED_NO_HOME, YC_LOOKED_NO_AGENT };
 enum { YC_BOTPACK_FAILED, YC_BOTPACK_OUT, YC_BOTPACK_IN };   /* CMD_BOT_PACK, EV_BOT_PACK */
 
 /* an automation's run (RK_BOT's status, bot_runs.status): going; done; its turn failed or was stopped; missed (past its
@@ -780,7 +786,9 @@ enum {
                           fails, permission}], asks: [{id, kind (YC_ASK_*), thread, question, detail, options, payload, state (YC_ASKED_*), answer,
                           created, answered}] (the open ones first), memory: [{id, at, label, line, text, kind}] (lines waiting), waits: [threads
                           with a request: EV_SUMMARY's ask], doing: [threads working], recent: [{at, kind (0 a run, 1 a memory change, 2 work
-                          sent out), title, status, thread, note, times, added, removed}] (newest first, 100)} */
+                          sent out), title, status, thread, note, times, added, removed}] (newest first, 100), look: {at, state (YC_LOOKED_*), note, tokens, thread
+                          (what it looked at)} (its last look, none without), looking (one is on its way), looks (it has them by itself), suggestions: [{id, what, why}]
+                          (oldest first)} */
     RK_SERVERS,        /* plan 22 (core/ssh/servers.c): JSON {servers: [{id, name, alias, login, auth, key, jump (its name), group, tag, level,
                           projects (how many), last_at, password (one is in memory), test (YC_SRV_TEST_*)}], machine, broken (the file
                           could not be read: left alone)}, by group and name */

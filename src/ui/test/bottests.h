@@ -14,4 +14,6 @@ void data_file(const char *name, const char *text);     /* written in the data f
 bool selftest_bot_channels(void);
 /* bottests_move.c: BOTMOVE */
 bool selftest_bot_move(void);
+/* bottests_look.c: BOTLOOK, BOTLOOKREAL */
+bool selftest_bot_look(void);
 #endif
