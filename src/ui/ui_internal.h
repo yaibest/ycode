@@ -135,7 +135,7 @@
  *     tree.c      a layout's geometry as data (tree.h), built each frame; presets.c has A's and C's trees
  *     (split.c, stack.c: ykit's: ykit/split.h, ykit/stack.h)
  *   test/         selftest.c (YCODE_SELFTEST*), bench.c (YCODE_BENCH), record.c (YCODE_RECORD: frames for a video),
- *                 scenes.c (YCODE_SCENE: the website's scenes), bottests.c (the bots' self tests of batch 21),
+ *                 scenes.c (YCODE_SCENE: the website's scenes), bottests.c (the bots' self tests; bottests_chan.c: their channels'),
  *                 spacetests.c (the spaces' of batch 23), owntests.c (batch 25's: ycode's own tools), treetests.c (an agent's worktrees),
  *                 looktests.c (batch 26's: agents sent to find something out)
  *

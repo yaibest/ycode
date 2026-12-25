@@ -276,7 +276,7 @@ Codex 每在一个新文件夹开线程，会自己往 `~/.codex/config.toml` �
 - `YCODE_NO_TRAY=1`：`ycode --core` 不带托盘（纯 core，有 `YC_CORE_LINGER` 空闲退出）。`tests/run.sh` 全局导出它，免得测试在菜单栏里放图标、socket 场景的 core 也照旧随窗口退出（`YCODE_CORE_LINGER=0`）；自测和基准的窗口自己也设它（除非有 `YCODE_TRAY_TEST`），它拉起的 core 继承。
 - `YCODE_TRAY_TEST=<文件>`：常驻进程的托盘不建图标，见 `docs/bots.md`；这时它要开的窗口不真的启动，只记 `open: <参数>`。`YCODE_TRAY_NO_REOPEN=1`：窗口异常退出后不自动重开。
 - `YCODE_CLIENT_STUCK=<秒>`：core 判“窗口无响应”的两个阈值（没有帧 20 s、事件等了 30 s）都改成它；`YCODE_LINK_PING_MS`：窗口 ping 的间隔（默认 5000）。
-- `tests/mock_feishu.py <目录>`：假的飞书（登记应用、令牌、长连接、发消息），自测 BOTFS 用；要它推什么写进 `fs-inbox.jsonl`，收到的在 `fs-sent.jsonl`、`fs-acks.jsonl`。
+- `tests/mock_feishu.py <目录>`：假的飞书（登记应用、令牌、长连接、发消息和卡片、上传下载），自测 BOTFS、BOTFSCARD 用；要它推什么写进 `fs-inbox.jsonl`，收到的在 `fs-sent.jsonl`、`fs-acks.jsonl`。
 - `YCODE_CHAN_TEST=1`：多一种只给测试用的渠道（`core/bot/ch_test.c`，对着 `tests/mock_channel.py`）。`YCODE_BOT_TICK=<秒>`：隔多久看一次自动化；`YCODE_RUN_SECS=<秒>`：一次运行的时间上限。bot 的场景和手动的真实 agent 场景（BOTREAL、BOTWATCH、BOTMEET）见 `docs/bots.md` 的“自测”。
 - `YCODE_SINGLE_INSTANCE=1`：自测里也做单实例（默认自测不做）。
 - 场景（`run.sh` 里 TRAY 后面，组 24）：TRAY（常驻进程的托盘和一个套接字窗口并存）；TRAYLOST（会话在跑时窗口把自己 SIGKILL：菜单出警告和那一行、通知、只自动重开一次；点“重新打开”；再来一个窗口清掉警告并“完全退出”，`core.pid` 的进程不在了）；TRAYHANG（UI 线程卡 4.5 s，托盘先报 `stuck=1` 再报 `stuck=0`）；SINGLE（第一个窗口拿着锁，第二个 `ycode --open-settings` 立刻以 0 退出，第一个收到 `EV_RAISE` 并打开设置）。⌘Q 本身（`cui_app_quit_asked`）没有自测覆盖：隐藏窗口的自测里发不出应用级的退出，走的是同一个 `ui_quit_all`。

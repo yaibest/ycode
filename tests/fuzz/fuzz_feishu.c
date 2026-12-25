@@ -1,7 +1,7 @@
 /* The Feishu channel (core/bot/ch_feishu.c) and getting its app by scanning (ch_feishu_sign.c): any bytes as a sequence of
  * inputs, each a byte that picks it, two of length and that much body. No crash, no leak, no hang; every action's strings are
  * there, no more than an input may give, and the addresses asked for are the platform's own. */
-#include "core/bot/channel.h"
+#include "core/bot/ch_feishu.h"
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -12,6 +12,8 @@ static void check(const yc_ch_out *o) {
         const yc_ch_action *a = &o->a[i];
         if (a->kind == YC_CHA_HTTP && (!a->url || !a->method || strncmp(a->url, "https://open.feishu.cn/", 23) * strncmp(a->url, "https://accounts.feishu.cn/", 27) *
                                        strncmp(a->url, "https://accounts.larksuite.com/", 31) || strpbrk(a->url, " \r\n") || (a->auth && strpbrk(a->auth, "\r\n")))) abort();
+        if (a->kind == YC_CHA_HTTP && a->file && !a->boundary != !a->tail) abort();
+        if (a->kind == YC_CHA_EVENT && (a->ev.nfiles > YC_CH_FILES_MAX || (a->ev.nfiles && (!a->ev.file[a->ev.nfiles - 1].name || !a->ev.file[a->ev.nfiles - 1].ref)))) abort();
         if (a->kind == YC_CHA_EVENT && (!a->ev.key || !a->ev.text || !a->ev.ref || !a->ev.from_id || !a->ev.from_name || !a->ev.place || strlen(a->ev.text) > YC_CH_TEXT_MAX)) abort();
         if (a->kind == YC_CHA_WS_OPEN && (!a->url || strncmp(a->url, "wss://", 6))) abort();
         if (a->kind == YC_CHA_WS_SEND && !a->body) abort();
@@ -57,11 +59,19 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
         switch (k & 7) {
         case 0: in.kind = YC_CHI_WS_MESSAGE; break;
         case 1: in.kind = YC_CHI_HTTP_DONE; break;
-        case 2: in.kind = YC_CHI_HTTP_DONE; in.id += 16; break;
+        case 2: in.kind = YC_CHI_HTTP_DONE; in.id = (k & 32) ? -in.id : 16 + (int64_t)(body[0] & 63); break;
         case 3: in.kind = YC_CHI_SEND_REPLY; break;
         case 4: in.kind = YC_CHI_SEND_PROMPT; in.options = OPTS; in.noptions = 3; break;
         case 5: in.kind = YC_CHI_TIMER; in.id &= 1; break;
-        case 6: in.kind = YC_CHI_WS_MESSAGE; break;
+        case 6: {   /* a file either way; and an answer's Markdown: nobody called with it, whatever it says */
+            in.kind = (k & 16) ? YC_CHI_FETCH : YC_CHI_SEND_FILE;
+            in.ref = (k & 64) ? body : (k & 16) ? "p:om_1:img_1" : "m:om_1";
+            in.name = body; in.picture = (k & 32) != 0; in.size = n; in.boundary = "b";
+            char *m = yc_feishu_markdown(body);
+            for (const char *q = m; (q = strchr(q, '<')); q++) if ((q[1] | 32) == 'a' && (q[2] | 32) == 't') abort();
+            free(m);
+            break;
+        }
         default: in.kind = (k & 8) ? YC_CHI_WS_OPEN : (k & 16) ? YC_CHI_WS_CLOSED : YC_CHI_STOP; break;
         }
         feed(sign, st, in);

@@ -1,6 +1,7 @@
 /* The bots' self tests of batch 21 (docs/design/bot/assistant.md BT14; tests/run.sh runs each): one a variable
  * YCODE_SELFTEST_<NAME>, as selftest.c's own, which calls selftest_bots each frame. Mock agents only. */
 #include "ui/ui_internal.h"
+#include "ui/test/bottests.h"
 #include "ui/test/selftest.h"
 #include "ui/views/roleform.h"
 #include "client/owntool.h"
@@ -16,12 +17,12 @@
 
 const ui_config *ui_test_config(const ui_thread *t, const char *category);   /* selftest.c */
 
-static const ui_bot *bot_named(const char *name) {
+const ui_bot *bot_named(const char *name) {
     for (int i = 0; i < M.nbots; i++) if (M.bots[i].name && !strcmp(M.bots[i].name, name)) return &M.bots[i];
     return NULL;
 }
 
-static ui_thread *titled(int64_t project, const char *part) {   /* the latest of a project whose title has part */
+ui_thread *titled(int64_t project, const char *part) {   /* the latest of a project whose title has part */
     ui_thread *got = NULL;
     for (int i = 0; i < M.nthreads; i++) {
         ui_thread *t = M.threads[i];
@@ -35,7 +36,7 @@ static ui_thread *driven_by(int64_t root) {
     return NULL;
 }
 
-static bool says(const ui_thread *t, int kind, const char *s) {   /* an item of that kind (0 any) has s in its text */
+bool says(const ui_thread *t, int kind, const char *s) {   /* an item of that kind (0 any) has s in its text */
     for (int i = 0; t && i < t->nitems; i++)
         if ((!kind || t->items[i].kind == kind) && t->items[i].loaded && t->items[i].text.p && strstr(t->items[i].text.p, s)) return true;
     return false;
@@ -51,9 +52,9 @@ static bool mode_is(ui_thread *t, const char *mode) {
     return c && c->current && !strcmp(c->current, mode);
 }
 
-static void look_at(const ui_thread *t) { if (t && M.selected != t->id) ui_select_thread(t->id); }
+void look_at(const ui_thread *t) { if (t && M.selected != t->id) ui_select_thread(t->id); }
 
-static void ask_home(int64_t project, const char *agent, const char *text, bool home) {
+void ask_home(int64_t project, const char *agent, const char *text, bool home) {
     yc_msg *m = yc_msg_new(CMD_NEW_THREAD);
     m->project = project;
     m->s1 = yb_strdup(agent);
@@ -770,302 +771,6 @@ static bool meet_test(void) {
     return true;
 }
 
-/* BOTCHAN (BT11), against tests/mock_channel.py: the self tests' own channel, which has what Telegram has not (two secrets,
- * settings that are none, people whose private chat is not their id), set up in the form the settings draw from its
- * description. Its owner confirmed; what the bot asks in a conversation of its own goes to the owner's private chat, there
- * a button and a reply to the question answer it; a stranger's press told so in theirs; a placeholder in a message is not
- * a secret; a room answered as the switch says. BOTCHAN=2, after a restart: it is on again with what was kept */
-static char *ct_read(const char *name) {
-    char *p = yb_printf("%s/%s", getenv("YCODE_DATA_DIR"), name);
-    size_t n = 0;
-    char *s = yb_fs_read(p, 64u << 20, &n);
-    for (size_t i = 0; s && i < n; i++) if (!s[i]) s[i] = ' ';   /* (the database: searched as text) */
-    free(p);
-    return s;
-}
-
-static int sent_in(const char *file, const char *to, const char *part, char *msg, size_t cap) {   /* how many lines sent there with part in them; msg: the message the first became */
-    char *s = ct_read(file);
-    char *want = yb_printf("\"to\": \"%s\"", to);
-    int got = 0;
-    for (char *l = s, *e; l && *l; l = e) {
-        e = strchr(l, '\n');
-        if (e) *e++ = 0; else e = l + strlen(l);
-        if (!strstr(l, want) || !strstr(l, part) || got++) continue;
-        const char *m = strstr(l, "\"msg\": \"");
-        if (msg && m) yb_snprintf(msg, cap, "%.*s", (int)strcspn(m + 8, "\""), m + 8);
-    }
-    free(s); free(want);
-    return got;
-}
-
-static bool ct_sent(const char *to, const char *part, char *msg, size_t cap) { return sent_in("ct-sent.jsonl", to, part, msg, cap) > 0; }
-
-static void line_in(const char *file, const char *json) {
-    char *p = yb_printf("%s/%s", getenv("YCODE_DATA_DIR"), file);
-    FILE *f = fopen(p, "a");
-    if (f) { fprintf(f, "%s\n", json); fclose(f); }
-    free(p);
-}
-static void ct_in(const char *json) { line_in("ct-inbox.jsonl", json); }
-
-static bool chan_test(void) {
-    static int phase, form, kept, paired, addressed, pressed, stranger, quoted, literal, room, replied;
-    static int64_t bid, bp;
-    static double at;
-    static const char *const VALUES[] = { "the-app", "pa\"ss\\word{}", "[Caller]", "1" };
-    const ui_bot *bot = bot_named("Caller");
-    int nch = 0, pend = 0, reqs = 0, mems = 0;
-    if (bid) ui_bot_channels_test(bid, &nch, &pend, &reqs, &mems);
-    if (atoi(getenv("YCODE_SELFTEST_BOTCHAN")) == 2 && phase == 0) phase = 100;
-    char line[400], msg[64] = "";
-    switch (phase) {
-    case 0:
-        ui_bot_test_create("Caller", "mock-claude", "You call.");
-        phase = 1; break;
-    case 1:
-        if (STILL_WAITING(!bot || bot->project <= 0 || !model_project(bot->project), at, 20)) return true;
-        bid = bot ? bot->id : 0; bp = bot ? bot->project : 0;
-        ui_bot_settings_open(bid);
-        phase = 2; break;
-    case 2:
-        if (STILL_WAITING(!ui_bot_channels_test_new("test", VALUES, false), at, 10)) return true;
-        ui_bot_settings_test_bottom();
-        if (yb_now() - at < 1.2) return true;
-        selftest_shot("bot-channel-form");
-        phase = 3; break;
-    case 3:
-        if (selftest_shooting()) return true;
-        form = ui_bot_channels_test_new("test", VALUES, true);
-        ct_in("{\"n\":1,\"user\":\"u7\",\"name\":\"Owner\",\"dm\":\"line-70\",\"msg\":\"a1\",\"text\":\"quick first contact\"}");
-        phase = 4; break;
-    case 4: {
-        if (STILL_WAITING(!pend || !ct_sent("line-70#a1", "no owner yet", NULL, 0), at, 20)) return true;
-        char *b = ct_read("bots.json"), *db = ct_read("state.sqlite"), *wal = ct_read("state.sqlite-wal");
-        kept = b && strstr(b, "\"app_id\": \"the-app\"") && strstr(b, "\"app_secret\"") && db && !strstr(db, "ss\\word") && !strstr(db, "the-app") &&
-               (!wal || (!strstr(wal, "ss\\word") && !strstr(wal, "the-app")));
-        free(b); free(db); free(wal);
-        paired = pend;
-        ui_bot_channels_test_confirm();
-        phase = 5; break;
-    }
-    case 5:
-        if (STILL_WAITING(pend, at, 10)) return true;
-        ask_home(bp, "mock-claude", "bot tools: [[\"ask_owner\",{\"question\":\"Which colour?\"}],[\"ask_owner\",{\"question\":\"Which branch?\",\"options\":[\"main\",\"next\"]}]]", true);
-        phase = 6; break;
-    case 6: {   /* to its owner's chat, not to their id; a stranger presses, then the owner; the owner replies to the other */
-        if (STILL_WAITING(!ct_sent("line-70", "Which colour?", msg, sizeof msg) || !ct_sent("line-70", "\"buttons\": [\"main\", \"next\"]", NULL, 0), at, 30)) return true;
-        addressed = ct_sent("line-70", "[Caller] ", NULL, 0) && !ct_sent("u7", "", NULL, 0);
-        char *s = ct_read("ct-sent.jsonl");
-        const char *q = s ? strstr(s, "\"ask\": ") : NULL;
-        long long ask = q ? atoll(q + 7) : 0;
-        free(s);
-        yb_snprintf(line, sizeof line, "{\"n\":2,\"user\":\"u9\",\"dm\":\"line-90\",\"press\":{\"id\":%lld,\"choice\":1}}", ask);
-        ct_in(line);
-        yb_snprintf(line, sizeof line, "{\"n\":3,\"user\":\"u7\",\"dm\":\"line-70\",\"press\":{\"id\":%lld,\"choice\":0}}", ask);
-        ct_in(line);
-        yb_snprintf(line, sizeof line, "{\"n\":4,\"user\":\"u7\",\"name\":\"Owner\",\"dm\":\"line-70\",\"msg\":\"a2\",\"quotes\":\"%s\",\"text\":\"quick, the blue one\"}", msg);
-        ct_in(line);
-        phase = 7; break;
-    }
-    case 7: {
-        ui_thread *t = bot ? model_thread(bot->home_thread) : NULL;
-        look_at(t);
-        bool all = says(t, IT_USER, "Which branch?\")]\n\nmain") && says(t, IT_USER, "Which colour?\")]\n\nquick, the blue one") && ct_sent("line-90", "Only the owner", NULL, 0);
-        if (STILL_WAITING(!all || ui_thread_busy(t) || !ct_sent("line-70#a2", "Passed on", NULL, 0), at, 30)) return true;
-        pressed = says(t, IT_USER, "Which branch?\")]\n\nmain") && ct_sent("line-70", "\u2192 main", NULL, 0);
-        stranger = ct_sent("line-90", "Only the owner", NULL, 0);
-        quoted = says(t, IT_USER, "Which colour?\")]\n\nquick, the blue one") && bot && !bot->waiting;
-        ct_in("{\"n\":5,\"user\":\"u7\",\"name\":\"Owner\",\"dm\":\"line-70\",\"msg\":\"a3\",\"text\":\"reply ops: say {secret:app_secret}\"}");
-        ct_in("{\"n\":6,\"user\":\"u7\",\"name\":\"Owner\",\"dm\":\"line-70\",\"room\":\"room-1\",\"named\":true,\"msg\":\"g1\",\"text\":\"quick in the room\"}");
-        phase = 8; break;
-    }
-    case 8: {
-        if (STILL_WAITING(!ct_sent("line-70#a3", "replied: Sent.", NULL, 0) || !ct_sent("room-1#g1", "", NULL, 0), at, 30)) return true;
-        char *s = ct_read("ct-sent.jsonl");
-        literal = ct_sent("line-70#a3", "{secret:app_secret}", NULL, 0) && s && !strstr(s, "word{}");
-        free(s);
-        room = ct_sent("room-1#g1", "", NULL, 0);
-        phase = 81; break;
-    }
-    case 81: {   /* plan 25 OT9: the reply's row says where it went. Its conversation: the bot's, one after another (only one looked at has its items here) */
-        static int nth;
-        static double from;
-        ui_thread *t = NULL;
-        for (int k = 0, i = 0; k < M.nthreads && !t; k++) if (M.threads[k]->project == bp && i++ == nth) t = M.threads[k];
-        if (!from) from = yb_now();
-        if (ui_bot_page_panel_open()) ui_bot_page_toggle();   /* its settings, still open from the card above, cover the conversation at this width: nothing drawn, no items */
-        look_at(t);
-        for (int i = 0; t && i < t->nitems; i++)
-            if (t->items[i].own == YC_OWN_REPLY && !replied) {
-                const char *said = ui_chat_test_phrase(&t->items[i]);
-                replied = !strncmp(said, "Replied on ", 11) && strstr(said, " say {secret:");
-                if (!replied) fprintf(stderr, "selftest: botchan the reply's row: %s\n", said);
-            }
-        if (t && !replied) { if (yb_now() - from > 1.5) { nth++; from = yb_now(); } return true; }
-        ui_bot_settings_open(bid);
-        at = yb_now(); phase = 9; break;
-    }
-    case 9:
-        ui_bot_settings_test_bottom();
-        if (yb_now() - at < 1.0) return true;
-        selftest_shot("bot-channel-card");
-        phase = 10; break;
-    case 10:
-        if (selftest_shooting()) return true;
-        fprintf(stderr, "selftest: botchan form=%d kept=%d paired=%d addressed=%d pressed=%d stranger=%d quoted=%d literal=%d room=%d replied=%d\n",
-                form, kept, paired, addressed, pressed, stranger, quoted, literal, room, replied);
-        phase = 200; break;
-    case 100:
-        if (STILL_WAITING(!bot, at, 20)) return true;
-        ct_in("{\"n\":7,\"user\":\"u7\",\"name\":\"Owner\",\"dm\":\"line-70\",\"msg\":\"b1\",\"text\":\"quick once more\"}");
-        phase = 101; break;
-    case 101: {
-        if (STILL_WAITING(!ct_sent("line-70#b1", "[Caller] ", NULL, 0), at, 40)) return true;
-        fprintf(stderr, "selftest: botchan again=%d\n", ct_sent("line-70#b1", "[Caller] ", NULL, 0));
-        phase = 200; break;
-    }
-    default: selftest_done("YCODE_SELFTEST_BOTCHAN"); return true;
-    }
-    at = yb_now();
-    return true;
-}
-
-/* BOTFS (plan 29 BR5), against tests/mock_feishu.py: a channel set up by scanning a code (let go of once, then agreed to), its
- * form gone and its secret in bots.json alone; whoever scanned greeted, and the owner with their first message, nothing confirmed;
- * a stranger told no; a group's message only when it names the bot, that one in three pieces; one sent twice answered once; what
- * could not go at first (too many now; the token no longer one) goes later; the connection cut: made again; every event answered
- * as got; at last a wrong secret, tried once */
-static int fs_sent(const char *to, const char *part) { return sent_in("fs-sent.jsonl", to, part, NULL, 0); }
-
-static void fs_in(const char *from, const char *msg, bool group, bool named, const char *text, const char *more) {
-    char *l = yb_printf("{\"event\":{\"schema\":\"2.0\",\"header\":{\"event_id\":\"e-%s\",\"event_type\":\"im.message.receive_v1\"},\"event\":{"
-                        "\"sender\":{\"sender_id\":{\"open_id\":\"%s\"},\"sender_type\":\"user\"},\"message\":{\"message_id\":\"%s\",\"create_time\":\"0\",\"chat_id\":\"oc_%s\","
-                        "\"chat_type\":\"%s\",\"message_type\":\"text\",\"content\":\"{\\\"text\\\":\\\"%s%s\\\"}\"%s}}}%s}",
-                        msg, from, msg, group ? "group" : from, group ? "group" : "p2p", named ? "@_user_1 " : "", text,
-                        named ? ",\"mentions\":[{\"key\":\"@_user_1\",\"id\":{\"open_id\":\"ou_the_bot\"},\"name\":\"mock\"}]" : "", more);
-    line_in("fs-inbox.jsonl", l);
-    free(l);
-}
-
-static int times_in(const char *file, const char *part) {
-    char *s = ct_read(file);
-    int n = 0;
-    for (const char *p = s; p && (p = strstr(p, part)); p += strlen(part)) n++;
-    free(s);
-    return n;
-}
-
-static bool feishu_test(void) {
-    static int phase, shown, let_go, kept, greeted, owner, refused, group, once, later, again, acked, bad, asked;
-    static int64_t bid;
-    static double at;
-    static const char *const WRONG[] = { "cli_mock", "not-it", "0" };
-    const ui_bot *bot = bot_named("Lark");
-    int nch = 0, pend = 0, reqs = 0, mems = 0, modules = 0;
-    if (bid) ui_bot_channels_test(bid, &nch, &pend, &reqs, &mems);
-    const char *sign = ui_bot_channels_test_signing(&modules);
-    switch (phase) {
-    case 0:
-        ui_bot_test_create("Lark", "mock-claude", "You answer.");
-        phase = 1; break;
-    case 1:
-        if (STILL_WAITING(!bot || bot->project <= 0 || !model_project(bot->project), at, 20)) return true;
-        bid = bot ? bot->id : 0;
-        ui_bot_settings_open(bid);
-        phase = 2; break;
-    case 2:
-        if (yb_now() - at < 0.8) return true;
-        ui_bot_channels_test_sign("feishu", 2);
-        phase = 3; break;
-    case 3:
-        if (STILL_WAITING(strcmp(sign, "show"), at, 15)) return true;
-        ui_bot_settings_test_bottom();
-        if (yb_now() - at < 1.5) return true;
-        shown = modules > 0;
-        selftest_shot("bot-channel-sign");
-        phase = 4; break;
-    case 4:
-        if (selftest_shooting()) return true;
-        ui_bot_channels_test_sign("feishu", 3);
-        phase = 5; break;
-    case 5:
-        if (STILL_WAITING(*sign, at, 10)) return true;
-        let_go = !*sign && !nch;
-        ui_bot_channels_test_sign("feishu", 2);
-        phase = 6; break;
-    case 6:
-        if (STILL_WAITING(strcmp(sign, "show"), at, 15)) return true;
-        line_in("fs-scan", "yes");
-        phase = 7; break;
-    case 7: {
-        if (STILL_WAITING(ui_bot_channels_test_state() != YC_CH_CONNECTED || !fs_sent("u:ou_owner", "Connected"), at, 20)) return true;
-        char *b = ct_read("bots.json"), *db = ct_read("state.sqlite"), *wal = ct_read("state.sqlite-wal");
-        kept = !*sign && nch == 1 && b && strstr(b, "secret\\\\1") && db && !strstr(db, "secret\\") && (!wal || !strstr(wal, "secret\\"));
-        free(b); free(db); free(wal);
-        greeted = fs_sent("u:ou_owner", "Connected") == 1;
-        fs_in("ou_owner", "om_p1", false, false, "quick hello", "");
-        phase = 8; break;
-    }
-    case 8:   /* (each answered before the next of its place: one answer is to what was said last) */
-        if (STILL_WAITING(!fs_sent("m:om_p1", ""), at, 30)) return true;
-        fs_in("ou_other", "om_s1", false, false, "quick let me in", "");
-        fs_in("ou_owner", "om_g1", true, false, "quick not for you", "");
-        fs_in("ou_owner", "om_g2", true, true, "quick in the group", ",\"parts\":3");
-        fs_in("ou_owner", "om_p2", false, false, "quick twice", ",\"twice\":true");
-        phase = 81; break;
-    case 81:
-        if (STILL_WAITING(!fs_sent("m:om_g2", "") || !fs_sent("m:om_p2", "") || !fs_sent("m:om_s1", ""), at, 30)) return true;
-        fs_in("ou_owner", "om_p3", false, false, "reply ops: say BUSY", "");
-        phase = 82; break;
-    case 82:
-        if (STILL_WAITING(!fs_sent("m:om_p3", "replied"), at, 20)) return true;
-        fs_in("ou_owner", "om_p4", false, false, "reply ops: say STALE", "");
-        phase = 83; break;
-    case 83:
-        if (STILL_WAITING(!fs_sent("m:om_p3", "say BUSY") || !fs_sent("m:om_p4", "say STALE"), at, 60)) return true;
-        owner = fs_sent("m:om_p1", "") == 1 && !pend;
-        refused = fs_sent("m:om_s1", "only its owner") == 1 && reqs == 1;
-        group = fs_sent("m:om_g2", "") == 1 && !fs_sent("m:om_g1", "");
-        once = fs_sent("m:om_p2", "") == 1;
-        later = fs_sent("m:om_p3", "say BUSY") == 1 && fs_sent("m:om_p4", "say STALE") == 1 && times_in("fs-asked", "tenant_access_token") >= 2;
-        acked = times_in("fs-acks.jsonl", "\"code\": 200, \"same\": true") == 8 && !times_in("fs-acks.jsonl", "\"same\": false") && times_in("fs-acks.jsonl", "\"ping\": 77") >= 1;
-        asked = times_in("fs-asked", "/ws\n");
-        line_in("fs-inbox.jsonl", "{\"drop\":true}");
-        fs_in("ou_owner", "om_p5", false, false, "quick after that", "");
-        phase = 9; break;
-    case 9:
-        if (STILL_WAITING(!fs_sent("m:om_p5", ""), at, 40)) return true;
-        again = fs_sent("m:om_p5", "") == 1 && times_in("fs-asked", "/ws\n") == asked + 1 && ui_bot_channels_test_state() == YC_CH_CONNECTED;
-        ui_bot_settings_test_bottom();
-        phase = 10; break;
-    case 10:
-        if (yb_now() - at < 1.0) return true;
-        selftest_shot("bot-channel-feishu");
-        phase = 11; break;
-    case 11:   /* by hand, with a wrong secret: a second one, then the first in the list */
-        if (selftest_shooting()) return true;
-        asked = times_in("fs-asked", "tenant_access_token");
-        ui_bot_channels_test_new("feishu", WRONG, true);
-        phase = 12; break;
-    case 12:
-        if (STILL_WAITING(nch != 2 || ui_bot_channels_test_state() != YC_CH_BAD_CREDENTIALS, at, 15)) return true;
-        ui_bot_settings_test_bottom();
-        if (yb_now() - at < 4) return true;
-        bad = times_in("fs-asked", "tenant_access_token") == asked + 1;
-        selftest_shot("bot-channel-refused");
-        phase = 13; break;
-    case 13:
-        if (selftest_shooting()) return true;
-        fprintf(stderr, "selftest: botfs shown=%d let_go=%d kept=%d greeted=%d owner=%d refused=%d group=%d once=%d later=%d acked=%d again=%d bad=%d\n",
-                shown, let_go, kept, greeted, owner, refused, group, once, later, acked, again, bad);
-        phase = 200; break;
-    default: selftest_done("YCODE_SELFTEST_BOTFS"); return true;
-    }
-    at = yb_now();
-    return true;
-}
-
 /* BOTOWN (plan 25 OT9): what a bot does with its own tools is on the row of the call: the automation it made and the question it
  * asked are cards there, no note said after them; what it remembered goes to its memory, its automations to their page; one
  * deleted is said by name; a call whose row comes after its answer still gets its note */
@@ -1525,7 +1230,7 @@ static bool skill_test(void) {
  * once, the core's memory where it was; turned off, its whole group is gone. Only lines with its words; once: its end, exit
  * status and all; one that will not stay is turned off, its owner told. Made by the bot itself: how it stands is in the answer.
  * The core killed: its commands go with it, and start again with the next */
-static void data_file(const char *name, const char *text) {
+void data_file(const char *name, const char *text) {
     char *path = yb_printf("%s/%s", getenv("YCODE_DATA_DIR"), name);
     FILE *f = fopen(path, "w");
     if (f) { fputs(text, f); fclose(f); }
@@ -1798,171 +1503,11 @@ static bool hook_test(void) {
     at = yb_now();
     return true;
 }
-/* BOTFILES (plan 29 BR4; tests/mock_telegram.py, YCODE_BOT_TICK=1): files with a channel's messages. Got: a stranger's never
- * fetched; pictures sent together one message, into inbox/ under names of ours, shown to the agent; one too large, one that
- * cannot be had: said, its words given all the same; what is said after waits for them. Sent: from anywhere in the owner's
- * chat, only from outbox/ (its real place) when others speak; one refused as a photo goes as a file; one gone meanwhile is
- * said to the bot; a large one whole */
-static bool tg_line(const char *a, const char *b, const char *c) {   /* a line of what was sent with all of these */
-    char *all = ct_read("tg-sent.jsonl");
-    bool got = false;
-    for (char *l = all ? strtok(all, "\n") : NULL; l; l = strtok(NULL, "\n")) got |= strstr(l, a) && (!b || strstr(l, b)) && (!c || strstr(l, c));
-    free(all);
-    return got;
-}
-
-static void tg_in(int n, int who, const char *chat, const char *rest) {   /* rest: the message's own fields */
-    static const char *const NAMES[] = { "Owner", "Member", "Stranger" };
-    char *path = yb_printf("%s/tg-inbox.jsonl", getenv("YCODE_DATA_DIR"));
-    FILE *f = fopen(path, "a");
-    if (f) {
-        fprintf(f, "{\"update_id\":%d,\"message\":{\"message_id\":%d,\"date\":0,\"from\":{\"id\":%d,\"first_name\":\"%s\"},\"chat\":%s,%s}}\n", n, n, who, NAMES[who - 7], chat, rest);
-        fclose(f);
-    }
-    free(path);
-}
-
-static void bot_file(const char *folder, const char *name, long size) {   /* in its outbox/ */
-    char *dir = yb_printf("%s/bots/%s/outbox", getenv("YCODE_DATA_DIR"), folder), *path = yb_printf("%s/%s", dir, name);
-    yb_fs_mkdirs(dir, YB_FS_SHARED, NULL);
-    FILE *f = fopen(path, "wb");
-    for (long i = 0; f && i < size; i += 16) fwrite("0123456789abcdef", 1, (size_t)(size - i < 16 ? size - i : 16), f);
-    if (f) fclose(f);
-    free(dir);
-    free(path);
-}
-
-static long file_size(const char *folder, const char *rel) {   /* -1 none; not one anybody may run */
-    char *path = yb_printf("%s/bots/%s/%s", getenv("YCODE_DATA_DIR"), folder, rel);
-    uv_fs_t q;
-    long n = uv_fs_stat(NULL, &q, path, NULL) == 0 && !(q.statbuf.st_mode & 0111) ? (long)q.statbuf.st_size : -1;
-    uv_fs_req_cleanup(&q);
-    free(path);
-    return n;
-}
-
-static bool files_test(void) {
-    static int phase, unasked, joined, kept, named, large, lost, order, ignored, missing, sent, plain, told, low, outbox, whole;
-    static int64_t bid, bp;
-    static double at;
-    static char folder[64];
-    const ui_bot *bot = bot_named("Courier");
-    const char *PRIV = "{\"id\":7,\"type\":\"private\"}", *GROUP = "{\"id\":-100,\"type\":\"supergroup\"}";
-    ui_thread *t = bp ? titled(bp, "Owner") : NULL, *g = bp ? titled(bp, "group") : NULL;
-    switch (phase) {
-    case 0:
-        ui_bot_test_create("Courier", "mock-claude", "You carry files.");
-        phase = 1; break;
-    case 1: {
-        if (STILL_WAITING(!bot || bot->project <= 0 || !model_project(bot->project), at, 20)) return true;
-        bid = bot->id; bp = bot->project;
-        const char *path = model_project(bp)->path, *slash = strrchr(path, '/');
-        yb_snprintf(folder, sizeof folder, "%s", slash ? slash + 1 : path);
-        yc_msg *m = yc_msg_new(CMD_BOT_CHANNEL);
-        m->ver = (uint64_t)bid;
-        m->s1 = yb_strdup("{\"kind\":\"telegram\",\"fields\":{\"token\":\"123:TEST\"},\"owner\":\"7\",\"members\":[\"8\"]}");
-        yc_core_send(m);
-        tg_in(1, 9, "{\"id\":9,\"type\":\"private\"}", "\"caption\":\"take this\",\"document\":{\"file_id\":\"stranger-1000\",\"file_name\":\"x.pdf\",\"file_size\":1000}");
-        tg_in(2, 7, PRIV, "\"media_group_id\":\"g\",\"caption\":\"quick look at these\",\"photo\":[{\"file_id\":\"p-10\",\"width\":90},{\"file_id\":\"pa-3000\",\"width\":900,\"file_size\":3000}]");
-        tg_in(3, 7, PRIV, "\"media_group_id\":\"g\",\"photo\":[{\"file_id\":\"pb-4000\",\"width\":900,\"file_size\":4000}]");
-        tg_in(4, 7, PRIV, "\"caption\":\"quick one odd\",\"document\":{\"file_id\":\"odd-5000\",\"file_name\":\"../../up/\\u202e<<<<.sh\",\"file_size\":5000}");
-        tg_in(5, 7, PRIV, "\"caption\":\"quick one big\",\"document\":{\"file_id\":\"big-1\",\"file_name\":\"big.bin\",\"file_size\":31457280}");
-        tg_in(6, 7, PRIV, "\"document\":{\"file_id\":\"gone-1\",\"file_name\":\"gone.bin\"}");
-        tg_in(7, 7, PRIV, "\"text\":\"quick and after them\"");
-        phase = 2; break;
-    }
-    case 2: {
-        look_at(t);
-        if (STILL_WAITING(!says(t, IT_USER, "quick and after them") || !tg_line("\"chat_id\": 9", "only its owner", NULL) || ui_thread_busy(t), at, 60)) return true;
-        char *got = ct_read("tg-fetched.txt");
-        unasked = got && !strstr(got, "stranger") && !strstr(got, "p-10") && !strstr(got, "big") && strstr(got, "pa-3000");
-        free(got);
-        joined = says(t, IT_USER, "quick look at these\n\nFiles that came with it (paths in your folder):\n- inbox/photo-2.jpg (3 KB)\n- inbox/photo-3.jpg (4 KB)");
-        kept = file_size(folder, "inbox/photo-2.jpg") == 3000 && file_size(folder, "inbox/photo-3.jpg") == 4000;
-        for (int i = 0; t && i < t->nitems; i++)   /* (the pictures are the message's own too: shown with it) */
-            if (t->items[i].kind == IT_USER && t->items[i].text.p && strstr(t->items[i].text.p, "look at these")) kept = kept && t->items[i].input && strstr(t->items[i].input, "inbox/photo-3.jpg");
-        named = says(t, IT_USER, "- inbox/____.sh (5 KB)") && file_size(folder, "inbox/____.sh") == 5000;
-        large = says(t, IT_USER, "- big.bin: not here, over 20 MB");
-        lost = says(t, IT_USER, "Files (paths in your folder):\n- gone.bin: not here, it could not be fetched: Bad Request: wrong file_id");
-        int last = -1, first = -1;
-        for (int i = 0; t && i < t->nitems; i++)
-            if (t->items[i].kind == IT_USER && t->items[i].text.p) { if (strstr(t->items[i].text.p, "after them")) first = i; if (strstr(t->items[i].text.p, "gone.bin")) last = i; }
-        order = last >= 0 && first > last;
-        ignored = file_size(folder, "inbox/.gitignore") == 2;
-        phase = 3; break;
-    }
-    case 3:
-        if (yb_now() - at < 1.0) return true;
-        selftest_shot("bot-files");
-        phase = 4; break;
-    case 4: {
-        if (selftest_shooting()) return true;
-        const char *proj = getenv("YCODE_SELFTEST");
-        bot_file(folder, "pic.png", 2000);
-        bot_file(folder, "narrow.png", 2100);
-        bot_file(folder, "narrow-gone.png", 2200);
-        bot_file(folder, "large.bin", 40l << 20);
-        bot_file(folder, "toolarge.bin", 51l << 20);
-        tg_in(8, 7, PRIV, "\"text\":\"reply ops: {\\\"text\\\":\\\"never said\\\",\\\"files\\\":[\\\"outbox/pic.png\\\",\\\"outbox/none.txt\\\"]}\"");
-        tg_in(9, 7, PRIV, "\"text\":\"reply ops: {\\\"files\\\":[\\\"outbox/toolarge.bin\\\"]}\"");
-        char *say = yb_printf("\"text\":\"reply ops: {\\\"text\\\":\\\"here they are\\\",\\\"files\\\":[\\\"%s/README.md\\\",\\\"outbox/pic.png\\\",\\\"outbox/narrow.png\\\",\\\"outbox/large.bin\\\"]}\"", proj);
-        tg_in(10, 7, PRIV, say);
-        free(say);
-        phase = 5; break;
-    }
-    case 5:
-        if (STILL_WAITING(!tg_line("sendDocument", "large.bin", NULL) || !tg_line("sendDocument", "narrow.png", NULL) || !tg_line("sendPhoto", "pic.png", NULL) || ui_thread_busy(t), at, 60)) return true;
-        missing = tg_line("replied: outbox/none.txt: no such file. Nothing was sent.", NULL, NULL) && !tg_line("never said", NULL, NULL) && tg_line("replied: outbox/toolarge.bin is 51.0 MB: at most 50 MB", NULL, NULL);
-        sent = tg_line("\"text\": \"here they are\"", NULL, NULL) && tg_line("sendDocument", "README.md", "\"chat_id\": \"7\"") && tg_line("sendPhoto", "\"bytes\": 2000", "\"field\": \"photo\"");
-        plain = tg_line("sendPhoto", "narrow.png", NULL);
-        whole = tg_line("\"bytes\": 41943040", "2e1621f8823b0fe18b8404efcd03f2402ad014e66c01f254a494203e8d2322f9", NULL);
-        {
-            char *rm = yb_printf("%s/bots/%s/outbox/narrow-gone.png", getenv("YCODE_DATA_DIR"), folder);
-            data_file("tg-remove", rm);
-            free(rm);
-        }
-        tg_in(11, 7, PRIV, "\"text\":\"reply ops: {\\\"files\\\":[\\\"outbox/narrow-gone.png\\\"]}\"");
-        phase = 6; break;
-    case 6: {   /* refused as a photo, gone before it went as a file: the bot is told */
-        if (STILL_WAITING(!says(t, IT_USER, "your file narrow-gone.png was not sent to Telegram: the file changed, or is gone") || ui_thread_busy(t), at, 40)) return true;
-        told = !tg_line("sendDocument", "narrow-gone.png", NULL);
-        char *out = yb_printf("%s/bots/%s/outbox/link.md", getenv("YCODE_DATA_DIR"), folder), *to = yb_printf("%s/README.md", getenv("YCODE_SELFTEST"));
-        uv_fs_t q;
-        uv_fs_symlink(NULL, &q, to, out, 0, NULL);
-        uv_fs_req_cleanup(&q);
-        tg_in(12, 8, GROUP, "\"text\":\"@PagerBot reply ops: {\\\"files\\\":[\\\"MEMORY.md\\\"]}\"");
-        tg_in(13, 8, GROUP, "\"text\":\"@PagerBot reply ops: {\\\"files\\\":[\\\"outbox/link.md\\\"]}\"");
-        tg_in(14, 8, GROUP, "\"text\":\"@PagerBot reply ops: {\\\"files\\\":[\\\"outbox/pic.png\\\"]}\"");
-        free(out); free(to);
-        phase = 7; break;
-    }
-    case 7:
-        look_at(g);
-        if (STILL_WAITING(!tg_line("sendPhoto", "pic.png", "\"chat_id\": \"-100\"") || ui_thread_busy(g), at, 60)) return true;
-        low = tg_line("replied: MEMORY.md: in this conversation only files of your folder", "\"chat_id\": -100", NULL) && tg_line("replied: outbox/link.md: in this conversation only", NULL, NULL);
-        outbox = !tg_line("sendDocument", "link.md", NULL) && !tg_line("sendDocument", "MEMORY.md", NULL);
-        phase = 8; break;
-    default: {
-        char *left = yb_printf("%s/bot-files", getenv("YCODE_DATA_DIR"));   /* nothing left on its way */
-        uv_fs_t q;
-        int n = uv_fs_scandir(NULL, &q, left, 0, NULL);
-        uv_fs_req_cleanup(&q);
-        free(left);
-        if (STILL_WAITING(n != 0, at, 10)) return true;
-        fprintf(stderr, "selftest: botfiles unasked=%d joined=%d kept=%d named=%d large=%d lost=%d order=%d ignored=%d missing=%d sent=%d plain=%d whole=%d told=%d low=%d outbox=%d left=%d\n",
-                unasked, joined, kept, named, large, lost, order, ignored, missing, sent, plain, whole, told, low, outbox, n);
-        selftest_done("YCODE_SELFTEST_BOTFILES");
-        return true;
-    }
-    }
-    at = yb_now();
-    return true;
-}
 #endif
 
 bool selftest_bots(void) {
+    if (selftest_bot_channels()) return true;
 #ifndef _WIN32
-    if (getenv("YCODE_SELFTEST_BOTFILES")) return files_test();
     if (getenv("YCODE_SELFTEST_BOTHOOK")) return hook_test();
 #endif
     if (getenv("YCODE_SELFTEST_BOTTAIL")) return tail_test();
@@ -1978,7 +1523,5 @@ bool selftest_bots(void) {
     if (getenv("YCODE_SELFTEST_BOTCAP")) return cap_test();
     if (getenv("YCODE_SELFTEST_BOTASK")) return ask_test();
     if (getenv("YCODE_SELFTEST_BOTNEW")) return new_test();
-    if (getenv("YCODE_SELFTEST_BOTCHAN")) return chan_test();
-    if (getenv("YCODE_SELFTEST_BOTFS")) return feishu_test();
     return false;
 }

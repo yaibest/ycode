@@ -483,7 +483,7 @@ void yc_botchan_sent(int64_t chan, int64_t id, int result, const char *why, cons
     if (ask) yc_store_ask_sent(ask, chan, msg);
     if (result == YC_CH_SENT_OK) yc_store_outbox_set(id, 1, 0, NULL);
     else if (result == YC_CH_SENT_NEVER) { yc_store_outbox_set(id, 2, 0, why); fprintf(stderr, "ycode bot: an answer could not be sent: %s\n", why ? why : "?"); }
-    else again_at(id, yc_bot_now() + OUTBOX_RETRY, why);
+    else again_at(id, result == YC_CH_SENT_PLAIN ? 0 : yc_bot_now() + OUTBOX_RETRY, why);   /* (its form refused: plainer, at once) */
 }
 
 /* a button pressed: only the owner's answers (the members' cannot approve: told so); one answered on the desktop

@@ -1,19 +1,21 @@
-"""A pretend Feishu for the self test BOTFS (no network): an app made by scanning (/oauth/v1/app/registration: agreed to once
+"""A pretend Feishu for the self tests BOTFS and BOTFSCARD (no network): an app made by scanning (/oauth/v1/app/registration: agreed to once
 <dir>/fs-scan is there), its token, who it is, the long connection (a WebSocket of Protocol Buffers frames) and messages.
 Events come from <dir>/fs-inbox.jsonl, one JSON a line: {"event": the event's body, "parts": into how many frames, "twice":
 sent again though answered}, or {"drop": true}, the connection ended without a word. What came back goes to
 <dir>/fs-acks.jsonl, what ycode sends to <dir>/fs-sent.jsonl {to, type, text, content, uuid, msg}, each request's path to
 <dir>/fs-asked. The app "cli_mock" has the secret 'fs-"secret\\1'. A message with BUSY in it is refused the first time (too
-many now), one with STALE as if the token had ended. It listens on 127.0.0.1, a free port written to <dir>/fs-port.
+many now), one with STALE as if the token had ended, a card with NOCARD in it always. A card is noted with its text and its
+buttons' values, a picture or a file with what was uploaded for it (name, bytes, SHA-256); a picture named narrow* is refused as
+one. A file somebody sent has a key "<any>-<size>", its bytes made up; each fetched noted in <dir>/fs-fetched. It listens on 127.0.0.1, a free port written to <dir>/fs-port.
 Usage: python3 -I tests/mock_feishu.py <dir>"""
-import base64, hashlib, json, os, struct, sys, threading, time
+import base64, hashlib, json, os, re, struct, sys, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
 D = sys.argv[1]
 APP, SECRET, ME = "cli_mock", 'fs-"secret\\1', "ou_the_bot"
 LOCK = threading.Lock()
-S = {"token": 0, "sent": 0, "tickets": set(), "next": 0, "refused": set(), "uuid": {}}
+S = {"token": 0, "sent": 0, "tickets": set(), "next": 0, "refused": set(), "uuid": {}, "up": {}}
 
 def path(n): return os.path.join(D, n)
 def note(name, obj):
@@ -112,7 +114,7 @@ class H(BaseHTTPRequestHandler):
             if v.get(4) == 0 and hs.get("type") == "ping":
                 note("fs-acks.jsonl", {"ping": v.get(3)})
                 self.ws_frame(2, frame(0, {"type": "pong"}, b'{"PingInterval":10}'))
-            else: note("fs-acks.jsonl", {"id": hs.get("message_id"), "seq": hs.get("seq"), "code": json.loads(v[8])["code"], "same": v.get(1) == 9 and v.get(2) == 1 << 40 and v.get(9) == b"log-new" and "biz_rt" in hs})
+            else: note("fs-acks.jsonl", {"id": hs.get("message_id"), "seq": hs.get("seq"), "code": json.loads(v[8])["code"], "same": v.get(1) == 9 and v.get(2) == 1 << 40 and v.get(9) == b"log-new" and "biz_rt" in hs, "toast": json.loads(base64.b64decode(json.loads(v[8])["data"] or "e30=")).get("toast", {}).get("content")})
 
     def register(self, q):
         if q.get("action") == ["begin"]:
@@ -122,6 +124,33 @@ class H(BaseHTTPRequestHandler):
         if not os.path.exists(path("fs-scan")): return self.answer(400, {"error": "authorization_pending"})
         return self.answer(200, {"client_id": APP, "client_secret": SECRET, "user_info": {"open_id": "ou_owner", "tenant_brand": "feishu"}})
 
+    def upload(self, raw):   # /images and /files: multipart/form-data
+        b = re.search(r"boundary=(\S+)", self.headers.get("Content-Type", "")).group(1).encode()
+        got = {}
+        for part in raw.split(b"--" + b)[1:-1]:
+            head, data = part[2:-2].split(b"\r\n\r\n", 1)
+            key = re.search(rb'name="([^"]*)"', head).group(1).decode()
+            fn = re.search(rb'filename="([^"]*)"', head)
+            if fn: got.update(field=key, name=fn.group(1).decode(), bytes=len(data), sha256=hashlib.sha256(data).hexdigest())
+            else: got[key] = data.decode()
+        picture = self.path.endswith("/images")
+        if got.get("field") != ("image" if picture else "file") or (got.get("image_type") if picture else got.get("file_type")) != ("message" if picture else "stream"):
+            return self.answer(400, {"code": 234001, "msg": "Invalid request param."})
+        if picture and got["name"].startswith("narrow"): return self.answer(400, {"code": 234011, "msg": "Can't recognize the image format."})
+        S["sent"] += 1
+        key = ("img_up_%d" if picture else "file_up_%d") % S["sent"]
+        S["up"][key] = got
+        return self.answer(200, {"code": 0, "msg": "success", "data": {"image_key" if picture else "file_key": key}})
+    def download(self, mid, key, kind):
+        note("fs-fetched", "%s %s %s" % (mid, key, kind))
+        if key.startswith("gone"): return self.answer(400, {"code": 234003, "msg": "File not in message."})
+        size = int(key.rsplit("-", 1)[1])
+        self.send_response(200)
+        self.send_header("Content-Type", "application/octet-stream")
+        self.send_header("Content-Length", str(size))
+        self.end_headers()
+        self.wfile.write((b"0123456789abcdef" * (size // 16 + 1))[:size])
+
     def route(self):
         u = urlparse(self.path)
         n = int(self.headers.get("Content-Length") or 0)
@@ -129,7 +158,8 @@ class H(BaseHTTPRequestHandler):
         note("fs-asked", u.path)
         if u.path == "/ws": return self.ws(u)
         if u.path == "/oauth/v1/app/registration": return self.register(parse_qs(raw.decode()))
-        try: b = json.loads(raw or b"{}")
+        up = u.path in ("/open-apis/im/v1/images", "/open-apis/im/v1/files")
+        try: b = json.loads(raw or b"{}") if not up else {}
         except ValueError: return self.answer(400, {"code": 9499, "msg": "bad body"})
         if u.path == "/open-apis/auth/v3/tenant_access_token/internal":
             if (b.get("app_id"), b.get("app_secret")) != (APP, SECRET): return self.answer(200, {"code": 10014, "msg": "app secret invalid"})
@@ -142,7 +172,9 @@ class H(BaseHTTPRequestHandler):
             return self.answer(200, {"code": 0, "msg": "", "data": {"URL": "wss://ws.feishu.test/ws?device_id=1&service_id=77&ticket=" + t, "ClientConfig": {"PingInterval": 120}}})
         if self.headers.get("Authorization") != "Bearer t-%d" % S["token"]: return self.answer(400, {"code": 99991663, "msg": "Invalid access token"})
         if u.path == "/open-apis/bot/v3/info": return self.answer(200, {"code": 0, "msg": "ok", "bot": {"app_name": "mock", "open_id": ME}})
+        if up: return self.upload(raw)
         p = u.path.split("/")
+        if len(p) == 8 and p[6] == "resources": return self.download(p[5], p[7], parse_qs(u.query)["type"][0])
         to = "m:" + p[5] if u.path.startswith("/open-apis/im/v1/messages/") and p[-1] == "reply" else "u:" + b.get("receive_id", "") if u.path == "/open-apis/im/v1/messages" and u.query == "receive_id_type=open_id" else None
         if not to: return self.answer(404, {"code": 404, "msg": "no such thing"})
         content = json.loads(b["content"])
@@ -152,11 +184,17 @@ class H(BaseHTTPRequestHandler):
                 S["refused"].add(word)
                 if word == "STALE": S["token"] += 1000   # (its token no longer is one: a new one has to be asked for)
                 return self.answer(400, {"code": code, "msg": word.lower()})
+        if b["msg_type"] == "interactive" and "NOCARD" in text:
+            note("fs-asked", "NOCARD")
+            return self.answer(400, {"code": 230099, "msg": "Failed to create card content, ext=ErrCode: 11310"})
         if b.get("uuid") in S["uuid"]: return self.answer(200, {"code": 0, "msg": "success", "data": {"message_id": S["uuid"][b["uuid"]]}})
         S["sent"] += 1
         msg = "om_sent_%d" % S["sent"]
         if b.get("uuid"): S["uuid"][b["uuid"]] = msg
-        note("fs-sent.jsonl", {"to": to, "type": b["msg_type"], "text": content.get("text", ""), "content": content, "uuid": b.get("uuid"), "msg": msg})
+        els = content.get("body", {}).get("elements", [])
+        said = "".join(e.get("content", "") or (e["text"]["content"] if e["tag"] == "div" else "") for e in els)
+        note("fs-sent.jsonl", {"to": to, "type": b["msg_type"], "text": content.get("text", "") or said, "buttons": [[e["text"]["content"], e["behaviors"][0]["value"]] for e in els if e["tag"] == "button"],
+                               "up": S["up"].get(content.get("image_key") or content.get("file_key")), "uuid": b.get("uuid"), "msg": msg})
         return self.answer(200, {"code": 0, "msg": "success", "data": {"message_id": msg}})
     def do_GET(self): self.route()
     def do_POST(self): self.route()

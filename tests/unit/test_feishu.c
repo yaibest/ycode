@@ -1,6 +1,6 @@
 /* The Feishu channel and getting its app by scanning (core/bot/ch_feishu.c, ch_feishu_sign.c): inputs in, actions out, no network. */
 #include "unit.h"
-#include "core/bot/channel.h"
+#include "core/bot/ch_feishu.h"
 #include "base/pb.h"
 #include <stdlib.h>
 #include <string.h>
@@ -206,7 +206,7 @@ static void sending(void) {
     CHECK(h && first && !strcmp(h->body, first) && !strcmp(h->auth, "Bearer t-2"));
     give(&yc_ch_feishu, st, &o, (yc_ch_input){ .kind = YC_CHI_SEND_PROMPT, .id = 5, .ref = "u:ou_owner", .text = "Which?", .options = OPTS, .noptions = 2 });
     h = find(&o, YC_CHA_HTTP, 0);
-    CHECK(h && has(h->url, "receive_id_type=open_id") && has(h->body, "\"receive_id\":\"ou_owner\"") && has(h->body, "- Deny"));
+    CHECK(h && has(h->url, "receive_id_type=open_id") && has(h->body, "\"receive_id\":\"ou_owner\"") && has(h->body, "\"interactive\"") && has(h->body, "\\\"content\\\":\\\"Deny\\\"") && has(h->body, "{\\\"q\\\":\\\"5\\\",\\\"n\\\":1}"));
     const char *ua = strstr(first ? first : "", "yc-5-"), *ub = h ? strstr(h->body, "yc-5-") : NULL;
     CHECK(ua && ub && strncmp(ua, ub, 21));
     static const char *const REFS[] = { "", "x:1", "m:", "m:a/../b", "u:a b", NULL };
@@ -217,6 +217,108 @@ static void sending(void) {
     char *p = yc_ch_feishu.person_ref("ou_1"), *q = yc_ch_feishu.person_ref("a/b");
     CHECK(p && !strcmp(p, "u:ou_1") && !q);
     free(p); free(q); free(first);
+    yc_ch_out_free(&o);
+    yc_ch_feishu.close(st);
+}
+
+/* Markdown as a card has it; an answer too long for one, one refused: as text */
+static void cards(void) {
+    static const struct { const char *in, *out; } M[] = {
+        { "a <at id=all></at> b", "a &#60;at id=all>&#60;/at> b" },
+        { "`<at id=all>` <div>", "`<\xe2\x80\x8b" "at id=all>` &#60;div>" },   /* (not "<at" in any words: put after the "<") */
+        { "see <https://x.y> ![p](k)", "see <https://x.y> [p](k)" },
+        { "\\<at id=all> \\*", "&#60;at id=all> \\*" },
+        { "```c\n<at x> ![a](b) <b>\n```\n<b>", "```c\n<\xe2\x80\x8b" "at x> ![a](b) <b>\n```\n&#60;b>" },
+        { "~~~\n```\n<b>\n~~~~\n<b>", "~~~\n```\n<b>\n~~~~\n&#60;b>" },
+        { "``a ` <b>`` <b>", "``a ` <b>`` &#60;b>" },
+        { "`open <b>", "`open &#60;b>" },
+        { "", "" },
+    };
+    for (size_t i = 0; i < sizeof M / sizeof M[0]; i++) {
+        char *g = yc_feishu_markdown(M[i].in);
+        CHECK_STR(g, M[i].out);
+        if (strcmp(g, M[i].out)) printf("  %s\n", g);
+        free(g);
+    }
+    CHECK(yc_feishu_is_markdown("a **b**") && yc_feishu_is_markdown("x\n- y") && yc_feishu_is_markdown("## t") && yc_feishu_is_markdown("1. x") && yc_feishu_is_markdown("[a](b)"));
+    CHECK(!yc_feishu_is_markdown("Done. 3 of 4 - fine #1\nok") && !yc_feishu_is_markdown(""));
+    yc_ch_out o = { 0 };
+    void *st = started(&o);
+    give(&yc_ch_feishu, st, &o, (yc_ch_input){ .kind = YC_CHI_SEND_REPLY, .id = 5, .ref = "m:om_1", .text = "**hi** <at id=all>" });
+    const yc_ch_action *h = find(&o, YC_CHA_HTTP, 0);
+    CHECK(h && has(h->body, "\"interactive\"") && has(h->body, "markdown") && !has(h->body, "<at"));
+    done(&yc_ch_feishu, st, &o, h ? h->id : 0, 400, "{\"code\":230099,\"msg\":\"Failed to create card content\"}");
+    CHECK(o.n == 1 && o.a[0].sent == YC_CH_SENT_PLAIN && o.a[0].id == 5);
+    give(&yc_ch_feishu, st, &o, (yc_ch_input){ .kind = YC_CHI_SEND_REPLY, .id = 5, .ref = "m:om_1", .text = "**hi**" });
+    CHECK(find(&o, YC_CHA_HTTP, 0) && has(find(&o, YC_CHA_HTTP, 0)->body, "\"text\""));
+    give(&yc_ch_feishu, st, &o, (yc_ch_input){ .kind = YC_CHI_SEND_REPLY, .id = 6, .ref = "m:om_1", .text = "**hi**" });
+    CHECK(find(&o, YC_CHA_HTTP, 0) && has(find(&o, YC_CHA_HTTP, 0)->body, "\"interactive\""));
+    char *big = malloc(20001);
+    memset(big, '\n', 20000); big[20000] = 0; memcpy(big, "**a**", 5);   /* (each a line's end: twice as long and more, written) */
+    give(&yc_ch_feishu, st, &o, (yc_ch_input){ .kind = YC_CHI_SEND_REPLY, .id = 7, .ref = "m:om_1", .text = big });
+    CHECK(o.n == 1 && has(o.a[0].body, "\"msg_type\":\"text\""));
+    free(big);
+    /* a button pressed: the answer, and the frame back says so there; what is not one of ours: only got */
+    static const char PRESS[] = "{\"header\":{\"event_type\":\"card.action.trigger\"},\"event\":{\"operator\":{\"open_id\":\"ou_p\"},\"action\":{\"value\":{\"q\":\"2199023255557\",\"n\":1}}}}";
+    static const char ODD[] = "{\"header\":{\"event_type\":\"card.action.trigger\"},\"event\":{\"operator\":{\"open_id\":\"ou_p\"},\"action\":{\"value\":{\"q\":\"-5\",\"n\":\"1\"}}}}";
+    frame(st, &o, 1000, 1, "event", "c1", 1, 0, PRESS, sizeof PRESS - 1);
+    const yc_ch_action *a = find(&o, YC_CHA_ANSWER, 0);
+    CHECK(o.n == 2 && a && a->id == 2199023255557LL && a->choice == 1 && !strcmp(a->from_id, "ou_p") && !strcmp(a->reply_to, "u:ou_p") && acked(&o));
+    const unsigned char *p = NULL;
+    size_t n = 0;
+    CHECK(find(&o, YC_CHA_WS_SEND, 0) && yb_pb_bytes(find(&o, YC_CHA_WS_SEND, 0)->body, find(&o, YC_CHA_WS_SEND, 0)->nbody, 8, &p, &n) && n > 60 && !memcmp(p, "{\"code\":200,\"headers\":null,\"data\":\"eyJ0b2FzdCI6", 47));
+    frame(st, &o, 1000, 1, "event", "c2", 1, 0, ODD, sizeof ODD - 1);
+    CHECK(o.n == 1 && acked(&o));
+    yc_ch_out_free(&o);
+    yc_ch_feishu.close(st);
+}
+
+static void files(void) {
+    yc_ch_out o = { 0 };
+    void *st = started(&o);
+    static const char FILE_IN[] = EVENT("\"message_id\":\"om_4\",\"chat_id\":\"oc_p\",\"chat_type\":\"p2p\",\"message_type\":\"file\",\"content\":\"{\\\"file_key\\\":\\\"file_v3_1\\\",\\\"file_name\\\":\\\"a b.pdf\\\"}\"");
+    static const char POST_IN[] = EVENT("\"message_id\":\"om_5\",\"chat_id\":\"oc_p\",\"chat_type\":\"p2p\",\"message_type\":\"post\",\"content\":\"{\\\"content\\\":[[{\\\"tag\\\":\\\"text\\\",\\\"text\\\":\\\"look\\\"}],[{\\\"tag\\\":\\\"img\\\",\\\"image_key\\\":\\\"img_v2_12345678-abcd\\\"},{\\\"tag\\\":\\\"img\\\",\\\"image_key\\\":\\\"../x\\\"}]]}\"");
+    frame(st, &o, 1000, 1, "event", "f", 1, 0, FILE_IN, sizeof FILE_IN - 1);
+    const yc_ch_event *e = find(&o, YC_CHA_EVENT, 0) ? &find(&o, YC_CHA_EVENT, 0)->ev : NULL;
+    CHECK(e && e->nfiles == 1 && !strcmp(e->file[0].name, "a b.pdf") && !strcmp(e->file[0].ref, "f:om_4:file_v3_1") && !e->text[0]);
+    frame(st, &o, 1000, 1, "event", "g", 1, 0, POST_IN, sizeof POST_IN - 1);
+    e = find(&o, YC_CHA_EVENT, 0) ? &find(&o, YC_CHA_EVENT, 0)->ev : NULL;
+    CHECK(e && e->nfiles == 1 && !strcmp(e->file[0].name, "picture-678-abcd.jpg") && !strcmp(e->file[0].ref, "p:om_5:img_v2_12345678-abcd") && !strcmp(e->text, "look"));
+    give(&yc_ch_feishu, st, &o, (yc_ch_input){ .kind = YC_CHI_FETCH, .id = 3, .ref = "p:om_5:img_1" });
+    const yc_ch_action *h = find(&o, YC_CHA_HTTP, 0);
+    CHECK(h && has(h->url, "/im/v1/messages/om_5/resources/img_1?type=image") && h->file == 3 && !h->boundary && h->auth);
+    done(&yc_ch_feishu, st, &o, h ? h->id : 0, 200, NULL);
+    CHECK(o.n == 1 && o.a[0].kind == YC_CHA_FETCHED && o.a[0].id == 3 && o.a[0].ok);
+    done(&yc_ch_feishu, st, &o, -3, 400, "{\"code\":234003}");
+    CHECK(o.n == 1 && !o.a[0].ok);
+    static const char *const BAD[] = { "p:om_5", "p:om_5:a/b", "x:om_5:a", "", NULL };
+    for (size_t i = 0; i < sizeof BAD / sizeof BAD[0]; i++) {
+        give(&yc_ch_feishu, st, &o, (yc_ch_input){ .kind = YC_CHI_FETCH, .id = 3, .ref = BAD[i] });
+        CHECK(o.n == 1 && o.a[0].kind == YC_CHA_FETCHED && !o.a[0].ok);
+    }
+    /* a picture up, then its message; one it does not take as a picture; a file whose name is told */
+    yc_ch_input pic = { .kind = YC_CHI_SEND_FILE, .id = 9, .ref = "u:ou_1", .name = "a.png", .size = 10, .picture = true, .boundary = "BB" };
+    give(&yc_ch_feishu, st, &o, pic);
+    h = find(&o, YC_CHA_HTTP, 0);
+    int64_t up = h ? h->id : 0;
+    CHECK(h && has(h->url, "/im/v1/images") && h->file == 9 && !strcmp(h->boundary, "BB") && h->tail && has(h->body, "image_type") && h->nbody == strlen(h->body));
+    done(&yc_ch_feishu, st, &o, up, 200, "{\"code\":0,\"data\":{\"image_key\":\"img_7\"}}");
+    h = find(&o, YC_CHA_HTTP, 0);
+    CHECK(o.n == 1 && h && has(h->body, "\"receive_id\":\"ou_1\"") && has(h->body, "\"image\"") && has(h->body, "img_7"));
+    done(&yc_ch_feishu, st, &o, h ? h->id : 0, 200, "{\"code\":0,\"data\":{\"message_id\":\"om_8\"}}");
+    CHECK(o.n == 1 && o.a[0].sent == YC_CH_SENT_OK && o.a[0].id == 9 && !strcmp(o.a[0].msg, "om_8"));
+    give(&yc_ch_feishu, st, &o, pic);
+    done(&yc_ch_feishu, st, &o, up, 400, "{\"code\":234011,\"msg\":\"format\"}");
+    CHECK(o.n == 1 && o.a[0].sent == YC_CH_SENT_PLAIN);
+    pic.picture = false;
+    give(&yc_ch_feishu, st, &o, pic);
+    h = find(&o, YC_CHA_HTTP, 0);
+    CHECK(h && has(h->url, "/im/v1/files") && has(h->body, "stream") && has(h->body, "file_name") && has(h->body, "a.png"));
+    give(&yc_ch_feishu, st, &o, (yc_ch_input){ .kind = YC_CHI_HTTP_DONE, .id = h ? h->id : 0, .failed = true, .unsent = "it changed" });
+    CHECK(o.n == 1 && o.a[0].sent == YC_CH_SENT_NEVER && !strcmp(o.a[0].why, "it changed"));
+    /* no more at once than there is place for; a key come twice */
+    for (int i = 1; i <= 5; i++) { pic.id = i; give(&yc_ch_feishu, st, &o, pic); }
+    CHECK(o.n == 1 && o.a[0].kind == YC_CHA_SENT && o.a[0].sent == YC_CH_SENT_AGAIN);
     yc_ch_out_free(&o);
     yc_ch_feishu.close(st);
 }
@@ -308,5 +410,7 @@ void test_feishu(void) {
     starting();
     messages();
     sending();
+    cards();
+    files();
     signing();
 }

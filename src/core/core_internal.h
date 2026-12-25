@@ -119,7 +119,8 @@
  *     channels.c      every channel there is (the table), its settings, its secrets put into a request (pure: test_channels, fuzz_channel)
  *     ch_test.c       a channel only the self tests have (YCODE_CHAN_TEST): what Telegram does not need, the interface carries (pure)
  *     ch_telegram.c   the Telegram channel: getUpdates long polling, replies, buttons (pure: fuzz_telegram, test_telegram)
- *     ch_feishu.c     the Feishu and Lark channel: the long connection's frames, replies (pure: fuzz_feishu, test_feishu)
+ *     ch_feishu.c     the Feishu and Lark channel: the long connection's frames, replies, files (pure: fuzz_feishu, test_feishu)
+ *     ch_feishu_card.c  what it says as a card: Markdown in its dialect, a question's buttons (pure, as those)
  *     ch_feishu_sign.c  an app there by scanning a code (pure, as those)
  *     chansign.c      the host of such a signing up: its requests, what it shows, the channel made of what it gives
  *     chanhost.c      the channels' host: an instance a channel, its HTTP and WebSocket (os/net, os/ws), its timers, backing off, what it keeps, the token file

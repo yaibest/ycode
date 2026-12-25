@@ -78,6 +78,7 @@ R1_EXCEPTIONS=(
     src/ui/editor/park.c     # files over 1 MB, read or mapped by the editor (remote: a range resource, design 18.2)
     src/ui/test/selftest.c   # self tests
     src/ui/test/bottests.c   # self tests
+    src/ui/test/bottests_chan.c # self tests
     src/ui/test/introtests.c # self tests
     src/ui/test/grouptests.c # self tests
     src/ui/test/bench.c      # benchmarks

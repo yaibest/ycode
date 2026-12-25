@@ -7,11 +7,13 @@
  *   a frame (Protocol Buffers: Frame below) -> its event -> EVENT, and at once a frame back that it was got: Feishu
  *            sends one again that is not answered in 3 s, and what the bot does takes minutes
  *   a ping every PingInterval; nothing at all for two of them and 5 s: the host ends the connection (idle_ms)
- *   SEND_* -> a reply to the message, or a message to a person
+ *   SEND_* -> a reply to the message, or a message to a person: plain words as text, Markdown as a card (one refused: as
+ *            text), a question as a card with buttons (ch_feishu_card.c); a press comes as an event like any other
+ *   SEND_FILE -> uploaded, then sent by its key; FETCH -> the file of that message
  *
  * An answer's outcome is its "code" (0 fine), whatever the HTTP status. What fails while starting is ERROR (the host
  * starts it again after a while), its secret refused BAD_CREDENTIALS. */
-#include "core/bot/channel.h"
+#include "core/bot/ch_feishu.h"
 #include "base/pb.h"
 #include "base/util.h"
 #include <stdio.h>
@@ -27,10 +29,16 @@
 #define FS_PIECES_WAIT 5              /* seconds for its last piece */
 #define FS_TOKEN_MAX 4096
 #define FS_OUT_MAX (100u << 10)       /* a text sent, bytes (150 KB there, the request whole) */
+#define FS_CARD_MAX (28u << 10)       /* a card's request, bytes (30 KB there); a longer answer goes as text */
+#define FS_TAKE_MAX (20u << 20)       /* a file got */
+#define FS_FILE_MAX (30u << 20)       /* sent, and as a picture */
+#define FS_PICTURE_MAX (10u << 20)
+#define FS_UPLOADS_MAX 4              /* files on their way at once (the host lets two); past it: later */
+#define FS_REFUSED_MAX 16             /* answers whose card was refused, kept till they went as text; past it the oldest (refused once more) */
 #define FS_SLEPT 60                   /* seconds a ping comes late by: the computer slept, the connection is not trusted */
 
-enum { ID_TOKEN = 1, ID_ME, ID_ADDRESS, ID_RENEW, ID_SEND = 16 };   /* a send's request: ID_SEND + its id * 4 + AS_* */
-enum { AS_REPLY, AS_QUESTION };
+enum { ID_TOKEN = 1, ID_ME, ID_ADDRESS, ID_RENEW, ID_SEND = 16 };   /* a send's request: ID_SEND + its id * AS_N + AS_*; a fetch's: -its id */
+enum { AS_TEXT, AS_CARD, AS_QUESTION, AS_PICTURE_UP, AS_FILE_UP, AS_FILE, AS_N };
 enum { T_PING, T_RENEW };
 
 typedef struct { char id[YC_CH_NAME_MAX + 1]; int sum, got; int64_t at; size_t bytes; struct { char *p; size_t n; } part[FS_PIECES_MAX]; } pieces;
@@ -45,6 +53,9 @@ typedef struct {
     int64_t pinged;
     uint64_t service;                 /* from the connection's address, given back in pings */
     pieces *group[FS_GROUPS_MAX];
+    struct { int64_t id; char *ref; } up[FS_UPLOADS_MAX];   /* files being uploaded: where they go then; id 0 free */
+    int64_t refused[FS_REFUSED_MAX];
+    int nrefused;                     /* where the next goes */
 } fs;
 
 static void drop_group(fs *s, int i) {
@@ -53,6 +64,8 @@ static void drop_group(fs *s, int i) {
     free(s->group[i]);
     s->group[i] = NULL;
 }
+
+static void drop_uploads(fs *s) { for (int i = 0; i < FS_UPLOADS_MAX; i++) { free(s->up[i].ref); s->up[i].ref = NULL; s->up[i].id = 0; } }
 
 static void *fs_open(void) {
     fs *s = calloc(1, sizeof *s);
@@ -63,6 +76,7 @@ static void *fs_open(void) {
 static void fs_close(void *st) {
     fs *s = st;
     for (int i = 0; i < FS_GROUPS_MAX; i++) drop_group(s, i);
+    drop_uploads(s);
     free(s->token);
     free(s);
 }
@@ -188,8 +202,11 @@ static void ping(fs *s, int64_t now, yc_ch_out *out) {   /* (the four numbers an
     timer(out, T_PING, s->ping);
 }
 
-static void got(const frame *f, yc_ch_out *out) {   /* the frame back: as it came, and that it was got */
-    static const char OK[] = "{\"code\":200,\"headers\":null,\"data\":null}";
+static void got(const frame *f, bool pressed, yc_ch_out *out) {   /* the frame back: as it came, and that it was got (a button: said there too) */
+    static const char TOAST[] = "{\"toast\":{\"type\":\"info\",\"content\":\"Got it\",\"i18n\":{\"zh_cn\":\"\xe6\x94\xb6\xe5\x88\xb0\",\"en_us\":\"Got it\"}}}";
+    char *data = pressed ? yb_base64((const unsigned char *)TOAST, sizeof TOAST - 1) : NULL;
+    char *ok = data ? yb_printf("{\"code\":200,\"headers\":null,\"data\":\"%s\"}", data) : yb_strdup("{\"code\":200,\"headers\":null,\"data\":null}");
+    free(data);
     yb_buf b = { 0 };
     yb_pb_put_varint(&b, 1, f->seq);
     yb_pb_put_varint(&b, 2, f->log);
@@ -199,7 +216,8 @@ static void got(const frame *f, yc_ch_out *out) {   /* the frame back: as it cam
     put_header(&b, "biz_rt", 6, "1", 1);
     if (f->enc.n) yb_pb_put_bytes(&b, 6, f->enc.p, f->enc.n);
     if (f->type.n) yb_pb_put_bytes(&b, 7, f->type.p, f->type.n);
-    yb_pb_put_bytes(&b, 8, OK, sizeof OK - 1);
+    yb_pb_put_bytes(&b, 8, ok, strlen(ok));
+    free(ok);
     if (f->lognew.n) yb_pb_put_bytes(&b, 9, f->lognew.p, f->lognew.n);
     ws_send(out, &b);
 }
@@ -292,8 +310,18 @@ static void put_words(const fs *s, yb_buf *b, const char *t, yyjson_val *mention
     }
 }
 
-/* rich text: its title, then a line a paragraph; pictures and the like left out */
-static void put_post(const fs *s, yb_buf *b, yyjson_val *post, yyjson_val *mentions) {
+/* a file of message mid: its ref, "p:" a picture or "f:" another, the message, the key */
+static void add_file(yc_ch_event *e, const char *mid, const char *key, const char *name, bool picture) {
+    if (!id_ok(key)) return;
+    if (e->nfiles == YC_CH_FILES_MAX) { e->more_files++; return; }
+    size_t kl = strlen(key);
+    yc_ch_file *x = &e->file[e->nfiles++];
+    x->ref = yb_printf("%s:%s:%s", picture ? "p" : "f", mid, key);
+    x->name = name && *name ? yb_strndup(name, yb_utf8_cut(name, strlen(name), 1024)) : yb_printf(picture ? "picture-%s.jpg" : "file-%s", key + (kl > 8 ? kl - 8 : 0));
+}
+
+/* rich text: its title, then a line a paragraph; its pictures and files beside it */
+static void put_post(const fs *s, yb_buf *b, yyjson_val *post, yyjson_val *mentions, yc_ch_event *e, const char *mid) {
     const char *title = str(post, "title");
     if (title && *title) { put_words(s, b, title, mentions); yb_buf_puts(b, "\n"); }
     yyjson_val *paras = yyjson_obj_get(post, "content"), *para, *x;
@@ -304,6 +332,8 @@ static void put_post(const fs *s, yb_buf *b, yyjson_val *post, yyjson_val *menti
         if (yyjson_is_arr(para)) yyjson_arr_foreach(para, j, m, x) {
             const char *tag = str(x, "tag"), *t = str(x, "text"), *href = str(x, "href");
             if (!tag) continue;
+            if (!strcmp(tag, "img")) { add_file(e, mid, str(x, "image_key"), NULL, true); continue; }
+            if (!strcmp(tag, "media")) { add_file(e, mid, str(x, "file_key"), "video.mp4", false); continue; }
             if (!strcmp(tag, "at")) { const char *key = str(x, "user_id"); put_words(s, b, key && key[0] == '@' ? key : "", mentions); }   /* (its own words: "@_user_1") */
             else if (!strcmp(tag, "code_block")) { yb_buf_puts(b, "```\n"); yb_buf_puts(b, t ? t : ""); yb_buf_puts(b, "\n```"); }
             else if (t) {
@@ -320,14 +350,16 @@ static void message(fs *s, yyjson_val *event, yc_ch_out *out) {
     const char *from = str(yyjson_obj_get(sender, "sender_id"), "open_id"), *who = str(sender, "sender_type"), *type = str(m, "chat_type"), *at = str(m, "create_time");
     if (!id_ok(mid) || !chat || !*chat || !id_ok(from) || !kind) return;
     yyjson_doc *cd = content ? yyjson_read(content, strlen(content), 0) : NULL;
+    yyjson_val *c = yyjson_doc_get_root(cd);
+    bool text = !strcmp(kind, "text"), post = !strcmp(kind, "post"), picture = !strcmp(kind, "image"), file = !strcmp(kind, "file") || !strcmp(kind, "audio") || !strcmp(kind, "media");
+    yc_ch_action *a = text || post || picture || file ? yc_ch_add(out, YC_CHA_EVENT) : NULL;   /* (a sticker, a call, a card ..: nothing it could answer) */
+    if (!a) { yyjson_doc_free(cd); return; }
     yb_buf b = { 0 };
-    if (!strcmp(kind, "text")) put_words(s, &b, str(yyjson_doc_get_root(cd), "text"), mentions);
-    else if (!strcmp(kind, "post")) put_post(s, &b, yyjson_doc_get_root(cd), mentions);
-    else { yyjson_doc_free(cd); return; }   /* (a sticker, a call, a card ..: nothing it could answer) */
-    yyjson_doc_free(cd);
-    yc_ch_action *a = yc_ch_add(out, YC_CHA_EVENT);
-    if (!a) { yb_buf_free(&b); return; }
     yc_ch_event *e = &a->ev;
+    if (text) put_words(s, &b, str(c, "text"), mentions);
+    else if (post) put_post(s, &b, c, mentions, e, mid);
+    else add_file(e, mid, str(c, picture ? "image_key" : "file_key"), picture ? NULL : !strcmp(kind, "audio") ? "voice.opus" : str(c, "file_name"), picture);
+    yyjson_doc_free(cd);
     e->key = yb_printf("fs:%s", mid);   /* (its own words: a message sent again is known by this, not by the event's id) */
     e->at = at ? (int64_t)(strtoll(at, NULL, 10) / 1000) : 0;
     e->from_id = yb_strdup(from);
@@ -351,12 +383,27 @@ static void message(fs *s, yyjson_val *event, yc_ch_out *out) {
     e->quotes = clip(str(m, "parent_id"));
 }
 
-static void event(fs *s, const char *p, size_t n, yc_ch_out *out) {
+static void pressed(yyjson_val *event, yc_ch_out *out) {   /* a button of a question's card (yc_feishu_question) */
+    yyjson_val *v = yyjson_obj_get(yyjson_obj_get(event, "action"), "value");
+    const char *who = str(yyjson_obj_get(event, "operator"), "open_id"), *q = str(v, "q");
+    if (!id_ok(who) || !q || !*q || strlen(q) > 18 || strspn(q, "0123456789") != strlen(q) || !yyjson_is_int(yyjson_obj_get(v, "n"))) return;
+    yc_ch_action *a = yc_ch_add(out, YC_CHA_ANSWER);
+    if (!a) return;
+    a->id = strtoll(q, NULL, 10);
+    a->choice = yyjson_get_int(yyjson_obj_get(v, "n"));
+    a->from_id = yb_strdup(who);
+    a->reply_to = yb_printf("u:%s", who);
+}
+
+static bool event(fs *s, const char *p, size_t n, yc_ch_out *out) {   /* true: a button pressed */
     yyjson_doc *d = yyjson_read(p, n, 0);
     yyjson_val *root = yyjson_doc_get_root(d);
     const char *type = str(yyjson_obj_get(root, "header"), "event_type");
-    if (type && !strcmp(type, "im.message.receive_v1")) message(s, yyjson_obj_get(root, "event"), out);
+    bool press = type && !strcmp(type, "card.action.trigger");
+    if (press) pressed(yyjson_obj_get(root, "event"), out);
+    else if (type && !strcmp(type, "im.message.receive_v1")) message(s, yyjson_obj_get(root, "event"), out);
     yyjson_doc_free(d);
+    return press;
 }
 
 static void ws_message(fs *s, const yc_ch_input *in, yc_ch_out *out) {
@@ -377,9 +424,142 @@ static void ws_message(fs *s, const yc_ch_input *in, yc_ch_out *out) {
     size_t n = f.payload.n;
     char *all = k > 1 ? whole(s, &f, k, in->now, &n) : NULL;
     if (k > 1 && !all) return;
-    if (!strcmp(type, "event") && n) event(s, all ? all : (const char *)f.payload.p, n, out);
-    got(&f, out);
+    bool press = !strcmp(type, "event") && n && event(s, all ? all : (const char *)f.payload.p, n, out);
+    got(&f, press, out);
     free(all);
+}
+
+/* ---- sending ---- */
+static void sent(yc_ch_out *out, int64_t id, int how, const char *why, const char *msg) {
+    yc_ch_action *a = yc_ch_add(out, YC_CHA_SENT);
+    if (!a) return;
+    a->id = id;
+    a->sent = how;
+    a->why = why && how != YC_CH_SENT_OK ? yb_strdup(why) : NULL;
+    a->msg = clip(msg);
+}
+
+static const char *ref_id(const char *ref) { return ref && (ref[0] == 'm' || ref[0] == 'u') && ref[1] == ':' && id_ok(ref + 2) ? ref + 2 : NULL; }
+
+/* to a ref: "m:<message>" a reply to it, "u:<open_id>" to that person; msg_type and content as the platform has them. False:
+ * nothing asked for, its request would be longer than max */
+static bool deliver(fs *s, int64_t to_id, const char *ref, int as, const char *msg_type, const char *content, size_t max, yc_ch_out *out) {
+    const char *id = ref_id(ref);
+    if (!id) { sent(out, to_id, YC_CH_SENT_NEVER, "bad ref", NULL); return true; }   /* (one it never gave) */
+    yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
+    yyjson_mut_val *o = yyjson_mut_obj(d);
+    yyjson_mut_doc_set_root(d, o);
+    if (ref[0] == 'u') yyjson_mut_obj_add_str(d, o, "receive_id", id);
+    yyjson_mut_obj_add_str(d, o, "msg_type", msg_type);
+    yyjson_mut_obj_add_str(d, o, "content", content);
+    uint64_t h = 1469598103934665603u;   /* (sent again: the same, and not said twice within the hour; another's with this number: not) */
+    for (const char *p = ref; *p; p++) h = (h ^ (unsigned char)*p) * 1099511628211u;
+    for (const char *p = content; *p; p++) h = (h ^ (unsigned char)*p) * 1099511628211u;
+    char uuid[48];
+    yb_snprintf(uuid, sizeof uuid, "yc-%lld-%016llx", (long long)to_id, (unsigned long long)h);
+    yyjson_mut_obj_add_str(d, o, "uuid", uuid);
+    size_t n = 0;
+    char *body = yyjson_mut_write(d, 0, &n);
+    yyjson_mut_doc_free(d);
+    if (n > max) { free(body); return false; }
+    char *path = ref[0] == 'm' ? yb_printf("/open-apis/im/v1/messages/%s/reply", id) : yb_strdup("/open-apis/im/v1/messages?receive_id_type=open_id");
+    http(s, out, ID_SEND + to_id * AS_N + as, "POST", path, body);
+    free(path);
+    return true;
+}
+
+static void send_text(fs *s, const yc_ch_input *in, const char *t, yc_ch_out *out) {
+    size_t n = strlen(t), k = yb_utf8_cut(t, n, FS_OUT_MAX);
+    char *p = yc_feishu_plain(t, k), *full = k < n ? yb_printf("%s\n\xe2\x80\xa6 (cut)", p) : NULL;
+    const char *words = full ? full : p[0] ? p : "\xe2\x80\x94";
+    yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
+    yyjson_mut_val *o = yyjson_mut_obj(d);
+    yyjson_mut_doc_set_root(d, o);
+    yyjson_mut_obj_add_str(d, o, "text", words);
+    char *content = yyjson_mut_write(d, 0, NULL);
+    deliver(s, in->id, in->ref, AS_TEXT, "text", content ? content : "{\"text\":\"?\"}", SIZE_MAX, out);
+    free(content);
+    yyjson_mut_doc_free(d);
+    free(p); free(full);
+}
+
+static void send_reply(fs *s, const yc_ch_input *in, yc_ch_out *out) {
+    const char *t = in->text ? in->text : "";
+    bool card = yc_feishu_is_markdown(t) && strlen(t) < FS_CARD_MAX;
+    for (int i = 0; i < FS_REFUSED_MAX; i++) if (card && in->id && s->refused[i] == in->id) { s->refused[i] = 0; card = false; }
+    char *c = card ? yc_feishu_card(t) : NULL;
+    if (!c || !deliver(s, in->id, in->ref, AS_CARD, "interactive", c, FS_CARD_MAX, out)) send_text(s, in, t, out);
+    free(c);
+}
+
+static void send_question(fs *s, const yc_ch_input *in, yc_ch_out *out) {
+    const char *t = in->text ? in->text : "";
+    size_t n = strlen(t), k = yb_utf8_cut(t, n, 8u << 10);   /* (it is a few lines; the whole of it is on the computer) */
+    char *words = k < n ? yb_printf("%.*s\n\xe2\x80\xa6", (int)k, t) : yb_strdup(t);
+    char *c = yc_feishu_question(in->id, words, in->options, in->noptions);
+    if (!c || !deliver(s, in->id, in->ref, AS_QUESTION, "interactive", c, FS_CARD_MAX, out)) sent(out, in->id, YC_CH_SENT_NEVER, "too long", NULL);
+    free(c); free(words);
+}
+
+/* ---- files ---- */
+static bool picture_code(int64_t c) { return c == 234006 || c == 234011 || c == 234039; }   /* one it does not take as a picture: too large, a kind it has not, too many pixels */
+
+static char *take_upload(fs *s, int64_t id) {   /* where it goes, malloc'd; NULL not known (any more) */
+    for (int i = 0; i < FS_UPLOADS_MAX; i++)
+        if (id && s->up[i].id == id) { char *ref = s->up[i].ref; s->up[i].ref = NULL; s->up[i].id = 0; return ref; }
+    return NULL;
+}
+
+static void uploaded(fs *s, int64_t id, bool picture, const char *key, yc_ch_out *out) {
+    char *ref = take_upload(s, id);
+    if (!ref || !id_ok(key)) { sent(out, id, YC_CH_SENT_AGAIN, "no key for it", NULL); free(ref); return; }
+    char *content = yb_printf("{\"%s\":\"%s\"}", picture ? "image_key" : "file_key", key);
+    deliver(s, id, ref, AS_FILE, picture ? "image" : "file", content, SIZE_MAX, out);
+    free(content); free(ref);
+}
+
+static void send_file(fs *s, const yc_ch_input *in, yc_ch_out *out) {
+    int at = -1;
+    if (!ref_id(in->ref) || !in->boundary) { sent(out, in->id, YC_CH_SENT_NEVER, "bad ref", NULL); return; }
+    free(take_upload(s, in->id));
+    for (int i = 0; i < FS_UPLOADS_MAX; i++) if (!s->up[i].id) at = i;
+    if (at < 0 || !in->id) { sent(out, in->id, YC_CH_SENT_AGAIN, "busy", NULL); return; }
+    bool picture = in->picture && in->size <= FS_PICTURE_MAX;
+    yb_buf b = { 0 };
+    yc_ch_form_field(&b, in->boundary, picture ? "image_type" : "file_type", picture ? "message" : "stream");
+    if (!picture) {
+        char *name = yc_ch_file_name(in->name);
+        yc_ch_form_field(&b, in->boundary, "file_name", name);
+        free(name);
+    }
+    yc_ch_form_file(&b, in->boundary, picture ? "image" : "file", in->name);
+    size_t n = b.len;
+    yc_ch_action *a = http(s, out, ID_SEND + in->id * AS_N + (picture ? AS_PICTURE_UP : AS_FILE_UP), "POST", picture ? "/open-apis/im/v1/images" : "/open-apis/im/v1/files", yb_buf_take(&b));
+    if (!a) return;
+    a->nbody = n;
+    a->content_type = NULL;
+    a->total_ms = 600000;
+    a->idle_ms = 60000;
+    a->file = in->id;
+    a->boundary = yb_strdup(in->boundary);
+    a->tail = yc_ch_form_end(in->boundary);
+    s->up[at].id = in->id;
+    s->up[at].ref = yb_strdup(in->ref);
+}
+
+static void fetch(fs *s, const yc_ch_input *in, yc_ch_out *out) {   /* its ref: add_file's */
+    const char *r = in->ref ? in->ref : "", *sep = strlen(r) > 2 ? strchr(r + 2, ':') : NULL;
+    char *mid = sep && (r[0] == 'p' || r[0] == 'f') && r[1] == ':' ? yb_strndup(r + 2, (size_t)(sep - r - 2)) : NULL;
+    if (!id_ok(mid) || !id_ok(sep + 1) || in->id <= 0) {
+        yc_ch_action *a = yc_ch_add(out, YC_CHA_FETCHED);
+        if (a) { a->id = in->id; a->why = yb_strdup("bad ref"); }
+    } else {
+        char *path = yb_printf("/open-apis/im/v1/messages/%s/resources/%s?type=%s", mid, sep + 1, r[0] == 'p' ? "image" : "file");
+        yc_ch_action *a = http(s, out, -in->id, "GET", path, NULL);
+        if (a) { a->file = in->id; a->total_ms = 120000; }
+        free(path);
+    }
+    free(mid);
 }
 
 /* ---- answers ---- */
@@ -415,14 +595,22 @@ static void http_done(fs *s, const yc_ch_input *in, yc_ch_out *out) {
     const char *msg = str(root, "msg");
     char *why = ok ? NULL : code > 0 ? yb_printf("%s (%lld)", msg && *msg ? msg : "refused", (long long)code) : in->status ? yb_printf("HTTP %d", in->status) : yb_strdup("no answer");
     if (in->id >= ID_SEND) {
-        yc_ch_action *a = yc_ch_add(out, YC_CHA_SENT);
-        if (a) {
-            a->id = (in->id - ID_SEND) / 4;
-            a->sent = ok ? YC_CH_SENT_OK : in->failed || in->status >= 500 || in->status == 429 || code < 0 || token_code(code) || busy_code(code) ? YC_CH_SENT_AGAIN : YC_CH_SENT_NEVER;
-            a->why = why ? yb_strdup(why) : NULL;
-            if (ok) a->msg = clip(str(data, "message_id"));
+        int64_t id = (in->id - ID_SEND) / AS_N;
+        int as = (int)((in->id - ID_SEND) % AS_N);
+        bool up = as == AS_PICTURE_UP || as == AS_FILE_UP, again = in->failed || in->status >= 500 || in->status == 429 || (code < 0 && in->status != 413) || token_code(code) || busy_code(code);
+        if (up && ok) uploaded(s, id, as == AS_PICTURE_UP, str(data, as == AS_PICTURE_UP ? "image_key" : "file_key"), out);
+        else {
+            if (up) free(take_upload(s, id));
+            int how = ok ? YC_CH_SENT_OK : in->unsent ? YC_CH_SENT_NEVER : again ? YC_CH_SENT_AGAIN
+                    : as == AS_CARD || (as == AS_PICTURE_UP && picture_code(code)) ? YC_CH_SENT_PLAIN : YC_CH_SENT_NEVER;
+            if (how == YC_CH_SENT_PLAIN && as == AS_CARD) { s->refused[s->nrefused] = id; s->nrefused = (s->nrefused + 1) % FS_REFUSED_MAX; }
+            sent(out, id, how, in->unsent ? in->unsent : why, ok ? str(data, "message_id") : NULL);
         }
         if (token_code(code)) renew(s, out);
+    } else if (in->id < 0) {   /* a file got: its bytes went to the host's; what it says when it is refused is not kept */
+        yc_ch_action *a = yc_ch_add(out, YC_CHA_FETCHED);
+        if (a) { a->id = -in->id; a->ok = !in->failed && in->status == 200; a->why = a->ok ? NULL : yb_strdup(in->failed ? "no answer" : "refused"); }
+        if (in->status == 401) renew(s, out);
     } else if (in->id == ID_RENEW) {   /* (the old one goes on for some minutes: asked again in one) */
         s->renewing = false;
         if (ok) token_put(s, root, out);
@@ -444,62 +632,6 @@ static void http_done(fs *s, const yc_ch_input *in, yc_ch_out *out) {
     yyjson_doc_free(d);
 }
 
-/* ---- sending ---- */
-static char *plain(const char *t, size_t max) {   /* words for a text message: "<at .." in them is no mention (it could call a whole group) */
-    size_t n = strlen(t), k = yb_utf8_cut(t, n, max);
-    yb_buf b = { 0 };
-    for (size_t i = 0; i < k; i++) {
-        yb_buf_append(&b, t + i, 1);
-        if (t[i] == '<' && i + 2 < k && (t[i + 1] | 32) == 'a' && (t[i + 2] | 32) == 't') yb_buf_puts(&b, "\xe2\x80\x8b");
-    }
-    if (k < n) yb_buf_puts(&b, "\n\xe2\x80\xa6 (cut)");
-    if (!b.len) yb_buf_puts(&b, "\xe2\x80\x94");
-    return yb_buf_take(&b);
-}
-
-/* to a ref: "m:<message>" a reply to it, "u:<open_id>" to that person; msg_type and content as the platform has them */
-static void deliver(fs *s, const yc_ch_input *in, int as, const char *msg_type, const char *content, yc_ch_out *out) {
-    const char *ref = in->ref ? in->ref : "", *id = ref[0] && ref[1] == ':' ? ref + 2 : "";
-    if (!id_ok(id) || (ref[0] != 'm' && ref[0] != 'u')) {   /* (one it never gave) */
-        yc_ch_action *a = yc_ch_add(out, YC_CHA_SENT);
-        if (a) { a->id = in->id; a->sent = YC_CH_SENT_NEVER; a->why = yb_strdup("bad ref"); }
-        return;
-    }
-    yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
-    yyjson_mut_val *o = yyjson_mut_obj(d);
-    yyjson_mut_doc_set_root(d, o);
-    if (ref[0] == 'u') yyjson_mut_obj_add_str(d, o, "receive_id", id);
-    yyjson_mut_obj_add_str(d, o, "msg_type", msg_type);
-    yyjson_mut_obj_add_str(d, o, "content", content);
-    uint64_t h = 1469598103934665603u;   /* (sent again: the same, and not said twice within the hour; another's with this number: not) */
-    for (const char *p = ref; *p; p++) h = (h ^ (unsigned char)*p) * 1099511628211u;
-    for (const char *p = content; *p; p++) h = (h ^ (unsigned char)*p) * 1099511628211u;
-    char uuid[48];
-    yb_snprintf(uuid, sizeof uuid, "yc-%lld-%016llx", (long long)in->id, (unsigned long long)h);
-    yyjson_mut_obj_add_str(d, o, "uuid", uuid);
-    char *path = ref[0] == 'm' ? yb_printf("/open-apis/im/v1/messages/%s/reply", id) : yb_strdup("/open-apis/im/v1/messages?receive_id_type=open_id");
-    http(s, out, ID_SEND + in->id * 4 + as, "POST", path, yyjson_mut_write(d, 0, NULL));
-    free(path);
-    yyjson_mut_doc_free(d);
-}
-
-static void send(fs *s, const yc_ch_input *in, bool question, yc_ch_out *out) {
-    yb_buf b = { 0 };
-    yb_buf_puts(&b, in->text ? in->text : "");
-    for (int i = 0; question && i < in->noptions && i < YC_CH_OPTIONS_MAX; i++) { yb_buf_puts(&b, i ? "\n- " : "\n\n- "); yb_buf_puts(&b, in->options[i] ? in->options[i] : "?"); }
-    char *t = plain(b.p ? b.p : "", FS_OUT_MAX);
-    yb_buf_free(&b);
-    yyjson_mut_doc *d = yyjson_mut_doc_new(NULL);
-    yyjson_mut_val *o = yyjson_mut_obj(d);
-    yyjson_mut_doc_set_root(d, o);
-    yyjson_mut_obj_add_str(d, o, "text", t);
-    char *content = yyjson_mut_write(d, 0, NULL);
-    deliver(s, in, question ? AS_QUESTION : AS_REPLY, "text", content ? content : "{}", out);
-    free(content);
-    yyjson_mut_doc_free(d);
-    free(t);
-}
-
 static void fs_input(void *st, const yc_ch_input *in, yc_ch_out *out) {
     fs *s = st;
     switch (in->kind) {
@@ -512,6 +644,7 @@ static void fs_input(void *st, const yc_ch_input *in, yc_ch_out *out) {
         s->token = NULL;
         s->renewing = false;
         for (int i = 0; i < FS_GROUPS_MAX; i++) drop_group(s, i);
+        drop_uploads(s);
         state(s, out, YC_CH_CONNECTING, NULL);
         ask_token(s, out, ID_TOKEN);
         break;
@@ -528,8 +661,10 @@ static void fs_input(void *st, const yc_ch_input *in, yc_ch_out *out) {
     case YC_CHI_WS_MESSAGE: ws_message(s, in, out); break;
     case YC_CHI_WS_CLOSED: state(s, out, YC_CH_ERROR, in->why ? in->why : "the connection ended"); break;
     case YC_CHI_HTTP_DONE: http_done(s, in, out); break;
-    case YC_CHI_SEND_REPLY: send(s, in, false, out); break;
-    case YC_CHI_SEND_PROMPT: send(s, in, true, out); break;
+    case YC_CHI_SEND_REPLY: send_reply(s, in, out); break;
+    case YC_CHI_SEND_PROMPT: send_question(s, in, out); break;
+    case YC_CHI_SEND_FILE: send_file(s, in, out); break;
+    case YC_CHI_FETCH: fetch(s, in, out); break;
     default: break;
     }
 }
@@ -544,6 +679,6 @@ static const yc_ch_field FS_FIELDS[] = {
 
 const yc_channel_kind yc_ch_feishu = {
     .id = "feishu", .name = "Feishu", .label = YC_T("core-ch-feishu-name"), .note = YC_T("core-ch-feishu-note"), .person = YC_T("core-ch-feishu-person"),
-    .fields = FS_FIELDS, .nfields = (int)(sizeof FS_FIELDS / sizeof FS_FIELDS[0]), .ws = true, .signup = &yc_ch_feishu_signup, .person_ref = fs_person,
+    .fields = FS_FIELDS, .nfields = (int)(sizeof FS_FIELDS / sizeof FS_FIELDS[0]), .take_max = FS_TAKE_MAX, .file_max = FS_FILE_MAX, .picture_max = FS_PICTURE_MAX, .ws = true, .signup = &yc_ch_feishu_signup, .person_ref = fs_person,
     .open = fs_open, .close = fs_close, .input = fs_input,
 };

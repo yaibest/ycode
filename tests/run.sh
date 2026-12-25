@@ -2584,6 +2584,22 @@ then echo "ok    bot on Feishu: connected by a code, its owner answered, others 
 else echo "FAIL  bot on Feishu"; grep "selftest: botfs\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -6; keep_out $LINENO; fail=1; fi
 fi
 kill $FS_PID 2>/dev/null; wait $FS_PID 2>/dev/null
+# the same, its cards and files: an answer of Markdown as a card that calls nobody, as words when refused; a question's buttons, a
+# stranger's press told no; files got (never a stranger's) and sent, a picture refused as one as a file
+WORK_FC="$WORK/botfscard"; rm -rf "$WORK_FC"; mkdir -p "$WORK_FC/data" "$WORK_FC/trash"; cp -R "$WORK/proj" "$WORK_FC/proj"; cp "$WORK/data/agents.json" "$WORK_FC/data/"
+"$PY" -I "$ROOT/tests/mock_feishu.py" "$WORK_FC/data" & FS_PID=$!
+for _ in $(seq 50); do [ -s "$WORK_FC/data/fs-port" ] && break; sleep 0.1; done
+FS_AT="127.0.0.1:$(cat "$WORK_FC/data/fs-port" 2>/dev/null)"
+if [ "$(uname)" = Linux ]; then echo "skip  bot on Feishu, its cards: no WebSocket here yet"; else
+out=$(env YCODE_AGENT=mock YCODE_SELFTEST="$WORK_FC/proj" YCODE_DATA_DIR="$WORK_FC/data" YCODE_TRASH_DIR="$WORK_FC/trash" YCODE_SHOT_DIR="$WORK/shots" \
+      YCODE_NET_TEST_MAP="https://open.feishu.cn=http://$FS_AT,wss://ws.feishu.test=ws://$FS_AT" YCODE_BOT_TICK=1 \
+      YCODE_SELFTEST_REUSE=1 YCODE_SELFTEST_FILE=README.md YCODE_WINDOW=900x700 YCODE_SELFTEST_BOTFSCARD=1 "$BIN" 2>&1)
+if grep -q "selftest: botfscard got=1 unasked=1 card=1 words=1 asked=1 stranger=1 pressed=1 toast=1 sent=1 plain=1" <<<"$out" && grep -q "selftest: passed" <<<"$out" \
+   && ! grep -q 'Sanitizer\|secret\\1' <<<"$out"
+then echo "ok    bot on Feishu, its cards: Markdown, buttons, files both ways"
+else echo "FAIL  bot on Feishu, its cards"; grep "selftest: botfscard\|Sanitizer\|ERROR\|timeout at step\|gave up" <<<"$out" | head -6; keep_out $LINENO; fail=1; fi
+fi
+kill $FS_PID 2>/dev/null; wait $FS_PID 2>/dev/null
 # bot step 2: automations on time, caught up once within the grace, missed past it, skipped by their check; one left
 # running at quit is "unknown" at the next start and nothing runs again (shot bot-automations)
 WORK_BC="$WORK/botcron"; rm -rf "$WORK_BC"; mkdir -p "$WORK_BC/data" "$WORK_BC/trash"; cp -R "$WORK/proj" "$WORK_BC/proj"; cp "$WORK/data/agents.json" "$WORK_BC/data/"

@@ -66,8 +66,8 @@ typedef struct {
 enum { YC_CHA_HTTP, YC_CHA_TIMER, YC_CHA_EVENT, YC_CHA_ANSWER, YC_CHA_SENT, YC_CHA_STATE, YC_CHA_SAVE, YC_CHA_FETCHED,
        YC_CHA_WS_OPEN, YC_CHA_WS_SEND, YC_CHA_WS_CLOSE,
        YC_CHA_FIELD, YC_CHA_SIGN };       /* a sign-up's only (yc_ch_signup) */
-enum { YC_CH_SENT_OK, YC_CH_SENT_AGAIN, YC_CH_SENT_NEVER, YC_CH_SENT_PLAIN };       /* SENT: done, try later, give up; a picture it
-                                                                                       would not take as one: again, as a file */
+enum { YC_CH_SENT_OK, YC_CH_SENT_AGAIN, YC_CH_SENT_NEVER, YC_CH_SENT_PLAIN };       /* SENT: done, try later, give up; its form
+                                                                                       refused: again at once, plainer (a picture as a file; the adapter remembers how) */
 enum { YC_CH_PRIVATE, YC_CH_GROUP };
 enum { YC_CH_SIGN_SHOW, YC_CH_SIGN_DONE, YC_CH_SIGN_REFUSED, YC_CH_SIGN_EXPIRED, YC_CH_SIGN_FAILED };   /* SIGN: an address to open (url),
                                                                                        or how it ended */
